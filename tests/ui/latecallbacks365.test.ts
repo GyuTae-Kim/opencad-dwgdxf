@@ -1,0 +1,310 @@
+/**
+ * 365차: 끝난 뒤 늦게 도는 콜백 감사(364차 쌓이는 듣기의 짝 — 기능 쪽).
+ * 기준: setTimeout·requestAnimationFrame·약속 뒤 코드처럼 나중에 도는 콜백이, 그것을 건 도면·명령·상자·메뉴가 끝난(닫힘·바뀜·취소) 뒤에 돌아
+ * 옛 상태를 건드리면 안 된다(닫은 도면에 쓰기·지운 칸에 초점·끝난 명령의 결과를 지금 명령 위에). 통과 꼴: 끝날 때 거둠, 콜백 머리에서 살아 있는지 봄,
+ * 건드려도 해가 없음(근거). 표는 docs/CHANGELOG.md 365차 절.
+ * 가) 고친 것 — MSPACE 뷰포트 확대·이동은 뷰를 곧바로 바꾸고 0.5초 멈추면 ZOOM 한 번으로 확정한다(App.onViewportView → flushViewportView).
+ *     미룸을 거두는 자리(다음 미룸·뷰포트 들고남·공간 바꿈 등)에 도면 닫기가 없어, 0.5초 안에 그 도면을 닫으면 닫은 도면(app.docs에 없음)의
+ *     편집 세션에 확정했다. 이제 확정 앞에서 그 도면이 아직 열려 있는지 본다(탭만 바꾼 것은 살아 있는 원래 도면에 확정 — 그대로).
+ * 나) 소스 셈 — setTimeout·requestAnimationFrame 자리(줄 글)가 표 밖으로 새로 생기면 실패, clearTimeout·cancelAnimationFrame 셈, 고친 줄.
+ *     setTimeout 합 49는 timing355(파일마다 셈)와 같다.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ViewportEntity } from '../../src/core/model';
+import { MODEL_SPACE, PAPER_SPACE } from '../../src/core/model';
+import { createNewDocument } from '../../src/core/newdoc';
+import { DocState } from '../../src/app/docstate';
+import { bindCommitHooks } from '../../src/app/hooks';
+import { EditSession } from '../../src/edit/session';
+import { newViewport } from '../../src/edit/filecmds/layoutgeom';
+import { browserGlobals } from '../polish/fakes';
+import { type RealApp, makeApp } from '../polish/real-app';
+
+vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
+vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
+vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), EngineClient: (await import('../polish/fakes')).FakeEngine }));
+vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
+vi.mock('../../src/app/ui/dom', async (orig) => ({ ...(await orig<object>()), showMenu: vi.fn(), closeMenu: vi.fn(), toast: vi.fn() }));
+
+beforeAll(() => {
+  const g = browserGlobals();
+  vi.stubGlobal('window', g.window);
+  vi.stubGlobal('document', g.document);
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+// ---------------------------------------------------------------------------
+// 가) 고친 것 — 뷰포트 뷰 미룸
+// ---------------------------------------------------------------------------
+
+type ViewPatch = Pick<ViewportEntity, 'viewHeight' | 'viewCenter'>;
+interface Inner {
+  onViewportView(vp: ViewportEntity, patch: ViewPatch): void;
+  vpViewPending: unknown;
+}
+
+/** 새 도면의 배치(종이 공간)에 뷰포트 하나, 그 안 모형 공간(MSPACE)에 들어간 상태 */
+function inViewport(): { h: RealApp; vp: ViewportEntity } {
+  let vp!: ViewportEntity;
+  const h = makeApp((doc) => {
+    vp = newViewport([10, 10, 110, 80], { handle: 'V1', id: 2, scale: 0.1, bounds: { minX: 500, minY: 250, maxX: 500, maxY: 250 } });
+    doc.blocks.get(PAPER_SPACE)!.entities.push(vp);
+    doc.entityIndex.set('V1', vp);
+  });
+  h.st.msVp = { layout: PAPER_SPACE, handle: 'V1' };
+  h.st.space = MODEL_SPACE;
+  return { h, vp };
+}
+
+/** 휠·끌기처럼 CadView가 넘기는 뷰 바꿈(App.onViewportView — 뷰를 곧바로 바꾸고 0.5초 뒤 확정) */
+function zoom(h: RealApp, vp: ViewportEntity): void {
+  (h.app as unknown as Inner).onViewportView(vp, { viewHeight: vp.viewHeight / 2, viewCenter: { x: vp.viewCenter.x + 10, y: vp.viewCenter.y } });
+}
+
+describe('가) MSPACE 뷰포트 확대·이동의 0.5초 미룸(App.onViewportView → flushViewportView) — 그사이 닫은 도면에 확정하지 않는다', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('대조: 닫지 않으면 멈추고 0.5초 뒤 ZOOM 한 번으로 확정한다(셈이 눈멀지 않았다)', () => {
+    const { h, vp } = inViewport();
+    const before = vp.viewHeight;
+    const commit = vi.spyOn(h.st.session, 'commit');
+    zoom(h, vp);
+    expect(vp.viewHeight, '뷰는 곧바로 바뀜').toBe(before / 2);
+    vi.advanceTimersByTime(499);
+    expect(commit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+    const tx = commit.mock.calls[0]![0];
+    expect(tx.label).toBe('ZOOM');
+    expect(tx.ops).toHaveLength(1);
+    expect(tx.ops[0]).toMatchObject({ kind: 'modify', block: PAPER_SPACE, before: { handle: 'V1', viewHeight: before }, after: { handle: 'V1', viewHeight: before / 2 } });
+  });
+
+  it('0.5초 안에 그 도면을 닫으면 시계를 돌려도 닫은 도면의 편집 세션에 확정 0·잡히지 않은 예외 0·미룸은 비움', async () => {
+    const { h, vp } = inViewport();
+    const commit = vi.spyOn(h.st.session, 'commit');
+    for (let n = 1; n <= 3; n++) zoom(h, vp);
+    expect(await h.app.close(h.st, true)).toBe(true);
+    expect(h.app.docs).not.toContain(h.st);
+    expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
+    expect(commit, '닫은 도면에 쓰기').not.toHaveBeenCalled();
+    expect((h.app as unknown as Inner).vpViewPending).toBeNull();
+    // 뒤에 다른 길(뷰포트 들고남 등)이 flush를 불러도 그대로
+    h.app.flushViewportView();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('0.5초 안에 다른 탭으로 바꾸면 살아 있는 원래 도면에 한 번 확정한다(지금 도면에는 0 — 그대로)', () => {
+    const { h, vp } = inViewport();
+    const doc2 = createNewDocument('metric');
+    const st2 = new DocState(2, doc2, 'u.dwg', 0, 0);
+    st2.session = new EditSession(doc2, () => {});
+    bindCommitHooks(h.app, st2);
+    h.app.docs.push(st2);
+    const commit = vi.spyOn(h.st.session, 'commit');
+    const commit2 = vi.spyOn(st2.session, 'commit');
+    zoom(h, vp);
+    h.app.activate(st2);
+    expect(h.app.active).toBe(st2);
+    vi.advanceTimersByTime(600);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(commit2).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) 소스 셈
+// ---------------------------------------------------------------------------
+
+const ROOT = process.cwd();
+function walk(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(join(ROOT, dir))) {
+    const p = `${dir}/${n}`;
+    if (statSync(join(ROOT, p)).isDirectory()) walk(p, out);
+    else if (p.endsWith('.ts')) out.push(p);
+  }
+  return out;
+}
+const SRC = new Map(walk('src').map((f) => [f, readFileSync(join(ROOT, f), 'utf8')] as const));
+
+/** 글 그대로 든 줄(앞뒤 빈칸 뺌) — 파일마다, 파일 차례 */
+function lines(lit: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [f, t] of [...SRC].sort(([a], [b]) => a.localeCompare(b))) {
+    const got = t.split('\n').filter((l) => l.includes(lit)).map((l) => l.trim());
+    if (got.length) out[f] = got;
+  }
+  return out;
+}
+const count = (lit: string) => Object.fromEntries(Object.entries(lines(lit)).map(([f, l]) => [f, l.length]));
+
+/**
+ * 판정 갈래(표 — CHANGELOG 365차 절): 셈 밖 = 앱 한 번, 살아 있음 = 콜백 머리·고리에서 봄(closed·isConnected·seq·app.docs·app.active),
+ * 거둠 = 끝나는 길에서 clearTimeout·cancelAnimationFrame, 해 없음 = 상자 칸 초점(0ms — 지운 칸 focus는 브라우저가 무시)·지금 상태로 맞춤·한 번 그리기,
+ * 둠 = 돌 수 있으나 실제 길 없음(바쁨 막·0ms 안 사건 없음 — 보고), 고침 = 이 차수
+ */
+type Verdict = '셈 밖' | '살아 있음' | '거둠' | '해 없음' | '둠' | '고침';
+const TIMEOUTS: Record<string, [string, Verdict][]> = {
+  'src/app/aliasedit.ts': [['setTimeout(() => {', '셈 밖']],
+  'src/app/app.ts': [
+    // 뷰포트 뷰 미룸: 확정 앞에서 그 도면이 열려 있는지 본다(365차)
+    ['p.timer = window.setTimeout(() => this.flushViewportView(), 500);', '고침'],
+    ['this.detailTimer = window.setTimeout(() => this.updateDetail(), 250);', '해 없음'],
+    ['this.acqCandidate = { p, timer: window.setTimeout(() => this.toggleAcquired(p, label), 450) };', '거둠'],
+    ['timer: window.setTimeout(() => {', '거둠'],
+    ['this.hoverTimer = window.setTimeout(() => this.updateHover(w), 40);', '해 없음'],
+    ['this.hoverTimer = window.setTimeout(() => this.updateHover(w), 30);', '해 없음'],
+    ['this.hoverGrip = g ? { point: g.point, shown: false, timer: menu ? window.setTimeout(() => this.showGripMenu(g.point, cx, cy), 500) : 0 } : null;', '해 없음'],
+  ],
+  'src/app/arctext.ts': [['setTimeout(() => {', '해 없음']],
+  'src/app/blkcmds-palette.ts': [
+    ['setTimeout(() => (this.drag = null), 0);', '해 없음'],
+    ['else if (tries > 0) setTimeout(() => feed(tries - 1), 25);', '둠'],
+    ['setTimeout(() => feed(40), 0);', '둠'],
+  ],
+  'src/app/blockinsert.ts': [['setTimeout(sync);', '해 없음']],
+  'src/app/commands.ts': [
+    ['setTimeout(() => {', '해 없음'],
+    ['setTimeout(() => {', '해 없음'],
+  ],
+  'src/app/compare-session.ts': [['await new Promise((r) => setTimeout(r, 30));', '살아 있음']],
+  'src/app/compare.ts': [['const nextFrame = () => new Promise<void>((r) => setTimeout(r, 30));', '둠']],
+  'src/app/copytolayer.ts': [['setTimeout(() => {', '해 없음']],
+  'src/app/designcenter.ts': [['if (pendingThumbs.length) this.thumbJob = window.setTimeout(step, 0);', '거둠']],
+  'src/app/dimstyle.ts': [['setTimeout(redraw);', '해 없음']],
+  'src/app/editcmds2-qp.ts': [['queueMicrotask(() => setTimeout(() => sync(app, true), 0));', '해 없음']],
+  'src/app/edits.ts': [['window.setTimeout(() => {', '거둠']],
+  'src/app/export.ts': [['setTimeout(() => {', '해 없음']],
+  'src/app/lisp-host.ts': [['const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));', '살아 있음']],
+  'src/app/lisp.ts': [
+    ['pause: () => new Promise((r) => setTimeout(r, 0)),', '해 없음'],
+    ['setTimeout(() => {', '해 없음'],
+  ],
+  'src/app/mgr-ui.ts': [['setTimeout(() => {', '해 없음']],
+  'src/app/plot.ts': [['setTimeout(() => {', '살아 있음']],
+  'src/app/psltscale.ts': [['window.setTimeout(() => {', '살아 있음']],
+  'src/app/pwa-app.ts': [['else setTimeout(fn, 1500);', '셈 밖']],
+  'src/app/script.ts': [
+    ['wait: (ms) => new Promise((r) => setTimeout(r, ms)),', '살아 있음'],
+    ['while (performance.now() < end && app.busyCommand === me) await new Promise((r) => setTimeout(r, Math.min(50, end - performance.now())));', '살아 있음'],
+  ],
+  'src/app/tablecmds.ts': [['setTimeout(() => {', '해 없음']],
+  'src/app/textedit/editor.ts': [
+    ['setTimeout(() => {', '살아 있음'],
+    ['setTimeout(() => this.syncTyping(), 0);', '살아 있음'],
+  ],
+  'src/app/ui/dom.ts': [
+    ['timer = over || inside ? undefined : setTimeout(() => t.remove(), ms);', '해 없음'],
+    ['setTimeout(() => {', '살아 있음'],
+    ['setTimeout(() => {', '해 없음'],
+  ],
+  'src/app/ui/shell.ts': [
+    ['rt = window.setTimeout(() => {', '셈 밖'],
+    ['setTimeout(() => {', '살아 있음'],
+  ],
+  'src/app/util2-misc.ts': [['setTimeout(() => input.focus());', '해 없음']],
+  'src/app/util2-ui.ts': [['setTimeout(() => {', '둠']],
+  'src/app/view.ts': [
+    ['timer: window.setTimeout(() => {', '해 없음'],
+    ['this.aimTimer = window.setTimeout(() => {', '살아 있음'],
+  ],
+  'src/app/viewtools-vpmax.ts': [['setTimeout(() => syncMaximized(app));', '해 없음']],
+  'src/app/viewtools.ts': [['setTimeout(() => chainOverlay(app), 0);', '셈 밖']],
+  'src/app/xcompare.ts': [
+    ['await new Promise((r) => setTimeout(r, 30));', '살아 있음'],
+    ['await new Promise((r) => setTimeout(r, 30));', '둠'],
+  ],
+  'src/editor.ts': [['setTimeout(() => {', '셈 밖']],
+};
+const FRAMES: Record<string, [string, Verdict][]> = {
+  'src/app/blkcmds-palette.ts': [
+    ['if (i < cells.length) requestAnimationFrame(step);', '살아 있음'],
+    ['requestAnimationFrame(step);', '살아 있음'],
+  ],
+  'src/app/refedit-ui.ts': [['requestAnimationFrame(() => drawPreview(cv, l.problem ? null : l.preview()));', '해 없음']],
+  'src/app/textedit/editor.ts': [
+    ['raf = requestAnimationFrame(tick);', '거둠'],
+    ['raf = requestAnimationFrame(tick);', '거둠'],
+  ],
+  'src/app/ui/layout.ts': [['if (!raf) raf = requestAnimationFrame(apply);', '셈 밖']],
+  'src/app/ui/mobileview.ts': [['requestAnimationFrame(() => {', '해 없음']],
+  'src/app/ui/shell.ts': [['if (!this.fitRaf) this.fitRaf = requestAnimationFrame(() => this.fitStatus());', '거둠']],
+  'src/app/view.ts': [
+    ['if (!this.raf) this.raf = requestAnimationFrame(() => this.frame());', '해 없음'],
+    ['this.raf = requestAnimationFrame(() => {', '해 없음'],
+  ],
+  'src/app/viewlink-app.ts': [
+    ['requestAnimationFrame(() =>', '살아 있음'],
+    ['requestAnimationFrame(() => {', '살아 있음'],
+  ],
+};
+const textOf = (t: Record<string, [string, Verdict][]>) => Object.fromEntries(Object.entries(t).map(([f, l]) => [f, l.map(([s]) => s)]));
+const tally = (...ts: Record<string, [string, Verdict][]>[]) => {
+  const out: Partial<Record<Verdict, number>> = {};
+  for (const t of ts) for (const l of Object.values(t)) for (const [, v] of l) out[v] = (out[v] ?? 0) + 1;
+  return out;
+};
+
+describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.md 365차 절) 밖으로 새로 생기면 실패', () => {
+  it('src .ts를 모두 읽는다(훑기가 비지 않게)', () => {
+    expect(SRC.size).toBeGreaterThan(600);
+    expect(SRC.has('src/app/app.ts') && SRC.has('src/editor.ts')).toBe(true);
+  });
+
+  it('setTimeout 49줄(timing355의 파일마다 셈과 같은 합) — 자리마다 줄 글과 판정이 표와 같다', () => {
+    expect(lines('setTimeout(')).toEqual(textOf(TIMEOUTS));
+    expect(Object.values(TIMEOUTS).flat()).toHaveLength(49);
+  });
+
+  it('requestAnimationFrame 12줄 — 자리마다 줄 글과 판정이 표와 같다', () => {
+    expect(lines('requestAnimationFrame(')).toEqual(textOf(FRAMES));
+    expect(Object.values(FRAMES).flat()).toHaveLength(12);
+  });
+
+  it('거두는 짝: clearTimeout 26·cancelAnimationFrame 2 — 파일마다', () => {
+    expect(count('clearTimeout(')).toEqual({
+      'src/app/app.ts': 12,
+      'src/app/designcenter.ts': 1,
+      'src/app/edits.ts': 3,
+      'src/app/psltscale.ts': 1,
+      'src/app/ui/dom.ts': 1,
+      'src/app/ui/shell.ts': 1,
+      'src/app/view.ts': 7,
+    });
+    expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
+  });
+
+  it('판정 셈(표 1~3 — 61줄): 셈 밖 6·살아 있음 16·거둠 7·해 없음 26·둠 5·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 16, 거둠: 7, '해 없음': 26, 둠: 5, 고침: 1 });
+  });
+
+  it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {
+    const app = SRC.get('src/app/app.ts')!;
+    const flush = app.slice(app.indexOf('  flushViewportView(): void {'));
+    const body = flush.slice(0, flush.indexOf('\n  }\n'));
+    // 확정 앞에서 그 도면이 아직 열려 있는지 본다(닫은 도면의 편집 세션에 쓰지 않는다)
+    expect(body).toContain('if (!this.docs.includes(p.st)) return;');
+    expect(body.indexOf('if (!this.docs.includes(p.st)) return;')).toBeLessThan(body.indexOf('p.st.session.commit('));
+    // 살아 있음 보기 꼴(표의 근거 줄)
+    expect(SRC.get('src/app/psltscale.ts')).toContain('if (!app.docs.includes(st)) return;');
+    expect(SRC.get('src/app/edits.ts')).toContain('if (!app.docs.includes(st)) return;');
+    expect(SRC.get('src/app/viewlink-app.ts')).toContain('if (app.active !== st) {');
+    expect(SRC.get('src/app/plot.ts')).toContain('if (box.isConnected) done();');
+    expect(SRC.get('src/app/ui/dom.ts')).toContain('if (openMenu !== m) return;');
+    expect(SRC.get('src/app/ui/shell.ts')).toContain('if (this.foldedPop?.pop === pop) this.closeFoldedPop(true);');
+    expect(SRC.get('src/app/textedit/editor.ts')).toContain('if (!this.closed && (!a || a === document.body)) this.box.focus({ preventScroll: true });');
+    // 거둠: 도면 닫기의 다시 그리기 시계(edits.detach)
+    const edits = SRC.get('src/app/edits.ts')!;
+    const detach = edits.slice(edits.indexOf('  detach(st: DocState): void {'));
+    expect(detach.slice(0, detach.indexOf('\n  }\n'))).toContain('clearTimeout(this.timers.get(st));');
+  });
+});

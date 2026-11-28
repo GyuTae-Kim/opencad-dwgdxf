@@ -1531,6 +1531,8 @@ export class App {
     if (!p) return;
     this.vpViewPending = null;
     clearTimeout(p.timer);
+    // 그사이 닫은 도면이면 확정하지 않는다(365차 — 미룸을 거두는 자리에 도면 닫기가 없어 0.5초 안에 닫으면 닫은 도면의 편집 세션에 썼다)
+    if (!this.docs.includes(p.st)) return;
     const cur = p.st.doc.entityIndex.get(p.before.handle);
     if (!cur || cur.type !== 'VIEWPORT') return;
     const after = { ...cur, viewCenter: { ...cur.viewCenter } };
