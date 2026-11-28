@@ -232,7 +232,10 @@ export class CommandLine {
       span.className = 'kw';
       span.textContent = shown[1 + i * 2]!;
       const key = /\(([^)]+)\)/.exec(unmark(p))?.[1] ?? unmark(p);
-      span.addEventListener('mousedown', (ev) => {
+      // 누르기는 입력란 초점만 지키고(기본 동작 막기) 고르기는 click에서(357차 — WCAG 2.5.2 포인터 취소: 전에는 누르는 순간 옵션을 돌렸다.
+      // 누른 채 밖으로 빼고 떼면 고르지 않는다)
+      span.addEventListener('mousedown', (ev) => ev.preventDefault());
+      span.addEventListener('click', (ev) => {
         ev.preventDefault();
         this.host.keyword(key);
       });
@@ -275,7 +278,9 @@ export class CommandLine {
       d.firstElementChild!.textContent = it.name;
       d.lastElementChild!.setAttribute('data-i18n-ui-copy','');
       d.lastElementChild!.textContent = it.title;
-      d.addEventListener('mousedown', (ev) => {
+      // 키워드와 같은 꼴(357차): 누르기는 입력란 초점만 지키고 명령은 click에서
+      d.addEventListener('mousedown', (ev) => ev.preventDefault());
+      d.addEventListener('click', (ev) => {
         ev.preventDefault();
         this.input.value = '';
         this.onChange?.('');
