@@ -53,7 +53,8 @@ export interface ToastAction {
 
 /**
  * 잠깐 보이는 알림. 오류는 화면 읽기 프로그램이 바로 읽게 role="alert"로 둔다.
- * action이 있으면 단추와 닫기 단추를 붙인다. ms가 0이면 닫을 때까지 남는다.
+ * action이 있으면 단추와 닫기 단추를 붙이고 시간으로 닫지 않는다(355차 — WCAG 2.2.1: 누를 단추가 든 알림은 누를 때까지). 단추 없는 알림은 ms 뒤 닫히되
+ * 포인터를 올리거나 초점이 든 동안 시간을 멈추고 떠나면 ms를 처음부터 다시 준다(closeAfter). ms가 0이면 닫을 때까지 남는다.
  * 단추 없는 알림은 같은 종류·같은 글의 단추 없는 알림이 떠 있으면 그것을 지우고 새로 붙인다(271차 — 쌓이지 않고 하나만, 시간은 마지막 알림부터).
  * 글이 다른 단추 없는 알림이 TOAST_LIMIT(낮은 화면은 TOAST_LIMIT_SHORT)를 넘으면 가장 오래된 것부터 지운다(280차).
  * text가 글을 만드는 함수면(349차 — 파일 크기 「1.5 KB」처럼 화면 언어 꼴 수가 든 알림) 떠 있는 채 언어를 바꿀 때 relangToasts가 그 함수로 새 꼴 글을 다시 쓴다
@@ -99,10 +100,44 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
     for (const old of plain.slice(0, Math.max(0, plain.length - limit))) old.remove();
   }
   if (typeof source === 'function') toastSources.set(t, { kind, make: source });
-  if (ms > 0) setTimeout(() => t.remove(), ms);
+  if (ms > 0 && !action) closeAfter(t, ms);
   // 초점이 있는 칸 위로 새 알림이 떴으면(리본 「저장」을 키보드로 누른 뒤 「저장했습니다」 등) 곧바로 비킨다
   dodgeToasts(document.activeElement);
   return t;
+}
+
+/**
+ * 단추 없는 알림을 ms 뒤 닫는다(355차 — WCAG 2.2.1 시간 조절). 전에는 포인터를 올려 읽는 중에도 시간이 되면 닫혔다(경고 가운데 명령행 기록에도 남지 않는
+ * 글 — 클립보드·전체 화면·자동 저장본 안내 등). 포인터가 알림 위에 있거나 초점이 알림 안에 든 동안은 시간을 멈추고, 둘 다 떠나면 남은 시간이 아니라
+ * ms를 처음부터 다시 준다(다시 읽을 만큼). 같은 글 알림이 새로 떠 옛 것이 빠지면(271차) 옛 것의 시간은 빠진 요소만 지운다
+ */
+function closeAfter(t: HTMLElement, ms: number): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  let inside = false;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = over || inside ? undefined : setTimeout(() => t.remove(), ms);
+  };
+  t.addEventListener('pointerenter', () => {
+    over = true;
+    arm();
+  });
+  t.addEventListener('pointerleave', () => {
+    over = false;
+    arm();
+  });
+  t.addEventListener('focusin', () => {
+    inside = true;
+    arm();
+  });
+  t.addEventListener('focusout', (ev) => {
+    // 알림 안의 다른 칸으로 옮긴 초점은 그대로 멈춤
+    const to = (ev as FocusEvent).relatedTarget;
+    inside = to instanceof Node && t.contains(to);
+    arm();
+  });
+  arm();
 }
 
 /** 초점 사건 듣개를 한 번만 단다(알림을 처음 띄울 때) */
