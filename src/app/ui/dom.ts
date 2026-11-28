@@ -64,6 +64,12 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
     toastWrap = h('div', { class: 'toast-wrap', role: 'status', 'aria-live': 'polite' });
     document.body.append(toastWrap);
   }
+  if (!dodging) {
+    dodging = true;
+    document.addEventListener('focusin', (ev) => dodgeToasts(ev.target instanceof Element ? ev.target : null));
+  }
+  // 알림이 모두 사라진 뒤 새 알림은 다시 제자리(위쪽)에서(352차 — 비킨 자리는 그때의 초점 칸 몫)
+  if (!toastWrap.firstElementChild) toastWrap.classList.remove('low');
   const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' ? 'alert' : undefined }, h('span', { class: 'toast-text' }, text));
   if (action) {
     t.classList.add('has-action');
@@ -94,7 +100,32 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
   }
   if (typeof source === 'function') toastSources.set(t, { kind, make: source });
   if (ms > 0) setTimeout(() => t.remove(), ms);
+  // 초점이 있는 칸 위로 새 알림이 떴으면(리본 「저장」을 키보드로 누른 뒤 「저장했습니다」 등) 곧바로 비킨다
+  dodgeToasts(document.activeElement);
   return t;
+}
+
+/** 초점 사건 듣개를 한 번만 단다(알림을 처음 띄울 때) */
+let dodging = false;
+
+/**
+ * 키보드 초점을 받은 칸을 떠 있는 알림 하나가 통째로 덮으면 알림 줄을 화면 아래쪽(.low)으로, 아래쪽에서 덮으면 위로 비킨다(352차 — WCAG 2.4.11
+ * 초점이 가려지지 않음). 알림 줄(오른쪽 위 top 76px — 휴대폰은 폭 가득)은 리본 오른쪽 작은 단추·휴대폰 파일 탭·팔레트 머리를 통째로 덮을 수 있고,
+ * 알림은 앱이 띄운 내용이라(사용자가 연 메뉴가 아님) 단추 없는 알림은 시간 말고는 닫을 길도 없다. 일부만 덮으면(최소 기준 통과)·알림 안 칸·
+ * 배치가 없는 칸(크기 0)은 그대로 둔다
+ */
+function dodgeToasts(el: Element | null): void {
+  const wrap = toastWrap;
+  if (!wrap?.firstElementChild || !el || wrap.contains(el)) return;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return;
+  for (const t of Array.from(wrap.children)) {
+    const b = t.getBoundingClientRect();
+    if (b.left <= r.left && b.top <= r.top && b.right >= r.right && b.bottom >= r.bottom) {
+      wrap.classList.toggle('low');
+      return;
+    }
+  }
 }
 
 /** 글을 만드는 함수로 띄운 알림(349차) — 빠진 알림은 relangToasts가 지운다 */
