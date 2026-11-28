@@ -1,0 +1,243 @@
+/**
+ * 362차: 감각 특성·의미 있는 순서(WCAG 1.3.3 Sensory Characteristics·1.3.2 Meaningful Sequence).
+ *
+ * 가) 안내 글이 자리·모양·색만으로 대상을 가리키면 안 된다(대상의 보이는 이름 — 단추 글·목록 머리 글·명령 이름 — 이 함께 있으면 통과).
+ *     리드 grep 낱말이 든 사전 원문 열쇠를 갈래 규칙(먼저 맞는 하나 — 셈 밖 갈래는 이유 글과 함께)으로 나눠 갈래마다 수를 견준다.
+ *     표 밖 새 원문이 생기면 어느 갈래에도 들지 않거나 갈래 수가 바뀌어 실패한다 — 대상의 보이는 이름이 함께 있는지 보고 표(CHANGELOG 362차 절)에 더한다.
+ *     고친 둘(도면층 필터 대화 상자 안내 — 옮길·놓을 목록을 「왼쪽으로」·「오른쪽 목록」 자리로만 불렀다)은 다섯 언어 모두 그 화면의 목록 머리 글·단추 글을 담는다.
+ * 나) 화면 차례와 DOM 차례를 바꿀 수 있는 CSS 규칙(order·*-reverse·grid-area·grid-row·grid-column·position absolute/fixed)을
+ *     src/styles.css·index.html 안 style·.ts 창 CSS에서 모아 표(ORDER·HTML_ORDER·TS_ORDER)와 견준다 — 표 밖 새 규칙이 생기면 실패한다.
+ *     화면 글·누르는 칸이 든 칸의 보이는 차례가 DOM 차례와 같은지(또는 다르더라도 뜻이 바뀌지 않는지)를 보고 표에 더한다.
+ * 배치(실제 화면 차례)는 이 시험 밖이다(규칙 셈과 소스 근거만).
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = process.cwd();
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(join(ROOT, dir))) {
+    const p = `${dir}/${n}`;
+    if (statSync(join(ROOT, p)).isDirectory()) walk(p, out);
+    else if (p.endsWith('.ts')) out.push(p);
+  }
+  return out;
+}
+
+const LANGS = ['en', 'ja', 'zh-CN', 'de'] as const;
+type Lang = (typeof LANGS)[number];
+const dict = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(read(`site/locales/${l}.json`)) as Record<string, string>])) as Record<Lang, Record<string, string>>;
+
+/** 리드 grep 낱말(362차 지시 — 자리·방향·색·모양) */
+const SENSORY = /오른쪽|왼쪽|위쪽|아래쪽|위의|아래의|옆의|빨간|파란|초록|노란|동그란|네모|세모/;
+
+/** 고친 원문(옛 원문은 옮길·놓을 목록을 자리로만 불렀다) */
+const FIXED = {
+  keep: '남길 필터를 왼쪽 "유지할 필터" 목록으로 옮긴 뒤 "필터 삭제"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.',
+  group: '도면층을 끌어 오른쪽 "그룹 필터의 도면층" 목록에 놓거나 "도면층 추가"로 넣습니다. 두 번 누르면 옮깁니다. 그룹 필터는 이름이나 특성과 상관없이 고른 도면층을 보여 줍니다.',
+};
+const OLD = [
+  '남길 필터를 왼쪽으로 옮긴 뒤 "필터 삭제"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.',
+  '도면층을 끌어 오른쪽 목록에 놓거나 "도면층 추가"로 넣습니다. 두 번 누르면 옮깁니다. 그룹 필터는 이름이나 특성과 상관없이 고른 도면층을 보여 줍니다.',
+];
+
+/** 대상의 이름이 함께 있어 통과한 원문(갈래 규칙으로 묶지 않음) — 이유 */
+const PASS: Record<string, string> = {
+  '선택한 객체의 파란 그립 누르기': '대상 「선택한 객체의 그립」을 이름으로 부름 — 고른 객체의 그립은 모두 파란색(누르기 전 상태)이라 색으로 고르지 않는다(editor.ts 도움말)',
+  '왼쪽에서 도면과 종류를 고르십시오.': '고를 것을 「도면과 종류」(나무 칸 이름·항목 글)로 부름 — 「왼쪽에서」는 덧말(designcenter.ts)',
+};
+
+/** 셈 밖 갈래 — 먼저 맞는 규칙 하나, 이유, 지금 수 */
+const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
+  { cat: '마우스 단추', re: /(?:오른쪽|왼쪽) 클릭/, why: '「오른쪽 클릭」은 장치 단추 이름(자리가 아님)', n: 12 },
+  { cat: '문자 이름', re: /괄호/, why: '「오른쪽 괄호」는 글자 「)」의 이름(LISP 오류)', n: 1 },
+  { cat: '명령 물음·옵션', re: /지정|입력|\[|<[^>]*>|:$/, why: '명령이 받는 방향·자리 낱말 — 도면 안 방향(지정·입력·[옵션]·<기본값>·끝 「:」)', n: 43 },
+  { cat: '등각평면 이름', re: /등각평면/, why: '등각평면(왼쪽·위·오른쪽)은 도면 보기 이름', n: 7 },
+  {
+    cat: '정렬·자리 이름',
+    re: /^(?:(?:맨 위|맨 아래|중간|위|아래) )?(?:왼쪽|오른쪽)(?: (?:위|아래|중간|정렬))?(?: ?\(?[A-Z]{1,2}\)?)?$/,
+    why: '자리맞추기·정렬·부착점 이름(「왼쪽 맞춤」 꼴) — 도면 안 자리',
+    n: 44,
+  },
+  { cat: '도면 색 이름', re: /(?:노란|빨간|초록|파란)색/, why: 'ACI 색 이름 — 색 자체를 고르는 값', n: 8 },
+  { cat: '위에 놓인(on)', re: /(?:평면|축|원|객체|스플라인) 위의/, why: '「~ 위의 점」 — 위에 놓인 것, 화면 자리 아님', n: 1 },
+  {
+    cat: '도면 안 자리·명령 이름',
+    re: /범위 (?:오른쪽|왼쪽)|한계 (?:오른쪽|왼쪽)|열 삽입|간격띄우기|위의 치수 문자|셋: |용지 |부착점|끌기|치수에만/,
+    why: '도면·용지·표·호 문자 안 자리, 끄는 방향(윈도우·걸침 기능 자체), 뷰포트 배열 이름(셋: 오른쪽)',
+    n: 21,
+  },
+  { cat: '필터 나무 단계', re: /필터 아래의/, why: '「특성 필터 아래의」 — 나무 구조 단계, 화면 자리 아님', n: 1 },
+];
+
+function sortOf(k: string): string | null {
+  if (Object.values(FIXED).includes(k)) return '고친 것';
+  if (PASS[k]) return '이름 함께';
+  return RULES.find((r) => r.re.test(k))?.cat ?? null;
+}
+
+describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원문', () => {
+  it('사전 원문 열쇠 가운데 낱말이 든 것은 모두 표의 갈래 하나에 들고, 갈래마다 수가 같다(표 밖 새 원문 0)', () => {
+    const keys = Object.keys(dict.en).filter((k) => SENSORY.test(k));
+    const outside = keys.filter((k) => sortOf(k) === null);
+    expect(outside, '표 밖 새 원문 — 대상의 보이는 이름이 함께 있는지 보고 표에 더한다').toEqual([]);
+    const counts: Record<string, number> = {};
+    for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
+    expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 2, '고친 것': 2 });
+    expect(keys.length).toBe(142);
+    for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
+    for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
+  });
+
+  it('고친 둘 — 옛 원문은 사전·src 어디에도 없고, 새 원문은 그 대화 상자(layerfilter-ui.ts)에 있다', () => {
+    const all = walk('src').map(read).join('\n');
+    for (const o of OLD) {
+      expect(all.includes(o), o).toBe(false);
+      for (const l of LANGS) expect(dict[l][o], `${l}: ${o}`).toBeUndefined();
+    }
+    const src = read('src/app/layerfilter-ui.ts');
+    for (const k of Object.values(FIXED)) {
+      expect(src.includes(`'${k}'`), k).toBe(true);
+      for (const l of LANGS) expect(dict[l][k], `${l}: ${k}`).toBeTruthy();
+    }
+  });
+
+  it('고친 둘 — 다섯 언어 모두 안내 글이 그 화면의 목록 머리 글·단추 글을 그대로 담는다', () => {
+    const src = read('src/app/layerfilter-ui.ts');
+    // 보이는 이름의 원문이 그 대화 상자에 있다(머리 글·개수 머리 글·단추 글)
+    expect(src).toContain("h('div', { class: 'ltx-h' }, '유지할 필터')");
+    expect(src).toContain('count.textContent = `그룹 필터의 도면층: ${members.size}개`');
+    expect(src).toContain("{ label: '필터 삭제', value: 'delete', primary: true }");
+    expect(src).toContain("'도면층 추가 ›'");
+    const val = (l: Lang | 'ko', k: string): string => (l === 'ko' ? k : dict[l][k]!);
+    for (const l of ['ko', ...LANGS] as const) {
+      const keep = val(l, FIXED.keep);
+      expect(keep, `${l} 유지할 필터`).toContain(val(l, '유지할 필터'));
+      expect(keep, `${l} 필터 삭제`).toContain(val(l, '필터 삭제'));
+      const group = val(l, FIXED.group);
+      const heading = val(l, '그룹 필터의 도면층: {0}개').split(/[:：]/)[0]!.trim();
+      expect(heading.length, l).toBeGreaterThan(2);
+      expect(group, `${l} 그룹 필터의 도면층`).toContain(heading);
+      expect(group, `${l} 도면층 추가`).toContain(val(l, '도면층 추가 ›').replace(/\s*›$/, ''));
+    }
+  });
+});
+
+const ORDER_PROP = /^(?:order|grid-area|grid-row|grid-row-start|grid-row-end|grid-column|grid-column-start|grid-column-end|grid-template-areas)$/;
+
+/** CSS 글에서 차례를 바꿀 수 있는 선언을 「매체 » 선택자 | 속성: 값」으로 모은다 */
+function orderDecls(css: string): string[] {
+  const src = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: string[] = [];
+  const stack: string[] = [];
+  let buf = '';
+  const decl = (d: string) => {
+    const m = /^\s*([a-z-]+)\s*:\s*([\s\S]+?)\s*$/.exec(d);
+    if (!m) return;
+    const p = m[1]!;
+    const v = m[2]!.replace(/\s+/g, ' ').replace(/\s*!important$/, '');
+    if (ORDER_PROP.test(p) || (p === 'position' && /^(?:absolute|fixed)$/.test(v)) || (/^flex-(?:direction|flow)$/.test(p) && /reverse/.test(v)))
+      out.push(`${stack.join(' » ')} | ${p}: ${v}`);
+  };
+  for (const ch of src) {
+    if (ch === '{') {
+      stack.push(buf.trim().replace(/\s+/g, ' '));
+      buf = '';
+    } else if (ch === '}') {
+      decl(buf);
+      buf = '';
+      stack.pop();
+    } else if (ch === ';') {
+      decl(buf);
+      buf = '';
+    } else buf += ch;
+  }
+  return out;
+}
+
+const PASS_SAME = '통과 — 보이는 차례가 DOM 차례와 같다';
+/** src/styles.css — 판정·근거(CHANGELOG 362차 절 표 (나)) */
+const ORDER: Record<string, string> = {
+  '#app > .titlebar | grid-row: 1': `${PASS_SAME}(shell.ts root.replaceChildren 차례 1~7행 — 접힌 리본 때문에 뒤 행이 당겨지지 않게 박는 규칙)`,
+  '#app > .ribbon-tabs | grid-row: 2': PASS_SAME,
+  '#app > .ribbon | grid-row: 3': PASS_SAME,
+  '#app > .filetabs | grid-row: 4': PASS_SAME,
+  '#app > .workspace | grid-row: 5': PASS_SAME,
+  '#app > .layouttabs | grid-row: 6': PASS_SAME,
+  '#app > .statusbar | grid-row: 7': PASS_SAME,
+  '#app > .viewbar | grid-row: 2': `${PASS_SAME}(보기 단추 줄을 리본 탭 줄 앞에 끼움 — 보기 모드에서 리본 탭 줄은 숨음)`,
+  '#app.ribbon-overlay > .ribbon | position: absolute': `${PASS_SAME}(탭 줄 바로 밑에 겹쳐 펼침, DOM도 탭 줄 바로 뒤)`,
+  '.drawing canvas | position: absolute': '셈 밖 — 도면 캔버스(글 없음)',
+  '.vp-controls | position: absolute': '셈 밖 — 쓰는 곳 0',
+  '.navbar | position: absolute': '셈 밖 — 쓰는 곳 0',
+  '.cmdline | position: absolute': `${PASS_SAME}(도면 칸 아래쪽, DOM도 도면 칸 뒤)`,
+  '.cmd-suggest | position: absolute': '통과 — 입력 줄 위에 뜨나 입력 칸이 부르는 후보 목록(초점은 입력 칸, 화살표로 고름) — 입력 칸 다음에 읽혀도 뜻이 같다',
+  '.palette-resize | position: absolute': '셈 밖 — 꾸밈 손잡이(aria-hidden)',
+  '.start | position: absolute': '통과 — 도면 칸을 덮는 시작 화면(혼자 보임, drawingHost 첫째)',
+  '.busy | position: absolute': '통과 — 진행 동안만 덮는 막 하나',
+  '.toast-wrap | position: fixed': '셈 밖 — 알림 영역(DOM 끝이 관례)',
+  '.menu | position: fixed': '통과 — 열면 초점이 메뉴 안으로 옮겨 읽기가 그 칸에서 시작',
+  '.dialog-back | position: fixed': '통과 — 모달(바깥 inert·초점 안)',
+  '.dyn | position: absolute': '셈 밖 — 쓰는 곳 0',
+  '@media (max-width: 759.98px) » .palette | position: absolute': `${PASS_SAME}(도면 아래 시트, DOM도 도면 칸 뒤)`,
+  '@media (max-width: 759.98px) » .palette-resize::before | position: absolute': '셈 밖 — 꾸밈',
+  '.ribbon-pop | position: fixed': '통과 — 열면 초점을 팝업 첫 컨트롤로, Tab 차례를 연 단추 바로 뒤처럼(283차)',
+  '.language-control-floating | position: fixed': '통과 — 머리(제목 막대)가 없는 쪽에서만 뜸(앱 화면은 제목 막대 안)',
+  '.language-list | position: fixed': '통과 — 누르기로 여는 언어 목록 팝업(site-kit)',
+  '.mview-card | position: absolute': `${PASS_SAME}(도면 아래, DOM도 drawingHost 끝)`,
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-column: 2':
+    '통과 — 낮은 화면은 결과 글·동작·닫기, DOM은 결과 글·닫기·동작: 결과 글이 먼저인 것은 같고 닫기·동작 단추는 서로 독립이라 뜻이 바뀌지 않는다',
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-column: 3': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
+  '.mv-acts | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
+  '.mv-snaps | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
+  '.mv-snap::before | position: absolute': '셈 밖 — 꾸밈(알약 그림)',
+};
+/** index.html 안 style */
+const HTML_ORDER: Record<string, string> = {
+  '.site-intro | grid-row: 1/-1': '통과 — 앱이 뜨기 전 정적 소개가 모든 행을 차지(혼자 보임)',
+};
+/** .ts 창 CSS(파일마다 수) — 판정·근거 */
+const TS_ORDER: Record<string, { n: number; why: string }> = {
+  'src/app/blkcmds-palette.ts': { n: 1, why: '통과 — 사용자가 연 블록 팔레트 창(본문 끝), 열면 초점이 창 안' },
+  'src/app/compare-ui.ts': { n: 2, why: '통과 — 도면 위 비교 막대·그 팝업: 앞뒤가 도면 캔버스(글 없음)라 차례가 뜻을 바꾸지 않음' },
+  'src/app/designcenter.ts': { n: 1, why: '통과 — 사용자가 연 디자인센터 창(본문 끝), 열면 초점이 내용 칸' },
+  'src/app/dimstyle.ts': { n: 1, why: '통과 — 오류 글이 그 칸 바로 뒤 줄 전체(grid-column 1/-1)' },
+  'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
+  'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
+  'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
+};
+const TS_RE =
+  /position:\s*['"]?(?:absolute|fixed)|grid-(?:area|row|column)(?:-start|-end)?\s*:|(?:row|column)-reverse|[;{]\s*order\s*:\s*-?\d|\.style\.(?:order|gridRow|gridColumn|gridArea|flexDirection|position)\s*=|setProperty\(\s*['"](?:order|grid-[a-z-]+|position|flex-direction)['"]/g;
+
+describe('362차 나) 의미 있는 순서 — 차례를 바꿀 수 있는 CSS 규칙', () => {
+  it('src/styles.css·index.html의 차례 규칙이 표와 같다(표 밖 새 규칙 0) — 판정은 통과 또는 셈 밖', () => {
+    expect(orderDecls(read('src/styles.css')).sort()).toEqual(Object.keys(ORDER).sort());
+    const html = read('index.html');
+    const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join('\n');
+    expect(orderDecls(styles).sort()).toEqual(Object.keys(HTML_ORDER).sort());
+    for (const v of [...Object.values(ORDER), ...Object.values(HTML_ORDER), ...Object.values(TS_ORDER).map((t) => t.why)]) expect(v).toMatch(/^(?:통과|셈 밖) — ./);
+  });
+
+  it('.ts 창 CSS의 차례 규칙 수가 파일마다 표와 같다(표 밖 새 규칙 0)', () => {
+    const got: Record<string, number> = {};
+    for (const f of walk('src')) {
+      const n = [...read(f).matchAll(TS_RE)].length;
+      if (n) got[f] = n;
+    }
+    expect(got).toEqual(Object.fromEntries(Object.entries(TS_ORDER).map(([f, t]) => [f, t.n])));
+  });
+
+  it('앱 틀 행 번호는 DOM 차례 그대로(제목 막대·리본 탭·리본·파일 탭·작업 영역·배치 탭·상태 막대)', () => {
+    const shell = read('src/app/ui/shell.ts');
+    expect(shell).toContain('root.replaceChildren(this.title, this.ribbonTabs, this.ribbon, this.fileTabs, this.workspace, this.layoutTabs, this.status, this.fileInput)');
+    expect(shell).toContain('this.root.insertBefore(this.mobile.bar, this.ribbonTabs)');
+    const decls = orderDecls(read('src/styles.css'));
+    const rowOf = (c: string) => Number(/grid-row: (\d+)$/.exec(decls.find((d) => d.startsWith(`#app > .${c} |`)) ?? '')?.[1]);
+    expect(['titlebar', 'ribbon-tabs', 'ribbon', 'filetabs', 'workspace', 'layouttabs', 'statusbar'].map(rowOf)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(rowOf('viewbar')).toBe(2);
+  });
+});

@@ -806,7 +806,7 @@ export async function groupFilterDialog(app: App, init: LayerFilter, previousNam
       h('label', { class: 'ltx-row' }, h('span', { class: 'ltx-h' }, '필터 이름(N):'), nameIn),
       init.parent ? h('div', { class: 'ltx-note' }, `상위 필터: ${ft(init.parent)}`) : null,
       h('div', { class: 'lf-grp' }, h('div', { class: 'ltx-col' }, h('div', { class: 'ltx-h' }, '도면층'), find, left.el), mid, h('div', { class: 'ltx-col' }, count, right.el)),
-      h('div', { class: 'ltx-note' }, '도면층을 끌어 오른쪽 목록에 놓거나 "도면층 추가"로 넣습니다. 두 번 누르면 옮깁니다. 그룹 필터는 이름이나 특성과 상관없이 고른 도면층을 보여 줍니다.'),
+      h('div', { class: 'ltx-note' }, '도면층을 끌어 오른쪽 "그룹 필터의 도면층" 목록에 놓거나 "도면층 추가"로 넣습니다. 두 번 누르면 옮깁니다. 그룹 필터는 이름이나 특성과 상관없이 고른 도면층을 보여 줍니다.'),
       err,
     );
     let ok = false;
@@ -907,7 +907,7 @@ export async function deleteFiltersDialog(app: App): Promise<number> {
       ),
       h('div', { class: 'ltx-col' }, h('div', { class: 'ltx-h' }, '삭제할 필터'), delList.el),
     ),
-    h('div', { class: 'ltx-note' }, '남길 필터를 왼쪽으로 옮긴 뒤 "필터 삭제"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.'),
+    h('div', { class: 'ltx-note' }, '남길 필터를 왼쪽 "유지할 필터" 목록으로 옮긴 뒤 "필터 삭제"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.'),
   );
   const dlg = wideDialog('도면층 필터 삭제', body, [
     { label: '닫기', value: 'close' },
