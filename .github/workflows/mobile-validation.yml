@@ -10,19 +10,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # 시험 파일(614개 — 한 러너에서 약 4~5분)을 휴대폰 로딩 비교와 따로, 러너 네 대에 나눠 동시에 돈다(vitest --shard).
+    # 시험 파일(614개 — 한 러너에서 약 4~5분)을 휴대폰 로딩 비교와 따로, 러너 다섯 대에 나눠 동시에 돈다(vitest --shard).
     # CI 9차: 세 대(조각마다 88~98초)가 휴대폰 검사(약 85초)보다 길어 네 대로, 무게표는 #371 시험 기록 601개로 새로(없는 파일은 앞 표 값)
     # CI 2차: 조각은 파일 무게표(tests/shard-weights.json)로 무거운 것부터 가장 가벼운 조각에 넣는다(tests/weighted-sequencer.ts —
     # 전에는 경로 해시로 같은 수씩이라 무거운 파일이 조각 2에 몰려 시험 시간 합 84·180·137초)
     # CI 20차: 무게표를 최근 여섯 실행(350~355차 PR)의 파일별 최댓값으로 새로(CI 16차 꼴 — 627 → 638 열쇠). 한 실행씩 빼고 견준 조각 최대 합
     # 평균 124.2 → 108.9초(이상 101.0초). 다섯 대(87.7초)는 PR 하나가 작업 8개를 써 계정 동시 작업 한도(20)에 닿을 수 있어 두지 않았다
+    # CI 21차: 네 대는 무게 합이 고른데도(조각마다 127초) 실제 합이 79·97·126·93초 — 실행마다 파일 시간이 흔들려 무게 꼴(최댓값·중앙값·평균·75%)을 바꿔도
+    # 한 실행씩 빼고 견준 조각 최대 합 평균이 108.6~110.0초(이상 99.1)로 같았다. 다섯 대로 87.4초(조각 3의 vitest 96초 → 휴대폰 검사 76~88초가 가장 긴 작업).
+    # 넷이 함께 돌아도 작업은 5+4+4+8 = 21로 한도를 하나 넘을 뿐(줄 서기)이고, 무게표는 여덟 실행(350~356차·CI 20차 PR)의 파일별 최댓값(638 → 639 열쇠)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    name: test (${{ matrix.shard }}/4)
+        shard: [1, 2, 3, 4, 5]
+    name: test (${{ matrix.shard }}/5)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -30,7 +33,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.shard }}/4
+      - run: npx vitest run --shard=${{ matrix.shard }}/5
   validate-mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
