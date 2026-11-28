@@ -206,11 +206,15 @@ let menuFallback: HTMLElement | null = null;
 let menuClosed: (() => void) | null = null;
 /** 메뉴 이름을 잇는 id(연 단추·머리글에 id가 없을 때) */
 let menuNameSeq = 0;
+/** 초점 없이 뜬 메뉴(커서를 올려 연 다기능 그립 메뉴)의 Esc 듣개를 떼는 것(351차 — 메뉴가 어떻게 닫히든 함께 뗀다) */
+let menuEscOff: (() => void) | null = null;
 
 export function closeMenu(restoreFocus = false): void {
   const had = !!openMenu;
   openMenu?.remove();
   openMenu = null;
+  menuEscOff?.();
+  menuEscOff = null;
   if (had && restoreFocus && menuOpener?.isConnected) {
     // 연 단추가 붙어 있지만 보이지 않으면(좁은 화면에서 「⋯」 메뉴로 옮겨 숨은 단추 — 그 단추에는 초점을 줄 수 없어 본문으로 빠졌다) 열기 전 초점(그 「⋯」)으로.
     // 그것도 없거나 숨었으면 지금처럼 연 단추
@@ -367,6 +371,19 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
       m.tabIndex = -1;
       m.focus();
     }
+  } else {
+    // 초점을 옮기지 않은 메뉴(351차 — WCAG 1.4.13 닫을 수 있음): 위 키 처리는 메뉴 안의 초점만 받아, 초점이 본문·마우스로 누른 단추에 남으면
+    // Esc가 앱으로 가 선택만 풀리고(그립은 사라짐) 메뉴는 옛 그립 항목으로 남았다. 창 capture 단계에서 Esc를 먼저 받아 메뉴만 닫는다(초점은 그대로).
+    // 차례는 떠 있는 메뉴가 먼저 — 초점을 옮긴 메뉴·대화 상자의 Esc처럼 뒤의 명령 취소·선택 해제로 넘기지 않는다(다음 Esc가 선택을 푼다).
+    // 입력기 조합 중의 Esc는 조합 취소라 넘긴다. 메뉴가 어떻게 닫히든 closeMenu가 이 듣개를 뗀다
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.isComposing || openMenu !== m) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeMenu();
+    };
+    window.addEventListener('keydown', esc, true);
+    menuEscOff = () => window.removeEventListener('keydown', esc, true);
   }
   setTimeout(() => {
     const off = (ev: Event) => {

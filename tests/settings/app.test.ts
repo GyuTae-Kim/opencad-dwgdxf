@@ -155,6 +155,31 @@ describe('다기능 그립 메뉴(GRIPMULTIFUNCTIONAL)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('351차(WCAG 1.4.13 (2)(3)): 커서를 메뉴로 옮기는 동안(그립에서 40픽셀 안)은 닫지 않고 시간이 지나도 남으며, 멀어지면 닫는다', () => {
+    vi.useFakeTimers();
+    try {
+      const h = setup();
+      const a = h.line(0, 0, 10, 0);
+      addHook(h.app.gripMenuProviders, { name: 'g', items: () => [{ label: '정점 추가', run: () => {} }] });
+      h.app.setSelection([a]);
+      h.move(P(10.5, 0.5));
+      vi.advanceTimersByTime(520);
+      expect(vi.mocked(dom.showMenu)).toHaveBeenCalledTimes(1);
+      // 커서를 올려 연 메뉴(초점을 옮기지 않음 — Esc 닫기는 tests/ui/hovercontent351.test.ts)
+      expect(vi.mocked(dom.showMenu).mock.calls[0]![3]).toEqual({ hover: true });
+      vi.mocked(dom.closeMenu).mockClear();
+      // 그립(10,0) 밖이지만 메뉴(커서 오른쪽 아래) 쪽 40픽셀 안: 둔다. 10초가 지나도 남는다(시간 닫힘 없음)
+      for (const p of [P(16, 6), P(25, 15), P(36, 22)]) h.move(p);
+      vi.advanceTimersByTime(10_000);
+      expect(vi.mocked(dom.closeMenu)).not.toHaveBeenCalled();
+      // 40픽셀 넘게 멀어지면(올림이 걷힘) 닫는다
+      h.move(P(60, 60));
+      expect(vi.mocked(dom.closeMenu)).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('객체 스냅(APERTURE·AUTOSNAP)', () => {
