@@ -1348,7 +1348,10 @@ export class TextEditor {
   // ---------------------------------------------------------------------------
 
   private btn(key: string, label: string, title: string, run: () => void, toggle = false): HTMLButtonElement {
-    const b = h('button', { type: 'button', title, 'aria-label': title }, label) as HTMLButtonElement;
+    // 접근 이름(353차 — WCAG 2.5.3, 252차 휴대폰 보기 단추·리본 단추 꼴): 낱말(한글)이 보이는 단추는 그 글이 이름이고 풀이는 title(접근 설명)에만 둔다.
+    // 전에는 aria-label에 풀이를 넣어 「확인」(→ 문자 편집기 닫기)·덧붙인 「속성 정의...」(→ 태그·프롬프트·기본값 편집)의 보이는 글이 다섯 언어 모두 이름에 없었다.
+    // 기호·글자 한 자 그림(B·I·U·½·⇤·↶·⋯ 등)은 보이는 낱말이 없어 풀이를 이름으로 그대로
+    const b = h('button', { type: 'button', title, 'aria-label': /[가-힣]/.test(label) ? undefined : title }, label) as HTMLButtonElement;
     if (toggle) b.setAttribute('aria-pressed', 'false');
     // 누를 때 편집 상자의 선택을 잃지 않게
     b.addEventListener('mousedown', (ev) => ev.preventDefault());

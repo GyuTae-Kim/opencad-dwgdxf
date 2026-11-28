@@ -287,7 +287,9 @@ export class RefEditBar {
 
   constructor(app: App, actions: BarActions) {
     ensureStyle();
-    const btn = (label: string, title: string, run: () => void, cls = '') => h('button', { type: 'button', title, 'aria-label': title, class: cls, onclick: () => run() }, label);
+    // 보이는 단추 글이 접근 이름, 풀이(명령 이름)는 title(접근 설명)에만(353차 — WCAG 2.5.3, 252차 꼴): 풀이를 이름으로 두어 일본어 「변경 사항 저장」
+    // (変更内容を保存)이 풀이 번역(変更を保存 …)에 없었다
+    const btn = (label: string, title: string, run: () => void, cls = '') => h('button', { type: 'button', title, class: cls, onclick: () => run() }, label);
     this.title = h('span', { class: 't' });
     this.el = h(
       'div',

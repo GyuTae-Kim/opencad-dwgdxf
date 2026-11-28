@@ -1,0 +1,383 @@
+/**
+ * 353차: 보이는 이름표가 접근 이름에 드는지(WCAG 2.2 2.5.3 Label in Name — STEP 241차와 같은 일) — 다섯 언어 화면.
+ * 말로 조작하는 사용자가 화면에 보이는 낱말로 칸을 부를 수 있게, 글이 보이는 누를 칸의 접근 이름(aria-labelledby·aria-label·감싼 label·글·title 차례)은
+ * 보이는 글을 담아야 한다(리드가 적어 둔 기준): 대소문자·문장부호·기호와 익힘 글자 「(A)」는 셈 밖, 아이콘·기호·글자 한 자 그림(응용프로그램 메뉴 「A」·
+ * 굵게 「B」)만 보이는 칸은 셈 밖, 보이는 글 뒤에 단축키·명령 이름을 붙인 이름은 담는 것으로 본다. 값을 보이는 고르기 단추(특성 창 색·주석 축척,
+ * 리본 색, 상태 막대 주석 축척 「1:1」)는 고르기 상자처럼 보이는 글이 값이라 셈 밖.
+ * 번역층(src/app/i18n.ts)은 글 마디와 aria-label을 같은 사전으로 따로 옮긴다 — 원문이 다른 두 글(보이는 「가져오기」 ↔ 풀이 「비교 도면의 객체 가져오기(COMPAREIMPORT)」)은
+ * 한 언어에서만 갈릴 수 있다(일본어 インポート ↔ 読み込み, 264차 메뉴 이름 시험 꼴).
+ * (1) 앱 틀(제목 막대·응용프로그램 메뉴·리본 모든 탭·접힌 패널 단추·파일 탭·상태 막대·시작 화면)과 도면 위 띠(도면 비교·참조 편집)·비교 설정 창·
+ *     문자 편집기 도구 모음(덧붙인 단추 둘 — entity.ts 「속성 정의...」·tablecmds.ts 「모든 셀」)·추가 각도 목록·입력 대화 상자를 진짜 함수로 그리고
+ *     진짜 번역층으로 다섯 언어에서 칸마다 본다. 화면·명령행·엔진·글꼴·토스트는 가짜(viewa11y252·menuname264 꼴).
+ * (2) 대화 상자의 확인 칸·라디오: <label>로 감싼 칸에 단 aria-label(직접 또는 이름을 받는 도움 함수)은 그 label 글을 다섯 언어에서 담는다 —
+ *     소스 글에서 짝을 찾는다(같은 식이면 통과, 두 리터럴이면 다섯 언어 번역으로 견줌, 그 밖의 꼴은 실패 — 고쳐 같은 식으로 두거나 이 표에).
+ * (3) src의 'aria-label' 자리 수를 파일마다 고정한다 — 새 자리가 생기면 보이는 글이 있는 칸인지 보고 이 표의 수를 고친다(351·352차 「표 밖 새 자리」 꼴).
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '../../src/app/app';
+import { installLocalization } from '../../src/app/i18n';
+import { DEGREE_UNITS } from '../../src/app/polar';
+import { closeMenu } from '../../src/app/ui/dom';
+import { translate } from '../../site/i18n.mjs';
+import { makeApp, settle } from '../polish/real-app';
+const { JSDOM } = createRequire(import.meta.url)('jsdom');
+
+vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
+vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../direct/fakes')).DirectCommandLine }));
+vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), EngineClient: (await import('../polish/fakes')).FakeEngine }));
+vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
+// 메뉴·대화 상자는 진짜(그 칸의 이름을 본다), 토스트만 가짜
+vi.mock('../../src/app/ui/dom', async (orig) => ({ ...(await orig<object>()), toast: vi.fn() }));
+
+const LANGS = [
+  ['ko', ''],
+  ['en', 'en/'],
+  ['ja', 'ja/'],
+  ['zh-CN', 'zh-CN/'],
+  ['de', 'de/'],
+] as const;
+
+let dispose: (() => void) | undefined;
+afterEach(async () => {
+  closeMenu();
+  await settle();
+  dispose?.();
+  dispose = undefined;
+  vi.unstubAllGlobals();
+});
+
+const stubDom = (path: string) => {
+  const dom = new JSDOM('<!doctype html><html lang="ko"><head><title>OpenCAD</title></head><body><div id="app"><header class="titlebar"></header></div></body></html>', {
+    url: `https://gyutae-kim.github.io/opencad-dwgdxf/${path}`,
+  });
+  const w = dom.window as unknown as Record<string, unknown>;
+  // 문자 편집기의 캔버스는 jsdom에 그리기가 없다(글만 본다)
+  (dom.window.HTMLCanvasElement.prototype as unknown as { getContext: () => null }).getContext = () => null;
+  for (const name of ['window', 'document', 'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'HTMLAnchorElement', 'MouseEvent', 'KeyboardEvent', 'MutationObserver', 'location', 'history', 'localStorage', 'CustomEvent'])
+    vi.stubGlobal(name, w[name]);
+  vi.stubGlobal('getComputedStyle', (el: Element, pseudo?: string) => dom.window.getComputedStyle(el, pseudo));
+  vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  return dom;
+};
+
+type ShellPart = {
+  activeTab: number;
+  ribbon: HTMLElement;
+  buildTitle(): void;
+  buildStatus(): void;
+  buildRibbon(): void;
+  buildStart(): void;
+  refreshTabs(): void;
+  foldedPanel(p: unknown): HTMLElement;
+};
+
+/** 셸 전체를 만들지 않고 제목 막대·상태 막대·시작 화면·파일 탭과 리본 모든 탭(탭마다 패널)을 그린다(menuname264 꼴). 리본 탭 수를 돌려준다 */
+async function frame(app: App, root: HTMLElement): Promise<number> {
+  const { Shell } = await import('../../src/app/ui/shell');
+  const part = (cls: string, tag = 'div') => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    return e;
+  };
+  const ribbonTabs = part('ribbon-tabs');
+  const ribbons = part('ribbons');
+  const fileTabs = part('filetabs');
+  const start = part('start');
+  const status = part('statusbar');
+  root.append(ribbonTabs, ribbons, fileTabs, start, status);
+  const sh = Object.assign(Object.create(Shell.prototype) as object, {
+    app,
+    // 언어 바꿈(relang — 최근 문서 다시 그리기)은 이 시험 밖: 번역층 뿌리 밖의 요소에 단다
+    root: document.createElement('div'),
+    title: root.querySelector('.titlebar'),
+    status,
+    statusBtns: {},
+    ribbonTabs,
+    ribbon: part('ribbon'),
+    fileTabs,
+    start,
+    startError: part('start-error'),
+    recentClear: part('recent-clear', 'button'),
+    recentList: part('recent', 'ul'),
+    activeTab: 0,
+    overlayMode: false,
+    foldedPop: null,
+    combos: null,
+    refreshStatus() {},
+    refreshRibbonState() {},
+    afterRibbonCommand() {},
+  }) as unknown as ShellPart;
+  sh.buildTitle();
+  sh.buildStatus();
+  sh.buildStart();
+  sh.refreshTabs();
+  sh.buildRibbon();
+  const tabs = ribbonTabs.children.length;
+  for (let i = 0; i < tabs; i++) {
+    sh.activeTab = i;
+    sh.ribbon = part('ribbon');
+    ribbons.append(sh.ribbon);
+    sh.buildRibbon();
+  }
+  // 접힌 패널 단추(좁은 창 — jsdom은 폭이 0이라 접히지 않아 하나를 직접)
+  ribbons.append(sh.foldedPanel({ title: '그리기', large: [{ label: '선', cmd: 'LINE', icon: 'line' }] }));
+  return tabs;
+}
+
+const FIELD = 'input, select, textarea';
+const CONTROLS = 'button, [role="button"], [role="tab"], [role^="menuitem"], a[href], input, select, textarea';
+/** 값을 보이는 고르기 단추(보이는 글이 값 — 고르기 상자 꼴, 이름은 줄 이름표·뜻) */
+const VALUE_BUTTONS = '.prop-color, .rprop-color, .as-scale-btn';
+/** 요소 글(aria-hidden·drop 꼴을 뺀 글 마디, 빈칸은 하나로) */
+const text = (el: Element | null, drop = ''): string => {
+  if (!el) return '';
+  const c = el.cloneNode(true) as Element;
+  for (const x of c.querySelectorAll(`[aria-hidden="true"], script, style${drop ? `, ${drop}` : ''}`)) x.remove();
+  return (c.textContent ?? '').replace(/\s+/g, ' ').trim();
+};
+/** 보이는 글: 입력 칸은 감싼 label의 글(칸 자신·다른 칸 뺌), 그 밖은 제 글 */
+const shown = (el: HTMLElement): string => (el.matches(FIELD) ? text(el.closest('label'), `${FIELD}, button`) : text(el));
+/** 접근 이름(이 앱의 칸 꼴만 셈): aria-labelledby → aria-label → 감싼 label(입력 칸) 또는 글 → title */
+const accName = (el: HTMLElement): string => {
+  const by = el.getAttribute('aria-labelledby');
+  if (by) return by.split(/\s+/).map((id) => text(document.getElementById(id))).join(' ');
+  const label = el.getAttribute('aria-label')?.trim();
+  if (label) return label;
+  return shown(el) || (el.getAttribute('title') ?? '');
+};
+/** 견줌 꼴: 소문자, 익힘 글자 「(A)」·「（A）」를 빼고 글자·숫자만 */
+const squash = (s: string) =>
+  s
+    .toLocaleLowerCase()
+    .replace(/[(（]\s*&?[a-z]\s*[)）]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+/** 셈 밖 글: 글자가 없는 기호·수(「▾」·「⋯」·「◀」), 라틴 글자 한 자 그림(「A」·「B」) */
+const glyph = (s: string) => !/\p{L}/u.test(squash(s)) || /^[a-z]$/.test(squash(s));
+
+describe('보이는 이름표가 접근 이름에 든다(WCAG 2.5.3 — 353차)', () => {
+  it.each(LANGS)('%s: 앱 틀·도면 위 띠·비교 설정·문자 편집기·추가 각도 목록·입력 대화 상자에서 글이 보이는 누를 칸의 이름은 보이는 글을 담는다', async (lang, path) => {
+    const dom = stubDom(path);
+    const h = makeApp();
+    const app = h.app;
+    const root = document.getElementById('app')!;
+    const tabs = await frame(app, root);
+    // 응용프로그램 메뉴(메뉴 항목 — 글 + 단축키)
+    root.querySelector<HTMLButtonElement>('button.app-button')!.click();
+    // 도면 위 띠: 도면 비교(가져오기·내보내기·정보가 있는 꼴)와 그 설정 창, 참조 편집
+    const viewEl = document.createElement('div');
+    viewEl.className = 'drawing';
+    root.append(viewEl);
+    (app.view as unknown as { el: HTMLElement }).el = viewEl;
+    const { CompareToolbar } = await import('../../src/app/compare-ui');
+    const { compareSettings } = await import('../../src/app/compare-vars');
+    const noop = () => {};
+    const bar = new CompareToolbar(app, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev: noop, next: noop, importObjects: noop, exportSnapshot: noop, info: noop, close: noop });
+    bar.openSettings();
+    const { RefEditBar } = await import('../../src/app/refedit-ui');
+    new RefEditBar(app, { add: noop, remove: noop, save: noop, discard: noop }).set('A', 1, true);
+    // 극좌표 추가 각도 목록(DSETTINGS 극좌표 추적 쪽)
+    const { polarAddEditor } = await import('../../src/app/polar-addlist');
+    root.append(polarAddEditor([15], DEGREE_UNITS).el);
+    // 여러 줄 문자 편집기 도구 모음 + 덧붙인 단추(속성 정의 편집 — textedit/entity.ts, 표 셀 — tablecmds.ts의 글 그대로)
+    const { TextEditor } = await import('../../src/app/textedit/editor');
+    const ed = new TextEditor(null, {
+      mode: 'mtext',
+      label: '시험',
+      text: 'abc',
+      height: 2.5,
+      style: 'Standard',
+      extra: [
+        { label: '속성 정의...', title: '태그·프롬프트·기본값 편집', run: noop },
+        { label: '모든 셀', title: '표의 모든 셀을 대화상자에서 고칩니다', run: noop },
+      ],
+    });
+    const edited = ed.open();
+    // 입력 대화 상자(ui/dom.ts form — 이름표 줄 + 칸, 바닥 단추)
+    const { form } = await import('../../src/app/ui/dom');
+    const asked = form('도면 특성', [
+      { key: 'a', label: '이름', type: 'text', value: '' },
+      { key: 'b', label: '주석', type: 'check', value: true },
+      { key: 'c', label: '형식', type: 'select', value: 'dxf', options: [{ value: 'dxf', label: 'DXF' }] },
+    ]);
+    dispose = await installLocalization(root);
+    await settle();
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe(lang), { timeout: 3000 });
+
+    const checked: string[] = [];
+    const left: string[] = [];
+    let value = 0;
+    for (const el of document.querySelectorAll<HTMLElement>(CONTROLS)) {
+      if (el.closest('[hidden]') || el.matches('[type="hidden"], .language-list *')) continue;
+      if (el.matches(VALUE_BUTTONS)) {
+        value++;
+        continue;
+      }
+      const vis = shown(el);
+      if (!vis || glyph(vis)) continue;
+      const name = accName(el);
+      checked.push(vis);
+      if (!squash(name).includes(squash(vis))) left.push(`${el.className || el.tagName.toLowerCase()}: 「${vis}」 ↔ 「${name}」`);
+    }
+    // 끝: 메뉴·편집기·대화 상자를 닫는다
+    closeMenu();
+    ed.cancel();
+    expect(await edited).toBeNull();
+    document.querySelector('.dialog')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(await asked).toBeNull();
+
+    expect(left).toEqual([]);
+    // 눈멀지 않았다: 리본 탭이 여럿이고 본 칸이 많다(리본·메뉴·시작 화면·띠·편집기·대화 상자), 값 단추는 셈 밖으로 셌다
+    expect(tabs).toBeGreaterThan(5);
+    expect(checked.length).toBeGreaterThan(150);
+    expect(value).toBeGreaterThan(0);
+    // 고친 칸(353차)이 본 칸에 들었다 — 화면 언어 글로
+    for (const k of ['확인', '속성 정의...', '가져오기', '변경 사항 저장', '파일 열기']) expect(checked, k).toContain(lang === 'ko' ? k : translate(k, lang));
+  });
+});
+
+const SRC = new URL('../../src/', import.meta.url);
+/** src 아래 .ts 파일(경로는 src/ 뒤) */
+const sources = (dir = SRC, out: [string, string][] = []): [string, string][] => {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) sources(new URL(`${e.name}/`, dir), out);
+    else if (e.name.endsWith('.ts')) {
+      const u = new URL(e.name, dir);
+      out.push([fileURLToPath(u).split('/src/').pop()!, readFileSync(u, 'utf8')]);
+    }
+  }
+  return out;
+};
+
+/** 식 하나: 작은따옴표 리터럴, 템플릿 리터럴(중첩 없음), 이름·속성·첨자 */
+const EXPR = String.raw`'(?:[^'\\\n]|\\.)*'|\`[^\`]*\`|[\w.[\]]+`;
+const LITERAL = /^'(?:[^'\\\n]|\\.)*'$/;
+const unq = (s: string) => s.slice(1, -1).replace(/\\(.)/g, '$1');
+
+describe('대화 상자 확인 칸·라디오: 감싼 label 글을 aria-label이 담는다(소스 글 — 353차)', () => {
+  it('짝마다 같은 식이거나 두 리터럴의 다섯 언어 번역이 담는다 — 그 밖의 꼴 0', () => {
+    const pairs: string[] = [];
+    const fail: string[] = [];
+    const odd: string[] = [];
+    let same = 0;
+    for (const [file, src] of sources()) {
+      if (!file.startsWith('app/')) continue;
+      // 이름을 다는 정의: 직접(const x = h('input', { type: 'checkbox'|'radio', …, 'aria-label': 식 })) · 도움 함수(const ck = (label: string, …) => { const c = h('input', { type: 'checkbox', 'aria-label': label }) …) 부름
+      const defs: { v: string; at: number; aria: string }[] = [];
+      // 속성 글에 든 템플릿 자리(`${…}`)의 중괄호는 넘긴다
+      for (const m of src.matchAll(/const (\w+) = h\('input', \{((?:[^{}]|\$\{[^}]*\})*)\}\)/g)) {
+        if (!/type: '(?:checkbox|radio)'/.test(m[2]!)) continue;
+        const a = new RegExp(String.raw`'aria-label': (${EXPR})`).exec(m[2]!);
+        if (a) defs.push({ v: m[1]!, at: m.index!, aria: a[1]! });
+      }
+      for (const m of src.matchAll(/const (\w+) = \((\w+): string[^)]*\) => \{\s*const \w+ = h\('input', \{ type: 'checkbox', 'aria-label': (\w+) \}\)/g)) {
+        if (m[2] !== m[3]) continue;
+        for (const c of src.matchAll(new RegExp(String.raw`const (\w+) = ${m[1]}\(('(?:[^'\\\n]|\\.)*')`, 'g'))) defs.push({ v: c[1]!, at: c.index!, aria: c[2]! });
+      }
+      // 감싼 label: h('label', {…}, 칸, 글) · h('label', {…}, h('span', {}, 글), 칸)
+      const wraps: { v: string; at: number; shown: string }[] = [];
+      for (const m of src.matchAll(new RegExp(String.raw`h\('label', \{[^}]*\}, (\w+), (${EXPR})\)`, 'g'))) wraps.push({ v: m[1]!, at: m.index!, shown: m[2]! });
+      for (const m of src.matchAll(new RegExp(String.raw`h\('label', \{[^}]*\}, h\('span', \{\}, (${EXPR})\), (\w+)\)`, 'g'))) wraps.push({ v: m[2]!, at: m.index!, shown: m[1]! });
+      for (const w of wraps) {
+        // 그 칸의 정의: 앞에서 가장 가까운 같은 이름(함수마다 같은 이름 c·cb를 다시 쓴다)
+        const d = defs.filter((x) => x.v === w.v && x.at < w.at).at(-1);
+        if (!d) continue;
+        const tag = `${file} ${w.v}: ${d.aria} ↔ ${w.shown}`;
+        pairs.push(tag);
+        if (d.aria === w.shown) {
+          same++;
+          continue;
+        }
+        if (!LITERAL.test(d.aria) || !LITERAL.test(w.shown)) {
+          odd.push(tag);
+          continue;
+        }
+        for (const [lang] of LANGS) {
+          const t = (s: string) => (lang === 'ko' ? s : translate(s, lang));
+          const [name, vis] = [t(unq(d.aria)), t(unq(w.shown))];
+          if (!squash(name).includes(squash(vis))) fail.push(`${lang} ${file} ${w.v}: 「${vis}」 ↔ 「${name}」`);
+        }
+      }
+    }
+    expect(fail).toEqual([]);
+    expect(odd).toEqual([]);
+    // 눈멀지 않았다: 같은 식(도움 함수 안 label·같은 리터럴)과 리터럴 짝(익힘 글자 「(A)」 붙은 label)을 함께 찾는다
+    expect(same).toBeGreaterThan(5);
+    expect(pairs.length).toBeGreaterThan(15);
+    for (const k of ["app/refedit-ui.ts rAuto: '모든 중첩된 객체 자동 선택' ↔ '모든 중첩된 객체 자동 선택(A)'", "app/laywalk.ts restore: '종료 시 복원' ↔ '종료 시 복원(R)'"]) expect(pairs).toContain(k);
+  });
+});
+
+/**
+ * src의 'aria-label' 자리 수(파일마다 — 353차 감사 표의 216줄·217자리 − 353차가 뗀 둘: 시작 화면 끌어 놓기 칸·참조 편집 띠 단추 도움 함수).
+ * 새 자리가 생기면: 글이 보이는 칸이면 그 이름이 보이는 글을 담는지(다섯 언어 — 위 두 시험의 꼴), 아이콘만 있는 칸·이름표 없는 입력 칸이면 셈 밖 — 보고 수를 고친다.
+ */
+const ARIA_SITES: Record<string, number> = {
+  'app/annot2-leader.ts': 1,
+  'app/annot2-misc.ts': 3,
+  'app/annoscale-palette.ts': 3,
+  'app/annoscale-status.ts': 4,
+  'app/arctext.ts': 2,
+  'app/assocarray-ui.ts': 2,
+  'app/blkcmds-palette.ts': 5,
+  'app/cadstandards.ts': 2,
+  'app/commandline.ts': 1,
+  'app/compare-ui.ts': 11,
+  'app/constraints.ts': 3,
+  'app/copytolayer.ts': 1,
+  'app/designcenter.ts': 5,
+  'app/dimstyle.ts': 8,
+  'app/dynblock.ts': 2,
+  'app/editcmds2-image.ts': 1,
+  'app/editcmds2-qp.ts': 6,
+  'app/express-draw.ts': 1,
+  'app/fieldcmds.ts': 6,
+  'app/i18n.ts': 4,
+  'app/laytrans.ts': 1,
+  'app/layerfilter-ui.ts': 16,
+  'app/layerstate-ui.ts': 4,
+  'app/layertools-ui.ts': 1,
+  'app/laywalk.ts': 2,
+  'app/mgr-ui.ts': 5,
+  'app/mlinecmds.ts': 6,
+  'app/options.ts': 1,
+  'app/polar-addlist.ts': 4,
+  'app/refedit-ui.ts': 8,
+  'app/tablecell-palette.ts': 5,
+  'app/tablecmds.ts': 5,
+  'app/textedit/editor.ts': 9,
+  'app/textedit/palette.ts': 6,
+  'app/textedit/styledlg.ts': 13,
+  'app/transmit.ts': 5,
+  'app/ui/colorpick.ts': 3,
+  'app/ui/dom.ts': 7,
+  'app/ui/mobileview.ts': 7,
+  'app/ui/palettes.ts': 16,
+  'app/ui/shell.ts': 19,
+  'app/xcompare.ts': 1,
+};
+
+describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보고 수를 고친다)", () => {
+  it('파일마다 자리 수가 표와 같다', () => {
+    const got = Object.fromEntries(
+      sources()
+        .map(([f, s]) => [f, (s.match(/'aria-label'/g) ?? []).length] as const)
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+    expect(got).toEqual(ARIA_SITES);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(215);
+  });
+});

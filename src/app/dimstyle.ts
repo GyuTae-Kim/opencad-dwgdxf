@@ -582,7 +582,8 @@ function editDialog(app: App, title: string, base: DimStyle | undefined, start: 
       const p = tabPanel(st, vars, fields, redraw);
       if (name === FIT_TAB) {
         // 치수 피쳐 축척의 "주석"(AcadAnnotative)
-        const c = h('input', { type: 'checkbox', 'aria-label': '주석' }) as HTMLInputElement;
+        // 이름은 감싼 label의 보이는 글 그대로(353차 — WCAG 2.5.3: 전에는 「주석」뿐이라 풀이 「(축척은 주석 축척을 따름)」이, 영어·독일어는 낱말까지 이름에 없었다)
+        const c = h('input', { type: 'checkbox', 'aria-label': '주석(축척은 주석 축척을 따름)' }) as HTMLInputElement;
         c.checked = !!anno;
         c.addEventListener('change', () => (anno = c.checked));
         p.append(h('label', { class: 'form-row', style: 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:3px 0' }, h('span', {}, '주석(축척은 주석 축척을 따름)'), c));

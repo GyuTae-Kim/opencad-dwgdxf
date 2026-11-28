@@ -433,7 +433,8 @@ async function start(app: App, ctx: CommandContext, st: DocState, blockKey: stri
       title: '외부 참조 비교',
       labels: ['현재 외부 참조에서만', '현재 외부 참조에 없음', '차이 없음'],
       extraSettings: () => {
-        const cb = h('input', { type: 'checkbox', 'aria-label': '호스트 객체 회색' }) as HTMLInputElement;
+        // 이름은 감싼 label의 보이는 글 그대로(353차 — WCAG 2.5.3: 전에는 줄인 글 「호스트 객체 회색」이라 다섯 언어 모두 보이는 글이 이름에 없었다)
+        const cb = h('input', { type: 'checkbox', 'aria-label': '호스트 도면 객체를 회색으로' }) as HTMLInputElement;
         cb.checked = Number(getCompareVar('XCOMPARECOLORMODE')) === 1;
         cb.addEventListener('change', () => setCompareVars({ XCOMPARECOLORMODE: cb.checked ? 1 : 0 }));
         return [h('h4', {}, '외부 참조 비교'), h('div', { class: 'row' }, h('label', { title: 'XCOMPARECOLORMODE' }, cb, '호스트 도면 객체를 회색으로'))];

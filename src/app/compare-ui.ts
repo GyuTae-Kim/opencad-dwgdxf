@@ -112,7 +112,9 @@ export class CompareToolbar {
   ) {
     this.labels = opts.labels ?? ['현재 도면에서만', '비교 도면에서만', '차이 없음'];
     ensureStyle();
-    const btn = (label: string, title: string, run: () => void) => h('button', { type: 'button', title, 'aria-label': title, onclick: () => run() }, label);
+    // 낱말(한글)이 보이는 단추는 그 글이 접근 이름, 풀이는 title(접근 설명)에만(353차 — WCAG 2.5.3, 252차 꼴): 풀이를 이름으로 두어 일본어·중국어
+    // 「가져오기」(インポート·导入)가 풀이 번역(読み込み·获取)에 없었다. 기호 단추(◀·▶·✕)는 풀이가 이름
+    const btn = (label: string, title: string, run: () => void) => h('button', { type: 'button', title, 'aria-label': /[가-힣]/.test(label) ? undefined : title, onclick: () => run() }, label);
     this.setBtn = btn('⚙ 설정', '비교 설정', () => this.toggleSettings());
     this.prevBtn = btn('◀', '이전 변경 세트', actions.prev);
     this.nextBtn = btn('▶', '다음 변경 세트', actions.next);
