@@ -1627,7 +1627,8 @@ export class Shell implements UiHooks {
     };
     this.fileTabs.append(tab(h('span', {}, '시작'), !app.active, () => app.activate(null)));
     for (const d of app.docs) {
-      const x = h('button', { type: 'button', class: 'icon-btn x', title: '닫기', 'aria-label': `${ft(d.name)} 닫기`, html: icon('close2') });
+      // 닫기 단추 이름은 보이는 탭 글과 같은 저장 이름(다른 이름으로 저장한 도면은 처음 이름 name과 다르다 — 363차)
+      const x = h('button', { type: 'button', class: 'icon-btn x', title: '닫기', 'aria-label': `${ft(d.saveName)} 닫기`, html: icon('close2') });
       x.addEventListener('click', (ev) => {
         ev.stopPropagation();
         app.close(d);
