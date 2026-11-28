@@ -161,7 +161,8 @@ async function configureDialog(app: App, ctx: CommandContext, st: DocState): Pro
   const downBtn = h('button', { class: 'ltx-btn', type: 'button', title: '아래로 이동' }, '▼');
   downBtn.addEventListener('click', () => move(1));
   const checks = STD_KINDS.map((k) => {
-    const c = h('input', { type: 'checkbox', checked: kinds.has(k), 'aria-label': STD_KIND_LABEL[k] }) as HTMLInputElement;
+    // 이름은 감싼 label의 보이는 글과 같은 식(353차 — WCAG 2.5.3: 전에는 「표준」이 빠진 종류 이름뿐)
+    const c = h('input', { type: 'checkbox', checked: kinds.has(k), 'aria-label': `${STD_KIND_LABEL[k]} 표준` }) as HTMLInputElement;
     c.addEventListener('change', () => {
       if (c.checked) kinds.add(k);
       else kinds.delete(k);

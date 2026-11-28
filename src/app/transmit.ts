@@ -341,8 +341,9 @@ function transmitDialog(st: DocState, sources: Source[], settings: TransmitSetti
       return c;
     };
     const bind = ck('외부 참조를 결합으로 바꾸기', settings.bind);
-    const clear = ck('참조 경로 지우기', settings.clearPaths);
-    const rep = ck('전송 보고서를 패키지에 넣기', settings.report);
+    // 이름은 감싼 label의 보이는 글 그대로(353차 — WCAG 2.5.3: 전에는 「(파일 이름만)」·「(.txt)」가 빠진 글이라 다섯 언어 모두 보이는 글이 이름에 없었다)
+    const clear = ck('참조 경로 지우기(파일 이름만)', settings.clearPaths);
+    const rep = ck('전송 보고서(.txt)를 패키지에 넣기', settings.report);
     const memo = h('textarea', { 'aria-label': '이 전송에 대한 메모' }) as HTMLTextAreaElement;
     const read = (): TransmitSettings => ({ folder: folder.value === 'flat' ? 'flat' : 'tree', format: format.value as TransmitFormat, bind: bind.checked, clearPaths: clear.checked, report: rep.checked });
     function update(): void {

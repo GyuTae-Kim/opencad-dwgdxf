@@ -70,8 +70,8 @@ describe('휴대폰 셀 편집기 도구 모음', () => {
     // 숨긴 도구도 그대로 동작한다: 문자 높이 칸에 값을 넣으면 그 높이
     const hi = bar().querySelector<HTMLInputElement>('input[aria-label="문자 높이"]')!;
     expect(hi.closest('.te-sec')).not.toBeNull();
-    // 모든 셀은 표 전체 셀 대화상자
-    bar().querySelector<HTMLButtonElement>('[aria-label="표의 모든 셀을 대화상자에서 고칩니다"]')!.click();
+    // 모든 셀은 표 전체 셀 대화상자(353차: 낱말이 보이는 단추는 그 글이 접근 이름 — 풀이는 title로만, WCAG 2.5.3)
+    bar().querySelector<HTMLButtonElement>('[title="표의 모든 셀을 대화상자에서 고칩니다"]')!.click();
     await settle();
     expect(document.querySelector('.dialog')).not.toBeNull();
   });

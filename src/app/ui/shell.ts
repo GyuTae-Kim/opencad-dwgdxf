@@ -2054,9 +2054,10 @@ export class Shell implements UiHooks {
   }
 
   private buildStart(): void {
+    // 접근 이름은 보이는 글(353차 — WCAG 2.5.3): 전에는 aria-label 「도면 파일 열기」가 보이는 안내 글(기기마다 하나 — 끌어다 놓기·골라 열기)을 덮어 다섯 언어 모두 이름에 없었다
     const drop = h(
       'div',
-      { class: 'dropzone', role: 'button', tabindex: 0, 'aria-label': '도면 파일 열기' },
+      { class: 'dropzone', role: 'button', tabindex: 0 },
       iconSpan('folder', 'big'),
       h('strong', { class: 'fine-only' }, 'DXF·DWG 파일을 여기에 끌어다 놓으십시오'),
       h('strong', { class: 'coarse-only' }, 'DXF·DWG 도면을 골라 여십시오'),
