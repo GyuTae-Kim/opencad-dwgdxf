@@ -560,13 +560,15 @@ export type FormField =
   | { key: string; label: string; type: 'custom'; el: HTMLElement; read: () => string; check?: () => string | null };
 
 let formListSerial = 0;
+let formErrorSerial = 0;
 
 /** 입력 칸 여러 개를 받는 대화상자(취소하면 null). check는 boolean, number는 숫자로 돌려준다 */
 export function form(title: string, fields: FormField[], opt: { ok?: string; note?: string; validate?: (v: Record<string, string | number | boolean>) => string | null } = {}): Promise<Record<string, string | number | boolean> | null> {
   return new Promise((resolve) => {
     let done = false;
     const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
-    const err = h('div', { class: 'form-error', role: 'alert' });
+    // 확인 글은 틀린 칸의 aria-describedby가 가리킨다(354차 — WCAG 3.3.1, mark)
+    const err = h('div', { class: 'form-error', role: 'alert', id: `form-error-${++formErrorSerial}` });
     const rows = fields.map((f) => {
       if (f.type === 'custom') {
         // 단추를 담은 칸은 <label>로 감싸지 않는다(이름표를 누르면 첫 단추가 눌린다). 이름은 칸 안의 요소가 스스로 단다
@@ -611,7 +613,28 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
       }
       return out;
     };
+    /**
+     * 틀린 칸 표시(354차 — WCAG 3.3.1): 그 칸에 aria-invalid="true"와 aria-describedby(확인 글)를 달고 초점·고름을 그 칸으로 옮긴다.
+     * 확인할 때마다 모두 떼고 다시 판정한다(null이면 떼기만)
+     */
+    const mark = (key: string | null) => {
+      for (const el of inputs.values()) {
+        el.removeAttribute('aria-invalid');
+        el.removeAttribute('aria-describedby');
+      }
+      const el = key === null ? undefined : inputs.get(key);
+      if (!el) return;
+      el.setAttribute('aria-invalid', 'true');
+      el.setAttribute('aria-describedby', err.id);
+      el.focus();
+      if (!(el instanceof HTMLSelectElement)) el.select();
+    };
+    // 값 칸(글·수·여러 줄)이 하나뿐이고 고르기·custom 칸이 없는 상자는 상자 전체의 확인 글(validate)도 그 칸의 것(확인 칸은 셈 밖).
+    // 값 칸이 여럿이면 validate가 어느 칸인지 돌려주지 않아 칸에 잇지 않는다(354차에 보고 둔 것)
+    const values = fields.filter((f) => f.type === 'text' || f.type === 'number' || f.type === 'textarea');
+    const lone = values.length === 1 && !fields.some((f) => f.type === 'select' || f.type === 'custom') ? values[0]!.key : null;
     const submit = () => {
+      mark(null);
       for (const f of fields) {
         const e = f.type === 'custom' ? (f.check?.() ?? null) : null;
         if (e) {
@@ -624,12 +647,14 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         if (f.type === 'number' && !Number.isFinite(v[f.key] as number)) {
           // 칸 이름표는 앱 낱말: 틀 「{0}: 숫자를 입력하십시오.」의 {0}은 번역층이 옮기지 않아 네 언어에서 한국어로 남았다 — 화면 언어로 끼운다(342차)
           err.textContent = `${uiText(f.label)}: 숫자를 입력하십시오.`;
+          mark(f.key);
           return;
         }
       }
       const e = opt.validate?.(v) ?? null;
       if (e) {
         err.textContent = e;
+        mark(lone);
         return;
       }
       done = true;
