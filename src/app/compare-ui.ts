@@ -24,7 +24,7 @@ const STYLE = `
 .cmp-bar .count{min-width:52px;text-align:center;color:var(--text-dim);font-variant-numeric:tabular-nums}
 .cmp-bar .chip{display:inline-flex;align-items:center;gap:4px;padding:0 5px;color:var(--text-dim);font-variant-numeric:tabular-nums}
 .cmp-bar .chip i{display:inline-block;width:10px;height:10px;border-radius:2px;border:1px solid rgba(0,0,0,.4)}
-.cmp-bar .busy{color:var(--accent);padding:0 6px}
+.cmp-bar .busy{color:var(--text);padding:0 6px}
 .cmp-pop{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:4;width:300px;padding:10px 12px;cursor:default;
  border:1px solid var(--border-soft);border-radius:6px;background:var(--bg-panel);box-shadow:0 6px 22px rgba(0,0,0,.45);font-size:12px;color:var(--text)}
 .cmp-pop h4{margin:8px 0 4px;font-size:11.5px;font-weight:600;color:var(--text-dim)}

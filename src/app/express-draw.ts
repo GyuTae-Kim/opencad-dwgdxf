@@ -315,7 +315,7 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
             {
               role: 'option',
               'aria-selected': String(i === pick),
-              style: `padding:3px 6px;cursor:pointer;${i === pick ? 'background:var(--accent, #2d6cdf);color:#fff' : ''}`,
+              style: `padding:3px 6px;cursor:pointer;${i === pick ? 'background:var(--bg-active);color:#fff' : ''}`,
               onclick: () => {
                 pick = i;
                 render();

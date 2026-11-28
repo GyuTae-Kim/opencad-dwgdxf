@@ -15,7 +15,7 @@
   --text-faint: #9aa4b2;
   --accent: #3d95f0;
   --accent-soft: rgba(61, 149, 240, 0.18);
-  --danger: #ff6b6b;
+  --danger: #ff6e6e;
   --ok: #52d68a;
   --canvas-model: #212830;
   --canvas-layout: #3b414b;
@@ -392,7 +392,7 @@ button {
   width: 18px;
   height: 18px;
   padding: 2px;
-  opacity: 0.6;
+  opacity: 0.7;
 }
 .filetab .x:hover {
   opacity: 1;
@@ -552,6 +552,7 @@ button {
 .cmd-suggest div.sel,
 .cmd-suggest div:hover {
   background: var(--bg-active);
+  color: #fff;
 }
 .cmd-suggest small {
   color: var(--text-dim);
@@ -1197,6 +1198,7 @@ table.grid tr.clickable {
 }
 .menu button:hover:not(:disabled) {
   background: var(--bg-active);
+  color: #fff;
 }
 .menu button:disabled {
   opacity: 0.4;
@@ -1363,7 +1365,7 @@ kbd {
     margin-left: -20px;
     border-radius: 2px;
     background: var(--text-faint);
-    opacity: 0.7;
+    opacity: 0.8;
   }
   /* 시트가 열려 있으면 명령행은 시트 위로 */
   .workspace:has(> .palette:not([hidden])) .cmdline {
@@ -1973,7 +1975,7 @@ button.aci.on {
 
 /* 블록 편집기 표시 */
 .layouttab.blockedit-label {
-  color: var(--accent, #4c9bff);
+  color: var(--text);
   cursor: default;
 }
 .layouttab.blockedit-close {
@@ -1995,7 +1997,7 @@ button.aci.on {
   --text: #1d2530;
   --text-dim: #4f5b69;
   --text-faint: #5f6a78;
-  --accent: #1f6fd1;
+  --accent: #1d6bcc;
   --accent-soft: rgba(31, 111, 209, 0.14);
   --danger: #c62828;
   --ok: #1b8a4a;
@@ -2023,6 +2025,63 @@ button.aci.on {
 :root[data-theme='light'] .filetab.active {
   color: #e8ebf0;
 }
+/* 밝은 테마 색 대비(359차 — WCAG 1.4.3·1.4.11): 시작 화면·카드는 도면 영역 색(어두움) 바탕에 밝은 테마 글(어두움)을 얹어 약 1.0~2.2:1이었다.
+   리본 켬 단추 글(#cfe5ff)·경고 글(#ffcf6b·#ffcc80·#ffb74d)·오류 글(#ff8a80)·블록 편집기 닫기(#ffb44c)는 어두운 바탕용 옅은 색이라 밝은 바탕에서 1.0~2.1:1,
+   ACI 색 칸 고름 윤곽(#fff)은 밝은 대화 상자 바탕에서 1.1:1, 도면 비교 막대는 어두운 판에 밝은 테마 글. 있는 토큰으로 바꾼다 */
+:root[data-theme='light'] .start {
+  background: var(--bg-app);
+}
+:root[data-theme='light'] .card {
+  background: var(--bg-panel);
+}
+:root[data-theme='light'] .rbtn-lg.on,
+:root[data-theme='light'] .rbtn-sm.on {
+  color: var(--bg-active);
+}
+:root[data-theme='light'] .chip.warn,
+:root[data-theme='light'] .form-error,
+:root[data-theme='light'] .layouttab.blockedit-close,
+:root[data-theme='light'] .icon-btn.as-warn,
+:root[data-theme='light'] .lf-warn,
+:root[data-theme='light'] .lf-err {
+  color: var(--danger);
+}
+:root[data-theme='light'] button.aci.on {
+  outline-color: var(--text);
+}
+:root[data-theme='light'] .cmp-bar {
+  background: var(--cmd-bg);
+}
+/* 올린 줄(--bg-hover)·고른 줄(--bg-active) 위의 흐린 글(--text-faint·--text-dim·--danger)은 4.5:1에 모자라(어두운 테마 올린 줄 3.0·고른 줄 2.5,
+   밝은 테마 올린 줄 4.25·고른 줄 1.1~1.2) 그 줄의 글 색을 따른다(359차 — WCAG 1.4.3). 고른 흐린 줄은 고른 줄 글(흰색). .ts 창 CSS의 줄도 여기서 함께(352차 꼴) */
+.menu button:hover:not(:disabled) kbd,
+.menu button:focus-visible kbd,
+.cmd-suggest div.sel small,
+.cmd-suggest div:hover small,
+.recent .recent-open:hover small,
+.dc-tree .n:hover .c,
+.dc-row:hover .d,
+.ltx-list .it:hover .tag,
+.ltx-list .it.dim:hover,
+.as-item.dim:hover,
+.u2-list .u2-item.dim:hover,
+.re-tree button:hover .k,
+.re-tree button.bad:hover,
+.et-tree label:hover .k,
+.et-tree label.miss:hover,
+.et-tree label.miss:hover .st,
+.lf-node:hover .tw,
+.lf-node:hover .tag,
+.mgr-list tbody tr.ro:hover td {
+  color: inherit;
+}
+.ltx-list .it.sel.dim,
+.as-item.sel.dim,
+.u2-list .u2-item.sel.dim,
+.re-tree button.on.bad,
+.mgr-list tbody tr.on.ro td {
+  color: #fff;
+}
 .start-new {
   display: flex;
   flex-wrap: wrap;
@@ -2031,7 +2090,8 @@ button.aci.on {
 /* Lightweight welcome page; CAD is loaded after an open/create action. */
 .site-intro.boot-start { width: min(928px, 100%); max-height: 100%; margin: 0 auto; }
 .site-intro.boot-start a { color: #8cc5ff; }
-[data-theme="light"] .site-intro.boot-start a { color: #165da8; }
+[data-theme="light"] .site-intro.boot-start a,
+[data-theme="light"] .viewer-guide a { color: #165da8; }
 .boot-start nav a { display: inline-flex; align-items: center; min-height: 32px; }
 .boot-start.drag { outline: 2px dashed var(--accent); outline-offset: -12px; }
 .boot-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 8px; }
@@ -2187,7 +2247,7 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   color: var(--accent);
 }
 .vb-btn.on .vb-lbl {
-  color: var(--accent);
+  color: var(--text);
 }
 /* 보기 모드 ↔ 편집 화면 단추(제목 막대): 손가락 기기에서만 */
 .mode-btn {
@@ -2434,7 +2494,7 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 }
 .mv-chip.primary {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--bg-active);
   color: #fff;
 }
 .mv-chip svg {
