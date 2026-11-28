@@ -207,7 +207,8 @@ export function registerUtil2MiscCommands(app: App): void {
         'div',
         {},
         h('div', { class: 'u2-grid2' }, h('div', {}, h('div', { class: 'u2-note' }, '명명된 객체(N)'), kinds.el), h('div', {}, h('div', { class: 'u2-note' }, '항목(I)'), items.el)),
-        h('div', { class: 'form-row', style: 'margin-top:10px;grid-template-columns:190px 1fr' }, h('span', {}, '기존 이름(O):'), oldIn),
+        // 보이는 「기존 이름(O):」이 칸 이름(360차 — WCAG 3.3.2: 전에는 div 줄이라 이름이 자리 글뿐). 새 이름 줄은 단추 글이 이름표라 div 그대로(label이면 이름표 누름이 단추를 누름)
+        h('label', { class: 'form-row', style: 'margin-top:10px;grid-template-columns:190px 1fr' }, h('span', {}, '기존 이름(O):'), oldIn),
         h('div', { class: 'form-row', style: 'grid-template-columns:190px 1fr' }, button('다음으로 이름 바꾸기(R):', doRename), newIn),
         h('div', { class: 'u2-note' }, '확인을 누르면 대화상자에서 바꾼 이름을 모두 한 번에 적용합니다(명령 취소 한 번으로 되돌림). * ?로 여러 이름을 바꿀 수 있습니다(STAIR$* → S_*).'),
         err,

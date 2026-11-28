@@ -349,7 +349,8 @@ export function registerUtil2SelectCommands(app: App): void {
         },
       );
       refreshProps();
-      const row = (label: string, el: HTMLElement) => h('div', { class: 'form-row' }, h('span', {}, label), el);
+      // 줄을 label로 감싸 보이는 글이 칸 이름이 된다(360차 — WCAG 3.3.2: 전에는 div 줄이라 고르기 넷은 이름이 없고 값 칸은 자리 글 「값」뿐)
+      const row = (label: string, el: HTMLElement) => h('label', { class: 'form-row' }, h('span', {}, label), el);
       const body = h(
         'div',
         { class: 'form' },
