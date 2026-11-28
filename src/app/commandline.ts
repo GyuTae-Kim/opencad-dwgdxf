@@ -10,6 +10,7 @@ import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
 import { parseBearing, parseUnitAngle } from '../core/units';
 import { unmark } from './filetext';
+import { noteLogged } from './ui/dom';
 /**
  * 차례로 이어 붙일 글 조각들: 도면 글 표시(ft — filetext.ts)가 조각 경계에서 나뉘면 그 조각 안에서 닫고 다음 조각에서 다시 연다
  * (프롬프트를 키워드 단추로 나눌 때 — 번역층은 글 마디마다 지킨다)
@@ -71,6 +72,10 @@ export class CommandLine {
     this.el.className = 'cmdline';
     this.hist = document.createElement('div');
     this.hist.className = 'cmd-history';
+    // 기록 줄(명령 결과·오류·찾은 수·열기 요약·켜고 끄기·팔레트 칸 오류)은 초점을 옮기지 않고 생기는 상태 글이라 알림 영역으로 둔다(356차 — WCAG 4.1.3).
+    // 전에는 role·aria-live가 없어 화면 읽기 프로그램이 바로 읽지 않았다. log는 새로 붙인 줄만 차례로 읽는다(지난 줄·400줄 넘어 빠지는 줄은 읽지 않음)
+    this.hist.setAttribute('role', 'log');
+    this.hist.setAttribute('aria-live', 'polite');
     const row = document.createElement('div');
     row.className = 'cmd-row';
     this.promptEl = document.createElement('span');
@@ -193,6 +198,8 @@ export class CommandLine {
     this.hist.append(div);
     while (this.hist.childElementCount > 400) this.hist.firstElementChild?.remove();
     this.hist.scrollTop = this.hist.scrollHeight;
+    // 같은 틱에 같은 소식을 알림 줄로도 띄우는 곳(열기·받기 실패·LISP 알림 등)이 거듭 읽히지 않게 알린다(356차 — ui/dom.ts noteLogged)
+    noteLogged(this.el);
   }
 
   /** "점 지정 또는 [윈도우(W)/이전(P)] <범위>:" 형식. 대괄호 안 키워드는 눌러서 고를 수 있다 */

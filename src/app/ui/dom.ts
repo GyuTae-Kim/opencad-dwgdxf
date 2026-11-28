@@ -52,6 +52,25 @@ export interface ToastAction {
 }
 
 /**
+ * 방금 기록 줄을 붙인 명령행(356차 — CommandLine.print가 noteLogged로 알린다). 명령행 기록은 알림 영역(role="log")이라, 같은 틱(다음 마이크로태스크 전)에
+ * 같은 소식을 알림 줄로도 띄우면(열기·받기 실패·LISP 알림·외부 참조 바뀜·참조 편집 내려받음·외부 파일·SHX 글꼴 연결) 화면 읽기 프로그램이 거듭 읽는다.
+ * 그 틱의 첫 단추 없는 알림은 기록이 읽히는 상태면 화면에만 둔다(aria-hidden). 기록이 숨었으면(보기 모드 — 명령행 display:none, 좁은 화면에서 키보드가
+ * 올라와 시트에서 입력 중 — visibility:hidden) 알림이 그대로 읽힌다
+ */
+let logged: Element | null = null;
+export function noteLogged(el: Element): void {
+  if (!logged) queueMicrotask(() => (logged = null));
+  logged = el;
+}
+
+/** 기록이 화면 읽기 프로그램에 읽히는 상태인가: 문서에 붙어 있고 보기 모드가 아니며 숨김·display:none·visibility:hidden이 아님 */
+function logShown(el: Element): boolean {
+  if (!el.isConnected || el.closest('.view-mode') || getComputedStyle(el).visibility === 'hidden') return false;
+  for (let e: Element | null = el; e; e = e.parentElement) if ((e instanceof HTMLElement && e.hidden) || getComputedStyle(e).display === 'none') return false;
+  return true;
+}
+
+/**
  * 잠깐 보이는 알림. 오류는 화면 읽기 프로그램이 바로 읽게 role="alert"로 둔다.
  * action이 있으면 단추와 닫기 단추를 붙이고 시간으로 닫지 않는다(355차 — WCAG 2.2.1: 누를 단추가 든 알림은 누를 때까지). 단추 없는 알림은 ms 뒤 닫히되
  * 포인터를 올리거나 초점이 든 동안 시간을 멈추고 떠나면 ms를 처음부터 다시 준다(closeAfter). ms가 0이면 닫을 때까지 남는다.
@@ -71,7 +90,10 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
   }
   // 알림이 모두 사라진 뒤 새 알림은 다시 제자리(위쪽)에서(352차 — 비킨 자리는 그때의 초점 칸 몫)
   if (!toastWrap.firstElementChild) toastWrap.classList.remove('low');
-  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' ? 'alert' : undefined }, h('span', { class: 'toast-text' }, text));
+  // 같은 틱에 같은 소식을 명령행 기록(알림 영역)에 넣었으면 화면에만(356차 — noteLogged). 단추 든 알림은 늘 읽히고 그 틱의 둘째 알림부터는 그대로
+  const quiet = !action && logged !== null && logShown(logged);
+  if (!action) logged = null;
+  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' && !quiet ? 'alert' : undefined, 'aria-hidden': quiet ? 'true' : undefined }, h('span', { class: 'toast-text' }, text));
   if (action) {
     t.classList.add('has-action');
     const run = h('button', { type: 'button', class: 'toast-action' }, action.label);
