@@ -21,6 +21,7 @@ import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
 import { ask, dialog, form, h, showMenu, tabKeyTarget } from './ui/dom';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
 
 type Opt = { value: string; label: string };
@@ -524,14 +525,24 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
         const i = h('input', { 'aria-label': f.label, style: `${CSS_IN};width:110px`, inputmode: f.kind === 'text' || f.kind === 'lw' || f.signed ? undefined : 'decimal' }) as HTMLInputElement;
         i.value = f.kind === 'angle' ? String(+((Number(cur) * 180) / Math.PI).toFixed(6)) : f.kind === 'lw' ? String(Number(cur) < 0 ? Number(cur) : Number(cur) / 100) : String(cur);
         i.addEventListener('keydown', (ev) => ev.stopPropagation());
+        // 숫자가 아니면 테두리 색만이 아니라 칸 줄 아래 글(있는 틀 「{0}: 숫자를 입력하십시오.」 — 이름표는 화면 언어, 바로 읽히는 알림)로 알리고
+        // 그 칸에 잇는다(aria-invalid·aria-describedby — 354차, WCAG 3.3.1). 맞는 값이면 뗀다. 대화 상자에는 한 탭 쪽만 있어 변수 이름이 id로 겹치지 않는다
+        const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}`, style: 'grid-column:1/-1' });
         i.addEventListener('change', () => {
           if (f.kind === 'text') return set(i.value);
           const n = Number(i.value.trim());
           if (!Number.isFinite(n)) {
             i.style.borderColor = 'var(--danger)';
+            bad.textContent = `${uiText(f.label)}: 숫자를 입력하십시오.`;
+            i.setAttribute('aria-invalid', 'true');
+            i.setAttribute('aria-describedby', bad.id);
+            i.after(bad);
             return;
           }
           i.style.borderColor = '';
+          bad.remove();
+          i.removeAttribute('aria-invalid');
+          i.removeAttribute('aria-describedby');
           if (f.kind === 'angle') set((n * Math.PI) / 180);
           else if (f.kind === 'int') set(Math.max(0, Math.round(n)));
           else if (f.kind === 'lw') set(n < 0 ? Math.round(n) : Math.round(n * 100));
