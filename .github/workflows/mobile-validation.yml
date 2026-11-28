@@ -14,6 +14,8 @@ jobs:
     # CI 9차: 세 대(조각마다 88~98초)가 휴대폰 검사(약 85초)보다 길어 네 대로, 무게표는 #371 시험 기록 601개로 새로(없는 파일은 앞 표 값)
     # CI 2차: 조각은 파일 무게표(tests/shard-weights.json)로 무거운 것부터 가장 가벼운 조각에 넣는다(tests/weighted-sequencer.ts —
     # 전에는 경로 해시로 같은 수씩이라 무거운 파일이 조각 2에 몰려 시험 시간 합 84·180·137초)
+    # CI 20차: 무게표를 최근 여섯 실행(350~355차 PR)의 파일별 최댓값으로 새로(CI 16차 꼴 — 627 → 638 열쇠). 한 실행씩 빼고 견준 조각 최대 합
+    # 평균 124.2 → 108.9초(이상 101.0초). 다섯 대(87.7초)는 PR 하나가 작업 8개를 써 계정 동시 작업 한도(20)에 닿을 수 있어 두지 않았다
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -39,7 +41,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # 휴대폰 로딩 비교에 쓰는 한글 글꼴(apt)과 lighthouse·playwright-cli(npm)는 빌드·기준 빌드와 함께 뒤에서 설치한다
+      # 휴대폰 로딩 비교에 쓰는 한글 글꼴(apt)과 lighthouse(npm)는 빌드·기준 빌드와 함께 뒤에서 설치한다(CI 20차: playwright-cli는 browser-check 작업이 받는다)
       # (CI 1차 — 전에는 기준 빌드가 끝난 뒤 차례로 설치해 약 15~25초를 더 기다렸다). 비교 바로 앞 단계에서 끝을 기다리고 실패면 멈춘다
       - name: Start installing mobile audit tools in the background
         run: |
@@ -47,7 +49,7 @@ jobs:
           # CI 12차: apt 미러가 잠깐 비면 글꼴 설치가 실패해 휴대폰 검사가 멈췄다(2026-11-28 STEP #256 「E: Unable to locate package fonts-noto-cjk」 —
           # 같은 러너 이미지의 앞뒤 실행은 통과). 목록 받기·설치를 세 번까지(사이 5초, apt 받기도 세 번까지) 다시 하고, 셋 다 실패해야 실패로 적는다
           nohup sh -c 'rc=1; for i in 1 2 3; do if sudo apt-get update -qq -o Acquire::Retries=3 && sudo apt-get install --no-install-recommends -y -o Acquire::Retries=3 fonts-noto-cjk; then rc=0; break; fi; echo "fonts install attempt $i failed"; sleep 5; done; echo $rc > "$RUNNER_TEMP/bg/fonts.rc"' > "$RUNNER_TEMP/bg/fonts.log" 2>&1 &
-          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund lighthouse@13.5.0 @playwright/cli; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund lighthouse@13.5.0; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
           # CI 7차: 비교와 같은 플래그의 headless Chrome을 빈 쪽으로 한 번 띄웠다 꺼서 데운다(글꼴·도구 설치·빌드와 겹침 — 비교 첫 번 baseline-1이
           # Chrome 찬 시작(CI 6차가 찍은 값 1~22초)을 혼자 물던 것). 따로 된 프로필·60초 끊기, 실패해도 비교를 막지 않는다. 비교는 그대로 번마다 새 프로필이다
           nohup sh -c 't=$(date +%s%N); timeout 60 "$(command -v google-chrome-stable || command -v google-chrome)" --headless --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/bg/warm-profile" --dump-dom about:blank > /dev/null 2>&1; w=$?; echo "chrome warm-up exit $w in $(( ($(date +%s%N) - t) / 1000000 )) ms"; echo 0 > "$RUNNER_TEMP/bg/warm.rc"' > "$RUNNER_TEMP/bg/warm.log" 2>&1 &
@@ -92,7 +94,7 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
           # 기준 커밋의 node_modules를 이 커밋의 것으로 되돌린다(성능 명령은 공용 사이트 도구 opencad-site-kit에 있다)
           if [ "$same_deps" = 0 ]; then npm ci; fi
-      - name: Wait for mobile audit tools (Korean glyphs, lighthouse, playwright-cli)
+      - name: Wait for mobile audit tools (Korean glyphs, lighthouse)
         timeout-minutes: 5
         run: |
           until [ -e "$RUNNER_TEMP/bg/fonts.rc" ] && [ -e "$RUNNER_TEMP/bg/audit.rc" ] && [ -e "$RUNNER_TEMP/bg/warm.rc" ]; do sleep 0.5; done
@@ -118,14 +120,7 @@ jobs:
           cp .github/lighthouse-rounds.mjs "$RUNNER_TEMP/mobile-audit/"
           node "$RUNNER_TEMP/mobile-audit/lighthouse-rounds.mjs" .runtime/performance
           node_modules/.bin/opencad-site performance-summary .runtime/performance >> "$GITHUB_STEP_SUMMARY"
-          cli="$RUNNER_TEMP/mobile-audit/node_modules/.bin/playwright-cli"
-          session="mobile-$GITHUB_RUN_ID"
-          trap '"$cli" -s="$session" close || true; kill "$baseline_pid" "$candidate_pid" 2>/dev/null || true' EXIT
-          "$cli" -s="$session" open http://127.0.0.1:4321/ --config=tools/mobile-browser.json
-          "$cli" -s="$session" run-code "async (page) => { await page.locator('.start .dropzone').getByRole('button', {name:'파일 열기',exact:true}).click(); }"
-          "$cli" -s="$session" upload public/samples/opencad-sample.dxf
-          "$cli" -s="$session" run-code "$(cat tools/mobile-browser-check.js)" | tee .runtime/performance/browser.txt
-          node tools/check-browser-result.mjs .runtime/performance/browser.txt
+          # CI 20차: 휴대폰 브라우저 확인(playwright-cli — 파일 열기·올리기·화면 확인)은 아래 browser-check 작업이 따로 한다(NC·STEP CI 17차 꼴)
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -137,3 +132,47 @@ jobs:
             .runtime/performance/*.html
             .runtime/performance/*.png
             .runtime/performance/*.txt
+
+  # CI 20차: 휴대폰 브라우저 확인을 성능 견줌(lighthouse 여섯 번)과 다른 러너에서 겹쳐 돌린다(NC·STEP CI 17차 꼴 — 그쪽에서 validate-mobile 약 11초 줄음).
+  # 전에는 견줌 단계(58초 — 355차 PR) 끝에 차례로 브라우저 띄우기·올리기·확인을 더했다. 같은 러너에서 겹치면 성능 측정이 흔들리므로 작업을 나눈다.
+  # 후보 빌드는 vite build만(dist만 쓴다 — 두 검사는 SEO validation이 한다), 글꼴·도구는 뒤에서 설치한다. 확인 단계·파일은 그대로다
+  browser-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start installing browser check tools in the background
+        run: |
+          mkdir -p "$RUNNER_TEMP/bg"
+          nohup sh -c 'rc=1; for i in 1 2 3; do if sudo apt-get update -qq -o Acquire::Retries=3 && sudo apt-get install --no-install-recommends -y -o Acquire::Retries=3 fonts-noto-cjk; then rc=0; break; fi; echo "fonts install attempt $i failed"; sleep 5; done; echo $rc > "$RUNNER_TEMP/bg/fonts.rc"' > "$RUNNER_TEMP/bg/fonts.log" 2>&1 &
+          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+      - run: npx vite build
+      - name: Wait for browser check tools (Korean glyphs, playwright-cli)
+        timeout-minutes: 5
+        run: |
+          until [ -e "$RUNNER_TEMP/bg/fonts.rc" ] && [ -e "$RUNNER_TEMP/bg/audit.rc" ]; do sleep 0.5; done
+          tail -n 3 "$RUNNER_TEMP/bg/fonts.log" "$RUNNER_TEMP/bg/audit.log"
+          [ "$(cat "$RUNNER_TEMP/bg/fonts.rc")" = 0 ] && [ "$(cat "$RUNNER_TEMP/bg/audit.rc")" = 0 ]
+      - name: Check the candidate build in a mobile browser
+        timeout-minutes: 5
+        run: |
+          mkdir -p .runtime/performance
+          node_modules/.bin/opencad-site serve-performance dist 4321 > "$RUNNER_TEMP/browser-candidate.log" 2>&1 &
+          candidate_pid=$!
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:4321/ > /dev/null; then break; fi
+            sleep 0.2
+          done
+          cli="$RUNNER_TEMP/mobile-audit/node_modules/.bin/playwright-cli"
+          session="mobile-$GITHUB_RUN_ID"
+          trap '"$cli" -s="$session" close || true; kill "$candidate_pid" 2>/dev/null || true' EXIT
+          "$cli" -s="$session" open http://127.0.0.1:4321/ --config=tools/mobile-browser.json
+          "$cli" -s="$session" run-code "async (page) => { await page.locator('.start .dropzone').getByRole('button', {name:'파일 열기',exact:true}).click(); }"
+          "$cli" -s="$session" upload public/samples/opencad-sample.dxf
+          "$cli" -s="$session" run-code "$(cat tools/mobile-browser-check.js)" | tee .runtime/performance/browser.txt
+          node tools/check-browser-result.mjs .runtime/performance/browser.txt
