@@ -296,6 +296,11 @@ let menuClosed: (() => void) | null = null;
 let menuNameSeq = 0;
 /** 초점 없이 뜬 메뉴(커서를 올려 연 다기능 그립 메뉴)의 Esc 듣개를 떼는 것(351차 — 메뉴가 어떻게 닫히든 함께 뗀다) */
 let menuEscOff: (() => void) | null = null;
+/**
+ * 메뉴 바깥 누르기 듣개를 떼는 것(364차 — Esc 듣개처럼 메뉴가 어떻게 닫히든 함께 뗀다). 전에는 바깥을 눌러 닫을 때만 그 듣개가 스스로 떼어,
+ * 항목 고르기·Esc·Tab·다른 메뉴 열기로 닫은 메뉴마다 창에 하나씩 남았다(다음 누르기에는 열린 메뉴가 없어 스스로도 떼지 못해 앱이 사는 동안 쌓임)
+ */
+let menuOutsideOff: (() => void) | null = null;
 
 export function closeMenu(restoreFocus = false): void {
   const had = !!openMenu;
@@ -303,6 +308,8 @@ export function closeMenu(restoreFocus = false): void {
   openMenu = null;
   menuEscOff?.();
   menuEscOff = null;
+  menuOutsideOff?.();
+  menuOutsideOff = null;
   if (had && restoreFocus && menuOpener?.isConnected) {
     // 연 단추가 붙어 있지만 보이지 않으면(좁은 화면에서 「⋯」 메뉴로 옮겨 숨은 단추 — 그 단추에는 초점을 줄 수 없어 본문으로 빠졌다) 열기 전 초점(그 「⋯」)으로.
     // 그것도 없거나 숨었으면 지금처럼 연 단추
@@ -473,14 +480,14 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
     window.addEventListener('keydown', esc, true);
     menuEscOff = () => window.removeEventListener('keydown', esc, true);
   }
+  // 바깥 누르기는 다음 틱부터(연 누름이 곧바로 닫지 않게). 그사이 닫혔거나 다른 메뉴로 바뀌었으면 달지 않는다. 떼기는 closeMenu가(364차)
   setTimeout(() => {
+    if (openMenu !== m) return;
     const off = (ev: Event) => {
-      if (openMenu && !openMenu.contains(ev.target as Node)) {
-        closeMenu();
-        window.removeEventListener('pointerdown', off, true);
-      }
+      if (openMenu && !openMenu.contains(ev.target as Node)) closeMenu();
     };
     window.addEventListener('pointerdown', off, true);
+    menuOutsideOff = () => window.removeEventListener('pointerdown', off, true);
   });
 }
 
