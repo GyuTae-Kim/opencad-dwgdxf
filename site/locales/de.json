@@ -2262,7 +2262,7 @@
   "날짜: {0}": "Datum: {0}",
   "날짜·파일 이름·객체 특성 등을 문자에 넣기": "Einfügen von Datum, Dateinamen, Objekteigenschaften usw. in Text",
   "남 6 시 = 270": "Süd 6:00 = 270",
-  "남길 필터를 왼쪽 \"유지할 필터\" 목록으로 옮긴 뒤 \"필터 삭제\"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.": "Verschieben Sie die Filter, die Sie behalten möchten, nach links in die Liste „Beizubehaltende Filter“ und klicken Sie auf „Filter löschen“. Wenn innerhalb des zu löschenden Filters ein Filter verbleibt, wird dieser nach oben verschoben.",
+  "남길 필터를 왼쪽 \"유지할 필터\" 목록으로 옮긴 뒤 \"필터 삭제\"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.": "Verschieben Sie die Filter, die Sie behalten möchten, nach links in die Liste „Beizubehaltende Filter“ und klicken Sie auf „Filter löschen“. Liegt ein beizubehaltender Filter in einem zu löschenden Filter, wird er in die nächste verbleibende übergeordnete Ebene verschoben und beibehalten.",
   "남동 등각": "SO-Isometrie",
   "남서 등각": "SW-Isometrie",
   "남은 태그 {0}": "Verbleibende Tags {0}",

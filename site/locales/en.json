@@ -2262,7 +2262,7 @@
   "날짜: {0}": "Date: {0}",
   "날짜·파일 이름·객체 특성 등을 문자에 넣기": "Inserting date, file name, object characteristics, etc. into text",
   "남 6 시 = 270": "South 6:00 = 270",
-  "남길 필터를 왼쪽 \"유지할 필터\" 목록으로 옮긴 뒤 \"필터 삭제\"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.": "Move the filters you want to keep to the “Filter to retain” list on the left and click “Delete Filter.” If there is a filter to remain within the filter being erased, the filter will be moved to the top.",
+  "남길 필터를 왼쪽 \"유지할 필터\" 목록으로 옮긴 뒤 \"필터 삭제\"를 누르십시오. 지우는 필터 안에 남길 필터가 있으면 그 필터는 위쪽으로 옮겨 남깁니다.": "Move the filters you want to keep to the “Filter to retain” list on the left and click “Delete Filter.” If a filter to keep is inside a filter being deleted, it is moved up to the nearest remaining parent level and kept.",
   "남동 등각": "SE isometric",
   "남서 등각": "SW isometric",
   "남은 태그 {0}": "Remaining tags {0}",
