@@ -13,7 +13,7 @@
  * - 고른 셀은 실선 테두리와 옅은 채움으로 강조한다(객체 선택의 점선과 다르게). 셀을 고르면 고른 객체는 풀리고, 객체를 고르거나 명령을 시작하면
  *   (ZOOM·PAN 같은 투명 명령은 빼고) 셀 고르기가 풀린다. 고르기는 도면을 바꾸지 않으므로 명령 취소 단계가 없다
  * - 화살표: 기준 셀(처음 누른 셀)에서 그 방향의 이웃 셀 하나로(병합 셀은 한 칸, 표 끝이면 그대로). Tab·Shift+Tab: 셀 편집기의 Tab과 같은 차례
- *   (마지막 셀이면 그대로 — 새 행은 도움말에 없다)
+ *   (마지막 셀이면 고른 셀은 그대로 — 새 행은 도움말에 없다. 358차: 마지막 셀의 Tab·첫 셀의 Shift+Tab은 받지 않아 초점이 표 밖 다음·앞 칸으로)
  * - 글자(Space 빼고)를 치면 기준 셀의 제자리 편집기를 그 글자로 바꾼 내용으로 연다. 확인하면 그 편집(Tab으로 옮긴 셀까지)이 명령 취소 한 단계
  * - 명령행에 친 글이 있거나 명령이 진행 중이면 키를 보지 않는다
  * 하지 않은 것(도움말에 없거나 근거가 약하다): Shift+화살표로 넓히기, 마지막 셀 Tab의 새 행, Delete로 내용 지우기,
@@ -682,10 +682,18 @@ export function registerTableCellSelection(app: App): TableCellSelection {
         return true;
       }
       const dir = ARROWS[ev.key];
-      if (dir || ev.key === 'Tab') {
-        const n = dir ? stepCell(t, anchor, dir, flow) : tabCell(t, anchor.r, anchor.c, ev.shiftKey);
-        // 표 끝이면 그대로(키는 받는다 — 명령행 기록·초점 이동으로 넘기지 않는다)
+      if (dir) {
+        const n = stepCell(t, anchor, dir, flow);
+        // 표 끝이면 그대로(키는 받는다 — 명령행 기록으로 넘기지 않는다)
         if (n) set(st, state.handle, n, n);
+        return true;
+      }
+      if (ev.key === 'Tab') {
+        const n = tabCell(t, anchor.r, anchor.c, ev.shiftKey);
+        // 표 끝(마지막 셀의 Tab·첫 셀의 Shift+Tab)은 받지 않는다(358차 — WCAG 2.1.2 키보드 함정): 전에는 끝에서도 키를 받아 셀을 고른 동안
+        // Tab·Shift+Tab으로 초점이 어디로도 가지 못했다(나오는 길은 화면에 알리지 않은 Esc뿐). 고른 셀은 그대로 두고 초점은 브라우저 차례대로 다음·앞 칸으로
+        if (!n) return false;
+        set(st, state.handle, n, n);
         return true;
       }
       if (ev.key.length === 1 && ev.key !== ' ') {
