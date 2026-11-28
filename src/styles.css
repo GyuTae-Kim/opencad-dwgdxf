@@ -732,6 +732,12 @@ table.grid th {
   white-space: nowrap;
   z-index: 1;
 }
+/* 머리 줄(th)이 붙박이(sticky)인 표: 줄과 줄 안 초점 칸을 머리 줄(한 줄 24px 안팎 — 넓힌 줄 높이로 26px)보다 넉넉히 띄워 굴린다(352차 — WCAG 2.4.11).
+   브라우저는 굴림 칸 안이면 머리 줄 밑에 든 칸도 보이는 자리로 셈해 굴리지 않아, Shift+Tab·고른 줄 보이기(scrollIntoView nearest)로 받은 칸이
+   머리 줄에 통째로 가렸다(도면층 필터 정의 표의 22px 입력 칸·관리자 목록의 고른 줄). 같은 꼴 .ts 표(창마다 붙이는 CSS)도 여기서 함께 */
+:is(table.grid, .ltx-table, .u2-table, .mgr-list table, .lf-def table) tbody :is(tr, button, input, select, textarea, a[href], [tabindex]) {
+  scroll-margin-top: 32px;
+}
 table.grid td {
   padding: 3px 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
@@ -1100,6 +1106,12 @@ table.grid tr.clickable {
   gap: 8px;
   z-index: 50;
   pointer-events: none;
+}
+/* 키보드 초점을 받은 칸을 알림 하나가 통째로 덮으면 알림 줄을 아래쪽으로 비킨다(352차 — WCAG 2.4.11, ui/dom.ts dodgeToasts).
+   위쪽 알림 줄은 리본 오른쪽 단추·휴대폰 파일 탭·팔레트 머리를 덮을 수 있다. 아래쪽에서 다시 덮으면 위로 돌아간다 */
+.toast-wrap.low {
+  top: auto;
+  bottom: 64px;
 }
 .toast {
   display: flex;
@@ -2541,6 +2553,13 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 /* 명령행: 입력란에 초점이 있으면 테두리로 알린다(입력란 자체는 테두리가 없다) */
 .cmdline:focus-within {
   border-color: var(--accent);
+}
+/* 초점이 든 명령행·팔레트(휴대폰 아래 시트)는 겹친 판 위로(352차 — WCAG 2.4.11): 불투명 시작 화면(z 6)이 같은 도면 판의 명령행(4 — 시작 화면 마지막 칸
+   다음 Tab 자리)과 휴대폰 시트(5)를, 높게 끈 시트가 위로 밀린 명령행 입력 줄을, 시트 위로 올라간 측정 띠(6)가 시트 머리를 통째로 덮었다.
+   진행 막(8 — 반투명)·빠른 특성(20)·알림(50)·메뉴(60)·대화 상자(70) 밑. 초점이 없거나 겹치지 않으면 화면은 그대로 */
+.cmdline:focus-within,
+.palette:focus-within {
+  z-index: 7;
 }
 /* 좁은 휴대폰: 제목이 잘리지 않게 테마 단추는 응용프로그램 메뉴(A)로 옮긴다 */
 @media (max-width: 480px) {
