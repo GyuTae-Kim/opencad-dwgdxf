@@ -29,13 +29,19 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-/** 빌드한 쪽처럼 <title>과 og:title(한국어 쪽 값)을 둔다 — 번역층의 제목 고리는 설치 때 있는 <title>을 본다 */
-function page(): HTMLElement {
+/** 정적 쪽 l의 제목(빌드가 그 언어 사전 값으로 쓴다 — 사전 등록과 상관없이 파일에서 읽음) */
+const staticTitle = (l: string): string => {
   const ko = metadataForLanguage('ko').title;
+  return l === 'ko' ? ko : (JSON.parse(readFileSync(join(ROOT, `site/locales/${l}.json`), 'utf8')) as Record<string, string>)[ko]!;
+};
+
+/** 빌드한 쪽처럼 <title>과 og:title(l 쪽 값)을 둔다 — 번역층의 제목 고리는 설치 때 있는 <title>을 본다 */
+function page(l = 'ko'): HTMLElement {
+  const first = staticTitle(l);
   const og = document.createElement('meta');
   og.setAttribute('property', 'og:title');
-  og.setAttribute('content', ko);
-  document.head.replaceChildren(Object.assign(document.createElement('title'), { textContent: ko }), og);
+  og.setAttribute('content', first);
+  document.head.replaceChildren(Object.assign(document.createElement('title'), { textContent: first }), og);
   const root = document.createElement('div');
   root.append(Object.assign(document.createElement('header'), { className: 'titlebar' }));
   document.body.append(root);
@@ -131,5 +137,51 @@ describe('창 제목·html lang·언어 메뉴 lang — 언어를 바꾼 뒤 열
     // 활성 문서 제목은 탭 글과 같은 저장 이름(shell.ts refreshTabs의 d.saveName)
     expect(src('app/app.ts')).toContain('document.title = st ? docTitle(st.saveName)');
     expect(src('app/i18n.ts')).toContain("const originalName = metadataForLanguage('ko').siteName;");
+    // 제목 고리는 되찾은 원문(titleSource)을 옮겨 쓴다 — 지금 글(current)을 다시 쓰면 한글 없는 다른 언어 값에서 끝없이 돈다((다))
+    expect(src('app/i18n.ts')).toContain('else document.title=translate(titleSource,language);');
+    expect(src('app/i18n.ts')).not.toContain('document.title=translate(current,language)');
+  });
+
+  it('(다) 제목 고리가 끝없이 돌지 않는다 — 다른 언어 쪽(/en/)에서 열고 언어를 바꾼 뒤 열기·닫기(og:title 길)·og:title 없는 닫기·한글 없는 제목, 다른 언어 값이 제목에 든 때(STEP 249차 꼴)', async () => {
+    history.replaceState(null, '', '/en/');
+    const root = page('en');
+    dispose = await installLocalization(root);
+    expect(document.documentElement.lang).toBe('en');
+    // 제목이 바뀐 차례 수(바뀜 기록을 받은 번). 고리가 돌면(마이크로태스크라 타이머가 서지 않는다) 상한에서 번역층을 떼어 끊는다
+    const CAP = 200;
+    let passes = 0;
+    const counter = new MutationObserver(() => {
+      passes++;
+      if (passes > CAP) {
+        dispose?.();
+        dispose = undefined;
+      }
+    });
+    counter.observe(document.querySelector('title')!, { childList: true, subtree: true, characterData: true });
+    const app = fakeApp();
+    const site = (l: string) => metadataForLanguage(l).siteName;
+    // 앱이 쓴 차례 하나 + 번역층이 고쳐 쓴 차례 하나 + 견주고 그치는 차례 — 셋 넘으면 고리
+    const step = async (l: string, want: string, name: string, act: () => unknown) => {
+      passes = 0;
+      await act();
+      await titleIs(want, `${l} ${name}`);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(passes, `${l} ${name}: 제목 바뀜 차례 수`).toBeLessThanOrEqual(3);
+      expect(document.title, `${l} ${name}: 그친 뒤`).toBe(want);
+      expect(document.documentElement.lang, `${l} ${name}`).toBe(l);
+    };
+    await step('ja', staticTitle('ja'), '언어 바꿈', () => switchTo(root, 'ja'));
+    await step('ja', `plan.dwg - ${site('ja')}`, '한글 없는 이름 열기', () => activate(app, { name: 'plan.dwg', saveName: 'plan.dwg' }));
+    await step('ja', staticTitle('ja'), '닫기(og:title)', () => activate(app, null));
+    await step('de', staticTitle('de'), '닫은 채 언어 바꿈', () => switchTo(root, 'de'));
+    await step('de', `도면층 정리.dwg - ${site('de')}`, '열기', () => activate(app, { name: '도면층 정리.dwg', saveName: '도면층 정리.dwg' }));
+    await step('de', staticTitle('de'), '닫기(og:title)', () => activate(app, null));
+    document.querySelector('meta[property="og:title"]')!.remove();
+    await step('de', 'OpenCAD DWG·DXF', 'og:title 없는 닫기(한글 없는 고유 이름)', () => activate(app, null));
+    // 앱 길에는 없음(og:title은 metadata()가 언어마다 다시 쓴다): 다른 언어의 한글 없는 제목 값이 들면 지금 언어 값으로 한 번 고쳐 쓰고 그친다
+    await step('de', staticTitle('de'), '다른 언어(en) 제목 값', () => {
+      document.title = staticTitle('en');
+    });
+    counter.disconnect();
   });
 });
