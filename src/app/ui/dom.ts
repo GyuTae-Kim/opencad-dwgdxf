@@ -521,8 +521,16 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     ),
   );
   back.append(box);
+  // 막(바깥) 누르기로 닫기는 click에서(357차 — WCAG 2.5.2 포인터 취소): 전에는 누르는 순간 닫아 넣던 값·답을 버렸고(form·ask는 null),
+  // 손가락 톡은 막이 빠진 뒤 오는 click이 밑 칸(리본 단추 등)을 눌렀다. 막에서 누르고 막에서 뗀 click만 닫는다 — 상자 안에서 누른 채(글 고르기)
+  // 막으로 끌어 뗀 click(공통 조상 = 막)은 닫지 않는다
+  let downOnBack = false;
   back.addEventListener('pointerdown', (ev) => {
-    if (ev.target === back) close();
+    downOnBack = ev.target === back;
+  });
+  back.addEventListener('click', (ev) => {
+    if (downOnBack && ev.target === back) close();
+    downOnBack = false;
   });
   back.addEventListener('keydown', (ev) => {
     const k = ev as KeyboardEvent;

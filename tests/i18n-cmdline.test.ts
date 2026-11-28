@@ -70,7 +70,10 @@ describe('명령행 DOM(jsdom) — 프롬프트 키워드와 기록 복사', () 
     expect(el.textContent).toBe('Delete layer [Yes/No] <No>:');
     const spans = [...el.querySelectorAll('.kw')];
     expect(spans.map((s) => s.textContent)).toEqual(['Yes', 'No']);
+    // 누르기는 입력란 초점만 지키고 고르기는 click에서(357차 — WCAG 2.5.2 포인터 취소)
     spans[0]!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+    expect(keys).toEqual([]);
+    spans[0]!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     expect(keys).toEqual(['Yes']);
     // 지켜보는 쪽(휴대폰 보기)·LISP가 읽는 프롬프트에는 표시가 없다
     expect(cmd.prompt).toBe('Delete layer [Yes/No] <No>:');
