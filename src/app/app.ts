@@ -36,7 +36,7 @@ import { dynGrips, isDynamicReference } from '../edit/dynblock';
 import { spaceTolerance } from '../render/build';
 import { ask, closeMenu, formatBytes, keyboardControl, showMenu, toast } from './ui/dom';
 import { VIEW_COMMANDS } from './ui/mobileview';
-import { ft } from './filetext';
+import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
 import { EditManager } from './edits';
 import { OverlayScene, type ViewportXf, layoutViewports, paperInfo } from './scene';
@@ -1441,7 +1441,8 @@ export class App {
     this.ui.refreshStatus();
     this.ui.refreshPalette();
     this.refreshSelectionOverlay();
-    document.title = st ? `${st.name} - OpenCAD DWG·DXF`
+    // 창 제목은 탭 글과 같은 저장 이름 + 사이트 이름(361차 — filetext.ts docTitle). 시작 화면은 og:title(번역층 metadata()가 언어마다 다시 쓴다)
+    document.title = st ? docTitle(st.saveName)
       : document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content ?? 'OpenCAD DWG·DXF';
   }
 

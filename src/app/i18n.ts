@@ -133,7 +133,8 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
     if (current === translate(titleSource,language) || (titleSource.endsWith(originalName) && current === titleSource.slice(0,-originalName.length)+translatedName)) return;
     titleSource=sourceMessage(current);
     if (current.endsWith(originalName)) document.title=current.slice(0,-originalName.length)+translatedName;
-    else document.title=translate(current,language);
+    // 되찾은 원문을 옮겨 쓴다(361차 — STEP 249차 꼴): 한글 없는 다른 언어 값을 그대로 다시 쓰면 바뀜 기록이 또 생겨 위 견줌에 걸리지 않고 끝없이 돌았다
+    else document.title=translate(titleSource,language);
   });
   if (title) titleObserver.observe(title,{childList:true,subtree:true,characterData:true});
   observer.observe(presentationRoot,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','aria-description','placeholder','alt','href']});

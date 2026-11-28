@@ -10,7 +10,7 @@ import { registerFilePlotCommands } from './filecmds-plot';
 import { RecentStore } from './recent';
 import { quickSave, savedListeners } from './save';
 import { sessionFile } from './sessionfiles';
-import { ft } from './filetext';
+import { docTitle, ft } from './filetext';
 
 /** 이 세션에서 마지막으로 저장한 내용(REVERT가 되돌릴 곳) */
 const lastSaved = new WeakMap<DocState, { data: Blob; name: string }>();
@@ -109,7 +109,7 @@ export function registerFileCommands(app: App): void {
         if (await quickSave(app, ctx, st)) saved++;
       }
       // 저장이 창 제목을 저장한 도면 이름으로 바꾸므로 보고 있는 도면으로 되돌린다
-      if (app.active) document.title = `${app.active.saveName} - OpenCAD DWG·DXF`;
+      if (app.active) document.title = docTitle(app.active.saveName);
       ctx.print(`바뀐 도면 ${dirty.length}개 중 ${saved}개를 저장했습니다.`);
     },
   });
