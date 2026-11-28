@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-11-29(364차): 바로 가기 메뉴를 닫을 때마다 창에 남던 바깥 누르기 듣개를 메뉴가 어떻게 닫히든 함께 떼기(듣기·관찰자·시계 쌓임 감사)
+
+### 근거와 표
+- 도면을 열고 닫을 때마다·명령을 돌릴 때마다·상자·메뉴·팔레트를 열 때마다 window·document·오래 사는 칸(도면 칸·앱 뿌리·명령행)에 다는 듣기(addEventListener)·관찰자(MutationObserver·ResizeObserver·matchMedia 듣기)·시계(setInterval)가
+  그것이 끝날 때 떼이는지 다는 자리마다 봤습니다(STEP 252차와 같은 주제, 이 앱에서 처음). 앱이 사는 동안 한 번 다는 것은 괜찮습니다.
+- 셈(`git grep -F` 줄): window 달기 33·document 달기 4·떼기 19·MutationObserver 31·disconnect() 30(i18n.ts 한 줄에 둘 — 낱 셈 31)·ResizeObserver 2·setInterval 6·clearInterval 5·matchMedia 1·AbortController 5.
+
+| 길 | 자리 | 다는 때 | 떼는 자리 | 판정 |
+| --- | --- | --- | --- | --- |
+| 앱 한 번 | app.ts(창 키·누름·blur·beforeunload, 문서 contextmenu)·assocarray·gripmenu·lisp·sessionfiles·util2·viewlink-app·view.ts(CadView)·ui/shell.ts(끌어 놓기·resize·테마 단추)·ui/layout.ts·ui/mobileview.ts·ui/dom.ts 알림 focusin·pwa-app load(once), 앱 뿌리 languagechange, ResizeObserver 2, i18n 관찰자 2, 자동 저장 시계 | App·Shell·CadView 생성자, startEditor 등록, 한 번 깃발 | 없음(i18n은 dispose) | 쌓이지 않음 |
+| 도면 열기·닫기 | 없음 | App.openFile·addDocument·activate·onOpened / close·closeNow·onClosed | — | 다는 자리 0 |
+| 명령 | script.ts 키(스크립트 실행)·util2-misc.ts MULTIPLE 키·명령 AbortController·입력 요청의 abort(once) | 명령마다 | 돌려준 함수·finally·명령과 함께 버려짐 | 쌓이지 않음 |
+| 상자·팔레트·팝업 | 대화 상자 관찰자 29(21파일)·겹침 리본 바깥 누르기·접힌 패널 팝업·블록 팔레트(도면 칸 끌어 놓기·시계)·디자인센터 시계·글 편집기 on 도우미(selectionchange·resize)·인쇄 afterprint(once) | 열 때마다 | 상자가 문서에서 빠지면 끊음·close()·closeFoldedPop·cleanups | 쌓이지 않음 |
+| 비교·참조 편집 | compare-session·xcompare·refedit 시계 | 세션마다(refedit은 하나) | close()·tick(닫은 도면이면 끝냄) | 쌓이지 않음 |
+| 초점 없는 메뉴의 Esc(351차) | 창 keydown(capture) | 메뉴를 열 때마다 | closeMenu | 쌓이지 않음 |
+| **바로 가기 메뉴(ui/dom.ts showMenu)** | 창 pointerdown(capture) 바깥 누르기 | 메뉴를 열 때마다(다음 틱) | 그 듣개 안 — 바깥을 눌러 닫을 때만 | **쌓임 → 고침** |
+
+- 짝 모자람 둘: MutationObserver 31 · disconnect() 30은 i18n.ts dispose 한 줄에 둘이라 짝이 맞고, setInterval 6 · clearInterval 5는 자동 저장 시계(registerAutosaveCommands — 시작 길에서 한 번)가 앱이 사는 동안 하나라 둘 다 통과입니다.
+- 고친 것(새 원문 0): 바로 가기 메뉴의 바깥 누르기 듣개는 바깥을 눌러 닫을 때만 스스로 떼어, 항목 고르기·Esc·Tab·closeMenu()·다른 메뉴 열기로 닫은 메뉴마다 창에 하나씩 남았습니다 —
+  다음 누르기에는 열린 메뉴가 없어 스스로도 떼지 못해 앱이 사는 동안 쌓였고, 뒤에 연 메뉴는 쌓인 것이 모두 함께 닫으려 들었습니다(도면 오른쪽 누름·리본 펼침·상태 막대 ⋯·탭 메뉴 모두 이 길).
+  이제 closeMenu가 Esc 듣개(351차)와 함께 떼고, 다음 틱에 달 때 그사이 닫혔거나 다른 메뉴로 바뀌었으면 달지 않습니다. 메뉴 동작(연 누름은 닫지 않음·바깥 누르기로 닫음·메뉴 안 누르기는 닫지 않음)은 그대로입니다.
+- 둔 것: 입력 요청마다 명령의 AbortSignal에 다는 abort(once) 듣개는 그 명령이 끝날 때까지 남습니다(한 명령 안에서 요청 수만큼 — 명령과 함께 버려져 쌓이지 않음) — ROADMAP 364차에 보고 둔 것.
+- 재발 막기: `tests/ui/listeners364.test.ts` — 메뉴를 닫는 길 여섯(항목 고르기·Esc·Tab·closeMenu()·바깥 누르기·다른 메뉴 열기)과 초점 없는 메뉴를 다섯 번씩 열고 닫아도 창의 듣기 수가 열기 전과 같고,
+  진짜 시작 길(startEditor)에서 견본 도면을 열고 — LINE·STYLE 상자·블록 팔레트·디자인센터·도면층 창·바로 가기 메뉴 — 닫기를 다섯 번 해 살아 있는 window·document 듣기·관찰자·setInterval 수가
+  둘째 뒤와 다섯째 뒤에 같은지 봅니다(고치기 전: 창 pointerdown(capture) 4 → 7). 다는 자리의 꼴별 파일 셈이 이 표와 다르면 실패합니다.
+
 ## 2026-11-29(363차): 문서 탭 닫기 단추 이름을 탭 글과 같은 저장 이름으로, 도면층 필터 삭제 안내의 「위쪽으로」 번역을 부모 쪽 단계 뜻으로
 
 ### 근거와 표
