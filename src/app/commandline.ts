@@ -49,6 +49,9 @@ export interface CommandLineWatcher {
   print?(text: string, cls?: 'err' | 'res', measure?: MeasureResult): void;
 }
 
+/** 물음 글 id 번호(명령행이 둘이어도 겹치지 않게) */
+let promptSerial = 0;
+
 export class CommandLine {
   readonly el: HTMLDivElement;
   private readonly hist: HTMLDivElement;
@@ -80,12 +83,16 @@ export class CommandLine {
     row.className = 'cmd-row';
     this.promptEl = document.createElement('span');
     this.promptEl.className = 'cmd-prompt';
+    this.promptEl.id = `cmd-prompt-${++promptSerial}`;
     this.input = document.createElement('input');
     this.input.className = 'cmd-input';
     this.input.placeholder = '명령 입력';
     this.input.autocomplete = 'off';
     this.input.spellcheck = false;
     this.input.setAttribute('aria-label', '명령 입력');
+    // 물음 글(「점 지정 또는 [윈도우(W)/…]:」)이 입력 칸의 보이는 이름표 겸 안내라 그 글을 칸에 잇는다(360차 — WCAG 3.3.2). 이름은 「명령 입력」 그대로
+    // (빈 물음이면 물음 글이 비어 설명도 빈다 — 그때 보이는 것은 자리 글 「명령 입력」뿐: 360차에 보고 둔 것)
+    this.input.setAttribute('aria-describedby', this.promptEl.id);
     this.sugg = document.createElement('div');
     this.sugg.className = 'cmd-suggest';
     this.sugg.hidden = true;

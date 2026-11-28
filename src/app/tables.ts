@@ -74,9 +74,10 @@ export function registerTableCommands(app: App): void {
           h(
             'div',
             { class: 'form' },
-            h('div', { class: 'form-row' }, h('span', {}, '현재 선종류'), sel),
-            h('div', { class: 'form-row' }, h('span', {}, '전역 축척(LTSCALE)'), lts),
-            h('div', { class: 'form-row' }, h('span', {}, '현재 객체 축척'), celts),
+            // 줄을 label로 감싸 보이는 글이 칸 이름이 된다(360차 — WCAG 3.3.2: 전에는 div 안 글이라 세 칸 모두 이름이 없었다. 줄 모양은 .form-row 그대로)
+            h('label', { class: 'form-row' }, h('span', {}, '현재 선종류'), sel),
+            h('label', { class: 'form-row' }, h('span', {}, '전역 축척(LTSCALE)'), lts),
+            h('label', { class: 'form-row' }, h('span', {}, '현재 객체 축척'), celts),
             h('h4', { style: 'margin:10px 0 4px' }, '불러올 선종류'),
             list,
           ),
