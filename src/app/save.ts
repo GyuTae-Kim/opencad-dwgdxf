@@ -18,7 +18,7 @@ import { form, h } from './ui/dom';
 import { prefGet, resultDialog } from './mgr-ui';
 import { type SaveLoss, saveLosses, saveLossLines } from './saveloss';
 import { commandLineMode, inScript } from './script';
-import { ft } from './filetext';
+import { docTitle, ft } from './filetext';
 import { uiText } from './i18n-text';
 
 interface SaveTarget {
@@ -121,7 +121,7 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   forgetRecovery(st);
   targets.set(st, t);
   app.ui.refreshTabs();
-  document.title = `${st.saveName} - OpenCAD DWG·DXF`;
+  document.title = docTitle(st.saveName);
   const label = t.ext === 'dwt' ? TEMPLATE_TYPE.label : (SAVE_TYPES.find((x) => x.format === t.format && x.version === t.version)?.label ?? t.version);
   // 형식 이름(파일 형식 고르기 항목 — 네 사전에 열쇠)은 틀 {1} 자리라 화면 언어로 끼운다(340차)
   ctx.print(`${ft(name)}을(를) ${uiText(label)}${t.binary ? ' 이진' : ''} 형식으로 저장했습니다(${(res.data.byteLength / 1024).toFixed(0)} KB, ${Math.round(res.ms)}ms).`);

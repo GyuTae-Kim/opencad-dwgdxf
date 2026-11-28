@@ -16,3 +16,12 @@ export const ft = (s: string): string => `⁨${s}⁩`;
 
 /** ft() 표시를 뺀 글 */
 export const unmark = (s: string): string => s.replace(/[⁨⁩]/g, '');
+
+/** 사이트 이름(site/metadata.json siteName — 다섯 언어 사전에 열쇠가 있다) */
+const SITE_NAME = 'OpenCAD DWG·DXF 캐드';
+/**
+ * 창 제목 「파일 이름 - 사이트 이름」(361차 — app.ts activate·save.ts·filecmds.ts SAVEALL). 꼬리가 사이트 이름이라 번역층(i18n.ts metadata()·제목 고리)이
+ * 앞 파일 이름은 그대로 두고 꼬리만 화면 언어 사전 값으로 옮긴다. 전에는 꼬리 「OpenCAD DWG·DXF」가 사이트 이름과 달라 제목 통째가 틀에 걸려
+ * 「도면층 정리.dwg」가 영어 화면에서 「Layer 정리.dwg」(틀 「도면층 {0}」)로 바뀌었다. 이름은 탭 글과 같은 저장 이름(saveName)을 넘긴다
+ */
+export const docTitle = (name: string): string => `${name} - ${SITE_NAME}`;
