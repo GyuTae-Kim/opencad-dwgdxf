@@ -46,6 +46,8 @@ type Pending = {
   scene?: SceneMessage;
   /** 장면과 문서를 함께 기다리는 요청(open·adopt) */
   wantsDoc?: boolean;
+  /** 열기·받기: 받은 장면·문서의 워커 문서 번호 — 끝내지 못하고 버리면 워커에 닫기를 보낸다(368차) */
+  docId?: number;
 };
 
 export class EngineClient {
@@ -74,6 +76,26 @@ export class EngineClient {
   }
 
   /**
+   * 응답을 기다리지 않는 보내기(368차): 보내기가 던져도(복제할 수 없는 값·옮긴 버퍼의 DataCloneError, 워커를 띄우지 못함) 부른 자리로 넘기지 않는다 —
+   * 편집 커밋(edits.ts onApply)·도면 닫기·글꼴 등록 한가운데서 던지면 화면 갱신·커밋 뒤 고리를 건너뛰어 반쯤 멈췄다.
+   * 편집을 보내지 못하면 워커 문서가 메인과 어긋나니 워커가 편집을 적용하지 못했을 때와 같은 길(onEditFailed — App이 replace로 다시 맞춤)로,
+   * 그 커밋이 다 끝난 뒤에 알린다(워커의 editFailed도 나중에 온다). replace는 여기를 거치지 않는다(못 보내면 부른 자리가 「다시 맞췄습니다」를 건너뛰게)
+   */
+  private send(m: ToWorker, transfer?: Transferable[]): void {
+    try {
+      this.post(m, transfer);
+    } catch (e) {
+      if (m.type !== 'edit' && m.type !== 'editEncoded') {
+        console.error('OpenCAD: could not send to the drawing worker', m.type, e);
+        return;
+      }
+      const { docId } = m;
+      const message = e instanceof Error ? e.message : String(e);
+      queueMicrotask(() => this.onEditFailed?.(docId, message));
+    }
+  }
+
+  /**
    * 워커 오류: 기다리던 요청이 영영 끝나지 않아 "여는 중" 상자가 남지 않게 모두 실패로 끝낸다.
    * 워커 스크립트를 받지 못했으면(오프라인 등 — ErrorEvent가 아니거나 내용이 없다) 그 워커는 버리고 다음 요청에서 새로 띄운다.
    * 워커가 보낸 메시지를 풀지 못하면(messageerror — 367차) onmessage가 불리지 않아 어느 요청의 것인지 모르니 같은 길로 모두 끝내되,
@@ -92,10 +114,17 @@ export class EngineClient {
 
   /** 기다리던 요청을 모두 그 오류로 끝낸다 */
   private failAll(err: EngineError): void {
-    for (const [id, p] of [...this.pending]) {
-      this.pending.delete(id);
-      p.reject(err);
-    }
+    for (const [id, p] of [...this.pending]) this.fail(id, p, err);
+  }
+
+  /**
+   * 기다리던 요청을 그 오류로 끝낸다. 열기·받기가 이미 장면·문서를 받았으면(워커가 그 문서를 만들어 쥠) 그 번호로 닫는다(368차 —
+   * 메인이 버린 문서가 워커 문서 목록에 남지 않게. 워커가 오류로 끝낸 것은 워커도 이미 지웠다 — 닫기는 없으면 아무것도 안 함)
+   */
+  private fail(id: number, p: Pending, err: unknown): void {
+    this.pending.delete(id);
+    if (p.docId !== undefined) this.closeDoc(p.docId);
+    p.reject(err);
   }
 
   private onMessage(m: FromWorker): void {
@@ -110,7 +139,12 @@ export class EngineClient {
       return;
     }
     const p = this.pending.get(m.id);
-    if (!p) return;
+    if (!p) {
+      // 먼저 끝낸 열기·받기(워커 오류·messageerror)의 늦은 문서: 워커 문서 목록에 남지 않게 그 번호로 닫는다(368차).
+      // 문서는 open·adopt만 보낸다 — 늦은 장면은 그리기(build)도 보내 열린 도면의 번호일 수 있어 닫지 않는다
+      if (m.type === 'document') this.closeDoc(m.docId);
+      return;
+    }
     switch (m.type) {
       case 'progress':
         p.onProgress?.(m.stage, m.fraction);
@@ -120,11 +154,11 @@ export class EngineClient {
         break;
       case 'document':
         p.doc = { docId: m.docId, doc: m.doc, readMs: m.readMs };
+        p.docId = m.docId;
         try {
           p.assembler = receiveDocument(m.doc, m.streamed, m.objects) ?? undefined;
         } catch (e) {
-          this.pending.delete(m.id);
-          p.reject(e);
+          this.fail(m.id, p, e);
           break;
         }
         this.settle(m.id, p);
@@ -133,8 +167,7 @@ export class EngineClient {
         try {
           p.assembler?.add(m.part);
         } catch (e) {
-          this.pending.delete(m.id);
-          p.reject(e);
+          this.fail(m.id, p, e);
           break;
         }
         this.settle(m.id, p);
@@ -142,6 +175,7 @@ export class EngineClient {
       case 'scene':
         // 워커가 묶어 보낸 객체 상자는 묶은 그대로 둔다(SpaceScene이 BoxList로 감싼다). 상자마다 객체를 만들면 메인 힙이 객체당 수백 바이트 는다
         if (p.wantsDoc) {
+          p.docId = m.docId;
           p.scene = m.scene;
           p.onProgress?.('scene', 1);
           this.settle(m.id, p);
@@ -155,8 +189,7 @@ export class EngineClient {
         p.resolve({ data: new Uint8Array(m.data), warnings: m.warnings, ms: m.ms } satisfies SaveResult);
         break;
       case 'error':
-        this.pending.delete(m.id);
-        p.reject(new EngineError(m.code, m.message));
+        this.fail(m.id, p, new EngineError(m.code, m.message));
         break;
     }
   }
@@ -202,16 +235,16 @@ export class EngineClient {
   /** 파일이 연결된 래스터 이미지 열쇠를 워커에 알린다 */
   /** 숨길 최상위 객체(빈 배열이면 모두 보이기). 다음 장면부터 반영된다 */
   hide(docId: number, handles: string[]): void {
-    this.post({ type: 'hide', docId, handles });
+    this.send({ type: 'hide', docId, handles });
   }
 
   images(keys: string[], pdfPages?: ReadonlyMap<string, readonly [number, number]>): void {
-    this.post({ type: 'images', keys, pdfPages: pdfPages ? [...pdfPages].map(([k, [w, h]]) => [k, w, h] as [string, number, number]) : undefined });
+    this.send({ type: 'images', keys, pdfPages: pdfPages ? [...pdfPages].map(([k, [w, h]]) => [k, w, h] as [string, number, number]) : undefined });
   }
 
   /** SHX 글꼴을 워커 문자 엔진에도 등록한다 */
   shx(files: { name: string; data: Uint8Array }[], clear = false): void {
-    this.post({ type: 'shx', clear, files: files.map((f) => ({ name: f.name, data: f.data.slice().buffer as ArrayBuffer })) });
+    this.send({ type: 'shx', clear, files: files.map((f) => ({ name: f.name, data: f.data.slice().buffer as ArrayBuffer })) });
   }
 
   /** 편집을 워커 문서에도 적용한다(지우는 객체는 핸들만 보낸다, 큰 편집은 묶음 부호화 — editwire.ts) */
@@ -224,8 +257,8 @@ export class EngineClient {
       // 아주 큰 편집(객체 수백만 개) 뒤로 커진 작업 버퍼는 쥐고 있지 않는다
       if (scratch.tags.byteLength + scratch.nums.byteLength + scratch.ints.byteLength + scratch.bins.byteLength > EDIT_SCRATCH_KEEP) this.editScratch = undefined;
     }
-    if (enc) this.post({ type: 'editEncoded', docId, enc }, encodedTransfer(enc));
-    else this.post({ type: 'edit', docId, ops: wire });
+    if (enc) this.send({ type: 'editEncoded', docId, enc }, encodedTransfer(enc));
+    else this.send({ type: 'edit', docId, ops: wire });
   }
 
   /** 워커 문서를 메인 문서로 바꾼다(편집을 적용하지 못했을 때) */
@@ -234,7 +267,7 @@ export class EngineClient {
   }
 
   closeDoc(docId: number): void {
-    this.post({ type: 'close', docId });
+    this.send({ type: 'close', docId });
   }
 
   /** 워커 문서를 DXF·DWG로 쓴다 */
