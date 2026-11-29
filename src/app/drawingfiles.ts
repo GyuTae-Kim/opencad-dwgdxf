@@ -47,7 +47,7 @@ export function pickFiles(accept = DRAWING_ACCEPT, multiple = true): Promise<Fil
 
 /** 도면 파일 하나를 읽는다(엔진 워커에서 읽고 바로 닫는다) */
 export async function readDrawingFile(app: App, file: File): Promise<LoadedDrawing> {
-  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${file.name} 읽는 중…` : `${file.name} 준비 중…`, stage === 'read' ? f * 0.9 : 0.95));
+  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${ft(file.name)} 읽는 중…` : `${ft(file.name)} 준비 중…`, stage === 'read' ? f * 0.9 : 0.95));
   app.engine.closeDoc(res.docId);
   const item: LoadedDrawing = { name: file.name, size: file.size, doc: res.doc, serial: ++serial };
   const i = history.findIndex((x) => x.name.toLowerCase() === file.name.toLowerCase());

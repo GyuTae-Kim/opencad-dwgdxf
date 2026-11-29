@@ -680,7 +680,7 @@ export class Palette {
       const lw = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선가중치` },h('option', { value: '-3' }, '기본값'), ...LINEWEIGHTS.map((w) => h('option', { value: String(w) }, lineweightText(w))));
       lw.value = String(lay.lineweight);
       lw.addEventListener('change', () => patchLayers(app, 'LAYER', [[lay.name, { lineweight: Number(lw.value) }]]));
-      const nameCell = h('td', { class: 'layer-name', title: `${lay.name}${lay.description ? ` — ${lay.description}` : ''}` }, lay.name);
+      const nameCell = h('td', { class: 'layer-name', title: `${ft(lay.name)}${lay.description ? ` — ${ft(lay.description)}` : ''}` }, lay.name);
       nameCell.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
         if (app.viewOnly) return;

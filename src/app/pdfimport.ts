@@ -7,6 +7,7 @@ import type { EditOp } from '../edit/session';
 import { type PdfPageData, pdfLayerRecords, pdfToEntities } from '../edit/pdfimport';
 import type { App } from './app';
 import { currentProps } from './draw';
+import { ft } from './filetext';
 import { form, h } from './ui/dom';
 
 async function pickPdf(): Promise<File | null> {
@@ -42,7 +43,7 @@ export function registerPdfImportCommands(app: App): void {
       preset = null;
       if (!file) return;
       const data = new Uint8Array(await file.arrayBuffer());
-      ctx.print(`${file.name} 읽는 중…`);
+      ctx.print(`${ft(file.name)} 읽는 중…`);
       const vec = await import('./pdfvector');
       let pages: number;
       try {

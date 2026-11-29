@@ -3,6 +3,39 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-11-29(376차): 내보낸 CSV(DATAEXTRACTION·TABLEEXPORT)에서 남이 만든 도면의 `=`·`+`·`-`·`@` 머리 글이 수식으로 풀리지 않게, 글 편집기 글꼴 이름의 줄바꿈이 CSS를 깨지 않게, 도면층 이름 말풍선·다른 도면·PDF를 읽는 줄의 이름이 방향 바꿈 글자에 뒤집히지 않게(파일에서 온 글 안전 감사)
+
+### 근거와 표
+- 기준: 사용자가 연 DWG·DXF 안의 글(도면층·블록·스타일 이름, 문자 내용, 속성 값, 하이퍼링크 주소·설명, XDATA, 필드 식, 표 셀, 경로)은 남이 만든 것일 수 있다. 그 글이 화면에 들어갈 때 HTML로 풀리지 않고,
+  속성·열기에 위험한 꼴(javascript: 링크·style·on* 속성)이 걸리지 않고, 내보내기 글에서 그 꼴의 이스케이프(DXF 그룹 짝·SVG·PDF·CSV 수식 머리)를 지키고, 아주 긴 글·제어 문자·방향 바꿈 글자(U+202E)·
+  짝 없는 서로게이트에 앱이 멈추거나 화면이 깨지지 않으며, 해석기(LISP·스크립트·필드)가 파일을 열 때 저절로 돌지 않아야 한다.
+  HTML 넣기 5줄·DOM 도움 함수의 html 칸 30곳·대화 상자 글 몸(부르는 자리 41), 주소·창 열기·내려받기 자리, 내보내기(DXF·SVG·PDF·CSV·탭 글), 해석기 다섯, 파일 이름을 ft() 없이 앱 글에 잇는 줄(grep)을
+  코드로 읽고, 실제 앱(jsdom — 견본 도면의 이름·글을 남이 만든 글로 바꿔 연 것)에서 돌려 보았다. 새 원문 0.
+
+| 자리 | 파일 글 | 넣는 꼴 | 판정 |
+| --- | --- | --- | --- |
+| HTML 넣기(명령 제안 줄·여러 줄 편집 도구·DOM 도움 함수 html 칸·아이콘·대화 상자 글 몸) | — | 고정 틀·앱 그림·고정 글뿐(글 몸 대화 상자는 정보 상자 하나 — 고정 글), 파일 글은 글 마디·textContent | 통과 |
+| 명령행·알림·도면층 관리자 이름 칸·블록 팔레트·XLIST·SHOWURLS·LIST | 이름·문자 내용·주소 | 글 마디, 앱 글과 섞을 때 ft() | 통과(10만 글자 문자의 LIST도) |
+| 도면층 관리자 이름 칸 말풍선(ui/palettes.ts) | 도면층 이름·설명 | title에 날 이름 — 방향 바꿈 글자가 「 — 설명」까지 뒤집고 번역층이 옮길 수 있었다(같은 줄 aria-label은 ft) | 고침 — ft |
+| 글 편집기 서식 CSS(textedit/dom.ts cssFamily) | MTEXT 글꼴 이름 | CSS 따옴표 글 — 따옴표·역빗금만 빼, 줄바꿈이 따옴표 글을 끝내 뒤 선언(굵게·기울임·색)을 삼키고 `;`가 드는 길이면 다른 선언을 끼울 수 있었다 | 고침 — 제어 문자도 뺌 |
+| 색 칸 style·사건 처리기 속성 | 색(수) | rgbToCss(수), on*은 함수만 | 통과 |
+| 하이퍼링크 따라가기(app/hyperlink.ts → window.open) | 주소 | edit/hyperlink.ts isWebUrl — http·https·mailto 머리나 www.(→ https)만. javascript:·대소문자 섞음·앞 탭·앞 제어 문자·가운데 줄바꿈·data:·vbscript:·file:은 「열 수 없습니다」 줄만, 깨진 주소에 window.open이 던지면 실패 줄로 | 통과 |
+| 내려받기·플롯 미리 보기 주소 | 파일 이름 | blob 주소·download 속성 | 통과 |
+| DXF 저장(io/dxf/tagwriter.ts) | 모든 이름·글 | 제어 문자를 ^J 꼴로(글·이진 DXF 같은 길) — 「이름\n  0\nLINE」이 한 줄, MTEXT 250자 조각은 서로게이트 짝을 자르지 않음 | 통과 |
+| SVG·PDF 내보내기(export.ts) | 문자·도면층 이름 | SVG는 글자 모양 경로, PDF 글은 `(`·`)`·`\` 이스케이프 또는 UTF-16 hex | 통과 |
+| CSV — TABLEEXPORT(editcmds2/table.ts csvField)·DATAEXTRACTION(extract.ts toCsv) | 표 셀 글·블록 이름·속성 값·도면층 | RFC 4180 따옴표만 — `=HYPERLINK(…)`·`@SUM(…)`·탭 머리 칸이 스프레드시트에서 수식으로 풀렸다 | 고침 — 수 꼴이 아닌 `=`·`+`·`-`·`@`·탭·CR 머리 칸 앞에 작은따옴표(새 edit/util/csv.ts csvSafe — `-3`·`+1.5`·`-0.25E3`은 그대로) |
+| ATTOUT 탭 글(blkcmds/attout.ts) | 블록 이름·속성 값 | 머리 막기 없음 | 둠 — AutoCAD ATTIN과 주고받는 꼴(핸들에만 '), 값에 '를 붙이면 되읽을 때 값이 바뀐다 |
+| LISP·스크립트·필드·DIESEL | .lsp·.scr·필드 식 | APPLOAD·SCRIPT·끌어 놓기 때만(도면 열기만으로 돌지 않음), 바깥(fetch·창 열기·저장소·내려받기) 함수 0 | 통과(부른 명령이 하는 것은 사용자 몫) |
+| 워커 코덱(worker/codec.ts new Function) | 객체 속성 이름 | JSON.stringify 글 리터럴 | 통과 |
+| 다른 도면·PDF를 읽는 바쁨 글·명령행 줄(drawingfiles.ts·pdfimport.ts) | 고른 파일 이름 | 날 이름 — 방향 바꿈 글자가 「 읽는 중…」까지 뒤집었다(도면 열기 「여는 중…」은 이미 ft) | 고침 — ft |
+
+- 둔 것: ATTOUT 값 머리(AutoCAD ATTIN 호환), 치수 스타일 비교 「클립보드로 복사」 탭 글(새로 찾음 — 같은 꼴이 맞으나 다음 차수), 실제 브라우저·실제 남이 만든 DWG·AutoCAD에서 다시 연 DXF(ROADMAP 376차에 보고 둔 것).
+  코어(엔진 워커·node_modules)·site-kit 안·서비스 워커는 셈 밖.
+- 재발 막기: `tests/app/filetext376.test.ts`(새 파일, 11) — 진짜 시작 길에서 이름·글을 `<img src=x onerror=…>`·`"><svg onload=…>`·`=HYPERLINK(…)`·방향 바꿈·줄바꿈·10만 글자로 바꾼 도면을 열고
+  도면층 관리자·블록 팔레트·LIST·하이퍼링크 14꼴과 깨진 주소·DATAEXTRACTION CSV·csvField·DXF 저장 글(다시 읽어 개체·도면층 같음, 짝 없는 서로게이트)·글꼴 CSS·파일 이름 줄을 본다.
+  `globalThis.__xss` 없음·DOM 사건 처리기 속성·javascript: 링크 0·잡히지 않은 예외 0. 고치기 전 11 가운데 5 실패(말풍선·CSV 둘·글꼴 CSS·파일 이름).
+  `tests/ui/textspacing350.test.ts`의 근거 정규식(도면층 이름 칸 title 줄)을 함께 고침.
+
 ## 2026-11-29(375차): 열린 메뉴·끌어 옮긴 블록 팔레트·디자인센터가 휴대폰을 돌리거나 창이 줄거나 소프트 키보드가 올라와도 창 밖에 남지 않게, 저장한 팔레트 폭이 좁아진 창에서 그리기 영역을 덮지 않게(화면 크기 바뀜 견딤 감사)
 
 ### 근거와 표
