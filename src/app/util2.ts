@@ -9,6 +9,7 @@
  * OOPS는 ERASE를 감싸서 지운 객체를 기억하므로, 이 함수는 registerDrawCommands 다음에 불러야 한다.
  */
 import type { App } from './app';
+import { shortcutKey } from './keys';
 import { registerUtil2BlockCommands } from './util2-blocks';
 import { registerUtil2MiscCommands } from './util2-misc';
 import { groupExpander, pickstyle, registerUtil2SelectCommands, setPickstyle } from './util2-select';
@@ -30,7 +31,8 @@ export function registerUtil2Commands(app: App): void {
   if (!keyInstalled && typeof window !== 'undefined') {
     keyInstalled = true;
     window.addEventListener('keydown', (ev) => {
-      if (!(ev.ctrlKey || ev.metaKey) || !ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'a') return;
+      // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey: 한글 Ctrl+Shift+ㅁ)
+      if (!(ev.ctrlKey || ev.metaKey) || !ev.shiftKey || ev.altKey || shortcutKey(ev) !== 'a') return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && t !== app.cmd.input) return;
       ev.preventDefault();

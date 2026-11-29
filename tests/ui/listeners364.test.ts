@@ -382,9 +382,10 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 36(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋은 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 37(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나는 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
-      'src/app/app.ts': 5,
+      // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
+      'src/app/app.ts': 6,
       'src/app/assocarray.ts': 1,
       // 375차: 끌어 옮긴 떠 있는 팔레트를 새 창 안으로 — 처음 열 때 하나(앱 한 번, 열린 팔레트만 본다)
       'src/app/blkcmds-palette.ts': 1,

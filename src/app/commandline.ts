@@ -357,6 +357,15 @@ export class CommandLine {
   }
 }
 
+/**
+ * 전각 숫자·좌표 글(입력기 전각 모드의 １００，２００·＠１００＜４５·－３·．５·전각 빈칸)을 반각으로(377차 — NFKC).
+ * 바꾼 글이 수·좌표 글자(숫자 . , < @ # * + - e E 빈칸)뿐일 때만 — 그 밖(１층·ＡＢＣ 같은 이름 글)은 받은 그대로라 글 인자를 바꾸지 않는다
+ */
+export function halfwidthNumber(s: string): string {
+  const n = s.normalize('NFKC');
+  return n !== s && /\d/.test(n) && /^[\d.,<@#*+\-eE\s]+$/.test(n) ? n : s;
+}
+
 /** 좌표 입력으로 읽은 점. z는 입력이 Z를 정했을 때만(없으면 명령이 고도를 쓴다) */
 export interface PointInput {
   x: number;
