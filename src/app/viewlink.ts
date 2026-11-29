@@ -29,11 +29,19 @@ export function encodeViewLink(v: ViewLink): string {
   return `view=${parts.join(';')}`;
 }
 
+/**
+ * 받는 가운데·크기의 한계(371차): 앱이 「범위 없음」 표지로 쓰는 1e20($EXTMIN) 밖은 그린 적 없는 자리다 — 가운데 1e308은 화면 가운데 (x0+x1)/2가 넘쳐
+ * Infinity, 1e300은 그리기 수 범위 밖, 크기 1e308은 배율 한도(1e-12)에 묶여 도면이 점 하나라 그리기 영역이 비었다. 밖이면 그 링크를 버린다(기본 보기)
+ */
+const LIMIT = 1e20;
+/** view 값 글자 수 상한(371차): 앱이 만드는 값은 길어야 2.4천 자(배치 이름 255자 × 부호화 9자) — 넘으면 남이 만든 것이라 다 풀지 않고 버린다 */
+const MAX_VALUE = 4096;
+
 /** 해시 글(# 있어도 됨) → 보기, 아니면 null */
 export function decodeViewLink(hash: string): ViewLink | null {
   const h = hash.replace(/^#/, '');
   const m = /(?:^|&)view=([^&]*)/.exec(h);
-  if (!m) return null;
+  if (!m || m[1]!.length > MAX_VALUE) return null;
   let center: [number, number] | null = null;
   let size: [number, number] | null = null;
   let layout: string | undefined;
@@ -45,7 +53,8 @@ export function decodeViewLink(hash: string): ViewLink | null {
     const val = part.slice(i + 1);
     if (key === 'c' || key === 's') {
       const nums = val.split(',').map(Number);
-      if (nums.length !== 2 || !nums.every(Number.isFinite)) continue;
+      // NaN·Infinity는 비교가 거짓이라 함께 걸러진다
+      if (nums.length !== 2 || !nums.every((v) => Math.abs(v) < LIMIT)) continue;
       if (key === 'c') center = [nums[0]!, nums[1]!];
       else if (nums[0]! > 0 && nums[1]! > 0) size = [nums[0]!, nums[1]!];
     } else if (key === 'lay') {
