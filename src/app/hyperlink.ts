@@ -80,7 +80,8 @@ export function registerHyperlinkCommands(app: App): void {
     const e = app.active?.doc.entityIndex.get(h);
     const l = e ? readHyperlink(e) : null;
     if (!l) return false;
-    void followHyperlink(app, l);
+    // 명령 밖이라 배치·종이 뷰 위치를 그리지 못한 거부는 명령 안 실패와 같은 줄로(372차)
+    void followHyperlink(app, l).catch((e) => app.reportFailure(e));
     return true;
   };
 

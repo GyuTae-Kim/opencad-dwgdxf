@@ -45,8 +45,9 @@ export async function applyViewLink(app: App, st: DocState, link: ViewLink): Pro
     space = lay.blockName;
   }
   if (app.active !== st) return false;
-  await app.setSpace(space);
-  if (app.active !== st) return false;
+  // 그 공간을 그리지 못했으면(알림은 trySetSpace — 372차) 링크 없이 연 것처럼, 그사이 다른 공간·도면이 이겼으면 확대하지 않는다
+  if (!(await app.trySetSpace(space))) return false;
+  if (app.active !== st || st.space !== tableKey(space)) return false;
   // 뷰포트 안에 있었으면 배치 화면으로 나와서 맞춘다
   if (st.msVp) app.exitViewport(st);
   const [x0, y0, x1, y1] = rectOf(link);

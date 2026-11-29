@@ -1597,10 +1597,18 @@ export class App {
     toast('도면 처리 모듈이 편집을 적용하지 못해 지금 도면으로 다시 맞췄습니다.', 'warn', 8000);
   }
 
-  /** 모형·배치 전환 */
+  /** 공간 바꾸기 차례 번호(372차 — setSpace) */
+  private spaceSeq = 0;
+
+  /**
+   * 모형·배치 전환. 차례 번호(372차): 공간 장면을 그리는(기다리는) 사이 또 바꾸거나(탭 연타·Ctrl+PgUp/PgDn) 다른 도면 탭을 고르면,
+   * 늦게 끝난 앞 바꾸기는 버리고(마지막 것이 이김 — 전에는 앞 것이 새 공간을 덮거나 다른 도면 화면을 앞 도면으로 바꿨다) 그 실패도 알리지 않는다
+   */
   async setSpace(space: string): Promise<void> {
     const st = this.active;
     if (!st) return;
+    const seq = ++this.spaceSeq;
+    const stale = () => seq !== this.spaceSeq || this.active !== st;
     const key = tableKey(space);
     if (st.msVp) {
       this.flushViewportView();
@@ -1617,10 +1625,16 @@ export class App {
     if (st.space === key) return;
     if (st.blockEdit) {
       await this.closeBlockEditor(true);
-      if (st.space === key) return;
+      if (stale() || st.space === key) return;
     }
     this.cancel(true);
-    await this.ensureScene(st, key);
+    try {
+      await this.ensureScene(st, key);
+    } catch (e) {
+      if (stale()) return;
+      throw e;
+    }
+    if (stale()) return;
     st.space = key;
     st.selection.clear();
     this.view.setState(st);
@@ -1629,6 +1643,27 @@ export class App {
     this.ui.refreshStatus();
     this.ui.refreshPalette();
     this.refreshSelectionOverlay();
+  }
+
+  /**
+   * 명령 밖에서 공간 바꾸기(372차 — 371차 보고 (2): 배치 탭 누르기·Ctrl+PgUp/PgDn·탭 메뉴·보기 링크·하이퍼링크): 그 공간 그리기(엔진 build)에 실패해도
+   * 거부를 흘리지 않고 명령 안에서 실패한 것과 같은 줄로 알린다(reportFailure). 공간·탭은 실패 전 그대로(setSpace는 그린 뒤에만 바꾼다). 실패면 false
+   */
+  async trySetSpace(space: string): Promise<boolean> {
+    try {
+      await this.setSpace(space);
+      return true;
+    } catch (e) {
+      this.reportFailure(e);
+      return false;
+    }
+  }
+
+  /** 명령 밖 일의 실패를 명령 안 실패(run의 catch)와 같은 「오류: …」 줄로(보기 모드는 명령 밖 오류 알림 — 270차). 취소는 조용히 */
+  reportFailure(e: unknown): void {
+    if (e instanceof CancelError) return;
+    console.error(e);
+    this.cmd.print(`오류: ${e instanceof Error ? e.message : String(e)}`, 'err');
   }
 
   // -------------------------------------------------------------------------
@@ -3549,7 +3584,7 @@ export class App {
     if (!st) return;
     const keys = st.layouts.map((l) => tableKey(l.blockName));
     const i = keys.indexOf(st.space);
-    void this.setSpace(keys[(i + d + keys.length) % keys.length]!);
+    void this.trySetSpace(keys[(i + d + keys.length) % keys.length]!);
   }
 
   /** 선택한 객체(없으면 고르게 한다) */
