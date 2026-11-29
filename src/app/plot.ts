@@ -235,16 +235,24 @@ async function showPreview(app: App, st: DocState, s: PlotSettings): Promise<boo
   if (!pages.length) return false;
   const urls: string[] = [];
   const wrap = h('div', { style: 'width:min(80vw,960px);max-height:70vh;overflow:auto;background:#5b616b;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;align-items:center' });
-  for (const pg of pages) {
-    const url = URL.createObjectURL(exportPageSvg(pg, 'mm'));
-    urls.push(url);
-    const img = h('img', { src: url, alt: '플롯 미리보기', style: 'background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5);width:100%;height:auto' });
-    wrap.append(img);
-  }
   const free = () => {
     for (const u of urls) URL.revokeObjectURL(u);
     return true;
   };
+  try {
+    for (const pg of pages) {
+      const url = URL.createObjectURL(exportPageSvg(pg, 'mm'));
+      urls.push(url);
+      // 그림을 읽으면(또는 못 읽으면) 주소는 더 쓰지 않는다 — Esc·닫기(X)·막 누르기로 닫아도 거둔다(370차 — 전에는 단추 둘만 거둠)
+      const drop = () => URL.revokeObjectURL(url);
+      const img = h('img', { src: url, alt: '플롯 미리보기', style: 'background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5);width:100%;height:auto', onload: drop, onerror: drop });
+      wrap.append(img);
+    }
+  } catch (e) {
+    // 쪽 그림을 만들다 던지면(메모리) 앞 쪽 주소를 거두고 명령 오류로
+    free();
+    throw e;
+  }
   dialog(`플롯 미리보기 (${pages.length}쪽)`, wrap, [
     {
       label: '플롯…',
@@ -445,13 +453,30 @@ function formOfSettings(s: PlotSettings, base: PageForm): PageForm {
 
 /** 브라우저 인쇄: 쪽을 SVG 그림으로 인쇄 전용 영역에 놓고 window.print() */
 async function printPages(pages: Page[], paperMm: { w: number; h: number }): Promise<void> {
-  const urls = pages.map((pg) => URL.createObjectURL(exportPageSvg(pg, 'mm')));
+  const urls: string[] = [];
+  try {
+    for (const pg of pages) urls.push(URL.createObjectURL(exportPageSvg(pg, 'mm')));
+  } catch (e) {
+    // 쪽 그림을 만들다 던지면(메모리) 앞 쪽 주소를 거두고 명령 오류로(370차)
+    for (const u of urls) URL.revokeObjectURL(u);
+    throw e;
+  }
   const box = h('div', { id: 'mgr-print' }, ...urls.map((u) => h('img', { src: u, alt: '' })));
   const style = h('style', {}, `#mgr-print{display:none}
 @media print{body>*:not(#mgr-print){display:none!important}#mgr-print{display:block}#mgr-print img{display:block;width:${paperMm.w}mm;height:${paperMm.h}mm;page-break-after:always;break-after:page}@page{size:${paperMm.w}mm ${paperMm.h}mm;margin:0}}`);
   document.head.append(style);
   document.body.append(box);
-  await Promise.all([...box.querySelectorAll('img')].map((img) => (img.complete ? Promise.resolve() : new Promise((r) => img.addEventListener('load', r, { once: true })))));
+  // 못 읽은 쪽(error)도 기다림을 끝낸다 — 그 쪽은 빈 채 인쇄 창으로(370차 — 전에는 load만 기다려 PLOT이 끝나지 않았다)
+  await Promise.all(
+    [...box.querySelectorAll('img')].map((img) =>
+      img.complete
+        ? Promise.resolve()
+        : new Promise((r) => {
+            img.addEventListener('load', r, { once: true });
+            img.addEventListener('error', r, { once: true });
+          }),
+    ),
+  );
   const done = () => {
     box.remove();
     style.remove();

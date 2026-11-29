@@ -19,7 +19,7 @@ import type { App } from './app';
 import { drawGeometry } from './blockpreview';
 import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
-import { ask, dialog, form, h, showMenu, tabKeyTarget } from './ui/dom';
+import { ask, dialog, form, h, showMenu, tabKeyTarget, toast } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
@@ -653,7 +653,10 @@ function compareDialog(app: App, first: string): void {
       label: '클립보드로 복사',
       run: () => {
         const text = rows.map((r) => [r.label, r.name, r.a, r.b].join('\t')).join('\n');
-        void navigator.clipboard?.writeText(text).catch(() => undefined);
+        // 클립보드가 없거나(보안 문맥 아님·iframe) 거절하면 알린다(370차 — 전에는 글 없이 닫혀 된 줄 알았다. 명령행 메뉴 ctxmenu.ts 꼴)
+        const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+        if (!clip?.writeText) toast('이 브라우저에서는 클립보드에 쓸 수 없습니다.', 'warn');
+        else void clip.writeText(text).catch(() => toast('클립보드에 쓰지 못했습니다.', 'warn'));
         return true;
       },
     },

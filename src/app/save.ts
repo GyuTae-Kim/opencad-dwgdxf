@@ -196,9 +196,14 @@ async function saveAs(app: App, ctx: CommandContext): Promise<void> {
       const handle = await picker({ suggestedName: name, types: [{ description: type.label, accept: t.ext === 'dwt' ? { 'application/acad': ['.dwt'] } : type.format === 'dwg' ? { 'application/acad': ['.dwg'] } : { 'application/dxf': ['.dxf'] } }] });
       t.handle = handle;
       name = handle.name;
-    } catch {
-      ctx.print('저장을 취소했습니다.');
-      return;
+    } catch (e) {
+      // 사용자가 저장 창을 닫았으면(AbortError) 조용히 취소. 창을 띄울 수 없으면(다른 사이트에 넣은 iframe — SecurityError, 사용자 활성화 없음 —
+      // NotAllowedError) 취소가 아니라 까닭을 알리고 내려받기로 저장한다(370차 — 전에는 늘 「저장을 취소했습니다.」라 그 창에서는 저장할 길이 없었다)
+      if ((e as { name?: unknown } | null)?.name === 'AbortError') {
+        ctx.print('저장을 취소했습니다.');
+        return;
+      }
+      ctx.print(`파일에 쓰지 못해 내려받기로 저장합니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
     }
   }
   await write(app, ctx, st, t, name);

@@ -1279,10 +1279,14 @@ export class TextEditor {
         label: '붙여넣기',
         kbd: isMac ? '⌘V' : 'Ctrl+V',
         run: () => {
-          void navigator.clipboard
-            ?.readText()
+          const refused = () => this.app?.cmd.print('브라우저가 클립보드 읽기를 허용하지 않습니다. Ctrl+V로 붙여넣으십시오.', 'err');
+          // 클립보드·읽기 함수가 없어도(보안 문맥 아님·iframe·readText 없는 브라우저) 메뉴 밖으로 던지지 않고 같은 글로(370차 — 전에는 글 없음·TypeError)
+          const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+          if (typeof clip?.readText !== 'function') return void refused();
+          void clip
+            .readText()
             .then((t2) => t2 && this.insertString(t2))
-            .catch(() => this.app?.cmd.print('브라우저가 클립보드 읽기를 허용하지 않습니다. Ctrl+V로 붙여넣으십시오.', 'err'));
+            .catch(refused);
         },
       },
       { separator: true },
@@ -1305,7 +1309,10 @@ export class TextEditor {
     const lo = Math.min(this.lastSel.a, this.lastSel.b);
     const hi = Math.max(this.lastSel.a, this.lastSel.b);
     const text = M.plainText({ paras: [{ items: M.itemsIn(this.doc, lo, hi), pf: M.defaultParaFmt(), praw: [], brk: 'P' }] }, (c) => this.fieldValue(c));
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    // 클립보드가 없으면(보안 문맥 아님·iframe) 잘라내지 않고 알린다 — 전에는 클립보드에 넣지 못한 글을 지웠다. 거절도 알린다(370차, 명령행 메뉴 꼴)
+    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (typeof clip?.writeText !== 'function') return void this.app?.cmd.print('이 브라우저에서는 클립보드에 쓸 수 없습니다.', 'err');
+    void clip.writeText(text).catch(() => this.app?.cmd.print('클립보드에 쓰지 못했습니다.', 'err'));
     if (cut && lo !== hi) this.edit((a, b) => ({ a: M.deleteRange(this.doc, a, b), b: Math.min(a, b) }));
   }
 

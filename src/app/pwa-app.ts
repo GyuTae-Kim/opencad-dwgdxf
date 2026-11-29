@@ -6,7 +6,7 @@
 import type { App } from './app';
 import type { Shell } from './ui/shell';
 import { acceptEmbeddedFiles, type EmbedWindow } from 'opencad-site-kit/embed/app';
-import { autosaveNow } from './autosave';
+import { AUTOSAVE_FAILED, autosaveNow } from './autosave';
 import { ask, toast } from './ui/dom';
 import { canUseServiceWorker, consumeLaunchFiles, parseLaunchQuery, registerServiceWorker, shareErrorMessage, usedResourceUrls, whenVisible, withoutLaunchQuery } from './pwa';
 
@@ -40,8 +40,11 @@ export async function applyUpdate(app: Pick<App, 'docs'>, apply: () => void, sav
     ]);
     if (a !== 'go') return false;
     // 자동 저장본을 남기지 못한 도면이 있으면(저장소가 가득 참·막힘 — 369차) 새로 고치지 않는다: 저장하지 않은 도면을 잃지 않게.
-    // 「새 버전이 있습니다」 알림이 다시 떠 저장(내려받기)한 뒤 바꿀 수 있다
-    if ((await save()) < dirty) return false;
+    // 「새 버전이 있습니다」 알림이 다시 떠 저장(내려받기)한 뒤 바꿀 수 있다 — 그 까닭을 함께 알린다(370차)
+    if ((await save()) < dirty) {
+      toast(AUTOSAVE_FAILED, 'warn');
+      return false;
+    }
   }
   apply();
   return true;
