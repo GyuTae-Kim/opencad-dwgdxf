@@ -265,15 +265,23 @@ export async function selectWithKeywords(ctx: CommandContext, prompt: string, ke
 // ---------------------------------------------------------------------------
 
 const memory = new Map<string, unknown>();
+/** 값의 꼴(null·배열·typeof) — 저장값이 기본값과 같은 꼴인지 본다 */
+const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
+/**
+ * 저장한 값. 꼴이 기본값과 다르면(옛 판·고친 값 — 목록 자리에 수, 객체 자리에 null 등) 기본값(369차 — 전에는 그대로 돌려줘
+ * MATCHPROP 설정이 new Set(5)로, SELECT 이름 필터가 null.filters로 던졌다). 부르는 쪽이 범위를 다시 본다
+ */
 export function loadPref<T>(key: string, def: T): T {
   if (memory.has(key)) return memory.get(key) as T;
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) {
       const v = JSON.parse(raw) as T;
-      memory.set(key, v);
-      return v;
+      if (kindOf(v) === kindOf(def)) {
+        memory.set(key, v);
+        return v;
+      }
     }
   } catch {
     /* 저장소를 못 쓰면 기본값 */

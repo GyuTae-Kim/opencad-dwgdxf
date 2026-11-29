@@ -23,14 +23,16 @@ import { usedShxFonts } from './shxfonts';
 import { loadFonts } from './fontstore';
 import { dialog, formatBytes, h } from './ui/dom';
 import { ft } from './filetext';
+import { prefGet, prefSet } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
 
 const SETTINGS_KEY = 'opencad.etransmit';
 
+/** 전송 설정 — 저장소를 못 쓰거나 가득 차면 이 창만(공용 보관 값, 369차) */
 function loadSettings(): TransmitSettings {
   try {
-    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<TransmitSettings> | null;
+    const v = JSON.parse(prefGet(SETTINGS_KEY) ?? 'null') as Partial<TransmitSettings> | null;
     return { ...DEFAULT_SETTINGS, ...(v ?? {}) };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -38,11 +40,7 @@ function loadSettings(): TransmitSettings {
 }
 
 function storeSettings(s: TransmitSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-  } catch {
-    /* 이번만 */
-  }
+  prefSet(SETTINGS_KEY, JSON.stringify(s));
 }
 
 /** 항목마다 바이트를 얻는 곳과 경로를 바꿀 자리 */

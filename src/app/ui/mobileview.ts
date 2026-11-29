@@ -15,6 +15,7 @@ import { entityProperties, typeName } from '../inquiry';
 import type { MeasureResult } from '../measure-result';
 import { balanceMarks } from '../commandline';
 import { ft, unmark } from '../filetext';
+import { prefGet, prefSet } from '../prefstore';
 import { h, showMenu, toast } from './dom';
 import { icon } from './icons';
 import { ribbonOverlay } from './layout';
@@ -53,24 +54,19 @@ export const VIEW_SNAPS: { kind: SnapKind; label: string }[] = [
 ];
 const SNAP_KEY = 'opencad-dwgdxf.mobile-snaps';
 
-/** 보기 모드에서 고른 객체 스냅(이 브라우저에 기억). 고른 적이 없으면 null */
+/**
+ * 보기 모드에서 고른 객체 스냅(이 브라우저에 기억). 고른 적이 없으면 null.
+ * 보기 모드에 들 때마다 읽으므로 저장소를 못 쓰거나 가득 차면 이 창만 기억한다(공용 보관 값 — 369차, 전에는 칩으로 고른 스냅을 잊었다)
+ */
 export function readViewSnaps(): SnapKind[] | null {
-  try {
-    const v = localStorage.getItem(SNAP_KEY);
-    if (v === null) return null;
-    const all = new Set<string>(['end', 'mid', 'cen', 'qua', 'int', 'ins', 'nod', 'per', 'nea', 'tan', 'ext', 'gcen', 'app', 'par']);
-    return v.split(',').filter((k) => all.has(k)) as SnapKind[];
-  } catch {
-    return null;
-  }
+  const v = prefGet(SNAP_KEY);
+  if (v === null) return null;
+  const all = new Set<string>(['end', 'mid', 'cen', 'qua', 'int', 'ins', 'nod', 'per', 'nea', 'tan', 'ext', 'gcen', 'app', 'par']);
+  return v.split(',').filter((k) => all.has(k)) as SnapKind[];
 }
 
 export function storeViewSnaps(kinds: Iterable<SnapKind>): void {
-  try {
-    localStorage.setItem(SNAP_KEY, [...kinds].join(','));
-  } catch {
-    /* 저장소를 못 쓰는 브라우저 */
-  }
+  prefSet(SNAP_KEY, [...kinds].join(','));
 }
 
 /** 찾지 못한 참조 파일(외부 참조·이미지·PDF·SHX 글꼴) 개수 */

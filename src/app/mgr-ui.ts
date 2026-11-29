@@ -248,24 +248,5 @@ export function btn(label: string, run: () => void, primary = false): HTMLButton
   return h('button', { type: 'button', class: `btn ${primary ? 'primary' : ''}`, onclick: run }, label) as HTMLButtonElement;
 }
 
-/** 이 브라우저의 보관 값(localStorage를 못 쓰면 이번 세션만) */
-const memoryStore = new Map<string, string>();
-export function prefGet(key: string): string | null {
-  try {
-    const v = globalThis.localStorage?.getItem(key);
-    if (v !== undefined && v !== null) return v;
-  } catch {
-    // 사생활 보호 모드 등
-  }
-  return memoryStore.get(key) ?? null;
-}
-export function prefSet(key: string, value: string | null): void {
-  if (value === null) memoryStore.delete(key);
-  else memoryStore.set(key, value);
-  try {
-    if (value === null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, value);
-  } catch {
-    // 보관하지 못하면 이번 세션만
-  }
-}
+/** 이 브라우저의 보관 값(저장소를 못 쓰거나 가득 차면 이 창만 — 369차부터 prefstore.ts 한 곳, 부르는 곳은 그대로) */
+export { prefGet, prefSet } from './prefstore';

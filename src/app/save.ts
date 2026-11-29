@@ -15,7 +15,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { baseName, download } from './export';
 import { form, h } from './ui/dom';
-import { prefGet, resultDialog } from './mgr-ui';
+import { prefGet, prefSet, resultDialog } from './mgr-ui';
 import { type SaveLoss, saveLosses, saveLossLines } from './saveloss';
 import { commandLineMode, inScript } from './script';
 import { docTitle, ft } from './filetext';
@@ -206,12 +206,9 @@ async function saveAs(app: App, ctx: CommandContext): Promise<void> {
 
 let drawingSerial = 1;
 
+/** NEW가 고른 템플릿(저장소를 못 쓰거나 가득 차면 이 창만 — 공용 보관 값, 369차) */
 function lastUnits(): 'metric' | 'imperial' {
-  try {
-    return localStorage.getItem('opencad.newUnits') === 'imperial' ? 'imperial' : 'metric';
-  } catch {
-    return 'metric';
-  }
+  return prefGet('opencad.newUnits') === 'imperial' ? 'imperial' : 'metric';
 }
 
 /** 문서 하나를 QSAVE처럼 저장한다(형식을 모르면 그 문서를 활성으로 하고 다른 이름으로 저장 상자). 저장했으면 true */
@@ -300,11 +297,7 @@ export function registerSaveCommands(app: App): void {
         return;
       }
       const units = v.units === 'imperial' ? 'imperial' : 'metric';
-      try {
-        localStorage.setItem('opencad.newUnits', units);
-      } catch {
-        /* 저장소를 못 쓰면 기억하지 않는다 */
-      }
+      prefSet('opencad.newUnits', units);
       const doc = createNewDocument(units);
       const res = await app.engine.adopt(name, doc);
       app.addDocument(res, name, 0);

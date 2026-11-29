@@ -9,7 +9,7 @@
 import type { App, CommandContext } from './app';
 import { SAVE_TYPES } from './save';
 import { saveTime } from './autosave';
-import { applyColorTheme, colorTheme } from './theme';
+import { colorTheme, setColorTheme } from './theme';
 import { browserSysvar, setBrowserSysvar } from './sysvars';
 import { polarModeBits, shiftAcquire } from './polar';
 import { h } from './ui/dom';
@@ -19,7 +19,6 @@ const KEY_SAVETYPE = 'opencad.options.saveType';
 const KEY_BG = 'opencad.options.modelBg';
 const KEY_MARKER = 'opencad.options.autosnapMarker';
 const KEY_SAVETIME = 'opencad.savetime';
-const KEY_THEME = 'opencad.colortheme';
 
 /** 다른 이름으로 저장의 기본 파일 유형(SAVE_TYPES 값). 정하지 않았으면 null */
 export function defaultSaveType(): string | null {
@@ -254,9 +253,8 @@ async function optionsDialog(app: App, ctx: CommandContext, startTab: number): P
   if (!r) return;
   prefSet(KEY_SAVETYPE, saveType.value || null);
   prefSet(KEY_SAVETIME, String(r.saveMin));
-  // 색 테마는 theme.ts와 같은 보관 값·문서 표시
-  prefSet(KEY_THEME, theme.value);
-  applyColorTheme(theme.value === '1' ? 1 : 0);
+  // 색 테마는 theme.ts 한 길(같은 보관 값·문서 표시 — 369차: 저장소를 못 쓰면 theme.ts가 이 창 값을 든다. 전에는 다른 기억에 써 테마 단추가 읽지 못했다)
+  setColorTheme(theme.value === '1' ? 1 : 0);
   const bgv = parseInt(bg.value.replace('#', ''), 16);
   if (Number.isFinite(bgv) && app.view && bgv !== app.view.modelBg) {
     app.view.modelBg = bgv;

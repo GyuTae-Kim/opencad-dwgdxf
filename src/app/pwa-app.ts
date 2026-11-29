@@ -39,7 +39,9 @@ export async function applyUpdate(app: Pick<App, 'docs'>, apply: () => void, sav
       { label: '나중에', value: 'later' },
     ]);
     if (a !== 'go') return false;
-    await save();
+    // 자동 저장본을 남기지 못한 도면이 있으면(저장소가 가득 참·막힘 — 369차) 새로 고치지 않는다: 저장하지 않은 도면을 잃지 않게.
+    // 「새 버전이 있습니다」 알림이 다시 떠 저장(내려받기)한 뒤 바꿀 수 있다
+    if ((await save()) < dirty) return false;
   }
   apply();
   return true;

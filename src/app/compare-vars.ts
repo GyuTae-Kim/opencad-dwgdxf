@@ -4,20 +4,17 @@
  */
 import type { App, CommandContext } from './app';
 import { COMPARE_VARS, type CompareSettings, type CompareVar, XCOMPARE_VARS, compareVar, normalizeStored, parseInput, settingsFrom } from '../edit/compare/settings';
+import { prefGet, prefSet } from './prefstore';
 
 const PREFIX = 'opencad.compare.';
-/** localStorage를 못 쓸 때 이번 세션만 */
-const memory = new Map<string, string>();
 const listeners = new Set<(names: string[]) => void>();
 
+/**
+ * 저장한 값(저장소를 못 쓰거나 가득 차면 이 창만 — 공용 보관 값). 369차: 전에는 저장소를 먼저 읽어,
+ * 가득 찬 저장소에 옛 값이 있으면 이 창에서 바꾼 값을 옛 값이 가렸다
+ */
 function readRaw(name: string): string | null {
-  try {
-    const v = localStorage.getItem(PREFIX + name);
-    if (v !== null) return v;
-  } catch {
-    /* 저장소를 못 쓴다 */
-  }
-  return memory.get(name) ?? null;
+  return prefGet(PREFIX + name);
 }
 
 /** 변수 값(범위를 벗어난 저장값은 가장 가까운 허용 값) */
@@ -34,13 +31,7 @@ export function setCompareVars(values: Record<string, string | number>): void {
     const v = compareVar(k);
     if (!v) continue;
     const before = getCompareVar(v.name);
-    const s = String(val);
-    memory.set(v.name, s);
-    try {
-      localStorage.setItem(PREFIX + v.name, s);
-    } catch {
-      /* 이번 세션만 */
-    }
+    prefSet(PREFIX + v.name, String(val));
     if (String(before) !== String(getCompareVar(v.name))) changed.push(v.name);
   }
   if (changed.length) for (const f of listeners) f(changed);

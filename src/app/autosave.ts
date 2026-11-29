@@ -9,6 +9,7 @@ import { sameFormat } from './save';
 import { baseName, download } from './export';
 import { ask, dialog, h, toast } from './ui/dom';
 import { ft } from './filetext';
+import { prefGet, prefSet } from './prefstore';
 
 const DB = 'opencad-recovery';
 const STORE = 'docs';
@@ -64,7 +65,9 @@ export function listRecovery(): Promise<RecoveryEntry[]> {
     'readonly',
     (s, done) => {
       const req = s.getAll();
-      req.onsuccess = () => done((req.result as RecoveryEntry[]).sort((a, b) => b.savedAt - a.savedAt));
+      // 다른 꼴 항목(옛 판·다른 값 — 369차)은 거른다: 시작 알림·관리자가 id 글·이름·바이트를 쓴다(recent.ts list 꼴)
+      const ok = (e: RecoveryEntry) => !!e && typeof e.id === 'string' && typeof e.name === 'string' && ArrayBuffer.isView(e.data) && Number.isFinite(e.savedAt);
+      req.onsuccess = () => done((req.result as RecoveryEntry[]).filter(ok).sort((a, b) => b.savedAt - a.savedAt));
     },
     [],
   );
@@ -82,23 +85,18 @@ export function deleteRecovery(id: string): Promise<boolean> {
 // 자동 저장
 // ---------------------------------------------------------------------------
 
-/** SAVETIME(분). 이 브라우저에 보관 */
+/**
+ * SAVETIME(분). 이 브라우저에 보관 — OPTIONS 「저장 간격」과 같은 보관 값(prefstore). 저장소를 못 쓰거나 가득 차면 이 창만
+ * (369차 — 전에는 쓰기 실패 뒤에도 저장소만 읽어 SAVETIME 0으로 꺼도 기본 10분마다 자동 저장했다)
+ */
 export function saveTime(): number {
-  try {
-    const v = localStorage.getItem(PREF);
-    if (v !== null && Number.isFinite(Number(v))) return Math.max(0, Math.min(600, Math.round(Number(v))));
-  } catch {
-    /* 기본값 */
-  }
+  const v = prefGet(PREF);
+  if (v !== null && Number.isFinite(Number(v))) return Math.max(0, Math.min(600, Math.round(Number(v))));
   return 10;
 }
 
 function setSaveTime(v: number): void {
-  try {
-    localStorage.setItem(PREF, String(v));
-  } catch {
-    /* 이번 세션만 */
-  }
+  prefSet(PREF, String(v));
 }
 
 const idOf = (st: DocState) => `${SESSION}-${st.docId}`;
@@ -131,7 +129,8 @@ async function autosaveTick(app: App, force = false): Promise<number> {
         const res = await app.engine.save(st.docId, t.format, t.version, false);
         if (!app.docs.includes(st)) continue;
         const ok = await putRecovery({ id: idOf(st), name: st.saveName, format: t.format, version: t.version, savedAt: Date.now(), size: res.data.byteLength, data: res.data });
-        last.set(st, { gen, at: Date.now() });
+        // 남기지 못했으면(저장소가 가득 참·막힘 — 369차) 그 세대는 자동 저장본이 없다: 아래 catch처럼 다음 차례에 다시(알림 없이)
+        last.set(st, { gen: ok ? gen : -1, at: Date.now() });
         if (ok) n++;
       } catch {
         // 자동 저장이 실패해도 작업은 계속한다(다음 차례에 다시)
@@ -144,9 +143,13 @@ async function autosaveTick(app: App, force = false): Promise<number> {
   return n;
 }
 
-/** 바뀐 도면을 지금 모두 자동 저장한다(새 판으로 바꾸려고 다시 읽기 전 등). 저장한 수 */
-export function autosaveNow(app: App): Promise<number> {
-  return autosaveTick(app, true);
+/**
+ * 바뀐 도면을 지금 모두 자동 저장한다(새 판으로 바꾸려고 다시 읽기 전 등). 지금 편집 세대의 자동 저장본이 있는 바뀐 도면 수
+ * (369차 — 전에는 이번에 저장한 수: 앞 차례에 이미 남긴 도면은 빠지고, 저장소가 가득 차 못 남겨도 부르는 쪽이 알 수 없었다)
+ */
+export async function autosaveNow(app: App): Promise<number> {
+  await autosaveTick(app, true);
+  return app.docs.filter((st) => st.session?.dirty && last.get(st)?.gen === st.gen).length;
 }
 
 /** 저장하거나 닫은 도면의 자동 저장본을 지운다 */
