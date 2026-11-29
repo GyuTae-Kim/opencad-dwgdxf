@@ -168,8 +168,9 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   'src/app/arctext.ts': [['setTimeout(() => {', '해 없음']],
   'src/app/blkcmds-palette.ts': [
     ['setTimeout(() => (this.drag = null), 0);', '해 없음'],
-    ['else if (tries > 0) setTimeout(() => feed(tries - 1), 25);', '둠'],
-    ['setTimeout(() => feed(40), 0);', '둠'],
+    // 놓은 자리 넣기: 그 ADCADD가 끝나면 feed 머리에서 그만둔다(366차 — 전에는 둠)
+    ['else if (tries > 0) setTimeout(() => feed(tries - 1), 25);', '살아 있음'],
+    ['setTimeout(() => feed(40), 0);', '살아 있음'],
   ],
   'src/app/blockinsert.ts': [['setTimeout(sync);', '해 없음']],
   'src/app/commands.ts': [
@@ -177,7 +178,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     ['setTimeout(() => {', '해 없음'],
   ],
   'src/app/compare-session.ts': [['await new Promise((r) => setTimeout(r, 30));', '살아 있음']],
-  'src/app/compare.ts': [['const nextFrame = () => new Promise<void>((r) => setTimeout(r, 30));', '둠']],
+  // 비교 시작·스냅샷 30ms 틈: 틈 뒤에 명령의 취소 신호(ctx.signal)를 본다(366차 — 전에는 둠)
+  'src/app/compare.ts': [['const nextFrame = () => new Promise<void>((r) => setTimeout(r, 30));', '살아 있음']],
   'src/app/copytolayer.ts': [['setTimeout(() => {', '해 없음']],
   'src/app/designcenter.ts': [['if (pendingThumbs.length) this.thumbJob = window.setTimeout(step, 0);', '거둠']],
   'src/app/dimstyle.ts': [['setTimeout(redraw);', '해 없음']],
@@ -221,7 +223,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   'src/app/viewtools.ts': [['setTimeout(() => chainOverlay(app), 0);', '셈 밖']],
   'src/app/xcompare.ts': [
     ['await new Promise((r) => setTimeout(r, 30));', '살아 있음'],
-    ['await new Promise((r) => setTimeout(r, 30));', '둠'],
+    // XCOMPARE 시작 30ms 틈: 틈 뒤에 ctx.signal을 본다(366차 — 전에는 둠)
+    ['await new Promise((r) => setTimeout(r, 30));', '살아 있음'],
   ],
   'src/editor.ts': [['setTimeout(() => {', '셈 밖']],
 };
@@ -283,8 +286,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
   });
 
-  it('판정 셈(표 1~3 — 61줄): 셈 밖 6·살아 있음 16·거둠 7·해 없음 26·둠 5·고침 1 — 건드리던 것은 고친 하나뿐', () => {
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 16, 거둠: 7, '해 없음': 26, 둠: 5, 고침: 1 });
+  it('판정 셈(표 1~3 — 61줄): 셈 밖 6·살아 있음 20·거둠 7·해 없음 26·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+    // 366차: 둠 다섯 줄 가운데 넷(compare.ts nextFrame — 비교 시작·스냅샷, xcompare 시작, 놓은 자리 넣기 둘)을 살아 있음 보기로 고침(tests/ui/latecallbacks366.test.ts) — 남은 둠은 투명 CAL 답(util2-ui)
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 7, '해 없음': 26, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {

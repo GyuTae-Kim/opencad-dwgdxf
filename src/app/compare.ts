@@ -108,6 +108,11 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   app.ui.setBusy('도면 비교 중…', 0.5);
   await nextFrame();
   try {
+    // 그 틈에 명령이 끝났으면(Esc·탭 바꿈·도면 닫기) 비교를 설치하지 않는다 — 세션만 닫는다(파일에서 읽은 비교 도면의 워커 문서도, 366차)
+    if (ctx.signal?.aborted) {
+      s.close();
+      return;
+    }
     s.compare();
   } finally {
     app.ui.setBusy(null);
@@ -333,6 +338,8 @@ async function compareExport(app: App, ctx: CommandContext): Promise<void> {
   app.ui.setBusy('스냅샷 만드는 중…', 0.3);
   await nextFrame();
   try {
+    // 그 틈에 명령이 끝났으면 스냅샷을 만들지 않는다(366차)
+    if (ctx.signal?.aborted) return;
     const snap = buildSnapshot({
       current: s.st.doc,
       compare: s.src.doc,

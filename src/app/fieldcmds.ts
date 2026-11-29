@@ -323,7 +323,9 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
             } catch (e) {
               if (!(e instanceof CancelError)) throw e;
             } finally {
-              back.style.display = '';
+              // 고르는 동안 이 도면을 닫았으면 상자를 다시 보이지 않고 닫는다(366차 — 관찰자가 null로 끝내 닫은 도면에 필드를 넣지 않는다)
+              if (app.docs.includes(st)) back.style.display = '';
+              else back.remove();
             }
             who.textContent = objHandle ? describe(doc, objHandle) : '객체를 선택하십시오.';
             fillProps();

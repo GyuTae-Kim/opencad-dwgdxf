@@ -145,7 +145,9 @@ export function registerLayWalkCommands(app: App): void {
         } catch {
           /* 취소 */
         } finally {
-          dlg.back.style.display = '';
+          // 고르는 동안 이 도면을 닫았으면 상자를 다시 보이지 않고 닫는다(366차 — 닫은 도면의 상자가 남지 않게; 탭만 바꿨으면 그대로 다시 보임)
+          if (app.docs.includes(st)) dlg.back.style.display = '';
+          else dlg.close();
         }
       });
       purgeBtn.addEventListener('click', async () => {

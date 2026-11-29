@@ -251,6 +251,11 @@ export interface CommandContext {
   group: number;
   /** 다른 명령 안에서 투명 명령으로 도는지('ZOOM 등 — 끝나면 바깥 명령으로 돌아간다) */
   transparent?: boolean;
+  /**
+   * 이 명령의 취소 신호(App.run — Esc·탭 바꿈·도면 닫기·다른 명령 시작으로 명령이 끝나면 aborted). 입력 요청 없이 기다리는 일(바쁨 막을 그릴 틈 등)
+   * 뒤에 결과를 남기기 전에 본다(366차). App.run 밖에서 만든 문맥에는 없다
+   */
+  signal?: AbortSignal;
 }
 
 export interface Command {
@@ -625,6 +630,7 @@ export class App {
       getSelection: (prompt, opt) => this.requestSelection(prompt ?? '객체 선택:', opt ?? {}, ctrl.signal),
       group: ++this.groupSerial,
       transparent: nested,
+      signal: ctrl.signal,
     };
     try {
       await c.run(ctx, arg);
