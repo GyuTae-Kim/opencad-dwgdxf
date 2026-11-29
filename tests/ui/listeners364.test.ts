@@ -209,6 +209,10 @@ describe('가) 바로 가기 메뉴의 바깥 누르기 듣개(ui/dom.ts showMen
   it('항목 고르기·Esc·Tab·closeMenu()·바깥 누르기·다른 메뉴 열기·초점 없는 메뉴로 다섯 번씩 열고 닫아도 창의 듣기 수가 열기 전과 같다(열린 동안만)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
+      // 375차: 처음 메뉴를 열 때 창 resize 듣개 하나를 단다(앱 한 번 — 열린 메뉴를 크기가 바뀐 보이는 영역 안으로, 메뉴마다 달지 않음). 기준은 그 뒤에 잰다
+      showMenu(10, 10, items(), { opener });
+      closeMenu();
+      vi.runOnlyPendingTimers();
       const base = listening('window');
       for (const [how, close] of CLOSE)
         for (let i = 1; i <= 5; i++) {
@@ -378,17 +382,21 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 33(W1~W22 — gripmenu.ts 하나는 typeof 검사)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 36(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋은 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       'src/app/app.ts': 5,
       'src/app/assocarray.ts': 1,
+      // 375차: 끌어 옮긴 떠 있는 팔레트를 새 창 안으로 — 처음 열 때 하나(앱 한 번, 열린 팔레트만 본다)
+      'src/app/blkcmds-palette.ts': 1,
+      'src/app/designcenter.ts': 1,
       'src/app/gripmenu.ts': 3,
       'src/app/lisp.ts': 1,
       'src/app/plot.ts': 1,
       'src/app/pwa-app.ts': 1,
       'src/app/script.ts': 1,
       'src/app/sessionfiles.ts': 1,
-      'src/app/ui/dom.ts': 2,
+      // 375차: 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 — 처음 메뉴를 열 때 하나(앱 한 번 — visualViewport 둘은 이 꼴 밖)
+      'src/app/ui/dom.ts': 3,
       'src/app/ui/layout.ts': 1,
       'src/app/ui/mobileview.ts': 1,
       'src/app/ui/shell.ts': 9,

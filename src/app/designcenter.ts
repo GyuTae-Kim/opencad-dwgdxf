@@ -96,6 +96,14 @@ interface Pending {
 let pending: Pending | null = null;
 let panel: DesignCenter | null = null;
 
+let resizeWatched = false;
+/** 창 크기가 바뀌면 머리를 끌어 옮긴 디자인센터를 끌기와 같은 한계로 새 창 안에 둔다(375차 — 블록 팔레트와 같은 꼴, 듣개는 처음 열 때 하나) */
+function watchResize(): void {
+  if (resizeWatched) return;
+  resizeWatched = true;
+  window.addEventListener('resize', () => panel?.keepInWindow());
+}
+
 function textColor(): string {
   return getComputedStyle(document.body).getPropertyValue('--text').trim() || '#e8ebf0';
 }
@@ -183,6 +191,7 @@ class DesignCenter {
       ]);
     });
     this.dragHead(head);
+    watchResize();
     this.unlisten = onLoadedDrawingsChange(() => this.refresh());
     document.body.append(this.el);
     this.setTab(app.docs.length ? 'open' : 'history');
@@ -204,6 +213,14 @@ class DesignCenter {
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
     });
+  }
+
+  /** 끌어 옮긴 자리(style.left·top)를 지금 창 안으로 — 끌기(dragHead)와 같은 한계. 옮기지 않았으면 CSS 자리(right·top) 그대로 */
+  keepInWindow(): void {
+    const s = this.el.style;
+    if (!s.left) return;
+    s.left = `${Math.max(0, Math.min(window.innerWidth - 80, parseFloat(s.left) || 0))}px`;
+    s.top = `${Math.max(0, Math.min(window.innerHeight - 40, parseFloat(s.top) || 0))}px`;
   }
 
   close(): void {
