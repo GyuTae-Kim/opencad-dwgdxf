@@ -20,19 +20,27 @@ export function applyColorTheme(v: number): void {
 }
 const apply = applyColorTheme;
 
+/**
+ * 저장소를 못 쓰거나 가득 차 남기지 못한 이 창의 테마(369차 — 새로 고치면 잊는다). 전에는 읽기가 저장소만이라 테마 단추가 밝게에서 돌아오지 못했다.
+ * 이 파일은 첫 화면 조각이라 공용 보관 값(prefstore.ts)을 가져오지 않는다
+ */
+let unsaved: number | undefined;
+
 /** 테마를 바꾸고 이 브라우저에 기억한다(저장소를 못 쓰면 이번 세션만) */
 export function setColorTheme(v: number): void {
+  unsaved = v;
   try {
     localStorage.setItem(PREF, String(v));
+    unsaved = undefined;
   } catch {
-    /* 이번 세션만 */
+    /* 이번 세션만(unsaved) */
   }
   apply(v);
 }
 
 export function colorTheme(): number {
   try {
-    return localStorage.getItem(PREF) === '1' ? 1 : 0;
+    return unsaved ?? (localStorage.getItem(PREF) === '1' ? 1 : 0);
   } catch {
     return 0;
   }

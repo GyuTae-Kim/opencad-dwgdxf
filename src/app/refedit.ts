@@ -31,11 +31,12 @@ import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from 
 import { rememberFile } from './sessionfiles';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
+import { prefGet, prefSet } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
 
 // ---------------------------------------------------------------------------
-// 설정(이 브라우저에 남긴다)
+// 설정(이 브라우저에 남긴다 — 저장소를 못 쓰거나 가득 차면 이 창만, 공용 보관 값 369차)
 // ---------------------------------------------------------------------------
 
 const SETTINGS_KEY = 'opencad.refedit';
@@ -44,7 +45,7 @@ const FADE_KEY = 'opencad.xfadectl';
 function loadSettings(): { settings: RefEditSettings; mode: 'auto' | 'prompt' } {
   const def = { settings: { unique: true, attdefs: false, lock: true }, mode: 'auto' as const };
   try {
-    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as { settings?: Partial<RefEditSettings>; mode?: string } | null;
+    const v = JSON.parse(prefGet(SETTINGS_KEY) ?? 'null') as { settings?: Partial<RefEditSettings>; mode?: string } | null;
     if (!v) return def;
     return { settings: { ...def.settings, ...(v.settings ?? {}) }, mode: v.mode === 'prompt' ? 'prompt' : 'auto' };
   } catch {
@@ -53,30 +54,18 @@ function loadSettings(): { settings: RefEditSettings; mode: 'auto' | 'prompt' } 
 }
 
 function storeSettings(settings: RefEditSettings, mode: 'auto' | 'prompt'): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ settings, mode }));
-  } catch {
-    /* 저장소를 못 쓰면 이번만 */
-  }
+  prefSet(SETTINGS_KEY, JSON.stringify({ settings, mode }));
 }
 
 /** XFADECTL(0–90, 기본 50): 참조 편집 중 작업 세트에 없는 객체를 흐리게 하는 정도(%) */
 export function xfadectl(): number {
-  try {
-    const v = Number(localStorage.getItem(FADE_KEY));
-    if (localStorage.getItem(FADE_KEY) !== null && Number.isInteger(v) && v >= 0 && v <= 90) return v;
-  } catch {
-    /* 기본값 */
-  }
-  return 50;
+  const raw = prefGet(FADE_KEY);
+  const v = Number(raw);
+  return raw !== null && Number.isInteger(v) && v >= 0 && v <= 90 ? v : 50;
 }
 
 function setXfadectl(v: number): void {
-  try {
-    localStorage.setItem(FADE_KEY, String(v));
-  } catch {
-    /* 이번만 */
-  }
+  prefSet(FADE_KEY, String(v));
 }
 
 /** 도면 파일 형식 그대로 저장할 설정(DWG R2007은 R2004로, R13·R14는 R2000으로) */

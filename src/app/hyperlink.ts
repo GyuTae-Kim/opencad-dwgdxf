@@ -11,17 +11,14 @@ import type { App, CommandContext } from './app';
 import { unlockedOnly } from './layers';
 import { form, toast } from './ui/dom';
 import { ft } from './filetext';
+import { prefGet, prefSet } from './prefstore';
 import { restore } from './viewcmds';
 
 const PREF = 'opencad.hyperlinkoptions';
 
-/** 하이퍼링크 커서·풍선말 표시(HYPERLINKOPTIONS) */
+/** 하이퍼링크 커서·풍선말 표시(HYPERLINKOPTIONS — 저장소를 못 쓰거나 가득 차면 이 창만, 369차) */
 function showTips(): boolean {
-  try {
-    return localStorage.getItem(PREF) !== '0';
-  } catch {
-    return true;
-  }
+  return prefGet(PREF) !== '0';
 }
 
 /** 하이퍼링크를 따라간다 */
@@ -190,11 +187,8 @@ export function registerHyperlinkCommands(app: App): void {
         ],
       });
       if (!('keyword' in r)) return;
-      try {
-        localStorage.setItem(PREF, r.keyword === 'N' ? '0' : '1');
-      } catch {
-        toast('설정을 저장하지 못했습니다.', 'warn');
-      }
+      // 남기지 못해도 이 창에서는 듣는다(369차 — 전에는 알림만 내고 설정을 쓰지 않았다)
+      if (!prefSet(PREF, r.keyword === 'N' ? '0' : '1')) toast('설정을 저장하지 못했습니다.', 'warn');
     },
   });
 }

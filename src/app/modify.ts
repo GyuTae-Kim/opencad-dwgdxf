@@ -48,6 +48,7 @@ import type { OverlayGeom, Pt } from './view';
 import { unlockedOnly } from './layers';
 import { blockNamedInStyles } from '../edit/util/blockutil';
 import { form } from './ui/dom';
+import { prefGet, prefSet } from './prefstore';
 import { dynGripEdit } from './dynblock';
 import { currentProps } from './draw';
 import { currentUcs } from './ucs';
@@ -654,23 +655,13 @@ function transformAll(st: DocState, hs: readonly string[], m: Affine, copy: bool
 
 /** OFFSETGAPTYPE(AutoCAD는 레지스트리에 둔다 — 이 브라우저에 남긴다): 0 연장, 1 모깎기 호, 2 모따기 */
 const GAP_KEY = 'opencad.offsetgaptype';
-let gapMemo: 0 | 1 | 2 = 0;
+/** 저장소를 못 쓰거나 가득 차면 이 창의 값(공용 보관 값 — 369차: 전에는 가득 찬 저장소의 옛 값이 바꾼 값을 가렸다) */
 export function offsetGapType(): 0 | 1 | 2 {
-  try {
-    const v = localStorage.getItem(GAP_KEY);
-    if (v === '0' || v === '1' || v === '2') return Number(v) as 0 | 1 | 2;
-  } catch {
-    /* 저장소를 못 쓰면 이 창의 값 */
-  }
-  return gapMemo;
+  const v = prefGet(GAP_KEY);
+  return v === '1' || v === '2' ? (Number(v) as 1 | 2) : 0;
 }
 export function setOffsetGapType(v: 0 | 1 | 2): void {
-  gapMemo = v;
-  try {
-    localStorage.setItem(GAP_KEY, String(v));
-  } catch {
-    /* 저장소를 못 쓰면 이 창에만 */
-  }
+  prefSet(GAP_KEY, String(v));
 }
 
 /** 문서 단위로 기억하는 명령 기본값 */
