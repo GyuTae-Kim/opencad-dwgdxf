@@ -16,6 +16,8 @@ const STORE = 'docs';
 const PREF = 'opencad.savetime';
 /** 이 창(탭)의 열쇠 앞머리: 여러 창이 같은 저장소를 써도 섞이지 않게 */
 const SESSION = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** 자동 저장본을 남기지 못했을 때(AUTOSAVENOW·새 판 바꾸기 — 370차, 다섯 언어 사전) */
+export const AUTOSAVE_FAILED = '자동 저장하지 못했습니다(이 브라우저 저장소가 가득 찼거나 막혔습니다). 도면을 파일로 저장하십시오.';
 
 export interface RecoveryEntry {
   id: string;
@@ -196,7 +198,14 @@ async function showManager(app: App): Promise<void> {
       const save = h('button', { class: 'btn' }, '내려받기');
       const del = h('button', { class: 'btn' }, '삭제');
       open.addEventListener('click', () => void openEntry(app, e));
-      save.addEventListener('click', () => download(new Blob([e.data as BlobPart]), `${baseName(e.name)}_recover.${e.format}`));
+      save.addEventListener('click', () => {
+        // 복구본은 도면 크기라 내려받기 주소를 못 만들 수 있다(메모리) — 단추 처리기 밖으로 던지지 않고 알린다(370차)
+        try {
+          download(new Blob([e.data as BlobPart]), `${baseName(e.name)}_recover.${e.format}`);
+        } catch (err) {
+          toast(`저장하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        }
+      });
       del.addEventListener('click', async () => {
         await deleteRecovery(e.id);
         render(items.filter((x) => x !== e));
@@ -292,7 +301,9 @@ export function registerAutosaveCommands(app: App): void {
     title: '지금 자동 저장',
     async run(ctx) {
       const n = await autosaveTick(app, true);
-      ctx.print(n ? `바뀐 도면 ${n}개를 이 브라우저에 자동 저장했습니다.` : '자동 저장할 바뀐 도면이 없습니다.');
+      // 지금 세대의 자동 저장본이 없는 바뀐 도면이 남았으면 실패를 알린다(370차 — 전에는 저장소가 가득 차거나 막혀도 「없습니다」)
+      if (app.docs.some((st) => st.session?.dirty && last.get(st)?.gen !== st.gen)) ctx.print(AUTOSAVE_FAILED, 'err');
+      else ctx.print(n ? `바뀐 도면 ${n}개를 이 브라우저에 자동 저장했습니다.` : '자동 저장할 바뀐 도면이 없습니다.');
     },
   });
 

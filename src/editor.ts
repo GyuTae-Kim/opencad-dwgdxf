@@ -208,8 +208,11 @@ export function startEditor(root: HTMLElement): EditorActions {
     noDoc: true,
     transparent: true,
     run: () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen?.().catch(() => toast('전체 화면을 쓸 수 없습니다.', 'warn'));
+      const cannot = () => toast('전체 화면을 쓸 수 없습니다.', 'warn');
+      // 나가기 거절은 잡고(filecmds 꼴), 들어가기를 못 쓰는 브라우저(iPhone Safari — 명령행·리본에서 부름)도 알린다(370차 — 전에는 글 없이 끝남)
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      else if (typeof document.documentElement.requestFullscreen !== 'function') cannot();
+      else void document.documentElement.requestFullscreen().catch(cannot);
     },
   });
   for (const [name, kind, label] of [
@@ -223,7 +226,8 @@ export function startEditor(root: HTMLElement): EditorActions {
       title: `${label}로 내보내기`,
       async run(ctx) {
         const b = await exportRaster(app, kind);
-        if (!b) return;
+        // 캔버스가 그림을 내주지 않으면(toBlob null — 캔버스가 휴대폰 한도보다 큼, 2D 문맥 없음) 알리고 끝낸다(370차 — 전에는 글 없이 끝남)
+        if (!b) return ctx.print('그림을 만들지 못했습니다', 'err');
         download(b, `${baseName(app.active!.name)}.${kind}`);
         ctx.print(`지금 화면을 ${label}로 저장했습니다.`);
       },
