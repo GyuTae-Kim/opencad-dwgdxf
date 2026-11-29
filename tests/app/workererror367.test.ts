@@ -120,13 +120,15 @@ describe('가) 워커 쪽(처리기를 직접 부름 — 가짜 self.postMessage
   it('catch 몸은 수·글만 보낸다 — 복제가 실패할 값이 없어 처리되지 않은 약속 거부로 새지 않음(값을 더하면 이 시험이 잡는다)', () => {
     // jsdom 환경에서는 import.meta.url이 file 꼴이 아니다 — 저장소 뿌리(vitest 실행 자리)에서 읽는다
     const src = readFileSync(join(process.cwd(), 'src/worker/engine.worker.ts'), 'utf8');
-    const head = '  } catch (e) {\n    const id = ';
+    const head = '  } catch (e) {\n    if (made !== undefined) docs.delete(made);\n    const id = ';
     const at = src.indexOf(head);
     expect(at).toBeGreaterThan(0);
     expect(src.indexOf(head, at + 1)).toBe(-1);
     const body = src.slice(at, src.indexOf('\n  }\n};', at));
     expect(body.split('\n').map((l) => l.trim())).toEqual([
       '} catch (e) {',
+      // 368차: 열기·받기가 만든 문서를 지움(Map.delete — 던질 줄이 아님, tests/app/workerleak368.test.ts)
+      'if (made !== undefined) docs.delete(made);',
       "const id = 'id' in msg ? msg.id : 0;",
       "if (e instanceof CadReadError) post({ type: 'error', id, code: e.code, message: e.message });",
       "else post({ type: 'error', id, code: 'internal', message: e instanceof Error ? e.message : String(e) });",

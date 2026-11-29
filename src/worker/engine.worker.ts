@@ -107,6 +107,9 @@ function sceneTransfer(scene: SceneMessage): Transferable[] {
 
 self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   const msg = ev.data;
+  // 열기·받기가 만든 문서 — 장면·문서를 다 보내기 전에 실패하면 catch가 목록에서 지운다(368차: 메인은 그 docId를 모르거나 오류로 버려 닫지 못하고,
+  // 큰 도면이면 수백 MB가 탭을 닫을 때까지 남았다). 문서를 다 보낸 뒤에는 끝 진행 알림(수·글)만 남아 던질 줄이 없다
+  let made: number | undefined;
   try {
     switch (msg.type) {
       case 'init':
@@ -134,6 +137,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const readMs = performance.now() - t0;
         const docId = nextDoc++;
         docs.set(docId, doc);
+        made = docId;
         const usage = collectTextUsage(doc);
         if (usage.needsOutline && lib) {
           post({ type: 'progress', id: msg.id, stage: 'fonts', fraction: 0 });
@@ -213,6 +217,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const doc = msg.doc;
         const docId = nextDoc++;
         docs.set(docId, doc);
+        made = docId;
         const usage = collectTextUsage(doc);
         if (usage.needsOutline && lib) {
           try {
@@ -258,6 +263,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
       }
     }
   } catch (e) {
+    if (made !== undefined) docs.delete(made);
     const id = 'id' in msg ? msg.id : 0;
     if (e instanceof CadReadError) post({ type: 'error', id, code: e.code, message: e.message });
     else post({ type: 'error', id, code: 'internal', message: e instanceof Error ? e.message : String(e) });
