@@ -9,6 +9,8 @@ import { type Encoded, encodedTransfer, encoderScratch, type EncoderScratch } fr
 
 /** 다음 편집에 다시 쓰려고 쥐고 있을 부호화 작업 버퍼의 상한 */
 const EDIT_SCRATCH_KEEP = 64 << 20;
+/** 메시지를 풀지 못해 요청을 끝낼 때의 글(이미 있는 원문 — openerror.ts 'worker'와 같은 문장) */
+const STOPPED = '도면을 읽던 작업이 멈췄습니다.';
 
 export interface OpenResult {
   docId: number;
@@ -64,6 +66,7 @@ export class EngineClient {
       const worker = new Worker(new URL('../worker/engine.worker.ts', import.meta.url), { type: 'module' });
       worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(ev.data);
       worker.onerror = (ev) => this.onWorkerError(worker, ev);
+      worker.onmessageerror = (ev) => this.onWorkerError(worker, ev);
       worker.postMessage({ type: 'init', fontBase: this.fontBase } satisfies ToWorker);
       this.worker = worker;
     }
@@ -72,24 +75,38 @@ export class EngineClient {
 
   /**
    * 워커 오류: 기다리던 요청이 영영 끝나지 않아 "여는 중" 상자가 남지 않게 모두 실패로 끝낸다.
-   * 워커 스크립트를 받지 못했으면(오프라인 등 — ErrorEvent가 아니거나 내용이 없다) 그 워커는 버리고 다음 요청에서 새로 띄운다
+   * 워커 스크립트를 받지 못했으면(오프라인 등 — ErrorEvent가 아니거나 내용이 없다) 그 워커는 버리고 다음 요청에서 새로 띄운다.
+   * 워커가 보낸 메시지를 풀지 못하면(messageerror — 367차) onmessage가 불리지 않아 어느 요청의 것인지 모르니 같은 길로 모두 끝내되,
+   * 워커는 살아 있어(열린 도면의 문서를 쥠) 그대로 둔다
    */
   private onWorkerError(worker: Worker, ev: Event): void {
-    const loadFailed = !(typeof ErrorEvent !== 'undefined' && ev instanceof ErrorEvent) || !ev.message;
-    const err = loadFailed ? new EngineError('worker_load', '도면 처리 모듈을 불러오지 못했습니다.') : new EngineError('worker', (ev as ErrorEvent).message);
-    for (const [id, p] of [...this.pending]) {
-      this.pending.delete(id);
-      p.reject(err);
-    }
+    const unreadable = ev.type === 'messageerror';
+    const loadFailed = !unreadable && (!(typeof ErrorEvent !== 'undefined' && ev instanceof ErrorEvent) || !ev.message);
+    const err = loadFailed ? new EngineError('worker_load', '도면 처리 모듈을 불러오지 못했습니다.') : new EngineError('worker', unreadable ? STOPPED : (ev as ErrorEvent).message);
+    this.failAll(err);
     if (loadFailed && this.worker === worker) {
       worker.terminate();
       this.worker = undefined;
     }
   }
 
+  /** 기다리던 요청을 모두 그 오류로 끝낸다 */
+  private failAll(err: EngineError): void {
+    for (const [id, p] of [...this.pending]) {
+      this.pending.delete(id);
+      p.reject(err);
+    }
+  }
+
   private onMessage(m: FromWorker): void {
     if (m.type === 'editFailed') {
       this.onEditFailed?.(m.docId, m.message);
+      return;
+    }
+    // 워커가 받은 메시지를 풀지 못했다(id 0 — 어느 요청인지 모른다, 367차): 이 쪽 messageerror와 같은 길.
+    // 다른 id 0 오류(응답 없는 갈래 — 글꼴·이미지 알림 등의 실패)는 기다리는 요청과 상관없어 그대로 버린다
+    if (m.type === 'error' && m.id === 0 && m.code === 'worker') {
+      this.failAll(new EngineError('worker', STOPPED));
       return;
     }
     const p = this.pending.get(m.id);
@@ -152,24 +169,34 @@ export class EngineClient {
   }
 
   /**
+   * 응답을 기다릴 요청을 넣고 보낸다. 보내기가 던지면(옮긴 버퍼·복제할 수 없는 값의 DataCloneError, 워커를 띄우지 못함) 그 요청을 기다림에서 빼고
+   * 그 오류로 끝낸다(367차 — 전에는 약속은 거절돼도 기다림에 남아 늦은 워커 오류가 다시 끝내려 하고 콜백·문서를 쥐었다)
+   */
+  private request<T>(id: number, wait: Omit<Pending, 'resolve' | 'reject'>, m: ToWorker, transfer?: Transferable[]): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { ...wait, resolve: resolve as (v: unknown) => void, reject });
+      try {
+        this.post(m, transfer);
+      } catch (e) {
+        this.pending.delete(id);
+        reject(e);
+      }
+    });
+  }
+
+  /**
    * 파일을 읽어 문서와 모형 장면을 받는다. onPartial: 장면을 만드는 동안 오는 미리 보기 조각(점진 빌드),
    * view: 그림 영역 크기(첫 화면을 정한다)
    */
   open(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void, onPartial?: (part: PartialScene, view: PreviewView | null) => void, view?: { width: number; height: number }): Promise<OpenResult> {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onProgress, onPartial, wantsDoc: true });
-      this.post({ type: 'open', id, name, data, view }, [data]);
-    });
+    return this.request(id, { onProgress, onPartial, wantsDoc: true }, { type: 'open', id, name, data, view }, [data]);
   }
 
   /** 메인에서 만든 문서를 워커에 넘기고 모형 장면을 받는다(워커가 돌려준 문서 사본을 쓴다) */
   adopt(name: string, doc: CadDocument): Promise<OpenResult> {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, wantsDoc: true });
-      this.post({ type: 'adopt', id, name, doc });
-    });
+    return this.request(id, { wantsDoc: true }, { type: 'adopt', id, name, doc });
   }
 
   /** 파일이 연결된 래스터 이미지 열쇠를 워커에 알린다 */
@@ -213,18 +240,12 @@ export class EngineClient {
   /** 워커 문서를 DXF·DWG로 쓴다 */
   save(docId: number, format: SaveFormat, version: string, binary = false): Promise<SaveResult> {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      this.post({ type: 'save', id, docId, format, version, binary });
-    });
+    return this.request(id, {}, { type: 'save', id, docId, format, version, binary });
   }
 
   /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게) */
   build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }): Promise<SceneMessage> {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      this.post({ type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible });
-    });
+    return this.request(id, {}, { type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible });
   }
 }

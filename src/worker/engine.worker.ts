@@ -264,6 +264,12 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   }
 };
 
+/**
+ * 메인이 보낸 메시지를 풀지 못하면(messageerror) onmessage가 불리지 않아 그 요청이 응답 없이 남는다(367차) —
+ * 어느 요청인지 모르니 id 0 오류로 알린다(메인이 기다리던 것을 모두 끝낸다 — app/engine.ts)
+ */
+self.onmessageerror = () => post({ type: 'error', id: 0, code: 'worker', message: 'messageerror' });
+
 /** 경고 세부(종류 목록·개수)를 구조화 복제할 수 있는 값으로(저장 전 확인창이 빠지는 종류를 보인다) */
 function plainDetail(d: unknown): Record<string, unknown> | undefined {
   if (!d || typeof d !== 'object') return undefined;
