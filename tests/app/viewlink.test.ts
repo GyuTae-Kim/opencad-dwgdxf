@@ -79,13 +79,16 @@ function fakes(opts: { space?: string; msVp?: { layout: string; handle: string }
     layoutFor: (key: string) => layouts.find((l) => l.blockName.toUpperCase() === key),
   };
   const calls: unknown[][] = [];
+  const setSpace = async (s: string) => {
+    calls.push(['setSpace', s]);
+    st.space = s.toUpperCase();
+  };
   const app = {
     active: st,
     view: { width: 800, height: 600, visibleWorld: () => [-400, -300, 400, 300], zoomRect: (...a: unknown[]) => calls.push(['zoomRect', ...a]) },
-    setSpace: async (s: string) => {
-      calls.push(['setSpace', s]);
-      st.space = s.toUpperCase();
-    },
+    setSpace,
+    // 명령 밖 공간 바꾸기(372차 — applyViewLink가 부름, 실패면 알리고 false): 기록은 그대로 setSpace로
+    trySetSpace: async (s: string) => (await setSpace(s), true),
     exitViewport: () => {
       calls.push(['exitViewport']);
       st.msVp = null;

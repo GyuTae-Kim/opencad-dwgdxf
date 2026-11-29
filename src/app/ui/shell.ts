@@ -1699,7 +1699,7 @@ export class Shell implements UiHooks {
       const label = key === MODEL_SPACE ? '모형' : l.name;
       const on = st.displaySpace === key;
       const b = h('button', { class: `layouttab ${on ? 'active' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabindex: i === sel ? 0 : -1, 'data-layout': key, ...(key !== MODEL_SPACE ? { translate: 'no' } : {}) }, label);
-      b.addEventListener('click', () => void app.setSpace(l.blockName));
+      b.addEventListener('click', () => void app.trySetSpace(l.blockName));
       b.addEventListener('keydown', (ev) => {
         const to = tabKeyTarget(ev, i, keys.length);
         if (to < 0) return;
@@ -1713,7 +1713,8 @@ export class Shell implements UiHooks {
         if (app.viewOnly) return;
         const paper = key !== MODEL_SPACE;
         const go = async (cmd: string, arg?: string) => {
-          if (paper && st.displaySpace !== key) await app.setSpace(l.blockName);
+          // 그 배치로 바꾸지 못했거나(그리기 실패 — 알림은 trySetSpace) 그사이 다른 탭·도면을 골랐으면(372차) 다른 배치에 명령을 돌리지 않는다
+          if (paper && st.displaySpace !== key && (!(await app.trySetSpace(l.blockName)) || app.active !== st || st.displaySpace !== key)) return;
           void app.run(cmd, arg);
         };
         showMenu(ev.clientX, ev.clientY - (paper ? 214 : 80), [
@@ -2194,7 +2195,21 @@ export class Shell implements UiHooks {
    * 최근 문서 다시 열기(공유 받기·?recent=도 이것으로). 파일이 없으면 목록에서 지우고, 잠깐 못 읽었으면 남겨 다시 누를 수 있게 한다.
    * dropOnFail이면(공유로 받은 파일) 열지 못한 파일을 목록에 남기지 않는다
    */
-  async openRecent(id: string, dropOnFail = false): Promise<boolean> {
+  openRecent(id: string, dropOnFail = false): Promise<boolean> {
+    // 같은 줄을 여는 동안 또 누르면(두 번 누르기·Enter 되풀이 — 저장소 읽기는 여는 중 상자 앞이다) 새로 열지 않고 그 열기를 함께 기다린다(372차 — 같은 도면 탭 둘)
+    const jobs = (this.recentJobs ??= new Map());
+    let job = jobs.get(id);
+    if (!job) {
+      job = this.readRecent(id, dropOnFail).finally(() => jobs.delete(id));
+      jobs.set(id, job);
+    }
+    return job;
+  }
+
+  /** 여는 중인 최근 문서(id마다 — 372차) */
+  private recentJobs: Map<string, Promise<boolean>> | undefined;
+
+  private async readRecent(id: string, dropOnFail: boolean): Promise<boolean> {
     const got = await this.recent.read(id);
     if (got.kind === 'missing') {
       toast('저장해 둔 파일을 찾지 못해 목록에서 지웠습니다.', 'warn');
@@ -2212,7 +2227,21 @@ export class Shell implements UiHooks {
     return !!st;
   }
 
-  async openSample(): Promise<void> {
+  /** 받는 중인 예제 도면 열기(372차) */
+  private sampleJob: Promise<void> | null = null;
+
+  /** 예제 도면을 받아 연다. 받는 동안 또 부르면(두 번 누르기·Enter 되풀이 — 받기는 여는 중 상자 앞이라 막이 없다) 새로 받지 않고 그 열기를 함께 기다린다(372차 — 같은 예제 탭 둘) */
+  openSample(): Promise<void> {
+    if (!this.sampleJob) {
+      const job = this.fetchSample().finally(() => {
+        if (this.sampleJob === job) this.sampleJob = null;
+      });
+      this.sampleJob = job;
+    }
+    return this.sampleJob;
+  }
+
+  private async fetchSample(): Promise<void> {
     const attempt = beginOpen('sample', 'dxf');
     try {
       const url = new URL('samples/opencad-sample.dxf', document.baseURI);

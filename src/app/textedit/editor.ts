@@ -1002,7 +1002,7 @@ export class TextEditor {
   async stackProps(at: number): Promise<void> {
     const pos = M.toPos(this.doc, at);
     const it = this.doc.paras[pos.p]?.items[pos.i];
-    if (it?.k !== 'stack') return;
+    if (it?.k !== 'stack' || this.suspended) return;
     this.suspended = true;
     const v = await form(
       '스택 특성',
@@ -1169,7 +1169,8 @@ export class TextEditor {
 
   /** 필드 삽입(Ctrl+F) */
   async insertField(): Promise<void> {
-    if (!this.app) return;
+    // 편집기 대화 상자가 이미 열렸거나 여는 중이면(필드 모듈을 받는 사이 Ctrl+F·필드 단추 두 번 — 372차) 또 열지 않는다(필드·스택 셋이 같다)
+    if (!this.app || this.suspended) return;
     this.sync();
     const sel = { ...this.lastSel };
     this.suspended = true;
@@ -1192,7 +1193,7 @@ export class TextEditor {
   async editField(at: number): Promise<void> {
     const pos = M.toPos(this.doc, at);
     const it = this.doc.paras[pos.p]?.items[pos.i];
-    if (it?.k !== 'field' || !this.app) return;
+    if (it?.k !== 'field' || !this.app || this.suspended) return;
     this.suspended = true;
     let code: string | null = null;
     try {
