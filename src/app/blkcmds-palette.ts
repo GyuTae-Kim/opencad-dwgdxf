@@ -307,16 +307,20 @@ class BlocksPalette {
     for (let n = 0; n < 1000; n++) {
       const before = app.lastCreated;
       const done = insertBlockFrom(app, it.doc, it.label, it.name);
+      // 그 ADCADD가 끝나면(넣음·취소) 놓은 자리 넣기를 그만둔다(366차 — 뒤에 뜬 다른 명령의 점 물음에 넣지 않게)
+      let over = false;
       if (at && n === 0) {
         const p = at;
         // 삽입점 프롬프트가 뜨면 놓은 자리(WCS)를 넣는다
         const feed = (tries: number) => {
+          if (over) return;
           if (app.pendingInput?.kind === 'point') app.submitInput(`*${+p.x.toPrecision(15)},${+p.y.toPrecision(15)}`);
           else if (tries > 0) setTimeout(() => feed(tries - 1), 25);
         };
         setTimeout(() => feed(40), 0);
       }
       await done;
+      over = true;
       if (!this.repeat.checked || app.lastCreated === before || !this.el.isConnected) break;
     }
     if (this.tab === 'recent') this.render();
