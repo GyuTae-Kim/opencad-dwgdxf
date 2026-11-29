@@ -122,7 +122,9 @@ async function autosaveTick(app: App, force = false): Promise<number> {
         last.set(st, { gen: -1, at: Date.now() });
         continue;
       }
-      const due = force || !prev || Date.now() - prev.at >= minutes * 60_000;
+      // 시계를 뒤로 돌려 차이가 음수면 오래된 것으로 본다(378차 — 전에는 시계가 따라잡을 때까지 몇 시간~며칠 자동 저장이 멈췄다). 앞으로 돌리면 다음 차례에 한 번(해 없음)
+      const age = prev ? Date.now() - prev.at : Infinity;
+      const due = force || age < 0 || age >= minutes * 60_000;
       if (!due) continue;
       const t = sameFormat(st) ?? { format: 'dxf' as const, version: 'AC1032', binary: false };
       try {

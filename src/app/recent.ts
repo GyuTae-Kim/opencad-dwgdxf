@@ -18,6 +18,12 @@ const DB = 'opencad-2d';
 const STORE = 'recent';
 export const RECENT_MAX = 8;
 export const RECENT_MAX_SIZE = 60 * 1024 * 1024;
+/**
+ * 이 창이 본 가장 늦은 항목 때(목록을 읽을 때 적는다). 새로 적는 때는 지금, 다만 이것보다 앞서지 않게(378차 — 전에는 시계를 뒤로 돌리면
+ * 방금 연 파일이 가장 옛 때라 8개가 차 있으면 곧 지워지고, 다시 연 파일이 맨 앞에 오지 않았다)
+ */
+let newest = 0;
+const stamp = (): number => Math.max(Date.now(), newest + 1);
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -49,7 +55,8 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
 
 /** 최근 문서의 때: 오늘이면 시각, 올해면 월·일·시각, 그 전이면 연·월·일(지금 화면 언어로 — 345차부터 datetext.ts 한 곳) */
 export function recentTimeLabel(time: number, now: number, locale = screenLocale()): string {
-  const t = new Date(time);
+  // 앞날 때(시계를 뒤로 돌린 뒤의 기록 — 위 stamp도 그렇게 적을 수 있다)는 지금으로(378차 — 전에는 내일 날짜로 보였다)
+  const t = new Date(Math.min(time, now));
   const n = new Date(now);
   const sameYear = t.getFullYear() === n.getFullYear();
   const sameDay = sameYear && t.getMonth() === n.getMonth() && t.getDate() === n.getDate();
@@ -61,10 +68,12 @@ export class RecentStore {
   async list(): Promise<RecentEntry[]> {
     try {
       const all = (await tx('readonly', (s) => s.getAll())) as (RecentEntry & { data?: ArrayBuffer })[];
-      return all
+      const list = all
         .filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string')
         .map(({ id, name, size, time }) => ({ id, name, size, time }))
         .sort((a, b) => b.time - a.time);
+      for (const e of list) if (Number.isFinite(e.time) && e.time > newest) newest = e.time;
+      return list;
     } catch {
       return [];
     }
@@ -75,8 +84,14 @@ export class RecentStore {
     if (data.byteLength > RECENT_MAX_SIZE) return false;
     try {
       const id = `${name}:${data.byteLength}`;
-      await tx('readwrite', (s) => s.put({ id, name, size: data.byteLength, time: Date.now(), data }));
-      const list = await this.list();
+      const put = () => tx('readwrite', (s) => s.put({ id, name, size: data.byteLength, time: stamp(), data }));
+      await put();
+      let list = await this.list();
+      // 맨 앞이 아니면(다른 창·공유 받기가 더 늦은 때로 적었거나 이 창이 목록을 아직 읽지 않음) 이제 안 가장 늦은 때 뒤로 한 번 더(378차)
+      if (list[0] && list[0].id !== id) {
+        await put();
+        list = await this.list();
+      }
       for (const old of list.slice(RECENT_MAX)) await tx('readwrite', (s) => s.delete(old.id));
       return true;
     } catch {
@@ -101,7 +116,7 @@ export class RecentStore {
     }
     if (!r?.data) return { kind: 'missing' };
     try {
-      await tx('readwrite', (s) => s.put({ ...r, time: Date.now() }));
+      await tx('readwrite', (s) => s.put({ ...r, time: stamp() }));
     } catch {
       /* 순서만 못 바꿈 */
     }
