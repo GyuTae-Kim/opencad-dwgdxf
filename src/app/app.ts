@@ -3053,8 +3053,9 @@ export class App {
     const pk = this.picker();
     const h = pk?.pick(w.x, w.y, tol);
     if (!h) {
-      // 27차: 표의 빈 셀 안은 격자선·문자에서 멀어 잡히지 않는다 — 그 자리를 셀로 품은 표가 있으면 그 셀 제자리 편집(없으면 예전처럼 아무것도 않는다)
-      void import('./tablecmds').then((m) => m.editTableCellAt(this, w));
+      // 27차: 표의 빈 셀 안은 격자선·문자에서 멀어 잡히지 않는다 — 그 자리를 셀로 품은 표가 있으면 그 셀 제자리 편집(없으면 예전처럼 아무것도 않는다).
+      // 나눠 받은 조각을 받지 못하면(오프라인 첫 쓰기) 명령 밖 실패 줄로(374차 — 전에는 잡히지 않은 거부)
+      void import('./tablecmds').then((m) => m.editTableCellAt(this, w)).catch((e) => this.reportFailure(e));
       return;
     }
     const e = st.doc.entityIndex.get(h);
@@ -3063,7 +3064,7 @@ export class App {
     const tableLike = (x: Entity | undefined): boolean => isEditableTable(x);
     if (tableLike(e)) {
       this.setSelection([h], 'replace');
-      void import('./tablecmds').then((m) => m.editTableAt(this, h, w));
+      void import('./tablecmds').then((m) => m.editTableAt(this, h, w)).catch((e) => this.reportFailure(e));
       return;
     }
     // 외부 참조를 두 번 누르면 참조 편집(AutoCAD와 같다)
@@ -3090,7 +3091,7 @@ export class App {
     // 문자·치수·속성 블록은 두 번 누르면 바로 고친다(AutoCAD와 같다)
     if (e && (e.type === 'TEXT' || e.type === 'MTEXT' || e.type === 'ATTDEF' || e.type === 'DIMENSION' || (e.type === 'INSERT' && e.attribs.some((a) => !(a.attFlags & 2))))) {
       this.setSelection([h], 'replace');
-      void import('./editcmds').then((m) => m.editText(this, h));
+      void import('./editcmds').then((m) => m.editText(this, h)).catch((e) => this.reportFailure(e));
       return;
     }
     // 그 밖의 기본 편집(AutoCAD 2026 두 번 누르기 동작): 폴리선 PEDIT, 스플라인 SPLINEDIT, 블록 참조 BEDIT, 형상 객체 빠른 특성
@@ -3305,11 +3306,13 @@ export class App {
       case 'coords':
         return this.cycleCoords();
       case 'pickstyle':
-        void import('./util2-select').then((m) => {
-          const v = m.pickstyle() ^ 1;
-          m.setPickstyle(v);
-          this.cmd.print(v & 1 ? '<그룹 켜기>' : '<그룹 끄기>');
-        });
+        void import('./util2-select')
+          .then((m) => {
+            const v = m.pickstyle() ^ 1;
+            m.setPickstyle(v);
+            this.cmd.print(v & 1 ? '<그룹 켜기>' : '<그룹 끄기>');
+          })
+          .catch((e) => this.reportFailure(e));
         return;
     }
   }
