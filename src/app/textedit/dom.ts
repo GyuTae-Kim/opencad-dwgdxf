@@ -93,7 +93,8 @@ export function fmtColorCss(c: NonNullable<Fmt['color']>, entityColor: string): 
 
 /** 글꼴 이름 → CSS 글꼴 패밀리(UI 글꼴로 대체) */
 export function cssFamily(name: string): string {
-  const n = name.replace(/\.(ttf|ttc|otf)$/i, '').replace(/["\\]/g, '');
+  // 따옴표·역빗금에 더해 제어 문자(줄바꿈 등)도 뺀다(376차 — 줄바꿈이 CSS 따옴표 글을 끝내 뒤 선언을 삼키거나 다른 선언을 끼웠다)
+  const n = name.replace(/\.(ttf|ttc|otf)$/i, '').replace(/["\\\u0000-\u001f\u007f]/g, '');
   const alias: Record<string, string> = { arial: 'Arial', times: 'Times New Roman', cour: 'Courier New', malgun: 'Malgun Gothic', gulim: 'Gulim', batang: 'Batang' };
   const fam = alias[n.toLowerCase()] ?? n;
   return `"${fam}", var(--font)`;

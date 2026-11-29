@@ -9,6 +9,7 @@
 import type { CadColor } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { mtextPlainLines } from '../../io/dxf/wconvert';
+import { csvSafe } from '../util/csv';
 import {
   type TableData,
   anchorOf,
@@ -27,9 +28,10 @@ import {
 } from '../table/model';
 import type { TableStyle } from '../table/style';
 
-/** CSV 칸 하나 */
-export function csvField(s: string): string {
-  if (s === '') return '';
+/** CSV 칸 하나(수식 머리 칸은 작은따옴표로 시작 — 376차 csvSafe) */
+export function csvField(raw: string): string {
+  if (raw === '') return '';
+  const s = csvSafe(raw);
   if (/[",\r\n]/.test(s) || /^\s|\s$/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }

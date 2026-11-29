@@ -4,6 +4,7 @@
  */
 import type { CadDocument, Entity, InsertEntity } from '../core/model';
 import { tableKey } from '../core/model';
+import { csvSafe } from './util/csv';
 
 export interface ExtractOptions {
   /** 블록 참조만(아니면 모든 객체를 종류별로) */
@@ -106,8 +107,11 @@ export function extractData(doc: CadDocument, entities: readonly Entity[], opt: 
   return { columns, rows };
 }
 
-/** CSV(엑셀이 한글을 알아보도록 BOM과 CRLF) */
+/** CSV(엑셀이 한글을 알아보도록 BOM과 CRLF). 수식 머리 칸은 작은따옴표로 시작(376차 csvSafe — 도면층·블록 이름·속성 값은 남이 만든 글) */
 export function toCsv(r: ExtractResult): string {
-  const q = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const q = (raw: string) => {
+    const s = csvSafe(raw);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
   return '﻿' + [r.columns, ...r.rows].map((row) => row.map(q).join(',')).join('\r\n') + '\r\n';
 }

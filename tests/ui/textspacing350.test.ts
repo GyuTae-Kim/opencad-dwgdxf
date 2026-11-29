@@ -144,7 +144,7 @@ const CLIP: Record<string, Entry> = {
   'table.grid td.layer-name': {
     kinds: ['ellipsis'],
     text: '도면층 팔레트 이름 칸',
-    verdict: { v: 'other', why: 'td title(이름 — 설명)', evidence: [{ file: 'src/app/ui/palettes.ts', re: /class: 'layer-name', title: `\$\{lay\.name\}/ }] },
+    verdict: { v: 'other', why: 'td title(이름 — 설명)', evidence: [{ file: 'src/app/ui/palettes.ts', re: /class: 'layer-name', title: `\$\{ft\(lay\.name\)\}/ }] }, // 376차: 이름·설명을 ft로
   },
   '.rbtn-lg.folded span:last-child': {
     kinds: ['ellipsis'],
