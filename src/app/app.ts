@@ -1297,15 +1297,30 @@ export class App {
   // 문서
   // -------------------------------------------------------------------------
 
+  /**
+   * 여는 중인 열기 수와 화면에 붙인 여는 중 미리 보기(373차 — 372차 보고 (1)): 열기를 겹치면(예제를 여는 사이 파일 놓기 등) 먼저 끝난 열기가
+   * 뒤 열기의 미리 보기를 떼고 바쁨 막을 걷던 것 — 미리 보기는 자기 것일 때만 떼고, 막·시작 화면은 마지막 열기가 끝날 때 걷는다
+   */
+  private openCount = 0;
+  private openPreview: LoadPreview | null = null;
+
   async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other')): Promise<DocState | null> {
     const size = data.byteLength;
+    this.openCount++;
     this.ui.setBusy(`${ft(name)} 여는 중…`, 0);
     // 점진 빌드: 장면을 만드는 동안 오는 조각을 먼저 그린다(문서·장면이 다 오면 탭을 연다)
     const preview = new LoadPreview(this.view.renderer);
     const showPreview = () => {
       this.ui.showStart(false);
       this.ui.setBusySeeThrough?.(true);
+      this.openPreview = preview;
       this.view.setLoadPreview(preview);
+    };
+    const dropPreview = () => {
+      if (this.openPreview !== preview) return;
+      this.openPreview = null;
+      this.view.setLoadPreview(null);
+      this.ui.setBusySeeThrough?.(false);
     };
     // 여는 동안 탭이 꺼지면 다음 시작 때 알린다(openmarker.ts). 지우는 것은 아래 finally
     const opened = markOpening(name, size);
@@ -1325,7 +1340,7 @@ export class App {
         },
         { width: this.view.width, height: this.view.height },
       );
-      this.view.setLoadPreview(null);
+      dropPreview();
       preview.dispose();
       const st = this.addDocument(res, name, size);
       const w = st.warnings.filter((x) => x.code !== 'entity.not_drawn' || (x.count ?? 0) > 0);
@@ -1341,10 +1356,12 @@ export class App {
       return null;
     } finally {
       opened();
-      this.view.setLoadPreview(null);
+      dropPreview();
       preview.dispose();
-      this.ui.showStart(!this.active);
-      this.ui.setBusy(null);
+      if (--this.openCount === 0) {
+        this.ui.showStart(!this.active);
+        this.ui.setBusy(null);
+      }
     }
   }
 
@@ -1501,6 +1518,9 @@ export class App {
       p = this.engine
         .build(st.docId, key)
         .then((msg) => {
+          // 그리는 사이 그 도면을 닫았으면(373차 — 372차 보고 (3)) 닫은 도면에 장면(GPU 버퍼)을 만들지 않고 「취소」로 끝낸다:
+          // 닫기(closeNow)가 이미 장면을 모두 놓았고, 기다리던 명령(BEDIT·PLOT·MVIEW 등)이 닫은 도면으로 이어 가지 않게(setSpace는 차례 번호로 조용히)
+          if (!this.docs.includes(st)) throw new CancelError();
           st.addScene(this.view.renderer, msg, key);
           expandXrefBounds(this, st, key);
         })

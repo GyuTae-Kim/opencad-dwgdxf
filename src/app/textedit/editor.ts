@@ -1178,6 +1178,9 @@ export class TextEditor {
     try {
       const m = await import('../fieldcmds');
       code = await m.fieldDialog(this.app, this.init.ctx);
+    } catch (e) {
+      // 필드 모듈을 받지 못하면(오프라인 첫 쓰기 — 나눠 받기 실패, 373차) 거부를 흘리지 않고 명령 밖 실패와 같은 「오류: …」 줄로 알린 뒤 글 상자로 돌아간다(필드 편집도 같다)
+      this.app.reportFailure(e);
     } finally {
       this.suspended = false;
     }
@@ -1199,6 +1202,8 @@ export class TextEditor {
     try {
       const m = await import('../fieldcmds');
       code = await m.fieldDialog(this.app, this.init.ctx, it.code);
+    } catch (e) {
+      this.app.reportFailure(e);
     } finally {
       this.suspended = false;
     }

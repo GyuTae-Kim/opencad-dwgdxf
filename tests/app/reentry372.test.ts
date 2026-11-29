@@ -6,13 +6,15 @@
  * (다) 바쁨 막·여는 중 상자가 남지 않는다, (라) 초점이 갈 곳이 있다.
  * 진짜 시작 길(src/editor.ts startEditor — urlinput371 꼴), 가짜 화면·글꼴. 가짜 엔진의 공간 그리기(build)는 시험이 붙잡아 두고 손으로 끝내거나
  * 실패시킨다(이미 있는 엔진 오류 원문). 가짜(fetch·그리기 틀·IndexedDB·시계 등)는 끝에 원래 서술자로, 주소는 '/'로 돌린다.
+ * 373차(372차 보고 (3)(4)(1)): 공간을 그리는 사이 그 도면 닫기(마), 필드 모듈 받기 실패(라 끝), 도면 열기 둘 겹치기(마) — 가짜 엔진의 열기도 붙잡는다.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import type { App } from '../../src/app/app';
+import { CancelError, type App } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
 import { EngineError } from '../../src/app/engine';
+import { LoadPreview } from '../../src/app/loadpreview';
 import { activeEditor, openTextEditor, type TextEditor } from '../../src/app/textedit/editor';
 import { toast } from '../../src/app/ui/dom';
 import { Shell } from '../../src/app/ui/shell';
@@ -22,8 +24,14 @@ import { startEditor } from '../../src/editor';
 import { settle } from '../polish/real-app';
 import { createFakeIndexedDB } from './fake-idb';
 
-/** 공간 그리기를 시험이 정한다(없으면 곧바로 끝남) */
-const ctl = vi.hoisted(() => ({ build: null as null | ((space: string) => Promise<unknown>) }));
+/** 공간 그리기·도면 열기를 시험이 정한다(없으면 곧바로 끝남). fieldFail이면 필드 대화 상자 약속이 조각 받기 실패 글로 거부(373차) */
+const ctl = vi.hoisted(() => ({
+  build: null as null | ((space: string) => Promise<unknown>),
+  open: null as null | ((onPart?: (part: unknown, view: unknown) => void) => Promise<void>),
+  fieldFail: false,
+  /** 브라우저가 나눠 받은 조각을 받지 못할 때의 글(오프라인 첫 쓰기) */
+  chunkFail: 'Failed to fetch dynamically imported module: /assets/fieldcmds.js',
+}));
 
 vi.mock('../../src/app/view', async (orig) => {
   const { FakeView } = await import('../polish/fakes');
@@ -41,7 +49,9 @@ vi.mock('../../src/app/engine', async (orig) => {
   let docId = 0;
   // 워커 대신 DXF 읽기로 문서를 돌려주고, 공간 그리기는 시험이 붙잡는다
   class HeldEngine extends FakeEngine {
-    async open(_name: string, data: ArrayBuffer) {
+    async open(_name: string, data: ArrayBuffer, _progress?: unknown, onPart?: (part: unknown, view: unknown) => void) {
+      // 373차: 시험이 열기를 붙잡아 두고 미리 보기 조각을 보낸다
+      if (ctl.open) await ctl.open(onPart);
       return { docId: ++docId, doc: readDxf(new Uint8Array(data)), readMs: 0, model: { ms: 0 } };
     }
     async adopt(): Promise<never> {
@@ -59,6 +69,15 @@ vi.mock('../../src/app/engine', async (orig) => {
     replace(): void {}
   }
   return { ...(await orig<object>()), EngineClient: HeldEngine };
+});
+// 필드 대화 상자 약속을 조각 받기 실패 글로 거부한다(373차 — 필드 넣기·편집의 같은 try 안 await. 이미 받은 모듈의 동적 가져오기 자체를
+// 실패시키려면 모듈 캐시를 흔들어야 해 다른 시험에 샐 수 있다)
+vi.mock('../../src/app/fieldcmds', async (orig) => {
+  const real = await orig<typeof import('../../src/app/fieldcmds')>();
+  return {
+    ...real,
+    fieldDialog: (...a: Parameters<typeof real.fieldDialog>) => (ctl.fieldFail ? Promise.reject(new TypeError(ctl.chunkFail)) : real.fieldDialog(...a)),
+  };
 });
 vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
 // 알림은 진짜(화면 글 마디)를 감싸 부른 글도 센다
@@ -483,5 +502,111 @@ describe('라) 글 편집기의 필드·스택 대화 상자는 하나만', () =
     await settle();
     expect(dialogs()).toBe(1);
     await cancelDialogs();
+  });
+
+  // 373차(372차 보고 (4)): 오프라인 첫 쓰기에 필드 모듈을 받지 못하면 — 거부를 흘리지 않고 명령 밖 실패와 같은 「오류: …」 줄(reportFailure),
+  // 글 상자로 초점을 돌리고, 다시 누르면 열린다(372차 suspended는 실패 길에서도 풀림)
+  for (const [what, call] of [
+    ['필드 넣기', () => ed.insertField()],
+    ['필드 편집', () => ed.editField(fieldAt)],
+  ] as const) {
+    it(`${what}가 필드 모듈을 받지 못해도(373차): 「오류: …」 줄 하나·글 상자로 초점, 다시 누르면 대화 상자(전에는 잡히지 않은 거부)`, async () => {
+      const focus = vi.spyOn(document.querySelector<HTMLElement>('.te-box')!, 'focus');
+      ctl.fieldFail = true;
+      try {
+        void call();
+        await settle();
+      } finally {
+        ctl.fieldFail = false;
+      }
+      expect(unhandled, '잡히지 않은 거부').toEqual([]);
+      expect(errs()).toEqual([`오류: ${ctl.chunkFail}`]);
+      expect(dialogs()).toBe(0);
+      expect(focus).toHaveBeenCalled();
+      focus.mockRestore();
+      void call();
+      await vi.waitFor(() => expect(dialogs()).toBe(1), { timeout: 5000 });
+      await cancelDialogs();
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 마) 373차(372차 보고 (3)·(1)) — 그리는 사이 그 도면 닫기·도면 열기 둘 겹치기
+// ---------------------------------------------------------------------------
+
+describe('마) 그리는 사이 닫은 도면에 장면을 더하지 않고, 겹친 열기는 마지막 열기가 막을 걷는다(373차)', () => {
+  it('배치 탭을 그리는 사이 그 도면을 닫으면: 늦게 온 장면을 닫은 도면에 더하지 않는다(전에는 더함 — GPU 버퍼가 남음)', async () => {
+    const n = app.docs.length;
+    const st3 = (await app.openFile('close-373.dxf', sample.slice(0), 'sample'))!;
+    await settle();
+    expect(app.active).toBe(st3);
+    const added = vi.mocked(DocState.prototype.addScene);
+    hold();
+    tab(A.key).click();
+    expect(held.map((x) => x.space)).toEqual([A.key]);
+    await app.close(st3, true);
+    added.mockClear();
+    held[0]!.resolve();
+    await settle();
+    expect(added.mock.contexts, '닫은 도면에 더한 장면').not.toContain(st3);
+    expect(app.docs).not.toContain(st3);
+    expect(app.docs.length).toBe(n);
+    expect(errs()).toEqual([]);
+  });
+
+  it('ensureScene을 기다리는 쪽(BEDIT·PLOT·MVIEW 같은 명령): 그리는 사이 그 도면을 닫으면 「취소」로 끝난다(전에는 닫은 도면으로 이어 감)', async () => {
+    const st3 = (await app.openFile('close-373.dxf', sample.slice(0), 'sample'))!;
+    await settle();
+    hold();
+    const done = app.ensureScene(st3, A.key).then(
+      () => 'resolved',
+      (e: unknown) => e,
+    );
+    expect(held).toHaveLength(1);
+    await app.close(st3, true);
+    held[0]!.resolve();
+    expect(await done).toBeInstanceOf(CancelError);
+  });
+
+  it('열기 둘을 겹쳐 먼저 끝난 열기가 뒤 열기의 바쁨 막·미리 보기를 걷지 않는다(전에는 걷음 — 뒤 열기의 다음 진행에 막이 다시 뜸)', async () => {
+    const n = app.docs.length;
+    // 가짜 화면에는 GL이 없어 미리 보기 조각을 올리지 않는다 — 조각을 받은 미리 보기를 비지 않은 것으로
+    const filled = new WeakSet<object>();
+    const add = vi.spyOn(LoadPreview.prototype, 'add').mockImplementation(function (this: LoadPreview) {
+      filled.add(this);
+    });
+    const empty = vi.spyOn(LoadPreview.prototype, 'empty', 'get').mockImplementation(function (this: LoadPreview) {
+      return !filled.has(this);
+    });
+    const setPreview = vi.spyOn(app.view, 'setLoadPreview');
+    const opens: { part: (part: unknown, view: unknown) => void; go: () => void }[] = [];
+    ctl.open = (onPart) => new Promise<void>((go) => void opens.push({ part: onPart!, go: () => go() }));
+    try {
+      const x = app.openFile('first-373.dxf', sample.slice(0), 'sample');
+      const y = app.openFile('second-373.dxf', sample.slice(0), 'sample');
+      expect(opens).toHaveLength(2);
+      opens[1]!.part({}, null);
+      const shown = setPreview.mock.calls.at(-1)?.[0];
+      expect(shown, '뒤 열기의 미리 보기').toBeInstanceOf(LoadPreview);
+      opens[0]!.go();
+      expect(await x, '앞 열기').toBeTruthy();
+      await settle();
+      expect(busy().hidden, '뒤 열기가 아직 여는 중 — 막이 남음').toBe(false);
+      expect(setPreview.mock.calls.at(-1)?.[0], '뒤 열기의 미리 보기가 붙은 채').toBe(shown);
+      opens[1]!.go();
+      expect(await y, '뒤 열기').toBeTruthy();
+      await settle();
+      expect(busy().hidden).toBe(true);
+      expect(setPreview.mock.calls.at(-1)?.[0]).toBeNull();
+    } finally {
+      ctl.open = null;
+      for (const o of opens) o.go();
+      add.mockRestore();
+      empty.mockRestore();
+      setPreview.mockRestore();
+    }
+    expect(app.docs.length).toBe(n + 2);
+    await closeFrom(n);
   });
 });
