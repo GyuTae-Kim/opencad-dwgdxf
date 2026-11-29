@@ -25,11 +25,61 @@ const MAP: Record<string, KeyAction> = {
   '\\': { cancel: true },
 };
 
+/**
+ * 단축키로 읽을 글자(377차 — 입력기·자판 배치 감사). 적힌 글자(e.key)가 먼저다: 라틴 자판(AZERTY·Dvorak·독일어)은 적힌 글자 그대로
+ * (악센트 글자·Dvorak 기호 키도 — AZERTY Ctrl+Z는 물리 키 KeyW여도 z, Dvorak의 ; 자리 KeyZ는 ;).
+ * 적힌 글자가 라틴 밖 문자 글자(한글 ㅋ·키릴 я·かな)이거나 입력기가 가로챈 Process일 때만 물리 키(e.code)의 라틴 글자로(KeyZ → z).
+ * 숫자 줄(Digit0~9)은 물리 키로 — AZERTY는 Shift 없이 &·é·à를 적어 적힌 글자로는 Ctrl+1이 닿지 않는다(전부터 Ctrl+0·Ctrl+8이 이 꼴, 운영 체제 바로 가기도 숫자 줄 자리).
+ * 글자 하나가 아닌 키(Tab·PageDown)는 그 이름의 소문자
+ */
+export function shortcutKey(ev: { key: string; code?: string }): string {
+  const digit = /^Digit([0-9])$/.exec(ev.code ?? '')?.[1];
+  if (digit) return digit;
+  const letter = /^Key([A-Z])$/.exec(ev.code ?? '')?.[1];
+  if (letter && (ev.key === 'Process' || (/^\p{L}$/u.test(ev.key) && !/^\p{Script=Latin}$/u.test(ev.key)))) return letter.toLowerCase();
+  return ev.key.toLowerCase();
+}
+
+/** 입력기(한글·일본어 등)가 조합 중인 키(377차): isComposing, 또는 Safari처럼 조합을 끝내는 키를 keyCode 229로만 알리는 꼴(tablecell.ts 29차와 같은 판정) */
+export function composing(ev: { isComposing?: boolean; keyCode?: number }): boolean {
+  return !!ev.isComposing || ev.keyCode === 229;
+}
+
+/**
+ * 두벌식 자판에서 호환 자모(U+3131 ㄱ ~ U+3163 ㅣ 차례)가 있는 키. 쌍자음·ㅒ·ㅖ는 Shift(대문자), 겹받침·겹모음은 두 키.
+ * CHO·JONG은 음절의 초성·종성 번호 → 그 호환 자모의 이 표 자리(중성은 30 + 번호 — 모음은 호환 자모에서 차례 그대로)
+ */
+const DUBEOLSIK = 'r R rt s sw sg e E f fr fa fq ft fx fv fg a q Q qt t T d w W c z x v g k o i O j p u P h hk ho hl y n nj np nl b m ml l'.split(' ');
+const CHO = [0, 1, 3, 6, 7, 8, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
+const JONG = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29];
+
+/**
+ * 한글 자판(두벌식)을 켠 채 친 글을 같은 자리의 라틴 글자로(377차): 자모는 표 하나로, 조합된 음절(가~힣)은 유니코드 음절 공식
+ * (0xAC00 + (초성 × 21 + 중성) × 28 + 종성)으로 초·중·종성으로 나눠 친 차례대로(ㅣㅑㅜㄷ → line, 챡칟 → circle). 한글이 아닌 글자는 그대로
+ */
+export function hangulKeys(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const c = ch.charCodeAt(0);
+    const i = c - 0xac00;
+    if (i >= 0 && i < 11172) {
+      const t = i % 28;
+      out += DUBEOLSIK[CHO[Math.floor(i / 588)]!]! + DUBEOLSIK[30 + (Math.floor(i / 28) % 21)]! + (t ? DUBEOLSIK[JONG[t - 1]!]! : '');
+    } else out += DUBEOLSIK[c - 0x3131] ?? ch;
+  }
+  return out;
+}
+
+/** 명령 이름으로 한 번 더 찾을 글(377차): 두벌식 자리의 라틴 글자 + 전각 라틴(ＬＩＮＥ — 입력기 전각 모드)을 반각으로(NFKC는 자모를 바꾸므로 자모를 먼저 바꾼 뒤) */
+export function latinName(s: string): string {
+  return hangulKeys(s).normalize('NFKC');
+}
+
 /** Ctrl+키(Shift·Alt 없이)의 동작. 이 표에 없으면 null */
 export function ctrlAction(ev: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): KeyAction | null {
   if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return null;
-  // 한글 자판 상태에서도 같은 자리의 키로(KeyG → g)
-  const k = /^Key([A-Z])$/.exec(ev.code ?? '')?.[1]?.toLowerCase() ?? (ev.code === 'Digit0' ? '0' : ev.code === 'Digit8' ? '8' : ev.code === 'Backslash' ? '\\' : ev.key.toLowerCase());
+  // 적힌 글자가 먼저, 라틴 밖 자판(한글 등)은 같은 자리의 키로(KeyG → g — shortcutKey). \ 자리(Backslash)는 전처럼 물리 키
+  const k = ev.code === 'Backslash' ? '\\' : shortcutKey(ev);
   return MAP[k] ?? null;
 }
 

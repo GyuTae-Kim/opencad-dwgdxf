@@ -5,6 +5,7 @@
 import { tableKey } from '../core/model';
 import type { App } from './app';
 import type { DocState } from './docstate';
+import { shortcutKey } from './keys';
 import { dialog, h } from './ui/dom';
 import { ft } from './filetext';
 
@@ -133,7 +134,8 @@ export class PickList {
       this.onContext?.(ev);
     });
     this.el.addEventListener('keydown', (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a' && this.multi) {
+      // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey)
+      if ((ev.ctrlKey || ev.metaKey) && shortcutKey(ev) === 'a' && this.multi) {
         ev.preventDefault();
         this.setSelection(this.items.map((i) => i.key));
       }

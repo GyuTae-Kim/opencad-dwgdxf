@@ -21,7 +21,7 @@ import { markOpening } from './openmarker';
 import { LoadPreview } from './loadpreview';
 import { DocState } from './docstate';
 import { CadView, type OverlayGeom, type Pt, type SnapKind } from './view';
-import { CommandLine, parsePointInput } from './commandline';
+import { CommandLine, halfwidthNumber, parsePointInput } from './commandline';
 import type { MeasureResult } from './measure-result';
 import { Picker } from './pick';
 import { SELECT_HELP, SELECT_METHODS, SELECT_OPTIONS, runSelectMethod, selectMethodOf } from './selmethod';
@@ -51,7 +51,7 @@ import { type Override, parseOverride, runPointOverride } from './osnap-override
 import { type ExtAnchor, findExtAnchor, segmentDirAt } from './snap';
 import { DragGhost, type DropAction, commitDrag, dropMenuItems, pasteDragAsBlock, pressKind } from './dragmove';
 import { Lasso } from './lasso';
-import { CtrlTap, ctrlAction } from './keys';
+import { CtrlTap, composing, ctrlAction, latinName, shortcutKey } from './keys';
 import { commandLineMenu, commandMenu, idleMenu, osnapItems, showContextMenu } from './ctxmenu';
 import { listGroups } from '../edit/util/groups';
 import {
@@ -507,6 +507,16 @@ export class App {
       }
       return { x: st.grid.x, y: st.grid.y, major: st.grid.major, baseX: st.snap.baseX, baseY: st.snap.baseY, limits, ucs: currentUcs(st) };
     };
+    // 글 칸(명령행·대화 상자·팔레트 칸·글 편집기)에서 입력기가 조합 중인 키(Enter·Space·Esc·Tab·화살표 — composing)는 그 칸의 조합이 맡는다(377차):
+    // 창의 앞 단계(capture)에서 앱 듣개로 가지 않게 한다 — 덜 된 글로 명령을 돌리거나 상자를 확인·닫거나 쓴 글을 지우지 않게. 기본 동작은 막지 않는다(조합이 이어지게)
+    window.addEventListener(
+      'keydown',
+      (ev) => {
+        const t = ev.target as HTMLElement | null;
+        if (composing(ev) && !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) ev.stopImmediatePropagation();
+      },
+      true,
+    );
     window.addEventListener('keydown', (ev) => {
       this.ctrlTapKey(ev, true);
       this.onKey(ev);
@@ -593,6 +603,14 @@ export class App {
     if (!c) {
       const raw = name.trim().toUpperCase().replace(/^[_.']+/, '');
       for (const f of this.commandFallbacks) if (await f.run(raw, arg)) return;
+      // 한글 자판(두벌식)·전각으로 친 이름(377차): 명령·별칭·위 고리로 못 찾았을 때만 같은 자리의 라틴 글자로 한 번 더(ㅣㅑㅜㄷ → LINE, ＬＩＮＥ → LINE).
+      // 찾으면 그 명령을 돌린다 — 기록 줄(명령: LINE)이 실제로 돈 이름을 보인다. 그래도 없으면 친 글 그대로 알린다
+      const latin = latinName(name);
+      if (latin !== name) {
+        if (this.findCommand(latin)) return this.run(latin, arg, quoted);
+        const lr = latin.trim().toUpperCase().replace(/^[_.']+/, '');
+        for (const f of this.commandFallbacks) if (await f.run(lr, arg)) return;
+      }
       this.cmd.print(`알 수 없는 명령 "${ft(name)}". 도움말은 F1을 누르십시오.`, 'err');
       return;
     }
@@ -1052,7 +1070,11 @@ export class App {
       void this.run(text);
       return;
     }
-    const t = text.trim();
+    // 전각 숫자·좌표(입력기 전각 모드의 １００，２００·＠１００＜４５)는 반각과 같은 값으로 읽는다(377차 — 바꾼 글이 수·좌표 글자뿐일 때만 — halfwidthNumber).
+    // 글도 받는 프롬프트(freeText)는 수를 먼저 받는 프롬프트(preferNumber)일 때만 바꾼 글을 넘기고, 그 밖은 아래 점 읽기에만 쓴다(글 인자는 받은 그대로).
+    // 전에는 점 프롬프트는 오류 글이었고, 수 프롬프트는 글 그대로 명령에 가 Number가 NaN — SNAP 간격·MINSERT 축척 등이 조용히 앞 값을 썼다
+    const num = halfwidthNumber(text.trim());
+    const t = r.kind === 'point' && r.freeText && !r.preferNumber ? text.trim() : num;
     if (r.kind === 'select') {
       if (!t) {
         // 다중(M): 모아 둔 것을 더하고 선택 프롬프트로 돌아간다
@@ -1094,7 +1116,7 @@ export class App {
     // 동적 입력 칸을 잠갔으면 Enter·값으로 그 칸들을 합친 점
     if (r.kind === 'point' && this.dynOn && interactive && this.dyn.locked) {
       const st = this.active;
-      const p = st ? this.dyn.resolve(t, r.base, this.cursorWorld, currentUcs(st), st.units.aunits, st.units) : null;
+      const p = st ? this.dyn.resolve(num, r.base, this.cursorWorld, currentUcs(st), st.units.aunits, st.units) : null;
       if (p) {
         if (this.outsideLimits(p)) return;
         this.cmd.print(`${this.promptOf(r)} ${[...this.dyn.locks.filter((x) => x !== null), t].filter(Boolean).join(' ')}`);
@@ -1135,7 +1157,7 @@ export class App {
         void this.applyOverride(r, ov);
         return;
       }
-      const p = this.parsePoint(r, interactive && this.dynOn && r.base ? dynRelative(t) : t);
+      const p = this.parsePoint(r, interactive && this.dynOn && r.base ? dynRelative(num) : num);
       if (p) {
         if (this.outsideLimits(p)) return;
         this.cmd.print(`${this.promptOf(r)} ${ft(t)}`);
@@ -3382,7 +3404,8 @@ export class App {
         return;
     }
     if (mod && ev.shiftKey && !ev.altKey) {
-      const k = ev.key.toLowerCase();
+      // 적힌 글자가 먼저, 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey: 한글 Ctrl+Shift+ㅋ도 다시 하기)
+      const k = shortcutKey(ev);
       // 보기 모드는 보기 모드에서 되돌린 단계만 다시 한다(251차 — viewStep, 밖이면 아무것도 하지 않고 기본 동작도 막지 않음)
       if (k === 'z' && !typing && this.viewStep(true)) {
         ev.preventDefault();
@@ -3414,7 +3437,8 @@ export class App {
       }
     }
     if (mod && !ev.shiftKey && !ev.altKey) {
-      const k = ev.key.toLowerCase();
+      // 적힌 글자가 먼저, 한글·키릴·かな 자판은 같은 자리의 키, 숫자 줄은 물리 키(377차 — shortcutKey: 한글 Ctrl+ㅋ 되돌리기·AZERTY Ctrl+& 특성)
+      const k = shortcutKey(ev);
       // 등각평면 전환. 보기 모드는 바꾸지 않는다(251차 — F5와 같음, 아무것도 하지 않고 기본 동작도 막지 않음 — 250차 Ctrl+K 꼴)
       if (k === 'e' && !typing && this.active && !this.viewOnly) {
         ev.preventDefault();
@@ -3511,6 +3535,8 @@ export class App {
       this.cancel();
       return;
     }
+    // 입력기가 가로챈 첫 조합 키(Process·keyCode 229)를 명령행으로 보낼지는 표 셀 고르기가 보기 전에 정한다(377차 — 고른 셀이 있으면 셀 편집기가 받는다, tablecell.ts 29차)
+    const imeFirst = (ev.key === 'Process' || composing(ev)) && !this.subSelections.some((s) => s.active());
     if (this.interceptKey(ev)) {
       ev.preventDefault();
       return;
@@ -3531,6 +3557,10 @@ export class App {
     if (ev.key.length === 1 && !mod && !ev.altKey && ev.key !== ' ' && !this.viewOnly) {
       ev.preventDefault();
       this.cmd.typeChar(ev.key);
+    } else if (imeFirst && !mod && !ev.altKey && !this.viewOnly) {
+      // 입력기가 가로챈 첫 조합 키(Process·keyCode 229 — 글자가 오지 않는다, 377차): 명령행에 초점만 옮겨 조합이 거기서 이어지게 한다.
+      // 기본 동작은 막지 않는다(tablecell.ts 29차 꼴). 전에는 버려지고 초점도 그대로라 그 뒤 글자도 명령행에 가지 않았다
+      this.cmd.focus();
     }
   }
 

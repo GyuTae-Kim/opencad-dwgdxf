@@ -16,6 +16,7 @@ import { isShxFont } from '../../text/layout';
 import * as M from '../../text/mtextedit';
 import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
+import { shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
 import { form, h, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
@@ -616,7 +617,8 @@ export class TextEditor {
       return this.insertString('\t');
     }
     if (mod && !ev.altKey) {
-      const k = key.toLowerCase();
+      // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey: 한글 Ctrl+ㅋ 되돌리기·Ctrl+ㅠ 굵게)
+      const k = shortcutKey(ev);
       if (k === 'b' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('bold'));
       if (k === 'i' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('italic'));
       if (k === 'u' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('underline'));
