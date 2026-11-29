@@ -2233,7 +2233,14 @@ export class Shell implements UiHooks {
       if (u.protocol !== 'https:' && u.origin !== location.origin) throw new Error('https 주소만 열 수 있습니다.');
       const r = await fetch(u);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const name = decodeURIComponent(u.pathname.split('/').pop() || 'drawing.dxf');
+      const raw = u.pathname.split('/').pop() || 'drawing.dxf';
+      // 끊긴 퍼센트 꼴(%E0%A4%A)은 풀지 못한다 — 받은 도면을 「받지 못했습니다: URI malformed」로 버리지 않고 주소 그대로의 이름으로 연다(371차)
+      let name = raw;
+      try {
+        name = decodeURIComponent(raw);
+      } catch {
+        /* 주소 글 그대로 */
+      }
       await this.app.openFile(name, await r.arrayBuffer(), 'url', attempt);
     } catch (e) {
       attempt.error('fetch_error');
