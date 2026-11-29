@@ -39,6 +39,21 @@ interface MaxState {
 const maxed = new Map<DocState, MaxState>();
 let overrideInstalled = false;
 
+/**
+ * 최대화한 채 그 도면을 닫으면 최대화 상태를 놓는다(374차 — 닫은 도면 메모리 감사): 전에는 닫은 도면을 지우는 곳이 다음 VPMAX·VPMIN의
+ * syncMaximized뿐이라 그때까지 닫은 도면(문서 전체)을 쥐었다. 처음 최대화할 때 앱마다 한 번 앞 닫기 고리(자동 저장본 지우기)를 감싼다
+ */
+const closeHooked = new WeakSet<App>();
+function hookClose(app: App): void {
+  if (closeHooked.has(app)) return;
+  closeHooked.add(app);
+  const prev = app.onClosed;
+  app.onClosed = (st) => {
+    maxed.delete(st);
+    prev?.(st);
+  };
+}
+
 /** 그 도면의 최대화 상태(없으면 null): 상태 막대가 최대화·복원 단추를 바꿀 때 쓴다 */
 export function maximized(st: DocState | null): { kind: 'layout' | 'tiles'; layout: string; vp: string } | null {
   const m = st ? maxed.get(st) : undefined;
@@ -171,6 +186,7 @@ function maximizeLayout(app: App, st: DocState, layout: string, vp: ViewportEnti
 export async function vpMax(app: App, ctx: CommandContext): Promise<void> {
   const st = app.active!;
   syncMaximized(app);
+  hookClose(app);
   if (maxed.has(st)) {
     ctx.print('뷰포트가 이미 최대화되어 있습니다. VPMIN으로 복원하십시오.');
     return;
