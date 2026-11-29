@@ -188,7 +188,8 @@ export class TextEditor {
   private lastSel = { a: 0, b: 0 };
   private undoStack: Snap[] = [];
   private redoStack: Snap[] = [];
-  private lastPush = 0;
+  /** 글자 입력을 마지막으로 되돌리기 묶음에 넣은 때(단조 시계 — 378차; -Infinity면 다음 입력은 새 묶음) */
+  private lastPush = -Infinity;
   private before: M.RichDoc;
   private composing = false;
   private closed = false;
@@ -696,7 +697,8 @@ export class TextEditor {
       this.render();
       if (s) setSel(this.box, this.doc, s.a, s.b);
     }
-    const now = Date.now();
+    // 0.7초 안의 입력은 한 묶음 — 단조 시계로 잰다(378차 — 전에는 벽시계라 시계를 뒤로 돌린 뒤 첫 입력이 앞 묶음에 합쳐졌다)
+    const now = performance.now();
     if (now - this.lastPush > 700) {
       this.undoStack.push({ doc: prev, props: { ...this.props }, a: this.lastSel.a, b: this.lastSel.b });
       if (this.undoStack.length > 100) this.undoStack.shift();
@@ -724,7 +726,7 @@ export class TextEditor {
     this.undoStack.push({ doc: M.cloneDoc(this.doc), props: structuredClone(this.props), a: this.lastSel.a, b: this.lastSel.b });
     if (this.undoStack.length > 100) this.undoStack.shift();
     this.redoStack = [];
-    this.lastPush = 0;
+    this.lastPush = -Infinity;
   }
 
   /** 모델 편집 하나: 동기화 → 명령 취소 기록 → 편집 → 다시 그리기 → 선택 */
