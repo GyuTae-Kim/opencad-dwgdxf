@@ -41,6 +41,14 @@ const tabId = (key: Tab) => `palette-tab-${key}`;
  */
 const isSheet = (): boolean => typeof window !== 'undefined' && window.innerWidth < NARROW_WIDTH;
 
+/**
+ * 오른쪽 팔레트가 지금 창에서 쓸 수 있는 가장 큰 폭(375차): 그리기 영역에 팔레트 최소 폭(240)만큼 남긴다. 창 폭을 모르면(0) 자르지 않는다
+ */
+function maxWidth(): number {
+  const w = typeof window !== 'undefined' ? window.innerWidth : 0;
+  return w > 0 ? Math.max(240, w - 240) : Infinity;
+}
+
 /** 글 칸(앱 키 처리의 typing과 같은 갈래): 그 칸의 Esc(값 되돌리기·이름 바꾸기 취소 등)가 먼저라 시트를 닫지 않는다 */
 function textField(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -144,7 +152,7 @@ export class Palette {
     } catch {
       /* 저장소를 못 쓰는 환경 */
     }
-    this.el.style.setProperty('--palette-w', `${this.width}px`);
+    this.fitWidth();
     // 좁은 화면(760px 미만)에서는 아래쪽 시트: 손잡이를 위아래로 끌어 높이를 바꾼다(작업 영역 높이에 대한 비율)
     let sheet = 0.5;
     try {
@@ -165,8 +173,8 @@ export class Palette {
           parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
           return;
         }
-        this.width = Math.max(240, Math.min(900, w0 + (x0 - e.clientX)));
-        this.el.style.setProperty('--palette-w', `${this.width}px`);
+        this.width = Math.max(240, Math.min(900, maxWidth(), w0 + (x0 - e.clientX)));
+        this.fitWidth();
       };
       const up = () => {
         grip.removeEventListener('pointermove', move);
@@ -183,6 +191,15 @@ export class Palette {
       grip.addEventListener('pointerup', up);
       grip.addEventListener('pointercancel', up);
     });
+  }
+
+  /**
+   * 보이는 폭을 지금 창에 맞춘다(375차 — 화면 크기 바뀜 견딤): 저장한 폭(240~900)이 창에 넘치면 그리기 영역에 팔레트 최소 폭만큼 남기고 줄여 보인다
+   * (전에는 넓은 화면에서 끌어 둔 900px이 800px 창에서도 그대로라 그리기 영역이 0이 됐다). 저장한 폭은 그대로 — 창이 넓어지면 돌아온다.
+   * 처음·끌 때·창 크기가 바뀔 때(셸의 resize 처리기). 좁은 화면(아래쪽 시트)은 CSS가 이 폭을 쓰지 않는다
+   */
+  fitWidth(): void {
+    this.el.style.setProperty('--palette-w', `${Math.min(this.width, maxWidth())}px`);
   }
 
   /** inside: 시트 머리 탭으로 바꿈(연 곳은 그대로) */

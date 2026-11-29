@@ -78,6 +78,17 @@ function textColor(): string {
 
 let panel: BlocksPalette | null = null;
 
+let resizeWatched = false;
+/**
+ * 창 크기가 바뀌면(휴대폰을 돌림·화면 나누기·창 줄임) 머리를 끌어 옮긴 팔레트를 끌기와 같은 한계로 새 창 안에 둔다(375차 — 전에는 넓은 창
+ * 오른쪽으로 옮긴 채 좁아지면 머리(끌기·닫기 단추)가 창 밖에 남았다). 듣개는 처음 열 때 하나(앱 한 번 — 열린 팔레트만 본다)
+ */
+function watchResize(): void {
+  if (resizeWatched) return;
+  resizeWatched = true;
+  window.addEventListener('resize', () => panel?.keepInWindow());
+}
+
 class BlocksPalette {
   readonly el: HTMLDivElement;
   private tab: Tab;
@@ -153,6 +164,7 @@ class BlocksPalette {
       if (ev.key === 'Escape') this.close();
     });
     this.dragHead(head);
+    watchResize();
     this.unlisten = onLoadedDrawingsChange(() => {
       if (!this.library || !loadedDrawings().includes(this.library)) this.library = loadedDrawings()[0] ?? null;
       this.render();
@@ -183,6 +195,14 @@ class BlocksPalette {
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
     });
+  }
+
+  /** 끌어 옮긴 자리(style.left·top)를 지금 창 안으로 — 끌기(dragHead)와 같은 한계. 옮기지 않았으면 CSS 자리(right·top) 그대로 */
+  keepInWindow(): void {
+    const s = this.el.style;
+    if (!s.left) return;
+    s.left = `${Math.max(0, Math.min(window.innerWidth - 80, parseFloat(s.left) || 0))}px`;
+    s.top = `${Math.max(0, Math.min(window.innerHeight - 40, parseFloat(s.top) || 0))}px`;
   }
 
   private signature(): string {

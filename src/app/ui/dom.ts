@@ -361,6 +361,35 @@ function typeAhead(list: HTMLElement[], i: number, key: string): number {
   return -1;
 }
 
+/** 메뉴를 (x, y)에 두되 보이는 영역(소프트 키보드가 올라오면 그만큼 줄어든다) 안으로 자른다. 데스크톱에서는 창 크기와 같다 */
+function placeMenu(m: HTMLElement, x: number, y: number): void {
+  const r = m.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const ox = vv?.offsetLeft ?? 0;
+  const oy = vv?.offsetTop ?? 0;
+  const pos = clampBox(x - ox, y - oy, r.width, r.height, vv?.width ?? window.innerWidth, vv?.height ?? window.innerHeight);
+  m.style.left = `${pos.left + ox}px`;
+  m.style.top = `${pos.top + oy}px`;
+}
+
+let menuFitWatched = false;
+/**
+ * 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 다시 둔다(375차 — 화면 크기 바뀜 견딤: 전에는 연 때의 자리에 남아, 넓은 창 오른쪽 아래에 연 메뉴가
+ * 휴대폰을 세로로 돌리거나 창을 줄이거나 소프트 키보드가 올라오면 창 밖·자판 밑에 남았다). 지금 자리(부르는 쪽이 옮긴 자리 — 상태 막대 「⋯」 메뉴는
+ * 단추 위)에서 넘친 만큼만 들인다. 듣개는 처음 메뉴를 열 때 창 resize·visualViewport resize·scroll에 하나씩(앱 한 번 — 메뉴마다 달지 않아
+ * 쌓이지 않고, 열린 메뉴가 없으면 아무것도 하지 않는다)
+ */
+function watchMenuFit(): void {
+  if (menuFitWatched) return;
+  menuFitWatched = true;
+  const refit = () => {
+    if (openMenu) placeMenu(openMenu, parseFloat(openMenu.style.left) || 0, parseFloat(openMenu.style.top) || 0);
+  };
+  window.addEventListener('resize', refit);
+  window.visualViewport?.addEventListener('resize', refit);
+  window.visualViewport?.addEventListener('scroll', refit);
+}
+
 /**
  * 바로가기 메뉴. 키보드: 위·아래 화살표·Home·End로 옮기고 Enter·Space로 고르며, Esc는 닫고 연 곳으로 초점을 돌린다(Tab도 닫는다).
  * 글자 한 자를 치면 그 글자로 이름이 시작하는 다음 켜진 항목으로 옮긴다(265차 — 같은 글자를 다시 치면 그다음, 끝에서 처음으로, 없으면 그대로.
@@ -444,14 +473,8 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
     }
   });
   document.body.append(m);
-  const r = m.getBoundingClientRect();
-  // 보이는 영역(소프트 키보드가 올라오면 그만큼 줄어든다) 안에 둔다. 데스크톱에서는 창 크기와 같다
-  const vv = window.visualViewport;
-  const ox = vv?.offsetLeft ?? 0;
-  const oy = vv?.offsetTop ?? 0;
-  const pos = clampBox(x - ox, y - oy, r.width, r.height, vv?.width ?? window.innerWidth, vv?.height ?? window.innerHeight);
-  m.style.left = `${pos.left + ox}px`;
-  m.style.top = `${pos.top + oy}px`;
+  placeMenu(m, x, y);
+  watchMenuFit();
   openMenu = m;
   menuOpener = opener;
   menuFallback = opt.opener && active !== opt.opener ? active : null;

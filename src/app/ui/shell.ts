@@ -996,6 +996,8 @@ export class Shell implements UiHooks {
     let rt = 0;
     window.addEventListener('resize', () => {
       this.applyLayout();
+      // 저장한 팔레트 폭이 새 창에 넘치면 줄여 보인다(375차 — 넓어지면 저장한 폭)
+      this.palette?.fitWidth();
       clearTimeout(rt);
       rt = window.setTimeout(() => {
         this.buildRibbon();
