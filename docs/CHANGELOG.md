@@ -3,6 +3,28 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-11-29(369차): 브라우저 저장소가 막히거나 가득 차거나 깨져도 바꾼 설정을 그 창에서 듣고, 자동 저장이 실패해 도면을 잃지 않게(저장소 실패 견딤 감사)
+
+### 근거와 표
+- 기준: 저장소가 막히거나(사생활 보호 창·저장소 끔·iframe — `localStorage`에 닿기만 해도 SecurityError, IndexedDB 열기 onerror·onblocked) 가득 차거나(QuotaExceededError) 깨져도(다른 꼴 값) 잡히지 않은 예외·거부가 없고, 도면 열기·명령·저장(내려받기)은 그대로이며, 설정·시스템 변수는 기본값으로 쓰다가 바꾸면 그 창에서는 듣는다(새로 고치면 잊어도 됨). 자동 저장 실패는 조용히 건너뛰되 도면을 잃지 않는다. 깨진 값은 기본값. 새 원문 0.
+- 자리: `localStorage` 55줄·21파일(주석만 8줄), `sessionStorage` 7줄·2파일, `indexedDB` 3파일. 파일마다 한 줄 표는 PR 본문. 통과 13파일(이 창 기억이 먼저이거나 값을 들고 있음·설정이 아닌 보기 상태), 어김 아래.
+
+| 자리 | 지금 동작(코드로 봄) | 고친 꼴 | 판정 |
+| --- | --- | --- | --- |
+| mgr-ui prefGet/prefSet(이 브라우저 시스템 변수·OPTIONS·별칭)·compare-vars·OFFSETGAPTYPE — 가득 참 | 쓰기만 던지고 읽기는 되는데 읽기가 저장소 먼저 — 저장소에 옛 값이 있으면 이 창에서 바꾼 값을 옛 값이 가림(PICKBOX 등을 바꿔도 그대로) | 공용 `prefstore.ts`(mgr-ui에서 옮김): 쓰기에 실패하면 이 창 기억, 읽기는 이 창 기억 먼저, 쓰기에 성공하면 기억을 지움(다른 창이 바꾼 값도 그대로) | 고침 |
+| SAVETIME·HYPERLINKOPTIONS·XFADECTL·REFEDIT·ETRANSMIT·TXT2MTXT 설정·NEW 템플릿·휴대폰 보기 스냅 — 막힘·가득 참 | 쓰기 실패 뒤 읽기가 저장소만 — SAVETIME 0으로 꺼도 기본 10분마다 자동 저장, OPTIONS 「저장 간격」(다른 기억)을 읽지 못함, HYPERLINKOPTIONS는 「설정을 저장하지 못했습니다.」만 내고 쓰지 않음 | 공용 보관 값으로(알림은 그대로) | 고침 |
+| COLORTHEME(첫 화면 조각) — 막힘·가득 참 | 기억 없음 — 제목 막대 테마 단추가 늘 0으로 읽어 밝게에서 어둡게로 돌아오지 못함, OPTIONS 「색 테마」는 다른 기억에 씀 | 공용 모듈을 들이지 않고 남기지 못한 테마 한 변수(읽기에서 먼저), OPTIONS는 setColorTheme 한 길 | 고침 |
+| util2-ui loadPref — 깨짐 | 저장값 꼴을 보지 않음 — MATCHPROP 설정 `new Set(5)`, SELECT 이름 필터 `null.filters`, QUICKCALC `null.vars`가 던짐 | 꼴(null·배열·typeof)이 기본값과 다르면 기본값(기억하지 않음) | 고침 |
+| 새 판으로 바꾸기(applyUpdate)·자동 저장 — put QuotaExceededError | 「자동 저장하고 새로 고침」을 고르면 자동 저장본을 남기지 못해도 새로 고침 → 저장하지 않은 도면을 잃음, 실패한 세대는 다음 편집까지 다시 하지 않음 | 실패는 다음 차례에 다시(알림 없이 — 오류 catch 길과 같게), autosaveNow는 지금 세대의 자동 저장본이 있는 바뀐 도면 수, 모자라면 새로 고치지 않음(「새 버전이 있습니다」가 다시 뜸) | 고침 |
+| 도면 복구 목록 — 깨짐 | 다른 꼴 항목(번호 id·이름·바이트 없음)을 거르지 않아 시작 알림 `.then`의 `startsWith`가 던져 잡히지 않은 거부, 「열기」가 던짐 | recent.ts 목록 꼴로 거름 | 고침 |
+| 최근 문서 열기 onblocked | 받는 자리가 없어 약속이 끝나지 않음(최근 목록이 기다림에 남음 — 판 1 열기라 실제로는 드묾) | 거부(부르는 쪽이 이미 잡음 — autosave·fontstore 꼴) | 고침 |
+| AUTOSAVENOW — 가득 참·막힘 | 실패해도 「자동 저장할 바뀐 도면이 없습니다.」 | — (실패 알림 원문이 없음 — 새 원문 다섯 언어) | 둠 |
+
+- 통과(그대로): assocarray·fieldcmds·filecmds-stamp·ctblib·selcycle·팔레트 폭(이 창 값이 먼저이거나 들고 있음), 휴대폰 보기 모드(시작 때 한 번), openmarker·표 셀 고르기(sessionStorage — 설정 아닌 표시·보기 상태), fontstore·autosave 열기(try·onerror·onblocked → 조용히 건너뜀), 사이트 키트 분석 동의(try·이 창 변수 — 보고만).
+- 둔 것: ROADMAP 369차에 보고 둔 것(AUTOSAVENOW 실패 글·저장값 안쪽 칸 꼴·onblocked 뒤 늦은 연결·실제 브라우저).
+- 재발 막기: `tests/app/storage369.test.ts` — globalThis의 localStorage·sessionStorage·indexedDB를 게터로 바꿔(막힘은 닿기만 해도 SecurityError, 가득 참은 setItem·put이 QuotaExceededError, 깨짐은 다른 꼴 값) 실제 App 명령(SAVETIME·COLORTHEME·HYPERLINKOPTIONS·XFADECTL)·시스템 변수·비교 변수·OFFSETGAPTYPE·보기 스냅·loadPref·자동 저장·새 판으로 바꾸기·복구 목록·최근 문서를 보고,
+  저장소를 모두 막은 채 견본 도면 열기·테마 두 번·SAVETIME·AUTOSAVENOW·QSAVE(내려받기)에서 잡히지 않은 예외·거부 0, 저장소에 직접 닿는 코드 줄(파일마다)이 표 밖으로 새로 생기면 실패. 끝에 원래 저장소로 돌림. 고치기 전 23 가운데 19 실패(대조 넷 통과).
+
 ## 2026-11-29(368차): 열기·받기가 실패하거나 먼저 끝낸 뒤 워커에 남던 도면 문서 닫기·응답 없는 보내기가 던져 편집 커밋·도면 닫기가 반쯤 멈추던 것(367차 보고 둔 (1)·(3))
 
 ### 근거와 표
