@@ -90,7 +90,13 @@ export function shortcutMenuFields(bits: number): { menus: boolean; def: 'repeat
   };
 }
 
+/** 옵션 대화 상자가 쓰는 이 브라우저 변수 */
+const OPTION_VARS = ['CURSORSIZE', 'PICKBOX', 'GRIPSIZE', 'GRIPS', 'GRIPMULTIFUNCTIONAL', 'PICKFIRST', 'PICKADD', 'SELECTIONPREVIEW', 'AUTOSNAP', 'POLARMODE', 'APERTURE', 'SHORTCUTMENU', 'SHORTCUTMENUDURATION'];
+
 async function optionsDialog(app: App, ctx: CommandContext, startTab: number): Promise<void> {
+  // 연 때 값: 확인 때 바꾼 칸만 쓴다(380차 — 전에는 바꾸지 않은 칸까지 모두 써, 대화 상자가 열린 동안 다른 탭이 바꾼 값을 연 때 값으로 되돌렸다)
+  const opened = new Map(OPTION_VARS.map((n) => [n, browserSysvar(n)] as const));
+  const openedPrefs = { saveType: defaultSaveType() ?? '', marker: autosnapMarkerSize(), theme: colorTheme() };
   // 열기 및 저장
   const saveType = selectIn([{ value: '', label: '열린 파일과 같은 형식(새 도면은 AutoCAD 2018 DWG)' }, ...SAVE_TYPES.map((t) => ({ value: t.value, label: t.label }))], defaultSaveType() ?? '', '다른 이름으로 저장');
   const st0 = saveTime();
@@ -251,35 +257,40 @@ async function optionsDialog(app: App, ctx: CommandContext, startTab: number): P
     },
   });
   if (!r) return;
-  prefSet(KEY_SAVETYPE, saveType.value || null);
-  prefSet(KEY_SAVETIME, String(r.saveMin));
+  if (saveType.value !== openedPrefs.saveType) prefSet(KEY_SAVETYPE, saveType.value || null);
+  if (r.saveMin !== st0) prefSet(KEY_SAVETIME, String(r.saveMin));
   // 색 테마는 theme.ts 한 길(같은 보관 값·문서 표시 — 369차: 저장소를 못 쓰면 theme.ts가 이 창 값을 든다. 전에는 다른 기억에 써 테마 단추가 읽지 못했다)
-  setColorTheme(theme.value === '1' ? 1 : 0);
+  const th = theme.value === '1' ? 1 : 0;
+  if (th !== openedPrefs.theme) setColorTheme(th);
   const bgv = parseInt(bg.value.replace('#', ''), 16);
   if (Number.isFinite(bgv) && app.view && bgv !== app.view.modelBg) {
     app.view.modelBg = bgv;
     prefSet(KEY_BG, bg.value);
     app.view.requestRender();
   }
-  prefSet(KEY_MARKER, String(r.markerSize));
-  const set = (n: string, v: number) => setBrowserSysvar(n, v);
-  set('CURSORSIZE', r.cursor);
-  set('PICKBOX', r.pickbox);
+  if (r.markerSize !== openedPrefs.marker) prefSet(KEY_MARKER, String(r.markerSize));
+  // 변수는 연 때 값으로 셈한 값이 연 때 값과 다를 때만(바꾼 칸) 지금 값에 담아 쓴다
+  const set = (n: string, v: (now: number) => number) => {
+    const was = opened.get(n) ?? NaN;
+    if (v(was) !== was) setBrowserSysvar(n, v(browserSysvar(n)));
+  };
+  set('CURSORSIZE', () => r.cursor);
+  set('PICKBOX', () => r.pickbox);
   if (app.view?.overlay) app.view.overlay.pickbox = r.pickbox;
-  set('GRIPSIZE', r.gripsize);
-  set('GRIPS', grips.checked ? (browserSysvar('GRIPS') || 2) : 0);
-  set('GRIPMULTIFUNCTIONAL', (gripMenu.checked ? 2 : 0) | (gripCycle.checked ? 1 : 0));
-  set('PICKFIRST', pickfirst.checked ? 1 : 0);
-  set('PICKADD', pickadd.checked ? 0 : 2);
-  set('SELECTIONPREVIEW', (spCmd.checked ? 1 : 0) | (spIdle.checked ? 2 : 0));
+  set('GRIPSIZE', () => r.gripsize);
+  set('GRIPS', (now) => (grips.checked ? now || 2 : 0));
+  set('GRIPMULTIFUNCTIONAL', () => (gripMenu.checked ? 2 : 0) | (gripCycle.checked ? 1 : 0));
+  set('PICKFIRST', () => (pickfirst.checked ? 1 : 0));
+  set('PICKADD', () => (pickadd.checked ? 0 : 2));
+  set('SELECTIONPREVIEW', () => (spCmd.checked ? 1 : 0) | (spIdle.checked ? 2 : 0));
   // 추적 비트(8·16)는 지금 값에 담는다(대화상자를 연 동안 F10·F11·상태 막대로 바꾼 것을 되돌리지 않게)
-  set('AUTOSNAP', autosnapBits(browserSysvar('AUTOSNAP'), { marker: marker.checked, tooltip: tooltip.checked, magnet: magnet.checked, trackTip: trackTip.checked }));
+  set('AUTOSNAP', (now) => autosnapBits(now, { marker: marker.checked, tooltip: tooltip.checked, magnet: magnet.checked, trackTip: trackTip.checked }));
   // POLARMODE는 8만 바꾼다(1·2·4는 제도 설정에서 — 대화상자를 연 동안 바꾼 것을 되돌리지 않게 지금 값에 담는다)
-  set('POLARMODE', polarModeBits(browserSysvar('POLARMODE'), { shiftAcquire: acquire.value === 'shift' }));
-  set('APERTURE', r.aperture);
+  set('POLARMODE', (now) => polarModeBits(now, { shiftAcquire: acquire.value === 'shift' }));
+  set('APERTURE', () => r.aperture);
   app.osnapZ = osnapZ.checked;
-  set('SHORTCUTMENU', shortcutMenuBits({ menus: menus.checked, def: defMode.value as 'repeat', edit: editMode.value as 'repeat', cmd: cmdMode.value as 'enter', timed: timed.checked }));
-  set('SHORTCUTMENUDURATION', r.duration);
+  set('SHORTCUTMENU', () => shortcutMenuBits({ menus: menus.checked, def: defMode.value as 'repeat', edit: editMode.value as 'repeat', cmd: cmdMode.value as 'enter', timed: timed.checked }));
+  set('SHORTCUTMENUDURATION', () => r.duration);
   app.view?.requestOverlay?.();
   app.ui?.refreshStatus?.();
   ctx.print('옵션을 저장했습니다(이 브라우저).');

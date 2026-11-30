@@ -84,6 +84,39 @@ export function deleteRecovery(id: string): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
+// 살아 있는 창(380차 — 여러 탭 견딤): 다른 탭이 지금 편집 중인 도면의 자동 저장본은 「복구할 도면」이 아니다(열면 두 탭이 같은 도면을 따로
+// 고치고, 지우면 그 탭이 꺼질 때 복구본이 없다). 창마다 살아 있는 동안 Web Locks 잠금을 쥔다 — 탭이 닫히거나 꺼지면 브라우저가 놓는다
+// ---------------------------------------------------------------------------
+
+const ALIVE = 'opencad-recovery-alive:';
+type Locks = { request(name: string, cb: () => Promise<void>): Promise<unknown>; query(): Promise<{ held?: { name?: string }[] }> };
+const locks = (): Locks | undefined => (globalThis.navigator as { locks?: Locks } | undefined)?.locks;
+
+/** 이 창이 살아 있는 동안 잠금을 쥔다(Web Locks가 없는 브라우저는 건너뜀 — 전처럼 모든 다른 창 것을 복구할 것으로 본다) */
+function holdAlive(): void {
+  try {
+    void locks()
+      ?.request(ALIVE + SESSION, () => new Promise<void>(() => {}))
+      .catch(() => {});
+  } catch {
+    /* 쥐지 못함 */
+  }
+}
+
+/** 다른 창이 남긴 자동 저장본 가운데 그 창이 지금 살아 있지 않은 것(복구할 것). 살아 있는 창을 모르면 모두 */
+async function recoverable(): Promise<RecoveryEntry[]> {
+  const items = (await listRecovery()).filter((e) => !e.id.startsWith(`${SESSION}-`));
+  let live = new Set<string>();
+  try {
+    const q = await locks()?.query();
+    live = new Set((q?.held ?? []).map((l) => l.name ?? '').filter((n) => n.startsWith(ALIVE)).map((n) => n.slice(ALIVE.length)));
+  } catch {
+    /* 물을 수 없음 — 모두 */
+  }
+  return items.filter((e) => !live.has(e.id.slice(0, e.id.indexOf('-'))));
+}
+
+// ---------------------------------------------------------------------------
 // 자동 저장
 // ---------------------------------------------------------------------------
 
@@ -186,7 +219,7 @@ async function openEntry(app: App, e: RecoveryEntry): Promise<void> {
 async function showManager(app: App): Promise<void> {
   manager?.remove();
   manager = null;
-  const list = (await listRecovery()).filter((e) => !e.id.startsWith(`${SESSION}-`));
+  const list = await recoverable();
   const body = h('div', { class: 'recovery' });
   const render = (items: RecoveryEntry[]) => {
     body.replaceChildren();
@@ -229,7 +262,7 @@ async function showManager(app: App): Promise<void> {
       label: '모두 삭제',
       run: () => {
         void (async () => {
-          const items = (await listRecovery()).filter((e) => !e.id.startsWith(`${SESSION}-`));
+          const items = await recoverable();
           if (!items.length) return;
           const a = await ask('도면 복구 관리자', `자동 저장본 ${items.length}개를 모두 지울까요?`, [
             { label: '삭제', value: 'yes', primary: true },
@@ -255,9 +288,10 @@ export function registerAutosaveCommands(app: App): void {
     prevClosed?.(st);
     forgetRecovery(st);
   };
-  // 시작할 때 다른 창에서 남은 자동 저장본이 있으면 알린다
-  void listRecovery().then((items) => {
-    const n = items.filter((e) => !e.id.startsWith(`${SESSION}-`)).length;
+  // 이 창이 살아 있음을 다른 창에 알리고(380차), 시작할 때 꺼진 다른 창에서 남은 자동 저장본이 있으면 알린다
+  holdAlive();
+  void recoverable().then((items) => {
+    const n = items.length;
     if (n) toast(`복구할 수 있는 도면이 ${n}개 있습니다. DRAWINGRECOVERY로 여십시오.`, 'warn', 8000);
   });
 

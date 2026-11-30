@@ -14,7 +14,7 @@ import { commitResults } from './modify';
 import { form } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
-import { prefGet, prefSet } from './prefstore';
+import { prefGet, prefMerge } from './prefstore';
 import type { Pt } from './view';
 
 // ---------------------------------------------------------------------------
@@ -34,8 +34,9 @@ function loadT2M(): Txt2MtxtOptions {
   return { ...TXT2MTXT_DEFAULTS };
 }
 
-function saveT2M(o: Txt2MtxtOptions): void {
-  prefSet(T2M_PREF, JSON.stringify(o));
+/** before: 설정 대화 상자에 보인 값 — 쓰기 직전 다시 읽어 바꾼 칸만(380차 — 그 사이 다른 탭이 바꾼 칸을 되돌리지 않게) */
+function saveT2M(before: Txt2MtxtOptions, o: Txt2MtxtOptions): void {
+  prefMerge(T2M_PREF, before, o);
 }
 
 /** "문자를 여러 줄 문자로 설정" 대화상자 */
@@ -75,8 +76,8 @@ async function runTxt2Mtxt(app: App, ctx: CommandContext): Promise<void> {
       if ((e as { keyword?: string }).keyword !== 'SE') throw e;
       const next = await txt2mtxtSettings(opt);
       if (next) {
+        saveT2M(opt, next);
         opt = next;
-        saveT2M(opt);
       }
     }
     first = false;

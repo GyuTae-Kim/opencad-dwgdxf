@@ -8,21 +8,36 @@ const KEY = 'opencad.ctb';
 const tables = new Map<string, CtbTable>();
 let restored = false;
 
-function restore(): void {
-  if (restored) return;
-  restored = true;
+/** 보관소의 표(이름 소문자 → 표). 못 읽거나 깨졌으면 빈 것 */
+function stored(): Map<string, CtbTable> {
+  const out = new Map<string, CtbTable>();
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return;
-    for (const t of JSON.parse(raw) as CtbTable[]) if (t?.name && Array.isArray(t.pens)) tables.set(t.name.toLowerCase(), t);
+    if (raw) for (const t of JSON.parse(raw) as CtbTable[]) if (t?.name && Array.isArray(t.pens)) out.set(t.name.toLowerCase(), t);
   } catch {
     /* 보관소를 못 쓰면 이번 세션만 */
   }
+  return out;
 }
 
+function restore(): void {
+  if (restored) return;
+  restored = true;
+  for (const [k, t] of stored()) tables.set(k, t);
+}
+
+/** 이 창에서 불러온 표(보관소에 얹을 것) */
+const added = new Map<string, CtbTable>();
+
+/**
+ * 이 창에서 불러온 표를 보관소에 얹는다. 쓰기 직전 보관소를 다시 읽는다(380차 — 전에는 이 창이 처음 되살린 목록 전체로 다시 써, 그 뒤 다른 탭이
+ * 불러온 펜 표를 지웠다)
+ */
 function persist(): void {
+  const all = stored();
+  for (const [k, t] of added) all.set(k, t);
   try {
-    localStorage.setItem(KEY, JSON.stringify([...tables.values()]));
+    localStorage.setItem(KEY, JSON.stringify([...all.values()]));
   } catch {
     /* 무시 */
   }
@@ -32,6 +47,7 @@ function persist(): void {
 export function addCtb(t: CtbTable): void {
   restore();
   tables.set(t.name.toLowerCase(), t);
+  added.set(t.name.toLowerCase(), t);
   persist();
 }
 
@@ -57,6 +73,7 @@ export function pickCtbFiles(): Promise<CtbTable[]> {
         const t = await readCtb(new Uint8Array(await f.arrayBuffer()), f.name);
         if (t) {
           tables.set(t.name.toLowerCase(), t);
+          added.set(t.name.toLowerCase(), t);
           out.push(t);
         }
       }

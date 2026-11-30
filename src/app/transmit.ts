@@ -23,7 +23,7 @@ import { usedShxFonts } from './shxfonts';
 import { loadFonts } from './fontstore';
 import { dialog, formatBytes, h } from './ui/dom';
 import { ft } from './filetext';
-import { prefGet, prefSet } from './prefstore';
+import { prefGet, prefMerge } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
 
@@ -39,8 +39,9 @@ function loadSettings(): TransmitSettings {
   }
 }
 
-function storeSettings(s: TransmitSettings): void {
-  prefSet(SETTINGS_KEY, JSON.stringify(s));
+/** before: 대화 상자를 연 때 설정 — 쓰기 직전 다시 읽어 바꾼 칸만(380차 — 열린 동안 다른 탭이 바꾼 칸을 되돌리지 않게) */
+function storeSettings(before: TransmitSettings, s: TransmitSettings): void {
+  prefMerge(SETTINGS_KEY, before, s);
 }
 
 /** 항목마다 바이트를 얻는 곳과 경로를 바꿀 자리 */
@@ -418,9 +419,10 @@ async function runTransmit(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   const sources = await collect(st);
-  const v = await transmitDialog(st, sources, loadSettings());
+  const shown = loadSettings();
+  const v = await transmitDialog(st, sources, shown);
   if (!v) return;
-  storeSettings(v.settings);
+  storeSettings(shown, v.settings);
   ctx.print('전송 패키지를 만드는 중…');
   app.ui.setBusy('전송 패키지를 만드는 중…', 0.5);
   let built: Built;

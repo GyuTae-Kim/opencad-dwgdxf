@@ -15,7 +15,7 @@ import { entityProperties, typeName } from '../inquiry';
 import type { MeasureResult } from '../measure-result';
 import { balanceMarks } from '../commandline';
 import { ft, unmark } from '../filetext';
-import { prefGet, prefSet } from '../prefstore';
+import { mergeChanged, prefGet, prefSet } from '../prefstore';
 import { h, showMenu, toast } from './dom';
 import { icon } from './icons';
 import { ribbonOverlay } from './layout';
@@ -60,13 +60,25 @@ const SNAP_KEY = 'opencad-dwgdxf.mobile-snaps';
  */
 export function readViewSnaps(): SnapKind[] | null {
   const v = prefGet(SNAP_KEY);
-  if (v === null) return null;
+  if (v === null) return (seenSnaps = null);
   const all = new Set<string>(['end', 'mid', 'cen', 'qua', 'int', 'ins', 'nod', 'per', 'nea', 'tan', 'ext', 'gcen', 'app', 'par']);
-  return v.split(',').filter((k) => all.has(k)) as SnapKind[];
+  seenSnaps = v.split(',').filter((k) => all.has(k)) as SnapKind[];
+  return [...seenSnaps];
 }
 
+/** 이 창이 마지막으로 읽거나 남긴 보기 스냅(칩 하나를 누를 때 이 창이 켜고 끈 것만 가리려고 — 380차) */
+let seenSnaps: SnapKind[] | null = null;
+
+/**
+ * 보기 스냅을 남긴다. 쓰기 직전 다시 읽어 이 창이 켜고 끈 스냅만 얹는다(380차 — 전에는 이 창의 모음 전체로 다시 써, 보기 모드에 있는 동안
+ * 다른 탭이 켠 스냅을 칩 한 번이 지웠다)
+ */
 export function storeViewSnaps(kinds: Iterable<SnapKind>): void {
-  prefSet(SNAP_KEY, [...kinds].join(','));
+  const before = seenSnaps;
+  const after = [...kinds];
+  const now = before ? readViewSnaps() : null;
+  seenSnaps = before && now ? mergeChanged(now, before, after) : after;
+  prefSet(SNAP_KEY, seenSnaps.join(','));
 }
 
 /** 찾지 못한 참조 파일(외부 참조·이미지·PDF·SHX 글꼴) 개수 */

@@ -14,13 +14,15 @@ import { paperOf } from './papers';
 import { type SpaceScene, paperInfo } from './scene';
 import { form } from './ui/dom';
 import { ft } from './filetext';
+import { mergeChanged } from './prefstore';
 
 const KEY = 'opencad.plotstamp';
 let cached: PlotStampSettings | null = null;
+/** 마지막 쓰기가 보관소에 남았는가 */
+let kept = true;
 
-/** 지금 플롯 스탬프 설정 */
-export function plotStampSettings(): PlotStampSettings {
-  if (cached) return cached;
+/** 보관소의 설정(못 읽거나 없으면 기본값) */
+function storedStamp(): PlotStampSettings {
   let raw: unknown = null;
   try {
     const t = localStorage.getItem(KEY);
@@ -28,16 +30,28 @@ export function plotStampSettings(): PlotStampSettings {
   } catch {
     raw = null;
   }
-  cached = normalizeStamp(raw);
+  return normalizeStamp(raw);
+}
+
+/** 지금 플롯 스탬프 설정 */
+export function plotStampSettings(): PlotStampSettings {
+  cached ??= storedStamp();
   return cached;
 }
 
-export function savePlotStampSettings(s: PlotStampSettings): void {
-  cached = { ...s };
+/**
+ * 설정을 남긴다. before(고치기 전에 본 설정)를 주면 쓰기 직전 보관소를 다시 읽어 바꾼 칸만 얹는다(380차 — 전에는 이 창 기억(cached) 전체로
+ * 다시 써, 이 창이 처음 읽은 뒤 다른 탭이 바꾼 필드·위치를 되돌렸다)
+ */
+export function savePlotStampSettings(s: PlotStampSettings, before?: PlotStampSettings): void {
+  // 앞 쓰기를 남기지 못했으면(보관소를 못 씀) 이 창 기억이 지금 값이다
+  cached = before ? normalizeStamp(mergeChanged(kept ? storedStamp() : before, before, s)) : { ...s };
   try {
     localStorage.setItem(KEY, JSON.stringify(cached));
+    kept = true;
   } catch {
     /* 보관소를 못 쓰면 이번 세션만 */
+    kept = false;
   }
 }
 
@@ -45,9 +59,10 @@ export function plotStampOn(): boolean {
   return plotStampSettings().on;
 }
 
-/** 플롯 대화상자의 "플롯 스탬프 켜기" */
+/** 플롯 대화상자의 "플롯 스탬프 켜기"(켜기 칸만 — 380차) */
 export function setPlotStampOn(on: boolean): void {
-  if (plotStampSettings().on !== on) savePlotStampSettings({ ...plotStampSettings(), on });
+  const cur = plotStampSettings();
+  if (cur.on !== on) savePlotStampSettings({ ...cur, on }, cur);
 }
 
 const trimNum = (v: number) => String(Math.round(v * 10000) / 10000);
@@ -188,7 +203,7 @@ export function registerPlotStampCommand(app: App, reg: (c: Parameters<App['regi
       );
       if (!v) return;
       const next = normalizeStamp({ ...DEFAULT_STAMP, ...v });
-      savePlotStampSettings(next);
+      savePlotStampSettings(next, cur);
       const lines = plotStampLines(next, sample);
       ctx.print(next.on ? `플롯 스탬프를 켰습니다: ${lines.map(ft).join(' / ') || '(필드 없음)'}` : '플롯 스탬프를 껐습니다.');
       if (next.on && next.date) ctx.print(`날짜 형식: ${stampDate(sample.date)}`);

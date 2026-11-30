@@ -31,7 +31,7 @@ import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from 
 import { rememberFile } from './sessionfiles';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
-import { prefGet, prefSet } from './prefstore';
+import { prefGet, prefMerge, prefSet } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
 
@@ -53,8 +53,9 @@ function loadSettings(): { settings: RefEditSettings; mode: 'auto' | 'prompt' } 
   }
 }
 
-function storeSettings(settings: RefEditSettings, mode: 'auto' | 'prompt'): void {
-  prefSet(SETTINGS_KEY, JSON.stringify({ settings, mode }));
+/** before: 대화 상자를 연 때 설정 — 쓰기 직전 다시 읽어 바꾼 칸만(380차 — 열린 동안 다른 탭이 바꾼 칸을 되돌리지 않게) */
+function storeSettings(before: { settings: RefEditSettings; mode: 'auto' | 'prompt' }, settings: RefEditSettings, mode: 'auto' | 'prompt'): void {
+  prefMerge(SETTINGS_KEY, before, { settings, mode });
 }
 
 /** XFADECTL(0–90, 기본 50): 참조 편집 중 작업 세트에 없는 객체를 흐리게 하는 정도(%) */
@@ -708,7 +709,7 @@ export function registerRefEditCommands(app: App): void {
       const views: LevelView[] = levels.map((l) => ({ label: l.label, depth: l.depth, kind: l.kind, path: l.path, problem: l.problem, preview: () => previewOf(app, l) }));
       const choice = await refEditDialog(views, saved.settings, saved.mode);
       if (!choice) return;
-      storeSettings(choice.settings, choice.mode);
+      storeSettings(saved, choice.settings, choice.mode);
       const lv = levels[choice.index]!;
       if (lv.problem || !lv.xf || !lv.defDoc) {
         ctx.print(lv.problem ?? '이 참조는 편집할 수 없습니다.', 'err');

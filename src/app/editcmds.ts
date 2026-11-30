@@ -52,11 +52,10 @@ export function matchSettings(): Set<string> {
   return new Set(MATCH_SETTINGS.map((m) => m.key).filter((k) => !off.has(k)));
 }
 
-export function setMatchSettings(on: ReadonlySet<string>): void {
-  savePref(
-    MATCH_PREF,
-    MATCH_SETTINGS.map((m) => m.key).filter((k) => !on.has(k)),
-  );
+/** before: 대화 상자를 연 때 설정 — 주면 그 사이 다른 탭이 켜고 끈 특성은 두고 이 탭이 바꾼 특성만 쓴다(380차) */
+export function setMatchSettings(on: ReadonlySet<string>, before?: ReadonlySet<string>): void {
+  const off = (s: ReadonlySet<string>) => MATCH_SETTINGS.map((m) => m.key).filter((k) => !s.has(k));
+  savePref(MATCH_PREF, off(on), before && off(before));
 }
 
 /** 종류와 관계없이 옮기는 공통 특성 */
@@ -160,8 +159,9 @@ export function registerEditCommands(app: App): void {
             { ok: '확인', note: '고른 특성만 원본에서 대상 객체로 옮깁니다.' },
           );
           if (v) {
+            const was = on;
             on = new Set(MATCH_SETTINGS.map((m) => m.key).filter((k) => v[k]));
-            setMatchSettings(on);
+            setMatchSettings(on, was);
           }
           status();
           continue;
