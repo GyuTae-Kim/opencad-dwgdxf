@@ -13,6 +13,7 @@
  */
 import type { HeaderValue, Vec2, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
+import { formatLength } from '../core/units';
 import { DEFAULT_HEADER, HEADER_VARS, R12_HEADER_VARS } from '../io/dxf/headervars';
 import { nearestLineweight } from '../edit/layercmd';
 import { Real, toArray, type Value } from '../edit/lisp/types';
@@ -397,11 +398,14 @@ export function sysvarInfo(app: App, raw: string): SysvarInfo | null {
 /** 값을 프롬프트·목록 꼴로 */
 export function sysvarText(v: HeaderValue | undefined, kind?: SysvarKind): string {
   if (v === undefined) return '';
+  // 유한하지 않은 값(깨진 파일의 범위)·1e21 이상(toFixed·String이 1e+21 꼴)은 AutoCAD 과학 꼴(1.0000E+21 — 유한하지 않으면 「-」, 379차)
+  const odd = (x: number) => !(Math.abs(x) < 1e21);
+  const sci = (x: number) => formatLength(x, { lunits: 1, luprec: 4 });
   if (typeof v === 'object') {
-    const f = (x: number) => String(+x.toFixed(4));
+    const f = (x: number) => (odd(x) ? sci(x) : String(+x.toFixed(4)));
     return 'z' in v ? `${f(v.x)},${f(v.y)},${f((v as Vec3).z)}` : `${f(v.x)},${f(v.y)}`;
   }
-  if (typeof v === 'number') return kind === 'real' && Number.isInteger(v) ? v.toFixed(4) : String(+v.toFixed(6));
+  if (typeof v === 'number') return odd(v) ? sci(v) : kind === 'real' && Number.isInteger(v) ? v.toFixed(4) : String(+v.toFixed(6));
   return `"${v}"`;
 }
 

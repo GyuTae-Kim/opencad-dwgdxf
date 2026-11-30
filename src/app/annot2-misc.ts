@@ -17,6 +17,7 @@ import { dimGhost } from './annot2-common';
 import { attachAssociation, finishNewDimension } from './dimassoc';
 import { segmentShape } from './dimcmds';
 import { circleOf, lwPlanVertices } from '../edit/geom/ocs';
+import { turnUp } from '../edit/geom/math';
 import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import { ucsOrigin } from './ucs';
@@ -355,9 +356,7 @@ function roundOf(e: Entity | undefined, pick: Pt): { c: Pt; r: number; sweep: nu
   const g = circleOf(e);
   if (g) {
     if (g.a0 === undefined || g.a1 === undefined) return { c: g.c, r: g.r, sweep: 2 * Math.PI, z: g.z };
-    let sw = g.a1 - g.a0;
-    while (sw <= 0) sw += 2 * Math.PI;
-    return { c: g.c, r: g.r, sweep: sw, z: g.z };
+    return { c: g.c, r: g.r, sweep: turnUp(g.a1 - g.a0), z: g.z };
   }
   const lw = segmentShape(e);
   if (lw) {

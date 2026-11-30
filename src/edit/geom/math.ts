@@ -90,6 +90,18 @@ export function ccwFrom(a0: number, a: number): number {
   return normAngle(a - a0);
 }
 
+/**
+ * `while (a <= 0) a += 2π`(strict면 `while (a < 0)`)의 값을 고리 없이(379차): a ≤ 0이면 (0, 2π](strict면 a < 0일 때 [0, 2π)), 양수·NaN은 그대로.
+ * 고리는 파일의 아주 큰 각(|a|가 2^53 · 2π쯤 넘으면 2π를 더해도 a가 그대로)·무한 각(−∞ + 2π = −∞)에서 끝나지 않았고 1e10쯤도 16억 번 돌았다.
+ * 한 바퀴 안의 음수는 고리와 같은 값(a + 2π), 그 밖은 2π 나머지부터(무한이면 NaN)
+ */
+export function turnUp(a: number, strict = false): number {
+  if (strict ? !(a < 0) : !(a <= 0)) return a;
+  if (a > -TAU) return a + TAU;
+  const r = a % TAU;
+  return strict && r === 0 ? 0 : r + TAU;
+}
+
 /** (-π, π] */
 export function wrapPi(a: number): number {
   let r = normAngle(a);

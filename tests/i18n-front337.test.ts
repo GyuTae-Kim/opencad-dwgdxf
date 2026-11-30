@@ -832,6 +832,10 @@ const MEMBER_FILL: Record<string, Fill & { file: string }> = {
   // 명령 이름(등록된 명령 — 라틴 글자)
   'app/app.ts|c.name': { file: 'app/app.ts', kind: '수', values: ['LINE'], pins: ['this.lastCommand = c.name;'] },
   'app/util2-misc.ts|c.name': { file: 'app/util2-misc.ts', kind: '수', values: ['LINE'], pins: ['await app.run(c.name);'] },
+  // 시스템 변수 이름(sysvarInfo name — 라틴 글자). 379차에 sysvars.ts가 core/units(formatLength)를 가져와 그 파일의 단위 이름 `name: '인치'`가
+  // 멤버 찾기에 걸림 — 값은 전과 같은 수 「1」(339차 규칙)
+  'app/sysvars.ts|info.name': { file: 'app/sysvars.ts', kind: '수', values: ['1'], pins: ["return { name, source: 'header', kind: headerKind(name, value)", "import { formatLength } from '../core/units';"] },
+  'app/sysvars.ts|r.name': { file: 'app/sysvars.ts', kind: '수', values: ['1'], pins: ['const list = pickList<SysvarInfo>(', "import { formatLength } from '../core/units';"] },
   // 되돌린 기록의 이름(session.commit label — 명령 이름)
   'app/draw.ts|tx.label': { file: 'app/draw.ts', kind: '수', values: ['LINE'], pins: ['const tx = s.undo();', 'const tx = app.active!.session.redo();'] },
   // 저장 형식 이름(파일 형식 고르기의 항목 — 앱 낱말)

@@ -139,6 +139,8 @@ export function makePrim(e: Entity, vs: Vars): Prim | null {
     }
     case 'ELLIPSE': {
       let sw = e.endParam - e.startParam;
+      // 2π 나머지부터(379차 — 파일의 아주 큰·무한 매개변수에서 아래 고리가 끝나지 않았다. 한 바퀴 안은 그대로라 고리는 한두 번)
+      if (!(sw > -TAU)) sw %= TAU;
       while (sw <= 1e-12) sw += TAU;
       const closed = Math.abs(sw - TAU) < 1e-9;
       return {

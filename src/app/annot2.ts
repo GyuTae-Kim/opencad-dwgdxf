@@ -25,6 +25,7 @@ import type { Pt } from './view';
 import { askAngle, commitChanged, dimGhost } from './annot2-common';
 import { VP_PICK, pickedViewport, polyArcOf, viewportScaled } from './dimcmds';
 import { circleOf } from '../edit/geom/ocs';
+import { turnUp } from '../edit/geom/math';
 import { circleToPaper } from './vpsnap';
 import { registerAnnot2Leader } from './annot2-leader';
 import { registerAnnot2Misc } from './annot2-misc';
@@ -514,9 +515,7 @@ function piecesOf(ents: readonly Entity[]): Piece[] {
   for (const e of ents) {
     if (e.type === 'LINE') out.push({ k: 'line', a: { x: e.start.x, y: e.start.y }, b: { x: e.end.x, y: e.end.y } });
     else if (e.type === 'ARC') {
-      let sw = e.endAngle - e.startAngle;
-      while (sw <= 0) sw += 2 * Math.PI;
-      out.push({ k: 'arc', c: { x: e.center.x, y: e.center.y }, r: e.radius, a0: e.startAngle, sw });
+      out.push({ k: 'arc', c: { x: e.center.x, y: e.center.y }, r: e.radius, a0: e.startAngle, sw: turnUp(e.endAngle - e.startAngle) });
     }
   }
   return out;

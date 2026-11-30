@@ -3039,7 +3039,8 @@ export class App {
     const layout = model ? null : st.layoutFor(st.space);
     const lo = model ? v2('$LIMMIN') : (layout?.limitsMin ?? v2('$PLIMMIN'));
     const hi = model ? v2('$LIMMAX') : (layout?.limitsMax ?? v2('$PLIMMAX'));
-    if (!lo || !hi) return false;
+    // 쓸 수 없는 한계(뒤집힘·NaN·크기 0 — LIMITS 명령이 받지 않는 값)는 없는 한계로(379차 — 전에는 모든 점이 한계 밖이라 그릴 수 없었다)
+    if (!lo || !hi || !(hi.x > lo.x && hi.y > lo.y)) return false;
     const e = 1e-9 * Math.max(1, Math.abs(hi.x - lo.x), Math.abs(hi.y - lo.y));
     if (p.x >= lo.x - e && p.x <= hi.x + e && p.y >= lo.y - e && p.y <= hi.y + e) return false;
     this.cmd.print('**한계 밖', 'err');

@@ -45,6 +45,7 @@ import { lwCount, packLw } from '../core/lwpoly';
 import { segmentShape } from '../edit/geom/gripops';
 // 평면도 사상 도우미(174~176차에 여기서 만들었고 177차에 QDIM과 함께 쓰려고 edit/geom/ocs.ts로 옮겼다 — 같은 값)
 import { circleOf, isNaturalExt, isPlanarExt, lwPlanVertices, ocsPlan } from '../edit/geom/ocs';
+import { turnUp } from '../edit/geom/math';
 import { type SmartTarget, smartTarget } from '../edit/dim/smart';
 import type { ViewportXf } from './scene';
 import { circleToPaper, layoutXfs, modelToPaperVp, paperProjection } from './vpsnap';
@@ -687,9 +688,7 @@ export function registerDimCommands(app: App): void {
     let leader = false;
     const sweepOf = () => {
       const a0 = span?.a0 ?? c.a0!;
-      let sw = (span?.a1 ?? c.a1!) - a0;
-      while (sw <= 0) sw += 2 * Math.PI;
-      return { a0, sw };
+      return { a0, sw: turnUp((span?.a1 ?? c.a1!) - a0) };
     };
     const make1 = (p: Pt): DimensionEntity => {
       if (kind === 'arc') {
@@ -729,10 +728,8 @@ export function registerDimCommands(app: App): void {
         const onArc = (q: Pt): number => {
           let a = Math.atan2(q.y - c.c.y, q.x - c.c.x);
           const a0 = c.a0!;
-          let sweep = c.a1! - a0;
-          while (sweep <= 0) sweep += 2 * Math.PI;
-          let t = a - a0;
-          while (t < 0) t += 2 * Math.PI;
+          const sweep = turnUp(c.a1! - a0);
+          let t = turnUp(a - a0, true);
           if (t > sweep) t = t - sweep < 2 * Math.PI - t ? sweep : 0;
           a = a0 + t;
           return a;
@@ -745,11 +742,7 @@ export function registerDimCommands(app: App): void {
         if (!('point' in q2)) continue;
         const b0 = onArc(q1.point);
         const b1 = onArc(q2.point);
-        const lo = (x: number) => {
-          let t = x - c.a0!;
-          while (t < 0) t += 2 * Math.PI;
-          return t;
-        };
+        const lo = (x: number) => turnUp(x - c.a0!, true);
         span = lo(b0) <= lo(b1) ? { a0: b0, a1: b1 } : { a0: b1, a1: b0 };
         if (Math.abs(span.a1 - span.a0) < 1e-9) span = null;
         continue;
