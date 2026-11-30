@@ -351,13 +351,18 @@ async function autoSettingsDialog(): Promise<void> {
     { validate: (x) => (Number(x.dist) < 0 || Number(x.angle) < 0 ? '공차는 0 이상이어야 합니다.' : null) },
   );
   if (!v) return;
-  savePref<AutoSettings>(AUTO_PREF, {
-    types: types.filter((t) => v[t] === true),
-    tangentNeedsPoint: v.tan === true,
-    perpNeedsPoint: v.perp === true,
-    distTol: Number(v.dist),
-    angleTol: Number(v.angle),
-  });
+  // 연 때 값(cur)을 함께 — 대화 상자가 열린 동안 다른 탭이 바꾼 칸을 되돌리지 않고 바꾼 칸만 쓴다(380차)
+  savePref<AutoSettings>(
+    AUTO_PREF,
+    {
+      types: types.filter((t) => v[t] === true),
+      tangentNeedsPoint: v.tan === true,
+      perpNeedsPoint: v.perp === true,
+      distTol: Number(v.dist),
+      angleTol: Number(v.angle),
+    },
+    cur,
+  );
 }
 
 // ---------------------------------------------------------------------------

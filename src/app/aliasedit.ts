@@ -6,6 +6,7 @@
 import type { App } from './app';
 import { h } from './ui/dom';
 import { btn, ensureMgrStyle, fail, pickList, prefGet, prefSet, resultDialog, row, textIn } from './mgr-ui';
+import { mergeChanged } from './prefstore';
 
 export const ALIAS_KEY = 'opencad.aliases.v1';
 
@@ -86,6 +87,8 @@ async function aliasEditor(app: App): Promise<void> {
   ensureMgrStyle();
   const base = builtinAliases(app);
   const table = new Map(app.aliasEntries());
+  /** 연 때 표(저장할 때 이 창에서 바꾼 별칭만 가리려고 — 380차) */
+  const opened = new Map(table);
   type Row = { alias: string; cmd: string; kind: string };
   const rowsOf = (): Row[] => {
     const q = search.value.trim().toUpperCase();
@@ -156,7 +159,9 @@ async function aliasEditor(app: App): Promise<void> {
   });
   if (!ok) return;
   applyAliasTable(app, table);
-  saveAliasStore(aliasDiff(base, table));
+  // 쓰기 직전 저장한 설정을 다시 읽어 이 창에서 바꾼 별칭만 얹는다(380차 — 전에는 이 창 표 전체의 차이로 다시 써, 이 창을 연 뒤 다른 탭이
+  // 더하거나 지운 별칭을 이 창의 옛 표로 되돌렸다)
+  saveAliasStore(mergeChanged(loadAliasStore(), aliasDiff(base, opened), aliasDiff(base, table)));
   app.cmd.print('별칭을 저장했습니다.');
 }
 

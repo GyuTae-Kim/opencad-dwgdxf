@@ -545,7 +545,7 @@ const DIRECT: Record<string, [number, string]> = {
   'src/app/selcycle.ts': [2, 'app.selectionCycling에 둠'],
   'src/app/ui/palettes.ts': [4, '폭·시트 높이는 팔레트가 들고 있음(만들 때 한 번 읽음)'],
   'src/app/ui/mobileview.ts': [2, '보기 모드 — 시작할 때 한 번 읽음(보기 스냅은 공용)'],
-  'src/app/util2-ui.ts': [2, 'loadPref/savePref — 기억 먼저, 꼴이 다르면 기본값'],
+  // util2-ui.ts loadPref/savePref는 380차부터 공용 보관 값(prefstore)을 쓴다 — 저장소에 직접 닿지 않음
   'src/app/openmarker.ts': [3, 'sessionStorage 여는 중 표시 — 못 쓰면 표시하지 않음(설정 아님)'],
   'src/app/textedit/palette.ts': [2, 'sessionStorage 고른 셀 — 보기 상태(설정 아님)'],
   'src/app/autosave.ts': [1, 'indexedDB — try·onerror·onblocked → 조용히 건너뜀'],

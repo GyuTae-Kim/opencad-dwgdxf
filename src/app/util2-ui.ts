@@ -8,6 +8,7 @@ import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { dialog, h } from './ui/dom';
 import { keywordLabelIs } from './dashcmds-ask';
+import { prefGet, prefMerge, prefSet } from './prefstore';
 
 const CSS = `
 .dialog.u2-wide { width: min(760px, 100%); }
@@ -264,38 +265,32 @@ export async function selectWithKeywords(ctx: CommandContext, prompt: string, ke
 // 사용자 변수(이 브라우저에 저장)
 // ---------------------------------------------------------------------------
 
-const memory = new Map<string, unknown>();
 /** 값의 꼴(null·배열·typeof) — 저장값이 기본값과 같은 꼴인지 본다 */
 const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
 /**
  * 저장한 값. 꼴이 기본값과 다르면(옛 판·고친 값 — 목록 자리에 수, 객체 자리에 null 등) 기본값(369차 — 전에는 그대로 돌려줘
- * MATCHPROP 설정이 new Set(5)로, SELECT 이름 필터가 null.filters로 던졌다). 부르는 쪽이 범위를 다시 본다
+ * MATCHPROP 설정이 new Set(5)로, SELECT 이름 필터가 null.filters로 던졌다). 부르는 쪽이 범위를 다시 본다.
+ * 읽기는 늘 공용 보관 값(prefstore — 저장소를 못 쓰거나 가득 차 남기지 못한 값만 이 창 기억)에서(380차 — 전에는 한 번 읽은 값을 이 창에 두고
+ * 저장소를 다시 보지 않아, 그 위에 한 칸을 얹어 쓰는 자리(도면층 상태 옵션·QuickCalc·명명된 필터)가 다른 탭이 바꾼 칸을 옛 값으로 지웠다)
  */
 export function loadPref<T>(key: string, def: T): T {
-  if (memory.has(key)) return memory.get(key) as T;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = prefGet(key);
     if (raw !== null) {
       const v = JSON.parse(raw) as T;
-      if (kindOf(v) === kindOf(def)) {
-        memory.set(key, v);
-        return v;
-      }
+      if (kindOf(v) === kindOf(def)) return v;
     }
   } catch {
-    /* 저장소를 못 쓰면 기본값 */
+    /* 깨진 값이면 기본값 */
   }
   return def;
 }
 
-export function savePref<T>(key: string, v: T): void {
-  memory.set(key, v);
-  try {
-    localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    /* 저장소를 못 쓰면 이 세션만 */
-  }
+/** 값을 남긴다(저장소를 못 쓰면 이 창만). before(대화 상자를 연 때 본 값)를 주면 쓰기 직전 다시 읽어 바꾼 칸만 얹는다(380차) */
+export function savePref<T>(key: string, v: T, before?: T): void {
+  if (before !== undefined) prefMerge(key, before, v);
+  else prefSet(key, JSON.stringify(v));
 }
 
 /** 명령이 끝난 뒤 멈춘 프롬프트에 답을 넣는다(투명 명령의 결과) */

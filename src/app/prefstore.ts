@@ -33,3 +33,52 @@ export function prefSet(key: string, value: string | null): boolean {
   unsaved.set(key, value);
   return false;
 }
+
+const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+const isRecord = (v: unknown): v is Record<string, unknown> => kindOf(v) === 'object';
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 묶음 값 합치기(380차 — 여러 탭 견딤): 저장소의 지금 값(now — 다른 탭이 그 사이 바꿨을 수 있다)에 이 탭이 바꾼 칸(before → after에서
+ * 달라진 칸)만 얹는다. 객체는 칸마다(안쪽 객체도 같은 꼴, after에 없는 칸은 지움), 글 목록은 모음으로(이 탭이 더하고 뺀 것만 — after 차례에
+ * 다른 탭이 더한 것을 뒤에). 그 밖의 값·꼴이 다른 now(처음·깨짐)는 after. 탭 하나만 쓰면(now = before) after 그대로다
+ */
+export function mergeChanged<T>(now: unknown, before: T, after: T): T {
+  if (same(before, after)) return (now !== undefined && kindOf(now) === kindOf(after) ? now : after) as T;
+  if (isRecord(now) && isRecord(before) && isRecord(after)) {
+    const out: Record<string, unknown> = { ...now };
+    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (same(before[k], after[k])) continue;
+      if (after[k] === undefined) delete out[k];
+      else out[k] = mergeChanged(now[k], before[k], after[k]);
+    }
+    return out as unknown as T;
+  }
+  if (isTexts(now) && isTexts(before) && isTexts(after)) {
+    const had = new Set(before);
+    const has = new Set(now);
+    // 이 탭이 그대로 둔 것은 다른 탭을 따르고(다른 탭이 뺐으면 뺌), 이 탭이 더한 것은 남긴다
+    const out = after.filter((x) => !had.has(x) || has.has(x));
+    for (const x of now) if (!had.has(x) && !out.includes(x)) out.push(x);
+    return out as unknown as T;
+  }
+  return after;
+}
+
+/**
+ * 묶음 값(JSON 하나에 여러 칸) 쓰기: 쓰기 직전 저장소를 다시 읽어 이 탭이 바꾼 칸만 얹어 쓴다 — 이 탭이 읽어 둔 옛 값 전체로 다시 써
+ * 다른 탭이 그 사이 바꾼 다른 칸을 지우지 않게(380차). before는 이 탭이 고치기 전에 본 값, after는 고친 값. 쓴 값(합친 것)을 돌려준다
+ */
+export function prefMerge<T>(key: string, before: T, after: T): T {
+  let now: unknown;
+  try {
+    const raw = prefGet(key);
+    now = raw === null ? undefined : JSON.parse(raw);
+  } catch {
+    now = undefined;
+  }
+  const merged = mergeChanged(now, before, after);
+  prefSet(key, JSON.stringify(merged));
+  return merged;
+}
