@@ -6,6 +6,7 @@ import type { EditOp } from '../edit/session';
 import { type DocAssembler, receiveDocument } from '../worker/doctransfer';
 import { ENCODE_MIN_OPS, encodeWire, packOps } from '../worker/editwire';
 import { type Encoded, encodedTransfer, encoderScratch, type EncoderScratch } from '../worker/codec';
+import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 
 /** 다음 편집에 다시 쓰려고 쥐고 있을 부호화 작업 버퍼의 상한 */
 const EDIT_SCRATCH_KEEP = 64 << 20;
@@ -52,6 +53,8 @@ type Pending = {
 
 export class EngineClient {
   private worker?: Worker;
+  /** 응답을 보낸 적이 있는 워커(381차 — 스크립트를 받아 돌던 워커가 글 없이 멈추면 「불러오지 못함」이 아니라 멈춤) */
+  private answered?: Worker;
   /** 큰 편집을 부호화할 작업 버퍼(편집마다 새로 만들지 않는다 — 3만 개 MOVE에 약 34MiB) */
   private editScratch?: EncoderScratch;
   private nextId = 1;
@@ -66,7 +69,10 @@ export class EngineClient {
     // before the first real request; subsequent requests reuse the same worker.
     if (!this.worker) {
       const worker = new Worker(new URL('../worker/engine.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(ev.data);
+      worker.onmessage = (ev: MessageEvent<FromWorker>) => {
+        this.answered = worker;
+        this.onMessage(ev.data);
+      };
       worker.onerror = (ev) => this.onWorkerError(worker, ev);
       worker.onmessageerror = (ev) => this.onWorkerError(worker, ev);
       worker.postMessage({ type: 'init', fontBase: this.fontBase } satisfies ToWorker);
@@ -103,10 +109,13 @@ export class EngineClient {
    */
   private onWorkerError(worker: Worker, ev: Event): void {
     const unreadable = ev.type === 'messageerror';
-    const loadFailed = !unreadable && (!(typeof ErrorEvent !== 'undefined' && ev instanceof ErrorEvent) || !ev.message);
-    const err = loadFailed ? new EngineError('worker_load', '도면 처리 모듈을 불러오지 못했습니다.') : new EngineError('worker', unreadable ? STOPPED : (ev as ErrorEvent).message);
+    const silent = !unreadable && (!(typeof ErrorEvent !== 'undefined' && ev instanceof ErrorEvent) || !ev.message);
+    // 글 없는 오류: 한 번도 응답하지 않은 워커면 스크립트를 받지 못한 것, 응답한 적이 있으면 돌던 워커가 멈춘 것(메모리 부족 등 — 381차: 전에는 이것도
+    // 「모듈을 불러오지 못했습니다 — 인터넷 연결」로 알렸다). 둘 다 그 워커는 버리고 다음 요청에서 새로 띄운다
+    const loadFailed = silent && this.answered !== worker;
+    const err = loadFailed ? new EngineError('worker_load', '도면 처리 모듈을 불러오지 못했습니다.') : new EngineError('worker', unreadable || silent ? STOPPED : (ev as ErrorEvent).message);
     this.failAll(err);
-    if (loadFailed && this.worker === worker) {
+    if (silent && this.worker === worker) {
       worker.terminate();
       this.worker = undefined;
     }
@@ -189,7 +198,8 @@ export class EngineClient {
         p.resolve({ data: new Uint8Array(m.data), warnings: m.warnings, ms: m.ms } satisfies SaveResult);
         break;
       case 'error':
-        this.fail(m.id, p, new EngineError(m.code, m.message));
+        // 워커가 잡은 메모리 실패(「Array buffer allocation failed」 등)는 영어 원문 대신 이미 있는 안내 글로(381차 — 저장·그리기·비교 열기·외부 참조 열기가 그 글을 보인다)
+        this.fail(m.id, p, m.code === 'internal' && isMemoryFailure(m.message) ? new EngineError('memory', MEMORY_TEXT) : new EngineError(m.code, m.message));
         break;
     }
   }

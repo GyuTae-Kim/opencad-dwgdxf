@@ -29,6 +29,31 @@ const HINTS: Record<string, string> = {
   internal: '원래 프로그램에서 DXF로 다시 저장해 여십시오. 그래도 열리지 않으면 GitHub 이슈로 알려 주십시오.',
 };
 
+/**
+ * 기기 메모리가 모자라거나 엔진 크기 한도를 넘은 실패(381차): V8 「Array buffer allocation failed」, 「out of memory」(Firefox·복제 실패
+ * 「Data cannot be cloned, out of memory.」), 글 길이(Invalid string length)·Map/Set 크기(maximum size exceeded) 넘침.
+ * 음수·쓰레기 길이(「Invalid array length」·「Invalid typed array length: -1」)와 호출 쌓기 넘침(깊은 블록 중첩·자기 참조)은 파일 구조 탓이라 넣지 않는다 —
+ * 전에는 앞 둘을 메모리로 보아 망가진 DXF를 「메모리가 모자라」로 알렸다(DWG 읽기는 이미 손상으로 — io/dwg/index.ts)
+ */
+const MEMORY = /allocation failed|out of memory|invalid string length|maximum size exceeded/i;
+
+/** 메모리 실패의 안내 글(이미 있는 원문 — 사전에 통째로 있어 다섯 언어로 옮겨진다; 열기·명령·저장·내보내기가 같은 글) */
+export const MEMORY_TEXT = HINTS.memory!;
+
+/** 메모리 실패인가(엔진 클라이언트가 code 'memory'로 바꿔 보낸 것 포함) */
+export function isMemoryFailure(e: unknown): boolean {
+  if (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'memory') return true;
+  return MEMORY.test(e instanceof Error ? e.message : typeof e === 'string' ? e : '');
+}
+
+/**
+ * 실패를 알릴 한 줄: 메모리 실패면 안내 글 한 줄(영어 원문 「Array buffer allocation failed」 대신 — 틀 「오류: {0}」 안에 넣으면 번역층이
+ * 잡은 값을 옮기지 않아 다른 언어에서 한국어가 남는다), 아니면 line(오류 글)
+ */
+export function failureLine(e: unknown, line: (message: string) => string): string {
+  return isMemoryFailure(e) ? MEMORY_TEXT : line(e instanceof Error ? e.message : String(e));
+}
+
 /** 오류 코드와 엔진이 보낸 문구로 안내를 만든다 */
 export function openErrorInfo(code: string, detail = ''): OpenErrorInfo {
   if (ENGINE_CODES.has(code)) return { code, message: errorMessage(code as CadErrorCode), hint: HINTS[code]! };
@@ -38,7 +63,7 @@ export function openErrorInfo(code: string, detail = ''): OpenErrorInfo {
   // 여는 동안 페이지가 닫혔다(openmarker.ts — 탭이 메모리 부족으로 꺼졌거나 사용자가 닫았다)
   if (code === 'interrupted') return { code, message: '지난번에 이 도면을 여는 동안 페이지가 닫혔습니다.', hint: HINTS.interrupted! };
   // 메모리 할당 실패(아주 큰 파일)는 엔진 안에서 잡혀 일반 오류로 온다
-  if (code === 'memory' || /allocation failed|out of memory|invalid array length|maximum call stack/i.test(detail)) return { code: 'memory', message: '메모리가 모자라 도면을 열지 못했습니다.', hint: HINTS.memory! };
+  if (code === 'memory' || MEMORY.test(detail)) return { code: 'memory', message: '메모리가 모자라 도면을 열지 못했습니다.', hint: HINTS.memory! };
   return { code: 'internal', message: detail ? `파일을 열지 못했습니다: ${detail}` : '파일을 열지 못했습니다.', hint: HINTS.internal! };
 }
 

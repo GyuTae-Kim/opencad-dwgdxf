@@ -16,7 +16,7 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { collectTextUsage } from '../text/collect';
 import { EngineClient, EngineError, type OpenResult } from './engine';
-import { openErrorInfo, openErrorText, type OpenErrorInfo } from './openerror';
+import { failureLine, openErrorInfo, openErrorText, type OpenErrorInfo } from './openerror';
 import { markOpening } from './openmarker';
 import { LoadPreview } from './loadpreview';
 import { DocState } from './docstate';
@@ -656,7 +656,8 @@ export class App {
       if (e instanceof CancelError) this.cmd.print('*취소*');
       else {
         console.error(e);
-        this.cmd.print(`오류: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        // 메모리 실패는 영어 원문 대신 이미 있는 안내 글 한 줄(381차 — openerror.ts failureLine)
+        this.cmd.print(failureLine(e, (m) => `오류: ${m}`), 'err');
       }
     } finally {
       // 자기 것만 치운다: 이 명령이 끝나기 전에 다른 명령이 이어받았으면(취소 직후 같은 틱의 새 명령, 스크립트,
@@ -1425,7 +1426,13 @@ export class App {
   /** 워커가 읽었거나 받아 둔 문서를 탭으로 연다 */
   addDocument(res: OpenResult, name: string, size: number): DocState {
     const st = new DocState(res.docId, res.doc, name, size, res.readMs);
-    st.addScene(this.view.renderer, res.model, MODEL_SPACE);
+    try {
+      st.addScene(this.view.renderer, res.model, MODEL_SPACE);
+    } catch (e) {
+      // 첫 장면을 올리다 메모리가 모자라면(381차) 탭을 열지 않으니 워커가 만든 그 문서를 닫을 곳이 없다 — 여기서 그 번호로 닫는다(368차 꼴)
+      this.engine.closeDoc(res.docId);
+      throw e;
+    }
     this.edits.attach(st);
     bindCommitHooks(this, st);
     this.docs.push(st);
@@ -1705,7 +1712,7 @@ export class App {
   reportFailure(e: unknown): void {
     if (e instanceof CancelError) return;
     console.error(e);
-    this.cmd.print(`오류: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    this.cmd.print(failureLine(e, (m) => `오류: ${m}`), 'err');
   }
 
   // -------------------------------------------------------------------------

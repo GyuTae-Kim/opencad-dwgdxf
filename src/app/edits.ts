@@ -174,7 +174,13 @@ export class EditManager {
       return;
     }
     if (!app.docs.includes(st)) return;
-    st.addScene(app.view.renderer, msg, key);
+    try {
+      st.addScene(app.view.renderer, msg, key);
+    } catch (e) {
+      // 새 장면을 올리다 메모리가 모자라면(381차) 옛 장면과 덧그림이 그대로 남아 바뀐 것도 보인다 — 잡히지 않은 거부 대신 알린다
+      app.reportFailure(e);
+      return;
+    }
     expandXrefBounds(app, st, key);
     const ed = st.spaceEdits(key);
     const base = st.scenes.get(key)!;

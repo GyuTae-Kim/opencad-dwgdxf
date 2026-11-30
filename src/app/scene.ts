@@ -34,8 +34,14 @@ export class SpaceScene {
     this.gpu = renderer.upload(msg.list);
     this.source = msg.list;
     this.styles = new StyleTable();
-    for (const s of msg.styles) this.styles.intern(s as StyleSpec);
-    this.entities = msg.boxes ? new BoxList(msg.boxes) : BoxList.from(msg.list.entities);
+    try {
+      for (const s of msg.styles) this.styles.intern(s as StyleSpec);
+      this.entities = msg.boxes ? new BoxList(msg.boxes) : BoxList.from(msg.list.entities);
+    } catch (e) {
+      // 올린 뒤 메모리가 모자라 장면을 다 만들지 못하면(381차) 올린 GPU 버퍼를 놓는다 — 아무도 쥐지 않는 버퍼가 남지 않게
+      renderer.dispose(this.gpu);
+      throw e;
+    }
     this.annotative = msg.annotative ?? 0;
     const l: DisplayList = msg.list;
     this.bounds = Number.isFinite(l.minX) && l.minX <= l.maxX ? { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY } : null;
