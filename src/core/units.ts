@@ -120,7 +120,8 @@ export function formatLength(v: number, u: Pick<UnitSettings, 'lunits' | 'luprec
     case 5:
       return fraction(v, prec);
     default:
-      return trimZeros(v.toFixed(prec));
+      // 1e21 이상은 toFixed가 「1e+21」(JS 꼴)이라 과학 꼴 1.0000E+21로(379차 — 깨진 파일의 좌표)
+      return Math.abs(v) >= 1e21 ? formatLength(v, { lunits: 1, luprec: prec }) : trimZeros(v.toFixed(prec));
   }
 }
 

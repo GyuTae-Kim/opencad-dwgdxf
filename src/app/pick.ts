@@ -275,7 +275,9 @@ export class Picker {
     const x1 = Math.floor((x + tol) / this.cell);
     const y0 = Math.floor((y - tol) / this.cell);
     const y1 = Math.floor((y + tol) / this.cell);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
+    // 칸 번호가 2^52를 넘으면(원점에서 먼 아주 작은 도면을 크게 확대 — 379차) gx++·gy++가 늘지 않아 끝나지 않는다: 모든 상자를 본다(NaN도)
+    const far = !(Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)) < 2 ** 52);
+    if (far || (x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
       for (let i = 0; i < this.boxes.length; i++) if (this.near(i, x, y, tol)) out.add(i);
     } else {
       const { gx0, gy0, gw, gh, start, items } = this;

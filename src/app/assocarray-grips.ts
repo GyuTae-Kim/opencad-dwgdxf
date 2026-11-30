@@ -145,7 +145,9 @@ export function gripState(doc: CadDocument, info: ArrayInfo, id: string, q: Pt):
     const ang = Math.atan2(d.y, d.x);
     if (kind === 'radius') return r > 1e-9 ? set({ ...p, radius: r }) : null;
     if (kind === 'rowsp') return Math.abs(r - p.radius) > 1e-9 ? set({ ...p, rowSpacing: r - p.radius }) : null;
-    let rel = ang - p.startAngle;
+    // 시작 각은 2π 나머지부터(379차 — 파일의 아주 큰·무한 시작 각에서 아래 고리가 끝나지 않았다. 한 바퀴 안의 각은 그대로라 고리는 한두 번)
+    const s0 = p.startAngle % (2 * Math.PI);
+    let rel = ang - s0;
     while (rel <= -Math.PI) rel += 2 * Math.PI;
     while (rel > Math.PI) rel -= 2 * Math.PI;
     if (kind === 'angle') {
@@ -153,7 +155,7 @@ export function gripState(doc: CadDocument, info: ArrayInfo, id: string, q: Pt):
       return set(polarWithAngle(p, rel));
     }
     if (kind === 'fill') {
-      let fill = ang - p.startAngle;
+      let fill = ang - s0;
       if (p.fillAngle > 0) while (fill <= 0) fill += 2 * Math.PI;
       else while (fill >= 0) fill -= 2 * Math.PI;
       return Math.abs(fill) > 1e-9 ? set(polarWithFill(p, fill)) : null;

@@ -5,6 +5,7 @@
 import type { CadDocument, Entity, Vec2 } from '../../core/model';
 import { entityPath } from '../geom/path';
 import { flattenPath, pathLength } from '../geom/curve';
+import { turnUp } from '../geom/math';
 import { type FieldPart, objectHandleOf, objectPropertyOf, splitFields } from './code';
 import { formatAngleValue, formatDate, formatFileName, formatNumber, textCase, type NumberFormatContext } from './format';
 
@@ -83,11 +84,7 @@ export function objectProperty(e: Entity, prop: string): { num: number; kind: 'l
       return e.type === 'CIRCLE' || e.type === 'ARC' ? { num: e.radius * 2, kind: 'length' } : null;
     case 'angle':
       if (e.type === 'LINE') return { num: Math.atan2(e.end.y - e.start.y, e.end.x - e.start.x), kind: 'angle' };
-      if (e.type === 'ARC') {
-        let s = e.endAngle - e.startAngle;
-        while (s <= 0) s += Math.PI * 2;
-        return { num: s, kind: 'angle' };
-      }
+      if (e.type === 'ARC') return { num: turnUp(e.endAngle - e.startAngle), kind: 'angle' };
       return null;
     case 'rotation':
       return 'rotation' in e && typeof e.rotation === 'number' ? { num: e.rotation, kind: 'angle' } : null;

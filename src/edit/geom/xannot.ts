@@ -31,6 +31,7 @@ import {
   normAngle,
   rot90,
   sub,
+  turnUp,
 } from './math';
 import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, planeMap } from './ocs';
 import { type EditResult, MSG, type TransformOptions, allocBlockName } from './types';
@@ -103,9 +104,7 @@ export function dimMeasure(d: DimensionEntity): number {
   const p3 = d.defPoint3;
   if (d.subtype === 'ARC_DIMENSION' && d.arc) {
     const r = Math.hypot(d.arc.start.x - d.arc.center.x, d.arc.start.y - d.arc.center.y);
-    let sw = d.arc.endAngle - d.arc.startAngle;
-    while (sw < 0) sw += Math.PI * 2;
-    return r * sw;
+    return r * turnUp(d.arc.endAngle - d.arc.startAngle, true);
   }
   if (k === 0) return Math.abs((p3.x - p2.x) * Math.cos(d.rotation) + (p3.y - p2.y) * Math.sin(d.rotation));
   if (k === 1) return Math.hypot(p3.x - p2.x, p3.y - p2.y);

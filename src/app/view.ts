@@ -499,14 +499,17 @@ export class CadView {
 
   zoomRect(x0: number, y0: number, x1: number, y1: number, remember = true, margin = 0.02): void {
     const m = this.msZoom();
+    // 크기 0인 창(점 하나·길이 0인 선·반지름 0인 원·겹친 점 — 379차): 배율을 한도(1e12)까지 올리지 않고 지금 배율 그대로 가운데만 옮긴다(ZOOM 가운데 꼴).
+    // 전에는 처음 보기·ZOOM 범위가 1 px = 1e-12 단위로 가 원점에서 먼 점이면 커서 좌표가 움직이지 않았다
+    const flat = !(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) > 1e-12 * Math.max(1, Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1)));
     if (m && !m.locked) {
       // MSPACE: 창 가운데가 뷰포트 가운데로, 창이 뷰포트를 채운다(이전에는 화면 가운데에 놓여 뷰포트 밖으로 밀렸다)
-      this.setViewportView(m.vp, m.paper, windowView(m.vp, x0, y0, x1, y1, margin), remember);
+      this.setViewportView(m.vp, m.paper, flat ? { refX: (x0 + x1) / 2, refY: (y0 + y1) / 2, viewHeight: m.vp.viewHeight } : windowView(m.vp, x0, y0, x1, y1, margin), remember);
       return;
     }
     // 모형·배치(타일이면 활성 타일). 잠긴 뷰포트의 MSPACE면 배치 전체를 화면에 맞춘다(setCamera가 종이 카메라로 옮긴다)
     const ar = this.area();
-    const scale = fitScale(x1 - x0, y1 - y0, ar.w, ar.h, margin) ?? 1;
+    const scale = flat ? this.camera().scale : (fitScale(x1 - x0, y1 - y0, ar.w, ar.h, margin) ?? 1);
     this.setCamera({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, scale: clampScale(scale) }, remember);
   }
 
@@ -952,6 +955,8 @@ export class CadView {
       const hi = horiz ? y1 : x1;
       const k0 = Math.ceil((lo - base) / step);
       const k1 = Math.floor((hi - base) / step);
+      // 선 번호가 2^52를 넘으면 k++가 늘지 않아 끝나지 않는다(원점에서 먼 아주 촘촘한 격자를 크게 확대 — 379차): 그 격자는 긋지 않는다
+      if (!(Math.abs(k0) < 2 ** 52 && Math.abs(k1) < 2 ** 52)) return;
       for (let k = k0; k <= k1; k++) {
         if ((k % major === 0) === minor && major > 1) continue;
         const v = base + k * step;
