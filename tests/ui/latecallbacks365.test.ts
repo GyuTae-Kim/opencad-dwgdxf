@@ -192,7 +192,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     ['setTimeout(() => {', '해 없음'],
   ],
   'src/app/mgr-ui.ts': [['setTimeout(() => {', '해 없음']],
-  'src/app/plot.ts': [['setTimeout(() => {', '살아 있음']],
+  // PLOT 인쇄 60초 대체: 388차부터 인쇄 영역을 걷는 길(done — afterprint·다시 인쇄)이 이 시계를 지우고, print() 안에서 이미 걷혔으면 걸지 않는다(전에는 살아 있음 — 머리에서 isConnected)
+  'src/app/plot.ts': [['if (box.isConnected) timer = window.setTimeout(done, 60_000);', '거둠']],
   'src/app/psltscale.ts': [['window.setTimeout(() => {', '살아 있음']],
   'src/app/pwa-app.ts': [['else setTimeout(fn, 1500);', '셈 밖']],
   'src/app/script.ts': [
@@ -273,11 +274,12 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(Object.values(FRAMES).flat()).toHaveLength(12);
   });
 
-  it('거두는 짝: clearTimeout 26·cancelAnimationFrame 2 — 파일마다', () => {
+  it('거두는 짝: clearTimeout 27(388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계)·cancelAnimationFrame 2 — 파일마다', () => {
     expect(count('clearTimeout(')).toEqual({
       'src/app/app.ts': 12,
       'src/app/designcenter.ts': 1,
       'src/app/edits.ts': 3,
+      'src/app/plot.ts': 1,
       'src/app/psltscale.ts': 1,
       'src/app/ui/dom.ts': 1,
       'src/app/ui/shell.ts': 1,
@@ -286,9 +288,10 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
   });
 
-  it('판정 셈(표 1~3 — 61줄): 셈 밖 6·살아 있음 20·거둠 7·해 없음 26·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+  it('판정 셈(표 1~3 — 61줄): 셈 밖 6·살아 있음 19·거둠 8·해 없음 26·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
     // 366차: 둠 다섯 줄 가운데 넷(compare.ts nextFrame — 비교 시작·스냅샷, xcompare 시작, 놓은 자리 넣기 둘)을 살아 있음 보기로 고침(tests/ui/latecallbacks366.test.ts) — 남은 둠은 투명 CAL 답(util2-ui)
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 7, '해 없음': 26, 둠: 1, 고침: 1 });
+    // 388차: plot.ts PLOT 인쇄 60초 대체를 살아 있음 → 거둠(인쇄 영역을 걷는 길이 지운다)
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 19, 거둠: 8, '해 없음': 26, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {
@@ -302,7 +305,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(SRC.get('src/app/psltscale.ts')).toContain('if (!app.docs.includes(st)) return;');
     expect(SRC.get('src/app/edits.ts')).toContain('if (!app.docs.includes(st)) return;');
     expect(SRC.get('src/app/viewlink-app.ts')).toContain('if (app.active !== st) {');
-    expect(SRC.get('src/app/plot.ts')).toContain('if (box.isConnected) done();');
+    // 388차: PLOT 인쇄 영역을 걷는 done이 60초 대체 시계를 지우고(거둠), 이미 걷혔으면 걸지 않는다
+    expect(SRC.get('src/app/plot.ts')).toContain('clearTimeout(timer);');
+    expect(SRC.get('src/app/plot.ts')).toContain('if (box.isConnected) timer = window.setTimeout(done, 60_000);');
     expect(SRC.get('src/app/ui/dom.ts')).toContain('if (openMenu !== m) return;');
     expect(SRC.get('src/app/ui/shell.ts')).toContain('if (this.foldedPop?.pop === pop) this.closeFoldedPop(true);');
     expect(SRC.get('src/app/textedit/editor.ts')).toContain('if (!this.closed && (!a || a === document.body)) this.box.focus({ preventScroll: true });');

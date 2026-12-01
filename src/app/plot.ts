@@ -451,6 +451,9 @@ function formOfSettings(s: PlotSettings, base: PageForm): PageForm {
   };
 }
 
+/** 아직 걷지 않은 앞 PLOT 인쇄 영역을 걷는다(388차 — afterprint를 주지 않는 브라우저의 60초 대체 길 사이 다시 인쇄하면 영역·스타일이 둘 붙어 두 PLOT 쪽이 함께 찍혔다) */
+let clearPrint: (() => void) | null = null;
+
 /** 브라우저 인쇄: 쪽을 SVG 그림으로 인쇄 전용 영역에 놓고 window.print() */
 async function printPages(pages: Page[], paperMm: { w: number; h: number }): Promise<void> {
   const urls: string[] = [];
@@ -461,9 +464,21 @@ async function printPages(pages: Page[], paperMm: { w: number; h: number }): Pro
     for (const u of urls) URL.revokeObjectURL(u);
     throw e;
   }
+  clearPrint?.();
   const box = h('div', { id: 'mgr-print' }, ...urls.map((u) => h('img', { src: u, alt: '' })));
+  // 몸통(html·body)은 화면에서 높이 100%·넘침 숨김이라 그대로면 둘째 쪽부터 잘린다 — 인쇄 동안만 푼다(388차)
   const style = h('style', {}, `#mgr-print{display:none}
-@media print{body>*:not(#mgr-print){display:none!important}#mgr-print{display:block}#mgr-print img{display:block;width:${paperMm.w}mm;height:${paperMm.h}mm;page-break-after:always;break-after:page}@page{size:${paperMm.w}mm ${paperMm.h}mm;margin:0}}`);
+@media print{html,body{height:auto!important;overflow:visible!important}body>*:not(#mgr-print){display:none!important}#mgr-print{display:block}#mgr-print img{display:block;width:${paperMm.w}mm;height:${paperMm.h}mm;page-break-after:always;break-after:page}@page{size:${paperMm.w}mm ${paperMm.h}mm;margin:0}}`);
+  let timer = 0;
+  const done = () => {
+    window.removeEventListener('afterprint', done);
+    clearTimeout(timer);
+    if (clearPrint === done) clearPrint = null;
+    box.remove();
+    style.remove();
+    for (const u of urls) URL.revokeObjectURL(u);
+  };
+  clearPrint = done;
   document.head.append(style);
   document.body.append(box);
   // 못 읽은 쪽(error)도 기다림을 끝낸다 — 그 쪽은 빈 채 인쇄 창으로(370차 — 전에는 load만 기다려 PLOT이 끝나지 않았다)
@@ -477,17 +492,10 @@ async function printPages(pages: Page[], paperMm: { w: number; h: number }): Pro
           }),
     ),
   );
-  const done = () => {
-    box.remove();
-    style.remove();
-    for (const u of urls) URL.revokeObjectURL(u);
-  };
   window.addEventListener('afterprint', done, { once: true });
   window.print();
-  // afterprint를 주지 않는 브라우저
-  setTimeout(() => {
-    if (box.isConnected) done();
-  }, 60_000);
+  // afterprint를 주지 않는 브라우저(걷으면 done이 이 시계·듣개도 지운다 — 388차). 인쇄 창이 print() 안에서 닫혀 이미 걷혔으면 걸지 않는다
+  if (box.isConnected) timer = window.setTimeout(done, 60_000);
 }
 
 async function runPlot(app: App, ctx: CommandContext): Promise<void> {

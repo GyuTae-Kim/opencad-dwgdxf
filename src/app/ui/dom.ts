@@ -372,18 +372,24 @@ function placeMenu(m: HTMLElement, x: number, y: number): void {
   m.style.top = `${pos.top + oy}px`;
 }
 
+/**
+ * 인쇄 중인가(388차): 인쇄 미리보기가 쪽을 짜는 동안 창 폭을 쪽 폭으로 바꿔 보내는 resize에 화면 자리(끌어 둔 떠 있는 팔레트·열린 메뉴)를
+ * 쪽 폭으로 잘라 두면 인쇄 뒤에도 그대로 남는다(창 안으로 들이기는 되돌리지 않는다). 인쇄 매체 동안의 resize는 건너뛴다
+ */
+export const printing = (): boolean => typeof matchMedia === 'function' && matchMedia('print').matches;
+
 let menuFitWatched = false;
 /**
  * 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 다시 둔다(375차 — 화면 크기 바뀜 견딤: 전에는 연 때의 자리에 남아, 넓은 창 오른쪽 아래에 연 메뉴가
  * 휴대폰을 세로로 돌리거나 창을 줄이거나 소프트 키보드가 올라오면 창 밖·자판 밑에 남았다). 지금 자리(부르는 쪽이 옮긴 자리 — 상태 막대 「⋯」 메뉴는
  * 단추 위)에서 넘친 만큼만 들인다. 듣개는 처음 메뉴를 열 때 창 resize·visualViewport resize·scroll에 하나씩(앱 한 번 — 메뉴마다 달지 않아
- * 쌓이지 않고, 열린 메뉴가 없으면 아무것도 하지 않는다)
+ * 쌓이지 않고, 열린 메뉴가 없으면 아무것도 하지 않는다). 인쇄 중(388차)에는 옮기지 않는다
  */
 function watchMenuFit(): void {
   if (menuFitWatched) return;
   menuFitWatched = true;
   const refit = () => {
-    if (openMenu) placeMenu(openMenu, parseFloat(openMenu.style.left) || 0, parseFloat(openMenu.style.top) || 0);
+    if (openMenu && !printing()) placeMenu(openMenu, parseFloat(openMenu.style.left) || 0, parseFloat(openMenu.style.top) || 0);
   };
   window.addEventListener('resize', refit);
   window.visualViewport?.addEventListener('resize', refit);

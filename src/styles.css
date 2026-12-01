@@ -2645,6 +2645,56 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   }
 }
 
+/* 브라우저 인쇄(388차 — 파일 → 인쇄·휴대폰 공유 → 인쇄. Ctrl+P는 AutoCAD처럼 PLOT 상자를 연다): 인쇄 규칙이 없어 화면이 그대로 찍혔다.
+   가) 도면 위에 뜬 판(명령행·팔레트 — 인쇄 폭은 760px 미만이라 도면을 덮는 아래쪽 시트·진행 막·측정 띠·도면 칸 안 판·덧그림 캔버스의 커서·그립·고르기·동적 입력)과
+       body에 붙는 판(알림·메뉴·대화 상자·리본 펼침·디자인센터·블록 팔레트·글 편집기 — PLOT 인쇄 영역 #mgr-print는 뺀다)·겹친 리본이 도면을 가렸다 → 숨긴다.
+       화면 행(제목·리본·탭·상태 막대)은 도면을 가리지 않아 그대로(도면만 찍을지는 모양 결정).
+   나) 브라우저는 바탕을 기본으로 찍지 않아 어두운 테마의 밝은 글이 흰 종이에 묻혔다 → 글 변수는 밝은 테마 값, 밝은 글을 박은 칸은 있는 토큰으로,
+       바탕을 찍도록 고른 인쇄에서도 어두운 바탕 위 어두운 글이 되지 않게 #app 안 바탕을 지운다(흰 종이). 도면 캔버스 그림(바탕·선 색)은 그대로.
+   다) 인쇄 상자 비가 화면과 달라도 도면 그림이 늘어나지 않게 한다. 몸통 높이(100%)는 그대로 — 풀면 작업 영역 행·캔버스가 0이 된다.
+   PLOT 인쇄(plot.ts printPages)는 제 덩이로 body 바로 밑 #mgr-print만 남기고 몸통 높이·넘침을 푼다 — 이 덩이는 그것과 겹치지 않는다.
+   덮는 규칙보다 뒤, 강제 색 덩이(styles.css 끝 — 385차) 바로 앞 한 덩이(tests/ui/print388) */
+@media print {
+  :root {
+    --text: #1d2530;
+    --text-dim: #4f5b69;
+    --text-faint: #5f6a78;
+    --accent: #1d6bcc;
+    --danger: #c62828;
+    color-scheme: light;
+  }
+  #app * {
+    background: none !important;
+  }
+  body > :not(#app):not(#mgr-print),
+  .cmdline,
+  .palette,
+  .busy,
+  .mview-card,
+  .drawing > :not(canvas),
+  .drawing > .overlay,
+  .ribbon-overlay > .ribbon {
+    display: none !important;
+  }
+  .drawing canvas {
+    object-fit: contain;
+  }
+  .app-button,
+  .btn.primary,
+  .rbtn-lg.on,
+  .rbtn-sm.on,
+  .viewer-guide a {
+    color: var(--bg-active);
+  }
+  .layouttab.blockedit-close,
+  :root .icon-btn.as-warn {
+    color: var(--danger);
+  }
+  :root .filetab.active {
+    color: var(--text);
+  }
+}
+
 /* 강제 색 모드(Windows 대비 테마 — 385차, WCAG 1.4.11·4.1.2·2.4.7·1.4.1): 브라우저가 글·바탕·테두리·윤곽 색을 시스템 색으로 되돌리고 그림자·그라데이션을 지워,
    바탕·글·테두리 색·그림자로만 나타낸 켬·고름(상태 막대·리본·탭·자동 완성·고른 줄 — .ts 창 CSS 포함)과 흐림이 보통 칸과 같아지고, outline을 지우고 테두리 색으로만
    그린 초점이 사라지며, 인라인 색 견본·미리보기 캔버스 바탕·진척 채움·손잡이가 빈다. 시스템 색만 쓴다. .ts 창 CSS는 이 파일 뒤에 붙고 밝은 테마 규칙이 더 구체적이라
