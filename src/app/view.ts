@@ -179,7 +179,24 @@ export class CadView {
       this.requestRender();
     });
     this.resize();
+    this.watchDpr();
     this.bindInput();
+  }
+
+  /**
+   * 화면 배율만 바뀌어도(창을 배율이 다른 모니터로 옮김·브라우저 확대 — 391차) 그리기 버퍼를 맞춘다. ResizeObserver는 CSS 크기만 보아 창 크기가 그대로면
+   * 오지 않아, 버퍼가 옛 배율로 남아 흐리거나(1 → 2) 쓸데없이 크게(2 → 1) 그렸다. 지금 배율의 resolution 질의가 바뀌면 한 번 맞추고 새 배율로 다시 건다
+   */
+  private watchDpr(): void {
+    if (typeof matchMedia !== 'function') return;
+    matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)?.addEventListener?.(
+      'change',
+      () => {
+        this.resize();
+        this.watchDpr();
+      },
+      { once: true },
+    );
   }
 
   /** 문맥 복구 뒤 장면을 다시 올리는 함수(앱이 넣는다) */
@@ -1509,6 +1526,8 @@ export class CadView {
       if (!this.state) return;
       const p = this.local(ev);
       if (ev.pointerType === 'touch') {
+        // 마우스·펜으로 누르고 있는 동안 닿은 손가락(손바닥 — 391차)은 무시한다: 전에는 그 누름을 손가락 것으로 덮어 마우스를 떼도 끌기 끝이 오지 않았다
+        if (this.pointerHeld()) return;
         this.touches.set(ev.pointerId, p);
         el.setPointerCapture(ev.pointerId);
         if (this.touches.size === 2) {
@@ -1523,6 +1542,8 @@ export class CadView {
         }
         return;
       }
+      // 손가락 누름(조준·끌어 화면 이동·확대) 중 마우스·펜을 누르면 손가락 누름을 버리고 마우스·펜으로(391차 — 손바닥을 댄 채 펜을 쓴다)
+      if (this.touches.size) this.dropTouches();
       // 타일 뷰포트: 다른 타일을 누르면 그 타일을 활성으로만(왼쪽 클릭은 고르기 없이 끝)
       const ti = this.tileAt(p);
       const tl = this.tiled();
@@ -1568,6 +1589,8 @@ export class CadView {
       if (!this.state) return;
       const p = this.local(ev);
       if (ev.pointerType === 'touch') {
+        // 마우스·펜 누름 중 무시한 손가락(391차)
+        if (!this.touches.has(ev.pointerId) && this.pointerHeld()) return;
         if (this.touches.has(ev.pointerId)) this.touches.set(ev.pointerId, p);
         // 정밀 조준: 화면을 옮기지 않고 손가락 위 십자선을 옮긴다
         if (this.aim && this.aim.id === ev.pointerId) {
@@ -1589,6 +1612,9 @@ export class CadView {
           }
         }
       }
+      // 손가락 누름 중 마우스·펜 움직임은 손가락의 화면 이동·조준을 건드리지 않는다(391차 — 전에는 손가락으로 옮기던 화면이 마우스 자리로 튀고
+      // 조준 십자선이 마우스로 옮겨 갔다)
+      if (ev.pointerType !== 'touch' && this.touches.size) return;
       if (this.panning) {
         const c = this.panning.cam;
         this.setCamera({ cx: c.cx - (p.x - this.panning.x) / c.scale, cy: c.cy + (p.y - this.panning.y) / c.scale, scale: c.scale }, false);
@@ -1616,6 +1642,8 @@ export class CadView {
     const up = (ev: PointerEvent, cancel: boolean) => {
       const p = this.local(ev);
       if (ev.pointerType === 'touch') {
+        // 무시하거나 버린 손가락을 떼는 것은 아무것도 아니다(391차 — 전에는 마우스 누름을 지우고 그 자리 누르기를 보냈다)
+        if (!this.touches.has(ev.pointerId)) return;
         clearTimeout(this.aimTimer);
         if (this.aim && this.aim.id === ev.pointerId) {
           this.finishAim(p, ev, cancel);
@@ -1754,6 +1782,23 @@ export class CadView {
     this.overlay.aim = false;
     this.overlay.cursor = null;
     this.requestOverlay();
+  }
+
+  /** 마우스·펜이 누름(왼쪽 누름·가운데·Alt·스페이스 끌어 화면 이동)을 쥐고 있는지 — 손가락이 쥔 동안은 touches가 있다(391차) */
+  private pointerHeld(): boolean {
+    return !this.touches.size && !!(this.leftDown || this.panning);
+  }
+
+  /** 손가락 누름을 모두 버린다(마우스·펜을 누른 때 — 391차): 조준·확대·끌어 화면 이동을 끝내고, 그 손가락의 뒤 사건은 무시된다 */
+  private dropTouches(): void {
+    this.cancelAim();
+    this.touches.clear();
+    this.pinch = null;
+    this.leftDown = null;
+    if (this.panning) {
+      this.panning = null;
+      this.events?.viewChanged();
+    }
   }
 
   /** 둘째 손가락이 닿으면 조준을 그만둔다(누르기로 치지 않고, 두 손가락 확대·이동으로) */

@@ -19,7 +19,7 @@ import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
 import { type MenuItem, dialog, focusables, formatBytes, h, iconSpan, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast } from './dom';
 import { icon } from './icons';
-import { MobileView, isCoarse, readMobileMode, startInViewMode } from './mobileview';
+import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
 import { openErrorInfo, type OpenErrorInfo } from '../openerror';
 import { colorTheme, setColorTheme, THEME_EVENT } from '../theme';
@@ -51,6 +51,9 @@ interface Panel {
 export function ribbonTip(tip: string, known: boolean): string {
   return known ? tip : `${tip} — 준비 중`;
 }
+
+/** 파일 고르기가 거르는 확장자(마우스 기기만 — 손가락 기기는 거르지 않는다) */
+const FILE_ACCEPT = '.dxf,.dwg,.scr,.lsp,.mnl,.DXF,.DWG,.SCR,.LSP,.MNL';
 
 const RIBBON: { tab: string; panels: Panel[] }[] = [
   {
@@ -949,7 +952,12 @@ export class Shell implements UiHooks {
     // Keep the same useful guide for static crawlers and the running start screen.
     this.guide = root.querySelector<HTMLElement>('#viewer-guide');
     // 손가락 기기(휴대폰)는 확장자만 적은 accept를 시스템 형식으로 못 바꾸면 .dwg·.dxf를 흐리게 막는다(iOS) — 거르지 않고 연 뒤 알린다
-    this.fileInput = h('input', { type: 'file', accept: isCoarse() ? undefined : '.dxf,.dwg,.scr,.lsp,.mnl,.DXF,.DWG,.SCR,.LSP,.MNL', multiple: true, hidden: true });
+    this.fileInput = h('input', { type: 'file', accept: isCoarse() ? undefined : FILE_ACCEPT, multiple: true, hidden: true });
+    // 쓰는 동안 손가락 기기가 되거나 그만두면(391차 — 2-in-1 키보드 떼기·마우스 꽂기) accept도 따라간다: 처음 한 번 정한 값이 남지 않게
+    onCoarseChange(() => {
+      if (isCoarse()) this.fileInput.removeAttribute('accept');
+      else this.fileInput.accept = FILE_ACCEPT;
+    });
     this.title = h('div', { class: 'titlebar' });
     this.ribbonTabs = h('div', { class: 'ribbon-tabs', role: 'tablist' });
     this.ribbon = h('div', { class: 'ribbon', id: 'ribbon-panel', role: 'tabpanel' });
