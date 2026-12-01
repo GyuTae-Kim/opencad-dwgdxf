@@ -126,7 +126,6 @@ function toksOf(compound: string): Set<string> {
   for (const m of c.matchAll(/\[([^\]]+)\]/g)) t.add(`[${m[1]!.replace(/["'\s]/g, '')}]`);
   return t;
 }
-const pseudosOf = (compound: string) => [...compound.matchAll(PSEUDO)].map((m) => m[0]);
 const subset = (a: Set<string>, b: Set<string>) => [...a].every((x) => b.has(x));
 /** b의 겹들이 a의 겹들에 차례대로 들어가는가(조상 겹 — 더 일반적인 쪽 b) */
 function ancestorsCover(b: Set<string>[], a: Set<string>[]): boolean {
