@@ -52,6 +52,13 @@ export interface CommandLineWatcher {
 /** 물음 글 id 번호(명령행이 둘이어도 겹치지 않게) */
 let promptSerial = 0;
 
+/**
+ * 1초 안에 화면 낭독기가 읽는 기록 줄 수(399차). 기록 칸(role=log)은 새 줄을 모두 차례로 읽어, LIST·DBLIST처럼 한 번에 수백 줄을 찍으면 그 줄을 다
+ * 읽느라 다른 말을 덮었다. 넘는 줄은 그 줄만 aria-live="off" — 기록(보이는 줄·스크롤·복사)은 그대로이고 읽기만 앞 줄까지. 한꺼번에 찍은 줄의 끝 줄
+ * (요약 — 「길이 합계(n개)」·「객체 n개.」)은 찍기가 끝난 뒤 한 번 읽힌다(창마다 한 번 — 400줄 넘게 찍으면 앞 줄은 기록에서 빠지므로)
+ */
+const LOG_BURST = 10;
+
 export class CommandLine {
   readonly el: HTMLDivElement;
   private readonly hist: HTMLDivElement;
@@ -206,6 +213,10 @@ export class CommandLine {
 
   private promptText = '';
   private promptShown = '';
+  /** 읽히는 줄을 세는 1초 창의 시작 시각과 그 창에 찍은 줄 수, 그 창의 끝 줄 읽기를 걸었는지(399차 — LOG_BURST) */
+  private burstAt = -Infinity;
+  private burstLines = 0;
+  private burstTail = false;
 
   /**
    * 기록에 한 줄. measure는 지켜보는 쪽에만 넘기고 기록 글은 그대로다.
@@ -218,6 +229,23 @@ export class CommandLine {
     const div = document.createElement('div');
     if (cls) div.className = cls;
     div.textContent = text;
+    // 붙이기 전에 정한다(399차 — LOG_BURST). 단조 시계(378차 — 시계 뜀에 창이 멈추지 않게)
+    const now = performance.now();
+    if (now - this.burstAt >= 1000) [this.burstAt, this.burstLines, this.burstTail] = [now, 0, false];
+    if (++this.burstLines > LOG_BURST) {
+      div.setAttribute('aria-live', 'off');
+      // 찍기(같은 일 차례의 고리)가 끝나면 끝 줄을 새 마디(같은 글)로 바꿔 한 번 읽힌다 — 기록 글·줄 수는 그대로
+      if (!this.burstTail) {
+        this.burstTail = true;
+        queueMicrotask(() => {
+          const last = this.hist.lastElementChild;
+          if (last?.getAttribute('aria-live') !== 'off') return;
+          const fresh = last.cloneNode(true) as Element;
+          fresh.removeAttribute('aria-live');
+          last.replaceWith(fresh);
+        });
+      }
+    }
     this.hist.append(div);
     while (this.hist.childElementCount > 400) this.hist.firstElementChild?.remove();
     this.hist.scrollTop = this.hist.scrollHeight;

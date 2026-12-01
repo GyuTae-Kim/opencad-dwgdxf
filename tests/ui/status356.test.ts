@@ -155,8 +155,9 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
     return out;
   };
 
-  it('알림 영역 칸 — aria-live 셋(알림 줄·휴대폰 보기 카드·명령행 기록)', () => {
-    expect(count(/'aria-live'/g)).toEqual({ 'src/app/commandline.ts': 1, 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 1 });
+  it('알림 영역 칸 — aria-live 셋(알림 줄·휴대폰 보기 카드를 감싼 칸·명령행 기록)과 기록 줄의 aria-live off(399차 — 한 번에 읽는 줄 수)', () => {
+    // commandline 넷: 기록 칸 polite 하나 + 줄의 off 넣기·보기·빼기(399차 — 1초에 읽는 줄 수 LOG_BURST, 끝 줄은 새 마디로 한 번)
+    expect(count(/'aria-live'/g)).toEqual({ 'src/app/commandline.ts': 4, 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 1 });
   });
 
   it('role status·alert·log 칸 — 표의 #1~#7(대화 상자 안 오류·상태 글은 셈 밖이되 새로 생기면 표에)', () => {
@@ -169,7 +170,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/dimstyle.ts': 1,
       'src/app/fieldcmds.ts': 1,
       'src/app/filecmds-layout.ts': 1,
-      'src/app/layerfilter-ui.ts': 4,
+      // 399차: 도면층 수 상태 줄의 role=status는 팔레트의 늘 있는 칸으로(ui/palettes.ts) — 상태 줄은 다시 그릴 때마다 새로 만들어 글이 든 채 붙었다
+      'src/app/layerfilter-ui.ts': 3,
       'src/app/mgr-ui.ts': 1,
       'src/app/mlinecmds.ts': 1,
       'src/app/polar-addlist.ts': 1,
@@ -179,7 +181,9 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/textedit/styledlg.ts': 1,
       'src/app/ui/dom.ts': 2,
       'src/app/ui/mobileview.ts': 1,
-      'src/app/ui/shell.ts': 1,
+      'src/app/ui/palettes.ts': 1,
+      // 시작 화면 열기 실패 안내 상자: 만들 때 alert, 보일 때 같은 틱 기록이 읽히면 role을 빼고 아니면 다시 alert(399차)
+      'src/app/ui/shell.ts': 2,
     });
     // 알림 줄의 오류 알림(조용한 알림이 아니면 role=alert)
     expect(count(/\brole: kind === 'error'/g)).toEqual({ 'src/app/ui/dom.ts': 1 });
