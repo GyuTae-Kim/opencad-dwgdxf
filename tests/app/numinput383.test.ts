@@ -480,8 +480,8 @@ describe('실제 앱 — 명령행 물음', () => {
 });
 
 describe('실제 앱 — 대화 상자·SETVAR', () => {
-  it('대화 상자 숫자 칸(form): 빈 칸·16진·쉼표 소수·넘침·유니코드 빼기·피트-인치·전각은 「값: 숫자를 입력하십시오.」와 aria-invalid, 상자는 남는다; 소수·지수·앞뒤 빈칸·부호는 그 값', async () => {
-    for (const bad of ['', '0x10', '1,5', '1e400', `${ch(0x2212)}5`, "5'6", ch(0xff15), 'Infinity']) {
+  it('대화 상자 숫자 칸(form): 빈 칸·16진·쉼표 소수(한국어 화면)·넘침·유니코드 빼기·피트-인치는 「값: 숫자를 입력하십시오.」와 aria-invalid, 상자는 남는다; 소수·지수·앞뒤 빈칸·부호·전각(403차 — 명령행 377차와 같게 반각으로)은 그 값', async () => {
+    for (const bad of ['', '0x10', '1,5', '1e400', `${ch(0x2212)}5`, "5'6", 'Infinity']) {
       const p = form('시험', [{ key: 'a', label: '값', type: 'number', value: 1 }]);
       const inp = document.querySelector<HTMLInputElement>('.dialog-back input')!;
       inp.value = bad;
@@ -497,6 +497,7 @@ describe('실제 앱 — 대화 상자·SETVAR', () => {
       ['-.5', -0.5],
       ['+5', 5],
       ['0', 0],
+      [ch(0xff15), 5],
     ] as const) {
       const p = form('시험', [{ key: 'a', label: '값', type: 'number', value: 1 }]);
       document.querySelector<HTMLInputElement>('.dialog-back input')!.value = good;

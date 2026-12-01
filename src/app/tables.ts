@@ -6,7 +6,7 @@ import { tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
 import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
 import type { App, CommandContext } from './app';
-import { dialog, form, h } from './ui/dom';
+import { dialog, form, h, parseDecimal } from './ui/dom';
 import { textStyleDialog } from './textedit/styledlg';
 import { compareVar } from '../edit/compare/settings';
 import { VIEWTOOL_VARS } from '../edit/viewtools/vars';
@@ -93,8 +93,9 @@ export function registerTableCommands(app: App): void {
                   const def = STANDARD_LINETYPES.find((d) => d.name === c.name)!;
                   ops.push({ kind: 'linetype', key: tableKey(c.name), before: null, after: makeLinetype(def, st.session.newHandle(), metric) });
                 }
-                const ltsV = Number(lts.value);
-                const celV = Number(celts.value);
+                // 숫자 칸 읽기 parseDecimal(403차 — Number는 Infinity·1e309를 0보다 큰 전역 축척으로 받았다; 못 읽으면 전처럼 그대로 둔다)
+                const ltsV = parseDecimal(lts.value);
+                const celV = parseDecimal(celts.value);
                 ops.push(
                   ...setHeaderOps(st.doc, {
                     $CELTYPE: sel.value,

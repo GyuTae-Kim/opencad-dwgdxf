@@ -730,6 +730,20 @@ export function formatBytes(n: number): string {
   return `${decimalText(n / 1024 / 1024, 1)} MB`;
 }
 
+/**
+ * 대화 상자 숫자 칸의 글 → 수(못 읽으면 NaN) — 숫자 칸이 함께 쓰는 읽기. 부호·소수·지수 꼴만(383차 — dashcmds-ask parseReal과 같은 규칙, 공용 조각이라
+ * 그 모듈을 가져오지 않고 같은 정규식; Number는 빈 칸을 0으로·0x10을 16으로 읽었다), 유한한 값만(1e309·Infinity는 NaN — 403차: 「0보다 큰가」만 보던
+ * 칸이 무한 높이·축척·여백을 받았다). 403차: 전각 숫자·기호(입력기 전각 모드 １２．５·－３ — 명령행 halfwidthNumber와 같은 NFKC)는 반각으로,
+ * 화면 언어의 소수점이 쉼표(독일어 — decimalText)면 쉼표 하나인 소수 1,5를 1.5로 읽는다(그 밖 언어의 1,5와 천 단위 1.234,5는 헷갈려 NaN).
+ * 명령행은 이 길을 쓰지 않는다(쉼표는 언어와 상관없이 좌표 나눔)
+ */
+export function parseDecimal(text: string): number {
+  let t = text.trim().normalize('NFKC');
+  if (decimalText(0.5, 1) === '0,5' && /^[-+]?\d*,\d+$/.test(t)) t = t.replace(',', '.');
+  const v = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
+  return Number.isFinite(v) ? v : NaN;
+}
+
 /** 버튼을 고르게 하는 질문 상자(닫으면 null) */
 export function ask<T extends string>(title: string, text: string, buttons: { label: string; value: T; primary?: boolean }[]): Promise<T | null> {
   return new Promise((resolve) => {
@@ -822,12 +836,8 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         }
         const el = inputs.get(f.key)!;
         if (f.type === 'check') out[f.key] = (el as HTMLInputElement).checked;
-        // 숫자 칸은 부호·소수·지수 꼴만 수로(383차 — dashcmds-ask parseReal과 같은 규칙, 공용 조각이라 그 모듈을 가져오지 않고 같은 정규식). 전에는 Number가
-        // 빈 칸을 0으로·0x10을 16으로 읽어 조용히 적용했다 — 못 읽으면 NaN이라 아래 확인이 「{칸}: 숫자를 입력하십시오.」와 aria-invalid로 알리고 상자를 남긴다
-        else if (f.type === 'number') {
-          const t = el.value.trim();
-          out[f.key] = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
-        }
+        // 숫자 칸은 parseDecimal(383·403차). 못 읽으면 NaN이라 아래 확인이 「{칸}: 숫자를 입력하십시오.」와 aria-invalid로 알리고 상자를 남긴다
+        else if (f.type === 'number') out[f.key] = parseDecimal(el.value);
         else out[f.key] = el.value;
       }
       return out;

@@ -1226,6 +1226,12 @@ export class App {
       return;
     }
     if (r.kind === 'point') {
+      // 넘치는 수(1e309·400자리·Infinity — Number가 ±Infinity)는 수를 먼저 받는 물음을 지나지 않는다(403차 — 「0보다 큰가」만 보던 TRACE 폭·EXOFFSET 거리 등이
+      // 무한 값을 썼다). 글도 받는 물음(freeText — 부른 쪽의 allowText)은 글 그대로 넘기고 읽는 쪽이 거른다(이름 글일 수 있다). 기록 줄에 그 글을 적지 않고 같은 물음을 다시 묻는다
+      if (r.preferNumber && !r.freeText && Math.abs(Number(t)) === Infinity) {
+        this.cmd.print('숫자 값이 필요합니다.', 'err');
+        return;
+      }
       if (r.preferNumber && /^-?[\d.]+(?:e-?\d+)?$/i.test(t)) {
         this.cmd.print(`${this.promptOf(r)} ${ft(t)}`);
         remember(this.recentInputs, t);

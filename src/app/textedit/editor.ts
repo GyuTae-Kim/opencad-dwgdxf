@@ -18,7 +18,7 @@ import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
 import { shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
-import { closeOnBack, form, h, showMenu, type MenuItem } from '../ui/dom';
+import { closeOnBack, form, h, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
 import { type RenderCtx, ZWSP, fmtCss, fmtOfNode, getSel, readDoc, renderDoc, setSel } from './dom';
 import { installEditorStyle } from './style';
@@ -1415,7 +1415,8 @@ export class TextEditor {
       const hi = h('input', { title: '문자 높이', 'aria-label': '문자 높이', inputmode: 'decimal' }) as HTMLInputElement;
       hi.value = M.num(this.props.height);
       const applyH = () => {
-        const v = Number(hi.value.trim());
+        // 숫자 칸 읽기 parseDecimal(403차 — Number는 Infinity·1e309를 0보다 큰 높이로 받았다)
+        const v = parseDecimal(hi.value);
         if (v > 0) this.setHeight(v);
         else hi.value = M.num(this.props.height);
       };
