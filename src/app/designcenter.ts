@@ -23,7 +23,7 @@ import { ensureLtStyle, guardKeys } from './layertools-ui';
 import { layerSwatch } from './laywalk';
 import { Ghost } from './modify';
 import type { Affine } from './modify';
-import { form, h, printing, showMenu, tabKeyTarget, visibleInterval } from './ui/dom';
+import { closeOnBack, form, h, printing, showMenu, tabKeyTarget, visibleInterval } from './ui/dom';
 import { icon } from './ui/icons';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -131,6 +131,8 @@ class DesignCenter {
   private stopPoll: () => void = () => {};
   private thumbJob = 0;
   private readonly unlisten: () => void;
+  /** 뒤로 단추 감시자를 거두는 것(398차) */
+  private readonly offBack: () => void;
 
   constructor(private readonly app: App) {
     ensureStyle();
@@ -195,6 +197,8 @@ class DesignCenter {
     watchResize();
     this.unlisten = onLoadedDrawingsChange(() => this.refresh());
     document.body.append(this.el);
+    // 뒤로 단추(398차)는 창의 Esc와 같게 닫는다
+    this.offBack = closeOnBack(() => this.close());
     this.setTab(app.docs.length ? 'open' : 'history');
     this.stopPoll = visibleInterval(() => this.poll(), 800);
   }
@@ -236,6 +240,7 @@ class DesignCenter {
   close(): void {
     this.stopPoll();
     this.unlisten();
+    this.offBack();
     this.el.remove();
     if (panel === this) panel = null;
   }

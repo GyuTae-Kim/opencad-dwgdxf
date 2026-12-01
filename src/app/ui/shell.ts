@@ -17,7 +17,7 @@ import { loadLispFile } from '../lisp';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
-import { type MenuItem, dialog, focusables, formatBytes, h, iconSpan, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast } from './dom';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
@@ -1236,8 +1236,10 @@ export class Shell implements UiHooks {
   }
 
   private offRibbon: ((ev: Event) => void) | null = null;
+  /** 겹침 리본의 뒤로 단추 감시자를 거두는 것(398차) */
+  private ribbonBack: (() => void) | null = null;
 
-  /** 리본 펼치기·접기. 겹침 리본은 바깥을 누르면 닫힌다 */
+  /** 리본 펼치기·접기. 겹침 리본은 바깥을 누르면 닫힌다(뒤로 단추도 — 398차, Esc와 같은 접기) */
   private setRibbonOpen(open: boolean): void {
     this.ribbon.classList.toggle('collapsed', !open);
     if (!this.overlayMode) this.wideCollapsed = !open;
@@ -1246,7 +1248,10 @@ export class Shell implements UiHooks {
       window.removeEventListener('keydown', this.offRibbon, true);
       this.offRibbon = null;
     }
+    this.ribbonBack?.();
+    this.ribbonBack = null;
     if (open && this.overlayMode) {
+      this.ribbonBack = closeOnBack(() => this.setRibbonOpen(false));
       this.offRibbon = (ev: Event) => {
         if (ev.type === 'keydown') {
           if ((ev as KeyboardEvent).key === 'Escape' && !document.querySelector('.menu')) this.setRibbonOpen(false);
@@ -1362,7 +1367,7 @@ export class Shell implements UiHooks {
   }
 
   /** 펼친 접힌 패널 팝업(282차): 연 단추·그 패널·바깥 누르기 지켜보기. 닫기는 closeFoldedPop 하나로 모은다 */
-  private foldedPop: { pop: HTMLElement; btn: HTMLButtonElement; panel: Panel; off: (ev: Event) => void } | null = null;
+  private foldedPop: { pop: HTMLElement; btn: HTMLButtonElement; panel: Panel; off: (ev: Event) => void; back: () => void } | null = null;
 
   /**
    * 접힌 패널 팝업 닫기 — 닫는 길(Esc·팝업 안 리본 단추·연 단추 다시 누르기·바깥 누르기·다른 접힌 패널 열기·리본 다시 그리기)이 모두 여기로 온다(282차):
@@ -1377,6 +1382,7 @@ export class Shell implements UiHooks {
     const inside = f.pop.contains(document.activeElement);
     window.removeEventListener('pointerdown', f.off, true);
     window.removeEventListener('click', f.off, true);
+    f.back();
     // 팝업 안 펼침 단추(▾)로 연 메뉴가 열려 있으면 그 메뉴를 닫을 때 이 단추로 돌려준다(283차 — 282차 보고 (1): 연 단추가 팝업과 함께 문서에서 빠져 본문으로 갔다)
     moveMenuOpener(f.pop, f.btn);
     f.pop.remove();
@@ -1450,7 +1456,8 @@ export class Shell implements UiHooks {
       });
       window.addEventListener('pointerdown', off, true);
       window.addEventListener('click', off, true);
-      this.foldedPop = { pop, btn, panel: p, off };
+      // 뒤로 단추(398차)는 팝업의 Esc와 같게 닫는다(초점이 안이면 연 단추로)
+      this.foldedPop = { pop, btn, panel: p, off, back: closeOnBack(() => this.closeFoldedPop(true)) };
       btn.setAttribute('aria-expanded', 'true');
       const first = focusables(pop)[0];
       if (first) first.focus({ preventScroll: true });

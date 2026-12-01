@@ -313,6 +313,53 @@ export function refocusStuck(held: Element | null, from: readonly (Element | nul
   return false;
 }
 
+/** 지금 일 차례의 키가 Esc인가(398차 — 처음 뒤로 감시자를 만들 때 창 앞 단계 듣개 하나가 세우고 다음 일 차례에 내린다) */
+let escNow = false;
+let escWatched = false;
+interface BackWatcher {
+  onclose: (() => void) | null;
+  destroy(): void;
+}
+
+/**
+ * 뒤로 단추·뒤로 몸짓으로 칸 닫기(398차 — 휴대폰 뒤로 가기 견딤): 안드로이드 크롬은 뒤로 단추를 CloseWatcher의 닫기 요청으로 준다 — 받지 않으면
+ * 앞 쪽으로 가 앱을 떠났다(고친 도면이면 387차 떠나기 경고가 묻지만 사용자가 원한 것은 칸 닫기). Esc로 닫는 칸이 열 때 Esc와 같은 닫기를 넘기고,
+ * 칸을 다른 길로 닫을 때 돌려받은 함수를 부른다(destroy). 겹친 칸은 나중에 연 것부터 닫힌다(브라우저 차례). CloseWatcher가 없으면(사파리 등)
+ * 아무것도 하지 않는다 — history(pushState) 꼴은 쓰지 않는다. 데스크톱 크롬은 Esc도 닫기 요청으로 준다: 칸의 Esc 처리가 막은(preventDefault) Esc는
+ * 오지 않고, 막지 않은 Esc(글 칸의 Esc 등)는 같은 일 차례에 온다 — 그때는 닫지 않고 새로 걸어 Esc 동작을 칸마다의 처리 그대로 둔다
+ */
+export function closeOnBack(close: () => void): () => void {
+  const CW = (globalThis as { CloseWatcher?: new () => BackWatcher }).CloseWatcher;
+  if (typeof CW !== 'function') return () => undefined;
+  if (!escWatched) {
+    escWatched = true;
+    window.addEventListener(
+      'keydown',
+      (ev) => {
+        if (ev.key !== 'Escape' || escNow) return;
+        escNow = true;
+        setTimeout(() => (escNow = false));
+      },
+      true,
+    );
+  }
+  let w: BackWatcher | null = null;
+  const arm = (): void => {
+    try {
+      w = new CW();
+      w.onclose = () => (escNow ? arm() : close());
+    } catch {
+      w = null;
+    }
+  };
+  arm();
+  return () => {
+    const x = w;
+    w = null;
+    x?.destroy();
+  };
+}
+
 export interface MenuItem {
   label?: string;
   icon?: string;
@@ -341,6 +388,8 @@ let menuEscOff: (() => void) | null = null;
  * 항목 고르기·Esc·Tab·다른 메뉴 열기로 닫은 메뉴마다 창에 하나씩 남았다(다음 누르기에는 열린 메뉴가 없어 스스로도 떼지 못해 앱이 사는 동안 쌓임)
  */
 let menuOutsideOff: (() => void) | null = null;
+/** 뒤로 단추 감시자를 거두는 것(398차 — closeOnBack, 메뉴가 어떻게 닫히든 함께) */
+let menuBackOff: (() => void) | null = null;
 
 export function closeMenu(restoreFocus = false): void {
   const had = !!openMenu;
@@ -350,6 +399,8 @@ export function closeMenu(restoreFocus = false): void {
   menuEscOff = null;
   menuOutsideOff?.();
   menuOutsideOff = null;
+  menuBackOff?.();
+  menuBackOff = null;
   if (had && restoreFocus && menuOpener?.isConnected) {
     // 연 단추가 붙어 있지만 보이지 않으면(좁은 화면에서 「⋯」 메뉴로 옮겨 숨은 단추 — 그 단추에는 초점을 줄 수 없어 본문으로 빠졌다) 열기 전 초점(그 「⋯」)으로.
     // 그것도 없거나 숨었으면 지금처럼 연 단추
@@ -525,10 +576,13 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
   menuOpener = opener;
   menuFallback = opt.opener && active !== opt.opener ? active : null;
   menuClosed = opt.onClose ?? null;
+  const moved = !opt.hover || !!(active && focusVisible(active));
+  // 뒤로 단추(398차)는 그 메뉴의 Esc와 같게 닫는다 — 초점을 옮긴 메뉴는 연 곳으로 돌려주고, 초점을 두고 뜬 메뉴는 그대로
+  menuBackOff = closeOnBack(() => closeMenu(moved));
   // 메뉴 안 첫 켜진 항목으로. 커서를 올려 연 메뉴는 키보드로 옮긴 초점이 있던 곳에서만 — 누르지 않고 뜨는 메뉴가 치던 자리의 초점을 빼앗지 않게.
   // 켜진 항목이 없으면 메뉴 자체(tabindex -1)에(263차 — 위 키 처리는 메뉴 안의 초점만 받아, 초점이 밖에 남으면 Esc로 닫을 수 없었다. 화살표는 옮길 곳이 없어 그대로).
   // 초점 표시는 대화 상자(tabindex -1 상자)처럼 브라우저 기본 — 앱의 :focus-visible 규칙은 tabindex -1을 빼고, 키보드로 연 메뉴에만 그려진다
-  if (!opt.hover || (active && focusVisible(active))) {
+  if (moved) {
     const first = enabled()[0];
     if (first) first.focus();
     else {
@@ -636,9 +690,12 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     }
   });
   document.body.append(back);
+  // 뒤로 단추(398차)는 Esc와 같게 닫는다(ask·form은 null로 풀림) — 상자가 어떻게 닫히든 아래 관찰자가 거둔다
+  const offBack = closeOnBack(close);
   const obs = new MutationObserver(() => {
     if (back.isConnected) return;
     obs.disconnect();
+    offBack();
     const now = document.activeElement;
     if (opener?.isConnected && (!now || now === document.body || !now.isConnected)) opener.focus({ preventScroll: true });
   });
