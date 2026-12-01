@@ -49,6 +49,10 @@ body {
 button {
   font: inherit;
   color: inherit;
+  /* 단추를 빠르게 두 번 누르거나 톡 해도 화면 확대(iOS 두 번 톡)·글 고르기가 일지 않게(405차) */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #app {

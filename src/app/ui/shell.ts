@@ -19,7 +19,7 @@ import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
-import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, loggedNow, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
@@ -56,6 +56,9 @@ export function ribbonTip(tip: string, known: boolean): string {
 
 /** 파일 고르기가 거르는 확장자(마우스 기기만 — 손가락 기기는 거르지 않는다) */
 const FILE_ACCEPT = '.dxf,.dwg,.scr,.lsp,.mnl,.DXF,.DWG,.SCR,.LSP,.MNL';
+
+/** 누를 때마다 한 걸음인 리본 명령(405차 — 두 번 누르면 두 걸음): 확대·축소·이전 뷰 */
+const STEP_CMDS = new Set(['ZOOMIN', 'ZOOMOUT', 'ZOOMPREVIOUS']);
 
 const RIBBON: { tab: string; panels: Panel[] }[] = [
   {
@@ -1209,8 +1212,8 @@ export class Shell implements UiHooks {
       this.iconBtn('new', '새 도면 (Ctrl+N)', () => void app.run('NEW')),
       this.iconBtn('open', '열기 (Ctrl+O)', () => this.pickFiles()),
       this.iconBtn('save', '저장 (Ctrl+S)', () => void app.run('QSAVE')),
-      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => void app.run('U')),
-      this.iconBtn('redo', '다시 실행 (Ctrl+Y)', () => void app.run('REDO')),
+      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => void app.run('U'), true),
+      this.iconBtn('redo', '다시 실행 (Ctrl+Y)', () => void app.run('REDO'), true),
       this.iconBtn('print', 'PDF로 인쇄 (Ctrl+P)', () => void app.run('PLOT')),
     );
     const titleText = h('div', { class: 'title' }, h('b', {}, 'OpenCAD'), ' DWG·DXF');
@@ -1252,8 +1255,16 @@ export class Shell implements UiHooks {
     this.app.view.requestOverlay();
   }
 
-  private iconBtn(name: string, label: string, run: () => void): HTMLButtonElement {
-    return h('button', { class: 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick: run });
+  /**
+   * 아이콘 단추(빠른 막대·제목 막대·상태 막대). 두 번 누르기(405차 — clickKind): 한 번만 할 일(새 도면·열기·저장·플롯·도움말·전체 화면)은 첫 누름만,
+   * step(누를 때마다 한 걸음 — 되돌리기·다시 실행·상태 막대 켜고 끄기)은 같은 단추의 둘째 누름도 하고 다른 곳에서 넘어온 둘째 누름만 거른다
+   */
+  private iconBtn(name: string, label: string, run: () => void, step = false): HTMLButtonElement {
+    const onclick = (ev: Event) => {
+      const k = clickKind(ev);
+      if (k === 'first' || (step && k === 'same')) run();
+    };
+    return h('button', { class: 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick });
   }
 
   /** 창 크기에 맞춰 배치 클래스를 붙이고, 겹침 리본으로 바뀌거나 돌아올 때 펼침 상태를 맞춘다 */
@@ -1659,7 +1670,11 @@ export class Shell implements UiHooks {
       iconSpan(b.icon),
       large ? h('span', {}, b.label) : b.label,
     );
-    el.addEventListener('click', () => {
+    // 두 번 누르기(405차 — clickKind): 둘째 누름이 이 단추에 처음 닿았으면(앞 누름이 닫은 메뉴·상자 뒤) 하지 않고, 같은 단추의 둘째는 펼침 메뉴(바깥 누르기가 닫은 메뉴를
+    // 다시 엶)·한 걸음씩 확대만 한다 — 명령을 다시 시작해 첫 명령을 취소하고 「명령: …」 줄을 둘 남기지 않게
+    el.addEventListener('click', (ev) => {
+      const k = clickKind(ev);
+      if (k === 'stray' || (k === 'same' && !b.menu && !STEP_CMDS.has(b.cmd ?? ''))) return;
       if (b.menu) {
         const r = el.getBoundingClientRect();
         const go = (cmd: string) => {
@@ -1717,7 +1732,8 @@ export class Shell implements UiHooks {
     // 탭 하나 = 여는 단추 + 닫기 단추(나란한 두 단추라 키보드·화면 읽기 프로그램에서 겹친 컨트롤이 되지 않는다). 지금 탭은 aria-current
     const tab = (label: Node, on: boolean, activate: () => void, title?: string, close?: HTMLButtonElement): HTMLDivElement => {
       const open = h('button', { type: 'button', class: 'filetab-open', title, 'aria-current': on ? 'true' : undefined }, label);
-      open.addEventListener('click', activate);
+      // 닫은 탭 뒤로 당겨진 탭에 닿은 둘째 누름은 그 도면으로 바꾸지 않는다(405차 — clickKind 'stray')
+      open.addEventListener('click', (ev) => clickKind(ev) !== 'stray' && activate());
       this.tabKeys(open, close ? () => close.click() : undefined);
       const t = h('div', { class: `filetab ${on ? 'active' : ''}` }, open, close ?? null);
       // 탭의 빈 곳을 눌러도 연다
@@ -1730,9 +1746,10 @@ export class Shell implements UiHooks {
     for (const d of app.docs) {
       // 닫기 단추 이름은 보이는 탭 글과 같은 저장 이름(다른 이름으로 저장한 도면은 처음 이름 name과 다르다 — 363차)
       const x = h('button', { type: 'button', class: 'icon-btn x', title: '닫기', 'aria-label': `${ft(d.saveName)} 닫기`, html: icon('close2') });
+      // 한 번만(405차 — 두 번 누르면 둘째 누름이 닫은 탭 뒤로 당겨진 다음 탭 ✕에 닿아 그 도면까지 닫았다)
       x.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        app.close(d);
+        if (clickKind(ev) === 'first') app.close(d);
       });
       const dirty = d.session?.dirty;
       const t = tab(h('span', { translate: 'no' }, `${d.saveName}${dirty ? ' *' : ''}`), app.active === d, () => app.activate(d), `${ft(d.saveName)}${d.size ? ` (${formatBytes(d.size)})` : ''}${dirty ? ' · 저장하지 않은 변경 있음' : ''}`, x);
@@ -1742,7 +1759,7 @@ export class Shell implements UiHooks {
       this.fileTabs.append(t);
     }
     const plus = h('button', { type: 'button', class: 'icon-btn', title: '열기', 'aria-label': '파일 열기', html: icon('plus') });
-    plus.addEventListener('click', () => this.pickFiles());
+    plus.addEventListener('click', (ev) => clickKind(ev) === 'first' && this.pickFiles());
     this.fileTabs.append(plus);
     if (focusedAt >= 0) {
       const list = focusables();
@@ -1864,7 +1881,7 @@ export class Shell implements UiHooks {
   private buildStatus(): void {
     const app = this.app;
     const mk = (key: string, ic: string, label: string, run: () => void) => {
-      const b = this.iconBtn(ic, label, run);
+      const b = this.iconBtn(ic, label, run, true);
       this.statusBtns[key] = b;
       return b;
     };
@@ -2058,20 +2075,26 @@ export class Shell implements UiHooks {
     const app = this.app;
     if (!app) return;
     const st = app.active;
-    this.statusBtns.osnap?.classList.toggle('on', app.osnapOn);
-    this.statusBtns.ortho?.classList.toggle('on', app.orthoOn);
-    this.statusBtns.grid?.classList.toggle('on', app.gridOn);
-    this.statusBtns.snap?.classList.toggle('on', app.snapOn);
-    this.statusBtns.polar?.classList.toggle('on', app.polarOn);
-    this.statusBtns.otrack?.classList.toggle('on', app.otrackOn);
-    this.statusBtns.dyn?.classList.toggle('on', app.dynOn);
-    this.statusBtns.lw?.classList.toggle('on', app.view.lwDisplay);
-    this.statusBtns.bg?.classList.toggle('on', app.view.modelBg === 0xffffff);
-    this.statusBtns.iso?.classList.toggle('on', isoState(st).style === 1);
+    // 켜짐은 보이는 표시(on)와 화면 읽기 상태(aria-pressed)를 함께 맞춘다(405차 — 385차에 보고 둔 (1), WCAG 4.1.2: 전에는 on뿐이라 두 번 눌러도 상태가 가지 않았다)
+    const on = (b: HTMLButtonElement | undefined, v: boolean) => {
+      b?.classList.toggle('on', v);
+      b?.setAttribute('aria-pressed', v ? 'true' : 'false');
+    };
+    const s = this.statusBtns;
+    on(s.osnap, app.osnapOn);
+    on(s.ortho, app.orthoOn);
+    on(s.grid, app.gridOn);
+    on(s.snap, app.snapOn);
+    on(s.polar, app.polarOn);
+    on(s.otrack, app.otrackOn);
+    on(s.dyn, app.dynOn);
+    on(s.lw, app.view.lwDisplay);
+    on(s.bg, app.view.modelBg === 0xffffff);
+    on(s.iso, isoState(st).style === 1);
     const vpm = this.statusBtns.vpmax;
     if (vpm) {
       const label = maximizedLabel(app);
-      vpm.classList.toggle('on', !!label);
+      on(vpm, !!label);
       // 배치나 최대화 중일 때만 보인다
       vpm.style.display = st && (label || !st.isModel || st.msVp) ? '' : 'none';
       vpm.title = label ? `${label} · 누르면 복원 (VPMIN), Ctrl+R 다음 뷰포트` : '뷰포트 최대화 (VPMAX)';
@@ -2174,9 +2197,10 @@ export class Shell implements UiHooks {
       h('strong', { class: 'fine-only' }, 'DXF·DWG 파일을 여기에 끌어다 놓으십시오'),
       h('strong', { class: 'coarse-only' }, 'DXF·DWG 도면을 골라 여십시오'),
       h('span', { class: 'fine-only' }, '또는'),
-      h('button', { class: 'btn primary', onclick: (ev: Event) => (ev.stopPropagation(), this.pickFiles()) }, iconSpan('open'), '파일 열기'),
+      h('button', { class: 'btn primary', onclick: (ev: Event) => (ev.stopPropagation(), clickKind(ev) === 'first' && this.pickFiles()) }, iconSpan('open'), '파일 열기'),
     );
-    drop.addEventListener('click', () => this.pickFiles());
+    // 고르기 창·새 도면은 두 번 눌러도 한 번(405차 — clickKind; 새 도면은 엔진을 기다리는 동안 둘째 누름이 도면 하나를 더 만들었다)
+    drop.addEventListener('click', (ev) => clickKind(ev) === 'first' && this.pickFiles());
     drop.addEventListener('keydown', (ev) => {
       // 누르고 있는 Enter는 처음 누름만 고르기 창을 연다(384차)
       if ((ev as KeyboardEvent).key === 'Enter' && !(ev as KeyboardEvent).repeat) this.pickFiles();
@@ -2185,8 +2209,8 @@ export class Shell implements UiHooks {
     const newDrawing = h(
       'div',
       { class: 'start-new' },
-      h('button', { class: 'btn primary', onclick: () => void this.app.run('NEW', 'metric') }, iconSpan('new'), '새 도면 (mm)'),
-      h('button', { class: 'btn', title: 'acad 서식(영국식, 인치)', onclick: () => void this.app.run('NEW', 'imperial') }, '인치'),
+      h('button', { class: 'btn primary', onclick: (ev: Event) => void (clickKind(ev) === 'first' && this.app.run('NEW', 'metric')) }, iconSpan('new'), '새 도면 (mm)'),
+      h('button', { class: 'btn', title: 'acad 서식(영국식, 인치)', onclick: (ev: Event) => void (clickKind(ev) === 'first' && this.app.run('NEW', 'imperial')) }, '인치'),
     );
     this.start.append(
       h(
@@ -2285,9 +2309,11 @@ export class Shell implements UiHooks {
       ...list.map((r) => {
         // 파일 이름과 날짜(지금 화면 언어로 적는다 — datetext.ts)는 번역하지 않는다
         const open = h('button', { type: 'button', class: 'recent-open' }, h('span', { class: 'recent-name', translate: 'no' }, r.name), h('small', { translate: 'no' }, `${formatBytes(r.size)} · ${recentTimeLabel(r.time, now)}`));
-        open.addEventListener('click', () => void this.openRecent(r.id));
+        open.addEventListener('click', (ev) => void (clickKind(ev) !== 'stray' && this.openRecent(r.id)));
         const del = h('button', { type: 'button', class: 'icon-btn recent-del', title: '목록에서 지우기', 'aria-label': `최근 문서에서 지우기: ${ft(r.name)}`, html: icon('close2') });
-        del.addEventListener('click', () => {
+        del.addEventListener('click', (ev) => {
+          // 한 번만(405차 — 두 번 누르면 둘째 누름이 지운 줄 뒤로 당겨진 다음 줄 ✕에 닿아 그 줄까지 지웠다)
+          if (clickKind(ev) !== 'first') return;
           // 지운 줄의 다음 줄(없으면 앞 줄)로 키보드 초점을 옮긴다
           const row = del.closest('li');
           const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('.recent-open');

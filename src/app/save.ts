@@ -58,6 +58,8 @@ export const SAVE_TYPES: { value: string; label: string; format: SaveFormat; ver
 const TEMPLATE_TYPE = { value: 'dwt-AC1032', label: 'AutoCAD 도면 템플릿 (*.dwt)', format: 'dwg' as SaveFormat, version: 'AC1032' };
 
 const targets = new WeakMap<DocState, SaveTarget>();
+/** 도면마다 돌고 있는 QSAVE(405차 — 저장하는 동안 또 누르면 함께 기다린다) */
+const quickSaving = new WeakMap<DocState, Promise<void>>();
 
 /** 저장한 뒤 알림(REVERT가 마지막으로 저장한 내용을 기억한다) */
 export const savedListeners = new Set<(st: DocState, data: Blob, name: string) => void>();
@@ -234,9 +236,22 @@ export function registerSaveCommands(app: App): void {
     name: 'QSAVE',
     title: '저장',
     async run(ctx) {
-      // FIELDEVAL 저장 비트: 저장하기 전에 필드를 다시 계산한다(fieldcmds는 app.ts와 순환하므로 동적으로)
-      (await import('./fieldcmds')).updateFieldsOn(app, 'save', { fileName: app.active!.saveName });
-      await quickSave(app, ctx, app.active!);
+      const st = app.active!;
+      // 이 도면을 저장하는 중이면(큰 도면에서 반응이 없어 다시 누름 — 405차) 새로 쓰지 않고 그 저장을 함께 기다린다: 전에는 새 QSAVE가 앞 명령을 끝냈어도
+      // 앞 저장은 신호를 보지 않고 이어 가 엔진 저장·내려받기(파일 쓰기)가 둘이었다. 실패는 앞 저장이 알린다
+      const busy = quickSaving.get(st);
+      if (busy) return void (await busy.catch(() => undefined));
+      const job = (async () => {
+        // FIELDEVAL 저장 비트: 저장하기 전에 필드를 다시 계산한다(fieldcmds는 app.ts와 순환하므로 동적으로)
+        (await import('./fieldcmds')).updateFieldsOn(app, 'save', { fileName: st.saveName });
+        await quickSave(app, ctx, st);
+      })();
+      quickSaving.set(st, job);
+      try {
+        await job;
+      } finally {
+        if (quickSaving.get(st) === job) quickSaving.delete(st);
+      }
     },
   });
   app.register({

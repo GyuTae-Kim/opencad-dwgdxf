@@ -165,7 +165,8 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
     const dom = SRC.get('src/app/ui/dom.ts')!;
     const down = dom.slice(dom.indexOf("back.addEventListener('pointerdown'"));
     expect(down.slice(0, down.indexOf('});'))).not.toMatch(/close\(\)|remove\(\)/);
-    expect(dom).toMatch(/back\.addEventListener\('click', \(ev\) => \{\n\s*if \(downOnBack && ev\.target === back\) close\(\);/);
+    // 405차: 상자를 연 단추를 두 번 누른 둘째 누름(clickKind 'stray')은 막에 닿아도 닫지 않는다 — 막에서 누르고 막에서 뗀 click만 닫는 것은 그대로
+    expect(dom).toMatch(/back\.addEventListener\('click', \(ev\) => \{\n\s*if \(downOnBack && ev\.target === back && clickKind\(ev, back\) !== 'stray'\) close\(\);/);
   });
 
   it('①·③ 근거 줄 — 빠지면 표를 다시 본다', () => {
