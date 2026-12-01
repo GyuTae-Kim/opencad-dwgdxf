@@ -2266,13 +2266,16 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 .vb-btn.on .vb-lbl {
   color: var(--text);
 }
-/* 보기 모드 ↔ 편집 화면 단추(제목 막대): 손가락 기기에서만 */
+/* 보기 모드 ↔ 편집 화면 단추(제목 막대): 들어가는 눈 단추는 손가락 기기에서만. 나가는 연필 단추는 보기 모드면 늘 —
+   쓰는 동안 키보드·마우스를 붙여 손가락 기기가 아니게 되어도 보기 모드에서 나갈 길이 남게(391차) */
 .mode-btn {
   display: none;
 }
+#app.view-mode .mode-btn.view-only {
+  display: inline-flex;
+}
 @media (pointer: coarse) {
-  #app:not(.view-mode) .mode-btn.edit-only,
-  #app.view-mode .mode-btn.view-only {
+  #app:not(.view-mode) .mode-btn.edit-only {
     display: inline-flex;
   }
 }

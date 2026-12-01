@@ -104,6 +104,14 @@ export function isCoarse(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 }
 
+/**
+ * 손가락 기기인지가 바뀌면 fn(391차): 노트북 겸 태블릿은 쓰는 동안 바뀐다(키보드를 떼면 태블릿 모드, 마우스를 꽂거나 빼면 `(pointer: coarse)`가 바뀐다).
+ * CSS 덩이(@media (pointer: coarse))는 스스로 따라가므로 코드가 처음 한 번 정한 값만 이 알림으로 다시 맞춘다
+ */
+export function onCoarseChange(fn: () => void): void {
+  if (typeof matchMedia === 'function') matchMedia('(pointer: coarse)')?.addEventListener?.('change', fn);
+}
+
 /** 처음 보기 모드로 열지: 손가락 기기만. 고른 적이 있으면 그대로, 아니면 겹침 리본 배치(휴대폰 크기)일 때 */
 export function startInViewMode(stored: MobileMode | null, coarse: boolean, width: number, height: number): boolean {
   if (!coarse) return false;

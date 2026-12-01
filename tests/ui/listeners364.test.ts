@@ -461,7 +461,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(count('new ResizeObserver')).toEqual({ 'src/app/ui/shell.ts': 1, 'src/app/view.ts': 1 });
   });
 
-  it('setInterval 6·clearInterval 5(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 2(읽기만 — 388차 인쇄 중인가)·AbortController 5', () => {
+  it('setInterval 6·clearInterval 5(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 4(읽기 둘 — 388차 인쇄 중인가·손가락 기기인가, 391차 change 듣기 둘 — 앱 한 번)·AbortController 5', () => {
     expect(count('setInterval(')).toEqual({
       'src/app/autosave.ts': 1,
       'src/app/blkcmds-palette.ts': 1,
@@ -477,7 +477,9 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/refedit.ts': 1,
       'src/app/xcompare.ts': 1,
     });
-    expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 1 });
+    // 391차: 손가락 기기 바뀜 change 듣기(mobileview.ts onCoarseChange — Shell 생성자, 앱 한 번)·화면 배율 바뀜 change 듣기(view.ts watchDpr — once로 바뀔 때마다
+    // 새 배율 질의에 하나만, CadView 생성자 — 앱 한 번)
+    expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 2, 'src/app/view.ts': 1 });
     expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3 });
   });
 
