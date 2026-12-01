@@ -2,7 +2,8 @@
  * 불러온 플롯 스타일 표(CTB·STB). 펜 표만 이 브라우저(localStorage)에 보관한다.
  */
 import { type CtbTable, readCtb } from '../render/ctb';
-import { h } from './ui/dom';
+import { h, toast } from './ui/dom';
+import { NOT_KEPT } from './prefstore';
 
 const KEY = 'opencad.ctb';
 const tables = new Map<string, CtbTable>();
@@ -39,7 +40,8 @@ function persist(): void {
   try {
     localStorage.setItem(KEY, JSON.stringify([...all.values()]));
   } catch {
-    /* 무시 */
+    // 저장소가 가득 참·막힘(400차 — 전에는 알림 없이 다음에 열면 없었다): 알리고 이 세션에서는 쓴다(tables)
+    toast(NOT_KEPT, 'warn');
   }
 }
 

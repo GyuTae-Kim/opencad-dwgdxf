@@ -7,6 +7,12 @@
  */
 const unsaved = new Map<string, string | null>();
 
+/**
+ * 사용자가 넣거나 고쳐 이 브라우저에 남는다고 믿는 것(별칭·SHX 글꼴·펜 표)을 남기지 못했을 때(400차 — 저장 실패 견딤; 전에는 별칭은 늘 「저장했습니다」,
+ * 글꼴·펜 표는 알림 없이 다음에 열면 없었다). 이 세션에서는 그대로 쓴다. 자동 저장은 autosave.ts AUTOSAVE_FAILED
+ */
+export const NOT_KEPT = '이 브라우저에 보관하지 못했습니다(저장소가 가득 찼거나 막혔습니다). 이 세션에서만 씁니다.';
+
 export function prefGet(key: string): string | null {
   if (unsaved.has(key)) return unsaved.get(key) ?? null;
   try {

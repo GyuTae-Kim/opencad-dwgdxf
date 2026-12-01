@@ -5970,6 +5970,7 @@
   "이 브라우저": "This browser",
   "이 브라우저는 WebGL2를 지원하지 않습니다.": "This browser does not support WebGL2.",
   "이 브라우저는 WebGL2를 지원하지 않아 3D 보기를 열 수 없습니다": "Cannot open the 3D view because this browser does not support WebGL2.",
+  "이 브라우저에 보관하지 못했습니다(저장소가 가득 찼거나 막혔습니다). 이 세션에서만 씁니다.": "Could not keep this in this browser (its storage is full or blocked). It applies to this session only.",
   "이 브라우저에서 연 도면이 여기에 표시됩니다.": "Drawings opened in this browser will appear here.",
   "이 브라우저에서는 OpenCAD를 실행할 수 없습니다": "OpenCAD cannot be run in this browser.",
   "이 브라우저에서는 시스템 클립보드를 읽을 수 없습니다.": "The system clipboard cannot be read in this browser.",
