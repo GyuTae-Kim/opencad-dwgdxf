@@ -1086,14 +1086,16 @@ export class Shell implements UiHooks {
         toast('휴대폰 보기 모드에서는 스크립트·AutoLISP 파일을 실행하지 않습니다. 편집 화면(제목 막대의 연필 단추)에서 여십시오.', 'warn');
         continue;
       }
-      // 스크립트 파일은 도면으로 열지 않고 명령행에 차례로 넣는다
-      if (/\.scr$/i.test(f.name)) {
-        await runScriptFile(this.app, f);
-        continue;
-      }
-      // AutoLISP 파일은 읽어 평가한다(APPLOAD와 같다)
-      if (/\.(lsp|mnl)$/i.test(f.name)) {
-        await loadLispFile(this.app, f);
+      // 스크립트 파일은 도면으로 열지 않고 명령행에 차례로 넣고, AutoLISP 파일은 읽어 평가한다(APPLOAD와 같다).
+      // 읽지 못하면(파일을 옮김·지움 — 397차) 도면을 못 읽은 때와 같은 글로 알리고 다음 파일로: 전에는 거절이 이 함수 밖(부르는 넷 모두 void)으로 버려져
+      // 아무 글 없이 끝나고 함께 놓은 남은 파일도 열지 않았다
+      const script = /\.scr$/i.test(f.name);
+      if (script || /\.(lsp|mnl)$/i.test(f.name)) {
+        try {
+          await (script ? runScriptFile(this.app, f) : loadLispFile(this.app, f));
+        } catch {
+          this.app.reportOpenError(f.name, openErrorInfo('read'));
+        }
         continue;
       }
       // 크기로 막지 않고 기기가 잡을 수 있는 만큼 연다. 아주 큰 파일은 미리 알린다(휴대폰은 메모리가 모자라면 탭째 닫힐 수 있다).

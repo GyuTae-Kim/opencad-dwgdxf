@@ -70,7 +70,15 @@ export function pickCtbFiles(): Promise<CtbTable[]> {
       const out: CtbTable[] = [];
       for (const f of [...(input.files ?? [])]) {
         if (f.size > 4 * 1024 * 1024) continue;
-        const t = await readCtb(new Uint8Array(await f.arrayBuffer()), f.name);
+        // 읽지 못한 파일(옮김·지움 — 397차)은 건너뛴다: 전에는 거절이 `void done()`으로 버려져 이 약속이 끝나지 않아 부른 쪽(플롯 「플롯 스타일 불러오기」·
+        // CONVERTPSTYLES)이 아무 글 없이 멈추고 명령이 진행 중으로 남았다 — 이제 부른 쪽이 「…을(를) 읽지 못했습니다」로 알린다
+        let bytes: Uint8Array;
+        try {
+          bytes = new Uint8Array(await f.arrayBuffer());
+        } catch {
+          continue;
+        }
+        const t = await readCtb(bytes, f.name);
         if (t) {
           tables.set(t.name.toLowerCase(), t);
           added.set(t.name.toLowerCase(), t);
