@@ -73,7 +73,16 @@ function pointInRing(x: number, y: number, c: readonly number[]): boolean {
 }
 /** 94차까지의 판정에 쓰는 식(src와 같은 식을 따로 적는다): 상자로 거를 수 있는 좌표, 점과 변의 여유, 신발끈 넓이 */
 const safeV = (v: number): boolean => v === 0 || (Math.abs(v) >= 1e-100 && Math.abs(v) <= 1e100);
-const goodLoop = (c: readonly number[]): boolean => c.length >= 6 && c.length % 2 === 0 && c.every(safeV);
+/**
+ * 고리마다 한 번만 본다(388차 — 기준 식이 고리 쌍마다 두 고리를 처음부터 다시 훑어 시험 시간의 큰 몫이었다. 답은 같다: 고리 배열은 만든 뒤
+ * 기준 식에 넘긴 다음에는 바꾸지 않는다 — NaN을 넣는 시험도 넘기기 전에 넣는다)
+ */
+const goodSeen = new WeakMap<readonly number[], boolean>();
+const goodLoop = (c: readonly number[]): boolean => {
+  let g = goodSeen.get(c);
+  if (g === undefined) goodSeen.set(c, (g = c.length >= 6 && c.length % 2 === 0 && c.every(safeV)));
+  return g;
+};
 function nearEdgeRef(x: number, y: number, ax: number, ay: number, bx: number, by: number): boolean {
   const tol = 1e-9 * (Math.abs(ax) + Math.abs(ay) + Math.abs(bx) + Math.abs(by));
   const [dx, dy, px, py] = [bx - ax, by - ay, x - ax, y - ay];
@@ -120,8 +129,17 @@ function containsRef(loops: readonly number[][], k: number, i: number): boolean 
   }
   return pointInRing(x, y, o);
 }
+/** 같은 고리 묶음의 기준 삼각형은 한 번만 짓는다(388차 — 한 시험이 같은 묶음을 두 번 견준다. 묶음·결과는 바꾸지 않는다) */
+const beforeSeen = new WeakMap<number[][], number[]>();
 /** 61차 식(94차 맞닿은 쌍 포함): 고리마다 모든 고리에 포함을 묻고, 바깥 고리마다 earcut 한 번 */
 function before(loops: number[][]): number[] {
+  const seen = beforeSeen.get(loops);
+  if (seen) return seen;
+  const out = beforeOnce(loops);
+  beforeSeen.set(loops, out);
+  return out;
+}
+function beforeOnce(loops: number[][]): number[] {
   const depth = loops.map((_, i) => loops.filter((_o, k) => k !== i && containsRef(loops, k, i)).length);
   const out: number[] = [];
   for (let i = 0; i < loops.length; i++) {
@@ -297,17 +315,63 @@ const hexHoles = (rows: number, cols: number): number[][] => {
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) holes.push(circle(16, 4.5, i * 10 + (j % 2) * 5, (j * 10 * Math.sqrt(3)) / 2));
   return [[-10, -10, cols * 10 + 10, -10, cols * 10 + 10, rows * 9 + 10, -10, rows * 9 + 10], ...holes];
 };
+/** 삼각형 i(평면 배열의 첫 칸)가 점 (x, y)를 안쪽에 두는가 */
+const covers = (t: number[], i: number, x: number, y: number): boolean => {
+  const [ax, ay, bx, by, cx, cy] = [t[i]!, t[i + 1]!, t[i + 2]!, t[i + 3]!, t[i + 4]!, t[i + 5]!];
+  if (x < Math.min(ax, bx, cx) || x > Math.max(ax, bx, cx) || y < Math.min(ay, by, cy) || y > Math.max(ay, by, cy)) return false;
+  const d1 = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  const d2 = (cx - bx) * (y - by) - (cy - by) * (x - bx);
+  const d3 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+  return (d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0);
+};
+interface CoverGrid {
+  x0: number;
+  y0: number;
+  cw: number;
+  ch: number;
+  n: number;
+  cells: number[][];
+}
+/**
+ * 삼각형 묶음의 칸 격자(388차 — 한 묶음에 점 표본 수백 개를 물으며 점마다 삼각형을 모두 훑던 몫이 시험 시간의 큰 몫이었다).
+ * 삼각형은 상자가 걸치는 칸마다 든다. 점을 덮는 삼각형은 상자가 그 점을 품고, 칸 번호(내림·끝 칸에 묶음)는 좌표를 따라 줄지 않으니
+ * 그 점의 칸에 반드시 든다 — 답(덮는 삼각형 수)은 모두 훑은 것과 같다. 좌표가 유한하지 않으면 격자 없이 모두 훑는다. 묶음은 만든 뒤 바꾸지 않는다
+ */
+const coverGrids = new WeakMap<number[], CoverGrid | null>();
+function coverGrid(t: number[]): CoverGrid | null {
+  if (coverGrids.has(t)) return coverGrids.get(t)!;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 1 < t.length; i += 2) {
+    x0 = Math.min(x0, t[i]!);
+    x1 = Math.max(x1, t[i]!);
+    y0 = Math.min(y0, t[i + 1]!);
+    y1 = Math.max(y1, t[i + 1]!);
+  }
+  let g: CoverGrid | null = null;
+  if ([x0, y0, x1, y1].every(Number.isFinite) && t.length % 6 === 0) {
+    const n = Math.max(1, Math.ceil(Math.sqrt(t.length / 6)));
+    g = { x0, y0, cw: x1 > x0 ? (x1 - x0) / n : 1, ch: y1 > y0 ? (y1 - y0) / n : 1, n, cells: Array.from({ length: n * n }, () => []) };
+    for (let i = 0; i < t.length; i += 6) {
+      const xs = [t[i]!, t[i + 2]!, t[i + 4]!];
+      const ys = [t[i + 1]!, t[i + 3]!, t[i + 5]!];
+      const [ca, cb] = [cellOf(g, Math.min(...xs), 'x'), cellOf(g, Math.max(...xs), 'x')];
+      const [ra, rb] = [cellOf(g, Math.min(...ys), 'y'), cellOf(g, Math.max(...ys), 'y')];
+      for (let r = ra; r <= rb; r++) for (let c = ca; c <= cb; c++) g.cells[r * n + c]!.push(i);
+    }
+  }
+  coverGrids.set(t, g);
+  return g;
+}
+const cellOf = (g: CoverGrid, v: number, axis: 'x' | 'y'): number => Math.min(g.n - 1, Math.max(0, Math.floor(axis === 'x' ? (v - g.x0) / g.cw : (v - g.y0) / g.ch)));
 /** 점 (x, y)를 안쪽에 두는 삼각형 수 */
 const cover = (t: number[], x: number, y: number): number => {
   let n = 0;
-  for (let i = 0; i < t.length; i += 6) {
-    const [ax, ay, bx, by, cx, cy] = [t[i]!, t[i + 1]!, t[i + 2]!, t[i + 3]!, t[i + 4]!, t[i + 5]!];
-    if (x < Math.min(ax, bx, cx) || x > Math.max(ax, bx, cx) || y < Math.min(ay, by, cy) || y > Math.max(ay, by, cy)) continue;
-    const d1 = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-    const d2 = (cx - bx) * (y - by) - (cy - by) * (x - bx);
-    const d3 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
-    if ((d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0)) n++;
-  }
+  const g = coverGrid(t);
+  if (g) {
+    const [c, r] = [cellOf(g, x, 'x'), cellOf(g, y, 'y')];
+    // NaN 점은 칸이 없다 — 모두 훑어도 덮는 삼각형이 없다(비교가 모두 거짓)
+    for (const i of Number.isNaN(c) || Number.isNaN(r) ? [] : g.cells[r * g.n + c]!) if (covers(t, i, x, y)) n++;
+  } else for (let i = 0; i < t.length; i += 6) if (covers(t, i, x, y)) n++;
   return n;
 };
 const evenOdd = (loops: readonly number[][], x: number, y: number): boolean => loops.reduce((a, l) => a + (pointInRing(x, y, l) ? 1 : 0), 0) % 2 === 1;

@@ -116,7 +116,10 @@ describe('형식의 상한', () => {
   const longCopy = (zeros: number): Uint8Array => new Uint8Array([0x01, 1, 2, 3, 4, 0x20, ...new Array<number>(zeros).fill(0), 0xff, 0, 0, 0x11]);
   const unpackedLength = (src: Uint8Array): number => {
     const out = decompressR18(src, 0, src.length, 16 * MiB);
-    return out.findLastIndex((b) => b !== 0) + 1;
+    // 끝에서부터 0이 아닌 첫 바이트(388차 — findLastIndex가 16MiB 버퍼의 바이트마다 부르는 몫이 이 파일 시험 시간에서 컸다. 답은 같다)
+    let i = out.length - 1;
+    while (i >= 0 && out[i] === 0) i--;
+    return i + 1;
   };
 
   it('R2004 압축은 어떤 길이에서도 읽은 바이트의 255배를 풀지 못하고 그 값에 다가간다', () => {
