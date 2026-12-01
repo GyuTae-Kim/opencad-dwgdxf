@@ -21,21 +21,27 @@ jobs:
     # 넷이 함께 돌아도 작업은 5+4+4+8 = 21로 한도를 하나 넘을 뿐(줄 서기)이고, 무게표는 여덟 실행(350~356차·CI 20차 PR)의 파일별 최댓값(638 → 639 열쇠)
     # CI 22차: 361~370차가 시험 파일 14개를 더하며(639 → 653) 옛 표로는 조각 시험 합이 81~105초로 기울어(가장 긴 작업 102초) 무게표를 여덟 실행(363~370차 PR)의 파일별 최댓값으로 새로.
     # 한 실행씩 빼고 견준 조각 최대 합 평균 105.2 → 94.6초(이상 88.8). 여섯 대는 78.7초였지만 작업이 9개라 네 앱 PR이 함께 돌면 4+4+5+9 = 22로 한도(20)를 둘 넘어 두지 않았다
+    # 394차: 여섯 대로. 가장 늦은 작업이 늘 시험 조각(#447~#449 97·97·98초 — 휴대폰 검사 88~91초가 바로 뒤)이고, 네 앱 실행 104번·작업 237개를 잰 값(NC 268차)으로
+    # 작업이 줄 선 기다림은 가운데 3초·가장 길게 4초, 계정 동시 작업은 가장 많아야 10/20이었다(네 앱 PR이 같은 순간에 서야 한도를 넘는다 — 잰 동안 0번).
+    # 순서기는 조각 수(--shard의 n)를 따라 무게표 그대로 여섯으로 나눈다. 조각 시간 차이는 러너 빠르기가 정해(393차 — 같은 변환이 한 실행 안에서 1.8배)
+    # 조각마다 러너 CPU 한 줄을 남겨 그 흔들림을 잴 수 있게 한다
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
-    name: test (${{ matrix.shard }}/5)
+        shard: [1, 2, 3, 4, 5, 6]
+    name: test (${{ matrix.shard }}/6)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
+      - name: Runner CPU
+        run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
       - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.shard }}/5
+      - run: npx vitest run --shard=${{ matrix.shard }}/6
   validate-mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -45,6 +51,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # 394차: 조각과 같이 러너 CPU 한 줄(휴대폰 검사 시간 흔들림 재기)
+      - name: Runner CPU
+        run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
       - run: npm ci
       # 휴대폰 로딩 비교에 쓰는 한글 글꼴(apt)과 lighthouse(npm)는 빌드·기준 빌드와 함께 뒤에서 설치한다(CI 20차: playwright-cli는 browser-check 작업이 받는다)
       # (CI 1차 — 전에는 기준 빌드가 끝난 뒤 차례로 설치해 약 15~25초를 더 기다렸다). 비교 바로 앞 단계에서 끝을 기다리고 실패면 멈춘다
