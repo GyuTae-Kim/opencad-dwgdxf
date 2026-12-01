@@ -25,7 +25,7 @@ import { beforeCompare, closeCompare } from './compare';
 import { linkXrefFiles, refHooks, xrefFileKey, xrefOfDoc } from './refs';
 import { type Box, type ChangeSet, type CompareOptions, type CompareSettings, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from '../edit/compare';
 import { type Affine, type XrefDiff, diffXrefVersions, fadeStyles, placeBox, placedDiffBoxes, placementMatrix, xcompareSummary, xrefBlockKeys, xrefChanged, xrefInserts } from '../edit/viewtools/xcompare';
-import { h, toast } from './ui/dom';
+import { h, toast, visibleInterval } from './ui/dom';
 import { packLw } from '../core/lwpoly';
 import { ft } from './filetext';
 
@@ -80,7 +80,8 @@ export class XCompareSession {
   private gen = -1;
   private genSeen = -1;
   private genAt = 0;
-  private timer = 0;
+  /** 250 ms 따라가기 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
+  private stopTick: () => void = () => {};
   private fadeCache = new WeakMap<Float32Array, { key: string; out: Float32Array }>();
   private prevOverride: View['modelStyleOverride'] = null;
   private prevExtras: View['modelExtras'] = null;
@@ -309,14 +310,14 @@ export class XCompareSession {
     v.modelExtras = this.extras;
     v.xrefPlacements = this.placementsHook;
     v.onRestore = this.restore;
-    this.timer = window.setInterval(() => this.tick(), 250);
+    this.stopTick = visibleInterval(() => this.tick(), 250);
     v.requestRender();
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.timer);
+    this.stopTick();
     const v = this.app.view;
     if (v.modelStyleOverride === this.override) v.modelStyleOverride = this.prevOverride;
     if (v.modelExtras === this.extras) v.modelExtras = this.prevExtras;

@@ -131,7 +131,8 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
 /**
  * 단추 없는 알림을 ms 뒤 닫는다(355차 — WCAG 2.2.1 시간 조절). 전에는 포인터를 올려 읽는 중에도 시간이 되면 닫혔다(경고 가운데 명령행 기록에도 남지 않는
  * 글 — 클립보드·전체 화면·자동 저장본 안내 등). 포인터가 알림 위에 있거나 초점이 알림 안에 든 동안은 시간을 멈추고, 둘 다 떠나면 남은 시간이 아니라
- * ms를 처음부터 다시 준다(다시 읽을 만큼). 같은 글 알림이 새로 떠 옛 것이 빠지면(271차) 옛 것의 시간은 빠진 요소만 지운다
+ * ms를 처음부터 다시 준다(다시 읽을 만큼). 탭이 숨은 동안도 멈추고 보이면 ms를 처음부터 준다(394차 — 전에는 숨은 동안 뜬 오류·경고가 사용자가 돌아오기 전에
+ * 닫혔다; 앱의 숨김 듣개가 setTabHidden으로 다시 건다). 같은 글 알림이 새로 떠 옛 것이 빠지면(271차) 옛 것의 시간은 빠진 요소만 지운다
  */
 function closeAfter(t: HTMLElement, ms: number): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,8 +140,9 @@ function closeAfter(t: HTMLElement, ms: number): void {
   let inside = false;
   const arm = () => {
     clearTimeout(timer);
-    timer = over || inside ? undefined : setTimeout(() => t.remove(), ms);
+    timer = over || inside || tabIsHidden() ? undefined : setTimeout(() => t.remove(), ms);
   };
+  toastClocks.set(t, arm);
   t.addEventListener('pointerenter', () => {
     over = true;
     arm();
@@ -160,6 +162,44 @@ function closeAfter(t: HTMLElement, ms: number): void {
     arm();
   });
   arm();
+}
+
+// ---------------------------------------------------------------------------
+// 탭 숨김(394차): 숨은 탭(백그라운드 탭·화면 꺼짐·앱 바꾸기)에서는 폴링이 깨어나지 않고 시간으로 닫는 알림은 시계를 멈춘다.
+// 숨김 듣개는 앱에 하나(app.ts — visibilitychange)이고 setTabHidden으로 알린다
+// ---------------------------------------------------------------------------
+
+/** 탭이 숨었는가(문서가 없는 곳 — 노드 시험 — 은 보임) */
+const tabIsHidden = (): boolean => !!globalThis.document?.hidden;
+/** 시간으로 닫는 알림마다 시계를 다시 거는 함수(빠진 알림은 알림 줄에 없어 함께 잊힌다) */
+const toastClocks = new WeakMap<Element, () => void>();
+type Poll = { fn: () => void; ms: number; id: number };
+/** 보이는 동안만 도는 시계들 */
+const polls = new Set<Poll>();
+/** 시계 하나를 다시 건다(stop이면 멈춘 채로) */
+function rearm(p: Poll, stop: boolean): void {
+  clearInterval(p.id);
+  p.id = stop ? 0 : window.setInterval(p.fn, p.ms);
+}
+
+/**
+ * fn을 ms마다 부르되 탭이 숨은 동안은 멈추고 보이면 다시 건다(394차 — 참조 편집·참조 비교·도면 비교 250 ms, 디자인센터·블록 팔레트 800 ms 폴링이
+ * 숨은 탭에서도 1초마다 깨어 도면 세대·블록 이름을 셌다). 끄는 함수를 돌려준다
+ */
+export function visibleInterval(fn: () => void, ms: number): () => void {
+  const p: Poll = { fn, ms, id: 0 };
+  rearm(p, tabIsHidden());
+  polls.add(p);
+  return () => {
+    rearm(p, true);
+    polls.delete(p);
+  };
+}
+
+/** 앱의 숨김 듣개가 부른다: 숨으면 폴링·알림 시계를 멈추고, 보이면 폴링을 다시 걸고 떠 있는 알림에 ms를 처음부터 준다 */
+export function setTabHidden(hidden: boolean): void {
+  for (const p of polls) rearm(p, hidden);
+  for (const t of Array.from(toastWrap?.children ?? [])) toastClocks.get(t)?.();
 }
 
 /** 초점 사건 듣개를 한 번만 단다(알림을 처음 띄울 때) */

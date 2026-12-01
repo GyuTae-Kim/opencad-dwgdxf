@@ -26,7 +26,7 @@ import { OverlayScene, SpaceScene } from './scene';
 import { expandXrefBounds, xrefOfDoc } from './refs';
 import { download } from './export';
 import { SAVE_TYPES } from './save';
-import { ask, toast } from './ui/dom';
+import { ask, toast, visibleInterval } from './ui/dom';
 import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from './refedit-ui';
 import { rememberFile } from './sessionfiles';
 import { ft } from './filetext';
@@ -250,7 +250,8 @@ class RefEditSession {
 
 const sessions = new Map<DocState, RefEditSession>();
 let bar: RefEditBar | null = null;
-let timer = 0;
+/** 세션을 따라가는 250 ms 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
+let stopTick: (() => void) | null = null;
 let hooked = false;
 
 export function refEditSession(st: DocState | null): RefEditSession | null {
@@ -440,8 +441,8 @@ function tick(app: App): void {
     }
   }
   if (!sessions.size) {
-    clearInterval(timer);
-    timer = 0;
+    stopTick?.();
+    stopTick = null;
   }
   refreshBar(app);
 }
@@ -522,7 +523,7 @@ async function openSession(app: App, ctx: CommandContext, st: DocState, lv: Leve
   const sess = new RefEditSession(st, lv, target, space, settings, importer, res, drawing, depth);
   sessions.set(st, sess);
   installHooks(app);
-  if (!timer) timer = window.setInterval(() => tick(app), 250);
+  if (!stopTick) stopTick = visibleInterval(() => tick(app), 250);
   let dropped = 0;
   if (mode === 'prompt') {
     sess.picking = true;

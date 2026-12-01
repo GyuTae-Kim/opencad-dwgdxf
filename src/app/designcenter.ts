@@ -23,7 +23,7 @@ import { ensureLtStyle, guardKeys } from './layertools-ui';
 import { layerSwatch } from './laywalk';
 import { Ghost } from './modify';
 import type { Affine } from './modify';
-import { form, h, printing, showMenu, tabKeyTarget } from './ui/dom';
+import { form, h, printing, showMenu, tabKeyTarget, visibleInterval } from './ui/dom';
 import { icon } from './ui/icons';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -127,7 +127,8 @@ class DesignCenter {
   private readonly sel = new Set<string>();
   private anchor = -1;
   private sig = '';
-  private timer = 0;
+  /** 800 ms 다시 보기 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
+  private stopPoll: () => void = () => {};
   private thumbJob = 0;
   private readonly unlisten: () => void;
 
@@ -195,7 +196,7 @@ class DesignCenter {
     this.unlisten = onLoadedDrawingsChange(() => this.refresh());
     document.body.append(this.el);
     this.setTab(app.docs.length ? 'open' : 'history');
-    this.timer = window.setInterval(() => this.poll(), 800);
+    this.stopPoll = visibleInterval(() => this.poll(), 800);
   }
 
   private dragHead(head: HTMLElement): void {
@@ -233,7 +234,7 @@ class DesignCenter {
   }
 
   close(): void {
-    clearInterval(this.timer);
+    this.stopPoll();
     this.unlisten();
     this.el.remove();
     if (panel === this) panel = null;

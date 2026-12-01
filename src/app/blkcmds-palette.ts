@@ -11,7 +11,7 @@ import { blockGeometry, drawGeometry } from './blockpreview';
 import { insertBlockFrom } from './designcenter';
 import { type LoadedDrawing, loadedDrawings, onLoadedDrawingsChange, pickAndReadDrawings } from './drawingfiles';
 import { guardKeys } from './layertools-ui';
-import { h, printing, tabKeyTarget } from './ui/dom';
+import { h, printing, tabKeyTarget, visibleInterval } from './ui/dom';
 import { icon } from './ui/icons';
 import { registerOnce } from './blkcmds-io';
 import { ft } from './filetext';
@@ -103,7 +103,8 @@ class BlocksPalette {
   private drag: Item | null = null;
   private job = 0;
   private sig = '';
-  private timer = 0;
+  /** 800 ms 다시 그리기 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
+  private stopPoll: () => void = () => {};
   private readonly unlisten: () => void;
   private readonly onDragOver = (ev: DragEvent) => {
     if (!this.drag) return;
@@ -175,7 +176,7 @@ class BlocksPalette {
     document.body.append(this.el);
     this.setTab(this.tab);
     // 현재 도면이 바뀌거나 블록이 늘고 줄면 다시 그린다
-    this.timer = window.setInterval(() => {
+    this.stopPoll = visibleInterval(() => {
       if (this.tab === 'current' && this.signature() !== this.sig) this.render();
     }, 800);
   }
@@ -358,7 +359,7 @@ class BlocksPalette {
   }
 
   close(): void {
-    clearInterval(this.timer);
+    this.stopPoll();
     this.job++;
     this.unlisten();
     this.app.view.el.removeEventListener('dragover', this.onDragOver);

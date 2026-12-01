@@ -34,7 +34,7 @@ import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
 import { spaceTolerance } from '../render/build';
-import { ask, closeMenu, formatBytes, keyboardControl, showMenu, toast } from './ui/dom';
+import { ask, closeMenu, formatBytes, keyboardControl, setTabHidden, showMenu, toast } from './ui/dom';
 import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
@@ -528,15 +528,20 @@ export class App {
       this.ctrlTapKey(ev, false);
     });
     // Ctrl을 누른 채 찍거나 창을 떠나면 Ctrl 한 번 누르기가 아니다. 창을 떠나면 keyup이 오지 않아 Shift 직교 잠시 켜기도 푼다(384차 — 남으면 돌아와 친 거리가 남은 직교 방향으로 갔다).
-    // 뒤로·앞으로 가기로 이 쪽을 떠날 때(pagehide — 387차: 브라우저가 쪽을 멈춰 두었다 그대로 되살린다, blur가 오지 않을 수 있다)도 같이 푼다
+    // 뒤로·앞으로 가기로 이 쪽을 떠날 때(pagehide — 387차: 브라우저가 쪽을 멈춰 두었다 그대로 되살린다, blur가 오지 않을 수 있다)도 같이 푼다.
+    // 쪽을 떠나거나 탭이 숨을 때(394차 — 아래 visibilitychange)는 누르고 있던 손가락·단추·끌기도 놓고(떼기가 오지 않는다) 바뀐 도면을 곧바로 자동 저장한다(onHide)
     window.addEventListener('pointerdown', () => this.ctrlTap.cancel(), true);
-    for (const type of ['blur', 'pagehide'])
-      window.addEventListener(type, () => {
-        this.ctrlTap.cancel();
-        this.setShift(false);
-      });
-    // 앱 안에서는 브라우저 기본 메뉴를 막는다(입력란·편집 가능한 곳·고른 글이 있을 때는 그대로)
-    if (typeof document.addEventListener === 'function')
+    const release = (leaving: boolean) => {
+      this.ctrlTap.cancel();
+      this.setShift(false);
+      if (!leaving) return;
+      this.view.releaseHeld();
+      this.dropPress();
+      this.onHide?.();
+    };
+    for (const type of ['blur', 'pagehide']) window.addEventListener(type, () => release(type === 'pagehide'));
+    if (typeof document.addEventListener === 'function') {
+      // 앱 안에서는 브라우저 기본 메뉴를 막는다(입력란·편집 가능한 곳·고른 글이 있을 때는 그대로)
       document.addEventListener(
         'contextmenu',
         (ev) => {
@@ -548,6 +553,40 @@ export class App {
         },
         true,
       );
+      // 탭 숨김 듣개 하나(394차): 휴대폰 브라우저는 숨은 탭을 알림 없이 없앨 수 있다(pagehide·beforeunload 없이 — 숨김이 마지막 사건). 숨으면 위 풀기·자동 저장,
+      // 폴링·시간으로 닫는 알림은 멈추고(setTabHidden — 보이면 다시) 자동 저장 30초 시계는 그대로 돈다
+      document.addEventListener('visibilitychange', () => {
+        setTabHidden(document.hidden);
+        if (document.hidden) release(true);
+      });
+    }
+  }
+
+  /** 탭이 숨거나 쪽을 떠날 때(394차 — 자동 저장이 걸어 바뀐 도면을 곧바로 저장한다) */
+  onHide: (() => void) | null = null;
+
+  /**
+   * 누른 채 끌던 것을 놓은 것 없이 그만둔다(394차 — 탭이 숨거나 쪽을 떠나는 동안은 떼기가 오지 않아, 돌아오면 올가미·창·끌어 옮기기 유령이 단추 없이
+   * 커서를 따라갔다). 옮기기·복사·고르기는 하지 않는다. 그립 끌기는 점 물음(그립 편집)으로, 셀 범위는 지나간 데까지 그대로 남는다
+   */
+  private dropPress(): void {
+    if (this.rightPress && !this.rightPress.menu) this.endRightDrag();
+    const pr = this.press;
+    if (!pr) return;
+    this.press = null;
+    const o = this.view.overlay;
+    if (pr.lasso) {
+      o.lasso = null;
+      this.restorePrompt();
+    }
+    if (pr.ghost) {
+      o.ghost = [];
+      o.rubber = [];
+      o.tip = null;
+    }
+    if (pr.kind === 'window' && !this.windowStart) o.windowRect = null;
+    o.preview = [];
+    this.view.requestOverlay();
   }
 
   /** 떠나기 경고 처리기 — 고친 도면이 있는 동안만 창에 걸려 있다(387차). 없으면 null */

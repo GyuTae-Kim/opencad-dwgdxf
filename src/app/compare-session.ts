@@ -22,6 +22,7 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import { OverlayScene, SpaceScene } from './scene';
 import { isDark } from './view';
+import { visibleInterval } from './ui/dom';
 import { compareSettings } from './compare-vars';
 import { packLw } from '../core/lwpoly';
 
@@ -127,7 +128,8 @@ export class CompareSession {
   private gen = -1;
   private seenGen = -1;
   private lastChange = 0;
-  private timer = 0;
+  /** 250 ms 편집 따라가기 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
+  private stopTick: () => void = () => {};
   private prevOverride: Override | null = null;
   private prevExtras: Extras | null = null;
   private prevRestore: (() => void) | null = null;
@@ -396,14 +398,14 @@ export class CompareSession {
     v.modelStyleOverride = this.override;
     v.modelExtras = this.extras;
     v.onRestore = this.restore;
-    this.timer = window.setInterval(() => this.tick(), 250);
+    this.stopTick = visibleInterval(() => this.tick(), 250);
     v.requestRender();
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.timer);
+    this.stopTick();
     const v = this.app.view;
     if (v.modelStyleOverride === this.override) v.modelStyleOverride = this.prevOverride;
     if (v.modelExtras === this.extras) v.modelExtras = this.prevExtras;
