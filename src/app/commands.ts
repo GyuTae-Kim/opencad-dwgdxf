@@ -8,6 +8,7 @@ import { formatAngle, formatLength, unitAbbr } from '../core/units';
 import { ccwSweep } from '../geom/curves';
 import type { App, CommandContext, PointResult } from './app';
 import { CancelError } from './app';
+import type { DocState } from './docstate';
 import { type LayerPatch, patchLayers } from './layers';
 import { type ListFrame, entityLength, entityProperties, hatchArea, ringArea, ringPerimeter, typeName, zeroish } from './inquiry';
 import type { Pt } from './view';
@@ -549,7 +550,7 @@ export function registerCommands(app: App): void {
       const hs = await app.selectedOrPick(ctx, '격리할 도면층의 객체 선택:');
       const keep = new Set(hs.map((x) => tableKey(app.entity(x)?.layer ?? '')));
       const st = app.active!;
-      isoSaved.set(st.docId, new Map([...st.doc.layers].map(([k, l]) => [k, !l.off])));
+      isoSaved.set(st, new Map([...st.doc.layers].map(([k, l]) => [k, !l.off])));
       patchLayers(app, 'LAYISO', [...st.doc.layers].map(([k, l]) => [l.name, { off: !keep.has(k) }]));
       app.clearSelection();
       ctx.print(`도면층 ${keep.size}개만 남기고 껐습니다. LAYUNISO로 되돌립니다.`);
@@ -560,13 +561,13 @@ export function registerCommands(app: App): void {
     title: '도면층 격리 해제',
     run: (ctx) => {
       const st = app.active!;
-      const saved = isoSaved.get(st.docId);
+      const saved = isoSaved.get(st);
       if (!saved) {
         ctx.print('격리한 도면층이 없습니다.');
         return;
       }
       patchLayers(app, 'LAYUNISO', [...saved].filter(([k]) => st.doc.layers.has(k)).map(([k, on]) => [st.doc.layers.get(k)!.name, { off: !on }]));
-      isoSaved.delete(st.docId);
+      isoSaved.delete(st);
       ctx.print('도면층 격리를 풀었습니다.');
     },
   });
@@ -608,7 +609,11 @@ export function registerCommands(app: App): void {
   });
 }
 
-const isoSaved = new Map<number, Map<string, boolean>>();
+/**
+ * LAYISO 앞 도면층 켜짐(LAYUNISO가 되돌린다). 도면 열쇠(395차 — 전에는 문서 번호 열쇠라 LAYUNISO 전에 닫으면 남았고, 워커를 다시 띄운 뒤
+ * 같은 번호로 연 다른 도면의 LAYUNISO가 그 저장으로 풀었다)
+ */
+const isoSaved = new WeakMap<DocState, Map<string, boolean>>();
 
 export function changedLayers(app: App): void {
   app.active?.touchLayers();

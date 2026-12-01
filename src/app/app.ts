@@ -1599,6 +1599,8 @@ export class App {
     this.onClosed?.(st);
     this.edits.detach(st);
     st.dispose(this.view.renderer);
+    // 그 도면의 깊이 확대 장면(GPU 버퍼·표시 목록)도 놓는다(395차 — 전에는 다음 화면 바뀜까지, 마지막 도면이면 그대로 남았다)
+    if (this.view.detail?.docId === st.docId) this.dropDetail();
     for (const k of [...this.pickers.keys()]) if (k.startsWith(`${st.docId}:`)) this.pickers.delete(k);
     if (this.active === st) this.activate(this.docs[Math.min(i, this.docs.length - 1)] ?? null);
     else this.ui.refreshTabs();
