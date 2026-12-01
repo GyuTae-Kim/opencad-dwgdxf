@@ -155,7 +155,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     });
   });
 
-  it('시간 미룸 setTimeout 49·setInterval 6 — 내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 49·setInterval 2 — 내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -194,13 +194,10 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/xcompare.ts': 2,
       'src/editor.ts': 1,
     });
+    // 394차: 둘러보기 다섯(창·비교·참조 편집 갱신)은 ui/dom.ts visibleInterval 한 자리로 — 탭이 숨은 동안 멈추고 보이면 다시(내용을 시간으로 닫지 않음)
     expect(count(/\bsetInterval\(/g)).toEqual({
       'src/app/autosave.ts': 1,
-      'src/app/blkcmds-palette.ts': 1,
-      'src/app/compare-session.ts': 1,
-      'src/app/designcenter.ts': 1,
-      'src/app/refedit.ts': 1,
-      'src/app/xcompare.ts': 1,
+      'src/app/ui/dom.ts': 1,
     });
     // DIST 결과 표시의 6초는 같은 글이 명령행 기록에 남는 것이 근거 — 그 줄(distmulti.ts)이 빠지면 다시 본다
     expect(SRC.get('src/app/commands.ts')).toContain('}, 6000);');

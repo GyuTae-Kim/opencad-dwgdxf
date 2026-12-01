@@ -284,6 +284,13 @@ async function showManager(app: App): Promise<void> {
 export function registerAutosaveCommands(app: App): void {
   // 30초마다 때가 된 도면을 자동 저장
   setInterval(() => void autosaveTick(app), 30_000);
+  // 탭이 숨거나 쪽을 떠나면(394차 — 휴대폰 브라우저는 숨은 탭을 알림 없이 없앨 수 있다) 때가 된 도면 셈과 상관없이 바뀐 도면을 곧바로 한 번.
+  // 자동 저장을 껐으면(SAVETIME 0) 하지 않고, 이미 남긴 세대는 건너뛰며, 저장이 진행 중이면 건너뛴다(busy). 저장은 비동기 — 여기서는 시작만
+  const prevHide = app.onHide;
+  app.onHide = () => {
+    prevHide?.();
+    if (saveTime() > 0) void autosaveTick(app, true);
+  };
   // 닫은 도면은 자동 저장본을 지운다
   const prevClosed = app.onClosed;
   app.onClosed = (st) => {

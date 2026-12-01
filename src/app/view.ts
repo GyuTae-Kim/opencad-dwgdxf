@@ -1801,6 +1801,18 @@ export class CadView {
     }
   }
 
+  /**
+   * 누르고 있던 손가락·단추·스페이스를 놓은 것으로 한다(394차 — 앱이 탭 숨김·pagehide에서 부른다). 숨은 동안은 떼기·취소가 오지 않을 수 있어, 돌아오면
+   * 남은 손가락과 새 손가락이 두 손가락 확대가 되고 숨은 동안 울린 조준 시계로 조준이 켜졌으며 단추 없이 화면 이동·끌기가 커서를 따라갔다.
+   * 끌기 유령·올가미는 앱이 치운다(dropPress)
+   */
+  releaseHeld(): void {
+    this.spaceHeld = false;
+    this.dropTouches();
+    this.rightDrag.cancel();
+    this.el.classList.remove('cursor-grab');
+  }
+
   /** 둘째 손가락이 닿으면 조준을 그만둔다(누르기로 치지 않고, 두 손가락 확대·이동으로) */
   private cancelAim(): void {
     clearTimeout(this.aimTimer);

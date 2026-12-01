@@ -54,6 +54,8 @@ export class FakeView {
     this.overlayRequests++;
   }
   requestRender(): void {}
+  /** 탭이 숨거나 쪽을 떠날 때 앱이 부른다(394차 — 진짜 CadView는 누르고 있던 손가락·단추·스페이스를 놓은 것으로) */
+  releaseHeld(): void {}
   setState(): void {}
   pixelSize(): number {
     return 1;

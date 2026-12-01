@@ -206,7 +206,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     ['setTimeout(() => this.syncTyping(), 0);', '살아 있음'],
   ],
   'src/app/ui/dom.ts': [
-    ['timer = over || inside ? undefined : setTimeout(() => t.remove(), ms);', '해 없음'],
+    // 394차: 탭이 숨은 동안도 멈춤(tabIsHidden — 보이면 setTabHidden이 다시 건다)
+    ['timer = over || inside || tabIsHidden() ? undefined : setTimeout(() => t.remove(), ms);', '해 없음'],
     ['setTimeout(() => {', '살아 있음'],
     ['setTimeout(() => {', '해 없음'],
   ],
