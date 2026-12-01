@@ -19,7 +19,7 @@ import { askLine, askReal, fmt4 } from './dashcmds-ask';
 import { attDia, attReq } from './sysvars';
 import { blockGeometry, drawGeometry } from './blockpreview';
 import { TEXT_JUSTIFY } from './textedit/commands';
-import { h } from './ui/dom';
+import { h, parseDecimal } from './ui/dom';
 import { areaIn, checkIn, fail, group, numIn, numOf, pickList, resultDialog, row, selectIn, tabs, textIn } from './mgr-ui';
 import type { Pt } from './view';
 import { ft } from './filetext';
@@ -406,7 +406,8 @@ function attdefDialog(st: DocState, v: AttdefForm, prevAtt: AttribEntity | null)
       const t = tag.value.trim();
       if (!t) return fail('태그를 입력하십시오.');
       if (/\s/.test(t)) return fail('태그에는 빈칸을 쓸 수 없습니다.');
-      if (!below.checked && !(numOf(height) > 0)) return fail('문자 높이는 0보다 커야 합니다.');
+      // 문자 높이는 parseDecimal(403차 — numOf(Number)는 Infinity·1e309를 0보다 큰 높이로 받았다)
+      if (!below.checked && !(parseDecimal(height.value) > 0)) return fail('문자 높이는 0보다 커야 합니다.');
       if (!below.checked && !Number.isFinite(numOf(rot))) return fail('회전: 숫자를 입력하십시오.');
       if (!onScreen.checked && !below.checked && ![numOf(px), numOf(py), numOf(pz)].every(Number.isFinite)) return fail('삽입점: 숫자를 입력하십시오.');
       return {
@@ -422,7 +423,7 @@ function attdefDialog(st: DocState, v: AttdefForm, prevAtt: AttribEntity | null)
         point: { x: numOf(px) || 0, y: numOf(py) || 0, z: numOf(pz) || 0 },
         just: just.value,
         style: style.value,
-        height: numOf(height),
+        height: parseDecimal(height.value),
         rotDeg: numOf(rot),
         alignBelow: below.checked,
       };

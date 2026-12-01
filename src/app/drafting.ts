@@ -4,7 +4,8 @@
  * 객체 스냅 14종(끝점·중간점·중심·기하학적 중심·노드·사분점·교차점·연장선·삽입·수직·접점·근처점·가상 교차점·평행)을 켜고 끈다.
  */
 import { formatLength } from '../core/units';
-import type { App } from './app';
+import type { App, PointResult } from './app';
+import { parseReal } from './dashcmds-ask';
 import { ALL_SNAPS, SNAP_NAMES } from './snap';
 import type { SnapKind } from './view';
 import { form } from './ui/dom';
@@ -13,6 +14,14 @@ import { browserSysvar, browserSysvarText, setBrowserSysvar, setBrowserSysvarTex
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAddAng, formatPolarAngle, parsePolarAng, polarAddList, polarModeBits, polarModeFields } from './polar';
 import { polarAddEditor } from './polar-addlist';
 import { ft } from './filetext';
+
+/**
+ * 스냅 간격 물음(글도 받는 물음)의 글 → 수(403차): 유한한 수만(parseReal — 전에는 Number가 Infinity·1e309를 「0보다 큰」 간격으로 받아 스냅한 점이 NaN).
+ * 글이 아니면(Enter·키워드) def, 못 읽으면 NaN이라 부르는 쪽의 「0보다 큰가」가 「값은 양수이고 0이 아니어야 합니다.」로 거른다
+ */
+function spacing(r: PointResult, def: number): number {
+  return 'text' in r ? (parseReal(r.text) ?? NaN) : def;
+}
 
 /** -OSNAP·명령행에서 쓰는 영문 약어(이름 앞 세 글자) */
 const SNAP_ABBR: Record<string, SnapKind> = {
@@ -133,7 +142,7 @@ export function registerDraftingCommands(app: App): void {
           if (toIso === null) return;
           if (toIso) {
             const y = await ctx.getPoint(`수직 간격두기 지정 <${formatLength(st.snap.y, st.units)}>:`, { allowText: true, preferNumber: true });
-            const vy = 'text' in y ? Number(y.text) : st.snap.y;
+            const vy = spacing(y, st.snap.y);
             if (!(vy > 0)) {
               ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
               return;
@@ -143,13 +152,15 @@ export function registerDraftingCommands(app: App): void {
           } else {
             setIso(app, st, { style: 0 });
             const x = await ctx.getPoint(`스냅 간격두기 지정 또는 [종횡비(A)] <${formatLength(st.snap.x, st.units)}>:`, { keywords: [{ key: 'A', label: '종횡비' }], allowText: true, preferNumber: true });
-            if ('text' in x && Number(x.text) > 0) st.snap.x = st.snap.y = Number(x.text);
+            const vx = spacing(x, st.snap.x);
+            if ('text' in x && vx > 0) st.snap.x = st.snap.y = vx;
             else if ('keyword' in x) {
               const ax = await ctx.getPoint(`수평 간격두기 지정 <${formatLength(st.snap.x, st.units)}>:`, { allowText: true, preferNumber: true });
               const ay = await ctx.getPoint(`수직 간격두기 지정 <${formatLength(st.snap.y, st.units)}>:`, { allowText: true, preferNumber: true });
-              if ('text' in ax && Number(ax.text) > 0) st.snap.x = Number(ax.text);
-              if ('text' in ay && Number(ay.text) > 0) st.snap.y = Number(ay.text);
-            }
+              const [hx, hy] = [spacing(ax, st.snap.x), spacing(ay, st.snap.y)];
+              if (hx > 0 && hy > 0) [st.snap.x, st.snap.y] = [hx, hy];
+              else ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
+            } else if ('text' in x) ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
           }
           app.view.requestOverlay();
           return;
@@ -167,18 +178,18 @@ export function registerDraftingCommands(app: App): void {
         if (r.keyword === 'A') {
           const x = await ctx.getPoint(`수평 간격두기 지정 <${cur}>:`, { allowText: true, preferNumber: true });
           const y = await ctx.getPoint(`수직 간격두기 지정 <${formatLength(st.snap.y, st.units)}>:`, { allowText: true, preferNumber: true });
-          const vx = 'text' in x ? Number(x.text) : st.snap.x;
-          const vy = 'text' in y ? Number(y.text) : st.snap.y;
+          const vx = spacing(x, st.snap.x);
+          const vy = spacing(y, st.snap.y);
           if (vx > 0 && vy > 0) {
             st.snap.x = vx;
             st.snap.y = vy;
-          }
+          } else ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
           app.toggleSnap(true);
         } else app.toggleSnap(r.keyword === 'ON');
         return;
       }
       if ('text' in r) {
-        const v = Number(r.text);
+        const v = spacing(r, st.snap.x);
         if (!(v > 0)) {
           ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
           return;

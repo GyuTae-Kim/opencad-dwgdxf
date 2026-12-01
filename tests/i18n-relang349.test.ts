@@ -142,7 +142,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/dwgprops.ts': 2,
       // 도우미 안(drawingTimeText → dateTimeText·formatBytes → decimalText·recentTimeLabel → dateTimeText)
       'app/datetext.ts': 1,
-      'app/ui/dom.ts': 2,
+      // + 403차 parseDecimal: 숫자 칸 읽기가 화면 언어의 소수점을 읽을 때마다 본다(보이는 글이 아니라 relang 몫 없음)
+      'app/ui/dom.ts': 3,
       'app/recent.ts': 1,
       // 명령행 기록 줄(TIME 셋·ETRANSMIT·WMFOUT — 찍은 때 그대로)
       'app/propcmds.ts': 3,

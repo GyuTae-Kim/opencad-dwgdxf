@@ -19,7 +19,7 @@ import type { App } from './app';
 import { drawGeometry } from './blockpreview';
 import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
-import { ask, dialog, form, h, showMenu, tabKeyTarget, toast } from './ui/dom';
+import { ask, dialog, form, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
@@ -530,8 +530,9 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
         const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}`, style: 'grid-column:1/-1' });
         i.addEventListener('change', () => {
           if (f.kind === 'text') return set(i.value);
-          const n = Number(i.value.trim());
-          if (!Number.isFinite(n)) {
+          // 숫자 칸 읽기 parseDecimal(403차 — 전에는 Number가 빈 칸을 0으로·0x10을 16으로 조용히 썼고 전각 ３을 거절했다)
+          const n = parseDecimal(i.value);
+          if (Number.isNaN(n)) {
             i.style.borderColor = 'var(--danger)';
             bad.textContent = `${uiText(f.label)}: 숫자를 입력하십시오.`;
             i.setAttribute('aria-invalid', 'true');
@@ -543,11 +544,10 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
           bad.remove();
           i.removeAttribute('aria-invalid');
           i.removeAttribute('aria-describedby');
-          if (f.kind === 'angle') set((n * Math.PI) / 180);
-          else if (f.kind === 'int') set(Math.max(0, Math.round(n)));
-          else if (f.kind === 'lw') set(n < 0 ? Math.round(n) : Math.round(n * 100));
-          else if (f.kind === 'color') set(Math.max(0, Math.min(256, Math.round(n))));
-          else set(n);
+          const used = f.kind === 'int' ? Math.max(0, Math.round(n)) : f.kind === 'lw' ? (n < 0 ? Math.round(n) : Math.round(n * 100)) : f.kind === 'color' ? Math.max(0, Math.min(256, Math.round(n))) : n;
+          set(f.kind === 'angle' ? (n * Math.PI) / 180 : used);
+          // 칸에는 쓰는 값을 다시 보인다(403차 — 정수·색 칸은 반올림·묶은 값(2.7 → 3·300 → 256)을 쓰고 칸에는 친 글이 남았다)
+          i.value = String(f.kind === 'lw' && used >= 0 ? used / 100 : used);
         });
         el = i;
       }

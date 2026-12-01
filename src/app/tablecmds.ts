@@ -12,7 +12,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { type ContextMenuItem, addHook } from './hooks';
 import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
-import { dialog, form, h } from './ui/dom';
+import { dialog, form, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
 import { type CellKind, type TableStyle, type TableStyleEntry, ALIGN_LABEL, KIND_LABEL, cloneTableStyle, currentTableStyle, defaultTableStyle, isMetric, listTableStyles } from '../edit/table/style';
 import {
@@ -780,8 +780,9 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
     const submit = (): boolean => {
       s.description = desc.value;
       s.flow = flow.value === '1' ? 1 : 0;
-      const a = Number(hm.value);
-      const b = Number(vm.value);
+      // 숫자 칸 읽기 parseDecimal(403차 — Number는 Infinity·1e309를 「0 이상」 여백으로 받았다)
+      const a = parseDecimal(hm.value);
+      const b = parseDecimal(vm.value);
       if (!(a >= 0) || !(b >= 0)) {
         err.textContent = '여백은 0 이상이어야 합니다.';
         return false;

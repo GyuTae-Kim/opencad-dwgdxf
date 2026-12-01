@@ -12,7 +12,7 @@ import { hintOnce, modifyOp } from '../../edit/session';
 import { isShxFont } from '../../text/layout';
 import type { App } from '../app';
 import type { DocState } from '../docstate';
-import { ask, dialog, form, h, showMenu } from '../ui/dom';
+import { ask, dialog, form, h, parseDecimal, showMenu } from '../ui/dom';
 import { ft } from '../filetext';
 
 /** 트루타입 글꼴(파일 → 패밀리) */
@@ -247,9 +247,10 @@ export function textStyleDialog(app: App): Promise<void> {
         work.bigFont = useBig.checked ? bigSel.value : '';
         work.flags = vert.checked ? work.flags | 4 : work.flags & ~4;
       }
-      const hgt = Number(heightIn.value.trim());
-      const wf = Number(widthIn.value.trim());
-      const ob = Number(oblIn.value.trim());
+      // 숫자 칸 읽기 parseDecimal(403차 — Number는 Infinity·1e309를 「0 이상」 높이로 받아 도면 스타일에 무한 높이를 썼다)
+      const hgt = parseDecimal(heightIn.value);
+      const wf = parseDecimal(widthIn.value);
+      const ob = parseDecimal(oblIn.value);
       if (!(hgt >= 0)) return ((err.textContent = '높이는 0 이상이어야 합니다.'), false);
       if (!(wf >= 0.01 && wf <= 100)) return ((err.textContent = '폭 비율은 0.01에서 100 사이여야 합니다.'), false);
       if (!(ob >= -85 && ob <= 85)) return ((err.textContent = '기울기 각도는 −85에서 85 사이여야 합니다.'), false);
