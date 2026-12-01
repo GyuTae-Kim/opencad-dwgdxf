@@ -121,7 +121,8 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
     // view.ts — 도면 위 포인터 → App move(다기능 그립 메뉴·올림 강조·커서 옆 글·스냅 표지·추적 획득·HATCH·DIM 미리 보기 — 표 1·3~9).
     // 나머지는 띄우는 내용이 없다: 창 안 사건 멈춤 배열(designcenter·blkcmds-palette·compare-ui·refedit-ui)·창 머리·손잡이 끌기(더하기·떼기)·Ctrl(⌘) 눌림 읽기(gripmenu)·
     // 알림 줄 비키기(352차 ui/dom.ts dodgeToasts — 초점이 옮겨 온 칸을 떠 있는 알림이 통째로 덮는지 보고 알림 줄을 옮길 뿐, 띄우는 내용 없음 — WCAG 2.4.11)·
-    // 알림 시간 멈춤(355차 ui/dom.ts closeAfter 둘 — 떠 있는 알림에 포인터·초점이 든 동안 시간 닫힘을 멈출 뿐, 띄우는 내용 없음 — WCAG 2.2.1, tests/ui/timing355)
+    // 알림 시간 멈춤(355차 ui/dom.ts closeAfter 둘 — 떠 있는 알림에 포인터·초점이 든 동안 시간 닫힘을 멈출 뿐, 띄우는 내용 없음 — WCAG 2.2.1, tests/ui/timing355)·
+    // 끌어 놓기 칸 강조 떼기(382차 ui/shell.ts — 파일 끌기 뒤 첫 포인터 움직임에 시작 화면 놓기 칸 강조를 뗄 뿐, 띄우는 내용 없음 — tests/app/dragdrop382)
     expect(count(/(['"`])(?:mouseenter|mouseover|mousemove|pointerenter|pointerover|pointermove|focus|focusin)\1/g)).toEqual({
       'src/app/blkcmds-palette.ts': 3,
       'src/app/compare-ui.ts': 1,
@@ -131,6 +132,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/textedit/editor.ts': 2,
       'src/app/ui/dom.ts': 3,
       'src/app/ui/palettes.ts': 2,
+      'src/app/ui/shell.ts': 1,
       'src/app/view.ts': 1,
     });
   });
