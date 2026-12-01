@@ -89,6 +89,8 @@ export class CommandLine {
     this.input.placeholder = '명령 입력';
     this.input.autocomplete = 'off';
     this.input.spellcheck = false;
+    // 화면 자판의 첫 글자 대문자 끔(393차): 명령·옵션은 대소문자를 가리지 않지만 물음이 받는 글(DIMPOST 「mm」·하이퍼링크 주소·찾을 문자열)은 친 대로 쓰인다
+    this.input.setAttribute('autocapitalize', 'off');
     this.input.setAttribute('aria-label', '명령 입력');
     // 물음 글(「점 지정 또는 [윈도우(W)/…]:」)이 입력 칸의 보이는 이름표 겸 안내라 그 글을 칸에 잇는다(360차 — WCAG 3.3.2). 이름은 「명령 입력」 그대로
     // (빈 물음이면 물음 글이 비어 설명도 빈다 — 그때 보이는 것은 자리 글 「명령 입력」뿐: 360차에 보고 둔 것)

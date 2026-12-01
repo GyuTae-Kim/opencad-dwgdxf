@@ -686,7 +686,8 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         el = h('textarea', { 'aria-label': f.label, rows: 4 });
         el.value = f.value;
       } else {
-        el = h('input', { type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, 'aria-label': f.label, placeholder: f.placeholder ?? '' });
+        // 화면 자판의 첫 글자 대문자 끔(393차): 글 칸은 하이퍼링크 주소·찾을·바꿀 문자열·파일 이름처럼 친 대로 쓰는 값을 받는다
+        el = h('input', { type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, autocapitalize: 'off', 'aria-label': f.label, placeholder: f.placeholder ?? '' });
         el.value = String(f.value);
       }
       // 고를 수 있는 값 목록(입력 칸 + datalist — 다른 값도 칠 수 있다)

@@ -144,15 +144,23 @@ export function watchViewport(workspace: HTMLElement, onChange?: () => void): vo
   const vv = window.visualViewport;
   const root = document.documentElement;
   let raf = 0;
+  let lastH = 0;
   const apply = () => {
     raf = 0;
     const top = vv ? vv.offsetTop : 0;
     const height = vv ? vv.height : window.innerHeight;
+    const scale = vv?.scale ?? 1;
     root.style.setProperty('--vvh', `${Math.round(height)}px`);
     root.style.setProperty('--vvtop', `${Math.round(top)}px`);
-    const lift = keyboardLift(workspace.getBoundingClientRect().bottom, top, height, vv?.scale ?? 1);
+    const lift = keyboardLift(workspace.getBoundingClientRect().bottom, top, height, scale);
     workspace.style.setProperty('--kb-lift', `${lift}px`);
     workspace.classList.toggle('kb-up', lift > 0);
+    // 자판이 뜨거나 커져 보이는 높이가 줄면 초점 글 칸을 보이게 굴린다(393차): 대화 상자·시트는 위 변수로 함께 줄어 그 안 칸이 굴림 밖에 남을 수 있다
+    // (브라우저는 줄이기 전 배치로 한 번만 굴린다). 이미 보이면 그대로(nearest), 손가락으로 확대한 동안은 keyboardLift처럼 두지 않는다.
+    // 글 칸: input·textarea와 role=textbox(도면 위 글 상자 — textedit)
+    const a = document.activeElement as HTMLElement | null;
+    if (height < lastH - 1 && scale <= 1.01 && a?.matches?.('input,textarea,[role=textbox]')) a.scrollIntoView?.({ block: 'nearest' });
+    lastH = height;
     onChange?.();
   };
   const schedule = () => {
