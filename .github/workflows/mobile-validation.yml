@@ -25,13 +25,16 @@ jobs:
     # 작업이 줄 선 기다림은 가운데 3초·가장 길게 4초, 계정 동시 작업은 가장 많아야 10/20이었다(네 앱 PR이 같은 순간에 서야 한도를 넘는다 — 잰 동안 0번).
     # 순서기는 조각 수(--shard의 n)를 따라 무게표 그대로 여섯으로 나눈다. 조각 시간 차이는 러너 빠르기가 정해(393차 — 같은 변환이 한 실행 안에서 1.8배)
     # 조각마다 러너 CPU 한 줄을 남겨 그 흔들림을 잴 수 있게 한다
+    # 399차: 일곱 대로. 398차가 휴대폰 검사 기준을 main 배포 보고서로 돌려(#454 견줌 45 → 26초·validate-mobile 92 → 68초) 가장 늦은 작업이 다시 시험 조각이다
+    # (#454: 72·65·92·84·70·65초). 398차 러너 비(EPYC 7763 = 1에 9V74 0.77·9V45 0.64~0.70·Xeon 0.66~0.70)로 vitest 몫 × 6/7 + 작업 준비(약 13~19초)를
+    # 어림하면 가장 늦은 조각 92 → 약 81초(validate-mobile 68초보다 김 — 임계는 그대로 시험 조각). 순서기는 무게표 그대로 일곱으로 나눈다
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    name: test (${{ matrix.shard }}/6)
+        shard: [1, 2, 3, 4, 5, 6, 7]
+    name: test (${{ matrix.shard }}/7)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,7 +44,7 @@ jobs:
       - name: Runner CPU
         run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
       - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.shard }}/6
+      - run: npx vitest run --shard=${{ matrix.shard }}/7
   validate-mobile:
     runs-on: ubuntu-latest
     # 396차(공용 규칙 20번·#451): 글꼴 기다림 10분 + 견줌 8분 + 앞 단계(설치·빌드)가 작업 끊기 안에 들게 20 → 25
