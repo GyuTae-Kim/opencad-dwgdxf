@@ -258,7 +258,8 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
           select(order[j]!);
           (document.querySelector('.lf-tree') as HTMLElement | null)?.focus();
         }
-      } else if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && node?.children.length) {
+      } else if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !(ev.altKey || ev.ctrlKey || ev.metaKey) && node?.children.length) {
+        // Alt·Ctrl·⌘와 함께 누른 ←·→는 받지 않는다(387차 — 브라우저 뒤로·앞으로 가기; 전에는 하위 필터가 있는 줄에서 막았다)
         ev.preventDefault();
         ev.stopPropagation();
         if (ev.key === 'ArrowLeft') collapsed!.add(node.ref);

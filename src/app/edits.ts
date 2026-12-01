@@ -28,6 +28,8 @@ export class EditManager {
 
   attach(st: DocState): void {
     st.session = new EditSession(st.doc, (tx, sum) => this.onApply(st, tx, sum));
+    // 고침 표시가 바뀌면 떠나기 경고를 맞춘다(387차 — 고친 도면이 있는 동안만)
+    st.session.onDirty = () => this.app.syncLeaveGuard();
   }
 
   private deadOf(st: DocState, space: string): Map<string, number> {

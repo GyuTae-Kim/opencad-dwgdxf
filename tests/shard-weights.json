@@ -531,7 +531,7 @@
   "tests/render/underlay.test.ts": 27,
   "tests/render/vp-overrides.test.ts": 17,
   "tests/render/xclip.test.ts": 20,
-  "tests/robust/alloc-failure.test.ts": 30654,
+  "tests/robust/alloc-failure.test.ts": 27566,
   "tests/robust/array-dim-blocks.test.ts": 112,
   "tests/robust/assoc-move.test.ts": 229,
   "tests/robust/change-insert167.test.ts": 28,

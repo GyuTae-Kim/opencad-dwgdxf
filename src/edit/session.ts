@@ -494,8 +494,18 @@ export function ownerBlockKey(doc: CadDocument, handle: string): string | null {
 export class EditSession {
   private readonly undoStack: Transaction[] = [];
   private readonly redoStack: Transaction[] = [];
-  /** 저장한 뒤 바뀌었는지 */
-  dirty = false;
+  /** 저장한 뒤 바뀌었는지(바뀌면 onDirty를 부른다) */
+  get dirty(): boolean {
+    return this.dirtyNow;
+  }
+  set dirty(v: boolean) {
+    if (this.dirtyNow === v) return;
+    this.dirtyNow = v;
+    this.onDirty?.();
+  }
+  private dirtyNow = false;
+  /** 고침 표시(dirty)가 바뀐 뒤 — 앱이 떠나기 경고를 고친 도면이 있는 동안만 건다(387차, app.ts syncLeaveGuard) */
+  onDirty?: () => void;
   private savedDepth = 0;
   /**
    * 소유 블록 기억(핸들 → 블록 키)과 자리(핸들 → 블록 안의 자리). 자리는 편집으로 밀릴 수 있어 쓸 때 확인한다.

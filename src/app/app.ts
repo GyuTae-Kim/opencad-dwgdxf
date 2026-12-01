@@ -527,12 +527,14 @@ export class App {
       if (ev.key === 'Shift') this.setShift(false);
       this.ctrlTapKey(ev, false);
     });
-    // Ctrl을 누른 채 찍거나 창을 떠나면 Ctrl 한 번 누르기가 아니다. 창을 떠나면 keyup이 오지 않아 Shift 직교 잠시 켜기도 푼다(384차 — 남으면 돌아와 친 거리가 남은 직교 방향으로 갔다)
+    // Ctrl을 누른 채 찍거나 창을 떠나면 Ctrl 한 번 누르기가 아니다. 창을 떠나면 keyup이 오지 않아 Shift 직교 잠시 켜기도 푼다(384차 — 남으면 돌아와 친 거리가 남은 직교 방향으로 갔다).
+    // 뒤로·앞으로 가기로 이 쪽을 떠날 때(pagehide — 387차: 브라우저가 쪽을 멈춰 두었다 그대로 되살린다, blur가 오지 않을 수 있다)도 같이 푼다
     window.addEventListener('pointerdown', () => this.ctrlTap.cancel(), true);
-    window.addEventListener('blur', () => {
-      this.ctrlTap.cancel();
-      this.setShift(false);
-    });
+    for (const type of ['blur', 'pagehide'])
+      window.addEventListener(type, () => {
+        this.ctrlTap.cancel();
+        this.setShift(false);
+      });
     // 앱 안에서는 브라우저 기본 메뉴를 막는다(입력란·편집 가능한 곳·고른 글이 있을 때는 그대로)
     if (typeof document.addEventListener === 'function')
       document.addEventListener(
@@ -546,9 +548,28 @@ export class App {
         },
         true,
       );
-    window.addEventListener('beforeunload', (ev) => {
+  }
+
+  /** 떠나기 경고 처리기 — 고친 도면이 있는 동안만 창에 걸려 있다(387차). 없으면 null */
+  private leaveGuard: ((ev: BeforeUnloadEvent) => void) | null = null;
+
+  /**
+   * 떠나기 경고(beforeunload)는 고친 도면이 있는 동안만 건다(387차): 늘 걸어 두면 일부 브라우저(Firefox)가 뒤로 가기에 쪽을 멈춰 두는 캐시(bfcache)에
+   * 넣지 않아 돌아올 때마다 처음부터 다시 읽었다. 도면의 고침 표시(EditSession.dirty — onDirty)가 바뀔 때와 도면을 닫을 때 맞춘다. 처리기도 부를 때 다시 본다
+   */
+  syncLeaveGuard(): void {
+    const dirty = this.docs.some((d) => d.session?.dirty);
+    if (dirty === !!this.leaveGuard) return;
+    if (this.leaveGuard) {
+      window.removeEventListener('beforeunload', this.leaveGuard);
+      this.leaveGuard = null;
+      return;
+    }
+    const guard = (ev: BeforeUnloadEvent) => {
       if (this.docs.some((d) => d.session?.dirty)) ev.preventDefault();
-    });
+    };
+    this.leaveGuard = guard;
+    window.addEventListener('beforeunload', guard);
   }
 
   // -------------------------------------------------------------------------
@@ -1534,6 +1555,8 @@ export class App {
     const i = this.docs.indexOf(st);
     if (i < 0) return;
     this.docs.splice(i, 1);
+    // 고친 채 버리고 닫은 도면이 마지막 고친 도면이면 떠나기 경고를 뗀다(387차)
+    this.syncLeaveGuard();
     this.onClosed?.(st);
     this.edits.detach(st);
     st.dispose(this.view.renderer);
