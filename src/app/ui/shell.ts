@@ -12,8 +12,10 @@ import { colorText } from '../inquiry';
 import { type Field, GENERAL_FIELDS, applyField, commonValue } from '../propedit';
 import { currentLayer, setCurrentLayer } from '../layers';
 import { layerStateNames, newLayerState, restoreLayerStateNamed } from '../layerstate';
-import { runScriptFile } from '../dashcmds';
+import { runScriptFile, scriptRunner } from '../dashcmds';
 import { loadLispFile } from '../lisp';
+import { addShxFonts, readShx } from '../shxfonts';
+import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
@@ -997,7 +999,9 @@ export class Shell implements UiHooks {
       const ty = types(ev);
       return !ty.includes('Files') && !ty.some((x) => x.startsWith('application/x-opencad')) && (!!t.isContentEditable || ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.selectionStart !== null && !t.readOnly && !t.disabled));
     };
-    const modal = () => !!document.querySelector('.dialog-back');
+    // 401차: 글 편집기(.te-wrap — MTEXT·TEXT·표 셀)가 열려 있어도 같다 — 새 탭이 명령만 끊고 편집기는 남아, 확인한 글이 새 도면에 들어갔다(탭 누르기는
+    // 바깥 누르기 = 확인이 먼저라 이 꼴이 없다). 편집기 안 글 끌기는 위 textInField가 먼저 넘긴다
+    const modal = () => !!document.querySelector('.dialog-back, .te-wrap');
     window.addEventListener('dragenter', (ev) => (entered = ev.target));
     window.addEventListener('dragover', (ev) => {
       if (textInField(ev)) return;
@@ -1082,7 +1086,22 @@ export class Shell implements UiHooks {
   }
 
   async openFiles(files: File[]): Promise<void> {
+    // 함께 놓은(고른) SHX 글꼴·펜 표(CTB·STB)는 도면으로 열지 않고 SHXFONTS·플롯 「플롯 스타일 불러오기」와 같게 등록하고 같은 글로 알린다(401차 — 전에는
+    // 엔진에 넘겨 「DXF나 DWG 파일이 아닙니다」·「확장자만 바꾼 파일은…」로 끝났다). 글꼴은 함께 놓은 도면보다 먼저(그 도면이 원래 글꼴로 그려지게)
+    const shx = files.filter((f) => /\.shx$/i.test(f.name));
+    if (shx.length) {
+      const n = await addShxFonts(this.app, await readShx(shx), true);
+      this.app.cmd.print(n ? `SHX 글꼴 ${n}개를 불러왔습니다. 도면을 다시 그립니다.` : 'SHX 글꼴로 읽을 수 있는 파일이 없습니다.', n ? undefined : 'err');
+      if (n) toast(`SHX 글꼴 ${n}개를 불러왔습니다.`, 'info', 3000);
+    }
+    const pens = files.filter((f) => /\.(ctb|stb)$/i.test(f.name));
+    if (pens.length) {
+      const got = await addCtbFiles(pens);
+      if (got.length) this.app.cmd.print(`플롯 스타일 표 ${got.map((t) => ft(t.name)).join(', ')}을(를) 불러왔습니다.`);
+      else this.app.cmd.print('플롯 스타일 표 파일을 읽지 못했습니다.', 'err');
+    }
     for (const f of files) {
+      if (/\.(shx|ctb|stb)$/i.test(f.name)) continue;
       // 휴대폰 보기 모드는 보기만(250차): 스크립트·AutoLISP는 명령을 돌려 도면을 고칠 수 있어 돌리지 않고 알린다.
       // 끌어 놓기·파일 고르기·홈 화면 공유가 모두 이 길이다. 도면 파일(새 도면 탭)은 그대로 연다
       if (this.app.viewOnly && /\.(scr|lsp|mnl)$/i.test(f.name)) {
@@ -1092,13 +1111,18 @@ export class Shell implements UiHooks {
       // 스크립트 파일은 도면으로 열지 않고 명령행에 차례로 넣고, AutoLISP 파일은 읽어 평가한다(APPLOAD와 같다).
       // 읽지 못하면(파일을 옮김·지움 — 397차) 도면을 못 읽은 때와 같은 글로 알리고 다음 파일로: 전에는 거절이 이 함수 밖(부르는 넷 모두 void)으로 버려져
       // 아무 글 없이 끝나고 함께 놓은 남은 파일도 열지 않았다
+      // 스크립트는 명령을 고를 때(app.run)처럼 도는 명령·물음을 끝내고 시작하고(401차 — 전에는 점을 묻던 명령에 스크립트 첫 줄들이 그 입력으로 들어갔다),
+      // 끝까지 돌거나 멈춘 뒤 다음 파일로 간다(ScriptRunner.finished — 함께 놓은 둘째 스크립트·도면이 끼어들지 않게). AutoLISP는 지금 명령이 끝난 뒤 시작한다(lisp.ts)
       const script = /\.scr$/i.test(f.name);
       if (script || /\.(lsp|mnl)$/i.test(f.name)) {
+        if (script && (this.app.pendingInput || this.app.busyCommand)) this.app.cancel();
         try {
           await (script ? runScriptFile(this.app, f) : loadLispFile(this.app, f));
         } catch {
           this.app.reportOpenError(f.name, openErrorInfo('read'));
+          continue;
         }
+        if (script) await scriptRunner(this.app).finished;
         continue;
       }
       // 크기로 막지 않고 기기가 잡을 수 있는 만큼 연다. 아주 큰 파일은 미리 알린다(휴대폰은 메모리가 모자라면 탭째 닫힐 수 있다).

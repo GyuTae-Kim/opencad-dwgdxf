@@ -63,31 +63,40 @@ export function ctbByName(name: string | undefined): CtbTable | undefined {
   return name ? tables.get(name.toLowerCase()) : undefined;
 }
 
+/**
+ * CTB·STB 파일들을 읽어 등록한다(보관소에도). 불러온 표들 — 고르기 상자(pickCtbFiles)와 창에 끌어 놓은 파일(401차 — ui/shell.ts openFiles)이 같은 길
+ */
+export async function addCtbFiles(files: File[]): Promise<CtbTable[]> {
+  restore();
+  const out: CtbTable[] = [];
+  for (const f of files) {
+    if (f.size > 4 * 1024 * 1024) continue;
+    // 읽지 못한 파일(옮김·지움 — 397차)은 건너뛴다: 전에는 거절이 `void done()`으로 버려져 이 약속이 끝나지 않아 부른 쪽(플롯 「플롯 스타일 불러오기」·
+    // CONVERTPSTYLES)이 아무 글 없이 멈추고 명령이 진행 중으로 남았다 — 이제 부른 쪽이 「…을(를) 읽지 못했습니다」로 알린다
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await f.arrayBuffer());
+    } catch {
+      continue;
+    }
+    const t = await readCtb(bytes, f.name);
+    if (t) {
+      tables.set(t.name.toLowerCase(), t);
+      added.set(t.name.toLowerCase(), t);
+      out.push(t);
+    }
+  }
+  if (out.length) persist();
+  return out;
+}
+
 /** CTB 파일을 골라 불러온다. 불러온 표들 */
 export function pickCtbFiles(): Promise<CtbTable[]> {
   restore();
   return new Promise((resolve) => {
     const input = h('input', { type: 'file', multiple: true, accept: '.ctb,.stb', style: 'display:none' }) as HTMLInputElement;
     const done = async () => {
-      const out: CtbTable[] = [];
-      for (const f of [...(input.files ?? [])]) {
-        if (f.size > 4 * 1024 * 1024) continue;
-        // 읽지 못한 파일(옮김·지움 — 397차)은 건너뛴다: 전에는 거절이 `void done()`으로 버려져 이 약속이 끝나지 않아 부른 쪽(플롯 「플롯 스타일 불러오기」·
-        // CONVERTPSTYLES)이 아무 글 없이 멈추고 명령이 진행 중으로 남았다 — 이제 부른 쪽이 「…을(를) 읽지 못했습니다」로 알린다
-        let bytes: Uint8Array;
-        try {
-          bytes = new Uint8Array(await f.arrayBuffer());
-        } catch {
-          continue;
-        }
-        const t = await readCtb(bytes, f.name);
-        if (t) {
-          tables.set(t.name.toLowerCase(), t);
-          added.set(t.name.toLowerCase(), t);
-          out.push(t);
-        }
-      }
-      if (out.length) persist();
+      const out = await addCtbFiles([...(input.files ?? [])]);
       input.remove();
       resolve(out);
     };

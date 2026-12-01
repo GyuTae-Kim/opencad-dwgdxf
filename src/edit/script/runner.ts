@@ -75,6 +75,8 @@ export class ScriptRunner {
   name = '';
   private reader: ScriptReader | null = null;
   private looping = false;
+  /** 지금(또는 마지막) 실행 고리 — finished */
+  private run: Promise<void> = Promise.resolve();
   private failed: string | null = null;
   private quiet = false;
   private current: ScriptToken | null = null;
@@ -96,7 +98,7 @@ export class ScriptRunner {
     this.poly = null;
     this.failed = null;
     if (this.looping) this.status = 'running';
-    else void this.loop();
+    else this.run = this.loop();
   }
 
   /** 처음부터 다시(RSCRIPT). 스크립트가 없으면 false */
@@ -107,7 +109,7 @@ export class ScriptRunner {
     this.poly = null;
     this.failed = null;
     if (this.looping) this.status = 'running';
-    else void this.loop();
+    else this.run = this.loop();
     return true;
   }
 
@@ -115,7 +117,7 @@ export class ScriptRunner {
   resume(): boolean {
     if (this.status !== 'paused' || !this.reader || this.reader.done) return false;
     if (this.looping) this.status = 'running';
-    else void this.loop();
+    else this.run = this.loop();
     return true;
   }
 
@@ -134,6 +136,14 @@ export class ScriptRunner {
 
   get active(): boolean {
     return this.looping && this.status === 'running';
+  }
+
+  /**
+   * 지금 실행이 끝나거나 멈출 때(돌고 있지 않으면 곧바로). 401차: 끌어 놓은 파일을 차례로 여는 쪽(ui/shell.ts openFiles)이 스크립트가 끝난 뒤
+   * 다음 파일로 간다 — 전에는 함께 놓은 둘째 스크립트가 첫째를 한 줄도 돌기 전에 바꾸고, 함께 놓은 도면이 스크립트 도중에 열려 남은 줄을 새 도면에 썼다
+   */
+  get finished(): Promise<void> {
+    return this.run;
   }
 
   private say(text: string, cls?: 'err' | 'res'): void {
