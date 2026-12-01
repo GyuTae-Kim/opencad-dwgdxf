@@ -206,7 +206,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
     expect(count(/cmd-history/g)).toEqual({ 'src/app/commandline.ts': 1, 'src/app/fileguard.ts': 1 });
   });
 
-  it('기록 줄 바로 뒤(여섯 줄 안) 알림을 부르는 짝 8 — 사이에 await이 없어 같은 틱(조용한 알림)', () => {
+  // 401차: 끌어 놓은(고른) SHX 글꼴 불러옴 줄과 알림(ui/shell.ts openFiles — SHXFONTS(shxfonts.ts) 짝과 같은 꼴) 하나 더
+  it('기록 줄 바로 뒤(여섯 줄 안) 알림을 부르는 짝 9 — 사이에 await이 없어 같은 틱(조용한 알림)', () => {
     const pairs: Record<string, number> = {};
     for (const [f, t] of SRC) {
       const ls = t.split('\n');
@@ -225,6 +226,7 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/refs.ts': 1,
       'src/app/shxfonts.ts': 1,
       'src/app/ui/mobileview.ts': 1,
+      'src/app/ui/shell.ts': 1,
       'src/app/xcompare.ts': 1,
     });
   });

@@ -129,8 +129,9 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(2);
   });
 
-  it('알림을 띄우는 자리 38(ui/dom.ts는 정의) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 39(ui/dom.ts는 정의) — 모두 위 도우미를 지난다', () => {
     // 400차 셋(올림·초점 멈춤 — 경고): 숨김·30초 시계 자동 저장이 남기지 못함(autosave — 한 번), 넣은 SHX 글꼴·불러온 펜 표를 이 브라우저에 남기지 못함(shxfonts·ctblib)
+    // 401차 하나(올림·초점 멈춤 — 안내, 기록 줄 바로 뒤 조용한 알림): 끌어 놓은(고른) SHX 글꼴을 불러옴(ui/shell.ts openFiles — SHXFONTS와 같은 글)
     // 표(CHANGELOG 355차 절): 오류 알림은 명령행 기록에도 남고(열기·받기 실패·보기 모드 명령 밖 오류·LISP alert·외부 참조 바뀜·참조 연결 안내),
     // 경고·안내 가운데 다른 자리가 없는 글(클립보드·전체 화면·자동 저장본·도면 처리 모듈 다시 맞춤·공유 받기 실패·최근 문서 못 읽음 등)은 올림·초점 멈춤으로.
     // 370차 넷도 그 갈래(올림·초점 멈춤): 치수 스타일 비교 복사의 클립보드 없음·거절(dimstyle 2), 도면 복구 관리자 내려받기 실패(autosave — 상자는 그대로 열려 다시 누름),
@@ -150,7 +151,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/shxfonts.ts': 2,
       'src/app/ui/dom.ts': 1,
       'src/app/ui/mobileview.ts': 5,
-      'src/app/ui/shell.ts': 4,
+      'src/app/ui/shell.ts': 5,
       'src/app/viewlink-app.ts': 5,
       'src/app/xcompare.ts': 1,
       'src/editor.ts': 1,
