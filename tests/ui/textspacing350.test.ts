@@ -122,7 +122,7 @@ interface Entry {
 const COARSE = '@media (pointer: coarse)';
 const SHELL = 'src/app/ui/shell.ts';
 
-/** 글을 자를 수 있는 규칙의 표(선택자 15 — progress·CHANGELOG 350차 표와 같은 차례) */
+/** 글을 자를 수 있는 규칙의 표(선택자 15 — progress·CHANGELOG 350차 표와 같은 차례, 386차가 .layouttab 하나를 더해 16) */
 const CLIP: Record<string, Entry> = {
   '.title': {
     kinds: ['ellipsis'],
@@ -140,6 +140,19 @@ const CLIP: Record<string, Entry> = {
     kinds: ['ellipsis'],
     text: '파일 탭 도면 이름',
     verdict: { v: 'other', why: '탭 단추 title(이름 (크기))', evidence: [{ file: SHELL, re: /class: 'filetab-open', title,/ }] },
+  },
+  // 386차: 파일에서 온 아주 긴 배치·블록 이름이 탭 하나를 창보다 넓게 만들어 말줄임(200px)을 더했다 — 전체 이름은 title
+  '.layouttab': {
+    kinds: ['ellipsis'],
+    text: '배치 탭·블록 편집기 줄의 배치·블록 이름',
+    verdict: {
+      v: 'other',
+      why: '배치 탭 title(이름)·블록 편집기 줄 title(같은 글)',
+      evidence: [
+        { file: SHELL, re: /translate: 'no', title: ft\(l\.name\) \}/ },
+        { file: SHELL, re: /class: 'layouttab active blockedit-label', title: label \}, label\)/ },
+      ],
+    },
   },
   'table.grid td.layer-name': {
     kinds: ['ellipsis'],

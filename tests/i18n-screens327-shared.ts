@@ -40,6 +40,7 @@ import type { Shell } from '../src/app/ui/shell';
 import { closeMenu } from '../src/app/ui/dom';
 import { activeEditor } from '../src/app/textedit';
 import { startEditor } from '../src/editor';
+import { fastClosest } from './fast-closest';
 import { settle } from './polish/real-app';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 
@@ -111,6 +112,9 @@ export const stubDom = (lang: string) => {
     url: `https://gyutae-kim.github.io/opencad-dwgdxf/${lang === 'ko' ? '' : `${lang}/`}`,
   });
   const w = dom.window as unknown as Record<string, unknown>;
+  // 386차(CI 시간): 이 창의 closest를 부를 때마다 선택자를 다시 풀지 않는 같은 뜻의 오르기로(tests/fast-closest.ts — 번역층·훑기가 글 마디마다 부른다).
+  // 창은 시험 끝에 닫아 버리므로 되돌리지 않는다
+  fastClosest(dom.window.Element.prototype);
   // 대화 상자의 미리보기 캔버스는 jsdom에 그리기가 없다(tabkeys260 꼴 — 그리기 없이 글만 본다)
   dom.window.HTMLCanvasElement.prototype.getContext = (() => null) as never;
   // NodeFilter: 문자 편집기가 커서를 놓을 때 쓴다(textedit/dom.ts pointAt — createTreeWalker, 329차)

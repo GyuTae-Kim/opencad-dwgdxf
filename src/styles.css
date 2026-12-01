@@ -572,6 +572,12 @@ button {
   overscroll-behavior-x: contain;
 }
 .layouttab {
+  /* 파일에서 온 아주 긴 배치·블록 이름은 말줄임(386차 — 탭 하나가 창보다 넓어졌다). 전체 이름은 title(shell.ts refreshLayouts).
+     flex: none — 탭이 많아도 지금처럼 줄어들지 않고 줄이 굴러간다 */
+  flex: none;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 3px 14px;
   border: 0;
   border-radius: 0 0 4px 4px;
@@ -1079,6 +1085,8 @@ table.grid tr.clickable {
 }
 .busy-box {
   width: min(300px, calc(100% - 32px));
+  /* 「{파일 이름} 여는 중…」: 띄어쓰기 없는 긴 이름도 상자 안에서 줄을 바꿔 뒤 글이 보이게(386차) */
+  overflow-wrap: anywhere;
   padding: 16px;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
@@ -1138,6 +1146,8 @@ table.grid tr.clickable {
   min-width: 0;
   /* 열기 실패 안내는 "무엇이 문제인지" 다음 줄에 "할 일"을 적는다 */
   white-space: pre-line;
+  /* 띄어쓰기 없는 긴 파일·도면층 이름이 알림 밖(창 오른쪽 밖)으로 넘치지 않게(386차) */
+  overflow-wrap: anywhere;
 }
 .toast-action {
   flex: none;
@@ -1176,6 +1186,8 @@ table.grid tr.clickable {
   max-height: calc(var(--vvh, 100dvh) - 8px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* 머리글·항목 글(단추 안 flex 익명 글 마디도 물려받는다): 띄어쓰기 없는 긴 배치·축척·필터 이름도 줄을 바꿔 가로로 굴리지 않게(386차) */
+  overflow-wrap: anywhere;
   padding: 4px;
   border: 1px solid var(--border-soft);
   border-radius: 6px;
@@ -1264,6 +1276,8 @@ table.grid tr.clickable {
   font-size: inherit;
   font-weight: 600;
   line-height: 1.4;
+  /* 「속성 편집 - {태그}」처럼 긴 이름이 든 제목이 닫기 단추를 상자 밖으로 밀지 않게(386차 — 최소 폭이 줄어 줄을 바꾼다) */
+  overflow-wrap: anywhere;
 }
 .dialog:focus {
   outline: none;
@@ -1274,6 +1288,9 @@ table.grid tr.clickable {
   overflow: auto;
   overscroll-behavior: contain;
   line-height: 1.6;
+  /* 물음 글 「배치 "{이름}"이(가) …」·입력 칸 이름(120px 칸)에 든 띄어쓰기 없는 긴 이름이 몸을 가로로 굴리거나 옆 칸에 겹치지 않게(386차).
+     넘칠 때만 낱말 안에서 줄을 바꾼다 — 한 줄(nowrap) 표 칸은 그대로 */
+  overflow-wrap: anywhere;
 }
 .dialog footer {
   display: flex;
