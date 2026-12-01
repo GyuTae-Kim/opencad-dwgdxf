@@ -423,7 +423,8 @@ export function listSysvars(app: App): SysvarInfo[] {
 }
 
 function parsePoint(t: string, is3: boolean): Vec2 | Vec3 | null {
-  const m = t.split(',').map((s) => Number(s.trim()));
+  // 빈 칸은 수가 아니다(383차 — Number('')가 0이라 「5,」가 (5,0)·「,5」가 (0,5)였다)
+  const m = t.split(',').map((s) => (s.trim() ? Number(s.trim()) : NaN));
   if ((m.length !== 2 && m.length !== 3) || m.some((x) => !Number.isFinite(x))) return null;
   return is3 ? { x: m[0]!, y: m[1]!, z: m[2] ?? 0 } : { x: m[0]!, y: m[1]! };
 }

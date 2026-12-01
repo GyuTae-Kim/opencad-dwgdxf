@@ -703,7 +703,12 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         }
         const el = inputs.get(f.key)!;
         if (f.type === 'check') out[f.key] = (el as HTMLInputElement).checked;
-        else if (f.type === 'number') out[f.key] = Number(el.value.trim());
+        // 숫자 칸은 부호·소수·지수 꼴만 수로(383차 — dashcmds-ask parseReal과 같은 규칙, 공용 조각이라 그 모듈을 가져오지 않고 같은 정규식). 전에는 Number가
+        // 빈 칸을 0으로·0x10을 16으로 읽어 조용히 적용했다 — 못 읽으면 NaN이라 아래 확인이 「{칸}: 숫자를 입력하십시오.」와 aria-invalid로 알리고 상자를 남긴다
+        else if (f.type === 'number') {
+          const t = el.value.trim();
+          out[f.key] = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
+        }
         else out[f.key] = el.value;
       }
       return out;

@@ -231,10 +231,11 @@ describe('진짜 App', () => {
     expect([...badPoint(n), ...badPoint(c)]).toEqual([]);
   });
 
-  it('글을 받는 점 프롬프트(CIRCLE 반지름)는 전처럼 글: 10<45d30\' → parseFloat 10', async () => {
+  it('글을 받는 점 프롬프트(CIRCLE 반지름)는 글: 10<45d30\'은 읽지 못한 꼬리라 거절하고 다시 묻는다(383차 — 전에는 parseFloat가 앞 수 10)', async () => {
     const h = setup();
-    await runWith(h, 'CIRCLE', ['5,5', `10<45d30'`]);
-    expect(ents<CircleEntity>(h, 'CIRCLE').map((e) => [e.center.x, e.center.y, e.radius])).toEqual([[5, 5, 10]]);
+    await runWith(h, 'CIRCLE', ['5,5', `10<45d30'`, '7']);
+    expect(ents<CircleEntity>(h, 'CIRCLE').map((e) => [e.center.x, e.center.y, e.radius])).toEqual([[5, 5, 7]]);
+    expect(h.out().filter((t) => t.startsWith('숫자를 입력하거나 점을 지정하십시오'))).toHaveLength(1);
   });
 
   it('TEXT 회전: 방위를 받고, d/g/r은 그 단위로(225차 — 224차까지는 앞 수만 도로 읽어 50g가 50도)', async () => {

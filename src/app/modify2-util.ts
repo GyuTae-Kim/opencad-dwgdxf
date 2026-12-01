@@ -3,7 +3,8 @@
  */
 import type { CadDocument, Entity, LineEntity } from '../core/model';
 import { tableKey } from '../core/model';
-import { formatLength } from '../core/units';
+import { formatLength, parseLength } from '../core/units';
+import { parseReal } from './dashcmds-ask';
 import { type EditResult, copyEntity, transformEntity } from '../edit/geom';
 import { type Affine, affDet } from '../edit/geom/math';
 import { mirrorColumnBoxes } from '../edit/geom/xtext';
@@ -59,8 +60,10 @@ export async function askNumber(
       if (def !== null) return def;
     } else if ('keyword' in r) return { keyword: r.keyword };
     else if ('text' in r) {
-      const x = parseFloat(r.text);
-      if (Number.isFinite(x)) v = x;
+      // 383차: 길이는 피트-인치·분수·지수 꼴(parseLength), 정수 칸은 정수 꼴만(parseReal — 소수를 반올림하지 않고 거절) — 둘 다 유한한 값만.
+      // 전에는 parseFloat가 5'6을 5로·1e3x를 1000으로 읽고 정수 칸은 4.5를 5로 반올림했다(점으로 잰 거리만 반올림한다)
+      const x = opt.int ? parseReal(r.text) : parseLength(r.text);
+      if (x !== null && (!opt.int || Number.isInteger(x))) v = x;
     } else if ('point' in r && opt.distance !== false) {
       if (opt.base) v = Math.hypot(r.point.x - opt.base.x, r.point.y - opt.base.y);
       else {

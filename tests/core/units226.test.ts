@@ -116,9 +116,10 @@ const SILENT = [0, 0, 0, 0, 0];
 
 describe('core/units numberAngleDegrees(Number로 각을 읽던 프롬프트의 글 → 도)', () => {
   it('Number가 읽는 글은 그 값 그대로, NaN인 글만 단위 글자 꼴을 그 단위로, 그 밖은 NaN(parseFloat 대체가 아님)', () => {
-    // Number 그대로(바이트까지 같은 값 — 16진·빈 글·무한대도 Number의 결과)
-    const num = ['45', ' 15 ', '1e1', '-45', '.5', '0x1d', '', 'Infinity'];
+    // Number 그대로(바이트까지 같은 값 — 16진·빈 글도 Number의 결과). 유한하지 않은 값은 NaN(383차 — 전에는 Infinity 각을 그대로 썼다)
+    const num = ['45', ' 15 ', '1e1', '-45', '.5', '0x1d', ''];
     expect(num.map((t) => numberAngleDegrees(t))).toEqual(num.map((t) => Number(t)));
+    for (const t of ['Infinity', '-Infinity', '1e400']) expect(numberAngleDegrees(t), t).toBeNaN();
     // 단위 글자 꼴(도/분/초·도 글자·그라드·라디안)
     expect([`45d30'`, '50g', '0.7854r', '45°', '-30d', '100G', ` 45d 30' `, `45d30'36"`].map((t) => numberAngleDegrees(t))).toEqual(
       [45.5, 45, 0.7854 / D, 45, -30, 90, 45.5, 45 + 30 / 60 + 36 / 3600].map((v) => expect.closeTo(v, 9)),

@@ -5,6 +5,7 @@
 import type { CadDocument, Entity, MTextColumns, MTextEntity, TextEntity, TextHAlign, TextVAlign } from '../../core/model';
 import { entityDefaults, tableKey } from '../../core/model';
 import { formatLength, parseAngleDegrees, parseBearing } from '../../core/units';
+import { parseReal } from '../dashcmds-ask';
 import { textStyleAnnotative } from '../../edit/annoscale/xdata';
 import { applyTemplate } from '../../edit/field/store';
 import type { App, CommandContext, Keyword } from '../app';
@@ -65,8 +66,9 @@ async function askInt(ctx: CommandContext, prompt: string, def: number, min: num
     const r = await ctx.getPoint(`${prompt} <${def}>:`, { preferNumber: true });
     if ('enter' in r) return def;
     if ('text' in r) {
-      const v = parseInt(r.text, 10);
-      if (Number.isFinite(v) && v >= min && v <= max) return v;
+      // 정수 꼴만(383차 — parseInt는 1e3을 1로·4.5를 4로·6abc를 6으로 읽었다)
+      const v = parseReal(r.text);
+      if (v !== null && Number.isInteger(v) && v >= min && v <= max) return v;
     }
     ctx.print(`${min}에서 ${max} 사이의 정수를 입력하십시오.`, 'err');
   }

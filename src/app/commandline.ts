@@ -8,7 +8,7 @@
 import { lispUnclosed } from '../edit/lisp/reader';
 import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
-import { parseBearing, parseUnitAngle } from '../core/units';
+import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
 import { unmark } from './filetext';
 import { noteLogged } from './ui/dom';
 /**
@@ -101,6 +101,20 @@ export class CommandLine {
     parent.append(this.el);
     this.input.addEventListener('keydown', (ev) => this.onKey(ev));
     this.input.addEventListener('input', () => this.updateSuggest());
+    // 여러 줄 붙여넣기(383차): 한 줄 칸은 브라우저가 줄바꿈을 지우거나(10,20↵30,40 → 10,2030,40 — 한 점으로 읽혔다) 빈칸으로 바꾼다. 명령행 메뉴의
+    // 붙여넣기(ctxmenu)처럼 줄바꿈을 빈칸으로 넣는다 — 빈칸을 사이에 둔 수는 점·수로 읽지 않는다(parsePointInput). 한 줄은 브라우저 몫
+    this.input.addEventListener('paste', (ev) => {
+      const t = ev.clipboardData?.getData('text/plain') ?? '';
+      if (!/[\r\n]/.test(t)) return;
+      ev.preventDefault();
+      const v = this.input.value;
+      const a = this.input.selectionStart ?? v.length;
+      const b = this.input.selectionEnd ?? a;
+      const one = t.replace(/\r\n?|\n/g, ' ');
+      this.input.value = v.slice(0, a) + one + v.slice(b);
+      this.input.setSelectionRange(a + one.length, a + one.length);
+      this.updateSuggest();
+    });
     this.hist.addEventListener('dblclick', () => this.hist.classList.toggle('expanded'));
     this.el.addEventListener('contextmenu', (ev) => {
       if (ev.target === this.input || !this.onContext) return;
@@ -399,14 +413,14 @@ const RE_SPHERE = new RegExp(`^${NUM}<${ANG}<${ELEV}$`, 'i');
  */
 function xyAngle(t: string, conv: AngleConvention, unitAngles: boolean): number {
   if (/^[NSEW]/i.test(t)) return angleBase(conv) || clockwise(conv) ? NaN : (parseBearing(t) ?? NaN);
-  if (RE_NUM.test(t)) return fromDrawingAngle((parseFloat(t) * Math.PI) / 180, conv);
+  if (RE_NUM.test(t)) return fromDrawingAngle((Number(t) * Math.PI) / 180, conv);
   const a = unitAngles ? parseUnitAngle(t) : null;
   return a === null ? NaN : fromDrawingAngle(a, conv);
 }
 
 /** 구 좌표의 올려 본 각 글 → 라디안(0 방향 없음). 수는 도, 단위 글자 꼴은 unitAngles일 때만(224차) */
 function elevAngle(t: string, unitAngles: boolean): number {
-  if (RE_NUM.test(t)) return (parseFloat(t) * Math.PI) / 180;
+  if (RE_NUM.test(t)) return (Number(t) * Math.PI) / 180;
   return (unitAngles ? parseUnitAngle(t) : null) ?? NaN;
 }
 
@@ -423,6 +437,8 @@ function elevAngle(t: string, unitAngles: boolean): number {
  * 점 프롬프트에서만 켠다 — 글을 받는 프롬프트(allowText)는 그 글을 전처럼 글로 넘긴다(CIRCLE 반지름 `10<45d` → parseFloat 10 등 결과 그대로).
  */
 export function parsePointInput(s: string, last: { x: number; y: number; z?: number } | null, cursorDir: { x: number; y: number } | null, relZ0 = 0, conv: AngleConvention = {}, unitAngles = false): PointInput | null {
+  // 빈칸을 사이에 둔 두 수(「10 20」·천 단위 「1 234」·빈칸으로 바뀐 붙여 넣은 두 줄 「10,20 30,40」)는 점이 아니다(383차 — 전에는 빈칸을 모두 지워 1020·(10,2030,40))
+  if (digitsApart(s)) return null;
   const t = s.trim().replace(/\s+/g, '');
   if (!t) return null;
   const rel = t.startsWith('@');
@@ -435,9 +451,10 @@ export function parsePointInput(s: string, last: { x: number; y: number; z?: num
     if (!Number.isFinite(x) || !Number.isFinite(y) || (z !== undefined && !Number.isFinite(z))) return null;
     return z === undefined ? { x, y } : { x, y, z };
   };
+  // 수 자리는 Number로(383차 — parseFloat는 「1.2.3」을 1.2로 꼬리를 버렸다; Number는 NaN이라 out이 점이 아니라고 본다)
   const sph = RE_SPHERE.exec(body);
   if (sph) {
-    const d = parseFloat(sph[1]!);
+    const d = Number(sph[1]!);
     const a = xyAngle(sph[2]!, conv, unitAngles);
     const b = elevAngle(sph[3]!, unitAngles);
     const h = d * Math.cos(b);
@@ -445,15 +462,15 @@ export function parsePointInput(s: string, last: { x: number; y: number; z?: num
   }
   const polar = RE_POLAR.exec(body);
   if (polar) {
-    const d = parseFloat(polar[1]!);
+    const d = Number(polar[1]!);
     const a = xyAngle(polar[2]!, conv, unitAngles);
-    return out(base.x + d * Math.cos(a), base.y + d * Math.sin(a), zOf(polar[3] !== undefined ? parseFloat(polar[3]) : null));
+    return out(base.x + d * Math.cos(a), base.y + d * Math.sin(a), zOf(polar[3] !== undefined ? Number(polar[3]) : null));
   }
   const xy = RE_XY.exec(body);
-  if (xy) return out(base.x + parseFloat(xy[1]!), base.y + parseFloat(xy[2]!), zOf(xy[3] !== undefined ? parseFloat(xy[3]) : null));
+  if (xy) return out(base.x + Number(xy[1]!), base.y + Number(xy[2]!), zOf(xy[3] !== undefined ? Number(xy[3]) : null));
   const dist = /^-?[\d.]+(?:e-?\d+)?$/i.exec(body);
   if (dist && last && cursorDir && !rel) {
-    const d = parseFloat(t);
+    const d = Number(t);
     const l = Math.hypot(cursorDir.x, cursorDir.y);
     if (!Number.isFinite(d) || l < 1e-12) return null;
     // 직접 거리는 평면도의 커서 방향(수평)으로: Z는 마지막 점 그대로

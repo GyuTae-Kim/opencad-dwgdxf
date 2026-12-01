@@ -204,9 +204,14 @@ export function unitName(insunits: number): string {
 
 /**
  * 길이 입력 읽기: 소수(12.5, 1.25E+01), 분수(12 1/2), 피트-인치(1'-2.5", 1'2-1/2", 3', 4").
- * 읽지 못하면 null.
+ * 읽지 못하면 null. 유한한 값만(383차 — 전에는 지수 넘침 1e400·1.8e308이 Infinity로 나와 받는 곳이 막지 않으면 무한 크기였다)
  */
 export function parseLength(s: string): number | null {
+  const v = lengthValue(s);
+  return v !== null && Number.isFinite(v) ? v : null;
+}
+
+function lengthValue(s: string): number | null {
   const t = s.trim().replace(/\s+/g, ' ');
   if (!t) return null;
   if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return Number(t);
@@ -242,6 +247,20 @@ export function parseLength(s: string): number | null {
  * 45, 45d30'15", 45°, 50g, 0.7854r 형식.
  */
 export function parseAngle(s: string, aunits = 0): number | null {
+  const v = angleValue(s, aunits);
+  return v !== null && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * 빈칸을 사이에 둔 두 수인지(383차): 「4 5」·「10 20」·천 단위 「1 234」(NBSP·좁은 NBSP도). 각·좌표 읽기가 빈칸을 모두 지운 뒤 읽어 45·1020·1234로 붙였다 —
+ * AutoCAD 명령행은 빈칸이 Enter라 두 수가 하나가 되지 않는다. 보이지 않는 BOM(U+FEFF)은 빈칸으로 치지 않는다(보이는 글은 붙은 수)
+ */
+export function digitsApart(s: string): boolean {
+  return /[\d.][^\S\uFEFF]+[\d.]/.test(s);
+}
+
+function angleValue(s: string, aunits: number): number | null {
+  if (digitsApart(s)) return null;
   const t = s.trim().replace(/\s+/g, '');
   if (!t) return null;
   const DEG = Math.PI / 180;
@@ -267,6 +286,7 @@ export function parseAngle(s: string, aunits = 0): number | null {
  * Autodesk 도움말 "About Unit Format Conventions": 각도는 현재 단위와 상관없이 다른 꼴로도 넣는다. 방향 글자가 없는 수 각도라 0 방향·방향은 수와 같게 쓴다
  */
 export function parseUnitAngle(s: string): number | null {
+  if (digitsApart(s)) return null;
   const t = s.trim().replace(/\s+/g, '');
   return /[d°gr]/i.test(t) ? parseAngle(t, 0) : null;
 }
@@ -291,14 +311,15 @@ export function unitAngleDegrees(s: string): number | null {
 }
 
 /**
- * Number로 각(도)을 읽던 프롬프트의 글 읽기(226차): Number가 읽는 글은 그 값 그대로(전과 같은 Number — `45`·`1e1`·`0x1d`·빈 글 0·`Infinity`),
+ * Number로 각(도)을 읽던 프롬프트의 글 읽기(226차): Number가 읽는 유한한 글은 그 값 그대로(전과 같은 Number — `45`·`1e1`·`0x1d`·빈 글 0),
  * Number가 못 읽은(NaN) 글이 단위 글자 꼴(`45d30'`·`50g`·`0.7854r` — unitAngleDegrees)이면 그 각을 도로, 그 밖은 전처럼 NaN이라 부르는 곳이 하던
  * 앞 값·0·오류 그대로다. parseFloat 대체가 아니다(`45x`는 전처럼 NaN — parseFloat면 45가 되어 앞 값을 쓰던 결과가 바뀐다).
- * 전에는 -HATCHEDIT·CHANGE·MINSERT·옛 LEADER·DIMLINEAR 회전(R)·UCS Z·MOCORO가 단위 글자 꼴에 조용히 앞 값·0을 썼다. 0 방향·방향은 부르는 쪽이 수에 하던 그대로
+ * 전에는 -HATCHEDIT·CHANGE·MINSERT·옛 LEADER·DIMLINEAR 회전(R)·UCS Z·MOCORO가 단위 글자 꼴에 조용히 앞 값·0을 썼다. 0 방향·방향은 부르는 쪽이 수에 하던 그대로.
+ * 유한하지 않은 값(`1e400`·`Infinity`)도 NaN이다(383차 — 전에는 무한 회전을 그대로 썼다)
  */
 export function numberAngleDegrees(s: string): number {
   const v = Number(s);
-  return Number.isNaN(v) ? (unitAngleDegrees(s) ?? v) : v;
+  return Number.isNaN(v) ? (unitAngleDegrees(s) ?? v) : Number.isFinite(v) ? v : NaN;
 }
 
 /**
@@ -308,6 +329,7 @@ export function numberAngleDegrees(s: string): number {
  * 방위 꼴이 아니거나 각을 읽지 못하면 null — 그런 글은 parseAngle도 읽지 못해 방위를 받는 칸은 `parseBearing(t) ?? parseAngle(t)`
  */
 export function parseBearing(s: string): number | null {
+  if (digitsApart(s)) return null;
   const t = s.trim().replace(/\s+/g, '');
   const sv = /^([NS])(.*?)([EW])$/i.exec(t);
   let r: number;
