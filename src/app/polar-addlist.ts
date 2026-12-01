@@ -7,7 +7,7 @@
  * 새 각도 칸에서 Enter로 넣고 Esc로 그만둔다(상자는 닫지 않는다). 칸에 글을 남긴 채 확인을 누르면 넣어 보고, 안 되면 상자를 닫지 않는다.
  * 화면 읽기: 목록은 listbox(고른 칸은 aria-activedescendant), 단추 이름은 "추가 각도 새로 만들기"·"추가 각도 삭제", 알림은 status.
  */
-import { h } from './ui/dom';
+import { clickKind, h } from './ui/dom';
 import { type AngleUnits, POLARADDANG_MAX, addPolarAngle, formatPolarAngle, removePolarAngle } from './polar';
 
 export interface PolarAddEditor {
@@ -115,7 +115,8 @@ export function polarAddEditor(initial: readonly number[], units: AngleUnits): P
   };
 
   btnNew.addEventListener('click', startNew);
-  btnDel.addEventListener('click', remove);
+  // 한 번만(405차 — 지우면 다음 각도가 골라져, 두 번 누르면 둘을 지웠다). 키보드 Delete는 아래 키 처리
+  btnDel.addEventListener('click', (ev) => clickKind(ev) === 'first' && remove());
   edit.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();

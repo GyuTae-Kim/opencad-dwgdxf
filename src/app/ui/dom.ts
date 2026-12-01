@@ -502,6 +502,23 @@ function watchMenuFit(): void {
   window.visualViewport?.addEventListener('scroll', refit);
 }
 
+/** 마지막 새 누름(click detail 0·1)을 받은 단추(405차 — clickKind) */
+let pressed: EventTarget | null = null;
+
+/**
+ * 단추 click의 누름 꼴(405차 — 버튼 연타 견딤). 마우스 두 번 누르기·손가락 연타는 click을 detail 1·2·3…으로 거듭 보낸다(둘째 뒤 dblclick).
+ * 'first' 새 누름(detail 0 — 키보드 Enter·Space·코드, 1), 'same' 둘째 이후이고 첫 누름도 이 단추, 'stray' 둘째 이후인데 첫 누름은 다른 곳 —
+ * 첫 누름이 닫은 메뉴·대화 상자 뒤에 있던 단추, 닫은 탭·지운 줄 뒤로 당겨진 단추, 첫 누름이 연 대화 상자의 막·단추(사용자가 겨눈 곳이 아니다).
+ * 한 번만 할 일(파일 고르기·저장·새 도면·명령 시작·대화 상자 확인·닫기·지우기)은 'first'만 하고, 누를 때마다 한 걸음인 일(되돌리기·확대·켜고 끄기)은 'stray'만 거른다
+ */
+export function clickKind(ev: Event, el: EventTarget | null = ev.currentTarget): 'first' | 'same' | 'stray' {
+  if (!((ev as MouseEvent).detail > 1)) {
+    pressed = el;
+    return 'first';
+  }
+  return pressed === el ? 'same' : 'stray';
+}
+
 /**
  * 바로가기 메뉴. 키보드: 위·아래 화살표·Home·End로 옮기고 Enter·Space로 고르며, Esc는 닫고 연 곳으로 초점을 돌린다(Tab도 닫는다).
  * 글자 한 자를 치면 그 글자로 이름이 시작하는 다음 켜진 항목으로 옮긴다(265차 — 같은 글자를 다시 치면 그다음, 끝에서 처음으로, 없으면 그대로.
@@ -540,7 +557,9 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
         role: 'menuitem',
         tabindex: -1,
         disabled: !!it.disabled,
-        onclick: () => {
+        // 둘째 누름은 하지 않는다(405차 — 앞 메뉴를 닫고 같은 자리에 뜬 메뉴의 항목이면 'stray')
+        onclick: (ev: Event) => {
+          if (clickKind(ev) !== 'first') return;
           closeMenu(true);
           it.run?.();
         },
@@ -644,7 +663,7 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     'div',
     // 이름은 aria-label(제목과 같은 글 — 다른 코드·시험이 이것으로 상자를 찾는다), 제목은 h2로 둬 화면 읽기 프로그램의 제목 이동에도 잡힌다
     { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 },
-    h('header', {}, h('h2', { class: 'dialog-title', id: titleId }, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': '닫기', title: '닫기', onclick: close, html: icon('close2') })),
+    h('header', {}, h('h2', { class: 'dialog-title', id: titleId }, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': '닫기', title: '닫기', onclick: (ev: Event) => clickKind(ev) === 'first' && close(), html: icon('close2') })),
     h('div', { class: 'body' }, typeof body === 'string' ? h('div', { html: body }) : body),
     h(
       'footer',
@@ -655,7 +674,9 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
           {
             type: 'button',
             class: `btn ${b.primary ? 'primary' : ''}`,
-            onclick: () => {
+            // 한 번만(405차 — 남는 상자의 적용 두 번, 확인이 같은 자리에 연 다음 상자의 단추를 둘째 누름이 누르지 않게)
+            onclick: (ev: Event) => {
+              if (clickKind(ev) !== 'first') return;
               const keep = b.run?.();
               if (keep !== true) close();
             },
@@ -666,6 +687,19 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     ),
   );
   back.append(box);
+  // 상자 안 단추에 처음 닿은 둘째 누름(clickKind 'stray' — 첫 누름이 지운 줄 자리로 올라온 다음 줄 단추, 첫 누름이 연 이 상자의 단추)은 그 단추에 보내지 않는다
+  // (405차 — 목록 줄 「삭제」를 두 번 누르면 다음 줄까지 지웠다). 같은 단추의 둘째·키보드(detail 0)·dblclick(두 번 눌러 고르기)은 그대로
+  box.addEventListener(
+    'click',
+    (ev) => {
+      const b = (ev.target as Element | null)?.closest?.('button');
+      if (b && clickKind(ev, b) === 'stray') {
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+    },
+    true,
+  );
   // 막(바깥) 누르기로 닫기는 click에서(357차 — WCAG 2.5.2 포인터 취소): 전에는 누르는 순간 닫아 넣던 값·답을 버렸고(form·ask는 null),
   // 손가락 톡은 막이 빠진 뒤 오는 click이 밑 칸(리본 단추 등)을 눌렀다. 막에서 누르고 막에서 뗀 click만 닫는다 — 상자 안에서 누른 채(글 고르기)
   // 막으로 끌어 뗀 click(공통 조상 = 막)은 닫지 않는다
@@ -673,8 +707,9 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
   back.addEventListener('pointerdown', (ev) => {
     downOnBack = ev.target === back;
   });
+  // 상자를 연 단추를 두 번 누른 둘째 누름(그 자리를 덮은 막에 닿는다 — 'stray')은 닫지 않는다(405차 — 전에는 연 상자가 곧바로 닫혔다)
   back.addEventListener('click', (ev) => {
-    if (downOnBack && ev.target === back) close();
+    if (downOnBack && ev.target === back && clickKind(ev, back) !== 'stray') close();
     downOnBack = false;
   });
   back.addEventListener('keydown', (ev) => {
