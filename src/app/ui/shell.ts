@@ -1710,7 +1710,9 @@ export class Shell implements UiHooks {
       close.addEventListener('click', () => void app.run('BCLOSE'));
       const save = h('button', { class: 'layouttab', title: '블록 저장 (BSAVE)' }, '블록 저장');
       save.addEventListener('click', () => void app.run('BSAVE'));
-      this.layoutTabs.append(h('span', { class: 'layouttab active blockedit-label' }, `블록 편집기: ${ft(be.name)}`), save, close);
+      // 긴 블록 이름은 말줄임(386차 — styles.css .layouttab) — 같은 글을 title로
+      const label = `블록 편집기: ${ft(be.name)}`;
+      this.layoutTabs.append(h('span', { class: 'layouttab active blockedit-label', title: label }, label), save, close);
       return;
     }
     // 보통 상태의 배치 탭 줄은 W3C APG 탭 꼴(261차 — 260차 보고 (1), 리본·팔레트 탭 꼴): tablist·tab·aria-selected, 고른 탭만 tabindex 0(Tab 한 자리 —
@@ -1724,7 +1726,8 @@ export class Shell implements UiHooks {
       const key = keys[i]!;
       const label = key === MODEL_SPACE ? '모형' : l.name;
       const on = st.displaySpace === key;
-      const b = h('button', { class: `layouttab ${on ? 'active' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabindex: i === sel ? 0 : -1, 'data-layout': key, ...(key !== MODEL_SPACE ? { translate: 'no' } : {}) }, label);
+      // 배치 이름(도면 글)은 길면 말줄임(386차 — styles.css .layouttab 200px) — 전체 이름은 title(ft)
+      const b = h('button', { class: `layouttab ${on ? 'active' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabindex: i === sel ? 0 : -1, 'data-layout': key, ...(key !== MODEL_SPACE ? { translate: 'no', title: ft(l.name) } : {}) }, label);
       b.addEventListener('click', () => void app.trySetSpace(l.blockName));
       b.addEventListener('keydown', (ev) => {
         const to = tabKeyTarget(ev, i, keys.length);
