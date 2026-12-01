@@ -36,6 +36,8 @@ export function registerUtil2Commands(app: App): void {
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && t !== app.cmd.input) return;
       ev.preventDefault();
+      // 켜고 끄기는 처음 누름만(384차 — 누르고 있으면 되풀이마다 뒤집혀 뗀 때 상태가 우연이었다)
+      if (ev.repeat) return;
       const v = pickstyle() ^ 1;
       setPickstyle(v);
       app.cmd.print(v & 1 ? '<그룹 켜기>' : '<그룹 끄기>');

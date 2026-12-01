@@ -1685,8 +1685,10 @@ export class Shell implements UiHooks {
       const tabs = [...this.fileTabs.querySelectorAll<HTMLElement>('.filetab-open')];
       const to = tabKeyTarget(k, tabs.indexOf(open), tabs.length);
       if (to >= 0) tabs[to]!.focus();
-      else if (k.key === 'Delete' && close && !(k.altKey || k.ctrlKey || k.metaKey || k.shiftKey)) close();
-      else return;
+      // 누르고 있는 Delete(384차)는 처음 누름만 닫는다 — 닫은 뒤 초점이 같은 자리(옆 도면 탭)로 가 되풀이마다 다음 도면을 닫았다
+      else if (k.key === 'Delete' && close && !(k.altKey || k.ctrlKey || k.metaKey || k.shiftKey)) {
+        if (!k.repeat) close();
+      } else return;
       k.preventDefault();
       k.stopPropagation();
     });
@@ -2092,7 +2094,8 @@ export class Shell implements UiHooks {
     );
     drop.addEventListener('click', () => this.pickFiles());
     drop.addEventListener('keydown', (ev) => {
-      if ((ev as KeyboardEvent).key === 'Enter') this.pickFiles();
+      // 누르고 있는 Enter는 처음 누름만 고르기 창을 연다(384차)
+      if ((ev as KeyboardEvent).key === 'Enter' && !(ev as KeyboardEvent).repeat) this.pickFiles();
     });
     const sample = h('button', { class: 'btn', onclick: () => void this.openSample() }, iconSpan('sample'), '예제 도면 열기');
     const newDrawing = h(
