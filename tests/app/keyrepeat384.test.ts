@@ -8,7 +8,7 @@
  * 나) 한 번만 할 일(F1·Ctrl+O·S·N·P·1·2·K·0·8·V·Shift+S·L·C·V)·빈 명령행 Enter·Space·Ctrl+J의 직전 명령 되풀이·도면 탭 Delete 닫기·시작 화면 놓기 칸 Enter는
  *     처음 누름만(384차가 고침 — 전에는 되풀이마다 명령·창을 다시 돌리고, 도면 탭 Delete는 초점이 옆 탭으로 가 도면을 차례로 모두 닫았다).
  *     메뉴·대화 상자가 받은(그 키로 닫은) Esc·Enter의 되풀이는 뒤로 새지 않는다(384차가 고침 — 전에는 고른 것을 풀고 돌던 명령을 취소하거나 그 물음에 Enter를 넣었다).
- * 다) 반복이 맞는 일(Ctrl+Z·Y·Shift+Z·Tab·PageDown·A·C, 명령 물음 안 Enter, 글 편집기 Ctrl+Z)은 되풀이마다 그대로(통과 확인).
+ * 다) 반복이 맞는 일(Ctrl+Z·Y·Shift+Z·Tab·PageDown, 명령 물음 안 Enter, 글 편집기 Ctrl+Z)은 되풀이마다 그대로(통과 확인). Ctrl+A·C는 402차부터 한 번만 할 일(나).
  * 라) 누른 채 창을 떠나면(blur — keyup이 오지 않는다) Shift 직교 잠시 켜기·스페이스 끌기가 풀린다(384차가 고침 — 전에는 남아 거리 입력이 남은 직교로,
  *     모든 왼쪽 누름이 화면 이동으로 갔다). 입력기 조합 중 Enter 되풀이는 명령으로 새지 않는다(377차 — 통과 확인). 올가미 Space 되풀이는 꼴을 한 번만 바꾼다(384차가 고침).
  * 진짜 시작 길(src/editor.ts startEditor — ime377 꼴), 가짜 화면·글꼴·엔진(견본 DXF를 읽고 장면은 짓지 않음). 스페이스 끌기만 진짜 CadView(resize375 꼴 — 가짜 GL).
@@ -237,8 +237,9 @@ describe('가) 켜고 끄기는 누르고 있어도 처음 누름만(384차가 �
     const fkeys = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'].map((f) => o(f));
     expect(fkeys, 'F4·F6은 앱이 받지 않음').toEqual([true, true, true, false, true, false, true, true, true, true, true, true]);
     const ctrl = 'gblfuhik08jm\\o1ns9pe2vzyacxr'.split('').map((c) => `${c}:${o(c, { ctrl: true })}`);
+    // Ctrl+A·C는 402차부터 한 번만 할 일(되풀이마다 SELECTALL·COPYCLIP을 다시 시작해 1초에 31번 — tests/ui/keyrepeat402)
     expect(ctrl.join(' ')).toBe(
-      'g:true b:true l:true f:true u:true h:true i:true k:true 0:true 8:true j:false m:false \\:false o:true 1:true n:true s:true 9:true p:true e:true 2:true v:true z:false y:false a:false c:false x:false r:false',
+      'g:true b:true l:true f:true u:true h:true i:true k:true 0:true 8:true j:false m:false \\:false o:true 1:true n:true s:true 9:true p:true e:true 2:true v:true z:false y:false a:true c:true x:false r:false',
     );
     const shift = 'slcvza'.split('').map((c) => `${c}:${o(c, { ctrl: true, shift: true })}`);
     expect(shift.join(' ')).toBe('s:true l:true c:true v:true z:false a:false');
@@ -353,13 +354,14 @@ describe('나) 한 번만 할 일은 처음 누름만, 다) 반복이 맞는 일
         ['COPYBASE', { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true }],
         ['PASTEBLOCK', { key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true }],
         ['PASTECLIP', { key: 'v', code: 'KeyV', ctrlKey: true }],
+        // 402차: 모두 고르기·클립보드로 복사도 처음 누름만(전에는 되풀이 쪽 — 되풀이마다 명령을 다시 시작했다)
+        ['SELECTALL', { key: 'a', code: 'KeyA', ctrlKey: true }],
+        ['COPYCLIP', { key: 'c', code: 'KeyC', ctrlKey: true }],
       ];
       const again: [string, KeyboardEventInit][] = [
         ['U', { key: 'z', code: 'KeyZ', ctrlKey: true }],
         ['REDO', { key: 'y', code: 'KeyY', ctrlKey: true }],
         ['REDO(Shift+Z)', { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true }],
-        ['SELECTALL', { key: 'a', code: 'KeyA', ctrlKey: true }],
-        ['COPYCLIP', { key: 'c', code: 'KeyC', ctrlKey: true }],
         ['다음 도면(Ctrl+Tab)', { key: 'Tab', code: 'Tab', ctrlKey: true }],
         ['다음 배치(Ctrl+PageDown)', { key: 'PageDown', code: 'PageDown', ctrlKey: true }],
       ];

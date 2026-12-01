@@ -85,8 +85,9 @@ export function ctrlAction(ev: { key: string; code?: string; ctrlKey: boolean; m
 
 /**
  * 키를 누르고 있을 때(브라우저가 keydown을 repeat로 거듭 보낸다 — 처음 약 0.5초 뒤 30 ms 안팎마다, 384차) 처음 누름만 할 앱 키(app.ts onKey와 같은 조건):
- * 켜고 끄기 — F2·F3·F5·F7~F12·Ctrl+G·B·L·F·U·H·I·E·9·2, 한 번만 할 일 — F1·Ctrl+O·S·N·P·1·K·0·8·V·Shift+S·L·C·V.
- * 되돌리기·다시 하기(Ctrl+Z·Y·Shift+Z)·Ctrl+Tab·PageUp/Down·R·A·C·X·\·글자·화살표·Esc·Delete·Enter·Space는 되풀이 그대로
+ * 켜고 끄기 — F2·F3·F5·F7~F12·Ctrl+G·B·L·F·U·H·I·E·9·2, 한 번만 할 일 — F1·Ctrl+O·S·N·P·1·K·0·8·V·A·C·Shift+S·L·C·V
+ * (402차 — Ctrl+A 모두 고르기·Ctrl+C 클립보드로 복사도: 되풀이마다 명령을 다시 시작해 1초에 31번 돌았다. 고른 것·복사한 것은 처음 누름과 같다).
+ * 되돌리기·다시 하기(Ctrl+Z·Y·Shift+Z)·Ctrl+Tab·PageUp/Down·R·X·\·글자·화살표·Esc·Delete·Enter·Space는 되풀이 그대로
  * (Enter·Space·Ctrl+J·M의 직전 명령 반복은 pressEnter가 따로 본다). typing: 글 칸(명령행 포함), inCmd: 명령행
  */
 export function onceKey(ev: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }, typing: boolean, inCmd: boolean): boolean {
@@ -96,7 +97,7 @@ export function onceKey(ev: { key: string; code?: string; ctrlKey: boolean; meta
   if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return false;
   const k = shortcutKey(ev);
   if (ev.shiftKey) return k === 's' || (!typing && /^[lcv]$/.test(k));
-  return /^[o1ns9p]$/.test(k) || (!typing && /^[e2v]$/.test(k));
+  return /^[o1ns9p]$/.test(k) || (!typing && /^[e2vac]$/.test(k));
 }
 
 /**

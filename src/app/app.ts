@@ -512,9 +512,19 @@ export class App {
     window.addEventListener(
       'keydown',
       (ev) => {
-        // 새로 누른 키(되풀이 아님)는 앱 키 처리에 닿을 때까지 「앱이 받은 누름」이 아니다(384차 — heldElsewhere: 메뉴·상자가 받은 키의 되풀이를 거른다)
-        if (!ev.repeat) this.heldKey = null;
         const t = ev.target as HTMLElement | null;
+        // 새로 누른 키(되풀이 아님)는 앱 키 처리에 닿을 때까지 「앱이 받은 누름」이 아니다(384차 — heldElsewhere: 메뉴·상자가 받은 키의 되풀이를 거른다).
+        // 되풀이는 처음 누름을 받은 층(402차 — 대화 상자·메뉴·팔레트·글 편집기, 아니면 앱 키 길)에서만: 처음 누름이 연 상자를 그 Enter의 되풀이가 확인했다.
+        // 층 안의 Enter·Delete와 키보드로 고른 단추의 Enter는 처음 누름만(onceRepeat). 막은 되풀이는 기본 동작(단추 누르기)도 막는다. 창을 떠나면 잊는다(release)
+        const layer = keyLayer(t);
+        if (!ev.repeat) {
+          this.heldKey = null;
+          this.heldLayer = layer;
+        } else if (layer !== this.heldLayer || onceRepeat(ev, t, layer)) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          return;
+        }
         if (composing(ev) && !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) ev.stopImmediatePropagation();
       },
       true,
@@ -534,6 +544,9 @@ export class App {
     const release = (leaving: boolean) => {
       this.ctrlTap.cancel();
       this.setShift(false);
+      // 누른 채 떠난 키(402차): 돌아와 오는 그 키의 되풀이는 받지 않는다(새로 누를 때까지 — 위 창 앞 단계)
+      this.heldKey = null;
+      this.heldLayer = undefined;
       if (!leaving) return;
       this.view.releaseHeld();
       this.dropPress();
@@ -3302,6 +3315,8 @@ export class App {
 
   /** 앱 키 처리(onKey·명령행 intercept)에 닿은 마지막 새 누름의 키. 창 앞 단계가 새 누름마다 지운다(384차) */
   private heldKey: string | null = null;
+  /** 마지막 새 누름을 받은 층(402차 — keyLayer, null은 앱 키 길). undefined: 창을 떠난 뒤 새 누름 없음 */
+  private heldLayer: Element | null | undefined = undefined;
 
   /**
    * 누르고 있는 키의 되풀이(repeat)를 앱이 받지 않을지(384차): 새 누름이면 그 키를 적고 거짓, 되풀이는 처음 누름이 앱 키 처리에 닿은 키일 때만 받는다.
@@ -3787,6 +3802,23 @@ function remember(list: string[], v: string): void {
 /** 같은 점(그립·획득점 비교) */
 function samePt(a: Pt, b: Pt): boolean {
   return Math.abs(a.x - b.x) <= 1e-9 * Math.max(1, Math.abs(a.x) + Math.abs(a.y)) && Math.abs(a.y - b.y) <= 1e-9 * Math.max(1, Math.abs(a.x) + Math.abs(a.y));
+}
+
+/** 키를 받는 층(402차): 가장 가까운 대화 상자·메뉴·팔레트·글 편집기. 없으면 null — 앱 키 길(그리기 영역·명령행·리본·상태 막대) */
+function keyLayer(t: Element | null): Element | null {
+  return t?.closest?.('.dialog-back, .menu, .language-list, [role="dialog"], .palette, .te-wrap') ?? null;
+}
+
+/**
+ * 누르고 있는 키의 되풀이 가운데 처음 누름만 할 것(402차): 층 안의 Enter(상자 확인·목록 넣기·단추 누르기 — 여러 줄 글 칸·편집 가능 칸의 줄 바꿈은 그대로)와
+ * Delete(목록 지우기 — 다음 칸이 골라져 되풀이마다 하나씩 지웠다. 글 칸의 글자 지우기는 그대로), 층 밖에서 키보드로 고른 단추·링크·탭의 Enter
+ * (Space처럼 한 번 — 브라우저는 Enter 되풀이마다 단추를 다시 누른다: 리본·상태 막대 단추가 명령을 거듭 시작하고 켜고 끄기를 뒤집었다)
+ */
+function onceRepeat(ev: KeyboardEvent, t: HTMLElement | null, layer: Element | null): boolean {
+  if (!t) return false;
+  const text = t.tagName === 'TEXTAREA' || t.isContentEditable;
+  if (ev.key === 'Enter') return layer ? !text : keyboardControl(t);
+  return ev.key === 'Delete' && !!layer && !text && t.tagName !== 'INPUT';
 }
 
 /** 두 번 누른 객체의 기본 편집 명령(표·참조·호 문자·여러 줄·해치·문자는 앞에서 처리). 없으면 null(특성 팔레트) */
