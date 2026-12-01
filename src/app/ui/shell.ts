@@ -921,6 +921,16 @@ function focusAfter(from: HTMLElement, skip: Element): boolean {
   return false;
 }
 
+/** 리본 패널(몸의 자식 하나) 안 초점 받는 칸(404차 — 다시 그린 뒤 초점 되돌리기) */
+const ribbonFields = (panel: Element | undefined): HTMLElement[] => (panel ? [...panel.querySelectorAll<HTMLElement>('button, select, input, [tabindex]')] : []);
+
+/** 리본 몸 안 초점 자리: [패널 차례(몸의 자식 — 펼친 패널·접힌 패널 모두 탭의 패널 차례), 그 패널 안 칸 차례]. 몸 밖이면 null */
+function ribbonSpot(ribbon: HTMLElement, el: Element | null): [number, number] | null {
+  if (!el || el === ribbon || !ribbon.contains(el)) return null;
+  const i = [...ribbon.children].findIndex((k) => k.contains(el));
+  return i < 0 ? null : [i, ribbonFields(ribbon.children[i]).indexOf(el as HTMLElement)];
+}
+
 export class Shell implements UiHooks {
   private readonly title: HTMLDivElement;
   private readonly ribbonTabs: HTMLDivElement;
@@ -1036,6 +1046,8 @@ export class Shell implements UiHooks {
       rt = window.setTimeout(() => {
         this.buildRibbon();
         this.fitStatus();
+        // 낮아진 명령행 기록 칸도 마지막 줄을 보인다(404차)
+        app.cmd.keepEnd();
       }, 150);
     });
     // 뒤로·앞으로 가기로 되살린 쪽(387차 — pageshow persisted: 떠날 때 화면 그대로)의 시작 화면 최근 문서는 다시 읽는다. 전에는 그사이 다른 탭이
@@ -1305,6 +1317,9 @@ export class Shell implements UiHooks {
     // 다시 그린 뒤 같은 패널의 새 접힌 단추로, 그 패널이 더는 접히지 않으면(창이 넓어짐) 고른 리본 탭으로
     const open = this.foldedPop;
     const back = open?.pop.contains(document.activeElement) ? open.panel : null;
+    // 리본 패널 안 키보드 초점(명령 단추·도면층 고르기 상자 등 — 접힌 팝업 밖)은 다시 그린 뒤 같은 패널의 같은 차례 칸으로(404차 — 창 크기 바뀜(브라우저
+    // 확대 Ctrl +/- 포함)마다 150ms 뒤 다시 그려 초점이 본문으로 빠졌다). 그 패널이 접히거나 펴졌으면 그 패널의 첫 칸(접힌 단추)
+    const spot = back ? null : ribbonSpot(this.ribbon, document.activeElement);
     this.closeFoldedPop(false);
     // 탭을 다시 만들어도 키보드 초점은 같은 자리의 탭에 남긴다
     const focusedTab = [...this.ribbonTabs.children].indexOf(document.activeElement as Element);
@@ -1378,6 +1393,12 @@ export class Shell implements UiHooks {
       ((f?.isConnected ? f.querySelector<HTMLElement>('button.folded') : null) ?? (this.ribbonTabs.children[this.activeTab] as HTMLElement | undefined))?.focus({ preventScroll: true });
     }
     this.refreshRibbonState();
+    // 켜고 끈 뒤에 둔다(꺼진 칸은 초점을 받지 못한다)
+    if (spot) {
+      const list = ribbonFields(this.ribbon.children[spot[0]]);
+      const on = (el: HTMLElement | undefined) => (el && !(el as HTMLButtonElement).disabled ? el : undefined);
+      (on(list[spot[1]]) ?? list.find((el) => on(el)) ?? (this.ribbonTabs.children[this.activeTab] as HTMLElement | undefined))?.focus({ preventScroll: true });
+    }
   }
 
   private panelBody(p: Panel): HTMLDivElement {

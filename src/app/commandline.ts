@@ -194,6 +194,21 @@ export class CommandLine {
   toggleHistory(): void {
     this.hist.classList.toggle('expanded');
     this.hist.scrollTop = this.hist.scrollHeight;
+    this.histClient = this.hist.clientHeight;
+  }
+
+  /** 기록 칸을 맨 아래로 굴렸을 때의 보이는 높이(404차 — keepEnd가 크기 바뀜 앞의 높이로 견준다) */
+  private histClient = 0;
+
+  /**
+   * 기록 칸 높이가 바뀐 뒤(404차 — 휴대폰을 돌리거나 창이 낮아지면 CSS가 기록 칸을 64 → 50 → 34px로 줄이는데 scrollTop은 그대로라 마지막 줄이
+   * 가려졌다) 맨 아래를 보던 칸은 맨 아래로 다시 굴린다. 위로 굴려 지난 줄을 보던 칸은 그대로. 셸의 창 크기 처리기(150ms 뒤 한 번)가 부른다
+   */
+  keepEnd(): void {
+    const h = this.hist;
+    const end = h.scrollTop + this.histClient >= h.scrollHeight - 2;
+    this.histClient = h.clientHeight;
+    if (end) h.scrollTop = h.scrollHeight;
   }
 
   /** 출력을 지켜보는 고리(스크립트 실행기가 오류 출력을 알아챈다). text는 표시를 뺀 글, shown은 표시를 둔 글(다시 찍을 때 — 107차) */
@@ -249,6 +264,7 @@ export class CommandLine {
     this.hist.append(div);
     while (this.hist.childElementCount > 400) this.hist.firstElementChild?.remove();
     this.hist.scrollTop = this.hist.scrollHeight;
+    this.histClient = this.hist.clientHeight;
     // 같은 틱에 같은 소식을 알림 줄로도 띄우는 곳(열기·받기 실패·LISP 알림 등)이 거듭 읽히지 않게 알린다(356차 — ui/dom.ts noteLogged)
     noteLogged(this.el);
   }

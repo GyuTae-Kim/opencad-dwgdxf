@@ -661,6 +661,7 @@
   "tests/ui/print388.test.ts": 1210,
   "tests/ui/rejections397.test.ts": 683,
   "tests/ui/reopen395.test.ts": 1336,
+  "tests/ui/resize404.test.ts": 11100,
   "tests/ui/ribbon-tip.test.ts": 5,
   "tests/ui/sensory362.test.ts": 300,
   "tests/ui/softkeyboard393.test.ts": 920,

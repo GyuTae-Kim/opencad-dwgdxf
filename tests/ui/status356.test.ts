@@ -196,8 +196,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
     expect(cl).toContain("this.hist.setAttribute('role', 'log');");
     expect(cl).toContain("this.hist.setAttribute('aria-live', 'polite');");
     expect(cl.match(/this\.hist\.append\(/g)).toHaveLength(1);
-    // 기록 줄을 붙인 뒤(같은 함수 안 — 줄 넷 안) 알린다
-    expect(cl).toMatch(/this\.hist\.append\(div\);(?:\n[^\n]*){0,3}\n\s*noteLogged\(this\.el\);\n\s*\}/);
+    // 기록 줄을 붙인 뒤(같은 함수 안 — 줄 다섯 안; 404차가 맨 아래로 굴린 때의 보이는 높이 적기 한 줄을 더함) 알린다
+    expect(cl).toMatch(/this\.hist\.append\(div\);(?:\n[^\n]*){0,4}\n\s*noteLogged\(this\.el\);\n\s*\}/);
     const dom = SRC.get('src/app/ui/dom.ts')!;
     expect(dom).toContain('export function noteLogged(el: Element): void {');
     expect(dom).toContain('const quiet = !action && logged !== null && logShown(logged);');
