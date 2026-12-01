@@ -274,6 +274,8 @@ export class MobileView {
   readonly bar: HTMLDivElement;
   /** 측정 띠·정보 카드(도면 영역 아래) */
   readonly card: HTMLDivElement;
+  /** 카드를 감싼 알림 칸(399차 — 셸이 도면 칸에 붙인다) */
+  readonly region: HTMLDivElement;
   private readonly measureBtns = new Map<string, HTMLButtonElement>();
   /** 지금 명령이 남긴 결과·오류 줄 */
   private lines: ResultLine[] = [];
@@ -338,7 +340,10 @@ export class MobileView {
     more.setAttribute('aria-haspopup', 'menu');
     more.setAttribute('aria-expanded', 'false');
     this.bar = h('div', { class: 'viewbar', role: 'toolbar', 'aria-label': '보기 도구' }, fit, ...measures, layers, dims, more);
-    this.card = h('div', { class: 'mview-card', role: 'status', 'aria-live': 'polite', hidden: true });
+    // 알림 칸은 카드를 감싼 늘 있는 칸(399차): 카드는 숨었다가(hidden) 글과 함께 보여, 카드 자신이 알림 칸이면 화면 낭독기가 숨김 뒤 첫 글(재기 첫 물음·
+    // 결과·정보 카드)을 읽지 않았다. 감싼 칸은 자리를 차지하지 않는다(카드는 도면 칸에 떠 있다)
+    this.card = h('div', { class: 'mview-card', hidden: true });
+    this.region = h('div', { role: 'status', 'aria-live': 'polite' }, this.card);
     app.cmd.watchers.add({
       prompt: () => this.queue(),
       print: (text, cls, measure) => this.onPrint(text, cls, measure),

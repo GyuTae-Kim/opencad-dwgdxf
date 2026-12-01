@@ -152,8 +152,8 @@ export interface LayerFilterPanel {
   barButtons: HTMLElement[];
   /** 도면층 표를 필터 트리와 나란히 둔다(트리를 숨겼으면 표 그대로) */
   wrap(list: HTMLElement): HTMLElement;
-  /** 필터 반전 확인란과 상태 줄 */
-  footer(shown: number): HTMLElement;
+  /** 필터 반전 확인란과 상태 줄. say: 상태 줄 글을 받는 쪽(399차 — 팔레트의 늘 있는 알림 칸; 상태 줄은 다시 그릴 때마다 새로 만들어 알림 칸이 아니다) */
+  footer(shown: number, say?: (text: string) => void): HTMLElement;
   /** 도면층 행의 오른쪽 클릭 메뉴에 덧붙일 항목 */
   rowMenu(layerName: string): MenuItem[];
   /** 도면층 행을 끌어 그룹 필터에 놓을 수 있게 */
@@ -304,7 +304,7 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
       list.classList.add('lf-list');
       return h('div', { class: 'lf-split' }, tree(), list);
     },
-    footer(shown) {
+    footer(shown, say) {
       const box = h('input', { type: 'checkbox', 'aria-label': '필터 반전' }) as HTMLInputElement;
       box.checked = res.invert;
       box.addEventListener('change', () => {
@@ -313,7 +313,10 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
       });
       // 틀 「{0}{1}: …개 도면층 중 …개 표시」의 잡은 이름(328차): 사용자 필터·외부 참조 하나는 도면 글(위 트리와 같은 가름), 모두·사용된 모든 도면층 같은 기본 노드는 앱 글이라 먼저 옮긴다
       const label = isUserRef(res.ref) || res.ref.startsWith('XREF:') ? ft(res.label) : uiText(res.label);
-      return h('div', { class: 'lf-foot' }, h('label', { title: '필터 조건에 맞지 않는 도면층을 보여 줍니다' }, box, '필터 반전(I)'), h('span', { role: 'status' }, filterStatusText(label, res.total, shown, res.invert)));
+      // 상태 줄은 보이는 글만 — 다시 그릴 때마다 새로 만들어 알림 칸이면 늘 글이 든 채 붙어 읽히지 않았다(399차). 알리기는 say(팔레트의 늘 있는 칸)
+      const text = filterStatusText(label, res.total, shown, res.invert);
+      say?.(text);
+      return h('div', { class: 'lf-foot' }, h('label', { title: '필터 조건에 맞지 않는 도면층을 보여 줍니다' }, box, '필터 반전(I)'), h('span', {}, text));
     },
     rowMenu(layerName) {
       const groups = filters.filter((f) => f.kind === 'group');

@@ -70,6 +70,23 @@ function logShown(el: Element): boolean {
   return true;
 }
 
+/** 같은 틱에 명령행 기록에 줄을 붙였고 그 기록이 읽히는가(399차 — 시작 화면 열기 실패 안내 상자가 기록과 같은 소식을 다시 알리지 않게) */
+export function loggedNow(): boolean {
+  return logged !== null && logShown(logged);
+}
+
+/**
+ * 알림 상자 칸(알림 영역 — toast가 쓴다). 없으면 빈 채로 만들어 붙인다. 앱은 시작에 한 번 부른다(399차): 알림 영역이 글과 함께 붙으면 화면 낭독기는
+ * 그 글을 읽지 않는다 — 전에는 첫 알림 때 칸을 만들어 같은 일 차례에 첫 알림을 넣어, 오류(role=alert) 아닌 첫 알림이 읽히지 않았다
+ */
+export function toastArea(): HTMLDivElement {
+  if (!toastWrap || !toastWrap.isConnected) {
+    toastWrap = h('div', { class: 'toast-wrap', role: 'status', 'aria-live': 'polite' });
+    document.body.append(toastWrap);
+  }
+  return toastWrap;
+}
+
 /**
  * 잠깐 보이는 알림. 오류는 화면 읽기 프로그램이 바로 읽게 role="alert"로 둔다.
  * action이 있으면 단추와 닫기 단추를 붙이고 시간으로 닫지 않는다(355차 — WCAG 2.2.1: 누를 단추가 든 알림은 누를 때까지). 단추 없는 알림은 ms 뒤 닫히되
@@ -80,10 +97,8 @@ function logShown(el: Element): boolean {
  */
 export function toast(source: string | (() => string), kind: 'info' | 'warn' | 'error' = 'info', ms = 4200, action?: ToastAction): HTMLDivElement {
   const text = typeof source === 'function' ? source() : source;
-  if (!toastWrap || !toastWrap.isConnected) {
-    toastWrap = h('div', { class: 'toast-wrap', role: 'status', 'aria-live': 'polite' });
-    document.body.append(toastWrap);
-  }
+  // 붙어 있는 알림 상자 칸(이 함수 안에서는 이 이름이 모듈 칸을 가린다 — 늘 붙은 칸)
+  const toastWrap = toastArea();
   if (!dodging) {
     dodging = true;
     document.addEventListener('focusin', (ev) => dodgeToasts(ev.target instanceof Element ? ev.target : null));

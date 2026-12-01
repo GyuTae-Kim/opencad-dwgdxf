@@ -209,6 +209,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
   'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
+  'src/app/ui/palettes.ts': { n: 1, why: '통과 — 399차 도면층 수 알림 칸: 화면 밖 1px(보이지 않음)이고 DOM도 팔레트 끝(탭 몸 뒤)이라 읽는 차례 그대로' },
 };
 const TS_RE =
   /position:\s*['"]?(?:absolute|fixed)|grid-(?:area|row|column)(?:-start|-end)?\s*:|(?:row|column)-reverse|[;{]\s*order\s*:\s*-?\d|\.style\.(?:order|gridRow|gridColumn|gridArea|flexDirection|position)\s*=|setProperty\(\s*['"](?:order|grid-[a-z-]+|position|flex-direction)['"]/g;

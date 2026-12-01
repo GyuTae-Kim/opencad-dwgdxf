@@ -17,7 +17,7 @@ import { loadLispFile } from '../lisp';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
-import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, loggedNow, moveMenuOpener, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
@@ -1062,7 +1062,10 @@ export class Shell implements UiHooks {
       this.root,
     );
     this.root.insertBefore(this.mobile.bar, this.ribbonTabs);
-    this.drawingHost.append(this.mobile.card);
+    // 카드는 알림 칸(감싼 칸)째로(399차)
+    this.drawingHost.append(this.mobile.region);
+    // 알림 상자 칸은 빈 채로 미리 붙인다(399차 — 첫 알림 때 만들면 글이 든 채 붙어 화면 낭독기가 첫 알림을 읽지 않았다)
+    toastArea();
     // 도면 위 측정 결과 글·커서 툴팁이 비킬 판: 측정 띠·정보 카드, 휴대폰의 특성 시트(넓은 화면 옆 창은 보기와 겹치지 않아 빠진다)
     app.coverEls.push(this.mobile.card, this.palette.el);
     this.mobile.apply(startInViewMode(readMobileMode(), isCoarse(), window.innerWidth, window.innerHeight));
@@ -2109,6 +2112,10 @@ export class Shell implements UiHooks {
       h('div', { class: 'start-error-body' }, h('strong', { class: 'start-error-name', translate: 'no' }, this.startErrorName?.() ?? name), h('p', { class: 'start-error-msg' }, info.message), h('p', { class: 'start-error-hint' }, info.hint)),
       close,
     );
+    // 같은 틱에 명령행 기록(알림 영역)에 같은 소식(이름 — 까닭·할 일)을 적었고 기록이 읽히면 상자는 보이기만 한다(399차 — 356차 알림 꼴:
+    // 전에는 기록 두 줄과 이 상자가 같은 소식을 두 번 읽었다. 기록이 숨었거나 없으면 전처럼 바로 읽히는 알림)
+    if (loggedNow()) this.startError.removeAttribute('role');
+    else this.startError.setAttribute('role', 'alert');
     this.startError.hidden = false;
     this.startError.scrollIntoView?.({ block: 'nearest' });
   }

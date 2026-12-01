@@ -120,6 +120,20 @@ export class Palette {
   private readonly drawn = new WeakMap<Element, string>();
   /** 몸을 비우는 중(257차 — 그동안 칸이 받는 blur는 칸 떠남이 아니다) */
   private redrawing = false;
+  /**
+   * 도면층 탭의 「…개 도면층 중 …개 표시」를 읽는 알림 칸(399차): 탭 몸은 다시 그릴 때마다 비우고 새로 만들어, 그 안의 알림 칸은 늘 글이 든 채 붙어
+   * 화면 낭독기가 찾기 결과 수를 읽지 않았다. 몸 밖에 늘 있고 글이 바뀔 때만 쓴다(보이는 글은 꼬리 줄 — 이 칸은 화면 밖)
+   */
+  private readonly say = h('div', { role: 'status', style: 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap' });
+  /** 그 칸에 마지막으로 쓴 원문(칸 글은 번역층이 화면 언어로 옮기므로 넘긴 원문으로 견준다) */
+  private sayText = '';
+
+  /** 도면층 수 알림 칸에 쓴다 — 지난번과 같은 글이면 쓰지 않는다(고른 것 바뀜 등 수가 그대로인 다시 그리기는 다시 읽지 않게) */
+  private sayCount(t: string): void {
+    if (t === this.sayText) return;
+    this.sayText = t;
+    this.say.textContent = t;
+  }
 
   constructor(
     private readonly app: App,
@@ -142,7 +156,7 @@ export class Palette {
         true,
       );
     const grip = h('div', { class: 'palette-resize', 'aria-hidden': 'true' });
-    this.el = h('div', { class: 'palette', hidden: true }, grip, h('div', { class: 'palette-head' }, this.tabs, close), this.body);
+    this.el = h('div', { class: 'palette', hidden: true }, grip, h('div', { class: 'palette-head' }, this.tabs, close), this.body, this.say);
     // 휴대폰 시트는 Esc로 닫는다(255차 — 252차 보고 (3), W3C APG 상자 꼴의 Esc를 비모달 시트에): 초점이 시트 안 글 칸 밖일 때만 —
     // 글 칸의 Esc가 먼저고(앱 키 처리의 typing 꼴) 안쪽이 이미 처리한 Esc도 그대로 둔다. 앱 취소로 넘기지 않아 진행 중인 재기는 그대로다
     // (대화 상자 Esc 꼴 — 시트 밖·연 단추에서 한 번 더 누르면 앱이 취소한다). 데스크톱 팔레트는 그대로(앱 취소)
@@ -285,6 +299,8 @@ export class Palette {
     this.redrawing = true;
     this.body.innerHTML = '';
     this.redrawing = false;
+    // 도면층 수 알림 칸은 도면층 탭에만(399차 — 비우기는 읽히지 않는다)
+    if (this.tab !== 'layers' || !this.app.active) this.sayCount('');
     const st = this.app.active;
     if (!st) {
       this.body.append(h('div', { class: 'empty' }, '열린 도면이 없습니다.'));
@@ -782,7 +798,7 @@ export class Palette {
           tbody,
         ),
       )),
-      lf.footer(rows.length),
+      lf.footer(rows.length, (t) => this.sayCount(t)),
       // 보기 모드는 켜고 끄기만이라 데스크톱 조작(두 번 누르기·오른쪽 클릭) 안내 대신 보기 단추 "도면층"의 설명 글(모드를 바꾸면 setViewOnly가 다시 그린다)
       h(
         'div',

@@ -140,6 +140,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/layertools-ui.ts': 1,
   // T8 관리자 목록 머리 줄(sticky — 같은 규칙)
   'src/app/mgr-ui.ts': 1,
+  // 399차 팔레트의 도면층 수 알림 칸(화면 밖 1px — clip-path로 보이지 않아 아무것도 덮지 않는다)
+  'src/app/ui/palettes.ts': 1,
   // T5 참조 편집 막대(도면 캔버스 위)
   'src/app/refedit-ui.ts': 1,
   // T3 글 편집기 틀·도구 막대·손잡이(사용자가 엶 — Esc로 끝)
