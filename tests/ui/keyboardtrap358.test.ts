@@ -125,7 +125,7 @@ describe('다) 소스 셈 — Tab 처리·초점을 잃을 때 듣는 자리·�
     expect(count(/"Tab"|keyCode === 9|\.which === 9/g)).toEqual({});
   });
 
-  it('초점을 잃을 때 듣는 자리 7(6파일 — 표 B1~B7)·모달 가두기 1(T9 대화 상자)', () => {
+  it('초점을 잃을 때 듣는 자리 8(7파일 — 표 B1~B7, 384차 B8)·모달 가두기 1(T9 대화 상자)', () => {
     expect(count(/'(?:blur|focusout)'/g)).toEqual({
       'src/app/app.ts': 1,
       'src/app/gripmenu.ts': 1,
@@ -133,6 +133,8 @@ describe('다) 소스 셈 — Tab 처리·초점을 잃을 때 듣는 자리·�
       'src/app/textedit/editor.ts': 1,
       'src/app/ui/dom.ts': 1,
       'src/app/ui/palettes.ts': 2,
+      // B8(384차): 창 blur — 스페이스를 누른 채 창을 떠나면 스페이스 끌기를 푼다(초점을 가두지 않음 — 「누르고 있음」 풀기만)
+      'src/app/view.ts': 1,
     });
     // 속성 꼴(h()의 onblur 등)·큰따옴표 꼴 0
     expect(count(/\bon(?:blur|focusout)\b/gi)).toEqual({});

@@ -84,6 +84,22 @@ export function ctrlAction(ev: { key: string; code?: string; ctrlKey: boolean; m
 }
 
 /**
+ * 키를 누르고 있을 때(브라우저가 keydown을 repeat로 거듭 보낸다 — 처음 약 0.5초 뒤 30 ms 안팎마다, 384차) 처음 누름만 할 앱 키(app.ts onKey와 같은 조건):
+ * 켜고 끄기 — F2·F3·F5·F7~F12·Ctrl+G·B·L·F·U·H·I·E·9·2, 한 번만 할 일 — F1·Ctrl+O·S·N·P·1·K·0·8·V·Shift+S·L·C·V.
+ * 되돌리기·다시 하기(Ctrl+Z·Y·Shift+Z)·Ctrl+Tab·PageUp/Down·R·A·C·X·\·글자·화살표·Esc·Delete·Enter·Space는 되풀이 그대로
+ * (Enter·Space·Ctrl+J·M의 직전 명령 반복은 pressEnter가 따로 본다). typing: 글 칸(명령행 포함), inCmd: 명령행
+ */
+export function onceKey(ev: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }, typing: boolean, inCmd: boolean): boolean {
+  if (/^F([1235789]|1[012])$/.test(ev.key)) return true;
+  const a = !typing || inCmd ? ctrlAction(ev) : null;
+  if (a) return 'toggle' in a || 'run' in a;
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return false;
+  const k = shortcutKey(ev);
+  if (ev.shiftKey) return k === 's' || (!typing && /^[lcv]$/.test(k));
+  return /^[o1ns9p]$/.test(k) || (!typing && /^[e2v]$/.test(k));
+}
+
+/**
  * Ctrl(⌘) 한 번 누르기: Ctrl을 눌렀다가 그 사이 다른 키·클릭 없이 떼면 한 번 누른 것이다(다기능 그립의 Ctrl 순환).
  * Ctrl을 누른 채 찍기(그립 복사)·Ctrl 단축키는 누르기로 치지 않는다. 오래 누르고 있다가 떼도 치지 않는다.
  */

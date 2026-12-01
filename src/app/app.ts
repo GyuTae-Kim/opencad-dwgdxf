@@ -51,7 +51,7 @@ import { type Override, parseOverride, runPointOverride } from './osnap-override
 import { type ExtAnchor, findExtAnchor, segmentDirAt } from './snap';
 import { DragGhost, type DropAction, commitDrag, dropMenuItems, pasteDragAsBlock, pressKind } from './dragmove';
 import { Lasso } from './lasso';
-import { CtrlTap, composing, ctrlAction, latinName, shortcutKey } from './keys';
+import { CtrlTap, composing, ctrlAction, latinName, onceKey, shortcutKey } from './keys';
 import { commandLineMenu, commandMenu, idleMenu, osnapItems, showContextMenu } from './ctxmenu';
 import { listGroups } from '../edit/util/groups';
 import {
@@ -512,6 +512,8 @@ export class App {
     window.addEventListener(
       'keydown',
       (ev) => {
+        // 새로 누른 키(되풀이 아님)는 앱 키 처리에 닿을 때까지 「앱이 받은 누름」이 아니다(384차 — heldElsewhere: 메뉴·상자가 받은 키의 되풀이를 거른다)
+        if (!ev.repeat) this.heldKey = null;
         const t = ev.target as HTMLElement | null;
         if (composing(ev) && !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) ev.stopImmediatePropagation();
       },
@@ -525,9 +527,12 @@ export class App {
       if (ev.key === 'Shift') this.setShift(false);
       this.ctrlTapKey(ev, false);
     });
-    // Ctrl을 누른 채 찍거나 창을 떠나면 Ctrl 한 번 누르기가 아니다
+    // Ctrl을 누른 채 찍거나 창을 떠나면 Ctrl 한 번 누르기가 아니다. 창을 떠나면 keyup이 오지 않아 Shift 직교 잠시 켜기도 푼다(384차 — 남으면 돌아와 친 거리가 남은 직교 방향으로 갔다)
     window.addEventListener('pointerdown', () => this.ctrlTap.cancel(), true);
-    window.addEventListener('blur', () => this.ctrlTap.cancel());
+    window.addEventListener('blur', () => {
+      this.ctrlTap.cancel();
+      this.setShift(false);
+    });
     // 앱 안에서는 브라우저 기본 메뉴를 막는다(입력란·편집 가능한 곳·고른 글이 있을 때는 그대로)
     if (typeof document.addEventListener === 'function')
       document.addEventListener(
@@ -3219,10 +3224,29 @@ export class App {
    * 처리했으면 true(명령행은 기본 동작을 막고 넘어간다)
    */
   private interceptKey(ev: KeyboardEvent): boolean {
+    // 메뉴·상자가 받은 키의 되풀이(384차)는 명령행도 받지 않는다(처리한 것으로 — 명령행은 기본 동작을 막고 넘어간다)
+    if (this.heldElsewhere(ev)) return true;
     if (this.subKey(ev)) return true;
-    if (ev.key === ' ' && this.press?.lasso) return this.cycleLasso();
+    // 올가미 꼴 순환은 처음 누름만(384차 — 누르고 있으면 되풀이마다 돌아 뗀 때 꼴이 우연이었다). 되풀이는 처리한 것으로(Enter로 가지 않게)
+    if (ev.key === ' ' && this.press?.lasso) return ev.repeat || this.cycleLasso();
     if (ev.key === 'Tab' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !this.cmd.suggesting) return this.snapTab() || this.dynTab();
     return false;
+  }
+
+  /** 앱 키 처리(onKey·명령행 intercept)에 닿은 마지막 새 누름의 키. 창 앞 단계가 새 누름마다 지운다(384차) */
+  private heldKey: string | null = null;
+
+  /**
+   * 누르고 있는 키의 되풀이(repeat)를 앱이 받지 않을지(384차): 새 누름이면 그 키를 적고 거짓, 되풀이는 처음 누름이 앱 키 처리에 닿은 키일 때만 받는다.
+   * 처음 누름을 메뉴·대화 상자가 받아(그 Esc·Enter로 닫음) 초점이 뒤로 오면 되풀이가 새어 고른 것을 풀거나 돌던 명령을 취소하거나 그 물음에 Enter를 넣었다
+   * (ui/dom.ts 대화 상자 — 「명령 중에 연 상자를 Esc로 닫아도 진행 중인 명령은 그대로」)
+   */
+  private heldElsewhere(ev: KeyboardEvent): boolean {
+    if (!ev.repeat) {
+      this.heldKey = ev.key;
+      return false;
+    }
+    return this.heldKey !== ev.key;
   }
 
   /** Ctrl(⌘) 한 번 누르기(다기능 그립의 Ctrl 순환) */
@@ -3302,17 +3326,21 @@ export class App {
     return !!top && top !== (redo ? floor?.redo : floor?.undo);
   }
 
-  /** Enter(Ctrl+J·Ctrl+M·도면 위 Enter): 명령 중이면 입력, 아니면 직전 명령 반복(보기 모드는 보기 모드가 여는 명령만 — repeatName) */
-  private pressEnter(inCmd: boolean): void {
+  /**
+   * Enter(Ctrl+J·Ctrl+M·도면 위 Enter): 명령 중이면 입력, 아니면 직전 명령 반복(보기 모드는 보기 모드가 여는 명령만 — repeatName).
+   * held(누르고 있는 키의 되풀이 — 384차): 물음에는 그대로 넣고(AutoCAD 데스크톱 키 반복 꼴), 직전 명령 반복은 처음 누름만 —
+   * 전에는 되풀이마다 직전 명령을 다시 돌려(물음이 있는 명령은 「시작 → 다음 되풀이 Enter로 끝 → 다시 시작」) 수십 번 돌았다
+   */
+  private pressEnter(inCmd: boolean, held = false): void {
     const again = this.repeatName;
-    if (inCmd) this.cmd.submitCurrent();
+    if (inCmd) this.cmd.submitCurrent(held);
     else if (this.request) this.onInput('', true);
-    else if (again) void this.run(again);
+    else if (again && !held) void this.run(again);
   }
 
-  /** Ctrl 단축키(keys.ts)의 동작 */
-  private ctrlKey(a: NonNullable<ReturnType<typeof ctrlAction>>, inCmd: boolean): void {
-    if ('enter' in a) return this.pressEnter(inCmd);
+  /** Ctrl 단축키(keys.ts)의 동작. held: 누르고 있는 키의 되풀이(Ctrl+J·M — pressEnter) */
+  private ctrlKey(a: NonNullable<ReturnType<typeof ctrlAction>>, inCmd: boolean, held = false): void {
+    if ('enter' in a) return this.pressEnter(inCmd, held);
     if ('cancel' in a) {
       if (inCmd) this.cmd.escape();
       else this.cancel();
@@ -3355,6 +3383,13 @@ export class App {
     if (ev.key === 'Shift') this.setShift(true);
     // 대화상자·메뉴 안의 키는 그 상자가 받는다(글자가 뒤의 명령행으로 가거나, Enter가 단추 대신 명령을 끝내지 않게)
     if (t?.closest?.('.dialog-back, .menu, .language-list')) return;
+    // 키를 누르고 있으면(브라우저가 keydown을 repeat로 거듭 보낸다 — 384차): 처음 누름을 메뉴·상자가 받은 키의 되풀이(heldElsewhere)와
+    // 켜고 끄기·한 번만 할 일(keys.ts onceKey — F2·F7·Ctrl+G·Ctrl+O·Ctrl+S 등)의 되풀이는 처음 누름이 막은 브라우저 기본 동작(저장·인쇄 창 등)만 막고 버린다.
+    // 전에는 되풀이마다 뒤집혀 손을 뗀 때 상태가 우연이었고, 열기·저장·플롯 창과 명령을 거듭 불렀다
+    if (this.heldElsewhere(ev) || (ev.repeat && onceKey(ev, typing, inCmd))) {
+      ev.preventDefault();
+      return;
+    }
     // 명령행 입력란의 키는 명령행이 먼저 처리했다(intercept). 여기서는 막힌 키를 다시 보지 않는다
     if (inCmd && ev.defaultPrevented && (ev.key === ' ' || ev.key === 'Tab')) return;
     // Ctrl 제도 보조·입력 키(글을 고치는 다른 입력란에서는 그 입력란의 키).
@@ -3362,7 +3397,7 @@ export class App {
     const ca = !typing || inCmd ? ctrlAction(ev) : null;
     if (ca && !(this.viewOnly && 'run' in ca && ca.run === 'HYPERLINK')) {
       ev.preventDefault();
-      this.ctrlKey(ca, inCmd);
+      this.ctrlKey(ca, inCmd, ev.repeat);
       return;
     }
     // 기능 키는 어디서나
@@ -3551,7 +3586,7 @@ export class App {
     }
     if ((ev.key === 'Enter' || ev.key === ' ') && !mod) {
       ev.preventDefault();
-      this.pressEnter(false);
+      this.pressEnter(false, ev.repeat);
       return;
     }
     if (ev.key === 'Delete' || (ev.key === 'Backspace' && !this.request)) {

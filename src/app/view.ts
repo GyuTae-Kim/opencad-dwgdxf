@@ -1689,6 +1689,10 @@ export class CadView {
     window.addEventListener('keyup', (ev) => {
       if (ev.code === 'Space') this.spaceHeld = false;
     });
+    // 스페이스를 누른 채 창을 떠나면 keyup이 오지 않는다(384차): 남으면 그 뒤 모든 왼쪽 누름이 화면 이동이 되어 고르기·점 찍기를 못 했다
+    window.addEventListener('blur', () => {
+      this.spaceHeld = false;
+    });
   }
 
   private spaceHeld = false;

@@ -620,6 +620,8 @@ export class TextEditor {
     if (mod && !ev.altKey) {
       // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey: 한글 Ctrl+ㅋ 되돌리기·Ctrl+ㅠ 굵게)
       const k = shortcutKey(ev);
+      // 누르고 있으면(384차): 굵게·기울임·밑줄 켜고 끄기와 필드 상자는 처음 누름만(되풀이는 기본 동작만 막음 — 전에는 되풀이마다 뒤집히고 상자를 거듭 불렀다). 되돌리기·다시 하기는 되풀이 그대로
+      if (ev.repeat && (k === 'f' || (/^[biu]$/.test(k) && !ev.shiftKey))) return this.prevent(ev, () => {});
       if (k === 'b' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('bold'));
       if (k === 'i' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('italic'));
       if (k === 'u' && !ev.shiftKey) return this.prevent(ev, () => this.toggle('underline'));

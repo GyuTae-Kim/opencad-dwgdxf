@@ -159,9 +159,9 @@ export class CommandLine {
     return sel && !sel.isCollapsed && this.hist.contains(sel.anchorNode) ? sel.toString() : '';
   }
 
-  /** 입력란의 글을 Enter로 넣은 것처럼(Ctrl+J·Ctrl+M) */
-  submitCurrent(): void {
-    this.finish(false);
+  /** 입력란의 글을 Enter로 넣은 것처럼(Ctrl+J·Ctrl+M). held: 누르고 있는 키의 되풀이(384차 — finish) */
+  submitCurrent(held = false): void {
+    this.finish(false, held);
   }
 
   /** 빈 입력의 Enter(프롬프트의 <기본값> 고르기·마치기). 명령이 없으면 아무것도 하지 않는다(직전 명령 반복 없이) */
@@ -349,12 +349,15 @@ export class CommandLine {
     if (ev.key === 'Enter' || space || ev.key === 'Tab') {
       if (ev.key === 'Tab' && this.sugg.hidden) return;
       ev.preventDefault();
-      this.finish(ev.key === 'Tab');
+      this.finish(ev.key === 'Tab', ev.repeat);
     }
   }
 
-  /** 입력을 마친다(Tab이면 자동 완성 목록의 고른 항목) */
-  private finish(tab: boolean): void {
+  /**
+   * 입력을 마친다(Tab이면 자동 완성 목록의 고른 항목). held: 누르고 있는 키의 되풀이(384차) — 물음에는 그대로 넣고,
+   * 빈 입력의 직전 명령 반복은 처음 누름만(전에는 Enter·Space를 누르고 있으면 되풀이마다 직전 명령이 다시 돌았다)
+   */
+  private finish(tab: boolean, held = false): void {
     let v = this.input.value.trim();
     if (!this.sugg.hidden && this.items.length) {
       const exact = this.items.find((x) => x.name.toUpperCase() === v.toUpperCase());
@@ -364,7 +367,7 @@ export class CommandLine {
     this.onChange?.('');
     this.sugg.hidden = true;
     if (!v && this.promptEl.hidden) {
-      this.host.repeat();
+      if (!held) this.host.repeat();
       return;
     }
     this.submit(v);
