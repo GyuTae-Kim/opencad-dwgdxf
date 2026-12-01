@@ -232,7 +232,15 @@ export async function askNumber(
       v = opt.angle ? Math.atan2(r.point.y - from.y, r.point.x - from.x) : Math.hypot(r.point.x - from.x, r.point.y - from.y);
     }
     if (v === null) continue;
-    if (opt.integer) v = Math.round(v);
+    if (opt.integer) {
+      // 정수 칸은 정수만(383차 — 전에는 2.4를 2로 반올림했다). 식의 떠돌이 오차(0.1*30 = 3.0000000000000004)만 가장 가까운 정수로
+      const n = Math.round(v);
+      if (Math.abs(v - n) > 1e-9) {
+        ctx.print('정수가 필요합니다.', 'err');
+        continue;
+      }
+      v = n;
+    }
     const bad = opt.check?.(v) ?? null;
     if (bad) {
       ctx.print(bad, 'err');

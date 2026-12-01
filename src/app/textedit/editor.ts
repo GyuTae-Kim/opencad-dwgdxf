@@ -1143,7 +1143,7 @@ export class TextEditor {
           { key: 'width', label: '열 폭\u{2060}', type: 'number', value: +(c?.width ?? (p.width || p.height * 20)).toFixed(4) },
           { key: 'gutter', label: '거터', type: 'number', value: +(c?.gutter ?? gutter).toFixed(4) },
         ],
-        { ok: '확인', validate: (x) => (Number(x.width) > 0 && Number(x.height) > 0 && Number(x.gutter) >= 0 && Number(x.count) >= 1 ? null : '값이 올바르지 않습니다.') },
+        { ok: '확인', validate: (x) => (Number(x.width) > 0 && Number(x.height) > 0 && Number(x.gutter) >= 0 && Number.isInteger(Number(x.count)) && Number(x.count) >= 1 ? null : '값이 올바르지 않습니다.') },
       ).then((r) => {
         this.suspended = false;
         if (!r || this.closed) return this.box.focus();

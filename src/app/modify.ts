@@ -6,7 +6,7 @@
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { entityDefaults, tableKey } from '../core/model';
-import { formatLength, parseAngleDegrees } from '../core/units';
+import { formatLength, parseAngleDegrees, parseLength } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { selectWithKeywords } from './util2-ui';
@@ -121,10 +121,8 @@ export function compose(m1: Affine, m2: Affine): Affine {
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y);
 const ang = (a: Pt, b: Pt) => Math.atan2(b.y - a.y, b.x - a.x);
 const deg = (r: number) => (r * 180) / Math.PI;
-const num = (s: string) => {
-  const v = parseFloat(s);
-  return Number.isFinite(v) ? v : null;
-};
+/** 수·길이 글(383차 — parseLength: 피트-인치·분수·지수, 유한한 값만; parseFloat는 5'6을 5로·10abc를 10으로 읽었다) */
+const num = parseLength;
 /** 각도 글(도). 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위 — num(parseFloat)은 앞 수만 도로 읽어 50g가 50도였다(225차) */
 const angNum = parseAngleDegrees;
 
@@ -1612,7 +1610,8 @@ export function registerModifyCommands(app: App): void {
         {
           ok: '배열',
           note: '연관을 끄면 연관 배열이 아니라 각 항목을 따로 만듭니다.',
-          validate: (x) => (Number(x.rows) >= 1 && Number(x.cols) >= 1 && Number(x.rows) * Number(x.cols) <= 100000 && Number(x.rows) * Number(x.cols) > 1 ? null : '행 × 열은 2에서 100000 사이여야 합니다.'),
+          // 행·열 수는 정수만(383차 — 전에는 2.5가 확인을 지나 Math.round로 3행, 1.4 × 1.4는 1 × 1이 됐다)
+          validate: (x) => (Number.isInteger(Number(x.rows)) && Number.isInteger(Number(x.cols)) && Number(x.rows) >= 1 && Number(x.cols) >= 1 && Number(x.rows) * Number(x.cols) <= 100000 && Number(x.rows) * Number(x.cols) > 1 ? null : '행 × 열은 2에서 100000 사이여야 합니다.'),
         },
       );
       if (!v) return;
@@ -1656,7 +1655,8 @@ export function registerModifyCommands(app: App): void {
           { key: 'rotate', label: '배열할 때 항목 회전', type: 'check', value: true },
           { key: 'assoc', label: '연관', type: 'check', value: arrayAssociativity() },
         ],
-        { ok: '배열', validate: (x) => (Number(x.n) >= 2 && Number(x.n) <= 100000 && Number(x.fill) !== 0 ? null : '항목 수는 2 이상, 채울 각도는 0이 아니어야 합니다.') },
+        // 항목 수는 정수만(383차 — 전에는 2.5가 확인을 지나 Math.round로 3이 됐다)
+        { ok: '배열', validate: (x) => (Number.isInteger(Number(x.n)) && Number(x.n) >= 2 && Number(x.n) <= 100000 && Number(x.fill) !== 0 ? null : '항목 수는 2 이상, 채울 각도는 0이 아니어야 합니다.') },
       );
       if (!v) return;
       const n = Math.round(Number(v.n));

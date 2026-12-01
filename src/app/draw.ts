@@ -4,7 +4,8 @@
  */
 import type { CadColor, Entity, EntityBase, LwVertex, Vec2, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
-import { formatLength, parseAngleDegrees } from '../core/units';
+import { formatLength, parseAngleDegrees, parseLength } from '../core/units';
+import { parseReal } from './dashcmds-ask';
 import { arcPoints, bulgeArc, ccwSweep, clampedKnots, ellipsePoints, nurbsPoints, TAU } from '../geom/curves';
 import type { EditOp } from '../edit/session';
 import { registerUndoCommand } from './undocmd';
@@ -122,8 +123,9 @@ export async function getDistance(ctx: CommandContext, prompt: string, base: Pt 
     if ('enter' in r && def !== undefined) return def;
     if ('point' in r && base) return dist(base, r.point);
     if ('text' in r) {
-      const v = parseFloat(r.text);
-      if (Number.isFinite(v)) return v;
+      // 피트-인치·분수·지수 꼴(parseLength — 유한한 값만, 383차: parseFloat는 5'6을 5로·10abc를 10으로 읽었다)
+      const v = parseLength(r.text);
+      if (v !== null) return v;
     }
     ctx.print('숫자를 입력하거나 점을 지정하십시오.', 'err');
   }
@@ -148,8 +150,9 @@ async function getInt(ctx: CommandContext, prompt: string, def: number, min: num
     const r = await ctx.getPoint(`${prompt} <${def}>:`, { allowText: true });
     if ('enter' in r) return def;
     if ('text' in r) {
-      const v = parseInt(r.text, 10);
-      if (Number.isFinite(v) && v >= min && v <= max) return v;
+      // 정수 꼴만(383차 — parseInt는 1e3을 1로·4.5를 4로·6abc를 6으로 읽었다)
+      const v = parseReal(r.text);
+      if (v !== null && Number.isInteger(v) && v >= min && v <= max) return v;
     }
     ctx.print(`${min}에서 ${max} 사이의 정수를 입력하십시오.`, 'err');
   }
@@ -829,10 +832,16 @@ export function registerDrawCommands(app: App): void {
             break;
           }
           if ('text' in r) {
-            const v = parseFloat(r.text);
-            if (!(v > 0)) continue;
-            rad = diameter ? v / 2 : v;
-            break;
+            // 피트-인치·분수·지수 꼴(parseLength — 유한한 값만). 못 읽는 글·0·음수는 이미 있는 글로 알리고 같은 물음(383차 — 전에는 parseFloat가 5'6을 5로,
+            // 1e400·Infinity를 무한 반지름 원으로 받았고, 0·음수·못 읽는 글은 아무 글 없이 다시 물었다)
+            const v = parseLength(r.text);
+            if (v === null) ctx.print('숫자를 입력하거나 점을 지정하십시오.', 'err');
+            else if (!(v > 0)) ctx.print('값은 양수이고 0이 아니어야 합니다.', 'err');
+            else {
+              rad = diameter ? v / 2 : v;
+              break;
+            }
+            continue;
           }
           rad = diameter ? dist(c, r.point) / 2 : dist(c, r.point);
           break;
