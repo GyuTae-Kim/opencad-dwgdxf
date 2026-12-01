@@ -1,8 +1,14 @@
 /**
  * 모든 시험 파일 공용 준비(vite.config.ts의 test.setupFiles): 시험이 끝날 때마다 이벤트 고리를 한 번 돌려준다
  * (까닭은 tests/event-loop.ts).
+ * jsdom 시험 파일은 파일 끝에 앱이 건 시계를 모두 비운다(391차 — 까닭과 차례는 tests/file-end-timers.ts). 이 afterAll은 setupFiles라 먼저 등록되어
+ * 그 파일 자신의 afterAll 고리들 뒤에 돈다. node 환경 파일은 건드리지 않는다.
  */
-import { afterEach } from 'vitest';
+import { afterAll, afterEach } from 'vitest';
 import { yieldToEventLoop } from './event-loop';
+import { installFileEndTimers } from './file-end-timers';
 
 afterEach(yieldToEventLoop);
+
+const fileEnd = installFileEndTimers();
+if (fileEnd) afterAll(() => fileEnd.close());
