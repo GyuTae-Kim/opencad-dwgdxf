@@ -288,6 +288,8 @@ class BlocksPalette {
       el.addEventListener('dragstart', (ev) => {
         this.drag = it;
         ev.dataTransfer?.setData('text/plain', it.name);
+        // 앱 끌기 표시(382차): 창 끌기 처리가 바깥 글 끌기와 갈라 글 칸에 블록 이름을 넣지 않는다(ui/shell.ts)
+        ev.dataTransfer?.setData('application/x-opencad-block', it.name);
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'copy';
       });
       el.addEventListener('dragend', () => {

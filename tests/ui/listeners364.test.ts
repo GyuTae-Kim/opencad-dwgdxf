@@ -382,7 +382,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 37(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나는 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 39(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘은 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
       'src/app/app.ts': 6,
@@ -400,7 +400,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/ui/dom.ts': 3,
       'src/app/ui/layout.ts': 1,
       'src/app/ui/mobileview.ts': 1,
-      'src/app/ui/shell.ts': 9,
+      // 382차: 끌어 놓기 — 마지막으로 들어간 칸을 적는 dragenter 하나(앱 한 번)·끌기 뒤 첫 pointermove 한 번 듣개(once, 같은 처리기라 쌓이지 않음)
+      'src/app/ui/shell.ts': 11,
       'src/app/util2-misc.ts': 1,
       'src/app/util2.ts': 1,
       'src/app/view.ts': 3,

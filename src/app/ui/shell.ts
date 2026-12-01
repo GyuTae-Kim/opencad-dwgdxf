@@ -975,17 +975,39 @@ export class Shell implements UiHooks {
       this.fileInput.value = '';
       void this.openFiles(files);
     });
-    // 끌어다 놓기(어디에나)
+    // 끌어다 놓기(어디에나). 382차: 시작 화면 놓기 칸 강조는 파일을 끌 때만 켜고, 마지막으로 들어간 칸을 떠날 때(창 밖·Esc)·놓을 때·끌기 뒤 첫 포인터
+    // 움직임(떠남을 보내지 않는 끝 — Alt+Tab·탭 숨김·Safari; 끄는 동안에는 포인터 사건이 없다)에 뗀다 — 전에는 자식 칸 경계의 떠남마다 떼어 깜박였다(들어감이 먼저 온다).
+    // 파일이 아닌 바깥 끌기(다른 페이지의 글·링크)를 글 칸에 놓으면 막지 않는다 — 브라우저가 글을 넣는다(글 편집기는 insertFromDrop으로 받는다).
+    // 앱 끌기(블록 팔레트·도면층 필터 — application/x-opencad-…)와 글 칸 밖은 지금처럼 막는다(링크·그림 주소로 옮겨 가지 않게).
+    // 모달 상자가 열려 있으면 파일을 받지 않는다(놓을 수 없음) — 누르기는 막이 막는데 놓기만 지나가 뒤에서 새 도면 탭이 열리고 상자가 옛 도면 값으로 남았다
+    let entered: EventTarget | null = null;
+    const zone = (on: boolean) => this.start.querySelector('.dropzone')?.classList.toggle('drag', on);
+    const off = () => zone(false);
+    const types = (ev: DragEvent) => [...(ev.dataTransfer?.types ?? [])];
+    const textInField = (ev: DragEvent) => {
+      const t = ev.target as HTMLElement;
+      const ty = types(ev);
+      return !ty.includes('Files') && !ty.some((x) => x.startsWith('application/x-opencad')) && (!!t.isContentEditable || ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.selectionStart !== null && !t.readOnly && !t.disabled));
+    };
+    const modal = () => !!document.querySelector('.dialog-back');
+    window.addEventListener('dragenter', (ev) => (entered = ev.target));
     window.addEventListener('dragover', (ev) => {
+      if (textInField(ev)) return;
       ev.preventDefault();
-      this.start.querySelector('.dropzone')?.classList.add('drag');
+      const file = types(ev).includes('Files');
+      if (file && modal() && ev.dataTransfer) ev.dataTransfer.dropEffect = 'none';
+      zone(file && !modal());
+      if (file) window.addEventListener('pointermove', off, { once: true });
     });
-    window.addEventListener('dragleave', () => this.start.querySelector('.dropzone')?.classList.remove('drag'));
+    window.addEventListener('dragleave', (ev) => {
+      if (ev.target === entered) off();
+    });
     window.addEventListener('drop', (ev) => {
+      off();
+      if (textInField(ev)) return;
       ev.preventDefault();
-      this.start.querySelector('.dropzone')?.classList.remove('drag');
       const files = [...(ev.dataTransfer?.files ?? [])];
-      if (files.length) void this.openFiles(files);
+      if (files.length && !modal()) void this.openFiles(files);
     });
   }
 
