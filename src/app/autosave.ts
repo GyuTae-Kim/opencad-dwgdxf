@@ -10,6 +10,7 @@ import { baseName, download } from './export';
 import { ask, dialog, h, toast } from './ui/dom';
 import { ft } from './filetext';
 import { prefGet, prefSet } from './prefstore';
+import { failureLine } from './openerror';
 
 const DB = 'opencad-recovery';
 const STORE = 'docs';
@@ -238,7 +239,8 @@ async function showManager(app: App): Promise<void> {
         try {
           download(new Blob([e.data as BlobPart]), `${baseName(e.name)}_recover.${e.format}`);
         } catch (err) {
-          toast(`저장하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`, 'error');
+          // 메모리 실패는 영어 원문 대신 이미 있는 안내 글 한 줄(381차)
+          toast(failureLine(err, (m) => `저장하지 못했습니다: ${m}`), 'error');
         }
       });
       del.addEventListener('click', async () => {

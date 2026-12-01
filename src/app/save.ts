@@ -20,6 +20,7 @@ import { type SaveLoss, saveLosses, saveLossLines } from './saveloss';
 import { commandLineMode, inScript } from './script';
 import { docTitle, ft } from './filetext';
 import { uiText } from './i18n-text';
+import { failureLine } from './openerror';
 
 interface SaveTarget {
   format: SaveFormat;
@@ -90,7 +91,8 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   try {
     res = await app.engine.save(st.docId, t.format, t.version, t.binary);
   } catch (e) {
-    ctx.print(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    // 엔진이 쓰다 메모리가 모자라면 영어 원문 대신 이미 있는 안내 글 한 줄(381차)
+    ctx.print(failureLine(e, (m) => `저장하지 못했습니다: ${m}`), 'err');
     return false;
   } finally {
     app.ui.setBusy(null);

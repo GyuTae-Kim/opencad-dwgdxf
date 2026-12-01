@@ -254,7 +254,8 @@ describe('가) 저장(SAVEAS·QSAVE) — 실패하면 까닭을 알리고 도면
   it('대조: 내려받기 주소를 만들지 못하면(메모리) 명령 오류로 알리고 도면은 「저장됨」이 되지 않는다 — 다시 저장할 수 있다', async () => {
     urlFails = true;
     await saveAs(undefined);
-    expect(errs().some((l) => l.startsWith('오류: '))).toBe(true);
+    // 381차: 메모리 실패(RangeError Out of memory)는 영어 원문 「오류: Out of memory」가 아니라 이미 있는 안내 글 한 줄(openerror.ts failureLine)
+    expect(errs()).toContain('파일이 너무 크거나 기기 메모리가 모자랄 수 있습니다. 다른 탭을 닫고 다시 열거나 컴퓨터에서 여십시오.');
     expect(lines().some((l) => l.includes('형식으로 저장했습니다'))).toBe(false);
     expect(st.session.dirty).toBe(true);
     urlFails = false;
@@ -479,7 +480,8 @@ describe('마) 자동 저장·새 판 바꾸기·도면 복구 관리자', () =>
     button(document, '내려받기')!.click();
     await settle();
     expect(downloads).toEqual([]);
-    expect(toasts().some(([t, k]) => t.startsWith('저장하지 못했습니다: ') && k === 'error')).toBe(true);
+    // 381차: 메모리 실패는 「저장하지 못했습니다: Out of memory」(영어 원문)가 아니라 이미 있는 안내 글 한 줄
+    expect(toasts()).toContainEqual(['파일이 너무 크거나 기기 메모리가 모자랄 수 있습니다. 다른 탭을 닫고 다시 열거나 컴퓨터에서 여십시오.', 'error']);
     urlFails = false;
     button(document, '내려받기')!.click();
     expect(downloads, '다시 누르면 내려받는다').toEqual(['kept_recover.dxf']);

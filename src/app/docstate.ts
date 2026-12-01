@@ -138,8 +138,16 @@ export class DocState {
   addScene(renderer: GLRenderer, msg: SceneMessage, space: string): SpaceScene {
     const key = tableKey(space);
     const old = this.scenes.get(key);
+    // 옛 장면을 먼저 놓고 새 장면을 만든다 — 최고 메모리를 한 벌로(편집이 멈출 때마다 다시 짓는 길이다), 만들기 실패 때는 그 공간이 빈다(381차):
+    // 만들다 던지면 놓은 옛 장면을 목록에서 빼고 던진다 — 전에는 놓은 옛 장면이 남아 놓은 버퍼로 그렸다(부른 쪽이 메모리 안내를 낸다)
     if (old) old.dispose(renderer);
-    const s = new SpaceScene(renderer, msg, key);
+    let s: SpaceScene;
+    try {
+      s = new SpaceScene(renderer, msg, key);
+    } catch (e) {
+      if (old) this.scenes.delete(key);
+      throw e;
+    }
     this.scenes.set(key, s);
     const names: string[] = [];
     for (const l of msg.layers) {
