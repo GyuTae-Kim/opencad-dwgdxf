@@ -15,7 +15,11 @@ type RecordValue = { source: string; rendered: string };
  */
 export const fileGuard: { fn?: (text: string, language: string, el: Element) => string | undefined } = {};
 // 다른 OpenCAD 앱(SKP·STEP)에만 있는 칸(.pmi-layer·.tree-name·.scene-tabs 등)은 뺐다(104차 — 이 앱에는 없는 클래스, 첫 화면 조각 크기)
-const SKIP = '[data-static-languages], [translate="no"], [data-i18n-skip], script, style, [contenteditable]:not([contenteditable="false"]), textarea, input, code, pre, canvas, svg, .anno-layer, .docname, .cmd-input, .boot-recent-list button, .layer-name';
+// font(389차): 브라우저 쪽 번역(Chrome 「이 페이지 번역」)이 글 마디를 바꿔 넣는 <font> 두 겹 — 앱은 font를 만들지 않는다. 그 안 번역 글을
+// 사전에서 거꾸로 찾아 화면 언어로 되옮기면 번역기가 다시 옮겨 서로 끝없이 되불렀다
+const SKIP = '[data-static-languages], [translate="no"], [data-i18n-skip], script, style, [contenteditable]:not([contenteditable="false"]), textarea, input, code, pre, canvas, svg, .anno-layer, .docname, .cmd-input, .boot-recent-list button, .layer-name, font';
+/** 번역층이 정한 화면 언어(389차 — datetext.ts screenLocale): 브라우저 쪽 번역은 html lang을 옮긴 언어로 바꾼다. 번역층이 없으면 빈 글 */
+export const screenLanguage = { value: '' };
 export async function installLocalization(root: HTMLElement): Promise<() => void> {
   let language = currentLanguage(location.href);
   await loadLanguage(language);
@@ -78,7 +82,7 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
   let titleSource = sourceMessage(document.title);
   function metadata(): void {
     const data = metadataForLanguage(language);
-    document.documentElement.lang = language;
+    screenLanguage.value = document.documentElement.lang = language;
     const previous = titleSource;
     document.title = translate(previous,language);
     const originalName = metadataForLanguage('ko').siteName;
@@ -140,5 +144,5 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
   observer.observe(presentationRoot,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','aria-description','placeholder','alt','href']});
   // First notice after observing: listeners that redraw synchronously are translated too (327차).
   root.dispatchEvent(new CustomEvent('languagechange',{detail:language}));
-  return () => { observer.disconnect(); titleObserver.disconnect(); control.dispose(); };
+  return () => { observer.disconnect(); titleObserver.disconnect(); control.dispose(); screenLanguage.value = ''; };
 }

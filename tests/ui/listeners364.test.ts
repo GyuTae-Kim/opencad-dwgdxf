@@ -490,8 +490,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(body).toContain('menuOutsideOff?.();');
     // 다음 틱에 달 때 그사이 닫혔거나 다른 메뉴로 바뀌었으면 달지 않는다
     expect(dom).toContain('if (openMenu !== m) return;');
-    // 짝: 자동 저장 시계는 시작 길에서 한 번(editor.ts), i18n 관찰자 둘은 dispose 한 줄
+    // 짝: 자동 저장 시계는 시작 길에서 한 번(editor.ts), i18n 관찰자 둘은 dispose 한 줄(389차: 같은 줄에서 번역층이 정한 화면 언어도 비운다)
     expect(SRC.get('src/editor.ts')!.split('registerAutosaveCommands(app);').length - 1).toBe(1);
-    expect(SRC.get('src/app/i18n.ts')).toContain('return () => { observer.disconnect(); titleObserver.disconnect(); control.dispose(); };');
+    expect(SRC.get('src/app/i18n.ts')).toContain("return () => { observer.disconnect(); titleObserver.disconnect(); control.dispose(); screenLanguage.value = ''; };");
   });
 });

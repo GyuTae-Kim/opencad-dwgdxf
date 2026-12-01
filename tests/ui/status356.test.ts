@@ -197,8 +197,9 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
     const dom = SRC.get('src/app/ui/dom.ts')!;
     expect(dom).toContain('export function noteLogged(el: Element): void {');
     expect(dom).toContain('const quiet = !action && logged !== null && logShown(logged);');
-    // 기록 칸에 직접 줄을 붙이는 다른 길 없음(.cmd-history를 읽는 곳은 마지막 줄 읽기·번역층 고르개뿐)
-    expect(count(/cmd-history/g)).toEqual({ 'src/app/commandline.ts': 1, 'src/app/fileguard.ts': 1, 'src/app/util2-misc.ts': 1 });
+    // 기록 칸에 직접 줄을 붙이는 다른 길 없음(.cmd-history를 읽는 곳은 번역층 고르개뿐 — 389차: MULTIPLE의 마지막 줄 읽기는 화면 글이 아니라
+    // 명령행 지켜보기의 원문으로 바뀌어 util2-misc.ts에서 빠졌다)
+    expect(count(/cmd-history/g)).toEqual({ 'src/app/commandline.ts': 1, 'src/app/fileguard.ts': 1 });
   });
 
   it('기록 줄 바로 뒤(여섯 줄 안) 알림을 부르는 짝 8 — 사이에 await이 없어 같은 틱(조용한 알림)', () => {
