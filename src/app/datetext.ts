@@ -6,10 +6,14 @@
  * 344차 판단대로 화면 글은 브라우저 설정이 아니라 화면 언어를 따른다.
  * 도면에 쓰는 값(TDCREATE 등)·파일 이름·내보내기·LISP 값과 숫자 꼴 시각(인쇄 머리·자동 저장 「YYYY-MM-DD hh:mm」 — 언어와 상관없음)은 이 길을 쓰지 않는다.
  */
+import { screenLanguage } from './i18n';
 
-/** 지금 화면 언어의 Intl 지역(ko·en·ja·zh-CN·de — 비었으면 한국어) */
+/**
+ * 지금 화면 언어의 Intl 지역(ko·en·ja·zh-CN·de — 비었으면 한국어). 389차: 번역층(i18n.ts)이 정한 언어를 먼저 읽는다 — 브라우저 쪽 번역
+ * (Chrome 「이 페이지 번역」)은 html lang을 옮긴 언어로 바꿔, 최근 문서 시각·셈 소수가 화면 언어가 아닌 번역기 언어 꼴로 갈렸다(번역층이 없으면 html lang)
+ */
 export function screenLocale(): string {
-  return (typeof document !== 'undefined' && document.documentElement.lang) || 'ko';
+  return screenLanguage.value || (typeof document !== 'undefined' && document.documentElement.lang) || 'ko';
 }
 
 /** 지역마다 소수점 글자(한 번 읽어 둔다) */

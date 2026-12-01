@@ -518,7 +518,8 @@ export class Palette {
         const opts = f.options?.(st.doc) ?? [];
         const sv = value === undefined ? '' : String(value);
         if (!varies && sv && !opts.some((o) => o.value.toUpperCase() === sv.toUpperCase())) opts.unshift({ value: sv, label: sv });
-        const el = h('select', { 'data-field': id, 'aria-label': aria }, ...(varies ? [h('option', { value: '' }, '*여러 개*')] : []), ...opts.map((o) => h('option', { value: o.value }, o.label)));
+        // 값 = 글인 항목(도면층·선종류·스타일 이름 — fileguard.ts와 같은 규칙)은 브라우저 쪽 번역도 옮기지 않게(389차)
+        const el = h('select', { 'data-field': id, 'aria-label': aria }, ...(varies ? [h('option', { value: '' }, '*여러 개*')] : []), ...opts.map((o) => h('option', { value: o.value, translate: o.value === o.label ? 'no' : undefined }, o.label)));
         const match = opts.find((o) => o.value.toUpperCase() === sv.toUpperCase());
         el.value = varies ? '' : (match?.value ?? sv);
         el.addEventListener('change', () => {
@@ -674,13 +675,15 @@ export class Palette {
         const c = await pickColor(lay.color);
         if (c) patchLayers(app, 'LAYER', [[lay.name, { color: c }]]);
       });
-      const lt = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선종류` },...[...st.doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name)).map((l) => h('option', { value: l.name }, l.name)));
+      const lt = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선종류` },...[...st.doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name)).map((l) => h('option', { value: l.name, translate: 'no' }, l.name)));
       lt.value = [...st.doc.linetypes.values()].find((l) => tableKey(l.name) === tableKey(lay.linetype))?.name ?? lay.linetype;
       lt.addEventListener('change', () => patchLayers(app, 'LAYER', [[lay.name, { linetype: lt.value }]]));
       const lw = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선가중치` },h('option', { value: '-3' }, '기본값'), ...LINEWEIGHTS.map((w) => h('option', { value: String(w) }, lineweightText(w))));
       lw.value = String(lay.lineweight);
       lw.addEventListener('change', () => patchLayers(app, 'LAYER', [[lay.name, { lineweight: Number(lw.value) }]]));
-      const nameCell = h('td', { class: 'layer-name', title: `${ft(lay.name)}${lay.description ? ` — ${ft(lay.description)}` : ''}` }, lay.name);
+      // 이름 칸·선종류 항목은 도면 글 — 브라우저 쪽 번역도 옮기지 않게(389차 — .layer-name은 앱 번역층만 건너뛰었다). title(이름 — 설명)의 ft 가둠은
+      // 그대로 남는다(번역 밖 칸이라 번역층이 표시를 지우지 않음 — 보이지 않는 방향 가둠)
+      const nameCell = h('td', { class: 'layer-name', translate: 'no', title: `${ft(lay.name)}${lay.description ? ` — ${ft(lay.description)}` : ''}` }, lay.name);
       nameCell.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
         if (app.viewOnly) return;

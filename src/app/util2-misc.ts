@@ -628,13 +628,16 @@ export function registerUtil2MiscCommands(app: App): void {
       };
       window.addEventListener('keydown', onKey, true);
       const doc = app.active;
-      const lastLine = () => app.cmd.el.querySelector('.cmd-history')?.lastElementChild?.textContent ?? '';
+      // 기록 끝 줄의 화면 글(번역층·브라우저 쪽 번역이 옮김 — 영어 화면 「*Cancel*」)이 아니라 명령행에 찍은 원문으로 취소를 본다(389차)
+      let last = '';
+      const seen = { print: (t: string) => void (last = t) };
+      app.cmd.watchers.add(seen);
       let quick = 0;
       try {
         for (let n = 0; n < 10000 && !stop; n++) {
           const t0 = performance.now();
           await app.run(c.name);
-          if (stop || app.active !== doc || app.busyCommand || lastLine() === '*취소*') break;
+          if (stop || app.active !== doc || app.busyCommand || last === '*취소*') break;
           // 입력을 기다리지 않고 끝나는 명령은 한없이 돌지 않게 한다
           if (performance.now() - t0 < 120) {
             if (++quick >= 2) {
@@ -645,6 +648,7 @@ export function registerUtil2MiscCommands(app: App): void {
         }
       } finally {
         window.removeEventListener('keydown', onKey, true);
+        app.cmd.watchers.delete(seen);
       }
     },
   });

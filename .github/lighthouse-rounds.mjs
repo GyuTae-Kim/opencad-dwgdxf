@@ -47,3 +47,8 @@ for (const round of [1, 2, 3]) {
     console.log(`${name}: chrome ${ms(started, launched)} ms · lighthouse ${ms(launched, ran)} ms · write+close ${ms(ran, done)} ms`);
   }
 }
+
+// 389차(SKP 280차 꼴): 여섯 번을 다 재고 보고서를 쓰고(writeFile을 기다림) Chrome을 끈 뒤에도 lighthouse가 남긴 연결 유지 소켓·시계가
+// node 이벤트 고리를 붙잡아 다음 단계까지 약 4초를 더 기다렸다. 쓰기는 모두 위에서 기다렸고 실패는 throw로 여기 오기 전에 끝나므로
+// 바로 끝낸다(재는 번·설정·Chrome 플래그·차례·예산은 그대로)
+process.exit(0);

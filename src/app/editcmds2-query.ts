@@ -127,8 +127,8 @@ async function selectPlain(app: App, ctx: CommandContext, prompt: string): Promi
 function closeLayerPalette(): boolean {
   const pal = document.querySelector<HTMLElement>('.palette');
   if (!pal || pal.hidden) return false;
-  const tab = pal.querySelector('.palette-tab.active')?.textContent?.trim();
-  if (tab !== '도면층') return false;
+  // 탭 글(번역층·브라우저 쪽 번역이 옮김 — 영어 화면 「Layers」)이 아니라 탭 id로(389차, ui/palettes.ts tabId)
+  if (pal.querySelector('.palette-tab.active')?.id !== 'palette-tab-layers') return false;
   pal.hidden = true;
   return true;
 }

@@ -1531,7 +1531,8 @@ export class Shell implements UiHooks {
       if (sel.dataset.key !== key) {
         sel.innerHTML = '';
         if (varies) sel.append(h('option', { value: '' }, '*여러 개*'));
-        for (const o of opts) sel.append(h('option', { value: o.value }, o.label));
+        // 값 = 글인 항목(도면층·도면층 상태·선종류 이름)은 브라우저 쪽 번역도 옮기지 않게(389차 — fileguard.ts와 같은 규칙)
+        for (const o of opts) sel.append(h('option', { value: o.value, translate: o.value === o.label ? 'no' : undefined }, o.label));
         sel.dataset.key = key;
       }
       const m = opts.find((o) => o.value.toUpperCase() === (value ?? '').toUpperCase());

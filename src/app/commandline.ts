@@ -295,7 +295,8 @@ export class CommandLine {
     this.items.forEach((it, i) => {
       const d = document.createElement('div');
       if (i === 0) d.className = 'sel';
-      d.innerHTML = `<span></span><small></small>`;
+      // 명령 이름은 브라우저 쪽 번역도 옮기지 않게(389차 — 설명은 앱 글이라 옮긴다)
+      d.innerHTML = `<span translate="no"></span><small></small>`;
       d.firstElementChild!.textContent = it.name;
       d.lastElementChild!.setAttribute('data-i18n-ui-copy','');
       d.lastElementChild!.textContent = it.title;
