@@ -1026,6 +1026,11 @@ export class Shell implements UiHooks {
         this.fitStatus();
       }, 150);
     });
+    // 뒤로·앞으로 가기로 되살린 쪽(387차 — pageshow persisted: 떠날 때 화면 그대로)의 시작 화면 최근 문서는 다시 읽는다. 전에는 그사이 다른 탭이
+    // 연 문서가 빠지고 「n분 전」 글이 떠날 때 그대로였다. 처음 읽기(persisted 아님)는 시작 화면을 열 때 이미 읽는다
+    window.addEventListener('pageshow', (ev) => {
+      if ((ev as PageTransitionEvent).persisted && !this.start.hidden) void this.refreshRecent();
+    });
     for (const el of [this.ribbonTabs, this.fileTabs, this.layoutTabs, this.status]) wheelToHorizontal(el);
     new ResizeObserver(() => this.scheduleFitStatus()).observe(this.status);
     watchViewport(this.workspace);

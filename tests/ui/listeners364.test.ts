@@ -382,7 +382,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 40(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나는 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 19·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 41(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나는 앱 한 번)·document 달기 4(app.ts 하나는 typeof 검사)·떼기 20(387차 떠나기 경고 — 고친 도면이 없어지면 뗌)·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
       'src/app/app.ts': 6,
@@ -400,8 +400,9 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/ui/dom.ts': 3,
       'src/app/ui/layout.ts': 1,
       'src/app/ui/mobileview.ts': 1,
-      // 382차: 끌어 놓기 — 마지막으로 들어간 칸을 적는 dragenter 하나(앱 한 번)·끌기 뒤 첫 pointermove 한 번 듣개(once, 같은 처리기라 쌓이지 않음)
-      'src/app/ui/shell.ts': 11,
+      // 382차: 끌어 놓기 — 마지막으로 들어간 칸을 적는 dragenter 하나(앱 한 번)·끌기 뒤 첫 pointermove 한 번 듣개(once, 같은 처리기라 쌓이지 않음).
+      // 387차: 뒤로 가기로 되살린 쪽(pageshow persisted)의 최근 문서 다시 읽기 하나(Shell.attach — 앱 한 번)
+      'src/app/ui/shell.ts': 12,
       'src/app/util2-misc.ts': 1,
       'src/app/util2.ts': 1,
       // 384차: 스페이스를 누른 채 창을 떠나면 스페이스 끌기를 푸는 blur 하나(CadView 생성자 — 앱 한 번)
@@ -410,6 +411,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     });
     expect(count('document.addEventListener')).toEqual({ 'src/app/app.ts': 2, 'src/app/sessionfiles.ts': 1, 'src/app/ui/dom.ts': 1 });
     expect(count('removeEventListener')).toEqual({
+      // 387차: 떠나기 경고(beforeunload)는 고친 도면이 있는 동안만 — 달기(syncLeaveGuard, 위 app.ts 6 안의 하나)와 짝
+      'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 3,
       'src/app/designcenter.ts': 1,
       'src/app/script.ts': 1,
