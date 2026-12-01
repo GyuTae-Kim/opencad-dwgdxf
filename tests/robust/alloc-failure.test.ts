@@ -204,7 +204,8 @@ function check({ objs, dl, dropped }: ReturnType<typeof run>): void {
     totals[3]! += c.ttriCount;
     for (const buf of [c.segs, c.tsegs, c.tris, c.ttris]) {
       const v = new Float32Array(buf);
-      for (let i = 0; i < v.length; i++) if (Number.isNaN(v[i])) nan++;
+      // NaN이 있을 때만 하나씩 센다(387차 — 셈은 같다: includes는 NaN도 찾는다. 할당 순서마다 도는 수백 번의 실행에서 NaN 없는 수백만 칸을 JS 고리로 훑던 시간을 던다)
+      if (v.includes(NaN)) for (let i = 0; i < v.length; i++) if (Number.isNaN(v[i])) nan++;
     }
   }
   expect(nan).toBe(0);
@@ -212,7 +213,7 @@ function check({ objs, dl, dropped }: ReturnType<typeof run>): void {
   expect(totals).toEqual([sum.segs, sum.tsegs, sum.tris, sum.ttris]);
   expect(dl.glyphs.instanceCount).toBe(sum.glyphs);
   const inst = new Float32Array(dl.glyphs.instances);
-  for (let i = 0; i < inst.length; i++) if (Number.isNaN(inst[i])) nan++;
+  if (inst.includes(NaN)) for (let i = 0; i < inst.length; i++) if (Number.isNaN(inst[i])) nan++;
   expect(nan).toBe(0);
   expect(dl.images?.length ?? 0).toBe(sum.images);
   expect(dl.xrefs?.length ?? 0).toBe(sum.xrefs);
