@@ -26,6 +26,12 @@ async function pickPdf(): Promise<File | null> {
 
 let preset: File | null = null;
 
+/**
+ * 앞서 고른 가져오기 설정(390차 — WCAG 3.3.7 중복 입력: 같은 PDF의 다른 쪽을 가져오려 다시 열면 축척·회전·칸·도면층이 처음 값으로 돌아갔다).
+ * 쪽은 파일마다라 1부터. 여는 동안만(저장하지 않는다)
+ */
+let lastOpts: { scale: number; rotation: number; geometry: boolean; fills: boolean; text: boolean; lineweights: boolean; layers: string } | null = null;
+
 /** 다음 PDFIMPORT가 파일 고르기 대신 이 파일을 쓴다(IMPORT가 이미 고른 파일) */
 export function presetPdfImportFile(f: File): void {
   preset = f;
@@ -55,17 +61,17 @@ export function registerPdfImportCommands(app: App): void {
       const metric = Number(doc.header.get('$MEASUREMENT') ?? 1) === 1;
       const v = await form('PDF 가져오기', [
         { key: 'page', label: `쪽(1~${pages})`, type: 'number', value: 1 },
-        { key: 'scale', label: `축척(1 = 실제 크기, ${metric ? 'mm' : '인치'})`, type: 'number', value: 1 },
-        { key: 'rotation', label: '회전(도)', type: 'number', value: 0, signed: true },
-        { key: 'geometry', label: '벡터 형상', type: 'check', value: true },
-        { key: 'fills', label: '솔리드 채우기', type: 'check', value: true },
-        { key: 'text', label: '트루타입 문자', type: 'check', value: true },
-        { key: 'lineweights', label: '선가중치 적용', type: 'check', value: true },
+        { key: 'scale', label: `축척(1 = 실제 크기, ${metric ? 'mm' : '인치'})`, type: 'number', value: lastOpts?.scale ?? 1 },
+        { key: 'rotation', label: '회전(도)', type: 'number', value: lastOpts?.rotation ?? 0, signed: true },
+        { key: 'geometry', label: '벡터 형상', type: 'check', value: lastOpts?.geometry ?? true },
+        { key: 'fills', label: '솔리드 채우기', type: 'check', value: lastOpts?.fills ?? true },
+        { key: 'text', label: '트루타입 문자', type: 'check', value: lastOpts?.text ?? true },
+        { key: 'lineweights', label: '선가중치 적용', type: 'check', value: lastOpts?.lineweights ?? true },
         {
           key: 'layers',
           label: '도면층',
           type: 'select',
-          value: 'pdf',
+          value: lastOpts?.layers ?? 'pdf',
           options: [
             { value: 'pdf', label: '객체 도면층 작성(PDF_Geometry·PDF_Solid Fills·PDF_Text)' },
             { value: 'current', label: '현재 도면층' },
@@ -73,6 +79,7 @@ export function registerPdfImportCommands(app: App): void {
         },
       ], { ok: '확인', validate: (x) => (Number(x.page) >= 1 && Number(x.page) <= pages && Number(x.scale) > 0 ? null : '쪽 번호와 축척을 확인하십시오.') });
       if (!v) return;
+      lastOpts = { scale: Number(v.scale), rotation: Number(v.rotation), geometry: !!v.geometry, fills: !!v.fills, text: !!v.text, lineweights: !!v.lineweights, layers: String(v.layers) };
       let page: PdfPageData;
       try {
         page = (await vec.extractPdfPage(data, Math.round(Number(v.page)))).page;

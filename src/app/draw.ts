@@ -1177,7 +1177,10 @@ export function registerDrawCommands(app: App): void {
     aliases: ['POL'],
     title: '폴리곤',
     async run(ctx) {
-      const n = await getInt(ctx, '면의 수 입력', 4, 3, 1024);
+      // 면의 수는 앞서 넣은 값이 기본값(390차 — WCAG 3.3.7 중복 입력, AutoCAD POLYSIDES 꼴: 전에는 다시 부르면 늘 4)
+      const m = memOf(app.active!);
+      const n = await getInt(ctx, '면의 수 입력', typeof m.polySides === 'number' ? m.polySides : 4, 3, 1024);
+      m.polySides = n;
       const cr = await ctx.getPoint('다각형의 중심을 지정 또는 [모서리(E)]:', { keywords: [{ key: 'E', label: '모서리' }] });
       let verts: Pt[];
       if ('keyword' in cr) {
@@ -1707,8 +1710,12 @@ export function registerDrawCommands(app: App): void {
     aliases: ['DO', 'DOUGHNUT'],
     title: '도넛',
     async run(ctx) {
-      const inner = await getDistance(ctx, '도넛의 내부 지름 지정', null, 0.5);
-      const outer = await getDistance(ctx, '도넛의 외부 지름 지정', null, 1);
+      // 지름은 앞서 넣은 값이 기본값(390차 — WCAG 3.3.7, AutoCAD DONUTID·DONUTOD 꼴: 전에는 다시 부르면 늘 0.5·1)
+      const m = memOf(app.active!);
+      const inner = await getDistance(ctx, '도넛의 내부 지름 지정', null, typeof m.donutIn === 'number' ? m.donutIn : 0.5);
+      m.donutIn = inner;
+      const outer = await getDistance(ctx, '도넛의 외부 지름 지정', null, typeof m.donutOut === 'number' ? m.donutOut : 1);
+      m.donutOut = outer;
       const w = (outer - inner) / 2;
       const rm = (outer + inner) / 4;
       for (;;) {
