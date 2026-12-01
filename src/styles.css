@@ -2627,3 +2627,52 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
     display: none;
   }
 }
+
+/* 강제 색 모드(Windows 대비 테마 — 385차, WCAG 1.4.11·4.1.2·2.4.7·1.4.1): 브라우저가 글·바탕·테두리·윤곽 색을 시스템 색으로 되돌리고 그림자·그라데이션을 지워,
+   바탕·글·테두리 색·그림자로만 나타낸 켬·고름(상태 막대·리본·탭·자동 완성·고른 줄 — .ts 창 CSS 포함)과 흐림이 보통 칸과 같아지고, outline을 지우고 테두리 색으로만
+   그린 초점이 사라지며, 인라인 색 견본·미리보기 캔버스 바탕·진척 채움·손잡이가 빈다. 시스템 색만 쓴다. .ts 창 CSS는 이 파일 뒤에 붙고 밝은 테마 규칙이 더 구체적이라
+   !important로 이긴다(이 덩이 안이라 보통 화면에는 닿지 않는다). 흐림은 고름보다 앞 — 고른 흐린 줄은 고름 색(tests/ui/forcedcolors385) */
+@media (forced-colors: active) {
+  .dim,
+  .ro > td,
+  .bad,
+  .miss {
+    color: GrayText !important;
+  }
+  .on:not(.aci),
+  .sel,
+  .active,
+  .selected,
+  [aria-selected='true'],
+  [aria-pressed='true'],
+  .on > td,
+  .sel > td,
+  .selected > td {
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+  /* 고른 칸 안 단추·고르기 칸(도면 탭 열기·닫기, 도면층 줄 켜기·선종류)은 단추 글 색으로 되돌아가므로 고름 글 색으로 — 입력 칸은 제 바탕이 있어 뺀다 */
+  :is(.on, .sel, .active, .selected, [aria-selected='true'], [aria-pressed='true']) :not(input) {
+    color: HighlightText !important;
+  }
+  .dropzone.drag {
+    border-color: Highlight;
+  }
+  :is(.search, .cell-select, .as-list, .lf-tree, .prop-row.edit *, .form-row *, .u2 *):focus-visible,
+  .cmdline:focus-within {
+    outline: 2px solid Highlight !important;
+  }
+  .swatch,
+  .sw,
+  .lst-sw,
+  button.aci,
+  .cmp-bar .chip i,
+  canvas {
+    forced-color-adjust: none;
+  }
+  .bar > div,
+  .te-handle,
+  .palette-resize::before {
+    background: CanvasText !important;
+  }
+}
