@@ -410,14 +410,15 @@ button {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  touch-action: none;
 }
+/* 손가락 끌기·벌리기는 그리기 캔버스에서만 앱 몫(392차 — 전에는 도면 칸 전체라 그 안에 붙는 빠른 특성·비교·참조 편집 띠 위 벌리기가 쪽을 키우지 못했다) */
 .drawing canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
 }
 .drawing canvas.overlay {
   pointer-events: none;

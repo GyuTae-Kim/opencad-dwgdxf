@@ -112,13 +112,16 @@ export function scrollLeftToShow(scrollLeft: number, boxWidth: number, elLeft: n
 // 화면 쪽 연결
 // ---------------------------------------------------------------------------
 
-/** 가로로만 넘치는 줄(탭·상태 막대): 마우스 휠의 세로 움직임을 가로 스크롤로 */
+/**
+ * 가로로만 넘치는 줄(탭·상태 막대): 마우스 휠의 세로 움직임을 가로 스크롤로. Ctrl(브라우저 확대·트랙패드 벌리기)은 브라우저 몫.
+ * 줄·쪽 단위 휠(deltaMode 1·2)은 도면 휠(view.ts)처럼 줄 32px·쪽은 칸 너비로(392차 — 전에는 한 칸 3px)
+ */
 export function wheelToHorizontal(el: HTMLElement): void {
   el.addEventListener(
     'wheel',
     (ev) => {
       if (ev.ctrlKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || el.scrollWidth <= el.clientWidth) return;
-      el.scrollLeft += ev.deltaY;
+      el.scrollLeft += ev.deltaY * (ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? el.clientWidth : 1);
       ev.preventDefault();
     },
     { passive: false },
