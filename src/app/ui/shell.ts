@@ -22,7 +22,7 @@ import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
 import { openErrorInfo, type OpenErrorInfo } from '../openerror';
-import { colorTheme, setColorTheme, THEME_EVENT } from '../theme';
+import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../theme';
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
 import { foldCount, layoutClasses, revealX, ribbonOverlay, statusHidden, watchViewport, wheelToHorizontal } from './layout';
@@ -1038,6 +1038,12 @@ export class Shell implements UiHooks {
     // 연 문서가 빠지고 「n분 전」 글이 떠날 때 그대로였다. 처음 읽기(persisted 아님)는 시작 화면을 열 때 이미 읽는다
     window.addEventListener('pageshow', (ev) => {
       if ((ev as PageTransitionEvent).persisted && !this.start.hidden) void this.refreshRecent();
+    });
+    // 다른 탭이 이 브라우저 보관 값을 바꾸면(storage — 다른 탭의 쓰기만 온다) 테마를 다시 입히고 상태 막대를 다시 그린다(396차 — 전에는 옛 테마·옛
+    // ANNOAUTOSCALE을 보인 채 그 단추가 다른 탭이 쓴 값을 뒤집어 한 번 누름이 헛돌고(보이는 것 그대로) 다른 탭 값까지 되돌렸다)
+    window.addEventListener('storage', () => {
+      applyColorTheme(colorTheme());
+      this.refreshStatus();
     });
     for (const el of [this.ribbonTabs, this.fileTabs, this.layoutTabs, this.status]) wheelToHorizontal(el);
     new ResizeObserver(() => this.scheduleFitStatus()).observe(this.status);

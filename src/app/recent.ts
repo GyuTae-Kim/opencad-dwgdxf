@@ -32,7 +32,13 @@ function open(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // 새 판 탭이 판을 올리려 하면 이 연결을 닫는다(396차 — 전에는 일하는 동안 연 연결이 새 탭의 열기를 막아(blocked) 그 탭이 포기했다;
+      // 하던 거래는 끝나고, 늦게 열린 연결도 스스로 닫힌다)
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
     // 다른 연결이 판 올리기를 막으면 기다리지 않는다(369차 — 전에는 약속이 끝나지 않아 최근 목록이 기다림에 남았다; autosave·fontstore 꼴)
     req.onblocked = () => reject(new Error('blocked'));
