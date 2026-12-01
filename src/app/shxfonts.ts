@@ -69,6 +69,7 @@ function pickFiles(folder: boolean): Promise<File[]> {
   });
 }
 
+/** 고른 파일 가운데 SHX를 읽는다. 읽지 못한 파일(옮김·지움 — 397차)은 건너뛴다: 부르는 쪽(SHXFONTS·참조 파일 고르기)이 「읽을 수 있는 파일이 없습니다」로 알린다 */
 export async function readShx(files: File[]): Promise<{ name: string; data: Uint8Array }[]> {
   const out: { name: string; data: Uint8Array }[] = [];
   let total = 0;
@@ -76,7 +77,11 @@ export async function readShx(files: File[]): Promise<{ name: string; data: Uint
     if (!/\.shx$/i.test(f.name) || f.size > 16 * 1024 * 1024) continue;
     total += f.size;
     if (total > 256 * 1024 * 1024) break;
-    out.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    try {
+      out.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    } catch {
+      /* 못 읽음 — 건너뜀 */
+    }
   }
   return out;
 }
@@ -114,9 +119,11 @@ export function registerShxCommands(app: App): void {
         h('div', { style: 'margin-top:6px;color:var(--text-dim)' }, `불러온 글꼴 ${lib.size}개${lib.size ? `: ${lib.names().slice(0, 12).map(ft).join(', ')}${lib.size > 12 ? ' …' : ''}` : ''}`),
       );
       const load = async (folder: boolean) => {
-        const files = await readShx(await pickFiles(folder));
-        if (!files.length) return;
-        const n = await addShxFonts(app, files, true);
+        // 고르기를 그만두면 조용히, 골랐는데 SHX로 읽을 것이 없으면(SHX가 아님·못 읽음 — 397차: 전에는 거절이 버려지거나 조용히 끝났다) 알린다
+        const picked = await pickFiles(folder);
+        if (!picked.length) return;
+        const files = await readShx(picked);
+        const n = files.length ? await addShxFonts(app, files, true) : 0;
         ctx.print(n ? `SHX 글꼴 ${n}개를 불러왔습니다. 도면을 다시 그립니다.` : 'SHX 글꼴로 읽을 수 있는 파일이 없습니다.', n ? undefined : 'err');
         if (n) toast(`SHX 글꼴 ${n}개를 불러왔습니다.`, 'info', 3000);
       };

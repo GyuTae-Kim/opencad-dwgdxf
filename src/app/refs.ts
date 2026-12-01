@@ -344,7 +344,16 @@ export async function linkPdfFiles(app: App, files: File[]): Promise<{ linked: s
   for (const f of files) {
     if (!/\.pdf$/i.test(f.name)) continue;
     const key = f.name.toLowerCase();
-    pdfData.set(key, new Uint8Array(await f.arrayBuffer()));
+    // 읽지 못한 파일(옮김·지움 — 397차)은 읽을 수 없는 PDF로 셈하고 다음으로: 전에는 거절이 참조 관리자·휴대폰 참조 고르기 밖으로 버려져
+    // 먼저 이은 이미지·외부 참조의 요약도 실패 글도 없이 끝났다
+    let data: Uint8Array;
+    try {
+      data = new Uint8Array(await f.arrayBuffer());
+    } catch {
+      failed.push(key);
+      continue;
+    }
+    pdfData.set(key, data);
     // 같은 이름을 다시 고르면 페이지를 새로 그린다
     for (const k of [...app.pdfPages.keys()]) if (k.startsWith(`pdf:${key}#`)) app.pdfPages.delete(k);
     linked.push(f.name);
