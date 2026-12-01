@@ -128,11 +128,12 @@ export function snapMarkerRadius(markerSize: number): number {
 
 /**
  * 휠 확대 배율(1보다 크면 확대). 마우스 휠은 ZOOMFACTOR에 비례해(60에서 한 칸(100) 약 1.25배 — 예전과 같다),
- * 트랙패드 핀치(ctrlKey)는 ZOOMFACTOR와 상관없이 세밀하게
+ * 트랙패드 핀치(ctrlKey)는 ZOOMFACTOR와 상관없이 세밀하게. 사건 하나는 4배 안(392차 — 빠른 휠·운영 체제 한 칸 100줄·쪽 단위의 아주 큰 delta가
+ * 한 번에 수십억 배로 도면을 점으로 만들거나 배율 끝에 붙여 같은 크기 반대 사건으로 돌아오지 못했다. 보통 한 칸(1.01~3배)·Ctrl+휠(2.7배)·핀치는 그대로)
  */
 export function wheelZoom(deltaY: number, zoomFactor: number, pinch: boolean): number {
-  if (pinch) return Math.exp(-deltaY * 0.01);
-  return Math.exp(-deltaY * 0.0022 * (Math.min(100, Math.max(3, zoomFactor)) / 60));
+  const e = -deltaY * (pinch ? 0.01 : 0.0022 * (Math.min(100, Math.max(3, zoomFactor)) / 60));
+  return Math.exp(Math.min(Math.LN2 * 2, Math.max(-Math.LN2 * 2, e)));
 }
 
 /** AutoSnap 표식기를 그리는지(AUTOSNAP 1) */

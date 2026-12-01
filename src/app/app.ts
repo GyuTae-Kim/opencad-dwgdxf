@@ -3416,9 +3416,10 @@ export class App {
     // 명령행 입력란의 키는 명령행이 먼저 처리했다(intercept). 여기서는 막힌 키를 다시 보지 않는다
     if (inCmd && ev.defaultPrevented && (ev.key === ' ' || ev.key === 'Tab')) return;
     // Ctrl 제도 보조·입력 키(글을 고치는 다른 입력란에서는 그 입력란의 키).
-    // 휴대폰 보기 모드는 보기만(250차): Ctrl+K 하이퍼링크 넣기는 도면을 고쳐 받지 않는다(아무것도 하지 않고 기본 동작도 막지 않음 — 247차 Ctrl+X·V 꼴)
+    // 휴대폰 보기 모드는 보기만(250차): Ctrl+K 하이퍼링크 넣기는 도면을 고쳐 받지 않는다(아무것도 하지 않고 기본 동작도 막지 않음 — 247차 Ctrl+X·V 꼴).
+    // 처음 화면(연 도면 없음)의 Ctrl/⌘+0은 브라우저 확대 되돌리기(392차 — 정리할 도면 화면이 없다. 전에는 전체 화면을 불러 키운 화면을 되돌리지 못했다)
     const ca = !typing || inCmd ? ctrlAction(ev) : null;
-    if (ca && !(this.viewOnly && 'run' in ca && ca.run === 'HYPERLINK')) {
+    if (ca && !('run' in ca && ((this.viewOnly && ca.run === 'HYPERLINK') || (!this.active && ca.run === 'CLEANSCREENON')))) {
       ev.preventDefault();
       this.ctrlKey(ca, inCmd, ev.repeat);
       return;
