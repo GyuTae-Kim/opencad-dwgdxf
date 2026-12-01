@@ -11,7 +11,7 @@ import { blockGeometry, drawGeometry } from './blockpreview';
 import { insertBlockFrom } from './designcenter';
 import { type LoadedDrawing, loadedDrawings, onLoadedDrawingsChange, pickAndReadDrawings } from './drawingfiles';
 import { guardKeys } from './layertools-ui';
-import { h, tabKeyTarget } from './ui/dom';
+import { h, printing, tabKeyTarget } from './ui/dom';
 import { icon } from './ui/icons';
 import { registerOnce } from './blkcmds-io';
 import { ft } from './filetext';
@@ -197,10 +197,10 @@ class BlocksPalette {
     });
   }
 
-  /** 끌어 옮긴 자리(style.left·top)를 지금 창 안으로 — 끌기(dragHead)와 같은 한계. 옮기지 않았으면 CSS 자리(right·top) 그대로 */
+  /** 끌어 옮긴 자리(style.left·top)를 지금 창 안으로 — 끌기(dragHead)와 같은 한계. 옮기지 않았으면 CSS 자리(right·top) 그대로. 인쇄 중(388차)에는 그대로 */
   keepInWindow(): void {
     const s = this.el.style;
-    if (!s.left) return;
+    if (!s.left || printing()) return;
     s.left = `${Math.max(0, Math.min(window.innerWidth - 80, parseFloat(s.left) || 0))}px`;
     s.top = `${Math.max(0, Math.min(window.innerHeight - 40, parseFloat(s.top) || 0))}px`;
   }
