@@ -188,7 +188,6 @@ export class Palette {
       const x0 = ev.clientX;
       const y0 = ev.clientY;
       const w0 = this.el.getBoundingClientRect().width;
-      const host = parent.getBoundingClientRect();
       // 끌지 않고 누르기만 하면(3px 안) 다음 크기로(390차 — WCAG 2.5.7 끌기 동작: 전에는 끌어서만 바뀌었다). 폭 320 → 480 → 640 → 320(창에 맞게),
       // 휴대폰 시트 높이 1/4 → 1/2 → 4/5 → 1/4
       let moved = false;
@@ -196,6 +195,8 @@ export class Palette {
         if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) <= 3) return;
         moved = true;
         if (asSheet) {
+          // 작업 영역은 움직일 때마다 읽는다(404차 — 끄는 동안 휴대폰을 돌리면 누를 때의 높이로 셈해 시트 높이가 튀었다)
+          const host = parent.getBoundingClientRect();
           sheet = sheetFraction((host.bottom - e.clientY) / Math.max(1, host.height));
           parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
           return;
@@ -237,6 +238,21 @@ export class Palette {
    */
   fitWidth(): void {
     this.el.style.setProperty('--palette-w', `${Math.min(this.width, maxWidth())}px`);
+    this.fitBack();
+  }
+
+  /**
+   * 넓은 꼴 ↔ 휴대폰 시트 경계(760px)를 넘으면(404차 — 휴대폰을 돌림·창 크기) 뒤로 단추 감시를 지금 꼴에 맞춘다: 연 채 시트가 되면 걸고(전에는 넓은 창에서
+   * 연 팔레트가 시트가 된 뒤 Esc는 닫는데 뒤로 단추는 앱을 떠났다), 넓은 팔레트가 되면 거둔다(넓은 팔레트의 뒤로는 쪽 떠나기 — 398차 그대로)
+   */
+  private fitBack(): void {
+    if (this.el.hidden) return;
+    if (isSheet()) {
+      if (!this.backOff) this.backOff = closeOnBack(() => this.close());
+    } else if (this.backOff) {
+      this.backOff();
+      this.backOff = null;
+    }
   }
 
   /** inside: 시트 머리 탭으로 바꿈(연 곳은 그대로) */

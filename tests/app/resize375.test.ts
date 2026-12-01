@@ -377,7 +377,7 @@ describe('다) 오른쪽 팔레트(ui/palettes.ts)의 저장한 폭 — 지금 �
 // ---------------------------------------------------------------------------
 
 describe('라) 그리기 영역 캔버스(view.ts CadView — ResizeObserver → resize)', () => {
-  it('새 크기·화소 배율에 맞고(흐리거나 늘어나지 않음 — 배율 3까지) 보던 화면 가운데·확대가 그대로, 잇단 알림은 알림마다 한 번', async () => {
+  it('새 크기·화소 배율에 맞고(흐리거나 늘어나지 않음 — 배율 3까지) 보던 화면 가운데·확대가 그대로, 잇단 같은 크기 알림은 한 번(404차)', async () => {
     const { CadView } = await vi.importActual<typeof import('../../src/app/view')>('../../src/app/view');
     const host = document.body.appendChild(document.createElement('div'));
     const get = HTMLCanvasElement.prototype.getContext;
@@ -410,12 +410,13 @@ describe('라) 그리기 영역 캔버스(view.ts CadView — ResizeObserver →
     expect([ov.width, ov.height]).toEqual([1800, 2400]);
     expect(v.camera()).toEqual({ cx: 100, cy: 50, scale: 2 });
     expect(v.worldToScreen(100, 50)).toEqual({ x: 300, y: 400 });
-    // 잇단 알림 다섯(돌리는 동안): 알림마다 한 번 맞추고 쌓이지 않는다. 배율 4는 3까지
+    // 잇단 알림 다섯(돌리는 동안): 첫 알림에 한 번 맞추고 같은 크기·배율의 나머지 넷은 건너뛴다(404차 — 전에는 알림마다 맞추고 도면 전체를 다시 그렸다).
+    // 배율 4는 3까지
     box = { width: 1000, height: 500 };
     win.devicePixelRatio = 4;
     const n = gl.resize.length;
     for (let i = 0; i < 5; i++) notify(v.el);
-    expect(gl.resize.length - n).toBe(5);
+    expect(gl.resize.length - n).toBe(1);
     expect(gl.resize.at(-1)).toEqual([1000, 500, 3]);
     expect([ov.width, ov.height]).toEqual([3000, 1500]);
     expect(v.worldToScreen(100, 50)).toEqual({ x: 500, y: 250 });

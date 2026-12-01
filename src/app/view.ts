@@ -255,18 +255,51 @@ export class CadView {
     this.events = events;
   }
 
+  /** 처음 맞춘 뒤(404차 — 같은 크기·배율이면 건너뛰는 거르기가 처음 한 번은 맞추게) */
+  private sized = false;
+
   resize(): void {
     const r = this.el.getBoundingClientRect();
-    this.w = Math.max(1, r.width);
-    this.h = Math.max(1, r.height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const w = Math.max(1, r.width);
+    const h = Math.max(1, r.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // 크기·화소 배율이 그대로면 아무것도 하지 않는다(404차 — 브라우저 확대 한 번에 배율 질의 change와 ResizeObserver가 둘 다 불러 도면 전체를 같은
+    // 틀에 두 번 그렸고, 시작 때도 ResizeObserver 첫 알림이 한 번 더 그렸다)
+    if (this.sized && w === this.w && h === this.h && dpr === this.dpr) return;
+    const was = this.sized ? this.area() : null;
+    const moved = this.sized && (w !== this.w || h !== this.h);
+    this.sized = true;
+    this.w = w;
+    this.h = h;
+    this.dpr = dpr;
     this.renderer.resize(this.w, this.h, this.dpr);
     this.ovCanvas.width = Math.round(this.w * this.dpr);
     this.ovCanvas.height = Math.round(this.h * this.dpr);
+    if (was) {
+      const now = this.area();
+      this.keepHeld(now.x + now.w / 2 - (was.x + was.w / 2), now.y + now.h / 2 - (was.y + was.h / 2));
+    }
     // 크기가 바뀌면 캔버스가 지워지므로 화면에 나가기 전에 바로 다시 그린다(깜박임 방지)
     this.dirty = false;
     this.renderGL();
     this.renderOverlay();
+    // 보이는 도면 영역이 바뀌었다(404차): 화면 이동·확대처럼 앱에 알려 빠른 특성 창 자리·깊이 확대 세부 장면을 새 영역에 맞춘다(전에는 다음 이동까지
+    // 옛 자리 — 창이 줄면 그리기 영역 밖). 배율만 바뀐 것은 보이는 영역이 그대로라 알리지 않는다
+    if (moved) this.events?.viewChanged();
+  }
+
+  /**
+   * 끌기 도중 그리기 영역 크기가 바뀌면(404차 — 휴대폰을 돌림·창 크기·브라우저 확대): 화면은 가운데 기준이라 같은 화면 점이 다른 도면 점이 된다.
+   * 누른 채 둔 화면 점(창 고르기 시작점·화면 이동 기준·덧그림의 올가미 점 — 앱 Lasso와 같은 배열)을 가운데가 옮긴 만큼 옮겨 같은 도면 점을 가리키게
+   * 한다(끌기는 이어 간다 — 떼면 고르기·이동이 그 도면 점으로 끝난다). 전에는 크기 바뀜의 절반만큼 다른 도면 점으로 튀었다. 확대 짝(pinch)은 도면 점을 쥐어 그대로
+   */
+  private keepHeld(dx: number, dy: number): void {
+    if (!dx && !dy) return;
+    for (const p of [this.leftDown, this.panning, ...(this.overlay.lasso?.pts ?? [])]) {
+      if (!p) continue;
+      p.x += dx;
+      p.y += dy;
+    }
   }
 
   get width(): number {
