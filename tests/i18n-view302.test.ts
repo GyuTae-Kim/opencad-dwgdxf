@@ -88,7 +88,8 @@ describe('뷰·좌표계 묶음의 번역과 301차가 남긴 것(302차)', () =
       ['app/ucs.ts', "const r = await ctx.getPoint(`옵션 입력 [켜기(ON)/끄기(OFF)/전체(A)/원점 없음(N)/원점(OR)] <${app.view.ucsIcon.on ? '켜기' : '끄기'}>:`, {"],
       ['app/viewcmds.ts', `const r = await ctx.getPoint('${VIEWOPT}', {`],
       ['app/dashcmds-ask.ts', "const k = await askOption(ctx, `${prompt} [예(Y)/아니오(N)] <${def ? '예' : '아니오'}>:`, YES_NO, def ? 'Y' : 'N');"],
-      ['app/draw.ts', "const inner = await getDistance(ctx, '도넛의 내부 지름 지정', null, 0.5);"],
+      // 390차: 기본값은 앞서 넣은 지름(WCAG 3.3.7 — 처음은 0.5)
+      ['app/draw.ts', "const inner = await getDistance(ctx, '도넛의 내부 지름 지정', null, typeof m.donutIn === 'number' ? m.donutIn : 0.5);"],
       ['app/viewtools-iso.ts', `diameter ? '${ISOD}'`],
       ['app/modify2-pedit.ts', "const sw = await askNumber(ctx, '다음 세그먼트의 시작 폭 지정', v.sw || cw, { min: 0 });"],
       ['app/ui/shell.ts', "tab: '뷰',"],

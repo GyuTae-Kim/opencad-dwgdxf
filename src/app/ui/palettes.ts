@@ -49,6 +49,11 @@ function maxWidth(): number {
   return w > 0 ? Math.max(240, w - 240) : Infinity;
 }
 
+/** 손잡이를 누르기만 했을 때의 다음 크기(390차 — 끌기 대안): steps(오름차순)에서 cur보다 크고 max 안인 첫 값, 없으면 처음 값 */
+function nextSize(steps: readonly number[], cur: number, max = Infinity): number {
+  return steps.find((s) => s > cur + 1e-6 && s <= max) ?? steps[0]!;
+}
+
 /** 글 칸(앱 키 처리의 typing과 같은 갈래): 그 칸의 Esc(값 되돌리기·이름 바꾸기 취소 등)가 먼저라 시트를 닫지 않는다 */
 function textField(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -165,9 +170,15 @@ export class Palette {
       grip.setPointerCapture(ev.pointerId);
       const asSheet = isSheet();
       const x0 = ev.clientX;
+      const y0 = ev.clientY;
       const w0 = this.el.getBoundingClientRect().width;
       const host = parent.getBoundingClientRect();
+      // 끌지 않고 누르기만 하면(3px 안) 다음 크기로(390차 — WCAG 2.5.7 끌기 동작: 전에는 끌어서만 바뀌었다). 폭 320 → 480 → 640 → 320(창에 맞게),
+      // 휴대폰 시트 높이 1/4 → 1/2 → 4/5 → 1/4
+      let moved = false;
       const move = (e: PointerEvent) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) <= 3) return;
+        moved = true;
         if (asSheet) {
           sheet = sheetFraction((host.bottom - e.clientY) / Math.max(1, host.height));
           parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
@@ -176,10 +187,20 @@ export class Palette {
         this.width = Math.max(240, Math.min(900, maxWidth(), w0 + (x0 - e.clientX)));
         this.fitWidth();
       };
-      const up = () => {
+      const up = (e: Event) => {
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
         grip.removeEventListener('pointercancel', up);
+        if (!moved && e.type === 'pointerup') {
+          if (asSheet) {
+            sheet = nextSize([0.25, 0.5, 0.8], sheet);
+            parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
+          } else {
+            const max = maxWidth();
+            this.width = Math.max(240, Math.min(900, nextSize([320, 480, 640], Math.min(this.width, max), max)));
+            this.fitWidth();
+          }
+        }
         try {
           if (asSheet) localStorage.setItem('opencad.palette.sheet', sheet.toFixed(3));
           else localStorage.setItem('opencad.palette.width', String(Math.round(this.width)));

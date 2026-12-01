@@ -213,6 +213,15 @@ class DesignCenter {
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
     });
+    // 끌지 않는 대안(390차 — WCAG 2.5.7 끌기 동작): 머리를 두 번 누르면 창을 반대쪽(오른쪽 ↔ 왼쪽)으로 — AutoCAD 팔레트 제목 막대 두 번 누르기 꼴
+    head.addEventListener('dblclick', (ev) => {
+      if ((ev.target as HTMLElement).closest('button')) return;
+      const r = this.el.getBoundingClientRect();
+      const left = r.left + r.width / 2 > window.innerWidth / 2 ? 8 : window.innerWidth - r.width - 8;
+      this.el.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, left))}px`;
+      this.el.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, r.top))}px`;
+      this.el.style.right = 'auto';
+    });
   }
 
   /** 끌어 옮긴 자리(style.left·top)를 지금 창 안으로 — 끌기(dragHead)와 같은 한계. 옮기지 않았으면 CSS 자리(right·top) 그대로. 인쇄 중(388차)에는 그대로 */

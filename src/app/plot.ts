@@ -373,6 +373,12 @@ export function publishSheets(app: App): { st: DocState; key: string; name: stri
 
 type Device = 'pdf' | 'svg' | 'print' | 'preview';
 
+/**
+ * 도면마다 마지막에 고른 프린터/플로터(390차 — WCAG 3.3.7 중복 입력: 출력 설정에는 PDF·SVG만 남아 브라우저 인쇄·미리보기를 골라 플롯해도
+ * 다음 PLOT이 PDF로 돌아갔다 — AutoCAD처럼 앞 플롯의 장치를 다시 채운다). 여는 동안만(도면에 쓰지 않는다)
+ */
+const lastDevice = new WeakMap<DocState, Device>();
+
 const DEVICES: { value: Device; label: string }[] = [
   { value: 'pdf', label: 'DWG To PDF.pc3 (PDF 파일로 내려받기)' },
   { value: 'print', label: '브라우저 인쇄(이 컴퓨터의 프린터)' },
@@ -529,7 +535,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   const init = initialPlotForm(layout ?? undefined, model, prev, defaults);
   const keepLabel = init.keepLabel;
   let form = init.form;
-  let device: Device = prev?.format === 'svg' ? 'svg' : 'pdf';
+  let device: Device = lastDevice.get(st) ?? (prev?.format === 'svg' ? 'svg' : 'pdf');
   let copies = prev?.copies ?? 1;
   let allLayouts = prev?.what === 'layouts';
   let setupName = '';
@@ -554,6 +560,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     }
     break;
   }
+  lastDevice.set(st, device);
   if (form.area === 'window' && model && !form.window) {
     const w = await askWindow(ctx);
     if (!w) return;

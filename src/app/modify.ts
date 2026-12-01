@@ -1596,15 +1596,18 @@ export function registerModifyCommands(app: App): void {
       const w = Math.max(ext[2] - ext[0], 1e-6);
       const hgt = Math.max(ext[3] - ext[1], 1e-6);
       ctx.print(`유형 = 직사각형  연관 = ${uiText(arrayAssociativity() ? '예' : '아니오')}`);
+      // 다시 열면 앞서 넣은 값(390차 — WCAG 3.3.7 중복 입력: 전에는 늘 3 × 4·선택 크기 간격·0°). 도면마다·여는 동안(mem)
+      const m = mem(st);
+      const prevNum = (k: string, d: number) => (typeof m[k] === 'number' ? (m[k] as number) : d);
       const v = await form(
         '직사각형 배열',
         [
-          { key: 'rows', label: '행 수', type: 'number', value: 3 },
-          { key: 'cols', label: '열 수', type: 'number', value: 4 },
+          { key: 'rows', label: '행 수', type: 'number', value: prevNum('acRows', 3) },
+          { key: 'cols', label: '열 수', type: 'number', value: prevNum('acCols', 4) },
           // 간격(음수 = 아래·왼쪽으로)·각도는 음수도 받는다(288차 — 소수 자판을 두지 않음)
-          { key: 'dy', label: '행 사이 간격', type: 'number', value: +(hgt * 1.5).toPrecision(6), signed: true },
-          { key: 'dx', label: '열 사이 간격', type: 'number', value: +(w * 1.5).toPrecision(6), signed: true },
-          { key: 'angle', label: '행 축 각도(도)', type: 'number', value: 0, signed: true },
+          { key: 'dy', label: '행 사이 간격', type: 'number', value: prevNum('acDy', +(hgt * 1.5).toPrecision(6)), signed: true },
+          { key: 'dx', label: '열 사이 간격', type: 'number', value: prevNum('acDx', +(w * 1.5).toPrecision(6)), signed: true },
+          { key: 'angle', label: '행 축 각도(도)', type: 'number', value: prevNum('acAngle', 0), signed: true },
           { key: 'assoc', label: '연관', type: 'check', value: arrayAssociativity() },
         ],
         {
@@ -1617,6 +1620,7 @@ export function registerModifyCommands(app: App): void {
       if (!v) return;
       const rows = Math.round(Number(v.rows));
       const cols = Math.round(Number(v.cols));
+      Object.assign(m, { acRows: rows, acCols: cols, acDy: Number(v.dy), acDx: Number(v.dx), acAngle: Number(v.angle) });
       const a = (Number(v.angle) * Math.PI) / 180;
       setArrayAssociativity(!!v.assoc);
       if (v.assoc) {
@@ -1647,12 +1651,14 @@ export function registerModifyCommands(app: App): void {
       const c = await ctx.getPoint('배열의 중심점 지정:');
       if (!('point' in c)) return;
       const center = c.point;
+      // 다시 열면 앞서 넣은 값(390차 — WCAG 3.3.7: 전에는 늘 6·360°·회전 예)
+      const m = mem(st);
       const v = await form(
         '원형 배열',
         [
-          { key: 'n', label: '항목 수', type: 'number', value: 6 },
-          { key: 'fill', label: '채울 각도(도, 음수는 시계 방향)', type: 'number', value: 360, signed: true },
-          { key: 'rotate', label: '배열할 때 항목 회전', type: 'check', value: true },
+          { key: 'n', label: '항목 수', type: 'number', value: typeof m.acItems === 'number' ? m.acItems : 6 },
+          { key: 'fill', label: '채울 각도(도, 음수는 시계 방향)', type: 'number', value: typeof m.acFill === 'number' ? m.acFill : 360, signed: true },
+          { key: 'rotate', label: '배열할 때 항목 회전', type: 'check', value: typeof m.acRotate === 'boolean' ? m.acRotate : true },
           { key: 'assoc', label: '연관', type: 'check', value: arrayAssociativity() },
         ],
         // 항목 수는 정수만(383차 — 전에는 2.5가 확인을 지나 Math.round로 3이 됐다)
@@ -1664,6 +1670,7 @@ export function registerModifyCommands(app: App): void {
       const full = Math.abs(Math.abs(fill) - 2 * Math.PI) < 1e-9;
       const step = full ? fill / n : fill / (n - 1);
       const rot = !!v.rotate;
+      Object.assign(m, { acItems: n, acFill: Number(v.fill), acRotate: rot });
       setArrayAssociativity(!!v.assoc);
       if (v.assoc) {
         createAssocArray(app, ctx, { kind: 'polar', handles: hs, center, items: n, fill, rotate: rot }, 'ARRAYPOLAR');
