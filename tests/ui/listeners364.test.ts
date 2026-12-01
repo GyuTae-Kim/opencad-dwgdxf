@@ -382,7 +382,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 42(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나는 앱 한 번)·document 달기 5(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나는 앱 한 번)·떼기 21(387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 43(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나·398차 뒤로 단추의 Esc 표지 하나는 앱 한 번)·document 달기 5(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나는 앱 한 번)·떼기 21(387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
       'src/app/app.ts': 6,
@@ -396,8 +396,9 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/pwa-app.ts': 1,
       'src/app/script.ts': 1,
       'src/app/sessionfiles.ts': 1,
-      // 375차: 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 — 처음 메뉴를 열 때 하나(앱 한 번 — visualViewport 둘은 이 꼴 밖)
-      'src/app/ui/dom.ts': 3,
+      // 375차: 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 — 처음 메뉴를 열 때 하나(앱 한 번 — visualViewport 둘은 이 꼴 밖).
+      // 398차: 뒤로 단추 감시자(closeOnBack)의 「지금 Esc」 표지 — CloseWatcher가 있는 브라우저에서 처음 감시자를 만들 때 하나(앱 한 번)
+      'src/app/ui/dom.ts': 4,
       'src/app/ui/layout.ts': 1,
       'src/app/ui/mobileview.ts': 1,
       // 382차: 끌어 놓기 — 마지막으로 들어간 칸을 적는 dragenter 하나(앱 한 번)·끌기 뒤 첫 pointermove 한 번 듣개(once, 같은 처리기라 쌓이지 않음).

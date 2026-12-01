@@ -18,7 +18,7 @@ import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
 import { shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
-import { form, h, showMenu, type MenuItem } from '../ui/dom';
+import { closeOnBack, form, h, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
 import { type RenderCtx, ZWSP, fmtCss, fmtOfNode, getSel, readDoc, renderDoc, setSel } from './dom';
 import { installEditorStyle } from './style';
@@ -251,6 +251,8 @@ export class TextEditor {
     document.body.append(this.wrap, this.bar);
     this.render();
     this.listen();
+    // 뒤로 단추(398차)는 편집기의 Esc와 같게 고친 것을 버리고 닫는다(null) — 닫을 때 cleanups가 거둔다
+    this.cleanups.push(closeOnBack(() => this.cancel()));
     this.place();
     this.box.focus();
     // 톡으로 연 편집기(휴대폰 — 29차): 손가락을 뗀 뒤 브라우저가 보내는 호환 마우스 누르기가 초점을 도면 쪽(어느 요소도 아닌 곳)으로 옮기면

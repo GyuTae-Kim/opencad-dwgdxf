@@ -4,7 +4,7 @@
  */
 import type { App } from './app';
 import type { DocState } from './docstate';
-import { dialog, h } from './ui/dom';
+import { closeOnBack, dialog, h } from './ui/dom';
 import { rgbToCss } from '../core/color';
 import { compareRgb } from './compare-session';
 import type { CompareSettings } from '../edit/compare/settings';
@@ -101,6 +101,8 @@ export class CompareToolbar {
   private readonly nextBtn: HTMLButtonElement;
   private readonly setBtn: HTMLButtonElement;
   private pop: HTMLDivElement | null = null;
+  /** 설정 창의 뒤로 단추 감시자를 거두는 것(398차) */
+  private popBack: (() => void) | null = null;
 
   private readonly labels: [string, string, string];
 
@@ -183,10 +185,14 @@ export class CompareToolbar {
     this.fillSettings(pop);
     this.app.view.el.append(pop);
     this.pop = pop;
+    // 뒤로 단추(398차)는 설정 창의 Esc와 같게 닫는다
+    this.popBack = closeOnBack(() => this.closeSettings());
     this.setBtn.classList.add('on');
   }
 
   closeSettings(): void {
+    this.popBack?.();
+    this.popBack = null;
     this.pop?.remove();
     this.pop = null;
     this.setBtn.classList.remove('on');

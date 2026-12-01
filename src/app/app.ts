@@ -34,7 +34,7 @@ import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
 import { spaceTolerance } from '../render/build';
-import { ask, closeMenu, formatBytes, keyboardControl, setTabHidden, showMenu, toast } from './ui/dom';
+import { ask, closeMenu, closeOnBack, formatBytes, keyboardControl, setTabHidden, showMenu, toast } from './ui/dom';
 import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
@@ -698,6 +698,8 @@ export class App {
     if (nested) this.request = null;
     const ctrl = new AbortController();
     if (!nested) this.running = { name: c.name, ctrl };
+    // 뒤로 단추(398차 — 휴대폰 뒤로 가기)는 명령 진행 중이면 Esc처럼 명령을 그만둔다(명령행 Esc·휴대폰 카드 ✕와 같은 길) — 바깥 명령 하나에 하나, 끝날 때 거둔다
+    const offBack = nested ? null : closeOnBack(() => this.cmd.escape());
     this.lastCommand = c.name;
     remember(this.recentCommands, c.name);
     this.cmd.print(`명령: ${c.name}`);
@@ -725,6 +727,7 @@ export class App {
         this.cmd.print(failureLine(e, (m) => `오류: ${m}`), 'err');
       }
     } finally {
+      offBack?.();
       // 자기 것만 치운다: 이 명령이 끝나기 전에 다른 명령이 이어받았으면(취소 직후 같은 틱의 새 명령, 스크립트,
       // 명령 안에서 시작한 명령) 그 명령의 요청·프롬프트·미리보기는 그대로 둔다
       if (this.request?.signal === ctrl.signal) this.request = null;

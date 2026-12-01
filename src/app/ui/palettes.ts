@@ -9,7 +9,7 @@ import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
 import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
 import { pickColor } from './colorpick';
-import { h, showMenu, tabKeyTarget } from './dom';
+import { closeOnBack, h, showMenu, tabKeyTarget } from './dom';
 import { icon } from './icons';
 import { NARROW_WIDTH, sheetFraction } from './layout';
 import { dynPaletteGroup } from '../dynblock';
@@ -113,6 +113,8 @@ export class Palette {
   private width = 320;
   /** 시트를 연 곳(보기 단추·정보 카드 칩·명령행 등 — 255차: 휴대폰 시트를 닫을 때 초점을 돌려준다). 본문에서 열었으면 null */
   private opener: HTMLElement | null = null;
+  /** 휴대폰 시트의 뒤로 단추 감시자를 거두는 것(398차 — 시트로 열 때 closeOnBack, 닫을 때 거둠) */
+  private backOff: (() => void) | null = null;
   /** 지난번에 그린 특성 칸의 대상과 칸마다 그때의 값(도면 값) — 257차: 다시 그리기 전 글이 이 값과 다르면 치는 중 */
   private drawnFor: DrawnFor | null = null;
   private readonly drawn = new WeakMap<Element, string>();
@@ -230,6 +232,8 @@ export class Palette {
     if (!inside && !(from && this.el.contains(from))) this.opener = from;
     this.tab = (TABS.find((t) => t.key === tab)?.key ?? 'props') as Tab;
     this.el.hidden = false;
+    // 휴대폰 시트는 뒤로 단추로도 닫는다(398차 — 시트의 Esc와 같은 close). 넓은 창 팔레트는 Esc로 닫지 않아 그대로(뒤로는 쪽 떠나기)
+    if (!this.backOff && isSheet()) this.backOff = closeOnBack(() => this.close());
     this.refresh();
     if (this.tab === 'find') (this.body.querySelector('input.search') as HTMLInputElement | null)?.focus();
     // 휴대폰 시트는 초점을 시트 안 고른 탭(253차 aria-selected)으로 옮긴다(255차 — WCAG 2.4.3, APG 상자 꼴). 찾기 탭은 지금처럼 찾을 글 칸.
@@ -244,6 +248,8 @@ export class Palette {
     const inside = !this.el.hidden && this.el.contains(document.activeElement);
     const opener = this.opener;
     this.opener = null;
+    this.backOff?.();
+    this.backOff = null;
     this.el.hidden = true;
     if (!inside || !isSheet()) return;
     if (opener?.isConnected) opener.focus({ preventScroll: true });
