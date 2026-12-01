@@ -6,7 +6,8 @@
  *     안내 글 한 줄로(openerror.ts failureLine — 명령(run)·명령 밖(reportFailure)·저장·복구본 내려받기; 엔진 클라이언트는 워커가 잡은 메모리 실패를 code memory로).
  *     틀(「오류: {0}」) 안에 넣으면 번역층이 잡은 값을 옮기지 않아 다른 언어에서 한국어가 남는다 — 그래서 통째 글 한 줄.
  * 나) 새 도면의 첫 장면을 올리다 던지면 워커가 만든 그 문서가 워커에 남았다(381차가 고침 — 그 번호로 닫음). 공간 장면을 바꾸다 던지면 먼저 놓은 옛 장면이
- *     목록에 남았다(새 장면을 만든 뒤 옛 장면을 놓음 — 못 만들면 옛 장면 그대로, 반쯤 올린 GPU 버퍼도 놓음). 편집 뒤 다시 그리기의 그 실패는 잡히지 않은 거부였다
+ *     목록에 남았다(381차가 고침 — 놓은 옛 장면을 그 공간에서 빼고, 반쯤 올린 GPU 버퍼도 놓음. 옛 장면을 먼저 놓는 차례는 그대로 — 다시 짓기마다 최고 메모리를
+ *     한 벌로; 리드 검토: 새 장면 뒤 놓기는 두 벌이라 되돌림). 편집 뒤 다시 그리기의 그 실패는 잡히지 않은 거부였다
  *     (알림으로). 응답한 적 있는 워커가 글 없이 멈추면 「모듈을 불러오지 못했습니다 — 인터넷 연결」로 알렸다(「작업이 멈췄습니다」+메모리 안내로, 워커는 전처럼 버림).
  * 다) 열기 오류 갈래: 음수·쓰레기 길이(Invalid array length)·호출 쌓기 넘침(깊은 중첩)을 메모리로 알렸다 — 파일 탓으로(DWG 읽기 io/dwg와 같게), 글 길이·Map/Set
  *     크기 넘침은 메모리로.
@@ -429,28 +430,50 @@ describe('나) 반쯤 만든 장면·워커 문서가 남지 않고 열려 있�
     expect(errs()).toEqual([MEMORY]);
   });
 
-  it('공간 장면을 바꾸다 새 장면을 못 만들면 옛 장면이 그대로 남고(놓지 않음) 반쯤 올린 새 GPU 버퍼는 놓는다 — 다음 바꾸기는 된다', () => {
+  // 작은 장면 알림(가짜 렌더러에 올릴 표시 목록)
+  const sceneMsg = () => ({ list: { minX: 0, minY: 0, maxX: 1, maxY: 1, entities: [] }, styles: [], layers: [], warnings: [] });
+
+  it('편집 뒤 다시 그리기(진짜 addScene)에서 새 장면 만들기가 던지면 먼저 놓은 옛 장면을 그 공간에서 빼고(놓은 버퍼로 그리지 않음) 안내 글 — 반쯤 올린 새 버퍼도 놓는다', async () => {
     const gpus: object[] = [];
+    const dispose = vi.fn();
+    stub(app.view.renderer, 'upload', () => {
+      const g = { n: gpus.length };
+      gpus.push(g);
+      return g;
+    });
+    stub(app.view.renderer, 'dispose', dispose);
+    const key = tableKey(MODEL_SPACE);
+    try {
+      realAddScene.call(st, app.view.renderer, sceneMsg() as never, MODEL_SPACE);
+      ctl.build = async () => sceneMsg();
+      vi.mocked(DocState.prototype.addScene).mockImplementationOnce(realAddScene);
+      vi.spyOn(BoxList, 'from').mockImplementationOnce(() => {
+        throw new RangeError('Array buffer allocation failed');
+      });
+      await expect(app.edits.rebuild(st, MODEL_SPACE)).resolves.toBeUndefined();
+      expect(st.scenes.has(key), '놓은 옛 장면이 목록에 남지 않음 — 그 공간은 빈다').toBe(false);
+      expect(dispose.mock.calls, '옛 장면을 먼저 놓고, 반쯤 올린 새 버퍼도 놓음').toEqual([[gpus[0]], [gpus[1]]]);
+      expect(errs()).toEqual([MEMORY]);
+    } finally {
+      st.scenes.delete(key);
+    }
+  });
+
+  it('보통 다시 짓기(같은 공간 장면 바꾸기)는 장면 버퍼를 한 번에 한 벌만 쥔다 — 옛 장면을 먼저 놓고 새 장면을 만든다(아주 큰 도면의 최고 메모리)', () => {
+    let live = 0;
+    let peak = 0;
     const renderer = {
       upload: vi.fn(() => {
-        const g = { n: gpus.length };
-        gpus.push(g);
-        return g;
+        live++;
+        peak = Math.max(peak, live);
+        return {};
       }),
-      dispose: vi.fn(),
+      dispose: vi.fn(() => void live--),
     };
-    const msg = () => ({ list: { minX: 0, minY: 0, maxX: 1, maxY: 1, entities: [] }, styles: [], layers: [], warnings: [] });
     const ds = new DocState(99, createNewDocument('metric'), 'u.dxf', 0, 0);
-    const key = tableKey(MODEL_SPACE);
-    const a = realAddScene.call(ds, renderer as never, msg() as never, MODEL_SPACE);
-    vi.spyOn(BoxList, 'from').mockImplementationOnce(() => {
-      throw new RangeError('Array buffer allocation failed');
-    });
-    expect(() => realAddScene.call(ds, renderer as never, msg() as never, MODEL_SPACE)).toThrow(RangeError);
-    expect(ds.scenes.get(key), '옛 장면 그대로').toBe(a);
-    expect(renderer.dispose.mock.calls, '반쯤 올린 새 버퍼만 놓음').toEqual([[gpus[1]]]);
-    const b = realAddScene.call(ds, renderer as never, msg() as never, MODEL_SPACE);
-    expect(ds.scenes.get(key)).toBe(b);
-    expect(renderer.dispose.mock.calls.at(-1), '바꾼 뒤 옛 장면을 놓음').toEqual([gpus[0]]);
+    for (let i = 0; i < 4; i++) realAddScene.call(ds, renderer as never, sceneMsg() as never, MODEL_SPACE);
+    expect(ds.scenes.has(tableKey(MODEL_SPACE))).toBe(true);
+    expect(peak, '살아 있는 장면 버퍼 최고치').toBe(1);
+    expect(live).toBe(1);
   });
 });

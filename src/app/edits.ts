@@ -177,7 +177,7 @@ export class EditManager {
     try {
       st.addScene(app.view.renderer, msg, key);
     } catch (e) {
-      // 새 장면을 올리다 메모리가 모자라면(381차) 옛 장면과 덧그림이 그대로 남아 바뀐 것도 보인다 — 잡히지 않은 거부 대신 알린다
+      // 새 장면을 올리다 메모리가 모자라면(381차) 그 공간 장면은 빈다(docstate addScene — 놓은 옛 장면을 뺌) — 잡히지 않은 거부 대신 알린다
       app.reportFailure(e);
       return;
     }
