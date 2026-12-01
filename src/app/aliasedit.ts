@@ -6,7 +6,7 @@
 import type { App } from './app';
 import { h } from './ui/dom';
 import { btn, ensureMgrStyle, fail, pickList, prefGet, prefSet, resultDialog, row, textIn } from './mgr-ui';
-import { mergeChanged } from './prefstore';
+import { NOT_KEPT, mergeChanged } from './prefstore';
 
 export const ALIAS_KEY = 'opencad.aliases.v1';
 
@@ -32,8 +32,9 @@ export function loadAliasStore(): AliasStore {
   }
 }
 
-export function saveAliasStore(s: AliasStore): void {
-  prefSet(ALIAS_KEY, !Object.keys(s.set).length && !s.removed.length ? null : JSON.stringify(s));
+/** 이 브라우저에 남겼으면 true(못 남기면 이 창만 — prefstore) */
+export function saveAliasStore(s: AliasStore): boolean {
+  return prefSet(ALIAS_KEY, !Object.keys(s.set).length && !s.removed.length ? null : JSON.stringify(s));
 }
 
 /** 별칭으로 쓸 수 있는 글(영문·숫자·몇몇 기호, 공백·쉼표 없이) */
@@ -161,8 +162,9 @@ async function aliasEditor(app: App): Promise<void> {
   applyAliasTable(app, table);
   // 쓰기 직전 저장한 설정을 다시 읽어 이 창에서 바꾼 별칭만 얹는다(380차 — 전에는 이 창 표 전체의 차이로 다시 써, 이 창을 연 뒤 다른 탭이
   // 더하거나 지운 별칭을 이 창의 옛 표로 되돌렸다)
-  saveAliasStore(mergeChanged(loadAliasStore(), aliasDiff(base, opened), aliasDiff(base, table)));
-  app.cmd.print('별칭을 저장했습니다.');
+  // 남기지 못했으면(저장소가 가득 참·막힘 — 400차; 전에는 늘 「저장했습니다」) 이 세션에서만 쓴다고 알린다
+  if (saveAliasStore(mergeChanged(loadAliasStore(), aliasDiff(base, opened), aliasDiff(base, table)))) app.cmd.print('별칭을 저장했습니다.');
+  else app.cmd.print(NOT_KEPT, 'err');
 }
 
 /**

@@ -144,13 +144,16 @@ const idOf = (st: DocState) => `${SESSION}-${st.docId}`;
 /** 문서별 마지막 자동 저장(편집 세대, 시각) */
 const last = new WeakMap<DocState, { gen: number; at: number }>();
 let busy = false;
+/** 숨김·30초 시계 자동 저장이 남기지 못했음을 알렸다(400차 — 바뀐 도면이 모두 남으면 풂) */
+let warned = false;
 
-/** 바뀐 도면을 하나씩 자동 저장한다(때가 된 것만, force면 바뀐 것 모두) */
-async function autosaveTick(app: App, force = false): Promise<number> {
+/** 바뀐 도면을 하나씩 자동 저장한다(때가 된 것만, force면 바뀐 것 모두). auto면 숨김·30초 시계(남기지 못하면 알림 한 번) */
+async function autosaveTick(app: App, force = false, auto = false): Promise<number> {
   const minutes = saveTime();
   if (busy || (!force && minutes <= 0)) return 0;
   busy = true;
   let n = 0;
+  let lost = 0;
   try {
     for (const st of [...app.docs]) {
       if (!st.session?.dirty) continue;
@@ -175,6 +178,7 @@ async function autosaveTick(app: App, force = false): Promise<number> {
         // 남기지 못했으면(저장소가 가득 참·막힘 — 369차) 그 세대는 자동 저장본이 없다: 아래 catch처럼 다음 차례에 다시(알림 없이)
         last.set(st, { gen: ok ? gen : -1, at: Date.now() });
         if (ok) n++;
+        else lost++;
       } catch {
         // 자동 저장이 실패해도 작업은 계속한다(다음 차례에 다시)
         last.set(st, { gen: -1, at: Date.now() });
@@ -183,6 +187,13 @@ async function autosaveTick(app: App, force = false): Promise<number> {
   } finally {
     busy = false;
   }
+  // 숨김·30초 시계가 저장소에 남기지 못했으면 한 번 알린다(400차 — 전에는 조용히 다음 차례로 넘겨, 다음에 열면 되살릴 줄 안 고침이 없었다).
+  // 다음 차례에는 그대로 다시 시도하되 같은 실패를 거듭 알리지 않고, 바뀐 도면이 모두 지금 세대까지 남으면(다시 됨 — 조용히) 다음 실패를 다시 알린다.
+  // 엔진 저장 실패(위 catch — 메모리)는 원문의 까닭(저장소)과 달라 그대로 둔다
+  if (auto && lost && !warned) {
+    warned = true;
+    toast(AUTOSAVE_FAILED, 'warn', 8000);
+  } else if (auto && !lost && !app.docs.some((st) => st.session?.dirty && last.get(st)?.gen !== st.gen)) warned = false;
   return n;
 }
 
@@ -288,13 +299,13 @@ async function showManager(app: App): Promise<void> {
 
 export function registerAutosaveCommands(app: App): void {
   // 30초마다 때가 된 도면을 자동 저장
-  setInterval(() => void autosaveTick(app), 30_000);
+  setInterval(() => void autosaveTick(app, false, true), 30_000);
   // 탭이 숨거나 쪽을 떠나면(394차 — 휴대폰 브라우저는 숨은 탭을 알림 없이 없앨 수 있다) 때가 된 도면 셈과 상관없이 바뀐 도면을 곧바로 한 번.
   // 자동 저장을 껐으면(SAVETIME 0) 하지 않고, 이미 남긴 세대는 건너뛰며, 저장이 진행 중이면 건너뛴다(busy). 저장은 비동기 — 여기서는 시작만
   const prevHide = app.onHide;
   app.onHide = () => {
     prevHide?.();
-    if (saveTime() > 0) void autosaveTick(app, true);
+    if (saveTime() > 0) void autosaveTick(app, true, true);
   };
   // 닫은 도면은 자동 저장본을 지운다
   const prevClosed = app.onClosed;

@@ -8,6 +8,7 @@ import { ShxLibrary } from '../text/shx';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { clearFonts, loadFonts, saveFonts } from './fontstore';
+import { NOT_KEPT } from './prefstore';
 import { dialog, h, toast } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -40,7 +41,8 @@ export async function addShxFonts(app: App, files: { name: string; data: Uint8Ar
   for (const f of files) if (lib.add(f.name, f.data)) ok.push(f);
   if (!ok.length) return 0;
   app.engine.shx(ok);
-  if (persist) await saveFonts(ok);
+  // 이 브라우저에 남기지 못했으면(저장소가 가득 참·막힘 — 400차; 전에는 「이 브라우저에만 보관합니다」 상자 뒤 알림 없이 다음에 열면 없었다) 알린다 — 이 세션에서는 쓴다
+  if (persist && !(await saveFonts(ok))) toast(NOT_KEPT, 'warn');
   for (const st of app.docs) app.edits.rebuildEverything(st);
   return ok.length;
 }

@@ -8,6 +8,9 @@ permissions:
 concurrency:
   group: mobile-validation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+# 400차: actions/cache(restore·save)·upload-artifact를 Node 24로 도는 판(v5·v6 — deploy.yml도)으로. v4는 Node 20 대상이라 실행마다 「Node.js 20 is deprecated」 경고였다.
+# 쓰는 입력(path·key·lookup-only·fail-on-cache-miss·name·include-hidden-files)은 그대로이고 캐시 서비스(v2)·열쇠가 같아 main이 v4로 남긴 캐시를 받는다고 본다 —
+# 못 받으면 글꼴은 apt 길(기다림 10분)·기준은 되돌림 길로 느려질 뿐 통과한다. Node 20 판이 다시 들어오지 않게 tests/workflow-node24-400.test.ts가 판을 센다
 jobs:
   test:
     # 시험 파일(614개 — 한 러너에서 약 4~5분)을 휴대폰 로딩 비교와 따로, 러너 다섯 대에 나눠 동시에 돈다(vitest --shard).
@@ -65,7 +68,7 @@ jobs:
       - name: Restore the Korean glyph files of the last install
         id: glyph-cache
         if: steps.glyph-key.outputs.key != 'none'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/noto-cjk
           key: ${{ steps.glyph-key.outputs.key }}
@@ -95,7 +98,7 @@ jobs:
           # Chrome 찬 시작(CI 6차가 찍은 값 1~22초)을 혼자 물던 것). 따로 된 프로필·60초 끊기, 실패해도 비교를 막지 않는다. 비교는 그대로 번마다 새 프로필이다
           nohup sh -c 't=$(date +%s%N); timeout 60 "$(command -v google-chrome-stable || command -v google-chrome)" --headless --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/bg/warm-profile" --dump-dom about:blank > /dev/null 2>&1; w=$?; echo "chrome warm-up exit $w in $(( ($(date +%s%N) - t) / 1000000 )) ms"; echo 0 > "$RUNNER_TEMP/bg/warm.rc"' > "$RUNNER_TEMP/bg/warm.log" 2>&1 &
       - run: npm run test:seo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: content-history
           path: site/content-history.json
@@ -114,7 +117,7 @@ jobs:
       # 요약 끝에 잰 곳을 한 줄 덧붙인다
       - name: Restore the baseline reports measured by the main deploy
         id: baseline-reports
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .runtime/baseline-reports
           key: mobile-baseline-reports-${{ github.event.pull_request.base.sha }}
@@ -135,7 +138,7 @@ jobs:
       - name: Restore the comparison baseline saved by the main deploy
         id: baseline-cache
         if: steps.baseline-measured.outputs.use != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: dist
           key: mobile-baseline-${{ github.event.pull_request.base.sha }}
@@ -207,7 +210,7 @@ jobs:
           fi
           # CI 20차: 휴대폰 브라우저 확인(playwright-cli — 파일 열기·올리기·화면 확인)은 아래 browser-check 작업이 따로 한다(NC·STEP CI 17차 꼴)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: mobile-validation
@@ -221,7 +224,7 @@ jobs:
       # 다른 PR은 main 배포(deploy.yml)가 같은 열쇠로 남긴 것을 받는다
       - name: Save the Korean glyph files for re-runs
         if: ${{ !cancelled() && steps.audit-tools.outputs.glyphs-staged == 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/noto-cjk
           key: ${{ steps.glyph-key.outputs.key }}
@@ -244,7 +247,7 @@ jobs:
           echo "key $k"
       - name: Restore the Korean glyph files of the last install
         if: steps.glyph-key.outputs.key != 'none'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/noto-cjk
           key: ${{ steps.glyph-key.outputs.key }}

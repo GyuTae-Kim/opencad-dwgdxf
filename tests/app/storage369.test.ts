@@ -548,9 +548,9 @@ const DIRECT: Record<string, [number, string]> = {
   // util2-ui.ts loadPref/savePref는 380차부터 공용 보관 값(prefstore)을 쓴다 — 저장소에 직접 닿지 않음
   'src/app/openmarker.ts': [3, 'sessionStorage 여는 중 표시 — 못 쓰면 표시하지 않음(설정 아님)'],
   'src/app/textedit/palette.ts': [2, 'sessionStorage 고른 셀 — 보기 상태(설정 아님)'],
-  'src/app/autosave.ts': [1, 'indexedDB — try·onerror·onblocked → 조용히 건너뜀'],
+  'src/app/autosave.ts': [1, 'indexedDB — try·onerror·onblocked → 다음 차례에 다시(숨김·30초 시계가 남기지 못하면 한 번 알림 — 400차)'],
   'src/app/recent.ts': [1, 'indexedDB — 약속 안·onerror·onblocked → 거부를 부르는 쪽이 잡음'],
-  'src/app/fontstore.ts': [1, 'indexedDB — try·onerror·onblocked → 조용히 건너뜀'],
+  'src/app/fontstore.ts': [1, 'indexedDB — try·onerror·onblocked → 건너뜀(남기지 못했음을 돌려주고 shxfonts가 알림 — 400차)'],
 };
 
 function srcFiles(dir: string): string[] {

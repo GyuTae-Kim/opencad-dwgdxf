@@ -1,6 +1,6 @@
 /**
  * 사용자가 불러온 SHX 글꼴을 이 브라우저(IndexedDB)에 보관한다. 다음에 열 때 다시 고르지 않아도 된다.
- * 저장소를 쓸 수 없는 환경(사생활 보호 창 등)에서는 조용히 건너뛴다.
+ * 저장소를 쓸 수 없는 환경(사생활 보호 창 등)·가득 찬 저장소에서는 건너뛰고, 남기지 못했음을 부르는 쪽(shxfonts.ts addShxFonts)이 알린다(400차).
  */
 const DB = 'opencad-fonts';
 const STORE = 'shx';
@@ -24,20 +24,22 @@ function open(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function saveFonts(files: { name: string; data: Uint8Array }[]): Promise<void> {
+/** 남겼으면 true(400차 — 저장소가 가득 차거나(거래 abort) 막히면 false: 부르는 쪽이 「이 세션에서만」을 알린다) */
+export async function saveFonts(files: { name: string; data: Uint8Array }[]): Promise<boolean> {
   const db = await open();
-  if (!db) return;
+  if (!db) return false;
   try {
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(STORE, 'readwrite');
       const st = tx.objectStore(STORE);
       for (const f of files) st.put(f.data, f.name.toLowerCase());
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
     /* 보관하지 못해도 이번에는 쓴다 */
+    return false;
   } finally {
     db.close();
   }
