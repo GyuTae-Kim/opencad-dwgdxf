@@ -24,7 +24,7 @@ const STYLE = `
 .ltx-list .it .tag{margin-left:auto;color:var(--text-faint);font-size:11px}
 .ltx-list .it.sel .tag{color:#dfe8f5}
 .ltx-input{background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;padding:4px 6px;font:inherit;min-width:0}
-.ltx-btn{height:26px;padding:0 10px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-ribbon);color:var(--text);font:inherit;cursor:pointer;white-space:nowrap}
+.ltx-btn{height:26px;min-height:min-content;padding:0 10px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-ribbon);color:var(--text);font:inherit;cursor:pointer;white-space:nowrap}
 .ltx-btn:hover:not(:disabled){background:var(--bg-hover)}
 .ltx-btn:disabled{opacity:.45;cursor:default}
 .ltx-table{width:100%;border-collapse:collapse;font-size:12px}

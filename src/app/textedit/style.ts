@@ -22,12 +22,12 @@ const CSS = `
   padding:4px 6px;background:var(--bg-panel);border:1px solid var(--border-soft);border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.35);font:12px var(--font);color:var(--text)}
 .te-bar .te-grp{display:flex;gap:2px;align-items:center;padding-right:4px;margin-right:2px;border-right:1px solid var(--border-soft)}
 .te-bar .te-grp:last-child{border-right:0}
-.te-bar button{min-width:24px;height:24px;padding:0 5px;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer;font:inherit}
+.te-bar button{min-width:24px;height:24px;min-height:min-content;padding:0 5px;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer;font:inherit}
 .te-bar button:hover{background:var(--bg-hover)}
 .te-bar button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
 .te-bar button.te-ok{background:var(--bg-active);color:#fff}
 .te-bar button:disabled{opacity:.45;cursor:default}
-.te-bar select,.te-bar input{height:24px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;padding:0 3px}
+.te-bar select,.te-bar input{height:24px;min-height:min-content;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;padding:0 3px}
 .te-bar input{width:56px}
 .te-bar .te-lbl{color:var(--text-dim);margin:0 2px}
 .te-bar .te-more{display:none;width:100%;gap:6px;align-items:center;padding-top:3px;border-top:1px solid var(--border-soft)}

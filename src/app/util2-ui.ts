@@ -19,11 +19,11 @@ const CSS = `
 .u2-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .u2-side { display: grid; grid-template-columns: 1fr 140px; gap: 10px; }
 .u2 select, .u2 input[type=text], .u2 input:not([type]), .u2 textarea {
-  height: 26px; padding: 0 6px; border: 1px solid var(--border-soft); border-radius: 3px;
+  height: 26px; min-height: min-content; padding: 0 6px; border: 1px solid var(--border-soft); border-radius: 3px;
   background: var(--bg-input); color: var(--text); font: inherit; min-width: 0;
 }
 .u2 select:focus, .u2 input:focus { border-color: var(--accent); outline: 0; }
-.u2 .btn { height: 28px; padding: 0 10px; }
+.u2 .btn { height: 28px; min-height: min-content; padding: 0 10px; }
 .u2 .btn[disabled] { opacity: .45; cursor: default; }
 .u2-list { border: 1px solid var(--border-soft); border-radius: 3px; background: var(--bg-input); overflow: auto; min-height: 120px; max-height: 300px; }
 .u2-list .u2-item { padding: 2px 8px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

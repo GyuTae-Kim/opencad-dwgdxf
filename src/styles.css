@@ -120,6 +120,10 @@ button {
   align-items: center;
   gap: 4px;
   height: 34px;
+  /* 브라우저 최소 글꼴 크기(16~24px)로 글이 커지면 칸이 글만큼 는다(407차 — 고정 높이에 글이 잘리거나 이웃과 겹쳤다).
+     height는 그대로라 기본 설정에서는 크기·늘임(stretch)·자리가 같고, 글 높이가 height를 넘을 때만 min-content가 이긴다.
+     같은 꼴: 리본 작은 단추·파일 탭·배치 탭·상태 막대·팔레트 머리·찾기 칸·단추·대화 상자·특성·리본 속성 칸 */
+  min-height: min-content;
   padding: 0 6px;
   background: var(--bg-title);
   border-bottom: 1px solid var(--border);
@@ -130,6 +134,7 @@ button {
   justify-content: center;
   width: 30px;
   height: 26px;
+  min-height: min-content;
   border: 0;
   border-radius: 4px;
   background: var(--bg-active);
@@ -298,6 +303,7 @@ button {
 }
 .rbtn-sm {
   display: flex;
+  min-height: min-content;
   align-items: center;
   gap: 5px;
   height: 22px;
@@ -350,6 +356,7 @@ button {
   align-items: stretch;
   gap: 1px;
   height: 30px;
+  min-height: min-content;
   padding: 3px 6px 0;
   background: var(--bg-app);
   border-bottom: 1px solid var(--border);
@@ -568,6 +575,7 @@ button {
   display: flex;
   gap: 1px;
   height: 26px;
+  min-height: min-content;
   padding: 0 6px;
   background: var(--bg-app);
   border-top: 1px solid var(--border);
@@ -606,6 +614,7 @@ button {
   align-items: center;
   gap: 2px;
   height: calc(28px + env(safe-area-inset-bottom, 0px));
+  min-height: min-content;
   padding: 0 8px env(safe-area-inset-bottom, 0px);
   background: var(--bg-ribbon-tabs);
   border-top: 1px solid var(--border);
@@ -674,6 +683,7 @@ button {
   display: flex;
   align-items: center;
   height: 30px;
+  min-height: min-content;
   padding: 0 4px 0 8px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-ribbon-tabs);
@@ -716,6 +726,7 @@ button {
 .search {
   width: 100%;
   height: 26px;
+  min-height: min-content;
   margin-bottom: 6px;
   padding: 0 8px;
   border: 1px solid var(--border-soft);
@@ -906,6 +917,7 @@ table.grid tr.clickable {
   align-items: center;
   gap: 6px;
   height: 32px;
+  min-height: min-content;
   padding: 0 14px;
   border: 1px solid var(--border-soft);
   border-radius: 5px;
@@ -1314,6 +1326,7 @@ table.grid tr.clickable {
 .form-row select,
 .form-row input {
   height: 28px;
+  min-height: min-content;
   padding: 0 6px;
   border: 1px solid var(--border-soft);
   border-radius: 4px;
@@ -1628,6 +1641,7 @@ kbd {
   width: 100%;
   min-width: 0;
   height: 22px;
+  min-height: min-content;
   padding: 0 5px;
   border: 1px solid transparent;
   border-radius: 2px;
@@ -1705,6 +1719,7 @@ table.grid td.layer-name {
 .cell-select {
   max-width: 96px;
   height: 20px;
+  min-height: min-content;
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
@@ -1726,6 +1741,7 @@ table.grid td.layer-name {
   width: 100%;
   min-width: 90px;
   height: 20px;
+  min-height: min-content;
   padding: 0 4px;
   border: 1px solid var(--accent);
   border-radius: 2px;
@@ -1779,6 +1795,7 @@ button.aci.on {
 }
 .colorpick input[type='text'] {
   height: 24px;
+  min-height: min-content;
   padding: 0 6px;
   border: 1px solid var(--border-soft);
   border-radius: 3px;
@@ -1798,6 +1815,7 @@ button.aci.on {
   align-items: center;
   gap: 4px;
   height: 22px;
+  min-height: min-content;
 }
 .rprop .ic {
   width: 16px;
@@ -1808,6 +1826,7 @@ button.aci.on {
 .rprop button.rprop-color {
   width: 150px;
   height: 22px;
+  min-height: min-content;
   padding: 0 4px;
   border: 1px solid var(--border-soft);
   border-radius: 2px;
@@ -1873,6 +1892,7 @@ button.aci.on {
   min-width: 0;
   width: 190px;
   height: 26px;
+  min-height: min-content;
   padding: 0 6px;
   border: 1px solid var(--border-soft);
   border-radius: 3px;
@@ -2153,7 +2173,7 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 .language-list button:hover, .language-list button:focus { background: var(--bg-hover, ButtonFace); }
 .language-list button[aria-checked="true"]::after { content: '✓'; }
 @media (max-width: 767px) {
-  .titlebar { flex-wrap: nowrap; height: 44px; min-height: 44px; padding-block: 0; }
+  .titlebar { flex-wrap: nowrap; height: 44px; min-height: min-content; padding-block: 0; }
   .language-control { flex-basis: 36px; width: 36px; margin-left: 0; }
   .language-trigger { width: 36px; height: 36px; }
   .titlebar .brand { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -2207,7 +2227,9 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   justify-content: center;
   gap: 1px;
   min-width: 44px;
-  height: 44px;
+  /* 브라우저 최소 글꼴 크기로 이름이 커지면 단추가 늘고 아이콘은 24px 밑으로 줄지 않는다(407차 — 전에는 높이 44 고정이라
+     높이 100% 아이콘이 이름 밑으로 11px까지 줄고, 가장 좁은 꼴은 띠가 이름을 잘랐다). 띠는 단추를 모두 같은 높이로 늘인다 */
+  min-height: 44px;
   padding: 2px;
   border: 0;
   border-radius: 8px;
@@ -2224,6 +2246,11 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 .vb-btn.vb-more svg {
   width: 24px;
   height: 24px;
+}
+/* 이름 밑 남는 높이를 아이콘이 채운다(기본 44px에서는 옛 높이 100% 아이콘과 같은 크기) — 가장 좁은 꼴 24px 규칙이 더 구체적이라 이긴다 */
+.vb-btn:not(.vb-more) svg {
+  flex: 1 1 0;
+  min-height: 24px;
 }
 .vb-btn .vb-lbl {
   color: var(--text-dim);
