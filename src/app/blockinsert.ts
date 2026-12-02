@@ -93,7 +93,8 @@ function insertDialog(app: App, st: DocState, v: InsertDialog): Promise<InsertDi
     const bu = rec?.insertUnits ?? 0;
     const du = Number(st.doc.header.get('$INSUNITS') ?? 0) || 0;
     unitNote.textContent = `블록 단위: ${INSUNITS_NAMES[bu]?.name ?? '단위 없음'} · 비율: ${fmt4(insertUnitFactor(bu, du))}`;
-    if (def) drawGeometry(canvas, blockGeometry(app, st.doc, def.name), getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#e8ebf0');
+    // 바탕(.mgr-prev)이 도면 바탕(--canvas-model — 테마와 상관없음)이라 밝은 고정 색(406차 — 전에는 --text로 그려 밝은 테마에서 대비 약 1.04로 안 보였다)
+    if (def) drawGeometry(canvas, blockGeometry(app, st.doc, def.name), '#e8ebf0');
   };
   for (const el of [name, pScreen, sScreen, uniform, rScreen]) el.addEventListener('change', sync);
   const body = h(

@@ -28,7 +28,7 @@ const STYLE = `
 .bp-bar input,.bp-bar select{flex:1;min-width:0}
 .bp-grid{flex:1;overflow:auto;padding:6px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;user-select:none}
 .bp-item{display:flex;flex-direction:column;align-items:center;width:86px;padding:4px;border-radius:4px;cursor:pointer;border:1px solid transparent}
-.bp-item canvas{width:74px;height:58px;background:var(--bg-input);border-radius:3px;pointer-events:none}
+.bp-item canvas{width:74px;height:58px;background:var(--canvas-model);border-radius:3px;pointer-events:none}
 .bp-item span{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 .bp-item:hover{background:var(--bg-hover)}
 .bp-item:focus-visible{outline:2px solid var(--accent)}
@@ -72,9 +72,8 @@ function blockNames(doc: CadDocument): string[] {
     .sort((a, b) => a.localeCompare(b, 'ko'));
 }
 
-function textColor(): string {
-  return getComputedStyle(document.body).getPropertyValue('--text').trim() || '#e8ebf0';
-}
+/** 썸네일 선 색: 바탕이 도면 바탕(--canvas-model)이라 밝은 고정 색(406차 — 디자인센터와 같은 꼴, 전에는 연 채 테마가 바뀌면 선이 안 보였다) */
+const PREVIEW_INK = '#e8ebf0';
 
 let panel: BlocksPalette | null = null;
 
@@ -289,7 +288,7 @@ class BlocksPalette {
       this.status.textContent = '';
       return;
     }
-    const color = textColor();
+    const color = PREVIEW_INK;
     const cells: { c: HTMLCanvasElement; it: Item }[] = [];
     for (const it of list) {
       const c = h('canvas', { width: 74, height: 58 }) as HTMLCanvasElement;

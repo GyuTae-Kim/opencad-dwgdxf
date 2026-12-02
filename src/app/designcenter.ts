@@ -50,7 +50,7 @@ const STYLE = `
 .dc-content{flex:1;overflow:auto;padding:6px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;user-select:none}
 .dc-content.rows{flex-direction:column;flex-wrap:nowrap;gap:0}
 .dc-item{display:flex;flex-direction:column;align-items:center;width:84px;padding:4px;border-radius:4px;cursor:default;border:1px solid transparent}
-.dc-item canvas{width:72px;height:56px;background:var(--bg-input);border-radius:3px}
+.dc-item canvas{width:72px;height:56px;background:var(--canvas-model);border-radius:3px}
 .dc-item span{max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 .dc-row{display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:3px;cursor:default;white-space:nowrap}
 .dc-row .sw{display:inline-block;width:10px;height:10px;border:1px solid rgba(0,0,0,.4);border-radius:2px}
@@ -59,7 +59,7 @@ const STYLE = `
 .dc-item.sel,.dc-row.sel{background:var(--bg-active);color:#fff}
 .dc-row.sel .d{color:#dfe8f5}
 .dc-bottom{display:flex;gap:8px;padding:6px;border-top:1px solid var(--border);align-items:stretch;height:118px;flex:none}
-.dc-bottom canvas{width:140px;height:104px;background:var(--bg-input);border-radius:4px;flex:none}
+.dc-bottom canvas{width:140px;height:104px;background:var(--canvas-model);border-radius:4px;flex:none}
 .dc-desc{flex:1;overflow:auto;color:var(--text-dim);line-height:1.5}
 .dc-foot{display:flex;align-items:center;gap:6px;padding:6px 8px;border-top:1px solid var(--border)}
 .dc-foot .st{flex:1;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -104,9 +104,11 @@ function watchResize(): void {
   window.addEventListener('resize', () => panel?.keepInWindow());
 }
 
-function textColor(): string {
-  return getComputedStyle(document.body).getPropertyValue('--text').trim() || '#e8ebf0';
-}
+/**
+ * 블록 미리보기 선 색: 미리보기 바탕이 도면 바탕(--canvas-model — 테마와 상관없음, INSERT·참조 편집 미리보기 꼴)이라 밝은 고정 색(406차 — 전에는
+ * 그릴 때 읽은 --text로 테마 바탕(--bg-input) 위에 그려, 연 채 테마가 바뀌면 바탕만 바뀌어 선이 안 보였다(대비 약 1.0~1.2))
+ */
+const PREVIEW_INK = '#e8ebf0';
 
 class DesignCenter {
   readonly el: HTMLDivElement;
@@ -371,7 +373,7 @@ class DesignCenter {
       this.update();
       return;
     }
-    const color = textColor();
+    const color = PREVIEW_INK;
     const pendingThumbs: [HTMLCanvasElement, string][] = [];
     const els = this.items.map((name, i) => {
       let el: HTMLElement;
@@ -485,8 +487,8 @@ class DesignCenter {
     const s = this.source();
     const kind = this.cur?.kind;
     const one = this.sel.size === 1 ? [...this.sel][0]! : null;
-    if (s && kind === 'block' && one) drawGeometry(this.previewCanvas, blockGeometry(this.app, s.doc, one), textColor());
-    else drawGeometry(this.previewCanvas, null, textColor());
+    if (s && kind === 'block' && one) drawGeometry(this.previewCanvas, blockGeometry(this.app, s.doc, one), PREVIEW_INK);
+    else drawGeometry(this.previewCanvas, null, PREVIEW_INK);
     this.descEl.textContent = s && kind && one ? `${ft(one)}\n${this.describe(s.doc, kind, one)}` : s && kind ? `${ft(s.label)} — ${DEF_KIND_LABEL[kind]} ${this.items.length}개` : '';
     this.descEl.style.whiteSpace = 'pre-line';
     const target = this.app.active;
