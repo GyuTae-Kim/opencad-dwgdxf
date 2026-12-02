@@ -3527,6 +3527,8 @@ export class App {
         this.toggleSnap();
         return;
       case 'F10':
+        // Shift+F10은 키보드 문맥 메뉴(409차 — 막고 극좌표 추적을 바꿔, 초점 줄의 메뉴 대신 제도 설정이 말없이 바뀌었다). 브라우저가 초점 칸에 contextmenu를 보낸다
+        if (ev.shiftKey) break;
         ev.preventDefault();
         this.togglePolar();
         return;

@@ -388,7 +388,9 @@ export async function openLayerStateManager(app: App, ctx: CommandContext): Prom
         h('td', { translate: 'no' }, s.state.description),
       );
       // 고르기는 줄을 다시 만들지 않는다(두 번 누르기 = 이름 바꾸기가 같은 줄에서 일어나게)
-      tr.addEventListener('mousedown', () => {
+      // 왼쪽만(409차 — 메뉴가 없는 줄인데 오른쪽·가운데 누름도 골랐다)
+      tr.addEventListener('mousedown', (ev) => {
+        if (ev.button !== 0) return;
         selected = s.key;
         showSelection();
       });

@@ -1755,8 +1755,9 @@ export class Shell implements UiHooks {
       });
       const dirty = d.session?.dirty;
       const t = tab(h('span', { translate: 'no' }, `${d.saveName}${dirty ? ' *' : ''}`), app.active === d, () => app.activate(d), `${ft(d.saveName)}${d.size ? ` (${formatBytes(d.size)})` : ''}${dirty ? ' · 저장하지 않은 변경 있음' : ''}`, x);
+      // 가운데 누름으로 닫기(브라우저 탭 관례) — 한 번만(409차: 두 번 누르면 둘째 auxclick이 닫은 탭 뒤로 당겨진 다음 탭에 닿아 그 도면까지 닫았다 — 위 ✕와 같은 clickKind)
       t.addEventListener('auxclick', (ev) => {
-        if ((ev as MouseEvent).button === 1) app.close(d);
+        if ((ev as MouseEvent).button === 1 && clickKind(ev) === 'first') app.close(d);
       });
       this.fileTabs.append(t);
     }

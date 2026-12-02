@@ -186,7 +186,8 @@ class BlocksPalette {
 
   private dragHead(head: HTMLElement): void {
     head.addEventListener('pointerdown', (ev) => {
-      if ((ev.target as HTMLElement).closest('button')) return;
+      // 왼쪽(손가락·펜 끝)만(409차 — 디자인센터와 같은 꼴)
+      if (ev.button !== 0 || (ev.target as HTMLElement).closest('button')) return;
       const r = this.el.getBoundingClientRect();
       const dx = ev.clientX - r.left;
       const dy = ev.clientY - r.top;
