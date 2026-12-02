@@ -889,7 +889,7 @@ export class Palette {
       list.push({ e, text: t.text, value: t.isAngle ? `${((t.value * 180) / Math.PI).toFixed(4)}°` : formatLength(t.value, { lunits: 2, luprec: 4 }), match });
     }
     const mism = list.filter((x) => x.match === false).length;
-    const sel = h('select', { style: 'height:26px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, h('option', { value: 'all' }, `모두 (${list.length})`), h('option', { value: 'mismatch' }, `재지정 값 불일치 (${mism})`));
+    const sel = h('select', { style: 'height:26px;min-height:min-content;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, h('option', { value: 'all' }, `모두 (${list.length})`), h('option', { value: 'mismatch' }, `재지정 값 불일치 (${mism})`));
     (sel as HTMLSelectElement).value = this.dimFilter;
     sel.addEventListener('change', () => {
       this.dimFilter = (sel as HTMLSelectElement).value as 'all' | 'mismatch';

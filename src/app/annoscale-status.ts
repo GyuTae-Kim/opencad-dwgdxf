@@ -38,7 +38,7 @@ const ICON_AUTO = S('<path d="M3 19l5-13 5 13M5 14.5h6"/><path d="M18 5v6M15 8h6
 const ICON_SYNC = S('<path d="M20 8a8 8 0 0 0-14-2M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14 2M20 20v-4h-4"/>');
 
 const CSS = `
-.as-scale-btn { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-family: var(--mono); white-space: nowrap; }
+.as-scale-btn { display: inline-flex; align-items: center; gap: 4px; height: 22px; min-height: min-content; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-family: var(--mono); white-space: nowrap; }
 .as-scale-btn:hover:not(:disabled) { background: var(--bg-hover); }
 .as-scale-btn:disabled { opacity: .45; cursor: default; }
 .as-scale-btn .as-cap { color: var(--text-dim); font-family: inherit; }

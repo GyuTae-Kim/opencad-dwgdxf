@@ -49,7 +49,7 @@ const STYLE = `
 .lf-split>.lf-list{flex:999 1 300px;min-width:0}
 .lf-tree{border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);overflow:auto;max-height:42vh;min-height:64px;padding:2px 0;user-select:none;outline:0}
 .lf-tree:focus-visible{border-color:var(--accent)}
-.lf-node{display:flex;align-items:center;gap:4px;padding:1px 6px 1px 4px;white-space:nowrap;cursor:default;font-size:12px;line-height:20px}
+.lf-node{display:flex;align-items:center;gap:4px;padding:1px 6px 1px 4px;white-space:nowrap;cursor:default;font-size:12px;line-height:1.6;min-height:22px}
 .lf-node:hover{background:var(--bg-hover)}
 .lf-node.sel{background:var(--bg-active);color:#fff}
 .lf-node.drop{outline:1px dashed var(--accent);outline-offset:-1px}
@@ -57,7 +57,7 @@ const STYLE = `
 .lf-node.sel .tw{color:#dfe8f5}
 .lf-node .ic{width:14px;height:14px;flex:none;display:inline-flex}
 .lf-node .lbl{overflow:hidden;text-overflow:ellipsis}
-.lf-node .tag{flex:none;font-size:10px;line-height:14px;padding:0 4px;border-radius:7px;border:1px solid var(--border-soft);color:var(--text-faint)}
+.lf-node .tag{flex:none;font-size:10px;line-height:1.4;padding:0 4px;border-radius:7px;border:1px solid var(--border-soft);color:var(--text-faint)}
 .lf-node.sel .tag{color:#dfe8f5;border-color:rgba(255,255,255,.35)}
 .lf-expr{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;padding:6px 8px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);max-height:120px;overflow:auto}
 .lf-warn{color:#ffcc80;font-size:12px;min-height:0}
@@ -70,11 +70,11 @@ const STYLE = `
 .lf-def table{border-collapse:collapse;font-size:12px}
 .lf-def th{position:sticky;top:0;background:var(--bg-ribbon-tabs);color:var(--text-dim);font-weight:500;padding:3px 4px;text-align:left;white-space:nowrap;z-index:1}
 .lf-def td{padding:1px 2px;border-bottom:1px solid rgba(255,255,255,.04)}
-.lf-def select,.lf-def input{background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;font-size:12px;height:22px;padding:0 3px}
+.lf-def select,.lf-def input{background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;font-size:12px;height:22px;min-height:min-content;padding:0 3px}
 .lf-def input.w-name{width:120px}.lf-def input.w-mid{width:96px}.lf-def input.w-num{width:44px}.lf-def input.w-color{width:70px}
 .lf-def .colorcell{display:flex;align-items:center;gap:2px}
 .lf-def .colorcell .sw{display:inline-block;width:11px;height:11px;border:1px solid rgba(0,0,0,.4);border-radius:2px;flex:none}
-.lf-def button.mini{height:22px;min-width:22px;padding:0 4px;border:1px solid var(--border-soft);border-radius:3px;background:var(--bg-ribbon);color:var(--text);cursor:pointer;font:inherit;font-size:11px}
+.lf-def button.mini{height:22px;min-height:min-content;min-width:22px;padding:0 4px;border:1px solid var(--border-soft);border-radius:3px;background:var(--bg-ribbon);color:var(--text);cursor:pointer;font:inherit;font-size:11px}
 .lf-def button.mini:hover{background:var(--bg-hover)}
 .lf-prev{overflow:auto;max-height:220px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input)}
 .lf-prev table{width:100%}

@@ -43,7 +43,7 @@ export function findPanel(app: App, s: FindPanelState): HTMLElement {
   find.value = s.query;
   const rep = h('input', { class: 'search', placeholder: '대치할 문자', 'aria-label': '대치할 문자', autocapitalize: 'off', style: 'margin-top:4px', 'data-field': 'find-replace' }) as HTMLInputElement;
   rep.value = s.replace;
-  const scope = h('select', { 'aria-label': '찾을 위치', style: 'height:26px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, ...SCOPES.map((o) => h('option', { value: o.value }, o.label))) as HTMLSelectElement;
+  const scope = h('select', { 'aria-label': '찾을 위치', style: 'height:26px;min-height:min-content;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, ...SCOPES.map((o) => h('option', { value: o.value }, o.label))) as HTMLSelectElement;
   scope.value = s.scope;
   const check = (label: string, on: boolean, set: (v: boolean) => void) => {
     const c = h('input', { type: 'checkbox', 'aria-label': label }) as HTMLInputElement;
