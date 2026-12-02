@@ -129,7 +129,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(2);
   });
 
-  it('알림을 띄우는 자리 39(ui/dom.ts는 정의) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 40(ui/dom.ts는 정의) — 모두 위 도우미를 지난다', () => {
+    // 408차 하나(ms 0 — 시간으로 닫지 않음): 그래픽 문맥을 잃은 동안 「그래픽을 다시 준비하는 중…」(view.ts 잃음 듣개 — 되찾으면 뗌, tests/ui/contextlost408)
     // 400차 셋(올림·초점 멈춤 — 경고): 숨김·30초 시계 자동 저장이 남기지 못함(autosave — 한 번), 넣은 SHX 글꼴·불러온 펜 표를 이 브라우저에 남기지 못함(shxfonts·ctblib)
     // 401차 하나(올림·초점 멈춤 — 안내, 기록 줄 바로 뒤 조용한 알림): 끌어 놓은(고른) SHX 글꼴을 불러옴(ui/shell.ts openFiles — SHXFONTS와 같은 글)
     // 표(CHANGELOG 355차 절): 오류 알림은 명령행 기록에도 남고(열기·받기 실패·보기 모드 명령 밖 오류·LISP alert·외부 참조 바뀜·참조 연결 안내),
@@ -152,13 +153,14 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/ui/dom.ts': 1,
       'src/app/ui/mobileview.ts': 5,
       'src/app/ui/shell.ts': 5,
+      'src/app/view.ts': 1,
       'src/app/viewlink-app.ts': 5,
       'src/app/xcompare.ts': 1,
       'src/editor.ts': 1,
     });
   });
 
-  it('시간 미룸 setTimeout 50·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 51·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -192,7 +194,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/ui/shell.ts': 2,
       'src/app/util2-misc.ts': 1,
       'src/app/util2-ui.ts': 1,
-      'src/app/view.ts': 2,
+      // 408차: 그림 내보내기가 그래픽 문맥을 되찾을 때까지 기다리는 마감 하나(whenRestored — 내용을 닫지 않음, 되찾으면 거둠)
+      'src/app/view.ts': 3,
       'src/app/viewtools-vpmax.ts': 1,
       'src/app/viewtools.ts': 1,
       'src/app/xcompare.ts': 2,

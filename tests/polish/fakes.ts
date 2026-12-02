@@ -56,6 +56,10 @@ export class FakeView {
   requestRender(): void {}
   /** 탭이 숨거나 쪽을 떠날 때 앱이 부른다(394차 — 진짜 CadView는 누르고 있던 손가락·단추·스페이스를 놓은 것으로) */
   releaseHeld(): void {}
+  /** 그림 내보내기가 그래픽 문맥을 되찾을 때까지 기다린다(408차 — 가짜는 늘 잃지 않음) */
+  whenRestored(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   setState(): void {}
   pixelSize(): number {
     return 1;

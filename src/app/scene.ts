@@ -89,7 +89,7 @@ export class SpaceScene {
  * 편집 덧그림: 기본 장면을 다시 만들기 전까지 바뀐 객체만 따로 그린다(기본 장면 위에).
  */
 export class OverlayScene {
-  readonly gpu: GpuScene;
+  gpu: GpuScene;
   readonly source: DisplayList;
   readonly styles: StyleTable;
   readonly layerNames: string[];
@@ -109,6 +109,11 @@ export class OverlayScene {
     const layers = this.layerNames.map((n) => layerOf(n) ?? { name: n, rgb: 0, aci: 7, hasRgb: false, on: true, frozen: false, lineweight: -3, transparency: 255, plot: true });
     const frozen = vpFrozen ? new Set(this.layerNames.map((n, i) => (vpFrozen.has(n) ? i : -1)).filter((i) => i >= 0)) : undefined;
     return resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: frozen, plot: plot ? { style: plot } : undefined });
+  }
+
+  /** 그래픽 문맥을 되찾은 뒤 다시 올린다(편집 덧그림·깊이 확대 세부 장면 — 408차) */
+  reupload(renderer: GLRenderer): void {
+    this.gpu = renderer.upload(this.source);
   }
 
   dispose(renderer: GLRenderer): void {

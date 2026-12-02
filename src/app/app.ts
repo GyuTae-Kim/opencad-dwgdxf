@@ -485,10 +485,14 @@ export class App {
     // 가운데 버튼 두 번 누르기도 메뉴의 전체 보기처럼 다시 그리기를 끝낸 뒤에 범위를 본다
     this.view.onZoomExtents = () => void this.zoomToExtents();
     this.view.onRestore = () => {
+      const r = this.view.renderer;
+      // 편집 덧그림(다시 짓기 전 바뀐 객체)·깊이 확대 세부 장면도 — 전에는 옛 문맥 핸들을 쥐어 되찾은 뒤 그 객체·그 영역이 비었다(408차)
       for (const d of this.docs) {
-        for (const sc of d.scenes.values()) sc.reupload(this.view.renderer);
-        for (const v of d.ltVariants.values()) v.scene.reupload(this.view.renderer);
+        for (const sc of d.scenes.values()) sc.reupload(r);
+        for (const v of d.ltVariants.values()) v.scene.reupload(r);
+        for (const e of d.edits.values()) e.overlay?.reupload(r);
       }
+      this.view.detail?.scene.reupload(r);
     };
     this.view.viewportModel = (st, vx) => viewportModel(this, st, vx);
     // 설정: 화면이 같은 값을 보게 넣고, OPTIONS·SYSVDLG·변수 이름 입력·setvar로 바뀌면 바로 다시 읽는다
