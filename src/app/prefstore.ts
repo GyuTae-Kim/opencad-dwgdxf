@@ -45,6 +45,23 @@ const isRecord = (v: unknown): v is Record<string, unknown> => kindOf(v) === 'ob
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+/** 수 하나인 보관 값(410차 — 저장된 값 읽기 견딤): 없거나 빈 글이면 NaN. 전에는 Number('')가 0이라 손으로 비운 값이 0(끔)으로 읽혔다 */
+export const prefNumber = (raw: string | null): number => (raw === null || !raw.trim() ? NaN : Number(raw));
+
+/**
+ * 묶음 값의 칸 읽기(410차): 저장소에서 읽은 값 v(옛 판·다른 판 탭·손으로 고친 값)에서 기본값 def의 칸마다 꼴이 같고(수는 유한) ok가 받는 것만
+ * 살리고 나머지 칸은 기본값 — 칸 하나가 이상해도 다른 칸은 그대로. 전에는 { ...기본값, ...v }라 공차 1e999(Infinity)·글 'false'(참)가 그대로 들었다
+ */
+export function prefFields<T extends object>(v: unknown, def: T, ok: (k: string, x: unknown) => boolean = () => true): T {
+  const out = { ...def } as unknown as Record<string, unknown>;
+  if (isRecord(v))
+    for (const k of Object.keys(out)) {
+      const x = v[k];
+      if (kindOf(x) === kindOf(out[k]) && (typeof x !== 'number' || Number.isFinite(x)) && ok(k, x)) out[k] = x;
+    }
+  return out as T;
+}
+
 /**
  * 묶음 값 합치기(380차 — 여러 탭 견딤): 저장소의 지금 값(now — 다른 탭이 그 사이 바꿨을 수 있다)에 이 탭이 바꾼 칸(before → after에서
  * 달라진 칸)만 얹는다. 객체는 칸마다(안쪽 객체도 같은 꼴, after에 없는 칸은 지움), 글 목록은 모음으로(이 탭이 더하고 뺀 것만 — after 차례에

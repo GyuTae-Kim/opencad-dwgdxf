@@ -294,8 +294,9 @@ beforeAll(async () => {
   await Promise.all([import('../../src/app/refs'), import('../../src/app/shxfonts'), import('../../src/app/util2-select')]);
   savedStorage = Object.keys(localStorage).map((k) => [k, localStorage.getItem(k) ?? '']);
   for (const [k, v] of BROKEN) localStorage.setItem(k, v);
-  // 망가진 최근 문서 항목(크기·때가 수가 아니고 바이트 없음)과 바이트가 아닌 저장 글꼴
-  base.dbs.set('opencad-2d', { version: 1, stores: new Map([['recent', { keyPath: 'id', rows: new Map<unknown, unknown>([['bad:1', { id: 'bad:1', name: 'bad.dxf', size: 'big', time: 'soon' }]]) }]]) });
+  // 망가진 최근 문서 항목(크기·때가 수가 아니고 바이트 없음 — 410차부터 목록에서 건너뛰고 지우지는 않는다)·바른 다른 항목과 바이트가 아닌 저장 글꼴
+  const keep = { id: 'keep:3', name: 'keep.dxf', size: 3, time: Date.now() - 86_400_000, data: new ArrayBuffer(3) };
+  base.dbs.set('opencad-2d', { version: 1, stores: new Map([['recent', { keyPath: 'id', rows: new Map<unknown, unknown>([['bad:1', { id: 'bad:1', name: 'bad.dxf', size: 'big', time: 'soon' }], ['keep:3', keep]]) }]]) });
   base.dbs.set('opencad-fonts', { version: 1, stores: new Map([['shx', { rows: new Map<unknown, unknown>([['bad.shx', 'not bytes']]) }]]) });
   patch(globalThis, 'fetch', vi.fn(async () => {
     throw new TypeError('Failed to fetch');
@@ -393,7 +394,8 @@ describe('400차 저장 실패 견딤', () => {
     if (app.selectionCycling !== 0) fails.push(`망가진 선택 순환 값에서 ${app.selectionCycling}(기본 0)`);
     for (const [k, v] of BROKEN) if (localStorage.getItem(k) !== v) fails.push(`망가진 값 ${k}을(를) 시작하며 지우거나 바꿈(${String(localStorage.getItem(k))})`);
     const rows = Array.from(document.querySelectorAll('.recent .recent-name')).map((e) => e.textContent);
-    if (!rows.includes('bad.dxf')) fails.push(`망가진 최근 문서 항목을 목록에 그리지 못함(던짐?): ${rows.join(', ')}`);
+    // 410차: 크기·때가 수가 아닌 항목은 건너뛴다(전에는 「NaN MB · Invalid Date」로 그렸다) — 목록은 그리고(바른 항목) 망가진 항목은 지우지 않는다
+    if (!rows.includes('keep.dxf') || rows.includes('bad.dxf')) fails.push(`최근 문서 목록(바른 keep.dxf만 — 망가진 bad.dxf는 건너뜀): ${rows.join(', ')}`);
     if (!base.dbs.get('opencad-2d')?.stores.get('recent')?.rows.has('bad:1')) fails.push('망가진 최근 문서 항목을 지움');
     if (!base.dbs.get('opencad-fonts')?.stores.get('shx')?.rows.has('bad.shx')) fails.push('바이트가 아닌 저장 글꼴을 지움');
     if (wipes.length) fails.push(`시작하며 지우는 호출: ${wipes.join(', ')}`);
@@ -601,12 +603,13 @@ describe('400차 저장 실패 견딤', () => {
       if (!app.docs.some((d) => d.name === name)) fails.push(`${what}: 시험 전제 — 도면을 열지 못함(저장 실패가 열기로 번짐?)`);
       if (shown().includes(name)) fails.push(`${what}: 최근 문서에 남기지 못한 ${name}을(를) 목록에 보임`);
       // 막힘이면 목록을 읽지도 못해 빈 목록(기본값 — 마)이 맞다. 가득 참은 읽기가 되므로 다른 항목이 그대로 보여야 한다
-      if (!blocked && !shown().includes('bad.dxf')) fails.push(`${what}: 저장 실패 뒤 다른 최근 문서 항목이 목록에서 빠짐`);
+      if (!blocked && !shown().includes('keep.dxf')) fails.push(`${what}: 저장 실패 뒤 다른 최근 문서 항목이 목록에서 빠짐`);
     }
     await shell().openFiles([fileOf('storagefail-ok.dxf', sampleBytes())]);
     await idle();
     if (!shown().includes('storagefail-ok.dxf')) fails.push('대조: 저장소가 되는데 연 도면이 최근 문서에 없음');
-    if (!shown().includes('bad.dxf') || !base.dbs.get('opencad-2d')?.stores.get('recent')?.rows.has('bad:1')) fails.push('저장 실패 뒤 다른 최근 문서 항목이 저장소·목록에서 빠짐');
+    const kept = base.dbs.get('opencad-2d')?.stores.get('recent')?.rows;
+    if (!shown().includes('keep.dxf') || !kept?.has('keep:3') || !kept.has('bad:1')) fails.push('저장 실패 뒤 다른 최근 문서 항목이 저장소·목록에서 빠짐');
     if (wipes.length) fails.push(`최근 문서 쓰기 실패 동안 지우는 호출: ${wipes.join(', ')}`);
     if (unhandled.length) fails.push(`잡히지 않은 예외·거부 ${unhandled.length}: ${unhandled.map(String).join(' / ')}`);
     await closeAll();

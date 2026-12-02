@@ -9,7 +9,7 @@ import { sameFormat } from './save';
 import { baseName, download } from './export';
 import { ask, dialog, h, toast } from './ui/dom';
 import { ft } from './filetext';
-import { prefGet, prefSet } from './prefstore';
+import { prefGet, prefNumber, prefSet } from './prefstore';
 import { failureLine } from './openerror';
 
 const DB = 'opencad-recovery';
@@ -131,9 +131,9 @@ async function recoverable(): Promise<RecoveryEntry[]> {
  * (369차 — 전에는 쓰기 실패 뒤에도 저장소만 읽어 SAVETIME 0으로 꺼도 기본 10분마다 자동 저장했다)
  */
 export function saveTime(): number {
-  const v = prefGet(PREF);
-  if (v !== null && Number.isFinite(Number(v))) return Math.max(0, Math.min(600, Math.round(Number(v))));
-  return 10;
+  // 빈 글·0~600 밖(SAVETIME 명령·OPTIONS가 받지 않는 값)은 기본 10분(410차 — 저장된 값 읽기 견딤: 전에는 손으로 비운 값·음수가 0으로 읽혀 자동 저장이 말없이 꺼졌다)
+  const v = prefNumber(prefGet(PREF));
+  return v >= 0 && v <= 600 ? Math.round(v) : 10;
 }
 
 function setSaveTime(v: number): void {
@@ -253,7 +253,8 @@ async function showManager(app: App): Promise<void> {
       save.addEventListener('click', () => {
         // 복구본은 도면 크기라 내려받기 주소를 못 만들 수 있다(메모리) — 단추 처리기 밖으로 던지지 않고 알린다(370차)
         try {
-          download(new Blob([e.data as BlobPart]), `${baseName(e.name)}_recover.${e.format}`);
+          // 확장자는 열기(openEntry)와 같은 꼴 — 옛 판·다른 값의 모르는 형식 글을 파일 이름에 붙이지 않는다(410차)
+          download(new Blob([e.data as BlobPart]), `${baseName(e.name)}_recover.${e.format === 'dwg' ? 'dwg' : 'dxf'}`);
         } catch (err) {
           // 메모리 실패는 영어 원문 대신 이미 있는 안내 글 한 줄(381차)
           toast(failureLine(err, (m) => `저장하지 못했습니다: ${m}`), 'error');
@@ -268,7 +269,8 @@ async function showManager(app: App): Promise<void> {
         {},
         h('td', { translate: 'no' }, e.name),
         h('td', { style: 'white-space:nowrap' }, fmtTime(e.savedAt)),
-        h('td', { style: 'white-space:nowrap;text-align:right' }, `${(e.size / 1024).toFixed(0)} KB`),
+        // 크기는 거른 바이트에서(410차 — size 칸이 빠진 옛 꼴 기록이면 「NaN KB」였다)
+        h('td', { style: 'white-space:nowrap;text-align:right' }, `${(e.data.byteLength / 1024).toFixed(0)} KB`),
         h('td', { style: 'white-space:nowrap' }, open, ' ', save, ' ', del),
       );
     });

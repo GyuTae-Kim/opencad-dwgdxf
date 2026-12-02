@@ -14,7 +14,7 @@ import { commitResults } from './modify';
 import { form } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
-import { prefGet, prefMerge } from './prefstore';
+import { prefFields, prefGet, prefMerge } from './prefstore';
 import type { Pt } from './view';
 
 // ---------------------------------------------------------------------------
@@ -26,8 +26,8 @@ const T2M_PREF = 'opencad.txt2mtxt';
 /** 설정(SE) — 저장소를 못 쓰거나 가득 차면 이 창만(공용 보관 값, 369차) */
 function loadT2M(): Txt2MtxtOptions {
   try {
-    const v = JSON.parse(prefGet(T2M_PREF) ?? 'null') as Partial<Txt2MtxtOptions> | null;
-    if (v && typeof v === 'object') return { ...TXT2MTXT_DEFAULTS, ...v };
+    // 칸마다 꼴(410차 — 저장된 값 읽기 견딤: 전에는 글 'no'가 참으로, 모르는 order 글이 그대로 들었다)
+    return prefFields(JSON.parse(prefGet(T2M_PREF) ?? 'null'), TXT2MTXT_DEFAULTS, (k, x) => k !== 'order' || x === 'position' || x === 'selection');
   } catch {
     /* 깨진 값이면 기본값 */
   }

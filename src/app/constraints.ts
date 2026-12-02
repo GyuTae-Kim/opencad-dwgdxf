@@ -20,6 +20,7 @@ import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { type Highlight as HL, Highlight, type Picked, commitOutcome, lockedInStore, nearestEnd, pickCurve, pickPoint, refPoint } from './constraints-pick';
 import { askKeyword, askText, button, loadPref, modal, savePref, selectWithKeywords } from './util2-ui';
+import { prefFields } from './prefstore';
 import { ask, form, h } from './ui/dom';
 import { currentUcs } from './ucs';
 import type { Pt } from './view';
@@ -315,9 +316,10 @@ async function runGeo(app: App, ctx: CommandContext, type: GeoType): Promise<voi
 
 const AUTO_PREF = 'opencad.autoconstrain';
 
+/** 칸마다 꼴·범위(410차 — 저장된 값 읽기 견딤: 전에는 공차 1e999(Infinity)·음수·글과 모르는 종류가 그대로 들어 자동 구속이 모두 묶거나 하나도 걸지 않았다) */
 function autoSettings(): AutoSettings {
-  const v = loadPref<Partial<AutoSettings>>(AUTO_PREF, {});
-  return { ...AUTO_DEFAULTS, ...v, types: Array.isArray(v.types) && v.types.length ? v.types : AUTO_DEFAULTS.types };
+  const known: unknown[] = AUTO_DEFAULTS.types;
+  return prefFields(loadPref<unknown>(AUTO_PREF, {}), AUTO_DEFAULTS, (k, x) => (k === 'types' ? (x as unknown[]).length > 0 && (x as unknown[]).every((t) => known.includes(t)) : typeof x !== 'number' || x >= 0));
 }
 
 /** 자동 구속을 적용하고 적용한 구속 수와 객체 수(실패하면 n = -1) */

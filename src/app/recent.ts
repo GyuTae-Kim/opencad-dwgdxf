@@ -74,8 +74,9 @@ export class RecentStore {
   async list(): Promise<RecentEntry[]> {
     try {
       const all = (await tx('readonly', (s) => s.getAll())) as (RecentEntry & { data?: ArrayBuffer })[];
+      // 크기·때가 수가 아닌 기록(옛 판·다른 값 — 410차: 시작 화면이 「NaN MB · Invalid Date」를 보였고 넘침 지우기 차례가 흔들렸다)은 건너뛴다 — 지우지는 않는다
       const list = all
-        .filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string')
+        .filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string' && Number.isFinite(e.size) && Number.isFinite(e.time))
         .map(({ id, name, size, time }) => ({ id, name, size, time }))
         .sort((a, b) => b.time - a.time);
       for (const e of list) if (Number.isFinite(e.time) && e.time > newest) newest = e.time;
