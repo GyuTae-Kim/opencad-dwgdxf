@@ -1194,10 +1194,11 @@ export class Shell implements UiHooks {
         { label: '모두 저장', icon: 'save', disabled: !app.active, run: () => void app.run('SAVEALL') },
         { separator: true },
         { label: '옵션…', icon: 'settings', run: () => void app.run('OPTIONS') },
-        // 좁은 휴대폰에서는 제목 막대의 테마 단추를 감추므로 여기서도 바꾼다
+        // 좁은 휴대폰에서는 제목 막대의 테마 단추를 감추므로 여기서도 바꾼다. 글이 말하는 테마로(406차 — 전에는 지금 값을 뒤집어, 연 채 다른 탭이
+        // 테마를 바꾸면 「밝은 테마로 바꾸기」가 어둡게 했다)
         colorTheme() === 1
-          ? { label: '어두운 테마로 바꾸기', icon: 'moon', run: () => this.toggleTheme() }
-          : { label: '밝은 테마로 바꾸기', icon: 'sun', run: () => this.toggleTheme() },
+          ? { label: '어두운 테마로 바꾸기', icon: 'moon', run: () => this.toggleTheme(0) }
+          : { label: '밝은 테마로 바꾸기', icon: 'sun', run: () => this.toggleTheme(1) },
         { label: '단축키·도움말', icon: 'help', kbd: 'F1', run: () => void app.run('HELP') },
         // 다른 웹페이지에 넣은(iframe) 화면은 방문 통계를 켜지 않으므로 설정도 감춘다
         ...(isFramed() ? [] : [{ label: '방문 통계 설정', icon: 'settings', run: showAnalyticsSettings }]),
@@ -1250,8 +1251,9 @@ export class Shell implements UiHooks {
     return b;
   }
 
-  private toggleTheme(): void {
-    setColorTheme(colorTheme() === 1 ? 0 : 1);
+  /** 테마를 바꾼다: to가 없으면 지금 값을 뒤집는다(제목 막대 단추 — 글·그림이 THEME_EVENT로 늘 지금 값을 따른다) */
+  private toggleTheme(to = colorTheme() === 1 ? 0 : 1): void {
+    setColorTheme(to);
     this.app.view.requestOverlay();
   }
 
