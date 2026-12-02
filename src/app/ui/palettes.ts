@@ -183,6 +183,8 @@ export class Palette {
     }
     parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
     grip.addEventListener('pointerdown', (ev) => {
+      // 왼쪽(손가락·펜 끝)만(409차 — 오른쪽·가운데·펜 옆 단추로도 끌기를 시작해, 오른쪽 클릭이 다음 크기로 바꾸고 저장했다)
+      if (ev.button !== 0) return;
       grip.setPointerCapture(ev.pointerId);
       const asSheet = isSheet();
       const x0 = ev.clientX;

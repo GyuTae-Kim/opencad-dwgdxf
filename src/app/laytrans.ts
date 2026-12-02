@@ -180,6 +180,8 @@ export function registerLayTransCommands(app: App): void {
               h('td', {}, t.layer.plot ? '예' : '아니오'),
             );
             tr.addEventListener('mousedown', (ev) => {
+              // 왼쪽만 고른다(409차 — 메뉴가 없는 줄인데 오른쪽·가운데 누름이 고른 것을 옮기거나 뒤집었다)
+              if (ev.button !== 0) return;
               if (!(ev.ctrlKey || ev.metaKey)) selectedMaps.clear();
               if (selectedMaps.has(fk)) selectedMaps.delete(fk);
               else selectedMaps.add(fk);

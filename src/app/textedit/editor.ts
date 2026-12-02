@@ -553,7 +553,8 @@ export class TextEditor {
       window,
       'pointerdown',
       (ev) => {
-        if (this.closed || this.suspended) return;
+        // 가운데 단추는 화면 이동(편집기는 따라간다 — 아래 rAF)이라 확인하지 않고 도면으로 넘긴다(409차 — 전에는 글을 확정하고 이동을 막았다)
+        if (this.closed || this.suspended || (ev as PointerEvent).button === 1) return;
         const t = ev.target as Element | null;
         if (!t || this.wrap.contains(t) || this.bar.contains(t) || t.closest?.('.te-ui, .menu, .dialog-back, .colorpick')) return;
         const viewEl = (this.app?.view as unknown as { el?: HTMLElement } | undefined)?.el;
@@ -1334,6 +1335,8 @@ export class TextEditor {
   private widthHandle(): HTMLElement {
     const hd = h('div', { class: 'te-handle', title: '끌어서 문자 폭 바꾸기', 'aria-hidden': 'true' });
     hd.addEventListener('pointerdown', (ev) => {
+      // 왼쪽(손가락·펜 끝)만(409차 — 오른쪽 클릭도 되돌리기 걸음을 쌓고 끌기를 시작했다)
+      if (ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
       this.sync();

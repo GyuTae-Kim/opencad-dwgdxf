@@ -207,7 +207,8 @@ class DesignCenter {
 
   private dragHead(head: HTMLElement): void {
     head.addEventListener('pointerdown', (ev) => {
-      if ((ev.target as HTMLElement).closest('button')) return;
+      // 왼쪽(손가락·펜 끝)만(409차 — 오른쪽·가운데·펜 옆 단추로도 창을 끌었다)
+      if (ev.button !== 0 || (ev.target as HTMLElement).closest('button')) return;
       const r = this.el.getBoundingClientRect();
       const dx = ev.clientX - r.left;
       const dy = ev.clientY - r.top;
@@ -385,7 +386,8 @@ class DesignCenter {
         el = h('div', { class: `dc-row${this.sel.has(name) ? ' sel' : ''}`, role: 'option', title: ft(name) }, ...this.rowParts(s.doc, kind, name));
       }
       el.addEventListener('mousedown', (ev) => {
-        if (ev.button === 2 && this.sel.has(name)) return;
+        // 오른쪽은 문맥 메뉴 대상 고르기(이미 고른 줄이면 그대로), 가운데·그 밖 단추는 고르지 않는다(409차 — layertools-ui 꼴)
+        if ((ev.button === 2 && this.sel.has(name)) || (ev.button !== 0 && ev.button !== 2)) return;
         this.click(i, ev);
       });
       el.addEventListener('dblclick', () => {
