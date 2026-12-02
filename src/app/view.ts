@@ -1,5 +1,6 @@
 import { uiText } from './i18n-text';
 import { uiTextGuarded } from './fileguard';
+import { toast } from './ui/dom';
 /**
  * 도면 영역: 카메라(확대·이동), WebGL 그리기, 배치·뷰포트, 오버레이(커서·선택·스냅·고무줄).
  * 그립 크기·십자선 길이·AutoSnap 표식기·휠 배율·시간에 민감한 오른쪽 클릭은 앱이 넣어 주는 prefs(settings.ts)를 따른다.
@@ -171,12 +172,22 @@ export class CadView {
     this.renderer = new GLRenderer(this.glCanvas);
     this.ctx2d = this.ovCanvas.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(this.el);
-    // 그래픽 장치가 초기화되면(드라이버 재시작 등) 셰이더와 장면을 다시 올린다
-    this.glCanvas.addEventListener('webglcontextlost', (ev) => ev.preventDefault());
+    // 그래픽 장치가 문맥을 거두면(휴대폰이 앱을 뒤로 보냄·잠자기·드라이버 재시작·오래된 문맥 거두기) 되찾게 하고, 되찾으면 셰이더와 장면을 다시 올린다.
+    // 잃은 동안 도면 칸이 말없이 비지 않게 알림 줄에 「다시 준비하는 중」 하나를 두고(시간으로 닫지 않음 — 알림 영역이 한 번 읽음) 되찾으면 뗀다(408차).
+    // 되찾음 사건이 왔는데 그새 또 잃었으면 다음 되찾음에 맡긴다 — 잃은 문맥에 셰이더를 만들면 compile이 「셰이더 오류」를 던졌다(잡히지 않은 오류)
+    this.glCanvas.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+      this.lostNote ??= toast('그래픽을 다시 준비하는 중…', 'info', 0);
+    });
     this.glCanvas.addEventListener('webglcontextrestored', () => {
+      if (this.renderer.gl.isContextLost()) return;
+      this.lostNote?.remove();
+      this.lostNote = null;
       this.renderer.init();
       this.onRestore?.();
       this.requestRender();
+      for (const done of this.restoreWaits) done();
+      this.restoreWaits.clear();
     });
     this.resize();
     this.watchDpr();
@@ -201,6 +212,28 @@ export class CadView {
 
   /** 문맥 복구 뒤 장면을 다시 올리는 함수(앱이 넣는다) */
   onRestore: (() => void) | null = null;
+  /** 문맥을 잃은 동안 띄운 「다시 준비하는 중」 알림(408차) */
+  private lostNote: HTMLElement | null = null;
+  private readonly restoreWaits = new Set<() => void>();
+
+  /**
+   * 그래픽 문맥을 되찾을 때까지(장면을 다시 올린 뒤) 기다린다 — 잃은 캔버스는 빈 그림을 내줘 그림 내보내기가 빈 PNG·배경만 칠한 JPEG를 저장했다(408차).
+   * 잃지 않았으면 곧바로 참, ms 안에 되찾지 못하면 거짓
+   */
+  whenRestored(ms: number): Promise<boolean> {
+    if (!this.renderer.gl.isContextLost()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        this.restoreWaits.delete(done);
+        resolve(false);
+      }, ms);
+      this.restoreWaits.add(done);
+    });
+  }
   /** 가운데 버튼 두 번 누르기의 전체 보기(앱이 넣는다 — 미뤄 둔 다시 그리기를 먼저 끝낸다). 없으면 바로 전체 보기 */
   onZoomExtents: (() => void) | null = null;
   /** 외부 참조 장면(앱이 연결한 참조 파일). 문서 번호·참조 블록 이름(대문자)으로 찾는다 */

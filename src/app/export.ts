@@ -883,6 +883,8 @@ export function encodeBmp(w: number, h: number, rgba: Uint8ClampedArray): Uint8A
 /** 지금 화면을 장치 픽셀 그대로 다시 그려 이미지로(오버레이 제외) */
 export async function exportRaster(app: App, kind: 'png' | 'jpg' | 'bmp'): Promise<Blob | null> {
   const v = app.view;
+  // 그래픽 문맥을 잃은 동안이면 되찾을 때까지(5초) 기다린다 — 잃은 캔버스는 빈 그림을 내줬다(408차). 되찾지 못하면 「그림을 만들지 못했습니다」
+  if (!(await v.whenRestored(5000))) return null;
   if (!app.active) return null;
   v.renderGL();
   if (kind === 'png') return new Promise((resolve) => v.glCanvas.toBlob((b) => resolve(b), 'image/png'));
