@@ -28,7 +28,8 @@ const DBL = '객체 종류에 맞는 편집(문자 편집기·표 셀 편집·�
 describe('F1 도움말 조작 표(277차)', () => {
   it('표의 한글 글(키 칸·값 칸)은 모두 네 사전에 그 열쇠로 있고 번역에 한글이 남지 않는다', () => {
     const rows = helpRows();
-    expect(rows).toHaveLength(21);
+    // 420차: 앱이 받는데 표에 없던 키 줄 셋(F7·F9, Ctrl+2·8·0·K·I·H, Delete·Backspace — tests/app/shortcuts420)
+    expect(rows).toHaveLength(24);
     for (const s of rows.flat().filter((x) => /[가-힣]/.test(x))) {
       for (const lang of LANGS) {
         const t = dict[lang][s];

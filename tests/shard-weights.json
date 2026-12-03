@@ -48,6 +48,7 @@
   "tests/app/reentry372.test.ts": 1939,
   "tests/app/resize375.test.ts": 1460,
   "tests/app/save-confirm.test.ts": 263,
+  "tests/app/shortcuts420.test.ts": 6813,
   "tests/app/storage369.test.ts": 536,
   "tests/app/storagefail400.test.ts": 1368,
   "tests/app/sw.test.ts": 263,
