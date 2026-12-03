@@ -2,6 +2,7 @@
  * 400차: 워크플로가 Node 20을 대상으로 하는 액션 판을 다시 들이지 않게(GitHub이 Node 20을 걷어 Node 24로 억지로 돌리며 경고 — actions/cache·upload-artifact v4).
  * 액션마다 Node 24로 도는 가장 낮은 큰 판(각 액션 action.yml의 runs.using: node24 — 400차 확인)보다 낮거나 표에 없는 액션이면 실패.
  * 새 액션을 쓰면 그 판의 runs.using을 확인하고 표에 더한다.
+ * 418차: 모든 작업에 작업 단위 timeout-minutes가 있다(아래 JOB_TIMEOUT 표 — GitHub 기본 360분이면 걸린 작업이 PR 검사·배포를 여섯 시간 노란 채로 두고 러너를 붙잡는다).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,6 +36,68 @@ describe('워크플로 액션 판(Node 24)', () => {
         });
     }
     expect(seen, '워크플로 uses 줄을 찾지 못함').toBeGreaterThan(10);
+    expect(fails).toEqual([]);
+  });
+});
+
+/**
+ * 작업 단위 시간 제한 표(418차): 「워크플로 파일 작업 이름」 → timeout-minutes. 값은 최근 실행의 가장 긴 실제 시간 × 3 이상(올림, 최소 10분 —
+ * 잰 값은 docs/CHANGELOG.md 418차 절). deploy 작업은 글꼴 캐시가 없는 첫 실행의 apt 길(#451 326초 — 공용 규칙 20번)을 셈해 같은 글꼴 길의 baseline-reports와 같은 20.
+ * 새 작업을 더하면 잰 시간으로 값을 정해 여기에 더한다. 단계 제한은 그 작업 제한을 넘지 않는다.
+ */
+const JOB_TIMEOUT: Record<string, number> = {
+  'deploy.yml build': 10,
+  'deploy.yml test': 15,
+  'deploy.yml deploy': 20,
+  'deploy.yml baseline-reports': 20,
+  'mobile-validation.yml test': 15,
+  'mobile-validation.yml validate-mobile': 25,
+  'mobile-validation.yml browser-check': 20,
+  'seo-check.yml validate': 10,
+};
+
+describe('워크플로 작업 시간 제한(418차)', () => {
+  it('.github/workflows의 모든 작업에 표와 같은 작업 단위 timeout-minutes가 있고, 단계 제한은 작업 제한 안이다', () => {
+    const dir = join(process.cwd(), '.github/workflows');
+    const fails: string[] = [];
+    const seen = new Set<string>();
+    for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+      const lines = readFileSync(join(dir, f), 'utf8').split('\n');
+      const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+      if (start < 0) continue;
+      let job = '';
+      let jobLimit: number | null = null;
+      const close = () => {
+        if (!job) return;
+        const key = `${f} ${job}`;
+        seen.add(key);
+        if (jobLimit === null) fails.push(`${key} — 작업 단위 timeout-minutes 없음(GitHub 기본 360분)`);
+        else if (!(key in JOB_TIMEOUT)) fails.push(`${key} — 표에 없는 작업(잰 시간 × 3 이상, 최소 10분으로 JOB_TIMEOUT에)`);
+        else if (JOB_TIMEOUT[key] !== jobLimit) fails.push(`${key} — timeout-minutes ${jobLimit}(표 ${JOB_TIMEOUT[key]})`);
+      };
+      let steps: [number, number][] = [];
+      for (let i = start + 1; i < lines.length; i++) {
+        const l = lines[i]!;
+        if (/^\S/.test(l)) break;
+        const head = /^ {2}([\w-]+):\s*$/.exec(l);
+        if (head) {
+          close();
+          for (const [ln, v] of steps) if (jobLimit !== null && v > jobLimit) fails.push(`${f}:${ln} 단계 timeout-minutes ${v} > 작업 ${jobLimit}`);
+          job = head[1]!;
+          jobLimit = null;
+          steps = [];
+          continue;
+        }
+        const own = /^ {4}timeout-minutes:\s*(\d+)\s*$/.exec(l);
+        if (own) jobLimit = Number(own[1]);
+        const step = /^ {8}timeout-minutes:\s*(\d+)\s*$/.exec(l);
+        if (step) steps.push([i + 1, Number(step[1])]);
+      }
+      close();
+      for (const [ln, v] of steps) if (jobLimit !== null && v > jobLimit) fails.push(`${f}:${ln} 단계 timeout-minutes ${v} > 작업 ${jobLimit}`);
+    }
+    for (const k of Object.keys(JOB_TIMEOUT)) if (!seen.has(k)) fails.push(`표의 ${k} 작업이 워크플로에 없음`);
+    expect(seen.size, '워크플로 작업을 찾지 못함').toBeGreaterThan(5);
     expect(fails).toEqual([]);
   });
 });
