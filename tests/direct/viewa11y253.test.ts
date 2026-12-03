@@ -57,8 +57,8 @@ describe('더 보기 단추는 메뉴를 연다고 알리고 열림 상태를 �
     await settle();
     const more = mv.bar.lastElementChild as HTMLButtonElement;
     expect(more.classList.contains('vb-more')).toBe(true);
-    // 이름·제목 풍선은 그대로(252차)
-    expect(more.getAttribute('aria-label')).toBe('더 보기: 좌표·찾기·참조 파일·보기 링크');
+    // 이름·제목 풍선은 그대로(252차) — 426차: 안에 더한 한 손가락 길(확대·축소·초점이동)도 이른다
+    expect(more.getAttribute('aria-label')).toBe('더 보기: 좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동');
     expect(more.getAttribute('aria-haspopup')).toBe('menu');
     expect(more.getAttribute('aria-expanded')).toBe('false');
     const menu = () => document.querySelector<HTMLElement>('.menu[role="menu"]');
@@ -73,7 +73,8 @@ describe('더 보기 단추는 메뉴를 연다고 알리고 열림 상태를 �
 
     // Esc로 닫기
     await open();
-    expect(items()).toHaveLength(4);
+    // 426차: 좌표·찾기·참조 파일·보기 링크 + 한 손가락 길 셋(확대·축소·초점이동)
+    expect(items()).toHaveLength(7);
     menu()!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(menu()).toBeNull();
     expect(more.getAttribute('aria-expanded')).toBe('false');
