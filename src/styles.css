@@ -76,6 +76,18 @@ button {
 #app > .layouttabs { grid-row: 6; }
 #app > .statusbar { grid-row: 7; }
 
+/* 본문으로 건너뛰기(431차 — WCAG 2.4.1, ui/shell.ts): 앱 뿌리 첫 칸. 고정 위치라 그리드 행을 차지하지 않고, 초점이 갈 때만 왼쪽 위(독립 창 안전 영역 안)에
+   보인다 — z는 앱 판(진행 막·시작 화면·겹침 리본·초점 든 명령행) 위, 알림·메뉴·대화 상자 밑 */
+.skip-link {
+  position: fixed;
+  top: max(4px, env(safe-area-inset-top, 0px));
+  left: max(4px, env(safe-area-inset-left, 0px));
+  z-index: 40;
+}
+.skip-link:not(:focus) {
+  clip-path: inset(50%);
+}
+
 /* 겹침 리본(760px 미만 또는 480px보다 낮은 화면, shell.ts applyLayout): 리본이 작업 영역 행의 높이를 빼앗지 않고 그 위에 겹쳐 펼쳐진다.
    그리드 컨테이너가 위치 기준이면 절대 위치 항목은 자기 그리드 영역(3행, 높이 0)을 기준으로 놓인다. */
 #app.ribbon-overlay {

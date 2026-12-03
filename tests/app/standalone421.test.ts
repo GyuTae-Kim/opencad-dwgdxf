@@ -403,6 +403,8 @@ describe('다) 화면에 붙은 띠의 안전 영역(독립 창 — 상태 막�
       [standalone, '독립 창', '.language-control-floating', 'top'],
       [all, '늘', '.statusbar', 'bottom'],
       [all, '늘', '#app.view-mode > .layouttabs', 'bottom'],
+      // 431차: 초점이 갈 때만 왼쪽 위에 보이는 건너뛰기 링크(독립 창에서 상태 막대 밑으로)
+      [all, '늘', '.skip-link', 'top'],
     ];
     const fails = need.filter(([where, , sel, side]) => !new RegExp(`env\\(safe-area-inset-${side}`).test(where.get(sel) ?? '')).map(([, scope, sel, side]) => `${scope} ${sel} — safe-area-inset-${side} 없음`);
     expect(standalone.size, '독립 창 블록을 찾지 못함').toBeGreaterThan(0);
@@ -411,8 +413,9 @@ describe('다) 화면에 붙은 띠의 안전 영역(독립 창 — 상태 막�
 
   it('고정 위치(position: fixed) 띠가 위 표나 「여는 단추 옆에 놓는 것」 표에 모두 든다 — 새로 생기면 독립 창 안전 영역을 본다', () => {
     const fixed = [...all].filter(([, d]) => /position:\s*fixed/.test(d)).map(([s]) => s).sort();
-    // 메뉴·접힌 리본 펼침·언어 목록은 여는 단추(앱 안 — #app 좌우 안전 영역 안, 독립 창은 위 테두리 아래) 옆에 스크립트가 놓는다
-    const known = ['.dialog-back', '.language-control-floating', '.language-list', '.menu', '.ribbon-pop', '.toast-wrap'];
+    // 메뉴·접힌 리본 펼침·언어 목록은 여는 단추(앱 안 — #app 좌우 안전 영역 안, 독립 창은 위 테두리 아래) 옆에 스크립트가 놓는다.
+    // 건너뛰기 링크(431차)는 위 표(늘 — safe-area-inset-top)
+    const known = ['.dialog-back', '.language-control-floating', '.language-list', '.menu', '.ribbon-pop', '.skip-link', '.toast-wrap'];
     expect(fixed).toEqual(known);
   });
 });

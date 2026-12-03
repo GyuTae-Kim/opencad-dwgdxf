@@ -168,6 +168,7 @@ const ORDER: Record<string, string> = {
   '#app > .layouttabs | grid-row: 6': PASS_SAME,
   '#app > .statusbar | grid-row: 7': PASS_SAME,
   '#app > .viewbar | grid-row: 2': `${PASS_SAME}(보기 단추 줄을 리본 탭 줄 앞에 끼움 — 보기 모드에서 리본 탭 줄은 숨음)`,
+  '.skip-link | position: fixed': `${PASS_SAME}(431차 본문으로 건너뛰기 링크 — 초점이 갈 때만 왼쪽 위, DOM도 앱 뿌리 첫 칸)`,
   '#app.ribbon-overlay > .ribbon | position: absolute': `${PASS_SAME}(탭 줄 바로 밑에 겹쳐 펼침, DOM도 탭 줄 바로 뒤)`,
   '.drawing canvas | position: absolute': '셈 밖 — 도면 캔버스(글 없음)',
   '.vp-controls | position: absolute': '셈 밖 — 쓰는 곳 0',
