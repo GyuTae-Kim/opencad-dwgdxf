@@ -718,8 +718,9 @@ export class Palette {
       h('button', { class: 'icon-btn', title: '현재 도면층으로', 'aria-label': '현재 도면층으로', html: icon('layerCurrent'), disabled: !sel, onclick: () => sel && setCurrentLayer(app, sel) }),
       ...lf.barButtons,
       h('span', { class: 'status-sep' }),
-      h('button', { class: 'btn', onclick: () => patchLayers(app, 'LAYON', rows.map(([, l]) => [l.name, { off: false }])) }, '모두 켜기'),
-      h('button', { class: 'btn', onclick: () => patchLayers(app, 'LAYTHW', rows.map(([, l]) => [l.name, { frozen: false }])) }, '동결 해제'),
+      // 거른 줄이 없으면 끈다(419차 — 찾기·필터에 맞는 도면층이 0이면 눌러도 아무 일 없었다; 위 지우기·현재로 단추 꼴)
+      h('button', { class: 'btn', disabled: !rows.length, onclick: () => patchLayers(app, 'LAYON', rows.map(([, l]) => [l.name, { off: false }])) }, '모두 켜기'),
+      h('button', { class: 'btn', disabled: !rows.length, onclick: () => patchLayers(app, 'LAYTHW', rows.map(([, l]) => [l.name, { frozen: false }])) }, '동결 해제'),
       h('span', { class: 'chip', style: 'align-self:center;margin-left:auto' }, `${rows.length} / ${st.doc.layers.size}`),
     );
     const tbody = h('tbody');
@@ -914,6 +915,12 @@ export class Palette {
       this.body.append(h('div', { class: 'empty' }, '이 공간에는 치수가 없습니다.'));
       return;
     }
+    const head = h('div', { style: 'margin-bottom:6px' }, sel);
+    // 거르기(재지정 값 불일치)에 맞는 치수가 없으면 표 머리만 두지 않고 알린다(419차 — QSELECT와 같은 글)
+    if (!rows.length) {
+      this.body.append(head, h('div', { class: 'empty' }, '조건에 맞는 객체가 없습니다.'));
+      return;
+    }
     const tbody = h('tbody');
     for (const r of rows) {
       const tr = h(
@@ -931,7 +938,7 @@ export class Palette {
       tbody.append(tr);
     }
     this.body.append(
-      h('div', { style: 'margin-bottom:6px' }, sel),
+      head,
       h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, '종류'), h('th', {}, '표시'), h('th', {}, '측정값'), h('th', {}, '일치'))), tbody),
     );
   }

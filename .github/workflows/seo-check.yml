@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# 같은 PR에 새 커밋을 올리면 앞 실행을 멈춘다(419차 — mobile-validation.yml과 같은 꼴, group 이름은 따로: 같으면 두 워크플로가 서로를 멈춘다)
+concurrency:
+  group: seo-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

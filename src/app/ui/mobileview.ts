@@ -496,8 +496,25 @@ export class MobileView {
       return;
     }
     if (!running && this.renderInfo()) return;
+    if (!running && this.renderEmpty(app.active)) return;
     if (!running && this.renderNotice(app.active)) return;
     card.hidden = true;
+  }
+
+  /**
+   * 모형·배치 공간 모두에 객체가 없는 도면(머리만 있는 DXF·블록 정의만 — 419차): 보기 모드는 명령행이 숨어 여는 줄(「객체 0개」)이 보이지 않아
+   * 빈 화면만 남았다(카드에는 빈 도면과 상관없는 참조 글꼴 안내). DBLIST와 같은 글로 알린다(알림 칸 안). 그릴 때마다 지금 도면으로 세어 다른 도면을
+   * 열거나 객체가 생기면 바로 사라진다. 보였으면 true
+   */
+  private renderEmpty(st: DocState): boolean {
+    const blocks = st.doc.blocks;
+    if (blocks.get('*MODEL_SPACE')?.entities.length) return false;
+    for (const [k, b] of blocks) if (b.entities.length && /^\*PAPER_SPACE/i.test(k)) return false;
+    const card = this.card;
+    card.classList.add('is-notice');
+    card.append(h('div', { class: 'mv-body' }, h('div', { class: 'mv-res' }, '객체 0개 — 도면이 비어 있습니다.')));
+    card.hidden = false;
+    return true;
   }
 
   /** 찾지 못한 참조 파일 안내(문서마다 한 번, 닫을 수 있다). 보였으면 true */
