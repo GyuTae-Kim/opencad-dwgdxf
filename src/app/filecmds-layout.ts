@@ -606,10 +606,11 @@ function runWizard(st: DocState): Promise<WizardState | null> {
     const pane = h('div', { style: 'flex:1;min-width:260px;display:flex;flex-direction:column;gap:10px' });
     const body = h('div', { style: 'display:flex;gap:18px;min-height:260px;max-width:min(640px,86vw)' }, side, pane);
     const row = (label: string, el: HTMLElement) => h('label', { class: 'form-row' }, h('span', {}, label), el);
+    // 라디오 묶음(radiogroup)의 이름은 바로 위 보이는 안내 글(id `${name}-t` — 428차, WCAG 1.3.1: 전에는 눈으로만 묶였다)
     const radio = (name: string, opts: { value: string; label: string }[], cur: string, set: (v: string) => void) =>
       h(
         'div',
-        { style: 'display:flex;flex-direction:column;gap:4px' },
+        { role: 'radiogroup', 'aria-labelledby': `${name}-t`, style: 'display:flex;flex-direction:column;gap:4px' },
         ...opts.map((o) => {
           const r = h('input', { type: 'radio', name, value: o.value }) as HTMLInputElement;
           r.checked = o.value === cur;
@@ -635,11 +636,12 @@ function runWizard(st: DocState): Promise<WizardState | null> {
         const n = Number(v);
         if (Number.isFinite(n)) set(n);
       });
-    const para = (t: string) => h('p', { style: 'margin:0;color:var(--text-dim);white-space:normal' }, t);
+    const para = (t: string, id?: string) => h('p', { id, style: 'margin:0;color:var(--text-dim);white-space:normal' }, t);
     const err = h('div', { class: 'form-error', role: 'alert' });
     const render = () => {
       side.innerHTML = '';
-      STEPS.forEach((n, i) => side.append(h('li', { style: i === step ? 'font-weight:700' : 'color:var(--text-dim)' }, n)));
+      // 지금 단계는 굵기만이 아니라 aria-current=step으로도(428차 — WCAG 1.3.1)
+      STEPS.forEach((n, i) => side.append(h('li', { style: i === step ? 'font-weight:700' : 'color:var(--text-dim)', 'aria-current': i === step ? 'step' : undefined }, n)));
       pane.innerHTML = '';
       err.textContent = '';
       switch (step) {
@@ -647,18 +649,18 @@ function runWizard(st: DocState): Promise<WizardState | null> {
           pane.append(para('이 마법사는 새 배치의 플롯 장치, 용지, 제목 블록, 뷰포트를 차례로 정합니다.'), row('새 배치의 이름 입력', text(s.name, (v) => (s.name = v))));
           break;
         case 1:
-          pane.append(para('새 배치에 쓸 플롯 장치를 선택하십시오.'), radio('wz-printer', PRINTERS, s.printer, (v) => (s.printer = v)));
+          pane.append(para('새 배치에 쓸 플롯 장치를 선택하십시오.', 'wz-printer-t'), radio('wz-printer', PRINTERS, s.printer, (v) => (s.printer = v)));
           break;
         case 2:
           pane.append(
             para('배치에 쓸 용지 크기를 선택하십시오.'),
             row('용지 크기', select(PAPERS.map((p) => ({ value: p.key, label: p.label })), s.paper, (v) => (s.paper = v))),
-            h('div', {}, h('span', { style: 'color:var(--text-dim)' }, '도면 단위'), radio('wz-units', [{ value: 'mm', label: '밀리미터' }, { value: 'inch', label: '인치' }], s.inch ? 'inch' : 'mm', (v) => (s.inch = v === 'inch'))),
+            h('div', {}, h('span', { style: 'color:var(--text-dim)', id: 'wz-units-t' }, '도면 단위'), radio('wz-units', [{ value: 'mm', label: '밀리미터' }, { value: 'inch', label: '인치' }], s.inch ? 'inch' : 'mm', (v) => (s.inch = v === 'inch'))),
           );
           break;
         case 3:
           // 용지 방향은 뜻을 품은 원문으로(329차): 홀로 쓴 「세로」·「가로」 열쇠는 PLOTSTAMP 글 방향(수평·수직) 뜻이라 Vertical·Horizontal로 읽혔다
-          pane.append(para('용지에서 도면의 방향을 선택하십시오.'), radio('wz-orient', [{ value: 'P', label: '세로 방향' }, { value: 'L', label: '가로 방향' }], s.landscape ? 'L' : 'P', (v) => (s.landscape = v === 'L')));
+          pane.append(para('용지에서 도면의 방향을 선택하십시오.', 'wz-orient-t'), radio('wz-orient', [{ value: 'P', label: '세로 방향' }, { value: 'L', label: '가로 방향' }], s.landscape ? 'L' : 'P', (v) => (s.landscape = v === 'L')));
           break;
         case 4:
           pane.append(
@@ -670,7 +672,7 @@ function runWizard(st: DocState): Promise<WizardState | null> {
         case 5: {
           const arr = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:6px' }, row('행', num(s.rows, (v) => (s.rows = v))), row('열', num(s.cols, (v) => (s.cols = v))), row('행 사이 간격', num(s.rowGap, (v) => (s.rowGap = v))), row('열 사이 간격', num(s.colGap, (v) => (s.colGap = v))));
           pane.append(
-            para('배치에 추가할 뷰포트의 종류, 축척, 배열이면 행·열 수와 간격을 지정하십시오.'),
+            para('배치에 추가할 뷰포트의 종류, 축척, 배열이면 행·열 수와 간격을 지정하십시오.', 'wz-vp-t'),
             radio(
               'wz-vp',
               [

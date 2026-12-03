@@ -293,7 +293,8 @@ function transmitDialog(st: DocState, sources: Source[], settings: TransmitSetti
   return new Promise((resolve) => {
     let done = false;
     const checks = new Map<string, HTMLInputElement>();
-    const tree = h('div', { class: 'et-tree', role: 'tree', 'aria-label': '이 전송에 포함할 파일' });
+    // 확인란 묶음(group): 줄마다 Tab으로 닿는 확인란이라 화살표로 다니는 tree가 아니다 — 전에는 tree 안에 treeitem이 없었다(428차 — WCAG 1.3.1·4.1.2)
+    const tree = h('div', { class: 'et-tree', role: 'group', 'aria-label': '이 전송에 포함할 파일' });
     const sum = h('div', { class: 'et-sum' });
     const status = (it: TransmitItem) => (it.owner === null ? '주 도면' : it.found ? (it.kind === 'xref' ? '로드됨' : '찾음') : '찾을 수 없음');
     for (const s of sources) {

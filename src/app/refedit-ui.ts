@@ -196,7 +196,8 @@ export function refEditDialog(levels: readonly LevelView[], settings: RefEditSet
     levels.forEach((l, i) => {
       const b = h(
         'button',
-        { type: 'button', role: 'treeitem', class: l.problem ? 'bad' : '', title: l.problem ?? '', style: `padding-left:${8 + l.depth * 16}px` },
+        // aria-level: 평평한 나무 — 깊이(└·들여쓰기)를 화면 낭독기에도(428차 — WCAG 1.3.1)
+        { type: 'button', role: 'treeitem', 'aria-level': l.depth + 1, class: l.problem ? 'bad' : '', title: l.problem ?? '', style: `padding-left:${8 + l.depth * 16}px` },
         l.depth ? '└ ' : '',
         // 블록·외부 참조 이름은 도면 글(104차 — 옮기지 않는다)
         h('span', { translate: 'no' }, l.label),

@@ -204,7 +204,8 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
           : null;
       const row = h(
         'div',
-        { class: `lf-node${sel ? ' sel' : ''}`, role: 'treeitem', 'aria-selected': sel ? 'true' : 'false', 'aria-expanded': n.children.length ? (closed ? 'false' : 'true') : undefined, style: `padding-left:${4 + depth * 14}px`, title: fileNode ? ft(n.label) : n.label },
+        // aria-level: 평평한 나무라 깊이(들여쓰기)를 화면 낭독기에도(428차 — WCAG 1.3.1)
+        { class: `lf-node${sel ? ' sel' : ''}`, role: 'treeitem', 'aria-level': depth + 1, 'aria-selected': sel ? 'true' : 'false', 'aria-expanded': n.children.length ? (closed ? 'false' : 'true') : undefined, style: `padding-left:${4 + depth * 14}px`, title: fileNode ? ft(n.label) : n.label },
         tw,
         h('span', { class: 'ic', html: nodeIcon(n) }),
         lbl,
@@ -485,7 +486,8 @@ function previewTable(app: App, keys: ReadonlySet<string>, used: ReadonlySet<str
       h('td', { translate: 'no' }, l.description ?? ''),
     ),
   );
-  return h('table', { class: 'ltx-table' }, h('thead', {}, head), h('tbody', {}, ...rows));
+  // 표 이름 = 위 「필터 미리보기: n개 도면층」 제목(428차 — 한 상자에 표 둘)
+  return h('table', { class: 'ltx-table', 'aria-labelledby': 'lf-prev-t' }, h('thead', {}, head), h('tbody', {}, ...rows));
 }
 
 /** 색 칸 값 맞추기(이름 → 번호). 와일드카드는 그대로 */
@@ -520,7 +522,7 @@ export async function propertyFilterDialog(app: App, init: LayerFilter, previous
   const err = h('div', { class: 'lf-err', role: 'alert' });
   const defBox = h('div', { class: 'lf-def' });
   const prevBox = h('div', { class: 'lf-prev' });
-  const prevTitle = h('div', { class: 'ltx-h' });
+  const prevTitle = h('div', { class: 'ltx-h', id: 'lf-prev-t' });
   const lts = [...new Set(['Continuous', ...[...doc.linetypes.values()].map((l) => l.name).filter((n) => !/^(BYLAYER|BYBLOCK)$/i.test(n))])];
   const pss = [...new Set([...doc.layers.values()].map((l) => ctx.plotStyle(l)))];
   const lists = h(
@@ -651,7 +653,7 @@ export async function propertyFilterDialog(app: App, init: LayerFilter, previous
         ),
       ),
     );
-    defBox.replaceChildren(h('table', {}, h('thead', {}, head), h('tbody', {}, ...body)));
+    defBox.replaceChildren(h('table', { 'aria-labelledby': 'lf-def-t' }, h('thead', {}, head), h('tbody', {}, ...body)));
   };
   renderDef();
   updatePreview();
@@ -667,7 +669,7 @@ export async function propertyFilterDialog(app: App, init: LayerFilter, previous
           h('div', { class: 'ltx-note' }, '이 식은 이 앱의 필터 정의 행으로 바꿀 수 없어 원본 그대로 둡니다(이름은 바꿀 수 있습니다). 미리보기는 이 앱이 아는 열만 따진 결과입니다.'),
         ]
       : [
-          h('div', { class: 'ltx-h' }, '필터 정의:'),
+          h('div', { class: 'ltx-h', id: 'lf-def-t' }, '필터 정의:'),
           defBox,
           h('div', { class: 'ltx-note' }, '한 행의 조건은 모두 맞아야 하고, 행끼리는 하나만 맞으면 됩니다. 빈 칸은 상관없음입니다. 이름·선종류·플롯 스타일·설명에는 와일드카드(* ? # @ . [ ] ~ `)를 쓸 수 있습니다.'),
           warn,
