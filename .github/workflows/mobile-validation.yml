@@ -39,6 +39,10 @@ jobs:
     # 같은 7763 러너끼리는 여덟이 조각마다 약 6초 짧지만(61.0 ↔ 66.9초) 가장 늦은 조각은 그 실행의 러너 섞임이 정한다. 작업 대기는 둘 다 1~3초(줄 서기 없음)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # 443차: 아래 「Note where a cancelled test shard stopped」가 이 실행의 작업 목록을 읽는다(actions: read) — 이 작업과 browser-check만
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +58,26 @@ jobs:
         run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
       - run: npm ci
       - run: npx vitest run --shard=${{ matrix.shard }}/7
+      # 443차(실패 진단 요약 감사 — NC 321차 꼴): 작업 시간 제한(위 15분)이나 새 커밋의 그룹 취소로 끊긴 조각은 결론이 cancelled라 작업 요약에 러너 CPU 줄뿐이었다
+      # (GitHub 주석은 갈래만 — 걸린 초·끊긴 단계는 날 로그). 끊긴 실행에서만(if: cancelled() — 성공·실패 실행은 건너뜀, 0초·0줄) 이 실행의 작업 목록을 한 번 받아
+      # 이 조각의 걸린 초·제한(LIMIT_MIN — 위 작업 제한을 되풀이, tests/app/expiry443이 견줌)·끊긴 단계를 요약 한 줄로. 제한 30초 앞보다 먼저 끊겼으면
+      # 새 커밋의 그룹 취소나 사람의 취소. 읽기 실패·작업 못 찾음도 까닭 한 줄로 0(continue-on-error). 시험 실패 파일·이름은 vitest 보고기 주석에 그대로 남는다
+      - name: Note where a cancelled test shard stopped
+        if: cancelled()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: test (${{ matrix.shard }}/7)
+          LIMIT_MIN: 15
+        run: |
+          line=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name == env.JOB_NAME) | [((now - (.started_at | fromdateiso8601)) | floor), ([.steps[]? | select(.conclusion == "cancelled" or (.status == "in_progress" and .name != "Note where a cancelled test shard stopped")) | .name][0] // "")] | @tsv' 2>&1) || { echo "could not read the jobs of this run: $line"; exit 0; }
+          IFS=$'\t' read -r secs step <<< "$line" || true
+          case "$secs" in ''|*[!0-9]*) echo "could not find ${JOB_NAME} in the jobs of this run: $line"; exit 0 ;; esac
+          if [ "$secs" -ge $((LIMIT_MIN * 60 - 30)) ]; then
+            echo "**${JOB_NAME} timed out:** cancelled after ${secs} s of its ${LIMIT_MIN} min limit, in the step \"${step:-unknown}\"" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**${JOB_NAME} cancelled:** after ${secs} s, before its ${LIMIT_MIN} min limit - a newer commit's run in the same group or a person cancelled it (step \"${step:-unknown}\")" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
   validate-mobile:
     runs-on: ubuntu-latest
     # 396차(공용 규칙 20번·#451): 글꼴 기다림 10분 + 견줌 8분 + 앞 단계(설치·빌드)가 작업 끊기 안에 들게 20 → 25

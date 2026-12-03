@@ -2323,6 +2323,9 @@ export class Shell implements UiHooks {
               h('div', { class: 'recent-head' }, h('h3', { id: 'start-recent-title' }, '최근 문서'), this.recentClear),
               this.recentList,
               h('p', { class: 'recent-note' }, '최근 문서는 이 기기의 이 브라우저에만 저장하며 서버로 보내지 않습니다.'),
+              // 앱은 persist()를 부르지 않아(Firefox 권한 물음 — 2.2.4) 브라우저가 이 사이트 자료를 지울 수 있다: 지워지면 목록이 「아직 연 문서가 없습니다.」만이라
+              // 까닭을 몰랐다(443차 — WCAG 2.2.6, NC 321차와 같은 원문). 목록이 비어도 차도 보인다
+              h('p', { class: 'recent-note' }, '브라우저가 사이트 자료를 지우면 사라집니다(비공개 창을 닫을 때, Safari에서 7일 동안 열지 않을 때).'),
             ),
             h('div', { class: 'card' }, h('h3', {}, '처음이라면'), h('div', { style: 'margin-bottom:8px;color:var(--text-dim)' }, '예제 도면으로 기능을 둘러볼 수 있습니다.'), sample),
             h(

@@ -232,14 +232,18 @@ describe('main 배포 실패 경고(421차)', () => {
     return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '', args: existsSync(args) ? readFileSync(args, 'utf8') : '' };
   };
 
-  it('browser-check 작업에만 actions: read, 단계는 늘 돌고(if 없음) 실패해도 PR 검사를 막지 않는다', () => {
+  it('browser-check 작업(과 443차 시험 조각)에만 actions: read, 단계는 늘 돌고(if 없음) 실패해도 PR 검사를 막지 않는다', () => {
     const fails: string[] = [];
     if (at < 0) fails.push('browser-check에 「Note a failed main deploy」 단계 없음');
     const perm = job.slice(0, job.findIndex((l) => /^ {4}steps:\s*$/.test(l))).join('\n');
     if (!/^ {4}permissions:\s*\n {6}contents: read\s*\n {6}actions: read\s*$/m.test(perm)) fails.push('browser-check 작업 permissions가 contents: read·actions: read가 아님');
     const top = lines.slice(0, lines.findIndex((l) => /^jobs:\s*$/.test(l))).join('\n');
     if (/actions:\s*read/.test(top)) fails.push('워크플로 전체에 actions: read(그 작업만이어야)');
-    const others = lines.filter((l, i) => /^ {6}actions:\s*read\s*$/.test(l) && (i <= jobStart || (jobEnd >= 0 && i >= jobEnd)));
+    // 443차: 시험 조각(test)의 끊긴 자리 요약 단계(if: cancelled())도 이 실행의 작업 목록을 읽는다(actions: read — tests/app/expiry443이 단계를 견줌)
+    const testStart = lines.findIndex((l) => /^ {2}test:\s*$/.test(l));
+    const testEnd = lines.findIndex((l, i) => i > testStart && /^ {2}[\w-]+:\s*$/.test(l));
+    const inJob = (i: number, s: number, e: number) => s >= 0 && i > s && (e < 0 || i < e);
+    const others = lines.filter((l, i) => /^ {6}actions:\s*read\s*$/.test(l) && !inJob(i, jobStart, jobEnd) && !inJob(i, testStart, testEnd));
     if (others.length) fails.push(`다른 작업에도 actions: read ${others.length}`);
     if (!step.some((l) => /^ {8}continue-on-error: true\s*$/.test(l))) fails.push('continue-on-error: true 없음');
     if (step.some((l) => /^ {8}if:/.test(l))) fails.push('if 조건이 붙음(늘 돌아야)');
