@@ -319,9 +319,9 @@ export class MobileView {
     const layers = btn('layers', '도면층', '도면층 켜고 끄기', () => host.openPalette('layers'));
     // 이름은 짧게(영어 등에서도 한 줄에 들어가게), 자세한 뜻은 제목 풍선
     const dims = btn('dimlist', '치수', '치수 목록(표시 값과 실제 길이 비교)', () => host.openPalette('dims'));
-    // 더 보기: 점 좌표(ID), 문자 찾기, 빠진 참조 파일 고르기(외부 참조·이미지·PDF·SHX 글꼴)
-    // 이름 없이 아이콘만(좁은 화면에서 다른 단추 이름이 줄지 않게 — 접근 이름은 제목)
-    const more = btn('more', '', '더 보기: 좌표·찾기·참조 파일·보기 링크', () => {
+    // 더 보기: 점 좌표(ID), 문자 찾기, 빠진 참조 파일 고르기(외부 참조·이미지·PDF·SHX 글꼴), 보기 링크, 확대·축소·초점이동
+    // 이름 없이 아이콘만(좁은 화면에서 다른 단추 이름이 줄지 않게 — 접근 이름은 제목. 안의 항목을 일러 화면 낭독기 사용자가 확대·이동 길을 찾게 — 426차)
+    const more = btn('more', '', '더 보기: 좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동', () => {
       const r = more.getBoundingClientRect();
       // 톡으로 연 메뉴도 첫 항목에 초점, 닫으면 이 단추로(262차 — iOS Safari는 톡한 단추가 초점을 받지 않아 opener로 넘긴다)
       showMenu(r.left, r.bottom + 2, [
@@ -329,6 +329,11 @@ export class MobileView {
         { label: '문자 찾기', icon: 'find', run: () => host.openPalette('find') },
         { label: '참조 파일 고르기(외부 참조·SHX 글꼴)', icon: 'folder', run: () => void this.pickRefFiles() },
         { label: '보기 링크 복사', icon: 'link', run: () => void copyViewLink(app) },
+        // 두 손가락 벌리기·오므리기·한 손가락 끌기의 한 번 누름 길(426차 — WCAG 2.5.1): 리본·명령행이 숨은 보기 모드에는 「전체 보기」뿐이었다.
+        // 리본 뷰 탭과 같은 명령(투명 — 재는 중에도 재기를 끝내지 않는다), 초점이동은 기준점·둘째 점을 한 번씩 누른다(측정 띠가 묻는다)
+        { label: '확대', icon: 'zoomIn', run: () => void app.run('ZOOMIN') },
+        { label: '축소', icon: 'zoomOut', run: () => void app.run('ZOOMOUT') },
+        { label: '초점이동', icon: 'pan', run: () => void app.run('PAN') },
       ], { opener: more, onClose: () => more.setAttribute('aria-expanded', 'false') });
       // 연 뒤에 true(showMenu가 앞 메뉴를 닫으며 그 onClose를 먼저 부른다)
       more.setAttribute('aria-expanded', 'true');

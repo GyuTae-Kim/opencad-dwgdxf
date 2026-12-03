@@ -2587,7 +2587,7 @@
   "대화상자를 잠시 닫고 도면에서 객체를 고르면 그 도면층을 넣습니다": "Close the dialog box for a moment and select an object in the drawing to insert that layer.",
   "대화식": "Interactive",
   "대화식(I)": "Interactive (I)",
-  "더 보기: 좌표·찾기·참조 파일·보기 링크": "More: coordinates, find, reference files and view link",
+  "더 보기: 좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동": "More: coordinates, find, reference files, view link, zoom in, zoom out and pan",
   "덮어쓰기": "Overwrite",
   "덮어쓰기(O)": "Overwrite (O)",
   "데시미터": "Decimeter",

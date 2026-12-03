@@ -315,6 +315,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bg"
           # 417차: 0.x 판이라 새 판이 명령·플래그(-s=·open·run-code·upload·--config)를 바꾸면 모든 PR의 이 확인이 막힌다 — 416차 실행(#472)이 받은 판으로 고정(lighthouse 13.5.0과 같은 꼴)
           nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli@0.1.25; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+      # 426차(꾸러미 취약점·낡음 감사 — NC 304차 꼴): 앱 번들에 드는 꾸러미(dependencies — pdf.js·earcut·opentype.js)에 높음 이상 알려진 취약점이 생기면
+      # PR 검사에 경고 한 줄·작업 요약 한 줄만 남긴다 — 판 올리기는 사람이 정하고(lock을 바꾸지 않는다), 이 검사를 실패로 만들지 않는다(continue-on-error,
+      # 읽기 실패도 0으로 끝). 개발 도구(devDependencies — jsdom의 ws 등)는 앱 번들 밖이라 뺀다. 로컬 0.43초 — 임계 경로 밖 작업(가장 늦은 작업은 시험 조각)
+      - name: Note known vulnerabilities in app dependencies
+        continue-on-error: true
+        run: |
+          rc=0
+          out=$(npm audit --omit=dev --audit-level=high 2>&1) || rc=$?
+          printf '%s\n' "$out" | tail -n 3
+          [ "$rc" = 0 ] && exit 0
+          sum=$(printf '%s\n' "$out" | grep -m 1 -E '^[0-9]+ .*vulnerabilit' || true)
+          if [ -z "$sum" ]; then echo "could not read npm audit (exit $rc)"; exit 0; fi
+          echo "::warning title=Known vulnerabilities in app dependencies::npm audit --omit=dev: ${sum} - the app bundle ships these packages; upgrading them is a decision for a person"
+          echo "**Known vulnerabilities in app dependencies:** npm audit --omit=dev: ${sum}" >> "$GITHUB_STEP_SUMMARY"
       - run: npx vite build
       - name: Wait for browser check tools (Korean glyphs, playwright-cli)
         # 396차(공용 규칙 20번): 캐시 없는 첫 실행은 apt 길 — #451 validate-mobile이 326초로 5분에 끊겼다(같은 실행 이쪽은 22초). 같은 까닭으로 10분
