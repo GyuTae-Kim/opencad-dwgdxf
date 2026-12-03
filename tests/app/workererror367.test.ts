@@ -201,8 +201,9 @@ describe('나) 메인 쪽(가짜 Worker)', () => {
       },
     );
     const c = new EngineClient('fonts/');
-    const e = (await c.open('a.dxf', new ArrayBuffer(4)).catch((x: unknown) => x)) as DOMException;
-    expect(e.name).toBe('SecurityError');
+    const e = (await c.open('a.dxf', new ArrayBuffer(4)).catch((x: unknown) => x)) as EngineError;
+    // 414차: 브라우저 원문(SecurityError) 대신 스크립트를 받지 못한 때와 같은 있는 글(openerror.ts worker_load)
+    expect([e instanceof EngineError, e.code, e.message]).toEqual([true, 'worker_load', '도면 처리 모듈을 불러오지 못했습니다.']);
     expect(pendingOf(c).size).toBe(0);
     fail = false;
     void c.open('b.dxf', new ArrayBuffer(4)).catch(() => {});

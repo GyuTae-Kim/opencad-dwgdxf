@@ -118,7 +118,8 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
     }
     language = next;
     control.setLanguage(language);
-    history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+    // 다른 웹페이지에 넣은 sandbox 틀(출처 null)은 주소의 경로를 바꾸지 못한다(414차 — Chrome SecurityError로 언어 바꾸기가 반쯤 멈췄다): 주소만 그대로, 화면은 바꾼다
+    try { history.replaceState(history.state,'',url.pathname+url.search+url.hash); } catch { /* 주소만 못 바꿈 */ }
     metadata(); update(presentationRoot);
     mountSelector();
     root.dispatchEvent(new CustomEvent('languagechange',{detail:language}));

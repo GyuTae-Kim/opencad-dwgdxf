@@ -26,10 +26,11 @@ export const EMBED_ACCEPT = ['.dwg', '.dxf'];
 
 /**
  * 다른 웹페이지에 넣은(iframe) 앱이면 부모 페이지가 넘긴 도면을 열고 true. 열기를 마치면(못 읽은 파일은 앱 화면이 알린다) 부모에게 알린다.
- * 파일 열기·끌어다 놓기와 같은 길(shell.openFiles)로 열므로 최근 문서에도 남는다 — 저장소는 브라우저가 넣은 사이트 몫으로 따로 나눈다
+ * 파일 열기·끌어다 놓기와 같은 길(shell.openFiles)로 열므로 최근 문서에도 남는다 — 저장소는 브라우저가 넣은 사이트 몫으로 따로 나눈다.
+ * 크기로 거절하지 않는다(414차 — 2026-11-02 사용자 지시: 공용 도구 기본 상한 1 GiB가 넘는 도면을 앱 화면에 아무 글 없이 거절했다; 아주 큰 파일은 openFiles가 미리 알린다)
  */
 export function acceptEmbeddedDrawings(shell: Pick<Shell, 'openFiles'>, w?: EmbedWindow): boolean {
-  return acceptEmbeddedFiles((files) => shell.openFiles(files), { accept: EMBED_ACCEPT }, w);
+  return acceptEmbeddedFiles((files) => shell.openFiles(files), { accept: EMBED_ACCEPT, maxBytes: Infinity }, w);
 }
 
 /** 새 판으로 바꾸기: 저장하지 않은 도면이 있으면 묻고, 바꾸기 전에 이 브라우저에 자동 저장해 둔다(다시 읽은 뒤 도면 복구 관리자로 되살린다) */
@@ -116,7 +117,13 @@ export function installPwa(app: App, shell: Shell, reload: () => void = () => lo
     (url) => void handleLaunchQuery(shell, url),
   );
   acceptEmbeddedDrawings(shell);
-  if (import.meta.env.DEV || !canUseServiceWorker(location, navigator)) return;
+  // navigator.serviceWorker는 읽기만 해도 던질 수 있다(414차 — 다른 웹페이지에 넣은 틀의 sandbox에 allow-same-origin이 없으면 Chrome SecurityError, 사이트 자료를
+  // 막은 Firefox도): 전에는 편집기 시작이 여기서 끊겨 시작 주소 인자(?recent=·?open=)·첫 화면 단추 잇기가 빠졌다 — 못 쓰는 곳과 같게 파일 열기 연결만
+  try {
+    if (import.meta.env.DEV || !canUseServiceWorker(location, navigator)) return;
+  } catch {
+    return;
+  }
   whenIdle(() => {
     const sw = navigator.serviceWorker;
     // 홈 화면 앱은 오래 열려 있다: 앱으로 돌아올 때(whenVisible) 새 판이 있는지 본다
