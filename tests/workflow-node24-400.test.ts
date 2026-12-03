@@ -579,3 +579,73 @@ describe('browser-check Chrome 데우기(424차)', () => {
     expect(fails).toEqual([]);
   });
 });
+
+/**
+ * 앱 번들 꾸러미 취약점 알림(426차 — NC 304차 꼴): 꾸러미 취약점·낡음 감사에서 알려진 취약점은 개발 도구(jsdom 22의 ws — high)뿐이고 앱 번들(dependencies)은 0이었다.
+ * PR 휴대폰 검사의 browser-check(임계 경로 밖)가 `npm audit --omit=dev --audit-level=high`로 앱 번들만 보고, 높음 이상이 있으면 경고(::warning) 한 줄·작업 요약 한 줄을
+ * 남긴다 — PR 검사를 실패로 만들지 않고(continue-on-error·읽기 실패도 0) lock을 바꾸지 않는다(audit fix·update 없음 — 판 올리기는 사람이 정함).
+ * 단계 셸은 가짜 npm으로 돌린다 — 작업 요약 파일은 시험이 만든 임시 폴더 안(공용 규칙 26번)
+ */
+describe('앱 번들 꾸러미 취약점 알림(426차)', () => {
+  const lines = readFileSync(join(process.cwd(), '.github/workflows/mobile-validation.yml'), 'utf8').split('\n');
+  const jobStart = lines.findIndex((l) => /^ {2}browser-check:\s*$/.test(l));
+  const jobEnd = lines.findIndex((l, i) => i > jobStart && /^ {2}[\w-]+:\s*$/.test(l));
+  const job = lines.slice(jobStart + 1, jobEnd < 0 ? undefined : jobEnd);
+  const at = job.findIndex((l) => /^ {6}- name: Note known vulnerabilities in app dependencies\s*$/.test(l));
+  const stepEnd = job.findIndex((l, i) => i > at && /^ {6}- /.test(l));
+  const step = at < 0 ? [] : job.slice(at, stepEnd < 0 ? undefined : stepEnd);
+  const runAt = step.findIndex((l) => /^ {8}run: \|\s*$/.test(l));
+  const script = step
+    .slice(runAt + 1)
+    .filter((l) => l.startsWith('          ') || !l.trim())
+    .map((l) => l.slice(10))
+    .join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'audit-note-426-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // 가짜 npm: 받은 인자를 적고 정해 둔 출력·종료 값
+  writeFileSync(join(dir, 'npm'), '#!/bin/sh\nprintf \'%s \' "$@" >> "$FAKE_NPM_ARGS"\nprintf \'%s\\n\' "$FAKE_NPM_OUT"\nexit "${FAKE_NPM_RC:-0}"\n', { mode: 0o755 });
+  let seq = 0;
+  const run = (out: string, rc = 0) => {
+    const summary = join(dir, `summary-${++seq}.md`);
+    const args = join(dir, `args-${seq}.txt`);
+    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: { PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_STEP_SUMMARY: summary, FAKE_NPM_OUT: out, FAKE_NPM_RC: String(rc), FAKE_NPM_ARGS: args },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '', args: existsSync(args) ? readFileSync(args, 'utf8') : '' };
+  };
+
+  it('browser-check에 늘 도는 알림 단계(continue-on-error·if 없음)가 npm ci 뒤·빌드 앞에 있고 앱 번들만 높음 이상으로 본다 — lock을 바꾸는 audit fix·update는 워크플로에 없다', () => {
+    const fails: string[] = [];
+    if (at < 0) fails.push('browser-check에 「Note known vulnerabilities in app dependencies」 단계 없음');
+    const ci = job.findIndex((l) => /^ {6}- run: npm ci\s*$/.test(l));
+    const build = job.findIndex((l) => /^ {6}- run: npx vite build\s*$/.test(l));
+    if (!(ci >= 0 && ci < at && at < build)) fails.push(`알림 단계 자리 ${at}(npm ci ${ci} 뒤·빌드 ${build} 앞이어야)`);
+    if (!step.some((l) => /^ {8}continue-on-error: true\s*$/.test(l))) fails.push('continue-on-error: true 없음');
+    if (step.some((l) => /^ {8}if:/.test(l))) fails.push('if 조건이 붙음(늘 돌아야)');
+    for (const need of ['npm audit --omit=dev --audit-level=high', '::warning title=Known vulnerabilities in app dependencies::', '>> "$GITHUB_STEP_SUMMARY"'])
+      if (!script.includes(need)) fails.push(`단계 셸에 「${need}」 없음`);
+    for (const f of readdirSync(join(process.cwd(), '.github/workflows')).filter((n) => /\.ya?ml$/.test(n)))
+      if (/npm audit fix|npm update/.test(readFileSync(join(process.cwd(), '.github/workflows', f), 'utf8'))) fails.push(`${f}에 lock을 바꾸는 npm audit fix·npm update`);
+    expect(fails).toEqual([]);
+  });
+
+  it('가짜 npm으로 단계 셸을 돌린다: 취약점 0이면 조용히, 높음 이상이면 경고·요약(끝 값 0), npm audit을 읽지 못하면 까닭 한 줄만(끝 값 0)', () => {
+    const fails: string[] = [];
+    const clean = run('found 0 vulnerabilities');
+    if (clean.status !== 0 || clean.out.includes('::warning') || clean.summary) fails.push(`취약점 0: 끝 값 ${clean.status}·경고 ${clean.out.includes('::warning')}·요약 「${clean.summary}」`);
+    if (clean.args.trim() !== 'audit --omit=dev --audit-level=high') fails.push(`npm 인자: ${clean.args}`);
+    const report = ['# npm audit report', '', 'pdfjs-dist  <=6.3.289', 'Severity: high', 'An advisory - https://github.com/advisories/GHSA-0000-0000-0000', '', '1 high severity vulnerability', '', 'To address all issues, run:', '  npm audit fix'].join('\n');
+    const high = run(report, 1);
+    if (high.status !== 0) fails.push(`높음 하나: 끝 값 ${high.status} — ${high.out}`);
+    if (!high.out.includes('::warning title=Known vulnerabilities in app dependencies::npm audit --omit=dev: 1 high severity vulnerability')) fails.push(`높음 하나: 경고 줄 없음 — ${high.out}`);
+    if (!high.summary.includes('**Known vulnerabilities in app dependencies:** npm audit --omit=dev: 1 high severity vulnerability')) fails.push(`높음 하나: 작업 요약 줄 없음 — ${high.summary}`);
+    const many = run(['# npm audit report', '', '3 vulnerabilities (1 moderate, 2 critical)'].join('\n'), 1);
+    if (many.status !== 0 || !many.out.includes('npm audit --omit=dev: 3 vulnerabilities (1 moderate, 2 critical)')) fails.push(`여럿: 끝 값 ${many.status} — ${many.out}`);
+    const broken = run('npm error audit endpoint returned an error', 1);
+    if (broken.status !== 0 || broken.out.includes('::warning') || broken.summary) fails.push(`읽기 실패: 끝 값 ${broken.status}·경고 ${broken.out.includes('::warning')}·요약 「${broken.summary}」`);
+    if (!broken.out.includes('could not read npm audit (exit 1)')) fails.push(`읽기 실패: 까닭 줄 없음 — ${broken.out}`);
+    expect(fails).toEqual([]);
+  });
+});
