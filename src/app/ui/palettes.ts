@@ -8,7 +8,7 @@ import { colorText, dimDisplayText, dimTypeName, entityLength, entityProperties,
 import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
 import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
-import { pickColor } from './colorpick';
+import { byTip, markBy, pickColor } from './colorpick';
 import { closeOnBack, h, showMenu, tabKeyTarget } from './dom';
 import { icon } from './icons';
 import { NARROW_WIDTH, sheetFraction } from './layout';
@@ -595,7 +595,10 @@ export class Palette {
         const el = h('select', { 'data-field': id, 'aria-label': aria }, ...(varies ? [h('option', { value: '' }, '*여러 개*')] : []), ...opts.map((o) => h('option', { value: o.value, translate: o.value === o.label ? 'no' : undefined }, o.label)));
         const match = opts.find((o) => o.value.toUpperCase() === sv.toUpperCase());
         el.value = varies ? '' : (match?.value ?? sv);
+        // 고른 값이 ByLayer·ByBlock이면 그 풀이를 칸 설명(title)으로(438차 — WCAG 3.1.4)
+        markBy(el, el.selectedOptions[0]?.textContent);
         el.addEventListener('change', () => {
+          markBy(el, el.selectedOptions[0]?.textContent);
           if (el.value !== '') commit(el.value);
         });
         ctl = el;
@@ -615,7 +618,7 @@ export class Palette {
         const rgb = c ? (c.rgb !== undefined && c.aci !== 0 && c.aci !== 256 ? c.rgb : c.aci > 0 && c.aci < 256 ? aciToRgb(c.aci, true) : null) : null;
         const el = h(
           'button',
-          { class: 'prop-color', 'data-field': id, 'aria-label': aria },
+          { class: 'prop-color', 'data-field': id, 'aria-label': aria, title: varies || !c ? undefined : byTip(colorText(c)) },
           h('span', { class: 'swatch', style: rgb === null ? 'background:transparent' : `background:${rgbToCss(rgb)}` }),
           varies ? '*여러 개*' : c ? colorText(c) : '',
         );

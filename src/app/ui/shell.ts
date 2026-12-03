@@ -18,7 +18,7 @@ import { addShxFonts, readShx } from '../shxfonts';
 import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
-import { pickColor } from './colorpick';
+import { markBy, pickColor } from './colorpick';
 import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea, undoToast } from './dom';
 import { applyUpdate } from '../pwa-app';
 import { icon } from './icons';
@@ -1695,6 +1695,8 @@ export class Shell implements UiHooks {
       }
       const m = opts.find((o) => o.value.toUpperCase() === (value ?? '').toUpperCase());
       sel.value = varies ? '' : (m?.value ?? '');
+      // ByLayer·ByBlock이면 그 풀이를 칸 설명으로(438차 — WCAG 3.1.4; title은 칸 이름이라 aria-description)
+      markBy(sel, sel.selectedOptions[0]?.textContent, 'aria-description');
     };
     for (const el of [c.layer, c.layerState, c.color, c.linetype, c.lineweight]) if (el) el.disabled = !st;
     if (c.layerState) {
