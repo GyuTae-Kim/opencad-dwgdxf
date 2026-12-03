@@ -2130,8 +2130,8 @@ export class Shell implements UiHooks {
     this.coords.textContent = text;
   }
 
-  refreshPalette(): void {
-    this.palette?.refresh();
+  refreshPalette(selection = false): void {
+    this.palette?.refresh(selection);
     this.mobile?.refresh();
   }
 

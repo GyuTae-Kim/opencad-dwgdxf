@@ -20,6 +20,7 @@ import { isTextEditable } from '../textedit/entity';
 import { findPanel, newFindState, tableCellGroup } from '../textedit/palette';
 import { cellSelectionGroup } from '../tablecell-palette';
 import { tableCellSelection } from '../tablecell';
+import { sameSelection } from '../docstate';
 import { ft } from '../filetext';
 import { uiText } from '../i18n-text';
 
@@ -81,10 +82,15 @@ function focusKey(el: HTMLElement): string {
   return `${el.tagName}:${el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''}`;
 }
 
-/** 특성 칸을 그린 대상(257차): 문서와 targetKey(탭·보기 모드·공간·고른 객체·고른 표 셀) */
+/** 특성 칸을 그린 대상(257차): 문서와 targetKey(탭·보기 모드·공간·고른 표 셀), 그때 고른 객체 */
 interface DrawnFor {
   st: App['active'];
   key: string;
+  /**
+   * 그때 고른 객체 핸들(차례는 고른 차례 그대로 — 견줄 때 집합으로, sameSelection). 411차: 전에는 정렬한 핸들 글을 key에 넣어
+   * 탭과 상관없이 다시 그릴 때마다 고른 것을 모두 정렬했다(n log n — 견주는 일은 특성 칸에 초점이 있을 때뿐)
+   */
+  sel: string[];
 }
 
 /** 다시 그리기 전 초점 자리(256차) */
@@ -289,8 +295,13 @@ export class Palette {
     if (now && this.el.contains(now)) now.blur();
   }
 
-  refresh(): void {
+  /**
+   * selection: 고른 것이 바뀌어 부름(app.setSelection) — 고른 것에 기대지 않는 탭(도면층·치수 — 행·단추·메뉴 항목의 막힘은 메뉴를 열 때 고른 것을 읽는다)은
+   * 그대로 둔다(411차: 전에는 도면층 탭이 열린 채 누르거나 창으로 고를 때마다 도면층 행을 통째 다시 그려 도면층 5천에 수 초 — 같은 결과)
+   */
+  refresh(selection = false): void {
     if (this.el.hidden) return;
+    if (selection && (this.tab === 'layers' || this.tab === 'dims')) return;
     // 탭 줄과 몸을 통째로 새로 만든다 — 그 안에 있던 초점은 다시 그린 뒤 같은 뜻의 요소로 돌려준다(256차, restoreFocus)
     const mark = this.focusMark();
     this.tabs.innerHTML = '';
@@ -348,18 +359,18 @@ export class Palette {
   }
 
   /**
-   * 특성 칸이 가리키는 대상(257차): 탭·보기 모드·공간·고른 객체 집합·고른 표 셀 — 문서까지 같으면 다시 그려도 칸의 뜻이 같다.
+   * 특성 칸이 가리키는 대상(257차): 탭·보기 모드·공간·고른 표 셀 — 문서와 고른 객체 집합(DrawnFor.sel)까지 같으면 다시 그려도 칸의 뜻이 같다.
    * refresh는 고른 것이 바뀐 뒤에 불리므로 다시 그리기 직전이 아니라 지난번에 그릴 때(noteDrawn) 잰 것과 견준다
    */
   private targetKey(): string {
     const st = this.app.active;
     const c = tableCellSelection(this.app)?.current();
-    return JSON.stringify([this.tab, this.app.viewOnly, st?.space ?? null, st ? [...st.selection].sort() : [], c ? [c.handle, c.r0, c.c0, c.r1, c.c1] : null]);
+    return JSON.stringify([this.tab, this.app.viewOnly, st?.space ?? null, c ? [c.handle, c.r0, c.c0, c.r1, c.c1] : null]);
   }
 
   /** 그린 대상과 특성 칸(data-field 글 칸)마다 그린 값(도면 값)을 둔다(257차) */
   private noteDrawn(): void {
-    this.drawnFor = { st: this.app.active, key: this.targetKey() };
+    this.drawnFor = { st: this.app.active, key: this.targetKey(), sel: [...(this.app.active?.selection ?? [])] };
     for (const el of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-field], textarea[data-field]')) this.drawn.set(el, el.value);
   }
 
@@ -416,7 +427,7 @@ export class Palette {
       const typed = same.tagName === 'INPUT' || same.tagName === 'TEXTAREA' ? m.text : null;
       const was = m.drawnFor;
       const drew = this.drawnFor;
-      const keep = typed !== null && !!was && !!drew && was.st === drew.st && was.key === drew.key && (m.dirty ? !t.readOnly : typed === t.value);
+      const keep = typed !== null && !!was && !!drew && was.st === drew.st && was.key === drew.key && sameSelection(was.sel, drew.sel) && (m.dirty ? !t.readOnly : typed === t.value);
       if (keep && typed !== null && t.value !== typed) {
         t.value = typed;
         this.commitOnBlur(t);

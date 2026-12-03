@@ -8,6 +8,7 @@ import type { EditOp } from '../edit/session';
 import { dropLayerFromFiltersOps } from '../edit/layerfilter/store';
 import { hintOnce, modifyOp } from '../edit/session';
 import type { App } from './app';
+import type { DocState } from './docstate';
 import { ft } from './filetext';
 
 export type LayerPatch = Partial<Pick<Layer, 'off' | 'frozen' | 'locked' | 'color' | 'linetype' | 'lineweight' | 'plot' | 'transparency' | 'description'>>;
@@ -101,17 +102,26 @@ export function createLayer(app: App, name: string, props: LayerPatch = {}): Lay
   return layer;
 }
 
-/** 도면층을 쓰는 객체 수(블록 정의 안 포함) */
-export function layerUsage(app: App): Map<string, number> {
-  const used = new Map<string, number>();
+/** 도면마다 마지막으로 센 도면층 쓰임과 그때의 편집 세대 */
+const usageOf = new WeakMap<DocState, { gen: number; used: ReadonlyMap<string, number> }>();
+
+/**
+ * 도면층을 쓰는 객체 수(블록 정의 안 포함). 편집 세대(st.gen — 명령·명령 취소·다시 하기마다 1)가 같으면 지난 셈을 다시 쓴다(411차 — 도면층 팔레트는
+ * 거르기 칸 글자·행 누름마다 다시 그려 그때마다 모든 블록의 객체를 훑었다: 객체 10만에 약 8 ms씩 같은 셈). 돌려준 표는 읽기만 한다
+ */
+export function layerUsage(app: App): ReadonlyMap<string, number> {
   const st = app.active;
-  if (!st) return used;
+  if (!st) return new Map();
+  const had = usageOf.get(st);
+  if (had && had.gen === st.gen) return had.used;
+  const used = new Map<string, number>();
   for (const b of st.doc.blocks.values()) {
     for (const e of b.entities) {
       const k = tableKey(e.layer);
       used.set(k, (used.get(k) ?? 0) + 1);
     }
   }
+  usageOf.set(st, { gen: st.gen, used });
   return used;
 }
 
