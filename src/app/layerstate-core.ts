@@ -16,6 +16,7 @@ import { readDrawingFile } from './drawingfiles';
 import { pickFiles } from './drawingfiles';
 import { download } from './export';
 import { loadPref, savePref } from './util2-ui';
+import { prefFields } from './prefstore';
 import { ft } from './filetext';
 
 export type Print = (text: string, cls?: 'err' | 'res') => void;
@@ -35,8 +36,9 @@ export interface LayerStateOptions {
   hideXref: boolean;
 }
 
+/** 칸마다 꼴(410차 — 저장된 값 읽기 견딤: 전에는 글 'false'·수 1이 그대로 들어 도면층 상태를 되살릴 때 참으로 쓰였다) */
 export function layerStateOptions(): LayerStateOptions {
-  return { offMissing: false, asOverrides: false, hideXref: false, ...loadPref<Partial<LayerStateOptions>>(PREF, {}) };
+  return prefFields(loadPref<unknown>(PREF, {}), { offMissing: false, asOverrides: false, hideXref: false });
 }
 
 export function setLayerStateOptions(p: Partial<LayerStateOptions>): void {

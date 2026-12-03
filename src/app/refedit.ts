@@ -31,7 +31,7 @@ import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from 
 import { rememberFile } from './sessionfiles';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
-import { prefGet, prefMerge, prefSet } from './prefstore';
+import { prefGet, prefMerge, prefNumber, prefSet } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
 
@@ -60,9 +60,9 @@ function storeSettings(before: { settings: RefEditSettings; mode: 'auto' | 'prom
 
 /** XFADECTL(0–90, 기본 50): 참조 편집 중 작업 세트에 없는 객체를 흐리게 하는 정도(%) */
 export function xfadectl(): number {
-  const raw = prefGet(FADE_KEY);
-  const v = Number(raw);
-  return raw !== null && Number.isInteger(v) && v >= 0 && v <= 90 ? v : 50;
+  // 빈 글은 기본값(410차 — 저장된 값 읽기 견딤: 전에는 손으로 비운 값이 0으로 읽혀 흐림이 꺼졌다)
+  const v = prefNumber(prefGet(FADE_KEY));
+  return Number.isInteger(v) && v >= 0 && v <= 90 ? v : 50;
 }
 
 function setXfadectl(v: number): void {

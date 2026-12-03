@@ -56,8 +56,11 @@ export async function loadFonts(): Promise<{ name: string; data: Uint8Array }[]>
       req.onsuccess = () => {
         const c = req.result;
         if (!c) return resolve(out);
-        const v = c.value as Uint8Array | ArrayBuffer;
-        out.push({ name: String(c.key), data: v instanceof Uint8Array ? v : new Uint8Array(v) });
+        // 바이트가 아닌 값(옛 판·다른 앱·손으로 고친 기록)은 건너뛴다 — 지우지 않는다(410차: 전에는 new Uint8Array(값)이 음수·아주 큰 수에서 이 처리 안에서
+        // 던져 잡히지 않고 이 약속이 끝나지 않았으며, 글·객체는 빈 글꼴이 되었다)
+        const v: unknown = c.value;
+        const data = ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : Object.prototype.toString.call(v) === '[object ArrayBuffer]' ? new Uint8Array(v as ArrayBuffer) : null;
+        if (data) out.push({ name: String(c.key), data });
         c.continue();
       };
       req.onerror = () => resolve(out);

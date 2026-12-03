@@ -14,7 +14,8 @@ function stored(): Map<string, CtbTable> {
   const out = new Map<string, CtbTable>();
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) for (const t of JSON.parse(raw) as CtbTable[]) if (t?.name && Array.isArray(t.pens)) out.set(t.name.toLowerCase(), t);
+    // 항목마다(410차 — 저장된 값 읽기 견딤: 전에는 이름이 글이 아닌 항목에서 던져 그 뒤 표를 못 읽었고, 다음 표 넣기(persist)가 그 표들을 지웠다)
+    if (raw) for (const t of JSON.parse(raw) as CtbTable[]) if (typeof t?.name === 'string' && t.name && Array.isArray(t.pens)) out.set(t.name.toLowerCase(), t);
   } catch {
     /* 보관소를 못 쓰면 이번 세션만 */
   }

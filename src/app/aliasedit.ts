@@ -6,7 +6,7 @@
 import type { App } from './app';
 import { h } from './ui/dom';
 import { btn, ensureMgrStyle, fail, pickList, prefGet, prefSet, resultDialog, row, textIn } from './mgr-ui';
-import { NOT_KEPT, mergeChanged } from './prefstore';
+import { NOT_KEPT, mergeChanged, prefFields } from './prefstore';
 
 export const ALIAS_KEY = 'opencad.aliases.v1';
 
@@ -22,10 +22,11 @@ const builtins = new WeakMap<object, Map<string, string>>();
 
 export function loadAliasStore(): AliasStore {
   try {
-    const v = JSON.parse(prefGet(ALIAS_KEY) ?? 'null') as Partial<AliasStore> | null;
+    // 칸마다 꼴을 본다(410차 — 저장된 값 읽기 견딤: 전에는 removed가 목록이 아니면 던져 set 별칭까지 모두 잃었고, set이 글이면 글자마다 별칭이 생겼다)
+    const v = prefFields(JSON.parse(prefGet(ALIAS_KEY) ?? 'null'), { set: {} as Record<string, unknown>, removed: [] as unknown[] });
     const set: Record<string, string> = {};
-    for (const [a, c] of Object.entries(v?.set ?? {})) if (typeof c === 'string' && validAlias(a)) set[a.toUpperCase()] = c.toUpperCase();
-    const removed = (v?.removed ?? []).filter((a): a is string => typeof a === 'string' && validAlias(a)).map((a) => a.toUpperCase());
+    for (const [a, c] of Object.entries(v.set)) if (typeof c === 'string' && validAlias(a)) set[a.toUpperCase()] = c.toUpperCase();
+    const removed = v.removed.filter((a): a is string => typeof a === 'string' && validAlias(a)).map((a) => a.toUpperCase());
     return { set, removed };
   } catch {
     return { set: {}, removed: [] };

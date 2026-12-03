@@ -22,6 +22,7 @@ import { addHook } from './hooks';
 import { getSysVar, setSysVar } from './lisp-host';
 import { h } from './ui/dom';
 import { btn, checkIn, ensureMgrStyle, pickList, prefGet, prefSet, resultDialog, textIn } from './mgr-ui';
+import { prefNumber } from './prefstore';
 import { POLARANG_MAX, POLARANG_MIN, formatPolarAddAng, parseAngleText, parsePolarAddAng } from './polar';
 import { ft } from './filetext';
 
@@ -109,13 +110,15 @@ const browserVar = (n: string) => BROWSER_VARS.find((v) => v.name === n);
 const browserTextVar = (n: string) => BROWSER_TEXT_VARS.find((v) => v.name === n);
 const listeners = new Set<(name: string, value: number | string) => void>();
 
-/** 이 브라우저 변수 값(없는 이름이나 글 변수면 NaN) */
+/**
+ * 이 브라우저 변수 값(없는 이름이나 글 변수면 NaN). 저장한 값은 쓰기(setBrowserSysvar)와 같은 검사로 읽는다 — 빈 글·정수 변수의 소수·띄엄띄엄 값 밖은
+ * 기본값(410차 — 저장된 값 읽기 견딤: 전에는 손으로 비운 값이 0으로 읽혀 AUTOSNAP·PICKFIRST를 껐고 GRIPSIZE 4.5·COORDS 1.5가 그대로 들었다)
+ */
 export function browserSysvar(name: string): number {
   const v = browserVar(name.toUpperCase());
   if (!v) return NaN;
-  const raw = prefGet(PREFIX + v.name);
-  const n = raw === null ? NaN : Number(raw);
-  return Number.isFinite(n) && n >= v.min && n <= v.max ? n : v.def;
+  const n = prefNumber(prefGet(PREFIX + v.name));
+  return Number.isFinite(n) && n >= v.min && n <= v.max && (v.angle || (Number.isInteger(n) && (!v.values || v.values.includes(n)))) ? n : v.def;
 }
 
 /** 글 값인 이 브라우저 변수(POLARADDANG). 없는 이름이면 null, 저장한 글이 맞지 않으면 초기값 */

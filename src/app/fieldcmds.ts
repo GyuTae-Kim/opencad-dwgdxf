@@ -67,8 +67,10 @@ const EVENT_BIT: Record<FieldEvent, number> = { open: 1, save: 2, plot: 4, etran
 export function fieldEval(): number {
   if (evalBits === null) {
     try {
-      const v = Number(localStorage.getItem(EVAL_KEY));
-      evalBits = localStorage.getItem(EVAL_KEY) !== null && Number.isInteger(v) && v >= 0 && v <= 31 ? v : 31;
+      // 빈 글은 기본값(410차 — 저장된 값 읽기 견딤: 전에는 손으로 비운 값이 0으로 읽혀 필드를 고치지 않았다)
+      const raw = localStorage.getItem(EVAL_KEY);
+      const v = Number(raw);
+      evalBits = raw !== null && raw.trim() !== '' && Number.isInteger(v) && v >= 0 && v <= 31 ? v : 31;
     } catch {
       evalBits = 31;
     }

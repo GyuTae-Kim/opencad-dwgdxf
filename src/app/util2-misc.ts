@@ -15,6 +15,7 @@ import type { SnapKind } from './view';
 import { h } from './ui/dom';
 import { askKeyword, askText, button, feedPrompt, isNested, listBox, loadPref, modal, padWide, savePref, select, takeErased, textInput, rememberErased, type ErasedItem } from './util2-ui';
 import { ft } from './filetext';
+import { prefFields } from './prefstore';
 import { guardedTranslate } from './fileguard';
 import { currentLanguage, translate } from '../../site/i18n-core.mjs';
 import { uiText } from './i18n-text';
@@ -446,7 +447,12 @@ export function registerUtil2MiscCommands(app: App): void {
     },
   });
 
-  const qcState = () => loadPref<{ history: { expr: string; result: string }[]; vars: Record<string, number> }>(QC_KEY, { history: [], vars: {} });
+  // 칸마다·항목마다(410차 — 저장된 값 읽기 견딤: 전에는 기록이 목록이 아니거나 null 항목이 있으면 계산기를 열 때 던졌다; 수·점이 아닌 변수는 계산에 넣지 않는다)
+  const calcValue = (v: unknown) => (typeof v === 'number' ? Number.isFinite(v) : !!v && typeof v === 'object' && ['x', 'y', 'z'].every((k) => Number.isFinite((v as Record<string, unknown>)[k])));
+  const qcState = () => {
+    const s = prefFields(loadPref<unknown>(QC_KEY, {}), { history: [] as { expr: string; result: string }[], vars: {} as Record<string, CalcValue> });
+    return { history: s.history.filter((x) => typeof x?.expr === 'string' && typeof x.result === 'string'), vars: Object.fromEntries(Object.entries(s.vars).filter(([, v]) => calcValue(v))) };
+  };
   const qcVars = () => new Map<string, CalcValue>(Object.entries(qcState().vars ?? {}).map(([k, v]) => [k, v]));
   const pushHistory = (expr: string, v: CalcValue) => {
     const s = qcState();
