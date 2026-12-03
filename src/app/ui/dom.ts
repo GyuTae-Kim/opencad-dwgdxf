@@ -484,6 +484,29 @@ function placeMenu(m: HTMLElement, x: number, y: number): void {
  */
 export const printing = (): boolean => typeof matchMedia === 'function' && matchMedia('print').matches;
 
+/**
+ * 홈 화면에 더하거나 설치한 앱 창인가(421차 — display-mode: standalone, iOS 홈 화면은 navigator.standalone): 주소 막대·뒤로·새로 고침 단추·탭이 없다
+ */
+export function inAppWindow(): boolean {
+  try {
+    return (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) || (navigator as { standalone?: boolean }).standalone === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 앱 창 밖으로 가는 링크(포트폴리오·OpenCAD 도구 목록·안내 — target이 없는 것)를 설치 앱 창에서는 새 창으로 연다(421차): 같은 창에서 넘어가면
+ * 연 도면을 말없이 버리고(고친 도면은 떠나기 경고만 — 387차) iOS 홈 화면 앱은 뒤로 단추가 없어 돌아올 길이 없었다. 보통 탭은 그대로(같은 탭에서 넘어감)
+ */
+export function linksOutOfAppWindow(root: ParentNode): void {
+  if (!inAppWindow()) return;
+  for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href]:not([target])')) {
+    a.target = '_blank';
+    a.rel = 'noopener';
+  }
+}
+
 let menuFitWatched = false;
 /**
  * 열린 메뉴를 크기가 바뀐 보이는 영역 안으로 다시 둔다(375차 — 화면 크기 바뀜 견딤: 전에는 연 때의 자리에 남아, 넓은 창 오른쪽 아래에 연 메뉴가

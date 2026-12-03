@@ -237,11 +237,19 @@ async function receiveShare(req) {
   };
   try {
     const form = await req.formData();
-    const file = form.getAll('file').find((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function');
-    if (!file) return go('share-error', 'no-file');
-    if (file.size > RECENT_MAX_SIZE) return go('share-error', 'too-big');
-    const name = String(file.name || 'shared.dwg').replace(/^.*[\\/]/, '') || 'shared.dwg';
-    return go('recent', await putRecent(name, await file.arrayBuffer()));
+    // 여러 파일을 함께 공유하면 모두 담고 ?recent=를 파일마다(421차 — 전에는 첫 파일만 담고 나머지를 말없이 버렸다; 앱은 끌어 놓기처럼 모두 연다).
+    // 60MB보다 큰 것만 빼고 까닭(share-error=too-big)을 함께 보낸다
+    const files = form.getAll('file').filter((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function');
+    if (!files.length) return go('share-error', 'no-file');
+    for (const file of files) {
+      if (file.size > RECENT_MAX_SIZE) {
+        back.searchParams.set('share-error', 'too-big');
+        continue;
+      }
+      const name = String(file.name || 'shared.dwg').replace(/^.*[\\/]/, '') || 'shared.dwg';
+      back.searchParams.append('recent', await putRecent(name, await file.arrayBuffer()));
+    }
+    return Response.redirect(back.href, 303);
   } catch (e) {
     return go('share-error', 'store');
   }

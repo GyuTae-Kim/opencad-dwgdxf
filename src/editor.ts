@@ -71,7 +71,7 @@ import { registerLispCommands } from './app/lisp';
 import { registerManageCommands } from './app/manage';
 import { handleLaunchQuery, installPwa } from './app/pwa-app';
 import { Shell } from './app/ui/shell';
-import { dialog, h, toast } from './app/ui/dom';
+import { dialog, h, inAppWindow, toast } from './app/ui/dom';
 import { openErrorInfo } from './app/openerror';
 import { takeInterruptedOpens } from './app/openmarker';
 import { installViewLinks } from './app/viewlink-app';
@@ -95,6 +95,8 @@ export function startEditor(root: HTMLElement): EditorActions {
         h('a', { href: 'https://gyutae-kim.github.io/' }, '김규태 포트폴리오로 돌아가기'),
         ' · ',
         h('a', { href: 'https://gyutae-kim.github.io/opencad' }, 'OpenCAD 도구 목록'),
+        // 홈 화면·설치 앱 창(421차)에는 브라우저 새로 고침이 없다 — 하드웨어 가속을 켠 뒤 다시 읽을 길(첫 화면 실패의 「새로고침」 단추와 같은 꼴)
+        inAppWindow() && h('p', {}, h('button', { type: 'button', class: 'btn', onclick: () => location.reload() }, '새로 고침')),
       ),
     );
     throw e;

@@ -5,7 +5,7 @@
 import { MODEL_SPACE, tableKey } from '../core/model';
 import type { App } from './app';
 import type { DocState } from './docstate';
-import { toast } from './ui/dom';
+import { dialog, h, inAppWindow, toast } from './ui/dom';
 import { decodeViewLink, rectOf, viewFromRect, viewUrl, type ViewLink } from './viewlink';
 import { ft } from './filetext';
 
@@ -70,7 +70,13 @@ export async function copyViewLink(app: App): Promise<void> {
     toast('보기 링크를 복사했습니다(가운데·배율·배치 탭 — 파일은 담지 않으니 받는 사람도 같은 파일을 여십시오).');
   } catch {
     history.replaceState(history.state, '', url);
-    toast('클립보드를 쓸 수 없어 주소 막대에 보기 링크를 넣었습니다.', 'warn');
+    // 홈 화면·설치 앱 창(421차)에는 주소 막대가 없다: 링크 글을 대화 상자에 보이고 통째로 골라 둔다(누르면 통째로 골라진다 — 길게 눌러·Ctrl+C로 복사).
+    // 입력 칸이 아니라 읽는 글(값을 받지 않는다). 보통 탭은 그대로 주소 막대
+    if (inAppWindow()) {
+      const link = h('p', { translate: 'no', style: 'user-select:all;-webkit-user-select:all;overflow-wrap:anywhere' }, url);
+      dialog('보기 링크 복사', h('div', {}, h('p', {}, '클립보드를 쓸 수 없습니다(브라우저 권한).'), link));
+      getSelection()?.selectAllChildren(link);
+    } else toast('클립보드를 쓸 수 없어 주소 막대에 보기 링크를 넣었습니다.', 'warn');
   }
 }
 
