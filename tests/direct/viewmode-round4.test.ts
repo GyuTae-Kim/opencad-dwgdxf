@@ -4,7 +4,8 @@
  */
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CadDocument } from '../../src/core/model';
+import type { CadDocument, LineEntity } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { registerCommands } from '../../src/app/commands';
 import { MobileView, VIEW_SNAPS, missingLines, readViewSnaps } from '../../src/app/ui/mobileview';
 import { showMenu } from '../../src/app/ui/dom';
@@ -165,6 +166,11 @@ describe('찾지 못한 참조 파일 안내', () => {
   it('SHX 글꼴이 없는 도면을 열면 안내 카드(파일 고르기·닫기), 닫으면 다시 보이지 않는다', async () => {
     const h = setup((doc) => {
       doc.textStyles.set('ROMANS', { name: 'ROMANS', handle: 'A1', flags: 0, height: 0, widthFactor: 1, oblique: 0, generation: 0, lastHeight: 2.5, font: 'romans.shx', bigFont: '' });
+      // 그릴 것이 있는 도면(419차 — 객체가 하나도 없는 도면은 「객체 0개 — 도면이 비어 있습니다.」가 글꼴 안내보다 앞선다): 모형 공간에 선 하나
+      const ms = doc.blocks.get(MODEL_SPACE)!;
+      const line = { ...entityDefaults(), type: 'LINE', handle: 'A2', owner: ms.recordHandle, start: { x: 0, y: 0, z: 0 }, end: { x: 10, y: 0, z: 0 } } as LineEntity;
+      ms.entities.push(line);
+      doc.entityIndex.set(line.handle, line);
     });
     h.mv.apply(true);
     h.mv.refresh();

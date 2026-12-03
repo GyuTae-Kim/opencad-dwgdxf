@@ -437,6 +437,11 @@ export function registerCommands(app: App): void {
     title: '리스트',
     async run(ctx) {
       const hs = await app.selectedOrPick(ctx);
+      // 고른 것 없이 끝나면 알린다(419차 — 빈 도면·고르지 않고 Enter: 전에는 아무 줄 없이 끝나 명령이 돌았는지 알 수 없었다; 고르기 명령들과 같은 글)
+      if (!hs.length) {
+        ctx.print('선택된 객체가 없습니다.');
+        return;
+      }
       const st = app.active!;
       // AutoCAD 도움말 LIST: 위치는 현재 UCS 기준 X·Y·Z, 색상·선종류·선가중치·투명도는 BYLAYER가 아닐 때, 두께는 0이 아닐 때,
       // 돌출 방향은 현재 UCS의 Z축과 다를 때 UCS 좌표로. 이 앱의 UCS는 평면 안의 원점·회전뿐이라 Z는 WCS Z 그대로(ID와 같다)
@@ -891,7 +896,11 @@ async function measureArea(app: App, ctx: CommandContext): Promise<void> {
       // 객체: 모드가 없으면 하나만, 더하기·빼기 모드면 Enter까지 이어서
       for (;;) {
         const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:');
-        if (!('handle' in er)) break;
+        if (!('handle' in er)) {
+          // 하나 재기에서 고른 것 없이 끝나면 알린다(419차 — LIST와 같은 글). 더하기·빼기 모드의 Enter는 다음 단계로(그대로)
+          if (!mode) ctx.print('선택된 객체가 없습니다.');
+          break;
+        }
         const e = app.entity(er.handle);
         const m = e ? objectArea(e) : null;
         if (!m) ctx.print('면적을 잴 수 없는 객체입니다.', 'err');
