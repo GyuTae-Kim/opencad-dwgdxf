@@ -33,6 +33,8 @@ export function iconSpan(name: string, cls = 'ic'): HTMLSpanElement {
 }
 
 let toastWrap: HTMLDivElement | null = null;
+/** 알림 글 id 차례(424차 — 단추 든 알림 둘의 「새로 고침」·「알림 닫기」가 제 알림 글을 설명으로 가리킨다) */
+let toastSeq = 0;
 /**
  * 단추 없는 알림의 종류와 부른 쪽 글(271차 — 같은 알림을 하나로). 번역층(i18n.ts)이 떠 있는 알림의 글 마디를 번역 글로 바꾸므로
  * 화면 글이 아니라 이것으로 견준다
@@ -108,15 +110,17 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
   // 같은 틱에 같은 소식을 명령행 기록(알림 영역)에 넣었으면 화면에만(356차 — noteLogged). 단추 든 알림은 늘 읽히고 그 틱의 둘째 알림부터는 그대로
   const quiet = !action && logged !== null && logShown(logged);
   if (!action) logged = null;
-  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' && !quiet ? 'alert' : undefined, 'aria-hidden': quiet ? 'true' : undefined }, h('span', { class: 'toast-text' }, text));
+  const textId = `toast-text-${++toastSeq}`;
+  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' && !quiet ? 'alert' : undefined, 'aria-hidden': quiet ? 'true' : undefined }, h('span', { class: 'toast-text', id: textId }, text));
   if (action) {
     t.classList.add('has-action');
-    const run = h('button', { type: 'button', class: 'toast-action' }, action.label);
+    // 단추 든 알림은 쌓인다 — 둘이면(새 버전·조각 받기 실패) 「새로 고침」·「알림 닫기」가 둘씩 같은 이름이었다(424차 — WCAG 2.4.6·4.1.2): 두 단추 모두 제 알림 글을 설명으로
+    const run = h('button', { type: 'button', class: 'toast-action', 'aria-describedby': textId }, action.label);
     run.addEventListener('click', () => {
       t.remove();
       action.run();
     });
-    const close = h('button', { type: 'button', class: 'toast-close', 'aria-label': '알림 닫기', title: '알림 닫기', html: icon('close2') });
+    const close = h('button', { type: 'button', class: 'toast-close', 'aria-label': '알림 닫기', 'aria-describedby': textId, title: '알림 닫기', html: icon('close2') });
     close.addEventListener('click', () => t.remove());
     t.append(run, close);
   } else {

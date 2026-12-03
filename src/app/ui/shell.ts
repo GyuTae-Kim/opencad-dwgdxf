@@ -1396,8 +1396,8 @@ export class Shell implements UiHooks {
     this.ribbon.innerHTML = '';
     const tab = RIBBON[this.activeTab]!;
     this.combos = null;
-    const els = tab.panels.map((p) => {
-      const el = this.panelElement(p);
+    const els = tab.panels.map((p, i) => {
+      const el = this.panelElement(p, i);
       this.ribbon.append(el);
       return el;
     });
@@ -1443,17 +1443,24 @@ export class Shell implements UiHooks {
     }
   }
 
-  private panelBody(p: Panel): HTMLDivElement {
+  /**
+   * 패널 몸. 같은 리본 탭에 글이 같고 명령이 다른 단추(424차 — 파라메트릭 「수평」·「수직」: 기하 구속 GC… ↔ 치수 구속 DC…)는 패널 이름(titleId)을
+   * 설명으로 둔다 — 화면 낭독기가 「수평, 기하학적」·「수평, 치수」로 가른다(보이는 글은 그대로)
+   */
+  private panelBody(p: Panel, titleId: string): HTMLDivElement {
+    const all = (RIBBON[this.activeTab]?.panels ?? []).flatMap((q) => [...(q.large ?? []), ...(q.cols ?? []).flat()]);
+    const twin = (b: Btn) => (all.some((x) => x.label === b.label && x.cmd !== b.cmd) ? titleId : undefined);
     const body = h('div', { class: 'rpanel-body' });
-    for (const b of p.large ?? []) body.append(this.ribbonButton(b, true));
+    for (const b of p.large ?? []) body.append(this.ribbonButton(b, true, twin(b)));
     if (p.custom === 'layer') body.append(this.layerCombo());
     if (p.custom === 'props') body.append(this.propCombos());
-    for (const col of p.cols ?? []) body.append(h('div', { class: 'rbtn-col' }, ...col.map((b) => this.ribbonButton(b, false))));
+    for (const col of p.cols ?? []) body.append(h('div', { class: 'rbtn-col' }, ...col.map((b) => this.ribbonButton(b, false, twin(b)))));
     return body;
   }
 
-  private panelElement(p: Panel): HTMLDivElement {
-    return h('div', { class: 'rpanel' }, this.panelBody(p), h('div', { class: 'rpanel-title' }, p.title));
+  private panelElement(p: Panel, i: number): HTMLDivElement {
+    const id = `ribbon-panel-title-${this.activeTab}-${i}`;
+    return h('div', { class: 'rpanel' }, this.panelBody(p, id), h('div', { class: 'rpanel-title', id }, p.title));
   }
 
   /** 펼친 접힌 패널 팝업(282차): 연 단추·그 패널·바깥 누르기 지켜보기. 닫기는 closeFoldedPop 하나로 모은다 */
@@ -1497,7 +1504,7 @@ export class Shell implements UiHooks {
         return;
       }
       this.closeFoldedPop(false);
-      const pop = h('div', { class: 'ribbon-pop', role: 'dialog', 'aria-label': p.title }, this.panelBody(p), h('div', { class: 'rpanel-title' }, p.title));
+      const pop = h('div', { class: 'ribbon-pop', role: 'dialog', 'aria-label': p.title }, this.panelBody(p, 'ribbon-pop-title'), h('div', { class: 'rpanel-title', id: 'ribbon-pop-title' }, p.title));
       document.body.append(pop);
       const r = btn.getBoundingClientRect();
       const pr = pop.getBoundingClientRect();
@@ -1685,7 +1692,7 @@ export class Shell implements UiHooks {
     }
   }
 
-  private ribbonButton(b: Btn, large: boolean): HTMLButtonElement {
+  private ribbonButton(b: Btn, large: boolean, describedBy?: string): HTMLButtonElement {
     // 펼침 메뉴가 있는 단추는 메뉴 단추(263차 — 응용프로그램 메뉴 A 꼴: aria-haspopup, 열림 상태 aria-expanded). 메뉴 없는 단추는 그대로
     const el = h(
       'button',
@@ -1697,6 +1704,7 @@ export class Shell implements UiHooks {
         'data-nodoc': b.noDoc ? '1' : '',
         'aria-haspopup': b.menu ? 'menu' : undefined,
         'aria-expanded': b.menu ? 'false' : undefined,
+        'aria-describedby': describedBy,
       },
       iconSpan(b.icon),
       large ? h('span', {}, b.label) : b.label,
@@ -2344,11 +2352,12 @@ export class Shell implements UiHooks {
     }
     const now = Date.now();
     this.recentList.replaceChildren(
-      ...list.map((r) => {
+      ...list.map((r, i) => {
         // 파일 이름과 날짜(지금 화면 언어로 적는다 — datetext.ts)는 번역하지 않는다
-        const open = h('button', { type: 'button', class: 'recent-open' }, h('span', { class: 'recent-name', translate: 'no' }, r.name), h('small', { translate: 'no' }, `${formatBytes(r.size)} · ${recentTimeLabel(r.time, now)}`));
+        const open = h('button', { type: 'button', class: 'recent-open' }, h('span', { class: 'recent-name', translate: 'no' }, r.name), h('small', { translate: 'no', id: `recent-meta-${i}` }, `${formatBytes(r.size)} · ${recentTimeLabel(r.time, now)}`));
         open.addEventListener('click', (ev) => void (clickKind(ev) !== 'stray' && this.openRecent(r.id)));
-        const del = h('button', { type: 'button', class: 'icon-btn recent-del', title: '목록에서 지우기', 'aria-label': `최근 문서에서 지우기: ${ft(r.name)}`, html: icon('close2') });
+        // 열쇠가 이름·크기라 같은 이름 다른 크기 줄이 둘일 수 있다(424차 — 「최근 문서에서 지우기: 이름」이 둘): 그 줄의 크기·때 글을 설명으로
+        const del = h('button', { type: 'button', class: 'icon-btn recent-del', title: '목록에서 지우기', 'aria-label': `최근 문서에서 지우기: ${ft(r.name)}`, 'aria-describedby': `recent-meta-${i}`, html: icon('close2') });
         del.addEventListener('click', (ev) => {
           // 한 번만(405차 — 두 번 누르면 둘째 누름이 지운 줄 뒤로 당겨진 다음 줄 ✕에 닿아 그 줄까지 지웠다)
           if (clickKind(ev) !== 'first') return;
