@@ -406,3 +406,129 @@ describe('배포 뒤 실제 사이트 확인(422차)', () => {
     expect(fails).toEqual([]);
   });
 });
+
+/**
+ * main 배포의 시험 되풀이(423차 — NC 301차 꼴): PR 휴대폰 검사(mobile-validation.yml)가 같은 이름·명령의 조각 일곱을 이미 돌렸고 병합된 main 커밋은 그 PR 머리와
+ * 트리가 같다(최근 다섯 배포 모두). deploy.yml test 조각마다 첫 단계가 병합 PR 머리·두 트리·머리의 `test (` 검사(조각 수만큼 모두 success)를 API로 보고 맞을 때만
+ * proven=true — 나머지 단계(checkout·setup-node·Runner CPU·npm ci·vitest)를 건너뛴다. 아니면(PR 없음·트리 다름·조각 실패·읽기 실패·손으로 돌림) 전처럼 돈다.
+ * 판정 단계는 push에서만·continue-on-error(읽기 실패면 시험이 돈다). 단계 셸은 가짜 gh로 돌린다 — 출력·작업 요약 파일은 시험이 만든 임시 폴더 안(공용 규칙 26번)
+ */
+describe('main 배포 시험 되풀이 건너뛰기(423차)', () => {
+  const read = (f: string) => readFileSync(join(process.cwd(), '.github/workflows', f), 'utf8').split('\n');
+  const jobOf = (lines: string[], name: string) => {
+    const s = lines.findIndex((l) => new RegExp(`^ {2}${name}:\\s*$`).test(l));
+    const e = lines.findIndex((l, i) => i > s && /^ {2}[\w-]+:\s*$/.test(l));
+    return s < 0 ? [] : lines.slice(s + 1, e < 0 ? undefined : e);
+  };
+  const deploy = read('deploy.yml');
+  const job = jobOf(deploy, 'test');
+  const pr = jobOf(read('mobile-validation.yml'), 'test');
+  const heads = job.map((l, i) => (/^ {6}- /.test(l) ? i : -1)).filter((i) => i >= 0);
+  const stepAt = (i: number) => job.slice(heads[i]!, heads[i + 1]);
+  const at = job.findIndex((l) => /^ {6}- name: Check whether a pull request already passed these test shards on this tree\s*$/.test(l));
+  const step = at < 0 ? [] : job.slice(at, heads.find((h) => h > at));
+  const runAt = step.findIndex((l) => /^ {8}run: \|\s*$/.test(l));
+  const script = step
+    .slice(runAt + 1)
+    .filter((l) => l.startsWith('          ') || !l.trim())
+    .map((l) => l.slice(10))
+    .join('\n');
+  const SKIP = /^ {6}- if: steps\.proven\.outputs\.proven != 'true'\s*$|^ {8}if: steps\.proven\.outputs\.proven != 'true'\s*$/m;
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-proven-423-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // 가짜 gh: 받은 인자를 적고, 부른 곳(PR 목록·이 커밋 트리·머리 트리·머리 검사)마다 정해 둔 출력(--jq를 거친 꼴), FAKE_GH_RC가 0이 아니면 실패
+  writeFileSync(
+    join(dir, 'gh'),
+    [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$*" >> "$FAKE_GH_ARGS"',
+      'if [ "${FAKE_GH_RC:-0}" != 0 ]; then echo "HTTP 403: Resource not accessible by integration" >&2; exit "$FAKE_GH_RC"; fi',
+      'case "$2" in',
+      '  */pulls) printf \'%s\\n\' "$FAKE_PULLS" ;;',
+      '  */git/commits/"$GITHUB_SHA") printf \'%s\\n\' "$FAKE_TREE_MINE" ;;',
+      '  */git/commits/*) printf \'%s\\n\' "$FAKE_TREE_HEAD" ;;',
+      '  */check-runs*) printf \'%s\\n\' "$FAKE_CHECKS" ;;',
+      'esac',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const SHA = '9e45ebd183680072bf2db0fd66deec6654609a8b';
+  const HEAD = '9a3c1c50cb6ca3ce3ca4814b5a700b3081bd9529';
+  let seq = 0;
+  const run = (o: { pulls?: string; mine?: string; theirs?: string; checks?: string; rc?: number }) => {
+    const id = ++seq;
+    const f = (n: string) => join(dir, `${n}-${id}.txt`);
+    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: {
+        PATH: `${dir}:${process.env.PATH ?? ''}`,
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_SHA: SHA,
+        GITHUB_OUTPUT: f('output'),
+        GITHUB_STEP_SUMMARY: f('summary'),
+        SHARDS: '7',
+        FAKE_GH_ARGS: f('args'),
+        FAKE_GH_RC: String(o.rc ?? 0),
+        FAKE_PULLS: o.pulls ?? HEAD,
+        FAKE_TREE_MINE: o.mine ?? 'tree55be3140',
+        FAKE_TREE_HEAD: o.theirs ?? 'tree55be3140',
+        FAKE_CHECKS: o.checks ?? '7 7',
+      },
+    });
+    const text = (n: string) => (existsSync(f(n)) ? readFileSync(f(n), 'utf8') : '');
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, output: text('output'), summary: text('summary'), args: text('args').trim().split('\n').filter(Boolean) };
+  };
+
+  it('deploy.yml test 조각 첫 단계가 판정(push에서만·continue-on-error·2분·GH_TOKEN·조각 수), 나머지 단계는 모두 판정이 참이면 건너뜀, 권한은 그 작업만 checks·pull-requests 읽기', () => {
+    const fails: string[] = [];
+    if (at < 0) fails.push('deploy.yml test에 「Check whether a pull request already passed these test shards on this tree」 단계 없음');
+    else if (heads[0] !== at) fails.push('판정 단계가 test 작업 첫 단계가 아님');
+    for (const need of [/^ {8}id: proven\s*$/, /^ {8}if: github\.event_name == 'push'\s*$/, /^ {8}continue-on-error: true\s*$/, /^ {8}timeout-minutes: 2\s*$/, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}\s*$/, /^ {10}SHARDS: \$\{\{ strategy\.job-total \}\}\s*$/])
+      if (!step.some((l) => need.test(l))) fails.push(`판정 단계에 ${need.source} 없음`);
+    for (let i = 1; i < heads.length; i++) if (!SKIP.test(stepAt(i).join('\n'))) fails.push(`test 단계 ${i + 1}(${stepAt(i)[0]!.trim()})에 if: steps.proven.outputs.proven != 'true' 없음`);
+    if (heads.length !== 6) fails.push(`test 단계 ${heads.length}개(바람 6 — 판정·checkout·setup-node·Runner CPU·npm ci·vitest)`);
+    const perm = job.slice(0, job.findIndex((l) => /^ {4}steps:\s*$/.test(l))).join('\n');
+    if (!/^ {4}permissions:\s*\n {6}contents: read\s*\n {6}checks: read\s*\n {6}pull-requests: read\s*$/m.test(perm)) fails.push('test 작업 permissions가 contents·checks·pull-requests 읽기가 아님');
+    if (deploy.filter((l) => /^ {6}checks: read\s*$/.test(l)).length !== 1) fails.push('deploy.yml의 다른 작업에도 checks: read');
+    for (const need of ['select(.merged_at != null and .base.ref == "main")', '--jq .tree.sha', 'startswith("test (")', 'check-runs?per_page=100', '>> "$GITHUB_OUTPUT"', 'Test shard skipped:', 'Test shard runs:', '|| head=\'\''])
+      if (!script.includes(need)) fails.push(`판정 셸에 「${need}」 없음`);
+    expect(fails).toEqual([]);
+  });
+
+  it('PR 조각(mobile-validation.yml)과 main 조각(deploy.yml)은 이름·조각 수·node 판·vitest 명령이 같고, PR 조각에는 판정 단계가 없다', () => {
+    const fails: string[] = [];
+    // 줄 머리(「- 」 단계 시작 — main 조각은 if 줄이 단계 머리)만 다르다
+    const pick = (lines: string[], re: RegExp) => lines.filter((l) => re.test(l)).map((l) => l.trim().replace(/^- /, ''));
+    for (const re of [/^ {4}name: test \(/, /^ {8}shard: \[/, /^ {10}node-version:/, /run: npx vitest run --shard=/, /^ {4}timeout-minutes:/, /^ {6}fail-fast:/]) {
+      const a = pick(pr, re).join(' | ');
+      const b = pick(job, re).join(' | ');
+      if (!a || a !== b) fails.push(`${re.source}: PR 「${a}」 ↔ main 「${b}」`);
+    }
+    if (pr.some((l) => /proven/.test(l))) fails.push('PR 조각에 판정 단계가 들어감(PR은 늘 시험을 돈다)');
+    expect(fails).toEqual([]);
+  });
+
+  it('가짜 gh로 판정 셸을 돌린다: 트리 같음·머리 조각 일곱 모두 통과면 proven=true·건너뜀 요약, 트리 다름·조각 실패·빠짐·PR 없음·읽기 실패면 시험이 돈다(끝 값 0)', () => {
+    const fails: string[] = [];
+    const ok = run({});
+    if (ok.status !== 0 || !ok.output.includes('proven=true')) fails.push(`같은 트리·7/7: 끝 값 ${ok.status}·출력 「${ok.output}」 — ${ok.out}`);
+    if (!ok.summary.includes(`Test shard skipped: pull request head ${HEAD} passed all 7 test shards on this tree`)) fails.push(`같은 트리·7/7: 작업 요약 「${ok.summary}」`);
+    const want = [`api repos/owner/repo/commits/${SHA}/pulls --jq`, `api repos/owner/repo/git/commits/${SHA} --jq .tree.sha`, `api repos/owner/repo/git/commits/${HEAD} --jq .tree.sha`, `api repos/owner/repo/commits/${HEAD}/check-runs?per_page=100 --jq`];
+    if (ok.args.length !== 4 || want.some((w, i) => !ok.args[i]?.startsWith(w))) fails.push(`gh 인자: ${JSON.stringify(ok.args)}`);
+    const cases: [string, Parameters<typeof run>[0], string][] = [
+      ['트리 다름', { theirs: 'treeOTHER' }, 'differs from pull request head'],
+      ['조각 하나 실패', { checks: '7 6' }, 'test shards (finished, passed): 7 6'],
+      ['조각 하나 빠짐', { checks: '6 6' }, 'test shards (finished, passed): 6 6'],
+      ['PR 없음', { pulls: '' }, 'no merged pull request for this commit'],
+      ['읽기 실패', { rc: 1 }, 'no merged pull request for this commit'],
+    ];
+    for (const [label, o, why] of cases) {
+      const r = run(o);
+      if (r.status !== 0 || r.output.includes('proven=true')) fails.push(`${label}: 끝 값 ${r.status}·출력 「${r.output}」(proven이면 안 됨)`);
+      if (!r.summary.includes(`Test shard runs: `) || !r.summary.includes(why)) fails.push(`${label}: 작업 요약 「${r.summary}」(바람 「${why}」)`);
+    }
+    expect(fails).toEqual([]);
+  });
+});
