@@ -2680,6 +2680,18 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   }
 }
 
+/* 운영 체제 「동작 줄이기」(prefers-reduced-motion: reduce — 전정 장애·멀미, WCAG 2.3.3)에서는 전환·애니메이션을 바로 끝낸다(418차 — tests/app/motion418).
+   여는 중 진행 막대(.bar)는 미끄러지지 않고 단계로 채워지고(진행 표시는 남는다), 시작 화면 놓기 칸 강조는 색이 바로 바뀐다.
+   켜지 않은 사용자의 움직임은 그대로. 연 채 설정을 바꾸면 브라우저가 이 질의를 바로 다시 맞춘다(스크립트 듣개 없음) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
+
 /* 브라우저 인쇄(388차 — 파일 → 인쇄·휴대폰 공유 → 인쇄. Ctrl+P는 AutoCAD처럼 PLOT 상자를 연다): 인쇄 규칙이 없어 화면이 그대로 찍혔다.
    가) 도면 위에 뜬 판(명령행·팔레트 — 인쇄 폭은 760px 미만이라 도면을 덮는 아래쪽 시트·진행 막·측정 띠·도면 칸 안 판·덧그림 캔버스의 커서·그립·고르기·동적 입력)과
        body에 붙는 판(알림·메뉴·대화 상자·리본 펼침·디자인센터·블록 팔레트·글 편집기 — PLOT 인쇄 영역 #mgr-print는 뺀다)·겹친 리본이 도면을 가렸다 → 숨긴다.
