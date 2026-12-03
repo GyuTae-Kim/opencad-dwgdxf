@@ -194,7 +194,7 @@ const RAF: Record<string, [number, string]> = {
   'src/app/viewlink-app.ts': [2, '보기 링크 — 배치가 끝난 뒤 한 번 적용(두 프레임 기다림)'],
   'src/app/blkcmds-palette.ts': [2, '블록 팔레트 미리보기 — 그리기 일 나눔(12개씩), 움직임 아님'],
   'src/app/ui/mobileview.ts': [1, '보기 단추 이름 맞춤 — 한 번'],
-  'src/app/textedit/editor.ts': [2, '글 편집기 — 열린 동안 사용자의 확대·이동을 따라 칸 자리를 맞춤(바뀔 때만), 스스로 움직이지 않음'],
+  'src/app/textedit/editor.ts': [1, '글 편집기 — 사용자의 확대·이동(앱 보기 바뀜) 뒤 다음 틀에 한 번 칸 자리를 맞춤(바뀔 때만 — 422차 전에는 열린 동안 틀마다 고리), 스스로 움직이지 않음'],
   'src/app/ui/layout.ts': [1, '화면 자판 높이 맞춤 — 한 번'],
   'src/app/ui/shell.ts': [1, '상태 막대 넘침 맞춤 — 한 번'],
   'src/app/refedit-ui.ts': [1, '참조 편집 미리보기 — 한 번 그리기'],

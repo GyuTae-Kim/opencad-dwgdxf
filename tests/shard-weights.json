@@ -692,5 +692,5 @@
   "tests/viewtools/xcompare.test.ts": 42,
   "tests/viewtools/zoomcmd.test.ts": 216,
   "tests/webapp-manifest.test.ts": 38,
-  "tests/workflow-node24-400.test.ts": 6
+  "tests/workflow-node24-400.test.ts": 4235
 }

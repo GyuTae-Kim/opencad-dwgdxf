@@ -5,7 +5,7 @@
  * 418차: 모든 작업에 작업 단위 timeout-minutes가 있다(아래 JOB_TIMEOUT 표 — GitHub 기본 360분이면 걸린 작업이 PR 검사·배포를 여섯 시간 노란 채로 두고 러너를 붙잡는다).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -46,11 +46,12 @@ describe('워크플로 액션 판(Node 24)', () => {
  * 작업 단위 시간 제한 표(418차): 「워크플로 파일 작업 이름」 → timeout-minutes. 값은 최근 실행의 가장 긴 실제 시간 × 3 이상(올림, 최소 10분 —
  * 잰 값은 docs/CHANGELOG.md 418차 절). deploy 작업은 글꼴 캐시가 없는 첫 실행의 apt 길(#451 326초 — 공용 규칙 20번)을 셈해 같은 글꼴 길의 baseline-reports와 같은 20.
  * 새 작업을 더하면 잰 시간으로 값을 정해 여기에 더한다. 단계 제한은 그 작업 제한을 넘지 않는다.
+ * 422차: deploy 작업 맨 끝에 실제 사이트 확인(끝 660초 — 단계 13분)을 더해 20 → 30(글꼴 apt 길 최대 약 10분 + 확인 11분 + 앞 단계 약 1분).
  */
 const JOB_TIMEOUT: Record<string, number> = {
   'deploy.yml build': 10,
   'deploy.yml test': 15,
-  'deploy.yml deploy': 20,
+  'deploy.yml deploy': 30,
   'deploy.yml baseline-reports': 20,
   'mobile-validation.yml test': 15,
   'mobile-validation.yml validate-mobile': 25,
@@ -267,6 +268,141 @@ describe('main 배포 실패 경고(421차)', () => {
     if (!broken.out.includes('could not read the main deploys')) fails.push('gh 실패: 까닭 줄 없음');
     const none = run('');
     if (none.status !== 0 || none.out.includes('::warning')) fails.push(`배포 기록 없음: 끝 값 ${none.status}·경고 ${none.out.includes('::warning')}`);
+    expect(fails).toEqual([]);
+  });
+});
+
+/**
+ * 배포 뒤 실제 사이트 확인(422차 — NC 300·SKP 314·STEP 311차 꼴): gh-pages에 올린 뒤 GitHub가 따로 도는 Pages 빌드(pages-build-deployment)가 실패·취소·지연돼도
+ * 배포 실행은 초록이었다(사이트는 옛 판 — 아무도 모름). deploy 작업 맨 끝 단계가 이 빌드의 서비스 워커 판 줄(dist/sw.js `const VERSION = …` — 앱 지문)이
+ * 실제 주소(site/metadata.json url) sw.js 몸통에 보일 때까지 3초마다 받아 보고, 660초(CDN max-age 600 + 60) 안에 안 보이면 ::error·작업 요약으로 실패한다.
+ * PR 검사 워크플로는 그대로. 단계 셸은 가짜 curl·date·sleep으로 돌린다 — 작업 요약 파일은 시험이 만든 임시 폴더 안(공용 규칙 26번)
+ */
+describe('배포 뒤 실제 사이트 확인(422차)', () => {
+  const lines = readFileSync(join(process.cwd(), '.github/workflows/deploy.yml'), 'utf8').split('\n');
+  const jobStart = lines.findIndex((l) => /^ {2}deploy:\s*$/.test(l));
+  const jobEnd = lines.findIndex((l, i) => i > jobStart && /^ {2}[\w-]+:\s*$/.test(l));
+  const job = lines.slice(jobStart + 1, jobEnd < 0 ? undefined : jobEnd);
+  const heads = job.map((l, i) => (/^ {6}- /.test(l) ? i : -1)).filter((i) => i >= 0);
+  const at = job.findIndex((l) => /^ {6}- name: Confirm the live site serves this build\s*$/.test(l));
+  const stepEnd = job.findIndex((l, i) => i > at && /^ {6}- /.test(l));
+  const step = job.slice(at, stepEnd < 0 ? undefined : stepEnd);
+  const runAt = step.findIndex((l) => /^ {8}run: \|\s*$/.test(l));
+  const script = step
+    .slice(runAt + 1)
+    .filter((l) => l.startsWith('          ') || !l.trim())
+    .map((l) => l.slice(10))
+    .join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'live-site-422-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  // 가짜 curl: 받은 인자를 적고, 몇 번째 받기부터 새 몸통(FAKE_NEW_AFTER — 0이면 늘 옛 몸통), FAKE_CURL_RC가 0이 아니면 그 값으로 실패
+  writeFileSync(
+    join(bin, 'curl'),
+    [
+      '#!/bin/sh',
+      'n=$(( $(cat "$FAKE_CURL_N") + 1 ))',
+      'printf \'%s\\n\' "$n" > "$FAKE_CURL_N"',
+      'printf \'%s\\n\' "$*" >> "$FAKE_CURL_ARGS"',
+      'if [ "${FAKE_CURL_RC:-0}" != 0 ]; then exit "$FAKE_CURL_RC"; fi',
+      'if [ "${FAKE_NEW_AFTER:-0}" -gt 0 ] && [ "$n" -ge "$FAKE_NEW_AFTER" ]; then cat "$FAKE_NEW"; else cat "$FAKE_OLD"; fi',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  // 가짜 시계: 부를 때마다 FAKE_TICK초 앞으로, 가짜 쉼: 쉰 초를 적기만
+  writeFileSync(join(bin, 'date'), '#!/bin/sh\nt=$(cat "$FAKE_CLOCK")\nprintf \'%s\\n\' "$(( t + FAKE_TICK ))" > "$FAKE_CLOCK"\nprintf \'%s\\n\' "$t"\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nprintf \'%s\\n\' "$1" >> "$FAKE_SLEEPS"\n', { mode: 0o755 });
+  const NEW = 'const VERSION = "1a2b3c4d5e6f7a8b";';
+  /** 빌드 폴더 꼴(dist/sw.js·site/metadata.json) — line이 없으면 판 줄 없는 sw.js */
+  const work = (name: string, line: string | null) => {
+    const w = join(dir, name);
+    mkdirSync(join(w, 'dist'), { recursive: true });
+    mkdirSync(join(w, 'site'), { recursive: true });
+    // 주석에 VERSION 낱말이 먼저 와도 판 줄만 고른다(SKP 314차 — grep VERSION만 쓰면 주석이 먼저 걸림)
+    writeFileSync(join(w, 'dist/sw.js'), `// Service worker: VERSION is the app fingerprint\n${line ?? ''}\nconst APP_PREFIX = 'opencad-dwgdxf-app-';\n`);
+    writeFileSync(join(w, 'site/metadata.json'), JSON.stringify({ url: 'https://example.test/app/', image: { url: 'https://example.test/app/og.jpg' } }));
+    return w;
+  };
+  const built = work('built', NEW);
+  const noVersion = work('no-version', null);
+  writeFileSync(join(dir, 'old.js'), '// sw\nconst VERSION = "0000aaaa1111bbbb";\n');
+  writeFileSync(join(dir, 'new.js'), `// sw\n${NEW}\n`);
+  let seq = 0;
+  const run = (o: { cwd?: string; newAfter: number; tick: number; rc?: number }) => {
+    const id = ++seq;
+    const f = (n: string) => join(dir, `${n}-${id}.txt`);
+    writeFileSync(f('n'), '0\n');
+    writeFileSync(f('clock'), '1000\n');
+    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+      cwd: o.cwd ?? built,
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        GITHUB_STEP_SUMMARY: f('summary'),
+        FAKE_CURL_N: f('n'),
+        FAKE_CURL_ARGS: f('args'),
+        FAKE_CURL_RC: String(o.rc ?? 0),
+        FAKE_NEW_AFTER: String(o.newAfter),
+        FAKE_OLD: join(dir, 'old.js'),
+        FAKE_NEW: join(dir, 'new.js'),
+        FAKE_CLOCK: f('clock'),
+        FAKE_TICK: String(o.tick),
+        FAKE_SLEEPS: f('sleeps'),
+      },
+    });
+    const read = (n: string) => (existsSync(f(n)) ? readFileSync(f(n), 'utf8') : '');
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: read('summary'), args: read('args').trim().split('\n').filter(Boolean), sleeps: read('sleeps').trim().split('\n').filter(Boolean) };
+  };
+
+  it('deploy 작업 맨 끝(되살린 dist 뒤)에 늘 도는 확인 단계 하나 — 끝 660초·3초 간격·curl --fail --silent --max-time 10, 시간 제한이 넉넉하고 PR 검사는 그대로', () => {
+    const fails: string[] = [];
+    if (at < 0) fails.push('deploy 작업에 「Confirm the live site serves this build」 단계 없음');
+    else if (heads[heads.length - 1] !== at) fails.push('확인 단계가 deploy 작업 맨 끝이 아님(글꼴 남기기 뒤에 — 실패해도 글꼴 캐시는 남게)');
+    const restore = job.findIndex((l) => /^ {6}- name: Restore this commit's build\s*$/.test(l));
+    if (restore < 0 || restore > at) fails.push('확인 단계 앞에 이 커밋의 dist 되살리기가 없음');
+    if (step.some((l) => /^ {8}(if|continue-on-error):/.test(l))) fails.push('확인 단계에 if·continue-on-error가 붙음(늘 돌고 실패하면 배포 실행이 실패해야)');
+    const stepLimit = Number(/^ {8}timeout-minutes:\s*(\d+)\s*$/.exec(step.find((l) => /^ {8}timeout-minutes:/.test(l)) ?? '')?.[1] ?? 0);
+    const limit = Number(/^limit=(\d+)$/m.exec(script)?.[1] ?? 0);
+    if (limit !== 660) fails.push(`끝 시간 ${limit}초(바람 660 — CDN max-age 600 + 60)`);
+    if (!(stepLimit * 60 >= limit + 10 + 3 + 60)) fails.push(`단계 timeout-minutes ${stepLimit} — 끝 시간 ${limit}초 + 받기·쉼보다 넉넉하지 않음`);
+    if (!(JOB_TIMEOUT['deploy.yml deploy']! >= stepLimit + 10 + 1)) fails.push(`작업 timeout-minutes ${JOB_TIMEOUT['deploy.yml deploy']} — 확인 ${stepLimit}분 + 글꼴 apt 길 10분 + 앞 단계보다 넉넉하지 않음`);
+    for (const need of ["grep -m 1 '^const VERSION = ' dist/sw.js", "require('./site/metadata.json').url", 'curl --fail --silent --max-time 10 "${site}sw.js"', 'sleep 3', '::error title=Live site check::', '>> "$GITHUB_STEP_SUMMARY"', 'case "$body" in'])
+      if (!script.includes(need)) fails.push(`단계 셸에 「${need}」 없음`);
+    if (/curl[^\n]*(?<!\|)\|(?!\|)/.test(script)) fails.push('curl 출력을 관으로 잇는다(curl 실패가 관 끝 종료 코드에 묻힘 — 몸통을 받아 case로)');
+    for (const f of ['mobile-validation.yml', 'seo-check.yml'])
+      if (readFileSync(join(process.cwd(), '.github/workflows', f), 'utf8').includes('Confirm the live site')) fails.push(`${f}(PR 검사)에 실제 사이트 확인이 들어감`);
+    expect(fails).toEqual([]);
+  });
+
+  it('가짜 curl·시계로 단계 셸을 돌린다: 새 판이 보이면 곧 통과(요약 한 줄), 끝내 안 보이거나 받기가 실패하면 660초 뒤 ::error·요약으로 실패, 판 줄이 없으면 받지 않고 실패', () => {
+    const fails: string[] = [];
+    const URL = 'https://example.test/app/sw.js';
+    // Pages 빌드가 끝나 셋째 받기에 새 판
+    const later = run({ newAfter: 3, tick: 3 });
+    if (later.status !== 0) fails.push(`셋째에 새 판: 끝 값 ${later.status} — ${later.out}`);
+    if (later.args.length !== 3 || later.args.some((a) => a !== `--fail --silent --max-time 10 ${URL}`)) fails.push(`셋째에 새 판: curl 인자 ${JSON.stringify(later.args)}`);
+    if (later.sleeps.join(',') !== '3,3') fails.push(`셋째에 새 판: 쉼 ${later.sleeps.join(',')}(바람 3,3)`);
+    if (!later.summary.includes(`Live site https://example.test/app/ serves this build (${NEW})`)) fails.push(`셋째에 새 판: 작업 요약 줄 없음 — ${later.summary}`);
+    if (later.out.includes('::error')) fails.push('셋째에 새 판: ::error가 나옴');
+    // 앱 지문이 그대로인 차수(이미 같은 판): 첫 받기에 끝
+    const same = run({ newAfter: 1, tick: 3 });
+    if (same.status !== 0 || same.args.length !== 1 || same.sleeps.length) fails.push(`같은 판: 끝 값 ${same.status}·받기 ${same.args.length}·쉼 ${same.sleeps.length}(바람 0·1·0)`);
+    // Pages 빌드가 실패·취소(옛 판이 그대로)
+    const stale = run({ newAfter: 0, tick: 60 });
+    if (stale.status !== 1) fails.push(`옛 판 그대로: 끝 값 ${stale.status}(바람 1) — ${stale.out}`);
+    if (!stale.out.includes(`::error title=Live site check::${URL} did not serve this build (${NEW}) within 660 s`)) fails.push(`옛 판 그대로: ::error 줄 없음 — ${stale.out}`);
+    if (!stale.summary.includes(`Live site check: ${URL} did not serve this build`)) fails.push(`옛 판 그대로: 작업 요약 줄 없음 — ${stale.summary}`);
+    if (stale.args.length < 10 || stale.args.length > 12) fails.push(`옛 판 그대로: 받기 ${stale.args.length}번(가짜 시계 60초씩 660초 — 약 11번)`);
+    // 받기 자체가 실패(사이트 404·연결 끊김 — curl --fail): 셸이 멈추지 않고 끝 시간까지 다시 받은 뒤 실패
+    const broken = run({ newAfter: 1, tick: 165, rc: 22 });
+    if (broken.status !== 1 || !broken.out.includes('::error title=Live site check::')) fails.push(`받기 실패: 끝 값 ${broken.status}·::error ${broken.out.includes('::error')} — ${broken.out}`);
+    if (broken.args.length < 2) fails.push(`받기 실패: 받기 ${broken.args.length}번(다시 받지 않고 멈춤)`);
+    // 빌드 폴더에 판 줄이 없으면(주석의 VERSION 낱말만) 받지 않고 실패
+    const none = run({ cwd: noVersion, newAfter: 1, tick: 3 });
+    if (none.status !== 1 || none.args.length || !none.out.includes('::error title=Live site check::No service worker version line')) fails.push(`판 줄 없음: 끝 값 ${none.status}·받기 ${none.args.length} — ${none.out}`);
     expect(fails).toEqual([]);
   });
 });

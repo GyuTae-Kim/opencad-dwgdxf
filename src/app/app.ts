@@ -29,6 +29,7 @@ import { DEFAULT_SNAPS, SNAP_NAMES, type SnapPoint, type ViewportSnap, findSnaps
 import { type ViewportPick, geometryToPaper, layoutXfs, viewportPick, viewportSnaps } from './vpsnap';
 import { coverBoxes } from './overlay-place';
 import { type Acquired, type PolarTip, objectTrack, polarTrack } from './tracking';
+import { activeEditor } from './textedit/editor';
 import { type PolarSettings, angleBase, clockwise, otrackDirections, polarAddList, polarDirections, polarReference, shiftAcquire, trackAngleText } from './polar';
 import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
@@ -471,6 +472,8 @@ export class App {
         this.refreshSelectionOverlay();
         this.ui?.refreshStatus();
         this.scheduleDetail();
+        // 열린 글 편집기는 다음 그리기 틀에 한 번 자리를 맞춘다(422차 — 전에는 편집기가 틀마다 보기를 읽었다)
+        activeEditor()?.follow();
       },
       viewportView: (vp, patch) => this.onViewportView(vp, patch),
     });
