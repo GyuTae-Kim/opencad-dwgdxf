@@ -38,6 +38,7 @@ const STYLE = `
 .re-bar button:hover{background:#4a5564}
 .re-bar button.save{color:#9fd0ff}
 .re-bar .sep{width:1px;height:16px;background:#46505d;margin:0 3px}
+:root[data-theme=light] .re-bar :focus-visible{outline:2px solid currentColor}
 `;
 
 function ensureStyle(): void {

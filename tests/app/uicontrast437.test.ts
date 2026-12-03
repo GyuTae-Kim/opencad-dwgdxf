@@ -119,6 +119,8 @@ type Layer = Ref | Ref[];
 const ts = (file: string, sel: string, prop: string): Ref => `ts:${file}|${sel}|${prop}`;
 
 function raw(ref: Ref, t: Theme, c: Cond): string | undefined {
+  // 'light:<값 하나>' — 밝은 테마에서만 읽는다(.ts 창 CSS의 밝은 테마 규칙)
+  if (ref.startsWith('light:')) return t === 'light' ? raw(ref.slice(6), t, c) : undefined;
   if (ref.startsWith('=')) return ref.slice(1);
   const parts = ref.split('|');
   if (ref.startsWith('ts:')) {
@@ -246,8 +248,10 @@ const CMD: Layer[] = ['.cmdline|background'];
 
 /** 전역 키보드 초점 고리(2px 강조색, 칸 밖 1px) */
 const FOCUS = ":where(button, a[href], summary, select, [tabindex]:not([tabindex='-1']), [role='tab'], [role='menuitem']):focus-visible|outline";
-/** 밝은 테마에서도 어두운 판(고른 도면 탭 — 도면 영역 색·참조 편집 막대)에 붙은 칸의 고리 — 437차 */
-const DARK_PANEL = ':is(.filetab.active, .re-bar) :focus-visible|outline';
+/** 밝은 테마에서도 어두운 판(고른 도면 탭 — 도면 영역 색)에 붙은 칸의 고리 — 437차 */
+const DARK_PANEL = '.filetab.active :focus-visible|outline';
+/** 같음 — 참조 편집 막대(그 창 CSS — 밝은 테마 규칙) */
+const DARK_REBAR = `light:${ts('src/app/refedit-ui.ts', ':root[data-theme=light] .re-bar :focus-visible', 'outline')}`;
 const XOP = ['.filetab .x:focus-visible|opacity', '.filetab .x|opacity'];
 
 // ---------------------------------------------------------------------------
@@ -296,8 +300,8 @@ const RINGS: Ring[] = [
   R('F19', '도면 탭 열기 — 고른 탭(안쪽 고리, 도면 영역 색)', TAB_ON, { ring: [DARK_PANEL, FOCUS], cur: ['.filetab-open|color'], inh: ['.filetab.active|color'] }),
   R('F20', '도면 탭 닫기 ✕ — 고르지 않은 탭(칸 opacity)', TAB, { op: XOP }),
   R('F21', '도면 탭 닫기 ✕ — 고른 탭(칸 opacity)', TAB_ON, { ring: [DARK_PANEL, FOCUS], cur: ['.filetab.active .x|color', '.icon-btn|color'], inh: ['.filetab.active|color'], op: XOP }),
-  R('F22', '참조 편집 막대 단추(도면 위)', REBAR, { ring: [DARK_PANEL, FOCUS], cur: [ts(RE, '.re-bar button', 'color')], inh: [ts(RE, '.re-bar', 'color')], draw: true }),
-  R('F23', '참조 편집 막대 저장 단추(도면 위)', REBAR, { ring: [DARK_PANEL, FOCUS], cur: [ts(RE, '.re-bar button.save', 'color')], draw: true }),
+  R('F22', '참조 편집 막대 단추(도면 위)', REBAR, { ring: [DARK_REBAR, FOCUS], cur: [ts(RE, '.re-bar button', 'color')], inh: [ts(RE, '.re-bar', 'color')], draw: true }),
+  R('F23', '참조 편집 막대 저장 단추(도면 위)', REBAR, { ring: [DARK_REBAR, FOCUS], cur: [ts(RE, '.re-bar button.save', 'color')], draw: true }),
   R('F24', '도면 비교 막대 단추(도면 위)', CMPBAR, { draw: true }),
   R('F25', '글 편집기 막대 단추', TEBAR),
   R('F26', '글 편집기 상자(도면 위 — 1px 윤곽)', [], { ring: [ts(TE, '.te-box:focus', 'outline')], inner: TEBOX, draw: true, thin: true }),

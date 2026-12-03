@@ -1689,7 +1689,8 @@ kbd {
 }
 .prop-row.edit input:focus,
 .prop-row.edit select:focus,
-.prop-row.edit textarea:focus {
+.prop-row.edit textarea:focus,
+.cell-select:focus {
   border-color: var(--accent);
   background: var(--bg-input);
   outline: 0;
@@ -1748,15 +1749,11 @@ table.grid td.layer-name {
   font: inherit;
   font-size: 11px;
 }
-.cell-select:hover,
-.cell-select:focus {
+/* 초점은 특성 값 칸 초점 규칙(강조 테두리 — 위)을 따른다. 올림과 같은 흐린 테두리뿐이라 1.1~1.5:1이었다(437차 — WCAG 1.4.11) */
+.cell-select:hover {
   border-color: var(--border-soft);
   background: var(--bg-input);
   outline: 0;
-}
-/* 초점은 올림과 달리 강조 테두리 — 흐린 테두리뿐이라 1.1~1.5:1이었다(437차 — WCAG 1.4.11, 특성 값 칸 초점과 같은 꼴) */
-.cell-select:focus {
-  border-color: var(--accent);
 }
 .cell-select option {
   background: var(--bg-input);
@@ -2092,12 +2089,12 @@ button.aci.on {
 :root[data-theme='light'] .filetab.active {
   color: #e8ebf0;
 }
-/* 437차(WCAG 1.4.11): 그 탭의 ✕(.icon-btn 글 색 — 어두움)는 도면 영역 색 위 1.0:1이었다 → 탭 글 색. 밝은 테마에서도 어두운 판(고른 탭·참조 편집 막대 —
-   refedit-ui.ts) 안의 초점 고리는 밝은 테마 강조색이 2.0~2.9:1이라 그 칸 글 색으로 */
-:root[data-theme='light'] .filetab.active .x {
+/* 437차(WCAG 1.4.11): 고른 탭의 ✕는 탭 글 색을 따른다(밝은 테마에서 .icon-btn 글 색 — 어두움 — 이라 도면 영역 색 위 1.0:1이었다; 어두운 테마는 같은 색).
+   밝은 테마에서도 어두운 판(고른 탭 — 참조 편집 막대는 refedit-ui.ts) 안의 초점 고리는 밝은 테마 강조색이 2.1~2.9:1이라 그 칸 글 색으로 */
+.filetab.active .x {
   color: inherit;
 }
-:root[data-theme='light'] :is(.filetab.active, .re-bar) :focus-visible {
+:root[data-theme='light'] .filetab.active :focus-visible {
   outline: 2px solid currentColor;
 }
 /* 밝은 테마 색 대비(359차 — WCAG 1.4.3·1.4.11): 시작 화면·카드는 도면 영역 색(어두움) 바탕에 밝은 테마 글(어두움)을 얹어 약 1.0~2.2:1이었다.
