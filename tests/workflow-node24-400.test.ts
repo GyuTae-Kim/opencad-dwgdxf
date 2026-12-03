@@ -507,7 +507,8 @@ describe('main 배포 시험 되풀이 건너뛰기(423차)', () => {
     const fails: string[] = [];
     // 줄 머리(「- 」 단계 시작 — main 조각은 if 줄이 단계 머리)만 다르다
     const pick = (lines: string[], re: RegExp) => lines.filter((l) => re.test(l)).map((l) => l.trim().replace(/^- /, ''));
-    for (const re of [/^ {4}name: test \(/, /^ {8}shard: \[/, /^ {10}node-version:/, /run: npx vitest run --shard=/, /^ {4}timeout-minutes:/, /^ {6}fail-fast:/]) {
+    // 442차: 판은 뿌리 .nvmrc 하나(node-version-file — tests/app/location442) — 두 조각이 같은 판 열쇠를 읽는지 그대로 견준다
+    for (const re of [/^ {4}name: test \(/, /^ {8}shard: \[/, /^ {10}node-version(?:-file)?:/, /run: npx vitest run --shard=/, /^ {4}timeout-minutes:/, /^ {6}fail-fast:/]) {
       const a = pick(pr, re).join(' | ');
       const b = pick(job, re).join(' | ');
       if (!a || a !== b) fails.push(`${re.source}: PR 「${a}」 ↔ main 「${b}」`);
