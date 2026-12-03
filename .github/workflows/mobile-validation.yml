@@ -226,6 +226,21 @@ jobs:
             .runtime/performance/*.html
             .runtime/performance/*.png
             .runtime/performance/*.txt
+      # 420차(실패 진단 감사): 실패하면 까닭을 작업 요약·검사 알림에 — 뒤에서 돈 설치(글꼴·lighthouse·Chrome 데우기)와 견줌 서버 기록은 RUNNER_TEMP에만 있어
+      # 알림이 「exit code 1」뿐이었다(설치 실패·끊김, lighthouse 오류). 성공 실행은 건너뛴다(덮는 일·측정 그대로)
+      - name: Show why the mobile check failed
+        if: failure()
+        run: |
+          echo "::error title=validate-mobile::A step failed — the tails of the background install and server logs are in the job summary"
+          {
+            echo '### validate-mobile failed — log tails'
+            for f in "$RUNNER_TEMP"/bg/*.log "$RUNNER_TEMP"/mobile-*.log; do
+              [ -s "$f" ] || continue
+              printf '\n%s\n```\n' "$(basename "$f")"
+              tail -n 15 "$f"
+              printf '```\n'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       # 395차: 캐시를 받지 못해 apt로 깐 실행만(처음·이미지 판이 바뀜) 묶은 글꼴 파일을 맨 끝에 남긴다 — 이 PR을 다시 돌리면 받는다.
       # 다른 PR은 main 배포(deploy.yml)가 같은 열쇠로 남긴 것을 받는다
       - name: Save the Korean glyph files for re-runs
@@ -298,3 +313,31 @@ jobs:
           "$cli" -s="$session" upload public/samples/opencad-sample.dxf
           "$cli" -s="$session" run-code "$(cat tools/mobile-browser-check.js)" | tee .runtime/performance/browser.txt
           node tools/check-browser-result.mjs .runtime/performance/browser.txt
+      # 420차(실패 진단 감사 — NC 298차 꼴): 확인이 실패하면 까닭(도구 기록 browser.txt의 오류 줄·끝 줄)을 작업 요약·검사 알림에, 기록·서버·설치 기록을
+      # 7일 아티팩트로. 전에는 알림이 「exit code 1」뿐이고 기록을 올리지 않아 날 로그에만 있었다. 성공 실행은 둘 다 건너뛴다(확인 명령·덮는 일 그대로)
+      - name: Show why the browser check failed
+        if: failure()
+        run: |
+          first=$(grep -m1 -E 'Error' .runtime/performance/browser.txt 2>/dev/null || true)
+          first=${first//%/%25}
+          echo "::error title=browser-check::${first:-The browser check failed before writing its record — see the job summary}"
+          {
+            echo '### browser-check failed — log tails'
+            for f in .runtime/performance/browser.txt "$RUNNER_TEMP"/browser-candidate.log "$RUNNER_TEMP"/bg/*.log; do
+              [ -s "$f" ] || continue
+              printf '\n%s\n```\n' "$(basename "$f")"
+              tail -n 20 "$f"
+              printf '```\n'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: browser-check
+          retention-days: 7
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: |
+            .runtime/performance/browser.txt
+            ${{ runner.temp }}/browser-candidate.log
+            ${{ runner.temp }}/bg/*.log
