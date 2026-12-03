@@ -147,8 +147,8 @@ async function network(r: unknown): Promise<Response> {
   Object.defineProperty(res, 'type', { value: 'basic' });
   return res;
 }
-/** 같은 저장소(stores)를 나눠 쓰는 판 하나의 서비스 워커 */
-function worker(stores: Stores, d: Deploy) {
+/** 같은 저장소(stores)를 나눠 쓰는 판 하나의 서비스 워커. active는 그때 맡은 판 워커(registration.active — state: activating·activated) */
+function worker(stores: Stores, d: Deploy, active: { state: string } | null = null) {
   const listeners = new Map<string, Listener>();
   const key = (r: unknown) => new URL(typeof r === 'string' ? r : (r as { url: string }).url).href;
   const cacheOf = (name: string) => {
@@ -164,7 +164,7 @@ function worker(stores: Stores, d: Deploy) {
   const caches = { open: async (n: string) => cacheOf(n), keys: async () => [...stores.keys()], delete: async (n: string) => stores.delete(n) };
   const self = {
     location: { origin: 'https://x.test' },
-    registration: { scope: SCOPE },
+    registration: { scope: SCOPE, active },
     clients: { claim: async () => {} },
     skipWaiting: () => {},
     addEventListener: (t: string, f: Listener) => listeners.set(t, f),
@@ -233,10 +233,12 @@ describe('412차 서비스 워커 — 판 A → B(→ C)', () => {
     const a = worker(stores, deploy('a1'));
     await a.install();
     await a.activate();
+    // 맡은 판 A는 다 넘겨받음(activated)
+    const on = { state: 'activated' };
     publish(deploy('b2'));
-    await worker(stores, deploy('b2')).install();
+    await worker(stores, deploy('b2'), on).install();
     publish(deploy('c3'));
-    await worker(stores, deploy('c3')).install();
+    await worker(stores, deploy('c3'), on).install();
     const left = appCaches(stores);
     if (left.includes('opencad-dwgdxf-app-b2')) fails.push(`버려진 판 B 캐시가 남음 — 앱 캐시 ${left.join(', ')}(다음 활성까지 판마다 쌓임)`);
     if (!left.includes('opencad-dwgdxf-app-a1')) fails.push('맡은 판 A 캐시를 지움');
@@ -246,6 +248,33 @@ describe('412차 서비스 워커 — 판 A → B(→ C)', () => {
     try {
       const ed = await a.get('assets/editor-a1.js').catch(() => undefined);
       if ((await ed?.text()) !== 'a1 assets/editor-a1.js') fails.push('맡은 판 A가 오프라인에서 제 조각을 내지 못함');
+    } finally {
+      online = true;
+    }
+    if (!stores.has('opencad-step-app-v9')) fails.push('다른 앱 캐시(opencad-step-app-v9)를 지움');
+    expect(fails, fails.join('\n')).toEqual([]);
+  });
+
+  it('바) 맡은 판이 넘겨받는 중(activating)이면 설치가 앱 캐시를 지우지 않는다 — 곧 맡을 판 B의 캐시가 남아 B가 오프라인으로 답한다', async () => {
+    const fails: string[] = [];
+    const stores = otherApp();
+    publish(deploy('a1'));
+    const a = worker(stores, deploy('a1'));
+    await a.install();
+    await a.activate();
+    publish(deploy('b2'));
+    const b = worker(stores, deploy('b2'), { state: 'activated' });
+    await b.install();
+    // B가 맡기 시작함(activate가 A 캐시에서 옮기고 지우는 중) — 그 사이 판 C 설치가 끝난다(앱 캐시는 만든 차례로 A·B·C)
+    publish(deploy('c3'));
+    await worker(stores, deploy('c3'), { state: 'activating' }).install();
+    const left = appCaches(stores);
+    for (const v of ['a1', 'b2', 'c3']) if (!left.includes(`opencad-dwgdxf-app-${v}`)) fails.push(`판 ${v} 캐시를 지움 — 앱 캐시 ${left.join(', ')}(맡은 판이 넘겨받는 중이면 그 activate가 정리한다)`);
+    await b.activate();
+    online = false;
+    try {
+      const ed = await b.get('assets/editor-b2.js').catch(() => undefined);
+      if ((await ed?.text()) !== 'b2 assets/editor-b2.js') fails.push('B가 맡은 뒤 오프라인에서 제 조각(editor-b2)을 내지 못함 — 설치가 지운 B 캐시를 activate가 빈 채 다시 만듦');
     } finally {
       online = true;
     }
