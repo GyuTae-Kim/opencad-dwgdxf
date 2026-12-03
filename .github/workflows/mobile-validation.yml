@@ -281,6 +281,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bg"
           nohup sh .github/korean-glyphs.sh > "$RUNNER_TEMP/bg/fonts.log" 2>&1 &
+      # 424차(단계 시간 흔들림 감사 — NC 302차 꼴): 확인 단계가 8~44초로 흔들렸다 — 느린 실행(r414)은 쪽을 열기 전 Chrome 찬 시작이 약 32초(빠른 실행 1.4초).
+      # validate-mobile(CI 7차)과 같은 명령으로 확인과 같은 시스템 Chrome(tools/mobile-browser.json channel chrome)을 빈 쪽으로 한 번 띄웠다 꺼서 데운다 —
+      # setup-node·npm ci·도구 설치·빌드와 겹친다. 따로 된 프로필·60초 끊기, 실패해도 확인을 막지 않는다. 확인은 그대로 새 세션이다
+      - name: Start warming Chrome in the background
+        run: |
+          mkdir -p "$RUNNER_TEMP/bg"
+          nohup sh -c 't=$(date +%s%N); timeout 60 "$(command -v google-chrome-stable || command -v google-chrome)" --headless --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/bg/warm-profile" --dump-dom about:blank > /dev/null 2>&1; w=$?; echo "chrome warm-up exit $w in $(( ($(date +%s%N) - t) / 1000000 )) ms"; echo 0 > "$RUNNER_TEMP/bg/warm.rc"' > "$RUNNER_TEMP/bg/warm.log" 2>&1 &
       # 421차(main 배포 실패가 묻히지 않게 — NC 299차 꼴): 11-26~27에 main 배포가 52번 잇달아 실패해 사이트가 약 38시간 옛 판이었는데 PR 검사는 모두 통과해
       # 그동안 PR 53개가 병합되고 CI 차수에서야 알았다. 끝난 main 배포 하나를 보고 실패면 PR 검사에 경고 한 줄·작업 요약 한 줄만 남긴다 — 이 PR 검사를 실패로
       # 만들지 않는다(continue-on-error, 읽기 실패도 0으로 끝). 시험·빌드·확인·측정과 상관없는 읽기 하나(약 1초 — 임계 경로 밖 작업, 가장 늦은 작업은 시험 조각)
@@ -313,8 +320,9 @@ jobs:
         # 396차(공용 규칙 20번): 캐시 없는 첫 실행은 apt 길 — #451 validate-mobile이 326초로 5분에 끊겼다(같은 실행 이쪽은 22초). 같은 까닭으로 10분
         timeout-minutes: 10
         run: |
-          until [ -e "$RUNNER_TEMP/bg/fonts.rc" ] && [ -e "$RUNNER_TEMP/bg/audit.rc" ]; do sleep 0.5; done
-          tail -n 3 "$RUNNER_TEMP/bg/fonts.log" "$RUNNER_TEMP/bg/audit.log"
+          # 424차: Chrome 데우기(warm.rc)도 기다린다 — 끝 값은 보지 않는다(데우기 실패는 확인을 막지 않음)
+          until [ -e "$RUNNER_TEMP/bg/fonts.rc" ] && [ -e "$RUNNER_TEMP/bg/audit.rc" ] && [ -e "$RUNNER_TEMP/bg/warm.rc" ]; do sleep 0.5; done
+          tail -n 3 "$RUNNER_TEMP/bg/fonts.log" "$RUNNER_TEMP/bg/audit.log" "$RUNNER_TEMP/bg/warm.log"
           [ "$(cat "$RUNNER_TEMP/bg/fonts.rc")" = 0 ] && [ "$(cat "$RUNNER_TEMP/bg/audit.rc")" = 0 ]
       - name: Check the candidate build in a mobile browser
         timeout-minutes: 5
