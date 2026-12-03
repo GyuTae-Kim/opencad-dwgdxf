@@ -5,7 +5,7 @@ import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
 import { DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
-import { type UnitSettings, formatAngle, formatLength } from '../core/units';
+import { type UnitSettings, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
 import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve, TAU } from '../geom/curves';
 import { hatchLoops } from '../render/hatch';
 import { decodePercent } from '../text/mtext';
@@ -251,6 +251,15 @@ export function dimMeasurement(d: DimensionEntity, doc?: CadDocument): number {
   return dimMeasurementOf(d, doc);
 }
 
+/** 각도 치수(두 선·세 점 — 호 길이 치수는 길이): 측정값이 라디안 */
+export const isAngleDim = (d: DimensionEntity): boolean => d.subtype !== 'ARC_DIMENSION' && ((d.dimType & 7) === 2 || (d.dimType & 7) === 5);
+
+/**
+ * 치수 측정값 글: 각도는 도, 길이는 소수 넷째 자리(표시 문자 줄은 치수 유형 꼴 — DIMDEC 등). LIST·DBLIST·휴대폰 정보 카드·특성 팔레트·빠른 특성·치수 목록이
+ * 이 함수 하나(417차 — 특성 팔레트·빠른 특성은 숫자 칸 꼴이라 각도 치수를 라디안 「0.581776」, 길이를 「12.34549」로 보여 LIST 「33.3333°」·「12.3455」와 달랐다)
+ */
+export const measurementText = (value: number, isAngle: boolean): string => (isAngle ? formatAngle(value, { aunits: 0, auprec: 4 }) : formatLength(value, { lunits: 2, luprec: 4 }));
+
 /** 치수 문자 MTEXT의 평문: 숫자 바로 뒤 쌓은 분수 앞에 빈칸을 둔다(`10{\H1x;\S1#2;}"` → `10 1/2"` — plainText만으로는 `101/2"`) */
 function dimPlainText(s: string): string {
   return plainText(s.replace(/(\d)((?:\{\\H[^;\\]*;)?\\S)/g, '$1 $2'));
@@ -286,12 +295,13 @@ function zeroSuppress(s: string, dimzin: number): string {
 export function dimDisplayText(doc: CadDocument, d: DimensionEntity): { text: string; value: number; formatted: string; isAngle: boolean } {
   const v = dimVars(doc, d);
   const k = d.dimType & 7;
-  const isAngle = d.subtype !== 'ARC_DIMENSION' && (k === 2 || k === 5);
+  const isAngle = isAngleDim(d);
   const m = dimMeasurement(d, doc);
   let formatted: string;
+  // 숫자 문자는 치수 글(도면 내용) 쪽이라 부호·꼴 그대로(rawAngle·rawLength — 417차 화면 글 고침 밖)
   if (isAngle) {
     const prec = Number(v.DIMADEC ?? 0) >= 0 ? Number(v.DIMADEC) : Number(v.DIMDEC ?? 0);
-    formatted = formatAngle(m, { aunits: Number(v.DIMAUNIT ?? 0) === 1 ? 1 : Number(v.DIMAUNIT ?? 0), auprec: prec });
+    formatted = rawAngle(m, { aunits: Number(v.DIMAUNIT ?? 0) === 1 ? 1 : Number(v.DIMAUNIT ?? 0), auprec: prec });
     formatted = zeroSuppress(formatted.replace('°', ''), Number(v.DIMAZIN ?? 0)) + (Number(v.DIMAUNIT ?? 0) === 0 ? '°' : '');
   } else {
     // 측정값(42)에는 DIMLFAC 몫이 이미 들어 있다(145차 — AutoCAD가 그렇게 적고, 파일에 없으면 dimMeasurementOf가 곱한다).
@@ -300,7 +310,7 @@ export function dimDisplayText(doc: CadDocument, d: DimensionEntity): { text: st
     const rnd = Number(v.DIMRND ?? 0);
     if (rnd > 0) val = Math.round(val / rnd) * rnd;
     const lunit = Number(v.DIMLUNIT ?? 2);
-    formatted = formatLength(val, { lunits: lunit === 6 ? 2 : lunit, luprec: Number(v.DIMDEC ?? 4) });
+    formatted = rawLength(val, { lunits: lunit === 6 ? 2 : lunit, luprec: Number(v.DIMDEC ?? 4) });
     if (lunit === 2 || lunit === 6) formatted = zeroSuppress(formatted, Number(v.DIMZIN ?? 0));
     const dsep = Number(v.DIMDSEP ?? 46);
     if (dsep && dsep !== 46) formatted = formatted.replace('.', String.fromCharCode(dsep));
@@ -542,7 +552,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       const t = dimDisplayText(doc, e);
       misc.push(
         { k: '치수 종류', v: dimTypeName(e) },
-        { k: '측정값', v: t.isAngle ? formatAngle(t.value, { aunits: 0, auprec: 4 }) : formatLength(t.value, { lunits: 2, luprec: 4 }) },
+        { k: '측정값', v: measurementText(t.value, t.isAngle) },
         fileRow('표시 문자', t.text),
         e.text ? fileRow('문자 재지정', plainText(e.text)) : { k: '문자 재지정', v: '없음' },
         fileRow('치수 스타일', e.dimStyle),

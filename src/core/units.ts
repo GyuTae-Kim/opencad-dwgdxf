@@ -86,8 +86,22 @@ function fraction(v: number, prec: number): string {
   return neg ? '-' + s : s;
 }
 
-/** 길이 표시 */
+/**
+ * 0으로 반올림된 음수 글의 빼기 표를 뗀다(417차): 계산 끝자리(−1e-9)·자릿수보다 작은 음수(−0.0004를 LUPREC 0으로)가 「-0.0000」·「-0」·건축 `-0'-0"`·「-0°」로
+ * 보였다(상태 막대·ID·LIST의 zeroish는 1e-9 밑만 0으로). 글에 1~9 숫자가 없을 때만 — 「-0.0004」·「-1.0000E-09」·유한하지 않은 값의 「-」는 그대로
+ */
+const unsignZero = (s: string): string => (s[0] === '-' && /0/.test(s) && !/[1-9]/.test(s) ? s.slice(1) : s);
+
+/**
+ * 길이 표시(화면 글 — 명령행·측정 카드·특성 팔레트·상태 막대 등 모든 자리가 이 함수 하나): 0으로 반올림된 음수는 부호 없이, 1e21 이상은 단위 꼴과 상관없이
+ * 과학 꼴(417차 — 379차 과학 꼴이 십진에만 있어 분수는 「1e+21」, 건축은 `83333333333333330000'-0"`이었다). 도면 내용 쪽 글은 rawLength
+ */
 export function formatLength(v: number, u: Pick<UnitSettings, 'lunits' | 'luprec'>, prec = u.luprec): string {
+  return unsignZero(rawLength(v, Math.abs(v) >= 1e21 ? { lunits: 1, luprec: prec } : u, prec));
+}
+
+/** 길이 글(부호·단위 꼴 그대로 — 417차 전의 formatLength): AutoLISP rtos(AutoCAD API 꼴)와 치수 숫자 문자(치수 목록 재지정 판정·편집 커널의 블록 숫자 바꾸기)가 쓴다 */
+export function rawLength(v: number, u: Pick<UnitSettings, 'lunits' | 'luprec'>, prec = u.luprec): string {
   if (!Number.isFinite(v)) return '-';
   switch (u.lunits) {
     case 1: {
@@ -121,15 +135,20 @@ export function formatLength(v: number, u: Pick<UnitSettings, 'lunits' | 'luprec
       return fraction(v, prec);
     default:
       // 1e21 이상은 toFixed가 「1e+21」(JS 꼴)이라 과학 꼴 1.0000E+21로(379차 — 깨진 파일의 좌표)
-      return Math.abs(v) >= 1e21 ? formatLength(v, { lunits: 1, luprec: prec }) : trimZeros(v.toFixed(prec));
+      return Math.abs(v) >= 1e21 ? rawLength(v, { lunits: 1, luprec: prec }) : trimZeros(v.toFixed(prec));
   }
 }
 
 const RAD = 180 / Math.PI;
 const TAU = Math.PI * 2;
 
-/** 각도 표시(라디안 입력, 도면의 각도 0 방향·방향은 적용하지 않은 순수 각도) */
+/** 각도 표시(화면 글 — 라디안 입력, 도면의 각도 0 방향·방향은 적용하지 않은 순수 각도): 0으로 반올림된 음수는 부호 없이(417차). 도면 내용 쪽 글은 rawAngle */
 export function formatAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, prec = u.auprec): string {
+  return unsignZero(rawAngle(a, u, prec));
+}
+
+/** 각도 글(부호 그대로 — 417차 전의 formatAngle): AutoLISP angtos와 치수 숫자 문자가 쓴다 */
+export function rawAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, prec = u.auprec): string {
   if (!Number.isFinite(a)) return '-';
   switch (u.aunits) {
     case 1: {

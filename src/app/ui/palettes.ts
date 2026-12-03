@@ -4,7 +4,7 @@ import type { CadColor, CadDocument, DimensionEntity, Entity, InsertEntity } fro
 import { tableKey } from '../../core/model';
 import { aciToRgb, nearestAci, rgbToCss } from '../../core/color';
 import { formatLength } from '../../core/units';
-import { colorText, dimDisplayText, dimTypeName, entityLength, entityProperties, lineweightText, typeName } from '../inquiry';
+import { colorText, dimDisplayText, dimTypeName, entityLength, entityProperties, lineweightText, measurementText, typeName } from '../inquiry';
 import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
 import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
@@ -899,7 +899,8 @@ export class Palette {
         const dec = (t.formatted.split('.')[1] ?? '').replace(/\D/g, '').length;
         match = Math.abs(num - fnum) <= 0.5 * Math.pow(10, -dec) + 1e-9;
       } else if (!e.text || e.text.includes('<>')) match = true;
-      list.push({ e, text: t.text, value: t.isAngle ? `${((t.value * 180) / Math.PI).toFixed(4)}°` : formatLength(t.value, { lunits: 2, luprec: 4 }), match });
+      // 측정값 글은 LIST·특성 팔레트와 같은 함수(417차)
+      list.push({ e, text: t.text, value: measurementText(t.value, t.isAngle), match });
     }
     const mism = list.filter((x) => x.match === false).length;
     const sel = h('select', { style: 'height:26px;min-height:min-content;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, h('option', { value: 'all' }, `모두 (${list.length})`), h('option', { value: 'mismatch' }, `재지정 값 불일치 (${mism})`));

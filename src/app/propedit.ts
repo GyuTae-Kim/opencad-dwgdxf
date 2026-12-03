@@ -9,7 +9,7 @@ import { formatAngle, formatLength, parseAngle, parseBearing, parseLength, type 
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import type { App } from './app';
-import { colorText, dimMeasurement, lineweightText } from './inquiry';
+import { colorText, dimMeasurement, isAngleDim, lineweightText, measurementText } from './inquiry';
 import { followOps } from './dimassoc';
 import { afterEditSolve } from './constraints-hook';
 import { lwCount, lwVertices, tidyWidths } from '../core/lwpoly';
@@ -384,8 +384,14 @@ export const DIMENSION_FIELDS: Field[] = [
     },
   },
   // 파일에 측정값이 없는 치수(R2000 전 DWG·DXF)는 정의점으로 잰 값(136차 — 전에는 R13·R14 DWG 0, DXF NaN)
-  // 길이 치수는 AutoCAD 42처럼 DIMLFAC 몫을 곱한 값(145차)
-  { label: '측정값', kind: 'number', readonly: true, get: (e, doc) => dimMeasurement(e as DimensionEntity, doc), set: () => undefined },
+  // 길이 치수는 AutoCAD 42처럼 DIMLFAC 몫을 곱한 값(145차). 글은 LIST·정보 카드와 같은 measurementText(417차 — 숫자 칸 꼴이라 각도 치수가 라디안이었다)
+  {
+    label: '측정값',
+    kind: 'text',
+    readonly: true,
+    get: (e, doc) => measurementText(dimMeasurement(e as DimensionEntity, doc), isAngleDim(e as DimensionEntity)),
+    set: () => undefined,
+  },
   dimVarField('문자 높이', 'DIMTXT'),
   dimVarField('화살표 크기', 'DIMASZ'),
   dimVarField('치수 축척 전체', 'DIMSCALE', 'number'),
