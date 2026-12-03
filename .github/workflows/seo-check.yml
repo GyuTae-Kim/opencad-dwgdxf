@@ -10,6 +10,8 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    # 418차: 걸리면 GitHub 기본 360분 동안 PR 검사가 노란 채로 남지 않게 — 최근 36·38초 × 3 이상, 최소 10분
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

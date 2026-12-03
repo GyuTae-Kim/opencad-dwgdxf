@@ -19,6 +19,8 @@ jobs:
   # 작업 수는 2 → 10(배포는 병합 뒤 약 1분 반 — 394차 잰 계정 동시 작업 최대 10/20에 더해도 한도 안, 넘으면 줄 서기일 뿐)
   build:
     runs-on: ubuntu-latest
+    # 418차: 걸리면 GitHub 기본 360분 동안 배포가 노란 채로 남지 않게 — 최근 31·39·48초 × 3 이상, 최소 10분
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -62,6 +64,9 @@ jobs:
   deploy:
     needs: [build, test]
     runs-on: ubuntu-latest
+    # 418차: 최근 12·13·17초(글꼴 캐시 맞음)지만 캐시 없는 첫 실행은 아래 글꼴 apt 길(#451 326초 — 공용 규칙 20번)이라 약 6분 × 3 이상 —
+    # 같은 글꼴 길의 baseline-reports와 같은 20분
+    timeout-minutes: 20
     steps:
       # 글꼴 스크립트(.github/korean-glyphs.sh)를 쓰려고
       - uses: actions/checkout@v5
