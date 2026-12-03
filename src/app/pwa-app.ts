@@ -7,6 +7,8 @@ import type { App } from './app';
 import type { Shell } from './ui/shell';
 import { acceptEmbeddedFiles, type EmbedWindow } from 'opencad-site-kit/embed/app';
 import { AUTOSAVE_FAILED, autosaveNow } from './autosave';
+import { languageFailed } from './i18n';
+import { CHUNK_TEXT } from './openerror';
 import { ask, toast } from './ui/dom';
 import { canUseServiceWorker, consumeLaunchFiles, parseLaunchQuery, registerServiceWorker, shareErrorMessage, usedResourceUrls, whenVisible, withoutLaunchQuery } from './pwa';
 
@@ -50,14 +52,46 @@ export async function applyUpdate(app: Pick<App, 'docs'>, apply: () => void, sav
   return true;
 }
 
-function offerUpdate(app: App, apply: () => void): void {
-  toast('새 버전이 있습니다.', 'info', 0, {
+/**
+ * 지금 알리는 새 판(412차): 판이 A→B→C로 거듭 바뀌면(앞 판이 맡은 채 B가 기다리는데 C가 설치됨) 알림이 판마다 쌓이고 옛 B 알림의 새로 고침은 버려진
+ * 워커에 보내 아무 일도 하지 않았다 — 가장 새 판 알림 하나만 두고, 이미 열린 물음에서 고른 새로 고침도 그 판으로
+ */
+let offer: { go: () => void; note?: HTMLElement } | null = null;
+
+/**
+ * 「새 버전이 있습니다」 알림. 알릴 때 이 탭을 맡은 워커(sw.controller)를 쥐어 두고, 고를 때 이미 바뀌었으면(다른 탭이 먼저 새로 고침을 골라 새 판이
+ * 이 탭도 맡음 — 기다리는 워커가 없어 SKIP_WAITING이 아무 일도 하지 않는다, 412차) 곧바로 다시 읽는다. 저장하지 않은 도면은 어느 쪽이든 묻고 자동 저장한 뒤
+ */
+function offerUpdate(app: App, apply: () => void, sw: { readonly controller: unknown }, reload: () => void): void {
+  const by = sw.controller;
+  offer?.note?.remove();
+  offer = { go: () => (sw.controller === by ? apply() : reload()) };
+  showUpdate(app);
+}
+
+function showUpdate(app: App): void {
+  const mine = offer!;
+  mine.note = toast('새 버전이 있습니다.', 'info', 0, {
     label: '새로 고침',
     run: () =>
-      void applyUpdate(app, apply).then((done) => {
-        if (!done) offerUpdate(app, apply);
+      void applyUpdate(app, () => offer!.go()).then((done) => {
+        // 나중에: 그 사이 더 새 판 알림이 떴으면 그것 하나만 남긴다
+        if (!done && offer === mine) showUpdate(app);
       }),
   });
+}
+
+/** 떠 있는 「다시 읽기」 알림(412차 — 단추 든 알림은 쌓아 두므로 같은 실패가 거듭되어도 하나만) */
+let reloadNote: HTMLElement | null = null;
+
+/**
+ * 나눠 받는 조각을 받지 못했다(412차 — 새 판 배포 뒤 열어 둔 옛 탭의 언어 사전: 옛 조각이 서버에서 지워졌거나 인터넷이 끊김): 이미 있는 안내 글에
+ * 「새로 고침」 단추를 단 알림 하나(홈 화면 앱은 브라우저 새로 고침 단추가 없다). 새로 고침은 새 판 바꾸기와 같은 길(저장하지 않은 도면은 묻고 자동 저장)
+ */
+function offerReload(app: App, reload: () => void): void {
+  reloadNote?.remove();
+  // 경고(polite — 이 파일의 다른 실패 알림과 같은 꼴): 화면 낭독기 role=alert는 표에 든 오류 알림만(399차 liveregion)
+  reloadNote = toast(CHUNK_TEXT, 'warn', 0, { label: '새로 고침', run: () => void applyUpdate(app, reload) });
 }
 
 function whenIdle(fn: () => void): void {
@@ -72,9 +106,11 @@ function whenIdle(fn: () => void): void {
 
 /**
  * 편집기가 준비된 뒤 한 번 부른다. 서비스 워커는 페이지가 다 뜨고 한가할 때 등록한다(첫 화면을 늦추지 않게).
- * 개발 서버와 서비스 워커를 못 쓰는 곳(파일 주소·http 원격)에서는 파일 열기 연결만 한다
+ * 개발 서버와 서비스 워커를 못 쓰는 곳(파일 주소·http 원격)에서는 파일 열기 연결만 한다. 언어 사전 조각을 받지 못한 알림(412차)은 어디서나 건다.
+ * reload는 쪽 다시 읽기(새 판으로 바꾼 뒤·다른 탭이 이미 바꾼 뒤·조각을 받지 못한 뒤 — 시험이 가짜로 바꾼다)
  */
-export function installPwa(app: App, shell: Shell): void {
+export function installPwa(app: App, shell: Shell, reload: () => void = () => location.reload()): void {
+  languageFailed.fn = () => offerReload(app, reload);
   consumeLaunchFiles(
     (files) => void shell.openFiles(files),
     (url) => void handleLaunchQuery(shell, url),
@@ -84,7 +120,7 @@ export function installPwa(app: App, shell: Shell): void {
   whenIdle(() => {
     const sw = navigator.serviceWorker;
     // 홈 화면 앱은 오래 열려 있다: 앱으로 돌아올 때(whenVisible) 새 판이 있는지 본다
-    void registerServiceWorker(sw, new URL('sw.js', document.baseURI), (apply) => offerUpdate(app, apply), undefined, { onVisible: whenVisible }).then((reg) => {
+    void registerServiceWorker(sw, new URL('sw.js', document.baseURI), (apply) => offerUpdate(app, apply, sw, reload), reload, { onVisible: whenVisible }).then((reg) => {
       if (!reg) return;
       // 서비스 워커가 맡기 전에 받은 파일(이 언어의 사전·글꼴 등)도 담아 두게 알린다
       void sw.ready.then((r) => r.active?.postMessage({ type: 'CACHE_URLS', urls: usedResourceUrls(performance.getEntriesByType('resource'), r.scope) }));

@@ -14,6 +14,8 @@ type RecordValue = { source: string; rendered: string };
  * 보일 글을 돌려준다(도면 글이면 원문 그대로). undefined면 아래 번역을 그대로 한다
  */
 export const fileGuard: { fn?: (text: string, language: string, el: Element) => string | undefined } = {};
+/** 언어 사전 조각을 받지 못했을 때 편집기가 알린다(412차 — 새 판 배포 뒤 옛 탭은 옛 사전 조각이 서버에 없어 404: 전에는 언어 메뉴가 조용히 아무 일도 하지 않았다). 첫 화면 조각에는 고리만 */
+export const languageFailed: { fn?: () => void } = {};
 // 다른 OpenCAD 앱(SKP·STEP)에만 있는 칸(.pmi-layer·.tree-name·.scene-tabs 등)은 뺐다(104차 — 이 앱에는 없는 클래스, 첫 화면 조각 크기)
 // font(389차): 브라우저 쪽 번역(Chrome 「이 페이지 번역」)이 글 마디를 바꿔 넣는 <font> 두 겹 — 앱은 font를 만들지 않는다. 그 안 번역 글을
 // 사전에서 거꾸로 찾아 화면 언어로 되옮기면 번역기가 다시 옮겨 서로 끝없이 되불렀다
@@ -107,7 +109,7 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
     }
   }
   async function changeLanguage(next: string): Promise<void> {
-    try { await loadLanguage(next); } catch { return; }
+    try { await loadLanguage(next); } catch { languageFailed.fn?.(); return; }
     const url = new URL(languageUrl(location.href,next));
     // Dev servers use /en/; published apps use /opencad-<format>/en/.
     if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {

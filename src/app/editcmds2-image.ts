@@ -17,6 +17,7 @@ import { unlockedOnly } from './layers';
 import { pdfFileBytes, refHooks, replacePdfRaster } from './refs';
 import { dialog, form, h } from './ui/dom';
 import { ft } from './filetext';
+import { failureLine } from './openerror';
 
 const isImage = (e: Entity | undefined): e is ImageEntity => e?.type === 'IMAGE';
 const isPdf = (e: Entity | undefined): e is UnderlayEntity => e?.type === 'PDFUNDERLAY';
@@ -292,7 +293,8 @@ export function registerEditCmds2Image(app: App): void {
       try {
         opened = await r.openPdf(bytes);
       } catch (e) {
-        ctx.print(`PDF를 열지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        // PDF 해석기 조각을 받지 못함(412차 — 새 판 배포 뒤 옛 탭)은 영어 원문 대신 이미 있는 안내 글 한 줄(failureLine)
+        ctx.print(failureLine(e, (m) => `PDF를 열지 못했습니다: ${m}`), 'err');
         return;
       }
       try {

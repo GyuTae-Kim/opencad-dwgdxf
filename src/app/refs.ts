@@ -13,6 +13,7 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import { type MenuItem, dialog, h, showMenu, toast } from './ui/dom';
 import { ft } from './filetext';
+import { failureLine, isChunkFailure } from './openerror';
 
 export interface RefItem {
   kind: 'image' | 'xref' | 'pdf';
@@ -388,7 +389,10 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
       let opened;
       try {
         opened = await r.openPdf(pdfData.get(fk)!);
-      } catch {
+      } catch (e) {
+        // PDF 해석기가 워커 조각을 받지 못함(412차 — 새 판 배포 뒤 옛 탭·인터넷 끊김)은 파일 탓이 아니다: 「읽지 못한 PDF」로 세거나 이은 바이트를
+        // 버리지 않고 아래 안내 한 줄로(다시 읽은 뒤 그대로 그린다)
+        if (isChunkFailure(e)) throw e;
         failed.push(fk);
         pdfData.delete(fk);
         continue;
@@ -412,7 +416,8 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
       }
     }
   } catch (e) {
-    app.cmd.print(`PDF를 그리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    // 조각 받기 실패는 영어 원문 대신 이미 있는 안내 글 한 줄(412차 — openerror.ts failureLine)
+    app.cmd.print(failureLine(e, (m) => `PDF를 그리지 못했습니다: ${m}`), 'err');
   } finally {
     app.ui.setBusy(null);
   }

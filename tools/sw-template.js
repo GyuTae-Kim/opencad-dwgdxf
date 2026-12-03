@@ -9,6 +9,7 @@
  *   이 캐시는 그 파일들의 내용 지문(STATIC)이 바뀔 때만 비운다.
  * - 그 밖(같은 출처의 ?open= 도면 등)과 앱 범위 밖 주소는 손대지 않는다(바뀐 파일이 옛것으로 열리거나 큰 파일이 쌓이지 않게).
  * - 새 판은 설치만 하고 기다린다. 앱이 "새 버전" 알림에서 새로 고침을 고르면 SKIP_WAITING으로 바꾼다.
+ *   설치가 끝나면 이 판과 맡은 판 밖의 앱 캐시(더 새 판에 밀려 버려진 기다리던 판·설치에 실패한 반쪽)를 지운다(412차 — 판마다 쌓이지 않게).
  * - 앱이 CACHE_URLS로 서비스 워커가 맡기 전에 받은 파일 주소를 보내면, 위 규칙에 맞는 것만 담는다(첫 방문의 언어 사전·글꼴).
  * - 공유 받기(Android share_target): POST …/share-target의 도면을 최근 문서 IndexedDB(opencad-2d, recent)에 넣고
  *   그 언어 쪽 ?recent=<id>로 보낸다. 파일은 서버로 가지 않는다. 60MB보다 크면 ?share-error=too-big.
@@ -70,6 +71,16 @@ self.addEventListener('install', (event) => {
           return cache.put(url.href, res);
         }),
       );
+      // 쓰이지 않고 버려질 판의 캐시를 지운다(412차): 앞 판이 맡은 채 새 판이 거듭 설치되면(A가 맡고 B가 기다리는데 C가 설치됨 — B는 버려진다) B의
+      // 캐시를 아무도 지우지 않아 다음 활성까지 판마다 쌓였다. 남기는 것은 이 판과 맡은 판의 캐시 — 활성이 그보다 앞의 앱 캐시를 모두 지우므로 맡은 판의
+      // 캐시는 남은 것 가운데 가장 먼저 만든 것이다(caches.keys()는 만든 차례). 설치에 실패한 반쪽 캐시도 여기서 지워진다.
+      // 맡은 판이 아직 넘겨받는 중(activating — 그 activate가 앞 판 캐시에서 옮기고 지우는 중)이면 두고 그 activate가 정리하게 한다: 그때 앱 캐시는
+      // [앞 판, 곧 맡을 판, 이 판]일 수 있어 가장 앞 하나만 남기면 곧 맡을 판의 캐시를 지운다(그 activate가 빈 캐시를 다시 만들어 오프라인에서 빌드 결과가
+      // 어디에도 없다 — 412차 리드 검토). 맡은 판이 없으면(처음 설치) 가장 앞 하나를 남겨도 해가 없어 그대로(다음 활성이 지운다)
+      const on = self.registration.active;
+      if (on && on.state !== 'activated') return;
+      const apps = (await caches.keys()).filter((key) => key.startsWith(APP_PREFIX));
+      for (const key of apps.slice(1)) if (key !== CACHE) await caches.delete(key);
     })(),
   );
 });

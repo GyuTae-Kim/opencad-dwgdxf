@@ -21,6 +21,7 @@ import { pickOneFile, registerOnce } from './blkcmds-io';
 import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
+import { failureLine } from './openerror';
 
 const DWG_ACCEPT = '.dwg,.dxf,.DWG,.DXF';
 const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.gif,.bmp,.webp,.PNG,.JPG,.JPEG,.GIF,.BMP,.WEBP';
@@ -310,7 +311,8 @@ async function runPdfattach(app: App, ctx: CommandContext): Promise<void> {
     const r = await import('./pdfraster');
     opened = await r.openPdf(new Uint8Array(await file.arrayBuffer()));
   } catch (e) {
-    ctx.print(`${ft(file.name)}: PDF를 읽지 못했습니다(${e instanceof Error ? e.message : String(e)}). 암호가 걸렸거나 손상된 파일입니다.`, 'err');
+    // PDF 해석기 조각을 받지 못함(412차 — 새 판 배포 뒤 옛 탭)은 파일 탓이 아니다: 영어 원문·「손상된 파일」 대신 이미 있는 안내 글 한 줄(failureLine)
+    ctx.print(failureLine(e, (m) => `${ft(file.name)}: PDF를 읽지 못했습니다(${m}). 암호가 걸렸거나 손상된 파일입니다.`), 'err');
     return;
   } finally {
     app.ui.setBusy(null);
