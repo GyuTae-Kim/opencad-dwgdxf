@@ -4,6 +4,16 @@ import { aciToRgb, nearestAci, rgbToCss } from '../../core/color';
 import { colorText } from '../inquiry';
 import { dialog, h } from './dom';
 
+/** ByLayer·ByBlock 풀이(438차 — WCAG 3.1.4 약어: 화면 어디에도 뜻이 없었다). 그 밖의 값은 undefined */
+export const byTip = (v: string | null | undefined): string | undefined => (v === 'ByLayer' ? '도면층 설정을 따름' : v === 'ByBlock' ? '블록 참조 설정을 따름' : undefined);
+
+/** 칸의 설명 속성(attr)을 보이는 값 v의 풀이로 — 풀이가 없는 값이면 지운다 */
+export function markBy(el: Element, v: string | null | undefined, attr = 'title'): void {
+  const t = byTip(v);
+  if (t) el.setAttribute(attr, t);
+  else el.removeAttribute(attr);
+}
+
 export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: boolean } = {}): Promise<CadColor | null> {
   const dark = opt.dark ?? true;
   return new Promise((resolve) => {
@@ -60,8 +70,8 @@ export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: bo
       ? h(
           'div',
           { style: 'display:flex;gap:6px' },
-          h('button', { class: 'btn', onclick: () => set({ aci: 256 }) }, 'ByLayer'),
-          h('button', { class: 'btn', onclick: () => set({ aci: 0 }) }, 'ByBlock'),
+          h('button', { class: 'btn', title: byTip('ByLayer'), onclick: () => set({ aci: 256 }) }, 'ByLayer'),
+          h('button', { class: 'btn', title: byTip('ByBlock'), onclick: () => set({ aci: 0 }) }, 'ByBlock'),
         )
       : null;
     const body = h(
