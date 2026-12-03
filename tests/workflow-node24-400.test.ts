@@ -101,3 +101,34 @@ describe('워크플로 작업 시간 제한(418차)', () => {
     expect(fails).toEqual([]);
   });
 });
+
+/**
+ * PR 검사의 앞 실행 멈춤(419차): pull_request로 도는 워크플로는 맨 위 concurrency의 group에 PR 번호를 넣고 cancel-in-progress: true —
+ * 같은 PR에 새 커밋을 올리면 옛 커밋의 실행이 끝까지 돌며 러너 분·계정 동시 작업 칸(394차 — 20)을 쓰지 않게(덮는 일은 새 커밋 실행 그대로).
+ * group은 워크플로마다 달라야 한다(같으면 한 PR의 두 워크플로가 서로를 멈춘다). 419차 전에는 seo-check.yml에만 없었다.
+ */
+describe('PR 워크플로 앞 실행 멈춤(419차)', () => {
+  it('pull_request 워크플로마다 맨 위 concurrency(group에 PR 번호, cancel-in-progress: true)가 있고 group 이름이 겹치지 않는다', () => {
+    const dir = join(process.cwd(), '.github/workflows');
+    const fails: string[] = [];
+    const groups = new Map<string, string>();
+    let prFlows = 0;
+    for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+      const text = readFileSync(join(dir, f), 'utf8');
+      if (!/^on:\s*\n(?:[ \t].*\n)*?\s+pull_request:/m.test(text)) continue;
+      prFlows++;
+      const block = /^concurrency:\s*\n((?:[ \t]+.*\n)+)/m.exec(text)?.[1] ?? '';
+      const group = /^\s+group:\s*(.+?)\s*$/m.exec(block)?.[1];
+      if (!group) fails.push(`${f} — 맨 위 concurrency group 없음(같은 PR의 옛 실행이 끝까지 돈다)`);
+      else {
+        if (!group.includes('github.event.pull_request.number')) fails.push(`${f} — group 「${group}」에 PR 번호 없음(다른 PR끼리 멈춘다)`);
+        const other = groups.get(group);
+        if (other) fails.push(`${f} — group 「${group}」가 ${other}와 같음(두 워크플로가 서로를 멈춘다)`);
+        groups.set(group, f);
+      }
+      if (!/^\s+cancel-in-progress:\s*true\s*$/m.test(block)) fails.push(`${f} — cancel-in-progress: true 없음`);
+    }
+    expect(prFlows, 'pull_request 워크플로를 찾지 못함').toBeGreaterThanOrEqual(2);
+    expect(fails).toEqual([]);
+  });
+});
