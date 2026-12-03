@@ -199,6 +199,8 @@ export class TextEditor {
   private resolveFn: ((r: EditorResult | null) => void) | null = null;
   private readonly cleanups: (() => void)[] = [];
   private camKey = '';
+  /** 보기 바뀜 뒤 자리 맞춤을 기다리는 그리기 틀(follow — 없으면 0) */
+  private followRaf = 0;
   private k = 1;
   private scale = 0;
   private readonly fieldCache = new Map<string, string>();
@@ -483,8 +485,28 @@ export class TextEditor {
     }
     this.wrap.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) rotate(${(-rot).toFixed(6)}rad) translate(${tx}, ${ty})`;
     this.placeBar(vr);
+    this.camKey = this.viewKey();
+  }
+
+  /** 칸 자리를 정하는 보기 값(카메라·그리기 영역 상자) — place가 적어 두고 follow는 이 값이 바뀔 때만 다시 놓는다 */
+  private viewKey(): string {
+    const view = this.app?.view as unknown as { el?: HTMLElement; camera?: () => { cx: number; cy: number; scale: number } } | undefined;
     const cam = view?.camera?.();
-    this.camKey = cam ? `${cam.cx}|${cam.cy}|${cam.scale}|${vr.left}|${vr.top}|${vw}|${vh}` : 'none';
+    if (!cam) return 'none';
+    const vr = view?.el?.getBoundingClientRect?.();
+    return `${cam.cx}|${cam.cy}|${cam.scale}|${vr?.left ?? 0}|${vr?.top ?? 0}|${vr?.width || window.innerWidth || 800}|${vr?.height || window.innerHeight || 600}`;
+  }
+
+  /**
+   * 확대·이동·그리기 영역 크기가 바뀌었다(앱의 보기 바뀜이 부른다 — 422차): 다음 그리기 틀에 한 번 칸 자리를 맞춘다(잇단 알림은 한 틀로, 보기 값이 그대로면 놓지 않음).
+   * 전에는 편집기가 열린 동안 틀마다(60 Hz) 카메라·영역 상자를 읽는 고리가 돌아, 입력 없이 열어 두기만 해도 배터리를 썼다
+   */
+  follow(): void {
+    if (this.closed || this.followRaf || typeof requestAnimationFrame !== 'function') return;
+    this.followRaf = requestAnimationFrame(() => {
+      this.followRaf = 0;
+      if (!this.closed && this.viewKey() !== this.camKey) this.place();
+    });
   }
 
   private placeBar(vr: { left: number; top: number }): void {
@@ -577,21 +599,11 @@ export class TextEditor {
       },
       true,
     );
-    // 확대·이동하면 따라간다
-    if (typeof requestAnimationFrame === 'function') {
-      let raf = 0;
-      const tick = () => {
-        if (this.closed) return;
-        const view = this.app?.view as unknown as { el?: HTMLElement; camera?: () => { cx: number; cy: number; scale: number } } | undefined;
-        const cam = view?.camera?.();
-        const vr = view?.el?.getBoundingClientRect?.();
-        const key = cam && vr ? `${cam.cx}|${cam.cy}|${cam.scale}|${vr.left}|${vr.top}|${vr.width}|${vr.height}` : 'none';
-        if (key !== this.camKey) this.place();
-        raf = requestAnimationFrame(tick);
-      };
-      raf = requestAnimationFrame(tick);
-      this.cleanups.push(() => cancelAnimationFrame(raf));
-    }
+    // 확대·이동하면 따라간다 — 앱의 보기 바뀜이 follow를 부른다(422차 — 전에는 열린 동안 틀마다 고리). 닫으면 기다리는 맞춤 틀을 거둔다
+    this.cleanups.push(() => {
+      if (this.followRaf) cancelAnimationFrame(this.followRaf);
+      this.followRaf = 0;
+    });
     this.on(window, 'resize', () => this.place());
   }
 

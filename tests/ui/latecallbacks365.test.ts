@@ -240,10 +240,8 @@ const FRAMES: Record<string, [string, Verdict][]> = {
     ['requestAnimationFrame(step);', '살아 있음'],
   ],
   'src/app/refedit-ui.ts': [['requestAnimationFrame(() => drawPreview(cv, l.problem ? null : l.preview()));', '해 없음']],
-  'src/app/textedit/editor.ts': [
-    ['raf = requestAnimationFrame(tick);', '거둠'],
-    ['raf = requestAnimationFrame(tick);', '거둠'],
-  ],
+  // 422차: 열린 동안 틀마다 도는 고리(두 줄)를 보기 바뀜 뒤 한 틀(follow — 닫을 때 cancelAnimationFrame, 머리에서 closed도 봄)로
+  'src/app/textedit/editor.ts': [['this.followRaf = requestAnimationFrame(() => {', '거둠']],
   'src/app/ui/layout.ts': [['if (!raf) raf = requestAnimationFrame(apply);', '셈 밖']],
   'src/app/ui/mobileview.ts': [['requestAnimationFrame(() => {', '해 없음']],
   'src/app/ui/shell.ts': [['if (!this.fitRaf) this.fitRaf = requestAnimationFrame(() => this.fitStatus());', '거둠']],
@@ -274,9 +272,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(Object.values(TIMEOUTS).flat()).toHaveLength(51);
   });
 
-  it('requestAnimationFrame 12줄 — 자리마다 줄 글과 판정이 표와 같다', () => {
+  it('requestAnimationFrame 11줄(422차 글 편집기 둘 → 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
     expect(lines('requestAnimationFrame(')).toEqual(textOf(FRAMES));
-    expect(Object.values(FRAMES).flat()).toHaveLength(12);
+    expect(Object.values(FRAMES).flat()).toHaveLength(11);
   });
 
   it('거두는 짝: clearTimeout 28(388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계, 408차 view.ts 하나 — 문맥을 되찾으면 기다림 마감)·cancelAnimationFrame 2 — 파일마다', () => {
@@ -293,12 +291,13 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
   });
 
-  it('판정 셈(표 1~3 — 63줄): 셈 밖 6·살아 있음 19·거둠 9·해 없음 27·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+  it('판정 셈(표 1~3 — 62줄): 셈 밖 6·살아 있음 19·거둠 8·해 없음 27·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
     // 366차: 둠 다섯 줄 가운데 넷(compare.ts nextFrame — 비교 시작·스냅샷, xcompare 시작, 놓은 자리 넣기 둘)을 살아 있음 보기로 고침(tests/ui/latecallbacks366.test.ts) — 남은 둠은 투명 CAL 답(util2-ui)
     // 388차: plot.ts PLOT 인쇄 60초 대체를 살아 있음 → 거둠(인쇄 영역을 걷는 길이 지운다)
     // 398차: 뒤로 단추 감시자의 Esc 표지 내리기 하나를 해 없음으로(ui/dom.ts)
     // 408차: 그림 내보내기의 문맥 되찾음 기다림 마감 하나를 거둠으로(view.ts whenRestored — 되찾으면 clearTimeout)
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 19, 거둠: 9, '해 없음': 27, 둠: 1, 고침: 1 });
+    // 422차: 글 편집기 틀 고리 두 줄(거둠)을 follow 한 줄(거둠)로 — 거둠 9 → 8
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 19, 거둠: 8, '해 없음': 27, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {
