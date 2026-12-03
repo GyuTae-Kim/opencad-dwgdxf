@@ -102,6 +102,12 @@ interface Level {
 
 const MAX_DEPTH = 8;
 
+/**
+ * 참조 편집 띠의 깊이(442차 — WCAG 2.4.8 위치): 바깥 참조부터 고른 단계까지 「A > B」. 전에는 고른 단계 이름 하나라 블록 안 블록을 고치는 동안
+ * 바깥 참조가 화면 어디에도 없었다(대화 상자 나무에만). 바깥 단계(깊이 0)는 그 이름 하나 — 지금과 같다. 이름은 도면 글(띠의 번역 밖 칸)
+ */
+export const refEditPath = (lv: { label: string; chain: readonly { def: { name: string } }[] }): string => [...lv.chain.slice(0, -1).map((c) => c.def.name), lv.label].join(' > ');
+
 function geomNear(g: OverlayGeom, q: { x: number; y: number }, tol: number): boolean {
   const s = g.segs;
   for (let i = 0; i + 3 < s.length; i += 4) {
@@ -236,6 +242,11 @@ class RefEditSession {
 
   get name(): string {
     return this.level.label;
+  }
+
+  /** 띠에 보이는 깊이(바깥 참조 > … > 고른 참조 — 442차) */
+  get path(): string {
+    return refEditPath(this.level);
   }
 
   get reference(): InsertEntity {
@@ -425,7 +436,7 @@ function refreshBar(app: App): void {
       save: () => void app.run('REFCLOSE', 'S'),
       discard: () => void app.run('REFCLOSE', 'D'),
     });
-  bar.set(sess?.name ?? '', sess ? sess.working().length : 0, !!sess && app.active?.space === sess.space);
+  bar.set(sess?.path ?? '', sess ? sess.working().length : 0, !!sess && app.active?.space === sess.space);
 }
 
 function tick(app: App): void {
