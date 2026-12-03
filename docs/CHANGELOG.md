@@ -3,6 +3,44 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-03(415차): 압축 스트림이 없는 Safari에서 CONVERTCTB가 「오류: … CompressionStream」 영어 원문으로 끝나고 멀쩡한 CTB를 「CTB 파일이 아닙니다」라 하며, Firefox ESR의 PASTESPEC이 클립보드를 읽지도 않고 「붙여 넣을 내용이 없습니다」라 하던 것(브라우저 기능이 없을 때 견딤 감사) — 캐시 맞음 감사
+
+### 근거와 표
+- 기준: 「없는 브라우저」 = iOS Safari 15.4~17·Android Chrome·삼성 인터넷 최근·데스크톱 Firefox ESR 115·Safari 16(더 옛 브라우저는 표에만). 빌드 대상은 es2022(vite `build.target`·tsconfig `target`,
+  lib ES2023)라 정규식 뒤돌아보기·클래스 정적 블록(Safari 16.4 전 SyntaxError)을 낮추지 않는다 — 앱 소스(엔진 워커 진입점 포함)에는 0, 빌드 출력에서는 pdf.js 조각에만 있다.
+  (가) 앱이 쓰는 API가 없을 때 잡히지 않은 오류·흰 화면·조용히 아무 일도 안 함이면 어김, 있는지 보고 대체 길·알아듣는 한 줄이면 통과, (나) 첫 화면이 막히면 어김, (다) 엔진 워커 안 API, (라) site-kit·pdf.js 같은
+  꾸러미가 쓰는 API는 셈 밖, (마) 기능이 있는 브라우저의 동작은 그대로. 31줄(API·묶음) 가운데 어김 3, 첫 화면·엔진 워커 어김 0.
+
+| API(자리) | 없는 브라우저 | 전 | 판정 | 고침/둠 |
+| --- | --- | --- | --- | --- |
+| 문법 — 정규식 뒤돌아보기·클래스 정적 블록·v 깃발(src 전체) | Safari 16.4 전·Safari 17 전 | 앱 소스 0(빌드 출력은 pdf.js 조각만 `static{`) | 통과 — pdf.js는 꾸러미 몫 | 둠 + 재발 막기 시험 |
+| ES2023 배열 복사(toSorted 등 — lib ES2023이라 타입 검사는 지남)·Promise.withResolvers·groupBy·URL.parse 등 | Safari 15.4~15.6·17.4 전·Firefox 121 전 | 쓰지 않음 | 통과 | 둠 + 재발 막기 시험 |
+| **CompressionStream — CONVERTCTB가 STB를 씀(pia.ts packPia)** | Safari 15.4~16.3 | 있는지 보지 않아 「오류: … CompressionStream」(영어 원문), STB 없음 | **어김(가)** | 없으면 압축하지 않은 zlib(저장 블록 — 같은 형식이라 AutoCAD·이 앱이 읽음) |
+| **DecompressionStream — CONVERTCTB가 고른 CTB를 읽음(pia.ts unpackPia)** | Safari 15.4~16.3 | 멀쩡한 파일을 「…은(는) 색상 종속 플롯 스타일 테이블(CTB) 파일이 아닙니다.」 | **어김(가)** — 틀린 까닭 | 플롯 「플롯 스타일 불러오기」·끌어 놓기와 같은 「플롯 스타일 표 파일을 읽지 못했습니다.」 |
+| DecompressionStream — 플롯·끌어 놓기·CONVERTPSTYLES의 CTB·STB 읽기(render/ctb.ts readCtb) | Safari 15.4~16.3 | 「플롯 스타일 표 파일을 읽지 못했습니다.」 등 | 통과(경계 — 까닭 없음) | 둠(풀기 대체 길은 inflate 구현 — 작은 고침 밖) |
+| CompressionStream — PDF 그림·ETRANSMIT ZIP | Safari 16.4 전 | 있는지 보고 압축 없이·STORE | 통과 | 둠 |
+| **clipboard.read·readText — PASTESPEC(blkcmds-misc.ts)** | Firefox ESR 115(클립보드는 있고 읽는 함수 없음) | 읽지도 않고 「클립보드에 붙여 넣을 내용이 없습니다.」 — 클립보드 없음은 까닭을 붙였다 | **어김(가)** | 클립보드 없음과 같은 까닭(사전에 통째로 있는 문장) |
+| clipboard.readText — 메뉴 붙여넣기·글 편집기, writeText — 복사 넷 | Firefox 125 전·보안 문맥 아님 | 있는지 보고 「이 브라우저에서는 클립보드를 읽을 수 없습니다…」·「…쓸 수 없습니다.」(370차) | 통과 | 둠 |
+| requestIdleCallback(서비스 워커 등록)·showSaveFilePicker(저장)·Web Locks(380차 복구 잠금)·requestFullscreen·navigator.vibrate | Safari·Firefox·iPhone | setTimeout·이름 칸과 내려받기·건너뜀·단추 숨김과 알림·부르지 않음 | 통과 | 둠 |
+| structuredClone·Array.at·ResizeObserver·Worker `{type:'module'}`(첫 화면·열기·엔진 워커) | Safari 15.4 전·Firefox 114 전(기준보다 옛) | 기준 브라우저 모두 있음 — 워커를 못 띄우면 worker_load 글(414차) | 통과(나·다) | 둠 |
+| OffscreenCanvas·캔버스 roundRect·letterSpacing·reset·Intl.Segmenter·AbortSignal.timeout·showModal·inert·EyeDropper·navigator.share·FontFace | Safari 16~18 전 등 | 쓰지 않음(대화 상자·글꼴·낱말 나누기는 자체) | 통과 | 둠 |
+| 파일 고르기 창의 `cancel` 사건(여덟 곳) | Safari 16.4 전 | 창을 닫아도 명령이 진행 중으로 남음 — Esc·다른 명령으로 끝남(휴대폰 보기 참조 고르기는 아무 일 없음 = 맞음) | 경계 | 둠 — 대체 길(창 focus 듣기)은 새 듣개(보고 둠) |
+| pdf.js 6.3(PDF 언더레이·PDFIMPORT) | Safari 16.4 전(정적 블록)·17.4·Firefox 121 전(Promise.withResolvers)·Safari 18·Firefox 126 전(URL.parse) | 「PDF를 그리지 못했습니다: <브라우저 원문>」 | 꾸러미 몫(셈 밖) | 둠 — 사용자 결정 거리(legacy 빌드) |
+| launchQueue·방문 통계·언어(site-kit)·opentype.js(DecompressionStream을 봄) | Safari·Firefox | 있는지 보고 건너뜀·대체 | site-kit·꾸러미 몫 | 둠 |
+| CSS `:has()`(휴대폰 팔레트·명령행·태블릿 접힌 패널) | Firefox 121 전 | 그 규칙만 빠짐(꾸밈) | JS API 밖 — 판단 | 둠 |
+
+- 시험 `tests/app/nofeature415.test.ts`: 진짜 시작 길에서 CompressionStream·DecompressionStream을 지운 채 편집기 시작·견본 열기(나), CONVERTCTB 기본 표 → STB(내려받은 파일을 Node zlib로 풀어 서명·크기·Adler-32·저장 블록까지),
+  고른 CTB, 64 KiB 넘는 본문(저장 블록 여럿), Firefox 꼴 클립보드의 PASTESPEC을 단언하고(어긴 것 목록 전체를 메시지로), 대조(마)로 Node Blob·스트림이 있으면 전처럼 압축해 쓰고 고른 CTB를 변환하는지 본다.
+  재발 막기: src 전체(워커 진입점 포함)에 뒤돌아보기·정적 블록·기준 브라우저에 없는 새 내장 0(어긴 줄 목록). 고치기 전 7시험 가운데 4 실패(어긴 줄 6) → 고친 뒤 통과(0.3초).
+  실제 옛 iOS Safari 15.4·Firefox ESR 115에서 열기·측정은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
+
+### CI: 캐시 맞음 감사
+- 414차(#470) 조각 83·82·72·64·99·81·62초, validate-mobile 65초, browser-check 88초.
+- 휴대폰 검사(시험 조각·validate-mobile·browser-check)가 받는 캐시 넷 — 한글 글꼴(러너 이미지 판 열쇠)·setup-node npm(잠금 파일 해시)·기준 보고서(기준 커밋)·기준 빌드(기준 보고서를 못 받을 때만) — 를
+  최근 15번(400~414차 PR) 로그로 셌다: 글꼴 30/30·npm 137/137·기준 보고서 15/15 맞음, 기준 빌드는 0번 봄 — 놓침 0, 놓쳐 늘어난 초 0(글꼴 푸는 시간 141~572 ms).
+- 저장소 캐시 1.85 GB / 10 GB(132개 — 기준 빌드 dist 108개 1.37 GB)라 밀려남 0. 놓칠 수 있는 길은 러너 이미지가 바뀐 뒤 첫 main 배포 전의 PR(글꼴 apt 길 129~326초)·잠금 파일을 바꾼 PR의 첫 실행(npm)·
+  병합 직후 배포가 끝나기 전에 연 PR(기준 보고서 — 되돌림 길 약 +24초, 가장 늦은 시험 조각 밑). 바꾸지 않았다 — 제안(리드 결정): 지금 꼴 그대로, 「병합 → 배포 끝 → 다음 PR」 차례 유지, 캐시가 한도에 가까워지면 PR이 거의 쓰지 않는 기준 빌드 dist를 짧게 두기.
+
 ## 2026-12-03(414차): 다른 웹페이지에 넣은 sandbox 틀에서 편집기 시작이 서비스 워커 확인에 끊기고, 엔진 워커를 못 띄우면 영어 원문이 남으며, 언어 바꾸기가 반쯤 멈추고, 부모가 넘긴 1 GiB 넘는 도면을 조용히 거절하며, 열지 못한 안내 상자가 부모 페이지를 굴리고, 숨긴 틀에서 연 도면이 커진 뒤 점 하나이던 것(iframe 임베드 견딤 감사) — 휴대폰 예산 여유 추세
 
 ### 근거와 표
