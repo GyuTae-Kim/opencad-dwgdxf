@@ -284,7 +284,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'LAYERP', label: '이전', icon: 'undo', tip: '도면층 설정을 한 단계 전으로 (LAYERP)' },
           ],
           [
-            { cmd: 'LAYERSTATE', label: '도면층 상태', icon: 'layerAll', tip: '도면층 상태 저장·복원·가져오기 (LAS, Shift+Ctrl+L)' },
+            { cmd: 'LAYERSTATE', label: '도면층 상태', icon: 'layerAll', tip: '도면층 상태 저장·복원·가져오기 (LAS, Ctrl+Shift+L)' },
             { cmd: 'SETBYLAYER', label: 'ByLayer로', icon: 'matchprop', tip: '고른 객체의 색·선종류·선가중치·투명도를 ByLayer로 (SETBYLAYER)' },
           ],
         ],
@@ -601,7 +601,8 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
     panels: [
       {
         title: '탐색',
-        large: [{ cmd: 'ZOOMEXTENTS', label: '범위', icon: 'extents' }],
+        // 432차(WCAG 3.2.4): 오른쪽 누름·상태 막대·휴대폰 단추와 같은 이름 「전체 보기」 — AutoCAD 낱말 「범위」는 풍선에 괄호로(도움말 표와 같은 글)
+        large: [{ cmd: 'ZOOMEXTENTS', label: '전체 보기', icon: 'extents', tip: '전체 보기(범위)' }],
         cols: [
           [
             { cmd: 'ZOOM W', label: '윈도우', icon: 'zoomWindow' },
@@ -680,7 +681,8 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'CHSPACE', label: '공간 변경', icon: 'move' },
           ],
           [
-            { cmd: 'VPMAX', label: '최대화', icon: 'fullscreen', tip: '뷰포트를 화면 가득 모형 공간으로 (VPMAX, 복원은 VPMIN)' },
+            // 그림은 상태 막대 VPMAX 단추와 같은 viewport(432차 — fullscreen은 제목 막대 「전체 화면」 한 일)
+            { cmd: 'VPMAX', label: '최대화', icon: 'viewport', tip: '뷰포트를 화면 가득 모형 공간으로 (VPMAX, 복원은 VPMIN)' },
             { cmd: 'VPSYNC', label: '뷰포트 동기화', icon: 'viewport', tip: '기준 뷰포트의 축척·위치에 맞추기 (VPSYNC)' },
             { cmd: 'VPSCALE', label: '뷰포트 축척', icon: 'ruler', tip: '고른 뷰포트의 축척 보기 (VPSCALE)' },
           ],
@@ -861,7 +863,8 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           ],
           [
             { cmd: 'BURST', label: '분해(속성 유지)', icon: 'explode', tip: '속성을 문자로 남기고 분해 (BURST)' },
-            { cmd: 'BLOCKREPLACE', label: '블록 대체', icon: 'block', tip: '블록 참조를 다른 블록으로 (BLOCKREPLACE)' },
+            // 삽입 탭 블록 패널과 같은 이름·그림(432차 — WCAG 3.2.4)
+            { cmd: 'BLOCKREPLACE', label: '블록 대치', icon: 'insert', tip: '블록 참조를 다른 블록으로 (BLOCKREPLACE)' },
           ],
         ],
       },
@@ -876,7 +879,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           [
             { cmd: 'FLATTEN', label: '평면화', icon: 'model', tip: 'Z·고도·두께를 0으로 (FLATTEN)' },
             { cmd: 'EXTRIM', label: '경계로 자르기', icon: 'trim', tip: '닫힌 경계 안·밖을 자름 (EXTRIM)' },
-            { cmd: 'OVERKILL', label: '중복 삭제', icon: 'erase', tip: '겹친 객체 지우기 (OVERKILL)' },
+            { cmd: 'OVERKILL', label: '중복 정리', icon: 'erase', tip: '겹친 객체 지우기 (OVERKILL)' },
           ],
         ],
       },
@@ -1256,8 +1259,9 @@ export class Shell implements UiHooks {
       this.iconBtn('open', '열기 (Ctrl+O)', () => this.pickFiles()),
       this.iconBtn('save', '저장 (Ctrl+S)', () => void app.run('QSAVE')),
       this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => void app.run('U'), true),
-      this.iconBtn('redo', '다시 실행 (Ctrl+Y)', () => void app.run('REDO'), true),
-      this.iconBtn('print', 'PDF로 인쇄 (Ctrl+P)', () => void app.run('PLOT')),
+      // 432차(WCAG 3.2.4): 오른쪽 누름·명령 제목·글 편집기와 같은 이름 「명령 복구」(틀 「명령 복구 ({0}Y)」가 네 언어로), 리본·앱 메뉴와 같은 「플롯」
+      this.iconBtn('redo', '명령 복구 (Ctrl+Y)', () => void app.run('REDO'), true),
+      this.iconBtn('print', '플롯 (Ctrl+P)', () => void app.run('PLOT')),
     );
     const titleText = h('div', { class: 'title' }, h('b', {}, 'OpenCAD'), ' DWG·DXF');
     const right = h(
@@ -1815,7 +1819,8 @@ export class Shell implements UiHooks {
       });
       this.fileTabs.append(t);
     }
-    const plus = h('button', { type: 'button', class: 'icon-btn', title: '열기', 'aria-label': '파일 열기', html: icon('plus') });
+    // 그림은 빠른 막대·앱 메뉴·시작 화면 열기와 같은 open(432차 — WCAG 3.2.4; 「+」는 AutoCAD에서 새 도면이라 헷갈렸다)
+    const plus = h('button', { type: 'button', class: 'icon-btn', title: '열기', 'aria-label': '파일 열기', html: icon('open') });
     plus.addEventListener('click', (ev) => clickKind(ev) === 'first' && this.pickFiles());
     this.fileTabs.append(plus);
     if (focusedAt >= 0) {

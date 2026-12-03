@@ -134,7 +134,8 @@ export function idleMenu(app: App, point: Pt, extra: ContextMenuItem[]): { mode:
     ]),
   };
   const tail = keep([
-    cmdItem(app, '빠른 선택...', 'QSELECT'),
+    // 이름은 리본 「신속 선택」·「점 좌표 (ID)」(휴대폰 더 보기)와 같게(432차 — WCAG 3.2.4)
+    cmdItem(app, '신속 선택', 'QSELECT'),
     cmdItem(app, '빠른 계산기', 'QUICKCALC', { kbd: 'Ctrl+8' }),
     cmdItem(app, '찾기...', 'FIND'),
   ]);
@@ -190,7 +191,7 @@ export function idleMenu(app: App, point: Pt, extra: ContextMenuItem[]): { mode:
     { separator: true },
     cmdItem(app, '거리 측정', 'DIST', { icon: 'dist' }),
     cmdItem(app, '면적 측정', 'AREA', { icon: 'area' }),
-    cmdItem(app, '좌표 확인', 'ID', { icon: 'id' }),
+    cmdItem(app, '점 좌표 (ID)', 'ID', { icon: 'id' }),
     ...(extra.length ? [{ separator: true }, ...extra] : []),
     { separator: true },
     cmdItem(app, '옵션...', 'OPTIONS'),
