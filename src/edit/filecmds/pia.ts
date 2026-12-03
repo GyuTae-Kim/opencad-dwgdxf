@@ -196,10 +196,31 @@ async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionS
 
 const latin1 = (s: string) => Uint8Array.from(s, (c) => (c.charCodeAt(0) < 256 ? c.charCodeAt(0) : 63));
 
+/**
+ * 압축하지 않은 zlib(DEFLATE 저장 블록 — 블록마다 65535바이트까지, 끝에 Adler-32): CompressionStream이 없는 브라우저(Safari 16.4 전 — 415차)의
+ * 대체 길. 같은 zlib 형식이라 AutoCAD·이 앱이 그대로 읽는다(파일만 조금 크다). 전에는 CONVERTCTB가 「오류: … CompressionStream」(영어 원문)으로 끝났다
+ */
+function storedZlib(raw: Uint8Array): Uint8Array {
+  const n = Math.max(1, Math.ceil(raw.length / 65535));
+  const out = new Uint8Array(2 + 5 * n + raw.length + 4);
+  out[0] = 0x78;
+  out[1] = 0x01;
+  let o = 2;
+  for (let i = 0; i < n; i++) {
+    const part = raw.subarray(i * 65535, (i + 1) * 65535);
+    const len = part.length;
+    out.set([i === n - 1 ? 1 : 0, len & 255, len >> 8, ~len & 255, (~len >> 8) & 255], o);
+    out.set(part, o + 5);
+    o += 5 + len;
+  }
+  new DataView(out.buffer).setUint32(o, adler32(raw));
+  return out;
+}
+
 /** 본문 → CTB·STB 파일 바이트 */
 export async function packPia(text: string, kind: PiaKind): Promise<Uint8Array<ArrayBuffer>> {
   const raw = latin1(text);
-  const z = await pipe(raw, new CompressionStream('deflate'));
+  const z = typeof CompressionStream === 'undefined' ? storedZlib(raw) : await pipe(raw, new CompressionStream('deflate'));
   const head = latin1(signature(kind));
   const out = new Uint8Array(60 + z.length);
   out.set(head, 0);
