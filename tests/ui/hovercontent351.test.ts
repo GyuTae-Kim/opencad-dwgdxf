@@ -109,6 +109,8 @@ const NON_RESTYLE: Record<string, { props: string[]; why: string }> = {
   'src/styles.css | .workspace.kb-up:has(> .palette:not([hidden])) .cmdline:not(:focus-within)': { props: ['visibility'], why: '휴대폰 자판이 올라온 동안 초점 없는 명령행을 숨김 — 띄우지 않음' },
   'src/styles.css | .workspace.kb-up:has(.cmdline:focus-within) > .palette': { props: ['visibility'], why: '명령행에 초점이면 팔레트를 숨김 — 띄우지 않음' },
   'src/styles.css | .workspace.kb-up:has(.cmdline:focus-within) .cmdline': { props: ['bottom'], why: '초점 받은 명령행 자신의 자리 — 덧붙은 내용 아님' },
+  // 431차
+  'src/styles.css | .skip-link:not(:focus)': { props: ['clip-path'], why: '본문으로 건너뛰기 링크를 초점이 없을 때 접어 둠 — 초점 받은 칸 자신이 보일 뿐(덧붙여 띄우는 내용 아님), 초점을 옮기면 다시 접힘' },
 };
 
 describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', () => {

@@ -122,6 +122,8 @@ const FLOAT: Record<string, string> = {
   '.mv-snap::before': '없음 — 알약 그림',
   '.cmdline:focus-within': '고침 자신(352차) — 초점이 든 동안만 시작 화면·시트·띠 위',
   '.palette:focus-within': '고침 자신(352차) — 같음',
+  // 431차: 초점이 갈 때만 보이는 링크(그 밖에는 clip-path로 접힘) — 앱 판 위·알림·메뉴·대화 상자 밑(z 순서는 tests/app/bypass431)
+  '.skip-link': '없음 — 본문으로 건너뛰기 링크: 초점이 든 동안만 왼쪽 위(응용프로그램 메뉴 단추 자리)에 보이고, 초점을 옮기면 접혀 그 단추를 덮지 않는다',
 };
 
 /** .ts 안 CSS의 떠 있는 칸(파일마다 position fixed·absolute·sticky 수) — progress 352차 T표 */

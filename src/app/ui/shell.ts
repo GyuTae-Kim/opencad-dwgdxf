@@ -998,6 +998,9 @@ export class Shell implements UiHooks {
     });
     this.status = h('div', { class: 'statusbar' });
     root.replaceChildren(this.title, this.ribbonTabs, this.ribbon, this.fileTabs, this.workspace, this.layoutTabs, this.status, this.fileInput);
+    // 본문으로 건너뛰기(431차 — WCAG 2.4.1): 쪽 첫 Tab 칸. 도면을 연 넓은 화면은 제목 막대·리본 단추·도면 탭을 지나 명령행까지 Tab 80번 넘게였다.
+    // 누르면 주소는 그대로(보기 링크 #view=를 건드리지 않게 기본 동작을 막음) 본문 첫 칸으로(skipToMain). 초점이 갈 때만 보인다(styles.css .skip-link)
+    root.prepend(h('a', { class: 'btn primary skip-link', href: '#', onclick: (ev: Event) => (ev.preventDefault(), this.skipToMain()) }, '본문으로 건너뛰기'));
     this.fileInput.addEventListener('change', () => {
       const files = [...(this.fileInput.files ?? [])];
       this.fileInput.value = '';
@@ -1103,6 +1106,18 @@ export class Shell implements UiHooks {
 
   pickFiles(): void {
     this.fileInput.click();
+  }
+
+  /**
+   * 건너뛰기 링크를 누름(431차): 본문 첫 칸으로 — 여는 중이면 진행 상자의 「취소」, 아니면 작업 영역(시작 화면·명령행·측정 띠·팔레트)의 Tab 칸 차례,
+   * 휴대폰 보기 모드는 보기 단추 줄. 그 가운데 정말 초점을 받는 첫 칸(focusAfter 꼴 — CSS로 숨은 칸(보기 모드의 명령행)은 받지 못해 다음으로)
+   */
+  private skipToMain(): void {
+    for (const el of [...focusables(this.busy), ...focusables(this.workspace), ...focusables(this.mobile.bar)]) {
+      if (el.tabIndex < 0) continue;
+      el.focus();
+      if (document.activeElement === el) return;
+    }
   }
 
   /**
