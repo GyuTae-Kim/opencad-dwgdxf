@@ -328,7 +328,8 @@ class DesignCenter {
     for (const s of sources) {
       const open = this.expanded.has(s.key);
       const active = s.open && this.app.active?.doc === s.doc;
-      const n = h('div', { class: 'n', role: 'treeitem', 'aria-expanded': open ? 'true' : 'false', title: ft(s.label) }, h('span', { class: 'tw' }, open ? '▾' : '▸'), h('span', {}, `${ft(s.label)}${active ? ' (현재)' : ''}`));
+      // aria-level: 평평한 나무 — 도면 1, 그 밑 종류 2(들여쓰기를 화면 낭독기에도 — 428차, WCAG 1.3.1)
+      const n = h('div', { class: 'n', role: 'treeitem', 'aria-level': 1, 'aria-expanded': open ? 'true' : 'false', title: ft(s.label) }, h('span', { class: 'tw' }, open ? '▾' : '▸'), h('span', {}, `${ft(s.label)}${active ? ' (현재)' : ''}`));
       n.addEventListener('click', () => {
         if (open) this.expanded.delete(s.key);
         else this.expanded.add(s.key);
@@ -339,7 +340,7 @@ class DesignCenter {
       for (const k of KIND_ORDER) {
         const count = listDefinitions(s.doc, k).length;
         const on = this.cur?.source === s.key && this.cur.kind === k;
-        const kn = h('div', { class: `n k${on ? ' on' : ''}`, role: 'treeitem' }, h('span', {}, DEF_KIND_LABEL[k]), h('span', { class: 'c' }, String(count)));
+        const kn = h('div', { class: `n k${on ? ' on' : ''}`, role: 'treeitem', 'aria-level': 2 }, h('span', {}, DEF_KIND_LABEL[k]), h('span', { class: 'c' }, String(count)));
         kn.addEventListener('click', () => {
           this.cur = { source: s.key, kind: k };
           this.sel.clear();

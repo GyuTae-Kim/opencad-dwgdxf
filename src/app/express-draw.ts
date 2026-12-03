@@ -306,7 +306,8 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
     let done = false;
     const order = [...colors];
     let pick = 0;
-    const list = h('div', { style: 'display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto;border:1px solid var(--border, #555);padding:4px;min-width:260px' });
+    // listbox: 줄(option)의 부모 역할 — 전에는 option만 있었다(428차 — WCAG 1.3.1·4.1.2). 이름은 위 안내 글
+    const list = h('div', { role: 'listbox', 'aria-labelledby': 'cdo-note', style: 'display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto;border:1px solid var(--border, #555);padding:4px;min-width:260px' });
     const render = () => {
       list.replaceChildren(
         ...order.map((k, i) =>
@@ -339,7 +340,7 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
     const body = h(
       'div',
       { style: 'display:flex;flex-direction:column;gap:8px' },
-      h('div', { style: 'color:var(--text-dim)' }, '위에 있는 색이 앞(위)에 그려집니다. 색을 고르고 위로·아래로 옮기십시오.'),
+      h('div', { style: 'color:var(--text-dim)', id: 'cdo-note' }, '위에 있는 색이 앞(위)에 그려집니다. 색을 고르고 위로·아래로 옮기십시오.'),
       h('div', { style: 'display:flex;gap:8px;align-items:flex-start' }, list, h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('button', { class: 'btn', onclick: () => move(-1) }, '위로'), h('button', { class: 'btn', onclick: () => move(1) }, '아래로'))),
       h('label', { class: 'form-row' }, h('span', {}, '그리기 순서'), sel),
     );

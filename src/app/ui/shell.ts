@@ -1460,7 +1460,8 @@ export class Shell implements UiHooks {
 
   private panelElement(p: Panel, i: number): HTMLDivElement {
     const id = `ribbon-panel-title-${this.activeTab}-${i}`;
-    return h('div', { class: 'rpanel' }, this.panelBody(p, id), h('div', { class: 'rpanel-title', id }, p.title));
+    // 패널 = 단추 묶음, 이름은 아래 이름 띠(428차 — WCAG 1.3.1: 전에는 눈으로만 묶였다)
+    return h('div', { class: 'rpanel', role: 'group', 'aria-labelledby': id }, this.panelBody(p, id), h('div', { class: 'rpanel-title', id }, p.title));
   }
 
   /** 펼친 접힌 패널 팝업(282차): 연 단추·그 패널·바깥 누르기 지켜보기. 닫기는 closeFoldedPop 하나로 모은다 */
@@ -2199,7 +2200,8 @@ export class Shell implements UiHooks {
   // 시작 화면
   // -------------------------------------------------------------------------
 
-  private recentList = h('ul', { class: 'recent', 'aria-labelledby': 'start-recent-title' });
+  // role=list: 글머리표를 지운 목록(styles.css list-style: none)은 WebKit(Safari·VoiceOver)이 목록 뜻을 뺀다(428차)
+  private recentList = h('ul', { class: 'recent', role: 'list', 'aria-labelledby': 'start-recent-title' });
   private recentClear = h('button', { type: 'button', class: 'recent-clear', hidden: true, title: '최근 문서 목록을 모두 지웁니다(원래 파일은 그대로)' }, '모두 지우기');
   private recentSeq = 0;
   /** 시작 화면 위의 열기 실패 안내(닫거나 다른 파일을 열면 사라진다) */
@@ -2527,19 +2529,22 @@ export class Shell implements UiHooks {
     const counts = new Map<string, number>();
     for (const e of d.entityIndex.values()) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
     const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    // 이름-값 줄 = 이름 칸 term·값 칸 definition(값 칸 이름 = 이름 칸), 「객체 종류」 표 이름 = 그 제목(428차 — WCAG 1.3.1: 전에는 눈으로만 짝·표 이름)
+    let n = 0;
+    const pair = (k: string, v: string) => h('div', { class: 'form-row' }, h('span', { role: 'term', id: `info-k${++n}` }, k), h('b', { role: 'definition', 'aria-labelledby': `info-k${n}` }, v));
     dialog(
       '도면 정보',
       h(
         'div',
         {},
-        h('div', { class: 'form-row' }, h('span', {}, '파일'), h('b', {}, `${ft(st.name)} (${formatBytes(st.size)})`)),
-        h('div', { class: 'form-row' }, h('span', {}, '형식'), h('b', {}, `${d.format.toUpperCase()} ${d.version}${d.binary ? ' 이진' : ''}`)),
-        h('div', { class: 'form-row' }, h('span', {}, '코드 페이지'), h('b', {}, d.codepage)),
-        h('div', { class: 'form-row' }, h('span', {}, '도면층·블록'), h('b', {}, `${d.layers.size}개 · ${[...d.blocks.values()].filter((b) => !b.name.startsWith('*')).length}개`)),
-        h('div', { class: 'form-row' }, h('span', {}, '배치'), h('b', {}, `${d.layouts.length - 1}개`)),
-        h('div', { class: 'form-row' }, h('span', {}, '읽기 시간'), h('b', {}, `${Math.round(st.readMs)} ms`)),
-        h('h4', { style: 'margin:12px 0 6px' }, '객체 종류'),
-        h('table', { class: 'grid' }, h('tbody', {}, ...rows.map(([t, n]) => h('tr', {}, h('td', {}, t), h('td', { style: 'text-align:right' }, String(n)))))),
+        pair('파일', `${ft(st.name)} (${formatBytes(st.size)})`),
+        pair('형식', `${d.format.toUpperCase()} ${d.version}${d.binary ? ' 이진' : ''}`),
+        pair('코드 페이지', d.codepage),
+        pair('도면층·블록', `${d.layers.size}개 · ${[...d.blocks.values()].filter((b) => !b.name.startsWith('*')).length}개`),
+        pair('배치', `${d.layouts.length - 1}개`),
+        pair('읽기 시간', `${Math.round(st.readMs)} ms`),
+        h('h4', { style: 'margin:12px 0 6px', id: 'info-kinds' }, '객체 종류'),
+        h('table', { class: 'grid', 'aria-labelledby': 'info-kinds' }, h('tbody', {}, ...rows.map(([t, c]) => h('tr', {}, h('td', {}, t), h('td', { style: 'text-align:right' }, String(c)))))),
         st.warnings.length ? h('h4', { style: 'margin:12px 0 6px' }, '참고') : null,
         // 「· {0}」 열쇠가 없어 줄이 통째로 한국어였다(317차) — 경고 글을 먼저 화면 언어로(MATCHPROP 꼴, 한국어는 그대로)
         ...st.warnings.map((w) => h('div', { style: 'color:var(--text-dim)' }, `· ${uiText(w.message)}${w.count ? ` (${w.count})` : ''}`)),

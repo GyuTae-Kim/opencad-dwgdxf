@@ -288,12 +288,13 @@ export function startEditor(root: HTMLElement): EditorActions {
         h(
           'div',
           {},
-          h('h4', { style: 'margin:0 0 6px' }, '조작'),
-          h('table', { class: 'grid' }, h('tbody', {}, ...rows.map(([k, v]) => h('tr', {}, h('td', { style: 'white-space:normal;color:var(--text-dim);width:45%' }, k), h('td', { style: 'white-space:normal' }, v))))),
-          h('h4', { style: 'margin:14px 0 6px' }, '명령(명령행에 입력)'),
+          // 표 이름 = 바로 위 제목(428차 — WCAG 1.3.1: 한 상자에 표 둘)
+          h('h4', { style: 'margin:0 0 6px', id: 'help-ops' }, '조작'),
+          h('table', { class: 'grid', 'aria-labelledby': 'help-ops' }, h('tbody', {}, ...rows.map(([k, v]) => h('tr', {}, h('td', { style: 'white-space:normal;color:var(--text-dim);width:45%' }, k), h('td', { style: 'white-space:normal' }, v))))),
+          h('h4', { style: 'margin:14px 0 6px', id: 'help-cmds' }, '명령(명령행에 입력)'),
           h(
             'table',
-            { class: 'grid' },
+            { class: 'grid', 'aria-labelledby': 'help-cmds' },
             h('tbody', {}, ...cmds.map((c) => h('tr', {}, h('td', { style: 'font-family:var(--mono)' }, c.name), h('td', { style: 'font-family:var(--mono);color:var(--text-dim)' }, (c.aliases ?? []).join(', ')), h('td', { 'data-i18n-ui-copy': '' }, c.title)))),
           ),
           h('h4', { style: 'margin:14px 0 6px' }, '점 입력'),

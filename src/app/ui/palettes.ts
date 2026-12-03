@@ -353,6 +353,7 @@ export class Palette {
         this.find();
         break;
     }
+    structure(this.body, tabId(this.tab));
     this.body.scrollTop = scroll;
     this.noteDrawn();
     this.restoreFocus(mark);
@@ -947,6 +948,30 @@ export class Palette {
   private find(): void {
     this.body.append(findPanel(this.app, this.findState));
   }
+}
+
+/**
+ * 다시 그린 몸의 구조를 화면 낭독기에 잇는다(428차 — WCAG 1.3.1, NC 306차 꼴; 보이는 화면·글 그대로 역할·이름만): 제목(h4)이 있는 묶음 = group + 그 제목,
+ * 읽기 전용 이름-값 줄 = 이름 칸 term·값 칸 definition(값 칸 이름 = 이름 칸), 이름 없는 표 = 지금 탭 단추. 특성·주석·배열·동적 블록·표 셀·찾기 묶음은
+ * 저마다 모듈이 그리므로 여기 한 곳에서(id는 다시 그릴 때마다 처음부터 — 몸은 하나)
+ */
+function structure(body: HTMLElement, tab: string): void {
+  let n = 0;
+  const id = (el: Element) => (el.id = `pal-s${n++}`);
+  for (const g of body.querySelectorAll('.prop-group')) {
+    const t = g.querySelector(':scope > h4');
+    if (!t) continue;
+    g.setAttribute('role', 'group');
+    g.setAttribute('aria-labelledby', id(t));
+  }
+  for (const r of body.querySelectorAll('.prop-row:not(.edit)')) {
+    const [k, v] = r.children;
+    if (!k || !v) continue;
+    k.setAttribute('role', 'term');
+    v.setAttribute('role', 'definition');
+    v.setAttribute('aria-labelledby', id(k));
+  }
+  for (const t of body.querySelectorAll('table')) if (!t.hasAttribute('aria-labelledby')) t.setAttribute('aria-labelledby', tab);
 }
 
 /** 보기 모드 특성 탭(247차): 글 칸은 읽기 전용, 고르기·단추·확인란은 막는다(보이는 값만 바꾸는 칸은 빼고 — 248차) */

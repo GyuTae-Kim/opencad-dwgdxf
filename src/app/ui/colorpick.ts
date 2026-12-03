@@ -71,7 +71,8 @@ export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: bo
       h('div', { class: 'form-row' }, h('span', {}, '색인 번호'), aciIn),
       h('div', { class: 'form-row' }, h('span', {}, '트루컬러'), input),
       byRow,
-      h('div', { class: 'form-row' }, h('span', {}, '고른 색'), h('span', { style: 'display:flex;gap:8px;align-items:center' }, preview, label)),
+      // 이름-값 짝: 이름 칸 term·값 칸 definition(값 칸 이름 = 이름 칸 — 428차, WCAG 1.3.1)
+      h('div', { class: 'form-row' }, h('span', { role: 'term', id: 'cp-picked' }, '고른 색'), h('span', { role: 'definition', 'aria-labelledby': 'cp-picked', style: 'display:flex;gap:8px;align-items:center' }, preview, label)),
     );
     const finish = () => {
       if (done) return;
