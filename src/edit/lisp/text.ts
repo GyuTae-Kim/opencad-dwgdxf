@@ -3,7 +3,7 @@
  * vl-string-subst vl-string-search vl-string-position vl-string-trim(left·right) vl-string->list vl-list->string vl-string-translate vl-string-elt snvalid.
  * rtos·angtos의 기본 단위·정밀도는 도면 변수(LUNITS·LUPREC·AUNITS·AUPREC), 끝 0 생략은 DIMZIN(8)을 따른다.
  */
-import { formatAngle, formatLength, parseAngle, parseBearing, parseLength } from '../../core/units';
+import { parseAngle, parseBearing, parseLength, rawAngle, rawLength } from '../../core/units';
 import type { Interp } from './interp';
 import { badValue } from './printer';
 import { int, num, str, arr } from './core';
@@ -28,8 +28,8 @@ export function rtos(v: number, mode: number, prec: number, dimzin: number): str
     case 3:
     case 4:
     case 5:
-      // 과학(지수는 부호와 두 자리 — 1.7500E+01)·공학·건축·분수는 도면 단위 표시(core/units)와 같은 함수
-      return formatLength(v, { lunits: mode, luprec: p });
+      // 과학(지수는 부호와 두 자리 — 1.7500E+01)·공학·건축·분수는 도면 단위 표시(core/units)와 같은 꼴 — AutoCAD API 꼴이라 부호 그대로(rawLength, 417차)
+      return rawLength(v, { lunits: mode, luprec: p });
     default:
       throw badValue('모드', mode);
   }
@@ -44,14 +44,14 @@ export function angtos(a: number, mode: number, prec: number, dimzin: number): s
     case 0:
       return zeros(((r * 180) / Math.PI).toFixed(p), dimzin);
     case 1:
-      return formatAngle(r, { aunits: 1, auprec: p });
+      return rawAngle(r, { aunits: 1, auprec: p });
     case 2:
       return `${zeros(((r * 200) / Math.PI).toFixed(p), dimzin)}g`;
     case 3:
       return `${zeros(r.toFixed(p), dimzin)}r`;
     case 4:
       // 측량 단위: 북·남에서 동·서로 잰 각도(도분초), 정방위는 글자 하나 — 도면 단위 표시(core/units)와 같은 함수
-      return formatAngle(r, { aunits: 4, auprec: p });
+      return rawAngle(r, { aunits: 4, auprec: p });
     default:
       throw badValue('모드', mode);
   }

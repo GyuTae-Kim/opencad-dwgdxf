@@ -270,7 +270,8 @@ jobs:
       - name: Start installing browser check tools in the background
         run: |
           mkdir -p "$RUNNER_TEMP/bg"
-          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+          # 417차: 0.x 판이라 새 판이 명령·플래그(-s=·open·run-code·upload·--config)를 바꾸면 모든 PR의 이 확인이 막힌다 — 416차 실행(#472)이 받은 판으로 고정(lighthouse 13.5.0과 같은 꼴)
+          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli@0.1.25; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
       - run: npx vite build
       - name: Wait for browser check tools (Korean glyphs, playwright-cli)
         # 396차(공용 규칙 20번): 캐시 없는 첫 실행은 apt 길 — #451 validate-mobile이 326초로 5분에 끊겼다(같은 실행 이쪽은 22초). 같은 까닭으로 10분
