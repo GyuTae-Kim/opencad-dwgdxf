@@ -906,6 +906,8 @@ export function download(blob: Blob, name: string): void {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
+  // 글 없는 내려받기 링크가 떼기까지 1초 동안 화면 낭독기 링크 목록에 이름 없이 남지 않게(435차 — WCAG 2.4.4). 숨은 링크도 click()은 내려받는다
+  a.hidden = true;
   document.body.append(a);
   a.click();
   const format = name.split('.').pop()?.toLowerCase();
