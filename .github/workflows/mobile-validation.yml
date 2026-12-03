@@ -310,6 +310,25 @@ jobs:
               echo "::warning title=Main deploy failed::The last finished main deploy (${sha:0:8}) ended with ${conclusion} - the site still serves an older build until a main deploy succeeds. ${url}"
               echo "**Main deploy failed:** the last finished main deploy (${sha:0:8}) ended with ${conclusion} - ${url}" >> "$GITHUB_STEP_SUMMARY"
               ;;
+            cancelled)
+              # 441차(시간 제한 끊김 드러내기 — NC 319차 꼴): 작업 단위 timeout-minutes로 끊긴 작업·실행은 결론이 cancelled라 위 갈래에 들지 않고 잇단 병합의
+              # 그룹 취소와 섞여 묻힌다. cancelled일 때만 그 실행의 작업 목록을 한 번 더 받아(성공·실패는 더 부르지 않음 — 실행 id는 url 끝) 사이트를 내는 작업이
+              # 제 제한(deploy.yml build 10·test 15·deploy 30분 — 같은 값, tests/app/readable441이 견줌)에 30초 안으로 닿았으면 경고·요약 한 줄. 시작 못 한 작업은 거름
+              jobs=$(gh run view "${url##*/}" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select((.startedAt // "") > "2000" and (.completedAt // "") > "2000") | [.name, ((.completedAt | fromdateiso8601) - (.startedAt | fromdateiso8601))] | @tsv' 2>&1) || { echo "could not read the jobs of the cancelled main deploy: $jobs"; exit 0; }
+              while IFS=$'\t' read -r name secs; do
+                case "$name" in
+                  build) limit=10 ;;
+                  "test ("*) limit=15 ;;
+                  deploy) limit=30 ;;
+                  *) continue ;;
+                esac
+                case "$secs" in ''|*[!0-9]*) continue ;; esac
+                if [ "$secs" -ge $((limit * 60 - 30)) ]; then
+                  echo "::warning title=Main deploy timed out::The last finished main deploy (${sha:0:8}) was cancelled after its ${name} job ran ${secs} s of its ${limit} min limit - a timeout, not a newer deploy; the site still serves an older build until a main deploy succeeds. ${url}"
+                  echo "**Main deploy timed out:** the last finished main deploy (${sha:0:8}) was cancelled after its ${name} job ran ${secs} s of its ${limit} min limit - ${url}" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              done <<< "$jobs"
+              ;;
           esac
       - uses: actions/setup-node@v5
         with:
