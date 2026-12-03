@@ -432,7 +432,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(count('this.on(document')).toEqual({ 'src/app/textedit/editor.ts': 1 });
   });
 
-  it('관찰자 만들기 31·끊기 31(i18n.ts는 한 줄에 둘 — 줄 셈 30)·ResizeObserver 2(앱 한 번)', () => {
+  it('관찰자 만들기 32·끊기 32(i18n.ts는 한 줄에 둘 — 줄 셈 31; 421차 Shell.afterModal 하나)·ResizeObserver 2(앱 한 번)', () => {
     const made = {
       'src/app/annot2-leader.ts': 1,
       'src/app/annot2-misc.ts': 1,
@@ -456,6 +456,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/transmit.ts': 1,
       'src/app/ui/colorpick.ts': 1,
       'src/app/ui/dom.ts': 3,
+      // 421차: 설치 앱 런치 큐가 넘긴 파일을 대화 상자·글 편집기가 닫힌 뒤에 여는 일회 관찰자(Shell.afterModal — 닫히면 끊음, 기다릴 때만)
+      'src/app/ui/shell.ts': 1,
       'src/app/util2-ui.ts': 1,
     };
     expect(count('new MutationObserver')).toEqual(made);
@@ -464,7 +466,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(count('new ResizeObserver')).toEqual({ 'src/app/ui/shell.ts': 1, 'src/app/view.ts': 1 });
   });
 
-  it('setInterval 2·clearInterval 1(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 4(읽기 둘 — 388차 인쇄 중인가·손가락 기기인가, 391차 change 듣기 둘 — 앱 한 번)·AbortController 6(413차 ?open= 받기 취소 하나)', () => {
+  it('setInterval 2·clearInterval 1(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 5(읽기 셋 — 388차 인쇄 중인가·손가락 기기인가·421차 설치 앱 창인가, 391차 change 듣기 둘 — 앱 한 번)·AbortController 6(413차 ?open= 받기 취소 하나)', () => {
     // 394차: 폴링 다섯(블록 팔레트·도면 비교·디자인센터·참조 편집·참조 비교)은 보이는 동안만 도는 시계 하나(ui/dom.ts visibleInterval — 다시 걸기 rearm이
     // 끄고 건다)로 — 끄는 함수를 돌려받아 닫을 때 부른다
     expect(count('setInterval(')).toEqual({
@@ -476,7 +478,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     });
     // 391차: 손가락 기기 바뀜 change 듣기(mobileview.ts onCoarseChange — Shell 생성자, 앱 한 번)·화면 배율 바뀜 change 듣기(view.ts watchDpr — once로 바뀔 때마다
     // 새 배율 질의에 하나만, CadView 생성자 — 앱 한 번)
-    expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 2, 'src/app/view.ts': 1 });
+    // 421차: 읽기 하나 더 — 홈 화면·설치 앱 창인가(dom.ts inAppWindow — 듣기 없음, 메뉴를 열 때·실패 화면·보기 링크 복사 실패 때 읽음)
+    expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 2, 'src/app/ui/mobileview.ts': 2, 'src/app/view.ts': 1 });
     // 413차: ?open= 받기의 「취소」 하나(Shell.openUrl — 받기마다 만들고 끝나면 버림, 듣개 없음)
     expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3, 'src/app/ui/shell.ts': 1 });
   });

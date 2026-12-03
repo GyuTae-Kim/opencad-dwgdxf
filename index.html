@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- site-metadata -->
     <meta name="theme-color" content="#252a33" />
+    <!-- 첫 그림 전 테마(421차): 밝은 테마(COLORTHEME 1 — src/app/theme.ts)면 모듈이 돌기 전에 바탕(data-theme)·창 머리 색(theme-color)을 맞춘다 -->
+    <script>try{if(localStorage.getItem('opencad.colortheme')==='1'){document.documentElement.dataset.theme='light';document.querySelector('meta[name="theme-color"]').content='#e2e5ea'}}catch(e){}</script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />

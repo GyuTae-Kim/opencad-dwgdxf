@@ -19,7 +19,8 @@ import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
-import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
+import { applyUpdate } from '../pwa-app';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
@@ -1104,6 +1105,25 @@ export class Shell implements UiHooks {
     this.fileInput.click();
   }
 
+  /**
+   * 설치 앱 창이 넘긴 파일·주소(런치 큐 — 이미 열린 창에 온 두 번째 파일, 421차)는 대화 상자(ui/dom.ts dialog())·글 편집기(document.body.append)가 닫힌 뒤에 연다:
+   * 열린 채 새 도면 탭을 뒤에서 열면 상자·편집기가 앞 도면에 묶인 채 남아 글 편집기 확인이 새 도면에 썼다(401차가 끌어 놓기에서 막은 꼴 — 끌어 놓기는 받지
+   * 않지만 런치 큐는 한 번만 와 버릴 수 없다). 둘 다 body 바로 밑이라 그 붙음이 모두 풀리고 새로 뜬 것도 없으면 끊고 연다
+   */
+  afterModal(): Promise<void> {
+    const open = () => [...document.querySelectorAll<HTMLElement>('.dialog-back, .te-wrap')];
+    const held = open();
+    if (!held.length) return Promise.resolve();
+    return new Promise((done) => {
+      const obs = new MutationObserver(() => {
+        if (held.some((el) => el.isConnected) || open().length) return;
+        obs.disconnect();
+        done();
+      });
+      obs.observe(document.body, { childList: true });
+    });
+  }
+
   async openFiles(files: File[]): Promise<void> {
     // 함께 놓은(고른) SHX 글꼴·펜 표(CTB·STB)는 도면으로 열지 않고 SHXFONTS·플롯 「플롯 스타일 불러오기」와 같게 등록하고 같은 글로 알린다(401차 — 전에는
     // 엔진에 넘겨 「DXF나 DWG 파일이 아닙니다」·「확장자만 바꾼 파일은…」로 끝났다). 글꼴은 함께 놓은 도면보다 먼저(그 도면이 원래 글꼴로 그려지게)
@@ -1203,6 +1223,9 @@ export class Shell implements UiHooks {
         colorTheme() === 1
           ? { label: '어두운 테마로 바꾸기', icon: 'moon', run: () => this.toggleTheme(0) }
           : { label: '밝은 테마로 바꾸기', icon: 'sun', run: () => this.toggleTheme(1) },
+        // 홈 화면·설치 앱 창(421차)에는 브라우저 새로 고침이 없다 — 「새로 고치십시오」 안내(조각·엔진 워커를 받지 못함·그래픽을 되찾지 못함)를 따를 길.
+        // 새 판 바꾸기와 같은 길(저장하지 않은 도면은 묻고 자동 저장). 보통 탭은 그대로
+        ...(inAppWindow() ? [{ label: '새로 고침', icon: 'redo', run: () => void applyUpdate(app, () => location.reload()) }] : []),
         { label: '단축키·도움말', icon: 'help', kbd: 'F1', run: () => void app.run('HELP') },
         // 다른 웹페이지에 넣은(iframe) 화면은 방문 통계를 켜지 않으므로 설정도 감춘다
         ...(isFramed() ? [] : [{ label: '방문 통계 설정', icon: 'settings', run: showAnalyticsSettings }]),
@@ -1237,6 +1260,8 @@ export class Shell implements UiHooks {
     const fs = right.lastElementChild as HTMLElement;
     if (document.fullscreenEnabled === false || typeof document.documentElement.requestFullscreen !== 'function') fs.hidden = true;
     this.title.append(appBtn, qat, titleText, right);
+    // 설치 앱 창은 포트폴리오 링크를 새 창으로(421차 — 같은 창에서 넘어가면 연 도면을 버리고 돌아올 뒤로 단추가 없다)
+    linksOutOfAppWindow(this.title);
   }
 
   /** 화면 테마 단추(COLORTHEME): 누르면 밝게 ↔ 어둡게, 이 브라우저에 기억한다. 도면 영역 색은 그대로 */
@@ -2278,6 +2303,8 @@ export class Shell implements UiHooks {
       ),
     );
     if (this.guide) this.start.querySelector('.start-inner')!.append(this.guide);
+    // 끝 줄 OpenCAD 도구 목록·포트폴리오와 안내 링크도 설치 앱 창에서는 새 창으로(421차)
+    linksOutOfAppWindow(this.start);
     this.recentClear.addEventListener('click', () => {
       // 다 지우면 이 단추가 숨는다 — 초점을 「아직 연 문서가 없습니다」 줄로(289차, 아래 줄 ✕의 마지막 줄 꼴 — 초점이 문서로 빠지지 않게)
       const held = document.activeElement;

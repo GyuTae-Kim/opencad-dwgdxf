@@ -4,9 +4,11 @@
  * 새 액션을 쓰면 그 판의 runs.using을 확인하고 표에 더한다.
  * 418차: 모든 작업에 작업 단위 timeout-minutes가 있다(아래 JOB_TIMEOUT 표 — GitHub 기본 360분이면 걸린 작업이 PR 검사·배포를 여섯 시간 노란 채로 두고 러너를 붙잡는다).
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 /** 액션(소유자/이름 — 하위 경로 restore·save는 같은 판) → Node 24로 도는 가장 낮은 큰 판 */
 const NODE24: Record<string, number> = {
@@ -191,5 +193,80 @@ describe('워크플로 실패 진단(420차)', () => {
       expect(body, f).toMatch(/run: npx vitest run --shard=/);
       expect(body, f).not.toMatch(/--reporter/);
     }
+  });
+});
+
+/**
+ * main 배포 실패가 묻히지 않게(421차 — NC 299차 꼴): 11-26~27에 main 배포가 52번 잇달아 실패해(한 러너 전체 시험에서만 나는 차례 탓) 사이트가 약 38시간
+ * 옛 판이었는데 PR 검사는 모두 통과해 그 사이 PR 53개가 병합됐다. PR 휴대폰 검사의 browser-check(임계 경로 밖) 작업이 끝난 main 배포 하나를 보고 실패면
+ * 경고(::warning) 한 줄·작업 요약 한 줄을 남긴다 — PR 검사를 실패로 만들지 않는다(continue-on-error·읽기 실패도 0). 그 작업만 actions: read.
+ * 단계 셸은 가짜 gh로 돌린다 — 작업 요약 파일은 시험이 만든 임시 폴더 안(러너에서는 자식 셸이 표준 출력 장치 파일을 열지 못한다 — SKP 313차 CI)
+ */
+describe('main 배포 실패 경고(421차)', () => {
+  const lines = readFileSync(join(process.cwd(), '.github/workflows/mobile-validation.yml'), 'utf8').split('\n');
+  const jobStart = lines.findIndex((l) => /^ {2}browser-check:\s*$/.test(l));
+  const jobEnd = lines.findIndex((l, i) => i > jobStart && /^ {2}[\w-]+:\s*$/.test(l));
+  const job = lines.slice(jobStart + 1, jobEnd < 0 ? undefined : jobEnd);
+  const at = job.findIndex((l) => /^ {6}- name: Note a failed main deploy\s*$/.test(l));
+  const stepEnd = job.findIndex((l, i) => i > at && /^ {6}- /.test(l));
+  const step = job.slice(at, stepEnd < 0 ? undefined : stepEnd);
+  const runAt = step.findIndex((l) => /^ {8}run: \|\s*$/.test(l));
+  const script = step
+    .slice(runAt + 1)
+    .filter((l) => l.startsWith('          ') || !l.trim())
+    .map((l) => l.slice(10))
+    .join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-note-421-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // 가짜 gh: 받은 인자를 적고 정해 둔 출력·종료 값
+  writeFileSync(join(dir, 'gh'), '#!/bin/sh\nprintf \'%s \' "$@" >> "$FAKE_GH_ARGS"\nprintf \'%s\\n\' "$FAKE_GH_OUT"\nexit "${FAKE_GH_RC:-0}"\n', { mode: 0o755 });
+  let seq = 0;
+  const run = (out: string, rc = 0) => {
+    const summary = join(dir, `summary-${++seq}.md`);
+    const args = join(dir, `args-${seq}.txt`);
+    const r = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_STEP_SUMMARY: summary, FAKE_GH_OUT: out, FAKE_GH_RC: String(rc), FAKE_GH_ARGS: args },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '', args: existsSync(args) ? readFileSync(args, 'utf8') : '' };
+  };
+
+  it('browser-check 작업에만 actions: read, 단계는 늘 돌고(if 없음) 실패해도 PR 검사를 막지 않는다', () => {
+    const fails: string[] = [];
+    if (at < 0) fails.push('browser-check에 「Note a failed main deploy」 단계 없음');
+    const perm = job.slice(0, job.findIndex((l) => /^ {4}steps:\s*$/.test(l))).join('\n');
+    if (!/^ {4}permissions:\s*\n {6}contents: read\s*\n {6}actions: read\s*$/m.test(perm)) fails.push('browser-check 작업 permissions가 contents: read·actions: read가 아님');
+    const top = lines.slice(0, lines.findIndex((l) => /^jobs:\s*$/.test(l))).join('\n');
+    if (/actions:\s*read/.test(top)) fails.push('워크플로 전체에 actions: read(그 작업만이어야)');
+    const others = lines.filter((l, i) => /^ {6}actions:\s*read\s*$/.test(l) && (i <= jobStart || (jobEnd >= 0 && i >= jobEnd)));
+    if (others.length) fails.push(`다른 작업에도 actions: read ${others.length}`);
+    if (!step.some((l) => /^ {8}continue-on-error: true\s*$/.test(l))) fails.push('continue-on-error: true 없음');
+    if (step.some((l) => /^ {8}if:/.test(l))) fails.push('if 조건이 붙음(늘 돌아야)');
+    if (!step.some((l) => /GH_TOKEN: \$\{\{ github\.token \}\}/.test(l))) fails.push('GH_TOKEN 없음');
+    if (!script.includes('::warning title=Main deploy failed::') || !script.includes('>> "$GITHUB_STEP_SUMMARY"')) fails.push('경고·작업 요약 줄 없음');
+    expect(fails).toEqual([]);
+  });
+
+  it('가짜 gh로 단계 셸을 돌린다: 끝난 main 배포가 실패면 경고·요약, 성공·취소면 조용히, gh가 실패해도 0으로 끝난다', () => {
+    const URL1 = 'https://github.com/owner/repo/actions/runs/1';
+    const failed = run(`failure\t519d43b3f04b37eda137fd45d57a57b0cd45fd28\t${URL1}`);
+    const fails: string[] = [];
+    if (failed.status !== 0) fails.push(`실패 배포: 끝 값 ${failed.status} — ${failed.out}`);
+    if (!failed.out.includes('::warning title=Main deploy failed::The last finished main deploy (519d43b3) ended with failure')) fails.push(`실패 배포: 경고 줄 없음 — ${failed.out}`);
+    if (!failed.out.includes(URL1)) fails.push('실패 배포: 경고에 실행 주소 없음');
+    if (!/Main deploy failed.*519d43b3.*failure/.test(failed.summary)) fails.push(`실패 배포: 작업 요약 줄 없음 — ${failed.summary}`);
+    if (failed.args.trim() !== "run list --repo owner/repo --workflow deploy.yml --branch main --status completed --limit 1 --json conclusion,headSha,url --jq .[0] | [.conclusion, .headSha, .url] | @tsv") fails.push(`gh 인자: ${failed.args}`);
+    const timedOut = run(`timed_out\tabcdef0123456789\t${URL1}`);
+    if (!timedOut.out.includes('::warning title=Main deploy failed::')) fails.push('시간 넘김 배포: 경고 없음');
+    for (const quiet of ['success', 'cancelled']) {
+      const r = run(`${quiet}\tabcdef0123456789\t${URL1}`);
+      if (r.status !== 0 || r.out.includes('::warning') || r.summary) fails.push(`${quiet} 배포: 끝 값 ${r.status}·경고 ${r.out.includes('::warning')}·요약 「${r.summary}」`);
+    }
+    const broken = run('HTTP 403: Resource not accessible by integration', 1);
+    if (broken.status !== 0 || broken.out.includes('::warning') || broken.summary) fails.push(`gh 실패: 끝 값 ${broken.status}·경고 ${broken.out.includes('::warning')}·요약 「${broken.summary}」`);
+    if (!broken.out.includes('could not read the main deploys')) fails.push('gh 실패: 까닭 줄 없음');
+    const none = run('');
+    if (none.status !== 0 || none.out.includes('::warning')) fails.push(`배포 기록 없음: 끝 값 ${none.status}·경고 ${none.out.includes('::warning')}`);
+    expect(fails).toEqual([]);
   });
 });

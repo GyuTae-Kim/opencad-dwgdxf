@@ -12,13 +12,17 @@ import { CHUNK_TEXT } from './openerror';
 import { ask, toast } from './ui/dom';
 import { canUseServiceWorker, consumeLaunchFiles, parseLaunchQuery, registerServiceWorker, shareErrorMessage, usedResourceUrls, whenVisible, withoutLaunchQuery } from './pwa';
 
-/** 시작 주소의 공유 받기 인자: ?recent=<id>면 그 최근 문서를 열고, ?share-error=면 까닭을 알린다. 한 번만 쓰도록 주소에서 지운다 */
+/**
+ * 시작 주소의 공유 받기 인자: ?recent=<id>면 그 최근 문서를 열고, ?share-error=면 까닭을 알린다. 한 번만 쓰도록 주소에서 지운다.
+ * 여러 파일을 함께 공유하면 서비스 워커가 ?recent=를 파일마다 붙인다 — 모두 차례로 연다(421차 — 끌어 놓기·파일 고르기와 같게; 공용 parseLaunchQuery는 첫 하나만 읽는다)
+ */
 export async function handleLaunchQuery(shell: Pick<Shell, 'openRecent'>, href = location.href): Promise<void> {
   const q = parseLaunchQuery(new URL(href).search);
-  if (!q.recent && !q.shareError) return;
+  const recent = new URL(href).searchParams.getAll('recent').filter(Boolean);
+  if (!recent.length && !q.shareError) return;
   if (href === location.href) history.replaceState(history.state, '', withoutLaunchQuery(href));
   if (q.shareError) toast(shareErrorMessage(q.shareError), 'warn', 9000);
-  if (q.recent) await shell.openRecent(q.recent, true);
+  for (const id of recent) await shell.openRecent(id, true);
 }
 
 /** 다른 웹페이지에 넣었을 때 부모 페이지에서 받는 파일(점 포함, 소문자) */
@@ -112,9 +116,10 @@ function whenIdle(fn: () => void): void {
  */
 export function installPwa(app: App, shell: Shell, reload: () => void = () => location.reload()): void {
   languageFailed.fn = () => offerReload(app, reload);
+  // 이미 열린 창에 온 파일·주소는 열린 대화 상자·글 편집기가 닫힌 뒤에(421차 — 앞 도면에 묶인 상자와 엇갈리지 않게)
   consumeLaunchFiles(
-    (files) => void shell.openFiles(files),
-    (url) => void handleLaunchQuery(shell, url),
+    (files) => void shell.afterModal().then(() => shell.openFiles(files)),
+    (url) => void shell.afterModal().then(() => handleLaunchQuery(shell, url)),
   );
   acceptEmbeddedDrawings(shell);
   // navigator.serviceWorker는 읽기만 해도 던질 수 있다(414차 — 다른 웹페이지에 넣은 틀의 sandbox에 allow-same-origin이 없으면 Chrome SecurityError, 사이트 자료를

@@ -2639,13 +2639,20 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 }
 
 /* 홈 화면에 추가해 연 앱(standalone): iOS는 상태 막대가 비쳐 보이므로(black-translucent) 그 높이만큼 비우고 테마 색으로 칠한다.
-   상태 막대가 따로 있는 기기(안드로이드)·브라우저 탭에서는 0 */
+   상태 막대가 따로 있는 기기(안드로이드)·브라우저 탭에서는 0.
+   421차: 화면에 붙은 띠도 — 알림 줄(앱이 내려온 만큼 내려 제목 막대 단추를 덮지 않게)·떠 있는 언어 단추(편집기 전·실패 화면 — 상태 막대 밑이었다)는 위 안전 영역만큼,
+   대화 상자 끝 단추 줄은 홈 표시줄 자리 위로(브라우저 띠가 없어 홈 표시줄이 바로 앱 위에 온다) */
 @media (display-mode: standalone) {
   #app {
     border-top: env(safe-area-inset-top, 0px) solid #252a33;
   }
   .dialog-back {
     padding-top: max(16px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  }
+  .toast-wrap,
+  .language-control-floating {
+    margin-top: env(safe-area-inset-top, 0px);
   }
 }
 
