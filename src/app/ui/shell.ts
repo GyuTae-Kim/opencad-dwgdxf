@@ -979,6 +979,8 @@ export class Shell implements UiHooks {
     onCoarseChange(() => {
       if (isCoarse()) this.fileInput.removeAttribute('accept');
       else this.fileInput.accept = FILE_ACCEPT;
+      // 마우스·키보드를 붙이면 눈 단추(손가락 기기의 편집 화면에서만 보임)가 숨는다 — 그 단추의 초점이 문서로 빠지지 않게(436차)
+      this.modeRefocus();
     });
     this.title = h('div', { class: 'titlebar' });
     this.ribbonTabs = h('div', { class: 'ribbon-tabs', role: 'tablist' });
@@ -1087,6 +1089,8 @@ export class Shell implements UiHooks {
         modeChanged: () => {
           this.applyLayout();
           this.scheduleFitStatus();
+          // 키보드로 누른 연필·눈 단추는 바뀐 모드에서 숨는다(436차)
+          this.modeRefocus();
         },
       },
       this.root,
@@ -1121,6 +1125,19 @@ export class Shell implements UiHooks {
       el.focus();
       if (document.activeElement === el) return;
     }
+  }
+
+  /**
+   * 제목 막대 모드 단추(연필·눈)에 있던 초점이 그 단추가 숨어 문서로 빠지지 않게(436차 — WCAG 2.5.6·2.4.3): 단추를 키보드로 눌러 모드가 바뀌거나, 태블릿에
+   * 마우스·키보드를 붙여 손가락 기기가 아니게 되면(눈 단추는 손가락 기기의 편집 화면에서만 보인다 — styles.css) 키보드 사용자가 제자리를 잃었다.
+   * 보이는 짝 단추로, 짝도 숨었으면 본문 첫 칸(건너뛰기 링크와 같은 차례 — 도면을 열었으면 명령행)으로. 단추가 아직 보이거나 초점이 다른 곳이면 그대로(refocusStuck)
+   */
+  private modeRefocus(): void {
+    const held = document.activeElement;
+    if (!held?.classList.contains('mode-btn')) return;
+    const btns = [...this.title.querySelectorAll<HTMLElement>('.mode-btn')];
+    const main = [...focusables(this.busy), ...focusables(this.workspace), ...focusables(this.mobile.bar)].filter((el) => el.tabIndex >= 0);
+    refocusStuck(held, btns, [...btns, ...main]);
   }
 
   /**
