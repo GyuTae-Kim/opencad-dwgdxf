@@ -261,6 +261,12 @@ async function showManager(app: App): Promise<void> {
         }
       });
       del.addEventListener('click', async () => {
+        // 다른 창이 남긴 하나뿐인 사본이라 묻는다(425차 — 잘못 누른 한 번에 말없이 지웠다; 「모두 삭제」 꼴. 되돌리기 알림은 이 모달 상자의 막 뒤에 가려 누를 수 없다)
+        const a = await ask('도면 복구 관리자', `자동 저장본 "${ft(e.name)}"을(를) 지울까요?`, [
+          { label: '삭제', value: 'yes', primary: true },
+          { label: '취소', value: 'no' },
+        ]);
+        if (a !== 'yes') return;
         await deleteRecovery(e.id);
         render(items.filter((x) => x !== e));
       });

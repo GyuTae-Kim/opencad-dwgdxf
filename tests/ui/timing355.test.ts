@@ -123,13 +123,15 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(SRC.has('src/app/ui/dom.ts') && SRC.has('src/app/commands.ts')).toBe(true);
   });
 
-  it('알림 줄의 시간 닫힘은 단추 없는 알림만, 올림·초점 동안 멈추는 도우미(closeAfter) 한 곳으로', () => {
+  it('알림 줄의 시간 닫힘은 단추 없는 알림과 「되돌리기」 알림만, 올림·초점 동안 멈추는 도우미(closeAfter) 하나로', () => {
     const dom = SRC.get('src/app/ui/dom.ts')!;
     expect(dom).toContain('if (ms > 0 && !action) closeAfter(t, ms);');
-    expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(2);
+    // 425차 하나 더: 지운 뒤 「되돌리기」 알림(undoToast — 지운 사본을 쥐어 10초 뒤 닫혀 놓는다, 단추 든 알림은 수 한도 없이 쌓이므로). 같은 도우미라 올림·초점·숨은 탭 동안 멈춘다
+    expect(dom).toContain("const t = toast(text, 'info', 0, { label: '되돌리기', run: undo });\n  closeAfter(t, ms);");
+    expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(3);
   });
 
-  it('알림을 띄우는 자리 41(ui/dom.ts는 정의) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 42(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
     // 412차 하나(단추 든 알림 — 시간으로 닫지 않음): 언어 사전 조각을 받지 못함(pwa-app offerReload — 새 판 배포 뒤 옛 탭, 「새로 고침」 단추·같은 실패는 하나만)
     // 408차 하나(ms 0 — 시간으로 닫지 않음): 그래픽 문맥을 잃은 동안 「그래픽을 다시 준비하는 중…」(view.ts 잃음 듣개 — 되찾으면 뗌, tests/ui/contextlost408)
     // 400차 셋(올림·초점 멈춤 — 경고): 숨김·30초 시계 자동 저장이 남기지 못함(autosave — 한 번), 넣은 SHX 글꼴·불러온 펜 표를 이 브라우저에 남기지 못함(shxfonts·ctblib)
@@ -138,7 +140,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     // 경고·안내 가운데 다른 자리가 없는 글(클립보드·전체 화면·자동 저장본·도면 처리 모듈 다시 맞춤·공유 받기 실패·최근 문서 못 읽음 등)은 올림·초점 멈춤으로.
     // 370차 넷도 그 갈래(올림·초점 멈춤): 치수 스타일 비교 복사의 클립보드 없음·거절(dimstyle 2), 도면 복구 관리자 내려받기 실패(autosave — 상자는 그대로 열려 다시 누름),
     // 새 판 바꾸기를 하지 않은 까닭(pwa-app — 곧이어 단추 든 「새 버전이 있습니다」가 다시 뜸).
-    // 단추 든 알림은 새 버전·조각 받기 실패 다시 읽기(pwa-app — ms 0) 둘
+    // 단추 든 알림은 새 버전·조각 받기 실패 다시 읽기(pwa-app — ms 0) 둘.
+    // 425차 하나(ui/dom.ts 정의 옆 — undoToast 안의 부름, 단추 든 알림이지만 10초): 최근 문서 ✕·「모두 지우기」 뒤 「되돌리기」(ui/shell.ts offerUndo가 부른다)
     expect(count(/\btoast\(/g)).toEqual({
       'src/app/app.ts': 3,
       'src/app/autosave.ts': 3,
@@ -151,7 +154,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/refedit.ts': 1,
       'src/app/refs.ts': 1,
       'src/app/shxfonts.ts': 2,
-      'src/app/ui/dom.ts': 1,
+      'src/app/ui/dom.ts': 2,
       'src/app/ui/mobileview.ts': 5,
       'src/app/ui/shell.ts': 5,
       'src/app/view.ts': 1,
