@@ -319,7 +319,8 @@ describe('다) ?open= — 받을 수 없는 주소는 받기 실패 알림으로
     await open('https://other.example/plan.dxf');
     respond = async () => ({ ok: false, status: 404 });
     await open('https://other.example/missing.dxf');
-    expect(errs()).toEqual(['파일을 받지 못했습니다: Failed to fetch', '파일을 받지 못했습니다: HTTP 404']);
+    // 413차: 망·CORS 실패는 브라우저 영어 원문 대신 주소의 호스트(다음 줄에 있는 안내 글 — openlink413)
+    expect(errs()).toEqual(['파일을 받지 못했습니다: other.example', '파일을 받지 못했습니다: HTTP 404']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

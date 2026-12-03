@@ -58,6 +58,9 @@ const SHOWN = [
   '그리기·고치기·저장은 제목 막대의 연필 단추(편집 화면)나 컴퓨터에서', '오픈소스 OpenCAD 프로젝트의 DWG·DXF 2D 캐드입니다(MIT). SKP·STEP·NC는 OpenCAD의 다른 도구로 엽니다. ·',
   'OpenCAD 도구 목록', '김규태 포트폴리오', '아직 연 문서가 없습니다.', '목록에서 지우기', '최근 문서에서 지우기: plan.dxf', '저장해 둔 파일을 찾지 못해 목록에서 지웠습니다.',
   '저장해 둔 파일을 지금 읽지 못했습니다. 잠시 뒤 다시 눌러 보십시오.', '예제 도면을 받지 못했습니다.', '파일을 받지 못했습니다: HTTP 404', FETCH_HTTPS,
+  // 413차: ?open= 망·메모리 실패 알림(두 줄 — 호스트 줄과 있는 안내 글)과 받는 동안 진행 상자의 취소
+  '파일을 받지 못했습니다: files.example\n인터넷 연결을 확인한 뒤 페이지를 새로 고치십시오.',
+  '파일을 받지 못했습니다: files.example\n파일이 너무 크거나 기기 메모리가 모자랄 수 있습니다. 다른 탭을 닫고 다시 열거나 컴퓨터에서 여십시오.', 'plan.dxf 여는 중…', '취소',
   // OpenCAD 정보(editor.ts ABOUT — 글 마디)
   'CAD 파일을 특정 프로그램 없이 누구나 열고 고칠 수 있게 하려는 OpenCAD 프로젝트의 2D 캐드입니다. DWG·DXF 도면을 열거나 새로 만들어 그리고 고친 뒤 DWG·DXF로 저장합니다. 서버 없이 브라우저 안에서만 동작하며, 연 파일은 이 컴퓨터를 떠나지 않습니다.',
   FONTS, '소스:',
@@ -76,8 +79,9 @@ describe('시작 화면·ABOUT·앱 메뉴 묶음의 번역(320차)', () => {
   it('묶음 원문이 네 언어 모두 한국어 없이 보인다 — 도면 정보 「형식」 줄의 「이진」과 https 거절 알림도', () => {
     const shell = src('app/ui/shell.ts');
     expect(shell).toContain("`${d.format.toUpperCase()} ${d.version}${d.binary ? ' 이진' : ''}`");
-    expect(shell).toContain(`throw new Error('${HTTPS_ONLY}')`);
-    expect(shell).toContain('`파일을 받지 못했습니다: ${e instanceof Error ? e.message : String(e)}`');
+    // 413차: openUrl은 까닭(why — 거름·상태)을 쥐고, 없으면(망·메모리 실패) 호스트와 다음 줄에 있는 안내 글
+    expect(shell).toContain(`let why = '${HTTPS_ONLY}'`);
+    expect(shell).toContain('`파일을 받지 못했습니다: ${why || host}`');
     expect(src('editor.ts')).toContain(FONTS.replace('(SIL OFL 1.1).', '(SIL OFL 1.1).</p>'));
     const left: string[] = [];
     for (const l of LANGS) for (const s of SHOWN) if (HANGUL.test(translate(s, l))) left.push(`${l}: ${s} → ${translate(s, l)}`);
