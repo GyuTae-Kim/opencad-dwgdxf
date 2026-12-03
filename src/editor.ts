@@ -272,7 +272,7 @@ export function startEditor(root: HTMLElement): EditorActions {
         ['Ctrl+Shift+C', '기준점을 사용하여 복사'],
         ['Ctrl+Shift+V', '블록으로 붙여넣기'],
         ['F5 · Ctrl+E', '등각평면 전환(등각투영 제도가 켜졌을 때)'],
-        ['Shift+Ctrl+L', '도면층 상태 관리자'],
+        ['Ctrl+Shift+L', '도면층 상태 관리자'],
         ['Ctrl+R', '최대화한 뷰포트에서 다음 뷰포트로'],
         ['Ctrl+1 · Ctrl+A · Ctrl+P · Ctrl+9', '특성 · 모두 선택 · 플롯 · 명령행 숨기기'],
         ['Ctrl+2 · Ctrl+8 · Ctrl+0 · Ctrl+K · Ctrl+I · Ctrl+H(Ctrl+Shift+A)', '디자인센터 · 빠른 계산기 · 전체 화면 · 하이퍼링크 삽입 · 좌표 표시 방식 · 그룹 선택 켜기·끄기'],
