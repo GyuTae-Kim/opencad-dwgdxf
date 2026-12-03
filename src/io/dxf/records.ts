@@ -620,6 +620,8 @@ export interface DxfSource {
   encoding: string;
   version: string;
   codepage: string;
+  /** 글자를 보고 코드 페이지를 추정했으면 파일에 적힌(없으면 ANSI_1252) 코드 페이지 — codepage는 추정값 */
+  guessedFrom?: string;
 }
 
 function hasHighBytes(data: Uint8Array): boolean {
@@ -638,11 +640,11 @@ function hasHighBytes(data: Uint8Array): boolean {
 }
 
 /**
- * 파일 전체가 올바른 UTF-8인지. '\n' 바이트 뒤에서 나눈 조각마다 엄격 해독한다
- * (UTF-8 다중 바이트 문자에는 0x0A가 들어갈 수 없으므로 통째로 푼 것과 같은 판정이고, 큰 파일도 문자열 길이 한계에 걸리지 않는다).
+ * 파일 전체가 그 인코딩(UTF-8·CP949)으로 올바른지. '\n' 바이트 뒤에서 나눈 조각마다 엄격 해독한다
+ * (UTF-8 다중 바이트 문자에도, CP949 둘째 바이트(0x41 이상)에도 0x0A가 들어갈 수 없으므로 통째로 푼 것과 같은 판정이고, 큰 파일도 문자열 길이 한계에 걸리지 않는다).
  */
-function isValidUtf8(data: Uint8Array): boolean {
-  const dec = new TextDecoder('utf-8', { fatal: true });
+function decodesStrictly(data: Uint8Array, encoding: string): boolean {
+  const dec = new TextDecoder(encoding, { fatal: true });
   const CHUNK = 1 << 22;
   try {
     for (let s = 0; s < data.length; ) {
@@ -658,6 +660,34 @@ function isValidUtf8(data: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * 서유럽(1252)으로 적혔거나 코드 페이지가 없거나 모르는 이름인 R2007 전 DXF가 실제로는 한국어 CP949인지(416차 — 다른 도구가 쓴 옛 DXF).
+ * 보수적으로: 높은 바이트가 모두 CP949 두 바이트 짝이고, KS X 1001 한글 음절 짝(앞 0xB0~0xC8·뒤 0xA1~0xFE)이 짝의 절반 이상이며
+ * 둘 넘게 잇달아 나오는 곳이 있고, 파일 전체가 CP949로 엄격히 풀릴 때만. 서유럽 글(Ø50 ±0.1 Größe)은 높은 바이트 뒤에 ASCII 숫자·빈칸이 와
+ * 짝이 되지 않고, 짝이 되는 1252 글(°C·µm·Äb)은 한글 음절 짝이 아니며, 대문자 ÇÃ 같은 한글 음절 짝 하나는 잇단 둘이 아니다.
+ */
+function looksCp949(data: Uint8Array): boolean {
+  let pairs = 0;
+  let hangul = 0;
+  let run = 0;
+  let twoInRow = false;
+  for (let i = 0; i < data.length; i++) {
+    const a = data[i]!;
+    if (a < 0x80) {
+      run = 0;
+      continue;
+    }
+    const b = data[++i] ?? 0;
+    if (a === 0x80 || a === 0xff || !((b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || (b >= 0x81 && b <= 0xfe))) return false;
+    pairs++;
+    if (a >= 0xb0 && a <= 0xc8 && b >= 0xa1) {
+      hangul++;
+      if (++run >= 2) twoInRow = true;
+    } else run = 0;
+  }
+  return twoInRow && hangul * 2 >= pairs && decodesStrictly(data, 'euc-kr');
 }
 
 export interface OpenDxfOptions {
@@ -687,13 +717,23 @@ export function openDxf(data: Uint8Array, codepageEncoding: (cp: string) => stri
 
   const head = new TextDecoder('latin1').decode(data.subarray(0, Math.min(data.length, 1 << 16)));
   const version = sniffHeaderValue(head, '$ACADVER') ?? 'AC1009';
-  const codepage = (sniffHeaderValue(head, '$DWGCODEPAGE') ?? 'ANSI_1252').toUpperCase();
+  let codepage = (sniffHeaderValue(head, '$DWGCODEPAGE') ?? 'ANSI_1252').toUpperCase();
   let encoding: string;
+  let guessedFrom: string | undefined;
+  const high = version < 'AC1021' && hasHighBytes(data);
   if (version >= 'AC1021') encoding = 'utf-8';
-  else if (hasHighBytes(data) && isValidUtf8(data)) encoding = 'utf-8';
-  else encoding = codepageEncoding(codepage);
+  else if (high && decodesStrictly(data, 'utf-8')) encoding = 'utf-8';
+  else {
+    encoding = codepageEncoding(codepage);
+    // 코드 페이지가 없거나 ANSI_1252로 틀렸거나 모르는 이름(→ 1252)인데 글이 한국어 CP949면 그것으로(416차 — 보수적 추정, 아니면 적힌 대로)
+    if (high && encoding === 'windows-1252' && looksCp949(data)) {
+      guessedFrom = codepage;
+      codepage = 'ANSI_949';
+      encoding = codepageEncoding(codepage);
+    }
+  }
   const decoder = decoderFor(encoding);
   // ASCII와 호환되는 인코딩은 바이트에서 바로 읽는다(큰 파일도 문자열 길이 한계 없이, 잘라 낸 문자열이 파일 전체를 붙잡지 않게).
   const reader = !options.legacyText && asciiCompatible(decoder) ? new AsciiByteTagReader(data, decoder) : new StringTagReader(decoder.decode(data));
-  return { stream: new RecordStream(reader), binary: false, encoding, version, codepage };
+  return { stream: new RecordStream(reader), binary: false, encoding, version, codepage, ...(guessedFrom === undefined ? {} : { guessedFrom }) };
 }

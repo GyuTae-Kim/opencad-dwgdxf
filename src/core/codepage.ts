@@ -59,6 +59,9 @@ export function dwgCodepageName(n: number): string {
 /** 코드 페이지 이름 → WHATWG 인코딩 이름(TextDecoder가 받는 이름). 모르는 이름은 windows-1252. */
 export function codepageToEncoding(name: string): string {
   const n = name.trim().toUpperCase().replace(/-/g, '_');
+  // 다른 도구가 쓴 같은 코드 페이지의 다른 이름(CP949·DOS949·MS949·WINDOWS-949 …)은 ANSI_n과 같게(416차 — 전에는 모르는 이름이라 1252)
+  const alias = /^(?:CP|DOS|MS|WINDOWS_?)(874|932|936|949|950|125[0-8])$/.exec(n);
+  if (alias) return codepageToEncoding(`ANSI_${alias[1]}`);
   const ansi = /^ANSI_(\d+)$/.exec(n);
   if (ansi) {
     const cp = Number(ansi[1]);
@@ -92,6 +95,11 @@ export function codepageToEncoding(name: string): string {
       return 'shift_jis';
     case 'KSC5601':
     case 'JOHAB':
+    case 'EUC_KR':
+    case 'EUCKR':
+    case 'UHC':
+    case 'KS_C_5601_1987':
+    case 'KSC_5601':
       return 'euc-kr';
     case 'BIG5':
       return 'big5';

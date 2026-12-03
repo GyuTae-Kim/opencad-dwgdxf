@@ -151,7 +151,11 @@ function takeEntity(rec: DxfRecord, stream: RecordStream, ctx: EntityContext): E
 
 export function readDxf(data: Uint8Array, options: DxfReadOptions = {}): CadDocument {
   if (data.length === 0) throw new CadReadError('file.empty');
-  return readDxfSource(openDxf(data, codepageToEncoding, { legacyText: options.legacyText }), options);
+  const src = openDxf(data, codepageToEncoding, { legacyText: options.legacyText });
+  const doc = readDxfSource(src, options);
+  // 코드 페이지를 글자로 추정했으면 알린다(명령행 「참고:」 줄·정보 대화 상자 참고 줄 — 416차)
+  if (src.guessedFrom !== undefined) doc.warnings.unshift({ code: 'text.codepage_guessed', message: `글자가 한국어로 보여 코드 페이지 ${src.guessedFrom} 대신 ${src.codepage}로 읽었습니다.` });
+  return doc;
 }
 
 /** 레코드 흐름에서 문서를 만든다(DXF 파일, 또는 R12 DWG를 같은 태그로 바꾼 흐름) */

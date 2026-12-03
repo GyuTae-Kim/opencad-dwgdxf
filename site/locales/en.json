@@ -2686,6 +2686,8 @@
   "도면 축척 편집(명령행)": "Edit drawing scale (command line)",
   "도면 코드 페이지": "Drawing code page",
   "도면 코드 페이지({0})로 쓸 수 없는 글자가 있어 {1}로 썼습니다.": "There were characters that could not be written in the drawing code page ({0}), so they were written as {1}.",
+  "글자가 한국어로 보여 코드 페이지 {0} 대신 {1}로 읽었습니다.": "The text appeared to be Korean, so it was read with code page {1} instead of {0}.",
+  "참고: 글자가 한국어로 보여 코드 페이지 {0} 대신 {1}로 읽었습니다.": "Note: The text appeared to be Korean, so it was read with code page {1} instead of {0}.",
   "도면 템플릿 파일 이름 입력 <{0}>:": "Enter drawing template file name <{0}>:",
   "도면 특성": "Drawing Properties",
   "도면 특성…": "Drawing Properties…",

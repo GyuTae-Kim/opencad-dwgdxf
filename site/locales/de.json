@@ -2686,6 +2686,8 @@
   "도면 축척 편집(명령행)": "Zeichnungsmaßstab bearbeiten (Befehlszeile)",
   "도면 코드 페이지": "Zeichnungscodepage",
   "도면 코드 페이지({0})로 쓸 수 없는 글자가 있어 {1}로 썼습니다.": "Es gab Zeichen, die nicht in die Zeichnungscodepage ({0}) geschrieben werden konnten, daher wurden sie als {1} geschrieben.",
+  "글자가 한국어로 보여 코드 페이지 {0} 대신 {1}로 읽었습니다.": "Der Text schien koreanisch zu sein und wurde daher mit der Codepage {1} statt {0} gelesen.",
+  "참고: 글자가 한국어로 보여 코드 페이지 {0} 대신 {1}로 읽었습니다.": "Hinweis: Der Text schien koreanisch zu sein und wurde daher mit der Codepage {1} statt {0} gelesen.",
   "도면 템플릿 파일 이름 입력 <{0}>:": "Geben Sie den Dateinamen der Zeichnungsvorlage <{0}> ein:",
   "도면 특성": "Zeichnungseigenschaften",
   "도면 특성…": "Zeichnungseigenschaften…",
