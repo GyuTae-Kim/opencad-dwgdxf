@@ -2406,13 +2406,15 @@ export class Shell implements UiHooks {
         del.addEventListener('click', (ev) => {
           // 한 번만(405차 — 두 번 누르면 둘째 누름이 지운 줄 뒤로 당겨진 다음 줄 ✕에 닿아 그 줄까지 지웠다)
           if (clickKind(ev) !== 'first') return;
-          // 지운 줄의 다음 줄(없으면 앞 줄)로 키보드 초점을 옮긴다
+          // 지운 줄의 다음 줄(없으면 앞 줄)로 키보드 초점을 옮긴다 — ✕에 있던 초점이 줄과 함께 빠졌을 때만(439차 — WCAG 2.2.4: 저장소 지우기가 끝나면 늘 옮겨,
+          // 그사이 옮긴 초점·마우스로 눌러 ✕가 초점을 받지 않는 브라우저의 다른 칸 초점을 빼앗았다. 「모두 지우기」와 같은 refocusStuck 꼴)
+          const held = document.activeElement;
           const row = del.closest('li');
           const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('.recent-open');
           void this.recent.remove(r.id, true).then(async (gone) => {
             await this.refreshRecent();
             const again = next && [...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => b.textContent === next.textContent);
-            (again ?? this.recentList.querySelector<HTMLElement>('.recent-open, .recent-empty'))?.focus?.();
+            refocusStuck(held, [del], [again, this.recentList.querySelector<HTMLElement>('.recent-open, .recent-empty')]);
             this.offerUndo(gone, `최근 문서에서 지웠습니다: ${ft(r.name)}`);
           });
         });

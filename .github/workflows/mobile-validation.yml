@@ -106,9 +106,12 @@ jobs:
           # Chrome 찬 시작(CI 6차가 찍은 값 1~22초)을 혼자 물던 것). 따로 된 프로필·60초 끊기, 실패해도 비교를 막지 않는다. 비교는 그대로 번마다 새 프로필이다
           nohup sh -c 't=$(date +%s%N); timeout 60 "$(command -v google-chrome-stable || command -v google-chrome)" --headless --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/bg/warm-profile" --dump-dom about:blank > /dev/null 2>&1; w=$?; echo "chrome warm-up exit $w in $(( ($(date +%s%N) - t) / 1000000 )) ms"; echo 0 > "$RUNNER_TEMP/bg/warm.rc"' > "$RUNNER_TEMP/bg/warm.log" 2>&1 &
       - run: npm run test:seo
+      # 439차(산출물 올리기 감사 — NC 317차 꼴): 이 산출물과 아래 mobile-validation은 받아 쓰는 곳(download-artifact·도구·문서)이 없는데 성공 실행에서도 올려
+      # 저장소 기본 90일로 쌓였다(12-04 528~537개 — 보고서 약 760 MB). 보관만 7일로(조건·파일·이름 그대로 — 같은 요약 표는 작업 요약에 남는다). 지난 산출물은 지우지 않는다
       - uses: actions/upload-artifact@v6
         with:
           name: content-history
+          retention-days: 7
           path: site/content-history.json
       # CI 15차: tsc·두 검사(check:seo·check:i18n)는 같은 PR의 SEO validation(seo-check.yml validate — npm run build)이 돌린다. 여기는 휴대폰 견주기에 쓸
       # dist만 만들면 되므로 vite build만(전에는 npm run build — tsc 약 10초·두 검사 약 2초가 겹쳤다). 두 검사는 dist를 읽기만 해 dist는 npm run build와 같다
@@ -222,6 +225,7 @@ jobs:
         if: always()
         with:
           name: mobile-validation
+          retention-days: 7
           include-hidden-files: true
           path: |
             .runtime/performance/*.json
