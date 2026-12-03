@@ -408,6 +408,44 @@ describe('라) 받는 동안 진행이 보이고 「취소」가 된다', () => 
     if (errs().length) bad.push(`오류 줄 ${JSON.stringify(errs())}`);
     expect(bad, bad.join('\n')).toEqual([]);
   });
+
+  /** 몸을 조각 n개로 나눠 보내는 응답(content-length는 따로 — 압축 흉내) */
+  function chunked(bytes: Uint8Array, n: number, length: number): Response {
+    const step = Math.ceil(bytes.byteLength / n);
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < bytes.byteLength; i += step) c.enqueue(bytes.slice(i, i + step));
+        c.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-length': String(length) } });
+  }
+
+  it('리드 검토: 조각 여럿을 받아 넘긴 버퍼가 원본과 같은 바이트(길이·내용)', async () => {
+    const all = new Uint8Array(sample);
+    respond = async () => chunked(all, 7, all.byteLength);
+    const open = vi.spyOn(app, 'openFile');
+    await shell.openUrl('https://files.example/bytes-413.dxf');
+    await settle();
+    const data = open.mock.calls.at(-1)?.[1] as ArrayBuffer | undefined;
+    open.mockRestore();
+    const got = data ? new Uint8Array(data) : new Uint8Array(0);
+    const same = got.byteLength === all.byteLength && got.every((b, i) => b === all[i]);
+    expect(same, `받은 ${got.byteLength}바이트 ≠ 원본 ${all.byteLength}바이트`).toBe(true);
+    expect(app.active?.name).toBe('bytes-413.dxf');
+  });
+
+  it('리드 검토: content-length가 몸보다 작으면(gzip으로 보낸 글 파일 — 압축 크기) 진행 몫이 1을 넘지 않는다', async () => {
+    const all = new Uint8Array(sample);
+    respond = async () => chunked(all, 5, Math.floor(all.byteLength / 3));
+    const busySpy = vi.spyOn(shell, 'setBusy');
+    await shell.openUrl('https://files.example/gzip-413.dxf');
+    await settle();
+    const over = busySpy.mock.calls.filter(([t, f]) => typeof t === 'string' && t.includes('gzip-413.dxf') && (f ?? 0) > 1).map(([, f]) => f);
+    busySpy.mockRestore();
+    expect(over, `1을 넘은 진행 몫 ${JSON.stringify(over)}`).toEqual([]);
+    expect(app.active?.name).toBe('gzip-413.dxf');
+  });
 });
 
 // ---------------------------------------------------------------------------

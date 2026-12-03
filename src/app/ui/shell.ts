@@ -2435,26 +2435,24 @@ export class Shell implements UiHooks {
       if (r.redirected && r.url && !ok(new URL(r.url))) why = 'https 주소만 열 수 있습니다.';
       else if (!r.ok) why = `HTTP ${r.status}`;
       if (why) throw 0;
-      // 몸을 나눠 받으며 받은 몫을 막대에(길이를 모르면 막대는 그대로). 크기로 거절하거나 자르지 않는다
+      // 받은 몫만 몸 흐름에 끼워 세고 모으기는 브라우저에 맡긴다(리드 검토 — 조각을 모아 다시 잇던 것은 큰 도면에서 메모리를 두 벌 썼다; 전과 같은 한 벌 꼴).
+      // 막대는 길이를 모르면 그대로, gzip으로 온 글 파일은 content-length가 압축 크기라 1에서 자른다. 크기로 거절하거나 자르지 않는다
       const total = Number(r.headers?.get('content-length')) || 0;
-      const read = r.body?.getReader();
-      let data: ArrayBuffer;
-      if (read) {
-        const parts: Uint8Array[] = [];
-        let got = 0;
-        for (let c = await read.read(); !c.done; c = await read.read()) {
-          parts.push(c.value);
-          got += c.value.byteLength;
-          ui.setBusy(label, total && got / total, cancel);
-        }
-        const all = new Uint8Array(got);
-        got = 0;
-        for (const p of parts) {
-          all.set(p, got);
-          got += p.byteLength;
-        }
-        data = all.buffer;
-      } else data = await r.arrayBuffer();
+      let got = 0;
+      const data =
+        r.body && typeof TransformStream === 'function'
+          ? await new Response(
+              r.body.pipeThrough(
+                new TransformStream<Uint8Array, Uint8Array>({
+                  transform(chunk, c) {
+                    got += chunk.byteLength;
+                    ui.setBusy(label, total ? Math.min(1, got / total) : 0, cancel);
+                    c.enqueue(chunk);
+                  },
+                }),
+              ),
+            ).arrayBuffer()
+          : await r.arrayBuffer();
       await this.app.openFile(name, data, 'url', attempt);
     } catch (e) {
       attempt.error('fetch_error');
