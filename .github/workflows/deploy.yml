@@ -69,7 +69,14 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
         run: |
           r="repos/$GITHUB_REPOSITORY"
-          head=$(gh api "$r/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.sha // ""') || head=''
+          # 432차: 병합 바로 뒤에는 이 커밋의 PR 연결을 API가 아직 돌려주지 않을 때가 있다(47159608164 test (7/7) — 병합 3.8초 뒤 빈 답,
+          # 0.2~2초 늦게 물은 다른 여섯은 찾음 → 그 조각만 시험을 다 돌려 올리기가 18초 늦음). 못 찾으면 3초 뒤 두 번까지 다시 묻는다(찾으면 곧 그침 — 판정 조건 그대로)
+          head=''
+          for pause in 0 3 3; do
+            if [ "$pause" != 0 ]; then sleep "$pause"; fi
+            head=$(gh api "$r/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.sha // ""') || head=''
+            if [ -n "$head" ]; then break; fi
+          done
           why=''
           if [ -z "$head" ]; then
             why='no merged pull request for this commit'
