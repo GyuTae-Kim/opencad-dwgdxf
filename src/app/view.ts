@@ -1992,10 +1992,11 @@ export function emptyOverlay(): OverlayState {
 /** AutoCAD 스냅 표지 모양(r: 반지름 픽셀). 지연된 접점은 접점 표지 오른쪽에 점 셋(…) */
 function drawSnap(g: CanvasRenderingContext2D, p: Pt, kind: SnapKind, r = 6, deferred = false): void {
   g.save();
-  g.strokeStyle = '#2fd16b';
+  // 중간 밝기 초록: 어두운·검은 바탕은 물론 흰 바탕(모형 흰 바탕·배치 용지)에서도 3:1 위(437차 — 옛 #2fd16b는 흰 위 2.0:1, WCAG 1.4.11)
+  g.strokeStyle = '#1ca35a';
   g.lineWidth = 2;
   if (deferred) {
-    g.fillStyle = '#2fd16b';
+    g.fillStyle = '#1ca35a';
     for (let i = 0; i < 3; i++) g.fillRect(p.x + r * 1.4 + i * r * 0.6, p.y + r * 0.6, 2, 2);
   }
   g.beginPath();
