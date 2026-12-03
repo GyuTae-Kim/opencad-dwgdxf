@@ -126,6 +126,8 @@ interface Snap {
 
 type ToggleKey = 'bold' | 'italic' | 'underline' | 'overline' | 'strike';
 
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
+
 /** 기호(AutoCAD 문자 편집기의 기호 메뉴) */
 export const SYMBOLS: { label: string; ch: string }[] = [
   { label: '도 %%d', ch: '\u00b0' },
@@ -143,7 +145,8 @@ export const SYMBOLS: { label: string; ch: string }[] = [
   { label: '아래 첨자 2 \\U+2082', ch: '\u2082' },
   { label: '제곱 \\U+00B2', ch: '\u00b2' },
   { label: '세제곱 \\U+00B3', ch: '\u00b3' },
-  { label: '줄 바꿈하지 않는 공백 Ctrl+Shift+Space', ch: '\u00a0' },
+  // 맥은 ⌘(420차 — 이 편집기는 맥에서 ⌘만 받는다: onKey의 mod. 전에는 맥에서도 Ctrl을 적어 적힌 키로는 아무것도 하지 않았다)
+  { label: isMac ? '줄 바꿈하지 않는 공백 ⇧⌘Space' : '줄 바꿈하지 않는 공백 Ctrl+Shift+Space', ch: '\u00a0' },
 ];
 
 const JUSTIFY = ['맨 위 왼쪽 TL', '맨 위 중심 TC', '맨 위 오른쪽 TR', '중간 왼쪽 ML', '중간 중심 MC', '중간 오른쪽 MR', '맨 아래 왼쪽 BL', '맨 아래 중심 BC', '맨 아래 오른쪽 BR'];
@@ -167,7 +170,6 @@ const MIN_PX = 12;
 const MAX_PX = 72;
 /** 편집 상자의 가장 작은 글자 크기(px) — 문자가 이보다 작게 보이면 상자를 그만큼 키운다(표 셀의 휴대폰 확대가 쓴다) */
 export const EDITOR_MIN_PX = MIN_PX;
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
 /** 열린 편집기(한 번에 하나) */
 let current: TextEditor | null = null;

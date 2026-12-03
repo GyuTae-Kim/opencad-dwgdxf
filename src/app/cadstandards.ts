@@ -130,7 +130,8 @@ async function configureDialog(app: App, ctx: CommandContext, st: DocState): Pro
     );
   };
   list.onChange = describe;
-  const addBtn = h('button', { class: 'ltx-btn', type: 'button', title: '표준 파일 추가(F3)' }, '+ 추가');
+  // 풍선 글에 키를 적지 않는다(420차 — 전에 적던 F3·Delete는 AutoCAD 상자 글이지만 이 상자는 그 키를 받지 않는다: 앱 키 처리는 상자 안 키를 넘기고 F3은 브라우저 찾기가 떴다)
+  const addBtn = h('button', { class: 'ltx-btn', type: 'button', title: '표준 파일 추가' }, '+ 추가');
   addBtn.addEventListener('click', async () => {
     const got = await pickAndReadDrawings(app, (t, c) => ctx.print(t, c));
     for (const g of got) {
@@ -141,7 +142,7 @@ async function configureDialog(app: App, ctx: CommandContext, st: DocState): Pro
     refresh();
     if (got.length) list.setSelection([String(files.findIndex((f) => sameStdFile(f.name, got[got.length - 1]!.name)))]);
   });
-  const delBtn = h('button', { class: 'ltx-btn', type: 'button', title: '표준 파일 제거(Del)' }, '− 제거');
+  const delBtn = h('button', { class: 'ltx-btn', type: 'button', title: '표준 파일 제거' }, '− 제거');
   delBtn.addEventListener('click', () => {
     const i = Number(list.selection()[0] ?? -1);
     if (i < 0) return;

@@ -419,7 +419,7 @@ function filterMenu(app: App, n: FilterNode, x: number, y: number, startRename: 
     },
     { separator: true },
     { label: '이름 바꾸기', kbd: 'F2', disabled: !f, run: startRename },
-    { label: '삭제', kbd: 'Del', disabled: !f, run: () => void confirmDelete(app, f!.name) },
+    { label: '삭제', kbd: 'Delete', disabled: !f, run: () => void confirmDelete(app, f!.name) },
     { label: '특성…', disabled: !f, run: () => void editFilter(app, f!.name) },
   );
   if (f?.kind === 'group') {

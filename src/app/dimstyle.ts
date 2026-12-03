@@ -715,7 +715,7 @@ export function registerDimStyleCommands(app: App): void {
               : [
                   { label: '현재로 설정', run: () => void setCurrent() },
                   { label: '이름 바꾸기', kbd: 'F2', run: () => void rename() },
-                  { label: '삭제', kbd: 'Del', run: () => void remove() },
+                  { label: '삭제', kbd: 'Delete', run: () => void remove() },
                 ]);
           });
           list.append(r);

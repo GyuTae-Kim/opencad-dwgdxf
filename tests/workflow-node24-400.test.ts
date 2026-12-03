@@ -132,3 +132,64 @@ describe('PR 워크플로 앞 실행 멈춤(419차)', () => {
     expect(fails).toEqual([]);
   });
 });
+
+/**
+ * 실패 진단(420차): 휴대폰 검사 두 작업(validate-mobile·browser-check)은 뒤에서 돈 설치·견줌 서버·브라우저 확인 기록이 RUNNER_TEMP·.runtime에만 있어
+ * 실패해도 검사 알림이 「exit code 1」뿐이었다 — 실패 때만 도는 단계 하나가 그 끝 줄을 작업 요약($GITHUB_STEP_SUMMARY)에, 한 줄을 검사 알림(::error)에 남긴다.
+ * 실패 때만 올리는 아티팩트(if: failure())는 보존 7일 이하(retention-days — 기본 90일). 성공 실행에서 도는 단계는 더하지 않는다(시험 조각의 실패는 vitest의
+ * GitHub 보고기가 파일·시험 이름을 알림에 — vite.config에 reporters를 정하지 않아 GITHUB_ACTIONS에서 저절로 켜진다, 아래 둘째 시험).
+ */
+describe('워크플로 실패 진단(420차)', () => {
+  /** 워크플로 파일의 작업 이름 → 작업 본문 */
+  const jobs = (f: string): Map<string, string> => {
+    const lines = readFileSync(join(process.cwd(), '.github/workflows', f), 'utf8').split('\n');
+    const out = new Map<string, string>();
+    let name = '';
+    let started = false;
+    for (const l of lines) {
+      if (/^jobs:\s*$/.test(l)) started = true;
+      else if (started && /^\S/.test(l)) break;
+      else if (started) {
+        const head = /^ {2}([\w-]+):\s*$/.exec(l);
+        if (head) name = head[1]!;
+        else if (name) out.set(name, `${out.get(name) ?? ''}${l}\n`);
+      }
+    }
+    return out;
+  };
+  const steps = (body: string) => body.split(/\n(?= {6}- )/);
+
+  it('휴대폰 검사 두 작업에 실패 때만 도는 요약·알림 단계가 하나씩 있고, 실패 때만 올리는 아티팩트는 retention-days 7 이하다', () => {
+    const fails: string[] = [];
+    const mv = jobs('mobile-validation.yml');
+    for (const job of ['validate-mobile', 'browser-check']) {
+      const body = mv.get(job);
+      if (!body) {
+        fails.push(`${job} 작업 없음`);
+        continue;
+      }
+      const diag = steps(body).filter((s) => /^ {8}if: failure\(\)\s*$/m.test(s) && s.includes('>> "$GITHUB_STEP_SUMMARY"') && s.includes('::error title='));
+      if (diag.length !== 1) fails.push(`${job} — 실패 때만 도는 요약·알림 단계 ${diag.length}개(1개)`);
+    }
+    if (!steps(mv.get('browser-check') ?? '').some((s) => s.includes('actions/upload-artifact@') && /^ {8}if: failure\(\)\s*$/m.test(s) && s.includes('browser.txt')))
+      fails.push('browser-check — 실패 때 browser.txt를 올리는 아티팩트 없음');
+    for (const f of readdirSync(join(process.cwd(), '.github/workflows')).filter((n) => /\.ya?ml$/.test(n)))
+      for (const [job, body] of jobs(f))
+        for (const s of steps(body)) {
+          if (!s.includes('actions/upload-artifact@') || !/^ {8}if: failure\(\)\s*$/m.test(s)) continue;
+          const days = Number(/^ {10}retention-days:\s*(\d+)\s*$/m.exec(s)?.[1] ?? NaN);
+          if (!(days >= 1 && days <= 7)) fails.push(`${f} ${job} — 실패 때 아티팩트의 retention-days ${Number.isNaN(days) ? '없음(기본 90일)' : days}`);
+        }
+    expect(fails).toEqual([]);
+  });
+
+  it('시험 조각은 vitest를 보고기 지정 없이 돌린다(GitHub 보고기가 실패 파일·시험 이름을 검사 알림에 — 323차 PR 실행 46060302666 확인)', () => {
+    const config = readFileSync(join(process.cwd(), 'vite.config.ts'), 'utf8');
+    expect(config).not.toMatch(/reporters\s*:/);
+    for (const f of ['mobile-validation.yml', 'deploy.yml']) {
+      const body = jobs(f).get('test') ?? '';
+      expect(body, f).toMatch(/run: npx vitest run --shard=/);
+      expect(body, f).not.toMatch(/--reporter/);
+    }
+  });
+});
