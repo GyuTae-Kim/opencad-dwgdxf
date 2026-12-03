@@ -19,11 +19,11 @@ import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { pickColor } from './colorpick';
-import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea, undoToast } from './dom';
 import { applyUpdate } from '../pwa-app';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
-import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
+import { RECENT_MAX_SIZE, type RecentRecord, RecentStore, recentTimeLabel } from '../recent';
 import { CHUNK_TEXT, MEMORY_TEXT, isMemoryFailure, openErrorInfo, type OpenErrorInfo } from '../openerror';
 import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../theme';
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
@@ -2316,10 +2316,12 @@ export class Shell implements UiHooks {
     this.recentClear.addEventListener('click', () => {
       // 다 지우면 이 단추가 숨는다 — 초점을 「아직 연 문서가 없습니다」 줄로(289차, 아래 줄 ✕의 마지막 줄 꼴 — 초점이 문서로 빠지지 않게)
       const held = document.activeElement;
-      void this.recent
-        .clear()
-        .then(() => this.refreshRecent())
-        .then(() => refocusStuck(held, [this.recentClear], [this.recentList.querySelector<HTMLElement>('.recent-empty')]));
+      // 지운 기록을 사본으로 받아 「되돌리기」 알림(425차 — 잘못 누른 한 번에 목록이 말없이 사라졌다; 크기 합이 한 파일 최대를 넘으면 사본 없이 지금처럼)
+      void this.recent.clear(true).then(async (gone) => {
+        await this.refreshRecent();
+        refocusStuck(held, [this.recentClear], [this.recentList.querySelector<HTMLElement>('.recent-empty')]);
+        this.offerUndo(gone, `최근 문서 ${gone?.length}개를 모두 지웠습니다.`);
+      });
     });
     // 화면 언어 꼴 수·날짜(날짜 표기 10월 27일 ↔ Oct 27·파일 크기 1.5 KB ↔ 1,5 KB)를 넣은 칸을 새 언어로(349차 — relang)
     this.root.addEventListener('languagechange', () => this.relang());
@@ -2364,13 +2366,30 @@ export class Shell implements UiHooks {
           // 지운 줄의 다음 줄(없으면 앞 줄)로 키보드 초점을 옮긴다
           const row = del.closest('li');
           const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('.recent-open');
-          void this.recent.remove(r.id).then(async () => {
+          void this.recent.remove(r.id, true).then(async (gone) => {
             await this.refreshRecent();
             const again = next && [...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => b.textContent === next.textContent);
             (again ?? this.recentList.querySelector<HTMLElement>('.recent-open, .recent-empty'))?.focus?.();
+            this.offerUndo(gone, `최근 문서에서 지웠습니다: ${ft(r.name)}`);
           });
         });
         return h('li', { class: 'recent-row' }, open, del);
+      }),
+    );
+  }
+
+  /**
+   * 지운 최근 문서의 「되돌리기」 알림(425차). 사본이 없으면(크기 합이 한 파일 최대를 넘어 읽지 않음·저장소를 못 씀) 알리지 않는다. 되돌리면 지운 기록을
+   * 그대로 되살려(때·차례 그대로) 다시 그리고, 알림 단추와 함께 초점이 빠졌으면 되살린 첫 줄로
+   */
+  private offerUndo(gone: RecentRecord[], text: string): void {
+    if (!gone?.length) return;
+    undoToast(text, () =>
+      void this.recent.restore(gone).then(async () => {
+        await this.refreshRecent();
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected) return;
+        [...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => b.firstElementChild?.textContent === gone[0]!.name)?.focus();
       }),
     );
   }

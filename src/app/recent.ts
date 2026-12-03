@@ -11,6 +11,15 @@ export interface RecentEntry {
   time: number;
 }
 
+/** 지운 최근 문서 기록(425차 「되돌리기」 사본 — 저장소의 항목 그대로, 바이트 포함) */
+export type RecentRecord = RecentEntry & { data: ArrayBuffer };
+
+/** 열쇠 「이름:크기」의 크기(값을 읽지 않고 — 425차). 꼴이 다르면 무한(사본을 만들지 않는다) */
+const keySize = (k: IDBValidKey): number => {
+  const m = /:(\d+)$/.exec(String(k));
+  return m ? Number(m[1]) : Infinity;
+};
+
 /** 저장해 둔 파일 읽기 결과: 있음 / 없음(지워짐) / 지금 못 읽음(저장소 오류) */
 export type RecentRead = { kind: 'ok'; name: string; data: ArrayBuffer } | { kind: 'missing' } | { kind: 'error' };
 
@@ -130,19 +139,52 @@ export class RecentStore {
     return { kind: 'ok', name: r.name, data: r.data };
   }
 
-  async remove(id: string): Promise<void> {
+  /** 지운다. keep이면 지운 기록(「되돌리기」 사본 — 425차, drop). 저장소를 못 쓰면 빈 목록 */
+  remove(id: string, keep = false): Promise<RecentRecord[]> {
+    return this.drop(id, keep).catch(() => []);
+  }
+
+  clear(keep = false): Promise<RecentRecord[]> {
+    return this.drop(null, keep).catch(() => []);
+  }
+
+  /** 지운 기록을 그대로 되살린다(425차 「되돌리기」 — 이름·크기·때·바이트 그대로라 차례도 그대로). 저장소를 못 쓰면 조용히 */
+  async restore(rows: RecentRecord[]): Promise<void> {
     try {
-      await tx('readwrite', (s) => s.delete(id));
+      for (const r of rows) await tx('readwrite', (s) => s.put(r));
     } catch {
       /* 저장소를 못 씀 */
     }
   }
 
-  async clear(): Promise<void> {
-    try {
-      await tx('readwrite', (s) => s.clear());
-    } catch {
-      /* 저장소를 못 씀 */
-    }
+  /**
+   * 하나(id) 또는 모두(null)를 한 거래로 지운다. keep이고 지울 크기 합(열쇠 「이름:크기」로 셈 — 바이트를 읽지 않는다)이 한 파일 최대 이하면 지우기 전에
+   * 읽은 기록을 돌려준다(425차 — 넘으면 읽지 않고 되돌리기 없이 지금처럼: 되돌리기 사본으로 큰 할당을 만들지 않는다, 휴대폰 탭 메모리)
+   */
+  private drop(id: string | null, keep: boolean): Promise<RecentRecord[]> {
+    return open().then(
+      (db) =>
+        new Promise<RecentRecord[]>((resolve, reject) => {
+          const t = db.transaction(STORE, 'readwrite');
+          const s = t.objectStore(STORE);
+          let kept: RecentRecord[] = [];
+          const take = (sum: number) => {
+            if (sum <= RECENT_MAX_SIZE) {
+              const got = id === null ? s.getAll() : s.get(id);
+              got.onsuccess = () => (kept = ([] as RecentRecord[]).concat(got.result ?? []));
+            }
+            if (id === null) s.clear();
+            else s.delete(id);
+          };
+          if (!keep) take(Infinity);
+          else if (id !== null) take(keySize(id));
+          else {
+            const keys = s.getAllKeys();
+            keys.onsuccess = () => take(keys.result.reduce<number>((a, k) => a + keySize(k), 0));
+          }
+          t.oncomplete = () => (db.close(), resolve(kept));
+          t.onabort = () => (db.close(), reject(t.error));
+        }),
+    );
   }
 }

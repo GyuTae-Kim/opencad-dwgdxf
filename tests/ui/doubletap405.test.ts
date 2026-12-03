@@ -374,6 +374,16 @@ describe('가) 한 번만 할 일은 두 번 눌러도 한 번', () => {
     const dels = () => [...(box()?.querySelectorAll<HTMLButtonElement>('tbody button') ?? [])].filter((b) => b.textContent === '삭제');
     await vi.waitFor(() => expect(dels().length).toBe(2), { timeout: 3000 });
     press(dels()[0]!, 1);
+    // 425차: 줄 「삭제」는 묻는다(「모두 삭제」 꼴 — 하나뿐인 사본) — 묻는 상자의 「삭제」를 눌러 지운다. 두 번 누르기 판정(둘째 누름이 다음 줄까지 지우는지)은 아래 그대로
+    const yes = await vi.waitFor(
+      () => {
+        const b = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] footer button')].find((x) => x.textContent === '삭제' && /지울까요/.test(x.closest('[role="dialog"]')?.textContent ?? ''));
+        if (!b) throw new Error('줄 「삭제」의 묻는 상자 없음');
+        return b;
+      },
+      { timeout: 3000 },
+    );
+    yes.click();
     await vi.waitFor(() => expect(dels().length).toBe(1), { timeout: 3000 });
     tick(120);
     const next = dels()[0]!;
