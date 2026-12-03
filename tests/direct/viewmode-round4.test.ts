@@ -142,8 +142,8 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
     expect(h.mv.bar.lastElementChild).toBe(more);
     more.click();
     const items = vi.mocked(showMenu).mock.calls.at(-1)![2] as { label: string; run: () => void }[];
-    // 426차: 끝에 한 손가락 길 셋(두 손가락 벌리기·오므리기·끌기 대신 — 리본 뷰 탭과 같은 명령)
-    expect(items.map((i) => i.label)).toEqual(['점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '확대', '축소', '초점이동']);
+    // 426차: 끝에 한 손가락 길 셋(두 손가락 벌리기·오므리기·끌기 대신 — 리본 뷰 탭과 같은 명령). 440차: 리본 「탐색」 패널 차례(초점이동·확대·축소)
+    expect(items.map((i) => i.label)).toEqual(['점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '초점이동', '확대', '축소']);
     items[0]!.run();
     await settle();
     expect(h.mv.card.querySelector('.mv-prompt')?.textContent).toBe('점 지정:');
