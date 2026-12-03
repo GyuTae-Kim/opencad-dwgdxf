@@ -278,7 +278,8 @@ export interface UiHooks {
   refreshTabs(): void;
   refreshLayouts(): void;
   refreshStatus(): void;
-  refreshPalette(): void;
+  /** selection: 고른 것만 바뀜(setSelection — 411차: 고른 것에 기대지 않는 팔레트 탭은 다시 그리지 않는다) */
+  refreshPalette(selection?: boolean): void;
   showStart(show: boolean): void;
   setBusy(text: string | null, fraction?: number): void;
   /** 진행 상자 뒤로 그림이 보이게(도면을 여는 동안의 미리 보기) */
@@ -1996,7 +1997,7 @@ export class App {
     // 객체를 고르면 고른 표 셀은 풀린다(셀과 객체를 함께 고르지 않는다)
     if (st.selection.size) for (const s of this.subSelections) if (s.active()) s.clear();
     this.refreshSelectionOverlay();
-    this.ui.refreshPalette();
+    this.ui.refreshPalette(true);
     this.ui.refreshStatus();
   }
 

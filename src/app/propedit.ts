@@ -518,13 +518,17 @@ function findAttrib(e: InsertEntity, tag: string, i: number): AttribEntity | und
 /** 객체들의 값(모두 같으면 그 값, 다르면 undefined, 해당 없음이면 null) */
 export function commonValue(field: Field, list: Entity[], doc?: CadDocument): { value: unknown; varies: boolean } {
   let first: unknown;
+  let firstText: string | undefined;
   let has = false;
   for (const e of list) {
     const v = field.get(e, doc);
     if (!has) {
       first = v;
+      firstText = JSON.stringify(v);
       has = true;
-    } else if (JSON.stringify(v) !== JSON.stringify(first)) return { value: undefined, varies: true };
+      // 첫 값의 글은 한 번만, 같은 값(같은 수·글·객체)은 글로 바꾸지 않는다 — 같은 값의 JSON 글은 같다(411차: 전에는 객체마다 두 값을 모두 글로 바꿔
+      // 고른 객체 10만이 모두 같은 칸(색 ByLayer·선종류·축척)은 칸마다 20만 번)
+    } else if (v !== first && JSON.stringify(v) !== firstText) return { value: undefined, varies: true };
   }
   return { value: first, varies: false };
 }

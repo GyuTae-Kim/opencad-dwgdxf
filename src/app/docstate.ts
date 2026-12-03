@@ -196,6 +196,21 @@ export class DocState {
   }
 }
 
+/**
+ * 두 고른 핸들 목록(고른 것의 사본 — `[...st.selection]`)이 같은 집합인지. 차례는 보지 않는다(고른 것은 겹치지 않는다).
+ * 같은 고른 것은 대개 차례도 같아 앞에서부터 견주고, 차례가 다를 때만 집합으로 본다.
+ * 411차: 전에는 고른 것을 견줄 일이 없을 때도 다시 그릴 때마다 고른 핸들을 모두 정렬해 글로 이었다(특성 팔레트·빠른 특성 — 고른 것 바뀜과 편집마다)
+ */
+export function sameSelection(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (i === a.length) return true;
+  const s = new Set(b);
+  return a.every((h) => s.has(h));
+}
+
 export function warningText(code: string): string {
   switch (code) {
     case 'entity.unsupported':

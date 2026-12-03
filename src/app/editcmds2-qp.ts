@@ -7,6 +7,7 @@
  */
 import type { CadColor, Entity } from '../core/model';
 import type { App } from './app';
+import { sameSelection } from './docstate';
 import { colorText, typeName } from './inquiry';
 import { type Field, GENERAL_FIELDS, applyField, commonValue, formatValue, geometryFields, parseValue } from './propedit';
 import { h } from './ui/dom';
@@ -38,13 +39,16 @@ const COLOR_CHOICES: { value: string; label: string; c: CadColor }[] = [
 
 interface QpState {
   el: HTMLDivElement | null;
-  /** 지금 보이는 선택(정렬한 핸들) */
-  key: string;
+  /**
+   * 지금 보이는 선택(고른 핸들 사본 — 견줄 때 집합으로, same). 411차: 전에는 정렬한 핸들 글이라 고른 것 바뀜·편집마다(선택 표시 갱신에 이어짐)
+   * 고른 것을 모두 정렬해 이었다(n log n — 빠른 특성 창을 쓰지 않아도)
+   */
+  key: readonly string[] | null;
   /** QUICKPROPERTIES로 띄운 선택(QPMODE가 꺼져 있어도 이 선택이 그대로면 보인다) */
-  pinned: string | null;
+  pinned: readonly string[] | null;
   /** 고른 종류(null = 전체) */
   type: string | null;
-  dismissed: string | null;
+  dismissed: readonly string[] | null;
   /** 앱의 선택 갱신에 이었는지 */
   attached: boolean;
 }
@@ -53,19 +57,23 @@ const states = new WeakMap<App, QpState>();
 
 function stateOf(app: App): QpState {
   let s = states.get(app);
-  if (!s) states.set(app, (s = { el: null, key: '', pinned: null, type: null, dismissed: null, attached: false }));
+  if (!s) states.set(app, (s = { el: null, key: null, pinned: null, type: null, dismissed: null, attached: false }));
   return s;
 }
 
-function selectionKey(app: App): string {
+/** 고른 것(없으면 null) */
+function selectionKey(app: App): readonly string[] | null {
   const st = app.active;
-  return st && st.selection.size ? [...st.selection].sort().join(',') : '';
+  return st && st.selection.size ? [...st.selection] : null;
 }
+
+/** 두 선택이 같은지(둘 다 있고 같은 집합) */
+const same = (a: readonly string[] | null, b: readonly string[] | null): boolean => !!a && !!b && sameSelection(a, b);
 
 function hide(s: QpState): void {
   s.el?.remove();
   s.el = null;
-  s.key = '';
+  s.key = null;
 }
 
 /** 선택 범위의 오른쪽 위(화면 좌표). 모르면 null */
@@ -104,7 +112,7 @@ function fieldInput(app: App, s: QpState, handles: string[], list: Entity[], f: 
   const apply = (v: unknown) => {
     applyField(app, handles, f, v, (e) => s.type === null || e.type === s.type);
     // 값이 바뀌면 선택은 그대로라 창을 직접 새로 그린다
-    s.key = '';
+    s.key = null;
     sync(app, true);
   };
   const base = 'width:100%;box-sizing:border-box;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;padding:2px 4px;font:12px var(--font)';
@@ -224,13 +232,14 @@ export function sync(app: App, force = false): void {
   }
   const mode = qpMode();
   const handles = [...st.selection];
-  const show = s.pinned === key || (s.dismissed !== key && (mode === 1 || (mode === 2 && handles.some((x) => geometryFields(st.doc.entityIndex.get(x)?.type ?? '').length > 0))));
+  const show = same(s.pinned, key) || (!same(s.dismissed, key) && (mode === 1 || (mode === 2 && handles.some((x) => geometryFields(st.doc.entityIndex.get(x)?.type ?? '').length > 0))));
   if (!show) {
     hide(s);
     return;
   }
-  if (force || key !== s.key || !s.el) {
-    if (key !== s.key) s.type = null;
+  const changed = !same(key, s.key);
+  if (force || changed || !s.el) {
+    if (changed) s.type = null;
     s.key = key;
     render(app, s, handles);
   } else place(app, s, handles);
@@ -243,7 +252,7 @@ export function showQuickProperties(app: App): void {
   if (!key) return;
   s.pinned = key;
   s.dismissed = null;
-  s.key = '';
+  s.key = null;
   // 명령이 끝난 뒤에 그린다(명령 중에는 숨긴다)
   queueMicrotask(() => setTimeout(() => sync(app, true), 0));
 }
