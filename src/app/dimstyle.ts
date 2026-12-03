@@ -578,7 +578,8 @@ function editDialog(app: App, title: string, base: DimStyle | undefined, start: 
   let anno = annotative;
   return new Promise((resolve) => {
     let done = false;
-    const canvas = h('canvas', { width: 240, height: 180, style: 'width:240px;height:180px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
+    // 그림 이름(434차 — WCAG 1.1.1): 위 「미리보기」 글은 캔버스에 이어지지 않아 화면 낭독기에 「그림」으로만 읽혔다(관리자 캔버스도)
+    const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 240, height: 180, style: 'width:240px;height:180px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
     const redraw = () => drawDimPreview(app, canvas, base, vars);
     const tabs = h('div', { role: 'tablist', style: 'display:flex;flex-wrap:wrap;gap:2px;margin-bottom:6px' });
     const panel = h('div', { style: 'min-height:300px;max-height:52vh;overflow:auto;padding-right:6px' });
@@ -694,7 +695,7 @@ export function registerDimStyleCommands(app: App): void {
       let filter: 'all' | 'used' = 'all';
       const list = h('div', { tabindex: '0', role: 'listbox', 'aria-label': '스타일', style: 'min-height:220px;max-height:46vh;overflow:auto;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);padding:2px' });
       const filterSel = h('select', { 'aria-label': '리스트', style: CSS_IN }, h('option', { value: 'all' }, '모든 스타일'), h('option', { value: 'used' }, '사용 중인 스타일')) as HTMLSelectElement;
-      const canvas = h('canvas', { width: 240, height: 180, style: 'width:240px;height:180px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
+      const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 240, height: 180, style: 'width:240px;height:180px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
       const desc = h('div', { style: 'color:var(--text-dim);margin-top:6px;white-space:pre-wrap;max-width:240px' });
       const head = h('div', { style: 'margin-bottom:6px' });
       const pickedStyle = () => doc.dimStyles.get(tableKey(picked ?? curName()));

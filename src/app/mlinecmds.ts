@@ -324,7 +324,8 @@ function toolIcon(k: ToolKey): string {
       g = L(4, 20, 44, 20) + L(4, 28, 44, 28) + L(18, 16, 18, 32) + L(30, 16, 30, 32);
       break;
   }
-  return `<svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2">${g}</svg>`;
+  // 단추 글(도구 이름)이 이름 — 그림은 화면 낭독기에서 숨긴다(434차 — WCAG 1.1.1, ui/icons.ts 틀과 같은 꼴)
+  return `<svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${g}</svg>`;
 }
 
 function chooseTool(): Promise<ToolKey | null> {

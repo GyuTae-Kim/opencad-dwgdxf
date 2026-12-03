@@ -167,6 +167,13 @@ export class CadView {
     this.glCanvas = document.createElement('canvas');
     this.ovCanvas = document.createElement('canvas');
     this.ovCanvas.className = 'overlay';
+    // 화면 낭독기(434차 — WCAG 1.1.1): 도면 캔버스는 그림 「도면」, 설명은 지금 도면 탭·배치 탭 글(ui/shell.ts가 id를 단다). 연 도면이 없으면
+    // 숨긴다(setState). 덧그림 캔버스(커서·그립·스냅 표지 — 같은 자리에 겹쳐 그림, 뜻은 명령행·상태 막대 글)는 늘 숨긴다
+    this.glCanvas.setAttribute('role', 'img');
+    this.glCanvas.setAttribute('aria-label', '도면');
+    this.glCanvas.setAttribute('aria-describedby', 'filetab-current layouttab-current');
+    this.glCanvas.setAttribute('aria-hidden', 'true');
+    this.ovCanvas.setAttribute('aria-hidden', 'true');
     this.el.append(this.glCanvas, this.ovCanvas);
     parent.append(this.el);
     this.renderer = new GLRenderer(this.glCanvas);
@@ -356,6 +363,8 @@ export class CadView {
     this.state = s;
     // 도면이 열려 있으면 시스템 커서 대신 십자선을 그린다
     this.el.classList.toggle('cursor-none', !!s);
+    if (s) this.glCanvas.removeAttribute('aria-hidden');
+    else this.glCanvas.setAttribute('aria-hidden', 'true');
     // 선택 상자 크기(PICKBOX)는 도면이 바뀌어도 그대로
     const pickbox = this.overlay.pickbox;
     this.overlay = emptyOverlay();
