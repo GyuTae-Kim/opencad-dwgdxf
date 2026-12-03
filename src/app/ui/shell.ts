@@ -1579,8 +1579,9 @@ export class Shell implements UiHooks {
       else setCurrentLayer(app, sel.value);
       this.refreshRibbonState();
     });
-    // 도면층 상태: 고르면 복원, 끝의 두 항목은 새 상태·관리자
-    const ls = h('select', { 'aria-label': '도면층 상태', title: '도면층 상태 (고르면 복원)' }) as HTMLSelectElement;
+    // 도면층 상태: 고르면 복원, 끝의 두 항목은 새 상태·관리자. 닫힌 상자의 ↓·End는 브라우저에 따라 바로 고름이라 상자를 여는 두 항목도 설명(title)으로
+    // 미리 알린다(427차 — WCAG 3.2.2: 저장된 상태가 없으면 첫 ↓가 곧 「새 도면층 상태…」 상자였다. 동작은 그대로)
+    const ls = h('select', { 'aria-label': '도면층 상태', title: '도면층 상태 (고르면 복원 — 「…」로 끝나는 항목은 대화 상자를 엽니다)' }) as HTMLSelectElement;
     ls.addEventListener('change', async () => {
       const app = this.app;
       const v = ls.value;

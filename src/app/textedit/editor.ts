@@ -18,7 +18,7 @@ import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
 import { shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
-import { closeOnBack, form, h, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
+import { closeOnBack, focusVisible, form, h, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
 import { type RenderCtx, ZWSP, fmtCss, fmtOfNode, getSel, readDoc, renderDoc, setSel } from './dom';
 import { installEditorStyle } from './style';
@@ -165,6 +165,9 @@ const COLORS: { value: string; label: string; c: CadColor }[] = [
 
 /** 글꼴 목록(도면의 글꼴 앞에 붙는 기본 목록) */
 const FONTS = ['Arial', 'Times New Roman', 'Courier New', '맑은 고딕', '굴림', '바탕', 'txt.shx', 'simplex.shx', 'romans.shx', 'isocp.shx'];
+
+/** 상자를 여는 항목(「색상 선택...」·「기타...」·「열 설정...」)이 든 고르기 칸의 설명(427차 — WCAG 3.2.2: 닫힌 상자의 ↓·End는 브라우저에 따라 바로 고름) */
+const OPENS_DIALOG = '「…」로 끝나는 항목은 고르면 대화 상자를 엽니다.';
 
 const MIN_PX = 12;
 const MAX_PX = 72;
@@ -1401,13 +1404,24 @@ export class TextEditor {
     return b;
   }
 
-  /** 고르면 실행하고 첫 항목(이름표)으로 돌아가는 목록 */
+  /**
+   * 고르기 칸 값으로 바꾼 뒤의 초점(427차 — WCAG 3.2.2): 마우스·손가락으로 고르면 지금처럼 글 칸으로(고른 뒤 이어 친다). 키보드로 고른 값(:focus-visible —
+   * 닫힌 상자의 ↑↓는 브라우저에 따라 누를 때마다 바로 고름)이면 그 칸에 둔다 — 전에는 ↓ 한 번에 초점이 막대를 떠났다. 상자를 연 항목은 상자에 맡긴다
+   */
+  private picked(s: HTMLSelectElement, apply: () => void): void {
+    const kb = focusVisible(s);
+    apply();
+    if (kb && !this.closed && document.activeElement === this.box) s.focus({ preventScroll: true });
+  }
+
+  /** 고르면 실행하고 첫 항목(이름표)으로 돌아가는 목록. 「...」 항목(상자)이 있으면 칸 설명으로 미리 알린다(427차) */
   private menuSelect(key: string, title: string, options: { value: string; label: string }[], run: (v: string) => void): HTMLSelectElement {
-    const s = h('select', { title, 'aria-label': title }, h('option', { value: '' }, title), ...options.map((o) => h('option', { value: o.value }, o.label))) as HTMLSelectElement;
+    const dlg = options.some((o) => o.label.endsWith('...')) ? OPENS_DIALOG : undefined;
+    const s = h('select', { title, 'aria-label': title, 'aria-description': dlg }, h('option', { value: '' }, title), ...options.map((o) => h('option', { value: o.value }, o.label))) as HTMLSelectElement;
     s.addEventListener('change', () => {
       const v = s.value;
       s.value = '';
-      if (v) run(v);
+      if (v) this.picked(s, () => run(v));
     });
     this.controls[key] = s;
     return s;
@@ -1425,7 +1439,7 @@ export class TextEditor {
         if (!styles.some((s) => tableKey(s) === tableKey(this.props.style))) styles.unshift(this.props.style);
         const st = h('select', { title: '문자 스타일', 'aria-label': '문자 스타일' }, ...styles.map((s) => h('option', { value: s }, s))) as HTMLSelectElement;
         st.value = styles.find((s) => tableKey(s) === tableKey(this.props.style)) ?? this.props.style;
-        st.addEventListener('change', () => this.setProps({ style: st.value }));
+        st.addEventListener('change', () => this.picked(st, () => this.setProps({ style: st.value })));
         this.controls.style = st;
         bar.append(grp(st));
       }
@@ -1451,9 +1465,9 @@ export class TextEditor {
       if (doc) for (const t of doc.textStyles.values()) if (t.fontFamily || t.font) fonts.add(t.fontFamily || t.font);
       // 값 = 글인 고르기 항목은 번역층이 도면 글로 보고 옮기지 않는다(fileguard.ts) — 앱 글꼴 목록(FONTS)의 이름표만 먼저 화면 언어로(329차, 값은 그대로)
       const fontSel = h('select', { title: '글꼴', 'aria-label': '글꼴' }, h('option', { value: '' }, '(스타일 글꼴)'), ...[...fonts].map((f) => h('option', { value: f }, FONTS.includes(f) ? uiText(f) : f))) as HTMLSelectElement;
-      fontSel.addEventListener('change', () => this.setFont(fontSel.value));
+      fontSel.addEventListener('change', () => this.picked(fontSel, () => this.setFont(fontSel.value)));
       this.controls.font = fontSel;
-      const color = h('select', { title: '색상', 'aria-label': '색상' }, h('option', { value: '' }, '색상'), ...COLORS.map((c) => h('option', { value: c.value }, c.label)), h('option', { value: 'more' }, '색상 선택...')) as HTMLSelectElement;
+      const color = h('select', { title: '색상', 'aria-label': '색상', 'aria-description': OPENS_DIALOG }, h('option', { value: '' }, '색상'), ...COLORS.map((c) => h('option', { value: c.value }, c.label)), h('option', { value: 'more' }, '색상 선택...')) as HTMLSelectElement;
       color.addEventListener('change', () => {
         const v = color.value;
         color.value = '';
@@ -1464,7 +1478,7 @@ export class TextEditor {
             if (c && !this.closed) this.setColor(c);
             else this.box.focus();
           });
-        } else if (v) this.setColor(COLORS.find((c) => c.value === v)!.c);
+        } else if (v) this.picked(color, () => this.setColor(COLORS.find((c) => c.value === v)!.c));
       });
       this.controls.color = color;
       bar.append(

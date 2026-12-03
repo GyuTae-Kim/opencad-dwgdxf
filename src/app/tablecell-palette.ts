@@ -47,6 +47,11 @@ import { pickColor } from './ui/colorpick';
 import { h } from './ui/dom';
 
 const VARIES = '*여러 개*';
+/**
+ * 끝 항목 「색 선택...」이 색 대화 상자를 여는 고르기 칸의 설명(427차 — WCAG 3.2.2): 닫힌 상자의 ↓·End는 브라우저에 따라 바로 고름이라 키보드로 지나가기만 해도
+ * 상자가 열린다 — 칸 설명으로 미리 알린다(동작은 그대로)
+ */
+const OPENS_DIALOG = '「…」로 끝나는 항목은 고르면 대화 상자를 엽니다.';
 
 /** 고른 표 셀이 있으면 특성 탭에 넣을 묶음(제목과 셀 묶음), 없으면 null */
 export function cellSelectionGroup(app: App): HTMLElement[] | null {
@@ -123,7 +128,7 @@ export function cellSelectionGroup(app: App): HTMLElement[] | null {
 
   // 배경 채우기: 없음, 기본 색 일곱, (지금 색이 그 밖이면 그 색), 색 선택…
   const f = rangeFill(t, style, g);
-  const fillSel = h('select', { 'data-field': 'pf-cell-배경 채우기', 'aria-label': '배경 채우기' }) as HTMLSelectElement;
+  const fillSel = h('select', { 'data-field': 'pf-cell-배경 채우기', 'aria-label': '배경 채우기', 'aria-description': OPENS_DIALOG }) as HTMLSelectElement;
   const opts: { value: string; label: string; color?: CadColor | null }[] = [{ value: 'none', label: '없음', color: null }, ...FILL_COLORS.map((x) => ({ value: `aci:${x.aci}`, label: x.label, color: { aci: x.aci } }))];
   let now = '';
   if (f !== 'mixed') {
@@ -180,7 +185,7 @@ export function cellSelectionGroup(app: App): HTMLElement[] | null {
     ),
   );
   const tc = rangeTextColor(t, style, g);
-  const colorSel = h('select', { 'data-field': 'pf-cell-문자 색상', 'aria-label': '문자 색상' }) as HTMLSelectElement;
+  const colorSel = h('select', { 'data-field': 'pf-cell-문자 색상', 'aria-label': '문자 색상', 'aria-description': OPENS_DIALOG }) as HTMLSelectElement;
   const copts: { value: string; label: string; color: CadColor }[] = [
     { value: 'aci:0', label: 'ByBlock', color: { aci: 0 } },
     { value: 'aci:256', label: 'ByLayer', color: { aci: 256 } },
