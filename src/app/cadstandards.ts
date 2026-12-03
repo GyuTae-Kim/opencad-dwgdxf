@@ -157,9 +157,10 @@ async function configureDialog(app: App, ctx: CommandContext, st: DocState): Pro
     refresh();
     list.setSelection([String(j)]);
   };
-  const upBtn = h('button', { class: 'ltx-btn', type: 'button', title: '위로 이동' }, '▲');
+  // 기호 단추는 풀이가 이름(434차 — WCAG 1.1.1, compare-ui·textedit 꼴): 전에는 이름이 「▲」·「▼」 글자뿐이었다
+  const upBtn = h('button', { class: 'ltx-btn', type: 'button', title: '위로 이동', 'aria-label': '위로 이동' }, '▲');
   upBtn.addEventListener('click', () => move(-1));
-  const downBtn = h('button', { class: 'ltx-btn', type: 'button', title: '아래로 이동' }, '▼');
+  const downBtn = h('button', { class: 'ltx-btn', type: 'button', title: '아래로 이동', 'aria-label': '아래로 이동' }, '▼');
   downBtn.addEventListener('click', () => move(1));
   const checks = STD_KINDS.map((k) => {
     // 이름은 감싼 label의 보이는 글과 같은 식(353차 — WCAG 2.5.3: 전에는 「표준」이 빠진 종류 이름뿐)

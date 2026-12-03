@@ -194,7 +194,8 @@ export function textStyleDialog(app: App): Promise<void> {
   return new Promise((resolve) => {
     const list = h('div', { tabindex: '0', role: 'listbox', 'aria-label': '스타일', style: 'min-height:200px;max-height:40vh;overflow:auto;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);padding:2px' });
     const filterSel = h('select', { 'aria-label': '스타일 거르기', style: CSS_IN }, h('option', { value: 'all' }, '모든 스타일'), h('option', { value: 'used' }, '사용 중인 스타일')) as HTMLSelectElement;
-    const canvas = h('canvas', { width: 220, height: 70, style: 'width:220px;height:70px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
+    // 그림 이름(434차 — WCAG 1.1.1, 치수 스타일 미리보기 꼴)
+    const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 220, height: 70, style: 'width:220px;height:70px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
     const head = h('div', { style: 'margin-bottom:6px' });
     const fontSel = h('select', { 'aria-label': '글꼴 이름', style: CSS_IN }) as HTMLSelectElement;
     const fstyle = h('select', { 'aria-label': '글꼴 스타일', style: CSS_IN }, ...['보통', '굵게', '기울임꼴', '굵은 기울임꼴'].map((l, i) => h('option', { value: String(i) }, l))) as HTMLSelectElement;
@@ -338,7 +339,10 @@ export function textStyleDialog(app: App): Promise<void> {
       list.replaceChildren(
         ...styles.map((s) => {
           const sel = tableKey(s.name) === tableKey(picked);
-          const r = h('div', { role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, `${annotativeFlag(s.xdata) ? '▲ ' : ''}${ft(s.name)}${tableKey(s.name) === tableKey(cur) ? ' (현재)' : ''}`);
+          // 주석 스타일 표지 ▲는 그림 「주석」(434차 — WCAG 1.1.1: 전에는 「black up-pointing triangle」로 읽혔다). 보이는 글은 그대로(빈칸은 따로 마디 —
+          // 이름 글 마디는 표지 없는 줄과 같은 꼴이라 번역층 틀 「{0} (현재)」가 그대로 맞는다)
+          const anno = annotativeFlag(s.xdata);
+          const r = h('div', { role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, anno ? h('span', { role: 'img', 'aria-label': '주석' }, '▲') : null, anno ? ' ' : null, `${ft(s.name)}${tableKey(s.name) === tableKey(cur) ? ' (현재)' : ''}`);
           r.addEventListener('click', () => void select(s.name));
           r.addEventListener('dblclick', () => void rename());
           r.addEventListener('contextmenu', (ev) => {

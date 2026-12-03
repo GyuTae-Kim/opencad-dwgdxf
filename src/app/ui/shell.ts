@@ -1789,9 +1789,10 @@ export class Shell implements UiHooks {
     const focusables = () => [...this.fileTabs.querySelectorAll<HTMLElement>('.filetab-open, .filetab .x')];
     const focusedAt = focusables().indexOf(document.activeElement as HTMLElement);
     this.fileTabs.innerHTML = '';
-    // 탭 하나 = 여는 단추 + 닫기 단추(나란한 두 단추라 키보드·화면 읽기 프로그램에서 겹친 컨트롤이 되지 않는다). 지금 탭은 aria-current
+    // 탭 하나 = 여는 단추 + 닫기 단추(나란한 두 단추라 키보드·화면 읽기 프로그램에서 겹친 컨트롤이 되지 않는다). 지금 탭은 aria-current,
+    // id는 도면 캔버스 설명(434차 — view.ts aria-describedby)
     const tab = (label: Node, on: boolean, activate: () => void, title?: string, close?: HTMLButtonElement): HTMLDivElement => {
-      const open = h('button', { type: 'button', class: 'filetab-open', title, 'aria-current': on ? 'true' : undefined }, label);
+      const open = h('button', { type: 'button', class: 'filetab-open', title, id: on ? 'filetab-current' : undefined, 'aria-current': on ? 'true' : undefined }, label);
       // 닫은 탭 뒤로 당겨진 탭에 닿은 둘째 누름은 그 도면으로 바꾸지 않는다(405차 — clickKind 'stray')
       open.addEventListener('click', (ev) => clickKind(ev) !== 'stray' && activate());
       this.tabKeys(open, close ? () => close.click() : undefined);
@@ -1868,7 +1869,7 @@ export class Shell implements UiHooks {
       save.addEventListener('click', () => void app.run('BSAVE'));
       // 긴 블록 이름은 말줄임(386차 — styles.css .layouttab) — 같은 글을 title로
       const label = `블록 편집기: ${ft(be.name)}`;
-      this.layoutTabs.append(h('span', { class: 'layouttab active blockedit-label', title: label }, label), save, close);
+      this.layoutTabs.append(h('span', { id: 'layouttab-current', class: 'layouttab active blockedit-label', title: label }, label), save, close);
       return;
     }
     // 보통 상태의 배치 탭 줄은 W3C APG 탭 꼴(261차 — 260차 보고 (1), 리본·팔레트 탭 꼴): tablist·tab·aria-selected, 고른 탭만 tabindex 0(Tab 한 자리 —
@@ -1883,7 +1884,7 @@ export class Shell implements UiHooks {
       const label = key === MODEL_SPACE ? '모형' : l.name;
       const on = st.displaySpace === key;
       // 배치 이름(도면 글)은 길면 말줄임(386차 — styles.css .layouttab 200px) — 전체 이름은 title(ft)
-      const b = h('button', { class: `layouttab ${on ? 'active' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabindex: i === sel ? 0 : -1, 'data-layout': key, ...(key !== MODEL_SPACE ? { translate: 'no', title: ft(l.name) } : {}) }, label);
+      const b = h('button', { class: `layouttab ${on ? 'active' : ''}`, id: on ? 'layouttab-current' : undefined, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabindex: i === sel ? 0 : -1, 'data-layout': key, ...(key !== MODEL_SPACE ? { translate: 'no', title: ft(l.name) } : {}) }, label);
       b.addEventListener('click', () => void app.trySetSpace(l.blockName));
       b.addEventListener('keydown', (ev) => {
         const to = tabKeyTarget(ev, i, keys.length);

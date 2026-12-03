@@ -62,7 +62,8 @@ function insertDialog(app: App, st: DocState, v: InsertDialog): Promise<InsertDi
     v.name,
     '이름',
   );
-  const canvas = h('canvas', { class: 'mgr-prev', width: 160, height: 120 }) as HTMLCanvasElement;
+  // 그림 이름(434차 — WCAG 1.1.1): 이름 없는 캔버스는 화면 낭독기에 「그림」으로만 읽혔다
+  const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', class: 'mgr-prev', width: 160, height: 120 }) as HTMLCanvasElement;
   const unitNote = h('div', { class: 'mgr-note' });
   const pScreen = checkIn(v.pointOnScreen, '삽입점 화면상에 지정');
   // 삽입점·축척(음수 = 거울)·회전은 음수도 받는다(288차 — 소수 자판을 두지 않음)

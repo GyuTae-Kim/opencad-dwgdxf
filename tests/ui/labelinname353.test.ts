@@ -323,6 +323,7 @@ describe('대화 상자 확인 칸·라디오: 감싼 label 글을 aria-label이
 /**
  * src의 'aria-label' 자리 수(파일마다 — 353차 감사 표의 216줄·217자리 − 353차가 뗀 둘: 시작 화면 끌어 놓기 칸·참조 편집 띠 단추 도움 함수).
  * 새 자리가 생기면: 글이 보이는 칸이면 그 이름이 보이는 글을 담는지(다섯 언어 — 위 두 시험의 꼴), 아이콘만 있는 칸·이름표 없는 입력 칸이면 셈 밖 — 보고 수를 고친다.
+ * 434차(WCAG 1.1.1 — tests/app/nontext434) +8, 모두 셈 밖: 미리보기 캔버스 넷(blockinsert·dimstyle 둘·styledlg)·주석 표지 그림(styledlg)·기호 단추 ▲▼(cadstandards)·도면 캔버스(view.ts).
  */
 const ARIA_SITES: Record<string, number> = {
   'app/annot2-leader.ts': 1,
@@ -332,13 +333,14 @@ const ARIA_SITES: Record<string, number> = {
   'app/arctext.ts': 2,
   'app/assocarray-ui.ts': 2,
   'app/blkcmds-palette.ts': 5,
-  'app/cadstandards.ts': 2,
+  'app/blockinsert.ts': 1,
+  'app/cadstandards.ts': 4,
   'app/commandline.ts': 1,
   'app/compare-ui.ts': 11,
   'app/constraints.ts': 3,
   'app/copytolayer.ts': 1,
   'app/designcenter.ts': 5,
-  'app/dimstyle.ts': 8,
+  'app/dimstyle.ts': 10,
   'app/dynblock.ts': 2,
   'app/editcmds2-image.ts': 1,
   'app/editcmds2-qp.ts': 6,
@@ -359,13 +361,14 @@ const ARIA_SITES: Record<string, number> = {
   'app/tablecmds.ts': 5,
   'app/textedit/editor.ts': 9,
   'app/textedit/palette.ts': 6,
-  'app/textedit/styledlg.ts': 13,
+  'app/textedit/styledlg.ts': 15,
   'app/transmit.ts': 5,
   'app/ui/colorpick.ts': 3,
   'app/ui/dom.ts': 7,
   'app/ui/mobileview.ts': 7,
   'app/ui/palettes.ts': 16,
   'app/ui/shell.ts': 19,
+  'app/view.ts': 1,
   'app/xcompare.ts': 1,
 };
 
@@ -378,6 +381,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(215);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(223);
   });
 });
