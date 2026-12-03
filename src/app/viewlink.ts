@@ -52,8 +52,8 @@ export function decodeViewLink(hash: string): ViewLink | null {
     const key = part.slice(0, i);
     const val = part.slice(i + 1);
     if (key === 'c' || key === 's') {
-      const nums = val.split(',').map(Number);
-      // NaN·Infinity는 비교가 거짓이라 함께 걸러진다
+      // 빈 칸·빈칸만인 칸은 NaN으로(413차 — Number('')가 0이라 손으로 고치거나 잘린 「c:,5」가 가운데 (0, 5)로 맞춰졌다). NaN·Infinity는 비교가 거짓이라 함께 걸러진다
+      const nums = val.split(',').map((t) => (t.trim() ? Number(t) : NaN));
       if (nums.length !== 2 || !nums.every((v) => Math.abs(v) < LIMIT)) continue;
       if (key === 'c') center = [nums[0]!, nums[1]!];
       else if (nums[0]! > 0 && nums[1]! > 0) size = [nums[0]!, nums[1]!];

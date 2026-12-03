@@ -23,7 +23,7 @@ import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpa
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, RecentStore, recentTimeLabel } from '../recent';
-import { openErrorInfo, type OpenErrorInfo } from '../openerror';
+import { CHUNK_TEXT, MEMORY_TEXT, isMemoryFailure, openErrorInfo, type OpenErrorInfo } from '../openerror';
 import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../theme';
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
@@ -944,6 +944,9 @@ export class Shell implements UiHooks {
   private readonly busy: HTMLDivElement;
   private readonly busyText: HTMLDivElement;
   private readonly busyBar: HTMLDivElement;
+  /** 진행 상자의 「취소」(413차 — 받는 동안만 보임)와 그때 부를 것 */
+  private readonly busyStop: HTMLButtonElement;
+  private busyCancel: (() => void) | undefined;
   private readonly layoutTabs: HTMLDivElement;
   private readonly status: HTMLDivElement;
   private readonly coords: HTMLSpanElement;
@@ -982,7 +985,8 @@ export class Shell implements UiHooks {
     this.start = h('div', { class: 'start' });
     this.busyText = h('div');
     this.busyBar = h('div');
-    this.busy = h('div', { class: 'busy', hidden: true }, h('div', { class: 'busy-box' }, this.busyText, h('div', { class: 'bar' }, this.busyBar)));
+    this.busyStop = h('button', { type: 'button', class: 'btn', hidden: true, style: 'margin-top:12px', onclick: () => this.busyCancel?.() }, '취소');
+    this.busy = h('div', { class: 'busy', hidden: true }, h('div', { class: 'busy-box' }, this.busyText, h('div', { class: 'bar' }, this.busyBar), this.busyStop));
     this.drawingHost.append(this.start, this.busy);
     this.workspace.append(this.drawingHost);
     this.layoutTabs = h('div', { class: 'layouttabs' });
@@ -2139,7 +2143,9 @@ export class Shell implements UiHooks {
     this.palette.open(tab);
   }
 
-  setBusy(text: string | null, fraction = 0): void {
+  setBusy(text: string | null, fraction = 0, cancel?: () => void): void {
+    this.busyCancel = cancel;
+    this.busyStop.hidden = !cancel;
     if (!text) {
       this.busy.hidden = true;
       this.busy.classList.remove('see-through');
@@ -2394,14 +2400,26 @@ export class Shell implements UiHooks {
     }
   }
 
-  /** 주소의 ?open=으로 받은 도면을 연다(https나 같은 출처만). 받지 못하면 그 까닭을 알림과 명령행 기록에(281차) */
+  /**
+   * 주소의 ?open=으로 받은 도면을 연다(https나 같은 출처만 — 리다이렉트로 넘어간 마지막 주소도, 413차). 받지 못하면 그 까닭을 알림과 명령행 기록에(281차).
+   * 받는 동안은 진행 상자(받은 몫 막대)와 「취소」(413차 — 전에는 느린 망·큰 도면을 받는 동안 화면에 아무것도 없고 멈출 길이 없었다; 취소는 알리지 않는다).
+   * 망·CORS·도중 끊김·메모리 실패는 브라우저 영어 원문(「Failed to fetch」·「Load failed」…) 대신 주소의 호스트와 있는 안내 글 한 줄(413차)
+   */
   async openUrl(openUrl: string): Promise<void> {
     const attempt = beginOpen('url', openUrl.split(/[?#]/)[0]!.split('.').pop() ?? 'other');
+    const ui = this.app.ui;
+    const stop = new AbortController();
+    const cancel = () => stop.abort();
+    // 까닭(받기 전 거름·상태)이 없으면 망 실패 — 호스트와 안내 줄
+    let why = 'https 주소만 열 수 있습니다.';
+    let host = '';
     try {
+      // 잘못된 주소 글(TypeError 「Invalid URL」)도 거름과 같은 줄로
+      const ok = (u: URL) => u.protocol === 'https:' || u.origin === location.origin;
       const u = new URL(openUrl, document.baseURI);
-      if (u.protocol !== 'https:' && u.origin !== location.origin) throw new Error('https 주소만 열 수 있습니다.');
-      const r = await fetch(u);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!ok(u)) throw 0;
+      why = '';
+      host = u.host;
       const raw = u.pathname.split('/').pop() || 'drawing.dxf';
       // 끊긴 퍼센트 꼴(%E0%A4%A)은 풀지 못한다 — 받은 도면을 「받지 못했습니다: URI malformed」로 버리지 않고 주소 그대로의 이름으로 연다(371차)
       let name = raw;
@@ -2410,10 +2428,37 @@ export class Shell implements UiHooks {
       } catch {
         /* 주소 글 그대로 */
       }
-      await this.app.openFile(name, await r.arrayBuffer(), 'url', attempt);
+      const label = `${ft(name)} 여는 중…`;
+      ui.setBusy(label, 0, cancel);
+      const r = await fetch(u, { signal: stop.signal });
+      // 리다이렉트로 http(평문) 다른 출처에 닿았으면 같은 정책으로 거른다(https 쪽은 브라우저가 이미 막는다 — http로 띄운 쪽)
+      if (r.redirected && r.url && !ok(new URL(r.url))) why = 'https 주소만 열 수 있습니다.';
+      else if (!r.ok) why = `HTTP ${r.status}`;
+      if (why) throw 0;
+      // 받은 몫만 몸 흐름에 끼워 세고 모으기는 브라우저에 맡긴다(리드 검토 — 조각을 모아 다시 잇던 것은 큰 도면에서 메모리를 두 벌 썼다; 전과 같은 한 벌 꼴).
+      // 막대는 길이를 모르면 그대로, gzip으로 온 글 파일은 content-length가 압축 크기라 1에서 자른다. 크기로 거절하거나 자르지 않는다
+      const total = Number(r.headers?.get('content-length')) || 0;
+      let got = 0;
+      const data =
+        r.body && typeof TransformStream === 'function'
+          ? await new Response(
+              r.body.pipeThrough(
+                new TransformStream<Uint8Array, Uint8Array>({
+                  transform(chunk, c) {
+                    got += chunk.byteLength;
+                    ui.setBusy(label, total ? Math.min(1, got / total) : 0, cancel);
+                    c.enqueue(chunk);
+                  },
+                }),
+              ),
+            ).arrayBuffer()
+          : await r.arrayBuffer();
+      await this.app.openFile(name, data, 'url', attempt);
     } catch (e) {
       attempt.error('fetch_error');
-      this.app.reportFetchError(`파일을 받지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 7000);
+      ui.setBusy(null);
+      if (stop.signal.aborted) return;
+      this.app.reportFetchError(`파일을 받지 못했습니다: ${why || host}`, 7000, why ? undefined : isMemoryFailure(e) ? MEMORY_TEXT : CHUNK_TEXT);
     }
   }
 

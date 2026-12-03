@@ -281,7 +281,8 @@ export interface UiHooks {
   /** selection: 고른 것만 바뀜(setSelection — 411차: 고른 것에 기대지 않는 팔레트 탭은 다시 그리지 않는다) */
   refreshPalette(selection?: boolean): void;
   showStart(show: boolean): void;
-  setBusy(text: string | null, fraction?: number): void;
+  /** cancel이 있으면 진행 상자에 「취소」 단추(413차 — ?open= 받기) */
+  setBusy(text: string | null, fraction?: number, cancel?: () => void): void;
   /** 진행 상자 뒤로 그림이 보이게(도면을 여는 동안의 미리 보기) */
   setBusySeeThrough?(on: boolean): void;
   setCoords(text: string): void;
@@ -1503,16 +1504,18 @@ export class App {
   /**
    * 도면 파일을 받지 못했을 때(예제 도면·주소 ?open= — Shell.openSample·openUrl): 오류 알림과 같은 글을 명령행 기록에도 남긴다(281차 — 전에는 알림뿐이라
    * 280차 수 한도에 밀리거나 시간이 지나 사라지면 무슨 일이었는지 남지 않았다). 열기 실패처럼 그 줄은 보기 모드의 명령 밖 오류 알림(270차)으로 또 띄우지 않는다.
-   * 할 일 안내가 없는 글이라 시작 화면 안내 상자(showOpenError)는 쓰지 않는다
+   * 할 일 안내가 없는 글이라 시작 화면 안내 상자(showOpenError)는 쓰지 않는다. hint(413차 — 망·메모리 실패의 있는 안내 글)가 있으면 열기 실패처럼
+   * 다음 줄에 남기고 알림은 두 줄로(줄마다 사전 글이라 다른 언어에서도 옮겨진다)
    */
-  reportFetchError(text: string, ms?: number): void {
+  reportFetchError(text: string, ms?: number, hint?: string): void {
     this.errorNoticed = true;
     try {
       this.cmd.print(text, 'err');
     } finally {
       this.errorNoticed = false;
     }
-    toast(text, 'error', ms);
+    if (hint) this.cmd.print(hint);
+    toast(hint ? `${text}\n${hint}` : text, 'error', ms);
   }
 
   /** 워커가 읽었거나 받아 둔 문서를 탭으로 연다 */

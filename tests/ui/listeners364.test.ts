@@ -464,7 +464,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(count('new ResizeObserver')).toEqual({ 'src/app/ui/shell.ts': 1, 'src/app/view.ts': 1 });
   });
 
-  it('setInterval 2·clearInterval 1(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 4(읽기 둘 — 388차 인쇄 중인가·손가락 기기인가, 391차 change 듣기 둘 — 앱 한 번)·AbortController 5', () => {
+  it('setInterval 2·clearInterval 1(autosave.ts는 앱 한 번 — 짝 없음)·matchMedia 4(읽기 둘 — 388차 인쇄 중인가·손가락 기기인가, 391차 change 듣기 둘 — 앱 한 번)·AbortController 6(413차 ?open= 받기 취소 하나)', () => {
     // 394차: 폴링 다섯(블록 팔레트·도면 비교·디자인센터·참조 편집·참조 비교)은 보이는 동안만 도는 시계 하나(ui/dom.ts visibleInterval — 다시 걸기 rearm이
     // 끄고 건다)로 — 끄는 함수를 돌려받아 닫을 때 부른다
     expect(count('setInterval(')).toEqual({
@@ -477,7 +477,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     // 391차: 손가락 기기 바뀜 change 듣기(mobileview.ts onCoarseChange — Shell 생성자, 앱 한 번)·화면 배율 바뀜 change 듣기(view.ts watchDpr — once로 바뀔 때마다
     // 새 배율 질의에 하나만, CadView 생성자 — 앱 한 번)
     expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 1, 'src/app/ui/mobileview.ts': 2, 'src/app/view.ts': 1 });
-    expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3 });
+    // 413차: ?open= 받기의 「취소」 하나(Shell.openUrl — 받기마다 만들고 끝나면 버림, 듣개 없음)
+    expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3, 'src/app/ui/shell.ts': 1 });
   });
 
   it('고친 자리(W11)와 짝 근거 줄 — 빠지면 표를 다시 본다', () => {
