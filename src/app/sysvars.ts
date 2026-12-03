@@ -586,7 +586,8 @@ async function sysvdlg(app: App, ctx: CommandContext): Promise<void> {
   search.placeholder = '이름 또는 설명 검색';
   const onlyChanged = checkIn(false, '바뀐 변수만');
   const edit = textIn('', '값');
-  const info = h('div', { class: 'mgr-note' });
+  // 441차(WCAG 1.4.8 긴 글): 이 창은 760px라 안내 줄이 60.8em(라틴 120자) — 이 창의 안내 둘만 40em(같은 .mgr-note를 쓰는 다른 창은 60em 밑이라 그대로)
+  const info = h('div', { class: 'mgr-note', style: 'max-width:40em' });
   const err = h('div', { class: 'mgr-err' });
   let rows: SysvarInfo[] = [];
   const srcLabel: Record<SysvarSource, string> = { session: '세션', browser: '이 브라우저', header: '도면' };
@@ -643,7 +644,7 @@ async function sysvdlg(app: App, ctx: CommandContext): Promise<void> {
     info,
     h('div', { class: 'mgr-inline' }, edit, btn('값 설정', apply)),
     err,
-    h('div', { class: 'mgr-note' }, '도면 변수는 도면과 함께 저장되고 명령 취소로 되돌릴 수 있습니다. 이 브라우저 변수는 이 컴퓨터의 이 브라우저에만 보관됩니다.'),
+    h('div', { class: 'mgr-note', style: 'max-width:40em' }, '도면 변수는 도면과 함께 저장되고 명령 취소로 되돌릴 수 있습니다. 이 브라우저 변수는 이 컴퓨터의 이 브라우저에만 보관됩니다.'),
   );
   refresh();
   await resultDialog('시스템 변수', body, { ok: '닫기', cancel: null, width: 760, submit: () => true });
