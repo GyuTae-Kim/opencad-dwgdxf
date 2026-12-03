@@ -330,10 +330,11 @@ export class MobileView {
         { label: '참조 파일 고르기(외부 참조·SHX 글꼴)', icon: 'folder', run: () => void this.pickRefFiles() },
         { label: '보기 링크 복사', icon: 'link', run: () => void copyViewLink(app) },
         // 두 손가락 벌리기·오므리기·한 손가락 끌기의 한 번 누름 길(426차 — WCAG 2.5.1): 리본·명령행이 숨은 보기 모드에는 「전체 보기」뿐이었다.
-        // 리본 뷰 탭과 같은 명령(투명 — 재는 중에도 재기를 끝내지 않는다), 초점이동은 기준점·둘째 점을 한 번씩 누른다(측정 띠가 묻는다)
+        // 리본 뷰 탭과 같은 명령(투명 — 재는 중에도 재기를 끝내지 않는다), 초점이동은 기준점·둘째 점을 한 번씩 누른다(측정 띠가 묻는다).
+        // 차례는 리본 「탐색」 패널과 같게 초점이동·확대·축소(440차 — WCAG 3.2.3: 넓은 화면에서 익힌 차례가 휴대폰에서 뒤섞이지 않게)
+        { label: '초점이동', icon: 'pan', run: () => void app.run('PAN') },
         { label: '확대', icon: 'zoomIn', run: () => void app.run('ZOOMIN') },
         { label: '축소', icon: 'zoomOut', run: () => void app.run('ZOOMOUT') },
-        { label: '초점이동', icon: 'pan', run: () => void app.run('PAN') },
       ], { opener: more, onClose: () => more.setAttribute('aria-expanded', 'false') });
       // 연 뒤에 true(showMenu가 앞 메뉴를 닫으며 그 onClose를 먼저 부른다)
       more.setAttribute('aria-expanded', 'true');

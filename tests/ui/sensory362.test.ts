@@ -188,10 +188,11 @@ const ORDER: Record<string, string> = {
   '.language-control-floating | position: fixed': '통과 — 머리(제목 막대)가 없는 쪽에서만 뜸(앱 화면은 제목 막대 안)',
   '.language-list | position: fixed': '통과 — 누르기로 여는 언어 목록 팝업(site-kit)',
   '.mview-card | position: absolute': `${PASS_SAME}(도면 아래, DOM도 drawingHost 끝)`,
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-column: 2':
-    '통과 — 낮은 화면은 결과 글·동작·닫기, DOM은 결과 글·닫기·동작: 결과 글이 먼저인 것은 같고 닫기·동작 단추는 서로 독립이라 뜻이 바뀌지 않는다',
+  // 440차(WCAG 3.2.3·2.4.3): 전에는 동작 2칸·닫기 3칸이라 보이는 차례(결과 글·동작·닫기)가 Tab 차례(결과 글·닫기·동작)·세로 화면 차례와 갈렸다 — 칸 번호를 맞바꿈
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-column: 3':
+    `${PASS_SAME}(낮은 화면 한 줄 결과 글 | 닫기 | 동작 = DOM 결과 글·닫기·동작 = 세로 화면 결과 글 | 닫기 / 동작 줄 — 440차)`,
   '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-column: 3': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
   '.mv-acts | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-snaps | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
