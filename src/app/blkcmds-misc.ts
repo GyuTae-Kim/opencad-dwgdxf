@@ -307,7 +307,8 @@ function registerTinsert(app: App): void {
 async function readSystemClipboard(): Promise<{ image: Blob | null; text: string | null; error: string | null }> {
   const out: { image: Blob | null; text: string | null; error: string | null } = { image: null, text: null, error: null };
   const cb = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-  if (!cb) return { ...out, error: '이 브라우저에서는 시스템 클립보드를 읽을 수 없습니다.' };
+  // 읽는 함수가 둘 다 없는 클립보드(Firefox 125 전 — 쓰기만, 415차)도 없음과 같은 까닭: 전에는 읽지도 않고 「붙여 넣을 내용이 없습니다」로 끝났다
+  if (!cb || (typeof cb.read !== 'function' && typeof cb.readText !== 'function')) return { ...out, error: '이 브라우저에서는 시스템 클립보드를 읽을 수 없습니다.' };
   try {
     if (cb.read) {
       for (const it of await cb.read()) {

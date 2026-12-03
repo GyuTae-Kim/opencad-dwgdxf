@@ -111,7 +111,9 @@ export function registerFilePlotCommands(app: App, reg: (c: Command) => void): v
         }
         const r = await unpackPia(new Uint8Array(await f.arrayBuffer()));
         if (!r || r.kind !== 'CTB') {
-          ctx.print(`${ft(f.name)}은(는) 색상 종속 플롯 스타일 테이블(CTB) 파일이 아닙니다.`, 'err');
+          // 압축을 풀 수 없는 브라우저(DecompressionStream — Safari 16.4 전, 415차)는 파일 탓이 아니다: 플롯 「플롯 스타일 불러오기」·끌어 놓기와 같은 글
+          // (전에는 멀쩡한 CTB를 「CTB 파일이 아닙니다」라 했다)
+          ctx.print(typeof DecompressionStream === 'undefined' ? '플롯 스타일 표 파일을 읽지 못했습니다.' : `${ft(f.name)}은(는) 색상 종속 플롯 스타일 테이블(CTB) 파일이 아닙니다.`, 'err');
           return;
         }
         text = r.text;
