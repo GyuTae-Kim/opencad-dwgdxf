@@ -36,6 +36,9 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 정책 「https면 다른 출처도 받는다」는 그대로 두었다(같은 출처만으로 좁힐지는 사용자 결정 거리).
 - 시험 `tests/app/openlink413.test.ts`: 진짜 시작 길을 `?open=` 주소로 세우고, 가짜 fetch(상태·리다이렉트 `redirected`·`url`·느린 약속과 AbortSignal·ReadableStream 몸·도중 끊김)·가짜 IndexedDB로
   명령행 줄·오류 알림·진행 상자·막대·취소 단추·주소·보기 값·잡히지 않은 거절 0을 단언(어긴 것 목록 전체를 메시지로). 고치기 전 10시험 가운데 5 실패 → 고친 뒤 통과(0.4초).
+  리드 검토: 처음 고침은 몸 조각을 모아 다시 이어 큰 도면에서 메모리를 두 벌 썼고, GitHub Pages가 gzip으로 보내는 글 파일은 content-length가 압축 크기라 진행 몫이 1을 넘었다 —
+  받은 몫은 몸 흐름에 끼운 TransformStream으로 세기만 하고 모으기는 브라우저에 맡기며(`r.arrayBuffer()`와 같은 한 벌 꼴), 몫은 1에서 자른다. 시험 둘(조각 일곱의 바이트가 원본과 같음·
+  content-length가 몸의 1/3일 때 몫 ≤ 1)을 더해 고치기 전 뒤의 것 실패 → 고친 뒤 12시험 통과.
   받기 실패를 「Failed to fetch」로 기대하던 urlinput371, AbortController 자리 표(listeners364), 소스 줄을 고정하던 i18n-start320(두 줄 알림·취소의 네 언어 번역도 더함)을 맞췄다.
   실제 휴대폰에서 공유 받기·남이 보낸 `?open=`·보기 링크·느린 네트워크로 열기는 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
 
