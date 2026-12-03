@@ -130,14 +130,15 @@ describe('고른 셀의 특성 팔레트 — 내용(문자 높이·문자 색상
     expect(h.options('문자 색상')[0]).toBe('*여러 개*');
   });
 
-  it('잘못된 높이는 알리고 원래 값으로, 잠긴 도면층은 알리고 바꾸지 않는다', () => {
+  it('잘못된 높이는 알리고 친 글은 칸에 남기며(429차), 잠긴 도면층은 알리고 바꾸지 않는다', () => {
     const h = withPalette();
     h.click(h.center(2, 0));
     const t0 = h.data();
     h.set('문자 높이', '0');
     expect(h.data()).toEqual(t0);
     expect(h.out().at(-1)).toBe('0보다 큰 값을 입력하십시오.');
-    expect(h.field<HTMLInputElement>('문자 높이').value).toBe(formatLength(4.5, h.st.units));
+    // 429차: 받지 않은 글은 칸에 남긴다(WCAG 3.3.7 — 전에는 원래 값 4.5로 되돌려 다시 쳐야 했다). 도면 값은 위처럼 그대로
+    expect(h.field<HTMLInputElement>('문자 높이').value).toBe('0');
     h.doc.layers.get('0')!.locked = true;
     h.set('문자 높이', '8');
     h.set('문자 색상', 'aci:2');

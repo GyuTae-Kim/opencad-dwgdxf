@@ -99,7 +99,9 @@ jobs:
       - name: Start installing mobile audit tools in the background
         run: |
           mkdir -p "$RUNNER_TEMP/bg"
-          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund lighthouse@13.5.0; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+          # 429차(CI 실패 재발 막기 — NC 307차 꼴): NC #351 validate-mobile(실행 47129596732)은 뒤 lighthouse 설치가 망에서 멈춰 기다림 단계 10분 한도로 끊겼다.
+          # 설치 한 번에 75초 한도(최근 성공 다섯 실행의 가장 긴 설치 12초 × 6 — 5초 단위)·한 번 다시 하기. 끝내 안 되면 끝 값(124 = 시간 넘김)을 audit.rc·기록에 남겨 기다림 단계가 실패로 알린다
+          nohup sh -c 'for n in 1 2; do timeout -k 5 75 npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund lighthouse@13.5.0; rc=$?; [ "$rc" = 0 ] && break; echo "install attempt $n: exit $rc (124 = timed out after 75 s)"; done; echo $rc > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
           # CI 7차: 비교와 같은 플래그의 headless Chrome을 빈 쪽으로 한 번 띄웠다 꺼서 데운다(글꼴·도구 설치·빌드와 겹침 — 비교 첫 번 baseline-1이
           # Chrome 찬 시작(CI 6차가 찍은 값 1~22초)을 혼자 물던 것). 따로 된 프로필·60초 끊기, 실패해도 비교를 막지 않는다. 비교는 그대로 번마다 새 프로필이다
           nohup sh -c 't=$(date +%s%N); timeout 60 "$(command -v google-chrome-stable || command -v google-chrome)" --headless --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/bg/warm-profile" --dump-dom about:blank > /dev/null 2>&1; w=$?; echo "chrome warm-up exit $w in $(( ($(date +%s%N) - t) / 1000000 )) ms"; echo 0 > "$RUNNER_TEMP/bg/warm.rc"' > "$RUNNER_TEMP/bg/warm.log" 2>&1 &
@@ -314,7 +316,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bg"
           # 417차: 0.x 판이라 새 판이 명령·플래그(-s=·open·run-code·upload·--config)를 바꾸면 모든 PR의 이 확인이 막힌다 — 416차 실행(#472)이 받은 판으로 고정(lighthouse 13.5.0과 같은 꼴)
-          nohup sh -c 'npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli@0.1.25; echo $? > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
+          # 429차: validate-mobile 설치 줄과 같은 꼴 — 한 번 75초 한도·한 번 다시 하기(NC #351 — 실행 47129596732, 뒤 설치가 망에서 멈춰 기다림 단계 10분에 끊김)
+          nohup sh -c 'for n in 1 2; do timeout -k 5 75 npm install --prefix "$RUNNER_TEMP/mobile-audit" --no-package-lock --no-audit --no-fund @playwright/cli@0.1.25; rc=$?; [ "$rc" = 0 ] && break; echo "install attempt $n: exit $rc (124 = timed out after 75 s)"; done; echo $rc > "$RUNNER_TEMP/bg/audit.rc"' > "$RUNNER_TEMP/bg/audit.log" 2>&1 &
       # 426차(꾸러미 취약점·낡음 감사 — NC 304차 꼴): 앱 번들에 드는 꾸러미(dependencies — pdf.js·earcut·opentype.js)에 높음 이상 알려진 취약점이 생기면
       # PR 검사에 경고 한 줄·작업 요약 한 줄만 남긴다 — 판 올리기는 사람이 정하고(lock을 바꾸지 않는다), 이 검사를 실패로 만들지 않는다(continue-on-error,
       # 읽기 실패도 0으로 끝). 개발 도구(devDependencies — jsdom의 ws 등)는 앱 번들 밖이라 뺀다. 로컬 0.43초 — 임계 경로 밖 작업(가장 늦은 작업은 시험 조각)

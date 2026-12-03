@@ -96,9 +96,8 @@ export function cellSelectionGroup(app: App): HTMLElement[] | null {
       if (el.value === orig || (value === null && !el.value.trim())) return;
       const v = parseLength(el.value);
       if (v === null || !Number.isFinite(v) || !(v > 0)) {
-        // TABLECELL 행 높이·열 폭과 같은 알림(칸은 원래 값으로 돌아간다)
+        // TABLECELL 행 높이·열 폭과 같은 알림. 친 글은 칸에 남긴다(429차 — WCAG 3.3.7: 전에는 원래 값으로 되돌렸다. Esc는 원래 값)
         app.cmd.print('0보다 큰 값을 입력하십시오.', 'err');
-        el.value = orig;
         return;
       }
       apply(v);

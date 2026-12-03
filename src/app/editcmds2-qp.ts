@@ -144,12 +144,15 @@ function fieldInput(app: App, s: QpState, handles: string[], list: Entity[], f: 
   }
   const inp = h('input', { type: 'text', style: base, 'aria-label': aria, placeholder: varies ? '*여러 값*' : '' }) as HTMLInputElement;
   inp.value = varies ? '' : formatValue(f, value, st.units).replace(/\n/g, ' ');
+  /** 받지 않은 글(429차 — Enter 뒤 브라우저가 보내는 change가 같은 글로 오류를 거듭 찍지 않게) */
+  let refused: string | null = null;
   const commit = () => {
     if (varies && !inp.value.trim()) return;
     const r = parseValue(f, inp.value, st.units);
     if ('error' in r) {
-      app.cmd.print(r.error, 'err');
-      inp.value = varies ? '' : formatValue(f, value, st.units);
+      // 친 글은 칸에 남긴다(429차 — WCAG 3.3.7: 전에는 도면 값으로 되돌려 다시 쳐야 했다). Esc는 도면 값
+      if (refused !== inp.value) app.cmd.print(r.error, 'err');
+      refused = inp.value;
       return;
     }
     apply(r.value);

@@ -160,7 +160,8 @@ describe('고른 셀의 특성 팔레트', () => {
     h.set('행 높이', '-1');
     expect(h.data()).toEqual(t0);
     expect(h.out().at(-1)).toBe('0보다 큰 값을 입력하십시오.');
-    expect(h.field<HTMLInputElement>('행 높이').value).toBe(formatLength(7.5, h.st.units));
+    // 429차: 받지 않은 글은 칸에 남긴다(WCAG 3.3.7 — 전에는 원래 값 7.5로 되돌려 다시 쳐야 했다). 도면 값은 위처럼 그대로
+    expect(h.field<HTMLInputElement>('행 높이').value).toBe('-1');
     h.set('열 폭', '가');
     expect(h.data()).toEqual(t0);
     h.doc.layers.get('0')!.locked = true;

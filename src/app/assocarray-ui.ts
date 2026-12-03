@@ -105,7 +105,9 @@ export function arrayPaletteGroup(app: App, handle: string): HTMLElement | null 
           v = Number.isInteger(n) && n >= 1 ? n : null;
         } else if (row.kind === 'angle') v = parseBearing(t) ?? parseAngle(t, u.aunits); // 측량 방위도(223차)
         else v = parseLength(t);
-        if (v === null || !commit(v)) el.value = show;
+        // 받지 않으면 친 글은 칸에 남긴다(429차 — WCAG 3.3.7: 전에는 원래 값으로 되돌렸고, 읽지 못한 글은 알림도 없었다 — 있는 문장으로 알린다). Esc는 원래 값
+        if (v === null) app.cmd.print(row.kind === 'int' ? '1 이상의 정수를 입력하십시오.' : row.kind === 'angle' ? '각도를 입력하십시오.' : '숫자를 입력하십시오.', 'err');
+        else commit(v);
       });
       ctl = el;
     }
