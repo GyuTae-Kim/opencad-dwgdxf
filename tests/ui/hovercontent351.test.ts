@@ -106,6 +106,8 @@ const RESTYLE = new Set(['background', 'background-color', 'color', 'border-colo
 /** 꾸밈 밖 속성을 바꾸는 :hover·:focus 규칙(파일 · 선택자 → 바꾸는 속성)과 판정 */
 const NON_RESTYLE: Record<string, { props: string[]; why: string }> = {
   'src/styles.css | .filetab .x:hover': { props: ['opacity'], why: '늘 보이는 파일 탭 닫기 단추를 0.6 → 1로 진하게 — 새 내용 아님' },
+  // 437차
+  'src/styles.css | .filetab .x:focus-visible': { props: ['opacity'], why: '키보드 초점이 든 파일 탭 닫기 단추를 0.7 → 1로 — 칸 opacity가 초점 고리까지 흐리지 않게(WCAG 1.4.11), 새 내용 아님' },
   'src/styles.css | .workspace.kb-up:has(> .palette:not([hidden])) .cmdline:not(:focus-within)': { props: ['visibility'], why: '휴대폰 자판이 올라온 동안 초점 없는 명령행을 숨김 — 띄우지 않음' },
   'src/styles.css | .workspace.kb-up:has(.cmdline:focus-within) > .palette': { props: ['visibility'], why: '명령행에 초점이면 팔레트를 숨김 — 띄우지 않음' },
   'src/styles.css | .workspace.kb-up:has(.cmdline:focus-within) .cmdline': { props: ['bottom'], why: '초점 받은 명령행 자신의 자리 — 덧붙은 내용 아님' },
