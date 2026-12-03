@@ -290,6 +290,8 @@ export class CadView {
 
   /** 처음 맞춘 뒤(404차 — 같은 크기·배율이면 건너뛰는 거르기가 처음 한 번은 맞추게) */
   private sized = false;
+  /** 크기 0(숨긴 틀)에서 저절로 맞춘 첫 화면 카메라(414차) — 처음 커질 때 그대로면 다시 맞춘다 */
+  private hiddenFit: Camera | null = null;
 
   resize(): void {
     const r = this.el.getBoundingClientRect();
@@ -311,6 +313,13 @@ export class CadView {
     if (was) {
       const now = this.area();
       this.keepHeld(now.x + now.w / 2 - (was.x + was.w / 2), now.y + now.h / 2 - (was.y + was.h / 2));
+    }
+    // 숨긴 틀(크기 0 — 다른 웹페이지가 감춰 둔 iframe)에서 연 도면은 첫 화면을 1×1에 맞춰 틀이 커지면 점 하나였다(414차): 그 카메라가 그대로면 처음 커질 때
+    // 다시 맞춘다(손댄·저장된 보기는 그대로)
+    const fit = this.hiddenFit;
+    if (fit && w > 1 && h > 1) {
+      this.hiddenFit = null;
+      if (this.state?.cameras.get(this.state.space) === fit) this.zoomExtents(false);
     }
     // 크기가 바뀌면 캔버스가 지워지므로 화면에 나가기 전에 바로 다시 그린다(깜박임 방지)
     this.dirty = false;
@@ -380,6 +389,7 @@ export class CadView {
       if (!s.msVp) {
         this.zoomExtents(false);
         c = s.cameras.get(space)!;
+        if (this.w <= 1 || this.h <= 1) this.hiddenFit = c;
       }
     }
     return c;

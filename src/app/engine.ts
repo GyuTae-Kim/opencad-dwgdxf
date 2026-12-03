@@ -12,6 +12,8 @@ import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 const EDIT_SCRATCH_KEEP = 64 << 20;
 /** 메시지를 풀지 못해 요청을 끝낼 때의 글(이미 있는 원문 — openerror.ts 'worker'와 같은 문장) */
 const STOPPED = '도면을 읽던 작업이 멈췄습니다.';
+/** 워커 스크립트를 받지 못했거나 띄울 수 없을 때의 글(이미 있는 원문 — openerror.ts 'worker_load'와 같은 문장) */
+const LOAD_FAILED = '도면 처리 모듈을 불러오지 못했습니다.';
 
 export interface OpenResult {
   docId: number;
@@ -68,7 +70,14 @@ export class EngineClient {
     // The start page and its guide do not need the 2D parsing engine. Queue init
     // before the first real request; subsequent requests reuse the same worker.
     if (!this.worker) {
-      const worker = new Worker(new URL('../worker/engine.worker.ts', import.meta.url), { type: 'module' });
+      let worker: Worker;
+      try {
+        worker = new Worker(new URL('../worker/engine.worker.ts', import.meta.url), { type: 'module' });
+      } catch {
+        // 워커를 띄울 수 없다(414차 — 다른 웹페이지에 넣은 틀의 sandbox(출처 null)·CSP worker-src: Chrome은 SecurityError를 던져 「파일을 열지 못했습니다: Failed to
+        // construct 'Worker'…」 영어 원문과 엉뚱한 할 일이 남았다): 스크립트를 받지 못한 때(아래 onWorkerError — Firefox는 같은 막힘을 오류 사건으로 알린다)와 같은 글
+        throw new EngineError('worker_load', LOAD_FAILED);
+      }
       worker.onmessage = (ev: MessageEvent<FromWorker>) => {
         this.answered = worker;
         this.onMessage(ev.data);
@@ -113,7 +122,7 @@ export class EngineClient {
     // 글 없는 오류: 한 번도 응답하지 않은 워커면 스크립트를 받지 못한 것, 응답한 적이 있으면 돌던 워커가 멈춘 것(메모리 부족 등 — 381차: 전에는 이것도
     // 「모듈을 불러오지 못했습니다 — 인터넷 연결」로 알렸다). 둘 다 그 워커는 버리고 다음 요청에서 새로 띄운다
     const loadFailed = silent && this.answered !== worker;
-    const err = loadFailed ? new EngineError('worker_load', '도면 처리 모듈을 불러오지 못했습니다.') : new EngineError('worker', unreadable || silent ? STOPPED : (ev as ErrorEvent).message);
+    const err = loadFailed ? new EngineError('worker_load', LOAD_FAILED) : new EngineError('worker', unreadable || silent ? STOPPED : (ev as ErrorEvent).message);
     this.failAll(err);
     if (silent && this.worker === worker) {
       worker.terminate();

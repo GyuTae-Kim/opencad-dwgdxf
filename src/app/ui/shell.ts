@@ -2194,7 +2194,9 @@ export class Shell implements UiHooks {
     if (loggedNow()) this.startError.removeAttribute('role');
     else this.startError.setAttribute('role', 'alert');
     this.startError.hidden = false;
-    this.startError.scrollIntoView?.({ block: 'nearest' });
+    // 다른 웹페이지에 넣은 틀에서 부모 페이지에 초점이 있으면(부모가 넘긴 파일을 열지 못함) 굴리지 않는다(414차 — 틀 밖 부모 페이지까지 굴려 사용자가 보던
+    // 자리를 빼앗았다). 상자는 보인다. 넣지 않은 화면은 그대로
+    if (!isFramed() || document.hasFocus()) this.startError.scrollIntoView?.({ block: 'nearest' });
   }
 
   private buildStart(): void {
