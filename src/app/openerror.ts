@@ -47,11 +47,29 @@ export function isMemoryFailure(e: unknown): boolean {
 }
 
 /**
- * 실패를 알릴 한 줄: 메모리 실패면 안내 글 한 줄(영어 원문 「Array buffer allocation failed」 대신 — 틀 「오류: {0}」 안에 넣으면 번역층이
- * 잡은 값을 옮기지 않아 다른 언어에서 한국어가 남는다), 아니면 line(오류 글)
+ * 나눠 받는 조각을 받지 못한 실패(412차 — 새 판 배포 뒤 열어 둔 옛 탭: 바뀐 조각의 옛 이름은 서버에서 지워져 404, 또는 인터넷 끊김). 동적 import 거절 글은
+ * 브라우저마다 다르다: Chrome 「Failed to fetch dynamically imported module: …」, Firefox 「error loading dynamically imported module: …」,
+ * Safari 「Importing a module script failed.」, vite 미리 받기 「Unable to preload CSS for …」. pdf.js가 워커 조각을 받지 못하면 이 글을
+ * 「Setting up fake worker failed: "…"」에 싸서 던지고, 엔진 워커 안 가져오기(DXF 쓰기)는 워커 오류 글로 온다 — 그래서 글 안 어디든 찾는다.
+ * 엔진 워커 스크립트를 받지 못한 것(engine.ts worker_load)도 같은 안내다
+ */
+const CHUNK = /dynamically imported module|importing a module script failed|unable to preload css/i;
+
+/** 조각 받기 실패의 안내 글(이미 있는 원문 — 사전에 통째로 있어 다섯 언어로 옮겨진다; 명령·저장·PDF·언어 메뉴가 같은 글) */
+export const CHUNK_TEXT = HINTS.worker_load!;
+
+/** 나눠 받는 조각·엔진 워커 스크립트를 받지 못한 실패인가 */
+export function isChunkFailure(e: unknown): boolean {
+  if (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'worker_load') return true;
+  return CHUNK.test(e instanceof Error ? e.message : typeof e === 'string' ? e : '');
+}
+
+/**
+ * 실패를 알릴 한 줄: 메모리 실패·조각 받기 실패면 안내 글 한 줄(영어 원문 「Array buffer allocation failed」·「Failed to fetch dynamically imported
+ * module」 대신 — 틀 「오류: {0}」 안에 넣으면 번역층이 잡은 값을 옮기지 않아 다른 언어에서 한국어가 남는다), 아니면 line(오류 글)
  */
 export function failureLine(e: unknown, line: (message: string) => string): string {
-  return isMemoryFailure(e) ? MEMORY_TEXT : line(e instanceof Error ? e.message : String(e));
+  return isMemoryFailure(e) ? MEMORY_TEXT : isChunkFailure(e) ? CHUNK_TEXT : line(e instanceof Error ? e.message : String(e));
 }
 
 /** 오류 코드와 엔진이 보낸 문구로 안내를 만든다 */

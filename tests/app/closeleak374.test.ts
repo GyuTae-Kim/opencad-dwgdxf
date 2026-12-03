@@ -414,8 +414,9 @@ describe('가) 닫은 도면은 앱에서 닿지 않고 GPU 버퍼를 놓는다'
 // 나) 명령 밖 void import 넷
 // ---------------------------------------------------------------------------
 
-describe('나) 명령 밖 `void import().then` 넷이 조각을 받지 못해도 잡히지 않은 거부 없이 「오류: …」로 알린다', () => {
-  const FAIL = `오류: ${ctl.chunk}`;
+describe('나) 명령 밖 `void import().then` 넷이 조각을 받지 못해도 잡히지 않은 거부 없이 명령행에 알린다', () => {
+  // 조각 받기 실패는 「오류: Failed to fetch …」(영어 원문) 대신 이미 있는 안내 글 한 줄(412차 — openerror.ts failureLine)
+  const FAIL = '인터넷 연결을 확인한 뒤 페이지를 새로 고치십시오.';
   const dblclick = (h: string | null) => {
     // 그 자리에서 고르는 객체(가짜 화면에는 객체 상자가 없다)
     patch(app, 'picker', () => ({ pick: () => h, geometry: () => ({ segs: [] }) }));

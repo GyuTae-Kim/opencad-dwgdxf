@@ -520,7 +520,8 @@ describe('라) 글 편집기의 필드·스택 대화 상자는 하나만', () =
         ctl.fieldFail = false;
       }
       expect(unhandled, '잡히지 않은 거부').toEqual([]);
-      expect(errs()).toEqual([`오류: ${ctl.chunkFail}`]);
+      // 조각 받기 실패는 「오류: Failed to fetch …」(영어 원문) 대신 이미 있는 안내 글 한 줄(412차 — openerror.ts failureLine)
+      expect(errs()).toEqual(['인터넷 연결을 확인한 뒤 페이지를 새로 고치십시오.']);
       expect(dialogs()).toBe(0);
       expect(focus).toHaveBeenCalled();
       focus.mockRestore();
