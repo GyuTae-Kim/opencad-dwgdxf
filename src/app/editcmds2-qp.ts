@@ -142,7 +142,8 @@ function fieldInput(app: App, s: QpState, handles: string[], list: Entity[], f: 
     c.addEventListener('change', () => apply(c.checked));
     return c;
   }
-  const inp = h('input', { type: 'text', style: base, 'aria-label': aria, placeholder: varies ? '*여러 값*' : '' }) as HTMLInputElement;
+  // 444차: 칸 이름만으로는 넣을 값을 알 수 없는 칸(f.hint — 타원 반지름 비율)은 도움 글을 칸 title로(작은 창이라 줄은 더하지 않음 — 특성 팔레트는 칸 밑 줄)
+  const inp = h('input', { type: 'text', style: base, 'aria-label': aria, placeholder: varies ? '*여러 값*' : '', title: f.hint }) as HTMLInputElement;
   inp.value = varies ? '' : formatValue(f, value, st.units).replace(/\n/g, ' ');
   /** 받지 않은 글(429차 — Enter 뒤 브라우저가 보내는 change가 같은 글로 오류를 거듭 찍지 않게) */
   let refused: string | null = null;

@@ -70,6 +70,9 @@ function focusedElement(): HTMLElement | null {
 /** 초점을 받는 요소(다시 그린 뒤 같은 뜻의 요소를 찾는 범위 — 256차) */
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
 
+/** 특성 칸 도움 줄 id(444차 — 칸의 aria-describedby가 가리킨다. 칸 이름에 빈칸이 있어 data-field로 만들지 않는다) */
+let hintSerial = 0;
+
 /**
  * 다시 그려도 같은 뜻인 요소의 열쇠(256차): 특성 칸 data-field, 탭 id(253차), 도면층 행 단추 data-act(켜기·동결·잠금 — 접근 이름이 상태로 바뀜),
  * 그 밖은 접근 이름(aria-label, 없으면 글 — 「모두 켜기」 등)
@@ -665,7 +668,11 @@ export class Palette {
         ctl = el;
       }
     }
-    return h('label', { class: 'prop-row edit' }, h('span', { class: 'k', translate: f.fileLabel ? 'no' : undefined }, f.label), ctl);
+    // 444차(WCAG 3.3.5 도움말): 칸 이름만으로는 넣을 값을 알 수 없는 칸(f.hint — 타원 반지름 비율)은 칸 줄 안 두 칸 너비 한 줄로 받는 범위를 보이고
+    // 칸 설명으로 잇는다(손가락 기기·화면 낭독기 — 마우스 title만으로는 닿지 않음). 색은 같은 줄 이름(.k)과 같다
+    const hint = f.hint ? h('span', { class: 'prop-hint', id: `prop-hint-${++hintSerial}`, style: 'grid-column:1/-1;color:var(--text-dim)' }, f.hint) : null;
+    if (hint) ctl.setAttribute('aria-describedby', hint.id);
+    return h('label', { class: 'prop-row edit' }, h('span', { class: 'k', translate: f.fileLabel ? 'no' : undefined }, f.label), ctl, hint);
   }
 
   /** 문자 편집 단추(제자리 편집기로 TEXTEDIT) */

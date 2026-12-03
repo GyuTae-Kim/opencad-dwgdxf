@@ -2490,6 +2490,7 @@
   "단일(S)": "Einzeln (S)",
   "단일(SI)": "Einzeln (SI)",
   "단축 반지름": "Nebenachsenradius",
+  "단축 반지름 ÷ 장축 반지름, 0보다 크고 1 이하(1보다 큰 값은 1)": "Nebenachsenradius ÷ Hauptradius, größer als 0 und höchstens 1 (ein größerer Wert wird 1)",
   "단축키·도움말": "Tastenkombination/Hilfe",
   "닫고 비움": "Schließen und leeren",
   "닫고 채움": "Schließen und füllen",
