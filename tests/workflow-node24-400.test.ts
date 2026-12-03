@@ -532,3 +532,50 @@ describe('main 배포 시험 되풀이 건너뛰기(423차)', () => {
     expect(fails).toEqual([]);
   });
 });
+
+/**
+ * 단계 시간 흔들림(424차 — NC 302차 꼴): PR 실행 열 번에서 browser-check 확인 단계가 8~44초로 흔들렸다 — 느린 실행(r414)은 쪽을 열기 전 Chrome 찬 시작이
+ * 약 32초(빠른 실행 1.4초). validate-mobile(CI 7차)과 같은 명령의 Chrome 데우기를 browser-check에도 두어(npm ci·빌드 앞, 뒤에서) 도구 기다림 단계가
+ * warm.rc까지 기다린다 — 데우기 실패는 확인을 막지 않고, 확인 명령·쪽·덮는 일은 그대로. 시험 조각의 흔들림은 러너 CPU 세대(EPYC 7763 ↔ 9V45 — 1.7~1.8배)라 두었다
+ */
+describe('browser-check Chrome 데우기(424차)', () => {
+  const lines = readFileSync(join(process.cwd(), '.github/workflows/mobile-validation.yml'), 'utf8').split('\n');
+  const jobOf = (name: string) => {
+    const start = lines.findIndex((l) => new RegExp(`^ {2}${name}:\\s*$`).test(l));
+    const end = lines.findIndex((l, i) => i > start && /^ {2}[\w-]+:\s*$/.test(l));
+    return lines.slice(start + 1, end < 0 ? undefined : end);
+  };
+  const stepsOf = (job: string[]) => job.join('\n').split(/\n(?= {6}- )/);
+  const warmLine = (job: string[]) => job.find((l) => /^ {10}nohup sh -c '.*warm\.rc/.test(l))?.trim() ?? '';
+
+  it('browser-check에 늘 도는 데우기 단계가 npm ci·빌드 앞에 있고 validate-mobile과 같은 명령, 도구 기다림은 warm.rc까지 기다리되 끝 값은 보지 않는다', () => {
+    const fails: string[] = [];
+    const bc = jobOf('browser-check');
+    const steps = stepsOf(bc);
+    const at = steps.findIndex((s) => /^ {6}- name: Start warming Chrome in the background\s*$/m.test(s));
+    const ci = steps.findIndex((s) => /^ {6}- run: npm ci\s*$/m.test(s));
+    const build = steps.findIndex((s) => /^ {6}- run: npx vite build\s*$/m.test(s));
+    if (at < 0) fails.push('browser-check에 「Start warming Chrome in the background」 단계 없음');
+    else {
+      if (!(at < ci && at < build)) fails.push(`데우기 단계 차례 ${at}(npm ci ${ci}·빌드 ${build}보다 앞이어야 — 겹쳐 돌게)`);
+      if (/^ {8}if:/m.test(steps[at]!)) fails.push('데우기 단계에 if 조건(늘 돌아야)');
+    }
+    const warm = warmLine(bc);
+    if (!warm) fails.push('browser-check 데우기 줄 없음');
+    if (warm !== warmLine(jobOf('validate-mobile'))) fails.push(`데우기 명령이 validate-mobile과 다름: ${warm}`);
+    for (const k of ['timeout 60', '--headless', '--user-data-dir="$RUNNER_TEMP/bg/warm-profile"', 'echo 0 > "$RUNNER_TEMP/bg/warm.rc"', '> "$RUNNER_TEMP/bg/warm.log" 2>&1 &'])
+      if (!warm.includes(k)) fails.push(`데우기 줄에 「${k}」 없음`);
+    // 확인과 같은 Chrome·같은 실행 인자(tools/mobile-browser.json — 시스템 Chrome)
+    const cfg = JSON.parse(readFileSync(join(process.cwd(), 'tools/mobile-browser.json'), 'utf8')) as { browser: { launchOptions: { channel: string; args: string[] } } };
+    if (cfg.browser.launchOptions.channel !== 'chrome' || !warm.includes('google-chrome-stable')) fails.push('확인 브라우저(channel chrome)와 데우는 Chrome이 다름');
+    for (const a of cfg.browser.launchOptions.args) if (!warm.includes(a)) fails.push(`데우기 줄에 확인 실행 인자 ${a} 없음`);
+    const wait = steps.find((s) => /^ {6}- name: Wait for browser check tools/m.test(s)) ?? '';
+    if (!/until .*\[ -e "\$RUNNER_TEMP\/bg\/warm\.rc" \].*; do sleep 0\.5; done/.test(wait)) fails.push('도구 기다림이 warm.rc를 기다리지 않음');
+    if (/cat "\$RUNNER_TEMP\/bg\/warm\.rc"/.test(wait)) fails.push('도구 기다림이 데우기 끝 값을 봄(실패해도 확인을 막지 않아야)');
+    if (!wait.includes('"$RUNNER_TEMP/bg/warm.log"')) fails.push('도구 기다림이 데우기 기록 끝 줄을 보이지 않음');
+    // 확인 단계는 그대로(새 세션으로 연다)
+    const check = steps.find((s) => /^ {6}- name: Check the candidate build in a mobile browser\s*$/m.test(s)) ?? '';
+    if (!check.includes('"$cli" -s="$session" open http://127.0.0.1:4321/ --config=tools/mobile-browser.json')) fails.push('확인 단계 여는 줄이 바뀜');
+    expect(fails).toEqual([]);
+  });
+});
