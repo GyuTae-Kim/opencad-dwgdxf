@@ -476,8 +476,11 @@ export function drawDimPreview(app: App, canvas: HTMLCanvasElement, base: DimSty
 
 const CSS_IN = 'height:24px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;padding:0 4px';
 
-/** 탭 하나의 입력 칸(값이 바뀌면 vars를 고치고 change를 부른다) */
-function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void): HTMLElement {
+/**
+ * 탭 하나의 입력 칸(값이 바뀌면 vars를 고치고 change를 부른다). typed: 받지 않은 숫자 칸 글(변수 이름 → 글 — 429차, WCAG 3.3.7: 탭을 바꿨다 돌아오면
+ * 칸을 vars 값으로 다시 그려 친 글·오류 알림을 잃었다). 대화 상자 동안 두고 다시 그린 칸에 되놓아 같은 알림을 다시 단다
+ */
+function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void, typed: Map<string, string>): HTMLElement {
   const styles = [...st.doc.textStyles.values()].filter((t) => t.name && !(t.flags & 1)).map((t) => t.name);
   const rows = tab.map((f) => {
     const cur = vars[f.v] ?? DIM_VAR_DEFAULTS[f.v] ?? 0;
@@ -533,6 +536,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
           // 숫자 칸 읽기 parseDecimal(403차 — 전에는 Number가 빈 칸을 0으로·0x10을 16으로 조용히 썼고 전각 ３을 거절했다)
           const n = parseDecimal(i.value);
           if (Number.isNaN(n)) {
+            typed.set(f.v, i.value);
             i.style.borderColor = 'var(--danger)';
             bad.textContent = `${uiText(f.label)}: 숫자를 입력하십시오.`;
             i.setAttribute('aria-invalid', 'true');
@@ -540,6 +544,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
             i.after(bad);
             return;
           }
+          typed.delete(f.v);
           i.style.borderColor = '';
           bad.remove();
           i.removeAttribute('aria-invalid');
@@ -552,7 +557,14 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
         el = i;
       }
     }
-    return h('label', { class: 'form-row', style: 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:3px 0' }, h('span', {}, f.label), el);
+    const row = h('label', { class: 'form-row', style: 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:3px 0' }, h('span', {}, f.label), el);
+    // 받지 않은 글을 되놓고 같은 알림을 다시 단다(429차 — 칸 처리기를 한 번 부른다. 줄에 붙은 뒤라 오류 글이 칸 바로 뒤에 선다)
+    const kept = typed.get(f.v);
+    if (kept !== undefined) {
+      el.value = kept;
+      el.dispatchEvent(new Event('change'));
+    }
+    return row;
   });
   return h('div', { class: 'ds-panel' }, ...rows);
 }
@@ -561,6 +573,8 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void)
 function editDialog(app: App, title: string, base: DimStyle | undefined, start: Vars, annotative: boolean | undefined): Promise<{ vars: Vars; annotative: boolean | undefined } | null> {
   const st = app.active!;
   const vars: Vars = { ...start };
+  /** 받지 않은 숫자 칸 글 — 탭을 오가도 남긴다(429차, tabPanel) */
+  const typed = new Map<string, string>();
   let anno = annotative;
   return new Promise((resolve) => {
     let done = false;
@@ -590,7 +604,7 @@ function editDialog(app: App, title: string, base: DimStyle | undefined, start: 
       );
       if (focusedAt >= 0) (tabs.children[focusedAt] as HTMLElement | undefined)?.focus();
       const fields = TABS.find(([t]) => t === name)![1];
-      const p = tabPanel(st, vars, fields, redraw);
+      const p = tabPanel(st, vars, fields, redraw, typed);
       if (name === FIT_TAB) {
         // 치수 피쳐 축척의 "주석"(AcadAnnotative)
         // 이름은 감싼 label의 보이는 글 그대로(353차 — WCAG 2.5.3: 전에는 「주석」뿐이라 풀이 「(축척은 주석 축척을 따름)」이, 영어·독일어는 낱말까지 이름에 없었다)

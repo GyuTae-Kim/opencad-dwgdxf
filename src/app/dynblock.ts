@@ -296,7 +296,8 @@ export function dynPaletteGroup(app: App, handle: string): HTMLElement | null {
       });
       el.addEventListener('change', () => {
         if (el.value.trim() === orig) return;
-        if (!setDynProperty(app, handle, p.key, el.value)) el.value = orig;
+        // 받지 않으면(오류 줄은 setDynProperty가 찍는다) 친 글은 칸에 남긴다(429차 — WCAG 3.3.7: 전에는 원래 값으로 되돌렸다. Esc는 원래 값)
+        setDynProperty(app, handle, p.key, el.value);
       });
       ctl = el;
     }

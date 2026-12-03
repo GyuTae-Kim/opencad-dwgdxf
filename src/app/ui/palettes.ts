@@ -654,7 +654,7 @@ export class Palette {
           if ('error' in r) {
             // 틀 「{0}: 입력 오류 문장」의 {0} 자리 칸 이름(앱 낱말 — 도면에서 온 이름표는 ft 그대로)은 틀이 옮기지 않아 한국어로 남았다 — 화면 언어로 끼운다(341차)
             this.app.cmd.print(`${f.fileLabel ? aria : uiText(aria)}: ${r.error}`, 'err');
-            el.value = orig;
+            // 친 글은 칸에 남긴다(429차 — WCAG 3.3.7: 전에는 도면 값으로 되돌려 다시 쳐야 했다). 걸지는 않아 고쳐 Enter, Esc는 도면 값
             return;
           }
           commit(r.value);
