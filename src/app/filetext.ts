@@ -11,8 +11,37 @@
  * 이 모듈은 아무것도 가져오지 않는다(편집 코드·워커 쪽에서 써도 번역층이 딸려 오지 않게).
  */
 
-/** 도면 글 표시: 앱 글에 이어 붙일 때 이것으로 감싼다(화면 번역층이 옮기지 않는다). 번역층을 거치지 않는 글(복사·저장·비교)에는 쓰지 않는다 */
-export const ft = (s: string): string => `⁨${s}⁩`;
+/**
+ * 가둠 글자 짝 맞춤(450차 — WCAG 1.3.2): 파일 글 안의 짝 없는 PDI(U+2069) 수만큼 앞에 FSI(U+2068), 닫지 않은 LRI·RLI·FSI(U+2066~U+2068) 수만큼 뒤에 PDI.
+ * 짝이 맞는 글은 그대로 — 파일 글의 방향 글자는 지우거나 바꾸지 않고 짝만 맞춘다(짝 없는 PDI가 둘레 가둠을 먼저 닫거나 닫지 않은 가둠이 뒤 앱 글까지 가두지 않게)
+ */
+export const bidiEdges = (s: string): string => {
+  if (!/[\u2066-\u2069]/.test(s)) return s;
+  let open = 0;
+  let lone = 0;
+  for (const c of s) {
+    if (c === '\u2069') {
+      if (open) open--;
+      else lone++;
+    } else if (c >= '\u2066' && c <= '\u2068') open++;
+  }
+  return '\u2068'.repeat(lone) + s + '\u2069'.repeat(open);
+};
+/** 둘레 앱 글의 차례를 바꿀 수 있는 글자: 오른쪽에서 왼쪽으로 쓰는 글자(히브리·아랍·시리아·타나·NKo 등과 표시 꼴, 보조 평면 U+10800~U+10FFF·U+1E800~U+1EFFF)와 RLM·ALM·LRE~RLO·RLI */
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u200F\u061C\u202A-\u202E\u2067]|[\uD802\uD803\uD83A\uD83B][\uDC00-\uDFFF]/;
+/** 가둘 파일 글인지(오른쪽 글자·방향을 바꾸는 제어 글자) */
+export const hasRtl = (s: string): boolean => RTL.test(s);
+/**
+ * 앱 글과 섞는 파일 글을 가둔다(450차): 오른쪽 글자·방향 제어 글자를 품거나 가둠 글자 짝이 어긋나면 FSI…PDI(짝 맞춤)로, 왼쪽 글자뿐이면 그대로
+ * (보이는 글·화면 낭독 글·복사 글이 바뀌지 않게). 속성·제목처럼 CSS로 가둘 수 없는 글에 — 파일 글만 담은 마디는 ui/dom.ts h()가 dir="auto"로
+ */
+export const isolateText = (s: string): string => (hasRtl(s) || bidiEdges(s) !== s ? `\u2068${bidiEdges(s)}\u2069` : s);
+
+/**
+ * 도면 글 표시: 앱 글에 이어 붙일 때 이것으로 감싼다(화면 번역층이 옮기지 않는다). 번역층을 거치지 않는 글(복사·저장·비교)에는 쓰지 않는다.
+ * 450차: 안 글의 가둠 글자 짝을 맞춘다(bidiEdges — 번역 지킴이 바깥 짝을 찾고, 파일 글의 짝 없는 PDI가 표시를 먼저 닫지 않게)
+ */
+export const ft = (s: string): string => `\u2068${bidiEdges(s)}\u2069`;
 
 /** ft()·rawMark() 표시를 뺀 글 */
 export const unmark = (s: string): string => s.replace(/[\u2066\u2068\u2069]/g, '');
@@ -38,6 +67,7 @@ const SITE_NAME = 'OpenCAD DWG·DXF 캐드';
 /**
  * 창 제목 「파일 이름 - 사이트 이름」(361차 — app.ts activate·save.ts·filecmds.ts SAVEALL). 꼬리가 사이트 이름이라 번역층(i18n.ts metadata()·제목 고리)이
  * 앞 파일 이름은 그대로 두고 꼬리만 화면 언어 사전 값으로 옮긴다. 전에는 꼬리 「OpenCAD DWG·DXF」가 사이트 이름과 달라 제목 통째가 틀에 걸려
- * 「도면층 정리.dwg」가 영어 화면에서 「Layer 정리.dwg」(틀 「도면층 {0}」)로 바뀌었다. 이름은 탭 글과 같은 저장 이름(saveName)을 넘긴다
+ * 「도면층 정리.dwg」가 영어 화면에서 「Layer 정리.dwg」(틀 「도면층 {0}」)로 바뀌었다. 이름은 탭 글과 같은 저장 이름(saveName)을 넘긴다.
+ * 450차: 이름은 isolateText로 가둔다(오른쪽 글자·덮어쓰기가 든 이름이 꼬리 「 - 사이트 이름」을 뒤집지 않게 — 왼쪽 글자뿐이면 그대로)
  */
-export const docTitle = (name: string): string => `${name} - ${SITE_NAME}`;
+export const docTitle = (name: string): string => `${isolateText(name)} - ${SITE_NAME}`;

@@ -89,6 +89,10 @@ describe('휴대폰 셀 편집기 도구 모음', () => {
 
 describe('톡으로 연 편집기의 초점', () => {
   it('연 직후(0.8초 안) 초점이 어디에도 없게 빠지면 상자로 되돌린다. 다른 컨트롤로 옮기거나 그 뒤에 빠지면 그대로', async () => {
+    // 450차: 「연 직후」는 편집기가 연 때 잰 단조 시계(textedit/editor.ts opened)와 견준다 — 열기 전에 시계를 멈춰, 느린 러너에서 열기~흐림이
+    // 진짜 시계로 0.8초를 넘어도 같은 판정이 되게 한다(시간 의존 감사 — tests/clock450). afterEach의 restoreAllMocks가 되돌린다
+    const t = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(t);
     const h = setup();
     phone(h);
     void editTableAt(h.app, h.handle, h.center(2, 1));
@@ -108,8 +112,7 @@ describe('톡으로 연 편집기의 초점', () => {
     expect(document.activeElement).toBe(hi);
     // 0.8초 뒤에는 되돌리지 않는다
     b.focus();
-    const t = performance.now();
-    vi.spyOn(performance, 'now').mockReturnValue(t + 1000);
+    clock.mockReturnValue(t + 1000);
     b.blur();
     await new Promise((r) => setTimeout(r, 0));
     expect(document.activeElement).toBe(document.body);

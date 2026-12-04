@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AttribEntity, CadDocument, Entity, InsertEntity } from '../../src/core/model';
 import { entityDefaults, tableKey } from '../../src/core/model';
 import { registerDrawCommands } from '../../src/app/draw';
@@ -195,7 +195,9 @@ describe('SCRIPT 멈춤·이어서·처음부터', () => {
     const h = setup();
     const runner = scriptRunner(h.app);
     const stopped = h.script('CIRCLE 0,0 1\nDELAY 5\nRSCRIPT\n');
-    await new Promise((r) => setTimeout(r, 120));
+    // 450차: 고정 120 ms 대신 둘째 원(되풀이 둘째 차례)이 그려질 때까지 마감 3초 안에서 기다린다(공용 규칙 13번 — 느린 러너에서
+    // 120 ms 안에 둘째 차례가 오지 않으면 실패했다; 시간 의존 감사 — tests/clock450)
+    await vi.waitFor(() => expect(h.model('CIRCLE').length).toBeGreaterThanOrEqual(2), { timeout: 3000 });
     runner.interrupt();
     expect(await stopped).toBe('paused');
     expect(h.model('CIRCLE').length).toBeGreaterThanOrEqual(2);

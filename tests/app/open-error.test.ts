@@ -5,6 +5,7 @@ import { EngineError } from '../../src/app/engine';
 import { makeApp, settle } from '../polish/real-app';
 import { type OpeningMark, markOpening, takeInterruptedOpens } from '../../src/app/openmarker';
 import { openErrorInfo } from '../../src/app/openerror';
+import { ft } from '../../src/app/filetext';
 import { catalogs } from '../../site/i18n.mjs';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -40,7 +41,8 @@ describe('도면 열기 실패 안내(App.openFile)', () => {
     await settle();
     expect(h.shown).toEqual([]);
     const t = document.querySelector('.toast[role="alert"]')!;
-    expect(t.textContent).toContain('큰 도면.dxf — 도면을 읽던 작업이 멈췄습니다.');
+    // 450차: 알림 글의 이름도 명령행 줄처럼 도면 글 표시(ft — 번역 지킴·방향 가둠). 번역층이 없는 이 시험에서는 표시가 남는다
+    expect(t.textContent).toContain(`${ft('큰 도면.dxf')} — 도면을 읽던 작업이 멈췄습니다.`);
     expect(t.textContent).toContain('메모리');
   });
 });

@@ -67,7 +67,10 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
     dispose = await installLocalization(root);
     expect(document.documentElement.lang).toBe('ko');
     const time = Date.now();
-    const doc = { name: '평면도.dwg', saveName: '평면도.dwg', size: KB, session: { dirty: false } };
+    // 450차: 앱이 그리는 때 글(셸 refreshRecent의 Date.now)과 단언이 짓는 때 글이 같은 「지금」을 보게 시험 동안 벽시계를 멈춘다 —
+    // 둘 사이에 자정이 지나면 「시:분」↔「월 일 시:분」으로 갈렸다(시간 의존 감사 — tests/clock450). afterEach의 restoreAllMocks가 되돌린다
+    vi.spyOn(Date, 'now').mockReturnValue(time);
+    const doc ={ name: '평면도.dwg', saveName: '평면도.dwg', size: KB, session: { dirty: false } };
     const app = { docs: [doc], active: doc, activate() {}, close() {} };
     const recent = { list: async () => [{ id: 'a', name: '평면도.dwg', size: KB, time }], clear: async () => {}, remove: async () => {} };
     // 셸 전체를 만들지 않고 시작 화면·도면 탭 줄만 그린다(stuckfocus289·tabkeys259 꼴 — 리본 단추 상태 맞추기는 빈 함수). 언어 바꿈은 번역층이 root에 보내는 languagechange
