@@ -172,7 +172,8 @@ export const OP_LABELS: Record<CompareOp, string> = {
   all: '모두 선택',
 };
 
-const COLOR_NAMES: Record<string, number> = {
+// 열쇠는 입력 글(소문자) — constructor·__proto__가 Object.prototype 값을 색 번호로 물려받지 않게(458차)
+const COLOR_NAMES: Record<string, number> = Object.assign(Object.create(null), {
   red: 1,
   빨간색: 1,
   빨강: 1,
@@ -194,7 +195,7 @@ const COLOR_NAMES: Record<string, number> = {
   white: 7,
   흰색: 7,
   black: 7,
-};
+});
 
 /** 색 입력(ByLayer·ByBlock·색 번호·이름·R,G,B) */
 export function parseColor(s: string): CadColor | null {

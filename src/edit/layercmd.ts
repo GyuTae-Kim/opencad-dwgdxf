@@ -114,7 +114,8 @@ export function matchNameList(all: readonly string[], list: string): { names: st
 // ---------------------------------------------------------------------------
 
 const ACI_NAMES: Record<number, string> = { 1: '빨간색', 2: '노란색', 3: '초록색', 4: '하늘색', 5: '파란색', 6: '선홍색', 7: '흰색' };
-const NAME_TO_ACI: Record<string, number> = {
+// 열쇠는 입력·도면층 필터 식(파일)의 글 — constructor·toString이 Object.prototype 값을 색 번호로 물려받지 않게(458차)
+const NAME_TO_ACI: Record<string, number> = Object.assign(Object.create(null), {
   RED: 1, 빨간색: 1, 빨강: 1,
   YELLOW: 2, 노란색: 2, 노랑: 2,
   GREEN: 3, 초록색: 3, 초록: 3,
@@ -122,7 +123,7 @@ const NAME_TO_ACI: Record<string, number> = {
   BLUE: 5, 파란색: 5, 파랑: 5,
   MAGENTA: 6, 선홍색: 6,
   WHITE: 7, 흰색: 7,
-};
+});
 
 /** 색 이름 보기: `1 (빨간색)`, `30`, `255,128,0` */
 export function layerColorText(c: CadColor): string {

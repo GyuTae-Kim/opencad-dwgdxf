@@ -167,7 +167,8 @@ function need(app: App, ctx: CommandContext): CompareSession | null {
   return s;
 }
 
-const RELEASE: Record<string, string> = {
+// 열쇠는 파일의 $ACADVER 글 — Object.prototype 이름이 함수 글로 보이지 않게(458차)
+const RELEASE: Record<string, string> = Object.assign(Object.create(null), {
   AC1009: 'R12',
   AC1012: 'R13',
   AC1014: 'R14',
@@ -177,7 +178,7 @@ const RELEASE: Record<string, string> = {
   AC1024: '2010',
   AC1027: '2013',
   AC1032: '2018',
-};
+});
 
 function formatOf(doc: CadDocument): string {
   if (doc.format === 'new') return '새 도면';

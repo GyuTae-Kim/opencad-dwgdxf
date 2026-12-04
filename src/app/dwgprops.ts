@@ -60,7 +60,8 @@ export function durationText(days: unknown): string {
   return `${d ? `${d}일 ` : ''}${p(hh)}:${p(mm)}:${p(ss)}`;
 }
 
-const FORMAT_NAMES: Record<string, string> = {
+// 열쇠는 파일의 $ACADVER 글 — Object.prototype 이름이 함수 글로 보이지 않게(458차)
+const FORMAT_NAMES: Record<string, string> = Object.assign(Object.create(null), {
   AC1009: 'R12',
   AC1012: 'R13',
   AC1014: 'R14',
@@ -70,7 +71,7 @@ const FORMAT_NAMES: Record<string, string> = {
   AC1024: '2010',
   AC1027: '2013',
   AC1032: '2018',
-};
+});
 
 async function dwgPropsDialog(app: App, ctx: CommandContext): Promise<void> {
   const st = app.active!;

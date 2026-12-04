@@ -24,7 +24,8 @@ const INFO_BEGIN = 'ACAD_MTEXT_COLUMN_INFO_BEGIN';
 const INFO_END = 'ACAD_MTEXT_COLUMN_INFO_END';
 const DH_BEGIN = 'ACAD_MTEXT_DEFINED_HEIGHT_BEGIN';
 const DH_END = 'ACAD_MTEXT_DEFINED_HEIGHT_END';
-const BLOCKS: Record<string, string> = { [BEGIN]: END, [INFO_BEGIN]: INFO_END, [DH_BEGIN]: DH_END };
+// 열쇠는 파일의 확장자료 글(1000) — constructor·toString 같은 이름이 Object.prototype 값을 물려받지 않게(458차 — 전에는 그 뒤 ACAD 자료를 모두 버림)
+const BLOCKS: Record<string, string> = Object.assign(Object.create(null), { [BEGIN]: END, [INFO_BEGIN]: INFO_END, [DH_BEGIN]: DH_END });
 
 /** 첫 단·다른 단의 ACAD 확장 자료에 든 여러 단 자료 */
 export interface ColumnXData {
