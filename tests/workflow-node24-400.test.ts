@@ -56,6 +56,9 @@ const JOB_TIMEOUT: Record<string, number> = {
   'mobile-validation.yml test': 15,
   'mobile-validation.yml validate-mobile': 25,
   'mobile-validation.yml browser-check': 20,
+  // 448차: 실패한 시험 조각 가르기(tests/triage448) — 알리기만 하는 작업이라 「최소 10분」보다 짧게(NC 326차와 같은 5분). 가장 나쁜 꼴(목록 읽기 셋 +
+  // 쉼 15초 둘 + 작업 준비) 약 50초 × 3보다 넉넉하다
+  'mobile-validation.yml triage': 5,
   'seo-check.yml validate': 10,
 };
 
@@ -243,7 +246,10 @@ describe('main 배포 실패 경고(421차)', () => {
     const testStart = lines.findIndex((l) => /^ {2}test:\s*$/.test(l));
     const testEnd = lines.findIndex((l, i) => i > testStart && /^ {2}[\w-]+:\s*$/.test(l));
     const inJob = (i: number, s: number, e: number) => s >= 0 && i > s && (e < 0 || i < e);
-    const others = lines.filter((l, i) => /^ {6}actions:\s*read\s*$/.test(l) && !inJob(i, jobStart, jobEnd) && !inJob(i, testStart, testEnd));
+    // 448차: 실패한 시험 조각 가르기(triage)도 이 실행의 작업 목록을 읽는다(actions: read 하나 — tests/triage448이 견줌)
+    const triageStart = lines.findIndex((l) => /^ {2}triage:\s*$/.test(l));
+    const triageEnd = lines.findIndex((l, i) => i > triageStart && /^ {2}[\w-]+:\s*$/.test(l));
+    const others = lines.filter((l, i) => /^ {6}actions:\s*read\s*$/.test(l) && !inJob(i, jobStart, jobEnd) && !inJob(i, testStart, testEnd) && !inJob(i, triageStart, triageEnd));
     if (others.length) fails.push(`다른 작업에도 actions: read ${others.length}`);
     if (!step.some((l) => /^ {8}continue-on-error: true\s*$/.test(l))) fails.push('continue-on-error: true 없음');
     if (step.some((l) => /^ {8}if:/.test(l))) fails.push('if 조건이 붙음(늘 돌아야)');
