@@ -319,6 +319,7 @@ const ENV_TESTS: Readonly<Record<string, string>> = {
   'tests/lisp/funcs.test.ts': 'vl-file-systime 견줄 값도 같은 지역 시각',
   'tests/app/location442.test.ts': 'Node 23·24 낱말 표 글뿐(Intl 새 API 이름 — 이 표에 그 이름을 쓰지 않는다: location442가 tests도 훑음)',
   'tests/app/timejump378.test.ts': 'setSystemTime 상대 이동',
+  'tests/app/clock466.test.ts': 'setSystemTime 상대 이동(UTC 기점 — 벽시계만 뛰게, 견주는 값도 같은 가짜 시계)',
   'tests/app/storagefail400.test.ts': 'setSystemTime 절대 시각(UTC Z)',
   'tests/table2/field.test.ts': '지역 성분으로 지은 날짜의 해',
   'tests/sort456.test.ts': 'src의 localeCompare 자리 표(소스 글 낱말 — 부르지 않음), nameOrder는 화면 언어를 정해 부름(환경 지역을 읽지 않음 — 두 환경 같음)',

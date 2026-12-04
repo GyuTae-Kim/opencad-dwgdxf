@@ -99,7 +99,7 @@ const CLOCKS: Readonly<Record<string, readonly [Kind, string]>> = {
   'tests/app/motion430.test.ts': ['fake', '가짜 시계(Date·performance) 안의 그리기 틀 시각'],
   'tests/app/timejump378.test.ts': ['fake', '가짜 시계 안의 시계 뜀(벽시계 앞뒤·단조 시계)'],
   'tests/ui/liveregion399.test.ts': ['fake', '가짜 Date·performance 안의 기록 묶음 시각(마감만 진짜 단조 시계)'],
-  'tests/app/storagefail400.test.ts': ['fake', '가짜 Date(상대 이동)·조건 기다림 마감·씨앗(하루 전)'],
+  'tests/app/storagefail400.test.ts': ['fake', '가짜 Date·performance(함께 옮김 — 466차)·조건 기다림 마감(가짜 전에 잡은 진짜 단조 시계)·씨앗(하루 전)'],
   'tests/app/multitab380.test.ts': ['seed', SEED],
   'tests/app/undo425.test.ts': ['seed', SEED],
   'tests/direct/stuckfocus289.test.ts': ['seed', SEED],

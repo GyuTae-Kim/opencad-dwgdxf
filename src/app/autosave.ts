@@ -141,8 +141,13 @@ function setSaveTime(v: number): void {
 }
 
 const idOf = (st: DocState) => `${SESSION}-${st.docId}`;
-/** 문서별 마지막 자동 저장(편집 세대, 시각) */
+/** 문서별 마지막 자동 저장(편집 세대, 단조 시계 때) */
 const last = new WeakMap<DocState, { gen: number; at: number }>();
+/**
+ * 자동 저장 간격을 재는 시계 — 단조 시계(466차: 전에는 벽시계라 사용자가 시계를 돌리거나 NTP가 맞추면 앞뒤로 뛰어, 때가 아닌데 다음 30초 차례에
+ * 곧바로 저장했다). 잠든 동안 멈추는 브라우저도 숨김(onHide)에 곧바로 남기므로 잃지 않는다. performance가 없는 환경만 벽시계
+ */
+const mono = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 let busy = false;
 /** 숨김·30초 시계 자동 저장이 남기지 못했음을 알렸다(400차 — 바뀐 도면이 모두 남으면 풂) */
 let warned = false;
@@ -161,11 +166,11 @@ async function autosaveTick(app: App, force = false, auto = false): Promise<numb
       if (prev && prev.gen === st.gen) continue;
       // 처음 바뀐 도면은 그때부터 SAVETIME 뒤에(AutoCAD와 같다)
       if (!prev && !force) {
-        last.set(st, { gen: -1, at: Date.now() });
+        last.set(st, { gen: -1, at: mono() });
         continue;
       }
-      // 시계를 뒤로 돌려 차이가 음수면 오래된 것으로 본다(378차 — 전에는 시계가 따라잡을 때까지 몇 시간~며칠 자동 저장이 멈췄다). 앞으로 돌리면 다음 차례에 한 번(해 없음)
-      const age = prev ? Date.now() - prev.at : Infinity;
+      // 단조 시계라 시계를 돌려도 차이가 그대로다(466차). 음수(performance 없는 벽시계 대체 길에서 시계를 뒤로 돌림)는 오래된 것으로 본다(378차)
+      const age = prev ? mono() - prev.at : Infinity;
       const due = force || age < 0 || age >= minutes * 60_000;
       if (!due) continue;
       const t = sameFormat(st) ?? { format: 'dxf' as const, version: 'AC1032', binary: false };
@@ -176,12 +181,12 @@ async function autosaveTick(app: App, force = false, auto = false): Promise<numb
         if (!app.docs.includes(st)) continue;
         const ok = await putRecovery({ id: idOf(st), name: st.saveName, format: t.format, version: t.version, savedAt: Date.now(), size: res.data.byteLength, data: res.data });
         // 남기지 못했으면(저장소가 가득 참·막힘 — 369차) 그 세대는 자동 저장본이 없다: 아래 catch처럼 다음 차례에 다시(알림 없이)
-        last.set(st, { gen: ok ? gen : -1, at: Date.now() });
+        last.set(st, { gen: ok ? gen : -1, at: mono() });
         if (ok) n++;
         else lost++;
       } catch {
         // 자동 저장이 실패해도 작업은 계속한다(다음 차례에 다시)
-        last.set(st, { gen: -1, at: Date.now() });
+        last.set(st, { gen: -1, at: mono() });
       }
     }
   } finally {

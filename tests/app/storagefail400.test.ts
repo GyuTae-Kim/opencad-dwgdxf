@@ -192,11 +192,13 @@ const idb = {
   },
 };
 
-/** IndexedDB 일(열기·거래)이 매크로 작업 세 번 잇달아 없을 때까지 — 마감 3초(진짜 시계 performance.now; 이 파일은 Date만 가짜로 둔다) */
+/** 진짜 단조 시계 — 가짜 시계를 걸기 전에 잡아 둔다(나·다·라는 자동 저장 간격을 옮기려고 Date·performance를 함께 가짜로 둔다 — 466차) */
+const realNow = performance.now.bind(performance);
+/** IndexedDB 일(열기·거래)이 매크로 작업 세 번 잇달아 없을 때까지 — 마감 3초(진짜 시계 realNow) */
 async function idle(): Promise<void> {
-  const end = performance.now() + 3000;
+  const end = realNow() + 3000;
   let calm = 0;
-  while (calm < 3 && performance.now() < end) {
+  while (calm < 3 && realNow() < end) {
     await new Promise((r) => setTimeout(r, 0));
     calm = opening === 0 && inTx === 0 ? calm + 1 : 0;
   }
@@ -436,9 +438,10 @@ describe('400차 저장 실패 견딤', () => {
     const fails: string[] = [];
     unhandled.length = 0;
     if (!tick30) fails.push('시험 전제: 자동 저장 30초 시계를 잡지 못함');
-    vi.useFakeTimers({ toFake: ['Date'] });
+    // 자동 저장 간격은 단조 시계다(466차) — 벽시계와 단조 시계를 함께 옮긴다(Date만 옮기면 때가 지나지 않는다; 가짜로 두지 않은 시계 차례는 시험이 부른다)
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
     vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
-    const later = (min: number) => vi.setSystemTime(Date.now() + min * 60_000);
+    const later = (min: number) => vi.advanceTimersByTime(min * 60_000);
     const st = await app.openFile('storagefail-auto.dxf', sampleBytes(), 'local');
     await idle();
     if (!st) fails.push('시험 전제: 도면을 열지 못함');
