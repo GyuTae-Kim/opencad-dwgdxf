@@ -67,11 +67,27 @@ export const edgeUnmark = (s: string): string => s.replace(/^(\s*)\u2068+/, '$1'
 export const rawMark = (s: string): string => (/[A-Za-z]/.test(s) && !/[가-힣]/.test(s) ? s.replace(/[^\n]+/g, (l) => `\u2066${l}\u2069`) : s);
 /** rawMark 표시 자리(split — 홀수 자리가 날 글) */
 export const RAW_MARK = /\u2066([^\u2066\u2069]*)\u2069/;
-/** 예외 값의 글(날 글이면 rawMark로 감쌈) — 「…하지 못했습니다: {0}」 틀에 끼운다 */
-export const errText = (e: unknown): string => rawMark(e instanceof Error ? e.message : String(e));
+/**
+ * 내부 꼴(467차 — 오류 글 감사 ②): 빈 글·「undefined」·「null」·「[object Object]」·이름만 남은 「TypeError」(「Error: undefined」 꼴 포함).
+ * 값이 없는 예외(undefined·null·{}·글 없는 Error·DOMException)를 글로 바꾼 꼴이라 화면에 내지 않는다
+ */
+export const isInnerText = (s: string): boolean => /^(?:[A-Za-z]*(?:Error|Exception):?)?\s*(?:undefined|null|\[object [^\]]*\])?$/.test(s.trim());
+/** 예외 값의 글: 글은 그대로, message 글을 가진 값(Error·워커 오류 사건 ErrorEvent·워커가 보낸 { message })은 그 글, 그 밖(undefined·null·{}·수)은 빈 글 */
+const valueText = (v: unknown): string => (typeof v === 'string' ? v : typeof (v as { message?: unknown } | null)?.message === 'string' ? (v as { message: string }).message : '');
+/**
+ * 내부 꼴 자리 글(467차): 틀 「…: {0}」 자리를 비우지 않는 글자 없는 표시 — 화면 언어마다 같다(번역층은 틀이 잡은 값을 옮기지 않아 한국어 글을 넣으면
+ * 다른 언어 화면에서 섞인다 — 새 원문 0)
+ */
+const NONE = '—';
+/** 내부 꼴이면 「—」, 아니면 날 글 표시(rawMark) */
+const shownText = (t: string): string => (isInnerText(t) ? NONE : rawMark(t));
+/** 예외 값의 글(날 글이면 rawMark로 감쌈, 내부 꼴이면 「—」 — 467차) — 「…하지 못했습니다: {0}」 틀에 끼운다 */
+export const errText = (e: unknown): string => shownText(valueText(e instanceof Error ? e.message : e));
 /** 예외 값만 찍는 줄: 날 글이면 이미 있는 원문 「오류: {0}」로 감싼다(날 글만 홀로 보이지 않게 — 새 원문 0), 한국어 앱 오류 글은 그대로 */
 export const errLine = (e: unknown): string => {
   const t = errText(e);
+  // 내부 꼴 자리 글(467차)도 「—」만 홀로 보이지 않게 같은 원문으로
+  if (t === NONE) return `오류: ${t}`;
   return t.includes('\u2066') ? `오류: ${t}` : t;
 };
 
