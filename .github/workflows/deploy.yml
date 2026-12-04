@@ -67,15 +67,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHARDS: ${{ strategy.job-total }}
+          # 465차: 커밋 글은 env로만(run 글에 식으로 넣지 않는다 — 셸 주입 막기)
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           r="repos/$GITHUB_REPOSITORY"
           # 432차: 병합 바로 뒤에는 이 커밋의 PR 연결을 API가 아직 돌려주지 않을 때가 있다(47159608164 test (7/7) — 병합 3.8초 뒤 빈 답,
           # 0.2~2초 늦게 물은 다른 여섯은 찾음 → 그 조각만 시험을 다 돌려 올리기가 18초 늦음). 못 찾으면 3초 뒤 두 번까지 다시 묻는다(찾으면 곧 그침 — 판정 조건 그대로)
+          # 465차(NC 343·STEP 347 꼴): 첫 빈 답 뒤에는 쉬지 않고 커밋 글 첫 줄 끝 (#N)(스쿼시 병합 제목)의 PR을 한 번 묻는다 — PR은 병합과 함께 병합 커밋을 안다
+          # (0bafde84 조각 7/7 — 다시 묻기 전 실행). 숫자만 뽑고, 병합됨·기준 main·병합 커밋 = 이 커밋일 때만 그 머리로 아래 같은 판정(트리·조각)을 잇는다.
+          # 못 찾거나 읽지 못하면 지금처럼 다시 묻고, 그래도 없으면 시험을 다 돈다
+          n=$(printf '%s\n' "$HEAD_MESSAGE" | sed -n '1s/.*(#\([0-9][0-9]*\))$/\1/p')
           head=''
           for pause in 0 3 3; do
             if [ "$pause" != 0 ]; then sleep "$pause"; fi
             head=$(gh api "$r/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.sha // ""') || head=''
             if [ -n "$head" ]; then break; fi
+            if [ -n "$n" ]; then
+              pr=$(gh api "$r/pulls/$n" --jq '[(.merged_at != null), .base.ref, .merge_commit_sha, .head.sha] | map(tostring) | join(" ")') || pr=''
+              n=''
+              case "$pr" in "true main $GITHUB_SHA "*) head=${pr##* } ;; esac
+              if [ -n "$head" ]; then break; fi
+            fi
           done
           why=''
           if [ -z "$head" ]; then

@@ -308,8 +308,9 @@ export class TextEditor {
     for (const f of this.cleanups.splice(0)) f();
     this.wrap.remove();
     this.bar.remove();
-    const input = (this.app?.cmd as unknown as { input?: { focus?: () => void } } | undefined)?.input;
-    input?.focus?.();
+    // 명령행으로(AutoCAD 꼴 — 앞 차수 판단 그대로), 화면은 옮기지 않는다(465차 — 메뉴·대화 상자가 돌려주는 초점과 같은 꼴)
+    const input = (this.app?.cmd as unknown as { input?: { focus?: (o?: FocusOptions) => void } } | undefined)?.input;
+    input?.focus?.({ preventScroll: true });
   }
 
   /** 지금 내용(편집기는 닫지 않는다) */
@@ -777,7 +778,8 @@ export class TextEditor {
     this.pushUndo();
     Object.assign(this.props, patch);
     this.render();
-    this.box.focus();
+    // 줄 간격 상자를 닫은 뒤에도 여기로 온다 — 돌려주는 초점은 화면을 옮기지 않는다(465차)
+    this.box.focus({ preventScroll: true });
     setSel(this.box, this.doc, this.lastSel.a, this.lastSel.b);
     this.refreshBar();
     this.place();
@@ -1051,7 +1053,7 @@ export class TextEditor {
       { ok: '확인' },
     );
     this.suspended = false;
-    if (!v || this.closed) return this.box.focus();
+    if (!v || this.closed) return this.box.focus({ preventScroll: true });
     this.lastSel = { a: at, b: at + 1 };
     this.edit((a) => {
       M.deleteRange(this.doc, a, a + 1);
@@ -1115,7 +1117,7 @@ export class TextEditor {
       ).then((r) => {
         this.suspended = false;
         if (r && !this.closed) this.setProps({ lineSpacingStyle: Number(r.style) === 2 ? 2 : 1, lineSpacingFactor: Number(r.f) });
-        else this.box.focus();
+        else this.box.focus({ preventScroll: true });
       });
       return;
     }
@@ -1169,7 +1171,7 @@ export class TextEditor {
         { ok: '확인', validate: (x) => (Number(x.width) > 0 && Number(x.height) > 0 && Number(x.gutter) >= 0 && Number.isInteger(Number(x.count)) && Number(x.count) >= 1 ? null : '값이 올바르지 않습니다.') },
       ).then((r) => {
         this.suspended = false;
-        if (!r || this.closed) return this.box.focus();
+        if (!r || this.closed) return this.box.focus({ preventScroll: true });
         const type = Number(r.type);
         if (!type) return this.setProps({ columns: undefined });
         const cw = Number(r.width);
@@ -1212,7 +1214,7 @@ export class TextEditor {
       this.suspended = false;
     }
     if (this.closed) return;
-    this.box.focus();
+    this.box.focus({ preventScroll: true });
     this.lastSel = sel;
     if (!code) return setSel(this.box, this.doc, sel.a, sel.b);
     if (this.init.mode === 'text' || this.init.fields) this.insertItem((f) => ({ k: 'field', code: code!, f }));
@@ -1235,7 +1237,7 @@ export class TextEditor {
       this.suspended = false;
     }
     if (this.closed) return;
-    this.box.focus();
+    this.box.focus({ preventScroll: true });
     if (!code) return;
     this.lastSel = { a: at, b: at + 1 };
     this.insertItem((f) => ({ k: 'field', code: code!, f: it.f ?? f }));
@@ -1477,7 +1479,7 @@ export class TextEditor {
           void pickColor({ aci: 7 }, { allowBy: true }).then((c) => {
             this.suspended = false;
             if (c && !this.closed) this.setColor(c);
-            else this.box.focus();
+            else this.box.focus({ preventScroll: true });
           });
         } else if (v) this.picked(color, () => this.setColor(COLORS.find((c) => c.value === v)!.c));
       });
@@ -1549,7 +1551,8 @@ export class TextEditor {
       );
       // 도구
       const more = this.btn('more', '…', '형식 더 보기(기울기 각도·자간·폭 비율)', () => {
-        bar.classList.toggle('te-show-more');
+        // 다시 눌러 접을 때 초점이 접히는 칸 안이면 이 단추로(465차 — 누름에 단추 초점을 주지 않는 사파리·맥 파이어폭스에서 숨은 칸에 남았다 본문으로 빠졌다)
+        if (!bar.classList.toggle('te-show-more') && (document.activeElement as Element | null)?.closest('.te-more')) more.focus({ preventScroll: true });
         this.place();
       });
       bar.append(grp(this.btn('undo', '↶', `명령 취소 (${isMac ? '⌘' : 'Ctrl+'}Z)`, () => this.undo()), this.btn('redo', '↷', `명령 복구 (${isMac ? '⌘' : 'Ctrl+'}Y)`, () => this.redo()), more));
@@ -1568,6 +1571,8 @@ export class TextEditor {
         // 형식 더 보기의 칸(기울기 각도·자간·폭 비율)도 함께
         bar.classList.toggle('te-show-more', on);
         tools.setAttribute('aria-expanded', on ? 'true' : 'false');
+        // 접을 때 초점이 접히는 칸(형식 더 보기 칸 포함) 안이면 이 단추로(465차 — 형식 더 보기와 같은 꼴)
+        if (!on && (document.activeElement as Element | null)?.closest('.te-sec')) tools.focus({ preventScroll: true });
         this.place();
       });
       tools.setAttribute('aria-expanded', 'false');
