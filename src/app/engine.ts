@@ -79,6 +79,8 @@ export class EngineClient {
         throw new EngineError('worker_load', LOAD_FAILED);
       }
       worker.onmessage = (ev: MessageEvent<FromWorker>) => {
+        // 끈(글 없는 오류로 버린) 워커의 늦은 메시지는 버린다(449차 — 늦은 문서의 닫기·id 0 worker 오류·편집 실패가 새 워커의 도면과 요청에 닿았다)
+        if (this.worker !== worker) return;
         this.answered = worker;
         this.onMessage(ev.data);
       };
@@ -117,6 +119,9 @@ export class EngineClient {
    * 워커는 살아 있어(열린 도면의 문서를 쥠) 그대로 둔다
    */
   private onWorkerError(worker: Worker, ev: Event): void {
+    // 이미 끈 워커의 늦은 오류 사건(onerror·onmessageerror — 둘이 함께 오면 둘째)은 버린다(449차 — NC 327차 꼴: 지금 워커가 없을 때도. 전에는 그 사이
+    // 새 워커로 여는 도면의 요청까지 모두 실패로 끝내 그 도면 위에 오류 알림이 떴다)
+    if (this.worker !== worker) return;
     const unreadable = ev.type === 'messageerror';
     const silent = !unreadable && (!(typeof ErrorEvent !== 'undefined' && ev instanceof ErrorEvent) || !ev.message);
     // 글 없는 오류: 한 번도 응답하지 않은 워커면 스크립트를 받지 못한 것, 응답한 적이 있으면 돌던 워커가 멈춘 것(메모리 부족 등 — 381차: 전에는 이것도

@@ -318,6 +318,8 @@ async function runPdfattach(app: App, ctx: CommandContext): Promise<void> {
     app.ui.setBusy(null);
   }
   try {
+    // PDF 해석기 조각을 받고 PDF를 여는 사이 Esc·다른 명령으로 그만두었으면 부착 상자를 늦게 띄우지 않는다(449차)
+    if (ctx.signal?.aborted) return;
     await placePdf(app, ctx, file, opened.pdf);
   } finally {
     void opened.close();

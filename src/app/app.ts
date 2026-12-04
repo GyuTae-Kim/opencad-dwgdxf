@@ -1576,8 +1576,10 @@ export class App {
 
   /** 전체 보기(메뉴·단추). 장면 범위는 편집 뒤 다시 그리기 전까지 옛 값이라 다시 그리기를 먼저 끝낸다 */
   async zoomToExtents(): Promise<void> {
-    if (this.active) await this.edits.flush(this.active);
-    this.view.zoomExtents();
+    const st = this.active;
+    if (st) await this.edits.flush(st);
+    // 다시 그리기를 기다리는 사이 다른 도면 탭을 골랐으면 그 도면의 화면은 그대로(449차 — 앞 도면의 전체 보기가 고른 도면을 맞췄다)
+    if (this.active === st) this.view.zoomExtents();
   }
 
   activate(st: DocState | null): void {

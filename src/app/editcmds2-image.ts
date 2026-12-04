@@ -303,6 +303,8 @@ export function registerEditCmds2Image(app: App): void {
           ctx.print('이 PDF에는 도면층이 없습니다.');
           return;
         }
+        // PDF 해석기 조각을 받고 PDF를 여는 사이 Esc·다른 명령으로 그만두었으면 도면층 상자를 늦게 띄우지 않는다(449차)
+        if (ctx.signal?.aborted) return;
         const hidden = hiddenLayers.get(src.key) ?? new Set(layers.filter((l) => !l.visible).map((l) => l.id));
         const next = await pdfLayersDialog(`PDF 언더레이 도면층 — ${src.file}${src.page > 1 ? ` (${src.page}쪽)` : ''}`, layers, hidden);
         if (!next) return;

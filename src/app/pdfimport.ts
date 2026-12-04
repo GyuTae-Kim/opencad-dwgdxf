@@ -60,6 +60,8 @@ export function registerPdfImportCommands(app: App): void {
         ctx.print(failureLine(e, (m) => `PDF를 열지 못했습니다: ${m}`), 'err');
         return;
       }
+      // PDF 해석기 조각을 받고 쪽을 세는 사이 Esc·다른 명령으로 그만두었으면 상자를 늦게 띄우지 않는다(449차 — 그만둔 뒤 상자가 떠 초점을 가져갔다)
+      if (ctx.signal?.aborted) return;
       const metric = Number(doc.header.get('$MEASUREMENT') ?? 1) === 1;
       const v = await form('PDF 가져오기', [
         { key: 'page', label: `쪽(1~${pages})`, type: 'number', value: 1 },
