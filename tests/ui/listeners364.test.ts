@@ -24,8 +24,10 @@ import { settle } from '../polish/real-app';
 
 vi.mock('../../src/app/view', async (orig) => {
   const { FakeView } = await import('../polish/fakes');
-  // 여는 길(App.openFile)이 부르는 불러오는 동안의 미리보기만 더한다
+  // 여는 길(App.openFile)이 부르는 불러오는 동안의 미리보기만 더한다. 블록 팔레트는 그림 칸에 끌어 놓기 처리기를 달고 닫을 때 뗀다 —
+  // 떼기가 없으면 BLOCKSPALETTECLOSE가 던져 팔레트가 닫히지 않은 채 다음 바퀴로 갔다(454차 — CI 로그 console.error 다섯 묶음, tabkeys260 꼴)
   class OpenView extends FakeView {
+    override el = { title: '', addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
     setLoadPreview(): void {}
   }
   return { ...(await orig<object>()), CadView: OpenView };
@@ -333,6 +335,7 @@ describe('나) 진짜 시작 길에서 견본 도면을 열고 — 명령·상�
       await settle();
       void app.run('BLOCKSPALETTECLOSE');
       await settle();
+      expect(document.querySelector('.bp-panel'), `블록 팔레트 닫힘 ${n}`).toBeNull();
       void app.run('ADCENTER');
       await settle();
       void app.run('ADCENTER');

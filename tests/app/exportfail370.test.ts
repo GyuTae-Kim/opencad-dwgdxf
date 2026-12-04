@@ -252,8 +252,15 @@ describe('가) 저장(SAVEAS·QSAVE) — 실패하면 까닭을 알리고 도면
   });
 
   it('대조: 내려받기 주소를 만들지 못하면(메모리) 명령 오류로 알리고 도면은 「저장됨」이 되지 않는다 — 다시 저장할 수 있다', async () => {
+    // 명령 오류는 App.run이 console.error로도 남긴다(설계) — 이 시험이 일부러 낸 메모리 실패 한 번을 받아 단언한다(454차: 받지 않아 CI 로그에 12줄)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     urlFails = true;
-    await saveAs(undefined);
+    try {
+      await saveAs(undefined);
+      expect(logged.mock.calls.map((c) => (c[0] instanceof Error ? `${c[0].name}: ${c[0].message}` : String(c[0])))).toEqual(['RangeError: Out of memory']);
+    } finally {
+      logged.mockRestore();
+    }
     // 381차: 메모리 실패(RangeError Out of memory)는 영어 원문 「오류: Out of memory」가 아니라 이미 있는 안내 글 한 줄(openerror.ts failureLine)
     expect(errs()).toContain('파일이 너무 크거나 기기 메모리가 모자랄 수 있습니다. 다른 탭을 닫고 다시 열거나 컴퓨터에서 여십시오.');
     expect(lines().some((l) => l.includes('형식으로 저장했습니다'))).toBe(false);
