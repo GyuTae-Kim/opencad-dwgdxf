@@ -941,6 +941,42 @@ function ribbonSpot(ribbon: HTMLElement, el: Element | null): [number, number] |
 /** 주소로 열기 막대에서 받기가 쓰는 앞 몫 — 다 받으면 여는 단계(App.openFile의 from)가 그 뒤를 잇는다(461차 ① — 전에는 받기 100% 뒤 3%부터 다시 채웠다) */
 const URL_SHARE = 0.3;
 
+/** 받은 도면 이름의 마지막 마디(`/`·`\` 뒤)에서 제어 글자를 걷는다(463차 — %2F·%0A를 풀거나 서버 이름에 든 「../」·줄바꿈이 문서 이름·제목에 남지 않게) */
+const tidyName = (s: string): string => s.replace(/\p{Cc}/gu, '').split(/[/\\]/).pop()!.trim();
+
+/** 주소 끝 마디를 푼 이름. 끊긴 퍼센트 꼴(%E0%A4%A)은 풀지 못한다 — 받은 도면을 버리지 않고 주소 글 그대로의 이름으로(371차) */
+function urlName(u: URL): string {
+  const raw = u.pathname.split('/').pop() ?? '';
+  try {
+    return tidyName(decodeURIComponent(raw));
+  } catch {
+    return tidyName(raw);
+  }
+}
+
+/**
+ * 서버가 준 이름(Content-Disposition — 463차): filename*=UTF-8''…(%풀기)가 filename보다 앞. 머리 값은 바이트가 latin1 글자로 오므로 날 UTF-8
+ * filename="한글.dwg"는 바이트로 되돌려 UTF-8로 다시 풀고, UTF-8이 아니면 받은 글 그대로. 다른 출처는 서버가 머리를 내보여야(Access-Control-Expose-Headers) 읽힌다
+ */
+function serverName(v: string | null | undefined): string {
+  if (!v) return '';
+  const star = /filename\*\s*=\s*utf-8''([^;\s]+)/i.exec(v);
+  if (star)
+    try {
+      const n = tidyName(decodeURIComponent(star[1]!));
+      if (n) return n;
+    } catch {
+      /* filename으로 */
+    }
+  const m = /(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;]*))/i.exec(v);
+  const raw = m ? (m[1]?.replace(/\\(.)/g, '$1') ?? m[2]!.trim()) : '';
+  try {
+    return tidyName(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
+  } catch {
+    return tidyName(raw);
+  }
+}
+
 export class Shell implements UiHooks {
   private readonly title: HTMLDivElement;
   private readonly ribbonTabs: HTMLDivElement;
@@ -2535,21 +2571,21 @@ export class Shell implements UiHooks {
       if (!ok(u)) throw 0;
       why = '';
       host = u.host;
-      const raw = u.pathname.split('/').pop() || 'drawing.dxf';
-      // 끊긴 퍼센트 꼴(%E0%A4%A)은 풀지 못한다 — 받은 도면을 「받지 못했습니다: URI malformed」로 버리지 않고 주소 그대로의 이름으로 연다(371차)
-      let name = raw;
-      try {
-        name = decodeURIComponent(raw);
-      } catch {
-        /* 주소 글 그대로 */
-      }
-      const label = `${ft(name)} 여는 중…`;
+      // 받기 전 진행 글은 주소 끝 이름 — 빈 경로 끝에 확장자를 지어내지 않는다(463차 — 「drawing.dxf」는 DWG 내용이면 확장자 참고가 거짓이었다)
+      const first = urlName(u);
+      let name = first || 'drawing';
+      let label = `${ft(name)} 여는 중…`;
       ui.setBusy(label, 0, cancel);
       const r = await fetch(u, { signal: stop.signal });
       // 리다이렉트로 http(평문) 다른 출처에 닿았으면 같은 정책으로 거른다(https 쪽은 브라우저가 이미 막는다 — http로 띄운 쪽)
       if (r.redirected && r.url && !ok(new URL(r.url))) why = 'https 주소만 열 수 있습니다.';
-      else if (!r.ok) why = `HTTP ${r.status}`;
+      // 200~203만 온 파일이다 — 206 부분 몸·204·205 빈 몸은 상태 그대로(463차 — 전에는 206 부분 몸을 다 받은 도면으로 열었다)
+      else if (!r.ok || r.status > 203) why = `HTTP ${r.status}`;
       if (why) throw 0;
+      // 이름: 서버가 준 이름 > 주소 끝·되돌린 뒤 최종 주소 끝 가운데 DWG·DXF 확장자가 있는 쪽(처음 주소 먼저) > 주소 끝 > 최종 주소 끝(463차 — 전에는 주소 끝만)
+      const last = r.redirected && r.url ? urlName(new URL(r.url)) : '';
+      name = serverName(r.headers?.get('content-disposition')) || [first, last].find((n) => /\.(dwg|dxf)$/i.test(n)) || first || last || 'drawing';
+      label = `${ft(name)} 여는 중…`;
       // 받은 몫만 몸 흐름에 끼워 세고 모으기는 브라우저에 맡긴다(리드 검토 — 조각을 모아 다시 잇던 것은 큰 도면에서 메모리를 두 벌 썼다; 전과 같은 한 벌 꼴).
       // 막대는 길이를 모르면 그대로, gzip으로 온 글 파일은 content-length가 압축 크기라 1에서 자른다. 크기로 거절하거나 자르지 않는다
       const total = Number(r.headers?.get('content-length')) || 0;
