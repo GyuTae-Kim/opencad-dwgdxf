@@ -46,6 +46,7 @@
   "tests/app/gestures426.test.ts": 685,
   "tests/app/idle422.test.ts": 873,
   "tests/app/ime377.test.ts": 860,
+  "tests/app/invisible451.test.ts": 15410,
   "tests/app/keyrepeat384.test.ts": 2039,
   "tests/app/lowmem381.test.ts": 970,
   "tests/app/motion418.test.ts": 700,

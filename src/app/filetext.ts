@@ -47,6 +47,19 @@ export const ft = (s: string): string => `\u2068${bidiEdges(s)}\u2069`;
 export const unmark = (s: string): string => s.replace(/[\u2066\u2068\u2069]/g, '');
 
 /**
+ * 확장자·형식 판정에 쓰는 이름(451차 — 보이지 않는 글자 감사 ㉡): 소프트 하이픈·ALM·몽골 모음 구분·폭 없는 빈칸·ZWNJ·ZWJ·LRM·RLM·방향 제어(LRE~RLO·LRI~PDI)·
+ * 단어 이음·보이지 않는 연산자·BOM을 빼고 끝 빈칸을 뗀다. 이름 끝에 U+200B·빈칸이 붙은 SHX 글꼴·펜 표·AutoLISP를 도면으로 엔진에 넘겨 열지 못했다(NC 329차 꼴).
+ * 판정에만 쓴다 — 문서 이름·최근 문서·저장 이름·보이는 글은 원문 그대로
+ */
+export const kindName = (name: string): string => name.replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').replace(/\s+$/, '');
+
+/**
+ * 화면에서 고른 이름을 붙여 넣은 글의 가장자리 가둠 글자를 뗀다(451차 — SKP 343차 꼴): 450차가 오른쪽 글자·방향 글자 이름을 화면에 가둬(기록 줄·알림 — isolateText의
+ * FSI…PDI, 파일 글만 담은 마디 — h() 짝 맞춤) 고른 이름을 붙여 넣은 도면층 찾기·명령행 이름이 이름 표와 맞지 않았다. 앞끝 FSI·뒤끝 PDI만 — 안쪽 방향 글자는 파일 글이라 그대로
+ */
+export const edgeUnmark = (s: string): string => s.replace(/^(\s*)\u2068+/, '$1').replace(/\u2069+(\s*)$/, '$1');
+
+/**
  * 날 오류 글 표시(447차 — WCAG 3.1.2 부분 언어): 브라우저·엔진이 던진 영어 예외 글(「Failed to fetch」·「Maximum call stack size exceeded」)을
  * 앱 글에 이어 붙일 때 줄마다 U+2066·U+2069로 감싼다(한글이 없고 라틴 글자가 있을 때만 — 앱이 던진 한국어 오류 글은 그대로). 화면은 그 자리를
  * lang="en" 마디로 나누고(ui/dom.ts showText), 번역층은 도면 글처럼 옮기지 않는다(fileguard.ts). 글은 지우지 않는다(진단에 필요 — AutoCAD 명령행 꼴)

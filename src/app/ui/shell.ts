@@ -29,7 +29,7 @@ import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../them
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
 import { foldCount, layoutClasses, revealX, ribbonOverlay, statusHidden, watchViewport, wheelToHorizontal } from './layout';
-import { ft } from '../filetext';
+import { ft, kindName, unmark } from '../filetext';
 import { uiText } from '../i18n-text';
 
 interface Btn {
@@ -1162,23 +1162,26 @@ export class Shell implements UiHooks {
   async openFiles(files: File[]): Promise<void> {
     // 함께 놓은(고른) SHX 글꼴·펜 표(CTB·STB)는 도면으로 열지 않고 SHXFONTS·플롯 「플롯 스타일 불러오기」와 같게 등록하고 같은 글로 알린다(401차 — 전에는
     // 엔진에 넘겨 「DXF나 DWG 파일이 아닙니다」·「확장자만 바꾼 파일은…」로 끝났다). 글꼴은 함께 놓은 도면보다 먼저(그 도면이 원래 글꼴로 그려지게)
-    const shx = files.filter((f) => /\.shx$/i.test(f.name));
+    // 451차: 갈래는 판정 이름(filetext.ts kindName)으로 — 이름 끝에 U+200B·빈칸이 붙은 글꼴·펜 표·스크립트·AutoLISP를 도면으로 엔진에 넘겨 열지 못했다(넘기는 이름은 원문 그대로)
+    const kind = (f: File): string => kindName(f.name);
+    const shx = files.filter((f) => /\.shx$/i.test(kind(f)));
     if (shx.length) {
       const n = await addShxFonts(this.app, await readShx(shx), true);
       this.app.cmd.print(n ? `SHX 글꼴 ${n}개를 불러왔습니다. 도면을 다시 그립니다.` : 'SHX 글꼴로 읽을 수 있는 파일이 없습니다.', n ? undefined : 'err');
       if (n) toast(`SHX 글꼴 ${n}개를 불러왔습니다.`, 'info', 3000);
     }
-    const pens = files.filter((f) => /\.(ctb|stb)$/i.test(f.name));
+    const pens = files.filter((f) => /\.(ctb|stb)$/i.test(kind(f)));
     if (pens.length) {
       const got = await addCtbFiles(pens);
       if (got.length) this.app.cmd.print(`플롯 스타일 표 ${got.map((t) => ft(t.name)).join(', ')}을(를) 불러왔습니다.`);
       else this.app.cmd.print('플롯 스타일 표 파일을 읽지 못했습니다.', 'err');
     }
     for (const f of files) {
-      if (/\.(shx|ctb|stb)$/i.test(f.name)) continue;
+      const k = kind(f);
+      if (/\.(shx|ctb|stb)$/i.test(k)) continue;
       // 휴대폰 보기 모드는 보기만(250차): 스크립트·AutoLISP는 명령을 돌려 도면을 고칠 수 있어 돌리지 않고 알린다.
       // 끌어 놓기·파일 고르기·홈 화면 공유가 모두 이 길이다. 도면 파일(새 도면 탭)은 그대로 연다
-      if (this.app.viewOnly && /\.(scr|lsp|mnl)$/i.test(f.name)) {
+      if (this.app.viewOnly && /\.(scr|lsp|mnl)$/i.test(k)) {
         toast('휴대폰 보기 모드에서는 스크립트·AutoLISP 파일을 실행하지 않습니다. 편집 화면(제목 막대의 연필 단추)에서 여십시오.', 'warn');
         continue;
       }
@@ -1187,8 +1190,8 @@ export class Shell implements UiHooks {
       // 아무 글 없이 끝나고 함께 놓은 남은 파일도 열지 않았다
       // 스크립트는 명령을 고를 때(app.run)처럼 도는 명령·물음을 끝내고 시작하고(401차 — 전에는 점을 묻던 명령에 스크립트 첫 줄들이 그 입력으로 들어갔다),
       // 끝까지 돌거나 멈춘 뒤 다음 파일로 간다(ScriptRunner.finished — 함께 놓은 둘째 스크립트·도면이 끼어들지 않게). AutoLISP는 지금 명령이 끝난 뒤 시작한다(lisp.ts)
-      const script = /\.scr$/i.test(f.name);
-      if (script || /\.(lsp|mnl)$/i.test(f.name)) {
+      const script = /\.scr$/i.test(k);
+      if (script || /\.(lsp|mnl)$/i.test(k)) {
         if (script && (this.app.pendingInput || this.app.busyCommand)) this.app.cancel();
         try {
           await (script ? runScriptFile(this.app, f) : loadLispFile(this.app, f));
@@ -2437,7 +2440,9 @@ export class Shell implements UiHooks {
         await this.refreshRecent();
         const now = document.activeElement;
         if (now && now !== document.body && now.isConnected) return;
-        [...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => b.firstElementChild?.textContent === gone[0]!.name)?.focus();
+        // 이름 마디 글은 짝 맞춤 글자가 붙을 수 있어(450차 ui/dom.ts h() — 짝 없는 PDI·닫지 않은 가둠이 든 이름) 표시를 뺀 글로 견준다(451차 — 전에는 그 이름의 줄을 찾지 못해 초점이 문서로)
+        const want = unmark(gone[0]!.name);
+        [...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => unmark(b.firstElementChild?.textContent ?? '') === want)?.focus();
       }),
     );
   }
