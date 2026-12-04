@@ -56,7 +56,7 @@ jobs:
           cache: npm
       - name: Runner CPU
         run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npx vitest run --shard=${{ matrix.shard }}/7
       # 443차(실패 진단 요약 감사 — NC 321차 꼴): 작업 시간 제한(위 15분)이나 새 커밋의 그룹 취소로 끊긴 조각은 결론이 cancelled라 작업 요약에 러너 CPU 줄뿐이었다
       # (GitHub 주석은 갈래만 — 걸린 초·끊긴 단계는 날 로그). 끊긴 실행에서만(if: cancelled() — 성공·실패 실행은 건너뜀, 0초·0줄) 이 실행의 작업 목록을 한 번 받아
@@ -117,7 +117,7 @@ jobs:
       # 394차: 조각과 같이 러너 CPU 한 줄(휴대폰 검사 시간 흔들림 재기)
       - name: Runner CPU
         run: echo "runner nproc=$(nproc) $(lscpu | grep 'Model name' | tr -s ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       # 휴대폰 로딩 비교에 쓰는 lighthouse(npm)는 빌드·기준 빌드와 함께 뒤에서 설치한다(CI 20차: playwright-cli는 browser-check 작업이 받는다; 글꼴은 395차부터 위 단계)
       # (CI 1차 — 전에는 기준 빌드가 끝난 뒤 차례로 설치해 약 15~25초를 더 기다렸다). 비교 바로 앞 단계에서 끝을 기다리고 실패면 멈춘다
       - name: Start installing mobile audit tools in the background
@@ -190,13 +190,13 @@ jobs:
           same_deps=0
           if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- package.json package-lock.json; then same_deps=1; fi
           git checkout --detach "$BASE_SHA"
-          if [ "$same_deps" = 0 ]; then npm ci; fi
+          if [ "$same_deps" = 0 ]; then npm ci --no-audit --no-fund; fi
           # CI 15차: 기준 커밋은 main에서 이미 tsc·두 검사를 거친 판이고 견주기에는 dist만 쓴다 — vite build만(두 검사는 dist를 읽기만 해 npm run build와 같은 dist)
           npx vite build
           mv dist .runtime/performance/baseline
           git checkout --detach "$GITHUB_SHA"
           # 기준 커밋의 node_modules를 이 커밋의 것으로 되돌린다(성능 명령은 공용 사이트 도구 opencad-site-kit에 있다)
-          if [ "$same_deps" = 0 ]; then npm ci; fi
+          if [ "$same_deps" = 0 ]; then npm ci --no-audit --no-fund; fi
       - name: Wait for mobile audit tools (Korean glyphs, lighthouse)
         id: audit-tools
         # 396차(공용 규칙 20번): #451은 캐시 없는 첫 실행이 apt 길로 326초(미러가 아주 느린 날) 걸려 5분에 끊겼다 — 러너 이미지 판이 바뀐 첫 실행도 같은 길이라 10분
@@ -358,7 +358,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - name: Start installing browser check tools in the background
         run: |
           mkdir -p "$RUNNER_TEMP/bg"

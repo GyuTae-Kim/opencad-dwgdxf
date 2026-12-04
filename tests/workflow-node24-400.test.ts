@@ -578,7 +578,8 @@ describe('browser-check Chrome 데우기(424차)', () => {
     const bc = jobOf('browser-check');
     const steps = stepsOf(bc);
     const at = steps.findIndex((s) => /^ {6}- name: Start warming Chrome in the background\s*$/m.test(s));
-    const ci = steps.findIndex((s) => /^ {6}- run: npm ci\s*$/m.test(s));
+    // 449차: npm ci는 감사·후원을 끈 꼴(tests/npmci449)
+    const ci = steps.findIndex((s) => /^ {6}- run: npm ci --no-audit --no-fund\s*$/m.test(s));
     const build = steps.findIndex((s) => /^ {6}- run: npx vite build\s*$/m.test(s));
     if (at < 0) fails.push('browser-check에 「Start warming Chrome in the background」 단계 없음');
     else {
@@ -644,7 +645,7 @@ describe('앱 번들 꾸러미 취약점 알림(426차)', () => {
   it('browser-check에 늘 도는 알림 단계(continue-on-error·if 없음)가 npm ci 뒤·빌드 앞에 있고 앱 번들만 높음 이상으로 본다 — lock을 바꾸는 audit fix·update는 워크플로에 없다', () => {
     const fails: string[] = [];
     if (at < 0) fails.push('browser-check에 「Note known vulnerabilities in app dependencies」 단계 없음');
-    const ci = job.findIndex((l) => /^ {6}- run: npm ci\s*$/.test(l));
+    const ci = job.findIndex((l) => /^ {6}- run: npm ci --no-audit --no-fund\s*$/.test(l));
     const build = job.findIndex((l) => /^ {6}- run: npx vite build\s*$/.test(l));
     if (!(ci >= 0 && ci < at && at < build)) fails.push(`알림 단계 자리 ${at}(npm ci ${ci} 뒤·빌드 ${build} 앞이어야)`);
     if (!step.some((l) => /^ {8}continue-on-error: true\s*$/.test(l))) fails.push('continue-on-error: true 없음');
