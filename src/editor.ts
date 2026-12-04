@@ -71,7 +71,8 @@ import { registerLispCommands } from './app/lisp';
 import { registerManageCommands } from './app/manage';
 import { handleLaunchQuery, installPwa } from './app/pwa-app';
 import { Shell } from './app/ui/shell';
-import { dialog, h, inAppWindow, toast } from './app/ui/dom';
+import { dialog, h, inAppWindow, showText, toast } from './app/ui/dom';
+import { errText } from './app/filetext';
 import { openErrorInfo } from './app/openerror';
 import { takeInterruptedOpens } from './app/openmarker';
 import { installViewLinks } from './app/viewlink-app';
@@ -90,7 +91,8 @@ export function startEditor(root: HTMLElement): EditorActions {
         'div',
         { style: 'padding:40px;max-width:640px;margin:auto;line-height:1.7' },
         h('h2', {}, '이 브라우저에서는 OpenCAD를 실행할 수 없습니다'),
-        h('p', {}, e instanceof Error ? e.message : String(e)),
+        // 뜻밖의 영어 예외 글은 lang="en" 마디로(447차 — WCAG 3.1.2; 예상한 실패 글은 한국어 원문 그대로)
+        showText(h('p'), errText(e)),
         h('p', {}, '최신 Chrome, Edge, Firefox, Safari에서 열어 주십시오. 하드웨어 가속(WebGL2)이 꺼져 있으면 켜 주십시오.'),
         h('a', { href: 'https://gyutae-kim.github.io/' }, '김규태 포트폴리오로 돌아가기'),
         ' · ',

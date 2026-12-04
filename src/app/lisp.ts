@@ -17,7 +17,7 @@ import { type HostState, makeHost, supply } from './lisp-host';
 import { pickFiles } from './drawingfiles';
 import { sessionFile } from './sessionfiles';
 import { fileNameMode, linkLisp } from './script';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 /** 입력 고리 이름(App.inputFilters) */
 const HOOK = 'autolisp';
@@ -140,7 +140,7 @@ class LispSession implements HostState {
       const r = new LispReader(text, this.it.syms);
       for (let f = r.read(); f !== EOF; f = r.read()) forms.push(f);
     } catch (e) {
-      app.cmd.print(`; 오류: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      app.cmd.print(`; 오류: ${errText(e)}`, 'err');
       return;
     }
     void this.evaluate(forms, p);

@@ -18,6 +18,7 @@ import { unlockedOnly } from './layers';
 import { Ghost, commitResults } from './modify';
 import { arrayAssociativity, createAssocArray, setArrayAssociativity } from './assocarray';
 import { uiText } from './i18n-text';
+import { errText } from './filetext';
 import type { OverlayGeom, Pt } from './view';
 
 /** 이 모듈의 프롬프트에 쓰는 옵션 */
@@ -84,7 +85,7 @@ function evalNumber(ctx: CommandContext, text: string): number | null {
     if (typeof v === 'number' && Number.isFinite(v)) return v;
     ctx.print('식의 결과가 숫자가 아닙니다.', 'err');
   } catch (e) {
-    ctx.print(`잘못된 식입니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`잘못된 식입니다: ${errText(e)}`, 'err');
   }
   return null;
 }

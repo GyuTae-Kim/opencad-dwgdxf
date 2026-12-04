@@ -28,7 +28,7 @@ import { baseName, download } from './export';
 import { currentLayer, validLayerName } from './layers';
 import { type ListItem, PickList, TempLayerView, guardKeys, wideDialog } from './layertools-ui';
 import { layerSwatch } from './laywalk';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { LINEWEIGHTS } from './propedit';
 import { ask, form, h, showMenu } from './ui/dom';
 
@@ -339,7 +339,7 @@ export function registerLayTransCommands(app: App): void {
           download(new Blob([res.data as BlobPart], { type: 'application/acad' }), name);
           ctx.print(`도면층 매핑 ${mapping.size}개(변환 대상 ${byTarget.size}개)를 ${ft(name)}(으)로 저장했습니다.`);
         } catch (e) {
-          ctx.print(`매핑을 저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+          ctx.print(`매핑을 저장하지 못했습니다: ${errText(e)}`, 'err');
         } finally {
           if (docId >= 0) app.engine.closeDoc(docId);
         }

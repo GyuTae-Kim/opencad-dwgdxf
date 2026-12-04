@@ -4,6 +4,7 @@
  * 문구는 사전(site/locales)에 그대로 있는 문장이어야 다른 언어에서도 옮겨진다 — 그래서 이름·문제·할 일을 " — "와 줄바꿈으로 나눠 잇는다.
  */
 import { errorMessage, type CadErrorCode } from '../core/errors';
+import { errText, rawMark } from './filetext';
 
 export interface OpenErrorInfo {
   code: string;
@@ -69,7 +70,7 @@ export function isChunkFailure(e: unknown): boolean {
  * module」 대신 — 틀 「오류: {0}」 안에 넣으면 번역층이 잡은 값을 옮기지 않아 다른 언어에서 한국어가 남는다), 아니면 line(오류 글)
  */
 export function failureLine(e: unknown, line: (message: string) => string): string {
-  return isMemoryFailure(e) ? MEMORY_TEXT : isChunkFailure(e) ? CHUNK_TEXT : line(e instanceof Error ? e.message : String(e));
+  return isMemoryFailure(e) ? MEMORY_TEXT : isChunkFailure(e) ? CHUNK_TEXT : line(errText(e));
 }
 
 /** 오류 코드와 엔진이 보낸 문구로 안내를 만든다 */
@@ -82,7 +83,8 @@ export function openErrorInfo(code: string, detail = ''): OpenErrorInfo {
   if (code === 'interrupted') return { code, message: '지난번에 이 도면을 여는 동안 페이지가 닫혔습니다.', hint: HINTS.interrupted! };
   // 메모리 할당 실패(아주 큰 파일)는 엔진 안에서 잡혀 일반 오류로 온다
   if (code === 'memory' || MEMORY.test(detail)) return { code: 'memory', message: '메모리가 모자라 도면을 열지 못했습니다.', hint: HINTS.memory! };
-  return { code: 'internal', message: detail ? `파일을 열지 못했습니다: ${detail}` : '파일을 열지 못했습니다.', hint: HINTS.internal! };
+  // 엔진이 보낸 날 글(영어 예외 글)은 rawMark로 — 화면에서 lang="en" 마디(447차 — WCAG 3.1.2)
+  return { code: 'internal', message: detail ? `파일을 열지 못했습니다: ${rawMark(detail)}` : '파일을 열지 못했습니다.', hint: HINTS.internal! };
 }
 
 /** 알림·명령행에 쓸 한 덩어리 글(이름 — 문제, 다음 줄에 할 일) */

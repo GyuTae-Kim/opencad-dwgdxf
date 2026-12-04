@@ -18,7 +18,7 @@ import { commandLineMode } from './script';
 import { form } from './ui/dom';
 import { askText } from './util2-ui';
 import { outputName, pickOneFile, readTextFile, registerOnce, saveText } from './blkcmds-io';
-import { ft } from './filetext';
+import { errLine, ft } from './filetext';
 
 const TXT_ACCEPT = '.txt,.TXT,.tsv,.TSV,.csv,.CSV';
 
@@ -277,7 +277,7 @@ export function registerBlkAttCommands(app: App): void {
         ctx.print(`블록 "${ft(name)}"을(를) 다시 정의했습니다(객체 ${r.entities}개). 참조 ${r.references}개의 속성을 새 정의에 맞췄습니다.`);
         if (r.locked) ctx.print(`잠긴 도면층의 참조 ${r.locked}개는 속성을 맞추지 않았습니다.`);
       } catch (e) {
-        ctx.print(e instanceof Error ? e.message : String(e), 'err');
+        ctx.print(errLine(e), 'err');
       }
     },
   });

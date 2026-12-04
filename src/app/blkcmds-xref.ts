@@ -19,7 +19,7 @@ import { sessionFile } from './sessionfiles';
 import { dialog, form, h } from './ui/dom';
 import { pickOneFile, registerOnce } from './blkcmds-io';
 import type { Pt } from './view';
-import { ft } from './filetext';
+import { errLine, errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { failureLine } from './openerror';
 
@@ -180,7 +180,7 @@ async function runXattach(app: App, ctx: CommandContext): Promise<void> {
     await finishXref(app);
     ctx.print(`외부 참조 "${ft(r.insert.block)}"을(를) ${overlay ? '중첩' : '부착'}했습니다(${ft(file.name)}).`);
   } catch (e) {
-    ctx.print(e instanceof Error ? e.message : String(e), 'err');
+    ctx.print(errLine(e), 'err');
   }
 }
 
@@ -579,7 +579,7 @@ async function runXopen(app: App, ctx: CommandContext): Promise<void> {
       app.onOpened?.(nst);
       ctx.print(`외부 참조 ${ft(def.name)}을(를) 새 탭에서 열었습니다(${ft(xf.name)}). 고쳐 저장한 뒤 외부 참조 창(XR)에서 다시 연결하면 반영됩니다.`);
     } catch (e) {
-      ctx.print(`외부 참조를 열지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      ctx.print(`외부 참조를 열지 못했습니다: ${errText(e)}`, 'err');
     } finally {
       app.ui.setBusy(null);
     }
@@ -668,7 +668,7 @@ async function runBlockToXref(app: App, ctx: CommandContext): Promise<void> {
     await finishXref(app);
     ctx.print(`블록 참조 ${r.count}개를 외부 참조 ${ft(name)}(${ft(file.name)})(으)로 바꿨습니다.${r.droppedAttribs ? ` 속성이 있던 참조 ${r.droppedAttribs}개는 속성이 없어졌습니다.` : ''}${r.purged ? ` 블록 정의 ${block}을(를) 소거했습니다.` : ''}`);
   } catch (e) {
-    ctx.print(e instanceof Error ? e.message : String(e), 'err');
+    ctx.print(errLine(e), 'err');
   }
 }
 

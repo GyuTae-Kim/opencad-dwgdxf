@@ -20,6 +20,7 @@ import type { App } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
 import { EngineError } from '../../src/app/engine';
 import { MEMORY_TEXT, failureLine, isMemoryFailure, openErrorInfo } from '../../src/app/openerror';
+import { rawMark } from '../../src/app/filetext';
 import { toast } from '../../src/app/ui/dom';
 import { MODEL_SPACE, tableKey } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
@@ -114,7 +115,8 @@ let app: App;
 let st: DocState;
 let print: MockInstance;
 // 도면 글 표시(ft — U+2068·U+2069)는 빼고 본다(날 글자를 쓰지 않는다 — 공용 규칙 15번)
-const ISO = new RegExp(`[${String.fromCharCode(0x2068)}${String.fromCharCode(0x2069)}]`, 'g');
+// 447차: 날 오류 글 표시(U+2066 — rawMark)도 뺀다(진짜 명령행은 그 자리를 lang 마디로 — 보이는 글에 표시 없음)
+const ISO = new RegExp(`[${String.fromCharCode(0x2066)}${String.fromCharCode(0x2068)}${String.fromCharCode(0x2069)}]`, 'g');
 const lines = () => print.mock.calls.map((c) => String(c[0]).replace(ISO, ''));
 const errs = () => print.mock.calls.filter((c) => c[1] === 'err').map((c) => String(c[0]).replace(ISO, ''));
 
@@ -228,7 +230,8 @@ describe('다) 열기 오류 갈래(openErrorInfo) — 메모리와 파일 탓�
     const info = openErrorInfo('internal', detail);
     expect(info.code).toBe(code);
     if (code === 'memory') expect(info).toMatchObject({ message: '메모리가 모자라 도면을 열지 못했습니다.', hint: MEMORY });
-    else expect(info.message).toBe(`파일을 열지 못했습니다: ${detail}`);
+    // 447차: 엔진의 날 글은 날 글 표시(rawMark)로 — 화면에서 lang="en" 마디
+    else expect(info.message).toBe(`파일을 열지 못했습니다: ${rawMark(detail)}`);
   });
 
   it('메모리 안내 글은 다섯 언어 사전에 통째로 있다(틀 안에 넣지 않아 번역층이 옮긴다)', () => {
@@ -241,8 +244,9 @@ describe('다) 열기 오류 갈래(openErrorInfo) — 메모리와 파일 탓�
     expect(failureLine(new RangeError('Array buffer allocation failed'), line)).toBe(MEMORY);
     expect(failureLine(new EngineError('memory', MEMORY), line)).toBe(MEMORY);
     expect(failureLine(new EngineError('worker', 'Uncaught RangeError: Array buffer allocation failed'), line)).toBe(MEMORY);
-    expect(failureLine(new RangeError('Invalid array length'), line)).toBe('오류: Invalid array length');
-    expect(failureLine('boom', line)).toBe('오류: boom');
+    // 447차: 부른 쪽 글에 끼우는 날 글은 날 글 표시(rawMark)로
+    expect(failureLine(new RangeError('Invalid array length'), line)).toBe(`오류: ${rawMark('Invalid array length')}`);
+    expect(failureLine('boom', line)).toBe(`오류: ${rawMark('boom')}`);
     expect(isMemoryFailure(new TypeError('Failed to fetch'))).toBe(false);
     expect(isMemoryFailure(null)).toBe(false);
   });

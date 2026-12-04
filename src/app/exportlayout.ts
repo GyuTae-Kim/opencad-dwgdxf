@@ -6,7 +6,7 @@ import { exportLayoutDocument } from '../edit/exportlayout';
 import type { App } from './app';
 import { baseName } from './export';
 import { layoutViewports, viewportXf } from './scene';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 export function registerExportLayoutCommands(app: App): void {
   app.register({
@@ -29,7 +29,7 @@ export function registerExportLayoutCommands(app: App): void {
       try {
         doc = exportLayoutDocument(st.doc, tableKey(lay.blockName), vps);
       } catch (e) {
-        ctx.print(`내보내지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        ctx.print(`내보내지 못했습니다: ${errText(e)}`, 'err');
         return;
       }
       const ext = st.doc.format === 'dxf' ? 'dxf' : 'dwg';

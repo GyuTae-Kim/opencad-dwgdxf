@@ -20,7 +20,7 @@ import { baseName, download } from './export';
 import { fileNameMode } from './script';
 import { sessionFile } from './sessionfiles';
 import { form } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 /** 파일 내려받기(시험이 바꿔 끼운다) */
 export const layoutFileIO = {
@@ -121,7 +121,7 @@ async function pickTemplateFile(app: App, ctx: CommandContext): Promise<{ name: 
     app.engine.closeDoc(res.docId);
     return { name: f.name, doc: res.doc };
   } catch (e) {
-    ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
     return null;
   } finally {
     app.ui.setBusy(null);
@@ -285,7 +285,7 @@ export async function layoutSaveAs(app: App, ctx: CommandContext, curName: strin
   try {
     doc = layoutTemplateDocument(st.doc, lay.name);
   } catch (e) {
-    ctx.print(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`저장하지 못했습니다: ${errText(e)}`, 'err');
     return;
   }
   let docId = -1;
@@ -295,7 +295,7 @@ export async function layoutSaveAs(app: App, ctx: CommandContext, curName: strin
     layoutFileIO.download(new Blob([res.data as BlobPart], { type: format === 'dxf' ? 'application/dxf' : 'application/acad' }), fname);
     ctx.print(`배치 "${ft(lay.name)}"을(를) ${ft(fname)}(으)로 저장했습니다(${(res.data.byteLength / 1024).toFixed(0)} KB).`);
   } catch (e) {
-    ctx.print(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`저장하지 못했습니다: ${errText(e)}`, 'err');
   } finally {
     if (docId >= 0) app.engine.closeDoc(docId);
   }

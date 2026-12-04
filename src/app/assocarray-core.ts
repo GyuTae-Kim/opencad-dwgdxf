@@ -17,6 +17,7 @@ import type { ArrayItem, ArrayState } from '../edit/assocarray/types';
 import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { Ghost } from './modify';
+import { errText } from './filetext';
 import type { OverlayGeom, Pt } from './view';
 
 /** ARRAYASSOCIATIVITY(이 브라우저에 남긴다, AutoCAD는 레지스트리). 기본 1 */
@@ -191,7 +192,7 @@ export function evalNumber(ctx: CommandContext, text: string, angle = false): nu
   } catch (e) {
     const u = unit();
     if (u !== null) return u;
-    ctx.print(`잘못된 식입니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`잘못된 식입니다: ${errText(e)}`, 'err');
   }
   return null;
 }

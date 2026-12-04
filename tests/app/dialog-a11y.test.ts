@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeMenu, dialog, focusables, form, keyboardControl, showMenu, toast } from '../../src/app/ui/dom';
 import { openErrorInfo, openErrorText } from '../../src/app/openerror';
+import { rawMark } from '../../src/app/filetext';
 import { catalogs, registerCatalog, translate } from '../../site/i18n-core.mjs';
 import en from '../../site/locales/en.json';
 
@@ -358,7 +359,8 @@ describe('도면 열기 실패 안내', () => {
     expect(openErrorInfo('memory').hint).toContain('메모리');
     expect(openErrorInfo('worker_load').hint).toContain('인터넷');
     expect(openErrorInfo('internal', 'Array buffer allocation failed').code).toBe('memory');
-    expect(openErrorInfo('internal', 'bad handle').message).toBe('파일을 열지 못했습니다: bad handle');
+    // 447차: 엔진의 날 글(영어)은 날 글 표시(rawMark)로 — 화면에서 lang="en" 마디
+    expect(openErrorInfo('internal', 'bad handle').message).toBe(`파일을 열지 못했습니다: ${rawMark('bad handle')}`);
     expect(openErrorInfo('internal').message).toBe('파일을 열지 못했습니다.');
   });
 

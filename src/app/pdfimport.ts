@@ -7,7 +7,7 @@ import type { EditOp } from '../edit/session';
 import { type PdfPageData, pdfLayerRecords, pdfToEntities } from '../edit/pdfimport';
 import type { App } from './app';
 import { currentProps } from './draw';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { failureLine } from './openerror';
 import { form, h } from './ui/dom';
 
@@ -86,7 +86,7 @@ export function registerPdfImportCommands(app: App): void {
       try {
         page = (await vec.extractPdfPage(data, Math.round(Number(v.page)))).page;
       } catch (e) {
-        ctx.print(`PDF 쪽을 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        ctx.print(`PDF 쪽을 읽지 못했습니다: ${errText(e)}`, 'err');
         return;
       }
       // PDF 단위(1/72인치) → 도면 단위

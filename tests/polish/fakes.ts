@@ -5,6 +5,7 @@
  */
 import type { EditOp } from '../../src/edit/session';
 import type { MeasureResult } from '../../src/app/measure-result';
+import { unmark } from '../../src/app/filetext';
 
 type Pt = { x: number; y: number };
 
@@ -109,7 +110,8 @@ export class FakeCommandLine {
    */
   print(text: string, cls?: 'err' | 'res', measure?: MeasureResult): void {
     const shown = text;
-    text = text.replace(/[⁨⁩]/g, '');
+    // 447차: 날 오류 글 표시(rawMark — U+2066)도 뺀다(진짜 명령행은 그 자리를 lang 마디로 — 보이는 글에 표시 없음)
+    text = unmark(text);
     this.onPrint?.(text, cls);
     for (const w of this.watchers) w.print?.(shown, cls, measure);
     this.lines.push(measure ? { text, cls, measure } : { text, cls });

@@ -17,7 +17,7 @@ import { presetPdfImportFile } from './pdfimport';
 import { ensureLayoutVariants } from './psltscale';
 import { paperInfo } from './scene';
 import { ask } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 
 /** 지금 화면(모형) 또는 배치 용지를 mm 단위 쪽으로 */
@@ -119,7 +119,7 @@ async function importDrawing(app: App, ctx: CommandContext, file: File): Promise
   try {
     src = (await readDrawingFile(app, file)).doc;
   } catch (e) {
-    ctx.print(`${ft(file.name)}을(를) 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`${ft(file.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
     return;
   } finally {
     app.ui.setBusy(null);

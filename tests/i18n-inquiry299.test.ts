@@ -178,7 +178,7 @@ describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)
 
   it('결과·안내 줄(CAL 오류·DBLIST·QuickCalc·측정 결과·MASSPROP·TIME)과 기록 줄이 네 언어 모두 한국어 없이 보인다', () => {
     for (const [f, s] of [
-      ['app/util2-misc.ts', "ctx.print(e instanceof CalcError ? `CAL: ${e.message}` : `CAL: 식을 계산하지 못했습니다(${e instanceof Error ? e.message : String(e)}).`, 'err');"],
+      ['app/util2-misc.ts', "ctx.print(e instanceof CalcError ? `CAL: ${e.message}` : `CAL: 식을 계산하지 못했습니다(${errText(e)}).`, 'err');"],
       ['app/util2-misc.ts', "h('span', { class: 'u2-note' }, `변수: ${Object.keys(qcState().vars ?? {}).join(', ') || '없음'}`)"],
       // 340차: 빈 도면은 통째 문장(같은 열쇠 「객체 0개 — 도면이 비어 있습니다.」)
       ['app/editcmds2-query.ts', "ctx.print(total ? `객체 ${total}개.` : '객체 0개 — 도면이 비어 있습니다.');"],

@@ -18,7 +18,7 @@ import { form, h } from './ui/dom';
 import { prefGet, prefSet, resultDialog } from './mgr-ui';
 import { type SaveLoss, saveLosses, saveLossLines } from './saveloss';
 import { commandLineMode, inScript } from './script';
-import { docTitle, ft } from './filetext';
+import { docTitle, errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { failureLine } from './openerror';
 
@@ -113,7 +113,7 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
       await w.close();
       trackExport(t.format);
     } catch (e) {
-      ctx.print(`파일에 쓰지 못해 내려받기로 저장합니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      ctx.print(`파일에 쓰지 못해 내려받기로 저장합니다: ${errText(e)}`, 'err');
       t.handle = undefined;
       download(blob, name);
     }
@@ -207,7 +207,7 @@ async function saveAs(app: App, ctx: CommandContext): Promise<void> {
         ctx.print('저장을 취소했습니다.');
         return;
       }
-      ctx.print(`파일에 쓰지 못해 내려받기로 저장합니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      ctx.print(`파일에 쓰지 못해 내려받기로 저장합니다: ${errText(e)}`, 'err');
     }
   }
   await write(app, ctx, st, t, name);
@@ -301,7 +301,7 @@ export function registerSaveCommands(app: App): void {
         try {
           doc = (await readDrawingFile(app, f)).doc;
         } catch (e) {
-          ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+          ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
           return;
         } finally {
           app.ui.setBusy(null);
