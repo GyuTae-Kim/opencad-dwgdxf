@@ -214,10 +214,11 @@ export class CompareToolbar {
     };
     const seg = (name: string, value: number, opts: [number, string][]) =>
       h('span', { class: 'seg' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: v === value ? 'on' : '', onclick: () => setCompareVars({ [name]: v }) }, l)));
-    const margin = h('input', { type: 'range', min: 1, max: 25, step: 1, 'aria-label': '여백' }) as HTMLInputElement;
+    const margin = h('input', { type: 'range', min: 1, max: 25, step: 1, 'aria-label': '여백', 'aria-valuetext': s.rcMargin }) as HTMLInputElement;
     margin.value = String(s.rcMargin);
     const mval = h('span', { class: 'val' }, String(s.rcMargin));
-    margin.addEventListener('input', () => (mval.textContent = margin.value));
+    // 막대의 접근 값은 옆에 보이는 값 글 그대로, 옮기면 둘을 함께(453차 — WCAG 4.1.2: 값 글이 없어 낭독기가 날 수나 백분율로 읽었다)
+    margin.addEventListener('input', () => margin.setAttribute('aria-valuetext', (mval.textContent = margin.value)));
     margin.addEventListener('change', () => setCompareVars({ COMPARERCMARGIN: Number(margin.value) }));
     const props = h('input', { type: 'checkbox', 'aria-label': '특성' }) as HTMLInputElement;
     props.checked = s.props === 127;
@@ -237,6 +238,10 @@ export class CompareToolbar {
     const hatchCb = h('input', { type: 'checkbox', 'aria-label': '해치' }) as HTMLInputElement;
     hatchCb.checked = s.hatch;
     hatchCb.addEventListener('change', () => setCompareVars({ COMPAREHATCH: hatchCb.checked ? 1 : 0 }));
+    // 값이 바뀌면 창을 통째로 다시 채운다 — 초점이 창 안 칸에 있었으면 같은 자리 새 칸으로 잇는다(453차: 전에는 여백 막대·허용 오차를 키로 한 걸음
+    // 옮기면 초점이 문서로 빠져 다음 화살표·PageUp·Home이 듣지 않았다). 초점이 창 밖이면(◀▶·명령으로 바뀜) 그대로
+    const ctls = () => [...pop.querySelectorAll<HTMLElement>('input,button')];
+    const at = ctls().indexOf(document.activeElement as HTMLElement);
     pop.replaceChildren(
       h('h4', {}, '비교 표시'),
       check(this.labels[0], 'COMPARESHOW1', s.show1, color('COMPARECOLOR1', s.color1, this.labels[0])),
@@ -267,6 +272,7 @@ export class CompareToolbar {
       h('div', { class: 'row' }, h('span', {}, '허용 오차(소수점 자릿수)'), tol),
       ...(this.opts.extraSettings?.() ?? []),
     );
+    if (at >= 0) ctls()[at]?.focus();
   }
 
   dispose(): void {
