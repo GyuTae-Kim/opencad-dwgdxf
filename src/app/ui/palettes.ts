@@ -21,7 +21,7 @@ import { findPanel, newFindState, tableCellGroup } from '../textedit/palette';
 import { cellSelectionGroup } from '../tablecell-palette';
 import { tableCellSelection } from '../tablecell';
 import { sameSelection } from '../docstate';
-import { ft } from '../filetext';
+import { edgeUnmark, ft } from '../filetext';
 import { uiText } from '../i18n-text';
 
 type Tab = 'props' | 'layers' | 'dims' | 'find';
@@ -708,7 +708,8 @@ export class Palette {
       this.refresh();
     });
     const used = layerUsage(app);
-    const q = this.layerFilter.trim().toUpperCase();
+    // 화면에서 고른 이름을 붙여 넣으면 가장자리 가둠 글자(450차 FSI…PDI·짝 맞춤)를 떼고 찾는다(451차 — 전에는 그 도면층 줄까지 걸러졌다). 칸의 글은 그대로
+    const q = edgeUnmark(this.layerFilter.trim()).trim().toUpperCase();
     // 도면층 필터(필터 트리에서 고른 필터와 필터 반전) 안에서 이름 찾기
     const lf = layerFilterPanel(app, () => this.refresh());
     const rows = [...st.doc.layers.entries()].filter(([k]) => lf.visible.has(k) && (!q || k.includes(q))).sort((a, b) => a[1].name.localeCompare(b[1].name, 'ko'));

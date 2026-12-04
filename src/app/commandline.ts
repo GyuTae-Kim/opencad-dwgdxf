@@ -9,7 +9,7 @@ import { lispUnclosed } from '../edit/lisp/reader';
 import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
 import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
-import { unmark } from './filetext';
+import { edgeUnmark, unmark } from './filetext';
 import { noteLogged, showText } from './ui/dom';
 /**
  * 차례로 이어 붙일 글 조각들: 도면 글 표시(ft — filetext.ts)가 조각 경계에서 나뉘면 그 조각 안에서 닫고 다음 조각에서 다시 연다
@@ -114,9 +114,11 @@ export class CommandLine {
     this.input.addEventListener('input', () => this.updateSuggest());
     // 여러 줄 붙여넣기(383차): 한 줄 칸은 브라우저가 줄바꿈을 지우거나(10,20↵30,40 → 10,2030,40 — 한 점으로 읽혔다) 빈칸으로 바꾼다. 명령행 메뉴의
     // 붙여넣기(ctxmenu)처럼 줄바꿈을 빈칸으로 넣는다 — 빈칸을 사이에 둔 수는 점·수로 읽지 않는다(parsePointInput). 한 줄은 브라우저 몫
+    // 451차: 화면에서 고른 이름(기록 줄·도면층 칸)의 가장자리 가둠 글자(FSI…PDI — 450차 가둠)는 떼고 넣는다(edgeUnmark — 이름 표와 맞게). 그 밖 한 줄은 그대로 브라우저 몫
     this.input.addEventListener('paste', (ev) => {
-      const t = ev.clipboardData?.getData('text/plain') ?? '';
-      if (!/[\r\n]/.test(t)) return;
+      const raw = ev.clipboardData?.getData('text/plain') ?? '';
+      const t = edgeUnmark(raw);
+      if (t === raw && !/[\r\n]/.test(t)) return;
       ev.preventDefault();
       const v = this.input.value;
       const a = this.input.selectionStart ?? v.length;
@@ -152,10 +154,10 @@ export class CommandLine {
     this.sugg.hidden = true;
   }
 
-  /** 입력란 끝에 글을 넣는다(붙여넣기) */
+  /** 입력란 끝에 글을 넣는다(붙여넣기 — 가장자리 가둠 글자는 뗀다: 451차 edgeUnmark) */
   insertText(t: string): void {
     this.input.focus({ preventScroll: true });
-    this.input.value += t;
+    this.input.value += edgeUnmark(t);
     this.updateSuggest();
   }
 
@@ -164,10 +166,10 @@ export class CommandLine {
     return [...this.hist.children].map((c) => unmark(c.textContent ?? '')).join('\n');
   }
 
-  /** 기록에서 고른 글(없으면 빈 글) */
+  /** 기록에서 고른 글(없으면 빈 글). 기록 복사처럼 도면 글 표시·가둠 글자를 뺀다(451차 — 전에는 고른 글 그대로라 오른쪽 글자 이름의 FSI…PDI가 클립보드로 샜다) */
   selectedText(): string {
     const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
-    return sel && !sel.isCollapsed && this.hist.contains(sel.anchorNode) ? sel.toString() : '';
+    return sel && !sel.isCollapsed && this.hist.contains(sel.anchorNode) ? unmark(sel.toString()) : '';
   }
 
   /** 입력란의 글을 Enter로 넣은 것처럼(Ctrl+J·Ctrl+M). held: 누르고 있는 키의 되풀이(384차 — finish) */

@@ -14,7 +14,7 @@ import type { SnapKind } from '../view';
 import { entityProperties, typeName } from '../inquiry';
 import type { MeasureResult } from '../measure-result';
 import { balanceMarks } from '../commandline';
-import { ft, unmark } from '../filetext';
+import { ft, kindName, unmark } from '../filetext';
 import { mergeChanged, prefGet, prefSet } from '../prefstore';
 import { h, showMenu, showText, toast } from './dom';
 import { icon } from './icons';
@@ -584,7 +584,8 @@ export class MobileView {
     const dwg = of(/\.(dwg|dxf)$/i);
     const raster = of(refs.IMAGE_EXT);
     const pdfs = of(/\.pdf$/i);
-    const shxPicked = of(/\.shx$/i);
+    // SHX는 readShx와 같은 판정 이름으로 센다(451차 — 이름 끝 U+200B·빈칸: 글꼴을 받고도 「연결할 수 있는 파일이 없습니다」가 뜨지 않게)
+    const shxPicked = files.filter((f) => /\.shx$/i.test(kindName(f.name)));
     const shxFiles = await shx.readShx(files);
     const xr = await refs.linkXrefFiles(app, files);
     const img = await refs.linkImageFiles(app, files);

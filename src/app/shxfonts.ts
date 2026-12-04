@@ -10,7 +10,7 @@ import type { DocState } from './docstate';
 import { clearFonts, loadFonts, saveFonts } from './fontstore';
 import { NOT_KEPT } from './prefstore';
 import { dialog, h, toast } from './ui/dom';
-import { ft } from './filetext';
+import { ft, kindName } from './filetext';
 import { uiText } from './i18n-text';
 
 /** 도면의 문자 스타일이 쓰는 SHX 글꼴 이름(소문자, .shx 붙임) */
@@ -76,7 +76,8 @@ export async function readShx(files: File[]): Promise<{ name: string; data: Uint
   const out: { name: string; data: Uint8Array }[] = [];
   let total = 0;
   for (const f of files) {
-    if (!/\.shx$/i.test(f.name) || f.size > 16 * 1024 * 1024) continue;
+    // 확장자는 판정 이름으로(451차 — 이름 끝 U+200B·빈칸, filetext.ts kindName). 등록 이름은 원문 그대로
+    if (!/\.shx$/i.test(kindName(f.name)) || f.size > 16 * 1024 * 1024) continue;
     total += f.size;
     if (total > 256 * 1024 * 1024) break;
     try {
