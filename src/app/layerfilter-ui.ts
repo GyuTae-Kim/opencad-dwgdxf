@@ -328,7 +328,8 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
       }
       if (groups.length) {
         out.push({ separator: true }, { heading: '그룹 필터에 추가' });
-        for (const g of groups.slice(0, 12)) {
+        // 그룹 필터를 모두(460차 — 전에는 앞 12개만 보이고 13번째부터 안내 없이 빠졌다; 긴 메뉴는 굴림 — .menu max-height)
+        for (const g of groups) {
           const has = g.layers.some((n) => tableKey(n) === tableKey(layerName));
           // 필터 이름은 도면 글(109차)
           out.push({ label: ft(g.name), disabled: has, run: () => editGroupLayers(app, g.name, [layerName], 'add') });

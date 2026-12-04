@@ -34,6 +34,7 @@
   "tests/app/altgr452.test.ts": 867,
   "tests/app/bfcache387.test.ts": 719,
   "tests/app/bidi450.test.ts": 2799,
+  "tests/app/biglist460.test.ts": 5675,
   "tests/app/bypass431.test.ts": 1022,
   "tests/app/cancel457.test.ts": 1262,
   "tests/app/closeleak374.test.ts": 1201,
