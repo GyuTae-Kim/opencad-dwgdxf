@@ -80,7 +80,8 @@ describe('448차 (B) 실패한 시험 조각 가르기 — 워크플로 글', ()
       'Run actions/checkout@v5',
       'Run actions/setup-node@v5',
       'Runner CPU',
-      'Run npm ci',
+      // 449차: 이름 없는 npm ci 단계는 깃발까지 이름에 든다(작업 목록 꼴) — 준비 갈래는 앞부분 맞춤이라 그대로 setup(아래 셸 사례)
+      'Run npm ci --no-audit --no-fund',
       'Run npx vitest run --shard=${{ matrix.shard }}/7',
       'Note where a cancelled test shard stopped',
     ]);
@@ -175,6 +176,13 @@ describe('448차 (B) 실패한 시험 조각 가르기 — 가짜 gh로 단계 �
     const cases: { label: string; job: Job; row: string; warn: string | null }[] = [
       { label: '시험 실패', job: shard(3, 'failure', 'failure'), row: row('test (3/7)', 'failure', 'test', VITEST(3)), warn: null },
       { label: '준비 실패(npm ci)', job: shard(2, 'failure', null, { at: 'Run npm ci' }), row: row('test (2/7)', 'failure', 'setup', 'Run npm ci'), warn: '::warning title=test (2/7)::setup (Run npm ci) - not the code; re-run only the failed shards' },
+      // 449차: 감사·후원을 끈 npm ci의 단계 이름(「Run npm ci --no-audit --no-fund」)도 setup — 정규식 앞부분 맞춤
+      {
+        label: '준비 실패(npm ci --no-audit --no-fund)',
+        job: shard(2, 'failure', null, { steps: [...SETUP.slice(0, 4).map((s) => step(s, 'success')), step('Run npm ci --no-audit --no-fund', 'failure')] }),
+        row: row('test (2/7)', 'failure', 'setup', 'Run npm ci --no-audit --no-fund'),
+        warn: '::warning title=test (2/7)::setup (Run npm ci --no-audit --no-fund) - not the code; re-run only the failed shards',
+      },
       { label: '러너 없음(이름 빔·단계 0)', job: shard(4, 'cancelled', null, { runner: '', steps: [] }), row: row('test (4/7)', 'cancelled', 'no runner', '-'), warn: '::warning title=test (4/7)::no runner (no failed step) - not the code; re-run only the failed shards' },
       { label: '시간 제한·끊김(시험 단계 cancelled)', job: shard(5, 'cancelled', 'cancelled'), row: row('test (5/7)', 'cancelled', 'cancelled', VITEST(5)), warn: null },
       { label: '뒤 단계 실패', job: shard(6, 'failure', 'success', { post: 'Post Run actions/setup-node@v5' }), row: row('test (6/7)', 'failure', 'other', 'Post Run actions/setup-node@v5'), warn: null },

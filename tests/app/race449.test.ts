@@ -1,0 +1,464 @@
+// @vitest-environment jsdom
+/**
+ * 449차 (A) 겹친 비동기 일 견딤 감사(경쟁 상태 — NC 327·SKP 341·STEP 338차와 같은 주제). 표는 docs/CHANGELOG.md 449차 절.
+ * 사용자가 한 일이 끝나기 전에 다음 일을 해도 늦게 끝난 앞 일이 뒤 일의 결과를 덮거나, 그만둔 일의 상자를 다시 띄우거나,
+ * 앞 문서·끈 워커의 결과·오류를 뒤 문서에 섞지 않는지를 차례를 뒤집어(손으로 끝내는 가짜 워커·PDF 해석기·다시 그리기) 센다.
+ *  가) 정적 표: 기다림 줄 106(33파일 — 주석 줄 밖)과 막는 꼴 자리. 새 기다림이 생기면 표를 고치며 판정한다
+ *  나) ⑥⑦ 끈 워커의 늦은 오류 사건 둘·늦은 메시지 셋 — 진짜 App + 진짜 EngineClient + 가짜 Worker: 새 워커로 여는 도면 B가 실패하지 않고 알림 0
+ *  다) ① 겹친 열기 — 뒤 열기가 먼저 끝나고 앞 열기가 늦게 끝나도 두 도면 모두 제 탭(덮지 않음), 바쁨 막은 마지막 열기가 걷는다
+ *  라) ③ PDF 해석기 조각을 기다리는 명령 셋(PDFIMPORT·PDFATTACH·PDFLAYERS) — Esc로 그만둔 뒤 늦은 상자 0·초점 그대로(대조: 그만두지 않으면 상자)
+ *  마) 전체 보기 — 다시 그리기를 기다리는 사이 다른 도면 탭을 고르면 그 도면의 화면은 그대로(대조: 그대로면 전체 보기)
+ *  바) ④ 언어 메뉴 — 사전을 받는 동안 메뉴 단추가 꺼져 둘째 고르기가 없다(site-kit)
+ * ② 주소 열기 「취소」는 tests/app/openlink413, ⑤ 두 번 누름은 tests/ui/doubletap405가 고정한다.
+ * 가짜(Worker 전역·콘솔·장면 올리기)와 붙인 마디는 파일 끝에 되돌린다.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { createLanguageMenu } from 'opencad-site-kit/i18n/language-menu';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { registerBlkXrefCommands } from '../../src/app/blkcmds-xref';
+import { DocState } from '../../src/app/docstate';
+import { registerEditCmds2Image } from '../../src/app/editcmds2-image';
+import type { EngineClient } from '../../src/app/engine';
+import { presetPdfImportFile, registerPdfImportCommands } from '../../src/app/pdfimport';
+import { linkPdfFiles } from '../../src/app/refs';
+import type { CadDocument } from '../../src/core/model';
+import { createNewDocument } from '../../src/core/newdoc';
+import { EditSession } from '../../src/edit/session';
+import type { FromWorker, ToWorker } from '../../src/worker/protocol';
+import { makeApp, settle, type RealApp } from '../polish/real-app';
+
+/** PDF 해석기(조각·PDF 읽기)를 시험이 붙잡는다 — hold가 있으면 그것이 풀릴 때까지, calls는 닿은 수 */
+const ctl = vi.hoisted(() => ({
+  file: null as File | null,
+  hold: null as Promise<void> | null,
+  calls: 0,
+  layers: [{ id: 'L1', name: 'A', visible: true }],
+}));
+
+vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
+vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
+vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
+vi.mock('../../src/app/loadpreview', () => ({ LoadPreview: class { empty = true; add() {} dispose() {} } }));
+vi.mock('../../src/app/blkcmds-io', async (orig) => ({ ...(await orig<object>()), pickOneFile: async () => ctl.file }));
+vi.mock('../../src/app/pdfraster', () => ({
+  openPdf: async () => {
+    ctl.calls++;
+    await ctl.hold;
+    return { pdf: { numPages: 1, getPage: async () => ({ getViewport: () => ({ width: 100, height: 100 }) }) }, close: async () => {} };
+  },
+  pdfLayers: async () => ctl.layers,
+  rasterPage: async () => null,
+}));
+vi.mock('../../src/app/pdfvector', () => ({
+  pdfPageCount: async () => {
+    ctl.calls++;
+    await ctl.hold;
+    return 1;
+  },
+  extractPdfPage: async () => {
+    throw new Error('extractPdfPage');
+  },
+}));
+
+const ROOT = process.cwd();
+const SELF = 'tests/app/race449.test.ts';
+
+// ---------------------------------------------------------------------------
+// 가짜 워커·기록
+// ---------------------------------------------------------------------------
+
+class FakeWorker {
+  static made: FakeWorker[] = [];
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  onmessageerror: ((ev: MessageEvent) => void) | null = null;
+  posted: ToWorker[] = [];
+  terminated = false;
+  constructor() {
+    FakeWorker.made.push(this);
+  }
+  postMessage(m: ToWorker) {
+    this.posted.push(m);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  /** 워커가 보낸 것처럼 */
+  send(m: FromWorker) {
+    this.onmessage!({ data: m } as MessageEvent<FromWorker>);
+  }
+  idsOf(type: 'open'): number[] {
+    return this.posted.filter((m) => m.type === type).map((m) => (m as { id: number }).id);
+  }
+}
+const pendingOf = (c: EngineClient) => (c as unknown as { pending: Map<number, unknown> }).pending;
+const scene = (id: number, docId: number): FromWorker => ({ type: 'scene', id, docId, space: '*Model_Space', scene: { ms: 0 } as never });
+const docMsg = (id: number, docId: number, doc: CadDocument = createNewDocument('metric')): FromWorker => ({ type: 'document', id, docId, doc, readMs: 0, streamed: [] });
+
+const unhandled: unknown[] = [];
+const onRejection = (e: unknown) => void unhandled.push(e);
+const toasts = () => document.querySelectorAll('.toast').length;
+const dialogs = () => document.querySelectorAll('.dialog-back').length;
+/** 떠 있는 상자를 「취소」로 닫고(기다리던 명령이 끝나게) 남은 바탕을 뗀다 */
+async function closeDialogs(): Promise<void> {
+  for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('.dialog-back button'))) if (b.textContent === '취소') b.click();
+  await settle();
+  for (const b of Array.from(document.querySelectorAll('.dialog-back'))) b.remove();
+  await settle();
+}
+const pdfFile = (name: string): File => {
+  const f = new File(['%PDF-1.4'], name);
+  Object.defineProperty(f, 'arrayBuffer', { configurable: true, value: async () => new TextEncoder().encode('%PDF-1.4').buffer });
+  return f;
+};
+
+/** 진짜 App(가짜 화면·명령행·글꼴) + 진짜 EngineClient(가짜 Worker). 바쁨 막 글을 모은다 */
+function realApp(): RealApp & { busy: (string | null)[] } {
+  vi.stubGlobal('Worker', FakeWorker);
+  const h = makeApp();
+  const busy: (string | null)[] = [];
+  h.app.ui.setBusy = (t: string | null) => void busy.push(t);
+  return { ...h, busy };
+}
+
+beforeAll(async () => {
+  // 명령이 기다리는 나눠 받는 모듈(가짜)을 미리 받아 둔다(공용 규칙 5번)
+  await Promise.all([import('../../src/app/pdfraster'), import('../../src/app/pdfvector')]);
+  process.on('unhandledRejection', onRejection);
+  // 가짜 화면에는 GL이 없다 — 장면은 짓지 않는다(reentry372 꼴)
+  vi.spyOn(DocState.prototype, 'addScene').mockImplementation(() => undefined as never);
+  // 다시 맞추기·실패 길이 남기는 콘솔 글은 조용히
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(async () => {
+  ctl.hold = null;
+  ctl.file = null;
+  await closeDialogs();
+  vi.unstubAllGlobals();
+  FakeWorker.made = [];
+});
+
+afterAll(() => {
+  for (const t of Array.from(document.querySelectorAll('.toast'))) t.remove();
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  process.off('unhandledRejection', onRejection);
+});
+
+// ---------------------------------------------------------------------------
+// 가) 정적 표
+// ---------------------------------------------------------------------------
+
+/** 기다림 꼴(작은따옴표 grep과 같은 글): 동적 가져오기·this 기다림·받기·워커 메시지·오류 사건·then */
+const WAIT = /await import\(|await this\.|fetch\(|postMessage|onmessage|onerror|\.then\(/;
+/** 파일마다 기다림 줄 수(주석 줄 밖) — 449차 표 */
+const WAIT_TABLE: Record<string, number> = {
+  'src/app/app.ts': 18,
+  'src/app/autosave.ts': 3,
+  'src/app/blkcmds-xref.ts': 1,
+  'src/app/commands.ts': 2,
+  'src/app/ctxmenu.ts': 1,
+  'src/app/dragmove.ts': 2,
+  'src/app/editcmds2-image.ts': 1,
+  'src/app/edits.ts': 1,
+  'src/app/engine.ts': 5,
+  'src/app/express-draw.ts': 1,
+  'src/app/filecmds.ts': 1,
+  'src/app/fontstore.ts': 4,
+  'src/app/laytrans.ts': 1,
+  'src/app/lisp.ts': 4,
+  'src/app/modify.ts': 1,
+  'src/app/mtextcols-grips.ts': 1,
+  'src/app/pdfimport.ts': 1,
+  'src/app/plot.ts': 3,
+  'src/app/psltscale.ts': 1,
+  'src/app/pwa-app.ts': 5,
+  'src/app/recent.ts': 8,
+  'src/app/refs.ts': 1,
+  'src/app/save.ts': 2,
+  'src/app/startup.ts': 1,
+  'src/app/tables.ts': 1,
+  'src/app/textedit/commands.ts': 2,
+  'src/app/textedit/editor.ts': 6,
+  'src/app/textedit/entity.ts': 6,
+  'src/app/textedit/styledlg.ts': 2,
+  'src/app/ui/shell.ts': 17,
+  'src/app/viewlink-app.ts': 1,
+  'src/app/xcompare.ts': 1,
+  'src/main.ts': 1,
+};
+/** 사이에 다른 일을 할 수 있는 자리의 막는 꼴(파일·꼴·뜻) — 지우면 그 자리 판정을 다시 한다 */
+const GUARDS: [string, RegExp, string][] = [
+  ['src/app/app.ts', /if \(this\.openPreview !== preview\) return;/, '겹친 열기 — 미리 보기 주인(373)'],
+  ['src/app/app.ts', /if \(--this\.openCount === 0\)/, '겹친 열기 — 마지막 열기가 막을 걷음(373)'],
+  ['src/app/app.ts', /seq !== this\.spaceSeq \|\| this\.active !== st/, '공간 바꾸기 차례 번호(372)'],
+  ['src/app/app.ts', /if \(!this\.docs\.includes\(st\)\) throw new CancelError\(\);/, '그리는 사이 닫은 도면(373)'],
+  ['src/app/app.ts', /if \(this\.active === st\) this\.view\.zoomExtents\(\);/, '전체 보기 — 기다린 도면일 때만(449)'],
+  ['src/app/pdfimport.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFIMPORT — 그만둔 뒤 상자 없음(449)'],
+  ['src/app/blkcmds-xref.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFATTACH — 그만둔 뒤 상자 없음(449)'],
+  ['src/app/editcmds2-image.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFLAYERS — 그만둔 뒤 상자 없음(449)'],
+  ['src/app/ui/shell.ts', /if \(this\.sampleJob === job\) this\.sampleJob = null;/, '예제 도면 함께 기다림(372)'],
+  ['src/app/ui/shell.ts', /if \(seq !== this\.recentSeq\) return;/, '최근 목록 차례 번호(372)'],
+  ['src/app/ui/shell.ts', /signal: stop\.signal/, '주소 열기 취소(413)'],
+  ['src/app/xcompare.ts', /if \(!this\.closed\)/, '참조 비교 닫힘 확인'],
+  ['src/app/psltscale.ts', /!app\.docs\.includes\(st\) \|\| st\.scenes\.get\(MODEL_SPACE\) !== base/, '변형 장면 — 문서 같음'],
+  ['src/app/viewlink-app.ts', /if \(app\.active !== st\)/, '보기 링크 — 문서 같음'],
+  ['src/app/startup.ts', /disposed \? undefined : load\(\)/, '편집기 조각 — 거둔 뒤 버림'],
+  ['src/app/pwa-app.ts', /if \(!done && offer === mine\)/, '새 판 알림 — 지금 알림만(412)'],
+  ['node_modules/opencad-site-kit/i18n/language-menu.ts', /trigger\.disabled = true;/, '언어 메뉴 — 고르는 동안 단추 끔(site-kit)'],
+];
+
+describe('449차 가) 겹치는 일 표(정적)', () => {
+  it('기다림 줄 106(33파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+    const fails: string[] = [];
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((n) => {
+        const p = join(d, n);
+        return statSync(p).isDirectory() ? walk(p) : /\.ts$/.test(n) ? [p] : [];
+      });
+    const files = [...walk(join(ROOT, 'src/app')), join(ROOT, 'src/main.ts'), join(ROOT, 'src/editor.ts')];
+    const seen: Record<string, number> = {};
+    let total = 0;
+    for (const f of files) {
+      const n = readFileSync(f, 'utf8')
+        .split('\n')
+        .filter((l) => !/^\s*(\*|\/\/)/.test(l) && WAIT.test(l)).length;
+      if (!n) continue;
+      seen[relative(ROOT, f).split('\\').join('/')] = n;
+      total += n;
+    }
+    for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
+    for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
+    if (total !== 106 || Object.keys(seen).length !== 33) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 106·33)`);
+    for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
+    const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
+    const same = engine.split('if (this.worker !== worker) return;').length - 1;
+    if (same !== 2) fails.push(`engine.ts 워커 같음 확인 ${same}(바람 2 — onmessage·onWorkerError 머리)`);
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) ⑥⑦ 끈 워커의 늦은 사건
+// ---------------------------------------------------------------------------
+
+describe('449차 나) 끈 워커의 늦은 오류 사건·메시지(⑥⑦)', () => {
+  it('글 없는 오류로 끈 워커 A의 늦은 onmessageerror·onerror와 늦은 메시지 셋(id 0 worker 오류·끝낸 열기의 문서·편집 실패)이 새 워커로 여는 도면 B를 실패시키거나 다른 도면을 건드리지 않는다', async () => {
+    const h = realApp();
+    const engine = h.app.engine as unknown as EngineClient;
+    const fails: string[] = [];
+    const a = h.app.openFile('a449.dxf', new ArrayBuffer(8));
+    const wa = FakeWorker.made.at(-1)!;
+    const ia = wa.idsOf('open')[0]!;
+    // 스크립트를 받지 못함(글 없는 오류) — A는 실패, 그 워커는 끈다
+    wa.onerror!(new Event('error'));
+    if ((await a) !== null) fails.push('전제: A 열기가 실패해야');
+    if (!wa.terminated) fails.push('전제: 글 없는 오류의 워커는 끔');
+    await settle();
+    const shown = toasts();
+    const b = h.app.openFile('b449.dxf', new ArrayBuffer(8));
+    const wb = FakeWorker.made.at(-1)!;
+    if (wb === wa) fails.push('전제: B는 새 워커로');
+    // ⑦ 끈 워커의 늦은 오류 사건 둘
+    wa.onmessageerror!(new MessageEvent('messageerror'));
+    wa.onerror!(new ErrorEvent('error', { message: 'Uncaught Error: late' }));
+    // ⑥ 끈 워커의 늦은 메시지 셋
+    wa.send({ type: 'error', id: 0, code: 'worker', message: 'messageerror' });
+    wa.send(docMsg(ia, 1));
+    wa.send({ type: 'editFailed', docId: h.st.docId, message: 'late' });
+    await settle();
+    if (pendingOf(engine).size !== 1) fails.push(`B 열기가 기다림에서 빠짐(기다림 ${pendingOf(engine).size} — 늦은 사건이 새 워커의 요청을 끝냄)`);
+    if (FakeWorker.made.length !== 2) fails.push(`워커 ${FakeWorker.made.length}개(늦은 메시지가 워커를 새로 띄움)`);
+    const stray = wb.posted.filter((m) => m.type !== 'init' && m.type !== 'open').map((m) => m.type);
+    if (stray.length) fails.push(`새 워커에 보낸 것: ${stray.join('·')}(끈 워커의 늦은 문서·편집 실패가 새 워커의 도면을 닫거나 다시 맞춤)`);
+    if (toasts() !== shown) fails.push(`알림 ${toasts() - shown}개 더 뜸(B 위 오류·다시 맞춤 알림)`);
+    // B는 제 워커의 답으로 열린다
+    const ib = wb.idsOf('open')[0]!;
+    wb.send(scene(ib, 1));
+    wb.send(docMsg(ib, 1));
+    const st = await b;
+    if (!st || st.name !== 'b449.dxf' || !h.app.docs.includes(st)) fails.push('B 탭이 열리지 않음');
+    if (unhandled.length) fails.push(`잡히지 않은 거부 ${unhandled.length}`);
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 다) ① 겹친 열기
+// ---------------------------------------------------------------------------
+
+describe('449차 다) 겹친 열기(①)', () => {
+  it('A 열기 → B 열기 → B 끝 → A 끝: 두 도면 모두 제 탭(덮지 않음), 바쁨 막은 A가 끝날 때까지 남고 마지막에 걷힘, 알림 0', async () => {
+    const h = realApp();
+    const fails: string[] = [];
+    const n = h.app.docs.length;
+    const shown = toasts();
+    const a = h.app.openFile('a449.dxf', new ArrayBuffer(8));
+    const b = h.app.openFile('b449.dxf', new ArrayBuffer(8));
+    const w = FakeWorker.made.at(-1)!;
+    const [ia, ib] = w.idsOf('open');
+    const docA = createNewDocument('metric');
+    const docB = createNewDocument('metric');
+    w.send(scene(ib!, 2));
+    w.send(docMsg(ib!, 2, docB));
+    const sb = await b;
+    if (h.busy.at(-1) === null) fails.push('B가 끝났을 때 바쁨 막을 걷음(A가 아직 여는 중)');
+    w.send(scene(ia!, 1));
+    w.send(docMsg(ia!, 1, docA));
+    const sa = await a;
+    await settle();
+    if (!sa || !sb) fails.push('열기 결과가 비었음');
+    else {
+      if (sa.doc !== docA || sb.doc !== docB) fails.push('도면이 서로 섞임');
+      if (!h.app.docs.includes(sb)) fails.push('늦게 끝난 A가 B 탭을 덮음');
+      if (h.app.docs.length !== n + 2) fails.push(`탭 ${h.app.docs.length - n}개 더함(바람 2)`);
+    }
+    if (h.busy.at(-1) !== null) fails.push('마지막에 바쁨 막이 남음');
+    if (toasts() !== shown) fails.push('알림이 뜸');
+    if (unhandled.length) fails.push(`잡히지 않은 거부 ${unhandled.length}`);
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 라) ③ PDF 해석기를 기다리는 명령 셋
+// ---------------------------------------------------------------------------
+
+describe('449차 라) PDF 해석기 조각을 기다리는 사이 그만두기(③)', () => {
+  let h: RealApp;
+  beforeAll(async () => {
+    h = makeApp();
+    registerPdfImportCommands(h.app);
+    registerBlkXrefCommands(h.app);
+    registerEditCmds2Image(h.app);
+    // PDFLAYERS가 쓸 이은 PDF(정의를 넣기 전에 이어 그리기가 돌지 않게)와 그 언더레이
+    await linkPdfFiles(h.app, [pdfFile('plan449.pdf')]);
+    h.st.doc.objects.set('F449', { type: 'PDFDEFINITION', handle: 'F449', fileName: 'plan449.pdf', name: '1' } as never);
+    const under = { type: 'PDFUNDERLAY', handle: 'U449', layer: '0', definition: 'F449', insert: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, flags: 0, contrast: 50, fade: 0, clipBoundary: [] };
+    h.st.doc.entityIndex.set('U449', under as never);
+  });
+
+  const prep: Record<string, () => void> = {
+    PDFIMPORT: () => presetPdfImportFile(pdfFile('import449.pdf')),
+    PDFATTACH: () => void (ctl.file = pdfFile('attach449.pdf')),
+    PDFLAYERS: () => {
+      h.st.selection.clear();
+      h.st.selection.add('U449');
+    },
+  };
+  /** 명령을 PDF 해석기 기다림까지 보내고, cancel이면 Esc처럼 그만둔 뒤 풀어 준다 */
+  async function attempt(name: string, cancel: boolean): Promise<{ dialogs: number; focus: boolean }> {
+    let release: () => void = () => {};
+    ctl.hold = new Promise<void>((r) => (release = r));
+    ctl.calls = 0;
+    prep[name]!();
+    const keep = document.body.appendChild(document.createElement('input'));
+    keep.focus();
+    const run = h.app.run(name);
+    await vi.waitFor(
+      () => {
+        if (ctl.calls < 1) throw new Error(`${name}: PDF 해석기 기다림에 닿지 않음`);
+      },
+      { timeout: 4000, interval: 5 },
+    );
+    if (cancel) h.app.cancel();
+    release();
+    await settle();
+    await settle();
+    const r = { dialogs: dialogs(), focus: document.activeElement === keep };
+    await closeDialogs();
+    await run;
+    keep.remove();
+    return r;
+  }
+
+  it('Esc로 그만둔 뒤 해석기가 끝나도 상자를 띄우지 않고 초점을 옮기지 않는다 — PDFIMPORT·PDFATTACH·PDFLAYERS', async () => {
+    const fails: string[] = [];
+    for (const name of Object.keys(prep)) {
+      const r = await attempt(name, true);
+      if (r.dialogs) fails.push(`${name}: 그만둔 뒤 상자 ${r.dialogs}개가 늦게 뜸`);
+      if (!r.focus) fails.push(`${name}: 그만둔 뒤 초점이 옮겨 감`);
+    }
+    if (unhandled.length) fails.push(`잡히지 않은 거부 ${unhandled.length}`);
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+
+  it('대조: 그만두지 않으면 해석기가 끝난 뒤 그 상자가 뜬다(시험이 상자까지 닿는다)', async () => {
+    const fails: string[] = [];
+    for (const name of Object.keys(prep)) {
+      const r = await attempt(name, false);
+      if (r.dialogs !== 1) fails.push(`${name}: 상자 ${r.dialogs}개(바람 1)`);
+    }
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 마) 전체 보기 — 기다리는 사이 다른 도면
+// ---------------------------------------------------------------------------
+
+describe('449차 마) 전체 보기와 도면 바꾸기', () => {
+  it('다시 그리기를 기다리는 사이 다른 도면 탭을 고르면 그 도면의 화면은 그대로(대조: 그대로면 전체 보기 한 번)', async () => {
+    const h = makeApp();
+    const doc2 = createNewDocument('metric');
+    const st2 = new DocState(2, doc2, 'u449.dwg', 0, 0);
+    st2.session = new EditSession(doc2, () => {});
+    h.app.docs.push(st2);
+    const fit = vi.spyOn(h.view, 'zoomExtents');
+    let release: () => void = () => {};
+    const flush = vi.spyOn(h.app.edits, 'flush').mockImplementation(() => new Promise<void>((r) => (release = r)));
+    const fails: string[] = [];
+    const moved = h.app.zoomToExtents();
+    h.app.activate(st2);
+    release();
+    await moved;
+    if (fit.mock.calls.length) fails.push(`앞 도면의 전체 보기가 고른 도면 화면을 바꿈(${fit.mock.calls.length}번)`);
+    const still = h.app.zoomToExtents();
+    release();
+    await still;
+    if (fit.mock.calls.length !== 1) fails.push(`대조: 그대로면 전체 보기 ${fit.mock.calls.length}번(바람 1)`);
+    flush.mockRestore();
+    fit.mockRestore();
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 바) ④ 언어 메뉴
+// ---------------------------------------------------------------------------
+
+describe('449차 바) 언어 둘 빠르게(④)', () => {
+  it('사전을 받는 동안 메뉴 단추가 꺼져 둘째 언어를 고를 수 없고, 받고 나면 다시 켜진다(site-kit)', async () => {
+    const chosen: string[] = [];
+    let release: () => void = () => {};
+    const options = [
+      { code: 'ko', label: '한국어' },
+      { code: 'en', label: 'English' },
+      { code: 'ja', label: '日本語' },
+    ];
+    const m = createLanguageMenu(options, 'ko', (code) => {
+      chosen.push(code);
+      return new Promise<void>((r) => (release = r));
+    });
+    document.body.append(m.element);
+    const trigger = m.element.querySelector('button')!;
+    const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+    const item = (code: string) => menu.querySelector<HTMLButtonElement>(`[data-language="${code}"]`)!;
+    const fails: string[] = [];
+    trigger.click();
+    item('en').click();
+    if (!trigger.disabled) fails.push('사전을 받는 동안 단추가 켜져 있음');
+    trigger.click();
+    if (!menu.hidden) fails.push('받는 동안 메뉴가 다시 열림');
+    release();
+    await settle();
+    if (trigger.disabled) fails.push('받은 뒤에도 단추가 꺼짐');
+    if (chosen.join() !== 'en') fails.push(`고른 언어 ${chosen.join()}`);
+    m.dispose();
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+void SELF;
