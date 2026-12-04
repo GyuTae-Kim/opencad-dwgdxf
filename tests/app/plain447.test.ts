@@ -321,6 +321,7 @@ const ENV_TESTS: Readonly<Record<string, string>> = {
   'tests/app/timejump378.test.ts': 'setSystemTime 상대 이동',
   'tests/app/storagefail400.test.ts': 'setSystemTime 절대 시각(UTC Z)',
   'tests/table2/field.test.ts': '지역 성분으로 지은 날짜의 해',
+  'tests/sort456.test.ts': 'src의 localeCompare 자리 표(소스 글 낱말 — 부르지 않음), nameOrder는 화면 언어를 정해 부름(환경 지역을 읽지 않음 — 두 환경 같음)',
   [SELF]: '이 시험(표·정규식 글)',
 };
 

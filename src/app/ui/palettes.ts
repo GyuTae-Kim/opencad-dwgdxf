@@ -23,6 +23,7 @@ import { tableCellSelection } from '../tablecell';
 import { sameSelection } from '../docstate';
 import { edgeUnmark, ft } from '../filetext';
 import { uiText } from '../i18n-text';
+import { nameOrder } from '../nameorder';
 
 type Tab = 'props' | 'layers' | 'dims' | 'find';
 
@@ -710,9 +711,9 @@ export class Palette {
     const used = layerUsage(app);
     // 화면에서 고른 이름을 붙여 넣으면 가장자리 가둠 글자(450차 FSI…PDI·짝 맞춤)를 떼고 찾는다(451차 — 전에는 그 도면층 줄까지 걸러졌다). 칸의 글은 그대로
     const q = edgeUnmark(this.layerFilter.trim()).trim().toUpperCase();
-    // 도면층 필터(필터 트리에서 고른 필터와 필터 반전) 안에서 이름 찾기
+    // 도면층 필터(필터 트리에서 고른 필터와 필터 반전) 안에서 이름 찾기. 차례는 이름 자연 차례(456차 — 「Layer9」 < 「Layer10」, 화면 언어 꼴)
     const lf = layerFilterPanel(app, () => this.refresh());
-    const rows = [...st.doc.layers.entries()].filter(([k]) => lf.visible.has(k) && (!q || k.includes(q))).sort((a, b) => a[1].name.localeCompare(b[1].name, 'ko'));
+    const rows = [...st.doc.layers.entries()].filter(([k]) => lf.visible.has(k) && (!q || k.includes(q))).sort((a, b) => nameOrder(a[1].name, b[1].name));
     const clayer = tableKey(currentLayer(app));
     if (this.layerSel && !st.doc.layers.has(this.layerSel)) this.layerSel = null;
     const sel = this.layerSel;

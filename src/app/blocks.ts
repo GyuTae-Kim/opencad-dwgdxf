@@ -12,6 +12,7 @@ import { ask, form } from './ui/dom';
 import { ft } from './filetext';
 import { registerBlockDefine } from './blockdefine';
 import { enhancedAttributeEditor, registerInsertAttdef } from './blockinsert';
+import { nameOrder } from './nameorder';
 
 /** 사용자가 고를 수 있는 블록(배치·익명 블록 빼고) */
 export function userBlocks(app: App): BlockDef[] {
@@ -99,7 +100,8 @@ export function registerBlockCommands(app: App): void {
     title: '블록 편집기',
     async run(ctx) {
       const st = app.active!;
-      const editable = [...st.doc.blocks.values()].filter((b) => !b.name.startsWith('*') && !(b.flags & (4 | 16)) && !b.xrefPath).sort((a, b) => a.name.localeCompare(b.name));
+      // 이름 자연 차례(456차 — 전에는 지역 인자가 없어 실행 환경 지역에 따라 한글·라틴 차례와 처음 값이 갈렸다)
+      const editable = [...st.doc.blocks.values()].filter((b) => !b.name.startsWith('*') && !(b.flags & (4 | 16)) && !b.xrefPath).sort((a, b) => nameOrder(a.name, b.name));
       if (!editable.length) {
         ctx.print('편집할 수 있는 블록이 없습니다.', 'err');
         return;
