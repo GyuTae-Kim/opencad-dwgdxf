@@ -700,11 +700,12 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     'div',
     // 이름은 aria-label(제목과 같은 글 — 다른 코드·시험이 이것으로 상자를 찾는다), 제목은 h2로 둬 화면 읽기 프로그램의 제목 이동에도 잡힌다
     { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 },
-    h('header', {}, h('h2', { class: 'dialog-title', id: titleId }, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': '닫기', title: '닫기', onclick: (ev: Event) => clickKind(ev) === 'first' && close(), html: icon('close2') })),
+    // 머리·바닥 줄은 role=none(446차 — WCAG 1.3.1): role=dialog는 header·footer를 가두지 않아(HTML-AAM) 상자 제목 줄이 쪽 banner, 단추 줄이 쪽 contentinfo로 나갔다
+    h('header', { role: 'none' }, h('h2', { class: 'dialog-title', id: titleId }, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': '닫기', title: '닫기', onclick: (ev: Event) => clickKind(ev) === 'first' && close(), html: icon('close2') })),
     h('div', { class: 'body' }, typeof body === 'string' ? h('div', { html: body }) : body),
     h(
       'footer',
-      {},
+      { role: 'none' },
       ...buttons.map((b) =>
         h(
           'button',
