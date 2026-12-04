@@ -10,7 +10,7 @@ import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
 import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
 import { unmark } from './filetext';
-import { noteLogged } from './ui/dom';
+import { noteLogged, showText } from './ui/dom';
 /**
  * 차례로 이어 붙일 글 조각들: 도면 글 표시(ft — filetext.ts)가 조각 경계에서 나뉘면 그 조각 안에서 닫고 다음 조각에서 다시 연다
  * (프롬프트를 키워드 단추로 나눌 때 — 번역층은 글 마디마다 지킨다)
@@ -245,7 +245,8 @@ export class CommandLine {
     for (const w of this.watchers) w.print?.(text, cls, measure);
     const div = document.createElement('div');
     if (cls) div.className = cls;
-    div.textContent = text;
+    // 날 오류 글(rawMark)은 lang="en" 마디로(447차 — showText)
+    showText(div, text);
     // 붙이기 전에 정한다(399차 — LOG_BURST). 단조 시계(378차 — 시계 뜀에 창이 멈추지 않게)
     const now = performance.now();
     if (now - this.burstAt >= 1000) [this.burstAt, this.burstLines, this.burstTail] = [now, 0, false];

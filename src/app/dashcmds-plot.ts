@@ -20,7 +20,7 @@ import { mediaName, paperKeyOfSize, paperOf, userPaperKey } from './papers';
 import { plotViewRect } from './pagesetup-ui';
 import { fileNameMode } from './script';
 import { ask, form } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 
 export const PLOT_DEVICES = ['DWG To PDF.pc3', 'AutoCAD PDF (General Documentation).pc3', 'AutoCAD PDF (High Quality Print).pc3', 'AutoCAD PDF (Smallest File).pc3', 'AutoCAD PDF (Web and Mobile).pc3', 'SVG', '없음'];
@@ -453,7 +453,7 @@ async function sourceDrawing(app: App, ctx: CommandContext, byName: boolean): Pr
     const d = await readDrawingFile(app, f);
     return { name: d.name, doc: d.doc };
   } catch (e) {
-    ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
     return null;
   } finally {
     app.ui.setBusy(null);

@@ -26,7 +26,7 @@ import { form, h } from './ui/dom';
 import { checkbox, modal, select, textInput } from './util2-ui';
 import { outputName, pickOneFile, readTextFile, registerOnce, saveText } from './blkcmds-io';
 import { attachImageFile } from './blkcmds-xref';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 
 // ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ async function readSystemClipboard(): Promise<{ image: Blob | null; text: string
       }
     } else if (cb.readText) out.text = await cb.readText();
   } catch (e) {
-    out.error = e instanceof Error ? e.message : String(e);
+    out.error = errText(e);
   }
   if (out.text !== null && !out.text.trim()) out.text = null;
   return out;

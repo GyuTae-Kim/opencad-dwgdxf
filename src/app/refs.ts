@@ -12,7 +12,7 @@ import { SpaceScene } from './scene';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { type MenuItem, dialog, h, showMenu, toast } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { failureLine, isChunkFailure } from './openerror';
 
 export interface RefItem {
@@ -251,7 +251,7 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
       out.push(f.name);
       if (old) refHooks.onXrefReload?.(key, { name: old.name, doc: old.doc }, { name: f.name, doc: res.doc });
     } catch (e) {
-      app.cmd.print(`${ft(f.name)}: 외부 참조를 열지 못했습니다(${e instanceof Error ? e.message : String(e)}).`, 'err');
+      app.cmd.print(`${ft(f.name)}: 외부 참조를 열지 못했습니다(${errText(e)}).`, 'err');
     }
   }
   if (out.length) {

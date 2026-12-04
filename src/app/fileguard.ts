@@ -11,7 +11,7 @@
 import { type CadDocument, tableKey } from '../core/model';
 import { currentLanguage, translate } from '../../site/i18n-core.mjs';
 import { fileGuard } from './i18n';
-import { unmark } from './filetext';
+import { RAW_MARK, unmark } from './filetext';
 
 const MARKED = /⁨([^⁨⁩]*)⁩/g;
 /** 자리 표시 글자(사용 영역). 원문에 이미 있으면(기호 글꼴 등) 자리 표시를 쓰지 않는다 */
@@ -217,6 +217,18 @@ export function installFileGuard(src: NameSource): void {
   names = isName;
   // el은 글 마디면 부모 요소, 속성이면 그 요소(고르기 항목·명령행 줄에는 번역할 속성을 두지 않는다)
   fileGuard.fn = (text, language, el) => {
+    // 날 오류 글을 lang="en" 마디로 나눈 줄(447차 — dom.ts showText): 줄 통째(날 글 자리는 도면 글처럼 지킴)를 옮겨 이 글 마디 몫을 준다 —
+    // 마디마다 옮기면 「…하지 못했습니다: 」가 틀 「…: {0}」에 맞지 않아 한국어로 남는다
+    const rawLine = el.getAttribute('data-raw');
+    if (rawLine !== null) {
+      const pieces = rawLine.split(RAW_MARK);
+      const i = pieces.findIndex((p, k) => k % 2 === 0 && p === text);
+      if (i >= 0) {
+        const names = el.closest(LOG) ? isName : undefined;
+        const out = guardedTranslate(pieces.map((p, k) => (k % 2 ? '\u2068\u001f\u2069' : p)).join(''), language, names)!.split('\u001f');
+        if (out.length * 2 - 1 === pieces.length) return out[i / 2];
+      }
+    }
     const t = text.trim();
     // 값이 글 그대로이거나 표 열쇠(대문자)인 고르기 항목. 보이는 글도 값과 같을 때만(329차): 다시 훑을 때 text는 기록해 둔 원문이라,
     // 앱이 이름표를 먼저 옮긴 항목(편집기 글꼴 「Malgun Gothic」 — 값 「맑은 고딕」)이 원문 = 값으로 보여 한국어로 되돌아갔다

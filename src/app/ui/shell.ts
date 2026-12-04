@@ -19,7 +19,7 @@ import { addCtbFiles } from '../ctblib';
 import { isoState, setIso } from '../viewtools-iso';
 import { maximized, maximizedLabel } from '../viewtools-vpmax';
 import { markBy, pickColor } from './colorpick';
-import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, tabKeyTarget, toast, toastArea, undoToast } from './dom';
+import { type MenuItem, closeOnBack, dialog, focusables, formatBytes, h, iconSpan, inAppWindow, linksOutOfAppWindow, loggedNow, moveMenuOpener, clickKind, refocusStuck, relangToasts, showMenu, showText, tabKeyTarget, toast, toastArea, undoToast } from './dom';
 import { applyUpdate } from '../pwa-app';
 import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
@@ -2262,7 +2262,7 @@ export class Shell implements UiHooks {
     const close = h('button', { type: 'button', class: 'icon-btn start-error-close', title: '안내 닫기', 'aria-label': '안내 닫기', html: icon('close2') });
     close.addEventListener('click', () => (this.startError.hidden = true));
     this.startError.replaceChildren(
-      h('div', { class: 'start-error-body' }, h('strong', { class: 'start-error-name', translate: 'no' }, this.startErrorName?.() ?? name), h('p', { class: 'start-error-msg' }, info.message), h('p', { class: 'start-error-hint' }, info.hint)),
+      h('div', { class: 'start-error-body' }, h('strong', { class: 'start-error-name', translate: 'no' }, this.startErrorName?.() ?? name), showText(h('p', { class: 'start-error-msg' }), info.message), h('p', { class: 'start-error-hint' }, info.hint)),
       close,
     );
     // 같은 틱에 명령행 기록(알림 영역)에 같은 소식(이름 — 까닭·할 일)을 적었고 기록이 읽히면 상자는 보이기만 한다(399차 — 356차 알림 꼴:

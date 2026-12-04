@@ -14,8 +14,24 @@
 /** 도면 글 표시: 앱 글에 이어 붙일 때 이것으로 감싼다(화면 번역층이 옮기지 않는다). 번역층을 거치지 않는 글(복사·저장·비교)에는 쓰지 않는다 */
 export const ft = (s: string): string => `⁨${s}⁩`;
 
-/** ft() 표시를 뺀 글 */
-export const unmark = (s: string): string => s.replace(/[⁨⁩]/g, '');
+/** ft()·rawMark() 표시를 뺀 글 */
+export const unmark = (s: string): string => s.replace(/[\u2066\u2068\u2069]/g, '');
+
+/**
+ * 날 오류 글 표시(447차 — WCAG 3.1.2 부분 언어): 브라우저·엔진이 던진 영어 예외 글(「Failed to fetch」·「Maximum call stack size exceeded」)을
+ * 앱 글에 이어 붙일 때 줄마다 U+2066·U+2069로 감싼다(한글이 없고 라틴 글자가 있을 때만 — 앱이 던진 한국어 오류 글은 그대로). 화면은 그 자리를
+ * lang="en" 마디로 나누고(ui/dom.ts showText), 번역층은 도면 글처럼 옮기지 않는다(fileguard.ts). 글은 지우지 않는다(진단에 필요 — AutoCAD 명령행 꼴)
+ */
+export const rawMark = (s: string): string => (/[A-Za-z]/.test(s) && !/[가-힣]/.test(s) ? s.replace(/[^\n]+/g, (l) => `\u2066${l}\u2069`) : s);
+/** rawMark 표시 자리(split — 홀수 자리가 날 글) */
+export const RAW_MARK = /\u2066([^\u2066\u2069]*)\u2069/;
+/** 예외 값의 글(날 글이면 rawMark로 감쌈) — 「…하지 못했습니다: {0}」 틀에 끼운다 */
+export const errText = (e: unknown): string => rawMark(e instanceof Error ? e.message : String(e));
+/** 예외 값만 찍는 줄: 날 글이면 이미 있는 원문 「오류: {0}」로 감싼다(날 글만 홀로 보이지 않게 — 새 원문 0), 한국어 앱 오류 글은 그대로 */
+export const errLine = (e: unknown): string => {
+  const t = errText(e);
+  return t.includes('\u2066') ? `오류: ${t}` : t;
+};
 
 /** 사이트 이름(site/metadata.json siteName — 다섯 언어 사전에 열쇠가 있다) */
 const SITE_NAME = 'OpenCAD DWG·DXF 캐드';

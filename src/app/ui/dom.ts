@@ -3,6 +3,7 @@ import { icon } from './icons';
 import { SHORT_HEIGHT, clampBox } from './layout';
 import { decimalText } from '../datetext';
 import { uiText } from '../i18n-text';
+import { RAW_MARK } from '../filetext';
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -22,6 +23,18 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     if (c === null || c === undefined || c === false) continue;
     el.append(typeof c === 'string' ? document.createTextNode(c) : c);
   }
+  return el;
+}
+
+/**
+ * 글을 el에 넣는다(447차 — WCAG 3.1.2 부분 언어): 날 오류 글 표시(filetext.ts rawMark)는 lang="en"·translate="no" 마디로 나누고, 나눈 줄은 data-raw에
+ * 원문 줄을 두어 번역층의 지킴(fileguard.ts)이 줄 통째로 옮긴 뒤 글 마디마다 제 몫을 준다(틀 「…: {0}」이 그대로 맞음). 표시가 없으면 textContent와 같다
+ */
+export function showText<E extends Element>(el: E, text: string): E {
+  const parts = text.split(RAW_MARK);
+  el.replaceChildren(...parts.map((p, i) => (i % 2 ? h('span', { lang: 'en', translate: 'no' }, p) : p)).filter((p) => p !== ''));
+  if (parts.length > 1) el.setAttribute('data-raw', text);
+  else el.removeAttribute('data-raw');
   return el;
 }
 
@@ -111,7 +124,7 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
   const quiet = !action && logged !== null && logShown(logged);
   if (!action) logged = null;
   const textId = `toast-text-${++toastSeq}`;
-  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' && !quiet ? 'alert' : undefined, 'aria-hidden': quiet ? 'true' : undefined }, h('span', { class: 'toast-text', id: textId }, text));
+  const t = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, role: kind === 'error' && !quiet ? 'alert' : undefined, 'aria-hidden': quiet ? 'true' : undefined }, showText(h('span', { class: 'toast-text', id: textId }), text));
   if (action) {
     t.classList.add('has-action');
     // 단추 든 알림은 쌓인다 — 둘이면(새 버전·조각 받기 실패) 「새로 고침」·「알림 닫기」가 둘씩 같은 이름이었다(424차 — WCAG 2.4.6·4.1.2): 두 단추 모두 제 알림 글을 설명으로
@@ -268,7 +281,7 @@ export function relangToasts(): void {
       continue;
     }
     const text = make();
-    t.querySelector('.toast-text')!.textContent = text;
+    showText(t.querySelector('.toast-text')!, text);
     // 같은 글 알림 묶기(271차)도 새 글로
     if (toastKeys.has(t)) toastKeys.set(t, `${kind}\n${text}`);
   }

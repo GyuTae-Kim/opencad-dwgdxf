@@ -35,7 +35,7 @@ import { commitResults } from './modify';
 import { SAVE_TYPES } from './save';
 import { form, h } from './ui/dom';
 import type { Pt } from './view';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { askInt, askKeyword, askYesNo, button, checkbox, modal, padWide, rememberErased, select, textWidth } from './util2-ui';
 
@@ -746,7 +746,7 @@ export function registerUtil2BlockCommands(app: App): void {
           app.engine.closeDoc(res.docId);
         }
       } catch (e) {
-        ctx.print(`블록을 쓰지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        ctx.print(`블록을 쓰지 못했습니다: ${errText(e)}`, 'err');
       } finally {
         app.ui.setBusy(null);
       }

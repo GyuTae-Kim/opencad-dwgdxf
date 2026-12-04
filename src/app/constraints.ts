@@ -21,13 +21,13 @@ import type { DocState } from './docstate';
 import { type Highlight as HL, Highlight, type Picked, commitOutcome, lockedInStore, nearestEnd, pickCurve, pickPoint, refPoint } from './constraints-pick';
 import { askKeyword, askText, button, loadPref, modal, savePref, selectWithKeywords } from './util2-ui';
 import { prefFields } from './prefstore';
-import { ask, form, h } from './ui/dom';
+import { ask, form, h, showText } from './ui/dom';
 import { currentUcs } from './ucs';
 import type { Pt } from './view';
 import { installAcadConstraintSync } from './constraints-acad';
 import { lwCount } from '../core/lwpoly';
 import { polyCount } from '../core/polyverts';
-import { ft } from './filetext';
+import { errLine, errText, ft, rawMark } from './filetext';
 import { uiText } from './i18n-text';
 
 const kw = (key: string, label: string): Keyword => ({ key, label });
@@ -59,7 +59,7 @@ function applyGeo(app: App, ctx: CommandContext, label: string, c: GeoConstraint
   try {
     prepared = prepareGeo(st.doc, c);
   } catch (e) {
-    ctx.print(e instanceof MakeError ? e.message : String(e), 'err');
+    ctx.print(e instanceof MakeError ? e.message : errLine(String(e)), 'err');
     return false;
   }
   const out = addConstraints(st.doc, readStore(st.doc), [prepared], { order, locked: lockedInStore(app) });
@@ -434,7 +434,7 @@ async function askDimText(app: App, ctx: CommandContext, c: DimConstraint, store
     try {
       parseParamExpr(expr);
     } catch (e) {
-      ctx.print(`식이 올바르지 않습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      ctx.print(`식이 올바르지 않습니다: ${errText(e)}`, 'err');
       continue;
     }
     const ev = evaluateParams([...storeParamDefs(store), { name, expr, reference: false }], 1);
@@ -471,7 +471,7 @@ async function finishDim(app: App, ctx: CommandContext, label: string, base: Dim
   try {
     c = prepareDim(st.doc, c, r.point);
   } catch (e) {
-    ctx.print(e instanceof MakeError ? e.message : String(e), 'err');
+    ctx.print(e instanceof MakeError ? e.message : errLine(String(e)), 'err');
     return;
   }
   const measured = measureConstraint(st.doc, c);
@@ -677,7 +677,7 @@ function storeFromRows(store: ConstraintStore, rows: ParamRow[]): ConstraintStor
       try {
         parseParamExpr(r.expr);
       } catch (e) {
-        return `${r.name}: ${e instanceof Error ? e.message : String(e)}`;
+        return `${r.name}: ${errText(e)}`;
       }
     }
   }
@@ -728,7 +728,7 @@ async function parametersManager(app: App, ctx: CommandContext): Promise<void> {
   const refresh = () => {
     const s = storeFromRows(store, rows.map((r) => ({ ...r })));
     if (typeof s === 'string') {
-      err.textContent = s;
+      showText(err, s);
       return;
     }
     const ev = evaluateStore(st.doc, s);
@@ -739,7 +739,7 @@ async function parametersManager(app: App, ctx: CommandContext): Promise<void> {
       const e = ev.errors.get(k);
       cell.textContent = e ? '오류' : v === undefined ? '' : r.type === '각도' ? `${numberText(Number(v.toFixed(8)))}°` : formatLength(v, st.units);
       cell.title = e ?? '';
-      if (e && !err.textContent) err.textContent = `${ft(r.name)}: ${e}`;
+      if (e && !err.textContent) showText(err, `${ft(r.name)}: ${rawMark(e)}`);
     }
   };
   const render = () => {

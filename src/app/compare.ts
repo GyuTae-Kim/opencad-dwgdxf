@@ -24,7 +24,7 @@ import { baseName } from './export';
 import type { Pt } from './view';
 import { BoxList, type EntityBox } from '../render/displaylist';
 import type { Box } from '../edit/compare';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 let session: CompareSession | null = null;
 let toolbar: CompareToolbar | null = null;
@@ -61,7 +61,7 @@ async function sourceFromFile(app: App, ctx: CommandContext, file: File): Promis
     // 객체 상자는 워커가 묶어 보낸 그대로 온다
     return { name: file.name, doc: res.doc, bounds, boxes: boxMap(res.model.boxes ? new BoxList(res.model.boxes) : l.entities), size: file.size, workerDocId: res.docId };
   } catch (e) {
-    ctx.print(`${ft(file.name)}: 도면을 읽지 못했습니다(${e instanceof Error ? e.message : String(e)}).`, 'err');
+    ctx.print(`${ft(file.name)}: 도면을 읽지 못했습니다(${errText(e)}).`, 'err');
     return null;
   } finally {
     app.ui.setBusy(null);
@@ -362,7 +362,7 @@ async function compareExport(app: App, ctx: CommandContext): Promise<void> {
     const c = snap.counts;
     ctx.print(`스냅샷 "${ft(name)}"을(를) 열었습니다: 현재 도면에서만 ${c.current}개, 차이 없음 ${c.common}개, 비교 도면에서만 ${c.compare}개, 구름형 리비전 ${c.clouds}개. QSAVE나 SAVEAS로 저장하십시오.`);
   } catch (e) {
-    ctx.print(`스냅샷을 만들지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`스냅샷을 만들지 못했습니다: ${errText(e)}`, 'err');
   } finally {
     app.ui.setBusy(null);
   }

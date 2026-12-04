@@ -29,7 +29,7 @@ import { SAVE_TYPES } from './save';
 import { ask, toast, visibleInterval } from './ui/dom';
 import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from './refedit-ui';
 import { rememberFile } from './sessionfiles';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { prefGet, prefMerge, prefNumber, prefSet } from './prefstore';
 
@@ -521,7 +521,7 @@ async function openSession(app: App, ctx: CommandContext, st: DocState, lv: Leve
   try {
     res = openWorkingSet(target, { host: st.doc, space, attdefs: settings.attdefs, newHandle, importer });
   } catch (e) {
-    ctx.print(`참조를 열지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`참조를 열지 못했습니다: ${errText(e)}`, 'err');
     return;
   }
   if (!res.copies.length) {
@@ -643,7 +643,7 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
       old.dispose(app.view.renderer);
       if (fmt.version !== xdoc.version && xdoc.format === 'dwg') ctx.print(`참고: ${xdoc.version} 형식은 쓸 수 없어 ${fmt.version} 형식으로 저장했습니다.`);
     } catch (e) {
-      ctx.print(`외부 참조 도면을 저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+      ctx.print(`외부 참조 도면을 저장하지 못했습니다: ${errText(e)}`, 'err');
     } finally {
       app.ui.setBusy(null);
     }

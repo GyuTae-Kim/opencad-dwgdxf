@@ -17,7 +17,7 @@ import { pickFiles } from './drawingfiles';
 import { download } from './export';
 import { loadPref, savePref } from './util2-ui';
 import { prefFields } from './prefstore';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 export type Print = (text: string, cls?: 'err' | 'res') => void;
 
@@ -210,7 +210,7 @@ export async function pickImportSource(app: App, print: Print): Promise<ImportSo
     const d = await readDrawingFile(app, f);
     return { file: f.name, states: listLayerStates(d.doc).map((s) => s.state), source: d.doc };
   } catch (e) {
-    print(e instanceof LasFormatError ? e.message : `${ft(f.name)}을(를) 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    print(e instanceof LasFormatError ? e.message : `${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
     return null;
   } finally {
     app.ui.setBusy(null);

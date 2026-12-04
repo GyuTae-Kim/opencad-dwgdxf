@@ -14,7 +14,7 @@ import { SNAP_NAMES } from './snap';
 import type { SnapKind } from './view';
 import { h } from './ui/dom';
 import { askKeyword, askText, button, feedPrompt, isNested, listBox, loadPref, modal, padWide, savePref, select, takeErased, textInput, rememberErased, type ErasedItem } from './util2-ui';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { prefFields } from './prefstore';
 import { guardedTranslate } from './fileguard';
 import { currentLanguage, translate } from '../../site/i18n-core.mjs';
@@ -442,7 +442,7 @@ export function registerUtil2MiscCommands(app: App): void {
         pushHistory(text, v);
         if (nested) feedPrompt(app, calcAnswer(v));
       } catch (e) {
-        ctx.print(e instanceof CalcError ? `CAL: ${e.message}` : `CAL: 식을 계산하지 못했습니다(${e instanceof Error ? e.message : String(e)}).`, 'err');
+        ctx.print(e instanceof CalcError ? `CAL: ${e.message}` : `CAL: 식을 계산하지 못했습니다(${errText(e)}).`, 'err');
       }
     },
   });

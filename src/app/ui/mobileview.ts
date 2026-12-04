@@ -16,7 +16,7 @@ import type { MeasureResult } from '../measure-result';
 import { balanceMarks } from '../commandline';
 import { ft, unmark } from '../filetext';
 import { mergeChanged, prefGet, prefSet } from '../prefstore';
-import { h, showMenu, toast } from './dom';
+import { h, showMenu, showText, toast } from './dom';
 import { icon } from './icons';
 import { ribbonOverlay } from './layout';
 import { copyViewLink } from '../viewlink-app';
@@ -630,7 +630,7 @@ export class MobileView {
     // 직전 결과(MEASUREGEOM처럼 이어서 재는 명령): 마지막 측정 값, 없으면 마지막 두 줄
     const blocks = latestResults(resultBlocks(this.lines));
     if (blocks.some((b) => 'measure' in b)) for (const b of blocks) body.append(this.resultEl(b));
-    else for (const l of this.lines.slice(-2)) body.append(h('div', { class: `mv-res ${l.cls}` }, l.text));
+    else for (const l of this.lines.slice(-2)) body.append(showText(h('div', { class: `mv-res ${l.cls}` }), l.text));
     body.append(h('div', { class: 'mv-prompt' }, parts.text));
     const acts = h('div', { class: 'mv-acts' });
     // <기본값>이 키워드와 같으면(<객체(O)>) 그 키워드 단추를 앞세우고 따로 두지 않는다
@@ -694,7 +694,7 @@ export class MobileView {
 
   /** 결과 덩어리 하나: 측정 값은 큰 값 카드(펼침 상태를 기억), 나머지는 명령행 글 그대로 */
   private resultEl(b: ResultBlock): HTMLElement {
-    if ('line' in b) return h('div', { class: `mv-res ${b.line.cls ?? ''}` }, b.line.text);
+    if ('line' in b) return showText(h('div', { class: `mv-res ${b.line.cls ?? ''}` }), b.line.text);
     const el = measureView(b.measure, b.text);
     el.open = this.rawOpen;
     el.addEventListener('toggle', () => (this.rawOpen = el.open));

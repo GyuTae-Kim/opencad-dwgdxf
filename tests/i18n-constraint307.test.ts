@@ -91,8 +91,9 @@ describe('파라메트릭 구속 묶음의 번역과 306차가 남긴 것(307차
       'r.reference ? `${r.type}(참조)` : r.type',
       "c.type === 'ANGLE' ? '각도' : c.type === 'RADIUS' ? '반지름' : c.type === 'DIAMETER' ? '지름' : c.type === 'HDIST' ? '수평' : c.type === 'VDIST' ? '수직' : '정렬'",
       "return `${r.name || '(빈 이름)'}: ${why}`;",
-      'return `${r.name}: ${e instanceof Error ? e.message : String(e)}`;',
-      'err.textContent = `${ft(r.name)}: ${e}`;',
+      // 447차: 날 글은 errText·rawMark 표시로, 오류 칸은 showText(lang 마디)
+      'return `${r.name}: ${errText(e)}`;',
+      'showText(err, `${ft(r.name)}: ${rawMark(e)}`);',
       // 339차: 안내 문장은 명령행에서 틀 「참고: {0}」의 {0} 자리라 uiText로 끼운다(front337 339차 절)
       'app.cmd.print(`참고: ${uiText(msg)}`)',
       ...GC.map(([n, k]) => `{ key: '${k}', label: '${n}',`),

@@ -24,7 +24,7 @@ import { memOf, previewOf, visibleEntities } from './modify2-util';
 import type { OverlayGeom, Pt } from './view';
 import { lwPoints, packBulge } from '../core/lwpoly';
 import { MSG } from '../edit/geom/types';
-import { ft } from './filetext';
+import { errLine, ft } from './filetext';
 
 /** -HATCH 그라데이션 이름 ↔ 해치 객체의 그라데이션 이름 */
 export const GRADIENT_NAMES: [string, string][] = [
@@ -476,7 +476,7 @@ export function registerDashHatchCommands(app: App): void {
             gradient: gradient ?? undefined,
           });
         } catch (e) {
-          ctx.print(e instanceof Error ? e.message : String(e), 'err');
+          ctx.print(errLine(e), 'err');
           return;
         }
         Object.assign(hatch, {

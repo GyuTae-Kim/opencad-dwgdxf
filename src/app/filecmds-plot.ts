@@ -12,7 +12,7 @@ import { pickFiles } from './drawingfiles';
 import { download } from './export';
 import { registerPlotStampCommand } from './filecmds-stamp';
 import { ask, form } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 
 /** 지금 공간(모형 또는 배치)의 플롯 스타일 표 이름 */
 function currentSheet(st: DocState): string {
@@ -131,7 +131,7 @@ export function registerFilePlotCommands(app: App, reg: (c: Command) => void): v
       try {
         stb = ctbToStb(text);
       } catch (e) {
-        ctx.print(`변환하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+        ctx.print(`변환하지 못했습니다: ${errText(e)}`, 'err');
         return;
       }
       const data = await packPia(stb, 'STB');

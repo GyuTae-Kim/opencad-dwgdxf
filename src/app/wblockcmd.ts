@@ -15,7 +15,7 @@ import { unlockedOnly } from './layers';
 import { SAVE_TYPES } from './save';
 import { askText, rememberErased } from './util2-ui';
 import type { Pt } from './view';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 
 const BAD_FILE = /[<>/\\":;?*|]/;
@@ -53,7 +53,7 @@ async function writeWblock(app: App, ctx: CommandContext, source: WblockSource, 
       app.engine.closeDoc(res.docId);
     }
   } catch (e) {
-    ctx.print(`블록을 쓰지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`블록을 쓰지 못했습니다: ${errText(e)}`, 'err');
     return false;
   } finally {
     app.ui.setBusy(null);

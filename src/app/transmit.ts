@@ -22,7 +22,7 @@ import { installFileRegistry, sessionFile } from './sessionfiles';
 import { usedShxFonts } from './shxfonts';
 import { loadFonts } from './fontstore';
 import { dialog, formatBytes, h } from './ui/dom';
-import { ft } from './filetext';
+import { errText, ft } from './filetext';
 import { prefGet, prefMerge } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
@@ -430,7 +430,7 @@ async function runTransmit(app: App, ctx: CommandContext): Promise<void> {
   try {
     built = await buildPackage(app, st, sources, v.settings, v.memo);
   } catch (e) {
-    ctx.print(`전송 패키지를 만들지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, 'err');
+    ctx.print(`전송 패키지를 만들지 못했습니다: ${errText(e)}`, 'err');
     return;
   } finally {
     app.ui.setBusy(null);
