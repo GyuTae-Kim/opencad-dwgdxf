@@ -36,6 +36,11 @@ export interface Field {
   readonly?: boolean;
   /** 이름표가 도면에서 온 글(속성 태그) — 화면 번역층이 옮기지 않는다(104차) */
   fileLabel?: boolean;
+  /**
+   * 넣을 값의 도움 글(444차 — WCAG 3.3.5): 칸 이름만으로는 넣을 값을 알 수 없고 넘는 값을 오류 없이 다른 값으로 바꾸는 칸에만.
+   * 특성 팔레트는 칸 줄 안 한 줄·칸 설명(aria-describedby)으로, 빠른 특성은 칸 title로 보인다
+   */
+  hint?: string;
 }
 
 export const LINEWEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
@@ -248,7 +253,8 @@ export function geometryFields(type: string): Field[] {
             m.z *= k;
           },
         },
-        { ...scalar('반지름 비율', 'ratio', 'number', true), set: (e, v) => ((e as unknown as Any).ratio = Math.min(1, num(v))) },
+        // 444차: 단축÷장축이라는 뜻과 받는 범위가 화면 어디에도 없었다(10을 넣으면 오류 없이 1) — 도움 글로(값은 그대로 1로 묶음)
+        { ...scalar('반지름 비율', 'ratio', 'number', true), hint: '단축 반지름 ÷ 장축 반지름, 0보다 크고 1 이하(1보다 큰 값은 1)', set: (e, v) => ((e as unknown as Any).ratio = Math.min(1, num(v))) },
       ];
     case 'POINT':
       return [coord('위치 X', 'position', 'x'), coord('위치 Y', 'position', 'y'), coord('위치 Z', 'position', 'z')];
