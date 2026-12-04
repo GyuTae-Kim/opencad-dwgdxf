@@ -34,6 +34,8 @@ const norm = (tags: readonly RawTag[]) =>
 const SAMPLES = ['samples-dxf/sample_AC1032_ascii.dxf', 'samples-dxf/sample_AC1015_ascii.dxf', 'samples/sample_AC1032.dwg', 'samples/sample_AC1015.dwg', 'samples/sample_AC1018.dwg', 'samples/sample_AC1014.dwg']
   .map((r) => [r, fixture(r)] as const)
   .filter((x): x is readonly [string, string] => !!x[1]);
+/** 455차: 표본이 없으면 each가 시험을 만들지 않아 CI 셈에 안 잡혔다 — 자리 행 하나를 두어 건너뜀(skipped)으로 드러낸다 */
+const ROWS: readonly (readonly [string, string])[] = SAMPLES.length ? SAMPLES : [['(표본 없음 — CAD_FIXTURES)', '']];
 
 describe('값 변환', () => {
   it('트루컬러(92)와 투명도(440)', () => {
@@ -48,7 +50,7 @@ describe('값 변환', () => {
 });
 
 describe('AutoCAD 표본의 도면층 상태', () => {
-  it.skipIf(!SAMPLES.length).each(SAMPLES)('%s: 명명된 뷰의 숨은 상태를 읽는다', (_rel, p) => {
+  it.skipIf(!SAMPLES.length).each(ROWS)('%s: 명명된 뷰의 숨은 상태를 읽는다', (_rel, p) => {
     const doc = readFixture(p);
     expect(layerTableXdict(doc)).not.toBeNull();
     expect(listLayerStates(doc)).toEqual([]);
@@ -86,7 +88,7 @@ describe('AutoCAD 표본의 도면층 상태', () => {
     }
   });
 
-  it.skipIf(!SAMPLES.length).each(SAMPLES)('%s: 바꾸지 않은 상태를 같은 태그로 다시 쓴다', (_rel, p) => {
+  it.skipIf(!SAMPLES.length).each(ROWS)('%s: 바꾸지 않은 상태를 같은 태그로 다시 쓴다', (_rel, p) => {
     const doc = readFixture(p);
     const s = listLayerStates(doc, { hidden: true })[0]!;
     const x = doc.objects.get(s.handle) as XRecordObject;
