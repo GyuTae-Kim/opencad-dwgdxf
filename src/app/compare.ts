@@ -54,7 +54,8 @@ function sourceFromDoc(d: DocState): CompareSource {
 async function sourceFromFile(app: App, ctx: CommandContext, file: File): Promise<CompareSource | null> {
   app.ui.setBusy(`${ft(file.name)} 읽는 중…`, 0);
   try {
-    const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? '비교할 도면 읽는 중…' : '비교할 도면 준비 중…', stage === 'read' ? f * 0.8 : 0.9));
+    // 읽기는 막대 앞 몫(0~0.45) — 끝나면 덮개를 걷고 그림 틀 없이 곧 「도면 비교 중…」 0.5가 뜬다(461차 ①: 전에는 0.9까지 채운 뒤 0.5로 돌아갔다)
+    const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? '비교할 도면 읽는 중…' : '비교할 도면 준비 중…', stage === 'read' ? f * 0.4 : 0.45));
     // 읽는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 읽은 워커 문서를 닫고 끝낸다(457차 — 전에는 앞 비교를 닫고 모형으로 바꾸고 「도면 비교 중…」 막을 띄운 뒤에야 버렸다)
     if (ctx.signal?.aborted) {
       app.engine.closeDoc(res.docId);

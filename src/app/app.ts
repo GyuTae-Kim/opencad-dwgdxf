@@ -1423,10 +1423,12 @@ export class App {
   private openCount = 0;
   private openPreview: LoadPreview | null = null;
 
-  async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other')): Promise<DocState | null> {
+  async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other'), from = 0): Promise<DocState | null> {
     const size = data.byteLength;
     this.openCount++;
-    this.ui.setBusy(`${ft(name)} 여는 중…`, 0);
+    // from: 앞 일이 막대에서 이미 쓴 몫(주소로 열기의 받기 — 461차 ①: 전에는 받기가 100%까지 채운 뒤 여는 단계가 3%부터 다시 채웠다). 여는 단계는 나머지 몫에
+    const at = (v: number) => from + (1 - from) * v;
+    this.ui.setBusy(`${ft(name)} 여는 중…`, at(0));
     // 점진 빌드: 장면을 만드는 동안 오는 조각을 먼저 그린다(문서·장면이 다 오면 탭을 연다)
     const preview = new LoadPreview(this.view.renderer);
     const showPreview = () => {
@@ -1449,7 +1451,7 @@ export class App {
         data,
         (stage, f) => {
           const label = stage === 'read' ? '도면 읽는 중' : stage === 'fonts' ? '글꼴 받는 중' : stage === 'build' ? '화면 그리는 중' : stage === 'scene' || stage === 'document' ? '도면 정보 받는 중' : '처리 중';
-          this.ui.setBusy(`${label}…`, stage === 'read' ? f * 0.6 : stage === 'fonts' ? 0.62 : stage === 'build' ? 0.64 + f * 0.26 : stage === 'document' ? 0.9 + f * 0.1 : 0.9);
+          this.ui.setBusy(`${label}…`, at(stage === 'read' ? f * 0.6 : stage === 'fonts' ? 0.62 : stage === 'build' ? 0.64 + f * 0.26 : stage === 'document' ? 0.9 + f * 0.1 : 0.9));
         },
         (part, view) => {
           const first = preview.empty;
