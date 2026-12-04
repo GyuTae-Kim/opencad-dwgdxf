@@ -282,10 +282,11 @@ const PLACEHOLDER_ONLY: [string, string][] = [
   ['app/aliasedit.ts', "  search.placeholder = '별칭 또는 명령 검색';"],
   ['app/sysvars.ts', "  search.placeholder = '이름 또는 설명 검색';"],
   ['app/blkcmds-palette.ts', "    this.filter = h('input', { type: 'search', placeholder: '이름 필터(* ? 사용 가능)', 'aria-label': '블록 이름 필터' }) as HTMLInputElement;"],
-  ['app/ui/palettes.ts', "    const search = h('input', { class: 'search', placeholder: '도면층 이름 찾기', value: this.layerFilter, 'aria-label': '도면층 찾기' });"],
-  // 393차: 두 칸에 autocapitalize off(화면 자판 첫 글자 대문자 끔)를 더함 — 이름은 그대로 aria-label
-  ['app/textedit/palette.ts', "  const find = h('input', { class: 'search', placeholder: '찾을 문자 (Enter)', 'aria-label': '찾을 문자', autocapitalize: 'off', 'data-field': 'find-query' }) as HTMLInputElement;"],
-  ['app/textedit/palette.ts', "  const rep = h('input', { class: 'search', placeholder: '대치할 문자', 'aria-label': '대치할 문자', autocapitalize: 'off', style: 'margin-top:4px', 'data-field': 'find-replace' }) as HTMLInputElement;"],
+  // 445차: 도면층 찾기 칸에 autocapitalize·autocorrect off(화면 자판 첫 글자 대문자·자동 고침 끔)를 더함 — 이름은 그대로 aria-label
+  ['app/ui/palettes.ts', "    const search = h('input', { class: 'search', placeholder: '도면층 이름 찾기', value: this.layerFilter, 'aria-label': '도면층 찾기', autocapitalize: 'off', autocorrect: 'off' });"],
+  // 393차: 두 칸에 autocapitalize off(화면 자판 첫 글자 대문자 끔)를, 445차: autocorrect off(자동 고침 끔)를 더함 — 이름은 그대로 aria-label
+  ['app/textedit/palette.ts', "  const find = h('input', { class: 'search', placeholder: '찾을 문자 (Enter)', 'aria-label': '찾을 문자', autocapitalize: 'off', autocorrect: 'off', 'data-field': 'find-query' }) as HTMLInputElement;"],
+  ['app/textedit/palette.ts', "  const rep = h('input', { class: 'search', placeholder: '대치할 문자', 'aria-label': '대치할 문자', autocapitalize: 'off', autocorrect: 'off', style: 'margin-top:4px', 'data-field': 'find-replace' }) as HTMLInputElement;"],
   ['app/util2-misc.ts', "      const input = textInput('', '식 입력 — 예: (12+3)*2, sin(30), 25mm+1in, dist([0,0],[3,4])');"],
   ['app/util2-misc.ts', "      const varName = textInput('', '변수 이름');"],
   ['app/util2-select.ts', "  const valueIn = textInput('', '값');"],
