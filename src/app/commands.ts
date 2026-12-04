@@ -828,7 +828,8 @@ export function entityRings(e: Entity): number[][] | null {
 function massPropLines(app: App, mp: MassProps): string[] {
   const f = (v: number) => L(app, v);
   const ar = (v: number) => area(app, v);
-  const n = (v: number) => (Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(4) : v.toFixed(4));
+  // 464차: 지수 꼴은 앱의 과학 꼴(LUNITS 1 — AutoCAD 「3.3333E+08」, SETVAR 과학 값과 같은 꼴). 전에는 JS 꼴 「3.3333e+8」(1 m 판 mm 도면도 1e8)
+  const n = (v: number) => (Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-3 && v !== 0) ? formatLength(v, { lunits: 1, luprec: 4 }) : v.toFixed(4));
   return [
     '----------------   영역   ----------------',
     `면적:                    ${ar(Math.abs(mp.area))}`,

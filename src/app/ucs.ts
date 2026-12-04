@@ -5,7 +5,7 @@
  */
 import type { CadDocument, Entity, HeaderValue, UcsRecord, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
-import { numberAngleDegrees } from '../core/units';
+import { formatLength, numberAngleDegrees } from '../core/units';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
@@ -238,7 +238,8 @@ export function registerUcsCommands(app: App): void {
           if (o.keyword === '?') {
             const list = namedUcs(st.doc);
             if (!list.length) ctx.print('저장된 UCS가 없습니다.');
-            for (const u of list) ctx.print(`${ft(u.name)}  원점 = ${u.origin.x.toFixed(4)},${u.origin.y.toFixed(4)}  X축 각도 = ${((Math.atan2(u.xAxis.y, u.xAxis.x) * 180) / Math.PI).toFixed(2)}`);
+            // 464차: 원점은 상태 막대·ID·LIST와 같은 도면 단위 글(formatLength — 전에는 넷째 자리 고정이라 「-0.0000」·LUNITS 안 따름, UCS 관리자는 둘째 자리)
+            for (const u of list) ctx.print(`${ft(u.name)}  원점 = ${formatLength(u.origin.x, st.units)},${formatLength(u.origin.y, st.units)}  X축 각도 = ${((Math.atan2(u.xAxis.y, u.xAxis.x) * 180) / Math.PI).toFixed(2)}`);
             return;
           }
           const t = await ctx.getPoint(o.keyword === 'S' ? 'UCS를 저장할 이름 입력 또는 [?]:' : o.keyword === 'R' ? '복원할 UCS의 이름 입력 또는 [?]:' : '삭제할 UCS 이름 입력 <없음>:', { allowText: true });
@@ -293,7 +294,7 @@ export function registerUcsCommands(app: App): void {
       const render = () => {
         body.replaceChildren();
         const rows = [{ name: '표준', rec: null as UcsRecord | null }, ...namedUcs(st.doc).map((r) => ({ name: r.name, rec: r }))].map((it) => {
-          const tr = h('tr', { style: picked === it.name ? 'background:var(--sel, rgba(61,141,255,0.25))' : 'cursor:pointer' }, h('td', { translate: it.rec ? 'no' : undefined }, it.name), h('td', {}, it.rec ? `${it.rec.origin.x.toFixed(2)}, ${it.rec.origin.y.toFixed(2)}` : '0, 0'), h('td', {}, it.rec ? `${((Math.atan2(it.rec.xAxis.y, it.rec.xAxis.x) * 180) / Math.PI).toFixed(2)}°` : '0°'));
+          const tr = h('tr', { style: picked === it.name ? 'background:var(--sel, rgba(61,141,255,0.25))' : 'cursor:pointer' }, h('td', { translate: it.rec ? 'no' : undefined }, it.name), h('td', {}, `${formatLength(it.rec?.origin.x ?? 0, st.units)}, ${formatLength(it.rec?.origin.y ?? 0, st.units)}`), h('td', {}, it.rec ? `${((Math.atan2(it.rec.xAxis.y, it.rec.xAxis.x) * 180) / Math.PI).toFixed(2)}°` : '0°'));
           tr.addEventListener('click', () => {
             picked = it.name;
             render();
