@@ -52,7 +52,7 @@ import { type Override, parseOverride, runPointOverride } from './osnap-override
 import { type ExtAnchor, findExtAnchor, segmentDirAt } from './snap';
 import { DragGhost, type DropAction, commitDrag, dropMenuItems, pasteDragAsBlock, pressKind } from './dragmove';
 import { Lasso } from './lasso';
-import { CtrlTap, composing, ctrlAction, latinName, onceKey, shortcutKey } from './keys';
+import { CtrlTap, composing, ctrlAction, latinName, onceKey, shortcutKey, typedChar } from './keys';
 import { commandLineMenu, commandMenu, idleMenu, osnapItems, showContextMenu } from './ctxmenu';
 import { listGroups } from '../edit/util/groups';
 import {
@@ -3701,8 +3701,9 @@ export class App {
       return;
     }
     // 글자는 명령행으로. 휴대폰 보기 모드는 보내지 않는다(251차): 명령행이 숨어 있어 쌓이기만 하고(Enter는 넣지 않음) 편집 화면으로 바꾸면
-    // 명령행에 남아 그 뒤에 친 글자와 엉뚱한 명령이 되었다(보기 모드의 x + 편집 화면의 l = XL). 아무것도 하지 않고 기본 동작도 막지 않는다
-    if (ev.key.length === 1 && !mod && !ev.altKey && ev.key !== ' ' && !this.viewOnly) {
+    // 명령행에 남아 그 뒤에 친 글자와 엉뚱한 명령이 되었다(보기 모드의 x + 편집 화면의 l = XL). 아무것도 하지 않고 기본 동작도 막지 않는다.
+    // AltGr(윈도는 Ctrl+Alt)·맥 Option으로 친 특수 글자도 글자다(452차 — keys.ts typedChar: 독일어 자판의 상대 좌표 @·{·[·€를 버렸다)
+    if (typedChar(ev) && ev.key !== ' ' && !this.viewOnly) {
       ev.preventDefault();
       this.cmd.typeChar(ev.key);
     } else if (imeFirst && !mod && !ev.altKey && !this.viewOnly) {

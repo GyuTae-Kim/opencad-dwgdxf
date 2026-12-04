@@ -80,6 +80,7 @@ import { previewSegments } from '../edit/table/ops';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type ContextMenuItem, type SubSelection, addHook } from './hooks';
+import { typedChar } from './keys';
 import { type CellOp, cellOp, commitTable, editTableInPlace, fitTable, formatLockedIn, fromTableLocal, lockedLayer, readPicked, tabCell, toTableLocal } from './tablecmds';
 import type { Pt } from './view';
 
@@ -668,7 +669,8 @@ export function registerTableCellSelection(app: App): TableCellSelection {
         state = null;
         return false;
       }
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return false;
+      // 수식 키가 붙은 키는 앱·브라우저 단축키로 넘긴다 — AltGr(윈도 Ctrl+Alt)·맥 Option으로 친 특수 글자(@·{·€ 등)는 글자로 셀에(452차 — keys.ts typedChar)
+      if (((ev.ctrlKey || ev.metaKey || ev.altKey) && !typedChar(ev)) || ev.isComposing) return false;
       const { st, t, anchor } = cur;
       const flow = cur.rt.style.flow;
       if (ev.key === 'Process' || ev.keyCode === 229) {
