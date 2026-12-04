@@ -1,0 +1,377 @@
+// @vitest-environment jsdom
+/**
+ * 457차 (A) 긴 작업 취소 감사(NC 335·STEP 346·SKP 349차와 같은 주제). 표는 docs/CHANGELOG.md 457차 절.
+ * DWG 명령 안의 긴 일(엔진 워커·PDF 만들기)은 Esc·다른 명령 시작·탭 바꿈이 명령 취소 신호(CommandContext.signal — 366차)를 끊는다. 엔진 워커는
+ * 열린 도면 모두를 쥐어 끝낼 수 없으니 그 일은 끝까지 돌고, 명령이 늦게 온 결과를 버려야 한다. 고치기 전에는 다음 넷이 「*취소*」 뒤에도 결과를 냈다:
+ *  - PLOT(PDF): 쪽·PDF를 만든 뒤 내려받기와 완료 글
+ *  - ETRANSMIT: 도면을 쓰고 zip을 묶은 뒤 내려받기와 완료 글
+ *  - COMPARE(파일에서): 비교 도면을 읽은 뒤 앞 비교를 닫고 「도면 비교 중…」 막을 다시 띄운 다음에야 버림
+ *  - IMPORT(DWG·DXF → 블록): 읽은 뒤 블록 정의를 도면에 확정
+ * 가) 정적 표: 멈추는 길 셈(리드 셈 — 끊는 꼴 17줄·src/app Esc 29줄)과 명령 취소 신호를 보는 자리(파일마다). 새 긴 일·멈추는 길이 생기면 표를 고치며 판정한다.
+ * 나) 진짜 App(가짜 화면·명령행·글꼴, 손으로 끝내는 엔진·PDF 만들기) — 일마다 시작 → 끝나기 전에 멈춤(Esc·다른 명령) → 늦게 끝남:
+ *     ① 결과 버림(내려받기·도면 바뀜·비교 설치 0) ② 멈춘 뒤 바쁨 막이 다시 뜨지 않고 마지막은 걷힘 ③ 앞 상태 그대로(앞 비교·명령 취소 맨 위)
+ *     ④ 읽은 비교 도면의 워커 문서는 닫음 ⑤ 「*취소*」 한 번 이하·완료 글 0. 대조: 멈추지 않으면 결과를 낸다.
+ * 셈 밖: 도면 열기(멈추는 길 없음 — 결정 거리), 코어(워커 안). 가짜(내려받기·PDF·파일 고르기·비교 도구 막대)와 붙인 마디는 파일 끝에 되돌린다.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { activeCompare, closeCompare, registerCompareCommands } from '../../src/app/compare';
+import { CompareSession } from '../../src/app/compare-session';
+import { DocState } from '../../src/app/docstate';
+import { download, pdfDocument } from '../../src/app/export';
+import { registerFileExportCommands } from '../../src/app/filecmds-export';
+import { bindCommitHooks } from '../../src/app/hooks';
+import { registerPlotCommands } from '../../src/app/plot';
+import { registerTransmitCommands } from '../../src/app/transmit';
+import { type CadDocument, type Entity, MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
+import { createNewDocument } from '../../src/core/newdoc';
+import { EditSession } from '../../src/edit/session';
+import { type RealApp, makeApp, settle } from '../polish/real-app';
+
+/** 명령이 고를 파일(파일 고르기 창 대신) */
+const ctl = vi.hoisted(() => ({ file: null as File | null }));
+
+vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
+vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
+vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), EngineClient: (await import('../polish/fakes')).FakeEngine }));
+vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
+vi.mock('../../src/app/ui/dom', async (orig) => ({ ...(await orig<object>()), toast: vi.fn() }));
+// 내려받기·PDF 만들기는 시험이 센다. 모형 플롯 쪽은 장면으로 그리니 빈 쪽(용지만 — print388 꼴)
+vi.mock('../../src/app/export', async (orig) => ({
+  ...(await orig<object>()),
+  download: vi.fn(),
+  pdfDocument: vi.fn(),
+  modelPage: () => ({ width: 420, height: 297, layers: [], background: 0xffffff, lwScale: 1 }),
+}));
+vi.mock('../../src/app/drawingfiles', async (orig) => ({ ...(await orig<object>()), pickFiles: async () => (ctl.file ? [ctl.file] : []) }));
+// 비교 도구 막대는 빈 칸(셸이 없는 시험 앱 — latecallbacks366 꼴), 비교할 도면은 「찾아보기」로 고른 파일
+vi.mock('../../src/app/compare-ui', async (orig) => ({
+  ...(await orig<object>()),
+  CompareToolbar: class {
+    update(): void {}
+    setVisible(): void {}
+    dispose(): void {}
+  },
+  chooseDrawing: async () => 'browse',
+  pickDrawingFile: async () => ctl.file,
+}));
+
+const ROOT = process.cwd();
+const rel = (f: string) => relative(ROOT, f).split('\\').join('/');
+
+// ---------------------------------------------------------------------------
+// 도우미
+// ---------------------------------------------------------------------------
+
+/** 손으로 여는 기다림(늦게 끝나는 워커·PDF 만들기) */
+function gate<T>(): { wait: Promise<T>; open: (v: T) => void } {
+  let open!: (v: T) => void;
+  const wait = new Promise<T>((r) => (open = r));
+  return { wait, open };
+}
+
+/** 고를 도면 파일(jsdom File에 arrayBuffer — race449 꼴) */
+function drawingFile(name: string): File {
+  const f = new File(['0'], name);
+  Object.defineProperty(f, 'arrayBuffer', { configurable: true, value: async () => new ArrayBuffer(4) });
+  return f;
+}
+
+/** 모형 공간에 선 하나가 든 도면(IMPORT가 블록으로 옮길 것) */
+function lineDoc(): CadDocument {
+  const d = createNewDocument('metric');
+  const ms = d.blocks.get(MODEL_SPACE)!;
+  const e = { ...entityDefaults(), type: 'LINE', handle: 'A457', owner: ms.recordHandle, start: { x: 0, y: 0, z: 0 }, end: { x: 10, y: 0, z: 0 } } as unknown as Entity;
+  ms.entities.push(e);
+  d.entityIndex.set(e.handle, e);
+  return d;
+}
+
+/** 워커가 돌려준 것처럼(열기 결과) */
+const opened = (docId: number, doc: CadDocument) => ({ docId, doc, readMs: 0, model: { ms: 0, list: { minX: 0, minY: 0, maxX: 10, maxY: 10, entities: [] } } });
+
+type App457 = RealApp & { busy: (string | null)[] };
+
+/** 진짜 App(가짜 화면·명령행·엔진·글꼴) — 바쁨 막 글을 모으고, 「다른 명령」으로 쓸 빈 명령을 둔다 */
+function realApp(): App457 {
+  const h = makeApp();
+  const busy: (string | null)[] = [];
+  h.app.ui.setBusy = (t: string | null) => void busy.push(t);
+  h.app.register({ name: 'NOOP457', title: '빈 명령', run: async () => undefined });
+  return { ...h, busy };
+}
+
+/** 멈추는 길: Esc(명령행·도면 Esc가 부르는 App.cancel)·다른 명령 시작(App.run이 앞 명령을 끊음) */
+const STOPS: [string, (h: App457) => Promise<unknown> | void][] = [
+  ['Esc', (h) => h.app.cancel()],
+  ['다른 명령 시작', (h) => h.app.run('NOOP457')],
+];
+
+/** 멈춘 뒤 공통 판정(②·⑤): 바쁨 막을 다시 띄우지 않고 마지막은 걷힘, 「*취소*」 한 번 이하, 완료 글 0 */
+function afterStop(h: App457, busyAt: number, outAt: number, done: RegExp): string[] {
+  const fails: string[] = [];
+  const raised = h.busy.slice(busyAt).filter((t) => t !== null);
+  if (raised.length) fails.push(`② 멈춘 뒤 바쁨 막을 다시 띄움: ${raised.join(' / ')}`);
+  if (h.busy.length && h.busy.at(-1) !== null) fails.push(`② 바쁨 막이 남음: ${h.busy.at(-1)}`);
+  const out = h.out().slice(outAt);
+  const cancels = out.filter((l) => l === '*취소*').length;
+  if (cancels > 1) fails.push(`⑤ 「*취소*」 ${cancels}번`);
+  const late = out.filter((l) => done.test(l));
+  if (late.length) fails.push(`⑤ 멈춘 뒤 완료 글: ${late.join(' / ')}`);
+  return fails;
+}
+
+const dialogOf = (re: RegExp) => [...document.querySelectorAll<HTMLElement>('.dialog')].find((d) => re.test(d.getAttribute('aria-label') ?? '')) ?? null;
+const buttonIn = (root: ParentNode, label: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.textContent ?? '').trim() === label) ?? null;
+
+beforeAll(async () => {
+  // 명령이 기다리는 모듈을 미리 받아 둔다(공용 규칙 5번)
+  await Promise.all([import('../../src/app/compare-session'), import('../../src/app/drawingfiles')]);
+});
+
+afterEach(() => {
+  ctl.file = null;
+  closeCompare();
+  vi.clearAllMocks();
+  localStorage.removeItem('opencad.etransmit');
+  document.body.replaceChildren();
+});
+
+afterAll(() => {
+  vi.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+// 가) 정적 표
+// ---------------------------------------------------------------------------
+
+/** 끊는 꼴(리드 셈과 같은 글): 워커 끝냄·받기 끊개·끊김 확인·끊기 */
+const PRIMS = /terminate\(|AbortController|signal\.aborted|\.abort\(/;
+/** 명령 취소 신호를 보는 자리(파일마다) — 366차 비교 둘·449차 PDF 셋·457차 PLOT 넷·ETRANSMIT·COMPARE 파일 읽기·IMPORT */
+const SIGNAL_TABLE: Record<string, number> = {
+  'src/app/blkcmds-xref.ts': 1,
+  'src/app/compare.ts': 3,
+  'src/app/editcmds2-image.ts': 1,
+  'src/app/filecmds-export.ts': 1,
+  'src/app/pdfimport.ts': 1,
+  'src/app/plot.ts': 4,
+  'src/app/transmit.ts': 1,
+  'src/app/xcompare.ts': 1,
+};
+
+describe('457차 가) 멈추는 길 표(정적)', () => {
+  it('끊는 꼴 17줄·src/app Esc 29줄(리드 셈)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+    const fails: string[] = [];
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((n) => {
+        const p = join(d, n);
+        return statSync(p).isDirectory() ? walk(p) : /\.ts$/.test(n) ? [p] : [];
+      });
+    let prims = 0;
+    let esc = 0;
+    const seen: Record<string, number> = {};
+    for (const f of walk(join(ROOT, 'src'))) {
+      const text = readFileSync(f, 'utf8');
+      const lines = text.split('\n');
+      prims += lines.filter((l) => PRIMS.test(l)).length;
+      if (rel(f).startsWith('src/app/')) esc += lines.filter((l) => l.includes(`'Escape'`)).length;
+      const n = text.split('ctx.signal?.aborted').length - 1;
+      if (n) seen[rel(f)] = n;
+    }
+    if (prims !== 17) fails.push(`끊는 꼴 ${prims}줄(표 17) — 새 긴 일·멈추는 길이면 판정해 표에`);
+    if (esc !== 29) fails.push(`src/app Esc ${esc}줄(표 29) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
+    for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
+    expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) 일마다 멈춤 — PLOT(PDF)
+// ---------------------------------------------------------------------------
+
+describe('457차 나) PLOT(PDF) — PDF를 만드는 사이 멈추면 내려받지 않는다', () => {
+  /** PLOT 상자에서 확인 → PDF 만들기에서 붙잡힘 */
+  async function plotToPdf(h: App457): Promise<{ run: Promise<void>; pdf: ReturnType<typeof gate<Blob>> }> {
+    const pdf = gate<Blob>();
+    vi.mocked(pdfDocument).mockImplementation(() => pdf.wait);
+    // 모형 장면은 있는 것으로(가짜 엔진은 그리지 않는다)
+    h.app.ensureScene = async () => undefined;
+    registerPlotCommands(h.app);
+    const run = h.app.run('PLOT');
+    await vi.waitFor(() => expect(dialogOf(/^플롯$/), '플롯 상자').not.toBeNull());
+    buttonIn(dialogOf(/^플롯$/)!, '확인')!.click();
+    await vi.waitFor(() => expect(pdfDocument).toHaveBeenCalled());
+    return { run, pdf };
+  }
+
+  it('대조: 멈추지 않으면 PDF를 내려받고 완료 글', async () => {
+    const h = realApp();
+    const { run, pdf } = await plotToPdf(h);
+    pdf.open(new Blob(['%PDF']));
+    await run;
+    expect(vi.mocked(download).mock.calls.map((c) => c[1])).toEqual(['t.pdf']);
+    expect(h.out()).toContain('PDF 1쪽을 저장했습니다.');
+  });
+
+  it.each(STOPS)('%s — 늦게 끝난 PDF를 내려받지 않고 완료 글 0', async (_, stop) => {
+    const h = realApp();
+    const { run, pdf } = await plotToPdf(h);
+    const busyAt = h.busy.length;
+    const outAt = h.out().length;
+    await stop(h);
+    pdf.open(new Blob(['%PDF']));
+    await run;
+    await settle();
+    const fails = afterStop(h, busyAt, outAt, /쪽을 저장했습니다/);
+    if (vi.mocked(download).mock.calls.length) fails.push(`① 멈춘 뒤 내려받기 ${vi.mocked(download).mock.calls.length}`);
+    expect(fails).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) ETRANSMIT
+// ---------------------------------------------------------------------------
+
+describe('457차 나) ETRANSMIT — 도면을 쓰는 사이 멈추면 zip을 내려받지 않는다', () => {
+  async function transmitting(h: App457): Promise<{ run: Promise<void>; save: ReturnType<typeof gate<{ data: Uint8Array; warnings: never[]; ms: number }>> }> {
+    const save = gate<{ data: Uint8Array; warnings: never[]; ms: number }>();
+    const saveFn = vi.fn(() => save.wait);
+    Object.assign(h.engine, { save: saveFn, adopt: vi.fn(async () => opened(99, createNewDocument('metric'))) });
+    registerTransmitCommands(h.app);
+    const run = h.app.run('ETRANSMIT');
+    await vi.waitFor(() => expect(document.querySelector('.et-dlg'), '전송 상자').not.toBeNull());
+    buttonIn(document.querySelector('.et-dlg')!.closest('.dialog') ?? document.body, '확인')!.click();
+    await vi.waitFor(() => expect(saveFn).toHaveBeenCalled());
+    return { run, save };
+  }
+
+  it('대조: 멈추지 않으면 zip을 내려받고 완료 글', async () => {
+    const h = realApp();
+    const { run, save } = await transmitting(h);
+    save.open({ data: new Uint8Array([1, 2, 3]), warnings: [], ms: 0 });
+    await run;
+    expect(vi.mocked(download).mock.calls.map((c) => c[1])).toEqual(['t.zip']);
+    expect(h.out().some((l) => l.includes('만들었습니다(파일'))).toBe(true);
+    expect(h.busy.at(-1)).toBeNull();
+  });
+
+  it.each(STOPS)('%s — 늦게 끝난 패키지를 내려받지 않고 완료 글 0·바쁨 막 걷힘', async (_, stop) => {
+    const h = realApp();
+    const { run, save } = await transmitting(h);
+    const busyAt = h.busy.length;
+    const outAt = h.out().length;
+    await stop(h);
+    save.open({ data: new Uint8Array([1, 2, 3]), warnings: [], ms: 0 });
+    await run;
+    await settle();
+    const fails = afterStop(h, busyAt, outAt, /만들었습니다\(파일/);
+    if (vi.mocked(download).mock.calls.length) fails.push(`① 멈춘 뒤 내려받기 ${vi.mocked(download).mock.calls.length}`);
+    expect(fails).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) COMPARE(파일에서)
+// ---------------------------------------------------------------------------
+
+const RESULT = { onlyCurrent: [], onlyCompare: [], common: 0, filtered: { current: 0, compare: 0 }, sameLineage: false };
+
+describe('457차 나) COMPARE(파일에서) — 비교 도면을 읽는 사이 멈추면 앞 비교·바쁨 막을 건드리지 않고 워커 문서를 닫는다', () => {
+  beforeEach(() => {
+    // 비교 계산·그리기는 셈 밖(가짜 화면) — 설치·닫기만 센다(latecallbacks366 꼴)
+    vi.spyOn(CompareSession.prototype, 'compare').mockImplementation(function (this: CompareSession) {
+      this.result = RESULT as never;
+      return RESULT as never;
+    });
+    vi.spyOn(CompareSession.prototype, 'install').mockImplementation(() => {});
+  });
+
+  /** 열린 둘째 도면과 비교해 둔 뒤(앞 비교), 파일에서 고른 도면으로 다시 비교 — 읽기에서 붙잡힘 */
+  async function comparing(h: App457): Promise<{ run: Promise<void>; read: ReturnType<typeof gate<ReturnType<typeof opened>>>; prev: CompareSession; closeDoc: ReturnType<typeof vi.fn> }> {
+    registerCompareCommands(h.app);
+    const doc = createNewDocument('metric');
+    const st2 = new DocState(2, doc, 'u.dwg', 0, 0);
+    st2.session = new EditSession(doc, () => {});
+    bindCommitHooks(h.app, st2);
+    h.app.docs.push(st2);
+    await h.app.run('-COMPARE', 'u.dwg');
+    const prev = activeCompare()!;
+    expect(prev, '앞 비교(시험 전제)').not.toBeNull();
+    const read = gate<ReturnType<typeof opened>>();
+    const openFn = vi.fn(() => read.wait);
+    const closeDoc = vi.fn();
+    Object.assign(h.engine, { open: openFn, closeDoc });
+    ctl.file = drawingFile('c457.dwg');
+    const run = h.app.run('COMPARE');
+    await vi.waitFor(() => expect(openFn).toHaveBeenCalled());
+    return { run, read, prev, closeDoc };
+  }
+
+  it('대조: 멈추지 않으면 고른 파일과의 비교로 바뀐다', async () => {
+    const h = realApp();
+    const { run, read, prev } = await comparing(h);
+    read.open(opened(457, createNewDocument('metric')));
+    await run;
+    expect(activeCompare()).not.toBe(prev);
+    expect(activeCompare()?.src.name).toBe('c457.dwg');
+  });
+
+  it.each(STOPS)('%s — 앞 비교 그대로·바쁨 막 다시 안 뜸·읽은 워커 문서 닫음', async (_, stop) => {
+    const h = realApp();
+    const { run, read, prev, closeDoc } = await comparing(h);
+    const busyAt = h.busy.length;
+    const outAt = h.out().length;
+    await stop(h);
+    read.open(opened(457, createNewDocument('metric')));
+    await run;
+    await settle();
+    const fails = afterStop(h, busyAt, outAt, /비교했습니다/);
+    if (activeCompare() !== prev) fails.push(`③ 앞 비교가 바뀜(지금 ${activeCompare()?.src.name ?? '없음'})`);
+    if (!closeDoc.mock.calls.some((c) => c[0] === 457)) fails.push('④ 읽은 비교 도면의 워커 문서를 닫지 않음');
+    expect(fails).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 나) IMPORT
+// ---------------------------------------------------------------------------
+
+describe('457차 나) IMPORT(도면 → 블록) — 읽는 사이 멈추면 블록을 넣지 않는다', () => {
+  async function importing(h: App457): Promise<{ run: Promise<void>; read: ReturnType<typeof gate<ReturnType<typeof opened>>> }> {
+    const read = gate<ReturnType<typeof opened>>();
+    const openFn = vi.fn(() => read.wait);
+    Object.assign(h.engine, { open: openFn, closeDoc: vi.fn() });
+    registerFileExportCommands(h.app, (c) => h.app.register(c));
+    ctl.file = drawingFile('b457.dwg');
+    const run = h.app.run('IMPORT');
+    await vi.waitFor(() => expect(openFn).toHaveBeenCalled());
+    return { run, read };
+  }
+
+  it('대조: 멈추지 않으면 블록 B457을 만든다(명령 취소 한 단계)', async () => {
+    const h = realApp();
+    const { run, read } = await importing(h);
+    read.open(opened(458, lineDoc()));
+    await run;
+    expect(h.doc.blocks.has(tableKey('b457'))).toBe(true);
+    expect(h.st.session.undoTop()?.label).toBe('IMPORT');
+  });
+
+  it.each(STOPS)('%s — 늦게 읽힌 도면으로 블록을 만들지 않고 도면·명령 취소 맨 위 그대로', async (_, stop) => {
+    const h = realApp();
+    const top = h.st.session.undoTop();
+    const { run, read } = await importing(h);
+    const busyAt = h.busy.length;
+    const outAt = h.out().length;
+    await stop(h);
+    read.open(opened(458, lineDoc()));
+    await run;
+    await settle();
+    const fails = afterStop(h, busyAt, outAt, /블록 .*(만들었습니다|재정의했습니다)/);
+    if (h.doc.blocks.has(tableKey('b457'))) fails.push('① 멈춘 뒤 블록 B457을 만듦');
+    if (h.st.session.undoTop() !== top) fails.push(`③ 명령 취소 맨 위가 바뀜(${h.st.session.undoTop()?.label})`);
+    expect(fails).toEqual([]);
+  });
+});
