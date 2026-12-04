@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Entity, ViewportEntity } from '../../src/core/model';
 import { MODEL_SPACE, PAPER_SPACE, entityDefaults } from '../../src/core/model';
 import { registerCommands } from '../../src/app/commands';
+import { ft } from '../../src/app/filetext';
 import { openErrorInfo, openErrorText } from '../../src/app/openerror';
 import { MobileView } from '../../src/app/ui/mobileview';
 import { toast } from '../../src/app/ui/dom';
@@ -195,7 +196,8 @@ describe('보기 모드의 명령 밖 오류는 오류 알림으로(270차)', ()
     h.app.reportOpenError('깨진.dwg', info);
     await settle();
     expect(h.out()).toContain(`깨진.dwg — ${info.message}`);
-    expect(calls()).toEqual([[openErrorText('깨진.dwg', info), 'error', 9000]]);
+    // 450차: 알림 글의 이름도 명령행 줄처럼 도면 글 표시(ft — 번역 지킴·방향 가둠; 화면에서는 번역층이 왼쪽 글자 이름의 표시를 벗긴다)
+    expect(calls()).toEqual([[openErrorText(ft('깨진.dwg'), info), 'error', 9000]]);
     // 전에는 알림과 함께 카드 결과 띠에도 「깨진.dwg — …」이 남았다
     expect(cardText(h)).not.toContain('깨진.dwg');
   });

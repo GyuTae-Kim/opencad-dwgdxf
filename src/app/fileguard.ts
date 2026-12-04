@@ -11,9 +11,8 @@
 import { type CadDocument, tableKey } from '../core/model';
 import { currentLanguage, translate } from '../../site/i18n-core.mjs';
 import { fileGuard } from './i18n';
-import { RAW_MARK, unmark } from './filetext';
+import { RAW_MARK, hasRtl, isolateText, unmark } from './filetext';
 
-const MARKED = /⁨([^⁨⁩]*)⁩/g;
 /** 자리 표시 글자(사용 영역). 원문에 이미 있으면(기호 글꼴 등) 자리 표시를 쓰지 않는다 */
 const HOLD = /[-]/;
 /** 명령행 기록·프롬프트·알림(휴대폰 보기의 결과·프롬프트·<기본값> 단추 포함): 이름 표로 지키는 곳 */
@@ -153,6 +152,28 @@ function askedLine(text: string, whole: string, tr: (s: string) => string, langu
 }
 
 /**
+ * ft() 표시 자리를 fn으로 바꾼다 — 바깥 짝만(450차). 파일 글 안의 LRI·RLI·FSI…PDI는 ft()가 짝을 맞춰 두어 안쪽 짝은 파일 글이다(filetext.ts bidiEdges).
+ * 전에는 정규식(FSI [^FSI PDI]* PDI)이 안쪽 짝에서 끊어 짝 없는 PDI 뒤 파일 글이 앱 글로 옮겨지고 그 덮어쓰기가 칸 밖으로 샜다. 닫히지 않은 표시는 그대로 둔다
+ */
+function swapMarked(text: string, fn: (s: string) => string): string {
+  let out = '';
+  let from = 0;
+  let open = -1;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // 바깥은 FSI(0x2068 — ft 표시)로만 열고, 안에서는 LRI·RLI·FSI(0x2066~0x2068) 모두 한 겹
+    if (depth ? c >= 0x2066 && c <= 0x2068 : c === 0x2068) {
+      if (!depth++) open = i;
+    } else if (c === 0x2069 && depth && !--depth) {
+      out += text.slice(from, open) + fn(text.slice(open + 1, i));
+      from = i + 1;
+    }
+  }
+  return out + text.slice(from);
+}
+
+/**
  * 도면 글 자리를 지켜 옮긴다. isName이 있으면 표시 없는 글에서도 이름 표에 있는 글을 찾아 지킨다.
  * 지킬 것이 없으면 undefined(번역층이 늘 하던 대로)
  */
@@ -162,7 +183,7 @@ export function guardedTranslate(text: string, language: string, isName?: (s: st
   if (HOLD.test(text)) return marked ? unmark(text) : undefined;
   const files: string[] = [];
   const hold = (s: string) => String.fromCharCode(0xe000 + files.push(s) - 1);
-  let t = marked ? text.replace(MARKED, (_m, s: string) => hold(s)) : text;
+  let t = marked ? swapMarked(text, hold) : text;
   if (isName) {
     const whole = t.trim();
     if (whole && !HOLD.test(whole) && isName(whole)) return unmark(text);
@@ -178,7 +199,11 @@ export function guardedTranslate(text: string, language: string, isName?: (s: st
   if (!files.length) return marked ? unmark(text) : undefined;
   const r = translate(t, language, ui);
   const out = r === t ? t : edge(t, /^\s*/) + r + edge(t, /\s*$/);
-  return unmark(out.replace(/[-]/g, (c) => files[c.charCodeAt(0) - 0xe000] ?? c));
+  // 450차: 오른쪽에서 왼쪽으로 쓰는 파일 글은 FSI…PDI로 가둔 채 되돌린다(속성·섞은 글 마디 — 둘레 앱 글의 차례를 지킴, WCAG 1.3.2). 왼쪽 글자뿐이면 전처럼 표시를 지운다
+  return unmark(out).replace(/[-]/g, (c) => {
+    const s = files[c.charCodeAt(0) - 0xe000];
+    return s === undefined ? c : hasRtl(s) ? isolateText(s) : unmark(s);
+  });
 }
 
 /** 이름 표를 볼 문서들(열린 도면) */

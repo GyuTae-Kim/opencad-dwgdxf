@@ -3,7 +3,7 @@ import { icon } from './icons';
 import { SHORT_HEIGHT, clampBox } from './layout';
 import { decimalText } from '../datetext';
 import { uiText } from '../i18n-text';
-import { RAW_MARK } from '../filetext';
+import { RAW_MARK, bidiEdges, isolateText } from '../filetext';
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -19,9 +19,15 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, String(v));
   }
+  // 파일 글만 담은 마디(translate="no" — filetext.ts)의 글이 오른쪽 글자·방향 제어 글자를 품거나 가둠 글자 짝이 어긋나면 방향을 가둔다(450차 — WCAG 1.3.2):
+  // dir="auto"(둘레 앱 글과 떼어 첫 글자 방향으로)와 짝 맞춤(bidiEdges — 짝 없는 PDI·닫지 않은 가둠이 칸 밖으로 새지 않게). 왼쪽 글자뿐인 글은 그대로
+  const own = attrs.translate === 'no';
   for (const c of children) {
     if (c === null || c === undefined || c === false) continue;
-    el.append(typeof c === 'string' ? document.createTextNode(c) : c);
+    if (own && typeof c === 'string' && isolateText(c) !== c) {
+      if (!el.hasAttribute('dir')) el.setAttribute('dir', 'auto');
+      el.append(bidiEdges(c));
+    } else el.append(typeof c === 'string' ? document.createTextNode(c) : c);
   }
   return el;
 }

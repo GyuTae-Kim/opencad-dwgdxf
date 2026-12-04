@@ -1492,7 +1492,8 @@ export class App {
    */
   reportOpenError(name: string, info: OpenErrorInfo, size?: number): void {
     const label = () => (size === undefined ? name : `${name} (${formatBytes(size)})`);
-    const text = openErrorText(label(), info);
+    // 알림 글의 이름도 명령행 줄처럼 도면 글 표시로(450차 — 번역 지킴과 방향 가둠: 오른쪽 글자·덮어쓰기가 든 이름이 뒤 「 — 까닭」을 뒤집지 않게)
+    const text = openErrorText(ft(label()), info);
     this.errorNoticed = true;
     try {
       this.cmd.print(`${ft(label())} — ${info.message}`, 'err');
@@ -1501,7 +1502,7 @@ export class App {
     }
     this.cmd.print(info.hint);
     if (!this.active && this.ui.showOpenError) this.ui.showOpenError(name, info, size);
-    else toast(size === undefined ? text : () => openErrorText(label(), info), 'error', 9000);
+    else toast(size === undefined ? text : () => openErrorText(ft(label()), info), 'error', 9000);
   }
 
   /**
