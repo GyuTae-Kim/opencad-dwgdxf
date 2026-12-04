@@ -98,6 +98,20 @@ export function ctrlAction(ev: { key: string; code?: string; ctrlKey: boolean; m
 }
 
 /**
+ * 브라우저 몫으로 넘기는 수식 키 조합(459차 — 브라우저·OS 예약 단축키 감사). 앱 키(도움말 창 F1 표)는 수식 키 없는 F3·F5·Esc·Delete이고 글 편집기의
+ * 다시 하기는 Ctrl+Y·Ctrl+Shift+Z인데, 그 갈래들이 수식 키를 보지 않아 도움말에 없는 조합까지 앱 일로 먹고 브라우저 기능을 막았다:
+ * Shift+F3 앞 찾기 · Shift·Ctrl·⌘+F5 캐시 무시 새로 고침 · Shift+Esc 브라우저 작업 관리자 · Ctrl·⌘+Shift+Delete 사용 기록 삭제 · Ctrl·⌘+Shift+Y 내려받기(Firefox).
+ * 앱 키 처리(app.ts onKey — 되풀이 포함)·명령행·글 편집기가 이 조합이면 아무것도 하지 않고 기본 동작도 막지 않는다
+ */
+export function browserKey(ev: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (ev.key === 'F3' || ev.key === 'Escape') return ev.shiftKey;
+  if (ev.key === 'F5') return ev.shiftKey || mod;
+  if (ev.key === 'Delete') return mod && ev.shiftKey;
+  return mod && ev.shiftKey && !ev.altKey && shortcutKey(ev) === 'y';
+}
+
+/**
  * 키를 누르고 있을 때(브라우저가 keydown을 repeat로 거듭 보낸다 — 처음 약 0.5초 뒤 30 ms 안팎마다, 384차) 처음 누름만 할 앱 키(app.ts onKey와 같은 조건):
  * 켜고 끄기 — F2·F3·F5·F7~F12·Ctrl+G·B·L·F·U·H·I·E·9·2, 한 번만 할 일 — F1·Ctrl+O·S·N·P·1·K·0·8·V·A·C·Shift+S·L·C·V
  * (402차 — Ctrl+A 모두 고르기·Ctrl+C 클립보드로 복사도: 되풀이마다 명령을 다시 시작해 1초에 31번 돌았다. 고른 것·복사한 것은 처음 누름과 같다).
