@@ -3,6 +3,40 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-04(453차): 도면 비교 설정의 여백 막대가 값 글 없이 날 수로 읽히고, 여백 막대·허용 오차 칸을 키로 한 걸음 옮기면 초점이 문서로 빠져 다음 키가 듣지 않던 것(값 위젯 감사, WCAG 4.1.2 — A) — CI 대소문자·경로 차이 감사
+
+### 근거와 표
+- 기준(NC 331·STEP 342·SKP 345차와 같은 주제): 값 위젯(`input[type=range]`·`role="slider"`·`progressbar`·`spinbutton`·`<progress>`·`<meter>`·`input[type=number]`)은 화면 낭독기에 사람이 읽는 값을 주어야 한다.
+  `input[type=range]`는 `aria-valuetext`가 없으면 날 수(「5」)나 범위의 백분율로 읽혀 뜻이 빠진다. 키보드 한 걸음이 쓸 만한지(2.1.1), 값이 바뀌는 동안 지나친 알림이 없는지(4.1.3)도 본다.
+- 값 위젯 표(src — grep `'range'`·`role: 'slider'`·`progressbar`·`spinbutton`·`'progress'`·`'meter'`·`type: 'number'`·`aria-valuenow`·`aria-valuetext`·`valueAsNumber`): **둘**뿐이다 —
+  도면 비교 설정 창(⚙ 설정)의 여백 막대(range 1~25·걸음 1 — `COMPARERCMARGIN`, 도면 대각선 × 값/1000, 옆에 숫자 값 글)와 허용 오차 숫자 칸(number 0~14 — `COMPARETOLERANCE`, 소수점 자릿수).
+  대화 상자 숫자 칸 63자리(`form`의 `type: 'number'`)·특성 판 칸(투명도·글자 높이 포함)·도면층 상태 투명도·치수 스타일·글 편집기 칸은 글 칸(`type=text`·`inputmode`)이라 글 그대로 읽히고,
+  여는 중·인쇄·주소 받기 진행 막은 역할 없는 그림 막대 + 글이다. 슬라이더·진행 막대 역할·`aria-valuenow` 0. (`'range'` 글 두 줄 가운데 하나는 형 이름 `FocusMark['range']`.)
+
+| 판정 | 여백 막대 | 허용 오차 칸 | 고친 꼴 |
+| --- | --- | --- | --- |
+| ① 접근 값이 사람이 읽는 꼴(보이는 값 글과 같게) | **`aria-valuetext` 없음 — 날 수·백분율** | 셈 값 그대로(자릿수 — 숫자가 곧 뜻) | 막대 `aria-valuetext` = 옆에 보이는 값 글(새 원문 0) |
+| ② 다섯 언어 | 값 글은 숫자뿐·이름 「여백」은 사전 넷에 | 이름 「허용 오차」 사전 넷에 | — |
+| ③ 옮기면 값 글이 따라감(낡은 값 0) | 값 글(span)만 바뀜 | — | 있는 `input` 듣개에서 함께 바꿈 |
+| ④ 알림 영역으로 알리지 않음 | 0 | 0 | — |
+| ⑤ 키로 옮기면 앱이 그 값으로·다음 키가 들음 | **값은 바뀌나 창을 통째로 다시 채우며 초점이 문서로 빠짐** | **같음(다시 비교 뒤)** | 다시 채운 뒤 같은 자리 새 칸에 초점 |
+
+- 고침(compare-ui.ts — 새 듣개 0·새 원문 0·사전 0): 막대 속성에 `aria-valuetext`, 있는 `input` 듣개가 값 글과 `aria-valuetext`를 함께 바꾼다. `fillSettings`는 창을 다시 채우기 전 창 안 칸(input·button) 가운데
+  초점 자리를 잡아 다시 채운 뒤 같은 자리 새 칸에 초점을 둔다(초점이 창 밖이면 그대로 — ◀▶·명령으로 바뀔 때 초점을 빼앗지 않음). 체크 상자(Space)도 같은 길이라 함께 고쳐진다.
+- 판단 거리(둠): 진행 막을 진행 막대 역할로 드러낼지(지금은 글이 진행을 말함), 막대 PageUp·PageDown 걸음(브라우저 기본). 결정 거리: 여백 막대 값 글의 단위·뜻(「도면 대각선의 {0}/1000」 꼴 — 새 원문).
+- 시험 `tests/app/valuetext453.test.ts`(끝 묶음 부하 안 437 ms): 실제 앱(견본 도면 둘 — `-COMPARE`)의 설정 창에서 값 위젯 표(열기 전 0 → 둘)·①②④·③(끌어 옮길 때 실제로 바뀐 속성만 셈)·
+  ⑤(막대 여덟 키·숫자 칸 위·아래 — 앱 변수·초점·값 글), src/app 소스 표. 고치기 전 5 가운데 4 실패(⑤ 어긴 것 18), 기대를 바꾼 시험 0.
+  VoiceOver·TalkBack으로 막대를 옮길 때 값이 읽히는지 확인은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
+
+### CI: 대소문자·경로 차이 감사
+- 452차(#508) CI 11검사 통과(조각 54초~1분36초·validate 43초·validate-mobile 55초)·가르기 작업 건너뜀. 병합 main afbbc5df.
+- 로컬(macOS APFS — 대소문자를 가리지 않음, `core.ignorecase` 참)은 통과하고 리눅스 러너만 깨지는 꼴: 추적 파일 1,547·대소문자만 다른 파일·폴더 이름 0, TypeScript 7.0.2 —
+  tsconfig에 `forceConsistentCasingInFileNames` 없음(TS 5부터 기본 참 — 가져오기는 tsc가 봄; include 밖은 scripts/dev·perf, tools, .github의 .mjs).
+- 이름으로 부르는 자리(src·tests·scripts·tools·vite 설정·.github): `vi.mock` 1,017·`readFileSync` 503·`import.meta.url` 217·`existsSync` 113·`readdirSync` 81·`statSync` 45·`fetch` 14·워커 1·`?url` 1·
+  웹 자산(견본 DXF·글꼴 폴더·Liberation 글꼴 셋)·vite 설정(tools/site.mjs·tests 둘·pdf.js 폴더 넷)·워크플로 경로(스크립트·무게표·도구·견본) — **어긋남 0**, `hashFiles` 0.
+- 시험 `tests/pathcase453.test.ts`(586 ms): 대소문자만 다른 추적 이름 0(git이 없으면 디스크 훑기), 글이 부르는 상대(그 파일·뿌리 두 기준)·뿌리 경로·웹 자산(samples·fonts → public)·글꼴 이름이
+  대소문자까지 같음, tsconfig가 그 검사를 끄지 않음. 고칠 이름 0이라 시험만 더했다.
+
 ## 2026-12-04(452차): 도면에 초점이 있을 때 독일어 윈도 AltGr·맥 Option으로 친 상대 좌표 @와 {·[·€ 등이 명령행·고른 표 셀로 가지 않고 버려지던 것(AltGr·Option 글자 입력 견딤 감사) — CI 망 의존 단계 견딤 감사
 
 ### 근거와 표
