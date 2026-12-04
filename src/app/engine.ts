@@ -266,9 +266,13 @@ export class EngineClient {
     this.send({ type: 'images', keys, pdfPages: pdfPages ? [...pdfPages].map(([k, [w, h]]) => [k, w, h] as [string, number, number]) : undefined });
   }
 
-  /** SHX 글꼴을 워커 문자 엔진에도 등록한다 */
+  /**
+   * SHX 글꼴을 워커 문자 엔진에도 등록한다. 원본(f.data)은 메인 글꼴 판·이 브라우저 보관이 계속 쓰니 사본을 만들어 그 사본 버퍼를 옮긴다
+   * (462차 — 옮김 목록 없이 보내 사본을 또 복제해 글꼴 바이트가 순간 세 벌이었다. 파일당 16 MB·합 256 MB까지 받는다)
+   */
   shx(files: { name: string; data: Uint8Array }[], clear = false): void {
-    this.send({ type: 'shx', clear, files: files.map((f) => ({ name: f.name, data: f.data.slice().buffer as ArrayBuffer })) });
+    const sent = files.map((f) => ({ name: f.name, data: f.data.slice().buffer as ArrayBuffer }));
+    this.send({ type: 'shx', clear, files: sent }, sent.map((f) => f.data));
   }
 
   /** 편집을 워커 문서에도 적용한다(지우는 객체는 핸들만 보낸다, 큰 편집은 묶음 부호화 — editwire.ts) */
