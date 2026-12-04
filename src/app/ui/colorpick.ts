@@ -22,7 +22,8 @@ export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: bo
     const preview = h('span', { class: 'swatch', style: 'width:36px;height:22px' });
     const label = h('b', {});
     const input = h('input', { type: 'color', 'aria-label': '트루컬러' }) as HTMLInputElement;
-    const aciIn = h('input', { type: 'text', style: 'width:64px', 'aria-label': '색인 번호' }) as HTMLInputElement;
+    // 색인 번호는 1~255 정수 — 휴대폰·태블릿에 숫자 자판(445차, 도면층 상태 투명도 칸과 같은 꼴)
+    const aciIn = h('input', { type: 'text', inputmode: 'numeric', style: 'width:64px', 'aria-label': '색인 번호' }) as HTMLInputElement;
     const show = () => {
       const rgb = chosen.rgb !== undefined && chosen.aci !== 0 && chosen.aci !== 256 ? chosen.rgb : chosen.aci > 0 && chosen.aci < 256 ? aciToRgb(chosen.aci, dark) : null;
       preview.style.background = rgb === null ? 'transparent' : rgbToCss(rgb);

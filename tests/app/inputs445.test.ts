@@ -1,0 +1,380 @@
+// @vitest-environment jsdom
+/**
+ * 445차: 입력 칸 꼴 감사(WCAG 1.3.5 입력 목적 — AA, 휴대폰 자판 꼴은 쓰기 편함·운동 장애 판단 거리; NC 323·STEP 334·SKP 337차와 같은 주제).
+ * 표는 docs/CHANGELOG.md 445차 절. 손 떨림·한 손으로 쓰는 사람은 휴대폰 자판의 첫 글자 대문자·자동 고침이 친 값을 바꾸면 다시 고치느라 힘이 든다
+ * (iOS는 spellcheck=false여도 자동 고침이 남는다 — 낱말 꼴 명령·별칭·이름이 사전 낱말로 바뀐다).
+ *  가) 명령행(진짜 CommandLine): 명령·별칭·물음 글을 친 그대로 — 자동 대문자·자동 고침·자동 완성 끔, spellcheck false, 글 자판.
+ *  나) 공용 칸 함수: 대화 상자 form(글·숫자 — 숫자 자판은 288차 꼴, 여러 줄은 사람 글이라 기본), 관리 창 textIn·numIn·areaIn, 익스프레스 textInput.
+ *  다) 지시문이 짚은 창: 찾기·대치, 도면층 탭 찾기·제자리 이름, 시스템 변수 창 검색·값, 필드 날짜 형식(대소문자가 뜻), 색 고르기 색인 번호(정수 numeric),
+ *      치수 스타일 머리말·꼬리말(「mm」 — 대소문자가 뜻).
+ *  라) 1.3.5: 사용자 자신에 관한 정보를 받는 칸(플롯 스탬프 로그인 이름)은 알맞은 autocomplete 토큰, 연 창의 다른 자판 칸에는 개인 정보 토큰이 없다.
+ *  마) 소스 표: 자판 칸 자리 수, 자동 대문자를 끈 자리마다 자동 고침도 끔(393차처럼 한쪽만 남지 않게), autocomplete·inputmode 토큰 표,
+ *      spellcheck만 끈 자리의 까닭, 판단 거리로 둔 자리(이름·거르개·양수 칸·특성 팔레트 갈래)가 표 그대로.
+ * 어긴 것 목록 전체를 메시지로 낸다. 파일 끝에 대화 상자·팔레트를 떼고 명령을 거둔다(앱 시계는 setupFiles가 파일 끝에 비운다 — 공용 규칙 18·19번).
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { registerDimStyleCommands } from '../../src/app/dimstyle';
+import { fieldDialog } from '../../src/app/fieldcmds';
+import { registerPlotStampCommand } from '../../src/app/filecmds-stamp';
+import { areaIn, numIn, textIn } from '../../src/app/mgr-ui';
+import { registerSysvarCommands } from '../../src/app/sysvars';
+import { findPanel, newFindState } from '../../src/app/textedit/palette';
+import { pickColor } from '../../src/app/ui/colorpick';
+import { form } from '../../src/app/ui/dom';
+import { Palette } from '../../src/app/ui/palettes';
+import { textInput } from '../../src/app/util2-ui';
+import { type RealApp, makeApp, settle } from '../polish/real-app';
+
+vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
+vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../direct/fakes')).DirectCommandLine }));
+vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), EngineClient: (await import('../polish/fakes')).FakeEngine }));
+vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
+vi.mock('../../src/app/ui/dom', async (orig) => ({ ...(await orig<object>()), showMenu: vi.fn(), closeMenu: vi.fn(), toast: vi.fn() }));
+
+const ROOT = process.cwd();
+
+// ---------------------------------------------------------------------------
+// 표
+// ---------------------------------------------------------------------------
+
+type Attrs = Record<string, string | null>;
+/** 친 그대로 쓰는 글(명령·이름·찾기·코드·식): 자동 대문자·자동 고침 끔 */
+const CODE: Attrs = { autocapitalize: 'off', autocorrect: 'off' };
+/** 사람 글(여러 줄 설명·메모): 기본 그대로(자동 대문자·고침이 맞을 수 있다) */
+const PROSE: Attrs = { autocapitalize: null, autocorrect: null };
+/** 사용자 자신에 관한 정보를 받는 칸(이름 → autocomplete 토큰 — WCAG 1.3.5) */
+const USER_INFO: Record<string, string> = { '로그인 이름(직접 입력)': 'username' };
+/** 사용자 정보로 보이는 이름표 낱말(표 밖이면 실패 — 「하이퍼링크 주소」 같은 URL 칸은 사용자 정보가 아님) */
+const PERSONAL = /로그인|이메일|전화|우편|회사|조직|성명/;
+/** 자판이 없는 칸(속성 해당 없음) */
+const NO_KEYBOARD = new Set(['checkbox', 'radio', 'file', 'color', 'range']);
+
+/** 자동 대문자·자동 고침을 끈 자리(파일마다 — 둘은 늘 같은 수) */
+const OFF_SITES: Record<string, number> = {
+  'app/commandline.ts': 1,
+  'app/dimstyle.ts': 1,
+  'app/fieldcmds.ts': 1,
+  'app/mgr-ui.ts': 1,
+  'app/textedit/palette.ts': 2,
+  'app/ui/dom.ts': 1,
+  'app/ui/palettes.ts': 2,
+  'app/util2-ui.ts': 1,
+};
+/** 글로 적은 autocomplete 토큰(파일마다) — 새 개인 정보 토큰이면 표와 USER_INFO를 함께 고친다 */
+const AUTOCOMPLETE: Record<string, string[]> = {
+  'app/commandline.ts': ['off'],
+  'app/filecmds-stamp.ts': ['username'],
+  'app/polar-addlist.ts': ['off'],
+};
+/** inputmode 토큰(파일마다 — 288차 꼴: 양수 decimal, 정수 numeric, 음수 칸은 두지 않음) */
+const INPUTMODE: Record<string, string[]> = {
+  'app/arctext.ts': ['decimal'],
+  'app/dimstyle.ts': ['decimal'],
+  'app/layerstate-ui.ts': ['numeric'],
+  'app/mgr-ui.ts': ['decimal'],
+  'app/textedit/editor.ts': ['decimal', 'decimal'],
+  'app/textedit/styledlg.ts': ['decimal', 'decimal'],
+  'app/ui/colorpick.ts': ['numeric'],
+  'app/ui/dom.ts': ['decimal'],
+};
+/** spellcheck만 끄고 자동 고침은 두는 자리(까닭) */
+const SPELL_KEEP: Record<string, string> = {
+  'app/textedit/editor.ts': '도면 문자(사람 글) — 밑줄만 끔, 자동 대문자·고침은 사람 글에 맞을 수 있다',
+  'app/polar-addlist.ts': '각도 단위 꼴 글(도분초·측량 N45dE) — 낱말이 아니다',
+};
+/** 판단 거리로 둔 자판 칸(파일 · 줄 조각 · 까닭) — 고치면 표에서 빼고 OFF_SITES·INPUTMODE를 고친다 */
+const JUDGE: [string, string, string][] = [
+  ['app/layerfilter-ui.ts', "h('input', { value: name, 'aria-label': '새 필터 이름' })", '이름 — 표 이름은 대문자 열쇠로 찾아 대소문자를 가리지 않음(393차), 같은 꼴 13자리를 공용 함수로 모으며'],
+  ['app/layerfilter-ui.ts', "'aria-label': '필터 이름', style: 'width:260px'", '같은 까닭'],
+  ['app/layerfilter-ui.ts', "'aria-label': label, list, title: col.kind", '와일드카드 열 — 같은 까닭'],
+  ['app/layerfilter-ui.ts', "placeholder: '도면층 이름 찾기(와일드카드)', 'aria-label': '도면층 찾기'", '같은 까닭'],
+  ['app/laytrans.ts', "'aria-label': '선택 필터'", '같은 까닭'],
+  ['app/laywalk.ts', "'aria-label': '필터' })", '같은 까닭'],
+  ['app/copytolayer.ts', "'aria-label': '대상 도면층'", '같은 까닭'],
+  ['app/blkcmds-palette.ts', "'aria-label': '블록 이름 필터'", '같은 까닭(type=search)'],
+  ['app/constraints.ts', "'aria-label': '식', value: r.expr", '같은 까닭'],
+  ['app/tables.ts', "const lts = h('input', { value: String(st.doc.header.get('$LTSCALE') ?? 1) })", '양수 칸 decimal 없음 — 숫자는 글 자판으로도 친 그대로'],
+  ['app/tablecmds.ts', "const el = h('input', { type: 'text', 'aria-label': label, style: FIELD_CSS });", '같은 함수가 설명·색·여백·높이를 함께 만듦'],
+  ['app/mlinecmds.ts', "const i = h('input', { type: 'text', 'aria-label': label, style: `${IN_CSS};width:${w}`, disabled: limited });", '같은 함수가 각도(양수)·간격띄우기(음수)·색을 함께'],
+  ['app/filecmds-layout.ts', "const el = h('input', { type: 'text' }) as HTMLInputElement;", '같은 함수가 배치 이름·행·열·간격을 함께'],
+  ['app/annot2-misc.ts', "h('input', { type: 'text', 'aria-label': label, style: `width:${width}px`, oninput", '공차 값·데이텀 글자'],
+  ['app/ui/palettes.ts', "const el = h('input', { 'data-field': id, 'aria-label': aria, placeholder: varies ? '*여러 개*' : '', readonly: !!f.readonly })", '특성 팔레트 — 도면 단위 꼴 숫자(건축·분수·도분초)와 글을 같은 칸 길로'],
+  ['app/editcmds2-qp.ts', "h('input', { type: 'text', style: base, 'aria-label': aria", '빠른 특성 — 같은 까닭'],
+];
+
+// ---------------------------------------------------------------------------
+// 도우미
+// ---------------------------------------------------------------------------
+
+/** 연 창에서 본 자판 칸(라) 1.3.5가 모두 훑는다) */
+const seen: { where: string; el: HTMLInputElement | HTMLTextAreaElement }[] = [];
+const keyboard = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
+  el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !NO_KEYBOARD.has(el.type));
+function collect(where: string, box: ParentNode | null | undefined): void {
+  for (const el of box?.querySelectorAll('input, textarea') ?? []) if (keyboard(el)) seen.push({ where, el });
+}
+function want(bad: string[], where: string, el: Element | null | undefined, attrs: Attrs): void {
+  if (!el) {
+    bad.push(`${where}: 칸 없음(시험 전제)`);
+    return;
+  }
+  if (keyboard(el)) seen.push({ where, el });
+  for (const [k, v] of Object.entries(attrs)) {
+    const got = el.getAttribute(k);
+    if (got !== v) bad.push(`${where}: ${k}=${got}(${v}이어야)`);
+  }
+}
+const dlgOf = (pick: (title: string) => boolean) => [...document.querySelectorAll<HTMLElement>('.dialog')].find((d) => pick(d.getAttribute('aria-label') ?? ''));
+/** 상자 아래 단추 누르기 */
+function press(d: HTMLElement, label: string): void {
+  const b = [...d.querySelectorAll<HTMLButtonElement>('footer button')].find((x) => x.textContent === label);
+  if (!b) throw new Error(`${d.getAttribute('aria-label')}: 「${label}」 단추 없음`);
+  b.click();
+}
+const input = (box: ParentNode, name: string) => box.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`);
+const report = (bad: string[]) => `어긴 것 ${bad.length}: ${bad.join(' / ')}`;
+
+/** src/app 아래 .ts — [app/…, 글] */
+function sources(): [string, string][] {
+  const dir = join(ROOT, 'src/app');
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => [`app/${f.split('\\').join('/')}`, readFileSync(join(dir, f), 'utf8')] as [string, string])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+}
+/** 주석 줄을 뺀 코드 줄 */
+const codeLines = (s: string) => s.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l));
+
+// ---------------------------------------------------------------------------
+// 가짜 세우기·거두기
+// ---------------------------------------------------------------------------
+
+let h: RealApp;
+let root: HTMLDivElement;
+let pal: Palette;
+const extra: RealApp[] = [];
+const getContext = HTMLCanvasElement.prototype.getContext;
+
+beforeAll(async () => {
+  // jsdom에는 캔버스 그리기가 없다(미리보기는 그리지 않고 넘어간다)
+  HTMLCanvasElement.prototype.getContext = (() => null) as never;
+  h = makeApp();
+  registerSysvarCommands(h.app);
+  root = document.body.appendChild(document.createElement('div'));
+  pal = new Palette(h.app, root);
+  await settle();
+});
+
+afterAll(async () => {
+  for (const d of [...document.querySelectorAll<HTMLElement>('.dialog-back')]) d.remove();
+  for (const a of [h, ...extra]) a?.app.cancel(true);
+  await settle();
+  root?.remove();
+  document.body.replaceChildren();
+  HTMLCanvasElement.prototype.getContext = getContext;
+});
+
+// ---------------------------------------------------------------------------
+// 시험
+// ---------------------------------------------------------------------------
+
+describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
+  it('가) 명령행(진짜 CommandLine) — 자동 대문자·자동 고침·자동 완성 끔, spellcheck false, 글 자판(inputmode 없음)', async () => {
+    const bad: string[] = [];
+    const { CommandLine } = await vi.importActual<typeof import('../../src/app/commandline')>('../../src/app/commandline');
+    const box = document.body.appendChild(document.createElement('div'));
+    const cl = new CommandLine(box, {} as never);
+    want(bad, '명령행', cl.input, { ...CODE, autocomplete: 'off', inputmode: null, type: null });
+    if (cl.input.spellcheck !== false) bad.push(`명령행: spellcheck=${String(cl.input.spellcheck)}(false이어야)`);
+    box.remove();
+    expect(bad, report(bad)).toEqual([]);
+  });
+
+  it('나) 공용 칸 함수 — form 글·숫자(양수 decimal·음수 글 자판)·여러 줄(사람 글 기본), 관리 창 textIn·numIn·areaIn, 익스프레스 textInput', async () => {
+    const bad: string[] = [];
+    const p = form('입력 칸 시험', [
+      { key: 't', label: '파일 이름', type: 'text', value: '' },
+      { key: 'n', label: '문자 높이', type: 'number', value: 2.5 },
+      { key: 's', label: '회전 각도', type: 'number', value: 0, signed: true },
+      { key: 'a', label: '설명', type: 'textarea', value: '' },
+    ]);
+    const d = dlgOf((t) => t === '입력 칸 시험');
+    if (!d) bad.push('form 상자 없음(시험 전제)');
+    else {
+      want(bad, 'form 글', input(d, '파일 이름'), { ...CODE, inputmode: null, autocomplete: null });
+      want(bad, 'form 양수', input(d, '문자 높이'), { ...CODE, inputmode: 'decimal' });
+      want(bad, 'form 음수(signed)', input(d, '회전 각도'), { ...CODE, inputmode: null });
+      want(bad, 'form 여러 줄', d.querySelector('textarea[aria-label="설명"]'), PROSE);
+      press(d, '취소');
+    }
+    expect(await p).toBeNull();
+    want(bad, '관리 창 textIn', textIn('mm', '값'), { ...CODE, inputmode: null });
+    want(bad, '관리 창 numIn 양수', numIn(1, '높이'), { inputmode: 'decimal' });
+    want(bad, '관리 창 numIn 음수', numIn(-1, 'X', true), { inputmode: null });
+    want(bad, '관리 창 areaIn', areaIn('', '설명'), PROSE);
+    want(bad, '익스프레스 textInput', textInput('', '새 이름'), { ...CODE, inputmode: null });
+    expect(bad, report(bad)).toEqual([]);
+  });
+
+  it('다) 찾기·대치, 도면층 탭 찾기·제자리 이름, 시스템 변수 창 검색·값, 필드 날짜 형식, 색 고르기 색인 번호, 치수 스타일 머리말·꼬리말', async () => {
+    const bad: string[] = [];
+    // 찾기·대치(문자 팔레트)
+    const panel = findPanel(h.app, newFindState());
+    want(bad, '찾을 문자', panel.querySelector('[data-field="find-query"]'), CODE);
+    want(bad, '대치할 문자', panel.querySelector('[data-field="find-replace"]'), CODE);
+    // 도면층 탭: 찾기 칸, 이름을 두 번 누른 제자리 이름 칸
+    pal.open('layers');
+    await settle();
+    want(bad, '도면층 찾기', pal.el.querySelector('input[aria-label="도면층 찾기"]'), CODE);
+    const cell = pal.el.querySelector<HTMLElement>('td.layer-name');
+    if (!cell) bad.push('도면층 이름 칸 없음(시험 전제)');
+    else {
+      cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const ren = pal.el.querySelector<HTMLInputElement>('input.cell-input');
+      want(bad, '새 도면층 이름', ren, CODE);
+      ren?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
+    await settle();
+    // 시스템 변수 창(값 칸이 DIMPOST 「mm」 꼴 글 변수를 받는다)
+    const sv = h.app.run('SYSVDLG');
+    await vi.waitFor(() => expect(dlgOf((t) => t === '시스템 변수')).toBeTruthy(), { timeout: 5000 });
+    const svd = dlgOf((t) => t === '시스템 변수')!;
+    want(bad, '시스템 변수 검색', input(svd, '검색'), CODE);
+    want(bad, '시스템 변수 값', input(svd, '값'), CODE);
+    collect('시스템 변수 창', svd);
+    press(svd, '닫기');
+    await sv;
+    // 필드 날짜 형식(yyyy-MM-dd — M 월·m 분)
+    const fp = fieldDialog(h.app);
+    const names = document.querySelector<HTMLSelectElement>('select[aria-label="필드 이름"]');
+    if (!names) bad.push('필드 상자 없음(시험 전제)');
+    else {
+      names.value = 'Date';
+      names.dispatchEvent(new Event('change'));
+      const fd = names.closest<HTMLElement>('.dialog')!;
+      want(bad, '필드 날짜 형식', input(fd, '날짜 형식'), { ...CODE, inputmode: null });
+      collect('필드 상자', fd);
+      press(fd, '취소');
+    }
+    expect(await fp).toBeNull();
+    // 색 고르기 색인 번호(정수 1~255)
+    void pickColor({ aci: 1 });
+    const aci = input(document, '색인 번호');
+    want(bad, '색 고르기 색인 번호', aci, { inputmode: 'numeric' });
+    const cd = aci?.closest<HTMLElement>('.dialog');
+    if (cd) {
+      collect('색 고르기', cd);
+      press(cd, '취소');
+    }
+    await settle();
+    // 치수 스타일 수정 창(새 앱 — 명령이 상자를 쥔 채 남지 않게 파일 끝에 거둔다)
+    const d3 = makeApp();
+    extra.push(d3);
+    registerDimStyleCommands(d3.app);
+    void d3.app.run('DIMSTYLE');
+    await settle();
+    const edit = [...document.querySelectorAll<HTMLButtonElement>('.dialog button')].find((b) => b.textContent === '수정...');
+    if (!edit) bad.push('치수 스타일 관리자 수정 단추 없음(시험 전제)');
+    else {
+      edit.click();
+      await settle();
+      const dlg = dlgOf((t) => t.startsWith('치수 스타일 수정'));
+      if (!dlg) bad.push('치수 스타일 수정 창 없음(시험 전제)');
+      else {
+        const tab = (t: string) => ([...dlg.querySelectorAll<HTMLButtonElement>('[role=tab]')].find((b) => b.textContent === t) as HTMLButtonElement).click();
+        tab('1차 단위');
+        want(bad, '치수 스타일 머리말·꼬리말', input(dlg, '머리말·꼬리말(<>가 값 자리)'), CODE);
+        want(bad, '치수 스타일 반올림(양수)', input(dlg, '반올림'), { ...CODE, inputmode: 'decimal' });
+        collect('치수 스타일 1차 단위', dlg);
+        tab('대체 단위');
+        want(bad, '치수 스타일 대체 단위 머리말·꼬리말', input(dlg, '대체 단위 머리말·꼬리말([]가 값 자리)'), CODE);
+        press(dlg, '취소');
+        await settle();
+      }
+    }
+    expect(bad, report(bad)).toEqual([]);
+  });
+
+  it('라) 1.3.5 — 플롯 스탬프 로그인 이름(사용자 자신의 정보)은 autocomplete=username, 연 창의 다른 자판 칸에는 개인 정보 토큰이 없다', async () => {
+    const bad: string[] = [];
+    const s = makeApp();
+    extra.push(s);
+    registerPlotStampCommand(s.app, (c) => s.app.register(c));
+    const run = s.app.run('PLOTSTAMP');
+    await vi.waitFor(() => expect(dlgOf((t) => t === '플롯 스탬프')).toBeTruthy(), { timeout: 5000 });
+    const d = dlgOf((t) => t === '플롯 스탬프')!;
+    want(bad, '플롯 스탬프 로그인 이름', input(d, '로그인 이름(직접 입력)'), { ...CODE, autocomplete: 'username' });
+    collect('플롯 스탬프', d);
+    press(d, '취소');
+    await run;
+    let users = 0;
+    // 같은 칸을 want·collect가 둘 다 담을 수 있다 — 칸마다 한 번
+    const uniq = new Map(seen.map(({ where, el }) => [el, where] as const));
+    for (const [el, where] of uniq) {
+      const name = el.getAttribute('aria-label') ?? '';
+      const ac = el.getAttribute('autocomplete');
+      const tok = USER_INFO[name];
+      if (tok) {
+        users++;
+        if (ac !== tok) bad.push(`${where} 「${name}」: autocomplete=${ac}(${tok}이어야 — 사용자 정보 칸)`);
+      } else {
+        if (PERSONAL.test(name)) bad.push(`${where} 「${name}」: 사용자 정보로 보이는 칸이 표 밖 — USER_INFO에 알맞은 토큰과 함께 더한다`);
+        if (ac !== null && ac !== 'off') bad.push(`${where} 「${name}」: 사용자 정보가 아닌 칸에 autocomplete=${ac}`);
+      }
+    }
+    if (uniq.size < 20) bad.push(`본 자판 칸 ${uniq.size}(20 이상이어야 — 시험 전제)`);
+    if (users < 1) bad.push('사용자 정보 칸을 보지 못함(시험 전제)');
+    expect(bad, report(bad)).toEqual([]);
+  });
+
+  it('마) 소스 표 — 자판 칸 자리 53·자판 없는 칸 56, 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
+    const bad: string[] = [];
+    const all = sources();
+    // 눈멀지 않음: src/app을 읽었다(238파일 — 445차)
+    expect(all.length).toBeGreaterThan(200);
+    // 칸 만드는 자리(h('input'·textarea·명령행 createElement·contenteditable)를 자판 있음·없음으로
+    let keys = 0;
+    let none = 0;
+    const per = (re: RegExp, tok?: RegExp) => {
+      const out: Record<string, string[] | number> = {};
+      for (const [f, s] of all)
+        for (const l of codeLines(s)) {
+          if (!re.test(l)) continue;
+          if (tok) out[f] = [...((out[f] as string[]) ?? []), ...[...l.matchAll(tok)].map((m) => m[1]!)];
+          else out[f] = ((out[f] as number) ?? 0) + 1;
+        }
+      return out;
+    };
+    for (const [, s] of all)
+      for (const l of codeLines(s)) {
+        if (/h\('input'/.test(l)) {
+          const type = /type: '(\w+)'/.exec(l)?.[1] ?? 'text';
+          if (NO_KEYBOARD.has(type)) none++;
+          else keys++;
+        }
+        if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
+      }
+    if (keys !== 53 || none !== 56) bad.push(`자판 칸 ${keys}(53)·자판 없는 칸 ${none}(56) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
+    // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
+    const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);
+    const cor = per(/autocorrect(?:'\s*,|\s*:)\s*'off'/);
+    expect({ autocapitalize: cap, autocorrect: cor }, '자동 대문자·자동 고침을 끈 자리').toEqual({ autocapitalize: OFF_SITES, autocorrect: OFF_SITES });
+    expect(per(/autocomplete(?:'\s*,|\s*[:=])\s*'/, /autocomplete(?:'\s*,|\s*[:=])\s*'([\w-]+)'/g), 'autocomplete 토큰').toEqual(AUTOCOMPLETE);
+    expect(per(/inputmode(?:'\s*,|\s*:)/, /'(decimal|numeric|none|tel|email|url|search)'/g), 'inputmode 토큰').toEqual(INPUTMODE);
+    // spellcheck만 끈 자리: 자동 고침도 끄거나(OFF_SITES) 까닭 표에
+    const spell = Object.keys(per(/spellcheck(?:'\s*,|\s*[:=])\s*'?false/));
+    for (const f of spell) if (!OFF_SITES[f] && !(f in SPELL_KEEP)) bad.push(`${f}: spellcheck만 끔 — iOS 자동 고침은 남는다(autocorrect off 또는 SPELL_KEEP에 까닭)`);
+    for (const f of Object.keys(SPELL_KEEP)) if (!spell.includes(f)) bad.push(`SPELL_KEEP ${f}: spellcheck false가 없음 — 표가 낡음`);
+    // 판단 거리 자리: 그대로 있고 아직 자동 고침을 끄지 않음(고쳤으면 표에서 뺀다)
+    const src = new Map(all);
+    for (const [f, frag, why] of JUDGE) {
+      const line = (src.get(f) ?? '').split('\n').find((l) => l.includes(frag));
+      if (!line) bad.push(`${f}: 「${frag}」 없음(${why}) — 표를 고친다`);
+      else if (/autocorrect/.test(line)) bad.push(`${f}: 「${frag}」를 고쳤다 — JUDGE에서 빼고 OFF_SITES를 고친다`);
+    }
+    expect(bad, report(bad)).toEqual([]);
+  });
+});

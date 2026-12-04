@@ -846,9 +846,10 @@ export type FormField =
   /**
    * list: 고를 수 있는 값(입력 칸에 목록으로 뜬다 — 다른 값도 칠 수 있다).
    * signed: 음수도 받는 숫자 칸(각도·간격띄우기 등 — 288차). 숫자 칸은 휴대폰·태블릿에 소수 자판(inputmode="decimal")을 띄우는데
-   * 그 자판은 음수 기호를 약속하지 않아 signed 칸에는 두지 않는다(일반 글 자판). 값 읽기·검사는 같다
+   * 그 자판은 음수 기호를 약속하지 않아 signed 칸에는 두지 않는다(일반 글 자판). 값 읽기·검사는 같다.
+   * autocomplete: 사용자 자신에 관한 정보를 받는 칸의 입력 목적 토큰(445차 — WCAG 1.3.5, 예: 플롯 스탬프 로그인 이름 'username'). 다른 칸은 두지 않는다
    */
-  | { key: string; label: string; type: 'text' | 'number'; value: string | number; placeholder?: string; wide?: boolean; list?: readonly string[]; signed?: boolean }
+  | { key: string; label: string; type: 'text' | 'number'; value: string | number; placeholder?: string; wide?: boolean; list?: readonly string[]; signed?: boolean; autocomplete?: string }
   | { key: string; label: string; type: 'select'; value: string; options: { value: string; label: string }[] }
   | { key: string; label: string; type: 'check'; value: boolean }
   | { key: string; label: string; type: 'textarea'; value: string }
@@ -884,8 +885,8 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         el = h('textarea', { 'aria-label': f.label, rows: 4 });
         el.value = f.value;
       } else {
-        // 화면 자판의 첫 글자 대문자 끔(393차): 글 칸은 하이퍼링크 주소·찾을·바꿀 문자열·파일 이름처럼 친 대로 쓰는 값을 받는다
-        el = h('input', { type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, autocapitalize: 'off', 'aria-label': f.label, placeholder: f.placeholder ?? '' });
+        // 화면 자판의 첫 글자 대문자 끔(393차): 글 칸은 하이퍼링크 주소·찾을·바꿀 문자열·파일 이름처럼 친 대로 쓰는 값을 받는다. 자동 고침도 끔(445차 — iOS는 낱말을 바꾼다)
+        el = h('input', { type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, autocapitalize: 'off', autocorrect: 'off', autocomplete: f.autocomplete, 'aria-label': f.label, placeholder: f.placeholder ?? '' });
         el.value = String(f.value);
       }
       // 고를 수 있는 값 목록(입력 칸 + datalist — 다른 값도 칠 수 있다)

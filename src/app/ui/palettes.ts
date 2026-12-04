@@ -700,7 +700,8 @@ export class Palette {
   private layers(): void {
     const app = this.app;
     const st = app.active!;
-    const search = h('input', { class: 'search', placeholder: '도면층 이름 찾기', value: this.layerFilter, 'aria-label': '도면층 찾기' });
+    // 도면층 이름은 친 그대로 — 화면 자판의 첫 글자 대문자·자동 고침(낱말을 바꿈)을 끈다(445차, 아래 제자리 이름 칸도)
+    const search = h('input', { class: 'search', placeholder: '도면층 이름 찾기', value: this.layerFilter, 'aria-label': '도면층 찾기', autocapitalize: 'off', autocorrect: 'off' });
     search.addEventListener('input', () => {
       this.layerFilter = search.value;
       // 다시 그린 찾기 칸에 초점과 커서 자리를 돌려준다(refresh — 256차: 전에는 커서를 글 끝으로 옮겼다)
@@ -863,7 +864,7 @@ export class Palette {
   }
 
   private renameInline(cell: HTMLElement, key: string, name: string): void {
-    const input = h('input', { class: 'cell-input', value: name, 'aria-label': '새 도면층 이름' }) as HTMLInputElement;
+    const input = h('input', { class: 'cell-input', value: name, 'aria-label': '새 도면층 이름', autocapitalize: 'off', autocorrect: 'off' }) as HTMLInputElement;
     cell.innerHTML = '';
     cell.append(input);
     input.focus();

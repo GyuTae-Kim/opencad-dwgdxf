@@ -164,7 +164,8 @@ export function registerPlotStampCommand(app: App, reg: (c: Parameters<App['regi
           { key: 'device', label: '장치 이름', type: 'check', value: cur.device },
           { key: 'paper', label: '용지 크기', type: 'check', value: cur.paper },
           { key: 'scale', label: '플롯 축척', type: 'check', value: cur.scale },
-          { key: 'loginName', label: '로그인 이름(직접 입력)', type: 'text', value: cur.loginName },
+          // 사용자 자신의 로그인 이름(445차 — WCAG 1.3.5 입력 목적: 브라우저가 저장된 사용자 이름으로 채울 수 있게)
+          { key: 'loginName', label: '로그인 이름(직접 입력)', type: 'text', value: cur.loginName, autocomplete: 'username' },
           { key: 'custom1', label: '사용자 정의 필드 1', type: 'text', value: cur.custom1 },
           { key: 'custom2', label: '사용자 정의 필드 2', type: 'text', value: cur.custom2 },
           { key: 'location', label: '위치', type: 'select', value: cur.location, options: CORNERS },

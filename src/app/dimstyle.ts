@@ -525,7 +525,8 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         break;
       }
       default: {
-        const i = h('input', { 'aria-label': f.label, style: `${CSS_IN};width:110px`, inputmode: f.kind === 'text' || f.kind === 'lw' || f.signed ? undefined : 'decimal' }) as HTMLInputElement;
+        // 머리말·꼬리말(DIMPOST 「<>mm」)은 대소문자가 치수 글에 그대로 — 화면 자판의 첫 글자 대문자·자동 고침을 끈다(445차, 숫자 칸엔 영향 없음)
+        const i = h('input', { 'aria-label': f.label, style: `${CSS_IN};width:110px`, inputmode: f.kind === 'text' || f.kind === 'lw' || f.signed ? undefined : 'decimal', autocapitalize: 'off', autocorrect: 'off' }) as HTMLInputElement;
         i.value = f.kind === 'angle' ? String(+((Number(cur) * 180) / Math.PI).toFixed(6)) : f.kind === 'lw' ? String(Number(cur) < 0 ? Number(cur) : Number(cur) / 100) : String(cur);
         i.addEventListener('keydown', (ev) => ev.stopPropagation());
         // 숫자가 아니면 테두리 색만이 아니라 칸 줄 아래 글(있는 틀 「{0}: 숫자를 입력하십시오.」 — 이름표는 화면 언어, 바로 읽히는 알림)로 알리고

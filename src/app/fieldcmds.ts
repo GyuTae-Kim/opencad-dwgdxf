@@ -251,8 +251,9 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
       s.addEventListener('change', update);
       return s;
     };
+    // 날짜 형식(yyyy-MM-dd — M 월·m 분)은 대소문자가 뜻 — 화면 자판의 첫 글자 대문자·자동 고침을 끈다(445차)
     const input = (label: string, value: string) => {
-      const i = h('input', { type: 'text', 'aria-label': label, style: IN_CSS });
+      const i = h('input', { type: 'text', 'aria-label': label, style: IN_CSS, autocapitalize: 'off', autocorrect: 'off' });
       i.value = value;
       i.addEventListener('input', update);
       i.addEventListener('keydown', (ev) => ev.stopPropagation());

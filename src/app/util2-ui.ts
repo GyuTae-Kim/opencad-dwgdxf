@@ -150,8 +150,9 @@ export function setOptions(s: HTMLSelectElement, options: { value: string; label
   s.value = options.some((o) => o.value === keep) ? keep : (options[0]?.value ?? '');
 }
 
+// 이름·와일드카드·식(sin(30))·파일 이름처럼 친 그대로 쓰는 값 — 화면 자판의 첫 글자 대문자·자동 고침을 끈다(445차)
 export function textInput(value = '', placeholder = ''): HTMLInputElement {
-  const i = h('input', { type: 'text', placeholder }) as HTMLInputElement;
+  const i = h('input', { type: 'text', placeholder, autocapitalize: 'off', autocorrect: 'off' }) as HTMLInputElement;
   i.value = value;
   return i;
 }

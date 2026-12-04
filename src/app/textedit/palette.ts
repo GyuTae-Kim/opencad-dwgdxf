@@ -39,9 +39,9 @@ export function findPanel(app: App, s: FindPanelState): HTMLElement {
   // 휴대폰 보기 모드(더 보기 → 문자 찾기)는 찾기만 한다: 대치할 문자 칸·대치 단추를 두지 않는다(247차 — 보기 모드는 도면을 고치지 않는다)
   const view = app.viewOnly;
   // 화면 자판의 첫 글자 대문자 끔(393차): 「대소문자 일치」를 켜면 첫 글자가 바뀐 글로 찾고, 대치 글은 도면에 친 대로 들어간다
-  const find = h('input', { class: 'search', placeholder: '찾을 문자 (Enter)', 'aria-label': '찾을 문자', autocapitalize: 'off', 'data-field': 'find-query' }) as HTMLInputElement;
+  const find = h('input', { class: 'search', placeholder: '찾을 문자 (Enter)', 'aria-label': '찾을 문자', autocapitalize: 'off', autocorrect: 'off', 'data-field': 'find-query' }) as HTMLInputElement;
   find.value = s.query;
-  const rep = h('input', { class: 'search', placeholder: '대치할 문자', 'aria-label': '대치할 문자', autocapitalize: 'off', style: 'margin-top:4px', 'data-field': 'find-replace' }) as HTMLInputElement;
+  const rep = h('input', { class: 'search', placeholder: '대치할 문자', 'aria-label': '대치할 문자', autocapitalize: 'off', autocorrect: 'off', style: 'margin-top:4px', 'data-field': 'find-replace' }) as HTMLInputElement;
   rep.value = s.replace;
   const scope = h('select', { 'aria-label': '찾을 위치', style: 'height:26px;min-height:min-content;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px' }, ...SCOPES.map((o) => h('option', { value: o.value }, o.label))) as HTMLSelectElement;
   scope.value = s.scope;

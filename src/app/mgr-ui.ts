@@ -52,8 +52,12 @@ export function row(label: string, el: HTMLElement, title?: string): HTMLLabelEl
   return h('label', { class: 'mgr-row', title }, h('span', {}, label), el);
 }
 
+/**
+ * 한 줄 글 칸. 이름·별칭·명령·시스템 변수 값(DIMPOST 「mm」)·검색처럼 친 그대로 쓰는 값이라 화면 자판의 첫 글자 대문자·자동 고침을 끈다
+ * (445차 — 대화 상자 form 글 칸(393차)과 같은 꼴). 여러 줄 사람 글은 areaIn(기본 그대로)
+ */
 export function textIn(value: string, aria: string, list?: string): HTMLInputElement {
-  const el = h('input', { type: 'text', 'aria-label': aria, list }) as HTMLInputElement;
+  const el = h('input', { type: 'text', 'aria-label': aria, list, autocapitalize: 'off', autocorrect: 'off' }) as HTMLInputElement;
   el.value = value;
   return el;
 }
