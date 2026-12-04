@@ -170,7 +170,7 @@ describe('그리기 명령 묶음의 번역과 297차가 남긴 것(298차)', ()
     expect(tr('de')('현재 설정: 투영=뷰, 모서리=없음, 모드=표준')).toBe('Aktuelle Einstellungen: Projektion = Ansicht, Kanten = Keine, Modus = Standard');
     expect(tr('ja')('현재 설정: 메서드=맞춤   매듭=제곱근')).toBe('現在の設定: 方法=フィット ノット=平方根');
     expect(tr('zh-CN')('점 4개를 놓았습니다.')).toBe('已放置 4 个点。');
-    expect(tr('de')('블록 "⁨DOOR⁩" 4개를 놓았습니다.')).toBe('4 Blöcke „DOOR“ platziert.');
+    expect(tr('de')('블록 "\u2068DOOR\u2069" 4개를 놓았습니다.')).toBe('4 Block/Blöcke „DOOR“ platziert.');
     expect(tr('en')('최소 호 길이: 0.5000   최대 호 길이: 1.5000   스타일: 컬리그래피   유형: 폴리곤')).toBe('Minimum arc length: 0.5000 Maximum arc length: 1.5000 Style: Calligraphy Type: Polygon');
     expect(tr('zh-CN')('스플라인 12개가 기록되었습니다.')).toBe('记录了 12 条样条曲线。');
     expect(tr('de')('현재 트레이스 폭 = 0.0500')).toBe('Aktuelle Spurbreite = 0.0500');

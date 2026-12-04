@@ -60,7 +60,7 @@ describe('세 언어 사전 안에서 갈린 고도 낱말 통일(315차 리드 
     expect(de[RECT_ASK]).toBe('Erhebung des Rechtecks festlegen');
     expect(de[RECT]).toBe('Ersten Eckpunkt angeben oder [Fase(C)/Erhebung(E)/Abrundung(F)/Dicke(T)/Breite(W)]:');
     expect(de[RIBBON]).toBe('Setzen Sie Z, Erhebung und Dicke auf 0 (FLATTEN).');
-    expect(de[FLAT]).toBe('Abgeflachte {0} Objekte (Z·Erhebung·Dicke = 0).');
+    expect(de[FLAT]).toBe('Abgeflachte {0} Objekt(e) (Z·Erhebung·Dicke = 0).');
     expect([de[ROW_CELL], de[ROW_HEAD], de[ROW]]).toEqual([
       'Erhebungsunterschied zwischen Zeilen',
       'Erhebungsunterschied zwischen Zeilen angeben oder [',

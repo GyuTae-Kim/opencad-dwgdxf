@@ -155,7 +155,7 @@ describe('블록·속성·외부 참조 묶음의 번역(292차)', () => {
     expect(tr('zh-CN')(`종속 도면층 "${a}"을(를) 찾을 수 없습니다.`)).toBe('找不到依赖图层“X|A”。');
     expect(tr('de')(LOG[1]!)).toBe('Externe Referenz „PART“ verschachtelt angehängt (part.dwg).');
     expect(tr('en')(`${burst} 블록이 아닌 객체 2개는 건너뛰었습니다. 3개는 분해할 수 없습니다.`)).toBe(
-      'Exploded 2 blocks into 9 objects (attributes become text of their values). Skipped 2 objects that are not blocks. 3 could not be exploded.',
+      'Exploded 2 block(s) into 9 object(s) (attributes become text of their values). Skipped 2 object(s) that are not blocks. 3 could not be exploded.',
     );
     expect(tr('ja')(`${bound}, 옮기지 못한 객체 1개, 중첩 참조 2개는 빠짐).`)).toBe(
       '外部参照「PART」をバインドしました（オブジェクト 5 個、移せなかったオブジェクト 1 個、ネストされた参照 2 個は除外）。',
@@ -247,7 +247,7 @@ describe('블록·속성·외부 참조 묶음의 번역(292차)', () => {
       expect(de[k], k).toMatch(/bereinig/i);
       expect(de[k], k).not.toMatch(/lösch|Löschung|entfern/i);
     }
-    expect([de['블록 {0}개를 재설정했습니다.'], de['블록 "{0}"이(가) 이미 있습니다. 재정의하시겠습니까?']]).toEqual(['{0} Blöcke zurückgesetzt.', 'Block „{0}“ existiert bereits. Möchten Sie ihn neu definieren?']);
+    expect([de['블록 {0}개를 재설정했습니다.'], de['블록 "{0}"이(가) 이미 있습니다. 재정의하시겠습니까?']]).toEqual(['{0} Block/Blöcke zurückgesetzt.', 'Block „{0}“ existiert bereits. Möchten Sie ihn neu definieren?']);
     // 새 통째 = 명령행 앞 조각 + 예/아니오 번역(286차 꼴), 앞 조각 = 대괄호 없는 물음 + 「[」(291차 독일어 소거 물음 둘도 같은 꼴)
     const asks: [string, string][] = [
       ['속성을 한 번에 하나씩 편집하시겠습니까?', '{0}'],

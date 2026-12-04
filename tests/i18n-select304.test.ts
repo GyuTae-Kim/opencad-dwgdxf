@@ -137,7 +137,7 @@ describe('특성·선택 묶음의 번역과 303차가 남긴 것(304차)', () =
       for (const s of RECORDS) if (HANGUL.test(show(s, l))) left.push(`${l}: ${show(s, l)}`);
     }
     expect(left).toEqual([]);
-    expect(tr('en')(LINES[2]!)).toBe('*A1(unnamed) 3 objects, not selectable');
+    expect(tr('en')(LINES[2]!)).toBe('*A1(unnamed) 3 object(s), not selectable');
     expect(tr('zh-CN')(LINES[3]!)).toBe('组 *A1（未命名） 已被拆解。');
     expect(tr('de')(LINES[4]!)).toBe('PICKSTYLE = 1 (Gruppenauswahl aktivieren)');
     expect(tr('de')('치수 (선형(수평))')).toBe('Bemaßung (Linear (horizontal))');

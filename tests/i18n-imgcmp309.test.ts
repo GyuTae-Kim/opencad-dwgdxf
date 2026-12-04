@@ -148,7 +148,7 @@ describe('이미지·PDF 언더레이·도면 비교·계산기 묶음의 번역
     expect(show('ja')('반전 자르기 상태가 꺼짐입니다.')).toBe('[クリップを反転]はオフです。');
     expect(show('ja')('흐리기 값 입력 (0-100) <0>:')).toBe('フェード値を入力 (0-100) <0>:');
     expect(show('de')(LINES[10]!)).toBe('Verglichen „a.dwg“ mit „b.dwg“ (12ms abgleichen, 34ms zeichnen, gleiche Abstammung – nach Handle abgeglichen).');
-    expect(show('en')(LINES[12]!)).toBe('In the current drawing only: 3; in the comparison drawing only: 2; no differences: 5; change sets: 1 (4 text and hatch objects not compared).');
+    expect(show('en')(LINES[12]!)).toBe('In the current drawing only: 3; in the comparison drawing only: 2; no differences: 5; change sets: 1 (4 text and hatch object(s) not compared).');
     expect(show('en')(LINES[15]!)).toBe('Comparison again: 2 only in current external reference, 1 not in current external reference, 2 change sets.');
     expect(show('zh-CN')(LINES[16]!)).toBe('PDF 参考底图图层 — plan.pdf（第 2 页）');
   });

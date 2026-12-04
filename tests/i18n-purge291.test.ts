@@ -137,7 +137,7 @@ describe('소거·블록 대치·객체 격리 묶음의 번역(291차)', () => 
     expect(tr('en')('참조되지 않은 등록된 응용프로그램이(가) 없습니다.')).toBe('There are no unreferenced registered applications.');
     expect(tr('ja')(LOG[NOUNS.length * 3 + 1]!)).toBe('ブロック DOOR の参照 3 個を DOOR-2 に置き換えました。ブロック DOOR を削除しました。');
     expect(tr('en')(LOG[NOUNS.length * 3 + 6]!)).toBe(
-      'Replaced 3 block references with external references PART (part.dwg). 2 references lost their attributes. Block definition PART has been purged.',
+      'Replaced 3 block reference(s) with external references PART (part.dwg). 2 references lost their attributes. Block definition PART has been purged.',
     );
   });
 
@@ -189,7 +189,7 @@ describe('소거·블록 대치·객체 격리 묶음의 번역(291차)', () => 
     for (const k of ['SETBYLAYER 특성', 'ByLayer로 바꿀 특성을 고릅니다(SETBYLAYERMODE).', '이 웹 버전은 뷰포트 재지정을 지원하지 않습니다. 이 옵션으로 복원하면 색상·선종류·선가중치·투명도·플롯 스타일은 건너뛰고 나머지 특성만 복원합니다.'])
       expect(dict.de[k], k).toContain('Eigenschaften');
     expect(dict.de['필터 "{0}"과(와) 그 안의 필터 {1}개를 삭제하시겠습니까?']).toContain('die {1} darin enthaltenen Filter');
-    expect(dict.de['도면층 {0}개 중 {1}개 표시{2}']).toBe('Zeigt {1} von {0} Layern an{2}');
+    expect(dict.de['도면층 {0}개 중 {1}개 표시{2}']).toBe('Zeigt {1} von {0} Layer(n) an{2}');
     expect(dict['zh-CN']['클릭하면 그 도면층만 보입니다. Ctrl·Shift로 여러 개, 오른쪽 클릭으로 선택 유지·참조되지 않은 항목 선택·검사. 도면은 이 창을 연 채 확대·초점이동할 수 있습니다.']).toContain('保持选区');
     expect(dict['zh-CN']['변환 시작에서 도면층을 하나 이상, 변환 대상에서 도면층 하나를 고르십시오.']).toContain('中选择一个图层');
     expect(dict['zh-CN']['색상표 색은 이 웹 버전에서 쓸 수 없습니다. 색상 번호나 트루컬러를 입력하십시오.']).toContain('真彩色');

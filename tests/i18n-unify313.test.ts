@@ -63,7 +63,7 @@ describe('독일어 사전 안에서 갈린 주석·도면 축척 낱말 통일(
     // 주석 객체 = Beschriftungsobjekt
     expect(de['주석 객체 선택:']).toBe('Beschriftungsobjekte auswählen:');
     expect(de['주석 객체 선택 또는 [명령 취소(U)/모드(M)]:']).toBe('Beschriftungsobjekte auswählen oder [Rückgängig (U)/Modus (M)]:');
-    expect(de['선택한 주석 객체 {0}개']).toBe('{0} ausgewählte Beschriftungsobjekte');
+    expect(de['선택한 주석 객체 {0}개']).toBe('{0} ausgewählte(s) Beschriftungsobjekt(e)');
     expect(de['{0}은(는) 주석 객체가 쓰고 있어 삭제할 수 없습니다.']).toBe('{0} kann nicht gelöscht werden, da es von einem Beschriftungsobjekt verwendet wird.');
     expect(de['주석 객체 표시']).toBe('Beschriftungsobjekte anzeigen');
     expect(de[ALLVIS]).toBe(

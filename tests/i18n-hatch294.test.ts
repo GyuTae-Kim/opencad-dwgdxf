@@ -162,7 +162,7 @@ describe('해치 묶음의 번역과 293차 한도 밖 기준점 오역(294차)'
     expect(Object.entries(de).filter(([, v]) => /referenzpunkt/i.test(v)).map(([k]) => k)).toEqual([]);
     expect(Object.entries(zh).filter(([, v]) => v.includes('参考点')).map(([k]) => k)).toEqual([]);
     expect([de['기준점 X'], de['기준점 Y'], de['기준점 Z']]).toEqual(['Basispunkt X', 'Basispunkt Y', 'Basispunkt Z']);
-    expect(en['{0}객체 {1}개{2} · 기준점 {3}, {4}']).toBe('{0}{1} objects{2} · base point {3}, {4}');
+    expect(en['{0}객체 {1}개{2} · 기준점 {3}, {4}']).toBe('{0}{1} object(s){2} · base point {3}, {4}');
     expect(de['삽입 기준점 지정 또는 [주석(A)]:']).toBe('Geben Sie den Einfügebasispunkt oder [Beschriftung (A)] an:');
     expect([de['지정된 기준점 또는 ['], zh['지정된 기준점 또는 [']]).toEqual(['Angegebener Basispunkt oder [', '指定基点或[']);
     // 경계(boundary): 영어 border·독일어 Rand(가장자리)가 아니다, 「경계를 유지」는 경계심이 아니다

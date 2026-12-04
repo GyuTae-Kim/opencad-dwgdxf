@@ -47,10 +47,10 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
     warnings.push({ code: 'dwg.write_version', message: 'AC1021(R2007) 쓰기는 지원하지 않아 AC1018(R2004)로 썼습니다.', count: 1 });
     ver = R2004;
   } else if (ver < R2000) {
-    warnings.push({ code: 'dwg.write_version', message: `${options.version}은 쓸 수 없어 AC1015(R2000)로 썼습니다.`, count: 1 });
+    warnings.push({ code: 'dwg.write_version', message: `${options.version}은(는) 쓸 수 없어 AC1015(R2000)로 썼습니다.`, count: 1 });
     ver = R2000;
   } else if (![R2000, R2004, R2010, R2013, R2018].includes(ver)) {
-    warnings.push({ code: 'dwg.write_version', message: `${options.version}은 쓸 수 없어 AC1032(R2018)로 썼습니다.`, count: 1 });
+    warnings.push({ code: 'dwg.write_version', message: `${options.version}은(는) 쓸 수 없어 AC1032(R2018)로 썼습니다.`, count: 1 });
     ver = R2018;
   }
   const arc = arcTextsForWrite(doc, 'dwg', options.version ?? 'AC1032');

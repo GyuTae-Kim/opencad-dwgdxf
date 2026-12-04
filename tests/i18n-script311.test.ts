@@ -38,6 +38,11 @@ const SG: Record<'en' | 'de', readonly string[]> = {
   en: ['block', 'layer', 'linetype', 'text style', 'dimension style', 'multileader style', 'table style', 'layout'],
   de: ['Block', 'Layer', 'Linientyp', 'Textstil', 'Bemaßungsstil', 'Multileader-Stil', 'Tabellenstil', 'Layout'],
 };
+/** 455차: 수가 붙는 자리(「{0} — {1} …」·「Added {0} …」·「도면층 {0}개, …」)의 꼴 — 블록·도면층은 수와 상관없는 꼴(1개에서도 맞음), 나머지 종류는 다음 차수 */
+const CNT: Record<'en' | 'de', readonly string[]> = {
+  en: ['block(s)', 'layer(s)', ...PL.en.slice(2)],
+  de: ['Block/Blöcke', ...PL.de.slice(1)],
+};
 
 describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310차가 남긴 RESETBLOCK 결과 줄(311차)', () => {
   it('출발점과 스크립트·명령 별칭 글은 같은 사전의 낱말이다(재설정한 블록 수·줄 번호·처음부터 = RSCRIPT·구분·명령 없음·기본값 복원)', () => {
@@ -157,7 +162,7 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     // 설명 줄: 배치의 객체 수 = 「객체 {0}개」({3} objects — Object {3}가 아니다), 데이터 문자 = 「데이터 문자 높이」 낱말(data text — 글자 character·끝의 至가 아니다), 블록 객체 수 = 对象 {1}(项目가 아니다)
     const MM = '{0} {1}×{2} mm · 객체 {3}개';
     for (const l of ['en', 'de'] as const) expect(dict[l][MM], l).toBe(`{0} {1}×{2} mm · ${dict[l]['객체 {0}개']!.replace('{0}', '{3}')}`);
-    expect(show('en')(`${ft('Layout1')}\n${ft('ISO A4')} 210×297 mm · 객체 3개`)).toBe('Layout1 ISO A4 210×297 mm · 3 objects');
+    expect(show('en')(`${ft('Layout1')}\n${ft('ISO A4')} 210×297 mm · 객체 3개`)).toBe('Layout1 ISO A4 210×297 mm · 3 object(s)');
     const DATA = '{0}{1}데이터 문자 {2} {3}';
     expect([en[DATA], de[DATA], zh[DATA]]).toEqual(['{0}{1}data text {2} {3}', '{0}{1}Datentext {2} {3}', '{0}{1}数据文字 {2} {3}']);
     expect(en['데이터 문자 높이는 0보다 커야 합니다.']).toMatch(/^Data text /);
@@ -203,15 +208,15 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     expect(show('de')(`${ft('Drawing1.dwg')} — 선종류 3개`)).toBe('Drawing1.dwg — 3 Linientypen');
     expect(show('ja')(`문자 스타일 2개가 추가되었습니다(${names}).`)).toBe('文字スタイル 2 個が追加されました（A, B）。');
     expect(show('zh-CN')(`배치 ${ft('A')}을(를) 가져올 수 없습니다.`)).toBe('无法导入布局 A。');
-    expect(show('en')(`${ft('Layout1')}\n용지 210×297 mm · 객체 3개`)).toBe('Layout1\nPaper 210×297 mm · 3 objects');
-    expect(show('de')(`${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`)).toBe('BLK 3 Objekte, 1 Attribute · Basispunkt 0.00, 0.00');
+    expect(show('en')(`${ft('Layout1')}\n용지 210×297 mm · 객체 3개`)).toBe('Layout1\nPaper 210×297 mm · 3 object(s)');
+    expect(show('de')(`${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`)).toBe('BLK 3 Objekt(e), 1 Attribute · Basispunkt 0.00, 0.00');
     expect(show('zh-CN')(`${ft('Standard')}\n${ft('Arial')} · 높이 2.5`)).toBe('Standard Arial · 高度 2.5');
     // 새 열쇠 = 같은 사전 낱말(일본어·중국어 종류 = 그 사전의 종류 이름표, 영어·독일어 = 복수 꼴) + 고친 틀·「열린 도면이 없습니다」 꼴
     KINDS.forEach((k, i) => {
       const [ja, zh] = [dict.ja[k]!, dict['zh-CN'][k]!];
       const want: Record<Lang, string[]> = {
-        en: [`No ${PL.en[i]}.`, `{0} — {1} ${PL.en[i]}`, `Added {0} ${PL.en[i]} ({1}).`, `Could not import ${PL.en[i]}: {0}.`],
-        de: [`Keine ${PL.de[i]}.`, `{0} — {1} ${PL.de[i]}`, `{0} ${PL.de[i]} wurden hinzugefügt ({1}).`, `${PL.de[i]} konnten nicht importiert werden: {0}.`],
+        en: [`No ${PL.en[i]}.`, `{0} — {1} ${CNT.en[i]}`, `Added {0} ${CNT.en[i]} ({1}).`, `Could not import ${PL.en[i]}: {0}.`],
+        de: [`Keine ${PL.de[i]}.`, `{0} — {1} ${CNT.de[i]}`, `{0} ${CNT.de[i]} wurden hinzugefügt ({1}).`, `${PL.de[i]} konnten nicht importiert werden: {0}.`],
         ja: [`${ja}がありません。`, `{0} — ${ja} {1}個`, `${ja} {0} 個が追加されました（{1}）。`, `${ja} {0} をインポートできません。`],
         'zh-CN': [`没有${zh}。`, `{0} — {1} 个${zh}`, `已添加 {0} 个${zh}（{1}）。`, `无法导入${zh} {0}。`],
       };
@@ -228,8 +233,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
         ],
       ]);
     });
-    expect(dict.en['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${PL.en[1]}, {1} ${PL.en[2]}, {2} ${PL.en[3]}, {3} ${PL.en[4]}`);
-    expect(dict.de['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${PL.de[1]}, {1} ${PL.de[2]}, {2} ${PL.de[3]}, {3} ${PL.de[4]}`);
+    expect(dict.en['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${CNT.en[1]}, {1} ${CNT.en[2]}, {2} ${CNT.en[3]}, {3} ${CNT.en[4]}`);
+    expect(dict.de['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${CNT.de[1]}, {1} ${CNT.de[2]}, {2} ${CNT.de[3]}, {3} ${CNT.de[4]}`);
     // 설명 틀: 속성 있는 블록 = 있는 블록 틀의 {2} 자리에 속성 수, 배치 = 있는 배치 틀의 {0} 자리에 「용지」, 문자 스타일 = 「· 높이 {0}」 앞에 글꼴
     const ATT: Record<Lang, string> = { en: ', {2} attributes', de: ', {2} Attribute', ja: '、属性{2}個', 'zh-CN': '，属性 {2}' };
     for (const l of LANGS) {

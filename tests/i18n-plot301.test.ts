@@ -216,7 +216,7 @@ describe('배치·출력 묶음의 번역과 300차가 남긴 것(301차)', () =
     expect(tr('zh-CN')('지금 설정을 모형의 페이지 설정으로 저장했습니다.')).toBe('当前设置已保存为模型的页面设置。');
     expect(tr('de')(`용지: ${PAPER}, 가로, 밀리미터`)).toBe(`Papier: ${PAPER}, Querformat, Millimeter`);
     expect(tr('ja')(`배치 "${ft('L2')}"을(를) 만들었습니다(${PAPER}, 세로, ISO A3 제목 블록).`)).toBe(`レイアウト「L2」を作成しました(${PAPER}、縦、ISO A3タイトルブロック)。`);
-    expect(tr('en')('3개 객체를 종이 공간으로 옮겼습니다.')).toBe('Moved 3 objects to paper space.');
+    expect(tr('en')('3개 객체를 종이 공간으로 옮겼습니다.')).toBe('Moved 3 object(s) to paper space.');
     expect(tr('de')('뷰포트 2개를 껐습니다.')).toBe('2 Ansichtsfenster ausgeschaltet.');
     expect(tr('ja')('페이지 설정 3개를 가져왔습니다(재정의 1개).')).toBe('3個のページ設定を読み込みました（再定義 1個）。');
     expect(tr('en')('머리글 채우기 색상: 비우면 없음, 또는 1~255')).toBe('Header fill color: None if empty, or 1 to 255');

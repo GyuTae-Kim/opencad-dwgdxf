@@ -124,7 +124,8 @@ export function parseVarValue(doc: CadDocument, code: number, input: string): Pa
   if (!t || !Number.isInteger(v)) return { error: '정수 값을 입력하십시오.' };
   if (code === 371 || code === 372) return LINEWEIGHTS.has(v) ? { value: v } : { error: '올바른 선가중치가 아닙니다.' };
   const r = INT_RANGE[code];
-  if (r && (v < r[0] || v > r[1])) return { error: `값은 ${r[0]}와 ${r[1]} 사이여야 합니다.` };
+  // 최솟값 0·1·−1(영·일)은 받침이 있어 「와」가 틀린다 — 두 꼴(455차)
+  if (r && (v < r[0] || v > r[1])) return { error: `값은 ${r[0]}과(와) ${r[1]} 사이여야 합니다.` };
   return { value: v };
 }
 
