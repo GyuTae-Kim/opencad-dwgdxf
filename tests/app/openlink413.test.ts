@@ -396,7 +396,8 @@ describe('라) 받는 동안 진행이 보이고 「취소」가 된다', () => 
     const n = app.docs.length;
     const job = shell.openUrl('https://files.example/stream-413.dxf');
     ctl.enqueue(all.slice(0, half));
-    const want = `${Math.round((half / all.byteLength) * 100)}%`;
+    // 461차: 받기는 막대의 앞 몫 0.3(ui/shell.ts URL_SHARE) — 다 받은 뒤 여는 단계가 그 뒤를 잇는다(받기 100% 뒤 3%로 돌아가지 않게)
+    const want = `${Math.round((half / all.byteLength) * 0.3 * 100)}%`;
     await vi.waitFor(() => expect(parts().busyBar.style.width).toBe(want), { timeout: 1000 }).catch(() => bad.push(`첫 조각 뒤 막대 「${parts().busyBar.style.width}」(상자 ${busy().hidden ? '숨음' : '보임'}) ≠ ${want}`));
     if (!stopButton()) bad.push('받는 동안 취소 단추 없음');
     ctl.enqueue(all.slice(half));

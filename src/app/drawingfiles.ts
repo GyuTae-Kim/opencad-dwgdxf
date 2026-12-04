@@ -45,9 +45,13 @@ export function pickFiles(accept = DRAWING_ACCEPT, multiple = true): Promise<Fil
   }).finally(() => input.remove());
 }
 
-/** 도면 파일 하나를 읽는다(엔진 워커에서 읽고 바로 닫는다) */
-export async function readDrawingFile(app: App, file: File): Promise<LoadedDrawing> {
-  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${ft(file.name)} 읽는 중…` : `${ft(file.name)} 준비 중…`, stage === 'read' ? f * 0.9 : 0.95));
+/**
+ * 도면 파일 하나를 읽는다(엔진 워커에서 읽고 바로 닫는다).
+ * nth·count: 여러 파일을 한 번에 읽을 때 이 파일의 차례와 파일 수 — 막대를 파일 수로 나눠 잇는다(461차 ①: 전에는 파일마다 0부터 다시 채워 앞 파일 95% 뒤 5%로 돌아갔다)
+ */
+export async function readDrawingFile(app: App, file: File, nth = 0, count = 1): Promise<LoadedDrawing> {
+  const at = (v: number) => (nth + v) / count;
+  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${ft(file.name)} 읽는 중…` : `${ft(file.name)} 준비 중…`, at(stage === 'read' ? f * 0.9 : 0.95)));
   app.engine.closeDoc(res.docId);
   const item: LoadedDrawing = { name: file.name, size: file.size, doc: res.doc, serial: ++serial };
   const i = history.findIndex((x) => x.name.toLowerCase() === file.name.toLowerCase());
@@ -63,9 +67,9 @@ export async function pickAndReadDrawings(app: App, print: (text: string, cls?: 
   const files = await pickFiles(DRAWING_ACCEPT, multiple);
   const out: LoadedDrawing[] = [];
   try {
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
       try {
-        out.push(await readDrawingFile(app, f));
+        out.push(await readDrawingFile(app, f, i, files.length));
       } catch (e) {
         print(`${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
       }

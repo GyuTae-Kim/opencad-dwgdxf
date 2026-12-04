@@ -938,6 +938,9 @@ function ribbonSpot(ribbon: HTMLElement, el: Element | null): [number, number] |
   return i < 0 ? null : [i, ribbonFields(ribbon.children[i]).indexOf(el as HTMLElement)];
 }
 
+/** 주소로 열기 막대에서 받기가 쓰는 앞 몫 — 다 받으면 여는 단계(App.openFile의 from)가 그 뒤를 잇는다(461차 ① — 전에는 받기 100% 뒤 3%부터 다시 채웠다) */
+const URL_SHARE = 0.3;
+
 export class Shell implements UiHooks {
   private readonly title: HTMLDivElement;
   private readonly ribbonTabs: HTMLDivElement;
@@ -2223,15 +2226,17 @@ export class Shell implements UiHooks {
 
   setBusy(text: string | null, fraction = 0, cancel?: () => void): void {
     this.busyCancel = cancel;
-    this.busyStop.hidden = !cancel;
+    // 바뀐 값만 쓴다(461차 ④ — 워커 진행 알림마다 같은 단계 글로 글 마디를 새로 만들고 같은 숨김·폭을 다시 썼다)
+    if (this.busyStop.hidden !== !cancel) this.busyStop.hidden = !cancel;
     if (!text) {
-      this.busy.hidden = true;
-      this.busy.classList.remove('see-through');
+      if (!this.busy.hidden) this.busy.hidden = true;
+      if (this.busy.classList.contains('see-through')) this.busy.classList.remove('see-through');
       return;
     }
-    this.busy.hidden = false;
-    this.busyText.textContent = text;
-    this.busyBar.style.width = `${Math.round(Math.max(0.03, Math.min(1, fraction)) * 100)}%`;
+    if (this.busy.hidden) this.busy.hidden = false;
+    if (this.busyText.textContent !== text) this.busyText.textContent = text;
+    const width = `${Math.round(Math.max(0.03, Math.min(1, fraction)) * 100)}%`;
+    if (this.busyBar.style.width !== width) this.busyBar.style.width = width;
   }
 
   /** 진행 상자 뒤로 그림이 보이게(도면을 여는 동안의 미리 보기). 화면은 여전히 덮어 조작은 막는다 */
@@ -2556,14 +2561,14 @@ export class Shell implements UiHooks {
                 new TransformStream<Uint8Array, Uint8Array>({
                   transform(chunk, c) {
                     got += chunk.byteLength;
-                    ui.setBusy(label, total ? Math.min(1, got / total) : 0, cancel);
+                    ui.setBusy(label, total ? Math.min(1, got / total) * URL_SHARE : 0, cancel);
                     c.enqueue(chunk);
                   },
                 }),
               ),
             ).arrayBuffer()
           : await r.arrayBuffer();
-      await this.app.openFile(name, data, 'url', attempt);
+      await this.app.openFile(name, data, 'url', attempt, URL_SHARE);
     } catch (e) {
       attempt.error('fetch_error');
       ui.setBusy(null);
