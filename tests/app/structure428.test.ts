@@ -529,6 +529,8 @@ const JOB_MAX: Record<string, number> = {
   'mobile-validation.yml test': 90,
   'mobile-validation.yml validate-mobile': 69,
   'mobile-validation.yml browser-check': 48,
+  // 448차 triage: 아직 잰 실행 없음(실패·끊긴 조각이 있을 때만 돈다) — 가장 나쁜 꼴 어림(목록 읽기 셋 + 쉼 15초 둘 + 작업 준비)
+  'mobile-validation.yml triage': 50,
   'seo-check.yml validate': 42,
 };
 const STEP_MAX: Record<string, number> = {

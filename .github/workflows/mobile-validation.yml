@@ -434,3 +434,72 @@ jobs:
             .runtime/performance/browser.txt
             ${{ runner.temp }}/browser-candidate.log
             ${{ runner.temp }}/bg/*.log
+
+  # 448차(러너 잃음·배정 없음 가르기 — NC 326차 꼴): 시험 조각이 러너를 받지 못하거나(러너 이름 빔) 러너가 보고를 멈춰(실패한 단계 없이 cancelled) 끊기면
+  # 조각 안 「Note where a cancelled test shard stopped」(443차)는 그 작업 안 단계라 돌지 못해 작업 요약이 비었다 — 작업 목록을 손으로 열어 「코드 무관 →
+  # 실패한 조각만 다시」를 판단했다. 조각 가운데 failure·cancelled가 있을 때만(모두 통과면 건너뜀 0초, 새 커밋·사람이 실행 전체를 취소하면 cancelled()가
+  # 참이라 돌지 않음 — 지난 30일 실행 전체 취소 5번) 이 실행의 작업 목록을 받아 끝난 조각을 까닭으로 가른다. 작업 목록 API는 끝난 작업의 단계·단계 결론을
+  # 늦게 채운다(NC #371 — 단계 0·결론 null): 단계 0이거나 실패·취소 단계가 없는 조각이 있으면 RETRY_PAUSE초 뒤 두 번까지 더 받는다(늘 유한).
+  # 러너 없음(runner_name 빔)·러너 잃음·준비 실패만 경고, 끝내 단계가 없으면 경고 없이 「단계를 직접 보라」. 체크아웃·npm 없이 gh 하나 — 늘 성공으로 끝난다
+  triage:
+    needs: test
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    # 알리기만 하는 작업이라 짧게(NC 326차와 같은 5분) — 가장 나쁜 꼴(목록 읽기 셋 + 쉼 15초 둘 + 작업 준비) 약 50초
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Sort failed test shards
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_PAUSE: 15
+        run: |
+          sort='.jobs[] | select((.name | startswith("test (")) and (.conclusion == "failure" or .conclusion == "cancelled"))
+            | (.steps // []) as $s
+            | ([$s[] | select(.conclusion == "failure" or .conclusion == "cancelled")][0]) as $f
+            | [.name, .conclusion,
+               (if (.runner_name // "") == "" then "no runner"
+                elif ($s | length) == 0 then "steps not listed yet"
+                elif $f == null then "runner lost"
+                elif ($f.name | test("^(Set up job|Run actions/checkout|Run actions/setup-node|Runner CPU|Run npm ci)")) then "setup"
+                elif .conclusion == "cancelled" then "cancelled"
+                elif ($f.name | startswith("Run npx vitest")) then "test"
+                else "other" end),
+               ($f.name // "")] | @tsv'
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq "$sort"; }
+          if ! rows=$(fetch 2>&1); then
+            sleep "$RETRY_PAUSE"
+            if ! rows=$(fetch 2>&1); then
+              IFS= read -r first <<< "$rows" || true
+              echo "::warning title=Failed test shards::Could not read the jobs of this run twice - look at the failed shards directly"
+              echo "**Failed test shards:** could not read the jobs of this run (${first})" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          # 단계·단계 결론이 늦게 채워진 조각(단계 0·실패 단계 없음)이 있으면 쉬었다 두 번까지 더 받는다(그사이 읽기 실패면 앞 목록 그대로)
+          for again in 1 2; do
+            case "$rows" in *$'\t'"steps not listed yet"$'\t'*|*$'\t'"runner lost"$'\t'*) ;; *) break ;; esac
+            sleep "$RETRY_PAUSE"
+            if more=$(fetch 2>&1); then rows=$more; fi
+          done
+          if [ -z "$rows" ]; then
+            echo "no failed or cancelled test shard in the jobs of this run"
+            exit 0
+          fi
+          {
+            echo '### Failed test shards'
+            echo
+            echo '| shard | result | sorted as | first failed step |'
+            echo '|---|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r name result kind step; do
+            echo "| ${name} | ${result} | ${kind} | ${step:--} |" >> "$GITHUB_STEP_SUMMARY"
+            case "$kind" in
+              "no runner"|"runner lost"|setup)
+                echo "::warning title=${name}::${kind} (${step:-no failed step}) - not the code; re-run only the failed shards" ;;
+              "steps not listed yet")
+                echo "${name}: the jobs list has no steps for it yet - look at its steps directly" ;;
+            esac
+          done <<< "$rows"
