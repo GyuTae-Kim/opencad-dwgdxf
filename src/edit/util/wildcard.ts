@@ -92,7 +92,12 @@ export function wcmatch(text: string, pattern: string, caseInsensitive = true): 
     list = splitPatterns(pattern).map((raw) => {
       const neg = raw.startsWith('~');
       const body = neg ? raw.slice(1) : raw;
-      return { re: new RegExp(`^${patternRegex(body)}$`, caseInsensitive ? 'iu' : 'u'), neg };
+      // 무늬는 파일의 도면층 필터 식에서도 온다: 거꾸로 범위([z-a]·[+-*])처럼 정규식이 될 수 없는 무늬는 던지지 않고 아무것도 맞지 않는다(458차)
+      try {
+        return { re: new RegExp(`^${patternRegex(body)}$`, caseInsensitive ? 'iu' : 'u'), neg };
+      } catch {
+        return { re: /(?!)/, neg };
+      }
     });
     if (cache.size > 200) cache.clear();
     cache.set(key, list);

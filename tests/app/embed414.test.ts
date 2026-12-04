@@ -395,6 +395,8 @@ describe('다) 이상한 글 — 앱에 닿지 않는다(걸러짐은 site-kit �
 describe('라) 아주 작은 틀(200×150)·크기 0 틀', () => {
   it('창 크기 200×150 → 0×0 → 200×150: 잡히지 않은 오류·NaN 없음, 휴대폰 보기 판정은 손가락 기기만', async () => {
     const fails: string[] = [];
+    // 창 크기 바뀜 뒤 리본 다시 그리기(shell.ts 150ms 미룸 — 그 시계만 명령행 keepEnd를 부른다)가 돈 것을 조건으로 본다(458차 — 전에는 고정 200 ms × 3)
+    const keep = vi.spyOn(CommandLine.prototype, 'keepEnd');
     for (const [w, h] of [
       [200, 150],
       [0, 0],
@@ -402,11 +404,12 @@ describe('라) 아주 작은 틀(200×150)·크기 0 틀', () => {
     ] as const) {
       patch(window, 'innerWidth', w);
       patch(window, 'innerHeight', h);
+      const before = keep.mock.calls.length;
       window.dispatchEvent(new Event('resize'));
-      // 창 크기 바뀜 뒤 리본 다시 그리기(150ms 미룸)까지
-      await new Promise((r) => setTimeout(r, 200));
+      if (!(await until(() => keep.mock.calls.length > before))) fails.push(`창 ${w}×${h}: 리본 다시 그리기 미룸이 돌지 않음`);
       flushFrames();
     }
+    keep.mockRestore();
     const nan = [...document.querySelectorAll('[style]')].map((e) => e.getAttribute('style') ?? '').filter((s) => /NaN|Infinity/.test(s));
     if (nan.length) fails.push(`NaN·Infinity가 든 style: ${JSON.stringify(nan.slice(0, 5))}`);
     if (startInViewMode(null, false, 200, 150)) fails.push('데스크톱(손가락 아님) 작은 틀을 보기 모드로 시작');

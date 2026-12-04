@@ -68,7 +68,8 @@ export const STATE_OPTIONS: Keyword[] = [
 ];
 
 /** 영어판 옵션 이름(스크립트의 `_SAVE` 꼴)과 이 앱의 다른 이름 */
-const GLOBAL: Record<string, string> = { SAVE: 'S', RESTORE: 'R', EDIT: 'E', NAME: 'N', DELETE: 'D', IMPORT: 'I', EXPORT: 'EX', 가져오기: 'I' };
+// 열쇠는 명령행·스크립트 글 그대로도 찾는다 — constructor·toString이 Object.prototype 값(함수)을 옵션으로 물려받지 않게(458차)
+const GLOBAL: Record<string, string> = Object.assign(Object.create(null), { SAVE: 'S', RESTORE: 'R', EDIT: 'E', NAME: 'N', DELETE: 'D', IMPORT: 'I', EXPORT: 'EX', 가져오기: 'I' });
 
 export const STATE_PROMPT = '옵션입력 [?/저장(S)/복원(R)/편집(E)/이름(N)/삭제(D)/불러오기(I)/내보내기(EX)]:';
 

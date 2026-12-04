@@ -20,7 +20,8 @@ import { uiText } from './i18n-text';
 
 type Pt = { x: number; y: number };
 
-const COLOR_NAMES: Record<string, number> = {
+// 열쇠는 명령행·스크립트 글 — constructor·toString이 Object.prototype 값(함수)을 색 번호로 물려받지 않게(458차)
+const COLOR_NAMES: Record<string, number> = Object.assign(Object.create(null), {
   RED: 1, 빨간색: 1, 빨강: 1,
   YELLOW: 2, 노란색: 2, 노랑: 2,
   GREEN: 3, 초록색: 3, 초록: 3,
@@ -30,7 +31,7 @@ const COLOR_NAMES: Record<string, number> = {
   WHITE: 7, 흰색: 7,
   BYLAYER: 256, 도면층별: 256,
   BYBLOCK: 0, 블록별: 0,
-};
+});
 
 /** 색 입력: 번호(0~256), 이름, BYLAYER·BYBLOCK, "r,g,b"(트루컬러) */
 export function parseColorInput(t: string): CadColor | null {

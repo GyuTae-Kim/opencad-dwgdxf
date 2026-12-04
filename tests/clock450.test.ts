@@ -110,12 +110,11 @@ const CLOCKS: Readonly<Record<string, readonly [Kind, string]>> = {
   'tests/i18n-relang349.test.ts': ['stop', '최근 문서 때 글 — 시험 동안 Date.now 멈춤(450차: 앱이 그린 때와 단언 때 사이에 자정이 지나면 「시:분」↔「월 일 시:분」으로 갈렸다)'],
   'tests/table2/phonebar29.test.ts': ['stop', '연 직후 0.8초 판정 — 단조 시계 멈춤(450차: 열기~흐림이 진짜 시계로 0.8초 안이어야 했다)'],
 };
-/** 50 ms 넘는 고정 기다림(마감 고리 밖)과 판정 — 450차 셈 9 */
+/** 50 ms 넘는 고정 기다림(마감 고리 밖)과 판정 — 450차 셈 9, 458차 8(embed414 창 크기 셋은 미룸 시계가 돈 조건으로 — sleeps458 라)) */
 const WAITS: Readonly<Record<string, readonly [number, string]>> = {
   'tests/ui/storedvalues410.test.ts': [1, '준비 50 ms(앱을 세운 뒤 한 번 — 단언은 조건 기다림)'],
   'tests/ui/resize404.test.ts': [1, '정리 200 ms(앱 150 ms 미룸이 먼저 만료)'],
   'tests/app/resize375.test.ts': [1, '정리 200 ms(앱 150 ms 미룸이 먼저 만료)'],
-  'tests/app/embed414.test.ts': [1, '부정 단언 200 ms(리본 150 ms 미룸이 먼저 만료 — NaN 0)'],
   'tests/app/motion430.test.ts': [1, '부정 단언 60 ms(가리킴 40 ms 시계가 먼저 만료 — 알림 칸 쓰임 0)'],
   'tests/dim/dimvp23.test.ts': [1, '60 ms — 앱 가리킴 시계(30·40 ms)가 먼저 만료(같은 시계 차례로 보장)'],
   'tests/ui/liveregion399.test.ts': [1, '경주 마감 500 ms(상자 취소는 마이크로태스크)'],

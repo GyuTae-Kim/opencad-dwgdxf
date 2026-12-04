@@ -1756,9 +1756,11 @@ export class App {
 
   /**
    * 모형·배치 전환. 차례 번호(372차): 공간 장면을 그리는(기다리는) 사이 또 바꾸거나(탭 연타·Ctrl+PgUp/PgDn) 다른 도면 탭을 고르면,
-   * 늦게 끝난 앞 바꾸기는 버리고(마지막 것이 이김 — 전에는 앞 것이 새 공간을 덮거나 다른 도면 화면을 앞 도면으로 바꿨다) 그 실패도 알리지 않는다
+   * 늦게 끝난 앞 바꾸기는 버리고(마지막 것이 이김 — 전에는 앞 것이 새 공간을 덮거나 다른 도면 화면을 앞 도면으로 바꿨다) 그 실패도 알리지 않는다.
+   * byUser: 사용자가 바꿈(trySetSpace — 배치 탭·Ctrl+PgUp/PgDn·탭 메뉴·보기 링크). 명령이 스스로 부르면(-PLOT·COMPARE·LAYOUT …) 입력을 기다리지 않고 도는
+   * 그 명령 자신을 끊지 않는다(458차 — 전에는 그 명령이 취소되어 뒤 물음이 곧 거절되고 비교는 조용히 버려졌다)
    */
-  async setSpace(space: string): Promise<void> {
+  async setSpace(space: string, byUser = false): Promise<void> {
     const st = this.active;
     if (!st) return;
     const seq = ++this.spaceSeq;
@@ -1781,7 +1783,8 @@ export class App {
       await this.closeBlockEditor(true);
       if (stale() || st.space === key) return;
     }
-    this.cancel(true);
+    // 사용자가 바꿈·명령 밖·입력을 기다리는 명령은 전처럼 취소, 도는 명령이 스스로 부른 것은 그 명령을 그대로 둔다
+    if (byUser || !this.running || this.request) this.cancel(true);
     try {
       await this.ensureScene(st, key);
     } catch (e) {
@@ -1805,7 +1808,7 @@ export class App {
    */
   async trySetSpace(space: string): Promise<boolean> {
     try {
-      await this.setSpace(space);
+      await this.setSpace(space, true);
       return true;
     } catch (e) {
       this.reportFailure(e);
