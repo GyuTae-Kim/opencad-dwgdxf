@@ -94,8 +94,8 @@ export function findTargets(app: App, q: FindQuery): FindTarget[] {
     const count = countMatches(src, mode, q.query, q);
     if (count) out.push({ ...t, count, preview: preview(src, mode) });
   };
+  // 찾은 수로 멈추지 않는다(460차 — 전에는 객체 2,001개에서 멈춰 셈 글이 틀리고 「모두 대치」가 그 뒤 일치를 조용히 남겼다; 2026-11-02 「자르지 말 것」)
   for (const { e, space } of scopeEntities(app, q.scope)) {
-    if (out.length > 2000) break;
     switch (e.type) {
       case 'TEXT':
       case 'MTEXT':
