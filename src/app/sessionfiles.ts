@@ -38,7 +38,3 @@ export function rememberFile(name: string, data: Blob): void {
 export function sessionFile(name: string): Blob | null {
   return files.get(keyOf(name)) ?? null;
 }
-
-export function sessionFileNames(): string[] {
-  return [...files.keys()];
-}

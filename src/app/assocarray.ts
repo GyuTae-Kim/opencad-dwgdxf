@@ -214,11 +214,6 @@ interface SourceEdit {
 
 const editing = new WeakMap<DocState, SourceEdit>();
 
-/** 배열 편집 상태인지(AutoCAD ARRAYEDITSTATE) */
-export function arrayEditState(app: App): boolean {
-  return !!(app.active && editing.has(app.active));
-}
-
 /** 배열 항목 이름표(명령행 결과 줄 — 339차: 화면 언어로. 틀 「열 {0}, 행 {1}{2}」은 {2} 자리를 옮기지 않아 레벨 조각은 따로 옮겨 붙인다) */
 function itemLabel(kind: ArrayKind, key: string): string {
   const k = parseKey(key);

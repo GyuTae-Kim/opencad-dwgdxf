@@ -223,8 +223,3 @@ export function registerUndoCommand(app: App): void {
     },
   });
 }
-
-/** 시험·다른 모듈용: 열린 UNDO 그룹이 있는지 */
-export function undoGroupOpen(s: EditSession): boolean {
-  return !!states.get(s)?.group;
-}

@@ -620,12 +620,6 @@ export function registerCommands(app: App): void {
  */
 const isoSaved = new WeakMap<DocState, Map<string, boolean>>();
 
-export function changedLayers(app: App): void {
-  app.active?.touchLayers();
-  app.view.requestRender();
-  app.ui.refreshPalette();
-}
-
 export function setLayer(app: App, name: string, change: { on?: boolean; frozen?: boolean; locked?: boolean }): void {
   const patch: LayerPatch = {};
   if (change.on !== undefined) patch.off = !change.on;
