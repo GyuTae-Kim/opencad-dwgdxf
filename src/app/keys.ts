@@ -46,6 +46,20 @@ export function composing(ev: { isComposing?: boolean; keyCode?: number }): bool
 }
 
 /**
+ * 글자 하나를 친 키인지(452차 — AltGr·Option 감사): 수식 키 없는 글자 키, 그리고 AltGr·맥 Option으로 친 특수 글자.
+ * 독일어·폴란드어·프랑스어 자판은 @·{·[·]·}·\·|·€·~를 AltGr로 친다 — 윈도 브라우저는 AltGr를 Ctrl+Alt로 보내고(getModifierState('AltGraph') 참),
+ * 맥은 Option+키로 특수 글자를 친다(altKey 참, key는 그 글자). 전에는 도면에서 친 글자를 명령행·고른 표 셀로 보내는 길이 Ctrl·Alt가 붙은 키를 모두 버려
+ * 상대 좌표 @(AltGr+Q·Option+L)를 칠 수 없었다. Ctrl·⌘ 단축키, Alt(Ctrl+Alt)와 함께인 라틴 글자·숫자·빈칸(윈도 Alt+Q = q는 브라우저 메뉴 키,
+ * US 자판 Ctrl+Alt+7 = 7, 맥 Option+빈칸 = 줄 바꿈 없는 빈칸)과 죽은 키는 글자가 아니다
+ */
+export function typedChar(ev: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; getModifierState?(key: string): boolean }): boolean {
+  if (ev.key.length !== 1 || ev.metaKey) return false;
+  const altGraph = !!ev.getModifierState?.('AltGraph');
+  if (!ev.altKey) return !ev.ctrlKey || altGraph;
+  return altGraph || !/^[a-z0-9\s]$/i.test(ev.key);
+}
+
+/**
  * 두벌식 자판에서 호환 자모(U+3131 ㄱ ~ U+3163 ㅣ 차례)가 있는 키. 쌍자음·ㅒ·ㅖ는 Shift(대문자), 겹받침·겹모음은 두 키.
  * CHO·JONG은 음절의 초성·종성 번호 → 그 호환 자모의 이 표 자리(중성은 30 + 번호 — 모음은 호환 자모에서 차례 그대로)
  */
