@@ -43,11 +43,6 @@ function undefinedOf(app: App): Map<string, Command> {
   return m;
 }
 
-/** 정의 해제한 명령의 이름인지(스크립트·AutoLISP 연결용) */
-export function isUndefinedCommand(app: App, name: string): boolean {
-  return undefinedOf(app).has(name.trim().toUpperCase().replace(/^[_.']+/, ''));
-}
-
 /** `.이름`·`_.이름`·`._이름`은 정의 해제했어도 원래 명령을 찾게 한다(App.findCommand를 감싼다) */
 function hookDotLookup(app: App): void {
   if (hooked.has(app)) return;

@@ -616,8 +616,3 @@ export function registerXCompareCommands(app: App): void {
   app.register({ name: 'XCOMPARERCNEXT', title: '외부 참조 비교: 다음 변경 세트', run: (ctx) => stepSet(app, ctx, 1) });
   app.register({ name: 'XCOMPARERCPREV', title: '외부 참조 비교: 이전 변경 세트', run: (ctx) => stepSet(app, ctx, -1) });
 }
-
-/** 시험용: 남긴 이전 버전 지우기 */
-export function clearXrefHistory(): void {
-  previous.clear();
-}

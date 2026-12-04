@@ -36,11 +36,7 @@ export function layerPreviousLog(st: DocState): LayerPreviousLog {
   return l;
 }
 
-/** LAYERPMODE(켜져 있으면 도면층 설정 변경을 기록한다) */
-export function getLayerPMode(): boolean {
-  return layerPMode;
-}
-
+/** LAYERPMODE(켜져 있으면 도면층 설정 변경을 기록한다) — 끄면 기록을 버린다 */
 export function setLayerPMode(on: boolean, app?: App): void {
   layerPMode = on;
   // 끄면 기록을 버린다(다시 켠 뒤의 변경부터 되돌린다)

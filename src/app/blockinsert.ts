@@ -24,15 +24,16 @@ import { areaIn, checkIn, fail, group, numIn, numOf, pickList, resultDialog, row
 import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
+import { nameOrder } from './nameorder';
 
 type MakeAttribs = (def: BlockDef, ins: Vec3, scale: Vec3, rot: number, values: Map<string, string>, handle: string) => AttribEntity[];
 
 const D2R = Math.PI / 180;
 const nonZero = (v: number) => (v === 0 ? '값은 0이 아니어야 합니다.' : null);
 
-/** 사용자가 넣을 수 있는 블록 */
+/** 사용자가 넣을 수 있는 블록(이름 자연 차례 — 456차) */
 function insertable(st: DocState): BlockDef[] {
-  return [...st.doc.blocks.values()].filter((b) => !b.name.startsWith('*') && !(b.flags & 4) && !b.name.includes('|')).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  return [...st.doc.blocks.values()].filter((b) => !b.name.startsWith('*') && !(b.flags & 4) && !b.name.includes('|')).sort((a, b) => nameOrder(a.name, b.name));
 }
 
 // ---------------------------------------------------------------------------

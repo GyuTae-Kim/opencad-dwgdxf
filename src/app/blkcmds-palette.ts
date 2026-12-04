@@ -15,6 +15,7 @@ import { closeOnBack, h, printing, tabKeyTarget, visibleInterval } from './ui/do
 import { icon } from './ui/icons';
 import { registerOnce } from './blkcmds-io';
 import { ft } from './filetext';
+import { nameOrder } from './nameorder';
 
 const STYLE = `
 .bp-panel{position:fixed;right:12px;top:120px;width:min(340px,calc(100vw - 24px));height:min(520px,calc(100vh - 140px));z-index:60;display:flex;flex-direction:column;
@@ -69,7 +70,7 @@ function blockNames(doc: CadDocument): string[] {
   return [...doc.blocks.values()]
     .filter((b) => !b.name.startsWith('*') && !(b.flags & (4 | 16)) && !b.name.includes('|'))
     .map((b) => b.name)
-    .sort((a, b) => a.localeCompare(b, 'ko'));
+    .sort(nameOrder);
 }
 
 /** 썸네일 선 색: 바탕이 도면 바탕(--canvas-model)이라 밝은 고정 색(406차 — 디자인센터와 같은 꼴, 전에는 연 채 테마가 바뀌면 선이 안 보였다) */
@@ -401,9 +402,4 @@ export function registerBlkPaletteCommands(app: App): void {
       panel?.close();
     },
   });
-}
-
-/** 블록 팔레트가 열려 있는지 */
-export function blocksPaletteOpen(): boolean {
-  return panel !== null;
 }
