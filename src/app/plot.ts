@@ -581,6 +581,8 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   const name = baseName(st.saveName);
   if (device === 'svg') {
     const pages = await plotPages(app, st, s, 1);
+    // 쪽을 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(457차 — 「*취소*」 뒤에도 파일·완료 글이 나왔다. 워커·쪽 만들기는 끝까지: 결과만 버림)
+    if (ctx.signal?.aborted) return;
     if (!pages.length) return;
     download(exportPageSvg(pages[0]!, 'mm'), `${name}.svg`);
     ctx.print('SVG로 저장했습니다(단위 mm).');
@@ -588,6 +590,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   }
   if (device === 'print') {
     const pages = await plotPages(app, st, s, 1);
+    if (ctx.signal?.aborted) return;
     if (!pages.length) {
       ctx.print('출력할 내용이 없습니다.', 'err');
       return;
@@ -598,11 +601,13 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   const pages = await plotPages(app, st, s, PT_PER_MM);
+  if (ctx.signal?.aborted) return;
   if (!pages.length) {
     ctx.print('출력할 내용이 없습니다.', 'err');
     return;
   }
   const blob = await pdfDocument(pages, st.saveName);
+  if (ctx.signal?.aborted) return;
   const suffix = s.what === 'layouts' ? '-배치' : s.what === 'layout' ? `-${layout?.name ?? 'layout'}` : '';
   download(blob, `${name}${suffix}.pdf`);
   ctx.print(`PDF ${pages.length}쪽을 저장했습니다.`);

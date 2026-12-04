@@ -322,7 +322,8 @@ describe('라) 고친 줄 — 빠지면 표(CHANGELOG 366차 절)를 다시 본�
 
   it('취소 신호(App.run)·비교 두 곳·도면이 열려 있을 때만 다시 보이는 상자 둘·놓은 자리 넣기 멈춤', () => {
     expect(read('src/app/app.ts')).toContain('signal: ctrl.signal,');
-    expect(read('src/app/compare.ts').split('if (ctx.signal?.aborted)')).toHaveLength(3);
+    // 비교 두 곳(366차) + 파일에서 읽은 비교 도면(457차 sourceFromFile — tests/app/cancel457)
+    expect(read('src/app/compare.ts').split('if (ctx.signal?.aborted)')).toHaveLength(4);
     expect(read('src/app/laywalk.ts')).toContain("if (app.docs.includes(st)) dlg.back.style.display = '';");
     expect(read('src/app/fieldcmds.ts')).toContain("if (app.docs.includes(st)) back.style.display = '';");
     const pal = read('src/app/blkcmds-palette.ts');

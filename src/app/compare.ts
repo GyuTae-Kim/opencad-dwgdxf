@@ -55,6 +55,11 @@ async function sourceFromFile(app: App, ctx: CommandContext, file: File): Promis
   app.ui.setBusy(`${ft(file.name)} 읽는 중…`, 0);
   try {
     const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? '비교할 도면 읽는 중…' : '비교할 도면 준비 중…', stage === 'read' ? f * 0.8 : 0.9));
+    // 읽는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 읽은 워커 문서를 닫고 끝낸다(457차 — 전에는 앞 비교를 닫고 모형으로 바꾸고 「도면 비교 중…」 막을 띄운 뒤에야 버렸다)
+    if (ctx.signal?.aborted) {
+      app.engine.closeDoc(res.docId);
+      return null;
+    }
     // 워커 문서는 비교가 끝날 때까지 둔다("비교 도면에서만" 객체를 워커가 그린다)
     const l = res.model.list;
     const bounds = Number.isFinite(l.minX) && l.minX <= l.maxX ? { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY } : null;

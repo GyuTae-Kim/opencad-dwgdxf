@@ -435,6 +435,8 @@ async function runTransmit(app: App, ctx: CommandContext): Promise<void> {
   } finally {
     app.ui.setBusy(null);
   }
+  // 도면을 쓰고 묶는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(457차 — 워커 쓰기는 끝까지: 결과만 버림)
+  if (ctx.signal?.aborted) return;
   download(built.blob, built.name);
   const total = built.entries.reduce((n, e) => n + e.size, 0);
   ctx.print(`${ft(built.name)}을(를) 만들었습니다(파일 ${built.entries.length}개, 압축 전 ${formatBytes(total)}, zip ${formatBytes(built.blob.size)}).`);

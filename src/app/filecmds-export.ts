@@ -124,6 +124,8 @@ async function importDrawing(app: App, ctx: CommandContext, file: File): Promise
   } finally {
     app.ui.setBusy(null);
   }
+  // 읽는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 블록을 넣지 않는다(457차 — 「*취소*」 뒤에도 블록 정의를 도면에 확정했다)
+  if (ctx.signal?.aborted) return;
   const name = blockNameOf(file.name);
   const key = tableKey(name);
   const model = (src.blocks.get(MODEL_SPACE)?.entities ?? []).filter((e) => !e.paperSpace);
