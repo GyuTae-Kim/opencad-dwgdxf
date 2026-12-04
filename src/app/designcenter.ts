@@ -145,7 +145,8 @@ class DesignCenter {
     };
     const close = h('button', { class: 'icon-btn', title: '닫기 (ADCCLOSE)', 'aria-label': '디자인센터 닫기', html: icon('close2') });
     close.addEventListener('click', () => this.close());
-    const head = h('div', { class: 'dc-head' }, h('span', { class: 't' }, '디자인센터'), h('span', { class: 'sp' }), btn('로드(L)...', 'DWG·DXF·DWS·DWT 파일을 골라 사용 내역에 넣습니다', () => void this.load()), close);
+    // 창 제목은 머리글(454차 — WCAG 1.3.1: 굵은 보이는 제목이 머리글 목록에 없었다; 공용 대화 상자 h2와 같은 단계, 요소·CSS 그대로)
+    const head = h('div', { class: 'dc-head' }, h('span', { class: 't', role: 'heading', 'aria-level': 2 }, '디자인센터'), h('span', { class: 'sp' }), btn('로드(L)...', 'DWG·DXF·DWS·DWT 파일을 골라 사용 내역에 넣습니다', () => void this.load()), close);
     this.tabBtns = {
       open: h('button', { type: 'button', role: 'tab' }, '열린 도면') as HTMLButtonElement,
       history: h('button', { type: 'button', role: 'tab' }, '사용 내역') as HTMLButtonElement,
