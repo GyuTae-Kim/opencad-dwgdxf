@@ -183,7 +183,7 @@ describe('TEXTMASK 가리기 유형 3D 면(215차)', () => {
     const left = ['en', 'de', 'ja', 'zh-CN'].flatMap((l) => lines.map((s) => `${l}: ${translate(s, l)}`)).filter((s) => /[가-힣]/.test(s));
     expect(left).toEqual([]);
     expect(translate(`${TYPE_PROMPT} <3D 면>:`, 'en')).toBe('Specify object type to use for masking [Wipeout (W)/3D Face (3)/Solid (S)] <3D Face>:');
-    expect(translate('문자 3개를 3D 면(으)로 가렸습니다.', 'en')).toBe('Masked 3 text objects with 3D faces.');
+    expect(translate('문자 3개를 3D 면(으)로 가렸습니다.', 'en')).toBe('Masked 3 text object(s) with 3D faces.');
     // 3D 면 낱말은 TEXTMASK 도움말 언어별 이름(3D-Fläche·三维面 — 117차와 같다)
     expect(translate('문자 3개를 3D 면(으)로 가렸습니다.', 'de')).toContain('3D-Flächen');
     expect(translate('현재 설정: 간격띄우기 비율 = 0.35, 가리기 유형 = 3D 면', 'zh-CN')).toContain('三维面');

@@ -206,7 +206,8 @@ describe('동적 블록·블록 편집기·그룹 묶음의 번역과 309차가 
     expect(show('de')(LINES[3]!)).toBe('Visibility1: „Open“ ist nicht in der Liste.');
     expect(show('ja')(LINES[1]!)).toBe('Angle1：角度が正しくありません。');
     expect(show('zh-CN')(LINES[5]!)).toBe('已向组 *A1（未命名） 添加 2 个对象。');
-    expect(show('en')(LINES[6]!)).toBe('Removed 1 objects from group *A1(unnamed).');
+    // 455차: 「1 objects」가 아니라 수와 상관없는 꼴
+    expect(show('en')(LINES[6]!)).toBe('Removed 1 object(s) from group *A1(unnamed).');
     // 새 열쇠 = 「{0}: 」(일본어·중국어 「{0}：」) + 그 오류 열쇠의 번역, 이름 없는 그룹 = 304차 꼴(분해 줄의 「(이름 없음)」 꼬리)
     for (const l of LANGS) {
       const d = dict[l];

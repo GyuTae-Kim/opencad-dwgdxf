@@ -162,7 +162,7 @@ describe('도면층 묶음의 번역(290차)', () => {
       'Enter option [?/Create (M)/Settings (S)/New (N)/Rename (R)/ON/OFF/Color (C)/Linetype (L)/Lineweight (LW)/Transparency(TR)/Material (MAT)/Plot (P)/Freeze (F)/Thaw (T)/Lock (LO)/Unlock (U)/State (A)/Description (D)/Adjust (E)]:',
     );
     expect(show(STATE[0]!, 'de')).toBe('Geben Sie den Namen des wiederherzustellenden Layer-Status oder [?] ein:');
-    expect(translate(BOX[1]!, 'de')).toBe('Zeigt 3 von 12 Layern an · Ausgewählt bleiben: 2');
+    expect(translate(BOX[1]!, 'de')).toBe('Zeigt 3 von 12 Layer(n) an · Ausgewählt bleiben: 2');
     expect(tr('ja')(LOG[0]!)).toContain('画層「A-WALL, B」を図面から削除しようとしています。');
     expect(tr('zh-CN')(LOG[2]!)).toBe('组过滤器“F1”中的图层：添加 — A-WALL, B');
   });
@@ -199,7 +199,7 @@ describe('도면층 묶음의 번역(290차)', () => {
     for (const k of ['SETBYLAYER 특성', 'ByLayer로 바꿀 특성을 고릅니다(SETBYLAYERMODE).', '특성 필터 아래의 특성 필터는 그룹 필터로 바꿀 수 없습니다.']) expect(dict.ja[k], k).toContain('プロパティ');
     for (const k of ['그룹 필터 특성', '복원할 특성: {0}']) expect(dict.de[k], k).toMatch(/[Ee]igenschaften/);
     // 수(count)를 이름으로 옮기지 않는다, 깨진 문장
-    expect(dict.en['도면층 {0}개를 상태에 추가했습니다.']).toBe('Added {0} layers to the state.');
+    expect(dict.en['도면층 {0}개를 상태에 추가했습니다.']).toBe('Added {0} layer(s) to the state.');
     expect(dict['zh-CN']['필터 "{0}"과(와) 그 안의 필터 {1}개를 삭제하시겠습니까?']).toContain('{1} 个过滤器');
     expect(dict.en['필터를 자기 아래 필터 안에 둘 수 없습니다.']).toBe('A filter cannot be placed inside a filter below it.');
     expect(dict.ja['필터를 자기 아래 필터 안에 둘 수 없습니다.']).toBe('フィルターを、その下のフィルター内に配置することはできません。');

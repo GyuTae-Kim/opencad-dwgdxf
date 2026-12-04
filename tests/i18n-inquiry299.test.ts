@@ -296,7 +296,9 @@ describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)
       const sp = l === 'en' || l === 'de' ? ' ' : '';
       for (const [k, c] of [['다중 점', 'M'], ['면적 추가', 'A'], ['면적 빼기', 'S']] as const) expect(d[`${k}(${c})`], `${l}: ${k}`).toBe(`${d[k]}${sp}(${c})`);
       for (const p of [AREA_ADD, AREA_SUB]) expect(d[p.slice(0, p.indexOf('[') + 1)], `${l}: ${p}`).toBe(d[p]!.slice(0, d[p]!.indexOf('[') + 1));
-      expect(d['객체 0개 — 도면이 비어 있습니다.'], l).toBe(d['객체 {0}개{1}.']!.replace('{0}', '0').replace('{1}', ` ${d['— 도면이 비어 있습니다']}`));
+      // 455차: 틀 값은 수와 상관없는 꼴(object(s)·Objekt(e)), 0개 고정 글은 0에서 맞는 복수(objects·Objekte) 그대로
+      const zero = (v: string) => v.replace('object(s)', 'objects').replace('Objekt(e)', 'Objekte');
+      expect(d['객체 0개 — 도면이 비어 있습니다.'], l).toBe(zero(d['객체 {0}개{1}.']!.replace('{0}', '0').replace('{1}', ` ${d['— 도면이 비어 있습니다']}`)));
       expect(d['변수: 없음'], l).toBe(d['변수: {0}']!.replace('{0}', d['없음']!));
       const pre = d['CAL: 식을 계산하지 못했습니다({0}).']!.match(/^CAL[:：] ?/)![0];
       const calKeys = [

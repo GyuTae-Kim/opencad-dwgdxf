@@ -193,7 +193,7 @@ describe('수정(편집) 명령 묶음의 번역과 296차 한도 밖 오역(297
     for (const k of ['두 번째 끊기점 지정 또는 [', '끊기점 지정:', '두 번째 끊기점 지정 또는 [첫 번째 점(F)]:']) expect(de[k], k).toContain('Trennpunkt');
     expect(de['첫 번째 모따기 거리 지정']).toContain('Fasenabstand');
     // 분해는 explode·分解(disassembled·拆卸·模块이 아니다), 자르기(EXTRIM)는 trim·トリム·修剪(clip·切り取る·裁剪이 아니다), 연장은 延伸·verlängern
-    expect([en['{0}개는 분해할 수 없습니다.'], en['{0}개를 분해해 객체 {1}개를 만들었습니다.']]).toEqual(['{0} could not be exploded.', 'Exploded {0} into {1} objects.']);
+    expect([en['{0}개는 분해할 수 없습니다.'], en['{0}개를 분해해 객체 {1}개를 만들었습니다.']]).toEqual(['{0} could not be exploded.', 'Exploded {0} into {1} object(s).']);
     for (const k of ['이 객체는 분해할 수 없습니다.', '이 블록은 분해할 수 없도록 정의되어 있습니다.']) expect(zh[k], k).toMatch(/^此(对象|块).*分解/);
     for (const k of ['자를 쪽 지정:', '자를 객체가 없습니다.']) {
       expect(en[k], k).toMatch(/trim/);

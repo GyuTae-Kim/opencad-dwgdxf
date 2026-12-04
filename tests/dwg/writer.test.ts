@@ -277,9 +277,9 @@ describe('DWG 쓰기 기초', () => {
     });
   }
 
-  it('원본 본문은 같은 버전·같은 값일 때만 되쓴다', () => {
+  // 455차: 표본이 없으면 return으로 단언 없이 통과(CI 셈에서 통과)하던 것을 skipIf로 떼어 건너뜀에 드러낸다
+  it.skipIf(!existsSync(join(FIXTURES, 'samples', 'sample_AC1032.dwg')))('원본 본문은 같은 버전·같은 값일 때만 되쓴다', () => {
     const path = join(FIXTURES, 'samples', 'sample_AC1032.dwg');
-    if (!existsSync(path)) return;
     const doc = readDwg(new Uint8Array(readFileSync(path)));
     const solids = [...doc.entityIndex.values()].filter((e) => e.type === '3DSOLID');
     expect(solids.length).toBeGreaterThan(0);

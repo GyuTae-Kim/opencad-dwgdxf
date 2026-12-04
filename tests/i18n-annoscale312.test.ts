@@ -60,7 +60,8 @@ describe('주석 축척·축척 목록 묶음의 번역과 311차가 남긴 「�
         expect(dict[l][k], `${l}: ${k}`).toMatch(LEFT[l]);
         expect(dict[l][k], `${l}: ${k}`).not.toMatch(/moved|verschieb|移動|移行|移动|差し引/);
       }
-    expect(en[SKIP[5]]).toBe('Wrote {0} ({1} objects, {2} KB). Left out {3} objects that could not be copied.');
+    // 455차: 수 자리 뒤 복수 명사는 수와 상관없는 꼴(1개에서도 맞음)
+    expect(en[SKIP[5]]).toBe('Wrote {0} ({1} object(s), {2} KB). Left out {3} object(s) that could not be copied.');
     // WBLOCK 꼬리와 같은 꼴(「옮길 수 없는 객체 {0}개는 뺐습니다.」)
     expect(en[SKIP[2]]).toBe(en[SKIP[5]]!.split('. ')[1]!.replace('{3}', '{0}'));
     expect(de[SKIP[2]]).toBe(de[SKIP[5]]!.split('. ')[1]!.replace('{3}', '{0}'));
@@ -74,8 +75,8 @@ describe('주석 축척·축척 목록 묶음의 번역과 311차가 남긴 「�
     expect([de[SKIP[1]], de[SKIP[4]]]).toEqual(['Objekte im Block, die nicht übernommen werden konnten ({0}), wurden ausgelassen.', 'Objekte, die nicht übernommen werden konnten ({0}), wurden ausgelassen.']);
     expect([zh[SKIP[1]], zh[SKIP[4]]]).toEqual(['已排除块内无法复制的对象（{0}）。', '已排除无法复制的对象（{0}）。']);
     // 결합 줄: 결합(bind)은 그대로(295·304차), 일본어 差し引いた(빼기 셈)가 아니다
-    expect(en[SKIP[0]]).toBe('When binding "{0}", {1} objects that could not be copied (multileaders, images, tables, etc.) were left out.');
-    expect(de[SKIP[0]]).toBe('Beim Binden von „{0}“ wurden {1} Objekte, die nicht übernommen werden konnten (Multiführungslinien, Bilder, Tabellen usw.), ausgelassen.');
+    expect(en[SKIP[0]]).toBe('When binding "{0}", {1} object(s) that could not be copied (multileaders, images, tables, etc.) were left out.');
+    expect(de[SKIP[0]]).toBe('Beim Binden von „{0}“ wurden {1} Objekt(e), die nicht übernommen werden konnten (Multiführungslinien, Bilder, Tabellen usw.), ausgelassen.');
     expect(ja[SKIP[0]]).toBe('「{0}」をバインドするときに移せないオブジェクト {1} 個（複数引出線・画像・表など）を除外しました。');
     expect(zh[SKIP[0]]).toBe('绑定“{0}”时，已排除 {1} 个无法复制的对象（多重引线、图像、表格等）。');
     // 추가할 축척(OBJECTSCALE 「객체에 축척 추가」 목록 머리): 중국어 = 「축척 추가」 添加比例 + 311차 「Ctrl 或 Shift 键可多选」, 독일어 = Maßstab + 「Strg oder Umschalt für mehrere」
@@ -132,7 +133,8 @@ describe('주석 축척·축척 목록 묶음의 번역과 311차가 남긴 「�
     const LIST = ['축척 리스트를 기본값으로 재설정하시겠습니까?', '축척 리스트를 기본값으로 재설정했습니다.', '축척 리스트를 기본값으로 재설정하시겠습니까? 사용 중인 축척과 현재 축척은 남습니다.', '축척 리스트에 나타나는 이름(N)', '축척 리스트에는 축척이 하나 이상 있어야 합니다.'];
     for (const k of LIST) expect(de[k], k).toContain(de['축척 리스트']!);
     expect(de['축척 리스트에는 축척이 하나 이상 있어야 합니다.']).toBe('Die Maßstabsliste muss mindestens einen Maßstab enthalten.');
-    expect(de['{0}개의 축척을 삭제했습니다.']).toBe(de['블록 {0}개가 삭제되었습니다.']!.replace('Blöcke', 'Maßstäbe'));
+    // 455차: 블록 수 자리는 「Block/Blöcke」(1개에서도 맞음) — 축척 수 자리(Maßstäbe)는 다음 차수
+    expect(de['{0}개의 축척을 삭제했습니다.']).toBe(de['블록 {0}개가 삭제되었습니다.']!.replace('Block/Blöcke', 'Maßstäbe'));
     for (const k of [...LIST, '축척 편집', '객체에 축척 추가', '주석 축척 변경 시 축척 추가', '{0}개의 축척을 삭제했습니다.']) expect(de[k], k).not.toMatch(/Skal/);
     // 독일어 주석 축척 = Beschriftungsmaßstab(「주석 축척」 — 119차, Anmerkung 무리는 305·307차 보고)
     const ANNO = [

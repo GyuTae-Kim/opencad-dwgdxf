@@ -181,8 +181,8 @@ describe('언어 사전 동음이의(자르기·명령 취소)', () => {
     // 117차: 네 언어가 함께 use로 옮겼던 쓰기 경로 줄(dxf/wcontext layout.duplicate, dwg/writer write_object·entity_dropped와 던지는 오류, refedit 형식 바꿈, write_table_as_insert)
     for (const k of [
       'ACIS 자료를 쓸 수 없어 ACIS 객체를 와이어(3D 폴리선)로 썼습니다.',
-      '{0}은 쓸 수 없어 AC1015(R2000)로 썼습니다.',
-      '{0}은 쓸 수 없어 AC1032(R2018)로 썼습니다.',
+      '{0}은(는) 쓸 수 없어 AC1015(R2000)로 썼습니다.',
+      '{0}은(는) 쓸 수 없어 AC1032(R2018)로 썼습니다.',
       '이 버전으로 쓸 수 없는 객체 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).',
       '이 버전으로 쓸 수 없는 도형 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).',
       '쓸 수 없는 객체 {0}',
@@ -216,7 +216,7 @@ describe('언어 사전 동음이의(자르기·명령 취소)', () => {
     expect(zh['문자 {0}개를 3D 면(으)로 가렸습니다.']).toContain('三维面');
     expect(zh['ACIS 자료를 쓸 수 없어 ACIS 객체를 와이어(3D 폴리선)로 썼습니다.']).not.toContain('电线');
     const ref = use.find((k) => k.includes('내부 편집합니다'))!;
-    expect(en[ref]).toContain('{1} objects in the working set');
+    expect(en[ref]).toContain('{1} object(s) in the working set');
     expect(zh[ref]).not.toContain('波段');
     // REFSET 도움말: de Arbeitssatz·abgeblendet, ja 作業セット·暗く表示, zh 工作集·在位编辑·淡入显示
     expect([de['작업 세트'], ja['작업 세트'], zh['작업 세트']]).toEqual(['Arbeitssatz', '作業セット', '工作集']);
