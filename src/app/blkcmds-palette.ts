@@ -150,7 +150,8 @@ class BlocksPalette {
     this.grid = h('div', { class: 'bp-grid', role: 'listbox', 'aria-label': '블록' });
     this.status = h('span', { class: 'st' });
     this.repeat = h('input', { type: 'checkbox' }) as HTMLInputElement;
-    const head = h('div', { class: 'bp-head' }, h('span', { class: 't' }, '블록'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': '닫기', onclick: () => this.close(), html: icon('close2') }));
+    // 창 제목은 머리글(454차 — 디자인센터와 같은 꼴)
+    const head = h('div', { class: 'bp-head' }, h('span', { class: 't', role: 'heading', 'aria-level': 2 }, '블록'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': '닫기', onclick: () => this.close(), html: icon('close2') }));
     this.el = h(
       'div',
       { class: 'bp-panel', role: 'dialog', 'aria-label': '블록 팔레트' },

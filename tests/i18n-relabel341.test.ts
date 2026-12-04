@@ -354,6 +354,9 @@ describe('오류 글 멤버를 끼우는 줄과 저장 손실 확인 창(341차 
         if (!text.includes('AutoCAD 2004/LT2004 도면 (*.dwg)(으)로 저장하면')) bad.push(`ko 형식 이름: ${text}`);
       } else if (!text || hangul(text)) bad.push(`${l} ${text}`);
       h.app.cancel(true);
+      // 확인 창은 전역을 풀기 전에 닫는다(454차): 연 채 dom.window.close()가 지우면 ui/dom.ts dialog 관찰자가 풀린 전역 document로 돌아
+      // jsdom이 「document is not defined」를 stderr로 찍었다(시험 결과는 그대로 — CI 로그 잡음 10줄)
+      for (const b of document.querySelectorAll('.dialog-back')) b.remove();
       await settle();
       off();
       vi.unstubAllGlobals();
