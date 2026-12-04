@@ -16,7 +16,7 @@ import { isShxFont } from '../../text/layout';
 import * as M from '../../text/mtextedit';
 import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
-import { shortcutKey } from '../keys';
+import { browserKey, shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
 import { closeOnBack, focusVisible, form, h, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
@@ -612,7 +612,8 @@ export class TextEditor {
 
   private onKey(ev: KeyboardEvent): void {
     ev.stopPropagation();
-    if (ev.isComposing || this.composing) return;
+    // 브라우저 몫 조합(459차 — keys.ts browserKey: Ctrl+Shift+Y 내려받기는 다시 하기로, Shift+Esc 작업 관리자는 편집 취소로 먹었다)은 넘긴다
+    if (ev.isComposing || this.composing || browserKey(ev)) return;
     const mod = isMac ? ev.metaKey : ev.ctrlKey;
     const key = ev.key;
     if (key === 'Escape') {

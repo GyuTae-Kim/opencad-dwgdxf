@@ -52,7 +52,7 @@ import { type Override, parseOverride, runPointOverride } from './osnap-override
 import { type ExtAnchor, findExtAnchor, segmentDirAt } from './snap';
 import { DragGhost, type DropAction, commitDrag, dropMenuItems, pasteDragAsBlock, pressKind } from './dragmove';
 import { Lasso } from './lasso';
-import { CtrlTap, composing, ctrlAction, latinName, onceKey, shortcutKey, typedChar } from './keys';
+import { CtrlTap, browserKey, composing, ctrlAction, latinName, onceKey, shortcutKey, typedChar } from './keys';
 import { commandLineMenu, commandMenu, idleMenu, osnapItems, showContextMenu } from './ctxmenu';
 import { listGroups } from '../edit/util/groups';
 import {
@@ -3488,6 +3488,9 @@ export class App {
     if (ev.key === 'Shift') this.setShift(true);
     // 대화상자·메뉴 안의 키는 그 상자가 받는다(글자가 뒤의 명령행으로 가거나, Enter가 단추 대신 명령을 끝내지 않게)
     if (t?.closest?.('.dialog-back, .menu, .language-list')) return;
+    // 도움말에 없는 수식 조합의 브라우저 기능(459차 — keys.ts browserKey: Shift+F3 앞 찾기·Shift/Ctrl+F5 캐시 무시 새로 고침·Shift+Esc 작업 관리자·
+    // Ctrl+Shift+Delete 사용 기록 삭제)은 되풀이까지 앱 일 없이 넘긴다. 전에는 F3·F5·Esc·Delete 갈래가 수식 키를 보지 않아 객체 스냅·등각평면·취소·지우기로 먹었다
+    if (browserKey(ev)) return;
     // 키를 누르고 있으면(브라우저가 keydown을 repeat로 거듭 보낸다 — 384차): 처음 누름을 메뉴·상자가 받은 키의 되풀이(heldElsewhere)와
     // 켜고 끄기·한 번만 할 일(keys.ts onceKey — F2·F7·Ctrl+G·Ctrl+O·Ctrl+S 등)의 되풀이는 처음 누름이 막은 브라우저 기본 동작(저장·인쇄 창 등)만 막고 버린다.
     // 전에는 되풀이마다 뒤집혀 손을 뗀 때 상태가 우연이었고, 열기·저장·플롯 창과 명령을 거듭 불렀다

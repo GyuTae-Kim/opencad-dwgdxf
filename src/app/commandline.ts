@@ -10,6 +10,7 @@ import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
 import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
 import { edgeUnmark, unmark } from './filetext';
+import { browserKey } from './keys';
 import { noteLogged, showText } from './ui/dom';
 /**
  * 차례로 이어 붙일 글 조각들: 도면 글 표시(ft — filetext.ts)가 조각 경계에서 나뉘면 그 조각 안에서 닫고 다음 조각에서 다시 연다
@@ -375,6 +376,8 @@ export class CommandLine {
   }
 
   private onKey(ev: KeyboardEvent): void {
+    // Shift+Esc(브라우저 작업 관리자) 같은 브라우저 몫 조합은 명령행 취소로 먹지 않는다(459차 — keys.ts browserKey)
+    if (browserKey(ev)) return;
     if (this.intercept?.(ev)) {
       ev.preventDefault();
       return;
