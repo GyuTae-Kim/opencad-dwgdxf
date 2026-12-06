@@ -34,7 +34,8 @@ const DE_FIXED = [
 const LATER: Readonly<Record<string, readonly [string, string, number, number]>> = {
   '도형(읽기·쓰기 경고 — units318이 낱말을 고정)': ['entities', 'grafische Objekte', 5, 5],
   '블록 참조·속성': ['references|attributes|tags', 'Referenzen|Attribute|Tags', 23, 23],
-  '배치(독일어 Ansichtsfenster는 단·복수 같음)': ['viewports|layouts', 'Layouts', 13, 4],
+  // 468차: 배치 갈래 영어 13·독일어 4를 viewport(s)·layout(s)·Layout(s)로 — 0(tests/plural468.test.ts)
+  '배치(독일어 Ansichtsfenster는 단·복수 같음)': ['viewports|layouts', 'Layouts', 0, 0],
   '쪽': ['pages', 'Seiten', 1, 1],
   '줄(표 행·열·선)': ['rows|columns|lines', 'Zeilen|Spalten|Linien', 60, 60],
   '시간(ms는 단위라 셈 밖)': ['minutes|seconds|days|times', 'Minuten|Sekunden|Tage', 4, 3],
