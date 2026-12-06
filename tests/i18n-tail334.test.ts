@@ -110,7 +110,8 @@ async function render(l: Lang | 'ko'): Promise<{ q: string; shown: string; rec: 
 describe('333차가 보고 둔 다국어 꼴 셋 — 물음 줄 끝 마디·PEDIT 이름 열쇠·VPORTS 틀(334차)', () => {
   it('(가) 기본값 없는 「…[…]:」 물음 값의 끝 꼴 다수 — en·ja·de 「]:」, zh 「]：」', () => {
     // 207(334차 고치기 전 jq) − 지운 VPORTS 틀 「… [?]:」 하나 = 206(틀 9 포함) — 지금 en 「]:」 206, ja 197·「]：」 9, zh 「]：」 158·「]:」 44, de 「]:」 169
-    for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => /\[[^\]]*\]:$/.test(k)).length, l).toBe(206);
+    // 475차: STRETCH 「객체 선택 또는 [윈도우(W)/…]:」 통째 열쇠 하나 더 — 207
+    for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => /\[[^\]]*\]:$/.test(k)).length, l).toBe(207);
     expect(LANGS.map(tailOf)).toEqual([']:', ']:', ']：', ']:']);
     // 거꾸로 찾기가 「]:」을 되찾던 열쇠(en 값이 「]:」) — 뒤 글이 있는 끝 조각
     expect(Object.keys(dict.en).filter((k) => dict.en[k] === ']:')).toEqual(['] 지정:', '] 입력:']);

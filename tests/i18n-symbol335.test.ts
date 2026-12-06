@@ -185,11 +185,12 @@ describe('334차가 보고 둔 다국어 꼴 둘 — 글자 없는 마디의 거
   });
 
   it('(나) 기본값 없는 「…[…]:」 통째 값의 끝 — ja는 다수 꼴 「]:」 하나, zh는 「]：」 202(336차), de 「… ein:」 37은 보고 둠', () => {
-    for (const l of LANGS) expect(asks(l).length, l).toBe(206);
+    // 475차: STRETCH 「객체 선택 또는 [윈도우(W)/…/걸침 폴리곤(CP)]:」 통째 열쇠를 더해 206 → 207(ja 「]:」·zh 「]：」 다수 꼴로)
+    for (const l of LANGS) expect(asks(l).length, l).toBe(207);
     const ends = (l: Lang, tail: string): number => asks(l).filter((k) => dict[l][k]!.endsWith(tail)).length;
-    expect([ends('ja', ']:'), ends('ja', ']：')]).toEqual([206, 0]);
+    expect([ends('ja', ']:'), ends('ja', ']：')]).toEqual([207, 0]);
     // 336차: zh 「]:」 44 → 다수 꼴 「]：」(158 → 202 — 나머지 4는 옵션 괄호 없는 값, KEEP). de 다수 「]:」 169 밖의 동사 끝 꼴 「… oder [?] ein:」 37은 보고 둠
-    expect([ends('zh-CN', ']:'), ends('zh-CN', ']：')]).toEqual([0, 202]);
+    expect([ends('zh-CN', ']:'), ends('zh-CN', ']：')]).toEqual([0, 203]);
     expect(asks('de').length - ends('de', ']:')).toBe(37);
     for (const q of JA_ASKS) expect(dict.ja[q], q).toMatch(/\]:$/);
     for (const q of ZH_ASKS) expect(dict['zh-CN'][q], q).toMatch(/\]：$/);
@@ -203,7 +204,8 @@ describe('334차가 보고 둔 다국어 꼴 둘 — 글자 없는 마디의 거
   it('(다) ja 통째 물음 값의 옵션 괄호는 같은 사전 다수 꼴 반각 — 전각 「（」「）」 0(336차)', () => {
     // 336차 jq(고치기 전): ja 「…[…]:」 값 206의 옵션 목록에 반각 「(」 183 · 전각 「（」 7(335차 아홉 가운데 일곱) — 옵션 조각 값(両側(B)·設定(S) 등)은 모두 반각
     expect(asks('ja').filter((k) => /[（）]/.test(optsPart(dict.ja[k]!)))).toEqual([]);
-    expect(asks('ja').filter((k) => optsPart(dict.ja[k]!).includes('(')).length).toBe(190);
+    // 475차: STRETCH 통째 값(ウィンドウ(W)/交差(C)/…) 하나 더 — 190 → 191
+    expect(asks('ja').filter((k) => optsPart(dict.ja[k]!).includes('(')).length).toBe(191);
     for (const k of ['양쪽(B)', '종료(X)', '설정(S)', '설정(SE)', '이름(N)', '설명(D)', '참조(R)']) expect(dict.ja[k], k).toMatch(/\([A-Z]+\)$/);
   });
 

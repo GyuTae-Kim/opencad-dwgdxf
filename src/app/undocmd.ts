@@ -196,7 +196,8 @@ export function registerUndoCommand(app: App): void {
               st.marks.pop();
             }
             if (!st.marks.length) {
-              const r = await ctx.getPoint('이것은 모든 것을 명령 취소합니다. 확인? <Y>:', {
+              // 475차: 옵션을 물음 글에(AutoCAD 차례) — 전에는 예/아니오 키워드를 App이 「<Y>:」 뒤에 덧붙여 다른 언어 화면에 한국어로 남았다
+              const r = await ctx.getPoint('이것은 모든 것을 명령 취소합니다. 확인? [예(Y)/아니오(N)] <Y>:', {
                 keywords: [
                   { key: 'Y', label: '예' },
                   { key: 'N', label: '아니오' },
