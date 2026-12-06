@@ -237,7 +237,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     expect(dict.en['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${CNT.en[1]}, {1} ${CNT.en[2]}, {2} ${CNT.en[3]}, {3} ${CNT.en[4]}`);
     expect(dict.de['도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개']).toBe(`{0} ${CNT.de[1]}, {1} ${CNT.de[2]}, {2} ${CNT.de[3]}, {3} ${CNT.de[4]}`);
     // 설명 틀: 속성 있는 블록 = 있는 블록 틀의 {2} 자리에 속성 수, 배치 = 있는 배치 틀의 {0} 자리에 「용지」, 문자 스타일 = 「· 높이 {0}」 앞에 글꼴
-    const ATT: Record<Lang, string> = { en: ', {2} attributes', de: ', {2} Attribute', ja: '、属性{2}個', 'zh-CN': '，属性 {2}' };
+    // 472차: 영어·독일어 속성 수는 수 무관 꼴 attribute(s)·Attribut(e)(속성 하나 블록에 「1 attributes」 — tests/plural472.test.ts)
+    const ATT: Record<Lang, string> = { en: ', {2} attribute(s)', de: ', {2} Attribut(e)', ja: '、属性{2}個', 'zh-CN': '，属性 {2}' };
     for (const l of LANGS) {
       const d = dict[l];
       expect(d['{0}객체 {1}개, 속성 {2}개 · 기준점 {3}, {4}'], l).toBe(d['{0}객체 {1}개{2} · 기준점 {3}, {4}']!.replace('{2}', ATT[l]));
