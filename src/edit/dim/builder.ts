@@ -229,6 +229,14 @@ export class Out {
       e.backgroundColor = colorOf(this.v.tfillclr);
     }
     this.entities.push(e);
+    // 음수 DIMGAP: 문자 상자 + 간격 둘레 상자 — 치수선이 끊기는 자리와 같은 사각형, 치수선 특성(498차)
+    if (this.v.frame) {
+      const { c, ax, hw, hh } = textRect(at, t.box, this.v.gap);
+      const q = (sx: number, sy: number) => p(c.x + sx * hw * ax.x - sy * hh * ax.y, c.y + sx * hw * ax.y + sy * hh * ax.x);
+      const k = [q(-1, -1), q(1, -1), q(1, 1), q(-1, 1)];
+      const lp = this.dimLineProps();
+      for (let i = 0; i < 4; i++) this.line(k[i]!, k[(i + 1) % 4]!, lp);
+    }
   }
 
   /** 읽기 쉬운 문자 각도: UCS 기준 (-90°, 90°] */

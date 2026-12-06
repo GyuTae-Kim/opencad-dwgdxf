@@ -235,7 +235,10 @@ export interface DimVars {
   exe: number;
   dle: number;
   dli: number;
+  /** DIMGAP의 절댓값(음수 DIMGAP도 간격은 절댓값 — Autodesk 도움말 DIMGAP) */
   gap: number;
+  /** 음수 DIMGAP: 치수 문자 둘레 상자(치수 스타일 「문자 주위에 프레임 그리기」 — 498차) */
+  frame: boolean;
   /** 문자 높이(스타일 고정 높이 우선) */
   txt: number;
   cen: number;
@@ -299,7 +302,8 @@ export function dimVars(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle' | 
     exe: S('DIMEXE', 0.18),
     dle: S('DIMDLE', 0),
     dli: S('DIMDLI', 0.38),
-    gap: S('DIMGAP', 0.09),
+    gap: Math.abs(S('DIMGAP', 0.09)),
+    frame: num(r.DIMGAP, 0.09) < 0,
     txt,
     cen: S('DIMCEN', 0.09),
     fxl: S('DIMFXL', 1),
