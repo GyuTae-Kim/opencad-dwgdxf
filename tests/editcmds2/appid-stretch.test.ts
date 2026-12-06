@@ -72,7 +72,8 @@ describe('STRETCH 걸침 폴리곤(CP)', () => {
     h.app.register({ name: 'T', title: 't', run: async (ctx) => void (got = await stretchSelection(h.app, ctx)) });
     // 오른쪽 끝(10,0)·(10,10)만 덮는 삼각형 모양 다각형
     await h.run('T', ['CP', '8,-2', '14,-2', '14,14', '8,14', '', '']);
-    expect(h.prompts.slice(0, 3)).toEqual(['객체 선택:', '첫 번째 폴리곤 점:', '선의 끝점 지정 또는 [명령 취소(U)]:']);
+    // 475차: 옵션을 물음 글에 둔다(전에는 「객체 선택:」에 App이 키워드를 덧붙여 다른 언어 화면에 한국어 — tests/askprompt475)
+    expect(h.prompts.slice(0, 3)).toEqual(['객체 선택 또는 [윈도우(W)/걸침(C)/상자(BOX)/윈도우 폴리곤(WP)/걸침 폴리곤(CP)]:', '첫 번째 폴리곤 점:', '선의 끝점 지정 또는 [명령 취소(U)]:']);
     expect(h.printed[0]).toBe('신축할 객체를 걸침 윈도우 또는 걸침 폴리곤으로 선택...');
     expect(got!.handles.sort()).toEqual([a.handle, b.handle].sort());
     expect(got!.poly).toHaveLength(4);

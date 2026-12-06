@@ -1,5 +1,5 @@
 /**
- * STRETCH의 객체 선택: `신축할 객체를 걸침 윈도우 또는 걸침 폴리곤으로 선택...` 다음 `객체 선택:`을 Enter까지 되풀이한다.
+ * STRETCH의 객체 선택: `신축할 객체를 걸침 윈도우 또는 걸침 폴리곤으로 선택...` 다음 `객체 선택 또는 [윈도우(W)/…]:`을 Enter까지 되풀이한다.
  * - 빈 곳을 찍으면 걸침 윈도우(두 구석, 방향과 관계없이 걸침), 객체를 찍으면 그 객체를 더한다.
  * - 걸침(C)·걸침 폴리곤(CP)·윈도우(W)·윈도우 폴리곤(WP)·상자(BOX)는 선택 방식(src/app/selmethod.ts)을 그대로 쓴다.
  * - 신축 영역은 마지막 윈도우·폴리곤이다(AutoCAD처럼 그 안의 정점만 옮긴다).
@@ -61,7 +61,8 @@ export async function stretchSelection(app: App, ctx: CommandContext): Promise<{
   };
   const io = { getPoint: ctx.getPoint.bind(ctx), print: ctx.print.bind(ctx) };
   for (;;) {
-    const r = await ctx.getPoint('객체 선택:', { keywords: STRETCH_METHODS, allowText: true });
+    // 475차: 옵션을 물음 글에 둔다 — 「객체 선택:」에 키워드만 주면 App이 「 [윈도우(W)/…]:」를 덧붙여 명령행 앞 조각·통째 열쇠와 맞지 않았다(다른 언어 화면에 한국어)
+    const r = await ctx.getPoint('객체 선택 또는 [윈도우(W)/걸침(C)/상자(BOX)/윈도우 폴리곤(WP)/걸침 폴리곤(CP)]:', { keywords: STRETCH_METHODS, allowText: true });
     if ('enter' in r) break;
     if ('point' in r) {
       const p = r.point;

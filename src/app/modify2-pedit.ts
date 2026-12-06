@@ -201,7 +201,8 @@ async function pedit(app: App, ctx: CommandContext): Promise<void> {
       if (isPolyline(e)) break;
       if (convertible(e)) {
         ctx.print('선택된 객체가 폴리선이 아님');
-        if (!accept && !(await askConvert(ctx, '폴리선으로 변환하겠습니까? <Y>'))) {
+        // 475차: 옵션을 물음 글에(AutoCAD 차례) — 전에는 askConvert의 예/아니오 키워드를 App이 「<Y>」 뒤에 덧붙여 다른 언어 화면에 한국어로 남았다
+        if (!accept && !(await askConvert(ctx, '폴리선으로 변환하겠습니까? [예(Y)/아니오(N)] <Y>:'))) {
           h = null;
           continue;
         }
