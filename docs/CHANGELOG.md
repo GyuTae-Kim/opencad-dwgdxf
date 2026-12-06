@@ -3,6 +3,44 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-06(476차): 영어·독일어 휴대폰 카드의 <기본값> 단추 열넷이 「실시간」·「X 축척 비율 uses」처럼 한국어로 남던 것(475차 「첫 번째 점을 변위로 사용」 꼴을 명령 전체에서)
+
+### 근거와 표
+- 주제는 리드가 정함: 475차 보고 (1) — 휴대폰 카드(mobileview.ts renderPrompt)는 물음을 promptParts로 나눠 옵션 단추(「[…]」 조각)와 <기본값> 단추(끝 「<…>:」 안 글 —
+  옵션 이름과 같으면 그 옵션 단추를 앞세움)를 따로 그리고, 번역층은 단추 글을 통째 열쇠로 찾는다. 열쇠가 없으면 틀(「{0} 사용」·「{0} 적용」·「객체 {0}」)에 걸려 반쯤 옮기거나 한국어 그대로 둔다.
+- 셈(코드로 먼저 — 475차 셈 도구를 넓힘): src 전체를 형을 지운 구문 나무로 읽어 ctx.getPoint·getEntity·getSelection과 그것을 감싼 도우미 97(물음 글이나 키워드를
+  매개변수로 넘기는 함수 — 키워드 없는 것도, 고정점)을 따라가 부르는 자리 갈래 1916마다 App.promptOf(키워드 덧붙임)·promptParts(단추)를 흉내 내고 단추 글 791(한글 든 것 633)을
+  네 사전 번역층으로 옮겼다(475차가 더한 열쇠를 빼고 돌리면 그 단추를 다섯 자리로 잡음 — 되보기). 옵션 단추 어김 0, <기본값> 단추 14가 네 언어 모두 한글을 남김:
+
+| 단추 글 | 명령(자리) | 고치기 전 en / de | 고친 뒤 en / de |
+| --- | --- | --- | --- |
+| 실시간 | ZOOM | 실시간 / 실시간 | Realtime / Echtzeit |
+| X 축척 비율 사용 | INSERT·-INSERT·지시선 Y·Z 축척(여덟) | X 축척 비율 uses / belegt | Use X scale factor / X-Skalierungsfaktor verwenden |
+| 세 개의 측면을 가진 면 작성 | 3DFACE 넷째 점 | 그대로 | Create three-sided face / Dreiseitige Fläche erstellen |
+| "현재 사용" | DIM 도면층(L) | 그대로 | "Use current" / "Aktuellen verwenden" |
+| 경로 곡선의 끝 | ARRAYPATH 기준점 | 그대로 | end of path curve / Ende der Pfadkurve |
+| 찾아보기 | COMPARE | 그대로 | Browse / Durchsuchen |
+| 해치 적용 | -HATCH 그리기 경계 | 해치 applied / angewendet | Apply Hatch / Schraffur anwenden |
+| 변경 없음 | -INSERT 속성 문자 위치 | 그대로 | no change / keine Änderung |
+| 치수 선택 | -DIMSTYLE 등 | 그대로 | Select dimension / Bemaßung wählen |
+| Enter = 필터에서 빼기 | SSX 필터 | 그대로 | Enter = Subtract from filter / Eingabe = Vom Filter subtrahieren |
+| 가장 읽기 쉬운 방향 | TORIENT | 그대로 | most readable direction / am besten lesbare Richtung |
+| 전체 공간 | 선택 물음(util2-blocks) | 그대로 | entire space / gesamter Raum |
+| 객체를 선택하여 도면층 선택 | VPLAYER 동결·해제·재설정(셋) | 그대로 | Select layer by selecting object / Layer durch Objektauswahl auswählen |
+| 객체 선택 지정 | -WBLOCK | Object 선택 지정 / Objekt 선택 지정 | specify object selection / Objektauswahl angeben |
+
+- 아님: LENGTHEN 「<${방식}(${글자})>」(기본값이 옵션 이름 그대로라 옵션 단추를 앞세움 — 셈의 자리 채움이 만든 거짓), 글 훑기로만 잡힌 21(「<격자 켜기>」 같은 토글 알림 줄·
+  좌표 표시 이름·치수 스타일 목록 줄·LISP 「<선택 세트: …>」 — 물음이 아니라 쌍점으로 끝나지 않는 기록 줄·목록 글).
+- 고침(있는 길 — 475차 꼴): 사전 넷에 단추 글 통째 열쇠 14, 값은 그 언어 물음 통째 번역의 마지막 <…> 안 글(명령행 물음과 같은 낱말 — 일본어 「X 축척 비율 사용」은 물음 셋의
+  값이 갈려 「입력」 물음 꼴 「Xスケール比率を使用」). 열쇠 9490 → 9504, 네 사전 차례·자리표 같음, 값 바뀜 0, 차례 자리(앞 < 새 < 뒤 — 차례 어긋남 556 그대로). 코드 바꿈 0.
+- 시험 `tests/askcard476.test.ts`: 정적 가드(src/app 글 물음 — 「:」으로 끝나고 한글이 든 글·템플릿, 템플릿 식 안 따옴표 글은 갈래로 펼치고 이스케이프를 풂 — 의 옵션·<기본값>
+  단추 글이 네 사전 번역층으로 한글 0), 사전 단추 값 = 물음 통째 번역의 <> 안 글, 진짜 앱 영어·독일어(ZOOM·3DFACE·DIM 도면층(L)의 카드 물음·단추·물음 줄·기록 줄 한글 0).
+  고치기 전 4/4 실패 → 고친 뒤 4 통과(로컬 0.6초 — 무게표 밖, 무게 없는 파일 8/12). clock450 판정 표(새 파일 — 조건 기다림 마감).
+- 재발 막기: 위 정적 가드(새 물음의 단추 글이 사전에 없거나 틀에 걸리면 실패).
+- 끝 묶음 151파일(사전·번역층 시험·더한 열쇠·값 글을 쓰는 시험·사전을 읽는 시험·휴대폰 카드 시험·tests를 훑는 정적 시험) — 첫 번에 151 통과(끝 알림 출력이 비어 결과 캐시 판정, 시험 시간 합 46.2초).
+- 크기: 첫 화면 조각 바꿈 0(index 27.22 kB·gzip 11.52 kB), 사전 조각은 열쇠 열넷 늘어남. CI 임계 경로: 475차 PR Mobile validation 1분 41초·SEO 35초, main 배포 1분 30초 — 바꿈 0.
+- 실제 브라우저에서 영어·독일어 휴대폰 카드 단추 확인은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다.
+
 ## 2026-12-06(475차): 영어·독일어 화면에서 STRETCH 객체 선택·PEDIT 폴리선 변환·UNDO 뒤(B) 확인 물음이 「Object 선택 [Window (W)/걸침(C)/…]:」처럼 한국어로 남던 것(옵션 목록 없는 물음에 키워드가 덧붙는 꼴을 명령 전체에서)
 
 ### 근거와 표
