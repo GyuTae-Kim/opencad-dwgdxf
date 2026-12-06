@@ -1594,7 +1594,8 @@ export class TextEditor {
         // 음수도 받는 칸(lo < 0 — 기울기 각도)은 소수 자판을 두지 않는다(288차 — 그 자판은 음수 기호를 약속하지 않음)
         const i = h('input', { title, 'aria-label': title, inputmode: lo < 0 ? undefined : 'decimal' }) as HTMLInputElement;
         i.addEventListener('change', () => {
-          const v = Number(i.value.trim());
+          // 403차 숫자 칸 규칙(489차 — Number는 비운 기울기 칸을 0으로·0x10을 16으로 읽어 서식에 넣었다)
+          const v = parseDecimal(i.value);
           if (!Number.isFinite(v) || v < lo || v > hi2) {
             this.app?.cmd.print(`${uiText(title)}: ${lo}에서 ${hi2} 사이의 값을 입력하십시오.`, 'err');
             return;

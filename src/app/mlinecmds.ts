@@ -9,7 +9,7 @@ import type { EditOp } from '../edit/session';
 import type { App, CommandContext, Keyword } from './app';
 import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
-import { dialog, form, h } from './ui/dom';
+import { dialog, form, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
 import { type MLineStyleEntry, MAX_ELEMENTS, ML_END_INNER, ML_END_LINE, ML_END_OUTER, ML_FILL, ML_JOINTS, ML_START_INNER, ML_START_LINE, ML_START_OUTER, currentMLineStyle, findMLineStyle, listMLineStyles, mlineStyleUseCount, newMLineStyle, sortElements, validateMLineStyle } from '../edit/mline/style';
 import { addMLineStyleOps, deleteMLineStyleOps, updateMLineStyleOps } from '../edit/mline/ops';
@@ -221,14 +221,15 @@ function mlineStyleEditor(doc: CadDocument, title: string, start: MLineStyleObje
       if (fillOn.checked) flags |= ML_FILL;
       if (joints.checked) flags |= ML_JOINTS;
       out.flags = flags;
-      out.startAngle = (Number(a0.value) * Math.PI) / 180;
-      out.endAngle = (Number(a1.value) * Math.PI) / 180;
+      // 숫자 칸은 403차 규칙으로(489차 — Number는 0x10을 16으로·비운 간격띄우기 칸을 0으로 읽어 그대로 스타일에 들어갔다)
+      out.startAngle = (parseDecimal(a0.value) * Math.PI) / 180;
+      out.endAngle = (parseDecimal(a1.value) * Math.PI) / 180;
       const fc = parseColor(fillColor.value);
       if (!fc) return ((err.textContent = '채우기 색상이 올바르지 않습니다.'), null);
       out.fillColor = fc;
       const els: MLineStyleElement[] = [];
       for (const r of rows) {
-        const off = Number(r.off.value);
+        const off = parseDecimal(r.off.value);
         const col = parseColor(r.col.value);
         if (!Number.isFinite(off)) return ((err.textContent = '간격띄우기는 숫자여야 합니다.'), null);
         if (!col) return ((err.textContent = '요소 색상이 올바르지 않습니다.'), null);

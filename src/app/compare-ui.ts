@@ -4,7 +4,7 @@
  */
 import type { App } from './app';
 import type { DocState } from './docstate';
-import { closeOnBack, dialog, h } from './ui/dom';
+import { closeOnBack, dialog, h, parseDecimal } from './ui/dom';
 import { rgbToCss } from '../core/color';
 import { compareRgb } from './compare-session';
 import type { CompareSettings } from '../edit/compare/settings';
@@ -228,7 +228,8 @@ export class CompareToolbar {
     const tol = h('input', { type: 'number', min: 0, max: 14, step: 1, 'aria-label': '허용 오차' }) as HTMLInputElement;
     tol.value = String(s.tolerance);
     tol.addEventListener('change', () => {
-      const v = Math.round(Number(tol.value));
+      // 403차 숫자 칸 규칙(489차 — Number는 비운 칸을 0으로 읽어 허용 오차 0이 들어갔다)
+      const v = Math.round(parseDecimal(tol.value));
       if (Number.isFinite(v) && v >= 0 && v <= 14) setCompareVars({ COMPARETOLERANCE: v });
       else tol.value = String(getCompareVar('COMPARETOLERANCE'));
     });
