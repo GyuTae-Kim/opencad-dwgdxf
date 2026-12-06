@@ -137,7 +137,8 @@ describe('소거·블록 대치·객체 격리 묶음의 번역(291차)', () => 
     expect(tr('en')('참조되지 않은 등록된 응용프로그램이(가) 없습니다.')).toBe('There are no unreferenced registered applications.');
     expect(tr('ja')(LOG[NOUNS.length * 3 + 1]!)).toBe('ブロック DOOR の参照 3 個を DOOR-2 に置き換えました。ブロック DOOR を削除しました。');
     expect(tr('en')(LOG[NOUNS.length * 3 + 6]!)).toBe(
-      'Replaced 3 block reference(s) with external references PART (part.dwg). 2 references lost their attributes. Block definition PART has been purged.',
+      // 472차: 수 무관 꼴 reference(s)·외부 참조 이름 하나(external reference PART) — tests/plural472.test.ts
+      'Replaced 3 block reference(s) with external reference PART (part.dwg). 2 reference(s) lost their attributes. Block definition PART has been purged.',
     );
   });
 
@@ -164,7 +165,8 @@ describe('소거·블록 대치·객체 격리 묶음의 번역(291차)', () => 
     for (const l of LANGS) expect(Object.values(dict[l]).filter((v) => v.includes('Daechi')), l).toEqual([]);
     expect([dict.en['다음으로 대치'], dict.ja['다음으로 대치']]).toEqual(['Replace with', '置換後のブロック']);
     const rep = '블록 {0}의 참조 {1}개를 {2}(으)로 대치했습니다.{3}{4}';
-    expect([dict.en[rep], dict.de[rep], dict['zh-CN'][rep]]).toEqual(['Replaced {1} references to block {0} with {2}.{3}{4}', '{1} Referenzen auf Block {0} durch {2} ersetzt.{3}{4}', '已将块 {0} 的 {1} 个参照替换为 {2}。{3}{4}']);
+    // 472차: 영어·독일어는 수 무관 꼴 reference(s)·Referenz(en)(참조 하나 대치에 「1 references」 — tests/plural472.test.ts)
+    expect([dict.en[rep], dict.de[rep], dict['zh-CN'][rep]]).toEqual(['Replaced {1} reference(s) to block {0} with {2}.{3}{4}', '{1} Referenz(en) auf Block {0} durch {2} ersetzt.{3}{4}', '已将块 {0} 的 {1} 个参照替换为 {2}。{3}{4}']);
     expect(dict['zh-CN']['대치하려면 블록 정의가 둘 이상 있어야 합니다.']).toContain('两个');
     expect([dict['zh-CN']['{0} (참조 {1}개)'], dict['zh-CN']['같은 블록으로는 대치할 수 없습니다.']]).toEqual(['{0}（{1} 个参照）', '无法替换为相同的块。']);
     // 객체 격리 — 검역(quarantine·Quarantäne)이 아니고, UNISOLATEOBJECTS「로」 다시 보인다(…로서·…안에서·…꼴로가 아니다)

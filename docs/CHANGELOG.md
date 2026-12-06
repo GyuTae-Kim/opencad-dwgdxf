@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-06(472차): 영어·독일어 화면에서 참조 하나를 동기화·대치하거나 속성 하나를 바꾸면 「Synchronized 1 references in block DOOR.」·「1 Attribute geändert.」로 보이고, COUNT가 「Block 3 species」, 독일어 태그 이름 겹침이 「WIDTH Tags sind bereits vorhanden.」로 보이던 것(455차가 남긴 수에 따른 말 꼴 — 블록 참조·속성 갈래)
+
+### 근거와 표
+- 리드 후보 넷을 차례로 판정. (1) 해석 중 크게 미리 잡은 배열을 `subarray(0, n)`로 잘라 쥐는 자리(STEP 360차에서 온 꼴): grep 셋 — `decodeBytes`(곧 글로 풀고 버림)·R2007 페이지 둘(`out.set`으로 옮겨 씀) — 없음.
+  (2) 최근 문서 「모두 지우기」·되돌리기가 바이트를 쥐는 사이 새 문서까지 비우는지(SKP 364차에서 온 꼴): 열쇠 읽기·바이트 사본·`clear()`가 한 readwrite 거래 안이라
+  사이에 끼는 저장이 없고, 지운 것 = 사본 = 알림 수 — 없음. (3) 455차 복수 꼴 남은 갈래 — 고름(보이는 잘못). (4) 남은 일 목록 — (3)이 있어 뺌.
+- 455차가 다음 차수로 둔 영어·독일어 「{n} + 복수 명사」 갈래 가운데 블록 참조·속성 갈래 — 455차 셈 영어 23·독일어 23(tests/plural455.test.ts 표).
+  ATTSYNC·BATTMAN 동기화·ATTREDEF·REFEDIT 저장·BLOCKREPLACE·BLOCKTOXREF·XBIND 결합·COUNT·ATTOUT·속성 바꾸기·잠긴 도면층 건너뜀·구속 그룹 남은 태그·경로 바꾸기 결과 줄은 수가 1인 때가 잦다.
+- 고침(값만 — 원문 열쇠·일본어·중국어·src 바뀜 0, 새 원문·새 사전 열쇠 0, 영어 22·독일어 23 값): reference(s)(영어 사전이 이미 쓰던 「Skipped {0} reference(s) …」)·attribute(s)·tag(s)·kind(s),
+  Referenz(en)·Attribut(e)·Tag(s)·Art(en)·Bild(er)·Schriftart(en)(Objekt(e)·Blockdefinition(en)·Layout(s)·Bild(er) 꼴), 독일어 「남은 태그 {0}개({1})」는 「Verbleibende Tags: {0} ({1})」(명사: 수 꼴).
+  같은 값 안 뜻 잘못도 함께: 영어 COUNT 「Block {0} species」(종 = 가짓수) → 「Blocks: {0} kind(s)」, ATTOUT 「Block {0} attributes」({0}은 블록 수) → 「Exported the attributes of {0} block(s)」,
+  「Changed {0} properties.{1}{2}」(같은 명령의 다른 꼴은 attributes) → attribute(s), BLOCKTOXREF 「external references {1}」(외부 참조 이름 하나) → 단수, 「Block {0} references itself」 → 「refers to itself」,
+  독일어 「{0} Tags sind bereits vorhanden.」({0}은 태그 이름 — util2-blocks.ts) → 「Tag {0} ist bereits vorhanden.」. 동사 수 일치(were·wurden·haben)는 455차 판단대로 괄호 꼴과 함께 둠.
+- 시험 `tests/plural472.test.ts`: 가) 갈래 복수 값 0, 나) 고친 열쇠가 네 사전에 그대로·한국어 없음·이미 쓰던 꼴, 다) 수 0·1·2를 넣은 결과 줄 스물다섯이 네 언어 모두 한국어 없이·1에서 복수 꼴 없이,
+  라) 뜻 잘못(태그 이름·COUNT·ATTOUT). 고치기 전 4 실패(어김 44·10·42·1) → 고친 뒤 4 통과(로컬 0.07초 — 무게표 밖). plural455 다음 차수 표의 블록 참조·속성 줄 23·23 → 0·0,
+  i18n-purge291 대치·BLOCKTOXREF 값, i18n-script311 속성 수 꼴(틀과 수를 넣은 독일어 설명 줄 — 끝 묶음 첫 번에 걸린 줄).
+- 재발 막기: 끝 묶음 첫 번에 i18n-script311:213(수 1을 넣은 독일어 결과 글 「1 Attribute」를 통째 고정)이 걸렸다 — 옛 꼴 grep을 `{n}` 틀 글·낱말 조각으로만 했기 때문.
+  tests 전체에서 「수 + 옛 복수 명사」 꼴을 다시 찾아 주석 말고 0(.runtime/r472/filled-old.mjs 꼴 — 다음 갈래도 값을 바꾸기 전에 같은 셈).
+- 크기: 첫 화면 JS 27,219 B·CSS 44,194 B 그대로(사전 조각만).
+- 영어·독일어 화면에서 ATTSYNC로 참조 하나를 동기화할 때 명령행 글 실제 확인은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
+
+### CI
+- 471차 PR 실행(47648918120): 가장 긴 작업은 시험 조각(52~96초)이고 validate-mobile 65초·browser-check 52초 — 467차가 러너 CPU 차이로 가른 그대로, 조각 수 늘리기는 결정 거리. 워크플로·무게표 바꿈 0.
+
 ## 2026-12-06(471차): PNG·JPEG·BMP·SVG로 내보내는 사이 탭을 바꾸거나 도면을 닫거나 다른 도면을 열면 떠난 도면의 그림을 지금 도면 이름으로 내려받고 「저장했습니다」라 하고, WMFOUT·PLOT 「인쇄」·PASTESPEC이 그만둔 뒤에도 파일·인쇄 창·상자를 내던 것
 
 ### 근거와 표

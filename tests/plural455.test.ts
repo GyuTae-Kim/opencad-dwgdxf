@@ -33,7 +33,8 @@ const DE_FIXED = [
 /** 나) 다음 차수로 둔 갈래: [영어 명사, 독일어 명사, 영어 자리 수, 독일어 자리 수] — 455차 사전에서 센 값(고치면 줄인다) */
 const LATER: Readonly<Record<string, readonly [string, string, number, number]>> = {
   '도형(읽기·쓰기 경고 — units318이 낱말을 고정)': ['entities', 'grafische Objekte', 5, 5],
-  '블록 참조·속성': ['references|attributes|tags', 'Referenzen|Attribute|Tags', 23, 23],
+  // 472차: 블록 참조·속성 갈래 영어 23·독일어 23을 reference(s)·attribute(s)·tag(s)·Referenz(en)·Attribut(e)·Tag(s)로 — 0(tests/plural472.test.ts)
+  '블록 참조·속성': ['references|attributes|tags', 'Referenzen|Attribute|Tags', 0, 0],
   // 468차: 배치 갈래 영어 13·독일어 4를 viewport(s)·layout(s)·Layout(s)로 — 0(tests/plural468.test.ts)
   '배치(독일어 Ansichtsfenster는 단·복수 같음)': ['viewports|layouts', 'Layouts', 0, 0],
   '쪽': ['pages', 'Seiten', 1, 1],
