@@ -111,6 +111,7 @@
   "tests/app/worker-resync.test.ts": 696,
   "tests/app/workererror367.test.ts": 1556,
   "tests/app/workerleak368.test.ts": 1244,
+  "tests/arraywords474.test.ts": 8775,
   "tests/assocarray/acad.test.ts": 272,
   "tests/assocarray/build.test.ts": 290,
   "tests/assocarray/commands.test.ts": 136,
