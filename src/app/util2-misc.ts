@@ -339,26 +339,34 @@ export function registerUtil2MiscCommands(app: App): void {
       const lmax = isModel ? v2of(d.header.get('$LIMMAX'), { x: 420, y: 297 }) : (layout?.limitsMax ?? v2of(d.header.get('$PLIMMAX'), { x: 420, y: 297 }));
       const limOn = Number(d.header.get(isModel ? '$LIMCHECK' : '$PLIMCHECK') ?? 0) === 1;
       const spaceName = isModel ? '모형 공간' : '도면 공간';
-      out(`${padWide(`${spaceName} 한계`, 16)} X:${L(lmin.x)}  Y:${L(lmin.y)}  (${limOn ? '켜기' : '끄기'})`);
+      // 480차: 칸 이름·값 낱말은 화면 언어로 끼운다 — padWide 빈칸으로 이은 줄은 번역층 열쇠와 어긋나고 틀이 잡은 값은 옮기지 않아 영어·독일어에
+      // 한국어로 남았다. 틀 「{0} 한계」·「{0} 사용」은 옮긴 틀에 옮긴 공간 이름을 끼움. 한국어 화면은 uiText가 글을 그대로 돌려줘 전과 같은 글
+      const shownSpace = uiText(spaceName);
+      const spaceHead = (t: string) => uiText(t).replace('{0}', () => shownSpace);
+      // 켜기·끄기: 한국어 화면은 전과 같은 낱말, 다른 화면은 상태 낱말 켜짐·꺼짐(On·Off — 사전 「켜기」 값 Enable은 동작 뜻이라 쓰지 않는다)
+      const ko = currentLanguage(typeof location === 'undefined' ? '/' : location.href) === 'ko';
+      const on = (b2: boolean) => (ko ? (b2 ? '켜기' : '끄기') : uiText(b2 ? '켜짐' : '꺼짐'));
+      out(`${padWide(spaceHead('{0} 한계'), 16)} X:${L(lmin.x)}  Y:${L(lmin.y)}  (${on(limOn)})`);
       out(`${padWide('', 16)} X:${L(lmax.x)}  Y:${L(lmax.y)}`);
       const b = st.scenes.get(st.space)?.bounds;
       if (b) {
         const over = limOn && (b.minX < lmin.x || b.minY < lmin.y || b.maxX > lmax.x || b.maxY > lmax.y);
-        out(`${padWide(`${spaceName} 사용`, 16)} X:${L(b.minX)}  Y:${L(b.minY)}${over ? '  **한계 초과' : ''}`);
+        out(`${padWide(spaceHead('{0} 사용'), 16)} X:${L(b.minX)}  Y:${L(b.minY)}${over ? `  ${uiText('**한계 초과')}` : ''}`);
         out(`${padWide('', 16)} X:${L(b.maxX)}  Y:${L(b.maxY)}`);
-      } else out(`${padWide(`${spaceName} 사용`, 16)} *없음*`);
+      } else out(`${padWide(spaceHead('{0} 사용'), 16)} *${uiText('없음')}*`);
       const [ax, ay, cx, cy] = app.view.visibleWorld();
-      out(`${padWide('화면 표시', 16)} X:${L(ax)}  Y:${L(ay)}`);
+      out(`${padWide(uiText('화면 표시'), 16)} X:${L(ax)}  Y:${L(ay)}`);
       out(`${padWide('', 16)} X:${L(cx)}  Y:${L(cy)}`);
       const ib = d.header.get(isModel ? '$INSBASE' : '$PINSBASE');
       const ibv = ib && typeof ib === 'object' ? (ib as { x: number; y: number; z?: number }) : { x: 0, y: 0, z: 0 };
-      out(`${padWide('삽입 기준점은', 16)} X:${L(ibv.x)}  Y:${L(ibv.y)}  Z:${L(ibv.z ?? 0)}`);
+      out(`${padWide(uiText('삽입 기준점은'), 16)} X:${L(ibv.x)}  Y:${L(ibv.y)}  Z:${L(ibv.z ?? 0)}`);
       const vp = d.vports.find((v) => v.name.toUpperCase() === '*ACTIVE');
       if (vp) {
-        out(`${padWide('스냅 해상도는', 16)} X:${L(vp.snapSpacing.x)}  Y:${L(vp.snapSpacing.y)}`);
-        out(`${padWide('그리드 간격은', 16)} X:${L(vp.gridSpacing.x)}  Y:${L(vp.gridSpacing.y)}`);
+        out(`${padWide(uiText('스냅 해상도는'), 16)} X:${L(vp.snapSpacing.x)}  Y:${L(vp.snapSpacing.y)}`);
+        out(`${padWide(uiText('그리드 간격은'), 16)} X:${L(vp.gridSpacing.x)}  Y:${L(vp.gridSpacing.y)}`);
       }
-      out(`${padWide('현재 공간:', 16)} ${spaceName}${st.blockEdit ? ` (블록 편집기: ${ft(st.blockEdit.name)})` : ''}`);
+      const be = st.blockEdit;
+      out(`${padWide('현재 공간:', 16)} ${shownSpace}${be ? ` ${uiText('(블록 편집기: {0})').replace('{0}', () => ft(be.name))}` : ''}`);
       out(`${padWide('현재 배치:', 16)} ${ft(layout?.name ?? 'Model')}`);
       const hs = (n: string, def: string) => {
         const v = d.header.get(n);
@@ -372,10 +380,9 @@ export function registerUtil2MiscCommands(app: App): void {
       out(`${padWide('현재 선종류:', 16)} ${ft(celt.toUpperCase())}${/^bylayer$/i.test(celt) && cl ? ` -- "${ft(cl.linetype)}"` : ''}`);
       const celw = Number(d.header.get('$CELWEIGHT') ?? -1);
       out(`${padWide('현재 선가중치:', 16)} ${celw === -1 ? 'BYLAYER' : celw === -2 ? 'BYBLOCK' : celw === -3 ? '기본값' : `${(celw / 100).toFixed(2)} mm`}`);
-      out(`${padWide('현재 고도:', 16)} ${formatLength(Number(d.header.get('$ELEVATION') ?? 0), st.units)}  두께: ${formatLength(Number(d.header.get('$THICKNESS') ?? 0), st.units)}`);
-      const on = (b2: boolean) => (b2 ? '켜기' : '끄기');
+      out(`${padWide('현재 고도:', 16)} ${formatLength(Number(d.header.get('$ELEVATION') ?? 0), st.units)}  ${uiText('두께')}: ${formatLength(Number(d.header.get('$THICKNESS') ?? 0), st.units)}`);
       out(`채우기 ${on(Number(d.header.get('$FILLMODE') ?? 1) === 1)}  직교 ${on(app.orthoOn)}  극좌표 ${on(app.polarOn)}  Qtext ${on(Number(d.header.get('$QTEXTMODE') ?? 0) === 1)}  객체 스냅 ${on(app.osnapOn)}  동적 입력 ${on(app.dynOn)}`);
-      out(`${padWide('객체 스냅 모드:', 16)} ${[...app.snapModes].map((k) => SNAP_NAMES[k] ?? k).join(', ') || '없음'}`);
+      out(`${padWide('객체 스냅 모드:', 16)} ${[...app.snapModes].map((k) => uiText(SNAP_NAMES[k] ?? k)).join(', ') || uiText('없음')}`);
       out(`블록 ${stats.blocks}개, 도면층 ${stats.layers}개, 선종류 ${stats.linetypes}개, 문자 스타일 ${stats.textStyles}개, 치수 스타일 ${stats.dimStyles}개, 그룹 ${stats.groups}개`);
       const top = [...stats.byType].sort((x, y) => y[1] - x[1]).slice(0, 8);
       if (top.length) out(`객체 종류: ${top.map(([t, n]) => `${t} ${n}`).join(', ')}`);

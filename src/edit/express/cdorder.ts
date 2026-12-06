@@ -24,14 +24,17 @@ export function displayColorKey(e: Entity, doc: CadDocument): string {
 
 const ACI_NAME: Record<number, string> = { 1: '빨간색', 2: '노란색', 3: '초록색', 4: '하늘색', 5: '파란색', 6: '선홍색', 7: '흰색' };
 
-/** 색 열쇠의 이름 */
-export function colorKeyLabel(key: string): string {
+/**
+ * 색 열쇠의 이름. tr은 글을 옮기는 매퍼(480차 — 앱이 화면 언어 uiText를 넘긴다: 상자 목록 「1. 빨간색 (1)」·결과 줄 색 순서는 틀이 잡은 값이라
+ * 번역층이 옮기지 않아 영어·독일어에 색 이름이 한국어로 남았다. 479차 layerColorText 꼴). 색 이름 낱말·「트루컬러 …」·「색상 …」 통째를 옮긴다. 기본은 그대로
+ */
+export function colorKeyLabel(key: string, tr: (s: string) => string = (s) => s): string {
   if (key.startsWith('rgb:')) {
     const v = parseInt(key.slice(4), 16);
-    return `트루컬러 ${(v >> 16) & 255},${(v >> 8) & 255},${v & 255}`;
+    return tr(`트루컬러 ${(v >> 16) & 255},${(v >> 8) & 255},${v & 255}`);
   }
   const n = Number(key.slice(4));
-  return ACI_NAME[n] ? `${ACI_NAME[n]} (${n})` : `색상 ${n}`;
+  return ACI_NAME[n] ? `${tr(ACI_NAME[n])} (${n})` : tr(`색상 ${n}`);
 }
 
 /** 고른 객체들의 색 열쇠(기본 순서: ACI 번호, 그다음 트루컬러) */

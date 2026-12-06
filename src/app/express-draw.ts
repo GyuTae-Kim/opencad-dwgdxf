@@ -322,7 +322,8 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
                 render();
               },
             },
-            `${i + 1}. ${colorKeyLabel(k)}`,
+            // 색 이름은 화면 언어로(480차 — 「1. 빨간색 (1)」은 번역층 열쇠가 없어 영어·독일어 상자에 한국어로 남았다)
+            `${i + 1}. ${colorKeyLabel(k, uiText)}`,
           ),
         ),
       );
@@ -401,7 +402,7 @@ async function runCdorder(app: App, ctx: CommandContext): Promise<void> {
   }
   if (ops.length) st.session.commit({ label: 'CDORDER', ops, group: ctx.group, rebuildNow: true });
   app.clearSelection();
-  ctx.print(moved ? `객체 ${moved}개를 색상 순서(${v.order.map(colorKeyLabel).join(' > ')})로 ${uiText(v.place === 'F' ? '맨 앞에' : '맨 뒤에')} 놓았습니다.` : '바꿀 것이 없습니다.');
+  ctx.print(moved ? `객체 ${moved}개를 색상 순서(${v.order.map((k) => colorKeyLabel(k, uiText)).join(' > ')})로 ${uiText(v.place === 'F' ? '맨 앞에' : '맨 뒤에')} 놓았습니다.` : '바꿀 것이 없습니다.');
 }
 
 // ---------------------------------------------------------------------------

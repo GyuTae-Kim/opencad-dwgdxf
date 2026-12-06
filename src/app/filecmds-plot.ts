@@ -13,6 +13,7 @@ import { download } from './export';
 import { registerPlotStampCommand } from './filecmds-stamp';
 import { ask, form } from './ui/dom';
 import { errText, ft } from './filetext';
+import { uiText } from './i18n-text';
 
 /** 지금 공간(모형 또는 배치)의 플롯 스타일 표 이름 */
 function currentSheet(st: DocState): string {
@@ -57,7 +58,8 @@ export function registerFilePlotCommands(app: App, reg: (c: Command) => void): v
         ],
         {
           ok: '확인',
-          note: `원래 값: ${curNames.size === 1 ? ft(cur) : '*여러 값*'} · 활성 플롯 스타일 테이블: ${sheet ? ft(sheet) : '없음'}${sheet && !ctbByName(sheet) ? '(불러오지 않음 — PLOT에서 STB 파일을 불러오면 목록에 나옵니다)' : ''}`,
+          // 값 낱말은 화면 언어로 끼운다(480차 — 틀 「원래 값: {0} · 활성 플롯 스타일 테이블: {1}」이 잡은 값은 번역층이 옮기지 않는다)
+          note: `원래 값: ${curNames.size === 1 ? ft(cur) : uiText('*여러 값*')} · 활성 플롯 스타일 테이블: ${sheet ? ft(sheet) : uiText('없음')}${sheet && !ctbByName(sheet) ? uiText('(불러오지 않음 — PLOT에서 STB 파일을 불러오면 목록에 나옵니다)') : ''}`,
           validate: (x) => (/[<>/\\":;?*|,=`]/.test(String(x.other)) ? '이름에 쓸 수 없는 문자가 있습니다.' : null),
         },
       );
