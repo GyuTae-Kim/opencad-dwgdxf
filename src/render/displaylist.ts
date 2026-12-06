@@ -443,6 +443,8 @@ export class DisplayListBuilder {
   private drawnDone = 0;
   /** 조각이 되지 않고 지나간 일: 자르기로 빠지거나 좌표가 유한하지 않은 조각, 자르기 경계를 훑은 변, 구성선·이미지·외부 참조 */
   private idle = 0;
+  /** 497차: 지금 객체가 유한하지 않은 좌표의 조각·글리프를 버렸다(상자를 키우지 않으므로 dropIfBeyond가 따로 본다) */
+  private nonFinite = false;
   /** 묶음이 잡은 바이트와, 지금까지 잡은 바이트(묶음 + 임시 그림)의 최댓값 */
   private chunkBytes = 0;
   private peak = 0;
@@ -543,6 +545,7 @@ export class DisplayListBuilder {
   segment(x0: number, y0: number, x1: number, y1: number, style: number): void {
     if (!Number.isFinite(x0 + y0 + x1 + y1)) {
       this.idle++;
+      this.nonFinite = true;
       return;
     }
     if (this.clips.length) {
@@ -616,6 +619,7 @@ export class DisplayListBuilder {
   triangle(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, style: number): void {
     if (!Number.isFinite(x0 + y0 + x1 + y1 + x2 + y2)) {
       this.idle++;
+      this.nonFinite = true;
       return;
     }
     if (this.clips.length) {
@@ -693,6 +697,7 @@ export class DisplayListBuilder {
     const f = m[5]!;
     if (!Number.isFinite(a + b + c + d + e + f)) {
       this.idle++;
+      this.nonFinite = true;
       return;
     }
     if (this.clips.length) {
@@ -882,10 +887,12 @@ export class DisplayListBuilder {
   /**
    * 494차: 지금 객체의 범위에 |값| > max인 좌표가 있으면 그 객체가 넣은 것을 모두 빼고 참(그린 것이 없거나 모두 안이면 거짓 — 그대로 둔다).
    * 유한하지만 나올 수 없는 좌표·크기(±1E300 꼴 원 중심·반지름·글 높이·선 끝점 — 조각은 유한한 값만 거른다)의 객체는
-   * 범위를 1E300까지 키워 줌 맞춤이 멀쩡한 객체까지 한 점으로 만들었다. 모든 종류가 같은 상자를 키우므로 객체를 마감할 때 한 번 본다
+   * 범위를 1E300까지 키워 줌 맞춤이 멀쩡한 객체까지 한 점으로 만들었다. 모든 종류가 같은 상자를 키우므로 객체를 마감할 때 한 번 본다.
+   * 497차: 유한하지 않은 좌표(DWG 이진이 그대로 읽는 ±무한·NaN)는 조각이 조용히 버려 상자를 키우지 않으므로 그 객체가 버린 적이 있는지도 본다
+   * (선·원·글이 경고 없이 사라지고 폴리선은 그 변만 경고 없이 빠졌다)
    */
   dropIfBeyond(max: number): boolean {
-    if (this.minX >= -max && this.minY >= -max && this.maxX <= max && this.maxY <= max && this.xlinesWithin(max)) return false;
+    if (!this.nonFinite && this.minX >= -max && this.minY >= -max && this.maxX <= max && this.maxY <= max && this.xlinesWithin(max)) return false;
     this.dropEntity();
     return true;
   }
@@ -1228,6 +1235,7 @@ export class DisplayListBuilder {
     this.tempSegs.clear();
     this.tempTris.clear();
     this.full = false;
+    this.nonFinite = false;
     this.minX = Infinity;
     this.minY = Infinity;
     this.maxX = -Infinity;
