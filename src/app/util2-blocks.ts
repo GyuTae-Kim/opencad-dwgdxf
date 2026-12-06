@@ -737,6 +737,8 @@ export function registerUtil2BlockCommands(app: App): void {
         const res = await app.engine.adopt(fileName, built.doc);
         try {
           const out = await app.engine.save(res.docId, type.format, type.version, false);
+          // 쓰는 사이 그만두었으면 내려받지 않는다 — saved가 거짓이라 「삭제」·「블록으로 변환」도 도면을 바꾸지 않음(469차)
+          if (ctx.signal?.aborted) return;
           download(new Blob([out.data as BlobPart], { type: type.format === 'dxf' ? 'application/dxf' : 'application/acad' }), fileName);
           saved = true;
           ctx.print(`${ft(fileName)}을(를) 썼습니다(객체 ${built.entities}개, ${(out.data.byteLength / 1024).toFixed(0)} KB).${built.skipped ? ` 옮길 수 없는 객체 ${built.skipped}개는 뺐습니다.` : ''}`);

@@ -44,6 +44,8 @@ async function writeWblock(app: App, ctx: CommandContext, source: WblockSource, 
     const res = await app.engine.adopt(target.fileName, built.doc);
     try {
       const out = await app.engine.save(res.docId, target.format, target.version, false);
+      // 쓰는 사이 Esc·다른 명령으로 그만두었으면 내려받지 않고 거짓(469차 — 객체 원본이면 도면에서 지우던 것도 막음; 워커 쓰기는 끝까지: 결과만 버림)
+      if (ctx.signal?.aborted) return false;
       download(new Blob([out.data as BlobPart], { type: target.format === 'dxf' ? 'application/dxf' : 'application/acad' }), target.fileName);
       ctx.print(`${ft(target.fileName)}을(를) 썼습니다(객체 ${built.entities}개, ${(out.data.byteLength / 1024).toFixed(0)} KB).${built.skipped ? ` 옮길 수 없는 객체 ${built.skipped}개는 뺐습니다.` : ''}`);
       // 쓰기 경고 글은 먼저 화면 언어로(317차 — save.ts와 같음)

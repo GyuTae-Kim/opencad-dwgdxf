@@ -365,6 +365,11 @@ async function compareExport(app: App, ctx: CommandContext): Promise<void> {
     for (let i = 2; app.docs.some((d) => d.saveName === name || d.name === name); i++) name = `${stem} (${i}).${ext}`;
     app.ui.setBusy('스냅샷 여는 중…', 0.7);
     const res = await app.engine.adopt(name, snap.doc);
+    // 받아들이는 사이 그만두었으면 스냅샷 탭을 열지 않고 워커 문서를 닫는다(469차 — 366차는 30ms 틈만 봄)
+    if (ctx.signal?.aborted) {
+      app.engine.closeDoc(res.docId);
+      return;
+    }
     app.addDocument(res, name, 0);
     const c = snap.counts;
     ctx.print(`스냅샷 "${ft(name)}"을(를) 열었습니다: 현재 도면에서만 ${c.current}개, 차이 없음 ${c.common}개, 비교 도면에서만 ${c.compare}개, 구름형 리비전 ${c.clouds}개. QSAVE나 SAVEAS로 저장하십시오.`);

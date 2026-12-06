@@ -230,8 +230,10 @@ async function drawPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: nu
 }
 
 /** 출력 페이지를 SVG 그림으로 미리 보인다(용지 그림자, 여러 쪽은 아래로) */
-async function showPreview(app: App, st: DocState, s: PlotSettings): Promise<boolean> {
+async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotSettings): Promise<boolean> {
   const pages = await plotPages(app, st, s, 1);
+  // 쪽을 그리는 사이 그만두었으면 상자를 띄우지 않는다(469차 — PREVIEW·PLOT 장치 「미리보기」 둘 다 이 길; 「미리 볼 내용이 없습니다」도 내지 않게 참)
+  if (ctx.signal?.aborted) return true;
   if (!pages.length) return false;
   const urls: string[] = [];
   const wrap = h('div', { style: 'width:min(80vw,960px);max-height:70vh;overflow:auto;background:#5b616b;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;align-items:center' });
@@ -299,7 +301,7 @@ export function registerPlotCommands(app: App): void {
       const s: PlotSettings = prev
         ? { ...prev, what: st.onLayout ? (prev.what === 'layouts' ? 'layouts' : 'layout') : prev.what === 'layout' || prev.what === 'layouts' ? 'display' : prev.what }
         : { what: st.onLayout ? 'layout' : 'display', paper: st.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 };
-      if (!(await showPreview(app, st, s))) ctx.print('미리 볼 내용이 없습니다.', 'err');
+      if (!(await showPreview(app, ctx, st, s))) ctx.print('미리 볼 내용이 없습니다.', 'err');
     },
   });
 
@@ -345,12 +347,16 @@ export function registerPlotCommands(app: App): void {
         const lays = mine.filter((x) => !x.model).map((x) => x.key);
         if (lays.length) pages.push(...(await plotPages(app, d, { ...base, what: 'layouts', layouts: lays }, PT_PER_MM)));
       }
+      // 쪽을 그리는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 PDF를 만들지 않는다(469차 — 457차 PLOT과 같은 꼴: 결과만 버림)
+      if (ctx.signal?.aborted) return;
       if (!pages.length) {
         ctx.print('배치가 없습니다. 모형은 PLOT으로 출력하십시오.', 'err');
         return;
       }
       const name = docs.length > 1 ? `${baseName(st.saveName)}-게시.pdf` : `${baseName(docs[0]!.saveName)}-배치.pdf`;
-      download(await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName), name);
+      const blob = await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName);
+      if (ctx.signal?.aborted) return;
+      download(blob, name);
       ctx.print(docs.length > 1 ? `도면 ${docs.length}개의 시트 ${pages.length}쪽을 PDF 하나로 저장했습니다.` : `배치 ${pages.length}쪽을 PDF 하나로 저장했습니다.`);
     },
   });
@@ -574,7 +580,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   const s = plotSettingsOfForm(form, model, allLayouts, device, copies, metric, form.area === 'view' ? plotViewRect(st.doc, form.view, model) : null);
   lastSettings.set(st, s);
   if (device === 'preview') {
-    await showPreview(app, st, s);
+    await showPreview(app, ctx, st, s);
     return;
   }
   ctx.print('출력 파일을 만드는 중…');
