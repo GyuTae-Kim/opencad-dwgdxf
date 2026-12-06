@@ -3,6 +3,25 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-06(469차): Esc·다른 명령으로 그만둔 PUBLISH·-PLOT이 늦게 PDF를 내려받고, PREVIEW 상자·COMPAREEXPORT 스냅샷 탭이 늦게 뜨고, WBLOCK·-WBLOCK·LAYOUT SA가 파일을 내려받고(객체 원본이면 지우기까지), LAYOUT T·-LAYERSTATE 불러오기가 도면을 바꾸고, XCOMPARE가 앞 비교를 닫던 것(457차가 남긴 멈춘 뒤 상태 어김)
+
+### 근거와 표
+- 457차 긴 작업 취소 감사가 「다음 차수」로 둔 멈춘 뒤 상태 어김 일곱(PUBLISH·-PLOT·PREVIEW·WBLOCK·COMPAREEXPORT·XCOMPARE·다른 도면 읽기 넷 — docs/ROADMAP.md 457·458·459차 (1)).
+  엔진 워커는 열린 도면 모두를 쥐어 끝낼 수 없으니 457차와 같은 꼴(결과만 버림): 워커 읽기·쓰기·장면·PDF 만들기 뒤 명령 취소 신호(366차)를 보고 내려받기·상자·확정 앞에서 끝낸다.
+- 자리 표(코드 판독): PUBLISH 쪽 뒤·PDF 뒤 · PREVIEW·PLOT 장치 「미리보기」(같은 showPreview — 명령 문맥을 받음) 쪽 뒤 · -PLOT 쪽 뒤·PDF 뒤 · PSETUPIN·-PSETUPIN 다른 도면 읽은 뒤 ·
+  -WBLOCK·WBLOCK 저장 뒤(-WBLOCK 객체 원본·WBLOCK 「삭제」·「블록으로 변환」이 도면을 바꾸던 것도) · COMPAREEXPORT 받아들인 뒤(워커 문서 닫음 — 366차는 30ms 틈만) ·
+  XCOMPARE start 맨 앞(바뀐 파일 다시 읽기는 반영 — 457차 판단) · LAYOUT T 템플릿 읽은 뒤(배치가 하나면 곧바로 넣었다) · LAYOUT SA 저장 뒤(이번에 찾음 — WBLOCK 꼴) · -LAYERSTATE 불러오기 읽은 뒤.
+  신호 확인 13줄, 새 원문·새 듣개 0, 모두 editor 조각 명령 모듈.
+- 둠: 디자인센터 「열기」(팔레트 단추 — 명령 밖이라 멈추는 길 없음), LAYERSTATE 관리자 「가져오기」(상자가 열린 동안 Esc는 상자가 받음 — 다음 차수), NEW 템플릿 파일(457차 XOPEN과 같은 꼴 — 열기 결정 거리와 함께), 저장·참조 저장(457차 판단).
+- 시험 `tests/app/cancel469.test.ts`: 가) 진짜 App(가짜 화면·명령행·엔진·글꼴, 손으로 끝내는 워커·장면·PDF)으로 일 열하나마다 대조(멈추지 않으면 결과를 냄)·Esc·다른 명령 —
+  결과 0·완료 글 0·「*취소*」 한 번 이하·바쁨 막 걷힘·스냅샷 워커 문서 닫음, 나) XCOMPARE start 맨 앞 신호 확인(소스 글 — 366차 꼴). 고치기 전 23 실패 → 고친 뒤 34 통과(로컬 3.5초 → 무게표 8,750).
+  cancel457 신호 표(compare 4·plot 7·xcompare 2·새 파일 다섯)·latecallbacks366 compare 셈 5를 함께 고침.
+- 크기: 첫 화면 JS 27,219 B 그대로(바꾼 모듈 여덟은 모두 editor 조각).
+- 실제 브라우저에서 큰 도면으로 PUBLISH·WBLOCK을 하다 Esc를 눌러 내려받기가 없는지 실제 확인은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
+
+### CI
+- 468차 PR 실행(47641633014): 가장 긴 작업은 시험 조각(56~82초)이고 validate-mobile 57초·browser-check 50초 — 467차가 러너 CPU 차이로 가른 그대로, 조각 수 늘리기는 결정 거리. 워크플로 바꿈 0(새 시험 무게 하나만 더함).
+
 ## 2026-12-06(468차): 영어·독일어 화면에서 뷰포트·배치 하나를 만들거나 가져오면 「Created 1 viewports.」·「Added 1 layouts」·「1 Layouts wurden hinzugefügt」로 보이던 것(455차가 남긴 수에 따른 말 꼴 — 배치 갈래)
 
 ### 근거와 표

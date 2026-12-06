@@ -410,6 +410,8 @@ export function closeXCompare(): boolean {
 }
 
 async function start(app: App, ctx: CommandContext, st: DocState, blockKey: string, fileKey: string, prev: Version, cur: Version): Promise<void> {
+  // 바뀐 파일을 다시 읽는 사이 그만두었으면 앞 비교(외부 참조·도면)를 닫지 않는다(469차 — 다시 읽기는 반영, 457차 판단)
+  if (ctx.signal?.aborted) return;
   closeXCompare();
   closeCompare();
   const s = new XCompareSession(app, st, blockKey, fileKey, prev, cur);

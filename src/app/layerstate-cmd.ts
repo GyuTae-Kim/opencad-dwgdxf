@@ -401,6 +401,8 @@ export async function runLayerStateOptions(app: App, ctx: CommandContext): Promi
       case 'I': {
         ctx.print('가져올 도면층 상태 파일(.las) 또는 도면(.dwg·.dxf·.dws·.dwt)을 고르십시오.');
         const src = await pickImportSource(app, ctx.print);
+        // 읽는 사이 그만두었으면 상태를 넣지 않는다(469차 — 같은 이름이 없으면 곧바로 넣었다)
+        if (ctx.signal?.aborted) return;
         if (!src) break;
         if (!src.states.length) {
           ctx.print(`${ft(src.file)}에 가져올 도면층 상태가 없습니다.`);

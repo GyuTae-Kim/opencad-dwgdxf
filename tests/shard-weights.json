@@ -37,6 +37,7 @@
   "tests/app/biglist460.test.ts": 5941,
   "tests/app/bypass431.test.ts": 843,
   "tests/app/cancel457.test.ts": 1308,
+  "tests/app/cancel469.test.ts": 8750,
   "tests/app/clock466.test.ts": 610,
   "tests/app/closeleak374.test.ts": 1233,
   "tests/app/concurrent436.test.ts": 1152,

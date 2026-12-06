@@ -133,7 +133,8 @@ export async function layoutTemplate(app: App, ctx: CommandContext): Promise<voi
   const st = app.active!;
   const byName = fileNameMode(app);
   const tpl = byName ? await askTemplateByName(app, ctx) : await pickTemplateFile(app, ctx);
-  if (!tpl) return;
+  // 템플릿을 읽는 사이 그만두었으면 넣지 않는다(469차 — 배치가 하나면 곧바로 넣었다)
+  if (!tpl || ctx.signal?.aborted) return;
   const avail = paperLayouts(tpl.doc).map((l) => l.name);
   if (!avail.length) {
     ctx.print(`"${ft(tpl.name)}"에 배치가 없습니다.`, 'err');
@@ -292,6 +293,8 @@ export async function layoutSaveAs(app: App, ctx: CommandContext, curName: strin
   try {
     docId = (await app.engine.adopt(fname, doc)).docId;
     const res = await app.engine.save(docId, format, 'AC1032', false);
+    // 쓰는 사이 그만두었으면 내려받지 않는다(469차 — WBLOCK과 같은 꼴, 워커 문서는 아래 finally가 닫음)
+    if (ctx.signal?.aborted) return;
     layoutFileIO.download(new Blob([res.data as BlobPart], { type: format === 'dxf' ? 'application/dxf' : 'application/acad' }), fname);
     ctx.print(`배치 "${ft(lay.name)}"을(를) ${ft(fname)}(으)로 저장했습니다(${(res.data.byteLength / 1024).toFixed(0)} KB).`);
   } catch (e) {

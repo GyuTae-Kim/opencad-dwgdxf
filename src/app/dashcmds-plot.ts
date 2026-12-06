@@ -419,12 +419,15 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
   }
   lastSettings.set(st, { ...s, format: kind === 'svg' ? 'svg' : 'pdf' });
   const pages = await plotPages(app, st, s, kind === 'svg' ? 1 : PT_PER_MM);
+  // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴: 결과만 버림)
+  if (ctx.signal?.aborted) return;
   if (!pages.length) {
     ctx.print('출력할 내용이 없습니다.', 'err');
     return;
   }
-  if (kind === 'svg') download(exportPageSvg(pages[0]!, 'mm'), fileName);
-  else download(await pdfDocument(pages, st.saveName), fileName);
+  const out = kind === 'svg' ? exportPageSvg(pages[0]!, 'mm') : await pdfDocument(pages, st.saveName);
+  if (ctx.signal?.aborted) return;
+  download(out, fileName);
   ctx.print(`${ft(fileName)}(으)로 플롯했습니다.`);
 }
 
@@ -451,6 +454,8 @@ async function sourceDrawing(app: App, ctx: CommandContext, byName: boolean): Pr
   if (!f) return null;
   try {
     const d = await readDrawingFile(app, f);
+    // 읽는 사이 그만두었으면 가져오기 상자·물음을 띄우지 않는다(469차 — 읽은 워커 문서는 readDrawingFile이 닫음)
+    if (ctx.signal?.aborted) return null;
     return { name: d.name, doc: d.doc };
   } catch (e) {
     ctx.print(`${ft(f.name)}을(를) 읽지 못했습니다: ${errText(e)}`, 'err');
