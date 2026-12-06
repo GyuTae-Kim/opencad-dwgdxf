@@ -28,24 +28,41 @@ export class WeightedSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const shard = this.ctx.config.shard;
     if (!shard) return files;
-    const root = this.ctx.config.root;
-    const weights = JSON.parse(readFileSync(join(root, 'tests', 'shard-weights.json'), 'utf8')) as Record<string, number>;
-    const known = Object.values(weights).sort((a, b) => a - b);
-    const fallback = known.length ? known[Math.floor(known.length / 2)]! : 0;
-    const items = files
-      .map((spec) => {
-        const key = relative(root, spec.moduleId).split('\\').join('/');
-        return { spec, key, w: (weights[key] ?? fallback) + PER_FILE_MS };
-      })
-      .sort((a, b) => b.w - a.w || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const load = new Array<number>(shard.count).fill(0);
     const out: TestSpecification[] = [];
-    for (const item of items) {
+    for (const item of this.heavyFirst(files)) {
       let k = 0;
       for (let i = 1; i < load.length; i++) if (load[i]! < load[k]!) k = i;
       load[k] = load[k]! + item.w;
       if (k === shard.index - 1) out.push(item.spec);
     }
     return out;
+  }
+
+  /**
+   * 481차(SKP 372차 꼴 — 임계 경로 다시 재기): 조각 안 차례도 같은 무게 큰 것부터. 결과 캐시가 없는 CI에서 vitest 기본 차례(BaseSequencer.sort)는 파일 바이트 큰 것부터라,
+   * 본문(화면 모으기)을 i18n-screens327-shared.ts에 둔 얇은 i18n-screens327-<언어> 다섯(3~5 KB·CI 4.2~11.4초)이 늘 그 조각 바이트 차례 91~106번째(112개 가운데)에 놓여
+   * 조각 맨 끝에 혼자 돌았다 — #533~#536 PR 실행 넷의 조각 28개 가운데 20개에서 끝 파일이 그 다섯(혼자 꼬리 2.3~9.8초), 가장 늦은 조각(가장 큰 단일 단계 —
+   * vitest 82~88초)은 넷 가운데 셋이 그 꼬리에 묶였다. 그 실행들의 파일 시간으로 흉내 내면 가장 늦은 조각 창 평균 −1.0초(여는 몫을 창에 맞춘 꼴)~−4.6초(혼자 꼬리의
+   * 빈 일꾼 몫을 고루 나눈 꼴). 나눔(어느 파일이 어느 조각)은 그대로. 조각을 쓰지 않는 실행(npm test·로컬 vitest — 결과 캐시로 실패한 것·느린 것부터)은 vitest 기본 차례 그대로.
+   * 이 순서기를 쓰면 vitest는 --sequence.shuffle.files의 RandomSequencer를 고르지 않는다(설정 풀이가 sequencer ??=) — 차례 섞기와의 맞물림은 sort를 덮기 전과 같다. tests/order481이 본다
+   */
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    if (!this.ctx.config.shard) return super.sort(files);
+    return this.heavyFirst(files).map((item) => item.spec);
+  }
+
+  /** 파일마다 무게(표 값 — 표에 없으면 표의 가운데 값) + PER_FILE_MS, 무거운 것부터(같으면 경로 사전 차례) */
+  private heavyFirst(files: TestSpecification[]): { spec: TestSpecification; key: string; w: number }[] {
+    const root = this.ctx.config.root;
+    const weights = JSON.parse(readFileSync(join(root, 'tests', 'shard-weights.json'), 'utf8')) as Record<string, number>;
+    const known = Object.values(weights).sort((a, b) => a - b);
+    const fallback = known.length ? known[Math.floor(known.length / 2)]! : 0;
+    return files
+      .map((spec) => {
+        const key = relative(root, spec.moduleId).split('\\').join('/');
+        return { spec, key, w: (weights[key] ?? fallback) + PER_FILE_MS };
+      })
+      .sort((a, b) => b.w - a.w || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }
 }

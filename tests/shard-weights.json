@@ -554,6 +554,7 @@
   "tests/network460.test.ts": 201,
   "tests/npmci449.test.ts": 18,
   "tests/oracle/settings.test.ts": 70,
+  "tests/order481.test.ts": 83,
   "tests/pathcase453.test.ts": 1217,
   "tests/perf/chunkgroups.test.ts": 402,
   "tests/perf/codec-bytes.test.ts": 800,
