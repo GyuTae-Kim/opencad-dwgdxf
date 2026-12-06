@@ -389,7 +389,8 @@ describe('재발 막기 — 벽시계(Date.now)를 쓰는 코드 줄 표', () =>
       'src/app/openmarker.ts': 1,
       'src/app/recent.ts': 1,
       'src/app/save.ts': 1,
-      'src/app/ui/shell.ts': 1,
+      // 484차 하나 더: 켜 둔 채 자정을 넘긴 때 글 다시 쓰기의 지금(다음 날 0시는 달력 경계 — 벽시계; 차이는 다음 자정까지 한 번 기다림만)
+      'src/app/ui/shell.ts': 2,
       'src/edit/constraint/auto.ts': 1,
       'src/edit/constraint/solver.ts': 1,
       'src/edit/constraint/system.ts': 1,

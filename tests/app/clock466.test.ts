@@ -65,7 +65,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/openmarker.ts': [1, 0, 0, '열기 표시 id — 벽시계(id만)'],
   'src/app/autosave.ts': [2, 0, 1, '창 id·자동 저장본 때 — 벽시계 · 간격 — 단조(466차가 고침, performance 없으면 벽)'],
   'src/app/recent.ts': [1, 0, 0, '최근 문서 때(차례 — 다른 창·서비스 워커가 같은 저장소에 적음: 벽시계, 378차 앞서지 않게)'],
-  'src/app/ui/shell.ts': [1, 0, 0, '최근 문서 때 글의 지금 — 벽시계(앞날 때는 지금으로 — 378차)'],
+  'src/app/ui/shell.ts': [2, 0, 0, '최근 문서 때 글의 지금 — 벽시계(앞날 때는 지금으로 — 378차) · 켜 둔 채 자정을 넘긴 때 글 다시 쓰기의 지금(다음 날 0시는 달력 경계 — 벽시계, 484차)'],
   'tools/sw-template.js': [1, 0, 0, '공유 받은 파일의 최근 문서 때 — 벽시계(recent.ts와 같은 저장소)'],
   'src/app/hatchcmd.ts': [0, 0, 2, '내부 점 미리보기 쉼 0.15초 — 단조'],
   'src/app/app.ts': [0, 4, 2, '두 번 누름 0.5초 — 단조 · 선택 미리보기 0.1초·Ctrl 한 번 누름 — 단조(대체)'],
@@ -236,11 +236,12 @@ describe('466차 나) 자동 저장 간격 — 벽시계가 뛰어도 처음 본
 
 /** 큰따옴표·템플릿 글(다른 가드의 표 글)은 셈 밖 — 작은따옴표는 남긴다(toFake 이름) */
 const DQ_TPL = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
-/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483차 Date 하나 더함 */
+/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483·484차 Date 하나씩 더함 */
 const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string]>> = {
   'tests/i18n-julian346.test.ts': ['Date', 'DATE·CDATE 율리우스일 — 벽시계 길'],
   'tests/i18n-relang349.test.ts': ['Date', '최근 문서 때 글 — 벽시계 길'],
   'tests/recentvisible483.test.ts': ['Date', '최근 문서 때 찍기·때 글(탭에 돌아와 다시 읽기 — 483차) — 벽시계 길, 자동 저장은 부르지 않음'],
+  'tests/recentmidnight484.test.ts': ['Date', '최근 문서 때 찍기·때 글(켜 둔 채 자정을 넘김 — 484차) — 벽시계 길, 자동 저장은 부르지 않음'],
   'tests/dwg/dwgsave126.test.ts': ['Date', '저장 바이트의 TDCREATE·TDUPDATE를 같게 — 벽시계 길'],
   'tests/dxf/dxfsave126.test.ts': ['Date', '저장 바이트의 TDCREATE·TDUPDATE를 같게 — 벽시계 길'],
   'tests/dwg/dictvar237.test.ts': ['Date', '저장 바이트의 TDUPDATE를 같게 — 벽시계 길'],

@@ -153,7 +153,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/transmit.ts': 1,
       'app/filecmds-export.ts': 1,
       // 큰 파일 알림(relangToasts)·탭 풀이 글·최근 문서(relang)·열기 안내 상자 이름 줄(relang)·도면 정보(대화 상자)
-      'app/ui/shell.ts': 5,
+      // + 484차: 켜 둔 채 자정을 넘긴 최근 문서 때 글 다시 쓰기(relang이 부르는 refreshRecent가 줄을 새로 그리고 그 시계를 다시 건다 — 새 언어 꼴로)
+      'app/ui/shell.ts': 6,
     });
   });
 });
