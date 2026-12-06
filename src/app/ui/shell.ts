@@ -1085,6 +1085,8 @@ export class Shell implements UiHooks {
       ev.preventDefault();
       const files = [...(ev.dataTransfer?.files ?? [])];
       if (files.length && !modal()) void this.openFiles(files);
+      // 470차: 끌기 꼴은 파일인데 목록이 빈 놓기(약속 파일 — 메일 첨부·다른 앱이 끝내 넘기지 않는 파일)는 알림 없이 끝났다. 이미 있는 원문으로 알린다
+      else if (!files.length && types(ev).includes('Files') && !modal()) toast('파일을 읽지 못했습니다.', 'warn');
     });
   }
 

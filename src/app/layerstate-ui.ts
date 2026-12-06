@@ -477,7 +477,8 @@ export async function openLayerStateManager(app: App, ctx: CommandContext): Prom
   side.append(h('div', { style: 'height:6px' }));
   addSide('import', '가져오기(M)...', async () => {
     const src = await pickImportSource(app, ctx.print);
-    if (!src) return;
+    // 읽는 사이 관리자를 닫았으면(Esc·닫기) 넣지 않는다(470차 — 닫힌 뒤 상태를 도면에 넣고 고르기·「지금 복원」 상자를 늦게 띄웠다; 명령행 -LAYERSTATE는 469차)
+    if (!src || !note.isConnected) return;
     if (!src.states.length) {
       note.textContent = `${ft(src.file)}에 가져올 도면층 상태가 없습니다.`;
       return;
