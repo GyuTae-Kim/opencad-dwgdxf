@@ -189,6 +189,8 @@ export function registerFileExportCommands(app: App, reg: (c: Command) => void):
         return;
       }
       const page = await screenPage(app, st);
+      // 화면 쪽을 만드는 사이 탭 바꿈·Esc로 그만두었으면 끝낸다(471차 — 그만둔 뒤에도 내려받기·끝 글을 냈다)
+      if (ctx.signal?.aborted) return;
       if (!page) {
         ctx.print('내보낼 화면이 없습니다.', 'err');
         return;
