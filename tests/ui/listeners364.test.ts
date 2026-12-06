@@ -385,7 +385,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 43(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나·398차 뒤로 단추의 Esc 표지 하나는 앱 한 번)·document 달기 5(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나는 앱 한 번)·떼기 21(387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 43(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나·398차 뒤로 단추의 Esc 표지 하나는 앱 한 번)·document 달기 5(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나는 앱 한 번)·떼기 16(485차 손잡이 끌기 넷을 holdDrag 하나로 — 21 → 16, 387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
       'src/app/app.ts': 6,
@@ -416,17 +416,17 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     });
     // 394차: 탭 숨김 듣개 하나(App 생성자 — 앱 한 번, typeof 검사 안): 폴링·알림 시계 멈춤과 누름 풀기·자동 저장
     expect(count('document.addEventListener')).toEqual({ 'src/app/app.ts': 3, 'src/app/sessionfiles.ts': 1, 'src/app/ui/dom.ts': 1 });
+    // 485차: 손잡이 끌기 넷(블록 팔레트·디자인센터 머리, 글 편집기 폭, 팔레트 크기)의 움직임·떼기·취소 떼기는 ui/dom.ts holdDrag 한 곳(셋 — 손잡이에 단 것,
+    // 떼기·취소·탭 숨김·다시 누름에서 뗌)으로 옮겼다: blkcmds-palette 3 → 2·designcenter 1 → 0·editor 4 → 1·palettes 3 → 0·dom 2 → 5
     expect(count('removeEventListener')).toEqual({
       // 387차: 떠나기 경고(beforeunload)는 고친 도면이 있는 동안만 — 달기(syncLeaveGuard, 위 app.ts 6 안의 하나)와 짝
       'src/app/app.ts': 1,
-      'src/app/blkcmds-palette.ts': 3,
-      'src/app/designcenter.ts': 1,
+      'src/app/blkcmds-palette.ts': 2,
       // 388차: PLOT 브라우저 인쇄 영역을 걷을 때(afterprint·60초 대체·다시 인쇄) once 듣개도 뗀다 — 위 plot.ts 1과 짝
       'src/app/plot.ts': 1,
       'src/app/script.ts': 1,
-      'src/app/textedit/editor.ts': 4,
-      'src/app/ui/dom.ts': 2,
-      'src/app/ui/palettes.ts': 3,
+      'src/app/textedit/editor.ts': 1,
+      'src/app/ui/dom.ts': 5,
       'src/app/ui/shell.ts': 4,
       'src/app/util2-misc.ts': 1,
     });

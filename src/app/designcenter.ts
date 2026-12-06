@@ -23,7 +23,7 @@ import { ensureLtStyle, guardKeys } from './layertools-ui';
 import { layerSwatch } from './laywalk';
 import { Ghost } from './modify';
 import type { Affine } from './modify';
-import { closeOnBack, form, h, printing, showMenu, tabKeyTarget, visibleInterval } from './ui/dom';
+import { closeOnBack, form, h, holdDrag, printing, showMenu, tabKeyTarget, visibleInterval } from './ui/dom';
 import { icon } from './ui/icons';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -213,14 +213,12 @@ class DesignCenter {
       const r = this.el.getBoundingClientRect();
       const dx = ev.clientX - r.left;
       const dy = ev.clientY - r.top;
-      head.setPointerCapture(ev.pointerId);
-      const move = (e: PointerEvent) => {
+      // 떼기·취소에서 끝나고, 누른 채 탭이 숨어도 끝난다(485차 — 전에는 떼기만 보아 취소·숨김 뒤 단추 없이 머리 위를 지나면 창이 커서를 따라다녔다)
+      holdDrag(head, ev, (e) => {
         this.el.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, e.clientX - dx))}px`;
         this.el.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, e.clientY - dy))}px`;
         this.el.style.right = 'auto';
-      };
-      head.addEventListener('pointermove', move);
-      head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
+      });
     });
     // 끌지 않는 대안(390차 — WCAG 2.5.7 끌기 동작): 머리를 두 번 누르면 창을 반대쪽(오른쪽 ↔ 왼쪽)으로 — AutoCAD 팔레트 제목 막대 두 번 누르기 꼴
     head.addEventListener('dblclick', (ev) => {

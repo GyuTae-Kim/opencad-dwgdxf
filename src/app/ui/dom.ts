@@ -244,10 +244,44 @@ export function visibleInterval(fn: () => void, ms: number): () => void {
   };
 }
 
-/** 앱의 숨김 듣개가 부른다: 숨으면 폴링·알림 시계를 멈추고, 보이면 폴링을 다시 걸고 떠 있는 알림에 ms를 처음부터 준다 */
+/** 앱의 숨김 듣개가 부른다: 숨으면 폴링·알림 시계를 멈추고 누른 채 끌던 손잡이를 놓으며(485차), 보이면 폴링을 다시 걸고 떠 있는 알림에 ms를 처음부터 준다 */
 export function setTabHidden(hidden: boolean): void {
   for (const p of polls) rearm(p, hidden);
   for (const t of Array.from(toastWrap?.children ?? [])) toastClocks.get(t)?.();
+  if (hidden) for (const stop of [...drags.values()]) stop();
+}
+
+/** 누른 채 끄는 손잡이마다 그 끌기를 취소로 끝내는 함수(485차 — 숨으면 setTabHidden이 모두 부른다) */
+const drags = new Map<EventTarget, () => void>();
+
+/**
+ * 손잡이(팔레트 크기·디자인센터·블록 팔레트 머리·글 편집기 폭)를 누른 채 끈다(485차 — SKP 379차 꼴, 394차 그리기 화면 「숨으면 놓기」의 둘째 장부):
+ * 누를 때 그 손잡이에 움직임·떼기·취소 듣개를 달고(누른 포인터 것만 받음) 떼기·취소에서 모두 뗀 뒤 end(뗐는가)를 부른다. 누른 채 탭이 숨으면 떼기·취소가
+ * 오지 않아 전에는 듣개가 남아, 돌아와 단추 없이 손잡이 위를 지나기만 해도 디자인센터·블록 팔레트 창이 커서를 따라다니고(두 창은 취소도 보지 않았다)
+ * 글 편집기 폭이 바뀌었으며, 팔레트 손잡이는 한 번 누르면 옛 떼기도 함께 돌아 크기가 두 칸 뛰었다. 이제 숨으면 취소로 끝내고, 같은 손잡이를 다시 누르면
+ * 남은 끌기를 먼저 취소로 끝낸다
+ */
+export function holdDrag(el: HTMLElement, down: PointerEvent, move: (e: PointerEvent) => void, end?: (up: boolean) => void): void {
+  drags.get(el)?.();
+  const id = down.pointerId;
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerId === id) move(e);
+  };
+  const onEnd = (e: PointerEvent) => {
+    if (e.pointerId === id) stop(e.type === 'pointerup');
+  };
+  const stop = (up: boolean) => {
+    drags.delete(el);
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', onEnd);
+    el.removeEventListener('pointercancel', onEnd);
+    end?.(up);
+  };
+  drags.set(el, () => stop(false));
+  el.setPointerCapture?.(id);
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerup', onEnd);
+  el.addEventListener('pointercancel', onEnd);
 }
 
 /** 초점 사건 듣개를 한 번만 단다(알림을 처음 띄울 때) */
