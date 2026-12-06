@@ -4,7 +4,7 @@
  * 고치기 전 넷 — 도면 비교 정보 「마지막 수정」(compare.ts)·DWGPROPS 통계 「작성」「수정」(dwgprops.ts julianText)·TIME 「작성」「마지막 업데이트」
  * (propcmds.ts julian)·TIME 「현재 시간」 — 은 ko-KR 고정이라 다섯 언어 화면 모두 「2026. 11. 28. 오후 3:00:00」 꼴이었다(다른 언어 화면에 한국어 「오후」 — WCAG 3.1.2).
  * 브라우저 지역(인자 없는 지역 꼴)도 쓰지 않는다 — 344차 판단대로 화면 글은 브라우저 설정이 아니라 화면 언어를 따른다.
- * 총 편집 시간 「N일 hh:mm:ss」 틀의 en·de 값은 「Day N」(날째 — 기간이 아니다)이 아니라 같은 사전 「{0}일」 값 꼴 「N days」·「N Tage」(AutoCAD TIME 꼴).
+ * 총 편집 시간 「N일 hh:mm:ss」 틀의 en·de 값은 「Day N」(날째 — 기간이 아니다)이 아니라 같은 사전 「{0}일」 값 꼴 「N days」·「N Tage」(AutoCAD TIME 꼴 — 473차부터 수 무관 꼴 「N day(s)」·「N Tag(e)」).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +28,8 @@ const AT = new Date((JD - 2440587.5) * 86400000);
 const UTC = { timeZone: 'UTC' } as const;
 /** 총 편집 시간 1.5일 → 「1일 12:00:00」 */
 const EDIT = 1.5;
-const DURATION: Record<string, string> = { ko: '1일 12:00:00', en: '1 days 12:00:00', de: '1 Tage 12:00:00', ja: '1日12:00:00', 'zh-CN': '1 天 12:00:00' };
+/** 473차: 영어·독일어 일 수는 수 무관 꼴 day(s)·Tag(e)(1일에 「1 days」 — tests/plural473.test.ts) */
+const DURATION: Record<string, string> = { ko: '1일 12:00:00', en: '1 day(s) 12:00:00', de: '1 Tag(e) 12:00:00', ja: '1日12:00:00', 'zh-CN': '1 天 12:00:00' };
 const tr = (l: string) => (x: string) => guardedTranslate(x, l) ?? translate(x, l);
 
 // jsdom 환경에서는 import.meta.url이 file: 주소가 아니다 — 저장소 뿌리(vitest가 도는 곳)에서 찾는다

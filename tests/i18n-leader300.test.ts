@@ -183,8 +183,9 @@ describe('지시선·표·공차·필드 주석 묶음의 번역과 299차가 �
       if (HANGUL.test(cur)) left.push(`${l}: ${cur}`);
     }
     expect(left).toEqual([]);
-    expect(tr('en')('위에 행 삽입: 표 4행 3열')).toBe('Insert row above: table of 4 rows × 3 columns');
-    expect(tr('de')('셀 정렬: 표 3행 3열')).toBe('Zellausrichtung: Tabelle mit 3 Zeilen × 3 Spalten');
+    // 473차: 영어·독일어 행·열 수는 수 무관 꼴 row(s)·column(s)·Zeile(n)·Spalte(n)(표 1행에 「1 rows」 — tests/plural473.test.ts)
+    expect(tr('en')('위에 행 삽입: 표 4행 3열')).toBe('Insert row above: table of 4 row(s) × 3 column(s)');
+    expect(tr('de')('셀 정렬: 표 3행 3열')).toBe('Zellausrichtung: Tabelle mit 3 Zeile(n) × 3 Spalte(n)');
     expect(tr('ja')('셀 문자 색상: 표 2행 2열')).toBe('セルの文字の色：表2行2列');
     expect(tr('zh-CN')('내용: 여러 줄 문자, 문자 높이 2.5, 화살촉 크기 3, 연결선 8, 축척 1')).toBe('内容：多行文本，文本高度2.5，箭头大小3，基线8，比例1');
     expect(tr('ja')('내용: 블록, 문자 높이 2.5, 화살촉 크기 3, 연결선 없음, 축척 1')).toBe('内容: ブロック、文字高さ 2.5、矢印サイズ 3、接続線 なし、尺度 1');

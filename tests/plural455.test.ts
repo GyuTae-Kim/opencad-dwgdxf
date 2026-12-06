@@ -32,16 +32,17 @@ const DE_FIXED = [
 
 /** 나) 다음 차수로 둔 갈래: [영어 명사, 독일어 명사, 영어 자리 수, 독일어 자리 수] — 455차 사전에서 센 값(고치면 줄인다) */
 const LATER: Readonly<Record<string, readonly [string, string, number, number]>> = {
-  '도형(읽기·쓰기 경고 — units318이 낱말을 고정)': ['entities', 'grafische Objekte', 5, 5],
+  // 473차: 남은 갈래 모두(도형 5/5·쪽 1/1·줄 60/60·시간 4/3·바이트 1/1·스타일 24/20)를 수 무관 꼴로 — 모두 0(tests/plural473.test.ts — 455차 줄기 끝)
+  '도형(읽기·쓰기 경고 — units318이 낱말을 고정)': ['entities', 'grafische Objekte', 0, 0],
   // 472차: 블록 참조·속성 갈래 영어 23·독일어 23을 reference(s)·attribute(s)·tag(s)·Referenz(en)·Attribut(e)·Tag(s)로 — 0(tests/plural472.test.ts)
   '블록 참조·속성': ['references|attributes|tags', 'Referenzen|Attribute|Tags', 0, 0],
   // 468차: 배치 갈래 영어 13·독일어 4를 viewport(s)·layout(s)·Layout(s)로 — 0(tests/plural468.test.ts)
   '배치(독일어 Ansichtsfenster는 단·복수 같음)': ['viewports|layouts', 'Layouts', 0, 0],
-  '쪽': ['pages', 'Seiten', 1, 1],
-  '줄(표 행·열·선)': ['rows|columns|lines', 'Zeilen|Spalten|Linien', 60, 60],
-  '시간(ms는 단위라 셈 밖)': ['minutes|seconds|days|times', 'Minuten|Sekunden|Tage', 4, 3],
-  '바이트(KB는 단위라 셈 밖)': ['bytes', 'Bytes', 1, 1],
-  '스타일·선종류': ['styles|linetypes', 'Textstile|Bemaßungsstile|Tabellenstile|Linientypen|Stile', 24, 20],
+  '쪽': ['pages', 'Seiten', 0, 0],
+  '줄(표 행·열·선)': ['rows|columns|lines', 'Zeilen|Spalten|Linien', 0, 0],
+  '시간(ms는 단위라 셈 밖)': ['minutes|seconds|days|times', 'Minuten|Sekunden|Tage', 0, 0],
+  '바이트(KB는 단위라 셈 밖)': ['bytes', 'Bytes', 0, 0],
+  '스타일·선종류': ['styles|linetypes', 'Textstile|Bemaßungsstile|Tabellenstile|Linientypen|Stile', 0, 0],
 };
 const count = (l: 'en' | 'de', nouns: string): number => {
   const word = l === 'en' ? '[a-z-]+' : '[a-zäöü][a-zäöüß-]*';
