@@ -613,7 +613,8 @@ export function registerMLineCommands(app: App): void {
           if (!s) return void (info.textContent = '');
           preview.append(stylePreview(s.style));
           const els = s.style.elements.map((e) => `  ${String(+e.offset.toFixed(4)).padStart(8)}  ${colorText(e.color).padEnd(8)} ${ft(e.linetype)}`).join('\n');
-          info.textContent = `설명: ${s.style.description ? ft(s.style.description) : '(없음)'}\n요소 ${s.style.elements.length}개(간격띄우기·색상·선종류):\n${els}\n채우기: ${s.style.flags & ML_FILL ? colorText(s.style.fillColor) : '없음'}  조인 표시: ${s.style.flags & ML_JOINTS ? '예' : '아니요'}`;
+          // 값 낱말은 화면 언어로 끼운다(480차 — 틀이 잡은 「(없음)」·「없음」·예/아니요는 번역층이 옮기지 않는다)
+          info.textContent = `설명: ${s.style.description ? ft(s.style.description) : uiText('(없음)')}\n요소 ${s.style.elements.length}개(간격띄우기·색상·선종류):\n${els}\n채우기: ${s.style.flags & ML_FILL ? colorText(s.style.fillColor) : uiText('없음')}  조인 표시: ${uiText(s.style.flags & ML_JOINTS ? '예' : '아니요')}`;
         };
         list.addEventListener('change', show);
         const body = h('div', {}, curLine, h('div', { style: 'display:grid;grid-template-columns:200px 1fr;gap:12px' }, list, h('div', {}, info, preview)));

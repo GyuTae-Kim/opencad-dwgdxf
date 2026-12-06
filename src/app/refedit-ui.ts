@@ -190,7 +190,8 @@ export function refEditDialog(levels: readonly LevelView[], settings: RefEditSet
         b.setAttribute('aria-selected', String(k === i));
       });
       const l = levels[i]!;
-      path.textContent = l.kind === 'xref' ? `경로: ${l.path ? ft(l.path) : '(없음)'}` : '';
+      // 「(없음)」은 화면 언어로 끼운다(480차 — 틀 「경로: {0}」이 잡은 값은 번역층이 옮기지 않는다)
+      path.textContent = l.kind === 'xref' ? `경로: ${l.path ? ft(l.path) : uiText('(없음)')}` : '';
       msg.textContent = l.problem ?? '';
       requestAnimationFrame(() => drawPreview(cv, l.problem ? null : l.preview()));
     };
