@@ -29,8 +29,17 @@ import { currentLayer, renameLayer, setCurrentLayer, validLayerName } from './la
 import { runLayerStateOptions } from './layerstate-cmd';
 import { askText, padWide } from './util2-ui';
 import { ft, unmark } from './filetext';
+import { uiText } from './i18n-text';
 
 const OPTION_KEYWORDS: Keyword[] = DASH_LAYER_OPTIONS.map((o) => ({ key: o.key, label: o.label }));
+/**
+ * -LAYER 옵션 이름 낱말(켜기·끄기·동결·잠금·플롯)을 화면 언어로 — 옵션 번역에서 고를 글자를 뗀 것(479차, 118차 defaultWord 꼴: 물음의 옵션 단추와 같은 낱말,
+ * 켜기(ON) → ON·Ein). ? 표 줄은 칸을 빈칸으로 이어 번역층이 틀로도 조각으로도 옮기지 못한다. 한국어 화면은 그대로
+ */
+const optionWord = (w: string): string => {
+  const k = OPTION_KEYWORDS.find((o) => o.label === w)?.key;
+  return k ? uiText(`${w}(${k})`).replace(/\s*[(（][A-Za-z0-9]{1,8}[)）]$/, '') : uiText(w);
+};
 
 /** 글 입력(공백은 Enter — 스크립트와 같다). Enter면 null. 점으로 해석된 입력은 `x,y` 글로 돌린다 */
 async function askWord(ctx: CommandContext, prompt: string): Promise<string | null> {
@@ -119,10 +128,22 @@ export function registerDashLayerCommand(app: App): void {
             const list = matchNameList(layerNames(), t || '*').names.map((n) => doc.layers.get(tableKey(n))!);
             const rows = list
               .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-              .map((l) => [`"${ft(l.name)}"`, layerStateText(l), layerColorText(l.color), ft(l.linetype || 'Continuous'), lineweightText(l.lineweight), String(percentFromOpacity(l.transparency ?? 255)), l.plot ? '플롯' : '플롯 안 함', l.description ? ft(l.description) : '']);
+              // 479차: 칸 낱말은 화면 언어로 넣는다(빈칸으로 이은 줄은 번역층이 옮기지 못해 영어·독일어에 머리·상태·색 이름·기본값·플롯이 한국어로 남았다)
+              .map((l) => [
+                `"${ft(l.name)}"`,
+                layerStateText(l).split(' ').map(optionWord).join(' '),
+                layerColorText(l.color, uiText),
+                ft(l.linetype || 'Continuous'),
+                uiText(lineweightText(l.lineweight)),
+                String(percentFromOpacity(l.transparency ?? 255)),
+                l.plot ? optionWord('플롯') : uiText('플롯 안 함'),
+                l.description ? ft(l.description) : '',
+              ]);
             const head = ['도면층 이름', '상태', '색상', '선종류', '선가중치', '투명도', '플롯', '설명'];
-            const widths = head.map((h, i) => Math.min(32, Math.max(h.length * 2, ...rows.map((x) => unmark(x[i]!).length + 2))));
-            ctx.print(head.map((h, i) => padWide(h, widths[i]!)).join(' '));
+            const shownHead = head.map(uiText);
+            // 칸 너비: 한국어 머리는 글자 수 × 2(전과 같음), 옮긴 머리는 그 길이 + 2(한국어 화면에서는 늘 앞의 것 이하 — 글자 하나 안 바뀜)
+            const widths = head.map((h, i) => Math.min(32, Math.max(h.length * 2, shownHead[i]!.length + 2, ...rows.map((x) => unmark(x[i]!).length + 2))));
+            ctx.print(shownHead.map((h, i) => padWide(h, widths[i]!)).join(' '));
             for (const x of rows) ctx.print(x.map((v, i) => padWide(v, widths[i]!)).join(' '));
             ctx.print(`현재 도면층: "${ft(cur())}"`);
             break;
@@ -251,7 +272,8 @@ export function registerDashLayerCommand(app: App): void {
               off = c.off;
             }
             if (!color) break;
-            const ls = await askLayers(`색상 ${layerColorText(color)}에 대한 도면층의 이름 리스트 입력`, { current: true });
+            // 색 이름은 화면 언어로 끼운다(479차 — 틀 「색상 {0}에 대한 …」이 잡은 값은 번역층이 옮기지 않는다)
+            const ls = await askLayers(`색상 ${layerColorText(color, uiText)}에 대한 도면층의 이름 리스트 입력`, { current: true });
             // 색을 주면 도면층을 켜고, 앞에 −면 끈다(203차, Autodesk -LAYER 도움말 「색상」). 전에는 − 없는 색이 꺼진 도면층을 켜지 않았다
             commitLayers('-LAYER', ls.map((l) => [l, { color, off }]));
             break;
@@ -290,7 +312,7 @@ export function registerDashLayerCommand(app: App): void {
             }
             if (lw === null) break;
             const v = lw;
-            const ls = await askLayers(`선가중치 ${lineweightText(v)}에 대한 도면층의 이름 리스트 입력`, { current: true });
+            const ls = await askLayers(`선가중치 ${uiText(lineweightText(v))}에 대한 도면층의 이름 리스트 입력`, { current: true });
             commitLayers('-LAYER', ls.map((l) => [l, { lineweight: v }]));
             break;
           }

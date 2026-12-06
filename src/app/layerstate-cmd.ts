@@ -265,7 +265,8 @@ async function editState(app: App, ctx: CommandContext, name: string): Promise<v
           else color = c.color;
         }
         if (!color) break;
-        const ls = await inState(`색상 ${layerColorText(color)}에 대한`);
+        // 색 이름·기본값은 화면 언어로 끼운다(479차 — 틀 「색상 {0}에 대한 …」이 잡은 값은 번역층이 옮기지 않는다)
+        const ls = await inState(`색상 ${layerColorText(color, uiText)}에 대한`);
         for (const l of ls) l.color = { ...color };
         dirty ||= ls.length > 0;
         break;
@@ -291,7 +292,7 @@ async function editState(app: App, ctx: CommandContext, name: string): Promise<v
           if (t !== null) ctx.print('0.0mm에서 2.11mm 사이의 선가중치를 입력하십시오.', 'err');
           break;
         }
-        const ls = await inState(`선가중치 ${lineweightText(lw)}에 대한`);
+        const ls = await inState(`선가중치 ${uiText(lineweightText(lw))}에 대한`);
         for (const l of ls) l.lineweight = lw;
         dirty ||= ls.length > 0;
         break;

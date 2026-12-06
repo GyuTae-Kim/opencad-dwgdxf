@@ -88,9 +88,10 @@ describe('도면층 묶음의 번역(290차)', () => {
     for (const s of [
       "const tail = opt.select ? ' 또는 <객체 선택>' : opt.current ? ` <${ft(cur())}>` : '';",
       'askWord(ctx, `${prompt}${tail}:`)',
-      'askLayers(`색상 ${layerColorText(color)}에 대한 도면층의 이름 리스트 입력`, { current: true })',
+      // 479차: 색 이름·기본값은 화면 언어로 끼운다(틀이 잡은 값은 번역층이 옮기지 않음 — askvalue479)
+      'askLayers(`색상 ${layerColorText(color, uiText)}에 대한 도면층의 이름 리스트 입력`, { current: true })',
       'askLayers(`선종류 "${ft(lt)}"에 대한 도면층의 이름 리스트 입력`, { current: true })',
-      'askLayers(`선가중치 ${lineweightText(v)}에 대한 도면층의 이름 리스트 입력`, { current: true })',
+      'askLayers(`선가중치 ${uiText(lineweightText(v))}에 대한 도면층의 이름 리스트 입력`, { current: true })',
       'askLayers(`투명도 ${pct}%에 대한 도면층의 이름 리스트 입력`, { current: true })',
     ])
       expect(layCmd).toContain(s);

@@ -125,11 +125,14 @@ const NAME_TO_ACI: Record<string, number> = Object.assign(Object.create(null), {
   WHITE: 7, 흰색: 7,
 });
 
-/** 색 이름 보기: `1 (빨간색)`, `30`, `255,128,0` */
-export function layerColorText(c: CadColor): string {
+/**
+ * 색 이름 보기: `1 (빨간색)`, `30`, `255,128,0`. name은 색 이름 낱말을 옮기는 매퍼(479차 — 앱이 화면 언어 uiText를 넘긴다: 물음 틀
+ * 「색상 {0}에 대한 …」이 잡은 값은 번역층이 옮기지 않아 영어·독일어에 「1 (빨간색)」이 남았다. maskText(mask, tr) 꼴). 기본은 그대로
+ */
+export function layerColorText(c: CadColor, name: (s: string) => string = (s) => s): string {
   if (c.rgb !== undefined) return `${(c.rgb >> 16) & 255},${(c.rgb >> 8) & 255},${c.rgb & 255}`;
   const n = Math.abs(c.aci);
-  return ACI_NAMES[n] ? `${n} (${ACI_NAMES[n]})` : String(n);
+  return ACI_NAMES[n] ? `${n} (${name(ACI_NAMES[n])})` : String(n);
 }
 
 /** 도면층 색 입력: 1–255 번호(음수는 그 색으로 하고 도면층을 끈다), 색 이름. 모르면 null */
