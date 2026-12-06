@@ -229,10 +229,13 @@ export function startEditor(root: HTMLElement): EditorActions {
       aliases: name === 'BMPOUT' ? ['BMP'] : name === 'JPGOUT' ? ['JPEG'] : [],
       title: `${label}로 내보내기`,
       async run(ctx) {
+        const st = app.active!;
         const b = await exportRaster(app, kind);
+        // 그림을 만드는 사이 탭 바꿈·도면 닫기·다른 도면 열기·Esc로 그만두었으면 알림·내려받기 없이 버린다(471차 — 떠난 도면의 그림을 지금 도면 이름으로 내려받았다)
+        if (ctx.signal?.aborted || app.active !== st) return;
         // 캔버스가 그림을 내주지 않으면(toBlob null — 캔버스가 휴대폰 한도보다 큼, 2D 문맥 없음) 알리고 끝낸다(370차 — 전에는 글 없이 끝남)
         if (!b) return ctx.print('그림을 만들지 못했습니다', 'err');
-        download(b, `${baseName(app.active!.name)}.${kind}`);
+        download(b, `${baseName(st.name)}.${kind}`);
         ctx.print(`지금 화면을 ${label}로 저장했습니다.`);
       },
     });
@@ -242,10 +245,13 @@ export function startEditor(root: HTMLElement): EditorActions {
     aliases: ['EXPORTSVG'],
     title: 'SVG로 내보내기',
     async run(ctx) {
+      const st = app.active!;
       const b = await exportSvg(app);
+      // 배치 쪽을 만드는 사이 그만두었거나 도면이 바뀌었으면 버린다(471차 — PNGOUT과 같은 꼴)
+      if (ctx.signal?.aborted || app.active !== st) return;
       if (!b) return;
-      download(b, `${baseName(app.active!.name)}.svg`);
-      ctx.print(!app.active!.onLayout ? '지금 화면 범위를 SVG로 저장했습니다.' : '배치 용지를 SVG로 저장했습니다(단위 mm).');
+      download(b, `${baseName(st.name)}.svg`);
+      ctx.print(!st.onLayout ? '지금 화면 범위를 SVG로 저장했습니다.' : '배치 용지를 SVG로 저장했습니다(단위 mm).');
     },
   });
   app.register({

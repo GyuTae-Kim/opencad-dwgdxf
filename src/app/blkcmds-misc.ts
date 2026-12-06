@@ -388,6 +388,8 @@ function registerPasteSpec(app: App): void {
       const clip = clipboardContent();
       const own = clip?.entities.length ?? 0;
       const sys = await readSystemClipboard();
+      // 클립보드를 읽는 사이(브라우저 붙여넣기 허락 등) 탭 바꿈·Esc로 그만두었으면 상자를 띄우지 않는다(471차)
+      if (ctx.signal?.aborted) return;
       const opts: { value: string; label: string }[] = [];
       if (own) {
         opts.push({ value: 'objects', label: `AutoCAD 도면 요소(원래 객체, ${own}개)` });
@@ -427,6 +429,8 @@ function registerPasteSpec(app: App): void {
       };
       if (kind === 'picture' && clip) {
         const png = await objectsToPng(app, clip.doc, clip.entities);
+        // 그림을 만드는 사이(toBlob) 그만두었으면 그림 파일을 잇지 않는다(471차)
+        if (ctx.signal?.aborted) return;
         if (!png) {
           ctx.print('복사한 객체를 그림으로 만들 수 없습니다.', 'err');
           return;

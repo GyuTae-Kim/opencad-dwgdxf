@@ -152,13 +152,15 @@ const PRIMS = /terminate\(|AbortController|signal\.aborted|\.abort\(/;
  * 명령 취소 신호를 보는 자리(파일마다) — 366차 비교 둘·449차 PDF 셋·457차 PLOT 넷·ETRANSMIT·COMPARE 파일 읽기·IMPORT
  * + 469차(tests/app/cancel469): PUBLISH 둘·미리보기 하나(plot)·-PLOT 둘·PSETUPIN 읽기(dashcmds-plot)·-WBLOCK·WBLOCK·스냅샷(compare)·
  *   XCOMPARE start 맨 앞·LAYOUT T·SA(layoutcmds-file)·-LAYERSTATE 불러오기
+ * + 471차(tests/app/lateexport471): PNGOUT·JPGOUT·BMPOUT 하나·SVGOUT 하나(editor)·WMFOUT 쪽 뒤(filecmds-export)·PASTESPEC 클립보드·그림 뒤(blkcmds-misc)
  */
 const SIGNAL_TABLE: Record<string, number> = {
+  'src/app/blkcmds-misc.ts': 2,
   'src/app/blkcmds-xref.ts': 1,
   'src/app/compare.ts': 4,
   'src/app/dashcmds-plot.ts': 3,
   'src/app/editcmds2-image.ts': 1,
-  'src/app/filecmds-export.ts': 1,
+  'src/app/filecmds-export.ts': 2,
   'src/app/layerstate-cmd.ts': 1,
   'src/app/layoutcmds-file.ts': 2,
   'src/app/pdfimport.ts': 1,
@@ -167,6 +169,7 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/util2-blocks.ts': 1,
   'src/app/wblockcmd.ts': 1,
   'src/app/xcompare.ts': 2,
+  'src/editor.ts': 2,
 };
 
 describe('457차 가) 멈추는 길 표(정적)', () => {

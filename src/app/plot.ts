@@ -466,8 +466,8 @@ function formOfSettings(s: PlotSettings, base: PageForm): PageForm {
 /** 아직 걷지 않은 앞 PLOT 인쇄 영역을 걷는다(388차 — afterprint를 주지 않는 브라우저의 60초 대체 길 사이 다시 인쇄하면 영역·스타일이 둘 붙어 두 PLOT 쪽이 함께 찍혔다) */
 let clearPrint: (() => void) | null = null;
 
-/** 브라우저 인쇄: 쪽을 SVG 그림으로 인쇄 전용 영역에 놓고 window.print() */
-async function printPages(pages: Page[], paperMm: { w: number; h: number }): Promise<void> {
+/** 브라우저 인쇄: 쪽을 SVG 그림으로 인쇄 전용 영역에 놓고 window.print(). 그림을 읽는 사이 그만두었으면(signal) 인쇄 창을 열지 않고 false */
+async function printPages(pages: Page[], paperMm: { w: number; h: number }, signal?: AbortSignal): Promise<boolean> {
   const urls: string[] = [];
   try {
     for (const pg of pages) urls.push(URL.createObjectURL(exportPageSvg(pg, 'mm')));
@@ -504,10 +504,16 @@ async function printPages(pages: Page[], paperMm: { w: number; h: number }): Pro
           }),
     ),
   );
+  // 쪽 그림을 읽는 사이 Esc·탭 바꿈으로 그만두었으면 인쇄 창을 열지 않고 영역을 걷는다(471차 — 「*취소*」 뒤에도 인쇄 창이 떴다)
+  if (signal?.aborted) {
+    done();
+    return false;
+  }
   window.addEventListener('afterprint', done, { once: true });
   window.print();
   // afterprint를 주지 않는 브라우저(걷으면 done이 이 시계·듣개도 지운다 — 388차). 인쇄 창이 print() 안에서 닫혀 이미 걷혔으면 걸지 않는다
   if (box.isConnected) timer = window.setTimeout(done, 60_000);
+  return true;
 }
 
 async function runPlot(app: App, ctx: CommandContext): Promise<void> {
@@ -602,7 +608,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
       return;
     }
     const first = pages[0]!;
-    await printPages(pages, { w: first.width, h: first.height });
+    if (!(await printPages(pages, { w: first.width, h: first.height }, ctx.signal))) return;
     ctx.print(`브라우저 인쇄 창에 ${pages.length}쪽을 보냈습니다.`);
     return;
   }
