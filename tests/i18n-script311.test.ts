@@ -38,10 +38,11 @@ const SG: Record<'en' | 'de', readonly string[]> = {
   en: ['block', 'layer', 'linetype', 'text style', 'dimension style', 'multileader style', 'table style', 'layout'],
   de: ['Block', 'Layer', 'Linientyp', 'Textstil', 'Bemaßungsstil', 'Multileader-Stil', 'Tabellenstil', 'Layout'],
 };
-/** 455차: 수가 붙는 자리(「{0} — {1} …」·「Added {0} …」·「도면층 {0}개, …」)의 꼴 — 블록·도면층은 수와 상관없는 꼴(1개에서도 맞음), 나머지 종류는 다음 차수 */
+/** 455차: 수가 붙는 자리(「{0} — {1} …」·「Added {0} …」·「도면층 {0}개, …」)의 꼴 — 블록·도면층은 수와 상관없는 꼴(1개에서도 맞음), 나머지 종류는 다음 차수
+ *  468차: 배치도 수와 상관없는 꼴(layout(s)·Layout(s) — plural468) */
 const CNT: Record<'en' | 'de', readonly string[]> = {
-  en: ['block(s)', 'layer(s)', ...PL.en.slice(2)],
-  de: ['Block/Blöcke', ...PL.de.slice(1)],
+  en: ['block(s)', 'layer(s)', ...PL.en.slice(2, 7), 'layout(s)'],
+  de: ['Block/Blöcke', ...PL.de.slice(1, 7), 'Layout(s)'],
 };
 
 describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310차가 남긴 RESETBLOCK 결과 줄(311차)', () => {
