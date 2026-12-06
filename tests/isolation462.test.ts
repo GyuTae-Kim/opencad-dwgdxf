@@ -5,8 +5,10 @@
  *      — 없으면 허용 목록(까닭과 함께)에만. 허용 목록에 있는데 이제 되돌리면 목록에서 뺀다
  *  나) 시험·도우미 안에서 건 vi.stubGlobal을 시험마다(afterEach) 되돌리지 않고 같은 시험 안에서도 되돌리지 않는 파일은 표와 같다
  *      (파일 끝 afterAll까지 남아 뒤 시험이 앞 시험의 가짜에 기댈 수 있는 꼴)
- *  다) 공용 준비(tests/setup.ts)는 전역을 되돌리지 않고(파일마다 되돌린다 — 가)), 시험 차례 정하기(WeightedSequencer)는 shard()만 덮는다
- *      — 파일 안 시험 차례 섞기(--sequence.shuffle.tests)는 러너 몫이라 무게표 나눔과 맞물리지 않는다(462차 seed 462로 셋 섞어 돌림 — 결과 바뀜 0)
+ *  다) 공용 준비(tests/setup.ts)는 전역을 되돌리지 않고(파일마다 되돌린다 — 가)), 시험 차례 정하기(WeightedSequencer)는 shard()를 덮고 sort()는 조각을 쓰는 실행에서만 바꾼다
+ *      — 파일 안 시험 차례 섞기(--sequence.shuffle.tests)는 러너 몫이라 무게표 나눔과 맞물리지 않는다(462차 seed 462로 셋 섞어 돌림 — 결과 바뀜 0).
+ *      481차: 조각 안 파일 차례를 무게 큰 것부터로(SKP 372차 꼴 — tests/order481). 이 순서기를 쓰면 vitest 설정 풀이(sequencer ??=)가 --sequence.shuffle.files의
+ *      RandomSequencer를 고르지 않아 파일 차례 섞기와의 맞물림은 덮기 전과 같고, 조각 없는 실행(로컬·npm test)은 부모 sort 그대로여야 한다
  * 판정은 주석 줄·따옴표 글·템플릿 글 조각을 뺀 코드 줄로(clock450 꼴) — 다른 가드의 표 글과 이 파일의 글은 셈 밖.
  * 공용 설정(unstubGlobals·restoreMocks·sequence.shuffle) 켜기는 득실 표만(사용자 결정 거리 — 462차 절).
  */
@@ -128,14 +130,15 @@ describe('462차 (B) 시험 격리·차례 의존', () => {
     expect(got.sort(), `시험 안 stubGlobal이 파일 끝까지 남는 파일 ${got.join(', ')}(표 ${want.join(', ')}) — afterEach에서 되돌리거나 판정을 표에`).toEqual(want);
   });
 
-  it('다) 공용 준비는 전역을 되돌리지 않고, 시험 차례 정하기는 shard()만 덮는다(파일 안 차례 섞기는 러너 몫)', () => {
+  it('다) 공용 준비는 전역을 되돌리지 않고, 시험 차례 정하기는 shard()를 덮고 sort()는 조각 실행에서만 바꾼다(파일 안 차례 섞기는 러너 몫)', () => {
     const fails: string[] = [];
     const setup = readFileSync(join(ROOT, 'tests/setup.ts'), 'utf8').split('\n').map(code).join('\n');
     const undos = Object.values(KINDS).map(([, undo]) => undo);
     if (undos.some((re) => re.test(setup))) fails.push('tests/setup.ts가 전역을 되돌림 — 가)의 허용 목록·나)의 표가 낡는다(공용 되돌림이면 파일마다의 판정을 다시 본다)');
     const seq = readFileSync(join(ROOT, 'tests/weighted-sequencer.ts'), 'utf8');
     if (!/override async shard\(/.test(seq)) fails.push('WeightedSequencer가 shard()를 덮지 않음');
-    if (/override (?:async )?sort\(/.test(seq)) fails.push('WeightedSequencer가 sort()를 덮음 — 파일 차례 섞기(--sequence.shuffle.files)와 맞물리는지 다시 본다');
+    if (/override (?:async )?sort\(/.test(seq) && !/if \(!this\.ctx\.config\.shard\) return super\.sort\(files\);/.test(seq))
+      fails.push('WeightedSequencer가 조각 없는 실행에서도 sort()를 바꿈 — 로컬·npm test 차례(결과 캐시로 실패한 것·느린 것부터)는 부모 sort 그대로(481차)');
     expect(fails, report(fails)).toEqual([]);
   });
 });
