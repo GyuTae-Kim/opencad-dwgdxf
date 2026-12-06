@@ -1180,6 +1180,7 @@
   "· 이동 {0}{1}": "· Verschieben Sie {0}{1}",
   "· 작업 세트 {0}개": "· {0} Arbeitssätze",
   "· 저장하지 않은 변경 있음": "· Es sind nicht gespeicherte Änderungen vorhanden.",
+  "{0} · 저장하지 않은 변경 있음": "{0} · Es sind nicht gespeicherte Änderungen vorhanden.",
   "· 채우기 {0}": "· Füllen Sie {0}",
   "— \"{0}\"에 저장된 경로 \"{1}\"": "– Pfad „{1}“, gespeichert in „{0}“",
   "— 1인치 = 1 단위": "— 1 Zoll = 1 Einheit",

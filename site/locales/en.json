@@ -1180,6 +1180,7 @@
   "· 이동 {0}{1}": "· Move {0}{1}",
   "· 작업 세트 {0}개": "· {0} working sets",
   "· 저장하지 않은 변경 있음": "· There are unsaved changes.",
+  "{0} · 저장하지 않은 변경 있음": "{0} · There are unsaved changes.",
   "· 채우기 {0}": "· Fill {0}",
   "— \"{0}\"에 저장된 경로 \"{1}\"": "— Path \"{1}\" stored in \"{0}\"",
   "— 1인치 = 1 단위": "— 1 inch = 1 unit",
