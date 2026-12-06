@@ -210,7 +210,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     expect(show('ja')(`문자 스타일 2개가 추가되었습니다(${names}).`)).toBe('文字スタイル 2 個が追加されました（A, B）。');
     expect(show('zh-CN')(`배치 ${ft('A')}을(를) 가져올 수 없습니다.`)).toBe('无法导入布局 A。');
     expect(show('en')(`${ft('Layout1')}\n용지 210×297 mm · 객체 3개`)).toBe('Layout1\nPaper 210×297 mm · 3 object(s)');
-    expect(show('de')(`${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`)).toBe('BLK 3 Objekt(e), 1 Attribute · Basispunkt 0.00, 0.00');
+    // 472차: 속성 하나 블록 — 「1 Attribute」(복수)가 아니라 수 무관 꼴 Attribut(e)(tests/plural472.test.ts)
+    expect(show('de')(`${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`)).toBe('BLK 3 Objekt(e), 1 Attribut(e) · Basispunkt 0.00, 0.00');
     expect(show('zh-CN')(`${ft('Standard')}\n${ft('Arial')} · 높이 2.5`)).toBe('Standard Arial · 高度 2.5');
     // 새 열쇠 = 같은 사전 낱말(일본어·중국어 종류 = 그 사전의 종류 이름표, 영어·독일어 = 복수 꼴) + 고친 틀·「열린 도면이 없습니다」 꼴
     KINDS.forEach((k, i) => {
