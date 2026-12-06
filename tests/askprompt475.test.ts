@@ -8,9 +8,14 @@
  * - 정적 가드(474차 배열 askNumber 가드를 넓힘): src/app 전체의 ctx.getPoint·getEntity 글 물음 가운데 늘 비지 않는 키워드를 받는 것,
  *   그리고 키워드를 늘 더하는 도우미(자동으로 찾음)를 부르는 글 물음은 「[」를 품는다(새 어김 0).
  * - 진짜 앱(영어·독일어): STRETCH·PEDIT·UNDO 뒤(B)를 친 대답으로 돌려 물음 줄·기록 줄·휴대폰 카드에 한글 0.
+ * - 477차: 475차 가드가 보지 않던 꼴 셋으로 넓힘 — ① 물음 글과 키워드가 조건 글로 함께 갈리는 자리(「pts.length < 2 ? '…:' : '… [U]:'」 ↔
+ *   「pts.length >= 2 ? [U] : []」 — 같은 조건이면 같은 쪽끼리, 뒤집은 조건이면 엇갈려 짝짓고, 서로 다른 조건이면 모든 짝), ② 소문자 지역 변수 키워드
+ *   (「keywords: kws」 — 부르는 자리 앞의 가장 가까운 const·let 값으로 풂, 조건 값은 두 쪽 모두 비지 않을 때만), ③ 「../」 경로로 가져온 도우미
+ *   (가져오기 경로를 부르는 파일 자리에서 풀어 정의 파일과 견줌 — 전에는 같은 폴더 「./파일」만). 새 어김 0.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { posix } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommandLine } from '../src/app/commandline';
 import { installFileGuard } from '../src/app/fileguard';
@@ -128,11 +133,13 @@ const prop = (obj: string | undefined, name: string): string | undefined => {
   }
   return undefined;
 };
-/** 글 s 안 「const 이름 = …」의 값 글(맨 위 「;」·줄 끝까지) */
-const constIn = (s: string, name: string): string | undefined => {
-  const m = new RegExp(`\\b(?:const|let)\\s+${name}\\b(?:\\s*:[^=;\\n]+)?\\s*=\\s*`).exec(s);
+/** 글 s 안 「const 이름 = …」의 값 글(맨 위 「;」·줄 끝까지). before가 있으면 그 자리 앞의 가장 가까운 선언(477차 — 부르는 자리의 지역 변수) */
+const constIn = (s: string, name: string, before?: number): string | undefined => {
+  const all = [...s.matchAll(new RegExp(`\\b(?:const|let)\\s+${name}\\b(?:\\s*:[^=;\\n]+)?\\s*=\\s*`, 'g'))];
+  const m = before === undefined ? all[0] : all.filter((x) => x.index! < before).at(-1);
   if (!m) return undefined;
-  let i = m.index + m[0].length;
+  const from = m.index! + m[0].length;
+  let i = from;
   for (let d = 0; i < s.length; i++) {
     const c = s[i]!;
     if (c === "'" || c === '"') i = skipString(s, i);
@@ -143,18 +150,138 @@ const constIn = (s: string, name: string): string | undefined => {
       d--;
     } else if ((c === ';' || c === '\n') && d === 0) break;
   }
-  return s.slice(m.index + m[0].length, i);
+  return s.slice(from, i);
+};
+/**
+ * 맨 위 조건 식 「시험 ? 참 : 거짓」을 나눔(글·괄호 안과 「?.」·「??」은 건너뜀, 안쪽 조건 식은 짝 셈). 조건 식이 아니면 null(477차)
+ */
+const ternary = (t: string): { test: string; yes: string; no: string } | null => {
+  let q = -1;
+  for (let i = 0, d = 0, nest = 0; i < t.length; i++) {
+    const c = t[i]!;
+    if (c === "'" || c === '"') i = skipString(t, i);
+    else if (c === '`') i = skipTemplate(t, i);
+    else if ('([{'.includes(c)) d++;
+    else if (')]}'.includes(c)) d--;
+    else if (d === 0 && c === '?' && t[i + 1] !== '.' && t[i + 1] !== '?' && t[i - 1] !== '?') {
+      if (q < 0) q = i;
+      else nest++;
+    } else if (d === 0 && c === ':' && q >= 0) {
+      if (nest) nest--;
+      else return { test: t.slice(0, q).trim(), yes: t.slice(q + 1, i).trim(), no: t.slice(i + 1).trim() };
+    }
+  }
+  return null;
+};
+/** 조건 하나(시험 글 · 참 쪽인지) */
+type Cond = readonly [string, boolean];
+/** 식의 갈래: 맨 위 조건 식을 펼쳐 갈래마다 지나온 조건과 끝 식(477차 — 물음 글·키워드 식이 조건으로 갈리는 자리) */
+const branches = (e: string, conds: readonly Cond[] = [], depth = 0): { conds: readonly Cond[]; expr: string }[] => {
+  const t = ternary(e);
+  if (!t || depth > 4) return [{ conds, expr: e.trim() }];
+  return [...branches(t.yes, [...conds, [t.test, true]], depth + 1), ...branches(t.no, [...conds, [t.test, false]], depth + 1)];
+};
+/** 빈칸·바깥 괄호를 뗀 조건 글 */
+const normCond = (t: string): string => {
+  let s = t.replace(/\s+/g, '');
+  while (s.startsWith('(') && s.endsWith(')') && split(s, 0).close === s.length - 1) s = s.slice(1, -1);
+  return s;
+};
+const FLIP: Readonly<Record<string, string>> = { '<': '>=', '>=': '<', '>': '<=', '<=': '>', '===': '!==', '!==': '===', '==': '!=', '!=': '==' };
+/** 뒤집은 조건 글(「!x」 ↔ 「x」, 「a < b」 ↔ 「a >= b」 — 비교 하나뿐일 때, 그 밖은 「!(…)」) */
+const notCond = (t: string): string => {
+  const s = normCond(t);
+  if (s.startsWith('!') && !s.startsWith('!=')) return normCond(s.slice(1));
+  const m = /^([^<>=!&|?]+)(===|!==|>=|<=|==|!=|<|>)([^<>=!&|?]+)$/.exec(s);
+  return m ? `${m[1]}${FLIP[m[2]!]}${m[3]}` : /^[\w.$]+$/.test(s) ? `!${s}` : `!(${s})`;
+};
+/** 맨 위(괄호·글 밖) op(「&&」·「||」)로 나눈 조각 */
+const splitTop = (s: string, op: string): string[] => {
+  const out: string[] = [];
+  let from = 0;
+  for (let i = 0, d = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (c === "'" || c === '"') i = skipString(s, i);
+    else if (c === '`') i = skipTemplate(s, i);
+    else if ('([{'.includes(c)) d++;
+    else if (')]}'.includes(c)) d--;
+    else if (d === 0 && s.startsWith(op, i)) {
+      out.push(s.slice(from, i));
+      from = i + op.length;
+      i += op.length - 1;
+    }
+  }
+  return [...out, s.slice(from)];
+};
+/** 조건 하나를 함께 서야 하는 낱 조건들로(「!x」 → x 뒤집음, 거짓인 「a || b」 → 거짓 a·거짓 b, 참인 「a && b」 → 참 a·참 b) */
+const lits = ([t, p]: Cond, depth = 0): Cond[] => {
+  const s = normCond(t);
+  if (depth > 6) return [[s, p]];
+  if (/^!(?!=)/.test(s) && (/^![\w.$]+$/.test(s) || split(s.slice(1), 0).close === s.length - 2)) return lits([s.slice(1), !p], depth + 1);
+  const parts = splitTop(s, p ? '&&' : '||');
+  return parts.length > 1 ? parts.flatMap((x) => lits([x, p], depth + 1)) : [[s, p]];
+};
+/** 두 갈래의 조건이 함께 설 수 없는지(낱 조건끼리 — 같은 조건의 다른 쪽·뒤집은 조건의 같은 쪽) */
+const contradicts = (a: readonly Cond[], b: readonly Cond[]): boolean => {
+  const [la, lb] = [a.flatMap((c) => lits(c)), b.flatMap((c) => lits(c))];
+  return la.some(([ta, pa]) => lb.some(([tb, pb]) => (ta === tb && pa !== pb) || ((notCond(ta) === tb || notCond(tb) === ta) && pa === pb)));
+};
+/**
+ * 물음 글 식의 갈래(477차): 맨 위 조건 식에 더해, 템플릿 안 「${c ? '…' : '…'}」(글 갈래만인 조건 식)도 펼쳐 그 조건을 단다
+ * (INSERT 축척 「${uniform ? '축척 비율 지정' : '… [구석(C)/XYZ(XYZ)]'} <…>:」 ↔ 「keywords: uniform ? [] : […]」)
+ */
+const promptBranches = (arg: string): { conds: readonly Cond[]; expr: string }[] =>
+  branches(arg).flatMap((b) => {
+    const t = b.expr;
+    if (t[0] !== '`' || skipTemplate(t, 0) !== t.length - 1) return [b];
+    let alts: { conds: readonly Cond[]; body: string }[] = [{ conds: b.conds, body: '' }];
+    let from = 1;
+    for (let i = 1; i < t.length - 1; i++) {
+      if (t[i] === '\\') i++;
+      else if (t[i] === '$' && t[i + 1] === '{') {
+        const end = skipBraces(t, i + 1);
+        const e = t.slice(i + 2, end);
+        const inner = ternary(e) ? branches(e).map((x) => ({ conds: x.conds, text: literal(x.expr) ?? `\${${x.expr}}` })) : [{ conds: [] as readonly Cond[], text: `\${${e}}` }];
+        const lead = t.slice(from, i);
+        alts = alts.flatMap((a) => inner.map((x) => ({ conds: [...a.conds, ...x.conds], body: a.body + lead + x.text }))).slice(0, 32);
+        i = end;
+        from = end + 1;
+      }
+    }
+    return alts.map((a) => ({ conds: a.conds, expr: `\`${a.body}${t.slice(from, -1)}\`` }));
+  });
+/** 파일 f(src/app 기준 경로)가 가져온 이름 → 「정의 파일#원래 이름」(「./」·「../」 경로를 f 자리에서 풂 — 477차) */
+const IMPORTS = new Map<string, Map<string, string>>();
+const importsOf = (f: string, src: string): Map<string, string> => {
+  let out = IMPORTS.get(f);
+  if (out) return out;
+  out = new Map();
+  for (const m of src.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'(\.[^']*)'/g)) {
+    const file = `${posix.normalize(posix.join(posix.dirname(f), m[2]!))}.ts`;
+    for (const part of m[1]!.split(',')) {
+      const n = /^\s*(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(part);
+      if (n) out.set(n[2] ?? n[1]!, `${file}#${n[1]}`);
+    }
+  }
+  IMPORTS.set(f, out);
+  return out;
 };
 const labelsOf = (t: string): string[] => [...t.matchAll(/label:\s*'([^']*)'/g)].map((m) => m[1]!);
 /**
  * 키워드 목록 식이 늘 비지 않는지: 배열 글에 펼침(...)이 아닌 낱 항목이 있거나 대문자 상수(모듈 키워드 표).
  * 조건 식(「c ? [X] : []」)·펼침뿐인 배열은 비지 않는다고 볼 수 없어 셈 밖(475차 셈의 짝 갈래 — 진행 기록). local이면 소문자 이름도 그 글 안 const로 푼다
+ * (477차: before가 있으면 그 자리 앞의 가장 가까운 const·let — 부르는 자리의 지역 변수; 풀린 값이 조건 식이면 두 쪽 모두 비지 않을 때만)
  */
-const certain = (v: string | undefined, scope: string, local: boolean, depth = 0): { yes: boolean; labels: string[] } => {
+const certain = (v: string | undefined, scope: string, local: boolean, depth = 0, before?: number): { yes: boolean; labels: string[] } => {
   const t = (v ?? '').trim();
   if (!t || depth > 3) return { yes: false, labels: [] };
   if (/^[A-Z][A-Z0-9_]*$/.test(t)) return { yes: true, labels: labelsOf(constIn(scope, t) ?? '') };
-  if (/^[a-z]\w*$/.test(t)) return local ? certain(constIn(scope, t), scope, local, depth + 1) : { yes: false, labels: [] };
+  if (/^[a-z]\w*$/.test(t)) return local ? certain(constIn(scope, t, before), scope, local, depth + 1, before) : { yes: false, labels: [] };
+  const tn = depth > 0 ? ternary(t) : null;
+  if (tn) {
+    const [a, b] = [certain(tn.yes, scope, local, depth + 1, before), certain(tn.no, scope, local, depth + 1, before)];
+    return { yes: a.yes && b.yes, labels: a.labels.filter((l) => b.labels.includes(l)) };
+  }
   if (t[0] !== '[' || t.at(-1) !== ']') return { yes: false, labels: [] };
   return { yes: split(`(${t.slice(1, -1)})`, 0).parts.some((x) => !x.trim().startsWith('...')), labels: labelsOf(t) };
 };
@@ -200,13 +327,15 @@ const SINKS: Asker[] = [
   { f: null, name: 'getPoint', at: 0, tpl: '{P}', always: false, kw: { at: 1, prop: 'keywords' } },
   { f: null, name: 'getEntity', at: 0, tpl: '{P}', always: false, kw: { at: 1 } },
 ];
-/** text(파일 src의 일부일 수 있음) 안에서 a를 부르는 자리(여는 괄호) */
+/**
+ * text(파일 src의 일부일 수 있음) 안에서 a를 부르는 자리(여는 괄호). 도우미는 정의 파일 안이거나, 가져오기 경로(「./」·「../」·하위 폴더)를
+ * 부르는 파일 자리에서 풀어 정의 파일과 같을 때(477차 — 전에는 같은 폴더 「./파일 이름」만 보아 「../」로 가져온 도우미를 놓침). 「as」로 바꾼 이름도 그 이름으로
+ */
 const callsOf = (a: Asker, f: string, src: string, text = src): number[] => {
-  if (!text.includes(`${a.name}(`)) return [];
-  if (a.f === null) return [...text.matchAll(new RegExp(`\\.${a.name}\\(`, 'g'))].map((m) => m.index! + m[0].length - 1);
-  const mod = a.f.replace(/\.ts$/, '').split('/').pop()!;
-  if (f !== a.f && !new RegExp(`import\\s*\\{[^}]*\\b${a.name}\\b[^}]*\\}\\s*from\\s*'\\./${mod}'`).test(src)) return [];
-  return [...text.matchAll(new RegExp(`(?<![\\w.])${a.name}\\(`, 'g'))].filter((m) => !/(?:function|const)\s+$/.test(text.slice(Math.max(0, m.index! - 12), m.index))).map((m) => m.index! + m[0].length - 1);
+  if (a.f === null) return text.includes(`${a.name}(`) ? [...text.matchAll(new RegExp(`\\.${a.name}\\(`, 'g'))].map((m) => m.index! + m[0].length - 1) : [];
+  const local = f === a.f ? a.name : [...importsOf(f, src)].find(([, from]) => from === `${a.f}#${a.name}`)?.[0];
+  if (!local || !text.includes(`${local}(`)) return [];
+  return [...text.matchAll(new RegExp(`(?<![\\w.])${local}\\(`, 'g'))].filter((m) => !/(?:function|const)\s+$/.test(text.slice(Math.max(0, m.index! - 12), m.index))).map((m) => m.index! + m[0].length - 1);
 };
 /** 부르는 자리의 키워드 식(getPoint는 옵션 객체의 keywords) */
 const kwExpr = (a: Asker, args: string[]): string | undefined => (a.kw ? (a.kw.prop ? prop(args[a.kw.at], a.kw.prop) : args[a.kw.at]) : undefined);
@@ -257,23 +386,46 @@ for (let round = 0, grew = true; grew && round < 5; round++) {
       }
     }
 }
+/** 넓힌 꼴(477차)마다 본 자리 수: 조건으로 갈린 물음·키워드 짝 · 소문자 지역 변수 키워드 · 정의 폴더 밖에서 가져와 부른 도우미 */
+interface Seen {
+  paired: number;
+  local: number;
+  away: number;
+  /** 조건 짝을 본 파일 */
+  pairedIn: Set<string>;
+}
 /** askers를 부르는 글 물음 가운데 키워드가 늘 붙는데 옵션 목록이 없는 자리(키워드가 모두 <기본값>인 꼴 빼고)와 본 수 */
-const violations = (askers: readonly Asker[]): { bad: string[]; checked: number } => {
+const violations = (askers: readonly Asker[]): { bad: string[]; checked: number; seen: Seen } => {
   const bad: string[] = [];
   let checked = 0;
+  const seen: Seen = { paired: 0, local: 0, away: 0, pairedIn: new Set() };
   for (const a of askers)
     for (const { f, src } of FILES)
       for (const at of callsOf(a, f, src)) {
         const args = split(src, at).parts;
-        const q = literal(args[a.at] ?? '');
-        const k = a.always ? { yes: true, labels: [] } : certain(kwExpr(a, args), src, false);
-        if (q === null || !k.yes) continue;
-        checked++;
-        const text = a.tpl.replace('{P}', q);
-        if (hasOpts(text, src) || (k.labels.length && k.labels.every((l) => text.includes(`<${l}>`)))) continue;
-        bad.push(`${f}:${src.slice(0, at).split('\n').length} ${a.name}(${q})`);
+        // 477차: 물음 글·키워드 식을 조건 갈래로 펼쳐 함께 설 수 있는 짝마다(같은 조건 — 같은 쪽끼리, 뒤집은 조건 — 엇갈려, 다른 조건 — 모든 짝)
+        const ks = a.always ? [{ conds: [] as readonly Cond[], expr: '' }] : branches(kwExpr(a, args) ?? '');
+        for (const p of promptBranches(args[a.at] ?? '')) {
+          const q = literal(p.expr);
+          if (q === null) continue;
+          for (const kb of ks) {
+            if (contradicts(p.conds, kb.conds)) continue;
+            const k = a.always ? { yes: true, labels: [] } : certain(kb.expr, src, true, 0, at);
+            if (!k.yes) continue;
+            checked++;
+            if (p.conds.length || kb.conds.length) {
+              seen.paired++;
+              seen.pairedIn.add(f);
+            }
+            if (/^[a-z]\w*$/.test(kb.expr)) seen.local++;
+            if (a.f !== null && posix.dirname(f) !== posix.dirname(a.f)) seen.away++;
+            const text = a.tpl.replace('{P}', q);
+            if (hasOpts(text, src) || (k.labels.length && k.labels.every((l) => text.includes(`<${l}>`)))) continue;
+            bad.push(`${f}:${src.slice(0, at).split('\n').length} ${a.name}(${q})${p.conds.length || kb.conds.length ? ` — 조건 ${[...p.conds, ...kb.conds].map(([t, y]) => `${y ? '' : '!'}(${t})`).join(' · ')}` : ''}`);
+          }
+        }
       }
-  return { bad, checked };
+  return { bad, checked, seen };
 };
 
 describe('키워드가 덧붙는 물음 — 옵션 목록 없는 글 물음 0(475차, 474차 꼴을 명령 전체에서)', () => {
@@ -291,6 +443,23 @@ describe('키워드가 덧붙는 물음 — 옵션 목록 없는 글 물음 0(47
     const { bad, checked } = violations(wrappers);
     expect(bad, `도우미가 키워드를 붙이는데 옵션 목록 없는 물음 ${bad.length}\n${bad.join('\n')}\n도우미 ${names.length}: ${names.join(', ')}`).toEqual([]);
     expect(checked).toBeGreaterThan(25);
+  });
+
+  it('477차 넓힌 꼴 셋이 셈에 든다 — 조건으로 함께 갈린 물음·키워드 짝, 소문자 지역 변수 키워드, 「../」로 가져온 도우미 풀기', () => {
+    const vs = violations(SINKS);
+    const vw = violations(ASKERS.filter((a) => a.f !== null));
+    const [s, w] = [vs.seen, vw.seen];
+    const got = `글 물음 ${vs.checked} · 도우미 ${vw.checked} · 조건 짝 ${s.paired + w.paired} · 지역 변수 ${s.local + w.local} · 정의 폴더 밖 ${s.away + w.away}`;
+    // 477차 셈: 글 물음 216 → 320 · 도우미 25 → 154(조건 갈래마다 셈) · 조건 짝 170 · 지역 변수 34 · 정의 폴더 밖 0(셈 꼴이 깨지면 떨어짐)
+    expect(vs.checked, got).toBeGreaterThan(300);
+    expect(vw.checked, got).toBeGreaterThan(140);
+    expect(s.paired + w.paired, got).toBeGreaterThan(150);
+    expect(s.local + w.local, got).toBeGreaterThan(30);
+    // 짝 꼴 셋이 실제로 짝지어 견줘짐: 뒤집은 조건(REVCLOUD 「pts.length < 2」 ↔ 「>= 2」)·드모르간(SKETCH 「first || !pen」 ↔ 「pen」)·템플릿 안 조건(INSERT 축척 「${uniform ? …}」)
+    for (const f of ['modify2.ts', 'sketch.ts', 'blockinsert.ts']) expect(s.pairedIn.has(f), `${f} — ${got}`).toBe(true);
+    // 「../」 가져오기 풀기: 하위 폴더 파일이 「../파일」로 가져온 이름이 정의 파일로 풀린다(지금은 도우미 부름 0 — 새 코드가 들이면 셈에 듦)
+    const te = FILES.find((x) => x.f === 'textedit/commands.ts')!;
+    expect(importsOf(te.f, te.src).get('parseReal')).toBe('dashcmds-ask.ts#parseReal');
   });
 
   it('고친 셋은 사전 넷에 통째 열쇠 — 값은 명령행 앞 조각 + 옵션 번역(286차 규칙), 쓰지 않게 된 옛 열쇠는 없다', () => {

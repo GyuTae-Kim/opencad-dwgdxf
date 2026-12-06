@@ -227,13 +227,34 @@ export function docNameTest(src: NameSource): (s: string) => boolean {
 let names: ((s: string) => boolean) | undefined;
 
 /**
+ * 커서 옆 안내에서 앱이 잘라 낸 물음 끝(477차): 되붙일 글 · 옮긴 뒤 다시 뗄 끝. app.ts는 물음에서 「[」부터 끝과 끝 쌍점을 잘라(고르기 물음은 끝 쌍점만 —
+ * AutoCAD 동적 프롬프트 꼴) 커서 옆에 둔다. 사전에는 명령행 앞 조각(「… [」)·통째(「…:」) 열쇠만 있다
+ */
+const TIP_ENDS: readonly (readonly [(t: string) => string, RegExp])[] = [
+  [(t) => `${t.trimEnd()} [`, /\s*\[$/],
+  [(t) => `${t}[`, /\s*\[$/],
+  [(t) => `${t}:`, /\s*[:：]$/],
+];
+
+/**
  * 캔버스에 그리는 앱 글(커서 옆 프롬프트 — 번역층이 보지 않는다)을 지금 화면 언어로. 프롬프트의 <기본값>·따옴표 안 도면 이름은
- * 명령행과 같이 지킨다(i18n-text.ts의 uiText와 같은 번역에 지킴만 더함)
+ * 명령행과 같이 지킨다(i18n-text.ts의 uiText와 같은 번역에 지킴만 더함).
+ * 477차: 잘린 물음(「다음 점 지정 또는 」·「주석 객체 선택」·「도넛의 중심 지정 <종료>」)은 그 꼴 열쇠가 없고 쌍점이 잘린 기본값 꼬리는 translateTail도
+ * 알아보지 못해 영어·독일어 화면에 한국어로 남았다(477차 셈 — 통째는 한국어 없이 옮겨지는데 안내만 남는 것 710). 그대로 옮겨 한국어가 남으면
+ * 잘라 낸 끝을 되붙여 옮기고, 번역 끝에도 그 끝이 있으면 떼어 한국어가 줄어들 때만 쓴다(이미 옮겨지던 안내는 그대로)
  */
 export function uiTextGuarded(text: string): string {
   const language = currentLanguage(typeof location === 'undefined' ? '/' : location.href);
   const tr = (s: string) => guardedTranslate(s, language, names) ?? translate(s, language);
-  return language === 'ko' ? tr(text) : translateTail(text, tr(text), tr, language);
+  if (language === 'ko') return tr(text);
+  const shown = (s: string) => translateTail(s, tr(s), tr, language);
+  let best = shown(text);
+  for (const [add, end] of TIP_ENDS) {
+    if (!hangul(best)) break;
+    const out = shown(add(text));
+    if (end.test(out) && hangul(out.replace(end, '')) < hangul(best)) best = out.replace(end, '');
+  }
+  return best;
 }
 
 /** 화면 번역층에 도면 글 지킴을 붙인다(편집기가 앱을 만든 뒤 한 번) */
