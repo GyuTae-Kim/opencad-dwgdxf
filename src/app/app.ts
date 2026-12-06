@@ -576,16 +576,23 @@ export class App {
         true,
       );
       // 탭 숨김 듣개 하나(394차): 휴대폰 브라우저는 숨은 탭을 알림 없이 없앨 수 있다(pagehide·beforeunload 없이 — 숨김이 마지막 사건). 숨으면 위 풀기·자동 저장,
-      // 폴링·시간으로 닫는 알림은 멈추고(setTabHidden — 보이면 다시) 자동 저장 30초 시계는 그대로 돈다
+      // 폴링·시간으로 닫는 알림은 멈추고(setTabHidden — 보이면 다시) 자동 저장 30초 시계는 그대로 돈다. 다시 보이면 onShow(483차 — 시작 화면 최근 문서 다시 읽기)
       document.addEventListener('visibilitychange', () => {
         setTabHidden(document.hidden);
         if (document.hidden) release(true);
+        else this.onShow?.();
       });
     }
   }
 
   /** 탭이 숨거나 쪽을 떠날 때(394차 — 자동 저장이 걸어 바뀐 도면을 곧바로 저장한다) */
   onHide: (() => void) | null = null;
+
+  /**
+   * 숨었던 탭이 다시 보일 때(483차 — 시작 화면이 최근 문서를 다시 읽는다: 숨은 사이 다른 탭이 연 문서, 자정을 넘기면 어제 연 파일의 날짜.
+   * 전에는 되살린 쪽(pageshow persisted — 387차)만 다시 읽었다). 숨김 듣개는 앱에 하나 그대로
+   */
+  onShow: (() => void) | null = null;
 
   /**
    * 누른 채 끌던 것을 놓은 것 없이 그만둔다(394차 — 탭이 숨거나 쪽을 떠나는 동안은 떼기가 오지 않아, 돌아오면 올가미·창·끌어 옮기기 유령이 단추 없이

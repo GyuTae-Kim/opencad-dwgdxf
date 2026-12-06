@@ -1112,6 +1112,11 @@ export class Shell implements UiHooks {
     window.addEventListener('pageshow', (ev) => {
       if ((ev as PageTransitionEvent).persisted && !this.start.hidden) void this.refreshRecent();
     });
+    // 숨었던 탭이 다시 보일 때도(483차 — 앱의 숨김 듣개가 부름) 같다: 전에는 그사이 다른 탭이 연 문서가 빠지고, 자정을 넘기면 어제 연 파일이
+    // 날짜 없이 시각만(같은 날 꼴) 보였다. 도면을 보는 동안(시작 화면 숨음)은 읽지 않는다 — 시작 화면을 열 때 읽는다
+    app.onShow = () => {
+      if (!this.start.hidden) void this.refreshRecent();
+    };
     // 다른 탭이 이 브라우저 보관 값을 바꾸면(storage — 다른 탭의 쓰기만 온다) 테마를 다시 입히고 상태 막대를 다시 그린다(396차 — 전에는 옛 테마·옛
     // ANNOAUTOSCALE을 보인 채 그 단추가 다른 탭이 쓴 값을 뒤집어 한 번 누름이 헛돌고(보이는 것 그대로) 다른 탭 값까지 되돌렸다)
     window.addEventListener('storage', () => {

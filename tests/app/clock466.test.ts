@@ -236,10 +236,11 @@ describe('466차 나) 자동 저장 간격 — 벽시계가 뛰어도 처음 본
 
 /** 큰따옴표·템플릿 글(다른 가드의 표 글)은 셈 밖 — 작은따옴표는 남긴다(toFake 이름) */
 const DQ_TPL = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
-/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7) */
+/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483차 Date 하나 더함 */
 const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string]>> = {
   'tests/i18n-julian346.test.ts': ['Date', 'DATE·CDATE 율리우스일 — 벽시계 길'],
   'tests/i18n-relang349.test.ts': ['Date', '최근 문서 때 글 — 벽시계 길'],
+  'tests/recentvisible483.test.ts': ['Date', '최근 문서 때 찍기·때 글(탭에 돌아와 다시 읽기 — 483차) — 벽시계 길, 자동 저장은 부르지 않음'],
   'tests/dwg/dwgsave126.test.ts': ['Date', '저장 바이트의 TDCREATE·TDUPDATE를 같게 — 벽시계 길'],
   'tests/dxf/dxfsave126.test.ts': ['Date', '저장 바이트의 TDCREATE·TDUPDATE를 같게 — 벽시계 길'],
   'tests/dwg/dictvar237.test.ts': ['Date', '저장 바이트의 TDUPDATE를 같게 — 벽시계 길'],
