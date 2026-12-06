@@ -195,7 +195,9 @@ async function rectCountSpacing(app: App, ctx: CommandContext, handle: string, k
     applyArrayState(app, ctx, info, { ...info.state, params: { ...p, columnSpacing: cx, rowSpacing: cy } }, 'ARRAYRECT');
     return;
   }
-  const rs = await askNumber(ctx, `행 사이의 거리 지정 <${fmt(p.rowSpacing)}>:`, p.rowSpacing);
+  // 474차: 옵션 목록이 없는 물음은 App이 askNumber의 표현식(E)을 기본값 뒤에 덧붙여(「… <1.5000> [표현식(E)]:」) 사전 열쇠와 맞지 않아
+  // 영어·독일어 화면에서도 앞 글이 한국어로 남았다 — 옆 물음(열 수·증분 고도)처럼 옵션을 물음 글에 둔다(AutoCAD 차례 「또는 […] <기본값>:」)
+  const rs = await askNumber(ctx, `행 사이의 거리 지정 또는 [표현식(E)] <${fmt(p.rowSpacing)}>:`, p.rowSpacing);
   if (typeof rs !== 'number') return;
   applyArrayState(app, ctx, info, { ...info.state, params: { ...p, columnSpacing: d, rowSpacing: rs } }, 'ARRAYRECT');
 }
