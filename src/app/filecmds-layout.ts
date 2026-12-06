@@ -19,6 +19,7 @@ import { paperOf } from './papers';
 import { paperInfo } from './scene';
 import { dialog, h, refocusStuck } from './ui/dom';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 import { packLw } from '../core/lwpoly';
 
 type Pt = { x: number; y: number };
@@ -704,10 +705,12 @@ function runWizard(st: DocState): Promise<WizardState | null> {
               'ul',
               { style: 'margin:0;padding-left:18px;line-height:1.7' },
               h('li', {}, `이름: ${ft(s.name)}`),
-              h('li', {}, `플롯 장치: ${PRINTERS.find((x) => x.value === s.printer)?.label ?? s.printer}`),
+              // 끼우는 낱말(장치·뷰포트 종류·「맞춤」·위치 조각)은 화면 언어 낱말로(487차): 상자 글 번역층은 틀 「플롯 장치: {0}」·「뷰포트: {0}, 축척 {1}{2}」를
+              // 찾아도 자리 값을 옮기지 않아 영어·독일어 화면에 「없음」·「단일」·「맞춤」이 남았다. 한국어 화면은 그대로
+              h('li', {}, `플롯 장치: ${uiText(PRINTERS.find((x) => x.value === s.printer)?.label ?? s.printer)}`),
               h('li', {}, `용지: ${p?.label ?? s.paper}, ${s.landscape ? '가로' : '세로'}, ${s.inch ? '인치' : '밀리미터'}`),
               h('li', {}, `제목 블록: ${s.title ? `ISO ${s.title}` : '없음'}`),
-              h('li', {}, `뷰포트: ${{ none: '없음', single: '단일', std: '표준 엔지니어링(2×2)', array: `배열 ${s.rows}×${s.cols}` }[s.vpMode]}, 축척 ${s.vpScale === 'fit' ? '맞춤' : s.vpScale}${s.pick ? ', 위치는 배치에서 지정' : ''}`),
+              h('li', {}, `뷰포트: ${uiText({ none: '없음', single: '단일', std: '표준 엔지니어링(2×2)', array: `배열 ${s.rows}×${s.cols}` }[s.vpMode])}, 축척 ${s.vpScale === 'fit' ? uiText('맞춤') : s.vpScale}${s.pick ? uiText(', 위치는 배치에서 지정') : ''}`),
             ),
           );
         }
@@ -717,7 +720,8 @@ function runWizard(st: DocState): Promise<WizardState | null> {
       if (btns[0]) btns[0].disabled = step === 0;
       if (btns[1]) btns[1].textContent = step === STEPS.length - 1 ? '마침' : '다음 >';
       const title = back.querySelector('header');
-      if (title?.firstChild) title.firstChild.textContent = `배치 작성 - ${STEPS[step]}`;
+      // 단계 이름은 틀 「배치 작성 - {0}」의 자리 값 — 화면 언어 낱말로 끼운다(487차: 전에는 「시작」 밖 일곱 단계가 영어·독일어 화면에 「Create Layout - 프린터」)
+      if (title?.firstChild) title.firstChild.textContent = `배치 작성 - ${uiText(STEPS[step]!)}`;
     };
     const check = (): string | null => {
       if (step === 0) {
