@@ -885,8 +885,15 @@ export class DisplayListBuilder {
    * 범위를 1E300까지 키워 줌 맞춤이 멀쩡한 객체까지 한 점으로 만들었다. 모든 종류가 같은 상자를 키우므로 객체를 마감할 때 한 번 본다
    */
   dropIfBeyond(max: number): boolean {
-    if (this.minX >= -max && this.minY >= -max && this.maxX <= max && this.maxY <= max) return false;
+    if (this.minX >= -max && this.minY >= -max && this.maxX <= max && this.maxY <= max && this.xlinesWithin(max)) return false;
     this.dropEntity();
+    return true;
+  }
+
+  /** 496차: 지금 객체의 무한선(XLINE·RAY)은 상자를 키우지 않으므로 지나는 점을 따로 본다(±1E300이면 화면이 자른 선의 길이가 0 — 경고 없이 사라졌다) */
+  private xlinesWithin(max: number): boolean {
+    const xl = this.xlines;
+    for (let i = this.xlineHandles.length * 7; i + 1 < xl.length; i += 7) if (!(Math.abs(xl[i]!) <= max && Math.abs(xl[i + 1]!) <= max)) return false;
     return true;
   }
 

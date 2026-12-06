@@ -1243,7 +1243,11 @@ export class SceneBuilder {
       case 'IMAGE':
         return this.image(e, ctx);
       case 'VIEWPORT': {
-        // 배치의 뷰포트 테두리
+        // 배치의 뷰포트 테두리. 496차: 나올 수 없는 틀·보기 값이면 틀도 그리지 않고 경고한다(화면 길 layoutViewports도 같은 판정으로 뺀다)
+        if (!viewportOk(e)) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const c = e.center;
         const w = e.width / 2;
@@ -2658,6 +2662,19 @@ export function buildSpace(doc: CadDocument, blockName: string, opt: BuildOption
  * 494차부터 최상위 객체 범위의 상한으로도 쓴다(closeEntity — 지도 좌표 1E7·큰 도면 4E9보다 훨씬 크고 나올 수 없는 1E300보다 훨씬 작다)
  */
 const PLACEMENT_MAX = 2 ** 64;
+
+/**
+ * 496차: 배치 뷰포트가 그릴 수 있는 값인지 — 종이 틀(중심·폭·높이)과 모형 보기(보기 중심·보기 대상·보기 높이, 배율 = 높이 / 보기 높이)가
+ * 모두 유한하고 |값| ≤ PLACEMENT_MAX. 보기 변환은 표시 목록 밖(화면 drawViewport·내보내기·스냅)에서 쓰여 객체 상자 길(494차)이 보지 못했다 —
+ * ±1E300이면 화면 좌표가 무한이 되거나 모형이 한 점으로 줄었다. 틀(이 파일)과 화면 길(app/scene.ts layoutViewports)이 함께 쓴다.
+ * 보기 높이 0 이하(읽기 기본값 0 등)의 배율은 셈하지 않는다 — 전과 같이 화면 길이 따로 거른다
+ */
+export function viewportOk(v: Extract<Entity, { type: 'VIEWPORT' }>): boolean {
+  const k = v.viewHeight > 0 ? v.height / v.viewHeight : 0;
+  const vals = [v.center.x, v.center.y, v.width, v.height, v.viewCenter.x, v.viewCenter.y, v.viewTarget.x, v.viewTarget.y, v.viewHeight, k];
+  for (const x of vals) if (!(Math.abs(x) <= PLACEMENT_MAX)) return false;
+  return true;
+}
 
 /**
  * 493차: 블록 참조 한 칸의 배치 행렬(4×4, 행 우선) 가운데 화면에 쓰는 x'·y' 두 줄(8칸)이 그릴 수 있는 값인지 — 모두 유한하고 |값| ≤ PLACEMENT_MAX.
