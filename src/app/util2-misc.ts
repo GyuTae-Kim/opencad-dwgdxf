@@ -417,7 +417,10 @@ export function registerUtil2MiscCommands(app: App): void {
         app.osnapOn = true;
       }
       try {
-        const r = await ctx.getPoint(snap ? `>> ${SNAP_NAMES[snap] ?? k} 선택:` : '>> 점 지정:');
+        // 스냅 이름은 화면 언어 낱말로 끼운다(490차 — 번역층 틀 「>> {0} 선택:」은 잡은 값을 그대로 끼워 영어·독일어 화면에 한국어 이름이 남았다; STATUS 385줄 꼴).
+        // 끼운 낱말은 물음을 만든 때의 언어 글이라, 물음이 떠 있는 동안 화면 언어를 바꾸면 이 함수로 다시 만든다(341차 — App.relabelPrompt)
+        const ask = (): string => (snap ? `>> ${uiText(SNAP_NAMES[snap] ?? k)} 선택:` : '>> 점 지정:');
+        const r = await ctx.getPoint(ask(), { relabel: ask });
         if (!('point' in r)) return null;
         out.push(r.point);
       } finally {

@@ -125,7 +125,8 @@ describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)
       ['app/commands.ts', "const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:');"],
       ['app/commands.ts', "const r2 = await ctx.getPoint(pts.length >= 6 ? '다음 점 지정 <합계>:' : '다음 점 지정:', {"],
       ['app/commands.ts', "const p1 = await needPoint(ctx, '각도의 첫 번째 끝점 지정:', v);"],
-      ['app/util2-misc.ts', "const r = await ctx.getPoint(snap ? `>> ${SNAP_NAMES[snap] ?? k} 선택:` : '>> 점 지정:');"],
+      // 490차: 스냅 이름을 화면 언어 낱말로 끼우고 언어를 바꾸면 다시 만듦(uiText·relabel — tests/calsnap490)
+      ['app/util2-misc.ts', "const ask = (): string => (snap ? `>> ${uiText(SNAP_NAMES[snap] ?? k)} 선택:` : '>> 점 지정:');"],
       ['app/util2-misc.ts', "const text = arg?.trim() || (await askText(ctx, '>> 표현식:')).trim();"],
       ['app/dashcmds-hatch.ts', "{ key: 'W', label: '그리기 경계' },"],
       ['app/dashcmds-hatch.ts', "const first = await ctx.getPoint(loops.length ? '새 경계의 시작점 지정 또는 <해치 적용>:' : '시작점 지정:');"],
