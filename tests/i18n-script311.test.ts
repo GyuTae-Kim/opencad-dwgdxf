@@ -39,10 +39,11 @@ const SG: Record<'en' | 'de', readonly string[]> = {
   de: ['Block', 'Layer', 'Linientyp', 'Textstil', 'Bemaßungsstil', 'Multileader-Stil', 'Tabellenstil', 'Layout'],
 };
 /** 455차: 수가 붙는 자리(「{0} — {1} …」·「Added {0} …」·「도면층 {0}개, …」)의 꼴 — 블록·도면층은 수와 상관없는 꼴(1개에서도 맞음), 나머지 종류는 다음 차수
- *  468차: 배치도 수와 상관없는 꼴(layout(s)·Layout(s) — plural468) */
+ *  468차: 배치도 수와 상관없는 꼴(layout(s)·Layout(s) — plural468)
+ *  473차: 선종류·스타일도 수와 상관없는 꼴(linetype(s)·text style(s)·Linientyp(en)·Textstil(e) … — plural473) */
 const CNT: Record<'en' | 'de', readonly string[]> = {
-  en: ['block(s)', 'layer(s)', ...PL.en.slice(2, 7), 'layout(s)'],
-  de: ['Block/Blöcke', ...PL.de.slice(1, 7), 'Layout(s)'],
+  en: ['block(s)', 'layer(s)', ...SG.en.slice(2, 7).map((s) => `${s}(s)`), 'layout(s)'],
+  de: ['Block/Blöcke', 'Layer', 'Linientyp(en)', 'Textstil(e)', 'Bemaßungsstil(e)', 'Multileader-Stil(e)', 'Tabellenstil(e)', 'Layout(s)'],
 };
 
 describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310차가 남긴 RESETBLOCK 결과 줄(311차)', () => {
@@ -206,7 +207,7 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     for (const l of LANGS) for (const s of LINES) if (HANGUL.test(show(l)(s))) left.push(`${l}: ${show(l)(s)}`);
     expect(left).toEqual([]);
     expect(show('en')('도면층 추가(A)')).toBe('Add layer (A)');
-    expect(show('de')(`${ft('Drawing1.dwg')} — 선종류 3개`)).toBe('Drawing1.dwg — 3 Linientypen');
+    expect(show('de')(`${ft('Drawing1.dwg')} — 선종류 3개`)).toBe('Drawing1.dwg — 3 Linientyp(en)');
     expect(show('ja')(`문자 스타일 2개가 추가되었습니다(${names}).`)).toBe('文字スタイル 2 個が追加されました（A, B）。');
     expect(show('zh-CN')(`배치 ${ft('A')}을(를) 가져올 수 없습니다.`)).toBe('无法导入布局 A。');
     expect(show('en')(`${ft('Layout1')}\n용지 210×297 mm · 객체 3개`)).toBe('Layout1\nPaper 210×297 mm · 3 object(s)');
