@@ -32,6 +32,7 @@ import {
 } from '../edit/dim';
 import type { DimKindName } from '../edit/dim/format';
 import { angularSpan } from '../edit/dim/angular';
+import { linearFeetW } from '../edit/annot/dimedit';
 import { OSNAP, type PointRef, circlePointRef } from '../edit/dim/assoc';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext, EntityPick, EntityResult, Keyword } from './app';
@@ -787,10 +788,25 @@ export function registerDimCommands(app: App): void {
     }
     return null;
   };
+  /** 고른 점에 가까운 치수보조선의 원점(선형·정렬 — 보조선은 원점에서 치수선 위 발까지; 스마트 치수 DIM의 nearestOrigin과 같은 셈) */
+  const nearestExtOrigin = (d: DimensionEntity, p: Pt): 'defPoint2' | 'defPoint3' => {
+    const { d1, d2 } = linearFeetW(d);
+    const segDist = (a: Pt, b: Pt) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const L = dx * dx + dy * dy || 1;
+      const s = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
+      return Math.hypot(a.x + dx * s - p.x, a.y + dy * s - p.y);
+    };
+    return segDist(d.defPoint2, d1) <= segDist(d.defPoint3, d2) ? 'defPoint2' : 'defPoint3';
+  };
   const chain = (baseline: boolean) => async (ctx: CommandContext) => {
     const st = app.active!;
     const doc = st.doc;
     let base = lastDim();
+    // 기준선의 원점: 기본은 기준 치수의 첫 치수보조선, 기준 치수를 직접 고르면 고른 점에 가까운 치수보조선(500차 — Autodesk
+    // DIMBASELINE 도움말). 각도 치수는 둘째 변부터 어느 방향으로 잴지 도움말이 적지 않고, 세로좌표는 원점이 피쳐 위치 하나라 그대로
+    let baseKey: 'defPoint2' | 'defPoint3' = 'defPoint2';
     const pickBase = async (): Promise<DimensionEntity | null> => {
       const r = await ctx.getEntity(baseline ? '기준 치수 선택:' : '연속된 치수 선택:');
       if (!('handle' in r)) return null;
@@ -799,6 +815,7 @@ export function registerDimCommands(app: App): void {
         ctx.print('선형·정렬·세로좌표·각도 치수를 선택하십시오.', 'err');
         return null;
       }
+      baseKey = baseline && (e.dimType & 7) <= 1 ? nearestExtOrigin(e, r.point) : 'defPoint2';
       return e;
     };
     if (!base) base = await pickBase();
@@ -808,7 +825,7 @@ export function registerDimCommands(app: App): void {
     const scale = Number(raw.DIMSCALE) > 0 ? Number(raw.DIMSCALE) : 1;
     const step = (Number(raw.DIMDLI) || 0) * scale;
     let prev = base;
-    let origin = baseline ? base.defPoint2 : base.defPoint3;
+    let origin = baseline ? base[baseKey] : base.defPoint3;
     const steps: number[] = [];
     // 각도 기준선의 첫 치수 호 반지름(그다음은 DIMDLI만큼씩 바깥으로)
     let angularRadius = angularSpan(base)?.R ?? 0;
@@ -845,7 +862,7 @@ export function registerDimCommands(app: App): void {
           const uy = Math.sin(rot);
           const nx = -uy;
           const ny = ux;
-          const side = Math.sign((prev.defPoint.x - prev.defPoint2.x) * nx + (prev.defPoint.y - prev.defPoint2.y) * ny) || 1;
+          const side = Math.sign((prev.defPoint.x - origin.x) * nx + (prev.defPoint.y - origin.y) * ny) || 1;
           line = { x: prev.defPoint.x + nx * side * step, y: prev.defPoint.y + ny * side * step, z: 0 };
         }
         // 선형 연속·기준선은 앞 치수의 복제(DXF 참조 — 그룹 코드 12는 기준선·연속 복제의 삽입점)라 치수선 각도(50)처럼 수평 방향(51)도 잇는다
@@ -872,7 +889,7 @@ export function registerDimCommands(app: App): void {
           const three = (src.dimType & 7) === 5 && !!sp;
           const first = three ? (baseline ? 'defPoint2' : 'defPoint3') : null;
           refs = [first ? inheritedRef(app, src, first) : null, pointRef(app, r), three ? inheritedRef(app, src, 'defPoint4') : null];
-        } else refs = pt === 6 ? [null, pointRef(app, r)] : [baseline ? inheritedRef(app, base, 'defPoint2') : inheritedRef(app, prev, 'defPoint3'), pointRef(app, r)];
+        } else refs = pt === 6 ? [null, pointRef(app, r)] : [baseline ? inheritedRef(app, base, baseKey) : inheritedRef(app, prev, 'defPoint3'), pointRef(app, r)];
         const label = baseline ? 'DIMBASELINE' : 'DIMCONTINUE';
         const n = addDimension(app, ctx, d, label, refs);
         steps.push(n);
@@ -891,7 +908,7 @@ export function registerDimCommands(app: App): void {
         if (!b) return;
         base = b;
         prev = b;
-        origin = baseline ? b.defPoint2 : b.defPoint3;
+        origin = baseline ? b[baseKey] : b.defPoint3;
         angularRadius = angularSpan(b)?.R ?? 0;
         steps.length = 0;
         continue;
