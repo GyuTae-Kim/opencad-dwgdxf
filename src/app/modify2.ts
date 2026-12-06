@@ -37,7 +37,7 @@ import { MSG } from '../edit/geom/types';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 
-const sub =(a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
+const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 
 /** 자리맞추기 옵션 목록(SCALETEXT·JUSTIFYTEXT) */
 const JUST_LABELS: [string, string][] = [
