@@ -2,7 +2,7 @@
 import type { CadDocument, Entity, Layout, ViewportEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { BoxList, type DisplayList, type EntityBox } from '../render/displaylist';
-import { SceneBuilder } from '../render/build';
+import { SceneBuilder, viewportOk } from '../render/build';
 import type { TextEngine } from '../text/layout';
 import type { LayerState, PlotStyle, StyleSpec } from '../render/styles';
 import type { CtbTable } from '../render/ctb';
@@ -192,7 +192,8 @@ export function layoutViewports(doc: CadDocument, layout: Layout): ViewportEntit
   let overall = vps.find((v) => v.id === 1);
   if (!overall && layout.viewport) overall = vps.find((v) => v.handle === layout.viewport);
   if (!overall) overall = vps[0];
-  return vps.filter((v) => v !== overall && v.status !== 0 && !(v.flags & 0x20000) && v.width > 0 && v.height > 0 && v.viewHeight > 0);
+  // 496차: 나올 수 없는 틀·보기 값(±1E300 꼴)의 뷰포트는 그리지 않는다 — 배치 장면이 같은 판정으로 틀을 빼고 경고한다
+  return vps.filter((v) => v !== overall && v.status !== 0 && !(v.flags & 0x20000) && v.width > 0 && v.height > 0 && v.viewHeight > 0 && viewportOk(v));
 }
 
 /** 뷰포트: 모형 → 종이 변환 정보 */
