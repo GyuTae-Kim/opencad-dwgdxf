@@ -2,7 +2,7 @@
 import type { CadColor } from '../../core/model';
 import { aciToRgb, nearestAci, rgbToCss } from '../../core/color';
 import { colorText } from '../inquiry';
-import { dialog, h } from './dom';
+import { dialog, h, parseDecimal } from './dom';
 
 /** ByLayer·ByBlock 풀이(438차 — WCAG 3.1.4 약어: 화면 어디에도 뜻이 없었다). 그 밖의 값은 undefined */
 export const byTip = (v: string | null | undefined): string | undefined => (v === 'ByLayer' ? '도면층 설정을 따름' : v === 'ByBlock' ? '블록 참조 설정을 따름' : undefined);
@@ -63,7 +63,8 @@ export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: bo
       if (Number.isFinite(v)) set({ aci: nearestAci(v), rgb: v });
     });
     aciIn.addEventListener('change', () => {
-      const n = Number(aciIn.value);
+      // 403차 숫자 칸 규칙(489차 — Number는 0x10을 색 16으로 읽었다; 전각 숫자는 이제 읽음)
+      const n = parseDecimal(aciIn.value);
       if (Number.isInteger(n) && n >= 1 && n <= 255) set({ aci: n });
       else show();
     });

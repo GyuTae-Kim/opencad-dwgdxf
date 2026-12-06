@@ -48,7 +48,7 @@ import {
 } from './layerstate-core';
 import { type ListItem, PickList, ensureLtStyle, guardKeys, wideDialog } from './layertools-ui';
 import { LINEWEIGHTS } from './propedit';
-import { ask, form, h, refocusStuck } from './ui/dom';
+import { ask, form, h, parseDecimal, refocusStuck } from './ui/dom';
 import { pickColor } from './ui/colorpick';
 
 const STYLE = `
@@ -195,7 +195,8 @@ export async function editLayerStateDialog(app: App, state: LayerState): Promise
         tr0.value = String(Math.round((1 - l.transparency / 255) * 100));
         guardKeys(tr0);
         tr0.addEventListener('change', () => {
-          const v = Number(tr0.value);
+          // 403차 숫자 칸 규칙(489차 — Number는 비운 칸을 0%로·0x10을 16%로 읽었다)
+          const v = parseDecimal(tr0.value);
           if (Number.isFinite(v) && v >= 0 && v <= 90) l.transparency = Math.round(255 * (1 - v / 100));
           else tr0.value = String(Math.round((1 - l.transparency / 255) * 100));
         });
