@@ -14,6 +14,7 @@ import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
 import { dialog, form, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 import { type CellKind, type TableStyle, type TableStyleEntry, ALIGN_LABEL, KIND_LABEL, cloneTableStyle, currentTableStyle, defaultTableStyle, isMetric, listTableStyles } from '../edit/table/style';
 import {
   type MergeMode,
@@ -706,15 +707,16 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
     const kinds: CellKind[] = ['data', 'header', 'title'];
     type Row = { label: string; make: (k: CellKind) => HTMLElement; read: (k: CellKind, el: HTMLElement) => string | null };
     const els = new Map<string, HTMLElement>();
+    // 칸 aria-label의 셀 종류 이름(제목·머리글·데이터)은 틀 「{0} 문자 스타일」 등의 {0} 자리 — 화면 언어로 끼운다(492차: 영어 「제목 text style」)
     const rows: Row[] = [
       {
         label: '문자 스타일',
-        make: (k) => sel(textStyles.find((n) => tableKey(n) === tableKey(s.cells[k].textStyle)) ?? textStyles[0]!, textStyles.map((n) => ({ value: n, label: n })), `${KIND_LABEL[k]} 문자 스타일`),
+        make: (k) => sel(textStyles.find((n) => tableKey(n) === tableKey(s.cells[k].textStyle)) ?? textStyles[0]!, textStyles.map((n) => ({ value: n, label: n })), `${uiText(KIND_LABEL[k])} 문자 스타일`),
         read: (k, el) => ((s.cells[k].textStyle = (el as HTMLSelectElement).value), null),
       },
       {
         label: '문자 높이',
-        make: (k) => inp(String(s.cells[k].height), `${KIND_LABEL[k]} 문자 높이`),
+        make: (k) => inp(String(s.cells[k].height), `${uiText(KIND_LABEL[k])} 문자 높이`),
         read: (k, el) => {
           const v = Number((el as HTMLInputElement).value);
           if (!(v > 0)) return `${KIND_LABEL[k]} 문자 높이는 0보다 커야 합니다.`;
@@ -724,12 +726,12 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
       },
       {
         label: '정렬',
-        make: (k) => sel(String(s.cells[k].align), Object.entries(ALIGN_LABEL).map(([v, l]) => ({ value: v, label: l })), `${KIND_LABEL[k]} 정렬`),
+        make: (k) => sel(String(s.cells[k].align), Object.entries(ALIGN_LABEL).map(([v, l]) => ({ value: v, label: l })), `${uiText(KIND_LABEL[k])} 정렬`),
         read: (k, el) => ((s.cells[k].align = Number((el as HTMLSelectElement).value)), null),
       },
       {
         label: '문자 색상',
-        make: (k) => inp(aciText(s.cells[k].color), `${KIND_LABEL[k]} 문자 색상`),
+        make: (k) => inp(aciText(s.cells[k].color), `${uiText(KIND_LABEL[k])} 문자 색상`),
         read: (k, el) => {
           const c = parseAci((el as HTMLInputElement).value, false);
           if (!c) return `${KIND_LABEL[k]} 문자 색상: ByBlock·ByLayer 또는 1~255`;
@@ -739,7 +741,7 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
       },
       {
         label: '채우기 색상',
-        make: (k) => inp(aciText(s.cells[k].fill), `${KIND_LABEL[k]} 채우기 색상`),
+        make: (k) => inp(aciText(s.cells[k].fill), `${uiText(KIND_LABEL[k])} 채우기 색상`),
         read: (k, el) => {
           const c = parseAci((el as HTMLInputElement).value, true);
           if (c === undefined) return `${KIND_LABEL[k]} 채우기 색상: 비우면 없음, 또는 1~255`;
@@ -749,7 +751,7 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
       },
       {
         label: '테두리 색상',
-        make: (k) => inp(aciText(s.cells[k].borderColor), `${KIND_LABEL[k]} 테두리 색상`),
+        make: (k) => inp(aciText(s.cells[k].borderColor), `${uiText(KIND_LABEL[k])} 테두리 색상`),
         read: (k, el) => {
           const c = parseAci((el as HTMLInputElement).value, false);
           if (!c) return `${KIND_LABEL[k]} 테두리 색상: ByBlock·ByLayer 또는 1~255`;

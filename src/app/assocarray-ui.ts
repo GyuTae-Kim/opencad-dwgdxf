@@ -8,6 +8,7 @@ import { arrayPath } from '../edit/assocarray/read';
 import { type ArrayParams, KIND_LABEL, cloneState } from '../edit/assocarray/types';
 import type { App } from './app';
 import { applyArrayState, arrayOf } from './assocarray-core';
+import { uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { h } from './ui/dom';
 
@@ -116,5 +117,6 @@ export function arrayPaletteGroup(app: App, handle: string): HTMLElement | null 
   if (info.state.removed.size) out.push(ro('지운 항목', String(info.state.removed.size)));
   if (info.state.replaced.size) out.push(ro('대체한 항목', String(info.state.replaced.size)));
   if (info.origin === 'infer') out.push(ro('기록', 'AutoCAD 배열(연관 객체를 풀지 못해 짐작한 값)'));
-  return h('div', { class: 'prop-group' }, h('h4', {}, `배열(${KIND_LABEL[p.kind]})`), ...out);
+  // 배열 유형 이름은 틀 「배열({0})」의 {0} 자리 — 화면 언어로 끼운다(492차: 영어 「array(직사각형)」)
+  return h('div', { class: 'prop-group' }, h('h4', {}, `배열(${uiText(KIND_LABEL[p.kind])})`), ...out);
 }
