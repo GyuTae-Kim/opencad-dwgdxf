@@ -9,7 +9,7 @@ import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
 import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
 import { byTip, markBy, pickColor } from './colorpick';
-import { closeOnBack, h, showMenu, tabKeyTarget } from './dom';
+import { closeOnBack, h, holdDrag, showMenu, tabKeyTarget } from './dom';
 import { icon } from './icons';
 import { NARROW_WIDTH, sheetFraction } from './layout';
 import { dynPaletteGroup } from '../dynblock';
@@ -195,7 +195,6 @@ export class Palette {
     grip.addEventListener('pointerdown', (ev) => {
       // 왼쪽(손가락·펜 끝)만(409차 — 오른쪽·가운데·펜 옆 단추로도 끌기를 시작해, 오른쪽 클릭이 다음 크기로 바꾸고 저장했다)
       if (ev.button !== 0) return;
-      grip.setPointerCapture(ev.pointerId);
       const asSheet = isSheet();
       const x0 = ev.clientX;
       const y0 = ev.clientY;
@@ -216,11 +215,10 @@ export class Palette {
         this.width = Math.max(240, Math.min(900, maxWidth(), w0 + (x0 - e.clientX)));
         this.fitWidth();
       };
-      const up = (e: Event) => {
-        grip.removeEventListener('pointermove', move);
-        grip.removeEventListener('pointerup', up);
-        grip.removeEventListener('pointercancel', up);
-        if (!moved && e.type === 'pointerup') {
+      // 떼기·취소에서 끝난다. 누른 채 탭이 숨으면 취소로 끝나고, 다시 누르면 남은 끌기를 먼저 끝낸다(485차 — 전에는 숨었다 돌아와 한 번 누르면
+      // 옛 떼기도 함께 돌아 크기가 두 칸 뛰었다)
+      holdDrag(grip, ev, move, (up) => {
+        if (!moved && up) {
           if (asSheet) {
             sheet = nextSize([0.25, 0.5, 0.8], sheet);
             parent.style.setProperty('--sheet-h', `${Math.round(sheet * 100)}%`);
@@ -236,10 +234,7 @@ export class Palette {
         } catch {
           /* 무시 */
         }
-      };
-      grip.addEventListener('pointermove', move);
-      grip.addEventListener('pointerup', up);
-      grip.addEventListener('pointercancel', up);
+      });
     });
   }
 

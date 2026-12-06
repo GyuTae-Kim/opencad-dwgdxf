@@ -18,7 +18,7 @@ import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
 import { browserKey, shortcutKey } from '../keys';
 import { pickColor } from '../ui/colorpick';
-import { closeOnBack, focusVisible, form, h, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
+import { closeOnBack, focusVisible, form, h, holdDrag, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
 import { type RenderCtx, ZWSP, fmtCss, fmtOfNode, getSel, readDoc, renderDoc, setSel } from './dom';
 import { installEditorStyle } from './style';
@@ -1361,28 +1361,26 @@ export class TextEditor {
       ev.stopPropagation();
       this.sync();
       this.pushUndo();
-      hd.setPointerCapture?.(ev.pointerId);
       const x0 = ev.clientX;
       const y0 = ev.clientY;
       const unit = this.scale > 0 ? this.scale * this.k : 1;
       const w0 = this.props.width > 0 ? this.props.width : this.box.offsetWidth / unit;
       const rot = this.scale > 0 ? (this.init.rotation ?? 0) : 0;
-      const move = (e: PointerEvent) => {
-        const d = (e.clientX - x0) * Math.cos(rot) - (e.clientY - y0) * Math.sin(rot);
-        this.props.width = Math.max(this.props.height, w0 + d / unit);
-        if (this.props.columns) this.props.columns = { ...this.props.columns, width: this.props.width };
-        this.place();
-      };
-      const up = () => {
-        hd.removeEventListener('pointermove', move as EventListener);
-        hd.removeEventListener('pointerup', up);
-        hd.removeEventListener('pointercancel', up);
-        this.box.focus();
-        setSel(this.box, this.doc, this.lastSel.a, this.lastSel.b);
-      };
-      hd.addEventListener('pointermove', move as EventListener);
-      hd.addEventListener('pointerup', up);
-      hd.addEventListener('pointercancel', up);
+      // 떼기·취소에서 끝나고, 누른 채 탭이 숨어도 끝난다(485차 — 전에는 숨었다 돌아와 단추 없이 손잡이 위를 지나면 폭이 바뀌었다)
+      holdDrag(
+        hd,
+        ev,
+        (e) => {
+          const d = (e.clientX - x0) * Math.cos(rot) - (e.clientY - y0) * Math.sin(rot);
+          this.props.width = Math.max(this.props.height, w0 + d / unit);
+          if (this.props.columns) this.props.columns = { ...this.props.columns, width: this.props.width };
+          this.place();
+        },
+        () => {
+          this.box.focus();
+          setSel(this.box, this.doc, this.lastSel.a, this.lastSel.b);
+        },
+      );
     });
     return hd;
   }
