@@ -131,7 +131,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(3);
   });
 
-  it('알림을 띄우는 자리 42(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 43(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+    // 470차 하나(올림·초점 멈춤 — 경고, 다른 자리 없는 글): 파일 꼴 끌기인데 목록이 빈 놓기의 「파일을 읽지 못했습니다.」(ui/shell.ts drop — tests/app/latepick470)
     // 412차 하나(단추 든 알림 — 시간으로 닫지 않음): 언어 사전 조각을 받지 못함(pwa-app offerReload — 새 판 배포 뒤 옛 탭, 「새로 고침」 단추·같은 실패는 하나만)
     // 408차 하나(ms 0 — 시간으로 닫지 않음): 그래픽 문맥을 잃은 동안 「그래픽을 다시 준비하는 중…」(view.ts 잃음 듣개 — 되찾으면 뗌, tests/ui/contextlost408)
     // 400차 셋(올림·초점 멈춤 — 경고): 숨김·30초 시계 자동 저장이 남기지 못함(autosave — 한 번), 넣은 SHX 글꼴·불러온 펜 표를 이 브라우저에 남기지 못함(shxfonts·ctblib)
@@ -156,7 +157,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/shxfonts.ts': 2,
       'src/app/ui/dom.ts': 2,
       'src/app/ui/mobileview.ts': 5,
-      'src/app/ui/shell.ts': 5,
+      'src/app/ui/shell.ts': 6,
       'src/app/view.ts': 1,
       'src/app/viewlink-app.ts': 5,
       'src/app/xcompare.ts': 1,
