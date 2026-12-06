@@ -879,6 +879,17 @@ export class DisplayListBuilder {
     return false;
   }
 
+  /**
+   * 494차: 지금 객체의 범위에 |값| > max인 좌표가 있으면 그 객체가 넣은 것을 모두 빼고 참(그린 것이 없거나 모두 안이면 거짓 — 그대로 둔다).
+   * 유한하지만 나올 수 없는 좌표·크기(±1E300 꼴 원 중심·반지름·글 높이·선 끝점 — 조각은 유한한 값만 거른다)의 객체는
+   * 범위를 1E300까지 키워 줌 맞춤이 멀쩡한 객체까지 한 점으로 만들었다. 모든 종류가 같은 상자를 키우므로 객체를 마감할 때 한 번 본다
+   */
+  dropIfBeyond(max: number): boolean {
+    if (this.minX >= -max && this.minY >= -max && this.maxX <= max && this.maxY <= max) return false;
+    this.dropEntity();
+    return true;
+  }
+
   private commitEntity(handle: string): void {
     const boxed = !!handle && this.minX <= this.maxX;
     if (boxed) this.reserveBox();
