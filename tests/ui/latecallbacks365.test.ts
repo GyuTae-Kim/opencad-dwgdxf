@@ -216,6 +216,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   'src/app/ui/shell.ts': [
     ['rt = window.setTimeout(() => {', '셈 밖'],
     ['setTimeout(() => {', '살아 있음'],
+    // 484차: 시작 화면 최근 문서 때 글을 다음 자정에 다시 쓰는 시계 — 머리에서 시작 화면이 숨었는지 본다(숨었으면 쓰지 않고 다시 걸지 않음), 목록을 새로 그리면 거두고 다시 건다
+    ['this.recentDay = window.setTimeout(() => {', '살아 있음'],
   ],
   'src/app/util2-misc.ts': [['setTimeout(() => input.focus());', '해 없음']],
   'src/app/util2-ui.ts': [['setTimeout(() => {', '둠']],
@@ -267,9 +269,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(SRC.has('src/app/app.ts') && SRC.has('src/editor.ts')).toBe(true);
   });
 
-  it('setTimeout 51줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
+  it('setTimeout 52줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
     expect(lines('setTimeout(')).toEqual(textOf(TIMEOUTS));
-    expect(Object.values(TIMEOUTS).flat()).toHaveLength(51);
+    expect(Object.values(TIMEOUTS).flat()).toHaveLength(52);
   });
 
   it('requestAnimationFrame 11줄(422차 글 편집기 둘 → 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
@@ -277,7 +279,7 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(Object.values(FRAMES).flat()).toHaveLength(11);
   });
 
-  it('거두는 짝: clearTimeout 28(388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계, 408차 view.ts 하나 — 문맥을 되찾으면 기다림 마감)·cancelAnimationFrame 2 — 파일마다', () => {
+  it('거두는 짝: clearTimeout 29(388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계, 408차 view.ts 하나 — 문맥을 되찾으면 기다림 마감, 484차 shell.ts 하나 — 최근 문서를 새로 그리면 자정 시계)·cancelAnimationFrame 2 — 파일마다', () => {
     expect(count('clearTimeout(')).toEqual({
       'src/app/app.ts': 12,
       'src/app/designcenter.ts': 1,
@@ -285,19 +287,20 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
       'src/app/plot.ts': 1,
       'src/app/psltscale.ts': 1,
       'src/app/ui/dom.ts': 1,
-      'src/app/ui/shell.ts': 1,
+      'src/app/ui/shell.ts': 2,
       'src/app/view.ts': 8,
     });
     expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
   });
 
-  it('판정 셈(표 1~3 — 62줄): 셈 밖 6·살아 있음 19·거둠 8·해 없음 27·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+  it('판정 셈(표 1~3 — 63줄): 셈 밖 6·살아 있음 20·거둠 8·해 없음 27·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
     // 366차: 둠 다섯 줄 가운데 넷(compare.ts nextFrame — 비교 시작·스냅샷, xcompare 시작, 놓은 자리 넣기 둘)을 살아 있음 보기로 고침(tests/ui/latecallbacks366.test.ts) — 남은 둠은 투명 CAL 답(util2-ui)
     // 388차: plot.ts PLOT 인쇄 60초 대체를 살아 있음 → 거둠(인쇄 영역을 걷는 길이 지운다)
     // 398차: 뒤로 단추 감시자의 Esc 표지 내리기 하나를 해 없음으로(ui/dom.ts)
     // 408차: 그림 내보내기의 문맥 되찾음 기다림 마감 하나를 거둠으로(view.ts whenRestored — 되찾으면 clearTimeout)
     // 422차: 글 편집기 틀 고리 두 줄(거둠)을 follow 한 줄(거둠)로 — 거둠 9 → 8
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 19, 거둠: 8, '해 없음': 27, 둠: 1, 고침: 1 });
+    // 484차: 시작 화면 최근 문서 자정 시계 하나(살아 있음 — 머리에서 시작 화면 숨김을 봄) — 살아 있음 19 → 20
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 8, '해 없음': 27, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {

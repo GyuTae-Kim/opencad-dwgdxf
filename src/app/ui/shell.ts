@@ -2444,12 +2444,14 @@ export class Shell implements UiHooks {
     const list = await this.recent.list().catch(() => []);
     if (seq !== this.recentSeq) return;
     this.recentClear.hidden = !list.length;
+    const now = Date.now();
+    // 날이 바뀌면 때 글을 다시 쓰는 시계(484차) — 새로 그릴 때마다 다시 건다(빈 목록은 걸지 않음)
+    this.recentDayTurn(list, now);
     if (!list.length) {
       // 마지막 줄 ✕·「모두 지우기」 뒤 초점을 받는 줄(289차 — tabindex -1: 코드로만 받고 Tab 차례에는 들지 않는다. 전에는 li라 focus()가 듣지 않아 문서로 빠졌다)
       this.recentList.replaceChildren(h('li', { class: 'recent-empty', tabindex: -1 }, '아직 연 문서가 없습니다.'));
       return;
     }
-    const now = Date.now();
     this.recentList.replaceChildren(
       ...list.map((r, i) => {
         // 파일 이름과 날짜(지금 화면 언어로 적는다 — datetext.ts)는 번역하지 않는다
@@ -2475,6 +2477,32 @@ export class Shell implements UiHooks {
         return h('li', { class: 'recent-row' }, open, del);
       }),
     );
+  }
+
+  /** 시작 화면 최근 문서 때 글을 날이 바뀔 때 다시 쓰는 시계(484차) */
+  private recentDay = 0;
+
+  /**
+   * 보이는 최근 문서 줄의 때 글을 다음 자정(이 기기 시각)에 그 자리에서 다시 쓴다(484차 — ROADMAP 483차 보고 (1)·394차 (1)의 「켜 둔 채로」 몫: 전에는 탭을
+   * 숨기지 않고 켜 둔 채 자정을 넘기면 어제 연 파일이 날짜 없이 「오후 3:00」(같은 날 꼴)으로, 해를 넘기면 연도 없이 남았다 — 시작 화면을 열 때·탭에 돌아올 때만
+   * 다시 읽었다). 줄을 새로 만들지 않아 줄에 있던 키보드 초점은 그대로. 시작 화면이 숨었으면 쓰지 않고 다시 걸지 않는다(열 때 다시 읽고 건다).
+   * 잠든 동안 시계가 멈추는 브라우저는 깨어 탭이 다시 보일 때(483차) 맞춘다
+   */
+  private recentDayTurn(list: readonly { size: number; time: number }[], now: number): void {
+    clearTimeout(this.recentDay);
+    if (!list.length) return;
+    const d = new Date(now);
+    // 다음 날 0시(일광 절약 시간이 바뀌는 날도 Date가 맞춘다) 뒤 1초 — 시계가 조금 이르게 울려도 날이 바뀐 뒤
+    const wait = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now + 1000;
+    this.recentDay = window.setTimeout(() => {
+      if (this.start.hidden) return;
+      const t = Date.now();
+      list.forEach((r, i) => {
+        const meta = this.recentList.querySelector(`#recent-meta-${i}`);
+        if (meta) meta.textContent = `${formatBytes(r.size)} · ${recentTimeLabel(r.time, t)}`;
+      });
+      this.recentDayTurn(list, t);
+    }, wait);
   }
 
   /**

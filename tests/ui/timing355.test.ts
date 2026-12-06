@@ -165,7 +165,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     });
   });
 
-  it('시간 미룸 setTimeout 51·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 52·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -196,7 +196,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/textedit/editor.ts': 2,
       // 398차: 뒤로 단추 감시자의 「지금 Esc」 표지를 다음 일 차례에 내리는 0ms 하나(내용을 닫지 않음)
       'src/app/ui/dom.ts': 4,
-      'src/app/ui/shell.ts': 2,
+      // 484차: 시작 화면 최근 문서 때 글을 다음 자정에 다시 쓰는 시계 하나(내용을 닫지 않음 — 날이 바뀐 때 글로, 시작 화면이 숨으면 쓰지 않음)
+      'src/app/ui/shell.ts': 3,
       'src/app/util2-misc.ts': 1,
       'src/app/util2-ui.ts': 1,
       // 408차: 그림 내보내기가 그래픽 문맥을 되찾을 때까지 기다리는 마감 하나(whenRestored — 내용을 닫지 않음, 되찾으면 거둠)
