@@ -1077,7 +1077,9 @@ export class SceneBuilder {
 
   /** 최상위 객체 하나를 마감한다. 메모리가 모자라면 이 객체만 빠지고 다음 객체로 간다 */
   private closeEntity(handle: string): void {
-    if (!this.out.endEntity(handle)) this.warnInc('entity.memory_dropped');
+    // 494차: 나올 수 없는 좌표·크기(±1E300 꼴 — 블록 참조 칸과 같은 상한)의 객체는 넣지 않고 경고한다 — 넣으면 범위·화면 좌표가 망가진다
+    if (this.out.dropIfBeyond(PLACEMENT_MAX)) this.warnInc('entity.failed');
+    else if (!this.out.endEntity(handle)) this.warnInc('entity.memory_dropped');
   }
 
   /** 미리 보기 조각을 보낸다. 메모리가 모자라면 이번 조각만 건너뛴다(최종 표시 목록은 그대로다) */
@@ -2651,7 +2653,10 @@ export function buildSpace(doc: CadDocument, blockName: string, opt: BuildOption
 }
 
 
-/** 블록 참조 배치 행렬 칸의 상한: 2^64 = Float32 최댓값의 제곱근(배치 칸과 블록 안 좌표가 둘 다 이 안이면 곱이 Float32 안 — SKP와 같은 상한) */
+/**
+ * 블록 참조 배치 행렬 칸의 상한: 2^64 = Float32 최댓값의 제곱근(배치 칸과 블록 안 좌표가 둘 다 이 안이면 곱이 Float32 안 — SKP와 같은 상한).
+ * 494차부터 최상위 객체 범위의 상한으로도 쓴다(closeEntity — 지도 좌표 1E7·큰 도면 4E9보다 훨씬 크고 나올 수 없는 1E300보다 훨씬 작다)
+ */
 const PLACEMENT_MAX = 2 ** 64;
 
 /**
