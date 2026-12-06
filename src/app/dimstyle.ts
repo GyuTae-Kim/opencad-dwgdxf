@@ -35,6 +35,8 @@ interface VarField {
    * −3 기본값)도 같다. 숫자 칸은 휴대폰·태블릿에 소수 자판(inputmode="decimal")을 띄우는데 그 자판은 음수 기호를 약속하지 않아 이 칸들에는 두지 않는다
    */
   signed?: true;
+  /** 정수 칸의 아래 한도(없으면 0). DIMADEC −1 = 1차 단위 정밀도(DIMDEC)를 따름(499차 — Autodesk 도움말 DIMADEC −1~8) */
+  min?: number;
 }
 
 const ARROWS: Opt[] = [
@@ -226,7 +228,7 @@ const TABS: [string, VarField[]][] = [
           { value: '3', label: '라디안' },
         ],
       },
-      { v: 'DIMADEC', label: '각도 정밀도', kind: 'int' },
+      { v: 'DIMADEC', label: '각도 정밀도', kind: 'int', signed: true, min: -1 },
     ],
   ],
   [
@@ -550,7 +552,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
           bad.remove();
           i.removeAttribute('aria-invalid');
           i.removeAttribute('aria-describedby');
-          const used = f.kind === 'int' ? Math.max(0, Math.round(n)) : f.kind === 'lw' ? (n < 0 ? Math.round(n) : Math.round(n * 100)) : f.kind === 'color' ? Math.max(0, Math.min(256, Math.round(n))) : n;
+          const used = f.kind === 'int' ? Math.max(f.min ?? 0, Math.round(n)) : f.kind === 'lw' ? (n < 0 ? Math.round(n) : Math.round(n * 100)) : f.kind === 'color' ? Math.max(0, Math.min(256, Math.round(n))) : n;
           set(f.kind === 'angle' ? (n * Math.PI) / 180 : used);
           // 칸에는 쓰는 값을 다시 보인다(403차 — 정수·색 칸은 반올림·묶은 값(2.7 → 3·300 → 256)을 쓰고 칸에는 친 글이 남았다)
           i.value = String(f.kind === 'lw' && used >= 0 ? used / 100 : used);
