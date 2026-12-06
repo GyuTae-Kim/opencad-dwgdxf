@@ -163,13 +163,14 @@ async function configureDialog(app: App, ctx: CommandContext, st: DocState): Pro
   const downBtn = h('button', { class: 'ltx-btn', type: 'button', title: '아래로 이동', 'aria-label': '아래로 이동' }, '▼');
   downBtn.addEventListener('click', () => move(1));
   const checks = STD_KINDS.map((k) => {
-    // 이름은 감싼 label의 보이는 글과 같은 식(353차 — WCAG 2.5.3: 전에는 「표준」이 빠진 종류 이름뿐)
-    const c = h('input', { type: 'checkbox', checked: kinds.has(k), 'aria-label': `${STD_KIND_LABEL[k]} 표준` }) as HTMLInputElement;
+    // 이름은 감싼 label의 보이는 글과 같은 식(353차 — WCAG 2.5.3: 전에는 「표준」이 빠진 종류 이름뿐).
+    // 종류 이름은 틀 「{0} 표준」의 {0} 자리 — 화면 언어로 끼운다(492차: 영어 「Layer 표준」·「치수 스타일 Standard」)
+    const c = h('input', { type: 'checkbox', checked: kinds.has(k), 'aria-label': `${uiText(STD_KIND_LABEL[k])} 표준` }) as HTMLInputElement;
     c.addEventListener('change', () => {
       if (c.checked) kinds.add(k);
       else kinds.delete(k);
     });
-    return h('label', { class: 'ltx-check' }, c, `${STD_KIND_LABEL[k]} 표준`);
+    return h('label', { class: 'ltx-check' }, c, `${uiText(STD_KIND_LABEL[k])} 표준`);
   });
   const body = h(
     'div',
@@ -247,7 +248,8 @@ function fixProblem(app: App, ctx: CommandContext, st: DocState, p: StdProblem, 
 }
 
 function problemText(p: StdProblem): string {
-  const k = STD_KIND_LABEL[p.kind];
+  // 종류 이름은 문제 글 틀의 {0} 자리 — 화면 언어로 끼운다(492차: 영어 「도면층 The name … is non-standard」)
+  const k = uiText(STD_KIND_LABEL[p.kind]);
   return p.type === 'name' ? `${k} "${ft(p.name)}"의 이름이 표준이 아닙니다(표준 파일에 없는 이름).` : `${k} "${ft(p.name)}"의 특성이 표준이 아닙니다.`;
 }
 

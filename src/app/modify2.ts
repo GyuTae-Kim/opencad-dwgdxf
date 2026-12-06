@@ -35,6 +35,7 @@ import { form } from './ui/dom';
 import type { OverlayGeom, Pt } from './view';
 import { MSG } from '../edit/geom/types';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 
@@ -334,7 +335,8 @@ export function registerModify2Commands(app: App): void {
         '중복 객체 삭제',
         [
           { key: 'tol', label: '공차', type: 'number', value: Number(saved.tol ?? 0.000001) },
-          ...PROPS.map(([k, label]) => ({ key: `ig_${k}`, label: `무시: ${label}`, type: 'check' as const, value: !!saved[`ig_${k}`] })),
+          // 칸 이름(특성 이름)은 틀 「무시: {0}」의 {0} 자리라 번역층이 옮기지 않는다 — 화면 언어로 끼운다(492차: 영어 「Ignored: 색상」)
+          ...PROPS.map(([k, label]) => ({ key: `ig_${k}`, label: `무시: ${uiText(label)}`, type: 'check' as const, value: !!saved[`ig_${k}`] })),
           { key: 'opt', label: '폴리선 내의 세그먼트 최적화', type: 'check', value: saved.opt !== false },
           { key: 'width', label: '폴리선 세그먼트 폭 무시', type: 'check', value: !!saved.width },
           { key: 'nobreak', label: '폴리선 분할 안 함', type: 'check', value: !!saved.nobreak },
