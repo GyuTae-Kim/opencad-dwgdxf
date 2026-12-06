@@ -3,6 +3,31 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-06(473차): 영어·독일어 화면에서 표 1행·선 하나·스타일 하나·1일이 「Insert row above: table of 1 rows × 1 columns」·「1 Linien wurden abgerundet.」·「Deleted 1 text styles.」·「1 days 12:00:00」로 보이던 것(455차가 남긴 수에 따른 말 꼴 — 남은 갈래 모두, 455차 복수 꼴 줄기 끝)
+
+### 근거와 표
+- 주제는 리드가 정함: 455차가 다음 차수로 둔 영어·독일어 「{n} + 복수 명사」의 남은 갈래 여섯 모두 — 455차 셈(tests/plural455.test.ts 표) 줄 60/60·스타일·선종류 24/20·도형 5/5·시간 4/3·쪽 1/1·바이트 1/1,
+  합 영어 95·독일어 90 자리(열쇠 65). 줄 = 표 고치기 결과 줄 21종(`${label}: 표 ${rows}행 ${cols}열`)·TABLE 만들기·TABLEEXPORT·추출·MINSERT 꼴 넣기·모깎기·모따기 여러 선·SKETCH 기록,
+  스타일 = 디자인센터·PURGE·선종류 불러오기·DIMSTYLE 가져오기·CAD 표준·도면 통계, 도형 = 버린 도형·읽기 한도·쓰기에서 뺀 도형 경고, 시간 = 자동 저장 간격·총 편집 시간, 쪽 = 모든 배치 플롯, 바이트 = DWGPROPS 크기.
+- 고침(값만 — 원문 열쇠·일본어·중국어·src 바뀜 0, 새 원문·새 사전 열쇠 0, 영어 65·독일어 64 값, 사전 넷 열쇠 9482·차례 그대로):
+  그 사전이 이미 쓰던 명사(s) 꼴(영어 「sheet page(s)」·「dimension style(s)」, 독일어 Objekt(e)·Referenz(en)·Layer(n)) — row(s)·column(s)·line(s)·linetype(s)·text style(s)·dimension style(s)·multileader style(s)·table style(s)·group(s)·day(s)·minute(s)·page(s)·byte(s),
+  Zeile(n)·Spalte(n)·Linie(n)·Linientyp(en)·Textstil(e)·Bemaßungsstil(e)·Tabellenstil(e)·Multileader-Stil(e)·Multilinienstil(e)·Gruppe(n)·Tag(e)·Minute(n)·Seite(n)(독일어 합성어 끝 -stile 넷은 455차 셈 밖이었지만 같은 꼴이라 함께).
+  도형 경고 셋은 「명사: {n}」 꼴(「Discarded entities that do not belong to any block: {0}.」·「Verworfene grafische Objekte, …: {0}.」, 읽기 한도 「The number of entities exceeded the limit ({0}) …」)로 —
+  316·318차가 고정한 낱말 entities·grafische Objekte 그대로. 독일어 바이트는 수 뒤 단위 꼴 「{0} Byte」(단·복수 같음 — 455차 「{0} gelöschte Layer」 꼴). 모든 배치 플롯은 배치가 둘 이상일 때만 보여 틀린 적은 없지만 표를 0으로 두려 같은 꼴로.
+  같은 값 안 뜻 잘못도 함께: 독일어 「{0}개 선이 {1}되었습니다」 「{0} Zeilen waren {1}」(Zeilen = 표 행) → 「{0} Linie(n) wurden {1}」, 「이어진 객체를 묶어 {0}개 줄로 간격띄웁니다」 영어 「by {0} lines」·독일어 「um {0} Linien versetzen」
+  (간격 거리로 읽힘 — {0}은 이어진 줄의 수) → 「Offsetting the joined objects as {0} chain(s).」·「… als {0} Kette(n) versetzt.」, 영어 그리기 횟수 「Draw {1} times」 → 이름표 꼴 「Draw calls {1}」,
+  독일어 추출·표 만들기 「Extrahierte …」·「Erstellte eine Tabelle …」(주어 없는 과거형) → 「… extrahiert.」·「Tabelle … erstellt」. 동사 수 일치(were·wurden)는 455차 판단대로 괄호 꼴과 함께 둠.
+- 시험 `tests/plural473.test.ts`: 가) 남은 갈래 복수 값 0(독일어 합성어 -stile 포함), 나) 고친 열쇠가 네 사전에 그대로·한국어 없음·이미 쓰던 꼴·표 이름 줄 = 이름 + 틀, 다) 수 0·1·2를 넣은 결과 줄 예순하나가 네 언어 모두 한국어 없이·1에서 복수 꼴 없이,
+  라) 뜻 잘못 셋과 같은 사전 낱말(총 편집 시간 = 「{0}일」 값 + 시각, 도형 = entities·grafische Objekte). 고치기 전 4 실패(가) 어김 129) → 고친 뒤 4 통과(로컬 0.08초 — 무게표 밖, 무게 없는 파일 6/12).
+  plural455 다음 차수 표의 여섯 줄 → 모두 0, 수를 넣은 옛 결과 글을 통째 고정한 줄 셋을 값 바꾸기 전에 찾아 함께 고침(i18n-datefmt345 「1 days 12:00:00」·i18n-leader300 「table of 4 rows × 3 columns」·i18n-script311 「3 Linientypen」과 CNT 꼴).
+- 재발 막기: 472차 끝 묶음 첫 실패(수 넣은 옛 결과 글을 `{n}` 틀로만 찾음)대로, 값을 바꾸기 전에 tests 전체를 「수 + 옛 복수 명사」 꼴로 먼저 찾음(.runtime/r473/ref473.mjs 읽기 모드) — 끝 묶음 57파일 첫 번에 통과.
+- **455차 복수 꼴 줄기 끝**: 455차가 나눈 갈래(객체·블록·도면층 455차, 배치 468차, 블록 참조·속성 472차, 나머지 여섯 473차) 모두 0. 단·복수 열쇠 나누기(PluralRules)는 사용자 결정 거리로 그대로.
+- 크기: src 바뀜 0 — 첫 화면 JS·CSS 그대로(사전 조각만).
+- 영어·독일어 화면에서 표 행 하나 넣기·선 하나 모깎기 명령행 글 실제 확인은 하지 않음 — 부하로 생략, CI가 시험·빌드 검사를 한다(휴대폰 검사 포함).
+
+### CI
+- 472차 PR 실행(47650148663 Mobile validation 1분 37초·47650148645 SEO validation 48초, 모두 성공)과 main 배포(47650704955, 1분 29초 성공): 467·471차가 가른 그대로(시험 조각·러너 CPU, 조각 수 늘리기는 결정 거리) — 새로 분명한 줄일 길 없음. 워크플로·무게표 바꿈 0.
+
 ## 2026-12-06(472차): 영어·독일어 화면에서 참조 하나를 동기화·대치하거나 속성 하나를 바꾸면 「Synchronized 1 references in block DOOR.」·「1 Attribute geändert.」로 보이고, COUNT가 「Block 3 species」, 독일어 태그 이름 겹침이 「WIDTH Tags sind bereits vorhanden.」로 보이던 것(455차가 남긴 수에 따른 말 꼴 — 블록 참조·속성 갈래)
 
 ### 근거와 표
