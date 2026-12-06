@@ -1772,6 +1772,11 @@ export class SceneBuilder {
         const local = multiplyInto(S[4]!, setTranslation(S[1]!, e.insert.x, e.insert.y, e.insert.z), S[3]!);
         // 깊이마다 행렬 하나를 되쓴다: 이 칸을 다 그릴 때까지만 쓰고, 안쪽 블록은 더 깊은 자리를 쓴다
         const m = multiplyInto(this.depthMats[ctx.depth]!, om, multiplyInto(S[5]!, local, setTranslation(S[0]!, -b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
+        // 493차: 나올 수 없는 배치(±1E300 꼴 배율·삽입점·기준점·간격)의 칸은 그리지 않는다 — 그리면 범위·화면 좌표가 망가진다
+        if (!placementOk(m)) {
+          this.warnInc('entity.failed');
+          continue;
+        }
         const clip = b.flags & 4 && !b.entities.length ? null : this.xclipPolygon(e, m);
         if (clip) this.out.pushClip(clip.poly, clip.inverted);
         this.blockContents(b, e, m, ctx);
@@ -2645,6 +2650,19 @@ export function buildSpace(doc: CadDocument, blockName: string, opt: BuildOption
   return new SceneBuilder(doc, opt).build(blockName);
 }
 
+
+/** 블록 참조 배치 행렬 칸의 상한: 2^64 = Float32 최댓값의 제곱근(배치 칸과 블록 안 좌표가 둘 다 이 안이면 곱이 Float32 안 — SKP와 같은 상한) */
+const PLACEMENT_MAX = 2 ** 64;
+
+/**
+ * 493차: 블록 참조 한 칸의 배치 행렬(4×4, 행 우선) 가운데 화면에 쓰는 x'·y' 두 줄(8칸)이 그릴 수 있는 값인지 — 모두 유한하고 |값| ≤ PLACEMENT_MAX.
+ * 깨진 배율·삽입점·블록 기준점·MINSERT 간격이 유한하지만 나올 수 없는 값(±1E300)이면 펼친 좌표가 화면 Float32에서 무한이 되고 범위가 1E300까지 커져
+ * 줌 맞춤이 멀쩡한 객체까지 한 점으로 만들었다 — 경고 없이. z 줄은 2D 화면에 쓰지 않아 보지 않는다
+ */
+function placementOk(m: Mat): boolean {
+  for (let i = 0; i < 8; i++) if (!(Math.abs(m[i]!) <= PLACEMENT_MAX)) return false;
+  return true;
+}
 
 /** 2D 아핀 부분([a, b, c, d, e, f] — x' = a x + c y + e)의 역. 4×4 행렬 m에서 */
 function invert2d(m: Mat): [number, number, number, number, number, number] | null {
