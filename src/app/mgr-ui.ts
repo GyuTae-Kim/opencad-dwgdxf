@@ -2,7 +2,7 @@
  * 관리·출력 대화상자(BLOCK·DWGPROPS·OPTIONS·SYSVDLG·ALIASEDIT·PAGESETUP …)가 함께 쓰는 화면 도우미.
  * 탭·입력 칸·목록·결과를 돌려주는 대화상자. CSS 접두사는 mgr-.
  */
-import { dialog, h, tabKeyTarget } from './ui/dom';
+import { dialog, h, parseDecimal, tabKeyTarget } from './ui/dom';
 
 const STYLE = `
 .mgr-dlg{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -96,10 +96,12 @@ export function group(legend: string, ...children: (Node | null | false)[]): HTM
   return h('fieldset', { class: 'mgr-group' }, h('legend', {}, legend), ...children);
 }
 
-/** 숫자 칸 읽기(빈칸·숫자가 아니면 NaN) */
+/**
+ * 숫자 칸 읽기(빈칸·숫자가 아니면 NaN) — 403차 대화 상자 숫자 칸 규칙(parseDecimal: 유한 값만, 0x10은 NaN, 전각 숫자·소수점이 쉼표인 화면 언어의
+ * 1,5는 읽음). 488차: 전에는 Number라 1e309·Infinity를 무한으로 읽어 「0보다 큰가」만 보던 EATTEDIT 높이·폭 비율이 무한 값을 도면에 넣었다
+ */
 export function numOf(el: HTMLInputElement): number {
-  const t = el.value.trim();
-  return t ? Number(t) : NaN;
+  return parseDecimal(el.value);
 }
 
 /**
