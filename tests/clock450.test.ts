@@ -72,6 +72,7 @@ const CLOCKS: Readonly<Record<string, readonly [Kind, string]>> = {
   'tests/app/swupdate412.test.ts': ['wait', WAIT],
   'tests/app/interrupt439.test.ts': ['wait', WAIT],
   'tests/app/plain447.test.ts': ['wait', WAIT],
+  'tests/app/rawerror467.test.ts': ['wait', WAIT],
   'tests/app/save-confirm.test.ts': ['wait', WAIT],
   'tests/app/embed414.test.ts': ['wait', WAIT],
   'tests/app/landmarks446.test.ts': ['wait', WAIT],
