@@ -70,7 +70,10 @@ export function gripPoints(e: Entity, doc: CadDocument): GripPoint[] {
     case 'LINE':
       return [g('start', e.start, 'end'), g('mid', mid(e.start, e.end), 'mid'), g('end', e.end, 'end')];
     case 'ARC': {
-      const pc = entityPath(e)!.pieces[0]!;
+      // 527차(리드): 반지름 0·음수 호는 그리지 않아 경로가 없다 — 그립도 없다(멈추지 않음)
+      const path = entityPath(e);
+      if (!path) return [];
+      const pc = path.pieces[0]!;
       const c = pc.k === 'arc' ? pc.c : affApply(planProj(e.extrusion, e.center.z), e.center);
       return [g('center', c, 'cen'), g('start', pieceAt(pc, 0), 'end'), g('mid', pieceAt(pc, 0.5), 'mid'), g('end', pieceAt(pc, 1), 'end')];
     }
@@ -85,7 +88,10 @@ export function gripPoints(e: Entity, doc: CadDocument): GripPoint[] {
       ];
     }
     case 'ELLIPSE': {
-      const pc = entityPath(e)!.pieces[0] as EllPiece;
+      // 527차(리드): 축비 0·음수·주축 0 타원도 경로가 없다 — 그립 없음
+      const path = entityPath(e);
+      if (!path) return [];
+      const pc = path.pieces[0] as EllPiece;
       const out = [
         g('center', pc.c, 'cen'),
         g('maj+', add(pc.c, pc.u), 'qua'),
@@ -93,7 +99,7 @@ export function gripPoints(e: Entity, doc: CadDocument): GripPoint[] {
         g('maj-', sub(pc.c, pc.u), 'qua'),
         g('min-', sub(pc.c, pc.v), 'qua'),
       ];
-      if (!entityPath(e)!.closed) out.push(g('start', pieceAt(pc, 0), 'end'), g('end', pieceAt(pc, 1), 'end'));
+      if (!path.closed) out.push(g('start', pieceAt(pc, 0), 'end'), g('end', pieceAt(pc, 1), 'end'));
       return out;
     }
     case 'LWPOLYLINE':

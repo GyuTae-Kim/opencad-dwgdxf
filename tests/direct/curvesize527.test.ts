@@ -14,6 +14,8 @@ import { entitySnaps } from '../../src/app/snap';
 import { entityLength } from '../../src/app/inquiry';
 import { entityPath } from '../../src/edit/geom/path';
 import { identity } from '../../src/geom/matrix';
+import { gripPoints } from '../../src/edit/geom/grips';
+import { offsetEntity } from '../../src/edit/geom/offset';
 
 /** 객체 하나의 DXF 글 줄(층 0) */
 const ent = (type: string, pairs: [number, string | number][]): string[] => ['0', type, '8', '0', ...pairs.flatMap(([c, v]) => [String(c), String(v)])];
@@ -78,5 +80,38 @@ describe('527차: 반지름 0·음수 원·호, 축비 0·음수·주축 0 타�
     const only = read([insert], [LINE]);
     const mixed = read([insert], [circle(-2), arc(0), ellipse(4, -0.5), LINE]);
     expect(snaps(mixed, first(mixed))).toEqual(snaps(only, first(only)));
+  });
+});
+
+// 리드: 경로가 없어진 원·호·타원을 경로가 늘 있다고 믿던 자리(그립 `entityPath(e)!`·간격 띄우기·EXTRIM 절단 모서리)가 멈추지 않는다
+describe('527차 리드: 경로가 없는 규격 밖 원·호·타원을 그립·간격 띄우기가 멈추지 않고 넘긴다', () => {
+  const BAD: [string, string[]][] = [
+    ['원 반지름 0', circle(0)],
+    ['원 반지름 음수', circle(-2)],
+    ['호 반지름 0', arc(0)],
+    ['호 반지름 음수', arc(-2)],
+    ['타원 축비 0', ellipse(4, 0)],
+    ['타원 축비 음수', ellipse(4, -0.5)],
+    ['타원 주축 길이 0', ellipse(0, 0.5)],
+  ];
+
+  it.each(BAD)('%s — 그립 목록이 멈추지 않는다(호·타원은 그립 없음, 원은 옛 그립 그대로)', (name, e) => {
+    const doc = read([e]);
+    const s = first(doc);
+    const grips = gripPoints(s, doc);
+    if (s.type === 'CIRCLE') expect(grips.map((g) => g.id)).toEqual(['center', 'q0', 'q1', 'q2', 'q3']);
+    else expect(grips, name).toEqual([]);
+  });
+
+  it.each(BAD)('%s — 간격 띄우기는 새 객체 없이 알림 글', (_, e) => {
+    const r = offsetEntity(first(read([e])), 1, { x: 5, y: 5 });
+    expect(r.add ?? []).toEqual([]);
+    expect(r.message).toBeTruthy();
+  });
+
+  it('대조 — 멀쩡한 호의 그립 넷 · 간격 띄우기 호 하나', () => {
+    const doc = read([arc(2)]);
+    expect(gripPoints(first(doc), doc).map((g) => g.id)).toEqual(['center', 'start', 'mid', 'end']);
+    expect(offsetEntity(first(doc), 1, { x: 5, y: 5 }).add).toHaveLength(1);
   });
 });
