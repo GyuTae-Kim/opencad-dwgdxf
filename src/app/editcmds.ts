@@ -62,6 +62,18 @@ export function setMatchSettings(on: ReadonlySet<string>, before?: ReadonlySet<s
 const COMMON_PROPS = ['color', 'layer', 'linetype', 'ltscale', 'lineweight', 'transparency', 'thickness', 'plotStyle'] as const;
 
 /**
+ * Autodesk 특성 설정 대화 상자: 선종류·선종류 축척은 속성·해치·여러 줄 문자·점·뷰포트를 뺀 모든 객체에, 두께는 호·속성·원·선·점·2D 폴리선·영역·문자에만 쓴다.
+ * 502차 — 전에는 대상 종류와 관계없이 덮어 뷰포트 테두리 선종류까지 원본 선종류로 바꿨다. 속성은 속성 정의도(두께 목록의 속성은 고를 수 있는 속성 정의여야 뜻이 있다)
+ */
+const NO_LINETYPE = new Set(['ATTRIB', 'ATTDEF', 'HATCH', 'MTEXT', 'POINT', 'VIEWPORT']);
+const THICKNESS_KINDS = new Set(['ARC', 'ATTRIB', 'ATTDEF', 'CIRCLE', 'LINE', 'POINT', 'LWPOLYLINE', 'REGION', 'TEXT']);
+function takesProp(k: string, e: Entity): boolean {
+  if (k === 'linetype' || k === 'ltscale') return !NO_LINETYPE.has(e.type);
+  if (k === 'thickness') return THICKNESS_KINDS.has(e.type) || (e.type === 'POLYLINE' && e.kind === '2d');
+  return true;
+}
+
+/**
  * 폴리선의 그리는 세그먼트가 모두 같은 폭이면 그 폭, 폭이 바뀌면 null(MATCHPROP 폴리선 칸).
  * 정점 폭이 0이면 전역 폭으로 그리고(그리기·경로와 같은 셈), 열린 폴리선의 끝 정점 폭은 그리지 않아 세지 않는다.
  */
@@ -85,7 +97,7 @@ export function matchProps(src: Entity, dst: Entity, on: ReadonlySet<string> = m
   const c = cloneEntity(dst) as unknown as Record<string, unknown>;
   const s = src as unknown as Record<string, unknown>;
   for (const k of COMMON_PROPS) {
-    if (!on.has(k)) continue;
+    if (!on.has(k) || !takesProp(k, dst)) continue;
     if (s[k] === undefined) delete c[k];
     else c[k] = structuredClone(s[k]);
   }
