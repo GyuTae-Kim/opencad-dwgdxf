@@ -9550,5 +9550,9 @@
   "점이 모자란 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다.": "{0} Unterlage-Zuschneidegrenze(n) hatte(n) zu wenige Punkte; diese Unterlagen werden ohne Zuschneiden vollständig gezeichnet.",
   "참고: 점이 모자란 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다. ({1})": "Hinweis: {0} Unterlage-Zuschneidegrenze(n) hatte(n) zu wenige Punkte; diese Unterlagen werden ohne Zuschneiden vollständig gezeichnet. ({1})",
   "점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다.": "{0} Rasterbild-Zuschneidegrenze(n) hatte(n) nur einen Punkt; diese Bilder werden ohne Zuschneiden vollständig gezeichnet.",
-  "참고: 점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Hinweis: {0} Rasterbild-Zuschneidegrenze(n) hatte(n) nur einen Punkt; diese Bilder werden ohne Zuschneiden vollständig gezeichnet. ({1})"
+  "참고: 점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Hinweis: {0} Rasterbild-Zuschneidegrenze(n) hatte(n) nur einen Punkt; diese Bilder werden ohne Zuschneiden vollständig gezeichnet. ({1})",
+  "값이 유한하지 않은 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다.": "{0} Rasterbild-Zuschneidegrenze(n) hatte(n) Werte, die keine endlichen Zahlen sind; diese Bilder werden ohne Zuschneiden vollständig gezeichnet.",
+  "참고: 값이 유한하지 않은 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Hinweis: {0} Rasterbild-Zuschneidegrenze(n) hatte(n) Werte, die keine endlichen Zahlen sind; diese Bilder werden ohne Zuschneiden vollständig gezeichnet. ({1})",
+  "값이 유한하지 않은 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다.": "{0} Unterlage-Zuschneidegrenze(n) hatte(n) Werte, die keine endlichen Zahlen sind; diese Unterlagen werden ohne Zuschneiden vollständig gezeichnet.",
+  "참고: 값이 유한하지 않은 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다. ({1})": "Hinweis: {0} Unterlage-Zuschneidegrenze(n) hatte(n) Werte, die keine endlichen Zahlen sind; diese Unterlagen werden ohne Zuschneiden vollständig gezeichnet. ({1})"
 }
