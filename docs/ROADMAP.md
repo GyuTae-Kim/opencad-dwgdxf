@@ -665,11 +665,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (`io/xclipcheck.ts` `finiteClip`, 시험 `tests/dxf/xclipnan514.test.ts`). 해치 경계 고리 `length >= 6` 거르개(`render/hatch.ts`)는 넓이 0 고리만 빼 그림이 같아 셈 0
 - [x] 뷰포트 자르기 경계를 그리기가 쓰지 못하는 것의 읽기 경고(515차, 514차 남은 「뷰포트 자르기 고리」): VIEWPORT 340이 가리키는 객체가 없거나 윤곽 종류(LWPOLYLINE·POLYLINE·CIRCLE·ELLIPSE·SPLINE)가
   아니거나 꼭짓점 둘 미만 폴리선이면 그리기(`app/scene.ts` `viewportXf`·`outlineOf`)가 자르기를 버려 사각형 뷰포트 전체(경계 밖 모형까지)가 보이던 것 — 이제 DXF·DWG 읽기에서 세어
-  경고 `viewport.clip_boundary`. 그림은 그대로(`io/xclipcheck.ts` `lostViewportClips`, 시험 `tests/dxf/vpclip515.test.ts`). `render/displaylist.ts` `poly.length < 6`은 닿는 길 0
+  경고 `viewport.clip_boundary`. 그림은 그대로(`io/xclipcheck.ts` `lostViewportClips` — 516차부터 `lostClips`, 시험 `tests/dxf/vpclip515.test.ts`). `render/displaylist.ts` `poly.length < 6`은 닿는 길 0
+- [x] 점이 모자란 언더레이 자르기 경계의 읽기 경고(516차, 515차가 바로잡은 다음 후보): 자르기를 켠(280 비트 1) PDF·DWF·DGN 언더레이의 경계 점이 하나이거나 점 셋의 끝 점이 첫 점이면
+  그리기(`render/build.ts` `underlay` `clip.length < 6`)가 자르기를 버려 PDF 페이지 전체가 보이던 것 — 이제 DXF·DWG 읽기에서 세어 경고 `underlay.clip_boundary`. 그림은 그대로
+  (`io/xclipcheck.ts` `lostClips`·`shortUnderlayClip` — 515차 블록 객체 훑기 안, 시험 `tests/dxf/ulclip516.test.ts`). 참조 핸들 객체를 못 찾으면 null로 버리는 꼴(515차 다른 앱 후보)은 그리기 자리 0
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
-  XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 고리 거르개의 다음 후보(515차 바로잡음):
-  514차가 「뷰포트」로 적은 `render/build.ts` `clip.length < 6`은 언더레이(PDF·DWF·DGN) 자르기 경계 — 그림이 틀리는지부터 셈. 뷰포트 경계의 남은 갈래(515차):
+  XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):
+  점이 유한하지 않은 경계(그림이 어떻게 되는지부터)·경계가 없는 언더레이를 파일 없이 그릴 때 테두리 0·IMAGE 자르기 경계(같은 꼴인지부터 셈). 뷰포트 경계의 남은 갈래(515차):
   종류는 맞지만 윤곽이 점 셋 미만(원 반지름 0·스플라인 제어점 모자람 — 기하를 펴야 셈)·윤곽 종류가 아닌 경계(REGION 등)를 그리기에서 펴는 것.
   앞만 수인 글(「1.2.3」·「1,5」)을 parseFloat가 앞부분만 읽는 것은 쉼표 소수 파일의 지금 동작이 바뀌어 판단 거리. 못 읽는 좌표 객체를 그림에서 뺄지도 판단 거리(지금은 0으로 두고 알림).
   (3) OBJECTS 구역에서 핸들 없는 객체가 말없이 빠짐(`io/dxf/reader.ts` — 실제 파일 근거부터)
