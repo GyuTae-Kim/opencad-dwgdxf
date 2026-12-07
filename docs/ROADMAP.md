@@ -687,6 +687,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   조정점 하나를 점으로, 조정점·맞춤점이 모자라면 아무것도 없이 경고 없이 그렸다 — 이제 그리지 않고 `entity.failed`(522차 꼴, 새 훑기 0, 시험 `tests/render/splinesize523.test.ts`).
   문자 높이 0·음수·너비 비율 0·음수는 `text/layout.ts`가 이미 거름(뒤집힌 글 아님). 남은 갈래: 매듭 수가 맞지 않는 스플라인을 고른 매듭으로 말없이 그림(알리려면 새 원문 — 쓰기는 `spline.knots_fixed`),
   해치 경계 스플라인 변의 차수 0(`render/hatch.ts` 경계 고리 길), SHAPE 너비 비율 음수(`build.ts` `widthFactor || 1`), 해치 경계 호 변의 반지름 0·음수, 남은 earcut 직접 부름(`render/hatch.ts` 하나).
+- [x] 경계 변 값이 규격 밖인 해치(524차, 523차 남은 갈래): 경계 고리 만들기(`render/hatch.ts` `pathLoop`)가 호 변 반지름 음수를 중심 건너편에, 타원 변 축비 음수를 장축 건너편 반쪽으로,
+  스플라인 변 차수 0·음수를 조정점 꺾은선으로·조정점 하나를 점으로 만들어 다른 모양으로 칠하거나, 반지름 0·축비 0·주축 0·조정점 없는 변은 넓이 0 고리로 경고 없이 사라지게 했다 —
+  이제 그 변(`badHatchEdge` — 객체 쪽 522·523차와 같은 판정)이 든 해치는 그리지 않고 `entity.failed`(섬 경로 하나만 깨져도 해치째, 새 훑기 0, 시험 `tests/render/hatchedge524.test.ts`).
+  남은 갈래: SHAPE 너비 비율 음수(`build.ts` `widthFactor || 1` — SHX 글꼴 시험 필요), 남은 earcut 직접 부름(`render/hatch.ts` 하나), 해치 밖 B 스플라인 차수 0·음수(MLEADER·프록시 안 —
+  `grep -rn 'nurbsPoints(' --include='*.ts' src | grep -v -e build.ts -e hatch.ts`), 매듭 수가 맞지 않는 스플라인 변(결정 거리 — 고른 매듭으로 그림).
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
   XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):
