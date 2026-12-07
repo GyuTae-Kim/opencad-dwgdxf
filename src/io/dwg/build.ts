@@ -33,6 +33,7 @@ import { HandleMap } from '../../core/handlemap';
 import { HandleSet } from '../../core/handleset';
 import { PolyAccum } from '../../core/polyverts';
 import { attachAcisWires } from '../acis';
+import { warnShortClips } from '../xclipcheck';
 import { acdsRecords } from './acds';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../core/codepage';
 import { warn, type DwgSections } from './container/types';
@@ -922,6 +923,8 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
     const n = Object.values(skipped).reduce((a, b) => a + b, 0);
     if (n) warnings.push({ code: 'dwg.object_skipped', message: `객체 ${n}개를 읽지 못해 건너뛰었습니다.`, count: n, detail: { types: skipped, samples: skipSamples } });
   }
+  // 점이 둘보다 적은 블록 자르기 경계(그리기가 자르기를 버려 블록 전체가 보임)를 알린다(513차)
+  warnShortClips(doc);
   opts.onProgress?.(0.95);
   finalizeDocument(doc);
   opts.onProgress?.(1);

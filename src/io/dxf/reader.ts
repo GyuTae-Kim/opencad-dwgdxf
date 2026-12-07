@@ -14,6 +14,7 @@ import type {
 } from '../../core/model';
 import { MODEL_SPACE, PAPER_SPACE, createDocument, normalizeHandle, tableKey } from '../../core/model';
 import { attachAcisWires } from '../acis';
+import { warnShortClips } from '../xclipcheck';
 import { CadReadError } from '../../core/errors';
 import { codepageToEncoding } from '../../core/codepage';
 import { finalizeDocument } from '../../core/finalize';
@@ -355,6 +356,8 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     const count = [...ctx.badInts.values()].reduce((a, b) => a + b, 0);
     doc.warnings.push({ code: 'entity.bad_int', message: `플래그·개수 값을 읽지 못한 객체 ${count}개는 그 값을 0으로 읽었습니다.`, count, detail: { types } });
   }
+  // 점이 둘보다 적은 블록 자르기 경계(그리기가 자르기를 버려 블록 전체가 보임)도 알린다(513차)
+  warnShortClips(doc);
   if (skipped) {
     doc.warnings.push({ code: 'entity.limit', message: `객체가 너무 많아 ${skipped}개를 읽지 않았습니다.`, count: skipped });
   }
