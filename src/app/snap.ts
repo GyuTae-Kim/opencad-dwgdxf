@@ -134,12 +134,16 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
       return;
     }
     case 'CIRCLE':
+      // 반지름 0·음수 원·호, 축비 0·음수·주축 0 타원은 그리지 않는다(522차) — 화면에 없는 중심·사분점·끝점을 잡지 않는다(527차)
+      if (!(e.radius > 0)) return;
       arcSnaps(withOcs(m, e.extrusion), e.center.x, e.center.y, e.center.z, e.radius, 0, Math.PI * 2, true, out);
       return;
     case 'ARC':
+      if (!(e.radius > 0)) return;
       arcSnaps(withOcs(m, e.extrusion), e.center.x, e.center.y, e.center.z, e.radius, e.startAngle, ccwSweep(e.startAngle, e.endAngle), false, out);
       return;
     case 'ELLIPSE': {
+      if (!(e.ratio > 0) || Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12) return;
       const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
       const M = e.majorAxis;
       const mn = { x: (n.y * M.z - n.z * M.y) * e.ratio, y: (n.z * M.x - n.x * M.z) * e.ratio, z: (n.x * M.y - n.y * M.x) * e.ratio };

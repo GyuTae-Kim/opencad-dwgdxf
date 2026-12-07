@@ -641,10 +641,11 @@ export function entityLength(e: Entity): number | null {
   switch (e.type) {
     case 'LINE':
       return Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y, e.end.z - e.start.z);
+    // 반지름 0·음수 원·호는 그리지 않는다(522차) — 길이 합에 음수 둘레를 더하지 않는다(527차)
     case 'CIRCLE':
-      return e.radius * TAU;
+      return e.radius > 0 ? e.radius * TAU : 0;
     case 'ARC':
-      return e.radius * ccwSweep(e.startAngle, e.endAngle);
+      return e.radius > 0 ? e.radius * ccwSweep(e.startAngle, e.endAngle) : 0;
     case 'LWPOLYLINE':
       return polyLength(lwVertices(e), e.closed);
     case 'POLYLINE':

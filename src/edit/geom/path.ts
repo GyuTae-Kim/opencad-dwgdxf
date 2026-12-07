@@ -220,6 +220,8 @@ export function entityPath(e: Entity): Path | null {
       };
     case 'ARC':
     case 'CIRCLE': {
+      // 반지름이 0·음수면(규격 밖 — 어떤 명령도 만들지 않음) 그리기처럼(522차) 곡선이 없다 — 점·건너편 호로 세지 않는다(527차)
+      if (!(e.radius > 0)) return null;
       const P = planProj(e.extrusion, e.center.z);
       const full = e.type === 'CIRCLE';
       const a0 = full ? 0 : e.startAngle;
@@ -230,6 +232,8 @@ export function entityPath(e: Entity): Path | null {
       return { pieces: [pc], closed: full, z: planZ(e.extrusion, e.center.z) };
     }
     case 'ELLIPSE': {
+      // 축비 0·음수·주축 길이 0도 그리기처럼(522차) 곡선이 없다(527차)
+      if (!(e.ratio > 0) || Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12) return null;
       const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
       const M = e.majorAxis;
       const N = { x: (n.y * M.z - n.z * M.y) * e.ratio, y: (n.z * M.x - n.x * M.z) * e.ratio };
