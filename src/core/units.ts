@@ -211,7 +211,10 @@ export function rawAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, 
       const b = deg <= 90 ? 90 - deg : deg <= 180 ? deg - 90 : deg <= 270 ? 270 - deg : deg - 270;
       const ns = deg > 180 && deg < 360 ? 'S' : 'N';
       const ew = deg > 90 && deg < 270 ? 'W' : 'E';
-      return `${ns} ${formatAngle((b * Math.PI) / 180, { aunits: 1, auprec: prec })} ${ew}`;
+      // 방위 각은 늘 90도 아래(도움말) — 표시 자리에서 90도로 반올림되면(359.7°의 「S 90d E」) 정확한 동·서쪽과 같은 글자 하나(508차)
+      const bt = formatAngle((b * Math.PI) / 180, { aunits: 1, auprec: prec });
+      if (bt === formatAngle(Math.PI / 2, { aunits: 1, auprec: prec })) return ew;
+      return `${ns} ${bt} ${ew}`;
     }
     default:
       return `${(a * RAD).toFixed(prec)}°`;
