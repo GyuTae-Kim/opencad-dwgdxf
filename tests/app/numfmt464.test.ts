@@ -226,7 +226,7 @@ describe('숫자 표시 일관성(464차)', () => {
       ...diff('지역 꼴', count(['toLocale', 'String('].join('')), { 'datetext.ts': 2 }),
       ...diff('지역 수 꼴', count(['In', 'tl.NumberFormat'].join('')), { 'datetext.ts': 1 }),
     ];
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(225);
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(223);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -238,7 +238,7 @@ describe('숫자 표시 일관성(464차)', () => {
 const TO_FIXED: Record<string, number> = {
   'export.ts': 70, // 파일 글(SVG·PDF 내보내기 원문)
   'tablecmds.ts': 11, // 표 미리보기 SVG·표 정보 줄·물음 기본값
-  'textedit/editor.ts': 10, // CSS px·입력 칸 값·기본값
+  'textedit/editor.ts': 8, // CSS px·입력 칸 값·기본값(505차 — 열 설정 상자의 저장된 열 폭·거터 칸 반올림 둘을 뺌)
   'modify.ts': 10, // 물음 기본값·설정 줄 각도(AutoCAD 꼴)
   'inquiry.ts': 10, // LIST 비율(417차 판단)·선가중치 mm·단위 벡터 성분
   'mlinecmds.ts': 8, // 여러 줄 축척·미리보기 SVG·입력 칸·요소 간격
