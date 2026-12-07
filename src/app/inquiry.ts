@@ -5,7 +5,7 @@ import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
 import { DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
-import { type UnitSettings, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
+import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
 import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve, TAU } from '../geom/curves';
 import { hatchLoops } from '../render/hatch';
 import { decodePercent } from '../text/mtext';
@@ -381,7 +381,8 @@ export const zeroish = (v: number) => (Math.abs(v) < 1e-9 ? 0 : v);
 
 export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, frame?: ListFrame): PropGroup[] {
   const L = (v: number) => formatLength(v, u);
-  const A = (v: number) => formatAngle(v, u);
+  // A는 방향 각(선 각도·호 시작/끝·방향·회전·기울기·해치 각) — 한 바퀴로 반올림되면 0 방향 글(507차). 크기인 각(호 사이 각도·타원 매개변수)은 formatAngle 그대로
+  const A = (v: number) => formatAngle(foldFullTurn(v, u), u);
   // LIST(frame)는 늘 X, Y, Z. ocs: 객체 좌표계(OCS)로 저장된 점(원·호 중심, 문자·블록 삽입점, 폴리선 정점, 치수 문자 중간점)
   const P = (p: { x: number; y: number; z?: number }, ocs = false) => {
     if (!frame) return `${L(p.x)}, ${L(p.y)}${p.z ? `, ${L(p.z)}` : ''}`;
@@ -434,7 +435,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         { k: '반지름', v: L(e.radius) },
         { k: '시작 각도', v: A(e.startAngle) },
         { k: '끝 각도', v: A(e.endAngle) },
-        { k: '사이 각도', v: A(sw) },
+        { k: '사이 각도', v: formatAngle(sw, u) },
         { k: '호 길이', v: L(e.radius * sw) },
         { k: '현 길이', v: L(2 * e.radius * Math.sin(sw / 2)) },
         { k: '면적', v: area((e.radius * e.radius * (sw - Math.sin(sw))) / 2) },
@@ -447,7 +448,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       const full = Math.abs(e.endParam - e.startParam - TAU) < 1e-9 || Math.abs(e.endParam - e.startParam) < 1e-12;
       geo.push({ k: '중심', v: P(e.center) }, { k: '장축 반지름', v: L(a) }, { k: '단축 반지름', v: L(b) }, { k: '반지름 비율', v: e.ratio.toFixed(4) });
       if (full) geo.push({ k: '둘레', v: L(ellipsePerimeter(a, b)) }, { k: '면적', v: area(Math.PI * a * b) });
-      else geo.push({ k: '시작 매개변수', v: A(e.startParam) }, { k: '끝 매개변수', v: A(e.endParam) });
+      else geo.push({ k: '시작 매개변수', v: formatAngle(e.startParam, u) }, { k: '끝 매개변수', v: formatAngle(e.endParam, u) });
       break;
     }
     case 'LWPOLYLINE': {

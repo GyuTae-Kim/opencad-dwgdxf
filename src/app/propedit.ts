@@ -5,7 +5,7 @@
 import { pushAll, unshiftAll } from '../core/arrays';
 import type { AttribEntity, CadColor, CadDocument, DimensionEntity, Entity, InsertEntity, LwPolylineEntity, MLeaderEntity, MLeaderStyleObject, ToleranceEntity, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
-import { formatAngle, formatLength, parseAngle, parseBearing, parseLength, type UnitSettings } from '../core/units';
+import { foldFullTurn, formatAngle, formatLength, parseAngle, parseBearing, parseLength, type UnitSettings } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import type { App } from './app';
@@ -551,7 +551,8 @@ export function formatValue(field: Field, v: unknown, u: UnitSettings): string {
     case 'length':
       return formatLength(num(v), u);
     case 'angle':
-      return formatAngle(num(v), u);
+      // 각 칸은 모두 방향(호 시작/끝·회전·기울기·문자 회전) — 한 바퀴로 반올림되면 0 방향 글(507차)
+      return formatAngle(foldFullTurn(num(v), u), u);
     case 'number':
       return String(+num(v).toFixed(6));
     case 'color':
