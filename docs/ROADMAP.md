@@ -638,8 +638,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   359.96°를 「360.0°」로 보이던 것 — 이제 0 방향과 같은 글(`core/units.ts` `foldFullTurn`·`dirDegText`, 시험 `tests/app/fullturn507.test.ts`).
   덤: 도분초 AUPREC 0 음수의 붙임표 둘(−30° 「--30d」)
 - [ ] 507차에 보고 둔 것 — (1) 같은 꼴 다음 후보: 그립 메뉴 각도 글(`app/gripmenu.ts` `formatAngle(th, …)`)·동적 블록 회전 매개변수 값(`app/dynblock.ts`)이 방향인지 세기,
-  측량 단위(AUNITS 4) 359.99°가 「S 90d E」(코드로 셈 — 「E」여야). (2) (다) 꼴 후보: 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`가 ZOOM 전체·한계에 경고 없이 드는지.
+  측량 단위(AUNITS 4) 359.99°가 「S 90d E」(코드로 셈 — 「E」여야 — 508차가 고침). (2) (다) 꼴 후보: 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`가 ZOOM 전체·한계에 경고 없이 드는지.
   (3) 크기인 각(호 사이 각도·배열 채울 각도·측정 각)은 360이 맞는 값이라 그대로
+- [x] 측량 단위 방위의 「90d」 글(508차, AutoCAD 도움말 「Drawing Units Dialog Box」 측량 단위 꼴 — 방위 각은 늘 90도 아래, 정확한 동서남북이면 그 글자 하나):
+  AUNITS 4 방위가 표시 자리(AUPREC)에서 90도로 반올림되면 AUPREC 0의 359.7°가 「S 90d E」·0.3°가 「N 90d E」·179.7°가 「N 90d W」로 보이던 것 —
+  이제 정확한 동·서쪽과 같은 「E」·「W」(`core/units.ts` `rawAngle` — 특성 칸·LIST·상태 막대·angtos가 함께 씀, 시험 `tests/core/bearing508.test.ts`)
+- [ ] 508차에 보고 둔 것 — (1) 그립 메뉴 길이 동적 치수 각도(`app/gripmenu.ts` `formatAngle(th, …)` — th는 0 ≤ th < 2π 방향)가 AUPREC 0의 359.7°에서 「360°」(507 꼴 덤).
+  (2) 0도로 반올림되는 방위(89.7° 「N 0d E」 — 되읽으면 「N」)는 도움말 꼴(90도 아래)을 어기지 않아 그대로 둠 — AutoCAD가 그 자리에서 글자 하나로 접는지는 실물 확인 거리.
+  (3) 동적 블록 회전 매개변수 값이 방향인지 크기인지, 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`(ZOOM·LIMITS·STATUS·플롯 넷 길)는 그대로 다음 후보
 - [x] STRETCH로 하나씩 고른 객체(165차, Autodesk STRETCH 도움말: 걸침 창에 일부만 든 객체는 늘이고, 창 안에 다 든 객체나 하나씩 고른 객체는 늘이지 않고 옮긴다):
   찍어 고른 객체를 마지막 걸침 영역으로 늘이거나(영역에 정의점이 없으면 그대로) 찍기만 하면 신축을 거부하던 것 — 이제 찍어 고른 객체는 통째로 옮긴다
 - [ ] 165차에 보고 두 것(고르지 않은 것과 실물 표본 없이는 근거가 서지 않는 것): MIRRTEXT 1의 MTEXT — MIRRTEXT 도움말·About Mirroring Objects는 MIRRTEXT가
