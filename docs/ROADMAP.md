@@ -614,8 +614,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   선종류·선종류 축척은 속성·해치·여러 줄 문자·점·뷰포트를 뺀 모든 객체, 두께는 호·속성·원·선·점·2D 폴리선·영역·문자에만): 대상 종류와 관계없이 원본 값으로 덮어
   뷰포트 테두리 선종류까지 바꾸던 것 — 이제 받지 않는 대상은 그 특성을 그대로 둔다(`app/editcmds.ts` `takesProp`, 시험 `tests/robust/matchprop502.test.ts`)
 - [ ] 502차에 보고 둔 것 — (1) 도움말의 「attributes」를 속성과 속성 정의 둘로 읽었다(두께 목록의 속성은 따로 고를 수 있는 속성 정의여야 뜻이 있음) — 속성 정의에 선종류가 옮겨지지 않는지는
-  실기 확인 거리. (2) 도움말이 이름을 대지 않은 객체(MPOLYGON·OLE 틀·언더레이 등)는 선종류를 그대로 받는다. (3) 다음 후보: 같은 도움말의 문자(Text) 칸은 「한 줄·여러 줄 문자 객체에만」인데
-  이 앱은 속성·속성 정의에도 문자 스타일·높이를 옮긴다(`matchProps`의 `textual`) — 도움말 글로 고칠 수 있는지 먼저 셈
+  실기 확인 거리. (2) 도움말이 이름을 대지 않은 객체(MPOLYGON·OLE 틀·언더레이 등)는 선종류를 그대로 받는다. (3) ~~같은 도움말의 문자(Text) 칸은 「한 줄·여러 줄 문자 객체에만」인데
+  이 앱은 속성·속성 정의에도 문자 스타일·높이를 옮긴다(`matchProps`의 `textual`)~~ — 503차가 함(아래 줄)
+- [x] MATCHPROP 문자 칸의 대상 종류(503차, Autodesk 특성 설정 대화 상자 <https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-E228268B-F773-4911-9E61-588155B1B2C9.htm>:
+  문자 칸은 「Available only for single-line and multiline text objects」): 속성·속성 정의도 문자로 쳐서 문자 원본으로 고른 속성의 문자 스타일(같은 종류끼리는 높이·폭 비율·기울기까지)을
+  덮고 속성 원본이 문자 스타일을 바꾸던 것 — 이제 문자·여러 줄 문자끼리만(주석 특성 길 `app/annoscale-match.ts`와 같은 짝 — `app/editcmds.ts`, 시험 `tests/robust/matchprop503.test.ts`)
+- [ ] 503차에 보고 둔 것 — (1) 다음 후보: 같은 도움말의 치수(Dimension) 칸은 「dimension, leader, and tolerance objects」인데 이 앱은 치수끼리만 치수 스타일·재지정을 옮긴다
+  (지시선·공차에도 `dimStyle` 칸이 있음 — 지시선·공차 그림을 새 스타일로 다시 짓는 길과 재지정 확장 자료를 함께 봐야 함). (2) 문자 칸의 높이는 도움말이 적지 않는다(「text style and annotative
+  properties」) — 120차가 같은 종류 문자끼리 높이·폭 비율·기울기를 옮기기로 둔 것 그대로(바꿀지는 실기 확인 거리)
 - [x] STRETCH로 하나씩 고른 객체(165차, Autodesk STRETCH 도움말: 걸침 창에 일부만 든 객체는 늘이고, 창 안에 다 든 객체나 하나씩 고른 객체는 늘이지 않고 옮긴다):
   찍어 고른 객체를 마지막 걸침 영역으로 늘이거나(영역에 정의점이 없으면 그대로) 찍기만 하면 신축을 거부하던 것 — 이제 찍어 고른 객체는 통째로 옮긴다
 - [ ] 165차에 보고 두 것(고르지 않은 것과 실물 표본 없이는 근거가 서지 않는 것): MIRRTEXT 1의 MTEXT — MIRRTEXT 도움말·About Mirroring Objects는 MIRRTEXT가
