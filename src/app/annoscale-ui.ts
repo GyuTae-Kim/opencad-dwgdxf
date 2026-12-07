@@ -12,7 +12,6 @@ import {
   annoState,
   defaultScales,
   dictVarOps,
-  fmtNum,
   isMetric,
   isUsed,
   listProblem,
@@ -114,8 +113,9 @@ async function scaleForm(title: string, init: { name: string; paper: number; dra
     title,
     [
       { key: 'name', label: '축척 리스트에 나타나는 이름(N)', type: 'text', value: init.name },
-      { key: 'paper', label: '용지 단위(P)', type: 'number', value: fmtNum(init.paper) },
-      { key: 'drawing', label: '도면 단위(W)', type: 'number', value: fmtNum(init.drawing) },
+      // 칸에는 값 그대로(504차 — 넷째 자리 반올림 글이면 1/128인치 축척의 용지 단위 0.0078125가 손대지 않고 확인해도 0.0078로 바뀜)
+      { key: 'paper', label: '용지 단위(P)', type: 'number', value: init.paper },
+      { key: 'drawing', label: '도면 단위(W)', type: 'number', value: init.drawing },
     ],
     {
       note: '축척 특성: 용지 단위 1이 도면 단위 몇과 같은지 입력합니다.',
