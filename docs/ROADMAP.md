@@ -654,8 +654,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] DXF 크기·각도 칸을 읽지 못한 객체의 읽기 경고(511차, 510차 줄 (2)): 객체 자신의 크기·각도 칸(그룹 코드 40~59 — 반지름·글자 높이·축척·각도·볼록) 글이 수가 아니면
   `num()`이 말없이 0으로 읽어 0 반지름 원 등으로 그려지던 것 — 이제 종류별로 세어 경고 `entity.bad_size`(510차 좌표 경고와 따로). 값은 그대로 0
   (`io/dxf/entities.ts` `splitCommon` 510차 검사를 `c < 60`으로 넓혀 갈래 → `io/dxf/reader.ts`, 시험 `tests/dxf/badsize511.test.ts`)
-- [ ] 511차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기.
-  (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)과 정수 칸(60~99 — `int()`도 0)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
+- [x] DXF 정수 칸을 읽지 못한 객체의 읽기 경고(512차, 511차 줄 (2)): 객체 자신의 정수 칸(그룹 코드 60~79·90~99 — 플래그·정렬·개수) 글이 정수가 아니면
+  `int()`가 말없이 0으로 읽어 닫힌 폴리선이 열린 선(닫는 변 빠짐)·가운데 맞춘 글자가 왼쪽 맞춤으로 그려지던 것 — 이제 종류별로 세어 경고 `entity.bad_int`(510·511차 경고와 따로). 값은 그대로 0
+  (`io/dxf/entities.ts` `splitCommon` 검사를 `c < 100`으로 넓히고 도우미 `intText`(첫·끝 글자 비교, 어긋날 때만 parseInt) → `io/dxf/reader.ts`, 시험 `tests/dxf/badint512.test.ts`)
+- [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
+  (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
+  고리 거르개(SKP 408 꼴): XCLIP 경계 점 하나(`render/build.ts` `xclipPolygon` `pts.length < 3`)가 자르기 없이 블록 전부를 경고 없이 그림 — 그리기 쪽 경고 길부터.
   앞만 수인 글(「1.2.3」·「1,5」)을 parseFloat가 앞부분만 읽는 것은 쉼표 소수 파일의 지금 동작이 바뀌어 판단 거리. 못 읽는 좌표 객체를 그림에서 뺄지도 판단 거리(지금은 0으로 두고 알림).
   (3) OBJECTS 구역에서 핸들 없는 객체가 말없이 빠짐(`io/dxf/reader.ts` — 실제 파일 근거부터)
 - [x] STRETCH로 하나씩 고른 객체(165차, Autodesk STRETCH 도움말: 걸침 창에 일부만 든 객체는 늘이고, 창 안에 다 든 객체나 하나씩 고른 객체는 늘이지 않고 옮긴다):

@@ -9538,5 +9538,7 @@
   "좌표 값을 읽지 못한 객체 {0}개는 그 좌표를 0으로 읽었습니다.": "Bei {0} Objekt(en) konnten Koordinatenwerte nicht gelesen werden; diese Koordinaten wurden als 0 gelesen.",
   "참고: 좌표 값을 읽지 못한 객체 {0}개는 그 좌표를 0으로 읽었습니다. ({1})": "Hinweis: Bei {0} Objekt(en) konnten Koordinatenwerte nicht gelesen werden; diese Koordinaten wurden als 0 gelesen. ({1})",
   "크기·각도 값을 읽지 못한 객체 {0}개는 그 값을 0으로 읽었습니다.": "Bei {0} Objekt(en) konnten Größen- oder Winkelwerte nicht gelesen werden; diese Werte wurden als 0 gelesen.",
-  "참고: 크기·각도 값을 읽지 못한 객체 {0}개는 그 값을 0으로 읽었습니다. ({1})": "Hinweis: Bei {0} Objekt(en) konnten Größen- oder Winkelwerte nicht gelesen werden; diese Werte wurden als 0 gelesen. ({1})"
+  "참고: 크기·각도 값을 읽지 못한 객체 {0}개는 그 값을 0으로 읽었습니다. ({1})": "Hinweis: Bei {0} Objekt(en) konnten Größen- oder Winkelwerte nicht gelesen werden; diese Werte wurden als 0 gelesen. ({1})",
+  "플래그·개수 값을 읽지 못한 객체 {0}개는 그 값을 0으로 읽었습니다.": "Bei {0} Objekt(en) konnten Flag- oder Anzahlwerte nicht gelesen werden; diese Werte wurden als 0 gelesen.",
+  "참고: 플래그·개수 값을 읽지 못한 객체 {0}개는 그 값을 0으로 읽었습니다. ({1})": "Hinweis: Bei {0} Objekt(en) konnten Flag- oder Anzahlwerte nicht gelesen werden; diese Werte wurden als 0 gelesen. ({1})"
 }
