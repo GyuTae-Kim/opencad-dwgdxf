@@ -343,6 +343,12 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     const count = [...ctx.badCoords.values()].reduce((a, b) => a + b, 0);
     doc.warnings.push({ code: 'entity.bad_coord', message: `좌표 값을 읽지 못한 객체 ${count}개는 그 좌표를 0으로 읽었습니다.`, count, detail: { types } });
   }
+  // 크기·각도 칸(반지름·높이·축척·각도)을 수로 읽지 못한 객체(그 칸은 0 — 0 반지름 원·0 높이 글자·0 축척 블록)도 알린다(511차)
+  if (ctx.badSizes?.size) {
+    const types = Object.fromEntries(ctx.badSizes);
+    const count = [...ctx.badSizes.values()].reduce((a, b) => a + b, 0);
+    doc.warnings.push({ code: 'entity.bad_size', message: `크기·각도 값을 읽지 못한 객체 ${count}개는 그 값을 0으로 읽었습니다.`, count, detail: { types } });
+  }
   if (skipped) {
     doc.warnings.push({ code: 'entity.limit', message: `객체가 너무 많아 ${skipped}개를 읽지 않았습니다.`, count: skipped });
   }

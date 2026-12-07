@@ -62,6 +62,8 @@ export interface EntityContext {
   unsupported: Map<string, number>;
   /** 점 좌표 칸(10~39)을 수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(510차, 리더가 경고로 알림) */
   badCoords?: Map<string, number>;
+  /** 크기·각도 칸(40~59 — 반지름·높이·축척·각도 등)을 수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(511차, 리더가 경고로 알림) */
+  badSizes?: Map<string, number>;
 }
 
 interface Common {
@@ -72,6 +74,8 @@ interface Common {
   raw?: RawTag[];
   /** 점 좌표 칸(10~39) 글이 수가 아니어서(「abc」·「1e999」·빈 값) 0으로 읽힌 칸이 있다(510차) */
   badCoord?: true;
+  /** 크기·각도 칸(40~59) 글이 수가 아니어서 0으로 읽힌 칸이 있다(511차) */
+  badSize?: true;
 }
 
 /**
@@ -106,6 +110,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   let colorName: string | undefined;
   let gfx: string[] | null = null;
   let badCoord = false;
+  let badSize = false;
   let i = 0;
   for (; i < codes.length; i++) {
     const c = codes[i]!;
@@ -198,8 +203,12 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
           break;
       }
     }
-    // 점 좌표 칸(10~39 — DXF 규약상 늘 실수): 바로 풀리지 않은 글(지수 꼴·앞뒤 빈칸 등)만 문자열로 남으므로 그것만 parseFloat로 본다(510차)
-    if (c >= 10 && c < 40 && typeof v === 'string' && !Number.isFinite(parseFloat(v))) badCoord = true;
+    // 점 좌표 칸(10~39)·크기·각도 칸(40~59 — 반지름·높이·축척·각도, 511차) — DXF 규약상 늘 실수: 바로 풀리지 않은 글(지수 꼴·앞뒤 빈칸 등)만
+    // 문자열로 남으므로 그것만 parseFloat로 본다(510차)
+    if (c >= 10 && c < 60 && typeof v === 'string' && !Number.isFinite(parseFloat(v))) {
+      if (c < 40) badCoord = true;
+      else badSize = true;
+    }
     sc.push(c);
     sv.push(v);
     ss.push(sub);
@@ -213,6 +222,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   const out: Common = { base, tags };
   if (raw) out.raw = raw;
   if (badCoord) out.badCoord = true;
+  if (badSize) out.badSize = true;
   if (gfx && gfx.length) out.graphics = hexToBytes(gfx.join(''));
   if (base.xdata) {
     const url = base.xdata.find((x) => x.app.toUpperCase() === 'PE_URL');
@@ -1799,6 +1809,10 @@ export function parseEntity(rec: DxfRecord, ctx: EntityContext): Entity | null {
   const c = splitCommon(rec, keepRaw);
   if (c.badCoord) {
     const bad = (ctx.badCoords ??= new Map());
+    bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);
+  }
+  if (c.badSize) {
+    const bad = (ctx.badSizes ??= new Map());
     bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);
   }
   if (rec.type === 'ARCALIGNEDTEXT') {
