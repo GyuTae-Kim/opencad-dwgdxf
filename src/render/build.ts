@@ -678,7 +678,10 @@ export class SceneBuilder {
             const q = applyXY(top(), p.pts[i]!, p.pts[i + 1]!, p.pts[i + 2]!);
             pts.push(q.x, q.y);
           }
-          if (p.fill && pts.length >= 6 && this.fill) this.out.triangles(triangulateLoops([pts]), r.style);
+          // 521차: 채운 다각형·셸 면은 테두리 없이 삼각분할만 내서, 점 값이 유한하지 않으면(바이트의 NaN·무한 날값) 삼각분할이 그 점을
+          // 말없이 버려 경고 없이 사라지거나 반쪽만 그려졌다. 채우지 않는 다각형처럼(497차) 선으로 넘겨 표시 목록이 유한하지 않은 변을
+          // 버리고 객체 마감(dropIfBeyond)이 프록시째 빼며 entity.failed로 세게 한다
+          if (p.fill && pts.length >= 6 && this.fill && pts.every(Number.isFinite)) this.out.triangles(triangulateLoops([pts]), r.style);
           else this.stroke(pts, p.closed || (p.fill && pts.length >= 6), r, ctx);
           drew = true;
           break;
