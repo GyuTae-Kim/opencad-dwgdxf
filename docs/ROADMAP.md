@@ -648,9 +648,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (3) 동적 블록 회전 매개변수 값이 방향인지 크기인지, 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`(ZOOM·LIMITS·STATUS·플롯 넷 길)는 그대로 다음 후보
 - [x] 그립 메뉴 동적 치수의 선 각도 「360°」(509차, 508차 줄 (1)): 선 끝 그립을 끌 때의 각도 글(기준선 +X에서 잰 선의 방향)을 접지 않아 AUPREC 0의 359.7°가
   「360°」로 보이던 것 — 이제 0 방향과 같은 글(`app/gripmenu.ts` `gripDimGeom` → 507차 `foldFullTurn`, 시험 `tests/grips/gripangle509.test.ts`)
-- [ ] 509차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기.
-  (2) NC 388 꼴(읽기에서 값을 못 읽은 개체를 말없이 건너뜀)은 DXF 쪽 셈 0에 가까움 — `parseEntity`가 거의 늘 개체를 돌려줌. 다른 꼴로 남은 것: 못 읽는 수 칸(「abc」·「1e999」)을
-  `io/dxf/tagutil.ts` `num()`이 경고 없이 0으로 바꿈(개체가 원점으로 옮겨짐 — 모든 칸이라 큼)·OBJECTS 구역에서 핸들 없는 객체가 말없이 빠짐(`io/dxf/reader.ts` — 실제 파일 근거부터)
+- [x] DXF 점 좌표 칸을 읽지 못한 객체의 읽기 경고(510차, 509차 줄 (2)): 객체 자신의 점 좌표 칸(그룹 코드 10~39) 글이 수가 아니면(「abc」·「1e999」·빈 값)
+  `num()`이 말없이 0으로 읽어 원점 쪽으로 그려지던 것 — 이제 종류별로 세어 경고 `entity.bad_coord`(파일 정보 「참고」·명령행 「참고: …」). 좌표는 그대로 0
+  (`io/dxf/entities.ts` `splitCommon`·`parseEntity` → `io/dxf/reader.ts`, 시험 `tests/dxf/badcoord510.test.ts`)
+- [ ] 510차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기.
+  (2) 못 읽는 수 칸의 남은 갈래: 반지름·각도 등 점이 아닌 실수 칸(`Tags.num(code)`)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
+  앞만 수인 글(「1.2.3」·「1,5」)을 parseFloat가 앞부분만 읽는 것은 쉼표 소수 파일의 지금 동작이 바뀌어 판단 거리. 못 읽는 좌표 객체를 그림에서 뺄지도 판단 거리(지금은 0으로 두고 알림).
+  (3) OBJECTS 구역에서 핸들 없는 객체가 말없이 빠짐(`io/dxf/reader.ts` — 실제 파일 근거부터)
 - [x] STRETCH로 하나씩 고른 객체(165차, Autodesk STRETCH 도움말: 걸침 창에 일부만 든 객체는 늘이고, 창 안에 다 든 객체나 하나씩 고른 객체는 늘이지 않고 옮긴다):
   찍어 고른 객체를 마지막 걸침 영역으로 늘이거나(영역에 정의점이 없으면 그대로) 찍기만 하면 신축을 거부하던 것 — 이제 찍어 고른 객체는 통째로 옮긴다
 - [ ] 165차에 보고 두 것(고르지 않은 것과 실물 표본 없이는 근거가 서지 않는 것): MIRRTEXT 1의 MTEXT — MIRRTEXT 도움말·About Mirroring Objects는 MIRRTEXT가

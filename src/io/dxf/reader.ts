@@ -337,6 +337,12 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     const count = [...ctx.unsupported.values()].reduce((a, b) => a + b, 0);
     doc.warnings.push({ code: 'entity.unsupported', message: '표시하지 않는 객체 종류가 있습니다.', count, detail: { types } });
   }
+  // 점 좌표 칸을 수로 읽지 못한 객체(그 칸은 0 — 원점 쪽으로 옮겨 그려짐)를 말없이 두지 않고 알린다(510차)
+  if (ctx.badCoords?.size) {
+    const types = Object.fromEntries(ctx.badCoords);
+    const count = [...ctx.badCoords.values()].reduce((a, b) => a + b, 0);
+    doc.warnings.push({ code: 'entity.bad_coord', message: `좌표 값을 읽지 못한 객체 ${count}개는 그 좌표를 0으로 읽었습니다.`, count, detail: { types } });
+  }
   if (skipped) {
     doc.warnings.push({ code: 'entity.limit', message: `객체가 너무 많아 ${skipped}개를 읽지 않았습니다.`, count: skipped });
   }
