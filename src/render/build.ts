@@ -1372,12 +1372,19 @@ export class SceneBuilder {
           this.warnInc('shape.unsupported');
           return;
         }
+        // 525차: 크기가 0·음수면(규격 밖) 넣는 점 하나·건너편으로 뒤집힌 도형을 말없이 그리던 것을 반지름이 규격 밖인 원(522차)처럼 센다
+        if (!(e.size > 0)) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
         const p = applyXY(m, e.insert.x, e.insert.y, e.insert.z);
         const k = e.size / (found.font.above || 1);
         const d = applyDir(m, Math.cos(e.rotation), Math.sin(e.rotation), 0);
-        this.emitShape(found.font.name, found.num, k, e.widthFactor || 1, e.oblique || 0, Math.atan2(d.y, d.x), p.x, p.y, r, planarScale(m));
+        // 너비 비율 0·음수는 문자 길(text/layout.ts)·DXF 쓰기(41을 쓰지 않아 다시 열면 1)처럼 1 — 좌우로 뒤집지 않는다(525차)
+        const w = e.widthFactor > 0 ? e.widthFactor : 1;
+        this.emitShape(found.font.name, found.num, k, w, e.oblique || 0, Math.atan2(d.y, d.x), p.x, p.y, r, planarScale(m));
         return;
       }
       case 'UNKNOWN':
