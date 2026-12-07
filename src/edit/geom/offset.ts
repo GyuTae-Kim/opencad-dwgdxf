@@ -36,7 +36,9 @@ export function offsetEntity(e: Entity, distance: number, side: Vec2, opts: Offs
     }
     case 'CIRCLE':
     case 'ARC': {
-      const path = entityPath(e)!;
+      // 527차(리드): 반지름 0·음수 원·호는 경로가 없다(그리지 않음) — 간격 띄울 곡선이 없다
+      const path = entityPath(e);
+      if (!path) return { message: MSG.cannotOffset };
       const pc = path.pieces[0]!;
       if (pc.k !== 'arc') return offsetGeneric(e, path, d, side);
       const inside = dist(side, pc.c) < pc.r;

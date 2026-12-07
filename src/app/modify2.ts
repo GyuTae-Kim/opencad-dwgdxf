@@ -286,7 +286,8 @@ export function registerModify2Commands(app: App): void {
         const r = await ctx.getEntity('객체 선택:');
         if (!('handle' in r)) return;
         const e = st.doc.entityIndex.get(r.handle);
-        if (e && isExtrimEdge(e)) edge = e;
+        // 527차(리드): 경로가 없는 규격 밖 원·호·타원·스플라인은 절단 모서리가 될 수 없다(아래 `entityPath(edge)!`)
+        if (e && isExtrimEdge(e) && entityPath(e)) edge = e;
         else ctx.print('폴리선, 선, 원, 호, 타원 또는 스플라인을 선택하십시오.', 'err');
       }
       const ep = entityPath(edge)!;
