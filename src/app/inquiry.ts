@@ -215,8 +215,11 @@ export function ellipsePerimeter(a: number, b: number): number {
 
 function splineLength(e: Extract<Entity, { type: 'SPLINE' }>): number {
   let pts: number[];
-  if (ctrlCount(e) >= 2) pts = nurbsPoints(e.degree, e.knots, splineCtrl(e), e.weights, 1e-6);
-  else if (fitCount(e) >= 2) {
+  if (ctrlCount(e) >= 2) {
+    // 차수가 1보다 작은 스플라인은 곡선이 없다(523차 그리기와 같은 판정) — 조정점 꺾은선 길이를 내지 않는다(526차)
+    if (!(e.degree >= 1)) return 0;
+    pts = nurbsPoints(e.degree, e.knots, splineCtrl(e), e.weights, 1e-6);
+  } else if (fitCount(e) >= 2) {
     const s = sharedFitCurve(e);
     pts = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, 1e-6);
   } else return 0;

@@ -166,6 +166,8 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
     case 'SPLINE': {
       const hasCtrl = ctrlCount(e) >= 2;
       if (!hasCtrl && fitCount(e) < 2) return;
+      // 차수가 1보다 작은 스플라인은 그리지 않는다(523차) — 화면에 없는 끝점·맞춤점을 잡지 않는다(526차)
+      if (hasCtrl && !(e.degree >= 1)) return;
       // 곡선은 끝점을 구할 때만 푼다. 닫힌 맞춤점 스플라인은 전역 보간이라 오래 걸린다
       if (!(e.flags & 1)) {
         let pts: number[];

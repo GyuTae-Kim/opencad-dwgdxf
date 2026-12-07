@@ -198,6 +198,8 @@ export function polyVerts(e: PolylineEntity): PolyVertex[] {
 
 export function splineNurbs(e: SplineEntity): Nurbs | null {
   if (ctrlCount(e) >= 2) {
+    // 차수가 1보다 작으면(규격 밖 — 어떤 명령도 만들지 않음) 그리기처럼(523차) 곡선이 없다 — 조정점 꺾은선으로 세지 않는다(526차)
+    if (!(e.degree >= 1)) return null;
     return normalizeNurbs({ degree: e.degree, knots: e.knots, ctrl: splineCtrl(e), weights: e.weights });
   }
   if (fitCount(e) >= 2) {
