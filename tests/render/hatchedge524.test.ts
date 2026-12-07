@@ -89,6 +89,10 @@ describe('524차: 경계 변 값이 규격 밖인 해치는 다른 모양으로 
     expect(draw(e)).toEqual(NONE);
   });
 
+  it('리드: 반지름만 음수인 완전한 원 변도 빠지고 알림 — 고치기 전에도 같은 원이 아니었다(arcPoints가 r ≤ 0이면 조각 하나 → 점 둘 고리로 말없이 사라짐)', () => {
+    expect(draw(hatch(path(arc(0, 0, -2, 0, 360))))).toEqual(NONE);
+  });
+
   it('섬 경로 하나만 깨져도 해치째 빠진다(구멍 자리를 메워 칠하지 않음)', () => {
     expect(draw(hatch(path(arc(0, 0, 4, 0, 360)), path(arc(0, 0, -1, 0, 180), line(-1, 0, 1, 0))))).toEqual(NONE);
   });
