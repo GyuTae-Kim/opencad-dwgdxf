@@ -12,7 +12,7 @@
  *  - previewEntities: 미리보기용 객체(치수는 치수 생성기로 다시 그린 블록 내용)
  */
 import type { CadDocument, DimensionEntity, Entity, SplineEntity } from '../core/model';
-import { formatAngle, formatLength, type UnitSettings } from '../core/units';
+import { foldFullTurn, formatAngle, formatLength, type UnitSettings } from '../core/units';
 import { drawsFlippedArrow, generateDimensionGeometry } from '../edit/dim';
 import { dimFlipArrow } from '../edit/annot/dimedit';
 import type { EditResult } from '../edit/geom';
@@ -368,7 +368,8 @@ export function gripDimGeom(dims: readonly GripDim[], h: number, units: Pick<Uni
           seg({ x: d.a.x + R * Math.cos(t0), y: d.a.y + R * Math.sin(t0) }, { x: d.a.x + R * Math.cos(t1), y: d.a.y + R * Math.sin(t1) });
         }
         const tm = sw / 2;
-        textSegs(s, formatAngle(th, units), { x: d.a.x + (R + 1.6 * h) * Math.cos(tm), y: d.a.y + (R + 1.6 * h) * Math.sin(tm) }, h, 0);
+        // 선의 방향(0°와 360°가 같은 방향 — 509차): 표시 자리에서 한 바퀴로 반올림되면 0 방향 글(507차 foldFullTurn)
+        textSegs(s, formatAngle(foldFullTurn(th, units), units), { x: d.a.x + (R + 1.6 * h) * Math.cos(tm), y: d.a.y + (R + 1.6 * h) * Math.sin(tm) }, h, 0);
       }
     } else if (d.kind === 'arc') {
       const R = d.r + off;
