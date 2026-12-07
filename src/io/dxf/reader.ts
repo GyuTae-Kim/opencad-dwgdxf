@@ -349,6 +349,12 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     const count = [...ctx.badSizes.values()].reduce((a, b) => a + b, 0);
     doc.warnings.push({ code: 'entity.bad_size', message: `크기·각도 값을 읽지 못한 객체 ${count}개는 그 값을 0으로 읽었습니다.`, count, detail: { types } });
   }
+  // 정수 칸(플래그·정렬·개수)을 정수로 읽지 못한 객체(그 칸은 0 — 닫힌 폴리선이 열린 선·가운데 맞춘 글자가 왼쪽 맞춤)도 알린다(512차)
+  if (ctx.badInts?.size) {
+    const types = Object.fromEntries(ctx.badInts);
+    const count = [...ctx.badInts.values()].reduce((a, b) => a + b, 0);
+    doc.warnings.push({ code: 'entity.bad_int', message: `플래그·개수 값을 읽지 못한 객체 ${count}개는 그 값을 0으로 읽었습니다.`, count, detail: { types } });
+  }
   if (skipped) {
     doc.warnings.push({ code: 'entity.limit', message: `객체가 너무 많아 ${skipped}개를 읽지 않았습니다.`, count: skipped });
   }

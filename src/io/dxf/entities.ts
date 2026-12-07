@@ -64,6 +64,8 @@ export interface EntityContext {
   badCoords?: Map<string, number>;
   /** 크기·각도 칸(40~59 — 반지름·높이·축척·각도 등)을 수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(511차, 리더가 경고로 알림) */
   badSizes?: Map<string, number>;
+  /** 정수 칸(60~79·90~99 — 플래그·정렬·개수 등)을 정수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(512차, 리더가 경고로 알림) */
+  badInts?: Map<string, number>;
 }
 
 interface Common {
@@ -76,6 +78,8 @@ interface Common {
   badCoord?: true;
   /** 크기·각도 칸(40~59) 글이 수가 아니어서 0으로 읽힌 칸이 있다(511차) */
   badSize?: true;
+  /** 정수 칸(60~79·90~99) 글이 정수가 아니어서(「abc」·빈 값) 0으로 읽힌 칸이 있다(512차) */
+  badInt?: true;
 }
 
 /**
@@ -95,6 +99,17 @@ export function newEntityBase(type: string): EntityBase {
   };
 }
 
+/**
+ * 정수 칸 글이 정수로 읽히는지(`int()`가 0으로 바꾸지 않는지 — 512차). 빠른 ASCII 읽기는 정수 칸을 늘 글로 두므로 칸마다 parseInt를
+ * 부르지 않게 흔한 꼴(숫자·부호·앞 빈칸으로 시작해 숫자로 끝남 — AutoCAD의 「     1」)은 글자 둘만 보고, 그 밖(뒤 빈칸·빈 값·「abc」)만 parseInt로 본다.
+ */
+function intText(v: string): boolean {
+  const a = v.charCodeAt(0);
+  const z = v.charCodeAt(v.length - 1);
+  if (z >= 48 && z <= 57 && ((a >= 48 && a <= 57) || a === 32 || a === 45 || a === 43)) return true;
+  return !Number.isNaN(parseInt(v, 10));
+}
+
 /** 공통 속성(AcDbEntity까지)과 객체 고유 태그를 나눈다. */
 function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   const codes = rec.codes;
@@ -111,6 +126,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   let gfx: string[] | null = null;
   let badCoord = false;
   let badSize = false;
+  let badInt = false;
   let i = 0;
   for (; i < codes.length; i++) {
     const c = codes[i]!;
@@ -204,10 +220,14 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
       }
     }
     // 점 좌표 칸(10~39)·크기·각도 칸(40~59 — 반지름·높이·축척·각도, 511차) — DXF 규약상 늘 실수: 바로 풀리지 않은 글(지수 꼴·앞뒤 빈칸 등)만
-    // 문자열로 남으므로 그것만 parseFloat로 본다(510차)
-    if (c >= 10 && c < 60 && typeof v === 'string' && !Number.isFinite(parseFloat(v))) {
-      if (c < 40) badCoord = true;
-      else badSize = true;
+    // 문자열로 남으므로 그것만 parseFloat로 본다(510차). 정수 칸(60~79·90~99 — 플래그·정렬·개수, 512차)은 늘 글이라 intText로 본다
+    if (c >= 10 && c < 100 && typeof v === 'string') {
+      if (c < 60) {
+        if (!Number.isFinite(parseFloat(v))) {
+          if (c < 40) badCoord = true;
+          else badSize = true;
+        }
+      } else if ((c < 80 || c >= 90) && !intText(v)) badInt = true;
     }
     sc.push(c);
     sv.push(v);
@@ -223,6 +243,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   if (raw) out.raw = raw;
   if (badCoord) out.badCoord = true;
   if (badSize) out.badSize = true;
+  if (badInt) out.badInt = true;
   if (gfx && gfx.length) out.graphics = hexToBytes(gfx.join(''));
   if (base.xdata) {
     const url = base.xdata.find((x) => x.app.toUpperCase() === 'PE_URL');
@@ -1813,6 +1834,10 @@ export function parseEntity(rec: DxfRecord, ctx: EntityContext): Entity | null {
   }
   if (c.badSize) {
     const bad = (ctx.badSizes ??= new Map());
+    bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);
+  }
+  if (c.badInt) {
+    const bad = (ctx.badInts ??= new Map());
     bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);
   }
   if (rec.type === 'ARCALIGNEDTEXT') {
