@@ -9544,5 +9544,7 @@
   "점이 둘보다 적은 블록 자르기(XCLIP) 경계 {0}개는 자르지 않고 블록 전체를 그립니다.": "{0} Block-Zuschneidegrenze(n) (XCLIP) hatte(n) weniger als zwei Punkte; diese Blöcke werden ohne Zuschneiden vollständig gezeichnet.",
   "참고: 점이 둘보다 적은 블록 자르기(XCLIP) 경계 {0}개는 자르지 않고 블록 전체를 그립니다. ({1})": "Hinweis: {0} Block-Zuschneidegrenze(n) (XCLIP) hatte(n) weniger als zwei Punkte; diese Blöcke werden ohne Zuschneiden vollständig gezeichnet. ({1})",
   "값이 유한하지 않은 블록 자르기(XCLIP) 경계 {0}개는 자르지 않고 블록 전체를 그립니다.": "{0} Block-Zuschneidegrenze(n) (XCLIP) hatte(n) Werte, die keine endlichen Zahlen sind; diese Blöcke werden ohne Zuschneiden vollständig gezeichnet.",
-  "참고: 값이 유한하지 않은 블록 자르기(XCLIP) 경계 {0}개는 자르지 않고 블록 전체를 그립니다. ({1})": "Hinweis: {0} Block-Zuschneidegrenze(n) (XCLIP) hatte(n) Werte, die keine endlichen Zahlen sind; diese Blöcke werden ohne Zuschneiden vollständig gezeichnet. ({1})"
+  "참고: 값이 유한하지 않은 블록 자르기(XCLIP) 경계 {0}개는 자르지 않고 블록 전체를 그립니다. ({1})": "Hinweis: {0} Block-Zuschneidegrenze(n) (XCLIP) hatte(n) Werte, die keine endlichen Zahlen sind; diese Blöcke werden ohne Zuschneiden vollständig gezeichnet. ({1})",
+  "자르기 경계 객체가 없거나 윤곽을 만들 수 없는 뷰포트 {0}개는 자르지 않고 사각형 전체를 그립니다.": "{0} Ansichtsfenster hatte(n) ein Zuschneidegrenzobjekt, das fehlt oder keinen Umriss bilden kann; diese Ansichtsfenster werden ohne Zuschneiden als ganzes Rechteck gezeichnet.",
+  "참고: 자르기 경계 객체가 없거나 윤곽을 만들 수 없는 뷰포트 {0}개는 자르지 않고 사각형 전체를 그립니다. ({1})": "Hinweis: {0} Ansichtsfenster hatte(n) ein Zuschneidegrenzobjekt, das fehlt oder keinen Umriss bilden kann; diese Ansichtsfenster werden ohne Zuschneiden als ganzes Rechteck gezeichnet. ({1})"
 }
