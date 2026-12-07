@@ -58,7 +58,7 @@ export function setMatchSettings(on: ReadonlySet<string>, before?: ReadonlySet<s
   savePref(MATCH_PREF, off(on), before && off(before));
 }
 
-/** 종류와 관계없이 옮기는 공통 특성 */
+/** 종류별 칸과 따로 옮기는 공통 특성 — 받는 대상 종류는 takesProp가 가린다(502차) */
 const COMMON_PROPS = ['color', 'layer', 'linetype', 'ltscale', 'lineweight', 'transparency', 'thickness', 'plotStyle'] as const;
 
 /**
@@ -102,7 +102,8 @@ export function matchProps(src: Entity, dst: Entity, on: ReadonlySet<string> = m
     else c[k] = structuredClone(s[k]);
   }
   // 같은 종류끼리는 종류별 특성도(AutoCAD 기본 설정과 같게)
-  const textual = (t: string) => t === 'TEXT' || t === 'MTEXT' || t === 'ATTDEF' || t === 'ATTRIB';
+  // 문자 칸은 한 줄·여러 줄 문자에만(특성 설정 대화 상자 — 503차, 전에는 속성·속성 정의의 문자 스타일·높이도 덮었다. 주석 길 annoscale-match와 같은 짝)
+  const textual = (t: string) => t === 'TEXT' || t === 'MTEXT';
   if (on.has('text') && textual(src.type) && textual(dst.type)) {
     c.style = s.style;
     if (src.type === dst.type) {
