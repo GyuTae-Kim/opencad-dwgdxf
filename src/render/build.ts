@@ -2241,6 +2241,14 @@ export class SceneBuilder {
     const rings = hatchRings(e, tol, fit);
     this.countFit(fit);
     if (!rings.length) return;
+    // 520차: 경계 값이 유한하지 않으면(NaN·무한 — DWG·이진 DXF 날값) 삼각분할·무늬 자르기가 그 점을 말없이 버려 단색·무늬 해치가 경고 없이
+    // 사라지거나 구멍이 메워진(바깥 고리가 깨지면 구멍 자리만 칠한) 다른 모양이 됐다. 다른 객체처럼(497차) 그 고리를 선으로 넘겨 표시 목록이
+    // 유한하지 않은 변을 버리고 객체 마감(dropIfBeyond)이 해치째 빼며 entity.failed로 세게 한다
+    const bad = rings.find((l) => !l.every(Number.isFinite));
+    if (bad) {
+      this.out.polyline(this.xf(m, bad, e.elevation), true, r.style);
+      return;
+    }
     let verts = 0;
     for (const l of rings) verts += l.length >> 1;
     // 섬 감지 스타일(바깥만·무시, 95차): 채우기·무늬는 고른 고리로, 경계 윤곽(채우기를 끔·한도에 걸림·MPOLYGON 테두리)은 모든 경로로 그린다.
