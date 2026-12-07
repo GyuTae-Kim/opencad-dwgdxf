@@ -683,6 +683,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   축비 음수인 조각 타원을 단축 건너편에·축비 0을 곧은 선으로·주축 0을 점으로 경고 없이 그렸다 — 이제 그리지 않고 `entity.failed`(496차 뷰포트 꼴, 축비 1 초과는 그대로, 새 훑기 0,
   시험 `tests/render/curvesize522.test.ts`). 남은 갈래: SPLINE 차수 0·매듭 모자람, 문자 높이 0·음수(음수면 뒤집힌 글일 수), 해치 경계 호 변의 반지름 0·음수(`render/hatch.ts` 경계 고리 길),
   남은 earcut 직접 부름(`grep -rn -e 'earcut(' -e 'triangulate' --include='*.ts' src | grep -v isFinite`) — 무엇이 그려지는지 시험으로 먼저.
+- [x] 차수가 0·음수이거나 조정점이 모자란 스플라인(523차, 522차 남은 갈래): 그리기(`render/build.ts` `spline` → `geom/curves.ts` `nurbsPoints`)가 차수를 1로 올려 조정점 꺾은선(곧은 선)으로,
+  조정점 하나를 점으로, 조정점·맞춤점이 모자라면 아무것도 없이 경고 없이 그렸다 — 이제 그리지 않고 `entity.failed`(522차 꼴, 새 훑기 0, 시험 `tests/render/splinesize523.test.ts`).
+  문자 높이 0·음수·너비 비율 0·음수는 `text/layout.ts`가 이미 거름(뒤집힌 글 아님). 남은 갈래: 매듭 수가 맞지 않는 스플라인을 고른 매듭으로 말없이 그림(알리려면 새 원문 — 쓰기는 `spline.knots_fixed`),
+  해치 경계 스플라인 변의 차수 0(`render/hatch.ts` 경계 고리 길), SHAPE 너비 비율 음수(`build.ts` `widthFactor || 1`), 해치 경계 호 변의 반지름 0·음수, 남은 earcut 직접 부름(`render/hatch.ts` 하나).
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
   XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):

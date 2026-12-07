@@ -1647,6 +1647,12 @@ export class SceneBuilder {
       degree = s.degree;
       weights = undefined;
     }
+    // 차수가 1보다 작거나(규격 밖 — DXF 71은 1 이상) 조정점이 하나 이하면 곡선이 없다 — nurbsPoints가 차수를 1로 올려
+    // 조정점 꺾은선·점 하나로 말없이 그리던 것을, 반지름이 규격 밖인 원·호(522차)처럼 그리지 않고 센다(523차)
+    if (!(degree >= 1) || ctrl.length < 2) {
+      this.warnInc('entity.failed');
+      return;
+    }
     // 매듭이 모두 같으면 조각 없이 조정점만 푼다
     this.prepWork += ctrl.length >> 3;
     // 실제 차수는 조정점 수로도 줄어든다(geom/curves.ts)
