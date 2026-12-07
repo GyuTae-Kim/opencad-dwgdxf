@@ -1372,11 +1372,18 @@ export class SceneBuilder {
           this.warnInc('shape.unsupported');
           return;
         }
+        // 525차: 크기가 0·음수면(규격 밖) 넣는 점 하나·건너편으로 뒤집힌 도형을 말없이 그리던 것을 반지름이 규격 밖인 원(522차)처럼 센다
+        if (!(e.size > 0)) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
         const p = applyXY(m, e.insert.x, e.insert.y, e.insert.z);
         const k = e.size / (found.font.above || 1);
         const d = applyDir(m, Math.cos(e.rotation), Math.sin(e.rotation), 0);
+        // 525차(리드): 너비 비율 음수는 옛 동작 그대로 좌우로 뒤집어 그린다 — 대칭 복사한 SHAPE가 음수 너비로 저장될 수 있어 규격 밖이라고
+        // 단정할 근거가 없다(1로 그리면 바른 파일의 뒤집힌 도형을 말없이 되돌릴 수 있음 — 사용자 결정 거리). 0만 1
         this.emitShape(found.font.name, found.num, k, e.widthFactor || 1, e.oblique || 0, Math.atan2(d.y, d.x), p.x, p.y, r, planarScale(m));
         return;
       }
