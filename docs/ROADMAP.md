@@ -679,6 +679,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   사라지거나 구멍이 메워진(바깥 고리가 깨지면 구멍 자리만 칠한) 다른 모양이 됐다 — 이제 다른 객체처럼(497차) 해치째 빼고 `entity.failed`(새 훑기 0, 시험 `tests/hatch/fillnan520.test.ts`)
 - [x] 점 값이 유한하지 않은 프록시 그림 채움(521차, 520차 남은 일): 그리기(`render/build.ts` `proxy`)가 채운 다각형(형 7)·셸 면(형 9)을 선 없이 삼각분할만 해 NaN·무한 점을
   말없이 버려 경고 없이 사라지거나(섞인 프록시는 반쪽만) 그려졌다 — 이제 채우지 않는 프록시 다각형처럼(497차) 프록시째 빼고 `entity.failed`(새 훑기 0, 시험 `tests/render/proxynan521.test.ts`)
+- [x] 반지름·축비가 규격 밖인 원·호·타원(522차, 새 갈래 — STEP 408·410차 꼴): 그리기(`render/build.ts` `entity`)가 반지름 0·음수인 호를 중심 건너편의 곧은 현으로, 원을 점으로,
+  축비 음수인 조각 타원을 단축 건너편에·축비 0을 곧은 선으로·주축 0을 점으로 경고 없이 그렸다 — 이제 그리지 않고 `entity.failed`(496차 뷰포트 꼴, 축비 1 초과는 그대로, 새 훑기 0,
+  시험 `tests/render/curvesize522.test.ts`). 남은 갈래: SPLINE 차수 0·매듭 모자람, 문자 높이 0·음수(음수면 뒤집힌 글일 수), 해치 경계 호 변의 반지름 0·음수(`render/hatch.ts` 경계 고리 길),
+  남은 earcut 직접 부름(`grep -rn -e 'earcut(' -e 'triangulate' --include='*.ts' src | grep -v isFinite`) — 무엇이 그려지는지 시험으로 먼저.
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
   XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):
