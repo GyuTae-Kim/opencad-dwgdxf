@@ -12,8 +12,10 @@ import { polyCount } from '../core/polyverts';
  * 없음·윤곽을 만들지 않는 종류·꼭짓점 둘 미만 폴리선(윤곽이 점 셋 미만) — 자르기를 버리고 사각형 전체를 그리므로 따로 센다(515차).
  * 언더레이(PDF·DWF·DGN) 자르기 경계도 그리기(render/build.ts `underlay`)가 쓰지 못하면 — 자르기를 켰는데 점이 하나이거나 점 셋의
  * 끝 점이 첫 점(닫는 점을 빼면 둘) — 자르기를 버리고 언더레이 전체를 그리므로 따로 센다(516차 — 515차 블록 객체 훑기 안에서).
+ * 래스터 이미지(IMAGE) 자르기 경계도 그리기(render/build.ts `image`)가 — 자르기를 켰는데 점이 하나뿐이면 — 자르기를 버리고 이미지
+ * 전체를 그리므로 따로 센다(518차 — 같은 훑기 안에서; 닫힌 점 셋은 그리기가 넓이 0 경계로 자르므로 세지 않는다).
  * DXF·DWG 리더가 객체를 다 읽은 뒤 한 번 부른다 — 사전 객체(objects)마다 종류 비교 하나, 블록 객체마다 훑기 한 번(515차)에서
- * 종류 비교(VIEWPORT가 아니면 언더레이 종류 셋까지), 경계를 가진 뷰포트가 있는 도면만 블록 객체를 한 번 더 훑는다.
+ * 종류 비교(VIEWPORT가 아니면 언더레이 종류 셋과 IMAGE까지), 경계를 가진 뷰포트가 있는 도면만 블록 객체를 한 번 더 훑는다.
  */
 export function warnShortClips(doc: CadDocument): void {
   let count = 0;
@@ -27,9 +29,10 @@ export function warnShortClips(doc: CadDocument): void {
   }
   if (count) doc.warnings.push({ code: 'xclip.short_boundary', message: `점이 둘보다 적은 블록 자르기(XCLIP) 경계 ${count}개는 자르지 않고 블록 전체를 그립니다.`, count });
   if (bad) doc.warnings.push({ code: 'xclip.short_boundary', message: `값이 유한하지 않은 블록 자르기(XCLIP) 경계 ${bad}개는 자르지 않고 블록 전체를 그립니다.`, count: bad });
-  const { vp, ul } = lostClips(doc);
+  const { vp, ul, im } = lostClips(doc);
   if (vp) doc.warnings.push({ code: 'viewport.clip_boundary', message: `자르기 경계 객체가 없거나 윤곽을 만들 수 없는 뷰포트 ${vp}개는 자르지 않고 사각형 전체를 그립니다.`, count: vp });
   if (ul) doc.warnings.push({ code: 'underlay.clip_boundary', message: `점이 모자란 언더레이 자르기 경계 ${ul}개는 자르지 않고 언더레이 전체를 그립니다.`, count: ul });
+  if (im) doc.warnings.push({ code: 'image.clip_boundary', message: `점이 하나뿐인 래스터 이미지 자르기 경계 ${im}개는 자르지 않고 이미지 전체를 그립니다.`, count: im });
 }
 
 const fin = (v: number | undefined): boolean => Number.isFinite(v);
@@ -58,19 +61,22 @@ function shortUnderlayClip(e: UnderlayEntity): boolean {
 
 /**
  * 그리기가 쓰지 못하는 자르기 경계 수 — 뷰포트(vp)는 자르기 경계를 가리키지만 윤곽을 만들 수 없는 것(폴리선은 닫은 윤곽이
- * 점 셋(6칸) 미만이 되는 꼭짓점 둘 미만만), 언더레이(ul)는 `shortUnderlayClip`. 리더는 색인(entityIndex)을 이 뒤(finalizeDocument)에
+ * 점 셋(6칸) 미만이 되는 꼭짓점 둘 미만만), 언더레이(ul)는 `shortUnderlayClip`, 래스터 이미지(im)는 자르기(280)를 켰는데 경계 점이
+ * 하나뿐인 것(그리기 `image`가 점 둘 미만이면 이미지 전체 — 점이 없으면 자를 것이 없다). 리더는 색인(entityIndex)을 이 뒤(finalizeDocument)에
  * 만들므로 뷰포트 경계 객체를 블록에서 찾는다 — 자르기 경계를 가진 뷰포트가 있는 도면만 객체마다 지도 찾기 하나로 한 번 더 훑는다.
  */
-function lostClips(doc: CadDocument): { vp: number; ul: number } {
+function lostClips(doc: CadDocument): { vp: number; ul: number; im: number } {
   const want = new Map<string, number>();
   let ul = 0;
+  let im = 0;
   for (const b of doc.blocks.values())
     for (const e of b.entities) {
       if (e.type === 'VIEWPORT') {
         if (e.clipBoundary) want.set(e.clipBoundary, (want.get(e.clipBoundary) ?? 0) + 1);
       } else if ((e.type === 'PDFUNDERLAY' || e.type === 'DWFUNDERLAY' || e.type === 'DGNUNDERLAY') && shortUnderlayClip(e)) ul++;
+      else if (e.type === 'IMAGE' && e.clipping && e.clipBoundary.length === 1) im++;
     }
-  if (!want.size) return { vp: 0, ul };
+  if (!want.size) return { vp: 0, ul, im };
   let n = 0;
   const seen = new Set<string>();
   for (const b of doc.blocks.values())
@@ -81,5 +87,5 @@ function lostClips(doc: CadDocument): { vp: number; ul: number } {
       if (!OUTLINE.has(c.type) || (c.type === 'LWPOLYLINE' && lwCount(c) < 2) || (c.type === 'POLYLINE' && polyCount(c) < 2)) n += k;
     }
   for (const [h, k] of want) if (!seen.has(h)) n += k;
-  return { vp: n, ul };
+  return { vp: n, ul, im };
 }
