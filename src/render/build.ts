@@ -2264,8 +2264,16 @@ export class SceneBuilder {
     const m = this.ocsM(ctx, e.extrusion);
     const tol = this.localTol(m);
     const fit: FitWork = { n: 0 };
-    const rings = hatchRings(e, tol, fit);
+    const outOfSpec = { n: 0 };
+    const rings = hatchRings(e, tol, fit, outOfSpec);
     this.countFit(fit);
+    // 524차: 경계 변 값이 규격 밖이면(호 반지름·타원 축비·스플라인 차수 — badHatchEdge) 고리가 중심·장축 건너편이나 조정점 꺾은선으로 바뀌어
+    // 해치가 다른 모양으로 칠해지거나 넓이 0 고리로 경고 없이 사라졌다. 섬 경로 하나만 깨져도 구멍이 달라지므로 해치째 그리지 않고
+    // 객체 원·호·타원(522차)·스플라인(523차)처럼 entity.failed로 센다
+    if (outOfSpec.n) {
+      this.warnInc('entity.failed');
+      return;
+    }
     if (!rings.length) return;
     // 520차: 경계 값이 유한하지 않으면(NaN·무한 — DWG·이진 DXF 날값) 삼각분할·무늬 자르기가 그 점을 말없이 버려 단색·무늬 해치가 경고 없이
     // 사라지거나 구멍이 메워진(바깥 고리가 깨지면 구멍 자리만 칠한) 다른 모양이 됐다. 다른 객체처럼(497차) 그 고리를 선으로 넘겨 표시 목록이
