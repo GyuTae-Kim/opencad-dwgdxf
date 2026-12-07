@@ -5,13 +5,33 @@
 import earcut from 'earcut';
 import { pushAll } from '../core/arrays';
 import { LINETYPE_ELEMENTS, hatchFillWorkLimit } from '../core/limits';
-import type { HatchEntity, HatchPath, HatchPatternLine } from '../core/model';
+import type { HatchEdge, HatchEntity, HatchPath, HatchPatternLine } from '../core/model';
 import { type FitWork, arcPoints, bulgeFlatPoints, ccwSweep, ellipsePoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
 import { type DashWork, dashInterval } from './linetype';
 import { hatchEdges } from '../core/hatchedges';
 
-/** 경로 하나 → 닫힌 고리 [x, y, …]. fit이 있으면 맞춤점 보간의 일을 더한다 */
-export function pathLoop(p: HatchPath, tol: number, fit?: FitWork): number[] {
+/**
+ * 524차: 값이 규격 밖인 경계 변 — 호 반지름 0·음수, 타원 축비 0·음수·주축 길이 0, 스플라인 차수 0·음수·조정점 하나 이하(맞춤점도 둘 미만).
+ * pathLoop가 그 값을 곡선 함수에 그대로 넘겨 호를 중심 건너편에, 타원 반쪽을 장축 건너편에, 스플라인을 조정점 꺾은선(차수를 1로 올림)·점 하나로
+ * 만들어 해치가 다른 모양으로 칠해지거나 넓이 0 고리로 말없이 사라졌다. 객체 CIRCLE·ARC·ELLIPSE(522차)·SPLINE(523차)과 같은 판정이다(NaN 포함).
+ * 타원 축비 1 초과와 매듭 수가 맞지 않는 스플라인(고른 매듭으로 그림)은 그대로 그리는 길이라 들지 않는다
+ */
+export function badHatchEdge(e: HatchEdge): boolean {
+  switch (e.type) {
+    case 'arc':
+      return !(e.radius > 0);
+    case 'ellipse':
+      return !(e.ratio > 0) || Math.hypot(e.majorAxis.x, e.majorAxis.y) < 1e-12;
+    case 'spline':
+      // 조정점이 모자라면 pathLoop가 맞춤점 곡선으로 바꿔 그리므로 그때는 맞춤점 수로 본다
+      return e.controlPoints.length >= 2 ? !(e.degree >= 1) : !((e.fitPoints?.length ?? 0) >= 2);
+    default:
+      return false;
+  }
+}
+
+/** 경로 하나 → 닫힌 고리 [x, y, …]. fit이 있으면 맞춤점 보간의 일을 더하고, bad가 있으면 규격 밖 변(badHatchEdge)을 센다 */
+export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: number }): number[] {
   if (p.polyline) return bulgeFlatPoints(p.polyline.verts, true, tol);
   const out: number[] = [];
   const push = (x: number, y: number) => {
@@ -20,6 +40,7 @@ export function pathLoop(p: HatchPath, tol: number, fit?: FitWork): number[] {
     out.push(x, y);
   };
   for (const e of hatchEdges(p)) {
+    if (bad && badHatchEdge(e)) bad.n++;
     switch (e.type) {
       case 'line':
         push(e.start.x, e.start.y);
@@ -95,8 +116,8 @@ function pointInRing(x: number, y: number, c: readonly number[]): boolean {
 }
 
 /** 해치 경로마다 고리(정점 셋 이상인 것만, 경로 차례). 섬 감지 스타일로 고르기 전이다 */
-export function hatchRings(h: HatchEntity, tol: number, fit?: FitWork): number[][] {
-  return h.paths.map((p) => pathLoop(p, tol, fit)).filter((l) => l.length >= 6);
+export function hatchRings(h: HatchEntity, tol: number, fit?: FitWork, bad?: { n: number }): number[][] {
+  return h.paths.map((p) => pathLoop(p, tol, fit, bad)).filter((l) => l.length >= 6);
 }
 
 /**
