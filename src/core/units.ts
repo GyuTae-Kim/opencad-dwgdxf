@@ -147,6 +147,20 @@ export function formatAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'
   return unsignZero(rawAngle(a, u, prec));
 }
 
+/**
+ * 방향 각(회전·시작/끝 각도·선의 각도 — 0°와 360°가 같은 방향)의 표시 값(507차): 한 바퀴(±360°)와의 차이가 표시 자리에서 0이면 0 —
+ * AUPREC 0 도면의 359.7° 회전이 「360°」로 보이던 것. 사이 각도·채울 각도·매개변수처럼 크기인 각과 도면 내용 쪽 글(rawAngle)에는 쓰지 않는다
+ */
+export function foldFullTurn(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, prec = u.auprec): number {
+  return formatAngle(Math.abs(a) - TAU, u, prec) === formatAngle(0, u, prec) ? 0 : a;
+}
+
+/** 도 단위 방향 각(커서 풍선·동적 입력 칸 — 0 ≤ a < 360)의 고정 소수 글: 한 바퀴(360)로 반올림되면 0 방향과 같은 글(507차) */
+export function dirDegText(a: number, digits: number): string {
+  const s = a.toFixed(digits);
+  return Math.abs(+s) === 360 ? (0).toFixed(digits) : s;
+}
+
 /** 각도 글(부호 그대로 — 417차 전의 formatAngle): AutoLISP angtos와 치수 숫자 문자가 쓴다 */
 export function rawAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, prec = u.auprec): string {
   if (!Number.isFinite(a)) return '-';
@@ -158,7 +172,8 @@ export function rawAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, 
       deg = (deg - d) * 60;
       let m = Math.floor(deg);
       let s = (deg - m) * 60;
-      if (prec <= 0) return `${neg ? '-' : ''}${Math.round(a * RAD)}d`;
+      // 반올림은 크기로(507차 — 부호 있는 값을 반올림해 붙임표를 또 붙이면 −30°가 「--30d」)
+      if (prec <= 0) return `${neg ? '-' : ''}${Math.round(Math.abs(a * RAD))}d`;
       if (prec <= 2) {
         m = Math.round(deg);
         if (m === 60) {

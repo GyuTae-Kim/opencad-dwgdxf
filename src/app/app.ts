@@ -11,7 +11,7 @@ import { beginOpen, type InputKind } from 'opencad-site-kit/analytics';
 import { viewportModel } from './psltscale';
 import type { Entity, ViewportEntity } from '../core/model';
 import { MODEL_SPACE, normalizeHandle, tableKey } from '../core/model';
-import { formatLength } from '../core/units';
+import { dirDegText, formatLength } from '../core/units';
 import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { collectTextUsage } from '../text/collect';
@@ -2470,7 +2470,7 @@ export class App {
         const d = Math.hypot(p.x - r.base.x, p.y - r.base.y);
         let a = (Math.atan2(p.y - r.base.y, p.x - r.base.x) * 180) / Math.PI;
         if (a < 0) a += 360;
-        o.tip = `${formatLength(d, st.units)} < ${a.toFixed(1)}°`;
+        o.tip = `${formatLength(d, st.units)} < ${dirDegText(a, 1)}°`;
       } else o.tip = r.prompt.replace(/\[.*$/, '').replace(/:\s*$/, '');
     }
     if (this.windowStart) {

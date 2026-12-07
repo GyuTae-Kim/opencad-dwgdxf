@@ -16,7 +16,7 @@
  * AUNITS·AUPREC로 보인다(trackAngleText — 도움말 "Drawing Units Dialog Box": 각도 형식·정밀도는 각도를 보이는 형식·자릿수).
  * 화면·DOM을 가져오지 않는다(시험이 가볍게 쓴다).
  */
-import { formatAngle, parseAngle } from '../core/units';
+import { foldFullTurn, formatAngle, parseAngle } from '../core/units';
 import { angtof, angtos } from '../edit/lisp/text';
 import { polarAngles } from './tracking';
 
@@ -151,8 +151,10 @@ export function signedAngle(a: number, c: AngleConvention): number {
  * 도면 단위의 0 방향(ANGBASE)에서 ANGDIR 쪽으로 잰 각도(0 ≤ θ < 2π — 도움말 "Direction Control": 0 방향은 각도의 입력과 표시에,
  * "Advanced Setup": 양의 방향은 각도를 입력하고 보이는 방향). 측량 단위(AUNITS 4)는 방위라 절대 방향(UCS 기준) 그대로
  */
-export function displayDirection(a: number, units: AngleConvention & { aunits?: number }): number {
-  return units.aunits === 4 ? norm(a) : toDrawingAngle(a, units);
+export function displayDirection(a: number, units: AngleConvention & { aunits?: number; auprec?: number }): number {
+  const r = units.aunits === 4 ? norm(a) : toDrawingAngle(a, units);
+  // 표시 자리에서 한 바퀴(360°)로 반올림되는 방향은 0(507차 — DIST·상태 막대 극좌표가 「360°」로 보이던 것)
+  return units.auprec === undefined ? r : foldFullTurn(r, { aunits: units.aunits ?? 0, auprec: units.auprec });
 }
 
 const RAD = Math.PI / 180;

@@ -8,7 +8,7 @@
  *   "About Entering 2D Polar Coordinates": 각도 규칙은 UNITS로 바꾼다). 극좌표 추적 툴팁의 각도와 같은 기준이다.
  * 이 모듈은 화면과 앱을 모른다(app.ts가 상태를 들고 view.ts가 칸을 그린다).
  */
-import { parseAngle, parseLength } from '../core/units';
+import { dirDegText, parseAngle, parseLength } from '../core/units';
 import { type AngleConvention, fromDrawingAngle, toDrawingAngle } from './polar';
 import { type Ucs, dirToUcs, toUcs, toWcs } from './ucs';
 import type { Pt } from './view';
@@ -135,7 +135,8 @@ export class DynInput {
     if (base) {
       const d = dirToUcs(u, { x: p.x - base.x, y: p.y - base.y });
       const a = deg(toDrawingAngle(Math.atan2(d.y, d.x), conv));
-      cur = [fmtLen(Math.hypot(d.x, d.y)), `${Math.abs(a - Math.round(a)) < 1e-6 ? Math.round(a) : a.toFixed(1)}°`];
+      // 0 ≤ a < 360 — 한 바퀴로 반올림되면 0 방향 글(507차 — 359.96°가 「360.0°」)
+      cur = [fmtLen(Math.hypot(d.x, d.y)), `${dirDegText(a, Math.abs(a - Math.round(a)) < 1e-6 ? 0 : 1)}°`];
     } else {
       const q = toUcs(u, p);
       cur = [fmtLen(q.x), fmtLen(q.y)];
