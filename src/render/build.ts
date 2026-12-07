@@ -1149,6 +1149,12 @@ export class SceneBuilder {
       case 'POINT':
         return this.point(e.position, e.extrusion, e, ctx);
       case 'CIRCLE': {
+        // 522차: 반지름이 0·음수(규격 밖)면 arcPoints(cx + r·cos)·arcSegments(r ≤ 0이면 1)가 원은 점 하나로, 호는 중심 건너편
+        // (반 바퀴 돌린 자리)의 곧은 현 하나로 경고 없이 그렸다. 나올 수 없는 크기라 그리지 않고 다른 객체처럼(496차) entity.failed로 센다
+        if (!(e.radius > 0)) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
         const pts = arcPoints(e.center.x, e.center.y, e.radius, 0, TAU, this.localTol(m));
@@ -1157,6 +1163,11 @@ export class SceneBuilder {
         return;
       }
       case 'ARC': {
+        // 522차: 원과 같다(반지름 0·음수면 중심 건너편의 곧은 현 하나)
+        if (!(e.radius > 0)) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
         const sweep = ccwSweep(e.startAngle, e.endAngle);
@@ -1165,6 +1176,12 @@ export class SceneBuilder {
         return;
       }
       case 'ELLIPSE': {
+        // 522차: 축비가 0·음수이거나 주축 길이가 0이면(규격 밖 — 쓰기 wconvert.ts `invalid()`와 같은 판정) 조각 타원을 단축 건너편에,
+        // 축비 0은 곧은 선으로, 주축 0은 점으로 경고 없이 그렸다. 그리지 않고 entity.failed로 센다(축비 1 초과는 쓰기가 축을 바꾸는 값이라 그대로)
+        if (!(e.ratio > 0) || Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12) {
+          this.warnInc('entity.failed');
+          return;
+        }
         const r = this.resolve(e, ctx);
         const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
         const M = e.majorAxis;
