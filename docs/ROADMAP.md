@@ -660,9 +660,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 점이 둘보다 적은 블록 자르기(XCLIP) 경계의 읽기 경고(513차, 512차 줄의 고리 거르개): 자르기를 켠 경계의 점이 하나·없으면 그리기(`render/build.ts` `xclipPolygon` `pts.length < 3`)가
   자르기를 버려 잘려야 할 블록이 통째로 보이던 것 — 이제 DXF·DWG 읽기에서 세어 경고 `xclip.short_boundary`. 그림은 그대로 블록 전체
   (새 `io/xclipcheck.ts` `warnShortClips` → `io/dxf/reader.ts`·`io/dwg/build.ts`, 시험 `tests/dxf/xclipthin513.test.ts`). 점 목록을 `.filter(Boolean)`으로 거르는 꼴(STEP 400차)은 513차 셈 0
+- [x] 값이 유한하지 않은 블록 자르기(XCLIP) 경계의 읽기 경고(514차, 513차 남은 갈래): 자르기를 켠 경계의 점·원점·법선·두 변환 행렬 가운데 NaN·무한(DWG·이진 DXF 날값)이 있으면
+  그리기(`xclipPolygon` `poly.every(Number.isFinite)`)가 자르기를 버려 블록이 통째로 보이던 것 — 이제 같은 코드 `xclip.short_boundary`의 다른 글로 셈(점 둘 미만으로 이미 센 것은 빼고). 그림은 그대로
+  (`io/xclipcheck.ts` `finiteClip`, 시험 `tests/dxf/xclipnan514.test.ts`). 해치 경계 고리 `length >= 6` 거르개(`render/hatch.ts`)는 넓이 0 고리만 빼 그림이 같아 셈 0
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
-  XCLIP 경계의 남은 갈래(513차): 점이 유한하지 않은 경계(`render/build.ts` `xclipPolygon`의 `Number.isFinite` 거르개 — 이진 DXF·DWG의 NaN·무한 실수)도 자르기를 경고 없이 버림.
+  XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 고리 거르개의 다음 후보:
+  뷰포트 자르기 경계 점 셋 미만(`render/build.ts` `clip.length < 6`)·`render/displaylist.ts` `poly.length < 6` — 그림이 틀리는지부터 셈.
   앞만 수인 글(「1.2.3」·「1,5」)을 parseFloat가 앞부분만 읽는 것은 쉼표 소수 파일의 지금 동작이 바뀌어 판단 거리. 못 읽는 좌표 객체를 그림에서 뺄지도 판단 거리(지금은 0으로 두고 알림).
   (3) OBJECTS 구역에서 핸들 없는 객체가 말없이 빠짐(`io/dxf/reader.ts` — 실제 파일 근거부터)
 - [x] STRETCH로 하나씩 고른 객체(165차, Autodesk STRETCH 도움말: 걸침 창에 일부만 든 객체는 늘이고, 창 안에 다 든 객체나 하나씩 고른 객체는 늘이지 않고 옮긴다):
