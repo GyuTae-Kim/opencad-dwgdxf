@@ -788,24 +788,36 @@ export function registerDimCommands(app: App): void {
     }
     return null;
   };
+  /** 점 p에서 선분 ab까지 거리 */
+  const segDist = (p: Pt, a: Pt, b: Pt) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const L = dx * dx + dy * dy || 1;
+    const s = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
+    return Math.hypot(a.x + dx * s - p.x, a.y + dy * s - p.y);
+  };
   /** 고른 점에 가까운 치수보조선의 원점(선형·정렬 — 보조선은 원점에서 치수선 위 발까지; 스마트 치수 DIM의 nearestOrigin과 같은 셈) */
   const nearestExtOrigin = (d: DimensionEntity, p: Pt): 'defPoint2' | 'defPoint3' => {
     const { d1, d2 } = linearFeetW(d);
-    const segDist = (a: Pt, b: Pt) => {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const L = dx * dx + dy * dy || 1;
-      const s = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
-      return Math.hypot(a.x + dx * s - p.x, a.y + dy * s - p.y);
+    return segDist(p, d.defPoint2, d1) <= segDist(p, d.defPoint3, d2) ? 'defPoint2' : 'defPoint3';
+  };
+  /** 각도 치수(세 점·두 선)에서 고른 점에 가까운 변 — 'defPoint2'는 재기 시작한 첫 변, 'defPoint3'은 둘째 변(보조선은 변의 점에서 치수 호까지) */
+  const nearestAngularLeg = (d: DimensionEntity, p: Pt): 'defPoint2' | 'defPoint3' => {
+    const sp = angularSpan(d);
+    if (!sp) return 'defPoint2';
+    const ext = (q: Pt) => {
+      const L = Math.hypot(q.x - sp.c.x, q.y - sp.c.y) || 1;
+      return segDist(p, q, { x: sp.c.x + ((q.x - sp.c.x) / L) * sp.R, y: sp.c.y + ((q.y - sp.c.y) / L) * sp.R });
     };
-    return segDist(d.defPoint2, d1) <= segDist(d.defPoint3, d2) ? 'defPoint2' : 'defPoint3';
+    return ext(sp.forward ? sp.pStart : sp.pEnd) <= ext(sp.forward ? sp.pEnd : sp.pStart) ? 'defPoint2' : 'defPoint3';
   };
   const chain = (baseline: boolean) => async (ctx: CommandContext) => {
     const st = app.active!;
     const doc = st.doc;
     let base = lastDim();
     // 기준선의 원점: 기본은 기준 치수의 첫 치수보조선, 기준 치수를 직접 고르면 고른 점에 가까운 치수보조선(500차 — Autodesk
-    // DIMBASELINE 도움말). 각도 치수는 둘째 변부터 어느 방향으로 잴지 도움말이 적지 않고, 세로좌표는 원점이 피쳐 위치 하나라 그대로
+    // DIMBASELINE 도움말). 각도 치수도 같은 절(「선형 또는 각도」)이라 가까운 변(501차 — 둘째 변이면 첫 변 쪽으로 재어 기준 치수를 품는다).
+    // 세로좌표는 원점이 피쳐 위치 하나라 그대로. 연속은 직접 골라도 둘째 치수보조선(DIMCONTINUE 도움말 「Second Extension Line Origin」)
     let baseKey: 'defPoint2' | 'defPoint3' = 'defPoint2';
     const pickBase = async (): Promise<DimensionEntity | null> => {
       const r = await ctx.getEntity(baseline ? '기준 치수 선택:' : '연속된 치수 선택:');
@@ -815,7 +827,8 @@ export function registerDimCommands(app: App): void {
         ctx.print('선형·정렬·세로좌표·각도 치수를 선택하십시오.', 'err');
         return null;
       }
-      baseKey = baseline && (e.dimType & 7) <= 1 ? nearestExtOrigin(e, r.point) : 'defPoint2';
+      const t = e.dimType & 7;
+      baseKey = !baseline ? 'defPoint2' : t <= 1 ? nearestExtOrigin(e, r.point) : t === 2 || t === 5 ? nearestAngularLeg(e, r.point) : 'defPoint2';
       return e;
     };
     if (!base) base = await pickBase();
@@ -833,14 +846,16 @@ export function registerDimCommands(app: App): void {
       const make = (p: Pt): DimensionEntity => {
         const t = prev.dimType & 7;
         if (t === 2 || t === 5) {
-          // 각도: 같은 꼭짓점에서 앞 치수의 둘째 변(연속) 또는 기준 치수의 첫 변(기준선)부터, 같은 방향으로
+          // 각도: 같은 꼭짓점에서 앞 치수의 둘째 변(연속)부터 같은 방향으로, 또는 기준 치수의 고른 변(기준선)부터 — 첫 변이면 같은
+          // 방향, 둘째 변이면 반대 방향(기준 치수를 품게)
           const sp = angularSpan(baseline ? base! : prev);
           if (!sp) return createAngularDimension(doc, prev.defPoint4, prev.defPoint3, v3(p), prev.defPoint, { style: prev.dimStyle });
-          const startP = baseline ? (sp.forward ? sp.pStart : sp.pEnd) : sp.forward ? sp.pEnd : sp.pStart;
+          const fwd = baseline && baseKey === 'defPoint3' ? !sp.forward : sp.forward;
+          const startP = baseline ? (fwd ? sp.pStart : sp.pEnd) : sp.forward ? sp.pEnd : sp.pStart;
           const a = Math.atan2(startP.y - sp.c.y, startP.x - sp.c.x);
           const b = Math.atan2(p.y - sp.c.y, p.x - sp.c.x);
           const tau = 2 * Math.PI;
-          const sw = sp.forward ? (((b - a) % tau) + tau) % tau : -((((a - b) % tau) + tau) % tau);
+          const sw = fwd ? (((b - a) % tau) + tau) % tau : -((((a - b) % tau) + tau) % tau);
           const R = baseline ? angularRadius + (steps.length + 1) * step : angularRadius;
           const mid = a + sw / 2;
           const arcPt = { x: sp.c.x + R * Math.cos(mid), y: sp.c.y + R * Math.sin(mid), z: 0 };
@@ -887,7 +902,7 @@ export function registerDimCommands(app: App): void {
           const src = baseline ? base : prev;
           const sp = angularSpan(src);
           const three = (src.dimType & 7) === 5 && !!sp;
-          const first = three ? (baseline ? 'defPoint2' : 'defPoint3') : null;
+          const first = three ? (baseline ? baseKey : 'defPoint3') : null;
           refs = [first ? inheritedRef(app, src, first) : null, pointRef(app, r), three ? inheritedRef(app, src, 'defPoint4') : null];
         } else refs = pt === 6 ? [null, pointRef(app, r)] : [baseline ? inheritedRef(app, base, baseKey) : inheritedRef(app, prev, 'defPoint3'), pointRef(app, r)];
         const label = baseline ? 'DIMBASELINE' : 'DIMCONTINUE';

@@ -799,8 +799,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   <https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-LT/files/GUID-19EA3161-D4A0-4280-9707-0A003C5B8A90.htm> — 기준 치수를 직접 고르면 고른 점에 가장 가까운
   치수보조선이 원점): 전에는 「기준 치수 선택」·선택(S)으로 골라도 늘 첫 치수보조선에서 쌓았다 — 이제 고른 선형·정렬 치수는 스마트 치수 DIM의 `nearestOrigin`과 같은 셈으로
   가까운 원점(`app/dimcmds.ts` `nearestExtOrigin`)에서 쌓고, 연관 점·치수선을 옮길 쪽도 그 원점을 따른다. tests/dim/dimbase500(고치기 전 3 가운데 2 실패)
-- [ ] 500차에 보고 둔 것 — (1) 각도 치수를 기준으로 직접 고른 DIMBASELINE은 그대로 첫 변(둘째 변 가까이 고르면 둘째 변부터 어느 방향으로 잴지 도움말이 적지 않음).
-  (2) DIMCONTINUE의 직접 고른 치수는 늘 둘째 치수보조선에서 잇는다(스마트 치수 DIM 계속(C)은 가까운 쪽) — DIMCONTINUE 도움말에 고른 점 이야기가 있는지 먼저 확인할 거리
+- [x] 500차에 보고 둔 것 — 501차가 함. (1) 각도 치수를 기준으로 직접 고른 DIMBASELINE(Autodesk DIMBASELINE 도움말
+  <https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-LT/files/GUID-19EA3161-D4A0-4280-9707-0A003C5B8A90.htm> 「Second Extension Line Origin」 — 「기준 치수가 선형 또는
+  각도이면」 뜨는 그 물음의 절에서, 기준 치수를 직접 고르면 고른 점에 가장 가까운 치수보조선이 원점): 전에는 둘째 변 가까이 골라도 첫 변에서 같은 방향으로 재어
+  기준 치수를 품지 못한 큰 각(315° 등)이 생겼다 — 이제 고른 점에 가까운 변(`app/dimcmds.ts` `nearestAngularLeg` — 변의 점에서 치수 호까지 선분)에서 쌓고, 둘째 변이면
+  첫 변 쪽(반대 방향)으로 재어 기준 치수를 품는다(세 점 치수의 연관 이어받기도 고른 변). (2) DIMCONTINUE의 직접 고른 치수는 그대로 둘째 치수보조선(각도면 둘째 변) —
+  Autodesk DIMCONTINUE 도움말 <https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-LT/files/GUID-27CF5248-EECB-4F5E-9A25-39ED399EA1EC.htm> 「Second Extension Line Origin」:
+  기준이 선형·각도면 이어 붙일 치수의 둘째 치수보조선 원점이 다음 치수의 첫 원점이고, 고른 점에 가까운 쪽이라는 글이 없다(DIMBASELINE과 다름) — 고치지 않고 시험으로 고정.
+  tests/dim/dimcont501(고치기 전 5 가운데 2 실패 — 각도 기준선 둘째 변 둘)
+- [ ] 501차에 보고 둔 것 — 각도 기준선을 둘째 변에서 쌓을 때 잴 방향(첫 변 쪽)은 도움말이 글·그림으로 적지 않아 「기준선 = 같은 자리에서 잰 여러 치수」
+  (About Creating Baseline and Continued Dimensions)와 같은 방향이면 연속 치수와 같아지는 것으로 정함 — 실물 AutoCAD로 확인할 거리(실기). 스마트 치수 DIM의
+  기준선(B)·계속(C)은 각도 치수를 받지 않는다(선형·정렬·세로좌표만 — 그대로)
 - [x] DIMANGULAR로 고른 폴리선 호 세그먼트·직선 세그먼트(184차, Autodesk DIMANGULAR 도움말 「호 선택」: 호 또는 폴리선 호 세그먼트의 점이 정의점,
   「선 선택」: 두 선 또는 폴리선 세그먼트로 각도를 정의): 전에는 LINE·ARC·CIRCLE만 받아 폴리선을 처음 고르면 「호, 원, 선을 선택하십시오.」, 둘째 선으로 고르면
   「선을 선택하십시오.」만 알렸다 — 이제 고른 점에 가장 가까운 세그먼트가 호면 182차 `polyArcOf`로 호 갈래(중심이 꼭짓점), 직선이면 새 `polyLineOf`(평면도 두 끝점)로
