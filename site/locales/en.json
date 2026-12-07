@@ -9550,5 +9550,9 @@
   "점이 모자란 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다.": "{0} underlay clipping boundary(ies) had too few points; those underlays are drawn whole without clipping.",
   "참고: 점이 모자란 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다. ({1})": "Note: {0} underlay clipping boundary(ies) had too few points; those underlays are drawn whole without clipping. ({1})",
   "점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다.": "{0} raster image clipping boundary(ies) had only one point; those images are drawn whole without clipping.",
-  "참고: 점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Note: {0} raster image clipping boundary(ies) had only one point; those images are drawn whole without clipping. ({1})"
+  "참고: 점이 하나뿐인 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Note: {0} raster image clipping boundary(ies) had only one point; those images are drawn whole without clipping. ({1})",
+  "값이 유한하지 않은 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다.": "{0} raster image clipping boundary(ies) had values that are not finite numbers; those images are drawn whole without clipping.",
+  "참고: 값이 유한하지 않은 래스터 이미지 자르기 경계 {0}개는 자르지 않고 이미지 전체를 그립니다. ({1})": "Note: {0} raster image clipping boundary(ies) had values that are not finite numbers; those images are drawn whole without clipping. ({1})",
+  "값이 유한하지 않은 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다.": "{0} underlay clipping boundary(ies) had values that are not finite numbers; those underlays are drawn whole without clipping.",
+  "참고: 값이 유한하지 않은 언더레이 자르기 경계 {0}개는 자르지 않고 언더레이 전체를 그립니다. ({1})": "Note: {0} underlay clipping boundary(ies) had values that are not finite numbers; those underlays are drawn whole without clipping. ({1})"
 }

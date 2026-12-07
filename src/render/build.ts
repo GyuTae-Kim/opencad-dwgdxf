@@ -2445,8 +2445,10 @@ export class SceneBuilder {
   private image(e: Extract<Entity, { type: 'IMAGE' | 'WIPEOUT' }>, ctx: Ctx): void {
     const r = this.resolve(e, ctx);
     // 경계(픽셀 좌표, 원점은 이미지 왼쪽 위이고 y는 아래로. 모서리 = -0.5)
+    // 519차: 이미지 경계의 값이 유한하지 않으면(NaN·무한 — 깨진 파일) 자르기를 버리고 전체를 그린다(전에는 테두리의 NaN 선분 탓에
+    // 이미지째 빠졌다 — 읽기 경고 image.clip_boundary). WIPEOUT은 경계가 곧 모양이라 그대로 둔다
     let bnd = e.clipBoundary.map((p) => [p.x, p.y]);
-    if (!e.clipping || bnd.length < 2) bnd = [
+    if (!e.clipping || bnd.length < 2 || (e.type === 'IMAGE' && !bnd.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)))) bnd = [
       [-0.5, -0.5],
       [e.imageSize.x - 0.5, -0.5],
       [e.imageSize.x - 0.5, e.imageSize.y - 0.5],
@@ -2523,7 +2525,9 @@ export class SceneBuilder {
       clip = e.clipBoundary.flatMap((p) => [p.x, p.y]);
       if (clip.length === 4) clip = [clip[0]!, clip[1]!, clip[2]!, clip[1]!, clip[2]!, clip[3]!, clip[0]!, clip[3]!];
       if (clip.length >= 6 && clip[0] === clip[clip.length - 2] && clip[1] === clip[clip.length - 1]) clip.length -= 2;
-      if (clip.length < 6) clip = null;
+      // 519차: 값이 유한하지 않은 경계(NaN·무한 — 깨진 파일)도 쓰지 못하는 경계로 버린다(전에는 테두리의 NaN 선분 탓에 언더레이째 빠지거나,
+      // $PDFFRAME 0이면 말없이 사라지거나 꼭짓점이 유한하지 않은 그림이 남았다 — 읽기 경고 underlay.clip_boundary)
+      if (clip.length < 6 || !clip.every(Number.isFinite)) clip = null;
     }
     const clipOn = !!clip && (e.flags & 1) !== 0;
     const key = e.type === 'PDFUNDERLAY' ? pdfUnderlayKey(this.doc, e) : '';
