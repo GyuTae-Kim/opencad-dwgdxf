@@ -60,6 +60,8 @@ import { applyMTextSaveXData } from '../dwg/xdata';
 export interface EntityContext {
   version: string;
   unsupported: Map<string, number>;
+  /** 점 좌표 칸(10~39)을 수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(510차, 리더가 경고로 알림) */
+  badCoords?: Map<string, number>;
 }
 
 interface Common {
@@ -68,6 +70,8 @@ interface Common {
   graphics?: Uint8Array;
   /** AcDbEntity 다음의 원본 태그(하위 클래스 표지 포함, 확장 자료 제외) — keepRaw일 때만 */
   raw?: RawTag[];
+  /** 점 좌표 칸(10~39) 글이 수가 아니어서(「abc」·「1e999」·빈 값) 0으로 읽힌 칸이 있다(510차) */
+  badCoord?: true;
 }
 
 /**
@@ -101,6 +105,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   let rgb: number | undefined;
   let colorName: string | undefined;
   let gfx: string[] | null = null;
+  let badCoord = false;
   let i = 0;
   for (; i < codes.length; i++) {
     const c = codes[i]!;
@@ -193,6 +198,8 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
           break;
       }
     }
+    // 점 좌표 칸(10~39 — DXF 규약상 늘 실수): 바로 풀리지 않은 글(지수 꼴·앞뒤 빈칸 등)만 문자열로 남으므로 그것만 parseFloat로 본다(510차)
+    if (c >= 10 && c < 40 && typeof v === 'string' && !Number.isFinite(parseFloat(v))) badCoord = true;
     sc.push(c);
     sv.push(v);
     ss.push(sub);
@@ -205,6 +212,7 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   const tags = new Tags(sc, sv, ss);
   const out: Common = { base, tags };
   if (raw) out.raw = raw;
+  if (badCoord) out.badCoord = true;
   if (gfx && gfx.length) out.graphics = hexToBytes(gfx.join(''));
   if (base.xdata) {
     const url = base.xdata.find((x) => x.app.toUpperCase() === 'PE_URL');
@@ -1789,6 +1797,10 @@ const MODELED_TYPES = new Set([
 export function parseEntity(rec: DxfRecord, ctx: EntityContext): Entity | null {
   const keepRaw = RAW_TYPES.has(rec.type) || ACIS_TYPES.has(rec.type) || !MODELED_TYPES.has(rec.type);
   const c = splitCommon(rec, keepRaw);
+  if (c.badCoord) {
+    const bad = (ctx.badCoords ??= new Map());
+    bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);
+  }
   if (rec.type === 'ARCALIGNEDTEXT') {
     const a = parseArcAlignedText(c.base, c.tags, c.raw, c.graphics, ctx.version);
     if (a) return a;
