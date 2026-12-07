@@ -1382,9 +1382,9 @@ export class SceneBuilder {
         const p = applyXY(m, e.insert.x, e.insert.y, e.insert.z);
         const k = e.size / (found.font.above || 1);
         const d = applyDir(m, Math.cos(e.rotation), Math.sin(e.rotation), 0);
-        // 너비 비율 0·음수는 문자 길(text/layout.ts)·DXF 쓰기(41을 쓰지 않아 다시 열면 1)처럼 1 — 좌우로 뒤집지 않는다(525차)
-        const w = e.widthFactor > 0 ? e.widthFactor : 1;
-        this.emitShape(found.font.name, found.num, k, w, e.oblique || 0, Math.atan2(d.y, d.x), p.x, p.y, r, planarScale(m));
+        // 525차(리드): 너비 비율 음수는 옛 동작 그대로 좌우로 뒤집어 그린다 — 대칭 복사한 SHAPE가 음수 너비로 저장될 수 있어 규격 밖이라고
+        // 단정할 근거가 없다(1로 그리면 바른 파일의 뒤집힌 도형을 말없이 되돌릴 수 있음 — 사용자 결정 거리). 0만 1
+        this.emitShape(found.font.name, found.num, k, e.widthFactor || 1, e.oblique || 0, Math.atan2(d.y, d.x), p.x, p.y, r, planarScale(m));
         return;
       }
       case 'UNKNOWN':

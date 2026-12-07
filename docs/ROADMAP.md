@@ -693,8 +693,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   남은 갈래: SHAPE 너비 비율 음수(`build.ts` `widthFactor || 1` — SHX 글꼴 시험 필요), 남은 earcut 직접 부름(`render/hatch.ts` 하나), 해치 밖 B 스플라인 차수 0·음수(MLEADER·프록시 안 —
   `grep -rn 'nurbsPoints(' --include='*.ts' src | grep -v -e build.ts -e hatch.ts`), 매듭 수가 맞지 않는 스플라인 변(결정 거리 — 고른 매듭으로 그림).
 - [x] 너비 비율 음수·크기 0·음수인 SHAPE(525차, 524차 남은 갈래): 그리기(`render/build.ts` SHAPE → `emitShape`)가 너비 비율 음수를 좌우로 뒤집은 도형으로,
-  크기 0을 넣는 점 하나로, 크기 음수를 넣는 점 건너편 180° 도형으로 경고 없이 그렸다 — 이제 너비 비율 0·음수는 문자 길·DXF 쓰기처럼 1로, 크기 0·음수는 그리지 않고
-  `entity.failed`(522차 꼴, 새 훑기 0, 시험 `tests/render/shapesize525.test.ts`). LEADER·MLEADER 곡선 지시선은 차수를 꼭짓점으로 만들어 이 꼴 밖(코드 읽기 — 시험 안 함).
+  크기 0을 넣는 점 하나로, 크기 음수를 넣는 점 건너편 180° 도형으로 경고 없이 그렸다 — 이제 크기 0·음수는 그리지 않고
+  `entity.failed`(522차 꼴, 새 훑기 0, 시험 `tests/render/shapesize525.test.ts`). 너비 비율 음수는 리드 판단으로 옛 동작(좌우로 뒤집어 그림 — 대칭 복사한 SHAPE가 음수 너비로 저장될 수 있어 규격 밖이라고 단정 못 함, 1로 그릴지는 사용자 결정 거리). LEADER·MLEADER 곡선 지시선은 차수를 꼭짓점으로 만들어 이 꼴 밖(코드 읽기 — 시험 안 함).
   남은 갈래: 프록시 그림 안 B 스플라인 차수 0·음수, R12 저장이 보기에서 빠진 차수 0 스플라인·축비 0·음수 타원을 꺾은선으로 쓰는 것(`io/dxf/wconvert.ts` — 뺄지 둘지 판단 섞임),
   조회·스냅이 차수 0 스플라인을 조정점 꺾은선으로 셈(`app/inquiry.ts`·`app/snap.ts`·`app/snapz.ts`), 남은 earcut 직접 부름(`render/hatch.ts` 하나).
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
