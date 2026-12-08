@@ -12,7 +12,7 @@ import { aciToRgb, rgbToCss } from '../../core/color';
 import type { CadColor, MTextColumns } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { evaluateTemplate } from '../../edit/field/evaluate';
-import { isShxFont } from '../../text/layout';
+import { drawnTextHeight, isShxFont } from '../../text/layout';
 import * as M from '../../text/mtextedit';
 import type { App, CommandContext } from '../app';
 import { uiText } from '../i18n-text';
@@ -215,7 +215,9 @@ export class TextEditor {
   ) {
     installEditorStyle();
     this.props = {
-      height: init.height > 0 ? init.height : 2.5,
+      // 높이 0·음수(규격 밖)는 그리기와 같은 대신 높이(스타일 높이 → 마지막 높이 → 2.5)로 연다(549차 — 2.5로 열면 편집 상자 글이
+      // 그린 글과 크기가 달랐고, MTEXT는 글만 고쳐도 2.5가 저장되어 그린 글이 줄었다)
+      height: drawnTextHeight(init.height, app?.active?.doc.textStyles.get(tableKey(init.style || 'Standard'))),
       style: init.style || 'Standard',
       attachment: init.attachment && init.attachment >= 1 && init.attachment <= 9 ? init.attachment : 1,
       width: Math.max(0, init.width ?? 0),
