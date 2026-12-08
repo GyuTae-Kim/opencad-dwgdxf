@@ -228,7 +228,8 @@ describe('숫자 표시 일관성(464차)', () => {
     ];
     // 560차: 디자인센터 블록 기준점 둘이 formatLength(그 도면 단위)로 — 213 → 211
     // 562차: 디자인센터 스타일 설명 값 글 도우미 하나(그 값을 보이는 관리자와 같은 수 꼴) — 211 → 212
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(212);
+    // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(211);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -284,7 +285,6 @@ const TO_FIXED: Record<string, number> = {
   'layoutcmds-file.ts': 1, // 바이트 KB
   'fieldcmds.ts': 1, // 물음 기본값
   'dimcmds.ts': 1, // 물음 기본값
-  'designcenter.ts': 1, // 스타일 설명 값 글 — 같은 값을 보이는 관리자와 같은 꼴(562차: 문자 스타일 높이·DIMTXT·DIMASZ 6, 테이블 데이터 4 — 관리자들처럼 도면 단위 밖)
   'datetext.ts': 1, // 필드 수 글(필드 형식)
   'dashcmds-insert.ts': 1, // 물음 기본값
   'dashcmds-ask.ts': 1, // 값 글

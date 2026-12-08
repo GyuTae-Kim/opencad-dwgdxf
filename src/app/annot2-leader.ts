@@ -5,6 +5,7 @@
 import type { BlockDef, CadDocument, DictionaryObject, Entity, InsertEntity, LeaderEntity, MLeaderEntity, MLeaderStyleObject, MTextEntity, ToleranceEntity, Vec3 } from '../core/model';
 import { maxOf } from '../core/arrays';
 import { entityDefaults, recordBlockMap, tableKey } from '../core/model';
+import { valueText } from '../core/units';
 import { builtinArrowBlock, dimVars } from '../edit/dim';
 import { addLeaderLine, alignMleaders, type AlignMode, collectLayout, landingOf, leaderPolyline, lineCount, removeLeaderLine, translateContent } from '../edit/annot/mleader';
 import { buildLeader, type QLeaderSettings, defaultQLeaderSettings } from '../edit/annot/qleader';
@@ -649,7 +650,7 @@ function mleaderStyleManager(app: App, ctx: CommandContext): Promise<void> {
     };
     const describe = () => {
       const s = selected();
-      info.textContent = s ? `내용: ${s.contentType === 2 ? '여러 줄 문자' : s.contentType === 1 ? '블록' : '없음'}, 문자 높이 ${s.textHeight}, 화살촉 크기 ${s.arrowSize}, 연결선 ${s.landing ? s.doglegLength : '없음'}, 축척 ${s.scale}` : '';
+      info.textContent = s ? `내용: ${s.contentType === 2 ? '여러 줄 문자' : s.contentType === 1 ? '블록' : '없음'}, 문자 높이 ${valueText(s.textHeight, 6)}, 화살촉 크기 ${valueText(s.arrowSize, 6)}, 연결선 ${s.landing ? s.doglegLength : '없음'}, 축척 ${s.scale}` : '';
     };
     list.addEventListener('change', describe);
     const say = (t: string): void => {
