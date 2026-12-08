@@ -27,6 +27,7 @@ import { closeOnBack, form, h, holdDrag, printing, showMenu, tabKeyTarget, visib
 import { icon } from './ui/icons';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
+import { paperSizeText } from './papers';
 
 const STYLE = `
 .dc-panel{position:fixed;right:12px;top:120px;width:min(700px,calc(100vw - 24px));height:min(480px,calc(100vh - 140px));z-index:60;display:flex;flex-direction:column;
@@ -460,7 +461,8 @@ class DesignCenter {
         const l = doc.layouts.find((x) => tableKey(x.name) === k);
         if (!l) return '';
         const n = doc.blocks.get(tableKey(l.blockName))?.entities.length ?? 0;
-        return `${l.plot.paperName ? ft(l.plot.paperName) : '용지'} ${l.plot.paperWidth}×${l.plot.paperHeight} mm · 객체 ${n}개`;
+        // 용지 크기는 페이지 설정 관리자·플롯 「배치 용지」·플롯 스탬프와 같은 글(559차 — 전에는 날 값 그대로 「600.25×450.75 mm」)
+        return `${l.plot.paperName ? ft(l.plot.paperName) : '용지'} ${paperSizeText(l.plot.paperWidth, l.plot.paperHeight)} · 객체 ${n}개`;
       }
     }
   }

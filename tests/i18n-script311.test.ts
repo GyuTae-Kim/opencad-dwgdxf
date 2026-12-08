@@ -112,7 +112,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
       "title: '디자인센터 항목 추가',",
       "ctx.print('디자인센터(ADCENTER)에서 넣을 항목을 고르십시오.');",
       'ctx.print(`함께 가져온 정의: ${',
-      "ft(l.plot.paperName) : '용지'} ${l.plot.paperWidth}×${l.plot.paperHeight} mm · 객체 ${n}개`",
+      // 559차: 용지 크기는 용지 크기 글 하나(papers.ts paperSizeText — 페이지 설정 관리자·플롯과 같은 글)
+      "ft(l.plot.paperName) : '용지'} ${paperSizeText(l.plot.paperWidth, l.plot.paperHeight)} · 객체 ${n}개`",
       '`${DEF_KIND_LABEL[this.cur.kind]} 추가(A)`',
       "'항목을 고르십시오(Ctrl·Shift로 여러 개, 더블클릭으로 바로 추가).'",
       '데이터 문자 ${ft(s.cells.data.textStyle)} ${s.cells.data.height}',
@@ -161,10 +162,11 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     expect(de[LAYPAL]).toContain('Strg oder Umschalt');
     expect(zh[LAYPAL]).toContain('Ctrl 或 Shift');
     expect(`${de[MANY]} ${zh[MANY]}`).not.toMatch(/Strg\+Umschalt|Ctrl\+Shift/);
-    // 설명 줄: 배치의 객체 수 = 「객체 {0}개」({3} objects — Object {3}가 아니다), 데이터 문자 = 「데이터 문자 높이」 낱말(data text — 글자 character·끝의 至가 아니다), 블록 객체 수 = 对象 {1}(项目가 아니다)
-    const MM = '{0} {1}×{2} mm · 객체 {3}개';
-    for (const l of ['en', 'de'] as const) expect(dict[l][MM], l).toBe(`{0} {1}×{2} mm · ${dict[l]['객체 {0}개']!.replace('{0}', '{3}')}`);
-    expect(show('en')(`${ft('Layout1')}\n${ft('ISO A4')} 210×297 mm · 객체 3개`)).toBe('Layout1 ISO A4 210×297 mm · 3 object(s)');
+    // 설명 줄: 배치의 객체 수 = 「객체 {0}개」({2} objects — Object {2}가 아니다), 데이터 문자 = 「데이터 문자 높이」 낱말(data text — 글자 character·끝의 至가 아니다), 블록 객체 수 = 对象 {1}(项目가 아니다)
+    // 559차: 배치 용지 크기는 한 자리 {1}(paperSizeText 「210 × 297 mm」 — 전에는 {1}×{2} mm)
+    const MM = '{0} {1} · 객체 {2}개';
+    for (const l of ['en', 'de'] as const) expect(dict[l][MM], l).toBe(`{0} {1} · ${dict[l]['객체 {0}개']!.replace('{0}', '{2}')}`);
+    expect(show('en')(`${ft('Layout1')}\n${ft('ISO A4')} 210 × 297 mm · 객체 3개`)).toBe('Layout1 ISO A4 210 × 297 mm · 3 object(s)');
     const DATA = '{0}{1}데이터 문자 {2} {3}';
     expect([en[DATA], de[DATA], zh[DATA]]).toEqual(['{0}{1}data text {2} {3}', '{0}{1}Datentext {2} {3}', '{0}{1}数据文字 {2} {3}']);
     expect(en['데이터 문자 높이는 0보다 커야 합니다.']).toMatch(/^Data text /);
@@ -200,7 +202,7 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
       // 속성 있는 블록(설명 있음·없음)·용지 이름 없는 배치·문자 스타일(글꼴 · 높이) 설명 — 패널 설명 칸은 「이름\n설명」
       `${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`,
       `${ft('BLK')}\n${ft('door')} · 객체 3개, 속성 1개 · 기준점 1.00, 2.00`,
-      `${ft('Layout1')}\n용지 210×297 mm · 객체 3개`,
+      `${ft('Layout1')}\n용지 210 × 297 mm · 객체 3개`,
       `${ft('Standard')}\n${ft('Arial')} · 높이 2.5`,
     );
     const left: string[] = [];
@@ -210,7 +212,7 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     expect(show('de')(`${ft('Drawing1.dwg')} — 선종류 3개`)).toBe('Drawing1.dwg — 3 Linientyp(en)');
     expect(show('ja')(`문자 스타일 2개가 추가되었습니다(${names}).`)).toBe('文字スタイル 2 個が追加されました（A, B）。');
     expect(show('zh-CN')(`배치 ${ft('A')}을(를) 가져올 수 없습니다.`)).toBe('无法导入布局 A。');
-    expect(show('en')(`${ft('Layout1')}\n용지 210×297 mm · 객체 3개`)).toBe('Layout1\nPaper 210×297 mm · 3 object(s)');
+    expect(show('en')(`${ft('Layout1')}\n용지 210 × 297 mm · 객체 3개`)).toBe('Layout1\nPaper 210 × 297 mm · 3 object(s)');
     // 472차: 속성 하나 블록 — 「1 Attribute」(복수)가 아니라 수 무관 꼴 Attribut(e)(tests/plural472.test.ts)
     expect(show('de')(`${ft('BLK')}\n객체 3개, 속성 1개 · 기준점 0.00, 0.00`)).toBe('BLK 3 Objekt(e), 1 Attribut(e) · Basispunkt 0.00, 0.00');
     expect(show('zh-CN')(`${ft('Standard')}\n${ft('Arial')} · 높이 2.5`)).toBe('Standard Arial · 高度 2.5');
@@ -244,7 +246,7 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
     for (const l of LANGS) {
       const d = dict[l];
       expect(d['{0}객체 {1}개, 속성 {2}개 · 기준점 {3}, {4}'], l).toBe(d['{0}객체 {1}개{2} · 기준점 {3}, {4}']!.replace('{2}', ATT[l]));
-      expect(d['용지 {0}×{1} mm · 객체 {2}개'], l).toBe(d['{0} {1}×{2} mm · 객체 {3}개']!.replace('{0} {1}', `${d['용지']} {0}`).replace('{2}', '{1}').replace('{3}', '{2}'));
+      expect(d['용지 {0} · 객체 {1}개'], l).toBe(d['{0} {1} · 객체 {2}개']!.replace('{0} {1}', `${d['용지']} {0}`).replace('{2}', '{1}'));
       expect(d['{0} · 높이 {1}'], l).toBe(`{0}${l === 'ja' ? '' : ' '}${d['· 높이 {0}']!.replace('{0}', '{1}')}`);
     }
   });
