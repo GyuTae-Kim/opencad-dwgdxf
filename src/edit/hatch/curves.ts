@@ -6,7 +6,7 @@ import { type ExpandBudget, SPLINE_MAX_DEGREE, expandBudget, minsertGrid, spendE
 import type { CadDocument, Entity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { type Mat, identity, multiply, ocsMatrix, rotationZ, scaling, translation } from '../../geom/matrix';
-import { bulgeArc, sharedFitCurve } from '../../geom/curves';
+import { bulgeArc, findSpan, sharedFitCurve } from '../../geom/curves';
 import { lwCount, lwVertices } from '../../core/lwpoly';
 import { polyVertices } from '../../core/polyverts';
 import { fitCount, splineCtrl } from '../../core/flat3';
@@ -124,20 +124,8 @@ export function derivAt(c: Curve, t: number): Vec2 {
   }
 }
 
-function findSpan(n: number, p: number, u: number, U: readonly number[]): number {
-  if (u >= U[n + 1]!) return n;
-  if (u <= U[p]!) return p;
-  let lo = p;
-  let hi = n + 1;
-  let mid = (lo + hi) >> 1;
-  while (u < U[mid]! || u >= U[mid + 1]!) {
-    if (u < U[mid]!) hi = mid;
-    else lo = mid;
-    mid = (lo + hi) >> 1;
-  }
-  return mid;
-}
-
+// 구간 찾기는 그리기와 같은 findSpan(geom/curves.ts): 시작 매듭이 차수 + 1번을 넘게 겹치면 길이 0인 앞 구간을 건너뛴다 —
+// 그 앞 조정점은 기저 함수가 0이라 곡선 위에 없다(547차 — 전에는 u = U[p]에서 p를 골라 첫 표본이 그 조정점이었다)
 function deBoor(p: number, U: readonly number[], P: readonly Vec2[], W: readonly number[] | undefined, u: number): Vec2 {
   const n = P.length - 1;
   const k = findSpan(n, p, u, U);

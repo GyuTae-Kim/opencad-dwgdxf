@@ -184,7 +184,8 @@ export function bulgeArc(x0: number, y0: number, x1: number, y1: number, bulge: 
 // NURBS
 // ---------------------------------------------------------------------------
 
-function findSpan(n: number, p: number, u: number, U: readonly number[]): number {
+/** U[k] ≤ u < U[k + 1]인 구간 k(NURBS Book A2.1). 해치 경계 찾기(edit/hatch/curves.ts)도 이것을 쓴다(547차) */
+export function findSpan(n: number, p: number, u: number, U: readonly number[]): number {
   if (u >= U[n + 1]!) return n;
   if (u <= U[p]!) {
     // 시작: 길이가 있는 첫 구간. 시작 매듭이 차수 + 1번을 넘게 겹치면 그 앞 조정점의 기저 함수는 0이라 곡선 위에 없다(546차)
