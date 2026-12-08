@@ -10,11 +10,12 @@ import type { Pt } from './view';
 
 /** 문자열 입력(Enter = def, 키워드면 {keyword}). 좌표처럼 생긴 입력도 그대로 문자열로 돌려준다 */
 export async function askString(ctx: CommandContext, prompt: string, def = '', keywords: Keyword[] = []): Promise<string | { keyword: string }> {
-  const r = await ctx.getPoint(prompt, { allowText: true, keywords });
+  // rawText: 친 글은 좌표 꼴(1.00,1·10<45·3,4,5)이어도 점으로 읽지 않고 친 그대로(538차 — 전에는 점으로 읽어 1,1·극좌표 값·3,4로 바뀜)
+  const r = await ctx.getPoint(prompt, { allowText: true, rawText: true, keywords });
   if ('enter' in r) return def;
   if ('keyword' in r) return { keyword: r.keyword };
   if ('text' in r) return r.text;
-  // 점으로 읽힌 입력(예: "1,2")은 좌표 글로 되돌린다
+  // 클릭한 점은 좌표 글로 되돌린다
   return `${+r.point.x.toFixed(10)},${+r.point.y.toFixed(10)}`;
 }
 

@@ -135,6 +135,8 @@ interface PointRequest {
   allowText: boolean;
   /** 명령이 글을 받는다고 한 요청(allowText): 객체 스냅 재지정 이름도 글로 돌려준다 */
   freeText: boolean;
+  /** 친 글은 좌표 꼴이어도 점으로 읽지 않고 글 그대로(클릭만 점 — 글 입력 물음 askString, 538차) */
+  rawText: boolean;
   /** 숫자만 입력하면 직접 거리 입력 대신 문자로 돌려준다(각도·축척 입력) */
   preferNumber: boolean;
   /** 물음을 지금 화면 언어로 다시 만드는 함수(PointOptions.relabel — 341차) */
@@ -210,6 +212,8 @@ export interface PointOptions {
   /** 커서 툴팁 글(객체 스냅 이름·추적 툴팁이 없을 때) */
   tip?: PointRequest['tip'];
   allowText?: boolean;
+  /** allowText와 함께: 친 글은 좌표 꼴이어도 글 그대로(PointRequest.rawText — 538차) */
+  rawText?: boolean;
   preferNumber?: boolean;
   /** 접점 스냅을 지연된 접점으로 받는다 */
   deferTan?: boolean;
@@ -923,6 +927,7 @@ export class App {
         viewportSnaps: !!opt.viewportSnaps,
         allowText: !!opt.allowText || !!opt.preferNumber,
         freeText: !!opt.allowText,
+        rawText: !!opt.rawText,
         preferNumber: !!opt.preferNumber,
         relabel: opt.relabel,
         signal,
@@ -1262,7 +1267,8 @@ export class App {
         void this.applyOverride(r, ov);
         return;
       }
-      const p = this.parsePoint(r, interactive && this.dynOn && r.base ? dynRelative(num) : num);
+      // 글 입력 물음(rawText — askString)은 좌표 꼴 글(1.00,1·10<45·@1,2)도 아래 글 갈래로 — 점으로 읽어 좌표 글로 되돌리지 않는다(538차)
+      const p = r.rawText ? null : this.parsePoint(r, interactive && this.dynOn && r.base ? dynRelative(num) : num);
       if (p) {
         if (this.outsideLimits(p)) return;
         this.cmd.print(`${this.promptOf(r)} ${ft(t)}`);
