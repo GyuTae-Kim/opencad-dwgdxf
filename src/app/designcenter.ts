@@ -29,6 +29,12 @@ import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { paperSizeText } from './papers';
 
+/**
+ * 562차: 설명의 스타일 값 수 글 — 같은 값을 보이는 그 스타일 관리자와 같은 꼴(소수 digits째에서 자르고 꼬리 0을 뺌 — 문자 스타일 높이 칸·치수 스타일 관리자 6,
+ * 테이블 스타일 관리자 4). 관리자들처럼 도면 단위(LUNITS·LUPREC)는 따르지 않는다. 수가 아니면 그 글 그대로, 없으면 「-」
+ */
+const valueText = (v: unknown, digits: number): string => (typeof v === 'number' ? String(+v.toFixed(digits)) : v === undefined || v === null ? '-' : String(v));
+
 const STYLE = `
 .dc-panel{position:fixed;right:12px;top:120px;width:min(700px,calc(100vw - 24px));height:min(480px,calc(100vh - 140px));z-index:60;display:flex;flex-direction:column;
  border:1px solid var(--border-soft);border-radius:8px;background:var(--bg-panel);box-shadow:0 10px 32px rgba(0,0,0,.45);color:var(--text);font-size:12px;min-width:360px;min-height:260px;resize:both;overflow:hidden}
@@ -443,21 +449,25 @@ class DesignCenter {
       }
       case 'textStyle': {
         const s = doc.textStyles.get(k);
-        return s ? `${ft(s.fontFamily || s.font || '')}${s.bigFont ? ` + ${ft(s.bigFont)}` : ''}${s.height ? ` · 높이 ${s.height}` : ''}` : '';
+        // 562차: 높이는 문자 스타일 대화 상자 높이 칸과 같은 글(소수 여섯째 — 전에는 날 값 「0.30000000000000004」)
+        return s ? `${ft(s.fontFamily || s.font || '')}${s.bigFont ? ` + ${ft(s.bigFont)}` : ''}${s.height ? ` · 높이 ${valueText(s.height, 6)}` : ''}` : '';
       }
       case 'dimStyle': {
         const s = doc.dimStyles.get(k);
         if (!s) return '';
         const v = s.vars;
-        return `DIMSCALE ${v.DIMSCALE ?? 1} · DIMTXT ${v.DIMTXT ?? '-'} · DIMASZ ${v.DIMASZ ?? '-'}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
+        // 562차: DIMTXT·DIMASZ는 치수 스타일 관리자 설명(문자 높이·화살표 크기)과 같은 글. DIMSCALE은 단위 없는 비율(417차 판단)이라 셈만 — 날 값 그대로(다음 후보)
+        return `DIMSCALE ${v.DIMSCALE ?? 1} · DIMTXT ${valueText(v.DIMTXT, 6)} · DIMASZ ${valueText(v.DIMASZ, 6)}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
       }
       case 'mleaderStyle': {
+        // 562차 셈: 다중 지시선 스타일 관리자 설명도 날 값이라 같은 글 — 그대로
         const s = mleaderStyles(doc).find((x) => tableKey(x.name) === k)?.obj;
         return s ? `문자 높이 ${s.textHeight} · 화살촉 ${s.arrowSize}` : '';
       }
       case 'tableStyle': {
         const s = listTableStyles(doc).find((x) => tableKey(x.name) === k)?.style;
-        return s ? `${s.description ? `${ft(s.description)} · ` : ''}데이터 문자 ${ft(s.cells.data.textStyle)} ${s.cells.data.height}` : '';
+        // 562차: 데이터 문자 높이는 테이블 스타일 관리자 설명과 같은 글(소수 넷째)
+        return s ? `${s.description ? `${ft(s.description)} · ` : ''}데이터 문자 ${ft(s.cells.data.textStyle)} ${valueText(s.cells.data.height, 4)}` : '';
       }
       case 'layout': {
         const l = doc.layouts.find((x) => tableKey(x.name) === k);
