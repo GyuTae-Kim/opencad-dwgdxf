@@ -2,7 +2,7 @@
  * 지시선 명령: QLEADER(LE), MLEADEREDIT(MLE), MLEADERALIGN(MLA), MLEADERCOLLECT(MLC), MLEADERSTYLE(MLS).
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다. 계산은 src/edit/annot(mleader·qleader·mlstyle).
  */
-import type { BlockDef, DictionaryObject, Entity, InsertEntity, LeaderEntity, MLeaderEntity, MLeaderStyleObject, MTextEntity, ToleranceEntity, Vec3 } from '../core/model';
+import type { BlockDef, CadDocument, DictionaryObject, Entity, InsertEntity, LeaderEntity, MLeaderEntity, MLeaderStyleObject, MTextEntity, ToleranceEntity, Vec3 } from '../core/model';
 import { maxOf } from '../core/arrays';
 import { entityDefaults, tableKey } from '../core/model';
 import { builtinArrowBlock, dimVars } from '../edit/dim';
@@ -101,6 +101,23 @@ function arrowRecord(app: App, name: string): { handle: string; def?: BlockDef }
   return { handle: def.recordHandle, def };
 }
 
+/**
+ * 블록 내용 다중 지시선이 그리는 블록 정의(553차 — 그리기 build.ts mleader·분해 explode.ts와 같은 지도·차례):
+ * 블록 정의의 레코드 핸들, 그다음 블록 레코드 표 핸들로 찾고, 내용 핸들(341) → 객체 핸들(344) 가운데 표에 있는 첫 블록.
+ * 전에는 `내용 ?? 객체`로 내용 핸들이 있기만 하면(표에 없어도) 그것만, 블록 정의의 레코드 핸들로만 찾아
+ * 지시선 추가가 내용 폭을 0으로 셈하고(새 지시선이 블록 안쪽 끝에) 수집이 「블록 정의를 찾을 수 없는」으로 그쳤다.
+ */
+function mleaderBlock(doc: CadDocument, e: MLeaderEntity): BlockDef | undefined {
+  const byRecord = new Map<string, BlockDef>();
+  for (const b of doc.blocks.values()) if (b.recordHandle) byRecord.set(b.recordHandle, b);
+  for (const r of doc.blockRecords.values()) {
+    const b = doc.blocks.get(tableKey(r.name));
+    if (b && r.handle) byRecord.set(r.handle, b);
+  }
+  const content = e.context.block?.blockHandle;
+  return (content && byRecord.get(content)) || (e.blockHandle && byRecord.get(e.blockHandle)) || undefined;
+}
+
 /** 다중 지시선 내용의 폭(문자 배치 또는 블록 범위) */
 function contentWidth(app: App, e: MLeaderEntity): number {
   const st = app.active!;
@@ -117,7 +134,7 @@ function contentWidth(app: App, e: MLeaderEntity): number {
   }
   const b = e.context.block;
   if (b) {
-    const blk = [...st.doc.blocks.values()].find((x) => x.recordHandle === (b.blockHandle ?? e.blockHandle));
+    const blk = mleaderBlock(st.doc, e);
     const bb = blk ? boundsOf(blk.entities, st.doc) : null;
     if (bb) return (bb.maxX - bb.minX) * (b.scale.x || 1);
   }
@@ -474,8 +491,7 @@ export function registerAnnot2Leader(app: App): void {
       // 블록마다 범위와 삽입
       const items = sel.map((e) => {
         const bd = e.context.block!;
-        const rh = bd.blockHandle ?? e.blockHandle;
-        const blk = [...doc.blocks.values()].find((x) => x.recordHandle === rh);
+        const blk = mleaderBlock(doc, e);
         const bb = blk ? boundsOf(blk.entities, doc) : null;
         const sx = bd.scale.x || 1;
         const sy = bd.scale.y || 1;
