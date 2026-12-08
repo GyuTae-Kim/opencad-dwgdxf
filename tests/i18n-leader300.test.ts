@@ -167,7 +167,7 @@ describe('지시선·표·공차·필드 주석 묶음의 번역과 299차가 �
       ['app/tablecmds.ts', 'ctx.print(`${label}: 표 ${next.rows}행 ${next.cols}열`);'],
       ['app/tablecell.ts', 'app.cmd.print(`${label}: 표 ${next.rows}행 ${next.cols}열`);'],
       ['app/tablecell-palette.ts', "fmt('셀 문자 색상', (d, r, s) => {"],
-      ['app/annot2-leader.ts', "info.textContent = s ? `내용: ${s.contentType === 2 ? '여러 줄 문자' : s.contentType === 1 ? '블록' : '없음'}, 문자 높이 ${s.textHeight}, 화살촉 크기 ${s.arrowSize}, 연결선 ${s.landing ? s.doglegLength : '없음'}, 축척 ${s.scale}` : '';"],
+      ['app/annot2-leader.ts', "info.textContent = s ? `내용: ${s.contentType === 2 ? '여러 줄 문자' : s.contentType === 1 ? '블록' : '없음'}, 문자 높이 ${valueText(s.textHeight, 6)}, 화살촉 크기 ${valueText(s.arrowSize, 6)}, 연결선 ${s.landing ? s.doglegLength : '없음'}, 축척 ${s.scale}` : '';"],
       ['app/annot2-leader.ts', "for (const s of styles(app)) list.append(h('option', { value: s.handle }, `${ft(s.name)}${cur?.handle === s.handle ? '  (현재)' : ''}`));"],
       ['edit/annot/tolerance.ts', "{ key: 'h', label: '원주 흔들림' },"],
     ])

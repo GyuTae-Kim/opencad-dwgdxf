@@ -9,7 +9,7 @@
  */
 import type { AttribEntity, CadDocument, InsertEntity, Layer } from '../core/model';
 import { entityDefaults, tableKey } from '../core/model';
-import { formatLength, numberAngleDegrees, unitSettings } from '../core/units';
+import { formatLength, numberAngleDegrees, unitSettings, valueText } from '../core/units';
 import { DEF_KIND_LABEL, type DefKind, DefinitionCopier, listDefinitions, mleaderStyles } from '../edit/layertools/clone';
 import { colorLabel, lineweightLabel } from '../edit/layertools/standards';
 import { listTableStyles } from '../edit/table/style';
@@ -29,11 +29,11 @@ import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { paperSizeText } from './papers';
 
-/**
- * 562차: 설명의 스타일 값 수 글 — 같은 값을 보이는 그 스타일 관리자와 같은 꼴(소수 digits째에서 자르고 꼬리 0을 뺌 — 문자 스타일 높이 칸·치수 스타일 관리자 6,
- * 테이블 스타일 관리자 4). 관리자들처럼 도면 단위(LUNITS·LUPREC)는 따르지 않는다. 수가 아니면 그 글 그대로, 없으면 「-」
+/*
+ * 562차: 설명의 스타일 값 수 글(valueText — 563차부터 core/units.ts, MLEADERSTYLE 관리자 설명과 함께 씀)은 같은 값을 보이는 그 스타일 관리자와
+ * 같은 꼴(소수 digits째에서 자르고 꼬리 0을 뺌 — 문자 스타일 높이 칸·치수 스타일 관리자·다중 지시선 스타일 관리자 6, 테이블 스타일 관리자 4).
+ * 관리자들처럼 도면 단위(LUNITS·LUPREC)는 따르지 않는다.
  */
-const valueText = (v: unknown, digits: number): string => (typeof v === 'number' ? String(+v.toFixed(digits)) : v === undefined || v === null ? '-' : String(v));
 
 const STYLE = `
 .dc-panel{position:fixed;right:12px;top:120px;width:min(700px,calc(100vw - 24px));height:min(480px,calc(100vh - 140px));z-index:60;display:flex;flex-direction:column;
@@ -462,7 +462,7 @@ class DesignCenter {
       case 'mleaderStyle': {
         // 562차 셈: 다중 지시선 스타일 관리자 설명도 날 값이라 같은 글 — 그대로
         const s = mleaderStyles(doc).find((x) => tableKey(x.name) === k)?.obj;
-        return s ? `문자 높이 ${s.textHeight} · 화살촉 ${s.arrowSize}` : '';
+        return s ? `문자 높이 ${valueText(s.textHeight, 6)} · 화살촉 ${valueText(s.arrowSize, 6)}` : '';
       }
       case 'tableStyle': {
         const s = listTableStyles(doc).find((x) => tableKey(x.name) === k)?.style;

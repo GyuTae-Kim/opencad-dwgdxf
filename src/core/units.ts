@@ -161,6 +161,14 @@ export function dirDegText(a: number, digits: number): string {
   return Math.abs(+s) === 360 ? (0).toFixed(digits) : s;
 }
 
+/**
+ * 스타일 값 글(562차 디자인센터 설명 — 563차 MLEADERSTYLE 관리자 설명도 함께 씀): 도면 단위(LUNITS·LUPREC)를 따르지 않는 스타일 값을
+ * 그 값을 보이는 관리자들처럼 소수 `digits`째에서 자르고 꼬리 0을 뺀 글로(치수 스타일 관리자 show 꼴 — 0.1 + 0.2가 「0.3」). 수가 아니면 글 그대로, 없으면 「-」
+ */
+export function valueText(v: unknown, digits: number): string {
+  return typeof v === 'number' ? String(+v.toFixed(digits)) : v === undefined || v === null ? '-' : String(v);
+}
+
 /** 각도 글(부호 그대로 — 417차 전의 formatAngle): AutoLISP angtos와 치수 숫자 문자가 쓴다 */
 export function rawAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, prec = u.auprec): string {
   if (!Number.isFinite(a)) return '-';
