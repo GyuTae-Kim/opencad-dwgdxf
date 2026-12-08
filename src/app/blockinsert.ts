@@ -3,6 +3,7 @@
  * 반복 배치, 분해, ATTDIA·ATTREQ), ATTDEF(모드·자리맞추기·문자 스타일·회전·확인·위치 잠금·이전 속성 정의 아래에 정렬),
  * 향상된 속성 편집기(EATTEDIT — 속성·문자 옵션·특성 탭).
  */
+import { nearestAci } from '../core/color';
 import type { AttribEntity, BlockDef, CadColor, Entity, InsertEntity, TextHAlign, TextVAlign, Vec3 } from '../core/model';
 import { entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, numberAngleDegrees } from '../core/units';
@@ -687,7 +688,9 @@ function parseColor(t: string): CadColor | null {
   if (m) {
     const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (r > 255 || g > 255 || b > 255) return null;
-    return { aci: 7, rgb: (r << 16) | (g << 8) | b };
+    // 트루컬러의 색 번호 칸은 가장 가까운 색 — 543차, 전에는 늘 7이라 파일의 트루컬러 속성을 그대로 확인해도 바뀌었다
+    const rgb = (r << 16) | (g << 8) | b;
+    return { aci: nearestAci(rgb), rgb };
   }
   return null;
 }

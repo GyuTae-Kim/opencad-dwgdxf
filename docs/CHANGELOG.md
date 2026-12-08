@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-08(543차): 친 빨강,초록,파랑 값의 색 번호 칸이 늘 7이던 남은 넷(GRADIENT 색·EATTEDIT 색상·특성 고르기 색 값·프록시 그림 트루컬러) — 가장 가까운 색 번호로
+
+리드가 정함 — 542차가 COLOR에서 고친 꼴(R,G,B를 색 번호 7과 트루컬러 값으로)이 입력 해석 셋과 프록시 그림 하나에 남아 있었다. 저장소 관례(`core/color.ts` `rawColorToCad`의 0xC2·542차 `parseColorInput` — 트루컬러의 색 번호 칸은 `nearestAci`)와 다르므로 결정 거리가 아니라 틀린 값이다.
+
+| 자리(고치기 전 코드로 새 시험) | 결과 | 고친 뒤 |
+|---|---|---|
+| GRADIENT 설정(T) 색 1 `255,0,0`·색 2 `0,0,255` | 만든 해치의 그라데이션 색 번호 칸 7·7 | 1·5 |
+| EATTEDIT 특성 탭 색상 `255,0,0` | 속성 색 번호 칸 7 | 1(`128,128,128`은 8) |
+| EATTEDIT — 파일의 트루컬러 속성(색 번호 5·파랑)을 바꾸지 않고 확인 | 색 번호 칸이 7로 바뀜(칸에 보인 R,G,B를 다시 읽음 — 코드로는 바뀜으로 확정) | 그대로 |
+| 특성 고르기(`testProp`) 색 `< 255,0,0` — 색 번호 3 객체 | 참(7과 견줌) | 거짓(1과 견줌) |
+| 프록시 그림 트루컬러 조각 255,0,0 → DXF로 쓰고 읽은 원 | 색 번호 7 | 1 |
+| 번호 `3`·`BYLAYER`·이름 `red`·0~255 밖·`=` 비교·프록시 색 번호 조각 | 전과 같음 | 가드 |
+
+세 `parseColor`는 받는 글 꼴이 달라(해치: 번호·R,G,B만 / 속성: BYLAYER·BYBLOCK·빈칸 없는 R,G,B / 고르기: 색 이름·도면층별·블록별) 하나로 모으지 않고 R,G,B 갈래의 색 번호 칸만 같은 꼴로 맞췄다. 그리기만 하는 `render/build.ts`의 프록시 트루컬러 조각은 뺐다(그릴 색만 — 저장·비교 없음).
+CHPROP·CHANGE 특성(P)의 「새 색상」 물음(542차가 본 것)은 셈만: `propcmds.ts` changeProps의 물음 한 자리를 두 명령이 함께 쓰고, 친 `255,0,0`은 점으로 읽혀 객체 색을 BYLAYER로 덮는다 — 트루컬러(T) 키워드를 둘지가 결정 거리라 그대로(ROADMAP).
+
+### 고친 것
+
+- `app/hatchcmd.ts`·`app/blockinsert.ts`·`edit/util/select.ts`의 `parseColor` R,G,B 갈래와 `edit/geom/proxygeom.ts`의 트루컬러 조각이 색 번호 칸을 `nearestAci(rgb)`로 돌려준다(`core/color.ts`에서 가져옴). 받는 글 꼴은 그대로.
+
+### 시험
+
+- `tests/app/truecolor543.test.ts`(9 — jsdom·명령 하네스, 시험 151 ms): GRADIENT·EATTEDIT 대화 상자 흐름, `testProp`·`parseColor`, 프록시 그림 → DXF. 고치기 전 코드로 6 실패 / 3 통과(가드).
+
 ## 2026-12-08(542차): COLOR 트루컬러(빨강,초록,파랑 값)가 「가장 가까운 색상표 색으로 저장됩니다」라 알리고 늘 색 번호 7(흰색)을 저장하던 것 — 가장 가까운 색 번호로
 
 리드가 정함 — 541차가 새로 본 것: `parseColorInput`(`propcmds.ts`)이 R,G,B 글을 색 번호 7과 트루컬러 값으로 돌려줘, COLOR 트루컬러(T)가 「현재 색상은 가장 가까운 색상표 색으로 저장됩니다」라 알리고 `$CECOLOR`에 늘 7을 저장했다. 알림이 말하는 동작이고 저장소 관례(`core/color.ts` `rawColorToCad`·`io/dwg/color.ts`·특성 팔레트 `colorToHeader` — 트루컬러의 색 번호 칸은 `nearestAci`)와 같으므로 결정 거리가 아니라 틀린 값이다.

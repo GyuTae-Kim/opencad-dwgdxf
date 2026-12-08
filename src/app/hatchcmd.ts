@@ -3,6 +3,7 @@
  * 내부 점 선택·객체 선택으로 경계를 모으고, 무늬·축척·각도·섬·연관 설정(그라데이션은 종류·색·각도·가운데)대로 HATCH를 만든다.
  * 경계 찾기와 무늬는 src/edit/hatch. 프롬프트는 AutoCAD 2026 한국어판을 따른다.
  */
+import { nearestAci } from '../core/color';
 import type { CadColor, CadDocument, Entity, HatchEntity, HatchGradient, HatchPath } from '../core/model';
 import { tableKey } from '../core/model';
 import { formatLength } from '../core/units';
@@ -138,7 +139,9 @@ function parseColor(t: string): CadColor | null {
   if (m) {
     const [r, g, b] = [m[1], m[2], m[3]].map(Number) as [number, number, number];
     if (r > 255 || g > 255 || b > 255) return null;
-    return { aci: 7, rgb: (r << 16) | (g << 8) | b };
+    // 트루컬러의 색 번호 칸은 가장 가까운 색(core/color.ts rawColorToCad 관례 — 543차, 전에는 늘 7)
+    const rgb = (r << 16) | (g << 8) | b;
+    return { aci: nearestAci(rgb), rgb };
   }
   const n = Number(s);
   return Number.isInteger(n) && n >= 1 && n <= 255 ? { aci: n } : null;
