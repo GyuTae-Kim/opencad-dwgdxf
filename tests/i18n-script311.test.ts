@@ -116,7 +116,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
       "ft(l.plot.paperName) : '용지'} ${paperSizeText(l.plot.paperWidth, l.plot.paperHeight)} · 객체 ${n}개`",
       '`${DEF_KIND_LABEL[this.cur.kind]} 추가(A)`',
       "'항목을 고르십시오(Ctrl·Shift로 여러 개, 더블클릭으로 바로 추가).'",
-      '데이터 문자 ${ft(s.cells.data.textStyle)} ${s.cells.data.height}',
+      // 562차: 데이터 문자 높이는 테이블 스타일 관리자 설명과 같은 수 글(valueText — 소수 넷째)
+      '데이터 문자 ${ft(s.cells.data.textStyle)} ${valueText(s.cells.data.height, 4)}',
       "객체 ${b.entities.length}개${att ? `, 속성 ${att}개` : ''} · 기준점 ",
     ])
       expect(dc, s).toContain(s);
@@ -189,7 +190,8 @@ describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310�
       // 339차: 종류 이름표는 명령행에서 틀 {n} 자리라 uiText로 끼운다(front337 339차 절)
       "else ctx.print(`중복된 정의는 무시됩니다(이 도면에 이미 있는 ${uiText(label)}: ${dup.map(ft).join(', ')}).`);",
       "if (miss.length) ctx.print(`${label} ${miss.map(ft).join(', ')}을(를) 가져올 수 없습니다.`, 'err');",
-      "${s.height ? ` · 높이 ${s.height}` : ''}",
+      // 562차: 높이는 문자 스타일 대화 상자 높이 칸과 같은 수 글(valueText — 소수 여섯째)
+      "${s.height ? ` · 높이 ${valueText(s.height, 6)}` : ''}",
     ])
       expect(dc, s).toContain(s);
     const names = [ft('A'), ft('B')].join(', ');
