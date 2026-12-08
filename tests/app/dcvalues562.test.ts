@@ -6,7 +6,7 @@
  * 테이블 스타일 관리자 설명(tablecmds.ts styleSummary — 소수 넷째). 넷 다 도면 단위(LUNITS·LUPREC)를 따르지 않으므로
  * (십진 LUPREC 0·건축 도면에서도 같은 수 글) 디자인센터도 도면 단위 꼴이 아니라 그 화면의 수 꼴로 보인다.
  * 가드: 다중 지시선 스타일은 관리자 설명도 날 값이라 전에도 같은 글(셈 0 — 그대로; 563차부터 둘 다 소수 여섯째 — mlvalues563), 끝이 있는 값(2.5 등)은 전에도 같은 글.
- * DIMSCALE(전체 축척)은 단위 없는 비율(417차 판단)이라 셈만 — 관리자 설명과 다른 수를 따로 센다(다음 후보).
+ * DIMSCALE(전체 축척)은 단위 없는 비율(417차 판단)이라 562차는 셈만 했고(관리자 설명과 다른 수 2), 565차가 관리자 꼴(소수 여섯째 — 도면 단위 밖)로 고쳐 함께 셈 0(dimscale565).
  * 화면·명령행·엔진·글꼴은 가짜(560차 basepoint560 꼴). 어긴 것 목록 전체를 메시지로 낸다.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -191,9 +191,8 @@ const LABEL: Record<keyof Texts, string> = {
 };
 
 describe('디자인센터 스타일 설명의 값 글 — 같은 값을 보이는 관리자 글과 같음(562차)', () => {
-  it('문자 스타일 높이·DIMTXT·DIMASZ·다중 지시선 문자 높이·화살촉·테이블 데이터 문자 높이가 관리자 화면 글과 같음(십진 LUPREC 0·건축, 가드 끝이 있는 값) — DIMSCALE은 셈만', async () => {
+  it('문자 스타일 높이·DIMTXT·DIMASZ·DIMSCALE·다중 지시선 문자 높이·화살촉·테이블 데이터 문자 높이가 관리자 화면 글과 같음(십진 LUPREC 0·건축, 가드 끝이 있는 값)', async () => {
     const bad: string[] = [];
-    const ratio: string[] = [];
     let n = 0;
     for (const c of CASES) {
       const h = app(c);
@@ -202,15 +201,11 @@ describe('디자인센터 스타일 설명의 값 글 — 같은 값을 보이�
       const mgr = await managerTexts(h);
       n++;
       for (const k of Object.keys(LABEL) as (keyof Texts)[]) {
-        if (center[k] === mgr[k]) continue;
-        const line = `${c.name}: ${LABEL[k]} — 디자인센터 「${center[k]}」 ≠ 「${mgr[k]}」`;
-        if (k === 'dimscale') ratio.push(line);
-        else bad.push(line);
+        if (center[k] !== mgr[k]) bad.push(`${c.name}: ${LABEL[k]} — 디자인센터 「${center[k]}」 ≠ 「${mgr[k]}」`);
       }
     }
     expect(n).toBe(3);
+    // 565차: DIMSCALE(562차 셈 2 — 디자인센터 날 값 ↔ 관리자 소수 여섯째)도 관리자 꼴로 고쳐 다른 값과 함께 어김 0(dimscale565)
     expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}`).toEqual([]);
-    // 562차 셈: DIMSCALE 1/3은 디자인센터 날 값 ↔ 관리자 소수 여섯째 — 단위 없는 비율(417차 판단)이라 고치지 않고 셈만(다음 후보 — 고치면 이 셈도 0으로)
-    expect(ratio, `DIMSCALE 셈 ${ratio.length}\n${ratio.join('\n')}`).toHaveLength(2);
   });
 });

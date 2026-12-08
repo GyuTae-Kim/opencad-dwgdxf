@@ -456,8 +456,9 @@ class DesignCenter {
         const s = doc.dimStyles.get(k);
         if (!s) return '';
         const v = s.vars;
-        // 562차: DIMTXT·DIMASZ는 치수 스타일 관리자 설명(문자 높이·화살표 크기)과 같은 글. DIMSCALE은 단위 없는 비율(417차 판단)이라 셈만 — 날 값 그대로(다음 후보)
-        return `DIMSCALE ${v.DIMSCALE ?? 1} · DIMTXT ${valueText(v.DIMTXT, 6)} · DIMASZ ${valueText(v.DIMASZ, 6)}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
+        // 562차: DIMTXT·DIMASZ는 치수 스타일 관리자 설명(문자 높이·화살표 크기)과 같은 글. 565차: DIMSCALE도 관리자 설명(전체 축척)과 같은 소수 여섯째 —
+        // 단위 없는 비율이라 도면 단위 꼴은 아님(417차 판단), 없으면 기본 1(관리자 기본값과 같음)
+        return `DIMSCALE ${valueText(v.DIMSCALE ?? 1, 6)} · DIMTXT ${valueText(v.DIMTXT, 6)} · DIMASZ ${valueText(v.DIMASZ, 6)}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
       }
       case 'mleaderStyle': {
         // 562차 셈: 다중 지시선 스타일 관리자 설명도 날 값이라 같은 글 — 그대로
