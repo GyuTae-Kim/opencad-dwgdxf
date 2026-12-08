@@ -1404,6 +1404,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 542차 꼴(R,G,B의 색 번호 칸이 늘 7)의 남은 자리 — GRADIENT 설정 색 1·2(`hatchcmd.ts`)·EATTEDIT 특성 탭 색상(`blockinsert.ts`)·특성 고르기 색 값
   (`edit/util/select.ts` — 크고 작음 비교·배경 가리기 색·SSX가 함께 씀)·프록시 그림 트루컬러 조각(`proxygeom.ts` — DWG·DXF로 쓸 때 객체로) — **543차가 고침**: 시험으로
   넷이 모두 7을 넣고 EATTEDIT는 바꾸지 않고 확인한 트루컬러 속성도 7로 바꿈을 보고, 색 번호 칸을 `nearestAci`로. 표는 CHANGELOG 543차 절
+- [x] 트루컬러 갈래 닫기 — `nearestAci` 꼴 밖에서 트루컬러 값과 색 번호가 어긋나게 비교되는 자리: 유사 선택(SELECTSIMILAR) 색상 열쇠(`edit/util/select.ts` `similarKey`)가
+  색 번호 칸까지 넣어 같은 트루컬러인데 62가 다른(543차 전 이 앱 = 7·다른 프로그램) 객체를 가름 — **544차가 고침**: 시험으로 DXF로 쓰고 읽은 255,0,0(62 7·1)·
+  128,128,128(62 7·8)·0,0,255(62 7·5)가 모두 「1개를 찾음」임을 보고, 트루컬러는 트루컬러 값만 열쇠로. 표는 CHANGELOG 544차 절
+- [ ] 544차가 판단 거리로 둔 것 — 도면층별(256)·블록별(0)에 rgb가 남은 객체를 그리기(`render/build.ts` colorSpec — 256+rgb는 트루컬러로)와 고르기(`select.ts`
+  sameColor·colorText·유사 선택 열쇠 — 도면층별로)가 달리 봄, SSX `sameColor`는 그리기 쪽. 그런 객체가 어디서 생기는지(DXF 62 없이 420만 등)와 어느 쪽이 맞는지 먼저.
+  보지 않은 것: 특성 창 여러 객체 색 「다양」 판정(`app/ui/palettes.ts`)이 같은 트루컬러에 색 번호 칸만 다른 객체를 다양으로 보는지
   그대로 둔 것: 십진 도(AUNITS 0) 표시의 `°`(-UNITS 예는 `45.0000` — 툴팁·LIST 등 이 앱 꼴이 넓게 바뀜),
   UNITMODE 1(입력 꼴 — 빈칸 없는 방위·피트-인치)은 읽고 쓰기만 하고 표시에 쓰지 않음, MASSPROP 관성 모멘트 등의 `toExponential(4)`(`1.2345e+6` — LUNITS와 상관없는
   MASSPROP 꼴이라 실물 필요), AUPREC로 반올림하면 90도가 되는 방위(`N 90d E` — 도움말에 없음, 실물 필요)
