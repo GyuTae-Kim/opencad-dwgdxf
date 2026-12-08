@@ -12,7 +12,7 @@ import { cloneEntity } from './path';
 import { planProj } from './ocs';
 import { affApply } from './math';
 import { metrics, mtextDir, mtextLocalBox } from './xtext';
-import { isShxFont } from '../../text/layout';
+import { drawnTextHeight, isShxFont } from '../../text/layout';
 
 export type TextLike = TextEntity | AttribEntity;
 
@@ -245,7 +245,8 @@ export function scaleBasePoint(e: Entity, key: string, doc: CadDocument, attach:
 /** 문자 높이(그려지는 높이) */
 export function textHeightOf(e: Entity, doc: CadDocument): number | null {
   if (isTextLike(e)) return textFrame(e, doc).h;
-  if (e.type === 'MTEXT') return e.height > 0 ? e.height : 2.5;
+  // 높이 0·음수 MTEXT는 그리기처럼 스타일 높이 → 마지막 높이 → 2.5(548차 — 전에는 늘 2.5)
+  if (e.type === 'MTEXT') return drawnTextHeight(e.height, doc.textStyles.get(tableKey(e.style)));
   return null;
 }
 

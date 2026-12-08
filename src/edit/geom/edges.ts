@@ -12,6 +12,7 @@ import { entityPath } from './path';
 import { planProj } from './ocs';
 import { explodeCost, explodeEntity } from './explode';
 import { textOutline } from './textjust';
+import { drawnTextHeight } from '../../text/layout';
 import { leaderVertices } from '../../core/flat3';
 
 function segs(points: Vec2[], closed: boolean): LinePiece[] {
@@ -254,7 +255,8 @@ export function edgeBox(e: Entity, doc?: CadDocument, depth = 0): Box | 'inf' | 
   }
   // 문자: 글자를 배치하지 않고 넉넉한 범위로 거른다(정확한 상자는 edgeSet이 만든다)
   if (e.type === 'TEXT' || e.type === 'ATTRIB' || e.type === 'ATTDEF' || e.type === 'MTEXT') {
-    const h = e.height > 0 ? e.height : 2.5;
+    // 높이 0·음수는 그리기처럼 대신 높이(548차 — 전에는 2.5라 마지막 높이가 크면 그린 글이 상자 밖)
+    const h = drawnTextHeight(e.height, doc?.textStyles.get(tableKey(e.style)));
     const n = e.text.length + ('tag' in e ? e.tag.length : 0) + 4;
     const wf = 'widthFactor' in e && e.widthFactor > 0 ? e.widthFactor : 1;
     const far = 'alignPoint' in e && e.alignPoint ? Math.hypot(e.alignPoint.x - e.insert.x, e.alignPoint.y - e.insert.y) : 0;

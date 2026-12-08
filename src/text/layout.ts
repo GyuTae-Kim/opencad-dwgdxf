@@ -89,6 +89,15 @@ export function isShxFont(font: string): boolean {
   return /^(txt|simplex|romans|romand|romanc|romant|italic|italicc|italict|scripts|scriptc|greeks|greekc|gothice|gothicg|gothici|isocp|isocp2|isocp3|isoct|isoct2|isoct3|monotxt|syastro|symap|symath|symeteo|symusic|complex|gdt|amgdt|whgtxt|whgdtxt|whtgtxt|whtmtxt|hgtxt|ghs|bigfont|chineset|extfont|extfont2|.+\.shx)$/.test(f);
 }
 
+/**
+ * 그리는 문자 높이. 객체 높이가 0·음수·비유한(규격 밖 — TEXT·MTEXT 높이 물음은 양수만 받고 SCALE 배율도 양수만이라 어떤 명령도
+ * 만들지 않는 값)이면 스타일 고정 높이 → 마지막 높이(STYLE 42) → 2.5 차례로 대신한다(523차 — 뒤집힌 글로 그리지 않음).
+ * 편집 길(높이 재기·축척·TXT2MTXT·편집 모서리 거르기)도 이 값으로 세어 그린 글과 맞춘다(548차).
+ */
+export function drawnTextHeight(h: number, style: { height?: number; lastHeight?: number } | undefined): number {
+  return h > 0 ? h : style?.height || style?.lastHeight || 2.5;
+}
+
 export class TextEngine {
   /** 사용자가 불러온 SHX 글꼴(있으면 단선 대체 글꼴보다 먼저 쓴다) */
   shx: ShxLibrary | null = null;
@@ -213,8 +222,7 @@ export class TextEngine {
     }
     for (const [kind, start] of open) deco.push({ kind, x0: start, x1: x });
     const width = x; // 문자 높이 단위
-    let h = p.height;
-    if (!(h > 0)) h = p.style?.height || p.style?.lastHeight || 2.5;
+    let h = drawnTextHeight(p.height, p.style);
     let wf = p.widthFactor > 0 ? p.widthFactor : 1;
     let rot = p.rotation;
     let ax = p.insert.x;
@@ -302,8 +310,7 @@ export class TextEngine {
     /** 문단 기본 정렬(1 왼쪽, 2 가운데, 3 오른쪽). 없으면 부착점을 따른다 */
     align?: number;
   }): TextLayout {
-    let h = p.height;
-    if (!(h > 0)) h = p.style?.height || p.style?.lastHeight || 2.5;
+    const h = drawnTextHeight(p.height, p.style);
     const styleFont = this.styleFont(p.style);
     const baseOblique = p.style?.oblique ?? 0;
     const sw = styleWeight(p.style);
