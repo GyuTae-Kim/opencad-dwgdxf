@@ -379,6 +379,11 @@ describe('395차 도면을 거듭 열고 닫기', () => {
     const b = await app.openFile('detail-b.dxf', sample(), 'local');
     await quiet();
     expect(a && b, '도면 둘(시험 전제)').toBeTruthy();
+    // 깊이 확대 다시 나누기(app.scheduleDetail — 고침마다 벽시계 250 ms 뒤 updateDetail)는 이 파일의 가짜 세계(DocState.addScene 막음 — 기본 장면 없음)에서
+    // 울리면 언제나 장면을 놓는다(src/app/app.ts updateDetail 첫 줄). 여기서 보는 것은 닫기 길(app.close)뿐이라, 앞 시험 가)의 고침이 걸어 둔 시계를 거두고
+    // 이 시험 동안 새로 걸지 않는다(568차 — 전에는 무거운 부하에서 아래 걸음이 250 ms를 넘으면 그 시계가 단언 앞에서 울려 「놓음」·「dispose 1번」으로 흔들렸다)
+    clearTimeout((app as unknown as { detailTimer: number }).detailTimer);
+    const hold = vi.spyOn(app, 'scheduleDetail').mockImplementation(() => {});
     type Detail = { docId: number; space: string; gen: number; region: number[]; scale: number; scene: { dispose(): void } };
     const view = app.view as unknown as { detail: Detail | null };
     let disposed = 0;
@@ -394,6 +399,7 @@ describe('395차 도면을 거듭 열고 닫기', () => {
     if (view.detail) fails.push('마지막 도면 A를 닫은 뒤에도 A의 깊이 확대 장면(GPU 버퍼·표시 목록)이 view.detail에 남음');
     if (disposed !== 1) fails.push(`A를 닫은 뒤 장면 dispose ${disposed}번(바람 1)`);
     view.detail = null;
+    hold.mockRestore();
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
   });
 
