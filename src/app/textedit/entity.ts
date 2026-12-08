@@ -14,7 +14,7 @@ import { form } from '../ui/dom';
 import type { Pt } from '../view';
 import { fieldCtx } from './commands';
 import { type EditorInit, type EditorResult, openTextEditor } from './editor';
-import { dimInit, entityInit, mleaderInit, mtextInit, styleHandleOf, textInit } from './index';
+import { dimInit, entityInit, mleaderInit, mleaderTextStyle, mtextInit, styleHandleOf, textInit } from './index';
 
 let fakeGroup = -1_000_000;
 
@@ -187,7 +187,9 @@ async function editMLeader(app: App, e: MLeaderEntity, ctx?: CommandContext): Pr
   t.lineSpacingFactor = r.lineSpacingFactor;
   t.lineSpacingStyle = r.lineSpacingStyle;
   const sh = styleHandleOf(app, r.style);
-  if (sh) {
+  // 문자·객체 핸들이 모두 표에 없으면 그리기는 스타일 없이 그린다(552차): 편집기는 고를 스타일이 없어 'Standard'로 열 뿐이라,
+  // 스타일을 바꾸지 않았으면 핸들을 그대로 둔다(글만 고쳐도 Standard 핸들이 써져 그린 글꼴·폭이 바뀌던 것)
+  if (sh && (mleaderTextStyle(app, e) || sh !== styleHandleOf(app, init.style))) {
     t.styleHandle = sh;
     after.textStyleHandle = sh;
   }
