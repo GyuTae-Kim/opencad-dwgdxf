@@ -707,6 +707,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이제 그리기와 같은 판정으로 곡선이 없는 것(경로 없음·스냅 없음·길이 0, 시험 `tests/direct/curvesize527.test.ts`). 어떤 명령도 만들지 않는 값(CIRCLE·ARC 양수 반지름, ELLIPSE 0 < 비율 ≤ 1, SCALE 양수 배율, MIRROR·ROTATE는 부호를 바꾸지 않음).
   SHAPE는 스냅 갈래가 없음(코드 읽기 — 시험 안 함). 남은 갈래: 특성 칸이 반지름·축비 저장 값과 그 값으로 센 둘레·면적을 그대로 보임(`app/inquiry.ts` `entityProperties` — 파일 값을 보일지 판단 섞임),
   뷰포트 자르기 경계(`app/scene.ts` `outlineOf` — 판단 섞임), R12 저장의 SPLINE·ELLIPSE → POLYLINE(판단 섞임), 남은 earcut 직접 부름(`render/hatch.ts` 하나).
+- [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
+  지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
+  선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
+  남은 갈래: 생성 화살촉 크기(DIMASZ × DIMSCALE)가 참조 배율을 따르지 않음 — 지시선(`leader`)·치수 블록 없는 치수(`simpleDimension` — 글 높이도)·MLEADER(`arrowSize * 1`),
+  1e-12 문턱은 1e-7 배율에서 블록 단위 1e-5 아래 꼴만 닿음(코드 읽기 — 시험 안 함), 남은 earcut 직접 부름(`render/hatch.ts` 하나 — 넘치는 좌표, 판단 섞임).
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
   XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):
