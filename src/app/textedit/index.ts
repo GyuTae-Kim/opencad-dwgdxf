@@ -7,6 +7,7 @@ import { generateDimensionGeometry, measureVars, storedDimensionText } from '../
 import { dimKindName } from '../../edit/dim/format';
 import { dimMeasurementOf } from '../../edit/geom/dimmeasure';
 import { fieldTemplate } from '../../edit/field/store';
+import { drawnTextHeight } from '../../text/layout';
 import type { App, CommandContext } from '../app';
 import type { Pt } from '../view';
 import { type EditorHooks, type EditorInit, type EditorResult, TextEditor, openTextEditor } from './editor';
@@ -129,11 +130,16 @@ export function mleaderInit(app: App, e: MLeaderEntity): EditorInit | null {
   const t = e.context.text;
   if (e.contentType !== 2 || !t) return null;
   const color: CadColor | undefined = t.color && t.color.aci !== 0 ? t.color : e.color;
+  // 높이 0·음수는 그리기와 같은 대신 높이로(551차): 그리기(render/build.ts mleader)는 문자 스타일을 핸들로만(문자 → 객체 차례) 찾고
+  // 없으면 스타일 없이(2.5) 그린다. 편집기 생성자는 스타일 이름(못 찾으면 'Standard')으로 세어, 핸들 없는 다중 지시선이 그린 글과
+  // 다른 높이로 열렸고 글만 고쳐도 그 높이가 저장되어 그린 글이 커졌다. 높이가 양수면 그대로다
+  const styles = app.active ? [...app.active.doc.textStyles.values()] : [];
+  const byHandle = (h: string | undefined) => (h ? styles.find((s) => s.handle === h) : undefined);
   return {
     mode: 'mtext',
     label: '다중 지시선 문자 편집',
     text: t.text,
-    height: e.context.textHeight,
+    height: drawnTextHeight(e.context.textHeight, byHandle(t.styleHandle) ?? byHandle(e.textStyleHandle)),
     style: styleNameOf(app, t.styleHandle ?? e.textStyleHandle),
     attachment: t.attachment || 1,
     width: t.width,
