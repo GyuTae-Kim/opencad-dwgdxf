@@ -60,16 +60,16 @@ describe('정렬 치수의 화살표 반전(150차)', () => {
     }
   });
 
-  it('반전을 받는 화살촉은 회전 치수와 같은 조건 — 닫고 채운 화살촉만, 블록·눈금 화살촉과 숨긴 반쪽·각도 치수는 그대로', () => {
+  it('반전을 받는 화살촉은 회전 치수와 같은 조건 — 닫고 채운 화살촉(534차부터 치수선을 자르는 블록 화살촉도: dimflip534), 자르지 않는 블록·눈금 화살촉과 숨긴 반쪽·각도 치수는 그대로', () => {
     const doc = createNewDocument('metric');
     const al = () => createAlignedDimension(doc, V(0, 0), V(24, 32), V(16, 38));
     const solid = al();
     expect([drawsFlippedArrow(doc, solid, 1), drawsFlippedArrow(doc, solid, 2)]).toEqual([true, true]);
     const same = (d: DimensionEntity) => expect(norm(gen(doc, d, true, true))).toBe(norm(gen(doc, d, false, false)));
-    const open = al();
-    open.overrides = { 5: '_Open' };
-    expect(drawsFlippedArrow(doc, open, 1)).toBe(false);
-    same(open);
+    const small = al();
+    small.overrides = { 5: '_Small' };
+    expect(drawsFlippedArrow(doc, small, 1)).toBe(false);
+    same(small);
     const tick = al();
     tick.overrides = { 142: 1 };
     expect(drawsFlippedArrow(doc, tick, 2)).toBe(false);

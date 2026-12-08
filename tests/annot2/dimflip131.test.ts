@@ -74,7 +74,7 @@ describe('화살표 반전 명령(131차)', () => {
       { pick: ln.handle, at: [5, -20] },
       { pick: an.handle, at: [20, 70] },
     ]);
-    expect(h.printed).toEqual(['치수가 아닙니다.', '회전 선형·정렬 치수의 닫고 채운 화살촉만 반전할 수 있습니다.']);
+    expect(h.printed).toEqual(['치수가 아닙니다.', '회전 선형·정렬 치수의 화살촉만 반전할 수 있습니다(눈금·작은 점 꼴은 빼고).']);
     expect(get(h, an.handle)).toEqual(before);
   });
 
