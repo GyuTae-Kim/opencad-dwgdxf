@@ -374,10 +374,11 @@ async function runNcopy(app: App, ctx: CommandContext): Promise<void> {
     base = b2.point;
   } else if ('point' in b) base = b.point;
   else {
-    const d = await askString(ctx, '변위 지정 <0,0,0>:', '0,0');
-    const m = typeof d === 'string' ? /^\s*(-?[\d.]+(?:e-?\d+)?)\s*,\s*(-?[\d.]+(?:e-?\d+)?)/i.exec(d) : null;
-    const dx = m ? Number(m[1]) : 0;
-    const dy = m ? Number(m[2]) : 0;
+    // 점으로 읽힌 변위는 그대로 쓴다 — askString처럼 소수 10자리 글로 되돌려 다시 읽으면 |변위| ≥ 1e21(「1e+21」)·< 5e-11(「0」)이 제자리 복사가 됐다(537차)
+    const d = await ctx.getPoint('변위 지정 <0,0,0>:', { allowText: true });
+    const m = 'text' in d ? /^\s*(-?[\d.]+(?:e[-+]?\d+)?)\s*,\s*(-?[\d.]+(?:e[-+]?\d+)?)/i.exec(d.text) : null;
+    const dx = 'point' in d ? d.point.x : m ? Number(m[1]) : 0;
+    const dy = 'point' in d ? d.point.y : m ? Number(m[2]) : 0;
     commitImports();
     const a = commitResults(app, ctx, [{ add: moved(dx, dy) }], 'NCOPY', { quiet: true });
     ctx.print(`중첩된 객체 ${a.added.length}개를 복사했습니다.`);
