@@ -126,11 +126,11 @@ describe('529차: 아주 작은 배율(1e-7) 블록 참조는 1배로 넣은 것
   });
 
   // 고치기 전: 작은 지시선(첫 변 세계 길이 5.6e-10)은 화살촉 그리기 판정(build.ts leader `seg > 1e-9` — 세계 길이 절대 문턱)에 걸려 1e-7에서 화살촉이 말없이 빠졌다(삼각형 1 → 0).
-  // 지시선 화살촉 크기(DIMASZ × DIMSCALE)는 참조 배율을 따르지 않아(치수 블록 없는 치수·MLEADER도 같은 꼴 — 남은 일) 지시선은 상자를 견주지 않고 조각 수·경고만
-  it.each(CASES)('%s(크기 %s) — 배율 1e-7도 조각 수·경고·상자가 같음', (name, k, body) => {
+  // 지시선 화살촉 크기(DIMASZ × DIMSCALE)는 530차부터 참조 배율을 따라(블록 좌표에서 만들어 참조 행렬을 곱함) 지시선도 상자를 견준다
+  // (치수 블록 없는 치수·MLEADER 화살촉은 같은 꼴이 남음 — ROADMAP)
+  it.each(CASES)('%s(크기 %s) — 배율 1e-7도 조각 수·경고·상자가 같음', (_name, k, body) => {
     const a = draw(body(k), 1e-7, k);
     const b = draw(body(k), 1, k);
-    if (name.includes('지시선')) [a.box, b.box] = [[], []];
     expect(a).toEqual(b);
   });
 });
