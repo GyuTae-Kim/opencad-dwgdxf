@@ -9,7 +9,7 @@
  */
 import type { AttribEntity, CadDocument, InsertEntity, Layer } from '../core/model';
 import { entityDefaults, tableKey } from '../core/model';
-import { numberAngleDegrees } from '../core/units';
+import { formatLength, numberAngleDegrees, unitSettings } from '../core/units';
 import { DEF_KIND_LABEL, type DefKind, DefinitionCopier, listDefinitions, mleaderStyles } from '../edit/layertools/clone';
 import { colorLabel, lineweightLabel } from '../edit/layertools/standards';
 import { listTableStyles } from '../edit/table/style';
@@ -429,7 +429,9 @@ class DesignCenter {
         const b = doc.blocks.get(k);
         if (!b) return '';
         const att = b.entities.filter((e) => e.type === 'ATTDEF').length;
-        return `${b.description ? `${ft(b.description)} · ` : ''}객체 ${b.entities.length}개${att ? `, 속성 ${att}개` : ''} · 기준점 ${b.basePoint.x.toFixed(2)}, ${b.basePoint.y.toFixed(2)}`;
+        // 560차: 기준점은 그 블록이 든 도면의 단위(LUNITS·LUPREC — doc은 훑는 원천 도면, 열린 다른 도면·읽은 파일도 그 헤더)로 — 같은 도면에서 ID가 보이는 글과 같다
+        const u = unitSettings(doc);
+        return `${b.description ? `${ft(b.description)} · ` : ''}객체 ${b.entities.length}개${att ? `, 속성 ${att}개` : ''} · 기준점 ${formatLength(b.basePoint.x, u)}, ${formatLength(b.basePoint.y, u)}`;
       }
       case 'layer': {
         const l = doc.layers.get(k);
