@@ -213,7 +213,7 @@ export function registerAnnot2Leader(app: App): void {
         }
       } else if (s.annotation === 'B') {
         for (;;) {
-          const r = await ctx.getPoint('블록 이름 입력 또는 [?]:', { allowText: true });
+          const r = await ctx.getPoint('블록 이름 입력 또는 [?]:', { allowText: true, rawText: true });
           if (!('text' in r)) break;
           if (r.text.trim() === '?') {
             const names = [...doc.blocks.values()].filter((b) => !b.name.startsWith('*') && !(b.flags & 1)).map((b) => b.name);

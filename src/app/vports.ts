@@ -252,7 +252,7 @@ export function registerVportCommands(app: App): void {
       let k = 'enter' in r ? '3' : 'keyword' in r ? r.keyword : 'text' in r ? r.text.trim().toUpperCase() : '';
       if (k === '?') {
         const names = namedConfigs(st);
-        const q = await ctx.getPoint('나열할 뷰포트 구성의 이름 입력 <*>:', { allowText: true });
+        const q = await ctx.getPoint('나열할 뷰포트 구성의 이름 입력 <*>:', { allowText: true, rawText: true });
         const pat = 'text' in q && q.text.trim() ? q.text.trim().toUpperCase() : '*';
         const re = new RegExp(`^${pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
         ctx.print('현재 구성:');
@@ -265,7 +265,7 @@ export function registerVportCommands(app: App): void {
       }
       if (k === 'S' || k === 'R' || k === 'D') {
         const verb = k === 'S' ? '저장할' : k === 'R' ? '복원할' : '삭제할';
-        const q = await ctx.getPoint(`${verb} 뷰포트 구성의 이름 입력 또는 [?]:`, { allowText: true });
+        const q = await ctx.getPoint(`${verb} 뷰포트 구성의 이름 입력 또는 [?]:`, { allowText: true, rawText: true });
         if (!('text' in q)) return;
         const name = q.text.trim();
         if (!name) return;

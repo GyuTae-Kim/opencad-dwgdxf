@@ -176,7 +176,7 @@ export function registerScriptCommands(app: App): void {
       let item: { name: string; text: string } | null = null;
       if (fileNameMode(app)) {
         // 스크립트 안(또는 FILEDIA 0): 이름으로. 브라우저는 경로로 파일을 열 수 없어 이 세션에서 연 스크립트만 찾는다
-        const r = await ctx.getPoint('스크립트 파일 이름 입력:', { allowText: true });
+        const r = await ctx.getPoint('스크립트 파일 이름 입력:', { allowText: true, rawText: true });
         if (!('text' in r)) return;
         item = findLoaded(r.text);
         if (!item) {

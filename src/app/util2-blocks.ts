@@ -295,7 +295,7 @@ export function registerUtil2BlockCommands(app: App): void {
         if (r === 'N' || (typeof r === 'object' && r)) {
           let n = typeof r === 'object' && r ? r.text : '';
           if (!n) {
-            const t = await ctx.getPoint('블록 이름 입력:', { allowText: true });
+            const t = await ctx.getPoint('블록 이름 입력:', { allowText: true, rawText: true });
             if (!('text' in t)) return;
             n = t.text.trim();
           }
@@ -452,7 +452,7 @@ export function registerUtil2BlockCommands(app: App): void {
       let def: BlockDef | undefined;
       const defName = blocks.some((b) => b.name === lastMinsert) ? lastMinsert : '';
       while (!def) {
-        const r = await ctx.getPoint(`블록 이름 입력 또는 [?]${defName ? ` <${ft(defName)}>` : ''}:`, { allowText: true });
+        const r = await ctx.getPoint(`블록 이름 입력 또는 [?]${defName ? ` <${ft(defName)}>` : ''}:`, { allowText: true, rawText: true });
         if ('enter' in r) {
           if (!defName) continue;
           def = st.doc.blocks.get(tableKey(defName));
