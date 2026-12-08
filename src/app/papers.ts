@@ -43,6 +43,15 @@ export const PAPERS: Paper[] = [
 const USER_RE = /^USER_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/;
 const fmt = (v: number) => String(+v.toFixed(2));
 
+/**
+ * 용지 크기 글 「w × h mm」(소수 둘째까지·끝 0 뺌 — AutoCAD 매체 이름 `mediaName`도 둘째). 페이지 설정 관리자 세부 글·플롯 「배치 용지」 항목·
+ * 사용자 크기 이름이 함께 쓴다(558차 — 전에는 관리자 둘째·플롯 첫째로 같은 용지를 다른 글로 보였다). 저장 값(PLOTSETTINGS 44·45)은
+ * 용지 단위(72)와 상관없이 mm라 늘 「mm」를 붙인다(전에는 관리자가 인치 배치에서 mm 값에 「in」을 붙였다).
+ */
+export function paperSizeText(w: number, h: number): string {
+  return `${fmt(w)} × ${fmt(h)} mm`;
+}
+
 /** 사용자 크기 용지 열쇠(mm, 짧은 변이 폭). 크기가 맞지 않으면 null */
 export function userPaperKey(w: number, h: number): string | null {
   if (!(w > 0 && h > 0 && w <= 20000 && h <= 20000)) return null;
@@ -60,7 +69,7 @@ export function paperOf(key: string | undefined): Paper | null {
   if (!m) return null;
   const w = Number(m[1]);
   const h = Number(m[2]);
-  return { key, label: `사용자 크기 (${fmt(w)} × ${fmt(h)} mm)`, w, h };
+  return { key, label: `사용자 크기 (${paperSizeText(w, h)})`, w, h };
 }
 
 /** 크기(mm, 방향 무관)에 맞는 목록 용지 열쇠(없으면 null) */

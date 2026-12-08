@@ -15,7 +15,7 @@ import { type PageForm, layoutPlotOps, pageFields, pageFormOf, pageSettingsOf, p
 import { checkIn, fail, group, numIn, numOf, resultDialog, row, selectIn } from './mgr-ui';
 import { inScript } from './script';
 import { ctbByName, pickCtbFiles } from './ctblib';
-import { PAPERS, paperOf } from './papers';
+import { PAPERS, paperOf, paperSizeText } from './papers';
 import { plotStampOn, setPlotStampOn, stampPages } from './filecmds-stamp';
 import { ft } from './filetext';
 
@@ -638,9 +638,9 @@ interface PlotDialogState {
   keepLabel?: string;
 }
 
-/** 목록에 없는 배치 용지의 이름: 매체 이름과 크기(mm) */
+/** 목록에 없는 배치 용지의 이름: 매체 이름과 크기(mm — 페이지 설정 관리자 세부 글과 같은 글, 558차) */
 export function keepPaperName(p: { paperName: string; paperWidth: number; paperHeight: number }): string {
-  const size = `${+p.paperWidth.toFixed(1)} × ${+p.paperHeight.toFixed(1)} mm`;
+  const size = paperSizeText(p.paperWidth, p.paperHeight);
   const name = p.paperName.replace(/_/g, ' ').trim();
   return name ? `${name}, ${size}` : size;
 }
