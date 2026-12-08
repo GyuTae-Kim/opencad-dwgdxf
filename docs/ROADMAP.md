@@ -712,6 +712,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
   남은 갈래: 생성 화살촉 크기(DIMASZ × DIMSCALE)가 참조 배율을 따르지 않음 — 지시선(`leader`)·치수 블록 없는 치수(`simpleDimension` — 글 높이도)·MLEADER(`arrowSize * 1`),
   1e-12 문턱은 1e-7 배율에서 블록 단위 1e-5 아래 꼴만 닿음(코드 읽기 — 시험 안 함), 남은 earcut 직접 부름(`render/hatch.ts` 하나 — 넘치는 좌표, 판단 섞임).
+- [x] 블록 참조 안 지시선의 생성 화살촉 크기(530차, 529차 남은 갈래의 한 길): `render/build.ts` `leader`가 화살촉을 변환 뒤 세계 좌표에서 DIMASZ × DIMSCALE 크기로 그려
+  배율 0.5·2·1e-7·축마다 다른 배율로 넣은 블록 안 화살촉이 블록과 함께 줄지 않았다(1e-7에서 상자/배율 1800000, 배율 1은 10) — 이제 블록 좌표에서 만들어 참조 행렬을 곱함
+  (AutoCAD는 블록 안 객체를 참조 변환째 그린다, 시험 `tests/render/leaderarrow530.test.ts`, 새 훑기 0). 대칭 복사·배율 1은 고치기 전에도 같았다(가드).
+- [ ] 생성 화살촉 크기의 남은 두 길(530차가 지시선만 고침): 치수 블록 없는 치수(`render/build.ts` `simpleDimension` — 화살촉 `asz`·글 높이 `txt`가 세계 크기, 문자 행렬도 배율 없음)와
+  MLEADER(`mleader` `arrowSize * 1` — 화살촉만, 글은 `applyDir`로 참조 행렬을 따름)가 블록 참조 배율을 따르지 않음(코드 읽기 — 시험 안 함). `arrowAt`의 `xf` 인자를 넘기는 꼴로 하나씩.
+  그 밖: 1e-12 문턱 셈(529차 남은 일), 배율 1e300 INSERT 뒤 넘침(SKP 431차 꼴 — 상자·스냅·조회), 남은 earcut 직접 부름(`render/hatch.ts`).
 - [ ] 512차에 보고 둔 것 — (1) 좌표 한도 밖 `$LIMMIN`·`$LIMMAX`: `commands.ts` `zoomLimitsOf`·`app.ts`·`util2-misc.ts`·`vpzoom.ts`·`plot.ts` 다섯 길이라 한 갈래(ZOOM 전체)만 고르기 — 한도 값을 정해야 해 결정 거리.
   (2) 못 읽는 수 칸의 남은 갈래: 객체의 다른 실수 칸(110~149·210~239 돌출 방향·460~469)·정수 칸 170~179·공통 칸(색 62·보이기 60·공간 67)·표(`tables.ts`)·객체 구역(`objects.ts`)·HEADER 점 변수(`reader.ts` `readHeader`)·이진 DXF의 NaN 실수.
   XCLIP 경계의 남은 갈래(514차): 값은 유한한데 곱이 넘치는(1E300 × 1E300) 경계·삽입 변환은 그리기에서만 드러나 읽기 경고로 세지 못함. 언더레이 경계의 남은 갈래(516차):

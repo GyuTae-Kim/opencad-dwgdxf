@@ -59,7 +59,7 @@ describe('530차: 블록 참조 안 지시선의 생성 화살촉은 참조 변�
     expect(R([x0, x1])).toEqual([0, 10]);
   });
 
-  // 고치기 전: 화살촉은 세계 좌표에서 DIMASZ 크기로 그려져 배율 0.5·2에서 반폭/배율이 2배·절반, 1e-7에서는 화살촉이 블록보다 수백만 배 컸다
+  // 고치기 전: 화살촉은 세계 좌표에서 DIMASZ 크기로 그려져 배율 0.5·2에서 반폭/배율이 2배·절반, 1e-7에서는 화살촉 길이가 지시선의 약 18만 배였다
   it.each([0.5, 2, 1e-7])('같은 배율 %s — 조각 수가 같고 상자/배율이 배율 1과 같음', (s) => {
     const a = draw(s, s);
     expect({ segs: a.segs, tris: a.tris, box: R(a.box.map((v) => v / s)) }).toEqual({ segs: one.segs, tris: one.tris, box: R(one.box) });
