@@ -10,7 +10,7 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import type { Page } from './export';
 import type { PlotSettings } from './plot';
-import { paperOf } from './papers';
+import { paperOf, paperSizeText } from './papers';
 import { type SpaceScene, paperInfo } from './scene';
 import { form } from './ui/dom';
 import { ft } from './filetext';
@@ -83,7 +83,8 @@ function pageInfos(st: DocState, s: PlotSettings, count: number): { layout: stri
     const k = pi.mmPerUnit;
     const pr = pi.printable;
     const inset: [number, number, number, number] = pr ? [(pr[0] - pi.minX) * k, (pi.maxY - pr[3]) * k, (pi.maxX - pr[2]) * k, (pr[1] - pi.minY) * k] : [0, 0, 0, 0];
-    const paper = p.paperName ? p.paperName.replace(/_/g, ' ') : `${trimNum(p.paperWidth)} × ${trimNum(p.paperHeight)} mm`;
+    // 용지 이름이 없으면 크기 글 — 디자인센터·페이지 설정 관리자·플롯 「배치 용지」와 같은 글(559차, 전에는 소수 넷째 반올림)
+    const paper = p.paperName ? p.paperName.replace(/_/g, ' ') : paperSizeText(p.paperWidth, p.paperHeight);
     const scale = p.scaleNumerator > 0 && p.scaleDenominator > 0 ? `${trimNum(p.scaleNumerator)}:${trimNum(p.scaleDenominator)}` : '1:1';
     return { layout: l.name, paper, scale, inset };
   };
