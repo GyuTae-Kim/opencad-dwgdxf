@@ -2208,8 +2208,11 @@ export class SceneBuilder {
           if (e.leaderLineType !== 2 && ln.breaks?.length)
             for (const run of breakRuns(v3, ln.breaks)) this.stroke(this.xf3(m, run.flatMap((p) => [p.x, p.y, p.z])), false, lnStyle, ctx);
           else this.stroke(pts, false, lnStyle, ctx);
-          const dir = Math.atan2(pts[1]! - pts[3]!, pts[0]! - pts[2]!);
-          this.arrowAt(arrowName, { x: pts[0]!, y: pts[1]! }, dir, arrowSize, lnStyle, ctx, e);
+          // 화살촉은 블록 좌표(지시선 꼭짓점 pts3와 같은 좌표)에서 만들고 참조 행렬을 곱한다(531차 — 530차 지시선 길): 세계 좌표에서
+          // 문맥 크기로 그리면 배율 0.5·1e-7·축마다 다른 배율·대칭으로 넣은 블록 안 화살촉이 블록과 함께 줄거나 뒤집히지 않았다.
+          // 크기(문맥 140)는 만들 때 이미 주석 축척을 곱한 값이라(app/annotate.ts) 참조 행렬만 곱한다
+          const dir = Math.atan2(pts3[1]! - pts3[4]!, pts3[0]! - pts3[3]!);
+          this.arrowAt(arrowName, { x: pts3[0]!, y: pts3[1]!, z: pts3[2]! }, dir, arrowSize, lnStyle, ctx, e, m);
         }
         if (e.dogleg && ld.hasDogleg !== false && ld.lastLeaderPoint && ld.doglegVector && ld.doglegLength > 0) {
           const a = applyXY(m, ld.lastLeaderPoint.x, ld.lastLeaderPoint.y, ld.lastLeaderPoint.z);
