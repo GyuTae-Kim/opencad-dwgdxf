@@ -186,7 +186,12 @@ export function bulgeArc(x0: number, y0: number, x1: number, y1: number, bulge: 
 
 function findSpan(n: number, p: number, u: number, U: readonly number[]): number {
   if (u >= U[n + 1]!) return n;
-  if (u <= U[p]!) return p;
+  if (u <= U[p]!) {
+    // 시작: 길이가 있는 첫 구간. 시작 매듭이 차수 + 1번을 넘게 겹치면 그 앞 조정점의 기저 함수는 0이라 곡선 위에 없다(546차)
+    let k = p;
+    while (k < n && U[k + 1]! <= U[p]!) k++;
+    return k;
+  }
   let lo = p;
   let hi = n + 1;
   let mid = (lo + hi) >> 1;
