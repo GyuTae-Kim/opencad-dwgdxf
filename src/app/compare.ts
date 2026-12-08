@@ -487,7 +487,7 @@ export function registerCompareCommands(app: App): void {
       if (!s || s.st !== st) {
         let name = arg;
         if (name === undefined) {
-          const r = await ctx.getPoint('비교할 도면 이름 입력 <찾아보기>:', { allowText: true, preferNumber: true });
+          const r = await ctx.getPoint('비교할 도면 이름 입력 <찾아보기>:', { allowText: true, rawText: true, preferNumber: true });
           if ('enter' in r) name = '';
           else if ('text' in r) name = r.text;
           else return;

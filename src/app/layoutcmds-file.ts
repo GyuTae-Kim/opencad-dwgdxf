@@ -105,7 +105,7 @@ function matchLayouts(doc: CadDocument, text: string): string[] {
 }
 
 async function askTemplateByName(app: App, ctx: CommandContext): Promise<{ name: string; doc: CadDocument } | null> {
-  const r = await ctx.getPoint('템플릿 파일 이름 입력:', { allowText: true });
+  const r = await ctx.getPoint('템플릿 파일 이름 입력:', { allowText: true, rawText: true });
   if (!('text' in r) || !r.text.trim()) return null;
   const t = await findTemplate(app, r.text);
   if (!t) ctx.print(`템플릿 파일 "${ft(r.text.trim())}"을(를) 찾을 수 없습니다. 이 웹 버전은 경로로 파일을 열 수 없어 이번 세션에 연 도면·고른 파일만 이름으로 찾습니다.`, 'err');
@@ -143,7 +143,7 @@ export async function layoutTemplate(app: App, ctx: CommandContext): Promise<voi
   let names: string[] = [];
   if (byName) {
     for (;;) {
-      const r = await ctx.getPoint(`배치 이름 입력 또는 [?] <${ft(avail[0]!)}>:`, { allowText: true });
+      const r = await ctx.getPoint(`배치 이름 입력 또는 [?] <${ft(avail[0]!)}>:`, { allowText: true, rawText: true });
       if ('enter' in r) names = [avail[0]!];
       else if ('text' in r || 'keyword' in r) {
         const t = ('text' in r ? r.text : r.keyword).trim();
@@ -244,7 +244,7 @@ function formatOf(name: string): { format: 'dwg' | 'dxf'; ext: string } {
 /** LAYOUT SA */
 export async function layoutSaveAs(app: App, ctx: CommandContext, curName: string): Promise<void> {
   const st = app.active!;
-  const r = await ctx.getPoint(`템플릿에 저장할 배치 입력 <${ft(curName)}>:`, { allowText: true });
+  const r = await ctx.getPoint(`템플릿에 저장할 배치 입력 <${ft(curName)}>:`, { allowText: true, rawText: true });
   const lname = 'text' in r && r.text.trim() ? r.text.trim() : 'enter' in r ? curName : '';
   const lay = paperLayouts(st.doc).find((l) => tableKey(l.name) === tableKey(lname));
   if (!lay) {
@@ -254,7 +254,7 @@ export async function layoutSaveAs(app: App, ctx: CommandContext, curName: strin
   const def = `${lay.name}.dwt`;
   let fname: string;
   if (fileNameMode(app)) {
-    const f = await ctx.getPoint(`도면 템플릿 파일 이름 입력 <${ft(def)}>:`, { allowText: true });
+    const f = await ctx.getPoint(`도면 템플릿 파일 이름 입력 <${ft(def)}>:`, { allowText: true, rawText: true });
     fname = 'text' in f && f.text.trim() ? f.text.trim().replace(/^"|"$/g, '').replace(/^.*[\\/]/, '') : 'enter' in f ? def : '';
     if (!fname) return;
   } else {

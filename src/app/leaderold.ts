@@ -217,7 +217,7 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
   }
   // 블록(B)
   for (;;) {
-    const r = await ctx.getPoint('블록 이름 입력 또는 [?]:', { allowText: true });
+    const r = await ctx.getPoint('블록 이름 입력 또는 [?]:', { allowText: true, rawText: true });
     if (!('text' in r)) return null;
     const name = r.text.trim();
     if (name === '?') {
