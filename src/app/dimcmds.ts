@@ -332,7 +332,8 @@ export async function textOption(ctx: CommandContext, key: string, o: DimOpts): 
     }
   }
   if (key === 'T') {
-    const r = await ctx.getPoint(`치수 문자를 입력 <${o.text ? ft(o.text) : '<>'}>:`, { allowText: true });
+    // 치수 문자는 글 입력(541차 — DIMLINEAR 도움말 문자(T): 명령행에서 치수 문자를 친다). 친 「1,250.00」을 점으로 읽어 버리고 측정값을 썼다
+    const r = await ctx.getPoint(`치수 문자를 입력 <${o.text ? ft(o.text) : '<>'}>:`, { allowText: true, rawText: true });
     if ('text' in r) o.text = r.text;
     return true;
   }

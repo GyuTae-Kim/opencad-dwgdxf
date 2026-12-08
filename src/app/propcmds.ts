@@ -190,7 +190,8 @@ async function changePoint(app: App, ctx: CommandContext, hs: string[], p: Pt): 
       const pt = { x: q.x, y: q.y, z: e.insert.z };
       const nh = await ctx.getPoint(`새 높이 지정 <${e.height.toFixed(4)}>:`, { allowText: true, preferNumber: true });
       const na = await ctx.getPoint(`새 회전 각도 지정 <${((e.rotation * 180) / Math.PI).toFixed(0)}>:`, { allowText: true, preferNumber: true });
-      const nt = await ctx.getPoint(`새 문자 입력 <${ft(e.text)}>:`, { allowText: true });
+      // 새 문자는 글 입력(541차 — CHANGE 도움말: 새 문자를 치거나 Enter). 친 「1,250.00」을 점으로 읽어 옛 문자를 두었다
+      const nt = await ctx.getPoint(`새 문자 입력 <${ft(e.text)}>:`, { allowText: true, rawText: true });
       const height = 'text' in nh && Number(nh.text) > 0 ? Number(nh.text) : e.height;
       // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 앞 각). 못 읽는 글은 전처럼 앞 각
       const ad = 'text' in na ? numberAngleDegrees(na.text) : NaN;
@@ -334,7 +335,8 @@ export function registerPropCommands(app: App): void {
       const r = await ctx.getPoint(`새 객체 색상 입력 [트루컬러(T)] <${colorLabel(cur)}>:`, { keywords: [{ key: 'T', label: '트루컬러' }], allowText: true, preferNumber: true });
       let t: string | null = 'text' in r ? r.text : null;
       if ('keyword' in r) {
-        const q = await ctx.getPoint('빨강,초록,파랑 값 입력:', { allowText: true });
+        // R,G,B는 글 입력(541차 — -COLOR 도움말 트루컬러: 0~255 정수 셋을 쉼표로). 친 「255,0,0」을 점으로 읽어 말없이 끝났다
+        const q = await ctx.getPoint('빨강,초록,파랑 값 입력:', { allowText: true, rawText: true });
         t = 'text' in q ? q.text : null;
       }
       if (t === null) return;
