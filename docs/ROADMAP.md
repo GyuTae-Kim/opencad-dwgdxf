@@ -728,6 +728,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   높이를 그대로 둬 폭만 커졌다(고치기 전 셈 7: 높이 재기 2 · 축척 1 · 거르기 상자 3 · TXT2MTXT 1; TEXT 축척은 이미 맞음 — 가드). 이제 그 차례를 `drawnTextHeight`로 모아 함께 씀
   (시험 `tests/app/textheight548.test.ts`). 규격 밖 근거: DXF Reference TEXT 40 「Text height」·대칭은 71 비트, 높이 물음·SCALE 배율은 양수만. 남은 갈래: 제자리 글 편집의 처음 높이
   (`app/textedit/editor.ts` `init.height > 0 ? … : 2.5` — 높이 0·음수 MTEXT를 고쳐 쓰면 2.5로 적힐 수 있음, UI 길이라 시험으로 먼저).
+- [x] 제자리 글 편집의 처음 높이(549차, 548차 남은 갈래 — 리드가 정함): 높이 0·음수 TEXT·MTEXT를 TEXTEDIT·두 번 누르기로 열면 편집기가 2.5로 열려(편집 상자 글자·
+  「문자 높이」 칸이 그린 글과 다름) MTEXT는 글만 고쳐도 높이 2.5가 저장되어 그린 글이 줄었다(진짜 App, 마지막 높이 7 — 고치기 전 셈 6: 열림 4 · MTEXT 고친 뒤 2).
+  이제 생성자가 `drawnTextHeight`로 연다(시험 `tests/app/editheight549.test.ts`). 548차가 둔 사본 셋(`textFrame`·`xformText`·`express/textfit.ts`)은 같은 값 — 셈만.
+  도면 비교 정보 삽입(`compare.ts`)·원호 정렬 문자(`arctext.ts`)의 2.5는 새 객체 기본값이라 뺌. 남은 갈래: 치수·다중 지시선 문자 편집의 0 이하 높이(같은 생성자 — 시험 안 함).
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
