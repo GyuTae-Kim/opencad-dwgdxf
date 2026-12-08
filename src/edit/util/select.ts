@@ -1,6 +1,7 @@
 /**
  * 특성으로 고르기(UI 없음): QSELECT·FILTER의 특성 값과 비교, SELECTSIMILAR의 "같은 객체" 판정.
  */
+import { nearestAci } from '../../core/color';
 import type { CadColor, CadDocument, Entity } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { plainText, TYPE_NAMES } from '../../app/inquiry';
@@ -207,7 +208,9 @@ export function parseColor(s: string): CadColor | null {
   if (m) {
     const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (r > 255 || g > 255 || b > 255) return null;
-    return { aci: 7, rgb: (r << 16) | (g << 8) | b };
+    // 트루컬러의 색 번호 칸은 가장 가까운 색 — 543차, 전에는 늘 7이라 크고 작음 비교가 7과 견줬다
+    const rgb = (r << 16) | (g << 8) | b;
+    return { aci: nearestAci(rgb), rgb };
   }
   if (/^\d{1,3}$/.test(t)) {
     const n = Number(t);

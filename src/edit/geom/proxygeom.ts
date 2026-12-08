@@ -3,6 +3,7 @@
  * 객체를 빼는 대신 보이는 모양(선·폴리선·원·호·문자·구성선)을 남긴다(AutoCAD에서 프록시를 분해한 것과 같은 결과).
  * 그림 해석은 렌더러와 같은 parseProxyGraphics(ODA 명세 29장).
  */
+import { nearestAci } from '../../core/color';
 import type { CadColor, Entity, UnknownEntity, Vec3 } from '../../core/model';
 import { entityDefaults } from '../../core/model';
 import { packLw } from '../../core/lwpoly';
@@ -204,7 +205,8 @@ export function proxyEntities(e: UnknownEntity, decode?: (b: Uint8Array) => stri
         color = { aci: p.aci };
         break;
       case 'rgb':
-        color = { aci: 7, rgb: p.rgb };
+        // 쓴 객체의 색 번호 칸은 가장 가까운 색(DWG·DXF 쓰기가 그대로 남긴다 — 543차, 전에는 늘 7)
+        color = { aci: nearestAci(p.rgb), rgb: p.rgb };
         break;
       case 'lineweight':
         lineweight = p.lw;

@@ -82,7 +82,8 @@ describe('특성으로 고르기', () => {
   it('색·선가중치 입력', () => {
     expect(parseColor('ByLayer')).toEqual({ aci: 256 });
     expect(parseColor('빨간색')).toEqual({ aci: 1 });
-    expect(parseColor('255,0,0')).toEqual({ aci: 7, rgb: 0xff0000 });
+    // 트루컬러의 색 번호 칸은 가장 가까운 색(543차 — 전에는 늘 7)
+    expect(parseColor('255,0,0')).toEqual({ aci: 1, rgb: 0xff0000 });
     expect(parseColor('300')).toBeNull();
     expect(parseLineweight('0.25')).toBe(25);
     expect(parseLineweight('ByBlock')).toBe(-2);

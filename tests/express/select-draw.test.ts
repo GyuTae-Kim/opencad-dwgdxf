@@ -358,7 +358,8 @@ describe('SSX 벡터', () => {
 
 describe('SSX 색', () => {
   it('트루컬러는 R G B(공백)로도 받는다', () => {
-    expect(ssxSetValue({}, 'color', '255 128 0')).toEqual({ color: { aci: 7, rgb: 0xff8000 } });
+    // 트루컬러의 색 번호 칸은 가장 가까운 색(543차 — 전에는 늘 7)
+    expect(ssxSetValue({}, 'color', '255 128 0')).toEqual({ color: { aci: 30, rgb: 0xff8000 } });
     expect(ssxSetValue({}, 'color', 'bylayer')).toEqual({ color: { aci: 256 } });
   });
 });
