@@ -5,7 +5,7 @@
  */
 import type { AttribEntity, CadDocument, MTextEntity, ShapeEntity, TextEntity, ToleranceEntity, Vec2, Vec3 } from '../../core/model';
 import { normalizeHandle, tableKey } from '../../core/model';
-import { TextEngine } from '../../text/layout';
+import { TextEngine, drawnTextHeight } from '../../text/layout';
 import { dimVars } from '../../app/inquiry';
 import { cloneEntity } from './path';
 import { type Affine, add, affApply, affApply3, affDet, affLin, affLin3, affMul, cross, cross3, dot, len, len3, mul, norm, norm3, normAngle, rot90, sub } from './math';
@@ -196,7 +196,8 @@ export function xformMText(e: MTextEntity, m: Affine, opt: TransformOptions, doc
   const n = norm3(e.extrusion ?? { x: 0, y: 0, z: 1 });
   const u3 = mtextDir(e);
   const v3 = cross3(n, u3);
-  const h0 = e.height > 0 ? e.height : 2.5;
+  // 높이 0·음수는 그리기처럼 대신 높이(548차) — 축척·이동 뒤 높이는 그린 높이 × ky(TEXT의 xformText와 같다)
+  const h0 = drawnTextHeight(e.height, doc.textStyles.get(tableKey(e.style)));
   const dz = opt.dz ?? 0;
   const ins = affApply3(m, e.insert, dz);
   let kx: number;
@@ -249,7 +250,7 @@ export function xformMText(e: MTextEntity, m: Affine, opt: TransformOptions, doc
     }
     out.insert = { x: pos.x, y: pos.y, z: ins.z };
   }
-  if (e.height > 0) out.height = e.height * ky;
+  out.height = h0 * ky;
   out.width = e.width * kx;
   if (e.rectHeight !== undefined) out.rectHeight = e.rectHeight * ky;
   if (e.columns) out.columns = { ...e.columns, width: e.columns.width * kx, gutter: e.columns.gutter * kx, heights: e.columns.heights.map((x) => x * ky) };

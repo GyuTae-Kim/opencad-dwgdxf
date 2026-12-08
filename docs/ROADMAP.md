@@ -723,6 +723,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `findSpan`을 써서 곡선 위에 없는 첫 조정점을 해치 곡선의 첫 표본으로 셌다(고치기 전 셈: 3차 시작 배수 5·6 아치 + 밑변·닫힌 3차 시작 배수 5 — 안쪽 점 경계 못 찾음 셋,
   닫힌 것은 닫힘 판정도 거짓; 2차 시작 배수 4는 첫 표본만 어긋남). 이제 사본을 지우고 `geom/curves.ts` `findSpan`을 함께 씀(시험 `tests/app/hatchspline547.test.ts`).
   보간 `edit/geom/nurbs.ts` `spanOf`는 매듭을 스스로 지어(앞 p + 1개) 셈 0 — 그대로(가드: 첫 맞춤점 넷이 겹쳐도 NaN 0). 해치 매듭 넣기(`splineSub`)는 고치기 전·뒤 같음(가드).
+- [x] 높이 0·음수 문자의 편집 길(548차, 523차 「`text/layout.ts`가 이미 거름」의 남은 쪽 — 작업자가 고름): 그리기는 스타일 고정 높이 → 마지막 높이(STYLE 42) → 2.5로 그리는데
+  MTEXT 높이 재기(`textHeightOf` — SCALETEXT·TCIRCLE·TEXTMASK)·TXT2MTXT의 MTEXT 줄·편집 모서리 거르기 상자(`edgeBox`, TEXT도)는 늘 2.5로 세고, MTEXT 축척(`xformMText`)은 높이 0·음수면
+  높이를 그대로 둬 폭만 커졌다(고치기 전 셈 7: 높이 재기 2 · 축척 1 · 거르기 상자 3 · TXT2MTXT 1; TEXT 축척은 이미 맞음 — 가드). 이제 그 차례를 `drawnTextHeight`로 모아 함께 씀
+  (시험 `tests/app/textheight548.test.ts`). 규격 밖 근거: DXF Reference TEXT 40 「Text height」·대칭은 71 비트, 높이 물음·SCALE 배율은 양수만. 남은 갈래: 제자리 글 편집의 처음 높이
+  (`app/textedit/editor.ts` `init.height > 0 ? … : 2.5` — 높이 0·음수 MTEXT를 고쳐 쓰면 2.5로 적힐 수 있음, UI 길이라 시험으로 먼저).
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).

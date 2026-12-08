@@ -19,6 +19,7 @@
 import type { CadDocument, Entity, MTextEntity, TextEntity, Vec3 } from '../../core/model';
 import { maxOf, minOf } from '../../core/arrays';
 import { tableKey } from '../../core/model';
+import { drawnTextHeight } from '../../text/layout';
 import { TOGGLE_OVERLINE, TOGGLE_STRIKE, TOGGLE_UNDERLINE, parseTextString } from '../../text/mtext';
 import { type Affine, affApply, affLin, dot3 } from '../geom/math';
 import { frameOf, isNaturalExt, isPlanarExt, planProj, planZ } from '../geom/ocs';
@@ -117,7 +118,8 @@ function lineOf(e: Entity, doc: CadDocument): Line | null {
     const d = mtextDir(e);
     const rot = Math.atan2(d.y, d.x);
     const box = mtextLocalBox(e, doc);
-    const h = e.height > 0 ? e.height : 2.5;
+    // 높이 0·음수는 그리기처럼 대신 높이(548차 — 전에는 2.5라 결과 높이·첫 기준선이 그린 글과 달랐다)
+    const h = drawnTextHeight(e.height, doc.textStyles.get(tableKey(e.style)));
     // 첫 줄 기준선(왼쪽)을 원점으로: 상자 왼쪽 위에서 높이만큼 아래
     const c = Math.cos(rot);
     const s = Math.sin(rot);
