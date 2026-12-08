@@ -6,7 +6,7 @@
  * 원본 문서는 바꾸지 않는다(구조 복제 위에서 일한다).
  */
 import type { BlockDef, BlockRecord, CadDocument, DictionaryObject, Entity, MLeaderStyleObject, MLineStyleObject } from '../../core/model';
-import { MODEL_SPACE, normalizeHandle, tableKey } from '../../core/model';
+import { MODEL_SPACE, normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
 import { isLayoutBlock } from '../session';
 import { affTranslate } from '../geom/math';
 import { transformEntity } from '../geom/transform';
@@ -184,9 +184,12 @@ export function purgeUnused(doc: CadDocument): void {
     const v = doc.header.get(n);
     return typeof v === 'string' ? tableKey(v) : '';
   };
-  // 블록: 배치 블록에서 닿는 것
+  // 블록: 배치 블록에서 닿는 것. 다중 지시선·스타일의 블록 핸들은 그리기·소거와 같은 지도(`recordBlockMap` — 블록 정의의
+  // 레코드 핸들에 블록 레코드 표 핸들이 덮음)로 푼다(556차 — 표 핸들로만 가리키는 블록을 써낸 도면에서 빼던 것). 열쇠 정규화는 옛대로
+  const keyOf = new Map<BlockDef, string>();
+  for (const [k, b] of doc.blocks) keyOf.set(b, k);
   const byRecord = new Map<string, string>();
-  for (const [k, b] of doc.blocks) if (b.recordHandle) byRecord.set(normalizeHandle(b.recordHandle), k);
+  for (const [h, b] of recordBlockMap(doc)) byRecord.set(normalizeHandle(h), keyOf.get(b)!);
   const reach = new Set<string>();
   const queue: string[] = [];
   const visit = (k: string | undefined) => {
