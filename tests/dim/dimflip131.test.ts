@@ -181,14 +181,14 @@ describe('치수 화살표 반전 그림(131차)', () => {
     expect(segs(doc, d, on)).toEqual(sorted([...segs(doc, d, off), [L - 1, L], [L + 1, L + 2]]));
   });
 
-  it('실물이 없는 종류·화살촉은 반전 없이 그린다(각도 치수, 블록·눈금 화살촉, 화살촉을 숨긴 반쪽 — 정렬 치수는 150차부터 회전과 같이 그린다: dimflip150)', () => {
+  it('실물이 없는 종류·화살촉은 반전 없이 그린다(각도 치수, 치수선을 자르지 않는 블록·눈금 화살촉, 화살촉을 숨긴 반쪽 — 정렬 치수는 150차, 자르는 블록 화살촉은 534차부터 회전과 같이 그린다: dimflip150·dimflip534)', () => {
     const doc = createNewDocument('metric');
     const same = (d: DimensionEntity) => expect(gen(doc, d, true, true)).toEqual(gen(doc, d, false, false));
     same(createAngularDimension(doc, V(0, 0), V(30, 0), V(0, 30), V(20, 20)));
-    const open = createLinearDimension(doc, V(0, 0), V(40, 0), V(20, 10));
-    open.overrides = { 5: '_Open' };
-    expect(gen(doc, open, false, false).some((e) => e.type === 'INSERT')).toBe(true);
-    same(open);
+    const small = createLinearDimension(doc, V(0, 0), V(40, 0), V(20, 10));
+    small.overrides = { 5: '_Small' };
+    expect(gen(doc, small, false, false).some((e) => e.type === 'INSERT')).toBe(true);
+    same(small);
     const tick = createLinearDimension(doc, V(0, 0), V(40, 0), V(20, 10));
     tick.overrides = { 142: 1 };
     same(tick);
