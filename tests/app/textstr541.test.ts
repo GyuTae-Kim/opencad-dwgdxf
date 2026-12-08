@@ -161,12 +161,12 @@ describe('CHANGE 문자 「새 문자 입력」', () => {
 });
 
 describe('COLOR 트루컬러(T) 「빨강,초록,파랑 값 입력」', () => {
-  // 읽은 R,G,B는 parseColorInput 그대로 색 번호 7과 트루컬러 값(이번 차수 밖 — 저장 색 번호는 손대지 않음)
+  // 읽은 R,G,B의 색 번호는 가장 가까운 색상표 색(542차 — 전에는 parseColorInput이 늘 7을 돌려줌; tests/app/truecolor542)
   it('「255,0,0」을 트루컬러로 읽어 안내를 내고 현재 색상을 바꾼다 — 말없이 끝나지 않음', async () => {
     const h = setup();
     h.app.lastPoint = { x: 7, y: 8 };
     await feed(h, 'COLOR', ['T', '255,0,0']);
-    expect(h.doc.header.get('$CECOLOR')).toBe(7);
+    expect(h.doc.header.get('$CECOLOR')).toBe(1);
     expect(h.out().filter((t) => t.includes('가장 가까운 색상표 색'))).toHaveLength(1);
     expect(h.app.lastPoint).toEqual({ x: 7, y: 8 });
   });

@@ -4,6 +4,7 @@
  */
 import type { AttribEntity, CadColor, Entity, FaceEntity, HeaderValue, InsertEntity, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
+import { nearestAci } from '../core/color';
 import { numberAngleDegrees } from '../core/units';
 import { type EditOp, cloneEntity } from '../edit/session';
 import { type Affine, affApply, affDet, affInv, affLin, affMul, affRotate, affTranslate } from '../edit/geom/math';
@@ -47,7 +48,9 @@ export function parseColorInput(t: string): CadColor | null {
   if (rgb) {
     const [r, g, b] = [rgb[1], rgb[2], rgb[3]].map(Number) as [number, number, number];
     if (r > 255 || g > 255 || b > 255) return null;
-    return { aci: 7, rgb: (r << 16) | (g << 8) | b };
+    // 색 번호 칸은 가장 가까운 색상표 색(542차 — 늘 7이라 COLOR 트루컬러가 「가장 가까운 색상표 색」이라 알리고 흰색 7을 저장; rawColorToCad 관례)
+    const v = (r << 16) | (g << 8) | b;
+    return { aci: nearestAci(v), rgb: v };
   }
   return null;
 }
