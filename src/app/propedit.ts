@@ -527,6 +527,17 @@ function findAttrib(e: InsertEntity, tag: string, i: number): AttribEntity | und
 // 표시·읽기·적용
 // ---------------------------------------------------------------------------
 
+/** 같은 값인지 견주는 글. 색상 칸의 트루컬러는 트루컬러 값(과 색상표 이름)만 본다 — 색 번호 칸은 옛 판 호환 근삿값이라 같은 색인데 7·1처럼
+ *  다를 수 있다(545차: 전에는 색 객체를 통째 글로 견줘 같은 255,0,0 둘을 「*여러 개*」로 보였다; 유사 선택 similarKey(544차)·QSELECT sameColor·
+ *  그리기와 같은 뜻). 도면층별·블록별에 남은 rgb는 그리기와 고르기가 달리 보는 자리라 옛 판정 그대로 */
+function sameText(field: Field, v: unknown): string {
+  if (field.kind === 'color' && v && typeof v === 'object') {
+    const c = v as CadColor;
+    if (c.rgb !== undefined && c.aci !== 0 && c.aci !== 256) return JSON.stringify({ rgb: c.rgb, name: c.name });
+  }
+  return JSON.stringify(v);
+}
+
 /** 객체들의 값(모두 같으면 그 값, 다르면 undefined, 해당 없음이면 null) */
 export function commonValue(field: Field, list: Entity[], doc?: CadDocument): { value: unknown; varies: boolean } {
   let first: unknown;
@@ -536,11 +547,11 @@ export function commonValue(field: Field, list: Entity[], doc?: CadDocument): { 
     const v = field.get(e, doc);
     if (!has) {
       first = v;
-      firstText = JSON.stringify(v);
+      firstText = sameText(field, v);
       has = true;
       // 첫 값의 글은 한 번만, 같은 값(같은 수·글·객체)은 글로 바꾸지 않는다 — 같은 값의 JSON 글은 같다(411차: 전에는 객체마다 두 값을 모두 글로 바꿔
       // 고른 객체 10만이 모두 같은 칸(색 ByLayer·선종류·축척)은 칸마다 20만 번)
-    } else if (v !== first && JSON.stringify(v) !== firstText) return { value: undefined, varies: true };
+    } else if (v !== first && sameText(field, v) !== firstText) return { value: undefined, varies: true };
   }
   return { value: first, varies: false };
 }
