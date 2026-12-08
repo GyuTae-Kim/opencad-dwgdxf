@@ -226,7 +226,7 @@ describe('숫자 표시 일관성(464차)', () => {
       ...diff('지역 꼴', count(['toLocale', 'String('].join('')), { 'datetext.ts': 2 }),
       ...diff('지역 수 꼴', count(['In', 'tl.NumberFormat'].join('')), { 'datetext.ts': 1 }),
     ];
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(221);
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(217);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -245,7 +245,6 @@ const TO_FIXED: Record<string, number> = {
   'textedit/commands.ts': 7, // 물음 기본값
   'tables.ts': 5, // 물음 기본값·표 값 글
   'papers.ts': 5, // 용지 이름·크기
-  'viewcmds.ts': 4, // 뷰 크기 — 다음 차수(① 목록 넷째 ↔ 대화 상자 둘째)
   'pagesetup-ui.ts': 4, // 축척·용지 크기 — 다음 차수(① plot.ts와 자릿수)
   'lisp-gr.ts': 4, // 캐시 열쇠
   'hatchcmd.ts': 4, // 입력 칸·설정 줄 각도

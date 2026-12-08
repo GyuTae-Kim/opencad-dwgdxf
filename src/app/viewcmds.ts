@@ -5,6 +5,7 @@
 import type { PlotSettings, PlotSettingsObject, ViewRecord } from '../core/model';
 import type { EditOp } from '../edit/session';
 import { MODEL_SPACE, tableKey } from '../core/model';
+import { formatLength } from '../core/units';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { ask, h } from './ui/dom';
@@ -92,7 +93,8 @@ export function registerViewCommands(app: App): void {
       if (r.keyword === '?') {
         const list = [...st.doc.views.values()];
         if (!list.length) ctx.print('저장된 뷰가 없습니다.');
-        for (const v of list) ctx.print(`${ft(v.name)}  ${v.flags & 1 ? '종이' : '모형'}  폭 ${v.width.toFixed(4)}, 높이 ${v.height.toFixed(4)}`);
+        // 뷰 크기는 도면 단위(LUNITS·LUPREC) — ID·LIST·뷰 관리자와 같은 앱 길이 글(557차 — 전에는 소수 넷째 고정)
+        for (const v of list) ctx.print(`${ft(v.name)}  ${v.flags & 1 ? '종이' : '모형'}  폭 ${formatLength(v.width, st.units)}, 높이 ${formatLength(v.height, st.units)}`);
         return;
       }
       const t = await ctx.getPoint(r.keyword === 'D' ? '삭제할 뷰 이름 입력:' : r.keyword === 'R' ? '복원할 뷰 이름 입력:' : '저장할 뷰 이름 입력:', { allowText: true });
@@ -174,7 +176,8 @@ async function viewManager(app: App, ctx: CommandContext): Promise<void> {
       act = a;
       submitNow?.();
     };
-    const list = pickList<ViewRecord>(['이름', '공간', '크기'], (v) => [v.name, v.flags & 1 ? '배치' : '모형', `${v.width.toFixed(2)} × ${v.height.toFixed(2)}`], { height: 240, onActivate: () => go('current'), fileCols: [0] });
+    // 크기 칸은 도면 단위 — -VIEW ? 목록과 같은 글(557차 — 전에는 소수 둘째 고정)
+    const list = pickList<ViewRecord>(['이름', '공간', '크기'], (v) => [v.name, v.flags & 1 ? '배치' : '모형', `${formatLength(v.width, st.units)} × ${formatLength(v.height, st.units)}`], { height: 240, onActivate: () => go('current'), fileCols: [0] });
     const body = h(
       'div',
       { class: 'mgr-dlg' },
