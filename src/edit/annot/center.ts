@@ -28,7 +28,8 @@ export function defaultCenterSettings(metric: boolean): CenterSettings {
 export function lengthOrMultiple(v: number | string, ref: number): number {
   if (typeof v === 'number') return v;
   const t = v.trim();
-  const m = /^(-?[\d.]+(?:e-?\d+)?)\s*x$/i.exec(t);
+  // 지수 뒤 부호 +도(536차 — 1.5E+00x가 0으로 읽혔다)
+  const m = /^(-?[\d.]+(?:e[-+]?\d+)?)\s*x$/i.exec(t);
   if (m) return Number(m[1]) * ref;
   const n = Number(t);
   return Number.isFinite(n) ? n : 0;
