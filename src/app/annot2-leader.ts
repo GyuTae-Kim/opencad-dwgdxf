@@ -14,7 +14,7 @@ import { toleranceLayout, buildToleranceText } from '../edit/annot/tolerance';
 import { boundsOf } from '../edit/geom/query';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
-import { currentMLeaderStyle } from './annotate';
+import { currentMLeaderStyle, recordBlockMap } from './annotate';
 import { commitChanged } from './annot2-common';
 import { toleranceDialog } from './annot2-misc';
 import { currentElevation, currentProps, textDialog } from './draw';
@@ -103,17 +103,13 @@ function arrowRecord(app: App, name: string): { handle: string; def?: BlockDef }
 
 /**
  * 블록 내용 다중 지시선이 그리는 블록 정의(553차 — 그리기 build.ts mleader·분해 explode.ts와 같은 지도·차례):
- * 블록 정의의 레코드 핸들, 그다음 블록 레코드 표 핸들로 찾고, 내용 핸들(341) → 객체 핸들(344) 가운데 표에 있는 첫 블록.
+ * 블록 정의의 레코드 핸들, 그다음 블록 레코드 표 핸들로 찾고(지도는 554차부터 annotate.ts `recordBlockMap` 하나),
+ * 내용 핸들(341) → 객체 핸들(344) 가운데 표에 있는 첫 블록.
  * 전에는 `내용 ?? 객체`로 내용 핸들이 있기만 하면(표에 없어도) 그것만, 블록 정의의 레코드 핸들로만 찾아
  * 지시선 추가가 내용 폭을 0으로 셈하고(새 지시선이 블록 안쪽 끝에) 수집이 「블록 정의를 찾을 수 없는」으로 그쳤다.
  */
 function mleaderBlock(doc: CadDocument, e: MLeaderEntity): BlockDef | undefined {
-  const byRecord = new Map<string, BlockDef>();
-  for (const b of doc.blocks.values()) if (b.recordHandle) byRecord.set(b.recordHandle, b);
-  for (const r of doc.blockRecords.values()) {
-    const b = doc.blocks.get(tableKey(r.name));
-    if (b && r.handle) byRecord.set(r.handle, b);
-  }
+  const byRecord = recordBlockMap(doc);
   const content = e.context.block?.blockHandle;
   return (content && byRecord.get(content)) || (e.blockHandle && byRecord.get(e.blockHandle)) || undefined;
 }
