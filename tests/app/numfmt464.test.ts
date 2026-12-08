@@ -226,7 +226,8 @@ describe('숫자 표시 일관성(464차)', () => {
       ...diff('지역 꼴', count(['toLocale', 'String('].join('')), { 'datetext.ts': 2 }),
       ...diff('지역 수 꼴', count(['In', 'tl.NumberFormat'].join('')), { 'datetext.ts': 1 }),
     ];
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(213);
+    // 560차: 디자인센터 블록 기준점 둘이 formatLength(그 도면 단위)로 — 213 → 211
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(211);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -262,7 +263,6 @@ const TO_FIXED: Record<string, number> = {
   'helix.ts': 2, // 회전 수
   'draw.ts': 2, // 물음 기본값
   'dimstyle.ts': 2, // 입력 칸
-  'designcenter.ts': 2, // 블록 기준점 — 다음 차수(다른 도면 단위)
   'constraints.ts': 2, // 구속 값
   'annotate.ts': 2, // 물음 기본값
   'wblockcmd.ts': 1, // 바이트 KB
