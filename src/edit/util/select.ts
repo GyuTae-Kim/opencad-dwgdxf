@@ -465,7 +465,12 @@ function nameOf(e: Entity): string {
 /** 같은 열쇠면 "비슷한" 객체다(종류는 늘 같아야 한다) */
 export function similarKey(e: Entity, mode: number): string {
   const parts: string[] = [e.type === 'POLYLINE' ? `POLYLINE:${e.kind}` : e.type];
-  if (mode & 1) parts.push(`c${e.color.aci}:${e.color.rgb ?? ''}`);
+  // 트루컬러는 트루컬러 값만(544차 — 색 번호 칸은 옛 판 호환 근삿값이라 같은 색인데 7·1처럼 다를 수 있다; sameColor·그리기와 같은 뜻).
+  // 도면층별·블록별에 남은 rgb는 그리기(render/build.ts colorSpec)와 고르기가 달리 보는 자리라 옛 열쇠 그대로 둔다
+  if (mode & 1) {
+    const c = e.color;
+    parts.push(c.rgb !== undefined && c.aci !== 0 && c.aci !== 256 ? `r${c.rgb}` : `c${c.aci}:${c.rgb ?? ''}`);
+  }
   if (mode & 2) parts.push(`l${tableKey(e.layer)}`);
   if (mode & 4) parts.push(`t${tableKey(e.linetype || 'BYLAYER')}`);
   if (mode & 8) parts.push(`s${+(e.ltscale ?? 1).toFixed(9)}`);
