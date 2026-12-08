@@ -2053,9 +2053,17 @@ export class SceneBuilder {
     const asz = num(v.DIMASZ, 2.5) * scale;
     const txt = num(v.DIMTXT, 2.5) * scale;
     const m = ctx.m;
-    const P = (p: Vec3) => applyXY(m, p.x, p.y, p.z);
+    // 그림은 블록 좌표(정의점 그대로)에서 셈하고 선·화살촉·글에 참조 행렬 m을 곱한다(535차 — 530차 지시선 길): 전에는 정의점만 m으로
+    // 옮기고 화살촉(DIMASZ)·글 높이(DIMTXT)는 세계 크기, 회전 치수의 각·글 방향은 세계 각으로 그려, 배율·회전·대칭으로 넣은 블록 안에서
+    // 화살촉·글이 블록과 함께 줄지 않고 치수선이 돌지 않았다(AutoCAD는 블록 안 객체를 참조 변환째 그린다). m이 단위 행렬이면 그림은 전과 같다
+    const W = (p: Vec3) => applyXY(m, p.x, p.y, p.z);
+    const line = (p: Vec3, q: Vec3) => {
+      const a = W(p);
+      const b = W(q);
+      this.out.segment(a.x, a.y, b.x, b.y, r.style);
+    };
     const kind = e.dimType & 7;
-    const label = (value: number, at: { x: number; y: number }, ang: number) => {
+    const label = (value: number, at: Vec3, ang: number) => {
       const dec = num(v.DIMDEC, 2);
       let s = e.text && e.text !== '<>' ? e.text.replace('<>', value.toFixed(dec)) : value.toFixed(dec);
       if (e.text === ' ') s = '';
@@ -2064,26 +2072,26 @@ export class SceneBuilder {
       if (a > Math.PI / 2 + 1e-9 || a < -Math.PI / 2 - 1e-9) a += Math.PI;
       const c = Math.cos(a);
       const s2 = Math.sin(a);
-      this.emitText(lay, [c, s2, -s2, c, at.x, at.y], r, ctx);
+      this.emitText(lay, affMul(this.planar(m, at.z), [c, s2, -s2, c, at.x, at.y]), r, ctx);
     };
-    const arrow = (tip: { x: number; y: number }, dir: number) => this.arrowAt(String(v.DIMBLK || ''), tip, dir, asz, r, ctx);
+    const arrow = (tip: Vec3, dir: number) => this.arrowAt(String(v.DIMBLK || ''), tip, dir, asz, r, ctx, undefined, m);
     if (kind === 0 || kind === 1) {
-      const p1 = P(e.defPoint2);
-      const p2 = P(e.defPoint3);
-      const d = P(e.defPoint);
+      const p1 = e.defPoint2;
+      const p2 = e.defPoint3;
+      const d = e.defPoint;
       let ang = kind === 0 ? e.rotation : Math.atan2(p2.y - p1.y, p2.x - p1.x);
       const ux = Math.cos(ang);
       const uy = Math.sin(ang);
       // 치수선: d를 지나고 방향 ang
-      const proj = (p: { x: number; y: number }) => {
+      const proj = (p: Vec3): Vec3 => {
         const t = (p.x - d.x) * ux + (p.y - d.y) * uy;
-        return { x: d.x + ux * t, y: d.y + uy * t };
+        return { x: d.x + ux * t, y: d.y + uy * t, z: d.z };
       };
       const a = proj(p1);
       const bb = proj(p2);
-      this.out.segment(p1.x, p1.y, a.x, a.y, r.style);
-      this.out.segment(p2.x, p2.y, bb.x, bb.y, r.style);
-      this.out.segment(a.x, a.y, bb.x, bb.y, r.style);
+      line(p1, a);
+      line(p2, bb);
+      line(a, bb);
       const dir = Math.atan2(bb.y - a.y, bb.x - a.x);
       arrow(a, dir + Math.PI);
       arrow(bb, dir);
@@ -2093,28 +2101,23 @@ export class SceneBuilder {
       const mid = { x: (a.x + bb.x) / 2, y: (a.y + bb.y) / 2 };
       const off = txt * 0.6;
       ang = dir;
-      label(value, { x: mid.x - Math.sin(ang) * off, y: mid.y + Math.cos(ang) * off }, ang);
+      label(value, { x: mid.x - Math.sin(ang) * off, y: mid.y + Math.cos(ang) * off, z: d.z }, ang);
       return;
     }
     if (kind === 3 || kind === 4) {
-      const c = kind === 4 ? P(e.defPoint) : (() => {
-        const a = P(e.defPoint);
-        const b2 = P(e.defPoint4);
-        return { x: (a.x + b2.x) / 2, y: (a.y + b2.y) / 2 };
-      })();
-      const q = P(e.defPoint4);
-      const from = kind === 3 ? P(e.defPoint) : c;
-      this.out.segment(from.x, from.y, q.x, q.y, r.style);
+      // 반지름(4)은 중심(10)에서, 지름(3)은 한쪽 지름 점(10)에서 다른 쪽 점(15)까지
+      const q = e.defPoint4;
+      const from = e.defPoint;
+      line(from, q);
       const dir = Math.atan2(q.y - from.y, q.x - from.x);
       arrow(q, dir);
       if (kind === 3) arrow(from, dir + Math.PI);
       const value = Number.isFinite(e.measurement) ? e.measurement : Math.hypot(q.x - from.x, q.y - from.y);
-      label(value, P(e.textMid), dir);
+      label(value, e.textMid, dir);
       return;
     }
     // 그 밖: 정의점 사이 선과 문자
-    const t = P(e.textMid);
-    label(Number.isFinite(e.measurement) ? (kind === 2 || kind === 5 ? (e.measurement * 180) / Math.PI : e.measurement) : 0, t, 0);
+    label(Number.isFinite(e.measurement) ? (kind === 2 || kind === 5 ? (e.measurement * 180) / Math.PI : e.measurement) : 0, e.textMid, 0);
   }
 
   /**
