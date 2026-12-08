@@ -271,8 +271,31 @@ export class SceneBuilder {
     this.textFill = num('$TEXTFILL', 1) !== 0;
   }
 
+  /**
+   * 그리기 알림(객체를 어떻게 그렸는지 — 「…로 그렸습니다」): 객체를 그리는 동안은 따로 쌓고, 최상위 객체를 마감할 때 그 객체가 표시 목록에
+   * 들어가면 옮긴다(532차 — 494·497차 판정 dropIfBeyond가 그린 뒤에 와서, 빼는 객체에도 「그렸습니다」가 entity.failed와 함께 세어졌다)
+   */
+  private static readonly DRAW_NOTES: ReadonlySet<string> = new Set([
+    'spline.degree_limited',
+    'spline.fit_limited',
+    'linetype.dash_limited',
+    'dimension.generated',
+    'hatch.fill_limited',
+    'hatch.pattern_truncated',
+    'ole.frame_only',
+  ]);
+  private readonly drawNote = new Map<string, number>();
+
   private warnInc(code: string, n = 1): void {
-    this.warn.set(code, (this.warn.get(code) ?? 0) + n);
+    const map = SceneBuilder.DRAW_NOTES.has(code) ? this.drawNote : this.warn;
+    map.set(code, (map.get(code) ?? 0) + n);
+  }
+
+  /** 쌓아 둔 그리기 알림을 경고 표로 옮긴다 */
+  private flushDrawNotes(): void {
+    if (!this.drawNote.size) return;
+    for (const [code, n] of this.drawNote) this.warn.set(code, (this.warn.get(code) ?? 0) + n);
+    this.drawNote.clear();
   }
 
   /** 새 표시 목록을 만들 때 한도를 다시 센다 */
@@ -978,6 +1001,8 @@ export class SceneBuilder {
     const stats = { blockWork: this.blockWork, pieces: this.out.drawn, peakBytes: this.out.peakBytes };
     const list = this.out.finish(this.opt.packBoxes);
     if (this.out.glyphsDropped) this.warnInc('entity.memory_dropped');
+    // 최상위 객체 밖에서 센 그리기 알림(있으면)도 그대로 알린다
+    this.flushDrawNotes();
     const warnings = [...this.warn.entries()].map(([code, count]) => ({ code, count }));
     return { stats, list, styles: this.styles, layers: this.layers, layerIndex: this.layerIndex, warnings, annotative: this.anno?.annotative ?? 0 };
   }
@@ -1081,8 +1106,14 @@ export class SceneBuilder {
   /** 최상위 객체 하나를 마감한다. 메모리가 모자라면 이 객체만 빠지고 다음 객체로 간다 */
   private closeEntity(handle: string): void {
     // 494차: 나올 수 없는 좌표·크기(±1E300 꼴 — 블록 참조 칸과 같은 상한)의 객체는 넣지 않고 경고한다 — 넣으면 범위·화면 좌표가 망가진다
-    if (this.out.dropIfBeyond(PLACEMENT_MAX)) this.warnInc('entity.failed');
-    else if (!this.out.endEntity(handle)) this.warnInc('entity.memory_dropped');
+    // 532차: 빼는 객체에는 그리는 동안 센 그리기 알림(「…로 그렸습니다」)을 붙이지 않는다
+    if (this.out.dropIfBeyond(PLACEMENT_MAX)) {
+      this.warnInc('entity.failed');
+      this.drawNote.clear();
+      return;
+    }
+    if (!this.out.endEntity(handle)) this.warnInc('entity.memory_dropped');
+    this.flushDrawNotes();
   }
 
   /** 미리 보기 조각을 보낸다. 메모리가 모자라면 이번 조각만 건너뛴다(최종 표시 목록은 그대로다) */
