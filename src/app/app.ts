@@ -1248,7 +1248,8 @@ export class App {
         this.cmd.print('숫자 값이 필요합니다.', 'err');
         return;
       }
-      if (r.preferNumber && /^-?[\d.]+(?:e-?\d+)?$/i.test(t)) {
+      // 지수는 e·E 뒤에 부호(+·-)를 붙여도 수(536차 — 과학 단위 표시 꼴 1.55E+01이 글 갈래로 가 기록 줄이 빠졌다; 명령행 좌표는 223차)
+      if (r.preferNumber && /^-?[\d.]+(?:e[-+]?\d+)?$/i.test(t)) {
         this.cmd.print(`${this.promptOf(r)} ${ft(t)}`);
         remember(this.recentInputs, t);
         r.resolve({ text: t });
