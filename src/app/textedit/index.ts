@@ -17,14 +17,6 @@ export type { EditorInit, EditorResult, EditorHooks } from './editor';
 
 const ang = (v: { x: number; y: number } | undefined, fallback: number) => (v && (v.x || v.y) ? Math.atan2(v.y, v.x) : fallback);
 
-/** 문자 스타일 핸들 → 이름 */
-export function styleNameOf(app: App, handle: string | undefined, fallback = 'Standard'): string {
-  if (!handle) return fallback;
-  const st = app.active;
-  const s = st ? [...st.doc.textStyles.values()].find((t) => t.handle === handle) : undefined;
-  return s?.name ?? fallback;
-}
-
 /** 문자 스타일 이름 → 핸들 */
 export function styleHandleOf(app: App, name: string): string | undefined {
   return app.active?.doc.textStyles.get(tableKey(name))?.handle;
@@ -125,6 +117,16 @@ export function dimInit(app: App, d: DimensionEntity): EditorInit {
   };
 }
 
+/**
+ * 다중 지시선 문자를 그린 문자 스타일 — 그리기(render/build.ts mleader)와 같은 차례: 문자 핸들 → 객체 핸들로 표에서 찾고,
+ * 둘 다 표에 없으면 스타일 없이(undefined) 그린다
+ */
+export function mleaderTextStyle(app: App, e: MLeaderEntity) {
+  const styles = app.active ? [...app.active.doc.textStyles.values()] : [];
+  const byHandle = (h: string | undefined) => (h ? styles.find((s) => s.handle === h) : undefined);
+  return byHandle(e.context.text?.styleHandle) ?? byHandle(e.textStyleHandle);
+}
+
 /** 다중 지시선 문자 편집 초기값 */
 export function mleaderInit(app: App, e: MLeaderEntity): EditorInit | null {
   const t = e.context.text;
@@ -133,14 +135,15 @@ export function mleaderInit(app: App, e: MLeaderEntity): EditorInit | null {
   // 높이 0·음수는 그리기와 같은 대신 높이로(551차): 그리기(render/build.ts mleader)는 문자 스타일을 핸들로만(문자 → 객체 차례) 찾고
   // 없으면 스타일 없이(2.5) 그린다. 편집기 생성자는 스타일 이름(못 찾으면 'Standard')으로 세어, 핸들 없는 다중 지시선이 그린 글과
   // 다른 높이로 열렸고 글만 고쳐도 그 높이가 저장되어 그린 글이 커졌다. 높이가 양수면 그대로다
-  const styles = app.active ? [...app.active.doc.textStyles.values()] : [];
-  const byHandle = (h: string | undefined) => (h ? styles.find((s) => s.handle === h) : undefined);
+  // 스타일 이름도 그 스타일로(552차): 문자 핸들이 표에 없고 객체 핸들이 있으면 그리기는 객체 스타일인데 편집기는 'Standard'로 열려
+  // 상자 글꼴이 달랐고, 글만 고쳐도 Standard 핸들이 저장되어 그린 글꼴·폭이 바뀌었다. 둘 다 표에 없으면 고를 스타일이 없어 'Standard'
+  const st = mleaderTextStyle(app, e);
   return {
     mode: 'mtext',
     label: '다중 지시선 문자 편집',
     text: t.text,
-    height: drawnTextHeight(e.context.textHeight, byHandle(t.styleHandle) ?? byHandle(e.textStyleHandle)),
-    style: styleNameOf(app, t.styleHandle ?? e.textStyleHandle),
+    height: drawnTextHeight(e.context.textHeight, st),
+    style: st?.name ?? 'Standard',
     attachment: t.attachment || 1,
     width: t.width,
     rotation: ang(t.direction, t.rotation),
