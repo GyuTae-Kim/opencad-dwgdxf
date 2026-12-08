@@ -2146,8 +2146,9 @@ export class SceneBuilder {
       const asz = num(v.DIMASZ, 2.5) * scale;
       const dir = Math.atan2(pts[1]! - pts[3]!, pts[0]! - pts[2]!);
       const seg = Math.hypot(pts[1]! - pts[3]!, pts[0]! - pts[2]!);
-      // DIMLDRBLK가 비어 있으면 DIMBLK가 아니라 닫고 채운 화살촉이다
-      if (seg > asz * 2 || seg > 1e-9) this.arrowAt(String(v.DIMLDRBLK || ''), { x: pts[0]!, y: pts[1]! }, dir, asz, rr, ctx, e);
+      // DIMLDRBLK가 비어 있으면 DIMBLK가 아니라 닫고 채운 화살촉이다.
+      // 길이 0 판정은 블록 단위로(529차): 세계 길이 1e-9는 아주 작은 배율(1e-7) 블록 참조 안 짧은 지시선의 화살촉을 말없이 뺐다
+      if (seg > asz * 2 || seg > 1e-9 * planarScale(ctx.m)) this.arrowAt(String(v.DIMLDRBLK || ''), { x: pts[0]!, y: pts[1]! }, dir, asz, rr, ctx, e);
     }
   }
 
