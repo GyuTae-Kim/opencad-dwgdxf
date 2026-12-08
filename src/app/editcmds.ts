@@ -4,7 +4,7 @@
  */
 import type { DimensionEntity, Entity, LwPolylineEntity } from '../core/model';
 import { maxOf, minOf, pushAll } from '../core/arrays';
-import { tableKey } from '../core/model';
+import { mleaderBlockRefs, tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
 import { cloneEntity, isLayoutBlock } from '../edit/session';
 import { drawOrder, sortentsOp } from '../edit/draworder';
@@ -536,6 +536,9 @@ export function purgeable(app: App): { layers: string[]; linetypes: string[]; te
     for (const n of tableTextStyleRefs(e)) usedTs.add(tableKey(n));
   };
   for (const b of d.blocks.values()) for (const e of b.entities) visit(e);
+  // 555차: 다중 지시선(내용·화살촉 블록 핸들)과 다중 지시선 스타일이 가리키는 블록 — 그리기와 같은 지도로 푼다.
+  // 위 MULTILEADER 갈래는 다중 지시선에 없는 이름 필드만 봐, 다중 지시선이 그리는 블록을 어떤 핸들이든 소거했다
+  for (const k of mleaderBlockRefs(d)) usedBlocks.add(k);
   for (const l of d.layers.values()) usedLt.add(tableKey(l.linetype));
   for (const ds of d.dimStyles.values()) {
     for (const v of Object.values(ds as unknown as Record<string, unknown>)) {

@@ -3,9 +3,9 @@
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다. 순서(화살촉 먼저·연결선 먼저·내용 먼저)와 옵션(지시선 유형·연결선·내용 유형·
  * 최대 점 수·첫 번째·두 번째 각도)은 도면마다 세션 동안 유지한다. 여러 줄 문자 내용은 제자리 문자 편집기로 받는다.
  */
-import type { AttribEntity, BlockDef, CadDocument, MLeaderEntity, MLeaderStyleObject, Vec3 } from '../core/model';
+import type { AttribEntity, CadDocument, MLeaderEntity, MLeaderStyleObject, Vec3 } from '../core/model';
 import { attributeValues } from './blockinsert';
-import { entityDefaults, tableKey } from '../core/model';
+import { entityDefaults, recordBlockMap, tableKey } from '../core/model';
 import { numberAngleDegrees } from '../core/units';
 import { boundsOf } from '../edit/geom/query';
 import type { App, CommandContext, Keyword } from './app';
@@ -49,19 +49,7 @@ export interface MLeaderSession extends LeaderOptions {
 
 const sessions = new WeakMap<CadDocument, MLeaderSession>();
 
-/**
- * 블록 레코드 핸들 → 블록 정의 지도 — 그리기(build.ts `blockByRecord`)와 같은 차례(554차에 553차 `mleaderBlock`의 지도를 옮김):
- * 블록 정의의 레코드 핸들을 먼저 넣고, 블록 레코드 표 핸들(그 이름의 블록 정의가 있을 때)이 덮는다.
- */
-export function recordBlockMap(doc: CadDocument): Map<string, BlockDef> {
-  const byRecord = new Map<string, BlockDef>();
-  for (const b of doc.blocks.values()) if (b.recordHandle) byRecord.set(b.recordHandle, b);
-  for (const r of doc.blockRecords.values()) {
-    const b = doc.blocks.get(tableKey(r.name));
-    if (b && r.handle) byRecord.set(r.handle, b);
-  }
-  return byRecord;
-}
+// 블록 레코드 핸들 → 블록 정의 지도 `recordBlockMap`은 555차에 core/model.ts로 옮김(소거 판단도 같은 지도를 씀)
 
 export function mleaderSession(doc: CadDocument): MLeaderSession {
   let s = sessions.get(doc);

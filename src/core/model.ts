@@ -1492,6 +1492,48 @@ export function tableKey(name: string): string {
   return name.toUpperCase();
 }
 
+/**
+ * 블록 레코드 핸들 → 블록 정의 지도 — 그리기(build.ts `blockByRecord`)와 같은 차례(554차에 553차 `mleaderBlock`의 지도를 옮김,
+ * 555차에 소거 판단도 쓰게 annotate.ts에서 이리로):
+ * 블록 정의의 레코드 핸들을 먼저 넣고, 블록 레코드 표 핸들(그 이름의 블록 정의가 있을 때)이 덮는다.
+ */
+export function recordBlockMap(doc: CadDocument): Map<string, BlockDef> {
+  const byRecord = new Map<string, BlockDef>();
+  for (const b of doc.blocks.values()) if (b.recordHandle) byRecord.set(b.recordHandle, b);
+  for (const r of doc.blockRecords.values()) {
+    const b = doc.blocks.get(tableKey(r.name));
+    if (b && r.handle) byRecord.set(r.handle, b);
+  }
+  return byRecord;
+}
+
+/**
+ * 다중 지시선(내용 블록 핸들 344·341, 화살촉 블록 핸들)과 다중 지시선 스타일(블록·화살촉 핸들)이 가리키는 블록의 열쇠(555차 — 소거 판단).
+ * 그리기·MLEADER 명령과 같은 지도(`recordBlockMap`)로 풀어, 블록 정의의 레코드 핸들로 가리켜도 표 핸들로 가리켜도 그 블록을 쓰는 것으로 본다.
+ */
+export function mleaderBlockRefs(doc: CadDocument): Set<string> {
+  const byRecord = recordBlockMap(doc);
+  const used = new Set<string>();
+  const add = (h: string | undefined) => {
+    const b = h ? byRecord.get(h) : undefined;
+    if (b) used.add(tableKey(b.name));
+  };
+  for (const blk of doc.blocks.values())
+    for (const e of blk.entities)
+      if (e.type === 'MULTILEADER') {
+        add(e.blockHandle);
+        add(e.arrowHeadHandle);
+        add(e.context?.block?.blockHandle);
+      }
+  for (const o of doc.objects.values())
+    if (o.type === 'MLEADERSTYLE') {
+      const s = o as MLeaderStyleObject;
+      add(s.blockHandle);
+      add(s.arrowHeadHandle);
+    }
+  return used;
+}
+
 export function v3(x = 0, y = 0, z = 0): Vec3 {
   return { x, y, z };
 }

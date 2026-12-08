@@ -3,7 +3,7 @@
  * 블록 대치(BLOCKREPLACE), 블록 안 참조 관계.
  */
 import type { AttribEntity, BlockDef, CadColor, CadDocument, Entity, InsertEntity, Vec3 } from '../../core/model';
-import { BYBLOCK, BYLAYER, LW_BYBLOCK, LW_BYLAYER, TRANSPARENCY_BYBLOCK, tableKey } from '../../core/model';
+import { BYBLOCK, BYLAYER, LW_BYBLOCK, LW_BYLAYER, TRANSPARENCY_BYBLOCK, mleaderBlockRefs, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { cloneEntity, isLayoutBlock } from '../session';
 import { explodeEntity } from '../geom/explode';
@@ -257,17 +257,14 @@ export function blockNamedInStyles(doc: CadDocument, name: string): boolean {
   return false;
 }
 
-/** 이름으로 블록을 가리키는 치수 스타일·헤더 변수나 블록 핸들로 가리키는 다중 지시선이 있는지(소거 판단) */
+/**
+ * 이름으로 블록을 가리키는 치수 스타일·헤더 변수나 블록 핸들로 가리키는 다중 지시선·다중 지시선 스타일이 있는지(소거 판단).
+ * 555차: 핸들은 그리기와 같은 지도(`mleaderBlockRefs` — 블록 정의의 레코드 핸들, 그다음 블록 레코드 표 핸들)로 푼다 —
+ * 전에는 블록 레코드 표 핸들과만 견줘, 다중 지시선이 블록 정의의 레코드 핸들로 그리는 블록을 블록 대치의 소거가 지웠다.
+ */
 export function blockNamedElsewhere(doc: CadDocument, name: string): boolean {
-  const k = tableKey(name);
   if (blockNamedInStyles(doc, name)) return true;
-  const rec = doc.blockRecords.get(k);
-  if (rec?.handle) {
-    for (const b of doc.blocks.values())
-      for (const e of b.entities)
-        if (e.type === 'MULTILEADER' && (e.blockHandle === rec.handle || e.arrowHeadHandle === rec.handle || e.context.block?.blockHandle === rec.handle)) return true;
-  }
-  return false;
+  return mleaderBlockRefs(doc).has(tableKey(name));
 }
 
 /** 블록이 어디서도 참조되지 않으면 정의를 지우는 작업(소거) */
