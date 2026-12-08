@@ -143,7 +143,7 @@ describe('뷰·좌표계 묶음의 번역과 301차가 남긴 것(302차)', () =
     for (const [f, s] of [
       ['app/editcmds2-query.ts', "ctx.print(`${st.isModel ? '모형' : '배치'} 재생성 중.`);"],
       ['app/ucs.ts', "ctx.print(`현재 UCS 이름: ${named ? ft(named) : isWorld(cur) ? '*표준*' : '*이름 없음*'}`);"],
-      ['app/viewcmds.ts', "for (const v of list) ctx.print(`${ft(v.name)}  ${v.flags & 1 ? '종이' : '모형'}  폭 ${v.width.toFixed(4)}, 높이 ${v.height.toFixed(4)}`);"],
+      ['app/viewcmds.ts', "for (const v of list) ctx.print(`${ft(v.name)}  ${v.flags & 1 ? '종이' : '모형'}  폭 ${formatLength(v.width, st.units)}, 높이 ${formatLength(v.height, st.units)}`);"],
       ['app/viewcmds.ts', "h('div', { class: 'mgr-note' }, `현재 뷰: ${st.onLayout && !st.msVp ? '배치' : '모형'}`),"],
       ['app/dashcmds-plot.ts', "const detailed = await askYN(ctx, '상세한 플롯 구성을 원하십니까?', false);"],
     ])
