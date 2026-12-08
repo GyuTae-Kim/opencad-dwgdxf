@@ -170,11 +170,12 @@ export function registerAnnot2Leader(app: App): void {
           else if ('point' in w) width = Math.hypot(w.point.x - last.x, w.point.y - last.y);
         }
         let text = '';
-        const r = await ctx.getPoint('주석 문자의 첫 번째 행 입력 <여러 줄 문자>:', { allowText: true });
+        // 주석 행은 글 입력(541차 — LEADER 도움말: 주석은 한 줄이나 여러 줄 문자). 친 「1,250.00」·「@1,2」를 점으로 읽어 첫 행이면 지시선 없이 끝나고 다음 행이면 그 줄을 버렸다
+        const r = await ctx.getPoint('주석 문자의 첫 번째 행 입력 <여러 줄 문자>:', { allowText: true, rawText: true });
         if ('text' in r) {
           const lines = [r.text];
           for (;;) {
-            const n = await ctx.getPoint('주석 문자의 다음 행 입력:', { allowText: true });
+            const n = await ctx.getPoint('주석 문자의 다음 행 입력:', { allowText: true, rawText: true });
             if (!('text' in n)) break;
             lines.push(n.text);
           }

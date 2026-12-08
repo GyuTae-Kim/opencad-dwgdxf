@@ -1389,8 +1389,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 538차 꼴의 다른 자리 — 이름을 받는 물음(-VPORTS 구성 이름·ATTSYNC·MINSERT·LEADER·QLEADER 블록 이름·SCRIPT 파일 이름·LAYOUT 템플릿·배치 이름·비교할 도면 이름)도
   글도 받는 점 물음이라 좌표처럼 생긴 이름을 점으로 읽어 명령이 말없이 끝났다 — **540차가 고침**: 시험으로 -VPORTS 저장 `1,250.00`·ATTSYNC `@1,2`가 알림 없이 끝남을 보고
   (수만 `100`은 전에도 이름으로 읽힘), 열두 자리에 `rawText`. 표는 CHANGELOG 540차 절
-- [ ] 540차에 보고 둔 것 — 같은 꼴의 남은 글 물음: QLEADER 「주석 문자의 첫 번째 행·다음 행」(`annot2-leader.ts` — 주석 글 `1,250.00`이 점으로 읽힐 것, 코드 읽기·시험 안 함),
-  -WBLOCK 「기존 블록 이름」(`wblockcmd.ts`)·공용 물음(`editcmds2-query.ts`)은 코드를 읽지 않음. `allowText: true` 찾기는 처음 40줄만 봄
+- [x] 540차에 보고 둔 것 — 같은 꼴의 남은 글 물음(QLEADER 「주석 문자의 첫 번째 행·다음 행」, `allowText: true` 찾기의 41줄째부터) — **541차가 고침**: 시험으로 QLEADER 첫 행
+  `1,250.00`이 지시선 없이 끝나고, DIMLINEAR·DIMJOGGED 치수 문자·CHANGE 새 문자가 친 글을 버리며, COLOR 트루컬러 `255,0,0`이 말없이 끝남을 보고, 글 물음 여섯 자리에 `rawText`.
+  표는 CHANGELOG 541차 절
+- [ ] 541차가 차례상 뒤로 둔 것(이 갈래의 남은 자리 — 고르려면 명령마다 따로): 하나짜리 이름 물음(그룹 `app.ts`·뷰 `viewcmds.ts`·UCS `ucs.ts`·배치 `layoutcmds.ts`·블록 `modify2.ts`·
+  `annotate.ts`·여러 줄 스타일 `mlinecmds.ts`·LISP 파일 `lisp.ts`·변수 `tables.ts` — 쉼표 든 이름은 어차피 올바르지 않아 좋아지는 것은 알림 하나), 도면층 이름 목록(`vpcmds.ts` VPLAYER·
+  `laytools.ts`·`filecmds-layout.ts` — `1,2`를 쉼표 목록으로 받는지 먼저), -WBLOCK 「기존 블록 이름」(`wblockcmd.ts`)·공용 물음(`editcmds2-query.ts`)은 코드를 읽지 않음.
+  뺀 것: TEXT 줄 입력(클릭으로 새 자리 — 점도 받는 물음), 표현식·수 값 물음(점·수를 받음), COLOR 첫 물음에 R,G,B 바로 치기(도움말 근거 없음)
+- [x] 541차가 새로 본 것 — COLOR 트루컬러가 「가장 가까운 색상표 색으로 저장됩니다」라 알리고 색 번호 7을 저장(`propcmds.ts` `parseColorInput` — `255,0,0` → 7) — **542차가 고침**:
+  시험으로 `255,0,0`·`0,0,255`·`255,255,0`·`128,128,128`이 모두 7임을 보고, R,G,B의 색 번호 칸을 `nearestAci`로(1·5·2·8 — 알림과 저장소 관례대로). 표는 CHANGELOG 542차 절
+- [ ] 542차가 새로 본 것 — CHPROP·CHANGE 특성(P)의 「새 색상 [트루컬러(T)/색상표(CO)]」 물음(`propcmds.ts` changeProps `ask` — `rawText` 없음)이 친 `255,0,0`을 점으로 읽어
+  객체 색을 기본값 BYLAYER로 바꿈(시험으로 봄). 그 물음은 트루컬러(T)·색상표(CO) 키워드도 받지 않음(코드 읽기 — 「T」는 오류 글). 541차가 뺀 COLOR 첫 물음 R,G,B 바로 치기와
+  같은 꼴이지만 여기는 객체 색을 덮음 — 고르려면 T 키워드와 「빨강,초록,파랑 값 입력」 물음을 COLOR처럼 둘지·친 R,G,B를 글로 받을지 먼저
   그대로 둔 것: 십진 도(AUNITS 0) 표시의 `°`(-UNITS 예는 `45.0000` — 툴팁·LIST 등 이 앱 꼴이 넓게 바뀜),
   UNITMODE 1(입력 꼴 — 빈칸 없는 방위·피트-인치)은 읽고 쓰기만 하고 표시에 쓰지 않음, MASSPROP 관성 모멘트 등의 `toExponential(4)`(`1.2345e+6` — LUNITS와 상관없는
   MASSPROP 꼴이라 실물 필요), AUPREC로 반올림하면 90도가 되는 방위(`N 90d E` — 도움말에 없음, 실물 필요)

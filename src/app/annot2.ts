@@ -408,7 +408,8 @@ export function registerAnnot2Commands(app: App): void {
         }
         if (!('keyword' in p)) return;
         if (p.keyword === 'T') {
-          const t = await ctx.getPoint(`치수 문자를 입력 <${o.text ? ft(o.text) : '<>'}>:`, { allowText: true });
+          // 치수 문자는 글 입력(541차 — DIMLINEAR의 문자(T)와 같다). 친 「@1,2」를 점으로 읽어 버렸다
+          const t = await ctx.getPoint(`치수 문자를 입력 <${o.text ? ft(o.text) : '<>'}>:`, { allowText: true, rawText: true });
           if ('text' in t) o.text = t.text;
         } else if (p.keyword === 'M') {
           const t = await textDialog('치수 문자(<>는 측정값)', o.text || '<>', 0, { app, ctx });
