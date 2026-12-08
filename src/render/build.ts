@@ -2086,21 +2086,31 @@ export class SceneBuilder {
     label(Number.isFinite(e.measurement) ? (kind === 2 || kind === 5 ? (e.measurement * 180) / Math.PI : e.measurement) : 0, t, 0);
   }
 
-  /** 화살촉: 도면의 블록이 있으면 블록, 없으면 기본 모양 */
-  private arrowAt(name: string, tip: { x: number; y: number }, dir: number, size: number, r: Resolved, ctx: Ctx, parent?: Entity): void {
+  /**
+   * 화살촉: 도면의 블록이 있으면 블록, 없으면 기본 모양.
+   * xf가 있으면 끝점·방향·크기는 블록 좌표이고 xf(참조 행렬)를 곱해 그린다(530차 — 블록 안 지시선 화살촉이 참조 배율·대칭·회전을 따름).
+   */
+  private arrowAt(name: string, tip: { x: number; y: number; z?: number }, dir: number, size: number, r: Resolved, ctx: Ctx, parent?: Entity, xf?: Mat): void {
     if (!(size > 0)) return;
     // 이름 또는 블록 레코드 핸들(치수 변수 341~344는 핸들이다)
     const blk = name ? (this.blockNamed(name) ?? (/^[0-9A-F]+$/i.test(name) ? this.blockByRecord.get(normalizeHandle(name)) : undefined)) : undefined;
     if (blk) name = blk.name;
     const c = Math.cos(dir) * size;
     const s = Math.sin(dir) * size;
+    const tz = tip.z ?? 0;
     if (blk && blk.entities.length && parent) {
-      const m = multiply(Float64Array.of(c, -s, 0, tip.x, s, c, 0, tip.y, 0, 0, size, 0), translation(-blk.basePoint.x, -blk.basePoint.y, -blk.basePoint.z));
-      this.blockContents(blk, parent, m, ctx);
+      const m = multiply(Float64Array.of(c, -s, 0, tip.x, s, c, 0, tip.y, 0, 0, size, tz), translation(-blk.basePoint.x, -blk.basePoint.y, -blk.basePoint.z));
+      this.blockContents(blk, parent, xf ? multiply(xf, m) : m, ctx);
       return;
     }
     const shape = builtinArrow(name) ?? builtinArrow('')!;
-    const X = (x: number, y: number) => [tip.x + c * x - s * y, tip.y + s * x + c * y] as const;
+    const X = xf
+      ? (x: number, y: number) => {
+          const lx = tip.x + c * x - s * y;
+          const ly = tip.y + s * x + c * y;
+          return [xf[0]! * lx + xf[1]! * ly + xf[2]! * tz + xf[3]!, xf[4]! * lx + xf[5]! * ly + xf[6]! * tz + xf[7]!] as const;
+        }
+      : (x: number, y: number) => [tip.x + c * x - s * y, tip.y + s * x + c * y] as const;
     for (const l of shape.lines) {
       const pts: number[] = [];
       for (let i = 0; i < l.length; i += 2) pts.push(...X(l[i]!, l[i + 1]!));
@@ -2144,11 +2154,15 @@ export class SceneBuilder {
     if (e.arrowHead) {
       const scale = num(v.DIMSCALE, 1) || 1;
       const asz = num(v.DIMASZ, 2.5) * scale;
-      const dir = Math.atan2(pts[1]! - pts[3]!, pts[0]! - pts[2]!);
-      const seg = Math.hypot(pts[1]! - pts[3]!, pts[0]! - pts[2]!);
+      // 화살촉은 블록 좌표(지시선 꼭짓점 pts3와 같은 좌표)에서 만들고 참조 행렬을 곱한다(530차): 세계 좌표에서 DIMASZ 크기로 그리면
+      // 배율 0.5·1e-7·축마다 다른 배율로 넣은 블록 안 화살촉이 블록과 함께 줄지 않았다(AutoCAD는 블록 안 객체를 참조 변환째 그린다)
+      const dx = pts3[0]! - pts3[3]!;
+      const dy = pts3[1]! - pts3[4]!;
+      const dir = Math.atan2(dy, dx);
+      const seg = Math.hypot(dx, dy);
       // DIMLDRBLK가 비어 있으면 DIMBLK가 아니라 닫고 채운 화살촉이다.
       // 길이 0 판정은 블록 단위로(529차): 세계 길이 1e-9는 아주 작은 배율(1e-7) 블록 참조 안 짧은 지시선의 화살촉을 말없이 뺐다
-      if (seg > asz * 2 || seg > 1e-9 * planarScale(ctx.m)) this.arrowAt(String(v.DIMLDRBLK || ''), { x: pts[0]!, y: pts[1]! }, dir, asz, rr, ctx, e);
+      if (seg > asz * 2 || seg > 1e-9) this.arrowAt(String(v.DIMLDRBLK || ''), { x: pts3[0]!, y: pts3[1]!, z: pts3[2]! }, dir, asz, rr, ctx, e, ctx.m);
     }
   }
 
