@@ -226,7 +226,7 @@ describe('숫자 표시 일관성(464차)', () => {
       ...diff('지역 꼴', count(['toLocale', 'String('].join('')), { 'datetext.ts': 2 }),
       ...diff('지역 수 꼴', count(['In', 'tl.NumberFormat'].join('')), { 'datetext.ts': 1 }),
     ];
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(217);
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(213);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -245,7 +245,7 @@ const TO_FIXED: Record<string, number> = {
   'textedit/commands.ts': 7, // 물음 기본값
   'tables.ts': 5, // 물음 기본값·표 값 글
   'papers.ts': 5, // 용지 이름·크기
-  'pagesetup-ui.ts': 4, // 축척·용지 크기 — 다음 차수(① plot.ts와 자릿수)
+  'pagesetup-ui.ts': 2, // 축척 칸 값 「n:d」(단위 없는 비율 — 417차 판단; 플롯·페이지 설정 두 상자가 같은 pageFormOf). 용지 크기는 558차부터 papers.ts paperSizeText(플롯 「배치 용지」와 같은 글)
   'lisp-gr.ts': 4, // 캐시 열쇠
   'hatchcmd.ts': 4, // 입력 칸·설정 줄 각도
   'express-util.ts': 4, // 열쇠·비율
@@ -259,7 +259,6 @@ const TO_FIXED: Record<string, number> = {
   'blockinsert.ts': 3, // 입력 칸
   'app.ts': 2, // 추적 열쇠 둘(칸 없는 점 물음 툴팁 각도는 507차부터 units.ts dirDegText — 한 바퀴 접기. 자리 꼴은 417차 판단 그대로 — 사용자 결정 거리)
   'ucs.ts': 2, // X축 각도 — 결정 거리(AUPREC 따를지), 원점은 formatLength(464차)
-  'plot.ts': 2, // 용지 크기
   'helix.ts': 2, // 회전 수
   'draw.ts': 2, // 물음 기본값
   'dimstyle.ts': 2, // 입력 칸

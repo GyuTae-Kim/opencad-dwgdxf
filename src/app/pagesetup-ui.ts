@@ -12,7 +12,7 @@ import { rootDictionary } from '../core/framevars';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { PAPERS } from './plot';
-import { mediaName, paperKeyOfSize, paperOf, userPaperKey } from './papers';
+import { mediaName, paperKeyOfSize, paperOf, paperSizeText, userPaperKey } from './papers';
 import { paperInfo } from './scene';
 import { ctbList } from './ctblib';
 import { ask, h } from './ui/dom';
@@ -514,7 +514,8 @@ async function editPage(ctx: CommandContext, title: string, plot: PageSettings, 
 type Row = { kind: 'layout'; name: string; layout: Layout } | { kind: 'named'; name: string; setup: NamedPageSetup };
 
 function describe(p: PageSettings): string {
-  const size = `${+p.paperWidth.toFixed(2)} × ${+p.paperHeight.toFixed(2)} ${p.paperUnits === 0 ? 'in' : 'mm'}`;
+  // 플롯 「배치 용지」 항목과 같은 글(558차) — 저장 값은 용지 단위와 상관없이 mm
+  const size = paperSizeText(p.paperWidth, p.paperHeight);
   const ori = isLandscapeOf(p) ? '가로' : '세로';
   // 「없음」(앱 낱말)은 틀 자리라 먼저 옮긴다(328차). 방향은 사전의 「가로」(Horizontal — 다른 뜻과 함께 쓰는 열쇠)로 옮기지 않고 방향을 품은 틀(가로·세로 둘)로 옮긴다
   const none = uiText('없음');
