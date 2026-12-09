@@ -1038,7 +1038,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (치수 DXF 다시 읽기·도면층·선 종류 LINE·붙여넣기 셋은 같음), 시험 `tests/app/compareimport612.test.ts`.
 - [ ] 다음 후보(612차, 셈 안 함 — 고치지 않음): 비교 스냅샷 내보내기(COMPAREEXPORT — `edit/compare/transfer.ts` `buildSnapshot`)도 비교 도면에만 있는
   객체를 같은 `planImport`로 스냅샷 도면에 넣어, 다중 지시선·여러 줄 스타일·치수 스타일의 문자 스타일이 스냅샷 도면 표에 없을 수 있음(코드 셈 —
-  편집 세션 없이 문서에 바로 넣는 길이라 정의 복사기 작업을 문서에 적용하는 길이 필요; 진짜 COMPAREEXPORT로 셈 거리).
+  편집 세션 없이 문서에 바로 넣는 길이라 정의 복사기 작업을 문서에 적용하는 길이 필요; 진짜 COMPAREEXPORT로 셈 거리)(613차가 셈·고침 — 아래 [x] 줄).
+- [x] 도면 비교 스냅샷 내보내기의 정의 넣기(613차 — 작업자가 고름, 612차 다음 후보): COMPAREEXPORT(`buildSnapshot`)가 `planImport`로 정의를 넣어
+  스냅샷의 다중 지시선(스타일·문자 스타일 핸들)·여러 줄(스타일 이름)·새 치수 스타일(DIMTXSTY)이 스냅샷 도면 표에 없는 것을 가리켰고, DXF 저장 뒤
+  다중 지시선·여러 줄 스타일이 Standard가 됐다. 이제 붙여넣기 정의 가져오기의 문서 단위 몸 `copyDependencies`(`app/pastedeps.ts`)를 `applyOps`로
+  문서에 바로 넣고, 쓰는 곳이 없어진 `planImport`·`applyPlan`은 지움. WBLOCK(객체·블록)은 원본 사본에서 빼는 길이라 같음(대조). 고치기 전 5/13 실패
+  (치수 DXF 다시 읽기·LINE·WBLOCK 셋·COMPAREIMPORT 셋은 같음), 시험 `tests/app/compareexport613.test.ts`.
+- [ ] 다음 후보(613차, 셈 안 함 — 고치지 않음): 파일을 블록으로 들여오기(`app/filecmds-export.ts` — 정의 복사기 `entities`·`finish`만, 붙여넣기의
+  여러 줄 스타일 복사기(`app/pastedeps.ts` `MLineStyleCopier`)는 부르지 않음)가 들여온 여러 줄의 스타일 이름을 이 도면 표에 없는 것으로 남기는지
+  (코드 셈 — 진짜 명령으로 셈 거리).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

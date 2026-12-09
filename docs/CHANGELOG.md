@@ -37,6 +37,35 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 끝 묶음 16파일(무게표를 읽는 weights459·setupcost463·order481, 순서기 글을 읽는 isolation462·build-repro446, tests를 훑는 정적 시험 clock450·app/clock466·app/location442·app/plain447·app/race449·app/fullturn507·sleeps458·network460·skips455·unused456·pathcase453) —
   첫 번에 16 통과(시험 65·실패 0). typecheck 오류 0. 앱 코드 바꿈 0(수정일·빌드 없음). node 명령은 모두 공용 잠금 안 bounded-log-run 시간 상한 안에서(12-08 운영 규칙 7-3).
 
+## 2026-12-10(613차): 도면 비교 스냅샷(COMPAREEXPORT)에 넣은 다중 지시선·여러 줄·치수가 스냅샷 도면에 없는 스타일을 가리켜 저장하면 Standard로 바뀌던 것 고침
+
+작업자가 고른 거리(612차 다음 후보 — 객체를 다른 도면으로 내보내는 길이 정의를 빠뜨리는 자리). 비교 스냅샷 내보내기(COMPAREEXPORT —
+`edit/compare/transfer.ts` `buildSnapshot`)는 비교 도면에만 있는 객체를 스냅샷 도면에 넣을 때, 612차 전 COMPAREIMPORT와 같은 `planImport`(도면층·
+선 종류·문자 스타일(`style` 칸)·치수 스타일·블록만)로 정의를 셈했다. 그래서 스냅샷의 다중 지시선은 비교 도면의 다중 지시선 스타일·문자 스타일 핸들을,
+여러 줄은 스냅샷에 없는 여러 줄 스타일 이름을, 들여온 치수 스타일은 없는 문자 스타일(DIMTXSTY)을 가리켰고, 스냅샷을 DXF로 저장했다 다시 열면
+다중 지시선·여러 줄 스타일이 말없이 Standard가 됐다. 이제 붙여넣기의 정의 가져오기 몸을 편집 세션 없이 쓰는 `copyDependencies`(`app/pastedeps.ts` —
+`pasteDependencies`는 그것을 부르는 한 줄)로 떼고, 스냅샷도 그 작업을 문서에 바로 넣는다(`applyOps`). 쓰는 곳이 없어진 `planImport`·`applyPlan`·
+`ImportPlan`·`renameBlocks`는 지웠다(같은 셈을 두 곳에 두지 않음). 같은 꼴의 다른 내보내기인 WBLOCK(객체·블록 — `edit/util/wblock.ts`
+`buildWblockDocument`)은 원본 사본에서 안 쓰는 정의만 빼는 길이라 정의를 빠뜨리지 않는다(대조 시험).
+
+| 셈(`tests/app/compareexport613.test.ts` — 진짜 -COMPARE → COMPAREEXPORT, 정의 없는 현재 도면, 엔진이 받은 스냅샷 문서) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 다중 지시선(스타일 Arrows613 — 문자 스타일을 핸들로) — 표에 없는 이름 | 3(스타일·문자 스타일·내용 문자 스타일 핸들) | 0 |
+| 여러 줄(스타일 WALL613) — 표에 없는 이름 | 1 | 0 |
+| 치수(스타일 D613 — DIMTXSTY T613·화살촉 `_DOT`) — 표에 없는 이름 | 1(DIMTXSTY) | 0 |
+| 스냅샷 DXF 저장 → 다시 읽기의 스타일 이름(다중 지시선·여러 줄) | Standard/Standard·Standard | 원본과 같음 |
+| 대조 — 치수 DXF 다시 읽기 · 도면층·선 종류(LINE) · WBLOCK 객체 셋 · COMPAREIMPORT 셋 | 없는 이름 0·스타일 이름 같음 | 같음 |
+
+- 고치기 전 5 실패 · 8 통과(13), 고친 뒤 13 통과(파일 3.8초 — 시험 813ms, 무게표에 넣지 않음). 규격 밖 판단 아님(붙여넣기와 같은 규칙).
+  첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는 나눠 받는 편집 조각).
+- 옛 기대 시험: `tests/compare/transfer.test.ts`가 `planImport`를 바로 부르던 시험을 같은 기대(도면층 New·블록 OWN·같은 이름 PART는 받는 도면 것·
+  `*D1` → `*D2`·핸들 겹침 없음)로 `buildSnapshot` 길에서 셈. `tests/inject458.test.ts`의 `new RegExp(` 표 15 → 14(지운 `planImport`의 익명 블록 이름 무늬).
+- 끝 묶음 145파일(바꾼 src를 글로 읽는 시험·바꾼·지운·부르는 이름 `pasteDependencies`·`copyDependencies`·`importDependencies`·`buildSnapshot`·
+  `planImport`·`applyPlan`·`renameBlocks`·`ImportPlan`·`COMPAREEXPORT`·`COMPAREIMPORT`·`PASTECLIP`·`PASTEORIG`·`PASTEBLOCK`·`handleAllocator`·새 줄의
+  `applyOps`·확장자로 src를 훑는 시험·무게표 시험 합집합) — inject458 표를 고친 뒤 통과. typecheck 통과.
+- 그대로 둔 것(다음 후보 — ROADMAP): 파일을 블록으로 들여오기(`app/filecmds-export.ts` — 정의 복사기 `entities`만, 여러 줄 스타일 복사기 없음)가
+  여러 줄 스타일을 빠뜨리는지(셈 안 함).
+
 ## 2026-12-10(612차): 도면 비교에서 가져온 다중 지시선·여러 줄·치수가 이 도면에 없는 스타일을 가리켜 저장하면 Standard로 바뀌던 것 고침
 
 작업자가 고른 거리(611차 다음 후보 — 다른 도면에서 들여온 객체가 대상 도면 표에 없는 이름을 가리키는 자리). 다른 도면에서 들여오는 길을 모두
