@@ -35,7 +35,7 @@ import {
 } from './math';
 import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, planeMap } from './ocs';
 import { type EditResult, MSG, type TransformOptions, allocBlockName } from './types';
-import { metrics } from './xtext';
+import { metrics, scaleInlineHeights } from './xtext';
 import { tagColumnCopy, transformTag } from '../util/mtextcols';
 import { tagLeaderCopy } from '../util/leadercopy';
 import { transformEntity, decomposeBlock, xformNormal } from './transform';
@@ -363,6 +363,9 @@ export function xformMLeader(e: MLeaderEntity, m: Affine, opt: TransformOptions,
     t.normal = xformNormal(m, t0.normal) ?? { x: 0, y: 0, z: 1 };
     t.width = t0.width * s;
     t.height = t0.height * s;
+    // 글 안 절대 높이(`\H5;`)는 그림 단위라 문맥 글 높이와 같은 배율로 — 그리기(build.ts `mleader`)가 블록 안 글 내용을 참조 행렬로
+    // 함께 키운 그림과 분해·축척 뒤가 같게(595차, 594차 `xformMText` 꼴). 회전·이동만(s = 1)은 글을 건드리지 않는다.
+    if (Math.abs(s - 1) > 1e-12) t.text = scaleInlineHeights(t0.text, s);
     t.rotation = normAngle(Math.atan2(du.y, du.x));
   }
   if (c0.block) {
