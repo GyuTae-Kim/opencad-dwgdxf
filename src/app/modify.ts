@@ -5,7 +5,7 @@
  */
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
-import { entityDefaults, tableKey } from '../core/model';
+import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
 import { formatLength, parseAngleDegrees, parseLength } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
@@ -238,7 +238,9 @@ function blockOps(st: DocState, def: BlockDef): EditOp[] {
 /**
  * 대칭·기울임으로 그림 블록(*T)을 새로 만든 표가 제자리에서 바뀌면 새 블록이 옛 블록 이름을 물려받는다(74차 — 전에는 옛 블록이
  * 아무 객체도 쓰지 않은 채 남았다. 표 편집의 updateTableOps도 자기 블록은 다시 쓴다). 옛 블록을 다른 객체(같은 블록을 쓰는 표·블록 참조,
- * 블록 핸들로 가리키는 다중 지시선)나 치수 스타일이 쓰면 새 이름을 그대로 둔다. 명령 취소는 blockDef 작업이 옛 정의로 되돌린다
+ * 블록 핸들로 가리키는 다중 지시선·다중 지시선 스타일)나 치수 스타일이 쓰면 새 이름을 그대로 둔다. 명령 취소는 blockDef 작업이 옛 정의로 되돌린다.
+ * 578차: 다중 지시선 쪽은 그리기·소거·WBLOCK과 같은 지도(`mleaderBlockRefs` — 블록 정의의 레코드 핸들, 그다음 블록 레코드 표 핸들)로 푼다 —
+ * 전에는 블록 레코드 표 핸들과만 견줘, 정의의 레코드 핸들로 옛 블록을 그리던 다중 지시선의 내용 블록이 대칭 뒤 사라졌다(스타일은 보지 않았다)
  */
 function inheritTableBlocks(doc: CadDocument, mods: Iterable<{ before: Entity; after: Entity }>, made: Map<string, BlockDef>): void {
   const cand = new Map<string, { self: string; after: Entity & { block: string }; key: string }>();
@@ -251,12 +253,9 @@ function inheritTableBlocks(doc: CadDocument, mods: Iterable<{ before: Entity; a
     cand.set(old, { self: b.handle, after: a, key });
   }
   if (!cand.size) return;
-  const recs = new Map<string, string>();
-  for (const k of cand.keys()) {
-    const h = doc.blockRecords.get(k)?.handle;
-    if (h) recs.set(h, k);
-  }
   const shared = new Set<string>();
+  const refs = mleaderBlockRefs(doc);
+  for (const k of cand.keys()) if (refs.has(k)) shared.add(k);
   for (const blk of doc.blocks.values())
     for (const e of blk.entities) {
       const name = (e as { block?: unknown }).block;
@@ -264,11 +263,6 @@ function inheritTableBlocks(doc: CadDocument, mods: Iterable<{ before: Entity; a
         const c = cand.get(tableKey(name));
         if (c && c.self !== e.handle) shared.add(tableKey(name));
       }
-      if (e.type === 'MULTILEADER')
-        for (const h of [e.blockHandle, e.arrowHeadHandle, e.context.block?.blockHandle]) {
-          const k = h ? recs.get(h) : undefined;
-          if (k) shared.add(k);
-        }
     }
   for (const [old, c] of cand) {
     if (shared.has(old) || blockNamedInStyles(doc, old)) continue;
