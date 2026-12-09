@@ -2,7 +2,7 @@
  * 치수(DIMENSION) 그림 만들기 본체: AutoCAD가 치수의 익명 블록(*D…)에 넣는 내용과 같은 기하를 만든다.
  * 블록 안 객체의 핸들은 ''이다. 블록 이름·핸들 붙이기와 DIMENSION.block 연결은 부르는 쪽이 한다.
  */
-import type { CadDocument, DimensionEntity, Entity, Vec3 } from '../../core/model';
+import type { CadDocument, DimensionEntity, Entity, Layer, Vec3 } from '../../core/model';
 import { angular, arcLength } from './angular';
 import { arrowKind } from './arrows';
 import { Out } from './builder';
@@ -32,6 +32,14 @@ export interface DimensionGeometry {
 export interface GenerateOptions {
   /** 문자 상자 재기(기본: 내장 글꼴 표) */
   measureText?: MeasureText;
+}
+
+/**
+ * 정의점 도면층(생성 결과의 `defpointsLayer`)이 도면에 없을 때 만드는 도면층 — 색 7·Continuous·기본 굵기·플롯 안 함, 플롯 스타일은 0 도면층 것.
+ * 치수 명령·분해(app/dimcmds.ts `defpointsLayerOps`)와 주석 축척 편집의 치수 다시 짓기(edit/annoscale/edit.ts `regenerateDimension` — 610차)가 같이 쓴다
+ */
+export function defpointsLayerDef(doc: CadDocument, name: string, handle: string): Layer {
+  return { name, handle, flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: false, transparency: 255, plotStyle: doc.layers.get('0')?.plotStyle };
 }
 
 /**

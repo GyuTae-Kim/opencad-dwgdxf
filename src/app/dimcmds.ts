@@ -9,7 +9,7 @@
  * 곱하고, 각도 치수에는 효과가 없다. 그래서 모형 객체를 재는 선형·정렬·반지름·지름·호 길이·세로좌표 치수는 뷰포트 축척을
  * DIMLFAC 재지정(viewportScaled)으로 맞추고, 각도 치수는 그대로 둔다(뷰포트 변환은 회전과 확대뿐이라 각도가 같다).
  */
-import type { BlockDef, BlockRecord, CadDocument, DimensionEntity, Entity, Layer, Vec3 } from '../core/model';
+import type { BlockDef, BlockRecord, CadDocument, DimensionEntity, Entity, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { formatLength, numberAngleDegrees, parseBearing, parseUnitAngle } from '../core/units';
 import {
@@ -21,6 +21,7 @@ import {
   createLinearDimension,
   createOrdinateDimension,
   createRadialDimension,
+  defpointsLayerDef,
   generateDimensionGeometry,
   measureVars,
   nextDimBlockName,
@@ -102,16 +103,14 @@ function ownBlock(doc: CadDocument, dim: DimensionEntity, ix: DimBlockIndex): bo
 }
 
 /**
- * 정의점 도면층(생성기의 `defpointsLayer` — 정의점 POINT가 놓임)이 도면에 없으면 만드는 작업(색 7·Continuous·플롯 안 함).
+ * 정의점 도면층(생성기의 `defpointsLayer` — 정의점 POINT가 놓임)이 도면에 없으면 만드는 작업(꼴은 edit/dim/generate.ts `defpointsLayerDef` — 색 7·Continuous·플롯 안 함).
  * 같은 편집 안에서는 extraNames(`layer:<키>`)로 한 번만 만든다 — 치수 명령과 분해(609차 — 블록 없는 치수를 분해한 정의점)가 같이 쓴다
  */
 export function defpointsLayerOps(st: DocState, name: string, extraNames: Set<string>): EditOp[] {
   const dl = tableKey(name);
   if (!name || st.doc.layers.has(dl) || extraNames.has(`layer:${dl}`)) return [];
   extraNames.add(`layer:${dl}`);
-  const l0 = st.doc.layers.get('0');
-  const layer: Layer = { name, handle: st.session.newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: false, transparency: 255, plotStyle: l0?.plotStyle };
-  return [{ kind: 'layer', key: dl, before: null, after: layer }];
+  return [{ kind: 'layer', key: dl, before: null, after: defpointsLayerDef(st.doc, name, st.session.newHandle()) }];
 }
 
 /**
