@@ -1046,7 +1046,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (치수 DXF 다시 읽기·LINE·WBLOCK 셋·COMPAREIMPORT 셋은 같음), 시험 `tests/app/compareexport613.test.ts`.
 - [ ] 다음 후보(613차, 셈 안 함 — 고치지 않음): 파일을 블록으로 들여오기(`app/filecmds-export.ts` — 정의 복사기 `entities`·`finish`만, 붙여넣기의
   여러 줄 스타일 복사기(`app/pastedeps.ts` `MLineStyleCopier`)는 부르지 않음)가 들여온 여러 줄의 스타일 이름을 이 도면 표에 없는 것으로 남기는지
-  (코드 셈 — 진짜 명령으로 셈 거리).
+  (코드 셈 — 진짜 명령으로 셈 거리)(615차가 셈·고침 — 아래 [x] 줄).
+- [x] 들여온 여러 줄의 여러 줄 스타일(615차 — 작업자가 고름, 613차 다음 후보): 정의 복사기(`edit/layertools/clone.ts` `DefinitionCopier`) MLINE 갈래는
+  이 도면에 같은 이름 스타일이 없으면 이 도면 STANDARD로 바꿔(표에 없는 이름은 아님 — 요소 수·간격이 바뀐 그림), 붙여넣기 맨 위 여러 줄만 따로
+  원본 스타일을 들여왔다. IMPORT(파일 → 블록)·COPYCLIP → PASTECLIP한 블록 참조의 블록 안·LAYOUT 템플릿(T) 배치 안·IMPORT DXF 다시 읽기가
+  원본 WALL615/3 → Standard/2. 이제 `MLineStyleCopier` 셈을 정의 복사기 `mlineStyle`로 옮겨 MLINE 갈래가 먼저 쓰고(같은 이름이면 이 도면 것),
+  붙여넣기의 따로 고리는 지움(같은 셈 한 곳). 고치기 전 4/7 실패(맨 위 붙여넣기·같은 이름 대상 것·명령 취소 한 번은 같음), 시험 `tests/app/mlinestyleimport615.test.ts`.
+- [ ] 다음 후보(615차, 셈 안 함 — 고치지 않음): 디자인센터 블록 삽입·정의 더하기(ADCENTER — `app/designcenter.ts` `cp.block`·`cp.copy('block')`)는
+  615차와 같은 정의 복사기 `block` 길이라 함께 고쳐졌지만 진짜 명령으로 세지 않음(디자인센터 DOM 시험 틀이 큼 — `tests/app/dcvalues562.test.ts` 틀로
+  여러 줄 든 블록을 다른 도면에서 넣어 가드로 굳힐 거리). 원본 표에도 없는 여러 줄 스타일(읽은 파일 결함 꼴)의 옛 물러남(이 도면 같은 이름 → STANDARD)은
+  AutoCAD가 만들 수 있는 값인지 근거 없음 — 그대로 둠.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
