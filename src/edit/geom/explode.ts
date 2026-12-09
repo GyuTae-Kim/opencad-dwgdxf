@@ -51,6 +51,7 @@ import { explodeArcText } from '../textools/arctext';
 import { meshFaces, meshVertices } from '../../core/meshdata';
 import { leaderVertices } from '../../core/flat3';
 import { annotativeSource, plainExplodedParts } from '../annoscale/xdata';
+import { columnWrapWidth, memberColumnWidths } from '../util/mtextcols';
 
 /**
  * 한 단계 분해가 만드는 객체 수의 어림(펼침 몫을 미리 셀 때): 블록 참조는 블록 내용 × 칸 + 속성, 치수·표는 블록 내용.
@@ -571,15 +572,18 @@ function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
  * (layout.ts `glyphItem`·`emitItem`)와 같은 높이 h × 배율·폭 비율 스타일 × \W·기울기 스타일 + \Q·글리프 색(BYBLOCK이면 그리기처럼 MTEXT 색).
  * 조각이 하나인 줄은 588차처럼 줄 하나(문단 정렬 맞춤점), 여럿이면 조각마다 왼쪽 맞춤 TEXT를 조각 첫 자리에. 전에는 줄마다 TEXT 하나(스타일
  * 서식·MTEXT 색)라 조각의 높이·폭·기울기·색·세로 자리가 그림과 달랐다. 글꼴(\f·\F)·굵게·기울임·자간(\T)은 TEXT 칸으로 못 나타내 문자 스타일 그대로
+ * 592차: 확장 자료 단(R2000~R2013 꼴 — 단 정보가 확장 자료에만 있음)은 그리기(build.ts `mtext`)와 같은 도우미 `columnWrapWidth`로 단 폭을
+ * 읽어 그 폭으로 줄을 나눈다(첫 단 = 제 단 정보의 단 폭, 다른 단 = 첫 단의 단 폭). 전에는 41(다른 단은 전체 폭)로 나눠 줄 나눔·줄 자리가 그림과 달랐다.
  */
 export function mtextToTexts(e: MTextEntity, doc: CadDocument): Entity[] {
   const style = doc.textStyles.get(tableKey(e.style));
   const h = drawnTextHeight(e.height, style);
   const wf = style?.widthFactor && style.widthFactor > 0 ? style.widthFactor : 1;
+  const wrap = e.xdata ? columnWrapWidth(e, () => memberColumnWidths(doc)) : undefined;
   const lay = metrics().layoutMText({
     text: e.text,
     height: e.height,
-    width: e.width,
+    width: wrap ?? e.width,
     attachment: e.attachment,
     lineSpacingStyle: e.lineSpacingStyle,
     lineSpacingFactor: e.lineSpacingFactor,
