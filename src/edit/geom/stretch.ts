@@ -6,7 +6,8 @@
  * - 치수: 안의 정의점(측정값을 다시 잰다). 블록 그림은 같은 다각형으로 늘려 근사한다
  *   (정확한 모양은 치수 생성기로 다시 만든다)
  * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
- *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차)
+ *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차).
+ *   폴리선 경계의 볼록 조각은 폴리선처럼 볼록도 그대로 — 단 두 끝이 경로 출처 원호 객체의 두 끝이면 그 원호처럼 현의 높이 그대로(598차)
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -284,7 +285,7 @@ function partial(e: Entity, inside: (p: Vec2) => boolean, d: Vec2, doc: CadDocum
     }
     case 'HATCH':
     case 'MPOLYGON':
-      return { replace: [stretchHatch(e, inside, d)] };
+      return { replace: [stretchHatch(e, inside, d, doc)] };
     case 'SOLID':
     case 'TRACE': {
       const pr = planProj(e.extrusion, e.points[0].z);
@@ -604,7 +605,22 @@ function hatchPoints(e: HatchEntity): Vec2[] {
   return out;
 }
 
-function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2): HatchEntity {
+/**
+ * 경로 출처 가운데 원호(ARC) 객체의 두 끝(평면도)과 맞춤 허용치(598차). 점 찍어 지은 해치는 선·원호 경계를 폴리선 경로로
+ * 짓는다(edit/hatch/boundary.ts loopToPath) — 그 볼록 조각은 원호 객체에서 왔으므로 늘이기도 원호 객체 규칙을 따른다
+ */
+function sourceArcEnds(sources: readonly string[] | undefined, doc: CadDocument): [Vec2, Vec2, number][] {
+  const out: [Vec2, Vec2, number][] = [];
+  for (const h of sources ?? []) {
+    const s = doc.entityIndex.get(h);
+    if (s?.type !== 'ARC') continue;
+    const [a, b] = keyPoints(s);
+    if (a && b) out.push([a, b, 1e-6 * Math.max(1, s.radius)]);
+  }
+  return out;
+}
+
+function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2, doc: CadDocument): HatchEntity {
   const pr = planProj(e.extrusion, e.elevation);
   const inv = affInv(pr)!;
   const r = cloneEntity(e);
@@ -613,7 +629,26 @@ function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2): Ha
     return inside(w) ? affApply(inv, add(w, d)) : { ...q };
   };
   for (const p of r.paths) {
-    if (p.polyline) p.polyline.verts = packBulge(bulgeVertices(p.polyline.verts).map((v) => ({ ...v, ...mvp(v) })));
+    if (p.polyline) {
+      const vs = bulgeVertices(p.polyline.verts);
+      const out = vs.map((v) => ({ ...v, ...mvp(v) }));
+      // 원호 객체에서 온 볼록 조각은 그 원호처럼(ARC 갈래): 한 끝만 영역 안이면 현의 높이 h = b·c/2를 지킨다 — b' = b·c/c'
+      // (598차 — 전에는 폴리선처럼 볼록도 그대로라, 모깎기 모서리 경계를 한쪽만 늘이면 해치 모서리 호가 경계 원호와 갈렸다)
+      const arcs = sourceArcEnds(p.sources, doc);
+      const n = vs.length;
+      if (arcs.length)
+        for (let i = 0; i < (p.polyline.closed ? n : n - 1); i++) {
+          const j = (i + 1) % n;
+          if (!(Math.abs(vs[i]!.bulge) > 1e-12)) continue;
+          const a = affApply(pr, vs[i]!);
+          const b = affApply(pr, vs[j]!);
+          if (inside(a) === inside(b)) continue;
+          if (!arcs.some(([s, t, tol]) => (dist(a, s) <= tol && dist(b, t) <= tol) || (dist(a, t) <= tol && dist(b, s) <= tol))) continue;
+          const c1 = dist(affApply(pr, out[i]!), affApply(pr, out[j]!));
+          if (c1 > 1e-12 * Math.max(1, dist(a, b))) out[i]!.bulge = (vs[i]!.bulge * dist(a, b)) / c1;
+        }
+      p.polyline.verts = packBulge(out);
+    }
     if (p.edgeData)
       p.edgeData = packEdges(
         hatchEdges(p).map((ed) => {
