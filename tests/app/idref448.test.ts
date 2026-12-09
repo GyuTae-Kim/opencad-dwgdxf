@@ -95,6 +95,7 @@ const ROOT = process.cwd();
 const REF_TABLE = [
   'src/app/aliasedit.ts list 1', // mgr-cmds-<임의>
   'src/app/commandline.ts aria-describedby 1', // cmd-prompt-N
+  'src/app/designcenter.ts aria-activedescendant 1', // dc-opt-N(573차 — 내용 목록 활성 항목, 이름마다 번호; 없으면 removeAttribute)
   'src/app/dimstyle.ts aria-describedby 1', // ds-error-<변수>(틀린 칸일 때만)
   'src/app/express-draw.ts aria-labelledby 1', // cdo-note
   'src/app/filecmds-layout.ts aria-labelledby 1', // wz-<묶음>-t
