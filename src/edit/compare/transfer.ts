@@ -1,27 +1,20 @@
 /**
- * 비교 도면의 객체를 현재 도면(또는 스냅샷 도면)으로 옮기는 계획과 스냅샷 도면 만들기(DOM 없음).
+ * 비교 도면의 객체를 옮길 때 쓰는 도우미와 스냅샷 도면 만들기(DOM 없음).
  *
- * 붙여넣기와 같은 규칙: 없는 도면층·선종류·문자 스타일·치수 스타일·블록을 함께 가져오고, 같은 이름의 블록
- * 정의는 받는 도면의 것이 이긴다. 익명 블록(*U, *D, *T …)은 이름이 겹치면 새 번호로 바꿔 가져온다
- * (치수 그림처럼 이름이 파일마다 우연히 같기 때문이다).
+ * 스냅샷 도면에 넣는 비교 도면 객체의 정의는 붙여넣기(PASTECLIP)와 같은 정의 가져오기(app/pastedeps.ts copyDependencies —
+ * 정의 복사기)로 넣는다: 없는 도면층·선종류·문자/치수/다중 지시선/테이블/여러 줄 스타일·블록을 함께(같은 이름이면 받는 도면의 것),
+ * 익명 블록(*U, *D, *T …)은 늘 새 번호로(치수 그림처럼 이름이 파일마다 우연히 같기 때문이다). 613차 — 전에는 따로 셈한 계획
+ * (planImport)으로 도면층·선종류·문자/치수 스타일·블록만 넣어 다중 지시선·여러 줄 스타일과 치수 스타일의 문자 스타일(DIMTXSTY)이
+ * 스냅샷 도면 표에 없는 이름·핸들을 가리켰다.
  */
-import type { BlockDef, BlockRecord, CadDocument, CadColor, DimStyle, Entity, Layer, Linetype, LwPolylineEntity, LwVertex, TextStyle } from '../../core/model';
+import type { CadDocument, CadColor, Entity, LwPolylineEntity, LwVertex } from '../../core/model';
 import { MODEL_SPACE, entityDefaults, normalizeHandle, tableKey } from '../../core/model';
 import { nearestAci } from '../../core/color';
 import { finalizeDocument } from '../../core/finalize';
 import { parseCompareColor } from './settings';
 import { packLw } from '../../core/lwpoly';
-
-export interface ImportPlan {
-  layers: Layer[];
-  linetypes: Linetype[];
-  textStyles: TextStyle[];
-  dimStyles: DimStyle[];
-  /** 넣을 블록(안쪽 블록이 먼저) */
-  blocks: { record: BlockRecord; def: BlockDef }[];
-  /** 가져오며 이름을 바꾼 블록: 원래 이름(대문자) → 새 이름 */
-  rename: Map<string, string>;
-}
+import { applyOps } from '../session';
+import { copyDependencies } from '../../app/pastedeps';
 
 /** 객체를 새로 넣을 수 있게: 핸들·확장 사전·반응자·원본 바이트를 지운다(속성 포함) */
 export function stripEntity<T extends Entity>(e: T): T {
@@ -34,117 +27,6 @@ export function stripEntity<T extends Entity>(e: T): T {
   if (e.type === 'IMAGE' || e.type === 'WIPEOUT') delete e.imageDefReactor;
   if (e.type === 'INSERT') for (const a of e.attribs) stripEntity(a as Entity);
   return e;
-}
-
-/** 블록 이름을 쓰는 객체의 이름을 바꾼다 */
-export function renameBlocks(e: Entity, rename: ReadonlyMap<string, string>): void {
-  if (!rename.size) return;
-  if (e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') {
-    const n = rename.get(tableKey(e.block ?? ''));
-    if (n) e.block = n;
-  }
-}
-
-/**
- * src 객체 list를 dst로 옮길 때 함께 가져올 것. list는 이미 복사한 객체여야 한다(블록 이름을 바꾼다).
- * newHandle은 dst의 새 핸들을 하나씩 준다.
- */
-export function planImport(src: CadDocument, dst: CadDocument, list: Entity[], newHandle: () => string): ImportPlan {
-  const plan: ImportPlan = { layers: [], linetypes: [], textStyles: [], dimStyles: [], blocks: [], rename: new Map() };
-  if (src === dst) return plan;
-  const done = new Set<string>();
-  const first = (kind: string, name: string | undefined) => {
-    if (!name) return false;
-    const k = `${kind}:${tableKey(name)}`;
-    if (done.has(k)) return false;
-    done.add(k);
-    return true;
-  };
-  const linetype = (name: string | undefined) => {
-    if (!name || /^(BYLAYER|BYBLOCK|CONTINUOUS)$/i.test(name) || !first('lt', name)) return;
-    const key = tableKey(name);
-    const lt = src.linetypes.get(key);
-    if (lt && !dst.linetypes.has(key)) plan.linetypes.push({ ...structuredClone(lt), handle: newHandle() });
-  };
-  const layer = (name: string | undefined) => {
-    if (!name || !first('la', name)) return;
-    const key = tableKey(name);
-    const la = src.layers.get(key);
-    if (la && !dst.layers.has(key)) {
-      linetype(la.linetype);
-      plan.layers.push({ ...structuredClone(la), handle: newHandle() });
-    }
-  };
-  const textStyle = (name: string | undefined) => {
-    if (!name || !first('st', name)) return;
-    const key = tableKey(name);
-    const ts = src.textStyles.get(key);
-    if (ts && !dst.textStyles.has(key)) plan.textStyles.push({ ...structuredClone(ts), handle: newHandle() });
-  };
-  const dimStyle = (name: string | undefined) => {
-    if (!name || !first('ds', name)) return;
-    const key = tableKey(name);
-    const ds = src.dimStyles.get(key);
-    if (ds && !dst.dimStyles.has(key)) plan.dimStyles.push({ ...structuredClone(ds), handle: newHandle() });
-  };
-  const taken = new Set<string>();
-  const freshName = (name: string): string => {
-    const m = /^(\*[A-Z]*)/i.exec(name);
-    const prefix = (m?.[1] ?? '*U').toUpperCase();
-    let n = 1;
-    for (const k of dst.blocks.keys()) {
-      const mm = new RegExp(`^\\${prefix}(\\d+)$`).exec(k);
-      if (mm) n = Math.max(n, Number(mm[1]) + 1);
-    }
-    while (dst.blocks.has(`${prefix}${n}`) || taken.has(`${prefix}${n}`)) n++;
-    return `${prefix}${n}`;
-  };
-  const block = (name: string) => {
-    const key = tableKey(name);
-    if (!first('bl', key)) return;
-    const def = src.blocks.get(key);
-    if (!def) return;
-    let newName = def.name;
-    if (dst.blocks.has(key) || taken.has(key)) {
-      // 이름 있는 블록은 받는 도면의 것이 이긴다
-      if (!key.startsWith('*')) return;
-      newName = freshName(key);
-      plan.rename.set(key, newName);
-    }
-    taken.add(tableKey(newName));
-    const ents = def.entities.map((e) => stripEntity(structuredClone(e)));
-    for (const e of ents) visit(e);
-    for (const e of ents) renameBlocks(e, plan.rename);
-    const rec0 = src.blockRecords.get(key);
-    const record: BlockRecord = rec0
-      ? { ...structuredClone(rec0), name: newName, handle: newHandle() }
-      : { name: newName, handle: newHandle(), flags: def.flags & 1, insertUnits: 0, explodable: true, scalable: true };
-    delete record.layout;
-    delete record.xdict;
-    for (const e of ents) {
-      e.handle = newHandle();
-      e.owner = record.handle;
-      if (e.type === 'INSERT')
-        for (const a of e.attribs) {
-          a.handle = newHandle();
-          a.owner = e.handle;
-        }
-    }
-    const copy: BlockDef = { ...structuredClone({ ...def, entities: [] }), name: newName, handle: newHandle(), recordHandle: record.handle, endHandle: newHandle(), entities: ents };
-    plan.blocks.push({ record, def: copy });
-  };
-  const visit = (e: Entity) => {
-    layer(e.layer);
-    linetype(e.linetype);
-    const x = e as unknown as { style?: string; dimStyle?: string; block?: string; tableStyle?: string };
-    if (typeof x.style === 'string') textStyle(x.style);
-    if (typeof x.dimStyle === 'string') dimStyle(x.dimStyle);
-    if ((e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && typeof x.block === 'string' && x.block) block(x.block);
-    if (e.type === 'INSERT') for (const a of e.attribs) visit(a);
-  };
-  for (const e of list) visit(e);
-  for (const e of list) renameBlocks(e, plan.rename);
-  return plan;
 }
 
 /** 문서에서 쓰인 가장 큰 핸들 다음부터 새 핸들을 주는 함수(끝나면 $HANDSEED를 맞춘다) */
@@ -261,8 +143,8 @@ export function buildSnapshot(inp: SnapshotInput): { doc: CadDocument; counts: {
   const want = new Set(inp.onlyCompare);
   const src = inp.compare.blocks.get(MODEL_SPACE)?.entities ?? [];
   const list = src.filter((e) => want.has(e.handle)).map((e) => stripEntity(structuredClone(e)));
-  const plan = planImport(inp.compare, doc, list, alloc.next);
-  applyPlan(doc, plan);
+  // 붙여넣기와 같은 정의 가져오기를 이 문서에 바로 넣는다(list는 이 도면의 이름·핸들을 가리키게 바뀐다 — 613차)
+  applyOps(doc, copyDependencies(inp.compare, doc, list, ms.recordHandle, alloc.next));
   for (const e of list) {
     e.handle = alloc.next();
     e.owner = ms.recordHandle;
@@ -296,17 +178,4 @@ export function buildSnapshot(inp: SnapshotInput): { doc: CadDocument; counts: {
   alloc.commit();
   finalizeDocument(doc);
   return { doc, counts };
-}
-
-/** 계획을 문서에 바로 넣는다(스냅샷용. 열린 도면은 편집 작업으로 넣는다) */
-export function applyPlan(doc: CadDocument, plan: ImportPlan): void {
-  for (const l of plan.linetypes) doc.linetypes.set(tableKey(l.name), l);
-  for (const l of plan.layers) doc.layers.set(tableKey(l.name), l);
-  for (const s of plan.textStyles) doc.textStyles.set(tableKey(s.name), s);
-  for (const s of plan.dimStyles) doc.dimStyles.set(tableKey(s.name), s);
-  for (const b of plan.blocks) {
-    const key = tableKey(b.def.name);
-    doc.blockRecords.set(key, b.record);
-    doc.blocks.set(key, b.def);
-  }
 }
