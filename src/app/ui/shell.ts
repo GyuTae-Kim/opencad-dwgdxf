@@ -2617,10 +2617,25 @@ export class Shell implements UiHooks {
     await this.openUrl(raw);
   }
 
-  /** 시작 화면 「주소로 열기」: 주소를 넣는 상자 — 사용자가 넣은 주소라 다른 사이트 확인 창 없이 받는다(까닭 글은 시작 주소와 같다) */
-  async askUrl(): Promise<void> {
-    const raw = await askOpenUrl(document.baseURI);
-    if (raw) await this.openUrl(raw);
+  /** 「주소로 열기」 상자를 띄우고 받는 일(하나만 — 아래 askUrl) */
+  private urlJob: Promise<void> | null = null;
+
+  /**
+   * 시작 화면 「주소로 열기」: 주소를 넣는 상자 — 사용자가 넣은 주소라 다른 사이트 확인 창 없이 받는다(까닭 글은 시작 주소와 같다).
+   * 상자·받기가 진행 중이면 새로 띄우지 않고 그 일을 함께 기다린다(372차 예제 받기 꼴): 칸에서 Enter로 확인하면 keydown이 상자를 닫아 초점이 이 단추로
+   * 돌아오고, 같은 Enter의 keypress가 이 단추를 눌러 상자가 다시 떴다(브라우저 확인)
+   */
+  askUrl(): Promise<void> {
+    if (!this.urlJob) {
+      const job = (async () => {
+        const raw = await askOpenUrl(document.baseURI);
+        if (raw) await this.openUrl(raw);
+      })().finally(() => {
+        if (this.urlJob === job) this.urlJob = null;
+      });
+      this.urlJob = job;
+    }
+    return this.urlJob;
   }
 
   /**

@@ -476,6 +476,24 @@ describe('마) 시작 화면 「주소로 열기」 — 넣은 주소는 확인 
     pick.mockRestore();
   });
 
+  it('칸에서 Enter로 확인한 뒤 같은 Enter가 초점이 돌아온 단추를 눌러도(브라우저 keypress) 상자를 다시 띄우지 않는다 — 받는 동안 한 번', async () => {
+    button().click();
+    await vi.waitFor(() => expect(box()).toBeTruthy());
+    let release!: () => void;
+    respond = () => new Promise((resolve) => (release = () => resolve({ ok: true, status: 200, arrayBuffer: async () => sample.slice(0) })));
+    input().value = 'https://files.example/enter-plan.dxf';
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(box()).toBeNull();
+    // 브라우저: keydown이 상자를 닫아 초점이 단추로 돌아온 뒤 같은 Enter의 keypress가 그 단추를 누른다
+    button().click();
+    await settle();
+    expect(box(), '상자가 다시 뜸').toBeNull();
+    release();
+    await vi.waitFor(() => expect(app.docs.length).toBe(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('빈 칸·받지 않는 주소는 상자를 닫지 않고 까닭 글, 넣은 다른 사이트 주소는 확인 창 없이 받아 연다', async () => {
     button().click();
     await vi.waitFor(() => expect(box()).toBeTruthy());

@@ -941,7 +941,9 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
         el.value = f.value;
       } else {
         // 화면 자판의 첫 글자 대문자 끔(393차): 글 칸은 하이퍼링크 주소·찾을·바꿀 문자열·파일 이름처럼 친 대로 쓰는 값을 받는다. 자동 고침도 끔(445차 — iOS는 낱말을 바꾼다)
-        el = h('input', { type: f.url ? 'url' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, autocapitalize: 'off', autocorrect: 'off', autocomplete: f.autocomplete, 'aria-label': f.label, placeholder: f.placeholder ?? '' });
+        el = h('input', { type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined, autocapitalize: 'off', autocorrect: 'off', autocomplete: f.autocomplete, 'aria-label': f.label, placeholder: f.placeholder ?? '' });
+        // 웹 주소 칸은 type=url(휴대폰 주소 자판 — 값 읽기·검사는 글 칸과 같다)
+        if (f.url) (el as HTMLInputElement).type = 'url';
         el.value = String(f.value);
       }
       // 고를 수 있는 값 목록(입력 칸 + datalist — 다른 값도 칠 수 있다)

@@ -57,7 +57,7 @@ export function withoutOpenQuery(href: string): string {
 
 /** 시작 화면 「주소로 열기」 상자: 넣은 주소(앞뒤 빈칸 뺌), 취소면 null. 받지 않는 주소는 상자를 닫지 않고 까닭 글을 보인다(base: 상대 주소를 풀 쪽 주소) */
 export async function askOpenUrl(base: string): Promise<string | null> {
-  const v = await form('주소로 열기', [{ key: 'url', label: '파일 주소', type: 'text', value: '', placeholder: 'https://', wide: true, url: true }], {
+  const v = await form('주소로 열기', [{ key: 'url', label: '파일 주소', type: 'text', value: '', wide: true, url: true }], {
     ok: '열기',
     note: 'GitHub 파일 주소도 됩니다.',
     validate: (values) => {

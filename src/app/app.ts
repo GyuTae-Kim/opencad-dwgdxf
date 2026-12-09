@@ -1536,10 +1536,8 @@ export class App {
       this.errorNoticed = false;
     }
     if (hint) this.cmd.print(hint);
-    const shown = hint ? `${text}\n${hint}` : text;
-    // 단추가 없으면 전과 같은 세 인자(부름을 견주는 시험·도구가 그대로 맞게)
-    if (action) toast(shown, 'error', ms, action);
-    else toast(shown, 'error', ms);
+    // 단추는 있을 때만 넘긴다(단추 없는 알림의 부름 인자는 전과 같은 셋)
+    toast(hint ? `${text}\n${hint}` : text, 'error', ms, ...((action ? [action] : []) as [ToastAction?]));
   }
 
   /** 워커가 읽었거나 받아 둔 문서를 탭으로 연다 */
