@@ -10,14 +10,13 @@ import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
-import type { EditOp } from '../edit/session';
-import { buildSnapshot, planImport, stripEntity } from '../edit/compare';
+import { buildSnapshot, stripEntity } from '../edit/compare';
 import { CLOUD_ACI, type CompareSource, CompareSession } from './compare-session';
 import { CompareToolbar, chooseDrawing, pickDrawingFile, showInfo } from './compare-ui';
 import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCommands, setCompareVars } from './compare-vars';
 import { drawingTimeText } from './datetext';
 import { Picker } from './pick';
-import { commitResults } from './modify';
+import { commitResults, importDependencies } from './modify';
 import { type EditResult, copyEntity } from '../edit/geom';
 import { addEntities, currentProps } from './draw';
 import { baseName } from './export';
@@ -312,23 +311,15 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
     app.view.requestOverlay();
   }
   if (!chosen.size) return;
-  // 붙여넣기처럼: 없는 도면층·선종류·스타일·블록을 함께(같은 이름 블록은 이 도면의 것), 명령 취소 한 단계
+  // 붙여넣기(PASTECLIP)와 같은 정의 가져오기(app/pastedeps.ts): 없는 도면층·선종류·문자/치수/다중 지시선/테이블/여러 줄 스타일·블록을
+  // 함께(같은 이름이면 이 도면의 것), 명령 취소 한 단계. 612차 — 전에는 도면층·선종류·문자/치수 스타일·블록만 따로 셈해(planImport)
+  // 다중 지시선·여러 줄 스타일과 치수 스타일의 문자 스타일(DIMTXSTY)을 빠뜨려 이 도면 표에 없는 이름·핸들을 가리켰다
   const list = [...chosen]
     .map((h) => s.src.doc.entityIndex.get(h))
     .filter((e) => !!e)
     .map((e) => stripEntity(structuredClone(e!)));
-  const plan = planImport(s.src.doc, st.doc, list, () => st.session.newHandle());
-  const ops: EditOp[] = [];
-  for (const l of plan.linetypes) ops.push({ kind: 'linetype', key: tableKey(l.name), before: null, after: l });
-  for (const l of plan.layers) ops.push({ kind: 'layer', key: tableKey(l.name), before: null, after: l });
-  for (const t of plan.textStyles) ops.push({ kind: 'textStyle', key: tableKey(t.name), before: null, after: t });
-  for (const d of plan.dimStyles) ops.push({ kind: 'dimStyle', key: tableKey(d.name), before: null, after: d });
-  for (const b of plan.blocks) {
-    const key = tableKey(b.def.name);
-    ops.push({ kind: 'blockRecord', key, before: null, after: b.record });
-    ops.push({ kind: 'blockDef', key, before: null, after: b.def });
-  }
-  if (ops.length) st.session.commit({ label: 'COMPAREIMPORT', ops, group: ctx.group });
+  const deps = importDependencies(st, s.src.doc, list);
+  if (deps.length) st.session.commit({ label: 'COMPAREIMPORT', ops: deps, group: ctx.group });
   st.selection.clear();
   // 붙여넣기(PASTECLIP)처럼 복사 결과로 넣는다(제자리, 치수 그림 블록은 이 도면의 치수 스타일로 다시 만든다)
   const results: EditResult[] = list.map((e) => copyEntity(e, [1, 0, 0, 1, 0, 0], st.doc));
