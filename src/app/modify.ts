@@ -2136,16 +2136,19 @@ export function registerModifyCommands(app: App): void {
         if (mode === 'mirror') return mirrorAbout(base, p);
         return null;
       };
-      // 참조 각도(숫자 = 도, 점 = 두 점의 방향)·참조 길이(숫자, 점 = 두 점 사이 거리). ROTATE·SCALE과 같은 기본값을 쓴다
+      // 참조 각도(숫자 = 도, 점 = 두 점의 방향)·참조 길이(숫자, 점 = 두 점 사이 거리). ROTATE·SCALE과 같은 기본값을 쓴다.
+      // 참조 각도 숫자는 ROTATE처럼 절대 각도 — 지금 UCS X축 + ANGBASE에서 ANGDIR 쪽으로(605차 — 전에는 세계 X축에서 시계 반대 방향이라
+      // 0 방향·방향을 바꾼 도면에서 같은 글을 쳐도 ROTATE와 다르게 돌았다). 기본값도 같은 꼴로 보인다
       const askRefAngle = async (): Promise<number | null> => {
         const m = mem(st);
         const def = Number(m.rotateRef ?? 0);
-        const rr = await ctx.getPoint(`참조 각도 지정 <${deg(def).toFixed(0)}>:`, { preferNumber: true });
+        const ua = currentUcs(st).angle;
+        const rr = await ctx.getPoint(`참조 각도 지정 <${deg(toDrawingAngle(def - ua, st.units)).toFixed(0)}>:`, { preferNumber: true });
         let a = def;
         if ('text' in rr) {
           const v = angNum(rr.text);
           if (v === null) return null;
-          a = (v * Math.PI) / 180;
+          a = ua + fromDrawingAngle((v * Math.PI) / 180, st.units);
         } else if ('point' in rr) {
           const p2 = await ctx.getPoint('두 번째 점 지정:', { base: rr.point });
           if (!('point' in p2)) return null;
@@ -2292,7 +2295,10 @@ export function registerModifyCommands(app: App): void {
             const one = single && singleEnt ? gripStretchValue(singleEnt, single.id, v, cursor, doc) : null;
             if (one) results = [asCopy(one)];
           } else if (mode === 'rotate') {
-            const a = (v * Math.PI) / 180 - (ref ?? 0);
+            // ROTATE와 같이 도면 단위로 읽는다(605차): 회전 각도는 ANGDIR 1이면 시계 방향, 참조 뒤 새 각도는 지금 UCS X축 + ANGBASE에서
+            // ANGDIR 쪽으로 잰 절대 각도(askAngle의 rotation·direction 꼴)
+            const t = (v * Math.PI) / 180;
+            const a = ref === null ? signedAngle(t, st.units) : currentUcs(st).angle + fromDrawingAngle(t, st.units) - ref;
             xform = rotateAbout(base, a);
             step = { a };
           } else if (mode === 'scale' && v > 0) xform = scaleAbout(base, v / (ref ?? 1));
