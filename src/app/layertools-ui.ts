@@ -19,6 +19,7 @@ const STYLE = `
 .ltx-list .it{display:flex;align-items:center;gap:6px;padding:2px 8px;cursor:default;white-space:nowrap}
 .ltx-list .it:hover{background:var(--bg-hover)}
 .ltx-list .it.sel{background:var(--bg-active);color:#fff}
+.ltx-list:focus .it.act{outline:2px solid var(--accent);outline-offset:-2px}
 .ltx-list .it.dim{color:var(--text-faint)}
 .ltx-list .it .sw{display:inline-block;width:10px;height:10px;border:1px solid rgba(0,0,0,.4);border-radius:2px;flex:none}
 .ltx-list .it .tag{margin-left:auto;color:var(--text-faint);font-size:11px}
@@ -113,12 +114,30 @@ export interface ListItem {
   title?: string;
 }
 
-/** 여러 개 고르는 목록(클릭·Ctrl·Shift). 더블클릭과 오른쪽 클릭을 알린다 */
+/** 목록마다 다른 항목 id 접두어 번호(575차 — 한 상자에 같은 도면층 이름을 보이는 목록 둘(도면층 변환 「변환 시작」·「변환 대상」)이 있어도 문서 안 id가 겹치지 않게) */
+let listSeq = 0;
+/** 키보드 고름의 「그냥 누름」(Shift·Ctrl 없음) */
+const NO_MODS = { shiftKey: false, ctrlKey: false, metaKey: false };
+
+/**
+ * 여러 개 고르는 목록(클릭·Ctrl·Shift). 더블클릭과 오른쪽 클릭을 알린다.
+ * 키보드(575차 — W3C APG listbox, WCAG 2.1.1: 전에는 Tab으로 닿아도 Ctrl/⌘+A 말고는 키가 없어 키보드로 항목을 고를 수 없었다 — 573차 디자인센터 내용 목록 꼴):
+ * 활성 항목(aria-activedescendant — 항목마다 id)을 ↑↓·Home·End로 옮긴다(끝에서 돌지 않음). 여러 개 고르기는 활성만 옮기고, Space는 활성 항목 고름 바꿈
+ * (Ctrl+누름과 같은 일 — Shift+Space는 범위)·Shift+↑↓는 anchor부터 범위(Shift+누름과 같은 일)·Ctrl/⌘+A는 모두. 하나 고르기는 ↑↓·Home·End가 고름도 함께
+ * 옮긴다(APG — 고름이 초점을 따름; Space·Shift 범위·Ctrl+A 없음). Enter는 onActivate가 있을 때만 받아 더블클릭과 같은 일(하나 고르기는 활성이 안 골라져 있으면
+ * 누름처럼 먼저 고름 — 여러 개 고르기의 onActivate(그룹 필터·필터 삭제)는 그 열쇠 하나만 옮겨 고름을 읽지 않으므로 고름 그대로). Alt와 함께·Ctrl/⌘ 화살표는 넘김.
+ * 키보드 길의 onChange는 고름이 바뀔 때만(마우스 누름은 전처럼 늘).
+ */
 export class PickList {
   readonly el: HTMLDivElement;
   private items: ListItem[] = [];
   readonly selected = new Set<string>();
   private anchor = -1;
+  /** 활성 항목 열쇠(키보드 커서 — 다시 그려도 같은 열쇠면 그대로, 없어지면 지움 — 575차) */
+  private active: string | null = null;
+  /** 열쇠 → 항목 id(다시 그려도 같은 열쇠면 같은 id; 열쇠에 빈칸이 들 수 있어 번호 — IDREF는 빈칸으로 나뉨) */
+  private readonly optIds = new Map<string, string>();
+  private readonly idPrefix = `ltx-opt-${++listSeq}-`;
   onChange: (() => void) | null = null;
   onActivate: ((key: string) => void) | null = null;
   onContext: ((ev: MouseEvent) => void) | null = null;
@@ -133,12 +152,10 @@ export class PickList {
       ev.preventDefault();
       this.onContext?.(ev);
     });
-    this.el.addEventListener('keydown', (ev) => {
-      // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey)
-      if ((ev.ctrlKey || ev.metaKey) && shortcutKey(ev) === 'a' && this.multi) {
-        ev.preventDefault();
-        this.setSelection(this.items.map((i) => i.key));
-      }
+    this.el.addEventListener('keydown', (ev) => this.onKey(ev));
+    // 초점이 오면 활성 항목이 없을 때 첫 고른 항목(없으면 첫 항목)을 활성으로 — 고름은 그대로(하나 고르기도: 도면층으로 복사는 고름이 입력 칸 글을 바꾼다)
+    this.el.addEventListener('focus', () => {
+      if (this.active === null && this.items.length) this.setActive(this.startIndex());
     });
   }
 
@@ -146,6 +163,8 @@ export class PickList {
     this.items = items;
     const keys = new Set(items.map((i) => i.key));
     for (const k of [...this.selected]) if (!keys.has(k)) this.selected.delete(k);
+    // 다시 그린 뒤 활성 항목 열쇠가 남으면 그대로(render — 스크롤하지 않음), 없으면 지움(575차)
+    if (this.active !== null && !keys.has(this.active)) this.active = null;
     this.render();
   }
 
@@ -164,7 +183,12 @@ export class PickList {
     if (notify) this.onChange?.();
   }
 
-  private click(i: number, ev: MouseEvent): void {
+  /**
+   * 항목 고름(누름·키보드 같은 길): 그냥은 그것만·Ctrl/⌘는 바꿈·Shift는 anchor부터 범위(여러 개 고르기). 고른 항목은 활성도(575차 — 누름도 키보드 커서를 그 항목으로).
+   * always면 늘 알리고(마우스 — 전과 같음), 아니면 고름이 바뀔 때만(키보드)
+   */
+  private click(i: number, ev: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>, always = true): void {
+    const before = always ? '' : JSON.stringify(this.selection());
     const key = this.items[i]!.key;
     if (this.multi && ev.shiftKey && this.anchor >= 0) {
       const [a, b] = this.anchor < i ? [this.anchor, i] : [i, this.anchor];
@@ -179,8 +203,87 @@ export class PickList {
       this.selected.add(key);
       this.anchor = i;
     }
+    this.active = key;
     this.render();
-    this.onChange?.();
+    this.setActive(i);
+    if (always || JSON.stringify(this.selection()) !== before) this.onChange?.();
+  }
+
+  /** 키보드(575차 — 클래스 설명) */
+  private onKey(ev: KeyboardEvent): void {
+    const n = this.items.length;
+    if (ev.altKey || !n) return;
+    // 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey)
+    if ((ev.ctrlKey || ev.metaKey) && shortcutKey(ev) === 'a') {
+      if (!this.multi) return;
+      ev.preventDefault();
+      this.setSelection(this.items.map((i) => i.key));
+      return;
+    }
+    const cur = this.active === null ? -1 : this.items.findIndex((x) => x.key === this.active);
+    if (ev.key === 'Enter') {
+      if (cur < 0 || !this.onActivate) return;
+      ev.preventDefault();
+      const key = this.items[cur]!.key;
+      if (!this.multi && !this.selected.has(key)) this.click(cur, NO_MODS, false);
+      this.onActivate(key);
+      return;
+    }
+    if (ev.key === ' ') {
+      if (!this.multi) return;
+      ev.preventDefault();
+      this.click(cur < 0 ? this.startIndex() : cur, { shiftKey: ev.shiftKey, ctrlKey: !ev.shiftKey, metaKey: false }, false);
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey) return;
+    let to: number;
+    switch (ev.key) {
+      case 'ArrowDown':
+        to = cur + 1;
+        break;
+      case 'ArrowUp':
+        to = cur - 1;
+        break;
+      case 'Home':
+        to = 0;
+        break;
+      case 'End':
+        to = n - 1;
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    if (cur < 0 && ev.key !== 'Home' && ev.key !== 'End') to = this.startIndex();
+    to = Math.max(0, Math.min(n - 1, to));
+    if (!this.multi) this.click(to, NO_MODS, false);
+    else if (ev.shiftKey) {
+      if (this.anchor < 0) this.anchor = cur < 0 ? to : cur;
+      this.click(to, { shiftKey: true, ctrlKey: false, metaKey: false }, false);
+    } else this.setActive(to);
+  }
+
+  /** 초점이 처음 올 때·활성 항목이 없을 때 시작 자리: 첫 고른 항목, 없으면 첫 항목(APG listbox) */
+  private startIndex(): number {
+    return Math.max(0, this.items.findIndex((x) => this.selected.has(x.key)));
+  }
+
+  private optId(key: string): string {
+    let id = this.optIds.get(key);
+    if (!id) this.optIds.set(key, (id = `${this.idPrefix}${this.optIds.size + 1}`));
+    return id;
+  }
+
+  /** 활성 항목을 i번째로(-1이면 지움): 모양(class act — 목록에 초점이 있을 때 outline)·aria-activedescendant·보이게 스크롤(scroll이면 — 573차 꼴) */
+  private setActive(i: number, scroll = true): void {
+    const el = this.items[i] ? this.el.children[i] : undefined;
+    this.active = el ? this.items[i]!.key : null;
+    for (const old of this.el.querySelectorAll('.act')) if (old !== el) old.classList.remove('act');
+    if (el) {
+      el.classList.add('act');
+      this.el.setAttribute('aria-activedescendant', el.id);
+      if (scroll) el.scrollIntoView?.({ block: 'nearest' });
+    } else this.el.removeAttribute('aria-activedescendant');
   }
 
   render(): void {
@@ -188,8 +291,8 @@ export class PickList {
       ...this.items.map((it, i) => {
         const row = h(
           'div',
-          // label은 늘 도면에서 온 이름(도면층·도면층 상태·필터·표준 파일) — 화면 번역층이 옮기지 않는다(104차)
-          { class: `it${this.selected.has(it.key) ? ' sel' : ''}${it.dim ? ' dim' : ''}`, role: 'option', 'aria-selected': this.selected.has(it.key) ? 'true' : 'false', title: it.title ?? ft(it.label) },
+          // label은 늘 도면에서 온 이름(도면층·도면층 상태·필터·표준 파일) — 화면 번역층이 옮기지 않는다(104차). id는 활성 항목(aria-activedescendant)이 가리키는 이름표(575차)
+          { class: `it${this.selected.has(it.key) ? ' sel' : ''}${it.dim ? ' dim' : ''}`, id: this.optId(it.key), role: 'option', 'aria-selected': this.selected.has(it.key) ? 'true' : 'false', title: it.title ?? ft(it.label) },
           it.swatch ? h('span', { class: 'sw', style: `background:${it.swatch}` }) : null,
           h('span', { translate: 'no' }, it.label),
           it.tag ? h('span', { class: 'tag', translate: it.fileTag ? 'no' : undefined }, it.tag) : null,
@@ -202,6 +305,8 @@ export class PickList {
         return row;
       }),
     );
+    // 다시 그린 뒤 활성 항목 그대로(같은 열쇠 — 스크롤하지 않음, 575차)
+    this.setActive(this.active === null ? -1 : this.items.findIndex((x) => x.key === this.active), false);
   }
 }
 
