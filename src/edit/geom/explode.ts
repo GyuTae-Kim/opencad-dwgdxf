@@ -632,7 +632,8 @@ export function mtextToTexts(e: MTextEntity, doc: CadDocument): Entity[] {
       out.push(t);
     }
     // 590차: 쌓기 글(\S)의 선(분수선 `/`·사선 `#` — 배치 엔진 줄의 `lines`, 그리기와 같은 값)은 LINE으로 — 끝점은 조각 TEXT와 같은 셈(WCS),
-    // 색은 조각 색처럼(BYBLOCK이면 MTEXT 색). 위·아래 글은 `runs`의 0.7배 조각 둘. 전에는 쌓기가 「위/아래」 한 TEXT(제 높이·선 없음)였다
+    // 색은 조각 색처럼(BYBLOCK이면 MTEXT 색). 위·아래 글은 `runs`의 0.7배 조각 둘. 전에는 쌓기가 「위/아래」 한 TEXT(제 높이·선 없음)였다.
+    // 591차: 밑줄(\L)·윗줄(\O)·취소선(\K) 선도 같은 칸으로 와 LINE — 전에는 분해 뒤 사라졌다
     for (const l of ln.lines ?? []) {
       const wp = (x: number, y: number): Vec3 => ({ x: e.insert.x + u.x * x + v.x * y, y: e.insert.y + u.y * x + v.y * y, z: e.insert.z + u.z * x + v.z * y });
       const seg = lineFrom(e, wp(l.x0, l.y0), wp(l.x1, l.y1));

@@ -84,7 +84,10 @@ export interface TextLayout {
      * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다. 590차: 쌓기 글(\S)은 위·아래 두 조각(그리기 자리·0.7배 높이 — 서식 height × 0.7)
      */
     runs: { text: string; x: number; base: number; width: number; style: RunStyle }[];
-    /** 590차: 쌓기 글의 선(분수선 `/`·사선 `#` — 그리기 `lines`와 같은 값) — 분해가 LINE으로 짓는다 */
+    /**
+     * 590차: 쌓기 글의 선(분수선 `/`·사선 `#` — 그리기 `lines`와 같은 값) — 분해가 LINE으로 짓는다. 591차: 밑줄(\L)·윗줄(\O)·취소선(\K)
+     * 선도(그 줄 장식 고리의 같은 값 — 항목마다 한 선)
+     */
     lines?: TextLine[];
   }[];
 }
@@ -618,10 +621,18 @@ export class TextEngine {
         if (it.style.underline || it.style.overline || it.style.strike) deco.push({ st: it.style, x0: x, x1: x + adv });
         x += adv;
       }
+      // 591차: 밑줄·윗줄·취소선 선은 분해(textLines 줄의 lines — 590차 쌓기 선과 같은 칸)도 받아 같은 끝점·색의 LINE으로 짓게 —
+      // 그리기 값·차례(밑줄 → 윗줄 → 취소선)는 그대로
       for (const d of deco) {
-        if (d.st.underline) out.lines.push({ x0: d.x0, y0: base - h * 0.2, x1: d.x1, y1: base - h * 0.2, color: d.st.color });
-        if (d.st.overline) out.lines.push({ x0: d.x0, y0: base + l.height * 1.2, x1: d.x1, y1: base + l.height * 1.2, color: d.st.color });
-        if (d.st.strike) out.lines.push({ x0: d.x0, y0: base + l.height * 0.5, x1: d.x1, y1: base + l.height * 0.5, color: d.st.color });
+        const ys: number[] = [];
+        if (d.st.underline) ys.push(base - h * 0.2);
+        if (d.st.overline) ys.push(base + l.height * 1.2);
+        if (d.st.strike) ys.push(base + l.height * 0.5);
+        for (const y of ys) {
+          const ln: TextLine = { x0: d.x0, y0: y, x1: d.x1, y1: y, color: d.st.color };
+          out.lines.push(ln);
+          if (tl) (tl.lines ??= []).push({ ...ln });
+        }
       }
       deco = [];
       grow(out, x, base - h * 0.34);
