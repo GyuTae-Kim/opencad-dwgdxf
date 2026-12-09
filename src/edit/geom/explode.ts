@@ -29,7 +29,7 @@ import type {
   Vec3,
 } from '../../core/model';
 import { pushAll } from '../../core/arrays';
-import { tableKey } from '../../core/model';
+import { recordBlockMap, tableKey } from '../../core/model';
 import { minsertGrid } from '../../core/limits';
 import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
@@ -471,10 +471,10 @@ function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
 function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
   const out: Entity[] = [];
   const c = e.context;
-  const byRecord = new Map<string, string>();
-  for (const b of doc.blocks.values()) if (b.recordHandle) byRecord.set(b.recordHandle, b.name);
-  for (const r of doc.blockRecords.values()) if (r.handle) byRecord.set(r.handle, r.name);
-  const arrowName = e.arrowHeadHandle ? (byRecord.get(e.arrowHeadHandle) ?? '') : '';
+  // 그리기(render/build.ts blockByRecord)·소거·WBLOCK과 같은 지도 — 정의 없는 블록 레코드의 핸들은 풀지 않는다(579차:
+  // 그리기는 내용 블록이면 344로 넘어가고 화살촉이면 기본 화살촉 — 분해해도 그림이 바뀌지 않게)
+  const byRecord = recordBlockMap(doc);
+  const arrowName = e.arrowHeadHandle ? (byRecord.get(e.arrowHeadHandle)?.name ?? '') : '';
   const size = c.arrowSize || e.arrowSize;
   if (e.leaderLineType !== 0)
     for (const ld of c.leaders) {
@@ -516,7 +516,7 @@ function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
   }
   if (c.block && (e.contentType === 1 || c.block.blockHandle)) {
     const bd = c.block;
-    const name = (bd.blockHandle && byRecord.get(bd.blockHandle)) || (e.blockHandle && byRecord.get(e.blockHandle)) || '';
+    const name = (bd.blockHandle && byRecord.get(bd.blockHandle)?.name) || (e.blockHandle && byRecord.get(e.blockHandle)?.name) || '';
     if (name)
       out.push({
         type: 'INSERT',

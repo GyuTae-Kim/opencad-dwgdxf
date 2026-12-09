@@ -773,6 +773,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (정의의 레코드 핸들·표 핸들 둘 다 — 스타일은 보지 않았음)도 옛 이름을 물려받음(고치기 전 4/8 실패). 이제 `app/modify.ts` `inheritTableBlocks`가 555차 `mleaderBlockRefs`로
   판단(시험 `tests/app/tablemirrorml578.test.ts` — 가드 셋·명령 취소는 고치기 전에도 같음). 남은 꼴 `edit/util/blockutil.ts:268`은 그 줄의 `blockNamedElsewhere`가 이미
   `mleaderBlockRefs`를 씀 — 555차가 고친 자리(그 파일 다른 다중 지시선 비교 0, 578차 grep).)
+- [x] 다중 지시선 분해가 정의 없는 블록 레코드를 가리키는 내용·화살촉 블록을 그림과 다르게 만들던 것(579차, 578차 꼴 넓힘 — 블록 핸들을 공용 도우미 없이 손으로
+  푸는 자리 grep): `edit/geom/explode.ts` `explodeMLeader`는 지도를 손으로 지어 표 핸들을 정의 없는 레코드도 이름으로 풀었다 — 진짜 App EXPLODE에서 내용 341이 정의
+  없는 레코드면 없는 블록을 가리키는 블록 참조를 만들고 344로 넘어가지 않았고, 화살촉이면 레코드 이름의 내장 화살촉(`_DOT` — SOLID 23)을 만들었다(그리기는 344의
+  블록·기본 화살촉; 고치기 전 3/8 실패 — 가드 다섯은 같음). 이제 `recordBlockMap`으로 찾는다(시험 `tests/app/mlexplode579.test.ts`). 정의 없는 레코드는 앱 명령이
+  만들지 않고 AutoCAD 블록 레코드는 늘 BLOCK을 가져 읽은 파일로만 든다 — 그리기가 이미 하는 판단에 분해를 맞춘 것이라 결정 거리 아님. 다중 지시선 블록 핸들을
+  푸는 다른 앱 자리(`render/build.ts:250~259` 그리기·`app/annot2-leader.ts:112`·`app/annotate.ts:61`·`edit/util/wblock.ts:191`)는 같은 지도(그리기는 같은 줄을 따로
+  지음 — 뜻 같음, 고칠 것 0), 나머지는 읽기·쓰기·복제의 핸들 옮김뿐(579차 grep).
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
