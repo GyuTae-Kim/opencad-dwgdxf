@@ -320,6 +320,7 @@ export function startEditor(root: HTMLElement): EditorActions {
       dialog(
         'OpenCAD DWG·DXF',
         `<p>CAD 파일을 특정 프로그램 없이 누구나 열고 고칠 수 있게 하려는 OpenCAD 프로젝트의 2D 캐드입니다. DWG·DXF 도면을 열거나 새로 만들어 그리고 고친 뒤 DWG·DXF로 저장합니다. 서버 없이 브라우저 안에서만 동작하며, 연 파일은 이 컴퓨터를 떠나지 않습니다.</p>
+         <p>다른 사이트의 파일 주소로 열면 OpenCAD 서버를 거치지 않고 그 사이트에서 이 브라우저로 바로 받습니다.</p>
          <p>DXF·DWG 리더와 쓰기(DWG는 ODA 공개 명세 기반)를 직접 구현했습니다. 글꼴: Hershey Roman Simplex(공개 도메인), Noto Sans KR(SIL OFL 1.1).</p>
          <p>소스: <a href="https://github.com/GyuTae-Kim/opencad-dwgdxf" target="_blank" rel="noopener">github.com/GyuTae-Kim/opencad-dwgdxf</a> (MIT)</p>`,
       );
@@ -340,15 +341,15 @@ export function startEditor(root: HTMLElement): EditorActions {
   installPwa(app, shell);
   void handleLaunchQuery(shell);
 
-  // 주소에 ?sample 이 있으면 예제를, ?open=주소 가 있으면 그 파일을 연다. ?sample&cmd=명령 은 예제를 연 뒤 그 명령을 시작한다
-  // (AutoCAD 명령어 사전 쪽의 「써 보기」 — 사전의 써 보기 목록에 든 이름만, app/trycmd.ts)
+  // 주소에 ?sample 이 있으면 예제를, ?open=주소 가 있으면 그 파일을 연다(다른 사이트 파일은 받기 전에 확인 창 — Shell.openStartUrl, 규칙은 opencad-site-kit/open-url).
+  // ?sample&cmd=명령 은 예제를 연 뒤 그 명령을 시작한다(AutoCAD 명령어 사전 쪽의 「써 보기」 — 사전의 써 보기 목록에 든 이름만, app/trycmd.ts)
   const params = new URLSearchParams(location.search);
   if (params.has('sample')) {
     const cmd = params.get('cmd');
     void shell.openSample().then(() => cmd !== null && startTryCommand(app, cmd));
   }
   const openUrl = params.get('open');
-  if (openUrl) void shell.openUrl(openUrl);
+  if (openUrl) void shell.openStartUrl(openUrl);
 
   // 개발용 접근
   (window as unknown as { opencad: App }).opencad = app;

@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import type { App } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
 import { CHUNK_TEXT, MEMORY_TEXT } from '../../src/app/openerror';
+import { OPEN_URL_REFUSALS, crossOriginFailure } from '../../src/app/openurl';
 import { handleLaunchQuery } from '../../src/app/pwa-app';
 import { RecentStore } from '../../src/app/recent';
 import { toast } from '../../src/app/ui/dom';
@@ -122,7 +123,8 @@ const closeDialogs = () => {
 };
 /** 브라우저 오류 원문(영어) — 화면·명령행 글에 남으면 어김 */
 const RAW = /Failed to fetch|NetworkError|Load failed|network error|Invalid URL|allocation failed/;
-const HTTPS = '파일을 받지 못했습니다: https 주소만 열 수 있습니다.';
+/** 넘겨진 끝 주소가 다른 사이트 http(평문) — 파일 주소로 열기 규칙(opencad-site-kit/open-url) */
+const INSECURE = `파일을 받지 못했습니다: ${OPEN_URL_REFUSALS.insecure}`;
 const lost = (host: string) => `파일을 받지 못했습니다: ${host}`;
 
 /** 시작 주소: 남이 보낸 ?open= 링크 */
@@ -158,6 +160,14 @@ beforeAll(async () => {
   startEditor(root);
   app = (window as unknown as { opencad: App }).opencad;
   shell = app.ui as unknown as Shell;
+  // 다른 사이트 파일이라 받기 전에 확인 창 — 「열기」를 고른 뒤에 받는다(파일 주소로 열기 — 확인 창 시험은 openurl-share)
+  let confirm: HTMLButtonElement | undefined;
+  await vi.waitFor(() => {
+    confirm = [...document.querySelectorAll<HTMLButtonElement>('.dialog[aria-label="다른 사이트의 파일 열기"] footer button')].find((b) => b.textContent === '열기');
+    expect(confirm).toBeTruthy();
+  });
+  expect(fetchMock.mock.calls.some((c) => String(c[0]) === START_URL), '확인 전에 받지 않는다').toBe(false);
+  confirm!.click();
   await vi.waitFor(() => expect(app.docs.length).toBe(1), { timeout: 5000 });
   await settle();
   start.names = app.docs.map((d) => d.name);
@@ -242,15 +252,25 @@ describe('다) ?open= 받기 실패 — 브라우저 영어 원문 대신 호스
   it('망 끊김·CORS(브라우저 셋 글)·몸 받다 끊김·메모리·잘못된 주소 글 — 까닭 줄과 할 일 줄, 원문 0', async () => {
     const bad: string[] = [];
     const cases: { name: string; url: string; make: () => Promise<unknown>; line: string; hint?: string }[] = [
+      // 파일 주소로 열기: 다른 사이트가 응답 없이 실패하면(CORS 막힘과 연결 끊김을 가를 수 없다) 그 사이트 이름과 내려받아 직접 열라는 한 줄
       ...['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed'].map((m) => ({
         name: `망 ${m}`,
         url: 'https://files.example/plan.dxf',
         make: async () => {
           throw new TypeError(m);
         },
-        line: lost('files.example'),
-        hint: CHUNK_TEXT,
+        line: crossOriginFailure('files.example'),
       })),
+      // 같은 사이트의 망 실패는 413차 그대로 — 호스트와 있는 안내 줄
+      {
+        name: '같은 사이트 망',
+        url: '/plan-413.dxf',
+        make: async () => {
+          throw new TypeError('Failed to fetch');
+        },
+        line: lost(location.host),
+        hint: CHUNK_TEXT,
+      },
       {
         name: '몸 받다 끊김',
         url: 'https://files.example/cut.dxf',
@@ -279,7 +299,7 @@ describe('다) ?open= 받기 실패 — 브라우저 영어 원문 대신 호스
         line: lost(location.host),
         hint: MEMORY_TEXT,
       },
-      { name: '잘못된 주소 글', url: 'http://[::1', make: offline, line: HTTPS },
+      { name: '잘못된 주소 글', url: 'http://[::1', make: offline, line: `파일을 받지 못했습니다: ${OPEN_URL_REFUSALS.invalid}` },
     ];
     for (const c of cases) {
       print.mockClear();
@@ -328,13 +348,13 @@ describe('다) ?open= 받기 실패 — 브라우저 영어 원문 대신 호스
     expect(bad, bad.join('\n')).toEqual([]);
   });
 
-  it('리다이렉트로 http(평문) 다른 출처에 닿으면 받기 전 주소와 같은 정책으로 거른다, 대조: https로 넘기면 연다', async () => {
+  it('리다이렉트로 http(평문) 다른 출처에 닿으면 받기 전 주소와 같은 정책으로 거른다, 대조: 다른 사이트에서 https로 넘기면 연다', async () => {
     const bad: string[] = [];
     const moved = (url: string) => async () => ({ ok: true, status: 200, redirected: true, url, arrayBuffer: async () => sample.slice(0) });
     respond = moved('http://plain.example/x.dxf');
     let n = app.docs.length;
     await open('/redirect-413.dxf');
-    if (JSON.stringify(errs()) !== JSON.stringify([HTTPS])) bad.push(`같은 출처 → http 다른 출처: 오류 줄 ${JSON.stringify(errs())}`);
+    if (JSON.stringify(errs()) !== JSON.stringify([INSECURE])) bad.push(`같은 출처 → http 다른 출처: 오류 줄 ${JSON.stringify(errs())}`);
     if (app.docs.length !== n) bad.push('같은 출처 → http 다른 출처: 받은 도면을 엶');
     print.mockClear();
     respond = moved('https://cdn.example/shared/x.dxf');

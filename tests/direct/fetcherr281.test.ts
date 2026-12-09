@@ -11,6 +11,7 @@ import { registerCommands } from '../../src/app/commands';
 import { MobileView } from '../../src/app/ui/mobileview';
 import { Shell } from '../../src/app/ui/shell';
 import { toast } from '../../src/app/ui/dom';
+import { OPEN_URL_REFUSALS } from '../../src/app/openurl';
 import { makeApp, settle } from '../polish/real-app';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 
@@ -95,7 +96,8 @@ describe('받기 실패도 명령행 기록에(281차)', () => {
     vi.stubGlobal('fetch', fetch);
     await h.sh.openUrl('http://example.com/plan.dxf');
     await settle();
-    const text = '파일을 받지 못했습니다: https 주소만 열 수 있습니다.';
+    // 다른 사이트의 http 주소 — 파일 주소로 열기 규칙(opencad-site-kit/open-url insecure)
+    const text = `파일을 받지 못했습니다: ${OPEN_URL_REFUSALS.insecure}`;
     expect(h.errs()).toEqual([text]);
     expect(calls()).toEqual([[text, 'error', 7000]]);
     expect(fetch).not.toHaveBeenCalled();

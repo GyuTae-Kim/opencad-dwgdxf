@@ -35,7 +35,7 @@ import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
 import { spaceTolerance } from '../render/build';
-import { ask, closeMenu, closeOnBack, formatBytes, keyboardControl, setTabHidden, showMenu, toast } from './ui/dom';
+import { ask, closeMenu, closeOnBack, formatBytes, keyboardControl, setTabHidden, showMenu, toast, type ToastAction } from './ui/dom';
 import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
@@ -1525,9 +1525,10 @@ export class App {
    * 도면 파일을 받지 못했을 때(예제 도면·주소 ?open= — Shell.openSample·openUrl): 오류 알림과 같은 글을 명령행 기록에도 남긴다(281차 — 전에는 알림뿐이라
    * 280차 수 한도에 밀리거나 시간이 지나 사라지면 무슨 일이었는지 남지 않았다). 열기 실패처럼 그 줄은 보기 모드의 명령 밖 오류 알림(270차)으로 또 띄우지 않는다.
    * 할 일 안내가 없는 글이라 시작 화면 안내 상자(showOpenError)는 쓰지 않는다. hint(413차 — 망·메모리 실패의 있는 안내 글)가 있으면 열기 실패처럼
-   * 다음 줄에 남기고 알림은 두 줄로(줄마다 사전 글이라 다른 언어에서도 옮겨진다)
+   * 다음 줄에 남기고 알림은 두 줄로(줄마다 사전 글이라 다른 언어에서도 옮겨진다). action이 있으면 알림에 그 단추(다른 사이트 파일을 받지 못함 — 「원래 주소 열기」,
+   * 단추 든 알림이라 누르거나 닫을 때까지 남는다)
    */
-  reportFetchError(text: string, ms?: number, hint?: string): void {
+  reportFetchError(text: string, ms?: number, hint?: string, action?: ToastAction): void {
     this.errorNoticed = true;
     try {
       this.cmd.print(text, 'err');
@@ -1535,7 +1536,8 @@ export class App {
       this.errorNoticed = false;
     }
     if (hint) this.cmd.print(hint);
-    toast(hint ? `${text}\n${hint}` : text, 'error', ms);
+    // 단추는 있을 때만 넘긴다(단추 없는 알림의 부름 인자는 전과 같은 셋)
+    toast(hint ? `${text}\n${hint}` : text, 'error', ms, ...((action ? [action] : []) as [ToastAction?]));
   }
 
   /** 워커가 읽었거나 받아 둔 문서를 탭으로 연다 */

@@ -20,6 +20,7 @@ import { h, showMenu, showText, toast } from './dom';
 import { icon } from './icons';
 import { ribbonOverlay } from './layout';
 import { copyViewLink } from '../viewlink-app';
+import { openLinkItems } from '../openurl';
 
 export type MobileMode = 'view' | 'edit';
 
@@ -328,6 +329,8 @@ export class MobileView {
         { label: '점 좌표 (ID)', icon: 'id', run: () => this.startMeasure('ID') },
         { label: '문자 찾기', icon: 'find', run: () => host.openPalette('find') },
         { label: '참조 파일 고르기(외부 참조·SHX 글꼴)', icon: 'folder', run: () => void this.pickRefFiles() },
+        // 주소로 연 도면만: 이 파일을 여는 공유 링크(이 앱 + ?open=<받은 주소>) — 보기 링크(화면 범위만, 파일은 담지 않음) 바로 앞
+        ...openLinkItems(app.active),
         { label: '보기 링크 복사', icon: 'link', run: () => void copyViewLink(app) },
         // 두 손가락 벌리기·오므리기·한 손가락 끌기의 한 번 누름 길(426차 — WCAG 2.5.1): 리본·명령행이 숨은 보기 모드에는 「전체 보기」뿐이었다.
         // 리본 뷰 탭과 같은 명령(투명 — 재는 중에도 재기를 끝내지 않는다), 초점이동은 기준점·둘째 점을 한 번씩 누른다(측정 띠가 묻는다).

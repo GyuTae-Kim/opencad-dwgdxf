@@ -131,7 +131,9 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(3);
   });
 
-  it('알림을 띄우는 자리 43(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 44(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+    // 파일 주소로 열기 하나(올림·초점 멈춤 — 안내, 보기 링크 복사와 같은 갈래): 「링크 복사」의 「이 파일을 여는 링크를 복사했습니다.」(openurl.ts copyOpenLink — 링크는 클립보드에 남음).
+    // 다른 사이트 받기 실패는 app.ts reportFetchError의 같은 자리(단추 「원래 주소 열기」가 든 알림 — 누르거나 닫을 때까지)
     // 470차 하나(올림·초점 멈춤 — 경고, 다른 자리 없는 글): 파일 꼴 끌기인데 목록이 빈 놓기의 「파일을 읽지 못했습니다.」(ui/shell.ts drop — tests/app/latepick470)
     // 412차 하나(단추 든 알림 — 시간으로 닫지 않음): 언어 사전 조각을 받지 못함(pwa-app offerReload — 새 판 배포 뒤 옛 탭, 「새로 고침」 단추·같은 실패는 하나만)
     // 408차 하나(ms 0 — 시간으로 닫지 않음): 그래픽 문맥을 잃은 동안 「그래픽을 다시 준비하는 중…」(view.ts 잃음 듣개 — 되찾으면 뗌, tests/ui/contextlost408)
@@ -151,6 +153,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/dimstyle.ts': 2,
       'src/app/hyperlink.ts': 1,
       'src/app/lisp-host.ts': 1,
+      'src/app/openurl.ts': 1,
       'src/app/pwa-app.ts': 4,
       'src/app/refedit.ts': 1,
       'src/app/refs.ts': 1,

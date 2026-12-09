@@ -89,8 +89,8 @@ describe('460차 (B) 나) 시험 글에 실제로 바깥을 부르는 꼴 0', ()
 // 다) 앱 망 길을 부르는 시험은 fetch를 가짜로
 // ---------------------------------------------------------------------------
 
-/** 앱이 망을 부르는 길을 실제로 부르는 꼴(주소로 열기·예제 받기·시작 주소 ?open=) */
-const APP_FETCH = [/\.openUrl\(/, /openSample\(\)/, /\.openSample\(/, /fetchSample\(/, /(?:replaceState|pushState|url:)[^\n]*\?open=/];
+/** 앱이 망을 부르는 길을 실제로 부르는 꼴(주소로 열기·시작 주소 확인 뒤 받기 openStartUrl·시작 화면 「주소로 열기」 askUrl·예제 받기·시작 주소 ?open=) */
+const APP_FETCH = [/\.openUrl\(/, /\.openStartUrl\(/, /\.askUrl\(/, /openSample\(\)/, /\.openSample\(/, /fetchSample\(/, /(?:replaceState|pushState|url:)[^\n]*\?open=/];
 /** fetch를 가짜로 바꾸는 꼴(patch(globalThis, 'fetch', …)·vi.stubGlobal('fetch', …)·defineProperty·spyOn) */
 const FETCH_FAKE = /(?:patch|stubGlobal|defineProperty|spyOn)\([^)\n]*['"]fetch['"]/;
 
@@ -126,7 +126,7 @@ describe('460차 (B) 라) jsdom이 바깥 자원을 받지 않는다', () => {
 /** src의 fetch( 자리 — 파일 → 수와 길(시험은 그 길을 부르면 fetch를 가짜로 — 다)) */
 const SRC_FETCH: Readonly<Record<string, [number, string]>> = {
   'src/app/filecmds.ts': [1, '최근 문서 다시 열기의 예제 도면(같은 출처 samples/)'],
-  'src/app/ui/shell.ts': [2, '예제 받기(같은 출처)·주소로 열기 ?open=(https·같은 출처 — 시험은 모두 가짜)'],
+  'src/app/ui/shell.ts': [2, '예제 받기(같은 출처)·주소로 열기 ?open=·시작 화면 「주소로 열기」(같은 사이트·다른 사이트 https — opencad-site-kit/open-url, 시험은 모두 가짜)'],
   'src/text/fonts.ts': [1, '윤곽 글꼴 조각(같은 출처 fonts/ — 앱 시험은 글꼴 가짜 FakeFonts·엔진 가짜)'],
 };
 
