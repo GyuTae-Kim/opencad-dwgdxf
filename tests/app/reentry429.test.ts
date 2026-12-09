@@ -439,12 +439,28 @@ describe('뒤 도구 설치 한도·다시 하기(429차)', () => {
       const body = bodyOf(installLine(jobLines('mobile-validation.yml', 'validate-mobile')));
       expect(body, '설치 줄(시험 전제)').not.toBe('');
       expect(body, '설치 줄이 timeout을 거쳐 npm을 부른다(시험 전제)').toContain(`timeout -k 5 ${LIMIT} npm install`);
+      // 셸 상한(569차 — tests/provenmerge465·workflow-node24-400과 같은 꼴): 멈춘 셸만 잡는 몫. 가짜 timeout이라 셸 안 쉼이 없어 따로 돌리면 짧은데,
+      // 같은 꼴 셸 시험이 568차 끝 묶음(가져오기 합 598 s)에서 20 s 상한에 끊겨 「끝 값 null」로만 실패했다 — 상한을 넉넉히 하고, 끊기거나 못 띄우면 그 까닭으로
+      // 곧 실패한다. `it` 상한(vite.config.ts testTimeout 120 s)보다 작게: 동기 몸이라 vitest 시계는 몸이 끝난 뒤에야 세므로 이 상한이 먼저 끊고 까닭을 남긴다.
+      const SHELL_LIMIT_MS = 60_000;
+      const stepShell = (args: string[], options: { cwd?: string; env: NodeJS.ProcessEnv }) => {
+        const r = spawnSync('sh', args, { ...options, encoding: 'utf8', timeout: SHELL_LIMIT_MS });
+        if (r.error || r.signal) {
+          const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+          const why =
+            code === 'ETIMEDOUT'
+              ? `시간 초과 — ${SHELL_LIMIT_MS} ms 상한 안에 끝나지 않아 끊음(신호 ${r.signal ?? '없음'})`
+              : r.error
+                ? `셸을 띄우지 못함(${code ?? r.error.message})`
+                : `신호 ${r.signal}로 끝남`;
+          throw new Error(`설치 셸 ${why} — 그때까지 출력 「${`${r.stdout ?? ''}${r.stderr ?? ''}`.slice(0, 300)}」`);
+        }
+        return r;
+      };
       const run = (label: string, rcs: string) => {
         const work = join(tmp, label);
         mkdirSync(join(work, 'bg'), { recursive: true });
-        const r = spawnSync('sh', ['-c', body], {
-          encoding: 'utf8',
-          timeout: 20_000,
+        const r = stepShell(['-c', body], {
           env: { PATH: `${bin}:${process.env.PATH ?? ''}`, RUNNER_TEMP: work, FAKE_ARGS: join(work, 'args'), FAKE_N: join(work, 'n'), FAKE_RCS: rcs },
         });
         const read = (p: string) => {
