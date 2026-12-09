@@ -96,6 +96,7 @@ const REF_TABLE = [
   'src/app/aliasedit.ts list 1', // mgr-cmds-<임의>
   'src/app/commandline.ts aria-describedby 1', // cmd-prompt-N
   'src/app/designcenter.ts aria-activedescendant 1', // dc-opt-N(573차 — 내용 목록 활성 항목, 이름마다 번호; 없으면 removeAttribute)
+  'src/app/dimstyle.ts aria-activedescendant 1', // dsm-opt-N(576차 — 치수 스타일 관리자 스타일 목록 활성 항목 = 고른 줄, 열쇠마다 번호; 숨으면 removeAttribute)
   'src/app/dimstyle.ts aria-describedby 1', // ds-error-<변수>(틀린 칸일 때만)
   'src/app/express-draw.ts aria-labelledby 1', // cdo-note
   'src/app/filecmds-layout.ts aria-labelledby 1', // wz-<묶음>-t
@@ -106,6 +107,7 @@ const REF_TABLE = [
   'src/app/polar-addlist.ts aria-activedescendant 1', // polar-add-N-i
   'src/app/refedit-ui.ts aria-controls 2', // re-page-N-k
   'src/app/refedit-ui.ts aria-labelledby 2', // re-tab-N-k
+  'src/app/textedit/styledlg.ts aria-activedescendant 1', // tsd-opt-N(576차 — 문자 스타일 상자 스타일 목록 활성 항목 = 고른 줄, 이름마다 번호; 숨으면 removeAttribute)
   'src/app/ui/colorpick.ts aria-labelledby 1', // cp-picked
   'src/app/ui/dom.ts aria-describedby 3', // toast-text-N 둘·form-error-N
   'src/app/ui/dom.ts aria-labelledby 1', // 메뉴 — 연 단추 id 또는 menu-name-N
