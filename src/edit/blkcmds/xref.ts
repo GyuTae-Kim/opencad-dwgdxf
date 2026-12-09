@@ -13,7 +13,8 @@ import type { BlockDef, BlockRecord, CadDocument, DimStyle, Entity, EntityBase, 
 import { createDocument, entityDefaults, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { cloneEntity, isLayoutBlock } from '../session';
-import { bindMapper, createImporter, isFixedName, type NameKind } from '../refedit/names';
+import { DefinitionCopier } from '../layertools/clone';
+import { bindMapper, isFixedName, type NameKind } from '../refedit/names';
 import { blockNamedElsewhere, insertsOf } from '../util/blockutil';
 import { ft } from '../../app/filetext';
 
@@ -238,11 +239,11 @@ export function xbindOps(host: CadDocument, xname: string, items: readonly { kin
         blocks: new Map([...own.blocks, ...xdoc.blocks]),
       }
     : own;
-  const imp = createImporter(src, host, bindMapper(host, xname), newHandle, {
-    layerFrom: (s) => {
-      const h = host.layers.get(tableKey(`${xname}|${s}`));
-      return h ? { ...h, name: s } : undefined;
-    },
+  // 붙여넣기·디자인센터·-XREF 결합과 같은 정의 복사기로 옮기고 표 기록 이름만 결합 규칙(`XREF$n$이름`)과 이 도면의 `XREF|도면층` 상태로
+  // (616차 `naming` 칸). 617차 — 전에는 참조 편집의 가져오기를 써서 결합한 블록 안 다중 지시선·여러 줄 등을 말없이 뺐다
+  const cp = new DefinitionCopier(src, host, newHandle, {
+    rename: bindMapper(host, xname),
+    layerFrom: (s) => host.layers.get(tableKey(`${xname}|${s}`)),
   });
   const res: XbindResult = { ops: [], bound: [], failed: [] };
   const want: { kind: SymKind; name: string }[] = [];
@@ -257,11 +258,11 @@ export function xbindOps(host: CadDocument, xname: string, items: readonly { kin
   }
   const done: { kind: SymKind; name: string; to: string }[] = [];
   for (const w of want) {
-    const to = imp.name(w.kind, w.name);
+    const to = w.kind === 'block' ? cp.block(w.name) : w.kind === 'layer' ? cp.layer(w.name) : w.kind === 'linetype' ? (cp.linetype(w.name) ?? null) : w.kind === 'textStyle' ? cp.textStyle(w.name) : cp.dimStyle(w.name);
     if (!to) res.failed.push({ kind: w.kind, name: `${xname}|${w.name}` });
     else done.push({ ...w, to });
   }
-  res.ops.push(...imp.ops);
+  res.ops.push(...cp.finish());
   // 결합한 `참조|이름` 레코드를 지우고, 이 도면의 객체가 그 이름을 쓰면 새 이름으로 바꾼다
   const removed = new Map<string, string>();
   const keepLt = new Set<string>();
