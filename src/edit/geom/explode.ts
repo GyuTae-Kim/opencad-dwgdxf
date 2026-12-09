@@ -29,7 +29,7 @@ import type {
   Vec3,
 } from '../../core/model';
 import { pushAll } from '../../core/arrays';
-import { normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
+import { BYBLOCK, normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
 import { minsertGrid } from '../../core/limits';
 import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
@@ -566,7 +566,11 @@ function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
 /**
  * MTEXT → 줄마다 TEXT. 588차: 줄 나눔(빈칸·한글·한자 뒤)·줄 자리(문단 정렬·들여쓰기·줄 간격·단)·글(`\~` 빈칸)·높이(drawnTextHeight)는
  * 그리기(render/build.ts `mtext` — `layoutMText`)와 같은 배치 엔진의 줄(`textLines`)로 받는다. 전에는 서식을 지운 글(plainText)을 빈칸에서만
- * 나누고 부착점 열로 자리를 따로 지어 한글 긴 줄·문단 정렬·`\~`·높이 0이 그림과 달랐다. 줄 안 서식 조각(\H·\f·\C)은 전처럼 줄마다 TEXT 하나(기본 높이)
+ * 나누고 부착점 열로 자리를 따로 지어 한글 긴 줄·문단 정렬·`\~`·높이 0이 그림과 달랐다.
+ * 589차: 줄 안 서식 조각(배치 엔진 줄의 `runs` — \H 높이·\W 폭 비율·\Q 기울기·\C·\c 색·\A 세로 정렬)마다 TEXT를 그 서식으로 — 그리기
+ * (layout.ts `glyphItem`·`emitItem`)와 같은 높이 h × 배율·폭 비율 스타일 × \W·기울기 스타일 + \Q·글리프 색(BYBLOCK이면 그리기처럼 MTEXT 색).
+ * 조각이 하나인 줄은 588차처럼 줄 하나(문단 정렬 맞춤점), 여럿이면 조각마다 왼쪽 맞춤 TEXT를 조각 첫 자리에. 전에는 줄마다 TEXT 하나(스타일
+ * 서식·MTEXT 색)라 조각의 높이·폭·기울기·색·세로 자리가 그림과 달랐다. 글꼴(\f·\F)·굵게·기울임·자간(\T)은 TEXT 칸으로 못 나타내 문자 스타일 그대로
  */
 export function mtextToTexts(e: MTextEntity, doc: CadDocument): TextEntity[] {
   const style = doc.textStyles.get(tableKey(e.style));
@@ -589,37 +593,44 @@ export function mtextToTexts(e: MTextEntity, doc: CadDocument): TextEntity[] {
   const v = cross3(n, u);
   const out: TextEntity[] = [];
   const natural = !e.extrusion || isPlanarExt(e.extrusion) && e.extrusion.z > 0;
+  const ud = natural ? u : wcsToOcs(u, e.extrusion);
+  const rot = normAngle(Math.atan2(ud.y, ud.x));
   for (const ln of lay.textLines ?? []) {
     if (!ln.text.trim()) continue;
-    // 문단 정렬 2 가운데·3 오른쪽은 맞춤점(줄 가운데·끝)에, 그 밖(왼쪽·양쪽)은 줄 첫 자리에
-    const ha = ln.align === 2 ? 1 : ln.align === 3 ? 2 : 0;
-    const x = ln.x + (ha === 1 ? ln.width / 2 : ha === 2 ? ln.width : 0);
-    const y = ln.base;
-    const w: Vec3 = { x: e.insert.x + u.x * x + v.x * y, y: e.insert.y + u.y * x + v.y * y, z: e.insert.z + u.z * x + v.z * y };
-    const p = natural ? w : wcsToOcs(w, e.extrusion);
-    const ud = natural ? u : wcsToOcs(u, e.extrusion);
-    const rot = normAngle(Math.atan2(ud.y, ud.x));
-    const t: TextEntity = {
-      type: 'TEXT',
-      ...inherit(e),
-      insert: { ...p },
-      height: h,
-      text: ln.text,
-      rotation: rot,
-      widthFactor: wf,
-      oblique: style?.oblique ?? 0,
-      style: e.style,
-      generation: 0,
-      halign: ha,
-      valign: 0,
-      extrusion: natural ? undefined : { ...n },
-    };
-    if (ha !== 0) {
-      t.alignPoint = { ...p };
-      const k = ha === 1 ? ln.width / 2 : ln.width;
-      t.insert = { x: p.x - Math.cos(rot) * k, y: p.y - Math.sin(rot) * k, z: p.z };
+    // 조각이 하나면 588차처럼 줄 하나(문단 정렬 2 가운데·3 오른쪽은 맞춤점 — 줄 가운데·끝, 그 밖은 줄 첫 자리), 여럿이면 조각마다 왼쪽
+    const parts = ln.runs.length > 1 ? ln.runs.map((r) => ({ ...r, align: 1 })) : [{ ...ln, style: ln.runs[0]?.style }];
+    for (const pt of parts) {
+      if (!pt.text.trim()) continue;
+      const st = pt.style;
+      const ha = pt.align === 2 ? 1 : pt.align === 3 ? 2 : 0;
+      const x = pt.x + (ha === 1 ? pt.width / 2 : ha === 2 ? pt.width : 0);
+      const y = pt.base;
+      const w: Vec3 = { x: e.insert.x + u.x * x + v.x * y, y: e.insert.y + u.y * x + v.y * y, z: e.insert.z + u.z * x + v.z * y };
+      const p = natural ? w : wcsToOcs(w, e.extrusion);
+      const t: TextEntity = {
+        type: 'TEXT',
+        ...inherit(e),
+        insert: { ...p },
+        height: h * (st?.height ?? 1),
+        text: pt.text,
+        rotation: rot,
+        widthFactor: wf * (st?.widthFactor ?? 1),
+        oblique: (style?.oblique ?? 0) + (st?.oblique ?? 0),
+        style: e.style,
+        generation: 0,
+        halign: ha,
+        valign: 0,
+        extrusion: natural ? undefined : { ...n },
+      };
+      // 조각 색(\C·\c): BYBLOCK은 그리기(build.ts `colorSpec` — 그 객체 색)처럼 MTEXT 색 그대로
+      if (st?.color && st.color.aci !== BYBLOCK) t.color = { ...st.color };
+      if (ha !== 0) {
+        t.alignPoint = { ...p };
+        const k = ha === 1 ? pt.width / 2 : pt.width;
+        t.insert = { x: p.x - Math.cos(rot) * k, y: p.y - Math.sin(rot) * k, z: p.z };
+      }
+      out.push(t);
     }
-    out.push(t);
   }
   return out;
 }
