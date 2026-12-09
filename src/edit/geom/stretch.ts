@@ -7,7 +7,8 @@
  *   (정확한 모양은 치수 생성기로 다시 만든다)
  * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
  *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차).
- *   폴리선 경계의 볼록 조각은 폴리선처럼 볼록도 그대로 — 단 두 끝이 경로 출처 원호 객체의 두 끝이면 그 원호처럼 현의 높이 그대로(598차)
+ *   폴리선 경계의 볼록 조각은 폴리선처럼 볼록도 그대로 — 단 두 끝이 경로 출처 원호 객체의 두 끝이면 그 원호처럼 현의 높이 그대로(598차),
+ *   경로 전체가 출처 원 객체 한 바퀴(점 찍기 — 반원 볼록 조각 둘)면 그 원처럼 중심이 안에 있을 때만 통째 이동(599차)
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -620,6 +621,35 @@ function sourceArcEnds(sources: readonly string[] | undefined, doc: CadDocument)
   return out;
 }
 
+/**
+ * 경로가 출처 원(CIRCLE) 객체 한 바퀴면 그 원 중심(평면도), 아니면 null(599차). 점 찍어 지은 해치는 원 한 바퀴를 반원 볼록
+ * 조각 둘의 폴리선 경로로 짓는다(edit/hatch/boundary.ts loopToPath) — 꼭짓점이 둘레 위라 중심으로만 옮기는 원 객체와 규칙이 갈렸다.
+ * 닫힌 경로의 모든 조각이 볼록 조각이고 꼭짓점·조각 가운데 점이 모두 그 원 위일 때만(원과 현·두 원 렌즈 꼴은 가운데 점으로 뺀다)
+ */
+function sourceCircleCenter(
+  sources: readonly string[] | undefined,
+  doc: CadDocument,
+  pr: Affine,
+  closed: boolean,
+  vs: readonly { x: number; y: number; bulge: number }[],
+): Vec2 | null {
+  if (!closed || vs.length < 2 || vs.some((v) => !(Math.abs(v.bulge) > 1e-12))) return null;
+  // 조각 가운데 점 = 현 가운데 + 볼록도/2 × (현을 오른쪽으로 돌린 것) — 평면도 변환은 아핀이라 OCS에서 구해 옮긴다
+  const pts: Vec2[] = [];
+  vs.forEach((a, i) => {
+    const b = vs[(i + 1) % vs.length]!;
+    pts.push(affApply(pr, a), affApply(pr, { x: (a.x + b.x) / 2 + (a.bulge / 2) * (b.y - a.y), y: (a.y + b.y) / 2 - (a.bulge / 2) * (b.x - a.x) }));
+  });
+  for (const h of sources ?? []) {
+    const s = doc.entityIndex.get(h);
+    if (s?.type !== 'CIRCLE') continue;
+    const c = keyPoints(s)[0];
+    const tol = 1e-6 * Math.max(1, s.radius);
+    if (c && pts.every((q) => Math.abs(dist(q, c) - s.radius) <= tol)) return c;
+  }
+  return null;
+}
+
 function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2, doc: CadDocument): HatchEntity {
   const pr = planProj(e.extrusion, e.elevation);
   const inv = affInv(pr)!;
@@ -631,12 +661,17 @@ function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2, doc
   for (const p of r.paths) {
     if (p.polyline) {
       const vs = bulgeVertices(p.polyline.verts);
-      const out = vs.map((v) => ({ ...v, ...mvp(v) }));
+      // 원 객체 한 바퀴에서 온 경로는 그 원처럼(CIRCLE 갈래): 중심이 영역 안일 때만 통째 옮기고 아니면 그대로, 볼록도 그대로
+      // (599차 — 전에는 창 안 꼭짓점만 옮겨, 둘레 꼭짓점만 담은 창에서 원은 그대로인데 해치 반원 하나가 끌려 원 밖으로 나왔다)
+      const cc = sourceCircleCenter(p.sources, doc, pr, p.polyline.closed, vs);
+      const ccIn = cc !== null && inside(cc);
+      const move = cc ? (q: Vec2): Vec2 => (ccIn ? affApply(inv, add(affApply(pr, q), d)) : { ...q }) : mvp;
+      const out = vs.map((v) => ({ ...v, ...move(v) }));
       // 원호 객체에서 온 볼록 조각은 그 원호처럼(ARC 갈래): 한 끝만 영역 안이면 현의 높이 h = b·c/2를 지킨다 — b' = b·c/c'
       // (598차 — 전에는 폴리선처럼 볼록도 그대로라, 모깎기 모서리 경계를 한쪽만 늘이면 해치 모서리 호가 경계 원호와 갈렸다)
       const arcs = sourceArcEnds(p.sources, doc);
       const n = vs.length;
-      if (arcs.length)
+      if (arcs.length && !cc)
         for (let i = 0; i < (p.polyline.closed ? n : n - 1); i++) {
           const j = (i + 1) % n;
           if (!(Math.abs(vs[i]!.bulge) > 1e-12)) continue;
