@@ -131,7 +131,7 @@ const SRC_FETCH: Readonly<Record<string, [number, string]>> = {
 };
 
 describe('460차 (B) 마) 앱이 망을 부르는 자리가 표와 같다', () => {
-  it('src fetch( 자리 넷(표)·방문 통계 시작(initAnalytics)은 입구 셋(src/main.ts·src/convert/main.ts·src/convert/pdf-main.ts)뿐이고 시험은 입구를 가져오지 않는다', () => {
+  it('src fetch( 자리 넷(표)·방문 통계 시작(initAnalytics)은 입구 넷(src/main.ts·src/convert/main.ts·src/convert/pdf-main.ts·src/commands/main.ts)뿐이고 시험은 입구를 가져오지 않는다', () => {
     const fails: string[] = [];
     const got: Record<string, number> = {};
     const init: string[] = [];
@@ -146,9 +146,11 @@ describe('460차 (B) 마) 앱이 망을 부르는 자리가 표와 같다', () =
     const want = Object.fromEntries(Object.entries(SRC_FETCH).map(([k, [n]]) => [k, n]));
     if (sorted(got) !== sorted(want))
       fails.push(`src fetch( 자리 ${JSON.stringify(got)} ↔ 표 ${JSON.stringify(want)} — 새 자리는 그 길을 부르는 시험이 fetch를 가짜로 바꾸는지 보고 표에 더한다`);
-    // 입구 셋: 앱(src/main.ts)·DWG 버전 변환 쪽(src/convert/main.ts)·DWG PDF 변환 쪽(src/convert/pdf-main.ts)
-    if (init.join() !== 'src/convert/main.ts,src/convert/pdf-main.ts,src/main.ts') fails.push(`initAnalytics 부르는 곳 ${init.join(', ')}(바람 src/convert/main.ts, src/convert/pdf-main.ts, src/main.ts — 시험은 입구를 가져오지 않음)`);
-    for (const [f, t] of TESTS) if (/(?:from\s+|import\()\s*['"](?:\.\.\/)+src\/(?:convert\/(?:pdf-)?)?main['"]/.test(t)) fails.push(`${f}: 입구(src/main·src/convert/main·src/convert/pdf-main)를 가져옴(방문 통계 시작 — 바깥 스크립트)`);
+    // 입구 넷: 앱(src/main.ts)·DWG 버전 변환 쪽(src/convert/main.ts)·DWG PDF 변환 쪽(src/convert/pdf-main.ts)·AutoCAD 명령어 사전 쪽(src/commands/main.ts — 망을 부르지 않는다)
+    if (init.join() !== 'src/commands/main.ts,src/convert/main.ts,src/convert/pdf-main.ts,src/main.ts')
+      fails.push(`initAnalytics 부르는 곳 ${init.join(', ')}(바람 src/commands/main.ts, src/convert/main.ts, src/convert/pdf-main.ts, src/main.ts — 시험은 입구를 가져오지 않음)`);
+    for (const [f, t] of TESTS)
+      if (/(?:from\s+|import\()\s*['"](?:\.\.\/)+src\/(?:(?:convert\/(?:pdf-)?)|commands\/)?main['"]/.test(t)) fails.push(`${f}: 입구(src/main·src/convert/main·src/convert/pdf-main·src/commands/main)를 가져옴(방문 통계 시작 — 바깥 스크립트)`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
   });
 });

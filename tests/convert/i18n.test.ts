@@ -123,9 +123,9 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
       // 쪽 HTML의 상대 링크 「../」(머리줄 앱 이름·「도면 편집기 열기」 — 앱 뿌리)는 앱의 그 언어 주소로 — 사이트 뿌리(포트폴리오)로 나가지 않는다(site-kit #33)
       const appLinks = [...doc.querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h === `https://gyutae-kim.github.io/opencad-dwgdxf/${l}/`);
       expect(appLinks.length, l).toBe((HTML.match(/href="\.\.\/"/g) ?? []).length);
-      // 다른 도구 쪽으로 가는 끝 줄 링크(절대 주소)도 그 언어 쪽으로
-      const other = PAGES.find((p) => p.path !== path)!.path;
-      expect(doc.querySelector(`footer a[href*="/${other}"]`)?.getAttribute('href'), l).toBe(`https://gyutae-kim.github.io/opencad-dwgdxf/${other}${l}/`);
+      // 다른 도구 쪽(다른 변환 쪽·AutoCAD 명령어 사전)으로 가는 끝 줄 링크(절대 주소)도 그 언어 쪽으로
+      for (const other of site.pages.map((p) => p.path).filter((p) => p !== path))
+        expect(doc.querySelector(`footer a[href*="/${other}"]`)?.getAttribute('href'), `${l} ${other}`).toBe(`https://gyutae-kim.github.io/opencad-dwgdxf/${other}${l}/`);
       const body = doc.body;
       body.querySelectorAll('script, noscript, [data-static-languages]').forEach((el: Element) => el.remove());
       const left = [body.textContent ?? '', ...[...body.querySelectorAll('[aria-label]')].map((el: Element) => el.getAttribute('aria-label') ?? '')].join('\n').split('\n').filter((line) => HANGUL.test(line));
@@ -141,11 +141,12 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
 describe('공용 설정(opencad-site-kit 프리셋)과 도구 쪽 목록', () => {
   it('도구 쪽마다 방문 통계 쪽(주소·제목 「OpenCAD | 쪽 이름」 — 앱 dwgdxf로 세고 page_location은 그 쪽 언어 주소)과 앱 번역층의 주소 규칙 뿌리가 있다', () => {
     const roots = site.pages.map((p) => new URL(p.url).pathname);
-    expect(roots).toEqual(['/opencad-dwgdxf/dwg-version-converter/', '/opencad-dwgdxf/dwg-pdf-converter/']);
+    expect(roots).toEqual(['/opencad-dwgdxf/dwg-version-converter/', '/opencad-dwgdxf/dwg-pdf-converter/', '/opencad-dwgdxf/autocad-commands/']);
     expect(OPENCAD_ANALYTICS.apps.dwgdxf!.pages).toEqual(site.pages.map((p) => ({ path: new URL(p.url).pathname, title: `OpenCAD | ${p.name}` })));
     for (const r of roots) expect(OPENCAD_SITE.routes.apps, r).toContain(r);
-    // 쪽 이름 「DWG PDF 변환」 — 이동 경로 끝·방문 통계 제목이 같은 이름
+    // 쪽 이름 「DWG PDF 변환」·「AutoCAD 명령어 사전」 — 이동 경로 끝·방문 통계 제목이 같은 이름
     expect(site.pages.find((p) => p.path === 'dwg-pdf-converter/')!.name).toBe('DWG PDF 변환');
+    expect(site.pages.find((p) => p.path === 'autocad-commands/')!.name).toBe('AutoCAD 명령어 사전');
   });
 });
 
@@ -158,14 +159,14 @@ describe('도구 쪽 화면 코드·시작 화면 도구 줄 번역', () => {
     expect(left).toEqual([]);
   });
 
-  it('앱 뿌리 시작 화면(index.html 안내 #viewer-guide)의 「도구」 줄: 두 도구 쪽 링크가 언어 쪽마다 그 언어 도구 주소로, 이름은 네 언어로', () => {
+  it('앱 뿌리 시작 화면(index.html 안내 #viewer-guide)의 「도구」 줄: 도구 쪽 셋(두 변환·AutoCAD 명령어 사전) 링크가 언어 쪽마다 그 언어 도구 주소로, 이름은 네 언어로', () => {
     const html = read('index.html');
     const built = html.replace('<!-- site-metadata -->', `<!-- localized-metadata:start -->${site.renderMetadata('ko')}<!-- localized-metadata:end -->`);
     for (const l of ['ko', ...LANGS]) {
       const doc = new JSDOM(localizeHtml(built, l, site)).window.document;
       const nav = doc.querySelector('#viewer-guide nav[aria-label]:last-of-type')!;
       const links = [...nav.querySelectorAll('a')].map((a: Element) => [a.textContent, a.getAttribute('href')]);
-      expect(links.map(([, href]) => href), l).toEqual(PAGES.map((p) => `https://gyutae-kim.github.io/opencad-dwgdxf/${p.path}${l === 'ko' ? '' : `${l}/`}`));
+      expect(links.map(([, href]) => href), l).toEqual(site.pages.map((p) => `https://gyutae-kim.github.io/opencad-dwgdxf/${p.path}${l === 'ko' ? '' : `${l}/`}`));
       if (l !== 'ko') {
         expect(links.map(([t]) => t).join(' ') + nav.textContent + nav.getAttribute('aria-label'), l).not.toMatch(HANGUL);
       }

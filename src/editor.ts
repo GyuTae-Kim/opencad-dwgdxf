@@ -77,6 +77,7 @@ import { openErrorInfo } from './app/openerror';
 import { takeInterruptedOpens } from './app/openmarker';
 import { installViewLinks } from './app/viewlink-app';
 import { installFileGuard } from './app/fileguard';
+import { startTryCommand } from './app/trycmd';
 import { baseName, download, exportRaster, exportSvg } from './app/export';
 
 export function startEditor(root: HTMLElement): EditorActions {
@@ -339,9 +340,13 @@ export function startEditor(root: HTMLElement): EditorActions {
   installPwa(app, shell);
   void handleLaunchQuery(shell);
 
-  // 주소에 ?sample 이 있으면 예제를, ?open=주소 가 있으면 그 파일을 연다
+  // 주소에 ?sample 이 있으면 예제를, ?open=주소 가 있으면 그 파일을 연다. ?sample&cmd=명령 은 예제를 연 뒤 그 명령을 시작한다
+  // (AutoCAD 명령어 사전 쪽의 「써 보기」 — 사전의 써 보기 목록에 든 이름만, app/trycmd.ts)
   const params = new URLSearchParams(location.search);
-  if (params.has('sample')) void shell.openSample();
+  if (params.has('sample')) {
+    const cmd = params.get('cmd');
+    void shell.openSample().then(() => cmd !== null && startTryCommand(app, cmd));
+  }
   const openUrl = params.get('open');
   if (openUrl) void shell.openUrl(openUrl);
 

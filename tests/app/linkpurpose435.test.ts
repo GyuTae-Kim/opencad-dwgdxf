@@ -253,9 +253,9 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
         if (r === t || HANGUL.test(r)) fails.push(`${lang}: 「${t}」 → 「${r}」`);
       }
     expect(fails).toEqual([]);
-    // 눈멀지 않았다: 첫 화면 건너뛰기·제목 막대·끝 줄 셋·안내 다섯(사용 안내 둘·GitHub 둘·포트폴리오)·도구 줄 둘(DWG 버전 변환·DWG PDF 변환 — 앱 안 도구 쪽),
+    // 눈멀지 않았다: 첫 화면 건너뛰기·제목 막대·끝 줄 셋·안내 다섯(사용 안내 둘·GitHub 둘·포트폴리오)·도구 줄 셋(DWG 버전 변환·DWG PDF 변환·AutoCAD 명령어 사전 — 앱 안 도구 쪽),
     // 정보 상자 저장소 주소(새 창), 도면을 열면 시작 화면이 숨어 건너뛰기·제목 막대만
-    expect(first, '첫 화면 링크 수').toBe(12);
+    expect(first, '첫 화면 링크 수').toBe(13);
     expect(seen.filter((s) => s.where === 'ABOUT 상자').map((s) => `${s.target} ${s.rel}`)).toEqual(['_blank noopener']);
     expect(seen.filter((s) => s.where === 'HELP 상자')).toEqual([]);
     expect(seen.filter((s) => s.where === '도면 열림').map((s) => s.name)).toEqual(['본문으로 건너뛰기', '← 포트폴리오']);
@@ -324,7 +324,7 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
   });
 
   it('소스 글 표: 링크 자리는 표 안, _blank·window.open 줄(과 다음 줄)마다 noopener — 표 밖 새 자리면 실패', () => {
-    const files = new Map<string, string>(['index.html', 'dwg-version-converter/index.html', 'dwg-pdf-converter/index.html'].map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
+    const files = new Map<string, string>(['index.html', 'dwg-version-converter/index.html', 'dwg-pdf-converter/index.html', 'autocad-commands/index.html'].map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, e.name);
@@ -352,7 +352,7 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
     }
     expect(places, '링크를 만드는 자리 표 — 새 자리는 이름·목적·새 창을 보고 표에').toEqual(PLACES);
     expect(fails).toEqual([]);
-    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)·도구 쪽 둘(버전 변환·PDF 변환)의 끝 줄 GitHub
-    expect(blanks).toBe(7);
+    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)·도구 쪽 셋(버전 변환·PDF 변환·AutoCAD 명령어 사전)의 끝 줄 GitHub
+    expect(blanks).toBe(8);
   });
 });
