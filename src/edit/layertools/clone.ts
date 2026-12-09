@@ -4,6 +4,7 @@
  * - 대상: 블록, 도면층, 선종류, 문자 스타일, 치수 스타일, 다중 지시선 스타일, 테이블 스타일, 배치.
  * - 이 도면에 같은 이름의 정의가 이미 있으면 이 도면의 것을 그대로 쓴다(AutoCAD 디자인센터·붙여넣기와 같다).
  * - 정의가 쓰는 도면층·선종류·문자 스타일·중첩 블록도 함께 온다. 익명 블록(*D·*T·*U…)은 이 도면에서 비어 있는 번호로 바꾼다.
+ * - 복사하는 여러 줄(MLINE — 블록·배치 안 것도)이 쓰는 여러 줄 스타일도 함께 온다(615차 — 붙여넣기만 따로 가져오던 셈을 이 한 곳으로).
  * - 원본 핸들은 새 핸들로 바꾼다. 원본 도면의 다른 객체를 가리키는 연결(확장 사전, 반응자, 이미지 정의 등)은 끊는다
  *   (함께 복사한 객체끼리의 연결 — 연관 해치 경계, 지시선 주석과 그 주석의 반응자 — 은 새 핸들로 잇는다).
  *
@@ -23,6 +24,8 @@ import type {
   LayoutObject,
   Linetype,
   MLeaderStyleObject,
+  MLineEntity,
+  MLineStyleObject,
   RawTag,
   TextStyle,
   XData,
@@ -30,6 +33,7 @@ import type {
 import { MODEL_SPACE, normalizeHandle, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { isLayoutBlock } from '../session';
+import { listMLineStyles, mlineStyleDictionary } from '../mline/style';
 import { cloneTableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from '../table/style';
 import { mapTableTextStyles } from '../table/entity';
 import { addLeaderReactors } from '../util/leadercopy';
@@ -604,6 +608,14 @@ export class DefinitionCopier {
         c.styleHandle = this.textStyleByHandle(c.styleHandle);
         break;
       case 'MLINE': {
+        // 원본 여러 줄 스타일을 이 도면으로(같은 이름이면 이 도면 것, 없으면 복사 — 615차: 붙여넣기만 따로 가져와 파일을 블록으로 들여오기·
+        // 템플릿 배치·블록 안 여러 줄은 이 도면 STANDARD로 바뀌어 요소가 달라졌다). 원본에 그 스타일이 없을 때만 아래 옛 꼴
+        const r = this.mlineStyle(e as MLineEntity);
+        if (r) {
+          c.styleName = r.name;
+          c.styleHandle = r.handle;
+          break;
+        }
         const ms = [...this.dst.objects.values()].find((o) => o.type === 'MLINESTYLE' && tableKey((o as { name: string }).name) === tableKey(c.styleName));
         if (ms) c.styleHandle = ms.handle;
         else {
@@ -753,6 +765,42 @@ export class DefinitionCopier {
     if (!d) return false;
     const cur = this.dicts.get(d.handle)?.after ?? d;
     return !!dictEntry(cur, name);
+  }
+
+  /**
+   * 여러 줄 e가 쓰던 원본 여러 줄 스타일(핸들, 없으면 이름)의 이 도면 이름·핸들. 이 도면에 같은 이름이 있으면 그것, 없으면 ACAD_MLINESTYLE 사전에
+   * 복사(요소 선 종류도 함께 — 옛 붙여넣기 app/pastedeps.ts MLineStyleCopier 셈을 옮김, 615차). 원본에 없거나 이 도면에 사전이 없으면 null
+   */
+  private mlineStyle(e: MLineEntity): { name: string; handle: string } | null {
+    const s = listMLineStyles(this.src).find((x) => (e.styleHandle && normalizeHandle(x.style.handle) === normalizeHandle(e.styleHandle)) || tableKey(x.name) === tableKey(e.styleName));
+    if (!s) return null;
+    const m = this.memo('mlineStyle', s.name);
+    const done = this.handles.get(normalizeHandle(s.style.handle));
+    if (m !== undefined && done) return { name: m, handle: done };
+    const have = listMLineStyles(this.dst).find((x) => tableKey(x.name) === tableKey(s.name));
+    if (have) {
+      this.handles.set(normalizeHandle(s.style.handle), have.style.handle);
+      this.remember('mlineStyle', s.name, have.name);
+      return { name: have.name, handle: have.style.handle };
+    }
+    const dict = mlineStyleDictionary(this.dst);
+    if (!dict || this.dictHas(dict, s.name)) return null;
+    const h = this.newHandle();
+    const c: MLineStyleObject = {
+      ...structuredClone(s.style),
+      handle: h,
+      owner: dict.handle,
+      reactors: [dict.handle],
+      elements: s.style.elements.map((el) => ({ ...el, color: { ...el.color }, linetype: this.linetype(el.linetype) ?? 'BYLAYER' })),
+    };
+    delete c.xdict;
+    delete c.dwgRaw;
+    delete c.xdata;
+    this.handles.set(normalizeHandle(s.style.handle), h);
+    this.remember('mlineStyle', s.name, s.name);
+    this.ops.push({ kind: 'object', key: h, before: null, after: c });
+    this.addDictEntry(dict, s.name, h);
+    return { name: s.name, handle: h };
   }
 
   /** 다중 지시선 스타일(이름). 이 도면에 이미 있으면 그 이름, 없으면 복사. 원본에 없거나 사전이 없으면 null */
