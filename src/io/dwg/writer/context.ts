@@ -17,6 +17,7 @@ import type {
   DwgRawBody,
   Entity,
   GenericObject,
+  GroupObject,
   Layer,
   Layout,
   LayoutObject,
@@ -33,6 +34,7 @@ import type {
   XRecordObject,
 } from '../../../core/model';
 import { pushAll } from '../../../core/arrays';
+import { groupReactorMap } from '../../groupreactors';
 import { MODEL_SPACE, PAPER_SPACE, tableKey } from '../../../core/model';
 import { defaultLayout } from '../../../core/finalize';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
@@ -391,6 +393,23 @@ export class WCtx {
       if (h) out.push(h);
     }
     return out;
+  }
+
+  /** 객체 핸들 → 그것을 담은 쓸 GROUP 핸들(처음 물을 때 쓸 객체 목록에서 구한다) */
+  private groupOf: Map<number, number[]> | undefined;
+
+  /**
+   * 그룹 구성원 도형의 반응자: 제 반응자 + 그것을 담은 쓸 GROUP(이미 있으면 더하지 않음). 구성원이 아니면 undefined(제 반응자 그대로).
+   * AutoCAD는 그룹을 구성원 객체의 영구 반응자로 둔다 — DXF 쓰기(`dxf/wcontext.ts` 그룹 반응자)와 같은 셈(`io/groupreactors.ts`, 620차 —
+   * 전에는 DWG에서 빠졌다). 맨 위 도형에만 쓴다(정점·SEQEND는 부모에서 반응자를 뺀 사본).
+   */
+  groupReactors(e: { handle: string; reactors?: string[] }): string[] | undefined {
+    this.groupOf ??= groupReactorMap(this.objects.filter((po) => po.o.type === 'GROUP').map((po) => [po.h, this.refs((po.o as GroupObject).entities)] as const));
+    const groups = this.groupOf.get(this.ref(e.handle));
+    if (!groups) return undefined;
+    const have = new Set(this.refs(e.reactors));
+    const add = [...new Set(groups)].filter((g) => !have.has(g));
+    return add.length ? [...(e.reactors ?? []), ...add.map(hexOf)] : undefined;
   }
 
   /** 원본 본문을 그대로 쓸 수 있는지(같은 버전, 같은 지문, 같은 핸들) */
