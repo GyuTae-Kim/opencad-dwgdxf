@@ -275,10 +275,16 @@ export function regenerateDimension(env: EditEnv, d: DimensionEntity, dimscale: 
   const g = generateDimensionGeometry(doc, out);
   out.textMid = g.textMid;
   out.measurement = g.measurement;
-  const pendingBlock = (name: string) => doc.blocks.has(tableKey(name)) || ops.some((o) => o.kind === 'blockDef' && o.key === tableKey(name) && o.after);
+  // 같은 편집이 쓰는 블록 이름(확정 고리 — 명령이 만든 블록 열쇠, MATCHPROP — 대상들이 함께 쓰는 이름 모음)
+  const taken = (env.taken ??= new Set());
+  // 화살촉 블록(611차): 도면·이 작업·같은 편집(taken)에 있으면 다시 만들지 않고, 만든 것은 taken에 적는다
+  // (전에는 주석 치수 스타일로 그린 치수의 확정 고리·MATCHPROP 대상 여럿이 명령·앞 대상이 만든 화살촉 블록 작업을 또 만들어,
+  // 뒤 정의가 앞 정의를 덮고 앞 정의 객체의 핸들이 객체 색인에 남았다 — 도면 속성 「객체 수」가 저장하고 다시 연 도면보다 많았다)
+  const pendingBlock = (name: string) => doc.blocks.has(tableKey(name)) || taken.has(tableKey(name)) || ops.some((o) => o.kind === 'blockDef' && o.key === tableKey(name) && o.after);
   for (const ab of g.arrowBlocks) {
     if (pendingBlock(ab.name)) continue;
     const key = tableKey(ab.name);
+    taken.add(key);
     const rec: BlockRecord = { name: ab.name, handle: env.alloc(), flags: 0, insertUnits: 0, explodable: true, scalable: true };
     for (const x of ab.entities) {
       x.handle = env.alloc();
@@ -294,7 +300,6 @@ export function regenerateDimension(env: EditEnv, d: DimensionEntity, dimscale: 
     ops.push({ kind: 'layer', key: dl, before: null, after: defpointsLayerDef(doc, g.defpointsLayer, env.alloc()) });
   }
   let n = 0;
-  const taken = (env.taken ??= new Set());
   for (const k of [...doc.blocks.keys(), ...taken, ...ops.filter((o) => o.kind === 'blockDef').map((o) => o.key)]) {
     const m = /^\*D(\d+)$/.exec(k);
     if (m) n = Math.max(n, Number(m[1]));
