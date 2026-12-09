@@ -237,6 +237,8 @@ describe('라) 목록의 명령을 시작해도 바깥을 건드리지 않는다
   it('목록의 명령을 모두 예제 도면에서 시작해도 첫 물음까지 저장소·파일 고르기·내려받기·새 창·망·클립보드·전체 화면을 건드리지 않는다', async () => {
     const fails: string[] = [];
     for (const name of TRY_LIST) {
+      // 차수 PR이 없앤 명령(사전 자료가 늦음)은 주소로도 시작하지 않으니 건너뛴다
+      if (!app.commands.has(name)) continue;
       const out = await startOnSample(name);
       if (out.length) fails.push(`${name}: ${out.join(', ')}`);
     }

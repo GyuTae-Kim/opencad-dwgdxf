@@ -35,12 +35,14 @@ const LIST = '표본 목록 빔';
 const LOCAL = '이 컴퓨터의 AutoCAD 플롯 스타일 파일(CTB·STB)';
 const ENV = '환경 변수(PERF·INP411_BIG)';
 const OS = '플랫폼(win32)';
+const UPD = '사전 자료 다시 뽑기(npm run update:commands — 평소엔 자료가 등록 목록보다 늦어도 DWG 차수 PR을 막지 않게)';
 /** 조건 건너뛰기 줄이 있는 시험 파일: [줄 수, 조건 갈래] — CI(리눅스·표본·파이썬·엔진 없음)에서는 플랫폼 줄만 돈다 */
 const COND: Readonly<Record<string, readonly [number, string]>> = {
   'tests/annoscale/fixtures.test.ts': [4, `${T}·${PY}`],
   'tests/annoscale/records.test.ts': [1, T],
   'tests/assocnet/array.test.ts': [1, PY],
   'tests/assocnet/cwrite.test.ts': [1, PY],
+  'tests/commands/data.test.ts': [2, UPD],
   'tests/dim/dimlinrot27.test.ts': [1, PY],
   'tests/dim/dimordrot26.test.ts': [1, PY],
   'tests/dim/ezdxf.test.ts': [1, PY],
