@@ -802,9 +802,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   같아짐), 시험 `tests/app/splineleader582.test.ts`.
 - [ ] 다음 후보(582차 셈, 고치지 않음): 표에 없는 치수 스타일 — 그리기 `build.ts:1996` STANDARD 물러남을 쓰는 TOLERANCE(`build.ts:1322`)의 짝인 공차
   분해(`edit/geom/explode.ts` `explodeTolerance`)·공차 글 풀기 거울 꼴(`edit/geom/xtext.ts:308`)은 `app/inquiry.ts` `dimVars`(머리말 값만)라 글 높이
-  (DIMTXT × DIMSCALE)가 그림과 다를 수 있음(581차 지시선 꼴 그대로). 다중 지시선 스플라인(`leaderLineType` 2)의 첫 화살촉: 그리기 `build.ts:2233~2249`는
-  맞춤 곡선 첫 표본, 분해 `explodeMLeader`는 첫 두 꼭짓점 현 — 같은 꼴(셈만). 새로 만드는 명령(현재 스타일)·치수 생성기 길(`rawDimVars` — 그리기도 같은
+  (DIMTXT × DIMSCALE)가 그림과 다를 수 있음(581차 지시선 꼴 그대로 — 583차 셈: `explodeTolerance` 647~648줄·`xtext.ts:308` 그대로 머리말 값).
+  다중 지시선 스플라인 첫 화살촉 조각은 583차가 고침(아래 [x] 줄). 새로 만드는 명령(현재 스타일)·치수 생성기 길(`rawDimVars` — 그리기도 같은
   생성기)은 갈림 아님.
+- [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
+  분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
+  이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
+  굵은 표본 둘·곧은 다중 지시선·점 둘 스플라인·지시선 안 보임은 같음), 시험 `tests/app/mlsplinearrow583.test.ts`.
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
