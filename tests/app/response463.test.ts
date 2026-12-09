@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { DocState } from '../../src/app/docstate';
 import { docTitle, ft } from '../../src/app/filetext';
 import { CHUNK_TEXT } from '../../src/app/openerror';
+import { OPEN_URL_REFUSALS, crossOriginFailure } from '../../src/app/openurl';
 import { toast } from '../../src/app/ui/dom';
 import { Shell } from '../../src/app/ui/shell';
 import { createNewDocument } from '../../src/core/newdoc';
@@ -289,16 +290,20 @@ describe('463차 ④ 200~203만 연다 — 204·205·206·304는 「HTTP n」, �
 // ⑤ 망 실패·되돌림(413차 그대로)
 // ---------------------------------------------------------------------------
 
-describe('463차 ⑤ 망 실패와 되돌림 판정은 413차 그대로', () => {
-  it('망 실패 = 호스트와 안내 줄, http 다른 출처로 되돌림 = https 거름 줄, https로 되돌림 = 연다', async () => {
+describe('463차 ⑤ 망 실패와 되돌림 판정(413차 — 파일 주소로 열기 규칙으로)', () => {
+  it('같은 사이트 망 실패 = 호스트와 안내 줄, 다른 사이트 망 실패 = 그 사이트 이름 한 줄, http 다른 출처로 되돌림 = https 거름 줄, https로 되돌림 = 연다', async () => {
     const r = realApp();
     const fails: string[] = [];
-    let before = await open(r, 'https://files.example/net-463.dxf', offline);
-    if (JSON.stringify(errs(r)) !== JSON.stringify(['파일을 받지 못했습니다: files.example'])) fails.push(`망: 오류 줄 ${JSON.stringify(errs(r))}`);
+    const host = location.host;
+    let before = await open(r, '/net-463.dxf', offline);
+    if (JSON.stringify(errs(r)) !== JSON.stringify([`파일을 받지 못했습니다: ${host}`])) fails.push(`망: 오류 줄 ${JSON.stringify(errs(r))}`);
     const lines = r.h.out();
-    if (lines[lines.indexOf('파일을 받지 못했습니다: files.example') + 1] !== CHUNK_TEXT) fails.push(`망: 다음 줄 ${JSON.stringify(lines)}`);
+    if (lines[lines.indexOf(`파일을 받지 못했습니다: ${host}`) + 1] !== CHUNK_TEXT) fails.push(`망: 다음 줄 ${JSON.stringify(lines)}`);
+    before = await open(r, 'https://files.example/net-463.dxf', offline);
+    if (JSON.stringify(errs(r)) !== JSON.stringify([crossOriginFailure('files.example')])) fails.push(`다른 사이트 망: 오류 줄 ${JSON.stringify(errs(r))}`);
+    if (r.h.app.docs.length !== before) fails.push('다른 사이트 망: 도면이 열림');
     before = await open(r, 'https://files.example/plain-463.dxf', () => moved(new Response(DXF.slice()), 'http://plain.example/x.dxf'));
-    if (JSON.stringify(errs(r)) !== JSON.stringify(['파일을 받지 못했습니다: https 주소만 열 수 있습니다.'])) fails.push(`http 되돌림: 오류 줄 ${JSON.stringify(errs(r))}`);
+    if (JSON.stringify(errs(r)) !== JSON.stringify([`파일을 받지 못했습니다: ${OPEN_URL_REFUSALS.insecure}`])) fails.push(`http 되돌림: 오류 줄 ${JSON.stringify(errs(r))}`);
     if (r.h.app.docs.length !== before) fails.push('http 되돌림: 도면이 열림');
     before = await open(r, 'https://files.example/moved-463.dxf', () => moved(new Response(DXF.slice()), 'https://cdn.example/shared/moved.dxf'));
     if (r.h.app.docs.length !== before + 1 || r.h.app.active?.name !== 'moved-463.dxf') fails.push(`https 되돌림: ${r.h.app.active?.name} ${JSON.stringify(errs(r))}`);

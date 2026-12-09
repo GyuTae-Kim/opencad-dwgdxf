@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import type { App } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
 import { ft } from '../../src/app/filetext';
+import { crossOriginFailure } from '../../src/app/openurl';
 import { toast } from '../../src/app/ui/dom';
 import { Shell } from '../../src/app/ui/shell';
 import { handleLaunchQuery } from '../../src/app/pwa-app';
@@ -319,8 +320,8 @@ describe('다) ?open= — 받을 수 없는 주소는 받기 실패 알림으로
     await open('https://other.example/plan.dxf');
     respond = async () => ({ ok: false, status: 404 });
     await open('https://other.example/missing.dxf');
-    // 413차: 망·CORS 실패는 브라우저 영어 원문 대신 주소의 호스트(다음 줄에 있는 안내 글 — openlink413)
-    expect(errs()).toEqual(['파일을 받지 못했습니다: other.example', '파일을 받지 못했습니다: HTTP 404']);
+    // 413차: 망·CORS 실패는 브라우저 영어 원문 대신 주소의 호스트. 파일 주소로 열기: 다른 사이트가 응답 없이 실패하면 그 사이트 이름과 내려받아 직접 열라는 한 줄
+    expect(errs()).toEqual([crossOriginFailure('other.example'), '파일을 받지 못했습니다: HTTP 404']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

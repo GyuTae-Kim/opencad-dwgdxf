@@ -352,7 +352,8 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
     }
     expect(places, '링크를 만드는 자리 표 — 새 자리는 이름·목적·새 창을 보고 표에').toEqual(PLACES);
     expect(fails).toEqual([]);
-    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)·도구 쪽 셋(버전 변환·PDF 변환·AutoCAD 명령어 사전)의 끝 줄 GitHub
-    expect(blanks).toBe(8);
+    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)·도구 쪽 셋(버전 변환·PDF 변환·AutoCAD 명령어 사전)의 끝 줄 GitHub,
+    // 파일 주소로 열기의 「원래 주소 열기」(openurl.ts openOriginal — 받지 못한 다른 사이트 파일을 새 창으로, noopener)
+    expect(blanks).toBe(9);
   });
 });

@@ -79,8 +79,10 @@ describe('시작 화면·ABOUT·앱 메뉴 묶음의 번역(320차)', () => {
   it('묶음 원문이 네 언어 모두 한국어 없이 보인다 — 도면 정보 「형식」 줄의 「이진」과 https 거절 알림도', () => {
     const shell = src('app/ui/shell.ts');
     expect(shell).toContain("`${d.format.toUpperCase()} ${d.version}${d.binary ? ' 이진' : ''}`");
-    // 413차: openUrl은 까닭(why — 거름·상태)을 쥐고, 없으면(망·메모리 실패) 호스트와 다음 줄에 있는 안내 글
-    expect(shell).toContain(`let why = '${HTTPS_ONLY}'`);
+    // 413차: openUrl은 까닭(why — 거름·상태)을 쥐고, 없으면(망·메모리 실패) 호스트와 다음 줄에 있는 안내 글.
+    // 파일 주소로 열기: 거름 까닭은 공용 규칙의 까닭(reason)마다 app/openurl.ts 글 — file:·data:·javascript:(scheme)는 전과 같은 「https 주소만…」
+    expect(shell).toContain("let why = target.ok || target.reason === 'empty' ? '' : OPEN_URL_REFUSALS[target.reason];");
+    expect(src('app/openurl.ts')).toContain(`scheme: '${HTTPS_ONLY}'`);
     expect(shell).toContain('`파일을 받지 못했습니다: ${why || host}`');
     expect(src('editor.ts')).toContain(FONTS.replace('(SIL OFL 1.1).', '(SIL OFL 1.1).</p>'));
     const left: string[] = [];

@@ -2,6 +2,7 @@
 import type { App, UiHooks } from '../app';
 import { beginOpen, showAnalyticsSettings } from 'opencad-site-kit/analytics';
 import { isFramed } from 'opencad-site-kit/embed/app';
+import { openUrlFinalAllowed, openUrlInit, resolveOpenUrl } from 'opencad-site-kit/open-url';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { unitAbbr } from '../../core/units';
 import { ALL_SNAPS, SNAP_NAMES } from '../snap';
@@ -25,6 +26,7 @@ import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, type RecentRecord, RecentStore, recentTimeLabel } from '../recent';
 import { CHUNK_TEXT, MEMORY_TEXT, isMemoryFailure, openErrorInfo, type OpenErrorInfo } from '../openerror';
+import { OPEN_URL_MOVED, OPEN_URL_REFUSALS, askOpenUrl, confirmCrossOrigin, crossOriginFailure, openLinkItems, openOriginal, withoutOpenQuery } from '../openurl';
 import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../theme';
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
@@ -1297,6 +1299,8 @@ export class Shell implements UiHooks {
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },
         { label: '도면 정보', icon: 'info', disabled: !app.active, run: () => void app.run('DWGINFO') },
+        // 주소로 연 도면만(파일을 골라 연 도면은 넣을 주소가 없다): 이 앱 + ?open=<받은 주소> 공유 링크
+        ...openLinkItems(app.active),
         { label: '닫기', icon: 'close', disabled: !app.active, run: () => app.active && app.close(app.active) },
         { label: '모두 닫기', icon: 'close', disabled: !app.active, run: () => void app.run('CLOSEALL') },
         { label: '모두 저장', icon: 'save', disabled: !app.active, run: () => void app.run('SAVEALL') },
@@ -2336,6 +2340,18 @@ export class Shell implements UiHooks {
       h('strong', { class: 'coarse-only' }, 'DXF·DWG 도면을 골라 여십시오'),
       h('span', { class: 'fine-only' }, '또는'),
       h('button', { class: 'btn primary', onclick: (ev: Event) => (ev.stopPropagation(), clickKind(ev) === 'first' && this.pickFiles()) }, iconSpan('open'), '파일 열기'),
+      // 파일 주소(GitHub·포럼 첨부 등 공개 파일)로 열기 — 놓기 칸 안이라 누름·Enter가 칸의 고르기 창으로 번지지 않게 막는다(다른 키·단축키는 그대로)
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn start-url',
+          onclick: (ev: Event) => (ev.stopPropagation(), clickKind(ev) === 'first' && void this.askUrl()),
+          onkeydown: (ev: Event) => void ((ev as KeyboardEvent).key === 'Enter' && ev.stopPropagation()),
+        },
+        iconSpan('link'),
+        '주소로 열기',
+      ),
     );
     // 고르기 창·새 도면은 두 번 눌러도 한 번(405차 — clickKind; 새 도면은 엔진을 기다리는 동안 둘째 누름이 도면 하나를 더 만들었다)
     drop.addEventListener('click', (ev) => clickKind(ev) === 'first' && this.pickFiles());
@@ -2579,7 +2595,9 @@ export class Shell implements UiHooks {
       const url = new URL('samples/opencad-sample.dxf', document.baseURI);
       const r = await fetch(url);
       if (!r.ok) throw new Error(String(r.status));
-      await this.app.openFile('opencad-sample.dxf', await r.arrayBuffer(), 'sample', attempt);
+      const st = await this.app.openFile('opencad-sample.dxf', await r.arrayBuffer(), 'sample', attempt);
+      // 같은 사이트 예제도 주소로 연 파일이다 — 「링크 복사」가 ?open=<예제 주소> 링크를 만든다
+      if (st) st.sourceUrl = url.href;
     } catch {
       attempt.error('fetch_error');
       this.app.reportFetchError('예제 도면을 받지 못했습니다.');
@@ -2587,33 +2605,59 @@ export class Shell implements UiHooks {
   }
 
   /**
-   * 주소의 ?open=으로 받은 도면을 연다(https나 같은 출처만 — 리다이렉트로 넘어간 마지막 주소도, 413차). 받지 못하면 그 까닭을 알림과 명령행 기록에(281차).
-   * 받는 동안은 진행 상자(받은 몫 막대)와 「취소」(413차 — 전에는 느린 망·큰 도면을 받는 동안 화면에 아무것도 없고 멈출 길이 없었다; 취소는 알리지 않는다).
-   * 망·CORS·도중 끊김·메모리 실패는 브라우저 영어 원문(「Failed to fetch」·「Load failed」…) 대신 주소의 호스트와 있는 안내 글 한 줄(413차)
+   * 시작 주소의 ?open=(남이 보낸 「이 파일 보기」 링크): 다른 사이트 파일이면 받기 전에 확인 창(사이트 이름·받을 주소 — 「열기」를 고른 뒤에만 받는다).
+   * 취소하면 시작 화면 그대로 두고 주소에서 ?open=만 뺀다(새로 고침에 다시 묻지 않게 — 다른 인자·조각은 그대로). 같은 사이트·받지 않는 주소는 openUrl 그대로
+   */
+  async openStartUrl(raw: string): Promise<void> {
+    const target = resolveOpenUrl(raw, document.baseURI);
+    if (target.ok && target.crossOrigin && !(await confirmCrossOrigin(target))) {
+      history.replaceState(history.state, '', withoutOpenQuery(location.href));
+      return;
+    }
+    await this.openUrl(raw);
+  }
+
+  /** 시작 화면 「주소로 열기」: 주소를 넣는 상자 — 사용자가 넣은 주소라 다른 사이트 확인 창 없이 받는다(까닭 글은 시작 주소와 같다) */
+  async askUrl(): Promise<void> {
+    const raw = await askOpenUrl(document.baseURI);
+    if (raw) await this.openUrl(raw);
+  }
+
+  /**
+   * 주소의 도면을 받아 연다(시작 주소 ?open=·시작 화면 「주소로 열기」). 주소 규칙은 opencad-site-kit/open-url: 같은 사이트는 전처럼, 다른 사이트는 https만
+   * (GitHub 파일 쪽 주소는 원본 파일 주소로) 쿠키·보낸 쪽 주소 없이 받고, 넘겨진 끝 주소도 같은 규칙으로 본다. 받지 못하면 그 까닭을 알림과 명령행 기록에(281차).
+   * 받는 동안은 진행 상자(받은 몫 막대)와 「취소」(413차 — 취소는 알리지 않는다).
+   * 망·도중 끊김·메모리 실패는 브라우저 영어 원문(「Failed to fetch」·「Load failed」…) 대신 주소의 호스트와 있는 안내 글 한 줄(413차). 다른 사이트가 응답 없이
+   * 실패하면(CORS 막힘과 연결 끊김을 가를 수 없다) 그 사이트 이름과 내려받아 직접 열라는 글, 알림에 「원래 주소 열기」(새 창).
+   * 받은 도면에는 받은 주소를 적어 둔다(「링크 복사」). 시작 주소의 다른 사이트 확인은 openStartUrl
    */
   async openUrl(openUrl: string): Promise<void> {
+    const target = resolveOpenUrl(openUrl, document.baseURI);
+    // 빈 주소는 받기를 시작하지 않는다(?open 없이 연 것과 같다 — 전에는 빈칸만인 ?open=%20이 앱 쪽을 받아 「DXF나 DWG 파일이 아닙니다」)
+    if (!target.ok && target.reason === 'empty') return;
     const attempt = beginOpen('url', openUrl.split(/[?#]/)[0]!.split('.').pop() ?? 'other');
     const ui = this.app.ui;
     const stop = new AbortController();
     const cancel = () => stop.abort();
-    // 까닭(받기 전 거름·상태)이 없으면 망 실패 — 호스트와 안내 줄
-    let why = 'https 주소만 열 수 있습니다.';
+    // 까닭(받기 전 거름·넘겨진 끝 주소·상태)이 없으면 망 실패 — 호스트와 안내 줄
+    let why = target.ok || target.reason === 'empty' ? '' : OPEN_URL_REFUSALS[target.reason];
     let host = '';
+    // 응답이 왔는가(다른 사이트가 응답 없이 실패한 것과 몸을 받다 끊긴 것을 가른다)
+    let answered = false;
     try {
-      // 잘못된 주소 글(TypeError 「Invalid URL」)도 거름과 같은 줄로
-      const ok = (u: URL) => u.protocol === 'https:' || u.origin === location.origin;
-      const u = new URL(openUrl, document.baseURI);
-      if (!ok(u)) throw 0;
-      why = '';
-      host = u.host;
+      if (!target.ok) throw 0;
+      host = target.host;
+      const u = new URL(target.url);
       // 받기 전 진행 글은 주소 끝 이름 — 빈 경로 끝에 확장자를 지어내지 않는다(463차 — 「drawing.dxf」는 DWG 내용이면 확장자 참고가 거짓이었다)
       const first = urlName(u);
       let name = first || 'drawing';
       let label = `${ft(name)} 여는 중…`;
       ui.setBusy(label, 0, cancel);
-      const r = await fetch(u, { signal: stop.signal });
-      // 리다이렉트로 http(평문) 다른 출처에 닿았으면 같은 정책으로 거른다(https 쪽은 브라우저가 이미 막는다 — http로 띄운 쪽)
-      if (r.redirected && r.url && !ok(new URL(r.url))) why = 'https 주소만 열 수 있습니다.';
+      const r = await fetch(target.url, { signal: stop.signal, ...openUrlInit(target) });
+      answered = true;
+      // 넘겨진 끝 주소: 같은 사이트에서 시작했으면 같은 사이트만(확인 없이 다른 사이트로 새지 않게), 다른 사이트에서 시작했으면 https만
+      const end = r.url ?? '';
+      if (!openUrlFinalAllowed(end, target, location.href)) why = /^https:/i.test(end) ? OPEN_URL_MOVED : OPEN_URL_REFUSALS.insecure;
       // 200~203만 온 파일이다 — 206 부분 몸·204·205 빈 몸은 상태 그대로(463차 — 전에는 206 부분 몸을 다 받은 도면으로 열었다)
       else if (!r.ok || r.status > 203) why = `HTTP ${r.status}`;
       if (why) throw 0;
@@ -2639,11 +2683,18 @@ export class Shell implements UiHooks {
               ),
             ).arrayBuffer()
           : await r.arrayBuffer();
-      await this.app.openFile(name, data, 'url', attempt, URL_SHARE);
+      const st = await this.app.openFile(name, data, 'url', attempt, URL_SHARE);
+      if (st) st.sourceUrl = target.url;
     } catch (e) {
       attempt.error('fetch_error');
       ui.setBusy(null);
       if (stop.signal.aborted) return;
+      if (!why && !answered && target.ok && target.crossOrigin && e instanceof TypeError) {
+        // 원래 주소: 넣은 주소 그대로(GitHub 파일 쪽이면 그 쪽 — 내려받기 단추가 있다)
+        const source = new URL(openUrl.trim(), document.baseURI).href;
+        this.app.reportFetchError(crossOriginFailure(host), 0, undefined, { label: '원래 주소 열기', run: () => openOriginal(source) });
+        return;
+      }
       this.app.reportFetchError(`파일을 받지 못했습니다: ${why || host}`, 7000, why ? undefined : isMemoryFailure(e) ? MEMORY_TEXT : CHUNK_TEXT);
     }
   }

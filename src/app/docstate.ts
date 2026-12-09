@@ -51,6 +51,11 @@ export class DocState {
   readonly edits = new Map<string, SpaceEdits>();
   /** 저장할 때 쓸 파일 이름(바뀔 수 있다) */
   saveName: string;
+  /**
+   * 주소로 받아 연 도면의 받은 주소(시작 주소 ?open=·시작 화면 「주소로 열기」·예제 도면 — 「링크 복사」가 공유 링크 ?open=에 넣는다).
+   * 파일을 골라·끌어 놓아·최근 문서로 연 도면은 없다(넣을 주소가 없음)
+   */
+  sourceUrl?: string;
   /** 도면층 이름(대문자) → 상태(모든 공간이 함께 쓴다) */
   readonly layers = new Map<string, LayerState>();
   readonly scenes = new Map<string, SpaceScene>();

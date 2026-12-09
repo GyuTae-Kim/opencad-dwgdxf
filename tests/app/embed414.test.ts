@@ -225,6 +225,10 @@ beforeAll(async () => {
   boot.opencad = (window as unknown as { opencad?: App }).opencad;
   app = activate.mock.contexts[0] as App | undefined;
   shell = app?.ui as unknown as Shell;
+  // 파일 주소로 열기: 다른 사이트 파일이라 받기 전에 확인 창 — 틀 안에서도 「열기」를 고른 뒤에 받는다(창이 안 뜨면 아래 받기 단언이 어김을 남긴다)
+  const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('.dialog[aria-label="다른 사이트의 파일 열기"] footer button')].find((b) => b.textContent === '열기');
+  await until(() => !!confirm(), 2000);
+  confirm()?.click();
   // 시작 주소의 ?open=을 받아 여는 길이 끝날 때까지(받지 않았으면 마감까지)
   await until(() => fetchMock.mock.calls.length > 0 && !!shell && busy().hidden && print.mock.calls.length > 0, 2000);
   await settle();
