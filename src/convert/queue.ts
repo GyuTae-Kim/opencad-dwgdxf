@@ -1,14 +1,16 @@
 /**
- * 변환 차례(DWG 버전 변환 쪽): 넣은 파일을 하나씩 차례로 엔진 워커에서 읽고 쓴다. 동시에 둘을 돌리지 않는다 — 큰 도면 여럿이 워커 메모리를
- * 함께 잡지 않게(엔진 워커도 메시지를 하나씩 처리한다). 파일 바이트는 변환할 때만 읽어 워커로 옮기고(메인에 사본을 남기지 않는다), 결과는
- * Blob으로 쥔다(브라우저가 큰 것을 디스크로 내릴 수 있다). 원본 File은 형식을 바꿔 다시 변환할 때 다시 읽는다.
- * 다시 변환·목록 비우기는 차례 번호(round)를 올려, 돌던 변환의 늦은 결과를 버린다.
+ * 도구 쪽 차례(DWG 버전 변환·DWG PDF 변환): 넣은 파일을 하나씩 차례로 엔진 워커에서 처리한다. 동시에 둘을 돌리지 않는다 — 큰 도면 여럿이 워커 메모리를
+ * 함께 잡지 않게(엔진 워커도 메시지를 하나씩 처리한다). 파일 바이트는 처리할 때만 읽어 워커로 옮기고(메인에 사본을 남기지 않는다), 결과는
+ * Blob으로 쥔다(브라우저가 큰 것을 디스크로 내릴 수 있다). 원본 File은 설정을 바꿔 다시 처리할 때 다시 읽는다.
+ * 다시 처리·목록 비우기는 차례 번호(round)를 올려, 돌던 일의 늦은 결과를 버린다.
+ * FileQueue가 차례·상태·늦은 결과 버리기를, 쪽마다의 일(work — 변환·PDF 만들기)과 실패 안내(failure)는 만드는 쪽이 준다.
  */
 import { type ConvertResult, EngineError } from '../app/engine';
 import { type ConvertTarget, type Failure, type LossSummary, convertFailure, lossSummary, outputName, readFailure, sourceLabel } from './rules';
 
 export type JobState = 'waiting' | 'working' | 'done' | 'failed';
 
+/** 버전 변환 결과 */
 export interface JobResult {
   blob: Blob;
   /** 저장 이름(원래 이름 + 형식 확장자) */
@@ -19,13 +21,13 @@ export interface JobResult {
   losses: LossSummary;
 }
 
-export interface Job {
+export interface Job<R = JobResult> {
   readonly id: number;
   readonly file: File;
   state: JobState;
   /** 진행 몫(0~1) */
   progress: number;
-  result?: JobResult;
+  result?: R;
   failure?: Failure;
 }
 
@@ -34,28 +36,33 @@ export interface ConvertEngine {
   convert(name: string, data: ArrayBuffer, target: { format: ConvertTarget['format']; version: string }, onProgress?: (stage: string, f: number) => void): Promise<ConvertResult>;
 }
 
-export interface QueueHooks {
+export interface QueueHooks<R = JobResult> {
   /** 파일 하나를 시작할 때(방문 통계 열기 시작). 돌려준 함수는 끝날 때 실패(없으면 성공)로 부른다 */
-  begin?(job: Job): ((failure?: Failure) => void) | void;
-  /** 파일 하나가 바뀜(진행·끝) — null이면 목록 전체(넣기·다시 변환·비우기) */
-  change?(job: Job | null): void;
+  begin?(job: Job<R>): ((failure?: Failure) => void) | void;
+  /** 파일 하나가 바뀜(진행·끝) — null이면 목록 전체(넣기·다시 처리·비우기) */
+  change?(job: Job<R> | null): void;
   /** 기다리는 파일을 다 돌았다 */
   idle?(): void;
 }
 
-const MIME: Record<ConvertTarget['format'], string> = { dwg: 'application/acad', dxf: 'application/dxf' };
+/**
+ * 파일 하나의 일: 바이트(옮겨도 된다)와 그 차례의 설정으로 결과를 만든다. progress는 진행 몫(0~1)을 알린다 — 늦은 차례의 알림은 차례가 버린다.
+ * 던진 것은 차례가 failure로 안내로 바꾼다
+ */
+export type FileWork<T, R> = (file: File, data: ArrayBuffer, target: T, progress: (fraction: number) => void) => Promise<R>;
 
-export class ConvertQueue {
-  readonly jobs: Job[] = [];
+export class FileQueue<T, R> {
+  readonly jobs: Job<R>[] = [];
   private nextId = 1;
   private running = false;
   private round = 0;
 
-  /** target: 지금 목록을 변환하는 형식(목록 하나에 형식 하나 — 바꾸려면 rerun) */
+  /** target: 지금 목록을 처리하는 설정(목록 하나에 설정 하나 — 바꾸려면 rerun) */
   constructor(
-    private readonly engine: ConvertEngine,
-    public target: ConvertTarget,
-    private readonly hooks: QueueHooks = {},
+    private readonly work: FileWork<T, R>,
+    private readonly failure: (e: unknown) => Failure,
+    public target: T,
+    private readonly hooks: QueueHooks<R> = {},
   ) {}
 
   /** 돌고 있는가(기다리거나 도는 파일이 있다) */
@@ -63,17 +70,17 @@ export class ConvertQueue {
     return this.running || this.jobs.some((j) => j.state === 'waiting' || j.state === 'working');
   }
 
-  /** 파일을 목록 끝에 넣고 차례로 변환한다 */
-  add(files: readonly File[]): Job[] {
-    const added = files.map((file): Job => ({ id: this.nextId++, file, state: 'waiting', progress: 0 }));
+  /** 파일을 목록 끝에 넣고 차례로 처리한다 */
+  add(files: readonly File[]): Job<R>[] {
+    const added = files.map((file): Job<R> => ({ id: this.nextId++, file, state: 'waiting', progress: 0 }));
     this.jobs.push(...added);
     this.hooks.change?.(null);
     void this.pump();
     return added;
   }
 
-  /** 목록 전체를 다른 형식으로 다시 변환한다(돌던 변환의 결과는 버린다) */
-  rerun(target: ConvertTarget): void {
+  /** 목록 전체를 다른 설정으로 다시 처리한다(돌던 일의 결과는 버린다) */
+  rerun(target: T): void {
     this.target = target;
     this.round++;
     for (const j of this.jobs) {
@@ -86,7 +93,7 @@ export class ConvertQueue {
     void this.pump();
   }
 
-  /** 목록을 비운다(결과 Blob을 놓아 준다 — 돌던 변환의 결과는 버린다) */
+  /** 목록을 비운다(결과 Blob을 놓아 준다 — 돌던 일의 결과는 버린다) */
   clear(): void {
     this.round++;
     this.jobs.length = 0;
@@ -104,11 +111,11 @@ export class ConvertQueue {
     this.hooks.idle?.();
   }
 
-  private next(): Job | undefined {
+  private next(): Job<R> | undefined {
     return this.jobs.find((j) => j.state === 'waiting');
   }
 
-  private async run(job: Job): Promise<void> {
+  private async run(job: Job<R>): Promise<void> {
     const round = this.round;
     const target = this.target;
     const live = () => round === this.round;
@@ -131,27 +138,46 @@ export class ConvertQueue {
     }
     if (!live()) return;
     try {
-      const res = await this.engine.convert(job.file.name, data, target, (stage, f) => {
+      const result = await this.work(job.file, data, target, (f) => {
         if (!live()) return;
-        // 읽기가 대부분의 시간 — 쓰기는 몫을 알리지 않아 끝 몫(0.9)에서 기다린다
-        job.progress = stage === 'write' ? 0.9 : Math.min(0.85, Math.max(0, f) * 0.85);
+        job.progress = f;
         this.hooks.change?.(job);
       });
       if (!live()) return;
-      job.result = {
-        blob: new Blob([res.data as BlobPart], { type: MIME[target.format] }),
-        name: outputName(job.file.name, target.format),
-        source: sourceLabel(res.source.format, res.source.version),
-        target,
-        losses: lossSummary(res.warnings),
-      };
+      job.result = result;
       job.state = 'done';
       job.progress = 1;
       end?.();
       this.hooks.change?.(job);
     } catch (e) {
       if (!live()) return;
-      fail(convertFailure(e instanceof EngineError ? e.code : 'internal', e instanceof Error ? e.message : String(e)));
+      fail(this.failure(e));
     }
+  }
+}
+
+const MIME: Record<ConvertTarget['format'], string> = { dwg: 'application/acad', dxf: 'application/dxf' };
+
+/** DWG 버전 변환 차례: 엔진 워커에서 읽기 → 쓰기(convert) */
+export class ConvertQueue extends FileQueue<ConvertTarget, JobResult> {
+  constructor(engine: ConvertEngine, target: ConvertTarget, hooks: QueueHooks = {}) {
+    super(
+      async (file, data, t, progress) => {
+        const res = await engine.convert(file.name, data, t, (stage, f) => {
+          // 읽기가 대부분의 시간 — 쓰기는 몫을 알리지 않아 끝 몫(0.9)에서 기다린다
+          progress(stage === 'write' ? 0.9 : Math.min(0.85, Math.max(0, f) * 0.85));
+        });
+        return {
+          blob: new Blob([res.data as BlobPart], { type: MIME[t.format] }),
+          name: outputName(file.name, t.format),
+          source: sourceLabel(res.source.format, res.source.version),
+          target: t,
+          losses: lossSummary(res.warnings),
+        };
+      },
+      (e) => convertFailure(e instanceof EngineError ? e.code : 'internal', e instanceof Error ? e.message : String(e)),
+      target,
+      hooks,
+    );
   }
 }

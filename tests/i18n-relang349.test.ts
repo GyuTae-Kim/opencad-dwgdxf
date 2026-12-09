@@ -155,8 +155,11 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       // 큰 파일 알림(relangToasts)·탭 풀이 글·최근 문서(relang)·열기 안내 상자 이름 줄(relang)·도면 정보(대화 상자)
       // + 484차: 켜 둔 채 자정을 넘긴 최근 문서 때 글 다시 쓰기(relang이 부르는 refreshRecent가 줄을 새로 그리고 그 시계를 다시 건다 — 새 언어 꼴로)
       'app/ui/shell.ts': 6,
-      // DWG 버전 변환 쪽 파일 줄의 크기 글·큰 파일 안내 — 쪽이 languagechange에서 줄을 다시 그린다(convert/page.ts paint)
-      'convert/page.ts': 2,
+      // 도구 쪽(DWG 버전 변환·PDF 변환) 파일 줄의 크기 글·큰 파일 안내 — 쪽이 languagechange에서 줄을 다시 그린다(공통 몸 convert/tool.ts paint — page.ts에서 옮김)
+      'convert/tool.ts': 2,
+      // 도구 쪽마다의 결과 줄 끝 글(버전 변환 「읽은 형식 → 저장 형식 · 크기」, PDF 변환 「크기」) — 공통 몸 tool.ts paint가 부르므로 languagechange에서 함께 다시 쓴다
+      'convert/page.ts': 1,
+      'convert/pdf-page.ts': 1,
     });
   });
 });

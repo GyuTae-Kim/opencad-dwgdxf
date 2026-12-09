@@ -5,9 +5,9 @@ import { MODEL_SPACE, tableKey } from '../core/model';
 import { type UnitSettings, unitSettings } from '../core/units';
 import type { LayerState } from '../render/styles';
 import type { SceneMessage } from '../worker/protocol';
-import { type OverlayScene, SpaceScene } from './scene';
-import { EditSession } from '../edit/session';
-import type { GLRenderer } from '../render/webgl';
+import { type OverlayScene, type SceneRenderer, SpaceScene } from './scene';
+// 편집 세션은 형만(앱이 문서를 열 때 만든다 — 출력만 하는 DWG PDF 변환 쪽은 세션 없이 장면만 쓴다)
+import type { EditSession } from '../edit/session';
 import type { VpViewPatch } from './vpzoom';
 
 export interface Camera {
@@ -135,7 +135,7 @@ export class DocState {
     return this.doc.layouts.find((l) => tableKey(l.blockName) === space);
   }
 
-  addScene(renderer: GLRenderer, msg: SceneMessage, space: string): SpaceScene {
+  addScene(renderer: SceneRenderer, msg: SceneMessage, space: string): SpaceScene {
     const key = tableKey(space);
     const old = this.scenes.get(key);
     // 옛 장면을 먼저 놓고 새 장면을 만든다 — 최고 메모리를 한 벌로(편집이 멈출 때마다 다시 짓는 길이다), 만들기 실패 때는 그 공간이 빈다(381차):
@@ -181,13 +181,13 @@ export class DocState {
   }
 
   /** 선종류 배율 장면을 버린다 */
-  dropLtVariants(renderer: GLRenderer): void {
+  dropLtVariants(renderer: SceneRenderer): void {
     for (const v of this.ltVariants.values()) v.scene.dispose(renderer);
     this.ltVariants.clear();
     this.ltPending.clear();
   }
 
-  dispose(renderer: GLRenderer): void {
+  dispose(renderer: SceneRenderer): void {
     this.dropLtVariants(renderer);
     for (const s of this.scenes.values()) s.dispose(renderer);
     for (const e of this.edits.values()) e.overlay?.dispose(renderer);

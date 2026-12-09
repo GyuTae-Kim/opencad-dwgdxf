@@ -206,7 +206,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/viewtools.ts': 1,
       'src/app/xcompare.ts': 2,
       // DWG 버전 변환 쪽 내려받기 주소 풀기(export.ts와 같은 1초 — 내용을 닫지 않음)
-      'src/convert/page.ts': 1,
+      // 도구 쪽 공통 몸(DWG 버전 변환·PDF 변환 — 버전 변환 쪽 page.ts에서 옮김): 내려받기 주소 풀기
+      'src/convert/tool.ts': 1,
       'src/editor.ts': 1,
     });
     // 394차: 둘러보기 다섯(창·비교·참조 편집 갱신)은 ui/dom.ts visibleInterval 한 자리로 — 탭이 숨은 동안 멈추고 보이면 다시(내용을 시간으로 닫지 않음)
