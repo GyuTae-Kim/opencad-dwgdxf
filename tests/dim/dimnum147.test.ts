@@ -93,8 +93,9 @@ describe('편집 커널의 치수 블록 숫자 바꾸기(147차)', () => {
     const d = dim(doc, 1, { ...DEC, 271: 0, 78: 8 }, acad);
     expect(blockText(doc, d)).toBe('\\A1;1');
     expect(scale2(doc, d).text).toBe('\\A1;2');
-    // 블록 안 다른 서식 코드의 숫자도 건너뛴다
-    const o = dim(doc, 1, { ...DEC, 271: 0, 78: 8 }, (t) => (t.text = '\\A1;\\H1;1 MM'));
+    // 블록 안 다른 서식 코드의 숫자도 건너뛴다 — 594차부터 축척은 글 안 절대 높이(`\H`)도 × 2라(블록 그림과 같게)
+    // 넣는 값을 `\H0.5;`로: 축척 뒤 `\H1;`(「1」이 든 서식 코드)이 숫자 바꾸기에 걸리지 않는지 계속 가린다
+    const o = dim(doc, 1, { ...DEC, 271: 0, 78: 8 }, (t) => (t.text = '\\A1;\\H0.5;1 MM'));
     expect(scale2(doc, o).text).toBe('\\A1;\\H1;2 MM');
   });
 
