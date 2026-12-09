@@ -306,14 +306,36 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
     let done = false;
     const order = [...colors];
     let pick = 0;
-    // listbox: 줄(option)의 부모 역할 — 전에는 option만 있었다(428차 — WCAG 1.3.1·4.1.2). 이름은 위 안내 글
-    const list = h('div', { role: 'listbox', 'aria-labelledby': 'cdo-note', style: 'display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto;border:1px solid var(--border, #555);padding:4px;min-width:260px' });
+    /** 줄 id(577차 — 활성 항목 aria-activedescendant가 가리키는 이름표): 색 열쇠마다 번호라 위로·아래로로 다시 그려도 같은 색이면 같은 id.
+     *  상자는 한 번에 하나(모달)라 접두어 하나(576차 dsm-opt-N·tsd-opt-N 꼴) */
+    const optId = new Map(colors.map((k, i) => [k, `cdo-opt-${i + 1}`] as const));
+    // listbox: 줄(option)의 부모 역할 — 전에는 option만 있었다(428차 — WCAG 1.3.1·4.1.2). 이름은 위 안내 글.
+    // Tab으로 초점을 받고(577차 — 전에는 tabindex도 키 처리도 없어 키보드로는 처음 고른 첫 색만 옮길 수 있었다) ↑↓·Home·End가 고름을 옮긴다
+    const list = h('div', {
+      tabindex: '0',
+      role: 'listbox',
+      'aria-labelledby': 'cdo-note',
+      style: 'display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto;border:1px solid var(--border, #555);padding:4px;min-width:260px',
+      onkeydown: (ev: Event) => {
+        const e = ev as KeyboardEvent;
+        const k = e.key;
+        // APG 하나 고르기 listbox(576차 꼴 — 고름이 초점을 따름, 끝에서 돌지 않음, 누름과 같은 길). Alt/Ctrl/⌘+화살표로 순서를 옮기는 새 단축키는 두지 않는다(결정 거리 — 옮기기는 단추)
+        if ((k !== 'ArrowDown' && k !== 'ArrowUp' && k !== 'Home' && k !== 'End') || e.altKey || e.ctrlKey || e.metaKey) return;
+        const n = order.length;
+        if (!n) return;
+        e.preventDefault();
+        pick = k === 'Home' ? 0 : k === 'End' ? n - 1 : Math.min(n - 1, Math.max(0, pick + (k === 'ArrowDown' ? 1 : -1)));
+        render();
+        show();
+      },
+    });
     const render = () => {
       list.replaceChildren(
         ...order.map((k, i) =>
           h(
             'div',
             {
+              id: optId.get(k),
               role: 'option',
               'aria-selected': String(i === pick),
               style: `padding:3px 6px;cursor:pointer;${i === pick ? 'background:var(--bg-active);color:#fff' : ''}`,
@@ -327,13 +349,20 @@ function cdorderDialog(colors: string[], place: 'F' | 'B'): Promise<{ order: str
           ),
         ),
       );
+      // 활성 항목 = 고른 줄(577차 — 하나 고르기 listbox: 고름이 초점을 따름)
+      const active = optId.get(order[pick] ?? '');
+      if (active) list.setAttribute('aria-activedescendant', active);
+      else list.removeAttribute('aria-activedescendant');
     };
+    /** 고른 줄을 보이게(577차 — 키·위로·아래로로 옮긴 줄이 목록 굴림 밖으로 나가지 않게) */
+    const show = () => (list.children[pick] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
     const move = (d: number) => {
       const j = pick + d;
       if (j < 0 || j >= order.length) return;
       [order[pick], order[j]] = [order[j]!, order[pick]!];
       pick = j;
       render();
+      show();
     };
     const sel = h('select', { 'aria-label': '고른 객체를 놓을 자리' }, h('option', { value: 'F' }, '다른 객체의 맨 앞으로'), h('option', { value: 'B' }, '다른 객체의 맨 뒤로')) as HTMLSelectElement;
     sel.value = place;

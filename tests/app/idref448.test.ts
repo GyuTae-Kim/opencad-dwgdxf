@@ -98,6 +98,7 @@ const REF_TABLE = [
   'src/app/designcenter.ts aria-activedescendant 1', // dc-opt-N(573차 — 내용 목록 활성 항목, 이름마다 번호; 없으면 removeAttribute)
   'src/app/dimstyle.ts aria-activedescendant 1', // dsm-opt-N(576차 — 치수 스타일 관리자 스타일 목록 활성 항목 = 고른 줄, 열쇠마다 번호; 숨으면 removeAttribute)
   'src/app/dimstyle.ts aria-describedby 1', // ds-error-<변수>(틀린 칸일 때만)
+  'src/app/express-draw.ts aria-activedescendant 1', // cdo-opt-N(577차 — CDORDER 색 순서 목록 활성 항목 = 고른 줄, 색 열쇠마다 번호; 없으면 removeAttribute)
   'src/app/express-draw.ts aria-labelledby 1', // cdo-note
   'src/app/filecmds-layout.ts aria-labelledby 1', // wz-<묶음>-t
   'src/app/layerfilter-ui.ts aria-labelledby 2', // lf-prev-t·lf-def-t

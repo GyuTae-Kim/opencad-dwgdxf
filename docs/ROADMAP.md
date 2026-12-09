@@ -4131,8 +4131,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   F2·Delete만 있어 키보드로 다른 스타일을 고를 수 없었다(WCAG 2.1.1) → APG 하나 고르기 꼴(575차 PickList 하나 고르기와 같은 뜻 — 고름이 초점을 따름): ↑↓·Home/End가 고름을 옮김(끝에서 돌지 않음, 누름과 같은 길 —
   미리보기·설명·칸이 따라가고 문자 스타일은 고친 채면 먼저 물음)·활성 항목 `aria-activedescendant` = 고른 줄(줄 id `dsm-opt-N`·`tsd-opt-N` — 다시 그려도 같은 이름이면 같은 id, `<스타일 재지정>` 줄 포함, 거르기로 숨으면 지움)·
   보이게 스크롤·F2·Delete 그대로(고른 줄 모양은 이미 있는 배경·outline). tests/app/stylelistkeys576.test.ts — 진짜 DIMSTYLE·STYLE, 고치기 전 실패 둘(어긴 것 54·40)
-- [ ] 다음 후보(576차 셈 — `role: 'listbox'` 여덟 자리): 키보드로 고를 수 없는 것은 CDORDER 색 순서 목록(`app/express-draw.ts:310` — tabindex·키 처리 0, 줄은 누름만) 하나. 주석 축척 목록(`app/annoscale-ui.ts:64`)은 ↑↓가 고름을 옮김 — 그대로,
-  블록 팔레트 격자(`app/blkcmds-palette.ts:151`)는 항목마다 tabindex 0·키 처리(4023 Tab 자리 판단 그대로), 추가 각도·설계 센터(573)·도면층 도구(575)·두 스타일 목록(576)은 활성 항목·화살표 있음.
+- [x] 접근성 — CDORDER 색 순서 목록 키보드(577차 — 리드가 정함, 576차 셈): CDORDER(색상별 그리기 순서) 상자의 색 순서 목록(`app/express-draw.ts`)은 listbox인데 tabindex·키 처리가 없고 줄은 누름만이라
+  키보드로는 상자를 연 때 고른 첫 색만 「위로」·「아래로」로 옮길 수 있었다(WCAG 2.1.1) → 576차 꼴(APG 하나 고르기 — 고름이 초점을 따름): 목록 `tabindex: 0`·↑↓·Home/End가 고름을 옮김(끝에서 돌지 않음, 굴림 막음, 누름과 같은 길)·
+  활성 항목 `aria-activedescendant` = 고른 줄(줄 id `cdo-opt-N` — 색 열쇠마다 번호라 위로·아래로로 다시 그려도 같은 색이면 같은 id)·키·위로·아래로로 옮긴 줄을 보이게 스크롤. 옮기기는 단추 그대로(Alt/Ctrl/⌘+화살표 0).
+  tests/app/cdorderkeys577.test.ts — 진짜 CDORDER(키보드로 바꾼 순서가 확인 뒤 결과 줄에 그대로인지까지), 고치기 전 어긴 것 44
+- [x] 셈(577차 — `role: 'option'` 아홉 자리·listbox 여덟): option은 모두 listbox 안(밖 0, setAttribute·큰따옴표 꼴 0)이고 부모 listbox인데 키보드로 고를 수 없는 자리는 CDORDER 고침 뒤 0 — 이 갈래 다음 후보 없음
+  (주석 축척 ↑↓ 그대로·블록 팔레트 항목 tabindex 0·키 처리(4023 Tab 자리 판단 그대로)·추가 각도·설계 센터(573)·도면층 도구(575)·두 스타일 목록(576)·CDORDER(577)는 활성 항목·화살표 있음).
+- [ ] 결정 거리(577차): CDORDER 순서 옮기기 단축키(Alt/Ctrl+↑↓ 등) — APG 재배열 목록은 「위로」·「아래로」 단추가 기본이고 새 키는 다른 단축키·화면 읽기 프로그램 키와 겹칠 수 있어 사용자 결정. 지금은 단추만.
 - [ ] 다음 후보(562~570차가 남긴 것): HATCHEDIT 선 간격 물음 기본값 `<${c.spacing}>`(`app/hatchedit.ts:227` 날 값 — 같은 뜻 이웃이 -HATCH 선 간격 `fmt4`·HATCH 「현재 설정」 `_USER` 간격 `formatLength` 둘이라 566차 축척처럼 갈릴 수 있음, 먼저 진짜 App 시험으로 셈)·
   결정 거리: XATTACH 회전 각도 물음 기본값(`app/blkcmds-xref.ts:76`·`:167` 날 값 — ① 끝 0 뺀 소수 넷째 `+toFixed(4)`(ATTEDIT 새 회전 각도 `app/dashcmds-insert.ts:423`·-HATCH 각도 꼴 — 끝이 있는 값 그대로, 57.2958) ② 정수 `toFixed(0)`(CHANGE 새 블록 회전 각도 `app/propcmds.ts:208`·ROTATE·HATCHEDIT 각도 꼴 — 57, `45d30'`의 45.5가 「46」); 기본값이 변수인 각도 물음 넓게도 ① 4줄·② 7줄·-STYLE 기울기 `degText` 소수 여섯째 1줄; 고르면 xrefrot567 셈 6을 0으로)·
   결정 거리 표시: 그라데이션 색조 물음 기본값 `<${g.tint}>`(`app/dashcmds-hatch.ts:665` 날 값 — 같은 뜻 이웃인 HATCH 대화 상자 숫자 칸·「현재 설정」 `(색조 …)`도 모두 날 값이라 따를 꼴이 없음)·
