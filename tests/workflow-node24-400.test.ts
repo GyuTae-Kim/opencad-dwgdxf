@@ -10,6 +10,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
+/**
+ * 단계 셸 상한(569차 — 아래 421·422·423·426차 셸 시험이 함께 씀): 멈춘 셸만 잡는 몫. 셸 안 쉼·시계는 가짜(진짜 쉼 0)라 따로 돌리면 셸 하나가
+ * 약 70~350 ms인데, 568차 끝 묶음(가져오기 합 598 s)에서 20 s 상한에 끊겨 「끝 값 null」로만 실패했다(따로 다시 돌리면 통과; 421차 셸은 상한도 없었다) —
+ * 상한을 넉넉히 하고, 끊기거나 못 띄우면 그 까닭으로 곧 실패한다. `it` 상한(vite.config.ts testTimeout 120 s)보다 작게 둔다: 셸을 기다리는 동안
+ * 시험 몸이 이벤트 고리를 막아 vitest 시계는 몸이 끝난 뒤에야 세므로, 이 상한이 먼저 끊고 까닭을 남긴다(남은 반은 같은 시험의 다른 셸 몫).
+ */
+const SHELL_LIMIT_MS = 60_000;
+const shell = (args: string[], options: { cwd?: string; env: NodeJS.ProcessEnv }) => {
+  const r = spawnSync('bash', args, { ...options, encoding: 'utf8', timeout: SHELL_LIMIT_MS });
+  if (r.error || r.signal) {
+    const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+    const why =
+      code === 'ETIMEDOUT'
+        ? `시간 초과 — ${SHELL_LIMIT_MS} ms 상한 안에 끝나지 않아 끊음(신호 ${r.signal ?? '없음'})`
+        : r.error
+          ? `셸을 띄우지 못함(${code ?? r.error.message})`
+          : `신호 ${r.signal}로 끝남`;
+    throw new Error(`단계 셸 ${why} — 그때까지 출력 「${`${r.stdout ?? ''}${r.stderr ?? ''}`.slice(0, 300)}」`);
+  }
+  return r;
+};
+
 /** 액션(소유자/이름 — 하위 경로 restore·save는 같은 판) → Node 24로 도는 가장 낮은 큰 판 */
 const NODE24: Record<string, number> = {
   'actions/checkout': 5,
@@ -228,8 +250,7 @@ describe('main 배포 실패 경고(421차)', () => {
   const run = (out: string, rc = 0) => {
     const summary = join(dir, `summary-${++seq}.md`);
     const args = join(dir, `args-${seq}.txt`);
-    const r = spawnSync('bash', ['-e', '-c', script], {
-      encoding: 'utf8',
+    const r = shell(['-e', '-c', script], {
       env: { PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_STEP_SUMMARY: summary, FAKE_GH_OUT: out, FAKE_GH_RC: String(rc), FAKE_GH_ARGS: args },
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '', args: existsSync(args) ? readFileSync(args, 'utf8') : '' };
@@ -345,10 +366,8 @@ describe('배포 뒤 실제 사이트 확인(422차)', () => {
     const f = (n: string) => join(dir, `${n}-${id}.txt`);
     writeFileSync(f('n'), '0\n');
     writeFileSync(f('clock'), '1000\n');
-    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+    const r = shell(['-e', '-o', 'pipefail', '-c', script], {
       cwd: o.cwd ?? built,
-      encoding: 'utf8',
-      timeout: 20_000,
       env: {
         PATH: `${bin}:${process.env.PATH ?? ''}`,
         GITHUB_STEP_SUMMARY: f('summary'),
@@ -472,9 +491,7 @@ describe('main 배포 시험 되풀이 건너뛰기(423차)', () => {
   const run = (o: { pulls?: string; mine?: string; theirs?: string; checks?: string; rc?: number; late?: boolean }) => {
     const id = ++seq;
     const f = (n: string) => join(dir, `${n}-${id}.txt`);
-    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
-      encoding: 'utf8',
-      timeout: 20_000,
+    const r = shell(['-e', '-o', 'pipefail', '-c', script], {
       env: {
         PATH: `${dir}:${process.env.PATH ?? ''}`,
         GITHUB_REPOSITORY: 'owner/repo',
@@ -634,9 +651,7 @@ describe('앱 번들 꾸러미 취약점 알림(426차)', () => {
   const run = (out: string, rc = 0) => {
     const summary = join(dir, `summary-${++seq}.md`);
     const args = join(dir, `args-${seq}.txt`);
-    const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
-      encoding: 'utf8',
-      timeout: 20_000,
+    const r = shell(['-e', '-o', 'pipefail', '-c', script], {
       env: { PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_STEP_SUMMARY: summary, FAKE_NPM_OUT: out, FAKE_NPM_RC: String(rc), FAKE_NPM_ARGS: args },
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}`, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '', args: existsSync(args) ? readFileSync(args, 'utf8') : '' };

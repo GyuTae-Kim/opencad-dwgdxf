@@ -4106,7 +4106,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 시험 안정 — `tests/ui/reopen395.test.ts` 「나)」가 무거운 부하에서 흔들린 까닭(568차, 567차 끝 묶음에서 한 번 실패 — 리드가 정함): 고정 기다림이 늦은 일보다 먼저 끝난 것이 아니라, 앞 시험의 고침이 건
   깊이 확대 다시 나누기 시계(`app/app.ts` `scheduleDetail` — 벽시계 250 ms)가 느려진 「나)」 안에서 울려 기본 장면이 없는 가짜 도면의 장면을 놓음(임시 300 ms로 같은 실패 재현). 시계를 거두고 시험 동안 막아 고침(단언 그대로, 앱 코드 0).
   같은 꼴(고정 기다림 뒤 앱 시계가 바꾸는 상태를 읽는 tests/ui 시험) 셈 0.
-- [ ] 다음 후보(562~568차가 남긴 것): 셸 시험 `spawnSync` 20초 상한(568차 끝 묶음 — `tests/provenmerge465.test.ts`·`tests/workflow-node24-400.test.ts`가 무거운 부하에서 「끝 값 null」로 한 번 끊기고 따로 돌리면 통과, 먼저 셈)·
+- [x] 시험 안정 — 셸 시험 `spawnSync` 20초 상한(569차, 568차 끝 묶음에서 `tests/provenmerge465.test.ts`·`tests/workflow-node24-400.test.ts`가 「끝 값 null」로 한 번 끊김 — 리드가 정함): 셸 안 진짜 쉼 0 s·따로 셸 하나 약 60~350 ms인데
+  무거운 부하에서 20 s에 끊겼고, 실패 글은 `status`만 써 시간 초과라는 말이 없었다(`it` 상한 120 s는 동기 몸을 끊지 못함). 파일마다 도우미 하나로 상한 60 s(`it` 상한보다 작게)·끊기면
+  「시간 초과 — 60000 ms 상한 …(신호 SIGTERM)」으로 곧 실패(단언 그대로, 앱 코드 0 — 임시 1 ms로 옛 글·새 글 재현). 같은 꼴 triage448·expiry443·reentry429도 함께(421차 셸은 상한도 새로).
+- [ ] 다음 후보(562~569차가 남긴 것): 셸 시험 상한 없음 — `tests/app/readable441.test.ts:517`(가짜 gh 단계 셸 `spawnSync`에 상한이 없어 멈추면 시험 일꾼이 공용 상한까지 막힘 — 569차 셈, 같은 꼴 도우미로 상한·까닭 글)·
   HATCHEDIT 선 간격 물음 기본값 `<${c.spacing}>`(`app/hatchedit.ts:227` 날 값 — 같은 뜻 이웃이 -HATCH 선 간격 `fmt4`·HATCH 「현재 설정」 `_USER` 간격 `formatLength` 둘이라 566차 축척처럼 갈릴 수 있음, 먼저 진짜 App 시험으로 셈)·
   결정 거리: XATTACH 회전 각도 물음 기본값(`app/blkcmds-xref.ts:76`·`:167` 날 값 — ① 끝 0 뺀 소수 넷째 `+toFixed(4)`(ATTEDIT 새 회전 각도 `app/dashcmds-insert.ts:423`·-HATCH 각도 꼴 — 끝이 있는 값 그대로, 57.2958) ② 정수 `toFixed(0)`(CHANGE 새 블록 회전 각도 `app/propcmds.ts:208`·ROTATE·HATCHEDIT 각도 꼴 — 57, `45d30'`의 45.5가 「46」); 기본값이 변수인 각도 물음 넓게도 ① 4줄·② 7줄·-STYLE 기울기 `degText` 소수 여섯째 1줄; 고르면 xrefrot567 셈 6을 0으로)·
   결정 거리 표시: 그라데이션 색조 물음 기본값 `<${g.tint}>`(`app/dashcmds-hatch.ts:665` 날 값 — 같은 뜻 이웃인 HATCH 대화 상자 숫자 칸·「현재 설정」 `(색조 …)`도 모두 날 값이라 따를 꼴이 없음)·
