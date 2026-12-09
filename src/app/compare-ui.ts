@@ -273,7 +273,8 @@ export class CompareToolbar {
       h('div', { class: 'row' }, h('span', {}, '허용 오차(소수점 자릿수)'), tol),
       ...(this.opts.extraSettings?.() ?? []),
     );
-    if (at >= 0) ctls()[at]?.focus();
+    // 같은 자리 새 칸이라 화면을 옮기지 않는다(570차 — 465차 꼴: 이미 보던 자리)
+    if (at >= 0) ctls()[at]?.focus({ preventScroll: true });
   }
 
   dispose(): void {
