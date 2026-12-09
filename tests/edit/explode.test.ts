@@ -353,7 +353,8 @@ describe('explodeEntity — 주석·문자·해치', () => {
   it('공차 → 틀 선 + MTEXT, 표 → 블록 그림', () => {
     const t: ToleranceEntity = { type: 'TOLERANCE', ...base('TO'), dimStyle: 'Standard', insert: P(0, 0), text: '{\\Fgdt;j}%%v0.1', direction: P(1, 0) };
     const r = explodeEntity(t, doc);
-    expect(r.add!.filter((e) => e.type === 'LINE').length).toBe(4);
+    // 586차: 그리기와 같은 칸 틀(toleranceLayout) — 기호 칸 4 + 값 칸 4 + 위치 기호(원 24 + 십자 2). 전에는 글 전체를 두른 상자 하나(4)
+    expect(r.add!.filter((e) => e.type === 'LINE').length).toBe(34);
     expect(r.add!.some((e) => e.type === 'MTEXT')).toBe(true);
     doc.blocks.set('*T1', { name: '*T1', handle: 'T1', recordHandle: 'T2', basePoint: P(0, 0), flags: 1, entities: [line(0, 0, 10, 0), line(0, -5, 10, -5)] });
     const tb: TableEntity = { type: 'ACAD_TABLE', ...base('TB'), block: '*T1', insert: P(100, 0), direction: P(0, 1), scale: P(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [5], columnWidths: [10] };
