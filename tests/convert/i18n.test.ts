@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { localizeHtml } from 'opencad-site-kit/i18n/localization-plugin';
+import { OPENCAD_ANALYTICS, OPENCAD_SITE } from 'opencad-site-kit/presets/opencad';
 // 사전 넷은 site/i18n.mjs가 넣는다(빌드·시험용 — 앱은 그 언어 쪽에서만 받는다)
 import { translate } from '../../site/i18n.mjs';
 import { site } from '../../tools/site.mjs';
@@ -131,6 +132,17 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
       expect(doc.querySelector('link[rel="canonical"]')!.getAttribute('href'), l).toBe(`${PAGE.url}${l}/`);
       expect(doc.querySelector('script[type="application/ld+json"]')!.textContent, l).not.toMatch(HANGUL);
     }
+  });
+});
+
+describe('공용 설정(opencad-site-kit 프리셋)과 도구 쪽 목록', () => {
+  it('도구 쪽마다 방문 통계 쪽(주소·제목 「OpenCAD | 쪽 이름」 — 앱 dwgdxf로 세고 page_location은 그 쪽 언어 주소)과 앱 번역층의 주소 규칙 뿌리가 있다', () => {
+    const roots = site.pages.map((p) => new URL(p.url).pathname);
+    expect(roots).toEqual(['/opencad-dwgdxf/dwg-version-converter/', '/opencad-dwgdxf/dwg-pdf-converter/']);
+    expect(OPENCAD_ANALYTICS.apps.dwgdxf!.pages).toEqual(site.pages.map((p) => ({ path: new URL(p.url).pathname, title: `OpenCAD | ${p.name}` })));
+    for (const r of roots) expect(OPENCAD_SITE.routes.apps, r).toContain(r);
+    // 쪽 이름 「DWG PDF 변환」 — 이동 경로 끝·방문 통계 제목이 같은 이름
+    expect(site.pages.find((p) => p.path === 'dwg-pdf-converter/')!.name).toBe('DWG PDF 변환');
   });
 });
 

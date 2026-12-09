@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { configureI18n } from 'opencad-site-kit/i18n/core';
 import { resolvePages } from 'opencad-site-kit/seo/pages';
 import metadata from '../../site/metadata.json';
 import { pages } from '../../site/pages.mjs';
@@ -202,9 +201,6 @@ describe('DWG PDF 변환 쪽 화면', () => {
   it('다른 언어(?lang=en): 결과 칸(제목·쪽 수·알림·상태)을 한국어 없이 옮기고, 머리 정보는 PDF 변환 쪽의 그 언어 정보로', async () => {
     history.replaceState(null, '', '/dwg-pdf-converter/?lang=en');
     const info = resolvePages(metadata, null, pages).find((p) => p.path === 'dwg-pdf-converter/')!;
-    // 주소 규칙의 도구 쪽 뿌리: 빌드는 쪽 목록(site/pages.mjs)으로 넘기고(tools/site.mjs defineSite), 앱 번역층은 공용 설정(OPENCAD_SITE.routes)에서
-    // 받는다 — 이 쪽이 공용 설정에 들기 전(site-kit #31)이라 빌드와 같은 뿌리를 넘긴다(같은 사이트 정보면 앞 규칙에 더해진다)
-    configureI18n({ metadata, pageRoots: pages.map((p) => new URL(p.path, metadata.url).pathname) });
     document.head.insertAdjacentHTML('beforeend', `<title translate="no">${info.metadata.title}</title><meta name="description" content="${info.metadata.description}"><link rel="canonical" href="${info.url}">`);
     const dispose = await installLocalization(document.getElementById('app')!, { page: info });
     try {
@@ -223,6 +219,7 @@ describe('DWG PDF 변환 쪽 화면', () => {
       expect(shown($('#cv-results'))).not.toMatch(/[가-힣]/);
       expect(shown($('#cv-status'))).not.toMatch(/[가-힣]/);
       expect(document.title).toBe('DWG to PDF Converter — Convert CAD Drawings to PDF for Free | OpenCAD');
+      // 대표 주소는 그 쪽의 언어 주소 — 앱 번역층의 주소 규칙은 공용 설정(OPENCAD_SITE.routes — site-kit #31부터 이 쪽 뿌리가 든다)
       expect(document.querySelector('link[rel="canonical"]')!.getAttribute('href')).toBe('https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/en/');
     } finally {
       dispose();
