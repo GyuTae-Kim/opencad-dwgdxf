@@ -181,6 +181,20 @@ function isHandleCode(code: number): boolean {
   return (code >= 320 && code <= 369) || (code >= 390 && code <= 399) || code === 480 || code === 481 || code === 1005;
 }
 
+/** 이름을 바꿔 들일 수 있는 표 기록 종류 */
+export type RenameKind = 'layer' | 'linetype' | 'textStyle' | 'dimStyle' | 'block';
+
+/**
+ * 표 기록 이름 규칙(외부 참조 결합 BIND — 616차). 없으면 원본 이름 그대로 들인다(붙여넣기·INSERT 꼴).
+ * 사전 항목(다중 지시선·테이블·여러 줄 스타일)은 이름을 바꾸지 않는다(AutoCAD BINDTYPE 도움말은 표 기록 꼴만 적음).
+ */
+export interface CopierNaming {
+  /** 원본 이름 → 이 도면의 이름(결합: `refedit/names.ts` `bindMapper` — `XREF$n$이름`, 고정 이름은 그대로) */
+  rename: (kind: RenameKind, name: string) => string;
+  /** 새로 만드는 도면층의 상태(결합: 이 도면의 `XREF|도면층` 재지정). 원본 이름으로 묻는다 — 선종류·플롯 스타일은 원본 도면층 것 */
+  layerFrom?: (srcName: string) => Layer | undefined;
+}
+
 /**
  * 한 원본 도면 → 이 도면 복사기. 같은 복사기로 여러 정의를 가져오면 의존 정의를 한 번만 만든다.
  */
@@ -209,7 +223,14 @@ export class DefinitionCopier {
     readonly src: CadDocument,
     readonly dst: CadDocument,
     readonly newHandle: () => string,
+    /** 표 기록 이름 규칙(결합 — 없으면 원본 이름) */
+    readonly naming?: CopierNaming,
   ) {}
+
+  /** 이름 규칙이 있으면 이 도면에서 쓸 이름(없으면 undefined — 원본 이름 그대로) */
+  private bound(kind: RenameKind, name: string): string | undefined {
+    return this.naming?.rename(kind, name);
+  }
 
   /** 지금까지의 작업(정의 추가 → 사전 갱신 순) */
   finish(): EditOp[] {
@@ -275,7 +296,8 @@ export class DefinitionCopier {
     const m = this.memo('layer', name);
     if (m !== undefined) return m;
     const key = tableKey(name);
-    const have = this.dst.layers.get(key);
+    const dn = this.bound('layer', name);
+    const have = this.dst.layers.get(dn === undefined ? key : tableKey(dn));
     if (have) {
       this.remember('layer', name, have.name);
       return have.name;
@@ -286,16 +308,18 @@ export class DefinitionCopier {
       return '0';
     }
     const L = this.src.layers.get(key);
-    const after: Layer = L
-      ? { ...structuredClone(L), handle: this.newHandle(), flags: L.flags & ~(16 | 32 | 64) }
-      : { name, handle: this.newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 };
+    // 결합은 이 도면의 `XREF|도면층` 상태(재지정)로 만든다 — 선종류·플롯 스타일은 원본 도면층 것
+    const S = this.naming?.layerFrom?.(L?.name ?? name) ?? L;
+    const after: Layer = S
+      ? { ...structuredClone(S), ...(dn === undefined ? {} : { name: dn }), handle: this.newHandle(), flags: S.flags & ~(16 | 32 | 64) }
+      : { name: dn ?? name, handle: this.newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 };
     delete after.xdict;
     if (L?.handle) this.handles.set(normalizeHandle(L.handle), after.handle);
     this.remember('layer', name, after.name, after.handle);
-    after.linetype = this.linetype(after.linetype) ?? 'Continuous';
+    after.linetype = this.linetype(L?.linetype ?? after.linetype) ?? 'Continuous';
     after.plotStyle = this.plotStyle(L?.plotStyle);
     if (after.plotStyle === undefined) delete after.plotStyle;
-    this.ops.push({ kind: 'layer', key, before: null, after });
+    this.ops.push({ kind: 'layer', key: dn === undefined ? key : tableKey(dn), before: null, after });
     this.added.push({ kind: 'layer', name: after.name });
     return after.name;
   }
@@ -317,7 +341,8 @@ export class DefinitionCopier {
     if (key === 'BYLAYER' || key === 'BYBLOCK') return name;
     const m = this.memo('linetype', name);
     if (m !== undefined) return m;
-    const have = this.dst.linetypes.get(key);
+    const dn = this.bound('linetype', name);
+    const have = this.dst.linetypes.get(dn === undefined ? key : tableKey(dn));
     if (have) {
       this.remember('linetype', name, have.name);
       return have.name;
@@ -328,7 +353,7 @@ export class DefinitionCopier {
       this.remember('linetype', name, fallback);
       return fallback;
     }
-    const after: Linetype = { ...structuredClone(L), handle: this.newHandle(), flags: L.flags & ~(16 | 32 | 64) };
+    const after: Linetype = { ...structuredClone(L), ...(dn === undefined ? {} : { name: dn }), handle: this.newHandle(), flags: L.flags & ~(16 | 32 | 64) };
     delete after.xdict;
     if (L.handle) this.handles.set(normalizeHandle(L.handle), after.handle);
     this.remember('linetype', name, after.name, after.handle);
@@ -338,7 +363,7 @@ export class DefinitionCopier {
       if (h) el.styleHandle = h;
       else delete el.styleHandle;
     }
-    this.ops.push({ kind: 'linetype', key, before: null, after });
+    this.ops.push({ kind: 'linetype', key: tableKey(after.name), before: null, after });
     this.added.push({ kind: 'linetype', name: after.name });
     return after.name;
   }
@@ -349,7 +374,8 @@ export class DefinitionCopier {
     const m = this.memo('textStyle', name);
     if (m !== undefined) return m;
     const key = tableKey(name);
-    const have = this.dst.textStyles.get(key);
+    const dn = this.bound('textStyle', name);
+    const have = this.dst.textStyles.get(dn === undefined ? key : tableKey(dn));
     if (have) {
       this.remember('textStyle', name, have.name || name);
       return have.name || name;
@@ -360,17 +386,17 @@ export class DefinitionCopier {
       this.remember('textStyle', name, std);
       return std;
     }
-    const after = this.copyTextStyle(S, key);
+    const after = this.copyTextStyle(S, dn === undefined ? key : tableKey(dn), dn);
     this.remember('textStyle', name, after.name, after.handle);
     return after.name;
   }
 
-  private copyTextStyle(S: TextStyle, key: string): TextStyle {
-    const after: TextStyle = { ...structuredClone(S), handle: this.newHandle(), flags: S.flags & ~(16 | 32 | 64) };
+  private copyTextStyle(S: TextStyle, key: string, dn?: string): TextStyle {
+    const after: TextStyle = { ...structuredClone(S), ...(dn === undefined ? {} : { name: dn }), handle: this.newHandle(), flags: S.flags & ~(16 | 32 | 64) };
     delete after.xdict;
     if (S.handle) this.handles.set(normalizeHandle(S.handle), after.handle);
     this.ops.push({ kind: 'textStyle', key: S.name ? key : `*SHAPE:${after.handle}`, before: null, after });
-    if (S.name) this.added.push({ kind: 'textStyle', name: S.name });
+    if (S.name) this.added.push({ kind: 'textStyle', name: after.name });
     return after;
   }
 
@@ -401,7 +427,8 @@ export class DefinitionCopier {
     const m = this.memo('dimStyle', name);
     if (m !== undefined) return m;
     const key = tableKey(name);
-    const have = this.dst.dimStyles.get(key);
+    const dn = this.bound('dimStyle', name);
+    const have = this.dst.dimStyles.get(dn === undefined ? key : tableKey(dn));
     if (have) {
       this.remember('dimStyle', name, have.name);
       return have.name;
@@ -412,7 +439,7 @@ export class DefinitionCopier {
       this.remember('dimStyle', name, std);
       return std;
     }
-    const after: DimStyle = { ...structuredClone(D), handle: this.newHandle(), flags: D.flags & ~(16 | 32 | 64) };
+    const after: DimStyle = { ...structuredClone(D), ...(dn === undefined ? {} : { name: dn }), handle: this.newHandle(), flags: D.flags & ~(16 | 32 | 64) };
     delete after.xdict;
     if (D.handle) this.handles.set(normalizeHandle(D.handle), after.handle);
     this.remember('dimStyle', name, after.name, after.handle);
@@ -426,7 +453,7 @@ export class DefinitionCopier {
       const l = v[k];
       if (typeof l === 'string' && l) v[k] = this.linetype(l) ?? l;
     }
-    this.ops.push({ kind: 'dimStyle', key, before: null, after });
+    this.ops.push({ kind: 'dimStyle', key: tableKey(after.name), before: null, after });
     this.added.push({ kind: 'dimStyle', name: after.name });
     return after.name;
   }
@@ -477,17 +504,19 @@ export class DefinitionCopier {
       return null;
     }
     const anon = def.name.startsWith('*');
-    if (!anon && this.dst.blocks.has(key)) {
-      const have = this.dst.blocks.get(key)!;
+    const dn = anon ? undefined : this.bound('block', def.name);
+    const dkey = dn === undefined ? key : tableKey(dn);
+    if (!anon && this.dst.blocks.has(dkey)) {
+      const have = this.dst.blocks.get(dkey)!;
       this.remember('block', name, have.name);
       const rec = this.src.blockRecords.get(key)?.handle ?? def.recordHandle;
       if (rec) this.handles.set(normalizeHandle(rec), this.recordHandle('block', have.name) ?? have.recordHandle);
       return have.name;
     }
     if (def.flags & 4) return null;
-    if (this.busy.has(key)) return anon ? null : def.name;
+    if (this.busy.has(key)) return anon ? null : (dn ?? def.name);
     this.busy.add(key);
-    const newName = anon ? this.anonName(def.name) : def.name;
+    const newName = anon ? this.anonName(def.name) : (dn ?? def.name);
     const nkey = tableKey(newName);
     this.newBlocks.add(nkey);
     const recH = this.newHandle();
