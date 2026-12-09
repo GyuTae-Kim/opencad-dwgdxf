@@ -1,14 +1,14 @@
 {
-  "lastmod": "2026-12-09T14:17:59Z",
-  "fingerprint": "0318105471b150940f7aeb4f56d8379aa9740796c68fad61de2357662a6116b5",
+  "lastmod": "2026-12-09T14:35:08Z",
+  "fingerprint": "2f90eb4c54ff53301a9256236def5cf197ab277173c9516b73d74e805c1d5376",
   "pages": {
     "dwg-version-converter/": {
-      "lastmod": "2026-12-09T14:17:59Z",
-      "fingerprint": "7d08381f56a8ef804451ef229cc53d5fcfd69e5f6d7f08ced9fd03ad164d485a"
+      "lastmod": "2026-12-09T14:35:08Z",
+      "fingerprint": "37ac9b7ae336c3ba271049db6b815ce24d962f2657446ffa108e4aa8fff27590"
     },
     "dwg-pdf-converter/": {
-      "lastmod": "2026-12-09T14:17:59Z",
-      "fingerprint": "0cb31d792e5327c6107b7ea75367195ee262ace5ece3da82aefa7713a46cc932"
+      "lastmod": "2026-12-09T14:35:08Z",
+      "fingerprint": "3d32c7a4784650347bacb5251c42c95d4e151baa38eed87770110b296f989f28"
     }
   }
 }

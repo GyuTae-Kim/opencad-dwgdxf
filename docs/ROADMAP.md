@@ -811,6 +811,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이제 0(둘 다 `drawnDimVars`). 같은 파일 안 `dimDisplayText`(LIST `inquiry.ts:566`·특성 팔레트 `ui/palettes.ts:905`·`edit/geom/xannot.ts:153~154`)는 치수
   글 — 블록 없는 치수 그리기도 생성기 `rawDimVars`(`edit/dim/vars.ts:133` — 하위 스타일 ?? 그 이름, STANDARD 물러남 없음)라 같은 차례. 다른 점은 빈 스타일
   이름뿐(`rawDimVars`는 `|| 'Standard'`, `inquiry.ts:239`는 빈 이름 그대로 찾아 머리말 값) — 읽기가 빈 이름을 남기는지·사용자에게 보이는지 모름(셈만).
+- [x] 공차 분해의 틀·여백·글 자리(586차 — 585차 셈, 리드가 정함): 그리기(`render/build.ts:1318~1343` → `edit/annot/tolerance.ts:315` `toleranceLayout` —
+  여백 DIMGAP × DIMSCALE, 칸마다 틀·GDT 기호 선·칸마다 글)와 달리 분해(`edit/geom/explode.ts` `explodeTolerance`)는 글 전체를 두른 상자 하나(여백 글 높이
+  × 0.5 — DIMGAP 안 봄)와 MTEXT 하나라, DIMGAP = 글 높이 × 0.5인 대조까지 틀·글 자리·기호가 그림과 달랐다(한 줄 공차 LINE 4 / 그림 선분 38). 이제 분해도
+  같은 도우미를 같은 값으로 불러 획마다 LINE·글마다 MTEXT. 고치기 전 4/4 실패(DIMGAP 0.625·1.25·여러 줄·음수와 0), 시험 `tests/app/tolgap586.test.ts`,
+  옛 값 시험 `tests/edit/explode.test.ts` LINE 수 4 → 34.
+- [ ] 다음 후보(586차 (나) 셈, 고치지 않음): `dimStyles.get(tableKey(` 30줄 가운데 그림 값과 갈릴 수 있는 자리는 TOLERANCE 명령 미리보기 하나 —
+  `app/annot2-misc.ts:208~220` `toleranceEntities`는 생성기 `dimVars`(`edit/dim/vars.ts:283` — 하위 ?? 그 이름, STANDARD 물러남 없음, DIMTXT 기본 0.18, 글 스타일
+  고정 높이가 있으면 그것)로 글 높이·여백을 골라, $DIMSTYLE이 표에 없거나 DIMTXSTY가 고정 높이면 끌기 미리보기 틀이 놓인 뒤 그림(그 이름 ?? STANDARD·기본 2.5·
+  고정 높이 안 봄)과 다를 수 있다(시험 안 함; 고정 높이 쪽은 어느 것이 AutoCAD와 같은지 판단이 섞임). 나머지(이름 맞춤·-DIMSTYLE 알림·관리자 상자·쓰기·
+  생성기·주석 여부)는 그림 값 갈림 아님.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

@@ -44,6 +44,7 @@ import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from '
 import { type EditResult, MSG, type TransformOptions } from './types';
 import { mapBlockContents } from './xannot';
 import { metrics, mtextDir } from './xtext';
+import { toleranceLayout } from '../annot/tolerance';
 import { type Nurbs, domain, normalizeNurbs, subNurbs } from './nurbs';
 import { explodeArcText } from '../textools/arctext';
 import { meshFaces, meshVertices } from '../../core/meshdata';
@@ -646,34 +647,51 @@ function explodeTolerance(e: ToleranceEntity, doc: CadDocument): Entity[] {
   // 585차: 그리기(build.ts TOLERANCE — `dimVars(e.dimStyle, undefined)`)처럼 그 이름 ?? STANDARD(공차는 하위 스타일 없음). 전에는 표에 없는
   // 스타일이면 머리말 값이라 분해한 글 높이·틀이 그림과 달랐다
   const dv = drawnDimVars(doc, { dimStyle: e.dimStyle });
-  const h = (Number(dv.DIMTXT) || 2.5) * (Number(dv.DIMSCALE) || 1);
-  const plain = e.text.replace(/\{\\F[^;]*;([^}]*)\}/g, '$1').replace(/%%v/gi, ' | ').replace(/\^J/g, '\\P');
-  const lay = metrics().layoutMText({ text: plain, height: h, width: 0, attachment: 4, lineSpacingStyle: 1, lineSpacingFactor: 1 });
-  const g = h * 0.5;
+  const sc = Number(dv.DIMSCALE) || 1;
+  const h = (Number(dv.DIMTXT) || 2.5) * sc;
+  // 586차: 틀·칸·글 자리는 그리기(build.ts TOLERANCE)와 같은 도우미 `toleranceLayout`에 같은 값으로 — 칸 안쪽 여백 = DIMGAP × DIMSCALE
+  // (build.ts `num(DIMGAP, 0.625)` 꼴; 도우미가 max(여백, 글 높이 / 4)라 음수·0이면 글 높이 / 4), 칸 높이 2h, GDT 기호는 선, 글은 칸마다.
+  // 전에는 글 전체를 두른 상자 하나(여백 글 높이 × 0.5 — DIMGAP을 안 봄)와 칸을 ' | '로 이은 MTEXT 하나라 틀·글 자리·기호가 그림과 달랐다
+  const dg = dv.DIMGAP;
+  const gap = (typeof dg === 'number' && Number.isFinite(dg) ? dg : 0.625) * sc;
+  const styleName = String(dv.DIMTXSTY || 'Standard');
+  const style = doc.textStyles.get(tableKey(styleName));
+  const eng = metrics();
+  const tl = toleranceLayout(e.text, h, gap, (t) => {
+    const l = eng.layoutMText({ text: t, height: h, width: 0, attachment: 4, lineSpacingStyle: 1, lineSpacingFactor: 1, style });
+    const w = l.maxX - l.minX;
+    return Number.isFinite(w) ? w : t.length * h * 0.7;
+  });
   const ang = Math.atan2(e.direction.y, e.direction.x);
   const c = Math.cos(ang);
   const s = Math.sin(ang);
   const W = (x: number, y: number): Vec3 => ({ x: e.insert.x + c * x - s * y, y: e.insert.y + s * x + c * y, z: e.insert.z });
-  const box = [W(lay.minX - g, lay.minY - g), W(lay.maxX + g, lay.minY - g), W(lay.maxX + g, lay.maxY + g), W(lay.minX - g, lay.maxY + g)];
   const out: Entity[] = [];
-  for (let i = 0; i < 4; i++) out.push(line3(e, box[i]!, box[(i + 1) % 4]!));
-  out.push({
-    type: 'MTEXT',
-    ...inherit(e),
-    insert: { ...e.insert },
-    height: h,
-    width: 0,
-    attachment: 4,
-    drawingDirection: 1,
-    text: plain,
-    style: String(dv.DIMTXSTY || 'Standard'),
-    direction: { x: c, y: s, z: 0 },
-    rotation: ang,
-    lineSpacingStyle: 1,
-    lineSpacingFactor: 1,
-    backgroundFlags: 0,
-    backgroundScale: 1.5,
-  });
+  // 획마다 그리기(`polyline`)처럼 잇달은 두 점의 선분 — 닫힌 획(틀·원)은 닫는 선분까지
+  for (const st of tl.strokes) {
+    const p = st.pts.map((q) => W(q.x, q.y));
+    for (let i = 0; i + 1 < p.length; i++) out.push(line3(e, p[i]!, p[i + 1]!));
+    if (st.closed && p.length > 2) out.push(line3(e, p[p.length - 1]!, p[0]!));
+  }
+  // 글은 칸마다 그리기 `emitText` 자리(왼쪽 가운데 기준)에
+  for (const t of tl.texts)
+    out.push({
+      type: 'MTEXT',
+      ...inherit(e),
+      insert: W(t.x, t.y),
+      height: h,
+      width: 0,
+      attachment: 4,
+      drawingDirection: 1,
+      text: t.text,
+      style: styleName,
+      direction: { x: c, y: s, z: 0 },
+      rotation: ang,
+      lineSpacingStyle: 1,
+      lineSpacingFactor: 1,
+      backgroundFlags: 0,
+      backgroundScale: 1.5,
+    });
   return out;
 }
 
