@@ -81,9 +81,11 @@ export interface TextLayout {
     align: number;
     /**
      * 589차: 줄 안 서식 조각마다(높이·폭 비율·기울기·자간·색·세로 정렬·글꼴이 바뀌는 자리에서 나눔) 글·첫 자리 x·기준선(\A 세로 정렬 반영)·
-     * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다
+     * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다. 590차: 쌓기 글(\S)은 위·아래 두 조각(그리기 자리·0.7배 높이 — 서식 height × 0.7)
      */
     runs: { text: string; x: number; base: number; width: number; style: RunStyle }[];
+    /** 590차: 쌓기 글의 선(분수선 `/`·사선 `#` — 그리기 `lines`와 같은 값) — 분해가 LINE으로 짓는다 */
+    lines?: TextLine[];
   }[];
 }
 
@@ -558,36 +560,51 @@ export class TextEngine {
         if (it.kind === 'stack' && it.stack) {
           const sk = it.stack;
           const hh = it.height;
+          // 590차: 위·아래 글 첫 자리 [x, 기준선]과 선을 받아 둔다 — 분해(textLines 조각)가 그림과 같은 값으로 짓게
+          let tp: [number, number];
+          let bp: [number, number];
+          let bar: TextLine | undefined;
           if (sk.type === '#') {
             let cx = x;
+            tp = [cx, yb + hh * 0.45];
             for (const t of sk.top) {
               emitItem(t, cx, yb + hh * 0.45);
               cx += t.width;
             }
-            out.lines.push({ x0: cx + hh * 0.05, y0: yb - hh * 0.05, x1: cx + hh * 0.25, y1: yb + hh * 1.05, color: it.style.color });
+            out.lines.push((bar = { x0: cx + hh * 0.05, y0: yb - hh * 0.05, x1: cx + hh * 0.25, y1: yb + hh * 1.05, color: it.style.color }));
             cx += hh * 0.3;
+            bp = [cx, yb - hh * 0.05];
             for (const b of sk.bottom) {
               emitItem(b, cx, yb - hh * 0.05);
               cx += b.width;
             }
           } else {
             let cx = x + (it.width - sk.tw) / 2;
+            tp = [cx, yb + hh * 0.55];
             for (const t of sk.top) {
               emitItem(t, cx, yb + hh * 0.55);
               cx += t.width;
             }
             cx = x + (it.width - sk.bw) / 2;
+            bp = [cx, yb - hh * 0.4];
             for (const b of sk.bottom) {
               emitItem(b, cx, yb - hh * 0.4);
               cx += b.width;
             }
-            if (sk.type === '/') out.lines.push({ x0: x, y0: yb + hh * 0.42, x1: x + it.width, y1: yb + hh * 0.42, color: it.style.color });
+            if (sk.type === '/') out.lines.push((bar = { x0: x, y0: yb + hh * 0.42, x1: x + it.width, y1: yb + hh * 0.42, color: it.style.color }));
+          }
+          if (tl) {
+            // 위·아래 두 조각(높이 0.7배 — glyphItem 배율, 빈 쪽은 분해가 건넘)과 선. 뒤 글자는 새 조각으로(쌓기 폭 뒤 자리)
+            const st = { ...it.style, height: it.style.height * 0.7 };
+            tl.runs.push({ text: txt(sk.top), x: tp[0], base: tp[1], width: sk.tw, style: st }, { text: txt(sk.bottom), x: bp[0], base: bp[1], width: sk.bw, style: st });
+            if (bar) (tl.lines ??= []).push({ ...bar });
+            runKey = '';
           }
         } else {
           emitItem(it, x, yb);
         }
         const adv = it.width + (it.kind === 'space' ? spaceExtra : 0);
-        if (tl) {
+        if (tl && !it.stack) {
           // 589차: 서식 열쇠(TEXT로 나타낼 서식 — 그리기가 글리프를 달리 짓는 칸)가 바뀌면 새 조각 — 첫 자리 x·기준선 yb(\A 반영)·서식
           const s = it.style;
           const key = `${s.font}|${s.ttf}|${s.height}|${s.widthFactor}|${s.oblique}|${s.tracking}|${s.color?.aci}|${s.color?.rgb}|${s.valign}|${s.bold}|${s.italic}`;
