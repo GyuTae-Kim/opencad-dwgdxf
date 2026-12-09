@@ -8,7 +8,8 @@
  * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
  *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차).
  *   폴리선 경계의 볼록 조각은 폴리선처럼 볼록도 그대로 — 단 두 끝이 경로 출처 원호 객체의 두 끝이면 그 원호처럼 현의 높이 그대로(598차),
- *   경로 전체가 출처 원 객체 한 바퀴(점 찍기 — 반원 볼록 조각 둘)면 그 원처럼 중심이 안에 있을 때만 통째 이동(599차)
+ *   경로 전체가 출처 원 객체 한 바퀴(점 찍기 — 반원 볼록 조각 둘)면 그 원처럼 중심이 안에 있을 때만 통째 이동(599차).
+ *   거꾸로 모서리 경로의 원호 모서리가 출처 폴리선 볼록 조각(두 끝·볼록도)이면 그 폴리선처럼 볼록도 그대로(600차)
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -538,9 +539,10 @@ function arcEdgeEnds(ed: ArcEdge): [Vec2, Vec2] | null {
 /**
  * 해치 원호 모서리 늘이기 — 원호 객체(ARC 갈래)와 같은 규칙: 영역 안의 끝점을 옮기고 현의 높이(sagitta)를 지킨다(596차 —
  * 전에는 중심이 안일 때만 통째로 옮겨, 끝점만 든 창에서 경계 원호 객체는 바뀌고 해치 채움은 경계에서 떨어졌다).
- * 한 바퀴 원은 원 객체처럼 중심. mvp는 해치 OCS 점을 평면도에서 판정해 옮긴다(해치 평면 안에서 셈 — ±Z면 원호 객체와 같은 값)
+ * 한 바퀴 원은 원 객체처럼 중심. mvp는 해치 OCS 점을 평면도에서 판정해 옮긴다(해치 평면 안에서 셈 — ±Z면 원호 객체와 같은 값).
+ * keepBulge면 폴리선 볼록 조각처럼 볼록도 그대로(600차 — 출처 폴리선 볼록 조각에서 온 모서리)
  */
-function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2): ArcEdge {
+function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2, keepBulge = false): ArcEdge {
   const ends = arcEdgeEnds(ed);
   if (!ends) return { ...ed, center: mvp(ed.center) };
   const [s0, s1] = ends;
@@ -550,8 +552,9 @@ function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2): ArcEdge {
   if (n0.x === s0.x && n0.y === s0.y && n1.x === s1.x && n1.y === s1.y) return keep;
   const c1 = dist(n0, n1);
   if (!(c1 > 1e-12 * Math.max(1, ed.radius))) return keep;
-  // h = b·c/2를 지킨다: b' = b·c/c'(모서리는 시작에서 끝까지 반시계라 b > 0)
-  const b1 = (Math.tan(ccwSweep(ed.startAngle, ed.endAngle) / 4) * dist(s0, s1)) / c1;
+  // h = b·c/2를 지킨다: b' = b·c/c'(모서리는 시작에서 끝까지 반시계라 b > 0) — 폴리선 출처면 b' = b
+  const b0 = Math.tan(ccwSweep(ed.startAngle, ed.endAngle) / 4);
+  const b1 = keepBulge ? b0 : (b0 * dist(s0, s1)) / c1;
   const arc = bulgeArc(n0.x, n0.y, n1.x, n1.y, b1);
   if (!arc) return keep;
   const lo = arc.sweep >= 0 ? arc.a0 : arc.a0 + arc.sweep;
@@ -622,6 +625,39 @@ function sourceArcEnds(sources: readonly string[] | undefined, doc: CadDocument)
 }
 
 /**
+ * 경로 출처 가운데 폴리선(LWPOLYLINE·2D POLYLINE) 볼록 조각의 두 끝(평면도)·|볼록도|·맞춤 허용치(600차). 점 찍어 지은 해치는
+ * 고리에 스플라인·타원이 있으면 모서리 경로로 짓고 폴리선 볼록 조각을 원호 모서리로 넣는다(edit/hatch/curves.ts bulgeVerts와 같은
+ * 꼭짓점 — 2D는 flags 16 뺌, 맞춤 곡선(flags 4)은 볼록도 0) — 그 모서리는 폴리선에서 왔으므로 늘이기도 폴리선 규칙(볼록도 그대로)
+ */
+function sourcePolyArcs(sources: readonly string[] | undefined, doc: CadDocument): [Vec2, Vec2, number, number][] {
+  const out: [Vec2, Vec2, number, number][] = [];
+  for (const h of sources ?? []) {
+    const s = doc.entityIndex.get(h);
+    let vs: { x: number; y: number; bulge: number }[];
+    let closed: boolean;
+    if (s?.type === 'LWPOLYLINE') {
+      vs = lwVertices(s);
+      closed = s.closed;
+    } else if (s?.type === 'POLYLINE' && s.kind === '2d' && !(s.flags & 4)) {
+      vs = polyVertices(s)
+        .filter((v) => !(v.flags & 16))
+        .map((v) => ({ x: v.location.x, y: v.location.y, bulge: v.bulge }));
+      closed = !!(s.flags & 1);
+    } else continue;
+    const pr = planProj(s.extrusion, s.elevation);
+    const n = vs.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const a = vs[i]!;
+      if (!(Math.abs(a.bulge) > 1e-12)) continue;
+      const p = affApply(pr, a);
+      const q = affApply(pr, vs[(i + 1) % n]!);
+      out.push([p, q, Math.abs(a.bulge), 1e-6 * Math.max(1, dist(p, q))]);
+    }
+  }
+  return out;
+}
+
+/**
  * 경로가 출처 원(CIRCLE) 객체 한 바퀴면 그 원 중심(평면도), 아니면 null(599차). 점 찍어 지은 해치는 원 한 바퀴를 반원 볼록
  * 조각 둘의 폴리선 경로로 짓는다(edit/hatch/boundary.ts loopToPath) — 꼭짓점이 둘레 위라 중심으로만 옮기는 원 객체와 규칙이 갈렸다.
  * 닫힌 경로의 모든 조각이 볼록 조각이고 꼭짓점·조각 가운데 점이 모두 그 원 위일 때만(원과 현·두 원 렌즈 꼴은 가운데 점으로 뺀다)
@@ -684,15 +720,29 @@ function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2, doc
         }
       p.polyline.verts = packBulge(out);
     }
-    if (p.edgeData)
+    if (p.edgeData) {
+      // 출처 폴리선 볼록 조각에서 온 원호 모서리(두 끝·|볼록도|가 맞고 출처 원호 객체의 두 끝과는 안 맞음)는 그 폴리선처럼 볼록도 그대로
+      // (600차 — 전에는 596차 원호 규칙(현의 높이)이라, 볼록 조각 한 끝만 담은 창에서 경계 폴리선 호와 해치 호가 갈렸다)
+      const polys = sourcePolyArcs(p.sources, doc);
+      const arcs = polys.length ? sourceArcEnds(p.sources, doc) : [];
+      const fromPoly = (ed: ArcEdge): boolean => {
+        const ends = polys.length ? arcEdgeEnds(ed) : null;
+        if (!ends) return false;
+        const a = affApply(pr, ends[0]);
+        const b = affApply(pr, ends[1]);
+        const same = (s: Vec2, t: Vec2, tol: number) => (dist(a, s) <= tol && dist(b, t) <= tol) || (dist(a, t) <= tol && dist(b, s) <= tol);
+        const bulge = Math.tan(ccwSweep(ed.startAngle, ed.endAngle) / 4);
+        return polys.some(([s, t, bb, tol]) => same(s, t, tol) && Math.abs(bb - bulge) <= 1e-6 * Math.max(1, bb)) && !arcs.some(([s, t, tol]) => same(s, t, tol));
+      };
       p.edgeData = packEdges(
         hatchEdges(p).map((ed) => {
           if (ed.type === 'line') return { ...ed, start: mvp(ed.start), end: mvp(ed.end) };
-          if (ed.type === 'arc') return stretchArcEdge(ed, mvp);
+          if (ed.type === 'arc') return stretchArcEdge(ed, mvp, fromPoly(ed));
           if (ed.type === 'ellipse') return { ...ed, center: mvp(ed.center) };
           return stretchSplineEdge(ed, mvp);
         }),
       );
+    }
     p.sources = undefined;
   }
   r.associative = false;
