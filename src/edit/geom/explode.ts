@@ -33,7 +33,7 @@ import { normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
 import { minsertGrid } from '../../core/limits';
 import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
-import { dimVars, plainText } from '../../app/inquiry';
+import { drawnDimVars, plainText } from '../../app/inquiry';
 import { builtinArrow } from '../../render/arrows';
 import { hatchLoops, patternSegments, userPattern } from '../../render/hatch';
 import { strokeFace } from '../../text/fonts';
@@ -49,7 +49,6 @@ import { explodeArcText } from '../textools/arctext';
 import { meshFaces, meshVertices } from '../../core/meshdata';
 import { leaderVertices } from '../../core/flat3';
 import { annotativeSource, plainExplodedParts } from '../annoscale/xdata';
-import { childStyleOf } from '../dim/vars';
 
 /**
  * 한 단계 분해가 만드는 객체 수의 어림(펼침 몫을 미리 셀 때): 블록 참조는 블록 내용 × 칸 + 속성, 치수·표는 블록 내용.
@@ -467,9 +466,8 @@ function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
     // DIMLDRBLK가 비면 DIMBLK가 아니라 닫고 채운 화살촉. 전에는 DIMBLK(건축 눈금·점·사용자 블록)로 넘어가 분해하면 화살촉이 바뀌었다
     // 581차: 스타일 고르는 차례도 그리기(build.ts `dimVars` 1996줄 — Builder 안이라 여기서 부를 수 없음)와 같게 — 하위 스타일 ?? 그 이름
     // ?? STANDARD. 전에는 표에 없는 스타일이면 머리말 값만 써 분해하면 화살촉 꼴·크기가 바뀌었다. STANDARD로 물러날 때는 STANDARD
-    // 자체(하위 스타일 STANDARD$7이 아님 — 그리기와 같음)라 subtype을 넘기지 않는다
-    const own = childStyleOf(doc, { dimStyle: e.dimStyle, subtype: 'LEADER' }) ?? doc.dimStyles.get(tableKey(e.dimStyle));
-    const v = own ? dimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'LEADER' }) : dimVars(doc, { dimStyle: 'STANDARD', overrides: e.overrides });
+    // 자체(하위 스타일 STANDARD$7이 아님 — 그리기와 같음)라 subtype을 넘기지 않는다. 585차: 그 차례를 공차 분해·대칭과 함께 `drawnDimVars`로
+    const v = drawnDimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'LEADER' });
     const fin = (x: unknown, d: number): number => (typeof x === 'number' && Number.isFinite(x) ? x : d);
     const asz = fin(v.DIMASZ, 2.5) * (fin(v.DIMSCALE, 1) || 1);
     const a = lv[0]!;
@@ -645,7 +643,9 @@ export function mtextToTexts(e: MTextEntity, doc: CadDocument): TextEntity[] {
 }
 
 function explodeTolerance(e: ToleranceEntity, doc: CadDocument): Entity[] {
-  const dv = dimVars(doc, e);
+  // 585차: 그리기(build.ts TOLERANCE — `dimVars(e.dimStyle, undefined)`)처럼 그 이름 ?? STANDARD(공차는 하위 스타일 없음). 전에는 표에 없는
+  // 스타일이면 머리말 값이라 분해한 글 높이·틀이 그림과 달랐다
+  const dv = drawnDimVars(doc, { dimStyle: e.dimStyle });
   const h = (Number(dv.DIMTXT) || 2.5) * (Number(dv.DIMSCALE) || 1);
   const plain = e.text.replace(/\{\\F[^;]*;([^}]*)\}/g, '$1').replace(/%%v/gi, ' | ').replace(/\^J/g, '\\P');
   const lay = metrics().layoutMText({ text: plain, height: h, width: 0, attachment: 4, lineSpacingStyle: 1, lineSpacingFactor: 1 });

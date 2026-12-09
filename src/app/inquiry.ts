@@ -246,6 +246,16 @@ export function dimVars(doc: CadDocument, d: { dimStyle: string; overrides?: Rec
 }
 
 /**
+ * 그리기(`render/build.ts` `dimVars` — Builder 안이라 여기서 부를 수 없음)와 같은 스타일 차례로 고른 치수 변수: 그 종류의 하위 스타일 ??
+ * 그 이름 ?? STANDARD. 표에 없는 스타일이면 머리말 값이 아니라 STANDARD 값(STANDARD도 없으면 머리말 값 — 그리기와 같음).
+ * 581차가 옛 지시선 분해 자리에 넣은 차례를 585차가 공차 분해·대칭과 함께 쓰려고 묶음.
+ */
+export function drawnDimVars(doc: CadDocument, d: { dimStyle: string; overrides?: Record<number, string | number>; dimType?: number; subtype?: string }): Record<string, number | string> {
+  const own = childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle));
+  return dimVars(doc, own ? d : { dimStyle: 'STANDARD', overrides: d.overrides });
+}
+
+/**
  * 치수 측정값(파일 42가 없으면 정의점으로 계산 — edit/geom/dimmeasure.ts). 각도는 라디안.
  * 136차: 각도·세로좌표·호 길이도 잰다(전에는 선형·정렬·반지름·지름만 — R13·R14 DXF의 각도 치수는 NaN이었다).
  * 길이 치수의 값은 AutoCAD 42처럼 DIMLFAC 몫을 곱한 값이다(145차 — doc이 있으면 잰 값에도 곱한다)
