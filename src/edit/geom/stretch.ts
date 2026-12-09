@@ -5,7 +5,8 @@
  * - 원·타원·문자·블록 참조·점·이미지 등: 중심·삽입점이 안에 있으면 이동
  * - 치수: 안의 정의점(측정값을 다시 잰다). 블록 그림은 같은 다각형으로 늘려 근사한다
  *   (정확한 모양은 치수 생성기로 다시 만든다)
- * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점
+ * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
+ *   타원 모서리는 중심
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -520,6 +521,41 @@ function stretchDimension(e: DimensionEntity, inside: (p: Vec2) => boolean, d: V
 // 해치
 // ---------------------------------------------------------------------------
 
+type ArcEdge = Extract<ReturnType<typeof hatchEdges>[number], { type: 'arc' }>;
+
+/**
+ * 해치 원호 모서리(한 바퀴가 아닌 것)의 두 끝(해치 OCS). 모서리 각은 시작에서 끝까지 반시계로 곡선을 정한다
+ * (bpoly.ts hatchEdgePiece·xhatch.ts와 같은 꼴 — ccw는 나아가는 방향만). 한 바퀴 원이면 null
+ */
+function arcEdgeEnds(ed: ArcEdge): [Vec2, Vec2] | null {
+  if (ccwSweep(ed.startAngle, ed.endAngle) >= Math.PI * 2 - 1e-9) return null;
+  const at = (a: number): Vec2 => ({ x: ed.center.x + ed.radius * Math.cos(a), y: ed.center.y + ed.radius * Math.sin(a) });
+  return [at(ed.startAngle), at(ed.endAngle)];
+}
+
+/**
+ * 해치 원호 모서리 늘이기 — 원호 객체(ARC 갈래)와 같은 규칙: 영역 안의 끝점을 옮기고 현의 높이(sagitta)를 지킨다(596차 —
+ * 전에는 중심이 안일 때만 통째로 옮겨, 끝점만 든 창에서 경계 원호 객체는 바뀌고 해치 채움은 경계에서 떨어졌다).
+ * 한 바퀴 원은 원 객체처럼 중심. mvp는 해치 OCS 점을 평면도에서 판정해 옮긴다(해치 평면 안에서 셈 — ±Z면 원호 객체와 같은 값)
+ */
+function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2): ArcEdge {
+  const ends = arcEdgeEnds(ed);
+  if (!ends) return { ...ed, center: mvp(ed.center) };
+  const [s0, s1] = ends;
+  const n0 = mvp(s0);
+  const n1 = mvp(s1);
+  const keep = { ...ed, center: { ...ed.center } };
+  if (n0.x === s0.x && n0.y === s0.y && n1.x === s1.x && n1.y === s1.y) return keep;
+  const c1 = dist(n0, n1);
+  if (!(c1 > 1e-12 * Math.max(1, ed.radius))) return keep;
+  // h = b·c/2를 지킨다: b' = b·c/c'(모서리는 시작에서 끝까지 반시계라 b > 0)
+  const b1 = (Math.tan(ccwSweep(ed.startAngle, ed.endAngle) / 4) * dist(s0, s1)) / c1;
+  const arc = bulgeArc(n0.x, n0.y, n1.x, n1.y, b1);
+  if (!arc) return keep;
+  const lo = arc.sweep >= 0 ? arc.a0 : arc.a0 + arc.sweep;
+  return { ...ed, center: { x: arc.cx, y: arc.cy }, radius: arc.r, startAngle: normAngle(lo), endAngle: normAngle(lo + Math.abs(arc.sweep)) };
+}
+
 function hatchPoints(e: HatchEntity): Vec2[] {
   const pr = planProj(e.extrusion, e.elevation);
   const out: Vec2[] = [];
@@ -527,7 +563,12 @@ function hatchPoints(e: HatchEntity): Vec2[] {
     if (p.polyline) for (const v of bulgeVertices(p.polyline.verts)) out.push(affApply(pr, v));
     for (const ed of hatchEdges(p)) {
       if (ed.type === 'line') out.push(affApply(pr, ed.start), affApply(pr, ed.end));
-      else if (ed.type === 'arc' || ed.type === 'ellipse') out.push(affApply(pr, ed.center));
+      else if (ed.type === 'arc') {
+        // 원호 객체처럼 두 끝(596차), 한 바퀴 원은 중심
+        const ends = arcEdgeEnds(ed);
+        if (ends) out.push(affApply(pr, ends[0]), affApply(pr, ends[1]));
+        else out.push(affApply(pr, ed.center));
+      } else if (ed.type === 'ellipse') out.push(affApply(pr, ed.center));
       else for (const q of ed.fitPoints?.length ? ed.fitPoints : ed.controlPoints) out.push(affApply(pr, q));
     }
   }
@@ -548,7 +589,8 @@ function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2): Ha
       p.edgeData = packEdges(
         hatchEdges(p).map((ed) => {
           if (ed.type === 'line') return { ...ed, start: mvp(ed.start), end: mvp(ed.end) };
-          if (ed.type === 'arc' || ed.type === 'ellipse') return { ...ed, center: mvp(ed.center) };
+          if (ed.type === 'arc') return stretchArcEdge(ed, mvp);
+          if (ed.type === 'ellipse') return { ...ed, center: mvp(ed.center) };
           return { ...ed, controlPoints: ed.controlPoints.map(mvp), fitPoints: ed.fitPoints?.map(mvp) };
         }),
       );
