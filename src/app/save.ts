@@ -82,6 +82,33 @@ function fileName(st: DocState, t: SaveTarget): string {
   return `${baseName(st.saveName)}.${t.ext ?? t.format}`;
 }
 
+/**
+ * 「저장」(QSAVE)이 쓸 형식·버전: 이 도면을 이미 저장한 형식, 아니면 열린 파일과 같은 형식, 그것도 없으면 다른 이름으로 저장 상자의 기본
+ * (OPTIONS의 저장 형식, 없으면 DWG 2018). 파일 시스템 손잡이·템플릿 확장자(.dwt)는 넘기지 않는다(내용은 그 형식 그대로)
+ */
+function saveDefault(st: DocState): SaveTarget {
+  const t = targets.get(st) ?? sameFormat(st);
+  if (t) return { format: t.format, version: t.version, binary: t.binary };
+  const opt = SAVE_TYPES.find((x) => x.value === prefGet('opencad.options.saveType'));
+  return { format: opt?.format ?? 'dwg', version: opt?.version ?? 'AC1032', binary: false };
+}
+
+/** 지금 도면을 「저장」 형식으로 쓸 때의 파일 이름(저장 이름 규칙 — 새 도면은 Drawing1.dwg 꼴). 공유용 HTML 이름의 바탕(sharehtml.ts) */
+export function saveDefaultName(st: DocState): string {
+  return fileName(st, saveDefault(st));
+}
+
+/**
+ * 지금 도면을 「저장」과 같은 형식·버전으로 쓴 바이트(공유용 HTML이 품는다 — sharehtml.ts). 편집 중인 것까지 넣고(flush), 다시 열 때 같은 화면이 되게
+ * *Active 뷰를 맞추는 것은 저장과 같다. 저장과 달리 도면의 저장 상태·이름·다음 저장 형식·자동 저장본은 바꾸지 않고, 빠지는 것을 묻지 않는다(「저장」과 같은 형식이라 보통 없다)
+ */
+export async function saveDefaultBytes(app: App, st: DocState): Promise<Uint8Array> {
+  await app.edits.flush(st);
+  syncActiveVports(app, st);
+  const t = saveDefault(st);
+  return (await app.engine.save(st.docId, t.format, t.version, t.binary)).data;
+}
+
 /** 실제로 쓰기 */
 async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget, name: string): Promise<boolean> {
   await app.edits.flush(st);

@@ -413,7 +413,7 @@ describe('461차 (A) 진행 표시 — 일마다 ①~⑤', () => {
 // 사) 정적 표
 // ---------------------------------------------------------------------------
 
-/** setBusy를 부르는 줄(주석 밖) — 461차 표(17파일 46줄: 정의 둘(app.ts UiHooks·ui/shell.ts) + 부르는 44). 진행 표는 CHANGELOG 461차 절 */
+/** setBusy를 부르는 줄(주석 밖) — 461차 표(17파일 46줄: 정의 둘(app.ts UiHooks·ui/shell.ts) + 부르는 44) + 공유용 HTML 둘. 진행 표는 CHANGELOG 461차 절 */
 const SITES: Readonly<Record<string, number>> = {
   'src/app/app.ts': 6,
   'src/app/blkcmds-xref.ts': 4,
@@ -427,6 +427,8 @@ const SITES: Readonly<Record<string, number>> = {
   'src/app/refedit.ts': 2,
   'src/app/refs.ts': 2,
   'src/app/save.ts': 3,
+  // 공유용 HTML로 저장: 「저장」과 같은 단계 글·폭(저장하는 중… 0.5 — 엔진 쓰기·HTML 만들기 한 단계, 뒤로 가지 않음·같은 값 한 번), 끝나면 거둠(finally)
+  'src/app/sharehtml.ts': 2,
   'src/app/transmit.ts': 2,
   'src/app/ui/shell.ts': 4,
   'src/app/util2-blocks.ts': 2,
@@ -435,7 +437,7 @@ const SITES: Readonly<Record<string, number>> = {
 };
 
 describe('461차 (A) 사) 진행 자리 정적 표', () => {
-  it('setBusy를 부르는 자리(17파일 46줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
+  it('setBusy를 부르는 자리(18파일 48줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
@@ -455,7 +457,7 @@ describe('461차 (A) 사) 진행 자리 정적 표', () => {
     for (const [f, n] of Object.entries(seen)) if (SITES[f] !== n) fails.push(`${f}: setBusy 줄 ${n}(표 ${SITES[f] ?? '없음'}) — 새 진행 자리면 ①~⑤(뒤로·끝·모름·같은 값·단계 글)를 판정해 표에`);
     for (const f of Object.keys(SITES)) if (!(f in seen)) fails.push(`표의 ${f}에 setBusy 줄이 없음 — 표에서 뺀다`);
     const total = Object.values(seen).reduce((a, b) => a + b, 0);
-    if (total !== 46 || Object.keys(seen).length !== 17) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 46·17)`);
+    if (total !== 48 || Object.keys(seen).length !== 18) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 48·18)`);
     if (aria) fails.push(`src에 aria-valuenow·progressbar ${aria}줄 — 진행을 값으로 알리면 길이 모름은 값 없는 꼴(③)·같은 값 다시 쓰기 0(④)을 함께 판정`);
     expect(fails, report(fails)).toEqual([]);
   });

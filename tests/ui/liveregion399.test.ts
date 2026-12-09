@@ -542,7 +542,7 @@ describe('399차 화면 낭독기 알림 홍수·누락', () => {
       'src/app/ui/shell.ts': [1, '시작 화면 열기 실패'],
     };
     const SET_ALERT: Record<string, string> = { 'src/app/startup.ts': '앱을 불러오지 못함', 'src/app/ui/shell.ts': '시작 화면 열기 실패(기록이 읽히면 role 없이 — 399차)' };
-    const TOAST_ERROR: Record<string, string> = { 'src/app/app.ts': '열기·받기 실패', 'src/app/autosave.ts': '자동 저장 실패', 'src/app/ui/mobileview.ts': '보기 모드 명령 밖 오류 줄' };
+    const TOAST_ERROR: Record<string, string> = { 'src/app/app.ts': '열기·받기 실패', 'src/app/autosave.ts': '자동 저장 실패', 'src/app/sharehtml.ts': '공유용 HTML을 만들지 못함(앱 메뉴에서 부르는 일 — 명령행 기록 없음)', 'src/app/ui/mobileview.ts': '보기 모드 명령 밖 오류 줄' };
     const fails: string[] = [];
     const alerts = count(/\brole: 'alert'/g);
     for (const [f, n] of Object.entries(alerts)) if (ALERT[f]?.[0] !== n) fails.push(`${f}: role 'alert' ${n}자리 — 표(${ALERT[f]?.[0] ?? 0}) 밖(오류인지 보고 표에)`);
