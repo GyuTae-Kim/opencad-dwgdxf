@@ -4,7 +4,7 @@
  * 사전 쪽 링크 꼴 주소 ?sample&cmd=line으로 한 번 띄워
  *  가) 예제 도면을 받아 연 뒤 소문자로 준 이름을 그 명령(LINE)으로 시작한다
  *  나) 이름 받기: 써 보기 목록(site/commands/try.json)의 등록 이름만 — 대소문자·앞뒤 빈칸은 무시, 별칭·명령행 앞붙이·목록 밖·뺀 명령은 받지 않는다
- *  다) 시작하기: 예제가 앞에 있을 때만, 휴대폰 보기 모드는 재기·전체 보기(VIEW_COMMANDS)만
+ *  다) 시작하기: 예제가 앞에 있고 도는 명령이 없을 때만, 휴대폰 보기 모드는 재기·전체 보기(VIEW_COMMANDS)만
  *  라) 목록의 명령을 모두 예제 도면에서 시작해도 첫 물음까지 저장소·파일 고르기·내려받기·새 창·망·클립보드·전체 화면을 건드리지 않는다
  *      (주소로 시작한 명령은 사용자 입력 없이 그 이상 가지 못한다)
  * 시험 끝에 가짜 전역·spy·정의한 속성을 되돌린다(시계는 setupFiles가 비운다).
@@ -169,7 +169,7 @@ describe('나) 이름 받기', () => {
 });
 
 describe('다) 시작하기', () => {
-  it('예제가 앞에 있을 때만, 휴대폰 보기 모드는 재기·전체 보기(VIEW_COMMANDS)만', async () => {
+  it('예제가 앞에 있고 도는 명령이 없을 때만, 휴대폰 보기 모드는 재기·전체 보기(VIEW_COMMANDS)만', async () => {
     const sample = sampleDoc()!;
     app.cancel(true);
     await settle();
@@ -194,6 +194,14 @@ describe('다) 시작하기', () => {
     } finally {
       app.viewOnly = false;
     }
+    // 도는 명령이 있으면(예제를 받는 동안 사용자가 시작한 명령) 덮지 않는다
+    void app.run('CIRCLE');
+    await settle();
+    expect(app.busyCommand).toBe('CIRCLE');
+    expect(startTryCommand(app, 'LINE')).toBeNull();
+    expect(app.busyCommand).toBe('CIRCLE');
+    app.cancel(true);
+    await settle();
     // 다른 도면이 앞에 있으면 시작하지 않는다
     app.active = new DocState(999, sample.doc, 'other.dxf', 0, 0);
     try {

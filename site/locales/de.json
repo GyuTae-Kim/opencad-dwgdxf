@@ -27,7 +27,7 @@
   "3D 솔리드·바디는 분해하지 않습니다.": "3D-Volumenkörper und Körper werden nicht aufgelöst.",
   "OpenCAD에만 있는 명령입니다.": "Diesen Befehl gibt es nur in OpenCAD.",
   "이 분류에는 써 보기 링크를 달지 않았습니다. 도면 편집기에서 직접 써 보세요.": "Befehle dieser Kategorie haben keinen Link „Ausprobieren“. Probieren Sie sie direkt im Zeichnungseditor aus.",
-  "PDF 파일이나 브라우저 인쇄로 출력합니다.": "Gibt als PDF-Datei oder über den Browserdruck aus.",
+  "PDF 파일이나 브라우저 인쇄로 출력합니다.": "Ausgabe als PDF-Datei oder über den Browserdruck.",
   "DWG 2000~2018과 DXF R12~2018 형식으로 저장합니다. DWG 2007 형식으로는 저장하지 않습니다.": "Speichert in den Formaten DWG 2000–2018 und DXF R12–2018. Im Format DWG 2007 wird nicht gespeichert.",
   "도면과 참조 파일을 ZIP 파일로 내려받습니다.": "Lädt die Zeichnung und ihre Referenzdateien als ZIP-Datei herunter.",
   "단축키(명령 별칭) 바꾸기": "Kurzbefehle (Befehlsaliasse) ändern",
