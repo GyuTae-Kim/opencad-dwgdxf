@@ -129,10 +129,11 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
     // 끌어 놓기 칸 강조 떼기(382차 ui/shell.ts — 파일 끌기 뒤 첫 포인터 움직임에 시작 화면 놓기 칸 강조를 뗄 뿐, 띄우는 내용 없음 — tests/app/dragdrop382).
     // 485차: 창 머리·손잡이 끌기 넷(블록 팔레트·디자인센터 머리, 글 편집기 폭, 팔레트 크기)의 움직임 더하기·떼기는 ui/dom.ts holdDrag 둘로 모임
     // (blkcmds-palette 3 → 1·designcenter 3 → 1·editor 2 → 0·palettes 2 → 0·dom 3 → 5 — 띄우는 내용 없음, tests/holddrag485)
+    // 573차: 디자인센터 내용 목록 'focus' — 초점이 오면 활성 항목(aria-activedescendant)을 첫 고른 항목·첫 항목으로 둘 뿐, 띄우는 내용 없음(designcenter 1 → 2, tests/app/listkeys573)
     expect(count(/(['"`])(?:mouseenter|mouseover|mousemove|pointerenter|pointerover|pointermove|focus|focusin)\1/g)).toEqual({
       'src/app/blkcmds-palette.ts': 1,
       'src/app/compare-ui.ts': 1,
-      'src/app/designcenter.ts': 1,
+      'src/app/designcenter.ts': 2,
       'src/app/gripmenu.ts': 1,
       'src/app/refedit-ui.ts': 1,
       'src/app/ui/dom.ts': 5,
