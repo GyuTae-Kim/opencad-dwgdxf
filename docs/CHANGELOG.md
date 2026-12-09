@@ -3,6 +3,24 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-09(573차): 접근성 — 설계 센터 내용 목록을 키보드로 고를 수 있게(활성 항목 aria-activedescendant·화살표·Space·Shift 범위·Ctrl+A)
+
+리드가 정한 첫 후보(572차 다음 후보): 설계 센터 내용 목록(`role=listbox`, 여러 개 고르기)은 Tab으로 초점을 받아도(`tabindex: 0`) 화살표 옮김·Space 고름·`aria-activedescendant`가 없어, 키보드만 쓰는 사람은 항목을 하나도 고를 수 없었고 창 Enter(고른 항목 넣기)도 쓸 수 없었다(WCAG 2.1.1 키보드).
+
+| 셈(진짜 시작 길 — `tests/app/listkeys573.test.ts`) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 활성 항목(`aria-activedescendant` — 목록 안 option의 id) | 없음(항목에 id도 없음) | 초점이 오면 첫 고른 항목(없으면 첫 항목), 빈칸 든 이름도 번호 id |
+| ↑↓·Home/End(블록 격자는 ←→도) | 옮김 0 | 활성만 옮김(끝에서 돌지 않음, 고름 그대로)·보이게 스크롤(`block: 'nearest'`) |
+| Space·Shift+↑↓·Ctrl/⌘+A | 고름 0 | Space = Ctrl+누름(바꿈)·Shift+화살표 = Shift+누름(anchor부터 범위)·Ctrl/⌘+A 모두(한글 자판 같은 자리 키) |
+| 마우스 누름·다시 그림·종류 바뀜 | — | 누른 항목이 활성·다시 그려도 같은 이름이면 같은 id로 그대로·그 이름이 없어지면 지움 |
+| 활성 항목 모양 | 없음 | 목록에 초점이 있을 때 outline(강제 색 모드에서도 남음) |
+
+- 고침: 이 저장소의 listbox 활성 항목 꼴(`polar-addlist` — `aria-activedescendant` = 항목 id·`scrollIntoView({ block: 'nearest' })`)과 도면층 도구 목록의 Ctrl+A(`shortcutKey` — 377차)를 따랐다. 키 고름은 누름과 같은 길(`click`)을 써 `aria-selected`(571차)·미리보기·단추가 함께 바뀐다. 창 Enter(넣기)·Esc·더블클릭은 그대로(목록이 받지 않음).
+- 블록 격자의 ←→는 앞뒤 한 칸 — listbox는 한 줄 차례이고 블록 항목은 가로로 이어지는 차례라서(열 수는 창 크기에 따라 바뀌어 세지 않음). 줄 꼴 목록(도면층·선종류…)의 ←→는 넘긴다.
+- 다시 그린 뒤 활성 항목을 되살릴 때는 스크롤하지 않는다(800 ms 다시 보기가 사용자가 굴려 둔 자리를 옮기지 않게).
+- 셈만(다음 후보): `aria-multiselectable` 자리는 설계 센터 말고 도면층 도구 목록 하나(`app/layertools-ui.ts` — Ctrl/⌘+A만 있고 화살표·Space·`aria-activedescendant` 없음).
+- 새 시험 `tests/app/listkeys573.test.ts`(2시험 — 고치기 전 2 실패, 어긴 것 50·16). 확인: typecheck(`tsc --noEmit`) 통과, 바꾼 src를 글로 읽거나 그 길을 부르는 시험·설계 센터·강제 색 시험 끝 묶음, 수정일·빌드·SEO·i18n 검사.
+
 ## 2026-12-09(572차): 접근성 — 설계 센터 나무를 키보드로 쓸 수 있게(로빙 tabindex·화살표·Enter/Space), 고른 종류 줄을 화면 읽기에 알리게(aria-selected)
 
 리드가 정한 첫 후보(571차 다음 후보): 설계 센터 나무(`role=tree`)의 줄(도면 줄 treeitem level 1·종류 줄 level 2)에 `tabindex`도 키 처리도 없이 누르기(click)만 있어, 키보드만 쓰는 사람은 나무에 닿지 못해 종류(도면층·블록·문자 스타일…)를 고를 수 없었다(WCAG 2.1.1 키보드). 고른 종류 줄은 `on` 클래스만이라 화면 읽기가 고른 종류를 몰랐다(4.1.2 이름·역할·값).

@@ -20,6 +20,7 @@ import { blockGeometry, drawGeometry } from './blockpreview';
 import { addEntities, currentProps } from './draw';
 import { type LoadedDrawing, loadedDrawings, onLoadedDrawingsChange, pickAndReadDrawings } from './drawingfiles';
 import { ensureLtStyle, guardKeys } from './layertools-ui';
+import { shortcutKey } from './keys';
 import { layerSwatch } from './laywalk';
 import { Ghost } from './modify';
 import type { Affine } from './modify';
@@ -65,6 +66,7 @@ const STYLE = `
 .dc-item:hover,.dc-row:hover{background:var(--bg-hover)}
 .dc-item.sel,.dc-row.sel{background:var(--bg-active);color:#fff}
 .dc-row.sel .d{color:#dfe8f5}
+.dc-content:focus .act{outline:2px solid var(--accent);outline-offset:-2px}
 .dc-bottom{display:flex;gap:8px;padding:6px;border-top:1px solid var(--border);align-items:stretch;height:118px;flex:none}
 .dc-bottom canvas{width:140px;height:104px;background:var(--canvas-model);border-radius:4px;flex:none}
 .dc-desc{flex:1;overflow:auto;color:var(--text-dim);line-height:1.5}
@@ -135,6 +137,10 @@ class DesignCenter {
   private items: string[] = [];
   private readonly sel = new Set<string>();
   private anchor = -1;
+  /** 내용 목록 활성 항목(573차 — 키보드 커서, aria-activedescendant): 이름이라 다시 그려도 같은 항목, 없어지면 지움 */
+  private active: string | null = null;
+  /** 항목 이름 → 요소 id(573차 — 다시 그려도 같은 이름이면 같은 id; 이름에 빈칸이 있어도 IDREF가 갈리지 않게 번호) */
+  private readonly optIds = new Map<string, string>();
   /** 나무에 보이는 줄(그린 차례 — 키보드 옮김·다시 그린 뒤 같은 줄로 초점, 572차): key는 도면 열쇠(종류 줄은 `도면 열쇠|종류`), act는 누름과 같은 일 */
   private treeRows: { el: HTMLElement; key: string; level: 1 | 2; open: boolean; act: () => void; parent?: HTMLElement }[] = [];
   private sig = '';
@@ -178,6 +184,11 @@ class DesignCenter {
     this.treeEl = h('div', { class: 'dc-tree', role: 'tree', 'aria-label': '도면과 종류' });
     this.treeEl.addEventListener('keydown', (ev) => this.treeKey(ev));
     this.contentEl = h('div', { class: 'dc-content', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': '내용', tabindex: 0 });
+    this.contentEl.addEventListener('keydown', (ev) => this.contentKey(ev));
+    // 목록에 초점이 오면 활성 항목이 없을 때 첫 고른 항목(없으면 첫 항목)을 활성으로 — 고름은 그대로(573차, APG 여러 개 고르기 listbox). 누름은 누른 항목이 먼저 활성
+    this.contentEl.addEventListener('focus', () => {
+      if (this.active === null && this.items.length) this.setActive(this.startIndex());
+    });
     this.previewCanvas = h('canvas', { 'aria-label': '미리보기' }) as HTMLCanvasElement;
     this.descEl = h('div', { class: 'dc-desc' });
     this.statusEl = h('span', { class: 'st' });
@@ -436,6 +447,7 @@ class DesignCenter {
     if (!s || !kind) {
       this.items = [];
       this.contentEl.replaceChildren(h('div', { class: 'dc-empty' }, '왼쪽에서 도면과 종류를 고르십시오.'));
+      this.setActive(-1, false);
       this.update();
       return;
     }
@@ -444,6 +456,7 @@ class DesignCenter {
     this.contentEl.classList.toggle('rows', kind !== 'block');
     if (!this.items.length) {
       this.contentEl.replaceChildren(h('div', { class: 'dc-empty' }, `${DEF_KIND_LABEL[kind]}이(가) 없습니다.`));
+      this.setActive(-1, false);
       this.update();
       return;
     }
@@ -451,14 +464,16 @@ class DesignCenter {
     const pendingThumbs: [HTMLCanvasElement, string][] = [];
     const els = this.items.map((name, i) => {
       let el: HTMLElement;
-      // 고른 항목은 모양(class sel)과 화면 읽기 상태(aria-selected — 여러 개 고르는 listbox라 안 고른 것도 false)를 함께(571차, WCAG 4.1.2)
+      // 고른 항목은 모양(class sel)과 화면 읽기 상태(aria-selected — 여러 개 고르는 listbox라 안 고른 것도 false)를 함께(571차, WCAG 4.1.2).
+      // id는 활성 항목(aria-activedescendant)이 가리키는 이름표 — 다시 그려도 같은 이름이면 같은 id(573차)
       const picked = this.sel.has(name);
+      const id = this.optId(name);
       if (kind === 'block') {
         const cv = h('canvas', {}) as HTMLCanvasElement;
-        el = h('div', { class: `dc-item${picked ? ' sel' : ''}`, role: 'option', 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, cv, h('span', { translate: 'no' }, name));
+        el = h('div', { class: `dc-item${picked ? ' sel' : ''}`, role: 'option', id, 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, cv, h('span', { translate: 'no' }, name));
         pendingThumbs.push([cv, name]);
       } else {
-        el = h('div', { class: `dc-row${picked ? ' sel' : ''}`, role: 'option', 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, ...this.rowParts(s.doc, kind, name));
+        el = h('div', { class: `dc-row${picked ? ' sel' : ''}`, role: 'option', id, 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, ...this.rowParts(s.doc, kind, name));
       }
       el.addEventListener('mousedown', (ev) => {
         // 오른쪽은 문맥 메뉴 대상 고르기(이미 고른 줄이면 그대로), 가운데·그 밖 단추는 고르지 않는다(409차 — layertools-ui 꼴)
@@ -473,6 +488,8 @@ class DesignCenter {
       return el;
     });
     this.contentEl.replaceChildren(...els);
+    // 다시 그린 뒤(800 ms 다시 보기·종류 바뀜) 활성 항목이 그대로 있으면 그 항목, 없으면 지움 — 사용자가 굴려 둔 자리를 옮기지 않게 스크롤하지 않음(573차)
+    this.setActive(this.active === null ? -1 : this.items.indexOf(this.active), false);
     // 썸네일은 조금씩 그린다
     const step = () => {
       const t0 = performance.now();
@@ -548,7 +565,8 @@ class DesignCenter {
     }
   }
 
-  private click(i: number, ev: MouseEvent): void {
+  /** 항목 고름(누름·키보드 같은 길): 그냥은 그것만·Ctrl/⌘는 바꿈·Shift는 anchor부터 범위. 고른 항목은 활성도(573차 — 누름도 키보드 커서를 그 항목으로) */
+  private click(i: number, ev: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>): void {
     const name = this.items[i]!;
     if (ev.shiftKey && this.anchor >= 0) {
       const [a, b] = this.anchor < i ? [this.anchor, i] : [i, this.anchor];
@@ -563,12 +581,100 @@ class DesignCenter {
       this.sel.add(name);
       this.anchor = i;
     }
+    this.setActive(i);
+    this.markSel();
+  }
+
+  /** 고른 항목 모양(class sel)과 화면 읽기 상태(aria-selected — 571차)를 sel에 맞추고 미리보기·설명·단추를 다시 */
+  private markSel(): void {
     for (const [j, el] of [...this.contentEl.children].entries()) {
       const picked = this.sel.has(this.items[j] ?? '');
       el.classList.toggle('sel', picked);
       el.setAttribute('aria-selected', picked ? 'true' : 'false');
     }
     this.update();
+  }
+
+  /**
+   * 내용 목록 키보드(573차 — W3C APG 여러 개 고르기 listbox 꼴, WCAG 2.1.1: 전에는 Tab으로 닿아도 화살표·Space가 없어 키보드로 항목을 고를 수 없었다).
+   * ↑↓·Home·End는 활성 항목(aria-activedescendant — polar-addlist 꼴)만 옮긴다(끝에서 돌지 않음). 블록 격자는 ←→도 앞뒤 한 칸 — listbox는 한 줄 차례이고
+   * 블록 항목은 가로로 이어지는 차례라 ←→가 같은 앞뒤(열 수는 창 크기 따라 바뀌어 세지 않음). Shift와 함께면 anchor부터 그 항목까지 범위(Shift+누름과 같은 일).
+   * Space는 활성 항목 고름 바꿈(Ctrl+누름과 같은 일 — Shift+Space는 범위), Ctrl/⌘+A는 모두 고름(한글 자판은 같은 자리 키 — 377차 shortcutKey, 도면층 도구 목록 꼴).
+   * Enter(고른 항목 넣기)·Esc는 받지 않아 창 keydown이 그대로 받고, 더블클릭도 그대로. Alt와 함께면·Ctrl/⌘와 함께인 화살표는 넘김
+   */
+  private contentKey(ev: KeyboardEvent): void {
+    const n = this.items.length;
+    if (ev.altKey || !n) return;
+    if ((ev.ctrlKey || ev.metaKey) && shortcutKey(ev) === 'a') {
+      ev.preventDefault();
+      for (const x of this.items) this.sel.add(x);
+      this.markSel();
+      return;
+    }
+    const cur = this.active === null ? -1 : this.items.indexOf(this.active);
+    if (ev.key === ' ') {
+      ev.preventDefault();
+      this.click(cur < 0 ? this.startIndex() : cur, { shiftKey: ev.shiftKey, ctrlKey: !ev.shiftKey, metaKey: false });
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey) return;
+    const grid = this.cur?.kind === 'block';
+    let to: number;
+    switch (ev.key) {
+      case 'ArrowDown':
+        to = cur + 1;
+        break;
+      case 'ArrowUp':
+        to = cur - 1;
+        break;
+      case 'ArrowRight':
+        if (!grid) return;
+        to = cur + 1;
+        break;
+      case 'ArrowLeft':
+        if (!grid) return;
+        to = cur - 1;
+        break;
+      case 'Home':
+        to = 0;
+        break;
+      case 'End':
+        to = n - 1;
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    if (cur < 0 && ev.key !== 'Home' && ev.key !== 'End') to = this.startIndex();
+    to = Math.max(0, Math.min(n - 1, to));
+    if (ev.shiftKey) {
+      if (this.anchor < 0) this.anchor = cur < 0 ? to : cur;
+      this.click(to, { shiftKey: true, ctrlKey: false, metaKey: false });
+    } else this.setActive(to);
+  }
+
+  /** 초점이 처음 올 때·활성 항목이 없을 때 시작 자리: 첫 고른 항목, 없으면 첫 항목(APG 여러 개 고르기 listbox) */
+  private startIndex(): number {
+    return Math.max(0, this.items.findIndex((x) => this.sel.has(x)));
+  }
+
+  /** 항목 이름의 요소 id(다시 그려도 같은 이름이면 같은 id) */
+  private optId(name: string): string {
+    let id = this.optIds.get(name);
+    if (!id) this.optIds.set(name, (id = `dc-opt-${this.optIds.size + 1}`));
+    return id;
+  }
+
+  /** 활성 항목을 i번째로(-1이면 지움): 모양(class act — 목록에 초점이 있을 때 outline)·aria-activedescendant·보이게 스크롤(scroll이면 — polar-addlist 꼴) */
+  private setActive(i: number, scroll = true): void {
+    this.active = this.items[i] ?? null;
+    const els = [...this.contentEl.children];
+    for (const [j, el] of els.entries()) el.classList.toggle('act', j === i);
+    const el = this.active === null ? undefined : els[i];
+    if (el) {
+      this.contentEl.setAttribute('aria-activedescendant', el.id);
+      if (scroll) el.scrollIntoView?.({ block: 'nearest' });
+    } else this.contentEl.removeAttribute('aria-activedescendant');
   }
 
   /** 미리보기·설명·단추 */

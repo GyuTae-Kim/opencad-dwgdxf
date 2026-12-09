@@ -4120,9 +4120,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   종류 줄 `aria-selected`(도면 줄은 고름이 없어 없음). tests/app/treekeys572.test.ts — 진짜 시작 길, 고치기 전 실패 둘(어긴 것 23·17)
 - [ ] 다음 후보(571차 셈 — 클래스로만 나타내는 고른 상태, 고치지 않음): 관리자 표 줄(`app/mgr-ui.ts:212` `on`)·도면층 상태 표(`app/layerstate-ui.ts:408` `sel` — 편집 상자 도면층 표 `:168`도)는 맨 `<table>` 줄이라 grid 꼴(aria-selected)부터 정함.
   명령행 기록 펼침(`expanded`)은 펼치는 단추가 없어(두 번 누름·F2) 그대로.
-- [ ] 다음 후보(572차 셈·설계 메모 — 설계 센터 내용 목록 키보드): listbox(여러 개 고르기 — `app/designcenter.ts:180`)가 `tabindex: 0`이지만 화살표 옮김·Space 고름·`aria-activedescendant`가 없음.
-  APG 여러 개 고르기 꼴로 고칠 때 바뀌는 자리: 상자 keydown(↑↓·Home/End, 블록 격자면 ←→도)·항목 그리기(`:458`·`:461` 초점 항목 표시·id)·고름 흐름(`click` `:551` — Shift 범위 `anchor` `:137`;
-  Space = Ctrl 바꿈·Shift+↑↓ = anchor부터 범위·Ctrl+A 모두)·창 Enter(`:198` 넣기)와 더블클릭은 그대로.
+- [x] 접근성 — 설계 센터 내용 목록 키보드(573차 — 리드가 정함): listbox(여러 개 고르기 — `app/designcenter.ts`)가 `tabindex: 0`이지만 화살표·Space·`aria-activedescendant`가 없어 키보드로 항목을 고를 수 없었다(WCAG 2.1.1) →
+  APG 여러 개 고르기 꼴(활성 항목 `aria-activedescendant` = 번호 id — polar-addlist 꼴·초점이 오면 첫 고른 항목/첫 항목·↑↓·Home/End는 활성만(블록 격자는 ←→도 앞뒤 한 칸)·Space = Ctrl+누름·Shift+화살표 = anchor부터 범위·
+  Ctrl/⌘+A 모두(shortcutKey)·누름도 활성·다시 그려도 같은 id·없어지면 지움·초점 있을 때 outline). 창 Enter·Esc·더블클릭 그대로. tests/app/listkeys573.test.ts — 진짜 시작 길, 고치기 전 실패 둘(어긴 것 50·16)
+- [ ] 다음 후보(573차 셈 — 여러 개 고르기 listbox인데 키 처리 없음): 도면층 도구 목록(`app/layertools-ui.ts:131` `ltx-list` — `multi`면 aria-multiselectable true)은 Ctrl/⌘+A만 있고 화살표·Space·`aria-activedescendant`가 없음(설계 센터 573차 꼴로).
 - [ ] 다음 후보(562~570차가 남긴 것): HATCHEDIT 선 간격 물음 기본값 `<${c.spacing}>`(`app/hatchedit.ts:227` 날 값 — 같은 뜻 이웃이 -HATCH 선 간격 `fmt4`·HATCH 「현재 설정」 `_USER` 간격 `formatLength` 둘이라 566차 축척처럼 갈릴 수 있음, 먼저 진짜 App 시험으로 셈)·
   결정 거리: XATTACH 회전 각도 물음 기본값(`app/blkcmds-xref.ts:76`·`:167` 날 값 — ① 끝 0 뺀 소수 넷째 `+toFixed(4)`(ATTEDIT 새 회전 각도 `app/dashcmds-insert.ts:423`·-HATCH 각도 꼴 — 끝이 있는 값 그대로, 57.2958) ② 정수 `toFixed(0)`(CHANGE 새 블록 회전 각도 `app/propcmds.ts:208`·ROTATE·HATCHEDIT 각도 꼴 — 57, `45d30'`의 45.5가 「46」); 기본값이 변수인 각도 물음 넓게도 ① 4줄·② 7줄·-STYLE 기울기 `degText` 소수 여섯째 1줄; 고르면 xrefrot567 셈 6을 0으로)·
   결정 거리 표시: 그라데이션 색조 물음 기본값 `<${g.tint}>`(`app/dashcmds-hatch.ts:665` 날 값 — 같은 뜻 이웃인 HATCH 대화 상자 숫자 칸·「현재 설정」 `(색조 …)`도 모두 날 값이라 따를 꼴이 없음)·
