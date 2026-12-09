@@ -265,8 +265,9 @@ export function xformMText(e: MTextEntity, m: Affine, opt: TransformOptions, doc
 /**
  * MTEXT 글 안 절대 높이 코드(`\H<값>;`)만 k배로(594차). 그리기 풀이(text/mtext.ts `\H`)와 같은 판단 — `;`까지가 값,
  * 끝이 x면 상대 높이(그대로), 양수 유한 값만 절대 높이. 이스케이프(`\\`·`\{`·`\}`)와 다른 코드는 두 글자씩 그대로 넘긴다.
+ * 다중 지시선 글 내용(xannot.ts `xformMLeader`)도 같은 도우미로 문맥 글 높이와 같은 배율을 준다(595차).
  */
-function scaleInlineHeights(s: string, k: number): string {
+export function scaleInlineHeights(s: string, k: number): string {
   let out = '';
   let i = 0;
   while (i < s.length) {
