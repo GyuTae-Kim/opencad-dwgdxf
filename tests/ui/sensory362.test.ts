@@ -47,11 +47,17 @@ const OLD = [
 const PASS: Record<string, string> = {
   '선택한 객체의 파란 그립 누르기': '대상 「선택한 객체의 그립」을 이름으로 부름 — 고른 객체의 그립은 모두 파란색(누르기 전 상태)이라 색으로 고르지 않는다(editor.ts 도움말)',
   '왼쪽에서 도면과 종류를 고르십시오.': '고를 것을 「도면과 종류」(나무 칸 이름·항목 글)로 부름 — 「왼쪽에서」는 덧말(designcenter.ts)',
+  // 위챗으로 받은 CAD 파일 열기 쪽(wechat/index.html — 유입 늘리기 ⑤): 위챗 화면의 단추를 보이는 글자 「···」와 메뉴 이름으로 부른다
+  '대화에서 파일을 눌러 열고, 오른쪽 위 「···」에서 「다른 앱으로 열기」(用其他应用打开)를 고릅니다.':
+    '누를 단추를 보이는 글자 「···」와 메뉴 이름 「다른 앱으로 열기」(위챗 원문 함께)로 부름 — 「오른쪽 위」는 덧말(위챗 안내 쪽)',
+  '위챗 안 브라우저에서도 도면을 볼 수는 있지만, 저장과 내보내기는 막혀 있습니다. 오른쪽 위 「···」에서 「브라우저에서 열기」(在浏览器打开)를 고른 뒤 저장하세요.':
+    '누를 단추를 보이는 글자 「···」와 메뉴 이름 「브라우저에서 열기」(위챗 원문 함께)로 부름 — 「오른쪽 위」는 덧말(위챗 안내 쪽)',
 };
 
 /** 셈 밖 갈래 — 먼저 맞는 규칙 하나, 이유, 지금 수 */
 const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
-  { cat: '마우스 단추', re: /(?:오른쪽|왼쪽) 클릭/, why: '「오른쪽 클릭」은 장치 단추 이름(자리가 아님)', n: 12 },
+  // + 위챗 안내 쪽 「대화에서 파일을 오른쪽 클릭하고 …」(유입 늘리기 ⑤)
+  { cat: '마우스 단추', re: /(?:오른쪽|왼쪽) 클릭/, why: '「오른쪽 클릭」은 장치 단추 이름(자리가 아님)', n: 13 },
   { cat: '문자 이름', re: /괄호/, why: '「오른쪽 괄호」는 글자 「)」의 이름(LISP 오류)', n: 1 },
   { cat: '명령 물음·옵션', re: /지정|입력|\[|<[^>]*>|:$/, why: '명령이 받는 방향·자리 낱말 — 도면 안 방향(지정·입력·[옵션]·<기본값>·끝 「:」)', n: 43 },
   { cat: '등각평면 이름', re: /등각평면/, why: '등각평면(왼쪽·위·오른쪽)은 도면 보기 이름', n: 7 },
@@ -85,8 +91,8 @@ describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원�
     expect(outside, '표 밖 새 원문 — 대상의 보이는 이름이 함께 있는지 보고 표에 더한다').toEqual([]);
     const counts: Record<string, number> = {};
     for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
-    expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 2, '고친 것': 2 });
-    expect(keys.length).toBe(142);
+    expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 4, '고친 것': 2 });
+    expect(keys.length).toBe(145);
     for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
     for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
   });

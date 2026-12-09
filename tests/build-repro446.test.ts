@@ -17,7 +17,7 @@ const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 /** 빌드 산출물을 만드는 글(코드·쪽 틀) */
-// + 도구 쪽(DWG 버전 변환·DWG PDF 변환·AutoCAD 명령어 사전): 쪽 목록 site/pages.mjs와 입구 HTML dwg-version-converter/index.html·dwg-pdf-converter/index.html·autocad-commands/index.html,
+// + 도구 쪽(DWG 버전 변환·DWG PDF 변환·AutoCAD 명령어 사전·위챗 파일 열기): 쪽 목록 site/pages.mjs와 입구 HTML dwg-version-converter/index.html·dwg-pdf-converter/index.html·autocad-commands/index.html·wechat/index.html,
 //   사전 쪽 표를 채우는 tools/commands-page.mjs(자료 site/commands/commands.json — 시험이 등록된 명령에서 뽑아 지킨다)
 const BUILD_FILES = [
   'vite.config.ts',
@@ -31,6 +31,7 @@ const BUILD_FILES = [
   'dwg-version-converter/index.html',
   'dwg-pdf-converter/index.html',
   'autocad-commands/index.html',
+  'wechat/index.html',
   'public/manifest.webmanifest',
 ];
 /** 빌드가 읽는 자료(값 — 훑지 않음) */

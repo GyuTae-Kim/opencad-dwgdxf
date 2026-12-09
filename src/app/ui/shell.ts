@@ -34,6 +34,8 @@ import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
 import { foldCount, layoutClasses, revealX, ribbonOverlay, statusHidden, watchViewport, wheelToHorizontal } from './layout';
 import { ft, kindName, unmark } from '../filetext';
 import { uiText } from '../i18n-text';
+import { currentLanguage } from '../../../site/i18n-core.mjs';
+import type { WeChatLanguage } from 'opencad-site-kit/wechat';
 
 interface Btn {
   cmd?: string;
@@ -2429,6 +2431,7 @@ export class Shell implements UiHooks {
     if (this.guide) this.start.querySelector('.start-inner')!.append(this.guide);
     // 끝 줄 OpenCAD 도구 목록·포트폴리오와 안내 링크도 설치 앱 창에서는 새 창으로(421차)
     linksOutOfAppWindow(this.start);
+    void this.showWeChatNotice();
     this.recentClear.addEventListener('click', () => {
       // 다 지우면 이 단추가 숨는다 — 초점을 「아직 연 문서가 없습니다」 줄로(289차, 아래 줄 ✕의 마지막 줄 꼴 — 초점이 문서로 빠지지 않게)
       const held = document.activeElement;
@@ -2451,11 +2454,35 @@ export class Shell implements UiHooks {
    */
   private relang(): void {
     void this.refreshRecent();
+    // 위챗 알림 띠는 site-kit 글이라 번역층이 옮기지 않는다 — 그 언어로 다시 만든다(닫았으면 다시 띄우지 않음)
+    void this.showWeChatNotice();
     // 앱을 붙이기 전(attach)에는 탭이 없다
     if (this.app) this.refreshTabs();
     const name = this.startError.querySelector('.start-error-name');
     if (name && this.startErrorName) name.textContent = this.startErrorName();
     relangToasts();
+  }
+
+  /** 시작 화면의 위챗 알림 띠(있으면)와 차례 번호(언어를 거듭 바꿔도 마지막 것만 — 늦게 받은 모듈이 앞 띠를 남기지 않게) */
+  private weChatBar: HTMLElement | null = null;
+  private weChatSeq = 0;
+
+  /**
+   * 위챗(MicroMessenger) 안 브라우저면 시작 화면 맨 위에 「저장·내보내기는 브라우저에서 열어야 한다」 띠(opencad-site-kit/wechat — 위챗으로 받은 파일 여는 법 쪽 링크,
+   * 닫으면 그 탭에서는 다시 띄우지 않음). 위챗일 때만 모듈을 나눠 받고(첫 화면 크기), 다른 웹페이지에 넣은 화면(iframe)에서는 띄우지 않는다.
+   * 띠 글은 지금 화면 언어 — 번역층이 다시 옮기지 않게 translate="no"(사전 밖 site-kit 글)
+   */
+  private async showWeChatNotice(): Promise<void> {
+    if (!/MicroMessenger/i.test(navigator.userAgent) || isFramed()) return;
+    const seq = ++this.weChatSeq;
+    const { weChatNotice } = await import('opencad-site-kit/wechat');
+    if (seq !== this.weChatSeq) return;
+    const bar = weChatNotice({ lang: currentLanguage(location.href) as WeChatLanguage });
+    this.weChatBar?.remove();
+    this.weChatBar = bar;
+    if (!bar) return;
+    bar.setAttribute('translate', 'no');
+    this.start.querySelector('.start-inner')?.prepend(bar);
   }
 
   private async refreshRecent(): Promise<void> {
