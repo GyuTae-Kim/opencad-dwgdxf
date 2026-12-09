@@ -780,6 +780,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   만들지 않고 AutoCAD 블록 레코드는 늘 BLOCK을 가져 읽은 파일로만 든다 — 그리기가 이미 하는 판단에 분해를 맞춘 것이라 결정 거리 아님. 다중 지시선 블록 핸들을
   푸는 다른 앱 자리(`render/build.ts:250~259` 그리기·`app/annot2-leader.ts:112`·`app/annotate.ts:61`·`edit/util/wblock.ts:191`)는 같은 지도(그리기는 같은 줄을 따로
   지음 — 뜻 같음, 고칠 것 0), 나머지는 읽기·쓰기·복제의 핸들 옮김뿐(579차 grep).
+- [x] 옛 지시선(LEADER) 분해의 화살촉이 그리기와 다르던 것(580차, 578·579차 꼴 넓힘 — 그리기가 쓰는 판단·블록 지도 대신 그 자리에서 따로 푸는 자리): `edit/geom/explode.ts`
+  `explodeLeader`는 `DIMLDRBLK || DIMBLK`로 골라 DIMLDRBLK가 빈 건축 눈금·점·사용자 블록 DIMBLK 스타일에서 그 화살촉을 만들었고(그리기 `render/build.ts` `leader`는
+  닫고 채운 화살촉), 지시선 하위 스타일(이름$7)을 보지 않았고, DIMASZ 0을 2.5로, 재지정 DIMLDRBLK 핸들(341)을 이름으로만 찾았다(그리기 `arrowAt`은 16진이면 블록
+  지도). 고치기 전 7/10 실패(가드 셋은 같음) — 이제 그리기와 같은 판단·공용 `recordBlockMap`(시험 `tests/app/leaderexplode580.test.ts`). 치수(DIMENSION)는
+  블록 없는 치수도 그리기가 편집과 같은 생성기(`generateDimensionGeometry` — `edit/dim/vars.ts`)로 그려 갈림 0, WBLOCK 지도(`edit/util/wblock.ts:191`)는 이미
+  `recordBlockMap`(580차 grep).
+- [ ] 다음 후보(580차 셈 — 고치지 않음): ① 지시선 스타일이 표에 없으면 그리기는 STANDARD 스타일로(`render/build.ts:1996`) 분해는 머리말 값만(`app/inquiry.ts:239`
+  — LIST 등과 함께 쓰는 길) · ② 첫 선분 길이 0 지시선의 화살촉(그리기는 뺌 `build.ts:2199`, 분해는 방향 0으로 만듦) · ③ 블록 핸들을 레코드 표 이름 먼저 푸는
+  `edit/dim/vars.ts:20~21` `byHandle`(치수 재지정 — 그리기·편집 같은 길이라 지금 갈림 0)·`edit/assocarray/record.ts:28~33` `blockNameOfRecord`(연관 배열 원본이
+  정의 없는 레코드면 그려진 항목의 블록으로 넘어가지 않아 연관 배열로 알아보지 못함 — 읽은 파일로만 드는 꼴, 579차 꼴).
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
