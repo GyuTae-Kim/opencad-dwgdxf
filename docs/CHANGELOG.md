@@ -3,6 +3,27 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(620차): DWG 저장이 그룹(GROUP) 구성원 객체의 그룹 반응자를 빼던 것 고침
+
+작업자가 고른 거리(새 갈래 — 이 앱의 진짜 명령으로 만든 객체를 저장 → 다시 읽는 왕복에서 값이 빠지는 자리). AutoCAD는 그룹을 구성원 객체의 영구 반응자로 둔다
+(DXF 102 `{ACAD_REACTORS` 330 <그룹>). 이 앱의 DXF 쓰기(`io/dxf/wcontext.ts` 그룹 반응자 · `wentities.ts` 공통 칸)는 157~159차에 AutoCAD 실물 짝으로 맞춰 그렇게
+쓰는데, DWG 쓰기(`io/dwg/writer/entities.ts` 공통 칸)는 객체 자체의 반응자만 써서, 이 앱에서 GROUP으로 묶은 객체를 DWG로 저장하면 구성원 객체의 그룹 반응자가
+빠졌다(그룹 객체의 구성원 목록은 남음 — DXF·DWG 견줌 시험 `tests/dwg/writer-compare.ts`는 반응자 칸을 건너뛰어 못 잡았다). 이제 새 공용 도우미
+`io/groupreactors.ts` `groupReactorMap`(쓸 그룹마다 구성원 → 그룹)을 DXF 쓰기와 DWG 쓰기가 함께 쓰고, DWG 쓰기 `WCtx.groupReactors`가 맨 위 도형의 반응자에
+그것을 담은 쓸 그룹을 더한다(이미 있으면 더하지 않음 — DXF·DWG에서 읽은 도면을 다시 써도 하나; 정점·SEQEND는 부모 반응자를 뺀 사본이라 그대로).
+
+| 셈(`tests/app/roundtrip620.test.ts` — 진짜 LINE·GROUP(미리 고름, 이름 없는 그룹) → 저장 → 이 앱으로 다시 읽기) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| DWG(AC1032·AC1015) — 구성원 LINE 둘의 반응자 | [] · [] | [그룹] · [그룹] |
+| 한 LINE이 그룹 둘 — DWG 다시 읽기 반응자 | [] | [첫 그룹, 둘째 그룹](DXF 다시 읽기와 같은 차례) |
+| DWG → 다시 읽기 → DWG(두 번째 저장) | [] | [그룹] |
+| 견줌 — DXF 왕복 · DXF에서 다시 읽은 도면(반응자 있음)을 DWG로 · 그룹 없는 객체 | 같음 | 같음(겹침 없음) |
+
+- 고치기 전 4 실패 · 3 통과(7), 고친 뒤 7 통과(시험 0.2초 — 무게표에 넣지 않음). 첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는 나눠 받는 편집 조각).
+- 같은 셈으로 본 다른 왕복(셈 시험 초안 — 고르지 않음): DRAWORDER 그리기 순서·RECTANG 안 -HATCH·DIMOVERRIDE는 DXF·DWG 모두 같음. 맞춤 SPLINE의 닫힘·근사 공차·제곱근
+  매듭은 DWG에서 조정점 자료로 쓰여 맞춤점이 빠지지만, DWG는 맞춤점·조정점 가운데 하나만 담고 그 꼴의 AutoCAD 계산을 몰라 일부러 그렇게 쓰고 저장 알림을 낸다
+  (`io/dwg/splineflags.ts` `dwgSplinePlan` — 결정 거리, ROADMAP).
+
 ## 2026-12-10(619차): 참조 편집(REFEDIT — 외부 참조) 저장이 쓰지 않는 이름 없는 블록을 저장마다 외부 참조 도면·현재 도면에 쌓던 것 고침
 
 작업자가 고른 거리(618차 다음 후보 ②). 참조 편집 저장(`app/refedit.ts` `saveSession`)의 되쓰기는 정의 복사기(`edit/layertools/clone.ts` `DefinitionCopier.block`)로
