@@ -234,6 +234,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     // XCOMPARE 시작 30ms 틈: 틈 뒤에 ctx.signal을 본다(366차 — 전에는 둠)
     ['await new Promise((r) => setTimeout(r, 30));', '살아 있음'],
   ],
+  // DWG 버전 변환 쪽 내려받기 주소 풀기(export.ts와 같은 1초 — 떼는 링크·주소뿐)
+  'src/convert/page.ts': [['setTimeout(() => {', '해 없음']],
   'src/editor.ts': [['setTimeout(() => {', '셈 밖']],
 };
 const FRAMES: Record<string, [string, Verdict][]> = {
@@ -269,9 +271,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(SRC.has('src/app/app.ts') && SRC.has('src/editor.ts')).toBe(true);
   });
 
-  it('setTimeout 52줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
+  it('setTimeout 53줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나, DWG 버전 변환 쪽 내려받기 주소 풀기 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
     expect(lines('setTimeout(')).toEqual(textOf(TIMEOUTS));
-    expect(Object.values(TIMEOUTS).flat()).toHaveLength(52);
+    expect(Object.values(TIMEOUTS).flat()).toHaveLength(53);
   });
 
   it('requestAnimationFrame 11줄(422차 글 편집기 둘 → 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
@@ -300,7 +302,7 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     // 408차: 그림 내보내기의 문맥 되찾음 기다림 마감 하나를 거둠으로(view.ts whenRestored — 되찾으면 clearTimeout)
     // 422차: 글 편집기 틀 고리 두 줄(거둠)을 follow 한 줄(거둠)로 — 거둠 9 → 8
     // 484차: 시작 화면 최근 문서 자정 시계 하나(살아 있음 — 머리에서 시작 화면 숨김을 봄) — 살아 있음 19 → 20
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 8, '해 없음': 27, 둠: 1, 고침: 1 });
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 8, '해 없음': 28, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {

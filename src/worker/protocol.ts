@@ -28,9 +28,22 @@ export type ToWorker =
   /** 사용자가 불러온 SHX 글꼴(문자 그리기에 쓴다). clear면 먼저 모두 지운다 */
   | { type: 'shx'; files: { name: string; data: ArrayBuffer }[]; clear?: boolean }
   /** 워커 문서를 파일로 쓴다 */
-  | { type: 'save'; id: number; docId: number; format: SaveFormat; version: string; binary?: boolean };
+  | { type: 'save'; id: number; docId: number; format: SaveFormat; version: string; binary?: boolean }
+  /**
+   * 파일을 읽어 바로 다른 형식·버전으로 쓴다(DWG 버전 변환 쪽 — src/convert). 장면을 만들지 않고 문서를 메인에 보내거나 워커에 남기지 않는다
+   * (열기는 장면·문서 보내기에 읽기보다 큰 시간·메모리를 쓴다). 결과는 converted, 실패는 error(읽기는 엔진 오류 코드, 쓰기는 'write')
+   */
+  | { type: 'convert'; id: number; name: string; data: ArrayBuffer; format: SaveFormat; version: string; binary?: boolean };
 
 export type SaveFormat = 'dxf' | 'dwg';
+
+/** 쓰기 경고(저장 전 확인·변환 결과가 빠지는 종류를 보인다 — app/saveloss.ts) */
+export interface WriteWarning {
+  code: string;
+  message: string;
+  count?: number;
+  detail?: Record<string, unknown>;
+}
 
 export interface PreviewView {
   rect: [number, number, number, number];
@@ -51,7 +64,7 @@ export interface SceneMessage {
 }
 
 export type FromWorker =
-  | { type: 'progress'; id: number; stage: 'read' | 'fonts' | 'build' | 'document'; fraction: number }
+  | { type: 'progress'; id: number; stage: 'read' | 'fonts' | 'build' | 'document' | 'write'; fraction: number }
   /**
    * 문서(장면 뒤에 온다). streamed가 있으면 doc은 그 블록들의 객체를 뺀 껍데기이고, 뒤따르는 docpart로 채운다([블록 열쇠, 객체 수]).
    * objects가 있으면 비도형 객체를 부호화한 것이고 doc.objects에는 남긴 배치 객체만 든다(doctransfer.ts receiveDocument가 합친다 — 129차)
@@ -61,7 +74,9 @@ export type FromWorker =
   | { type: 'scene'; id: number; docId: number; space: string; scene: SceneMessage }
   /** 점진 빌드의 미리 보기 조각(모형 공간). view: 첫 화면(맞춰 보일 사각형과 여백), 대표점이 없으면 null */
   | { type: 'partial'; id: number; part: PartialScene; view: PreviewView | null }
-  | { type: 'saved'; id: number; data: ArrayBuffer; warnings: { code: string; message: string; count?: number; detail?: Record<string, unknown> }[]; ms: number }
+  | { type: 'saved'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number }
+  /** 변환 결과: 쓴 바이트·쓰기 경고·읽고 쓴 시간과 읽은 파일의 형식·버전 */
+  | { type: 'converted'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number; source: { format: SaveFormat; version: string; binary: boolean } }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */
   | { type: 'editFailed'; docId: number; message: string };

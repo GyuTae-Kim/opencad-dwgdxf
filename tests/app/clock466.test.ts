@@ -82,7 +82,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/render/build.ts': [0, 3, 0, '부분 그리기 간격 — 단조'],
   'src/edit/lisp/interp.ts': [0, 3, 0, 'LISP 시간 조각 — 단조'],
   'src/edit/compare/match.ts': [0, 2, 0, '맞추기 걸린 시간 — 단조'],
-  'src/worker/engine.worker.ts': [0, 6, 0, '읽기·그리기·저장 걸린 시간 — 단조(워커)'],
+  'src/worker/engine.worker.ts': [0, 8, 0, '읽기·그리기·저장·변환(DWG 버전 변환 쪽) 걸린 시간 — 단조(워커)'],
 };
 
 describe('466차 가) 시계를 읽는 소스 줄', () => {

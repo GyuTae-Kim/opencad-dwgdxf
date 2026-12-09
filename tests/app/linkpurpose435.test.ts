@@ -323,7 +323,7 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
   });
 
   it('소스 글 표: 링크 자리는 표 안, _blank·window.open 줄(과 다음 줄)마다 noopener — 표 밖 새 자리면 실패', () => {
-    const files = new Map<string, string>([['index.html', readFileSync(join(ROOT, 'index.html'), 'utf8')]]);
+    const files = new Map<string, string>(['index.html', 'dwg-version-converter/index.html'].map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, e.name);
@@ -332,8 +332,8 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
       }
     };
     walk(join(ROOT, 'src'));
-    /** 링크를 만드는 자리 수: editor.ts(WebGL 없음 쪽 둘·정보 상자 하나), ui/shell.ts(건너뛰기·제목 막대·끝 줄 셋), export.ts(내려받기) */
-    const PLACES: Record<string, number> = { 'src/app/export.ts': 1, 'src/app/ui/shell.ts': 5, 'src/editor.ts': 3 };
+    /** 링크를 만드는 자리 수: editor.ts(WebGL 없음 쪽 둘·정보 상자 하나), ui/shell.ts(건너뛰기·제목 막대·끝 줄 셋), export.ts(내려받기), convert/page.ts(변환 쪽 내려받기 — 숨은 링크) */
+    const PLACES: Record<string, number> = { 'src/app/export.ts': 1, 'src/app/ui/shell.ts': 5, 'src/convert/page.ts': 1, 'src/editor.ts': 3 };
     const places: Record<string, number> = {};
     const fails: string[] = [];
     let blanks = 0;
@@ -351,7 +351,7 @@ describe('링크 목적(WCAG 2.4.4 — 435차)', () => {
     }
     expect(places, '링크를 만드는 자리 표 — 새 자리는 이름·목적·새 창을 보고 표에').toEqual(PLACES);
     expect(fails).toEqual([]);
-    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)
-    expect(blanks).toBe(5);
+    // 눈멀지 않았다: editor 정보 상자·shell 끝 줄·dom 설치 앱 창·hyperlink window.open·index.html 안내 한 줄(둘)·변환 쪽 끝 줄 GitHub
+    expect(blanks).toBe(6);
   });
 });

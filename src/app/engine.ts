@@ -28,6 +28,11 @@ export interface SaveResult {
   ms: number;
 }
 
+/** 변환 결과(convert): 쓴 파일과 읽은 파일의 형식·버전(ms는 읽고 쓴 시간) */
+export interface ConvertResult extends SaveResult {
+  source: { format: SaveFormat; version: string; binary: boolean };
+}
+
 export class EngineError extends Error {
   constructor(
     readonly code: string,
@@ -211,9 +216,14 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve({ data: new Uint8Array(m.data), warnings: m.warnings, ms: m.ms } satisfies SaveResult);
         break;
+      case 'converted':
+        this.pending.delete(m.id);
+        p.resolve({ data: new Uint8Array(m.data), warnings: m.warnings, ms: m.ms, source: m.source } satisfies ConvertResult);
+        break;
       case 'error':
-        // 워커가 잡은 메모리 실패(「Array buffer allocation failed」 등)는 영어 원문 대신 이미 있는 안내 글로(381차 — 저장·그리기·비교 열기·외부 참조 열기가 그 글을 보인다)
-        this.fail(m.id, p, m.code === 'internal' && isMemoryFailure(m.message) ? new EngineError('memory', MEMORY_TEXT) : new EngineError(m.code, m.message));
+        // 워커가 잡은 메모리 실패(「Array buffer allocation failed」 등)는 영어 원문 대신 이미 있는 안내 글로(381차 — 저장·그리기·비교 열기·외부 참조 열기가 그 글을 보인다).
+        // 변환의 쓰기 실패('write')도 같다
+        this.fail(m.id, p, (m.code === 'internal' || m.code === 'write') && isMemoryFailure(m.message) ? new EngineError('memory', MEMORY_TEXT) : new EngineError(m.code, m.message));
         break;
     }
   }
@@ -302,6 +312,15 @@ export class EngineClient {
   save(docId: number, format: SaveFormat, version: string, binary = false): Promise<SaveResult> {
     const id = this.nextId++;
     return this.request(id, {}, { type: 'save', id, docId, format, version, binary });
+  }
+
+  /**
+   * 파일을 읽어 바로 다른 형식·버전으로 쓴다(DWG 버전 변환 쪽). 장면·문서를 받지 않아 열기보다 가볍고, 워커에 문서가 남지 않아 닫을 것이 없다.
+   * data는 워커로 옮긴다(부른 쪽 버퍼는 빈다). onProgress: 'read'(몫)·'write'(시작)
+   */
+  convert(name: string, data: ArrayBuffer, target: { format: SaveFormat; version: string; binary?: boolean }, onProgress?: (stage: string, f: number) => void): Promise<ConvertResult> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'convert', id, name, data, format: target.format, version: target.version, binary: target.binary }, [data]);
   }
 
   /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게) */

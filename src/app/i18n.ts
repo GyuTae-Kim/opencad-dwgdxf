@@ -22,7 +22,11 @@ export const languageFailed: { fn?: () => void } = {};
 const SKIP = '[data-static-languages], [translate="no"], [data-i18n-skip], script, style, [contenteditable]:not([contenteditable="false"]), textarea, input, code, pre, canvas, svg, .anno-layer, .docname, .cmd-input, .boot-recent-list button, .layer-name, font';
 /** 번역층이 정한 화면 언어(389차 — datetext.ts screenLocale): 브라우저 쪽 번역은 html lang을 옮긴 언어로 바꾼다. 번역층이 없으면 빈 글 */
 export const screenLanguage = { value: '' };
-export async function installLocalization(root: HTMLElement): Promise<() => void> {
+/**
+ * 화면 번역층을 붙인다. options.metadata가 false면(앱 뿌리가 아닌 도구 쪽 — dwg-version-converter/) 앱 뿌리의 검색 정보(설명·대표 주소·og·구조화 자료)를
+ * 쓰지 않고 html lang과 제목만 옮긴다 — 앱 뿌리 정보로 덮으면 도구 쪽 대표 주소가 앱 뿌리를 가리킨다
+ */
+export async function installLocalization(root: HTMLElement, options: { metadata?: boolean } = {}): Promise<() => void> {
   let language = currentLanguage(location.href);
   await loadLanguage(language);
   const presentationRoot = document.body;
@@ -89,6 +93,7 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
     document.title = translate(previous,language);
     const originalName = metadataForLanguage('ko').siteName;
     if (previous.endsWith(originalName)) document.title = previous.slice(0,-originalName.length) + translate(originalName,language);
+    if (options.metadata === false) return;
     // og:로 시작하는 것은 meta[property=…], 나머지는 meta[name=…]
     const fields: Record<string,string> = {
       description:data.description,author:data.author.name,'og:locale':data.locale,

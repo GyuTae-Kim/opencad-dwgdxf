@@ -188,6 +188,8 @@
   "tests/constraint/follow.test.ts": 103,
   "tests/constraint/solver.test.ts": 141,
   "tests/constraint/store.test.ts": 351,
+  "tests/convert/i18n.test.ts": 9700,
+  "tests/convert/worker.test.ts": 5425,
   "tests/core/bearing508.test.ts": 64,
   "tests/core/clone-except98.test.ts": 89,
   "tests/core/clone.test.ts": 27,
