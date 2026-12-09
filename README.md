@@ -34,6 +34,8 @@ SKP·STEP·NC 형식은 별도 저장소에서 개발합니다:
   받는 사람은 메일·메신저로 받은 그 파일을 아무 브라우저에서 열면 설치 없이 이 캐드로 도면을 봅니다(보기 화면은 인터넷에서 OpenCAD 앱을 불러옵니다).
   고친 내용까지 넣도록 "저장"과 같은 형식·버전(DWG는 DWG, DXF는 DXF, 새 도면은 다른 이름으로 저장의 기본 형식)으로 쓴 파일을 품고, 도면의 저장 상태·이름은 바꾸지 않습니다.
   도면 파일이 HTML 안에 그대로 들어가므로 받는 사람이 원본 파일도 꺼낼 수 있습니다. 200 MB보다 큰 도면은 만들지 않습니다. 만들기는 공용 사이트 도구의 `opencad-site-kit/share-html`입니다.
+- **위챗 안에서 열기**: 위챗(MicroMessenger) 안 브라우저는 보기는 되지만 저장·내보내기를 막습니다. 그 안에서 열면 시작 화면 맨 위에 "오른쪽 위 ··· → 브라우저에서 열기" 띠를 화면 언어로 보입니다(닫으면 그 탭에서는 다시 띄우지 않음, 다른 웹페이지에 넣은 화면은 띄우지 않음).
+  띠 모듈(`opencad-site-kit/wechat`)은 위챗일 때만 나눠 받습니다. 띠의 링크는 안내 쪽 [위챗으로 받은 CAD 파일 열기](https://gyutae-kim.github.io/opencad-dwgdxf/wechat/)(다섯 언어 — 컴퓨터·휴대폰 위챗에서 파일을 저장해 여는 법, 형식별 OpenCAD 앱)로 갑니다.
 - **휴대폰 보기 모드**: 손가락 기기(휴대폰·태블릿)에서 좁거나 낮은 화면이면 편집 리본·명령행·제도 상태 막대 대신 보기·치수 확인 화면으로 엽니다.
   - 보기 단추 한 줄: 전체 보기, 거리·반지름·각도·면적 재기, 도면층, 치수 목록, 더 보기(⋯: 점 좌표 ID·문자 찾기·참조 파일 고르기·보기 링크 복사·확대·축소·초점이동 — 두 손가락 벌리기·끌기 없이 한 번 누름으로, 초점이동은 기준점·둘째 점을 한 번씩 누름). 처음 열 때 도면 전체를 화면에 맞춥니다(파일에 저장된 화면은 데스크톱 비율이라 잘리므로).
     단추 이름은 12px이고, 이름이 긴 언어에서 한 줄에 넘칠 때만 11.5px·10.5px로 줄이며, 그래도 넘치면 단추 최소 폭을 44px에서 40px로 줄입니다(360px 폭 독일어). 더 보기는 이름 없는 아이콘 단추입니다.
@@ -416,7 +418,7 @@ DXF·DWG 왕복에서 빠지는 객체가 원본보다 늘지 않는지, 명령 
 
 다섯 언어 페이지·검색 정보·사이트맵·내용 수정일·언어별 앱 정보·서비스 워커 빌드, 공용 번역기, 언어 메뉴, 서비스 워커 등록·새 판 알림,
 방문 통계, 휴대폰 성능 비교는 다른 OpenCAD 앱과 함께 쓰는 [opencad-site-kit](https://github.com/GyuTae-Kim/opencad-site-kit)
-(`github:GyuTae-Kim/opencad-site-kit` 잠금 커밋 `01e50ae`(판 0.4.0), 빌드 때만 써서 `devDependencies`)에 있습니다. 파일 주소로 열기(`?open=`) 규칙도 도구의 `opencad-site-kit/open-url`, 공유용 HTML은 `opencad-site-kit/share-html`입니다.
+(`github:GyuTae-Kim/opencad-site-kit` 잠금 커밋 `8e7c2b0`(판 0.4.0), 빌드 때만 써서 `devDependencies`)에 있습니다. 파일 주소로 열기(`?open=`) 규칙도 도구의 `opencad-site-kit/open-url`, 공유용 HTML은 `opencad-site-kit/share-html`, 위챗 알림 띠는 `opencad-site-kit/wechat`입니다.
 이 앱에만 있는 것은 `tools/site.mjs`(앱 정보 원본 `public/manifest.webmanifest`, 처음 설치 때 담을 파일, 쓸 때만 받는 덩어리, 따로 판을 매기는 `fonts/`·`pdfjs/`·`samples/`),
 `tools/sw-template.js`(서비스 워커 본문), `src/app/pwa.ts`의 공유 받기 실패 안내입니다. `check:seo`·`check:i18n`·`test:seo`·`update:content-dates`는 도구의 `opencad-site` 명령입니다.
 도구 판을 올릴 때는 빌드 결과를 견줍니다.

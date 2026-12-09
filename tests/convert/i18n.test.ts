@@ -15,10 +15,12 @@ import { OPENCAD_ANALYTICS, OPENCAD_SITE } from 'opencad-site-kit/presets/openca
 import { translate } from '../../site/i18n.mjs';
 import { site } from '../../tools/site.mjs';
 
-/** 도구 쪽마다: 쪽 경로·검색어 확인(제목)·안내 글 몇 개 */
+/** 도구 쪽마다: 쪽 경로·검색어 확인(제목)·안내 글 몇 개·정적 글 마디 수 하한(안내 쪽은 도구 화면이 없어 짧다) */
 const PAGES = [
-  { path: 'dwg-version-converter/', title: /DWG 버전 변환.*AutoCAD 하위 버전 저장/, must: ['DWG 버전 변환', '저장할 형식', 'AutoCAD 버전과 DWG 형식', '자주 묻는 질문', '현재 위치', '사이트 이동'] },
-  { path: 'dwg-pdf-converter/', title: /DWG PDF 변환.*캐드 도면을 PDF로/, must: ['DWG PDF 변환', '출력 범위', '흑백 PDF', '글꼴(SHX·TrueType)', '외부 참조·이미지가 PDF에 없을 때', '자주 묻는 질문'] },
+  { path: 'dwg-version-converter/', title: /DWG 버전 변환.*AutoCAD 하위 버전 저장/, must: ['DWG 버전 변환', '저장할 형식', 'AutoCAD 버전과 DWG 형식', '자주 묻는 질문', '현재 위치', '사이트 이동'], min: 50 },
+  { path: 'dwg-pdf-converter/', title: /DWG PDF 변환.*캐드 도면을 PDF로/, must: ['DWG PDF 변환', '출력 범위', '흑백 PDF', '글꼴(SHX·TrueType)', '외부 참조·이미지가 PDF에 없을 때', '자주 묻는 질문'], min: 50 },
+  // 위챗으로 받은 CAD 파일 여는 법(유입 늘리기 ⑤ — 정적 안내 쪽)
+  { path: 'wechat/', title: /위챗으로 받은 CAD 파일 열기.*DWG·DXF·STEP/, must: ['위챗으로 받은 CAD 파일 열기', '컴퓨터 위챗에서 받은 파일', '휴대폰 위챗에서 받은 파일', '파일 형식별 OpenCAD 앱', '자주 묻는 질문', '현재 위치', '사이트 이동'], min: 40 },
 ] as const;
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
@@ -93,7 +95,7 @@ function stringsOf(code: string): string[] {
   return out;
 }
 
-describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
+describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must, min }) => {
   const PAGE = site.pages.find((p) => p.path === path)!;
   const HTML = read(`${path}index.html`);
   const messages = koreanMessages(HTML);
@@ -103,7 +105,7 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
 
   it('정적 글 마디·속성과 도구 쪽 사이트 정보의 글은 빈칸을 모은 글 그대로 네 사전의 열쇠다(틀·조각 나누기에 기대지 않는다)', () => {
     // 안내 글이 다 들어 있다(제목·소개·설정 고르기·안내·자주 묻는 질문·끝 줄)
-    expect(messages.length).toBeGreaterThan(50);
+    expect(messages.length).toBeGreaterThan(min);
     for (const m of must) expect(messages).toContain(m);
     // 검색어가 제목에, 쪽이 바꾼 열쇠는 제목·설명·구조화 자료(공유 그림·작성자는 앱 것)
     expect(PAGE.metadata.title).toMatch(title);
@@ -141,12 +143,13 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
 describe('공용 설정(opencad-site-kit 프리셋)과 도구 쪽 목록', () => {
   it('도구 쪽마다 방문 통계 쪽(주소·제목 「OpenCAD | 쪽 이름」 — 앱 dwgdxf로 세고 page_location은 그 쪽 언어 주소)과 앱 번역층의 주소 규칙 뿌리가 있다', () => {
     const roots = site.pages.map((p) => new URL(p.url).pathname);
-    expect(roots).toEqual(['/opencad-dwgdxf/dwg-version-converter/', '/opencad-dwgdxf/dwg-pdf-converter/', '/opencad-dwgdxf/autocad-commands/']);
+    expect(roots).toEqual(['/opencad-dwgdxf/dwg-version-converter/', '/opencad-dwgdxf/dwg-pdf-converter/', '/opencad-dwgdxf/autocad-commands/', '/opencad-dwgdxf/wechat/']);
     expect(OPENCAD_ANALYTICS.apps.dwgdxf!.pages).toEqual(site.pages.map((p) => ({ path: new URL(p.url).pathname, title: `OpenCAD | ${p.name}` })));
     for (const r of roots) expect(OPENCAD_SITE.routes.apps, r).toContain(r);
     // 쪽 이름 「DWG PDF 변환」·「AutoCAD 명령어 사전」 — 이동 경로 끝·방문 통계 제목이 같은 이름
     expect(site.pages.find((p) => p.path === 'dwg-pdf-converter/')!.name).toBe('DWG PDF 변환');
     expect(site.pages.find((p) => p.path === 'autocad-commands/')!.name).toBe('AutoCAD 명령어 사전');
+    expect(site.pages.find((p) => p.path === 'wechat/')!.name).toBe('위챗 파일 열기');
   });
 });
 
@@ -159,7 +162,7 @@ describe('도구 쪽 화면 코드·시작 화면 도구 줄 번역', () => {
     expect(left).toEqual([]);
   });
 
-  it('앱 뿌리 시작 화면(index.html 안내 #viewer-guide)의 「도구」 줄: 도구 쪽 셋(두 변환·AutoCAD 명령어 사전) 링크가 언어 쪽마다 그 언어 도구 주소로, 이름은 네 언어로', () => {
+  it('앱 뿌리 시작 화면(index.html 안내 #viewer-guide)의 「도구」 줄: 도구 쪽 넷(두 변환·AutoCAD 명령어 사전·위챗 파일 열기) 링크가 언어 쪽마다 그 언어 도구 주소로, 이름은 네 언어로', () => {
     const html = read('index.html');
     const built = html.replace('<!-- site-metadata -->', `<!-- localized-metadata:start -->${site.renderMetadata('ko')}<!-- localized-metadata:end -->`);
     for (const l of ['ko', ...LANGS]) {

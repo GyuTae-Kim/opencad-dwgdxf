@@ -1,0 +1,24 @@
+{
+  "title": "위챗으로 받은 CAD 파일 열기 — DWG·DXF·STEP 파일 여는 법 | OpenCAD",
+  "description": "위챗 대화로 받은 DWG·DXF·STEP·SKP·IFC·NC 파일을 컴퓨터와 휴대폰에서 저장해 설치 없이 브라우저로 여는 방법입니다. 위챗 안 브라우저에서 저장이 막힐 때 할 일과 파일 형식별 무료 OpenCAD 앱을 함께 안내합니다.",
+  "application": {
+    "name": "OpenCAD 위챗 파일 열기",
+    "applicationCategory": "DesignApplication",
+    "operatingSystem": "Web browser",
+    "browserRequirements": "JavaScript 지원 브라우저",
+    "isAccessibleForFree": true,
+    "license": "https://github.com/GyuTae-Kim/opencad-dwgdxf/blob/main/LICENSE",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "KRW"
+    },
+    "featureList": [
+      "위챗으로 받은 파일을 컴퓨터와 휴대폰에 저장하는 방법",
+      "위챗 안 브라우저에서 저장이 막힐 때 브라우저에서 열기",
+      "DWG·DXF·STEP·SKP·IFC·NC 파일별 무료 OpenCAD 앱"
+    ],
+    "applicationSubCategory": "위챗 파일 열기 안내",
+    "sameAs": "https://github.com/GyuTae-Kim/opencad-dwgdxf"
+  }
+}
