@@ -8,7 +8,8 @@
  * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
  *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차).
  *   폴리선 경계의 볼록 조각은 폴리선처럼 볼록도 그대로 — 단 두 끝이 경로 출처 원호 객체의 두 끝이면 그 원호처럼 현의 높이 그대로(598차),
- *   경로 전체가 출처 원 객체 한 바퀴(점 찍기 — 반원 볼록 조각 둘)면 그 원처럼 중심이 안에 있을 때만 통째 이동(599차).
+ *   경로 전체가 출처 원 객체 한 바퀴(점 찍기 — 반원 볼록 조각 둘)면 그 원처럼 중심이 안에 있을 때만 통째 이동(599차)이고,
+ *   잡는 점도 둘레 꼭짓점 대신 그 중심 하나(601차 — 오목한 걸침 폴리곤).
  *   거꾸로 모서리 경로의 원호 모서리가 출처 폴리선 볼록 조각(두 끝·볼록도)이면 그 폴리선처럼 볼록도 그대로(600차)
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
@@ -81,8 +82,8 @@ export function stretch(entities: Entity[], crossing: Vec2[], displacement: Vec2
   return mergeResults(parts);
 }
 
-/** 정의점(평면도 WCS)들 */
-function keyPoints(e: Entity): Vec2[] {
+/** 정의점(평면도 WCS)들 — 문서를 주면 해치 경로 출처도 본다(601차) */
+function keyPoints(e: Entity, doc?: CadDocument): Vec2[] {
   const P = (p: Vec3, ext?: Vec3) => {
     const q = ext && !isNaturalExt(ext) ? ocsToWcs(p, ext) : p;
     return { x: q.x, y: q.y };
@@ -156,7 +157,7 @@ function keyPoints(e: Entity): Vec2[] {
     }
     case 'HATCH':
     case 'MPOLYGON':
-      return hatchPoints(e);
+      return hatchPoints(e, doc);
     case 'SOLID':
     case 'TRACE': {
       const pr = planProj(e.extrusion, e.points[0].z);
@@ -178,7 +179,7 @@ function keyPoints(e: Entity): Vec2[] {
 }
 
 function stretchOne(e: Entity, inside: (p: Vec2) => boolean, d: Vec2, M: Affine, doc: CadDocument, opts: StretchOptions = {}): EditResult | null {
-  const kp = keyPoints(e);
+  const kp = keyPoints(e, doc);
   if (!kp.length) return null;
   const flags = kp.map(inside);
   if (!flags.some(Boolean)) return null;
@@ -589,11 +590,18 @@ function stretchSplineEdge(ed: SplineEdge, mvp: (q: Vec2) => Vec2): SplineEdge {
   return { ...ed, controlPoints: ctrl1, fitPoints: undefined, startTangent: undefined, endTangent: undefined };
 }
 
-function hatchPoints(e: HatchEntity): Vec2[] {
+function hatchPoints(e: HatchEntity, doc?: CadDocument): Vec2[] {
   const pr = planProj(e.extrusion, e.elevation);
   const out: Vec2[] = [];
   for (const p of e.paths) {
-    if (p.polyline) for (const v of bulgeVertices(p.polyline.verts)) out.push(affApply(pr, v));
+    if (p.polyline) {
+      const vs = bulgeVertices(p.polyline.verts);
+      // 출처 원 객체 한 바퀴에서 온 경로는 그 원처럼 중심 하나(601차 — 전에는 둘레 꼭짓점 둘이라, 꼭짓점 둘은 담고 중심은 안 담은
+      // 오목한 걸침 폴리곤에서 원은 그대로인데 해치는 통째 옮았다)
+      const cc = doc ? sourceCircleCenter(p.sources, doc, pr, p.polyline.closed, vs) : null;
+      if (cc) out.push(cc);
+      else for (const v of vs) out.push(affApply(pr, v));
+    }
     for (const ed of hatchEdges(p)) {
       if (ed.type === 'line') out.push(affApply(pr, ed.start), affApply(pr, ed.end));
       else if (ed.type === 'arc') {
