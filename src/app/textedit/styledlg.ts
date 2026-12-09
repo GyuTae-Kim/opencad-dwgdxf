@@ -188,6 +188,17 @@ export function textStyleDialog(app: App): Promise<void> {
   const curName = () => doc.textStyles.get(tableKey(String(doc.header.get('$TEXTSTYLE') ?? 'Standard')))?.name ?? 'Standard';
   let picked = curName();
   let filter: 'all' | 'used' = 'all';
+  /** 그린 줄의 스타일 이름(차례대로 — ↑↓·Home·End가 고름을 옮길 자리, 576차) */
+  let rowNames: string[] = [];
+  /** 줄 id(576차 — 활성 항목 aria-activedescendant가 가리키는 이름표): 이름마다 번호라 다시 그려도 같은 스타일이면 같은 id.
+   *  상자는 한 번에 하나(모달)라 접두어 하나(치수 스타일 관리자 dsm-opt-N과 다름) */
+  const optIds = new Map<string, string>();
+  const optId = (name: string): string => {
+    const k = tableKey(name);
+    let id = optIds.get(k);
+    if (!id) optIds.set(k, (id = `tsd-opt-${optIds.size + 1}`));
+    return id;
+  };
   /** 고치는 중인 값(적용 전) */
   let work: TextStyle = structuredClone(doc.textStyles.get(tableKey(picked))!);
   let dirty = false;
@@ -324,25 +335,31 @@ export function textStyleDialog(app: App): Promise<void> {
       dirty = false;
       return true;
     };
-    const select = async (name: string) => {
+    /** scroll이면 고른 줄을 보이게(576차 — 키보드로 옮길 때, block nearest) */
+    const select = async (name: string, scroll = false) => {
       if (tableKey(name) === tableKey(picked)) return;
       if (!(await settle())) return;
       picked = name;
       work = structuredClone(doc.textStyles.get(tableKey(name))!);
       render();
+      if (scroll) (list.children[rowNames.findIndex((x) => tableKey(x) === tableKey(picked))] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
     };
     const render = () => {
       const cur = curName();
       head.textContent = `현재 문자 스타일: ${ft(cur)}`;
       const used = usedTextStyles(doc);
       const styles = [...doc.textStyles.values()].filter((s) => s.name && !(s.flags & 1) && (filter === 'all' || used.has(tableKey(s.name)))).sort((a, b) => a.name.localeCompare(b.name));
+      rowNames = styles.map((s) => s.name);
+      let activeId = '';
       list.replaceChildren(
         ...styles.map((s) => {
           const sel = tableKey(s.name) === tableKey(picked);
+          const id = optId(s.name);
+          if (sel) activeId = id;
           // 주석 스타일 표지 ▲는 그림 「주석」(434차 — WCAG 1.1.1: 전에는 「black up-pointing triangle」로 읽혔다). 보이는 글은 그대로(빈칸은 따로 마디 —
           // 이름 글 마디는 표지 없는 줄과 같은 꼴이라 번역층 틀 「{0} (현재)」가 그대로 맞는다)
           const anno = annotativeFlag(s.xdata);
-          const r = h('div', { role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, anno ? h('span', { role: 'img', 'aria-label': '주석' }, '▲') : null, anno ? ' ' : null, `${ft(s.name)}${tableKey(s.name) === tableKey(cur) ? ' (현재)' : ''}`);
+          const r = h('div', { id, role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, anno ? h('span', { role: 'img', 'aria-label': '주석' }, '▲') : null, anno ? ' ' : null, `${ft(s.name)}${tableKey(s.name) === tableKey(cur) ? ' (현재)' : ''}`);
           r.addEventListener('click', () => void select(s.name));
           r.addEventListener('dblclick', () => void rename());
           r.addEventListener('contextmenu', (ev) => {
@@ -358,6 +375,9 @@ export function textStyleDialog(app: App): Promise<void> {
           return r;
         }),
       );
+      // 활성 항목 = 고른 줄(576차 — 하나 고르기 listbox: 고름이 초점을 따름). 고른 줄이 거르기로 숨으면 지움
+      if (activeId) list.setAttribute('aria-activedescendant', activeId);
+      else list.removeAttribute('aria-activedescendant');
       fill();
     };
     const setCurrent = async () => {
@@ -434,7 +454,21 @@ export function textStyleDialog(app: App): Promise<void> {
     });
     list.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
-      const k = (ev as KeyboardEvent).key;
+      const e = ev as KeyboardEvent;
+      const k = e.key;
+      // ↑↓·Home·End: 고름을 옮긴다(576차 — APG 하나 고르기 listbox, 끝에서 돌지 않음). 누름과 같은 길(select — 고친 채면 먼저 묻고, 칸·미리보기·활성 항목이 따라감)이고
+      // 고른 줄은 보이게 스크롤. 고른 줄이 거르기로 안 보이면 ↓·Home은 첫 줄, ↑·End는 끝 줄부터
+      if ((k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        const n = rowNames.length;
+        if (!n) return;
+        ev.preventDefault();
+        const at = rowNames.findIndex((x) => tableKey(x) === tableKey(picked));
+        const down = k === 'ArrowDown';
+        const next = rowNames[k === 'Home' ? 0 : k === 'End' ? n - 1 : at < 0 ? (down ? 0 : n - 1) : Math.min(n - 1, Math.max(0, at + (down ? 1 : -1)))];
+        if (next === undefined) return;
+        void select(next, true);
+        return;
+      }
       if (k === 'F2') void rename();
       else if (k === 'Delete') void remove();
     });

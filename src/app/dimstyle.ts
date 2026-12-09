@@ -697,6 +697,18 @@ export function registerDimStyleCommands(app: App): void {
       /** 고른 줄: 스타일 이름, 또는 null = <스타일 재지정> */
       let picked: string | null = curName();
       let filter: 'all' | 'used' = 'all';
+      const isPicked = (key: string | null) => (key === null ? picked === null : picked !== null && tableKey(picked) === tableKey(key));
+      /** 그린 줄의 열쇠(차례대로 — ↑↓·Home·End가 고름을 옮길 자리, 576차) */
+      let rowKeys: (string | null)[] = [];
+      /** 줄 id(576차 — 활성 항목 aria-activedescendant가 가리키는 이름표): 열쇠마다 번호라 다시 그려도 같은 스타일이면 같은 id(<스타일 재지정>은 빈 열쇠).
+       *  관리자는 한 번에 하나(모달)라 접두어 하나(573차 디자인센터 dc-opt-N 꼴) */
+      const optIds = new Map<string, string>();
+      const optId = (key: string | null): string => {
+        const k = key === null ? '' : tableKey(key);
+        let id = optIds.get(k);
+        if (!id) optIds.set(k, (id = `dsm-opt-${optIds.size + 1}`));
+        return id;
+      };
       const list = h('div', { tabindex: '0', role: 'listbox', 'aria-label': '스타일', style: 'min-height:220px;max-height:46vh;overflow:auto;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);padding:2px' });
       const filterSel = h('select', { 'aria-label': '리스트', style: CSS_IN }, h('option', { value: 'all' }, '모든 스타일'), h('option', { value: 'used' }, '사용 중인 스타일')) as HTMLSelectElement;
       const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 240, height: 180, style: 'width:240px;height:180px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
@@ -713,9 +725,14 @@ export function registerDimStyleCommands(app: App): void {
         if (picked !== null && !doc.dimStyles.has(tableKey(picked))) picked = cur;
         if (picked === null && !Object.keys(ov).length) picked = cur;
         list.replaceChildren();
+        rowKeys = [];
+        let activeId = '';
         const row = (label: string, key: string | null, indent: boolean) => {
-          const sel = key === null ? picked === null : picked !== null && tableKey(picked) === tableKey(key);
-          const r = h('div', { role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;${indent ? 'padding-left:22px;' : ''}cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, label);
+          const sel = isPicked(key);
+          const id = optId(key);
+          if (sel) activeId = id;
+          rowKeys.push(key);
+          const r = h('div', { id, role: 'option', 'aria-selected': sel ? 'true' : 'false', style: `padding:3px 6px;${indent ? 'padding-left:22px;' : ''}cursor:pointer;border-radius:3px;${sel ? 'background:var(--accent-soft);outline:1px solid var(--accent)' : ''}` }, label);
           r.addEventListener('click', () => {
             picked = key;
             render();
@@ -750,6 +767,9 @@ export function registerDimStyleCommands(app: App): void {
           }
           if (isCur && Object.keys(ov).length) row('<스타일 재지정>', null, true);
         }
+        // 활성 항목 = 고른 줄(576차 — 하나 고르기 listbox: 고름이 초점을 따름). 고른 줄이 거르기로 숨으면 지움
+        if (activeId) list.setAttribute('aria-activedescendant', activeId);
+        else list.removeAttribute('aria-activedescendant');
         const base = pickedStyle();
         const vars = picked === null ? { ...styleVars(base), ...ov } : styleVars(base);
         drawDimPreview(app, canvas, base, vars);
@@ -764,8 +784,24 @@ export function registerDimStyleCommands(app: App): void {
         render();
       });
       list.addEventListener('keydown', (ev) => {
-        const k = (ev as KeyboardEvent).key;
+        const e = ev as KeyboardEvent;
+        const k = e.key;
         ev.stopPropagation();
+        // ↑↓·Home·End: 고름을 옮긴다(576차 — APG 하나 고르기 listbox, 끝에서 돌지 않음). 누름과 같은 길(picked → render — 미리보기·설명·활성 항목이 따라감)이고
+        // 고른 줄은 보이게 스크롤. 고른 줄이 거르기로 안 보이면 ↓·Home은 첫 줄, ↑·End는 끝 줄부터
+        if ((k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          const n = rowKeys.length;
+          if (!n) return;
+          ev.preventDefault();
+          const at = rowKeys.findIndex(isPicked);
+          const down = k === 'ArrowDown';
+          const next = rowKeys[k === 'Home' ? 0 : k === 'End' ? n - 1 : at < 0 ? (down ? 0 : n - 1) : Math.min(n - 1, Math.max(0, at + (down ? 1 : -1)))];
+          if (next === undefined) return;
+          picked = next;
+          render();
+          (list.children[rowKeys.findIndex(isPicked)] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
+          return;
+        }
         if (k === 'F2') void rename();
         else if (k === 'Delete') void (picked === null ? clearOverrides() : remove());
       });
