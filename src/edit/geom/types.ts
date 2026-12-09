@@ -11,6 +11,8 @@ export interface EditResult {
   remove?: string[];
   /** 새로 만들었거나 바꾼 블록 정의(예: 익명 치수 블록) */
   blocks?: BlockDef[];
+  /** 새 객체가 쓰는데 도면에 없는 정의점 도면층 이름 — 호출한 쪽이 치수 명령처럼 만든다(609차 — 블록 없는 치수 분해) */
+  defpointsLayer?: string;
   /** 결과가 없거나 근사했을 때의 AutoCAD식 안내 */
   message?: string;
 }

@@ -128,7 +128,10 @@ function explodeOnce(e: Entity, doc: CadDocument, partial: boolean, attribs: Exp
         const blocks = [...r.blocks];
         for (const ab of geo.arrowBlocks)
           if (!doc.blocks.has(tableKey(ab.name))) blocks.push({ name: ab.name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ab.entities });
-        return done(r.ents, blocks.length ? { blocks } : {});
+        // 609차: 정의점 POINT가 놓이는 정의점 도면층이 도면에 없으면 결과에 이름을 실어 호출한 쪽이 치수 명령처럼 만든다
+        // (전에는 분해 뒤 도면층 표에 없는 Defpoints를 가리켜 DXF로 저장해도 그대로였다)
+        const dp = geo.defpointsLayer && !doc.layers.has(tableKey(geo.defpointsLayer)) ? { defpointsLayer: geo.defpointsLayer } : {};
+        return done(r.ents, blocks.length ? { blocks, ...dp } : dp);
       }
       let A: Affine = planProj(e.extrusion, e.textMid.z);
       const ip = e.insertPoint;

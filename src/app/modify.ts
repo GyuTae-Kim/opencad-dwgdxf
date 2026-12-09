@@ -39,7 +39,7 @@ import { affDet } from '../edit/geom/math';
 import { mirrorColumnBoxes } from '../edit/geom/xtext';
 import { associatedHatches, boundaryEntitiesOf, dissociate, reactorUnlinks, rebuildAssociative } from '../edit/hatch';
 import { pathLength } from '../edit/geom/curve';
-import { dimensionBlockOps } from './dimcmds';
+import { defpointsLayerOps, dimensionBlockOps } from './dimcmds';
 import { withDimVarsCache } from '../edit/dim/vars';
 import { emptyFollow, hasDimAssoc, planFollow } from './dimassoc';
 import type { App, CommandContext, Keyword } from './app';
@@ -456,6 +456,8 @@ function planResults(app: App, ctx: CommandContext, results: EditResult[], label
   rem.sort((a, b) => (a.block === b.block ? b.index - a.index : a.block < b.block ? -1 : 1));
   for (const x of rem) ops.push({ kind: 'remove', ...x });
   out.removed = rem.length;
+  // 새 객체가 쓰는데 도면에 없는 정의점 도면층(609차 — 블록 없는 치수 분해): 치수 명령과 같은 꼴로, 더하기보다 먼저
+  for (const r of results) if (r.defpointsLayer) pushAll(ops, defpointsLayerOps(st, r.defpointsLayer, extra));
   // 더하기(지금 공간)
   const block = doc.blocks.get(st.space);
   // 공간 표지는 객체마다 같다(106차 — 객체마다 정규식을 돌리지 않는다)
