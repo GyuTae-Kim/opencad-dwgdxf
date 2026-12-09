@@ -1,9 +1,9 @@
 /**
  * DWG 버전 변환 쪽의 번역: 쪽 HTML(dwg-version-converter/index.html)의 정적 글(제목·안내·버전 표·자주 묻는 질문)과 화면 코드(src/convert)의 글이
  * 네 사전에서 한국어 없이 옮겨진다.
- * - 정적 글은 공용 번역기(localizeHtml — 언어 쪽을 만드는 것)가 글 마디·속성마다 빈칸을 모은 글을 열쇠로 옮긴다(i18n-static321과 같은 방법).
- *   도구 쪽 언어 쪽은 opencad-site-kit 「도구 쪽」 설정이 들어오면 만든다 — 그 전에 열쇠가 다 있어야 한다.
- * - 제목(<title>)은 번역층(app/i18n.ts)이 화면 언어로 옮긴다.
+ * - 정적 글은 공용 번역기(localizeHtml — 빌드가 도구 쪽 언어 쪽 dist/dwg-version-converter/<언어>/index.html을 만드는 것)가 글 마디·속성마다
+ *   빈칸을 모은 글을 열쇠로 옮긴다(i18n-static321과 같은 방법). check:i18n은 빌드 뒤에만 보므로 빌드 없이 먼저 본다.
+ * - 도구 쪽 사이트 정보(site/pages/dwg-version-converter.json — 제목·설명·구조화 자료의 글)는 언어 쪽 머리 정보와 번역층이 사전으로 옮긴다.
  * - 화면 코드의 한국어 글(따옴표·틀 글)은 ${…} 자리에 값을 넣어 옮겼을 때 한국어가 남지 않는다(틀 열쇠 「…{0}…」로 잡힌다).
  */
 import { readFileSync } from 'node:fs';
@@ -13,6 +13,8 @@ import { localizeHtml } from 'opencad-site-kit/i18n/localization-plugin';
 // 사전 넷은 site/i18n.mjs가 넣는다(빌드·시험용 — 앱은 그 언어 쪽에서만 받는다)
 import { translate } from '../../site/i18n.mjs';
 import { site } from '../../tools/site.mjs';
+
+const PAGE = site.pages.find((p) => p.path === 'dwg-version-converter/')!;
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const LANGS = ['en', 'ja', 'zh-CN', 'de'] as const;
@@ -89,23 +91,37 @@ function stringsOf(code: string): string[] {
 
 describe('DWG 버전 변환 쪽 번역', () => {
   const messages = koreanMessages(HTML);
-  const title = normalize(new JSDOM(HTML).window.document.title);
+  /** 도구 쪽 사이트 정보의 한국어 글(제목·설명·이동 경로 끝·구조화 자료 — 앱에서 이어받은 것 포함) */
+  const own = JSON.parse(read('site/pages/dwg-version-converter.json'));
+  const metaTexts = [PAGE.metadata.title, PAGE.metadata.description, PAGE.name, ...JSON.stringify(PAGE.metadata).match(/"(?:[^"\\]|\\.)*"/g)!.map((q) => JSON.parse(q) as string)].filter((t) => HANGUL.test(t));
 
-  it('정적 글 마디·속성과 제목은 빈칸을 모은 글 그대로 네 사전의 열쇠다(틀·조각 나누기에 기대지 않는다)', () => {
+  it('정적 글 마디·속성과 도구 쪽 사이트 정보의 글은 빈칸을 모은 글 그대로 네 사전의 열쇠다(틀·조각 나누기에 기대지 않는다)', () => {
     // 안내 글이 다 들어 있다(제목·소개·형식 고르기·버전 표·자주 묻는 질문 여덟·끝 줄)
     expect(messages.length).toBeGreaterThan(50);
     for (const m of ['DWG 버전 변환', '저장할 형식', 'AutoCAD 버전과 DWG 형식', '자주 묻는 질문', '현재 위치', '사이트 이동']) expect(messages).toContain(m);
-    const missing = LANGS.flatMap((l) => [title, ...messages].filter((m) => !load(l)[m]).map((m) => `${l}: ${m}`));
+    // 검색어 「DWG 버전 변환」「AutoCAD 하위 버전 저장」이 제목에, 쪽이 바꾼 열쇠는 제목·설명·구조화 자료(공유 그림·작성자는 앱 것)
+    expect(PAGE.metadata.title).toMatch(/DWG 버전 변환.*AutoCAD 하위 버전 저장/);
+    expect(Object.keys(own).sort()).toEqual(['application', 'description', 'title']);
+    expect(PAGE.url).toBe('https://gyutae-kim.github.io/opencad-dwgdxf/dwg-version-converter/');
+    expect(metaTexts.length).toBeGreaterThan(8);
+    const missing = LANGS.flatMap((l) => [...messages, ...metaTexts].filter((m) => !load(l)[normalize(m)]).map((m) => `${l}: ${m}`));
     expect(missing).toEqual([]);
   });
 
-  it('공용 번역기로 옮긴 다른 언어 쪽 body에 한국어가 남지 않는다(언어 고르기 줄 밖), 제목도', () => {
+  it('공용 번역기로 옮긴 다른 언어 쪽 body에 한국어가 남지 않는다(언어 고르기 줄 밖), 머리 정보(제목·설명·구조화 자료)도 그 언어·그 쪽 주소', () => {
+    const built = HTML.replace('<!-- site-metadata -->', `<!-- localized-metadata:start -->${site.renderMetadata('ko', PAGE)}<!-- localized-metadata:end -->`);
     for (const l of LANGS) {
-      const body = new JSDOM(localizeHtml(HTML, l, site)).window.document.body;
+      const doc = new JSDOM(localizeHtml(built, l, site, PAGE)).window.document;
+      // 언어 고르기 줄(main 첫머리)은 도구 쪽 언어 주소로
+      expect([...doc.querySelectorAll('main > [data-static-languages] a')].map((a) => a.getAttribute('href')), l).toEqual(['ko', 'en', 'ja', 'zh-CN', 'de'].map((c) => (c === 'ko' ? PAGE.url : `${PAGE.url}${c}/`)));
+      const body = doc.body;
       body.querySelectorAll('script, noscript, [data-static-languages]').forEach((el: Element) => el.remove());
       const left = [body.textContent ?? '', ...[...body.querySelectorAll('[aria-label]')].map((el: Element) => el.getAttribute('aria-label') ?? '')].join('\n').split('\n').filter((line) => HANGUL.test(line));
       expect(left, l).toEqual([]);
-      expect(translate(title, l), l).not.toMatch(HANGUL);
+      expect(doc.title, l).not.toMatch(HANGUL);
+      expect(doc.querySelector('meta[name="description"]')!.getAttribute('content'), l).not.toMatch(HANGUL);
+      expect(doc.querySelector('link[rel="canonical"]')!.getAttribute('href'), l).toBe(`${PAGE.url}${l}/`);
+      expect(doc.querySelector('script[type="application/ld+json"]')!.textContent, l).not.toMatch(HANGUL);
     }
   });
 

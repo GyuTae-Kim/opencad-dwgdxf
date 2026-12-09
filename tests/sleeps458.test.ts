@@ -72,7 +72,8 @@ for (const [file, ls] of FILES)
   });
 
 /** 458차 예산(고친 뒤) — 늘리려면 조건 기다림을 먼저 보고, 못 바꾸면 까닭과 함께 예산을 고친다 */
-const BUDGET = { sites: 88, ms: 770 };
+// 89: DWG 버전 변환 쪽 시험(tests/convert/settle.ts — 쪽·차례가 함께 쓰는 0 ms 비우기 한 자리, 합 그대로) — 기다릴 조건이 시험마다 달라 조건 기다림으로 못 바꿈
+const BUDGET = { sites: 89, ms: 770 };
 /** 100 ms 이상 수 고정 대기(파일 → [자리, 까닭]) */
 const LONG: Readonly<Record<string, readonly [number, string]>> = {
   'tests/app/resize375.test.ts': [1, '파일 끝 정리 200 ms — 창 크기 150 ms 미룸이 먼저 만료(미룸이 걸렸는지 시험이 모름 — 파일에 한 번)'],

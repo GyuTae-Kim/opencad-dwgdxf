@@ -9,9 +9,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ConvertResult, EngineError } from '../../src/app/engine';
+import { resolvePages } from 'opencad-site-kit/seo/pages';
+import metadata from '../../site/metadata.json';
+import { pages } from '../../site/pages.mjs';
 import { installLocalization } from '../../src/app/i18n';
 import { openErrorInfo } from '../../src/app/openerror';
 import { type ConverterPage, mountConverter } from '../../src/convert/page';
+import { settle } from './settle';
 import type { ConvertEngine } from '../../src/convert/queue';
 import { BIG_FILE_BYTES } from '../../src/convert/rules';
 
@@ -41,9 +45,6 @@ const engine: ConvertEngine = {
 const result = (warnings: ConvertResult['warnings'] = [], bytes = 4): ConvertResult => ({ data: new Uint8Array(bytes).fill(7), warnings, ms: 1, source: { format: 'dwg', version: 'AC1032', binary: false } });
 /** 파일(jsdom의 File에는 arrayBuffer가 없어 붙인다 — 브라우저는 Blob.arrayBuffer) */
 const mk = (name: string): File => Object.assign(new File(['1'], name), { arrayBuffer: async () => new ArrayBuffer(1) });
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-};
 
 /** 내려받기: 숨은 링크의 이름과 Blob */
 const downloads: { name: string; blob: Blob }[] = [];
@@ -258,11 +259,17 @@ describe('DWG 버전 변환 쪽 화면', () => {
     expect(text.defaultPrevented).toBe(false);
   });
 
-  it('다른 언어(?lang=en): 번역층이 결과 칸(빠짐 요약·상태·실패 안내)과 제목을 한국어 없이 옮기고, 도구 쪽 설명은 앱 뿌리 정보로 덮지 않는다', async () => {
+  it('다른 언어(?lang=en): 번역층이 결과 칸(빠짐 요약·상태·실패 안내)을 한국어 없이 옮기고, 머리 정보는 앱 뿌리가 아니라 도구 쪽의 그 언어 정보로', async () => {
     history.replaceState(null, '', '/dwg-version-converter/?lang=en');
-    const description = document.querySelector('meta[name="description"]')!.getAttribute('content');
+    // 빌드가 <!-- site-metadata --> 자리에 넣는 머리 정보 중 번역층이 고치는 것(한국어 도구 쪽 값)
+    const page = resolvePages(metadata, null, pages)[0]!;
+    document.head.insertAdjacentHTML(
+      'beforeend',
+      `<title translate="no">${page.metadata.title}</title><meta name="description" content="${page.metadata.description}"><link rel="canonical" href="${page.url}">` +
+        `<script type="application/ld+json">${JSON.stringify({ '@graph': [{ '@type': 'WebApplication', name: 'x' }, { '@type': 'BreadcrumbList', itemListElement: [] }] })}</script>`,
+    );
     const root = document.getElementById('app')!;
-    const dispose = await installLocalization(root, { metadata: false });
+    const dispose = await installLocalization(root, { page });
     try {
       pickFiles([mk('a.dwg'), mk('b.dwg')]);
       await settle();
@@ -286,8 +293,12 @@ describe('DWG 버전 변환 쪽 화면', () => {
       expect(shown($('#cv-results'))).not.toMatch(/[가-힣]/);
       expect(shown($('#cv-status'))).not.toMatch(/[가-힣]/);
       expect(document.title).not.toMatch(/[가-힣]/);
-      expect(document.querySelector('meta[name="description"]')!.getAttribute('content')).toBe(description);
-      expect(document.querySelector('link[rel="canonical"]')).toBeNull();
+      expect(document.title).toBe('DWG Version Converter — Free Tool to Save to Older AutoCAD Versions | OpenCAD');
+      expect(document.querySelector('meta[name="description"]')!.getAttribute('content')).toMatch(/^A free web tool that saves DWG and DXF drawings/);
+      expect(document.querySelector('link[rel="canonical"]')!.getAttribute('href')).toBe('https://gyutae-kim.github.io/opencad-dwgdxf/dwg-version-converter/en/');
+      const graph = JSON.parse(document.querySelector('script[type="application/ld+json"]')!.textContent!)['@graph'];
+      expect(graph[0]).toMatchObject({ name: 'OpenCAD DWG Version Converter', url: 'https://gyutae-kim.github.io/opencad-dwgdxf/dwg-version-converter/en/', inLanguage: 'en' });
+      expect(graph[1].itemListElement.at(-1)).toMatchObject({ name: 'DWG version converter' });
       expect(root.querySelector('header .language-control')).not.toBeNull();
     } finally {
       dispose();

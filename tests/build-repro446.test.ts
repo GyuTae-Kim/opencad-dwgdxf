@@ -17,9 +17,10 @@ const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 /** 빌드 산출물을 만드는 글(코드·쪽 틀) */
-const BUILD_FILES = ['vite.config.ts', 'tools/site.mjs', 'tools/sw-template.js', 'site/i18n.mjs', 'site/i18n-core.mjs', 'index.html', 'public/manifest.webmanifest'];
+// + 도구 쪽(DWG 버전 변환): 쪽 목록 site/pages.mjs와 입구 HTML dwg-version-converter/index.html
+const BUILD_FILES = ['vite.config.ts', 'tools/site.mjs', 'tools/sw-template.js', 'site/i18n.mjs', 'site/i18n-core.mjs', 'site/pages.mjs', 'index.html', 'dwg-version-converter/index.html', 'public/manifest.webmanifest'];
 /** 빌드가 읽는 자료(값 — 훑지 않음) */
-const DATA = [/^site\/metadata\.json$/, /^site\/content-history\.json$/, /^site\/locales\/[\w-]+\.json$/, /^public\/manifest\.webmanifest$/];
+const DATA = [/^site\/metadata\.json$/, /^site\/content-history\.json$/, /^site\/locales\/[\w-]+\.json$/, /^site\/pages\/[\w-]+\.json$/, /^public\/manifest\.webmanifest$/];
 /** 설정이 가져오지만 산출물에 들지 않는 것 */
 const TEST_ONLY = new Map([['tests/weighted-sequencer', 'vitest 시험 조각 차례(test.sequence)만 — 빌드 산출물 밖']]);
 

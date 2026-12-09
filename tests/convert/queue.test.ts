@@ -7,6 +7,7 @@ import { type ConvertResult, EngineError } from '../../src/app/engine';
 import { openErrorInfo } from '../../src/app/openerror';
 import { type ConvertEngine, ConvertQueue, type Job } from '../../src/convert/queue';
 import { type Failure, targetOf } from '../../src/convert/rules';
+import { settle } from './settle';
 
 const T2010 = targetOf('dwg-AC1024')!;
 const T2004 = targetOf('dwg-AC1018')!;
@@ -38,10 +39,6 @@ function fakeEngine() {
 }
 
 const result = (bytes = 3, warnings: ConvertResult['warnings'] = []): ConvertResult => ({ data: new Uint8Array(bytes), warnings, ms: 1, source: { format: 'dwg', version: 'AC1032', binary: false } });
-/** 기다리는 일(파일 읽기·약속 고리)을 모두 돌린다 */
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-};
 
 describe('변환 차례', () => {
   it('파일을 하나씩 차례로 변환한다(동시에 둘 없음) — 결과는 저장 이름·읽은 형식·빠짐 요약·형식에 맞는 Blob', async () => {

@@ -3,7 +3,7 @@
  * 읽기 실패는 엔진 오류 코드, 쓰기 실패는 'write'(메모리 실패는 메인이 'memory'로). EngineClient.convert는 가짜 Worker 다리로 진짜 처리기에 잇는다.
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineClient, EngineError } from '../../src/app/engine';
 import { readCadFile } from '../../src/io/index';
 import type { FromWorker, ToWorker } from '../../src/worker/protocol';
@@ -34,9 +34,13 @@ beforeAll(async () => {
   await import('../../src/worker/engine.worker');
 });
 
+// 처리기는 보낼 때마다 전역 self를 읽는다: 시험마다 같은 가짜 self를 다시 걸고, 끝에 가짜 Worker(bridge)와 함께 되돌린다(462차 격리)
+beforeEach(() => void vi.stubGlobal('self', workerSelf));
+
 afterEach(() => {
   posted.length = 0;
   writeFault.message = undefined;
+  vi.unstubAllGlobals();
 });
 
 describe('워커 convert', () => {

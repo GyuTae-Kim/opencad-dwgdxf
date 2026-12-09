@@ -1,4 +1,10 @@
 {
-  "lastmod": "2026-12-08T16:43:19Z",
-  "fingerprint": "9dee7d5824c0100c0f8faf03737c4d1d89717b1d370daadd905aa0af5250c481"
+  "lastmod": "2026-12-09T10:54:50Z",
+  "fingerprint": "3eb331d2b2a811c5491112943c7539ef2c07e8915897bd56e0d66f6832e84c7f",
+  "pages": {
+    "dwg-version-converter/": {
+      "lastmod": "2026-12-09T10:54:50Z",
+      "fingerprint": "caccef16d113461016852c0818d6cd82ae0dc89def2fb1a9435cc4062ce7e39b"
+    }
+  }
 }

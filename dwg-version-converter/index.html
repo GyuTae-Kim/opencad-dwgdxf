@@ -3,12 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>DWG 버전 변환 — AutoCAD 하위 버전으로 무료 저장 | OpenCAD</title>
-    <meta name="description" content="새 버전 AutoCAD로 저장한 DWG·DXF 도면을 AutoCAD 2018·2013·2010·2004·2000 형식으로 낮춰 저장하는 무료 웹 도구입니다. 여러 파일을 한 번에 바꿔 ZIP으로 받을 수 있고, 파일은 서버로 보내지 않고 브라우저에서 변환합니다." />
+    <!-- site-metadata -->
     <meta name="theme-color" content="#252a33" />
     <!-- 첫 그림 전 테마: 편집기와 같은 밝은 테마(COLORTHEME 1 — src/app/theme.ts)면 바탕·창 머리 색을 맞춘다 -->
     <script>try{if(localStorage.getItem('opencad.colortheme')==='1'){document.documentElement.dataset.theme='light';document.querySelector('meta[name="theme-color"]').content='#e2e5ea'}}catch(e){}</script>
+    <!-- 앱 뿌리의 파일(도구 쪽은 앱 뿌리 아래 한 단계 — 언어 쪽은 빌드가 넣는 base가 이 폴더를 가리킨다). 홈 화면 앱 정보는 앱 것을 그대로 쓴다 -->
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="manifest" href="../manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OpenCAD 도면" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   </head>
   <body>
     <div id="app" class="cv-app">
