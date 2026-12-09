@@ -69,6 +69,11 @@ export interface TextLayout {
   paraColumns?: number[];
   /** 여러 단 MTEXT: 줄이 든 단 수 */
   columnsUsed?: number;
+  /**
+   * MTEXT 줄마다 글·자리(`layoutMText`의 `textLines`를 줄 때만 — 588차, 분해가 그림과 같은 줄을 받는다): 줄 첫 글자 자리 x(정렬·들여쓰기·단 반영)·
+   * 기준선 base·줄 폭·문단 정렬(1 왼쪽, 2 가운데, 3 오른쪽, 4 양쪽)
+   */
+  textLines?: { text: string; x: number; base: number; width: number; align: number }[];
 }
 
 /** 글자를 찾을 글꼴 순서 */
@@ -309,6 +314,8 @@ export class TextEngine {
     frame?: boolean;
     /** 문단 기본 정렬(1 왼쪽, 2 가운데, 3 오른쪽). 없으면 부착점을 따른다 */
     align?: number;
+    /** 줄마다 글·자리를 `textLines`로도 돌려준다(분해 — 588차). 그리기는 주지 않는다 */
+    textLines?: boolean;
   }): TextLayout {
     const h = drawnTextHeight(p.height, p.style);
     const styleFont = this.styleFont(p.style);
@@ -329,6 +336,8 @@ export class TextEngine {
       sy: number;
       stack?: { top: Item[]; bottom: Item[]; type: string; tw: number; bw: number };
       breakAfter: boolean;
+      /** 글자 코드 포인트(줄 글 — textLines) */
+      code?: number;
     };
     const facesCache = new Map<string, Faces>();
     const facesOf = (st: RunStyle): Faces => {
@@ -356,6 +365,7 @@ export class TextEngine {
         sx,
         sy,
         breakAfter: code === 32 || isCjk,
+        code,
       };
     };
     // 문단 → 항목
@@ -522,6 +532,13 @@ export class TextEngine {
       }
       x += offX + colOffsets[k]!.dx;
       const base = baselines[k]! + offY + colOffsets[k]!.dy;
+      // 588차: 분해(explode.ts mtextToTexts)가 그림과 같은 줄을 받게 — 글은 항목 글자(빈칸·줄 바꿈 없는 빈칸 → ' ', 탭 → '\t',
+      // 쌓기 → 위/아래 — 서식을 지운 글(plainText)의 쌓기 꼴과 같다)
+      if (p.textLines) {
+        const txt = (its: readonly Item[]): string =>
+          its.map((it) => (it.kind === 'space' ? ' ' : it.kind === 'tab' ? '\t' : it.stack ? `${txt(it.stack.top)}/${txt(it.stack.bottom)}` : it.code !== undefined ? String.fromCodePoint(it.code) : '')).join('');
+        (out.textLines ??= []).push({ text: txt(l.items), x, base, width: l.width, align });
+      }
       let deco: { st: RunStyle; x0: number; x1: number }[] = [];
       for (const it of l.items) {
         let yb = base;
