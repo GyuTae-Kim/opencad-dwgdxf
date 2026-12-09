@@ -49,6 +49,7 @@ import { explodeArcText } from '../textools/arctext';
 import { meshFaces, meshVertices } from '../../core/meshdata';
 import { leaderVertices } from '../../core/flat3';
 import { annotativeSource, plainExplodedParts } from '../annoscale/xdata';
+import { childStyleOf } from '../dim/vars';
 
 /**
  * 한 단계 분해가 만드는 객체 수의 어림(펼침 몫을 미리 셀 때): 블록 참조는 블록 내용 × 칸 + 속성, 치수·표는 블록 내용.
@@ -464,12 +465,19 @@ function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
   if (e.arrowHead && lv.length >= 2) {
     // 그리기(render/build.ts `leader`)와 같은 판단(580차): 지시선 하위 스타일(이름$7)을 쓰고, DIMASZ가 수면 0도 그대로(화살촉 없음),
     // DIMLDRBLK가 비면 DIMBLK가 아니라 닫고 채운 화살촉. 전에는 DIMBLK(건축 눈금·점·사용자 블록)로 넘어가 분해하면 화살촉이 바뀌었다
-    const v = dimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'LEADER' });
+    // 581차: 스타일 고르는 차례도 그리기(build.ts `dimVars` 1996줄 — Builder 안이라 여기서 부를 수 없음)와 같게 — 하위 스타일 ?? 그 이름
+    // ?? STANDARD. 전에는 표에 없는 스타일이면 머리말 값만 써 분해하면 화살촉 꼴·크기가 바뀌었다. STANDARD로 물러날 때는 STANDARD
+    // 자체(하위 스타일 STANDARD$7이 아님 — 그리기와 같음)라 subtype을 넘기지 않는다
+    const own = childStyleOf(doc, { dimStyle: e.dimStyle, subtype: 'LEADER' }) ?? doc.dimStyles.get(tableKey(e.dimStyle));
+    const v = own ? dimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'LEADER' }) : dimVars(doc, { dimStyle: 'STANDARD', overrides: e.overrides });
     const fin = (x: unknown, d: number): number => (typeof x === 'number' && Number.isFinite(x) ? x : d);
     const asz = fin(v.DIMASZ, 2.5) * (fin(v.DIMSCALE, 1) || 1);
     const a = lv[0]!;
     const b = lv[1]!;
-    out.push(...arrowEntities(e, doc, String(v.DIMLDRBLK || ''), a, Math.atan2(a.y - b.y, a.x - b.x), asz, a.z));
+    // 581차: 그리기(build.ts `leader` 2199줄)와 같은 길이 문턱 — 평면 첫 선분이 0(1e-9 이하)이면 방향이 없어 화살촉을 그리지 않는다.
+    // 전에는 방향 0의 화살촉을 만들어 분해하면 그림에 없던 화살촉이 생겼다
+    const seg = Math.hypot(a.x - b.x, a.y - b.y);
+    if (seg > asz * 2 || seg > 1e-9) out.push(...arrowEntities(e, doc, String(v.DIMLDRBLK || ''), a, Math.atan2(a.y - b.y, a.x - b.x), asz, a.z));
   }
   return out;
 }
