@@ -39,7 +39,7 @@ import { type Affine, TAU, add, affApply, affInv, affLin, affScale, affTranslate
 import { cloneEntity, entityPath, freshEntity, makeArc } from './path';
 import { isNaturalExt, planProj } from './ocs';
 import { insertionPoint } from './query';
-import { dimPoints, moveDimPoint, recomputeMLine } from './stretch';
+import { dimPoints, moveDimPoint, recomputeMLine, stretchArcEdge } from './stretch';
 import { transformEntity } from './transform';
 import { keepIdentity } from './trim';
 import { type EditResult, type GripPoint, MSG, allocBlockName } from './types';
@@ -675,9 +675,19 @@ function hatchGrip(e: HatchEntity, id: string, d: Vec2): HatchEntity {
     const j = lines[i];
     if (j !== undefined) {
       const ed = edges[j]!;
+      const v = ed.type === 'line' ? ed.start : undefined;
       if (ed.type === 'line') ed.start = { x: ed.start.x + dl.x, y: ed.start.y + dl.y };
-      const prev = edges[(j - 1 + edges.length) % edges.length]!;
+      const pj = (j - 1 + edges.length) % edges.length;
+      const prev = edges[pj]!;
       if (prev.type === 'line') prev.end = { x: prev.end.x + dl.x, y: prev.end.y + dl.y };
+      else if (prev.type === 'arc' && v) {
+        // 앞 원호 모서리의 나아가는 끝이 끄는 꼭짓점이면 그 끝도 옮기고 볼록도는 그대로(603차 — 폴리선 경로 갈래·LWPOLYLINE 꼭짓점 그립과
+        // 같은 규칙; 전에는 원호 끝이 남아 해치 고리가 끊겼다). 각은 시작→끝 반시계, ccw가 아니면 시작각 쪽이 나아가는 끝(bpoly.ts hatchEdgePiece)
+        const a = prev.ccw ? prev.endAngle : prev.startAngle;
+        const end = { x: prev.center.x + prev.radius * Math.cos(a), y: prev.center.y + prev.radius * Math.sin(a) };
+        const tol = 1e-6 * Math.max(1, prev.radius);
+        if (dist(end, v) <= tol) edges[pj] = stretchArcEdge(prev, (q) => (dist(q, end) <= tol ? add(q, dl) : q), true);
+      }
       p.edgeData = packEdges(edges);
     }
   }
