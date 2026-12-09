@@ -52,6 +52,7 @@ import { meshFaces, meshVertices } from '../../core/meshdata';
 import { leaderVertices } from '../../core/flat3';
 import { annotativeSource, plainExplodedParts } from '../annoscale/xdata';
 import { columnWrapWidth, memberColumnWidths } from '../util/mtextcols';
+import { generateDimensionGeometry } from '../dim/generate';
 
 /**
  * 한 단계 분해가 만드는 객체 수의 어림(펼침 몫을 미리 셀 때): 블록 참조는 블록 내용 × 칸 + 속성, 치수·표는 블록 내용.
@@ -110,12 +111,29 @@ function explodeOnce(e: Entity, doc: CadDocument, partial: boolean, attribs: Exp
     }
     case 'DIMENSION': {
       const b = e.block ? doc.blocks.get(tableKey(e.block)) : undefined;
-      if (!b || !b.entities.length) return { message: MSG.cannotExplode };
+      const strip = !isNaturalExt(e.extrusion);
+      const opt = { mirrorText: true, exact: true, mirrorHatch: true, dz: planZ(e.extrusion, e.textMid.z) };
+      if (!b || !b.entities.length) {
+        // 608차: 치수 블록이 없는(또는 빈) 치수(다른 프로그램이 만든 DXF 등)는 그리기(render/build.ts `dimension`)처럼 치수를 만들 때와
+        // 같은 생성기로 지은 객체로 분해한다 — 전에는 그림은 보이는데 「분해할 수 없음」이었다. 옮김도 그리기처럼 OCS·글 고도만(삽입점
+        // 옮김 없음), 도면에 없는 기본 화살촉 블록은 그리기가 장면에만 두던 것을 결과 블록으로 넣는다. 생성기가 못 지으면 전과 같다
+        let geo: ReturnType<typeof generateDimensionGeometry> | null = null;
+        try {
+          geo = generateDimensionGeometry(doc, e);
+        } catch {
+          geo = null;
+        }
+        if (!geo?.entities.length) return { message: MSG.cannotExplode };
+        const r = mapBlockContents(geo.entities, planProj(e.extrusion, e.textMid.z), doc, opt, strip);
+        const blocks = [...r.blocks];
+        for (const ab of geo.arrowBlocks)
+          if (!doc.blocks.has(tableKey(ab.name))) blocks.push({ name: ab.name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ab.entities });
+        return done(r.ents, blocks.length ? { blocks } : {});
+      }
       let A: Affine = planProj(e.extrusion, e.textMid.z);
       const ip = e.insertPoint;
       if (ip && (ip.x || ip.y)) A = affMul(affTranslate(ip.x, ip.y), A);
-      const strip = !isNaturalExt(e.extrusion);
-      const r = mapBlockContents(b.entities, A, doc, { mirrorText: true, exact: true, mirrorHatch: true, dz: planZ(e.extrusion, e.textMid.z) }, strip);
+      const r = mapBlockContents(b.entities, A, doc, opt, strip);
       return done(r.ents, r.blocks.length ? { blocks: r.blocks } : {});
     }
     case 'ACAD_TABLE': {
