@@ -178,14 +178,14 @@ describe('메뉴가 열린 동안 친 글자로 그 글자로 시작하는 항�
     ]);
   });
 
-  it('응용프로그램 메뉴 A(영어 화면): 번역된 화면 글로 견준다 — s는 Save·Save As…·Save all·Switch…·Shortcut…을 돌고, 한국어 원문 글자(「저」)는 찾지 않는다', async () => {
+  it('응용프로그램 메뉴 A(영어 화면): 번역된 화면 글로 견준다 — s는 Save·Save As…·Save as Share HTML…·Save all·Switch…·Shortcut…을 돌고, 한국어 원문 글자(「저」)는 찾지 않는다', async () => {
     stubDom('https://gyutae-kim.github.io/opencad-dwgdxf/en/');
     const a = await titleBar();
     dispose = await installLocalization(document.getElementById('app')!);
     a.click();
     await settle();
     const got: unknown[] = [items().length, at()];
-    for (const k of ['s', 's', 's', 's', 's', 's', '저', 'p', 'p', 'p', 'e']) {
+    for (const k of ['s', 's', 's', 's', 's', 's', 's', '저', 'p', 'p', 'p', 'e']) {
       press(k);
       got.push(at());
     }
@@ -197,10 +197,12 @@ describe('메뉴가 열린 동안 친 글자로 그 글자로 시작하는 항�
     }
 
     expect(got).toEqual([
-      21,
+      // 도면이 열려 있어 「공유용 HTML로 저장…」(Save as Share HTML…)이 든다 — s로 시작하는 줄이 하나 늘어 s를 한 번 더 눌러 처음으로 돈다
+      22,
       'New',
       'Save',
       'Save As…',
+      'Save as Share HTML…',
       'Save all',
       'Switch to light theme',
       'Shortcut key/Help',

@@ -83,7 +83,8 @@ vi.mock('opencad-site-kit/share-html', async (orig) => {
     shareHtml: vi.fn(async (input: ShareHtmlInput) => {
       const size = (input.data as Uint8Array).byteLength;
       if (!size || size > real.SHARE_HTML_MAX_BYTES) return real.shareHtml(input);
-      const html = real.shareHtmlText({ ...input, payload: real.toBase64(input.data as Uint8Array), encoding: 'identity', size });
+      const { shareHtmlText, toBase64 } = real;
+      const html = shareHtmlText({ ...input, payload: toBase64(input.data as Uint8Array), encoding: 'identity', size });
       return new Blob([html], { type: 'text/html;charset=utf-8' });
     }),
   };
