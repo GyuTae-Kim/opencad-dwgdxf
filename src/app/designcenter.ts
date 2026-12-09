@@ -135,6 +135,8 @@ class DesignCenter {
   private items: string[] = [];
   private readonly sel = new Set<string>();
   private anchor = -1;
+  /** 나무에 보이는 줄(그린 차례 — 키보드 옮김·다시 그린 뒤 같은 줄로 초점, 572차): key는 도면 열쇠(종류 줄은 `도면 열쇠|종류`), act는 누름과 같은 일 */
+  private treeRows: { el: HTMLElement; key: string; level: 1 | 2; open: boolean; act: () => void; parent?: HTMLElement }[] = [];
   private sig = '';
   /** 800 ms 다시 보기 시계를 끄는 함수(394차 — 보이는 동안만 돈다) */
   private stopPoll: () => void = () => {};
@@ -174,6 +176,7 @@ class DesignCenter {
       }),
     );
     this.treeEl = h('div', { class: 'dc-tree', role: 'tree', 'aria-label': '도면과 종류' });
+    this.treeEl.addEventListener('keydown', (ev) => this.treeKey(ev));
     this.contentEl = h('div', { class: 'dc-content', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': '내용', tabindex: 0 });
     this.previewCanvas = h('canvas', { 'aria-label': '미리보기' }) as HTMLCanvasElement;
     this.descEl = h('div', { class: 'dc-desc' });
@@ -326,36 +329,99 @@ class DesignCenter {
   }
 
   private renderTree(sources: Source[]): void {
+    // 다시 그리기 전 초점 줄(572차): 초점이 나무 줄에 있었으면 다시 그린 같은 열쇠 줄로 돌려준다(없어졌으면 Tab 자리 줄) — 전에는 replaceChildren이 초점 줄을 떼어 초점을 잃었다
+    const had = document.activeElement;
+    const focusKey = had && this.treeEl.contains(had) ? (this.treeRows.find((r) => r.el === had)?.key ?? '') : null;
+    this.treeRows = [];
+    const rows = this.treeRows;
     if (!sources.length) {
       this.treeEl.replaceChildren(h('div', { class: 'dc-empty' }, this.tab === 'open' ? '열린 도면이 없습니다.' : '로드(L)로 도면 파일을 고르십시오.'));
       return;
     }
-    const rows: HTMLElement[] = [];
     for (const s of sources) {
       const open = this.expanded.has(s.key);
       const active = s.open && this.app.active?.doc === s.doc;
       // aria-level: 평평한 나무 — 도면 1, 그 밑 종류 2(들여쓰기를 화면 낭독기에도 — 428차, WCAG 1.3.1)
       const n = h('div', { class: 'n', role: 'treeitem', 'aria-level': 1, 'aria-expanded': open ? 'true' : 'false', title: ft(s.label) }, h('span', { class: 'tw' }, open ? '▾' : '▸'), h('span', {}, `${ft(s.label)}${active ? ' (현재)' : ''}`));
-      n.addEventListener('click', () => {
+      const toggle = () => {
         if (open) this.expanded.delete(s.key);
         else this.expanded.add(s.key);
         this.refresh();
-      });
-      rows.push(n);
+      };
+      n.addEventListener('click', toggle);
+      rows.push({ el: n, key: s.key, level: 1, open, act: toggle });
       if (!open) continue;
       for (const k of KIND_ORDER) {
         const count = listDefinitions(s.doc, k).length;
         const on = this.cur?.source === s.key && this.cur.kind === k;
-        const kn = h('div', { class: `n k${on ? ' on' : ''}`, role: 'treeitem', 'aria-level': 2 }, h('span', {}, DEF_KIND_LABEL[k]), h('span', { class: 'c' }, String(count)));
-        kn.addEventListener('click', () => {
+        // 고른 종류 줄은 모양(class on)과 화면 읽기 상태(aria-selected — 다른 종류 줄은 false)를 함께(572차, WCAG 4.1.2). 도면 줄은 누르면 펼침만 바꾸고 고름이 없어 붙이지 않는다
+        const kn = h('div', { class: `n k${on ? ' on' : ''}`, role: 'treeitem', 'aria-level': 2, 'aria-selected': on ? 'true' : 'false' }, h('span', {}, DEF_KIND_LABEL[k]), h('span', { class: 'c' }, String(count)));
+        const pick = () => {
           this.cur = { source: s.key, kind: k };
           this.sel.clear();
           this.refresh();
-        });
-        rows.push(kn);
+        };
+        kn.addEventListener('click', pick);
+        rows.push({ el: kn, key: `${s.key}|${k}`, level: 2, open: false, act: pick, parent: n });
       }
     }
-    this.treeEl.replaceChildren(...rows);
+    // 로빙 tabindex(572차 — W3C APG 나무 꼴, 탭 줄 markTab과 같은 생각): 나무에 Tab 한 자리 — 다시 그리기 전 초점 줄, 없으면 고른 종류 줄, 없으면 첫 줄만 0
+    const stop = rows.find((r) => r.key === focusKey) ?? rows.find((r) => r.el.classList.contains('on')) ?? rows[0]!;
+    for (const r of rows) r.el.tabIndex = r === stop ? 0 : -1;
+    this.treeEl.replaceChildren(...rows.map((r) => r.el));
+    if (focusKey !== null) stop.el.focus({ preventScroll: true });
+  }
+
+  /**
+   * 나무 키보드(572차 — W3C APG 나무 꼴, WCAG 2.1.1: 전에는 click만이라 키보드로 종류를 고를 수 없었다): ↑↓ 보이는 줄 사이(끝에서 돌지 않음)·Home·End 처음·끝 줄,
+   * → 닫힌 도면 줄은 펼침·펼친 도면 줄은 첫 종류 줄로, ← 종류 줄은 도면 줄로·펼친 도면 줄은 접음 — 화살표는 초점만 옮긴다(종류를 고르면 내용을 다시 그리므로).
+   * Enter·Space는 누름과 같은 일(종류 줄은 고름, 도면 줄은 펼침 바꿈). Alt·Ctrl·⌘·Shift와 함께면 넘김(tabKeyTarget·387차 — Alt+← 브라우저 뒤로).
+   * 받은 키는 창으로 올리지 않는다 — 창 Enter(고른 항목 넣기)가 나무 Enter와 겹치지 않게(탭 줄 260차 꼴). Esc는 받지 않아 창이 닫는다
+   */
+  private treeKey(ev: KeyboardEvent): void {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const rows = this.treeRows;
+    const i = rows.findIndex((r) => r.el === ev.target);
+    if (i < 0) return;
+    const r = rows[i]!;
+    let to: HTMLElement | undefined;
+    switch (ev.key) {
+      case 'ArrowDown':
+        to = rows[i + 1]?.el;
+        break;
+      case 'ArrowUp':
+        to = rows[i - 1]?.el;
+        break;
+      case 'Home':
+        to = rows[0]!.el;
+        break;
+      case 'End':
+        to = rows[rows.length - 1]!.el;
+        break;
+      case 'ArrowRight':
+        if (r.level === 1 && r.open) to = rows[i + 1]?.level === 2 ? rows[i + 1]!.el : undefined;
+        else if (r.level === 1) r.act();
+        break;
+      case 'ArrowLeft':
+        if (r.level === 2) to = r.parent;
+        else if (r.open) r.act();
+        break;
+      case 'Enter':
+      case ' ':
+        r.act();
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (to) this.focusTreeRow(to);
+  }
+
+  /** 로빙 tabindex로 나무 안 초점 옮김 — 옮긴 줄만 Tab 자리(0). 화살표 옮김은 줄이 보이게 스크롤(탭 줄·도면층 필터 나무 화살표와 같은 꼴) */
+  private focusTreeRow(el: HTMLElement): void {
+    for (const r of this.treeRows) r.el.tabIndex = r.el === el ? 0 : -1;
+    el.focus();
   }
 
   private source(): Source | null {

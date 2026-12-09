@@ -341,7 +341,7 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/blkcmds-palette.ts': 4, // 화살표 1·여는 자리 3
       // 도면 비교 설정 다시 채운 뒤 같은 칸은 570차가 preventScroll로(compare-ui.ts 0)
       'src/app/copytolayer.ts': 1, // 여는 자리
-      'src/app/designcenter.ts': 3, // 화살표 1·여는 자리 2
+      'src/app/designcenter.ts': 4, // 화살표 2(탭 줄·나무 — 572차)·여는 자리 2(다시 그린 나무 줄로 돌려줌은 572차가 preventScroll로)
       'src/app/dimstyle.ts': 1, // 탭 화살표 1(다시 그린 탭은 570차가 preventScroll로)
       'src/app/layerfilter-ui.ts': 5, // 트리 화살표 2·여는 자리 3
       'src/app/mgr-ui.ts': 2, // 화살표 1·여는 자리 1
