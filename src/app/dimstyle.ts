@@ -606,7 +606,8 @@ function editDialog(app: App, title: string, base: DimStyle | undefined, start: 
           return b;
         }),
       );
-      if (focusedAt >= 0) (tabs.children[focusedAt] as HTMLElement | undefined)?.focus();
+      // 같은 자리 탭이라 화면을 옮기지 않는다(570차 — 465차 꼴: 이미 보던 자리)
+      if (focusedAt >= 0) (tabs.children[focusedAt] as HTMLElement | undefined)?.focus({ preventScroll: true });
       const fields = TABS.find(([t]) => t === name)![1];
       const p = tabPanel(st, vars, fields, redraw, typed);
       if (name === FIT_TAB) {

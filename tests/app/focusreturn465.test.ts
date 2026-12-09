@@ -339,10 +339,10 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/app.ts': 1, // this.cmd.focus() — CommandLine.focus가 preventScroll
       'src/app/arctext.ts': 1, // 여는 자리
       'src/app/blkcmds-palette.ts': 4, // 화살표 1·여는 자리 3
-      'src/app/compare-ui.ts': 1, // 다시 그린 뒤 같은 칸 — 다음 차수
+      // 도면 비교 설정 다시 채운 뒤 같은 칸은 570차가 preventScroll로(compare-ui.ts 0)
       'src/app/copytolayer.ts': 1, // 여는 자리
-      'src/app/designcenter.ts': 3, // 화살표 1·여는 자리 2
-      'src/app/dimstyle.ts': 2, // 탭 화살표 1·다시 그린 탭 1 — 다음 차수
+      'src/app/designcenter.ts': 4, // 화살표 2(탭 줄·나무 — 572차)·여는 자리 2(다시 그린 나무 줄로 돌려줌은 572차가 preventScroll로)
+      'src/app/dimstyle.ts': 1, // 탭 화살표 1(다시 그린 탭은 570차가 preventScroll로)
       'src/app/layerfilter-ui.ts': 5, // 트리 화살표 2·여는 자리 3
       'src/app/mgr-ui.ts': 2, // 화살표 1·여는 자리 1
       'src/app/polar-addlist.ts': 8, // 목록 안 고치기 칸 열고 닫기(굴리는 목록 안)
@@ -351,8 +351,8 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/tablecmds.ts': 3, // 셀 다음 칸 2·여는 자리 1
       'src/app/textedit/editor.ts': 8, // 여는 자리 1·도구 모음 → 글 상자 7(편집기 안 옮김)
       'src/app/ui/dom.ts': 9, // 메뉴 화살표·여는 자리 2·대화 상자 Tab 가두기 3·여는 자리·오류 칸·폼 여는 자리
-      'src/app/ui/palettes.ts': 4, // 찾기 여는 자리·탭 화살표·다시 그림(440 — 다음 차수)·여는 자리
-      'src/app/ui/shell.ts': 6, // Tab 차례 잇기(focusAfter)·건너뛰기·탭 화살표 3·최근 목록 다시 그림(다음 차수)
+      'src/app/ui/palettes.ts': 3, // 찾기 여는 자리·탭 화살표·여는 자리(다시 그린 특성 칸은 570차가 preventScroll로)
+      'src/app/ui/shell.ts': 6, // Tab 차례 잇기(focusAfter)·건너뛰기·탭 화살표 3·최근 목록 되살린 줄(알림 → 목록 다른 자리 — 스크롤이 맞음, 570차 셈)
       'src/app/util2-misc.ts': 4, // 목록 고르기 → 칸 3·여는 자리
     });
   });

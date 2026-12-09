@@ -432,7 +432,8 @@ export class Palette {
         t.value = typed;
         this.commitOnBlur(t);
       }
-      same.focus();
+      // 같은 열쇠의 칸 — 다른 돌려줌(take)처럼 화면을 옮기지 않는다(570차 — 465차 꼴; 몸 스크롤은 refresh가 되돌림)
+      same.focus({ preventScroll: true });
       if (keep) {
         if (m.range) t.setSelectionRange(...m.range);
       } else if (same.tagName === 'INPUT') t.select();

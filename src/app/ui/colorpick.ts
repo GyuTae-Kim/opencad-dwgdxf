@@ -31,7 +31,12 @@ export function pickColor(current: CadColor, opt: { allowBy?: boolean; dark?: bo
       label.textContent = colorText(chosen);
       if (rgb !== null) input.value = rgbToCss(rgb);
       aciIn.value = chosen.rgb === undefined && chosen.aci > 0 && chosen.aci < 256 ? String(chosen.aci) : '';
-      for (const c of grid.querySelectorAll<HTMLButtonElement>('button')) c.classList.toggle('on', chosen.rgb === undefined && Number(c.dataset.aci) === chosen.aci);
+      // 고른 색 단추는 모양(class on)과 화면 읽기 상태(aria-pressed)를 함께 — 상태 막대 켜짐(405차)과 같은 토글 단추 꼴(571차, WCAG 4.1.2)
+      for (const c of grid.querySelectorAll<HTMLButtonElement>('button')) {
+        const on = chosen.rgb === undefined && Number(c.dataset.aci) === chosen.aci;
+        c.classList.toggle('on', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
     };
     const set = (c: CadColor) => {
       chosen = c;

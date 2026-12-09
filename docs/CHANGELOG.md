@@ -3,6 +3,58 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-09(572차): 접근성 — 설계 센터 나무를 키보드로 쓸 수 있게(로빙 tabindex·화살표·Enter/Space), 고른 종류 줄을 화면 읽기에 알리게(aria-selected)
+
+리드가 정한 첫 후보(571차 다음 후보): 설계 센터 나무(`role=tree`)의 줄(도면 줄 treeitem level 1·종류 줄 level 2)에 `tabindex`도 키 처리도 없이 누르기(click)만 있어, 키보드만 쓰는 사람은 나무에 닿지 못해 종류(도면층·블록·문자 스타일…)를 고를 수 없었다(WCAG 2.1.1 키보드). 고른 종류 줄은 `on` 클래스만이라 화면 읽기가 고른 종류를 몰랐다(4.1.2 이름·역할·값).
+
+| 셈(진짜 시작 길 — `tests/app/treekeys572.test.ts`) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| Tab 자리(tabIndex 0인 나무 줄) | 0개 | 1개 — 고른 종류 줄(화살표로 옮기면 그 줄) |
+| 고른 종류 줄 `aria-selected` | 종류 줄 8개 모두 없음 | 고른 줄 true·다른 종류 줄 false(도면 줄은 고름이 없어 붙이지 않음) |
+| ↑↓·Home/End·→(펼침·첫 종류 줄)·←(도면 줄·접음) | 초점 옮김 0 | W3C APG 나무 꼴(끝에서 돌지 않음, Alt·Ctrl·⌘·Shift와 함께면 넘김) |
+| Enter·Space | 고름·펼침 0, 나무 줄 Enter가 창 keydown(고른 항목 넣기)까지 올라감 | 누름과 같은 일(종류 줄 고름·도면 줄 펼침 바꿈), 창으로 올리지 않음(Esc는 그대로 창을 닫음) |
+| 다시 그린 뒤 초점 | 잃음(줄을 새로 그림) | 같은 줄로 `focus({ preventScroll: true })` |
+
+- 고침: 나무에 Tab 한 자리(로빙 tabindex — 탭 줄 `markTab` 꼴: 다시 그리기 전 초점 줄, 없으면 고른 종류 줄, 없으면 첫 줄만 0). 화살표는 초점만 옮기고 Enter·Space로 고른다(종류를 고르면 내용을 다시 그리므로 고름이 초점을 따르는 도면층 필터 나무 꼴은 쓰지 않음). 나무가 받은 키는 창으로 올리지 않아 창 Enter(고른 항목 넣기)와 겹치지 않는다(탭 줄 260차 꼴).
+- 바뀐 동작: 나무 줄을 마우스로 누르면 그 줄이 초점을 받는다 — 그 뒤 Enter는 그 줄 누름(도면 줄을 누른 뒤 Enter가 전에는 고른 항목 넣기; 종류 줄 누름은 고름을 비워 전에도 넣기 없음).
+- 셈과 설계 메모만(다음 후보): 내용 목록(listbox·여러 개 고르기)은 `tabindex: 0`이지만 화살표 옮김·Space 고름·`aria-activedescendant`가 없다. APG 여러 개 고르기 꼴로 고칠 때 바뀌는 자리는 상자 keydown·항목 그리기(초점 항목 표시)·고름 흐름(`click` — Shift 범위의 `anchor`)이고 창 Enter(넣기)·더블클릭은 그대로.
+- 새 시험 `tests/app/treekeys572.test.ts`(2시험 — 고치기 전 2 실패, 어긴 것 23·17). `tests/app/focusreturn465.test.ts`의 preventScroll 없는 focus 표에서 설계 센터 3 → 4(나무 화살표 옮김 — 보이게 스크롤이 맞음). 확인: typecheck(`tsc --noEmit`) 통과, 바꾼 src를 글로 읽거나 그 길을 부르는 시험·설계 센터·시험 폴더를 훑는 정적 시험 끝 묶음, 수정일·빌드·SEO·i18n 검사.
+
+## 2026-12-09(571차): 접근성 — 설계 센터 내용 목록의 고른 항목(aria-selected)과 색 고르기 격자의 고른 색(aria-pressed)을 화면 읽기에 알리게
+
+리드가 정한 첫 후보(570차 「다른 앱 후보」 넓힘 — 클래스로만 나타내는 고른 상태): 설계 센터 내용 목록은 여러 개 고르는 목록(`role=listbox`·`aria-multiselectable=true`)이고 항목은 `role=option`인데, 고른 항목에 `sel` 클래스만 붙고 `aria-selected`가 없어 화면 읽기가 무엇을 골랐는지 몰랐다(WCAG 4.1.2 이름·역할·값). 색 고르기 격자(단추 「색상 n」)도 고른 색을 `on` 클래스로만 보였다.
+
+| 셈(진짜 시작 길 — `tests/app/selstate571.test.ts`) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 설계 센터 도면층 줄 넷 — 처음 그림·그냥 누름·Ctrl 더함·Shift 범위·Ctrl 풂·다시 그림(도면 줄 접기) | `aria-selected` 없음 4/4 ×6(고름 모양 `sel`은 걸음마다 맞음) | 고른 줄 true·안 고른 줄 false — `sel`과 같음 |
+| 색 고르기 격자 255칸 — 처음(색 1)·격자 누름·색인 번호 칸·ByLayer(고른 격자 색 없음)·다시 누름 | `aria-pressed` 없음 255/255 ×5 | 고른 색 단추만 true — `on`과 같음 |
+
+- 고침: 설계 센터는 항목을 그릴 때와 고름이 바뀔 때(그냥·Ctrl·Shift 누름) 모두 `aria-selected`를 `sel`과 같게(ARIA listbox 여러 개 고르기 꼴 — 안 고른 것도 false). 탭 단추(260차 — on + aria-selected + tabindex)는 그대로. 내용 목록에는 화살표 키 옮김·`aria-activedescendant`가 없어 셈만(다음 후보).
+- 색 고르기는 이 저장소 토글 단추 꼴(상태 막대 켜짐 405차·휴대폰 재기 254차 — on과 aria-pressed를 함께)대로 `aria-pressed`를 `on`과 같게. 위 「고른 색」 글(이름-값 짝 — 428차)은 이미 고른 색을 글로 보여 그대로.
+- 셈만(다음 후보): 관리자 표 줄(`app/mgr-ui.ts` — `on`만)·도면층 상태 표(`app/layerstate-ui.ts` — `sel`만, 편집 상자 도면층 표도)는 맨 표 줄이라 grid 꼴(aria-selected)을 먼저 정해야 함, 설계 센터 나무 종류 줄(treeitem — `on`만). 명령행 기록 펼침(`expanded`)은 펼치는 단추가 없고(기록 두 번 누름·F2) 기록 칸은 이미 role=log라 그대로.
+- 새 시험 `tests/app/selstate571.test.ts`(2시험 — 고치기 전 2 실패). 확인: typecheck(`tsc --noEmit`) 통과, 바꾼 src를 글로 읽거나 그 길을 부르는 시험·설계 센터·색 고르기·aria-selected·aria-pressed·시험 폴더를 훑는 정적 시험 끝 묶음, 수정일·빌드·SEO·i18n 검사.
+
+## 2026-12-09(570차): 접근성 — 글 편집기 「형식 더 보기」 단추가 펼침 상태(aria-expanded)를 알리게, 다시 그린 뒤 같은 자리로 돌려주는 초점 셋이 화면을 옮기지 않게
+
+리드가 정한 첫 후보(465차 「보고 둔 것 (1) 다음 차수」): 글 편집기 도구 모음의 「형식 더 보기(기울기 각도·자간·폭 비율)」 단추는 누르면 칸을 펼치고 접지만 `aria-expanded`가 없어 화면 읽기가 펼침 상태를 몰랐다(WCAG 4.1.2 이름·역할·값 — 옆 휴대폰 「⋯ 도구 더 보기」는 처음 false·누를 때마다 맞춤).
+
+| 셈(진짜 시작 길 — `tests/app/expanded570.test.ts`) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 「형식 더 보기」 처음·누름·다시 누름·또 누름 | 없음 ×4(칸은 접힘·펼침·접힘·펼침으로 바뀜) | false·true·false·true |
+| 휴대폰 「⋯ 도구 더 보기」 처음·누름·다시 누름 | false·true·false | 그대로 |
+
+| 다시 그린 뒤 돌려주는 초점(465차가 남긴 넷) | 꼴 | 판정 |
+|---|---|---|
+| 특성 팔레트 `restoreFocus`의 특성 칸(`app/ui/palettes.ts`) | 같은 열쇠의 칸(같은 함수의 다른 돌려줌은 이미 preventScroll, 몸 스크롤은 다시 그린 뒤 되돌림) | `{ preventScroll: true }` |
+| 치수 스타일 탭 줄(`app/dimstyle.ts`) | 탭을 고르면 탭 줄을 다시 그린 뒤 같은 자리 탭 | `{ preventScroll: true }` |
+| 도면 비교 설정 창(`app/compare-ui.ts`) | 값이 바뀌면 창을 다시 채운 뒤 같은 자리 칸(453차) | `{ preventScroll: true }` |
+| 시작 화면 최근 목록(`app/ui/shell.ts`) | 되돌리기 알림 단추 → 다시 그린 목록의 되살린 줄(다른 자리 — 화면 밖일 수 있음) | 그대로 — 그 줄을 보이게 스크롤하는 것이 맞음(WCAG 2.4.11) |
+
+- 고침: 「형식 더 보기」를 누를 때 펼침 상태대로 `aria-expanded`를 맞추고 처음은 `false`(「도구 더 보기」와 같은 꼴). 휴대폰 꼴에서는 이 단추가 `te-off`(display:none)로 숨어 읽히지 않으므로 「도구 더 보기」가 칸을 펼쳐도 그 값은 맞추지 않는다. 단추 이름·465차 초점 길은 그대로.
+- 초점 셋은 465차 꼴(이미 보던 자리)이라 `focus({ preventScroll: true })`. `tests/app/focusreturn465.test.ts` 정적 표(preventScroll 없는 focus): compare-ui 1 → 0·dimstyle 2 → 1·palettes 4 → 3(shell 6 그대로 — 최근 목록은 셈만). 셋은 도면이 있어야 열리는 화면이라 소스 줄로 본다.
+- 시험 안정(569차 다음 후보): `tests/app/readable441.test.ts` 배포 경고 셸의 `spawnSync`에 상한이 없어 멈추면 시험 일꾼이 공용 상한까지 막혔다 — 569차 도우미 꼴(상한 60 s·끊기면 「단계 셸 시간 초과 — … ms 상한 안에 끝나지 않아 끊음(신호 SIGTERM)」)로, 단언 그대로(임시 1 ms로 새 글 재현, 고친 뒤 혼자 3번 6/6).
+- 새 시험 `tests/app/expanded570.test.ts`(3시험 — 고치기 전 2 실패). 확인: typecheck(`tsc --noEmit`) 통과, 바꾼 src를 글로 읽거나 그 길을 부르는 시험·글 편집기·초점·aria-expanded·시험 폴더를 훑는 정적 시험 끝 묶음, 수정일·빌드·SEO·i18n 검사.
+
 ## 2026-12-09(569차): 시험 안정 — 워크플로 단계 셸을 가짜 도구로 돌리는 시험의 `spawnSync` 20초 상한이 무거운 부하에서 모자라 「끝 값 null」로만 실패하던 것 — 상한을 「멈춘 셸 잡기」 몫으로 넉넉히, 끊기면 시간 초과라고 말하게
 
 리드가 정한 첫 후보: 568차 끝 묶음(187파일, 가져오기 합 598 s)에서 `tests/provenmerge465.test.ts`(「(#521) 길: 끝 값 null·출력 「」」)·`tests/workflow-node24-400.test.ts`(가짜 curl·시계 셸 — 「끝 값 null」 등)가 한 번 실패하고, 따로 돌리면 19/19 통과했다.
