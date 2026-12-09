@@ -44,6 +44,7 @@ import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from '
 import { type EditResult, MSG, type TransformOptions } from './types';
 import { mapBlockContents } from './xannot';
 import { metrics, mtextDir } from './xtext';
+import { mlineDrawing } from '../mline/draw';
 import { toleranceLayout } from '../annot/tolerance';
 import { type Nurbs, domain, normalizeNurbs, subNurbs } from './nurbs';
 import { explodeArcText } from '../textools/arctext';
@@ -716,36 +717,64 @@ function explodeHatch(e: HatchEntity): EditResult {
   return { remove: e.handle ? [e.handle] : [], add: out };
 }
 
+/**
+ * 여러 줄 → 선·호(587차 — 그림과 같게). 스타일은 그리기(render/build.ts 244~247·2669 — Builder 안 지도라 같은 차례를 여기에)처럼
+ * 핸들로 먼저 찾고 없으면 이름으로(같은 이름은 뒤 객체). 요소 선(끊기 반영)·마구리(객체 플래그 4·8, 사각·바깥 호·안쪽 호)·연결부는
+ * 그리기와 같은 `mlineDrawing`으로 짓는다(채우기는 내지 않는다 — 전과 같다). 요소 선 색은 그리기(build.ts 2686)처럼 BYLAYER·BYBLOCK이면
+ * 객체 색, 마구리·연결부는 객체 속성. 돌출 방향이 자연 +Z면 그리기처럼 정점 0의 Z에, 아니면 그 OCS 평면에서 같은 그림을 지어 되돌린다.
+ */
 function explodeMLine(e: MLineEntity, doc: CadDocument): Entity[] {
-  let st: MLineStyleObject | undefined;
+  let byHandle: MLineStyleObject | undefined;
+  let byName: MLineStyleObject | undefined;
+  const key = tableKey(e.styleName);
   for (const o of doc.objects.values())
     if (o.type === 'MLINESTYLE') {
       const ms = o as MLineStyleObject;
-      if ((e.styleHandle && ms.handle === e.styleHandle) || tableKey(ms.name) === tableKey(e.styleName)) st = ms;
+      if (ms.handle === e.styleHandle) byHandle = ms;
+      if (tableKey(ms.name) === key) byName = ms;
     }
-  const nEl = e.elementCount || e.vertices[0]?.elements.length || 0;
-  const closed = (e.flags & 2) !== 0;
+  const st = (e.styleHandle && byHandle) || byName;
+  const n = e.normal;
+  const natural = isNaturalExt(n);
+  const src: MLineEntity = natural
+    ? e
+    : { ...e, vertices: e.vertices.map((v) => ({ ...v, position: wcsToOcs(v.position, n), direction: wcsToOcs(v.direction, n), miter: wcsToOcs(v.miter, n) })) };
+  const p0 = e.vertices[0]?.position;
+  const elev = !p0 ? 0 : natural ? p0.z : wcsToOcs(p0, n).z;
+  const W = (p: Vec2): Vec3 => (natural ? { x: p.x, y: p.y, z: elev } : ocsToWcs({ x: p.x, y: p.y, z: elev }, n));
+  const d = mlineDrawing(src, st ?? null);
   const out: Entity[] = [];
-  const elem: Vec3[][] = [];
-  for (let k = 0; k < nEl; k++) {
-    const pts = e.vertices.map((v) => {
-      const d = v.elements[k]?.params[0] ?? 0;
-      return { x: v.position.x + v.miter.x * d, y: v.position.y + v.miter.y * d, z: v.position.z + v.miter.z * d };
-    });
-    elem.push(pts);
+  const lines = (from: Entity, pl: readonly Vec2[]) => {
+    for (let i = 1; i < pl.length; i++) out.push(lineFrom(from, W(pl[i - 1]!), W(pl[i]!)));
+  };
+  d.elements.forEach((pls, k) => {
     const se = st?.elements[k];
-    const src: Entity = se
-      ? ({ ...e, color: se.color.aci === 256 || se.color.aci === 0 ? e.color : se.color, linetype: se.linetype.toUpperCase() === 'BYLAYER' ? e.linetype : se.linetype } as Entity)
+    const from: Entity = se
+      ? ({
+          ...e,
+          color: (se.color.aci === 256 || se.color.aci === 0) && se.color.rgb === undefined ? e.color : se.color,
+          linetype: se.linetype.toUpperCase() === 'BYLAYER' ? e.linetype : se.linetype,
+        } as Entity)
       : e;
-    for (let i = 1; i < pts.length; i++) out.push(line3(src, pts[i - 1]!, pts[i]!));
-    if (closed && pts.length > 2) out.push(line3(src, pts[pts.length - 1]!, pts[0]!));
+    for (const pl of pls) lines(from, pl);
+  });
+  for (const pl of d.caps) {
+    if (pl.length > 2) out.push(capArc(e, pl, elev, natural ? undefined : n));
+    else lines(e, pl);
   }
-  if (st && !closed && elem.length >= 2) {
-    const first = elem[0]!;
-    const last = elem[elem.length - 1]!;
-    if (st.flags & 16) out.push(line3(e, first[0]!, last[0]!));
-    if (st.flags & 256) out.push(line3(e, first[first.length - 1]!, last[last.length - 1]!));
-  }
+  for (const pl of d.joints) lines(e, pl);
   return out;
+}
+
+/** 반원 마구리 꺾은선(edit/mline/draw.ts `halfCircle` — 첫·끝 점이 지름, 가운데 점 쪽으로 볼록) → ARC(반시계 각) */
+function capArc(src: Entity, pl: readonly Vec2[], elev: number, ext: Vec3 | undefined): Entity {
+  const a = pl[0]!;
+  const b = pl[pl.length - 1]!;
+  const m = pl[(pl.length - 1) >> 1]!;
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2;
+  const r = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+  const [s, t] = (a.x - cx) * (m.y - cy) - (a.y - cy) * (m.x - cx) > 0 ? [a, b] : [b, a];
+  return arcFrom(src, { x: cx, y: cy, z: elev }, r, normAngle(Math.atan2(s.y - cy, s.x - cx)), normAngle(Math.atan2(t.y - cy, t.x - cx)), ext ? { ...ext } : undefined);
 }
 
