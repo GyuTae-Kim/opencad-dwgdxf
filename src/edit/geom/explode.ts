@@ -448,12 +448,10 @@ function arrowEntities(src: Entity, doc: CadDocument, name: string, tip: Vec2, d
   return out;
 }
 
-function polyEntities(src: Entity, v: Vec3[], spline: boolean): Entity[] {
+/** 꼭짓점을 잇는 선 조각 — 스플라인이고 셋 이상이면 맞춤 곡선 SPLINE 하나. `fit`은 이미 지은 맞춤 곡선(582차 — 지시선 화살촉 방향과 함께 씀) */
+function polyEntities(src: Entity, v: Vec3[], spline: boolean, fit = spline && v.length > 2 ? interpolateFitPoints(v) : null): Entity[] {
   if (v.length < 2) return [];
-  if (spline && v.length > 2) {
-    const s = interpolateFitPoints(v);
-    return [makeSpline(src, normalizeNurbs({ degree: s.degree, knots: s.knots, ctrl: s.ctrl }))];
-  }
+  if (fit) return [makeSpline(src, normalizeNurbs({ degree: fit.degree, knots: fit.knots, ctrl: fit.ctrl }))];
   const out: Entity[] = [];
   for (let i = 1; i < v.length; i++) out.push(line3(src, v[i - 1]!, v[i]!));
   return out;
@@ -461,7 +459,9 @@ function polyEntities(src: Entity, v: Vec3[], spline: boolean): Entity[] {
 
 function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
   const lv = leaderVertices(e);
-  const out = polyEntities(e, lv, e.pathType === 1);
+  // 582차: 맞춤점 셋 이상인 스플라인 지시선은 곡선을 한 번 지어 SPLINE과 화살촉 방향에 함께 쓴다
+  const fit = e.pathType === 1 && lv.length > 2 ? interpolateFitPoints(lv) : null;
+  const out = polyEntities(e, lv, e.pathType === 1, fit);
   if (e.arrowHead && lv.length >= 2) {
     // 그리기(render/build.ts `leader`)와 같은 판단(580차): 지시선 하위 스타일(이름$7)을 쓰고, DIMASZ가 수면 0도 그대로(화살촉 없음),
     // DIMLDRBLK가 비면 DIMBLK가 아니라 닫고 채운 화살촉. 전에는 DIMBLK(건축 눈금·점·사용자 블록)로 넘어가 분해하면 화살촉이 바뀌었다
@@ -473,9 +473,12 @@ function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
     const fin = (x: unknown, d: number): number => (typeof x === 'number' && Number.isFinite(x) ? x : d);
     const asz = fin(v.DIMASZ, 2.5) * (fin(v.DIMSCALE, 1) || 1);
     const a = lv[0]!;
-    const b = lv[1]!;
-    // 581차: 그리기(build.ts `leader` 2199줄)와 같은 길이 문턱 — 평면 첫 선분이 0(1e-9 이하)이면 방향이 없어 화살촉을 그리지 않는다.
-    // 전에는 방향 0의 화살촉을 만들어 분해하면 그림에 없던 화살촉이 생겼다
+    // 582차: 스플라인이면 그리기(build.ts `leader` 2177~2195줄 — 맞춤 곡선 표본의 첫 현)처럼 곡선 첫머리 쪽 — 지은 곡선의 첫 두 조정점
+    // (시작 접선. 그리기 첫 현은 표본이 잘수록 이 방향으로 다가가고, 표본 한 칸이 도는 각의 절반쯤 안에 든다 — 보기마다 다른 표본
+    // 허용 오차를 분해는 모름). 전에는 첫 두 맞춤점의 현이라 첫 구간이 굽은 지시선이면 분해 뒤 화살촉이 그림과 다른 쪽을 가리켰다
+    const b = fit ? fit.ctrl[1]! : lv[1]!;
+    // 581차: 그리기(build.ts `leader` 2199줄)와 같은 길이 문턱 — 평면 첫 선분(스플라인이면 위 시작 접선)이 0(1e-9 이하)이면 방향이 없어
+    // 화살촉을 그리지 않는다. 전에는 방향 0의 화살촉을 만들어 분해하면 그림에 없던 화살촉이 생겼다
     const seg = Math.hypot(a.x - b.x, a.y - b.y);
     if (seg > asz * 2 || seg > 1e-9) out.push(...arrowEntities(e, doc, String(v.DIMLDRBLK || ''), a, Math.atan2(a.y - b.y, a.x - b.x), asz, a.z));
   }
