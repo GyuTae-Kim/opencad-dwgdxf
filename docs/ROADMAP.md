@@ -4127,8 +4127,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   Ctrl/⌘+A만 있어 키보드로 항목을 고를 수 없었다(WCAG 2.1.1) → 573차 꼴(활성 항목 `aria-activedescendant` = 목록마다 접두어가 다른 번호 id·초점이 오면 첫 고른 항목/첫 항목·↑↓·Home/End·Space = Ctrl+누름·Shift+화살표 범위·
   Ctrl/⌘+A·누름도 활성·다시 그려도 같은 id·없어지면 지움·초점 있을 때 outline). 하나 고르기는 ↑↓·Home/End가 고름도 함께(고름이 초점을 따름). Enter는 더블클릭 일이 있는 목록만 같은 일(하나 고르기는 먼저 고름).
   키보드 길 onChange는 고름이 바뀔 때만. tests/app/picklistkeys575.test.ts — 진짜 도면층 탐색 상자 + 하나 고르기·목록 둘 id, 고치기 전 실패 셋(어긴 것 61·33·5)
-- [ ] 다음 후보(575차 셈 — listbox인데 키보드로 고를 수 없음): 치수 스타일 관리자 스타일 목록(`app/dimstyle.ts:700`)·문자 스타일 목록(`app/textedit/styledlg.ts:195`)은 F2·Delete만(화살표 없음),
-  CDORDER 색 순서 목록(`app/express-draw.ts:310`)은 tabindex·키 처리 0(줄은 누름만). 주석 축척 목록(`app/annoscale-ui.ts:64`)은 ↑↓가 고름을 옮김(aria-selected) — 그대로.
+- [x] 접근성 — 치수 스타일·문자 스타일 목록 키보드(576차 — 리드가 정함, 575차 셈): 치수 스타일 관리자 스타일 목록(`app/dimstyle.ts`)·문자 스타일 목록(`app/textedit/styledlg.ts`)은 `tabindex: 0`인 하나 고르기 listbox인데
+  F2·Delete만 있어 키보드로 다른 스타일을 고를 수 없었다(WCAG 2.1.1) → APG 하나 고르기 꼴(575차 PickList 하나 고르기와 같은 뜻 — 고름이 초점을 따름): ↑↓·Home/End가 고름을 옮김(끝에서 돌지 않음, 누름과 같은 길 —
+  미리보기·설명·칸이 따라가고 문자 스타일은 고친 채면 먼저 물음)·활성 항목 `aria-activedescendant` = 고른 줄(줄 id `dsm-opt-N`·`tsd-opt-N` — 다시 그려도 같은 이름이면 같은 id, `<스타일 재지정>` 줄 포함, 거르기로 숨으면 지움)·
+  보이게 스크롤·F2·Delete 그대로(고른 줄 모양은 이미 있는 배경·outline). tests/app/stylelistkeys576.test.ts — 진짜 DIMSTYLE·STYLE, 고치기 전 실패 둘(어긴 것 54·40)
+- [ ] 다음 후보(576차 셈 — `role: 'listbox'` 여덟 자리): 키보드로 고를 수 없는 것은 CDORDER 색 순서 목록(`app/express-draw.ts:310` — tabindex·키 처리 0, 줄은 누름만) 하나. 주석 축척 목록(`app/annoscale-ui.ts:64`)은 ↑↓가 고름을 옮김 — 그대로,
+  블록 팔레트 격자(`app/blkcmds-palette.ts:151`)는 항목마다 tabindex 0·키 처리(4023 Tab 자리 판단 그대로), 추가 각도·설계 센터(573)·도면층 도구(575)·두 스타일 목록(576)은 활성 항목·화살표 있음.
 - [ ] 다음 후보(562~570차가 남긴 것): HATCHEDIT 선 간격 물음 기본값 `<${c.spacing}>`(`app/hatchedit.ts:227` 날 값 — 같은 뜻 이웃이 -HATCH 선 간격 `fmt4`·HATCH 「현재 설정」 `_USER` 간격 `formatLength` 둘이라 566차 축척처럼 갈릴 수 있음, 먼저 진짜 App 시험으로 셈)·
   결정 거리: XATTACH 회전 각도 물음 기본값(`app/blkcmds-xref.ts:76`·`:167` 날 값 — ① 끝 0 뺀 소수 넷째 `+toFixed(4)`(ATTEDIT 새 회전 각도 `app/dashcmds-insert.ts:423`·-HATCH 각도 꼴 — 끝이 있는 값 그대로, 57.2958) ② 정수 `toFixed(0)`(CHANGE 새 블록 회전 각도 `app/propcmds.ts:208`·ROTATE·HATCHEDIT 각도 꼴 — 57, `45d30'`의 45.5가 「46」); 기본값이 변수인 각도 물음 넓게도 ① 4줄·② 7줄·-STYLE 기울기 `degText` 소수 여섯째 1줄; 고르면 xrefrot567 셈 6을 0으로)·
   결정 거리 표시: 그라데이션 색조 물음 기본값 `<${g.tint}>`(`app/dashcmds-hatch.ts:665` 날 값 — 같은 뜻 이웃인 HATCH 대화 상자 숫자 칸·「현재 설정」 `(색조 …)`도 모두 날 값이라 따를 꼴이 없음)·
