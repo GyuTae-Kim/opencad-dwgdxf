@@ -6,7 +6,7 @@
 import type { AttribEntity, CadDocument, MTextEntity, ShapeEntity, TextEntity, ToleranceEntity, Vec2, Vec3 } from '../../core/model';
 import { normalizeHandle, tableKey } from '../../core/model';
 import { TextEngine, drawnTextHeight } from '../../text/layout';
-import { dimVars } from '../../app/inquiry';
+import { drawnDimVars } from '../../app/inquiry';
 import { cloneEntity } from './path';
 import { type Affine, add, affApply, affApply3, affDet, affLin, affLin3, affMul, cross, cross3, dot, len, len3, mul, norm, norm3, normAngle, rot90, sub } from './math';
 import { frameOf, isNaturalExt, isPlanarExt, planProj, planZ, planeMap } from './ocs';
@@ -305,7 +305,8 @@ export function xformTolerance(e: ToleranceEntity, m: Affine, opt: TransformOpti
   const ins = affApply3(m, e.insert, opt.dz ?? 0);
   if (cross(Fx.gx, Fx.gy) < 0) {
     Fx = readableFrame(Fx, 1, u);
-    const dv = dimVars(doc, { dimStyle: e.dimStyle });
+    // 585차: 그리기(build.ts TOLERANCE)와 같은 글 높이 — 표에 없는 스타일이면 STANDARD(전에는 머리말 값이라 상자 가운데·거울상 자리가 어긋남)
+    const dv = drawnDimVars(doc, { dimStyle: e.dimStyle });
     const h = (Number(dv.DIMTXT) || 2.5) * (Number(dv.DIMSCALE) || 1);
     const plain = e.text.replace(/\{\\F[^;]*;([^}]*)\}/g, '$1').replace(/%%v/gi, ' | ').replace(/\^J/g, '\\P');
     const lay = metrics().layoutMText({ text: plain, height: h, width: 0, attachment: 4, lineSpacingStyle: 1, lineSpacingFactor: 1, style: doc.textStyles.get(tableKey(String(dv.DIMTXSTY || 'Standard'))) });

@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-09(585차): 표에 없는 치수 스타일을 가리키는 공차(TOLERANCE)를 분해·대칭하면 글 높이가 그림과 다르던 것 고침
+
+리드가 정한 거리(582·583차 셈 — 581차 옛 지시선과 같은 꼴): 그리기(`render/build.ts` TOLERANCE 1318~1326줄)는 `dimVars`(1994~2010줄)의
+「그 이름 ?? STANDARD」 차례(셋째 인자가 없어 하위 스타일은 보지 않음)로 글 높이 DIMTXT × DIMSCALE을 고르는데, 분해(`edit/geom/explode.ts`
+`explodeTolerance`)와 대칭의 읽을 수 있게 두기(`edit/geom/xtext.ts` `xformTolerance` — 글 상자 가운데를 거울상 자리로; XTEXT 명령은 없고 이것이
+「공차 글 풀기 거울 꼴」)는 `app/inquiry.ts` `dimVars`(STANDARD로 물러나지 않고 머리말 값)를 썼다. 이제 둘 다 새 `drawnDimVars`(그리기와 같은 차례 —
+STANDARD도 없으면 머리말 값)를 쓰고, 581차가 `explodeLeader` 자리에 둔 같은 차례도 이 도우미로 묶었다(동작 같음 — leaderexplode581 통과; 쓰는 곳이
+없어진 `explode.ts`의 `childStyleOf` 가져오기는 지움). 그리기가 이미 하는 판단에 맞춘 것이라 규격 밖 판단이 아니다.
+
+| 셈(`tests/app/tolstyle585.test.ts` — 진짜 App EXPLODE·MIRROR; 머리말 글 높이 1, STANDARD 글 높이 2 × 축척 2) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 표에 없는 스타일 NOSUCH 분해 MTEXT 높이 | 1(머리말) | 4 — 같은 자리 STANDARD 공차 분해와 같음(틀 선 포함) |
+| 부모 없이 하위 스타일 GHOST$0만 있음 — 분해 높이 | 1 | 4(그리기처럼 하위 스타일을 보지 않음) |
+| NOSUCH 대칭(원본 남김) 삽입점 x | −24.666667 | −38.666667 — STANDARD 공차 대칭과 같음 |
+| 가드 넷: 표에 있는 스타일 PLAIN(1.5)·부모 BOTH와 하위 BOTH$0이 다 있음(부모 2)·STANDARD도 없음(분해 1·대칭) | 그리기와 같음 | 같음 |
+
+- 고치기 전 7개 가운데 3개 실패(시험 틀의 고름 비움 한 줄을 고친 뒤 셈), 고친 뒤 leaderexplode581과 함께 2파일 14/14 통과, `npm run typecheck` 0.
+- 끝 묶음 193파일(분해·XTEXT 낱말 65 ∪ 바꾼 src를 글로 읽는 시험 16 ∪ 바꾼 이름·MIRROR 59 ∪ readdirSync로 src·tests를 훑는 시험 95 ∪ 이름 지정 일곱):
+  191파일 통과·2 건너뜀, 시험 1734 통과·45 건너뜀, 첫 번 통과.
+- 첫 화면 JS 모듈 바뀜 0(`index-*.js` raw 2.12 kB·gzip 1.29 kB — 583차 기록 1.28 kB; 바꾼 세 파일은 나눠 받는 편집 조각 `editor-*.js`, 새로 가져온 모듈 0).
+- 무게표: 새 시험 로컬 80 ms(2초 밑)라 더하지 않음 — 무게 없는 파일 0 → 1.
+- 셈만(고치지 않음 — ROADMAP 다음 후보): `inquiry` `dimVars`를 가져다 쓰는 파일은 이제 0. 같은 파일의 `dimDisplayText`는 치수 생성기(`rawDimVars`)와 같은
+  차례이고 빈 스타일 이름만 다름.
+
 ## 2026-12-09(584차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 9 — 한도 12 막힘 풀기, 574차 꼴)
 
 ### 무게표 다시 맞춤

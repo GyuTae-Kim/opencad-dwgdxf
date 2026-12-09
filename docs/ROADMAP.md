@@ -800,11 +800,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이제 분해가 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선 — 그리기 첫 현이 표본이 잘수록 다가가는 방향, 표본 한 칸
   각 안). 고치기 전 4/9 실패(가드 다섯 — 굵은 표본 둘·곧은 지시선·맞춤점 둘·첫 두 맞춤점 같음은 같음; 셈으로 넣은 3D z만 오르는 첫 현도 같은 고침으로
   같아짐), 시험 `tests/app/splineleader582.test.ts`.
-- [ ] 다음 후보(582차 셈, 고치지 않음): 표에 없는 치수 스타일 — 그리기 `build.ts:1996` STANDARD 물러남을 쓰는 TOLERANCE(`build.ts:1322`)의 짝인 공차
-  분해(`edit/geom/explode.ts` `explodeTolerance`)·공차 글 풀기 거울 꼴(`edit/geom/xtext.ts:308`)은 `app/inquiry.ts` `dimVars`(머리말 값만)라 글 높이
-  (DIMTXT × DIMSCALE)가 그림과 다를 수 있음(581차 지시선 꼴 그대로 — 583차 셈: `explodeTolerance` 647~648줄·`xtext.ts:308` 그대로 머리말 값).
-  다중 지시선 스플라인 첫 화살촉 조각은 583차가 고침(아래 [x] 줄). 새로 만드는 명령(현재 스타일)·치수 생성기 길(`rawDimVars` — 그리기도 같은
-  생성기)은 갈림 아님.
+- [x] 표에 없는 치수 스타일의 공차 분해·대칭 글 높이(585차 — 582차 다음 후보, 리드가 정함): 그리기(`render/build.ts:1322` TOLERANCE → `dimVars` 1996줄 —
+  그 이름 ?? STANDARD, 공차는 셋째 인자가 없어 하위 스타일을 보지 않음)와 달리 분해(`edit/geom/explode.ts` `explodeTolerance`)·대칭의 읽을 수 있게 두기
+  (`edit/geom/xtext.ts` `xformTolerance` — 공차 글 풀기 거울 꼴, XTEXT 명령은 없음)는 `app/inquiry.ts` `dimVars`(머리말 값)라 분해한 MTEXT 높이·틀 선과
+  대칭한 공차의 자리가 그림과 달랐다. 이제 둘 다 새 `app/inquiry.ts` `drawnDimVars`(그리기와 같은 차례 — 581차 `explodeLeader` 자리 차례도 이것으로, 동작 같음)를
+  쓴다. 고치기 전 3/7 실패(분해 높이 1 → 4 둘·대칭 삽입점 x −24.666667 → −38.666667; 가드 넷 — 표에 있는 스타일·부모와 하위가 다 있음·STANDARD도 없음의
+  분해·대칭은 같음), 시험 `tests/app/tolstyle585.test.ts`. 다중 지시선 스플라인 첫 화살촉 조각은 583차가 고침(아래 [x] 줄). 새로 만드는 명령(현재 스타일)·
+  치수 생성기 길(`rawDimVars` — 그리기도 같은 생성기)은 갈림 아님.
+- [ ] 다음 후보(585차 (나) 셈, 고치지 않음): `app/inquiry` `dimVars`(머리말 값만)를 가져다 쓰는 파일은 고치기 전 둘(`explode.ts:36`·`xtext.ts:9`)뿐이고
+  이제 0(둘 다 `drawnDimVars`). 같은 파일 안 `dimDisplayText`(LIST `inquiry.ts:566`·특성 팔레트 `ui/palettes.ts:905`·`edit/geom/xannot.ts:153~154`)는 치수
+  글 — 블록 없는 치수 그리기도 생성기 `rawDimVars`(`edit/dim/vars.ts:133` — 하위 스타일 ?? 그 이름, STANDARD 물러남 없음)라 같은 차례. 다른 점은 빈 스타일
+  이름뿐(`rawDimVars`는 `|| 'Standard'`, `inquiry.ts:239`는 빈 이름 그대로 찾아 머리말 값) — 읽기가 빈 이름을 남기는지·사용자에게 보이는지 모름(셈만).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
