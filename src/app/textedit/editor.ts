@@ -1552,10 +1552,15 @@ export class TextEditor {
       );
       // 도구
       const more = this.btn('more', '…', '형식 더 보기(기울기 각도·자간·폭 비율)', () => {
+        const on = bar.classList.toggle('te-show-more');
+        // 펼침 상태를 알린다(570차 — WCAG 4.1.2: 전에는 aria-expanded가 없어 화면 읽기가 칸이 펼쳐졌는지 몰랐다; 휴대폰 "도구 더 보기"와 같은 꼴).
+        // 휴대폰 꼴에서는 이 단추가 te-off(display:none)로 숨어 읽히지 않으므로 "도구 더 보기"가 te-show-more를 바꿔도 이 값은 맞추지 않는다
+        more.setAttribute('aria-expanded', on ? 'true' : 'false');
         // 다시 눌러 접을 때 초점이 접히는 칸 안이면 이 단추로(465차 — 누름에 단추 초점을 주지 않는 사파리·맥 파이어폭스에서 숨은 칸에 남았다 본문으로 빠졌다)
-        if (!bar.classList.toggle('te-show-more') && (document.activeElement as Element | null)?.closest('.te-more')) more.focus({ preventScroll: true });
+        if (!on && (document.activeElement as Element | null)?.closest('.te-more')) more.focus({ preventScroll: true });
         this.place();
       });
+      more.setAttribute('aria-expanded', 'false');
       bar.append(grp(this.btn('undo', '↶', `명령 취소 (${isMac ? '⌘' : 'Ctrl+'}Z)`, () => this.undo()), this.btn('redo', '↷', `명령 복구 (${isMac ? '⌘' : 'Ctrl+'}Y)`, () => this.redo()), more));
     } else {
       bar.append(grp(this.menuSelect('symbol', '기호', SYMBOLS.map((s, i) => ({ value: String(i), label: s.label })), (v) => this.insertString(SYMBOLS[Number(v)]!.ch)), this.btn('field', '필드', `필드 삽입 (${isMac ? '⌘' : 'Ctrl+'}F)`, () => void this.insertField())));

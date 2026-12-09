@@ -511,11 +511,29 @@ describe('441차 (B) 시간 제한으로 끊긴 main 배포 경고', () => {
   const URL = 'https://github.com/owner/repo/actions/runs/4711';
   const SHA = '1caff3160123456789abcdef0123456789abcdef';
   let seq = 0;
+  /**
+   * 셸 상한(570차 — 569차 provenmerge465 도우미 꼴): 멈춘 셸만 잡는 몫. 전에는 상한이 없어 셸이 멈추면 시험 일꾼이 끝없이 막혔다(`it` 상한은
+   * 이벤트 고리를 막는 동기 몸을 끊지 못함). `it` 상한(vite.config.ts testTimeout 120 s)보다 작게 두어 이 상한이 먼저 끊고 까닭을 남긴다.
+   */
+  const SHELL_LIMIT_MS = 60_000;
+  const shell = (args: string[], options: { env: NodeJS.ProcessEnv }) => {
+    const r = spawnSync('bash', args, { ...options, encoding: 'utf8', timeout: SHELL_LIMIT_MS });
+    if (r.error || r.signal) {
+      const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+      const why =
+        code === 'ETIMEDOUT'
+          ? `시간 초과 — ${SHELL_LIMIT_MS} ms 상한 안에 끝나지 않아 끊음(신호 ${r.signal ?? '없음'})`
+          : r.error
+            ? `셸을 띄우지 못함(${code ?? r.error.message})`
+            : `신호 ${r.signal}로 끝남`;
+      throw new Error(`단계 셸 ${why} — 그때까지 출력 「${`${r.stdout ?? ''}${r.stderr ?? ''}`.slice(0, 300)}」`);
+    }
+    return r;
+  };
   const run = (conclusion: string, jobs = '', jobsRc = 0) => {
     const summary = join(dir, `summary-${++seq}.md`);
     const args = join(dir, `args-${seq}.txt`);
-    const r = spawnSync('bash', ['-e', '-c', script], {
-      encoding: 'utf8',
+    const r = shell(['-e', '-c', script], {
       env: { PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_STEP_SUMMARY: summary, FAKE_GH_OUT: `${conclusion}\t${SHA}\t${URL}`, FAKE_GH_JOBS: jobs, FAKE_GH_JOBS_RC: String(jobsRc), FAKE_GH_ARGS: args },
     });
     return {
