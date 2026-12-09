@@ -13,7 +13,7 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { FromWorker, PreviewView, SceneMessage, ToWorker } from './protocol';
+import type { FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
 import { applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
 import { decodeWire, unpackOps } from './editwire';
@@ -239,19 +239,43 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
           break;
         }
         const t0 = performance.now();
-        let r: { data: Uint8Array; warnings: { code: string; message: string; count?: number; detail?: unknown }[] };
         const erased = erasedDims.get(msg.docId);
         const out = erased ? withoutErasedDimBlocks(doc, erased.blocks, erased.dims) : doc;
-        // 여러 단 MTEXT를 R2018 전 단 객체로 나눌 때 화면과 같은 글꼴로 줄을 잰다
-        if (msg.format === 'dwg') {
-          const { writeDwg } = await import('../io/dwg/index');
-          r = writeDwg(out, { version: msg.version as never, text });
-        } else {
-          const { writeDxf } = await import('../io/dxf/writer');
-          r = writeDxf(out, { version: msg.version as never, binary: msg.binary, text });
+        const r = await writeFile(out, msg.format, msg.version, msg.binary);
+        post({ type: 'saved', id: msg.id, data: r.data, warnings: r.warnings, ms: performance.now() - t0 }, [r.data]);
+        break;
+      }
+      case 'convert': {
+        // 열기(open)와 같은 읽기, 저장(save)과 같은 쓰기 — 장면·문서 보내기 없이. 문서는 이 갈래 안에서만 쥔다(docs 목록에 넣지 않는다)
+        const t0 = performance.now();
+        let bytes: Uint8Array | null = new Uint8Array(msg.data);
+        (msg as { data: ArrayBuffer | null }).data = null;
+        const doc = readCadFile(bytes, msg.name, {
+          onProgress: (f) => post({ type: 'progress', id: msg.id, stage: 'read', fraction: f }),
+        });
+        bytes = null;
+        // 여러 단 MTEXT를 R2018 전 단 객체로 나눌 때만 글꼴로 줄을 잰다 — 편집기(열 때 도면 글꼴을 받음)에서 같은 도면을 저장한 것과 같은 파일이 나오게
+        if (msg.version !== 'AC1032' && lib && hasColumnText(doc)) {
+          const usage = collectTextUsage(doc);
+          if (usage.needsOutline) {
+            try {
+              await Promise.all([lib.require(usage.codes), lib.requireLatin(usage.latin)]);
+            } catch {
+              /* 받지 못하면 대체 글꼴로 잰다(열기와 같다) */
+            }
+          }
         }
-        const data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) as ArrayBuffer;
-        post({ type: 'saved', id: msg.id, data, warnings: r.warnings.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail((w as { detail?: unknown }).detail) })), ms: performance.now() - t0 }, [data]);
+        post({ type: 'progress', id: msg.id, stage: 'write', fraction: 0 });
+        let r: { data: ArrayBuffer; warnings: WriteWarning[] };
+        try {
+          r = await writeFile(doc, msg.format, msg.version, msg.binary);
+        } catch (e) {
+          // 읽기는 됐고 쓰기에서 멈춤: 읽기 오류(파일 문제)와 다른 안내를 보이게 코드를 나눈다(메모리 실패는 메인이 'memory'로 — app/engine.ts)
+          post({ type: 'error', id: msg.id, code: 'write', message: e instanceof Error ? e.message : String(e) });
+          break;
+        }
+        const source = { format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary } as const;
+        post({ type: 'converted', id: msg.id, data: r.data, warnings: r.warnings, ms: performance.now() - t0, source }, [r.data]);
         break;
       }
       case 'build': {
@@ -275,6 +299,29 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
  * 어느 요청인지 모르니 id 0 오류로 알린다(메인이 기다리던 것을 모두 끝낸다 — app/engine.ts)
  */
 self.onmessageerror = () => post({ type: 'error', id: 0, code: 'worker', message: 'messageerror' });
+
+/**
+ * 문서를 DXF·DWG로 쓴다(저장·변환 공용). 여러 단 MTEXT를 R2018 전 단 객체로 나눌 때 화면과 같은 글꼴로 줄을 잰다.
+ * 바이트는 옮길 수 있는 제 버퍼로, 경고는 복제할 수 있는 꼴로 돌려준다
+ */
+async function writeFile(doc: CadDocument, format: SaveFormat, version: string, binary?: boolean): Promise<{ data: ArrayBuffer; warnings: WriteWarning[] }> {
+  let r: { data: Uint8Array; warnings: { code: string; message: string; count?: number; detail?: unknown }[] };
+  if (format === 'dwg') {
+    const { writeDwg } = await import('../io/dwg/index');
+    r = writeDwg(doc, { version: version as never, text });
+  } else {
+    const { writeDxf } = await import('../io/dxf/writer');
+    r = writeDxf(doc, { version: version as never, binary, text });
+  }
+  const data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) as ArrayBuffer;
+  return { data, warnings: r.warnings.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail((w as { detail?: unknown }).detail) })) };
+}
+
+/** 단 정보가 든 MTEXT(R2018 꼴 — R2018 전으로 쓰면 단 객체로 나눈다, io/mtextcols.ts)가 있는지 */
+function hasColumnText(doc: CadDocument): boolean {
+  for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === 'MTEXT' && e.columns) return true;
+  return false;
+}
 
 /** 경고 세부(종류 목록·개수)를 구조화 복제할 수 있는 값으로(저장 전 확인창이 빠지는 종류를 보인다) */
 function plainDetail(d: unknown): Record<string, unknown> | undefined {

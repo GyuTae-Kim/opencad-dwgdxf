@@ -88,9 +88,10 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 describe('오프라인 서비스 워커: 미리 담을 목록', () => {
   it('앱 쪽·앱 정보·아이콘·편집기 덩어리는 담고, 소스 맵·공유 그림·사이트맵·글꼴·PDF 자료·예제·쓸 때만 받는 덩어리는 뺀다', () => {
     const lazy = new Set(['assets/en-1.js', 'assets/pdf.worker.min-2.mjs', 'assets/pdfraster-3.js']);
-    for (const f of ['index.html', 'en/index.html', 'zh-CN/manifest.webmanifest', 'manifest.webmanifest', 'icon-192.png', 'favicon.svg', 'assets/editor-9.js', 'assets/index-1.css', 'assets/engine.worker-2.js'])
+    // 도구 쪽(DWG 버전 변환)과 그 다섯 언어 쪽도 담는다(check:i18n이 sw.js에서 쪽마다 찾는다)
+    for (const f of ['index.html', 'en/index.html', 'zh-CN/manifest.webmanifest', 'manifest.webmanifest', 'icon-192.png', 'favicon.svg', 'assets/editor-9.js', 'assets/index-1.css', 'assets/engine.worker-2.js', 'dwg-version-converter/index.html', 'dwg-version-converter/de/index.html'])
       expect(precacheable(f, lazy), f).toBe(true);
-    for (const f of ['assets/editor-9.js.map', 'sitemap.xml', 'og-opencad.jpg', 'sw.js', 'fonts/noto-sans-kr/base.ttf', 'fonts/liberation/LICENSE', 'pdfjs/cmaps/Adobe-GB1-0.bcmap', 'samples/opencad-sample.dxf', 'assets/en-1.js', 'assets/pdf.worker.min-2.mjs', 'assets/pdfraster-3.js'])
+    for (const f of ['assets/editor-9.js.map', 'sitemap.xml', 'samples/x/index.html', 'dwg-version-converter/en/manifest.webmanifest', 'og-opencad.jpg', 'sw.js', 'fonts/noto-sans-kr/base.ttf', 'fonts/liberation/LICENSE', 'pdfjs/cmaps/Adobe-GB1-0.bcmap', 'samples/opencad-sample.dxf', 'assets/en-1.js', 'assets/pdf.worker.min-2.mjs', 'assets/pdfraster-3.js'])
       expect(precacheable(f, lazy), f).toBe(false);
     expect(precacheUrls(['index.html', 'en/index.html', 'en/manifest.webmanifest', 'sitemap.xml', 'assets/a.js'])).toEqual(['./', 'en/', 'en/manifest.webmanifest', 'assets/a.js']);
   });

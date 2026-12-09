@@ -104,6 +104,7 @@ const NULL_TABLES: readonly [string, string][] = [
   ['src/edit/util/select.ts', 'COLOR_NAMES'],
   ['src/edit/layercmd.ts', 'NAME_TO_ACI'],
   ['src/app/layerstate-cmd.ts', 'GLOBAL'],
+  ['src/convert/rules.ts', 'RELEASE'],
 ];
 
 describe('458차 가) 정적 표', () => {

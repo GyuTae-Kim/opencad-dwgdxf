@@ -17,7 +17,8 @@ const zh = load('zh-CN');
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 
 /** 원문에 「고도」가 든 열쇠(모두 CAD 고도 뜻) */
-const ELEV = Object.keys(de).filter((k) => k.includes('고도'));
+// 「광고도」(광고 + 도 — 방문 통계 동의 문구)의 「고도」는 낱말이 아니라 셈 밖
+const ELEV = Object.keys(de).filter((k) => /(?<!광)고도/.test(k));
 /** FLATTEN 리본 풍선·결과 줄 */
 const RIBBON = 'Z·고도·두께를 0으로 (FLATTEN)';
 const FLAT = '객체 {0}개를 평면화했습니다(Z·고도·두께 = 0).';

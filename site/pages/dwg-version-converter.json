@@ -1,0 +1,26 @@
+{
+  "title": "DWG 버전 변환 — AutoCAD 하위 버전 저장 무료 도구 | OpenCAD",
+  "description": "새 버전 AutoCAD로 저장한 DWG·DXF 도면을 AutoCAD 2018·2013·2010·2004·2000 형식으로 낮춰 저장하는 무료 웹 도구입니다. 여러 파일을 한 번에 바꿔 ZIP으로 받을 수 있고, 파일은 서버로 보내지 않고 브라우저에서 변환합니다.",
+  "application": {
+    "name": "OpenCAD DWG 버전 변환",
+    "applicationCategory": "DesignApplication",
+    "operatingSystem": "Web browser",
+    "browserRequirements": "JavaScript 지원 브라우저",
+    "isAccessibleForFree": true,
+    "license": "https://github.com/GyuTae-Kim/opencad-dwgdxf/blob/main/LICENSE",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "KRW"
+    },
+    "featureList": [
+      "DWG·DXF 도면을 AutoCAD 2018·2013·2010·2004·2000 DWG로 저장",
+      "DXF R12~R2018 형식으로 저장",
+      "여러 파일을 차례로 변환하고 ZIP으로 받기",
+      "빠지거나 바뀐 객체를 파일마다 알림"
+    ],
+    "alternateName": "DWG 하위 버전 변환기",
+    "applicationSubCategory": "DWG 버전 변환 도구",
+    "sameAs": "https://github.com/GyuTae-Kim/opencad-dwgdxf"
+  }
+}

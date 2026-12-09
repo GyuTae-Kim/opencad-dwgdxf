@@ -345,23 +345,25 @@ const MAIN: Readonly<Record<string, number>> = {
   'close:없음': 1,
   'save:없음': 1, // 요청 — 결과는 워커가 옮김
   'build:없음': 1, // 요청 — 장면은 워커가 옮김
+  'convert:옮김': 1, // 파일 바이트(DWG 버전 변환 쪽 — 부르는 곳이 변환할 때마다 새로 읽은 버퍼)
 };
 /** 워커 → 메인 보내기 자리(engine.worker.ts post) — 462차 표 */
 const WORKER: Readonly<Record<string, number>> = {
-  'progress:없음': 5, // 단계·몫(⑤)
+  'progress:없음': 7, // 단계·몫(⑤) + 변환 읽기 몫·쓰기 시작
   'partial:옮김': 1, // 미리 보기 표시 목록
   'scene:옮김': 3, // 표시 목록·묶은 상자
   'document:옮김': 1, // 큰 블록·비도형 객체 부호화 버퍼(껍데기는 복제 — 워커가 문서를 씀)
   'docpart:옮김': 1,
   'editFailed:없음': 1,
-  'error:없음': 4,
+  'error:없음': 5, // + 변환 쓰기 실패(code write)
   'saved:옮김': 1, // 저장 바이트
+  'converted:옮김': 1, // 변환 바이트
 };
 /** src에서 postMessage( 줄(주석 밖) — 파일마다 */
 const POST_LINES: Readonly<Record<string, number>> = { 'src/app/engine.ts': 2, 'src/app/pwa-app.ts': 1, 'src/worker/engine.worker.ts': 1 };
 
 describe('462차 (A) 사) 보내기 자리 정적 표', () => {
-  it('src postMessage( 4줄·new Worker 1파일, 메인 12·워커 17자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
+  it('src postMessage( 4줄·new Worker 1파일, 메인 13·워커 21자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {

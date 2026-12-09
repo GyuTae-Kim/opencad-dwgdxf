@@ -22,7 +22,11 @@ export const languageFailed: { fn?: () => void } = {};
 const SKIP = '[data-static-languages], [translate="no"], [data-i18n-skip], script, style, [contenteditable]:not([contenteditable="false"]), textarea, input, code, pre, canvas, svg, .anno-layer, .docname, .cmd-input, .boot-recent-list button, .layer-name, font';
 /** 번역층이 정한 화면 언어(389차 — datetext.ts screenLocale): 브라우저 쪽 번역은 html lang을 옮긴 언어로 바꾼다. 번역층이 없으면 빈 글 */
 export const screenLanguage = { value: '' };
-export async function installLocalization(root: HTMLElement): Promise<() => void> {
+/**
+ * 화면 번역층을 붙인다. options.page는 앱 안 도구 쪽(opencad-site-kit 「도구 쪽」 — resolvePages가 다듬은 쪽, dwg-version-converter/)으로,
+ * 언어를 바꿀 때 머리 정보(설명·대표 주소·og·구조화 자료)를 앱 뿌리가 아니라 그 쪽의 것으로 쓰고, 개발 서버에서도 주소를 그 쪽 언어 주소(languageUrl)로 둔다
+ */
+export async function installLocalization(root: HTMLElement, options: { page?: { metadata: { url: string } } } = {}): Promise<() => void> {
   let language = currentLanguage(location.href);
   await loadLanguage(language);
   const presentationRoot = document.body;
@@ -83,7 +87,7 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
   }
   let titleSource = sourceMessage(document.title);
   function metadata(): void {
-    const data = metadataForLanguage(language);
+    const data = metadataForLanguage(language, options.page?.metadata);
     screenLanguage.value = document.documentElement.lang = language;
     const previous = titleSource;
     document.title = translate(previous,language);
@@ -111,8 +115,8 @@ export async function installLocalization(root: HTMLElement): Promise<() => void
   async function changeLanguage(next: string): Promise<void> {
     try { await loadLanguage(next); } catch { languageFailed.fn?.(); return; }
     const url = new URL(languageUrl(location.href,next));
-    // Dev servers use /en/; published apps use /opencad-<format>/en/.
-    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+    // Dev servers use /en/; published apps use /opencad-<format>/en/. 도구 쪽은 번역기가 개발 서버 주소(/dwg-version-converter/en/)도 알아 languageUrl 그대로
+    if (!options.page && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
       const base = location.pathname.match(/^\/(?:2dcad-viewer|opencad-(?:dwgdxf|skp|step|nc))\//)?.[0] ?? '/';
       url.pathname = base + (next === 'ko' ? '' : next + '/');
     }

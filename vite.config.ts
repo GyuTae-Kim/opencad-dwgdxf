@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { siteLocalization } from 'opencad-site-kit/i18n/localization-plugin';
-import { siteMetadata } from 'opencad-site-kit/seo/site-plugin';
+import { siteInputs, siteMetadata } from 'opencad-site-kit/seo/site-plugin';
 import { serviceWorker } from 'opencad-site-kit/pwa/sw-plugin';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -51,6 +51,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
+    // 입구: 앱 뿌리(편집기 — index)와 도구 쪽(tools/site.mjs의 pages — DWG 버전 변환 dwg-version-converter/index.html). 검색 정보·언어 쪽은 공용 사이트 도구가 쪽마다 만든다
+    rollupOptions: { input: siteInputs(site) },
   },
   worker: {
     format: 'es',
