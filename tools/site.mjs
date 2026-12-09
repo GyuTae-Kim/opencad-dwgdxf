@@ -6,7 +6,7 @@ import { pages } from '../site/pages.mjs';
 import { defineSite } from 'opencad-site-kit/seo/site-metadata';
 import { templateSource } from 'opencad-site-kit/pwa/sw-plugin';
 
-// pages: 앱 안 도구 쪽(DWG 버전 변환·DWG PDF 변환 — site/pages.mjs). 쪽마다 검색 정보·다섯 언어 쪽·사이트맵 줄·내용 수정일(history.pages)
+// pages: 앱 안 도구 쪽(DWG 버전 변환·DWG PDF 변환·AutoCAD 명령어 사전 — site/pages.mjs). 쪽마다 검색 정보·다섯 언어 쪽·사이트맵 줄·내용 수정일(history.pages)
 export const site = defineSite({ metadata, history, manifest: { source: new URL('../public/manifest.webmanifest', import.meta.url) }, pages });
 
 /** 앱 쪽과 도구 쪽의 HTML: 앱 뿌리·언어 쪽(index.html·en/index.html …)과 도구 쪽·그 언어 쪽(dwg-version-converter/index.html·dwg-pdf-converter/en/index.html …) */

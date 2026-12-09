@@ -1,7 +1,7 @@
 /**
  * 456차 (B) CI: 쓰지 않는 것 감사 — 재발 막기(소스 글만 — 새 도구 0).
  * tsc noUnusedLocals는 다른 파일이 부르지 않는 export를 잡지 못한다. 이 시험은 src의 선언 내보내기 이름(function·const·let·class·
- * interface·type·enum)마다 저장소 코드(src·tests·scripts·tools·vite.config.ts·index.html·도구 쪽 dwg-version-converter/index.html·dwg-pdf-converter/index.html — 이 파일 빼고)에서 그 낱말이 나오는 파일·횟수를
+ * interface·type·enum)마다 저장소 코드(src·tests·scripts·tools·vite.config.ts·index.html·도구 쪽 dwg-version-converter/index.html·dwg-pdf-converter/index.html·autocad-commands/index.html — 이 파일 빼고)에서 그 낱말이 나오는 파일·횟수를
  * 한 번에 세어, 정의 줄 한 번뿐인 이름(다른 파일·같은 파일 어디에도 다시 나오지 않음 — 아무도 안 씀)을 둔 표와 견준다. 보수적이다:
  * 다른 파일 어디든 같은 낱말이 있으면(주석·같은 이름의 다른 것 포함) 쓰임으로 본다. 456차 셈: 고유 이름 5,031 — 시험 밖이 부름 3,803·
  * 시험만 393·그 파일 안에서만 755·아무도 안 씀 80(src/app 한두 줄 아홉을 지움 — 나머지 71은 표, 다음 차수).
@@ -22,7 +22,7 @@ const walk = (d: string): string[] =>
     const p = join(d, n);
     return statSync(p).isDirectory() ? walk(p) : CODE.test(n) ? [rel(p)] : [];
   });
-const FILES = [...['src', 'tests', 'scripts', 'tools'].flatMap((d) => walk(join(ROOT, d))), 'vite.config.ts', 'index.html', 'dwg-version-converter/index.html', 'dwg-pdf-converter/index.html'].filter((f) => f !== SELF);
+const FILES = [...['src', 'tests', 'scripts', 'tools'].flatMap((d) => walk(join(ROOT, d))), 'vite.config.ts', 'index.html', 'dwg-version-converter/index.html', 'dwg-pdf-converter/index.html', 'autocad-commands/index.html'].filter((f) => f !== SELF);
 const TEXT = new Map(FILES.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')] as const));
 const SRC = FILES.filter((f) => f.startsWith('src/'));
 

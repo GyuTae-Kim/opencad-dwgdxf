@@ -87,9 +87,10 @@ const GUIDE = 'DWG·DXF 도면을 확인하고 수정하는 무료 캐드';
  */
 const EDIT = ['main'];
 const LANDMARK_TABLE: Record<string, string[]> = {
-  // 안내(#viewer-guide) 안 navigation 「도면 변환 도구」: 앱 안 도구 쪽(DWG 버전 변환·DWG PDF 변환) 링크 줄 — 사용 안내 줄과 같은 꼴(안내 region 안, 이름 있음)
-  '정적 소개': ['main', 'navigation 「사이트 이동」 ⊂ main', 'region 「최근 문서」 ⊂ main', `region 「${GUIDE}」 ⊂ main`, `navigation 「OpenCAD 사용 안내」 ⊂ region 「${GUIDE}」`, `navigation 「도면 변환 도구」 ⊂ region 「${GUIDE}」`],
-  '시작 화면': ['main', `region 「${GUIDE}」 ⊂ main`, `navigation 「OpenCAD 사용 안내」 ⊂ region 「${GUIDE}」`, `navigation 「도면 변환 도구」 ⊂ region 「${GUIDE}」`],
+  // 안내(#viewer-guide) 안 navigation 「도면 도구」: 앱 안 도구 쪽(DWG 버전 변환·DWG PDF 변환·AutoCAD 명령어 사전) 링크 줄 — 사용 안내 줄과 같은 꼴(안내 region 안, 이름 있음).
+  // 사전 쪽을 더하며 이름을 「도면 변환 도구」에서 바꿨다(변환 도구만이 아니게 됨)
+  '정적 소개': ['main', 'navigation 「사이트 이동」 ⊂ main', 'region 「최근 문서」 ⊂ main', `region 「${GUIDE}」 ⊂ main`, `navigation 「OpenCAD 사용 안내」 ⊂ region 「${GUIDE}」`, `navigation 「도면 도구」 ⊂ region 「${GUIDE}」`],
+  '시작 화면': ['main', `region 「${GUIDE}」 ⊂ main`, `navigation 「OpenCAD 사용 안내」 ⊂ region 「${GUIDE}」`, `navigation 「도면 도구」 ⊂ region 「${GUIDE}」`],
   '도면 열림': EDIT,
   '특성 팔레트': EDIT,
   '도면층 팔레트': EDIT,

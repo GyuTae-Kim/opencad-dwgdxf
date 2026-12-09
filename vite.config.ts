@@ -6,6 +6,8 @@ import { serviceWorker } from 'opencad-site-kit/pwa/sw-plugin';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { offline, site } from './tools/site.mjs';
+import { commandPage } from './tools/commands-page.mjs';
+import commands from './site/commands/commands.json';
 import { WeightedSequencer } from './tests/weighted-sequencer';
 
 /**
@@ -47,11 +49,13 @@ export default defineConfig({
   base: './',
   // 언어 페이지·검색 정보·언어별 앱 정보·사이트맵과 빌드 끝(언어 쪽까지 다 쓴 뒤)의 dist/sw.js(오프라인·공유 받기)는
   // 공용 사이트 도구(opencad-site-kit)가 tools/site.mjs 설정으로 만든다
-  plugins: [siteLocalization(site), siteMetadata(site), pdfjsAssets(), serviceWorker(offline)],
+  // AutoCAD 명령어 사전 쪽의 표(autocad-commands/index.html의 자리 — site/commands/commands.json)는 번역기·검색 정보보다 먼저 채운다(tools/commands-page.mjs)
+  plugins: [commandPage(commands), siteLocalization(site), siteMetadata(site), pdfjsAssets(), serviceWorker(offline)],
   build: {
     target: 'es2022',
     sourcemap: true,
-    // 입구: 앱 뿌리(편집기 — index)와 도구 쪽(tools/site.mjs의 pages — DWG 버전 변환 dwg-version-converter/index.html·DWG PDF 변환 dwg-pdf-converter/index.html). 검색 정보·언어 쪽은 공용 사이트 도구가 쪽마다 만든다
+    // 입구: 앱 뿌리(편집기 — index)와 도구 쪽(tools/site.mjs의 pages — DWG 버전 변환 dwg-version-converter/index.html·DWG PDF 변환 dwg-pdf-converter/index.html·
+    // AutoCAD 명령어 사전 autocad-commands/index.html). 검색 정보·언어 쪽은 공용 사이트 도구가 쪽마다 만든다
     rollupOptions: { input: siteInputs(site) },
   },
   worker: {

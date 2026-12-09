@@ -18,6 +18,7 @@
     "test:seo": "opencad-site test-seo --site tools/site.mjs",
     "check:i18n": "opencad-site check-i18n --site tools/site.mjs",
     "test:i18n": "vitest run tests/i18n.test.ts",
+    "update:commands": "vitest run tests/commands/data.test.ts --mode update-commands",
     "sweep": "vite-node scripts/sweep/cli.ts sweep",
     "sweep:compare": "vite-node scripts/sweep/cli.ts compare",
     "edit-audit": "vite-node scripts/sweep/cli.ts edit-audit"
