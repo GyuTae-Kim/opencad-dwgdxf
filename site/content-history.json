@@ -1,18 +1,22 @@
 {
-  "lastmod": "2026-12-09T19:53:28Z",
-  "fingerprint": "5dd517f0759de16414eb8b5a655977d5b254efcd4df63facdf905b6ed5abd428",
+  "lastmod": "2026-12-09T20:25:47Z",
+  "fingerprint": "d68994e912daf487b4ab76345305e88390d48584f7116ef606b992211d8ba712",
   "pages": {
     "dwg-version-converter/": {
-      "lastmod": "2026-12-09T19:53:28Z",
-      "fingerprint": "218e35434b1717c3b36ae71095b8ca593068b6a5f4b05798deb4f0e03725964c"
+      "lastmod": "2026-12-09T20:25:47Z",
+      "fingerprint": "696f5531c570847ee32d99a01c8b4d06eddeab2eab69dd21b10a1818bafc866f"
     },
     "dwg-pdf-converter/": {
-      "lastmod": "2026-12-09T19:53:28Z",
-      "fingerprint": "28cdc7f8468e1bbb1b99dccf46c0862bd1d10e66884747a82ec24d8dfcd3e9ce"
+      "lastmod": "2026-12-09T20:25:47Z",
+      "fingerprint": "9e13f99d14a3e6b28d47fb96f2201dd1e7cebeadfdd262ad5c44ada9ea9c6f0f"
     },
     "autocad-commands/": {
-      "lastmod": "2026-12-09T19:23:59Z",
-      "fingerprint": "bc5b5396e10ad191c326b746ca347fb35ab088194c57e9cb3f5f1eb939554725"
+      "lastmod": "2026-12-09T20:25:47Z",
+      "fingerprint": "b7fd70e95a42b3a11029613f2c1a8ea8ff5d8439deb094413808862ee52df2d9"
+    },
+    "wechat/": {
+      "lastmod": "2026-12-09T20:25:47Z",
+      "fingerprint": "55ff01366da96000ab1a1b1c7b6752b7848d413d76ca5bad53491f5bcc0c8e2b"
     }
   }
 }
