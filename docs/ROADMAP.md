@@ -821,6 +821,26 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   고정 높이가 있으면 그것)로 글 높이·여백을 골라, $DIMSTYLE이 표에 없거나 DIMTXSTY가 고정 높이면 끌기 미리보기 틀이 놓인 뒤 그림(그 이름 ?? STANDARD·기본 2.5·
   고정 높이 안 봄)과 다를 수 있다(시험 안 함; 고정 높이 쪽은 어느 것이 AutoCAD와 같은지 판단이 섞임). 나머지(이름 맞춤·-DIMSTYLE 알림·관리자 상자·쓰기·
   생성기·주석 여부)는 그림 값 갈림 아님.
+- [x] 여러 줄(MLINE) 분해의 끊기·마구리·연결부·스타일(587차 — 작업자가 고름, 578~586차 꼴): 그리기(`render/build.ts:2667~2693` — 스타일은 핸들 먼저
+  2669, 그림은 `edit/mline/draw.ts` `mlineDrawing`)와 달리 분해(`edit/geom/explode.ts` `explodeMLine`)는 요소 첫 매개변수만 이은 선과 요소 번호 첫·끝 사각
+  마구리만 내고(끊기·객체 플래그 4·8·호 마구리·연결부 무시) 스타일은 핸들이나 이름이 맞는 마지막 객체라, MLEDIT로 끊은 틈이 분해 뒤 이어지고 호 마구리·
+  연결부가 사라졌다. 이제 같은 차례·같은 도우미(반원 마구리는 ARC, 자연 +Z가 아니면 그 OCS 평면에서). 고치기 전 5/7 실패(대조 둘 — 끊기 없는 꼴·세운
+  평면 3D 점 — 같음), 시험 `tests/app/mlineexplode587.test.ts`.
+- [ ] 다음 후보(587차 후보 표, 셈 안 함 — 고치지 않음): 해치 분해(`edit/geom/explode.ts:134` `explodeHatch(e)` — 문서를 받지 않음)가 그리기
+  (`render/build.ts:1268` `this.hatch(e, ctx)`)가 쓰는 도면 값을 못 쓰는지 · MTEXT 분해(`explode.ts:132`, `edit/geom/xtext.ts` `metrics`)의 줄 간격·감싸기가
+  그리기 `mtext`와 같은지 · 블록 없는 치수 분해(`explode.ts:109`)가 그리기 `dimension`과 같은지 · 기운 다중선(돌출 방향 +Z 아님)의 호 마구리(분해는 그 평면의
+  참 호, 그리기는 평면도 반원 — 그리기 쪽 근사). 뺀 것: 원호 정렬 문자(그리기는 고치지 않은 원본이면 프록시 그림 — 분해를 프록시로 할지는 판단 거리)·폴리선
+  폭(AutoCAD EXPLODE도 폭을 버림)·REGION·3DSOLID·BODY·MESH.
+- [x] MTEXT 분해의 줄 나눔·줄 자리·글·높이(588차 — 작업자가 고름, 587차 다음 후보 조각): 그리기(`render/build.ts:1752~1770` → `text/layout.ts`
+  `layoutMText` — 높이 `drawnTextHeight`, `parseMText`, 빈칸 또는 한글·한자 뒤에서 끊는 줄 나누기, 문단 정렬·들여쓰기·줄 간격·단)와 달리 분해
+  (`edit/geom/explode.ts` `mtextToTexts`)는 서식을 지운 글(`app/inquiry.ts` `plainText`)을 빈칸에서만 나누고 부착점 열로 자리를 따로 지어, 폭 있는 한글
+  여러 줄이 한 줄로·문단 가운데 정렬(`\pxqc;`)이 왼쪽으로·`\~` 빈칸이 사라지고·높이 0은 2.5였다. 이제 `layoutMText`의 선택 칸 `textLines`(그리기 길은
+  주지 않음)로 받은 줄마다 TEXT. 고치기 전 4/6 실패(대조 둘 — 서식 없는 두 문단·가운데 부착 세 문단 — 같음), 시험 `tests/app/mtextexplode588.test.ts`.
+- [ ] 다음 후보(588차 셈 — 고치지 않음): MTEXT 분해의 줄 안 서식 조각(`\H` 높이·`\f` 글꼴·`\C` 색 — AutoCAD EXPLODE는 서식 조각마다 TEXT, 지금은 줄마다
+  TEXT 하나·기본 높이)·양쪽 정렬(4) 줄의 빈칸 늘림·R2000~R2013 꼴 확장 자료 단(그리기 `columnWrapWidth`는 Builder 안)·쌓기 글 꼴(위/아래 글로). 해치
+  분해는 보통 HATCH가 그리기와 같은 도우미(`render/hatch.ts:127` `hatchLoops` = `islandLoops(hatchRings)`)라 갈림 없음 — 단색 아닌 MPOLYGON만 그리기는
+  경계선(+ 채움 색)·무늬 없음(`render/build.ts:2362~2374`), 분해는 무늬 선만이라 갈리는데 무엇을 내야 하는지(AutoCAD Map 분해 결과) 근거가 없어 판단 거리.
+  블록 없는 치수 분해(`edit/geom/explode.ts` DIMENSION 갈래)는 틀린 그림이 아니라 「분해할 수 없음」 알림(기능 빈틈).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

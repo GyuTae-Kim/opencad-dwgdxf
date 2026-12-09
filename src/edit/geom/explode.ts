@@ -33,10 +33,10 @@ import { normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
 import { minsertGrid } from '../../core/limits';
 import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
-import { drawnDimVars, plainText } from '../../app/inquiry';
+import { drawnDimVars } from '../../app/inquiry';
 import { builtinArrow } from '../../render/arrows';
 import { hatchLoops, patternSegments, userPattern } from '../../render/hatch';
-import { strokeFace } from '../../text/fonts';
+import { drawnTextHeight } from '../../text/layout';
 import { type Affine, affMul, affRotate, affScale, affTranslate, normAngle, norm3, cross3 } from './math';
 import { arcFrom, cloneEntity, freshEntity, inherit, lineFrom, makeEllipse, makeSpline, polyVerts } from './path';
 import { lwCount } from '../../core/lwpoly';
@@ -44,6 +44,7 @@ import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from '
 import { type EditResult, MSG, type TransformOptions } from './types';
 import { mapBlockContents } from './xannot';
 import { metrics, mtextDir } from './xtext';
+import { mlineDrawing } from '../mline/draw';
 import { toleranceLayout } from '../annot/tolerance';
 import { type Nurbs, domain, normalizeNurbs, subNurbs } from './nurbs';
 import { explodeArcText } from '../textools/arctext';
@@ -562,57 +563,38 @@ function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
 // 문자
 // ---------------------------------------------------------------------------
 
-function advance(s: string, h: number, wf: number): number {
-  let w = 0;
-  for (const ch of s) {
-    const g = strokeFace.glyph(ch.codePointAt(0)!) ?? strokeFace.glyph(63);
-    w += (g?.advance ?? 0.8) * h * wf;
-  }
-  return w;
-}
-
-/** MTEXT → 줄마다 TEXT(단순 단선 글꼴 폭으로 줄을 나눈다) */
+/**
+ * MTEXT → 줄마다 TEXT. 588차: 줄 나눔(빈칸·한글·한자 뒤)·줄 자리(문단 정렬·들여쓰기·줄 간격·단)·글(`\~` 빈칸)·높이(drawnTextHeight)는
+ * 그리기(render/build.ts `mtext` — `layoutMText`)와 같은 배치 엔진의 줄(`textLines`)로 받는다. 전에는 서식을 지운 글(plainText)을 빈칸에서만
+ * 나누고 부착점 열로 자리를 따로 지어 한글 긴 줄·문단 정렬·`\~`·높이 0이 그림과 달랐다. 줄 안 서식 조각(\H·\f·\C)은 전처럼 줄마다 TEXT 하나(기본 높이)
+ */
 export function mtextToTexts(e: MTextEntity, doc: CadDocument): TextEntity[] {
   const style = doc.textStyles.get(tableKey(e.style));
-  const h = e.height > 0 ? e.height : style?.height || 2.5;
+  const h = drawnTextHeight(e.height, style);
   const wf = style?.widthFactor && style.widthFactor > 0 ? style.widthFactor : 1;
-  const paras = plainText(e.text).split('\n');
-  const lines: string[] = [];
-  for (const p of paras) {
-    if (!(e.width > 0)) {
-      lines.push(p);
-      continue;
-    }
-    const words = p.split(/(\s+)/);
-    let cur = '';
-    for (const w of words) {
-      if (cur && advance((cur + w).trimEnd(), h, wf) > e.width) {
-        lines.push(cur.trimEnd());
-        cur = w.trimStart();
-      } else cur += w;
-    }
-    lines.push(cur.trimEnd());
-  }
-  const att = e.attachment >= 1 && e.attachment <= 9 ? e.attachment : 1;
-  const col = (att - 1) % 3;
-  const row = Math.floor((att - 1) / 3);
-  const factor = e.lineSpacingFactor > 0 ? e.lineSpacingFactor : 1;
-  const widths = lines.map((l) => advance(l, h, wf));
-  const boxW = e.width > 0 ? e.width : Math.max(0, ...widths);
-  const base: number[] = [];
-  for (let i = 0; i < lines.length; i++) base.push(i === 0 ? -h : base[i - 1]! - 1.667 * factor * h);
-  const totalH = lines.length ? -base[base.length - 1]! : h;
-  const offX = col === 0 ? 0 : col === 1 ? -boxW / 2 : -boxW;
-  const offY = row === 0 ? 0 : row === 1 ? totalH / 2 : totalH;
+  const lay = metrics().layoutMText({
+    text: e.text,
+    height: e.height,
+    width: e.width,
+    attachment: e.attachment,
+    lineSpacingStyle: e.lineSpacingStyle,
+    lineSpacingFactor: e.lineSpacingFactor,
+    style,
+    columns: e.columns && e.columns.count > 1 ? e.columns : undefined,
+    rectHeight: e.rectHeight,
+    textLines: true,
+  });
   const n = norm3(e.extrusion ?? { x: 0, y: 0, z: 1 });
   const u = mtextDir(e);
   const v = cross3(n, u);
   const out: TextEntity[] = [];
   const natural = !e.extrusion || isPlanarExt(e.extrusion) && e.extrusion.z > 0;
-  lines.forEach((s, i) => {
-    if (!s.trim()) return;
-    const x = col === 0 ? offX : col === 1 ? offX + boxW / 2 : offX + boxW;
-    const y = base[i]! + offY;
+  for (const ln of lay.textLines ?? []) {
+    if (!ln.text.trim()) continue;
+    // 문단 정렬 2 가운데·3 오른쪽은 맞춤점(줄 가운데·끝)에, 그 밖(왼쪽·양쪽)은 줄 첫 자리에
+    const ha = ln.align === 2 ? 1 : ln.align === 3 ? 2 : 0;
+    const x = ln.x + (ha === 1 ? ln.width / 2 : ha === 2 ? ln.width : 0);
+    const y = ln.base;
     const w: Vec3 = { x: e.insert.x + u.x * x + v.x * y, y: e.insert.y + u.y * x + v.y * y, z: e.insert.z + u.z * x + v.z * y };
     const p = natural ? w : wcsToOcs(w, e.extrusion);
     const ud = natural ? u : wcsToOcs(u, e.extrusion);
@@ -622,24 +604,23 @@ export function mtextToTexts(e: MTextEntity, doc: CadDocument): TextEntity[] {
       ...inherit(e),
       insert: { ...p },
       height: h,
-      text: s,
+      text: ln.text,
       rotation: rot,
       widthFactor: wf,
       oblique: style?.oblique ?? 0,
       style: e.style,
       generation: 0,
-      halign: col === 0 ? 0 : col === 1 ? 1 : 2,
+      halign: ha,
       valign: 0,
       extrusion: natural ? undefined : { ...n },
     };
-    if (col !== 0) {
+    if (ha !== 0) {
       t.alignPoint = { ...p };
-      const wd = widths[i]!;
-      const k = col === 1 ? wd / 2 : wd;
+      const k = ha === 1 ? ln.width / 2 : ln.width;
       t.insert = { x: p.x - Math.cos(rot) * k, y: p.y - Math.sin(rot) * k, z: p.z };
     }
     out.push(t);
-  });
+  }
   return out;
 }
 
@@ -716,36 +697,64 @@ function explodeHatch(e: HatchEntity): EditResult {
   return { remove: e.handle ? [e.handle] : [], add: out };
 }
 
+/**
+ * 여러 줄 → 선·호(587차 — 그림과 같게). 스타일은 그리기(render/build.ts 244~247·2669 — Builder 안 지도라 같은 차례를 여기에)처럼
+ * 핸들로 먼저 찾고 없으면 이름으로(같은 이름은 뒤 객체). 요소 선(끊기 반영)·마구리(객체 플래그 4·8, 사각·바깥 호·안쪽 호)·연결부는
+ * 그리기와 같은 `mlineDrawing`으로 짓는다(채우기는 내지 않는다 — 전과 같다). 요소 선 색은 그리기(build.ts 2686)처럼 BYLAYER·BYBLOCK이면
+ * 객체 색, 마구리·연결부는 객체 속성. 돌출 방향이 자연 +Z면 그리기처럼 정점 0의 Z에, 아니면 그 OCS 평면에서 같은 그림을 지어 되돌린다.
+ */
 function explodeMLine(e: MLineEntity, doc: CadDocument): Entity[] {
-  let st: MLineStyleObject | undefined;
+  let byHandle: MLineStyleObject | undefined;
+  let byName: MLineStyleObject | undefined;
+  const key = tableKey(e.styleName);
   for (const o of doc.objects.values())
     if (o.type === 'MLINESTYLE') {
       const ms = o as MLineStyleObject;
-      if ((e.styleHandle && ms.handle === e.styleHandle) || tableKey(ms.name) === tableKey(e.styleName)) st = ms;
+      if (ms.handle === e.styleHandle) byHandle = ms;
+      if (tableKey(ms.name) === key) byName = ms;
     }
-  const nEl = e.elementCount || e.vertices[0]?.elements.length || 0;
-  const closed = (e.flags & 2) !== 0;
+  const st = (e.styleHandle && byHandle) || byName;
+  const n = e.normal;
+  const natural = isNaturalExt(n);
+  const src: MLineEntity = natural
+    ? e
+    : { ...e, vertices: e.vertices.map((v) => ({ ...v, position: wcsToOcs(v.position, n), direction: wcsToOcs(v.direction, n), miter: wcsToOcs(v.miter, n) })) };
+  const p0 = e.vertices[0]?.position;
+  const elev = !p0 ? 0 : natural ? p0.z : wcsToOcs(p0, n).z;
+  const W = (p: Vec2): Vec3 => (natural ? { x: p.x, y: p.y, z: elev } : ocsToWcs({ x: p.x, y: p.y, z: elev }, n));
+  const d = mlineDrawing(src, st ?? null);
   const out: Entity[] = [];
-  const elem: Vec3[][] = [];
-  for (let k = 0; k < nEl; k++) {
-    const pts = e.vertices.map((v) => {
-      const d = v.elements[k]?.params[0] ?? 0;
-      return { x: v.position.x + v.miter.x * d, y: v.position.y + v.miter.y * d, z: v.position.z + v.miter.z * d };
-    });
-    elem.push(pts);
+  const lines = (from: Entity, pl: readonly Vec2[]) => {
+    for (let i = 1; i < pl.length; i++) out.push(lineFrom(from, W(pl[i - 1]!), W(pl[i]!)));
+  };
+  d.elements.forEach((pls, k) => {
     const se = st?.elements[k];
-    const src: Entity = se
-      ? ({ ...e, color: se.color.aci === 256 || se.color.aci === 0 ? e.color : se.color, linetype: se.linetype.toUpperCase() === 'BYLAYER' ? e.linetype : se.linetype } as Entity)
+    const from: Entity = se
+      ? ({
+          ...e,
+          color: (se.color.aci === 256 || se.color.aci === 0) && se.color.rgb === undefined ? e.color : se.color,
+          linetype: se.linetype.toUpperCase() === 'BYLAYER' ? e.linetype : se.linetype,
+        } as Entity)
       : e;
-    for (let i = 1; i < pts.length; i++) out.push(line3(src, pts[i - 1]!, pts[i]!));
-    if (closed && pts.length > 2) out.push(line3(src, pts[pts.length - 1]!, pts[0]!));
+    for (const pl of pls) lines(from, pl);
+  });
+  for (const pl of d.caps) {
+    if (pl.length > 2) out.push(capArc(e, pl, elev, natural ? undefined : n));
+    else lines(e, pl);
   }
-  if (st && !closed && elem.length >= 2) {
-    const first = elem[0]!;
-    const last = elem[elem.length - 1]!;
-    if (st.flags & 16) out.push(line3(e, first[0]!, last[0]!));
-    if (st.flags & 256) out.push(line3(e, first[first.length - 1]!, last[last.length - 1]!));
-  }
+  for (const pl of d.joints) lines(e, pl);
   return out;
+}
+
+/** 반원 마구리 꺾은선(edit/mline/draw.ts `halfCircle` — 첫·끝 점이 지름, 가운데 점 쪽으로 볼록) → ARC(반시계 각) */
+function capArc(src: Entity, pl: readonly Vec2[], elev: number, ext: Vec3 | undefined): Entity {
+  const a = pl[0]!;
+  const b = pl[pl.length - 1]!;
+  const m = pl[(pl.length - 1) >> 1]!;
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2;
+  const r = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+  const [s, t] = (a.x - cx) * (m.y - cy) - (a.y - cy) * (m.x - cx) > 0 ? [a, b] : [b, a];
+  return arcFrom(src, { x: cx, y: cy, z: elev }, r, normAngle(Math.atan2(s.y - cy, s.x - cx)), normAngle(Math.atan2(t.y - cy, t.x - cx)), ext ? { ...ext } : undefined);
 }
 
