@@ -252,10 +252,42 @@ export function xformMText(e: MTextEntity, m: Affine, opt: TransformOptions, doc
   }
   out.height = h0 * ky;
   out.width = e.width * kx;
+  // 글 안 절대 높이(`\H5;` — x 없는 꼴)는 그림 단위라(text/mtext.ts `\H`) 높이와 같은 배율로 — 블록 참조 분해·축척 뒤에도
+  // 그리기가 참조 행렬로 함께 키운 그림과 같게(594차). 회전·이동만(ky = 1)은 글을 건드리지 않는다.
+  if (Math.abs(ky - 1) > 1e-12) out.text = scaleInlineHeights(e.text, ky);
   if (e.rectHeight !== undefined) out.rectHeight = e.rectHeight * ky;
   if (e.columns) out.columns = { ...e.columns, width: e.columns.width * kx, gutter: e.columns.gutter * kx, heights: e.columns.heights.map((x) => x * ky) };
   // R2000~R2013 꼴 여러 단(확장 자료의 단 폭·간격·높이)도 같게
   if (e.xdata) scaleColumnXData(out, kx, ky);
+  return out;
+}
+
+/**
+ * MTEXT 글 안 절대 높이 코드(`\H<값>;`)만 k배로(594차). 그리기 풀이(text/mtext.ts `\H`)와 같은 판단 — `;`까지가 값,
+ * 끝이 x면 상대 높이(그대로), 양수 유한 값만 절대 높이. 이스케이프(`\\`·`\{`·`\}`)와 다른 코드는 두 글자씩 그대로 넘긴다.
+ */
+function scaleInlineHeights(s: string, k: number): string {
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i]!;
+    if (c !== '\\' || i + 1 >= s.length) {
+      out += c;
+      i++;
+      continue;
+    }
+    const code = s[i + 1]!;
+    const j = code === 'H' ? s.indexOf(';', i + 2) : -1;
+    if (j < 0) {
+      out += c + code;
+      i += 2;
+      continue;
+    }
+    const arg = s.slice(i + 2, j);
+    const v = parseFloat(arg);
+    out += /x$/i.test(arg.trim()) || !(Number.isFinite(v) && v > 0) ? s.slice(i, j + 1) : `\\H${Number((v * k).toPrecision(12))};`;
+    i = j + 1;
+  }
   return out;
 }
 
