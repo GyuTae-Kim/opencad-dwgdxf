@@ -385,12 +385,14 @@ class DesignCenter {
     const pendingThumbs: [HTMLCanvasElement, string][] = [];
     const els = this.items.map((name, i) => {
       let el: HTMLElement;
+      // 고른 항목은 모양(class sel)과 화면 읽기 상태(aria-selected — 여러 개 고르는 listbox라 안 고른 것도 false)를 함께(571차, WCAG 4.1.2)
+      const picked = this.sel.has(name);
       if (kind === 'block') {
         const cv = h('canvas', {}) as HTMLCanvasElement;
-        el = h('div', { class: `dc-item${this.sel.has(name) ? ' sel' : ''}`, role: 'option', title: ft(name) }, cv, h('span', { translate: 'no' }, name));
+        el = h('div', { class: `dc-item${picked ? ' sel' : ''}`, role: 'option', 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, cv, h('span', { translate: 'no' }, name));
         pendingThumbs.push([cv, name]);
       } else {
-        el = h('div', { class: `dc-row${this.sel.has(name) ? ' sel' : ''}`, role: 'option', title: ft(name) }, ...this.rowParts(s.doc, kind, name));
+        el = h('div', { class: `dc-row${picked ? ' sel' : ''}`, role: 'option', 'aria-selected': picked ? 'true' : 'false', title: ft(name) }, ...this.rowParts(s.doc, kind, name));
       }
       el.addEventListener('mousedown', (ev) => {
         // 오른쪽은 문맥 메뉴 대상 고르기(이미 고른 줄이면 그대로), 가운데·그 밖 단추는 고르지 않는다(409차 — layertools-ui 꼴)
@@ -495,7 +497,11 @@ class DesignCenter {
       this.sel.add(name);
       this.anchor = i;
     }
-    for (const [j, el] of [...this.contentEl.children].entries()) el.classList.toggle('sel', this.sel.has(this.items[j] ?? ''));
+    for (const [j, el] of [...this.contentEl.children].entries()) {
+      const picked = this.sel.has(this.items[j] ?? '');
+      el.classList.toggle('sel', picked);
+      el.setAttribute('aria-selected', picked ? 'true' : 'false');
+    }
     this.update();
   }
 

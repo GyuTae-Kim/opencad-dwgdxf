@@ -3,6 +3,20 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-09(571차): 접근성 — 설계 센터 내용 목록의 고른 항목(aria-selected)과 색 고르기 격자의 고른 색(aria-pressed)을 화면 읽기에 알리게
+
+리드가 정한 첫 후보(570차 「다른 앱 후보」 넓힘 — 클래스로만 나타내는 고른 상태): 설계 센터 내용 목록은 여러 개 고르는 목록(`role=listbox`·`aria-multiselectable=true`)이고 항목은 `role=option`인데, 고른 항목에 `sel` 클래스만 붙고 `aria-selected`가 없어 화면 읽기가 무엇을 골랐는지 몰랐다(WCAG 4.1.2 이름·역할·값). 색 고르기 격자(단추 「색상 n」)도 고른 색을 `on` 클래스로만 보였다.
+
+| 셈(진짜 시작 길 — `tests/app/selstate571.test.ts`) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 설계 센터 도면층 줄 넷 — 처음 그림·그냥 누름·Ctrl 더함·Shift 범위·Ctrl 풂·다시 그림(도면 줄 접기) | `aria-selected` 없음 4/4 ×6(고름 모양 `sel`은 걸음마다 맞음) | 고른 줄 true·안 고른 줄 false — `sel`과 같음 |
+| 색 고르기 격자 255칸 — 처음(색 1)·격자 누름·색인 번호 칸·ByLayer(고른 격자 색 없음)·다시 누름 | `aria-pressed` 없음 255/255 ×5 | 고른 색 단추만 true — `on`과 같음 |
+
+- 고침: 설계 센터는 항목을 그릴 때와 고름이 바뀔 때(그냥·Ctrl·Shift 누름) 모두 `aria-selected`를 `sel`과 같게(ARIA listbox 여러 개 고르기 꼴 — 안 고른 것도 false). 탭 단추(260차 — on + aria-selected + tabindex)는 그대로. 내용 목록에는 화살표 키 옮김·`aria-activedescendant`가 없어 셈만(다음 후보).
+- 색 고르기는 이 저장소 토글 단추 꼴(상태 막대 켜짐 405차·휴대폰 재기 254차 — on과 aria-pressed를 함께)대로 `aria-pressed`를 `on`과 같게. 위 「고른 색」 글(이름-값 짝 — 428차)은 이미 고른 색을 글로 보여 그대로.
+- 셈만(다음 후보): 관리자 표 줄(`app/mgr-ui.ts` — `on`만)·도면층 상태 표(`app/layerstate-ui.ts` — `sel`만, 편집 상자 도면층 표도)는 맨 표 줄이라 grid 꼴(aria-selected)을 먼저 정해야 함, 설계 센터 나무 종류 줄(treeitem — `on`만). 명령행 기록 펼침(`expanded`)은 펼치는 단추가 없고(기록 두 번 누름·F2) 기록 칸은 이미 role=log라 그대로.
+- 새 시험 `tests/app/selstate571.test.ts`(2시험 — 고치기 전 2 실패). 확인: typecheck(`tsc --noEmit`) 통과, 바꾼 src를 글로 읽거나 그 길을 부르는 시험·설계 센터·색 고르기·aria-selected·aria-pressed·시험 폴더를 훑는 정적 시험 끝 묶음, 수정일·빌드·SEO·i18n 검사.
+
 ## 2026-12-09(570차): 접근성 — 글 편집기 「형식 더 보기」 단추가 펼침 상태(aria-expanded)를 알리게, 다시 그린 뒤 같은 자리로 돌려주는 초점 셋이 화면을 옮기지 않게
 
 리드가 정한 첫 후보(465차 「보고 둔 것 (1) 다음 차수」): 글 편집기 도구 모음의 「형식 더 보기(기울기 각도·자간·폭 비율)」 단추는 누르면 칸을 펼치고 접지만 `aria-expanded`가 없어 화면 읽기가 펼침 상태를 몰랐다(WCAG 4.1.2 이름·역할·값 — 옆 휴대폰 「⋯ 도구 더 보기」는 처음 false·누를 때마다 맞춤).
