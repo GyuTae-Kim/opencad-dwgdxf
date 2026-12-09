@@ -498,8 +498,15 @@ function explodeMLeader(e: MLeaderEntity, doc: CadDocument): Entity[] {
       for (const ln of ld.lines) {
         const v = [...ln.vertices];
         if (ld.lastLeaderPoint) v.push(ld.lastLeaderPoint);
-        out.push(...polyEntities(e, v, e.leaderLineType === 2));
-        if (v.length >= 2) out.push(...arrowEntities(e, doc, arrowName, v[0]!, Math.atan2(v[0]!.y - v[1]!.y, v[0]!.x - v[1]!.x), size, v[0]!.z));
+        // 583차: 점 셋 이상인 스플라인 지시선은 곡선을 한 번 지어 SPLINE과 화살촉 방향에 함께 쓴다(582차 `explodeLeader` 꼴). 그리기
+        // (build.ts `mleader` 2233~2248줄)는 맞춤 곡선 표본의 첫 현으로 정한다 — 분해는 지은 곡선의 첫 두 조정점(시작 접선). 전에는
+        // 첫 두 점의 현이라 첫 구간이 굽은 지시선이면 분해 뒤 화살촉이 그림과 다른 쪽을 가리켰다. 길이 문턱은 그리기처럼 없음
+        const fit = e.leaderLineType === 2 && v.length > 2 ? interpolateFitPoints(v) : null;
+        out.push(...polyEntities(e, v, e.leaderLineType === 2, fit));
+        if (v.length >= 2) {
+          const b = fit ? fit.ctrl[1]! : v[1]!;
+          out.push(...arrowEntities(e, doc, arrowName, v[0]!, Math.atan2(v[0]!.y - b.y, v[0]!.x - b.x), size, v[0]!.z));
+        }
       }
       if (e.dogleg && ld.lastLeaderPoint && ld.doglegVector && ld.doglegLength > 0) {
         const p = ld.lastLeaderPoint;
