@@ -509,8 +509,10 @@ async function openSession(app: App, ctx: CommandContext, st: DocState, lv: Leve
   let importer: Importer | undefined;
   if (lv.kind === 'xref') {
     const xname = lv.xrefName!;
+    // 618차: 작업 세트 블록 참조의 블록 정의는 정의 복사기로(블록 안 다중 지시선·여러 줄도 함께 — 전에는 말없이 뺐다)
     importer = createImporter(extendBlocks(defDoc), st.doc, settings.unique ? bindMapper(st.doc, xname) : (_k, n) => n, newHandle, {
       layerFrom: (s) => st.doc.layers.get(tableKey(`${xname}|${s}`)),
+      copyDefinitions: true,
     });
   }
   const space = st.space;
@@ -618,7 +620,8 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
   const xname = sess.level.xrefName!;
   const xdoc = file.doc;
   const alloc = seedAllocator(xdoc);
-  const exporter = createImporter(extendBlocks(st.doc), xdoc, reverseMapper(sess.importer?.origin ?? new Map(), xname), alloc.newHandle);
+  // 618차: 되쓰기도 정의 복사기로 — 이름 없는 블록(*U)은 참조 도면에 새로 만들므로 블록 안 다중 지시선·여러 줄을 빼면 일을 잃었다
+  const exporter = createImporter(extendBlocks(st.doc), xdoc, reverseMapper(sess.importer?.origin ?? new Map(), xname), alloc.newHandle, { copyDefinitions: true });
   const plan = planSave({ target: sess.target, host: st.doc, space: sess.space, working, origin: sess.origin, snapshot: sess.snapshot, newHandle: alloc.newHandle, exporter });
   if (plan.error) {
     ctx.print(plan.error, 'err');

@@ -9,6 +9,7 @@
 import type { AttribEntity, BlockDef, BlockRecord, CadDocument, DimStyle, Entity, Layer, Linetype, TextStyle, XData } from '../../core/model';
 import { normalizeHandle, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
+import { DefinitionCopier } from '../layertools/clone';
 
 export type NameKind = 'layer' | 'linetype' | 'textStyle' | 'dimStyle' | 'block';
 export type NameMapper = (kind: NameKind, name: string) => string;
@@ -107,6 +108,13 @@ export interface ImportOptions {
   layerFrom?: (srcName: string) => Layer | undefined;
   /** 블록 이름을 옮길 수 없을 때(외부 참조 블록 등) */
   blockAllowed?: (srcKey: string) => boolean;
+  /**
+   * 이름 맞추기·정의 만들기(도면층·선종류·문자 스타일·치수 스타일·블록)를 붙여넣기·-XREF 결합·XBIND와 같은 정의 복사기(`DefinitionCopier` —
+   * 이름 규칙 = map, layerFrom 그대로)에 맡긴다. 블록 정의 안 다중 지시선·여러 줄 등(`canCrossDocs` 밖)도 함께 옮긴다 — 맨 위 객체의 규칙
+   * (`entity`의 `canCrossDocs`·연관 끊기)과 `origin`은 그대로. 참조 편집 열기·저장이 켠다(618차 — 전에는 작업 세트 블록 참조의 블록 안
+   * 다중 지시선·여러 줄을 말없이 빼고, 저장이 이름 없는 블록을 그 빠진 채로 참조 도면에 되써 일을 잃었다). blockAllowed는 보지 않는다
+   */
+  copyDefinitions?: boolean;
 }
 
 export interface Importer {
@@ -146,6 +154,9 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
     return out.length ? out : undefined;
   };
 
+  // 정의 복사기(copyDefinitions): 이름 규칙은 map 그대로, 새 도면층 상태는 layerFrom 그대로
+  const cp = opt.copyDefinitions ? new DefinitionCopier(src, dst, newHandle, { rename: map, layerFrom: opt.layerFrom }) : null;
+
   const name = (kind: NameKind, srcName: string): string | null => {
     if (isFixedName(kind, srcName)) {
       // 도면층 0·DEFPOINTS가 받는 도면에 없을 수는 없지만, 없으면 만든다
@@ -154,6 +165,15 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
     }
     const dk = `${kind}:${tableKey(srcName)}`;
     if (decided.has(dk)) return decided.get(dk)!;
+    if (cp) {
+      const r = kind === 'block' ? cp.block(srcName) : kind === 'layer' ? cp.layer(srcName) : kind === 'linetype' ? (cp.linetype(srcName) ?? null) : kind === 'textStyle' ? cp.textStyle(srcName) : cp.dimStyle(srcName);
+      decided.set(dk, r);
+      if (r !== null) {
+        origin.set(`${kind}:${tableKey(r)}`, srcName);
+        if (kind === 'block' && !dst.blocks.has(tableKey(r))) createdBlocks.add(tableKey(r));
+      }
+      return r;
+    }
     let dstName = map(kind, srcName);
     if (kind === 'block' && /^\*/.test(srcName)) {
       // 익명 블록은 늘 새 익명 블록으로(받는 도면의 번호로)
@@ -360,7 +380,18 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
     if (c.linetype && !isFixedName('linetype', c.linetype)) c.linetype = name('linetype', c.linetype) ?? 'ByLayer';
   }
 
-  return { src, dst, ops, origin, createdBlocks, name, entity };
+  return {
+    src,
+    dst,
+    origin,
+    createdBlocks,
+    name,
+    entity,
+    // 정의 복사기의 작업(정의 추가 → 사전 갱신)은 객체를 다 옮긴 뒤 읽을 때 모은다
+    get ops() {
+      return cp ? [...ops, ...cp.finish()] : ops;
+    },
+  };
 }
 
 /**
