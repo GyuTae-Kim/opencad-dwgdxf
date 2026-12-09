@@ -3,6 +3,34 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(612차): 도면 비교에서 가져온 다중 지시선·여러 줄·치수가 이 도면에 없는 스타일을 가리켜 저장하면 Standard로 바뀌던 것 고침
+
+작업자가 고른 거리(611차 다음 후보 — 다른 도면에서 들여온 객체가 대상 도면 표에 없는 이름을 가리키는 자리). 다른 도면에서 들여오는 길을 모두
+보니 붙여넣기(PASTECLIP·PASTEORIG·PASTEBLOCK — `app/pastedeps.ts`)와 디자인센터·블록 팔레트 끌어 놓기(`insertBlockFrom`)는 정의 복사기
+(`edit/layertools/clone.ts` `DefinitionCopier`)로 객체가 쓰는 정의를 모두 들여오는데, 도면 비교의 객체 가져오기(COMPAREIMPORT)만 따로 만든
+`edit/compare/transfer.ts` `planImport`로 도면층·선 종류·문자 스타일(`style` 칸)·치수 스타일·블록만 들여왔다(INSERT·-INSERT는 이 앱에서 파일을
+읽지 않음). 그래서 가져온 다중 지시선은 원본 도면의 다중 지시선 스타일·문자 스타일 핸들을, 여러 줄은 이 도면에 없는 여러 줄 스타일 이름을, 새로
+들여온 치수 스타일은 없는 문자 스타일(DIMTXSTY)을 가리켰고, DXF로 저장했다 다시 열면 다중 지시선·여러 줄 스타일이 말없이 Standard가 됐다.
+Autodesk 도움말(「Accessing Data from the Clipboard」)도 다른 도면에서 붙여 넣은 객체가 쓰는 스타일 정의를 함께 더한다고 적고, 이 앱의
+COMPAREIMPORT도 「붙여넣기처럼」을 뜻으로 두었다. 이제 COMPAREIMPORT가 붙여넣기와 같은 `importDependencies`를 불러(같은 셈을 두 곳에 두지 않음)
+같은 이름이 있으면 이 도면의 것을 쓰고, 정의와 객체를 명령 취소 한 단계로 넣는다.
+
+| 셈(`tests/app/compareimport612.test.ts` — 진짜 -COMPARE → COMPAREIMPORT 모두(ALL), 정의 없는 새 대상 도면) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 다중 지시선(스타일 Arrows612 — 문자 스타일을 핸들로) — 표에 없는 이름 | 3(스타일·문자 스타일·내용 문자 스타일 핸들) | 0 |
+| 여러 줄(스타일 WALL612) — 표에 없는 이름 | 1 | 0 |
+| 치수(스타일 D612 — DIMTXSTY T612·화살촉 `_DOT`) — 표에 없는 이름 | 1(DIMTXSTY) | 0 |
+| DXF 저장 → 다시 읽기의 스타일 이름(다중 지시선·여러 줄) | Standard/Standard·Standard | 원본과 같음 |
+| 되돌리기 한 번 → 다시 실행 | 되돌리기는 깨끗, 다시 실행 뒤 위 없는 이름 그대로 | 0 |
+| 대조 — 치수 DXF 다시 읽기 · 도면층·선 종류(LINE) · 같은 객체 붙여넣기(PASTECLIP) 셋 | 없는 이름 0·스타일 이름 같음 | 같음 |
+
+- 고치기 전 8 실패 · 5 통과(13), 고친 뒤 13 통과(파일 3.51초 — 시험 572ms, 무게표에 넣지 않음). 규격 밖 판단 아님(붙여넣기와 같은 규칙).
+  첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는 나눠 받는 편집 조각).
+- 끝 묶음 99파일(바꾼 src를 글로 읽는 시험·바꾼·부르는 이름 `COMPAREIMPORT`·`importDependencies`·`pasteDependencies`·`planImport`·
+  `registerCompareCommands`·`PASTECLIP`·`-COMPARE`·tests를 훑는 시계·기다림 시험·무게표 시험·확장자로 src를 훑는 시험·609~611차 시험 합집합) —
+  93 통과 · 6 건너뜀, 첫 번에 통과. 문서를 읽는 시험 135파일과 unused456(문서를 고친 뒤) 통과. typecheck 통과.
+- 그대로 둔 것(다음 후보 — ROADMAP): 비교 스냅샷 내보내기(COMPAREEXPORT — `buildSnapshot`)도 같은 `planImport`를 써 같은 갈림이 있을 수 있음(셈 안 함).
+
 ## 2026-12-10(611차): 주석 치수 스타일로 그린 치수·MATCHPROP이 화살촉 블록을 같은 편집에 두 번 만들어 도면 속성 「객체 수」가 어긋나던 것 고침
 
 작업자가 고른 거리(610차 다음 후보 — 주석 스타일 치수 만들기의 확정 고리). 주석 치수 스타일로 치수를 그리면(DIMLINEAR 등) 확정 고리
