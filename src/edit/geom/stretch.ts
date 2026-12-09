@@ -6,7 +6,7 @@
  * - 치수: 안의 정의점(측정값을 다시 잰다). 블록 그림은 같은 다각형으로 늘려 근사한다
  *   (정확한 모양은 치수 생성기로 다시 만든다)
  * - 해치: 경계 정점(폴리선 경계·선 모서리)과 씨앗점. 원호 모서리는 원호 객체와 같이 안의 끝점·현의 높이 그대로(596차 — 한 바퀴 원은 중심),
- *   타원 모서리는 중심
+ *   타원 모서리는 중심. 스플라인 모서리는 스플라인 객체와 같이 맞춤점이 들면 조정점을 다시 구하고, 아니면 안의 조정점(597차)
  */
 import type { BlockDef, CadDocument, DimensionEntity, Entity, HatchEntity, MLineEntity, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -556,6 +556,34 @@ function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2): ArcEdge {
   return { ...ed, center: { x: arc.cx, y: arc.cy }, radius: arc.r, startAngle: normAngle(lo), endAngle: normAngle(lo + Math.abs(arc.sweep)) };
 }
 
+type SplineEdge = Extract<ReturnType<typeof hatchEdges>[number], { type: 'spline' }>;
+
+/**
+ * 해치 스플라인 모서리 늘이기 — 스플라인 객체(stretchSpline)와 같은 규칙(597차): 맞춤점이 하나라도 영역 안이면 맞춤점을 옮기고,
+ * 조정점이 둘 이상이면 조정점·매듭·차수를 맞춤점에서 다시 구한다(그리기는 조정점이 둘 이상이면 조정점으로 그린다). 맞춤점이 안 들면
+ * 안의 조정점을 옮기고 맞춤 자료를 버린다. 전에는 조정점·맞춤점을 저마다 옮겨, 맞춤점 스플라인 경계 객체는 옮긴 맞춤점을 지나게
+ * 다시 지어지고 해치 채움은 옛 조정점 곡선에 남았다. 닫힘(70 비트 1)은 조각의 주기 표시로, 매듭 매개변수는 기본(현 길이 — 조각에 그 비트가 없다)
+ */
+function stretchSplineEdge(ed: SplineEdge, mvp: (q: Vec2) => Vec2): SplineEdge {
+  const moved = (a: readonly Vec2[], b: readonly Vec2[]) => a.some((q, i) => q.x !== b[i]!.x || q.y !== b[i]!.y);
+  const fit = ed.fitPoints ?? [];
+  const fit1 = fit.map(mvp);
+  if (fit.length >= 2 && moved(fit, fit1)) {
+    if (ed.controlPoints.length < 2) return { ...ed, fitPoints: fit1 };
+    const s = fitPointsCurve({
+      fitVerts: pack3(fit1.map((q) => ({ x: q.x, y: q.y, z: 0 }))),
+      flags: ed.periodic ? 1 : 0,
+      startTangent: ed.startTangent && { x: ed.startTangent.x, y: ed.startTangent.y, z: 0 },
+      endTangent: ed.endTangent && { x: ed.endTangent.x, y: ed.endTangent.y, z: 0 },
+    });
+    return { ...ed, degree: s.degree, knots: s.knots, controlPoints: s.ctrl.map((q) => ({ x: q.x, y: q.y })), rational: false, weights: undefined, fitPoints: fit1 };
+  }
+  const ctrl1 = ed.controlPoints.map(mvp);
+  if (!moved(ed.controlPoints, ctrl1)) return { ...ed, controlPoints: ctrl1, fitPoints: ed.fitPoints && fit1 };
+  // 조정점을 옮기면 맞춤 자료는 더 이상 맞지 않는다(stretchSpline과 같음)
+  return { ...ed, controlPoints: ctrl1, fitPoints: undefined, startTangent: undefined, endTangent: undefined };
+}
+
 function hatchPoints(e: HatchEntity): Vec2[] {
   const pr = planProj(e.extrusion, e.elevation);
   const out: Vec2[] = [];
@@ -569,7 +597,8 @@ function hatchPoints(e: HatchEntity): Vec2[] {
         if (ends) out.push(affApply(pr, ends[0]), affApply(pr, ends[1]));
         else out.push(affApply(pr, ed.center));
       } else if (ed.type === 'ellipse') out.push(affApply(pr, ed.center));
-      else for (const q of ed.fitPoints?.length ? ed.fitPoints : ed.controlPoints) out.push(affApply(pr, q));
+      // 스플라인 객체처럼 조정점 + 맞춤점(597차 — 전에는 맞춤점이 있으면 맞춤점만이라 조정점만 든 창에서 해치가 그대로였다)
+      else for (const q of [...ed.controlPoints, ...(ed.fitPoints ?? [])]) out.push(affApply(pr, q));
     }
   }
   return out;
@@ -591,7 +620,7 @@ function stretchHatch(e: HatchEntity, inside: (p: Vec2) => boolean, d: Vec2): Ha
           if (ed.type === 'line') return { ...ed, start: mvp(ed.start), end: mvp(ed.end) };
           if (ed.type === 'arc') return stretchArcEdge(ed, mvp);
           if (ed.type === 'ellipse') return { ...ed, center: mvp(ed.center) };
-          return { ...ed, controlPoints: ed.controlPoints.map(mvp), fitPoints: ed.fitPoints?.map(mvp) };
+          return stretchSplineEdge(ed, mvp);
         }),
       );
     p.sources = undefined;
