@@ -541,9 +541,9 @@ function arcEdgeEnds(ed: ArcEdge): [Vec2, Vec2] | null {
  * 해치 원호 모서리 늘이기 — 원호 객체(ARC 갈래)와 같은 규칙: 영역 안의 끝점을 옮기고 현의 높이(sagitta)를 지킨다(596차 —
  * 전에는 중심이 안일 때만 통째로 옮겨, 끝점만 든 창에서 경계 원호 객체는 바뀌고 해치 채움은 경계에서 떨어졌다).
  * 한 바퀴 원은 원 객체처럼 중심. mvp는 해치 OCS 점을 평면도에서 판정해 옮긴다(해치 평면 안에서 셈 — ±Z면 원호 객체와 같은 값).
- * keepBulge면 폴리선 볼록 조각처럼 볼록도 그대로(600차 — 출처 폴리선 볼록 조각에서 온 모서리)
+ * keepBulge면 폴리선 볼록 조각처럼 볼록도 그대로(600차 — 출처 폴리선 볼록 조각에서 온 모서리; 603차 — 해치 꼭짓점 그립의 앞 원호 끝, grips.ts hatchGrip)
  */
-function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2, keepBulge = false): ArcEdge {
+export function stretchArcEdge(ed: ArcEdge, mvp: (q: Vec2) => Vec2, keepBulge = false): ArcEdge {
   const ends = arcEdgeEnds(ed);
   if (!ends) return { ...ed, center: mvp(ed.center) };
   const [s0, s1] = ends;
