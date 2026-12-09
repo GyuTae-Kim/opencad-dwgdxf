@@ -1009,9 +1009,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   「플롯 = 예」). 이제 치수 명령의 도면층 만들기를 `app/dimcmds.ts` `defpointsLayerOps`로 함께 쓰고, 분해 결과의 선택 칸 `EditResult.defpointsLayer`를
   편집 적용(`app/modify.ts` `planResults`)이 받아 더하기보다 먼저 도면층 작업을 넣는다. 고치기 전 3/7 실패(되돌리기 가드·Defpoints 있는 도면·블록 있는
   치수·치수 명령 길은 같음), 시험 `tests/app/defpoints609.test.ts`.
-- [ ] 다음 후보(609차, 셈 안 함 — 고치지 않음): 주석 축척 편집이 치수를 다시 지을 때(`edit/annoscale/edit.ts` `regenerateDimension`)도 생성기 결과의
+- [x] 다음 후보(609차, 셈 안 함 — 고치지 않음): 주석 축척 편집이 치수를 다시 지을 때(`edit/annoscale/edit.ts` `regenerateDimension`)도 생성기 결과의
   화살촉 블록만 작업으로 만들고 정의점 도면층(`defpointsLayer`)은 만들지 않음 — 블록 없는 주석 치수가 Defpoints 없는 도면에 있을 때 같은 꼴일 수 있음
   (코드 셈, 시험 안 함; 편집 층 `env.alloc` 길이라 앱 도우미를 그대로 못 씀).
+  610차가 고침(작업자가 고름 — 아래 [x] 줄).
+- [x] 주석 축척 편집이 다시 지은 치수 그림의 정의점 도면층(610차 — 작업자가 고름, 609차 다음 후보): `-OBJECTSCALE`·`AIOBJECTSCALEADD`로 축척을 더하면
+  새 `*D` 그림의 정의점 POINT가 Defpoints 없는 도면에서 도면층 표에 없는 이름을 가리켰다(DXF 다시 읽기도 그대로, DWG는 쓰기가 만든 도면층이 「플롯 = 예」).
+  이제 도면층 꼴을 `edit/dim/generate.ts` `defpointsLayerDef` 한 곳에 두고 치수 명령·분해(`app/dimcmds.ts` `defpointsLayerOps`)와 `regenerateDimension`이
+  함께 쓴다(같은 편집 작업에 있으면 건너뜀). 생성기 결과를 쓰는 다른 길(주석 표현·치수 만들기 도우미·미리보기)은 도면에 넣지 않아 셈 밖.
+  고치기 전 4/7 실패(되돌리기 가드·Defpoints 있는 도면·도면에 없는 `_DOT` 화살촉 블록은 같음), 시험 `tests/app/annodefpoints610.test.ts`.
+- [ ] 다음 후보(610차, 셈 안 함 — 고치지 않음): 주석 스타일 치수를 만들 때의 확정 고리(`app/annoscale-core.ts` `makeAnnotative(…, { creating: true })`)는
+  명령이 만든 작업(`dimensionBlockOps`)과 다른 배열이라 같은 편집에 화살촉 블록·정의점 도면층 작업이 둘 생길 수 있음 — 도면층은 세션이 같은 열쇠를
+  다시 써(`edit/session.ts` `layer` 작업) 표·저장 결과는 같을 것, 화살촉 블록은 먼저 만든 정의의 핸들이 남는지 셈 거리(코드 셈, 시험 안 함).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

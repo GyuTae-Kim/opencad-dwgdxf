@@ -3,6 +3,37 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(610차): 주석 축척 편집으로 다시 지은 치수 그림의 정의점이 도면층 표에 없는 Defpoints를 가리키던 것 고침(치수 명령처럼 도면층을 만듦)
+
+작업자가 고른 거리(609차 다음 후보 — 주석 축척 편집의 치수 다시 짓기). 주석 축척 편집(축척 추가 `-OBJECTSCALE`·`AIOBJECTSCALEADD`, 주석 켜기·끄기,
+레코드 다시 만들기)은 치수 그림을 생성기로 새 `*D` 블록에 다시 짓는데(`edit/annoscale/edit.ts` `regenerateDimension`), 생성 결과의 화살촉 블록만
+작업으로 만들고 정의점 POINT가 놓이는 정의점 도면층(Defpoints)은 만들지 않았다. 생성기 결과를 쓰는 다른 길을 코드로 먼저 갈랐다 — 주석 표현
+(`edit/annoscale/represent.ts` — 그리기용 가상 블록)·치수 만들기 도우미(`edit/dim/create.ts`·`edit/annot/create.ts` — 측정값·문자 자리만)·미리보기와
+읽기만 하는 앱 길(`dimcmds`·`annot2-common`·`dimstyle`·`dimsmart`·`gripmenu`·`textedit`·`annot2`)은 도면에 넣지 않아 셈 밖. 고치기 전 코드로 등록한 주석 축척
+명령을 돌려 편집 뒤 도면층·블록 표와 저장(DXF·DWG) 뒤 다시 읽은 도면을 셌다. 이제 정의점 도면층 꼴(색 7·Continuous·기본 굵기·플롯 안 함)을
+`edit/dim/generate.ts` `defpointsLayerDef` 한 곳에 두고, 치수 명령·분해(`app/dimcmds.ts` `defpointsLayerOps`)와 주석 축척 편집이 함께 쓴다 —
+`regenerateDimension`은 도면·같은 편집 작업에 그 도면층이 없으면 화살촉 블록과 함께 도면층 작업을 넣는다(되돌리면 함께 사라짐).
+
+| 셈(`tests/app/annodefpoints610.test.ts` — 등록한 주석 축척 명령, Defpoints 없는 도면의 주석 선형 치수 1:10) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| `-OBJECTSCALE` 축척 1:20 추가 — 도면층 표에 없는 이름을 가리키는 객체 | `DEFPOINTS`(새 그림의 정의점 POINT) | 0 · Defpoints가 치수 명령 꼴(색 7·Continuous·플롯 안 함) |
+| 추가 뒤 DXF 저장 → 다시 읽기 | 다시 읽은 도면도 `DEFPOINTS`가 표에 없음 | 0 · 같은 꼴 |
+| 추가 뒤 DWG 저장 → 다시 읽기 | 쓰기가 만든 도면층이 「플롯 = 예」 | 플롯 안 함(같은 꼴) |
+| `AIOBJECTSCALEADD`(지금 축척 1:20 추가 — 같은 길) | `DEFPOINTS` | 0 · 같은 꼴 |
+| 가드 — 축척 추가를 되돌리기 | 축척 하나로 돌아옴·도면층 없음 | 같음(만든 도면층도 사라짐) |
+| 대조 — Defpoints가 이미 있는 도면(이름 「DEFPOINTS」·색 3) | 도면층 표 그대로·POINT는 그 이름 | 같음 |
+| 대조 — 도면에 없는 기본 화살촉(`_DOT`) | 블록 작업으로 만들어 없는 블록을 가리키는 객체 0 | 같음 |
+
+- 고치기 전 4 실패 · 3 통과(7), 고친 뒤 7 통과(시험 차림이 쓰는 다시 짓기도 이제 도면층을 만들어, 차림 끝에서 Defpoints를 지우는 줄 하나를 더함 —
+  고치기 전 코드에선 없는 것을 지움). 규격 밖 판단 아님(치수 명령·609차 분해에 맞춤). 첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는
+  나눠 받는 편집 조각).
+- 끝 묶음 143파일(바꾼 src를 읽는 시험·바꾼 이름 `defpointsLayerOps`·`dimensionBlockOps`·`regenerateDimension`·`makeAnnotative`·`addScales`·
+  `resetScales`·`registerAnnoScaleCommands`·`registerDimCommands` 등·`readdirSync`로 src를 훑는 시험·Defpoints 시험·unused456·weights459 합집합)
+  — 142파일 141 통과 · 1 건너뜀, 따로 돌린 weights459 통과 — 첫 번에 통과. 문서를 읽는 시험 121파일(문서를 고친 뒤) 통과. typecheck 통과.
+- 그대로 둔 것(다음 후보 — ROADMAP): 주석 스타일 치수를 만들 때의 확정 고리(`app/annoscale-core.ts` `makeAnnotative(…, { creating: true })`)는
+  명령이 만든 작업과 다른 배열이라 같은 편집에 화살촉 블록·정의점 도면층 작업이 둘 생길 수 있음(도면층은 세션이 같은 열쇠를 다시 써 표·저장 결과는
+  같음 — 코드 셈, 시험 안 함).
+
 ## 2026-12-10(609차): 치수 블록이 없는 치수를 분해하면 정의점이 도면층 표에 없는 Defpoints를 가리키던 것 고침(치수 명령처럼 도면층을 만듦)
 
 작업자가 고른 거리(608차 다음 후보 ① — 분해한 치수의 정의점 도면층). 608차부터 블록 없는 치수(다른 프로그램이 만든 DXF 등)는 그리기와 같은
