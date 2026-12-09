@@ -2285,7 +2285,7 @@ export function registerModifyCommands(app: App): void {
               results = transformAll(st, sel, m, copy);
               xform = m;
               step = mode === 'move' ? { d: { x: p.x - base.x, y: p.y - base.y } } : mode === 'rotate' ? { a: ang(base, p) - (ref ?? 0) } : null;
-            }
+            } else if (mode === 'scale') ctx.print('0보다 큰 값을 입력하십시오.', 'err'); // 기준점 위 점(배율 0) — SCALE처럼 알림(607차)
           }
         } else if ('text' in r) {
           // 회전 모드의 글은 각도(단위 글자 꼴은 그 단위 — 225차), 신축·축척은 수 그대로
@@ -2301,7 +2301,11 @@ export function registerModifyCommands(app: App): void {
             const a = ref === null ? signedAngle(t, st.units) : currentUcs(st).angle + fromDrawingAngle(t, st.units) - ref;
             xform = rotateAbout(base, a);
             step = { a };
-          } else if (mode === 'scale' && v > 0) xform = scaleAbout(base, v / (ref ?? 1));
+          } else if (mode === 'scale') {
+            // SCALE(askPositive)처럼 0·음수는 알리고 다시 묻는다(607차 — 전에는 말없이 다시 물었다; 그림은 같음)
+            if (v > 0) xform = scaleAbout(base, v / (ref ?? 1));
+            else ctx.print('0보다 큰 값을 입력하십시오.', 'err');
+          }
           if (xform) results = transformAll(st, sel, xform, copy);
         }
         if (!results.length) continue;
