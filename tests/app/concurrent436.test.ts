@@ -294,10 +294,15 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
       const got = count(lit);
       if (JSON.stringify(got) !== JSON.stringify(w)) fails.push(`${lit} 자리 ${JSON.stringify(got)}(표 ${JSON.stringify(w)}) — 새 판정 자리는 막는 입력 길을 판정하고 표를 고친다`);
     }
+    // 입력 길과 무관한 판정 하나: 위챗(MicroMessenger) 안 브라우저면 시작 화면 알림 띠 모듈을 나눠 받는다(ui/shell.ts showWeChatNotice — 유입 늘리기 ⑤,
+    // 위챗 안은 내려받기를 막아 「브라우저에서 열기」를 알린다. 입력·누르기 길은 그대로)
+    const NOT_INPUT: Record<string, Record<string, number>> = { userAgent: { 'src/app/ui/shell.ts': 1 } };
     for (const lit of ['any-pointer', 'any-hover', 'hover: none', 'pointer: fine', 'ontouchstart', 'maxTouchPoints', 'userAgent', "'touchstart'"]) {
       const got = count(lit);
-      if (Object.keys(got).length) fails.push(`${lit} 판정 ${JSON.stringify(got)}(없어야 — 판정 하나로 입력 길을 끄지 않게)`);
+      if (JSON.stringify(got) !== JSON.stringify(NOT_INPUT[lit] ?? {})) fails.push(`${lit} 판정 ${JSON.stringify(got)}(없어야 — 판정 하나로 입력 길을 끄지 않게)`);
     }
+    const shell = SRC.get('src/app/ui/shell.ts') ?? '';
+    if (!shell.includes('if (!/MicroMessenger/i.test(navigator.userAgent) || isFramed()) return;')) fails.push('ui/shell.ts의 userAgent 자리가 위챗 띠 판정이 아님');
     // styles.css의 손가락 판정 덩이 안 규칙: 숨김·누르기 끄기·초점 테 끄기는 안내 글(.fine-only)만, 판정으로 보이는 것은 눈 단추와 안내 글
     const css = (SRC.get('src/styles.css') ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
     const rules: { media: string[]; sel: string; body: string }[] = [];
