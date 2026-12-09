@@ -29,7 +29,7 @@ import type {
   Vec3,
 } from '../../core/model';
 import { pushAll } from '../../core/arrays';
-import { recordBlockMap, tableKey } from '../../core/model';
+import { normalizeHandle, recordBlockMap, tableKey } from '../../core/model';
 import { minsertGrid } from '../../core/limits';
 import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
@@ -411,7 +411,10 @@ function faceEntities(src: Entity, pts: Vec3[], vis: boolean[]): FaceEntity[] {
 
 function arrowEntities(src: Entity, doc: CadDocument, name: string, tip: Vec2, dir: number, size: number, z: number): Entity[] {
   if (!(size > 0)) return [];
-  const blk = name ? doc.blocks.get(tableKey(name)) : undefined;
+  // 이름 또는 블록 레코드 핸들(재지정 341~344는 핸들) — 그리기 `arrowAt`(render/build.ts)과 같은 차례로 푼다(580차): 이름의 블록
+  // 먼저, 아니고 16진이면 그리기·소거와 같은 지도(`recordBlockMap`)에서. 이름으로만 찾아 핸들로 가리킨 화살촉 블록을 기본 화살촉으로 바꾸던 것
+  const blk = name ? (doc.blocks.get(tableKey(name)) ?? (/^[0-9A-F]+$/i.test(name) ? recordBlockMap(doc).get(normalizeHandle(name)) : undefined)) : undefined;
+  if (blk) name = blk.name;
   if (blk && blk.entities.length) {
     const ins: InsertEntity = {
       type: 'INSERT',
@@ -459,11 +462,14 @@ function explodeLeader(e: LeaderEntity, doc: CadDocument): Entity[] {
   const lv = leaderVertices(e);
   const out = polyEntities(e, lv, e.pathType === 1);
   if (e.arrowHead && lv.length >= 2) {
-    const v = dimVars(doc, e);
-    const asz = (Number(v.DIMASZ) || 2.5) * (Number(v.DIMSCALE) || 1);
+    // 그리기(render/build.ts `leader`)와 같은 판단(580차): 지시선 하위 스타일(이름$7)을 쓰고, DIMASZ가 수면 0도 그대로(화살촉 없음),
+    // DIMLDRBLK가 비면 DIMBLK가 아니라 닫고 채운 화살촉. 전에는 DIMBLK(건축 눈금·점·사용자 블록)로 넘어가 분해하면 화살촉이 바뀌었다
+    const v = dimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'LEADER' });
+    const fin = (x: unknown, d: number): number => (typeof x === 'number' && Number.isFinite(x) ? x : d);
+    const asz = fin(v.DIMASZ, 2.5) * (fin(v.DIMSCALE, 1) || 1);
     const a = lv[0]!;
     const b = lv[1]!;
-    out.push(...arrowEntities(e, doc, String(v.DIMLDRBLK || v.DIMBLK || ''), a, Math.atan2(a.y - b.y, a.x - b.x), asz, a.z));
+    out.push(...arrowEntities(e, doc, String(v.DIMLDRBLK || ''), a, Math.atan2(a.y - b.y, a.x - b.x), asz, a.z));
   }
   return out;
 }
