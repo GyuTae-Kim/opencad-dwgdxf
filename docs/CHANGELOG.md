@@ -3,6 +3,33 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(615차): 파일을 블록으로 들여오기·템플릿 배치·붙여 넣은 블록 안 여러 줄이 원본 여러 줄 스타일 대신 Standard로 바뀌던 것 고침
+
+작업자가 고른 거리(613차 다음 후보 — 다른 도면·파일에서 객체를 들여오는 길이 정의 복사기 일부만 쓰는 자리). 정의 복사기(`edit/layertools/clone.ts`
+`DefinitionCopier`)의 여러 줄(MLINE) 갈래는 이 도면에 같은 이름의 여러 줄 스타일이 없으면 이 도면의 STANDARD로 바꿨고, 붙여넣기(`app/pastedeps.ts`
+`copyDependencies`)만 맨 위 여러 줄을 따로(`MLineStyleCopier`) 원본 스타일로 들여왔다. 그래서 파일을 블록으로 들여오기(IMPORT — `app/filecmds-export.ts`)·
+배치 템플릿(LAYOUT T — `app/layoutcmds-file.ts` `importLayoutOps`)·붙여 넣은 블록 참조의 블록 안 여러 줄은 요소 수·간격이 다른 Standard로 그려졌다
+(표에 없는 이름은 아니고 그림이 바뀜). 이제 `MLineStyleCopier` 셈을 정의 복사기 안 `mlineStyle` 도우미로 옮겨 MLINE 갈래가 먼저 쓰고(같은 이름이 있으면
+이 도면 것, 없으면 ACAD_MLINESTYLE 사전에 복사 — 요소 선 종류도 함께), 원본에 그 스타일이 없을 때만 옛 꼴로 물러난다. 붙여넣기의 따로 고리는 지웠다
+(같은 셈 한 곳 — 디자인센터 블록 삽입·정의 더하기도 같은 `block` 길을 탄다). 규격 밖 판단 아님(붙여넣기와 같은 규칙).
+
+| 셈(`tests/app/mlinestyleimport615.test.ts` — 원본 t.dwg의 여러 줄 스타일 WALL615: 요소 셋, 진짜 MLINE으로 지은 여러 줄) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| IMPORT(파일 → 블록)로 들여온 블록 안 여러 줄의 스타일 「이름/요소 수」 | Standard/2 | WALL615/3 |
+| COPYCLIP → PASTECLIP한 블록 참조의 블록 안 | Standard/2 | WALL615/3 |
+| LAYOUT 템플릿(T)으로 들여온 배치 안 | Standard/2 | WALL615/3 |
+| IMPORT한 도면 DXF 저장 → 다시 읽기 | Standard/2 | WALL615/3 |
+| 대조 — 맨 위 여러 줄 붙여넣기 · 대상에 같은 이름 스타일(요소 둘)이면 대상 것 · IMPORT 명령 취소 한 번 | 같음 | 같음 |
+
+- 고치기 전 4 실패 · 3 통과(7), 고친 뒤 7 통과(파일 3.7초 — 시험 95ms, 무게표에 넣지 않음). 표에 없는 이름은 고치기 전에도 0(STANDARD로 물러나서).
+  첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는 나눠 받는 편집 조각).
+- 옛 기대 시험: 정의 복사기·붙여넣기·IMPORT·디자인센터·배치 템플릿을 부르며 여러 줄을 다루는 시험(manage/paste·compareimport612·compareexport613 등)에
+  STANDARD 물러남을 기대하는 단언 없음 — 모두 끝 묶음에서 그대로 통과.
+- 끝 묶음 145파일(바꾼 src를 글로 읽는 시험·바꾼·지운·부르는 이름 `DefinitionCopier`·`copyDependencies`·`pasteDependencies`·`importDependencies`·
+  `MLineStyleCopier`·`importLayoutOps`·`layoutTemplate`·`buildSnapshot`·붙여넣기·비교·IMPORT·ADCENTER·도면층 도구 명령·새 줄의 낱말·tests를 훑는 정적 시험·
+  무게표 시험 합집합) — 첫 번에 140 통과·5 건너뜀(시험 1184 통과·22 건너뜀). typecheck 통과.
+- 그대로 둔 것(다음 후보 — ROADMAP): 디자인센터(ADCENTER) 블록 삽입은 같은 길이라 함께 고쳐졌지만 진짜 명령 셈은 안 함(가드 거리).
+
 ## 2026-12-10(614차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 12 — 한도 12 막힘 풀기, 604차 꼴)
 
 ### 무게표 다시 맞춤
