@@ -15,7 +15,7 @@
  */
 import type { AttribEntity, BlockDef, BlockRecord, CadDocument, DictionaryObject, DimensionEntity, Entity, GenericObject, HatchEntity, InsertEntity, MLeaderEntity, MTextEntity, RawTag, TextEntity, Vec2 } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { generateDimensionGeometry } from '../dim/generate';
+import { defpointsLayerDef, generateDimensionGeometry } from '../dim/generate';
 import { measureText } from '../dim/textbox';
 import type { EditOp } from '../session';
 import {
@@ -286,6 +286,12 @@ export function regenerateDimension(env: EditEnv, d: DimensionEntity, dimscale: 
     }
     ops.push({ kind: 'blockRecord', key, before: null, after: rec });
     ops.push({ kind: 'blockDef', key, before: null, after: { name: ab.name, handle: env.alloc(), recordHandle: rec.handle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ab.entities, endHandle: env.alloc() } });
+  }
+  // 정의점 도면층(610차): 도면·같은 편집 작업에 없으면 치수 명령과 같은 꼴로 만든다
+  // (전에는 화살촉 블록만 만들어 새 그림의 정의점 POINT가 도면층 표에 없는 Defpoints를 가리켰다)
+  const dl = tableKey(g.defpointsLayer);
+  if (g.defpointsLayer && !doc.layers.has(dl) && !ops.some((o) => o.kind === 'layer' && o.key === dl && o.after)) {
+    ops.push({ kind: 'layer', key: dl, before: null, after: defpointsLayerDef(doc, g.defpointsLayer, env.alloc()) });
   }
   let n = 0;
   const taken = (env.taken ??= new Set());
