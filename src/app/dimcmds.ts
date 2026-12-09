@@ -102,6 +102,19 @@ function ownBlock(doc: CadDocument, dim: DimensionEntity, ix: DimBlockIndex): bo
 }
 
 /**
+ * 정의점 도면층(생성기의 `defpointsLayer` — 정의점 POINT가 놓임)이 도면에 없으면 만드는 작업(색 7·Continuous·플롯 안 함).
+ * 같은 편집 안에서는 extraNames(`layer:<키>`)로 한 번만 만든다 — 치수 명령과 분해(609차 — 블록 없는 치수를 분해한 정의점)가 같이 쓴다
+ */
+export function defpointsLayerOps(st: DocState, name: string, extraNames: Set<string>): EditOp[] {
+  const dl = tableKey(name);
+  if (!name || st.doc.layers.has(dl) || extraNames.has(`layer:${dl}`)) return [];
+  extraNames.add(`layer:${dl}`);
+  const l0 = st.doc.layers.get('0');
+  const layer: Layer = { name, handle: st.session.newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: false, transparency: 255, plotStyle: l0?.plotStyle };
+  return [{ kind: 'layer', key: dl, before: null, after: layer }];
+}
+
+/**
  * 치수 객체의 그림을 (다시) 만들어 블록 작업과 함께 돌려준다.
  * reuse가 참이면 이 치수만 쓰는 블록을 그대로 바꾸고, 아니면 새 *D 블록을 만든다(fresh를 주면 그 이름 — 같은 편집이 넣으려던 블록 자리를 물려받는다).
  * 치수 객체의 block·textMid·measurement는 여기서 채운다(객체 자체를 넣는 작업은 부르는 쪽이 만든다).
@@ -125,13 +138,7 @@ export function dimensionBlockOps(st: DocState, dim: DimensionEntity, reuse: boo
     }
     ops.push({ kind: 'blockRecord', key, before: null, after: rec }, { kind: 'blockDef', key, before: null, after: { name: ab.name, handle: s.newHandle(), recordHandle: rec.handle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ab.entities, endHandle: s.newHandle() } });
   }
-  const dl = tableKey(g.defpointsLayer);
-  if (g.defpointsLayer && !doc.layers.has(dl) && !extraNames.has(`layer:${dl}`)) {
-    extraNames.add(`layer:${dl}`);
-    const l0 = doc.layers.get('0');
-    const layer: Layer = { name: g.defpointsLayer, handle: s.newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: false, transparency: 255, plotStyle: l0?.plotStyle };
-    ops.push({ kind: 'layer', key: dl, before: null, after: layer });
-  }
+  ops.push(...defpointsLayerOps(st, g.defpointsLayer, extraNames));
   // 치수 블록
   let ix = dimBlockIndexes.get(extraNames);
   if (!ix) dimBlockIndexes.set(extraNames, (ix = { users: null, nextD: 0 }));
