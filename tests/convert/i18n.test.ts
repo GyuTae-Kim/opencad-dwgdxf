@@ -120,6 +120,9 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must }) => {
       const doc = new JSDOM(localizeHtml(built, l, site, PAGE)).window.document;
       // 언어 고르기 줄(main 첫머리)은 도구 쪽 언어 주소로
       expect([...doc.querySelectorAll('main > [data-static-languages] a')].map((a) => a.getAttribute('href')), l).toEqual(['ko', 'en', 'ja', 'zh-CN', 'de'].map((c) => (c === 'ko' ? PAGE.url : `${PAGE.url}${c}/`)));
+      // 쪽 HTML의 상대 링크 「../」(머리줄 앱 이름·「도면 편집기 열기」 — 앱 뿌리)는 앱의 그 언어 주소로 — 사이트 뿌리(포트폴리오)로 나가지 않는다(site-kit #33)
+      const appLinks = [...doc.querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h === `https://gyutae-kim.github.io/opencad-dwgdxf/${l}/`);
+      expect(appLinks.length, l).toBe((HTML.match(/href="\.\.\/"/g) ?? []).length);
       // 다른 도구 쪽으로 가는 끝 줄 링크(절대 주소)도 그 언어 쪽으로
       const other = PAGES.find((p) => p.path !== path)!.path;
       expect(doc.querySelector(`footer a[href*="/${other}"]`)?.getAttribute('href'), l).toBe(`https://gyutae-kim.github.io/opencad-dwgdxf/${other}${l}/`);
