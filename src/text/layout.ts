@@ -73,7 +73,18 @@ export interface TextLayout {
    * MTEXT 줄마다 글·자리(`layoutMText`의 `textLines`를 줄 때만 — 588차, 분해가 그림과 같은 줄을 받는다): 줄 첫 글자 자리 x(정렬·들여쓰기·단 반영)·
    * 기준선 base·줄 폭·문단 정렬(1 왼쪽, 2 가운데, 3 오른쪽, 4 양쪽)
    */
-  textLines?: { text: string; x: number; base: number; width: number; align: number }[];
+  textLines?: {
+    text: string;
+    x: number;
+    base: number;
+    width: number;
+    align: number;
+    /**
+     * 589차: 줄 안 서식 조각마다(높이·폭 비율·기울기·자간·색·세로 정렬·글꼴이 바뀌는 자리에서 나눔) 글·첫 자리 x·기준선(\A 세로 정렬 반영)·
+     * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다
+     */
+    runs: { text: string; x: number; base: number; width: number; style: RunStyle }[];
+  }[];
 }
 
 /** 글자를 찾을 글꼴 순서 */
@@ -533,12 +544,12 @@ export class TextEngine {
       x += offX + colOffsets[k]!.dx;
       const base = baselines[k]! + offY + colOffsets[k]!.dy;
       // 588차: 분해(explode.ts mtextToTexts)가 그림과 같은 줄을 받게 — 글은 항목 글자(빈칸·줄 바꿈 없는 빈칸 → ' ', 탭 → '\t',
-      // 쌓기 → 위/아래 — 서식을 지운 글(plainText)의 쌓기 꼴과 같다)
-      if (p.textLines) {
-        const txt = (its: readonly Item[]): string =>
-          its.map((it) => (it.kind === 'space' ? ' ' : it.kind === 'tab' ? '\t' : it.stack ? `${txt(it.stack.top)}/${txt(it.stack.bottom)}` : it.code !== undefined ? String.fromCodePoint(it.code) : '')).join('');
-        (out.textLines ??= []).push({ text: txt(l.items), x, base, width: l.width, align });
-      }
+      // 쌓기 → 위/아래 — 서식을 지운 글(plainText)의 쌓기 꼴과 같다). 589차: 서식 조각(runs)은 아래 항목 고리에서 채운다
+      const txt = (its: readonly Item[]): string =>
+        its.map((it) => (it.kind === 'space' ? ' ' : it.kind === 'tab' ? '\t' : it.stack ? `${txt(it.stack.top)}/${txt(it.stack.bottom)}` : it.code !== undefined ? String.fromCodePoint(it.code) : '')).join('');
+      let tl: NonNullable<TextLayout['textLines']>[number] | undefined;
+      let runKey = '';
+      if (p.textLines) (out.textLines ??= []).push((tl = { text: txt(l.items), x, base, width: l.width, align, runs: [] }));
       let deco: { st: RunStyle; x0: number; x1: number }[] = [];
       for (const it of l.items) {
         let yb = base;
@@ -576,6 +587,17 @@ export class TextEngine {
           emitItem(it, x, yb);
         }
         const adv = it.width + (it.kind === 'space' ? spaceExtra : 0);
+        if (tl) {
+          // 589차: 서식 열쇠(TEXT로 나타낼 서식 — 그리기가 글리프를 달리 짓는 칸)가 바뀌면 새 조각 — 첫 자리 x·기준선 yb(\A 반영)·서식
+          const s = it.style;
+          const key = `${s.font}|${s.ttf}|${s.height}|${s.widthFactor}|${s.oblique}|${s.tracking}|${s.color?.aci}|${s.color?.rgb}|${s.valign}|${s.bold}|${s.italic}`;
+          const r = tl.runs[tl.runs.length - 1];
+          if (r && key === runKey) {
+            r.text += txt([it]);
+            r.width += adv;
+          } else tl.runs.push({ text: txt([it]), x, base: yb, width: adv, style: s });
+          runKey = key;
+        }
         if (it.style.underline || it.style.overline || it.style.strike) deco.push({ st: it.style, x0: x, x1: x + adv });
         x += adv;
       }
