@@ -3,6 +3,36 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(611차): 주석 치수 스타일로 그린 치수·MATCHPROP이 화살촉 블록을 같은 편집에 두 번 만들어 도면 속성 「객체 수」가 어긋나던 것 고침
+
+작업자가 고른 거리(610차 다음 후보 — 주석 스타일 치수 만들기의 확정 고리). 주석 치수 스타일로 치수를 그리면(DIMLINEAR 등) 확정 고리
+(`app/annoscale-core.ts` `annotateTransaction` → `makeAnnotative(…, { creating: true })`)가 치수 그림을 다시 짓는데(`edit/annoscale/edit.ts`
+`regenerateDimension`), 도면에 없는 기본 화살촉 블록(`_DOT` 등)을 명령(`app/dimcmds.ts` `dimensionBlockOps`)이 같은 편집에서 이미 만들었는지 보지 않고
+기록·정의 작업을 또 만들었다. 같은 꼴을 MATCHPROP(주석 치수 특성을 보통 치수 여럿에 — 대상마다 다시 짓기)에서도 진짜 명령으로 셌다. 뒤 정의가
+앞 정의를 덮어 블록 표는 하나였지만, 앞 정의 객체의 핸들이 객체 색인에 남아 도면 속성 「객체 수」(`app/dwgprops.ts`)·종류별 셈이 저장하고 다시 연
+도면보다 많았다(저장 쓰기는 색인을 쓰지 않아 파일은 같음). 이제 `regenerateDimension`이 같은 편집의 블록 이름 모음(`env.taken` — 확정 고리는 명령이
+만든 블록 열쇠, MATCHPROP은 대상들이 함께 쓰는 이름 모음)을 화살촉 블록에도 보고, 만든 화살촉 열쇠를 거기에 적는다. 정의점 도면층 작업 겹침은
+세션이 같은 열쇠를 덮어 결과가 같아(도면층 하나·치수 명령 꼴·저장 뒤 그대로) 고치지 않고 가드로 굳혔다.
+
+| 셈(`tests/app/annodimhook611.test.ts` — 진짜 App DIMLINEAR·진짜 MATCHPROP, Defpoints·`_DOT` 없는 새 도면) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 주석 스타일 DIMLINEAR — 확정된 편집의 `_DOT` 기록·정의 작업 | 2·2 | 1·1(명령이 만든 것) |
+| 같은 치수 — 객체 색인에 있지만 어느 블록에도 없는 객체 | 2(앞 `_DOT` 정의의 객체) | 0 |
+| 되돌리기 한 번 → 다시 실행 | 되돌리기는 깨끗, 다시 실행 뒤 2 | 0 |
+| DXF·DWG 저장 → 다시 읽기의 객체 수 | 12(저장 전 14) | 저장 전과 같음 |
+| MATCHPROP 주석 치수 → 보통 치수 둘 — 어느 블록에도 없는 객체 | 2 | 0 |
+| 가드 — Defpoints 도면층 작업 겹침 | 도면층 하나·치수 명령 꼴·저장 뒤 그대로·되돌리면 없음 | 같음 |
+| 대조 — 주석 아닌 같은 스타일 | 작업 하나씩·어느 블록에도 없는 객체 0 | 같음 |
+| 대조 — 화살촉 블록이 이미 있는 도면(둘째 치수) | `_DOT`·Defpoints 작업 0 | 같음 |
+
+- 고치기 전 6 실패 · 3 통과(9), 고친 뒤 9 통과(파일 143ms — 무게표에 넣지 않음). 규격 밖 판단 아님(명령·앞 대상이 만든 블록을 그대로 씀).
+  첫 화면 조각 차이 0(입구 2179바이트 그대로 — 고친 코드는 나눠 받는 편집 조각).
+- 끝 묶음 140파일(바꾼 src를 읽는 시험·바꾼·부르는 이름 `regenerateDimension`·`makeAnnotative`·`makeNonAnnotative`·`annotateTransaction`·
+  `matchAnnotative`·`MATCHPROP`·`addScales`·`OBJECTSCALE` 등·새 줄 낱말 `taken`·`pendingBlock`·`arrowBlocks`·`readdirSync`로 src를 훑는 시험·
+  unused456·weights459 합집합) — 138 통과 · 2 건너뜀, 첫 번에 통과. 문서를 읽는 시험 135파일(문서를 고친 뒤) 통과. typecheck 통과.
+- 그대로 둔 것(다음 후보 — ROADMAP): 다른 도면에서 붙여넣기(PASTECLIP)·파일 넣기(INSERT)가 들여온 객체가 대상 도면 표에 없는 선 종류·문자 스타일·
+  치수 스타일 이름을 가리키는지(셈 안 함).
+
 ## 2026-12-10(610차): 주석 축척 편집으로 다시 지은 치수 그림의 정의점이 도면층 표에 없는 Defpoints를 가리키던 것 고침(치수 명령처럼 도면층을 만듦)
 
 작업자가 고른 거리(609차 다음 후보 — 주석 축척 편집의 치수 다시 짓기). 주석 축척 편집(축척 추가 `-OBJECTSCALE`·`AIOBJECTSCALEADD`, 주석 켜기·끄기,
