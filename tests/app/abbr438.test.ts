@@ -116,7 +116,8 @@ const FIRST: Record<string, { block?: RegExp; screen?: RegExp; judge?: string }>
   DXF: { screen: /DWG·DXF 도면/ },
   CAD: { screen: /캐드/ },
   ASCII: { block: /이진/ },
-  PDF: { block: /출력/ },
+  // 「출력」 둘레(지원 목록·안내) + 안내의 도구 줄 「DWG PDF 변환」(PDF 파일로 바꾸는 도구 이름 — 「변환」이 둘레)
+  PDF: { block: /출력|변환/ },
   PNG: { block: /출력/ },
   SVG: { block: /출력/ },
   MIT: { block: /오픈소스|라이선스/ },

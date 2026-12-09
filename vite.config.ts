@@ -51,7 +51,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
-    // 입구: 앱 뿌리(편집기 — index)와 도구 쪽(tools/site.mjs의 pages — DWG 버전 변환 dwg-version-converter/index.html). 검색 정보·언어 쪽은 공용 사이트 도구가 쪽마다 만든다
+    // 입구: 앱 뿌리(편집기 — index)와 도구 쪽(tools/site.mjs의 pages — DWG 버전 변환 dwg-version-converter/index.html·DWG PDF 변환 dwg-pdf-converter/index.html). 검색 정보·언어 쪽은 공용 사이트 도구가 쪽마다 만든다
     rollupOptions: { input: siteInputs(site) },
   },
   worker: {

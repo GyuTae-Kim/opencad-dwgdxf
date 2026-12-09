@@ -68,8 +68,8 @@ export function sourceLabel(format: SaveFormat, version: string): string {
 /** 도면 확장자(끝 빈칸·보이지 않는 글자까지 — 판정 이름 filetext.ts kindName과 같은 글자) */
 const DRAWING_EXT = /\.(?:dwg|dxf|dwt|dws)[\s­؜᠎​-‏‪-‮⁠-⁩﻿]*$/i;
 
-/** 저장 이름: 원래 이름에서 도면 확장자를 떼고 고른 형식의 확장자를 붙인다(다른 글은 그대로) */
-export function outputName(name: string, format: SaveFormat): string {
+/** 저장 이름: 원래 이름에서 도면 확장자를 떼고 고른 형식의 확장자를 붙인다(다른 글은 그대로 — PDF 변환 쪽은 .pdf) */
+export function outputName(name: string, format: SaveFormat | 'pdf'): string {
   const base = name.replace(DRAWING_EXT, '');
   return `${base || 'drawing'}.${format}`;
 }
@@ -161,12 +161,12 @@ export function readFailure(e: unknown, size: number): Failure {
 }
 
 /**
- * 앱 뿌리 주소(글꼴 fonts/·편집기 쪽이 있는 곳): 도구 쪽은 앱 뿌리 아래 dwg-version-converter/(다른 언어는 그 아래 en/ 등)에 있다.
+ * 앱 뿌리 주소(글꼴 fonts/·편집기 쪽이 있는 곳): 도구 쪽은 앱 뿌리 아래 dwg-version-converter/·dwg-pdf-converter/(다른 언어는 그 아래 en/ 등)에 있다.
  * 그 경로가 없는 주소(다른 곳에 옮겨 띄움)는 한 단계 위
  */
-export function appRootUrl(href: string): string {
+export function appRootUrl(href: string, page = 'dwg-version-converter/'): string {
   const url = new URL(href);
-  const at = url.pathname.lastIndexOf('/dwg-version-converter/');
+  const at = url.pathname.lastIndexOf(`/${page}`);
   url.pathname = at >= 0 ? url.pathname.slice(0, at + 1) : new URL('../', url).pathname;
   url.search = '';
   url.hash = '';

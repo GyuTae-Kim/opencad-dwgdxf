@@ -191,7 +191,7 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
       const n = text.split('ctx.signal?.aborted').length - 1;
       if (n) seen[rel(f)] = n;
     }
-    // +2(19): DWG 버전 변환 쪽(src/convert/page.ts) 사건 듣개를 한 번에 떼는 AbortController·abort() — 긴 일을 멈추는 길이 아니다(변환은 비우기·다시 변환이 늦은 결과를 버린다 — queue.ts)
+    // +2(19): 도구 쪽 공통 몸(src/convert/tool.ts — DWG 버전 변환·PDF 변환 쪽이 함께 씀, 버전 변환 쪽 page.ts에서 옮김) 사건 듣개를 한 번에 떼는 AbortController·abort() — 긴 일을 멈추는 길이 아니다(변환은 비우기·다시 변환이 늦은 결과를 버린다 — queue.ts)
     if (prims !== 19) fails.push(`끊는 꼴 ${prims}줄(표 19) — 새 긴 일·멈추는 길이면 판정해 표에`);
     // 459차 +1: keys.ts browserKey의 Shift+Esc 판정 줄 — 브라우저 작업 관리자로 넘기는 것(멈추는 길 아님)
     if (esc !== 30) fails.push(`src/app Esc ${esc}줄(표 30) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);

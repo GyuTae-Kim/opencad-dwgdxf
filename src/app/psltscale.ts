@@ -8,13 +8,23 @@
  */
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { applyLayerOverride, viewportOverrides } from '../core/vpoverrides';
-import type { App } from './app';
 import type { LayerState } from '../render/styles';
 import type { DocState } from './docstate';
-import { SpaceScene, type ViewportXf, layoutViewports, viewportXf } from './scene';
+import type { EngineClient } from './engine';
+import { type SceneRenderer, SpaceScene, type ViewportXf, layoutViewports, viewportXf } from './scene';
 import { ScaleIndex } from '../edit/annoscale/represent';
 import { viewportAnnoScale } from '../edit/annoscale/view';
 import { allVisible, currentScale } from '../edit/annoscale/vars';
+
+/**
+ * 변형 장면을 받아 쥐는 데 쓰는 것: 워커 그리기(build), 열린 도면(닫은 도면의 늦은 장면을 버린다), 장면을 올릴 장치와 다시 그리기 청.
+ * 편집기 App과 출력만 하는 DWG PDF 변환 쪽의 가벼운 호스트(src/convert/pdf-make.ts)가 함께 맞춘다
+ */
+export interface VariantHost {
+  readonly engine: Pick<EngineClient, 'build'>;
+  readonly docs: readonly DocState[];
+  readonly view: { readonly renderer: SceneRenderer; requestRender(): void };
+}
 
 /** 문서 하나가 둘 수 있는 변형 장면 수 */
 const MAX_VARIANTS = 8;
@@ -126,7 +136,7 @@ function modelClean(st: DocState): boolean {
 }
 
 /** 기본 장면이 바뀐 변형을 버린다 */
-function dropStale(app: App, st: DocState, base: SpaceScene | undefined): void {
+function dropStale(app: VariantHost, st: DocState, base: SpaceScene | undefined): void {
   for (const [k, v] of st.ltVariants) {
     if (v.base === base) continue;
     v.scene.dispose(app.view.renderer);
@@ -145,7 +155,7 @@ function baseModel(st: DocState, base: SpaceScene): ViewportModel {
 /**
  * 뷰포트에서 쓸 모형 장면. 알맞은 변형이 없으면(앱이 주어졌을 때) 만들기를 시작하고, 그동안은 기본 장면을 준다.
  */
-export function viewportModel(app: App | null, st: DocState, vx: ViewportXf): ViewportModel | null {
+export function viewportModel(app: VariantHost | null, st: DocState, vx: ViewportXf): ViewportModel | null {
   const base = st.scenes.get(MODEL_SPACE);
   if (!base) return null;
   if (!wanted(st, base)) return withOverrides(st, vx, baseModel(st, base));
@@ -162,7 +172,7 @@ export function viewportModel(app: App | null, st: DocState, vx: ViewportXf): Vi
 /** 문서별 변형 요청 타이머(확대·이동 중에는 기다렸다가 멈추면 청한다) */
 const timers = new WeakMap<DocState, number>();
 
-function scheduleVariants(app: App, st: DocState): void {
+function scheduleVariants(app: VariantHost, st: DocState): void {
   clearTimeout(timers.get(st));
   timers.set(
     st,
@@ -190,7 +200,7 @@ function scheduleVariants(app: App, st: DocState): void {
 }
 
 /** 변형 장면을 워커에서 그려 온다(숫자 하나면 선종류 배율만) */
-export function requestVariant(app: App, st: DocState, specOrF: VariantSpec | number): Promise<SpaceScene | null> {
+export function requestVariant(app: VariantHost, st: DocState, specOrF: VariantSpec | number): Promise<SpaceScene | null> {
   const spec: VariantSpec = typeof specOrF === 'number' ? { f: specOrF, anno: null, vis: true } : specOrF;
   const base = st.scenes.get(MODEL_SPACE);
   if (!wanted(st, base)) return Promise.resolve(null);
@@ -230,7 +240,7 @@ export function requestVariant(app: App, st: DocState, specOrF: VariantSpec | nu
 }
 
 /** 배치의 모든 뷰포트에 쓸 변형 장면을 마련한다(출력·내보내기 전에) */
-export async function ensureLayoutVariants(app: App, st: DocState, space: string): Promise<void> {
+export async function ensureLayoutVariants(app: VariantHost, st: DocState, space: string): Promise<void> {
   const lay = st.layoutFor(tableKey(space));
   const base = st.scenes.get(MODEL_SPACE);
   if (!lay || !wanted(st, base)) return;

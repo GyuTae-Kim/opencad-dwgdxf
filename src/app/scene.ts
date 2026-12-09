@@ -14,6 +14,12 @@ import { lwVertices } from '../core/lwpoly';
 import { polyVertices } from '../core/polyverts';
 import { splineCtrl, splineFit } from '../core/flat3';
 
+/**
+ * 장면이 쓰는 그리기 장치의 몫: 올리기·놓기만. 편집기는 WebGL 장치(GLRenderer), 화면 없이 출력만 하는 곳(DWG PDF 변환 쪽 — src/convert/pdf-make.ts)은
+ * 아무것도 올리지 않는 장치를 준다 — 출력(export.ts)은 GPU 버퍼가 아니라 원본 표시 목록(source)을 읽는다
+ */
+export type SceneRenderer = Pick<GLRenderer, 'upload' | 'dispose'>;
+
 export class SpaceScene {
   gpu: GpuScene;
   /** 원본 표시 목록(내보내기·문맥 복구용) */
@@ -27,7 +33,7 @@ export class SpaceScene {
   private styleCache = new Map<string, Float32Array>();
 
   constructor(
-    renderer: GLRenderer,
+    renderer: SceneRenderer,
     msg: SceneMessage,
     readonly space: string,
   ) {
@@ -80,7 +86,7 @@ export class SpaceScene {
     this.gpu = renderer.upload(this.source);
   }
 
-  dispose(renderer: GLRenderer): void {
+  dispose(renderer: SceneRenderer): void {
     renderer.dispose(this.gpu);
   }
 }
@@ -116,7 +122,7 @@ export class OverlayScene {
     this.gpu = renderer.upload(this.source);
   }
 
-  dispose(renderer: GLRenderer): void {
+  dispose(renderer: SceneRenderer): void {
     renderer.dispose(this.gpu);
   }
 }

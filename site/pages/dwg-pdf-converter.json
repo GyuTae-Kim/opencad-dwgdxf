@@ -1,0 +1,27 @@
+{
+  "title": "DWG PDF 변환 — 캐드 도면을 PDF로 무료 변환 | OpenCAD",
+  "description": "DWG·DXF 캐드 도면을 PDF로 바꾸는 무료 웹 도구입니다. 배치마다 페이지 설정의 용지 크기대로 한 쪽씩 만들거나 모형 범위를 용지에 맞추고, 흑백 PDF로도 만들 수 있습니다. 파일은 서버로 보내지 않고 브라우저에서 변환합니다.",
+  "application": {
+    "name": "OpenCAD DWG PDF 변환",
+    "applicationCategory": "DesignApplication",
+    "operatingSystem": "Web browser",
+    "browserRequirements": "JavaScript 지원 브라우저",
+    "isAccessibleForFree": true,
+    "license": "https://github.com/GyuTae-Kim/opencad-dwgdxf/blob/main/LICENSE",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "KRW"
+    },
+    "featureList": [
+      "DWG·DXF 도면을 PDF로 변환",
+      "배치마다 페이지 설정의 용지 크기대로 한 쪽씩",
+      "모형 범위를 용지에 맞춰 한 쪽으로",
+      "흑백 PDF(monochrome.ctb와 같은 결과)",
+      "여러 파일을 차례로 변환하고 ZIP으로 받기"
+    ],
+    "alternateName": "DWG PDF 변환기",
+    "applicationSubCategory": "DWG PDF 변환 도구",
+    "sameAs": "https://github.com/GyuTae-Kim/opencad-dwgdxf"
+  }
+}

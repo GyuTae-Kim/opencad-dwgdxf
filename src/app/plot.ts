@@ -2,35 +2,25 @@
  * 출력: PLOT(명명된 페이지 설정·용지·축척·간격띄우기·플롯 스타일·매수를 골라 PDF·SVG·브라우저 인쇄로), PREVIEW, PUBLISH(고른 배치를 한 PDF로).
  * PLOT의 "배치에 적용"은 지금 설정을 배치(모형 탭이면 모형)의 페이지 설정으로 도면에 저장한다(명령 취소 한 단계).
  */
-import { ensureLayoutVariants } from './psltscale';
 import { type Layout, MODEL_SPACE, tableKey } from '../core/model';
-import type { PlotStyle } from '../render/styles';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
-import { type LayoutPlotView, type Page, type PageOptions, PT_PER_MM, baseName, download, exportPageSvg, layoutPage, modelPage, pdfDocument } from './export';
-import { paperInfo } from './scene';
+import { type Page, PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
+import { type PlotSettings, drawPages, styleSheetPlotStyle } from './plotpages';
 import { dialog, h } from './ui/dom';
 import { namedPageSetups } from '../edit/script/pagesetup';
 import { type PageForm, layoutPlotOps, pageFields, pageFormOf, pageSettingsOf, plotViewNames, plotViewRect } from './pagesetup-ui';
 import { checkIn, fail, group, numIn, numOf, resultDialog, row, selectIn } from './mgr-ui';
 import { inScript } from './script';
 import { ctbByName, pickCtbFiles } from './ctblib';
-import { PAPERS, paperOf, paperSizeText } from './papers';
+import { paperSizeText } from './papers';
 import { plotStampOn, setPlotStampOn, stampPages } from './filecmds-stamp';
 import { ft } from './filetext';
 
 /** 용지(mm, 세로 방향 폭 × 높이) — ISO A·B, JIS B, ANSI, ARCH와 사용자 크기(src/app/papers.ts) */
 export { PAPERS } from './papers';
-
-/** 플롯 스타일 표(CTB) 이름 → 출력 색 처리 */
-export function styleSheetPlotStyle(name: string | undefined): PlotStyle | null {
-  const n = (name ?? '').toLowerCase();
-  if (!n) return null;
-  if (n.startsWith('monochrome')) return 'mono';
-  if (n.startsWith('grayscale')) return 'gray';
-  return 'color';
-}
-
+/** 출력 설정과 쪽 만들기(화면 없이 — plotpages.ts: 편집기와 DWG PDF 변환 쪽이 함께 쓴다) */
+export { type PlotSettings, layoutView, scaleMmPerUnit, styleSheetPlotStyle } from './plotpages';
 
 /** 도면 단위 1이 몇 mm인지(INSUNITS) */
 export function unitMm(insunits: number): number {
@@ -38,131 +28,8 @@ export function unitMm(insunits: number): number {
   return t[insunits] ?? 1;
 }
 
-export interface PlotSettings {
-  what: 'display' | 'extents' | 'window' | 'layout' | 'layouts';
-  /** what이 layouts일 때 플롯할 배치 블록 이름(대문자). 없으면 모든 배치 */
-  layouts?: string[];
-  /** 플롯 간격띄우기(mm, 용지 왼쪽 아래 기준). centered가 참이면 쓰지 않는다 */
-  offset?: { x: number; y: number };
-  /** 플롯의 중심(기본 참) */
-  centered?: boolean;
-  /** 거꾸로(180°) 플롯 */
-  upsideDown?: boolean;
-  /** 매수(1~) */
-  copies?: number;
-  paper: string;
-  landscape: boolean;
-  scale: string;
-  plotStyle: PlotStyle;
-  /** 불러온 플롯 스타일 표(CTB) 이름. 있으면 plotStyle 대신 쓴다 */
-  ctb?: string;
-  lineweights: boolean;
-  format: 'pdf' | 'svg';
-  margin: number;
-  window?: [number, number, number, number];
-  /** 플롯 영역 뷰의 저장된 뷰 이름(230차 — window가 그 뷰 범위). 다음 PLOT의 처음 칸을 뷰로 되돌린다 */
-  view?: string;
-  /** 축척 "a:b"의 용지 단위(a mm 또는 a 인치 = 도면 단위 b). 없으면 mm */
-  paperUnits?: 'mm' | 'in';
-  /** 투명도 플롯 */
-  transparency?: boolean;
-  /** 도면 공간을 나중에 플롯(배치) */
-  paperspaceLast?: boolean;
-  /** 선가중치를 플롯 축척에 맞춰 늘이고 줄인다(배치) */
-  scaleLineweights?: boolean;
-  /** 배치 플롯 대상(대화상자의 배치·범위·화면표시·윈도우). 없으면 배치 전체 */
-  area?: 'layout' | 'extents' | 'display' | 'window';
-  /** 배치 플롯에서 배치의 용지를 그대로 쓴다(대화상자 용지가 목록에 없을 때) */
-  keepPaper?: boolean;
-}
-
 /** 문서별 마지막 출력 설정(PLOT·-PLOT이 함께 쓴다) */
 export const lastSettings = new WeakMap<DocState, PlotSettings>();
-
-/** 모형 출력 페이지 */
-function modelPlotPage(app: App, st: DocState, s: PlotSettings, unitsPerMm: number): Page | null {
-  const v = app.view;
-  let rect: [number, number, number, number];
-  if (s.what === 'window' && s.window) rect = s.window;
-  else if (s.what === 'extents') {
-    const b = st.scenes.get(MODEL_SPACE)?.bounds;
-    if (!b) return null;
-    rect = [b.minX, b.minY, b.maxX, b.maxY];
-  } else {
-    rect = v.visibleWorld();
-  }
-  const paper = paperOf(s.paper) ?? PAPERS[1]!;
-  const pw = s.landscape ? paper.h : paper.w;
-  const ph = s.landscape ? paper.w : paper.h;
-  const rw = Math.max(1e-9, rect[2] - rect[0]);
-  const rh = Math.max(1e-9, rect[3] - rect[1]);
-  let mmPerUnit: number;
-  if (s.scale === 'fit') mmPerUnit = Math.min((pw - 2 * s.margin) / rw, (ph - 2 * s.margin) / rh);
-  else mmPerUnit = scaleMmPerUnit(s);
-  // 용지 영역 밖은 자른다: 그릴 사각형을 용지에 맞게 넓히거나 줄인다
-  const cx = (rect[0] + rect[2]) / 2;
-  const cy = (rect[1] + rect[3]) / 2;
-  const hw = (pw - 2 * s.margin) / 2 / mmPerUnit;
-  const hh = (ph - 2 * s.margin) / 2 / mmPerUnit;
-  let area: [number, number, number, number] = s.scale === 'fit' ? rect : [cx - hw, cy - hh, cx + hw, cy + hh];
-  // 중심이 아니면 플롯 영역의 왼쪽 아래를 용지의 (간격띄우기 X, Y) mm에 둔다: 용지 전체에 해당하는 도면 사각형
-  if (s.centered === false && s.offset) {
-    const ax = rect[0] - s.offset.x / mmPerUnit;
-    const ay = rect[1] - s.offset.y / mmPerUnit;
-    area = [ax, ay, ax + pw / mmPerUnit, ay + ph / mmPerUnit];
-  }
-  // 플롯 영역 밖(같은 용지 위라도)은 그리지 않는다(AutoCAD와 같다)
-  return modelPage(st, area, pw * unitsPerMm, ph * unitsPerMm, mmPerUnit * unitsPerMm, unitsPerMm, pageOptions(s), true, rect);
-}
-
-/** 고정 축척 "a:b"의 용지 mm / 도면 단위(AutoCAD: a 용지 단위 = b 도면 단위, 도면 단위의 실제 길이(INSUNITS)는 보지 않는다) */
-export function scaleMmPerUnit(s: Pick<PlotSettings, 'scale' | 'paperUnits'>): number {
-  const [a, b] = s.scale.split(':').map(Number);
-  if (!(a! > 0 && b! > 0)) return 1;
-  return ((s.paperUnits === 'in' ? 25.4 : 1) * a!) / b!;
-}
-
-/**
- * 배치를 대화상자 설정(용지·방향·축척·플롯 대상·간격띄우기)으로 플롯할 때의 보기. 배치의 페이지 설정과 같으면(용지 같음, 1:1, 배치 전체) null
- * — 배치 그대로 그린다.
- */
-export function layoutView(app: App, st: DocState, space: string, s: PlotSettings, unitsPerMm: number): LayoutPlotView | null {
-  const lay = st.layoutFor(space);
-  if (!lay) return null;
-  const scene = st.scenes.get(space);
-  const paper = paperInfo(lay, scene?.bounds ?? null);
-  const lw = (paper.maxX - paper.minX) * paper.mmPerUnit;
-  const lh = (paper.maxY - paper.minY) * paper.mmPerUnit;
-  const pp = s.keepPaper ? null : paperOf(s.paper);
-  // 배치 용지를 그대로 쓸 때도 방향을 바꾸면 돌린다
-  const flip = !pp && s.landscape !== lw >= lh;
-  const pw = pp ? (s.landscape ? pp.h : pp.w) : flip ? lh : lw;
-  const ph = pp ? (s.landscape ? pp.w : pp.h) : flip ? lw : lh;
-  const area = s.area ?? 'layout';
-  const one = s.scale !== 'fit' && Math.abs(scaleMmPerUnit(s) - paper.mmPerUnit) < 1e-9;
-  if (area === 'layout' && one && Math.abs(pw - lw) < 1 && Math.abs(ph - lh) < 1) return null;
-  let region: [number, number, number, number];
-  if (area === 'extents' && scene?.bounds) region = [scene.bounds.minX, scene.bounds.minY, scene.bounds.maxX, scene.bounds.maxY];
-  else if (area === 'window' && s.window) region = s.window;
-  else if (area === 'display' && st.displaySpace === space) region = app.view.visibleWorld();
-  else region = [paper.minX, paper.minY, paper.maxX, paper.maxY];
-  const rw = Math.max(1e-9, region[2] - region[0]);
-  const rh = Math.max(1e-9, region[3] - region[1]);
-  const mmPer = s.scale === 'fit' ? Math.min((pw - 2 * s.margin) / rw, (ph - 2 * s.margin) / rh) : scaleMmPerUnit(s);
-  const k = mmPer * unitsPerMm;
-  const W = pw * unitsPerMm;
-  const H = ph * unitsPerMm;
-  const centered = s.centered !== false;
-  const offX = centered ? (W - rw * k) / 2 : (s.offset?.x ?? 0) * unitsPerMm;
-  const offY = centered ? (H - rh * k) / 2 : H - (s.offset?.y ?? 0) * unitsPerMm - rh * k;
-  return { width: W, height: H, region, k, offX, offY, lwFactor: s.scaleLineweights ? mmPer / paper.mmPerUnit : 1 };
-}
-
-function pageOptions(s: PlotSettings): PageOptions {
-  const ctb = ctbByName(s.ctb);
-  const common = { lineweights: s.lineweights, transparency: !!s.transparency, paperspaceLast: !!s.paperspaceLast };
-  return ctb ? { ctb, ...common } : { plotStyle: s.plotStyle, ...common };
-}
 
 /** 설정대로 페이지들을 만든다(배치 장면이 없으면 그려 온다). 플롯 스탬프를 켰으면 각 쪽에 적는다(화면에는 그리지 않는다) */
 export async function plotPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: number): Promise<Page[]> {
@@ -198,35 +65,6 @@ function turnPage(p: Page): void {
     if (L.clipPx) L.clipPx = [W - L.clipPx[2], H - L.clipPx[3], W - L.clipPx[0], H - L.clipPx[1]];
     if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => (i & 1 ? H - v : W - v));
   }
-}
-
-async function drawPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: number): Promise<Page[]> {
-  await app.edits.flush(st);
-  const opt = pageOptions(s);
-  const pages: Page[] = [];
-  if (s.what === 'layouts') {
-    const pick = s.layouts?.length ? new Set(s.layouts.map((x) => x.toUpperCase())) : null;
-    const lays = st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE && (!pick || pick.has(tableKey(l.blockName)))).sort((a, b) => a.tabOrder - b.tabOrder);
-    if (lays.length) await app.ensureScene(st, MODEL_SPACE);
-    for (const l of lays) {
-      await app.ensureScene(st, l.blockName);
-      await ensureLayoutVariants(app, st, l.blockName);
-      const p = layoutPage(st, tableKey(l.blockName), unitsPerMm, opt);
-      if (p) pages.push(p);
-    }
-    return pages;
-  }
-  if (s.what === 'layout' && st.onLayout) {
-    await ensureLayoutVariants(app, st, st.displaySpace);
-    const p = layoutPage(st, st.displaySpace, unitsPerMm, opt, layoutView(app, st, st.displaySpace, s, unitsPerMm) ?? undefined);
-    if (p) pages.push(p);
-    return pages;
-  }
-  // 모형 장면이 아직 없을 수 있다(PUBLISH가 열어만 둔 다른 도면의 모형 시트 등) — 범위·장면을 쓰기 전에 만든다
-  await app.ensureScene(st, MODEL_SPACE);
-  const p = modelPlotPage(app, st, s, unitsPerMm);
-  if (p) pages.push(p);
-  return pages;
 }
 
 /** 출력 페이지를 SVG 그림으로 미리 보인다(용지 그림자, 여러 쪽은 아래로) */

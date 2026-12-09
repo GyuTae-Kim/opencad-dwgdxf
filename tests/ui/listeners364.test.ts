@@ -485,7 +485,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     expect(count('matchMedia(')).toEqual({ 'src/app/ui/dom.ts': 2, 'src/app/ui/mobileview.ts': 2, 'src/app/view.ts': 1 });
     // 413차: ?open= 받기의 「취소」 하나(Shell.openUrl — 받기마다 만들고 끝나면 버림, 듣개 없음)
     // DWG 버전 변환 쪽: 쪽 듣개(문서 끌어 놓기 넷 포함)를 한 번에 떼는 신호 하나(mountConverter dispose — 쪽은 한 번 붙는다)
-    expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3, 'src/app/ui/shell.ts': 1, 'src/convert/page.ts': 1 });
+    expect(count('AbortController')).toEqual({ 'src/app/app.ts': 2, 'src/app/lisp.ts': 3, 'src/app/ui/shell.ts': 1, 'src/convert/tool.ts': 1 });
   });
 
   it('고친 자리(W11)와 짝 근거 줄 — 빠지면 표를 다시 본다', () => {

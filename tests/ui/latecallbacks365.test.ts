@@ -235,7 +235,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     ['await new Promise((r) => setTimeout(r, 30));', '살아 있음'],
   ],
   // DWG 버전 변환 쪽 내려받기 주소 풀기(export.ts와 같은 1초 — 떼는 링크·주소뿐)
-  'src/convert/page.ts': [['setTimeout(() => {', '해 없음']],
+  // 도구 쪽 공통 몸(DWG 버전 변환·PDF 변환 — page.ts에서 옮김): 내려받기 주소 풀기·숨은 링크 떼기
+  'src/convert/tool.ts': [['setTimeout(() => {', '해 없음']],
   'src/editor.ts': [['setTimeout(() => {', '셈 밖']],
 };
 const FRAMES: Record<string, [string, Verdict][]> = {
