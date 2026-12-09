@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MODEL_SPACE } from '../../src/core/model';
-import { SNAPSHOT_LAYERS, buildSnapshot, handleAllocator, planImport, stripEntity } from '../../src/edit/compare/transfer';
+import { SNAPSHOT_LAYERS, buildSnapshot } from '../../src/edit/compare/transfer';
 import { compareDrawings } from '../../src/edit/compare/match';
 import { DEFAULT_OPTIONS } from '../../src/edit/compare/signature';
 import { Doc, circle, insert, line } from './make';
 
-describe('비교 도면 객체 가져오기 계획', () => {
+// 613차: 스냅샷은 따로 셈한 계획(planImport — 지움) 대신 붙여넣기와 같은 정의 가져오기(app/pastedeps.ts copyDependencies)로 정의를 넣는다 — 같은 기대를 그 길로
+describe('비교 도면 객체 가져오기(스냅샷 — 붙여넣기와 같은 정의 가져오기)', () => {
   it('없는 도면층·블록을 가져오고, 같은 이름 블록은 받는 도면의 것을 쓴다', () => {
     const dst = new Doc();
     const src = new Doc(0x900);
@@ -15,18 +16,21 @@ describe('비교 도면 객체 가져오기 계획', () => {
     src.block('OWN', [circle(0, 0, 1)]);
     src.block('*D1', [line(0, 0, 2, 0)]);
     dst.block('*D1', [line(0, 0, 3, 0)]);
-    const l = { ...line(0, 0, 1, 1), layer: 'New' };
-    const list = [l, insert('PART', 0, 0), insert('OWN', 0, 0), insert('*D1', 0, 0)].map((e) => stripEntity(structuredClone(e)));
-    const alloc = handleAllocator(dst.doc);
-    const plan = planImport(src.doc, dst.doc, list, alloc.next);
-    expect(plan.layers.map((x) => x.name)).toEqual(['New']);
-    expect(plan.blocks.map((b) => b.def.name).sort()).toEqual(['*D2', 'OWN']);
-    expect(plan.rename.get('*D1')).toBe('*D2');
-    const d = list[3]!;
-    expect(d.type === 'INSERT' && d.block).toBe('*D2');
+    const list = [src.add({ ...line(0, 0, 1, 1), layer: 'New' }), src.add(insert('PART', 0, 0)), src.add(insert('OWN', 0, 0)), src.add(insert('*D1', 0, 0))];
+    const snap = buildSnapshot({ current: dst.doc, compare: src.doc, onlyCurrent: [], onlyCompare: list.map((e) => e.handle), clouds: [], colors: { current: '82', compare: '1', common: '253', cloud: 30 } }).doc;
+    expect(snap.layers.get('NEW')?.name).toBe('New');
+    expect([...snap.blocks.keys()].filter((k) => !dst.doc.blocks.has(k)).sort()).toEqual(['*D2', 'OWN']);
+    const ms = snap.blocks.get(MODEL_SPACE)!.entities;
+    expect(ms.map((e) => (e.type === 'INSERT' ? e.block : e.type))).toEqual(['LINE', 'PART', 'OWN', '*D2']);
+    const endX = (k: string) => {
+      const e = snap.blocks.get(k)!.entities[0]!;
+      return e.type === 'LINE' ? e.end.x : NaN;
+    };
+    // 같은 이름 블록은 받는 도면의 것(끝 1,0), 익명 블록은 원본 것(끝 2,0)을 새 이름으로
+    expect(snap.blocks.get('PART')!.entities).toHaveLength(1);
+    expect([endX('PART'), endX('*D1'), endX('*D2')]).toEqual([1, 3, 2]);
     // 새 핸들은 겹치지 않는다
-    const hs = plan.blocks.flatMap((b) => [b.def.handle, b.record.handle, ...b.def.entities.map((e) => e.handle)]);
-    for (const h of hs) expect(dst.doc.entityIndex.has(h)).toBe(false);
+    const hs = [...snap.blocks.values()].flatMap((b) => [b.handle, b.recordHandle, ...b.entities.map((e) => e.handle)]);
     expect(new Set(hs).size).toBe(hs.length);
   });
 });

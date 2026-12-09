@@ -19,11 +19,17 @@ import type { DocState } from './docstate';
 
 /** 의존 정의를 가져오는 작업. list의 객체는 이 도면의 정의를 가리키게 바뀐다(같은 배열 자리에 바꿔 넣는다) */
 export function pasteDependencies(st: DocState, src: CadDocument, list: Entity[]): EditOp[] {
-  const dst = st.doc;
+  return copyDependencies(src, st.doc, list, st.doc.blocks.get(st.space)?.recordHandle ?? '', () => st.session.newHandle());
+}
+
+/**
+ * pasteDependencies의 문서 단위 몸(편집 세션 없이): owner는 객체를 넣을 공간의 블록 기록 핸들, newHandle은 dst의 새 핸들.
+ * 비교 스냅샷 도면(edit/compare/transfer.ts buildSnapshot)도 이 작업을 문서에 바로 넣는다(613차 — 같은 셈 한 곳).
+ */
+export function copyDependencies(src: CadDocument, dst: CadDocument, list: Entity[], owner: string, newHandle: () => string): EditOp[] {
   if (src === dst) return [];
-  const copier = new DefinitionCopier(src, dst, () => st.session.newHandle());
-  const owner = dst.blocks.get(st.space)?.recordHandle ?? '';
-  const mline = new MLineStyleCopier(src, dst, copier, () => st.session.newHandle());
+  const copier = new DefinitionCopier(src, dst, newHandle);
+  const mline = new MLineStyleCopier(src, dst, copier, newHandle);
   // 함께 붙여 넣는 지시선이 가리키는 주석(162차)
   const annotated = leaderAnnotations(list);
   for (let i = 0; i < list.length; i++) {
