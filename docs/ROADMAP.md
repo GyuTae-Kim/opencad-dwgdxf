@@ -786,10 +786,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   지도). 고치기 전 7/10 실패(가드 셋은 같음) — 이제 그리기와 같은 판단·공용 `recordBlockMap`(시험 `tests/app/leaderexplode580.test.ts`). 치수(DIMENSION)는
   블록 없는 치수도 그리기가 편집과 같은 생성기(`generateDimensionGeometry` — `edit/dim/vars.ts`)로 그려 갈림 0, WBLOCK 지도(`edit/util/wblock.ts:191`)는 이미
   `recordBlockMap`(580차 grep).
-- [ ] 다음 후보(580차 셈 — 고치지 않음): ① 지시선 스타일이 표에 없으면 그리기는 STANDARD 스타일로(`render/build.ts:1996`) 분해는 머리말 값만(`app/inquiry.ts:239`
-  — LIST 등과 함께 쓰는 길) · ② 첫 선분 길이 0 지시선의 화살촉(그리기는 뺌 `build.ts:2199`, 분해는 방향 0으로 만듦) · ③ 블록 핸들을 레코드 표 이름 먼저 푸는
-  `edit/dim/vars.ts:20~21` `byHandle`(치수 재지정 — 그리기·편집 같은 길이라 지금 갈림 0)·`edit/assocarray/record.ts:28~33` `blockNameOfRecord`(연관 배열 원본이
-  정의 없는 레코드면 그려진 항목의 블록으로 넘어가지 않아 연관 배열로 알아보지 못함 — 읽은 파일로만 드는 꼴, 579차 꼴).
+- [x] 옛 지시선 분해의 남은 둘(581차 — 580차 다음 후보 ①②, 리드가 정함): ① 지시선 스타일이 표에 없으면 그리기는 STANDARD 스타일로(`render/build.ts:1996`)
+  분해는 머리말 값만(`app/inquiry.ts:239` — LIST 등과 함께 쓰는 길이라 그대로 두고 분해 자리에서 그리기와 같은 차례 — STANDARD 자체, `STANDARD$7` 아님) ·
+  ② 첫 선분 길이 0 지시선의 화살촉(그리기는 뺌 `build.ts:2199`, 분해는 방향 0으로 만듦 — 이제 같은 문턱 `seg > asz * 2 || seg > 1e-9`). 고치기 전 3/7 실패
+  (가드 넷 — 표에 있는 스타일·부모 없이 하위 스타일만·STANDARD도 없음·첫 선분 1e-6은 같음), 시험 `tests/app/leaderexplode581.test.ts`.
+- [ ] 다음 후보(580차 셈 ③ — 581차 셈, 고치지 않음): 블록 핸들을 레코드 표 이름 먼저 푸는 `edit/dim/vars.ts:20~21` `byHandle`(치수 재지정 — 블록 없는 치수도
+  그리기가 편집 생성기 `generateDimensionGeometry`(`build.ts:2030`) → `rawDimVars` → `byHandle`로 그려 그리기·편집 갈림 0; 공용 `recordBlockMap`과 다른 것은
+  정의 없는 레코드 이름을 내는 손상 파일 꼴뿐 — AutoCAD와 같은지 근거 없음)·`edit/assocarray/record.ts:28~33` `blockNameOfRecord`(연관 배열 원본이 정의 없는
+  레코드면 고아 이름이 참이라 `edit/assocarray/read.ts:170·183·194`의 `|| commonBlock(refs)`로 넘어가지 않아 연관 배열로 알아보지 못함 — 읽은 손상 파일로만
+  드는 꼴, 579차 꼴) · 스플라인 지시선(경로 1·꼭짓점 셋 이상)의 첫 화살촉 방향: 그리기는 맞춤 곡선 첫 표본(`build.ts:2177~2195`), 분해는 첫 두 맞춤점의 현
+  (`edit/geom/explode.ts` `explodeLeader`) — 굽은 첫 구간이면 분해 뒤 방향이 다를 수 있음(581차 코드 셈 — 시험 안 함).
 - [x] 아주 작은 배율(1e-7) 블록 참조 안의 세계 길이 절대 문턱(529차, SKP 428·429차에서 온 꼴): 같은 블록을 배율 1·1e-7로 넣어 견주니(SCALE·INSERT가 만드는 정상 배율)
   지시선 화살촉 판정(`render/build.ts` `leader` `seg > 1e-9`)만 세계 길이라 짧은 지시선의 화살촉이 말없이 빠졌다(삼각형 1 → 0) — 이제 블록 단위(`1e-9 × planarScale`)로 견줌.
   선·원·호·타원·볼록/너비 폴리선·SOLID·스플라인·대시 선·점·해치 넷 꼴은 고치기 전에도 같았다(가드, 시험 `tests/render/tinyscale529.test.ts`, 새 훑기 0).
