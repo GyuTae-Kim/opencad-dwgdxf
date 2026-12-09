@@ -26,6 +26,7 @@ import { icon } from './icons';
 import { MobileView, isCoarse, onCoarseChange, readMobileMode, startInViewMode } from './mobileview';
 import { RECENT_MAX_SIZE, type RecentRecord, RecentStore, recentTimeLabel } from '../recent';
 import { CHUNK_TEXT, MEMORY_TEXT, isMemoryFailure, openErrorInfo, type OpenErrorInfo } from '../openerror';
+import { shareHtmlItems } from '../sharehtml';
 import { OPEN_URL_MOVED, OPEN_URL_REFUSALS, askOpenUrl, confirmCrossOrigin, crossOriginFailure, openLinkItems, openOriginal, withoutOpenQuery } from '../openurl';
 import { applyColorTheme, colorTheme, setColorTheme, THEME_EVENT } from '../theme';
 import { type AnnoStatus, annoStatus } from '../annoscale-status';
@@ -1289,6 +1290,8 @@ export class Shell implements UiHooks {
         { separator: true },
         { label: '저장', icon: 'save', kbd: 'Ctrl+S', disabled: !app.active, run: () => void app.run('QSAVE') },
         { label: '다른 이름으로 저장…', icon: 'save', kbd: 'Ctrl+Shift+S', disabled: !app.active, run: () => void app.run('SAVEAS') },
+        // 열린 도면만: 받는 사람이 브라우저에서 바로 보는 HTML 한 파일(sharehtml.ts — 누를 때 공유 모듈을 받는다)
+        ...shareHtmlItems(app),
         { label: '도면 복구 관리자…', icon: 'folder', run: () => void app.run('DRAWINGRECOVERY') },
         { label: '복구(파일 열고 검사)…', icon: 'open', run: () => void app.run('RECOVER') },
         { separator: true },
