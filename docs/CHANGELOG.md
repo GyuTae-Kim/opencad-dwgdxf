@@ -3,6 +3,31 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(681차): 배치 뷰포트 안 객체 선택 「ALL」·리스프 (ssget "A")의 뷰포트 동결 도면층
+
+주제는 리드가 정함(662차 다음 후보 ⓐ).
+
+662차는 배치 뷰포트 안(MSPACE)의 마지막(L)이 그 뷰포트에 VPLAYER로 동결한(VP 동결) 도면층 객체를 빼게 했다. 객체 선택 「ALL」
+(658차 `DocState.allPick`)과 리스프 `(ssget "A")`(`DocState.thawed`)는 도면층 표의 동결만 봐, 그 뷰포트에서 보이지 않는 도면층의
+모형 객체까지 골랐다 — ERASE 「ALL」이 보이지 않는 선을 말없이 지웠다. AutoCAD SELECT 「All … except those objects on frozen or on
+locked layers.」의 frozen에 VP 동결이 드는지는 도움말에 따로 없으나, VPLAYER Freeze가 같은 낱말이고 「Objects on frozen layers are not
+displayed, regenerated, or plotted.」로 그 뷰포트에서 같은 결과를 적어 662차 원칙(보이는 객체 = 그 뷰포트에서 보이는 것)과 같은 쪽이다.
+이제 MSPACE 중이면 그 뷰포트 VP 동결 도면층의 모형 객체도 동결로 센다(`DocState.vpFrozen` — 뷰포트 찾기는 `msViewportEntity` 한 곳,
+`shown`·`thawed`가 같이 씀). 그 뷰포트는 모형 공간만 비추니 종이 공간 객체는 그대로다. 진짜 App으로 셌다
+(`tests/app/vpfrozenall681.test.ts` — 고치기 전 8 가운데 3 틀림):
+
+| 꼴(VP 동결한 뷰포트 안) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ERASE 「ALL」 | 보이는 선·VP 동결 도면층 선 둘 다 지움 | 보이는 선만 지움 |
+| SELECT 「ALL」 | 두 선을 고름 | 보이는 선만 |
+| `(ssget "A")` 수 · `(command "ERASE" (ssget "A") "")` | 2 · 둘 다 지움 | 1 · 보이는 선만 지움 |
+| 대조: 동결 안 한 다른 뷰포트·모형 탭·종이 공간의 「ALL」 | 두 선(종이 공간은 X 도면층 종이 선) | 그대로(가드) |
+| 대조: MSPACE 중 `(ssget "A")`의 X 도면층 종이 선 · 도면층 표 동결 선 | 담음 · 뺌 | 그대로(가드) |
+
+### 바뀐 동작
+- 배치 뷰포트 안에서 객체 선택 「ALL」(ERASE·MOVE·SELECT 등)과 리스프 `(ssget "A")`가 그 뷰포트에 VP 동결한 도면층의 객체를 고르지
+  않는다(AutoCAD처럼 — 그 뷰포트에서 보이지 않는 객체를 바꾸지 않음). 모형 탭·종이 공간·다른 뷰포트에서는 전과 같다.
+
 ## 2026-12-11(680차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 9 — 한도 12 막힘 풀기, 673차 꼴)
 
 ### 무게표 다시 맞춤
