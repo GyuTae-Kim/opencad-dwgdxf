@@ -1158,6 +1158,63 @@ function movedRaw(env: EditEnv, r: ContextRecord, s: Similarity): ContextRecord[
 }
 
 // ---------------------------------------------------------------------------
+// 클립보드가 복사한 때 담은 레코드(687차)
+// ---------------------------------------------------------------------------
+
+/** 클립보드가 복사한 때 적어 둔 축척 표현 레코드 하나(축척은 이름 — 붙일 도면의 축척 핸들로 바꾼다) */
+export interface ClipRecord {
+  /** 축척 이름 */
+  readonly scale: string;
+  /** 레코드 객체 종류 */
+  readonly type: string;
+  readonly raw: readonly RawTag[];
+}
+
+/**
+ * 복사할 때(COPYCLIP·CUTCLIP·COPYBASE) 문자(TEXT·MTEXT)의 축척 표현 레코드 사본 — 축척마다 옮긴 자리까지(687차: AutoCAD 클립보드는
+ * 「It retains all relevant object information」, 축척 표현의 자리는 「The location of each scale representation … can be adjusted using grips」).
+ * 문자가 아니거나 옮길 수 없는 레코드가 있으면 null(부르는 쪽은 옛 길 — 지금 표현 이름 + 축척 이름).
+ */
+export function clipRecordsOf(doc: CadDocument, e: Entity, idx: ScaleIndex): ClipRecord[] | null {
+  if (e.type !== 'TEXT' && e.type !== 'MTEXT') return null;
+  const st = annoState(doc, e, idx);
+  if (!st || st.foreign || st.own) return null;
+  const out: ClipRecord[] = [];
+  for (const k of st.scales) {
+    const r = st.byScale.get(k);
+    const s = r ? idx.handle(r.scale) : undefined;
+    if (!r || !s || (r.kind === 'text' ? !textFields(r) : r.kind === 'mtext' ? !mtextFields(r) : true)) return null;
+    out.push({ scale: s.name, type: r.obj.type, raw: r.raw.map((t) => ({ ...t })) });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * 붙여 넣은 문자(확장 사전 없는 사본)에 클립보드가 복사한 때 적어 둔 레코드를 모두 준다(687차): 축척 이름은 이 도면의 축척 핸들로, 자리는
+ * 복사한 때 객체(from) → 사본(copy)의 닮음 변환으로 옮긴다(축척마다 옮긴 자리 그대로). 이 도면 목록에 없는 축척 이름·옮길 수 없는 레코드가
+ * 있으면 사본 그대로(부르는 쪽은 옛 길). 축척 목록은 부르는 쪽이 먼저 맞춘다.
+ */
+export function adoptClipRecords(env: EditEnv, copy: Entity, from: Entity, recs: readonly ClipRecord[]): Edited {
+  const ops: EditOp[] = [];
+  const sim = similarityBetween(from, copy);
+  if (!sim || copy.xdict || !usesRecords(copy) || !recs.length) return { entity: copy, ops };
+  const made: { type: string; raw: RawTag[] }[] = [];
+  for (const c of recs) {
+    const h = env.idx.name(c.scale)?.handle;
+    const i = c.raw.findIndex((t) => t.code === 340);
+    if (!h || i < 0) return { entity: copy, ops };
+    const raw = c.raw.map((t, j) => (j === i ? { ...t, value: upper(h) } : { ...t }));
+    const r = parseRecord({ type: c.type, handle: '', raw } as unknown as GenericObject);
+    const moved = r ? movedRaw(env, r, sim) : null;
+    if (!moved) return { entity: copy, ops };
+    made.push({ type: c.type, raw: moved });
+  }
+  const chain = ensureChain(env.doc, copy, env.alloc, ops);
+  for (const m of made) addRecordOps(env.doc, chain.scales, m.type, m.raw, env.alloc, ops);
+  return { entity: chain.newXdict ? { ...copy, xdict: chain.newXdict } : copy, ops };
+}
+
+// ---------------------------------------------------------------------------
 // 새 객체
 // ---------------------------------------------------------------------------
 

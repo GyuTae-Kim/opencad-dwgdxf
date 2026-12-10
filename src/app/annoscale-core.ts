@@ -9,9 +9,11 @@ import { type EditOp, type Transaction, applyOps, isLayoutBlock } from '../edit/
 import { copySourceOf } from '../edit/geom/query';
 import {
   type AnnoScale,
+  type ClipRecord,
   type EditEnv,
   ScaleIndex,
   addScales,
+  adoptClipRecords,
   adoptRecords,
   allVisible,
   allVisibleOps,
@@ -20,6 +22,7 @@ import {
   blockAnnotative,
   cannoscaleName,
   changed,
+  clipRecordsOf,
   cloneRecordsForCopy,
   currentScale,
   defaultScales,
@@ -422,15 +425,16 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
             out.push({ ...op, entity: r.entity });
             continue;
           }
-          // 다른 도면에서 붙여넣은 것(666차): 클립보드가 들고 온 원본 도면의 축척 표현 — 지금 데이터는 원본의 지금 표현이므로 그 이름으로
-          // 첫 레코드를 쓰고(크기 그대로), 나머지 표현은 확정 뒤 `pasteWithScales`가 더한다. 이름은 받는 도면 목록으로 맞춘다(같은 이름이면 받는 도면 것)
+          // 다른 도면에서 붙여넣은 것(666차)·복사한 때 레코드가 있는 문자(687차): 클립보드가 들고 온 원본 도면의 축척 표현(`fromClip` — 문자는
+          // 복사한 때 레코드 모두, 아니면 지금 표현 이름으로 첫 레코드), 나머지 표현은 확정 뒤 `pasteWithScales`가 더한다. 이름은 받는 도면 목록으로
+          // 맞춘다(같은 이름이면 받는 도면 것)
           const ps = pasteSource(e, used);
           if (ps) {
-            const r = adoptRecords(withList(), e, ps.current);
+            const r = fromClip(withList(), e, ps.from, ps.s);
             if (r.entity !== e) {
               extra.push(...r.ops);
               out.push({ ...op, entity: r.entity });
-              pasting?.more.set(upper(r.entity.handle), ps.scales.map((s) => s.name));
+              pasting?.more.set(upper(r.entity.handle), ps.s.scales.map((s) => s.name));
               continue;
             }
           }
@@ -477,7 +481,8 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
           }
           const s = p.scaleOf.get(e);
           if (!s) return e;
-          const r = adoptRecords(withList(), e, s.current);
+          // 블록 정의 안 사본은 짝 그대로(자리 같음 — 복사한 때 레코드도 그 자리 그대로, 687차)
+          const r = fromClip(withList(), e, e, s);
           if (r.entity === e) return e;
           extra.push(...r.ops);
           changed = true;
@@ -617,6 +622,11 @@ function leastUsed(cands: Iterable<Entity>, used: Map<Entity, number>, ok: (a: E
 export interface ClipScales {
   readonly current: string;
   readonly scales: readonly AnnoScale[];
+  /**
+   * 문자(TEXT·MTEXT)의 복사한 때 레코드 — 축척마다 옮긴 자리까지(687차). 있으면 같은 도면에 원본이 그대로여도 이것을 쓴다(클립보드는
+   * 복사한 때 객체를 담아 둠 — 뒤에 원본을 ANNORESET·축척 더하기로 바꿔도 붙인 사본은 복사한 때 표현)
+   */
+  readonly records?: readonly ClipRecord[];
 }
 
 /** 복사할 때(COPYCLIP·CUTCLIP·COPYBASE) 객체마다 원본 도면의 축척 표현을 적어 둔다(잘라 내도 남음). 주석 객체가 아니면 null */
@@ -633,7 +643,10 @@ export function clipScalesOf(doc: CadDocument, list: readonly Entity[]): (ClipSc
       if (x) scales.push({ name: x.name, paper: x.paper, drawing: x.drawing, unit: x.unit });
     }
     const cur = idx.name(s.current);
-    return cur && scales.length ? { current: cur.name, scales } : null;
+    if (!cur || !scales.length) return null;
+    // 문자는 축척마다의 레코드도 복사한 때 사본으로(687차 — 축척마다 옮긴 자리)
+    const records = clipRecordsOf(doc, e, idx);
+    return records ? { current: cur.name, scales, records } : { current: cur.name, scales };
   });
 }
 
@@ -668,13 +681,22 @@ function pasteScalesMissing(base: readonly AnnoScale[]): AnnoScale[] {
  * 붙여넣은 복사본의 원본 축척 표현. 붙여넣기 짝(`copyEntity`가 받은 클립보드 객체)이 있으면 그 짝의 것만(668차: 같은 도면에서 원본이
  * 남은 객체의 사본이 내용이 같은 지운 원본의 표현을 받지 않게). 짝이 없으면 클립보드에서 종류·내용이 같은 것(가장 적게 쓴 것 — 666차)
  */
-function pasteSource(e: Entity, used: Map<Entity, number>): ClipScales | null {
+function pasteSource(e: Entity, used: Map<Entity, number>): { from: Entity; s: ClipScales } | null {
   const p = pasting;
   if (!p) return null;
-  const o = copySourceOf(e);
-  if (o) return p.scaleOf.get(o) ?? null;
-  const a = leastUsed(p.cands, used, (x) => sameContent(x, e, true));
-  return a ? (p.scaleOf.get(a) ?? null) : null;
+  const a = copySourceOf(e) ?? leastUsed(p.cands, used, (x) => sameContent(x, e, true));
+  const s = a ? p.scaleOf.get(a) : undefined;
+  return a && s ? { from: a, s } : null;
+}
+
+/**
+ * 붙여넣은 사본(확장 사전 없음)에 클립보드 표현의 레코드를 준다 — PASTECLIP·PASTEORIG·PASTEBLOCK이 함께 쓰는 한 곳. 복사한 때 레코드가
+ * 있으면(문자 — 687차) 복사한 때 객체(from) → 사본으로 옮겨 모두 쓰고(축척마다 옮긴 자리 그대로 — 전에는 나머지 표현이 지금 표현 자리에서
+ * 시작), 아니면 지금 표현 이름으로 첫 레코드(크기 그대로 — 666차; 나머지 표현은 확정 뒤 `pasteWithScales`가 더한다)
+ */
+function fromClip(env: EditEnv, e: Entity, from: Entity, s: ClipScales): { entity: Entity; ops: EditOp[] } {
+  const r = s.records ? adoptClipRecords(env, e, from, s.records) : null;
+  return r && r.entity !== e ? r : adoptRecords(env, e, s.current);
 }
 
 /**
@@ -684,6 +706,9 @@ function pasteSource(e: Entity, used: Map<Entity, number>): ClipScales | null {
  * 같은 도면이어도 원본이 이 도면 색인에 없으면(잘라 냄·지움) 클립보드가 들고 온 표현을 쓴다(668차 — 전에는 고르기 모음에 원본이 없어 지금
  * 공간 축척 하나만 받았다). 같은 도면이고 원본이 그대로면 그 색인 원본을 짝으로 적어 확정 고리가 원본 레코드를 옮긴다(683차 — 전에는
  * 고르기 모음(655·656차)에서 내용으로 찾아 COPYCLIP 뒤 이전 선택이 바뀌면 원본을 놓쳤다).
+ * 문자(TEXT·MTEXT)는 클립보드가 복사한 때 레코드를 들고 오므로 같은 도면·다른 도면·잘라 냄 모두 그것을 쓴다(687차 — 축척마다 옮긴 자리 그대로;
+ * 「About Using the Clipboard」 「It retains all relevant object information」, 클립보드는 복사한 때 객체를 담아 둠. 전에는 다른 도면·잘라 냄이면
+ * 나머지 표현이 지금 표현 자리에서 시작했고, 같은 도면이면 붙일 때의 원본 레코드라 COPYCLIP 뒤 ANNORESET·축척 더하기가 사본에 따라왔다).
  * clip.entities는 commit이 `copyEntity`에 넘기는 사본 그대로(붙여넣기 짝 — 같은 도면이면 핸들이 원본 핸들), scales는 그 차례의 원본 표현.
  * commit(붙여넣기 확정)을 감싸 확정 고리가 클립보드에서 원본 짝을 찾게 하고, 뒤에 남은 표현을 더한 다음 받는 도면 그 공간의 주석 축척을
  * 가진 객체는 그 표현을 보인다(CANNOSCALE을 바꿀 때와 같음). 모두 같은 명령 취소 단계(group). 클립보드 표현을 쓸 객체가 없으면 commit만.
@@ -701,7 +726,7 @@ export function pasteWithScales<T>(
   clip.entities.forEach((e, i) => {
     const s = clip.scales[i];
     if (!s) return;
-    const o = clip.doc === st.doc ? st.doc.entityIndex.get(e.handle) : undefined;
+    const o = clip.doc === st.doc && !s.records ? st.doc.entityIndex.get(e.handle) : undefined;
     if (o) live.set(e, o);
     else scaleOf.set(e, s);
   });
