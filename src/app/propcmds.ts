@@ -15,6 +15,7 @@ import type { App, CommandContext } from './app';
 import { dateTimeText, drawingTimeText } from './datetext';
 import type { DocState } from './docstate';
 import { addEntities, currentElevation, currentProps } from './draw';
+import { askRgb, matchKeyword } from './dashcmds-ask';
 import { form } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -94,13 +95,24 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
       ],
     });
     if (!('keyword' in r)) return;
-    const ask = async (prompt: string) => {
-      const t = await ctx.getPoint(prompt, { allowText: true, preferNumber: true });
+    const ask = async (prompt: string, rawText = false) => {
+      const t = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, rawText });
       return 'text' in t ? t.text.trim() : null;
     };
     switch (r.keyword) {
       case 'C': {
-        const t = await ask('새 색상 [트루컬러(T)/색상표(CO)] <BYLAYER>:');
+        // 친 R,G,B는 글 그대로(rawText), 트루컬러(T)는 빨강,초록,파랑을 더 묻는다(622차 — Autodesk CHPROP 도움말 색상 「Truecolor」, COLOR 541차 꼴).
+        // 전에는 친 「255,0,0」을 점으로 읽어 기본값 BYLAYER로 덮고, 「T」는 오류 글이었다
+        let t = await ask('새 색상 [트루컬러(T)/색상표(CO)] <BYLAYER>:', true);
+        const k = t === null ? null : matchKeyword(t, [{ key: 'T', label: '트루컬러' }, { key: 'CO', label: '색상표' }]);
+        if (k === 'CO') {
+          ctx.print('색상표(색상 책)는 이 웹 버전에서 쓸 수 없습니다. 색 번호나 트루 컬러(T)를 쓰십시오.', 'err');
+          break;
+        }
+        if (k === 'T') {
+          t = await askRgb(ctx, '빨강,초록,파랑 값 입력:');
+          if (t === null) break;
+        }
         const c = parseColorInput(t ?? 'BYLAYER');
         if (!c) ctx.print('색상 이름이나 번호(1~255), BYLAYER, BYBLOCK 또는 빨강,초록,파랑 값을 입력하십시오.', 'err');
         else modifyAll(st, ctx, label, hs, (e) => ({ ...e, color: c }) as Entity);
@@ -339,8 +351,7 @@ export function registerPropCommands(app: App): void {
       let t: string | null = 'text' in r ? r.text : null;
       if ('keyword' in r) {
         // R,G,B는 글 입력(541차 — -COLOR 도움말 트루컬러: 0~255 정수 셋을 쉼표로). 친 「255,0,0」을 점으로 읽어 말없이 끝났다
-        const q = await ctx.getPoint('빨강,초록,파랑 값 입력:', { allowText: true, rawText: true });
-        t = 'text' in q ? q.text : null;
+        t = await askRgb(ctx, '빨강,초록,파랑 값 입력:');
       }
       if (t === null) return;
       const c = parseColorInput(t);

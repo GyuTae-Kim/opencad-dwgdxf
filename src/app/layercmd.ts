@@ -28,6 +28,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { currentLayer, renameLayer, setCurrentLayer, validLayerName } from './layers';
 import { runLayerStateOptions } from './layerstate-cmd';
 import { askText, padWide } from './util2-ui';
+import { askRgb } from './dashcmds-ask';
 import { ft, unmark } from './filetext';
 import { uiText } from './i18n-text';
 
@@ -253,7 +254,7 @@ export function registerDashLayerCommand(app: App): void {
               if (t === null) break;
               const up = t.toUpperCase();
               if (up === 'T' || up === '트루컬러') {
-                const tc = await askWord(ctx, '트루컬러 입력(빨간색,초록색,파란색):');
+                const tc = await askRgb(ctx, '트루컬러 입력(빨간색,초록색,파란색):');
                 if (tc === null) break;
                 color = parseTrueColor(tc);
                 if (!color) ctx.print('0에서 255 사이의 세 값을 쉼표로 입력하십시오.', 'err');

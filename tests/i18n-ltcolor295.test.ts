@@ -73,7 +73,8 @@ describe('선종류·선가중치·색·그리기 순서 묶음의 번역과 294
       ['app/express-draw.ts', 'if (existing && !(await yesNo(ctx, `선종류 "${ft(existing.name)}"이(가) 이미 있습니다. 다시 정의하겠습니까?`, false))) return;'],
       ['app/modify2-util.ts', "const r = await ctx.getPoint(`${prompt} [예(Y)/아니오(N)] <${def ? '예' : '아니오'}>:`, {"],
       ['app/propcmds.ts', 'const r = await ctx.getPoint(`새 객체 색상 입력 [트루컬러(T)] <${colorLabel(cur)}>:`, {'],
-      ['app/propcmds.ts', `const t = await ask('${CHCOLOR}');`],
+      // 622차: 색 물음은 친 R,G,B를 글 그대로 받는다(rawText — 물음 글은 그대로)
+      ['app/propcmds.ts', `let t = await ask('${CHCOLOR}', true);`],
       ['app/propcmds.ts', `const r = await ctx.getPoint('${CHPROP}', {`],
       ['app/dashcmds-tables.ts', `'${LTOPT}',`],
       ['app/dashcmds-tables.ts', 'const t = await askWord(ctx, `선종류 이름 지정 또는 [?] <${ft(cur)}>:`);'],

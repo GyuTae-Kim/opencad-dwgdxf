@@ -18,7 +18,7 @@ import { makeAttribs } from './blocks';
 import { addEntities, currentElevation, currentProps } from './draw';
 import { commitResults } from './modify';
 import { previewOf } from './modify2-util';
-import { askAngleDeg, askLine, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
+import { askAngleDeg, askLine, askOption, askReal, askRgb, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
 import { attReq } from './sysvars';
 import type { Pt } from './view';
 import { ft } from './filetext';
@@ -489,7 +489,7 @@ export async function askColor(ctx: CommandContext, prompt: string, first?: stri
     if (t === null) return null;
     const k = matchKeyword(t, kws);
     if (k === 'T') {
-      const v = await askWord(ctx, '빨강, 초록, 파랑:');
+      const v = await askRgb(ctx, '빨강, 초록, 파랑:');
       const c = v ? parseTrueColor(v) : null;
       if (c) return c;
       ctx.print('0~255 사이 값 세 개를 쉼표로 입력하십시오. 예: 255,128,0', 'err');

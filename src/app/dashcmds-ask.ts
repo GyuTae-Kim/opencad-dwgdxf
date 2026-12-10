@@ -18,6 +18,15 @@ export async function askWord(ctx: CommandContext, prompt: string, keywords: Key
   }
 }
 
+/**
+ * 빨강,초록,파랑(트루컬러) 입력. 친 「255,0,0」은 점으로 읽지 않고 글 그대로(rawText — 541차 COLOR 꼴; 622차에 CHPROP·-LAYER·-LAYERSTATE·
+ * 색 묻기(askColor)가 함께 씀 — 전에는 점으로 읽혀 「255,0」 오류·말없는 되물음·기본값으로 덮음). Enter·클릭이면 null
+ */
+export async function askRgb(ctx: CommandContext, prompt: string): Promise<string | null> {
+  const r = await ctx.getPoint(prompt, { allowText: true, rawText: true });
+  return 'text' in r ? r.text.trim() : null;
+}
+
 /** 글 입력(공백 포함, 줄 끝까지). Enter면 def */
 export async function askLine(ctx: CommandContext, prompt: string, def: string): Promise<string> {
   const app = ctx.app;
