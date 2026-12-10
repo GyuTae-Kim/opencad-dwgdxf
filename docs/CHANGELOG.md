@@ -3,6 +3,37 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(687차): 붙여넣은 주석 문자가 복사한 때 축척 표현 자리를 지키게
+
+주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ③·⑮를 AutoCAD 근거로 정함).
+
+**③ 다른 도면 붙여넣기의 축척마다 자리.** 다른 도면에 붙여넣거나(666차) 같은 도면에서 잘라 낸 뒤 붙여넣은(668차) 주석 문자는 원본의 지금
+표현만 첫 레코드로 쓰고 나머지 축척 표현을 지금 표현 자리에서 다시 만들어, 원본이 축척마다 옮긴 문자 자리를 잃었다. AutoCAD에서 축척 표현마다
+자리는 객체가 지니는 정보다 — ANNORESET 도움말(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-47705AD0-651E-49AA-B23E-D12529D5BA1F.htm):
+「The location of each scale representation of an annotative object can be adjusted using grips.」 그리고 클립보드는 객체 정보를 모두 담는다 —
+「About Using the Clipboard」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-249097BF-F874-48CB-A9CC-0529E960185A.htm):
+「It retains all relevant object information, including block references and 3D aspects.」
+
+**⑮ COPYCLIP 뒤 원본을 바꾼 꼴.** 같은 도면에 원본이 그대로면 붙일 때의 원본 레코드를 옮겨(683차), COPYCLIP 뒤 원본에 한 ANNORESET·축척 더하기가
+붙인 사본에 따라왔다. 같은 도움말: 「Cutting deletes selected objects from the drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때
+객체를 담아 둔다(근거 — 원칙: 담은 뒤 원본을 바꿔도 담긴 것은 그대로라는 낱 문장은 없고, 클립보드에 「담아 둔다(stores)」는 문장과 Windows 클립보드
+일반 원칙).
+
+**바뀐 동작.** 이제 복사할 때(COPYCLIP·CUTCLIP·COPYBASE) 문자(TEXT·MTEXT)의 축척 표현 레코드 사본을 축척 이름과 함께 클립보드에 담고
+(`edit/annoscale/edit.ts` `clipRecordsOf` · `app/annoscale-core.ts` `ClipScales.records`), PASTECLIP·PASTEORIG·PASTEBLOCK은 같은 도면·다른 도면·잘라
+냄 모두 그 사본을 받는 도면 축척 핸들로 바꿔 복사한 때 객체 → 사본만큼 옮겨 쓴다(`adoptClipRecords` — 확정 고리 `fromClip` 한 곳). 레코드가 없는
+객체와 블록 참조·치수·해치·다중 지시선은 전과 같다. 진짜 App으로 셌다(`tests/app/clipreps687.test.ts` — 고치기 전 9 가운데 6 틀림):
+
+| 꼴(원본 주석 문자 1:1+1:2, 1:2 표현을 옮김) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| A TEXT(1:2 표현 +20,+5) → B PASTECLIP | 1:2 표현 = 붙인 자리 | 1:2 표현 = 붙인 자리 + (20, 5) |
+| A MTEXT(1:2 표현 −15,+8) → B PASTECLIP | 1:2 표현 = 붙인 자리 | 1:2 표현 = 붙인 자리 + (−15, 8) |
+| 같은 도면 COPYCLIP → 원본 ANNORESET → PASTECLIP | 1:2 표현 = 붙인 자리(재설정 뒤 원본) | 복사한 때 자리 |
+| 같은 도면 COPYCLIP → 원본 -OBJECTSCALE 1:4 더함 → PASTECLIP | 1:1·1:2·1:4 | 1:1·1:2(복사한 때) |
+| 같은 도면 CUTCLIP → PASTECLIP | 1:2 표현 = 붙인 자리 | 옮긴 자리 그대로 |
+| A → B PASTEBLOCK(블록 안 문자) | 1:2 표현 = 문자 자리 | 옮긴 자리 그대로 |
+| 대조: 같은 도면 원본 그대로 · 옮기지 않은 문자 · 명령 취소 한 번 | 옮긴 자리 · 지금 자리, 높이 2.5 · 돌아감 | 그대로(가드) |
+
 ## 2026-12-11(686차): 블록으로 붙여넣기한 블록 안 주석 객체가 클립보드 축척 표현을 지키게 · 다른 도면에 붙인 주석 블록 참조 크기 가드
 
 주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑦·④를 AutoCAD 근거로 정함).
