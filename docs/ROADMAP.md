@@ -1274,6 +1274,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보(639차, 셈 못 함 — 고치지 않음): ① 638차 다음 후보 ①(PDF 참조 도면층 켬끔 `hiddenLayers` — ULAYERS 근거 먼저)·③(블록 팔레트 `recent` — 항목이 원본
   `doc`을 쥐어 코드 셈 0 유력, 넣는 줄 확인 뒤 가드). ② 날짜(Date) 필드: AutoCAD는 Date 필드를 FIELDEVAL로 고치지 않고 UPDATEFIELD로만 고친다(FIELDEVAL 도움말) —
   이 앱의 `updateFieldsOn`(재생성·저장·플롯)이 Date 필드를 고치는지 진짜 App으로 셈(코드 셈 못 함).
+- [x] DIMLAYER를 도면마다 — 도면 변수 사전에(640차 — 작업자가 고름, 639차 꼴 넓힘 「도면 저장 변수를 브라우저 설정에 두는 자리」): `opencad.` 브라우저 설정 키 38개를
+  AutoCAD 변수와 짝지어 도움말 「Saved in」을 보니 Drawing은 DIMLAYER와 도면 비교 변수 10뿐(PICKSTYLE·TRANSPARENCYDISPLAY·ARRAYASSOCIATIVITY·QPMODE·ANNOAUTOSCALE·
+  SETBYLAYERMODE·FIELDDISPLAY·OFFSETGAPTYPE·XFADECTL 등은 Registry — 셈 0). `app/dimsmart.ts` DIM 도면층(L)이 도면 A의 값을 도면 B의 새 치수·물음 기본값에 줬고 파일에 남지 않았다.
+  근거: DIMLAYER 도움말 「Saved in: Drawing · Initial value: use current」, DXF 머리말 자리 없음 → DICTIONARYVAR(639차 길 `edit/annoscale/vars.ts`). 사전 없는 도면(R12 DXF)은
+  그 도면에만 기억. 시험 `tests/app/dimlayerdocs640.test.ts`(진짜 App, 문서 둘 + DXF·DWG 다시 읽기): 고치기 전 6/7 실패, 가드 2(같은 도면 안 값·R12 도면). DIM 안 U가 도면층(L)도 한 단계로 되돌림.
+- [ ] 다음 후보(640차, 셈 못 함 — 고치지 않음): ① 도면 비교 변수 10(COMPAREHATCH·COMPARETEXT·COMPARETOLERANCE·COMPAREFRONT·COMPARESHOW1·COMPARESHOW2·
+  COMPARESHOWCOMMON·COMPARESHOWRC·COMPARERCSHAPE·COMPARERCMARGIN — 도움말 「Saved in: Drawing」)이 `app/compare-vars.ts` 앞 조각 `opencad.compare.` 한 저장소에
+  레지스트리 변수 6(COMPARECOLOR1·COMPARECOLOR2·COMPARECOLORCOMMON·COMPAREPROPS·XCOMPAREENABLE·XCOMPARECOLORMODE — 셈 0)과 함께 브라우저 설정 — 도면 A에서 바꾼 값이
+  도면 B의 비교에 쓰이는지 진짜 App 두 문서로 셈(「도면 없어도 되는 투명 명령」 길 — 도면이 없을 때 값을 먼저 정함). ② HIDEXREFSCALES(`app/annoscale-core.ts:56`)는
+  공식 도움말 쪽이 없어 근거 없음(셈 밖 — 근거가 나오면).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

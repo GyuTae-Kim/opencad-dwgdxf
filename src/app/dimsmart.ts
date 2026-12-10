@@ -6,7 +6,7 @@
  * - 선을 고른 뒤 다른 선을 누르면 두 선의 각도 치수, 원·호는 반지름·지름·꺾기·호 길이·각도로 바꿀 수 있다.
  * - 치수를 하나 만들면 첫 프롬프트로 돌아가 Enter(또는 Esc)까지 이어진다. 명령 취소(U)는 이 명령에서 만든 마지막 치수를 지운다.
  * - 기준선·계속은 선형·정렬·세로좌표 치수, 정렬(G)·분산(D)은 나란한 선형·정렬, 같은 꼭짓점의 각도, 같은 데이텀 방향의 세로좌표 치수.
- * - 도면층(L)은 DIMLAYER(이 명령이 만드는 새 치수의 도면층 — 이 브라우저에 저장, 처음 값 `.` = 현재 도면층).
+ * - 도면층(L)은 DIMLAYER(이 명령이 만드는 새 치수의 도면층 — 도면 변수 사전에 저장(640차), 처음 값 `.` = 현재 도면층).
  * 치수 객체·블록·연관은 DIMLINEAR 등과 같은 생성 함수(src/edit/dim)와 addDimension(dimcmds)을 쓴다.
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다. 종류 추정·정렬·분산 계산은 src/edit/dim/smart.
  * 배치의 도면 공간(24차): DIMLINEAR·DIMRADIUS 등(22·23차)과 같게, 그 자리에 배치 객체가 없으면 단일 뷰포트에 보이는 모형 객체를
@@ -15,7 +15,7 @@
  * 객체 스냅으로 잡거나 객체를 바로 골라 모형 공간 값의 치수를 만든다. 길이 값은 뷰포트 축척 재지정(dimcmds.viewportScaled), 각도는 그대로,
  * 공간을 넘는 연관은 만들지 않는다. 기준선(B)·계속(C)은 두 번째 원점의 스냅만 — 값은 이전과 같다(DIMCONTINUE·DIMBASELINE과 같다)
  */
-import type { DimensionEntity, Entity, Vec3 } from '../core/model';
+import type { CadDocument, DimensionEntity, Entity, Vec3 } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { formatLength } from '../core/units';
 import {
@@ -36,6 +36,7 @@ import { OSNAP, type PointRef, circlePointRef } from '../edit/dim/assoc';
 import { createJoggedDimension } from '../edit/annot/create';
 import { extDir, linearFeetW, spaceDimensions } from '../edit/annot/dimedit';
 import { type SmartTarget, alignDimensions, distributeEqual, hoverDimLinePoint, linearChoice, parallelLines, pointOnCircle, smartTarget } from '../edit/dim/smart';
+import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
 import type { App, Keyword, PointResult } from './app';
 import { askAngle } from './annot2-common';
 import { VP_PICK, addDimension, pickedViewport, segmentShape, viewportScaled } from './dimcmds';
@@ -43,7 +44,7 @@ import { inheritedRef, objectRef, pointRef } from './dimassoc';
 import { textDialog } from './draw';
 import { commitResults } from './modify';
 import { unlockedOnly } from './layers';
-import { askText, loadPref, savePref } from './util2-ui';
+import { askText } from './util2-ui';
 import type { OverlayGeom, Pt } from './view';
 import type { ViewportXf } from './scene';
 import { circleToPaper, geometryToPaper, modelToPaperVp, paperProjection, paperToModelVp } from './vpsnap';
@@ -78,8 +79,6 @@ interface Target {
   t: SmartTarget;
   vx: ViewportXf | null;
 }
-const DIMLAYER_PREF = 'opencad.DIMLAYER';
-
 export const DIM_MAIN_PROMPT = '객체 선택 또는 첫 번째 치수보조선 원점 지정 또는 [각도(A)/기준선(B)/계속(C)/세로좌표(O)/정렬(G)/분산(D)/도면층(L)/명령 취소(U)]:';
 const MAIN_KWS: Keyword[] = [
   { key: 'A', label: '각도' },
@@ -106,11 +105,18 @@ interface TextOpts {
   rot?: number;
 }
 
-/** DIMLAYER(이 브라우저): '.'이면 현재 도면층 */
-export function dimLayerSetting(): string {
-  const v = loadPref<string>(DIMLAYER_PREF, '.');
-  return typeof v === 'string' && v ? v : '.';
+/**
+ * 그 도면의 DIMLAYER(새 치수의 도면층): '.'이면 현재 도면층. AutoCAD는 도면에 둔다(도움말 「Saved in: Drawing · Initial value: use current」).
+ * DXF 머리말에 자리가 없어 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR에(639차 FIELDEVAL·CANNOSCALE과 같은 길).
+ * 640차: 전에는 이 브라우저 설정이라 도면 A에서 바꾼 값이 도면 B의 새 치수에 쓰이고 파일에는 남지 않았다. 변수가 없거나 빈 글이면 '.'
+ */
+export function dimLayerSetting(doc: CadDocument): string {
+  const v = readDictVar(doc, 'DIMLAYER') ?? dimLayerNoDict.get(doc);
+  return v ? v : '.';
 }
+
+/** 이름 있는 객체 사전이 없는 도면(OBJECTS 절 없는 R12 DXF 등 — DICTIONARYVAR 자리가 없음)의 DIMLAYER: 그 도면에만 기억(파일에는 자리가 없어 남지 않음) */
+const dimLayerNoDict = new WeakMap<CadDocument, string>();
 
 type RadialMode = 'radius' | 'diameter' | 'jogged' | 'arclen' | 'angular';
 const RADIAL_KW: Record<RadialMode, Keyword> = {
@@ -141,7 +147,7 @@ export function registerDimSmartCommand(app: App): void {
       const dv = dimVars(doc, { dimStyle });
       const tol = () => app.view.overlay.pickbox * app.view.pixelSize();
       const layerOpt = (): string | undefined => {
-        const l = dimLayerSetting();
+        const l = dimLayerSetting(doc);
         if (l === '.') return undefined;
         return doc.layers.get(tableKey(l))?.name;
       };
@@ -769,7 +775,7 @@ export function registerDimSmartCommand(app: App): void {
 
       // ---------------------------------------------------------- 도면층(L)
       const layerOption = async (): Promise<void> => {
-        const cur = dimLayerSetting();
+        const cur = dimLayerSetting(doc);
         const r = await ctx.getPoint(`도면층 이름 입력 또는 도면층 이름을 지정할 객체 선택 또는 [현재 사용(.)] <"${cur === '.' ? '현재 사용' : ft(cur)}">:`, {
           keywords: [{ key: '.', label: '현재 사용' }],
           allowText: true,
@@ -789,7 +795,14 @@ export function registerDimSmartCommand(app: App): void {
         }
         if (!next) return;
         if (next !== '.' && !doc.layers.has(tableKey(next))) ctx.print(`도면층 "${ft(next)}"이(가) 없어 새 치수는 현재 도면층에 만듭니다.`);
-        savePref(DIMLAYER_PREF, next);
+        // 그 도면의 변수로 확정(같은 값이면 확정 없음). DIM 묶음 거래에 합쳐지므로 명령 안 U가 끝 작업부터 떼도록 한 단계로 센다
+        if (next !== cur) {
+          const ops = dictVarOps(doc, 'DIMLAYER', next, () => st.session.newHandle());
+          if (ops.length) {
+            st.session.commit({ label: 'DIMLAYER', ops, group: ctx.group });
+            steps.push(ops.length);
+          } else dimLayerNoDict.set(doc, next);
+        }
         ctx.print(`새 치수의 도면층 = ${next === '.' ? '현재 사용' : `"${ft(next)}"`}`);
       };
 

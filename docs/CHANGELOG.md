@@ -3,6 +3,37 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(640차): DIMLAYER가 다른 도면으로 새고 파일에 남지 않던 것 고침
+
+작업자가 고른 거리(639차 꼴 넓힘 — 도면에 저장되는 시스템 변수를 이 브라우저 설정에 두는 자리). `src` 아래 `opencad.` 브라우저 설정 키를 모두 모아(리드 꼴 18줄 +
+설정 도우미로 부르는 키 20 — 모두 38) AutoCAD 변수와 짝짓고 도움말의 「Saved in」을 보니, 도면(Drawing)인데 이 브라우저에 두는 것은 DIMLAYER 하나와 도면 비교(COMPARE) 변수 10개였다
+(나머지는 Registry·사용자 설정·사용자 파일·앱 화면 — 셈 0). DIMLAYER(새 치수의 도면층)는 `app/dimsmart.ts` DIM 도면층(L) 옵션이 이 브라우저 설정(`opencad.DIMLAYER`)에 두어,
+도면 A에서 고른 도면층 이름이 도면 B의 새 치수(B에 같은 이름 도면층이 있으면 그 도면층)와 B 물음 기본값에 쓰였고 도면 파일에는 남지 않았다.
+근거: AutoCAD 도움말 「DIMLAYER (System Variable)」 — Type String · Saved in: Drawing · Initial value: use current(「.」 = 현재 도면층). DXF 머리말에는 DIMLAYER 자리가 없고,
+DXF 참조 DICTIONARYVAR 절은 「setvar·getvar 값을 HEADER에 더하지 않고 DICTIONARYVAR로 둔다」고 적는다(그 절의 변수 목록은 옛 목록이라 CANNOSCALE처럼 DIMLAYER도 없다).
+그래서 639차 FIELDEVAL·CANNOSCALE과 같은 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR로 읽고 쓴다 — `edit/annoscale/vars.ts`(`readDictVar`·`dictVarOps`)를
+그대로 써서 같은 셈을 두 곳에 두지 않는다. 변수가 없거나 빈 글이면 「.」. 도면층(L)은 값이 바뀔 때만 확정한다(DIM 묶음 번호로).
+이름 있는 객체 사전이 없는 도면(OBJECTS 절 없는 R12 DXF 등 — DICTIONARYVAR 자리가 없음)은 그 도면에만 기억한다(파일에 자리가 없어 남지 않고, 다른 도면으로 새지 않음) —
+이것이 없으면 그 도면에서 도면층(L)이 말없이 먹지 않았다(옛 기대 시험 `tests/cmds2/dimsmart.test.ts` 도면층(L)이 고친 뒤 첫 시험에서 잡음 — 그 틀의 도면에 사전이 없음).
+
+| 셈(`tests/app/dimlayerdocs640.test.ts` — 진짜 App, 문서 둘, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① A 도면층(L) DIMS → B(현재 도면층 0)의 새 선형 치수 도면층 | `DIMS`(A 값) | `0` |
+| ② A 도면층(L) DIMS → B 도면층(L) 물음 기본값 | `<"DIMS">` | `<"현재 사용">` |
+| ③ A 도면층(L) DIMS → DXF·DWG 저장 뒤 다시 읽은 도면의 DIMLAYER | 없음 · 없음 | `DIMS` · `DIMS` |
+| ④ 파일에 DIMLAYER DIMS가 든 도면 B(다시 읽은 것), A는 현재 사용 → B 새 치수 | `0` | `DIMS` |
+| DIM 안: 치수 → 도면층(L) DIMS → U | 치수가 사라지고 설정은 남음 | 도면층만 되돌아가고 치수는 남음 |
+| DIM 뒤 되돌리기 한 번 | 설정은 그대로(되돌리기 밖) | 도면층(L) 바꿈도 되돌아감 |
+| 가드 — 같은 도면 안 DIMS → 현재 사용(.) → 다음 DIM | 같음 | 같음 |
+| 가드 — R12 DXF 도면(사전 없음)에서 도면층(L) DIMS, 다른 도면은 현재 사용 | (고친 뒤 더함) | 그 도면 `DIMS` · 다른 도면 `0` |
+
+- 고치기 전 6/7 실패 → 고친 뒤 8 통과(R12 가드는 고친 뒤 더함; 시험 0.2초 — 무게표에 넣지 않음, 무게 없는 파일 4 → 5). 두 문서·다시 읽기는 639차 틀.
+- 명령 취소: DIM 안 확정은 같은 묶음 거래에 합쳐지고 명령 안 U는 그 거래 끝 작업부터 떼므로, 도면층(L) 확정도 한 단계로 센다(U가 먼저 되돌림). 전에는 브라우저 값이라 되돌리기 밖이었다.
+- 바뀐 동작: 앞 판에서 이 브라우저에 둔 DIMLAYER 값은 이제 읽지 않는다 — 도면마다 그 도면 값(없으면 현재 도면층).
+- 셈 밖(다음 후보): 도면 비교 변수 10(COMPAREHATCH·COMPARETEXT·COMPARETOLERANCE·COMPAREFRONT·COMPARESHOW1·COMPARESHOW2·COMPARESHOWCOMMON·COMPARESHOWRC·
+  COMPARERCSHAPE·COMPARERCMARGIN — 도움말 Saved in: Drawing)이 `app/compare-vars.ts` 한 저장소에 레지스트리 변수 6(COMPARECOLOR1·COMPARECOLOR2·COMPARECOLORCOMMON·
+  COMPAREPROPS·XCOMPAREENABLE·XCOMPARECOLORMODE)과 함께 브라우저 설정(진짜 App 셈 못 함). HIDEXREFSCALES는 공식 도움말 쪽이 없어 근거 없음.
+
 ## 2026-12-10(639차): FIELDEVAL이 다른 도면으로 새고 파일에 남지 않던 것 고침
 
 작업자가 고른 거리(638차 다음 후보 ② — 문서를 바꿔도 남는 모듈 상태). FIELDEVAL(필드 자동 업데이트 — 1 열기·2 저장·4 플롯·8 eTransmit·16 재생성)은
