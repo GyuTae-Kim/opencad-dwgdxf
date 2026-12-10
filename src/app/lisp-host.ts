@@ -135,7 +135,9 @@ export function supply(app: App, s: HostState, v: Value): string | null {
     return null;
   }
   if (req.kind === 'entity' && ename) {
-    const e = st?.doc.entityIndex.get(ename.handle);
+    // 객체 하나 물음도 지금 공간의 객체만(662차 — 위 선택 갈래와 같은 `inSpace`): 전에는 색인만 봐 모형에서 배치 객체(배치에서 모형
+    // 객체)를 FILLET 등에 넣었다. 지금 공간 밖 객체 이름은 없는 객체와 같은 글로 받지 않는다(AutoCAD 원칙 — 지금 공간 밖 객체는 쓸 때 거름)
+    const e = st?.inSpace(ename.handle) ? st.doc.entityIndex.get(ename.handle) : undefined;
     if (!e || !req.resolve) return `객체가 없습니다: ${prin1(v)}`;
     req.resolve({ handle: e.handle, point: at ?? pointOn(app, e) });
     return null;

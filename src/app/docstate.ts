@@ -1,6 +1,6 @@
 /** 열린 도면 하나의 상태(메인 스레드) */
 import type { LtVariant } from './psltscale';
-import type { CadDocument, Layout } from '../core/model';
+import type { CadDocument, Layout, ViewportEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { type UnitSettings, unitSettings } from '../core/units';
 import type { LayerState } from '../render/styles';
@@ -150,13 +150,30 @@ export class DocState {
   }
 
   /**
+   * MSPACE 중인 배치 뷰포트 객체(아니면 null) — 지금 뷰포트를 찾는 셈 한 곳(662차: `shown`의 VP 동결과 `layerstate-core`
+   * `currentViewport`가 같이 쓴다)
+   */
+  get msViewportEntity(): ViewportEntity | null {
+    const ms = this.msVp;
+    if (!ms) return null;
+    const e = this.doc.blocks.get(tableKey(ms.layout))?.entities.find((x) => x.handle === ms.handle);
+    return e && e.type === 'VIEWPORT' ? (e as ViewportEntity) : null;
+  }
+
+  /**
    * 보이는 객체인가 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). 객체 선택의 마지막(L)(650차)과 리스프 `ssget` 「L」(651차 —
-   * AutoLISP 「Last visible object added to the database.」)이 같이 쓴다. `entlast`는 거르지 않는다(도움말 「need not be … on a thawed layer」)
+   * AutoLISP 「Last visible object added to the database.」)이 같이 쓴다. `entlast`는 거르지 않는다(도움말 「need not be … on a thawed layer」).
+   * 662차: 배치 뷰포트 안(MSPACE)이면 그 뷰포트에서 동결한 도면층(VPLAYER — VP 동결)의 객체도 안 보임 — 그리기가 그 뷰포트에서 숨기는 칸
+   * (`frozenLayers`)과 같다(전에는 도면층 표만 봐 그 뷰포트에서 보이지 않는 객체를 L이 골랐다). 모형 탭·종이 공간은 VP 동결이 없어 그대로
    */
   shown(h: string): boolean {
     const e = this.doc.entityIndex.get(h);
-    const l = e ? this.layers.get(tableKey(e.layer)) : undefined;
-    return !!e && (!l || (l.on && !l.frozen));
+    if (!e) return false;
+    const k = tableKey(e.layer);
+    const l = this.layers.get(k);
+    if (l && (!l.on || l.frozen)) return false;
+    const vp = this.msViewportEntity;
+    return !vp || !vp.frozenLayers.some((n) => tableKey(n) === k);
   }
 
   /**
