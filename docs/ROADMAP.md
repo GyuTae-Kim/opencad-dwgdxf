@@ -1230,6 +1230,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보(633차, 셈 못 함 — 고치지 않음): ① 632차 다음 후보 ①의 나머지(블록·뷰·UCS·배치·여러 줄 스타일·표 스타일·파일·무늬·그룹 이름 — 알림 글만
   갈릴 것)·③은 그대로. ② 633차의 TEXT 문자처럼 625차 표 밖에 남은 글 값 물음이 있을 수 있음 — `grep -rn "allowText: true" src --include='*.ts'`에서 rawText
   없는 줄 가운데 문자·속성 값·설명을 받는 물음을 다시 모아 진짜 명령으로 셈(633차는 코드 셈도 하지 않음).
+- [x] -VIEW 삭제(D) 이름 여럿의 명령 취소 한 단계(634차 — 작업자가 고름, 새 갈래: 명령 → U → REDO가 도면을 명령 전·뒤와 같게 되돌리는지):
+  「V1,V2」를 치면 `app/viewcmds.ts` `remove`가 이름마다 묶음 번호 없이 따로 확정해 U가 V2만 되돌리고 V1은 지운 채였다 — 이제 명령의 `ctx.group`으로 확정.
+  시험 `tests/app/undoredo634.test.ts`(진짜 App 27꼴 — 표 여덟·뷰포트·블록 정의와 객체 차례·사전·객체·머리말·배치·표 머리·객체 색인을 견줌): 고치기 전 4/27 실패
+  (-VIEW 1 고침·-LAYER 3 결정 거리), 가드 23꼴(-LAYER 옵션 하나·-STYLE·-LINETYPE·-DIMSTYLE·-PURGE·DIMLINEAR 세 꼴·EXPLODE·PASTECLIP 두 꼴·GROUP·LAYOUT N·R·
+  -VIEW S·UCS 이름 저장·MLINE·ERASE·DRAWORDER·-LAYERSTATE)은 U·REDO 뒤 0칸.
+- [ ] 결정 거리(634차 — 사용자 결정): -LAYER 한 명령 안에서 옵션을 둘 이상 쓰면(새로(N) 뒤 색(C)·현재(S)·이름바꾸기(R) 등) U가 마지막 옵션만 되돌려 새로 만든
+  도면층이 남는다 — `app/layercmd.ts` 주석 「한 옵션 = 명령 취소 한 단계」로 정한 꼴이고 AutoCAD 도움말(U·UNDO)이 명령 안 옵션의 명령 취소 단위를 따로 적지 않아 둠.
+  명령 전체를 한 단계로 하려면 `layercmd.ts` 확정 넷(77·88·170·213)과 `app/layers.ts` `setCurrentLayer`·`renameLayer`에 묶음 번호 칸(시험의 `undoLeft` 기대도 함께).
+- [ ] 다음 후보(634차, 셈 못 함 — 고치지 않음): ① 같은 셈 틀로 아직 안 센 명령 — -RENAME(이름 종류 목록이 다른 파일)·-OBJECTSCALE·MLEADER(글 편집기 길)·
+  MATCHPROP(고르기 흐름)·LAYOUT 삭제(D)·복사(C)(시험의 가짜 엔진이 `setSpace`에서 던져 셈 못 함)·TABLE·-INSERT·BHATCH. ② 묶음 번호 없이 확정하는 명령행 길이
+  더 있는지 — `grep -rn "session.commit(" src/app --include='*.ts' | grep -v group`(66줄 — 대화 상자 단추가 대부분)에서 한 명령 안에서 두 번 이상 부를 수 있는 자리를 골라 셈.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
