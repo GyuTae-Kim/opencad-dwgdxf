@@ -100,10 +100,10 @@ async function feed(h: RealApp, cmd: string, steps: (string | string[])[]): Prom
   expect(h.app.pendingInput, `${cmd} 끝남`).toBeFalsy();
 }
 
-/** x = 100에 생긴 복사본을 y로 갈라 축척 표현 수 — 셈 글을 남김 */
-function copyRecs(d: Drawing, tag: string): { a: number[]; b: number[] } {
+/** x(기본 100)에 생긴 복사본을 y로 갈라 축척 표현 수 — 셈 글을 남김 */
+function copyRecs(d: Drawing, tag: string, x = 100): { a: number[]; b: number[] } {
   const c = (d.h.doc.blocks.get(MODEL_SPACE)?.entities ?? []).filter(
-    (e): e is TextEntity => e.type === 'TEXT' && Math.abs((e as TextEntity).insert.x - 100) < 1e-9,
+    (e): e is TextEntity => e.type === 'TEXT' && Math.abs((e as TextEntity).insert.x - x) < 1e-9,
   );
   const at = (y: number): number[] => c.filter((e) => Math.abs(e.insert.y - y) < 1e-9).map((e) => recs(d.h, e.handle));
   const r = { copies: c.length, a: at(0), b: at(20), source: { a: recs(d.h, d.a), b: recs(d.h, d.b) } };
@@ -144,5 +144,16 @@ describe('655차: 같은 내용·다른 축척 주석 문자 여럿을 한 번�
     const d = setup();
     await feed(d.h, 'COPY', [[d.a], '0,0', '100,0', '']);
     expect(copyRecs(d, '(ㅁ)')).toEqual({ a: [1], b: [] });
+  });
+
+  it('(ㅂ) 가드 — -ARRAY 직사각형 1행 3열(간격 100)로 A·B 함께 → 자리마다 A 복사본 1, B 복사본 2', async () => {
+    const d = setup();
+    // 클래식 명령행 배열(`app/dashcmds-array.ts`) — 위 등록 셋에 들지 않아 여기서 등록(없으면 -ARRAY가 연관 ARRAY로 감)
+    const { registerDashArrayCommand } = await import('../../src/app/dashcmds-array');
+    registerDashArrayCommand(d.h.app);
+    // 클래식 배열은 자리마다 고른 객체 전부를 내므로(A1·B1·A2·B2) 한 확정 안에서 같은 원본을 여러 번 씀
+    await feed(d.h, '-ARRAY', [[d.a, d.b], 'R', '1', '3', '100']);
+    expect(copyRecs(d, '(ㅂ) x=100'), '첫 자리').toEqual({ a: [1], b: [2] });
+    expect(copyRecs(d, '(ㅂ) x=200', 200), '둘째 자리').toEqual({ a: [1], b: [2] });
   });
 });
