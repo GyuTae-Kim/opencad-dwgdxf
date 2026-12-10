@@ -1129,6 +1129,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   rawText 없이 받는 `ctx.getPoint` — 친 좌표 꼴 글이 점이 되어 Enter·기본값과 같아지는 자리)이 다른 명령에 있는지 — `grep -rn "allowText: true" src/app`로 rawText 없는
   이름 물음을 모아 진짜 명령으로 셈. ③ AutoCAD FIELD 객체(확장 사전 ACAD_FIELD) — 이 앱은 확장 자료로만 보관해 다른 프로그램에서는 일반 문자(`edit/field/store.ts`
   머리 주석의 한계 — 큰 거리).
+  (②는 625차가 후보 표로 추리고 `askLine` 한 묶음을 셈·고침 — 나머지는 625차 다음 후보)
+- [x] 대시 명령 글 입력 `askLine`의 좌표 꼴 글(625차 — 작업자가 고름, 623차 다음 후보 ②): `app/dashcmds-ask.ts` `askLine`(-INSERT·INSERT 명령행 속성 값·
+  -ATTEDIT 바꿀 글·새 글·새 속성 값·-PLOT 파일 이름·-XREF·-IMAGE 새 경로)이 친 글을 점으로 읽고 「x,y」 글로 되돌려 -INSERT 속성 값 「1,250.00」 → `1,250`·
+  「3,4,5」 → `3,4`·「10<45」 → 극좌표 x,y·「@1,2」 → `11,22`, -ATTEDIT 전역 새 문자열 「1,250.00」 → `1,250` — 이제 rawText(538차 `askString` 꼴, 클릭 점은
+  그대로). 고치기 전 5/9 실패, 시험 `tests/app/askline625.test.ts`(가드 — 「ABC」·Enter·「1,2」·클릭).
+- [ ] 다음 후보(625차, 셈 못 함 — 고치지 않음): ① 같은 파일 `askWord`(점이면 「x,y」 글로 되돌림 — 538차 꼴)는 이름 물음(-LAYER는 따로 `layercmd.ts`·
+  `layerstate-cmd.ts` 안 같은 이름 도우미, -INSERT 블록 이름·-STYLE·-LINETYPE·-DIMSTYLE·-PLOT 이름 등)과 좌표 물음(`dashcmds-plot.ts` 창 구석·간격띄우기 x,y)이
+  섞여 도우미 통째로 rawText를 줄 수 없음 — 이름 물음만 깃발을 넘기는 꼴이면 작음(코드 셈). ② 625차 후보 표 3~7(rawText 없는 이름·글 물음 — 도면층 이름
+  `vpcmds.ts`·`laytools.ts`·`filecmds-layout.ts`, 블록 이름 `annotate.ts`·`modify2.ts`, 뷰·UCS·배치·도면층 상태·여러 줄 스타일·표 스타일 이름, 하이퍼링크·
+  검사 레이블·속성 이름, LISP 파일·무늬·그룹 이름)은 진짜 명령으로 아직 세지 않음(`.runtime/r625/progress.md` 표). ③ INSERT 명령행 속성 값(`blockinsert.ts`
+  `attributeValues` — 같은 `askLine`이라 함께 고쳐짐)은 대화 상자 길이라 따로 시험으로 세지 않음.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
