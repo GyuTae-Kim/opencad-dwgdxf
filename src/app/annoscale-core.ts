@@ -484,9 +484,10 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
   return annotativeFlag(e.xdata) === true;
 }
 
-/** 복사본의 원본: 직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체 */
+/** 복사본의 원본: 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체 */
 function findCopySource(app: App, st: DocState, block: string, e: Entity): Entity | null {
-  const pool = new Set([...app.lastSelection, ...st.selection]);
+  // 지금 고른 것이 먼저(653차): 그립 복사는 물음 없이 고른 것만 복사해 직전 선택이 앞 명령의 것으로 남는다 — 그 안의 같은 내용 다른 객체를 원본으로 삼지 않게
+  const pool = new Set([...st.selection, ...app.lastSelection]);
   const same = (a: Entity): boolean => {
     if (a.type !== e.type || a.handle === e.handle || !a.xdict) return false;
     switch (e.type) {
