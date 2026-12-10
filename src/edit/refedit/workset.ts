@@ -347,13 +347,19 @@ export function planSave(inp: SaveInput): SavePlan {
   };
 }
 
+/** 객체가 가리키는 블록(대문자 — 블록 참조·치수·테이블, 없으면 빈 글) */
+export function blockRef(e: Entity): string {
+  return (e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && e.block ? tableKey(e.block) : '';
+}
+
 /** 지금 쓰이는 블록 이름(대문자). except의 객체는 빼고 센다 */
 export function referencedBlocks(doc: CadDocument, except: ReadonlySet<string> = new Set()): Set<string> {
   const out = new Set<string>();
   for (const b of doc.blocks.values())
     for (const e of b.entities) {
       if (except.has(e.handle)) continue;
-      if ((e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && e.block) out.add(tableKey(e.block));
+      const k = blockRef(e);
+      if (k) out.add(k);
     }
   return out;
 }
@@ -368,6 +374,35 @@ export function dropBlocksOps(doc: CadDocument, keys: readonly string[], used: R
     ops.push({ kind: 'blockDef', key: k, before: def, after: null });
     const rec = doc.blockRecords.get(k);
     if (rec) ops.push({ kind: 'blockRecord', key: k, before: rec, after: null });
+  }
+  return ops;
+}
+
+/**
+ * 아무도 쓰지 않는 블록 keys(except의 객체는 쓰임으로 세지 않음)와, 지운 블록 안에서만 쓰이던 이름 없는 블록(*U·*D …)을 차례로 지우는 작업(619차).
+ * 정의 복사기는 이름 없는 블록을 늘 새 사본으로 만들어 그 안의 중첩 이름 없는 블록도 새 사본이라, 바깥 블록을 지우면 함께 쓰지 않게 된다(전에는
+ * 바깥만 지워 중첩 사본이 남았다). 지운 블록 밖의 객체가 쓰는 블록은 둔다. 첫 칸은 `dropBlocksOps(doc, keys, referencedBlocks(doc, except))`와 같다.
+ */
+export function dropUnusedBlocksOps(doc: CadDocument, keys: readonly string[], except: ReadonlySet<string> = new Set()): EditOp[] {
+  const skip = new Set(except);
+  const gone = new Set<string>();
+  const ops: EditOp[] = [];
+  for (let todo = keys; todo.length; ) {
+    const used = referencedBlocks(doc, skip);
+    const next: string[] = [];
+    for (const k of todo) {
+      if (gone.has(k)) continue;
+      const drop = dropBlocksOps(doc, [k], used);
+      if (!drop.length) continue;
+      gone.add(k);
+      ops.push(...drop);
+      for (const e of doc.blocks.get(k)!.entities) {
+        skip.add(e.handle);
+        const r = blockRef(e);
+        if (r.startsWith('*') && !/^\*(MODEL|PAPER)_SPACE/.test(r)) next.push(r);
+      }
+    }
+    todo = next;
   }
   return ops;
 }

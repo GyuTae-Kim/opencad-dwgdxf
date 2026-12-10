@@ -15,7 +15,7 @@ import { type EditOp, type Transaction, applyOps, inverseTransaction } from '../
 import { definitionName, isDynamicDefinition, isDynamicReference } from '../edit/dynblock';
 import { type RefXf, chainXf, invertXf, xfScale } from '../edit/refedit/xform';
 import { type Importer, bindMapper, createImporter, reverseMapper } from '../edit/refedit/names';
-import { type RefTarget, dropBlocksOps, extendBlocks, openWorkingSet, planSave, referencedBlocks, seedAllocator } from '../edit/refedit/workset';
+import { type RefTarget, blockRef, dropBlocksOps, dropUnusedBlocksOps, extendBlocks, openWorkingSet, planSave, referencedBlocks, seedAllocator } from '../edit/refedit/workset';
 import { affApply } from '../edit/geom/math';
 import { insertsOf } from '../edit/util/blockutil';
 import type { App, CommandContext } from './app';
@@ -631,7 +631,12 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
   const changedFile = plan.changed + plan.added + plan.removed > 0;
   if (changedFile) {
     applyOps(xdoc, xops);
-    app.engine.edit(file.docId, xops);
+    // 619차: 바뀐 블록 참조는 이름 없는 블록의 새 사본을 가리킨다(정의 복사기) — 아무도 쓰지 않게 된 원래 이름 없는 블록(과 그 안에서만 쓰이던
+    // 중첩 이름 없는 블록)을 지운다(저장마다 쌓였다; AutoCAD도 쓰지 않는 이름 없는 블록은 도면을 열 때 지움). 다른 참조가 쓰면 둔다
+    const replaced = plan.defOps.flatMap((o) => (o.kind === 'modify' ? [blockRef(o.before)] : [])).filter((k) => k.startsWith('*'));
+    const drop = dropUnusedBlocksOps(xdoc, replaced);
+    applyOps(xdoc, drop);
+    app.engine.edit(file.docId, [...xops, ...drop]);
     const fmt = docSaveFormat(xdoc);
     app.ui.setBusy(`${ft(file.name)} 저장하는 중…`, 0.5);
     try {
@@ -652,7 +657,8 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
     }
   }
   const removed = new Set(plan.removeWorking.map((o) => (o.kind === 'remove' ? o.entity.handle : '')));
-  const ops = [...plan.removeWorking, ...dropBlocksOps(st.doc, sess.createdBlocks, referencedBlocks(st.doc, removed))];
+  // 619차: 열 때 만든 이름 없는 블록 안의 중첩 사본(정의 복사기가 만든 — createdBlocks에 없음)까지
+  const ops = [...plan.removeWorking, ...dropUnusedBlocksOps(st.doc, sess.createdBlocks, removed)];
   commitAsOne(st, sess.depth, 'REFEDIT', ops);
   endSession(app, sess);
   for (const d of app.docs) expandXrefBounds(app, d);
