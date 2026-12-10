@@ -16,6 +16,7 @@ import { listTableStyles } from '../edit/table/style';
 import { INSUNITS_MM } from '../edit/util/calc';
 import type { App, CommandContext } from './app';
 import { makeAttribs } from './blocks';
+import { styleVars } from './dimstyle';
 import { blockGeometry, drawGeometry } from './blockpreview';
 import { addEntities, currentProps } from './draw';
 import { type LoadedDrawing, loadedDrawings, onLoadedDrawingsChange, pickAndReadDrawings } from './drawingfiles';
@@ -542,8 +543,11 @@ class DesignCenter {
         if (!s) return '';
         const v = s.vars;
         // 562차: DIMTXT·DIMASZ는 치수 스타일 관리자 설명(문자 높이·화살표 크기)과 같은 글. 565차: DIMSCALE도 관리자 설명(전체 축척)과 같은 소수 여섯째 —
-        // 단위 없는 비율이라 도면 단위 꼴은 아님(417차 판단), 없으면 기본 1(관리자 기본값과 같음)
-        return `DIMSCALE ${valueText(v.DIMSCALE ?? 1, 6)} · DIMTXT ${valueText(v.DIMTXT, 6)} · DIMASZ ${valueText(v.DIMASZ, 6)}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
+        // 단위 없는 비율이라 도면 단위 꼴은 아님(417차 판단).
+        // 669차: 스타일에 없는 값은 관리자와 같은 셈 한 곳(styleVars — 관리자·편집 커널·DWG 저장이 쓰는 기본값)으로 — 전에는 「-」.
+        // AutoCAD 치수 스타일은 모든 변수에 값이 있다(AutoCAD 원칙 — 문장 없음). 문자 스타일 이름은 스타일에 있을 때만(기본값 이름을 붙이지 않음)
+        const d = styleVars(s);
+        return `DIMSCALE ${valueText(d.DIMSCALE, 6)} · DIMTXT ${valueText(d.DIMTXT, 6)} · DIMASZ ${valueText(d.DIMASZ, 6)}${v.DIMTXSTY ? ` · ${ft(String(v.DIMTXSTY))}` : ''}`;
       }
       case 'mleaderStyle': {
         // 562차 셈: 다중 지시선 스타일 관리자 설명도 날 값이라 같은 글 — 그대로

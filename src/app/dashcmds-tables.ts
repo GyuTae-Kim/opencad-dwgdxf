@@ -5,6 +5,7 @@
  */
 import { pushAll } from '../core/arrays';
 import { DIM_VAR_DEFAULTS } from '../core/dimvars';
+import { formatLength } from '../core/units';
 import type { DimStyle, DimensionEntity, Entity, HeaderValue, TextStyle } from '../core/model';
 import { tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
@@ -214,7 +215,8 @@ function listStyles(ctx: CommandContext, pattern: string): void {
     const s = doc.textStyles.get(tableKey(n))!;
     ctx.print(`스타일 이름: "${ft(s.name)}"  글꼴 파일: ${ft(styleFontText(s))}`);
     const gen = [s.generation & 2 ? '반대로' : '', s.generation & 4 ? '거꾸로' : '', s.flags & 4 ? '수직' : ''].filter(Boolean).join(', ') || '보통';
-    ctx.print(`   높이: ${fmt4(s.height)}  폭 비율: ${fmt4(s.widthFactor)}  기울기 각도: ${degText(s.oblique)}  생성: ${gen}`);
+    // 669차: 높이는 길이 값 — AutoCAD LUPREC 「display precision for linear units」·TEXT 높이 물음과 같은 formatLength(전에는 소수 넷째 고정). 폭 비율은 비율이라 그대로
+    ctx.print(`   높이: ${formatLength(s.height, ctx.app.active!.units)}  폭 비율: ${fmt4(s.widthFactor)}  기울기 각도: ${degText(s.oblique)}  생성: ${gen}`);
   }
   ctx.print(`현재 문자 스타일: ${ft(String(doc.header.get('$TEXTSTYLE') ?? 'Standard'))}`);
 }
@@ -254,7 +256,8 @@ async function runDashStyle(app: App, ctx: CommandContext): Promise<void> {
   // 높이(주석이면 용지 문자 높이)
   let annotative = textStyleAnnotative(doc, s.name);
   for (;;) {
-    const r = await ctx.getPoint(`${annotative ? '용지 문자 높이 지정' : '문자 높이 지정'} 또는 [주석(A)] <${fmt4(s.height)}>:`, {
+    // 669차: 기본값은 ? 목록·TEXT 높이 물음과 같은 길이 꼴(LUNITS·LUPREC)
+    const r = await ctx.getPoint(`${annotative ? '용지 문자 높이 지정' : '문자 높이 지정'} 또는 [주석(A)] <${formatLength(s.height, st.units)}>:`, {
       keywords: [{ key: 'A', label: '주석' }],
       preferNumber: true,
       allowText: true,

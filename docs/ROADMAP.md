@@ -1446,6 +1446,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   넣으며 `prepareNew`가 확장 사전을 지우고 확정 고리는 배치 블록만 봐, 블록 안 주석 문자가 축척 표현을 모두 잃음(진짜 App 셈: 확장 사전 없음·표현 0 —
   AutoCAD가 블록 안 주석 객체 표현을 들고 가는지 근거 먼저; BLOCK 명령 길과 함께 볼 것) ⓑ 같은 도면에서 원본이 남았는데 이전 선택이 바뀌면 여전히 고르기
   모음에서 못 찾아 지금 축척 하나(667차 ⓐ 앞 조각 — 짝이 클립보드 사본이라; 원본 핸들로 색인 객체를 짝으로 볼지 — 코드만).
+- [x] 566~577차 옛 결정 거리 셋을 AutoCAD 쪽으로(669차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」): ① CDORDER 순서 옮기기 단축키는
+  결정(그대로 — AutoCAD도 단추만) ② 디자인센터 치수 스타일 설명의 빈 DIMTXT·DIMASZ 「-」를 관리자와 같은 `styleVars` 값으로(`app/designcenter.ts`)
+  ③ -STYLE ? 목록 높이·높이 물음 기본값을 `formatLength`(LUNITS·LUPREC — `app/dashcmds-tables.ts`)로. 고치기 전 진짜 App 어긴 것 ② 4·③ 4
+  (`tests/app/acadvalues669.test.ts`). 바뀐 동작은 CHANGELOG 669차 절.
+  결정 거리(669차 — 리드): 치수 스타일에 없는 변수의 기본값을 MEASUREMENT로 가를지(DIMTXT·DIMASZ 도움말 처음 값 0.18 imperial / 2.5 metric) —
+  지금은 관리자·편집 커널(`edit/dim/vars.ts`)·DWG 저장(`io/dwg/writer/tables.ts`)·조회가 영국식 기본값 표 하나, 그리기(`render/build.ts` `dimVars`)는
+  기본값 → 머리말 $DIM → 스타일 꼴이라, 가르면 화면만이 아니라 그림·저장이 바뀐다(원칙 부딪침 — 고치지 않음).
+  다음 후보(669차 셈 — 코드만): ⓐ -STYLE 높이 물음 입력이 `Number(r.text)`라 건축·공학 단위 글(`0'-3"`)을 못 읽음(TEXT 높이 물음 `parseFloat`도 같은 갈래)
+  ⓑ 위 그리기 길과 편집 커널이 빈 치수 변수를 다르게 품(머리말 $DIM을 볼지).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
@@ -4890,13 +4899,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 셈(577차 — `role: 'option'` 아홉 자리·listbox 여덟): option은 모두 listbox 안(밖 0, setAttribute·큰따옴표 꼴 0)이고 부모 listbox인데 키보드로 고를 수 없는 자리는 CDORDER 고침 뒤 0 — 이 갈래 다음 후보 없음
   (주석 축척 ↑↓ 그대로·블록 팔레트 항목 tabindex 0·키 처리(4023 Tab 자리 판단 그대로)·추가 각도·설계 센터(573)·도면층 도구(575)·두 스타일 목록(576)·CDORDER(577)는 활성 항목·화살표 있음).
 - [ ] 결정 거리(577차): CDORDER 순서 옮기기 단축키(Alt/Ctrl+↑↓ 등) — APG 재배열 목록은 「위로」·「아래로」 단추가 기본이고 새 키는 다른 단축키·화면 읽기 프로그램 키와 겹칠 수 있어 사용자 결정. 지금은 단추만.
+  **결정(12-10 — 그대로: AutoCAD처럼 단추만)** — AutoCAD CDORDER 도움말은 색 목록 순서를 「Move Up」·「Move Down」 단추로만 옮기고 키보드 단축키가 없다(669차 확인).
 - [ ] 다음 후보(562~570차가 남긴 것): HATCHEDIT 선 간격 물음 기본값 `<${c.spacing}>`(`app/hatchedit.ts:227` 날 값 — 같은 뜻 이웃이 -HATCH 선 간격 `fmt4`·HATCH 「현재 설정」 `_USER` 간격 `formatLength` 둘이라 566차 축척처럼 갈릴 수 있음, 먼저 진짜 App 시험으로 셈)·
   결정 거리: XATTACH 회전 각도 물음 기본값(`app/blkcmds-xref.ts:76`·`:167` 날 값 — ① 끝 0 뺀 소수 넷째 `+toFixed(4)`(ATTEDIT 새 회전 각도 `app/dashcmds-insert.ts:423`·-HATCH 각도 꼴 — 끝이 있는 값 그대로, 57.2958) ② 정수 `toFixed(0)`(CHANGE 새 블록 회전 각도 `app/propcmds.ts:208`·ROTATE·HATCHEDIT 각도 꼴 — 57, `45d30'`의 45.5가 「46」); 기본값이 변수인 각도 물음 넓게도 ① 4줄·② 7줄·-STYLE 기울기 `degText` 소수 여섯째 1줄; 고르면 xrefrot567 셈 6을 0으로)·
   결정 거리 표시: 그라데이션 색조 물음 기본값 `<${g.tint}>`(`app/dashcmds-hatch.ts:665` 날 값 — 같은 뜻 이웃인 HATCH 대화 상자 숫자 칸·「현재 설정」 `(색조 …)`도 모두 날 값이라 따를 꼴이 없음)·
   MLEADERSTYLE 고침 상자 숫자 칸 6개(`app/annot2-leader.ts:589`~`:607` — 날 값을 칸에 넣고 확인하면 칸 글 그대로 저장, 칸 글만 자르면 고치지 않은 값까지 바뀌어 보이는 글과 저장 값을 갈라야 함)·
   결정 거리: 해치 무늬 축척 글(`app/hatchedit.ts:237` -HATCHEDIT 물음 기본값 `<${c.scale}>`·`app/hatchcmd.ts:269` HATCH 「현재 설정」 `s.scale` 날 값 — ① 이웃 -HATCH·LIST 꼴 소수 넷째 끝 0 남김(1도 「1.0000」 — AutoCAD 물음 꼴) ② 끝 0 뺀 소수 넷째 `+toFixed(4)`(끝이 있는 값 그대로 — MLEADER 연결선 물음 꼴); 고르면 hatchscale566 셈 4를 0으로, `tests/i18n-hatch294.test.ts`가 「축척 = 1」 번역 글·소스 줄 앞 조각을 고정)·
-  결정 거리: 디자인센터 치수 스타일 설명의 DIMTXT·DIMASZ가 스타일에 없을 때 「-」(`app/designcenter.ts:461` `valueText(undefined)`) ↔ 치수 스타일 관리자 앱 기본값 「0.18」(`styleVars` — 566차 시험으로 셈, 미터식 도면에서도 0.18; AutoCAD 처음 값이 영국식 0.18·미터식 2.5로 갈려 근거가 서지 않음)·
-  결정 거리: 문자 스타일 높이의 두 꼴(STYLE 대화 상자 소수 여섯째 ↔ -STYLE ? 목록·물음 기본값 `app/dashcmds-tables.ts:217`·`:257` `fmt4` 소수 넷째 고정 — 563차 셈: 어느 쪽이 맞는지 AutoCAD 근거가 서지 않음)·
+  결정 거리: 디자인센터 치수 스타일 설명의 DIMTXT·DIMASZ가 스타일에 없을 때 「-」(`app/designcenter.ts:461` `valueText(undefined)`) ↔ 치수 스타일 관리자 앱 기본값 「0.18」(`styleVars` — 566차 시험으로 셈, 미터식 도면에서도 0.18; AutoCAD 처음 값이 영국식 0.18·미터식 2.5로 갈려 근거가 서지 않음)
+  — **풀림(669차 — AutoCAD처럼 두 화면 같은 셈)**: 디자인센터도 관리자와 같은 `styleVars`(관리자·편집 커널·DWG 저장이 쓰는 기본값)로 보임; 값이 없는 변수를
+  MEASUREMENT로 가를지(미터식 2.5)는 그리기·저장까지 바뀌는 원칙 부딪침이라 리드 결정 거리(669차 줄)·
+  결정 거리: 문자 스타일 높이의 두 꼴(STYLE 대화 상자 소수 여섯째 ↔ -STYLE ? 목록·물음 기본값 `app/dashcmds-tables.ts:217`·`:257` `fmt4` 소수 넷째 고정 — 563차 셈: 어느 쪽이 맞는지 AutoCAD 근거가 서지 않음)
+  — **풀림(669차 — AutoCAD처럼 LUPREC)**: -STYLE 두 자리를 TEXT 높이 물음과 같은 `formatLength`(LUNITS·LUPREC)로; STYLE 대화 상자 높이 칸은 입력 칸이라
+  소수 여섯째 그대로(칸 글을 줄이면 저장 값이 바뀜)·
   배치 플롯 스탬프의 축척 글(`app/filecmds-stamp.ts:88` 저장 축척 trimNum 소수 넷째 ↔ 두 대화 상자의 배치 축척 칸 1:1 — 어느 축척을 찍을지부터, AutoCAD 플롯 스탬프 근거 없음). 먼저 진짜 App 시험으로 센다.
   결정 거리: 같은 뷰의 공간 낱말(-VIEW ? 「종이」 ↔ 뷰 관리자 「배치」 — `app/viewcmds.ts:97`·`:180` — AutoCAD 한국어판 낱말 근거 없음).
 - [x] 초점 복귀 감사(465차 — 겹쳐 뜨는 것 12 갈래·닫는 길 46: ① 글 편집기 「형식 더 보기」·휴대폰 「⋯ 도구 더 보기」를 다시 눌러 접으면 사파리 꼴에서 숨은 칸에 남았다 본문으로 →
