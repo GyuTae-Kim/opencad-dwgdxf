@@ -27,13 +27,17 @@ export async function askRgb(ctx: CommandContext, prompt: string): Promise<strin
   return 'text' in r ? r.text.trim() : null;
 }
 
-/** 글 입력(공백 포함, 줄 끝까지). Enter면 def */
+/**
+ * 글 입력(공백 포함, 줄 끝까지). Enter면 def. 친 글은 좌표 꼴이어도 글 그대로(rawText — 625차: -INSERT·INSERT 속성 값·-ATTEDIT 새 글에 친
+ * 「1,250.00」·「3,4,5」·「10<45」·「@1,2」를 점으로 읽어 「1,250」·「3,4」·극좌표·마지막 점에서 잰 x,y 글로 바꿔 넣었다 — 538차 askString 꼴).
+ * 클릭한 점은 전처럼 「x,y」 글
+ */
 export async function askLine(ctx: CommandContext, prompt: string, def: string): Promise<string> {
   const app = ctx.app;
   const prev = app.cmd.acceptSpaces;
   app.cmd.acceptSpaces = true;
   try {
-    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true });
+    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, rawText: true });
     if ('text' in r) return r.text;
     if ('point' in r) return `${+r.point.x.toPrecision(12)},${+r.point.y.toPrecision(12)}`;
     return def;
