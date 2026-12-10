@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(644차): 잠긴 도면층의 주석 객체를 주석 축척 명령이 바꾸던 것 고침
+
+작업자가 고른 거리(643차 다음 후보 — 잠긴 도면층 객체를 바꾸는 남은 편집 길). AutoCAD는 잠긴 도면층의 객체를 편집 명령에서 빼고 바꾸지 않는다
+(도면층 잠금 도움말 — 643차 근거 그대로). 그립 끌기·Delete 키·문맥 메뉴부터 셌다: 그립 끌기(`app/modify.ts` GRIPEDIT — 보통 그립과
+배열·동적 블록·표 셀 특수 그립 모두)·다기능 그립 메뉴(`gripmenu.ts`)·Delete 키(→ ERASE)는 이미 거르고, 문맥 메뉴는 명령을 부를 뿐이다(코드·진짜 App 셈).
+남은 길 가운데 주석 축척 명령 — -OBJECTSCALE(추가·삭제)·OBJECTSCALE·AIOBJECTSCALEADD·AIOBJECTSCALEREMOVE·ANNORESET·ANNOUPDATE(`app/annoscale.ts`) —
+은 고른 객체를 거르지 않아 잠긴 도면층 주석 문자의 축척 표현·위치·주석 표지를 말없이 바꿨다(643차 CHANGELOG의 「-OBJECTSCALE은 이미 거른다」는
+코드 셈이 틀렸다 — 진짜 App으로 세니 바뀜). 이제 다섯 명령이 함께 쓰는 고르기 도우미 `annotativeOf`가 `unlockedOnly`를 한 번 거치고
+(같은 셈 한 곳), 그 도우미를 쓰지 않는 ANNOUPDATE만 고르기 뒤에 같은 `unlockedOnly`로 거른다(새 도우미 0).
+
+| 셈(`tests/app/lockanno644.test.ts` — 진짜 App, 잠긴 도면층 L의 문자, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| -OBJECTSCALE 추가(A) 1:2(축척 1:1 문자) | 1:2 표현 더함 · 알림 0 | 그대로 · 「잠긴 도면층의 객체 1개는 뺐습니다.」 |
+| -OBJECTSCALE 삭제(D) 1:2(1:1·1:2) | 1:2 표현 지움 | 그대로 · 알림 |
+| AIOBJECTSCALEADD(1:2 문자, 지금 축척 1:1) | 1:1 표현 더함 | 그대로 · 알림 |
+| AIOBJECTSCALEREMOVE(1:1·1:2) | 1:1 표현 지움 | 그대로 · 알림 |
+| ANNORESET(옮긴 문자 — 1:2 표현은 옛 자리) | 1:2 표현 옮김 | 그대로 · 알림 |
+| ANNOUPDATE(주석 스타일의 주석 아닌 문자) | 주석으로 바꿈 | 그대로 · 알림 |
+| 대조 Delete 키(고른 선 → ERASE)·GRIPEDIT 신축(고른 선의 시작 그립) | 그대로 · 알림(이미 거름) | 같음 |
+| 가드 — 잠기지 않은 도면층, 여섯 꼴 + 대조 둘 | 여덟 모두 바뀜 | 같음 |
+
+- 고치기 전 6/16 실패 → 고친 뒤 16 통과(시험 파일 0.10초 — 무게표에 넣지 않음, 무게 없는 파일 8 → 9).
+- 옛 기대 시험(명령을 부르는 annoscale·annodefpoints610·annodimhook611·roundtrip621·undoredo634·i18n 등 9파일 — 잠기지 않은 도면층)은 고치기 전·뒤 모두 통과.
+- 다음 후보(코드 셈): 해치 편집(`hatchcmd.ts`·`dashcmds-hatch.ts` — 경계 고르기는 셈 밖일 수 있음)·글 편집(`textedit/`)·그룹(`editcmds2-query.ts`)·
+  참조 편집 작업 세트(`refedit.ts`)·`util2-select.ts`·`filecmds-layout.ts` — ROADMAP 644차 줄.
+
 ## 2026-12-10(643차): 잠긴 도면층의 객체를 CHPROP·CHANGE·LAYMCH·LAYCUR가 바꾸던 것 고침
 
 작업자가 고른 거리(새 갈래 — 잠긴 도면층 객체를 바꾸는 편집 길). AutoCAD는 잠긴 도면층의 객체를 고를 수는 있어도 편집 명령에서 빼고(「N개가 잠긴 도면층에 있습니다」)

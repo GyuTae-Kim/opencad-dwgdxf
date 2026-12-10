@@ -48,6 +48,7 @@ import {
 import { applyObjectScales, applyScaleList, objectScaleDialog, resetList, scaleListDialog } from './annoscale-ui';
 import { askKeyword, askText, askYesNo } from './util2-ui';
 import { ft } from './filetext';
+import { unlockedOnly } from './layers';
 
 const unquote = (t: string): string => t.trim().replace(/^"(.*)"$/, '$1').trim();
 
@@ -57,12 +58,16 @@ function listOf(st: DocState): AnnoScale[] {
   return l.length ? l : defaultScales(isMetric(st.doc));
 }
 
-/** 고른 객체 가운데 주석 객체(나머지 수도) */
-function annotativeOf(st: DocState, handles: string[]): { list: Entity[]; other: number } {
+/**
+ * 고른 객체 가운데 주석 객체(나머지 수도). 잠긴 도면층의 객체는 빼고 알린다(644차 — 편집 명령과 같은 `unlockedOnly`;
+ * 전에는 -OBJECTSCALE·OBJECTSCALE·AIOBJECTSCALEADD·AIOBJECTSCALEREMOVE·ANNORESET이 잠긴 도면층 주석 객체의 축척 표현을 바꿨다)
+ */
+function annotativeOf(app: App, handles: string[]): { list: Entity[]; other: number } {
+  const st = app.active!;
   const idx = new ScaleIndex(st.doc);
   const list: Entity[] = [];
   let other = 0;
-  for (const h of handles) {
+  for (const h of unlockedOnly(app, handles)) {
     const e = st.doc.entityIndex.get(h);
     const s = e ? annoState(st.doc, e, idx) : null;
     if (e && s && !s.foreign) list.push(e);
@@ -224,7 +229,7 @@ export function registerAnnoScaleCommands(app: App): void {
       const st = app.active!;
       const hs = await ctx.getSelection('주석 객체 선택:');
       if (!hs.length) return;
-      const { list, other } = annotativeOf(st, hs);
+      const { list, other } = annotativeOf(app, hs);
       if (other) ctx.print(`${other}개는 주석 객체가 아닙니다.`);
       if (!list.length) return;
       await objectScaleDialog(app, st, list.map((e) => e.handle), ctx.group);
@@ -238,7 +243,7 @@ export function registerAnnoScaleCommands(app: App): void {
       const st = app.active!;
       const hs = await ctx.getSelection('주석 객체 선택:');
       if (!hs.length) return;
-      const { list, other } = annotativeOf(st, hs);
+      const { list, other } = annotativeOf(app, hs);
       if (other) ctx.print(`${other}개는 주석 객체가 아닙니다.`);
       if (!list.length) return;
       const k = await askKeyword(
@@ -288,7 +293,7 @@ export function registerAnnoScaleCommands(app: App): void {
     const st = app.active!;
     const hs = await ctx.getSelection('주석 객체 선택:');
     if (!hs.length) return;
-    const { list, other } = annotativeOf(st, hs);
+    const { list, other } = annotativeOf(app, hs);
     if (other) ctx.print(`${other}개는 주석 객체가 아닙니다.`);
     if (!list.length) return;
     const s = currentFor(app, st);
@@ -307,7 +312,7 @@ export function registerAnnoScaleCommands(app: App): void {
       const st = app.active!;
       const hs = await ctx.getSelection('주석 객체 선택:');
       if (!hs.length) return;
-      const { list, other } = annotativeOf(st, hs);
+      const { list, other } = annotativeOf(app, hs);
       if (other) ctx.print(`${other}개는 주석 객체가 아닙니다.`);
       const env = envFor(st);
       const ops: EditOp[] = [];
@@ -327,7 +332,8 @@ export function registerAnnoScaleCommands(app: App): void {
     title: '주석 업데이트',
     run: async (ctx) => {
       const st = app.active!;
-      const hs = await ctx.getSelection();
+      // 잠긴 도면층의 문자는 빼고 알린다(644차 — 전에는 잠긴 도면층 문자를 주석으로·주석 아님으로 바꿨다)
+      const hs = unlockedOnly(app, await ctx.getSelection());
       if (!hs.length) return;
       ensureScaleList(st, 'ANNOUPDATE', ctx.group);
       const env = envFor(st);
