@@ -14,7 +14,7 @@ import { matchNameList } from '../edit/layercmd';
 import { annotativeFlag, textStyleAnnotative, withAnnotativeFlag } from '../edit/annoscale/xdata';
 import { columns, degText } from '../edit/script/dash';
 import type { App, CommandContext, Keyword } from './app';
-import { askAngleDeg, askInteger, askOption, askReal, askRealAngle, askWord, askYN, fmt4 } from './dashcmds-ask';
+import { askAngleDeg, askInteger, askOption, askReal, askRealAngle, askNameWord, askYN, fmt4 } from './dashcmds-ask';
 import { dimensionBlockOps } from './dimcmds';
 import { purgeable } from './editcmds';
 import { fileNameMode } from './script';
@@ -103,7 +103,7 @@ async function runDashPurge(app: App, ctx: CommandContext): Promise<void> {
     ctx.print(`${label} 소거는 이 웹 버전에서 지원하지 않습니다(재료·플롯 스타일·형태·비주얼 스타일·고립된 데이터는 이 앱이 만들거나 고치지 않습니다).`);
     return;
   }
-  const spec = (await askWord(ctx, '소거할 이름 입력 <*>:')) ?? '*';
+  const spec = (await askNameWord(ctx, '소거할 이름 입력 <*>:')) ?? '*';
   const verify = await askYN(ctx, '소거할 각 이름을 확인하시겠습니까?', true);
   const found = purgeable(app);
   const table = (kind: PurgeKind) =>
@@ -225,9 +225,9 @@ async function runDashStyle(app: App, ctx: CommandContext): Promise<void> {
   const cur = String(doc.header.get('$TEXTSTYLE') ?? 'Standard');
   let name: string;
   for (;;) {
-    const t = await askWord(ctx, `문자 스타일 이름 입력 또는 [?] <${ft(cur)}>:`);
+    const t = await askNameWord(ctx, `문자 스타일 이름 입력 또는 [?] <${ft(cur)}>:`);
     if (t === '?') {
-      listStyles(ctx, (await askWord(ctx, '나열할 문자 스타일 입력 <*>:')) ?? '*');
+      listStyles(ctx, (await askNameWord(ctx, '나열할 문자 스타일 입력 <*>:')) ?? '*');
       continue;
     }
     name = t ?? cur;
@@ -242,7 +242,7 @@ async function runDashStyle(app: App, ctx: CommandContext): Promise<void> {
   ctx.print(before ? '기존 스타일.' : '새 스타일.');
   const s: TextStyle = before ? structuredClone(before) : ({ name, handle: st.session.newHandle(), flags: 0, height: 0, widthFactor: 1, oblique: 0, generation: 0, lastHeight: 2.5, font: 'txt', bigFont: '' } as TextStyle);
   // 글꼴 이름의 공백은 Enter다(스크립트와 같다). 공백이 든 이름은 "…"로 감싼다
-  const fontText = (await askWord(ctx, `전체 글꼴 이름 또는 글꼴 파일 이름(TTF 또는 SHX) 지정 <${ft(styleFontText(s))}>:`)) ?? '';
+  const fontText = (await askNameWord(ctx, `전체 글꼴 이름 또는 글꼴 파일 이름(TTF 또는 SHX) 지정 <${ft(styleFontText(s))}>:`)) ?? '';
   if (fontText.trim()) {
     const f = parseFontSpec(fontText.trim());
     s.font = f.font;
@@ -318,12 +318,12 @@ async function runDashLinetype(app: App, ctx: CommandContext): Promise<void> {
       continue;
     }
     if (k === 'L') {
-      const spec = await askWord(ctx, '로드할 선종류 입력:');
+      const spec = await askNameWord(ctx, '로드할 선종류 입력:');
       if (!spec) continue;
       if (fileNameMode(app)) {
         // 스크립트·FILEDIA 0: 선종류 파일 이름을 묻는다(이 앱은 내장 정의만 쓴다)
         const metricDef = Number(doc.header.get('$MEASUREMENT') ?? 1) === 1 ? 'acadiso.lin' : 'acad.lin';
-        const file = await askWord(ctx, `선종류 파일 지정 <${metricDef}>:`);
+        const file = await askNameWord(ctx, `선종류 파일 지정 <${metricDef}>:`);
         if (file && !/^acad(iso)?(\.lin)?$/i.test(file.replace(/^.*[\\/]/, ''))) ctx.print(`"${ft(file)}"은(는) 읽을 수 없습니다. 이 앱의 표준 선종류 정의에서 로드합니다.`);
       }
       const metric = Number(doc.header.get('$MEASUREMENT') ?? 1) === 1;
@@ -348,7 +348,7 @@ async function runDashLinetype(app: App, ctx: CommandContext): Promise<void> {
     // 설정
     for (;;) {
       const cur = String(doc.header.get('$CELTYPE') ?? 'ByLayer');
-      const t = await askWord(ctx, `선종류 이름 지정 또는 [?] <${ft(cur)}>:`);
+      const t = await askNameWord(ctx, `선종류 이름 지정 또는 [?] <${ft(cur)}>:`);
       if (t === null) break;
       if (t === '?') {
         const names = [...doc.linetypes.values()].map((l) => l.name);
@@ -442,9 +442,9 @@ async function runDashDimstyle(app: App, ctx: CommandContext): Promise<void> {
   /** 이름 또는 <치수 선택>으로 스타일 고르기. ~이름이면 비교 */
   const pickStyle = async (): Promise<{ style: DimStyle; compare: boolean } | null> => {
     for (;;) {
-      const t = await askWord(ctx, '치수 스타일 이름 입력, [?] 또는 <치수 선택>:');
+      const t = await askNameWord(ctx, '치수 스타일 이름 입력, [?] 또는 <치수 선택>:');
       if (t === '?') {
-        list((await askWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
+        list((await askNameWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
         continue;
       }
       if (t === null) {
@@ -468,7 +468,7 @@ async function runDashDimstyle(app: App, ctx: CommandContext): Promise<void> {
   };
   switch (k) {
     case '?':
-      list((await askWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
+      list((await askNameWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
       return;
     case 'ST': {
       const s = cur();
@@ -538,10 +538,10 @@ async function runDashDimstyle(app: App, ctx: CommandContext): Promise<void> {
         return;
       }
       for (;;) {
-        const t = await askWord(ctx, '새 치수 스타일의 이름 입력 또는 [?]:');
+        const t = await askNameWord(ctx, '새 치수 스타일의 이름 입력 또는 [?]:');
         if (t === null) return;
         if (t === '?') {
-          list((await askWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
+          list((await askNameWord(ctx, '나열할 치수 스타일 입력 <*>:')) ?? '*');
           continue;
         }
         if (BAD_NAME.test(t)) {
