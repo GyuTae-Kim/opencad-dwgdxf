@@ -31,7 +31,6 @@ import type {
 import { BYBLOCK, BYLAYER, normalizeHandle, tableKey } from '../core/model';
 import { lwCount } from '../core/lwpoly';
 import { SCENE_BLOCK_TAIL, SPLINE_MAX_DEGREE, blockWorkLimit, hatchFillWorkLimit, minsertGrid, sceneWorkLimit } from '../core/limits';
-import { DIM_VAR_CODES } from '../core/dimvars';
 import { ACI_RGB } from '../core/color';
 import { type FrameKind, frameSetting } from '../core/framevars';
 import {
@@ -64,7 +63,7 @@ import { type Affine, type TextEngine, type TextLayout, affMul } from '../text/l
 import { type ShxFont, ShxRunner } from '../text/shx';
 import { parseProxyGraphics } from './proxy';
 import { type DimensionGeometry, generateDimensionGeometry } from '../edit/dim/generate';
-import { dimStyleOf, dimStyleVars, linearFactor } from '../edit/dim/vars';
+import { dimStyleOf, linearFactor, rawDimVars } from '../edit/dim/vars';
 import { arcTextDrawParts, arcTextUseProxy } from './arctext';
 import { codepageToEncoding, decoderFor } from '../core/codepage';
 import { mlineDrawing } from '../edit/mline/draw';
@@ -1994,23 +1993,19 @@ export class SceneBuilder {
   // 치수·지시선
   // -------------------------------------------------------------------------
 
-  private dimVars(styleName: string, overrides: Record<number, string | number> | undefined, e?: { dimType?: number; subtype?: string }): Record<string, number | string> {
+  private dimVars(styleName: string, overrides: Record<number, string | number> | undefined, e?: { dimType?: number; subtype?: string; xdata?: DimensionEntity['xdata'] }): Record<string, number | string> {
     // 그 종류의 하위 스타일(이름$2 등)이 있으면 그것(AutoCAD와 같다), 표에 없는 이름이면 STANDARD — 676차: 편집 커널·조회와 같은 고르기 한 곳
-    const ds: DimStyle | undefined = dimStyleOf(this.doc, { dimStyle: styleName, ...e });
-    // 675차: 편집 커널·관리자·DWG 저장과 같은 채우기 한 곳 — 스타일의 빈 칸은 처음 값, 머리말 $DIM…은 스타일이 없을 때만
-    // (전에는 스타일 앞에 머리말을 깔아 스타일에 없는 DIMTXT가 머리말 값이었다 — 공차 글이 저장 뒤 바뀜). 머리말을 훑을 때만 준비 일로 센다.
-    // 676차 ⓑ: R14 이전 스타일의 옛 변수 옮기기·스타일 확장 자료까지 편집 커널·조회와 같은 한 곳(`dimStyleVars`)
-    const out = dimStyleVars(this.doc, ds);
+    const ds: DimStyle | undefined = dimStyleOf(this.doc, { dimStyle: styleName, dimType: e?.dimType, subtype: e?.subtype });
+    // 675차: 스타일의 빈 칸은 처음 값, 머리말 $DIM…은 스타일이 없을 때만 — 머리말을 훑을 때만 준비 일로 센다
     if (!ds) {
       let dims = 0;
       for (const k of this.doc.header.keys()) if (k.startsWith('$DIM')) dims++;
       this.prepWork += dims >> 1;
     }
-    if (overrides) for (const [code, v] of Object.entries(overrides)) {
-      const name = DIM_VAR_CODES[Number(code)];
-      if (name) out[name] = v;
-    }
-    return out;
+    // 678차: 스타일 고르기·채움·옛 변수·확장 자료·객체 재지정 풀기(핸들 코드 340~347 → 이름·옛 DIMUNIT 270 → DIMLUNIT·DIMFRAC)를 편집 커널·
+    // 조회와 같은 한 곳(`rawDimVars`)으로 — 전에는 재지정을 DIM_VAR_CODES 날 값으로만 덮어, 340 DIMTXSTY 핸들 재지정이 있는 블록 없는 치수의
+    // 간단 그리기 글이 글 스타일을 못 찾고(기본 글꼴) 편집 뒤 다시 지은 블록·조회는 그 스타일이었다
+    return rawDimVars(this.doc, { dimStyle: styleName, overrides, dimType: e?.dimType, subtype: e?.subtype, xdata: e?.xdata });
   }
 
   private dimension(e: DimensionEntity, ctx: Ctx): void {
