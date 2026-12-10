@@ -95,7 +95,9 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
       ],
     });
     if (!('keyword' in r)) return;
-    const ask = async (prompt: string, rawText = false) => {
+    // 친 글은 좌표 꼴(「1,2」)이어도 글 그대로(rawText) — 이름·값 물음(도면층·선종류·선가중치·투명도·선종류 축척)에 친 「1,2」를 점으로 읽으면
+    // Enter와 같은 null이 되어 기본값(ByLayer·BYLAYER)으로 객체를 말없이 덮었다(623차, 622차 색 물음 꼴). 두께는 수 「지정」 물음이라 옛 꼴(결정 거리)
+    const ask = async (prompt: string, rawText = true) => {
       const t = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, rawText });
       return 'text' in t ? t.text.trim() : null;
     };
@@ -158,7 +160,7 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
         break;
       }
       case 'T': {
-        const v = Number(await ask('새 두께 지정 <0.0000>:'));
+        const v = Number(await ask('새 두께 지정 <0.0000>:', false));
         if (Number.isFinite(v)) modifyAll(st, ctx, label, hs, (e) => ({ ...e, thickness: v || undefined }) as Entity);
         break;
       }
