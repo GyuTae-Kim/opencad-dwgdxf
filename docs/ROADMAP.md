@@ -1304,8 +1304,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `unlockedOnly(app, await ctx.getSelection(…))`로(뺀 수 알림, 같은 셈 한 곳 `app/layers.ts`). 시험 `tests/app/lockedit643.test.ts`(진짜 App 12개): 고치기 전 5/12 실패,
   대조 MOVE·잠기지 않은 도면층 가드 여섯. 이미 다른 꼴로 거르는 길(코드 셈): 특성 팔레트(`propedit.ts` `lockedLayers`)·FIND 바꾸기·표 칸·MLEDIT·-OBJECTSCALE·구속·UPDATEFIELD.
 - [ ] 다음 후보(643차, 코드 셈 — 진짜 명령 셈 전): `getSelection`을 쓰면서 잠금 거르기 낱말이 없는 편집 파일 — `app/annoscale.ts`(5곳 — `annoscale-core.ts` 잠금 줄과
-  어디서 이어지는지 먼저)·`dashcmds-hatch.ts`(4곳)·`hatchcmd.ts`(해치 편집)·`textedit/dom.ts`·`textedit/editor.ts`(글 편집)·`util2-select.ts`·`refedit.ts`(작업 세트)·
-  `editcmds2-query.ts`(그룹)·`filecmds-layout.ts`; 그립 끌기·Delete 키·문맥 메뉴 길(`app.ts`·`ui/shell.ts`)도 진짜 App으로 셈. 객체를 바꾸지 않는 것(조회·고르기·내보내기·보기)은 셈 밖.
+  어디서 이어지는지 먼저)(644차가 고침)·`dashcmds-hatch.ts`(4곳)·`hatchcmd.ts`(해치 편집)·`textedit/dom.ts`·`textedit/editor.ts`(글 편집)·`util2-select.ts`·`refedit.ts`(작업 세트)·
+  `editcmds2-query.ts`(그룹)·`filecmds-layout.ts`; 그립 끌기·Delete 키·문맥 메뉴 길(`app.ts`·`ui/shell.ts`)도 진짜 App으로 셈(644차 셈 — 이미 거름). 객체를 바꾸지 않는 것(조회·고르기·내보내기·보기)은 셈 밖.
+- [x] 잠긴 도면층의 주석 객체를 바꾸던 주석 축척 명령(644차 — 작업자가 고름, 643차 다음 후보): -OBJECTSCALE(추가·삭제)·OBJECTSCALE·AIOBJECTSCALEADD·
+  AIOBJECTSCALEREMOVE·ANNORESET·ANNOUPDATE(`app/annoscale.ts`)가 고른 객체를 잠금으로 거르지 않아 잠긴 도면층 주석 문자의 축척 표현·위치·주석 표지를 말없이 바꿨다
+  (643차 줄의 「-OBJECTSCALE은 이미 거름」은 코드 셈이 틀렸다 — 진짜 App 셈으로 바뀜). 다섯 명령이 함께 쓰는 `annotativeOf`가 `unlockedOnly`를 한 번 거치고(같은 셈 한 곳),
+  ANNOUPDATE만 고르기 뒤 같은 `unlockedOnly`. 시험 `tests/app/lockanno644.test.ts`(진짜 App 16개): 고치기 전 6/16 실패, 대조(Delete 키 → ERASE·GRIPEDIT 신축 —
+  이미 거름)·잠기지 않은 도면층 가드 여덟. 그립 끌기는 보통 그립(`modify.ts` 핫 그립·고른 객체)·배열(`assocarray-grips.ts`)·동적 블록(`dynblock.ts`)·표 셀(`tablecell.ts`)·
+  여러 단 문자(`mtextcols-grips.ts`)·다기능 그립 메뉴(`gripmenu.ts`) 모두 이미 거르고(코드 셈 — 보통 그립은 진짜 App 셈), 문맥 메뉴(`ctxmenu.ts`)는 명령을 부를 뿐이다.
+- [ ] 다음 후보(644차, 코드 셈 — 진짜 명령 셈 전): 643차 줄의 남은 파일 — 해치 편집(`hatchcmd.ts:304`·`dashcmds-hatch.ts` 242·263·303·576 — 경계 고르기면
+  객체를 바꾸지 않아 셈 밖일 수 있음)·글 편집(`textedit/`)·그룹(`editcmds2-query.ts` 122·150 — 그룹 구성원은 객체를 안 바꿀 수 있어 근거 먼저)·참조 편집 작업 세트
+  (`refedit.ts` 545·774·793)·`util2-select.ts`(288·465)·`filecmds-layout.ts`(304·469 — CHSPACE 꼴이면 객체를 옮김).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
