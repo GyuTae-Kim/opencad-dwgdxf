@@ -303,5 +303,6 @@ describe('668차: 같은 도면에서 잘라 낸·지운 원본의 주석 객체
     expect(ins, '새 블록 참조(시험 전제)').toBeTruthy();
     expect([...(annoState(t.a.doc, ins!)?.scales ?? [])].length, '블록 참조는 주석 아님').toBe(0);
     // 셈(668차 — 고치지 않음): 블록 안 문자는 확장 사전이 없어 축척 표현 0(`prepareNew`가 지우고 확정 고리는 배치 블록만 봄) — ROADMAP 668차 다음 후보
+    // — 풀림(686차 — 블록 안 문자도 클립보드 표현, `tests/app/pasteblockanno686.test.ts`)
   });
 });
