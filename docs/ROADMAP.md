@@ -1551,6 +1551,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이름을 안 써 대소문자로 갈리는 꼴 0, 앱 코드 0. 바뀐 동작은 CHANGELOG 679차 절. 다음 후보(679차 셈 — 코드만): ⓐ `msInfo`·
   `msViewportEntity` 같은 셈 두 곳(동작 같음 — 모을지는 리드 판단) ⓑ 한 핸들을 두 객체가 나눠 쓴 파일이면 색인은 뒤 블록 객체가 이겨
   `msInfo`가 뷰포트를 못 찾을 수 있음(AutoCAD 명령이 만들지 않는 값 — 규격 밖, 표본 없음).
+- [x] 배치 뷰포트 안 객체 선택 「ALL」·리스프 `(ssget "A")`의 뷰포트 동결 도면층(681차 — 리드가 정함, 662차 다음 후보 ⓐ): MSPACE에서 ALL
+  (`allPick`)·ssget 「A」(`thawed`)가 도면층 표 동결만 봐 그 뷰포트에 VPLAYER로 동결한 도면층의 모형 객체까지 고르던 것(ERASE 「ALL」이 보이지
+  않는 선을 지움)을 `app/docstate.ts` `vpFrozen`(뷰포트 찾기는 `msViewportEntity` 한 곳, 모형 공간 객체만 — `shown`·`thawed`가 같이 씀)으로
+  고침. 근거: SELECT 「All … except those objects on frozen or on locked layers.」 + VPLAYER Freeze 「Objects on frozen layers are not displayed,
+  regenerated, or plotted.」(VP 동결도 같은 낱말·그 뷰포트에서 같은 결과 — 선택 문장은 도움말에 없음, 662차 원칙과 같은 쪽). 고치기 전 진짜 App
+  8 가운데 3 틀림(`tests/app/vpfrozenall681.test.ts` — 동결 안 한 뷰포트·모형 탭·종이 공간·MSPACE 중 종이 객체·도면층 표 동결은 가드).
+  바뀐 동작은 CHANGELOG 681차 절. 다음 후보(681차 셈 — 코드만): ⓐ 658차 다음 후보 ⓐ(QSELECT·SELECTSIMILAR·FILTER 등 「모두」 꼴)가 MSPACE
+  VP 동결을 어떻게 보는지도 그 셈 때 함께(이번엔 셈 안 함).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
@@ -1566,7 +1574,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   객체 하나 물음(FILLET 등)에 다른 공간 객체 이름을 넣으면 받던 것을 652차 `inSpace`(`app/lisp-host.ts`)로 고침. 고치기 전 진짜 App 7 가운데 3 틀림
   (`tests/app/vpfrozenlast662.test.ts`). entlast·모형 탭·종이 공간은 그대로. 바뀐 동작은 CHANGELOG 662차 절.
   다음 후보(662차 셈 — 코드만): ⓐ 객체 선택 「ALL」·`(ssget "A")`(`allPick`·`thawed`)는 MSPACE 뷰포트 동결을 안 봄 — SELECT 「All … except those
-  objects on frozen … layers」의 frozen이 VP 동결도 뜻하는지 근거 먼저 ⓑ `app/view.ts` `msZoom`·`msInfo`(CadView — MSPACE 뷰포트 변환)도 뷰포트 객체를
+  objects on frozen … layers」의 frozen이 VP 동결도 뜻하는지 근거 먼저 **풀림(681차 — AutoCAD처럼; VPLAYER Freeze도 같은 낱말·그 뷰포트에서 같은 결과, `DocState.vpFrozen` 한 곳)** ⓑ `app/view.ts` `msZoom`·`msInfo`(CadView — MSPACE 뷰포트 변환)도 뷰포트 객체를
   찾는지 Read로 보고, 그렇다면 `DocState.msViewportEntity`로 모을지(같은 셈 두 곳 — 동작 같음). — 679차 셈(코드): `msInfo`는 핸들 색인으로
   따로 찾으나 핸들·배치 이름 대소문자로 갈리는 꼴 0(아래 679차 줄) — 모으지 않음, 같은 셈 두 곳은 다음 후보로 남김.
 - [x] 마지막 점·다시 부를 직전 명령을 도면마다(661차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑤): `App.lastPoint`·
