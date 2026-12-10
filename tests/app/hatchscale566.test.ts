@@ -220,8 +220,9 @@ describe('해치 무늬 축척 글 — HATCHEDIT 물음 기본값·HATCH 현재 
       expect(x, `DIMSTYLE 관리자 설명(시험 전제): ${t.slice(0, 200)}`).toBeTruthy();
       return [x![1]!, x![2]!];
     });
-    // 셈(결정 거리 — 이 차수는 고치지 않는다): 디자인센터는 값이 없음을 「-」로, 관리자는 앱 기본값 0.18(DIM_VAR_DEFAULTS)을 보인다.
-    // AutoCAD의 DIMTXT·DIMASZ 처음 값은 영국식 0.18 · 미터식 2.5(도면 템플릿)라 값이 없는 스타일에 어느 글이 맞는지 근거가 서지 않는다.
-    expect({ measurement: h.doc.header.get('$MEASUREMENT'), center, manager }).toEqual({ measurement: 1, center: ['-', '-'], manager: ['0.18', '0.18'] });
+    // 셈(566차 — 그때 디자인센터는 값이 없음을 「-」로, 관리자는 앱 기본값 0.18(DIM_VAR_DEFAULTS)을 보였다).
+    // 669차(사용자 결정 12-10 「오토캐드와 같은 방향으로」): 디자인센터도 관리자와 같은 셈 한 곳(styleVars)이라 기대만 새 동작으로 —
+    // 미터식 2.5로 가를지(MEASUREMENT)는 그리기·저장까지 바뀌는 리드 결정 거리(tests/app/acadvalues669.test.ts)
+    expect({ measurement: h.doc.header.get('$MEASUREMENT'), center, manager }).toEqual({ measurement: 1, center: ['0.18', '0.18'], manager: ['0.18', '0.18'] });
   });
 });
