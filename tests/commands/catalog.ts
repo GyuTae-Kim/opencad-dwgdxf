@@ -94,7 +94,8 @@ const BROWSER_PREF = '이 브라우저에 남는 설정을 바꾼다';
 export const NO_TRY: Readonly<Record<string, string>> = {
   OFFSETGAPTYPE: BROWSER_PREF,
   ARRAYASSOCIATIVITY: BROWSER_PREF,
-  FIELDEVAL: BROWSER_PREF,
+  // 639차: FIELDEVAL은 이제 도면 변수(DICTIONARYVAR) — 써 보기에서 빼는 까닭은 그림이 바뀌지 않음
+  FIELDEVAL: '필드를 언제 다시 계산할지만 정한다(그림이 바뀌지 않음)',
   FIELDDISPLAY: BROWSER_PREF,
   LAYERPMODE: BROWSER_PREF,
   SETBYLAYERMODE: BROWSER_PREF,

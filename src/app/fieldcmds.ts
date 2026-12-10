@@ -14,6 +14,7 @@ import { objectField, varField } from '../edit/field/code';
 import { type FieldContext, evaluateTemplate, objectProperty } from '../edit/field/evaluate';
 import { formatDate } from '../edit/field/format';
 import { applyTemplate, fieldTemplate, isFieldHost, updateEntityFields } from '../edit/field/store';
+import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
 import { ft } from './filetext';
 
 // ---------------------------------------------------------------------------
@@ -54,37 +55,27 @@ export function onFieldDisplayChange(f: (v: number) => void): () => void {
 }
 
 // ---------------------------------------------------------------------------
-// FIELDEVAL(필드 자동 업데이트): 1 열기, 2 저장, 4 플롯, 8 eTransmit, 16 재생성. AutoCAD는 도면에 두지만 저장 자리를
-// 확인할 실물이 없어 FIELDDISPLAY처럼 이 브라우저의 사용자 설정에 둔다(기본 31 = 모두)
+// FIELDEVAL(필드 자동 업데이트): 1 열기, 2 저장, 4 플롯, 8 eTransmit, 16 재생성. AutoCAD는 도면에 둔다(도움말 「Saved in: Drawing」,
+// 처음 값 31) — DXF 참조 DICTIONARYVAR 절의 변수 목록대로 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR에.
+// 639차: 전에는 이 브라우저의 사용자 설정이라 도면 A에서 바꾼 값이 도면 B의 필드 갱신에 쓰이고 파일에는 남지 않았다
 // ---------------------------------------------------------------------------
-
-const EVAL_KEY = 'opencad.fieldeval';
-let evalBits: number | null = null;
 
 export type FieldEvent = 'open' | 'save' | 'plot' | 'etransmit' | 'regen';
 const EVENT_BIT: Record<FieldEvent, number> = { open: 1, save: 2, plot: 4, etransmit: 8, regen: 16 };
 
-export function fieldEval(): number {
-  if (evalBits === null) {
-    try {
-      // 빈 글은 기본값(410차 — 저장된 값 읽기 견딤: 전에는 손으로 비운 값이 0으로 읽혀 필드를 고치지 않았다)
-      const raw = localStorage.getItem(EVAL_KEY);
-      const v = Number(raw);
-      evalBits = raw !== null && raw.trim() !== '' && Number.isInteger(v) && v >= 0 && v <= 31 ? v : 31;
-    } catch {
-      evalBits = 31;
-    }
-  }
-  return evalBits;
+/** 도면의 FIELDEVAL. 변수가 없거나 0~31 정수가 아니면(빈 글 포함 — 410차 견딤) 처음 값 31, 도면이 없어도 31 */
+export function fieldEval(doc?: CadDocument): number {
+  const raw = doc ? readDictVar(doc, 'FIELDEVAL') : undefined;
+  const v = Number(raw);
+  return raw !== undefined && raw.trim() !== '' && Number.isInteger(v) && v >= 0 && v <= 31 ? v : 31;
 }
 
-export function setFieldEval(v: number): void {
-  evalBits = Math.max(0, Math.min(31, Math.round(v)));
-  try {
-    localStorage.setItem(EVAL_KEY, String(evalBits));
-  } catch {
-    /* 저장할 수 없는 환경 */
-  }
+/** 그 도면의 FIELDEVAL을 바꾼다(명령 취소 한 단계 — 같은 값이면 확정하지 않음) */
+export function setFieldEval(st: DocState, v: number, group?: number): void {
+  const n = Math.max(0, Math.min(31, Math.round(v)));
+  if (n === fieldEval(st.doc)) return;
+  const ops = dictVarOps(st.doc, 'FIELDEVAL', String(n), () => st.session.newHandle());
+  if (ops.length) st.session.commit({ label: 'FIELDEVAL', ops, group });
 }
 
 /**
@@ -94,7 +85,7 @@ export function setFieldEval(v: number): void {
  */
 export function updateFieldsOn(app: App, event: FieldEvent, opt: { fileName?: string } = {}): number {
   const st = app.active;
-  if (!st || !(fieldEval() & EVENT_BIT[event])) return 0;
+  if (!st || !(fieldEval(st.doc) & EVENT_BIT[event])) return 0;
   const r = fieldUpdateOps(st, undefined, opt.fileName);
   if (r.ops.length) st.session.commit({ label: 'UPDATEFIELD', ops: r.ops });
   return r.ops.length;
@@ -555,11 +546,12 @@ export function registerFieldCommands(app: App): void {
     name: 'FIELDEVAL',
     title: '필드 자동 업데이트',
     transparent: true,
-    noDoc: true,
     async run(ctx, arg) {
+      // 도면 변수(639차) — 열린 도면의 값을 묻고 바꾼다(DIMASSOC 꼴)
+      const st = app.active!;
       let v = arg?.trim();
       if (!v) {
-        const r = await ctx.getPoint(`FIELDEVAL에 대한 새 값 입력 <${fieldEval()}>:`, { preferNumber: true });
+        const r = await ctx.getPoint(`FIELDEVAL에 대한 새 값 입력 <${fieldEval(st.doc)}>:`, { preferNumber: true });
         if (!('text' in r)) return;
         v = r.text.trim();
       }
@@ -568,7 +560,7 @@ export function registerFieldCommands(app: App): void {
         ctx.print('0에서 31 사이의 정수를 입력하십시오.', 'err');
         return;
       }
-      setFieldEval(n);
+      setFieldEval(st, n, ctx.group);
     },
   });
 

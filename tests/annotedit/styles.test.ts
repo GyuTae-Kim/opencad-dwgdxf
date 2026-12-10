@@ -248,9 +248,10 @@ describe('지시선 연관·치수 문자 각도·FIELDEVAL', () => {
     registerFieldCommands(h.app);
     const tpl = '%<\\AcVar Filename \\f "%fn6">%';
     const t = add(h, { ...entityDefaults(), type: 'TEXT', handle: '', insert: { x: 0, y: 0, z: 0 }, height: 2.5, text: 'old.dwg', rotation: 0, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 0, valign: 0, xdata: [encodeFieldXData(tpl, 'old.dwg')] } as TextEntity);
-    setFieldEval(0);
+    // 639차: FIELDEVAL은 도면 변수 — 그 도면에 바꾼다
+    setFieldEval(h.st, 0);
     expect(updateFieldsOn(h.app, 'save', { fileName: 'new.dwg' })).toBe(0);
-    setFieldEval(31);
+    setFieldEval(h.st, 31);
     expect(updateFieldsOn(h.app, 'save', { fileName: 'new.dwg' })).toBe(1);
     expect((h.doc.entityIndex.get(t.handle) as TextEntity).text).toBe('new.dwg');
   });
