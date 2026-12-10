@@ -53,6 +53,7 @@ import {
   visibleStates,
 } from './layerstate-core';
 import { askYesNo, padWide } from './util2-ui';
+import { askRgb } from './dashcmds-ask';
 import { ft, unmark } from './filetext';
 import { uiText } from './i18n-text';
 
@@ -254,7 +255,7 @@ async function editState(app: App, ctx: CommandContext, name: string): Promise<v
           const t = await askWord(ctx, '색상 이름 또는 번호(1-255) 입력 또는 [트루컬러(T)]:');
           if (t === null) break;
           if (t.toUpperCase() === 'T') {
-            const tc = await askWord(ctx, '트루컬러 입력(빨간색,초록색,파란색):');
+            const tc = await askRgb(ctx, '트루컬러 입력(빨간색,초록색,파란색):');
             if (tc === null) break;
             color = parseTrueColor(tc);
             if (!color) ctx.print('0에서 255 사이의 세 값을 쉼표로 입력하십시오.', 'err');

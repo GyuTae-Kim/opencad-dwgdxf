@@ -107,7 +107,8 @@ describe('배치·출력 묶음의 번역과 300차가 남긴 것(301차)', () =
       ['app/vpcmds.ts', "{ key: 'N', label: '새 동결' },"],
       ['app/vpcmds.ts', "const r = await ctx.getPoint(`자르기 객체 선택 또는 [폴리곤(P)${vp.clipBoundary ? '/삭제(D)' : ''}] <폴리곤>:`, {"],
       ['app/vports.ts', `await ctx.getPoint('${VPCFG}', {`],
-      ['app/propcmds.ts', `const t = await ask('${CHCOLOR}');`],
+      // 622차: 색 물음은 친 R,G,B를 글 그대로 받는다(rawText — 물음 글은 그대로)
+      ['app/propcmds.ts', `let t = await ask('${CHCOLOR}', true);`],
       ['app/dashcmds-hatch.ts', `return askColor(ctx, '${HCOLOR}', k ?? t);`],
       ['app/dashcmds-hatch.ts', `'${HADV}',`],
       ['app/undocmd.ts', `const r = await ctx.getPoint('${UNDO}', {`],
