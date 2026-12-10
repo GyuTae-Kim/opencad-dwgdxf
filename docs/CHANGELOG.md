@@ -3,6 +3,43 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(676차): 치수 스타일 고르기·스타일에서 오는 값을 그리기·편집 커널·조회가 한 곳으로
+
+주제는 리드가 정함(675차 다음 후보 ⓐ·ⓑ).
+
+### ⓐ 표에 없는 스타일 이름 — 그리기는 STANDARD, 편집 커널·조회는 머리말이던 것
+치수·공차가 가리키는 스타일 이름이 치수 스타일 표에 없거나 비었을 때, 그리기(`render/build.ts` `dimVars` — 공차·옛 지시선)와 분해
+(`app/inquiry.ts` `drawnDimVars`)는 그 이름 다음 STANDARD를 골랐고, 편집 커널(`edit/dim/vars.ts` `rawDimVars`·측정 몫 `rawLfac` — 블록 없는
+치수 그림·편집 뒤 다시 짓는 치수 블록)과 조회(`app/inquiry.ts` `dimVars` — 치수 표시 숫자)는 머리말 `$DIM…`으로 물러났다. 그래서 머리말
+`$DIMTXT`·`$DIMDEC`가 STANDARD와 다른 도면에서 같은 이름의 공차는 STANDARD 글 높이로, 치수는 머리말 글 높이·자릿수로 그려졌다.
+
+AutoCAD 원칙 — 「없는 스타일 → STANDARD」 문장 없음: AutoCAD의 처음 치수 스타일은 STANDARD이고, 이 앱 AUDIT도 없는 치수 스타일을
+STANDARD로 고친다. 근거가 서지 않아 그림을 바꾸지 않는 그리기 쪽(STANDARD)으로 맞춘다(리드 판단). STANDARD도 없을 때만 머리말(전과 같음).
+
+고르기 한 곳 `dimStyleOf(doc, d)`(`edit/dim/vars.ts` — 그 종류의 하위 스타일 ?? 그 이름(빈 이름은 Standard) ?? STANDARD)를 그리기·편집 커널·
+측정 몫·조회가 쓴다. 진짜 App으로 셌다(`tests/app/dimstylename676.test.ts` — 머리말 `$DIMTXT` 2.5·`$DIMDEC` 4, STANDARD 0.18·2, 고치기 전 15자리 가운데 4 틀림):
+
+| 꼴(한 도면 안) | 공차 그림 | 생성기 글 높이 | 생성기 숫자 | 조회 숫자 | 공차 분해 |
+|---|---|---|---|---|---|
+| 표에 없는 이름 GONE — 고치기 전 | 0.18 | 2.5 | 10,1235 | 10,1235 | 0.18 |
+| 빈 이름 — 고치기 전 | 0.18 | 0.18 | 10.12 | 10,1235 | 0.18 |
+| 두 꼴 — 고친 뒤 | 0.18 | 0.18 | 10.12 | 10.12 | 0.18 |
+| 대조: 표에 있는 STANDARD | 0.18 | 0.18 | 10.12 | 10.12 | 0.18 |
+
+### ⓑ R14 이전 스타일의 옛 변수·스타일 확장 자료 — 편집 커널만 보던 것
+편집 커널은 스타일 값에 R14 이전 스타일의 옛 변수 옮기기(DIMUNIT → DIMLUNIT·DIMFRAC, DIMFIT → DIMATFIT·DIMTMOVE)와 스타일 확장 자료
+(`ACAD_DSTYLE_…` — DIMLTYPE·DIMLTEX1·2·DIMTFILL)를 더하는데, 그리기·조회는 채운 값(`filledDimVars`)만 썼다. 그래서 DIMUNIT만 적힌
+R14 스타일 치수의 조회 숫자(`dimDisplayText` — 치수 목록의 재지정 판정·편집 커널의 블록 숫자 바꾸기가 읽음)가 십진 `10.1235`였다(블록은
+건축 단위 `10 1/8"`). 스타일에서 오는 값 한 곳을 `dimStyleVars`로 내보내 그리기·조회도 쓴다(몸은 그대로). 그리기가 읽는 변수는 옮기는 변수가
+아니라 그림은 전과 같다(코드 셈). `tests/app/dimstyleold676.test.ts` — 고치기 전 16자리 가운데 6 틀림(조회 DIMLUNIT·DIMTMOVE·DIMLTYPE·
+DIMLTEX1·DIMTFILL·조회 숫자 — 모두 R14 쪽), 고친 뒤 0.
+
+### 바뀐 동작
+- 스타일 이름이 표에 없거나 빈 치수를 편집(DIMEDIT·스트레치 등)해 블록을 다시 지으면 머리말이 아닌 STANDARD 값으로 짓는다(그리기·분해와 같음).
+- 그 치수의 조회 숫자·측정 몫(DIMLFAC)도 STANDARD 값을 쓴다.
+- R14 이전 스타일 치수의 조회 숫자가 블록과 같은 단위 꼴이 된다.
+- 옛 기대 둘을 새 동작으로: `tests/dim/dimvars-cache.test.ts`(표에 없는 이름 DIMTXT 9 → 0.18)·`tests/dim/dimlfac145.test.ts`(없는 스타일 DIMLFAC 5 → 1).
+
 ## 2026-12-11(675차): 치수 스타일에 없는 치수 변수를 채우는 길을 한 곳으로
 
 주제는 리드가 정함(669차 다음 후보 ⓑ).
