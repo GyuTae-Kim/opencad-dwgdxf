@@ -510,7 +510,9 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
  * 사용자 결정 12-10 「오토캐드와 같은 방향으로」): 축척 복사(SCALE·그립 축척의 복사)한 주석 블록 참조도 배율이 달라도 제 원본의 축척 표현을
  * 받고, 축척 복사한 문자 높이가 다른 같은 글 원본 높이와 우연히 같아도 그 원본을 고르지 않는다. 짝 없는 블록 참조는 새로 넣은 참조
  * (-INSERT 등)라 원본이 없다 — 지금 주석 축척을 받는다(AutoCAD와 같음; 전에는 고르기 모음의 같은 블록·배율 참조 축척 목록을 받았다).
- * 짝이 클립보드 사본(붙여넣기)이거나 짝 없는 그 밖 객체는 전과 같이 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
+ * 짝이 클립보드 사본(붙여넣기)이고 같은 도면에 원본이 그대로면 그 색인 원본이 짝이다(683차 — `pasteWithScales`가 적음; 전에는 고르기 모음에서
+ * 내용으로 찾아, COPYCLIP 뒤 이전 선택이 바뀌면 원본을 놓쳐 지금 축척 하나만 받거나 내용이 같은 다른 객체의 표현을 받았다).
+ * 그 밖의 짝 없는 객체는 전과 같이 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
  * 같은 내용 원본이 여럿이면 이 확정에서 가장 적게 쓴 것(같으면 모음 차례 — 655차): 한 번에 복사한 원본 여럿이 복사본마다 제 짝을
  * 받는다(복사는 원본과 같은 차례로 복사본을 낸다 — 대칭·회전·축척 복사·붙여넣기·배열도 같음, 656차 셈). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
  * 문자는 높이까지 같은 원본이 없을 때만 글·스타일로 한 번 더 찾는다(656차): 축척 복사(SCALE·그립 축척의 복사)는 복사본 높이가 원본 × 배율이라
@@ -523,7 +525,8 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity, used: 
     const s = annoState(st.doc, a);
     return !!s && !s.foreign && s.records.length > 0;
   };
-  const o = copySourceOf(e);
+  const c = copySourceOf(e);
+  const o = (c && pasting?.live.get(c)) ?? c;
   if (o && st.doc.entityIndex.get(o.handle) === o) {
     if (o.type !== e.type || !usable(o)) return null;
     used.set(o, (used.get(o) ?? 0) + 1);
@@ -602,8 +605,16 @@ export function clipScalesOf(doc: CadDocument, list: readonly Entity[]): (ClipSc
   });
 }
 
-/** 클립보드 표현으로 붙여넣는 확정: 원본 후보(축척 표현이 있는 클립보드 객체 — 붙여넣기 짝)·그 표현, 첫 레코드를 쓴 복사본(핸들 → 원본 축척 이름) */
-let pasting: { readonly cands: readonly Entity[]; readonly scaleOf: ReadonlyMap<Entity, ClipScales>; readonly more: Map<string, string[]> } | null = null;
+/**
+ * 클립보드 표현으로 붙여넣는 확정: 원본 후보(축척 표현이 있는 클립보드 객체 — 붙여넣기 짝)·그 표현, 같은 도면에 원본이 그대로인 붙여넣기 짝 →
+ * 그 색인 원본(683차), 첫 레코드를 쓴 복사본(핸들 → 원본 축척 이름)
+ */
+let pasting: {
+  readonly cands: readonly Entity[];
+  readonly scaleOf: ReadonlyMap<Entity, ClipScales>;
+  readonly live: ReadonlyMap<Entity, Entity>;
+  readonly more: Map<string, string[]>;
+} | null = null;
 
 /** 받는 도면 목록(base)에 이름이 없는 붙여넣기 원본 축척(이름 대소문자 무시 — 같은 이름이면 받는 도면 것을 쓴다) */
 function pasteScalesMissing(base: readonly AnnoScale[]): AnnoScale[] {
@@ -639,7 +650,8 @@ function pasteSource(e: Entity, used: Map<Entity, number>): ClipScales | null {
  * 가져오고, 받는 도면 축척 목록에 없는 축척은 더한다(같은 이름이 있으면 받는 도면 것). 전에는 확정 고리가 원본을 받는 도면의 고르기 모음에서만
  * 찾아 받는 도면 지금 공간 축척 하나만 받았다(크기는 원본의 지금 표현 그대로 — 다른 축척 이름이 붙음 — 666차).
  * 같은 도면이어도 원본이 이 도면 색인에 없으면(잘라 냄·지움) 클립보드가 들고 온 표현을 쓴다(668차 — 전에는 고르기 모음에 원본이 없어 지금
- * 공간 축척 하나만 받았다). 같은 도면이고 원본이 그대로면 전과 같이 확정 고리의 고르기 모음(655·656차).
+ * 공간 축척 하나만 받았다). 같은 도면이고 원본이 그대로면 그 색인 원본을 짝으로 적어 확정 고리가 원본 레코드를 옮긴다(683차 — 전에는
+ * 고르기 모음(655·656차)에서 내용으로 찾아 COPYCLIP 뒤 이전 선택이 바뀌면 원본을 놓쳤다).
  * clip.entities는 commit이 `copyEntity`에 넘기는 사본 그대로(붙여넣기 짝 — 같은 도면이면 핸들이 원본 핸들), scales는 그 차례의 원본 표현.
  * commit(붙여넣기 확정)을 감싸 확정 고리가 클립보드에서 원본 짝을 찾게 하고, 뒤에 남은 표현을 더한 다음 받는 도면 그 공간의 주석 축척을
  * 가진 객체는 그 표현을 보인다(CANNOSCALE을 바꿀 때와 같음). 모두 같은 명령 취소 단계(group). 클립보드 표현을 쓸 객체가 없으면 commit만.
@@ -653,12 +665,16 @@ export function pasteWithScales<T>(
   commit: () => T,
 ): T {
   const scaleOf = new Map<Entity, ClipScales>();
+  const live = new Map<Entity, Entity>();
   clip.entities.forEach((e, i) => {
     const s = clip.scales[i];
-    if (s && (clip.doc !== st.doc || !st.doc.entityIndex.has(e.handle))) scaleOf.set(e, s);
+    if (!s) return;
+    const o = clip.doc === st.doc ? st.doc.entityIndex.get(e.handle) : undefined;
+    if (o) live.set(e, o);
+    else scaleOf.set(e, s);
   });
-  if (!scaleOf.size) return commit();
-  const p = { cands: [...scaleOf.keys()], scaleOf, more: new Map<string, string[]>() };
+  if (!scaleOf.size && !live.size) return commit();
+  const p = { cands: [...scaleOf.keys()], scaleOf, live, more: new Map<string, string[]>() };
   const out = ((): T => {
     pasting = p;
     try {
