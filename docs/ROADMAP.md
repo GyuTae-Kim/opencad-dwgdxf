@@ -1092,6 +1092,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   다른 참조가 쓰는 *U·이름 있는 블록은 그대로(견줌), 시험 `tests/app/refeditanon619.test.ts`. 근거: AutoCAD는 쓰지 않는 이름 없는 블록을 도면을 열 때 지움(「About Anonymous Blocks」).
 - [ ] 다음 후보(619차, 셈만 — 고치지 않음): ① 618차 다음 후보 ①(맨 위 다중 지시선·여러 줄을 작업 세트로 — 큰 거리)·③(닫은 뒤 고유 이름 블록 — AutoCAD 근거 먼저)·④는 그대로.
   ② 작업 세트에서 지운 이름 없는 블록 참조의 원래 *U는 저장 뒤에도 외부 참조 도면에 남음(코드 셈 — 보통 ERASE와 같은 꼴이고 AutoCAD는 다음 열기에 지움; 저장이 지울지는 판단 섞임).
+- [x] DWG 저장의 그룹 구성원 반응자(620차 — 작업자가 고름, 새 갈래: 진짜 명령 → 저장 → 다시 읽기 왕복): GROUP으로 묶은 객체를 DWG로 저장하면 구성원 객체의 영구 반응자에
+  그룹이 빠졌다(DXF 쓰기는 157~159차 실물 짝대로 씀 — DWG(AC1032·AC1015) 다시 읽기 [] · 그룹 둘 [] · DWG 두 번 저장 []). 이제 공용 `io/groupreactors.ts`
+  `groupReactorMap`을 DXF·DWG 쓰기가 함께 쓰고 DWG `WCtx.groupReactors`가 맨 위 도형에 더함(겹침 없음) — [그룹] · [첫 그룹, 둘째 그룹], 시험 `tests/app/roundtrip620.test.ts`.
+- [ ] 다음 후보·결정 거리(620차, 셈만 — 고치지 않음): ① 결정 거리 — 맞춤 SPLINE(닫기·근사 공차 > 0)을 DWG로 저장하면 조정점 자료로 쓰여 맞춤점·공차·매듭 매개변수(70의 1024·64)가
+  빠짐(진짜 SPLINE 셈: 닫기·제곱근+공차 0.5 둘 — 저장 알림 있음, `io/dwg/splineflags.ts` `dwgSplinePlan`·`fitShapeOk`; DWG는 맞춤점·조정점 가운데 하나만 담고 그 꼴의
+  AutoCAD 조정점 계산을 몰라 맞춤점으로 쓰면 AutoCAD 그림이 바뀔 수 있음 — 계산 근거가 있어야 고름). ② 셈 0(같음): DRAWORDER 맨 앞으로·RECTANG 안 -HATCH(내부 점)·
+  DIMLINEAR+DIMOVERRIDE·맞춤 SPLINE 기본·접촉부·CV의 DXF·DWG 왕복. ③ 아직 안 센 왕복: 해치 그라데이션(GRADIENT — 대화 상자 길)·주석 축척 표현·연관 치수(객체 스냅 길)·
+  이름·설명 있는 그룹(명령행 객체 고르기 길)·DXF·DWG 견줌 시험(`tests/dwg/writer-compare.ts`)이 건너뛰는 반응자·확장 사전 칸.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

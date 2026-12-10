@@ -314,7 +314,9 @@ export class EntityWriter {
   }
 
   private writeEntity(pe: PEnt, l: Links): void {
-    const e = pe.e;
+    // 그룹 구성원이면 그 그룹을 반응자에 더한다(620차 — DXF 쓰기와 같게)
+    const reactors = this.ctx.groupReactors(pe.e);
+    const e = reactors ? ({ ...pe.e, reactors } as Entity) : pe.e;
     const h = pe.h;
     if (pe.raw) {
       const raw = pe.raw;

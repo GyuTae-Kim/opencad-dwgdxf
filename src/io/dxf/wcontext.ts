@@ -42,6 +42,7 @@ import { convertEntity } from './wconvert';
 import { CTX_TYPES } from '../annoscale';
 import type { TextEngine } from '../../text/layout';
 import { COLUMNS_MERGED, columnsForR2018, linkColumnHead, splitColumnsForLegacy } from '../mtextcols';
+import { groupReactorMap } from '../groupreactors';
 
 export interface DxfWriteOptions {
   /** 기본 AC1032(R2018) */
@@ -1064,12 +1065,9 @@ export class WriteContext {
         continue;
       }
       this.groupMembers.set(p.h, members);
-      for (const h of members) {
-        const list = this.groupReactors.get(h) ?? [];
-        list.push(p.h);
-        this.groupReactors.set(h, list);
-      }
     }
+    // 구성원 객체 → 그것을 담은 그룹(반응자로 쓴다 — DWG 쓰기와 같은 셈)
+    for (const [h, list] of groupReactorMap(this.groupMembers)) this.groupReactors.set(h, list);
   }
 
   /** 사전 → 기본값 핸들(ACDBDICTIONARYWDFLT) */
