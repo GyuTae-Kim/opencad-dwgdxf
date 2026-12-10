@@ -1247,8 +1247,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   셈해 뺀 것: UCS 관리자 삭제·LINETYPE 대화 상자·FIELD 문자에 추가(A)(한 번 확정), -RENAME·-OBJECTSCALE·MATCHPROP(코드 셈 — 이미 `ctx.group`; 시험은 -RENAME만).
 - [ ] 다음 후보(636차, 셈 못 함 — 고치지 않음): ① 치수 스타일 관리자 「수정」(`app/dimstyle.ts` `commitStyle` 817·821)이 하위 스타일이면 스타일 확정 뒤 부모 스타일 치수
   다시 짓기를 묶음 번호 없이 따로 확정 — U 한 번이 다시 짓기만 되돌려 스타일 표는 바뀐 채(코드 셈, 대화 상자 단추 시험 틀이 필요). ② MVSETUP 옵션 도면층(L)
-  (`app/filecmds-layout.ts:502` `createLayer` — 묶음 번호 없음)이 만든 도면층이 뒤 제목 블록 단계와 다른 명령 취소 항목인지(코드 셈). ③ 634차 ①의 남은 명령 — MATCHPROP·
+  (`app/filecmds-layout.ts:502` `createLayer` — 묶음 번호 없음)이 만든 도면층이 뒤 제목 블록 단계와 다른 명령 취소 항목인지(코드 셈)(637차가 고침). ③ 634차 ①의 남은 명령 — MATCHPROP·
   -OBJECTSCALE(주석 객체 준비)·-INSERT·BHATCH·TABLE·MLEADER를 같은 셈 틀로(객체 고르기는 앱 객체 요청에 핸들로 답하는 636차 꼴).
+- [x] MVSETUP 옵션 도면층(L)으로 만든 도면층의 명령 취소 한 단계(637차 — 작업자가 고름, 636차 다음 후보 ②): 없는 이름이면 `app/layers.ts` `createLayer`가
+  묶음 번호 없이 따로 확정해, 같은 명령에서 뒤에 작성(C)·제목 블록(T)으로 확정하면 U 한 번이 새 도면층을 남겼다 — 이제 `createLayer`의 선택 칸 `group`에 `ctx.group`(도면층 팔레트는 그대로).
+  시험 `tests/app/undoredo637.test.ts`(진짜 App, 634차 셈 틀 6꼴): 고치기 전 2/6 실패(작성·제목 블록), 가드 4(도면층(L)만·있는 도면층 뒤 작성·-HATCH 객체 선택(S)·
+  MATCHPROP 대상 고르기 두 번). 코드 셈만(시험 밖): -OBJECTSCALE·-INSERT·HATCH/BHATCH·TABLE·MLEADER(모두 `ctx.group`으로 확정).
+- [ ] 다음 후보(637차, 셈 못 함 — 고치지 않음): ① 636차 ①(치수 스타일 관리자 「수정」 확정 둘 — 대화 상자 단추 시험 틀)과 ③의 남은 명령(-OBJECTSCALE 주석 객체 둘·
+  -INSERT 속성·TABLE·MLEADER 글 편집기 길)을 진짜 App으로 셈. ② MVSETUP 옵션 값(`filecmds-layout.ts` 모듈 값 `mv` — 도면층·한계·단위·원점)은 문서를 바꿔도 남아,
+  앞 도면에서 고른 도면층 이름으로 다른 도면에 제목 블록(T)을 넣으면 그 도면에 없는 도면층을 가리킬 수 있음(코드 셈 — `titleBlockInsert`가 도면층을 만드는지 먼저 봄).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
