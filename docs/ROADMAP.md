@@ -1339,9 +1339,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   골랐다(핸들은 도면마다 따로 매김). 이제 문서마다 고르기 단서(`app/app.ts` `pickMemoOf` — 두 이름은 지금 도면의 단서를 읽고 쓰는 접근자)·확정 고리는 그 문서의 단서에
   (`app/edits.ts`). 시험 `tests/app/pickdocs648.test.ts`(진짜 App 3개): 고치기 전 2/3 실패(B의 「P」·「L」이 B의 다른 선을 지움), 같은 도면 대조는 같음.
 - [ ] 다음 후보·결정 거리(648차, 코드 셈 — 진짜 명령 셈 전): ① 마지막 점(`App.lastPoint` — LASTPOINT)도 App 하나라 문서를 바꾸면 `@` 상대 좌표·LINE Enter 이어 그리기·
-  lisp `LASTPOINT`가 앞 도면의 점을 씀 — AutoCAD LASTPOINT(저장 위치 「Not-saved」)가 도면마다인지 근거 먼저(근거 없으면 결정 거리). ② 이전(P)을 공간(모형·배치)을
-  바꾼 뒤에도 받는지 — AutoCAD SELECT 이전(P)의 공간 규칙 근거 먼저(지금은 같은 도면의 모든 공간 객체를 받음). ③ 결정 거리: MVIEW 켜기·끄기·뷰 잠금과 `pickVps` 선택(S)이
+  lisp `LASTPOINT`가 앞 도면의 점을 씀 — AutoCAD LASTPOINT(저장 위치 「Not-saved」)가 도면마다인지 근거 먼저(근거 없으면 결정 거리)(649차 — 도움말은 「Not-saved」뿐이고
+  도면마다인지 근거 없음 → 649차 결정 거리 ①로). ② 이전(P)을 공간(모형·배치)을
+  바꾼 뒤에도 받는지 — AutoCAD SELECT 이전(P)의 공간 규칙 근거 먼저(지금은 같은 도면의 모든 공간 객체를 받음)(649차가 고침 — 마지막(L)도 함께). ③ 결정 거리: MVIEW 켜기·끄기·뷰 잠금과 `pickVps` 선택(S)이
   잠긴 도면층 뷰포트의 특성을 바꿈(646차 「MVSETUP 뷰포트 축척 S」와 같은 꼴 — AutoCAD가 빼는지 근거 없음).
+- [x] 공간을 바꾼 뒤 이전(P)·마지막(L) 고르기가 다른 공간의 객체를 고르던 것(649차 — 작업자가 고름, 648차 다음 후보 ②): 객체 선택 물음의 이전·마지막이 고르기 단서를
+  도면의 객체 색인으로만 걸러, 모형에서 고르거나 만든 객체가 배치에서도 골라졌다(배치에서 ERASE 「P」가 보이지 않는 모형 선을, 「L」이 종이 공간의 마지막 선 대신 모형 선을
+  지움). AutoCAD SELECT: 이전 선택 세트는 공간을 바꾸면 무시, 마지막은 지금 공간에서 가장 최근에 만든 보이는 객체. 이제 P·L 한 갈래가 같은 거르기(`app/app.ts`
+  `requestSelection` — 객체 주인 블록(`session.ownerOf`)이 지금 공간 `st.space`). 시험 `tests/app/pickspace649.test.ts`(진짜 App 4개): 고치기 전 2/4 실패, 고른·만든
+  공간으로 돌아온 P·L 대조는 같음. 먼저 App의 `last…` 필드 여덟을 갈라 도면 내용을 쥐는 것은 `lastPoint` 하나 — 근거 없어 결정 거리(아래 ①).
+- [ ] 다음 후보·결정 거리(649차): ① 결정 거리: 마지막 점(`App.lastPoint`)·다시 부르기(`App.lastCommand`)를 도면마다 둘지 — AutoCAD LASTPOINT 도움말은 「Saved in:
+  Not-saved」(「the last point specified, expressed as UCS coordinates for the current space」)뿐이고 다시 부르기 도움말도 열린 도면마다인지 적지 않음(근거 없음).
+  ② 마지막(L)의 끈·동결 도면층 규칙(같은 SELECT 도움말 — 지금은 안 봄; 코드 셈, 진짜 App 셈 전). ③ lisp `(ssget "P")`(`app/lisp-host.ts`)·주석 축척 고르기 모음
+  (`app/annoscale-core.ts`)이 이전 선택을 공간과 상관없이 받음(코드 셈 — 진짜 App 셈 전).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

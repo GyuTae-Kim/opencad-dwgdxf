@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(649차): 공간을 바꾼 뒤 이전(P)·마지막(L) 고르기가 다른 공간의 객체를 고르던 것 고침
+
+작업자가 고른 거리(649차 지시문 — 648차 다음 후보). 먼저 App의 `last…` 필드 여덟(`lastCommand`·`lastMove`·`lastPickClick`·`lastClickTouch`·`lastPointRequest`·
+`lastPoint`·`lastResolved`·`lastSnaps` — 리드 수와 같음)을 갈랐다 — 도면 내용(좌표)을 쥐는 것은 마지막 점(`lastPoint` — LASTPOINT) 하나(나머지는 화면 좌표·누름 시각·
+입력 장치·커서 둘레 스냅·지금 물음·명령 이름). AutoCAD LASTPOINT 도움말은 「Saved in: Not-saved」(파일·레지스트리에 남지 않음)뿐이고 열린 도면마다 따로 두는지는
+적지 않아 결정 거리로 두었다(다시 부르기 `lastCommand`도 도면마다인지 근거 없음 — 결정 거리). 그래서 648차 다음 후보 ②로 옮겼다: 객체 선택 물음의 이전(P)·마지막(L)이
+고르기 단서(648차 — 문서마다)를 도면의 객체 색인으로만 걸러 공간을 보지 않았다. AutoCAD SELECT 도움말: 이전 — 「The Previous selection set is ignored if you
+switch spaces.」, 마지막 — 지금 공간(모형 또는 종이)에서 가장 최근에 만든 보이는 객체 — 규격 밖 판단 아님(명령 동작 근거). 이제 `app/app.ts` `requestSelection`의
+P·L 한 갈래가 같은 거르기(객체 색인에 있고 `session.ownerOf(h)`가 지금 공간 `st.space`)를 쓴다 — 뷰포트 안 모형·블록 편집기는 `st.space`가 그 공간 키라 그대로.
+
+| 셈(`tests/app/pickspace649.test.ts` — 진짜 App, 진짜 `App.setSpace`로 모형 ↔ 첫 배치, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① 모형 선(3E)을 고른 SELECT → 배치로 → ERASE 「P」 | 보이지 않는 모형 선 3E를 지움 | 모형 선 그대로 |
+| ② 배치 선(3E) → 모형 선(3F) → 배치로 → ERASE 「L」 | 모형 선 3F를 지움(배치 선 남음) | 배치 선 3E를 지움(모형 선 그대로) |
+| 대조 — 고른·만든 공간(모형)으로 돌아온 「P」·「L」 | 고른 선·둘째 선을 지움 | 같음 |
+
+- 고치기 전 2/4 실패 → 고친 뒤 4 통과(시험 시간 0.09초 — 무게표에 넣지 않음, 무게 없는 파일 3 → 4). 시험 틀 덧: 가짜 엔진이라 `setSpace`의 장면 짓기를 지나게 범위만 든
+  장면을 잠깐 두고 곧 지움(남기면 확정 고리·고르기 겹그림이 그 장면을 그리려다 오류 — 그렇게 돈 첫 셈은 오류로 멈춘 ERASE가 「통과」처럼 보여 쓰지 않음).
+- 같은 꼴이지만 이번에 안 고친 길: lisp `(ssget "P")`(lisp-host)·주석 축척 고르기 모음(annoscale-core)·마지막(L)의 끈·동결 도면층 규칙(같은 도움말 — 셈 전) — ROADMAP 649차 줄.
+- 옛 기대 열일곱 파일(이전·마지막 고르기를 쓰거나 견주는 askcard476·askwhole478·latecallbacks366·pickdocs648·insertname630·dim 여섯·mpedit-exit217·textmask-3dface215·
+  drawmod/modify·annoscale/attrib·annoscale/hooks·grips/gripedit)은 고치기 전 148 통과, 끝 묶음(129파일 — 첫 번에 통과, 시험 866·건너뜀 34)에서도 통과.
+  typecheck 오류 0. 첫 화면 조각 +0 B(편집기 조각 −3 B).
+- 다음 후보·결정 거리: ROADMAP 649차 줄.
+
 ## 2026-12-10(648차): 이전(P)·마지막(L) 고르기가 다른 도면의 핸들로 이 도면 객체를 고르던 것 고침
 
 작업자가 고른 거리(648차 지시문 (ㄴ) — STEP 469·470차 꼴: App의 기억을 한 길이 채우고 다른 문서가 읽는 자리). 먼저 (ㄱ)(잠금 낱말이 있는 `src/app` 47파일 안에서
