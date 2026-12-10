@@ -249,7 +249,8 @@ export function registerViewportCommands(app: App): void {
           continue;
         }
         if (r.keyword === 'N') {
-          const t = await ctx.getPoint('모든 뷰포트에서 동결된 새 도면층 이름 입력:', { allowText: true });
+          // 도면층 이름 목록(쉼표로 나눔 — 이 물음과 아래 둘)은 친 글 그대로: 「01,02」를 점으로 읽어 목록을 버리지 않는다(632차). 클릭은 전처럼 점
+          const t = await ctx.getPoint('모든 뷰포트에서 동결된 새 도면층 이름 입력:', { allowText: true, rawText: true });
           if (!('text' in t) || !t.text.trim()) continue;
           const names = t.text.split(',').map((x) => x.trim()).filter(Boolean);
           const ops: EditOp[] = [];
@@ -264,7 +265,7 @@ export function registerViewportCommands(app: App): void {
           continue;
         }
         if (r.keyword === 'V') {
-          const t = await ctx.getPoint('도면층 이름 입력:', { allowText: true });
+          const t = await ctx.getPoint('도면층 이름 입력:', { allowText: true, rawText: true });
           if (!('text' in t)) continue;
           const v = await ctx.getPoint('새 뷰포트의 기본 가시성 [동결(F)/동결 해제(T)] <동결 해제>:', {
             keywords: [
@@ -282,7 +283,7 @@ export function registerViewportCommands(app: App): void {
           if (ops.length) st.session.commit({ label: 'VPLAYER', ops, group: ctx.group });
           continue;
         }
-        const t = await ctx.getPoint(`${r.keyword === 'F' ? '동결할' : r.keyword === 'T' ? '동결 해제할' : '재설정할'} 도면층 이름 입력 또는 <객체를 선택하여 도면층 선택>:`, { allowText: true });
+        const t = await ctx.getPoint(`${r.keyword === 'F' ? '동결할' : r.keyword === 'T' ? '동결 해제할' : '재설정할'} 도면층 이름 입력 또는 <객체를 선택하여 도면층 선택>:`, { allowText: true, rawText: true });
         let names: string[] = [];
         if ('text' in t && t.text.trim()) names = t.text.split(',').map((x) => x.trim());
         else {
