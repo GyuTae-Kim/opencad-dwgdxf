@@ -1409,6 +1409,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 객체 선택 「ALL」·리스프 `(ssget "A")` 도면층 규칙(658차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑥·⑧):
+  객체 선택 ALL은 AutoCAD SELECT 「All … except those objects on frozen or on locked layers.」대로 끈 도면층 객체는 고르고 동결·잠긴 도면층
+  객체는 뺌(`DocState.allPick` — ALL 갈래의 장면·편집 겹 객체). ssget 「A」(「All objects are selected.」)는 「:L」(「Allows for the selection of
+  unlocked layers only.」)이 따로 있고 「X」만 끔·동결까지 받으니 동결 도면층만 뺌(`DocState.thawed` — `allPick`도 이것을 씀; 리드 판단).
+  고치기 전 진짜 App 4 가운데 4 틀림(ERASE 「ALL」이 끈 도면층 선을 남김·SELECT 「ALL」이 잠긴 도면층 선을 고름·`(command "ERASE" (ssget "A") "")`가
+  동결한 도면층 선을 지움·`(ssget "A")` 4개 → 3개). 바뀐 동작은 CHANGELOG 658차 절. 마지막(L)은 `shown` 그대로.
+  다음 후보(658차 셈 — 코드만): ⓐ 다른 고르기 길(QSELECT·SELECTSIMILAR·FILTER·-LAYER 등 「모두」 꼴)이 끈·동결·잠긴 도면층을 어떻게 다루는지 —
+  각 도움말 근거 먼저 ⓑ 657차 결정 거리 ①~⑤·⑦·⑨~⑫는 decisions-1210 처리 표대로 659~661차.
 - [ ] DWG 후보 바닥·사용자 결정 거리 모음(657차 — 작업자가 고름, 656차 다음 후보 ①·②): 앱 코드 0. 주석 블록 참조(INSERT)의 축척 복사를 진짜 App으로 셈
   (`tests/app/annoinsertcopy657.test.ts` 첫 꼴 8개 가운데 5 틀림 — SCALE 복사(C) 둘·그립 축척 복사·이전 선택/지금 고름 뒤 -INSERT 배율 1 둘). 주석 블록 참조는
   주석 표지가 블록 정의에만 있어 새 참조와 복사본을 `findCopySource`가 가를 수 없고(문자는 복사본이 표지를 들고 옴), 복사 길은 확장 사전을 떼며, 남은 단서는
@@ -1419,9 +1427,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ③ 647차 — CONVERTPSTYLES(도면 전체 변환)·AUTOCONSTRAIN(`lockedInStore`)이 잠긴 도면층 객체도 바꿈 · 뺄지 · 두 명령의 잠금 도움말.
   ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말.
   ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거.
-  ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인.
+  ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**
   ⑦ 650~653차 — 뷰포트마다 동결(VP 동결)한 도면층의 마지막(L) · 빼야 하는지 · SELECT 「frozen」이 VP 동결도 뜻하는지.
-  ⑧ 652·653차 — 리스프 `(ssget "A")`를 지금 공간만으로 · ⑥과 함께 · ssget 「A」·「X」 공간 규칙 도움말.
+  ⑧ 652·653차 — 리스프 `(ssget "A")`를 지금 공간만으로 · ⑥과 함께 · ssget 「A」·「X」 공간 규칙 도움말. **풀림(658차 — AutoCAD처럼)**
   ⑨ 653차 — 리스프 「객체 하나」 물음(`lisp-host` `entity` 갈래)에 다른 공간 객체 이름 · 받을지 · AutoLISP가 그때 내는 것.
   ⑩ 656차 — 다른 도면에서 붙여넣은 주석 객체가 지금 공간 축척 하나만 받음 · 원본 도면 축척을 들여올지 · PASTECLIP 주석 축척 도움말.
   ⑪ 657차 — 주석 블록 참조 축척 복사가 1:2를 잃고, 새로 넣은 참조가 이전·지금 선택의 같은 배율 참조 축척 목록을 받음 · 복사와 새로 넣기를 무엇으로 가를지
