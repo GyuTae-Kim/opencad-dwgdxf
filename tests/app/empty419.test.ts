@@ -516,7 +516,15 @@ describe('419차 빈 상태', () => {
         const r = await cmd(name, inputs);
         if (r.err) bad.push(`${kind} ${name}: 예외 ${String(r.err)}`);
         if (r.hung) bad.push(`${kind} ${name}: 끝나지 않음`);
-        const why = judge(r);
+        // 682차: 끈 도면층 객체는 SELECTALL이 고른다(객체 선택 「ALL」과 같은 도면층 규칙 — AutoCAD SELECT 「All … except those objects on
+        // frozen or on locked layers」). 그래서 「끈·얼린 도면층에만 객체」 꼴의 LIST는 앞 SELECTALL이 고른 끈 도면층(HID) 선을 나열하고
+        // 얼린(FRZ) 선은 없다(전에는 SELECTALL이 끈 도면층 객체도 빼 고른 것 0 안내였다)
+        const offPick = name === 'LIST' && kind === '끈·얼린 도면층에만 객체';
+        const why = offPick
+          ? r.lines.some((l) => /도면층: "HID"/.test(l.text)) && !r.lines.some((l) => /도면층: "FRZ"/.test(l.text))
+            ? null
+            : `SELECTALL이 고른 끈 도면층 선 나열 없음 ${JSON.stringify(r.lines)}`
+          : judge(r);
         if (why) bad.push(`${kind} ${name}: ${why}`);
         bad.push(...nonsense(`${kind} ${name} 명령행`, r.lines.map((l) => l.text)));
         if (name === 'DBLIST' && allEmpty && !r.lines.some((l) => l.text === '객체 0개 — 도면이 비어 있습니다.')) bad.push(`${kind} DBLIST: 빈 도면 글 없음 ${JSON.stringify(r.lines)}`);
