@@ -50,8 +50,10 @@ export class EditManager {
     const app = this.app;
     st.gen++;
     app.engine.edit(st.docId, tx.ops);
-    for (const op of tx.ops) if (op.kind === 'add') app.lastCreated.push(op.entity.handle);
-    if (app.lastCreated.length > 50) app.lastCreated.splice(0, app.lastCreated.length - 50);
+    // 만든 객체는 그 문서의 고르기 단서에(648차 — 전에는 App 하나의 목록이라 다른 도면의 핸들이 섞였다)
+    const created = app.pickMemoOf(st).created;
+    for (const op of tx.ops) if (op.kind === 'add') created.push(op.entity.handle);
+    if (created.length > 50) created.splice(0, created.length - 50);
     const renderer = app.view.renderer;
     for (const [space, ch] of sum.spaces) {
       // 아직 그리지 않은 공간(처음 여는 배치, 열지 않은 블록)은 나중에 워커가 편집된 문서로 그린다

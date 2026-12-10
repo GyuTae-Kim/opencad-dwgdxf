@@ -426,8 +426,32 @@ export class App {
   /** 마지막 점 요청과 DRAG로 끌기 미리보기를 켠 점 요청(DRAGMODE 켜기) */
   private lastPointRequest: PointRequest | null = null;
   private dragFor: PointRequest | null = null;
-  /** 직전 선택(P 옵션) */
-  lastSelection: string[] = [];
+  /**
+   * 문서마다 고르기 단서 — 직전 선택(P)·만든 객체(L·연속 치수의 직전 치수·`entlast`). 648차: 전에는 App 하나에 둬 다른 도면에서 남긴
+   * 핸들 글이 이 도면의 같은 핸들 객체(다른 객체)를 골랐다 — 핸들은 도면마다 따로 매긴다(AutoCAD 이전·마지막도 그 도면의 객체)
+   */
+  private readonly pickMemo = new WeakMap<DocState, { prev: string[]; created: string[] }>();
+  /** 그 문서의 고르기 단서(처음이면 만듦; 문서가 없으면 버리는 빈 단서) */
+  pickMemoOf(st: DocState | null): { prev: string[]; created: string[] } {
+    if (!st) return { prev: [], created: [] };
+    let m = this.pickMemo.get(st);
+    if (!m) this.pickMemo.set(st, (m = { prev: [], created: [] }));
+    return m;
+  }
+  /** 직전 선택(P 옵션) — 지금 도면의 */
+  get lastSelection(): string[] {
+    return this.pickMemoOf(this.active).prev;
+  }
+  set lastSelection(hs: string[]) {
+    this.pickMemoOf(this.active).prev = hs;
+  }
+  /** 만든 객체(L 옵션·연속 치수 등 — 최근 50) — 지금 도면의 */
+  get lastCreated(): string[] {
+    return this.pickMemoOf(this.active).created;
+  }
+  set lastCreated(hs: string[]) {
+    this.pickMemoOf(this.active).created = hs;
+  }
   /** 마지막 점(LASTPOINT). z: 그 점을 Z와 함께 정했을 때(좌표 입력의 Z·3D 명령의 정점) — @ 상대 좌표가 잇는다 */
   lastPoint: (Pt & { z?: number }) | null = null;
   private cursorWorld: Pt | null = null;
@@ -1096,8 +1120,6 @@ export class App {
     if (changed.length) history.push({ handles: changed, mode });
   }
 
-  /** 마지막으로 만든 객체(L 옵션) */
-  lastCreated: string[] = [];
   /** 명령행 말고 보기 위에 떠 있는 판(셸이 더한다 — 휴대폰 보기 모드의 측정 띠·특성 시트). 도면 위 글이 비킨다(overlay-place.ts) */
   coverEls: Element[] = [];
   /** 파일이 연결된 래스터 이미지(열쇠 = 파일 이름 소문자) */
