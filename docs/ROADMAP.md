@@ -1099,7 +1099,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   빠짐(진짜 SPLINE 셈: 닫기·제곱근+공차 0.5 둘 — 저장 알림 있음, `io/dwg/splineflags.ts` `dwgSplinePlan`·`fitShapeOk`; DWG는 맞춤점·조정점 가운데 하나만 담고 그 꼴의
   AutoCAD 조정점 계산을 몰라 맞춤점으로 쓰면 AutoCAD 그림이 바뀔 수 있음 — 계산 근거가 있어야 고름). ② 셈 0(같음): DRAWORDER 맨 앞으로·RECTANG 안 -HATCH(내부 점)·
   DIMLINEAR+DIMOVERRIDE·맞춤 SPLINE 기본·접촉부·CV의 DXF·DWG 왕복. ③ 아직 안 센 왕복: 해치 그라데이션(GRADIENT — 대화 상자 길)·주석 축척 표현·연관 치수(객체 스냅 길)·
-  이름·설명 있는 그룹(명령행 객체 고르기 길)·DXF·DWG 견줌 시험(`tests/dwg/writer-compare.ts`)이 건너뛰는 반응자·확장 사전 칸.
+  이름·설명 있는 그룹(명령행 객체 고르기 길)·DXF·DWG 견줌 시험(`tests/dwg/writer-compare.ts`)이 건너뛰는 반응자·확장 사전 칸. (③은 621차가 셈 — 그라데이션 DXF 고침, 나머지 셈 0)
+- [x] DXF 저장의 ACI 그라데이션 색(621차 — 작업자가 고름, 620차 다음 후보 ③): DXF 쓰기(`io/dxf/wentities.ts` `writeGradient`)가 ACI만 있는 그라데이션 색의
+  421(트루컬러 값)을 0으로 써, GRADIENT 기본(ACI 5·2)을 DXF(AC1032·AC1018)로 저장하고 다시 열면 검정 → 검정으로 그렸다(DWG는 CMC로 ACI 그대로 — 같음). 이제 421에
+  그 ACI의 RGB(그리기 `colorRgb`와 같은 `core/color.ts` `ACI_RGB`) — 파랑 → 노랑, 트루컬러(rgb 0 포함)는 그대로. 고치기 전 4/13 실패, 시험 `tests/app/roundtrip621.test.ts`
+  (넓힌 칸 가드 여섯 — 연관 해치·연관 치수·지시선 주석·주석 축척·-HYPERLINK·이름·설명 그룹의 반응자·확장 사전·확장 자료가 DXF·DWG 같음).
+- [ ] 다음 후보(621차, 셈 못 함 — 고치지 않음): ① 필드(FIELD — 대화 상자 길, 확장 사전 ACAD_FIELD)의 DXF·DWG 왕복. ② 명령행 트루 컬러 — 명령 흐름 틀
+  (`tests/cmds2/harness.ts`)에서 -HATCH 그라데이션 「빨강, 초록, 파랑:」에 친 `255,0,0`이 점으로 읽혀 `askWord`(`app/dashcmds-ask.ts`)가 `255,0`으로 돌려 다시 묻는다 —
+  진짜 앱 명령행(COLOR는 `tests/app/truecolor542.test.ts`가 통과)에서도 같은지 먼저 셈. ③ 동적 블록 참조 — 이 앱에 만드는 명령이 없어 셈 밖(파일에서 읽은 것만).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

@@ -31,7 +31,7 @@ import type {
   XData,
 } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { cadColorToRaw } from '../../core/color';
+import { ACI_RGB, cadColorToRaw } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import { lwCount, lwHasWidths, vertCount } from '../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyIsFaceRecord, polyLoc, polyStartWidth, polyTangent, polyX, polyY, polyZ } from '../../core/polyverts';
@@ -1095,7 +1095,8 @@ function writeGradient(w: TagOut, e: HatchEntity, force: boolean): void {
   for (const [i, c] of [g.color1, g.color2].entries()) {
     w.t(463, i);
     if (c.aci > 0 && c.aci < 256) w.t(63, c.aci);
-    w.t(421, (c.rgb ?? 0) & 0xffffff);
+    // 421 = 그 색의 트루컬러 값(읽기는 rgb로 받음) — ACI만 있는 색은 그 ACI의 RGB(그리기 colorRgb와 같은 표). 0이면 검정이 된다
+    w.t(421, (c.rgb ?? ACI_RGB[c.aci & 255] ?? 0) & 0xffffff);
   }
   w.t(470, g.name || 'LINEAR');
 }
