@@ -102,7 +102,8 @@ export class XCompareSession {
     public prev: Version,
     public cur: Version,
   ) {
-    this.settings = compareSettings();
+    // 비교 설정의 도면 변수는 호스트 도면 것(641차)
+    this.settings = compareSettings(st.doc);
     this.override = (s) => {
       if (s !== this.st || this.closed || Number(getCompareVar('XCOMPARECOLORMODE')) !== 1) return this.prevOverride?.(s) ?? null;
       return (d) => this.faded(d);
@@ -130,7 +131,7 @@ export class XCompareSession {
   // -------------------------------------------------------------------------
 
   compare(): XrefDiff {
-    this.settings = compareSettings();
+    this.settings = compareSettings(this.st.doc);
     const d = diffXrefVersions(this.prev.doc, this.cur.doc, optionsOf(this.settings));
     this.diff = d;
     this.result = { onlyCurrent: d.onlyNew, onlyCompare: d.onlyOld, common: d.commonNew.length };
@@ -269,7 +270,7 @@ export class XCompareSession {
   applySettings(names: string[]): void {
     if (this.closed) return;
     const prev = this.settings;
-    this.settings = compareSettings();
+    this.settings = compareSettings(this.st.doc);
     if (names.some((n) => /^COMPARE(TEXT|HATCH|PROPS|TOLERANCE)$/.test(n))) {
       void this.recompare();
       return;
@@ -458,10 +459,11 @@ async function start(app: App, ctx: CommandContext, st: DocState, blockKey: stri
     tb.update();
   };
   s.onTick = () => tb.setVisible(app.active === st && st.isModel && !st.msVp && !st.blockEdit);
+  // 호스트 도면의 도면 변수와 레지스트리 변수만(641차)
   unlisten = onCompareVarsChange((names) => {
     if (names.includes('XCOMPARECOLORMODE')) app.view.requestRender();
     s.applySettings(names);
-  });
+  }, st);
   const d = s.diff!;
   ctx.print(`외부 참조 "${ft(s.blockName)}"을(를) 비교했습니다: 이전 "${ft(prev.name)}", 현재 "${ft(cur.name)}"${d.sameLineage ? '(같은 계보 — 핸들로 맞춤)' : ''}.`);
   ctx.print(xcompareSummary(d, s.sets.length), 'res');

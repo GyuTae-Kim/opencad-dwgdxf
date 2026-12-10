@@ -144,7 +144,8 @@ export class CompareSession {
     readonly st: DocState,
     readonly src: CompareSource,
   ) {
-    this.settings = compareSettings();
+    // 비교 설정의 도면 변수는 이 도면 것(641차 — 활성 도면이 아니어도)
+    this.settings = compareSettings(st.doc);
     this.override = (s) => (s === this.st && !this.closed ? (d) => this.recolorBase(d) : (this.prevOverride?.(s) ?? null));
     this.extras = (s) => (s === this.st && !this.closed ? this.extraScenes() : (this.prevExtras?.(s) ?? []));
     this.restore = () => {
@@ -160,7 +161,7 @@ export class CompareSession {
   /** 비교한다. 이 도면 쪽 그림과 변경 세트는 바로, 비교 도면 쪽 장면은 워커가 그려 오면 바꾼다 */
   compare(): CompareResult {
     const st = this.st;
-    const s = (this.settings = compareSettings());
+    const s = (this.settings = compareSettings(st.doc));
     const t0 = performance.now();
     const r = compareDrawings(st.doc, this.src.doc, { tolerance: s.tolerance, text: s.text, hatch: s.hatch, props: s.props });
     this.result = r;
@@ -354,7 +355,7 @@ export class CompareSession {
   applySettings(names: string[]): void {
     if (this.closed) return;
     const prev = this.settings;
-    this.settings = compareSettings();
+    this.settings = compareSettings(this.st.doc);
     this.ver++;
     if (names.some((n) => /^COMPARE(TEXT|HATCH|PROPS|TOLERANCE)$/.test(n))) {
       void this.recompare();

@@ -73,10 +73,12 @@ afterEach(() => {
 
 describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', () => {
   it('가) 도면 비교 설정 허용 오차: 빈칸은 받지 않고 칸을 지금 값으로 되돌림(전에는 COMPARETOLERANCE 0); 3·2.6은 3', () => {
-    setCompareVars({ COMPARETOLERANCE: 6 });
+    // 641차: 허용 오차(COMPARETOLERANCE)는 도면 변수(「Saved in: Drawing」) — 비교하는 도면(st)을 설정 창에 주고 그 도면 값을 본다
+    const { st } = makeHarness();
+    setCompareVars({ COMPARETOLERANCE: 6 }, st);
     const el = document.body.appendChild(document.createElement('div'));
     const app = { view: { el } } as unknown as App;
-    const bar = new CompareToolbar(app, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
+    const bar = new CompareToolbar(app, { sets: [], current: -1, busy: false, result: null, settings: compareSettings(st.doc), st }, { prev() {}, next() {}, close() {} });
     bar.openSettings();
     const bad: string[] = [];
     for (const [text, want] of [
@@ -87,7 +89,7 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
     ] as const) {
       const tol = field(el, '허용 오차');
       change(tol, text);
-      const got = Number(getCompareVar('COMPARETOLERANCE'));
+      const got = Number(getCompareVar('COMPARETOLERANCE', st.doc));
       if (got !== want) bad.push(`${show(text)}: COMPARETOLERANCE ${got}(바람 ${want})`);
       if (text === '' && tol.value !== String(want)) bad.push(`${show(text)}: 칸 ${show(tol.value)}(바람 ${want}으로 되돌림)`);
     }

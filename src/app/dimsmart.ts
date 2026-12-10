@@ -36,7 +36,7 @@ import { OSNAP, type PointRef, circlePointRef } from '../edit/dim/assoc';
 import { createJoggedDimension } from '../edit/annot/create';
 import { extDir, linearFeetW, spaceDimensions } from '../edit/annot/dimedit';
 import { type SmartTarget, alignDimensions, distributeEqual, hoverDimLinePoint, linearChoice, parallelLines, pointOnCircle, smartTarget } from '../edit/dim/smart';
-import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
+import { docVar, setDocVar } from './docvars';
 import type { App, Keyword, PointResult } from './app';
 import { askAngle } from './annot2-common';
 import { VP_PICK, addDimension, pickedViewport, segmentShape, viewportScaled } from './dimcmds';
@@ -109,14 +109,12 @@ interface TextOpts {
  * 그 도면의 DIMLAYER(새 치수의 도면층): '.'이면 현재 도면층. AutoCAD는 도면에 둔다(도움말 「Saved in: Drawing · Initial value: use current」).
  * DXF 머리말에 자리가 없어 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR에(639차 FIELDEVAL·CANNOSCALE과 같은 길).
  * 640차: 전에는 이 브라우저 설정이라 도면 A에서 바꾼 값이 도면 B의 새 치수에 쓰이고 파일에는 남지 않았다. 변수가 없거나 빈 글이면 '.'
+ * 사전 없는 도면(R12 DXF 등)은 그 도면에만 기억 — 읽기·쓰기는 도면 변수 도우미 하나(`docvars.ts` — 641차 도면 비교 변수와 함께)
  */
 export function dimLayerSetting(doc: CadDocument): string {
-  const v = readDictVar(doc, 'DIMLAYER') ?? dimLayerNoDict.get(doc);
+  const v = docVar(doc, 'DIMLAYER');
   return v ? v : '.';
 }
-
-/** 이름 있는 객체 사전이 없는 도면(OBJECTS 절 없는 R12 DXF 등 — DICTIONARYVAR 자리가 없음)의 DIMLAYER: 그 도면에만 기억(파일에는 자리가 없어 남지 않음) */
-const dimLayerNoDict = new WeakMap<CadDocument, string>();
 
 type RadialMode = 'radius' | 'diameter' | 'jogged' | 'arclen' | 'angular';
 const RADIAL_KW: Record<RadialMode, Keyword> = {
@@ -797,11 +795,8 @@ export function registerDimSmartCommand(app: App): void {
         if (next !== '.' && !doc.layers.has(tableKey(next))) ctx.print(`도면층 "${ft(next)}"이(가) 없어 새 치수는 현재 도면층에 만듭니다.`);
         // 그 도면의 변수로 확정(같은 값이면 확정 없음). DIM 묶음 거래에 합쳐지므로 명령 안 U가 끝 작업부터 떼도록 한 단계로 센다
         if (next !== cur) {
-          const ops = dictVarOps(doc, 'DIMLAYER', next, () => st.session.newHandle());
-          if (ops.length) {
-            st.session.commit({ label: 'DIMLAYER', ops, group: ctx.group });
-            steps.push(ops.length);
-          } else dimLayerNoDict.set(doc, next);
+          const n = setDocVar(st, 'DIMLAYER', next, ctx.group);
+          if (n) steps.push(n);
         }
         ctx.print(`새 치수의 도면층 = ${next === '.' ? '현재 사용' : `"${ft(next)}"`}`);
       };
