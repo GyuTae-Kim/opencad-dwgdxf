@@ -13,8 +13,11 @@ import { ft } from './filetext';
 
 export type LayerPatch = Partial<Pick<Layer, 'off' | 'frozen' | 'locked' | 'color' | 'linetype' | 'lineweight' | 'plot' | 'transparency' | 'description'>>;
 
-/** 여러 도면층을 한 번에 바꾼다(바뀐 것이 없으면 아무것도 하지 않는다) */
-export function patchLayers(app: App, label: string, patches: Iterable<[string, LayerPatch]>): number {
+/**
+ * 여러 도면층을 한 번에 바꾼다(바뀐 것이 없으면 아무것도 하지 않는다).
+ * group: 명령 묶음 번호 — 한 명령이 고를 때마다 부르면(LAYOFF·LAYFRZ·LAYLCK·LAYULK) U 한 번이 명령 전체를 되돌린다(636차)
+ */
+export function patchLayers(app: App, label: string, patches: Iterable<[string, LayerPatch]>, group?: number): number {
   const st = app.active;
   if (!st) return 0;
   const ops: EditOp[] = [];
@@ -26,7 +29,7 @@ export function patchLayers(app: App, label: string, patches: Iterable<[string, 
     if (JSON.stringify(after) === JSON.stringify(before)) continue;
     ops.push({ kind: 'layer', key, before, after });
   }
-  if (ops.length) st.session.commit({ label, ops });
+  if (ops.length) st.session.commit({ label, ops, group });
   return ops.length;
 }
 

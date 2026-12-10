@@ -86,7 +86,8 @@ export function registerLayerToolCommands(app: App): void {
         const n = await pickLayer(app, ctx, '잠글 도면층의 객체 선택:', false);
         if (n === 'done') return;
         if (!n) continue;
-        patchLayers(app, 'LAYLCK', [[n, { locked: true }]]);
+        // 명령 묶음 번호로 — U 한 번이 이 명령에서 잠근 도면층을 모두 되돌린다(636차)
+        patchLayers(app, 'LAYLCK', [[n, { locked: true }]], ctx.group);
         ctx.print(`도면층 "${n}"이(가) 잠겼습니다.`);
       }
     },
@@ -100,7 +101,7 @@ export function registerLayerToolCommands(app: App): void {
         const n = await pickLayer(app, ctx, '잠금 해제할 도면층의 객체 선택:', false);
         if (n === 'done') return;
         if (!n) continue;
-        patchLayers(app, 'LAYULK', [[n, { locked: false }]]);
+        patchLayers(app, 'LAYULK', [[n, { locked: false }]], ctx.group);
         ctx.print(`도면층 "${n}"의 잠금이 해제되었습니다.`);
       }
     },
