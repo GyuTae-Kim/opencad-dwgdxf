@@ -565,8 +565,13 @@ export function installHost(it: Interp, host: LispHost): void {
         return done(hs, rest[0]);
       }
       case 'X':
-      case 'A':
         return done(allMain(d), rest[0]);
+      case 'A': {
+        // 「All objects are selected.」 — 도면층 글이 없어 같은 이름의 SELECT 「All」 규칙: 동결·잠긴 도면층 객체는 빼고 끈 도면층 객체는
+        // 고른다(658차 — 전에는 「X」와 같아 동결·잠긴 도면층 객체까지 받았다; 「X」만 끔·동결 도면층까지 받는다고 적힘). 공간은 쓸 때 거름(652차)
+        const all = allMain(d);
+        return done(host.allPick ? all.filter(host.allPick) : all, rest[0]);
+      }
       case 'L': {
         // 「Last visible object added to the database.」 — 지금 공간의 보이는 객체 가운데 마지막(651차: 전에는 entlast 그대로라 끈·동결 도면층·다른 공간 객체)
         const h = entlast(d, host.visible);

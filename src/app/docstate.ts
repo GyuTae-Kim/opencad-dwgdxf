@@ -150,13 +150,26 @@ export class DocState {
   }
 
   /**
-   * 보이는 객체인가 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). 객체 선택의 ALL·마지막(L)(650차)과 리스프 `ssget` 「L」(651차 —
+   * 보이는 객체인가 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). 객체 선택의 마지막(L)(650차)과 리스프 `ssget` 「L」(651차 —
    * AutoLISP 「Last visible object added to the database.」)이 같이 쓴다. `entlast`는 거르지 않는다(도움말 「need not be … on a thawed layer」)
    */
   shown(h: string): boolean {
     const e = this.doc.entityIndex.get(h);
     const l = e ? this.layers.get(tableKey(e.layer)) : undefined;
     return !!e && (!l || (l.on && !l.frozen));
+  }
+
+  /**
+   * 객체 선택 「ALL」로 고르는 객체인가 — 도면층이 동결·잠금이 아님(끈 도면층 객체는 고른다). AutoCAD SELECT 「All: Selects all objects in
+   * either model space or the current layout, except those objects on frozen or on locked layers.」(658차 — 전에는 `shown`을 써 끈 도면층
+   * 객체를 빼고 잠긴 도면층 객체를 받았다). 리스프 `ssget` 「A」(「All objects are selected.」 — 도면층 글이 없어 같은 이름의 SELECT
+   * 「All」 규칙)도 같이 쓴다. 동결은 그리기 상태(`layers` — `shown`과 같은 칸), 잠금은 문서 도면층 표(`unlockedOnly`와 같은 칸)
+   */
+  allPick(h: string): boolean {
+    const e = this.doc.entityIndex.get(h);
+    if (!e) return false;
+    const k = tableKey(e.layer);
+    return !this.layers.get(k)?.frozen && !this.doc.layers.get(k)?.locked;
   }
 
   addScene(renderer: SceneRenderer, msg: SceneMessage, space: string): SpaceScene {

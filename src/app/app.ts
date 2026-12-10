@@ -1041,14 +1041,17 @@ export class App {
       const k = r.keyword.toUpperCase();
       const mode = removing ? 'remove' : 'add';
       let picked = false;
-      // 보이는 객체 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). ALL과 마지막(L)이 같이 씀(650차 — 전에는 L이 이 거르기를 거치지 않아
+      // 보이는 객체 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). 마지막(L)이 씀(650차 — 전에는 L이 이 거르기를 거치지 않아
       // 끈·동결 도면층에 마지막으로 만든 보이지 않는 객체를 ERASE 「L」이 말없이 지웠다). 셈은 `DocState.shown` 한 곳(651차 — 리스프 ssget 「L」도 씀)
       const shown = (h: string) => st.shown(h);
       if (k === 'ALL') {
+        // 모두 = 지금 공간에서 동결·잠긴 도면층을 뺀 객체 — 끈 도면층 객체는 고른다(658차 `DocState.allPick` — AutoCAD SELECT 「All」; 전에는
+        // `shown`을 써 끈 도면층 객체를 빼고 잠긴 도면층 객체를 받았다). 아직 장면에 안 든 편집 겹 객체도 같은 거르기(전에는 거르지 않았다)
+        const all = (h: string) => st.allPick(h);
         const scene = st.scenes.get(st.space);
-        const hs = (scene?.entities ?? []).map((b) => b.handle).filter(shown);
+        const hs = (scene?.entities ?? []).map((b) => b.handle).filter(all);
         const ed = st.edits.get(st.space);
-        for (const b of ed?.overlay?.entities ?? []) if (!hs.includes(b.handle)) hs.push(b.handle);
+        for (const b of ed?.overlay?.entities ?? []) if (!hs.includes(b.handle) && all(b.handle)) hs.push(b.handle);
         step(hs.filter((h) => !ed?.hidden.has(h) || ed.live.has(h)), mode);
         this.cmd.print(`${st.selection.size}개를 찾음`);
         picked = true;
