@@ -8,6 +8,7 @@ import type { App } from '../../src/app/app';
 import { ScaleIndex, addScales, annoState, contextRecords, dictVarOps, dimFields, readScaleList, regenerateDimension, representation, withAnnotativeFlag, withOwnRecord } from '../../src/edit/annoscale';
 import { EditSession, type EditOp, type Transaction } from '../../src/edit/session';
 import { createLinearDimension } from '../../src/edit/dim/create';
+import { copyEntity } from '../../src/edit/geom/query';
 import { envOf, insert, newDoc, text } from './helpers';
 
 function setup() {
@@ -54,10 +55,11 @@ describe('편집 고리', () => {
     const a = addScales(envOf(s.doc, s.st.session), b, ['1:20']);
     s.st.session.commit({ label: 'X', ops: [...a.ops, ...(a.entity !== b ? [{ kind: 'modify' as const, block: MODEL_SPACE, before: b, after: a.entity }] : [])] });
     b = s.doc.entityIndex.get(b.handle)!;
-    // 복사 명령처럼: 확장 사전을 뗀 같은 객체를 옆에
+    // 복사 명령처럼: 복사 길(copyEntity — 확장 사전을 떼고 복사본 → 원본 짝을 적음)로 옆에.
+    // 667차부터 짝 없는 블록 참조는 새로 넣은 참조라 원본을 찾지 않는다(전에는 확장 사전을 뗀 날 객체 + 이전 선택으로 흉내 냄)
     s.app.lastSelection = [b.handle];
-    const copy = { ...b, handle: '', insert: { x: 500, y: 0, z: 0 } } as Entity;
-    delete copy.xdict;
+    const copy = copyEntity(b, [1, 0, 0, 1, 500, 0], s.doc).add![0]!;
+    expect(copy.xdict, '복사본은 확장 사전 없음(시험 전제)').toBeUndefined();
     const c = add(s.st, copy);
     expect((c as { scale: { x: number } }).scale.x).toBeCloseTo(10);
     const idx = new ScaleIndex(s.doc);

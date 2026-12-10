@@ -427,12 +427,24 @@ export function reverseSpline(e: SplineEntity): SplineEntity {
 // 복사본(COPY·ARRAY)
 // ---------------------------------------------------------------------------
 
+/**
+ * 복사본 → 원본 객체(667차): 복사본은 핸들·확장 사전을 떼므로(`freshEntity`) 주석 축척 확정 고리가 원본을 고르기 모음에서 내용으로
+ * 찾았다 — 축척 복사한 주석 블록 참조는 배율이 달라 원본을 놓치고, 새로 넣은 참조와 복사본을 가르지 못했다(657차 결정 거리 ⑪⑫)
+ */
+const copySources = new WeakMap<Entity, Entity>();
+
+/** copyEntity가 만든 복사본의 원본(받은 객체 그대로 — 붙여넣기는 클립보드 사본). 복사본이 아니면 undefined */
+export function copySourceOf(c: Entity): Entity | undefined {
+  return copySources.get(c);
+}
+
 /** 변환한 새 복사본(핸들 '' — 속성 핸들도 비운다). 원본은 그대로 둔다 */
 export function copyEntity(e: Entity, m: Affine, doc: CadDocument, opts: TransformOptions = {}): EditResult {
   const r = transformEntity(e, m, doc, opts);
   const add: Entity[] = [];
   for (const x of [...(r.replace ?? []), ...(r.add ?? [])]) {
     const c = freshEntity(x === e ? cloneEntity(e) : x);
+    copySources.set(c, e);
     // 여러 단 MTEXT: 같은 변환으로 만든 단끼리 다시 잇게(commitResults)
     if (c.type === 'MTEXT') tagColumnCopy(c, transformTag(m, opts.dz));
     // 지시선과 주석: 같은 변환으로 만든 복사본끼리 잇게(commitResults — 160차)

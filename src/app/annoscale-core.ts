@@ -6,6 +6,7 @@
 import type { CadDocument, Entity, ViewportEntity, XRecordObject } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { type EditOp, type Transaction, applyOps, isLayoutBlock } from '../edit/session';
+import { copySourceOf } from '../edit/geom/query';
 import {
   type AnnoScale,
   type EditEnv,
@@ -505,13 +506,30 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
 }
 
 /**
- * 복사본의 원본: 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
+ * 복사본의 원본. 복사 길(`copyEntity`)이 짝지어 준 원본이 이 도면 색인의 그 객체 그대로면 그것만 본다(667차 — 657차 결정 거리 ⑪⑫,
+ * 사용자 결정 12-10 「오토캐드와 같은 방향으로」): 축척 복사(SCALE·그립 축척의 복사)한 주석 블록 참조도 배율이 달라도 제 원본의 축척 표현을
+ * 받고, 축척 복사한 문자 높이가 다른 같은 글 원본 높이와 우연히 같아도 그 원본을 고르지 않는다. 짝 없는 블록 참조는 새로 넣은 참조
+ * (-INSERT 등)라 원본이 없다 — 지금 주석 축척을 받는다(AutoCAD와 같음; 전에는 고르기 모음의 같은 블록·배율 참조 축척 목록을 받았다).
+ * 짝이 클립보드 사본(붙여넣기)이거나 짝 없는 그 밖 객체는 전과 같이 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
  * 같은 내용 원본이 여럿이면 이 확정에서 가장 적게 쓴 것(같으면 모음 차례 — 655차): 한 번에 복사한 원본 여럿이 복사본마다 제 짝을
  * 받는다(복사는 원본과 같은 차례로 복사본을 낸다 — 대칭·회전·축척 복사·붙여넣기·배열도 같음, 656차 셈). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
  * 문자는 높이까지 같은 원본이 없을 때만 글·스타일로 한 번 더 찾는다(656차): 축척 복사(SCALE·그립 축척의 복사)는 복사본 높이가 원본 × 배율이라
  * 전에는 원본을 못 찾아 지금 공간 축척 하나만 받았다(복사 없는 SCALE은 축척 목록을 지킨다). 레코드는 `cloneRecordsForCopy`의 닮음 변환(높이 비)이 함께 키운다.
  */
 function findCopySource(app: App, st: DocState, block: string, e: Entity, used: Map<Entity, number>): Entity | null {
+  /** 원본으로 쓸 수 있는 것: 같은 공간의 다른 객체이고 축척 표현 레코드가 있음 */
+  const usable = (a: Entity): boolean => {
+    if (a.handle === e.handle || !a.xdict || st.session.ownerOf(a.handle) !== tableKey(block)) return false;
+    const s = annoState(st.doc, a);
+    return !!s && !s.foreign && s.records.length > 0;
+  };
+  const o = copySourceOf(e);
+  if (o && st.doc.entityIndex.get(o.handle) === o) {
+    if (o.type !== e.type || !usable(o)) return null;
+    used.set(o, (used.get(o) ?? 0) + 1);
+    return o;
+  }
+  if (!o && e.type === 'INSERT') return null;
   // 지금 고른 것이 먼저(653차): 그립 복사는 물음 없이 고른 것만 복사해 직전 선택이 앞 명령의 것으로 남는다 — 그 안의 같은 내용 다른 객체를 원본으로 삼지 않게
   const pool: Entity[] = [];
   for (const h of new Set([...st.selection, ...app.lastSelection])) {
@@ -520,11 +538,8 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity, used: 
   }
   const ok =
     (exact: boolean) =>
-    (a: Entity): boolean => {
-      if (a.handle === e.handle || !a.xdict || !sameContent(a, e, exact) || st.session.ownerOf(a.handle) !== tableKey(block)) return false;
-      const s = annoState(st.doc, a);
-      return !!s && !s.foreign && s.records.length > 0;
-    };
+    (a: Entity): boolean =>
+      sameContent(a, e, exact) && usable(a);
   return leastUsed(pool, used, ok(true)) ?? (e.type === 'TEXT' || e.type === 'MTEXT' ? leastUsed(pool, used, ok(false)) : null);
 }
 
