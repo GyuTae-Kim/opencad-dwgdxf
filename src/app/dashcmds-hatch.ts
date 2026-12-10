@@ -16,7 +16,7 @@ import { boundaryObjects } from '../edit/geom/bpoly';
 import { matchNameList } from '../edit/layercmd';
 import { HATCH_CREATE_LIMIT } from '../render/hatch';
 import type { App, CommandContext, Keyword } from './app';
-import { askAngleDeg, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
+import { askAngleDeg, askNameWord, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
 import { askColor, colorName } from './dashcmds-insert';
 import { addEntities, currentProps } from './draw';
 import { candidates, settingsOf } from './hatchcmd';
@@ -187,7 +187,9 @@ export function registerDashHatchCommands(app: App): void {
           case 'P': {
             const def = patternText();
             for (;;) {
-              const t = await askWord(ctx, `패턴 이름 입력 또는 [?/솔리드(S)/사용자 정의(U)/그라데이션(G)] <${def}>:`, [
+              // 이름 물음(무늬·도면층·그라데이션 무늬)은 친 글 그대로(631차 askNameWord — 「01,02」·「10<45」를 점으로 읽어 「x,y」로 되돌리지 않음).
+              // 「ANSI31,O」 섬 스타일 붙임은 전과 같고, 나열 사양(?)은 맞는 무늬 이름이 없어 askWord 그대로(셈 0)
+              const t = await askNameWord(ctx, `패턴 이름 입력 또는 [?/솔리드(S)/사용자 정의(U)/그라데이션(G)] <${def}>:`, [
                 { key: '?', label: '?' },
                 { key: 'S', label: '솔리드' },
                 { key: 'U', label: '사용자 정의' },
@@ -405,7 +407,7 @@ export function registerDashHatchCommands(app: App): void {
             continue;
           }
           case 'LA': {
-            const t = await askWord(ctx, `해치 작성에 사용할 도면층 입력 또는 [현재 사용(.)] <${layer == null ? '현재 사용' : ft(layer)}>:`, [{ key: '.', label: '현재 사용' }]);
+            const t = await askNameWord(ctx, `해치 작성에 사용할 도면층 입력 또는 [현재 사용(.)] <${layer == null ? '현재 사용' : ft(layer)}>:`, [{ key: '.', label: '현재 사용' }]);
             if (t === null) continue;
             if (t === '.') {
               layer = null;
@@ -639,7 +641,7 @@ async function askGradient(ctx: CommandContext, cur: HatchGradient | null): Prom
   const g: HatchGradient = cur ? structuredClone(cur) : { enabled: true, name: 'LINEAR', color1: { aci: 5 }, color2: { aci: 2 }, singleColor: false, tint: 1, angle: 0, shift: 0 };
   const curName = GRADIENT_NAMES.find(([, n]) => n === g.name)?.[0] ?? 'GR_LINEAR';
   for (;;) {
-    const t = await askWord(ctx, `그라데이션 패턴 이름 입력 또는 [?] <${curName}>:`, [{ key: '?', label: '?' }]);
+    const t = await askNameWord(ctx, `그라데이션 패턴 이름 입력 또는 [?] <${curName}>:`, [{ key: '?', label: '?' }]);
     if (t === null) break;
     if (t === '?') {
       for (const [n] of GRADIENT_NAMES) ctx.print(n);

@@ -94,9 +94,10 @@ describe('배치·출력 묶음의 번역과 300차가 남긴 것(301차)', () =
     for (const [f, s] of [
       ['app/dashcmds-ask.ts', "const k = await askOption(ctx, `${prompt} [예(Y)/아니오(N)] <${def ? '예' : '아니오'}>:`, YES_NO, def ? 'Y' : 'N');"],
       ['app/dashcmds-plot.ts', "const detailed = await askYN(ctx, '상세한 플롯 구성을 원하십니까?', false);"],
-      ['app/dashcmds-plot.ts', "const t = await askWord(ctx, `플롯 스타일 테이블 이름 또는 [?] 입력 (없는 경우 . 입력) <${ft(curTable)}>:`);"],
+      // 631차: 플롯 스타일 테이블·배치 이름 물음은 친 글을 그대로 받는다(askNameWord — 물음 글은 그대로)
+      ['app/dashcmds-plot.ts', "const t = await askNameWord(ctx, `플롯 스타일 테이블 이름 또는 [?] 입력 (없는 경우 . 입력) <${ft(curTable)}>:`);"],
       ['app/dashcmds-plot.ts', "const t = await askWord(ctx, `플롯 축척 입력 (출력 ${inches ? '인치' : '밀리미터'}=도면 단위)또는 [${PLOT_FIT}(F)] <"],
-      ['app/dashcmds-plot.ts', "const t = await askWord(ctx, `배치 이름 또는 [?] 입력 <${cur ? shownName(cur) : '모형'}>:`);"],
+      ['app/dashcmds-plot.ts', "const t = await askNameWord(ctx, `배치 이름 또는 [?] 입력 <${cur ? shownName(cur) : '모형'}>:`);"],
       ['app/dashcmds-plot.ts', "{ key: 'P', label: '세로' },"],
       ['app/filecmds-layout.ts', `const c = await ctx.getPoint('${MVS_OPT}', {`],
       ['app/filecmds-layout.ts', `const r = await ctx.getPoint('${MVS_LIM}', {`],

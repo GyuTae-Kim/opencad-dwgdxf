@@ -12,7 +12,7 @@ import { matchNameList } from '../edit/layercmd';
 import { importPageSetupOps, namedPageSetups, type NamedPageSetup, validSetupName } from '../edit/script/pagesetup';
 import type { App, CommandContext } from './app';
 import { ctbByName, ctbList } from './ctblib';
-import { askLine, askOption, askWord, askYN, parseReal } from './dashcmds-ask';
+import { askLine, askNameWord, askOption, askWord, askYN, parseReal } from './dashcmds-ask';
 import { DRAWING_ACCEPT, loadedDrawings, pickFiles, readDrawingFile } from './drawingfiles';
 import { PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
 import { PAPERS, type PlotSettings, lastSettings, plotPages, styleSheetPlotStyle } from './plot';
@@ -89,7 +89,9 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
   for (;;) {
     const cur = st.layoutFor(st.displaySpace);
     const def = cur ? layoutName(cur) : '모형';
-    const t = await askWord(ctx, `배치 이름 또는 [?] 입력 <${cur ? shownName(cur) : '모형'}>:`);
+    // 이름 물음(배치·장치·페이지 설정·용지·뷰·플롯 스타일 테이블·가져올 페이지 설정)은 친 글 그대로(631차 askNameWord — 「01,02」·「10<45」를
+    // 점으로 읽어 「x,y」로 되돌리지 않음). 창 구석·간격띄우기·축척 물음은 askWord 그대로
+    const t = await askNameWord(ctx, `배치 이름 또는 [?] 입력 <${cur ? shownName(cur) : '모형'}>:`);
     if (t === '?') {
       for (const l of st.layouts) ctx.print(`  ${shownName(l)}`);
       continue;
@@ -131,7 +133,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
   let devName = page?.printerName && deviceKind(page.printerName) ? page.printerName : 'DWG To PDF.pc3';
   const askDevice = async () => {
     for (;;) {
-      const t = await askWord(ctx, `출력 장치 이름 또는 [?] 입력 <${devName}>:`);
+      const t = await askNameWord(ctx, `출력 장치 이름 또는 [?] 입력 <${devName}>:`);
       if (t === '?') {
         ctx.print('사용할 수 있는 장치:');
         for (const d of PLOT_DEVICES) ctx.print(`  ${d}`);
@@ -149,7 +151,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
   if (!detailed) {
     const { items } = namedPageSetups(st.doc);
     for (;;) {
-      const t = await askWord(ctx, `페이지 설정 이름 또는 [?] 입력 <${ft(page?.pageSetupName ?? '')}>:`);
+      const t = await askNameWord(ctx, `페이지 설정 이름 또는 [?] 입력 <${ft(page?.pageSetupName ?? '')}>:`);
       if (t === null) break;
       // ?: 이름 있는 페이지 설정 목록 뒤 다시 묻는다(218차, -PLOT 도움말). 이름 규칙(validSetupName)이 ?를 막아 실제 이름과 겹치지 않는다
       if (t === '?') {
@@ -180,7 +182,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     // 용지
     for (;;) {
       const cur = paperOf(s.paper) ?? PAPERS[1]!;
-      const t = await askWord(ctx, `용지 크기 또는 [?] 입력 <${cur.label}>:`);
+      const t = await askNameWord(ctx, `용지 크기 또는 [?] 입력 <${cur.label}>:`);
       if (t === '?') {
         for (const p of PAPERS) ctx.print(`  ${p.label}`);
         continue;
@@ -243,7 +245,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
         }
       } else if (area === 'V') {
         for (;;) {
-          const t = await askWord(ctx, '뷰 이름 입력:');
+          const t = await askNameWord(ctx, '뷰 이름 입력:');
           if (t === null) break;
           const v = st.doc.views.get(tableKey(t));
           if (!v) {
@@ -289,7 +291,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
       if (area === 'V') {
         // 뷰(231차, -PLOT 도움말: VIEW로 저장한 뷰를 플롯): PLOT 대화 상자의 플롯 영역 뷰(74 = 3)와 같은 규칙(plotViewRect — 종이 공간 뷰만,
         // 중심 + 대상)으로 그 범위를 창으로 플롯한다. 없는 이름·모형 뷰·Enter는 전처럼 한 번만 묻고 배치 전체(다시 묻지 않아 스크립트 흐름 그대로)
-        const t = await askWord(ctx, '뷰 이름 입력:');
+        const t = await askNameWord(ctx, '뷰 이름 입력:');
         const r = t ? plotViewRect(st.doc, t, false) : null;
         if (r && t) {
           s.area = 'window';
@@ -338,7 +340,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     const withStyles = await askYN(ctx, '플롯 스타일로 플롯?', true);
     for (;;) {
       const curTable = s.ctb ?? (s.plotStyle === 'mono' ? 'monochrome.ctb' : s.plotStyle === 'gray' ? 'Grayscale.ctb' : '');
-      const t = await askWord(ctx, `플롯 스타일 테이블 이름 또는 [?] 입력 (없는 경우 . 입력) <${ft(curTable)}>:`);
+      const t = await askNameWord(ctx, `플롯 스타일 테이블 이름 또는 [?] 입력 (없는 경우 . 입력) <${ft(curTable)}>:`);
       if (t === '?') {
         for (const n of ['monochrome.ctb', 'Grayscale.ctb', ...ctbList().map((x) => x.name)]) ctx.print(`  ${ft(n)}`);
         continue;
@@ -486,7 +488,7 @@ async function runDashPsetupin(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   for (;;) {
-    const spec = await askWord(ctx, '가져올 사용자 정의 페이지 설정 입력 또는 [?]:');
+    const spec = await askNameWord(ctx, '가져올 사용자 정의 페이지 설정 입력 또는 [?]:');
     if (spec === null) return;
     if (spec === '?') {
       for (const it of items) ctx.print(`  ${ft(it.name.padEnd(24))}${uiText(it.model ? '모형' : '배치')}`);
