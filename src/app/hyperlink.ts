@@ -142,8 +142,10 @@ export function registerHyperlinkCommands(app: App): void {
         ctx.print(`${n}개의 하이퍼링크가 삭제되었습니다.`);
         return;
       }
+      // 친 글은 좌표 꼴(「1,250.00」·「10<45」·「@1,2」)이어도 글 그대로(rawText — 633차: 점으로 읽혀 null이 되어 명령이 말없이 끝나
+      // 앞서 친 주소까지 버렸다). 클릭은 전처럼 점(null)
       const text = async (prompt: string): Promise<string | null> => {
-        const r = await ctx.getPoint(prompt, { allowText: true });
+        const r = await ctx.getPoint(prompt, { allowText: true, rawText: true });
         if ('text' in r) return r.text.trim();
         if ('enter' in r) return '';
         return null;

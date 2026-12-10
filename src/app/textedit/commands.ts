@@ -288,7 +288,9 @@ export function registerTextCommands(app: App): void {
                 void closed!.then((r) => resolve({ kind: 'end', r }));
               })
             : null;
-          const cmdP: Promise<LineEvent> = ctx.getPoint('문자 입력(빈 줄에서 Enter로 끝):', { allowText: true }).then(
+          // 친 줄은 좌표 꼴(「1,250.00」·「10<45」)이어도 문자 그대로(rawText — 633차: 점으로 읽혀 그 글을 넣지 않고 다음 글 자리를 그 점으로 옮겼다).
+          // 클릭은 전처럼 점 — 자리 옮김
+          const cmdP: Promise<LineEvent> = ctx.getPoint('문자 입력(빈 줄에서 Enter로 끝):', { allowText: true, rawText: true }).then(
             (r) => ({ kind: 'cmd', r }) as LineEvent,
             (e) => ({ kind: 'cmderr', e }) as LineEvent,
           );
