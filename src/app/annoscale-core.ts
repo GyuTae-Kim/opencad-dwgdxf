@@ -393,6 +393,8 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
     return en;
   };
   const out: EditOp[] = [];
+  /** 이 확정에서 복사본의 원본으로 쓴 수(핸들마다 — 655차) */
+  const used = new Map<string, number>();
   for (const op of tx.ops) {
     try {
       if (op.kind === 'add' && isLayoutBlock(op.block)) {
@@ -406,7 +408,7 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
         }
         // 복사 명령은 확장 사전을 떼어 낸다: 고른 객체에서 원본을 찾아 그 레코드를 복사본 자리로 옮겨 준다
         if (!e.xdict && looksAnnotative(doc, e)) {
-          const src = findCopySource(app, st, op.block, e);
+          const src = findCopySource(app, st, op.block, e, used);
           if (src?.xdict) {
             const r = cloneRecordsForCopy(getEnv(), { ...e, xdict: src.xdict }, src);
             extra.push(...r.ops);
@@ -484,8 +486,12 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
   return annotativeFlag(e.xdata) === true;
 }
 
-/** 복사본의 원본: 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체 */
-function findCopySource(app: App, st: DocState, block: string, e: Entity): Entity | null {
+/**
+ * 복사본의 원본: 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
+ * 같은 내용 원본이 여럿이면 이 확정에서 가장 적게 쓴 것(같으면 모음 차례 — 655차): 한 번에 복사한 원본 여럿이 복사본마다 제 짝을
+ * 받는다(복사는 원본과 같은 차례로 복사본을 낸다). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
+ */
+function findCopySource(app: App, st: DocState, block: string, e: Entity, used: Map<string, number>): Entity | null {
   // 지금 고른 것이 먼저(653차): 그립 복사는 물음 없이 고른 것만 복사해 직전 선택이 앞 명령의 것으로 남는다 — 그 안의 같은 내용 다른 객체를 원본으로 삼지 않게
   const pool = new Set([...st.selection, ...app.lastSelection]);
   const same = (a: Entity): boolean => {
@@ -502,14 +508,20 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity): Entit
         return true;
     }
   };
+  const uses = (a: Entity): number => used.get(a.handle) ?? 0;
+  let best: Entity | null = null;
   for (const h of pool) {
     const a = st.doc.entityIndex.get(h);
-    if (a && same(a) && st.session.ownerOf(a.handle) === tableKey(block)) {
+    if (a && same(a) && st.session.ownerOf(a.handle) === tableKey(block) && (!best || uses(a) < uses(best))) {
       const s = annoState(st.doc, a);
-      if (s && !s.foreign && s.records.length) return a;
+      if (s && !s.foreign && s.records.length) {
+        best = a;
+        if (!uses(a)) break;
+      }
     }
   }
-  return null;
+  if (best) used.set(best.handle, uses(best) + 1);
+  return best;
 }
 
 /** 편집 고리를 단다: App의 확정 고리(commitHooks)의 확정 직전(before) — App이 모든 문서의 편집 세션에 잇는다 */
