@@ -1489,7 +1489,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   밑줄·윗줄·취소선은 분해가 LINE으로 남기고 테두리는 버림.
   다음 후보(671차 셈 — 시험으로 봄, 분해 아님 — 그리기): 테두리만 켠 MTEXT(`backgroundFlags` 16, 채움 1·2 없음)는 그림에 테두리가 없음 — `render/build.ts`
   `mtext`의 테두리 긋기(`lay.frame`)가 배경 상자 갈래(`if (lay.background)`) 안에 있고 `text/layout.ts` 상자 셈도 `p.background`일 때만; AutoCAD는
-  「To add a frame to the text object, set Text Frame to Yes.」 — 배경 마스크와 따로 켜는 특성.
+  「To add a frame to the text object, set Text Frame to Yes.」 — 배경 마스크와 따로 켜는 특성. — **풀림(672차 — 아래 672차 줄)**.
+- [x] 테두리만 켠 MTEXT(`backgroundFlags` 16, 채움 1·2 없음)에 그림 테두리가 없던 것(672차 — 리드가 정함, 671차 다음 후보): `render/build.ts` `mtext`가
+  상자를 채움 또는 테두리일 때 요청하고(`backgroundFlags & 19`) 채움 삼각형만 채움 깃발(`& 3`) 안으로 — 배치(`text/layout.ts`) 상자 셈은 한 곳 그대로,
+  여백은 객체 배율(`backgroundScale` — Border Offset Factor, 테두리만일 때 문장 없음 → AutoCAD 원칙: 마스크를 켜고 꺼도 테두리 자리 그대로).
+  채움+테두리(17·18)·채움만(1·2)·0은 그대로(가드). 화면·휴대폰 보기·PDF 내보내기는 같은 장면(`SceneBuilder` — 테두리 긋는 자리 하나)이라 함께 풀림.
+  고치기 전 진짜 App 장면 9 가운데 3 틀림(`tests/app/mtextframe672.test.ts`). 바뀐 동작은 CHANGELOG 672차 절. 다음 후보(코드만): 없음 — 671차
+  「밑줄 LINE ↔ 테두리 버림」 갈림(분해 쪽)은 리드 판단 그대로.
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일

@@ -1765,7 +1765,8 @@ export class SceneBuilder {
       style,
       columns: e.columns && e.columns.count > 1 ? e.columns : undefined,
       rectHeight: e.rectHeight,
-      background: e.backgroundFlags & 1 || e.backgroundFlags & 2 ? { scale: e.backgroundScale } : undefined,
+      // 배경 상자는 채움(1·2)이나 테두리(16 — AutoCAD Text Frame, 채움과 따로 켜는 특성)가 있을 때 — 테두리만이어도 같은 상자(672차)
+      background: e.backgroundFlags & 19 ? { scale: e.backgroundScale } : undefined,
       frame: (e.backgroundFlags & 16) !== 0,
     });
     // 문자 평면: X축 = 방향, 법선 = extrusion
@@ -1802,9 +1803,11 @@ export class SceneBuilder {
       const q = [x0, y0, x1, y0, x1, y1, x0, y1];
       const w: number[] = [];
       for (let i = 0; i < 8; i += 2) w.push(world[0] * q[i]! + world[2] * q[i + 1]! + world[4], world[1] * q[i]! + world[3] * q[i + 1]! + world[5]);
-      const bgStyle = e.backgroundFlags & 2 || !e.backgroundColor ? this.backgroundStyle(r) : this.styleWithColor(r, e.backgroundColor, ctx);
-      this.out.triangle(w[0]!, w[1]!, w[2]!, w[3]!, w[4]!, w[5]!, bgStyle);
-      this.out.triangle(w[0]!, w[1]!, w[4]!, w[5]!, w[6]!, w[7]!, bgStyle);
+      if (e.backgroundFlags & 3) {
+        const bgStyle = e.backgroundFlags & 2 || !e.backgroundColor ? this.backgroundStyle(r) : this.styleWithColor(r, e.backgroundColor, ctx);
+        this.out.triangle(w[0]!, w[1]!, w[2]!, w[3]!, w[4]!, w[5]!, bgStyle);
+        this.out.triangle(w[0]!, w[1]!, w[4]!, w[5]!, w[6]!, w[7]!, bgStyle);
+      }
       if (lay.frame) this.out.polyline(w, true, r.style);
     }
     if (this.qtext) return this.qtextBoxes(lay, world, r);
