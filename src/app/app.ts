@@ -1041,13 +1041,16 @@ export class App {
       const k = r.keyword.toUpperCase();
       const mode = removing ? 'remove' : 'add';
       let picked = false;
+      // 보이는 객체 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). ALL과 마지막(L)이 같이 씀(650차 — 전에는 L이 이 거르기를 거치지 않아
+      // 끈·동결 도면층에 마지막으로 만든 보이지 않는 객체를 ERASE 「L」이 말없이 지웠다)
+      const shown = (h: string) => {
+        const e = st.doc.entityIndex.get(h);
+        const l = e ? st.layers.get(tableKey(e.layer)) : undefined;
+        return !!e && (!l || (l.on && !l.frozen));
+      };
       if (k === 'ALL') {
         const scene = st.scenes.get(st.space);
-        const hs = (scene?.entities ?? []).map((b) => b.handle).filter((h) => {
-          const e = st.doc.entityIndex.get(h);
-          const l = e ? st.layers.get(tableKey(e.layer)) : undefined;
-          return !!e && (!l || (l.on && !l.frozen));
-        });
+        const hs = (scene?.entities ?? []).map((b) => b.handle).filter(shown);
         const ed = st.edits.get(st.space);
         for (const b of ed?.overlay?.entities ?? []) if (!hs.includes(b.handle)) hs.push(b.handle);
         step(hs.filter((h) => !ed?.hidden.has(h) || ed.live.has(h)), mode);
@@ -1056,9 +1059,10 @@ export class App {
       } else if (k === 'P' || k === 'L') {
         // 이전(P)·마지막(L)은 지금 공간(모형·배치·뷰포트 안 모형·블록 편집기)의 객체만(649차 — 전에는 도면의 모든 공간을 받아 배치에서
         // 보이지 않는 모형 객체를 지우거나 옮겼다). AutoCAD SELECT: 「The Previous selection set is ignored if you switch spaces.」,
-        // 마지막 = 지금 공간에서 가장 최근에 만든 보이는 객체
+        // 마지막 = 지금 공간에서 가장 최근에 만든 보이는 객체(「Selects the most recently created visible object.」 — 도면층이 동결·끔이
+        // 아님, 650차 `shown`)
         const here = (h: string) => st.doc.entityIndex.has(h) && st.session.ownerOf(h) === st.space;
-        step(k === 'P' ? this.lastSelection.filter(here) : this.lastCreated.filter(here).slice(-1), mode);
+        step(k === 'P' ? this.lastSelection.filter(here) : this.lastCreated.filter((h) => here(h) && shown(h)).slice(-1), mode);
         picked = true;
       } else if (opt.keywords?.some((x) => x.key.toUpperCase() === k)) return Promise.reject(Object.assign(new Error('keyword'), { keyword: k }));
       else if (k === 'SI') single = true;
