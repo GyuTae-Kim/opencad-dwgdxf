@@ -573,7 +573,7 @@ export function makeHost(app: App, s: HostState): LispHost {
     },
     visible: (h) => !!app.active && app.active.inSpace(h) && app.active.shown(h),
     // 공간은 여기서 거르지 않는다 — 세트는 두 공간을 담고 쓸 때 거른다(652차)
-    allPick: (h) => !!app.active && app.active.allPick(h),
+    thawed: (h) => !!app.active && app.active.thawed(h),
     lastCreated: () => [...app.lastCreated].reverse().find((h) => app.active?.doc.entityIndex.has(h)) ?? null,
     ucs,
     defineCommand: (n) => s.defineCommand(n),

@@ -79,8 +79,8 @@ export interface LispHost {
   setPrevious(handles: string[]): void;
   /** 지금 공간의 보이는 객체인가(ssget 「L」 — AutoLISP 「Last visible object added to the database.」; 없으면 거르지 않음 — 651차) */
   visible?: (handle: string) => boolean;
-  /** 「모두」로 고르는 객체인가 — 동결·잠긴 도면층이 아님(ssget 「A」 — SELECT 「All」 규칙; 없으면 거르지 않음 — 658차) */
-  allPick?: (handle: string) => boolean;
+  /** 동결하지 않은 도면층의 객체인가(ssget 「A」 — 동결만 뺌, 끈·잠긴 도면층은 받음; 없으면 거르지 않음 — 658차) */
+  thawed?: (handle: string) => boolean;
   /** 마지막으로 만든 객체 */
   lastCreated(): string | null;
   /** 현재 UCS(2D: 원점과 X축 각도) */

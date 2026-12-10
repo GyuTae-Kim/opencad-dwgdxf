@@ -3,10 +3,11 @@
  * 658차: 객체 선택 「ALL」과 리스프 `(ssget "A")`의 도면층 규칙을 AutoCAD와 같게(사용자 결정 12-10 「오토캐드와 같은 방향으로」).
  * AutoCAD SELECT(Command) 도움말: 「All: Selects all objects in either model space or the current layout, except those objects on frozen or
  * on locked layers.」 — 끈 도면층 객체는 고르고, 동결·잠긴 도면층 객체는 뺀다. 전에는 650차 `shown`(끔·동결 뺌, 잠금 받음)을 써 반대였다.
- * AutoLISP ssget 도움말: 「A」 = 「All objects are selected.」(도면층 글 없음 — 같은 이름의 SELECT 「All」 규칙; 「X」만 끔·동결 도면층까지
- * 받는다고 따로 적힘). 전에는 「A」가 「X」와 같아 동결·잠긴 도면층 객체까지 받았다.
+ * AutoLISP ssget 도움말: 「A」 = 「All objects are selected.」, 「X」 = 「Entire database.」(끔·동결 도면층까지 받는다고 따로 적힘),
+ * 「:L」 = 「Allows for the selection of unlocked layers only.」 — 잠금을 빼는 꼴이 따로 있으니 「A」만이면 잠긴 도면층 객체도 받고,
+ * 「X」만 동결까지 받으니 「A」는 동결 도면층만 뺀다(리드 판단). 전에는 「A」가 「X」와 같아 동결한 도면층 객체까지 받았다.
  * - 틀림(고침): ① ERASE 「ALL」이 끈 도면층 선을 남김 ② SELECT 「ALL」이 잠긴 도면층 선을 고르고 끈 도면층 선을 빼먹음
- *   ③ `(command "ERASE" (ssget "A") "")`가 동결한 도면층 선을 지움 ④ `(ssget "A")`가 동결·잠긴 도면층 선까지 담음
+ *   ③ `(command "ERASE" (ssget "A") "")`가 동결한 도면층 선을 지움 ④ `(ssget "A")`가 동결한 도면층 선까지 담음
  * - 세는 길: 650차 picklast650(진짜 App·도면층 만들기·`patchLayers`) + 652차 lispcmdspace652(리스프 연결·진짜 ERASE).
  *   ALL은 지금 공간의 장면 객체를 훑는데 가짜 엔진이라 장면이 없다 — 「ALL」을 치는 동안만 지금 공간 선들을 담은 가짜 장면을 둔다
  *   (649차 `switchTo`의 가짜 장면 꼴 — 시험 준비). 리스프 「A」는 문서를 훑어 장면이 필요 없다.
@@ -161,22 +162,22 @@ describe('658차: 객체 선택 「ALL」 — 끈 도면층 객체는 고르고 
   });
 });
 
-describe('658차: 리스프 (ssget "A") — SELECT 「All」과 같은 도면층 규칙', () => {
-  it('③ (command "ERASE" (ssget "A") "")는 동결·잠긴 도면층 선을 남김', async () => {
+describe('658차: 리스프 (ssget "A") — 동결한 도면층 객체만 뺌(「:L」이 따로 있어 잠긴 도면층은 받음)', () => {
+  it('③ (command "ERASE" (ssget "A") "")는 동결한 도면층 선을 남김 — 잠긴 도면층 선은 세트에 들어도 ERASE의 잠금 거르기가 뺌', async () => {
     const h = setup();
     const f = await fourLayers(h);
     const said = await lisp(h, `(progn (command "ERASE" ${LINES_A} "") (strcat "R658" "-OK"))`);
     const r = { said, model: lines(h), ...f };
     console.log(`658 ③ ${JSON.stringify(r)}`);
     expect(r.said).toBe('R658-OK');
-    expect(r.model, '동결·잠긴 도면층 선만 남음').toEqual([f.f1, f.k1]);
+    expect(r.model, '동결 도면층 선(세트 밖)·잠긴 도면층 선(ERASE가 뺌)만 남음').toEqual([f.f1, f.k1]);
   });
 
-  it('④ (ssget "A")는 보통·끈 도면층 선 둘만 담음', async () => {
+  it('④ (ssget "A")는 보통·끈·잠긴 도면층 선 셋을 담음(동결 도면층 선만 빠짐)', async () => {
     const h = setup();
     await fourLayers(h);
     const said = await lisp(h, `(strcat "R658" "-N" (itoa (sslength ${LINES_A})))`);
     console.log(`658 ④ ${said}`);
-    expect(said).toBe('R658-N2');
+    expect(said).toBe('R658-N3');
   });
 });
