@@ -514,7 +514,8 @@ export function registerCommands(app: App): void {
         const r = await ctx.getEntity('끌 도면층의 객체 선택:');
         if (!('handle' in r)) return;
         const e = app.entity(r.handle)!;
-        setLayer(app, e.layer, { on: false });
+        // 고를 때마다 확정하되 명령 묶음 번호로 — U 한 번이 이 명령에서 끈 도면층을 모두 되돌린다(636차)
+        setLayer(app, e.layer, { on: false }, ctx.group);
         ctx.print(`도면층 "${ft(e.layer)}"을(를) 껐습니다.`);
       }
     },
@@ -527,7 +528,7 @@ export function registerCommands(app: App): void {
         const r = await ctx.getEntity('동결할 도면층의 객체 선택:');
         if (!('handle' in r)) return;
         const e = app.entity(r.handle)!;
-        setLayer(app, e.layer, { frozen: true });
+        setLayer(app, e.layer, { frozen: true }, ctx.group);
         ctx.print(`도면층 "${ft(e.layer)}"을(를) 동결했습니다.`);
       }
     },
@@ -620,12 +621,12 @@ export function registerCommands(app: App): void {
  */
 const isoSaved = new WeakMap<DocState, Map<string, boolean>>();
 
-export function setLayer(app: App, name: string, change: { on?: boolean; frozen?: boolean; locked?: boolean }): void {
+export function setLayer(app: App, name: string, change: { on?: boolean; frozen?: boolean; locked?: boolean }, group?: number): void {
   const patch: LayerPatch = {};
   if (change.on !== undefined) patch.off = !change.on;
   if (change.frozen !== undefined) patch.frozen = change.frozen;
   if (change.locked !== undefined) patch.locked = change.locked;
-  patchLayers(app, 'LAYER', [[name, patch]]);
+  patchLayers(app, 'LAYER', [[name, patch]], group);
 }
 
 export function zoomToHandles(app: App, hs: string[]): void {
