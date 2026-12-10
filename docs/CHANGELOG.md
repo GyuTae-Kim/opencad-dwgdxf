@@ -3,6 +3,45 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(677차): 남은 치수 스타일 고르기 자리와 조회의 객체 재지정 풀기를 편집 커널과 한 곳으로
+
+주제는 리드가 정함(676차 다음 후보 ⓐ·ⓑ).
+
+### ⓐ 아직 그 이름만 보던 스타일 고르기 자리
+676차 고르기 한 곳 `dimStyleOf`(하위 스타일 ?? 그 이름(빈 이름 Standard) ?? STANDARD)를 지나지 않고 그 이름만 보던 자리 셋을 셌다
+(`tests/app/dimstylepick677.test.ts` — 진짜 App 문서·-DIMSTYLE 하네스·DWG 쓰고 읽기). 표에 없는 이름 GONE의 치수를 그림·편집 커널은
+STANDARD로 셈하는데:
+
+| 자리 | 고치기 전(GONE) | 고친 뒤 | 대조(빈 이름·STANDARD) |
+|---|---|---|---|
+| 스타일 확장 자료 — 꺾기 높이 계수 DIMJAG(`edit/dim/extras.ts`) | 1.5(처음 값) | 2(STANDARD 확장 자료) | 2 |
+| 스타일 확장 자료 — 끊기 크기 DIMBREAK | 3.75(처음 값) | 0.5 | 0.5 |
+| -DIMSTYLE 변수(V)·복원(R) <치수 선택>(`app/dashcmds-tables.ts`) | 「치수 스타일 "GONE"을(를) 찾을 수 없습니다.」 뒤 다시 물음 | Standard 변수·Standard를 현재로 | Standard |
+| DWG 저장 뒤 다시 읽은 LEADER 걸이선 길이(`io/dwg/build.ts`) | 2.5(STANDARD) — 셈 0 | 그대로(가드) | 2.5 |
+
+고치기 전 확장 자료 6자리 가운데 2·-DIMSTYLE 9자리 가운데 3 틀림. 두 자리 모두 `dimStyleOf(doc, { dimStyle })`로 부모 스타일만(전처럼
+하위 스타일은 보지 않음 — 그 판단은 바꾸지 않음). DWG 걸이선 자리는 저장이 아니라 **DWG 읽기**였고, 앱의 DWG 쓰기는 표에 없는 이름을
+STANDARD 핸들로 적어(`io/dwg/writer/context.ts` `dimstyle`) 다시 읽은 이름이 Standard라 셈 0 — 고치지 않았다(파일에 쓰는 핸들도 그대로).
+
+### ⓑ 조회 치수 변수의 객체 재지정 풀기 — 편집 커널만 풀던 것
+편집 커널 `rawDimVars`는 치수 객체의 재지정을 풀어 쓰는데(핸들 코드 340~347 → 이름, 옛 DIMUNIT 재지정 270 → DIMLUNIT·DIMFRAC, 객체 확장
+자료 → DIMLTYPE 등), 조회 `app/inquiry.ts` `dimVars`(치수 표시 숫자 `dimDisplayText`·분해의 `drawnDimVars`)는 날 값만 덮었다. 이제 조회도
+`rawDimVars` 한 곳을 부른다(같은 셈 두 곳 0). 진짜 App 문서로 셌다(`tests/app/dimoverride677.test.ts` — 고치기 전 25자리 가운데 5 틀림):
+
+| 재지정 | 조회 — 고치기 전 | 조회 — 고친 뒤 = 편집 커널 |
+|---|---|---|
+| 옛 DIMUNIT 270 = 4 | DIMLUNIT 2·숫자 `10.1235` | DIMLUNIT 4·숫자 `0'-10 1/8"`(새 DIMLUNIT 277 = 4 재지정과 같음) |
+| 글 스타일 핸들 340 | DIMTXSTY 핸들 글 | Standard |
+| 선종류 핸들 345 | DIMLTYPE 핸들 글 | DASHED |
+| 객체 확장 자료 DIMLTYPE | 빈 값 | DASHED |
+
+### 바뀐 동작
+- 표에 없는 치수 스타일 이름의 치수: DIMBREAK·DIMJOGLINE 끊기 크기·꺾기 높이가 STANDARD 스타일 확장 자료 값이고, -DIMSTYLE 변수·복원의
+  <치수 선택>이 「찾을 수 없습니다」 대신 Standard를 고른다.
+- 옛 DIMUNIT(270)를 재지정한 치수의 측정값 숫자 문자(`dimDisplayText` formatted — 치수 목록의 재지정 판정·편집 커널의 블록 숫자 바꾸기가
+  읽음)가 블록과 같은 단위 꼴이다.
+- 지시선 분해·그림의 화살촉은 이름·블록 레코드 핸들을 둘 다 받으므로 그대로다.
+
 ## 2026-12-11(676차): 치수 스타일 고르기·스타일에서 오는 값을 그리기·편집 커널·조회가 한 곳으로
 
 주제는 리드가 정함(675차 다음 후보 ⓐ·ⓑ).

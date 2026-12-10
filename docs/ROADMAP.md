@@ -1520,8 +1520,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `tests/dim/dimlfac145.test.ts`). ⓑ 스타일에서 오는 값 한 곳 `dimStyleVars`(옛 `styleVars` — 이름만 내보냄)를 그리기·조회도 씀 — 전에는 R14 스타일 치수의
   조회 숫자가 십진(블록은 건축 단위). 고치기 전 16자리 가운데 6 틀림(`tests/app/dimstyleold676.test.ts`), 그림 셈 0(그리기는 옮기는 변수를 읽지 않음).
   바뀐 동작은 CHANGELOG 676차 절. 다음 후보(676차 셈 — 코드만): ⓐ 스타일 확장 자료 목록(`edit/dim/extras.ts` 209줄 꼴)·DWG 저장 스타일 핸들(`io/dwg/build.ts`
-  664줄 꼴)·-DIMSTYLE 목록(`app/dashcmds-tables.ts` 462줄 꼴)은 아직 그 이름만 봄(표에 없는 이름이면 STANDARD로 물러나지 않음) ⓑ 조회 `dimVars`는 객체 재지정의
-  핸들 코드(340~347)·옛 DIMUNIT 재지정(270)·객체 확장 자료를 편집 커널처럼 풀지 않음.
+  664줄 꼴)·-DIMSTYLE 목록(`app/dashcmds-tables.ts` 462줄 꼴)은 아직 그 이름만 봄(표에 없는 이름이면 STANDARD로 물러나지 않음) — **풀림(677차)**(확장 자료·
+  -DIMSTYLE; DWG 자리는 읽기였고 앱 저장 길 셈 0 — 가드) ⓑ 조회 `dimVars`는 객체 재지정의
+  핸들 코드(340~347)·옛 DIMUNIT 재지정(270)·객체 확장 자료를 편집 커널처럼 풀지 않음 — **풀림(677차)**.
+- [x] 남은 치수 스타일 고르기 자리와 조회의 객체 재지정 풀기(677차 — 리드가 정함, 676차 다음 후보 ⓐ·ⓑ): ⓐ 스타일 확장 자료(`edit/dim/extras.ts`
+  `styleXNumber` — 꺾기 높이 DIMJAG·끊기 크기 DIMBREAK)와 -DIMSTYLE <치수 선택>(`app/dashcmds-tables.ts` `pickStyle`)이 `dimStyleOf(doc, { dimStyle })`
+  (부모 이름 ?? STANDARD — 하위 스타일은 전처럼 안 봄). 고치기 전 6자리 가운데 2·9자리 가운데 3 틀림(`tests/app/dimstylepick677.test.ts`). DWG 걸이선
+  자리(`io/dwg/build.ts` 664줄 꼴)는 저장이 아니라 DWG 읽기 — 앱 쓰기가 표에 없는 이름을 STANDARD 핸들로 적어 다시 읽은 셈 0(AC1015·AC1032 가드).
+  ⓑ 조회 `dimVars`가 편집 커널 `rawDimVars` 한 곳을 부름 — 고치기 전 25자리 가운데 5 틀림(`tests/app/dimoverride677.test.ts` — 옛 DIMUNIT 270 조회
+  숫자 `10.1235` ↔ 블록 `0'-10 1/8"`·340·345 핸들·객체 확장 자료 DIMLTYPE). 바뀐 동작은 CHANGELOG 677차 절. 다음 후보(677차 셈 — 코드만):
+  ⓐ DWG 읽기 걸이선 길이(`io/dwg/build.ts` 664줄 꼴)는 풀리지 않는 스타일 핸들(빈 이름 — 다른 프로그램 DWG)이면 DIMASZ 0.18·DIMSCALE 1이고
+  그림은 STANDARD — 앱 저장으로는 못 만들어 진짜 App 셈 길 없음(표본 DWG 필요) ⓑ 같은 자리가 지시선 하위 스타일($7)의 DIMASZ를 보지 않음(그림
+  `render/build.ts` 지시선은 `subtype: 'LEADER'`로 하위 스타일) — 바꿀지는 판단 거리 ⓒ 블록 없는 치수의 간단 그리기(`render/build.ts`
+  `simpleDimension` — 생성기가 실패할 때만)와 그리기 `dimVars`(공차·옛 지시선)는 아직 재지정 날 값(340 DIMTXSTY 핸들이면 글 스타일을 못 찾음).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
