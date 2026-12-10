@@ -4,7 +4,7 @@ import type { CadColor, CadDocument, DimensionEntity, Entity, HatchEntity, Vec3 
 import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
-import { DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
+import { DIM_VAR_CODES } from '../core/dimvars';
 import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
 import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve, TAU } from '../geom/curves';
 import { hatchLoops } from '../render/hatch';
@@ -12,7 +12,7 @@ import { decodePercent } from '../text/mtext';
 import { definitionName } from '../edit/dynblock';
 import { lwVertices } from '../core/lwpoly';
 import { polyDrawnBulgeVerts, polyVertices } from '../core/polyverts';
-import { childStyleOf, measureVars } from '../edit/dim/vars';
+import { childStyleOf, filledDimVars, measureVars } from '../edit/dim/vars';
 import { dimKindName, storedDimensionText } from '../edit/dim/format';
 import { ctrlCount, fitCount, leaderCount, splineCtrl } from '../core/flat3';
 import { ft } from './filetext';
@@ -233,11 +233,9 @@ function splineLength(e: Extract<Entity, { type: 'SPLINE' }>): number {
 // ---------------------------------------------------------------------------
 
 export function dimVars(doc: CadDocument, d: { dimStyle: string; overrides?: Record<number, string | number>; dimType?: number; subtype?: string }): Record<string, number | string> {
-  const out: Record<string, number | string> = { ...DIM_VAR_DEFAULTS };
-  for (const [k, v] of doc.header) if (k.startsWith('$DIM')) out[k.slice(1)] = v as number | string;
-  // 그 종류의 하위 스타일(이름$2 등)이 있으면 그것
-  const ds = childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle));
-  if (ds) Object.assign(out, ds.vars);
+  // 그 종류의 하위 스타일(이름$2 등)이 있으면 그것. 675차: 채우기는 편집 커널·그리기와 같은 한 곳(`filledDimVars` — 스타일의 빈 칸은
+  // 처음 값, 머리말 $DIM…은 스타일이 없을 때만). 전에는 스타일 앞에 머리말을 깔아 분해한 공차 글 높이가 DWG 저장 뒤 그림과 달라졌다
+  const out = filledDimVars(doc, childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle)));
   if (d.overrides) for (const [code, v] of Object.entries(d.overrides)) {
     const n = DIM_VAR_CODES[Number(code)];
     if (n) out[n] = v;
