@@ -1605,11 +1605,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ③ 666차 ⓐ — 다른 도면 붙여넣기에서 더한 축척 표현의 자리가 지금 표현에서 시작(축척마다 옮긴 문자·치수 문자 자리를 들고 오지 않음) · 들고 올지(레코드를
   받는 도면 축척 핸들로 바꿔 옮기는 길 — 큼) · 붙여넣기가 축척마다 자리를 지킨다는 AutoCAD 문장 또는 표본.
   ④ 666차 ⓓ — 주석 블록 참조를 다른 도면에 붙이면 원본 지금 표현 크기 그대로(전에는 받는 도면 축척으로 다시 키움 — 진짜 App 셈 전) · 받는 도면 축척 표현
-  크기로 맞출지 · 붙여넣은 주석 블록 참조 크기 문장.
+  크기로 맞출지 · 붙여넣은 주석 블록 참조 크기 문장. — **풀림(686차 — 근거: 「About Scaling Annotation」 「Annotative objects are scaled according to
+  the current annotation scale if they have a corresponding scale representation.」·「If they do not, … the annotation scale in which they were created.」;
+  진짜 App 6 가운데 0 틀림 — 받는 도면 지금 축척 표현이 있으면 그 크기·없으면 원본 표현, 가드 `tests/app/pasteinsertsize686.test.ts`)**
   ⑤ 667차 ⓑ — 분해(EXPLODE·-INSERT `*이름`)로 나온 안쪽 주석 블록 참조는 짝이 없어 지금 축척 · 정의 안 참조의 축척 표현을 들고 올지 · EXPLODE 주석 객체 문장.
   ⑥ 667차 ⓒ — 리스프 `entmake`로 확장 사전 없이 만든 주석 블록 참조는 새 참조(지금 축척 — 셈 전) · 그대로 둘지 · entmake 주석 객체 문장.
   ⑦ 668차 ⓐ — PASTEBLOCK(블록으로 붙여넣기)이 블록 안 주석 문자의 축척 표현을 모두 잃음(진짜 App 셈 — 표현 0) · 블록 정의 안에도 들고 갈지(BLOCK 명령
-  길과 함께) · 블록 안 주석 객체 표현을 지킨다는 AutoCAD 문장.
+  길과 함께) · 블록 안 주석 객체 표현을 지킨다는 AutoCAD 문장. — **풀림(686차 — 근거: 「Create Annotative Blocks and Attributes」 「Nonannotative
+  blocks can contain annotative objects」·PASTEBLOCK 「Pastes objects from the Clipboard … as a block」; PASTEBLOCK·끌어 놓기 고침, BLOCK 남김 꼴은
+  686차 다음 후보)**
   ⑧ 670차 ⓐ — 비연관 해치의 조각 그립(호로 바꾸기·꼭짓점 더하기) 없음 · 넣을지(새 기능 — 큼) · 사용자 요청.
   ⑨ 677차 ⓐ — DWG 읽기 걸이선 길이가 풀리지 않는 스타일 핸들(다른 프로그램 DWG)이면 DIMASZ 0.18·DIMSCALE 1 · 그대로 둘지 · 그런 표본 DWG.
   ⑩ 677차 ⓑ — 같은 자리가 지시선 하위 스타일($7)의 DIMASZ를 보지 않음(그림은 봄) · 맞출지 · 리드 판단.
@@ -1622,6 +1626,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ⑮ 683차 ⓑ(= 위 ⓐ) — COPYCLIP 뒤 원본 축척을 바꾸면 같은 도면 붙여넣기가 붙일 때의 원본 표현을 옮김 · 담은 때 표현을 지킬지(클립보드에 레코드 사본 — 큼) ·
   클립보드가 담은 때 그대로라는 AutoCAD 문장.
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 블록으로 붙여넣기한 블록 안 주석 객체의 축척 표현·다른 도면에 붙인 주석 블록 참조 크기(686차 — 리드가 정함, 사용자 12-11 「근거는 찾아서
+  해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑦·④): ⑦ PASTEBLOCK·오른쪽 버튼 끌어 놓기 [블록으로 붙여넣기](`app/modify.ts`
+  `pasteAsBlock`)를 `pasteWithScales`로 감싸고 확정 고리(`app/annoscale-core.ts` `annotateTransaction`)에 붙여넣는 중 새 블록 정의 갈래를 더해, 블록 안
+  사본도 같은 도면 원본이 그대로면 그 레코드·아니면 클립보드 표현을 받게 고침(보이는 표현은 참조를 넣는 지금 공간 축척). 근거 「Nonannotative blocks can
+  contain annotative objects」. 고치기 전 진짜 App 10 가운데 6 틀림(`tests/app/pasteblockanno686.test.ts`). ④ 「About Scaling Annotation」 두 문장대로
+  지금 동작이 맞음 — 진짜 App 6 가운데 0 틀림, 가드(`tests/app/pasteinsertsize686.test.ts`). 바뀐 동작은 CHANGELOG 686차 절.
+  다음 후보(686차 셈): ⓐ BLOCK 남김 꼴(`app/blockdefine.ts` `defineBlockOps` 남김 — 사본의 확장 사전을 지움)도 블록 안 주석 표현 0(진짜 App 셈 — 같은
+  시험 (ㅊ)); 그 확정은 배치 블록 작업이 없어 확정 고리 문턱(`annotateTransaction` 첫 줄)을 넘지 못함 — 원본 레코드를 옮기는 길(`cloneRecordsForCopy`)을
+  어디에 둘지 함께 ⓑ 블록 안 주석 객체는 붙일 때만 지금 축척 표현을 고르고, 뒤에 CANNOSCALE을 바꾸면 따라가지 않음(`setCannoscale`은 모형 공간 객체만 —
+  블록 안 주석 객체 표시 규칙 셈 전).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
