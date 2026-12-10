@@ -11,7 +11,7 @@
  * - 꺾기 높이 계수: ACAD_DSTYLE_DIMJAG(1070 388, 1040 계수)를 치수 → 스타일 순으로 찾고, 없으면 1.5.
  */
 import type { ArcEntity, CadDocument, DimensionEntity, Entity, LineEntity, Vec3, XData } from '../../core/model';
-import { tableKey } from '../../core/model';
+import { dimStyleOf } from './vars';
 import type { ArcPiece, LinePiece, Piece } from '../geom/curve';
 import { edgePieces } from '../geom/edges';
 import { intersectAll } from '../geom/intersect';
@@ -204,9 +204,13 @@ export function writeBreaks(d: XD, list: readonly DimBreak[]): XData[] | undefin
   return replaceXData(d.xdata, BREAK_APP, items.length ? items : null);
 }
 
-/** 스타일·치수 확장 데이터에서 (1070 key, 1040 값) 찾기 */
+/**
+ * 스타일·치수 확장 데이터에서 (1070 key, 1040 값) 찾기. 677차: 스타일은 고르기 한 곳(`dimStyleOf` — 부모 이름(빈 이름 Standard) ?? STANDARD;
+ * 하위 스타일은 전처럼 보지 않으려고 종류를 넘기지 않음). 전에는 표에 없는 이름이면 처음 값(꺾기 1.5·끊기 3.75)이라 같은 치수를 STANDARD로
+ * 그리는 그림·편집 커널과 달랐다
+ */
 function styleXNumber(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle' | 'xdata'>, appName: string, key: number): number | null {
-  const lists = [d.xdata, doc.dimStyles.get(tableKey(d.dimStyle || 'Standard'))?.xdata];
+  const lists = [d.xdata, dimStyleOf(doc, { dimStyle: d.dimStyle })?.xdata];
   for (const xd of lists) {
     const x = xd?.find((a) => a.app.toUpperCase() === appName);
     if (!x) continue;
