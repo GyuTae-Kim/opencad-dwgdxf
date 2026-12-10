@@ -851,7 +851,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   단선 엔진의 `\f` 글꼴 조각 — 같음), 시험 `tests/app/mtextruns589.test.ts`.
 - [ ] 다음 후보(589차 셈 — 고치지 않음): MTEXT 분해의 글꼴 조각(`\f`·`\F` — TEXT는 문자 스타일 글꼴만이라 조각마다 새 문자 스타일을 만들어야 함; 단선
   엔진 시험에선 갈림 0, 실제 윤곽 글꼴에서만 — 실기)·굵게/기울임·자간(`\T` — TEXT 칸 없음)·밑줄/윗줄/취소선(`%%u` 꼴로 바꿀지 — 590차 셈은 아래 590차
-  다음 후보 줄). 쌓기 글(`\S` — 590차가 고침, 아래 [x] 줄): 그리기
+  다음 후보 줄). 글꼴 조각·굵게/기울임·자간 — **결정(12-10 — 그대로: AutoCAD 원칙 — 문장 없음; 671차 — 아래 591차 다음 후보 줄 끝 덧말)**. 쌓기 글(`\S` — 590차가 고침, 아래 [x] 줄): 그리기
   (`text/layout.ts` 쌓기 항목 — 위·아래 글 0.7배 높이, `/`는 위·아래와 가로 분수선, `#`은 옆으로·사선, `^`은 선 없음)와 달리 분해는 `위/아래` 한 줄 글
   (제 높이·분수선 대신 `/` 글자, `^`도 `/`)이라 그림과 다르고 같은 조각에서 쌓기 뒤 글자가 쌓기 폭과 글 폭의 차만큼 밀림 — 쌓기 항목을 제 조각으로
   떼어 위·아래 TEXT(0.7배)와 LINE(분수선·사선)으로.
@@ -873,6 +873,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   들지만 TEXT 글은 빈칸 하나라 분해 뒤 낱말 자리가 당겨짐 — 늘린 빈칸 자리에서 조각을 나누는 꼴(592차 셈 — 사용자 결정 거리, 아래 줄) ③ 자간 `\T`(글리프 폭 × tracking —
   TEXT 칸 없음; 글자마다 TEXT로 나눌지 판단 — 결정 거리) ④ 배경 채움(`backgroundFlags` 1·2)·⑤ 테두리(16): 그리기 배치는 `background` 상자·`frame`을 내는데
   분해는 배치에 그 칸을 주지 않아 버림 — 무엇으로 낼지(WIPEOUT·SOLID·LINE)와 AutoCAD EXPLODE가 남기는지 모름(결정 거리). 글꼴 조각은 589차부터 결정 거리.
+  — **결정(12-10 — 그대로, 671차 적음 — 앱 코드 0)**: AutoCAD EXPLODE 도움말 Multiline Text 「Explodes into text objects.」(같은 쪽 2D Polyline
+  「Discards any associated width or tangent information.」 — 분해 결과 객체가 못 담는 특성은 그림이 바뀌어도 버림). ④ 배경 채움은 AutoCAD도 잃음(「A background
+  mask can only be applied to multiline text objects」), ②·③·⑤·글꼴 조각은 AutoCAD 원칙 — 문장 없음(TEXT는 늘린 빈칸·자간·테두리(MTEXT 특성 「Text Frame」)·
+  조각 글꼴을 못 담음 — 낱말·글자마다 나누거나 WIPEOUT·선·새 문자 스타일을 만든다는 문장 없음). 지금 분해는 줄·서식 조각마다 TEXT만이라 같음 — 가드
+  `tests/app/mtextexplodeloss671.test.ts`.
 - [x] 확장 자료 단 MTEXT 분해의 줄 나눔 폭(592차 — 591차 다음 후보 ①, 리드가 정함): 그리기(`render/build.ts` `mtext` — `columnWrapWidth`: 첫 단은 제
   단 정보의 단 폭, 다른 단은 첫 단의 단 폭(`memberColumnWidths`))는 단 폭으로 줄을 나누는데 분해(`edit/geom/explode.ts` `mtextToTexts`)는 41(AutoCAD가
   다른 단에 쓰는 전체 폭)로 나눠 긴 글의 줄 나눔·줄 자리가 그림과 달랐다. 이제 분해도 같은 도우미·같은 차례(`columnWrapWidth(…) ?? 41`)로 폭을 준다.
@@ -880,7 +885,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보(592차 셈 — 고치지 않음, **사용자 결정**): MTEXT 분해의 양쪽 정렬(4) 빈칸 늘림 — TEXT 맞춤(맞춤·정렬)은 글자 폭을 늘려 그림(빈칸만
   늘림)과 달라 TEXT 한 줄로는 못 나타냄. 배치 엔진 조각 고리(`text/layout.ts` 조각 열쇠 둘레)에서 늘린 빈칸 뒤 조각을 끊으면 낱말마다 왼쪽 맞춤 TEXT로
   그림과 같아지나, 양쪽 정렬 줄마다 TEXT 수가 1 → 빈칸 수 + 1로 늘고(편집하면 낱말이 따로 움직임) AutoCAD EXPLODE가 어떻게 내는지 근거가 없음 —
-  그림 맞춤과 줄 하나 TEXT 편집성 사이 판단(결정 거리).
+  그림 맞춤과 줄 하나 TEXT 편집성 사이 판단(결정 거리). — **결정(12-10 — 그대로: AutoCAD 원칙 — 문장 없음 — 줄마다 TEXT 하나, 늘린 빈칸은 버림;
+  671차 — 위 591차 다음 후보 줄 끝 덧말)**.
 - [x] 배율 있는 블록 참조 분해·MTEXT 축척의 글 안 절대 높이(594차 — 작업자가 고름, 578~592차 꼴을 다른 편집 명령으로): 그리기는 블록 내용을 참조
   행렬로 그려 `\H5;`(x 없는 절대 높이 — `text/mtext.ts`) 조각도 함께 커지는데, 분해(`explodeInsert` → `mapBlockContents` → `transformEntity` →
   `edit/geom/xtext.ts` `xformMText`)는 높이·폭·단만 바꾸고 글은 그대로라 분해 뒤 그 조각이 옛 높이로 남았다. 이제 `xformMText`가 높이 배율(≠ 1)로
@@ -1471,8 +1477,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   같은 차수 적기(앱 코드 0): 669차 결정 거리(빈 DIMTXT·DIMASZ) → 결정(12-10 — 그대로)·602차 결정 거리(해치 그립) → 결정(12-10 — 그대로).
   결정 거리(670차): 십진 도면(LUNITS 2)에서 피트-인치 입력(`0'-3"`)을 받을지 — Autodesk 지원 글 요지는 십진 도면이면 받지 않음; 앱은 383차부터 모든 길이
   물음이 `parseLength`로 단위와 상관없이 받음(두 높이 물음도 이제 같음) — 바꾸면 모든 길이 물음이 바뀌어 리드 몫.
+  — **결정(12-10 — 그대로: 모호하지 않은 입력은 받음)**(671차 적음 — 앱 코드 0).
   다음 후보(670차 셈 — 코드만): ⓐ 비연관 해치의 조각 그립(AutoCAD 「linear segment grip」 — 호로 바꾸기·꼭짓점 더하기)이 없음(`edit/geom/grips.ts`
   `hatchGrips`는 꼭짓점만 — 폴리선 경로는 LWPOLYLINE `segmentGrip`을 다시 쓸 수 있음; 모서리 경로 원호·타원·스플라인 끝은 그립도 없음).
+- [x] 옛 결정 거리 적기 — MTEXT 분해가 TEXT로 못 담는 꼴 다섯·십진 도면 피트-인치 입력(671차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은
+  방향으로」 — 앱 코드 0): 588~592차 결정 거리(양쪽 정렬 빈칸 늘림·자간 `\T`·배경 채움 `backgroundFlags` 1·2·테두리 16·글꼴 조각 `\f`)를 AutoCAD
+  EXPLODE 도움말 「Explodes into text objects.」와 같은 쪽 2D Polyline 「Discards any associated width or tangent information.」로 닫음 — 결정(12-10 —
+  그대로: 분해 결과는 줄·서식 조각마다 TEXT만, 못 담는 꼴은 버림; 배경 채움은 「A background mask can only be applied to multiline text objects」 —
+  AutoCAD도 잃음, 나머지 넷은 AutoCAD 원칙 — 문장 없음). 지금 동작을 진짜 App 가드로 굳힘(`tests/app/mtextexplodeloss671.test.ts` 8개 — 고치기 전 셈 0).
+  670차 결정 거리(십진 도면 피트-인치 입력) → 결정(12-10 — 그대로: 모호하지 않은 입력은 받음). 앱 안에서 갈리는 점(리드 몫 — 고치지 않음): 591차
+  밑줄·윗줄·취소선은 분해가 LINE으로 남기고 테두리는 버림.
+  다음 후보(671차 셈 — 시험으로 봄, 분해 아님 — 그리기): 테두리만 켠 MTEXT(`backgroundFlags` 16, 채움 1·2 없음)는 그림에 테두리가 없음 — `render/build.ts`
+  `mtext`의 테두리 긋기(`lay.frame`)가 배경 상자 갈래(`if (lay.background)`) 안에 있고 `text/layout.ts` 상자 셈도 `p.background`일 때만; AutoCAD는
+  「To add a frame to the text object, set Text Frame to Yes.」 — 배경 마스크와 따로 켜는 특성.
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
