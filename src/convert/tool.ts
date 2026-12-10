@@ -269,7 +269,8 @@ export function mountFileTool<T, R extends ToolResult>(root: HTMLElement, spec: 
     const first = !queue.jobs.length;
     // 목록이 비었으면 지금 고른 설정으로 시작한다(목록이 있으면 그 설정 — 바꾸려면 「다시 …」)
     if (first) queue.target = spec.selected();
-    const running = queue.busy;
+    // 「더 넣었습니다」는 돌고 있는 목록에 더할 때만 — 비우기는 돌던 앞 파일을 멈추지 않아(queue.ts clear — 늦은 결과만 버림) 빈 목록에서도 busy가 참일 수 있다
+    const running = !first && queue.busy;
     queue.add(files);
     announce(running ? `파일 ${files.length}개를 더 넣었습니다.` : `파일 ${files.length}개를 변환합니다.`);
     if (first) results.scrollIntoView?.({ block: 'nearest' });

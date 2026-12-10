@@ -59,8 +59,8 @@ export async function applyViewLink(app: App, st: DocState, link: ViewLink): Pro
 }
 
 /**
- * 663차: 보기 링크의 바탕 주소 — 주소 줄의 파일 인자는 지금 도면을 가리킬 때만 담는다(?open=은 지금 도면을 받은 주소일 때, ?sample과 그 써 보기 cmd는
- * 지금 도면이 예제일 때 — 예제 셈은 trycmd와 같은 이름; STEP 484차 꼴). 주소 줄은 그대로 둔다(리드 결정 12-10 — 사용자가 연 주소, 새로 고침이 그 파일을 다시 엶).
+ * 663차: 보기 링크의 바탕 주소 — 주소 줄의 파일 인자는 지금 도면을 가리킬 때만 담는다(?open=은 지금 도면을 받은 주소일 때, ?sample은
+ * 지금 도면이 예제일 때 — 예제 셈은 trycmd와 같은 이름; STEP 484차 꼴; 써 보기 cmd는 665차부터 늘 뺌). 주소 줄은 그대로 둔다(리드 결정 12-10 — 사용자가 연 주소, 새로 고침이 그 파일을 다시 엶).
  * 전에는 ?open=A(·?sample)로 연 뒤 B를 열고 복사하면 링크가 ?open=A#view=… — 받는 사람의 앱은 A(예제)를 받아 B의 보기를 얹었다
  */
 export function viewBase(href: string, st: DocState): string {
@@ -69,7 +69,9 @@ export function viewBase(href: string, st: DocState): string {
   const target = open === null ? null : resolveOpenUrl(open, document.baseURI);
   const drop = [
     ...(open !== null && !(target?.ok && target.url === st.sourceUrl) ? ['open'] : []),
-    ...(q.has('sample') && st.name !== SAMPLE_NAME ? ['sample', 'cmd'] : []),
+    ...(q.has('sample') && st.name !== SAMPLE_NAME ? ['sample'] : []),
+    // 665차: 써 보기 명령(cmd — 사전 쪽에서 온 한 번 쓰는 시작 인자)은 늘 뺀다 — 받는 사람이 바란 것은 보기(전에는 예제 그대로면 남아 그 명령을 시작함)
+    ...(q.has('cmd') ? ['cmd'] : []),
   ];
   return drop.length ? new URL(withoutQuery(href, drop), href).href : href;
 }
