@@ -1409,6 +1409,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 잠긴 도면층의 뷰포트·그리기 순서(659차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ①~④): 도면층 잠금 도움말
+  「When a layer is locked, none of the objects on that layer can be modified until you unlock the layer.」대로 바꾸는 길은 거름 — MVIEW 켜기·끄기·
+  뷰 잠금과 VPLAYER 뷰포트 선택(S)(`app/vpcmds.ts` `pickViewports` 한 곳, VPLAYER ? 조회는 `inquiry`로 받음)·TEXTTOFRONT·HATCHTOBACK(`unlockedOnly`).
+  고치기 전 진짜 App 14 가운데 5 틀림. 바뀐 동작은 CHANGELOG 659차 절. CONVERTPSTYLES는 그대로(원칙 부딪침).
+  다음 후보(659차 셈 — 코드만): ⓐ AUTOCONSTRAIN과 구속 명령 전체(한 객체 고르기 `pickCurve` 포함)가 잠긴 객체를 `lockedInStore`(움직이지 않는 객체)로
+  받음 — 구속을 더하는 것이 「수정」인지 함께 ⓑ MVSETUP 축척(S)(`app/filecmds-layout.ts`)이 잠긴 도면층 뷰포트 축척을 바꾸는지 진짜 App으로
+  ⓒ VPLAYER 전체(A)·현재(C)·현재 제외(X)·새 동결(N)은 객체 고르기가 아니라 잠긴 도면층 뷰포트도 바꿈 — AutoCAD 동작 근거 먼저
+  ⓓ 해치 경계 고르기·REFSET·그룹 구성원(바꾸지 않는 길 — 받음) 가드.
 - [x] 객체 선택 「ALL」·리스프 `(ssget "A")` 도면층 규칙(658차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑥·⑧):
   객체 선택 ALL은 AutoCAD SELECT 「All … except those objects on frozen or on locked layers.」대로 끈 도면층 객체는 고르고 동결·잠긴 도면층
   객체는 뺌(`DocState.allPick` — ALL 갈래의 장면·편집 겹 객체). ssget 「A」(「All objects are selected.」)는 「:L」(「Allows for the selection of
@@ -1423,9 +1431,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   확정 이름뿐(새 참조를 만드는 자리 13곳) — 축척을 빼고 찾으면 새 참조 엇갈림이 모든 배율로 넓어져 고치지 않음. 맞는 꼴 넷만 가드(COPY·복사 없는 SCALE·
   -INSERT 배율 2·고른 것 없는 -INSERT — 4 통과). 643~657차 결정 거리(줄 · 요약 · 정해야 할 것 · 풀리는 근거):
   ① 646차 — MVSETUP 뷰포트 축척(S)·해치 경계 고르기·REFSET·그룹 구성원이 잠긴 도면층 객체를 받음 · 빼야 하는지 · AutoCAD가 이 길에서 잠긴 도면층을 빼는 도움말.
-  ② 646·647차 — TEXTTOFRONT가 잠긴 도면층 문자·치수의 그리기 순서를 바꿈 · 그리기 순서도 「수정」인지 · DRAWORDER·TEXTTOFRONT 잠금 도움말.
+  **해치 경계 고르기·REFSET·그룹 구성원은 그대로(659차 — 바꾸지 않는 길, AutoCAD 원칙; 가드는 다음 차수) · MVSETUP 축척(S)은 바꾸는 길 — 660차 뒤 차수**
+  ② 646·647차 — TEXTTOFRONT가 잠긴 도면층 문자·치수의 그리기 순서를 바꿈 · 그리기 순서도 「수정」인지 · DRAWORDER·TEXTTOFRONT 잠금 도움말. **풀림(659차 — AutoCAD처럼; HATCHTOBACK 함께)**
   ③ 647차 — CONVERTPSTYLES(도면 전체 변환)·AUTOCONSTRAIN(`lockedInStore`)이 잠긴 도면층 객체도 바꿈 · 뺄지 · 두 명령의 잠금 도움말.
-  ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말.
+  **CONVERTPSTYLES는 그대로(659차 — 원칙끼리 부딪침: 도면 전체가 한 플롯 스타일 방식, 리드가 정함) · AUTOCONSTRAIN은 바꾸는 길 — 구속 명령 전체와 함께 다음 차수**
+  ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말. **풀림(659차 — AutoCAD처럼)**
   ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거.
   ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**
   ⑦ 650~653차 — 뷰포트마다 동결(VP 동결)한 도면층의 마지막(L) · 빼야 하는지 · SELECT 「frozen」이 VP 동결도 뜻하는지.
