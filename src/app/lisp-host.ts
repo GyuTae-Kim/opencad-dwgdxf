@@ -127,7 +127,9 @@ export function supply(app: App, s: HostState, v: Value): string | null {
       }
       return `객체 선택에는 객체 이름이나 선택 세트가 필요합니다: ${prin1(v)}`;
     }
-    const live = hs.filter((h) => st?.doc.entityIndex.has(h));
+    // 지금 공간의 객체만(652차): ssget 도움말 「when the selection set is used in an operation, ssget filters out objects from the space not
+    // currently in effect」 — 세트는 두 공간을 담아도 명령에 쓸 때 거른다(전에는 있기만 보아 배치에서 모형 객체를 지웠다)
+    const live = hs.filter((h) => st?.inSpace(h));
     app.setSelection(live, (req as { remove?: boolean }).remove ? 'remove' : 'add');
     app.cmd.print(`${live.length}개를 찾음`);
     return null;
