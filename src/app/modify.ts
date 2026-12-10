@@ -2421,7 +2421,7 @@ export function registerModifyCommands(app: App): void {
       if (!('point' in r)) return;
       const list = clip.entities.map((e) => cloneEntity(e));
       const deps = importDependencies(st, clip.doc, list);
-      const name = pasteAsBlock(app, st, list, clip.base, r.point, { deps, group: ctx.group });
+      const name = pasteAsBlock(app, st, list, clip.base, r.point, { deps, group: ctx.group, clip });
       ctx.print(`블록 "${ft(name)}"(객체 ${list.length}개)으로 붙여 넣었습니다.`);
     },
   });
@@ -2430,60 +2430,72 @@ export function registerModifyCommands(app: App): void {
 /**
  * 블록으로 붙여넣기(PASTEBLOCK·오른쪽 버튼 끌어 놓기의 [블록으로 붙여넣기]): list(새로 넣을 사본 — 새 핸들을 준다)를
  * AutoCAD처럼 A$C + 16진 8자리 이름의 새 블록(기준점 base)으로 정의하고 at에 삽입한다. deps(다른 도면의 정의)와 함께 한 편집 단계,
- * 새 블록 참조를 고른다. 블록 이름
+ * 새 블록 참조를 고른다. 블록 이름.
+ * 블록 안 주석 객체는 클립보드 축척 표현을 지킨다(686차 — `pasteWithScales`; AutoCAD 「Nonannotative blocks can contain annotative
+ * objects」 — 전에는 `prepareNew`가 확장 사전을 지워 표현 0). clip이 없으면 list는 이 도면 객체의 사본(끌어 놓기)
  */
-export function pasteAsBlock(app: App, st: DocState, list: Entity[], base: Pt, at: Pt, opt: { deps?: EditOp[]; group?: number } = {}): string {
-  let name = '';
-  do name = `A$C${Math.floor(Math.random() * 0x100000000).toString(16).toUpperCase().padStart(8, '0')}`;
-  while (st.doc.blocks.has(tableKey(name)));
-  const recordHandle = st.session.newHandle();
-  // 붙여 넣기·복사와 같게 새 핸들을 주고 원본 본문(dwgRaw)도 버린다. R2013+ ACIS 객체의 원본 본문은
-  // 자료 저장소(AcDs)의 원래 핸들 기록을 가리키므로, 새 핸들로 쓰면 형상 없는 객체가 된다.
-  const sources = list.map((e) => e.handle);
-  for (const e of list) {
-    // 지시선 주석(340 ↔ 주석 반응자): 새 핸들을 주기 전에 원본 핸들을 적어 둔다(161차)
-    noteLeaderCopy(e);
-    prepareNew(st, e, recordHandle);
-  }
-  // 여러 단 MTEXT: 블록 안의 새 단끼리 잇는다(원본 단을 가리키지 않게)
-  relinkClonedColumns(list, sources);
-  // 지시선과 주석을 함께 붙여 넣었으면 블록 안의 복사본끼리 잇고, 지시선만이면 주석 연결을 뗀다(Autodesk "Leader Associativity" — 161차)
-  relinkLeaderCopies(list);
-  const record: BlockRecord = { name, handle: recordHandle, flags: 0, insertUnits: Number(st.doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true };
-  const def: BlockDef = {
-    name,
-    handle: st.session.newHandle(),
-    recordHandle,
-    basePoint: { x: base.x, y: base.y, z: 0 },
-    flags: 0,
-    layer: '0',
-    entities: list,
-    endHandle: st.session.newHandle(),
-  };
-  const space = st.doc.blocks.get(st.space)!;
-  const ins: Entity = {
-    ...entityDefaults(),
-    ...currentProps(app),
-    type: 'INSERT',
-    handle: st.session.newHandle(),
-    owner: space.recordHandle,
-    block: name,
-    insert: { x: at.x, y: at.y, z: 0 },
-    scale: { x: 1, y: 1, z: 1 },
-    rotation: 0,
-    columnCount: 1,
-    rowCount: 1,
-    columnSpacing: 0,
-    rowSpacing: 0,
-    attribs: [],
-  };
-  if (/^\*PAPER_SPACE/i.test(st.space)) ins.paperSpace = true;
-  st.selection.clear();
-  st.session.commit({
-    label: 'PASTEBLOCK',
-    ops: [...(opt.deps ?? []), { kind: 'blockRecord', key: tableKey(name), before: null, after: record }, { kind: 'blockDef', key: tableKey(name), before: null, after: def }, { kind: 'add', block: st.space, entity: ins }],
-    group: opt.group,
+export function pasteAsBlock(
+  app: App,
+  st: DocState,
+  list: Entity[],
+  base: Pt,
+  at: Pt,
+  opt: { deps?: EditOp[]; group?: number; clip?: { readonly doc: CadDocument; readonly scales: readonly (ClipScales | null)[] } } = {},
+): string {
+  const clip = opt.clip ?? { doc: st.doc, scales: clipScalesOf(st.doc, list) };
+  return pasteWithScales(app, st, { doc: clip.doc, entities: list, scales: clip.scales }, 'PASTEBLOCK', opt.group, () => {
+    let name = '';
+    do name = `A$C${Math.floor(Math.random() * 0x100000000).toString(16).toUpperCase().padStart(8, '0')}`;
+    while (st.doc.blocks.has(tableKey(name)));
+    const recordHandle = st.session.newHandle();
+    // 붙여 넣기·복사와 같게 새 핸들을 주고 원본 본문(dwgRaw)도 버린다. R2013+ ACIS 객체의 원본 본문은
+    // 자료 저장소(AcDs)의 원래 핸들 기록을 가리키므로, 새 핸들로 쓰면 형상 없는 객체가 된다.
+    const sources = list.map((e) => e.handle);
+    for (const e of list) {
+      // 지시선 주석(340 ↔ 주석 반응자): 새 핸들을 주기 전에 원본 핸들을 적어 둔다(161차)
+      noteLeaderCopy(e);
+      prepareNew(st, e, recordHandle);
+    }
+    // 여러 단 MTEXT: 블록 안의 새 단끼리 잇는다(원본 단을 가리키지 않게)
+    relinkClonedColumns(list, sources);
+    // 지시선과 주석을 함께 붙여 넣었으면 블록 안의 복사본끼리 잇고, 지시선만이면 주석 연결을 뗀다(Autodesk "Leader Associativity" — 161차)
+    relinkLeaderCopies(list);
+    const record: BlockRecord = { name, handle: recordHandle, flags: 0, insertUnits: Number(st.doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true };
+    const def: BlockDef = {
+      name,
+      handle: st.session.newHandle(),
+      recordHandle,
+      basePoint: { x: base.x, y: base.y, z: 0 },
+      flags: 0,
+      layer: '0',
+      entities: list,
+      endHandle: st.session.newHandle(),
+    };
+    const space = st.doc.blocks.get(st.space)!;
+    const ins: Entity = {
+      ...entityDefaults(),
+      ...currentProps(app),
+      type: 'INSERT',
+      handle: st.session.newHandle(),
+      owner: space.recordHandle,
+      block: name,
+      insert: { x: at.x, y: at.y, z: 0 },
+      scale: { x: 1, y: 1, z: 1 },
+      rotation: 0,
+      columnCount: 1,
+      rowCount: 1,
+      columnSpacing: 0,
+      rowSpacing: 0,
+      attribs: [],
+    };
+    if (/^\*PAPER_SPACE/i.test(st.space)) ins.paperSpace = true;
+    st.selection.clear();
+    st.session.commit({
+      label: 'PASTEBLOCK',
+      ops: [...(opt.deps ?? []), { kind: 'blockRecord', key: tableKey(name), before: null, after: record }, { kind: 'blockDef', key: tableKey(name), before: null, after: def }, { kind: 'add', block: st.space, entity: ins }],
+      group: opt.group,
+    });
+    app.setSelection([ins.handle]);
+    return name;
   });
-  app.setSelection([ins.handle]);
-  return name;
 }

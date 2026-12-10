@@ -459,6 +459,35 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
             }
           }
         }
+      } else if (op.kind === 'blockDef' && op.before === null && op.after && pasting) {
+        // 블록으로 붙여넣기(686차 — PASTEBLOCK·끌어 놓기의 [블록으로 붙여넣기]): 새 블록 정의 안 사본도 클립보드 표현을 지킨다(AutoCAD
+        // 「Nonannotative blocks can contain annotative objects」 — 블록 안 주석 객체도 주석; 전에는 확장 사전을 지운 채 표현 0).
+        // 짝은 `pasteWithScales`가 받은 목록 객체 그대로: 같은 도면 원본이 그대로면 그 레코드를 옮기고(683차 꼴), 아니면 클립보드 표현(666·668차 꼴)
+        const p = pasting;
+        let changed = false;
+        const ents = op.after.entities.map((e) => {
+          if (e.xdict || !looksAnnotative(doc, e)) return e;
+          const o = p.live.get(e);
+          if (o) {
+            if (!o.xdict || doc.entityIndex.get(o.handle) !== o) return e;
+            const r = cloneRecordsForCopy(getEnv(), { ...e, xdict: o.xdict }, o);
+            extra.push(...r.ops);
+            changed = true;
+            return r.entity;
+          }
+          const s = p.scaleOf.get(e);
+          if (!s) return e;
+          const r = adoptRecords(withList(), e, s.current);
+          if (r.entity === e) return e;
+          extra.push(...r.ops);
+          changed = true;
+          p.more.set(upper(r.entity.handle), s.scales.map((x) => x.name));
+          return r.entity;
+        });
+        if (changed) {
+          out.push({ ...op, after: { ...op.after, entities: ents } });
+          continue;
+        }
       } else if (op.kind === 'modify' && isLayoutBlock(op.block) && (op.before.xdict || op.before.xdata)) {
         if (!op.before.xdict && annotativeFlag(op.before.xdata) === undefined && !op.before.xdata?.some((x) => x.app.toUpperCase() === 'OPENCAD_ANNOSCALE')) {
           out.push(op);
@@ -701,7 +730,8 @@ export function pasteWithScales<T>(
   };
   each((env, e, { names }) => addScales(env, e, names));
   each((env, e, { block }) => {
-    const s = scaleForSpace(app, st, block);
+    // 블록 정의 안(686차 PASTEBLOCK)은 참조를 넣는 지금 공간의 축척 — PASTECLIP과 같은 보이는 표현(없으면 그대로)
+    const s = scaleForSpace(app, st, isLayoutBlock(block) ? block : st.space);
     return s ? switchScale(env, e, s.name) : { entity: e, ops: [] };
   });
   return out;

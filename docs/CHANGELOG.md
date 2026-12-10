@@ -3,6 +3,42 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(686차): 블록으로 붙여넣기한 블록 안 주석 객체가 클립보드 축척 표현을 지키게 · 다른 도면에 붙인 주석 블록 참조 크기 가드
+
+주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑦·④를 AutoCAD 근거로 정함).
+
+**⑦ PASTEBLOCK 블록 안 주석 표현.** 블록으로 붙여넣기(PASTEBLOCK·오른쪽 버튼 끌어 놓기의 [블록으로 붙여넣기] — `app/modify.ts`
+`pasteAsBlock`)는 사본을 새 블록 정의 안에 넣으며 확장 사전을 지우고, 주석 축척 확정 고리(`app/annoscale-core.ts` `annotateTransaction`)는
+배치 블록만 봐 블록 안 주석 문자가 축척 표현을 모두 잃었다. AutoCAD 도움말은 블록 안 주석 객체를 주석 그대로 둔다 — 「Create Annotative
+Blocks and Attributes」: 「Nonannotative blocks can contain annotative objects, which are scaled by the block's scale factor in addition to
+the annotation scale.」, PASTEBLOCK: 「Pastes objects from the Clipboard into the current drawing as a block」(PASTECLIP과 같은 클립보드 객체).
+이제 `pasteAsBlock`이 `pasteWithScales`로 감싸여 블록 정의 안 사본도 같은 도면 원본이 그대로면 그 레코드를, 아니면 클립보드 표현(666·668차)을
+받고, 보이는 표현은 PASTECLIP처럼 참조를 넣는 지금 공간의 주석 축척(「About Scaling Annotation」: 「Annotative objects are scaled according to
+the current annotation scale if they have a corresponding scale representation.」 — 없으면 그대로)이다. 진짜 App으로 셌다
+(`tests/app/pasteblockanno686.test.ts` — 고치기 전 10 가운데 6 틀림):
+
+| 꼴(원본 주석 문자) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| A 1:1+1:2 → B PASTEBLOCK | 블록 안 표현 0 | 1:1·1:2, 높이 그대로 |
+| A에만 있는 1:3 → B PASTEBLOCK | 표현 0, B 목록 그대로 | 1:3, B 목록에 1:3 더함 |
+| A 지금 표현 1:2(높이 5) → B(지금 1:1) PASTEBLOCK | 표현 0, 높이 5 | 1:1·1:2, 보이는 표현 1:1(높이 2.5) |
+| 같은 도면 COPYCLIP(원본 그대로)·CUTCLIP → PASTEBLOCK | 표현 0 | 1:1·1:2 |
+| 오른쪽 버튼 끌어 놓기 [블록으로 붙여넣기] | 표현 0 | 1:1·1:2 |
+| 대조: 주석 아닌 문자 · 명령 취소 한 번 · BLOCK 지움 꼴 | 주석 아님 · 돌아감 · 1:1·1:2 | 그대로(가드) |
+
+BLOCK 남김 꼴(원본을 남기고 사본을 정의에 넣음)도 사본의 확장 사전을 지워 표현 0이다(같은 시험이 셈만 — 확정 고리 문턱이 배치 블록 작업을
+요구해 길이 달라 다음 차수 후보).
+
+**④ 다른 도면에 붙인 주석 블록 참조 크기.** 666차 뒤로 「원본 지금 표현 크기 그대로」라고만 적혀 진짜 App 셈이 없었다. 근거는 「About Scaling
+Annotation」의 두 문장 — 「Annotative objects are scaled according to the current annotation scale if they have a corresponding scale
+representation.」 「If they do not, they are scaled according to the annotation scale in which they were created.」. 진짜 App으로 셌다
+(`tests/app/pasteinsertsize686.test.ts` — 6 가운데 0 틀림): 받는 도면 지금 주석 축척 표현이 있으면 그 크기(1:2 → 배율 2, 1:1 → 배율 1 —
+블록 정의를 옮기는 꼴·PASTEORIG도), 없으면(1:4) 원본 표현 크기 그대로. 지금 동작이 근거와 같아 가드로 굳혔다(앱 코드 0).
+
+### 바뀐 동작
+- 주석 객체를 복사해 블록으로 붙여넣기(PASTEBLOCK·Ctrl+Shift+V·오른쪽 버튼 끌어 놓기)하면 새 블록 안 주석 객체가 원본의 축척 표현을 지킨다
+  (다른 도면이면 받는 도면 목록에 없는 축척을 더함). 보이는 표현은 참조를 넣는 공간의 지금 주석 축척 표현(있을 때).
+
 ## 2026-12-11(684차): 클립보드 표현으로 붙인 주석 객체가 받는 도면 이전 선택의 같은 내용 객체 표현을 받지 않게
 
 주제는 작업자가 고름(683차 후보 표의 남은 넷 — 666 ⓑ·683 ⓑ·661 ⓐ·660 ⓐ — 가운데 666차 다음 후보 ⓑ = 683차 다음 후보 ⓐ — 값 틀림·작음·
