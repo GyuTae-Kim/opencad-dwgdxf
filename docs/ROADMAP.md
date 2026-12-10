@@ -1359,7 +1359,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보·결정 거리(650차): ① 649차 다음 후보 ③(lisp `(ssget "P")`·lisp 마지막 객체·주석 축척 고르기 모음 — 공간 규칙) 그대로 — AutoLISP `ssget`·`entlast` 도움말이
   공간·보임을 어떻게 다루는지 근거 먼저(함수마다 다를 수 있음 — 코드 셈, 진짜 App 셈 전). ② 결정 거리: 같은 SELECT 도움말의 ALL(「except those objects on frozen or on
   locked layers」 — 끈 도면층 객체는 고르고 잠긴 도면층 객체는 뺌)이 이 앱 ALL(끔·동결 뺌·잠금 받음)과 다름 — 맞추면 ERASE ALL이 끈 도면층 객체를 지우게 되어
-  판단 섞임(바꾸면 그때 `shown`을 ALL·L로 나눔). ③ 뷰포트마다 동결(VP 동결)한 도면층의 L은 안 봄(도면층 표의 끔·동결만 — 코드 셈).
+  판단 섞임(바꾸면 그때 `shown`을 ALL·L로 나눔). ③ 뷰포트마다 동결(VP 동결)한 도면층의 L은 안 봄(도면층 표의 끔·동결만 — 코드 셈). (651차가 ①의 lisp
+  `(ssget "P")`·`(ssget "L")`을 고침 — `entlast`는 도움말대로 그대로, 주석 축척 고르기 모음은 남음)
+- [x] 리스프 ssget 「P」·「L」이 다른 공간·보이지 않는 객체를 받던 것(651차 — 작업자가 고름, 650차 다음 후보 ①): AutoLISP `ssget` L 「Last visible object added
+  to the database.」·공통 「… ssget filters out objects from the space not currently in effect」, `entlast` 「need not be on the screen or on a thawed layer」.
+  649·650차 셈을 `app/docstate.ts` `DocState.inSpace`·`shown` 한 곳으로 올려 객체 선택 P·L·ALL과 리스프(`lisp-host` `previous`·`visible` → `hostfns` ssget
+  「L」 = `entlast(d, keep)`)가 같이 씀. 시험 `tests/app/lispssget651.test.ts`(진짜 App + 리스프 6개): 고치기 전 4/6 실패, entlast·같은 공간 P 대조는 같음.
+- [ ] 다음 후보·결정 거리(651차): ① 주석 축척 고르기 모음(`app/annoscale-core.ts` `pool` — 이전 선택 + 지금 고름)이 공간을 거르지 않음(코드 셈 — 진짜 App
+  셈 전; `DocState.inSpace`를 함께 쓰는 꼴). ② `(ssget "A")`는 `allMain`(모든 공간의 맨 위 객체)을 받음 — 도움말 「All objects are selected.」 + 공통 「지금 공간이
+  아닌 객체를 거름」 글로는 지금 공간만이 맞을 수 있으나 「X」(「all entities in the database」)와 갈리는 뜻을 더 봐야 함(코드 셈 — 근거 먼저). ③ 650차 ③(VP
+  동결 도면층의 L) 그대로 — SELECT 「frozen」이 뷰포트 동결을 뜻하는지 근거 먼저. 650차 결정 거리(ALL 끔·잠금 규칙)는 그대로.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

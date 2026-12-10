@@ -3,6 +3,31 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(651차): 리스프 ssget 「P」·「L」이 다른 공간·보이지 않는 객체를 받던 것 고침
+
+작업자가 고른 거리(651차 지시문 — 650차 다음 후보 ①). 649·650차가 객체 선택 물음의 이전(P)·마지막(L)을 지금 공간·보이는 객체로 맞췄지만, AutoLISP
+`(ssget "P")`는 이전 선택을 객체 색인으로만 걸러 배치에서 모형 객체를 받았고, `(ssget "L")`은 `entlast`(핸들이 가장 큰 맨 위 객체)를 그대로 받아 끈·동결
+도면층의 객체나 다른 공간의 객체를 받았다 — 배치에서 부른 리스프가 보이지 않는 객체를 지울 수 있었다. AutoLISP 도움말(읽기만): `ssget` L 「Last visible object
+added to the database.」, 공통 「Selection sets can contain objects from both paper and model space, but when the selection set is used in an operation, ssget
+filters out objects from the space not currently in effect」, `entlast` 「To be selected, the entity need not be on the screen or on a thawed layer.」 — 함수마다
+규칙이 다르지만 셋 다 도움말에 적혀 있어 판단 섞임 아님(규격 밖 판단 아님 — 명령 동작 근거). 이제 649차 지금 공간·650차 보이는 객체 셈을 `app/docstate.ts`
+`DocState.inSpace`·`shown` 한 곳으로 올려 객체 선택(P·L·ALL)과 리스프(`app/lisp-host.ts` `previous`·새 `visible` 칸 → `edit/lisp/hostfns.ts` ssget 「L」이
+`edit/lisp/entity.ts` `entlast(d, keep)`)가 같이 쓴다. `entlast`는 그대로(거르지 않음).
+
+| 셈(`tests/app/lispssget651.test.ts` — 진짜 App + 리스프 입력 고리, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① 모형 선 고름 → 배치 → `(ssget "P")` 첫 객체 entdel | 보이지 않는 모형 선을 지움 | nil — 모형 선 그대로 |
+| ② 선 3E(0) → 선 40(X) → X 끔 → `(ssget "L")` 첫 객체 entdel | 끈 도면층의 선 40을 지움 | 보이는 선 3E를 지움 |
+| ③ ②와 같고 X 동결 | 동결한 도면층의 선 40을 지움 | 보이는 선 3E를 지움 |
+| ④ 배치 선 → 모형 선 → 배치에서 `(ssget "L")` | 모형 선을 지움 | 배치 선을 지움 |
+| 대조 — ⑤ X 동결 뒤 `(entdel (entlast))` · ⑥ 같은 공간 `(ssget "P")` | 동결 도면층 선을 지움 · 고른 선을 지움 | 같음 |
+
+- 고치기 전 4/6 실패 → 고친 뒤 6 통과(시험 시간 0.22초 — 무게표에 넣지 않음, 무게 없는 파일 5 → 6). ①의 「고치기 전」은 표시 글을 고친 시험으로 옛 `previous`
+  한 줄만 잠깐 되돌려 다시 셈(모형 선이 지워짐). 객체 선택 P·L·ALL은 셈을 옮기기만 함(649·650차 시험이 끝 묶음에서 통과).
+- 끝 묶음 243파일 첫 번에 통과(시험 1781·건너뜀 43). typecheck 오류 0. 첫 화면 조각 raw +0 B(gzip −2 B — 조각 이름 몫)·편집기 조각 −52 B.
+- 이번에 안 고친 길: 주석 축척 고르기 모음(annoscale-core)·`(ssget "A")`(맨 위 객체 모두 — 지금 공간을 거르지 않음)·뷰포트마다 동결(VP 동결) 도면층의 L — ROADMAP
+  651차 줄.
+
 ## 2026-12-10(650차): 마지막(L) 고르기가 끈·동결 도면층의 객체를 고르던 것 고침
 
 작업자가 고른 거리(650차 지시문 — 649차 다음 후보 ②). 객체 선택 물음의 마지막(L)이 고르기 단서(648차 — 문서마다 만든 객체 차례)를 649차의 지금 공간 거르기로만
