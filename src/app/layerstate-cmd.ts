@@ -84,23 +84,23 @@ export function resolveStateOption(text: string): string | null {
   return hits.length === 1 ? GLOBAL[hits[0]!]! : null;
 }
 
-/** 글 입력(Enter면 null) */
+/** 글 입력(Enter면 null). 친 좌표 꼴 글(「01,02」)은 글 그대로(rawText — 627차: 점으로 읽혀 말없이 다시 물어 친 이름 목록을 버렸다) */
 async function askWord(ctx: CommandContext, prompt: string, keywords?: Keyword[]): Promise<string | null> {
   for (;;) {
-    const r = await ctx.getPoint(prompt, { allowText: true, keywords });
+    const r = await ctx.getPoint(prompt, { allowText: true, keywords, rawText: true });
     if ('text' in r) return r.text.trim();
     if ('keyword' in r) return r.keyword;
     if ('enter' in r) return null;
   }
 }
 
-/** 이름이 든 글 입력(공백 허용) */
+/** 이름이 든 글 입력(공백 허용). 친 좌표 꼴 글은 글 그대로(rawText — 627차: 점으로 읽혀 Enter가 되어 쓸 수 없는 이름 알림 없이 넘어갔다) */
 async function askName(ctx: CommandContext, prompt: string): Promise<string | null> {
   const app = ctx.app;
   const prev = app.cmd.acceptSpaces;
   app.cmd.acceptSpaces = true;
   try {
-    const r = await ctx.getPoint(prompt, { allowText: true });
+    const r = await ctx.getPoint(prompt, { allowText: true, rawText: true });
     if ('text' in r) return unquote(r.text.trim());
     return null;
   } finally {
