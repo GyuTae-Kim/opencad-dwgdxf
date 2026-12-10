@@ -1532,7 +1532,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ⓐ DWG 읽기 걸이선 길이(`io/dwg/build.ts` 664줄 꼴)는 풀리지 않는 스타일 핸들(빈 이름 — 다른 프로그램 DWG)이면 DIMASZ 0.18·DIMSCALE 1이고
   그림은 STANDARD — 앱 저장으로는 못 만들어 진짜 App 셈 길 없음(표본 DWG 필요) ⓑ 같은 자리가 지시선 하위 스타일($7)의 DIMASZ를 보지 않음(그림
   `render/build.ts` 지시선은 `subtype: 'LEADER'`로 하위 스타일) — 바꿀지는 판단 거리 ⓒ 블록 없는 치수의 간단 그리기(`render/build.ts`
-  `simpleDimension` — 생성기가 실패할 때만)와 그리기 `dimVars`(공차·옛 지시선)는 아직 재지정 날 값(340 DIMTXSTY 핸들이면 글 스타일을 못 찾음).
+  `simpleDimension` — 생성기가 실패할 때만)와 그리기 `dimVars`(공차·옛 지시선)는 아직 재지정 날 값(340 DIMTXSTY 핸들이면 글 스타일을 못 찾음)
+  — **풀림(678차)**.
+- [x] 그리기 치수 변수의 객체 재지정 풀기(678차 — 리드가 정함, 677차 다음 후보 ⓒ): 그리기 `render/build.ts` `dimVars`(간단 그리기·옛 지시선·
+  공차)가 편집 커널 `rawDimVars` 한 곳을 부름(스타일이 없을 때 머리말을 훑는 준비 일 셈은 그대로). 고치기 전 진짜 App 7자리 가운데 2 틀림
+  (`tests/app/dimdraw678.test.ts` — 340 DIMTXSTY 핸들 재지정의 간단 그리기 글이 글 스타일 없음; 342·341 화살 핸들·270·객체 확장 자료 DIMLTYPE은
+  셈 0). 장면 짓기(간단 그리기 치수 2천·옛 지시선 2천) 41.7 → 45.9 ms(1.1배 — 캐시 길 없이). 바뀐 동작은 CHANGELOG 678차 절. 다음 후보(678차 셈
+  — 코드만): ⓐ 공차(`TOLERANCE`)는 모델에 재지정 칸이 없고 DXF·DWG 읽기(`parseDimOverrides` — `io/dxf/entities.ts`·`io/dwg/build.ts`)가
+  DIMENSION·LEADER의 DSTYLE 재지정만 풀어, 공차 객체의 치수 변수 재지정(있다면)은 읽을 때 버려짐 — AutoCAD가 공차에 DSTYLE 재지정을 쓰는지
+  근거·표본 필요 ⓑ 간단 그리기의 치수 화살은 부모 객체 없이 `arrowAt`을 불러 DIMBLK 블록 화살을 그리지 않고 기본 화살, 숫자는 DIMLUNIT을
+  보지 않음(생성기가 실패하는 꼴에서만 — 판단 거리).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
