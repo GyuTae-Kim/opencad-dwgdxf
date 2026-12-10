@@ -1558,7 +1558,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   regenerated, or plotted.」(VP 동결도 같은 낱말·그 뷰포트에서 같은 결과 — 선택 문장은 도움말에 없음, 662차 원칙과 같은 쪽). 고치기 전 진짜 App
   8 가운데 3 틀림(`tests/app/vpfrozenall681.test.ts` — 동결 안 한 뷰포트·모형 탭·종이 공간·MSPACE 중 종이 객체·도면층 표 동결은 가드).
   바뀐 동작은 CHANGELOG 681차 절. 다음 후보(681차 셈 — 코드만): ⓐ 658차 다음 후보 ⓐ(QSELECT·SELECTSIMILAR·FILTER 등 「모두」 꼴)가 MSPACE
-  VP 동결을 어떻게 보는지도 그 셈 때 함께(이번엔 셈 안 함).
+  VP 동결을 어떻게 보는지도 그 셈 때 함께(이번엔 셈 안 함) — **풀림(682차 — QSELECT 전체 도면·SELECTSIMILAR·SELECTALL이 `allPick` 한 곳)**.
+- [x] QSELECT 「전체 도면」·SELECTSIMILAR·SELECTALL(Ctrl+A)의 도면층 규칙(682차 — 리드가 정함, 658차 다음 후보 ⓐ·681차 다음 후보 ⓐ): 세 「모두」 꼴
+  고르기가 끈 도면층 객체를 빼고 잠긴 도면층 객체를 받으며 MSPACE VP 동결을 안 보던 것(QSELECT·SELECTSIMILAR는 `app/util2-ui.ts` `spaceHandles`,
+  SELECTALL은 `app/commands.ts`)을 객체 선택 「ALL」과 같은 셈 한 곳(`DocState.allPick`)으로 고침. 근거: 세 도움말에 도면층 상태 문장 없음 —
+  AutoCAD 원칙(같은 「모두」 꼴 = SELECT 「All … except those objects on frozen or on locked layers.」). FILTER(「적용」 뒤 객체 선택 물음 —
+  「The current filter is used on the objects you select.」)·리스프 `(ssget "X")`(「Entire database.」)는 그대로, `-LAYER` 도면층 객체 고르기 꼴은
+  없음(셈 0). 고치기 전 진짜 App 11 가운데 6 틀림(`tests/app/allforms682.test.ts` — FILTER·ssget X·QSELECT 현재 선택·동결 안 한 뷰포트는 가드).
+  바뀐 동작은 CHANGELOG 682차 절. 다음 후보(682차 셈 — 코드만): ⓐ SELECTALL은 장면 객체를, QSELECT·SELECTSIMILAR는 문서 블록 객체를 훑고
+  숨긴 객체(HIDEOBJECTS)는 QSELECT·SELECTSIMILAR가 `hiddenObjects`로 직접 빼고 SELECTALL·객체 선택 「ALL」(장면 + 편집 겹)은 장면(엔진
+  `hide`)에 맡김 — 범위 셈이 셋(도면층 규칙은 한 곳) — 모을지는 셈 뒤 리드 판단 ⓑ SELECTSIMILAR 도움말은 「current drawing」(지금 공간이라 적지 않음) — 이 앱은 지금 공간만
+  (공간 규칙은 이번에 바꾸지 않음 — AutoCAD 동작 근거 먼저).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
@@ -1608,7 +1618,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   고치기 전 진짜 App 4 가운데 4 틀림(ERASE 「ALL」이 끈 도면층 선을 남김·SELECT 「ALL」이 잠긴 도면층 선을 고름·`(command "ERASE" (ssget "A") "")`가
   동결한 도면층 선을 지움·`(ssget "A")` 4개 → 3개). 바뀐 동작은 CHANGELOG 658차 절. 마지막(L)은 `shown` 그대로.
   다음 후보(658차 셈 — 코드만): ⓐ 다른 고르기 길(QSELECT·SELECTSIMILAR·FILTER·-LAYER 등 「모두」 꼴)이 끈·동결·잠긴 도면층을 어떻게 다루는지 —
-  각 도움말 근거 먼저 ⓑ 657차 결정 거리 ①~⑤·⑦·⑨~⑫는 decisions-1210 처리 표대로 659~661차.
+  각 도움말 근거 먼저 **풀림(682차 — QSELECT 전체 도면·SELECTSIMILAR·SELECTALL은 ALL 규칙 `allPick`, FILTER·`(ssget "X")`는 그대로, -LAYER 꼴 없음)** ⓑ 657차 결정 거리 ①~⑤·⑦·⑨~⑫는 decisions-1210 처리 표대로 659~661차.
 - [ ] DWG 후보 바닥·사용자 결정 거리 모음(657차 — 작업자가 고름, 656차 다음 후보 ①·②): 앱 코드 0. 주석 블록 참조(INSERT)의 축척 복사를 진짜 App으로 셈
   (`tests/app/annoinsertcopy657.test.ts` 첫 꼴 8개 가운데 5 틀림 — SCALE 복사(C) 둘·그립 축척 복사·이전 선택/지금 고름 뒤 -INSERT 배율 1 둘). 주석 블록 참조는
   주석 표지가 블록 정의에만 있어 새 참조와 복사본을 `findCopySource`가 가를 수 없고(문자는 복사본이 표지를 들고 옴), 복사 길은 확장 사전을 떼며, 남은 단서는
