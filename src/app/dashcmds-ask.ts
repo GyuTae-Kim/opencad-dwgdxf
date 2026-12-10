@@ -7,15 +7,26 @@ import { parseBearing, parseUnitAngle, unitAngleDegrees } from '../core/units';
 import type { CommandContext, Keyword } from './app';
 import type { Pt } from './view';
 
-/** 낱말 입력(공백 = Enter). Enter면 null. 점으로 읽힌 입력은 "x,y" 글로, 키워드는 키로 돌린다 */
-export async function askWord(ctx: CommandContext, prompt: string, keywords: Keyword[] = []): Promise<string | null> {
+/**
+ * 낱말 입력(공백 = Enter). Enter면 null. 점으로 읽힌 입력은 "x,y" 글로, 키워드는 키로 돌린다.
+ * raw면 친 좌표 꼴 글도 점으로 읽지 않고 글 그대로(rawText — 클릭한 점만 「x,y」 글). 이름 물음은 askNameWord
+ */
+export async function askWord(ctx: CommandContext, prompt: string, keywords: Keyword[] = [], raw = false): Promise<string | null> {
   for (;;) {
-    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, keywords });
+    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, keywords, rawText: raw });
     if ('text' in r) return r.text.trim().replace(/^"(.*)"$/, '$1');
     if ('enter' in r) return null;
     if ('keyword' in r) return r.keyword;
     if ('point' in r) return `${+r.point.x.toPrecision(12)},${+r.point.y.toPrecision(12)}`;
   }
+}
+
+/**
+ * 이름·이름 목록 물음(askWord의 raw). 친 「100,200,300」·「01,02」·「1.50,2.50」을 점으로 읽어 「100,200」·「1,2」·「1.5,2.5」 글로
+ * 바꾸지 않는다(626차 — -PURGE 이름 목록이 셋째 이름을 빼거나 고르지 않은 이름을 지웠다; 625차 askLine 꼴). 좌표 물음(-PLOT 창 구석·간격띄우기)은 askWord
+ */
+export function askNameWord(ctx: CommandContext, prompt: string, keywords: Keyword[] = []): Promise<string | null> {
+  return askWord(ctx, prompt, keywords, true);
 }
 
 /**

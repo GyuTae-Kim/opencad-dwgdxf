@@ -77,7 +77,8 @@ describe('선종류·선가중치·색·그리기 순서 묶음의 번역과 294
       ['app/propcmds.ts', `let t = await ask('${CHCOLOR}', true);`],
       ['app/propcmds.ts', `const r = await ctx.getPoint('${CHPROP}', {`],
       ['app/dashcmds-tables.ts', `'${LTOPT}',`],
-      ['app/dashcmds-tables.ts', 'const t = await askWord(ctx, `선종류 이름 지정 또는 [?] <${ft(cur)}>:`);'],
+      // 626차: 이름 물음은 친 좌표 꼴 글을 글 그대로 받는다(askNameWord — 물음 글은 그대로)
+      ['app/dashcmds-tables.ts', 'const t = await askNameWord(ctx, `선종류 이름 지정 또는 [?] <${ft(cur)}>:`);'],
       ['app/hatchcmd.ts', `const r = await ctx.getPoint('${HATCHPT}', {`],
       ['app/layercmd.ts', `const t = await askWord(ctx, '${LAYCOLOR}');`],
     ])

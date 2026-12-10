@@ -1140,6 +1140,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `vpcmds.ts`·`laytools.ts`·`filecmds-layout.ts`, 블록 이름 `annotate.ts`·`modify2.ts`, 뷰·UCS·배치·도면층 상태·여러 줄 스타일·표 스타일 이름, 하이퍼링크·
   검사 레이블·속성 이름, LISP 파일·무늬·그룹 이름)은 진짜 명령으로 아직 세지 않음(`.runtime/r625/progress.md` 표). ③ INSERT 명령행 속성 값(`blockinsert.ts`
   `attributeValues` — 같은 `askLine`이라 함께 고쳐짐)은 대화 상자 길이라 따로 시험으로 세지 않음.
+  (①은 626차가 부름이 모두 이름·글인 `dashcmds-tables.ts` 한 묶음을 셈·고침 — 나머지는 626차 다음 후보)
+- [x] 대시 명령 이름 물음 `askNameWord`(626차 — 작업자가 고름, 625차 다음 후보 ①): `app/dashcmds-ask.ts` `askWord`에 넷째 칸 `raw`(rawText)를 두고 이름
+  물음용 `askNameWord`를 내보내 `dashcmds-tables.ts` 부름 12곳(PURGE·-STYLE·-LINETYPE·-DIMSTYLE 이름·나열·글꼴·파일)이 씀 — -PURGE 이름 「100,200,300」 →
+  `100,200`(300 남음)·「01,02」 → `1,2`(고르지 않은 1·2를 지움)·「1.50,2.50」 → `1.5,2.5`(못 지움)이던 것. 좌표 물음(-PLOT 창 구석·간격띄우기)은 그대로.
+  고치기 전 3/6 실패, 시험 `tests/app/askword626.test.ts`(가드 — 「A,B」·「1,2」·Enter).
+- [ ] 다음 후보(626차, 셈 못 함 — 고치지 않음): ① 섞인 파일의 이름 물음에 `askNameWord` — `dashcmds-insert.ts`(-INSERT 블록 이름·나열·-ATTEDIT 사양 셋·
+  새 문자 스타일·도면층 — 488줄은 색 도우미 안이라 뺌), `dashcmds-hatch.ts`(무늬 이름·나열·도면층·그라데이션 무늬 — 색·투명도 뺌), `dashcmds-plot.ts`
+  (배치·장치·페이지 설정·용지·뷰·플롯 스타일·가져올 페이지 설정 — 창 구석·간격띄우기·축척 뺌): 부름마다 바꿈(코드 셈). ② 부름이 모두 이름인 다른 파일
+  `blockdefine.ts`·`blkcmds-misc.ts`·`dashcmds-misc.ts`·`blkcmds-xref.ts:522`(종속 이름 — 364 페이지 번호 뺌)는 `dashcmds-tables.ts`와 같은 꼴(코드 셈).
+  ③ -LAYERSTATE 로컬 `askWord`(`layerstate-cmd.ts:88` — 점이면 말없이 다시 물어 친 글을 버림)와 -LAYER 로컬 도우미(`layercmd.ts:46`)는 진짜 명령으로 아직
+  세지 않음. ④ 625차 표 3~7은 그대로. -PLOT 좌표 물음은 상세 흐름이 길어 진짜 명령 대조를 하지 않음.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
