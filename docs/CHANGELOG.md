@@ -3,15 +3,16 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
-## 2026-12-10(658차): 객체 선택 「ALL」과 리스프 `(ssget "A")`를 AutoCAD 도면층 규칙대로 — 끈 도면층 객체는 고르고 동결·잠긴 도면층 객체는 뺌
+## 2026-12-10(658차): 객체 선택 「ALL」과 리스프 `(ssget "A")`를 AutoCAD 도면층 규칙대로 — ALL은 끈 도면층을 고르고 동결·잠금을 뺌, ssget 「A」는 동결만 뺌
 
 리드가 정한 거리(사용자 결정 12-10 「오토캐드와 같은 방향으로 가라.」 — 657차 결정 거리 ⑥·⑧). 근거(공식 도움말, 읽기만):
 
 - AutoCAD SELECT(Command): 「All: Selects all objects in either model space or the current layout, except those objects on frozen or on
   locked layers.」 — 공간은 모형 또는 지금 배치(이 앱의 지금 공간 규칙 그대로).
-- AutoLISP ssget: 「A」 = 「All objects are selected.」 — 도면층 글이 없어 같은 이름의 SELECT 「All」 규칙을 씀(같은 원칙의 다른 도움말 문장;
-  ssget 「L」 「Last visible object added to the database.」도 SELECT Last와 같은 규칙이고, 「X」만 「Entire database」로 끔·동결 도면층까지
-  받는다고 따로 적힘). 공간은 「ssget filters out objects from the space not currently in effect」대로 쓸 때 거름(652차 그대로).
+- AutoLISP ssget: 「A」 = 「All objects are selected.」, 「X」 = 「Entire database.」(끔·동결·화면 밖 도면층 객체까지 받는다고 따로 적힘),
+  「:L」 = 「Allows for the selection of unlocked layers only.」 — 잠금을 빼는 꼴이 따로 있으니 「A」만이면 잠긴 도면층 객체도 받고, 「X」만
+  동결까지 받으니 「A」는 **동결 도면층만** 뺀다(리드 판단 — 처음엔 SELECT 「All」 규칙(잠금도 뺌)을 썼다가 같은 차수에서 고침). 공간은
+  「ssget filters out objects from the space not currently in effect」대로 쓸 때 거름(652차 그대로).
 
 진짜 App으로 보통(0)·끔·동결·잠금 도면층에 선을 하나씩 두고 셌다(`tests/app/selall658.test.ts` — 고치기 전 4 가운데 4 틀림):
 
@@ -19,22 +20,22 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 |---|---|---|
 | ERASE 「ALL」 뒤 남은 선 | 끔·동결·잠금 셋(끈 도면층 선이 남음) | 동결·잠금 둘 |
 | SELECT 「ALL」 | 보통·**잠금** | 보통·끔 |
-| `(command "ERASE" (ssget "A") "")` 뒤 남은 선 | 잠금 하나(**동결한 도면층 선을 지움**) | 동결·잠금 둘 |
-| `(sslength (ssget "A"))` | 4 | 2 |
+| `(command "ERASE" (ssget "A") "")` 뒤 남은 선 | 잠금 하나(**동결한 도면층 선을 지움**) | 동결·잠금 둘(잠긴 선은 세트에 들고 ERASE의 잠금 거르기가 뺌) |
+| `(sslength (ssget "A"))` | 4 | 3(보통·끔·잠금) |
 
-- 고친 것: `app/docstate.ts` `DocState.allPick`(동결 = 그리기 상태 `layers` — `shown`과 같은 칸, 잠금 = 문서 도면층 표 — `unlockedOnly`와
-  같은 칸) 한 곳을 객체 선택 ALL 갈래(`app/app.ts` `requestSelection` — 장면 객체와, 전에는 거르지 않던 아직 장면에 안 든 편집 겹 객체 모두)와
-  리스프 host `allPick`(`edit/lisp/hostfns.ts` ssget 「A」 — 「X」에서 뗌)이 같이 씀. 마지막(L)은 650차 `shown`(보이는 객체) 그대로라 ALL과 L의
-  거르기가 갈린다(도움말대로).
+- 고친 것: `app/docstate.ts` `DocState.thawed`(동결만 — 그리기 상태 `layers`, `shown`과 같은 칸) 한 곳과 그 위의 `allPick`(= `thawed` && 문서
+  도면층 표의 잠금 아님 — `unlockedOnly`와 같은 칸). 객체 선택 ALL 갈래(`app/app.ts` `requestSelection` — 장면 객체와, 전에는 거르지 않던 아직
+  장면에 안 든 편집 겹 객체 모두)는 `allPick`, 리스프 host `thawed`(`edit/lisp/hostfns.ts` ssget 「A」 — 「X」에서 뗌)는 `thawed`를 씀.
+  마지막(L)은 650차 `shown`(보이는 객체) 그대로라 ALL·ssget 「A」·L의 거르기가 저마다 도움말대로 갈린다.
 - **바뀐 동작**: ERASE·MOVE 등에서 「ALL」이 이제 **끈 도면층의 객체도 고르고 바꾼다**(AutoCAD와 같음 — 끈 도면층에 숨겨 둔 객체가 함께
   지워질 수 있음). 잠긴 도면층 객체는 이제 「ALL」로 아예 고르지 않는다(전에는 고른 뒤 편집 명령의 잠금 거르기가 「잠긴 도면층에 있습니다」
-  알림과 함께 뺐다 — 이제 알림 없이 「N개를 찾음」 수에서 빠짐). 리스프 `(ssget "A")`는 동결·잠긴 도면층 객체를 담지 않는다(그 객체만 있으면 nil).
+  알림과 함께 뺐다 — 이제 알림 없이 「N개를 찾음」 수에서 빠짐). 리스프 `(ssget "A")`는 **동결한 도면층 객체만** 담지 않는다(끈·잠긴 도면층
+  객체는 그대로 담음 — 잠긴 객체는 그 세트를 쓰는 편집 명령의 잠금 거르기가 뺌; 동결 도면층 객체만 있으면 nil).
 - 옛 기대 시험(선택 ALL·ssget A를 진짜 앱 길로 쓰는 넷 — lispcmdspace652·compareimport612·compareexport613·picklast650)은 고치기 전·뒤 모두
   통과(기대 바꿈 0 — 모두 0 도면층 객체).
-- 새 시험 4개(0.15초라 무게표에 넣지 않음, 무게 없는 파일 3 → 4). 끝 묶음 189파일 첫 번에 187 통과·2 건너뜀(시험 1440·건너뜀 42).
-  typecheck 오류 0. 첫 화면 조각 바뀜 0(2179 B — 바꾼 코드는 편집기 조각).
-- 위험: ssget 「A」 도움말에 도면층 글이 없어 SELECT 「All」을 따랐다 — 「:L」(잠기지 않은 도면층만)이 따로 있어 「A」가 잠긴 도면층 객체를
-  받는다고 읽을 여지도 있음(그 경우 「:L」 없는 「A」만 잠금을 받게 한 줄 바꿈).
+- 새 시험 4개(0.15초라 무게표에 넣지 않음, 무게 없는 파일 3 → 4). 끝 묶음 189파일 첫 번에 187 통과·2 건너뜀(시험 1440·건너뜀 42); ssget 「A」
+  덧고침 뒤 바꾼 파일 셈 171파일 첫 번에 169 통과·2 건너뜀(시험 1345·건너뜀 42). typecheck 오류 0. 첫 화면 조각 바뀜 0(2179 B — 바꾼 코드는
+  편집기 조각).
 
 ## 2026-12-10(657차): DWG 후보 바닥 — 주석 블록 참조(INSERT)의 축척 복사는 새로 넣은 참조와 가를 단서가 없어 결정 거리(가드만)
 

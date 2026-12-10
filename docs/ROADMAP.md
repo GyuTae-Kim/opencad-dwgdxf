@@ -1410,10 +1410,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
 - [x] 객체 선택 「ALL」·리스프 `(ssget "A")` 도면층 규칙(658차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑥·⑧):
-  AutoCAD SELECT 「All … except those objects on frozen or on locked layers.」대로 끈 도면층 객체는 고르고 동결·잠긴 도면층 객체는 뺌
-  (`DocState.allPick` 한 곳 — ALL 갈래의 장면·편집 겹 객체, ssget 「A」(「All objects are selected.」 — 같은 이름의 SELECT 「All」 규칙)가 같이 씀).
+  객체 선택 ALL은 AutoCAD SELECT 「All … except those objects on frozen or on locked layers.」대로 끈 도면층 객체는 고르고 동결·잠긴 도면층
+  객체는 뺌(`DocState.allPick` — ALL 갈래의 장면·편집 겹 객체). ssget 「A」(「All objects are selected.」)는 「:L」(「Allows for the selection of
+  unlocked layers only.」)이 따로 있고 「X」만 끔·동결까지 받으니 동결 도면층만 뺌(`DocState.thawed` — `allPick`도 이것을 씀; 리드 판단).
   고치기 전 진짜 App 4 가운데 4 틀림(ERASE 「ALL」이 끈 도면층 선을 남김·SELECT 「ALL」이 잠긴 도면층 선을 고름·`(command "ERASE" (ssget "A") "")`가
-  동결한 도면층 선을 지움·`(ssget "A")` 4개). 바뀐 동작은 CHANGELOG 658차 절. 마지막(L)은 `shown` 그대로.
+  동결한 도면층 선을 지움·`(ssget "A")` 4개 → 3개). 바뀐 동작은 CHANGELOG 658차 절. 마지막(L)은 `shown` 그대로.
   다음 후보(658차 셈 — 코드만): ⓐ 다른 고르기 길(QSELECT·SELECTSIMILAR·FILTER·-LAYER 등 「모두」 꼴)이 끈·동결·잠긴 도면층을 어떻게 다루는지 —
   각 도움말 근거 먼저 ⓑ 657차 결정 거리 ①~⑤·⑦·⑨~⑫는 decisions-1210 처리 표대로 659~661차.
 - [ ] DWG 후보 바닥·사용자 결정 거리 모음(657차 — 작업자가 고름, 656차 다음 후보 ①·②): 앱 코드 0. 주석 블록 참조(INSERT)의 축척 복사를 진짜 App으로 셈
