@@ -206,10 +206,18 @@ describe('ZOOM·PAN 명령(진짜 App)', () => {
 
   it('모두 선택은 다시 그리기가 끝난 장면에서 고른다(46차 — 지우고 되돌린 직후 0개를 골랐다)', async () => {
     const h = setup(null);
+    // 682차: SELECTALL이 객체 선택 「ALL」과 같은 도면층 규칙(`DocState.allPick`)을 써 도면에 없는 핸들은 고르지 않는다 — 장면에 둘 선을
+    // 진짜 LINE으로 그어 둔다(전에는 도면에 없는 가짜 핸들 'A1'; 시험 뜻 — 다시 그리기가 끝난 장면에서 고름 — 은 그대로)
+    registerDrawCommands(h.app);
+    void h.app.run('LINE');
+    await settle();
+    await h.type('0,0', '1,1', '');
+    const hd = h.doc.blocks.get(MODEL_SPACE)!.entities.find((e) => e.type === 'LINE')?.handle ?? '';
+    expect(hd, 'LINE 하나(시험 전제)').not.toBe('');
     h.st.scenes.set(h.st.space, { entities: [] } as never);
     h.app.edits.flush = async () => {
       await Promise.resolve();
-      h.st.scenes.set(h.st.space, { entities: [{ handle: 'A1', minX: 0, minY: 0, maxX: 1, maxY: 1 }] } as never);
+      h.st.scenes.set(h.st.space, { entities: [{ handle: hd, minX: 0, minY: 0, maxX: 1, maxY: 1 }] } as never);
     };
     await h.app.run('SELECTALL');
     expect(h.out().at(-1)).toBe('1개를 선택했습니다.');

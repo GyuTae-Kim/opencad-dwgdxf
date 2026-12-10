@@ -484,11 +484,10 @@ export function registerCommands(app: App): void {
       await app.edits.flush(st);
       const scene = st.scenes.get(st.space);
       if (!scene) return;
-      const visible = scene.entities.filter((b) => {
-        const e = st.doc.entityIndex.get(b.handle);
-        const l = e ? st.layers.get(tableKey(e.layer)) : undefined;
-        return !l || (l.on && !l.frozen);
-      });
+      // 모두 선택 = 객체 선택 「ALL」과 같은 도면층 규칙(`DocState.allPick` 한 곳 — 끈 도면층 객체는 고르고 동결·잠긴 도면층과 MSPACE 중
+      // 그 뷰포트 VP 동결 도면층 객체는 뺌). 682차: 도움말에 도면층 상태 문장이 없어 AutoCAD 원칙 — 문장 없음(이름이 곧 「Select All」);
+      // 전에는 끈 도면층 객체를 빼고 잠긴 도면층 객체를 받았으며 VP 동결을 보지 않았다
+      const visible = scene.entities.filter((b) => st.allPick(b.handle));
       app.setSelection(visible.map((b) => b.handle));
       app.cmd.print(`${visible.length}개를 선택했습니다.`);
     },
