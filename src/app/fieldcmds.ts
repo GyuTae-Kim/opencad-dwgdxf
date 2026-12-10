@@ -14,7 +14,7 @@ import { objectField, varField } from '../edit/field/code';
 import { type FieldContext, evaluateTemplate, objectProperty } from '../edit/field/evaluate';
 import { formatDate } from '../edit/field/format';
 import { applyTemplate, fieldTemplate, isFieldHost, updateEntityFields } from '../edit/field/store';
-import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
+import { docVar, setDocVar } from './docvars';
 import { ft } from './filetext';
 
 // ---------------------------------------------------------------------------
@@ -63,9 +63,13 @@ export function onFieldDisplayChange(f: (v: number) => void): () => void {
 export type FieldEvent = 'open' | 'save' | 'plot' | 'etransmit' | 'regen';
 const EVENT_BIT: Record<FieldEvent, number> = { open: 1, save: 2, plot: 4, etransmit: 8, regen: 16 };
 
-/** 도면의 FIELDEVAL. 변수가 없거나 0~31 정수가 아니면(빈 글 포함 — 410차 견딤) 처음 값 31, 도면이 없어도 31 */
+/**
+ * 도면의 FIELDEVAL. 변수가 없거나 0~31 정수가 아니면(빈 글 포함 — 410차 견딤) 처음 값 31, 도면이 없어도 31.
+ * 읽기·쓰기는 641차 도면 변수 도우미(`docvars.ts`) — 642차: 전에는 사전만 읽고 써서 이름 있는 객체 사전이 없는 도면(R12 DXF)에서
+ * 바꿔도 늘 31이었다(이제 그 도면에만 기억 — 도면 비교 변수와 같음)
+ */
 export function fieldEval(doc?: CadDocument): number {
-  const raw = doc ? readDictVar(doc, 'FIELDEVAL') : undefined;
+  const raw = doc ? docVar(doc, 'FIELDEVAL') : undefined;
   const v = Number(raw);
   return raw !== undefined && raw.trim() !== '' && Number.isInteger(v) && v >= 0 && v <= 31 ? v : 31;
 }
@@ -74,8 +78,7 @@ export function fieldEval(doc?: CadDocument): number {
 export function setFieldEval(st: DocState, v: number, group?: number): void {
   const n = Math.max(0, Math.min(31, Math.round(v)));
   if (n === fieldEval(st.doc)) return;
-  const ops = dictVarOps(st.doc, 'FIELDEVAL', String(n), () => st.session.newHandle());
-  if (ops.length) st.session.commit({ label: 'FIELDEVAL', ops, group });
+  setDocVar(st, 'FIELDEVAL', String(n), group);
 }
 
 /**
