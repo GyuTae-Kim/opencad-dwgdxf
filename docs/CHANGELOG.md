@@ -3,6 +3,42 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(659차): 잠긴 도면층의 뷰포트(MVIEW 켜기·끄기·뷰 잠금·VPLAYER 선택)와 TEXTTOFRONT·HATCHTOBACK을 AutoCAD 도면층 잠금대로 — 바꾸는 길은 빼고 조회는 받음
+
+리드가 정한 거리(사용자 결정 12-10 「오토캐드와 같은 방향으로 가라.」 — 657차 결정 거리 ①~④). 근거(공식 도움말, 읽기만):
+
+- 도면층 잠금(About Locking the Objects on a Layer): 「When a layer is locked, none of the objects on that layer can be modified until you
+  unlock the layer.」 · 「Some operations are still possible when a layer is locked.」(지금 도면층으로 함·객체 더하기·LIST 같은 조회·객체 스냅).
+- MVIEW·TEXTTOFRONT·DRAWORDER 도움말에는 잠금 문장이 없다(AutoCAD 원칙 — 문장 없음): 뷰포트 켜기·끄기·표시 잠금·뷰포트 동결 도면층과
+  그리기 순서는 객체(뷰포트·문자·해치)를 바꾸는 것으로 본다 — 이 앱 DRAWORDER는 이미 잠긴 도면층 객체를 뺐다.
+
+진짜 App으로 잠긴 도면층 L에 뷰포트·문자·해치를 두고 셌다(`tests/app/lockvpdraw659.test.ts` — 고치기 전 14 가운데 5 틀림):
+
+| 꼴 | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| MVIEW 끄기(OFF)로 잠긴 도면층 뷰포트 고름 | 뷰포트가 꺼짐 | 그대로 + 「잠긴 도면층의 객체 1개는 뺐습니다.」 |
+| MVIEW 뷰 잠금 켜기(L) | 표시 잠금이 켜짐 | 그대로 + 알림 |
+| VPLAYER 동결(F) — 뷰포트 선택(S) | 그 뷰포트에서 도면층이 동결됨 | 그대로 + 알림 |
+| TEXTTOFRONT(잠긴 도면층 문자가 선 뒤) | 문자가 맨 앞으로 | 순서 그대로 + 알림 |
+| HATCHTOBACK(잠긴 도면층 해치가 선 앞) | 해치가 맨 뒤로 | 순서 그대로 + 알림 |
+| VPLAYER ? — 뷰포트 선택(S)(조회, 대조) | 나열 | 나열(그대로 — 조회는 잠겨도 받음) |
+| DRAWORDER 맨 앞으로(대조) | 뺌 | 뺌 |
+
+- 고친 것: `app/vpcmds.ts` `pickViewports`(객체를 골라 뷰포트를 고르는 한 곳 — MVIEW 켜기·끄기·뷰 잠금과 `pickVps`의 선택(S)이 지남)가 고른
+  뷰포트를 다른 편집 명령과 같은 `unlockedOnly`로 거른다(자르기 경계로 고른 뷰포트도 뷰포트 자신의 도면층으로). VPLAYER ?만 `inquiry` 칸으로
+  그대로 받는다. `app/editcmds.ts` TEXTTOFRONT·HATCHTOBACK은 공간의 문자·치수·해치를 `unlockedOnly`로 거른 뒤 `reorder`(`reorder` 안에 두지
+  않음 — 해치 만들기 등 잠긴 지금 도면층에 더한 새 객체의 순서 놓기까지 막지 않게; 도움말 「Add objects to a locked layer」).
+- **바뀐 동작**: MVIEW 켜기·끄기·뷰 잠금과 VPLAYER 동결·동결 해제·재설정의 뷰포트 선택(S)이 **잠긴 도면층의 뷰포트를 빼고 알린다**(전에는
+  바꿨다). TEXTTOFRONT·HATCHTOBACK은 **잠긴 도면층의 문자·치수·해치 순서를 그대로 두고** 「잠긴 도면층의 객체 N개는 뺐습니다.」를 알린다.
+- 657차 결정 거리 처리: ② TEXTTOFRONT·④ MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)는 **풀림**. ③ CONVERTPSTYLES는 **그대로**(원칙끼리 부딪침 —
+  「With this conversion, plot style names assigned to the objects in the drawing are lost.」·도면은 이름 있는·색상 종속 가운데 한 방식만 씀
+  — 잠긴 도면층 객체만 옛 방식으로 남기면 도면 방식과 객체가 어긋나 고치지 않음, 리드가 정함). ③ AUTOCONSTRAIN·① MVSETUP 축척(S)은 바꾸는 쪽이나
+  다음 차수(AUTOCONSTRAIN은 구속 명령 모두가 잠긴 객체를 움직이지 않는 객체(`lockedInStore`)로 받는 설계라 함께 셀 거리). ① 해치 경계 고르기·
+  REFSET·그룹 구성원은 바꾸지 않는 길(AutoCAD 원칙 — 받음) — 가드는 다음 차수.
+- 옛 기대 시험(TEXTTOFRONT·HATCHTOBACK·MVIEW·VPLAYER를 쓰는 11파일)은 고치기 전·뒤 모두 통과(기대 바꿈 0).
+- 새 시험 14개(0.13초라 무게표에 넣지 않음, 무게 없는 파일 4 → 5). 끝 묶음 162파일 첫 번에 160 통과·2 건너뜀(시험 1077·건너뜀 41). typecheck
+  오류 0. 첫 화면 조각 바뀜 0(2.18 kB·gzip 1.31 — 바꾼 코드는 편집기 조각).
+
 ## 2026-12-10(658차): 객체 선택 「ALL」과 리스프 `(ssget "A")`를 AutoCAD 도면층 규칙대로 — ALL은 끈 도면층을 고르고 동결·잠금을 뺌, ssget 「A」는 동결만 뺌
 
 리드가 정한 거리(사용자 결정 12-10 「오토캐드와 같은 방향으로 가라.」 — 657차 결정 거리 ⑥·⑧). 근거(공식 도움말, 읽기만):
