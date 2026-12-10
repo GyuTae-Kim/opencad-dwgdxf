@@ -1321,9 +1321,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   고치기 전 3/14 실패, 대조(글 편집 — TEXTEDIT 인자 핸들·고르기·SCALETEXT·JUSTIFYTEXT, 이미 거름)·잠기지 않은 도면층 가드 일곱. 글 편집은 `editText` → `editEntityText`·
   블록 속성 `enhancedAttributeEditor`·`selectEditable`·TXT2MTXT·ATTIPEDIT가 모두 이미 거른다(코드·진짜 App 셈).
 - [ ] 다음 후보·결정 거리(646차, 코드 셈 — 진짜 명령 셈 전): ① 643·644·646차가 본 파일 밖에서 `ctx.getSelection`·`getEntity` 뒤 잠금 거르기(`unlockedOnly`·`lockedLayer`) 없이
-  객체를 바꾸는 명령을 grep으로 한 번 더 모아 진짜 명령으로 셈(그리기 순서 TEXTTOFRONT(`editcmds.ts`)는 AutoCAD가 잠긴 도면층 객체의 그리기 순서를 바꾸는지 근거 먼저).
+  객체를 바꾸는 명령을 grep으로 한 번 더 모아 진짜 명령으로 셈(그리기 순서 TEXTTOFRONT(`editcmds.ts`)는 AutoCAD가 잠긴 도면층 객체의 그리기 순서를 바꾸는지 근거 먼저)
+  (647차 셈 — 잠금 낱말 없는 `src/app` 15파일 가운데 바꾸면서 거르지 않는 길은 PLOTSTYLE 하나, 647차가 고침; TEXTTOFRONT는 그대로).
   ② 결정 거리: MVSETUP 뷰포트 축척(S)(`filecmds-layout.ts` `scaleStep` — 잠긴 도면층 뷰포트의 보기 축척을 AutoCAD가 빼는지 근거 없음)·해치 경계 고르기·REFSET·그룹 구성원
   (객체를 바꾸지 않을 수 있음 — 근거 먼저).
+- [x] 잠긴 도면층의 객체를 바꾸던 PLOTSTYLE(647차 — 작업자가 고름, 646차 다음 후보 ①): 고르기(`getSelection(`) 뒤 잠금 낱말이 없는 `src/app` 15파일(다른 세션 몫 `openurl.ts` 뺌)을
+  「객체를 바꾸는가·도우미로 이미 거르는가」로 갈라, PLOTSTYLE(`app/filecmds-plot.ts`)만 고른 객체의 플롯 스타일을 잠금으로 거르지 않고 바꿨다(AutoCAD는 잠긴 도면층 객체를
+  수정에서 뺌 — 643차 CHPROP 꼴) — 고르기 뒤 같은 `unlockedOnly`(새 도우미 0). 시험 `tests/app/lockplot647.test.ts`(진짜 App 5개): 고치기 전 2/5 실패(잠김·섞어 고름),
+  대조 SETBYLAYER(이미 거름)·잠기지 않은 도면층 가드 둘. 나머지 14파일은 고르기만·셈·새 객체·DOM 글 고르기·보기 상태이거나 이미 거름(QUICKPROPERTIES → `propedit.ts` `applyField`)·
+  646차 결정 거리(해치 경계·그룹 구성원·REFSET).
+- [ ] 다음 후보·결정 거리(647차, 코드 셈 — 진짜 명령 셈 전): ① 잠금 낱말이 있는 `src/app` 파일 안에서도 명령마다 고르기 뒤 거르는지(낱말이 파일 어딘가에 있을 뿐
+  모든 명령이 거르는 것은 아님 — 명령별 셈 전). ② AUTOCONSTRAIN·기하 구속(`constraints.ts` — `unlockedOnly` 대신 `lockedInStore`로 잠긴 도면층 객체를 고정으로 다룸)이
+  AutoCAD와 같은지 근거 먼저. ③ 결정 거리: CONVERTPSTYLES(고르기 없는 도면 전체 변환 — 잠긴 도면층 객체의 플롯 스타일도 바꿈; AutoCAD가 빼는지 근거 없음).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
