@@ -2,9 +2,12 @@
  * 보기 링크를 앱에 잇는다: VIEWLINK(지금 화면을 담은 주소 복사), 주소의 #view=를 처음 연 도면에 한 번 적용, 연 뒤 해시가 바뀌면 바로 적용.
  * 파일 내용은 주소에 넣지 않는다(연 파일은 이 기기를 떠나지 않는다).
  */
+import { resolveOpenUrl } from 'opencad-site-kit/open-url';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import type { App } from './app';
 import type { DocState } from './docstate';
+import { withoutQuery } from './openurl';
+import { SAMPLE_NAME } from './trycmd';
 import { dialog, h, inAppWindow, toast } from './ui/dom';
 import { decodeViewLink, rectOf, viewFromRect, viewUrl, type ViewLink } from './viewlink';
 import { ft } from './filetext';
@@ -55,6 +58,22 @@ export async function applyViewLink(app: App, st: DocState, link: ViewLink): Pro
   return true;
 }
 
+/**
+ * 663차: 보기 링크의 바탕 주소 — 주소 줄의 파일 인자는 지금 도면을 가리킬 때만 담는다(?open=은 지금 도면을 받은 주소일 때, ?sample과 그 써 보기 cmd는
+ * 지금 도면이 예제일 때 — 예제 셈은 trycmd와 같은 이름; STEP 484차 꼴). 주소 줄은 그대로 둔다(리드 결정 12-10 — 사용자가 연 주소, 새로 고침이 그 파일을 다시 엶).
+ * 전에는 ?open=A(·?sample)로 연 뒤 B를 열고 복사하면 링크가 ?open=A#view=… — 받는 사람의 앱은 A(예제)를 받아 B의 보기를 얹었다
+ */
+export function viewBase(href: string, st: DocState): string {
+  const q = new URL(href).searchParams;
+  const open = q.get('open');
+  const target = open === null ? null : resolveOpenUrl(open, document.baseURI);
+  const drop = [
+    ...(open !== null && !(target?.ok && target.url === st.sourceUrl) ? ['open'] : []),
+    ...(q.has('sample') && st.name !== SAMPLE_NAME ? ['sample', 'cmd'] : []),
+  ];
+  return drop.length ? new URL(withoutQuery(href, drop), href).href : href;
+}
+
 /** 지금 화면의 보기 링크를 복사한다(클립보드를 못 쓰면 주소 막대에) */
 export async function copyViewLink(app: App): Promise<void> {
   const st = app.active;
@@ -64,10 +83,16 @@ export async function copyViewLink(app: App): Promise<void> {
   }
   const link = currentViewLink(app, st);
   if (!link) return;
-  const url = viewUrl(location.href, link);
+  const url = viewUrl(viewBase(location.href, st), link);
+  // 663차: 링크가 지금 도면의 ?open·?sample을 담으면 받는 사람의 앱이 그 파일을 연다 — 전에는 그때도 「파일은 담지 않으니」라 했다(STEP 485차 꼴)
+  const q = new URL(url).searchParams;
   try {
     await navigator.clipboard.writeText(url);
-    toast('보기 링크를 복사했습니다(가운데·배율·배치 탭 — 파일은 담지 않으니 받는 사람도 같은 파일을 여십시오).');
+    toast(
+      q.has('open') || q.has('sample')
+        ? '보기 링크를 복사했습니다(가운데·배율·배치 탭 — 받는 사람이 누르면 이 앱에서 같은 파일을 열고 이 보기로 맞춥니다).'
+        : '보기 링크를 복사했습니다(가운데·배율·배치 탭 — 파일은 담지 않으니 받는 사람도 같은 파일을 여십시오).',
+    );
   } catch {
     history.replaceState(history.state, '', url);
     // 홈 화면·설치 앱 창(421차)에는 주소 막대가 없다: 링크 글을 대화 상자에 보이고 통째로 골라 둔다(누르면 통째로 골라진다 — 길게 눌러·Ctrl+C로 복사).

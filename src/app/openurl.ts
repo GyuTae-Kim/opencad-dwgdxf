@@ -48,12 +48,18 @@ export async function confirmCrossOrigin(target: Pick<OpenUrlTarget, 'url' | 'ho
   return answer === 'open';
 }
 
-/** 주소의 ?open= 인자를 뺀 주소(다른 인자·조각은 그대로 — URLSearchParams로 다시 쓰면 ?sample이 ?sample=로 바뀌므로 조각만 걸러 잇는다) */
-export function withoutOpenQuery(href: string): string {
+/**
+ * 주소에서 이름이 names인 물음 인자를 뺀 주소(경로부터 — 다른 인자·조각은 그대로; URLSearchParams로 다시 쓰면 ?sample이 ?sample=로 바뀌므로 조각만 걸러 잇는다).
+ * 663차: 보기 링크 바탕(viewlink-app viewBase — 지금 도면을 가리키지 않는 ?open·?sample)도 같은 거르기를 쓴다
+ */
+export function withoutQuery(href: string, names: readonly string[]): string {
   const u = new URL(href);
-  const rest = u.search.slice(1).split('&').filter((p) => p && !/^open(?:=|$)/.test(p));
+  const rest = u.search.slice(1).split('&').filter((p) => p && !names.includes(p.split('=')[0]!));
   return u.pathname + (rest.length ? `?${rest.join('&')}` : '') + u.hash;
 }
+
+/** 주소의 ?open= 인자를 뺀 주소 */
+export const withoutOpenQuery = (href: string): string => withoutQuery(href, ['open']);
 
 /** 시작 화면 「주소로 열기」 상자: 넣은 주소(앞뒤 빈칸 뺌), 취소면 null. 받지 않는 주소는 상자를 닫지 않고 까닭 글을 보인다(base: 상대 주소를 풀 쪽 주소) */
 export async function askOpenUrl(base: string): Promise<string | null> {
