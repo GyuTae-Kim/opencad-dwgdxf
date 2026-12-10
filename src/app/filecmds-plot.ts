@@ -14,6 +14,7 @@ import { registerPlotStampCommand } from './filecmds-stamp';
 import { ask, form } from './ui/dom';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
+import { unlockedOnly } from './layers';
 
 /** 지금 공간(모형 또는 배치)의 플롯 스타일 표 이름 */
 function currentSheet(st: DocState): string {
@@ -43,7 +44,8 @@ export function registerFilePlotCommands(app: App, reg: (c: Command) => void): v
         ctx.print('현재 도면은 색상 종속 플롯 스타일 모드입니다. 객체에는 이름 있는 플롯 스타일 도면에서만 플롯 스타일을 지정할 수 있습니다. CONVERTPSTYLES로 도면을 변환하십시오.', 'err');
         return;
       }
-      const handles = await ctx.getSelection('객체 선택:');
+      // 잠긴 도면층의 객체는 빼고 알림(643차 CHPROP와 같은 꼴 — 플롯 스타일도 객체 특성 바꾸기)
+      const handles = unlockedOnly(app, await ctx.getSelection('객체 선택:'));
       if (!handles.length) return;
       const names = availableStyles(st);
       // 고른 객체들이 모두 같은 플롯 스타일이면 그것을 기본으로
