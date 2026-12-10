@@ -1470,6 +1470,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   다음 후보(669차 셈 — 코드만): ⓐ -STYLE 높이 물음 입력이 `Number(r.text)`라 건축·공학 단위 글(`0'-3"`)을 못 읽음(TEXT 높이 물음 `parseFloat`도 같은 갈래)
   — **풀림(670차 — AutoCAD처럼 두 물음을 `parseLength` 한 곳으로)**
   ⓑ 위 그리기 길과 편집 커널이 빈 치수 변수를 다르게 품(머리말 $DIM을 볼지).
+  — **풀림(675차 — AutoCAD처럼 채우기 한 곳 `filledDimVars`: 스타일 빈 칸은 처음 값, 머리말은 스타일이 없을 때만; 아래 675차 줄)**
 - [x] 문자 높이 물음이 피트-인치·분수 길이 꼴 입력을 못 읽던 것(670차 — 리드가 정함, 669차 ⓐ): -STYLE 높이 물음(`app/dashcmds-tables.ts` `Number`)과
   TEXT 높이 물음(`app/textedit/commands.ts` `askLength` `parseFloat`)을 다른 길이 물음(383차)과 같은 `parseLength` 한 곳으로. 고치기 전 진짜 App 어긴 것 6
   (-STYLE 건축 `0'-3"`·`3"`·`1/2` 거절, TEXT 건축 `0'-3"` 거절·`1'` → 1·`1/2` → 1 — `tests/app/heightinput670.test.ts`). 근거: AutoLISP getdist 「The user
@@ -1503,6 +1504,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (`tests/convert/clearabort674.test.ts`). ② 「링크 복사」(`copyOpenLink`)는 지금 도면의 `?open=`만 담음 — 셈 0, 가드(`tests/app/openlinkargs674.test.ts`).
   바뀐 동작은 CHANGELOG 674차 절. 다음 후보(674차 셈 — 코드만): ⓐ PDF 쪽 첫 파일이 PDF 만들기 조각 받기(`lazyWork` load)·보관 글꼴 읽기(`restoreFonts`)
   단계(엔진 요청 전)에 있을 때 비우면 끊기가 닿지 않아 그 뒤 열기가 그대로 돎 ⓑ 665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계 열기 남김)는 그대로.
+- [x] 치수 스타일에 없는 치수 변수를 그리기·분해는 머리말 값, 편집 커널·관리자·DWG 저장은 처음 값으로 달리 채우던 것(675차 — 리드가 정함, 669차 다음 후보 ⓑ):
+  그리기(`render/build.ts` `dimVars` — 공차·옛 지시선·간단한 치수 그림)와 조회(`app/inquiry.ts` `dimVars` — 공차·지시선 분해·대칭, 표시 숫자)가 스타일 앞에
+  머리말 `$DIM…`을 깔아, 스타일에 DIMTXT가 없고 머리말이 2.5인 도면의 공차 글이 2.5(치수 글·관리자 0.18)였다가 DWG 저장 뒤 0.18로 바뀌던 것을 채우기 한 곳
+  `filledDimVars`(`edit/dim/vars.ts` — 기본값 + 스타일, 머리말은 스타일이 없을 때만 — AutoCAD 「About Overriding a Dimension Style」: 머리말 치수 변수가 스타일과
+  다르면 재지정)로. 고치기 전 진짜 App 다섯 자리 가운데 2 틀림(`tests/app/dimfill675.test.ts`). 옛 기대 하나(`tests/app/tolstyle585.test.ts` 견줌 스타일에 DIMGAP).
+  바뀐 동작은 CHANGELOG 675차 절. 다음 후보(675차 셈 — 코드만): ⓐ 그리기 `dimVars`는 표에 없는 스타일이면 STANDARD, 편집 커널 `rawDimVars`는 머리말로 물러남
+  (스타일 이름이 표에 없는 치수 — 고르는 차례가 둘) ⓑ 그리기 `dimVars`는 R14 이전 스타일의 DIMUNIT·DIMFIT 옮기기와 스타일 확장 자료(DIMLTYPE 등)를 보지 않음
+  (편집 커널 `styleVars`만 봄).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
