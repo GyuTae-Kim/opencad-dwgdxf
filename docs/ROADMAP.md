@@ -1603,7 +1603,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `lockedInStore` 같은 셈 두 곳 · 잠금을 뷰포트 도면층으로 볼지 대상 도면층으로 볼지·모을지 · LAYVPI 잠금 문장(없으면 리드 판단).
   ② 661차 ⓑ — 도면이 하나도 없을 때 다시 부르기는 옛 동작(마지막으로 쓴 값) · 그대로 둘지 · AutoCAD 도면 없는 상태 문장.
   ③ 666차 ⓐ — 다른 도면 붙여넣기에서 더한 축척 표현의 자리가 지금 표현에서 시작(축척마다 옮긴 문자·치수 문자 자리를 들고 오지 않음) · 들고 올지(레코드를
-  받는 도면 축척 핸들로 바꿔 옮기는 길 — 큼) · 붙여넣기가 축척마다 자리를 지킨다는 AutoCAD 문장 또는 표본.
+  받는 도면 축척 핸들로 바꿔 옮기는 길 — 큼) · 붙여넣기가 축척마다 자리를 지킨다는 AutoCAD 문장 또는 표본. — **풀림(687차 — 근거: ANNORESET
+  「The location of each scale representation of an annotative object can be adjusted using grips.」·「About Using the Clipboard」 「It retains all
+  relevant object information」; 문자 TEXT·MTEXT는 클립보드가 복사한 때 레코드를 들고 와 받는 도면 축척 핸들로 바꿔 옮김, 진짜 App 9 가운데
+  6 틀림 `tests/app/clipreps687.test.ts`; 블록 참조·치수·해치·다중 지시선은 687차 다음 후보)**
   ④ 666차 ⓓ — 주석 블록 참조를 다른 도면에 붙이면 원본 지금 표현 크기 그대로(전에는 받는 도면 축척으로 다시 키움 — 진짜 App 셈 전) · 받는 도면 축척 표현
   크기로 맞출지 · 붙여넣은 주석 블록 참조 크기 문장. — **풀림(686차 — 근거: 「About Scaling Annotation」 「Annotative objects are scaled according to
   the current annotation scale if they have a corresponding scale representation.」·「If they do not, … the annotation scale in which they were created.」;
@@ -1624,8 +1627,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ⑭ 682차 ⓐⓑ — 「모두」 꼴 범위 셈 셋(SELECTALL 장면·QSELECT·SELECTSIMILAR 문서 블록, 숨긴 객체 빼기도 둘)·SELECTSIMILAR는 지금 공간만 · 모을지·공간 규칙 ·
   리드 판단·SELECTSIMILAR 「current drawing」이 모든 공간인지 문장.
   ⑮ 683차 ⓑ(= 위 ⓐ) — COPYCLIP 뒤 원본 축척을 바꾸면 같은 도면 붙여넣기가 붙일 때의 원본 표현을 옮김 · 담은 때 표현을 지킬지(클립보드에 레코드 사본 — 큼) ·
-  클립보드가 담은 때 그대로라는 AutoCAD 문장.
+  클립보드가 담은 때 그대로라는 AutoCAD 문장. — **풀림(687차 — 근거: 「About Using the Clipboard」 「Cutting deletes selected objects from the
+  drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
+  씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 붙여넣은 주석 문자의 축척마다 자리·COPYCLIP 뒤 원본을 바꾼 꼴(687차 — 리드가 정함, 사용자 12-11 「근거는 찾아서 해결하고 멈추지말고
+  계속 차수 진행해」 — 685차 결정 거리 ③·⑮): 복사할 때 문자(TEXT·MTEXT)의 축척 표현 레코드 사본을 클립보드에 담고(`edit/annoscale/edit.ts`
+  `clipRecordsOf`·`app/annoscale-core.ts` `ClipScales.records`), PASTECLIP·PASTEORIG·PASTEBLOCK은 같은 도면·다른 도면·잘라 냄 모두 그 사본을 받는
+  도면 축척 핸들로 바꿔 복사한 때 객체 → 사본만큼 옮겨 씀(`adoptClipRecords` — 확정 고리 `fromClip` 한 곳). 근거 ANNORESET 「The location of each
+  scale representation … can be adjusted using grips.」·「About Using the Clipboard」 「It retains all relevant object information」·「… stores
+  them on the Clipboard.」. 고치기 전 진짜 App 9 가운데 6 틀림(`tests/app/clipreps687.test.ts`). 바뀐 동작은 CHANGELOG 687차 절.
+  다음 후보(687차 셈 — 코드만): ⓐ 주석 블록 참조(블록 참조 레코드·한 줄 속성 레코드)·치수·해치·다중 지시선은 그대로 — 다른 도면·잘라 냄이면 나머지
+  표현이 지금 표현 자리(치수는 다시 그림)에서 시작하고, 같은 도면이면 붙일 때의 원본 레코드(683차 `live`)라 COPYCLIP 뒤 원본 변경이 따라옴(문자와
+  같은 셈 `clipRecordsOf`를 넓히는 길 — 속성은 참조마다 사슬이 따로라 함께 셈) ⓑ 같은 도면 문자 사본은 이제 새 확장 사전에 주석 관리자만 넣음 —
+  전에는 `cloneRecordsForCopy`가 관리자 밖 항목(필드 사전 등)을 원본과 같은 핸들로 가리켰음(다른 도면 붙여넣기·주석 아닌 문자 복사와 같아짐 —
+  필드 붙은 주석 문자 복사를 진짜 App으로 셈 전).
 - [x] 블록으로 붙여넣기한 블록 안 주석 객체의 축척 표현·다른 도면에 붙인 주석 블록 참조 크기(686차 — 리드가 정함, 사용자 12-11 「근거는 찾아서
   해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑦·④): ⑦ PASTEBLOCK·오른쪽 버튼 끌어 놓기 [블록으로 붙여넣기](`app/modify.ts`
   `pasteAsBlock`)를 `pasteWithScales`로 감싸고 확정 고리(`app/annoscale-core.ts` `annotateTransaction`)에 붙여넣는 중 새 블록 정의 갈래를 더해, 블록 안
