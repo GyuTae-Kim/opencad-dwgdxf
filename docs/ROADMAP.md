@@ -1350,8 +1350,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   공간으로 돌아온 P·L 대조는 같음. 먼저 App의 `last…` 필드 여덟을 갈라 도면 내용을 쥐는 것은 `lastPoint` 하나 — 근거 없어 결정 거리(아래 ①).
 - [ ] 다음 후보·결정 거리(649차): ① 결정 거리: 마지막 점(`App.lastPoint`)·다시 부르기(`App.lastCommand`)를 도면마다 둘지 — AutoCAD LASTPOINT 도움말은 「Saved in:
   Not-saved」(「the last point specified, expressed as UCS coordinates for the current space」)뿐이고 다시 부르기 도움말도 열린 도면마다인지 적지 않음(근거 없음).
-  ② 마지막(L)의 끈·동결 도면층 규칙(같은 SELECT 도움말 — 지금은 안 봄; 코드 셈, 진짜 App 셈 전). ③ lisp `(ssget "P")`(`app/lisp-host.ts`)·주석 축척 고르기 모음
+  ② 마지막(L)의 끈·동결 도면층 규칙(같은 SELECT 도움말 — 지금은 안 봄; 코드 셈, 진짜 App 셈 전)(650차가 고침). ③ lisp `(ssget "P")`(`app/lisp-host.ts`)·주석 축척 고르기 모음
   (`app/annoscale-core.ts`)이 이전 선택을 공간과 상관없이 받음(코드 셈 — 진짜 App 셈 전).
+- [x] 마지막(L) 고르기가 끈·동결 도면층의 객체를 고르던 것(650차 — 작업자가 고름, 649차 다음 후보 ②): L이 고르기 단서를 지금 공간으로만 걸러, 마지막으로 만든 객체가
+  꺼지거나 동결된 도면층에 있으면 보이지 않는 그 객체를 ERASE 「L」이 말없이 지웠다. AutoCAD SELECT: 「Last: Selects the most recently created visible object. … its
+  layer must not be set to frozen or off.」(잠금은 보임). 이제 `app/app.ts` `requestSelection`의 ALL 도면층 거르기를 지역 함수 `shown` 하나로 올려 ALL·L이 같이 씀
+  (이전(P)은 그대로). 시험 `tests/app/picklast650.test.ts`(진짜 App 4개): 끔·동결 고치기 전 2/4 실패, 잠금 SELECT 「L」·켬 ERASE 「L」 대조는 같음.
+- [ ] 다음 후보·결정 거리(650차): ① 649차 다음 후보 ③(lisp `(ssget "P")`·lisp 마지막 객체·주석 축척 고르기 모음 — 공간 규칙) 그대로 — AutoLISP `ssget`·`entlast` 도움말이
+  공간·보임을 어떻게 다루는지 근거 먼저(함수마다 다를 수 있음 — 코드 셈, 진짜 App 셈 전). ② 결정 거리: 같은 SELECT 도움말의 ALL(「except those objects on frozen or on
+  locked layers」 — 끈 도면층 객체는 고르고 잠긴 도면층 객체는 뺌)이 이 앱 ALL(끔·동결 뺌·잠금 받음)과 다름 — 맞추면 ERASE ALL이 끈 도면층 객체를 지우게 되어
+  판단 섞임(바꾸면 그때 `shown`을 ALL·L로 나눔). ③ 뷰포트마다 동결(VP 동결)한 도면층의 L은 안 봄(도면층 표의 끔·동결만 — 코드 셈).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
