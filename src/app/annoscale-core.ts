@@ -489,18 +489,21 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
 /**
  * 복사본의 원본: 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
  * 같은 내용 원본이 여럿이면 이 확정에서 가장 적게 쓴 것(같으면 모음 차례 — 655차): 한 번에 복사한 원본 여럿이 복사본마다 제 짝을
- * 받는다(복사는 원본과 같은 차례로 복사본을 낸다). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
+ * 받는다(복사는 원본과 같은 차례로 복사본을 낸다 — 대칭·회전·축척 복사·붙여넣기·배열도 같음, 656차 셈). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
+ * 문자는 높이까지 같은 원본이 없을 때만 글·스타일로 한 번 더 찾는다(656차): 축척 복사(SCALE·그립 축척의 복사)는 복사본 높이가 원본 × 배율이라
+ * 전에는 원본을 못 찾아 지금 공간 축척 하나만 받았다(복사 없는 SCALE은 축척 목록을 지킨다). 레코드는 `cloneRecordsForCopy`의 닮음 변환(높이 비)이 함께 키운다.
  */
 function findCopySource(app: App, st: DocState, block: string, e: Entity, used: Map<string, number>): Entity | null {
   // 지금 고른 것이 먼저(653차): 그립 복사는 물음 없이 고른 것만 복사해 직전 선택이 앞 명령의 것으로 남는다 — 그 안의 같은 내용 다른 객체를 원본으로 삼지 않게
   const pool = new Set([...st.selection, ...app.lastSelection]);
-  const same = (a: Entity): boolean => {
+  /** exact가 아니면 문자의 높이를 견주지 않는다(축척 복사 — 656차) */
+  const same = (a: Entity, exact: boolean): boolean => {
     if (a.type !== e.type || a.handle === e.handle || !a.xdict) return false;
     switch (e.type) {
       case 'TEXT':
       case 'MTEXT': {
         const b = a as typeof e;
-        return b.text === e.text && b.style === e.style && Math.abs(b.height - e.height) <= 1e-9 * Math.max(1, Math.abs(e.height));
+        return b.text === e.text && b.style === e.style && (!exact || Math.abs(b.height - e.height) <= 1e-9 * Math.max(1, Math.abs(e.height)));
       }
       case 'INSERT':
         return tableKey((a as typeof e).block) === tableKey(e.block) && Math.abs(Math.abs((a as typeof e).scale.x) - Math.abs(e.scale.x)) <= 1e-9 * Math.max(1, Math.abs(e.scale.x));
@@ -509,17 +512,21 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity, used: 
     }
   };
   const uses = (a: Entity): number => used.get(a.handle) ?? 0;
-  let best: Entity | null = null;
-  for (const h of pool) {
-    const a = st.doc.entityIndex.get(h);
-    if (a && same(a) && st.session.ownerOf(a.handle) === tableKey(block) && (!best || uses(a) < uses(best))) {
-      const s = annoState(st.doc, a);
-      if (s && !s.foreign && s.records.length) {
-        best = a;
-        if (!uses(a)) break;
+  const pick = (exact: boolean): Entity | null => {
+    let best: Entity | null = null;
+    for (const h of pool) {
+      const a = st.doc.entityIndex.get(h);
+      if (a && same(a, exact) && st.session.ownerOf(a.handle) === tableKey(block) && (!best || uses(a) < uses(best))) {
+        const s = annoState(st.doc, a);
+        if (s && !s.foreign && s.records.length) {
+          best = a;
+          if (!uses(a)) break;
+        }
       }
     }
-  }
+    return best;
+  };
+  const best = pick(true) ?? (e.type === 'TEXT' || e.type === 'MTEXT' ? pick(false) : null);
   if (best) used.set(best.handle, uses(best) + 1);
   return best;
 }
