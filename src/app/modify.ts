@@ -72,7 +72,7 @@ import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
 import { columnGripEdit } from './mtextcols-grips';
 import { ft } from './filetext';
 import { ScaleIndex, explodeView } from '../edit/annoscale/represent';
-import { scaleForSpace } from './annoscale-core';
+import { type ClipScales, clipScalesOf, pasteWithScales, scaleForSpace } from './annoscale-core';
 import { uiText } from './i18n-text';
 
 // ---------------------------------------------------------------------------
@@ -677,6 +677,8 @@ interface Clip {
   doc: CadDocument;
   entities: Entity[];
   base: Pt;
+  /** 객체마다 원본 도면의 주석 축척 표현(주석이 아니면 null — 다른 도면에 붙일 때 들여옴, 666차) */
+  scales: (ClipScales | null)[];
 }
 let clipboard: Clip | null = null;
 
@@ -2339,7 +2341,8 @@ export function registerModifyCommands(app: App): void {
       const ext = extentsOf(app, hs);
       base = ext ? { x: ext[0], y: ext[1] } : { x: 0, y: 0 };
     }
-    clipboard = { doc: st.doc, base, entities: hs.map((h) => cloneEntity(st.doc.entityIndex.get(h)!)) };
+    const src = hs.map((h) => st.doc.entityIndex.get(h)!);
+    clipboard = { doc: st.doc, base, entities: src.map((e) => cloneEntity(e)), scales: clipScalesOf(st.doc, src) };
     if (cut) {
       st.selection.clear();
       commitResults(app, ctx, [{ remove: hs }], 'CUTCLIP');
@@ -2372,7 +2375,7 @@ export function registerModifyCommands(app: App): void {
       if (deps.length) st.session.commit({ label: 'PASTECLIP', ops: deps, group: ctx.group });
       const results: EditResult[] = list.map((e) => copyEntity(e, d, st.doc));
       st.selection.clear();
-      const a = commitResults(app, ctx, results, 'PASTECLIP');
+      const a = pasteWithScales(app, st, clip, 'PASTECLIP', ctx.group, () => commitResults(app, ctx, results, 'PASTECLIP'));
       app.setSelection(a.added.slice(0, 5000));
       ctx.print(`${a.added.length}개를 붙여 넣었습니다.`);
     },
@@ -2396,7 +2399,7 @@ export function registerModifyCommands(app: App): void {
       const deps = importDependencies(st, clip.doc, list);
       if (deps.length) st.session.commit({ label: 'PASTEORIG', ops: deps, group: ctx.group });
       st.selection.clear();
-      const a = commitResults(app, ctx, list.map((e) => copyEntity(e, translate(0, 0), st.doc)), 'PASTEORIG');
+      const a = pasteWithScales(app, st, clip, 'PASTEORIG', ctx.group, () => commitResults(app, ctx, list.map((e) => copyEntity(e, translate(0, 0), st.doc)), 'PASTEORIG'));
       app.setSelection(a.added.slice(0, 5000));
       ctx.print(`${a.added.length}개를 원래 좌표에 붙여 넣었습니다.`);
     },
