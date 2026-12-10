@@ -3,6 +3,48 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(660차): 잠긴 도면층의 남은 길 — MVSETUP 뷰포트 축척·VPLAYER 전체·현재·새 동결은 잠긴 도면층 뷰포트를 빼고, 구속 명령은 잠긴 도면층 객체를 움직이지 않음
+
+리드가 정한 거리(사용자 결정 12-10 「오토캐드와 같은 방향으로 가라.」 — 659차 다음 후보 ⓐ~ⓓ, CONVERTPSTYLES는 리드 결정 그대로).
+근거(공식 도움말, 읽기만):
+
+- 도면층 잠금: 「When a layer is locked, none of the objects on that layer can be modified until you unlock the layer.」(659차와 같은 문장).
+- VPLAYER 도움말에는 잠금 문장이 없고 옵션 뜻만 있다 — All 「Applies the changes in all viewports.」 · Current 「Applies the changes in the
+  current viewport only.」 · Except Current 「Applies the changes to all viewports across all layouts except the current viewport.」 · Newfrz
+  「Creates new layers that are frozen in all viewports.」. 뷰포트 객체의 동결 목록을 바꾸는 길이라 잠금 원칙대로 거른다(AutoCAD 원칙 — 문장
+  없음). MVSETUP 뷰포트 축척도 뷰포트 객체(뷰 높이)를 바꾼다(같은 원칙).
+- 기하 구속 도움말(About Applying and Deleting Geometric Constraints)에도 잠금 문장이 없다. 잠긴 객체에 구속을 **더할지**는 원칙끼리
+  부딪쳐(기준으로 참조만 함 ↔ 구속 더함 = 바꿈) 고치지 않았다(결정 거리). 잠긴 객체를 **움직이는 것**은 위 잠금 문장에 바로 어긋나 고쳤다.
+
+진짜 App으로 잠긴 도면층 L에 뷰포트·선·원을 두고 셌다(`tests/app/lockrest660.test.ts` — 고치기 전 15 가운데 7 틀림):
+
+| 꼴 | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| MVSETUP 뷰포트 축척(S)으로 잠긴 도면층 뷰포트 고름 | 축척이 바뀜 | 그대로 + 「잠긴 도면층의 객체 1개는 뺐습니다.」 |
+| VPLAYER 동결(F) 전체(A) | 잠긴 뷰포트에서 동결됨 | 그대로 + 알림 |
+| VPLAYER 동결(F) 현재 제외(X)(도면 공간) | 동결됨 | 그대로 + 알림 |
+| VPLAYER 동결(F) 현재(C)(그 뷰포트 안) | 동결됨 | 그대로 + 알림 |
+| VPLAYER 새 동결(N) | 새 도면층을 만들고 잠긴 뷰포트에서도 동결 | 도면층은 만들고 잠긴 뷰포트는 그대로 + 알림 |
+| AUTOCONSTRAIN(잠긴 선과 끝이 거의 닿은 선) | 잠긴 선이 0.001 움직임 | 잠긴 선 그대로(구속 적용 알림은 나옴) |
+| GEOMCONSTRAINT 평행(PA) — 잠긴 선을 뒤에 고름 | 잠긴 선이 돌아감 | 잠긴 선 그대로 |
+| 잠기지 않은 도면층 뷰포트 다섯 꼴(가드) | 바꿈 | 바꿈 |
+| -HATCH 객체 선택(S)·REFSET 더하기(A)·GROUP(가드 — 바꾸지 않는 길) | 잠긴 객체를 경계·작업 세트·구성원으로 받음 | 같음 |
+
+- 고친 것: `app/vpcmds.ts` 뷰포트 거르기를 `changeableVps` 한 곳으로 빼고, `pickVps`의 전체(A)·현재 제외(X)·현재(C)와 VPLAYER 새 동결(N)도
+  지나게 했다(조회 VPLAYER ?는 그대로 받음). `pickViewports`를 내보내 `app/filecmds-layout.ts` MVSETUP `scaleStep`이 따로 짜던 뷰포트
+  고르기 셈 대신 쓴다(같은 셈 한 곳). `app/constraints-pick.ts` `lockedInStore(app, adding)`은 구속 기록에 더해 **이번에 더하는 구속**이 거는
+  객체 가운데 잠긴 것도 움직이지 않는 객체로 센다 — 전에는 기록에 이미 있는 객체만 셌다. `app/constraints.ts` 기하 구속(`applyGeo`)·
+  자동 구속(`runAuto`)·치수 구속(두 자리)이 더하는 구속을 넘긴다(치수 구속은 같은 셈이라 함께 — 진짜 App 셈은 하지 않음).
+- **바뀐 동작**: VPLAYER 동결·동결 해제·재설정의 전체(A)·현재 제외(X)·현재(C)와 새 동결(N), MVSETUP 뷰포트 축척(S)이 **잠긴 도면층의
+  뷰포트를 빼고 알린다**(전에는 바꿨다 — 새 동결의 새 도면층은 그대로 만든다). 구속 명령은 **처음 구속하는 잠긴 도면층 객체를 움직이지
+  않는다**(전에는 구속 기록에 없던 잠긴 객체를 움직였다).
+- 657차 결정 거리 처리: ① MVSETUP 축척(S) **풀림**. ① 해치 경계 고르기·REFSET·그룹 구성원은 **그대로(바꾸지 않는 길, AutoCAD 원칙)** + 가드.
+  ③ CONVERTPSTYLES는 **결정(12-10 — 그대로: 도면 단위 변환)**. ③ AUTOCONSTRAIN은 잠긴 객체 움직임만 풀림, 잠긴 객체에 구속을 더할지는 결정
+  거리(공식 문장 없음 — 검색 결과의 포럼 글은 읽지 못함).
+- 옛 기대 시험(VPLAYER·MVSETUP·REFSET·그룹·구속 명령을 쓰는 19파일)은 고치기 전·뒤 모두 통과(기대 바꿈 0).
+- 새 시험 15개(0.31초라 무게표에 넣지 않음, 무게 없는 파일 5 → 6). 끝 묶음 131파일 첫 번에 129 통과·2 건너뜀(시험 857·건너뜀 35). typecheck
+  오류 0. 첫 화면 조각 바뀜 0(2.18 kB·gzip 1.31 — 바꾼 코드는 편집기 조각).
+
 ## 2026-12-10(659차): 잠긴 도면층의 뷰포트(MVIEW 켜기·끄기·뷰 잠금·VPLAYER 선택)와 TEXTTOFRONT·HATCHTOBACK을 AutoCAD 도면층 잠금대로 — 바꾸는 길은 빼고 조회는 받음
 
 리드가 정한 거리(사용자 결정 12-10 「오토캐드와 같은 방향으로 가라.」 — 657차 결정 거리 ①~④). 근거(공식 도움말, 읽기만):

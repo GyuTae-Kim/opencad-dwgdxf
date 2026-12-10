@@ -18,6 +18,7 @@ import { memOf } from './modify2-util';
 import { PAPERS, unitMm } from './plot';
 import { paperOf } from './papers';
 import { paperInfo } from './scene';
+import { pickViewports } from './vpcmds';
 import { dialog, h, refocusStuck } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -467,8 +468,9 @@ async function createStep(ctx: CommandContext, st: DocState, key: string, commit
 
 async function scaleStep(ctx: CommandContext, st: DocState, key: string, commit: (ops: EditOp[]) => void): Promise<void> {
   ctx.print('축척할 뷰포트 선택...');
-  const hs = new Set(await ctx.getSelection('객체 선택:', { noPickfirst: true }));
-  const vps = layoutVps(st, key).filter((v) => v.id !== 1 && (hs.has(v.handle) || (v.clipBoundary && hs.has(v.clipBoundary))));
+  // 뷰포트 축척을 바꾸는 길 — 고르기는 MVIEW·VPLAYER와 같은 `pickViewports`(660차: 잠긴 도면층 뷰포트는 빼고 알림; 여기 오는 MVSETUP은
+  // 배치의 도면 공간이라 `key`가 `st.space` — 고르는 뷰포트 모음이 같다)
+  const vps = await pickViewports(ctx, st);
   if (!vps.length) {
     ctx.print('뷰포트를 고르지 않았습니다.', 'err');
     return;

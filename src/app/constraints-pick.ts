@@ -284,9 +284,14 @@ export function lockedHandles(app: App, handles: Iterable<string>): Set<string> 
   return out;
 }
 
-/** 지금 구속 기록에 걸린 모든 객체 가운데 잠긴 것 */
-export function lockedInStore(app: App): Set<string> {
-  return lockedHandles(app, new Set(readStore(app.active!.doc).constraints.flatMap((c) => c.refs.map((r) => r.h))));
+/**
+ * 지금 구속 기록과 이번에 더하는 구속(`adding`)이 거는 객체 가운데 잠긴 것 — 풀이는 이것을 움직이지 않는 객체로 본다.
+ * 660차: 전에는 구속 기록만 세어, 처음 구속하는 잠긴 도면층 객체(AUTOCONSTRAIN·뒤에 고른 GCPARALLEL 등)를 움직였다
+ * (AutoCAD 도면층 잠금 「none of the objects on that layer can be modified」). 잠긴 객체에 구속을 더할지는 그대로(결정 거리).
+ */
+export function lockedInStore(app: App, adding: readonly { refs: readonly { h: string }[] }[] = []): Set<string> {
+  const refs = [...readStore(app.active!.doc).constraints, ...adding].flatMap((c) => c.refs.map((r) => r.h));
+  return lockedHandles(app, new Set(refs));
 }
 
 /**
