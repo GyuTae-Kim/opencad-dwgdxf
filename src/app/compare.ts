@@ -17,6 +17,7 @@ import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCo
 import { drawingTimeText } from './datetext';
 import { Picker } from './pick';
 import { commitResults, importDependencies } from './modify';
+import { clipScalesOf, pasteWithScales } from './annoscale-core';
 import { type EditResult, copyEntity } from '../edit/geom';
 import { addEntities, currentProps } from './draw';
 import { baseName } from './export';
@@ -315,16 +316,16 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
   // 붙여넣기(PASTECLIP)와 같은 정의 가져오기(app/pastedeps.ts): 없는 도면층·선종류·문자/치수/다중 지시선/테이블/여러 줄 스타일·블록을
   // 함께(같은 이름이면 이 도면의 것), 명령 취소 한 단계. 612차 — 전에는 도면층·선종류·문자/치수 스타일·블록만 따로 셈해(planImport)
   // 다중 지시선·여러 줄 스타일과 치수 스타일의 문자 스타일(DIMTXSTY)을 빠뜨려 이 도면 표에 없는 이름·핸들을 가리켰다
-  const list = [...chosen]
-    .map((h) => s.src.doc.entityIndex.get(h))
-    .filter((e) => !!e)
-    .map((e) => stripEntity(structuredClone(e!)));
+  const src = [...chosen].map((h) => s.src.doc.entityIndex.get(h)!).filter((e) => !!e);
+  const list = src.map((e) => stripEntity(structuredClone(e)));
   const deps = importDependencies(st, s.src.doc, list);
   if (deps.length) st.session.commit({ label: 'COMPAREIMPORT', ops: deps, group: ctx.group });
   st.selection.clear();
-  // 붙여넣기(PASTECLIP)처럼 복사 결과로 넣는다(제자리, 치수 그림 블록은 이 도면의 치수 스타일로 다시 만든다)
+  // 붙여넣기(PASTECLIP)처럼 복사 결과로 넣는다(제자리, 치수 그림 블록은 이 도면의 치수 스타일로 다시 만든다). 주석 객체는 다른 도면
+  // 붙여넣기처럼 비교 원본 도면의 축척 표현을 들여온다(668차 — 전에는 이 도면 지금 공간 축척 하나만 받았다)
   const results: EditResult[] = list.map((e) => copyEntity(e, [1, 0, 0, 1, 0, 0], st.doc));
-  const a = commitResults(app, ctx, results, 'COMPAREIMPORT', { quiet: true });
+  const clip = { doc: s.src.doc, entities: list, scales: clipScalesOf(s.src.doc, src) };
+  const a = pasteWithScales(app, st, clip, 'COMPAREIMPORT', ctx.group, () => commitResults(app, ctx, results, 'COMPAREIMPORT', { quiet: true }));
   ctx.print(`${a.added.length}개를 가져왔습니다.`);
   void s.recompare();
 }

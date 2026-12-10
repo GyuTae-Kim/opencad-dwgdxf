@@ -602,7 +602,7 @@ export function clipScalesOf(doc: CadDocument, list: readonly Entity[]): (ClipSc
   });
 }
 
-/** 다른 도면에서 붙여넣는 확정: 원본 후보(축척 표현이 있는 클립보드 객체)·그 표현, 첫 레코드를 쓴 복사본(핸들 → 원본 축척 이름) */
+/** 클립보드 표현으로 붙여넣는 확정: 원본 후보(축척 표현이 있는 클립보드 객체 — 붙여넣기 짝)·그 표현, 첫 레코드를 쓴 복사본(핸들 → 원본 축척 이름) */
 let pasting: { readonly cands: readonly Entity[]; readonly scaleOf: ReadonlyMap<Entity, ClipScales>; readonly more: Map<string, string[]> } | null = null;
 
 /** 받는 도면 목록(base)에 이름이 없는 붙여넣기 원본 축척(이름 대소문자 무시 — 같은 이름이면 받는 도면 것을 쓴다) */
@@ -621,20 +621,28 @@ function pasteScalesMissing(base: readonly AnnoScale[]): AnnoScale[] {
   return out;
 }
 
-/** 붙여넣은 복사본의 원본(클립보드에서 종류·내용이 같은 것 — 가장 적게 쓴 것)의 축척 표현 */
+/**
+ * 붙여넣은 복사본의 원본 축척 표현. 붙여넣기 짝(`copyEntity`가 받은 클립보드 객체)이 있으면 그 짝의 것만(668차: 같은 도면에서 원본이
+ * 남은 객체의 사본이 내용이 같은 지운 원본의 표현을 받지 않게). 짝이 없으면 클립보드에서 종류·내용이 같은 것(가장 적게 쓴 것 — 666차)
+ */
 function pasteSource(e: Entity, used: Map<Entity, number>): ClipScales | null {
   const p = pasting;
   if (!p) return null;
+  const o = copySourceOf(e);
+  if (o) return p.scaleOf.get(o) ?? null;
   const a = leastUsed(p.cands, used, (x) => sameContent(x, e, true));
   return a ? (p.scaleOf.get(a) ?? null) : null;
 }
 
 /**
- * 다른 도면에서 붙여넣기(PASTECLIP·PASTEORIG): AutoCAD는 주석 객체를 다른 도면에 붙이면 그 객체의 축척 표현을 함께 가져오고, 받는 도면
- * 축척 목록에 없는 축척은 더한다(같은 이름이 있으면 받는 도면 것). 전에는 확정 고리가 원본을 받는 도면의 고르기 모음에서만 찾아 받는 도면
- * 지금 공간 축척 하나만 받았다(크기는 원본의 지금 표현 그대로 — 다른 축척 이름이 붙음).
+ * 클립보드 표현으로 붙여넣기(PASTECLIP·PASTEORIG·COMPAREIMPORT): AutoCAD는 주석 객체를 다른 도면에 붙이면 그 객체의 축척 표현을 함께
+ * 가져오고, 받는 도면 축척 목록에 없는 축척은 더한다(같은 이름이 있으면 받는 도면 것). 전에는 확정 고리가 원본을 받는 도면의 고르기 모음에서만
+ * 찾아 받는 도면 지금 공간 축척 하나만 받았다(크기는 원본의 지금 표현 그대로 — 다른 축척 이름이 붙음 — 666차).
+ * 같은 도면이어도 원본이 이 도면 색인에 없으면(잘라 냄·지움) 클립보드가 들고 온 표현을 쓴다(668차 — 전에는 고르기 모음에 원본이 없어 지금
+ * 공간 축척 하나만 받았다). 같은 도면이고 원본이 그대로면 전과 같이 확정 고리의 고르기 모음(655·656차).
+ * clip.entities는 commit이 `copyEntity`에 넘기는 사본 그대로(붙여넣기 짝 — 같은 도면이면 핸들이 원본 핸들), scales는 그 차례의 원본 표현.
  * commit(붙여넣기 확정)을 감싸 확정 고리가 클립보드에서 원본 짝을 찾게 하고, 뒤에 남은 표현을 더한 다음 받는 도면 그 공간의 주석 축척을
- * 가진 객체는 그 표현을 보인다(CANNOSCALE을 바꿀 때와 같음). 모두 같은 명령 취소 단계(group). 같은 도면이면 commit만.
+ * 가진 객체는 그 표현을 보인다(CANNOSCALE을 바꿀 때와 같음). 모두 같은 명령 취소 단계(group). 클립보드 표현을 쓸 객체가 없으면 commit만.
  */
 export function pasteWithScales<T>(
   app: App,
@@ -645,12 +653,10 @@ export function pasteWithScales<T>(
   commit: () => T,
 ): T {
   const scaleOf = new Map<Entity, ClipScales>();
-  if (clip.doc !== st.doc) {
-    clip.entities.forEach((e, i) => {
-      const s = clip.scales[i];
-      if (s) scaleOf.set(e, s);
-    });
-  }
+  clip.entities.forEach((e, i) => {
+    const s = clip.scales[i];
+    if (s && (clip.doc !== st.doc || !st.doc.entityIndex.has(e.handle))) scaleOf.set(e, s);
+  });
   if (!scaleOf.size) return commit();
   const p = { cands: [...scaleOf.keys()], scaleOf, more: new Map<string, string[]>() };
   const out = ((): T => {
