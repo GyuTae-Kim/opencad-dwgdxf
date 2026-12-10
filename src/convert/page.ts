@@ -58,5 +58,6 @@ export function mountConverter(root: HTMLElement, engine: ConvertEngine): Conver
     extra: (r) => [lossDetails(r)],
     zipName: zipFileName,
     format: (t) => t.format,
+    abort: () => void engine.cancel?.(),
   });
 }

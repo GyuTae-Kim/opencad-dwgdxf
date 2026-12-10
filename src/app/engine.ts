@@ -323,6 +323,20 @@ export class EngineClient {
     return this.request(id, { onProgress }, { type: 'convert', id, name, data, format: target.format, version: target.version, binary: target.binary }, [data]);
   }
 
+  /**
+   * 도는 일을 멈춘다(674차 — 도구 쪽 「목록 비우기」·다시 처리): 워커는 메시지를 하나씩 끝까지 처리해 일 하나만 멈출 길이 없으니, 기다리는 요청이 있으면
+   * 워커를 끄고 그 요청을 모두 끝낸다(부른 쪽은 이미 그 결과를 버렸다 — 끈 워커의 늦은 메시지는 onmessage가 버린다). 다음 요청이 새 워커를 띄운다.
+   * 워커를 껐으면 참(워커에 넣어 둔 SHX 글꼴은 새 워커에 다시 넣어야 한다)
+   */
+  cancel(): boolean {
+    const worker = this.worker;
+    if (!worker || !this.pending.size) return false;
+    worker.terminate();
+    this.failAll(new EngineError('worker', STOPPED));
+    this.worker = undefined;
+    return true;
+  }
+
   /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게) */
   build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }): Promise<SceneMessage> {
     const id = this.nextId++;

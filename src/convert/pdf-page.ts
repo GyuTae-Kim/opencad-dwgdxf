@@ -12,7 +12,7 @@ import { type FileTool, mountFileTool } from './tool';
 export type PdfPage = FileTool<PdfTarget, PdfResult>;
 
 /** PDF 만들기 중 이 화면이 쓰는 것(pdf-make.ts PdfMaker.make) */
-export type PdfWork = Pick<PdfMaker, 'make'>;
+export type PdfWork = Pick<PdfMaker, 'make'> & { cancel?(): void };
 
 /**
  * PDF 만들기를 처음 부를 때 받는다: 편집기 출력 길(app/plotpages.ts·export.ts — 편집기와 함께 쓰는 큰 조각)을 쪽 첫 화면에서 받지 않게.
@@ -20,14 +20,17 @@ export type PdfWork = Pick<PdfMaker, 'make'>;
  */
 export function lazyWork(load: () => Promise<PdfWork>): PdfWork {
   let ready: Promise<PdfWork> | undefined;
+  // 받은 PDF 만들기(끊기를 넘길 곳 — 받기 전이면 돌던 엔진 일이 없다)
+  let loaded: PdfWork | undefined;
   return {
     make: async (file, data, target, progress) => {
-      const work = await (ready ??= load().catch((e: unknown) => {
+      const work = (loaded = await (ready ??= load().catch((e: unknown) => {
         ready = undefined;
         throw new PdfError('worker_load', e instanceof Error ? e.message : String(e), false);
-      }));
+      })));
       return work.make(file, data, target, progress);
     },
+    cancel: () => loaded?.cancel?.(),
   };
 }
 
@@ -49,5 +52,6 @@ export function mountPdfConverter(root: HTMLElement, maker: PdfWork): PdfPage {
     extra: (r) => r.notes.map((n) => h('p', { class: 'cv-file-note' }, n)),
     zipName: pdfZipName,
     format: () => 'pdf',
+    abort: () => maker.cancel?.(),
   });
 }

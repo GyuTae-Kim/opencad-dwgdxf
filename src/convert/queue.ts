@@ -34,6 +34,8 @@ export interface Job<R = JobResult> {
 /** 엔진 중 변환에 쓰는 것(app/engine.ts EngineClient.convert) */
 export interface ConvertEngine {
   convert(name: string, data: ArrayBuffer, target: { format: ConvertTarget['format']; version: string }, onProgress?: (stage: string, f: number) => void): Promise<ConvertResult>;
+  /** 도는 변환을 멈춘다(674차 — 비우기·다시 처리) */
+  cancel?(): unknown;
 }
 
 export interface QueueHooks<R = JobResult> {

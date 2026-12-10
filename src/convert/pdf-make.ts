@@ -37,7 +37,7 @@ export function drawnLayouts(doc: CadDocument, modelDrawn: boolean): Layout[] {
 }
 
 /** 엔진 중 PDF 만들기에 쓰는 것(app/engine.ts EngineClient) */
-export type PdfEngine = Pick<EngineClient, 'open' | 'build' | 'closeDoc' | 'shx'>;
+export type PdfEngine = Pick<EngineClient, 'open' | 'build' | 'closeDoc' | 'shx' | 'cancel'>;
 
 export interface PdfResult {
   blob: Blob;
@@ -89,6 +89,11 @@ export class PdfMaker {
   private fonts?: Promise<void>;
 
   constructor(private readonly engine: PdfEngine) {}
+
+  /** 돌던 만들기를 멈춘다(674차 — 비우기·다시 처리): 엔진이 워커를 껐으면 다음 파일에 글꼴을 새 워커에 다시 넣는다 */
+  cancel(): void {
+    if (this.engine.cancel()) this.fonts = undefined;
+  }
 
   /** 보관한 SHX 글꼴(편집기에서 불러 둔 것 — app/fontstore.ts)을 워커 문자 엔진에 넣는다. 못 읽으면 대체 글꼴 그대로 */
   private restoreFonts(): Promise<void> {

@@ -1427,7 +1427,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   사람의 앱이 그 명령을 시작하던 것을 `app/viewlink-app.ts` `viewBase`(`cmd`는 늘 뺌)로 고침 — 고치기 전 진짜 App 7 가운데 4 틀림
   (`tests/app/viewcmd665.test.ts`). 주소 줄·받기 규칙은 그대로. 바뀐 동작은 CHANGELOG 665차 절.
   다음 후보(665차 셈 — 코드만): ⓐ 변환 쪽 비우기·다시 처리는 돌던 엔진 일을 멈추지 않아 새 목록 첫 파일이 앞 파일 변환이 끝날 때까지 「기다리는 중」
-  (큰 도면이면 오래 — 엔진 워커에 일 하나를 멈추는 길이 있는지 먼저; STEP은 해석 취소가 있음) ⓑ 비운 뒤 늦게 끝난 앞 파일은 방문 통계 열기
+  (큰 도면이면 오래 — 엔진 워커에 일 하나를 멈추는 길이 있는지 먼저; STEP은 해석 취소가 있음 — **풀림(674차 — 워커 끄기, 아래 674차 줄)**) ⓑ 비운 뒤 늦게 끝난 앞 파일은 방문 통계 열기
   (`beginOpen`)를 성공·실패 없이 남김(`convert/queue.ts` `run` — 차례가 바뀌면 `end`를 부르지 않음).
 - [x] 다른 도면에서 붙여넣은 주석 객체가 받는 도면 지금 공간 축척 하나만 받던 것(666차 — 리드가 정함, 657차 결정 거리 ⑩ · 사용자 결정 12-10): 클립보드
   (COPYCLIP·CUTCLIP·COPYBASE)가 객체마다 원본 도면의 축척 표현을 들고 오고(`app/annoscale-core.ts` `clipScalesOf`), 다른 도면의 PASTECLIP·PASTEORIG는
@@ -1496,6 +1496,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   채움+테두리(17·18)·채움만(1·2)·0은 그대로(가드). 화면·휴대폰 보기·PDF 내보내기는 같은 장면(`SceneBuilder` — 테두리 긋는 자리 하나)이라 함께 풀림.
   고치기 전 진짜 App 장면 9 가운데 3 틀림(`tests/app/mtextframe672.test.ts`). 바뀐 동작은 CHANGELOG 672차 절. 다음 후보(코드만): 없음 — 671차
   「밑줄 LINE ↔ 테두리 버림」 갈림(분해 쪽)은 리드 판단 그대로.
+- [x] 변환 쪽 「목록 비우기」·다시 처리가 돌던 엔진 변환을 멈추지 않아 새 파일이 앞 파일 끝을 기다리던 것·「링크 복사」 인자 가드(674차 — 리드가 정함,
+  665차 다음 후보 ⓐ·663차 다음 후보 ⓑ): ① 엔진 워커는 메시지를 하나씩 끝까지 처리해 일 하나만 멈출 길이 없어 `app/engine.ts` `EngineClient.cancel`(기다리는
+  요청이 있을 때만 워커를 끄고 그 요청을 옛 「멈췄습니다」 오류로 끝냄 — 다음 요청이 새 워커)을 `convert/tool.ts` `ToolSpec.abort`로 비우기·다시 처리 뒤 부름
+  (버전 변환은 엔진 `cancel`, PDF는 `PdfMaker.cancel` — 워커를 껐으면 보관한 SHX 글꼴 다시 넣기, `lazyWork`가 넘김). 고치기 전 9 가운데 9 틀림
+  (`tests/convert/clearabort674.test.ts`). ② 「링크 복사」(`copyOpenLink`)는 지금 도면의 `?open=`만 담음 — 셈 0, 가드(`tests/app/openlinkargs674.test.ts`).
+  바뀐 동작은 CHANGELOG 674차 절. 다음 후보(674차 셈 — 코드만): ⓐ PDF 쪽 첫 파일이 PDF 만들기 조각 받기(`lazyWork` load)·보관 글꼴 읽기(`restoreFonts`)
+  단계(엔진 요청 전)에 있을 때 비우면 끊기가 닿지 않아 그 뒤 열기가 그대로 돎 ⓑ 665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계 열기 남김)는 그대로.
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
@@ -1503,7 +1510,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   3 틀림(`tests/app/viewlinkbase663.test.ts`). 바뀐 동작은 CHANGELOG 663차 절.
   다음 후보(663차 셈 — 코드만): ⓐ 예제 그대로 복사한 보기 링크는 써 보기 `cmd`도 담아 받는 사람의 앱이 그 명령을 시작함(`editor.ts` `?sample&cmd=` —
   보기 링크에 한 번 쓰는 인자를 둘지는 근거 먼저 — **풀림(665차 — 리드 처리 원칙: 남에게 주는 보기 링크는 지금 도면과 보기만, `cmd`는 늘 뺌)**) ⓑ 「링크 복사」(`app/openurl.ts` `copyOpenLink` — `openUrlLink(location.href, …)`, site-kit 규칙)가 주소 줄의
-  다른 `?sample`·`cmd`를 함께 담는지 진짜 App으로 셈(담으면 site-kit 후보 — openurl.ts 받기 규칙은 바꾸지 않음).
+  다른 `?sample`·`cmd`를 함께 담는지 진짜 App으로 셈(담으면 site-kit 후보 — openurl.ts 받기 규칙은 바꾸지 않음) — **풀림(674차 — 셈 0: site-kit
+  `openUrlLink`가 물음·조각을 비우고 지금 도면의 `?open=`만, 가드 `tests/app/openlinkargs674.test.ts`)**.
 - [x] 뷰포트 동결 도면층의 마지막(L)·리스프 객체 하나 물음의 다른 공간 객체(662차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정
   거리 ⑦·⑨): 배치 뷰포트 안(MSPACE)에서 그 뷰포트에 VP 동결한 도면층 객체를 객체 선택 「L」·`(ssget "L")`이 고르던 것을 「보이는 객체」 셈 한 곳
   (`app/docstate.ts` `shown` — MSPACE 뷰포트 동결 목록도 봄; 뷰포트 객체 찾기는 `msViewportEntity` 한 곳, `currentViewport`도 씀)으로, 리스프 `command`가
