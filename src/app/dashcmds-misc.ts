@@ -13,7 +13,7 @@ import { type OverkillProp, overkill } from '../edit/geom/overkill';
 import { bindXrefOps } from '../edit/refedit/bind';
 import { matchNameList } from '../edit/layercmd';
 import type { App, CommandContext, Keyword } from './app';
-import { askLine, askOption, askReal, askWord, askYN } from './dashcmds-ask';
+import { askLine, askNameWord, askOption, askReal, askWord, askYN } from './dashcmds-ask';
 import { commitResults } from './modify';
 import { memOf, selectEditable } from './modify2-util';
 import { xrefOfDoc } from './refs';
@@ -174,7 +174,7 @@ async function runDashXref(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   if (k === '?') {
-    const spec = (await askWord(ctx, '나열할 외부 참조 입력 <*>:')) ?? '*';
+    const spec = (await askNameWord(ctx, '나열할 외부 참조 입력 <*>:')) ?? '*';
     const all = xrefBlocks(doc);
     const names = new Set(
       matchNameList(
@@ -188,7 +188,7 @@ async function runDashXref(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   const prompt = { B: '결합할 외부 참조 이름 입력:', D: '분리할 외부 참조 이름 입력:', P: '편집할 외부 참조 이름 입력:', U: '언로드할 외부 참조 이름 입력:', R: '다시 로드할 외부 참조 이름 입력:' }[k as 'B' | 'D' | 'P' | 'U' | 'R'];
-  const spec = await askWord(ctx, prompt);
+  const spec = await askNameWord(ctx, prompt);
   if (!spec) return;
   const blocks = pickXrefs(ctx, spec);
   if (!blocks.length) return;
@@ -313,14 +313,14 @@ async function runDashImage(app: App, ctx: CommandContext): Promise<void> {
     return hit;
   };
   if (k === '?') {
-    const hit = pick((await askWord(ctx, '나열할 이미지 입력 <*>:')) ?? '*');
+    const hit = pick((await askNameWord(ctx, '나열할 이미지 입력 <*>:')) ?? '*');
     ctx.print('이미지 이름             로드됨   경로');
     for (const x of hit) ctx.print(`${ft(x.name.padEnd(24))}${uiText(x.def.loaded ? '예' : '아니오').padEnd(9)}${ft(x.def.fileName)}`);
     ctx.print(`총 이미지 정의: ${all.length}개`);
     return;
   }
   const prompt = { D: '분리할 이미지 입력:', P: '편집할 이미지 입력:', R: '다시 로드할 이미지 입력:', U: '언로드할 이미지 입력:' }[k as 'D' | 'P' | 'R' | 'U'];
-  const spec = await askWord(ctx, prompt);
+  const spec = await askNameWord(ctx, prompt);
   if (!spec) return;
   const hit = pick(spec);
   if (!hit.length) return;
