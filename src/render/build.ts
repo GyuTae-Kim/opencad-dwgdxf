@@ -31,7 +31,7 @@ import type {
 import { BYBLOCK, BYLAYER, normalizeHandle, tableKey } from '../core/model';
 import { lwCount } from '../core/lwpoly';
 import { SCENE_BLOCK_TAIL, SPLINE_MAX_DEGREE, blockWorkLimit, hatchFillWorkLimit, minsertGrid, sceneWorkLimit } from '../core/limits';
-import { DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
+import { DIM_VAR_CODES } from '../core/dimvars';
 import { ACI_RGB } from '../core/color';
 import { type FrameKind, frameSetting } from '../core/framevars';
 import {
@@ -64,7 +64,7 @@ import { type Affine, type TextEngine, type TextLayout, affMul } from '../text/l
 import { type ShxFont, ShxRunner } from '../text/shx';
 import { parseProxyGraphics } from './proxy';
 import { type DimensionGeometry, generateDimensionGeometry } from '../edit/dim/generate';
-import { childStyleOf, linearFactor } from '../edit/dim/vars';
+import { childStyleOf, filledDimVars, linearFactor } from '../edit/dim/vars';
 import { arcTextDrawParts, arcTextUseProxy } from './arctext';
 import { codepageToEncoding, decoderFor } from '../core/codepage';
 import { mlineDrawing } from '../edit/mline/draw';
@@ -1997,15 +1997,14 @@ export class SceneBuilder {
   private dimVars(styleName: string, overrides: Record<number, string | number> | undefined, e?: { dimType?: number; subtype?: string }): Record<string, number | string> {
     // 그 종류의 하위 스타일(이름$2 등)이 있으면 그것(AutoCAD와 같다)
     const ds: DimStyle | undefined = (e ? childStyleOf(this.doc, { dimStyle: styleName, ...e }) : null) ?? this.doc.dimStyles.get(tableKey(styleName)) ?? this.doc.dimStyles.get('STANDARD');
-    const out: Record<string, number | string> = { ...DIM_VAR_DEFAULTS };
-    let dims = 0;
-    for (const [k, v] of this.doc.header) {
-      if (!k.startsWith('$DIM')) continue;
-      out[k.slice(1)] = v as number | string;
-      dims++;
+    // 675차: 편집 커널·관리자·DWG 저장과 같은 채우기 한 곳 — 스타일의 빈 칸은 처음 값, 머리말 $DIM…은 스타일이 없을 때만
+    // (전에는 스타일 앞에 머리말을 깔아 스타일에 없는 DIMTXT가 머리말 값이었다 — 공차 글이 저장 뒤 바뀜). 머리말을 훑을 때만 준비 일로 센다
+    const out = filledDimVars(this.doc, ds);
+    if (!ds) {
+      let dims = 0;
+      for (const k of this.doc.header.keys()) if (k.startsWith('$DIM')) dims++;
+      this.prepWork += dims >> 1;
     }
-    this.prepWork += dims >> 1;
-    if (ds) Object.assign(out, ds.vars);
     if (overrides) for (const [code, v] of Object.entries(overrides)) {
       const name = DIM_VAR_CODES[Number(code)];
       if (name) out[name] = v;

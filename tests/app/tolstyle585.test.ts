@@ -48,17 +48,20 @@ function tol(handle: string, dimStyle: string): ToleranceEntity {
 }
 
 /**
- * 진짜 App — 머리말: 글 높이 1·축척 1. 치수 스타일: STANDARD(주어진 값 — 머리말과 다름)·PLAIN(글 높이 1.5)·ONE(글 높이 1 — 머리말과 같음)·
- * 부모 없이 하위 스타일만 있는 GHOST$0(글 높이 3)·부모와 하위가 다 있는 BOTH(글 높이 2)·BOTH$0(글 높이 3)
+ * 진짜 App — 머리말: 글 높이 1·축척 1·칸 여백 0.625. 치수 스타일: STANDARD(주어진 값 — 머리말과 다름)·PLAIN(글 높이 1.5)·
+ * ONE(글 높이 1·칸 여백 0.625 — 머리말과 같음)·부모 없이 하위 스타일만 있는 GHOST$0(글 높이 3)·부모와 하위가 다 있는 BOTH(글 높이 2)·BOTH$0(글 높이 3).
+ * 675차: 스타일의 빈 칸은 머리말이 아닌 처음 값(`edit/dim/vars.ts` `filledDimVars`)이라, 머리말 값과 견줄 ONE은 칸 여백(DIMGAP)도
+ * 스타일에 둔다(전에는 ONE에 없는 DIMGAP을 머리말 0.625로 채워 「머리말과 같음」이 저절로 맞았다).
  */
 function setup(standard: Record<string, number> | null, fill: (doc: CadDocument) => void): RealApp {
   const h = makeApp((doc) => {
     doc.header.set('$DIMTXT', 1);
     doc.header.set('$DIMSCALE', 1);
+    doc.header.set('$DIMGAP', 0.625);
     if (standard) addStyle(doc, 'STANDARD', standard, 1);
     else doc.dimStyles.delete('STANDARD');
     addStyle(doc, 'PLAIN', { DIMTXT: 1.5 }, 2);
-    addStyle(doc, 'ONE', { DIMTXT: 1 }, 3);
+    addStyle(doc, 'ONE', { DIMTXT: 1, DIMGAP: 0.625 }, 3);
     addStyle(doc, 'GHOST$0', { DIMTXT: 3 }, 4);
     addStyle(doc, 'BOTH', { DIMTXT: 2 }, 5);
     addStyle(doc, 'BOTH$0', { DIMTXT: 3 }, 6);
