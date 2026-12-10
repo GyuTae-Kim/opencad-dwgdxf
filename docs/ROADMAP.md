@@ -1409,6 +1409,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 뷰포트 동결 도면층의 마지막(L)·리스프 객체 하나 물음의 다른 공간 객체(662차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정
+  거리 ⑦·⑨): 배치 뷰포트 안(MSPACE)에서 그 뷰포트에 VP 동결한 도면층 객체를 객체 선택 「L」·`(ssget "L")`이 고르던 것을 「보이는 객체」 셈 한 곳
+  (`app/docstate.ts` `shown` — MSPACE 뷰포트 동결 목록도 봄; 뷰포트 객체 찾기는 `msViewportEntity` 한 곳, `currentViewport`도 씀)으로, 리스프 `command`가
+  객체 하나 물음(FILLET 등)에 다른 공간 객체 이름을 넣으면 받던 것을 652차 `inSpace`(`app/lisp-host.ts`)로 고침. 고치기 전 진짜 App 7 가운데 3 틀림
+  (`tests/app/vpfrozenlast662.test.ts`). entlast·모형 탭·종이 공간은 그대로. 바뀐 동작은 CHANGELOG 662차 절.
+  다음 후보(662차 셈 — 코드만): ⓐ 객체 선택 「ALL」·`(ssget "A")`(`allPick`·`thawed`)는 MSPACE 뷰포트 동결을 안 봄 — SELECT 「All … except those
+  objects on frozen … layers」의 frozen이 VP 동결도 뜻하는지 근거 먼저 ⓑ `app/view.ts` `msZoom`·`msInfo`(CadView — MSPACE 뷰포트 변환)도 뷰포트 객체를
+  찾는지 Read로 보고, 그렇다면 `DocState.msViewportEntity`로 모을지(같은 셈 두 곳 — 동작 같음).
 - [x] 마지막 점·다시 부를 직전 명령을 도면마다(661차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑤): `App.lastPoint`·
   `lastCommand`가 앱 하나라 도면 B에서 `@` 상대 좌표·LINE Enter 이어 그리기·리스프 LASTPOINT·Enter 다시 부르기가 도면 A의 점·명령을 쓰던 것을 648차
   문서마다 기억(`app/app.ts` `pickMemoOf`)의 두 칸으로 고침(AutoCAD MDI — 도면마다 따로, LASTPOINT 「Saved in: Not-saved」). 고치기 전 진짜 App 9 가운데 8 틀림
@@ -1454,9 +1462,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말. **풀림(659차 — AutoCAD처럼)**
   ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거. **풀림(661차 — AutoCAD처럼; 도면마다 `pickMemoOf`)**
   ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**
-  ⑦ 650~653차 — 뷰포트마다 동결(VP 동결)한 도면층의 마지막(L) · 빼야 하는지 · SELECT 「frozen」이 VP 동결도 뜻하는지.
+  ⑦ 650~653차 — 뷰포트마다 동결(VP 동결)한 도면층의 마지막(L) · 빼야 하는지 · SELECT 「frozen」이 VP 동결도 뜻하는지. **풀림(662차 — AutoCAD처럼; 「보이는」 = 그 뷰포트에서 보이는 것, `DocState.shown`이 MSPACE 뷰포트 동결 목록도 봄 — ssget 「L」 함께)**
   ⑧ 652·653차 — 리스프 `(ssget "A")`를 지금 공간만으로 · ⑥과 함께 · ssget 「A」·「X」 공간 규칙 도움말. **풀림(658차 — AutoCAD처럼)**
-  ⑨ 653차 — 리스프 「객체 하나」 물음(`lisp-host` `entity` 갈래)에 다른 공간 객체 이름 · 받을지 · AutoLISP가 그때 내는 것.
+  ⑨ 653차 — 리스프 「객체 하나」 물음(`lisp-host` `entity` 갈래)에 다른 공간 객체 이름 · 받을지 · AutoLISP가 그때 내는 것. **풀림(662차 — AutoCAD처럼; 652차 선택 세트와 같은 `inSpace`로 거르고 이미 있는 「객체가 없습니다」 — AutoCAD 원칙, 문장 없음)**
   ⑩ 656차 — 다른 도면에서 붙여넣은 주석 객체가 지금 공간 축척 하나만 받음 · 원본 도면 축척을 들여올지 · PASTECLIP 주석 축척 도움말.
   ⑪ 657차 — 주석 블록 참조 축척 복사가 1:2를 잃고, 새로 넣은 참조가 이전·지금 선택의 같은 배율 참조 축척 목록을 받음 · 복사와 새로 넣기를 무엇으로 가를지
   (복사 길이 원본 핸들·확장 사전을 들고 오게 — 큼 / 확정 이름 목록 — 빠진 길 위험) · 사용자가 길을 고르면 풀림.

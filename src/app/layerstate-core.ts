@@ -52,9 +52,9 @@ export function setLayerStateOptions(p: Partial<LayerStateOptions>): void {
 /** 현재 뷰포트: MSPACE면 그 뷰포트, 배치의 도면 공간이면 그 배치의 도면 공간 뷰포트(id 1). 모형 탭이면 null */
 export function currentViewport(st: DocState): { block: string; vp: ViewportEntity } | null {
   if (st.msVp) {
-    const block = tableKey(st.msVp.layout);
-    const e = st.doc.blocks.get(block)?.entities.find((x) => x.handle === st.msVp!.handle);
-    return e && e.type === 'VIEWPORT' ? { block, vp: e as ViewportEntity } : null;
+    // 뷰포트 객체 찾기는 `DocState.msViewportEntity` 한 곳(662차 — `shown`의 VP 동결도 씀)
+    const vp = st.msViewportEntity;
+    return vp ? { block: tableKey(st.msVp.layout), vp } : null;
   }
   if (st.isModel) return null;
   const block = tableKey(st.space);
