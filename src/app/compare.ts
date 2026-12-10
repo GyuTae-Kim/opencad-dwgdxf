@@ -143,7 +143,8 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   };
   s.onTick = () => tb.setVisible(app.active === st);
   s.onRecompared = () => app.cmd.print(`다시 비교했습니다: ${summary(s)}`);
-  unlisten = onCompareVarsChange((names) => s.applySettings(names));
+  // 이 도면의 도면 변수와 레지스트리 변수만(641차 — 다른 도면에서 바꾼 도면 변수는 이 비교에 쓰지 않음)
+  unlisten = onCompareVarsChange((names) => s.applySettings(names), st);
   const r = s.result!;
   const t = s.timing;
   ctx.print(`"${ft(st.name)}"과(와) "${ft(src.name)}"을(를) 비교했습니다(맞추기 ${Math.round(t.compare)}ms, 그리기 ${Math.round(t.scenes + t.sets)}ms${r.sameLineage ? ', 같은 계보 — 핸들로 맞춤' : ''}).`);

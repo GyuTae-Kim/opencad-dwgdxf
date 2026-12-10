@@ -79,6 +79,8 @@ export interface CompareBarSession {
   readonly busy: boolean;
   readonly result: { readonly onlyCurrent: readonly string[]; readonly onlyCompare: readonly string[]; readonly common: number } | null;
   readonly settings: CompareSettings;
+  /** 비교하는 도면(설정 창의 도면 변수를 이 도면에 — 641차; 없으면 활성 도면) */
+  readonly st?: DocState;
 }
 
 /** 도구막대 문구·추가 설정(외부 참조 비교) */
@@ -199,46 +201,49 @@ export class CompareToolbar {
   }
 
   private fillSettings(pop: HTMLDivElement): void {
-    const s = compareSettings();
+    // 도면 변수(문자·해치·허용 오차·구름형 리비전·표시·앞)는 비교하는 도면 것(641차)
+    const st = this.session.st;
+    const set = (values: Record<string, string | number>) => setCompareVars(values, st);
+    const s = compareSettings(st?.doc);
     const check = (label: string, name: string, on: boolean, extra?: Node) => {
       const cb = h('input', { type: 'checkbox', 'aria-label': label }) as HTMLInputElement;
       cb.checked = on;
-      cb.addEventListener('change', () => setCompareVars({ [name]: cb.checked ? 1 : 0 }));
+      cb.addEventListener('change', () => set({ [name]: cb.checked ? 1 : 0 }));
       return h('div', { class: 'row' }, h('label', {}, cb, label), extra ?? null);
     };
     const color = (name: string, value: string, label: string) => {
       const inp = h('input', { type: 'color', title: `${label} 색상 (${name} = ${value})`, 'aria-label': `${label} 색상` }) as HTMLInputElement;
       inp.value = rgbToCss(compareRgb(value, true, 7));
-      inp.addEventListener('change', () => setCompareVars({ [name]: formatCompareColor({ rgb: parseInt(inp.value.slice(1), 16) }) }));
+      inp.addEventListener('change', () => set({ [name]: formatCompareColor({ rgb: parseInt(inp.value.slice(1), 16) }) }));
       return inp;
     };
     const seg = (name: string, value: number, opts: [number, string][]) =>
-      h('span', { class: 'seg' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: v === value ? 'on' : '', onclick: () => setCompareVars({ [name]: v }) }, l)));
+      h('span', { class: 'seg' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: v === value ? 'on' : '', onclick: () => set({ [name]: v }) }, l)));
     const margin = h('input', { type: 'range', min: 1, max: 25, step: 1, 'aria-label': '여백', 'aria-valuetext': s.rcMargin }) as HTMLInputElement;
     margin.value = String(s.rcMargin);
     const mval = h('span', { class: 'val' }, String(s.rcMargin));
     // 막대의 접근 값은 옆에 보이는 값 글 그대로, 옮기면 둘을 함께(453차 — WCAG 4.1.2: 값 글이 없어 낭독기가 날 수나 백분율로 읽었다)
     margin.addEventListener('input', () => margin.setAttribute('aria-valuetext', (mval.textContent = margin.value)));
-    margin.addEventListener('change', () => setCompareVars({ COMPARERCMARGIN: Number(margin.value) }));
+    margin.addEventListener('change', () => set({ COMPARERCMARGIN: Number(margin.value) }));
     const props = h('input', { type: 'checkbox', 'aria-label': '특성' }) as HTMLInputElement;
     props.checked = s.props === 127;
     props.indeterminate = s.props > 0 && s.props < 127;
     props.title = `COMPAREPROPS = ${s.props}`;
-    props.addEventListener('change', () => setCompareVars({ COMPAREPROPS: props.checked ? 127 : 0 }));
+    props.addEventListener('change', () => set({ COMPAREPROPS: props.checked ? 127 : 0 }));
     const tol = h('input', { type: 'number', min: 0, max: 14, step: 1, 'aria-label': '허용 오차' }) as HTMLInputElement;
     tol.value = String(s.tolerance);
     tol.addEventListener('change', () => {
       // 403차 숫자 칸 규칙(489차 — Number는 비운 칸을 0으로 읽어 허용 오차 0이 들어갔다)
       const v = Math.round(parseDecimal(tol.value));
-      if (Number.isFinite(v) && v >= 0 && v <= 14) setCompareVars({ COMPARETOLERANCE: v });
-      else tol.value = String(getCompareVar('COMPARETOLERANCE'));
+      if (Number.isFinite(v) && v >= 0 && v <= 14) set({ COMPARETOLERANCE: v });
+      else tol.value = String(getCompareVar('COMPARETOLERANCE', st?.doc));
     });
     const textCb = h('input', { type: 'checkbox', 'aria-label': '문자' }) as HTMLInputElement;
     textCb.checked = s.text;
-    textCb.addEventListener('change', () => setCompareVars({ COMPARETEXT: textCb.checked ? 1 : 0 }));
+    textCb.addEventListener('change', () => set({ COMPARETEXT: textCb.checked ? 1 : 0 }));
     const hatchCb = h('input', { type: 'checkbox', 'aria-label': '해치' }) as HTMLInputElement;
     hatchCb.checked = s.hatch;
-    hatchCb.addEventListener('change', () => setCompareVars({ COMPAREHATCH: hatchCb.checked ? 1 : 0 }));
+    hatchCb.addEventListener('change', () => set({ COMPAREHATCH: hatchCb.checked ? 1 : 0 }));
     // 값이 바뀌면 창을 통째로 다시 채운다 — 초점이 창 안 칸에 있었으면 같은 자리 새 칸으로 잇는다(453차: 전에는 여백 막대·허용 오차를 키로 한 걸음
     // 옮기면 초점이 문서로 빠져 다음 화살표·PageUp·Home이 듣지 않았다). 초점이 창 밖이면(◀▶·명령으로 바뀜) 그대로
     const ctls = () => [...pop.querySelectorAll<HTMLElement>('input,button')];

@@ -5,7 +5,7 @@
  * QuotaExceededError), 깨져도(다른 꼴 값) 앱은 도면을 열고·고치고·저장(내려받기)하고, 설정은 기본값으로 쓰다가 바꾸면 그 창에서는 듣는다.
  * 가) 공용 보관 값(prefstore.ts — mgr-ui의 「이번 세션만」 prefGet/prefSet을 옮김): 쓰기에 실패하면 이 창 기억, 읽기는 이 창 기억 먼저
  *     (전에는 저장소 먼저라 가득 찬 저장소의 옛 값이 이 창에서 바꾼 값을 가렸다 — 이 브라우저 시스템 변수·OPTIONS 값 모두)
- * 나) 설정·시스템 변수(실제 App — 명령으로 바꿈): SAVETIME·COLORTHEME(테마 단추 꼴)·HYPERLINKOPTIONS·XFADECTL·PICKBOX·COMPARETEXT·OFFSETGAPTYPE·보기 스냅
+ * 나) 설정·시스템 변수(실제 App — 명령으로 바꿈): SAVETIME·COLORTHEME(테마 단추 꼴)·HYPERLINKOPTIONS·XFADECTL·PICKBOX·COMPAREPROPS(641차 전 COMPARETEXT — 이제 도면 변수)·OFFSETGAPTYPE·보기 스냅
  * 다) 깨진 값: util2-ui loadPref는 꼴이 기본값과 다르면 기본값(MATCHPROP 설정이 new Set(5)로 던지던 것), 자동 저장 목록의 다른 꼴 항목은 거른다
  * 라) 자동 저장(IndexedDB): 열기 onerror·onblocked·SecurityError, put QuotaExceededError — 편집은 그대로, 자동 저장본을 남기지 못하면 새 판으로 새로 고치지 않는다
  * 마) 저장소를 모두 막고 견본 도면 열기·테마 두 번·SAVETIME·자동 저장·QSAVE(내려받기) — 잡히지 않은 예외·거부 0
@@ -294,7 +294,7 @@ describe('나) 설정·시스템 변수 — 기본값으로 쓰다가 바꾸면 
   });
   afterEach(() => {
     h.app.cancel(true);
-    forget('opencad.savetime', 'opencad.offsetgaptype', 'opencad.sysvar.PICKBOX', 'opencad.compare.COMPARETEXT', 'opencad-dwgdxf.mobile-snaps', 'opencad.hyperlinkoptions', 'opencad.xfadectl');
+    forget('opencad.savetime', 'opencad.offsetgaptype', 'opencad.sysvar.PICKBOX', 'opencad.compare.COMPAREPROPS', 'opencad-dwgdxf.mobile-snaps', 'opencad.hyperlinkoptions', 'opencad.xfadectl');
     setColorTheme(0);
   });
 
@@ -343,16 +343,18 @@ describe('나) 설정·시스템 변수 — 기본값으로 쓰다가 바꾸면 
     expect(xfadectl()).toBe(30);
   });
 
-  it('가득 참: 이 브라우저 시스템 변수(PICKBOX)·비교 변수(COMPARETEXT)·OFFSETGAPTYPE — 저장소의 옛 값이 바꾼 값을 가리지 않는다', () => {
+  // 641차: 비교 변수는 레지스트리 변수(COMPAREPROPS — 「Saved in: Registry」)로 센다. COMPARETEXT는 도면 변수(「Saved in: Drawing」)라
+  // 이제 이 브라우저가 아니라 그 도면의 변수 사전에 둔다(tests/app/comparevars641)
+  it('가득 참: 이 브라우저 시스템 변수(PICKBOX)·비교 변수(COMPAREPROPS)·OFFSETGAPTYPE — 저장소의 옛 값이 바꾼 값을 가리지 않는다', () => {
     local.map.set('opencad.sysvar.PICKBOX', '3');
-    local.map.set('opencad.compare.COMPARETEXT', '0');
+    local.map.set('opencad.compare.COMPAREPROPS', '3');
     local.map.set('opencad.offsetgaptype', '2');
     mode = 'full';
-    expect([browserSysvar('PICKBOX'), getCompareVar('COMPARETEXT'), offsetGapType()]).toEqual([3, 0, 2]);
+    expect([browserSysvar('PICKBOX'), getCompareVar('COMPAREPROPS'), offsetGapType()]).toEqual([3, 3, 2]);
     expect(setBrowserSysvar('PICKBOX', 12)).toBeNull();
-    setCompareVars({ COMPARETEXT: 1 });
+    setCompareVars({ COMPAREPROPS: 1 });
     setOffsetGapType(1);
-    expect([browserSysvar('PICKBOX'), getCompareVar('COMPARETEXT'), offsetGapType()]).toEqual([12, 1, 1]);
+    expect([browserSysvar('PICKBOX'), getCompareVar('COMPAREPROPS'), offsetGapType()]).toEqual([12, 1, 1]);
   });
 
   it('보기 모드 스냅(막힘): 칩으로 고른 스냅을 다시 보기 모드에 들 때 읽는다', () => {
@@ -395,12 +397,12 @@ describe('다) 깨진 값은 기본값 — 앱을 멈추지 않는다', () => {
       ['opencad.colortheme', '{"a":1}'],
       ['opencad.savetime', 'abc'],
       ['opencad.sysvar.PICKBOX', '999'],
-      ['opencad.compare.COMPARETEXT', 'x'],
+      ['opencad.compare.COMPAREPROPS', 'x'],
       ['opencad.offsetgaptype', '7'],
       ['opencad-dwgdxf.mobile-snaps', 'zzz,end'],
     ])
       local.map.set(k!, v!);
-    expect([colorTheme(), saveTime(), browserSysvar('PICKBOX'), getCompareVar('COMPARETEXT'), offsetGapType()]).toEqual([0, 10, 5, 1, 0]);
+    expect([colorTheme(), saveTime(), browserSysvar('PICKBOX'), getCompareVar('COMPAREPROPS'), offsetGapType()]).toEqual([0, 10, 5, 0, 0]);
     expect(readViewSnaps()).toEqual(['end']);
   });
 });

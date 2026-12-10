@@ -3,6 +3,40 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(641차): 도면 비교(COMPARE)의 도면 변수 10개가 다른 도면으로 새고 파일에 남지 않던 것 고침
+
+작업자가 고른 거리(640차 다음 후보). 도면 비교 시스템 변수 16개는 `app/compare-vars.ts` 한 저장소(이 브라우저 설정 `opencad.compare.`)에 있었는데, AutoCAD 도움말의
+「Saved in」으로 가르면(AutoCAD LT 2025 「Commands for Working With DWG Compare」 목록의 변수 쪽 — 640차 셈) 레지스트리 6(COMPARECOLOR1·COMPARECOLOR2·COMPARECOLORCOMMON·
+COMPAREPROPS·XCOMPAREENABLE·XCOMPARECOLORMODE)과 도면 10(COMPAREHATCH·COMPARETEXT·COMPARETOLERANCE·COMPAREFRONT·COMPARESHOW1·COMPARESHOW2·COMPARESHOWCOMMON·
+COMPARESHOWRC·COMPARERCSHAPE·COMPARERCMARGIN)이 섞여 있었다. 그래서 도면 A에서 문자 비교를 끄면 도면 B의 비교도 문자를 거르고, A를 비교하는 동안 B에서 바꾸면 A의 비교
+설정이 바뀌었고, 저장한 파일에는 남지 않았다.
+도면 변수 10만 639·640차와 같은 도면 변수 사전(DICTIONARYVAR)으로 옮겼다. 읽기·쓰기는 새 도우미 `app/docvars.ts` 하나(`docVar`·`setDocVar` — `edit/annoscale/vars.ts`의
+`readDictVar`·`dictVarOps`, 이름 있는 객체 사전이 없는 도면은 그 도면에만 기억)이고, 640차 DIMLAYER(`app/dimsmart.ts`)도 이 도우미를 써서 같은 셈을 한 곳에 둔다.
+레지스트리 6은 그대로 이 브라우저 설정이다(모든 도면이 함께). 도면을 주지 않는 읽기·쓰기(변수 명령·-COMPARE 설정(S))는 활성 도면(AutoCAD getvar·setvar처럼)이고,
+비교 세션·외부 참조 비교·비교 설정 창은 비교하는 도면을 명시한다. 변수 바뀜 알림은 그 도면을 비교하는 쪽에만 간다(레지스트리 변수는 모두에).
+
+| 셈(`tests/app/comparevars641.test.ts` — 진짜 App, 문서 셋 A·B·C, 꼴마다 따로, 비교 셈은 진짜) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① A COMPARETEXT 0 → B의 -COMPARE(문자 글만 다른 C) | 문자 거름(거른 문자 1·차이 0) | 문자 비교(차이 1) |
+| ② A COMPARETEXT 0 → B 물음 기본값 | `<0>` | `<1>` |
+| ③ A COMPARETEXT 0·COMPARERCMARGIN 12 → DXF·DWG 저장 뒤 다시 읽은 도면의 변수 | 없음 · 없음 | `0`·`12` · `0`·`12` |
+| ④ 파일에 COMPARETEXT 0이 든 B(다시 읽은 것) → B 비교 · 물음 기본값 | 문자 비교 · `<1>` | 문자 거름 · `<0>` |
+| ⑤ A 비교 중 B에서 COMPARETEXT 0 → A 비교 설정 | 문자 끔 | 문자 켬(그대로) |
+| ⑥ A 비교 설정(-COMPARE S → T → 끄기) → B 물음 기본값 | `<0>` | `<1>` |
+| A COMPARETEXT 0 → 되돌리기 한 번 → A 물음 기본값 | `<0>`(되돌리기 밖) | `<1>` |
+| 가드 — 같은 도면 A 안 COMPARETEXT 0 → A 비교 | 문자 거름 | 같음 |
+| 가드 — 레지스트리 COMPARECOLOR1 A에서 3 → B 물음 기본값 | `<3>` | 같음(모든 도면이 함께) |
+| 가드 — R12 DXF 도면 B(사전 없음) COMPARETEXT 0 → B 비교 · A 비교 | 거름 · 거름(새어 틀림) | 거름 · 비교 |
+
+- 고치기 전 8/10 실패 → 고친 뒤 10 통과(시험 약 0.5초 — 무게표에 넣지 않음, 무게 없는 파일 5 → 6). 두 문서·다시 읽기는 640차 틀, -COMPARE는 612차 틀(그림 짓기만 빈 칸).
+- 옛 기대 시험 둘(후보 표에 미리 두고 고치기 전 8파일 59 통과를 기준으로 봄): `tests/app/storage369.test.ts` 가득 참·깨진 값 셈의 비교 변수를 레지스트리 COMPAREPROPS로
+  (COMPARETEXT는 이제 도면 변수), `tests/numfield489.test.ts` 가)의 비교 설정 창에 비교하는 도면을 줌.
+- 바뀐 동작: 앞 판에서 이 브라우저에 둔 도면 변수 10의 값은 이제 읽지 않는다(도면마다 그 도면 값, 없으면 처음 값). 도면 변수 명령은 도면이 있어야 한다(639차 FIELDEVAL 꼴 —
+  레지스트리 변수 명령은 그대로 도면 없이). 도면 변수를 바꾸면 그 도면의 되돌리기 한 단계가 되고 도면이 바뀐 것으로 친다(비교 중이면 편집 따라가기가 한 번 더 비교 —
+  코드 셈, 시험 안 함).
+- 셈 밖(다음 후보): HIDEXREFSCALES(공식 도움말 쪽 없음 — 640차 그대로). 639차 FIELDEVAL은 이름 있는 객체 사전이 없는 도면(R12 DXF)에서 바꿔도 먹지 않을 수 있음(코드 셈 —
+  `setFieldEval`이 `dictVarOps` 빈 배열이면 확정만 건너뜀; 새 도우미 `setDocVar`로 맞추면 작음).
+
 ## 2026-12-10(640차): DIMLAYER가 다른 도면으로 새고 파일에 남지 않던 것 고침
 
 작업자가 고른 거리(639차 꼴 넓힘 — 도면에 저장되는 시스템 변수를 이 브라우저 설정에 두는 자리). `src` 아래 `opencad.` 브라우저 설정 키를 모두 모아(리드 꼴 18줄 +
