@@ -1151,6 +1151,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `blockdefine.ts`·`blkcmds-misc.ts`·`dashcmds-misc.ts`·`blkcmds-xref.ts:522`(종속 이름 — 364 페이지 번호 뺌)는 `dashcmds-tables.ts`와 같은 꼴(코드 셈).
   ③ -LAYERSTATE 로컬 `askWord`(`layerstate-cmd.ts:88` — 점이면 말없이 다시 물어 친 글을 버림)와 -LAYER 로컬 도우미(`layercmd.ts:46`)는 진짜 명령으로 아직
   세지 않음. ④ 625차 표 3~7은 그대로. -PLOT 좌표 물음은 상세 흐름이 길어 진짜 명령 대조를 하지 않음.
+  (③은 627차가 셈·고침 — ①②④는 627차 다음 후보)
+- [x] -LAYER·-LAYERSTATE 이름 물음의 좌표 꼴 글(627차 — 작업자가 고름, 626차 다음 후보 ③): 두 명령의 로컬 도우미(`app/layercmd.ts` `askWord`,
+  `app/layerstate-cmd.ts` `askWord`·`askName`)에 rawText 한 칸씩 — -LAYER 새로 만들기 「01,02」 → 1·2를 만듦·「100,200,300」 → 300 빠짐·「1.50,2.50」 →
+  1.5·2.5·「10<45」 → 극좌표 점 글 이름 도면층, 끄기 「01,02」 → 고르지 않은 1·2를 끔, -LAYERSTATE 편집 이름 목록은 말없이 다시 물어 버림·상태 이름은
+  Enter가 되어 쓸 수 없는 이름 알림 없이 넘어가던 것. 공용 `askWord`는 따옴표를 벗겨 따옴표 이름 목록을 다르게 읽어 바꿔 끼우지 않음. 색 「255,0,0」은
+  전처럼 거절(622차 결정 거리 그대로). 고치기 전 9/13 실패, 시험 `tests/app/layername627.test.ts`(가드 — 「A,B」·「1,2」·수 글·색·보통 상태 이름).
+- [ ] 다음 후보(627차, 셈 못 함 — 고치지 않음): ① 626차 다음 후보 ② — 부름이 모두 이름인 다른 파일 `dashcmds-misc.ts`(-XREF·-IMAGE 이름 목록 177·191·
+  316·323 — 「01,02」면 고르지 않은 참조를 떼거나 나열할 수 있음, 88은 특성 키워드 목록)·`blockdefine.ts`(-BLOCK 462·465)·`blkcmds-misc.ts`(64·203·502)·
+  `blkcmds-xref.ts:522`(-XBIND 종속 이름)는 부름마다 `askNameWord`(코드 셈). ② 새로 본 로컬 도우미 `editcmds2-query.ts` `askWordLine`(그룹·UCS 이름 —
+  65·270·335, 코드 안 읽음). ③ 626차 다음 후보 ①(섞인 파일)·④(625차 표 3~7)는 그대로. -LAYERSTATE 옵션 물음(`layerstate-cmd.ts` 키워드 물음 둘)은 이름
+  물음이 아니라 그대로 둠.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
