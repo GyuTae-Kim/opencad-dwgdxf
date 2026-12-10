@@ -42,10 +42,13 @@ const optionWord = (w: string): string => {
   return k ? uiText(`${w}(${k})`).replace(/\s*[(（][A-Za-z0-9]{1,8}[)）]$/, '') : uiText(w);
 };
 
-/** 글 입력(공백은 Enter — 스크립트와 같다). Enter면 null. 점으로 해석된 입력은 `x,y` 글로 돌린다 */
+/**
+ * 글 입력(공백은 Enter — 스크립트와 같다). Enter면 null. 클릭한 점은 `x,y` 글로 돌린다. 친 좌표 꼴 글(「01,02」·「100,200,300」·「10<45」)은
+ * 점으로 읽지 않고 글 그대로(rawText — 627차: 이름 목록이 「1,2」·「100,200」이 되어 다른 도면층을 만들거나 껐다; 626차 askNameWord 꼴)
+ */
 async function askWord(ctx: CommandContext, prompt: string): Promise<string | null> {
   for (;;) {
-    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true });
+    const r = await ctx.getPoint(prompt, { allowText: true, preferNumber: true, rawText: true });
     if ('text' in r) return r.text.trim();
     if ('enter' in r) return null;
     if ('point' in r) return `${+r.point.x.toPrecision(12)},${+r.point.y.toPrecision(12)}`;
