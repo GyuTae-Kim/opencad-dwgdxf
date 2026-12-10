@@ -276,14 +276,15 @@ export function registerEditCommands(app: App): void {
   app.register({ name: 'TEXTTOFRONT', title: '문자·치수 맨 앞으로', run: (ctx) => {
     const st = app.active!;
     const space = st.doc.blocks.get(st.space)!;
-    const hs = space.entities.filter((e) => e.type === 'TEXT' || e.type === 'MTEXT' || e.type === 'DIMENSION' || e.type === 'MULTILEADER' || e.type === 'LEADER').map((e) => e.handle);
+    // 659차: 그리기 순서도 객체를 바꾸는 것 — 잠긴 도면층의 객체는 빼고 알린다(DRAWORDER와 같은 `unlockedOnly` — AutoCAD 도면층 잠금)
+    const hs = unlockedOnly(app, space.entities.filter((e) => e.type === 'TEXT' || e.type === 'MTEXT' || e.type === 'DIMENSION' || e.type === 'MULTILEADER' || e.type === 'LEADER').map((e) => e.handle));
     const n = reorder(app, hs, 'F', []);
     ctx.print(`문자·치수 ${n}개를 맨 앞으로 옮겼습니다.`);
   } });
   app.register({ name: 'HATCHTOBACK', title: '해치 맨 뒤로', run: (ctx) => {
     const st = app.active!;
     const space = st.doc.blocks.get(st.space)!;
-    const n = reorder(app, space.entities.filter((e) => e.type === 'HATCH').map((e) => e.handle), 'B', []);
+    const n = reorder(app, unlockedOnly(app, space.entities.filter((e) => e.type === 'HATCH').map((e) => e.handle)), 'B', []);
     ctx.print(`해치 ${n}개를 맨 뒤로 옮겼습니다.`);
   } });
 
