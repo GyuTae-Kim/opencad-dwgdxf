@@ -3,6 +3,56 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(665차): 변환 쪽 「목록 비우기」 뒤 넣은 파일의 알림 글·써 보기 주소로 연 예제의 보기 링크에 남던 `cmd`
+
+리드가 정한 거리 둘(① 다른 앱에서 온 실제 결함 꼴 — STEP 487차, ② 663차 다음 후보 ⓐ). 거리마다 커밋 하나.
+
+### ① 변환 쪽 「목록 비우기」 바로 뒤 넣은 파일을 「더 넣었습니다」로 알리던 것
+DWG 버전 변환·DWG PDF 변환 쪽(공통 몸 `convert/tool.ts`)의 「목록 비우기」는 돌던 엔진·PDF 만들기를 멈추지 않고 차례 번호만 올려 늦은 결과를
+버린다(`convert/queue.ts` `clear`). 그래서 비울 때 돌던 앞 파일이 바이트 읽기·변환을 마칠 때까지 차례(`FileQueue.busy`)가 참으로 남아, 빈 목록에
+넣은 파일을 「파일 N개를 더 넣었습니다.」로 알렸다(상태 칸 role=status — 화면 낭독기도 그 글). STEP 487차는 취소가 닿지 않는 몇 단계에서만이었지만
+DWG 변환 쪽은 취소 길이 없어 비울 때 일이 돌기만 하면 늘 그랬다.
+
+진짜 쪽 HTML·쪽 모듈과 가짜 엔진으로 셌다(`tests/convert/clearadd665.test.ts` — STEP `clearadd487` 꼴, 고치기 전 12 가운데 4 틀림):
+
+| 꼴(버전 변환·PDF 변환 쪽마다) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| 앞 파일을 엔진이 변환하는 중에 비우고 다음 동작으로 넣기 | 「파일 1개를 더 넣었습니다.」 | 「파일 1개를 변환합니다.」 |
+| 앞 파일 바이트를 읽는 중에 비우고 넣기 | 「파일 1개를 더 넣었습니다.」 | 「파일 1개를 변환합니다.」 |
+| 비우지 않고 도는 동안 더 넣기(대조) | 「더 넣었습니다」 | 같음 |
+| 앞 파일이 다 끝난 뒤 비우고 넣기(대조) | 「변환합니다」 | 같음 |
+| 비운 뒤 늦게 온 앞 파일 결과·실패(가드) | 새 목록 줄·끝 알림·경고 칸에 섞이지 않음 | 같음 |
+
+- 고친 것: `convert/tool.ts` `addFiles`의 「더 넣었습니다」 판단을 돌고 있는 목록에 더할 때만으로(`!first && queue.busy` — 빈 목록 셈 `first`를 그대로 씀).
+  차례·늦은 결과 버리기·ZIP 단추(`busy`)는 그대로.
+- 옛 기대 시험(convert page·queue·pdf-page, ui latecallbacks365·timing355·listeners364, i18n-relang349, app linkpurpose435·cancel457)은 고치기 전·뒤 통과(바꾼 기대 0).
+
+### ② 써 보기 주소(`?sample&cmd=`)로 연 예제의 보기 링크가 `cmd`를 담던 것
+AutoCAD 명령어 사전 쪽의 「써 보기」 주소(`?sample&cmd=LINE` — 예제를 연 뒤 그 명령을 시작)로 예제를 연 채 「보기 링크 복사」(VIEWLINK)를 누르면
+663차 `viewBase`가 `?sample`과 `cmd`를 함께 남겨, 받는 사람의 앱이 보기와 함께 그 써 보기 명령을 시작했다(받는 사람이 바란 것은 보기).
+
+진짜 App으로 셌다(`tests/app/viewcmd665.test.ts` — 663차 `viewlinkbase663` 틀, 진짜 VIEWLINK, 고치기 전 7 가운데 4 틀림):
+
+| 꼴 | 고치기 전 링크 물음 | 고친 뒤 |
+|---|---|---|
+| `?sample&cmd=LINE`로 예제를 연 채 복사 | `?sample&cmd=LINE` | `?sample` |
+| `?cmd=CIRCLE&sample`(인자 차례 바뀜) | `?cmd=CIRCLE&sample` | `?sample` |
+| `?open=A&cmd=LINE`로 받은 A 그대로 | `?open=A&cmd=LINE` | `?open=A` |
+| 클립보드를 못 써 주소 막대에 넣는 링크 | `?sample&cmd=LINE` | `?sample` |
+| `?sample`만·예제 뒤 다른 도면·알림 글(대조) | `?sample`·물음 없음·「받는 사람이 누르면…」 | 같음 |
+| 복사 전후 주소 줄(가드) | 그대로 | 그대로 |
+
+- 고친 것: `app/viewlink-app.ts` `viewBase` — 한 번 쓰는 시작 인자 `cmd`는 늘 뺀다(거르기는 그대로 `app/openurl.ts` `withoutQuery` 한 곳).
+  `?sample`은 지금 도면이 예제일 때만·`?open`은 지금 도면을 받은 주소일 때만 — 663차 그대로. 받기 규칙(`openurl.ts`)·주소 줄은 그대로.
+- **바뀐 동작**: 예제·받은 도면 그대로 복사한 보기 링크는 이제 `cmd`를 담지 않아 받는 사람의 앱은 보기만 맞춘다. 클립보드를 못 써 주소 막대에
+  보기 링크를 넣는 길(옛 길 그대로)도 같은 링크라, 그 뒤 새로 고침은 써 보기 명령을 다시 시작하지 않는다.
+- 옛 기대 시험(viewlinkbase663·openurl·commands trycmd·page·data·race449·ui doubletap405·direct ribbontab283·ribbonpop282·consistent432·motion418·
+  idle422·urlinput371·viewlink·reentry372·standalone421·direct viewlink242)은 고치기 전 통과(17파일 174·건너뜀 2).
+
+### 확인
+- 새 시험 둘(clearadd665 12 — 1.07초, viewcmd665 7 — 시험 0.25초; 2초 밑이라 무게표에 넣지 않음 — 무게 없는 파일 0 → 2).
+- typecheck 오류 0. 수정일 2026-12-10T15:30:20Z(앱·두 변환 쪽) — 다시 빌드한 뒤 SEO·i18n 검사 통과. 첫 화면 조각 gzip 1.31 kB(663차와 같음 — 바꾼 코드는 편집기·변환 쪽 조각).
+
 ## 2026-12-11(664차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 9 — 한도 12 막힘 풀기, 654차 꼴)
 
 ### 무게표 다시 맞춤
