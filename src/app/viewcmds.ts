@@ -55,12 +55,16 @@ export async function restore(app: App, v: ViewRecord): Promise<void> {
   app.view.zoomRect(cx - v.width / 2, cy - v.height / 2, cx + v.width / 2, cy + v.height / 2, true, 0);
 }
 
-function remove(app: App, name: string): boolean {
+/**
+ * 뷰 하나 지우기. 634차: 명령의 묶음 번호(`ctx.group`)로 확정한다 — 「V1,V2」처럼 이름 여럿을 지운 삭제(D) 한 번이
+ * 명령 취소 한 단계가 되게(전에는 이름마다 따로 쌓여 U가 마지막 뷰만 되돌리고 앞 뷰는 지운 채였다)
+ */
+function remove(app: App, name: string, group: number): boolean {
   const st = app.active!;
   const key = tableKey(name);
   const before = st.doc.views.get(key);
   if (!before) return false;
-  st.session.commit({ label: 'VIEW', ops: [{ kind: 'view', key, before, after: null }] });
+  st.session.commit({ label: 'VIEW', ops: [{ kind: 'view', key, before, after: null }], group });
   return true;
 }
 
@@ -102,7 +106,7 @@ export function registerViewCommands(app: App): void {
       if (!name) return;
       if (r.keyword === 'D') {
         let n = 0;
-        for (const one of name.split(',')) if (remove(app, one.trim())) n++;
+        for (const one of name.split(',')) if (remove(app, one.trim(), ctx.group)) n++;
         if (!n) ctx.print(`뷰 "${ft(name)}"을(를) 찾을 수 없습니다.`, 'err');
         return;
       }
