@@ -101,10 +101,11 @@ export function registerDimInspectCommands(app: App): void {
         ],
       });
       const shape: InspectShape = 'keyword' in sh ? (sh.keyword === 'A' ? 'angular' : sh.keyword === 'N' ? 'none' : 'round') : 'round';
-      const lab = await ctx.getPoint('레이블 데이터 입력 <없음>:', { allowText: true });
+      // 레이블·검사율은 글 값 — 친 좌표 꼴 글(「1,2」·「10<45」)도 글 그대로(rawText — 633차: 점으로 읽혀 레이블 없음·검사율 100%가 됐다)
+      const lab = await ctx.getPoint('레이블 데이터 입력 <없음>:', { allowText: true, rawText: true });
       if ('keyword' in lab) return;
       const label = 'text' in lab && lab.text.trim() ? lab.text.trim() : null;
-      const rt = await ctx.getPoint('검사율 입력 <100%>:', { allowText: true });
+      const rt = await ctx.getPoint('검사율 입력 <100%>:', { allowText: true, rawText: true });
       if ('keyword' in rt) return;
       const rate = 'text' in rt && rt.text.trim() ? rt.text.trim() : '100%';
       apply(app, ctx, list, { on: true, shape, label, rate });
