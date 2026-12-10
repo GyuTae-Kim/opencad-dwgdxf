@@ -12,7 +12,7 @@ import { makeAttribs } from './blocks';
 import { currentProps } from './draw';
 import type { DocState } from './docstate';
 import { baseName } from './export';
-import { createLayer } from './layers';
+import { createLayer, unlockedOnly } from './layers';
 import { createLayoutOps, defaultPlot, mediaName, nextLayoutName } from './layoutcmds';
 import { memOf } from './modify2-util';
 import { PAPERS, unitMm } from './plot';
@@ -301,7 +301,8 @@ async function mvsetup(app: App, ctx: CommandContext): Promise<void> {
     else st.session.undoLastStep(ctx.group, n);
   };
   const delObjects = async () => {
-    const hs = await ctx.getSelection('객체 선택:', { noPickfirst: true });
+    // 646차: MVSETUP은 ERASE로 지우므로 잠긴 도면층의 객체는 빼고 알린다(다른 편집 명령과 같은 `unlockedOnly`)
+    const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:', { noPickfirst: true }));
     const ops: EditOp[] = [];
     for (const hnd of hs) {
       const e = st.doc.entityIndex.get(hnd);
