@@ -62,7 +62,7 @@ function applyGeo(app: App, ctx: CommandContext, label: string, c: GeoConstraint
     ctx.print(e instanceof MakeError ? e.message : errLine(String(e)), 'err');
     return false;
   }
-  const out = addConstraints(st.doc, readStore(st.doc), [prepared], { order, locked: lockedInStore(app) });
+  const out = addConstraints(st.doc, readStore(st.doc), [prepared], { order, locked: lockedInStore(app, [prepared]) });
   if (!out.ok) {
     ctx.print(out.message ?? '구속조건을 적용할 수 없습니다.', 'err');
     return false;
@@ -328,7 +328,7 @@ function runAuto(app: App, ctx: CommandContext, label: string, handles: string[]
   const store = readStore(st.doc);
   const cands = autoConstrain(st.doc, store, handles, settings, currentUcs(st).angle);
   if (!cands.length) return { n: 0, objects: 0 };
-  const out = addConstraints(st.doc, store, cands, { noCheck: true, locked: lockedInStore(app) });
+  const out = addConstraints(st.doc, store, cands, { noCheck: true, locked: lockedInStore(app, cands) });
   if (!out.ok) {
     ctx.print(out.message ?? '구속조건을 적용할 수 없습니다.', 'err');
     return { n: -1, objects: 0 };
@@ -483,7 +483,7 @@ async function finishDim(app: App, ctx: CommandContext, label: string, base: Dim
   if (!v) return;
   c = { ...c, name: v.name, expr: v.expr, value: v.value };
   const order = opt.order ?? constraintHandles(c);
-  let out = addConstraints(st.doc, readStore(st.doc), [c], { order, locked: lockedInStore(app) });
+  let out = addConstraints(st.doc, readStore(st.doc), [c], { order, locked: lockedInStore(app, [c]) });
   if (!out.ok && out.reason === 'overconstrained') {
     const ans = await ask(label, '치수 구속조건을 추가하면 형상이 과도하게 구속됩니다.', [
       { label: '참조 구속조건 만들기', value: 'ref', primary: true },
@@ -491,7 +491,7 @@ async function finishDim(app: App, ctx: CommandContext, label: string, base: Dim
     ]);
     if (ans !== 'ref') return;
     c = { ...c, reference: true, value: measured, expr: numberText(measured) };
-    out = addConstraints(st.doc, readStore(st.doc), [c], { order, noCheck: true, locked: lockedInStore(app) });
+    out = addConstraints(st.doc, readStore(st.doc), [c], { order, noCheck: true, locked: lockedInStore(app, [c]) });
   }
   if (!out.ok) {
     ctx.print(out.message ?? '구속조건을 적용할 수 없습니다.', 'err');

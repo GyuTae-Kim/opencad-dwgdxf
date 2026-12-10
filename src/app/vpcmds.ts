@@ -152,7 +152,10 @@ function setFlags(ctx: CommandContext, st: DocState, vps: ViewportEntity[], f: (
   if (ops.length) st.session.commit({ label, ops, group: ctx.group });
 }
 
-/** 뷰포트 지정 [전체(A)/선택(S)/현재(C)/현재 제외(X)] — `inquiry`(조회)면 선택(S)이 잠긴 도면층 뷰포트도 받는다(`pickViewports`) */
+/**
+ * 뷰포트 지정 [전체(A)/선택(S)/현재(C)/현재 제외(X)] — 바꾸는 길이면 어느 옵션이든 잠긴 도면층 뷰포트를 뺀다(660차 — 전에는 선택(S)만),
+ * `inquiry`(조회)면 잠긴 도면층 뷰포트도 받는다(`pickViewports`·`changeableVps`)
+ */
 async function pickVps(ctx: CommandContext, st: DocState, vps: ViewportEntity[], withExcept: boolean, inquiry = false): Promise<ViewportEntity[]> {
   const cur = st.msVp?.handle;
   const r = await ctx.getPoint(`뷰포트 지정 [전체(A)/선택(S)/현재(C)${withExcept ? '/현재 제외(X)' : ''}] <현재>:`, {
@@ -164,28 +167,34 @@ async function pickVps(ctx: CommandContext, st: DocState, vps: ViewportEntity[],
     ],
   });
   const k = 'keyword' in r ? r.keyword : 'C';
-  if (k === 'A') return vps;
-  if (k === 'X') return vps.filter((v) => v.handle !== cur);
   if (k === 'S') {
     if (st.msVp) app0(ctx).exitViewport(st);
     return pickViewports(ctx, st, inquiry);
   }
-  return vps.filter((v) => v.handle === cur);
+  const vs = k === 'A' ? vps : k === 'X' ? vps.filter((v) => v.handle !== cur) : vps.filter((v) => v.handle === cur);
+  return inquiry ? vs : changeableVps(ctx.app, vs);
 }
 
 const app0 = (ctx: CommandContext) => ctx.app;
 
 /**
- * 객체를 골라 뷰포트를 고른다. 뷰포트를 바꾸는 길(MVIEW 켜기·끄기·뷰 잠금, VPLAYER 동결 등의 선택(S))이면 잠긴 도면층의
- * 뷰포트는 빼고 알린다(659차 — AutoCAD 도면층 잠금: 잠긴 도면층 객체는 바꾸지 않음, 다른 편집 명령과 같은 `unlockedOnly`).
- * 조회(`inquiry` — VPLAYER ?)는 바꾸지 않으므로 그대로 받는다. 자르기 경계로 고른 뷰포트도 뷰포트 자신의 도면층으로 센다.
+ * 객체를 골라 뷰포트를 고른다. 뷰포트를 바꾸는 길(MVIEW 켜기·끄기·뷰 잠금, VPLAYER 동결 등의 선택(S), MVSETUP 뷰포트 축척(S))이면
+ * 잠긴 도면층의 뷰포트는 빼고 알린다(`changeableVps`). 조회(`inquiry` — VPLAYER ?)는 바꾸지 않으므로 그대로 받는다.
+ * 자르기 경계로 고른 뷰포트도 뷰포트 자신의 도면층으로 센다.
  */
-async function pickViewports(ctx: CommandContext, st: DocState, inquiry = false): Promise<ViewportEntity[]> {
+export async function pickViewports(ctx: CommandContext, st: DocState, inquiry = false): Promise<ViewportEntity[]> {
   const hs = new Set(await ctx.getSelection('객체 선택:', { noPickfirst: true }));
   // 자르기 경계 객체를 고르면 그 뷰포트
   const vs = viewportsOf(st).filter((v) => v.id !== 1 && (hs.has(v.handle) || (v.clipBoundary && hs.has(v.clipBoundary))));
-  if (inquiry) return vs;
-  const keep = new Set(unlockedOnly(ctx.app, vs.map((v) => v.handle)));
+  return inquiry ? vs : changeableVps(ctx.app, vs);
+}
+
+/**
+ * 뷰포트 객체(켜기·잠금·동결 목록·축척)를 바꾸는 길의 대상에서 잠긴 도면층의 뷰포트를 빼고 알린다(659·660차 — AutoCAD 도면층 잠금:
+ * 잠긴 도면층 객체는 바꾸지 않음, 다른 편집 명령과 같은 `unlockedOnly`; MVIEW·VPLAYER 도움말은 잠금을 말하지 않음 — 원칙대로).
+ */
+function changeableVps(app: App, vs: ViewportEntity[]): ViewportEntity[] {
+  const keep = new Set(unlockedOnly(app, vs.map((v) => v.handle)));
   return vs.filter((v) => keep.has(v.handle));
 }
 
@@ -269,7 +278,8 @@ export function registerViewportCommands(app: App): void {
             ops.push({ kind: 'layer', key: tableKey(n), before: null, after: { ...base, name: n, handle: st.session.newHandle(), off: false, frozen: false, locked: false } });
           }
           if (ops.length) st.session.commit({ label: 'VPLAYER', ops, group: ctx.group });
-          const fo = freezeOps(st, vps, names, true);
+          // 「모든 뷰포트」에서 동결 — 뷰포트 객체를 바꾸므로 잠긴 도면층 뷰포트는 뺀다(660차 — 도면층은 그대로 만든다)
+          const fo = freezeOps(st, changeableVps(app, vps), names, true);
           if (fo.length) st.session.commit({ label: 'VPLAYER', ops: fo, group: ctx.group });
           continue;
         }
