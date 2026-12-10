@@ -1282,8 +1282,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보(640차, 셈 못 함 — 고치지 않음): ① 도면 비교 변수 10(COMPAREHATCH·COMPARETEXT·COMPARETOLERANCE·COMPAREFRONT·COMPARESHOW1·COMPARESHOW2·
   COMPARESHOWCOMMON·COMPARESHOWRC·COMPARERCSHAPE·COMPARERCMARGIN — 도움말 「Saved in: Drawing」)이 `app/compare-vars.ts` 앞 조각 `opencad.compare.` 한 저장소에
   레지스트리 변수 6(COMPARECOLOR1·COMPARECOLOR2·COMPARECOLORCOMMON·COMPAREPROPS·XCOMPAREENABLE·XCOMPARECOLORMODE — 셈 0)과 함께 브라우저 설정 — 도면 A에서 바꾼 값이
-  도면 B의 비교에 쓰이는지 진짜 App 두 문서로 셈(「도면 없어도 되는 투명 명령」 길 — 도면이 없을 때 값을 먼저 정함). ② HIDEXREFSCALES(`app/annoscale-core.ts:56`)는
+  도면 B의 비교에 쓰이는지 진짜 App 두 문서로 셈(「도면 없어도 되는 투명 명령」 길 — 도면이 없을 때 값을 먼저 정함)(641차가 고침). ② HIDEXREFSCALES(`app/annoscale-core.ts:56`)는
   공식 도움말 쪽이 없어 근거 없음(셈 밖 — 근거가 나오면).
+- [x] 도면 비교의 도면 변수 10을 도면마다 — 도면 변수 사전에(641차 — 작업자가 고름, 640차 다음 후보 ①): `app/compare-vars.ts`가 「Saved in: Drawing」 10(COMPAREHATCH·
+  COMPARETEXT·COMPARETOLERANCE·COMPAREFRONT·COMPARESHOW1·COMPARESHOW2·COMPARESHOWCOMMON·COMPARESHOWRC·COMPARERCSHAPE·COMPARERCMARGIN)을 레지스트리 6과 한 브라우저 저장소에
+  두어, 도면 A에서 바꾼 값이 도면 B의 비교·물음 기본값에 쓰이고, A 비교 중 B에서 바꾸면 A 비교 설정이 바뀌고, 파일에 남지 않았다. 도면 변수만 DICTIONARYVAR로(새 도우미
+  `app/docvars.ts` `docVar`·`setDocVar` — 640차 DIMLAYER도 이 도우미로, 사전 없는 도면은 그 도면 기억), 레지스트리 6은 그대로. 변수 명령·-COMPARE 설정은 활성 도면,
+  비교 세션·외부 참조 비교·설정 창은 비교하는 도면, 알림은 그 도면 쪽에만. 도면 변수 명령은 도면이 있어야 함(639차 FIELDEVAL 꼴). 시험 `tests/app/comparevars641.test.ts`
+  (진짜 App, 문서 셋 + DXF·DWG 다시 읽기, 진짜 비교 셈): 고치기 전 8/10 실패, 가드 2(같은 도면 안 값·레지스트리 COMPARECOLOR1). 옛 기대 둘(storage369·numfield489) 고침.
+- [ ] 다음 후보(641차, 코드 셈 — 고치지 않음): 639차 FIELDEVAL(`app/fieldcmds.ts` `setFieldEval`)은 이름 있는 객체 사전이 없는 도면(R12 DXF)에서 `dictVarOps`가 빈 배열이라
+  바꿔도 먹지 않을 수 있음 — 641차 도우미 `setDocVar`로 맞추면 작음(진짜 App으로 먼저 셈). 도면 변수를 바꾸면 비교 중 편집 따라가기가 한 번 더 비교할 수 있음(코드 셈 — 알림 글
+  「다시 비교했습니다」가 한 줄 더 나오는지 진짜 App으로 셈).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
