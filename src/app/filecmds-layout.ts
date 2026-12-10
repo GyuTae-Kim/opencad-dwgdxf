@@ -499,7 +499,7 @@ async function optionsStep(app: App, ctx: CommandContext, st: DocState): Promise
       const n = t.text.trim();
       if (n === '.' || !n) mv.layer = '';
       else {
-        if (!st.doc.layers.has(tableKey(n)) && !createLayer(app, n)) continue;
+        if (!st.doc.layers.has(tableKey(n)) && !createLayer(app, n, {}, ctx.group)) continue;
         mv.layer = st.doc.layers.get(tableKey(n))?.name ?? n;
       }
     } else if (r.keyword === 'LI') {

@@ -74,7 +74,11 @@ export function newLayerName(app: App, base = '도면층'): string {
   }
 }
 
-export function createLayer(app: App, name: string, props: LayerPatch = {}): Layer | null {
+/**
+ * 새 도면층을 만든다(이름이 틀리거나 이미 있으면 알리고 null).
+ * group: 명령 묶음 번호 — 다른 단계도 확정하는 명령 안에서 부르면(MVSETUP 옵션 도면층(L)) U 한 번이 명령 전체를 되돌린다(637차)
+ */
+export function createLayer(app: App, name: string, props: LayerPatch = {}, group?: number): Layer | null {
   const st = app.active;
   if (!st) return null;
   const err = validLayerName(name);
@@ -101,7 +105,7 @@ export function createLayer(app: App, name: string, props: LayerPatch = {}): Lay
     transparency: 255,
     ...props,
   } as Layer;
-  st.session.commit({ label: 'LAYER', ops: [{ kind: 'layer', key, before: null, after: layer }] });
+  st.session.commit({ label: 'LAYER', ops: [{ kind: 'layer', key, before: null, after: layer }], group });
   return layer;
 }
 
