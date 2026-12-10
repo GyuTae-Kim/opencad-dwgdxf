@@ -1409,6 +1409,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
+  복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
+  같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
+  인자를 담으면 「받는 사람이 누르면 이 앱에서 같은 파일을 열고 이 보기로 맞춥니다」로 고침. 주소 줄은 그대로(리드 결정 12-10). 고치기 전 진짜 App 6 가운데
+  3 틀림(`tests/app/viewlinkbase663.test.ts`). 바뀐 동작은 CHANGELOG 663차 절.
+  다음 후보(663차 셈 — 코드만): ⓐ 예제 그대로 복사한 보기 링크는 써 보기 `cmd`도 담아 받는 사람의 앱이 그 명령을 시작함(`editor.ts` `?sample&cmd=` —
+  보기 링크에 한 번 쓰는 인자를 둘지는 근거 먼저) ⓑ 「링크 복사」(`app/openurl.ts` `copyOpenLink` — `openUrlLink(location.href, …)`, site-kit 규칙)가 주소 줄의
+  다른 `?sample`·`cmd`를 함께 담는지 진짜 App으로 셈(담으면 site-kit 후보 — openurl.ts 받기 규칙은 바꾸지 않음).
 - [x] 뷰포트 동결 도면층의 마지막(L)·리스프 객체 하나 물음의 다른 공간 객체(662차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정
   거리 ⑦·⑨): 배치 뷰포트 안(MSPACE)에서 그 뷰포트에 VP 동결한 도면층 객체를 객체 선택 「L」·`(ssget "L")`이 고르던 것을 「보이는 객체」 셈 한 곳
   (`app/docstate.ts` `shown` — MSPACE 뷰포트 동결 목록도 봄; 뷰포트 객체 찾기는 `msViewportEntity` 한 곳, `currentViewport`도 씀)으로, 리스프 `command`가
