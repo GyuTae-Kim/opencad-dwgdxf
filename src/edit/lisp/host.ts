@@ -74,9 +74,11 @@ export interface LispHost {
   implied(): string[];
   /** 고른 객체를 바꾼다(sssetfirst) */
   setImplied(handles: string[]): void;
-  /** 직전 선택(P) */
+  /** 직전 선택(P) — 지금 공간의 객체만(651차) */
   previous(): string[];
   setPrevious(handles: string[]): void;
+  /** 지금 공간의 보이는 객체인가(ssget 「L」 — AutoLISP 「Last visible object added to the database.」; 없으면 거르지 않음 — 651차) */
+  visible?: (handle: string) => boolean;
   /** 마지막으로 만든 객체 */
   lastCreated(): string | null;
   /** 현재 UCS(2D: 원점과 X축 각도) */

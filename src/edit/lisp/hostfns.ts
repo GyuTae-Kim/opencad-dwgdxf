@@ -568,7 +568,8 @@ export function installHost(it: Interp, host: LispHost): void {
       case 'A':
         return done(allMain(d), rest[0]);
       case 'L': {
-        const h = entlast(d);
+        // 「Last visible object added to the database.」 — 지금 공간의 보이는 객체 가운데 마지막(651차: 전에는 entlast 그대로라 끈·동결 도면층·다른 공간 객체)
+        const h = entlast(d, host.visible);
         return done(h ? [h] : [], rest[0]);
       }
       case 'P':
