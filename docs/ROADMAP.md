@@ -1107,6 +1107,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 다음 후보(621차, 셈 못 함 — 고치지 않음): ① 필드(FIELD — 대화 상자 길, 확장 사전 ACAD_FIELD)의 DXF·DWG 왕복. ② 명령행 트루 컬러 — 명령 흐름 틀
   (`tests/cmds2/harness.ts`)에서 -HATCH 그라데이션 「빨강, 초록, 파랑:」에 친 `255,0,0`이 점으로 읽혀 `askWord`(`app/dashcmds-ask.ts`)가 `255,0`으로 돌려 다시 묻는다 —
   진짜 앱 명령행(COLOR는 `tests/app/truecolor542.test.ts`가 통과)에서도 같은지 먼저 셈. ③ 동적 블록 참조 — 이 앱에 만드는 명령이 없어 셈 밖(파일에서 읽은 것만).
+  (②는 622차가 셈 — 진짜 앱에서도 같아 고침)
+- [x] 명령행 색 물음의 트루컬러 「255,0,0」(622차 — 작업자가 고름, 621차 다음 후보 ②·542차 CHPROP 줄): 541차는 COLOR 트루컬러(T) 뒤 물음만 글 입력(rawText)으로
+  고쳤다. 진짜 App 입력 길로 세니 CHPROP·CHANGE 특성(P) 색(키워드 T·CO 없음 — 「T」 오류 글, 바로 친 R,G,B는 점 → 기본값 BYLAYER로 덮음)·-LAYER 색 T·-HATCH
+  색상(CO) T(`askColor` — 점 → 「255,0」 오류 글)·-LAYERSTATE 편집 색 T(점이면 말없이 같은 물음)가 틀렸다. 이제 빨강,초록,파랑 물음은 `app/dashcmds-ask.ts` `askRgb`
+  한 곳(COLOR·-LAYER·-LAYERSTATE·색 묻기가 함께 씀), CHPROP 색은 T → 빨강,초록,파랑(Autodesk CHPROP 도움말 색상 「Truecolor」)·CO → 색 묻기 안내·바로 친 R,G,B는
+  글 그대로. 고치기 전 6/11 실패, 시험 `tests/app/colorinput622.test.ts`(가드 — 번호·Enter·COLOR T, 도면층 상태 `rgb ?? 0` 두 자리(`render/styles.ts`·`app/edits.ts`)는
+  그리기가 `hasRgb`를 먼저 봐 ACI 색 — 셈 0).
+- [ ] 다음 후보(622차, 셈 못 함 — 고치지 않음): ① 색 묻기(`askColor` 첫 물음 — `askWord`가 점을 「x,y」로)·COLOR 첫 물음에 바로 친 R,G,B — 코드 셈으로 오류 글·
+  말없이 끝(541차가 COLOR에서 뺀 꼴과 같음 — 받을지는 AutoCAD 근거 먼저). ② CHPROP·CHANGE 특성(P)의 다른 물음(도면층·선종류 이름·축척 등)에 친 좌표 꼴 글은
+  여전히 점으로 읽힘(코드 셈 — 선종류는 점이면 기본값 ByLayer). ③ 필드(FIELD) 왕복 — 대화 상자 말고 만드는 명령 길을 아직 찾지 않음.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
@@ -1797,9 +1807,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   뺀 것: TEXT 줄 입력(클릭으로 새 자리 — 점도 받는 물음), 표현식·수 값 물음(점·수를 받음), COLOR 첫 물음에 R,G,B 바로 치기(도움말 근거 없음)
 - [x] 541차가 새로 본 것 — COLOR 트루컬러가 「가장 가까운 색상표 색으로 저장됩니다」라 알리고 색 번호 7을 저장(`propcmds.ts` `parseColorInput` — `255,0,0` → 7) — **542차가 고침**:
   시험으로 `255,0,0`·`0,0,255`·`255,255,0`·`128,128,128`이 모두 7임을 보고, R,G,B의 색 번호 칸을 `nearestAci`로(1·5·2·8 — 알림과 저장소 관례대로). 표는 CHANGELOG 542차 절
-- [ ] 542차가 새로 본 것 — CHPROP·CHANGE 특성(P)의 「새 색상 [트루컬러(T)/색상표(CO)]」 물음(`propcmds.ts` changeProps `ask` — `rawText` 없음)이 친 `255,0,0`을 점으로 읽어
+- [x] 542차가 새로 본 것 — CHPROP·CHANGE 특성(P)의 「새 색상 [트루컬러(T)/색상표(CO)]」 물음(`propcmds.ts` changeProps `ask` — `rawText` 없음)이 친 `255,0,0`을 점으로 읽어
   객체 색을 기본값 BYLAYER로 바꿈(시험으로 봄). 그 물음은 트루컬러(T)·색상표(CO) 키워드도 받지 않음(코드 읽기 — 「T」는 오류 글). 541차가 뺀 COLOR 첫 물음 R,G,B 바로 치기와
   같은 꼴이지만 여기는 객체 색을 덮음 — 고르려면 T 키워드와 「빨강,초록,파랑 값 입력」 물음을 COLOR처럼 둘지·친 R,G,B를 글로 받을지 먼저
+  — **622차가 고침**(둘 다 — T는 Autodesk CHPROP 도움말 색상 「Truecolor」대로 빨강,초록,파랑을 더 묻고, 친 R,G,B는 그 물음의 오류 글이 적은 대로 글 그대로). 표는 CHANGELOG 622차 절
 - [x] 542차 꼴(R,G,B의 색 번호 칸이 늘 7)의 남은 자리 — GRADIENT 설정 색 1·2(`hatchcmd.ts`)·EATTEDIT 특성 탭 색상(`blockinsert.ts`)·특성 고르기 색 값
   (`edit/util/select.ts` — 크고 작음 비교·배경 가리기 색·SSX가 함께 씀)·프록시 그림 트루컬러 조각(`proxygeom.ts` — DWG·DXF로 쓸 때 객체로) — **543차가 고침**: 시험으로
   넷이 모두 7을 넣고 EATTEDIT는 바꾸지 않고 확인한 트루컬러 속성도 7로 바꿈을 보고, 색 번호 칸을 `nearestAci`로. 표는 CHANGELOG 543차 절
