@@ -10,6 +10,7 @@ import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { layoutViewports, outlineOf, paperInfo, viewportXf } from './scene';
+import { unlockedOnly } from './layers';
 import { packLw, packLwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
 
@@ -414,7 +415,8 @@ export function registerViewportCommands(app: App): void {
         ctx.print('** 명령은 배치에서만 쓸 수 있습니다 **', 'err');
         return;
       }
-      const hs = await ctx.getSelection('객체 선택:');
+      // 646차: 잠긴 도면층의 객체는 빼고 알린다(AutoCAD 도면층 잠금 — 다른 편집 명령과 같은 `unlockedOnly`)
+      const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:'));
       if (!hs.length) return;
       const fromModel = !!st.msVp;
       let vp: ViewportEntity | null = st.msVp ? (st.doc.entityIndex.get(st.msVp.handle) as ViewportEntity) : null;

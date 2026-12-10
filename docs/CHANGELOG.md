@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(646차): 잠긴 도면층의 객체를 CHSPACE·MVSETUP 객체 삭제가 옮기거나 지우던 것 고침
+
+작업자가 고른 거리(644차 다음 후보 — 잠긴 도면층 객체를 바꾸는 남은 편집 길). AutoCAD는 잠긴 도면층의 객체를 수정·지우기 명령에서 뺀다
+(도면층 잠금 도움말 — 643·644차 근거 그대로; MVSETUP은 AutoLISP 루틴이 ERASE로 지우므로 ERASE처럼 빠진다). 글 편집부터 셌다: TEXTEDIT(ED·DDEDIT —
+두 번 누르기·특성 팔레트가 지나는 인자 핸들 길과 고르기 길)은 `editText` → `textedit/entity.ts` `editEntityText`가, 블록 속성은 `enhancedAttributeEditor`가,
+SCALETEXT·JUSTIFYTEXT는 `selectEditable`이, TXT2MTXT·ATTIPEDIT는 제 자리에서 이미 `unlockedOnly`로 거른다(코드·진짜 App 셈 — 셈 0).
+`filecmds-layout.ts`·공간 쪽에서는 CHSPACE(`app/vpcmds.ts`)와 MVSETUP 객체 삭제(D — 작성(C)·제목 블록(T) 옵션, `app/filecmds-layout.ts` `delObjects`)가
+고르기를 거르지 않아 잠긴 도면층의 객체를 다른 공간으로 옮기거나(지우고 새 핸들로 더함) 말없이 지웠다. 이제 두 고르기 뒤에 643차와 같은 `unlockedOnly`
+(공용 도우미 — 새 도우미 0, 같은 셈 두 곳 0).
+
+| 셈(`tests/app/lockedit646.test.ts` — 진짜 App, 잠긴 도면층 L, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| CHSPACE(배치의 선 → 모형, 배치 뷰포트 하나) | 「1개 객체를 모형 공간으로 옮겼습니다.」 — 선이 배치에서 빠지고 모형에 새 핸들 | 그대로 · 「잠긴 도면층의 객체 1개는 뺐습니다.」 |
+| MVSETUP 작성(C) → 객체 삭제(D)(배치의 선) | 「객체 1개를 지웠습니다.」 | 그대로 · 알림 |
+| MVSETUP 제목 블록(T) → 객체 삭제(D)(배치의 선) | 「객체 1개를 지웠습니다.」 | 그대로 · 알림 |
+| 대조 TEXTEDIT 인자 핸들·TEXTEDIT 고르기·SCALETEXT·JUSTIFYTEXT(모형의 문자) | 그대로 · 알림(이미 거름) | 같음 |
+| 가드 — 잠기지 않은 도면층, 셋 + 대조 넷 | 일곱 모두 바뀜 | 같음 |
+
+- 고치기 전 3/14 실패 → 고친 뒤 14 통과(시험 파일 0.32초 — 무게표에 넣지 않음, 무게 없는 파일 0 → 1). 시험 준비: 새 도면의 배치에는 뷰포트가 없어 MVIEW로 하나 만들고,
+  가짜 엔진이 짓지 않는 모형·배치 장면은 범위만 가진 자리로 채운다(askvalue480·undoredo637 꼴 — 셈 밖).
+- 옛 기대 시험(CHSPACE·MVSETUP을 부르는 mvsetupdocs638·undoredo637·layoutwizard487·vplayername632·structure428·idref448·inputs445·filecmds/layoutgeom 8파일 —
+  잠기지 않은 도면층)은 고치기 전 44 통과, 끝 묶음(127파일 — 첫 번에 통과, 시험 817·건너뜀 34)에서도 통과. typecheck 오류 0. 첫 화면 조각 +0 B(편집기 조각 +12 B).
+- 셈 밖·결정 거리: MVSETUP 뷰포트 축척(S)(뷰포트 보기 축척 — 잠긴 도면층 뷰포트를 AutoCAD가 빼는지 근거 없음)·SELECT·FILTER(`util2-select.ts` — 고르기만)·
+  해치 경계 고르기(`hatchcmd.ts`·`dashcmds-hatch.ts` — 새 해치를 만들 뿐 경계 객체를 바꾸지 않음)·참조 편집 작업 세트 REFSET·그룹 구성원(객체를 바꾸지 않을 수 있음 — 근거 먼저).
+- 다음 후보: ROADMAP 646차 줄.
+
 ## 2026-12-10(645차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 9 — 한도 12 막힘 풀기, 635차 꼴)
 
 ### 무게표 다시 맞춤

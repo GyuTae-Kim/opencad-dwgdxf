@@ -1313,8 +1313,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이미 거름)·잠기지 않은 도면층 가드 여덟. 그립 끌기는 보통 그립(`modify.ts` 핫 그립·고른 객체)·배열(`assocarray-grips.ts`)·동적 블록(`dynblock.ts`)·표 셀(`tablecell.ts`)·
   여러 단 문자(`mtextcols-grips.ts`)·다기능 그립 메뉴(`gripmenu.ts`) 모두 이미 거르고(코드 셈 — 보통 그립은 진짜 App 셈), 문맥 메뉴(`ctxmenu.ts`)는 명령을 부를 뿐이다.
 - [ ] 다음 후보(644차, 코드 셈 — 진짜 명령 셈 전): 643차 줄의 남은 파일 — 해치 편집(`hatchcmd.ts:304`·`dashcmds-hatch.ts` 242·263·303·576 — 경계 고르기면
-  객체를 바꾸지 않아 셈 밖일 수 있음)·글 편집(`textedit/`)·그룹(`editcmds2-query.ts` 122·150 — 그룹 구성원은 객체를 안 바꿀 수 있어 근거 먼저)·참조 편집 작업 세트
-  (`refedit.ts` 545·774·793)·`util2-select.ts`(288·465)·`filecmds-layout.ts`(304·469 — CHSPACE 꼴이면 객체를 옮김).
+  객체를 바꾸지 않아 셈 밖일 수 있음)·글 편집(`textedit/`)(646차 셈 — 이미 거름)·그룹(`editcmds2-query.ts` 122·150 — 그룹 구성원은 객체를 안 바꿀 수 있어 근거 먼저)·참조 편집 작업 세트
+  (`refedit.ts` 545·774·793)·`util2-select.ts`(288·465)(646차 셈 — SELECT·FILTER 고르기만, 셈 밖)·`filecmds-layout.ts`(304·469 — CHSPACE 꼴이면 객체를 옮김)(304는 646차가 고침 — MVSETUP 객체 삭제, 469는 646차 결정 거리).
+- [x] 잠긴 도면층의 객체를 옮기거나 지우던 CHSPACE·MVSETUP 객체 삭제(646차 — 작업자가 고름, 644차 다음 후보): CHSPACE(`app/vpcmds.ts`)와 MVSETUP 객체 삭제(D — 작성(C)·
+  제목 블록(T) 옵션, `app/filecmds-layout.ts` `delObjects`)가 고른 객체를 잠금으로 거르지 않아 잠긴 도면층의 객체를 다른 공간으로 옮기거나(지우고 새 핸들로 더함) 말없이 지웠다
+  (AutoCAD는 잠긴 도면층 객체를 수정·지우기에서 뺌 — MVSETUP은 ERASE로 지움) — 두 고르기 뒤에 643차와 같은 `unlockedOnly`(새 도우미 0). 시험 `tests/app/lockedit646.test.ts`(진짜 App 14개):
+  고치기 전 3/14 실패, 대조(글 편집 — TEXTEDIT 인자 핸들·고르기·SCALETEXT·JUSTIFYTEXT, 이미 거름)·잠기지 않은 도면층 가드 일곱. 글 편집은 `editText` → `editEntityText`·
+  블록 속성 `enhancedAttributeEditor`·`selectEditable`·TXT2MTXT·ATTIPEDIT가 모두 이미 거른다(코드·진짜 App 셈).
+- [ ] 다음 후보·결정 거리(646차, 코드 셈 — 진짜 명령 셈 전): ① 643·644·646차가 본 파일 밖에서 `ctx.getSelection`·`getEntity` 뒤 잠금 거르기(`unlockedOnly`·`lockedLayer`) 없이
+  객체를 바꾸는 명령을 grep으로 한 번 더 모아 진짜 명령으로 셈(그리기 순서 TEXTTOFRONT(`editcmds.ts`)는 AutoCAD가 잠긴 도면층 객체의 그리기 순서를 바꾸는지 근거 먼저).
+  ② 결정 거리: MVSETUP 뷰포트 축척(S)(`filecmds-layout.ts` `scaleStep` — 잠긴 도면층 뷰포트의 보기 축척을 AutoCAD가 빼는지 근거 없음)·해치 경계 고르기·REFSET·그룹 구성원
+  (객체를 바꾸지 않을 수 있음 — 근거 먼저).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
