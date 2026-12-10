@@ -1265,8 +1265,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   TEXTMASK·TCIRCLE·HELIX·LAYTRANS·PDF 가져오기 옵션·그라데이션 설정·COPYCLIP 클립보드 — 문서 사이 붙여넣기가 뜻), 파일 경로 키 캐시(외부 참조·그림 `app/refs.ts`).
 - [ ] 다음 후보(638차, 셈 못 함 — 고치지 않음): ① PDF 참조 도면층 켬끔 `app/editcmds2-image.ts:50` `hiddenLayers`가 PDF 원본 키(파일)로 모듈 Map이라 도면 A에서
   끈 PDF 도면층이 같은 PDF를 붙인 도면 B에도 꺼져 보일 수 있음(코드 셈 — AutoCAD는 참조 객체마다 둠인지 근거 먼저). ② FIELDEVAL `app/fieldcmds.ts:62` `evalBits`가
-  모듈 값 — AutoCAD 도움말의 저장 위치(도면·레지스트리)를 먼저 보고 도면이면 문서마다(판단 섞이면 결정 거리). ③ 블록 팔레트 최근 항목 `app/blkcmds-palette.ts:60`
+  모듈 값 — AutoCAD 도움말의 저장 위치(도면·레지스트리)를 먼저 보고 도면이면 문서마다(판단 섞이면 결정 거리)(639차가 고침). ③ 블록 팔레트 최근 항목 `app/blkcmds-palette.ts:60`
   `recent`가 문서 없이 블록 이름만 쥐는지(다른 도면에서 고르면 그 도면에 없는 블록 — 코드 셈).
+- [x] FIELDEVAL을 도면마다 — 도면 변수 사전에(639차 — 작업자가 고름, 638차 다음 후보 ②): `app/fieldcmds.ts`의 모듈 값 `evalBits`·브라우저 설정이 도면 A의 값을
+  도면 B의 재생성·저장·플롯 필드 갱신과 물음 기본값에 줬고 파일에 남지 않았다. 근거: AutoCAD 도움말 FIELDEVAL 「Saved in: Drawing」(처음 값 31), DXF 참조 DICTIONARYVAR 절의
+  변수 목록에 FIELDEVAL. 이제 AcDbVariableDictionary의 DICTIONARYVAR(CANNOSCALE 길 `edit/annoscale/vars.ts`)로 읽고 쓰며 명령은 DIMASSOC 꼴(같은 값이면 확정 없음).
+  시험 `tests/app/fieldevaldocs639.test.ts`(진짜 App, 문서 둘 + DXF·DWG 다시 읽기): 고치기 전 4/5 실패, 가드 1(같은 도면 안 값). 앞 판의 브라우저 값은 이제 읽지 않음.
+- [ ] 다음 후보(639차, 셈 못 함 — 고치지 않음): ① 638차 다음 후보 ①(PDF 참조 도면층 켬끔 `hiddenLayers` — ULAYERS 근거 먼저)·③(블록 팔레트 `recent` — 항목이 원본
+  `doc`을 쥐어 코드 셈 0 유력, 넣는 줄 확인 뒤 가드). ② 날짜(Date) 필드: AutoCAD는 Date 필드를 FIELDEVAL로 고치지 않고 UPDATEFIELD로만 고친다(FIELDEVAL 도움말) —
+  이 앱의 `updateFieldsOn`(재생성·저장·플롯)이 Date 필드를 고치는지 진짜 App으로 셈(코드 셈 못 함).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

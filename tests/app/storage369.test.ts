@@ -540,7 +540,8 @@ const DIRECT: Record<string, [number, string]> = {
   'src/app/theme.ts': [2, '첫 화면 조각 — 공용 모듈을 들이지 않고 남기지 못한 테마 한 변수'],
   'src/app/assocarray-core.ts': [2, '기억(assocMemo) 먼저'],
   // 410차: FIELDEVAL 읽기가 getItem 둘(수·null 확인)을 한 번 읽기로 합쳐 5 → 4(빈 글은 기본값 — 저장된 값 읽기 견딤)
-  'src/app/fieldcmds.ts': [4, '기억(display·evalBits) 먼저'],
+  // 639차: FIELDEVAL이 도면 변수(DICTIONARYVAR)로 옮겨 읽기·쓰기 두 줄이 빠짐 4 → 2(FIELDDISPLAY만 — 사용자 설정)
+  'src/app/fieldcmds.ts': [2, '기억(display) 먼저'],
   'src/app/filecmds-stamp.ts': [2, '기억(cached) 먼저, normalizeStamp'],
   'src/app/ctblib.ts': [2, '불러온 표는 기억(tables) — 한 번 되살림'],
   'src/app/selcycle.ts': [2, 'app.selectionCycling에 둠'],

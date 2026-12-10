@@ -3,6 +3,34 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(639차): FIELDEVAL이 다른 도면으로 새고 파일에 남지 않던 것 고침
+
+작업자가 고른 거리(638차 다음 후보 ② — 문서를 바꿔도 남는 모듈 상태). FIELDEVAL(필드 자동 업데이트 — 1 열기·2 저장·4 플롯·8 eTransmit·16 재생성)은
+`app/fieldcmds.ts`의 모듈 값 `evalBits`와 이 브라우저 설정(`opencad.fieldeval`)이라, 도면 A에서 바꾼 값이 도면 B의 재생성·저장·플롯 필드 갱신과
+FIELDEVAL 물음 기본값에 쓰였고 도면 파일에는 남지 않았다(코드 주석은 「AutoCAD는 도면에 두지만 저장 자리를 확인할 실물이 없어」 사용자 설정에 둔다고 적었다).
+근거: AutoCAD 도움말 「FIELDEVAL (System Variable)」 — Saved in: Drawing, 처음 값 31. DXF 참조 DICTIONARYVAR 절 — 「setvar·getvar 값을 HEADER에 더하지 않고
+DICTIONARYVAR로 둔다」는 변수 목록에 FIELDEVAL이 있다(소유자 ACDBVARIABLEDICTIONARY · 100 DictionaryVariables · 280 0 · 1 값). 그래서 저장 자리 까닭은 풀렸다.
+이제 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR로 읽고 쓴다 — CANNOSCALE이 쓰는 `edit/annoscale/vars.ts`(`readDictVar`·`dictVarOps`)를 그대로
+써서 같은 셈을 두 곳에 두지 않는다. 변수가 없거나 0~31 정수가 아니면(빈 글 포함 — 410차 견딤) 31. FIELDEVAL 명령은 DIMASSOC 꼴 — 열린 도면의 값을 묻고,
+같은 값이면 확정하지 않으며 바꾸면 명령 취소 한 단계(투명 명령이면 그 명령의 묶음 번호로).
+
+| 셈(`tests/app/fieldevaldocs639.test.ts` — 진짜 App, 문서 둘, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① A FIELDEVAL 0 → B 재생성(REGEN) — B 도면 이름 필드 | `old.dwg` 그대로(A 값 0) | `b639.dwg`(B 값 31) |
+| ② A FIELDEVAL 0 → B FIELDEVAL 물음 기본값 | `<0>` | `<31>` |
+| ③ A FIELDEVAL 5 → DXF·DWG 저장 뒤 다시 읽은 도면의 변수 | 없음 | `5` · `5` |
+| ④ 파일에 FIELDEVAL 0이 든 도면 B(다시 읽은 것), A는 31 → B 재생성 | B 필드를 고침 | 고치지 않음 |
+| 가드 — 같은 도면 안 0 → 재생성 그대로 · 16 → 고침 | 같음 | 같음 |
+
+- 고치기 전 4/5 실패 → 고친 뒤 5 통과(시험 0.1초 — 무게표에 넣지 않음, 무게 없는 파일 3 → 4). 두 문서는 638차 틀, 다시 읽기는 621차 꼴.
+- 옛 기대 시험: `tests/annotedit/styles.test.ts`(`setFieldEval`에 도면)·`tests/app/storage369.test.ts`(`fieldcmds.ts`가 저장소에 직접 닿는 줄 4 → 2 — FIELDDISPLAY만)·
+  `tests/commands/catalog.ts`(써 보기에서 빼는 까닭 글 — 브라우저 설정이 아님). `tests/ui/storedvalues410.test.ts`는 그대로 통과(옛 빈 브라우저 값이 남아도 31).
+- 바뀐 동작: 앞 판에서 이 브라우저에 바꿔 둔 FIELDEVAL 값은 이제 읽지 않는다 — 도면마다 그 도면 값(없으면 31). 보기 모드는 전처럼 FIELDEVAL을 돌리지 않는다.
+- 셈 밖(다음 후보): PDF 참조 도면층 켬끔 `hiddenLayers`(AutoCAD 근거 먼저)·블록 팔레트 최근 항목 `recent`(항목이 원본 `doc`을 쥠 — 코드 셈 0 유력)·
+  날짜(Date) 필드는 AutoCAD에서 FIELDEVAL로 바뀌지 않고 UPDATEFIELD로만 바뀐다(도움말) — 이 앱의 재생성·저장 갱신이 Date 필드를 고치는지.
+- 첫 화면 편집 조각 raw 2,738,036 → 2,738,102 B(+66 B, gzip +32 B) — 새 조각·새 모듈 0(`edit/annoscale`는 이미 같은 조각).
+- 끝 묶음 139파일(바꾼 src를 글로 읽는 시험·함수·명령 이름·도면 변수 사전·폴더 훑기 시험·무게표) 첫 번에 137 통과·2 건너뜀(시험 1063 통과·실패 0). typecheck 오류 0.
+
 ## 2026-12-10(638차): MVSETUP 옵션 값·제목 블록 영역이 다른 도면으로 새던 것 고침
 
 작업자가 고른 거리(새 갈래 — 문서를 바꿔도 남는 모듈 상태; 637차 다음 후보 `mv`). `src/app` 명령 파일의 모듈 변수(줄머리 `let`·모듈 Map·Set·WeakMap·객체)를
