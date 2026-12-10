@@ -11,6 +11,7 @@ import { tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
+import { dimStyleOf } from '../edit/dim/vars';
 import { matchNameList } from '../edit/layercmd';
 import { annotativeFlag, textStyleAnnotative, withAnnotativeFlag } from '../edit/annoscale/xdata';
 import { columns, degText } from '../edit/script/dash';
@@ -459,7 +460,9 @@ async function runDashDimstyle(app: App, ctx: CommandContext): Promise<void> {
           ctx.print('치수가 아닙니다.', 'err');
           continue;
         }
-        const s = doc.dimStyles.get(tableKey(e.dimStyle || 'Standard'));
+        // 677차: 그 치수를 그리는 스타일과 같은 고르기 한 곳(`dimStyleOf` — 부모 이름(빈 이름 Standard) ?? STANDARD; 하위 스타일이 아닌
+        // 부모를 복원하려고 종류를 넘기지 않음). 전에는 표에 없는 이름이면 STANDARD로 그려진 치수를 골라도 「찾을 수 없습니다」였다
+        const s = dimStyleOf(doc, { dimStyle: e.dimStyle });
         if (s) return { style: s, compare: false };
         ctx.print(`치수 스타일 "${ft(e.dimStyle)}"을(를) 찾을 수 없습니다.`, 'err');
         continue;
