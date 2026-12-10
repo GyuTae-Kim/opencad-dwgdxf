@@ -1053,12 +1053,12 @@ export class App {
         step(hs.filter((h) => !ed?.hidden.has(h) || ed.live.has(h)), mode);
         this.cmd.print(`${st.selection.size}개를 찾음`);
         picked = true;
-      } else if (k === 'P') {
-        step(this.lastSelection.filter((h) => st.doc.entityIndex.has(h)), mode);
-        picked = true;
-      } else if (k === 'L') {
-        const last = this.lastCreated.filter((h) => st.doc.entityIndex.has(h)).slice(-1);
-        step(last, mode);
+      } else if (k === 'P' || k === 'L') {
+        // 이전(P)·마지막(L)은 지금 공간(모형·배치·뷰포트 안 모형·블록 편집기)의 객체만(649차 — 전에는 도면의 모든 공간을 받아 배치에서
+        // 보이지 않는 모형 객체를 지우거나 옮겼다). AutoCAD SELECT: 「The Previous selection set is ignored if you switch spaces.」,
+        // 마지막 = 지금 공간에서 가장 최근에 만든 보이는 객체
+        const here = (h: string) => st.doc.entityIndex.has(h) && st.session.ownerOf(h) === st.space;
+        step(k === 'P' ? this.lastSelection.filter(here) : this.lastCreated.filter(here).slice(-1), mode);
         picked = true;
       } else if (opt.keywords?.some((x) => x.key.toUpperCase() === k)) return Promise.reject(Object.assign(new Error('keyword'), { keyword: k }));
       else if (k === 'SI') single = true;
