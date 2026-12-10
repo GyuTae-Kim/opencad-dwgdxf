@@ -3,7 +3,7 @@
  * 전환(ANNOAUTOSCALE 포함), 뷰포트 주석 축척 쓰기, 편집 고리(새 주석 객체·복사본·다른 편집 따라가기), 표시 다시 그리기.
  * 계산은 src/edit/annoscale(순수 함수), 명령은 annoscale.ts, 대화상자는 annoscale-ui.ts, 상태 막대는 annoscale-status.ts.
  */
-import type { Entity, ViewportEntity, XRecordObject } from '../core/model';
+import type { CadDocument, Entity, ViewportEntity, XRecordObject } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { type EditOp, type Transaction, applyOps, isLayoutBlock } from '../edit/session';
 import {
@@ -384,17 +384,23 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
   /** 레코드의 340이 가리킬 축척 리스트(없는 도면은 같은 변경에서 기본 리스트를 만든다) */
   const withList = (): EditEnv => {
     const en = getEnv();
-    if (!listMade && !readScaleList(doc).length) {
-      const r = scaleListOps(doc, defaultScales(isMetric(doc)), en.alloc);
-      extra.unshift(...r.ops);
-      en.idx.adopt(r.list);
+    if (!listMade) {
+      const have = readScaleList(doc);
+      const base = have.length ? have : defaultScales(isMetric(doc));
+      // 다른 도면에서 붙여넣는 중이면 받는 도면 목록에 이름이 없는 원본 축척을 끝에 더한다(666차 — SCALELISTEDIT와 같은 리스트 편집 한 번)
+      const more = pasteScalesMissing(base);
+      if (!have.length || more.length) {
+        const r = scaleListOps(doc, [...base, ...more], en.alloc);
+        extra.unshift(...r.ops);
+        en.idx.adopt(r.list);
+      }
     }
     listMade = true;
     return en;
   };
   const out: EditOp[] = [];
-  /** 이 확정에서 복사본의 원본으로 쓴 수(핸들마다 — 655차) */
-  const used = new Map<string, number>();
+  /** 이 확정에서 복사본의 원본으로 쓴 수(객체마다 — 655차; 666차부터 붙여넣기 원본도) */
+  const used = new Map<Entity, number>();
   for (const op of tx.ops) {
     try {
       if (op.kind === 'add' && isLayoutBlock(op.block)) {
@@ -414,6 +420,18 @@ export function annotateTransaction(app: App, st: DocState, tx: Transaction): Tr
             extra.push(...r.ops);
             out.push({ ...op, entity: r.entity });
             continue;
+          }
+          // 다른 도면에서 붙여넣은 것(666차): 클립보드가 들고 온 원본 도면의 축척 표현 — 지금 데이터는 원본의 지금 표현이므로 그 이름으로
+          // 첫 레코드를 쓰고(크기 그대로), 나머지 표현은 확정 뒤 `pasteWithScales`가 더한다. 이름은 받는 도면 목록으로 맞춘다(같은 이름이면 받는 도면 것)
+          const ps = pasteSource(e, used);
+          if (ps) {
+            const r = adoptRecords(withList(), e, ps.current);
+            if (r.entity !== e) {
+              extra.push(...r.ops);
+              out.push({ ...op, entity: r.entity });
+              pasting?.more.set(upper(r.entity.handle), ps.scales.map((s) => s.name));
+              continue;
+            }
           }
           if (annotativeFlag(e.xdata) === true) {
             const s = scaleForSpace(app, st, op.block);
@@ -493,42 +511,160 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
  * 문자는 높이까지 같은 원본이 없을 때만 글·스타일로 한 번 더 찾는다(656차): 축척 복사(SCALE·그립 축척의 복사)는 복사본 높이가 원본 × 배율이라
  * 전에는 원본을 못 찾아 지금 공간 축척 하나만 받았다(복사 없는 SCALE은 축척 목록을 지킨다). 레코드는 `cloneRecordsForCopy`의 닮음 변환(높이 비)이 함께 키운다.
  */
-function findCopySource(app: App, st: DocState, block: string, e: Entity, used: Map<string, number>): Entity | null {
+function findCopySource(app: App, st: DocState, block: string, e: Entity, used: Map<Entity, number>): Entity | null {
   // 지금 고른 것이 먼저(653차): 그립 복사는 물음 없이 고른 것만 복사해 직전 선택이 앞 명령의 것으로 남는다 — 그 안의 같은 내용 다른 객체를 원본으로 삼지 않게
-  const pool = new Set([...st.selection, ...app.lastSelection]);
-  /** exact가 아니면 문자의 높이를 견주지 않는다(축척 복사 — 656차) */
-  const same = (a: Entity, exact: boolean): boolean => {
-    if (a.type !== e.type || a.handle === e.handle || !a.xdict) return false;
-    switch (e.type) {
-      case 'TEXT':
-      case 'MTEXT': {
-        const b = a as typeof e;
-        return b.text === e.text && b.style === e.style && (!exact || Math.abs(b.height - e.height) <= 1e-9 * Math.max(1, Math.abs(e.height)));
-      }
-      case 'INSERT':
-        return tableKey((a as typeof e).block) === tableKey(e.block) && Math.abs(Math.abs((a as typeof e).scale.x) - Math.abs(e.scale.x)) <= 1e-9 * Math.max(1, Math.abs(e.scale.x));
-      default:
-        return true;
+  const pool: Entity[] = [];
+  for (const h of new Set([...st.selection, ...app.lastSelection])) {
+    const a = st.doc.entityIndex.get(h);
+    if (a) pool.push(a);
+  }
+  const ok =
+    (exact: boolean) =>
+    (a: Entity): boolean => {
+      if (a.handle === e.handle || !a.xdict || !sameContent(a, e, exact) || st.session.ownerOf(a.handle) !== tableKey(block)) return false;
+      const s = annoState(st.doc, a);
+      return !!s && !s.foreign && s.records.length > 0;
+    };
+  return leastUsed(pool, used, ok(true)) ?? (e.type === 'TEXT' || e.type === 'MTEXT' ? leastUsed(pool, used, ok(false)) : null);
+}
+
+/** 종류·내용이 같은 객체(복사본과 원본 견주기). exact가 아니면 문자의 높이를 견주지 않는다(축척 복사 — 656차) */
+function sameContent(a: Entity, e: Entity, exact: boolean): boolean {
+  if (a.type !== e.type) return false;
+  switch (e.type) {
+    case 'TEXT':
+    case 'MTEXT': {
+      const b = a as typeof e;
+      return b.text === e.text && b.style === e.style && (!exact || Math.abs(b.height - e.height) <= 1e-9 * Math.max(1, Math.abs(e.height)));
     }
-  };
-  const uses = (a: Entity): number => used.get(a.handle) ?? 0;
-  const pick = (exact: boolean): Entity | null => {
-    let best: Entity | null = null;
-    for (const h of pool) {
-      const a = st.doc.entityIndex.get(h);
-      if (a && same(a, exact) && st.session.ownerOf(a.handle) === tableKey(block) && (!best || uses(a) < uses(best))) {
-        const s = annoState(st.doc, a);
-        if (s && !s.foreign && s.records.length) {
-          best = a;
-          if (!uses(a)) break;
-        }
-      }
-    }
-    return best;
-  };
-  const best = pick(true) ?? (e.type === 'TEXT' || e.type === 'MTEXT' ? pick(false) : null);
-  if (best) used.set(best.handle, uses(best) + 1);
+    case 'INSERT':
+      return tableKey((a as typeof e).block) === tableKey(e.block) && Math.abs(Math.abs((a as typeof e).scale.x) - Math.abs(e.scale.x)) <= 1e-9 * Math.max(1, Math.abs(e.scale.x));
+    default:
+      return true;
+  }
+}
+
+/**
+ * 후보 가운데 ok인 것에서 이 확정에서 가장 적게 쓴 것(같으면 후보 차례 — 655차)을 고르고 쓴 수를 올린다: 한 번에 복사한 원본 여럿이
+ * 복사본마다 제 짝을 받는다(복사·붙여넣기는 원본과 같은 차례로 복사본을 낸다 — 656차 셈). 원본이 하나면 늘 그것.
+ */
+function leastUsed(cands: Iterable<Entity>, used: Map<Entity, number>, ok: (a: Entity) => boolean): Entity | null {
+  let best: Entity | null = null;
+  for (const a of cands) {
+    if ((best && (used.get(a) ?? 0) >= (used.get(best) ?? 0)) || !ok(a)) continue;
+    best = a;
+    if (!used.get(a)) break;
+  }
+  if (best) used.set(best, (used.get(best) ?? 0) + 1);
   return best;
+}
+
+// ---------------------------------------------------------------------------
+// 다른 도면에서 붙여넣기(666차 — 657차 결정 거리 ⑩, 사용자 결정 12-10 「오토캐드와 같은 방향으로」)
+// ---------------------------------------------------------------------------
+
+/** 클립보드 객체의 주석 축척 표현: 지금 표현 이름과 축척들(이름·용지·도면 — 받는 도면에서 이름으로 맞춘다) */
+export interface ClipScales {
+  readonly current: string;
+  readonly scales: readonly AnnoScale[];
+}
+
+/** 복사할 때(COPYCLIP·CUTCLIP·COPYBASE) 객체마다 원본 도면의 축척 표현을 적어 둔다(잘라 내도 남음). 주석 객체가 아니면 null */
+export function clipScalesOf(doc: CadDocument, list: readonly Entity[]): (ClipScales | null)[] {
+  let idx: ScaleIndex | null = null;
+  return list.map((e) => {
+    if (!e.xdict && !e.xdata && e.type !== 'INSERT') return null;
+    idx ??= new ScaleIndex(doc);
+    const s = annoState(doc, e, idx);
+    if (!s || s.foreign) return null;
+    const scales: AnnoScale[] = [];
+    for (const k of s.scales) {
+      const x = idx.name(k);
+      if (x) scales.push({ name: x.name, paper: x.paper, drawing: x.drawing, unit: x.unit });
+    }
+    const cur = idx.name(s.current);
+    return cur && scales.length ? { current: cur.name, scales } : null;
+  });
+}
+
+/** 다른 도면에서 붙여넣는 확정: 원본 후보(축척 표현이 있는 클립보드 객체)·그 표현, 첫 레코드를 쓴 복사본(핸들 → 원본 축척 이름) */
+let pasting: { readonly cands: readonly Entity[]; readonly scaleOf: ReadonlyMap<Entity, ClipScales>; readonly more: Map<string, string[]> } | null = null;
+
+/** 받는 도면 목록(base)에 이름이 없는 붙여넣기 원본 축척(이름 대소문자 무시 — 같은 이름이면 받는 도면 것을 쓴다) */
+function pasteScalesMissing(base: readonly AnnoScale[]): AnnoScale[] {
+  const out: AnnoScale[] = [];
+  if (!pasting) return out;
+  const seen = new Set(base.map((s) => s.name.toUpperCase()));
+  for (const c of pasting.scaleOf.values()) {
+    for (const s of c.scales) {
+      const k = s.name.toUpperCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ ...s });
+    }
+  }
+  return out;
+}
+
+/** 붙여넣은 복사본의 원본(클립보드에서 종류·내용이 같은 것 — 가장 적게 쓴 것)의 축척 표현 */
+function pasteSource(e: Entity, used: Map<Entity, number>): ClipScales | null {
+  const p = pasting;
+  if (!p) return null;
+  const a = leastUsed(p.cands, used, (x) => sameContent(x, e, true));
+  return a ? (p.scaleOf.get(a) ?? null) : null;
+}
+
+/**
+ * 다른 도면에서 붙여넣기(PASTECLIP·PASTEORIG): AutoCAD는 주석 객체를 다른 도면에 붙이면 그 객체의 축척 표현을 함께 가져오고, 받는 도면
+ * 축척 목록에 없는 축척은 더한다(같은 이름이 있으면 받는 도면 것). 전에는 확정 고리가 원본을 받는 도면의 고르기 모음에서만 찾아 받는 도면
+ * 지금 공간 축척 하나만 받았다(크기는 원본의 지금 표현 그대로 — 다른 축척 이름이 붙음).
+ * commit(붙여넣기 확정)을 감싸 확정 고리가 클립보드에서 원본 짝을 찾게 하고, 뒤에 남은 표현을 더한 다음 받는 도면 그 공간의 주석 축척을
+ * 가진 객체는 그 표현을 보인다(CANNOSCALE을 바꿀 때와 같음). 모두 같은 명령 취소 단계(group). 같은 도면이면 commit만.
+ */
+export function pasteWithScales<T>(
+  app: App,
+  st: DocState,
+  clip: { readonly doc: CadDocument; readonly entities: readonly Entity[]; readonly scales: readonly (ClipScales | null)[] },
+  label: string,
+  group: number | undefined,
+  commit: () => T,
+): T {
+  const scaleOf = new Map<Entity, ClipScales>();
+  if (clip.doc !== st.doc) {
+    clip.entities.forEach((e, i) => {
+      const s = clip.scales[i];
+      if (s) scaleOf.set(e, s);
+    });
+  }
+  if (!scaleOf.size) return commit();
+  const p = { cands: [...scaleOf.keys()], scaleOf, more: new Map<string, string[]>() };
+  const out = ((): T => {
+    pasting = p;
+    try {
+      return commit();
+    } finally {
+      pasting = null;
+    }
+  })();
+  const each = (f: (env: EditEnv, e: Entity, at: { names: string[]; block: string }) => { entity: Entity; ops: EditOp[] }): void => {
+    const env = envFor(st);
+    const ops: EditOp[] = [];
+    for (const [h, names] of p.more) {
+      const e = st.doc.entityIndex.get(h);
+      const block = st.session.ownerOf(h);
+      if (!e || !block) continue;
+      const r = f(env, e, { names, block });
+      ops.push(...r.ops);
+      if (r.entity !== e) ops.push({ kind: 'modify', block, before: e, after: r.entity });
+    }
+    commitOwn(st, label, ops, group);
+  };
+  each((env, e, { names }) => addScales(env, e, names));
+  each((env, e, { block }) => {
+    const s = scaleForSpace(app, st, block);
+    return s ? switchScale(env, e, s.name) : { entity: e, ops: [] };
+  });
+  return out;
 }
 
 /** 편집 고리를 단다: App의 확정 고리(commitHooks)의 확정 직전(before) — App이 모든 문서의 편집 세션에 잇는다 */
