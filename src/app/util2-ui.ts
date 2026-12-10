@@ -3,7 +3,6 @@
  * 스타일은 이 파일이 한 번 넣는다(접두사 u2-).
  */
 import type { Entity } from '../core/model';
-import { tableKey } from '../core/model';
 import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { dialog, h } from './ui/dom';
@@ -236,16 +235,20 @@ export async function askInt(ctx: CommandContext, prompt: string, def: number, m
 // 공간·선택
 // ---------------------------------------------------------------------------
 
-/** 지금 공간의 고를 수 있는 객체(켜져 있고 동결되지 않은 도면층, 숨기지 않은 것) */
+/**
+ * 지금 공간에서 「모두」 꼴로 고르는 객체(숨기지 않은 것) — QSELECT 「전체 도면」·SELECTSIMILAR가 찾는 범위. 도면층 규칙은 객체 선택
+ * 「ALL」과 같은 셈 한 곳(`DocState.allPick` — 끈 도면층 객체는 받고 동결·잠긴 도면층과 MSPACE 중 그 뷰포트 VP 동결 도면층 객체는 뺌).
+ * 682차: 두 도움말(QSELECT 「Applies the filtering criteria to the entire drawing …」, SELECTSIMILAR 「All objects in the current drawing
+ * that have the same properties …」)에 도면층 상태 문장이 없어 AutoCAD 원칙 — 문장 없음(같은 「모두」 꼴). 전에는 끈 도면층 객체를 빼고
+ * 잠긴 도면층 객체를 받았으며 VP 동결을 보지 않았다
+ */
 export function spaceHandles(app: App): string[] {
   const st = app.active;
   if (!st) return [];
   const b = st.doc.blocks.get(st.space);
   const out: string[] = [];
   for (const e of b?.entities ?? []) {
-    if (!e.handle || st.hiddenObjects.has(e.handle)) continue;
-    const l = st.doc.layers.get(tableKey(e.layer));
-    if (l && (l.off || l.frozen)) continue;
+    if (!e.handle || st.hiddenObjects.has(e.handle) || !st.allPick(e.handle)) continue;
     out.push(e.handle);
   }
   return out;
