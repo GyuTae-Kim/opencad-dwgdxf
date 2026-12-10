@@ -98,7 +98,8 @@ describe('문자 묶음의 번역과 292차 한도 밖 오역(293차)', () => {
       ['modify2.ts', 'const key = await choose(ctx, `자리맞추기 옵션 입력 [${kwText(JUST_LABELS)}] <${defLabel}>:`, kwList(JUST_LABELS), defKey);'],
       ['modify2.ts', "const nl = await askNumber(ctx, '새 길이 지정', null, { positive: true });"],
       ['modify2-util.ts', 'const r = await ctx.getPoint(def !== null ? `${prompt} <${show(def)}>:` : `${prompt}:`, { preferNumber: true, base: opt.base ?? null, keywords: opt.keywords });'],
-      ['dashcmds-tables.ts', "const r = await ctx.getPoint(`${annotative ? '용지 문자 높이 지정' : '문자 높이 지정'} 또는 [주석(A)] <${fmt4(s.height)}>:`, {"],
+      // 669차: 높이 기본값은 LUNITS·LUPREC 꼴(formatLength — 전에는 fmt4)
+      ['dashcmds-tables.ts', "const r = await ctx.getPoint(`${annotative ? '용지 문자 높이 지정' : '문자 높이 지정'} 또는 [주석(A)] <${formatLength(s.height, st.units)}>:`, {"],
       ['dashcmds-tables.ts', "annotative = await askYN(ctx, '주석 문자 스타일을 작성하시겠습니까?', true);"],
       ['dashcmds-tables.ts', "const back = await askYN(ctx, '문자를 반대로 표시하시겠습니까?', !!(s.generation & 2));"],
       ['dashcmds-tables.ts', "const upside = await askYN(ctx, '문자를 거꾸로 표시하시겠습니까?', !!(s.generation & 4));"],
@@ -136,7 +137,7 @@ describe('문자 묶음의 번역과 292차 한도 밖 오역(293차)', () => {
     for (const [f, s] of [
       ['textedit/commands.ts', 'ctx.print(`현재 문자 스타일: "${ft(s?.name ?? name)}"  문자 높이: ${fmt(ctx, s?.height || defH)}  주석: ${textStyleAnnotative(doc, name) ? \'예\' : \'아니오\'}`);'],
       ['dashcmds-tables.ts', "const gen = [s.generation & 2 ? '반대로' : '', s.generation & 4 ? '거꾸로' : '', s.flags & 4 ? '수직' : ''].filter(Boolean).join(', ') || '보통';"],
-      ['dashcmds-tables.ts', 'ctx.print(`   높이: ${fmt4(s.height)}  폭 비율: ${fmt4(s.widthFactor)}  기울기 각도: ${degText(s.oblique)}  생성: ${gen}`);'],
+      ['dashcmds-tables.ts', 'ctx.print(`   높이: ${formatLength(s.height, ctx.app.active!.units)}  폭 비율: ${fmt4(s.widthFactor)}  기울기 각도: ${degText(s.oblique)}  생성: ${gen}`);'],
     ])
       expect(src(f!), s).toContain(s);
     const left: string[] = [];
