@@ -87,11 +87,17 @@ function openShare(stage: string, f: number): number {
 export class PdfMaker {
   /** 보관한 SHX 글꼴을 워커에 넣었는가(처음 만들 때 한 번) */
   private fonts?: Promise<void>;
+  /** 끊은 횟수 — 만들기는 시작 때 쥔 값이 글꼴 읽기 뒤 달라졌으면 끊긴 것(679차) */
+  private cancels = 0;
 
   constructor(private readonly engine: PdfEngine) {}
 
-  /** 돌던 만들기를 멈춘다(674차 — 비우기·다시 처리): 엔진이 워커를 껐으면 다음 파일에 글꼴을 새 워커에 다시 넣는다 */
+  /**
+   * 돌던 만들기를 멈춘다(674차 — 비우기·다시 처리): 엔진이 워커를 껐으면 다음 파일에 글꼴을 새 워커에 다시 넣는다.
+   * 679차: 보관 글꼴을 읽는 중(엔진 요청 전 — 끊을 요청이 없음)이면 그 만들기는 읽은 뒤 열기를 보내지 않고 끝낸다
+   */
   cancel(): void {
+    this.cancels++;
     if (this.engine.cancel()) this.fonts = undefined;
   }
 
@@ -107,7 +113,9 @@ export class PdfMaker {
 
   /** 파일 하나를 PDF로. data는 워커로 옮긴다. 실패는 PdfError(읽기 실패는 opened 거짓) */
   async make(file: File, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void): Promise<PdfResult> {
+    const mine = this.cancels;
     await this.restoreFonts();
+    if (mine !== this.cancels) throw new PdfError('worker', '', false);
     let opened: OpenResult;
     try {
       opened = await this.engine.open(file.name, data, (stage, f) => progress(openShare(stage, f)));

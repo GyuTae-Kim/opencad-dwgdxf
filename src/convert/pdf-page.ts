@@ -17,20 +17,29 @@ export type PdfWork = Pick<PdfMaker, 'make'> & { cancel?(): void };
 /**
  * PDF 만들기를 처음 부를 때 받는다: 편집기 출력 길(app/plotpages.ts·export.ts — 편집기와 함께 쓰는 큰 조각)을 쪽 첫 화면에서 받지 않게.
  * 받지 못하면(인터넷 끊김·새 배포 뒤 옛 조각) 그 파일은 「도면 처리 모듈을 불러오지 못했습니다」(worker_load — 읽기 실패와 같은 안내)로 끝나고, 다음 파일에서 다시 받는다
+ * 679차: 받는 중에 끊으면(비우기·다시 처리) 그 만들기는 받은 뒤 넘기지 않고 끝낸다 — 끊을 엔진 요청이 아직 없어, 전에는 받기가 끝나면
+ * 버려진 차례의 열기를 보냈고 차례가 그 변환 끝을 기다렸다. 받은 조각은 다음 파일이 그대로 쓴다
  */
 export function lazyWork(load: () => Promise<PdfWork>): PdfWork {
   let ready: Promise<PdfWork> | undefined;
   // 받은 PDF 만들기(끊기를 넘길 곳 — 받기 전이면 돌던 엔진 일이 없다)
   let loaded: PdfWork | undefined;
+  // 끊은 횟수 — 만들기는 시작 때 쥔 값이 받은 뒤 달라졌으면 끊긴 것
+  let cancels = 0;
   return {
     make: async (file, data, target, progress) => {
+      const mine = cancels;
       const work = (loaded = await (ready ??= load().catch((e: unknown) => {
         ready = undefined;
         throw new PdfError('worker_load', e instanceof Error ? e.message : String(e), false);
       })));
+      if (mine !== cancels) throw new PdfError('worker', '', false);
       return work.make(file, data, target, progress);
     },
-    cancel: () => loaded?.cancel?.(),
+    cancel: () => {
+      cancels++;
+      loaded?.cancel?.();
+    },
   };
 }
 

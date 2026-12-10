@@ -1503,7 +1503,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (버전 변환은 엔진 `cancel`, PDF는 `PdfMaker.cancel` — 워커를 껐으면 보관한 SHX 글꼴 다시 넣기, `lazyWork`가 넘김). 고치기 전 9 가운데 9 틀림
   (`tests/convert/clearabort674.test.ts`). ② 「링크 복사」(`copyOpenLink`)는 지금 도면의 `?open=`만 담음 — 셈 0, 가드(`tests/app/openlinkargs674.test.ts`).
   바뀐 동작은 CHANGELOG 674차 절. 다음 후보(674차 셈 — 코드만): ⓐ PDF 쪽 첫 파일이 PDF 만들기 조각 받기(`lazyWork` load)·보관 글꼴 읽기(`restoreFonts`)
-  단계(엔진 요청 전)에 있을 때 비우면 끊기가 닿지 않아 그 뒤 열기가 그대로 돎 ⓑ 665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계 열기 남김)는 그대로.
+  단계(엔진 요청 전)에 있을 때 비우면 끊기가 닿지 않아 그 뒤 열기가 그대로 돎 — **풀림(679차 — 끊은 횟수로 앞 단계 뒤 열기를 보내지 않음, 아래 679차 줄)** ⓑ 665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계 열기 남김)는 그대로.
 - [x] 치수 스타일에 없는 치수 변수를 그리기·분해는 머리말 값, 편집 커널·관리자·DWG 저장은 처음 값으로 달리 채우던 것(675차 — 리드가 정함, 669차 다음 후보 ⓑ):
   그리기(`render/build.ts` `dimVars` — 공차·옛 지시선·간단한 치수 그림)와 조회(`app/inquiry.ts` `dimVars` — 공차·지시선 분해·대칭, 표시 숫자)가 스타일 앞에
   머리말 `$DIM…`을 깔아, 스타일에 DIMTXT가 없고 머리말이 2.5인 도면의 공차 글이 2.5(치수 글·관리자 0.18)였다가 DWG 저장 뒤 0.18로 바뀌던 것을 채우기 한 곳
@@ -1542,6 +1542,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   DIMENSION·LEADER의 DSTYLE 재지정만 풀어, 공차 객체의 치수 변수 재지정(있다면)은 읽을 때 버려짐 — AutoCAD가 공차에 DSTYLE 재지정을 쓰는지
   근거·표본 필요 ⓑ 간단 그리기의 치수 화살은 부모 객체 없이 `arrowAt`을 불러 DIMBLK 블록 화살을 그리지 않고 기본 화살, 숫자는 DIMLUNIT을
   보지 않음(생성기가 실패하는 꼴에서만 — 판단 거리).
+- [x] PDF 변환 쪽 엔진 요청 전 단계의 비우기·다시 처리·뷰포트 객체 찾기 셈(679차 — 리드가 정함, 674차 다음 후보 ⓐ·662차 다음 후보 ⓑ):
+  ① PDF 만들기 모듈 받기(`convert/pdf-page.ts` `lazyWork`)·보관 SHX 글꼴 읽기(`convert/pdf-make.ts` `PdfMaker.restoreFonts`) 중에 비우거나
+  다시 처리하면 끊을 엔진 요청이 없어 그 단계 뒤 버려진 차례의 열기를 보내고 새 파일이 그 끝을 기다리던 것을, 둘 다 끊은 횟수를 세어
+  앞 단계 뒤 열기를 보내지 않게 고침(새 원문 0). 고치기 전 9 가운데 6 틀림(`tests/convert/prestagecancel679.test.ts` — 버전 변환 쪽
+  바이트 읽기는 차례가 이미 거름, 셈 0 가드). ② `app/view.ts` `msInfo`는 핸들 색인(`entityIndex`)으로, `DocState.msViewportEntity`는 배치
+  블록 객체 목록(`tableKey`)으로 뷰포트를 찾음 — 핸들은 들어갈 때 그 객체 핸들 그대로·색인 열쇠도 같은 핸들(대문자 16진)·`msInfo`는 배치
+  이름을 안 써 대소문자로 갈리는 꼴 0, 앱 코드 0. 바뀐 동작은 CHANGELOG 679차 절. 다음 후보(679차 셈 — 코드만): ⓐ `msInfo`·
+  `msViewportEntity` 같은 셈 두 곳(동작 같음 — 모을지는 리드 판단) ⓑ 한 핸들을 두 객체가 나눠 쓴 파일이면 색인은 뒤 블록 객체가 이겨
+  `msInfo`가 뷰포트를 못 찾을 수 있음(AutoCAD 명령이 만들지 않는 값 — 규격 밖, 표본 없음).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
@@ -1558,7 +1567,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (`tests/app/vpfrozenlast662.test.ts`). entlast·모형 탭·종이 공간은 그대로. 바뀐 동작은 CHANGELOG 662차 절.
   다음 후보(662차 셈 — 코드만): ⓐ 객체 선택 「ALL」·`(ssget "A")`(`allPick`·`thawed`)는 MSPACE 뷰포트 동결을 안 봄 — SELECT 「All … except those
   objects on frozen … layers」의 frozen이 VP 동결도 뜻하는지 근거 먼저 ⓑ `app/view.ts` `msZoom`·`msInfo`(CadView — MSPACE 뷰포트 변환)도 뷰포트 객체를
-  찾는지 Read로 보고, 그렇다면 `DocState.msViewportEntity`로 모을지(같은 셈 두 곳 — 동작 같음).
+  찾는지 Read로 보고, 그렇다면 `DocState.msViewportEntity`로 모을지(같은 셈 두 곳 — 동작 같음). — 679차 셈(코드): `msInfo`는 핸들 색인으로
+  따로 찾으나 핸들·배치 이름 대소문자로 갈리는 꼴 0(아래 679차 줄) — 모으지 않음, 같은 셈 두 곳은 다음 후보로 남김.
 - [x] 마지막 점·다시 부를 직전 명령을 도면마다(661차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑤): `App.lastPoint`·
   `lastCommand`가 앱 하나라 도면 B에서 `@` 상대 좌표·LINE Enter 이어 그리기·리스프 LASTPOINT·Enter 다시 부르기가 도면 A의 점·명령을 쓰던 것을 648차
   문서마다 기억(`app/app.ts` `pickMemoOf`)의 두 칸으로 고침(AutoCAD MDI — 도면마다 따로, LASTPOINT 「Saved in: Not-saved」). 고치기 전 진짜 App 9 가운데 8 틀림
