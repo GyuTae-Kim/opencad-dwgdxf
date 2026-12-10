@@ -52,6 +52,8 @@ export interface ToolSpec<T, R extends ToolResult> {
   zipName(target: T): string;
   /** 방문 통계의 내보낸 형식 */
   format(target: T): ExportFormat;
+  /** 돌던 엔진 일을 멈춘다(674차 — 비우기·다시 처리가 앞 파일 끝을 기다리지 않게. 그 결과는 차례가 이미 버렸다) */
+  abort?(): void;
 }
 
 export interface FileTool<T, R extends ToolResult> {
@@ -282,6 +284,7 @@ export function mountFileTool<T, R extends ToolResult>(root: HTMLElement, spec: 
   for (const el of spec.inputs) on(el, 'change', paintPicker);
   on(rerun, 'click', () => {
     queue.rerun(spec.selected());
+    spec.abort?.();
     announce(`파일 ${queue.jobs.length}개를 변환합니다.`);
     results.scrollIntoView?.({ block: 'nearest' });
     // 단추가 사라지니 초점을 결과 제목 옆 단추로(초점이 문서 처음으로 가지 않게)
@@ -309,6 +312,7 @@ export function mountFileTool<T, R extends ToolResult>(root: HTMLElement, spec: 
   on(zip, 'click', () => void zipAll());
   on(clear, 'click', () => {
     queue.clear();
+    spec.abort?.();
     alert.textContent = '';
     announce('목록을 비웠습니다.');
     // 목록 칸이 숨으니 초점을 파일 고르기 단추로
