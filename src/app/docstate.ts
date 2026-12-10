@@ -140,6 +140,25 @@ export class DocState {
     return this.doc.layouts.find((l) => tableKey(l.blockName) === space);
   }
 
+  /**
+   * 지금 공간(모형·배치)의 객체인가 — 객체 선택의 이전(P)·마지막(L)(649차)과 리스프 `ssget` 「P」·「L」(651차)이 같이 쓴다.
+   * AutoCAD SELECT 「The Previous selection set is ignored if you switch spaces.」, AutoLISP ssget 「… ssget filters out objects from the space
+   * not currently in effect」
+   */
+  inSpace(h: string): boolean {
+    return this.doc.entityIndex.has(h) && this.session.ownerOf(h) === this.space;
+  }
+
+  /**
+   * 보이는 객체인가 — 도면층이 꺼지거나 동결되지 않음(잠금은 보임). 객체 선택의 ALL·마지막(L)(650차)과 리스프 `ssget` 「L」(651차 —
+   * AutoLISP 「Last visible object added to the database.」)이 같이 쓴다. `entlast`는 거르지 않는다(도움말 「need not be … on a thawed layer」)
+   */
+  shown(h: string): boolean {
+    const e = this.doc.entityIndex.get(h);
+    const l = e ? this.layers.get(tableKey(e.layer)) : undefined;
+    return !!e && (!l || (l.on && !l.frozen));
+  }
+
   addScene(renderer: SceneRenderer, msg: SceneMessage, space: string): SpaceScene {
     const key = tableKey(space);
     const old = this.scenes.get(key);

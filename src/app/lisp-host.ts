@@ -564,10 +564,12 @@ export function makeHost(app: App, s: HostState): LispHost {
     },
     implied: () => [...(app.active?.selection ?? [])],
     setImplied: (hs) => app.setSelection(hs, 'replace'),
-    previous: () => app.lastSelection.filter((h) => app.active?.doc.entityIndex.has(h)),
+    // ssget 「P」·「L」은 객체 선택 P·L과 같은 거르기(`DocState.inSpace`·`shown` — 651차: 전에는 색인만 봐 배치에서 모형 객체를 받았다)
+    previous: () => app.lastSelection.filter((h) => !!app.active?.inSpace(h)),
     setPrevious(hs) {
       app.lastSelection = hs;
     },
+    visible: (h) => !!app.active && app.active.inSpace(h) && app.active.shown(h),
     lastCreated: () => [...app.lastCreated].reverse().find((h) => app.active?.doc.entityIndex.has(h)) ?? null,
     ucs,
     defineCommand: (n) => s.defineCommand(n),

@@ -133,11 +133,15 @@ export function allMain(d: LispDrawing): string[] {
   return out;
 }
 
-/** entlast: 가장 나중에 만든 맨 위 객체(핸들이 가장 큰 것) */
-export function entlast(d: LispDrawing): string | null {
+/**
+ * entlast: 가장 나중에 만든 맨 위 객체(핸들이 가장 큰 것) — 보임·공간을 거르지 않는다(AutoLISP 「need not be on the screen or on a thawed layer」).
+ * `keep`을 주면 그것을 지나는 객체 가운데 가장 나중 것(ssget 「L」 — 지금 공간의 보이는 객체, 651차)
+ */
+export function entlast(d: LispDrawing, keep?: (h: string) => boolean): string | null {
   let best: string | null = null;
   let bv = -1n;
   for (const h of allMain(d)) {
+    if (keep && !keep(h)) continue;
     let v: bigint;
     try {
       v = BigInt('0x' + h);
