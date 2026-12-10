@@ -12,7 +12,7 @@ import { decodePercent } from '../text/mtext';
 import { definitionName } from '../edit/dynblock';
 import { lwVertices } from '../core/lwpoly';
 import { polyDrawnBulgeVerts, polyVertices } from '../core/polyverts';
-import { dimStyleOf, filledDimVars, measureVars } from '../edit/dim/vars';
+import { dimStyleOf, dimStyleVars, measureVars } from '../edit/dim/vars';
 import { dimKindName, storedDimensionText } from '../edit/dim/format';
 import { ctrlCount, fitCount, leaderCount, splineCtrl } from '../core/flat3';
 import { ft } from './filetext';
@@ -236,8 +236,9 @@ export function dimVars(doc: CadDocument, d: { dimStyle: string; overrides?: Rec
   // 그 종류의 하위 스타일(이름$2 등)이 있으면 그것. 675차: 채우기는 편집 커널·그리기와 같은 한 곳(`filledDimVars` — 스타일의 빈 칸은
   // 처음 값, 머리말 $DIM…은 스타일이 없을 때만). 전에는 스타일 앞에 머리말을 깔아 분해한 공차 글 높이가 DWG 저장 뒤 그림과 달라졌다.
   // 676차: 스타일 고르기도 그리기·편집 커널과 같은 한 곳(`dimStyleOf` — 빈 이름·표에 없는 이름이면 STANDARD). 전에는 머리말로 물러나
-  // 표에 없는 스타일 이름 치수의 표시 숫자가 머리말 $DIMDEC 자릿수였다(블록·그림은 STANDARD 자릿수)
-  const out = filledDimVars(doc, dimStyleOf(doc, d));
+  // 표에 없는 스타일 이름 치수의 표시 숫자가 머리말 $DIMDEC 자릿수였다(블록·그림은 STANDARD 자릿수). 676차 ⓑ: 채운 값에 R14 이전 스타일의
+  // 옛 변수(DIMUNIT·DIMFIT)·스타일 확장 자료(DIMLTYPE 등)까지 편집 커널과 같은 한 곳(`dimStyleVars`) — 전에는 R14 스타일 숫자가 십진이었다
+  const out = dimStyleVars(doc, dimStyleOf(doc, d));
   if (d.overrides) for (const [code, v] of Object.entries(d.overrides)) {
     const n = DIM_VAR_CODES[Number(code)];
     if (n) out[n] = v;
