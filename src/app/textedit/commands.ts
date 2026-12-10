@@ -4,7 +4,7 @@
  */
 import type { CadDocument, Entity, MTextColumns, MTextEntity, TextEntity, TextHAlign, TextVAlign } from '../../core/model';
 import { entityDefaults, tableKey } from '../../core/model';
-import { formatLength, parseAngleDegrees, parseBearing } from '../../core/units';
+import { formatLength, parseAngleDegrees, parseBearing, parseLength } from '../../core/units';
 import { parseReal } from '../dashcmds-ask';
 import { textStyleAnnotative } from '../../edit/annoscale/xdata';
 import { applyTemplate } from '../../edit/field/store';
@@ -35,7 +35,8 @@ async function askLength(ctx: CommandContext, prompt: string, base: Pt | null, d
     if ('enter' in r && def !== undefined) return def;
     if ('point' in r && base) return dist(base, r.point);
     if ('text' in r) {
-      const v = parseFloat(r.text);
+      // 670차: 피트-인치·분수 꼴도 다른 길이 물음과 같은 parseLength로(전에는 parseFloat라 0'-3" 거절·1'을 1로·1/2를 1로 읽었다)
+      const v = parseLength(r.text) ?? NaN;
       if (Number.isFinite(v) && v > 0) return v;
     }
     ctx.print('0보다 큰 숫자를 입력하거나 점을 지정하십시오.', 'err');

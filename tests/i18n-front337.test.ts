@@ -838,7 +838,7 @@ const MEMBER_FILL: Record<string, Fill & { file: string }> = {
   'app/sysvars.ts|r.name': { file: 'app/sysvars.ts', kind: '수', values: ['1'], pins: ['const list = pickList<SysvarInfo>(', "import { formatLength } from '../core/units';"] },
   // 표준 선종류 이름(-LINETYPE ? — STANDARD_LINETYPES name, 라틴 글자). 669차에 dashcmds-tables.ts가 core/units(formatLength — -STYLE 문자 높이)를
   // 가져와 위 sysvars와 같이 단위 이름 `name: '인치'`가 멤버 찾기에 걸림 — 값은 전과 같은 수 「1」(339차 규칙)
-  'app/dashcmds-tables.ts|d.name': { file: 'app/dashcmds-tables.ts', kind: '수', values: ['1'], pins: ['for (const d of STANDARD_LINETYPES) ctx.print(`  ${d.name.padEnd(18)}', "import { formatLength } from '../core/units';"] },
+  'app/dashcmds-tables.ts|d.name': { file: 'app/dashcmds-tables.ts', kind: '수', values: ['1'], pins: ['for (const d of STANDARD_LINETYPES) ctx.print(`  ${d.name.padEnd(18)}', "import { formatLength, parseLength } from '../core/units';"] },
   // 되돌린 기록의 이름(session.commit label — 명령 이름)
   'app/draw.ts|tx.label': { file: 'app/draw.ts', kind: '수', values: ['LINE'], pins: ['const tx = s.undo();', 'const tx = app.active!.session.redo();'] },
   // 저장 형식 이름(파일 형식 고르기의 항목 — 앱 낱말)

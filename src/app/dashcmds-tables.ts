@@ -5,7 +5,7 @@
  */
 import { pushAll } from '../core/arrays';
 import { DIM_VAR_DEFAULTS } from '../core/dimvars';
-import { formatLength } from '../core/units';
+import { formatLength, parseLength } from '../core/units';
 import type { DimStyle, DimensionEntity, Entity, HeaderValue, TextStyle } from '../core/model';
 import { tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
@@ -267,7 +267,8 @@ async function runDashStyle(app: App, ctx: CommandContext): Promise<void> {
       annotative = await askYN(ctx, '주석 문자 스타일을 작성하시겠습니까?', true);
       continue;
     }
-    const v = 'text' in r ? Number(r.text) : NaN;
+    // 670차: 길이 꼴 입력(피트-인치·분수 — 기본값 글과 같은 꼴)도 다른 길이 물음과 같은 읽기 한 곳 parseLength로(전에는 Number라 0'-3"·1/2 거절)
+    const v = 'text' in r ? (parseLength(r.text) ?? NaN) : NaN;
     if (Number.isFinite(v) && v >= 0) {
       s.height = v;
       break;
