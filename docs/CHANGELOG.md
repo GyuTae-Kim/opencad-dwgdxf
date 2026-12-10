@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(647차): 잠긴 도면층의 객체를 PLOTSTYLE이 바꾸던 것 고침
+
+작업자가 고른 거리(646차 다음 후보 — 고르기 뒤 잠금 거르기 없이 객체를 바꾸는 남은 명령). AutoCAD는 잠긴 도면층의 객체를 수정 명령에서 뺀다
+(도면층 잠금 도움말 — 643·644·646차 근거 그대로). 리드가 센 `src/app` 파일 15(고르기 `getSelection(`을 부르면서 `unlockedOnly`·`isLocked`·`locked` 낱말이 없는 파일 —
+다시 세니 같음, 다른 세션 몫 `openurl.ts` 뺌)를 「객체를 바꾸는가·도우미로 이미 거르는가」로 갈랐다. 바꾸면서 거르지 않는 길은 PLOTSTYLE(`app/filecmds-plot.ts`) 하나 —
+고른 객체의 플롯 스타일(특성)을 바꾸는 편집이라 643차 CHPROP와 같은 꼴인데, 잠긴 도면층 선의 플롯 스타일을 말없이 바꿨다. 이제 고르기 뒤 643차와 같은 `unlockedOnly`
+(공용 도우미 — 새 도우미 0, 같은 셈 두 곳 0)로 거르고, 모두 빠지면 상자 없이 끝낸다.
+
+| 셈(`tests/app/lockplot647.test.ts` — 진짜 App, 이름 있는 플롯 스타일 도면, 잠긴 도면층 L의 빨간 선, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| PLOTSTYLE → 다른 이름 Thick | 「객체 1개의 플롯 스타일을 "Thick"(으)로 지정했습니다.」 — 잠긴 선에 Thick | 그대로 · 「잠긴 도면층의 객체 1개는 뺐습니다.」(상자 안 열림) |
+| PLOTSTYLE 섞어 고름(잠긴 선 + 도면층 0 선) | 「객체 2개의 …」 — 둘 다 Thick | 도면층 0 선만 Thick · 「객체 1개의 …」 · 알림 |
+| 대조 SETBYLAYER(기본값) | 그대로 · 알림(이미 거름) | 같음 |
+| 가드 — 잠기지 않은 도면층, PLOTSTYLE·SETBYLAYER | 둘 모두 바뀜 | 같음 |
+
+- 고치기 전 2/5 실패 → 고친 뒤 5 통과(시험 시간 0.07초 — 무게표에 넣지 않음, 무게 없는 파일 1 → 2).
+- 셈 밖(코드 셈 — 객체를 바꾸지 않거나 이미 거름): COUNT·DATAEXTRACTION(셈·새 표)·`filecmds-export.ts` 고르기(내보내기 — 확정 0)·SELECT·FILTER·SELECTSIMILAR(고르기만)·
+  `isolate.ts`(보기 숨김 상태 — 확정 0)·LAYWALK(도면층 켬끔 상태)·`textedit/dom.ts`·`textedit/editor.ts`·`viewlink-app.ts`(DOM 글 고르기)·키워드 고르기 도우미(`util2-ui.ts` —
+  바꾸는 쪽 SETBYLAYER 등이 거름)·QUICKPROPERTIES(빠른 특성 창의 바꾸기는 `propedit.ts` `applyField`가 이미 거름)·REFEDIT 작업 세트 고르기·CONVERTPSTYLES(고르기 없는 도면 전체 변환).
+  해치 경계 고르기·그룹 구성원(GROUP·GROUPEDIT)·REFSET는 646차 결정 거리 그대로.
+- 옛 기대 시험(PLOTSTYLE을 부르거나 글로 읽는 askvalue480·consistent432·filecmds/pstyles·edit/slothint109·layerfilter/expr·layerfilter/match 6파일 — 잠기지 않은 도면층)은
+  고치기 전 45 통과, 끝 묶음(112파일 — 첫 번에 통과, 시험 736·건너뜀 34)에서도 통과. typecheck 오류 0. 첫 화면 조각 +0 B(편집기 조각 +6 B).
+- 다음 후보: ROADMAP 647차 줄.
+
 ## 2026-12-10(646차): 잠긴 도면층의 객체를 CHSPACE·MVSETUP 객체 삭제가 옮기거나 지우던 것 고침
 
 작업자가 고른 거리(644차 다음 후보 — 잠긴 도면층 객체를 바꾸는 남은 편집 길). AutoCAD는 잠긴 도면층의 객체를 수정·지우기 명령에서 뺀다
