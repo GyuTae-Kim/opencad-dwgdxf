@@ -173,7 +173,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 };
 
 describe('457차 가) 멈추는 길 표(정적)', () => {
-  it('끊는 꼴 19줄·src/app Esc 30줄(리드 셈 29 + 459차 browserKey 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 20줄·src/app Esc 30줄(리드 셈 29 + 459차 browserKey 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -192,7 +192,9 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
       if (n) seen[rel(f)] = n;
     }
     // +2(19): 도구 쪽 공통 몸(src/convert/tool.ts — DWG 버전 변환·PDF 변환 쪽이 함께 씀, 버전 변환 쪽 page.ts에서 옮김) 사건 듣개를 한 번에 떼는 AbortController·abort() — 긴 일을 멈추는 길이 아니다(변환은 비우기·다시 변환이 늦은 결과를 버린다 — queue.ts)
-    if (prims !== 19) fails.push(`끊는 꼴 ${prims}줄(표 19) — 새 긴 일·멈추는 길이면 판정해 표에`);
+    // +1(20): 674차 app/engine.ts EngineClient.cancel의 worker.terminate() — 도구 쪽 「목록 비우기」·다시 처리가 돌던 엔진 변환·열기를 멈추는 길
+    // (워커는 일 하나만 멈출 메시지가 없어 워커를 끔 — 기다리는 요청이 있을 때만, 다음 요청이 새 워커. 위 +2의 「늦은 결과를 버린다」는 그대로이고 이제 돌던 일도 멈춘다)
+    if (prims !== 20) fails.push(`끊는 꼴 ${prims}줄(표 20) — 새 긴 일·멈추는 길이면 판정해 표에`);
     // 459차 +1: keys.ts browserKey의 Shift+Esc 판정 줄 — 브라우저 작업 관리자로 넘기는 것(멈추는 길 아님)
     if (esc !== 30) fails.push(`src/app Esc ${esc}줄(표 30) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
