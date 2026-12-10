@@ -1255,7 +1255,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   MATCHPROP 대상 고르기 두 번). 코드 셈만(시험 밖): -OBJECTSCALE·-INSERT·HATCH/BHATCH·TABLE·MLEADER(모두 `ctx.group`으로 확정).
 - [ ] 다음 후보(637차, 셈 못 함 — 고치지 않음): ① 636차 ①(치수 스타일 관리자 「수정」 확정 둘 — 대화 상자 단추 시험 틀)과 ③의 남은 명령(-OBJECTSCALE 주석 객체 둘·
   -INSERT 속성·TABLE·MLEADER 글 편집기 길)을 진짜 App으로 셈. ② MVSETUP 옵션 값(`filecmds-layout.ts` 모듈 값 `mv` — 도면층·한계·단위·원점)은 문서를 바꿔도 남아,
-  앞 도면에서 고른 도면층 이름으로 다른 도면에 제목 블록(T)을 넣으면 그 도면에 없는 도면층을 가리킬 수 있음(코드 셈 — `titleBlockInsert`가 도면층을 만드는지 먼저 봄).
+  앞 도면에서 고른 도면층 이름으로 다른 도면에 제목 블록(T)을 넣으면 그 도면에 없는 도면층을 가리킬 수 있음(코드 셈 — `titleBlockInsert`가 도면층을 만드는지 먼저 봄)(638차가 고침).
+- [x] MVSETUP 옵션 값·제목 블록 영역을 문서마다(638차 — 작업자가 고름, 새 갈래 「문서를 바꿔도 남는 모듈 상태」, 637차 다음 후보 ②): `app/filecmds-layout.ts`의 모듈 값
+  `mv`(도면층·한계·단위·원점)와 `titleAreas`(배치 키 → 작성(C) 기본 영역 — 배치 키 `*Paper_Space`는 도면마다 같은 이름)가 도면 A의 값을 도면 B에 줬다 — B 제목 블록이
+  B 표에 없는 도면층에 들어가고(`titleBlockInsert`는 도면층을 만들지 않음) A 원점에 놓이고, B 작성(C) Enter가 A 제목 블록 영역에 뷰포트를 만들었다.
+  이제 문서별 명령 기억 자리 `app/modify2-util.ts` `memOf`의 `mvOf(st)` 하나(근거: MVSETUP은 AutoLISP 루틴, AutoLISP 변수는 도면마다 제 이름 공간 — Autodesk
+  「About Namespaces (AutoLISP)」). 시험 `tests/app/mvsetupdocs638.test.ts`(진짜 App, 문서 둘): 고치기 전 4/5 실패, 가드 1(같은 문서 안 기억).
+  셈해 뺀 것(코드 셈 — `src/app` 모듈 변수): 문서 키로 이미 나눈 WeakMap·Map<DocState>(-INSERT 마지막 블록·QLEADER 설정·편집 모드 등 키가 문서), 세션 설정(TCASE·TCOUNT·
+  TEXTMASK·TCIRCLE·HELIX·LAYTRANS·PDF 가져오기 옵션·그라데이션 설정·COPYCLIP 클립보드 — 문서 사이 붙여넣기가 뜻), 파일 경로 키 캐시(외부 참조·그림 `app/refs.ts`).
+- [ ] 다음 후보(638차, 셈 못 함 — 고치지 않음): ① PDF 참조 도면층 켬끔 `app/editcmds2-image.ts:50` `hiddenLayers`가 PDF 원본 키(파일)로 모듈 Map이라 도면 A에서
+  끈 PDF 도면층이 같은 PDF를 붙인 도면 B에도 꺼져 보일 수 있음(코드 셈 — AutoCAD는 참조 객체마다 둠인지 근거 먼저). ② FIELDEVAL `app/fieldcmds.ts:62` `evalBits`가
+  모듈 값 — AutoCAD 도움말의 저장 위치(도면·레지스트리)를 먼저 보고 도면이면 문서마다(판단 섞이면 결정 거리). ③ 블록 팔레트 최근 항목 `app/blkcmds-palette.ts:60`
+  `recent`가 문서 없이 블록 이름만 쥐는지(다른 도면에서 고르면 그 도면에 없는 블록 — 코드 셈).
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
