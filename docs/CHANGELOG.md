@@ -3,6 +3,29 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(650차): 마지막(L) 고르기가 끈·동결 도면층의 객체를 고르던 것 고침
+
+작업자가 고른 거리(650차 지시문 — 649차 다음 후보 ②). 객체 선택 물음의 마지막(L)이 고르기 단서(648차 — 문서마다 만든 객체 차례)를 649차의 지금 공간 거르기로만
+걸러, 마지막으로 만든 객체가 꺼지거나 동결된 도면층에 있으면 보이지 않는 그 객체가 골라졌다(ERASE 「L」이 끈 도면층의 선을 말없이 지움). AutoCAD SELECT 도움말:
+「Last: Selects the most recently created visible object. The object must be in the current space, that is, model space or paper space, and its layer must not be set
+to frozen or off.」 — 「보이는」은 도면층이 끔·동결이 아닌 것(잠금은 적혀 있지 않음 — 잠긴 도면층 객체는 보이고 고름), 규격 밖 판단 아님(명령 동작 근거). 이제
+`app/app.ts` `requestSelection`에서 ALL이 쓰던 도면층 끔·동결 거르기를 지역 함수 `shown` 하나로 올려 ALL과 마지막(L)이 같이 쓴다(같은 셈 한 곳 — 이전(P)은 그대로).
+
+| 셈(`tests/app/picklast650.test.ts` — 진짜 App, 도면층 X는 `setCurrentLayer`·`patchLayers` 앱 길, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① 선 3E(0) → 선 40(X) → X 끔 → ERASE 「L」 | 끈 도면층의 선 40을 지움(3E 남음) | 보이는 선 3E를 지움(40 그대로) |
+| ② ①과 같고 X 동결 | 동결한 도면층의 선 40을 지움 | 보이는 선 3E를 지움 |
+| 대조 — X 잠금 뒤 SELECT 「L」·X 켬 그대로 ERASE 「L」 | X의 선을 고름·지움 | 같음 |
+
+- 고치기 전 2/4 실패 → 고친 뒤 4 통과(시험 시간 0.19초 — 무게표에 넣지 않음, 무게 없는 파일 4 → 5). ALL 갈래는 거르기 셈을 옮기기만 함(가짜 엔진이라 장면이 없어
+  ALL은 새 시험으로 못 셈 — ALL·L 고르기를 쓰는 옛 시험이 끝 묶음에서 통과).
+- 옛 기대 열아홉 파일(마지막·ALL 고르기를 쓰거나 견주는 askcard476·asktip477·askwhole478·plural472·latecallbacks366·biglist460·pickdocs648·compareimport612·
+  pickspace649·compareexport613·dim 여섯·layerfilter 둘·grips/gripedit)은 고치기 전 160 통과, 끝 묶음(127파일 — 첫 번에 통과, 시험 845·건너뜀 34)에서도 통과.
+  typecheck 오류 0. 첫 화면 조각 raw +0 B(gzip +1 B — 조각 이름 몫)·편집기 조각 +22 B.
+- 이번에 안 고친 길: lisp `(ssget "P")`·마지막 객체(lisp-host)·주석 축척 고르기 모음(annoscale-core) — ROADMAP 649차 줄 ③ 그대로. 같은 도움말의 ALL 규칙(끈 도면층
+  객체도 고르고 잠긴 도면층 객체는 뺌)이 이 앱 ALL(끔·동결 뺌·잠금 받음)과 다름 — ERASE ALL이 끈 도면층 객체를 지우게 되는 쪽이라 결정 거리(ROADMAP 650차 줄).
+- 다음 후보·결정 거리: ROADMAP 650차 줄.
+
 ## 2026-12-10(649차): 공간을 바꾼 뒤 이전(P)·마지막(L) 고르기가 다른 공간의 객체를 고르던 것 고침
 
 작업자가 고른 거리(649차 지시문 — 648차 다음 후보). 먼저 App의 `last…` 필드 여덟(`lastCommand`·`lastMove`·`lastPickClick`·`lastClickTouch`·`lastPointRequest`·
