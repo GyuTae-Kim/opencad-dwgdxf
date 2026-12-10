@@ -1409,14 +1409,22 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 잠긴 도면층의 남은 길(660차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 659차 다음 후보 ⓐ~ⓓ): MVSETUP 뷰포트 축척(S)과
+  VPLAYER 전체(A)·현재 제외(X)·현재(C)·새 동결(N)이 잠긴 도면층 뷰포트를 바꾸던 것을 659차 거르기 한 곳(`app/vpcmds.ts` `changeableVps` — MVSETUP은
+  `pickViewports`)으로 고침(VPLAYER 도움말 잠금 문장 없음 — 원칙). 구속 명령(AUTOCONSTRAIN·뒤에 고른 GCPARALLEL 등)이 처음 구속하는 잠긴 도면층 객체를
+  움직이던 것을 `lockedInStore(app, adding)`으로 고침. 고치기 전 진짜 App 15 가운데 7 틀림. 해치 경계 고르기·REFSET·GROUP은 가드. 바뀐 동작은 CHANGELOG 660차 절.
+  결정 거리: 잠긴 도면층 객체에 구속을 더할지(기하 구속 도움말 잠금 문장 없음 — 참조만 함 ↔ 구속 더함 = 바꿈, 원칙끼리 부딪침 — 리드가 정함).
+  다음 후보(660차 셈 — 코드만): ⓐ LAYVPI(`vpcmds.ts` — 다른 뷰포트에 `freezeOps`)·도면층 특성 관리자의 뷰포트 동결 칸이 잠긴 도면층 뷰포트 동결 목록을
+  바꾸는지 진짜 App으로 ⓑ 치수 구속(DIMCONSTRAINT·DCLINEAR)의 잠긴 선 — 같은 고침을 지나나 진짜 App 셈 0(과도 구속 물음 대화 상자 길)
+  ⓒ `constraints-hook.ts` `lockedInStore(st)`가 `constraints-pick.ts`와 같은 셈을 따로 둠(편집 따라가기 — 기록만 세는 것이 맞는지 함께).
 - [x] 잠긴 도면층의 뷰포트·그리기 순서(659차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ①~④): 도면층 잠금 도움말
   「When a layer is locked, none of the objects on that layer can be modified until you unlock the layer.」대로 바꾸는 길은 거름 — MVIEW 켜기·끄기·
   뷰 잠금과 VPLAYER 뷰포트 선택(S)(`app/vpcmds.ts` `pickViewports` 한 곳, VPLAYER ? 조회는 `inquiry`로 받음)·TEXTTOFRONT·HATCHTOBACK(`unlockedOnly`).
-  고치기 전 진짜 App 14 가운데 5 틀림. 바뀐 동작은 CHANGELOG 659차 절. CONVERTPSTYLES는 그대로(원칙 부딪침).
+  고치기 전 진짜 App 14 가운데 5 틀림. 바뀐 동작은 CHANGELOG 659차 절. CONVERTPSTYLES는 그대로(원칙 부딪침) — **결정(12-10 — 그대로: 도면 단위 변환)**.
   다음 후보(659차 셈 — 코드만): ⓐ AUTOCONSTRAIN과 구속 명령 전체(한 객체 고르기 `pickCurve` 포함)가 잠긴 객체를 `lockedInStore`(움직이지 않는 객체)로
   받음 — 구속을 더하는 것이 「수정」인지 함께 ⓑ MVSETUP 축척(S)(`app/filecmds-layout.ts`)이 잠긴 도면층 뷰포트 축척을 바꾸는지 진짜 App으로
   ⓒ VPLAYER 전체(A)·현재(C)·현재 제외(X)·새 동결(N)은 객체 고르기가 아니라 잠긴 도면층 뷰포트도 바꿈 — AutoCAD 동작 근거 먼저
-  ⓓ 해치 경계 고르기·REFSET·그룹 구성원(바꾸지 않는 길 — 받음) 가드.
+  ⓓ 해치 경계 고르기·REFSET·그룹 구성원(바꾸지 않는 길 — 받음) 가드. (660차가 처리 — ⓐ 잠긴 객체 움직임은 풀림·구속 더하기는 결정 거리, ⓑ·ⓒ 풀림, ⓓ 가드)
 - [x] 객체 선택 「ALL」·리스프 `(ssget "A")` 도면층 규칙(658차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑥·⑧):
   객체 선택 ALL은 AutoCAD SELECT 「All … except those objects on frozen or on locked layers.」대로 끈 도면층 객체는 고르고 동결·잠긴 도면층
   객체는 뺌(`DocState.allPick` — ALL 갈래의 장면·편집 겹 객체). ssget 「A」(「All objects are selected.」)는 「:L」(「Allows for the selection of
@@ -1431,10 +1439,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   확정 이름뿐(새 참조를 만드는 자리 13곳) — 축척을 빼고 찾으면 새 참조 엇갈림이 모든 배율로 넓어져 고치지 않음. 맞는 꼴 넷만 가드(COPY·복사 없는 SCALE·
   -INSERT 배율 2·고른 것 없는 -INSERT — 4 통과). 643~657차 결정 거리(줄 · 요약 · 정해야 할 것 · 풀리는 근거):
   ① 646차 — MVSETUP 뷰포트 축척(S)·해치 경계 고르기·REFSET·그룹 구성원이 잠긴 도면층 객체를 받음 · 빼야 하는지 · AutoCAD가 이 길에서 잠긴 도면층을 빼는 도움말.
-  **해치 경계 고르기·REFSET·그룹 구성원은 그대로(659차 — 바꾸지 않는 길, AutoCAD 원칙; 가드는 다음 차수) · MVSETUP 축척(S)은 바꾸는 길 — 660차 뒤 차수**
+  **해치 경계 고르기·REFSET·그룹 구성원은 그대로(659차 — 바꾸지 않는 길, AutoCAD 원칙) + 가드(660차 — `tests/app/lockrest660.test.ts`) · MVSETUP 축척(S)은 풀림(660차 — AutoCAD처럼, `pickViewports`)**
   ② 646·647차 — TEXTTOFRONT가 잠긴 도면층 문자·치수의 그리기 순서를 바꿈 · 그리기 순서도 「수정」인지 · DRAWORDER·TEXTTOFRONT 잠금 도움말. **풀림(659차 — AutoCAD처럼; HATCHTOBACK 함께)**
   ③ 647차 — CONVERTPSTYLES(도면 전체 변환)·AUTOCONSTRAIN(`lockedInStore`)이 잠긴 도면층 객체도 바꿈 · 뺄지 · 두 명령의 잠금 도움말.
-  **CONVERTPSTYLES는 그대로(659차 — 원칙끼리 부딪침: 도면 전체가 한 플롯 스타일 방식, 리드가 정함) · AUTOCONSTRAIN은 바꾸는 길 — 구속 명령 전체와 함께 다음 차수**
+  **CONVERTPSTYLES는 결정(12-10 — 그대로: 도면 단위 변환) · AUTOCONSTRAIN·구속 명령이 처음 구속하는 잠긴 객체를 움직이던 것은 풀림(660차 — `lockedInStore`가 더하는 구속까지 셈), 잠긴 객체에 구속을 더할지는 결정 거리(공식 문장 없음 — 원칙끼리 부딪침)**
   ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말. **풀림(659차 — AutoCAD처럼)**
   ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거.
   ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**
