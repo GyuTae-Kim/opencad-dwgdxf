@@ -34,8 +34,9 @@ describe('치수 스타일 값 캐시', () => {
     const outside = dims.map((d) => rawDimVars(doc, d));
     const inside = withDimVarsCache(() => dims.map((d) => rawDimVars(doc, d)));
     expect(inside).toEqual(outside);
-    // 하위 스타일·옛 변수·스타일 없음·재지정·확장 자료가 실제로 다른 값을 낸다(시험이 비지 않게)
-    expect(outside.map((r) => r.DIMTXT)).toEqual([2.5, 5, 3, 9, 4.2, 2.5, 2.5, 5]);
+    // 하위 스타일·옛 변수·스타일 없음·재지정·확장 자료가 실제로 다른 값을 낸다(시험이 비지 않게).
+    // 676차: 표에 없는 이름(NOSUCH)은 머리말 $DIMTXT 9가 아니라 STANDARD 값 0.18(그리기·조회와 같은 스타일 고르기 한 곳 `dimStyleOf`)
+    expect(outside.map((r) => r.DIMTXT)).toEqual([2.5, 5, 3, 0.18, 4.2, 2.5, 2.5, 5]);
     expect([outside[2]!.DIMLUNIT, outside[2]!.DIMATFIT, outside[4]!.DIMDEC, outside[5]!.DIMLTYPE]).toEqual([4, 3, 3, 'DASHED']);
   });
 

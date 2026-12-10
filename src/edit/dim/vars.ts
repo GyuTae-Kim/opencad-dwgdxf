@@ -81,6 +81,17 @@ export function childStyleOf(doc: CadDocument, d: { dimStyle: string; dimType?: 
 }
 
 /**
+ * 치수·공차가 가리키는 치수 스타일을 고르는 한 곳(676차): 그 종류의 하위 스타일 ?? 그 이름(빈 이름은 Standard) ?? STANDARD.
+ * 이름이 표에 없으면(다른 프로그램이 스타일 표를 빼고 저장한 파일) STANDARD 값으로 본다 — AutoCAD의 처음 치수 스타일이 STANDARD
+ * (AutoCAD 원칙 — 「없는 스타일 → STANDARD」 문장 없음). STANDARD도 없을 때만 스타일 없음(머리말 $DIM…). 그리기(render/build.ts)·
+ * 편집 커널(rawDimVars)·조회(app/inquiry.ts)가 이 하나를 쓴다 — 전에는 그리기·분해만 STANDARD, 편집 커널·조회는 머리말로 물러나
+ * 같은 이름의 공차와 치수(또는 편집 뒤 다시 지은 치수 블록)가 다른 글 높이·자릿수로 그려졌다
+ */
+export function dimStyleOf(doc: CadDocument, d: { dimStyle: string; dimType?: number; subtype?: string }): DimStyle | undefined {
+  return childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle || 'Standard')) ?? doc.dimStyles.get('STANDARD');
+}
+
+/**
  * 한 편집 안에서 치수 스타일에서 오는 값(기본값 + 스타일 + 옛 변수 + 스타일 확장 자료)을 스타일마다 한 번만 푼다.
  * 77차 — 치수 1만 개를 옮기면 치수마다 기본값 74개를 펼치고 스타일 값을 덮어써 다시 만들기 시간의 약 4분의 3이었다.
  * 스타일 값은 선종류 표(핸들 → 이름)에도 기대므로 문서가 바뀌지 않는 구간(편집 작업을 모으는 동안)에만 쓴다
@@ -144,7 +155,7 @@ export function rawDimVars(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle'
   const hit = styleCache?.get(key);
   if (hit) out = { ...hit };
   else {
-    const base = styleVars(doc, childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle || 'Standard')));
+    const base = styleVars(doc, dimStyleOf(doc, d));
     styleCache?.set(key, base);
     out = styleCache ? { ...base } : base;
   }
@@ -219,11 +230,14 @@ export function linearFactor(doc: CadDocument, lfac: number | string | undefined
   return f < 0 && dimSpace(doc, d) === 'model' ? 1 : Math.abs(f);
 }
 
-/** rawDimVars(doc, d).DIMLFAC만 같은 차례로(재지정 144 → 치수 종류의 하위 스타일 또는 스타일 값 → 스타일이 없으면 머리말 $DIMLFAC → 기본값) */
+/**
+ * rawDimVars(doc, d).DIMLFAC만 같은 차례로(재지정 144 → 스타일 고르기 한 곳 `dimStyleOf`의 스타일 값 → 스타일이 없으면 머리말 $DIMLFAC → 기본값).
+ * 676차: 표에 없는 스타일 이름이면 STANDARD 값(전에는 머리말 — rawDimVars와 함께 바꿈)
+ */
 function rawLfac(doc: CadDocument, d: Parameters<typeof rawDimVars>[1]): number | string | undefined {
   const ov = d.overrides;
   if (ov && '144' in ov) return ov[144];
-  const ds = childStyleOf(doc, d) ?? doc.dimStyles.get(tableKey(d.dimStyle || 'Standard'));
+  const ds = dimStyleOf(doc, d);
   if (ds) return ds.vars.DIMLFAC ?? DIM_VAR_DEFAULTS.DIMLFAC;
   const h = doc.header.get('$DIMLFAC');
   return typeof h === 'number' || typeof h === 'string' ? h : DIM_VAR_DEFAULTS.DIMLFAC;
