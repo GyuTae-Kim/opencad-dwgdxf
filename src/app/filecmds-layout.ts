@@ -14,6 +14,7 @@ import type { DocState } from './docstate';
 import { baseName } from './export';
 import { createLayer } from './layers';
 import { createLayoutOps, defaultPlot, mediaName, nextLayoutName } from './layoutcmds';
+import { memOf } from './modify2-util';
 import { PAPERS, unitMm } from './plot';
 import { paperOf } from './papers';
 import { paperInfo } from './scene';
@@ -137,10 +138,23 @@ const offsetRect = (r: Rect, at: Pt, k: number): Rect => [at.x + r[0] * k, at.y 
 // MVSETUP
 // ---------------------------------------------------------------------------
 
-/** 세션 동안의 MVSETUP 옵션 */
-const mv = { layer: '', limits: false, units: '' as '' | 'mm' | 'inch' | 'ft' | 'm', origin: null as Pt | null };
-/** 배치 키 → 제목 블록의 도면 영역(작성(C)의 기본 영역) */
-const titleAreas = new Map<string, Rect>();
+/** 도면을 연 동안의 MVSETUP 옵션(파일에 저장하지 않음) */
+interface MvSetup {
+  layer: string;
+  limits: boolean;
+  units: '' | 'mm' | 'inch' | 'ft' | 'm';
+  origin: Pt | null;
+  /** 배치 키 → 제목 블록의 도면 영역(작성(C)의 기본 영역) */
+  areas: Map<string, Rect>;
+}
+/**
+ * 문서마다 둔다 — AutoCAD MVSETUP은 AutoLISP 루틴이고 AutoLISP 변수는 열린 도면마다 제 이름 공간에 있다.
+ * 모듈 값이면 다른 도면의 도면층 이름(그 도면 표에 없음)·원점·제목 블록 영역이 이 도면의 기본값이 된다(638차)
+ */
+function mvOf(st: DocState): MvSetup {
+  const m = memOf(st);
+  return (m.mvsetup ??= { layer: '', limits: false, units: '', origin: null, areas: new Map<string, Rect>() }) as MvSetup;
+}
 
 const MAIN_KW: Keyword[] = [
   { key: 'A', label: '정렬' },
@@ -342,7 +356,7 @@ async function mvsetup(app: App, ctx: CommandContext): Promise<void> {
           else if ('keyword' in t && t.keyword === 'U') undo();
           else if ('keyword' in t && t.keyword === 'O') {
             const o = await ctx.getPoint('이 시트의 새 원점 지정:');
-            if ('point' in o) mv.origin = o.point;
+            if ('point' in o) mvOf(st).origin = o.point;
             continue;
           } else if ('enter' in t || ('keyword' in t && t.keyword === 'I')) await titleStep(app, ctx, st, key, commit);
           break;
@@ -421,7 +435,7 @@ async function createStep(ctx: CommandContext, st: DocState, key: string, commit
   }
   if (choice === 0) return;
   const pr = paperRects(st, key);
-  const fallback = titleAreas.get(key) ?? pr?.printable ?? null;
+  const fallback = mvOf(st).areas.get(key) ?? pr?.printable ?? null;
   const area = await askRect(ctx, '경계 영역의 첫 번째 점 지정:', fallback);
   if (!area) return;
   let rects: Rect[];
@@ -483,6 +497,7 @@ async function scaleStep(ctx: CommandContext, st: DocState, key: string, commit:
 }
 
 async function optionsStep(app: App, ctx: CommandContext, st: DocState): Promise<void> {
+  const mv = mvOf(st);
   for (;;) {
     const r = await ctx.getPoint('옵션 입력 [도면층(L)/한계(LI)/단위(U)/외부 참조(X)] <종료>:', {
       keywords: [
@@ -557,6 +572,7 @@ async function titleStep(app: App, ctx: CommandContext, st: DocState, key: strin
   if (!pr || !lay) return;
   const landscape = pr.paper[2] - pr.paper[0] >= pr.paper[3] - pr.paper[1];
   const sheet = isoSheet(ISO_SHEETS[n - 1]!.key, landscape)!;
+  const mv = mvOf(st);
   const unitMmOf = mv.units === 'inch' ? 25.4 : mv.units === 'ft' ? 304.8 : mv.units === 'm' ? 1000 : mv.units === 'mm' ? 1 : pr.mmPerUnit;
   const k = 1 / unitMmOf;
   const at = mv.origin ?? { x: pr.paper[0], y: pr.paper[1] };
@@ -564,7 +580,7 @@ async function titleStep(app: App, ctx: CommandContext, st: DocState, key: strin
   ops.push({ kind: 'add', block: key, entity: insert });
   if (mv.limits) ops.push({ kind: 'layout', key, before: lay, after: { ...lay, limitsMin: { x: at.x, y: at.y }, limitsMax: { x: at.x + sheet.w * k, y: at.y + sheet.h * k } } });
   commit(ops);
-  titleAreas.set(key, offsetRect(sheet.area, at, k));
+  mv.areas.set(key, offsetRect(sheet.area, at, k));
   ctx.print(`ISO ${sheet.key} 도면 틀과 제목 블록을 넣었습니다(블록 ${ft(insert.block)}, 제목 칸은 속성 — ATTEDIT·더블클릭으로 고칩니다).`);
 }
 
@@ -807,7 +823,7 @@ async function layoutWizard(app: App, ctx: CommandContext): Promise<void> {
     const { key, s } = pendingPick;
     pendingPick = null;
     const pr = paperRects(st, key);
-    const area = await askRect(ctx, '첫 번째 구석 지정:', titleAreas.get(key) ?? pr?.printable ?? null);
+    const area = await askRect(ctx, '첫 번째 구석 지정:', mvOf(st).areas.get(key) ?? pr?.printable ?? null);
     if (!area || !pr) return;
     const owner = st.doc.blocks.get(key)?.recordHandle;
     const first = Math.max(1, ...layoutVps(st, key).map((v) => v.id)) + 1;
@@ -857,7 +873,7 @@ async function layoutWizard(app: App, ctx: CommandContext): Promise<void> {
     const t = titleBlockInsert(app, st, sheet, at, 1 / unit, currentProps(app).layer, layout.blockRecord);
     ops.unshift(...t.ops);
     ops.push({ kind: 'add', block: key, entity: t.insert });
-    titleAreas.set(key, area);
+    mvOf(st).areas.set(key, area);
   }
   st.session.commit({ label: 'LAYOUTWIZARD', ops, group: ctx.group });
   ctx.print(`배치 "${ft(s.name)}"을(를) 만들었습니다(${paperOf(s.paper)?.label ?? s.paper}, ${s.landscape ? '가로' : '세로'}${sheet ? `, ISO ${sheet.key} 제목 블록` : ''}).`);
