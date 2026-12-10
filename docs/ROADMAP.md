@@ -1299,6 +1299,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   비교 설정 창은 칸마다 바로 바꿈 — `setCompareVars` 열쇠 여럿 부름 0): 가드 둘(U·REDO 도면 칸 견줌·설정 명령 둘 뒤 U).
 - [ ] 결정 거리(642차, 셈만 — 판단 섞임): 사전 없는 도면(R12 DXF)의 도면 변수 바꿈(FIELDEVAL·도면 비교 변수·DIMLAYER — `app/docvars.ts` 기억 갈래)은 확정 작업이 없어 U가
   그 바꿈 대신 앞 명령을 되돌린다(진짜 App 셈 — 필드 넣기 → FIELDEVAL 5 → U 한 번이 필드 넣기를 되돌림). 파일에 자리가 없는 값을 되돌리기에 넣는 작업 종류를 새로 둘지 판단.
+- [x] 잠긴 도면층의 객체를 바꾸던 편집 명령(643차 — 작업자가 고름, 새 갈래): CHPROP·CHANGE(특성(P)·변경점)·LAYMCH·LAYCUR가 고른 객체를 잠금으로 거르지 않아
+  잠긴 도면층 선의 색·도면층·끝점을 말없이 바꿨다(AutoCAD는 잠긴 도면층 객체를 편집 명령에서 빼고 바꾸지 않음) — 다른 편집 명령(MOVE 등 29곳)과 같은
+  `unlockedOnly(app, await ctx.getSelection(…))`로(뺀 수 알림, 같은 셈 한 곳 `app/layers.ts`). 시험 `tests/app/lockedit643.test.ts`(진짜 App 12개): 고치기 전 5/12 실패,
+  대조 MOVE·잠기지 않은 도면층 가드 여섯. 이미 다른 꼴로 거르는 길(코드 셈): 특성 팔레트(`propedit.ts` `lockedLayers`)·FIND 바꾸기·표 칸·MLEDIT·-OBJECTSCALE·구속·UPDATEFIELD.
+- [ ] 다음 후보(643차, 코드 셈 — 진짜 명령 셈 전): `getSelection`을 쓰면서 잠금 거르기 낱말이 없는 편집 파일 — `app/annoscale.ts`(5곳 — `annoscale-core.ts` 잠금 줄과
+  어디서 이어지는지 먼저)·`dashcmds-hatch.ts`(4곳)·`hatchcmd.ts`(해치 편집)·`textedit/dom.ts`·`textedit/editor.ts`(글 편집)·`util2-select.ts`·`refedit.ts`(작업 세트)·
+  `editcmds2-query.ts`(그룹)·`filecmds-layout.ts`; 그립 끌기·Delete 키·문맥 메뉴 길(`app.ts`·`ui/shell.ts`)도 진짜 App으로 셈. 객체를 바꾸지 않는 것(조회·고르기·내보내기·보기)은 셈 밖.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

@@ -3,6 +3,28 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(643차): 잠긴 도면층의 객체를 CHPROP·CHANGE·LAYMCH·LAYCUR가 바꾸던 것 고침
+
+작업자가 고른 거리(새 갈래 — 잠긴 도면층 객체를 바꾸는 편집 길). AutoCAD는 잠긴 도면층의 객체를 고를 수는 있어도 편집 명령에서 빼고(「N개가 잠긴 도면층에 있습니다」)
+바꾸지 않는다. 이 앱의 편집 명령은 고르기(`ctx.getSelection` — 잠금을 거르지 않음) 뒤에 `unlockedOnly`(`app/layers.ts`)로 거르는데(MOVE 등 29곳),
+CHPROP·CHANGE(특성(P)·변경점 — `app/propcmds.ts`)와 LAYMCH·LAYCUR(`app/laytools.ts`)는 거르지 않아 잠긴 도면층 선의 색·도면층·끝점을 말없이 바꿨다.
+이제 네 명령도 같은 `unlockedOnly(app, await ctx.getSelection(…))`로 거르고 뺀 수를 「잠긴 도면층의 객체 N개는 뺐습니다.」로 알린다(새 도우미 0).
+특성 팔레트(`propedit.ts` `lockedLayers`)·FIND 바꾸기·표 칸·MLEDIT·-OBJECTSCALE·구속·UPDATEFIELD는 이미 다른 꼴로 거른다(코드 셈).
+
+| 셈(`tests/app/lockedit643.test.ts` — 진짜 App, 잠긴 도면층 L의 선 0,0 → 100,0, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| CHPROP 색상(C) 1 | 선 바뀜 · 알림 0 | 그대로 · 「잠긴 도면층의 객체 1개는 뺐습니다.」 |
+| CHANGE 특성(P) 색상(C) 1 | 선 바뀜 | 그대로 · 알림 |
+| CHANGE 변경점 150,0 | 끝점 옮김 | 그대로 · 알림 |
+| LAYMCH 이름(N) B | 「1개 객체가 도면층 "B"(으)로 변경되었습니다.」 | 그대로 · 알림 |
+| LAYCUR | 「1개 객체가 현재 도면층 "0"(으)로 변경되었습니다.」 | 그대로 · 알림 |
+| 대조 MOVE 0,0 → 10,0 | 그대로 · 알림(이미 거름) | 같음 |
+| 가드 — 잠기지 않은 도면층의 선, 다섯 꼴 + MOVE | 여섯 모두 바뀜 | 같음 |
+
+- 고치기 전 5/12 실패 → 고친 뒤 12 통과(시험 파일 0.10초 — 무게표에 넣지 않음, 무게 없는 파일 7 → 8).
+- 옛 기대 시험(slothint109 — LAYCUR를 잠기지 않은 도면층으로 부름·undogroup636)은 고치기 전·뒤 모두 통과.
+- 다음 후보(코드 셈): 해치 편집·글 편집·-OBJECTSCALE 쪽(`annoscale.ts`)·그룹·참조 편집 작업 세트·그립 끌기·Delete 키·문맥 메뉴 길 — ROADMAP 643차 줄.
+
 ## 2026-12-10(642차): 사전 없는 옛 도면(R12)에서 FIELDEVAL을 바꿔도 적용되지 않던 것 고침
 
 작업자가 고른 거리(641차가 남긴 작은 거리 둘). 639차 FIELDEVAL(`app/fieldcmds.ts` `fieldEval`·`setFieldEval`)은 641차 도면 변수 도우미(`app/docvars.ts`) 이전 꼴이라

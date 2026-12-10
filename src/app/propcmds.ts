@@ -18,6 +18,7 @@ import { addEntities, currentElevation, currentProps } from './draw';
 import { askRgb, matchKeyword } from './dashcmds-ask';
 import { form } from './ui/dom';
 import { ft } from './filetext';
+import { unlockedOnly } from './layers';
 import { uiText } from './i18n-text';
 
 type Pt = { x: number; y: number };
@@ -323,7 +324,8 @@ export function registerPropCommands(app: App): void {
     name: 'CHPROP',
     title: '특성 변경',
     async run(ctx) {
-      const hs = await ctx.getSelection('객체 선택:');
+      // 잠긴 도면층의 객체는 빼고 알린다(643차 — 다른 편집 명령과 같은 `unlockedOnly`; 전에는 잠긴 객체의 색·도면층 등을 바꿨다)
+      const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:'));
       if (hs.length) await changeProps(app, ctx, hs, 'CHPROP');
     },
   });
@@ -333,7 +335,8 @@ export function registerPropCommands(app: App): void {
     aliases: ['-CH'],
     title: '변경',
     async run(ctx) {
-      const hs = await ctx.getSelection('객체 선택:');
+      // 특성(P)·변경점 모두 잠긴 도면층의 객체는 빼고 알린다(643차 — 전에는 잠긴 선의 끝점까지 옮겼다)
+      const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:'));
       if (!hs.length) return;
       const r = await ctx.getPoint('변경점 지정 또는 [특성(P)]:', { keywords: [{ key: 'P', label: '특성' }] });
       if ('keyword' in r) await changeProps(app, ctx, hs, 'CHANGE');

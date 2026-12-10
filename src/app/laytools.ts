@@ -9,7 +9,7 @@ import type { EditOp } from '../edit/session';
 import { hintOnce, modifyOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
-import { currentLayer, patchLayers, setCurrentLayer } from './layers';
+import { currentLayer, patchLayers, setCurrentLayer, unlockedOnly } from './layers';
 import { ft } from './filetext';
 
 /** 객체를 골라 그 도면층 이름, 또는 이름(N)으로 입력 */
@@ -125,7 +125,8 @@ export function registerLayerToolCommands(app: App): void {
     title: '도면층 일치',
     async run(ctx) {
       const st = app.active!;
-      const hs = await ctx.getSelection('변경할 객체 선택:');
+      // 잠긴 도면층의 객체는 빼고 알린다(643차 — 다른 편집 명령과 같은 `unlockedOnly`; 전에는 잠긴 객체의 도면층을 바꿨다). LAYCUR도 같다
+      const hs = unlockedOnly(app, await ctx.getSelection('변경할 객체 선택:'));
       if (!hs.length) return;
       const n = await pickLayer(app, ctx, '대상 도면층에 있는 객체 선택 또는 [이름(N)]:', true);
       if (!n || n === 'done') return;
@@ -141,7 +142,7 @@ export function registerLayerToolCommands(app: App): void {
     title: '객체를 현재 도면층으로',
     async run(ctx) {
       const st = app.active!;
-      const hs = await ctx.getSelection('현재 도면층으로 변경할 객체 선택:');
+      const hs = unlockedOnly(app, await ctx.getSelection('현재 도면층으로 변경할 객체 선택:'));
       if (!hs.length) return;
       const cur = currentLayer(app);
       const set = new Set(hs);
