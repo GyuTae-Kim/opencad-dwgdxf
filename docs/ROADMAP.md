@@ -967,6 +967,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   지금 폴리선 경로·LWPOLYLINE 꼴 / 세 점 호 — 원호 객체 그립 꼴 / 현 높이 — 원호 STRETCH 꼴) ② 모서리 경로의 원호·타원·스플라인 끝 꼭짓점과 조각(중간)
   그립을 더할지(그립 id `p{k}.{i}` 차례가 바뀜). 추천: E(고리 끊김)가 가장 분명 — 같은 `hatchGrip`의 폴리선 경로 규칙(볼록도 그대로)을 모서리 경로 원호
   모서리에도 쓰면 LWPOLYLINE과 같아진다. 셈 시험은 어긋남을 굳히지 않게 커밋하지 않았다.
+  **결정(12-10 — 그대로: AutoCAD도 연관 해치는 제어 그립 하나·경계는 경계 객체로)** — Autodesk 해치 공통 옵션 도움말 「When you select an associative
+  hatch, a single, circular grip called the control grip is displayed.」·경계는 「can be modified only by changing its associated boundary objects」,
+  비연관 해치는 「you modify the boundaries of the hatch object itself」(670차 확인). ①은 문장 없음 — 603차가 E를 LWPOLYLINE과 같은 볼록도 그대로로
+  풀어 그대로. ②는 다름: AutoCAD 비연관 해치는 조각 그립(「a linear segment grip has an option to convert the segment to an arc, or to add a vertex」)이
+  있고 앱 해치는 조각 그립 0(`hatchGrips`는 꼭짓점만 — LWPOLYLINE은 `m{i}`·`segmentGrip`) — 그립 id·다기능 메뉴가 바뀌는 큰 일이라 670차 줄 다음 후보.
   603차에 E만 고침(리드가 정함 — 볼록도 그대로): `hatchGrip` 모서리 경로 갈래가 앞 원호 모서리의 나아가는 끝이 끄는 꼭짓점이면 그 끝도 옮기고
   볼록도 그대로 다시 지음(`stretch.ts` `stretchArcEdge` keepBulge). 고치기 전 2/6 실패(반시계·시계), 시험 `tests/app/hatchgripedge603.test.ts`.
   앞 모서리가 타원·스플라인이면 고치지 않음(코드 셈 1 — 끝이 따라오지 않음). A·C·F·G는 그대로 결정 거리.
@@ -1453,8 +1458,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   결정 거리(669차 — 리드): 치수 스타일에 없는 변수의 기본값을 MEASUREMENT로 가를지(DIMTXT·DIMASZ 도움말 처음 값 0.18 imperial / 2.5 metric) —
   지금은 관리자·편집 커널(`edit/dim/vars.ts`)·DWG 저장(`io/dwg/writer/tables.ts`)·조회가 영국식 기본값 표 하나, 그리기(`render/build.ts` `dimVars`)는
   기본값 → 머리말 $DIM → 스타일 꼴이라, 가르면 화면만이 아니라 그림·저장이 바뀐다(원칙 부딪침 — 고치지 않음).
+  **결정(12-10 — 그대로: 빈 치수 변수는 서식 파일이 아닌 처음 값)** — 미터식 2.5는 새 도면 서식 파일(acadiso.dwt)이 정하는 처음 값이지 빈 변수를
+  채우는 값이 아니고(MEASUREMENT 도움말은 해치·선종류 파일 고르기를 말함), 관리자·편집 커널·저장·그리기가 모두 0.18(`DIM_VAR_DEFAULTS`) 하나를 쓴다
+  (670차 적음 — 앱 코드 0).
   다음 후보(669차 셈 — 코드만): ⓐ -STYLE 높이 물음 입력이 `Number(r.text)`라 건축·공학 단위 글(`0'-3"`)을 못 읽음(TEXT 높이 물음 `parseFloat`도 같은 갈래)
+  — **풀림(670차 — AutoCAD처럼 두 물음을 `parseLength` 한 곳으로)**
   ⓑ 위 그리기 길과 편집 커널이 빈 치수 변수를 다르게 품(머리말 $DIM을 볼지).
+- [x] 문자 높이 물음이 피트-인치·분수 길이 꼴 입력을 못 읽던 것(670차 — 리드가 정함, 669차 ⓐ): -STYLE 높이 물음(`app/dashcmds-tables.ts` `Number`)과
+  TEXT 높이 물음(`app/textedit/commands.ts` `askLength` `parseFloat`)을 다른 길이 물음(383차)과 같은 `parseLength` 한 곳으로. 고치기 전 진짜 App 어긴 것 6
+  (-STYLE 건축 `0'-3"`·`3"`·`1/2` 거절, TEXT 건축 `0'-3"` 거절·`1'` → 1·`1/2` → 1 — `tests/app/heightinput670.test.ts`). 근거: AutoLISP getdist 「The user
+  can also specify a distance by entering a number in the AutoCAD current distance units format.」 바뀐 동작은 CHANGELOG 670차 절.
+  같은 차수 적기(앱 코드 0): 669차 결정 거리(빈 DIMTXT·DIMASZ) → 결정(12-10 — 그대로)·602차 결정 거리(해치 그립) → 결정(12-10 — 그대로).
+  결정 거리(670차): 십진 도면(LUNITS 2)에서 피트-인치 입력(`0'-3"`)을 받을지 — Autodesk 지원 글 요지는 십진 도면이면 받지 않음; 앱은 383차부터 모든 길이
+  물음이 `parseLength`로 단위와 상관없이 받음(두 높이 물음도 이제 같음) — 바꾸면 모든 길이 물음이 바뀌어 리드 몫.
+  다음 후보(670차 셈 — 코드만): ⓐ 비연관 해치의 조각 그립(AutoCAD 「linear segment grip」 — 호로 바꾸기·꼭짓점 더하기)이 없음(`edit/geom/grips.ts`
+  `hatchGrips`는 꼭짓점만 — 폴리선 경로는 LWPOLYLINE `segmentGrip`을 다시 쓸 수 있음; 모서리 경로 원호·타원·스플라인 끝은 그립도 없음).
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
