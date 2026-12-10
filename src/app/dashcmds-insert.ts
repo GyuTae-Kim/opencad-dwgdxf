@@ -18,7 +18,7 @@ import { makeAttribs } from './blocks';
 import { addEntities, currentElevation, currentProps } from './draw';
 import { commitResults } from './modify';
 import { previewOf } from './modify2-util';
-import { askAngleDeg, askLine, askOption, askReal, askRgb, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
+import { askAngleDeg, askLine, askNameWord, askOption, askReal, askRgb, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
 import { attReq } from './sysvars';
 import type { Pt } from './view';
 import { ft } from './filetext';
@@ -82,14 +82,14 @@ export function registerDashInsertCommands(app: App): void {
       const last = lastBlock.get(doc) ?? '';
       let name = '';
       for (;;) {
-        const t = await askWord(ctx, `블록 이름 입력 또는 [?]${last ? ` <${ft(last)}>` : ''}:`);
+        const t = await askNameWord(ctx, `블록 이름 입력 또는 [?]${last ? ` <${ft(last)}>` : ''}:`);
         if (t === null) {
           if (!last) return;
           name = last;
           break;
         }
         if (t === '?') {
-          listBlocks(ctx, (await askWord(ctx, '나열할 블록 입력 <*>:')) ?? '*');
+          listBlocks(ctx, (await askNameWord(ctx, '나열할 블록 입력 <*>:')) ?? '*');
           continue;
         }
         name = t;
@@ -287,9 +287,10 @@ export function registerDashInsertCommands(app: App): void {
         ctx.print('전역 속성 값 편집 수행 중.');
         visibleOnly = await askYN(ctx, '화면에 보이는 속성만 편집하시겠습니까?', true);
       }
-      const bspec = (await askWord(ctx, '블록 이름 사양 입력 <*>:')) ?? '*';
-      const tspec = (await askWord(ctx, '속성 태그 사양 입력 <*>:')) ?? '*';
-      const vspec = (await askWord(ctx, '속성 값 사양 입력 <*>:')) ?? '*';
+      // 사양은 이름 목록(askNameWord — 630차: 친 「01,02」·「1.50,2.50」·「10<45」를 점으로 읽어 「1,2」 등으로 바꿔 고르지 않은 속성을 바꿨다)
+      const bspec = (await askNameWord(ctx, '블록 이름 사양 입력 <*>:')) ?? '*';
+      const tspec = (await askNameWord(ctx, '속성 태그 사양 입력 <*>:')) ?? '*';
+      const vspec = (await askNameWord(ctx, '속성 값 사양 입력 <*>:')) ?? '*';
       const like = (s: string, spec: string) => matchNameList([s], spec).names.length > 0 || (spec === '\\' && s === '');
       // 후보 블록 참조
       let inserts: InsertEntity[];
@@ -428,7 +429,7 @@ export function registerDashInsertCommands(app: App): void {
               break;
             }
             case 'S': {
-              const v = await askWord(ctx, `새 문자 스타일 입력 <${ft(a.style)}>:`);
+              const v = await askNameWord(ctx, `새 문자 스타일 입력 <${ft(a.style)}>:`);
               if (v === null) break;
               const ts = doc.textStyles.get(tableKey(v));
               if (!ts) {
@@ -442,7 +443,7 @@ export function registerDashInsertCommands(app: App): void {
               break;
             }
             case 'L': {
-              const v = await askWord(ctx, `새 도면층 이름 입력 <${ft(a.layer)}>:`);
+              const v = await askNameWord(ctx, `새 도면층 이름 입력 <${ft(a.layer)}>:`);
               if (v === null) break;
               const l = doc.layers.get(tableKey(v));
               if (!l) {
