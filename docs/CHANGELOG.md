@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-10(648차): 이전(P)·마지막(L) 고르기가 다른 도면의 핸들로 이 도면 객체를 고르던 것 고침
+
+작업자가 고른 거리(648차 지시문 (ㄴ) — STEP 469·470차 꼴: App의 기억을 한 길이 채우고 다른 문서가 읽는 자리). 먼저 (ㄱ)(잠금 낱말이 있는 `src/app` 47파일 안에서
+명령마다 거르는지)를 셌다 — 객체를 바꾸면서 거르지 않는 길은 뷰포트 특성 길(MVIEW 켜기·끄기·뷰 잠금과 `pickVps` 선택 — 결정 거리)뿐이라 (ㄴ)으로 옮겼다.
+App의 `| null` 필드 26(리드 수와 같음)과 그 둘레 기억 가운데, 객체 선택 물음의 이전(P)·마지막(L)이 쓰는 핸들 목록(`lastSelection`·`lastCreated`)이 App 하나에 있어
+문서를 바꿔도 남고, 지금 도면의 객체 색인(`entityIndex.has`)으로만 걸렀다. 핸들은 도면마다 따로 매기므로(새 도면 둘은 같은 핸들 글로 시작) 도면 A에서 남긴 핸들 글이
+도면 B의 같은 핸들 객체 — 전혀 다른 객체 — 를 골라 지웠다. 선택 세트와 핸들은 그 도면 안의 것이라(AutoCAD SELECT의 이전·마지막도 그 도면의 선택 세트·객체)
+다른 도면의 핸들 글은 이 도면에서 뜻이 없다 — 규격 밖 판단 아님. 이제 고르기 단서를 문서마다 두고(`app/app.ts` `pickMemoOf(st)` — `lastSelection`·`lastCreated`는
+지금 도면의 단서를 읽고 쓰는 접근자라 바깥에서 부르는 곳은 그대로), 확정 고리(`app/edits.ts`)는 만든 객체를 그 문서의 단서에 넣는다(전에는 App 하나의 목록).
+
+| 셈(`tests/app/pickdocs648.test.ts` — 진짜 App, 새 도면 A·B를 `App.addDocument`처럼 편집 관리자에 잇고 `activate`로 바꿈, 꼴마다 따로) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| ① A 선(3E)을 고른 SELECT → B ERASE 「P」 | B 선 3E(다른 선)를 지움 | B 선 그대로(B 직전 선택 없음) · A로 돌아와 「P」는 A 선을 지움 |
+| ② B 선 둘(3E·3F) → A 선(3E) → B ERASE 「L」 | B 첫 선 3E를 지움 | B 마지막 선 3F를 지움 |
+| 대조 — 같은 도면 안 「L」·「P」 | 둘째 선·고른 선을 지움 | 같음 |
+
+- 고치기 전 2/3 실패 → 고친 뒤 3 통과(시험 시간 0.11초 — 무게표에 넣지 않음, 무게 없는 파일 2 → 3). 시험 틀 덧: `makeApp`의 빈 세션은 편집 관리자를 잇지 않아
+  같은 도면에서도 「L」이 비었다 — 두 문서 모두 `edits.attach` + 확정 고리로 이음(진짜 App의 `addDocument`와 같은 잇기).
+- 같은 단서를 읽어 함께 고쳐지는 길(따로 세지 않음): 연속·기준선 치수가 직전 치수를 찾는 `lastCreated`(dimcmds·dimsmart)·lisp `(entlast)`·`(ssget "P")`·주석 축척 고르기 모음(annoscale-core).
+- (ㄱ) 셈 밖(코드 셈): TCIRCLE·HATCHGENERATEBOUNDARY(새 객체만)·MKLTYPE·BCOUNT·ATTOUT·ATTEXT(조회·내보내기)·VPLAYER·LAYVPI 객체 고르기(도면층 이름만)·
+  TRIM·EXTEND 모서리 고르기·참조 객체 고르기 — 바꾸지 않음. OBJECTSCALE 무리(`annotativeOf`)·TCASE 등(`pickTargets`)·TEXTMASK·DIM 정렬·분산(`dimsIn`)은 도우미로 이미 거름.
+- (ㄴ) 셈 밖(코드 셈): `hotGrip`(채우자마자 GRIPEDIT가 읽고 비움)·`hoverHandle`(문서 바꿈이 비움)·`lastCommand`(명령 이름)·요청 안 상태들(취소가 비움).
+- 옛 기대 열두 파일(진짜 App에 `lastSelection`·`lastCreated`를 넣거나 견주는 insertname630·mpedit-exit217·textmask-3dface215·latecallbacks366·grips/gripedit·annoscale/hooks·
+  dim 여섯)은 고치기 전 118 통과, 끝 묶음(124파일 — 첫 번에 통과, 시험 846·건너뜀 34)에서도 통과. typecheck 오류 0. 첫 화면 조각 +0 B(편집기 조각 +341 B).
+- 다음 후보·결정 거리: ROADMAP 648차 줄.
+
 ## 2026-12-10(647차): 잠긴 도면층의 객체를 PLOTSTYLE이 바꾸던 것 고침
 
 작업자가 고른 거리(646차 다음 후보 — 고르기 뒤 잠금 거르기 없이 객체를 바꾸는 남은 명령). AutoCAD는 잠긴 도면층의 객체를 수정 명령에서 뺀다
