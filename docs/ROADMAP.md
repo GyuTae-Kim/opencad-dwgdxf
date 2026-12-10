@@ -1173,6 +1173,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   셈). `blkcmds-xref.ts:522`(-XBIND 종속 이름)는 `참조|이름` 꼴이라 「|」 든 글이 점으로 읽히지 않을 것(코드 셈 — 진짜 명령으로 세지 않음). ② 로컬 도우미
   `editcmds2-query.ts` `askWordLine`(그룹·UCS 이름 65·270·335 — `getPoint({ allowText })`만이라 점이면 '' → 말없이 끝낼 수 있음, 코드 셈). ③ 626차 다음
   후보 ①(섞인 파일)·④(625차 표 3~7)는 그대로.
+  (②와 ①의 `blkcmds-misc.ts:502`(DIMEX)는 629차가 셈·고침 — ①의 나머지·③은 629차 다음 후보)
+- [x] GROUPEDIT·PLAN 이름 물음·DIMEX 이름 목록의 좌표 꼴 글(629차 — 작업자가 고름, 628차 다음 후보 ②·① 조각): 그룹·UCS 이름 로컬 도우미
+  `app/editcmds2-query.ts` `askWordLine`에 `rawText`(클릭·Enter는 전처럼 '') — GROUPEDIT 이름 바꾸기 「01,02」·「10<45」·「@1,2」·그룹 고르기 이름(N)
+  「01,02」·PLAN UCS(U) 「01,02」가 쓸 수 없는·없는 이름 알림 없이 말없이 끝나던 것. `app/blkcmds-misc.ts` DIMEX(명령행 모드) 이름 목록을 `askNameWord`로 —
+  「01,02」 → 고르지 않은 치수 스타일 1·2를 내보냄·「100,200,300」 → 300을 뺌. 고치기 전 5/12(`askWordLine`)·2/15(DIMEX) 실패, 시험
+  `tests/app/groupname629.test.ts`(가드 — 보통 이름·수 글 「1.50」·「A,B」·Enter·「?」 목록·DIMEX Enter).
+- [ ] 다음 후보(629차, 셈 못 함 — 고치지 않음): ① `blkcmds-misc.ts:203`(TINSERT 블록 이름 — 명령행 모드, 블록 이름에 쉼표·`<`를 못 써 알림 글의 이름만 갈림,
+  표 객체가 있어야 셈)·-BLOCK 나열(`blockdefine.ts:465` — 「01,02」면 1·2를 나열할 수 있음, 등록에 `AttribMaker`)·`blkcmds-xref.ts:522`(-XBIND 종속 이름 —
+  `참조|이름` 꼴, 코드 셈). `blkcmds-misc.ts:64`(UNDEFINE·REDEFINE 명령 이름)는 알림에 이름이 없고 명령 이름에 쉼표·`<`가 없어 코드 셈 0으로 봄.
+  ② 626차 다음 후보 ①(섞인 파일)·④(625차 표 3~7)는 그대로.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —

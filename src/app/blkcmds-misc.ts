@@ -13,7 +13,7 @@ import { anchorOf, cellAt, cellRect } from '../edit/table/model';
 import type { App, Command, CommandContext } from './app';
 import { blockGeometry, geometryBounds } from './blockpreview';
 import { makeAttribs, userBlocks } from './blocks';
-import { askOption, askReal, askRealAngle, askWord, askYN, fmt4 } from './dashcmds-ask';
+import { askNameWord, askOption, askReal, askRealAngle, askWord, askYN, fmt4 } from './dashcmds-ask';
 import { addEntities, currentProps } from './draw';
 import { baseName } from './export';
 import { lispSession } from './lisp';
@@ -499,7 +499,8 @@ function registerDimFile(app: App): void {
       let full = true;
       let fileName = `${baseName(st.saveName)}.dim`;
       if (commandLineMode(app)) {
-        const spec = (await askWord(ctx, `내보낼 치수 스타일 이름 입력 <${ft(cur)}>:`)) ?? cur;
+        // 이름 목록(쉼표)은 친 글 그대로 — 점으로 읽으면 「01,02」가 「1,2」, 「100,200,300」이 「100,200」이 되었다(629차, askNameWord)
+        const spec = (await askNameWord(ctx, `내보낼 치수 스타일 이름 입력 <${ft(cur)}>:`)) ?? cur;
         const m = matchNameList(all, spec);
         for (const u of m.unmatched) ctx.print(`치수 스타일 "${ft(u)}"을(를) 찾을 수 없습니다.`, 'err');
         names = m.names;

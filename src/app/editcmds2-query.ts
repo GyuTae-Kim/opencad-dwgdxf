@@ -105,9 +105,12 @@ async function pickGroup(app: App, ctx: CommandContext): Promise<GroupInfo | nul
   }
 }
 
-/** 공백을 포함하지 않는 글 한 줄(이름) */
+/**
+ * 공백을 포함하지 않는 글 한 줄(이름). 친 좌표 꼴 글(01,02·10<45·@1,2)도 점으로 읽지 않고 글 그대로(rawText — 629차: 점이면 ''가 되어
+ * GROUPEDIT·PLAN이 쓸 수 없는 이름·없는 이름 알림 없이 말없이 끝났다; 627차 -LAYER 로컬 도우미 꼴). 클릭·Enter는 전처럼 ''
+ */
 async function askWordLine(ctx: CommandContext, prompt: string): Promise<string> {
-  const r = await ctx.getPoint(prompt, { allowText: true });
+  const r = await ctx.getPoint(prompt, { allowText: true, rawText: true });
   return 'text' in r ? r.text : '';
 }
 
