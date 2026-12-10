@@ -172,19 +172,33 @@ export class DocState {
     const k = tableKey(e.layer);
     const l = this.layers.get(k);
     if (l && (!l.on || l.frozen)) return false;
+    return !this.vpFrozen(h, k);
+  }
+
+  /**
+   * MSPACE 중인 배치 뷰포트에서 동결한(VPLAYER — VP 동결) 도면층의 모형 객체인가 — 그 뷰포트에서 안 보임(VPLAYER Freeze 「Objects on
+   * frozen layers are not displayed, regenerated, or plotted.」). 뷰포트 찾기는 `msViewportEntity` 한 곳이고 `shown`(662차)·`thawed`(681차)가
+   * 같이 쓴다. 그 뷰포트는 모형 공간만 비추니 종이 공간 객체는 VP 동결과 상관없다(문서 전체를 훑는 ssget 「A」가 종이 객체를 빼지 않게)
+   */
+  private vpFrozen(h: string, layerKey: string): boolean {
     const vp = this.msViewportEntity;
-    return !vp || !vp.frozenLayers.some((n) => tableKey(n) === k);
+    return !!vp && this.session.ownerOf(h) === MODEL_SPACE && vp.frozenLayers.some((n) => tableKey(n) === layerKey);
   }
 
   /**
    * 동결하지 않은 도면층의 객체인가(동결은 그리기 상태 `layers` — `shown`과 같은 칸). 리스프 `ssget` 「A」(658차)와 객체 선택 「ALL」
    * (`allPick`)이 같이 쓴다. AutoLISP ssget: 「A」 = 「All objects are selected.」, 「X」 = 「Entire database.」(끔·동결 도면층까지 받는다고
    * 따로 적힘), 「:L」 = 「Allows for the selection of unlocked layers only.」 — 잠금을 빼는 꼴이 따로 있으니 「A」만이면 잠긴 도면층 객체도
-   * 받고, 「X」만 동결까지 받으니 「A」는 동결 도면층만 뺀다(전에는 「A」가 「X」와 같아 동결한 도면층 객체까지 받았다)
+   * 받고, 「X」만 동결까지 받으니 「A」는 동결 도면층만 뺀다(전에는 「A」가 「X」와 같아 동결한 도면층 객체까지 받았다).
+   * 681차: MSPACE 중이면 그 뷰포트에 VP 동결한 도면층의 모형 객체도 동결로 센다 — AutoCAD SELECT 「All … except those objects on frozen
+   * or on locked layers.」의 frozen과 VPLAYER 「Freeze」가 같은 낱말이고 그 뷰포트에서 같은 결과(안 보임)라 662차 원칙(보이는 객체 = 그
+   * 뷰포트에서 보이는 것)과 같은 쪽(전에는 도면층 표만 봐 ERASE 「ALL」이 그 뷰포트에서 보이지 않는 객체까지 지웠다)
    */
   thawed(h: string): boolean {
     const e = this.doc.entityIndex.get(h);
-    return !!e && !this.layers.get(tableKey(e.layer))?.frozen;
+    if (!e) return false;
+    const k = tableKey(e.layer);
+    return !this.layers.get(k)?.frozen && !this.vpFrozen(h, k);
   }
 
   /**
