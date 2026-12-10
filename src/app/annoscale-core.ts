@@ -512,6 +512,8 @@ function looksAnnotative(doc: DocState['doc'], e: Entity): boolean {
  * (-INSERT 등)라 원본이 없다 — 지금 주석 축척을 받는다(AutoCAD와 같음; 전에는 고르기 모음의 같은 블록·배율 참조 축척 목록을 받았다).
  * 짝이 클립보드 사본(붙여넣기)이고 같은 도면에 원본이 그대로면 그 색인 원본이 짝이다(683차 — `pasteWithScales`가 적음; 전에는 고르기 모음에서
  * 내용으로 찾아, COPYCLIP 뒤 이전 선택이 바뀌면 원본을 놓쳐 지금 축척 하나만 받거나 내용이 같은 다른 객체의 표현을 받았다).
+ * 짝이 클립보드 표현을 쓰는 붙여넣기 사본(다른 도면 — 666차, 같은 도면에서 잘라 냄·지운 원본 — 668차)이면 고르기 모음을 보지 않는다(684차 —
+ * 확정 고리가 `pasteSource`로 클립보드 표현을 받는다; 전에는 받는 도면 이전 선택에 내용이 같은 주석 객체가 있으면 그 객체의 표현을 받았다).
  * 그 밖의 짝 없는 객체는 전과 같이 지금 고른 것·직전 선택(복사 명령이 고른 객체)에서 종류·내용이 같은 주석 객체.
  * 같은 내용 원본이 여럿이면 이 확정에서 가장 적게 쓴 것(같으면 모음 차례 — 655차): 한 번에 복사한 원본 여럿이 복사본마다 제 짝을
  * 받는다(복사는 원본과 같은 차례로 복사본을 낸다 — 대칭·회전·축척 복사·붙여넣기·배열도 같음, 656차 셈). 원본이 하나면 늘 그것(배열처럼 한 원본의 복사본 여럿 — 전과 같음).
@@ -526,6 +528,7 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity, used: 
     return !!s && !s.foreign && s.records.length > 0;
   };
   const c = copySourceOf(e);
+  if (c && pasting?.scaleOf.has(c)) return null;
   const o = (c && pasting?.live.get(c)) ?? c;
   if (o && st.doc.entityIndex.get(o.handle) === o) {
     if (o.type !== e.type || !usable(o)) return null;
