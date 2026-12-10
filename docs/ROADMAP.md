@@ -1369,6 +1369,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   셈 전; `DocState.inSpace`를 함께 쓰는 꼴). ② `(ssget "A")`는 `allMain`(모든 공간의 맨 위 객체)을 받음 — 도움말 「All objects are selected.」 + 공통 「지금 공간이
   아닌 객체를 거름」 글로는 지금 공간만이 맞을 수 있으나 「X」(「all entities in the database」)와 갈리는 뜻을 더 봐야 함(코드 셈 — 근거 먼저). ③ 650차 ③(VP
   동결 도면층의 L) 그대로 — SELECT 「frozen」이 뷰포트 동결을 뜻하는지 근거 먼저. 650차 결정 거리(ALL 끔·잠금 규칙)는 그대로.
+  (652차 셈: ①은 `findCopySource`가 후보마다 `ownerOf(…) === tableKey(block)`(복사본과 같은 공간 블록)을 이미 봐 다른 공간 객체는 원본이 못 됨 — 코드 셈,
+  거르지 않음은 틀린 셈. ②는 같은 Remarks 줄이 「세트는 두 공간을 담을 수 있고 쓸 때 거른다」라 A 결과 자체보다 쓰는 자리가 먼저 — 652차가 고침)
+- [x] 리스프 `command`가 다른 공간의 객체를 명령 선택에 넣던 것(652차 — 작업자가 고름, 651차 다음 후보 ② 셈에서 나옴): `app/lisp-host.ts` 객체 선택 갈래가
+  핸들이 도면에 있는지만 봐 배치에서 `(command "ERASE" (ssget "X") "")`가 모형 객체도 지움. `ssget` Remarks 「… when the selection set is used in an operation,
+  ssget filters out objects from the space not currently in effect」대로 그 한 곳이 `DocState.inSpace`를 씀(「X」·「A」 결과는 그대로). 시험
+  `tests/app/lispcmdspace652.test.ts`(진짜 App + 리스프 + ERASE 5개): 고치기 전 4/5 실패, 지금 공간 객체 이름 대조는 같음.
+- [ ] 다음 후보·결정 거리(652차): ① 리스프가 「객체 하나」 물음(`lisp-host` `req.kind === 'entity'` 갈래 — FILLET·DIMEDIT 등 객체 하나를 묻는 명령)에 다른
+  공간 객체 이름을 넣으면 그대로 받음(코드 셈 — 진짜 App 셈 전; AutoCAD가 이때 무엇을 내는지 근거 먼저). ② `(ssget "A")`를 지금 공간만으로 — 650차 ALL 규칙
+  결정 거리와 엮임(그대로). ③ 651차 ③(VP 동결 도면층의 L) 그대로 — 근거 먼저.
 - [x] 다중 지시선 스플라인 지시선 분해의 첫 화살촉 방향(583차 — 582차 다음 후보 조각, 리드가 정함): 그리기는 맞춤 곡선 첫 표본 현(`render/build.ts:2233~2249`),
   분해(`edit/geom/explode.ts` `explodeMLeader`)는 첫 두 점의 현이라 첫 구간이 굽으면 분해 뒤 화살촉이 그림과 다른 쪽(점 셋 약 18도·넷 약 28도).
   이제 582차 `explodeLeader`처럼 곡선을 한 번 지어 SPLINE과 화살촉에 함께 쓰고 방향은 둘째 조정점 쪽(시작 접선). 고치기 전 3/8 실패(가드 다섯 —
