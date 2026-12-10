@@ -200,6 +200,11 @@ interface SelectRequest {
 
 type Request = PointRequest | EntityRequest | SelectRequest;
 
+/** 마지막 점(LASTPOINT — z: 그 점을 Z와 함께 정했을 때) */
+type LastPoint = (Pt & { z?: number }) | null;
+/** 문서마다 기억(648·661차): 직전 선택(P)·만든 객체(L)·마지막 점·다시 부를 직전 명령 */
+type DocMemo = { prev: string[]; created: string[]; point: LastPoint; command: string | null };
+
 export type { CommitHook, ContextMenuItem, ContextMenuProvider, EntityClickHandler, InputFilter, PendingInput, PointFilter, ResolvedPoint } from './hooks';
 
 /** 점 요청 옵션(CommandContext.getPoint) */
@@ -358,7 +363,13 @@ export class App {
   private acqCandidate: { p: Pt; timer: number } | null = null;
   private request: Request | null = null;
   private running: { name: string; ctrl: AbortController } | null = null;
-  private lastCommand: string | null = null;
+  /** 다시 부를 직전 명령(Enter·스페이스·오른쪽 클릭) — 지금 도면의(661차 — 문서마다 기억 `recall`) */
+  private get lastCommand(): string | null {
+    return this.recall.command;
+  }
+  private set lastCommand(name: string | null) {
+    this.recall.command = this.noDocRecall.command = name;
+  }
   private groupSerial = 0;
   /** 고른 핸들을 넓히는 고리(PICKSTYLE 그룹 선택 등) */
   selectionExpander: ((handles: string[]) => string[]) | null = null;
@@ -428,15 +439,26 @@ export class App {
   private dragFor: PointRequest | null = null;
   /**
    * 문서마다 고르기 단서 — 직전 선택(P)·만든 객체(L·연속 치수의 직전 치수·`entlast`). 648차: 전에는 App 하나에 둬 다른 도면에서 남긴
-   * 핸들 글이 이 도면의 같은 핸들 객체(다른 객체)를 골랐다 — 핸들은 도면마다 따로 매긴다(AutoCAD 이전·마지막도 그 도면의 객체)
+   * 핸들 글이 이 도면의 같은 핸들 객체(다른 객체)를 골랐다 — 핸들은 도면마다 따로 매긴다(AutoCAD 이전·마지막도 그 도면의 객체).
+   * 661차: 마지막 점(`point` — LASTPOINT·@ 상대 좌표·LINE Enter 이어 그리기)·다시 부를 직전 명령(`command`)도 문서마다 — 전에는 App
+   * 하나라 도면 B로 바꾸면 도면 A의 점·명령을 썼다. AutoCAD는 여러 도면을 열면 도면마다 따로 쥔다(LASTPOINT 「Saved in: Not-saved」)
    */
-  private readonly pickMemo = new WeakMap<DocState, { prev: string[]; created: string[] }>();
-  /** 그 문서의 고르기 단서(처음이면 만듦; 문서가 없으면 버리는 빈 단서) */
-  pickMemoOf(st: DocState | null): { prev: string[]; created: string[] } {
-    if (!st) return { prev: [], created: [] };
+  private readonly pickMemo = new WeakMap<DocState, DocMemo>();
+  /** 그 문서의 고르기 단서·마지막 점·직전 명령(처음이면 만듦; 문서가 없으면 버리는 빈 단서) */
+  pickMemoOf(st: DocState | null): DocMemo {
+    if (!st) return { prev: [], created: [], point: null, command: null };
     let m = this.pickMemo.get(st);
-    if (!m) this.pickMemo.set(st, (m = { prev: [], created: [] }));
+    if (!m) this.pickMemo.set(st, (m = { prev: [], created: [], point: null, command: null }));
     return m;
+  }
+  /**
+   * 도면이 없을 때(시작 화면·모두 닫은 뒤)의 마지막 점·직전 명령 — 전처럼 마지막으로 쓴 값(앱 하나; 270차 — 모두 닫은 뒤 Enter가 직전
+   * 명령을 다시 불러 「열린 도면이 없습니다」를 알림). 두 접근자의 set이 지금 도면 칸과 함께 적는다
+   */
+  private readonly noDocRecall: Pick<DocMemo, 'point' | 'command'> = { point: null, command: null };
+  /** 지금 도면의 마지막 점·직전 명령 칸(661차 — `lastPoint`·`lastCommand`가 읽고 쓰는 한 곳) */
+  private get recall(): Pick<DocMemo, 'point' | 'command'> {
+    return this.active ? this.pickMemoOf(this.active) : this.noDocRecall;
   }
   /** 직전 선택(P 옵션) — 지금 도면의 */
   get lastSelection(): string[] {
@@ -452,8 +474,13 @@ export class App {
   set lastCreated(hs: string[]) {
     this.pickMemoOf(this.active).created = hs;
   }
-  /** 마지막 점(LASTPOINT). z: 그 점을 Z와 함께 정했을 때(좌표 입력의 Z·3D 명령의 정점) — @ 상대 좌표가 잇는다 */
-  lastPoint: (Pt & { z?: number }) | null = null;
+  /** 마지막 점(LASTPOINT) — 지금 도면의(661차). z: 그 점을 Z와 함께 정했을 때(좌표 입력의 Z·3D 명령의 정점) — @ 상대 좌표가 잇는다 */
+  get lastPoint(): LastPoint {
+    return this.recall.point;
+  }
+  set lastPoint(p: LastPoint) {
+    this.recall.point = this.noDocRecall.point = p;
+  }
   private cursorWorld: Pt | null = null;
   private windowStart: { screen: Pt; world: Pt; viaClick: boolean } | null = null;
   private pickers = new Map<string, Picker>();

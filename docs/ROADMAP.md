@@ -1409,11 +1409,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ④ 653차 ①·③·④ 그대로.
   (657차 셈: ①은 진짜 App으로 틀림 — 축척 복사 셋 꼴에서 B 복사본이 1:2를 잃고, 거꾸로 B를 이전 선택·지금 고름에 둔 채 -INSERT 배율 1로 새로 넣은 참조가 B의
   축척 목록(2)을 받음. 가를 단서가 없어 고치지 않고 결정 거리 ⑪로. ②는 같은 짝 단서가 있어야 — 결정 거리 ⑫로.)
+- [x] 마지막 점·다시 부를 직전 명령을 도면마다(661차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 657차 결정 거리 ⑤): `App.lastPoint`·
+  `lastCommand`가 앱 하나라 도면 B에서 `@` 상대 좌표·LINE Enter 이어 그리기·리스프 LASTPOINT·Enter 다시 부르기가 도면 A의 점·명령을 쓰던 것을 648차
+  문서마다 기억(`app/app.ts` `pickMemoOf`)의 두 칸으로 고침(AutoCAD MDI — 도면마다 따로, LASTPOINT 「Saved in: Not-saved」). 고치기 전 진짜 App 9 가운데 8 틀림
+  (`tests/app/lastdoc661.test.ts`). 새 도면은 앱의 「없음」 동작 그대로, 도면이 하나도 없을 때는 옛 동작(마지막으로 쓴 값 — 270차 시험). 공간(모형·배치)마다는
+  나누지 않음(「current space」는 좌표 표현 뜻). 바뀐 동작은 CHANGELOG 661차 절. 660차 결정 거리(잠긴 객체에 구속 더하기)는 **결정(12-10 — 그대로)**을 적음.
+  다음 후보(661차 셈 — 코드만): ⓐ 명령 중 친 최근 입력(`recentInputs` — 오른쪽 클릭 최근 입력)·최근 명령(`recentCommands`)이 앱 하나 — AutoCAD가 도면마다
+  두는지 근거 먼저(INPUTHISTORYMODE 등) ⓑ 도면이 하나도 없을 때의 다시 부르기(옛 동작 그대로 둠) — AutoCAD 도면 없는 상태 근거가 있으면.
 - [x] 잠긴 도면층의 남은 길(660차 — 리드가 정함, 사용자 결정 12-10 「오토캐드와 같은 방향으로」 — 659차 다음 후보 ⓐ~ⓓ): MVSETUP 뷰포트 축척(S)과
   VPLAYER 전체(A)·현재 제외(X)·현재(C)·새 동결(N)이 잠긴 도면층 뷰포트를 바꾸던 것을 659차 거르기 한 곳(`app/vpcmds.ts` `changeableVps` — MVSETUP은
   `pickViewports`)으로 고침(VPLAYER 도움말 잠금 문장 없음 — 원칙). 구속 명령(AUTOCONSTRAIN·뒤에 고른 GCPARALLEL 등)이 처음 구속하는 잠긴 도면층 객체를
   움직이던 것을 `lockedInStore(app, adding)`으로 고침. 고치기 전 진짜 App 15 가운데 7 틀림. 해치 경계 고르기·REFSET·GROUP은 가드. 바뀐 동작은 CHANGELOG 660차 절.
   결정 거리: 잠긴 도면층 객체에 구속을 더할지(기하 구속 도움말 잠금 문장 없음 — 참조만 함 ↔ 구속 더함 = 바꿈, 원칙끼리 부딪침 — 리드가 정함).
+  **결정(12-10 — 그대로: 잠긴 객체 기하는 안 바뀜)**(구속을 더해도 `lockedInStore`가 잠긴 객체를 움직이지 않는 객체로 셈 — 잠금 원칙은 객체 기하·특성에 대한 것으로 봄; 661차가 적음)
   다음 후보(660차 셈 — 코드만): ⓐ LAYVPI(`vpcmds.ts` — 다른 뷰포트에 `freezeOps`)·도면층 특성 관리자의 뷰포트 동결 칸이 잠긴 도면층 뷰포트 동결 목록을
   바꾸는지 진짜 App으로 ⓑ 치수 구속(DIMCONSTRAINT·DCLINEAR)의 잠긴 선 — 같은 고침을 지나나 진짜 App 셈 0(과도 구속 물음 대화 상자 길)
   ⓒ `constraints-hook.ts` `lockedInStore(st)`가 `constraints-pick.ts`와 같은 셈을 따로 둠(편집 따라가기 — 기록만 세는 것이 맞는지 함께).
@@ -1442,9 +1450,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   **해치 경계 고르기·REFSET·그룹 구성원은 그대로(659차 — 바꾸지 않는 길, AutoCAD 원칙) + 가드(660차 — `tests/app/lockrest660.test.ts`) · MVSETUP 축척(S)은 풀림(660차 — AutoCAD처럼, `pickViewports`)**
   ② 646·647차 — TEXTTOFRONT가 잠긴 도면층 문자·치수의 그리기 순서를 바꿈 · 그리기 순서도 「수정」인지 · DRAWORDER·TEXTTOFRONT 잠금 도움말. **풀림(659차 — AutoCAD처럼; HATCHTOBACK 함께)**
   ③ 647차 — CONVERTPSTYLES(도면 전체 변환)·AUTOCONSTRAIN(`lockedInStore`)이 잠긴 도면층 객체도 바꿈 · 뺄지 · 두 명령의 잠금 도움말.
-  **CONVERTPSTYLES는 결정(12-10 — 그대로: 도면 단위 변환) · AUTOCONSTRAIN·구속 명령이 처음 구속하는 잠긴 객체를 움직이던 것은 풀림(660차 — `lockedInStore`가 더하는 구속까지 셈), 잠긴 객체에 구속을 더할지는 결정 거리(공식 문장 없음 — 원칙끼리 부딪침)**
+  **CONVERTPSTYLES는 결정(12-10 — 그대로: 도면 단위 변환) · AUTOCONSTRAIN·구속 명령이 처음 구속하는 잠긴 객체를 움직이던 것은 풀림(660차 — `lockedInStore`가 더하는 구속까지 셈), 잠긴 객체에 구속을 더할지는 결정 거리(공식 문장 없음 — 원칙끼리 부딪침) → 결정(12-10 — 그대로: 잠긴 객체 기하는 안 바뀜)**
   ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말. **풀림(659차 — AutoCAD처럼)**
-  ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거.
+  ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거. **풀림(661차 — AutoCAD처럼; 도면마다 `pickMemoOf`)**
   ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**
   ⑦ 650~653차 — 뷰포트마다 동결(VP 동결)한 도면층의 마지막(L) · 빼야 하는지 · SELECT 「frozen」이 VP 동결도 뜻하는지.
   ⑧ 652·653차 — 리스프 `(ssget "A")`를 지금 공간만으로 · ⑥과 함께 · ssget 「A」·「X」 공간 규칙 도움말. **풀림(658차 — AutoCAD처럼)**
