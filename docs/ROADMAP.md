@@ -1279,6 +1279,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   모듈 값 — AutoCAD 도움말의 저장 위치(도면·레지스트리)를 먼저 보고 도면이면 문서마다(판단 섞이면 결정 거리)(639차가 고침). ③ 블록 팔레트 최근 항목 `app/blkcmds-palette.ts:60`
   `recent`가 문서 없이 블록 이름만 쥐는지(다른 도면에서 고르면 그 도면에 없는 블록 — 코드 셈).
   (702차 덧말: ① **풀림(702차 — 근거 Underlay Layers 「Reference Name」·특성 「Layer Display Override」 — 참조마다 `layerOff`, U 한 단계)** · ③ 남음)
+  (703차 덧말: ③ **풀림(703차 — 같음; 근거 Autodesk 「Blocks Palette」 Recent 「These blocks can come from various drawings.」 — 항목이 원본 도면을 쥐고
+  다른 도면에서 넣으면 원본 정의를 들여옴(ADCADD 길), 진짜 App 가드 `tests/app/openitems703.test.ts`)**)
 - [x] FIELDEVAL을 도면마다 — 도면 변수 사전에(639차 — 작업자가 고름, 638차 다음 후보 ②): `app/fieldcmds.ts`의 모듈 값 `evalBits`·브라우저 설정이 도면 A의 값을
   도면 B의 재생성·저장·플롯 필드 갱신과 물음 기본값에 줬고 파일에 남지 않았다. 근거: AutoCAD 도움말 FIELDEVAL 「Saved in: Drawing」(처음 값 31), DXF 참조 DICTIONARYVAR 절의
   변수 목록에 FIELDEVAL. 이제 AcDbVariableDictionary의 DICTIONARYVAR(CANNOSCALE 길 `edit/annoscale/vars.ts`)로 읽고 쓰며 명령은 DIMASSOC 꼴(같은 값이면 확정 없음).
@@ -1288,6 +1290,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   이 앱의 `updateFieldsOn`(재생성·저장·플롯)이 Date 필드를 고치는지 진짜 App으로 셈(코드 셈 못 함).
   (702차 덧말: ① **풀림(702차 — 참조마다, 638차 줄)** · ② **풀림(702차 — 근거 FIELDEVAL 도움말 Note; 자동 갱신이 Date를 고치고 있었음 — 진짜 App 3 틀림,
   이제 UPDATEFIELD만)** · ③ 남음)
+  (703차 덧말: ③ **풀림(703차 — 같음, 638차 줄; 블록 팔레트 최근 항목은 원본 도면을 쥠 — 진짜 App 가드)**)
 - [x] DIMLAYER를 도면마다 — 도면 변수 사전에(640차 — 작업자가 고름, 639차 꼴 넓힘 「도면 저장 변수를 브라우저 설정에 두는 자리」): `opencad.` 브라우저 설정 키 38개를
   AutoCAD 변수와 짝지어 도움말 「Saved in」을 보니 Drawing은 DIMLAYER와 도면 비교 변수 10뿐(PICKSTYLE·TRANSPARENCYDISPLAY·ARRAYASSOCIATIVITY·QPMODE·ANNOAUTOSCALE·
   SETBYLAYERMODE·FIELDDISPLAY·OFFSETGAPTYPE·XFADECTL 등은 Registry — 셈 0). `app/dimsmart.ts` DIM 도면층(L)이 도면 A의 값을 도면 B의 새 치수·물음 기본값에 줬고 파일에 남지 않았다.
@@ -1674,6 +1677,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 잠긴 도면층의 PDF 언더레이는 PDFLAYERS가 고치지 않음 · PDF 도면층 재지정은 파일에 쓰지 않음(결정) · 블록 팔레트 최근 항목(가드)(703차 — 리드가 정함,
+  702차 다음 후보 ⓐⓒⓓ): ① 702차 ⓐ → **풀림** — 근거 「About Locking the Objects on a Layer」(잠긴 도면층 객체는 잠금을 풀 때까지 바꿀 수 없음) + 702차
+  「Layer Display Override」(재지정은 그 언더레이 객체의 특성): PDFLAYERS는 잠긴 도면층 언더레이를 미리 고름·물음 둘 다에서 빼고 「잠긴 도면층의 객체 1개는
+  뺐습니다.」 뒤 다시 물음(`app/editcmds2-image.ts` — 643·644차 `unlockedOnly` 한 곳, 새 원문 0). 전에는 상자를 띄워 재지정을 바꿈
+  ② 702차 ⓒ → **결정(12-11 — 원칙: 저장 위치 근거가 없는 값은 파일에 짓지 않음 — 640차 HIDEXREFSCALES와 같음)** — 「UNDERLAY (DXF)」 그룹 코드 표에
+  도면층 켬끔 자리가 없고 ObjectARX 참조 쪽에도 저장 자리 문장 없음(가드: DXF 언더레이 태그·DWG 다시 읽은 언더레이가 재지정 있든 없든 같음)
+  ③ 639·638차 ③ → **풀림 — 같음** — 근거 「Blocks Palette」 Recent(여러 도면의 블록): 최근 항목이 원본 도면을 쥐고 다른 도면에서 넣으면 원본 정의를 들여옴.
+  고치기 전 진짜 App 7 가운데 2 틀림(`tests/app/openitems703.test.ts`). 바뀐 동작은 CHANGELOG 703차 절.
+  다음 후보(703차): ⓐ 702차 ⓑ(PDF 기본에서 숨은 도면층을 모두 켠 재지정은 기본 표시로 그림) ⓑ 다른 언더레이 명령(PDFADJUST·PDFCLIP 꼴 — 이미 `selectOf`가
+  잠금을 거르는지 셈 — 이번엔 PDFLAYERS만 셈).
 - [x] 날짜 필드는 UPDATEFIELD만 · PDF 언더레이 도면층 켬끔은 참조마다 · HIDEXREFSCALES 결정(702차 — 리드가 정함, 701차 다음 후보 ⓑ 셋):
   ① 639차 ② → **풀림** — 근거 AutoCAD 「FIELDEVAL (System Variable)」 Note(Date 필드는 UPDATEFIELD로 고치고 FIELDEVAL 자동 갱신으로는 고치지 않음):
   날짜 및 시간 갈래 `%<\AcVar Date …>%`는 저장·플롯·재생성 자동 갱신에서 지난 값 그대로(한 글의 다른 필드만 고침), UPDATEFIELD만 지금 날짜. 시스템 변수 갈래
@@ -1687,6 +1700,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   다음 후보(702차): ⓐ 잠긴 도면층의 PDF 언더레이도 PDFLAYERS가 객체를 고침(전에도 거르지 않음 — 643·644차 잠금 거르기와 맞출지 근거 먼저) ⓑ PDF 기본에서
   숨은 도면층을 모두 켠 재지정(빈 목록)은 `rasterPage`가 기본 표시로 그림 ⓒ `layerOff`는 DXF·DWG에 쓰지 않음(쓸 자리 근거 먼저) ⓓ 다음 열린 항목 —
   639·638차 ③(블록 팔레트 최근 항목).
+  (703차 덧말: ⓐ **풀림(703차 — 근거 「About Locking the Objects on a Layer」 잠긴 도면층 객체는 바꿀 수 없음; 잠긴 도면층 언더레이는 고르기에서 빼고 알림)** ·
+  ⓒ **결정(12-11 — 원칙: 저장 위치 근거가 없는 값은 파일에 짓지 않음 — 640차 HIDEXREFSCALES와 같음; 「UNDERLAY (DXF)」 그룹 코드에 자리 없음)** ·
+  ⓓ **풀림(703차 — 같음)** · ⓑ 남음 — 위 703차 줄)
 - [x] 사전 없는 도면의 도면 변수 바꿈 명령 취소 · 비교 중 표시 설정 바꿈 · 리스프 entmake 주석 블록 참조(701차 — 리드가 정함, 700차 전수 셈 「남음」의
   열린 항목 가장 최근 차수 셋): ① 642차 결정 거리 → **풀림** — 근거 AutoCAD 「UNDO (Command)」(되돌리지 않는 것 = 열기·닫기·저장·정보 표시·그래픽 표시·
   재생성·내보내기 — 도면 변수 바꿈은 그 밖). R12 DXF처럼 이름 있는 객체 사전이 없는 도면의 FIELDEVAL·DIMLAYER·도면 비교 변수 바꿈이 U 한 단계
@@ -1712,6 +1728,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (41묶음) · 사용자 몫(저장소 설정·꾸러미 판) 2줄(2묶음) · 남음 477줄(327묶음 — 열린 항목 222·마친 항목 안 다음 후보 97·하위 묶음 8). 「남음」은 701차부터
   (묶음 = 맨 앞 「- 」 항목·두 칸 들여쓴 ①~⑳·「  - 」). (701차 풂 — 열린 항목 가장 최근 차수 셋: 685차 ⑥·642차 결정 거리·641차 둘째, 아래 701차 줄)
   (702차 풂 — 639차 ②·638·639차 ① 풀림, 640차 ② 결정, 위 702차 줄)
+  (703차 풂 — 639·638차 ③ 풀림 — 같음, 702차 다음 후보 ⓐ 풀림·ⓒ 결정, 위 703차 줄)
   다음 후보(700차): ⓐ 아는 묶음 칸 안쪽에 숨은 깊은 모르는 칸(`prefMerge`가 안쪽 객체를 합친 칸)은 아직 던질 수 있음 ⓑ `ui/mobileview.ts` 보기 스냅
   목록이 모르는 스냅 이름(새 판 값)을 거름 — 칸이 아니라 값 ⓒ 끝이 조정점·맞춤점이 아닌(열린 매듭) 스플라인 모서리 경로는 그대로(끌기만).
 - [x] 원호 모서리가 섞인 해치 경계 그립 · 장면 전 「모두」 고르기의 숨은 주석 객체·전체 용지 뷰포트(699차 — 리드가 정함, 685차 결정 거리 ⑧ 3부 =

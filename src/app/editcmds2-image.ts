@@ -259,14 +259,18 @@ export function registerEditCmds2Image(app: App): void {
     async run(ctx) {
       const st = app.active!;
       let target: UnderlayEntity | undefined;
+      // 잠긴 도면층의 언더레이는 빼고 알린다(703차 — 재지정은 그 객체의 특성이라 확인이 객체를 바꾼다; AutoCAD 「About Locking the Objects on a Layer」
+      // 잠긴 도면층의 객체는 바꿀 수 없음 — 643·644차 `unlockedOnly` 한 곳). 미리 고른 것이 잠겼으면 물음으로
       const pre = [...st.selection].map((x) => st.doc.entityIndex.get(x)).filter(isPdf);
-      if (pre.length === 1) target = pre[0];
+      if (pre.length === 1 && unlockedOnly(app, [pre[0]!.handle]).length) target = pre[0];
       else {
         for (;;) {
           const r = await ctx.getEntity('PDF 언더레이 선택:');
           if (!('handle' in r)) return;
           const e = st.doc.entityIndex.get(r.handle);
           if (isPdf(e)) {
+            // 잠긴 도면층이면 `unlockedOnly`가 알리고 다시 묻는다(703차)
+            if (!unlockedOnly(app, [e.handle]).length) continue;
             target = e;
             break;
           }
