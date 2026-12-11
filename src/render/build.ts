@@ -2732,13 +2732,24 @@ export function imageKey(doc: CadDocument, e: { imageDef?: string }): string {
   return f ? f.replace(/^.*[\\/]/, '').toLowerCase() : '';
 }
 
-/** PDF 언더레이 열쇠: 'pdf:' + 정의 파일 이름의 마지막 부분(소문자) + '#' + 페이지 번호 */
-export function pdfUnderlayKey(doc: CadDocument, e: { definition?: string }): string {
+/**
+ * PDF 언더레이 열쇠: 'pdf:' + 정의 파일 이름의 마지막 부분(소문자) + '#' + 페이지 번호. 참조가 PDF 도면층을 끄면(`layerOff` — 702차) 끝에
+ * '!' + 끈 식별자(차례대로, 쉼표) — 그 참조만 그 그림을 쓴다(AutoCAD는 참조마다 — Underlay Layers 「Reference Name」)
+ */
+export function pdfUnderlayKey(doc: CadDocument, e: { definition?: string; layerOff?: readonly string[] }): string {
   const d = e.definition ? doc.objects.get(e.definition) : undefined;
   if (!d || d.type !== 'PDFDEFINITION') return '';
   const def = d as UnderlayDefObject;
   const f = def.fileName.replace(/^.*[\\/]/, '').toLowerCase();
-  return f ? `pdf:${f}#${pdfPageNumber(def.name)}` : '';
+  if (!f) return '';
+  const base = `pdf:${f}#${pdfPageNumber(def.name)}`;
+  return e.layerOff ? `${base}!${[...e.layerOff].sort().join(',')}` : base;
+}
+
+/** PDF 그림 열쇠가 끈 도면층 식별자(재지정 없는 열쇠면 undefined — PDF 기본 표시) */
+export function pdfKeyHidden(key: string): Set<string> | undefined {
+  const m = /#\d+!([^#]*)$/.exec(key);
+  return m ? new Set(m[1] ? m[1].split(',') : []) : undefined;
 }
 
 /** 정의 이름(페이지 번호 문자열) → 1부터 세는 페이지 번호 */

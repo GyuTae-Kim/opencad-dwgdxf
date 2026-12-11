@@ -6,7 +6,7 @@
 import type { CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
 import { tableKey } from '../core/model';
 import type { DisplayList } from '../render/displaylist';
-import { pdfPageNumber } from '../render/build';
+import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey } from '../render/build';
 import type { LayerState } from '../render/styles';
 import { SpaceScene } from './scene';
 import type { App } from './app';
@@ -50,23 +50,11 @@ export const refHooks: {
   onXrefReload: ((key: string, prev: { name: string; doc: CadDocument }, next: { name: string; doc: CadDocument }) => void) | null;
   /** 외부 참조 창의 행 오른쪽 클릭 메뉴 항목 */
   rowMenu: ((item: RefItem, closeDialog: () => void) => MenuItem[]) | null;
-  /** PDF 페이지('pdf:파일#쪽')를 그릴 때 끌 PDF 도면층 식별자(PDFLAYERS) */
-  pdfHiddenLayers: ((key: string) => ReadonlySet<string> | undefined) | null;
-} = { onXrefReload: null, rowMenu: null, pdfHiddenLayers: null };
+} = { onXrefReload: null, rowMenu: null };
 
 /** 연결한 PDF 파일의 바이트(열쇠 = 파일 이름 소문자). 연결하지 않았으면 undefined */
 export function pdfFileBytes(fileKey: string): Uint8Array | undefined {
   return pdfData.get(fileKey);
-}
-
-/** 연결한 PDF 페이지 그림을 바꾼다(PDFLAYERS로 도면층을 켜고 끈 뒤 다시 그린 페이지, 크기는 같다) */
-export function replacePdfRaster(app: App, key: string, bitmap: ImageBitmap): void {
-  bitmaps.get(key)?.close();
-  bitmaps.set(key, bitmap);
-  pixelCache.delete(key);
-  urlCache.delete(key);
-  app.view.renderer.setImage(key, bitmap);
-  app.view.requestRender();
 }
 
 /** 외부 참조 블록이 찾는 파일 열쇠(파일 이름 소문자) */
@@ -364,19 +352,28 @@ export async function linkPdfFiles(app: App, files: File[]): Promise<{ linked: s
   return { linked: linked.filter((n) => !failed.includes(n.toLowerCase())), failed };
 }
 
-/** 열린 도면들이 쓰는 PDF 페이지 중 파일이 있고 아직 그리지 않은 것을 그린다 */
+/**
+ * 열린 도면들이 쓰는 PDF 페이지 중 파일이 있고 아직 그리지 않은 것을 그린다. PDF 도면층을 끈 참조(PDFLAYERS — `layerOff`)는 그 참조의
+ * 열쇠(끈 식별자가 붙은 것)로 따로 그린다(702차 — 전에는 파일·쪽 열쇠 하나라 한 참조에서 끈 도면층이 다른 참조·다른 도면에 번짐)
+ */
 export async function renderPdfPages(app: App): Promise<{ rendered: number; failed: string[] }> {
-  const want = new Map<string, Set<number>>();
-  for (const st of app.docs)
-    for (const o of st.doc.objects.values()) {
-      if (o.type !== 'PDFDEFINITION') continue;
-      const u = o as UnderlayDefObject;
-      const fk = baseKey(u.fileName);
-      if (!pdfData.has(fk) || app.pdfPages.has(pdfKeyOf(u))) continue;
-      let set = want.get(fk);
-      if (!set) want.set(fk, (set = new Set()));
-      set.add(pdfPageNumber(u.name));
+  /** 파일 열쇠 → (그림 열쇠 → 쪽) */
+  const want = new Map<string, Map<string, number>>();
+  const add = (u: UnderlayDefObject, key: string) => {
+    const fk = baseKey(u.fileName);
+    if (!pdfData.has(fk) || app.pdfPages.has(key)) return;
+    let keys = want.get(fk);
+    if (!keys) want.set(fk, (keys = new Map()));
+    keys.set(key, pdfPageNumber(u.name));
+  };
+  for (const st of app.docs) {
+    for (const o of st.doc.objects.values()) if (o.type === 'PDFDEFINITION') add(o as UnderlayDefObject, pdfKeyOf(o as UnderlayDefObject));
+    for (const e of st.doc.entityIndex.values()) {
+      if (e.type !== 'PDFUNDERLAY' || !e.layerOff) continue;
+      const d = e.definition ? st.doc.objects.get(e.definition) : undefined;
+      if (d?.type === 'PDFDEFINITION') add(d as UnderlayDefObject, pdfUnderlayKey(st.doc, e));
     }
+  }
   if (!want.size) return { rendered: 0, failed: [] };
   const failed: string[] = [];
   let rendered = 0;
@@ -385,7 +382,7 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
     const r = await import('./pdfraster');
     const gl = app.view.renderer.gl;
     const max = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096);
-    for (const [fk, pages] of want) {
+    for (const [fk, keys] of want) {
       let opened;
       try {
         opened = await r.openPdf(pdfData.get(fk)!);
@@ -398,9 +395,8 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
         continue;
       }
       try {
-        for (const n of pages) {
-          const key = `pdf:${fk}#${n}`;
-          const page = await r.rasterPage(opened.pdf, n, max, refHooks.pdfHiddenLayers?.(key)).catch(() => null);
+        for (const [key, n] of keys) {
+          const page = await r.rasterPage(opened.pdf, n, max, pdfKeyHidden(key)).catch(() => null);
           if (!page) continue;
           bitmaps.get(key)?.close();
           bitmaps.set(key, page.bitmap);

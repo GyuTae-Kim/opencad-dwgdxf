@@ -816,6 +816,11 @@ export interface UnderlayEntity extends EntityBase {
   contrast: number;
   fade: number;
   clipBoundary: Vec2[];
+  /**
+   * 끈 PDF 도면층 식별자(PDFLAYERS·ULAYERS — 참조마다, AutoCAD 특성 「Layer Display Override」; 702차). 없으면 PDF 기본 표시.
+   * 파일에는 쓰지 않는다(이 판 쓰기 길에 자리 없음 — 전에도 저장되지 않음)
+   */
+  layerOff?: string[];
 }
 
 export interface Ole2FrameEntity extends EntityBase {
