@@ -1498,6 +1498,14 @@ export function tableKey(name: string): string {
 }
 
 /**
+ * 배치의 전체 용지 뷰포트(VIEWPORT id 1 또는 상태 1 — 배치 블록 내용을 보여 주는 창 자체)인가. 그리기는 이것을 장면에 넣지 않고(`render/build.ts`),
+ * 「모두」 꼴 고르기 범위도 장면이 없을 때 뺀다(699차 `DocState.allRange` — 범위 = 그려진 객체, 같은 셈 한 곳)
+ */
+export function isPaperView(e: Entity): boolean {
+  return e.type === 'VIEWPORT' && (e.id === 1 || e.status === 1);
+}
+
+/**
  * 블록 레코드 핸들 → 블록 정의 지도 — 그리기(build.ts `blockByRecord`)와 같은 차례(554차에 553차 `mleaderBlock`의 지도를 옮김,
  * 555차에 소거 판단도 쓰게 annotate.ts에서 이리로):
  * 블록 정의의 레코드 핸들을 먼저 넣고, 블록 레코드 표 핸들(그 이름의 블록 정의가 있을 때)이 덮는다.

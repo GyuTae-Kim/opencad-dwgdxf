@@ -1,7 +1,8 @@
 /** 열린 도면 하나의 상태(메인 스레드) */
 import type { LtVariant } from './psltscale';
 import type { CadDocument, Layout, ViewportEntity } from '../core/model';
-import { MODEL_SPACE, tableKey } from '../core/model';
+import { MODEL_SPACE, isPaperView, tableKey } from '../core/model';
+import { annoDisplayFor } from '../edit/annoscale/view';
 import { type UnitSettings, unitSettings } from '../core/units';
 import type { LayerState } from '../render/styles';
 import type { SceneMessage } from '../worker/protocol';
@@ -217,11 +218,15 @@ export class DocState {
    * 직접 뺐다: 그리지 않는 보이지 않는 객체(DXF 60)는 QSELECT·SELECTSIMILAR만, 숨긴 뒤 장면을 다시 짓기 전에는 ALL·SELECTALL만 골랐다).
    * 범위 = 지금 공간의 그려진 객체(장면 + 아직 장면에 안 든 편집 겹; 장면이 아직 없으면 문서 블록), 숨긴 객체(HIDEOBJECTS)·보이지 않는
    * 객체는 빼고 도면층 규칙은 `allPick`. 공간은 지금 공간만(SELECT 「All」 「Selects all objects in either model space or the current layout」)
+   * 699차: 장면이 아직 없을 때(문서 블록 길)도 그리기가 빼는 것을 같은 셈으로 뺀다 — 배치의 전체 용지 뷰포트(`isPaperView`)와 주석 축척 밖
+   * 주석 객체(ANNOALLVISIBLE 0 — 그리기와 같은 `annoDisplayFor(…).view`가 null). 전에는 장면이 생기면 빠지던 둘을 장면 전에는 골랐다(주석 객체를
+   * ALL이 고르는지 AutoCAD 문장 없음 → 결정(12-11 — 원칙: 보이지 않는 객체는 고르지 않음 — 695차 그대로))
    */
   allRange(): string[] {
     const scene = this.scenes.get(this.space);
     const ed = this.edits.get(this.space);
     const base = scene?.entities ?? this.doc.blocks.get(this.space)?.entities ?? [];
+    const anno = scene?.entities ? null : annoDisplayFor(this.doc, this.space);
     const seen = new Set<string>();
     const out: string[] = [];
     const take = (h: string): void => {
@@ -230,6 +235,7 @@ export class DocState {
       if (ed?.hidden.has(h) && !ed.live.has(h)) return;
       const e = this.doc.entityIndex.get(h);
       if (!e || e.invisible || this.hiddenObjects.has(h) || !this.allPick(h)) return;
+      if (!scene?.entities && (isPaperView(e) || (anno && !anno.view(e)))) return;
       out.push(h);
     };
     for (const b of base) take(b.handle);
