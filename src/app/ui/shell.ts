@@ -2625,9 +2625,8 @@ export class Shell implements UiHooks {
       const url = new URL('samples/opencad-sample.dxf', document.baseURI);
       const r = await fetch(url);
       if (!r.ok) throw new Error(String(r.status));
-      const st = await this.app.openFile('opencad-sample.dxf', await r.arrayBuffer(), 'sample', attempt);
-      // 같은 사이트 예제도 주소로 연 파일이다 — 「링크 복사」가 ?open=<예제 주소> 링크를 만든다
-      if (st) st.sourceUrl = url.href;
+      // 같은 사이트 예제도 주소로 연 파일이다 — 「링크 복사」가 ?open=<예제 주소> 링크를 만든다(692차: 탭을 열기 전에 적게 openFile에 넘김)
+      await this.app.openFile('opencad-sample.dxf', await r.arrayBuffer(), 'sample', attempt, 0, url.href);
     } catch {
       attempt.error('fetch_error');
       this.app.reportFetchError('예제 도면을 받지 못했습니다.');
@@ -2728,8 +2727,8 @@ export class Shell implements UiHooks {
               ),
             ).arrayBuffer()
           : await r.arrayBuffer();
-      const st = await this.app.openFile(name, data, 'url', attempt, URL_SHARE);
-      if (st) st.sourceUrl = target.url;
+      // 받은 주소는 탭을 열기 전에 적는다(692차 — 주소 줄 맞추기가 이 도면을 링크 도면으로 셈)
+      await this.app.openFile(name, data, 'url', attempt, URL_SHARE, target.url);
     } catch (e) {
       attempt.error('fetch_error');
       ui.setBusy(null);

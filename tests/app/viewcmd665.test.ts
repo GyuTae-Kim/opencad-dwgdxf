@@ -227,7 +227,8 @@ describe('가) 링크의 써 보기 cmd — 늘 뺌, 지금 도면 인자(?sampl
     app.activate(stB);
     const r = await copyLink();
     expect(keys(r.link)).toEqual([]);
-    expect(location.search).toBe('?sample&cmd=LINE');
+    // 692차(리드 결정 12-11 — 주소는 지금 도면): B를 고른 동안 주소 줄은 ?sample만 뺀다(cmd 등 다른 인자 그대로 — tests/app/openarg692)
+    expect(location.search).toBe('?cmd=LINE');
     await app.close(stS, true);
     history.replaceState(null, '', '/');
   });

@@ -4,6 +4,7 @@
  * 보기 링크는 주소 줄(location.href)에 해시만 바꿔 만들었다 — ?open=A(또는 예제 ?sample)로 연 뒤 다른 도면 B를 열고 복사하면 링크가 ?open=A#view=…라
  * 받는 사람의 앱은 A를 받아 B의 보기를 얹었다(그림 틀림). 링크가 파일 인자를 담을 때도 알림은 「파일은 담지 않으니」였다(글 틀림).
  * 주소 줄은 그대로 둔다(리드 결정 12-10 — 사용자가 연 주소, 링크가 북마크). 남에게 주는 링크만 지금 도면을 가리키게.
+ * 692차(리드 결정 12-11 — 12-10 결정 고침): 주소 줄도 같은 판정으로 지금 도면에 맞춘다(tests/app/openarg692) — 이 파일의 주소 줄 단언은 그 뒤 꼴.
  * 진짜 시작 길(src/editor.ts startEditor — openlink413 틀)을 같은 사이트 ?open= 주소로 세우고, VIEWLINK는 진짜 명령(standalone421 꼴)으로 부른다.
  * 클립보드는 쓴 글을 모으는 가짜. 가짜(fetch·그리기 틀·IndexedDB·시계 등)는 끝에 원래 서술자로, 주소는 '/'로 돌린다.
  */
@@ -169,7 +170,7 @@ afterEach(async () => {
   expect(unhandled, '잡히지 않은 예외·거부').toEqual([]);
 });
 
-describe('가) 링크의 파일 인자 — 지금 도면을 가리킬 때만, 주소 줄은 그대로', () => {
+describe('가) 링크의 파일 인자 — 지금 도면을 가리킬 때만(692차부터 주소 줄도 같은 판정)', () => {
   it('대조: ?open=으로 연 그 도면 그대로 복사하면 링크가 그 ?open=을 담는다', async () => {
     history.replaceState(null, '', START);
     app.activate(stA);
@@ -187,8 +188,9 @@ describe('가) 링크의 파일 인자 — 지금 도면을 가리킬 때만, �
     expect(keys(r.link)).toEqual([]);
     expect(r.link.pathname).toBe('/');
     expect(r.link.hash.startsWith('#view=')).toBe(true);
-    expect(r.after, '주소 줄 그대로 — ?open=A는 새로 고침에서 A를 다시 연다(북마크)').toBe(r.before);
-    expect(location.search).toBe('?open=samples/a-663.dxf');
+    expect(r.after, '복사는 주소 줄을 바꾸지 않는다').toBe(r.before);
+    // 692차(리드 결정 12-11 — 12-10 「주소 줄 그대로(북마크)」를 고침): B를 고른 동안 주소 줄도 ?open=을 뺀다(주소는 지금 도면 — tests/app/openarg692)
+    expect(location.search).toBe('');
   });
 
   it('대조: B에서 A로 돌아오면 다시 ?open=을 담는다', async () => {
@@ -212,8 +214,9 @@ describe('가) 링크의 파일 인자 — 지금 도면을 가리킬 때만, �
     app.activate(stB);
     const onB = await copyLink();
     expect(keys(onB.link)).toEqual([]);
-    expect(onB.after, '주소 줄 그대로').toBe(onB.before);
-    expect(location.search).toBe('?sample&cmd=LINE');
+    expect(onB.after, '복사는 주소 줄을 바꾸지 않는다').toBe(onB.before);
+    // 692차: B를 고른 동안 주소 줄은 ?sample만 뺀다(다른 인자 그대로 — tests/app/openarg692)
+    expect(location.search).toBe('?cmd=LINE');
     await app.close(stS, true);
     history.replaceState(null, '', '/');
   });
