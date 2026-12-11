@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(705차): 최근 문서 「되돌리기」 알림 24시간·PDFLAYERS로 모두 켠 PDF 도면층이 그림에 나옴·언더레이 명령 잠금 거르기(가드)
+
+주제는 리드가 정함(앱 공통 리드 결정 12-11 「최근 문서 되돌리기 알림 시간」 하나 + 702차 다음 후보 ⓑ + 703차 다음 후보).
+
+**근거.** 되돌리기 알림: WCAG 2.2 「Understanding SC 2.2.1: Timing Adjustable (Level A)」(https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html)
+— 같은 일을 할 다른 길이 없는 알림의 시간은 끄기·고치기·늘이기 가운데 하나를 주거나 「20 Hour Exception」(시간 한도가 20시간보다 긺 — 검색 요지, STEP 503차 인용과 같음).
+지운 최근 문서를 되살리는 길은 그 알림 하나(`recent.restore`를 부르는 곳은 `app/ui/shell.ts` offerUndo 하나) → STEP 503차 `RECENT_UNDO_MS`와 같은 24시간(리드 결정 — 앱 공통).
+PDF 도면층: Autodesk 「Underlay Layers Dialog Box」(https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-4FE0C33F-D5C7-4738-A98D-F7406739EAB2.htm)
+— 「When a layer is on it is visible and available for plotting.」, 「About Controlling the Display of Layers in an Underlay」
+(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT-MAC/files/GUID-D9D69604-8CBD-4211-8EC5-1D60DD7E5AC1.htm) — 「By default, all visible layers of an underlay are turned on when you attach the file.」
+잠긴 도면층: 703차 근거(「About Locking the Objects on a Layer」 — 잠긴 도면층의 객체는 잠금을 풀 때까지 바꿀 수 없음).
+
+### 바뀐 동작
+- 시작 화면 최근 문서 ✕·「모두 지우기」 뒤 「되돌리기」 알림이 24시간 남는다(전에는 10초 — 그 뒤로는 지운 줄을 되살릴 길이 없었다). ✕·「되돌리기」로 닫힘과
+  올림·초점·숨은 탭 동안 멈춤은 그대로. 상수 하나(`app/ui/dom.ts` `RECENT_UNDO_MS` — 내보내지 않음, setTimeout 한도 안), 새 원문 0.
+- PDFLAYERS에서 PDF 기본에서 숨은 도면층까지 모두 켜면(끈 도면층이 없는 재지정) 그 도면층이 그림에 나온다. 전에는 끈 식별자가 빈 재지정을 PDF 기본 표시로 그려
+  기본에서 숨은 도면층이 그대로 숨었다(`app/pdfraster.ts` `rasterPage` — 재지정이 있으면 빈 목록도 보임을 정함). 붙인 처음은 그대로 PDF에서 보이는 도면층만.
+- 풀림 — 같음(가드): PDFADJUST(`selectOf`)·PDFCLIP·CLIP(`clipCommand`)은 이미 잠긴 도면층의 언더레이를 빼고 「잠긴 도면층의 객체 1개는 뺐습니다.」를 알린다
+  (643·644차 `unlockedOnly`) — 언더레이를 바꾸는 명령 넷(PDFLAYERS는 703차) 모두 거름. PDFCLIP·CLIP은 미리 고른 것을 쓰지 않고 객체 하나를 묻는다(그대로).
+- 셈 자리: 고치기 전 진짜 App — 되돌리기 알림 2칸 모두 틀림(`tests/app/recentundo705.test.ts` — 20시간 안의 시계를 울리면 닫힘; 닫힌 뒤 시작 화면 Ctrl+Z로는
+  돌아오지 않음 = 다른 길 없음), PDF 도면층 1칸 틀림·대조 둘 같음, 잠금 가드 여섯 같음(`tests/app/pdfunderlay705.test.ts` — PDF 해석기 pdfjs-dist만 가짜,
+  앱의 openPdf·pdfLayers·rasterPage는 진짜).
+- 옛 기대 시험 맞춤: `tests/app/undo425.test.ts`(닫힘 시계 10초 → 24시간)·`tests/app/expiry443.test.ts`(443차 「10초 — 표 그대로」 → 705차 24시간)·`tests/ui/timing355.test.ts`(주석).
+- 남은 위험: 이 앱의 단추 든 알림은 수 한도가 없어(TOAST_LIMIT은 단추 없는 알림만) 되돌리기 알림이 ✕·「되돌리기」 전까지 쌓이고 저마다 지운 사본(한 파일 최대
+  60 MB 이하)을 쥔다 — 다음 후보(STEP 「알림 칸 한도」 꼴).
+
 ## 2026-12-11(704차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 9 — 한도 12 막힘 풀기, 696차 꼴)
 
 ### 무게표 다시 맞춤

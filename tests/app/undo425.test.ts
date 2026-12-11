@@ -3,7 +3,7 @@
  * 425차: 되돌리기 어려운 일·실수 회복 감사(NC 303·SKP 317차와 같은 주제). 표는 docs/CHANGELOG.md 425차 절.
  * 사용자는 잘못 누른다 — 작은 화면에서는 더 자주. 잘못 누른 한 번으로 다시 만들 수 없는 사용자 자료(최근 문서 바이트·자동 저장본)가 말없이 사라지면 어김
  * (도면 안의 일 — PURGE·도면층 상태·명명된 보기 — 은 UNDO가 되돌려 지킴, 도면 탭 닫기·자동 저장본 「모두 삭제」는 묻는 상자가 있어 지킴):
- *  가) 시작 화면 최근 문서 ✕·「모두 지우기」는 지금처럼 바로 지우되(다른 탭·서비스 워커도 곧 본다) 「되돌리기」 알림을 띄우고(10초 — 올림·초점·숨은 탭 동안
+ *  가) 시작 화면 최근 문서 ✕·「모두 지우기」는 지금처럼 바로 지우되(다른 탭·서비스 워커도 곧 본다) 「되돌리기」 알림을 띄우고(705차부터 24시간 — 전 10초, 올림·초점·숨은 탭 동안
  *      멈춤, 355차 도우미), 되돌리면 이름·크기·때·바이트·차례가 그대로 돌아오며 알림과 함께 빠진 초점은 되살린 줄로 간다. 되돌리지 않고 시간이 지나면 지금처럼 사라진다,
  *  나) 지울 크기 합(열쇠 「이름:크기」로 셈)이 한 파일 최대(RECENT_MAX_SIZE 60 MB)를 넘으면 바이트를 읽지 않고 되돌리기 없이 지금처럼 지운다(휴대폰 탭 메모리),
  *  다) 도면 복구 관리자 줄 「삭제」는 같은 상자 「모두 삭제」처럼 묻는다(관리자는 모달이라 알림 줄이 막 뒤에 가린다) — 「취소」면 남고 「삭제」면 지운다,
@@ -239,17 +239,17 @@ describe('425차 되돌리기 어려운 일·실수 회복(실제 앱)', () => {
       if (undoBtns().length) fails.push('✕ 되돌리기: 누른 뒤에도 알림이 남음');
     }
 
-    // (2) ✕ 뒤 되돌리지 않고 시간이 지나면(알림이 10초 뒤 닫힘) 지금처럼 사라진다
+    // (2) ✕ 뒤 되돌리지 않고 시간이 지나면(알림이 24시간 뒤 닫힘 — 705차 WCAG 2.2.1 20 Hour Exception, 전에는 10초) 지금처럼 사라진다
     const timers = vi.spyOn(globalThis, 'setTimeout');
     del('a425.dxf')!.click();
     await until('둘째 ✕ 뒤 줄 둘', () => listed().length === 2, fails);
     const shown = await until('둘째 ✕ 뒤 「되돌리기」 알림', () => undoBtns().length === 1, fails);
-    const closers = timers.mock.calls.filter((c) => c[1] === 10_000).map((c) => c[0] as () => void);
+    const closers = timers.mock.calls.filter((c) => c[1] === 24 * 60 * 60 * 1000).map((c) => c[0] as () => void);
     timers.mockRestore();
     if (shown) {
-      if (!closers.length) fails.push('되돌리기 알림을 10초 뒤 닫는 시계가 없음(사본을 쥔 채 남는다)');
+      if (!closers.length) fails.push('되돌리기 알림을 24시간 뒤 닫는 시계가 없음(사본을 쥔 채 남는다)');
       else closers.at(-1)!();
-      if (undoBtns().length) fails.push('10초가 지나도 되돌리기 알림이 남음');
+      if (undoBtns().length) fails.push('24시간이 지나도 되돌리기 알림이 남음');
       await quiet();
       if (recentRows().has('a425.dxf:1') || listed().includes('a425.dxf')) fails.push('되돌리지 않았는데 시간이 지나 다시 나타남');
     }

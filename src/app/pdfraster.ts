@@ -47,11 +47,15 @@ export async function pdfLayers(pdf: PDFDocumentProxy): Promise<PdfLayer[]> {
   return out;
 }
 
-/** 페이지(1부터)를 긴 변 maxPx 화소 이하로 그린다. hidden은 끌 PDF 도면층 식별자. 없는 페이지면 null */
+/**
+ * 페이지(1부터)를 긴 변 maxPx 화소 이하로 그린다. hidden은 끌 PDF 도면층 식별자 — 있으면(빈 모음도) 나머지는 모두 켠다, 없으면 PDF 기본 표시.
+ * 없는 페이지면 null. 705차: 전에는 빈 모음(PDFLAYERS로 모두 켠 재지정)을 PDF 기본으로 그려 기본에서 숨은 도면층이 그대로 숨었다
+ * (Autodesk 「Underlay Layers Dialog Box」 — 「When a layer is on it is visible and available for plotting.」)
+ */
 export async function rasterPage(pdf: PDFDocumentProxy, pageNo: number, maxPx: number, hidden?: ReadonlySet<string>): Promise<PdfPageRaster | null> {
   if (pageNo < 1 || pageNo > pdf.numPages) return null;
   let optionalContentConfigPromise: ReturnType<PDFDocumentProxy['getOptionalContentConfig']> | undefined;
-  if (hidden?.size) {
+  if (hidden) {
     const cfg = await pdf.getOptionalContentConfig();
     for (const [id] of cfg as Iterable<[string, unknown]>) cfg.setVisibility(id, !hidden.has(String(id)));
     optionalContentConfigPromise = Promise.resolve(cfg);

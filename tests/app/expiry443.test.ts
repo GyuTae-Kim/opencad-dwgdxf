@@ -245,11 +245,12 @@ describe('443차 (A) 시간 지나 잃는 자료(실제 앱)', () => {
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
   });
 
-  it('라) 되돌리기 알림은 10초·올림·초점·숨은 탭 동안 멈춤, 알림 글에 남은 시간이 없다(판단 거리 — 표 그대로)', () => {
+  it('라) 되돌리기 알림은 24시간(705차 — WCAG 2.2.1 20 Hour Exception, 전 10초)·올림·초점·숨은 탭 동안 멈춤, 알림 글에 남은 시간이 없다', () => {
     const fails: string[] = [];
     const dom = read('src/app/ui/dom.ts');
-    const at = dom.indexOf('export function undoToast(text: string, undo: () => void, ms = 10_000): HTMLDivElement {');
-    if (at < 0) fails.push('undoToast(…, ms = 10_000) 없음(되돌리기 시간이 바뀜 — 표를 고친다)');
+    if (!dom.includes('const RECENT_UNDO_MS = 24 * 60 * 60 * 1000;')) fails.push('되돌리기 알림 시간 상수가 24시간이 아님(705차 — 20시간 넘게)');
+    const at = dom.indexOf('export function undoToast(text: string, undo: () => void, ms = RECENT_UNDO_MS): HTMLDivElement {');
+    if (at < 0) fails.push('undoToast(…, ms = RECENT_UNDO_MS) 없음(되돌리기 시간이 바뀜 — 표를 고친다)');
     else {
       const body = dom.slice(at, dom.indexOf('\n}\n', at));
       if (!body.includes("toast(text, 'info', 0, { label: '되돌리기', run: undo })")) fails.push('되돌리기 알림 글이 지운 소식 그대로가 아님(남은 시간 글이 생겼으면 판단 거리 표를 고친다)');

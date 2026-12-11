@@ -167,10 +167,18 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
 }
 
 /**
- * 지운 뒤 「되돌리기」 알림(425차 — 잘못 누른 한 번에 최근 문서처럼 다시 만들 수 없는 자료가 말없이 사라졌다; NC 303차 꼴). 단추 든 알림이지만 되돌릴 사본을
- * 쥐므로 ms(10초) 뒤 닫혀 사본을 놓는다 — 단추 든 알림은 수 한도 없이 쌓여 사본도 쌓인다. 포인터·초점이 든 동안과 숨은 탭에서는 멈추고 떠나면 처음부터(closeAfter, 355차)
+ * 「되돌리기」 알림이 저절로 닫히기까지(705차 — 앱 공통 리드 결정, STEP 503 꼴). 지운 최근 문서를 되살리는 길은 이 알림 하나라(ui/shell.ts offerUndo)
+ * WCAG 2.2.1(Timing Adjustable, A)의 「20 Hour Exception」대로 20시간 넘게 — 24시간, setTimeout 한도(2^31 − 1 ms) 안. 전에는 10초 뒤 닫혀
+ * 그 뒤로는 되살릴 길이 없었다(올림·초점·숨은 탭 동안 멈춤은 끄기·고치기·늘이기 어느 것도 아님)
  */
-export function undoToast(text: string, undo: () => void, ms = 10_000): HTMLDivElement {
+const RECENT_UNDO_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 지운 뒤 「되돌리기」 알림(425차 — 잘못 누른 한 번에 최근 문서처럼 다시 만들 수 없는 자료가 말없이 사라졌다; NC 303차 꼴). 단추 든 알림이지만 되돌릴 사본을
+ * 쥐므로 ms(24시간 — 705차) 뒤 닫혀 사본을 놓는다. 그 전에는 ✕·「되돌리기」로 닫힌다(사건으로 닫힘 — 그대로). 포인터·초점이 든 동안과 숨은 탭에서는 멈추고
+ * 떠나면 처음부터(closeAfter, 355차)
+ */
+export function undoToast(text: string, undo: () => void, ms = RECENT_UNDO_MS): HTMLDivElement {
   const t = toast(text, 'info', 0, { label: '되돌리기', run: undo });
   closeAfter(t, ms);
   return t;
