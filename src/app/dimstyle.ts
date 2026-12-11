@@ -814,11 +814,14 @@ export function registerDimStyleCommands(app: App): void {
           const ov = headerOverrides(doc, next.name);
           ops.push(...headerVarOps(doc, { ...styleVars(next), ...ov }));
         }
-        st.session.commit({ label, ops });
+        // 스타일 확정과 치수 다시 짓기는 한 묶음 — U 한 번에 함께 돌아간다(706차 — Autodesk 「U (Command)」 「Reverses the most recent operation.」;
+        // 전에는 묶음 없이 따로 확정해 U가 다시 짓기만 되돌리고 스타일·머리말은 바뀐 채였다)
+        const group = app.nextGroup();
+        st.session.commit({ label, ops, group });
         if (!isNew) {
-          // 하위 스타일을 고치면 부모 스타일을 쓰는 치수를 다시 만든다
+          // 하위 스타일을 고치면 부모 스타일을 쓰는 치수를 다시 만든다(맨 위 스타일이면 그 스타일 치수)
           const rg = regenOps(st, parentOf(next.name));
-          if (rg.length) st.session.commit({ label, ops: rg, rebuildNow: true });
+          if (rg.length) st.session.commit({ label, ops: rg, rebuildNow: true, group });
         }
       };
       const setCurrent = async () => {
