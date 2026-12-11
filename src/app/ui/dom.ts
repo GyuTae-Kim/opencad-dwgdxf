@@ -136,11 +136,11 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
     // 단추 든 알림은 쌓인다 — 둘이면(새 버전·조각 받기 실패) 「새로 고침」·「알림 닫기」가 둘씩 같은 이름이었다(424차 — WCAG 2.4.6·4.1.2): 두 단추 모두 제 알림 글을 설명으로
     const run = h('button', { type: 'button', class: 'toast-action', 'aria-describedby': textId }, action.label);
     run.addEventListener('click', () => {
-      t.remove();
+      dropToast(t);
       action.run();
     });
     const close = h('button', { type: 'button', class: 'toast-close', 'aria-label': '알림 닫기', 'aria-describedby': textId, title: '알림 닫기', html: icon('close2') });
-    close.addEventListener('click', () => t.remove());
+    close.addEventListener('click', () => dropToast(t));
     t.append(run, close);
   } else {
     // 같은 오류를 거듭 내면(보기 모드에서 비틀린 뷰포트를 거듭 두 번 누르기 등) 알림이 하나씩 쌓여 도면을 가렸다(271차). 옛 것의 시간만 늘리지 않고
@@ -151,13 +151,24 @@ export function toast(source: string | (() => string), kind: 'info' | 'warn' | '
     toastKeys.set(t, key);
   }
   toastWrap.append(t);
+  const limit = window.innerHeight < SHORT_HEIGHT ? TOAST_LIMIT_SHORT : TOAST_LIMIT;
   if (!action) {
     // 글이 다른 알림(참조 파일 고르기·여러 파일 열기에서 파일마다 다른 오류 등)은 위에서 묶이지 않아 수 한도 없이 쌓였다(280차). 새 알림은 맨 뒤라 남아
     // 화면 읽기 프로그램이 읽고, 오래된 것부터 빠진다. 오류 알림은 명령행 기록에도 남는다(보기 모드 명령 밖 오류 줄·열기 실패·받기 실패(281차) — 부르는 쪽이 적음).
-    // 단추 있는 알림은 지우지도 세지도 않는다. 같은 글은 위에서 옛 것이 빠져 수가 그대로다
+    // 단추 있는 알림은 여기서 세지 않는다(아래 따로). 같은 글은 위에서 옛 것이 빠져 수가 그대로다
     const plain = Array.from(toastWrap.children).filter((c) => toastKeys.has(c));
-    const limit = window.innerHeight < SHORT_HEIGHT ? TOAST_LIMIT_SHORT : TOAST_LIMIT;
     for (const old of plain.slice(0, Math.max(0, plain.length - limit))) old.remove();
+  } else {
+    // 단추 든 알림도 같은 수 한도를 저희끼리(706차 — STEP pushToast 꼴): 전에는 세지 않아, 24시간 남는 「되돌리기」 알림(705차)이 ✕·「되돌리기」를
+    // 누를 때까지 쌓이며 저마다 지운 사본을 쥐었다. 넘으면 새 알림과 초점이 든 알림(시간 닫힘이 초점 동안 멈추는 것과 같은 뜻 — 초점이 문서로 빠지지 않음)은
+    // 두고, 가장 오래된 안내(경고·오류 아님 — 되돌리기)부터, 없으면 가장 오래된 것부터 뺀다. 빠지는 알림은 dropToast로 시계까지 거둬 사본을 놓는다
+    const acts = () => Array.from(toastWrap.children).filter((c) => c.classList.contains('has-action'));
+    while (acts().length > limit) {
+      const free = acts().filter((c) => c !== t && !c.contains(document.activeElement));
+      const out = free.find((c) => !c.classList.contains('warn') && !c.classList.contains('error')) ?? free[0];
+      if (!out) break;
+      dropToast(out);
+    }
   }
   if (typeof source === 'function') toastSources.set(t, { kind, make: source });
   if (ms > 0 && !action) closeAfter(t, ms);
@@ -175,8 +186,8 @@ const RECENT_UNDO_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 지운 뒤 「되돌리기」 알림(425차 — 잘못 누른 한 번에 최근 문서처럼 다시 만들 수 없는 자료가 말없이 사라졌다; NC 303차 꼴). 단추 든 알림이지만 되돌릴 사본을
- * 쥐므로 ms(24시간 — 705차) 뒤 닫혀 사본을 놓는다. 그 전에는 ✕·「되돌리기」로 닫힌다(사건으로 닫힘 — 그대로). 포인터·초점이 든 동안과 숨은 탭에서는 멈추고
- * 떠나면 처음부터(closeAfter, 355차)
+ * 쥐므로 ms(24시간 — 705차) 뒤 닫혀 사본을 놓는다. 그 전에는 ✕·「되돌리기」로 닫히고, 단추 든 알림이 수 한도를 넘으면 가장 오래된 것부터 빠진다(706차).
+ * 어느 길이든 dropToast로 시계까지 거둬 사본을 놓는다. 포인터·초점이 든 동안과 숨은 탭에서는 멈추고 떠나면 처음부터(closeAfter, 355차)
  */
 export function undoToast(text: string, undo: () => void, ms = RECENT_UNDO_MS): HTMLDivElement {
   const t = toast(text, 'info', 0, { label: '되돌리기', run: undo });
@@ -185,10 +196,20 @@ export function undoToast(text: string, undo: () => void, ms = RECENT_UNDO_MS): 
 }
 
 /**
+ * 알림을 떼고 그 닫힘 시계를 거둔다(706차 — 단추 누름·✕·단추 든 알림 수 한도가 함께 쓰는 한 길). 전에는 떼기만 해 걸린 시계가 떼어 낸 알림을 쥐었고,
+ * 「되돌리기」 알림이면 단추가 쥔 지운 사본을 시계가 울릴 때까지(24시간 — 705차) 놓지 못했다. 시계를 다시 거는 함수는 떼어 낸 알림에 시계를 걸지 않는다
+ */
+function dropToast(t: Element): void {
+  t.remove();
+  toastClocks.get(t)?.();
+}
+
+/**
  * 단추 없는 알림을 ms 뒤 닫는다(355차 — WCAG 2.2.1 시간 조절). 전에는 포인터를 올려 읽는 중에도 시간이 되면 닫혔다(경고 가운데 명령행 기록에도 남지 않는
  * 글 — 클립보드·전체 화면·자동 저장본 안내 등). 포인터가 알림 위에 있거나 초점이 알림 안에 든 동안은 시간을 멈추고, 둘 다 떠나면 남은 시간이 아니라
  * ms를 처음부터 다시 준다(다시 읽을 만큼). 탭이 숨은 동안도 멈추고 보이면 ms를 처음부터 준다(394차 — 전에는 숨은 동안 뜬 오류·경고가 사용자가 돌아오기 전에
- * 닫혔다; 앱의 숨김 듣개가 setTabHidden으로 다시 건다). 같은 글 알림이 새로 떠 옛 것이 빠지면(271차) 옛 것의 시간은 빠진 요소만 지운다
+ * 닫혔다; 앱의 숨김 듣개가 setTabHidden으로 다시 건다). 같은 글 알림이 새로 떠 옛 것이 빠지면(271차) 옛 것의 시간은 빠진 요소만 지운다.
+ * 떼어 낸 알림에는 시계를 다시 걸지 않는다 — dropToast가 이 함수로 시계를 거둔다(706차)
  */
 function closeAfter(t: HTMLElement, ms: number): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -196,7 +217,7 @@ function closeAfter(t: HTMLElement, ms: number): void {
   let inside = false;
   const arm = () => {
     clearTimeout(timer);
-    timer = over || inside || tabIsHidden() ? undefined : setTimeout(() => t.remove(), ms);
+    timer = over || inside || tabIsHidden() || !t.isConnected ? undefined : setTimeout(() => t.remove(), ms);
   };
   toastClocks.set(t, arm);
   t.addEventListener('pointerenter', () => {

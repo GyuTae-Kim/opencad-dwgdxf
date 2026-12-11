@@ -205,7 +205,7 @@ async function tryCommand(t: { h: RealApp; st: DocState; u: string }, name: stri
 }
 
 describe('705차 ③: 잠긴 도면층의 언더레이는 PDFADJUST·PDFCLIP·CLIP도 고치지 않음(이미 거름 — 가드)', () => {
-  // PDFCLIP·CLIP은 미리 고른 것을 쓰지 않고 객체 하나를 묻는다(clipCommand — 인자 또는 getEntity) — 물음 길만
+  // PDFCLIP·CLIP은 물음 길로 센다(미리 고른 언더레이 하나를 쓰는 길은 706차 — tests/app/openitems706.test.ts)
   it.each([
     ['PDFADJUST', 'pre'],
     ['PDFCLIP', 'pick'],

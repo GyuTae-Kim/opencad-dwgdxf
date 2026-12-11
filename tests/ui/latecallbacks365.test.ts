@@ -206,8 +206,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
     ['setTimeout(() => this.syncTyping(), 0);', '살아 있음'],
   ],
   'src/app/ui/dom.ts': [
-    // 394차: 탭이 숨은 동안도 멈춤(tabIsHidden — 보이면 setTabHidden이 다시 건다)
-    ['timer = over || inside || tabIsHidden() ? undefined : setTimeout(() => t.remove(), ms);', '해 없음'],
+    // 394차: 탭이 숨은 동안도 멈춤(tabIsHidden — 보이면 setTabHidden이 다시 건다). 706차: 떼어 낸 알림에는 다시 걸지 않음(dropToast가 시계를 거둠)
+    ['timer = over || inside || tabIsHidden() || !t.isConnected ? undefined : setTimeout(() => t.remove(), ms);', '해 없음'],
     // 398차: 뒤로 단추 감시자의 「지금 Esc」 표지 내리기(모듈 값 하나 — 칸·문서를 건드리지 않음)
     ['setTimeout(() => (escNow = false));', '해 없음'],
     ['setTimeout(() => {', '살아 있음'],

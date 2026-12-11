@@ -66,7 +66,10 @@ async function clipCommand(app: App, ctx: CommandContext, kind: 'image' | 'under
   const doc = st.doc;
   const ok = (e: Entity | undefined): e is Clippable => (kind === 'image' ? isImage(e) : isUnderlay(e));
   let target: Clippable | undefined;
-  const pre = arg ? doc.entityIndex.get(arg) : undefined;
+  // 인자가 없으면 미리 고른 그 종류 하나를 쓴다(706차 — Autodesk 「To Clip a PDF Underlay」: 언더레이를 고르고 Clip PDF를 누르면 곧 경계 옵션.
+  // 전에는 고른 것을 두고 객체를 다시 물었다; PDFLAYERS와 같은 꼴). 고른 것이 없거나 둘 이상이면 묻는다
+  const picked = arg ? [] : [...st.selection].map((x) => doc.entityIndex.get(x)).filter(ok);
+  const pre = arg ? doc.entityIndex.get(arg) : picked.length === 1 ? picked[0] : undefined;
   if (ok(pre)) target = pre;
   else {
     const r = await ctx.getEntity(kind === 'image' ? '자를 이미지 선택:' : '자를 PDF 언더레이 선택:');
@@ -133,9 +136,15 @@ export function registerImageClipCommands(app: App): void {
     title: '자르기\u{2060}',
     async run(ctx) {
       const st = app.active!;
-      const r = await ctx.getEntity('자를 객체 선택:');
-      if (!('handle' in r)) return;
-      const e = st.doc.entityIndex.get(r.handle);
+      // 미리 고른 자를 수 있는 객체가 하나면 그것(706차 — 보내 받는 IMAGECLIP·PDFCLIP·XCLIP·VPCLIP이 모두 고른 객체를 쓴다), 아니면 묻는다
+      const clippable = (x: Entity | undefined) => isImage(x) || isUnderlay(x) || x?.type === 'INSERT' || x?.type === 'VIEWPORT';
+      const picked = [...st.selection].map((x) => st.doc.entityIndex.get(x)).filter(clippable);
+      let e: Entity | undefined = picked.length === 1 ? picked[0] : undefined;
+      if (!e) {
+        const r = await ctx.getEntity('자를 객체 선택:');
+        if (!('handle' in r)) return;
+        e = st.doc.entityIndex.get(r.handle);
+      }
       if (isImage(e)) return clipCommand(app, ctx, 'image', e.handle);
       if (isUnderlay(e)) return clipCommand(app, ctx, 'underlay', e.handle);
       if (e?.type === 'INSERT' || e?.type === 'VIEWPORT') {
