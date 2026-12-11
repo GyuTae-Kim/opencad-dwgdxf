@@ -1637,6 +1637,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 잠긴 도면층 객체는 구속 고르기에서 빼고 알림 · 도면층 상태 복원이 잠긴 도면층 뷰포트의 VP 동결을 바꾸지 않게(691차 — 리드가 정함, 리드 결정
+  12-11 — 690차 줄 다음 후보 ⓐⓑ): 기하 구속(`app/constraints-pick.ts` `pickCurve`·`pickPoint`, GCSMOOTH 둘째 곡선)·자동 구속(`app/constraints.ts`
+  `runAuto` — AUTOCONSTRAIN·GCCOINCIDENT 자동(A))·치수 구속이 잠긴 도면층 객체를 받아 구속을 더하던 것을 `unlockedOnly`(알림 「잠긴 도면층의 객체 n개는
+  뺐습니다.」 — 새 원문 0)로 거름(근거 — 포럼 「Object is on a locked layer and cannot be constrained」). 도면층 상태 복원(`app/layerstate-core.ts`)이
+  잠긴 도면층인 지금 뷰포트의 VP 동결 목록을 바꾸던 것을 같은 `unlockedOnly`로 고침(근거 없음 — 결정(12-11 — 원칙: 뷰포트 객체를 바꾸는 길이면 잠긴 도면층
+  뷰포트는 뺌)). 잠그기 전에 건 구속을 다시 풀 때의 `lockedInStore`는 그대로. 고치기 전 진짜 App 18 가운데 9 틀림(`tests/app/lockconstrain691.test.ts`).
+  옛 기대 `lockrest660`·`lockvpi690`은 새 동작으로. 바뀐 동작은 CHANGELOG 691차 절.
+  다음 후보(691차 셈 — 코드만): ⓐ DELCONSTRAINT(`constraints.ts`)가 잠긴 도면층 객체에 걸린 구속도 지움 — 구속 지우기가 「수정」인지 AutoCAD 근거 먼저
+  ⓑ 도면층 상태 복원의 잠금은 복원 전 뷰포트 도면층으로 봄 — 같은 복원이 그 도면층을 풀 때 VP 동결도 바꿀지(AutoCAD 차례 근거 먼저)
+  ⓒ PARAMETERS 관리자에서 잠긴 객체에 걸린 치수 구속 값을 바꾸면 풀이가 잠긴 객체를 움직이지 않아 실패 알림 — AutoCAD 알림 꼴 근거가 있으면.
 - [x] LAYVPI·도면층 관리자 VP 동결이 잠긴 도면층 뷰포트를 바꾸지 않게 · 구속 풀이의 잠긴 객체 셈 한 곳(690차 — 리드가 정함, 사용자 12-11 「근거는
   찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ① = 660차 ⓐⓑⓒ): ⓐ LAYVPI(`app/vpcmds.ts`)가 다른 뷰포트 가운데 잠긴 도면층 뷰포트도
   동결하고, 도면층 특성 관리자 필터 문맥 메뉴 「뷰포트 — 동결·동결 해제」(`app/layerfilter-core.ts`)가 잠긴 도면층인 지금 뷰포트의 동결 목록을 바꾸던 것을
@@ -1648,6 +1658,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   바꿈; 도면층 표 바꿈과 한 묶음이라 갈래 판단 섞임 — 근거 먼저) ⓑ **리드 판단 거리(새 근거)**: 잠긴 도면층 객체에 구속을 더하는 것 — Autodesk 포럼
   「Dimensioning off of a locked layer」에 AutoCAD 오류 「Object is on a locked layer and cannot be constrained」(검색 요지, 원문 403)가 여럿 적힘 — 12-10
   결정(그대로: 움직이지 않는 객체로 셈)과 부딪침; 거르면 GEOMCONSTRAINT·AUTOCONSTRAIN·DIMCONSTRAINT 고르기와 660차 시험이 함께 바뀜.
+  — **ⓐ 결정(12-11 — 원칙: 뷰포트 객체를 바꾸는 길이면 잠긴 도면층 뷰포트는 뺌; Layer States Manager 「… are set to VP Freeze」·잠긴 뷰포트 문장
+  없음) · ⓑ 풀림(691차 — 근거: 포럼 「Object is on a locked layer and cannot be constrained」, 리드 결정 12-11; 구속 고르기·자동 구속에서 잠긴 객체를
+  빼고 알림, 진짜 App 18 가운데 9 틀림 `tests/app/lockconstrain691.test.ts`)**
 - [x] 복사한 주석 객체의 필드 사전·분해로 드러난 안쪽 주석 객체의 축척 표현(688차 — 리드가 정함, 사용자 12-11 「근거는 찾아서 해결하고 멈추지말고
   계속 차수 진행해」 — 687차 위험 ⓑ·685차 결정 거리 ⑤): ⓪ 필드(ACAD_FIELD) 붙은 주석 문자 붙여넣기를 진짜 App으로 셈 — 687차 뒤 사본은 관리자만·원본
   필드 그대로(주석 아닌 문자와 같음 — 가드); 같은 셈에서 같은 도면 COPY가 필드 사전을 원본과 함께 쥐던 것을 고침(`edit/annoscale/edit.ts` `cloneChain`이
@@ -1712,6 +1725,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   움직이던 것을 `lockedInStore(app, adding)`으로 고침. 고치기 전 진짜 App 15 가운데 7 틀림. 해치 경계 고르기·REFSET·GROUP은 가드. 바뀐 동작은 CHANGELOG 660차 절.
   결정 거리: 잠긴 도면층 객체에 구속을 더할지(기하 구속 도움말 잠금 문장 없음 — 참조만 함 ↔ 구속 더함 = 바꿈, 원칙끼리 부딪침 — 리드가 정함).
   **결정(12-10 — 그대로: 잠긴 객체 기하는 안 바뀜)**(구속을 더해도 `lockedInStore`가 잠긴 객체를 움직이지 않는 객체로 셈 — 잠금 원칙은 객체 기하·특성에 대한 것으로 봄; 661차가 적음)
+  → **풀림(691차 — 근거: Autodesk 포럼 「Dimensioning off of a locked layer」의 AutoCAD 오류 「Object is on a locked layer and cannot be constrained」,
+  리드 결정 12-11; 구속 고르기·자동 구속에서 잠긴 객체를 빼고 알림 — `tests/app/lockconstrain691.test.ts`)**
   다음 후보(660차 셈 — 코드만): ⓐ LAYVPI(`vpcmds.ts` — 다른 뷰포트에 `freezeOps`)·도면층 특성 관리자의 뷰포트 동결 칸이 잠긴 도면층 뷰포트 동결 목록을
   바꾸는지 진짜 App으로 ⓑ 치수 구속(DIMCONSTRAINT·DCLINEAR)의 잠긴 선 — 같은 고침을 지나나 진짜 App 셈 0(과도 구속 물음 대화 상자 길)
   ⓒ `constraints-hook.ts` `lockedInStore(st)`가 `constraints-pick.ts`와 같은 셈을 따로 둠(편집 따라가기 — 기록만 세는 것이 맞는지 함께).
@@ -1741,7 +1756,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   **해치 경계 고르기·REFSET·그룹 구성원은 그대로(659차 — 바꾸지 않는 길, AutoCAD 원칙) + 가드(660차 — `tests/app/lockrest660.test.ts`) · MVSETUP 축척(S)은 풀림(660차 — AutoCAD처럼, `pickViewports`)**
   ② 646·647차 — TEXTTOFRONT가 잠긴 도면층 문자·치수의 그리기 순서를 바꿈 · 그리기 순서도 「수정」인지 · DRAWORDER·TEXTTOFRONT 잠금 도움말. **풀림(659차 — AutoCAD처럼; HATCHTOBACK 함께)**
   ③ 647차 — CONVERTPSTYLES(도면 전체 변환)·AUTOCONSTRAIN(`lockedInStore`)이 잠긴 도면층 객체도 바꿈 · 뺄지 · 두 명령의 잠금 도움말.
-  **CONVERTPSTYLES는 결정(12-10 — 그대로: 도면 단위 변환) · AUTOCONSTRAIN·구속 명령이 처음 구속하는 잠긴 객체를 움직이던 것은 풀림(660차 — `lockedInStore`가 더하는 구속까지 셈), 잠긴 객체에 구속을 더할지는 결정 거리(공식 문장 없음 — 원칙끼리 부딪침) → 결정(12-10 — 그대로: 잠긴 객체 기하는 안 바뀜)**
+  **CONVERTPSTYLES는 결정(12-10 — 그대로: 도면 단위 변환) · AUTOCONSTRAIN·구속 명령이 처음 구속하는 잠긴 객체를 움직이던 것은 풀림(660차 — `lockedInStore`가 더하는 구속까지 셈), 잠긴 객체에 구속을 더할지는 결정 거리(공식 문장 없음 — 원칙끼리 부딪침) → 결정(12-10 — 그대로: 잠긴 객체 기하는 안 바뀜) → 풀림(691차 — 포럼 근거로 AutoCAD처럼 거름)**
   ④ 648차 — MVIEW 켜기·끄기·뷰 잠금·`pickVps`(S)가 잠긴 도면층 뷰포트 특성을 바꿈 · 뺄지 · MVIEW 잠금 도면층 도움말. **풀림(659차 — AutoCAD처럼)**
   ⑤ 649차 — 마지막 점(`lastPoint`)·다시 부르기(`lastCommand`)를 도면마다 둘지 · App 하나 ↔ 문서마다 · LASTPOINT 「Not-saved」 밖의 MDI 동작 근거. **풀림(661차 — AutoCAD처럼; 도면마다 `pickMemoOf`)**
   ⑥ 650차 — ALL이 AutoCAD는 끈 도면층을 고르고 잠긴 도면층을 뺌(이 앱은 반대) · ALL 규칙 · SELECT ALL 도움말 글 뜻 확인. **풀림(658차 — AutoCAD처럼)**

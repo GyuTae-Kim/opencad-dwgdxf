@@ -19,6 +19,7 @@ import { type ConstraintStore, type DimConstraint, type DimType, type GeoConstra
 import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { type Highlight as HL, Highlight, type Picked, commitOutcome, lockedInStore, nearestEnd, pickCurve, pickPoint, refPoint } from './constraints-pick';
+import { unlockedOnly } from './layers';
 import { askKeyword, askText, button, loadPref, modal, savePref, selectWithKeywords } from './util2-ui';
 import { prefFields } from './prefstore';
 import { ask, form, h, showText } from './ui/dom';
@@ -216,6 +217,8 @@ async function gcSmooth(app: App, ctx: CommandContext): Promise<void> {
         ctx.print('선, 호, 열린 폴리선 또는 스플라인을 선택해야 합니다.', 'err');
         continue;
       }
+      // 잠긴 도면층 곡선은 알리고 다시 묻는다(691차 — `pickCurve`와 같은 거르기)
+      if (!unlockedOnly(app, [r.handle]).length) continue;
       const eb = nearestEnd(app, r.handle, r.point);
       if (!eb) {
         ctx.print('끝점이 있는 곡선을 선택해야 합니다.', 'err');
@@ -325,8 +328,10 @@ function autoSettings(): AutoSettings {
 /** 자동 구속을 적용하고 적용한 구속 수와 객체 수(실패하면 n = -1) */
 function runAuto(app: App, ctx: CommandContext, label: string, handles: string[], settings: AutoSettings): { n: number; objects: number } {
   const st = app.active!;
+  // 고른 모음의 잠긴 도면층 객체는 빼고 알린다(691차 — 구속 고르기와 같음: AUTOCONSTRAIN·GCCOINCIDENT 자동(A); 전에는 함께 구속했다)
+  const hs = unlockedOnly(app, handles);
   const store = readStore(st.doc);
-  const cands = autoConstrain(st.doc, store, handles, settings, currentUcs(st).angle);
+  const cands = autoConstrain(st.doc, store, hs, settings, currentUcs(st).angle);
   if (!cands.length) return { n: 0, objects: 0 };
   const out = addConstraints(st.doc, store, cands, { noCheck: true, locked: lockedInStore(app, cands) });
   if (!out.ok) {
@@ -334,7 +339,7 @@ function runAuto(app: App, ctx: CommandContext, label: string, handles: string[]
     return { n: -1, objects: 0 };
   }
   commitOutcome(app, ctx, label, out);
-  const sel = new Set(handles);
+  const sel = new Set(hs);
   return { n: out.added.length, objects: new Set(out.added.flatMap(constraintHandles).filter((h) => sel.has(h))).size };
 }
 

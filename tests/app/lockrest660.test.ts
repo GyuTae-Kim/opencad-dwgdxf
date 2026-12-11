@@ -9,6 +9,8 @@
  * - 틀림(고침): 구속 명령(AUTOCONSTRAIN·GCPARALLEL)이 새로 구속하는 잠긴 도면층 선을 움직였다 — 잠긴 객체를 움직이지 않는 객체로 보는
  *   `lockedInStore`(app/constraints-pick.ts)가 이미 구속 기록에 있는 객체만 셌다. 구속을 더할지 말지는 공식 문장이 없어(원칙끼리
  *   부딪침 — 결정 거리) 단언하지 않고, 잠긴 선의 모양만 센다.
+ *   691차: 포럼 근거(AutoCAD 오류 「Object is on a locked layer and cannot be constrained」)로 리드가 정함 — 잠긴 선은 구속 고르기에서
+ *   빠지고 알린다(lockconstrain691). 아래 두 꼴의 기대를 그 동작으로 바꿈.
  * - 같음(가드): 잠기지 않은 도면층이면 뷰포트 꼴이 모두 바꾼다 / 바꾸지 않는 길 — 해치 경계 고르기(-HATCH 객체 선택(S))·REFSET 더하기(A)·
  *   GROUP 구성원은 잠긴 도면층 객체를 그대로 받는다(객체 자리·도면층은 그대로).
  * 셈 틀: 659차 `lockvpdraw659`(진짜 App — 고르기 요청에 핸들로 답함·배치로 옮김), REFEDIT는 `refeditanon619`·`multitab380` 꼴.
@@ -236,7 +238,7 @@ describe('660차: 잠기지 않은 도면층이면 그대로 바꿈(가드)', ()
   });
 });
 
-describe('660차: 구속 명령이 새로 구속하는 잠긴 도면층 선을 움직이지 않음(구속을 더할지는 결정 거리 — 단언 밖)', () => {
+describe('660차: 구속 명령이 잠긴 도면층 선을 움직이지 않음(691차부터 잠긴 선은 구속 고르기에서 빠짐 — lockconstrain691)', () => {
   it('AUTOCONSTRAIN — 끝이 거의 맞닿은 잠긴 선·보통 선', async () => {
     const h = makeLockApp(true);
     const hd = addOn(h, MODEL_SPACE, line(0, 0, 10, 0), 'L');
@@ -248,6 +250,8 @@ describe('660차: 구속 명령이 새로 구속하는 잠긴 도면층 선을 �
     console.log(`660 AUTOCONSTRAIN 잠김: ${JSON.stringify({ pending: !!h.app.pendingInput, lockedMoved: geom(h, hd) !== g, otherMoved: geom(h, other) !== g2, out })}`);
     expect(h.app.pendingInput).toBeFalsy();
     expect(out).toMatch(/\d+개의 구속조건을 \d+개의 객체에 적용함/);
+    // 691차: 잠긴 선은 고른 모음에서 빠지고 알림(리드 결정 12-11 — AutoCAD 「Object is on a locked layer and cannot be constrained」)
+    expect(out).toContain(LOCKED_NOTE);
     expect(geom(h, hd)).toBe(g);
   });
 
@@ -257,11 +261,14 @@ describe('660차: 구속 명령이 새로 구속하는 잠긴 도면층 선을 �
     const other = addOn(h, MODEL_SPACE, line(0, 10, 10, 13), '0');
     const g = geom(h, hd);
     const g2 = geom(h, other);
-    await feed(h, [], 'GEOMCONSTRAINT', ['PA', { ent: other, at: [5, 11.5] }, { ent: hd, at: [5, 0] }]);
+    // 691차: 잠긴 선은 고르기에서 빠지고 다시 물음 — Enter로 끝냄(전에는 받아 평행 구속을 더하고 보통 선을 돌렸다)
+    await feed(h, [], 'GEOMCONSTRAINT', ['PA', { ent: other, at: [5, 11.5] }, { ent: hd, at: [5, 0] }, '']);
     const out = h.out().slice(-8).join('\n');
     console.log(`660 GEOMCONSTRAINT PA 잠김: ${JSON.stringify({ pending: !!h.app.pendingInput, lockedMoved: geom(h, hd) !== g, otherMoved: geom(h, other) !== g2, out })}`);
     expect(h.app.pendingInput).toBeFalsy();
+    expect(out).toContain(LOCKED_NOTE);
     expect(geom(h, hd)).toBe(g);
+    expect(geom(h, other)).toBe(g2);
   });
 });
 

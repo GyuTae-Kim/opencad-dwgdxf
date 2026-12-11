@@ -3,6 +3,33 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(691차): 잠긴 도면층 객체는 구속 고르기에서 빼고 알림 · 도면층 상태 복원이 잠긴 도면층 뷰포트의 VP 동결을 바꾸지 않게
+
+주제는 리드가 정함(리드 결정 12-11 — 사용자 12-10 「오토캐드와 같은 방향으로 가라」·12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 —
+690차 줄 다음 후보 ⓐⓑ).
+
+**ⓐ 잠긴 도면층 객체에 구속 더하기.** Autodesk 포럼 「Dimensioning off of a locked layer」
+(https://forums.autodesk.com/t5/autocad-forum/dimensioning-off-of-a-locked-layer/m-p/10708709 — 검색 요지만, 사이트가 읽기를 막음): AutoCAD 오류
+「Object is on a locked layer and cannot be constrained」, 「you can't constrain two objects if one of them is on a locked layer」(풀이 = 잠시 풀고 구속한
+뒤 다시 잠금). 12-10 결정(그대로 — 도움말에 잠금 문장 없음)을 이 근거로 뒤집어 AutoCAD처럼 거른다(리드 결정 12-11). 기하 구속(GC*·GEOMCONSTRAINT)·
+자동 구속(AUTOCONSTRAIN·GCCOINCIDENT 자동(A))·치수 구속(DC*·DIMCONSTRAINT)의 고르기에서 잠긴 도면층 객체는 빼고, 다른 편집 명령과 같은
+`unlockedOnly` 알림 「잠긴 도면층의 객체 n개는 뺐습니다.」를 낸다(새 원문 0). 잠그기 전에 건 구속을 다시 풀 때 잠긴 객체를 움직이지 않는 셈
+(660·690차 `lockedInStore`)은 그대로다.
+
+**ⓑ 도면층 상태 복원의 잠긴 뷰포트.** Layer States Manager 도움말(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-3E0F662B-226F-4A27-B5BB-D15252CC994C.htm):
+「Layers that should be turned off or frozen in the layout viewport are set to VP Freeze」 — 복원이 지금 배치 뷰포트 객체의 VP 동결 목록을 바꾼다.
+잠긴 뷰포트 문장은 검색 둘에서 나오지 않음 → 결정(12-11 — 원칙: 뷰포트 객체를 바꾸는 길이면 잠긴 도면층 뷰포트는 뺌 — 659·660·690차와 같음).
+잠금은 복원 전 뷰포트 자신의 도면층으로 보고(690차 ⓒ), 도면층 표(켜기·동결·색 등)는 그대로 복원한다.
+
+### 바뀐 동작
+- 구속할 객체 고르기(`app/constraints-pick.ts` `pickCurve`·`pickPoint`, GCSMOOTH 둘째 곡선): 잠긴 도면층 객체를 누르면 알리고 다시 묻는다(전에는 받아
+  구속을 더하고 다른 객체를 맞춰 움직임; GCHORIZONTAL처럼 잠긴 객체 혼자면 「구속조건을 만족하는 형상을 찾지 못했습니다.」로 까닭을 잘못 알림).
+- AUTOCONSTRAIN·GCCOINCIDENT 자동(A)(`app/constraints.ts` `runAuto`): 고른 모음의 잠긴 도면층 객체를 빼고 알린 뒤 남은 객체끼리만 구속.
+- 도면층 상태 복원(`app/layerstate-core.ts` `restoreLayerState`): 지금 뷰포트가 잠긴 도면층이면 VP 동결 목록은 그대로 두고 알림(바꿀 VP 동결이
+  없으면 알리지 않음).
+- 시험 `tests/app/lockconstrain691.test.ts`(진짜 App 18 — 고치기 전 9 틀림). 옛 기대 `lockrest660`(GCPARALLEL·AUTOCONSTRAIN)·`lockvpi690`(각도·선형
+  객체·ROTATE)을 새 동작으로 바꿈(ROTATE 다시 풀기 가드는 풀린 채 건 구속을 잠근 뒤 셈).
+
 ## 2026-12-11(690차): LAYVPI·도면층 관리자 VP 동결이 잠긴 도면층 뷰포트를 바꾸지 않게 · 구속 풀이의 잠긴 객체 셈 한 곳
 
 주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ① = 660차 ⓐⓑⓒ).

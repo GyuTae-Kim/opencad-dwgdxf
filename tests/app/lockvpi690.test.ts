@@ -9,6 +9,8 @@
  * - 잠금은 뷰포트 객체 자신의 도면층으로 본다(Autodesk 포럼 「if pspace vport is on a locked layer, then you cannot display lock the
  *   vport」) — 동결할 대상 도면층의 잠금은 보지 않는다(VP 동결은 그 도면층의 객체를 바꾸지 않음).
  * - 치수 구속(DIMCONSTRAINT)은 기하 구속과 같은 잠금 셈으로 잠긴 선을 움직이지 않는 객체로 본다(더할 때·편집 뒤 다시 풀 때).
+ *   691차: 잠긴 선은 구속 고르기에서 빠진다(리드 결정 12-11 — lockconstrain691) — 치수 구속 셋의 잠김 꼴 기대를 그 동작으로 바꿈
+ *   (ROTATE는 풀린 채 건 구속을 잠근 뒤 셈).
  * 꼴:
  * - 틀림(고침): LAYVPI와 도면층 특성 관리자의 VP 동결(필터 문맥 메뉴 「뷰포트 — 동결·동결 해제」)이 잠긴 도면층 뷰포트의 동결 목록을 바꿨다.
  * - 같음(가드): 잠기지 않은 뷰포트 / 지금 뷰포트만 잠김(LAYVPI는 다른 뷰포트만 바꿈) / 잠긴 대상 도면층 / 치수 구속 셋(각도·선형 객체·ROTATE).
@@ -232,26 +234,30 @@ describe('690차: 도면층 특성 관리자 VP 동결(필터 문맥 메뉴) —
   });
 });
 
-/** 각도 치수 구속: 보통 선 먼저·도면층 L 선 뒤(뒤에 고른 객체가 맞춰 움직이는 차례) */
+/**
+ * 각도 치수 구속: 보통 선 먼저·도면층 L 선 뒤(뒤에 고른 객체가 맞춰 움직이는 차례).
+ * 691차: 잠긴 도면층 선은 구속 고르기에서 빠지고 다시 물으므로(lockconstrain691) 잠김 꼴은 그 물음을 Enter로 끝낸다.
+ */
 async function angleDc(locked: boolean): Promise<{ h: RealApp; hd: string; other: string; g: string; g2: string }> {
   const h = makeLockApp(locked);
   const hd = addOn(h, MODEL_SPACE, line(0, 0, 10, 0), 'L');
   const other = addOn(h, MODEL_SPACE, line(0, 5, 10, 10), '0');
   const g = geom(h, hd);
   const g2 = geom(h, other);
-  await feed(h, [], 'DIMCONSTRAINT', ['AN', { ent: other, at: [5, 7.5] }, { ent: hd, at: [5, 0] }, '20,20', '45']);
+  await feed(h, [], 'DIMCONSTRAINT', ['AN', { ent: other, at: [5, 7.5] }, { ent: hd, at: [5, 0] }, ...(locked ? [''] : ['20,20', '45'])]);
   return { h, hd, other, g, g2 };
 }
 
-describe('690차: 치수 구속(DIMCONSTRAINT)도 잠긴 선을 움직이지 않는 객체로 봄 — 기하 구속과 같은 잠금 셈(가드)', () => {
-  it('각도(AN) 45° — 잠긴 선은 그대로, 보통 선이 맞춰 돎', async () => {
+describe('690차: 치수 구속(DIMCONSTRAINT)도 잠긴 선을 움직이지 않음 — 기하 구속과 같은 잠금 셈(가드; 691차부터 잠긴 선은 고르기에서 빠짐)', () => {
+  it('각도(AN) 45° 잠김 — 잠긴 선은 고르기에서 빠져 구속 0·두 선 그대로(691차 — 전에는 구속 1·보통 선이 맞춰 돎)', async () => {
     const { h, hd, other, g, g2 } = await angleDc(true);
     const r = { pending: !!h.app.pendingInput, lockedMoved: geom(h, hd) !== g, otherMoved: geom(h, other) !== g2, n: readStore(h.doc).constraints.length, out: h.out().slice(-6) };
     console.log(`690 DIMCONSTRAINT AN 잠김: ${JSON.stringify(r)}`);
     expect(r.pending).toBe(false);
     expect(r.lockedMoved).toBe(false);
-    expect(r.otherMoved).toBe(true);
-    expect(r.n).toBe(1);
+    expect(r.otherMoved).toBe(false);
+    expect(r.n).toBe(0);
+    expect(r.out.join('\n')).toContain(LOCKED_NOTE);
   });
 
   it('각도(AN) 45° 풀림 — 구속을 더하고 어느 선이든 맞춰 움직임(대조)', async () => {
@@ -267,7 +273,8 @@ describe('690차: 치수 구속(DIMCONSTRAINT)도 잠긴 선을 움직이지 않
     const h = makeLockApp(locked);
     const hd = addOn(h, MODEL_SPACE, line(0, 0, 10, 0), 'L');
     const g = geom(h, hd);
-    await feed(h, [], 'DIMCONSTRAINT', ['LI', 'O', { ent: hd, at: [5, 0] }, '5,5', '20']);
+    // 691차: 잠긴 선은 고르기에서 빠지고 다시 물음 — 잠김 꼴은 Enter로 끝냄(전에는 받아 과도 구속 대화 상자 길로 감)
+    await feed(h, [], 'DIMCONSTRAINT', ['LI', 'O', { ent: hd, at: [5, 0] }, ...(locked ? [''] : ['5,5', '20'])]);
     const no = [...document.querySelectorAll('button')].find((b) => b.textContent === '치수 구속조건 만들지 않음');
     if (no) {
       no.click();
@@ -278,11 +285,15 @@ describe('690차: 치수 구속(DIMCONSTRAINT)도 잠긴 선을 움직이지 않
     expect(r.pending).toBe(false);
     expect(r.moved).toBe(!locked);
     expect(r.n).toBe(locked ? 0 : 1);
+    if (locked) expect(r.out.join('\n')).toContain(LOCKED_NOTE);
   });
 
   it('편집 뒤 다시 풀기(ROTATE) — 각도 구속으로 이은 잠긴 선은 따라 돌지 않음', async () => {
-    const { h, hd, other } = await angleDc(true);
+    // 691차: 잠긴 동안에는 구속을 못 거므로 풀린 채 건 뒤 도면층 L을 잠금(잠그기 전에 건 구속을 다시 푸는 셈 — `lockedInStore` 그대로)
+    const { h, hd, other } = await angleDc(false);
     expect(readStore(h.doc).constraints.length, '각도 구속(시험 전제)').toBe(1);
+    const lay = h.doc.layers.get('L')!;
+    h.st.session.commit({ label: 'TEST', ops: [{ kind: 'layer', key: 'L', before: lay, after: { ...lay, locked: true } }] });
     const g = geom(h, hd);
     await feed(h, [other], 'ROTATE', [SEL, '0,5', '10']);
     const r = { pending: !!h.app.pendingInput, lockedMoved: geom(h, hd) !== g, out: h.out().slice(-6) };

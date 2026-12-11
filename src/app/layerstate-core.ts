@@ -14,6 +14,7 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import { readDrawingFile } from './drawingfiles';
 import { pickFiles } from './drawingfiles';
+import { unlockedOnly } from './layers';
 import { download } from './export';
 import { loadPref, savePref } from './util2-ui';
 import { prefFields } from './prefstore';
@@ -162,7 +163,9 @@ export function restoreLayerState(app: App, print: Print, state: LayerState, o: 
     ops.push({ kind: 'layer', key: k, before, after });
   }
   if (plan.currentLayer) ops.push({ kind: 'header', name: '$CLAYER', before: st.doc.header.get('$CLAYER'), after: plan.currentLayer });
-  if (plan.viewportFrozen && cv) ops.push({ kind: 'modify', block: cv.block, before: cv.vp, after: { ...cv.vp, frozenLayers: plan.viewportFrozen } });
+  // 지금 뷰포트 객체의 동결 목록을 바꾸는 길 — 잠긴 도면층 뷰포트면 빼고 알린다(691차 결정 12-11 — 원칙: VPLAYER·LAYVPI·관리자 VP 동결과
+  // 같은 `unlockedOnly`; 잠금은 복원 전 뷰포트 자신의 도면층; 도면층 표는 그대로 복원; 전에는 바꿨다)
+  if (plan.viewportFrozen && cv && unlockedOnly(app, [cv.vp.handle]).length) ops.push({ kind: 'modify', block: cv.block, before: cv.vp, after: { ...cv.vp, frozenLayers: plan.viewportFrozen } });
   commit(app, 'LAYERSTATE', ops, o.group);
   if (plan.skippedOverrides) print('뷰포트 재지정은 이 웹 버전에서 지원하지 않아 색상·선종류·선가중치·투명도·플롯 스타일은 복원하지 않았습니다.');
   if (plan.missingLinetypes.length) print(`모든 선종류를 복원할 수 없습니다. 이 도면에 없는 선종류: ${plan.missingLinetypes.map(ft).join(', ')}`);
