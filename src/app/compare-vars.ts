@@ -32,7 +32,8 @@ const DRAWING_VARS: ReadonlySet<string> = new Set([
 ]);
 
 interface Listener {
-  f: (names: string[]) => void;
+  /** gen0 = 그 도면 변수를 바꾸기 전의 그 도면 `gen`(그 도면을 보는 듣기에만 — 701차: 설정 확정을 도면 바뀜과 가르기) */
+  f: (names: string[], gen0?: number) => void;
   /** 그 도면을 보는 듣기(다른 도면의 도면 변수 바뀜은 받지 않음) */
   st?: { readonly doc: CadDocument };
 }
@@ -63,6 +64,7 @@ export function getCompareVar(name: string, doc: CadDocument | null = activeOf()
  */
 export function setCompareVars(values: Record<string, string | number>, st: DocState | null = activeOf()): void {
   const doc = st?.doc ?? null;
+  const gen0 = st?.gen;
   const changed: string[] = [];
   for (const [k, val] of Object.entries(values)) {
     const v = compareVar(k);
@@ -76,7 +78,7 @@ export function setCompareVars(values: Record<string, string | number>, st: DocS
   const shared = changed.filter((n) => !DRAWING_VARS.has(n));
   for (const l of listeners) {
     const names = !l.st || l.st.doc === doc ? changed : shared;
-    if (names.length) l.f(names);
+    if (names.length) l.f(names, l.st && l.st.doc === doc ? gen0 : undefined);
   }
 }
 
@@ -86,7 +88,7 @@ export function compareSettings(doc: CadDocument | null = activeOf()?.doc ?? nul
 }
 
 /** 변수가 바뀌면(설정 창·명령) 부른다 — `st`를 주면 그 도면의 도면 변수 바뀜만(레지스트리 변수는 늘). 돌려준 함수로 끊는다 */
-export function onCompareVarsChange(f: (names: string[]) => void, st?: { readonly doc: CadDocument }): () => void {
+export function onCompareVarsChange(f: (names: string[], gen0?: number) => void, st?: { readonly doc: CadDocument }): () => void {
   const l: Listener = { f, st };
   listeners.add(l);
   return () => listeners.delete(l);
