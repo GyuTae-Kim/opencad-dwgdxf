@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(701차): 사전 없는 도면의 도면 변수 바꿈 명령 취소·비교 중 표시 설정 바꿈·리스프 entmake 주석 블록 참조(가드)
+
+주제는 리드가 정함(700차 전수 셈 「남음」의 열린 항목 가운데 가장 최근 차수 셋 — 685차 ⑥(= 667차 ⓒ)·642차 결정 거리·641차 둘째).
+
+**근거.** A(685차 ⑥) Autodesk 「Create Annotative Blocks and Attributes」(https://techshelps.github.io/Acad_aug/WS1a9193826455f5ff1bb1a0510dab2fb04a-7f5c.htm
+— 검색 결과 사본): 주석 블록 참조는 넣을 때 「initially support the current annotation scale」 — `entmake`로 만든 참조도 새로 넣은 참조라 지금 동작과 같음.
+B(642차) AutoCAD 「UNDO (Command)」(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-2729A466-B199-4840-B92B-4D8A38A8ADB8.htm —
+검색 요지): 명령 취소가 듣지 않는 것은 도면 열기·닫기·저장, 정보 표시, 그래픽 표시 바꿈, 재생성, 다른 형식 내보내기 — 도면 변수 바꿈은 그 밖(되돌림).
+C(641차 둘째) AutoCAD 「COMPARE (Command)」(검색 요지 — 비교 중 지금 도면의 바뀜을 저절로 따라감): 따라가기는 도면 바뀜, 설정은 설정 길 — 원칙(12-11).
+
+### 바뀐 동작
+- 이름 있는 객체 사전이 없는 도면(R12 DXF 등)에서 도면 변수(FIELDEVAL·DIMLAYER·도면 비교 변수 10)를 바꾸면 명령 취소(U) 한 단계로 되돌리고 REDO로
+  다시 한다(전에는 확정이 없어 U가 그 바꿈 대신 앞 명령 — 예: 방금 넣은 필드·문자 — 를 되돌리고 변수는 그대로였다). 값은 여전히 그 도면에만 두고
+  파일에는 쓰지 않는다(R12에 자리 없음). DIM 안 도면층(L)도 R12에서 DIM 안 U 한 단계로 센다.
+- 도면 비교 중 다시 비교하지 않는 표시 설정(COMPARESHOWRC·COMPARESHOW1·COMPARESHOW2·COMPARESHOWCOMMON·COMPAREFRONT·COMPARERCSHAPE·
+  COMPARERCMARGIN)을 바꾸면 그 자리에서 표시만 바꾼다(전에는 설정 확정을 편집 따라가기가 도면 바뀜으로 보아 멈춘 뒤 다시 비교하고 「다시 비교했습니다」를
+  냈다). 다시 비교할 설정 넷(COMPARETEXT·COMPAREHATCH·COMPAREPROPS·COMPARETOLERANCE)은 전과 같이 한 번, 설정을 바꾸기 전에 고친 편집은 전과 같이 다시 비교.
+- 리스프 `entmake`로 만든 주석 블록 참조(목록으로 새로 만들기·`entget` 사본·다른 참조를 고른 채·CANNOSCALE을 바꾼 뒤)는 만든 때의 지금 주석 축척 하나 —
+  전과 같음(가드). `entget` 사본은 원본 확장 사전을 나누지 않는다.
+- 셈 자리: `core/model.ts` `CadDocument.memoVars`(파일 밖 도면 변수)·`edit/session.ts` 편집 작업 `docVar`·`app/docvars.ts` `setDocVar`(앱 모듈 표 지움),
+  `app/compare-vars.ts` 듣기에 바꾸기 전 `gen`·`app/compare-session.ts` `applySettings`. 새 원문 0.
+- 고치기 전 진짜 App 15칸 가운데 4 틀림(`tests/app/openitems701.test.ts` — B 셋·C 하나, A 넷과 대조 일곱은 같음). 옛 기대 하나(docvars642 ⑦ 「U가 앞 필드
+  넣기를 되돌림」)는 새 동작으로. 남은 것: U로 되돌린 비교 설정 바뀜은 따라가기가 다시 비교로 받음(설정을 다시 읽음 — 그대로).
+
 ## 2026-12-11(700차): 타원·스플라인 모서리가 섞인 해치 경계 꼭짓점 그립·보관 값의 모르는 칸 보존·ROADMAP 남은 거리 셈
 
 주제는 리드가 정함(685차 결정 거리 ⑧ 마무리 = 699차 남은 것 ⓐ, 다른 앱 꼴(SKP 486·488·STEP 497·498·NC 504·505) 하나, ROADMAP 전수 셈).
