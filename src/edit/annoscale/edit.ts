@@ -1086,10 +1086,9 @@ function cloneChain<T extends Entity>(env: EditEnv, e: T, xd: NonNullable<Return
   const xh = env.alloc();
   const entries: [string, string][] = [];
   for (const [k, h] of xd.entries) {
-    if (k.toUpperCase() !== 'ACDBCONTEXTDATAMANAGER') {
-      entries.push([k, h]);
-      continue;
-    }
+    // 관리자 밖 항목(AutoCAD 필드 ACAD_FIELD 사전 등)은 원본이 쥔 객체라 잇지 않는다(688차 — 전에는 원본과 같은 핸들을 가리켜 두 객체가 한
+    // 필드를 함께 쥐었다). 주석 아닌 복사(`prepareNew` — 확장 사전을 지움)·붙여넣기(`adoptClipRecords`)처럼 새 사전에는 주석 관리자만
+    if (k.toUpperCase() !== 'ACDBCONTEXTDATAMANAGER') continue;
     const mgr = dictOf(doc, h);
     if (!mgr) continue;
     const mh = env.alloc();
