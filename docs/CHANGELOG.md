@@ -3,6 +3,41 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(695차): 도면을 모두 닫으면 다시 부를 명령이 없게 · MSPACE 뷰포트 찾기·「모두」 꼴 고르기 범위를 한 곳으로 · 배포 액션 SHA 고정
+
+주제는 리드가 정함(사용자 지시 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ②·⑬·⑭와 다른 앱(STEP 494차)과
+맞춤 하나).
+
+**② 도면이 하나도 없을 때 다시 부르기.** 근거: AutoCAD 「About Working in a Zero Document State (VBA)」 「AutoCAD does not have a command line
+in a zero document state.」(.NET 「Work With No Documents Open」도 「there is no command line」) — 도면이 없는 상태에는 명령행이 없어 다시 부를
+명령·마지막 점이 없다(두 값은 도면마다 — 661차).
+
+**⑬ MSPACE 뷰포트 찾기.** 근거 — 원칙: 결정(12-11 — 원칙: 같은 셈은 한 곳). 화면 카메라(`CadView.msInfo`)는 객체 색인으로, VP 동결(`shown`·
+`thawed`)·도면층 상태는 `DocState.msViewportEntity`(그 배치 블록)로 따로 찾았다.
+
+**⑭ 「모두」 꼴 고르기의 범위.** 근거 — 원칙: 결정(12-11 — 원칙: 같은 셈은 한 곳). 공간 규칙은 SELECTSIMILAR 도움말 「All objects in the
+current drawing that have the same properties are automatically added to the selection set.」이 공간을 적지 않아 결정(12-11 — 원칙: 지금 공간 —
+682차 그대로; SELECT 「All」 「Selects all objects in either model space or the current layout」).
+
+**④ 배포 워크플로의 제3자 액션.** 근거: GitHub 「Secure use reference」 「Pin actions to a full-length commit SHA」 — 「Pin references to actions
+to a commit SHA in your workflow files.」(STEP 494차와 같은 꼴).
+
+### 바뀐 동작
+- 도면을 모두 닫으면(시작 화면과 같게) 빈 Enter·스페이스·오른쪽 클릭 반복이 아무 명령도 다시 부르지 않고 마지막 점도 없다(`App.recall` =
+  `pickMemoOf(active)` 한 곳 — 전에는 App 하나의 칸에 마지막으로 쓴 값을 들어 닫은 도면의 명령을 다시 불러 「열린 도면이 없습니다」를 알렸다).
+- 화면 카메라의 MSPACE 뷰포트 찾기가 `DocState.msViewportEntity` 한 곳을 쓴다. 정상 도면은 그대로이고, 한 핸들을 두 뷰포트가 나눈 깨진 파일에서
+  카메라와 VP 동결이 같은 뷰포트(들어간 배치의 것)를 본다(전에는 카메라만 색인이 쥔 다른 뷰포트).
+- 객체 선택 「ALL」·SELECTALL(Ctrl+A)·QSELECT 「전체 도면」·SELECTSIMILAR의 범위가 `DocState.allRange` 한 곳 — 지금 공간의 그린 객체(장면 +
+  편집 겹, 장면이 아직 없으면 문서 블록)에서 숨긴 객체·보이지 않는 객체(DXF 60)를 빼고 도면층 규칙은 `allPick`. 전에는 QSELECT·SELECTSIMILAR가
+  보이지 않는 객체도 골랐고, 숨긴 뒤 장면을 다시 짓기 전에는 ALL·SELECTALL이 숨긴 객체를 골랐으며, 장면이 아직 없으면 ALL·SELECTALL은 0개였다.
+- 배포 워크플로 `peaceiris/actions-gh-pages`를 v4.1.0 커밋 SHA(`84c30a85…`)로 고정.
+
+### 확인
+- 새 시험 `tests/app/nodocrecall695.test.ts`(진짜 App, 진짜 `App.close` — 5 가운데 3 틀림)·`tests/app/msvpfind695.test.ts`(앱 쓰기 DXF의 핸들
+  줄을 고쳐 진짜 읽기·진짜 App — 3 가운데 1 틀림)·`tests/app/allrange695.test.ts`(진짜 ALL·SELECTALL·QSELECT·SELECTSIMILAR — 13칸 가운데 8 틀림).
+- 옛 기대 `tests/direct/viewerr270.test.ts`의 「모두 닫은 뒤 Enter」 수단을 재기를 직접 부르기로(알림·카드 뜻 그대로, Enter는 아무것도 안 함을 더함).
+  `tests/workflow-node24-400.test.ts`는 SHA 고정 줄의 판 주석을 읽고 제3자 고정 가드 하나를 더함(고치기 전 1 실패).
+
 ## 2026-12-11(694차): 공차의 지시선 하위 스타일($7)·DSTYLE 재지정, 블록 없는 치수 간단 그리기의 숫자 꼴·블록 화살
 
 주제는 리드가 정함(사용자 지시 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 693차 다음 후보 ⓐ와 685차 결정 거리 ⑪·⑫ =
