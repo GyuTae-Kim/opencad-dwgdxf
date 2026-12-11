@@ -104,13 +104,18 @@ function misses(forms: Record<string, string[]>): string[] {
   return out;
 }
 
-/** 배율 1 최상위 그림(고치기 전 코드로 돌려 얻은 값 — 고친 뒤에도 같아야) */
+/**
+ * 배율 1 최상위 그림(고치기 전 코드로 돌려 얻은 값 — 고친 뒤에도 같아야).
+ * 694차: 간단 그리기 숫자가 생성기와 같은 치수 문자 한 곳(`storedDimensionText`)이 되어 글만 바뀜 — 지름 「Ø20.0000」·반지름 「R10.0000」
+ * (글자 7 → 8, 지름 기호 높이로 상자 위 1.18 → 1.1886)·각도 「29°」(DIMAUNIT 0·DIMADEC 0 — 전에는 도 값 toFixed(4) 「28.6479」, 글자 7 → 3).
+ * 선·삼각형과 회전·정렬·세로좌표 그림은 그대로
+ */
 const TOP: Record<string, Drawn> = {
   rotated: { segs: 3, tris: 2, glyphs: 7, box: [0, 0, 10, 5.288] },
   aligned: { segs: 3, tris: 2, glyphs: 7, box: [0, 0, 10, 5.288] },
-  diameter: { segs: 1, tris: 2, glyphs: 7, box: [-10, -0.03, 10, 1.18] },
-  radius: { segs: 1, tris: 1, glyphs: 7, box: [0, -0.03, 10, 1.18] },
-  angular: { segs: 0, tris: 0, glyphs: 7, box: [4.4771, 5, 5.5143, 5.18] },
+  diameter: { segs: 1, tris: 2, glyphs: 8, box: [-10, -0.03, 10, 1.1886] },
+  radius: { segs: 1, tris: 1, glyphs: 8, box: [0, -0.03, 10, 1.18] },
+  angular: { segs: 0, tris: 0, glyphs: 3, box: [4.8114, 5, 5.2014, 5.18] },
   ordinate: { segs: 0, tris: 0, glyphs: 6, box: [5.5629, 8, 6.4371, 8.18] },
 };
 

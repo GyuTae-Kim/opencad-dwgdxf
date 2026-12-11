@@ -755,6 +755,11 @@ export interface ToleranceEntity extends EntityBase {
   insert: Vec3;
   text: string;
   direction: Vec3;
+  /**
+   * ACAD DSTYLE 확장 데이터 재지정(그룹 코드 → 값 — 치수·지시선과 같음, 694차). AutoCAD DXF 참조 「Dimension Style Overrides」 —
+   * 재지정은 치수·지시선·공차에 걸린다. 저장은 확장 데이터를 그대로 쓴다
+   */
+  overrides?: Record<number, string | number>;
 }
 
 export interface ShapeEntity extends EntityBase {

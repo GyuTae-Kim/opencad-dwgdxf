@@ -63,7 +63,8 @@ import { type Affine, type TextEngine, type TextLayout, affMul } from '../text/l
 import { type ShxFont, ShxRunner } from '../text/shx';
 import { parseProxyGraphics } from './proxy';
 import { type DimensionGeometry, generateDimensionGeometry } from '../edit/dim/generate';
-import { dimStyleOf, linearFactor, rawDimVars } from '../edit/dim/vars';
+import { dimKindName, storedDimensionText } from '../edit/dim/format';
+import { dimArrowNames, dimStyleOf, linearFactor, rawDimVars } from '../edit/dim/vars';
 import { arcTextDrawParts, arcTextUseProxy } from './arctext';
 import { codepageToEncoding, decoderFor } from '../core/codepage';
 import { mlineDrawing } from '../edit/mline/draw';
@@ -1318,7 +1319,9 @@ export class SceneBuilder {
         const r = this.resolve(e, ctx);
         // 글자 하나를 칸마다 배치하고 공백은 조각을 내지 않는다
         this.prepWork += e.text.length;
-        const dv = this.dimVars(e.dimStyle, undefined);
+        // 694차: 공차는 지시선 하위 스타일($7)이 있으면 그 값(edit/dim/vars.ts `childStyleSuffix` — 분해·대칭과 같은 고르기),
+        // DSTYLE 재지정(읽을 때 푼 overrides)도 치수와 같은 재지정 풀기 한 곳(`rawDimVars`)으로
+        const dv = this.dimVars(e.dimStyle, e.overrides, { subtype: 'TOLERANCE' });
         const sc = num(dv.DIMSCALE, 1) || 1;
         const h = num(dv.DIMTXT, 2.5) * sc;
         const gap = num(dv.DIMGAP, 0.625) * sc;
@@ -2061,10 +2064,12 @@ export class SceneBuilder {
       this.out.segment(a.x, a.y, b.x, b.y, r.style);
     };
     const kind = e.dimType & 7;
+    // 694차: 숫자는 생성기와 같은 치수 문자 한 곳(edit/dim/format.ts `storedDimensionText` — DIMLUNIT·DIMDEC·DIMZIN·DIMPOST·DIMRND·
+    // 반지름 R·지름 기호·공차; 값은 저장 측정값(42)처럼 DIMLFAC 몫을 이미 곱한 것, 각도는 라디안). 전에는 toFixed(DIMDEC)라 건축 단위·
+    // 뒤붙이를 보지 않아 생성기가 실패한 치수만 다른 꼴이었다
+    const kindName = dimKindName(e);
     const label = (value: number, at: Vec3, ang: number) => {
-      const dec = num(v.DIMDEC, 2);
-      let s = e.text && e.text !== '<>' ? e.text.replace('<>', value.toFixed(dec)) : value.toFixed(dec);
-      if (e.text === ' ') s = '';
+      const s = storedDimensionText(v, kindName, value, e.text).mtext;
       const lay = this.opt.text.layoutMText({ text: s, height: txt, width: 0, attachment: 8, lineSpacingStyle: 1, lineSpacingFactor: 1, style: this.doc.textStyles.get(tableKey(String(v.DIMTXSTY || 'Standard'))) });
       let a = ang;
       if (a > Math.PI / 2 + 1e-9 || a < -Math.PI / 2 - 1e-9) a += Math.PI;
@@ -2072,7 +2077,10 @@ export class SceneBuilder {
       const s2 = Math.sin(a);
       this.emitText(lay, affMul(this.planar(m, at.z), [c, s2, -s2, c, at.x, at.y]), r, ctx);
     };
-    const arrow = (tip: Vec3, dir: number) => this.arrowAt(String(v.DIMBLK || ''), tip, dir, asz, r, ctx, undefined, m);
+    // 694차: 화살 이름은 생성기와 같은 한 곳(edit/dim/vars.ts `dimArrowNames` — DIMSAH면 DIMBLK1·2), 블록 화살은 부모 객체째(지시선 화살 꼴).
+    // 전에는 부모 없이 DIMBLK만 불러 블록 화살 대신 기본 화살을 그렸다
+    const [blk1, blk2] = dimArrowNames(v);
+    const arrow = (name: string, tip: Vec3, dir: number) => this.arrowAt(name, tip, dir, asz, r, ctx, e, m);
     if (kind === 0 || kind === 1) {
       const p1 = e.defPoint2;
       const p2 = e.defPoint3;
@@ -2091,8 +2099,8 @@ export class SceneBuilder {
       line(p2, bb);
       line(a, bb);
       const dir = Math.atan2(bb.y - a.y, bb.x - a.x);
-      arrow(a, dir + Math.PI);
-      arrow(bb, dir);
+      arrow(blk1, a, dir + Math.PI);
+      arrow(blk2, bb, dir);
       // 저장 측정값(42)에는 DIMLFAC 몫이 이미 들어 있다(145차 — AutoCAD가 그렇게 적는다). 없으면 잰 값에 곱한다:
       // 음수 DIMLFAC는 도면 공간에서만 그 크기를, 모형 공간 치수에서는 1(도움말 DIMLFAC — 이전에는 음수 값을 그렸다)
       const value = Number.isFinite(e.measurement) ? e.measurement : Math.hypot(bb.x - a.x, bb.y - a.y) * linearFactor(this.doc, v.DIMLFAC, e);
@@ -2108,14 +2116,15 @@ export class SceneBuilder {
       const from = e.defPoint;
       line(from, q);
       const dir = Math.atan2(q.y - from.y, q.x - from.x);
-      arrow(q, dir);
-      if (kind === 3) arrow(from, dir + Math.PI);
+      // 끝 고르기는 생성기 edit/dim/radial.ts와 같음: 원호 쪽 화살 DIMBLK2(없으면 DIMBLK1), 지름의 먼 쪽 DIMBLK1
+      arrow(blk2 || blk1, q, dir);
+      if (kind === 3) arrow(blk1, from, dir + Math.PI);
       const value = Number.isFinite(e.measurement) ? e.measurement : Math.hypot(q.x - from.x, q.y - from.y);
       label(value, e.textMid, dir);
       return;
     }
-    // 그 밖: 정의점 사이 선과 문자
-    label(Number.isFinite(e.measurement) ? (kind === 2 || kind === 5 ? (e.measurement * 180) / Math.PI : e.measurement) : 0, e.textMid, 0);
+    // 그 밖: 정의점 사이 선과 문자(각도는 라디안 그대로 — 치수 문자 한 곳이 DIMAUNIT·DIMADEC 꼴로 바꿈)
+    label(Number.isFinite(e.measurement) ? e.measurement : 0, e.textMid, 0);
   }
 
   /**

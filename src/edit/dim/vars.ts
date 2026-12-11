@@ -61,11 +61,13 @@ function xdataVars(doc: CadDocument, xdata: { app: string; items: { code: number
 }
 
 /**
- * 하위 치수 스타일(AutoCAD "사용 대상"): 부모 이름 뒤 $0 선형·정렬, $2 각도, $3 지름, $4 반지름(꺾기 포함), $6 세로좌표, $7 지시선.
- * 치수는 부모 스타일을 가리키고, 그 종류의 하위 스타일이 있으면 그 값으로 그린다. 호 길이 치수는 하위 스타일이 없다
+ * 하위 치수 스타일(AutoCAD "사용 대상"): 부모 이름 뒤 $0 선형·정렬, $2 각도, $3 지름, $4 반지름(꺾기 포함), $6 세로좌표, $7 지시선·공차.
+ * 치수는 부모 스타일을 가리키고, 그 종류의 하위 스타일이 있으면 그 값으로 그린다. 호 길이 치수는 하위 스타일이 없다.
+ * 694차: 공차(TOLERANCE)도 $7 — ObjectARX 「Dimension Style Families」 $7 = "Leader child … (used for tolerance entities (AcDbFcf) also)".
+ * 전에는 공차의 그림·분해·대칭이 하위 스타일 없이 부모 값이었다
  */
 export function childStyleSuffix(d: { dimType?: number; subtype?: string }): string | null {
-  if (d.subtype === 'LEADER') return '7';
+  if (d.subtype === 'LEADER' || d.subtype === 'TOLERANCE') return '7';
   if (d.dimType === undefined) return null;
   if (d.subtype === 'ARC_DIMENSION') return null;
   if (d.subtype === 'LARGE_RADIAL_DIMENSION') return '4';
@@ -312,6 +314,17 @@ export interface DimVars {
   txtdirection: number;
 }
 
+/**
+ * 치수 두 끝의 화살 블록 이름: DIMSAH가 켜지면 DIMBLK1·DIMBLK2, 아니면 둘 다 DIMBLK(빈 이름은 닫고 채운 기본 화살).
+ * 694차: 생성기(아래 dimVars)와 블록 없는 치수의 간단 그리기(render/build.ts `simpleDimension`)가 쓰는 한 곳 — 전에는 간단 그리기가
+ * DIMBLK만 보고 부모 객체 없이 그려 블록 화살·DIMSAH를 그리지 않았다
+ */
+export function dimArrowNames(r: RawVars): [string, string] {
+  if (num(r.DIMSAH, 0) !== 0) return [str(r.DIMBLK1), str(r.DIMBLK2)];
+  const blk = str(r.DIMBLK);
+  return [blk, blk];
+}
+
 export function dimVars(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle' | 'overrides'> & { xdata?: DimensionEntity['xdata']; dimType?: number; subtype?: string } & DimPlace): DimVars {
   // 치수 그림의 문자: 모형 공간 치수의 음수 DIMLFAC는 1(measureVars)
   const r = measureVars(doc, d);
@@ -323,8 +336,8 @@ export function dimVars(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle' | 
   const textStyle = doc.textStyles.get(tableKey(txsty)) ?? doc.textStyles.get('STANDARD');
   let txt = S('DIMTXT', 0.18);
   if (textStyle && textStyle.height > 0) txt = textStyle.height;
-  const blk = str(r.DIMBLK);
   const sah = B('DIMSAH');
+  const [blk1, blk2] = dimArrowNames(r);
   return {
     raw: r,
     scale,
@@ -357,8 +370,8 @@ export function dimVars(doc: CadDocument, d: Pick<DimensionEntity, 'dimStyle' | 
     atfit: num(r.DIMATFIT, 3),
     tmove: num(r.DIMTMOVE, 0),
     upt: B('DIMUPT'),
-    blk1: sah ? str(r.DIMBLK1) : blk,
-    blk2: sah ? str(r.DIMBLK2) : blk,
+    blk1,
+    blk2,
     clrd: num(r.DIMCLRD, 0),
     clre: num(r.DIMCLRE, 0),
     clrt: num(r.DIMCLRT, 0),

@@ -1631,7 +1631,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   — **풀림(693차 — 근거: ObjectARX 「Dimension Style Families」 — `$7`은 지시선 하위 스타일, 「The parent dimStyle is used unless a child exists」;
   걸이선도 그림과 같은 하위 스타일 고르기 — 진짜 App 6 가운데 2 틀림)**
   ⑪ 678차 ⓐ — 공차(TOLERANCE)의 DSTYLE 재지정은 읽을 때 버려짐 · 모델에 재지정 칸을 둘지 · 공차에 DSTYLE 재지정을 쓴다는 AutoCAD 문장·표본.
+  — **풀림(694차 — 근거: AutoCAD DXF 참조 「Dimension Style Overrides」 「Dimension style overrides can be applied to dimension, leader, and
+  tolerance entities.」; 모델 칸 `ToleranceEntity.overrides`, 읽기 둘이 풂, 그림·분해·대칭이 `rawDimVars` 한 곳 — 진짜 App 36 가운데 18 틀림)**
   ⑫ 678차 ⓑ — 블록 없는 치수의 간단 그리기(생성기가 실패할 때만)는 DIMBLK 블록 화살·DIMLUNIT을 안 봄 · 맞출지 · 리드 판단.
+  — **결정(12-11 — 원칙: 간단 그리기도 정상 그리기와 같은 치수 변수 한 곳 — 676~678차; AutoCAD 문장 없음) → 풀림(694차 — 숫자는
+  `storedDimensionText`, 화살 이름은 `dimArrowNames`(DIMSAH 포함)를 부모 객체째 — 진짜 App(생성기 모의) 5 가운데 4 틀림)**
   ⑬ 679차 ⓐⓑ(= 662차 ⓑ) — `msInfo`·`DocState.msViewportEntity` 뷰포트 찾기 같은 셈 두 곳(동작 같음)·한 핸들을 두 객체가 나눈 파일 · 모을지 ·
   리드 판단·규격 밖 표본.
   ⑭ 682차 ⓐⓑ — 「모두」 꼴 범위 셈 셋(SELECTALL 장면·QSELECT·SELECTSIMILAR 문서 블록, 숨긴 객체 빼기도 둘)·SELECTSIMILAR는 지금 공간만 · 모을지·공간 규칙 ·
@@ -1641,6 +1645,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 공차의 지시선 하위 스타일($7)·DSTYLE 재지정, 블록 없는 치수 간단 그리기의 숫자 꼴·블록 화살(694차 — 리드가 정함, 사용자 지시 12-11 —
+  693차 다음 후보 ⓐ·685차 결정 거리 ⑪·⑫): ⓪ 공차 그림·분해·대칭이 `$7` 하위 스타일(`childStyleSuffix` 한 곳 — 근거 ObjectARX 「Dimension Style
+  Families」) ⑪ DXF·DWG 읽기가 공차 DSTYLE 재지정을 풀고(`ToleranceEntity.overrides`) 그림·분해·대칭이 `rawDimVars` 한 곳(근거 DXF 참조 「Dimension
+  Style Overrides」) ⑫ 간단 그리기 숫자 `storedDimensionText`·화살 `dimArrowNames` 부모 객체째(결정(12-11 — 원칙: 같은 치수 변수 한 곳)). 고치기 전
+  진짜 App ⓪ 9 가운데 3·⑪ 36 가운데 18·⑫ 5 가운데 4 틀림(`tests/app/tolchild694.test.ts`·`dimsimple694.test.ts`). 옛 기대 `dimsimple535` 배율 1 그림 글만
+  새 꼴. 바뀐 동작은 CHANGELOG 694차 절.
+  다음 후보(694차 셈 — 코드만): ⓐ DIMOVERRIDE(`app/annot2.ts`)는 DIMENSION·LEADER만 골라 공차 재지정은 바꾸거나 지울 수 없음 — AutoCAD DIMOVERRIDE가
+  공차를 받는지 근거 먼저 ⓑ 새 공차를 만드는 자리(`annot2-leader.ts`·`leaderold.ts` 지시선 주석 공차·`annot2-misc.ts` TOLERANCE)의 너비·글 높이
+  셈이 `$7` 없이 부모 스타일 — 하위 스타일이 있는 도면에서 지시선 왼쪽에 붙인 공차 자리가 그림 너비와 어긋날 것 ⓒ 간단 그리기 글 높이는
+  DIMTXT×DIMSCALE — 생성기는 글 스타일 고정 높이를 먼저(`dimVars.txt`).
 - [x] DWG 지시선 걸이선 길이를 그림과 같은 치수 스타일 고르기로(693차 — 리드가 정함, 사용자 지시 12-11 — 685차 결정 거리 ⑨·⑩): DWG 읽기
   (`io/dwg/build.ts`)가 덧붙이는 LEADER 걸이선 길이(화살촉 크기 DIMASZ×DIMSCALE — 135차)를 이름만으로 고른 스타일 대신 편집 커널·그림·조회와 같은
   `rawDimVars(…, subtype 'LEADER')`로 셈. ⑨ 풀리지 않는 스타일 핸들(다시 읽은 이름이 빈 글)이면 STANDARD 값(전에는 0.18·1 — 결정(12-11 — 원칙: 같은
@@ -1649,6 +1663,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `leaderhook135`·`dimstylepick677`은 그대로. 바뀐 동작은 CHANGELOG 693차 절.
   다음 후보(693차 셈 — 코드만): ⓐ 같은 ObjectARX 문장이 `$7`을 공차(TOLERANCE)에도 쓴다고 함 — `childStyleSuffix`(`edit/dim/vars.ts`)는 `subtype
   'LEADER'`만 `7`이라 공차 그림·조회·편집이 `$7`을 보는지 진짜 App 셈 전 ⓑ 685차 결정 거리 ⑪~⑭ 남음(⑮는 687차에서 풀림).
+  — **ⓐ 풀림(694차 — 공차 그림·분해·대칭이 `$7`, 진짜 App 9 가운데 3 틀림) · ⓑ ⑪·⑫ 풀림(694차), ⑬·⑭ 남음**
 - [x] 다른 도면을 고르면 주소 줄의 `?open=`·`?sample`을 지금 도면에 맞춤 · 그래픽 문맥을 끝내 못 되찾을 때 할 일 안내와 인쇄 줄(692차 — 리드가 정함,
   리드 결정 12-11 — 다른 앱과 판단 맞춤 둘): ① **12-10 결정 「다른 파일을 연 뒤에도 주소에 남은 `?open=` — 그대로(링크가 북마크)」를 고침(리드 결정 12-11 —
   SKP 483과 같은 꼴, 근거: MDN History `replaceState` — 주소는 지금 상태)**: `?open=A`·`?sample`로 연 뒤 B를 열거나 B 탭을 골라도 주소가 그대로라 새로 고침이

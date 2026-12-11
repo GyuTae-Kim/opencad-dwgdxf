@@ -3,6 +3,35 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(694차): 공차의 지시선 하위 스타일($7)·DSTYLE 재지정, 블록 없는 치수 간단 그리기의 숫자 꼴·블록 화살
+
+주제는 리드가 정함(사용자 지시 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 693차 다음 후보 ⓐ와 685차 결정 거리 ⑪·⑫ =
+678차 다음 후보 ⓐ·ⓑ).
+
+**⓪ 공차의 하위 스타일 `$7`.** 근거: ObjectARX 참조 「Dimension Style Families」 — `$7`은 지시선 하위 스타일로 「used for tolerance entities
+(AcDbFcf) also」, 「The parent dimStyle is used unless a child exists」(693차가 읽은 문장). 공차의 그림·분해·대칭은 하위 스타일 없이 부모 값을 썼다.
+
+**⑪ 공차의 DSTYLE 재지정.** 근거: AutoCAD DXF 참조 「Dimension Style Overrides」 — 「Dimension style overrides can be applied to dimension,
+leader, and tolerance entities.」(꼴은 치수와 같은 ACAD 확장 자료 `DSTYLE`). 읽기가 치수·지시선의 재지정만 풀어, 공차에 걸린 재지정(특성 팔레트로
+만들 수 있음)은 그림·분해·대칭에서 버려졌다(확장 자료는 남아 저장 왕복은 됐다).
+
+**⑫ 블록 없는 치수의 간단 그리기.** 근거 — 원칙: 생성기가 빈 결과이거나 예외일 때만 닿는 앱의 물러선 그림이라 AutoCAD 문장은 없다. 결정(12-11 —
+원칙: 간단 그리기도 정상 그리기와 같은 치수 변수 한 곳 — 676~678차).
+
+### 바뀐 동작
+- 공차(TOLERANCE)는 지시선 하위 스타일(`이름$7`)이 있으면 그 값으로 그리고 분해·대칭(읽을 수 있게 두기)한다(`edit/dim/vars.ts` `childStyleSuffix` 한 곳 —
+  전에는 부모 값). 선형·각도 등 다른 하위 스타일(`$0`·`$2`)은 여전히 보지 않는다(585차 가드 그대로).
+- DXF·DWG 읽기가 공차의 DSTYLE 재지정도 풀어(`ToleranceEntity.overrides` — 치수·지시선과 같은 꼴) 그림·분해·대칭이 치수와 같은 재지정 풀기
+  한 곳(`rawDimVars`)을 지난다. 저장은 확장 자료를 그대로 써 바뀌지 않는다.
+- 간단 그리기(`render/build.ts` `simpleDimension`)의 숫자가 생성기와 같은 치수 문자(`storedDimensionText` — DIMLUNIT·DIMPOST·DIMZIN·반지름 R·지름
+  기호·각도 단위)이고, 화살은 생성기와 같은 끝마다 이름(새 도우미 `dimArrowNames` — DIMSAH면 DIMBLK1·2)을 부모 객체째 그려 블록 화살도 그린다
+  (전에는 `toFixed(DIMDEC)`·기본 화살). 생성기가 그리는 치수는 그대로.
+
+### 확인
+- 새 시험 `tests/app/tolchild694.test.ts`(진짜 App — ⓪ 고치기 전 9자리 가운데 3 틀림 · ⑪ 앱 쓰기 DXF·AC1015·AC1032 → 앱 읽기, 36자리 가운데
+  18 틀림, 다시 저장은 0 — 가드)·`tests/app/dimsimple694.test.ts`(진짜 App, 생성기 모의 — 5자리 가운데 4 틀림).
+- 옛 기대 `tests/render/dimsimple535.test.ts`의 배율 1 그림 글을 새 꼴로(지름 「Ø20.0000」·반지름 「R10.0000」·각도 「29°」 — 선·삼각형 그대로).
+
 ## 2026-12-11(693차): DWG 지시선 걸이선 길이를 그림과 같은 치수 스타일 고르기로 — 풀리지 않는 스타일 핸들·지시선 하위 스타일($7)
 
 주제는 리드가 정함(사용자 지시 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑨·⑩ = 677차 다음 후보 ⓐ·ⓑ).
