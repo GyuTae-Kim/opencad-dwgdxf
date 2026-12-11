@@ -11,6 +11,7 @@ import type { RefShape } from '../edit/constraint/equations';
 import type { ConstraintStore, GeoRef } from '../edit/constraint/types';
 import type { App, CommandContext, Keyword } from './app';
 import { lockedInStore as lockedOfStore } from './constraints-hook';
+import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import type { OverlayGeom, Pt } from './view';
 
@@ -186,6 +187,9 @@ export async function pickCurve(app: App, ctx: CommandContext, prompt: string, w
       ctx.print(why, 'err');
       continue;
     }
+    // 잠긴 도면층 객체는 구속하지 않는다 — 알리고 다시 묻는다(691차: AutoCAD 「Object is on a locked layer and cannot be constrained」;
+    // 전에는 받아 구속을 더했다)
+    if (!unlockedOnly(app, [r.handle]).length) continue;
     if (want === 'object') {
       const pr = primOf(app, r.handle);
       // 점·문자·블록 참조는 삽입점, 폴리선은 누른 세그먼트, 그 밖은 객체 전체
@@ -235,6 +239,8 @@ export async function pickPoint(app: App, ctx: CommandContext, prompt: string, h
       ctx.print('구속점을 찾지 못했습니다. 객체의 끝점·중간점·중심 가까이를 누르십시오.', 'err');
       continue;
     }
+    // 누른 자리에서 가장 가까운 구속점이 잠긴 도면층 객체면 알리고 다시 묻는다(691차 — `pickCurve`와 같음)
+    if (!unlockedOnly(app, [best.h]).length) continue;
     hl.add(best.h);
     hl.mark(best.p);
     return { ref: { h: best.h, part: best.part }, at, shape: 'point', point: best.p };
@@ -277,7 +283,8 @@ export function refPoint(app: App, r: GeoRef): Vec2 | null {
 /**
  * 지금 구속 기록과 이번에 더하는 구속(`adding`)이 거는 객체 가운데 잠긴 것 — 풀이는 이것을 움직이지 않는 객체로 본다.
  * 660차: 전에는 구속 기록만 세어, 처음 구속하는 잠긴 도면층 객체(AUTOCONSTRAIN·뒤에 고른 GCPARALLEL 등)를 움직였다
- * (AutoCAD 도면층 잠금 「none of the objects on that layer can be modified」). 잠긴 객체에 구속을 더할지는 그대로(결정 12-10).
+ * (AutoCAD 도면층 잠금 「none of the objects on that layer can be modified」).
+ * 691차: 잠긴 객체는 고르기(`pickCurve`·`pickPoint`·자동 구속)에서 빠져 새 구속에 들지 않는다 — 이 셈은 잠그기 전에 건 구속을 풀 때 쓴다.
  * 690차: 셈은 편집 뒤 다시 풀기와 같은 `constraints-hook` 한 곳 — 여기는 지금 문서로 부르는 감쌈(치수 구속도 이 길)
  */
 export function lockedInStore(app: App, adding: readonly { refs: readonly { h: string }[] }[] = []): Set<string> {
