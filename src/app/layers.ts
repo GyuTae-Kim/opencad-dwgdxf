@@ -4,12 +4,13 @@
  */
 import type { Entity, Layer } from '../core/model';
 import { tableKey } from '../core/model';
-import type { EditOp } from '../edit/session';
+import type { EditOp, EditSession, Transaction } from '../edit/session';
 import { dropLayerFromFiltersOps } from '../edit/layerfilter/store';
 import { hintOnce, modifyOp } from '../edit/session';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { ft } from './filetext';
+import { combineLayerOps } from './undocmd';
 
 export type LayerPatch = Partial<Pick<Layer, 'off' | 'frozen' | 'locked' | 'color' | 'linetype' | 'lineweight' | 'plot' | 'transparency' | 'description'>>;
 
@@ -33,13 +34,37 @@ export function patchLayers(app: App, label: string, patches: Iterable<[string, 
   return ops.length;
 }
 
+/** 도면층 팔레트의 앞 작업(문서마다): 그 명령 취소 항목·묶음 번호·그때 받은 번호·보기 모드였는지 */
+const dialogSteps = new WeakMap<EditSession, { tx: Transaction; group: number; serial: number; view: boolean }>();
+
+/**
+ * 도면층 팔레트(모드 없는 창 — 명령 밖) 작업 한 번(709차): 잇따른 팔레트 도면층 작업은 명령 취소 한 단계로 합친다 — Autodesk UNDOCTL 32
+ * 「Layer property operations are grouped as a single action」(처음 값 53 — 켜짐)·UNDO 조정(C) 도면층(L). 전에는 누를 때마다 한 단계였다.
+ * 잇따름: 앞 팔레트 작업 뒤로 명령이 없고(명령마다 묶음 번호가 오른다 — 받은 번호가 앞 번호 + 1) 맨 위 명령 취소 항목이 그 작업 항목 그대로이며
+ * 보기 모드가 같음(보기 모드 바닥 — 251차: 편집 화면 항목에 보기 모드에서 켠 것을 합치면 보기 모드에서 되돌릴 수 없다).
+ * UNDO 조정 도면층(L)이 「아니오」면 전처럼 하나씩(group 없음)
+ */
+export function layerDialogStep(app: App, run: (group: number | undefined) => unknown): void {
+  const s = app.active?.session;
+  if (!s || !combineLayerOps(s)) {
+    run(undefined);
+    return;
+  }
+  const serial = app.nextGroup();
+  const last = dialogSteps.get(s);
+  const group = last && last.serial + 1 === serial && last.view === app.viewOnly && s.undoTop() === last.tx ? last.group : serial;
+  run(group);
+  const top = s.undoTop();
+  if (top && top.group === group) dialogSteps.set(s, { tx: top, group, serial, view: app.viewOnly });
+}
+
 export function currentLayer(app: App): string {
   const v = app.active?.doc.header.get('$CLAYER');
   return typeof v === 'string' && v ? v : '0';
 }
 
-/** 현재 도면층을 바꾼다 */
-export function setCurrentLayer(app: App, name: string): boolean {
+/** 현재 도면층을 바꾼다. group: 명령 묶음 번호(-LAYER 한 번·도면층 팔레트 잇따름 — 709차) */
+export function setCurrentLayer(app: App, name: string, group?: number): boolean {
   const st = app.active;
   if (!st) return false;
   const l = st.doc.layers.get(tableKey(name));
@@ -50,7 +75,7 @@ export function setCurrentLayer(app: App, name: string): boolean {
   }
   const before = st.doc.header.get('$CLAYER');
   if (typeof before === 'string' && tableKey(before) === tableKey(l.name)) return true;
-  st.session.commit({ label: 'CLAYER', ops: [{ kind: 'header', name: '$CLAYER', before, after: l.name }] });
+  st.session.commit({ label: 'CLAYER', ops: [{ kind: 'header', name: '$CLAYER', before, after: l.name }], group });
   return true;
 }
 
@@ -144,7 +169,8 @@ export function cannotDeleteLayer(app: App, key: string): string | null {
   return null;
 }
 
-export function deleteLayer(app: App, key: string): boolean {
+/** 도면층 지우기. group: 명령 묶음 번호(도면층 팔레트 잇따름 — 709차) */
+export function deleteLayer(app: App, key: string, group?: number): boolean {
   const st = app.active;
   if (!st) return false;
   const why = cannotDeleteLayer(app, key);
@@ -156,12 +182,12 @@ export function deleteLayer(app: App, key: string): boolean {
   const before = st.doc.layers.get(k)!;
   // 그룹 필터(도면층 필터)에서도 뺀다
   const filterOps = dropLayerFromFiltersOps(st.doc, before.handle, () => st.session.newHandle());
-  st.session.commit({ label: 'LAYER', ops: [...filterOps, { kind: 'layer', key: k, before, after: null }] });
+  st.session.commit({ label: 'LAYER', ops: [...filterOps, { kind: 'layer', key: k, before, after: null }], group });
   return true;
 }
 
-/** 이름 바꾸기: 그 도면층을 쓰는 모든 객체와 현재 도면층도 함께 바꾼다 */
-export function renameLayer(app: App, key: string, name: string): boolean {
+/** 이름 바꾸기: 그 도면층을 쓰는 모든 객체와 현재 도면층도 함께 바꾼다. group: 명령 묶음 번호(-LAYER 한 번·도면층 팔레트 잇따름 — 709차) */
+export function renameLayer(app: App, key: string, name: string, group?: number): boolean {
   const st = app.active;
   if (!st) return false;
   const k = tableKey(key);
@@ -208,7 +234,7 @@ export function renameLayer(app: App, key: string, name: string): boolean {
   }
   const cl = st.doc.header.get('$CLAYER');
   if (typeof cl === 'string' && tableKey(cl) === k) ops.push({ kind: 'header', name: '$CLAYER', before: cl, after: after.name });
-  st.session.commit({ label: 'RENAME', ops });
+  st.session.commit({ label: 'RENAME', ops, group });
   return true;
 }
 

@@ -7,7 +7,7 @@ import { formatLength } from '../../core/units';
 import { colorText, dimDisplayText, dimTypeName, entityLength, entityProperties, lineweightText, measurementText, typeName } from '../inquiry';
 import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
-import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
+import { type LayerPatch, cannotDeleteLayer, createLayer, currentLayer, deleteLayer, layerDialogStep, layerUsage, newLayerName, patchLayers, renameLayer, setCurrentLayer } from '../layers';
 import { byTip, markBy, pickColor } from './colorpick';
 import { closeOnBack, h, holdDrag, showMenu, tabKeyTarget } from './dom';
 import { icon } from './icons';
@@ -723,14 +723,15 @@ export class Palette {
         'aria-label': '도면층 지우기',
         html: icon('layerDelete'),
         disabled: !sel,
-        onclick: () => sel && deleteLayer(app, sel),
+        // 팔레트 작업은 잇따르면 명령 취소 한 단계(709차 — layerDialogStep: UNDOCTL 32·UNDO 조정 도면층(L))
+        onclick: () => sel && layerDialogStep(app, (g) => deleteLayer(app, sel, g)),
       }),
-      h('button', { class: 'icon-btn', title: '현재 도면층으로', 'aria-label': '현재 도면층으로', html: icon('layerCurrent'), disabled: !sel, onclick: () => sel && setCurrentLayer(app, sel) }),
+      h('button', { class: 'icon-btn', title: '현재 도면층으로', 'aria-label': '현재 도면층으로', html: icon('layerCurrent'), disabled: !sel, onclick: () => sel && layerDialogStep(app, (g) => setCurrentLayer(app, sel, g)) }),
       ...lf.barButtons,
       h('span', { class: 'status-sep' }),
       // 거른 줄이 없으면 끈다(419차 — 찾기·필터에 맞는 도면층이 0이면 눌러도 아무 일 없었다; 위 지우기·현재로 단추 꼴)
-      h('button', { class: 'btn', disabled: !rows.length, onclick: () => patchLayers(app, 'LAYON', rows.map(([, l]) => [l.name, { off: false }])) }, '모두 켜기'),
-      h('button', { class: 'btn', disabled: !rows.length, onclick: () => patchLayers(app, 'LAYTHW', rows.map(([, l]) => [l.name, { frozen: false }])) }, '동결 해제'),
+      h('button', { class: 'btn', disabled: !rows.length, onclick: () => layerDialogStep(app, (g) => patchLayers(app, 'LAYON', rows.map(([, l]) => [l.name, { off: false }]), g)) }, '모두 켜기'),
+      h('button', { class: 'btn', disabled: !rows.length, onclick: () => layerDialogStep(app, (g) => patchLayers(app, 'LAYTHW', rows.map(([, l]) => [l.name, { frozen: false }]), g)) }, '동결 해제'),
       h('span', { class: 'chip', style: 'align-self:center;margin-left:auto' }, `${rows.length} / ${st.doc.layers.size}`),
     );
     const tbody = h('tbody');
@@ -745,7 +746,7 @@ export class Palette {
             app.cmd.print('현재 도면층은 동결할 수 없습니다.', 'err');
             return;
           }
-          patchLayers(app, 'LAYER', [[lay.name, patch]]);
+          layerDialogStep(app, (g) => patchLayers(app, 'LAYER', [[lay.name, patch]], g));
         });
         return b;
       };
@@ -756,14 +757,14 @@ export class Palette {
         // 휴대폰 보기 모드의 도면층 시트는 켜고 끄기만(246차): 색 견본은 색을 보이기만 하고, 이름·행 두 번 누르기와 행 메뉴도 열지 않는다
         if (app.viewOnly) return;
         const c = await pickColor(lay.color);
-        if (c) patchLayers(app, 'LAYER', [[lay.name, { color: c }]]);
+        if (c) layerDialogStep(app, (g) => patchLayers(app, 'LAYER', [[lay.name, { color: c }]], g));
       });
       const lt = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선종류` },...[...st.doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name)).map((l) => h('option', { value: l.name, translate: 'no' }, l.name)));
       lt.value = [...st.doc.linetypes.values()].find((l) => tableKey(l.name) === tableKey(lay.linetype))?.name ?? lay.linetype;
-      lt.addEventListener('change', () => patchLayers(app, 'LAYER', [[lay.name, { linetype: lt.value }]]));
+      lt.addEventListener('change', () => layerDialogStep(app, (g) => patchLayers(app, 'LAYER', [[lay.name, { linetype: lt.value }]], g)));
       const lw = h('select', { class: 'cell-select', 'aria-label': `${ft(lay.name)} 선가중치` },h('option', { value: '-3' }, '기본값'), ...LINEWEIGHTS.map((w) => h('option', { value: String(w) }, lineweightText(w))));
       lw.value = String(lay.lineweight);
-      lw.addEventListener('change', () => patchLayers(app, 'LAYER', [[lay.name, { lineweight: Number(lw.value) }]]));
+      lw.addEventListener('change', () => layerDialogStep(app, (g) => patchLayers(app, 'LAYER', [[lay.name, { lineweight: Number(lw.value) }]], g)));
       // 이름 칸·선종류 항목은 도면 글 — 브라우저 쪽 번역도 옮기지 않게(389차 — .layer-name은 앱 번역층만 건너뛰었다). title(이름 — 설명)의 ft 가둠은
       // 그대로 남는다(번역 밖 칸이라 번역층이 표시를 지우지 않음 — 보이지 않는 방향 가둠)
       const nameCell = h('td', { class: 'layer-name', translate: 'no', title: `${ft(lay.name)}${lay.description ? ` — ${ft(lay.description)}` : ''}` }, lay.name);
@@ -792,7 +793,7 @@ export class Palette {
       });
       // 보기 모드: 현재 도면층(숨긴 칸)을 바꾸지 않는다 — 켜기 단추를 빨리 두 번 눌러도 행으로 올라온다
       tr.addEventListener('dblclick', () => {
-        if (!app.viewOnly) setCurrentLayer(app, lay.name);
+        if (!app.viewOnly) layerDialogStep(app, (g) => setCurrentLayer(app, lay.name, g));
       });
       lf.draggable(tr, lay.name);
       tr.addEventListener('contextmenu', (ev) => {
@@ -801,21 +802,21 @@ export class Palette {
         if (app.viewOnly) return;
         this.layerSel = k;
         showMenu(ev.clientX, ev.clientY, [
-          { label: '현재 도면층으로', icon: 'layerCurrent', run: () => setCurrentLayer(app, lay.name) },
+          { label: '현재 도면층으로', icon: 'layerCurrent', run: () => layerDialogStep(app, (g) => setCurrentLayer(app, lay.name, g)) },
           { label: '이름 바꾸기', run: () => this.renameInline(nameCell, k, lay.name) },
           {
             label: '색 바꾸기',
             run: async () => {
               const c = await pickColor(lay.color);
-              if (c) patchLayers(app, 'LAYER', [[lay.name, { color: c }]]);
+              if (c) layerDialogStep(app, (g) => patchLayers(app, 'LAYER', [[lay.name, { color: c }]], g));
             },
           },
           { separator: true },
-          { label: '이 도면층만 켜기', run: () => patchLayers(app, 'LAYISO', [...st.doc.layers.values()].map((l) => [l.name, { off: tableKey(l.name) !== k }])) },
+          { label: '이 도면층만 켜기', run: () => layerDialogStep(app, (g) => patchLayers(app, 'LAYISO', [...st.doc.layers.values()].map((l) => [l.name, { off: tableKey(l.name) !== k }]), g)) },
           { label: '이 도면층 객체 모두 선택', run: () => this.selectLayer(k) },
           { label: '고른 객체를 이 도면층으로', disabled: !st.selection.size, run: () => applyField(app, [...st.selection], GENERAL_FIELDS[0]!, lay.name) },
           { separator: true },
-          { label: '도면층 지우기', icon: 'layerDelete', disabled: !!cannotDeleteLayer(app, k), run: () => deleteLayer(app, k) },
+          { label: '도면층 지우기', icon: 'layerDelete', disabled: !!cannotDeleteLayer(app, k), run: () => layerDialogStep(app, (g) => deleteLayer(app, k, g)) },
           ...lf.rowMenu(lay.name),
         ]);
       });
@@ -853,7 +854,8 @@ export class Palette {
   private newLayer(): void {
     const app = this.app;
     const name = newLayerName(app);
-    const l = createLayer(app, name);
+    let l: ReturnType<typeof createLayer> = null;
+    layerDialogStep(app, (g) => (l = createLayer(app, name, {}, g)));
     if (!l) return;
     this.layerSel = tableKey(name);
     this.refresh();
@@ -871,7 +873,7 @@ export class Palette {
     const finish = (ok: boolean) => {
       if (done) return;
       done = true;
-      if (ok && input.value.trim() && input.value.trim() !== name) renameLayer(this.app, key, input.value.trim());
+      if (ok && input.value.trim() && input.value.trim() !== name) layerDialogStep(this.app, (g) => renameLayer(this.app, key, input.value.trim(), g));
       else this.refresh();
     };
     input.addEventListener('keydown', (ev) => {

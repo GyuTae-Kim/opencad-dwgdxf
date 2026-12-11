@@ -3,6 +3,31 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(709차): 도면층 팔레트의 잇따른 작업과 -LAYER 한 번은 U 한 단계
+
+주제는 리드가 정함(708차 다음 후보 둘 — 둘이 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).
+
+**근거.** Autodesk 「UNDOCTL (System Variable)」(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-A28ACE3A-D8BB-4933-8FFC-3AF0F7BA0330.htm)
+값 32 「Layer property operations are grouped as a single action」·처음 값 53(1 + 4 + 16 + 32 — 처음부터 켜짐) ·
+「UNDO (Command)」(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-2729A466-B199-4840-B92B-4D8A38A8ADB8.htm) 조정(C)의
+Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」 — 같은 줄의 결합(Combine)이 「잇따른」 확대·초점이동을
+한 단계로 합치는 꼴이라 도면층 작업도 「잇따른 것」을 합침으로 읽음(근거 — 원칙 12-11). -LAYER는 707차 원칙(명령 하나 = U 한 단계)과 706차 읽기
+「U (Command)」(명령 안에서 한 일은 그 명령과 함께 되돌림).
+
+### 바뀐 동작
+- 도면층 팔레트(모드 없는 창 — 명령 밖)에서 잇따라 한 도면층 작업은 U 한 단계로 합친다: 켜기·동결·잠금 단추, 색·선종류·선가중치, 새 도면층·이름 바꾸기,
+  현재로(단추·행 두 번 누르기·메뉴), 「모두 켜기」·「동결 해제」, 메뉴의 「이 도면층만 켜기」·「도면층 지우기」(`app/layers.ts` `layerDialogStep`,
+  `app/ui/palettes.ts`). 사이에 명령이 끼거나 보기 모드가 바뀌면 새 단계(보기 모드 바닥 — 251차 그대로). 전에는 누를 때마다 한 단계였다.
+- UNDO 조정(C) 도면층(L) 「도면층 특성 변경사항을 결합하시겠습니까?」 설정이 이제 실제로 쓰인다(처음 「예」 — AutoCAD 처음 값과 같음; 「아니오」면 전처럼
+  하나씩). 전에는 값만 적고 쓰는 곳이 없었다(`app/undocmd.ts` `combineLayerOps`).
+- -LAYER 한 번(옵션 여럿)은 U 한 단계 — 명령 안 모든 확정이 명령의 묶음 하나(`ctx.group`; `setCurrentLayer`·`renameLayer`·`deleteLayer`에 묶음 번호 칸).
+  전에는 옵션마다 한 단계라 U가 마지막 옵션만 되돌렸다(634차 결정 거리 — 풂). 옛 기대 셋을 새 꼴로(`tests/cmds2/layercmd.test.ts`·
+  `tests/cmds2/layer-on203.test.ts`·`tests/app/undoredo634.test.ts`).
+- 셈 자리: 고치기 전 진짜 App(진짜 도면층 팔레트) — 본 4칸 모두 틀림(팔레트 셋: U 뒤 도면층·`$CLAYER`가 바뀐 채 · -LAYER 하나: 이름 바꾸기만 되돌림),
+  가드 4칸 같음(사이에 -LAYER · UNDO 조정 도면층 「아니오」 · 보기 모드 켬끔 · -LAYER 두 번)(`tests/app/layerundo709.test.ts`). 새 원문 0.
+- 다음 후보: 도면층 팔레트의 도면층 필터 작업(새 필터·그룹 필터에 끌어 넣기 — `app/layerfilter-ui.ts`, 합치기 밖 — 셈 전) · 700차 전수 셈 「남음」의
+  다음 열린 항목.
+
 ## 2026-12-11(708차): 표·여러 줄·문자 스타일 대화 상자와 UCS 관리자 한 번은 U 한 단계·스타일 대화 상자 전수 셈
 
 주제는 리드가 정함(707차 다음 후보 TABLESTYLE + 다른 스타일·관리자 대화 상자 전수 셈 — 둘이 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).

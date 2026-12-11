@@ -79,8 +79,8 @@ describe('-LAYER 만들기·설정·색상이 꺼진 도면층 켜기(203차)', 
     expect(layer(h, 'ON1').color).toEqual({ aci: 5 });
     expect(layer(h, 'NEW1').off).toBe(false);
     expect(clayer(h)).toBe('ON1');
-    // 설정·색상·만들기(새)·만들기(있는 것) = 네 단계
-    expect(h.st.session.depth).toBe(depth + 4);
+    // 설정·색상·만들기(새)·만들기(있는 것) — -LAYER 한 번은 명령 취소 한 단계(709차 — 전에는 네 단계)
+    expect(h.st.session.depth).toBe(depth + 1);
     await h.run('-LAYER', ['S', 'FZ', 'M', 'FZ', '']);
     expect(h.printed.filter((t) => t === '동결된 도면층 "FZ"은(는) 현재 도면층으로 만들 수 없습니다.')).toHaveLength(2);
     expect(layer(h, 'FZ').off).toBe(true);
