@@ -1627,6 +1627,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   blocks can contain annotative objects」·PASTEBLOCK 「Pastes objects from the Clipboard … as a block」; PASTEBLOCK·끌어 놓기 고침, BLOCK 남김 꼴은
   686차 다음 후보)**
   ⑧ 670차 ⓐ — 비연관 해치의 조각 그립(호로 바꾸기·꼭짓점 더하기) 없음 · 넣을지(새 기능 — 큼) · 사용자 요청.
+  — **풀림 진행(697차 — 꼭짓점 그립; 698차 — 호·선 바꾸기): 근거 「To Reshape a Hatch or Fill」 「When you select a non-associative hatch,
+  multi-functional grips are displayed on the hatch.」 — AutoCAD 쪽으로 넣음. 697차는 꼭짓점 그립 메뉴(신축·정점 추가·정점 제거 — 폴리선 꼭짓점
+  그립과 같은 셈 `polyGrip` 한 곳, 폴리선 경로·선 모서리만인 경로), 진짜 App 11 가운데 8 틀림 `tests/app/hatchvertex697.test.ts`; 변 가운데
+  그립(정점 추가·호로·선으로 바꾸기)과 곡선 모서리가 섞인 경로는 698차**
   ⑨ 677차 ⓐ — DWG 읽기 걸이선 길이가 풀리지 않는 스타일 핸들(다른 프로그램 DWG)이면 DIMASZ 0.18·DIMSCALE 1 · 그대로 둘지 · 그런 표본 DWG.
   — **결정(12-11 — 원칙: 풀리지 않는 스타일은 675·676차 한 곳(`dimStyleOf` → `filledDimVars`: Standard → STANDARD → 머리말 `$DIM…` → 처음 값) — 같은
   셈 두 곳 0; DXF 참조 LEADER 코드 3 「Dimension style name」뿐·못 찾을 때 문장 없음) — 693차에서 고침(앱 쓰기로 핸들을 틀리게 쓴 DWG — 진짜 App 8 가운데 4 틀림)**
@@ -1653,6 +1657,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 비연관 해치 경계 꼭짓점 그립에 정점 추가·정점 제거 메뉴(697차 — 리드가 정함, 사용자 지시 12-10·12-11 — 685차 결정 거리 ⑧ = 670차 ⓐ의 첫 묶음):
+  근거 Autodesk 「To Reshape a Hatch or Fill」 「a grip menu displays several edit options based on the type of grip.」·꼭짓점 그립은 옮기기·Remove
+  (2010 이후 해치 그립 글)·정점 추가는 그 꼭짓점 「down-stream」(Autodesk 포럼 상담역 답 — 검색 요지). `edit/geom/gripops.ts` `hatchLoopData`·`polyGrip`
+  (해치 꼭짓점 그립 `p{k}.{i}` → 고리 k의 `v{i}`)를 `polyAddVertex`·`polyRemoveVertex`가 쓰고 `app/gripmenu.ts` `gripOptions` 해치 갈래가 폴리선과 같은
+  항목(`addVertexOption`·`removeVertexOption`). 고치기 전 진짜 App 11 가운데 8 틀림(메뉴 null — `tests/app/hatchvertex697.test.ts`: 메뉴·정점 추가 면적
+  100 → 110·정점 제거 100 → 50·명령 취소 한 번·DXF·DWG 저장 왕복, 대조 셋). 새 원문 0. 바뀐 동작은 CHANGELOG 697차 절.
+  남은 것(698차 — 리드가 나눔): ⓐ 변 가운데 그립(정점 추가·호로 바꾸기·선으로 바꾸기 — 「a linear segment grip has an option to convert the segment
+  to an arc, or to add a vertex」, 호 조각은 호 늘이기) ⓑ 원호·타원·스플라인 모서리가 섞인 모서리 경로의 꼭짓점 메뉴(지금은 끌기만 — 그립 id가 선
+  모서리 시작점만이라 차례가 바뀜) ⓒ 꼭짓점 둘만 남은 직선 고리(면적 0 — 폴리선 규칙 그대로 남김; AutoCAD 해치 고리 최소 꼭짓점 문장 없음).
 - [x] 도면 0의 다시 부르기 · MSPACE 뷰포트 찾기·「모두」 꼴 고르기 범위 한 곳 · 배포 액션 SHA 고정(695차 — 리드가 정함, 사용자 지시 12-11 —
   685차 결정 거리 ②·⑬·⑭와 STEP 494차 맞춤): ② 도면을 모두 닫으면 다시 부를 명령·마지막 점 없음(근거 「AutoCAD does not have a command line in a
   zero document state.」 — `App.recall` = `pickMemoOf(active)`) ⑬ 화면 카메라 `msInfo`가 `DocState.msViewportEntity` 한 곳(결정(12-11 — 원칙: 같은
