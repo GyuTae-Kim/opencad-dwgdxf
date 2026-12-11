@@ -266,9 +266,10 @@ describe('698차: 고리가 면을 잃는 편집은 거절 — 결정(12-11 — 
 });
 
 describe('698차: 대조 — 변 가운데 그립 없음(고치기 전에도 같음)', () => {
-  it('곡선 모서리가 섞인 모서리 경로 — 699차', () => {
+  // 699차: 원호가 섞인 이어진 모서리 경로도 변 가운데 그립이 생김(전에는 `center p0.0 p0.1 p0.2` — 자세한 셈은 tests/app/hatcharc699.test.ts)
+  it('원호 모서리가 섞인 모서리 경로 — 699차부터 모서리마다 꼭짓점·변 가운데 그립', () => {
     const { h, hd } = scene('edgeArc');
-    expect(gripPoints(hatchOf(h.doc, hd), h.doc).map((g) => g.id)).toEqual(['center', 'p0.0', 'p0.1', 'p0.2']);
+    expect(gripPoints(hatchOf(h.doc, hd), h.doc).map((g) => g.id)).toEqual(['center', 'p0.0', 'm0.0', 'p0.1', 'm0.1', 'p0.2', 'm0.2', 'p0.3', 'm0.3']);
   });
 
   it('연관 해치 — 중심 그립 하나뿐', () => {

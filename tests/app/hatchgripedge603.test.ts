@@ -181,23 +181,28 @@ function scene(kind: 'edge' | 'edgeCw' | 'poly', associative = false) {
 // ---------------------------------------------------------------------------
 
 describe('603차: 모서리 경로 해치의 꼭짓점 그립 — 앞 원호 모서리 끝이 따라와 고리가 닫힌 채', () => {
-  it('⓪ 대조 — 그립 목록 id 차례(선 모서리 시작점만, 중심이 맨 앞)', () => {
+  // 699차: 원호가 섞인 이어진 모서리 경로는 모서리마다 시작점(원호 시작 포함) 꼭짓점 그립과 변 가운데 그립(전에는 선 모서리 시작점만 p0.0~p0.2)
+  it('⓪ 그립 목록 id 차례(699차 — 모서리마다 시작점·변 가운데, 중심이 맨 앞)', () => {
+    const ids = ['center', 'p0.0', 'm0.0', 'p0.1', 'm0.1', 'p0.2', 'm0.2', 'p0.3', 'm0.3'];
+    const vertexPoints = (gs: ReturnType<typeof gripPoints>) => gs.filter((g) => g.id[0] === 'p').map((g) => [g.point.x, g.point.y]);
     const a = scene('edge');
     expectClosed(edgesOf(a));
     const ga = gripPoints(hatchOf(a), a.doc);
-    expect(ga.map((g) => g.id)).toEqual(['center', 'p0.0', 'p0.1', 'p0.2']);
-    expect(ga.slice(1).map((g) => [g.point.x, g.point.y])).toEqual([
+    expect(ga.map((g) => g.id)).toEqual(ids);
+    expect(vertexPoints(ga)).toEqual([
       [0, 0],
+      [10, 0],
       [10, 10],
       [0, 10],
     ]);
     const b = scene('edgeCw');
     expectClosed(edgesOf(b));
     const gb = gripPoints(hatchOf(b), b.doc);
-    expect(gb.map((g) => g.id)).toEqual(['center', 'p0.0', 'p0.1', 'p0.2']);
-    expect(gb.slice(1).map((g) => [g.point.x, g.point.y])).toEqual([
+    expect(gb.map((g) => g.id)).toEqual(ids);
+    expect(vertexPoints(gb)).toEqual([
       [0, 0],
       [0, 10],
+      [10, 10],
       [10, 0],
     ]);
   });
