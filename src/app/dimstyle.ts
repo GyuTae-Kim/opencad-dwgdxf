@@ -690,9 +690,13 @@ export function registerDimStyleCommands(app: App): void {
     name: 'DIMSTYLE',
     aliases: ['D', 'DST', 'DDIM', 'DIMSTY'],
     title: '치수 스타일 관리자',
-    run() {
+    run(ctx) {
       const st = app.active!;
       const doc = st.doc;
+      // 관리자 한 번(DIMSTYLE 명령 하나) 안의 모든 확정은 이 묶음 하나 — U 한 번에 함께 돌아간다(707차 — Autodesk 「UNDO (Command)」
+      // 「Reverses the effect of commands.」·Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」;
+      // 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다)
+      const group = ctx.group;
       const curName = () => doc.dimStyles.get(tableKey(String(doc.header.get('$DIMSTYLE') ?? 'Standard')))?.name ?? String(doc.header.get('$DIMSTYLE') ?? 'Standard');
       /** 고른 줄: 스타일 이름, 또는 null = <스타일 재지정> */
       let picked: string | null = curName();
@@ -815,8 +819,7 @@ export function registerDimStyleCommands(app: App): void {
           ops.push(...headerVarOps(doc, { ...styleVars(next), ...ov }));
         }
         // 스타일 확정과 치수 다시 짓기는 한 묶음 — U 한 번에 함께 돌아간다(706차 — Autodesk 「U (Command)」 「Reverses the most recent operation.」;
-        // 전에는 묶음 없이 따로 확정해 U가 다시 짓기만 되돌리고 스타일·머리말은 바뀐 채였다)
-        const group = app.nextGroup();
+        // 전에는 묶음 없이 따로 확정해 U가 다시 짓기만 되돌리고 스타일·머리말은 바뀐 채였다). 묶음은 관리자 한 번의 것(707차)
         st.session.commit({ label, ops, group });
         if (!isNew) {
           // 하위 스타일을 고치면 부모 스타일을 쓰는 치수를 다시 만든다(맨 위 스타일이면 그 스타일 치수)
@@ -837,7 +840,7 @@ export function registerDimStyleCommands(app: App): void {
           if (a !== 'ok') return;
         }
         const ops: EditOp[] = [{ kind: 'header', name: '$DIMSTYLE', before: doc.header.get('$DIMSTYLE'), after: s.name }, ...headerVarOps(doc, styleVars(s))];
-        st.session.commit({ label: 'DIMSTYLE', ops });
+        st.session.commit({ label: 'DIMSTYLE', ops, group });
         picked = s.name;
         render();
       };
@@ -894,7 +897,7 @@ export function registerDimStyleCommands(app: App): void {
         const r = await editDialog(app, `현재 스타일 재지정: ${cur}`, s, { ...styleVars(s), ...ov }, annotativeFlag(s.xdata));
         if (!r) return;
         const ops = headerVarOps(doc, r.vars, OVERRIDE_VARS.filter((n) => !sameVal(r.vars[n], { ...styleVars(s), ...ov }[n]) || ov[n] !== undefined));
-        if (ops.length) st.session.commit({ label: 'DIMSTYLE', ops });
+        if (ops.length) st.session.commit({ label: 'DIMSTYLE', ops, group });
         picked = Object.keys(headerOverrides(doc, cur)).length ? null : cur;
         render();
       };
@@ -912,7 +915,7 @@ export function registerDimStyleCommands(app: App): void {
         const s = doc.dimStyles.get(tableKey(cur));
         if (!s) return;
         const ops = headerVarOps(doc, styleVars(s));
-        if (ops.length) st.session.commit({ label: 'DIMSTYLE', ops });
+        if (ops.length) st.session.commit({ label: 'DIMSTYLE', ops, group });
         picked = cur;
         render();
       };
@@ -932,7 +935,7 @@ export function registerDimStyleCommands(app: App): void {
           if (!v) return;
           const name = String(v.name).trim();
           const ns: DimStyle = { ...structuredClone(s), name, handle: st.session.newHandle(), flags: 0, vars: { ...s.vars, ...headerOverrides(doc, cur) } };
-          st.session.commit({ label: 'DIMSTYLE', ops: [{ kind: 'dimStyle', key: tableKey(name), before: null, after: ns }, { kind: 'header', name: '$DIMSTYLE', before: doc.header.get('$DIMSTYLE'), after: name }] });
+          st.session.commit({ label: 'DIMSTYLE', ops: [{ kind: 'dimStyle', key: tableKey(name), before: null, after: ns }, { kind: 'header', name: '$DIMSTYLE', before: doc.header.get('$DIMSTYLE'), after: name }], group });
           picked = name;
           render();
           return;
@@ -958,7 +961,7 @@ export function registerDimStyleCommands(app: App): void {
         if (!v) return;
         const to = String(v.name).trim();
         if (to === s.name) return;
-        st.session.commit({ label: 'RENAME', ops: dimStyleRenameOps(st, s.name, to) });
+        st.session.commit({ label: 'RENAME', ops: dimStyleRenameOps(st, s.name, to), group });
         picked = to;
         render();
       };
@@ -977,7 +980,7 @@ export function registerDimStyleCommands(app: App): void {
         if (a !== 'yes') return;
         // 부모를 지우면 하위 스타일도 함께
         const kids = [...doc.dimStyles.entries()].filter(([k]) => CHILD_RE.test(k) && tableKey(parentOf(k)) === key);
-        st.session.commit({ label: 'DIMSTYLE', ops: [{ kind: 'dimStyle', key, before: s, after: null }, ...kids.map(([k, c]) => ({ kind: 'dimStyle' as const, key: k, before: c, after: null }))] });
+        st.session.commit({ label: 'DIMSTYLE', ops: [{ kind: 'dimStyle', key, before: s, after: null }, ...kids.map(([k, c]) => ({ kind: 'dimStyle' as const, key: k, before: c, after: null }))], group });
         picked = curName();
         render();
       };
