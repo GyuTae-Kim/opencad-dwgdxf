@@ -3,6 +3,29 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(693차): DWG 지시선 걸이선 길이를 그림과 같은 치수 스타일 고르기로 — 풀리지 않는 스타일 핸들·지시선 하위 스타일($7)
+
+주제는 리드가 정함(사용자 지시 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑨·⑩ = 677차 다음 후보 ⓐ·ⓑ).
+
+DWG에는 LEADER 걸이선 점이 없어 읽을 때 화살촉 크기(DIMASZ×DIMSCALE)만큼 덧붙인다(135차). 그 길이를 `io/dwg/build.ts`가 이름만으로 고른 스타일
+(`dimStyles.get(이름)` — 없으면 0.18·1)로 셈했고, 그림(`render/build.ts` 지시선 화살촉)은 스타일 고르기 한 곳 `dimStyleOf`(하위 스타일 ?? 이름(빈
+이름 Standard) ?? STANDARD — 676차)·채우기 한 곳 `filledDimVars`(675차)로 셈했다 — 같은 지시선의 걸이선과 화살촉 크기가 어긋날 수 있었다.
+
+**⑨ 풀리지 않는 치수 스타일 핸들(다른 프로그램 DWG).** 근거 — 원칙: AutoCAD DXF 참조의 LEADER 코드 3은 「Dimension style name」뿐(340은 주석
+핸들)이고, 스타일을 못 찾을 때 AutoCAD가 무엇으로 보는지 문장은 찾지 못했다(검색 둘 — Dimension Style Manager 도움말은 처음 치수 스타일이 STANDARD라고만).
+결정(12-11 — 원칙: 풀리지 않는 스타일은 675·676차 한 곳(`dimStyleOf` → `filledDimVars`: Standard → STANDARD → 머리말 `$DIM…` → 처음 값) — 같은 셈 두 곳 0).
+
+**⑩ 지시선 하위 스타일(`$7`).** 근거: ObjectARX 참조 「Dimension Style Families」 — `$7`은 지시선 하위 스타일(공차에도 씀), 「The parent dimStyle is
+used unless a child exists」. 그림은 이미 지시선을 `$7`로 그린다 — 걸이선도 같은 한 곳으로.
+
+### 바뀐 동작
+- DWG 읽기의 LEADER 걸이선 길이(`io/dwg/build.ts`)가 편집 커널·그림·조회와 같은 `rawDimVars(…, subtype 'LEADER')`의 DIMASZ×DIMSCALE(재지정 41·40
+  그대로, DIMSCALE 0이면 1 그대로). 풀리지 않는 스타일 핸들(다시 읽은 이름이 빈 글)이면 STANDARD 값(전에는 0.18·1), 지시선 하위 스타일이 있으면 그 값
+  (전에는 부모 값). 이름이 풀리고 하위 스타일이 없는 지시선은 그대로(고치기 전·뒤 같은 대조 시험).
+- 시험 `tests/app/leaderhook693.test.ts`(앱 쓰기로 만든 DWG — 쓰기 문맥이 스타일 핸들을 0·없는 핸들로 씀 — 를 진짜 App `openFile`로 열어 걸이선 ↔
+  그린 화살 크기, AC1015·AC1032): ⑨ 고치기 전 8자리 가운데 4 틀림(0.18 ↔ 5), ⑩ 6자리 가운데 2 틀림(1 ↔ 6). 옛 기대 `leaderhook135`·`dimstylepick677`
+  ⓐ2 가드는 그대로 통과.
+
 ## 2026-12-11(692차): 다른 도면을 고르면 주소 줄의 ?open=·?sample을 지금 도면에 맞춤 · 그래픽 문맥을 끝내 못 되찾을 때 할 일 안내와 인쇄 줄
 
 주제는 리드가 정함(리드 결정 12-11 — 다른 앱과 판단 맞춤 둘: SKP 483, SKP 480·481).
