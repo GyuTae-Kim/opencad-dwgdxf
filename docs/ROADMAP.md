@@ -1249,6 +1249,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [ ] 결정 거리(634차 — 사용자 결정): -LAYER 한 명령 안에서 옵션을 둘 이상 쓰면(새로(N) 뒤 색(C)·현재(S)·이름바꾸기(R) 등) U가 마지막 옵션만 되돌려 새로 만든
   도면층이 남는다 — `app/layercmd.ts` 주석 「한 옵션 = 명령 취소 한 단계」로 정한 꼴이고 AutoCAD 도움말(U·UNDO)이 명령 안 옵션의 명령 취소 단위를 따로 적지 않아 둠.
   명령 전체를 한 단계로 하려면 `layercmd.ts` 확정 넷(77·88·170·213)과 `app/layers.ts` `setCurrentLayer`·`renameLayer`에 묶음 번호 칸(시험의 `undoLeft` 기대도 함께).
+  (709차 덧말: **풀림 — 고침(709차 — 12-11 「근거는 찾아서 해결」·707차 원칙 「명령 하나 = U 한 단계」·「U (Command)」 명령 안의 일은 그 명령과 함께 되돌림)**:
+  적힌 꼴 그대로 `ctx.group` — `undoLeft` 기대 셋은 가드로, 위 709차 줄)
 - [ ] 다음 후보(634차, 셈 못 함 — 고치지 않음): ① 같은 셈 틀로 아직 안 센 명령 — -RENAME(이름 종류 목록이 다른 파일)·-OBJECTSCALE·MLEADER(글 편집기 길)·
   MATCHPROP(고르기 흐름)·LAYOUT 삭제(D)·복사(C)(시험의 가짜 엔진이 `setSpace`에서 던져 셈 못 함)·TABLE·-INSERT·BHATCH. ② 묶음 번호 없이 확정하는 명령행 길이
   더 있는지 — `grep -rn "session.commit(" src/app --include='*.ts' | grep -v group`(66줄 — 대화 상자 단추가 대부분)에서 한 명령 안에서 두 번 이상 부를 수 있는 자리를 골라 셈.
@@ -1681,6 +1683,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 도면층 팔레트의 잇따른 작업과 -LAYER 한 번은 U 한 단계(709차 — 리드가 정함, 708차 다음 후보 ⓐⓑ): ① ⓐ 도면층 팔레트 → **고침** — 근거 Autodesk
+  「UNDOCTL (System Variable)」 32 「Layer property operations are grouped as a single action」(처음 값 53 — 켜짐)·「UNDO (Command)」 조정 Layer(같은 줄 결합이
+  「잇따른」 꼴 — 근거 — 원칙 12-11): 잇따른 팔레트 도면층 작업을 한 묶음으로(`app/layers.ts` `layerDialogStep` — 사이에 명령·보기 모드 바뀜이면 새 단계,
+  UNDO 조정 도면층(L) 「아니오」면 하나씩 — 그 설정이 이제 쓰임 `app/undocmd.ts` `combineLayerOps`) ② ⓑ -LAYER → **고침** — 707차 원칙: 명령 안 모든 확정에
+  `ctx.group`(`app/layercmd.ts`·`setCurrentLayer`·`renameLayer`·`deleteLayer` 묶음 번호 칸; 634차 결정 거리 풂). 고치기 전 진짜 App(진짜 도면층 팔레트) 본 4 가운데
+  4 틀림, 가드 4 같음(`tests/app/layerundo709.test.ts`). 옛 기대 셋 새 꼴(cmds2/layercmd·layer-on203·undoredo634). 새 원문 0. 바뀐 동작은 CHANGELOG 709차 절.
+  ①②가 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 710차로(지시문).
+  다음 후보(709차): ⓐ 도면층 팔레트의 도면층 필터 작업(새 필터·그룹 필터에 끌어 넣기 — `app/layerfilter-ui.ts`, 합치기 밖 — 셈 전) ⓑ 700차 셈 「남음」 다음 열린 항목.
 - [x] 표·여러 줄·문자 스타일 대화 상자와 UCS 관리자 한 번은 U 한 단계 · 스타일 대화 상자 전수 셈(708차 — 리드가 정함, 707차 다음 후보 ⓐ + 전수 셈):
   ① ⓐ TABLESTYLE → **고침** — 근거 707차와 같음(「UNDO (Command)」 「Reverses the effect of commands.」 — 원칙 12-11: 명령 하나 = U 한 단계): 상자 안 모든 확정을
   그 명령 묶음 하나로(`app/tablecmds.ts` `ctx.group`) ② 전수 셈(`session.commit` 줄에 묶음 없음 55줄 → 대화 상자 명령 가름) → 같은 꼴 셋 **고침** — MLSTYLE
@@ -1690,6 +1700,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ①②가 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 709차로(지시문).
   다음 후보(708차): ⓐ 도면층 팔레트(모드 없는 창 — 명령 밖 확정 `layers.ts` `setCurrentLayer`·`deleteLayer`·`renameLayer`; AutoCAD UNDO 조정 「Layer」(도면층 대화 상자
   작업 합치기 — 켜고 끄는 설정) 판단 섞임) ⓑ -LAYER(명령행 — `layercmd.ts` 옵션마다 확정, 명령 하나 = 한 단계 원칙으로 셀지) ⓒ 700차 셈 「남음」 다음 열린 항목.
+  (709차 덧말: ⓐ **고침(709차 — UNDOCTL 32 처음 켜짐 근거, 잇따른 팔레트 작업 한 단계)** · ⓑ **고침(709차 — `ctx.group`)** · ⓒ 710차로 — 위 709차 줄)
 - [x] 치수 스타일 관리자 한 번은 U 한 단계 · 637차 남은 명령 U 한 단계 가드(707차 — 리드가 정함, 706차 다음 후보 ⓐⓑ): ① ⓐ → **고침** — 근거 「UNDO (Command)」
   「Reverses the effect of commands.」·조정(C) Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」·「Dimension Style
   Manager」(새로 만들기·현재로·수정·재지정·비교 모두 DIMSTYLE 하나 안) — 근거 — 원칙(12-11): 관리자 한 번 안의 모든 확정을 그 명령 묶음 하나로(`app/dimstyle.ts`
@@ -1783,6 +1794,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (706차 풂 — 637차 다음 후보 ①(= 636차 ①)의 치수 스타일 관리자 「수정」 고침, 위 706차 줄)
   (707차 풂 — 637차 다음 후보 ①(= 636차 ③)의 남은 명령 넷 풀림 — 같음, 706차 다음 후보 ⓐ 고침, 위 707차 줄)
   (708차 풂 — 707차 다음 후보 ⓐ TABLESTYLE 고침 + 같은 꼴 MLSTYLE·STYLE·UCSMAN 고침, 다음 열린 항목은 709차로, 위 708차 줄)
+  (709차 풂 — 708차 다음 후보 ⓐ 도면층 팔레트 고침·ⓑ -LAYER 고침(634차 결정 거리 풂), 다음 열린 항목은 710차로, 위 709차 줄)
   다음 후보(700차): ⓐ 아는 묶음 칸 안쪽에 숨은 깊은 모르는 칸(`prefMerge`가 안쪽 객체를 합친 칸)은 아직 던질 수 있음 ⓑ `ui/mobileview.ts` 보기 스냅
   목록이 모르는 스냅 이름(새 판 값)을 거름 — 칸이 아니라 값 ⓒ 끝이 조정점·맞춤점이 아닌(열린 매듭) 스플라인 모서리 경로는 그대로(끌기만).
 - [x] 원호 모서리가 섞인 해치 경계 그립 · 장면 전 「모두」 고르기의 숨은 주석 객체·전체 용지 뷰포트(699차 — 리드가 정함, 685차 결정 거리 ⑧ 3부 =
