@@ -104,6 +104,46 @@ export function objectProperty(e: Entity, prop: string): { num: number; kind: 'l
   }
 }
 
+/**
+ * 날짜 및 시간 갈래의 Date 필드(`%<\AcVar Date …>%`). AutoCAD FIELDEVAL 도움말 Note — 이 필드는 UPDATEFIELD로만 고치고 FIELDEVAL 자동 갱신
+ * (열기·저장·플롯·eTransmit·재생성)은 고치지 않는다(702차). 시스템 변수 갈래의 DATE는 소문자 이름(`date` — FIELD 대화상자 시스템 변수 길)이라 빼고 그대로 고친다
+ */
+export function isDateTimeField(f: FieldPart): boolean {
+  const name = f.body.trim();
+  return f.evaluator === 'AcVar' && name.toUpperCase() === 'DATE' && name !== name.toLowerCase();
+}
+
+/**
+ * 자동 갱신이 지난 값 그대로 둘 Date 필드의 지금 보이는 글(필드 차례 → 글). 템플릿의 글 조각을 앞에서부터 지금 글에서 찾아 그 사이를 필드 값으로 본다
+ * (필드 값은 가장 짧게 — 마지막 글 조각은 끝에 붙음). Date 필드가 없으면 빈 Map, 지금 글이 템플릿 꼴과 맞지 않으면 null(그 글은 고치지 않음)
+ */
+export function heldDateValues(template: string, shown: string): Map<number, string> | null {
+  const parts = splitFields(template);
+  const held = new Map<number, string>();
+  if (!parts.some((p) => p.kind === 'field' && isDateTimeField(p))) return held;
+  let pos = 0;
+  let i = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]!;
+    if (p.kind !== 'field') {
+      if (!shown.startsWith(p.text, pos)) return null;
+      pos += p.text.length;
+      continue;
+    }
+    const next = parts[k + 1];
+    let end: number;
+    if (!next) end = shown.length;
+    else if (next.kind === 'field') end = pos;
+    else if (k + 2 === parts.length) end = shown.endsWith(next.text) ? shown.length - next.text.length : -1;
+    else end = shown.indexOf(next.text, pos);
+    if (end < pos) return null;
+    if (isDateTimeField(p)) held.set(i, shown.slice(pos, end));
+    pos = end;
+    i++;
+  }
+  return pos === shown.length ? held : null;
+}
+
 /** 필드 하나의 값(평가하지 못하면 null) */
 export function evaluateField(f: FieldPart, ctx: FieldContext): string | null {
   const doc = ctx.doc;
@@ -173,7 +213,11 @@ export interface EvaluateResult {
 }
 
 /** 템플릿의 필드를 모두 값으로 바꾼다 */
-export function evaluateTemplate(template: string, ctx: FieldContext, opt: { mtext?: boolean } = {}): EvaluateResult {
+export function evaluateTemplate(
+  template: string,
+  ctx: FieldContext,
+  opt: { mtext?: boolean; /** 다시 계산하지 않고 그대로 둘 필드(필드 차례 → 지금 보이는 글 — `heldDateValues`) */ held?: ReadonlyMap<number, string> } = {},
+): EvaluateResult {
   let text = '';
   let fields = 0;
   let errors = 0;
@@ -182,7 +226,12 @@ export function evaluateTemplate(template: string, ctx: FieldContext, opt: { mte
       text += p.text;
       continue;
     }
+    const kept = opt.held?.get(fields);
     fields++;
+    if (kept !== undefined) {
+      text += kept;
+      continue;
+    }
     let v: string | null = null;
     try {
       v = evaluateField(p, ctx);
