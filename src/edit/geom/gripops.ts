@@ -97,7 +97,8 @@ function polyData(e: Entity): PolyData | null {
  * 비연관 해치 경계 고리 k의 정점 자료(697차 — 685차 결정 거리 ⑧). Autodesk 「To Reshape a Hatch or Fill」: 비연관 해치는 다기능 그립을 내고
  * 그립 종류에 따른 옵션 메뉴가 있다 — 꼭짓점 그립(`p{k}.{i}`, grips.ts hatchGrips)은 폴리선 꼭짓점 그립과 같은 정점 추가·제거를 쓴다(같은 셈 한 곳).
  * 고리는 늘 닫힘(그리기 render/hatch.ts pathLoop가 닫아 그린다). 폴리선 경로는 볼록도 그대로, 모서리 경로는 모든 모서리가 선일 때만(꼭짓점 그립 i =
- * 선 모서리 i의 시작점 — 원호·타원·스플라인이 섞이면 null: 699차). 쓰면 603차 hatchGrip처럼 경계 객체 연관을 끊는다. 연관 해치는 null(중심 그립뿐).
+ * 선 모서리 i의 시작점 — 699차부터 원호가 섞인 이어진 경로도 모서리 시작점·볼록도, 타원·스플라인이 섞이면 null: 700차). 쓰면 603차 hatchGrip처럼
+ * 경계 객체 연관을 끊는다. 연관 해치는 null(중심 그립뿐).
  * 698차: 고리 꼭짓점 읽기·쓰기는 변 가운데 그립과 한 곳(grips.ts hatchLoopVerts·setHatchLoopVerts — 선 모서리 경로가 호를 얻으면 폴리선 경로), face = 면을 지킴
  */
 function hatchLoopData(e: HatchEntity, k: number): PolyData | null {

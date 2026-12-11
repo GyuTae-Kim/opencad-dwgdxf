@@ -3,6 +3,36 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(699차): 원호 모서리가 섞인 해치 경계 그립·장면 전 「모두」 고르기의 숨은 주석 객체·전체 용지 뷰포트
+
+주제는 리드가 정함(685차 결정 거리 ⑧ 3부 = 698차 남은 것 ⓑ, 695차 다음 후보 ⓐⓑ).
+
+**근거.** ① Autodesk 「To Reshape a Hatch or Fill」 「When you select a non-associative hatch, multi-functional grips are displayed on the
+hatch.」(697·698차) — 원호 모서리는 폴리선 호 변과 같은 길. ③ 그리기는 배치의 전체 용지 뷰포트(VIEWPORT id 1·상태 1)를 장면에 넣지 않고,
+695차 범위 정의는 「지금 공간의 그려진 객체」 — 장면 전 문서 블록 길이 받는 것은 그 규칙 어김(「cannot be selected」 공식 문장은 찾지 못함 —
+포럼 설명뿐).
+**근거 — 원칙.** ① 타원·스플라인 모서리: AutoCAD 해치 경계 그립 문장 없음(검색 하나 — 해치 도움말·nanoCAD 글뿐) → 결정(12-11 — 원칙: 그 모서리는
+끝점 꼭짓점 그립만 — 모양을 바꾸는 변 그립 0); 이번 차수는 원호까지. ② 주석 축척 밖 주석 객체를 ALL이 고르는지: ANNOALLVISIBLE 도움말
+(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-D8E50F6F-FB71-4A20-A3B9-7701C0518B81.htm) 「Hides or displays annotative
+objects that do not support the current annotation scale.」은 고르기를 적지 않음(검색 둘·읽기 둘) → 결정(12-11 — 원칙: 보이지 않는 객체는 고르지
+않음 — 695차 그대로).
+
+### 바뀐 동작
+- 원호 모서리가 섞인 비연관 해치 모서리 경로(선·원호 모서리만이고 이어진 고리 — 다른 프로그램 DWG·DXF의 흔한 꼴)에도 폴리선과 같은 다기능 그립이
+  생긴다: 꼭짓점 그립이 모서리마다 시작점(원호 시작점 포함 — 전에는 선 모서리 시작점만), 변 가운데 그립(직선 변 「신축 · 정점 추가 · 호로 변환」,
+  원호 변 「신축 · 정점 추가 · 선으로 변환」), 꼭짓점 메뉴(신축 · 정점 추가 · 정점 제거). 고친 경로는 모서리 경로 그대로 쓴다(볼록도 있는 변은
+  원호 모서리 — 나아가는 방향 그대로). 꼭짓점을 끌면 이웃 원호는 볼록도 그대로(603차 규칙과 같은 모양). 명령 취소 한 번, DXF·DWG 저장 그대로.
+- 그립 id 차례가 모서리 차례가 된다(원호 든 경로의 `p{k}.{i}` — 전에는 선 모서리 차례). 타원·스플라인이 섞인 경로·끊긴 경로·한 바퀴 원 모서리는 전처럼
+  선 시작점 끌기만(700차).
+- 장면이 아직 없을 때(도면을 연 직후·배치로 막 옮긴 때) 객체 선택 「ALL」·SELECTALL·QSELECT 「전체 도면」·SELECTSIMILAR가 그리지 않는 두 가지를
+  빼고 고른다 — 주석 축척 밖 주석 객체(ANNOALLVISIBLE 0)와 배치의 전체 용지 뷰포트(id 1). 장면이 생긴 뒤와 같은 범위(전에는 장면 전에만 둘을 골라
+  지우기·옮기기에 숨은 주석 문자나 배치 창 자체가 끼었다).
+- 셈 자리: ① `edit/geom/grips.ts` `hatchLoopVerts`(선·원호 이어진 경로 → `hatchEdgePiece` 방향의 시작점·`sweepToBulge`)·`setHatchLoopVerts`(원호 모서리가
+  있던 경로는 모서리로 — 698차 한 곳), `hatchGrips`·`hatchGrip` ②③ `app/docstate.ts` `allRange`(장면 없을 때 `annoDisplayFor(…).view` — 그리기와 같은 셈,
+  새 `core/model.ts` `isPaperView` — 그리기 `render/build.ts`와 한 곳). 새 원문 0.
+- 고치기 전 진짜 App: ① 9 가운데 7 틀림(`tests/app/hatcharc699.test.ts`) ②③ 5 가운데 2 틀림 — 넷 꼴마다 4/4(`tests/app/allrange699.test.ts`).
+  옛 기대 셋(hatchgripedge603 ⓪·hatchedge698·hatchvertex697 대조)은 새 그립 차례로.
+
 ## 2026-12-11(698차): 비연관 해치 경계 변 가운데 그립(신축·정점 추가·호로/선으로 변환)·면을 잃는 편집 거절
 
 주제는 리드가 정함(685차 결정 거리 ⑧ 2부 — 697차가 나눈 나머지). 곡선 모서리가 섞인 모서리 경로는 크기가 커서 699차로 남김.

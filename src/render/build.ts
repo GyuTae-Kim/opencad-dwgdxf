@@ -28,7 +28,7 @@ import type {
   Vec2,
   Vec3,
 } from '../core/model';
-import { BYBLOCK, BYLAYER, normalizeHandle, tableKey } from '../core/model';
+import { BYBLOCK, BYLAYER, isPaperView, normalizeHandle, tableKey } from '../core/model';
 import { lwCount } from '../core/lwpoly';
 import { SCENE_BLOCK_TAIL, SPLINE_MAX_DEGREE, blockWorkLimit, hatchFillWorkLimit, minsertGrid, sceneWorkLimit } from '../core/limits';
 import { ACI_RGB } from '../core/color';
@@ -1021,7 +1021,8 @@ export class SceneBuilder {
     this.resetLimits();
     const block = this.doc.blocks.get(tableKey(blockName));
     const hidden = this.opt.hidden;
-    const ents = block ? this.ordered(block).filter((e) => (e.type !== 'VIEWPORT' || (e.id !== 1 && e.status !== 1)) && !hidden?.has(e.handle)) : [];
+    // 배치의 전체 용지 뷰포트는 그리지 않는다(`isPaperView` — 「모두」 꼴 고르기 범위 `DocState.allRange`와 한 곳, 699차)
+    const ents = block ? this.ordered(block).filter((e) => !isPaperView(e) && !hidden?.has(e.handle)) : [];
     this.prepare(blockName);
     const N = ents.length;
     // 최상위 객체의 문맥은 깊이(z0·z1)만 다르다. 행렬·배열·객체는 함께 쓴다(그리기 코드는 문맥을 고치지 않고 새로 만든다).
