@@ -42,9 +42,14 @@ function lockedOf(st: DocState, handles: Iterable<string>): Set<string> {
   return out;
 }
 
-function lockedInStore(st: DocState): Set<string> {
-  const s = readStore(st.doc);
-  return lockedOf(st, new Set(s.constraints.flatMap((c) => c.refs.map((r) => r.h))));
+/**
+ * 구속 기록과 이번에 더하는 구속(`adding`)이 거는 객체 가운데 잠긴 도면층의 것 — 풀이는 이것을 움직이지 않는 객체로 본다.
+ * 편집 뒤 다시 풀기와 구속 명령(GEOMCONSTRAINT·AUTOCONSTRAIN·DIMCONSTRAINT·PARAMETERS — `constraints-pick`의 감쌈)이 함께 쓰는
+ * 셈 한 곳(690차 — 전에는 두 파일에 같은 몸이 따로 있었다; 660차: 더하는 구속의 객체도 셈)
+ */
+export function lockedInStore(st: DocState, adding: readonly { refs: readonly { h: string }[] }[] = []): Set<string> {
+  const refs = [...readStore(st.doc).constraints, ...adding].flatMap((c) => c.refs.map((r) => r.h));
+  return lockedOf(st, new Set(refs));
 }
 
 function removedMessage(n: number | undefined): string | undefined {

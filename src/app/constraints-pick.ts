@@ -4,12 +4,13 @@
  */
 import type { Entity, Vec2 } from '../core/model';
 import { tableKey } from '../core/model';
-import { readStore, storeOps } from '../edit/constraint/store';
+import { storeOps } from '../edit/constraint/store';
 import { buildSystem } from '../edit/constraint/system';
 import { type Prim, curveOf, isPointPart, pointOf, unsupportedReason } from '../edit/constraint/prims';
 import type { RefShape } from '../edit/constraint/equations';
 import type { ConstraintStore, GeoRef } from '../edit/constraint/types';
 import type { App, CommandContext, Keyword } from './app';
+import { lockedInStore as lockedOfStore } from './constraints-hook';
 import { commitResults } from './modify';
 import type { OverlayGeom, Pt } from './view';
 
@@ -273,25 +274,14 @@ export function refPoint(app: App, r: GeoRef): Vec2 | null {
   return pr && isPointPart(pr.prim, r.part) ? pointOf(pr.prim, r.part, pr.x) : null;
 }
 
-/** 잠긴 도면층의 객체 */
-export function lockedHandles(app: App, handles: Iterable<string>): Set<string> {
-  const st = app.active!;
-  const out = new Set<string>();
-  for (const h of handles) {
-    const e = st.doc.entityIndex.get(h);
-    if (e && st.doc.layers.get(tableKey(e.layer))?.locked) out.add(h);
-  }
-  return out;
-}
-
 /**
  * 지금 구속 기록과 이번에 더하는 구속(`adding`)이 거는 객체 가운데 잠긴 것 — 풀이는 이것을 움직이지 않는 객체로 본다.
  * 660차: 전에는 구속 기록만 세어, 처음 구속하는 잠긴 도면층 객체(AUTOCONSTRAIN·뒤에 고른 GCPARALLEL 등)를 움직였다
- * (AutoCAD 도면층 잠금 「none of the objects on that layer can be modified」). 잠긴 객체에 구속을 더할지는 그대로(결정 거리).
+ * (AutoCAD 도면층 잠금 「none of the objects on that layer can be modified」). 잠긴 객체에 구속을 더할지는 그대로(결정 12-10).
+ * 690차: 셈은 편집 뒤 다시 풀기와 같은 `constraints-hook` 한 곳 — 여기는 지금 문서로 부르는 감쌈(치수 구속도 이 길)
  */
 export function lockedInStore(app: App, adding: readonly { refs: readonly { h: string }[] }[] = []): Set<string> {
-  const refs = [...readStore(app.active!.doc).constraints, ...adding].flatMap((c) => c.refs.map((r) => r.h));
-  return lockedHandles(app, new Set(refs));
+  return lockedOfStore(app.active!, adding);
 }
 
 /**
