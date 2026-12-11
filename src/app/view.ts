@@ -113,6 +113,15 @@ const LABEL_DESC = 3;
 const DARK_BG = 0x212830;
 const LAYOUT_BG = 0x3b414b;
 
+/** 그래픽 문맥을 잃은 동안의 안내(408차) */
+const CONTEXT_LOST_TEXT = '그래픽을 다시 준비하는 중…';
+/**
+ * 692차(WebGL 규격 — 문맥 되돌림은 「Await a restorable drawing buffer」로 기한이 없어 브라우저가 끝내 되돌려 주지 않을 수 있다; SKP 480과 같은 꼴):
+ * 잃은 뒤 이만큼 되찾지 못하면 안내를 할 일로 바꾼다(전에는 「다시 준비하는 중」이 끝까지 남아 할 일 안내가 없었다). 되찾으면 거두고, 잃을 때마다 새로 건다
+ */
+const CONTEXT_STUCK_MS = 10_000;
+const CONTEXT_STUCK_TEXT = '브라우저가 그래픽 장치를 아직 되돌려 주지 않았습니다. 계속 이대로면 페이지를 새로 고친 뒤 도면을 다시 여십시오.';
+
 function rgbF(c: number): [number, number, number] {
   return [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
 }
@@ -182,12 +191,24 @@ export class CadView {
     // 그래픽 장치가 문맥을 거두면(휴대폰이 앱을 뒤로 보냄·잠자기·드라이버 재시작·오래된 문맥 거두기) 되찾게 하고, 되찾으면 셰이더와 장면을 다시 올린다.
     // 잃은 동안 도면 칸이 말없이 비지 않게 알림 줄에 「다시 준비하는 중」 하나를 두고(시간으로 닫지 않음 — 알림 영역이 한 번 읽음) 되찾으면 뗀다(408차).
     // 되찾음 사건이 왔는데 그새 또 잃었으면 다음 되찾음에 맡긴다 — 잃은 문맥에 셰이더를 만들면 compile이 「셰이더 오류」를 던졌다(잡히지 않은 오류)
+    // 692차: 잃은 뒤 10초 안에 되찾지 못하면 안내를 할 일로 바꾸고(SKP 480 꼴), 잃은 동안 브라우저 인쇄의 빈 도면 칸에 까닭 한 줄(printNote — SKP 481 꼴)
     this.glCanvas.addEventListener('webglcontextlost', (ev) => {
       ev.preventDefault();
-      this.lostNote ??= toast('그래픽을 다시 준비하는 중…', 'info', 0);
+      if (this.lostNote) return;
+      this.lostNote = toast(CONTEXT_LOST_TEXT, 'info', 0);
+      this.printNote(CONTEXT_LOST_TEXT);
+      clearTimeout(this.stuck);
+      this.stuck = setTimeout(() => {
+        if (!this.lostNote) return;
+        this.lostNote.remove();
+        this.lostNote = toast(CONTEXT_STUCK_TEXT, 'info', 0);
+        this.printNote(CONTEXT_STUCK_TEXT);
+      }, CONTEXT_STUCK_MS);
     });
     this.glCanvas.addEventListener('webglcontextrestored', () => {
       if (this.renderer.gl.isContextLost()) return;
+      clearTimeout(this.stuck);
+      this.printNote(null);
       this.lostNote?.remove();
       this.lostNote = null;
       this.renderer.init();
@@ -219,9 +240,30 @@ export class CadView {
 
   /** 문맥 복구 뒤 장면을 다시 올리는 함수(앱이 넣는다) */
   onRestore: (() => void) | null = null;
-  /** 문맥을 잃은 동안 띄운 「다시 준비하는 중」 알림(408차) */
+  /** 문맥을 잃은 동안 띄운 「다시 준비하는 중」 알림(408차 — 692차: 10초 뒤에는 할 일 안내) */
   private lostNote: HTMLElement | null = null;
+  /** 692차: 잃은 뒤 할 일 안내로 바꾸는 시계와 잃은 동안 도면 캔버스 바로 앞의 인쇄용 한 줄 */
+  private stuck: ReturnType<typeof setTimeout> | undefined;
+  private printLine: HTMLElement | null = null;
   private readonly restoreWaits = new Set<() => void>();
+
+  /**
+   * 692차: 잃은 동안 브라우저 인쇄의 빈 도면 칸에 까닭 한 줄 — 388차 인쇄 규칙이 알림을 종이에서 빼서 빈 칸만 찍혔다(MDN beforeprint: 인쇄에 낼 것은 먼저 @media print로;
+   * SKP 481 꼴). 도면 캔버스 바로 앞에 두고 화면에서는 숨기며 인쇄에서만 이 줄을 보이고 뒤의 빈 캔버스를 숨긴다(styles.css .gl-print-note). 화면 읽기에는 같은 글의
+   * 알림이 있어 접근성 나무에서 뺀다. null이면 거둔다
+   */
+  private printNote(text: string | null): void {
+    if (!text) {
+      this.printLine?.remove();
+      this.printLine = null;
+      return;
+    }
+    this.printLine ??= document.createElement('p');
+    this.printLine.className = 'gl-print-note';
+    this.printLine.setAttribute('aria-hidden', 'true');
+    this.printLine.textContent = text;
+    if (this.printLine.nextElementSibling !== this.glCanvas) this.glCanvas.before(this.printLine);
+  }
 
   /**
    * 그래픽 문맥을 되찾을 때까지(장면을 다시 올린 뒤) 기다린다 — 잃은 캔버스는 빈 그림을 내줘 그림 내보내기가 빈 PNG·배경만 칠한 JPEG를 저장했다(408차).

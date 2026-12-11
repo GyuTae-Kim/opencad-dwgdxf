@@ -448,6 +448,10 @@ button {
 .drawing canvas.overlay {
   pointer-events: none;
 }
+/* 692차: 그래픽 문맥을 잃은 동안의 인쇄용 한 줄(view.ts printNote)은 화면에서 숨긴다 — 화면에는 같은 글의 알림(인쇄 덩이가 보인다) */
+.gl-print-note {
+  display: none;
+}
 .drawing.cursor-none {
   cursor: none;
 }
@@ -2806,6 +2810,14 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   }
   .drawing canvas {
     object-fit: contain;
+  }
+  /* 692차: 그래픽 문맥을 잃은 동안 도면 캔버스 바로 앞의 인쇄용 한 줄(view.ts printNote — SKP 481 꼴)은 보이고 뒤의 빈 도면 캔버스는 숨긴다(위 「도면 칸 안 판」 숨김보다 구체적) */
+  .drawing > .gl-print-note {
+    display: block !important;
+    padding: 24px;
+  }
+  .drawing > .gl-print-note + canvas {
+    display: none !important;
   }
   .app-button,
   .btn.primary,

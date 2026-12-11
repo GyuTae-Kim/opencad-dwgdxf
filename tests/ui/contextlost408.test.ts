@@ -203,7 +203,12 @@ const sample = (() => {
 })();
 const LOST_TEXT = '그래픽을 다시 준비하는 중…';
 const notes = () => [...document.querySelectorAll('.toast-wrap .toast')].filter((t) => t.textContent?.includes(LOST_TEXT));
-const textCount = () => (document.body.textContent ?? '').split(LOST_TEXT).length - 1;
+// 692차: 화면 읽기가 읽는 글만 센다 — 잃은 동안 도면 캔버스 앞 인쇄용 한 줄(view.ts printNote — aria-hidden, 화면 CSS도 숨김)이 같은 글을 하나 더 두지만 읽히지 않는다
+const textCount = () => {
+  const body = document.body.cloneNode(true) as HTMLElement;
+  for (const n of body.querySelectorAll('[aria-hidden="true"]')) n.remove();
+  return (body.textContent ?? '').split(LOST_TEXT).length - 1;
+};
 let stA: DocState;
 let stB: DocState;
 
