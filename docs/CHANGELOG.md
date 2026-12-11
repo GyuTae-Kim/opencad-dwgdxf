@@ -3,6 +3,26 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(707차): 치수 스타일 관리자 한 번은 U 한 단계·637차 남은 명령(-OBJECTSCALE·-INSERT·TABLE·MLEADER) U 한 단계 가드
+
+주제는 리드가 정함(706차 다음 후보 둘 — 둘째가 남은 명령 넷을 모두 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).
+
+**근거.** Autodesk 「UNDO (Command)」(https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-LT/files/GUID-2729A466-B199-4840-B92B-4D8A38A8ADB8.htm)
+— 「Reverses the effect of commands.」, 조정(C)의 Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」(대화 상자
+작업을 한 단계로 합치는 꼴) · 「Dimension Style Manager」(https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-LT/files/GUID-60840416-5E03-4CCC-ACEE-1E92D078BDB5.htm)
+— 「Creates new styles, sets the current style, modifies styles, sets overrides on the current style, and compares styles.」(모두 DIMSTYLE 명령 하나 안의 일)
+· 706차 「U (Command)」 「Reverses the most recent operation.」. 관리자 닫기·명령 취소를 바로 말한 문장은 없어 근거 — 원칙(12-11): 명령 하나 = U 한 단계.
+
+### 바뀐 동작
+- 치수 스타일 관리자 한 번(DIMSTYLE 명령 하나) 안의 확정 — 「현재로 설정」·「새로 만들기」·「수정」·「재지정」·재지정 저장·재지정 지우기·이름 바꾸기·삭제 — 은 모두
+  그 명령의 묶음 하나(`app/dimstyle.ts` — `ctx.group`; 706차 `commitStyle`의 단추마다 `app.nextGroup()`은 뺌). 관리자를 닫은 뒤 U 한 번이 그 관리자에서 한 일을
+  모두 되돌리고 REDO가 모두 다시 한다. 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다(관리자를 두 번 열면 U 두 번 — 전과 같음).
+  이 앱의 축척 목록(SCALELISTEDIT)·주석 객체 축척(OBJECTSCALE) 대화 상자가 이미 쓰던 꼴과 같다.
+- 637차 다음 후보 ①의 남은 명령 넷 — -OBJECTSCALE(주석 문자 둘에 축척 더함)·-INSERT(속성 값 물음)·TABLE(셀 둘에 글)·MLEADER(제자리 편집기 글) — 은
+  명령 → U 한 번이면 도면 칸이 모두 앞으로, REDO면 모두 뒤로(진짜 App 셈 — 풀림, 같음 — 가드).
+- 셈 자리: 고치기 전 진짜 App — 관리자 한 번(「수정」+「재지정」) 1칸 틀림·대조(관리자 둘) 하나 같음, 남은 명령 4칸 같음(`tests/app/openitems707.test.ts`). 새 원문 0.
+- 다음 후보: 표 스타일(TABLESTYLE) 대화 상자도 단추마다 묶음 없이 확정(`app/tablecmds.ts` — 코드 셈만) — 같은 원칙으로 셀지.
+
 ## 2026-12-11(706차): 단추 든 알림 수 한도(되돌리기 사본 놓기)·PDFCLIP·CLIP이 미리 고른 언더레이를 씀·치수 스타일 「수정」 U 한 단계
 
 주제는 리드가 정함(705차 남은 위험 하나 + 705차 다음 후보 하나 + 700차 전수 셈 「남음」의 다음 열린 항목 — 637차 다음 후보 ①).
