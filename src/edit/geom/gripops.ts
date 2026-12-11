@@ -9,8 +9,9 @@
  * - 세그먼트 고르기가 보는 경량 꼴(`segmentShape` — 같은 `isPlainPoly2d` 판정, 치수·중심 표식·연장(EXT) 객체 스냅이 함께 쓴다).
  * 좌표는 WCS 평면도다(grips.ts와 같다). 결과는 EditResult(바꾼 객체는 핸들을 지킨다).
  */
-import type { ArcEntity, CadDocument, DimensionEntity, Entity, LwPolylineEntity, LwVertex, PolylineEntity, PolyVertex, SplineEntity, Vec2 } from '../../core/model';
-import { lwVertices, packLw, setLwVertices } from '../../core/lwpoly';
+import type { ArcEntity, CadDocument, DimensionEntity, Entity, HatchEntity, LwPolylineEntity, LwVertex, PolylineEntity, PolyVertex, SplineEntity, Vec2 } from '../../core/model';
+import { bulgeVertices, lwVertices, packBulge, packLw, setLwVertices } from '../../core/lwpoly';
+import { hatchEdges, packEdges } from '../../core/hatchedges';
 import { polyCount, polyFlags, polyVertices, setPolyVertices } from '../../core/polyverts';
 import { clampedKnots } from '../../geom/curves';
 import { moveDimensionText } from '../dim/create';
@@ -91,6 +92,64 @@ function polyData(e: Entity): PolyData | null {
   return null;
 }
 
+/**
+ * 비연관 해치 경계 고리 k의 정점 자료(697차 — 685차 결정 거리 ⑧). Autodesk 「To Reshape a Hatch or Fill」: 비연관 해치는 다기능 그립을 내고
+ * 그립 종류에 따른 옵션 메뉴가 있다 — 꼭짓점 그립(`p{k}.{i}`, grips.ts hatchGrips)은 폴리선 꼭짓점 그립과 같은 정점 추가·제거를 쓴다(같은 셈 한 곳).
+ * 고리는 늘 닫힘(그리기 render/hatch.ts pathLoop가 닫아 그린다). 폴리선 경로는 볼록도 그대로, 모서리 경로는 모든 모서리가 선일 때만(꼭짓점 그립 i =
+ * 선 모서리 i의 시작점 — 원호·타원·스플라인이 섞이면 null: 변 그립과 함께 698차). 쓰면 603차 hatchGrip처럼 경계 객체 연관을 끊는다. 연관 해치는 null(중심 그립뿐)
+ */
+function hatchLoopData(e: HatchEntity, k: number): PolyData | null {
+  const p = e.paths[k];
+  if (e.associative || !p) return null;
+  const P = planProj(e.extrusion, e.elevation);
+  const inv = affInv(P);
+  if (!inv) return null;
+  let vs: PV[];
+  let put: (q: HatchEntity['paths'][number], nv: PV[]) => void;
+  if (p.polyline) {
+    vs = bulgeVertices(p.polyline.verts).map((v) => ({ x: v.x, y: v.y, bulge: v.bulge, startWidth: 0, endWidth: 0 }));
+    put = (q, nv) => {
+      q.polyline = { closed: q.polyline?.closed ?? true, verts: packBulge(nv) };
+    };
+  } else {
+    const edges = hatchEdges(p);
+    if (!edges.length || edges.some((ed) => ed.type !== 'line')) return null;
+    vs = edges.flatMap((ed) => (ed.type === 'line' ? [{ x: ed.start.x, y: ed.start.y, bulge: 0, startWidth: 0, endWidth: 0 }] : []));
+    put = (q, nv) => {
+      q.edgeData = packEdges(nv.map((v, i) => ({ type: 'line' as const, start: { x: v.x, y: v.y }, end: { x: nv[(i + 1) % nv.length]!.x, y: nv[(i + 1) % nv.length]!.y } })));
+    };
+  }
+  return {
+    vs,
+    closed: true,
+    P,
+    inv,
+    write: (nv) => {
+      const r = cloneEntity(e);
+      put(r.paths[k]!, nv);
+      for (const pp of r.paths) pp.sources = undefined;
+      r.associative = false;
+      return r;
+    },
+  };
+}
+
+/** 그립 id의 정점 자료와 그 자료 안 그립 id: 폴리선은 그대로, 비연관 해치 꼭짓점 그립 `p{k}.{i}`는 고리 k의 정점 그립 `v{i}`(697차) */
+function polyGrip(e: Entity, id: string): { pd: PolyData; id: string } | null {
+  if (e.type === 'HATCH' || e.type === 'MPOLYGON') {
+    const m = /^p(\d+)\.(\d+)$/.exec(id);
+    const pd = m ? hatchLoopData(e, Number(m[1])) : null;
+    return pd && m && Number(m[2]) < pd.vs.length ? { pd, id: `v${m[2]}` } : null;
+  }
+  const pd = polyData(e);
+  return pd ? { pd, id } : null;
+}
+
+/** 비연관 해치 경계 꼭짓점 그립이 정점 추가·제거를 받는지(697차 — 다기능 그립 메뉴 app/gripmenu.ts) */
+export function isHatchVertexGrip(e: Entity, id: string): boolean {
+  return (e.type === 'HATCH' || e.type === 'MPOLYGON') && !!polyGrip(e, id);
+}
+
 /** 맞춤·스플라인 곡선이 아닌 2D 폴리선(정점 그립이 정점 그대로) */
 export function isPlainPoly2d(e: PolylineEntity): boolean {
   if (e.kind !== '2d' || e.flags & 6) return false;
@@ -156,11 +215,12 @@ function newVertex(q: Vec2, like: PV | undefined, w: number): PV {
 
 /**
  * 정점 추가. 정점 그립 v{i}: 정점과 다음 정점 사이(열린 폴리선의 첫 정점은 앞으로, 마지막 정점은 뒤로 연장).
- * 세그먼트 중간 그립 m{i}: 그 세그먼트를 나눈다. to는 새 정점(WCS)
+ * 세그먼트 중간 그립 m{i}: 그 세그먼트를 나눈다. to는 새 정점(WCS). 비연관 해치 경계 꼭짓점 그립 p{k}.{i}는 닫힌 고리의 v{i}(697차)
  */
-export function polyAddVertex(e: Entity, id: string, to: Vec2): EditResult {
-  const pd = polyData(e);
-  if (!pd) return { message: '정점을 추가할 수 없는 객체입니다.' };
+export function polyAddVertex(e: Entity, gripId: string, to: Vec2): EditResult {
+  const pg = polyGrip(e, gripId);
+  if (!pg) return { message: '정점을 추가할 수 없는 객체입니다.' };
+  const { pd, id } = pg;
   const vs = pd.vs.map((v) => ({ ...v }));
   const n = vs.length;
   const i = gid(id);
@@ -198,10 +258,11 @@ export function polyAddVertex(e: Entity, id: string, to: Vec2): EditResult {
   return one(pd.write(vs));
 }
 
-/** 정점 제거(정점 2개는 남긴다). 앞뒤 두 세그먼트는 직선 하나가 된다 */
-export function polyRemoveVertex(e: Entity, id: string): EditResult {
-  const pd = polyData(e);
-  if (!pd) return { message: '정점을 제거할 수 없는 객체입니다.' };
+/** 정점 제거(정점 2개는 남긴다). 앞뒤 두 세그먼트는 직선 하나가 된다. 비연관 해치 경계 꼭짓점 그립 p{k}.{i}는 닫힌 고리의 v{i}(697차) */
+export function polyRemoveVertex(e: Entity, gripId: string): EditResult {
+  const pg = polyGrip(e, gripId);
+  if (!pg) return { message: '정점을 제거할 수 없는 객체입니다.' };
+  const { pd, id } = pg;
   const vs = pd.vs.map((v) => ({ ...v }));
   const n = vs.length;
   const i = gid(id);

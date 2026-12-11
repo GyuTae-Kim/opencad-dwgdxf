@@ -3,6 +3,34 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(697차): 비연관 해치 경계 꼭짓점 그립에 정점 추가·정점 제거 메뉴
+
+주제는 리드가 정함(사용자 지시 12-10 「오토캐드와 같은 방향으로 가라」·12-11 「근거는 찾아서 해결」 — 685차 결정 거리 ⑧ = 670차 ⓐ). 큰 새 기능이라
+나눔: 이번은 꼭짓점 그립(신축·정점 추가·정점 제거), 변 가운데 그립(정점 추가·호로·선으로 바꾸기)은 698차.
+
+**근거.** Autodesk 도움말 「To Reshape a Hatch or Fill」(help.autodesk.com — AutoCAD LT for Mac 2019) 「When you select a non-associative hatch,
+multi-functional grips are displayed on the hatch.」·「a grip menu displays several edit options based on the type of grip.」·「a linear segment grip
+has an option to convert the segment to an arc, or to add a vertex.」 — 꼭짓점 그립의 옵션 이름은 이 쪽에 없어, 2010 이후 AutoCAD 해치 그립을 적은
+글(architects-desktop 블로그 「Hatch Editing with Grips - 2010 & Later」)의 꼭짓점(네모) 그립 「selecting that grip will allow you to initially move the
+Vertex to a new location」·「pressing the CTRL key will cycle to the Remove option」과 Autodesk 포럼 상담역 답(검색 요지 — 쪽은 403으로 못 읽음)
+「add a vertex from hovering over either a vertex grip [it will add one "down-stream" from that vertex]」로 맞춤. 이 앱 폴리선 꼭짓점 그립 메뉴
+(신축·정점 추가 — 그 정점과 다음 정점 사이·정점 제거)와 같은 꼴이라 그 셈을 해치 경계 고리에 그대로 씀(같은 셈 두 곳 0).
+
+### 바뀐 동작
+- 비연관 해치(HATCH·MPOLYGON)의 경계 꼭짓점 그립에 커서를 올리거나 오른쪽 클릭하면 「신축 · 정점 추가 · 정점 제거」 메뉴가 나온다(전에는 메뉴 없이
+  끌기만). 정점 추가는 그 꼭짓점과 다음 꼭짓점 사이에 새 꼭짓점을 찍은 점에 두고(호 조각이면 세 점을 지나는 두 호), 정점 제거는 앞뒤 두 조각을
+  직선 하나로 잇는다(꼭짓점 둘은 남김 — 폴리선과 같은 규칙). 채움·면적이 바로 따라오고 명령 취소 한 번에 되돌아간다. 쓰면 그립 끌기(603차)처럼
+  경계 객체 연관을 끊는다.
+- 폴리선 경로와 선 모서리만인 모서리 경로(점 찍기·다른 프로그램 파일 꼴)가 받는다. 원호·타원·스플라인 모서리가 섞인 모서리 경로는 이번엔 메뉴 없이
+  끌기만(변 그립과 함께 698차). 연관 해치는 그대로 중심 그립 하나(12-10 결정), 잠긴 도면층 해치는 그대로 메뉴 없음.
+- 셈 자리: `edit/geom/gripops.ts` `hatchLoopData`·`polyGrip`(해치 꼭짓점 그립 `p{k}.{i}` → 고리 k의 `v{i}`)를 `polyAddVertex`·`polyRemoveVertex`가
+  쓰고, `app/gripmenu.ts` `gripOptions`의 해치 갈래가 폴리선과 같은 항목(`addVertexOption`·`removeVertexOption`)을 씀. 새 원문 0(사전 바뀜 0).
+
+### 확인
+- 새 시험 `tests/app/hatchvertex697.test.ts`(진짜 App — 그립 메뉴 고리 항목을 골라 GRIPEDIT 옵션 실행): 폴리선·선 모서리 경로마다 메뉴·정점 추가
+  (정사각형 (10,0) 그립에 (12,5) — 꼭짓점 다섯, 조회 면적 100 → 110)·정점 제거(꼭짓점 셋, 100 → 50)·명령 취소 한 번·정점 추가 뒤 DXF·DWG
+  (AC1015·AC1032) 저장 왕복과 대조 셋(곡선 섞인 경로·연관·잠김 — 메뉴 없음). 고치기 전 11 가운데 8 실패(메뉴 null), 고친 뒤 11 통과.
+
 ## 2026-12-11(696차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 10 — 한도 12 막힘 풀기, 689차 꼴)
 
 ### 무게표 다시 맞춤

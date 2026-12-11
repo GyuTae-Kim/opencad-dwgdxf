@@ -24,6 +24,7 @@ import {
   dimTextMoveGrip,
   dimTextVertical,
   isGripPolyline,
+  isHatchVertexGrip,
   lengthenGrip,
   lengthenGripTo,
   polyAddVertex,
@@ -75,6 +76,9 @@ export interface GripOption {
 
 const STRETCH: GripOption = { key: 'ST', label: '신축', kind: 'stretch' };
 const NO_POINT: EditResult = { message: '점을 지정하십시오.' };
+/** 꼭짓점 그립의 정점 추가·제거 — 폴리선(v{i}·m{i})과 비연관 해치 경계 꼭짓점(p{k}.{i} — 697차)이 같은 항목 한 곳(커널 gripops polyAddVertex·polyRemoveVertex) */
+const addVertexOption = (e: Entity, id: string): GripOption => ({ key: 'AD', label: '정점 추가', kind: 'point', prompt: '새 정점 지정:', apply: (p) => (p ? polyAddVertex(e, id, p) : NO_POINT) });
+const removeVertexOption = (e: Entity, id: string): GripOption => ({ key: 'RE', label: '정점 제거', kind: 'now', apply: () => polyRemoveVertex(e, id) });
 
 /** 그립 하나의 옵션(신축이 처음). 신축밖에 없으면 빈 배열 */
 export function gripOptions(app: App, grip: GripRef, e: Entity, st: DocState): GripOption[] {
@@ -112,12 +116,18 @@ export function gripOptions(app: App, grip: GripRef, e: Entity, st: DocState): G
     case 'LWPOLYLINE':
     case 'POLYLINE': {
       if (!isGripPolyline(e) || !/^[vm]\d+$/.test(id)) break;
-      out.push(STRETCH, { key: 'AD', label: '정점 추가', kind: 'point', prompt: '새 정점 지정:', apply: (p) => (p ? polyAddVertex(e, id, p) : NO_POINT) });
-      if (id[0] === 'v') out.push({ key: 'RE', label: '정점 제거', kind: 'now', apply: () => polyRemoveVertex(e, id) });
+      out.push(STRETCH, addVertexOption(e, id));
+      if (id[0] === 'v') out.push(removeVertexOption(e, id));
       else if (polySegmentIsArc(e, Number(id.slice(1)))) out.push({ key: 'LI', label: '선으로 변환', kind: 'now', apply: () => polySegmentToLine(e, id) });
       else out.push({ key: 'AR', label: '호로 변환', kind: 'point', prompt: '호의 중간점 지정:', apply: (p) => (p ? polySegmentToArc(e, id, p) : NO_POINT) });
       break;
     }
+    case 'HATCH':
+    case 'MPOLYGON':
+      // 비연관 해치 경계 꼭짓점 그립(697차 — Autodesk 「To Reshape a Hatch or Fill」 다기능 그립): 폴리선 꼭짓점 그립과 같은 신축·정점 추가·정점 제거.
+      // 변 가운데 그립(정점 추가·호로·선으로 바꾸기)은 698차
+      if (isHatchVertexGrip(e, id)) out.push(STRETCH, addVertexOption(e, id), removeVertexOption(e, id));
+      break;
     case 'SPLINE':
       out.push(...splineOptions(e, id));
       break;
