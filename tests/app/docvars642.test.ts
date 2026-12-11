@@ -7,7 +7,8 @@
  * - 같음(가드): ③ -COMPARE 설정(S)은 명령 하나에 도면 변수 하나 — U 한 번이 명령 전, REDO가 명령 뒤(634차 셈 틀)
  *   ④ 설정 명령 둘 → U 한 번은 뒤 명령의 변수만 ⑤ R12 도면 B의 FIELDEVAL은 사전 있는 도면 A로 새지 않음
  *   ⑥ R12 도면 B를 바꾸지 않으면 처음 값 31(재생성이 고침).
- * - 결정 거리(셈만): ⑦ 사전 없는 도면의 도면 변수 바꿈은 확정이 없어 U가 그 바꿈 대신 앞 명령을 되돌린다(641차 「그 도면에만 기억」 꼴).
+ * - 결정 거리(셈만) → 풀림(701차): ⑦ 사전 없는 도면의 도면 변수 바꿈은 확정이 없어 U가 그 바꿈 대신 앞 명령을 되돌렸다(641차 「그 도면에만 기억」 꼴)
+ *   — 이제 편집 작업 `docVar`로 한 단계(AutoCAD UNDO).
  * - 세는 길: 641차 comparevars641의 세 문서·-COMPARE 틀 + 639차 fieldevaldocs639의 필드 틀 + 634차 undoredo634의 도면 칸 견줌.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -292,8 +293,10 @@ describe('642차: -COMPARE 설정(S) 명령 취소 — 명령 하나에 도면 �
   });
 });
 
-describe('642차: 결정 거리(셈만) — 사전 없는 도면의 도면 변수 바꿈은 명령 취소 단계가 없음', () => {
-  it('⑦ R12 도면 B 필드 넣기 → FIELDEVAL 5 → U 한 번은 앞 확정(FIELD642)을 되돌림(641차 「그 도면에만 기억」 꼴 그대로)', async () => {
+describe('642차: 결정 거리 → 풀림(701차) — 사전 없는 도면의 도면 변수 바꿈도 명령 취소 한 단계', () => {
+  // 642차는 「U 한 번이 앞 확정(FIELD642)을 되돌림」을 셈만 했다. 701차: AutoCAD UNDO는 도면 변수 바꿈을 되돌린다(되돌리지 않는 것 목록 밖) —
+  // 파일 밖 칸(`memoVars`)을 편집 작업 `docVar`로 바꿔 사전 있는 도면과 같이 한 단계(자세한 셈은 tests/app/openitems701.test.ts B)
+  it('⑦ R12 도면 B 필드 넣기 → FIELDEVAL 5 → U 한 번은 FIELDEVAL만 되돌림(필드 남음)', async () => {
     const t = setup(r12Doc());
     await use(t, t.b);
     const f = addField(t.b);
@@ -301,6 +304,6 @@ describe('642차: 결정 거리(셈만) — 사전 없는 도면의 도면 변�
     await feed(t.h, 'U', []);
     const r = { field: t.b.doc.entityIndex.has(f), out: t.h.out().slice(-1) };
     console.log(`642 ⑦ ${JSON.stringify(r)}`);
-    expect(r.field).toBe(false);
+    expect(r).toEqual({ field: true, out: ['FIELDEVAL 명령을 취소했습니다.'] });
   });
 });

@@ -351,8 +351,12 @@ export class CompareSession {
     this.app.view.requestRender();
   }
 
-  /** 설정이 바뀌었을 때 */
-  applySettings(names: string[]): void {
+  /**
+   * 설정이 바뀌었을 때. gen0 = 그 도면 변수를 바꾸기 전의 도면 `gen`: 그때 결과가 새것이었으면 이 설정 확정은 도면 바뀜이 아니라
+   * 따라가기(`tick`)가 다시 비교하지 않게 본 것으로 둔다(701차 — 641차 다음 후보: 전에는 표시 설정(COMPARESHOWRC 등)을 바꾸면 멈춘 뒤
+   * 다시 비교하고 「다시 비교했습니다」를 냈다; COMPARE 따라가기는 「changes to the current drawing」). 다시 비교할 설정 넷은 그대로
+   */
+  applySettings(names: string[], gen0?: number): void {
     if (this.closed) return;
     const prev = this.settings;
     this.settings = compareSettings(this.st.doc);
@@ -361,6 +365,7 @@ export class CompareSession {
       void this.recompare();
       return;
     }
+    if (gen0 !== undefined && this.gen === gen0) this.gen = this.seenGen = this.st.gen;
     if (prev.rcMargin !== this.settings.rcMargin || prev.rcShape !== this.settings.rcShape) {
       this.computeSets();
       this.current = Math.min(this.current, this.sets.length - 1);

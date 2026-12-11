@@ -41,7 +41,12 @@ export type EditOp =
   /** 표 머리(TABLE 제어 객체: 확장 사전 등). key = 표 이름(LAYER …) */
   | { kind: 'tableHead'; key: string; before: TableHead | null; after: TableHead | null }
   /** 등록한 앱 이름(APPID 표: regapp·확장 데이터). key = 이름(대문자) */
-  | { kind: 'appId'; key: string; before: TableRecordBase | null; after: TableRecordBase | null };
+  | { kind: 'appId'; key: string; before: TableRecordBase | null; after: TableRecordBase | null }
+  /**
+   * 파일에 자리가 없는 도면 변수(`CadDocument.memoVars` — 이름 있는 객체 사전이 없는 도면, 701차). 저장하지 않지만 바꿈은 명령 취소 한 단계
+   * (AutoCAD UNDO는 도면 변수 바꿈을 되돌린다 — 사전 있는 도면의 DICTIONARYVAR 바꿈과 같게). undefined = 없음
+   */
+  | { kind: 'docVar'; name: string; before: string | undefined; after: string | undefined };
 
 export interface Transaction {
   /** 명령 이름(명령 취소 메시지용) */
@@ -456,6 +461,11 @@ export function applyOps(doc: CadDocument, ops: readonly EditOp[], summary?: Cha
       case 'header':
         if (op.after === undefined) doc.header.delete(op.name);
         else doc.header.set(op.name, op.after);
+        break;
+      case 'docVar':
+        // 비면 칸째 지운다 — 바꾸고 되돌린 문서가 처음 문서와 같은 칸을 갖게(634차 도면 칸 견줌)
+        if (op.after !== undefined) (doc.memoVars ??= new Map()).set(op.name, op.after);
+        else if (doc.memoVars?.delete(op.name) && !doc.memoVars.size) delete doc.memoVars;
         break;
       case 'layout': {
         const i = doc.layouts.findIndex((l) => tableKey(l.blockName) === op.key);
