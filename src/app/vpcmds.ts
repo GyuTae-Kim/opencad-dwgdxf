@@ -334,7 +334,9 @@ export function registerViewportCommands(app: App): void {
       const hs = await ctx.getSelection('현재 뷰포트에서 격리할 도면층의 객체 선택:');
       const names = [...new Set(hs.map((h) => st.doc.entityIndex.get(h)?.layer).filter((x): x is string => !!x))];
       if (!names.length) return;
-      const others = layoutVps(st).filter((v) => v.handle !== st.msVp!.handle);
+      // 다른 뷰포트의 동결 목록(뷰포트 객체)을 바꾸는 길 — 잠긴 도면층 뷰포트는 빼고 알린다(690차: 도움말 「This command automates the
+      // process of using VP Freeze in the Layer Properties Manager.」 — 잠금 문장 없음, VPLAYER와 같은 `changeableVps`; 전에는 바꿨다)
+      const others = changeableVps(app, layoutVps(st).filter((v) => v.handle !== st.msVp!.handle));
       const ops = freezeOps(st, others, names, true);
       if (ops.length) st.session.commit({ label: 'LAYVPI', ops, group: ctx.group });
       ctx.print(`도면층 ${names.map(ft).join(', ')}을(를) 다른 뷰포트 ${others.length}개에서 동결했습니다.`);
