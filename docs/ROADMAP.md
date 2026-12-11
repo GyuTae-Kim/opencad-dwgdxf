@@ -1631,6 +1631,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   multi-functional grips are displayed on the hatch.」 — AutoCAD 쪽으로 넣음. 697차는 꼭짓점 그립 메뉴(신축·정점 추가·정점 제거 — 폴리선 꼭짓점
   그립과 같은 셈 `polyGrip` 한 곳, 폴리선 경로·선 모서리만인 경로), 진짜 App 11 가운데 8 틀림 `tests/app/hatchvertex697.test.ts`; 변 가운데
   그립(정점 추가·호로·선으로 바꾸기)과 곡선 모서리가 섞인 경로는 698차**
+  — **풀림 진행(698차 — 변 가운데 그립 `m{k}.{i}`(신축·정점 추가·호로/선으로 변환 — 「a linear segment grip has an option to convert the segment
+  to an arc, or to add a vertex.」), 면을 잃는 편집은 결정(12-11 — 원칙: 고리가 면을 잃는 편집은 거절하고 알림 — 폴리선 닫힌 꼴 규칙과 같음);
+  진짜 App 19 가운데 17 틀림 `tests/app/hatchedge698.test.ts`; 곡선 모서리가 섞인 모서리 경로는 699차)**
   ⑨ 677차 ⓐ — DWG 읽기 걸이선 길이가 풀리지 않는 스타일 핸들(다른 프로그램 DWG)이면 DIMASZ 0.18·DIMSCALE 1 · 그대로 둘지 · 그런 표본 DWG.
   — **결정(12-11 — 원칙: 풀리지 않는 스타일은 675·676차 한 곳(`dimStyleOf` → `filledDimVars`: Standard → STANDARD → 머리말 `$DIM…` → 처음 값) — 같은
   셈 두 곳 0; DXF 참조 LEADER 코드 3 「Dimension style name」뿐·못 찾을 때 문장 없음) — 693차에서 고침(앱 쓰기로 핸들을 틀리게 쓴 DWG — 진짜 App 8 가운데 4 틀림)**
@@ -1657,6 +1660,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 비연관 해치 경계 변 가운데 그립(신축·정점 추가·호로/선으로 변환)·면을 잃는 편집 거절(698차 — 리드가 정함, 685차 결정 거리 ⑧ 2부 = 697차 ⓐⓒ):
+  근거 Autodesk 「To Reshape a Hatch or Fill」 「a linear segment grip has an option to convert the segment to an arc, or to add a vertex.」·호 변 그립은
+  호 늘이기·정점 추가·선으로(2010 이후 해치 그립 글). `edit/geom/grips.ts` `hatchLoopVerts`·`setHatchLoopVerts`(고리 꼭짓점 읽기·쓰기 한 곳 — 697차
+  `hatchLoopData` 몸을 옮김)를 변 가운데 그립 `m{k}.{i}`(`hatchGrips`·`hatchGrip` — `segmentGrip`)와 `gripops` `polyGrip`(→ `m{i}`)·`polySegmentToArc`·
+  `polySegmentToLine`이 쓰고, 메뉴는 `polyGripKind`(폴리선·해치 한 갈래). 선 모서리 경로가 호를 얻으면 같은 꼭짓점의 폴리선 경로. ⓒ AutoCAD 문장 없음 →
+  결정(12-11 — 원칙: 고리가 면을 잃는 편집은 거절하고 알림 — 폴리선 닫힌 꼴 규칙과 같음): 정점 제거·선으로 변환 뒤 모두 직선·한 직선 위면 「경계의 넓이가
+  0입니다.」. 고치기 전 진짜 App 19 가운데 17 틀림(`tests/app/hatchedge698.test.ts`). 새 원문 0. 바뀐 동작은 CHANGELOG 698차 절.
+  남은 것(699차): ⓑ 원호·타원·스플라인 모서리가 섞인 모서리 경로의 꼭짓점·변 그립 메뉴(꼭짓점 그립 id가 선 모서리 시작점만이라 차례를 바꿔야 함 —
+  옛 그립 id를 쓰는 시험 hatchgripedge603 ⓪과 함께; 원호 모서리는 볼록도로 볼 수 있으나 타원·스플라인 모서리는 정점 추가·선으로 변환 규칙을 정해야 함).
 - [x] 비연관 해치 경계 꼭짓점 그립에 정점 추가·정점 제거 메뉴(697차 — 리드가 정함, 사용자 지시 12-10·12-11 — 685차 결정 거리 ⑧ = 670차 ⓐ의 첫 묶음):
   근거 Autodesk 「To Reshape a Hatch or Fill」 「a grip menu displays several edit options based on the type of grip.」·꼭짓점 그립은 옮기기·Remove
   (2010 이후 해치 그립 글)·정점 추가는 그 꼭짓점 「down-stream」(Autodesk 포럼 상담역 답 — 검색 요지). `edit/geom/gripops.ts` `hatchLoopData`·`polyGrip`
@@ -1666,6 +1678,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   남은 것(698차 — 리드가 나눔): ⓐ 변 가운데 그립(정점 추가·호로 바꾸기·선으로 바꾸기 — 「a linear segment grip has an option to convert the segment
   to an arc, or to add a vertex」, 호 조각은 호 늘이기) ⓑ 원호·타원·스플라인 모서리가 섞인 모서리 경로의 꼭짓점 메뉴(지금은 끌기만 — 그립 id가 선
   모서리 시작점만이라 차례가 바뀜) ⓒ 꼭짓점 둘만 남은 직선 고리(면적 0 — 폴리선 규칙 그대로 남김; AutoCAD 해치 고리 최소 꼭짓점 문장 없음).
+  — **풀림 진행(698차 — ⓐ 변 가운데 그립·ⓒ 면을 잃는 편집 거절; ⓑ는 699차)**
 - [x] 도면 0의 다시 부르기 · MSPACE 뷰포트 찾기·「모두」 꼴 고르기 범위 한 곳 · 배포 액션 SHA 고정(695차 — 리드가 정함, 사용자 지시 12-11 —
   685차 결정 거리 ②·⑬·⑭와 STEP 494차 맞춤): ② 도면을 모두 닫으면 다시 부를 명령·마지막 점 없음(근거 「AutoCAD does not have a command line in a
   zero document state.」 — `App.recall` = `pickMemoOf(active)`) ⑬ 화면 카메라 `msInfo`가 `DocState.msViewportEntity` 한 곳(결정(12-11 — 원칙: 같은
