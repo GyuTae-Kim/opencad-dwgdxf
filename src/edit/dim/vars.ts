@@ -61,11 +61,13 @@ function xdataVars(doc: CadDocument, xdata: { app: string; items: { code: number
 }
 
 /**
- * 하위 치수 스타일(AutoCAD "사용 대상"): 부모 이름 뒤 $0 선형·정렬, $2 각도, $3 지름, $4 반지름(꺾기 포함), $6 세로좌표, $7 지시선.
- * 치수는 부모 스타일을 가리키고, 그 종류의 하위 스타일이 있으면 그 값으로 그린다. 호 길이 치수는 하위 스타일이 없다
+ * 하위 치수 스타일(AutoCAD "사용 대상"): 부모 이름 뒤 $0 선형·정렬, $2 각도, $3 지름, $4 반지름(꺾기 포함), $6 세로좌표, $7 지시선·공차.
+ * 치수는 부모 스타일을 가리키고, 그 종류의 하위 스타일이 있으면 그 값으로 그린다. 호 길이 치수는 하위 스타일이 없다.
+ * 694차: 공차(TOLERANCE)도 $7 — ObjectARX 「Dimension Style Families」 $7 = "Leader child … (used for tolerance entities (AcDbFcf) also)".
+ * 전에는 공차의 그림·분해·대칭이 하위 스타일 없이 부모 값이었다
  */
 export function childStyleSuffix(d: { dimType?: number; subtype?: string }): string | null {
-  if (d.subtype === 'LEADER') return '7';
+  if (d.subtype === 'LEADER' || d.subtype === 'TOLERANCE') return '7';
   if (d.dimType === undefined) return null;
   if (d.subtype === 'ARC_DIMENSION') return null;
   if (d.subtype === 'LARGE_RADIAL_DIMENSION') return '4';

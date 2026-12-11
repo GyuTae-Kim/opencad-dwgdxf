@@ -672,9 +672,9 @@ export function mtextToTexts(e: MTextEntity, doc: CadDocument): Entity[] {
 }
 
 function explodeTolerance(e: ToleranceEntity, doc: CadDocument): Entity[] {
-  // 585차: 그리기(build.ts TOLERANCE — `dimVars(e.dimStyle, undefined)`)처럼 그 이름 ?? STANDARD(공차는 하위 스타일 없음). 전에는 표에 없는
-  // 스타일이면 머리말 값이라 분해한 글 높이·틀이 그림과 달랐다
-  const dv = drawnDimVars(doc, { dimStyle: e.dimStyle });
+  // 585차: 그리기(build.ts TOLERANCE)처럼 그 이름 ?? STANDARD. 전에는 표에 없는 스타일이면 머리말 값이라 분해한 글 높이·틀이 그림과 달랐다.
+  // 694차: 공차는 지시선 하위 스타일($7)이 있으면 그 값(그리기와 같은 고르기 — edit/dim/vars.ts `childStyleSuffix`)
+  const dv = drawnDimVars(doc, { dimStyle: e.dimStyle, subtype: 'TOLERANCE' });
   const sc = Number(dv.DIMSCALE) || 1;
   const h = (Number(dv.DIMTXT) || 2.5) * sc;
   // 586차: 틀·칸·글 자리는 그리기(build.ts TOLERANCE)와 같은 도우미 `toleranceLayout`에 같은 값으로 — 칸 안쪽 여백 = DIMGAP × DIMSCALE
