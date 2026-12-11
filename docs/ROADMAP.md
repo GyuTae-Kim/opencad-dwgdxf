@@ -1637,6 +1637,20 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 다른 도면을 고르면 주소 줄의 `?open=`·`?sample`을 지금 도면에 맞춤 · 그래픽 문맥을 끝내 못 되찾을 때 할 일 안내와 인쇄 줄(692차 — 리드가 정함,
+  리드 결정 12-11 — 다른 앱과 판단 맞춤 둘): ① **12-10 결정 「다른 파일을 연 뒤에도 주소에 남은 `?open=` — 그대로(링크가 북마크)」를 고침(리드 결정 12-11 —
+  SKP 483과 같은 꼴, 근거: MDN History `replaceState` — 주소는 지금 상태)**: `?open=A`·`?sample`로 연 뒤 B를 열거나 B 탭을 골라도 주소가 그대로라 새로 고침이
+  A를 다시 열던 것을 `app/viewlink-app.ts` `syncFileArgs`(`App.activate` 끝 `onActivated` — 열기·탭·닫기 한 곳)로 고침: 663차 `viewBase`의 판정을
+  `fileArgs` 한 곳으로 빼 함께 쓰고, 지금 도면을 가리키지 않는 인자만 빼며(다른 인자·해시 그대로) 그 인자가 가리키는 탭으로 돌아오면 되돌림. 링크 도면을
+  보는 동안·같은 링크 다시 열기·열기 실패·연 도면 없음은 그대로. 받은 주소는 `openFile`·`addDocument`가 탭을 열기 전에 적음. 고치기 전 진짜 App 6 가운데
+  3 틀림(`tests/app/openarg692.test.ts`). ② WebGL 규격 「Await a restorable drawing buffer」(기한 없음)·MDN beforeprint(SKP 480·481 꼴): DWG는 잃은
+  동안 2D로 그리지 않아(가드 아님) 「그래픽을 다시 준비하는 중…」이 끝까지 남고 인쇄에 빈 도면 칸만 찍히던 것을 `app/view.ts`로 고침 — 10초 안에 못 되찾으면
+  할 일 안내(새 원문 하나·사전 넷, 되찾으면 거둠·잃을 때마다 새 시계)·잃은 동안 도면 캔버스 앞 인쇄 줄(`p.gl-print-note` — 388차 인쇄 덩이만 보임, 새 원문 0).
+  고치기 전 진짜 CadView 5 가운데 4 틀림(`tests/app/glstuck692.test.ts`). 옛 기대 `viewlinkbase663`·`viewcmd665`·`contextlost408`·`latecallbacks365`·
+  `timing355`는 새 동작으로. 바뀐 동작은 CHANGELOG 692차 절.
+  다음 후보(692차 셈 — 코드만): ⓐ 써 보기 `cmd`는 `?sample`을 뺀 뒤에도 주소에 남음(지시대로 「다른 인자 그대로」 — `?sample` 없이는 시작하지 않아
+  해는 없음; 예제 탭으로 돌아오면 `?sample`이 되돌아와 새로 고침이 그 명령을 다시 시작 — 692차 전과 같음) ⓑ 언어 바꿈(`app/i18n.ts` 주소 바꿈)과 쥔 조각의
+  차례(지금은 바꾼 주소에 되돌림 — 실기 확인 거리) ⓒ 할 일 안내의 「새로 고침」 단추(SKP 480은 글만 — 다른 앱과 함께 정할 거리).
 - [x] 잠긴 도면층 객체는 구속 고르기에서 빼고 알림 · 도면층 상태 복원이 잠긴 도면층 뷰포트의 VP 동결을 바꾸지 않게(691차 — 리드가 정함, 리드 결정
   12-11 — 690차 줄 다음 후보 ⓐⓑ): 기하 구속(`app/constraints-pick.ts` `pickCurve`·`pickPoint`, GCSMOOTH 둘째 곡선)·자동 구속(`app/constraints.ts`
   `runAuto` — AUTOCONSTRAIN·GCCOINCIDENT 자동(A))·치수 구속이 잠긴 도면층 객체를 받아 구속을 더하던 것을 `unlockedOnly`(알림 「잠긴 도면층의 객체 n개는
@@ -1697,7 +1711,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 보기 링크가 지금 도면이 아닌 주소의 파일 인자를 담던 것(663차 — 리드가 정함, STEP 484·485차에서 온 꼴): `?open=A`·`?sample`로 연 뒤 다른 도면 B에서
   복사한 보기 링크가 `?open=A#view=…`라 받는 사람의 앱이 A에 B의 보기를 얹던 것을 `app/viewlink-app.ts` `viewBase`(`?open`은 `DocState.sourceUrl`과
   같을 때만, `?sample`·`cmd`는 예제일 때만 — 거르기는 `app/openurl.ts` `withoutQuery` 한 곳)로, 그때도 「파일은 담지 않으니」이던 알림을 링크가 파일
-  인자를 담으면 「받는 사람이 누르면 이 앱에서 같은 파일을 열고 이 보기로 맞춥니다」로 고침. 주소 줄은 그대로(리드 결정 12-10). 고치기 전 진짜 App 6 가운데
+  인자를 담으면 「받는 사람이 누르면 이 앱에서 같은 파일을 열고 이 보기로 맞춥니다」로 고침. 주소 줄은 그대로(리드 결정 12-10 — **고침(692차 — 리드 결정
+  12-11: 주소 줄도 같은 판정으로 지금 도면에 맞춤)**). 고치기 전 진짜 App 6 가운데
   3 틀림(`tests/app/viewlinkbase663.test.ts`). 바뀐 동작은 CHANGELOG 663차 절.
   다음 후보(663차 셈 — 코드만): ⓐ 예제 그대로 복사한 보기 링크는 써 보기 `cmd`도 담아 받는 사람의 앱이 그 명령을 시작함(`editor.ts` `?sample&cmd=` —
   보기 링크에 한 번 쓰는 인자를 둘지는 근거 먼저 — **풀림(665차 — 리드 처리 원칙: 남에게 주는 보기 링크는 지금 도면과 보기만, `cmd`는 늘 뺌)**) ⓑ 「링크 복사」(`app/openurl.ts` `copyOpenLink` — `openUrlLink(location.href, …)`, site-kit 규칙)가 주소 줄의

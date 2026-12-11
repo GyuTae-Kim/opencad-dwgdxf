@@ -59,21 +59,68 @@ export async function applyViewLink(app: App, st: DocState, link: ViewLink): Pro
 }
 
 /**
- * 663차: 보기 링크의 바탕 주소 — 주소 줄의 파일 인자는 지금 도면을 가리킬 때만 담는다(?open=은 지금 도면을 받은 주소일 때, ?sample은
- * 지금 도면이 예제일 때 — 예제 셈은 trycmd와 같은 이름; STEP 484차 꼴; 써 보기 cmd는 665차부터 늘 뺌). 주소 줄은 그대로 둔다(리드 결정 12-10 — 사용자가 연 주소, 새로 고침이 그 파일을 다시 엶).
- * 전에는 ?open=A(·?sample)로 연 뒤 B를 열고 복사하면 링크가 ?open=A#view=… — 받는 사람의 앱은 A(예제)를 받아 B의 보기를 얹었다
+ * 663·692차: 주소의 파일 인자(?open=·?sample)마다 이 도면을 가리키는지 — ?open=은 이 도면을 받은 주소일 때, ?sample은 이 도면이 예제일 때
+ * (예제 셈은 trycmd와 같은 이름; STEP 484차 꼴). 보기 링크 바탕(viewBase)과 주소 줄 맞추기(syncFileArgs)가 이 한 곳을 쓴다
  */
-export function viewBase(href: string, st: DocState): string {
+function fileArgs(href: string, st: DocState): { name: 'open' | 'sample'; here: boolean }[] {
   const q = new URL(href).searchParams;
   const open = q.get('open');
   const target = open === null ? null : resolveOpenUrl(open, document.baseURI);
+  return [
+    ...(open !== null ? [{ name: 'open' as const, here: !!(target?.ok && target.url === st.sourceUrl) }] : []),
+    ...(q.has('sample') ? [{ name: 'sample' as const, here: st.name === SAMPLE_NAME }] : []),
+  ];
+}
+
+/**
+ * 663차: 보기 링크의 바탕 주소 — 주소 줄의 파일 인자는 지금 도면을 가리킬 때만 담는다(fileArgs; 써 보기 cmd는 665차부터 늘 뺌).
+ * 전에는 ?open=A(·?sample)로 연 뒤 B를 열고 복사하면 링크가 ?open=A#view=… — 받는 사람의 앱은 A(예제)를 받아 B의 보기를 얹었다.
+ * 692차부터 주소 줄도 같은 판정으로 지금 도면에 맞춘다(syncFileArgs) — 바탕과 주소 줄은 cmd만 다르다
+ */
+export function viewBase(href: string, st: DocState): string {
   const drop = [
-    ...(open !== null && !(target?.ok && target.url === st.sourceUrl) ? ['open'] : []),
-    ...(q.has('sample') && st.name !== SAMPLE_NAME ? ['sample'] : []),
+    ...fileArgs(href, st).filter((a) => !a.here).map((a) => a.name),
     // 665차: 써 보기 명령(cmd — 사전 쪽에서 온 한 번 쓰는 시작 인자)은 늘 뺀다 — 받는 사람이 바란 것은 보기(전에는 예제 그대로면 남아 그 명령을 시작함)
-    ...(q.has('cmd') ? ['cmd'] : []),
+    ...(new URL(href).searchParams.has('cmd') ? ['cmd'] : []),
   ];
   return drop.length ? new URL(withoutQuery(href, drop), href).href : href;
+}
+
+/**
+ * 692차(리드 결정 12-11 — 12-10 「그대로(링크가 북마크)」를 고침, SKP 483과 같은 꼴; 근거 MDN History replaceState — 지금 기록 항목을 고침):
+ * 주소 줄은 지금 고른 도면을 나타낸다 — 지금 도면을 가리키지 않는 파일 인자는 빼고(다른 인자·해시 그대로), 뺀 조각은 held에 쥐었다가 그것이 가리키는
+ * 도면(탭)이 다시 지금 도면이 되면 되돌린다(도면이 여럿 — 663차 보기 링크와 같은 인자마다 판정). 전에는 ?open=A로 연 뒤 B를 열어도 주소가 ?open=A라
+ * 새로 고침이 지금 보던 B가 아닌 A를 다시 열었다. 링크 도면을 보는 동안·같은 링크를 다시 열 때는 가리키므로 그대로, 열기 실패는 지금 도면이 바뀌지 않아
+ * 그대로(12-10 결정의 그 절반), 연 도면이 없으면(시작 화면) 그대로
+ */
+function syncFileArgs(st: DocState | null, held: Map<string, string>): void {
+  if (!st) return;
+  let href = location.href;
+  for (const [name, part] of held) {
+    // 주소에 같은 이름이 다시 있으면(새 값) 쥔 조각은 버린다
+    if (new URL(href).searchParams.has(name)) {
+      held.delete(name);
+      continue;
+    }
+    const u = new URL(href);
+    u.search = u.search ? `${u.search}&${part}` : `?${part}`;
+    if (fileArgs(u.href, st).some((a) => a.name === name && a.here)) {
+      href = u.href;
+      held.delete(name);
+    }
+  }
+  const stale = fileArgs(href, st).filter((a) => !a.here).map((a) => a.name);
+  for (const name of stale) {
+    const part = new URL(href).search.slice(1).split('&').find((p) => p.split('=')[0] === name);
+    if (part) held.set(name, part);
+  }
+  if (stale.length) href = new URL(withoutQuery(href, stale), href).href;
+  if (href === location.href) return;
+  try {
+    history.replaceState(history.state, '', href);
+  } catch {
+    /* 주소만 못 바꿈(i18n.ts 꼴) */
+  }
 }
 
 /** 지금 화면의 보기 링크를 복사한다(클립보드를 못 쓰면 주소 막대에) */
@@ -119,6 +166,9 @@ export interface ViewLinks {
  */
 export function installViewLinks(app: App, keepView: (st: DocState, keep?: boolean) => void): ViewLinks {
   let pending: ViewLink | null = typeof location !== 'undefined' ? decodeViewLink(location.hash) : null;
+  // 692차: 지금 도면이 바뀔 때마다(열기·탭·닫기) 주소 줄의 파일 인자를 맞춘다 — 뺀 조각은 이 앱 하나가 쥔다
+  const held = new Map<string, string>();
+  app.onActivated = (st) => syncFileArgs(st, held);
   app.register({
     name: 'VIEWLINK',
     title: '보기 링크 복사',

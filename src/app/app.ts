@@ -1165,6 +1165,8 @@ export class App {
   hotGrip: { point: Pt; items: { handle: string; id: string; point: Pt }[] } | null = null;
   /** 파일을 연 뒤(빠진 글꼴 안내 등) */
   onOpened: ((st: DocState) => void) | null = null;
+  /** 지금 도면이 바뀐 뒤(열기·탭 바꾸기·닫기 — activate 한 곳). 692차: 주소 줄의 파일 인자를 지금 도면에 맞춘다(viewlink-app이 단다) */
+  onActivated: ((st: DocState | null) => void) | null = null;
   /** 뷰포트 표(타일 뷰포트 구성)가 편집으로 바뀌었을 때(VPORTS가 연결한다) */
   onVportsChanged: ((st: DocState) => void) | null = null;
 
@@ -1489,7 +1491,7 @@ export class App {
   private openCount = 0;
   private openPreview: LoadPreview | null = null;
 
-  async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other'), from = 0): Promise<DocState | null> {
+  async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other'), from = 0, sourceUrl?: string): Promise<DocState | null> {
     const size = data.byteLength;
     this.openCount++;
     // from: 앞 일이 막대에서 이미 쓴 몫(주소로 열기의 받기 — 461차 ①: 전에는 받기가 100%까지 채운 뒤 여는 단계가 3%부터 다시 채웠다). 여는 단계는 나머지 몫에
@@ -1529,7 +1531,7 @@ export class App {
       );
       dropPreview();
       preview.dispose();
-      const st = this.addDocument(res, name, size);
+      const st = this.addDocument(res, name, size, sourceUrl);
       const w = st.warnings.filter((x) => x.code !== 'entity.not_drawn' || (x.count ?? 0) > 0);
       this.cmd.print(`${ft(name)}: ${res.doc.format.toUpperCase()} ${res.doc.version}, 객체 ${res.doc.entityIndex.size}개, 읽기 ${Math.round(res.readMs)}ms, 그리기 ${Math.round(res.model.ms)}ms`);
       for (const x of w.slice(0, 6)) this.cmd.print(`참고: ${x.message}${x.count ? ` (${x.count})` : ''}`);
@@ -1592,9 +1594,13 @@ export class App {
     toast(hint ? `${text}\n${hint}` : text, 'error', ms, ...((action ? [action] : []) as [ToastAction?]));
   }
 
-  /** 워커가 읽었거나 받아 둔 문서를 탭으로 연다 */
-  addDocument(res: OpenResult, name: string, size: number): DocState {
+  /**
+   * 워커가 읽었거나 받아 둔 문서를 탭으로 연다. sourceUrl: 주소로 받은 도면의 받은 주소(「링크 복사」) — 692차: 탭을 열기(activate) 전에 적는다
+   * (전에는 열기가 끝난 뒤 셸이 적어, activate 때 주소 줄 맞추기가 링크 도면도 「주소의 링크 파일 아님」으로 셌다)
+   */
+  addDocument(res: OpenResult, name: string, size: number, sourceUrl?: string): DocState {
     const st = new DocState(res.docId, res.doc, name, size, res.readMs);
+    if (sourceUrl !== undefined) st.sourceUrl = sourceUrl;
     try {
       st.addScene(this.view.renderer, res.model, MODEL_SPACE);
     } catch (e) {
@@ -1667,6 +1673,7 @@ export class App {
     // 창 제목은 탭 글과 같은 저장 이름 + 사이트 이름(361차 — filetext.ts docTitle). 시작 화면은 og:title(번역층 metadata()가 언어마다 다시 쓴다)
     document.title = st ? docTitle(st.saveName)
       : document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content ?? 'OpenCAD DWG·DXF';
+    this.onActivated?.(st);
   }
 
   /** 문서 닫기(저장하지 않은 변경이 있으면 먼저 묻는다) */

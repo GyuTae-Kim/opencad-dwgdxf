@@ -2050,6 +2050,7 @@
   "그래도 저장": "Save anyway",
   "그래도 저장하시겠습니까? [예(Y)/아니요(N)] <아니요>:": "Save anyway? [Yes (Y)/No (N)] <No>:",
   "그래픽을 다시 준비하는 중…": "Preparing graphics again…",
+  "브라우저가 그래픽 장치를 아직 되돌려 주지 않았습니다. 계속 이대로면 페이지를 새로 고친 뒤 도면을 다시 여십시오.": "The browser has not given the graphics device back yet. If this continues, reload the page and open the drawing again.",
   "그룹": "Group",
   "그룹 \"{0}\"을(를) 찾을 수 없습니다.": "Group \"{0}\" not found.",
   "그룹 \"{0}\"이(가) 없습니다.": "Group \"{0}\" does not exist.",

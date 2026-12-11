@@ -131,7 +131,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(3);
   });
 
-  it('알림을 띄우는 자리 45(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 46(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
     // 공유용 HTML 하나(오류 — 올림·초점 멈춤, 9초): 만들지 못한 까닭(빈 파일·200 MB 넘음)·저장 실패 글(sharehtml.ts — 메뉴에서 부르는 일이라 명령행 기록이 없다)
     // 파일 주소로 열기 하나(올림·초점 멈춤 — 안내, 보기 링크 복사와 같은 갈래): 「링크 복사」의 「이 파일을 여는 링크를 복사했습니다.」(openurl.ts copyOpenLink — 링크는 클립보드에 남음).
     // 다른 사이트 받기 실패는 app.ts reportFetchError의 같은 자리(단추 「원래 주소 열기」가 든 알림 — 누르거나 닫을 때까지)
@@ -163,14 +163,15 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/ui/dom.ts': 2,
       'src/app/ui/mobileview.ts': 5,
       'src/app/ui/shell.ts': 6,
-      'src/app/view.ts': 1,
+      // 692차 하나 더(ms 0 — 시간으로 닫지 않음): 잃은 뒤 10초 안에 못 되찾으면 「다시 준비하는 중」을 할 일 안내로 바꿈(view.ts — 되찾으면 뗌, tests/app/glstuck692)
+      'src/app/view.ts': 2,
       'src/app/viewlink-app.ts': 5,
       'src/app/xcompare.ts': 1,
       'src/editor.ts': 1,
     });
   });
 
-  it('시간 미룸 setTimeout 53·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 54·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -206,7 +207,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/util2-misc.ts': 1,
       'src/app/util2-ui.ts': 1,
       // 408차: 그림 내보내기가 그래픽 문맥을 되찾을 때까지 기다리는 마감 하나(whenRestored — 내용을 닫지 않음, 되찾으면 거둠)
-      'src/app/view.ts': 3,
+      // 692차: 문맥을 잃은 뒤 10초 시계 하나(안내를 할 일 글로 바꿈 — 내용을 닫지 않음, 되찾으면 거둠)
+      'src/app/view.ts': 4,
       'src/app/viewtools-vpmax.ts': 1,
       'src/app/viewtools.ts': 1,
       'src/app/xcompare.ts': 2,
