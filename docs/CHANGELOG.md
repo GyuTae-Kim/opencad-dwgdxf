@@ -3,6 +3,34 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(702차): 날짜 필드는 UPDATEFIELD만·PDF 언더레이 도면층 켬끔은 참조마다·HIDEXREFSCALES(결정)
+
+주제는 리드가 정함(701차 보고 「다음 후보」 셋 — 639차 ②·638·639차 ①·640차 ②).
+
+**근거.** 날짜 필드: Autodesk 「FIELDEVAL (System Variable)」(https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-EF5D2DDE-A170-4BB4-8F76-7F3FAFE30E56.htm)
+Note — 「The Date field is updated by UPDATEFIELD」, FIELDEVAL 설정에 따라 저절로 고치지는 않음. 시스템 변수 갈래의 Date로 만든 필드는 FIELDEVAL대로
+(Autodesk 지원 글 「How to create automatically updated date fields」 — 읽기 403, 검색 요지).
+PDF 도면층: Autodesk 「Underlay Layers Dialog Box」(https://help.autodesk.com/cloudhelp/2021/ENU/AutoCAD-LT/files/GUID-4FE0C33F-D5C7-4738-A98D-F7406739EAB2.htm)
+Reference Name — 「Select the reference whose layers you want to manage.」, 「About Controlling the Display of Layers in an Underlay」
+(https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-LT/files/GUID-5EA58C29-9D73-4E4D-8020-6323E928ED79.htm) — 도면층을 하나라도 끄면 그 언더레이
+특성 「Layer Display Override」가 Applied → 참조(객체)마다.
+HIDEXREFSCALES: 검색 둘·읽기 둘에서 도움말의 「Saved in」을 찾지 못함(「Edit Drawing Scales Dialog Box」에 변수 문장 없음, Autodesk 포럼 글은 읽기 403 —
+검색 요지: 1로 두면 외부 참조 축척이 목록에서 빠짐) → 근거 — 원칙(12-11): 저장 위치 근거가 없는 변수는 옮기지 않음(이 브라우저 설정 그대로), 값의 뜻은 요지와 같음.
+
+### 바뀐 동작
+- 날짜 및 시간 갈래의 Date 필드(`%<\AcVar Date …>%`)는 FIELDEVAL 자동 갱신(이 앱의 저장·플롯·재생성)에서 지난 값 그대로 두고, UPDATEFIELD만 지금 날짜로
+  고친다(전에는 재생성·저장·플롯마다 오늘 날짜로 바뀌었다). 한 글에 다른 필드가 함께 있으면 그 필드만 고친다. 지금 글이 필드 틀과 맞지 않으면 그 글은 자동
+  갱신이 건드리지 않는다. 시스템 변수 갈래(소문자 이름 `date`)는 전과 같이 자동 갱신.
+- PDFLAYERS로 끈 PDF 도면층은 그 참조(언더레이 객체)에만 두고 명령 취소(U) 한 단계로 되돌린다. 전에는 PDF 파일·쪽마다 이 탭의 모듈 값이라 도면 A에서 끈
+  도면층이 같은 PDF를 붙인 도면 B·같은 도면의 다른 참조·뒤에 연 도면에도 꺼져 보였고 U로 되돌릴 수 없었다. 그림은 참조가 끈 도면층 묶음마다 따로 그린다
+  (같은 묶음의 참조는 한 그림). 파일에는 전처럼 쓰지 않는다.
+- HIDEXREFSCALES는 그대로 — 처음 1(외부 참조 축척 숨김), 도면을 바꿔도 같은 값(가드).
+- 셈 자리: `edit/field/evaluate.ts` `isDateTimeField`·`heldDateValues`·`evaluateTemplate`(`held`), `edit/field/store.ts` `updateEntityFields`(`auto`),
+  `app/fieldcmds.ts` `fieldUpdateOps`(`auto`); `core/model.ts` `UnderlayEntity.layerOff`, `render/build.ts` `pdfUnderlayKey`·`pdfKeyHidden`,
+  `app/refs.ts` `renderPdfPages`(`replacePdfRaster`·`refHooks.pdfHiddenLayers` 지움), `app/editcmds2-image.ts` PDFLAYERS. 새 원문 0.
+- 고치기 전 진짜 App 12칸 가운데 8 틀림(`tests/app/openitems702.test.ts` — 날짜 셋·PDF 다섯(넷은 앞 시험의 다른 App이 끈 도면층이 남아 새 App의 첫 그림이
+  틀림), 대조 넷은 같음). 남은 것: 잠긴 도면층의 언더레이도 PDFLAYERS가 고침(전에도 거르지 않음)·PDF 기본에서 숨은 도면층을 모두 켠 재지정은 기본 표시로 그림.
+
 ## 2026-12-11(701차): 사전 없는 도면의 도면 변수 바꿈 명령 취소·비교 중 표시 설정 바꿈·리스프 entmake 주석 블록 참조(가드)
 
 주제는 리드가 정함(700차 전수 셈 「남음」의 열린 항목 가운데 가장 최근 차수 셋 — 685차 ⑥(= 667차 ⓒ)·642차 결정 거리·641차 둘째).

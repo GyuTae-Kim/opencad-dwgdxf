@@ -5,7 +5,8 @@
  * - TRANSPARENCY: 고른 이미지의 바탕 화소 투명 [켜기(ON)/끄기(OFF)](이미지 표시 플래그 8).
  * - PDFADJUST: PDF 언더레이의 흐리기·대비·단색.
  * - PDFLAYERS: PDF 언더레이의 PDF 도면층(선택 내용 그룹) 켜기·끄기 대화상자. pdf.js로 그 페이지를 다시 그린다.
- *   상태는 PDF 페이지마다(같은 페이지를 쓰는 언더레이는 함께) 이 세션에만 둔다.
+ *   상태는 참조(언더레이 객체)마다 `layerOff`에 명령 취소 한 단계로 둔다(702차 — AutoCAD Underlay Layers 「Reference Name」·특성
+ *   「Layer Display Override」; 전에는 PDF 페이지마다 이 세션 모듈 값이라 다른 참조·다른 도면에 번졌다). 파일에는 쓰지 않는다.
  */
 import type { Entity, ImageEntity, UnderlayDefObject, UnderlayEntity } from '../core/model';
 import { type UnderlayAdjust, adjustImage, adjustUnderlay, imageAdjustOf, imageQuality, imageQualityOps, imageValueProblem, underlayAdjustOf, underlayFadeProblem } from '../edit/editcmds2/imagevars';
@@ -14,7 +15,7 @@ import { pdfPageNumber, pdfUnderlayKey } from '../render/build';
 import type { App, CommandContext, Keyword } from './app';
 import { askOption, askReal, askYN } from './dashcmds-ask';
 import { unlockedOnly } from './layers';
-import { pdfFileBytes, refHooks, replacePdfRaster } from './refs';
+import { pdfFileBytes, renderPdfPages } from './refs';
 import { dialog, form, h } from './ui/dom';
 import { ft } from './filetext';
 import { failureLine } from './openerror';
@@ -44,10 +45,8 @@ function commitModified(app: App, ctx: CommandContext, pairs: [Entity, Entity][]
 }
 
 // ---------------------------------------------------------------------------
-// PDF 도면층 상태(열쇠 'pdf:파일#쪽' → 끈 도면층 식별자)
+// PDF 도면층(참조마다 `layerOff` — 702차)
 // ---------------------------------------------------------------------------
-
-const hiddenLayers = new Map<string, Set<string>>();
 
 /** PDF 언더레이가 쓰는 파일 열쇠·페이지 */
 function pdfSource(app: App, e: UnderlayEntity): { key: string; file: string; page: number } | null {
@@ -103,9 +102,6 @@ function pdfLayersDialog(title: string, layers: { id: string; name: string }[], 
 }
 
 export function registerEditCmds2Image(app: App): void {
-  // PDF를 (다시) 연결해 그릴 때도 끈 도면층을 지킨다
-  refHooks.pdfHiddenLayers = (key) => hiddenLayers.get(key);
-
   // ------------------------------------------------------------- IMAGEADJUST
   app.register({
     name: 'IMAGEADJUST',
@@ -305,18 +301,23 @@ export function registerEditCmds2Image(app: App): void {
         }
         // PDF 해석기 조각을 받고 PDF를 여는 사이 Esc·다른 명령으로 그만두었으면 도면층 상자를 늦게 띄우지 않는다(449차)
         if (ctx.signal?.aborted) return;
-        const hidden = hiddenLayers.get(src.key) ?? new Set(layers.filter((l) => !l.visible).map((l) => l.id));
-        const next = await pdfLayersDialog(`PDF 언더레이 도면층 — ${src.file}${src.page > 1 ? ` (${src.page}쪽)` : ''}`, layers, hidden);
+        // 참조마다(702차): 상자의 처음 = 그 언더레이의 끈 식별자(`layerOff`), 재지정이 없으면 PDF 기본 표시
+        const base = layers
+          .filter((l) => !l.visible)
+          .map((l) => l.id)
+          .sort();
+        const next = await pdfLayersDialog(`PDF 언더레이 도면층 — ${src.file}${src.page > 1 ? ` (${src.page}쪽)` : ''}`, layers, new Set(target?.layerOff ?? base));
         if (!next) return;
-        hiddenLayers.set(src.key, next);
-        app.ui.setBusy('PDF 페이지 그리는 중…', 0.5);
-        try {
-          const gl = app.view.renderer.gl;
-          const max = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096);
-          const page = await r.rasterPage(opened.pdf, src.page, max, next);
-          if (page) replacePdfRaster(app, src.key, page.bitmap);
-        } finally {
-          app.ui.setBusy(null);
+        // 그 참조 객체를 고침(명령 취소 한 단계) — PDF 기본과 같으면 재지정 없음. 그림은 참조 열쇠마다(`pdfUnderlayKey`)라 다른 참조·도면은 그대로
+        const ids = [...next].sort();
+        const layerOff = ids.join(',') === base.join(',') ? undefined : ids;
+        const cur = target ? (st.doc.entityIndex.get(target.handle) as UnderlayEntity | undefined) : undefined;
+        const block = cur ? st.session.ownerOf(cur.handle) : undefined;
+        if (cur && block && (cur.layerOff ?? base).join(',') !== (layerOff ?? base).join(',')) {
+          const { layerOff: _old, ...rest } = cur;
+          const after: UnderlayEntity = layerOff ? { ...rest, layerOff } : rest;
+          st.session.commit({ label: 'PDFLAYERS', ops: [{ kind: 'modify', block, before: cur, after }], group: ctx.group, rebuildNow: true });
+          await renderPdfPages(app);
         }
         const off = layers.filter((l) => next.has(l.id)).length;
         ctx.print(`PDF 도면층 ${layers.length}개 중 ${layers.length - off}개를 켜고 ${off}개를 껐습니다.`);

@@ -89,7 +89,8 @@ export function setFieldEval(st: DocState, v: number, group?: number): void {
 export function updateFieldsOn(app: App, event: FieldEvent, opt: { fileName?: string } = {}): number {
   const st = app.active;
   if (!st || !(fieldEval(st.doc) & EVENT_BIT[event])) return 0;
-  const r = fieldUpdateOps(st, undefined, opt.fileName);
+  // 자동 갱신: 날짜 및 시간 Date 필드는 그대로(702차 — FIELDEVAL 도움말 Note, UPDATEFIELD만 고침)
+  const r = fieldUpdateOps(st, undefined, opt.fileName, true);
   if (r.ops.length) st.session.commit({ label: 'UPDATEFIELD', ops: r.ops });
   return r.ops.length;
 }
@@ -104,16 +105,21 @@ export function fieldContext(st: DocState, fileName?: string): FieldContext {
 
 /**
  * 도면(또는 고른 객체)의 필드를 다시 계산하는 작업. 저장 직전(SaveDate·Filename)이나 REGEN에서 리더가 부를 수 있다.
- * handles가 없으면 모든 블록의 문자를 본다.
+ * handles가 없으면 모든 블록의 문자를 본다. auto: FIELDEVAL 자동 갱신(날짜 및 시간 Date 필드는 그대로 — 702차)
  */
-export function fieldUpdateOps(st: DocState, handles?: Iterable<string>, fileName?: string): { ops: EditOp[]; found: number; updated: number; stale: number } {
+export function fieldUpdateOps(
+  st: DocState,
+  handles?: Iterable<string>,
+  fileName?: string,
+  auto = false,
+): { ops: EditOp[]; found: number; updated: number; stale: number } {
   const ctx = fieldContext(st, fileName);
   const ops: EditOp[] = [];
   let found = 0;
   let updated = 0;
   let stale = 0;
   const visit = (block: string, e: Entity) => {
-    const r = updateEntityFields(e, ctx);
+    const r = updateEntityFields(e, ctx, { auto });
     found += r.fields;
     stale += r.stale;
     // AutoCAD처럼 다시 계산한 필드를 모두 센다(값이 같아도)

@@ -420,7 +420,7 @@ const SITES: Readonly<Record<string, number>> = {
   'src/app/compare.ts': 8,
   'src/app/dashcmds-plot.ts': 1,
   'src/app/drawingfiles.ts': 2,
-  'src/app/editcmds2-image.ts': 2,
+  // editcmds2-image.ts(PDFLAYERS) 둘은 702차에 빠짐 — 참조마다 그림을 refs.ts `renderPdfPages`(같은 글 「PDF 페이지 그리는 중…」 0.5) 한 길로
   'src/app/filecmds-export.ts': 1,
   'src/app/layerstate-core.ts': 1,
   'src/app/layoutcmds-file.ts': 2,
@@ -437,7 +437,7 @@ const SITES: Readonly<Record<string, number>> = {
 };
 
 describe('461차 (A) 사) 진행 자리 정적 표', () => {
-  it('setBusy를 부르는 자리(18파일 48줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
+  it('setBusy를 부르는 자리(17파일 46줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
@@ -457,7 +457,7 @@ describe('461차 (A) 사) 진행 자리 정적 표', () => {
     for (const [f, n] of Object.entries(seen)) if (SITES[f] !== n) fails.push(`${f}: setBusy 줄 ${n}(표 ${SITES[f] ?? '없음'}) — 새 진행 자리면 ①~⑤(뒤로·끝·모름·같은 값·단계 글)를 판정해 표에`);
     for (const f of Object.keys(SITES)) if (!(f in seen)) fails.push(`표의 ${f}에 setBusy 줄이 없음 — 표에서 뺀다`);
     const total = Object.values(seen).reduce((a, b) => a + b, 0);
-    if (total !== 48 || Object.keys(seen).length !== 18) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 48·18)`);
+    if (total !== 46 || Object.keys(seen).length !== 17) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 46·17 — 702차 전 48·18)`);
     if (aria) fails.push(`src에 aria-valuenow·progressbar ${aria}줄 — 진행을 값으로 알리면 길이 모름은 값 없는 꼴(③)·같은 값 다시 쓰기 0(④)을 함께 판정`);
     expect(fails, report(fails)).toEqual([]);
   });

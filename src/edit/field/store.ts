@@ -3,7 +3,7 @@
  * AutoCAD는 FIELD 객체(확장 사전)를 쓰지만 이 모델에는 그 구조가 없어, 다른 프로그램에서는 마지막 값이 일반 문자로 보인다.
  */
 import type { AttribEntity, Entity, MTextEntity, TextEntity, XData, XDataItem } from '../../core/model';
-import { type FieldContext, evaluateTemplate } from './evaluate';
+import { type FieldContext, evaluateTemplate, heldDateValues } from './evaluate';
 import { countFields } from './code';
 import { decodeCadEscapes } from '../../core/codepage';
 
@@ -102,14 +102,18 @@ export interface UpdateResult<T> {
   stale: number;
 }
 
-/** 문자 객체 하나의 필드를 다시 평가한다(블록 참조는 속성마다). 다른 명령이 내용을 바꾼 문자는 필드를 뗀다 */
-export function updateEntityFields<T extends Entity>(e: T, ctx: FieldContext): UpdateResult<T> {
+/**
+ * 문자 객체 하나의 필드를 다시 평가한다(블록 참조는 속성마다). 다른 명령이 내용을 바꾼 문자는 필드를 뗀다.
+ * auto: FIELDEVAL 자동 갱신(열기·저장·플롯·재생성) — 날짜 및 시간 Date 필드는 지금 보이는 값 그대로(702차 — FIELDEVAL 도움말 Note: Date 필드는
+ * UPDATEFIELD로만 고침). 지금 글에서 그 값을 되찾지 못하면 그 글은 고치지 않는다
+ */
+export function updateEntityFields<T extends Entity>(e: T, ctx: FieldContext, opt: { auto?: boolean } = {}): UpdateResult<T> {
   if (e.type === 'INSERT') {
     let fields = 0;
     let changed = false;
     let stale = 0;
     const attribs = e.attribs.map((a) => {
-      const r = updateEntityFields(a as unknown as Entity, ctx);
+      const r = updateEntityFields(a as unknown as Entity, ctx, opt);
       fields += r.fields;
       stale += r.stale;
       changed ||= r.changed;
@@ -121,7 +125,9 @@ export function updateEntityFields<T extends Entity>(e: T, ctx: FieldContext): U
   const tpl = fieldTemplate(e);
   if (!tpl) return { entity: e, fields: 0, changed: false, stale: 0 };
   if (isFieldStale(e)) return { entity: { ...e, xdata: withFieldTemplate(e.xdata, null) } as T, fields: 0, changed: true, stale: 1 };
-  const r = evaluateTemplate(tpl, ctx, { mtext: e.type === 'MTEXT' });
+  const held = opt.auto ? heldDateValues(tpl, e.text) : undefined;
+  if (held === null) return { entity: e, fields: 0, changed: false, stale: 0 };
+  const r = evaluateTemplate(tpl, ctx, { mtext: e.type === 'MTEXT', held });
   if (r.text === e.text) return { entity: e, fields: r.fields, changed: false, stale: 0 };
   return { entity: { ...e, text: r.text, xdata: withFieldTemplate(e.xdata, tpl, decodeCadEscapes(r.text)) } as T, fields: r.fields, changed: true, stale: 0 };
 }
