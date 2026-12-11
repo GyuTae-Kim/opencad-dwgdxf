@@ -3,6 +3,34 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(706차): 단추 든 알림 수 한도(되돌리기 사본 놓기)·PDFCLIP·CLIP이 미리 고른 언더레이를 씀·치수 스타일 「수정」 U 한 단계
+
+주제는 리드가 정함(705차 남은 위험 하나 + 705차 다음 후보 하나 + 700차 전수 셈 「남음」의 다음 열린 항목 — 637차 다음 후보 ①).
+
+**근거.** 알림 수 한도: STEP `pushToast` 꼴(한도 셋 — 넘으면 가장 오래된 안내부터) · WCAG 2.2 2.2.1(705차 인용 — 되돌리기 알림 24시간)·4.1.3 상태 메시지는 그대로.
+PDFCLIP: Autodesk 「To Clip a PDF Underlay」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT-MAC/files/GUID-2CE68F54-3C6E-4484-9F24-D7B6BAA67E4F.htm)
+— 「Select a PDF underlay. Right-click in the drawing area and click Clip PDF.」 다음 단계가 곧 경계 옵션(다시 고르는 물음 없음), 「PDFCLIP (Command)」
+(https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-LT/files/GUID-FA342EAF-0D4D-4DA2-81D7-5DCA8DF552EC.htm) — 「Crops the display of a selected PDF underlay …」.
+CLIP·IMAGECLIP은 근거 — 원칙(12-11): CLIP 도움말에 미리 고름 문장이 없어(검색 요지) 같은 원칙(CLIP이 보내 받는 PDFCLIP·XCLIP·VPCLIP이 고른 객체를 씀)으로.
+치수 스타일: Autodesk 「U (Command)」(https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-LT-MAC/files/GUID-87AAEC8D-45D9-49F9-8DB8-FBABDAB1BB96.htm)
+— 「Reverses the most recent operation.」(명령 안의 바뀜은 그 명령과 함께 되돌아감).
+
+### 바뀐 동작
+- 단추 든 알림(「되돌리기」·조각 받기 실패 「새로 고침」·받기 실패 단추)도 단추 없는 알림과 같은 수 한도(셋, 낮은 화면 둘)를 저희끼리 센다. 넘으면 새 알림과
+  초점이 든 알림은 두고 가장 오래된 안내(되돌리기)부터, 없으면 가장 오래된 것부터 뺀다. 전에는 세지 않아 24시간 남는 되돌리기 알림(705차)이 쌓였다.
+  단추 없는 알림 셈(280차)은 그대로 따로.
+- 알림을 떼는 길 하나(`app/ui/dom.ts` `dropToast` — 내보내지 않음): 단추 누름·✕·수 한도가 알림과 함께 그 닫힘 시계도 거둔다. 전에는 떼기만 해 걸린 시계가
+  떼어 낸 알림을 쥐었고, 되돌리기 알림이면 지운 사본(한 파일 최대 60 MB 이하)을 24시간 놓지 못했다.
+- PDFCLIP·IMAGECLIP은 미리 고른 그 종류 객체가 하나면 그것으로 곧장 「자르기 옵션 입력」, CLIP은 미리 고른 자를 수 있는 객체(이미지·언더레이·블록·뷰포트)가
+  하나면 그것(`app/imageclip.ts`). 고른 것이 없거나 둘 이상·다른 종류면 전처럼 묻는다. 미리 고른 언더레이가 잠긴 도면층이면 알림 뒤 끝(705차 가드와 같음).
+- 치수 스타일 관리자 「수정」(·「재지정」의 스타일 고침) 확인은 스타일 확정과 그 스타일 치수 다시 짓기를 한 묶음으로 — U 한 번에 스타일·머리말·치수가 함께
+  돌아간다(`app/dimstyle.ts` `commitStyle`, `app.nextGroup()`). 전에는 따로 확정해 U가 다시 짓기만 되돌리고 스타일은 바뀐 채였다.
+- 셈 자리: 고치기 전 진짜 App — 알림 5칸 모두 틀림·대조 하나 같음(`tests/app/toastlimit706.test.ts` — 시작 길 startEditor, setTimeout·clearTimeout 부름만 엿봄),
+  자르기 3칸 다름·대조 다섯 같음, 치수 스타일 1칸 틀림·대조 하나 같음(`tests/app/openitems706.test.ts`). 새 원문 0.
+- 옛 기대 시험 맞춤: `tests/app/pdfunderlay705.test.ts`(주석 — 「미리 고른 것을 쓰지 않음」 → 706차).
+- 다음 후보: 관리자 한 번(여러 단추)을 U 한 단계로 할지(AutoCAD DIMSTYLE = 명령 하나 — 지금은 단추마다 한 단계) · 637차 ①의 남은 명령(-OBJECTSCALE 주석 객체 둘·
+  -INSERT 속성·TABLE·MLEADER 글 편집기 길)을 진짜 App으로.
+
 ## 2026-12-11(705차): 최근 문서 「되돌리기」 알림 24시간·PDFLAYERS로 모두 켠 PDF 도면층이 그림에 나옴·언더레이 명령 잠금 거르기(가드)
 
 주제는 리드가 정함(앱 공통 리드 결정 12-11 「최근 문서 되돌리기 알림 시간」 하나 + 702차 다음 후보 ⓑ + 703차 다음 후보).
