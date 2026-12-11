@@ -1,14 +1,14 @@
 {
-  "lastmod": "2026-12-11T11:49:35Z",
-  "fingerprint": "a1ec04cfc0349c085de612e5b8ba5db4da1149d09b34ff098f93a6e5b9ef071a",
+  "lastmod": "2026-12-11T12:24:17Z",
+  "fingerprint": "3074d1a8ed43a650c494536c9957b20a1da31f615b7b50c560520b354f5f824c",
   "pages": {
     "dwg-version-converter/": {
-      "lastmod": "2026-12-11T11:30:34Z",
-      "fingerprint": "51433720a4ac1e750c8263c61e7ac24583c8745e4fa7d50c56324244982bd788"
+      "lastmod": "2026-12-11T12:24:17Z",
+      "fingerprint": "a1f6e39ae25a4a47a4c9374502819b6693416979ecea20cf7d0fe6c046eb0170"
     },
     "dwg-pdf-converter/": {
-      "lastmod": "2026-12-11T11:30:34Z",
-      "fingerprint": "76b9886d2cb849bc237728c5e64b6d09a24ed09ac4de3b963b83f3fdf1713c0c"
+      "lastmod": "2026-12-11T12:24:17Z",
+      "fingerprint": "3fa8607ed1a3f5793cbfb438eb75d891460deebfc3bf35a1f89bbff4b19f0caa"
     },
     "autocad-commands/": {
       "lastmod": "2026-12-09T20:28:39Z",
