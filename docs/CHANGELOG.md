@@ -3,6 +3,30 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(703차): 잠긴 도면층의 PDF 언더레이는 PDFLAYERS가 고치지 않음·PDF 도면층 재지정은 파일에 쓰지 않음(결정)·블록 팔레트 최근 항목(가드)
+
+주제는 리드가 정함(702차 보고 「다음 후보」 셋 — 잠긴 도면층의 언더레이·`layerOff`를 쓸 자리·638·639차 ③).
+
+**근거.** 잠긴 도면층: Autodesk 「About Locking the Objects on a Layer」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-415798D2-818A-42CE-A052-B1C80B650575.htm)
+— 잠긴 도면층의 객체는 잠금을 풀 때까지 바꿀 수 없음(「none of the objects on that layer can be modified」), 되는 것은 스냅·LIST처럼 바꾸지 않는 일.
+「Underlay Layers Dialog Box」(https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-4FE0C33F-D5C7-4738-A98D-F7406739EAB2.htm)에는 잠금 문장이
+없음 — PDF 도면층 재지정은 그 언더레이 객체의 특성(702차 「Layer Display Override」)이므로 같은 원칙의 다른 문장(잠긴 객체는 바꾸지 않음)을 씀.
+파일 자리: Autodesk 「UNDERLAY (DXF)」(https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-3EC8FBCC-A85A-4B0B-93CD-C6C785959077.htm) 그룹 코드는
+0·100·340·10·41~43·50·210·280·281·282·11뿐 — 도면층 켬끔·이름 코드 없음. ObjectARX 머리에는 참조의 `underlayLayerCount`·`setUnderlayLayer`가 있으나(검색 요지)
+「AcDbUnderlayReference」 참조 쪽(https://help.autodesk.com/cloudhelp/2019/ENU/OARX-RefGuide/files/OREF-AcDbUnderlayReference.html)에도 DWG·DXF 저장 자리 문장이 없음 →
+근거 — 원칙(12-11): 저장 위치 근거가 없는 값은 파일에 짓지 않음(640차 HIDEXREFSCALES와 같음).
+블록 팔레트: Autodesk 「Blocks Palette」(https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-LT/files/GUID-E3413A03-8EEF-44D5-B5C7-8B345A9257FE.htm) Recent —
+최근에 넣거나 만든 블록 정의를 보이고 「These blocks can come from various drawings.」, 그 탭에서 넣을 수 있음.
+
+### 바뀐 동작
+- PDFLAYERS는 잠긴 도면층의 PDF 언더레이를 고르기에서 빼고 「잠긴 도면층의 객체 1개는 뺐습니다.」를 알린 뒤 「PDF 언더레이 선택:」을 다시 묻는다(미리 고른 것도
+  같음). 전에는 상자를 띄워 그 객체의 재지정을 바꿨다(명령 취소 한 단계). 잠금을 풀면 전처럼 고친다. 거르기는 643·644차 `unlockedOnly` 한 곳, 새 원문 0.
+- 결정(12-11 — 원칙: 저장 위치 근거가 없는 값은 파일에 짓지 않음): PDF 도면층 재지정(`layerOff`)은 DXF·DWG에 쓰지 않는다(지금 그대로 — 가드: 재지정이 있든
+  없든 DXF 언더레이 태그·DWG 다시 읽은 언더레이가 같음). 다시 열면 PDF 기본 표시.
+- 블록 팔레트 최근 항목은 풀림 — 같음: 항목이 원본 도면을 쥐고, 다른 도면에서 넣으면 원본 정의를 들여옴(ADCADD 길 — 가드).
+- 셈 자리: `app/editcmds2-image.ts` PDFLAYERS 고르기 둘(미리 고름·물음). 고치기 전 진짜 App 7칸 가운데 2 틀림(`tests/app/openitems703.test.ts` — 잠긴 도면층
+  언더레이 둘), 대조 둘·가드 셋은 같음.
+
 ## 2026-12-11(702차): 날짜 필드는 UPDATEFIELD만·PDF 언더레이 도면층 켬끔은 참조마다·HIDEXREFSCALES(결정)
 
 주제는 리드가 정함(701차 보고 「다음 후보」 셋 — 639차 ②·638·639차 ①·640차 ②).
