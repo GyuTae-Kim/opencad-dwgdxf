@@ -181,8 +181,11 @@ export function drawStylePreview(app: App, canvas: HTMLCanvasElement, s: TextSty
 const BAD = /[<>/\\":;?*|,=`]/;
 const CSS_IN = 'height:24px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit;padding:0 4px';
 
-/** 문자 스타일 대화상자 */
-export function textStyleDialog(app: App): Promise<void> {
+/**
+ * 문자 스타일 대화상자. group: 상자 안 모든 확정(적용·현재로·새로·이름 바꾸기·삭제)이 쓰는 명령 묶음 번호 — STYLE 명령 하나가 U 한 단계
+ * (708차 — 707차 치수 스타일 관리자와 같은 원칙, Autodesk 「UNDO (Command)」 「Reverses the effect of commands.」; 전에는 단추마다 따로 확정)
+ */
+export function textStyleDialog(app: App, group?: number): Promise<void> {
   const st = app.active!;
   const doc = st.doc;
   const curName = () => doc.textStyles.get(tableKey(String(doc.header.get('$TEXTSTYLE') ?? 'Standard')))?.name ?? 'Standard';
@@ -317,7 +320,7 @@ export function textStyleDialog(app: App): Promise<void> {
       if (!read()) return false;
       const key = tableKey(work.name);
       const before = doc.textStyles.get(key) ?? null;
-      if (JSON.stringify(before) !== JSON.stringify(work)) st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key, before, after: structuredClone(work) }] });
+      if (JSON.stringify(before) !== JSON.stringify(work)) st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key, before, after: structuredClone(work) }], group });
       dirty = false;
       app.cmd.print(`문자 스타일 "${ft(work.name)}"을(를) 적용했습니다.`);
       return true;
@@ -382,7 +385,7 @@ export function textStyleDialog(app: App): Promise<void> {
     };
     const setCurrent = async () => {
       if (!(await settle())) return;
-      if (tableKey(String(doc.header.get('$TEXTSTYLE') ?? '')) !== tableKey(picked)) st.session.commit({ label: 'STYLE', ops: [{ kind: 'header', name: '$TEXTSTYLE', before: doc.header.get('$TEXTSTYLE'), after: work.name }] });
+      if (tableKey(String(doc.header.get('$TEXTSTYLE') ?? '')) !== tableKey(picked)) st.session.commit({ label: 'STYLE', ops: [{ kind: 'header', name: '$TEXTSTYLE', before: doc.header.get('$TEXTSTYLE'), after: work.name }], group });
       render();
     };
     const create = async () => {
@@ -400,7 +403,7 @@ export function textStyleDialog(app: App): Promise<void> {
       const name = String(v.name).trim();
       const src = doc.textStyles.get(tableKey(picked));
       const s: TextStyle = { ...(src ? structuredClone(src) : { flags: 0, height: 0, widthFactor: 1, oblique: 0, generation: 0, lastHeight: 2.5, font: 'txt', bigFont: '' }), name, handle: st.session.newHandle() } as TextStyle;
-      st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key: tableKey(name), before: null, after: s }] });
+      st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key: tableKey(name), before: null, after: s }], group });
       picked = name;
       work = structuredClone(s);
       render();
@@ -424,7 +427,7 @@ export function textStyleDialog(app: App): Promise<void> {
       if (!v) return;
       const to = String(v.name).trim();
       if (to === s.name) return;
-      st.session.commit({ label: 'RENAME', ops: textStyleRenameOps(st, s.name, to) });
+      st.session.commit({ label: 'RENAME', ops: textStyleRenameOps(st, s.name, to), group });
       picked = to;
       work = structuredClone(doc.textStyles.get(tableKey(to))!);
       render();
@@ -442,7 +445,7 @@ export function textStyleDialog(app: App): Promise<void> {
         { label: '아니오', value: 'no' },
       ]);
       if (a !== 'yes') return;
-      st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key, before: s, after: null }] });
+      st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key, before: s, after: null }], group });
       dirty = false;
       picked = curName();
       work = structuredClone(doc.textStyles.get(tableKey(picked))!);

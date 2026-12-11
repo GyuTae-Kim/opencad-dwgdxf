@@ -593,6 +593,9 @@ export function registerMLineCommands(app: App): void {
       await new Promise<void>((resolve) => {
         const st = app.active!;
         const doc = st.doc;
+        // 상자 한 번(MLSTYLE 명령 하나) 안의 모든 확정은 이 묶음 하나 — U 한 번에 함께 돌아간다(708차 — 707차 치수 스타일 관리자와 같은 원칙,
+        // Autodesk 「UNDO (Command)」 「Reverses the effect of commands.」; 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다)
+        const group = ctx.group;
         const list = h('select', { size: 9, 'aria-label': '스타일', style: 'width:100%;min-width:180px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px' });
         const info = h('pre', { style: 'margin:0;white-space:pre-wrap;font:12px var(--font);color:var(--text-dim)' });
         const preview = h('div', { style: 'margin-top:8px' });
@@ -646,7 +649,7 @@ export function registerMLineCommands(app: App): void {
             const edited = await mlineStyleEditor(doc, `새 여러 줄 스타일: ${start.name.toUpperCase()}`, start, false);
             if (!edited) return;
             const r = addMLineStyleOps(doc, nh, edited);
-            st.session.commit({ label: 'MLSTYLE', ops: r.ops });
+            st.session.commit({ label: 'MLSTYLE', ops: r.ops, group });
             refresh(r.style.handle);
             return;
           }
@@ -655,14 +658,14 @@ export function registerMLineCommands(app: App): void {
           const isStd = tableKey(s.name) === 'STANDARD';
           if (what === 'current') {
             const ops = headerOp(doc, '$CMLSTYLE', s.name);
-            if (ops.length) st.session.commit({ label: 'MLSTYLE', ops });
+            if (ops.length) st.session.commit({ label: 'MLSTYLE', ops, group });
             refresh(s.style.handle);
             return;
           }
           if (what === 'modify') {
             const edited = await mlineStyleEditor(doc, `여러 줄 스타일 수정: ${s.name.toUpperCase()}`, s.style, used || isStd);
             if (!edited) return;
-            st.session.commit({ label: 'MLSTYLE', ops: updateMLineStyleOps(doc, s.style, edited, s.name) });
+            st.session.commit({ label: 'MLSTYLE', ops: updateMLineStyleOps(doc, s.style, edited, s.name), group });
             refresh(s.style.handle);
             return;
           }
@@ -681,7 +684,7 @@ export function registerMLineCommands(app: App): void {
             const name = String(v.name).trim();
             const ops = updateMLineStyleOps(doc, s.style, { ...s.style, name }, s.name);
             if (currentMLineStyle(doc)?.style.handle === s.style.handle) ops.push(...headerOp(doc, '$CMLSTYLE', name));
-            st.session.commit({ label: 'MLSTYLE', ops });
+            st.session.commit({ label: 'MLSTYLE', ops, group });
             refresh(s.style.handle);
             return;
           }
@@ -689,7 +692,7 @@ export function registerMLineCommands(app: App): void {
             if (isStd) return void ctx.print('STANDARD 스타일은 삭제할 수 없습니다.', 'err');
             if (currentMLineStyle(doc)?.style.handle === s.style.handle) return void ctx.print('현재 스타일은 삭제할 수 없습니다.', 'err');
             if (used) return void ctx.print('사용 중인 스타일은 삭제할 수 없습니다.', 'err');
-            st.session.commit({ label: 'MLSTYLE', ops: deleteMLineStyleOps(doc, s.style) });
+            st.session.commit({ label: 'MLSTYLE', ops: deleteMLineStyleOps(doc, s.style), group });
             refresh();
           }
         };

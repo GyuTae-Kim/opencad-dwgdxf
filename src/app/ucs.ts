@@ -287,7 +287,9 @@ export function registerUcsCommands(app: App): void {
     name: 'UCSMAN',
     aliases: ['UC'],
     title: 'UCS 관리자',
-    run() {
+    // 상자 한 번(UCSMAN 명령 하나) 안의 확정(현재로 설정·삭제)은 명령 묶음 하나 — U 한 단계(708차 — 707차 치수 스타일 관리자와 같은 원칙,
+    // Autodesk 「UNDO (Command)」 「Reverses the effect of commands.」; 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다)
+    run(ctx) {
       const st = app.active!;
       let picked: string | null = null;
       const body = h('div', {});
@@ -309,7 +311,7 @@ export function registerUcsCommands(app: App): void {
           label: '삭제',
           run: () => {
             const rec = picked && picked !== '표준' ? st.doc.ucs.get(tableKey(picked)) : undefined;
-            if (rec) st.session.commit({ label: 'UCS', ops: [{ kind: 'ucs', key: tableKey(rec.name), before: rec, after: null }] });
+            if (rec) st.session.commit({ label: 'UCS', ops: [{ kind: 'ucs', key: tableKey(rec.name), before: rec, after: null }], group: ctx.group });
             picked = null;
             render();
             return false;
@@ -320,10 +322,10 @@ export function registerUcsCommands(app: App): void {
           primary: true,
           run: () => {
             if (!picked) return false;
-            if (picked === '표준') applyUcs(app, st, WORLD, null);
+            if (picked === '표준') applyUcs(app, st, WORLD, ctx);
             else {
               const rec = st.doc.ucs.get(tableKey(picked));
-              if (rec) applyUcs(app, st, recUcs(rec), null, rec.name);
+              if (rec) applyUcs(app, st, recUcs(rec), ctx, rec.name);
             }
             return true;
           },

@@ -1157,6 +1157,9 @@ export function registerTableEditCommands(app: App): void {
     async run(ctx) {
       await new Promise<void>((resolve) => {
         const st = app.active!;
+        // 관리자 한 번(TABLESTYLE 명령 하나) 안의 모든 확정은 이 묶음 하나 — U 한 번에 함께 돌아간다(708차 — 707차 치수 스타일 관리자와 같은 원칙,
+        // Autodesk 「UNDO (Command)」 「Reverses the effect of commands.」; 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다)
+        const group = ctx.group;
         const list = h('select', { size: 9, 'aria-label': '스타일', style: 'width:100%;min-width:180px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px' });
         const info = h('pre', { style: 'margin:0;white-space:pre-wrap;font:12px var(--font);color:var(--text-dim)' });
         const preview = h('div', { style: 'margin-top:8px' });
@@ -1188,7 +1191,7 @@ export function registerTableEditCommands(app: App): void {
           if (what === 'current') {
             if (!s) return;
             const before = st.doc.header.get('$CTABLESTYLE');
-            st.session.commit({ label: 'TABLESTYLE', ops: [{ kind: 'header', name: '$CTABLESTYLE', before, after: s.name }] });
+            st.session.commit({ label: 'TABLESTYLE', ops: [{ kind: 'header', name: '$CTABLESTYLE', before, after: s.name }], group });
             refresh(s.handle);
             return;
           }
@@ -1215,7 +1218,7 @@ export function registerTableEditCommands(app: App): void {
             const edited = await tableStyleEditor(st.doc, `새 테이블 스타일: ${start.name}`, start);
             if (!edited) return;
             const r = saveTableStyleOps(st.doc, nh, edited);
-            st.session.commit({ label: 'TABLESTYLE', ops: r.ops });
+            st.session.commit({ label: 'TABLESTYLE', ops: r.ops, group });
             refresh(r.handle);
             return;
           }
@@ -1227,7 +1230,7 @@ export function registerTableEditCommands(app: App): void {
             // 스타일을 쓰는 표를 새 값으로 다시 그린다(같은 명령 취소 한 단계). 새로 만든 Standard는 스타일 없는 표가 쓴다
             const re = restyleTablesOps(st.doc, nh, r.handle, edited, !s.handle);
             const ops: EditOp[] = [...r.ops, ...re];
-            st.session.commit({ label: 'TABLESTYLE', ops });
+            st.session.commit({ label: 'TABLESTYLE', ops, group });
             const n = re.filter((o) => o.kind === 'modify').length;
             if (n) ctx.print(`스타일을 쓰는 표 ${n}개를 다시 그렸습니다.`);
             refresh(r.handle);
@@ -1238,7 +1241,7 @@ export function registerTableEditCommands(app: App): void {
             if (tableKey(s.name) === 'STANDARD') return void ctx.print('Standard 스타일은 삭제할 수 없습니다.', 'err');
             if (cur?.handle === s.handle) return void ctx.print('현재 스타일은 삭제할 수 없습니다.', 'err');
             if (tablesUsingStyle(st.doc, s.handle).length) return void ctx.print('사용 중인 스타일은 삭제할 수 없습니다.', 'err');
-            st.session.commit({ label: 'TABLESTYLE', ops: deleteTableStyleOps(st.doc, s.handle) });
+            st.session.commit({ label: 'TABLESTYLE', ops: deleteTableStyleOps(st.doc, s.handle), group });
             refresh();
           }
         };
