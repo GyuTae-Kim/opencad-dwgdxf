@@ -446,11 +446,14 @@ export class CadView {
     return c;
   }
 
-  /** MSPACE의 활성 뷰포트와 그 변환, 종이 카메라 */
+  /**
+   * MSPACE의 활성 뷰포트와 그 변환, 종이 카메라. 뷰포트 찾기는 `DocState.msViewportEntity` 한 곳(695차 — 전에는 객체 색인으로 따로 찾아,
+   * 한 핸들을 두 객체가 나눈 깨진 파일에서 카메라는 색인이 쥔 다른 뷰포트로, VP 동결은 그 배치의 뷰포트로 셌다)
+   */
   msInfo(s: DocState): { vp: ViewportEntity; vx: ViewportXf; paper: Camera } | null {
-    const e = s.msVp ? s.doc.entityIndex.get(s.msVp.handle) : undefined;
-    if (!e || e.type !== 'VIEWPORT') return null;
-    const paper = s.cameras.get(s.msVp!.layout);
+    const e = s.msViewportEntity;
+    if (!e || !s.msVp) return null;
+    const paper = s.cameras.get(s.msVp.layout);
     if (!paper) return null;
     return { vp: e, vx: viewportXf(s.doc, e), paper };
   }
