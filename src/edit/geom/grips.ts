@@ -40,7 +40,7 @@ import { hatchEdgePiece } from './bpoly';
 import { cloneEntity, entityPath, freshEntity, makeArc } from './path';
 import { isNaturalExt, planProj } from './ocs';
 import { insertionPoint } from './query';
-import { dimPoints, moveDimPoint, recomputeMLine, stretchArcEdge } from './stretch';
+import { dimPoints, moveDimPoint, recomputeMLine, stretchArcEdge, stretchSplineEdge } from './stretch';
 import { transformEntity } from './transform';
 import { keepIdentity } from './trim';
 import { type EditResult, type GripPoint, MSG, allocBlockName } from './types';
@@ -257,10 +257,13 @@ function hatchGrips(e: HatchEntity, doc: CadDocument): GripPoint[] {
   let maxY = -Infinity;
   e.paths.forEach((p, k) => {
     // 변 가운데 그립 m{k}.{i}(698차 — 꼭짓점 i와 다음 꼭짓점 사이, 폴리선 m{i}처럼 꼭짓점 그립 뒤에 끼움): 고리 꼭짓점을 쓰는 경로만(hatchLoopVerts).
-    // 꼭짓점 그립도 그 고리 꼭짓점(699차 — 원호가 섞인 모서리 경로는 원호 시작점 포함), 고리 꼭짓점이 없으면 폴리선 꼭짓점·선 모서리 시작점(전과 같음)
+    // 꼭짓점 그립도 그 고리 꼭짓점(699차 — 원호가 섞인 모서리 경로는 원호 시작점 포함), 고리 꼭짓점이 없으면 폴리선 꼭짓점·선 모서리 시작점(전과 같음).
+    // 700차: 타원·스플라인 모서리가 섞인 이어진 경로는 모서리마다 시작점(hatchCurveJoints — 변 가운데 그립 없음)
     const lv = e.associative ? null : hatchLoopVerts(p);
+    const cj = lv || e.associative ? null : hatchCurveJoints(p);
     const pts: Vec2[] = [];
     if (lv) for (const v of lv) pts.push({ x: v.x, y: v.y });
+    else if (cj) pts.push(...cj);
     else if (p.polyline) for (const v of bulgeVertices(p.polyline.verts)) pts.push(v);
     else for (const ed of hatchEdges(p)) if (ed.type === 'line') pts.push(ed.start);
     pts.forEach((q, i) => {
@@ -700,8 +703,79 @@ export function hatchLoopVerts(p: HatchEntity['paths'][number]): BulgeVertex[] |
   return out;
 }
 
+type HatchEdgeOf = ReturnType<typeof hatchEdges>[number];
+
 /**
- * 고리 꼭짓점을 경로에 쓴다(698차): 폴리선 경로이거나 볼록도가 있으면 같은 꼭짓점의 폴리선 경로(선 모서리 경로가 호를 얻으면 flags 2 —
+ * 700차: 타원·스플라인 모서리가 섞인 비연관 해치 모서리 경로의 이음점 — 모서리마다 나아가는 시작점(꼭짓점 그립 p{k}.{i}의 차례 = 모서리 차례,
+ * 699차 원호 경로와 같은 차례). 결정(12-11 — 원칙: 그 모서리는 끝점 꼭짓점 그립만 — 모양을 바꾸는 변 그립 0): 고리 꼭짓점(hatchLoopVerts)은
+ * null 그대로라 변 가운데 그립·그립 메뉴가 없다. 이어진(모서리 끝 = 다음 시작) 경로만, 스플라인 모서리는 두 끝이 조정점(또는 맞춤점)의 처음·끝일
+ * 때만(그 끝점만 옮길 수 있음). 한 바퀴 모서리·끊긴 경로·조각이 없는 모서리는 null(전처럼 선 시작점 끌기만 — 699차 남은 것 ⓑ)
+ */
+function hatchCurveJoints(p: HatchEntity['paths'][number]): Vec2[] | null {
+  if (p.polyline) return null;
+  const edges = hatchEdges(p);
+  if (!edges.some((ed) => ed.type === 'ellipse' || ed.type === 'spline')) return null;
+  const starts: Vec2[] = [];
+  const ends: Vec2[] = [];
+  for (const ed of edges) {
+    const pc = hatchEdgePiece(ed);
+    if (!pc) return null;
+    starts.push(pieceAt(pc, 0));
+    ends.push(pieceAt(pc, 1));
+  }
+  const tol = jointTol(starts);
+  const ok = edges.every((ed, i) => {
+    const a = starts[i]!;
+    const b = ends[i]!;
+    if (dist(a, b) <= tol || dist(b, starts[(i + 1) % edges.length]!) > tol) return false;
+    if (ed.type !== 'spline') return true;
+    const tip = (qs: readonly Vec2[] | undefined) => !!qs && qs.length >= 2 && dist(qs[0]!, a) <= tol && dist(qs[qs.length - 1]!, b) <= tol;
+    return tip(ed.controlPoints) || tip(ed.fitPoints);
+  });
+  return ok ? starts : null;
+}
+
+/** 이음점 허용치(700차 — hatchLoopVerts와 같은 1e-6 × 좌표 크기) */
+function jointTol(qs: readonly Vec2[]): number {
+  let size = 1;
+  for (const q of qs) size = Math.max(size, Math.abs(q.x), Math.abs(q.y));
+  return 1e-6 * size;
+}
+
+/**
+ * 이음점을 옮길 때 모서리의 그 끝만 따라가게(700차 — mvp가 이음점만 옮김): 선 = 끝점, 원호 = 볼록도 그대로(603차 stretchArcEdge keepBulge),
+ * 스플라인 = 끝 조정점·맞춤점만(stretchSplineEdge — 스플라인 객체·STRETCH와 같은 셈), 타원 = 현 두 끝에 맞춘 닮음(축비·각·방향 그대로 — 원호
+ * 볼록도 그대로와 같은 꼴; 타원 객체에는 끝점 그립이 없어 원칙). 현이 0이 되면 그대로(원호와 같음)
+ */
+function moveEdgeEnd(ed: HatchEdgeOf, mvp: (q: Vec2) => Vec2): HatchEdgeOf {
+  switch (ed.type) {
+    case 'line':
+      return { ...ed, start: mvp(ed.start), end: mvp(ed.end) };
+    case 'arc':
+      return stretchArcEdge(ed, mvp, true);
+    case 'spline':
+      return stretchSplineEdge(ed, mvp);
+    case 'ellipse': {
+      const pc = hatchEdgePiece(ed);
+      if (!pc) return ed;
+      const s0 = pieceAt(pc, 0);
+      const s1 = pieceAt(pc, 1);
+      const n0 = mvp(s0);
+      const n1 = mvp(s1);
+      const d0 = sub(s1, s0);
+      const d1 = sub(n1, n0);
+      const q = dot(d0, d0);
+      if (!(q > 0) || !(dot(d1, d1) > 0) || (n0.x === s0.x && n0.y === s0.y && n1.x === s1.x && n1.y === s1.y)) return ed;
+      // 닮음 z → n0 + a·(z − s0), a = d1 / d0(복소수 나눗셈 — 돌림과 배율)
+      const a = { x: (d1.x * d0.x + d1.y * d0.y) / q, y: (d1.y * d0.x - d1.x * d0.y) / q };
+      const by = (z: Vec2): Vec2 => ({ x: a.x * z.x - a.y * z.y, y: a.x * z.y + a.y * z.x });
+      return { ...ed, center: add(n0, by(sub(ed.center, s0))), majorAxis: by(ed.majorAxis) };
+    }
+  }
+}
+
+/**
+ * 고리 꼭짓점을 경로에 쓴다(698차):폴리선 경로이거나 볼록도가 있으면 같은 꼭짓점의 폴리선 경로(선 모서리 경로가 호를 얻으면 flags 2 —
  * DXF·DWG 쓰기는 polyline 있음으로 가르고 꼭짓점 그립 차례는 그대로), 아니면 꼭짓점을 차례로 잇는 선 모서리.
  * 699차: 원호 모서리가 있던 모서리 경로는 모서리 경로 그대로 — 볼록도 있는 변은 원호 모서리(각은 반시계 순서, 볼록도가 음이면 ccw 아님 — 끝각에서
  * 시작각으로, `hatchEdgePiece`의 거꾸로), 없는 변은 선 모서리(603차 꼭짓점 끌기가 모서리 종류·나아가는 방향을 지키던 것과 같은 꼴)
@@ -738,11 +812,25 @@ function hatchGrip(e: HatchEntity, id: string, d: Vec2): HatchEntity {
   // 699차: 원호가 섞인 모서리 경로의 꼭짓점 그립 p{k}.{i}는 고리 꼭짓점 i(hatchLoopVerts — 원호 시작점 포함)를 옮기고 볼록도는 그대로(폴리선 경로
   // 갈래·LWPOLYLINE 꼭짓점 그립·603차 앞 원호 끝 규칙과 같은 모양). 선만 경로·고리 꼭짓점이 없는 경로(타원·스플라인·끊김)는 아래 옛 갈래
   const arcLoop = id[0] === 'p' && !p.polyline && hatchEdges(p).some((ed) => ed.type === 'arc') ? hatchLoopVerts(p) : null;
+  // 700차: 타원·스플라인이 섞인 이어진 경로의 꼭짓점 그립 p{k}.{i} = 모서리 i의 시작 = 모서리 i−1의 끝 — 두 모서리의 그 끝만 옮긴다(moveEdgeEnd)
+  const joints = !arcLoop && id[0] === 'p' ? hatchCurveJoints(p) : null;
   if (arcLoop) {
     const v = arcLoop[i];
     if (v) {
       arcLoop[i] = { ...v, x: v.x + dl.x, y: v.y + dl.y };
       setHatchLoopVerts(p, arcLoop);
+    }
+  } else if (joints) {
+    const J = Number.isInteger(i) ? joints[i] : undefined;
+    if (J) {
+      const to = add(J, dl);
+      const tol = jointTol(joints);
+      const mvp = (q: Vec2): Vec2 => (dist(q, J) <= tol ? to : q);
+      const edges = hatchEdges(p);
+      const j = (i - 1 + edges.length) % edges.length;
+      edges[i] = moveEdgeEnd(edges[i]!, mvp);
+      edges[j] = moveEdgeEnd(edges[j]!, mvp);
+      p.edgeData = packEdges(edges);
     }
   } else if (id[0] === 'm') {
     // 변 가운데 그립 m{k}.{i}(698차): 폴리선 세그먼트 그립과 같은 segmentGrip — 직선 변은 평행 이동, 호 변은 두 끝을 지킨 채 그 점을 지나는 호
