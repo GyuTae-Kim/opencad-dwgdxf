@@ -14,7 +14,7 @@ import type { EditOp, Transaction } from '../edit/session';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { currentViewport } from './layerstate-core';
-import { currentLayer, patchLayers } from './layers';
+import { currentLayer, patchLayers, unlockedOnly } from './layers';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 
@@ -287,6 +287,9 @@ export function applyFilterAction(app: App, ref: string, action: FilterAction, p
         print('뷰포트 동결은 배치 탭에서만 쓸 수 있습니다.', 'err');
         return 0;
       }
+      // 지금 뷰포트 객체(동결 목록)를 바꾸는 길 — 잠긴 도면층 뷰포트면 바꾸지 않고 알린다(690차: VPLAYER·LAYVPI와 같은 `unlockedOnly`;
+      // 잠금은 뷰포트 자신의 도면층으로 보고 동결할 도면층의 잠금은 보지 않음; 전에는 바꿨다)
+      if (!unlockedOnly(app, [cv.vp.handle]).length) return 0;
       const cur = new Map(cv.vp.frozenLayers.map((n) => [tableKey(n), n]));
       let n = 0;
       for (const l of layers) {
