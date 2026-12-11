@@ -1464,6 +1464,11 @@ export interface CadDocument {
   rawSections?: RawSection[];
   /** DWG R2013+ 자료 저장소(AcDb:AcDsPrototype_1b — ACIS 형상 등) 원본. 같은 버전으로 저장할 때 그대로 쓴다 */
   dwgDataStore?: { version: string; data: Uint8Array; compressed: boolean; pageSize: number };
+  /**
+   * 파일에 자리가 없는 도면 변수(이름 있는 객체 사전이 없는 도면 — R12 DXF 등의 FIELDEVAL·DIMLAYER·도면 비교 변수, `app/docvars.ts`):
+   * 이 문서에만 두고 저장하지 않는다. 편집 작업 `docVar`로 바꿔 명령 취소 한 단계(701차 — 전에는 앱 모듈 표라 U가 앞 명령을 되돌렸다)
+   */
+  memoVars?: Map<string, string>;
 }
 
 export function createDocument(format: SourceFormat = 'new'): CadDocument {
