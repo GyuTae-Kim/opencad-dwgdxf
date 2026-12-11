@@ -92,6 +92,7 @@ import { decodeTableStyleBody } from './objects/tableraw';
 import { parseDimOverrides } from './xdata';
 import { adoptSummaryInfo, parseSummaryInfo } from '../dwgprops';
 import { leaderCount, leaderVertices, pack3 } from '../../core/flat3';
+import { rawDimVars } from '../../edit/dim/vars';
 
 /** 원본 본문을 남기는 도형 */
 const RAW_TYPES = new Set(['UNKNOWN', 'REGION', '3DSOLID', 'BODY', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE', 'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'NURBSURFACE', 'OLE2FRAME', 'OLEFRAME', 'ACAD_TABLE', 'MULTILEADER', 'MESH']);
@@ -661,10 +662,12 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
     if (len < 1e-12 || xl < 1e-12) continue;
     const cos = Math.abs((dx * xd.x + dy * xd.y + dz * xd.z) / (len * xl));
     if (cos >= Math.cos((15 * Math.PI) / 180)) continue;
-    const ds = doc.dimStyles.get(tableKey(e.dimStyle));
-    const ov = e.overrides ?? {};
-    const asz = Number(ov[41] ?? ds?.vars.DIMASZ ?? 0.18);
-    let sc = Number(ov[40] ?? ds?.vars.DIMSCALE ?? 1);
+    // 693차 ⑨: 걸이선 길이(화살촉 크기)는 그림(render/build.ts 지시선 화살촉)과 같은 한 곳으로 — 스타일 고르기 `dimStyleOf`(빈 이름·풀리지
+    // 않는 스타일 핸들 → Standard → STANDARD)·채우기 `filledDimVars`(스타일이 없으면 머리말 $DIM… → 처음 값)·재지정(41·40). 전에는 이름만
+    // 보아 다른 프로그램 DWG의 풀리지 않는 핸들(다시 읽은 이름이 빈 글)이면 0.18·1이었다(그림은 STANDARD 화살 — 근거 원칙: 같은 셈 한 곳)
+    const v = rawDimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, xdata: e.xdata });
+    const asz = Number(v.DIMASZ ?? 0.18);
+    let sc = Number(v.DIMSCALE ?? 1);
     if (!sc) sc = 1;
     const L = asz * sc;
     if (!(L > 0)) continue;
