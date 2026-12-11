@@ -102,7 +102,7 @@ describe('-LAYER 값', () => {
 describe('-LAYER 명령(스크립트 흐름)', () => {
   const layer = (h: ReturnType<typeof makeHarness>, n: string) => h.doc.layers.get(tableKey(n));
 
-  it('새로 만들기·만들기·색상·선가중치·동결·잠금·켜기·끄기 — 옵션마다 명령 취소 한 단계', async () => {
+  it('새로 만들기·만들기·색상·선가중치·동결·잠금·켜기·끄기 — -LAYER 한 번은 명령 취소 한 단계(709차 — 전에는 옵션마다)', async () => {
     const h = makeHarness();
     registerDashLayerCommand(h.app);
     const undo0 = (h.st.session as unknown as { undoStack: unknown[] }).undoStack.length;
@@ -146,12 +146,12 @@ describe('-LAYER 명령(스크립트 흐름)', () => {
     expect(layer(h, 'A2')?.transparency).toBe(128);
     expect(layer(h, 'B1')?.plot).toBe(false);
     const undo1 = (h.st.session as unknown as { undoStack: unknown[] }).undoStack.length;
-    // 옵션 9개(N, M, C, LW, F, LO, OFF, TR, P) = 9단계
-    expect(undo1 - undo0).toBe(9);
-    // 명령 취소 한 번이면 마지막 옵션(플롯)만 되돌린다
+    // 옵션 9개(N, M, C, LW, F, LO, OFF, TR, P)라도 명령 하나 = 한 단계(709차 — 명령의 묶음 번호; 전에는 9단계)
+    expect(undo1 - undo0).toBe(1);
+    // 명령 취소 한 번이면 명령 전체를 되돌린다(만든 도면층 넷이 없고 현재 도면층은 0)
     h.st.session.undo();
-    expect(layer(h, 'B1')?.plot).toBe(true);
-    expect(layer(h, 'A2')?.transparency).toBe(128);
+    expect(['A1', 'A2', 'B1', 'WALL'].map((n) => layer(h, n))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(h.doc.header.get('$CLAYER')).toBe('0');
   });
 
   it('현재 도면층 끄기는 확인하고, 설정(S)·이름 바꾸기(R)·동결 해제·잠금 해제·켜기·목록', async () => {

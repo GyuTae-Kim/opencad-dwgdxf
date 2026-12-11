@@ -30,6 +30,14 @@ function stateOf(s: EditSession): UndoState {
   return x;
 }
 
+/**
+ * UNDO 조정 도면층(L)이 켜졌는지(709차 — 도면층 팔레트가 잇따른 작업을 한 단계로 합칠지 본다, layers.ts layerDialogStep).
+ * 처음 「예」 = Autodesk UNDOCTL 처음 값 53에 든 32 「Layer property operations are grouped as a single action」
+ */
+export function combineLayerOps(s: EditSession): boolean {
+  return stateOf(s).combineLayer;
+}
+
 /** 기억한 자리(그 항목 바로 위)의 깊이. 항목이 사라졌으면 fallback 이하로 */
 function depthAfter(s: EditSession, top: Transaction | null, fallback: number): number {
   if (!top) return 0;

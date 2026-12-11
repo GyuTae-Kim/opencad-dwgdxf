@@ -66,7 +66,10 @@ export function registerDashLayerCommand(app: App): void {
       const doc = st.doc;
       const layerNames = () => [...doc.layers.values()].map((l) => l.name);
       const cur = () => currentLayer(app);
-      /** 도면층 표 고치기(한 옵션 = 명령 취소 한 단계) */
+      /**
+       * 도면층 표 고치기. -LAYER 한 번(옵션 여럿)은 명령 취소 한 단계(709차 — 명령의 묶음 번호 ctx.group을 이 명령 안 모든 확정에;
+       * Autodesk 「U (Command)」: 명령 안에서 한 일은 그 명령과 함께 되돌린다·707차 원칙 「명령 하나 = U 한 단계」). 전에는 옵션마다 한 단계(634차 결정 거리)
+       */
       const commitLayers = (label: string, changes: [Layer, Partial<Layer>][]): number => {
         const ops: EditOp[] = [];
         for (const [before, patch] of changes) {
@@ -74,7 +77,7 @@ export function registerDashLayerCommand(app: App): void {
           if (JSON.stringify(after) === JSON.stringify(before)) continue;
           ops.push({ kind: 'layer', key: tableKey(before.name), before, after });
         }
-        if (ops.length) st.session.commit({ label, ops });
+        if (ops.length) st.session.commit({ label, ops, group: ctx.group });
         return ops.length;
       };
       /**
@@ -85,7 +88,7 @@ export function registerDashLayerCommand(app: App): void {
         const before = doc.header.get('$CLAYER');
         const ops: EditOp[] = [{ kind: 'layer', key: tableKey(l.name), before: l, after: { ...structuredClone(l), off: false } }];
         if (!(typeof before === 'string' && tableKey(before) === tableKey(l.name))) ops.push({ kind: 'header', name: '$CLAYER', before, after: l.name });
-        st.session.commit({ label: '-LAYER', ops });
+        st.session.commit({ label: '-LAYER', ops, group: ctx.group });
       };
       /** 이름 리스트 → 도면층(맞지 않는 패턴은 알린다) */
       const layersOf = (list: string): Layer[] => {
@@ -173,10 +176,11 @@ export function registerDashLayerCommand(app: App): void {
                   { kind: 'layer', key: key0, before: null, after: layer },
                   { kind: 'header', name: '$CLAYER', before, after: layer.name },
                 ],
+                group: ctx.group,
               });
             } else if (existing.frozen) ctx.print(`동결된 도면층 "${ft(existing.name)}"은(는) 현재 도면층으로 만들 수 없습니다.`, 'err');
             else if (existing.off) turnOnCurrent(existing);
-            else setCurrentLayer(app, existing.name);
+            else setCurrentLayer(app, existing.name, ctx.group);
             break;
           }
           case 'S': {
@@ -192,7 +196,7 @@ export function registerDashLayerCommand(app: App): void {
             if (!l) ctx.print(`도면층 "${ft(name)}"을(를) 찾을 수 없습니다.`, 'err');
             // 동결 도면층은 전과 같이 setCurrentLayer가 알리고 켜지 않는다(도움말: 동결 도면층은 현재로 만들 수 없다)
             else if (l.off && !l.frozen) turnOnCurrent(l);
-            else setCurrentLayer(app, l.name);
+            else setCurrentLayer(app, l.name, ctx.group);
             break;
           }
           case 'N': {
@@ -210,7 +214,7 @@ export function registerDashLayerCommand(app: App): void {
               made.add(k);
               ops.push({ kind: 'layer', key: k, before: null, after: newLayer(st.session.newHandle(), n) });
             }
-            if (ops.length) st.session.commit({ label: '-LAYER', ops });
+            if (ops.length) st.session.commit({ label: '-LAYER', ops, group: ctx.group });
             break;
           }
           case 'R': {
@@ -223,7 +227,7 @@ export function registerDashLayerCommand(app: App): void {
             }
             const b = await askWord(ctx, '새 도면층 이름 입력:');
             if (!b) break;
-            renameLayer(app, tableKey(l.name), unquote(b));
+            renameLayer(app, tableKey(l.name), unquote(b), ctx.group);
             break;
           }
           case 'ON': {

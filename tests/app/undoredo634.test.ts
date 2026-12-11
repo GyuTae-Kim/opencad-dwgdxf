@@ -4,7 +4,7 @@
  * 견주는 칸: 표 여덟(도면층·선 종류·문자·치수 스타일·뷰·UCS·appId·블록 기록)·뷰포트·블록 정의(객체 핸들 차례 — 공간 블록의 객체 차례)·
  * 사전·객체·머리말($HANDSEED 뺌 — 핸들 쓰임은 늘어도 됨)·배치·표 머리·객체 색인(`entityIndex` 핸들 집합과 객체마다).
  * - 틀림(고침): -VIEW 삭제(D)에 이름 둘(「V1,V2」)을 치면 이름마다 따로 확정돼 U가 V2만 되돌리고 V1은 지운 채였다(viewcmds.ts `remove` — 이제 명령 묶음 번호).
- * - 결정 거리(셈만): -LAYER 한 명령 안 옵션 둘 — U가 뒤 옵션만 되돌린다(`undoLeft`).
+ * - 결정 거리(셈만)였던 것: -LAYER 한 명령 안 옵션 둘 — 634차에는 U가 뒤 옵션만 되돌렸다(`undoLeft`). 709차가 명령 묶음 번호로 고쳐 이제 가드(U 뒤 0칸).
  * - 같음(가드): 나머지 꼴 모두 U 뒤 명령 전과, REDO 뒤 명령 뒤와 같다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -192,11 +192,11 @@ function dotStyle(h: RealApp, annotative: boolean): void {
 }
 
 const CASES2: Case[] = [
-  // 결정 거리(634차 셈): -LAYER는 「한 옵션 = 명령 취소 한 단계」(layercmd.ts 주석)라 U가 뒤 옵션만 되돌리고 새로(N)로 만든 도면층이 남는다.
-  // AutoCAD 도움말이 명령 안 옵션의 명령 취소 단위를 따로 적지 않아 고치지 않고 지금 꼴을 센다(바꾸면 이 기대도 함께)
-  { name: '-LAYER 새로(N) 뒤 색(C) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'A634', 'C', '1', 'A634', ''], undoLeft: ['layer:A634'] },
-  { name: '-LAYER 새로(N) 뒤 현재(S) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'B634', 'S', 'B634', ''], undoLeft: ['layer:B634'] },
-  { name: '-LAYER 새로(N) 뒤 이름바꾸기(R) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'C634', 'R', 'C634', 'D634', ''], undoLeft: ['layer:C634'] },
+  // 634차 결정 거리였던 꼴: 그때 -LAYER는 「한 옵션 = 명령 취소 한 단계」라 U가 뒤 옵션만 되돌리고 새로(N)로 만든 도면층이 남았다(`undoLeft`).
+  // 709차가 명령 묶음 번호(ctx.group)로 고쳐(707차 원칙 — 명령 하나 = U 한 단계) 이제 U 한 번이 명령 전과 같다(가드)
+  { name: '-LAYER 새로(N) 뒤 색(C) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'A634', 'C', '1', 'A634', ''] },
+  { name: '-LAYER 새로(N) 뒤 현재(S) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'B634', 'S', 'B634', ''] },
+  { name: '-LAYER 새로(N) 뒤 이름바꾸기(R) — 한 명령 두 옵션', cmd: '-LAYER', inputs: ['N', 'C634', 'R', 'C634', 'D634', ''] },
   {
     name: '-VIEW 삭제(D) 이름 둘 — 한 옵션',
     cmd: '-VIEW',
