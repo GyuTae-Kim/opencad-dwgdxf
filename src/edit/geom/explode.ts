@@ -42,7 +42,7 @@ import { arcFrom, cloneEntity, freshEntity, inherit, lineFrom, makeEllipse, make
 import { lwCount } from '../../core/lwpoly';
 import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from './ocs';
 import { type EditResult, MSG, type TransformOptions } from './types';
-import { mapBlockContents } from './xannot';
+import { dropExplodeSources, mapBlockContents } from './xannot';
 import { metrics, mtextDir } from './xtext';
 import { mlineDrawing } from '../mline/draw';
 import { toleranceLayout } from '../annot/tolerance';
@@ -88,6 +88,8 @@ export function explodeEntity(e: Entity, doc: CadDocument, partial = false, attr
   const text = TEXT_SOURCES.has(e.type);
   const anno = (text || !!e.xdata) && annotativeSource(doc, e);
   if (text || anno) plainExplodedParts(doc, r.add, anno);
+  // 바깥이 주석 객체면 조각은 지금 표현뿐 — 안쪽 객체의 축척 표현을 들고 오지 않는다(688차, EXPLODE 도움말 「Other scale representations are removed.」)
+  if (anno) dropExplodeSources(r.add);
   return r;
 }
 

@@ -1612,6 +1612,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   the current annotation scale if they have a corresponding scale representation.」·「If they do not, … the annotation scale in which they were created.」;
   진짜 App 6 가운데 0 틀림 — 받는 도면 지금 축척 표현이 있으면 그 크기·없으면 원본 표현, 가드 `tests/app/pasteinsertsize686.test.ts`)**
   ⑤ 667차 ⓑ — 분해(EXPLODE·-INSERT `*이름`)로 나온 안쪽 주석 블록 참조는 짝이 없어 지금 축척 · 정의 안 참조의 축척 표현을 들고 올지 · EXPLODE 주석 객체 문장.
+  — **풀림(688차 — 근거: EXPLODE 도움말 「If a block contains a polyline or a nested block, exploding the block exposes the polyline or nested block
+  object」 — 안쪽 객체는 그대로 드러남; 바깥이 주석이면 「Other scale representations are removed.」; 분해 짝(`explodedFrom`) → 확정 고리가 정의 안
+  레코드를 닮음 변환으로 옮김, 안쪽 주석 문자도 함께, 진짜 App 7 가운데 4 틀림 `tests/app/explodenested688.test.ts`)**
   ⑥ 667차 ⓒ — 리스프 `entmake`로 확장 사전 없이 만든 주석 블록 참조는 새 참조(지금 축척 — 셈 전) · 그대로 둘지 · entmake 주석 객체 문장.
   ⑦ 668차 ⓐ — PASTEBLOCK(블록으로 붙여넣기)이 블록 안 주석 문자의 축척 표현을 모두 잃음(진짜 App 셈 — 표현 0) · 블록 정의 안에도 들고 갈지(BLOCK 명령
   길과 함께) · 블록 안 주석 객체 표현을 지킨다는 AutoCAD 문장. — **풀림(686차 — 근거: 「Create Annotative Blocks and Attributes」 「Nonannotative
@@ -1631,6 +1634,16 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 복사한 주석 객체의 필드 사전·분해로 드러난 안쪽 주석 객체의 축척 표현(688차 — 리드가 정함, 사용자 12-11 「근거는 찾아서 해결하고 멈추지말고
+  계속 차수 진행해」 — 687차 위험 ⓑ·685차 결정 거리 ⑤): ⓪ 필드(ACAD_FIELD) 붙은 주석 문자 붙여넣기를 진짜 App으로 셈 — 687차 뒤 사본은 관리자만·원본
+  필드 그대로(주석 아닌 문자와 같음 — 가드); 같은 셈에서 같은 도면 COPY가 필드 사전을 원본과 함께 쥐던 것을 고침(`edit/annoscale/edit.ts` `cloneChain`이
+  관리자 밖 항목을 잇지 않음 — 9 가운데 1 틀림, `tests/app/annofieldpaste688.test.ts`). ⑤ EXPLODE·-INSERT `*이름`으로 드러난 안쪽 주석 블록 참조·주석
+  문자가 블록 정의 안 그 객체의 축척 표현을 지키게 고침(`edit/geom/xannot.ts` `explodedFrom` → `app/annoscale-core.ts` `findCopySource` → 닮음 변환
+  `cloneRecordsForCopy`; 바깥이 주석이면 짝을 지움). 근거 EXPLODE 도움말 「… exploding the block exposes the polyline or nested block object」·「Other scale
+  representations are removed.」. 고치기 전 진짜 App 7 가운데 4 틀림(`tests/app/explodenested688.test.ts`). 바뀐 동작은 CHANGELOG 688차 절.
+  다음 후보(688차 셈 — 코드만): ⓐ 복사·붙여넣기 사본은 이제 주석이든 아니든 ACAD_FIELD를 버림(표시 글·앱 필드 OPENCAD_FIELD만 따라감) — AutoCAD는
+  사본에 제 필드를 줌(FIELD 사슬 복제·FIELDLIST 등록 — 큼, 읽은 도면의 필드를 앱 필드로 바꾸는 길이 없음) ⓑ 분해 짝의 닮음 변환은 바깥 참조
+  배율 x만 봄(비균등 배율 바깥 블록 — COPY 길과 같은 셈, 진짜 App 셈 전) ⓒ BURST(값 남김 분해)도 같은 `mapBlockContents`를 지나 짝이 생김(셈 전).
 - [x] 붙여넣은 주석 문자의 축척마다 자리·COPYCLIP 뒤 원본을 바꾼 꼴(687차 — 리드가 정함, 사용자 12-11 「근거는 찾아서 해결하고 멈추지말고
   계속 차수 진행해」 — 685차 결정 거리 ③·⑮): 복사할 때 문자(TEXT·MTEXT)의 축척 표현 레코드 사본을 클립보드에 담고(`edit/annoscale/edit.ts`
   `clipRecordsOf`·`app/annoscale-core.ts` `ClipScales.records`), PASTECLIP·PASTEORIG·PASTEBLOCK은 같은 도면·다른 도면·잘라 냄 모두 그 사본을 받는
@@ -1641,7 +1654,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   표현이 지금 표현 자리(치수는 다시 그림)에서 시작하고, 같은 도면이면 붙일 때의 원본 레코드(683차 `live`)라 COPYCLIP 뒤 원본 변경이 따라옴(문자와
   같은 셈 `clipRecordsOf`를 넓히는 길 — 속성은 참조마다 사슬이 따로라 함께 셈) ⓑ 같은 도면 문자 사본은 이제 새 확장 사전에 주석 관리자만 넣음 —
   전에는 `cloneRecordsForCopy`가 관리자 밖 항목(필드 사전 등)을 원본과 같은 핸들로 가리켰음(다른 도면 붙여넣기·주석 아닌 문자 복사와 같아짐 —
-  필드 붙은 주석 문자 복사를 진짜 App으로 셈 전).
+  필드 붙은 주석 문자 복사를 진짜 App으로 셈 전). — **가드(688차 — 같음·나아짐: 필드 붙은 주석 문자 붙여넣기는 같은 도면·다른 도면·잘라 냄 모두
+  사본 관리자만·원본 필드 그대로 = 주석 아닌 문자; 같은 셈에서 드러난 같은 도면 COPY의 필드 사전 공유는 `cloneChain` 고침,
+  `tests/app/annofieldpaste688.test.ts`)**
 - [x] 블록으로 붙여넣기한 블록 안 주석 객체의 축척 표현·다른 도면에 붙인 주석 블록 참조 크기(686차 — 리드가 정함, 사용자 12-11 「근거는 찾아서
   해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ⑦·④): ⑦ PASTEBLOCK·오른쪽 버튼 끌어 놓기 [블록으로 붙여넣기](`app/modify.ts`
   `pasteAsBlock`)를 `pasteWithScales`로 감싸고 확정 고리(`app/annoscale-core.ts` `annotateTransaction`)에 붙여넣는 중 새 블록 정의 갈래를 더해, 블록 안

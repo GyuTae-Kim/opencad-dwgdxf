@@ -3,6 +3,38 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(688차): 복사한 주석 객체의 필드 사전·분해로 드러난 안쪽 주석 객체의 축척 표현
+
+주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 687차 위험 ⓑ와 685차 결정 거리 ⑤).
+
+**⓪ 필드 붙은 주석 문자 붙여넣기(687차 위험).** 687차부터 같은 도면에 붙인 주석 문자는 새 확장 사전에 주석 관리자만 둔다. 필드(AutoCAD
+FIELD — 확장 사전의 ACAD_FIELD 사전) 붙은 주석 TEXT·MTEXT를 진짜 App으로 셌다(`tests/app/annofieldpaste688.test.ts`): 같은 도면·다른 도면·잘라 냄
+붙여넣기 모두 사본은 관리자만 두고 원본 필드는 그대로이며, 표시 글과 앱 필드(확장 자료 OPENCAD_FIELD) 템플릿은 사본에 따라간다 — 주석 아닌 문자
+붙여넣기·복사(새 객체의 확장 사전을 지움)와 같다. 687차 전 같은 도면 길(`cloneRecordsForCopy`)은 ACAD_FIELD를 원본과 같은 핸들로 가리켜 두 객체가 한
+필드 사전을 함께 쥐었다 — 687차가 나아지게 했고 가드로 굳혔다. 같은 셈에서 **같은 도면 COPY**(짝 원본의 레코드를 옮기는 같은 함수)가 여전히 필드
+사전을 함께 쥐는 것이 드러나(9 가운데 1 틀림), 그 함수가 관리자 밖 항목(필드 사전 등)을 잇지 않게 고쳤다(`edit/annoscale/edit.ts` `cloneChain` —
+붙여넣기·주석 아닌 복사와 같은 꼴, 같은 셈 한 곳).
+
+**⑤ 분해로 드러난 안쪽 주석 객체.** EXPLODE·-INSERT `*이름`으로 드러난 안쪽 주석 블록 참조·주석 문자는 복사본 짝이 없어 새 객체로 셈 — 지금 주석
+축척 하나만 받고 블록 정의 안 그 객체의 축척 표현(예: 1:1·1:2)을 잃었다. EXPLODE 도움말
+(https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-Core/files/GUID-E98BCEF4-DED6-48A6-87EB-10FE87188083.htm): 「If a block contains a polyline or a
+nested block, exploding the block exposes the polyline or nested block object」 — 안쪽 객체는 그 객체 그대로 드러나고, 축척 표현은 객체 정보다(687차
+ANNORESET 문장). 분해한 바깥 객체가 주석일 때만 같은 도움말 「Explodes the current scale representation into its constituent parts which are no longer
+annotative.」·「Other scale representations are removed.」. 정의 안 주석 객체의 표현 여럿은 AutoCAD 명령(BLOCK·블록 편집기·-OBJECTSCALE)이 만드는
+값이라 규격 밖이 아니다.
+
+**바뀐 동작.** 분해가 드러난 객체 → 블록 정의 안 그 객체 짝을 적고(`edit/geom/xannot.ts` `mapBlockContents`·`explodedFrom`), 주석 축척 확정 고리
+(`app/annoscale-core.ts` `findCopySource`)가 그 짝의 레코드를 복사본과 같은 닮음 변환(`cloneRecordsForCopy`)으로 옮겨 준다 — 바깥 참조의 배율·회전까지.
+바깥이 주석 객체면 `explodeEntity`가 짝을 지워 전과 같이 지금 표현만. 진짜 App으로 셌다(`tests/app/explodenested688.test.ts` — 고치기 전 7 가운데 4 틀림):
+
+| 꼴(정의 안 주석 객체 1:1+1:2, 주석 아닌 바깥 블록 OUTER) | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| EXPLODE OUTER(배율 1) — 안쪽 주석 블록 참조 | 1:1 | 1:1·1:2 |
+| EXPLODE OUTER(배율 2·회전 90°) | 1:1 | 1:1·1:2(1:2 레코드 자리·배율도 바깥 변환) |
+| -INSERT `*OUTER` | 1:1 | 1:1·1:2 |
+| EXPLODE OUTER — 안쪽 주석 문자 | 1:1 | 1:1·1:2 |
+| 대조: 바깥이 주석 블록 참조 · 안쪽 1:1 하나 · EXPLODE 뒤 U | 같음 | 같음 |
+
 ## 2026-12-11(687차): 붙여넣은 주석 문자가 복사한 때 축척 표현 자리를 지키게
 
 주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ③·⑮를 AutoCAD 근거로 정함).
