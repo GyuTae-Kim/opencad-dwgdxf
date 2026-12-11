@@ -211,6 +211,32 @@ export class DocState {
     return !!e && this.thawed(h) && !this.doc.layers.get(tableKey(e.layer))?.locked;
   }
 
+  /**
+   * 「모두」 꼴 고르기의 범위 한 곳 — 객체 선택 「ALL」·SELECTALL(Ctrl+A)·QSELECT 「전체 도면」·SELECTSIMILAR가 같이 쓴다(695차 — 전에는
+   * ALL·SELECTALL은 장면 목록을 훑고 숨긴 객체는 엔진이 장면에서 빼기를 기다렸으며, QSELECT·SELECTSIMILAR는 문서 블록을 훑고 숨긴 객체를
+   * 직접 뺐다: 그리지 않는 보이지 않는 객체(DXF 60)는 QSELECT·SELECTSIMILAR만, 숨긴 뒤 장면을 다시 짓기 전에는 ALL·SELECTALL만 골랐다).
+   * 범위 = 지금 공간의 그려진 객체(장면 + 아직 장면에 안 든 편집 겹; 장면이 아직 없으면 문서 블록), 숨긴 객체(HIDEOBJECTS)·보이지 않는
+   * 객체는 빼고 도면층 규칙은 `allPick`. 공간은 지금 공간만(SELECT 「All」 「Selects all objects in either model space or the current layout」)
+   */
+  allRange(): string[] {
+    const scene = this.scenes.get(this.space);
+    const ed = this.edits.get(this.space);
+    const base = scene?.entities ?? this.doc.blocks.get(this.space)?.entities ?? [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const take = (h: string): void => {
+      if (!h || seen.has(h)) return;
+      seen.add(h);
+      if (ed?.hidden.has(h) && !ed.live.has(h)) return;
+      const e = this.doc.entityIndex.get(h);
+      if (!e || e.invisible || this.hiddenObjects.has(h) || !this.allPick(h)) return;
+      out.push(h);
+    };
+    for (const b of base) take(b.handle);
+    if (scene?.entities) for (const b of ed?.overlay?.entities ?? []) take(b.handle);
+    return out;
+  }
+
   addScene(renderer: SceneRenderer, msg: SceneMessage, space: string): SpaceScene {
     const key = tableKey(space);
     const old = this.scenes.get(key);

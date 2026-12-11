@@ -1569,7 +1569,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   바뀐 동작은 CHANGELOG 682차 절. 다음 후보(682차 셈 — 코드만): ⓐ SELECTALL은 장면 객체를, QSELECT·SELECTSIMILAR는 문서 블록 객체를 훑고
   숨긴 객체(HIDEOBJECTS)는 QSELECT·SELECTSIMILAR가 `hiddenObjects`로 직접 빼고 SELECTALL·객체 선택 「ALL」(장면 + 편집 겹)은 장면(엔진
   `hide`)에 맡김 — 범위 셈이 셋(도면층 규칙은 한 곳) — 모을지는 셈 뒤 리드 판단 ⓑ SELECTSIMILAR 도움말은 「current drawing」(지금 공간이라 적지 않음) — 이 앱은 지금 공간만
-  (공간 규칙은 이번에 바꾸지 않음 — AutoCAD 동작 근거 먼저).
+  (공간 규칙은 이번에 바꾸지 않음 — AutoCAD 동작 근거 먼저). — **ⓐ 풀림(695차 — `DocState.allRange` 한 곳) · ⓑ 결정(12-11 — 원칙: 지금 공간 —
+  682차 그대로)**
 - [x] 같은 도면에 붙여 넣은 주석 객체가 이전 선택이 바뀌면 원본의 축척 표현을 놓치던 것(683차 — 작업자가 고름, 668차 다음 후보 ⓑ = 667차 다음 후보
   ⓐ 앞 조각): 같은 도면 붙여넣기 짝(클립보드 사본)을 확정 고리 `findCopySource`가 고르기 모음(지금 고름 + 이전 선택)에서 내용으로만 찾아,
   COPYCLIP 뒤 다른 객체를 고르면 지금 축척 하나만 받거나 내용이 같은 다른 주석 객체의 표현을 받던 것을 `pasteWithScales`가 같은 도면·원본
@@ -1605,6 +1606,8 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   660차 원칙)·포럼 「if pspace vport is on a locked layer, then you cannot display lock the vport」(잠금은 뷰포트 자신의 도면층); LAYVPI·관리자 VP 동결
   메뉴는 잠긴 도면층 뷰포트를 빼고, 치수 구속은 가드 + `lockedInStore` 한 곳으로 모음; 진짜 App 13 가운데 3 틀림 `tests/app/lockvpi690.test.ts`)**
   ② 661차 ⓑ — 도면이 하나도 없을 때 다시 부르기는 옛 동작(마지막으로 쓴 값) · 그대로 둘지 · AutoCAD 도면 없는 상태 문장.
+  — **풀림(695차 — 근거: 「About Working in a Zero Document State (VBA)」 「AutoCAD does not have a command line in a zero document state.」;
+  도면 0이면 다시 부를 명령·마지막 점 없음(`recall` = `pickMemoOf(active)` 한 곳), 진짜 App 5 가운데 3 틀림 `tests/app/nodocrecall695.test.ts`)**
   ③ 666차 ⓐ — 다른 도면 붙여넣기에서 더한 축척 표현의 자리가 지금 표현에서 시작(축척마다 옮긴 문자·치수 문자 자리를 들고 오지 않음) · 들고 올지(레코드를
   받는 도면 축척 핸들로 바꿔 옮기는 길 — 큼) · 붙여넣기가 축척마다 자리를 지킨다는 AutoCAD 문장 또는 표본. — **풀림(687차 — 근거: ANNORESET
   「The location of each scale representation of an annotative object can be adjusted using grips.」·「About Using the Clipboard」 「It retains all
@@ -1638,13 +1641,29 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `storedDimensionText`, 화살 이름은 `dimArrowNames`(DIMSAH 포함)를 부모 객체째 — 진짜 App(생성기 모의) 5 가운데 4 틀림)**
   ⑬ 679차 ⓐⓑ(= 662차 ⓑ) — `msInfo`·`DocState.msViewportEntity` 뷰포트 찾기 같은 셈 두 곳(동작 같음)·한 핸들을 두 객체가 나눈 파일 · 모을지 ·
   리드 판단·규격 밖 표본.
+  — **결정(12-11 — 원칙: 같은 셈은 한 곳) → 풀림(695차 — `msInfo`가 `msViewportEntity`를 씀; 앱 쓰기 DXF의 핸들 줄을 고친 깨진 파일 진짜 App
+  3 가운데 1 틀림 — 같은 배치의 다른 뷰포트가 핸들을 나누면 카메라만 그 뷰포트 `tests/app/msvpfind695.test.ts`)**
   ⑭ 682차 ⓐⓑ — 「모두」 꼴 범위 셈 셋(SELECTALL 장면·QSELECT·SELECTSIMILAR 문서 블록, 숨긴 객체 빼기도 둘)·SELECTSIMILAR는 지금 공간만 · 모을지·공간 규칙 ·
   리드 판단·SELECTSIMILAR 「current drawing」이 모든 공간인지 문장.
+  — **결정(12-11 — 원칙: 지금 공간 — 682차 그대로; SELECTSIMILAR 도움말 「All objects in the current drawing that have the same properties …」은
+  공간을 적지 않음) · 결정(12-11 — 원칙: 같은 셈은 한 곳) → 풀림(695차 — 범위 셋을 `DocState.allRange` 한 곳으로, 진짜 App 13칸 가운데 8 틀림
+  `tests/app/allrange695.test.ts`)**
   ⑮ 683차 ⓑ(= 위 ⓐ) — COPYCLIP 뒤 원본 축척을 바꾸면 같은 도면 붙여넣기가 붙일 때의 원본 표현을 옮김 · 담은 때 표현을 지킬지(클립보드에 레코드 사본 — 큼) ·
   클립보드가 담은 때 그대로라는 AutoCAD 문장. — **풀림(687차 — 근거: 「About Using the Clipboard」 「Cutting deletes selected objects from the
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] 도면 0의 다시 부르기 · MSPACE 뷰포트 찾기·「모두」 꼴 고르기 범위 한 곳 · 배포 액션 SHA 고정(695차 — 리드가 정함, 사용자 지시 12-11 —
+  685차 결정 거리 ②·⑬·⑭와 STEP 494차 맞춤): ② 도면을 모두 닫으면 다시 부를 명령·마지막 점 없음(근거 「AutoCAD does not have a command line in a
+  zero document state.」 — `App.recall` = `pickMemoOf(active)`) ⑬ 화면 카메라 `msInfo`가 `DocState.msViewportEntity` 한 곳(결정(12-11 — 원칙: 같은
+  셈은 한 곳)) ⑭ 객체 선택 「ALL」·SELECTALL·QSELECT 「전체 도면」·SELECTSIMILAR 범위가 `DocState.allRange` 한 곳(장면 + 편집 겹 · 장면이 없으면
+  문서 블록 · 숨긴 객체·보이지 않는 객체 뺌), SELECTSIMILAR 공간은 결정(12-11 — 원칙: 지금 공간 — 682차 그대로) ④ deploy.yml
+  `peaceiris/actions-gh-pages`를 v4.1.0 커밋 SHA로(근거 GitHub 「Secure use reference」). 고치기 전 진짜 App ② 5 가운데 3·⑬ 3 가운데 1·⑭ 13칸
+  가운데 8 틀림(`tests/app/nodocrecall695.test.ts`·`msvpfind695.test.ts`·`allrange695.test.ts`). 옛 기대 `viewerr270`은 수단만 바꿈,
+  `workflow-node24-400`은 SHA 고정 가드를 더함. 바뀐 동작은 CHANGELOG 695차 절.
+  다음 후보(695차 셈 — 코드만): ⓐ `allRange`는 장면을 따라 주석 축척 밖 객체(ANNOALLVISIBLE 0이라 그리지 않음)를 빼고, 장면이 없을 때(문서 블록)는
+  받음 — AutoCAD ALL이 보이지 않는 주석 객체를 고르는지 근거 먼저 ⓑ 장면이 없을 때 배치의 전체 용지 뷰포트(id 1)를 문서 블록 범위가 받는지
+  진짜 App 셈 전 ⓒ 최근 명령·최근 입력 목록은 도면 0이어도 앱 하나 그대로(685차 ⓑ — INPUTHISTORYMODE 「current session」).
 - [x] 공차의 지시선 하위 스타일($7)·DSTYLE 재지정, 블록 없는 치수 간단 그리기의 숫자 꼴·블록 화살(694차 — 리드가 정함, 사용자 지시 12-11 —
   693차 다음 후보 ⓐ·685차 결정 거리 ⑪·⑫): ⓪ 공차 그림·분해·대칭이 `$7` 하위 스타일(`childStyleSuffix` 한 곳 — 근거 ObjectARX 「Dimension Style
   Families」) ⑪ DXF·DWG 읽기가 공차 DSTYLE 재지정을 풀고(`ToleranceEntity.overrides`) 그림·분해·대칭이 `rawDimVars` 한 곳(근거 DXF 참조 「Dimension
@@ -1663,7 +1682,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   `leaderhook135`·`dimstylepick677`은 그대로. 바뀐 동작은 CHANGELOG 693차 절.
   다음 후보(693차 셈 — 코드만): ⓐ 같은 ObjectARX 문장이 `$7`을 공차(TOLERANCE)에도 쓴다고 함 — `childStyleSuffix`(`edit/dim/vars.ts`)는 `subtype
   'LEADER'`만 `7`이라 공차 그림·조회·편집이 `$7`을 보는지 진짜 App 셈 전 ⓑ 685차 결정 거리 ⑪~⑭ 남음(⑮는 687차에서 풀림).
-  — **ⓐ 풀림(694차 — 공차 그림·분해·대칭이 `$7`, 진짜 App 9 가운데 3 틀림) · ⓑ ⑪·⑫ 풀림(694차), ⑬·⑭ 남음**
+  — **ⓐ 풀림(694차 — 공차 그림·분해·대칭이 `$7`, 진짜 App 9 가운데 3 틀림) · ⓑ ⑪·⑫ 풀림(694차), ⑬·⑭ 풀림(695차)**
 - [x] 다른 도면을 고르면 주소 줄의 `?open=`·`?sample`을 지금 도면에 맞춤 · 그래픽 문맥을 끝내 못 되찾을 때 할 일 안내와 인쇄 줄(692차 — 리드가 정함,
   리드 결정 12-11 — 다른 앱과 판단 맞춤 둘): ① **12-10 결정 「다른 파일을 연 뒤에도 주소에 남은 `?open=` — 그대로(링크가 북마크)」를 고침(리드 결정 12-11 —
   SKP 483과 같은 꼴, 근거: MDN History `replaceState` — 주소는 지금 상태)**: `?open=A`·`?sample`로 연 뒤 B를 열거나 B 탭을 골라도 주소가 그대로라 새로 고침이

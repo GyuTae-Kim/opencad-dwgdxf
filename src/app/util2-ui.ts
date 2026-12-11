@@ -240,18 +240,12 @@ export async function askInt(ctx: CommandContext, prompt: string, def: number, m
  * 「ALL」과 같은 셈 한 곳(`DocState.allPick` — 끈 도면층 객체는 받고 동결·잠긴 도면층과 MSPACE 중 그 뷰포트 VP 동결 도면층 객체는 뺌).
  * 682차: 두 도움말(QSELECT 「Applies the filtering criteria to the entire drawing …」, SELECTSIMILAR 「All objects in the current drawing
  * that have the same properties …」)에 도면층 상태 문장이 없어 AutoCAD 원칙 — 문장 없음(같은 「모두」 꼴). 전에는 끈 도면층 객체를 빼고
- * 잠긴 도면층 객체를 받았으며 VP 동결을 보지 않았다
+ * 잠긴 도면층 객체를 받았으며 VP 동결을 보지 않았다. 695차: 범위는 객체 선택 「ALL」·SELECTALL과 같은 한 곳(`DocState.allRange` — 전에는
+ * 문서 블록을 따로 훑어 그리지 않는 보이지 않는 객체(DXF 60)도 골랐다). 공간은 지금 공간만 — 결정(12-11 — 원칙: 지금 공간 — 682차 그대로;
+ * SELECTSIMILAR 「current drawing」은 공간을 적지 않음)
  */
 export function spaceHandles(app: App): string[] {
-  const st = app.active;
-  if (!st) return [];
-  const b = st.doc.blocks.get(st.space);
-  const out: string[] = [];
-  for (const e of b?.entities ?? []) {
-    if (!e.handle || st.hiddenObjects.has(e.handle) || !st.allPick(e.handle)) continue;
-    out.push(e.handle);
-  }
-  return out;
+  return app.active?.allRange() ?? [];
 }
 
 /** 키워드를 받는 선택 프롬프트. 키워드면 { keyword } */
