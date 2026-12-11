@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <base href="../">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- localized-metadata:start --><title translate="no">DWG PDF 変換 — CAD 図面を無料で PDF に変換 | OpenCAD</title>
+    <link rel="canonical" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/">
+    <link rel="sitemap" type="application/xml" href="https://gyutae-kim.github.io/opencad-dwgdxf/sitemap.xml">
+    <meta name="description" content="DWG・DXF の CAD 図面を PDF に変換する無料の Web ツールです。レイアウトごとにページ設定の用紙サイズで 1 ページずつ作成したり、モデル範囲を用紙に合わせたりでき、白黒 PDF も作れます。ファイルはサーバーに送らず、ブラウザで変換します。">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="author" content="Sean Kim">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="DWG PDF 変換 — CAD 図面を無料で PDF に変換 | OpenCAD">
+    <meta name="twitter:description" content="DWG・DXF の CAD 図面を PDF に変換する無料の Web ツールです。レイアウトごとにページ設定の用紙サイズで 1 ページずつ作成したり、モデル範囲を用紙に合わせたりでき、白黒 PDF も作れます。ファイルはサーバーに送らず、ブラウザで変換します。">
+    <meta name="twitter:image" content="https://gyutae-kim.github.io/assets/i18n/ja/og/opencad.jpg">
+    <meta name="twitter:image:alt" content="OpenCADプロジェクト紹介とDWG・DXFサンプル図面を開いた2DCAD画面">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="OpenCAD DWG・DXFCAD">
+    <meta property="og:locale" content="ja_JP">
+    <meta property="og:title" content="DWG PDF 変換 — CAD 図面を無料で PDF に変換 | OpenCAD">
+    <meta property="og:description" content="DWG・DXF の CAD 図面を PDF に変換する無料の Web ツールです。レイアウトごとにページ設定の用紙サイズで 1 ページずつ作成したり、モデル範囲を用紙に合わせたりでき、白黒 PDF も作れます。ファイルはサーバーに送らず、ブラウザで変換します。">
+    <meta property="og:url" content="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/">
+    <meta property="og:image" content="https://gyutae-kim.github.io/assets/i18n/ja/og/opencad.jpg">
+    <meta property="og:image:secure_url" content="https://gyutae-kim.github.io/assets/i18n/ja/og/opencad.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="OpenCADプロジェクト紹介とDWG・DXFサンプル図面を開いた2DCAD画面">
+    <link rel="alternate" hreflang="ko" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/">
+    <link rel="alternate" hreflang="en" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/en/">
+    <link rel="alternate" hreflang="ja" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/">
+    <link rel="alternate" hreflang="zh-CN" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/">
+    <link rel="alternate" hreflang="de" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/de/">
+    <link rel="alternate" hreflang="x-default" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/">
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/#app","name":"OpenCAD DWG PDF 変換","applicationCategory":"DesignApplication","operatingSystem":"Web browser","browserRequirements":"JavaScript 対応ブラウザー","isAccessibleForFree":true,"license":"https://github.com/GyuTae-Kim/opencad-dwgdxf/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"featureList":["DWG・DXF 図面を PDF に変換","レイアウトごとにページ設定の用紙サイズで 1 ページずつ","モデル範囲を用紙に合わせて 1 ページに","白黒 PDF（monochrome.ctb と同じ結果）","複数のファイルを順に変換して ZIP で受け取る"],"alternateName":"DWG PDF コンバーター","applicationSubCategory":"DWG PDF 変換ツール","sameAs":"https://github.com/GyuTae-Kim/opencad-dwgdxf","url":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/","description":"DWG・DXF の CAD 図面を PDF に変換する無料の Web ツールです。レイアウトごとにページ設定の用紙サイズで 1 ページずつ作成したり、モデル範囲を用紙に合わせたりでき、白黒 PDF も作れます。ファイルはサーバーに送らず、ブラウザで変換します。","inLanguage":"ja","image":"https://gyutae-kim.github.io/assets/i18n/ja/og/opencad.jpg","author":{"@type":"Person","name":"Sean Kim","url":"https://gyutae-kim.github.io/ja/"},"dateModified":"2026-12-11T12:46:05Z"},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Sean Kim","item":"https://gyutae-kim.github.io/ja/"},{"@type":"ListItem","position":2,"name":"OpenCAD","item":"https://gyutae-kim.github.io/ja/opencad"},{"@type":"ListItem","position":3,"name":"DWG・DXFCAD","item":"https://gyutae-kim.github.io/opencad-dwgdxf/ja/"},{"@type":"ListItem","position":4,"name":"DWG PDF 変換","item":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/"}]}]}</script><!-- localized-metadata:end -->
+    <meta name="theme-color" content="#252a33" />
+    <!-- 첫 그림 전 테마: 편집기와 같은 밝은 테마(COLORTHEME 1 — src/app/theme.ts)면 바탕·창 머리 색을 맞춘다 -->
+    <script>try{if(localStorage.getItem('opencad.colortheme')==='1'){document.documentElement.dataset.theme='light';document.querySelector('meta[name="theme-color"]').content='#e2e5ea'}}catch(e){}</script>
+    <!-- 앱 뿌리의 파일(도구 쪽은 앱 뿌리 아래 한 단계 — 언어 쪽은 빌드가 넣는 base가 이 폴더를 가리킨다). 홈 화면 앱 정보는 앱 것을 그대로 쓴다 -->
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="manifest" href="../ja/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OpenCAD 図面" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <script type="module" crossorigin src="../assets/dwg-pdf-converter-Bh9971FP.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/theme-Dw7Lfg89.js">
+    <link rel="modulepreload" crossorigin href="../assets/i18n-CwpuGfcy.js">
+    <link rel="modulepreload" crossorigin href="../assets/convert-Be3srZQP.js">
+    <link rel="modulepreload" crossorigin href="../assets/zip-BQbndyQb.js">
+    <link rel="modulepreload" crossorigin href="../assets/tool-Bg0pIIGB.js">
+    <link rel="stylesheet" crossorigin href="../assets/convert-Dq6JNbS8.css">
+  </head>
+  <body>
+    <div id="app" class="cv-app">
+      <header class="cv-top">
+        <nav class="cv-crumbs" aria-label="現在の位置">
+          <a class="cv-brand" href="https://gyutae-kim.github.io/opencad-dwgdxf/ja/">OpenCAD DWG·DXF</a>
+          <span class="cv-sep" aria-hidden="true">›</span>
+          <span aria-current="page">PDF 変換</span>
+        </nav>
+        <a class="btn cv-editor-link" href="https://gyutae-kim.github.io/opencad-dwgdxf/ja/">図面エディターを開く</a>
+      </header>
+      <main class="cv-main"><nav data-static-languages aria-label="Language"><a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/" lang="ko" hreflang="ko">한국어</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/en/" lang="en" hreflang="en">English</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/" lang="ja" hreflang="ja" aria-current="true">日本語</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/" lang="zh-CN" hreflang="zh-CN">简体中文</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/de/" lang="de" hreflang="de">Deutsch</a></nav>
+        <h1>DWG PDF 変換</h1>
+        <p class="cv-lead">DWG・DXF の CAD 図面を PDF に変換します。レイアウトごとにページ設定の用紙サイズで 1 ページずつ作成し、白黒の PDF も作れます。インストールや会員登録は不要で、ファイルはサーバーに送らず、このブラウザ内だけで処理します。</p>
+
+        <section class="cv-card cv-tool" aria-label="PDF 変換の設定とファイル">
+          <fieldset class="cv-formats" aria-describedby="cv-range-hint">
+            <legend>出力範囲</legend>
+            <p class="cv-hint" id="cv-range-hint">レイアウトのある図面はレイアウトごとに 1 ページです。図のあるレイアウトがない場合は、モデル範囲で作成します。</p>
+            <div class="cv-options">
+              <label class="cv-option"><input type="radio" name="range" value="layouts" checked /><span class="cv-option-text"><b>すべてのレイアウト</b><span>レイアウトごとに 1 ページ、ページ設定の用紙サイズで</span></span></label>
+              <label class="cv-option"><input type="radio" name="range" value="model" /><span class="cv-option-text"><b>モデル範囲</b><span>モデル空間全体を用紙 1 枚に合わせる</span></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="cv-formats">
+            <legend>色</legend>
+            <div class="cv-options">
+              <label class="cv-option"><input type="radio" name="color" value="drawing" checked /><span class="cv-option-text"><b>図面の設定どおり</b><span>ページ設定のプロットスタイル（CTB）どおり</span></span></label>
+              <label class="cv-option"><input type="radio" name="color" value="mono" /><span class="cv-option-text"><b>白黒</b><span>すべての線・塗り潰し・文字を黒で</span></span></label>
+            </div>
+            <p class="cv-rerun" id="cv-rerun-box" hidden><button type="button" class="btn primary" id="cv-rerun">この設定で再変換</button></p>
+          </fieldset>
+
+          <div class="cv-drop" id="cv-drop">
+            <p class="cv-drop-title">DWG・DXF ファイルをここにドラッグ＆ドロップしてください</p>
+            <p class="cv-drop-sub">複数のファイルを一度に追加できます。ファイルごとに PDF を 1 つ、このブラウザで作成します。</p>
+            <button type="button" class="btn primary" id="cv-pick" disabled>ファイルを選択</button>
+            <input type="file" id="cv-input" accept=".dwg,.dxf,.DWG,.DXF" multiple hidden />
+          </div>
+          <p class="cv-status" id="cv-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="cv-card cv-results" id="cv-results" aria-labelledby="cv-results-title" hidden>
+          <div class="cv-results-head">
+            <h2 id="cv-results-title"></h2>
+            <button type="button" class="btn" id="cv-change">設定を変更</button>
+          </div>
+          <ul class="cv-files" id="cv-files"></ul>
+          <p class="cv-alert" id="cv-alert" role="alert"></p>
+          <div class="cv-actions">
+            <button type="button" class="btn primary" id="cv-zip" disabled>すべて ZIP でダウンロード</button>
+            <button type="button" class="btn" id="cv-more">ファイルを追加</button>
+            <button type="button" class="btn" id="cv-clear">一覧を空にする</button>
+          </div>
+          <p class="cv-hint">尺度・印刷範囲・用紙を選んで出力するには、図面エディターで開いて PLOT を使ってください。</p>
+        </section>
+
+        <ul class="cv-facts">
+          <li>DWG R2.6～R2018、DXF R12～R2018（ASCII・バイナリ）の図面を追加できます。</li>
+          <li>線・塗り潰し・文字をベクターで入れるので拡大しても粗くならず、画層は PDF の画層として残ります。</li>
+          <li>PDF 内の文字は検索・コピーできます。</li>
+        </ul>
+        <div class="cv-ad" id="cv-ad"></div>
+
+        <section class="cv-guide" aria-labelledby="cv-sheets-title">
+          <h2 id="cv-sheets-title">レイアウト・モデルとページ設定が PDF にどう反映されるか</h2>
+          <p>「すべてのレイアウト」は、レイアウトタブの順にレイアウトごとに PDF を 1 ページ作成します。ページサイズはそのレイアウトのページ設定にある用紙（A3・A1 など）で、レイアウトを 1:1 で描くため、ビューポート内のモデルもビューポートの尺度のまま入ります。図面エディターの PUBLISH（パブリッシュ）でレイアウトを 1 つの PDF にまとめたものと同じです。</p>
+          <p>何も描かれていない空のレイアウトは入れません。図のあるレイアウトが 1 つもなければ「モデル範囲」で作成し、結果でそのことをお知らせします。</p>
+          <p>「モデル範囲」は、モデル空間に描いたもの全体を A3 用紙（インチ図面は Tabloid、11×17 インチ）に余白 5 mm で合わせて 1 ページにします。図が横長なら横向き、縦長なら縦向きです。</p>
+          <p>オフまたはフリーズした画層、印刷しない設定の画層、Defpoints 画層は PDF に入れません。線の太さは、ページ設定でオブジェクトの線の太さを印刷するようにしたレイアウトだけ線の太さどおりに入れ、それ以外はすべての線を細線で描きます。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-mono-title">
+          <h2 id="cv-mono-title">白黒 PDF</h2>
+          <p>「白黒」を選ぶと、すべての線・塗り潰し・文字を黒で描きます。AutoCAD でプロットスタイルテーブル monochrome.ctb を使って出力したものと同じです。</p>
+          <p>「図面の設定どおり」は、レイアウトごとにページ設定にあるプロットスタイルテーブルに従います。monochrome.ctb は白黒、Grayscale.ctb はグレースケール、それ以外は図面の色のままです。図面エディターで CTB ファイルを読み込んだことがあれば、そのペン設定を使います。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-fonts-title">
+          <h2 id="cv-fonts-title">フォント（SHX・TrueType）</h2>
+          <p>図面が使うフォントファイルはこのコンピューターから取得せず、アプリに含まれる代替フォントで描きます。SHX フォントは単線フォントで、欧文の TrueType フォントは形と幅が近い Liberation フォントで、ハングル・漢字・日本語は Noto Sans KR で描きます。そのため文字の形や幅が元とわずかに異なることがあります。</p>
+          <p>図面エディターで SHX フォントファイルを読み込んであれば、そのフォントで描きます。文字は形として描き、PDF で検索・コピーできるよう見えない文字も一緒に入れます。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-refs-title">
+          <h2 id="cv-refs-title">外部参照や画像が PDF にないとき</h2>
+          <p>外部参照（XREF）で付けた他の図面、ラスター画像、PDF 参照（アンダーレイ）は図面ファイルの中に入っていないため、このツールでは描きません。画像と PDF 参照は位置がわかるよう枠だけを描きます。そのようなオブジェクトがあれば結果でお知らせします。</p>
+          <p>一緒に入れるには、図面エディターで図面を開き、外部参照パレット（XR）でそれらのファイルを関連付けてから、PLOT または PUBLISH で PDF を作成してください。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-faq-title">
+          <h2 id="cv-faq-title">よくある質問</h2>
+          <details>
+            <summary>DWG ファイルを PDF に変換するにはどうすればよいですか？</summary>
+            <p>上の枠に DWG・DXF ファイルをドラッグ＆ドロップするか「ファイルを選択」で選ぶと、ファイルごとに PDF を作成します。完了したら「ダウンロード」を押してください。AutoCAD は不要です。</p>
+          </details>
+          <details>
+            <summary>レイアウトが複数ある図面はどうなりますか？</summary>
+            <p>「すべてのレイアウト」を選ぶと、レイアウトタブの順にレイアウトごとに 1 ページずつ、1 つの PDF ファイルにまとめます。レイアウトごとにページ設定の用紙サイズが違っても、そのまま使います。</p>
+          </details>
+          <details>
+            <summary>CAD 図面を白黒 PDF にできますか？</summary>
+            <p>はい。色で「白黒」を選ぶと、すべての線・塗り潰し・文字を黒で描きます。作成済みのリストは「この設定で再変換」を押すと白黒で作り直します。</p>
+          </details>
+          <details>
+            <summary>PDF の用紙サイズと尺度はどう決まりますか？</summary>
+            <p>「すべてのレイアウト」はレイアウトのページ設定の用紙に 1:1 で、「モデル範囲」は A3（インチ図面は Tabloid）用紙に合わせます。尺度・印刷範囲・用紙を自分で選ぶには、図面エディターで PLOT を使ってください。</p>
+          </details>
+          <details>
+            <summary>PDF の文字が元の図面と違って見えます。</summary>
+            <p>図面の SHX・TrueType フォントの代わりに、アプリに含まれる代替フォントで描くためです。図面エディターで SHX フォントファイルを読み込んでおくと、そのフォントで描きます。</p>
+          </details>
+          <details>
+            <summary>図面ファイルはサーバーにアップロードされますか？</summary>
+            <p>いいえ。ファイルの読み込みと PDF の作成はすべてお使いのブラウザ内で行い、図面ファイルをサーバーに送りません。</p>
+          </details>
+          <details>
+            <summary>複数のファイルを一度に PDF に変換できますか？</summary>
+            <p>はい。複数のファイルをまとめて追加すると、1 つずつ順に PDF を作成します。1 つずつダウンロードするか、「すべて ZIP でダウンロード」でまとめて受け取れます。ファイル名はそのままで、拡張子だけを .pdf に変えます。</p>
+          </details>
+          <details>
+            <summary>無料ですか？インストールは必要ですか？</summary>
+            <p>無料で、インストールや会員登録は不要です。個人のオープンソースプロジェクト（MIT）として、ソースコードを公開しています。</p>
+          </details>
+        </section>
+      </main>
+      <footer class="cv-foot">
+        <nav aria-label="サイトナビゲーション"><a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-version-converter/ja/">DWG バージョン変換</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/autocad-commands/ja/">AutoCAD コマンド辞典</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/wechat/ja/">WeChatファイルを開く</a> · <a href="https://gyutae-kim.github.io/ja/opencad">OpenCADツールのリスト</a> · <a href="https://gyutae-kim.github.io/ja/">Sean Kim ポートフォリオ</a> · <a href="https://github.com/GyuTae-Kim/opencad-dwgdxf" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+        <p>個人オープンソースプロジェクト（MIT）です。</p>
+      </footer>
+    </div>
+    <noscript>OpenCADにはJavaScriptが必要です。</noscript>
+  </body>
+</html>

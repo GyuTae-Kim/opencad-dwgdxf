@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <base href="../">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- localized-metadata:start --><title translate="no">DWG 转 PDF — 免费将 CAD 图纸转换为 PDF | OpenCAD</title>
+    <link rel="canonical" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/">
+    <link rel="sitemap" type="application/xml" href="https://gyutae-kim.github.io/opencad-dwgdxf/sitemap.xml">
+    <meta name="description" content="将 DWG、DXF CAD 图纸转换为 PDF 的免费网页工具。可以按页面设置的纸张尺寸为每个布局生成一页，也可以将模型范围布满纸张，并可生成黑白 PDF。文件在浏览器中转换，不会发送到服务器。">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="author" content="Sean Kim">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="DWG 转 PDF — 免费将 CAD 图纸转换为 PDF | OpenCAD">
+    <meta name="twitter:description" content="将 DWG、DXF CAD 图纸转换为 PDF 的免费网页工具。可以按页面设置的纸张尺寸为每个布局生成一页，也可以将模型范围布满纸张，并可生成黑白 PDF。文件在浏览器中转换，不会发送到服务器。">
+    <meta name="twitter:image" content="https://gyutae-kim.github.io/assets/i18n/zh-CN/og/opencad.jpg">
+    <meta name="twitter:image:alt" content="2D CAD 屏幕，包含 OpenCAD 项目介绍和 DWG·DXF 示例图">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="OpenCAD DWG·DXF CAD">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:title" content="DWG 转 PDF — 免费将 CAD 图纸转换为 PDF | OpenCAD">
+    <meta property="og:description" content="将 DWG、DXF CAD 图纸转换为 PDF 的免费网页工具。可以按页面设置的纸张尺寸为每个布局生成一页，也可以将模型范围布满纸张，并可生成黑白 PDF。文件在浏览器中转换，不会发送到服务器。">
+    <meta property="og:url" content="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/">
+    <meta property="og:image" content="https://gyutae-kim.github.io/assets/i18n/zh-CN/og/opencad.jpg">
+    <meta property="og:image:secure_url" content="https://gyutae-kim.github.io/assets/i18n/zh-CN/og/opencad.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="2D CAD 屏幕，包含 OpenCAD 项目介绍和 DWG·DXF 示例图">
+    <link rel="alternate" hreflang="ko" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/">
+    <link rel="alternate" hreflang="en" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/en/">
+    <link rel="alternate" hreflang="ja" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/">
+    <link rel="alternate" hreflang="zh-CN" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/">
+    <link rel="alternate" hreflang="de" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/de/">
+    <link rel="alternate" hreflang="x-default" href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/">
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/#app","name":"OpenCAD DWG 转 PDF","applicationCategory":"DesignApplication","operatingSystem":"Web browser","browserRequirements":"支持 JavaScript 的浏览器","isAccessibleForFree":true,"license":"https://github.com/GyuTae-Kim/opencad-dwgdxf/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"featureList":["将 DWG、DXF 图纸转换为 PDF","每个布局按页面设置的纸张尺寸生成一页","将模型范围布满一页","黑白 PDF（与 monochrome.ctb 结果相同）","依次转换多个文件并打包为 ZIP 下载"],"alternateName":"DWG PDF 转换器","applicationSubCategory":"DWG 转 PDF 工具","sameAs":"https://github.com/GyuTae-Kim/opencad-dwgdxf","url":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/","description":"将 DWG、DXF CAD 图纸转换为 PDF 的免费网页工具。可以按页面设置的纸张尺寸为每个布局生成一页，也可以将模型范围布满纸张，并可生成黑白 PDF。文件在浏览器中转换，不会发送到服务器。","inLanguage":"zh-CN","image":"https://gyutae-kim.github.io/assets/i18n/zh-CN/og/opencad.jpg","author":{"@type":"Person","name":"Sean Kim","url":"https://gyutae-kim.github.io/zh-CN/"},"dateModified":"2026-12-11T12:46:05Z"},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Sean Kim","item":"https://gyutae-kim.github.io/zh-CN/"},{"@type":"ListItem","position":2,"name":"OpenCAD","item":"https://gyutae-kim.github.io/zh-CN/opencad"},{"@type":"ListItem","position":3,"name":"DWG·DXF CAD","item":"https://gyutae-kim.github.io/opencad-dwgdxf/zh-CN/"},{"@type":"ListItem","position":4,"name":"DWG 转 PDF","item":"https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/"}]}]}</script><!-- localized-metadata:end -->
+    <meta name="theme-color" content="#252a33" />
+    <!-- 첫 그림 전 테마: 편집기와 같은 밝은 테마(COLORTHEME 1 — src/app/theme.ts)면 바탕·창 머리 색을 맞춘다 -->
+    <script>try{if(localStorage.getItem('opencad.colortheme')==='1'){document.documentElement.dataset.theme='light';document.querySelector('meta[name="theme-color"]').content='#e2e5ea'}}catch(e){}</script>
+    <!-- 앱 뿌리의 파일(도구 쪽은 앱 뿌리 아래 한 단계 — 언어 쪽은 빌드가 넣는 base가 이 폴더를 가리킨다). 홈 화면 앱 정보는 앱 것을 그대로 쓴다 -->
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="manifest" href="../zh-CN/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OpenCAD 图纸" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <script type="module" crossorigin src="../assets/dwg-pdf-converter-Bh9971FP.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/theme-Dw7Lfg89.js">
+    <link rel="modulepreload" crossorigin href="../assets/i18n-CwpuGfcy.js">
+    <link rel="modulepreload" crossorigin href="../assets/convert-Be3srZQP.js">
+    <link rel="modulepreload" crossorigin href="../assets/zip-BQbndyQb.js">
+    <link rel="modulepreload" crossorigin href="../assets/tool-Bg0pIIGB.js">
+    <link rel="stylesheet" crossorigin href="../assets/convert-Dq6JNbS8.css">
+  </head>
+  <body>
+    <div id="app" class="cv-app">
+      <header class="cv-top">
+        <nav class="cv-crumbs" aria-label="当前位置">
+          <a class="cv-brand" href="https://gyutae-kim.github.io/opencad-dwgdxf/zh-CN/">OpenCAD DWG·DXF</a>
+          <span class="cv-sep" aria-hidden="true">›</span>
+          <span aria-current="page">PDF 转换</span>
+        </nav>
+        <a class="btn cv-editor-link" href="https://gyutae-kim.github.io/opencad-dwgdxf/zh-CN/">打开图纸编辑器</a>
+      </header>
+      <main class="cv-main"><nav data-static-languages aria-label="Language"><a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/" lang="ko" hreflang="ko">한국어</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/en/" lang="en" hreflang="en">English</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/ja/" lang="ja" hreflang="ja">日本語</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/zh-CN/" lang="zh-CN" hreflang="zh-CN" aria-current="true">简体中文</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-pdf-converter/de/" lang="de" hreflang="de">Deutsch</a></nav>
+        <h1>DWG 转 PDF</h1>
+        <p class="cv-lead">将 DWG、DXF CAD 图纸转换为 PDF。每个布局按其页面设置的纸张尺寸生成一页，也可以生成黑白 PDF。无需安装或注册，文件不会发送到服务器，只在此浏览器中处理。</p>
+
+        <section class="cv-card cv-tool" aria-label="PDF 转换设置和文件">
+          <fieldset class="cv-formats" aria-describedby="cv-range-hint">
+            <legend>输出范围</legend>
+            <p class="cv-hint" id="cv-range-hint">含布局的图纸每个布局生成一页。如果没有任何布局包含图形，则按模型范围生成。</p>
+            <div class="cv-options">
+              <label class="cv-option"><input type="radio" name="range" value="layouts" checked /><span class="cv-option-text"><b>所有布局</b><span>每个布局一页，按页面设置的纸张尺寸</span></span></label>
+              <label class="cv-option"><input type="radio" name="range" value="model" /><span class="cv-option-text"><b>模型范围</b><span>将整个模型空间布满一张纸</span></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="cv-formats">
+            <legend>颜色</legend>
+            <div class="cv-options">
+              <label class="cv-option"><input type="radio" name="color" value="drawing" checked /><span class="cv-option-text"><b>按图纸设置</b><span>按页面设置的打印样式 (CTB)</span></span></label>
+              <label class="cv-option"><input type="radio" name="color" value="mono" /><span class="cv-option-text"><b>黑白</b><span>所有线条、填充和文字为黑色</span></span></label>
+            </div>
+            <p class="cv-rerun" id="cv-rerun-box" hidden><button type="button" class="btn primary" id="cv-rerun">按此设置重新转换</button></p>
+          </fieldset>
+
+          <div class="cv-drop" id="cv-drop">
+            <p class="cv-drop-title">将 DWG、DXF 文件拖放到这里</p>
+            <p class="cv-drop-sub">可以一次添加多个文件。每个文件在此浏览器中生成一个 PDF。</p>
+            <button type="button" class="btn primary" id="cv-pick" disabled>选择文件</button>
+            <input type="file" id="cv-input" accept=".dwg,.dxf,.DWG,.DXF" multiple hidden />
+          </div>
+          <p class="cv-status" id="cv-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="cv-card cv-results" id="cv-results" aria-labelledby="cv-results-title" hidden>
+          <div class="cv-results-head">
+            <h2 id="cv-results-title"></h2>
+            <button type="button" class="btn" id="cv-change">更改设置</button>
+          </div>
+          <ul class="cv-files" id="cv-files"></ul>
+          <p class="cv-alert" id="cv-alert" role="alert"></p>
+          <div class="cv-actions">
+            <button type="button" class="btn primary" id="cv-zip" disabled>全部下载为 ZIP</button>
+            <button type="button" class="btn" id="cv-more">添加更多文件</button>
+            <button type="button" class="btn" id="cv-clear">清空列表</button>
+          </div>
+          <p class="cv-hint">如需自行选择比例、打印区域或纸张，请在图纸编辑器中打开并使用 PLOT。</p>
+        </section>
+
+        <ul class="cv-facts">
+          <li>可添加 DWG R2.6~R2018、DXF R12~R2018（ASCII/二进制）图纸。</li>
+          <li>线条、填充和文字以矢量形式保存，放大也不会失真，图层保留为 PDF 图层。</li>
+          <li>PDF 中的文字可以搜索和复制。</li>
+        </ul>
+        <div class="cv-ad" id="cv-ad"></div>
+
+        <section class="cv-guide" aria-labelledby="cv-sheets-title">
+          <h2 id="cv-sheets-title">布局、模型和页面设置如何写入 PDF</h2>
+          <p>“所有布局”按布局选项卡的顺序为每个布局生成一页 PDF。页面尺寸为该布局页面设置中的纸张（A3、A1 等），布局按 1:1 绘制，因此视口中的模型也按视口比例放入。结果与在图纸编辑器中用 PUBLISH（发布）把布局放入一个 PDF 相同。</p>
+          <p>不包含任何图形的空布局不会放入。如果没有任何布局包含图形，则改按“模型范围”生成，并在结果中说明。</p>
+          <p>“模型范围”将模型空间中绘制的全部内容以 5 mm 边距布满一张 A3 纸（英制图纸为 Tabloid，11×17 英寸），生成一页。图形较宽时为横向，较高时为纵向。</p>
+          <p>关闭或冻结的图层、设置为不打印的图层以及 Defpoints 图层不会放入 PDF。只有页面设置中启用了打印对象线宽的布局才按线宽输出，否则所有线条都以细线绘制。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-mono-title">
+          <h2 id="cv-mono-title">黑白 PDF</h2>
+          <p>选择“黑白”后，所有线条、填充和文字都以黑色绘制，与在 AutoCAD 中使用打印样式表 monochrome.ctb 输出的结果相同。</p>
+          <p>“按图纸设置”遵循每个布局页面设置中记录的打印样式表：monochrome.ctb 为黑白，Grayscale.ctb 为灰度，其他则保留图纸的颜色。如果曾在图纸编辑器中加载过 CTB 文件，则使用其笔设置。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-fonts-title">
+          <h2 id="cv-fonts-title">字体（SHX、TrueType）</h2>
+          <p>图纸使用的字体文件不会从这台计算机获取，而是用应用内置的替代字体绘制：SHX 字体用单线字体，拉丁字母 TrueType 字体用形状和宽度相近的 Liberation 字体，韩文、汉字和日文用 Noto Sans KR。因此文字的形状和宽度可能与原图略有不同。</p>
+          <p>如果已在图纸编辑器中加载 SHX 字体文件，则使用这些字体绘制。文字以图形绘制，并同时放入不可见文字，以便在 PDF 中搜索和复制。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-refs-title">
+          <h2 id="cv-refs-title">PDF 中缺少外部参照或图像时</h2>
+          <p>以外部参照 (XREF) 附着的其他图纸、栅格图像和 PDF 参考（参考底图）并不包含在图纸文件中，因此此工具不会绘制它们。图像和 PDF 参考只绘制边框，以便看出其位置。如果有此类对象，结果中会提示。</p>
+          <p>如需一并放入，请在图纸编辑器中打开图纸，在外部参照选项板 (XR) 中关联这些文件，然后用 PLOT 或 PUBLISH 生成 PDF。</p>
+        </section>
+
+        <section class="cv-guide" aria-labelledby="cv-faq-title">
+          <h2 id="cv-faq-title">常见问题</h2>
+          <details>
+            <summary>如何将 DWG 文件转换为 PDF？</summary>
+            <p>将 DWG、DXF 文件拖放到上方区域，或用“选择文件”选择，即可为每个文件生成 PDF。完成后点击“下载”。无需 AutoCAD。</p>
+          </details>
+          <details>
+            <summary>包含多个布局的图纸会怎样输出？</summary>
+            <p>选择“所有布局”后，按布局选项卡的顺序，每个布局一页，放入同一个 PDF 文件。即使各布局页面设置的纸张尺寸不同，也会按原样使用。</p>
+          </details>
+          <details>
+            <summary>可以将 CAD 图纸生成黑白 PDF 吗？</summary>
+            <p>可以。在颜色中选择“黑白”，所有线条、填充和文字都以黑色绘制。对于列表中已生成的文件，点击“按此设置重新转换”即可重新生成黑白版本。</p>
+          </details>
+          <details>
+            <summary>PDF 的纸张尺寸和比例如何确定？</summary>
+            <p>“所有布局”按布局页面设置的纸张以 1:1 输出，“模型范围”则布满 A3 纸（英制图纸为 Tabloid）。如需自行选择比例、打印区域或纸张，请在图纸编辑器中使用 PLOT。</p>
+          </details>
+          <details>
+            <summary>PDF 中的文字与原图看起来不同。</summary>
+            <p>这是因为使用应用内置的替代字体代替了图纸的 SHX、TrueType 字体。在图纸编辑器中加载 SHX 字体文件后，将使用这些字体绘制。</p>
+          </details>
+          <details>
+            <summary>图纸文件会上传到服务器吗？</summary>
+            <p>不会。文件读取和 PDF 生成都在您使用的浏览器中完成，图纸文件不会发送到服务器。</p>
+          </details>
+          <details>
+            <summary>可以一次将多个文件转换为 PDF 吗？</summary>
+            <p>可以。一起添加多个文件后会逐个依次生成 PDF。可以逐个下载，也可以用“全部下载为 ZIP”一次性下载。文件名保持不变，只把扩展名改为 .pdf。</p>
+          </details>
+          <details>
+            <summary>免费吗？需要安装吗？</summary>
+            <p>免费，无需安装或注册。这是一个个人开源项目（MIT），源代码公开。</p>
+          </details>
+        </section>
+      </main>
+      <footer class="cv-foot">
+        <nav aria-label="网站导航"><a href="https://gyutae-kim.github.io/opencad-dwgdxf/dwg-version-converter/zh-CN/">DWG 版本转换</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/autocad-commands/zh-CN/">AutoCAD 命令词典</a> · <a href="https://gyutae-kim.github.io/opencad-dwgdxf/wechat/zh-CN/">微信文件打开指南</a> · <a href="https://gyutae-kim.github.io/zh-CN/opencad">OpenCAD 工具列表</a> · <a href="https://gyutae-kim.github.io/zh-CN/">Sean Kim 作品集</a> · <a href="https://github.com/GyuTae-Kim/opencad-dwgdxf" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+        <p>这是一个个人开源项目（MIT 许可证）。</p>
+      </footer>
+    </div>
+    <noscript>OpenCAD 需要 JavaScript。</noscript>
+  </body>
+</html>
