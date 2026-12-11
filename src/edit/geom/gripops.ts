@@ -10,13 +10,12 @@
  * 좌표는 WCS 평면도다(grips.ts와 같다). 결과는 EditResult(바꾼 객체는 핸들을 지킨다).
  */
 import type { ArcEntity, CadDocument, DimensionEntity, Entity, HatchEntity, LwPolylineEntity, LwVertex, PolylineEntity, PolyVertex, SplineEntity, Vec2 } from '../../core/model';
-import { bulgeVertices, lwVertices, packBulge, packLw, setLwVertices } from '../../core/lwpoly';
-import { hatchEdges, packEdges } from '../../core/hatchedges';
+import { lwVertices, packLw, setLwVertices } from '../../core/lwpoly';
 import { polyCount, polyFlags, polyVertices, setPolyVertices } from '../../core/polyverts';
 import { clampedKnots } from '../../geom/curves';
 import { moveDimensionText } from '../dim/create';
 import { type ArcPiece, pieceAt } from './curve';
-import { arc3, gripMove, gripPoints } from './grips';
+import { arc3, gripMove, gripPoints, hatchLoopVerts, setHatchLoopVerts } from './grips';
 import { type Affine, TAU, add, affApply, affInv, angleOf, ccwFrom, dist, dot, mid, mul, norm, rot90, sub } from './math';
 import { domain, insertKnot, normalizeNurbs, type Nurbs } from './nurbs';
 import { ocsToWcs, planProj, wcsToOcs } from './ocs';
@@ -41,6 +40,8 @@ interface PV extends LwVertex {
 interface PolyData {
   vs: PV[];
   closed: boolean;
+  /** 해치 경계 고리(698차): 정점 제거·선으로 변환이 면을 없애면(모두 직선이고 한 직선 위) 거절한다 */
+  face?: boolean;
   /** OCS → WCS 평면도 */
   P: Affine;
   inv: Affine;
@@ -96,7 +97,8 @@ function polyData(e: Entity): PolyData | null {
  * 비연관 해치 경계 고리 k의 정점 자료(697차 — 685차 결정 거리 ⑧). Autodesk 「To Reshape a Hatch or Fill」: 비연관 해치는 다기능 그립을 내고
  * 그립 종류에 따른 옵션 메뉴가 있다 — 꼭짓점 그립(`p{k}.{i}`, grips.ts hatchGrips)은 폴리선 꼭짓점 그립과 같은 정점 추가·제거를 쓴다(같은 셈 한 곳).
  * 고리는 늘 닫힘(그리기 render/hatch.ts pathLoop가 닫아 그린다). 폴리선 경로는 볼록도 그대로, 모서리 경로는 모든 모서리가 선일 때만(꼭짓점 그립 i =
- * 선 모서리 i의 시작점 — 원호·타원·스플라인이 섞이면 null: 변 그립과 함께 698차). 쓰면 603차 hatchGrip처럼 경계 객체 연관을 끊는다. 연관 해치는 null(중심 그립뿐)
+ * 선 모서리 i의 시작점 — 원호·타원·스플라인이 섞이면 null: 699차). 쓰면 603차 hatchGrip처럼 경계 객체 연관을 끊는다. 연관 해치는 null(중심 그립뿐).
+ * 698차: 고리 꼭짓점 읽기·쓰기는 변 가운데 그립과 한 곳(grips.ts hatchLoopVerts·setHatchLoopVerts — 선 모서리 경로가 호를 얻으면 폴리선 경로), face = 면을 지킴
  */
 function hatchLoopData(e: HatchEntity, k: number): PolyData | null {
   const p = e.paths[k];
@@ -104,29 +106,17 @@ function hatchLoopData(e: HatchEntity, k: number): PolyData | null {
   const P = planProj(e.extrusion, e.elevation);
   const inv = affInv(P);
   if (!inv) return null;
-  let vs: PV[];
-  let put: (q: HatchEntity['paths'][number], nv: PV[]) => void;
-  if (p.polyline) {
-    vs = bulgeVertices(p.polyline.verts).map((v) => ({ x: v.x, y: v.y, bulge: v.bulge, startWidth: 0, endWidth: 0 }));
-    put = (q, nv) => {
-      q.polyline = { closed: q.polyline?.closed ?? true, verts: packBulge(nv) };
-    };
-  } else {
-    const edges = hatchEdges(p);
-    if (!edges.length || edges.some((ed) => ed.type !== 'line')) return null;
-    vs = edges.flatMap((ed) => (ed.type === 'line' ? [{ x: ed.start.x, y: ed.start.y, bulge: 0, startWidth: 0, endWidth: 0 }] : []));
-    put = (q, nv) => {
-      q.edgeData = packEdges(nv.map((v, i) => ({ type: 'line' as const, start: { x: v.x, y: v.y }, end: { x: nv[(i + 1) % nv.length]!.x, y: nv[(i + 1) % nv.length]!.y } })));
-    };
-  }
+  const lv = hatchLoopVerts(p);
+  if (!lv) return null;
   return {
-    vs,
+    vs: lv.map((v) => ({ x: v.x, y: v.y, bulge: v.bulge, startWidth: 0, endWidth: 0 })),
     closed: true,
+    face: true,
     P,
     inv,
     write: (nv) => {
       const r = cloneEntity(e);
-      put(r.paths[k]!, nv);
+      setHatchLoopVerts(r.paths[k]!, nv);
       for (const pp of r.paths) pp.sources = undefined;
       r.associative = false;
       return r;
@@ -134,21 +124,48 @@ function hatchLoopData(e: HatchEntity, k: number): PolyData | null {
   };
 }
 
-/** 그립 id의 정점 자료와 그 자료 안 그립 id: 폴리선은 그대로, 비연관 해치 꼭짓점 그립 `p{k}.{i}`는 고리 k의 정점 그립 `v{i}`(697차) */
+/**
+ * 그립 id의 정점 자료와 그 자료 안 그립 id: 폴리선은 그대로, 비연관 해치 꼭짓점 그립 `p{k}.{i}`는 고리 k의 정점 그립 `v{i}`(697차),
+ * 변 가운데 그립 `m{k}.{i}`는 고리 k의 세그먼트 그립 `m{i}`(698차)
+ */
 function polyGrip(e: Entity, id: string): { pd: PolyData; id: string } | null {
   if (e.type === 'HATCH' || e.type === 'MPOLYGON') {
-    const m = /^p(\d+)\.(\d+)$/.exec(id);
-    const pd = m ? hatchLoopData(e, Number(m[1])) : null;
-    return pd && m && Number(m[2]) < pd.vs.length ? { pd, id: `v${m[2]}` } : null;
+    const m = /^([pm])(\d+)\.(\d+)$/.exec(id);
+    const pd = m ? hatchLoopData(e, Number(m[2])) : null;
+    return pd && m && Number(m[3]) < pd.vs.length ? { pd, id: `${m[1] === 'p' ? 'v' : 'm'}${m[3]}` } : null;
   }
   const pd = polyData(e);
   return pd ? { pd, id } : null;
 }
 
-/** 비연관 해치 경계 꼭짓점 그립이 정점 추가·제거를 받는지(697차 — 다기능 그립 메뉴 app/gripmenu.ts) */
-export function isHatchVertexGrip(e: Entity, id: string): boolean {
-  return (e.type === 'HATCH' || e.type === 'MPOLYGON') && !!polyGrip(e, id);
+/**
+ * 다기능 그립 메뉴가 보는 그립 종류(698차 — app/gripmenu.ts가 폴리선과 비연관 해치 경계를 한 갈래로): 정점 그립 = 'vertex'(신축·정점 추가·정점 제거),
+ * 세그먼트(변 가운데) 그립 = 'line'(호로 변환) 또는 'arc'(선으로 변환). 다기능 그립을 다루지 않으면 null
+ */
+export function polyGripKind(e: Entity, id: string): 'vertex' | 'line' | 'arc' | null {
+  const pg = polyGrip(e, id);
+  if (!pg || !/^[vm]\d+$/.test(pg.id)) return null;
+  const i = gid(pg.id);
+  if (!(i >= 0 && i < pg.pd.vs.length)) return null;
+  if (pg.id[0] === 'v') return 'vertex';
+  return Math.abs(pg.pd.vs[i]!.bulge) > 1e-12 ? 'arc' : 'line';
 }
+
+/** 고리가 면을 가지는지(698차 — 해치 경계 고리): 호 세그먼트가 있거나 꼭짓점이 한 직선 위에 있지 않으면 참 */
+function hasFace(vs: readonly PV[]): boolean {
+  if (vs.some((v) => Math.abs(v.bulge) > 1e-12)) return true;
+  const a = vs[0];
+  if (!a || vs.length < 3) return false;
+  let far = a;
+  for (const v of vs) if (dist(a, v) > dist(a, far)) far = v;
+  const L = dist(a, far);
+  if (!(L > 1e-12)) return false;
+  const u = mul(sub(far, a), 1 / L);
+  const tol = 1e-9 * Math.max(1, L);
+  return vs.some((v) => Math.abs(dot(rot90(u), sub(v, a))) > tol);
+}
+
+const NO_FACE: EditResult = { message: '경계의 넓이가 0입니다.' };
 
 /** 맞춤·스플라인 곡선이 아닌 2D 폴리선(정점 그립이 정점 그대로) */
 export function isPlainPoly2d(e: PolylineEntity): boolean {
@@ -179,10 +196,9 @@ export function segmentShape(e: Entity | undefined): LwPolylineEntity | null {
   return { ...e, type: 'LWPOLYLINE', ...packLw(vs), closed: (e.flags & 1) !== 0, plinegen: false, constantWidth: 0 };
 }
 
-/** 세그먼트 i(정점 i → 다음)가 호인지 */
+/** 세그먼트 i(정점 i → 다음)가 호인지(698차 — 그립 종류 셈 polyGripKind 한 곳) */
 export function polySegmentIsArc(e: Entity, i: number): boolean {
-  const pd = polyData(e);
-  return !!pd && Math.abs(pd.vs[i]?.bulge ?? 0) > 1e-12;
+  return polyGripKind(e, `m${i}`) === 'arc';
 }
 
 const lerpW = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -283,13 +299,16 @@ export function polyRemoveVertex(e: Entity, gripId: string): EditResult {
   prev.bulge = 0;
   prev.endWidth = cur.endWidth;
   vs.splice(i, 1);
+  // 해치 경계 고리가 면을 잃으면(꼭짓점 둘 직선·한 직선 위) 거절(698차 — 결정(12-11 — 원칙: 고리가 면을 잃는 편집은 거절하고 알림))
+  if (pd.face && !hasFace(vs)) return NO_FACE;
   return one(pd.write(vs));
 }
 
-/** 세그먼트 m{i}(또는 정점 v{i}에서 나가는 세그먼트)를 점 to를 지나는 호로 */
-export function polySegmentToArc(e: Entity, id: string, to: Vec2): EditResult {
-  const pd = polyData(e);
-  if (!pd) return { message: MSG.cannotTransform };
+/** 세그먼트 m{i}(또는 정점 v{i}에서 나가는 세그먼트)를 점 to를 지나는 호로. 비연관 해치 변 가운데 그립 m{k}.{i}는 고리 k의 m{i}(698차) */
+export function polySegmentToArc(e: Entity, gripId: string, to: Vec2): EditResult {
+  const pg = polyGrip(e, gripId);
+  if (!pg) return { message: MSG.cannotTransform };
+  const { pd, id } = pg;
   const vs = pd.vs.map((v) => ({ ...v }));
   const n = vs.length;
   const i = gid(id);
@@ -302,14 +321,16 @@ export function polySegmentToArc(e: Entity, id: string, to: Vec2): EditResult {
   return one(pd.write(vs));
 }
 
-/** 호 세그먼트를 직선으로 */
-export function polySegmentToLine(e: Entity, id: string): EditResult {
-  const pd = polyData(e);
-  if (!pd) return { message: MSG.cannotTransform };
+/** 호 세그먼트를 직선으로. 비연관 해치 변 가운데 그립 m{k}.{i}는 고리 k의 m{i} — 고리가 면을 잃으면 거절(698차) */
+export function polySegmentToLine(e: Entity, gripId: string): EditResult {
+  const pg = polyGrip(e, gripId);
+  if (!pg) return { message: MSG.cannotTransform };
+  const { pd, id } = pg;
   const vs = pd.vs.map((v) => ({ ...v }));
   const i = gid(id);
   if (!vs[i]) return { message: '그립이 없습니다.' };
   vs[i]!.bulge = 0;
+  if (pd.face && !hasFace(vs)) return NO_FACE;
   return one(pd.write(vs));
 }
 

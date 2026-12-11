@@ -23,13 +23,11 @@ import {
   dimTextHome,
   dimTextMoveGrip,
   dimTextVertical,
-  isGripPolyline,
-  isHatchVertexGrip,
   lengthenGrip,
   lengthenGripTo,
   polyAddVertex,
+  polyGripKind,
   polyRemoveVertex,
-  polySegmentIsArc,
   polySegmentToArc,
   polySegmentToLine,
   splineCvDeleteGrip,
@@ -114,20 +112,19 @@ export function gripOptions(app: App, grip: GripRef, e: Entity, st: DocState): G
       break;
     }
     case 'LWPOLYLINE':
-    case 'POLYLINE': {
-      if (!isGripPolyline(e) || !/^[vm]\d+$/.test(id)) break;
+    case 'POLYLINE':
+    case 'HATCH':
+    case 'MPOLYGON': {
+      // 폴리선 정점·세그먼트 그립과 비연관 해치 경계 꼭짓점 그립(697차)·변 가운데 그립(698차 — Autodesk 「To Reshape a Hatch or Fill」 「a linear
+      // segment grip has an option to convert the segment to an arc, or to add a vertex.」)이 같은 항목 한 곳(그립 종류 커널 gripops polyGripKind)
+      const kind = polyGripKind(e, id);
+      if (!kind) break;
       out.push(STRETCH, addVertexOption(e, id));
-      if (id[0] === 'v') out.push(removeVertexOption(e, id));
-      else if (polySegmentIsArc(e, Number(id.slice(1)))) out.push({ key: 'LI', label: '선으로 변환', kind: 'now', apply: () => polySegmentToLine(e, id) });
+      if (kind === 'vertex') out.push(removeVertexOption(e, id));
+      else if (kind === 'arc') out.push({ key: 'LI', label: '선으로 변환', kind: 'now', apply: () => polySegmentToLine(e, id) });
       else out.push({ key: 'AR', label: '호로 변환', kind: 'point', prompt: '호의 중간점 지정:', apply: (p) => (p ? polySegmentToArc(e, id, p) : NO_POINT) });
       break;
     }
-    case 'HATCH':
-    case 'MPOLYGON':
-      // 비연관 해치 경계 꼭짓점 그립(697차 — Autodesk 「To Reshape a Hatch or Fill」 다기능 그립): 폴리선 꼭짓점 그립과 같은 신축·정점 추가·정점 제거.
-      // 변 가운데 그립(정점 추가·호로·선으로 바꾸기)은 698차
-      if (isHatchVertexGrip(e, id)) out.push(STRETCH, addVertexOption(e, id), removeVertexOption(e, id));
-      break;
     case 'SPLINE':
       out.push(...splineOptions(e, id));
       break;

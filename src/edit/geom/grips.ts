@@ -29,7 +29,7 @@ import type {
   Vec3,
 } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { bulgeVertices, lwVertices, setLwVertices, vertCount } from '../../core/lwpoly';
+import { type BulgeVertex, bulgeVertices, lwVertices, packBulge, setLwVertices, vertCount } from '../../core/lwpoly';
 import { polyVertices, setPolyVertices } from '../../core/polyverts';
 import { bulgeArc, fitPointsCurve } from '../../geom/curves';
 import { moveDimensionText } from '../dim/create';
@@ -258,6 +258,8 @@ function hatchGrips(e: HatchEntity, doc: CadDocument): GripPoint[] {
     const pts: Vec2[] = [];
     if (p.polyline) for (const v of bulgeVertices(p.polyline.verts)) pts.push(v);
     else for (const ed of hatchEdges(p)) if (ed.type === 'line') pts.push(ed.start);
+    // 변 가운데 그립 m{k}.{i}(698차 — 꼭짓점 i와 다음 꼭짓점 사이, 폴리선 m{i}처럼 꼭짓점 그립 뒤에 끼움): 고리 꼭짓점을 쓰는 경로만(hatchLoopVerts)
+    const lv = e.associative ? null : hatchLoopVerts(p);
     pts.forEach((q, i) => {
       const w = affApply(P, q);
       minX = Math.min(minX, w.x);
@@ -265,6 +267,8 @@ function hatchGrips(e: HatchEntity, doc: CadDocument): GripPoint[] {
       maxX = Math.max(maxX, w.x);
       maxY = Math.max(maxY, w.y);
       if (!e.associative) out.push(g(`p${k}.${i}`, w, 'vertex'));
+      const a = lv?.[i];
+      if (lv && a) out.push(g(`m${k}.${i}`, affApply(P, segMid(a, lv[(i + 1) % lv.length]!, a.bulge)), 'mid'));
     });
   });
   void doc;
@@ -655,6 +659,32 @@ function splineGrip(e: SplineEntity, id: string, to: Vec2): SplineEntity {
   return r;
 }
 
+/**
+ * 비연관 해치 고리의 꼭짓점(볼록도 포함 — 698차, 697차 gripops hatchLoopData에서 옮김): 폴리선 경로는 그 꼭짓점, 모서리 경로는 모든 모서리가 선일 때
+ * 선 시작점(볼록도 0 — 꼭짓점 그립 p{k}.{i}와 같은 차례). 원호·타원·스플라인 모서리가 섞이면 null(꼭짓점 그립이 선 모서리 시작점만이라 차례가 달라짐 — 699차).
+ * 고리는 늘 닫힘(그리기 render/hatch.ts가 닫아 그린다). 변 가운데 그립(hatchGrips·hatchGrip)과 다기능 그립 메뉴(gripops polyGrip)가 같은 셈
+ */
+export function hatchLoopVerts(p: HatchEntity['paths'][number]): BulgeVertex[] | null {
+  if (p.polyline) return bulgeVertices(p.polyline.verts);
+  const edges = hatchEdges(p);
+  if (!edges.length || edges.some((ed) => ed.type !== 'line')) return null;
+  return edges.flatMap((ed) => (ed.type === 'line' ? [{ x: ed.start.x, y: ed.start.y, bulge: 0 }] : []));
+}
+
+/**
+ * 고리 꼭짓점을 경로에 쓴다(698차): 폴리선 경로이거나 볼록도가 있으면 같은 꼭짓점의 폴리선 경로(선 모서리 경로가 호를 얻으면 flags 2 —
+ * DXF·DWG 쓰기는 polyline 있음으로 가르고 꼭짓점 그립 차례는 그대로), 아니면 꼭짓점을 차례로 잇는 선 모서리
+ */
+export function setHatchLoopVerts(p: HatchEntity['paths'][number], vs: readonly BulgeVertex[]): void {
+  if (p.polyline || vs.some((v) => Math.abs(v.bulge) > 1e-12)) {
+    p.polyline = { closed: p.polyline?.closed ?? true, verts: packBulge(vs) };
+    p.flags |= 2;
+    delete p.edgeData;
+    return;
+  }
+  p.edgeData = packEdges(vs.map((v, i) => ({ type: 'line' as const, start: { x: v.x, y: v.y }, end: { x: vs[(i + 1) % vs.length]!.x, y: vs[(i + 1) % vs.length]!.y } })));
+}
+
 function hatchGrip(e: HatchEntity, id: string, d: Vec2): HatchEntity {
   const r = cloneEntity(e);
   const [k, i] = id.slice(1).split('.').map(Number) as [number, number];
@@ -662,7 +692,15 @@ function hatchGrip(e: HatchEntity, id: string, d: Vec2): HatchEntity {
   if (!p) return r;
   const P = planProj(e.extrusion, e.elevation);
   const dl = affLin(affInv(P)!, d);
-  if (p.polyline) {
+  if (id[0] === 'm') {
+    // 변 가운데 그립 m{k}.{i}(698차): 폴리선 세그먼트 그립과 같은 segmentGrip — 직선 변은 평행 이동, 호 변은 두 끝을 지킨 채 그 점을 지나는 호
+    const vs = hatchLoopVerts(p);
+    if (vs && Number.isInteger(i) && i >= 0 && i < vs.length) {
+      const a = vs[i]!;
+      segmentGrip(vs, i, true, add(segMid(a, vs[(i + 1) % vs.length]!, a.bulge), dl), dl);
+      setHatchLoopVerts(p, vs);
+    }
+  } else if (p.polyline) {
     const vs = p.polyline.verts.slice();
     if (Number.isInteger(i) && i >= 0 && i < vertCount(vs)) {
       vs[i * 3] = vs[i * 3]! + dl.x;
