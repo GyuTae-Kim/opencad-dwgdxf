@@ -664,8 +664,10 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
     if (cos >= Math.cos((15 * Math.PI) / 180)) continue;
     // 693차 ⑨: 걸이선 길이(화살촉 크기)는 그림(render/build.ts 지시선 화살촉)과 같은 한 곳으로 — 스타일 고르기 `dimStyleOf`(빈 이름·풀리지
     // 않는 스타일 핸들 → Standard → STANDARD)·채우기 `filledDimVars`(스타일이 없으면 머리말 $DIM… → 처음 값)·재지정(41·40). 전에는 이름만
-    // 보아 다른 프로그램 DWG의 풀리지 않는 핸들(다시 읽은 이름이 빈 글)이면 0.18·1이었다(그림은 STANDARD 화살 — 근거 원칙: 같은 셈 한 곳)
-    const v = rawDimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, xdata: e.xdata });
+    // 보아 다른 프로그램 DWG의 풀리지 않는 핸들(다시 읽은 이름이 빈 글)이면 0.18·1이었다(그림은 STANDARD 화살 — 근거 원칙: 같은 셈 한 곳).
+    // ⑩: 지시선 하위 스타일(이름$7)이 있으면 그 값 — ObjectARX 「Dimension Style Families」: $7은 지시선 하위 스타일, 「The parent dimStyle is
+    // used unless a child exists」. 그림은 이미 subtype 'LEADER'로 하위 스타일을 본다 — 전에는 걸이선만 부모 화살 크기였다
+    const v = rawDimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, xdata: e.xdata, subtype: 'LEADER' });
     const asz = Number(v.DIMASZ ?? 0.18);
     let sc = Number(v.DIMSCALE ?? 1);
     if (!sc) sc = 1;

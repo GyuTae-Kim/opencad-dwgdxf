@@ -8,6 +8,9 @@
  * 셈: 진짜 App(`App.openFile` — 엔진 가짜가 진짜 `readCadFile`로 읽음 — viewcmd665 틀)으로 연 문서의 걸이선 길이 ↔ 그 문서를 그린 화살 크기
  * (`SceneBuilder.arrowAt`를 감싸 받음). 지킬 것: 걸이선 = 그린 화살촉 크기. 대조: 이름이 풀리는 Standard·Plain693.
  * 고치기 전: 8자리(4꼴 × AC1015·AC1032) 가운데 4 틀림 — 핸들 0·없는 핸들의 걸이선 0.18 ↔ 그린 화살 5. 고친 것: 걸이선 셈이 `rawDimVars` 한 곳을 부름.
+ * ⑩(685차 결정 거리 ⑩ = 677차 ⓑ): 걸이선이 지시선 하위 스타일(이름$7 — ObjectARX 「Dimension Style Families」)을 보지 않았다(그림은 봄).
+ *   고치기 전: 6자리(3꼴 × 2판) 가운데 2 틀림 — 하위 $7(4 × 1.5)이 있는 Parent693의 걸이선 1(부모) ↔ 그린 화살 6. 대조: 각도 하위($2)만·Standard.
+ *   고친 것: 같은 부름에 `subtype: 'LEADER'`(그림 `render/build.ts` 지시선과 같은 하위 스타일 고르기).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocState } from '../../src/app/docstate';
@@ -166,6 +169,30 @@ describe('693차 ⑨: 풀리지 않는 치수 스타일 핸들의 DWG 지시선 
       });
       // 시험 전제: 틀리게 쓴 핸들은 다시 읽은 이름이 빈 글(다른 프로그램 DWG 꼴)
       expect(seen.filter((s) => /^A[12]\(/.test(s) && !s.includes('다시 읽은 이름 「」')), seen.join('\n')).toEqual([]);
+      expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}\n— 본 값 —\n${seen.join('\n')}`).toEqual([]);
+    });
+  }
+});
+
+describe('693차 ⑩: 지시선 하위 스타일($7)이 있는 DWG 지시선 걸이선 — 그림과 같은 하위 스타일', () => {
+  for (const version of ['AC1015', 'AC1032'] as const) {
+    it(`${version}: Parent693(화살 1)의 지시선 하위 Parent693$7(화살 4 × DIMSCALE 1.5)이면 걸이선 = 그린 화살 6, 대조 각도 하위($2)만 있는 스타일·Standard 그대로`, async () => {
+      const rows: Row[] = [
+        { handle: 'B1', style: 'Parent693' },
+        { handle: 'B2', style: 'Angle693' },
+        { handle: 'B3', style: 'Standard' },
+      ];
+      const { bad, seen } = await count(version, rows, (doc) => {
+        const std = doc.dimStyles.get('STANDARD')!;
+        const style = (key: string, name: string, handle: string, asz: number, sc: number) =>
+          doc.dimStyles.set(key, { ...std, name, handle, vars: { ...std.vars, DIMASZ: asz, DIMSCALE: sc } });
+        style('PARENT693', 'Parent693', 'FFF694', 1, 1);
+        style('PARENT693$7', 'Parent693$7', 'FFF695', 4, 1.5);
+        style('ANGLE693', 'Angle693', 'FFF696', 2, 1);
+        style('ANGLE693$2', 'Angle693$2', 'FFF697', 7, 1);
+      });
+      // 시험 전제: 다시 읽은 도면의 그림이 지시선 하위 스타일 화살(4 × 1.5)을 그림(하위 스타일이 저장·읽기를 지남)
+      expect(seen.find((s) => s.startsWith('B1(')), seen.join('\n')).toContain('그린 화살 6');
       expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}\n— 본 값 —\n${seen.join('\n')}`).toEqual([]);
     });
   }
