@@ -1318,8 +1318,9 @@ export class SceneBuilder {
         const r = this.resolve(e, ctx);
         // 글자 하나를 칸마다 배치하고 공백은 조각을 내지 않는다
         this.prepWork += e.text.length;
-        // 694차: 공차는 지시선 하위 스타일($7)이 있으면 그 값(edit/dim/vars.ts `childStyleSuffix` — 분해·대칭과 같은 고르기)
-        const dv = this.dimVars(e.dimStyle, undefined, { subtype: 'TOLERANCE' });
+        // 694차: 공차는 지시선 하위 스타일($7)이 있으면 그 값(edit/dim/vars.ts `childStyleSuffix` — 분해·대칭과 같은 고르기),
+        // DSTYLE 재지정(읽을 때 푼 overrides)도 치수와 같은 재지정 풀기 한 곳(`rawDimVars`)으로
+        const dv = this.dimVars(e.dimStyle, e.overrides, { subtype: 'TOLERANCE' });
         const sc = num(dv.DIMSCALE, 1) || 1;
         const h = num(dv.DIMTXT, 2.5) * sc;
         const gap = num(dv.DIMGAP, 0.625) * sc;

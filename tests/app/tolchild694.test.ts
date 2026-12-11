@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CadDocument, Entity, MTextEntity, ToleranceEntity } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { registerModifyCommands } from '../../src/app/modify';
+import { createNewDocument } from '../../src/core/newdoc';
+import { writeDwg } from '../../src/io/dwg';
+import { writeDxf } from '../../src/io/dxf/writer';
+import { readCadFile } from '../../src/io/index';
 import { SceneBuilder, buildSpace } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
 import { type RealApp, makeApp } from '../polish/real-app';
@@ -193,4 +197,111 @@ describe('694차 ⓪: 공차는 지시선 하위 치수 스타일($7)이 있으�
     expect(mir.get('R3'), seen.join('\n')).not.toBe(mir.get('R15'));
     expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}\n— 본 값 —\n${seen.join('\n')}`).toEqual([]);
   });
+});
+
+/**
+ * 694차 ⑪(685차 결정 거리 ⑪ = 678차 다음 후보 ⓐ): 공차의 치수 스타일 재지정(ACAD 확장 자료 DSTYLE)이 읽을 때 풀리지 않아 그림·분해·대칭이
+ * 스타일 값만 썼다(확장 자료는 남아 저장 왕복은 됨). 근거: AutoCAD DXF 참조 「Dimension Style Overrides」 — "Dimension style overrides can
+ * be applied to dimension, leader, and tolerance entities."(꼴은 치수와 같은 1000 DSTYLE · 1002 { · (1070 코드, 값)… · 1002 }).
+ * 셈: 앱 쓰기(DXF·DWG AC1015·AC1032)로 재지정 든 공차(C1 DIMTXT 140 → 4 · C2 DIMSCALE 40 → 2 · 대조 C3 재지정 없음)를 쓰고 앱 읽기로
+ * 다시 읽어 진짜 App 문서에 둔 뒤 그린 글 높이·분해 MTEXT 높이·대칭 자리 ↔ 재지정 값(글 높이 4)을 스타일로 가진 공차(Big694). 다시 저장한
+ * 파일에도 재지정이 남는지(가드).
+ */
+type Fmt = 'DXF' | 'AC1015' | 'AC1032';
+
+/** ACAD 앱 DSTYLE 재지정 확장 자료 */
+function dstyle(pairs: [number, number][]): NonNullable<Entity['xdata']>[number] {
+  const items = [{ code: 1000, value: 'DSTYLE' }, { code: 1002, value: '{' }];
+  for (const [c, v] of pairs) items.push({ code: 1070, value: c } as never, { code: 1040, value: v } as never);
+  items.push({ code: 1002, value: '}' });
+  return { app: 'ACAD', items } as never;
+}
+
+/** 확장 자료에서 DSTYLE (코드, 값) 짝을 읽음(시험 쪽 셈 — 앱 읽기와 따로) */
+function dstylePairs(e: Entity | undefined): string {
+  const x = e?.xdata?.find((d) => d.app.toUpperCase() === 'ACAD');
+  if (!x) return '';
+  const i = x.items.findIndex((it) => it.code === 1000 && String(it.value).toUpperCase() === 'DSTYLE');
+  if (i < 0) return '';
+  const out: string[] = [];
+  for (let k = i + 2; k + 1 < x.items.length && x.items[k]!.code === 1070; k += 2) out.push(`${x.items[k]!.value}=${x.items[k + 1]!.value}`);
+  return out.join(',');
+}
+
+function roundTrip(doc: CadDocument, fmt: Fmt): CadDocument {
+  const bytes = fmt === 'DXF' ? writeDxf(doc).data : writeDwg(doc, { version: fmt }).data;
+  return readCadFile(bytes, fmt === 'DXF' ? 'tol694.dxf' : 'tol694.dwg');
+}
+
+const READ_ROWS: { handle: string; pairs: [number, number][] | null; want: number }[] = [
+  { handle: 'C1', pairs: [[140, 4]], want: 4 },
+  { handle: 'C2', pairs: [[40, 2]], want: 4 },
+  { handle: 'C3', pairs: null, want: 2 },
+];
+
+/** 앱 쓰기로 재지정 든 공차를 쓰고 앱 읽기로 다시 읽은 문서 */
+function readBack(fmt: Fmt): CadDocument {
+  const doc = createNewDocument('imperial');
+  const std = doc.dimStyles.get('STANDARD');
+  expect(std, 'STANDARD 치수 스타일(시험 전제)').toBeTruthy();
+  Object.assign(std!.vars, { DIMTXT: 2, DIMSCALE: 1, DIMGAP: 0.625 });
+  for (const r of READ_ROWS) {
+    const e = tol(r.handle, 'Standard');
+    if (r.pairs) e.xdata = [dstyle(r.pairs)];
+    put(doc, e);
+  }
+  return roundTrip(doc, fmt);
+}
+
+async function countRead(fmt: Fmt): Promise<{ bad: string[]; seen: string[] }> {
+  const back = readBack(fmt);
+  const bad: string[] = [];
+  const seen: string[] = [];
+  const read: ToleranceEntity[] = [];
+  for (const r of READ_ROWS) {
+    const e = back.entityIndex.get(r.handle);
+    expect(e?.type, `${fmt} 다시 읽은 ${r.handle}`).toBe('TOLERANCE');
+    // 시험 전제: 앱 쓰기·읽기가 확장 자료 DSTYLE을 그대로 지남
+    expect(dstylePairs(e), `${fmt} ${r.handle} 다시 읽은 확장 자료`).toBe(r.pairs ? r.pairs.map(([c, v]) => `${c}=${v}`).join(',') : '');
+    read.push(e as ToleranceEntity);
+  }
+  const all = (doc: CadDocument) => {
+    addStyle(doc, 'Big694', { DIMTXT: 4 }, 9);
+    for (const e of read) put(doc, { ...e, xdata: e.xdata?.map((x) => ({ app: x.app, items: [...x.items] })) } as ToleranceEntity);
+    put(doc, tol('C4', 'Big694'));
+  };
+  const drawn = drawnHeights(setup(all).doc);
+  const he = setup(all);
+  const exploded = new Map<string, number>();
+  for (const r of READ_ROWS) exploded.set(r.handle, height(await explode(he, r.handle)));
+  const hm = setup(all);
+  const mir = new Map<string, string>();
+  for (const h of ['C1', 'C2', 'C3', 'C4']) mir.set(h, pt((await mirror(hm, h)).insert));
+  // 시험 전제: 견줄 공차의 그림 글 높이 4, 재지정 없는 C3와 대칭 자리가 다름
+  expect(drawn.get('C4'), `${fmt} C4 그림`).toBe(4);
+  expect(mir.get('C4'), `${fmt} 대칭 자리`).not.toBe(mir.get('C3'));
+  // 다시 저장(같은 형식)한 파일에도 재지정이 남음
+  const again = roundTrip(back, fmt);
+  for (const r of READ_ROWS) {
+    const d = drawn.get(r.handle);
+    const x = exploded.get(r.handle)!;
+    const m = mir.get(r.handle);
+    const ref = r.want === 4 ? mir.get('C4') : mir.get('C3');
+    const kept = dstylePairs(again.entityIndex.get(r.handle));
+    seen.push(`${fmt} ${r.handle}(재지정 ${r.pairs ? r.pairs.map((p) => p.join('→')).join(',') : '없음'}): 그린 글 높이 ${d} · 분해 ${x} · 대칭 ${m} (견줄 ${ref}) · 다시 저장 ${kept || '없음'}`);
+    if (d === undefined || Math.abs(d - r.want) > 1e-9) bad.push(`${fmt} ${r.handle} 그림: 글 높이 ${d} ≠ ${r.want}`);
+    if (Math.abs(x - r.want) > 1e-9) bad.push(`${fmt} ${r.handle} 분해: MTEXT 높이 ${x} ≠ ${r.want}`);
+    if (m !== ref) bad.push(`${fmt} ${r.handle} 대칭: 자리 ${m} ≠ ${ref}`);
+    if (kept !== (r.pairs ? r.pairs.map(([c, v]) => `${c}=${v}`).join(',') : '')) bad.push(`${fmt} ${r.handle} 다시 저장: 재지정 ${kept || '없음'}`);
+  }
+  return { bad, seen };
+}
+
+describe('694차 ⑪: 공차의 DSTYLE 재지정 — 읽을 때 풀어 그림·분해·대칭이 치수와 같은 재지정 한 곳', () => {
+  for (const fmt of ['DXF', 'AC1015', 'AC1032'] as const) {
+    it(`${fmt}: DIMTXT 재지정 4·DIMSCALE 재지정 2인 공차의 그림·분해 4, 대칭 자리 = Big694(4) 공차, 대조 재지정 없는 공차 2 · 다시 저장해도 재지정 남음`, async () => {
+      const { bad, seen } = await countRead(fmt);
+      expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}\n— 본 값 —\n${seen.join('\n')}`).toEqual([]);
+    });
+  }
 });

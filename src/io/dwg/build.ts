@@ -615,10 +615,10 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
     if (n) warnings.push({ code: 'dwg.crc_mismatch', message: `객체 ${n}개의 CRC가 맞지 않습니다(내용은 그대로 읽었습니다).`, count: n, detail: { types: crcBad } });
   }
 
-  // DSTYLE 재지정
+  // DSTYLE 재지정 — 694차: 공차도(AutoCAD DXF 참조 「Dimension Style Overrides」 — 치수·지시선·공차)
   for (const p of parsed.values()) {
     const e = p.entity;
-    if (e && (e.type === 'DIMENSION' || e.type === 'LEADER')) {
+    if (e && (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE')) {
       const ov = parseDimOverrides(e.xdata);
       if (ov) e.overrides = ov;
     }

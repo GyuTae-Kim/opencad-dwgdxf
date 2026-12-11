@@ -339,8 +339,8 @@ export function xformTolerance(e: ToleranceEntity, m: Affine, opt: TransformOpti
   if (cross(Fx.gx, Fx.gy) < 0) {
     Fx = readableFrame(Fx, 1, u);
     // 585차: 그리기(build.ts TOLERANCE)와 같은 글 높이 — 표에 없는 스타일이면 STANDARD(전에는 머리말 값이라 상자 가운데·거울상 자리가 어긋남).
-    // 694차: 지시선 하위 스타일($7)이 있으면 그 값(그리기와 같은 고르기)
-    const dv = drawnDimVars(doc, { dimStyle: e.dimStyle, subtype: 'TOLERANCE' });
+    // 694차: 지시선 하위 스타일($7)이 있으면 그 값(그리기와 같은 고르기), DSTYLE 재지정도 그리기와 같이
+    const dv = drawnDimVars(doc, { dimStyle: e.dimStyle, overrides: e.overrides, subtype: 'TOLERANCE' });
     const h = (Number(dv.DIMTXT) || 2.5) * (Number(dv.DIMSCALE) || 1);
     const plain = e.text.replace(/\{\\F[^;]*;([^}]*)\}/g, '$1').replace(/%%v/gi, ' | ').replace(/\^J/g, '\\P');
     const lay = metrics().layoutMText({ text: plain, height: h, width: 0, attachment: 4, lineSpacingStyle: 1, lineSpacingFactor: 1, style: doc.textStyles.get(tableKey(String(dv.DIMTXSTY || 'Standard'))) });

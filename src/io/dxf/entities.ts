@@ -1626,6 +1626,8 @@ function mline(c: Common): MLineEntity {
 
 function tolerance(c: Common): ToleranceEntity {
   const t = c.tags;
+  // 694차: 공차의 DSTYLE 재지정도 치수·지시선처럼 푼다(AutoCAD DXF 참조 「Dimension Style Overrides」 — 치수·지시선·공차)
+  const ov = parseDimOverrides(c.base.xdata);
   return {
     ...c.base,
     type: 'TOLERANCE',
@@ -1634,6 +1636,7 @@ function tolerance(c: Common): ToleranceEntity {
     text: t.str(1),
     direction: t.point(11, { x: 1, y: 0, z: 0 }),
     ...(t.has(210) ? { extrusion: t.point(210) } : {}),
+    ...(ov ? { overrides: ov } : {}),
   } as ToleranceEntity;
 }
 
