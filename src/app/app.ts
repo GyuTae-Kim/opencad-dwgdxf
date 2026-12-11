@@ -1072,13 +1072,9 @@ export class App {
       const shown = (h: string) => st.shown(h);
       if (k === 'ALL') {
         // 모두 = 지금 공간에서 동결·잠긴 도면층을 뺀 객체 — 끈 도면층 객체는 고른다(658차 `DocState.allPick` — AutoCAD SELECT 「All」; 전에는
-        // `shown`을 써 끈 도면층 객체를 빼고 잠긴 도면층 객체를 받았다). 아직 장면에 안 든 편집 겹 객체도 같은 거르기(전에는 거르지 않았다)
-        const all = (h: string) => st.allPick(h);
-        const scene = st.scenes.get(st.space);
-        const hs = (scene?.entities ?? []).map((b) => b.handle).filter(all);
-        const ed = st.edits.get(st.space);
-        for (const b of ed?.overlay?.entities ?? []) if (!hs.includes(b.handle) && all(b.handle)) hs.push(b.handle);
-        step(hs.filter((h) => !ed?.hidden.has(h) || ed.live.has(h)), mode);
+        // `shown`을 써 끈 도면층 객체를 빼고 잠긴 도면층 객체를 받았다). 범위(장면 + 편집 겹·숨긴 객체)는 SELECTALL·QSELECT·SELECTSIMILAR와
+        // 같은 한 곳(695차 `DocState.allRange`)
+        step(st.allRange(), mode);
         this.cmd.print(`${st.selection.size}개를 찾음`);
         picked = true;
       } else if (k === 'P' || k === 'L') {
