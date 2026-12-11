@@ -229,9 +229,9 @@ describe('699차: 원호 모서리가 섞인 비연관 해치 모서리 경로 �
 });
 
 describe('699차: 대조(고치기 전에도 같음)', () => {
-  it('타원 모서리가 섞인 경로 — 결정(12-11 — 원칙)·이번 차수 원호까지: 선 시작점 꼭짓점 그립만, 변 그립·메뉴 없음', () => {
+  it('타원 모서리가 섞인 경로 — 결정(12-11 — 원칙: 끝점 꼭짓점 그립만): 변 그립·메뉴 없음(700차부터 꼭짓점 그립은 모서리마다 — hatchcurve700)', () => {
     const { h, hd } = scene('ell');
-    expect(gripPoints(hatchOf(h.doc, hd), h.doc).map((g) => g.id)).toEqual(['center', 'p0.0', 'p0.1', 'p0.2']);
+    expect(gripPoints(hatchOf(h.doc, hd), h.doc).map((g) => g.id)).toEqual(['center', 'p0.0', 'p0.1', 'p0.2', 'p0.3']);
     expect(menu(h, hd, 'p0.1')).toBeNull();
   });
 

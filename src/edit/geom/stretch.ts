@@ -568,9 +568,10 @@ type SplineEdge = Extract<ReturnType<typeof hatchEdges>[number], { type: 'spline
  * 해치 스플라인 모서리 늘이기 — 스플라인 객체(stretchSpline)와 같은 규칙(597차): 맞춤점이 하나라도 영역 안이면 맞춤점을 옮기고,
  * 조정점이 둘 이상이면 조정점·매듭·차수를 맞춤점에서 다시 구한다(그리기는 조정점이 둘 이상이면 조정점으로 그린다). 맞춤점이 안 들면
  * 안의 조정점을 옮기고 맞춤 자료를 버린다. 전에는 조정점·맞춤점을 저마다 옮겨, 맞춤점 스플라인 경계 객체는 옮긴 맞춤점을 지나게
- * 다시 지어지고 해치 채움은 옛 조정점 곡선에 남았다. 닫힘(70 비트 1)은 조각의 주기 표시로, 매듭 매개변수는 기본(현 길이 — 조각에 그 비트가 없다)
+ * 다시 지어지고 해치 채움은 옛 조정점 곡선에 남았다. 닫힘(70 비트 1)은 조각의 주기 표시로, 매듭 매개변수는 기본(현 길이 — 조각에 그 비트가 없다).
+ * 700차: 비연관 해치 꼭짓점 그립(grips.ts hatchGrip)이 스플라인 모서리 끝점만 옮길 때도 이 셈(같은 셈 한 곳)
  */
-function stretchSplineEdge(ed: SplineEdge, mvp: (q: Vec2) => Vec2): SplineEdge {
+export function stretchSplineEdge(ed: SplineEdge, mvp: (q: Vec2) => Vec2): SplineEdge {
   const moved = (a: readonly Vec2[], b: readonly Vec2[]) => a.some((q, i) => q.x !== b[i]!.x || q.y !== b[i]!.y);
   const fit = ed.fitPoints ?? [];
   const fit1 = fit.map(mvp);

@@ -6,7 +6,7 @@
 import type { App } from './app';
 import { h } from './ui/dom';
 import { btn, ensureMgrStyle, fail, pickList, prefGet, prefSet, resultDialog, row, textIn } from './mgr-ui';
-import { NOT_KEPT, mergeChanged, prefFields } from './prefstore';
+import { NOT_KEPT, mergeChanged, prefFields, prefJson, unknownFields, withUnknown } from './prefstore';
 
 export const ALIAS_KEY = 'opencad.aliases.v1';
 
@@ -33,9 +33,14 @@ export function loadAliasStore(): AliasStore {
   }
 }
 
-/** 이 브라우저에 남겼으면 true(못 남기면 이 창만 — prefstore) */
+/**
+ * 이 브라우저에 남겼으면 true(못 남기면 이 창만 — prefstore). 700차: 저장소 지금 값의 모르는 칸(set·removed 밖 — 이 앱보다 새 판 탭이 더한 칸)은
+ * 그대로 낸다(prefstore unknownFields·withUnknown 한 곳 — 다시 쓸 수 없는 깊은 칸만 뺌). 전에는 아는 칸만 써 그 칸을 지웠다
+ */
 export function saveAliasStore(s: AliasStore): boolean {
-  return prefSet(ALIAS_KEY, !Object.keys(s.set).length && !s.removed.length ? null : JSON.stringify(s));
+  const rest = unknownFields(prefJson(ALIAS_KEY), ['set', 'removed']);
+  const empty = !Object.keys(s.set).length && !s.removed.length && !Object.keys(rest).length;
+  return prefSet(ALIAS_KEY, empty ? null : withUnknown(rest, s));
 }
 
 /** 별칭으로 쓸 수 있는 글(영문·숫자·몇몇 기호, 공백·쉼표 없이) */
