@@ -1601,6 +1601,9 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   661~685차 남은 판단·근거·표본·큰 것(줄 · 요약 · 정해야 할 것 · 풀리는 근거):
   ① 660차 ⓐⓑⓒ — LAYVPI·도면층 특성 관리자 VP 동결 칸의 잠긴 뷰포트·치수 구속의 잠긴 선(진짜 App 셈 길 없음 — 과도 구속 대화 상자 길)·구속 고리
   `lockedInStore` 같은 셈 두 곳 · 잠금을 뷰포트 도면층으로 볼지 대상 도면층으로 볼지·모을지 · LAYVPI 잠금 문장(없으면 리드 판단).
+  — **풀림(690차 — 근거: LAYVPI 도움말 「This command automates the process of using VP Freeze in the Layer Properties Manager.」(잠금 문장 없음 —
+  660차 원칙)·포럼 「if pspace vport is on a locked layer, then you cannot display lock the vport」(잠금은 뷰포트 자신의 도면층); LAYVPI·관리자 VP 동결
+  메뉴는 잠긴 도면층 뷰포트를 빼고, 치수 구속은 가드 + `lockedInStore` 한 곳으로 모음; 진짜 App 13 가운데 3 틀림 `tests/app/lockvpi690.test.ts`)**
   ② 661차 ⓑ — 도면이 하나도 없을 때 다시 부르기는 옛 동작(마지막으로 쓴 값) · 그대로 둘지 · AutoCAD 도면 없는 상태 문장.
   ③ 666차 ⓐ — 다른 도면 붙여넣기에서 더한 축척 표현의 자리가 지금 표현에서 시작(축척마다 옮긴 문자·치수 문자 자리를 들고 오지 않음) · 들고 올지(레코드를
   받는 도면 축척 핸들로 바꿔 옮기는 길 — 큼) · 붙여넣기가 축척마다 자리를 지킨다는 AutoCAD 문장 또는 표본. — **풀림(687차 — 근거: ANNORESET
@@ -1634,6 +1637,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   drawing and stores them on the Clipboard.」 — 클립보드는 복사한 때 객체를 담아 둠(낱 문장 없음 — 원칙); 문자는 같은 도면이어도 복사한 때 레코드를
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
+- [x] LAYVPI·도면층 관리자 VP 동결이 잠긴 도면층 뷰포트를 바꾸지 않게 · 구속 풀이의 잠긴 객체 셈 한 곳(690차 — 리드가 정함, 사용자 12-11 「근거는
+  찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ① = 660차 ⓐⓑⓒ): ⓐ LAYVPI(`app/vpcmds.ts`)가 다른 뷰포트 가운데 잠긴 도면층 뷰포트도
+  동결하고, 도면층 특성 관리자 필터 문맥 메뉴 「뷰포트 — 동결·동결 해제」(`app/layerfilter-core.ts`)가 잠긴 도면층인 지금 뷰포트의 동결 목록을 바꾸던 것을
+  VPLAYER와 같은 `changeableVps`·`unlockedOnly`로 고침(근거 — LAYVPI 도움말 「automates the process of using VP Freeze in the Layer Properties Manager」 +
+  660차 원칙). ⓒ 잠금은 뷰포트 자신의 도면층(포럼 받아들여진 답) — 동결할 도면층의 잠금은 보지 않음(가드). ⓑ DIMCONSTRAINT 각도·선형 객체(과도 구속
+  대화 상자 길)·ROTATE 뒤 다시 풀기는 잠긴 선을 움직이지 않음(가드) — 같은 셈 몸 두 곳(`constraints-pick`·`constraints-hook`)을 `constraints-hook`
+  `lockedInStore(st, adding)` 한 곳으로 모음. 고치기 전 진짜 App 13 가운데 3 틀림(`tests/app/lockvpi690.test.ts`). 바뀐 동작은 CHANGELOG 690차 절.
+  다음 후보(690차 셈 — 코드만): ⓐ 도면층 상태 복원(`app/layerstate-core.ts` — 현재 뷰포트 VP 동결을 복원할 때 그 뷰포트가 잠긴 도면층이어도 동결 목록을
+  바꿈; 도면층 표 바꿈과 한 묶음이라 갈래 판단 섞임 — 근거 먼저) ⓑ **리드 판단 거리(새 근거)**: 잠긴 도면층 객체에 구속을 더하는 것 — Autodesk 포럼
+  「Dimensioning off of a locked layer」에 AutoCAD 오류 「Object is on a locked layer and cannot be constrained」(검색 요지, 원문 403)가 여럿 적힘 — 12-10
+  결정(그대로: 움직이지 않는 객체로 셈)과 부딪침; 거르면 GEOMCONSTRAINT·AUTOCONSTRAIN·DIMCONSTRAINT 고르기와 660차 시험이 함께 바뀜.
 - [x] 복사한 주석 객체의 필드 사전·분해로 드러난 안쪽 주석 객체의 축척 표현(688차 — 리드가 정함, 사용자 12-11 「근거는 찾아서 해결하고 멈추지말고
   계속 차수 진행해」 — 687차 위험 ⓑ·685차 결정 거리 ⑤): ⓪ 필드(ACAD_FIELD) 붙은 주석 문자 붙여넣기를 진짜 App으로 셈 — 687차 뒤 사본은 관리자만·원본
   필드 그대로(주석 아닌 문자와 같음 — 가드); 같은 셈에서 같은 도면 COPY가 필드 사전을 원본과 함께 쥐던 것을 고침(`edit/annoscale/edit.ts` `cloneChain`이

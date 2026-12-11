@@ -3,6 +3,47 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(690차): LAYVPI·도면층 관리자 VP 동결이 잠긴 도면층 뷰포트를 바꾸지 않게 · 구속 풀이의 잠긴 객체 셈 한 곳
+
+주제는 리드가 정함(사용자 12-11 「근거는 찾아서 해결하고 멈추지말고 계속 차수 진행해」 — 685차 결정 거리 ① = 660차 ⓐⓑⓒ).
+
+**ⓐ LAYVPI·도면층 특성 관리자 VP 동결.** LAYVPI 도움말
+(https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-Core/files/GUID-DFCF08D6-5E63-4EC4-85D5-B1BA32008A36.htm): 「Freezes selected layers in all
+layout viewports except the current viewport.」·「This command automates the process of using VP Freeze in the Layer Properties Manager.」 — VP 동결
+도움말(https://help.autodesk.com/cloudhelp/2017/ENU/AutoCAD-LT-MAC/files/GUID-371933EB-F74A-4C90-A19E-CD974275F809.htm 「use the column labeled VP
+Freeze to freeze one or more layers in the current layout viewport」)과 함께 잠금 문장은 없다. VP 동결 목록은 뷰포트 객체가 쥐므로(VPLAYER와 같음)
+근거 — 원칙(660차: 뷰포트 객체를 바꾸는 길이면 잠긴 도면층 뷰포트는 뺌 — 도면층 잠금 「none of the objects on that layer can be modified」).
+
+**ⓒ 잠금은 어느 도면층으로 보나.** Autodesk 포럼 「viewport lock does not work」(https://forums.autodesk.com/t5/autocad-forum/viewport-lock-does-not-work/m-p/12047543
+— 검색 요지만, 사이트가 읽기를 막음)의 받아들여진 답 「if pspace vport is on a locked layer, then you cannot display lock the vport」 — **뷰포트 객체
+자신의 도면층 잠금**을 본다(659·660차와 같음). 동결할 대상 도면층의 잠금은 보지 않는다(VP 동결은 그 도면층의 객체를 바꾸지 않음 — 원칙).
+
+**ⓑ 치수 구속의 잠긴 선.** DIMCONSTRAINT(각도·선형 객체)도 기하 구속과 같은 `lockedInStore`로 잠긴 선을 움직이지 않는 객체로 보고, ROTATE 뒤
+다시 풀기도 같다 — 첫 셈 0(가드). 다만 같은 셈 몸이 두 파일에 따로 있어(`app/constraints-pick.ts` `lockedHandles`+`lockedInStore`,
+`app/constraints-hook.ts` `lockedOf`+`lockedInStore`) `constraints-hook`의 `lockedInStore(st, adding)` 한 곳으로 모았다(구속 명령 쪽은 지금 문서로
+부르는 감쌈 — 동작 같음). 과도 구속 대화 상자 길(선 하나 길이 구속)도 진짜 App으로 셌다.
+- 덧(리드 판단 거리 — 새 근거): Autodesk 포럼 「Dimensioning off of a locked layer」(https://forums.autodesk.com/t5/autocad-forum/dimensioning-off-of-a-locked-layer/td-p/8902317
+  — 검색 요지만, 원문 403)에 AutoCAD 오류 「Object is on a locked layer and cannot be constrained」와 「You can't constrain two objects if one of them is on a
+  locked layer」가 여럿 적혀 있다 — 12-10 결정(잠긴 객체에 구속을 더해도 그대로)과 부딪친다. 이번 차수는 고치지 않았다(ROADMAP 690차 줄).
+
+### 바뀐 동작
+- LAYVPI: 다른 뷰포트 가운데 잠긴 도면층 뷰포트는 동결하지 않고 「잠긴 도면층의 객체 n개는 뺐습니다.」를 알림(`app/vpcmds.ts` — VPLAYER와 같은 `changeableVps`).
+- 도면층 특성 관리자 필터 문맥 메뉴 「뷰포트 — 동결·동결 해제」: 지금 뷰포트가 잠긴 도면층이면 바꾸지 않고 같은 알림(`app/layerfilter-core.ts` — 같은 `unlockedOnly`).
+  이 관리자에는 줄마다 「VP 동결」 칸이 없고(「새 VP 동결」 칸만) 지금 뷰포트 동결 목록을 바꾸는 관리자 길은 이 메뉴뿐이다.
+
+진짜 App으로 셌다(`tests/app/lockvpi690.test.ts` — 고치기 전 13 가운데 3 틀림):
+
+| 꼴 | 고치기 전 | 고친 뒤 |
+|---|---|---|
+| LAYVPI — 다른 뷰포트가 잠긴 도면층 | 동결함 | 빼고 알림 |
+| VP 동결 칸 동결·동결 해제 — 지금 뷰포트가 잠긴 도면층 | 바꿈(1) | 바꾸지 않고 알림(0) |
+| 가드: 잠기지 않은 뷰포트(LAYVPI·동결·동결 해제) · LAYVPI 지금 뷰포트만 잠김 · 동결할 도면층이 잠김 | 바꿈 | 바꿈 |
+| 가드: DIMCONSTRAINT 각도 45°(잠긴 선 뒤에 고름)·선형 객체(잠긴 선 길이 20)·ROTATE 뒤 다시 풀기 — 잠긴 선 | 안 움직임 | 안 움직임 |
+
+- 끝 묶음 116파일(바꾼 src 넷을 글로 읽는 시험 7·바꾼 함수·명령 이름 24·명령 목록·무게표 시험 7·확장자로 src를 훑는 시험 77·구속 사전 시험 1)
+  — 첫 번에 116 통과(시험 783·건너뜀 2·실패 0). typecheck 오류 0. 수정일 2026-12-11T01:40:13Z, 「SEO check passed」·「i18n check passed」.
+  첫 화면 조각(index·theme·i18n) 바뀜 없음 — 바꾼 모듈은 모두 editor 조각. node 명령은 모두 공용 잠금 안 bounded-log-run 시간 상한 안에서(7-3).
+
 ## 2026-12-11(689차): CI — 시험 조각 무게표 다시 맞춤(무게 없는 시험 10 — 한도 12 막힘 풀기, 680차 꼴)
 
 ### 무게표 다시 맞춤
