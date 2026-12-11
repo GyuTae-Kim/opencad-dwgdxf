@@ -50,16 +50,40 @@ describe('워크플로 액션 판(Node 24)', () => {
       readFileSync(join(dir, f), 'utf8')
         .split('\n')
         .forEach((line, i) => {
-          const m = /^\s*(?:-\s+)?uses:\s*([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@v(\d+)/.exec(line);
+          // 695차: 커밋 SHA로 고정한 줄(`@<40자> # vN.N.N` — 아래 제3자 고정 시험)은 판 주석의 큰 판으로 센다
+          const m = /^\s*(?:-\s+)?uses:\s*([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@(?:v(\d+)|[0-9a-f]{40}\s+#\s*v(\d+))/.exec(line);
           if (!m) return;
           seen++;
-          const [, name, major] = m;
+          const name = m[1];
+          const major = m[2] ?? m[3];
           const min = NODE24[name!];
           if (min === undefined) fails.push(`${f}:${i + 1} ${name} — 표에 없는 액션(그 판의 runs.using을 보고 표에 더한다)`);
           else if (Number(major) < min) fails.push(`${f}:${i + 1} ${name}@v${major} — Node 24 판은 v${min}부터`);
         });
     }
     expect(seen, '워크플로 uses 줄을 찾지 못함').toBeGreaterThan(10);
+    expect(fails).toEqual([]);
+  });
+
+  /**
+   * 695차(STEP 494차와 같은 꼴): GitHub 「Secure use reference」 「Pin references to actions to a commit SHA in your workflow files.」 —
+   * GitHub 밖 제3자 액션(`actions/` 밖)은 40자 커밋 SHA로 고정하고 판 주석(`# vN.N.N`)을 단다(태그는 옮길 수 있다). `actions/*`는 범위 밖
+   */
+  it('제3자 액션은 40자 커밋 SHA와 판 주석으로 고정한다', () => {
+    const dir = join(process.cwd(), '.github/workflows');
+    const fails: string[] = [];
+    let third = 0;
+    for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+      readFileSync(join(dir, f), 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          const m = /^\s*(?:-\s+)?uses:\s*([\w.-]+)\/[\w./-]+@(\S+)(.*)$/.exec(line);
+          if (!m || m[1] === 'actions') return;
+          third++;
+          if (!/^[0-9a-f]{40}$/.test(m[2]!) || !/^\s+#\s*v\d+\.\d+\.\d+\s*$/.test(m[3]!)) fails.push(`${f}:${i + 1} ${line.trim()} — 40자 커밋 SHA + 「# vN.N.N」 주석이 아님`);
+        });
+    }
+    expect(third, '제3자 액션 줄(gh-pages 올리기)을 찾지 못함').toBeGreaterThan(0);
     expect(fails).toEqual([]);
   });
 });
