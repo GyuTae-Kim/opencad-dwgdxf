@@ -14,23 +14,26 @@ import { paperOf, paperSizeText } from './papers';
 import { type SpaceScene, paperInfo } from './scene';
 import { form } from './ui/dom';
 import { ft } from './filetext';
-import { mergeChanged } from './prefstore';
+import { mergeChanged, unknownFields, withUnknown } from './prefstore';
 
 const KEY = 'opencad.plotstamp';
 let cached: PlotStampSettings | null = null;
 /** 마지막 쓰기가 보관소에 남았는가 */
 let kept = true;
 
-/** 보관소의 설정(못 읽거나 없으면 기본값) */
-function storedStamp(): PlotStampSettings {
-  let raw: unknown = null;
+/** 보관소의 값을 JSON으로 읽은 것 그대로(못 읽거나 없으면 null) */
+function storedRaw(): unknown {
   try {
     const t = localStorage.getItem(KEY);
-    raw = t ? JSON.parse(t) : null;
+    return t ? JSON.parse(t) : null;
   } catch {
-    raw = null;
+    return null;
   }
-  return normalizeStamp(raw);
+}
+
+/** 보관소의 설정(못 읽거나 없으면 기본값) */
+function storedStamp(): PlotStampSettings {
+  return normalizeStamp(storedRaw());
 }
 
 /** 지금 플롯 스탬프 설정 */
@@ -45,9 +48,12 @@ export function plotStampSettings(): PlotStampSettings {
  */
 export function savePlotStampSettings(s: PlotStampSettings, before?: PlotStampSettings): void {
   // 앞 쓰기를 남기지 못했으면(보관소를 못 씀) 이 창 기억이 지금 값이다
-  cached = before ? normalizeStamp(mergeChanged(kept ? storedStamp() : before, before, s)) : { ...s };
+  const raw = kept ? storedRaw() : null;
+  cached = before ? normalizeStamp(mergeChanged(kept ? normalizeStamp(raw) : before, before, s)) : { ...s };
   try {
-    localStorage.setItem(KEY, JSON.stringify(cached));
+    // 700차: 보관소 지금 값의 모르는 칸(설정 칸 밖 — 이 앱보다 새 판 탭이 더한 칸)은 그대로 낸다(prefstore 한 곳 — 다시 쓸 수 없는 깊은 칸만 뺌).
+    // 전에는 아는 칸만 고른 값(normalizeStamp)으로 다시 써 그 칸을 지웠다
+    localStorage.setItem(KEY, withUnknown(unknownFields(raw, Object.keys(DEFAULT_STAMP)), cached));
     kept = true;
   } catch {
     /* 보관소를 못 쓰면 이번 세션만 */

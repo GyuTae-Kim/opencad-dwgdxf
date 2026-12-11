@@ -89,19 +89,61 @@ export function mergeChanged<T>(now: unknown, before: T, after: T): T {
   return after;
 }
 
-/**
- * 묶음 값(JSON 하나에 여러 칸) 쓰기: 쓰기 직전 저장소를 다시 읽어 이 탭이 바꾼 칸만 얹어 쓴다 — 이 탭이 읽어 둔 옛 값 전체로 다시 써
- * 다른 탭이 그 사이 바꾼 다른 칸을 지우지 않게(380차). before는 이 탭이 고치기 전에 본 값, after는 고친 값. 쓴 값(합친 것)을 돌려준다
- */
-export function prefMerge<T>(key: string, before: T, after: T): T {
-  let now: unknown;
+/** 보관 값을 JSON으로 읽은 것 그대로(없거나 깨졌으면 undefined — 700차, prefMerge에서 옮김) */
+export function prefJson(key: string): unknown {
   try {
     const raw = prefGet(key);
-    now = raw === null ? undefined : JSON.parse(raw);
+    return raw === null ? undefined : JSON.parse(raw);
   } catch {
-    now = undefined;
+    return undefined;
   }
-  const merged = mergeChanged(now, before, after);
-  prefSet(key, JSON.stringify(merged));
+}
+
+/**
+ * 묶음 값의 모르는 칸(700차): 저장소에서 읽은 값 raw에서 아는 칸(known) 밖의 칸 — 이 앱보다 새 판 탭이 더한 칸이다. 다시 쓸 때 그대로 낸다
+ * (근거 Protocol Buffers 「Unknown Fields」 — SKP 486·488·STEP 497·NC 505와 같은 꼴). `__proto__`는 옮기지 않는다. 객체가 아니면 없음
+ */
+export function unknownFields(raw: unknown, known: readonly string[]): Record<string, unknown> {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([k]) => k !== '__proto__' && !known.includes(k)));
+}
+
+/**
+ * 모르는 칸(rest) 뒤에 아는 칸(v)을 얹은 JSON 글(700차). 다시 쓸 수 없을 만큼 깊은 칸(JSON.stringify RangeError)이 있으면 그 칸만 빼고 쓴다
+ * (리드 결정 — 사용자가 바꾼 설정이 남는 것이 먼저이고, 다시 쓸 수 없는 칸은 어차피 지킬 수 없다; SKP 486·488과 같음)
+ */
+export function withUnknown(rest: Record<string, unknown>, v: object): string {
+  try {
+    return JSON.stringify({ ...rest, ...v });
+  } catch {
+    const ok = Object.entries(rest).filter(([, x]) => {
+      try {
+        JSON.stringify(x);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return JSON.stringify({ ...Object.fromEntries(ok), ...v });
+  }
+}
+
+/**
+ * 묶음 값(JSON 하나에 여러 칸) 쓰기: 쓰기 직전 저장소를 다시 읽어 이 탭이 바꾼 칸만 얹어 쓴다 — 이 탭이 읽어 둔 옛 값 전체로 다시 써
+ * 다른 탭이 그 사이 바꾼 다른 칸을 지우지 않게(380차). before는 이 탭이 고치기 전에 본 값, after는 고친 값. 쓴 값(합친 것)을 돌려준다.
+ * 700차: 지금 값의 모르는 칸은 그대로 남고(위 합치기), 다시 쓸 수 없는 깊은 칸만 빠진다(withUnknown — 전에는 JSON.stringify가 던져 저장이 예외)
+ */
+export function prefMerge<T>(key: string, before: T, after: T): T {
+  const merged = mergeChanged(prefJson(key), before, after);
+  let text: string;
+  try {
+    text = JSON.stringify(merged);
+  } catch {
+    // 아는 칸 = before·after의 칸. 그 밖에서 다시 쓸 수 없는 칸만 뺀다(합친 값은 늘 객체 — 깊은 값은 저장소에서 온 칸뿐)
+    const known = [...Object.keys(isRecord(before) ? before : {}), ...Object.keys(isRecord(after) ? after : {})];
+    const m = merged as Record<string, unknown>;
+    text = withUnknown(unknownFields(m, known), Object.fromEntries(Object.entries(m).filter(([k]) => known.includes(k))));
+  }
+  prefSet(key, text);
   return merged;
 }
