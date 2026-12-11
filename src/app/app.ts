@@ -368,7 +368,7 @@ export class App {
     return this.recall.command;
   }
   private set lastCommand(name: string | null) {
-    this.recall.command = this.noDocRecall.command = name;
+    this.recall.command = name;
   }
   private groupSerial = 0;
   /** 고른 핸들을 넓히는 고리(PICKSTYLE 그룹 선택 등) */
@@ -452,13 +452,12 @@ export class App {
     return m;
   }
   /**
-   * 도면이 없을 때(시작 화면·모두 닫은 뒤)의 마지막 점·직전 명령 — 전처럼 마지막으로 쓴 값(앱 하나; 270차 — 모두 닫은 뒤 Enter가 직전
-   * 명령을 다시 불러 「열린 도면이 없습니다」를 알림). 두 접근자의 set이 지금 도면 칸과 함께 적는다
+   * 지금 도면의 마지막 점·직전 명령 칸(661차 — `lastPoint`·`lastCommand`가 읽고 쓰는 한 곳). 도면이 없으면(시작 화면·모두 닫은 뒤)
+   * 버리는 빈 단서 — 다시 부를 명령·마지막 점이 없다(695차: 전에는 App 하나의 칸에 마지막으로 쓴 값을 들어 모두 닫은 뒤 Enter가 닫은
+   * 도면의 명령을 다시 불렀다; AutoCAD 「AutoCAD does not have a command line in a zero document state.」)
    */
-  private readonly noDocRecall: Pick<DocMemo, 'point' | 'command'> = { point: null, command: null };
-  /** 지금 도면의 마지막 점·직전 명령 칸(661차 — `lastPoint`·`lastCommand`가 읽고 쓰는 한 곳) */
   private get recall(): Pick<DocMemo, 'point' | 'command'> {
-    return this.active ? this.pickMemoOf(this.active) : this.noDocRecall;
+    return this.pickMemoOf(this.active);
   }
   /** 직전 선택(P 옵션) — 지금 도면의 */
   get lastSelection(): string[] {
@@ -479,7 +478,7 @@ export class App {
     return this.recall.point;
   }
   set lastPoint(p: LastPoint) {
-    this.recall.point = this.noDocRecall.point = p;
+    this.recall.point = p;
   }
   private cursorWorld: Pt | null = null;
   private windowStart: { screen: Pt; world: Pt; viaClick: boolean } | null = null;

@@ -166,7 +166,7 @@ describe('보기 모드의 명령 밖 오류는 오류 알림으로(270차)', ()
     expect(h.mv.card.hidden).toBe(true);
   });
 
-  it('도면을 모두 닫은 뒤 Enter로 직전 재기를 반복하면 「열린 도면이 없습니다」를 알림으로, 다음 도면의 카드에 묵은 줄로 남지 않는다', async () => {
+  it('도면을 모두 닫은 뒤 재기를 부르면 「열린 도면이 없습니다」를 알림으로, 다음 도면의 카드에 묵은 줄로 남지 않는다', async () => {
     const h = setup();
     h.st.space = MODEL_SPACE;
     void h.app.run('DIST');
@@ -177,7 +177,13 @@ describe('보기 모드의 명령 밖 오류는 오류 알림으로(270차)', ()
     const st = h.st;
     h.app.active = null;
     h.mv.refresh();
+    // 695차: 도면이 없으면 다시 부를 직전 명령이 없어 Enter는 아무것도 하지 않는다(전에는 닫은 도면의 재기를 다시 불렀다 — 이 시험의 옛 수단)
+    const n = h.out().length;
     enter(h);
+    await settle();
+    expect(h.out().length).toBe(n);
+    expect(calls()).toEqual([]);
+    void h.app.run('DIST');
     await settle();
     expect(h.out().at(-1)).toBe(NO_DOC);
     // 전에는 도면이 없어 카드가 숨어 보이지 않았다
