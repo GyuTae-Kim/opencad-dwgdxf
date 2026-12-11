@@ -43,7 +43,8 @@ export function registerTableCommands(app: App): void {
     name: 'STYLE',
     aliases: ['ST', 'DDSTYLE'],
     title: '문자 스타일',
-    run: () => textStyleDialog(app),
+    // 상자 한 번(STYLE 명령 하나) 안의 확정은 명령 묶음 하나 — U 한 단계(708차)
+    run: (ctx) => textStyleDialog(app, ctx.group),
   });
 
   // ------------------------------------------------------------- LINETYPE

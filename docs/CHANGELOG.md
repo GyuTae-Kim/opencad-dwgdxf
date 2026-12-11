@@ -3,6 +3,26 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(708차): 표·여러 줄·문자 스타일 대화 상자와 UCS 관리자 한 번은 U 한 단계·스타일 대화 상자 전수 셈
+
+주제는 리드가 정함(707차 다음 후보 TABLESTYLE + 다른 스타일·관리자 대화 상자 전수 셈 — 둘이 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).
+
+**근거.** 707차와 같음 — Autodesk 「UNDO (Command)」 「Reverses the effect of commands.」(명령 하나 = 명령 취소 한 단계, 원칙 12-11). 새 검색 0.
+
+### 바뀐 동작
+- 대화 상자 명령 한 번 안의 확정은 모두 그 명령의 묶음 하나(`ctx.group` — 707차 치수 스타일 관리자와 같은 꼴)라, 상자를 닫은 뒤 U 한 번이 그 상자에서
+  한 일을 모두 되돌리고 REDO가 모두 다시 한다. 전에는 단추마다 따로 확정해 U가 마지막 단추만 되돌렸다(상자를 두 번 열면 U 두 번 — 전과 같음).
+  - 표 스타일(TABLESTYLE — 현재로 설정·새로 만들기·수정·삭제, `app/tablecmds.ts`)
+  - 여러 줄 스타일(MLSTYLE — 현재로 설정·새로 만들기·수정·이름 바꾸기·삭제, `app/mlinecmds.ts`)
+  - 문자 스타일(STYLE — 적용·현재로 설정·새로 만들기·이름 바꾸기·삭제, `app/textedit/styledlg.ts` `textStyleDialog(app, group?)`·`app/tables.ts`)
+  - UCS 관리자(UCSMAN — 현재로 설정·삭제, `app/ucs.ts` — 「현재로 설정」은 `applyUcs`에 명령 ctx를 넘김)
+- 전수 셈(`session.commit` 줄에 묶음이 없는 55줄에서 대화 상자 명령을 가름): 다중 지시선 스타일(MLEADERSTYLE)·도면층 상태 관리자(LAYERSTATE)·뷰 관리자(VIEW)는
+  이미 명령 묶음 하나(MLEADERSTYLE은 진짜 App 가드), 선종류 관리자·소거·단위·점 스타일은 「확인」 한 번에 확정 하나 — 같음.
+- 셈 자리: 고치기 전 진짜 App — 상자 한 번에 단추 둘(현재로 설정 + 삭제) 4칸 모두 틀림(U 뒤 `$CTABLESTYLE`·`$CMLSTYLE`·`$TEXTSTYLE`·`$UCSNAME`·`$UCSORG`가
+  바뀐 채), 가드 2칸 같음(MLEADERSTYLE 새로 만들기 + 현재로 · TABLESTYLE 두 번 → U 한 번은 뒤 상자만)(`tests/app/stylemgr708.test.ts`). 새 원문 0.
+- 다음 후보: 도면층 팔레트(모드 없는 창 — 명령 밖 확정, AutoCAD UNDO 조정 「Layer」(도면층 대화 상자 작업 합치기) 판단 섞임) · -LAYER(명령행 — 옵션마다 확정,
+  명령 하나 = 한 단계 원칙) · 700차 전수 셈 「남음」의 다음 열린 항목.
+
 ## 2026-12-11(707차): 치수 스타일 관리자 한 번은 U 한 단계·637차 남은 명령(-OBJECTSCALE·-INSERT·TABLE·MLEADER) U 한 단계 가드
 
 주제는 리드가 정함(706차 다음 후보 둘 — 둘째가 남은 명령 넷을 모두 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).

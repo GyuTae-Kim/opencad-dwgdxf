@@ -1681,6 +1681,15 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 표·여러 줄·문자 스타일 대화 상자와 UCS 관리자 한 번은 U 한 단계 · 스타일 대화 상자 전수 셈(708차 — 리드가 정함, 707차 다음 후보 ⓐ + 전수 셈):
+  ① ⓐ TABLESTYLE → **고침** — 근거 707차와 같음(「UNDO (Command)」 「Reverses the effect of commands.」 — 원칙 12-11: 명령 하나 = U 한 단계): 상자 안 모든 확정을
+  그 명령 묶음 하나로(`app/tablecmds.ts` `ctx.group`) ② 전수 셈(`session.commit` 줄에 묶음 없음 55줄 → 대화 상자 명령 가름) → 같은 꼴 셋 **고침** — MLSTYLE
+  (`app/mlinecmds.ts`)·STYLE(`app/textedit/styledlg.ts` `textStyleDialog(app, group?)`·`app/tables.ts`)·UCSMAN(`app/ucs.ts` — 삭제 `group`·현재로 `applyUcs(…, ctx)`);
+  **풀림 — 같음**: MLEADERSTYLE(진짜 App 가드)·LAYERSTATE·VIEW(이미 `ctx.group`)·LINETYPE·PURGE·UNITS·DDPTYPE(확인 한 번에 확정 하나).
+  고치기 전 진짜 App — 상자 한 번(단추 둘) 4 가운데 4 틀림, 가드 둘(MLEADERSTYLE·TABLESTYLE 두 번) 같음(`tests/app/stylemgr708.test.ts`). 새 원문 0. 바뀐 동작은 CHANGELOG 708차 절.
+  ①②가 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 709차로(지시문).
+  다음 후보(708차): ⓐ 도면층 팔레트(모드 없는 창 — 명령 밖 확정 `layers.ts` `setCurrentLayer`·`deleteLayer`·`renameLayer`; AutoCAD UNDO 조정 「Layer」(도면층 대화 상자
+  작업 합치기 — 켜고 끄는 설정) 판단 섞임) ⓑ -LAYER(명령행 — `layercmd.ts` 옵션마다 확정, 명령 하나 = 한 단계 원칙으로 셀지) ⓒ 700차 셈 「남음」 다음 열린 항목.
 - [x] 치수 스타일 관리자 한 번은 U 한 단계 · 637차 남은 명령 U 한 단계 가드(707차 — 리드가 정함, 706차 다음 후보 ⓐⓑ): ① ⓐ → **고침** — 근거 「UNDO (Command)」
   「Reverses the effect of commands.」·조정(C) Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」·「Dimension Style
   Manager」(새로 만들기·현재로·수정·재지정·비교 모두 DIMSTYLE 하나 안) — 근거 — 원칙(12-11): 관리자 한 번 안의 모든 확정을 그 명령 묶음 하나로(`app/dimstyle.ts`
@@ -1689,6 +1698,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   고치기 전 진짜 App — 관리자 1 가운데 1 틀림, 대조(관리자 둘) 하나·남은 명령 넷 같음(`tests/app/openitems707.test.ts`). 새 원문 0. 바뀐 동작은 CHANGELOG 707차 절.
   ②가 넷을 다 써 700차 전수 셈 「남음」의 다음 열린 항목은 708차로(지시문).
   다음 후보(707차): ⓐ 표 스타일(TABLESTYLE) 대화 상자도 단추마다 묶음 없이 확정(`app/tablecmds.ts` — 코드 셈만; 같은 원칙으로 셀지) ⓑ 700차 셈 「남음」 다음 열린 항목.
+  (708차 덧말: ⓐ **고침(708차 — 진짜 App 4 가운데 4 틀림 → TABLESTYLE·MLSTYLE·STYLE·UCSMAN 모두 `ctx.group` 하나)** · ⓑ 709차로 — 위 708차 줄)
 - [x] 단추 든 알림 수 한도 · PDFCLIP·CLIP 미리 고른 언더레이 · 치수 스타일 「수정」 U 한 단계(706차 — 리드가 정함, 705차 다음 후보 ⓐⓑ + 700차 전수 셈
   「남음」의 다음 열린 항목 637차 다음 후보 ①): ① 705차 ⓐ → **고침** — 근거 STEP `pushToast` 꼴·WCAG 2.2.1(705차): 단추 든 알림도 같은 수 한도(셋·낮은 화면 둘)를
   저희끼리, 넘으면 새 알림·초점 든 알림은 두고 가장 오래된 안내(되돌리기)부터; 떼기 한 길 `app/ui/dom.ts` `dropToast`(단추·✕·한도)가 닫힘 시계까지 거둬
@@ -1772,6 +1782,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (705차 풂 — 702차 다음 후보 ⓑ 풀림·703차 다음 후보 ⓐⓑ 풀림·443차 (2) 풀림, 위 705차 줄)
   (706차 풂 — 637차 다음 후보 ①(= 636차 ①)의 치수 스타일 관리자 「수정」 고침, 위 706차 줄)
   (707차 풂 — 637차 다음 후보 ①(= 636차 ③)의 남은 명령 넷 풀림 — 같음, 706차 다음 후보 ⓐ 고침, 위 707차 줄)
+  (708차 풂 — 707차 다음 후보 ⓐ TABLESTYLE 고침 + 같은 꼴 MLSTYLE·STYLE·UCSMAN 고침, 다음 열린 항목은 709차로, 위 708차 줄)
   다음 후보(700차): ⓐ 아는 묶음 칸 안쪽에 숨은 깊은 모르는 칸(`prefMerge`가 안쪽 객체를 합친 칸)은 아직 던질 수 있음 ⓑ `ui/mobileview.ts` 보기 스냅
   목록이 모르는 스냅 이름(새 판 값)을 거름 — 칸이 아니라 값 ⓒ 끝이 조정점·맞춤점이 아닌(열린 매듭) 스플라인 모서리 경로는 그대로(끌기만).
 - [x] 원호 모서리가 섞인 해치 경계 그립 · 장면 전 「모두」 고르기의 숨은 주석 객체·전체 용지 뷰포트(699차 — 리드가 정함, 685차 결정 거리 ⑧ 3부 =
