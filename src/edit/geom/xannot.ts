@@ -48,6 +48,23 @@ function dir3(m: Affine, v: Vec3): Vec3 {
 }
 
 /**
+ * 분해로 드러난 객체 → 블록 정의 안 그 객체(688차 — 685차 결정 거리 ⑤): 새 객체는 확장 사전을 떼므로(`freshEntity`) 주석 축척 확정 고리가
+ * 안쪽 주석 객체(주석 블록 참조·주석 문자)를 새 객체로 보고 지금 축척 하나만 주었다. EXPLODE 도움말 「exploding the block exposes the … nested
+ * block object」 — 안쪽 객체는 그 객체 그대로 드러나므로 정의 안 그 객체의 축척 표현을 옮겨 받는다(`app/annoscale-core.ts` `findCopySource`).
+ */
+const explodeSources = new WeakMap<Entity, Entity>();
+
+/** 분해로 드러난 객체의 블록 정의 안 원본(없으면 undefined) */
+export function explodedFrom(e: Entity): Entity | undefined {
+  return explodeSources.get(e);
+}
+
+/** 짝을 지운다 — 분해한 바깥 객체가 주석이면 조각은 지금 표현뿐(EXPLODE 도움말 「Other scale representations are removed.」) */
+export function dropExplodeSources(parts: readonly Entity[]): void {
+  for (const p of parts) explodeSources.delete(p);
+}
+
+/**
  * 블록 내용을 아핀 A로 옮긴 새 객체 목록(핸들 비움).
  * lost: 옮긴 결과가 없는 내용(원본 ACIS 자료가 있는 영역·3D 솔리드·곡면, 모르는 객체, 고르지 않게 축척한 원호 정렬 문자 등)이 있으면 처음 것의 까닭 —
  * ents에는 그 내용이 빠져 있다. 블록 분해는 이것을 보고 내용을 버리지 않게 거부한다(163차 — explode.ts explodeInsert)
@@ -68,9 +85,12 @@ export function mapBlockContents(
     const r = transformEntity(src, A, doc, opt);
     const out = [...(r.replace ?? []), ...(r.add ?? [])];
     if (!out.length && lost === undefined) lost = r.message ?? MSG.cannotTransform;
+    // 드러날 객체 하나 → 블록 정의 안 그 객체(688차): 축척 표현 레코드는 확장 사전에만 있어 사전 있는 것만 짝짓는다
+    const from = out.length === 1 && out[0]!.type === c.type && c.xdict ? c : undefined;
     for (const x of out) {
       // 새 객체: 핸들·사전·반응자·DWG 원본 본문은 잇지 않는다(여러 단 MTEXT는 같은 변환으로 만든 단끼리 다시 잇는다)
       const c = freshEntity(x);
+      if (from) explodeSources.set(c, from);
       if (c.type === 'MTEXT') tagColumnCopy(c, transformTag(A, opt.dz));
       tagLeaderCopy(c, A, opt.dz);
       ents.push(c);

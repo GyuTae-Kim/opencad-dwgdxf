@@ -7,6 +7,7 @@ import type { CadDocument, Entity, ViewportEntity, XRecordObject } from '../core
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { type EditOp, type Transaction, applyOps, isLayoutBlock } from '../edit/session';
 import { copySourceOf } from '../edit/geom/query';
+import { explodedFrom } from '../edit/geom/xannot';
 import {
   type AnnoScale,
   type ClipRecord,
@@ -561,6 +562,13 @@ function findCopySource(app: App, st: DocState, block: string, e: Entity, used: 
     const s = annoState(st.doc, a);
     return !!s && !s.foreign && s.records.length > 0;
   };
+  // 분해로 드러난 안쪽 객체(688차 — 685차 결정 거리 ⑤): 짝은 블록 정의 안 그 객체 — 그 레코드를 참조 변환(닮음)으로 옮겨 받는다(EXPLODE 도움말
+  // 「exploding the block exposes the … nested block object」; 전에는 짝이 없어 지금 축척 하나). 정의 안 객체는 다른 공간이라 `usable`을 보지 않는다
+  const x = explodedFrom(e);
+  if (x) {
+    const s = x.type === e.type && x.xdict && st.doc.entityIndex.get(x.handle) === x ? annoState(st.doc, x) : null;
+    return s && !s.foreign && s.records.length ? x : null;
+  }
   const c = copySourceOf(e);
   if (c && pasting?.scaleOf.has(c)) return null;
   const o = (c && pasting?.live.get(c)) ?? c;
