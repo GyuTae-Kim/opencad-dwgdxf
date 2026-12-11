@@ -156,7 +156,7 @@ describe('678차: 그리기 dimVars가 객체 재지정(핸들 코드·옛 DIMUN
     const xd = draw(doc, dim(doc, undefined, [{ app: 'ACAD_DSTYLE_DIM_LINETYPE', items: [{ code: 1070, value: 380 }, { code: 1005, value: LT_H }] }]), true);
     rows.push(`확장 자료 DIMLTYPE: ${shape(xd)} · 재지정 없음 ${shape(plain)}`);
     if (shape(xd) !== shape(plain)) bad.push(`확장 자료 DIMLTYPE 그림 ${shape(xd)} ≠ 재지정 없음 ${shape(plain)}`);
-    // 간단 그리기의 치수 화살은 블록을 그리지 않고 기본 화살(부모 객체 없이 `arrowAt`) — 342는 핸들·이름이 같은 그림인지만 본다
+    // 342는 핸들·이름이 같은 그림인지만 본다(694차부터 간단 그리기도 블록 화살을 부모 객체째 그림 — 블록 그림은 dimsimple694가 셈)
     expect(shape(lH) !== shape(lPlain), `지시선 화살 블록 ARW가 기본 화살과 다르게 그려짐(시험 전제)\n${rows.join('\n')}`).toBe(true);
     expect(bad, `어긴 것 ${bad.length}\n${bad.join('\n')}\n— 본 값 —\n${rows.join('\n')}`).toEqual([]);
   });
