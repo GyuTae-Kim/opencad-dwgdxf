@@ -579,6 +579,7 @@ async function runXopen(app: App, ctx: CommandContext): Promise<void> {
     try {
       const res = await app.engine.adopt(xf.name, xf.doc);
       const nst = app.addDocument(res, xf.name, 0);
+      await app.openSavedTab(nst);
       app.onOpened?.(nst);
       ctx.print(`외부 참조 ${ft(def.name)}을(를) 새 탭에서 열었습니다(${ft(xf.name)}). 고쳐 저장한 뒤 외부 참조 창(XR)에서 다시 연결하면 반영됩니다.`);
     } catch (e) {

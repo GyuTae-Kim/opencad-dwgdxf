@@ -124,6 +124,8 @@ export function buildWblockDocument(src: CadDocument, source: WblockSource, opt:
       gd.entries.clear();
     }
     out.header.set('$INSBASE', { x: 0, y: 0, z: 0 });
+    // 내용은 모형 공간뿐이고 배치는 비었다 — 배치 탭으로 저장한 도면($TILEMODE 0)에서 쓰면 빈 배치로 열리던 것(713차)
+    out.header.set('$TILEMODE', 1);
   }
   if (opt.insUnits !== undefined) out.header.set('$INSUNITS', opt.insUnits);
 

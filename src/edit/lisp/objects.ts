@@ -12,6 +12,7 @@
 import { pushAll } from '../../core/arrays';
 import type { BlockDef, CadDocument, CadObject, DictionaryObject, GenericObject, GroupObject, Layer, LayoutObject, RawTag, TableRecordBase, XData, XDataItem, XRecordObject } from '../../core/model';
 import { normalizeHandle, tableKey } from '../../core/model';
+import { nearestLineweight } from '../layercmd';
 import type { EditOp } from '../session';
 import { regAppOp, validAppName } from '../editcmds2/appid';
 import type { LispDrawing } from './host';
@@ -749,6 +750,12 @@ export function recordXData(it: Interp, doc: CadDocument, h: string): XData[] | 
   return findTableRecord(it, doc, h)?.entry.record.xdata;
 }
 
+/** 선가중치(370): ByLayer·ByBlock·기본값(−1·−2·−3) 밖은 가장 가까운 표준 값(713차 — CHPROP·-LAYER와 같은 203차 셈) */
+export function lineweightOf(n: number): number {
+  if (n < -3) throw bad(new Cons(370, n));
+  return n < 0 ? n : nearestLineweight(n);
+}
+
 /** entmod의 LAYER 기록. 바꿨으면 true */
 export function modLayer(it: Interp, d: LispDrawing, h: string, pairs: readonly Pair[]): boolean {
   const hit = findTableRecord(it, d.doc, h);
@@ -772,11 +779,13 @@ export function modLayer(it: Interp, d: LispDrawing, h: string, pairs: readonly 
       case 70:
         if (typeof v !== 'number') throw bad(new Cons(c, v));
         after.frozen = (v & 1) !== 0;
+        // 현재 도면층은 동결할 수 없다 — 도면층 팔레트·-LAYER와 같게 실패(nil, 713차)
+        if (after.frozen && !before.frozen && tableKey(String(d.doc.header.get('$CLAYER') ?? '0')) === tableKey(before.name)) return false;
         after.locked = (v & 4) !== 0;
         break;
       case 370:
         if (typeof v !== 'number') throw bad(new Cons(c, v));
-        after.lineweight = v;
+        after.lineweight = lineweightOf(v);
         break;
       case 290:
         after.plot = v !== 0;

@@ -43,7 +43,7 @@ async function writeWblock(app: App, ctx: CommandContext, source: WblockSource, 
     const built = buildWblockDocument(st.doc, source, { insUnits: source.kind === 'block' ? undefined : insunits });
     const res = await app.engine.adopt(target.fileName, built.doc);
     try {
-      const out = await app.engine.save(res.docId, target.format, target.version, false);
+      const out = await app.engine.save(res.docId, target.format, target.version, false, source.kind === 'all' ? st.savedTab : undefined);
       // 쓰는 사이 Esc·다른 명령으로 그만두었으면 내려받지 않고 거짓(469차 — 객체 원본이면 도면에서 지우던 것도 막음; 워커 쓰기는 끝까지: 결과만 버림)
       if (ctx.signal?.aborted) return false;
       download(new Blob([out.data as BlobPart], { type: target.format === 'dxf' ? 'application/dxf' : 'application/acad' }), target.fileName);

@@ -16,6 +16,7 @@ import { collectTextUsage } from '../text/collect';
 import type { FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
 import { applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
+import { withSavedTab } from '../io/savedtab';
 import { decodeWire, unpackOps } from './editwire';
 import { encodedTransfer, releaseEncoded } from './codec';
 import { sendDocument } from './doctransfer';
@@ -241,7 +242,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const t0 = performance.now();
         const erased = erasedDims.get(msg.docId);
         const out = erased ? withoutErasedDimBlocks(doc, erased.blocks, erased.dims) : doc;
-        const r = await writeFile(out, msg.format, msg.version, msg.binary);
+        const r = await writeFile(msg.tab ? withSavedTab(out, msg.tab) : out, msg.format, msg.version, msg.binary);
         post({ type: 'saved', id: msg.id, data: r.data, warnings: r.warnings, ms: performance.now() - t0 }, [r.data]);
         break;
       }

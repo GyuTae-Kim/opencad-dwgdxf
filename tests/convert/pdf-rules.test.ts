@@ -30,7 +30,8 @@ import {
   usesOutsideFiles,
 } from '../../src/convert/pdf-rules';
 import { appRootUrl, outputName } from '../../src/convert/rules';
-import { drawnLayouts, layoutHasDrawing } from '../../src/convert/pdf-make';
+import { layoutHasDrawing } from '../../src/app/scene';
+import { drawnLayouts } from '../../src/convert/pdf-make';
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url));

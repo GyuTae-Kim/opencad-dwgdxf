@@ -14,8 +14,8 @@ import { cloneEntity, isLayoutBlock } from '../session';
 import type { LispDrawing } from './host';
 import type { Interp } from './interp';
 import { prin1 } from './printer';
-import { wcmatch } from './text';
-import { makeObject, mergeXData, modLayer, modObject, objectGroups, objectOf, readXData, recordXData, tableRecordGroups, xdataPair } from './objects';
+import { validSymbolName, wcmatch } from './text';
+import { lineweightOf, makeObject, mergeXData, modLayer, modObject, objectGroups, objectOf, readXData, recordXData, tableRecordGroups, xdataPair } from './objects';
 import { Cons, Ename, LispError, Real, fromArray, isNum, numOf, toArray, type Value } from './types';
 import { lwCount, lwVertices, setLwVertices } from '../../core/lwpoly';
 import { polyCount, polyHas, polyVertex, polyVertices, setPolyVertices } from '../../core/polyverts';
@@ -431,6 +431,8 @@ interface Apply {
 
 function ensureLayer(d: LispDrawing, name: string, ctx: Apply): void {
   if (!name || d.doc.layers.has(tableKey(name)) || ctx.layers.some((l) => tableKey(l.name) === tableKey(name))) return;
+  // 713차: 없는 도면층은 만들되 쓸 수 없는 이름이면 실패(nil) — 도면층 팔레트·-LAYER처럼
+  if (!validSymbolName(name)) throw new LispError(`도면층 "${ft(name)}"이(가) 없습니다.`);
   ctx.layers.push(newLayer(d, name, {}));
 }
 
@@ -453,6 +455,23 @@ function newLayer(d: LispDrawing, name: string, p: Partial<Layer>): Layer {
 
 function linetypeOk(d: LispDrawing, n: string): boolean {
   return /^(bylayer|byblock|continuous)$/i.test(n) || d.doc.linetypes.has(tableKey(n));
+}
+
+/**
+ * 문자 스타일(7): 도면에 있는 이름이어야 한다(713차). Autodesk 「About Adding an Entity without Using the Command Function (AutoLISP)」 — entmake는
+ * 쓸 수 있는 도면층·선종류·색인지와 문자 스타일 이름을 확인하고, 만들 수 없으면 nil. 없는 도면층만 새로 만든다. 이미 그 값이던 것(깨진 파일)은 그대로 받는다
+ */
+function styleOf(d: LispDrawing, name: string, cur: string): string {
+  const s = d.doc.textStyles.get(tableKey(name));
+  if (!s && tableKey(name) !== tableKey(cur)) throw new LispError(`문자 스타일 "${ft(name)}"을(를) 찾을 수 없습니다.`);
+  return s?.name ?? name;
+}
+
+/** 0보다 커야 하는 값(문자 높이·선종류 축척 — 특성 팔레트의 같은 칸과 같게, 713차). 이미 그 값이던 것은 그대로 받는다 */
+function positive(code: number, v: Value, cur: number): number {
+  const n = nv(code, v);
+  if (!(n > 0) && n !== cur) throw bad(new Cons(code, v));
+  return n;
 }
 
 /** 공통 그룹을 객체에 적용. 처리했으면 true */
@@ -489,10 +508,10 @@ function applyCommon(d: LispDrawing, e: Entity, code: number, v: Value, ctx: App
       e.color = { ...e.color, rgb: iv(code, v) & 0xffffff };
       return true;
     case 370:
-      e.lineweight = iv(code, v);
+      e.lineweight = lineweightOf(iv(code, v));
       return true;
     case 48:
-      e.ltscale = nv(code, v);
+      e.ltscale = positive(code, v, e.ltscale);
       return true;
     case 60:
       e.invisible = iv(code, v) === 1 || undefined;
@@ -513,7 +532,7 @@ function applyCommon(d: LispDrawing, e: Entity, code: number, v: Value, ctx: App
   }
 }
 
-function textCodes(t: TextEntity | AttribEntity, code: number, v: Value): boolean {
+function textCodes(d: LispDrawing, t: TextEntity | AttribEntity, code: number, v: Value): boolean {
   switch (code) {
     case 10:
       t.insert = pv(code, v);
@@ -522,7 +541,7 @@ function textCodes(t: TextEntity | AttribEntity, code: number, v: Value): boolea
       t.alignPoint = pv(code, v);
       return true;
     case 40:
-      t.height = nv(code, v);
+      t.height = positive(code, v, t.height);
       return true;
     case 1:
       t.text = sv(code, v);
@@ -537,7 +556,7 @@ function textCodes(t: TextEntity | AttribEntity, code: number, v: Value): boolea
       t.oblique = nv(code, v);
       return true;
     case 7:
-      t.style = sv(code, v);
+      t.style = styleOf(d, sv(code, v), t.style);
       return true;
     case 71:
       t.generation = iv(code, v);
@@ -607,12 +626,12 @@ function applyGroups(d: LispDrawing, e: Entity, pairs: Pair[], ctx: Apply): void
         else if (code === 38) e.elevation = nv(code, v);
         break;
       case 'TEXT':
-        if (!textCodes(e, code, v) && code === 73) e.valign = iv(code, v) as TextEntity['valign'];
+        if (!textCodes(d, e, code, v) && code === 73) e.valign = iv(code, v) as TextEntity['valign'];
         break;
       case 'ATTRIB':
       case 'ATTDEF': {
         const a = e as AttribEntity;
-        if (textCodes(a, code, v)) break;
+        if (textCodes(d, a, code, v)) break;
         if (code === 74) a.valign = iv(code, v) as TextEntity['valign'];
         else if (code === 2) a.tag = sv(code, v);
         else if (code === 70) a.attFlags = iv(code, v);
@@ -621,7 +640,7 @@ function applyGroups(d: LispDrawing, e: Entity, pairs: Pair[], ctx: Apply): void
       }
       case 'MTEXT':
         if (code === 10) e.insert = pv(code, v);
-        else if (code === 40) e.height = nv(code, v);
+        else if (code === 40) e.height = positive(code, v, e.height);
         else if (code === 41) e.width = nv(code, v);
         else if (code === 46) e.rectHeight = nv(code, v);
         else if (code === 71) e.attachment = iv(code, v);
@@ -633,7 +652,7 @@ function applyGroups(d: LispDrawing, e: Entity, pairs: Pair[], ctx: Apply): void
           e.text = (hasText3 ? text3 : '') + sv(code, v);
           text3 = '';
           hasText3 = false;
-        } else if (code === 7) e.style = sv(code, v);
+        } else if (code === 7) e.style = styleOf(d, sv(code, v), e.style);
         else if (code === 11) {
           e.direction = pv(code, v);
           e.rotation = Math.atan2(e.direction.y, e.direction.x);
@@ -868,7 +887,7 @@ function commitNew(d: LispDrawing, e: Entity, layers: Layer[]): void {
 function makeLayer(d: LispDrawing, pairs: Pair[]): boolean {
   const get = (c: number) => pairs.find(([k]) => k === c)?.[1];
   const name = get(2);
-  if (typeof name !== 'string' || !name.trim() || d.doc.layers.has(tableKey(name))) return false;
+  if (typeof name !== 'string' || !validSymbolName(name.trim()) || d.doc.layers.has(tableKey(name))) return false;
   const color = get(62);
   const flags = get(70);
   const lt = get(6);
@@ -882,7 +901,7 @@ function makeLayer(d: LispDrawing, pairs: Pair[]): boolean {
     frozen: (f & 1) !== 0,
     locked: (f & 4) !== 0,
     linetype: typeof lt === 'string' ? lt : 'Continuous',
-    lineweight: typeof lw === 'number' ? lw : -3,
+    lineweight: typeof lw === 'number' ? lineweightOf(lw) : -3,
     plot: get(290) !== 0,
   });
   d.commit([{ kind: 'layer', key: tableKey(layer.name), before: null, after: layer }], 'ENTMAKE');

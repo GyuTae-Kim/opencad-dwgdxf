@@ -226,6 +226,7 @@
   "tests/app/roundtrip620.test.ts": 437,
   "tests/app/roundtrip621.test.ts": 666,
   "tests/app/save-confirm.test.ts": 260,
+  "tests/app/savedtab713.test.ts": 1878,
   "tests/app/selall658.test.ts": 204,
   "tests/app/selstate571.test.ts": 297,
   "tests/app/setspace458.test.ts": 290,

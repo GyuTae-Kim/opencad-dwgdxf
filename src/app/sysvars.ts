@@ -11,11 +11,14 @@
  *  - 도면 변수: 머리말($PDMODE …). 값을 바꾸면 명령 취소 한 단계(header 편집).
  * 변수 이름이 곧 명령인 것(SAVETIME·COLORTHEME·IMAGEFRAME …)은 그 명령이 먼저 받으므로 여기에 오지 않는다.
  */
-import type { HeaderValue, Vec2, Vec3 } from '../core/model';
+import type { CadDocument, HeaderValue, Vec2, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { formatLength } from '../core/units';
 import { DEFAULT_HEADER, HEADER_VARS, R12_HEADER_VARS } from '../io/dxf/headervars';
+import { DIM_VAR_BY_NAME, parseVarValue } from '../edit/annot/override';
+import { builtinArrowOf } from '../edit/dim/arrows';
 import { nearestLineweight } from '../edit/layercmd';
+import { findMLineStyle } from '../edit/mline/style';
 import { Real, toArray, type Value } from '../edit/lisp/types';
 import type { App, CommandContext } from './app';
 import { addHook } from './hooks';
@@ -432,6 +435,53 @@ function parsePoint(t: string, is3: boolean): Vec2 | Vec3 | null {
   return is3 ? { x: m[0]!, y: m[1]!, z: m[2] ?? 0 } : { x: m[0]!, y: m[1]! };
 }
 
+/** 도면에 있는 이름만 받는 도면 변수. AutoLISP setvar도 이 변수는 같은 검사로(lisp-host.ts — 713차) */
+export const NAME_VARS: ReadonlySet<string> = new Set([
+  'CLAYER', 'TEXTSTYLE', 'DIMTXSTY', 'DIMSTYLE', 'CELTYPE', 'CMLSTYLE',
+  'DIMLTYPE', 'DIMLTEX1', 'DIMLTEX2', 'DIMBLK', 'DIMBLK1', 'DIMBLK2', 'DIMLDRBLK',
+]);
+
+/**
+ * 이름 도면 변수의 새 값(표에 적힌 이름 꼴) 또는 거절 글. 713차: 동결된 도면층(도면층 팔레트·-LAYER·리본은 전부터 거절 — Autodesk 「Make a Layer Current」),
+ * 없는 여러 줄 스타일(MLINE 스타일(ST)·MLSTYLE은 거절), 없는 치수 선종류·화살촉 블록(DIMOVERRIDE는 거절)을 전에는 받아 저장한 도면에 남았다
+ */
+function nameValue(doc: CadDocument, n: string, t: string): { value: string } | { error: string } {
+  const k = tableKey(t);
+  const of = (m: Map<string, { name: string }>, what: string) => {
+    const v = m.get(k);
+    return v ? { value: v.name } : { error: `${what} "${ft(t)}"이(가) 없습니다.` };
+  };
+  switch (n) {
+    case 'CLAYER': {
+      const l = doc.layers.get(k);
+      return l?.frozen ? { error: `동결된 도면층 "${ft(l.name)}"은(는) 현재 도면층으로 만들 수 없습니다.` } : of(doc.layers, '도면층');
+    }
+    case 'TEXTSTYLE':
+    case 'DIMTXSTY':
+      return of(doc.textStyles, '문자 스타일');
+    case 'DIMSTYLE':
+      return of(doc.dimStyles, '치수 스타일');
+    case 'CMLSTYLE': {
+      const s = findMLineStyle(doc, t);
+      return s || k === 'STANDARD' ? { value: s?.name ?? t } : { error: `여러 줄 스타일 ${ft(t)}을(를) 찾을 수 없습니다.` };
+    }
+    case 'DIMBLK':
+    case 'DIMBLK1':
+    case 'DIMBLK2':
+    case 'DIMLDRBLK': {
+      // "."·빈 값·ClosedFilled = 기본(닫고 채움)
+      if (!t || t === '.' || /^_?closedfilled$/i.test(t)) return { value: '' };
+      const name = (doc.blocks.get(k) ?? doc.blocks.get(`_${k.replace(/^_/, '')}`))?.name ?? builtinArrowOf(t);
+      return name ? { value: name } : { error: `블록 ${ft(t)}을(를) 찾을 수 없습니다.` };
+    }
+    default: {
+      // CELTYPE·DIMLTYPE·DIMLTEX1·DIMLTEX2(치수 선종류는 빈 값 = ByBlock)
+      if (n !== 'CELTYPE' && (!t || t === '.')) return { value: '' };
+      return /^(bylayer|byblock|continuous)$/i.test(t) ? { value: doc.linetypes.get(k)?.name ?? t } : of(doc.linetypes, '선종류');
+    }
+  }
+}
+
 /**
  * 글로 받은 새 값을 적용한다. 바꾸면(또는 같으면) null, 거절하면 AutoCAD식 문구.
  * 도면 변수는 명령 취소 한 단계(label = 변수 이름)
@@ -472,7 +522,17 @@ export function setSysvarText(app: App, raw: string, text: string): string | nul
   const key = `$${n}`;
   const cur = st.doc.header.get(key);
   let after: HeaderValue;
-  switch (info.kind) {
+  // 713차: 치수 변수의 수는 DIMOVERRIDE와 같은 검사(치수 스타일 상자도 그 범위만 받는다) — 전에는 DIMDEC 99·DIMTAD 9·DIMASZ −1이 머리말에 남았다.
+  // DIMJOGANG(코드 50)은 DIMOVERRIDE가 도, 머리말·getvar가 라디안이라 전처럼 수로만 본다
+  const dimCode = info.kind === 'string' || n === 'DIMJOGANG' ? undefined : DIM_VAR_BY_NAME.get(n);
+  switch (dimCode === undefined ? info.kind : 'dim') {
+    case 'dim': {
+      const pv = parseVarValue(st.doc, dimCode!, t);
+      if (pv.error) return pv.error;
+      if (POSITIVE_REAL.has(n) && pv.value === 0) return '값은 양수이고 0이 아니어야 합니다.';
+      after = pv.value!;
+      break;
+    }
     case 'int':
     case 'bool': {
       if (!/^[-+]?\d+$/.test(t)) return '정수가 필요합니다.';
@@ -501,22 +561,9 @@ export function setSysvarText(app: App, raw: string, text: string): string | nul
       break;
     }
     default: {
-      const doc = st.doc;
-      const nameIn = (m: Map<string, { name: string }>, what: string): string | null => (m.has(tableKey(t)) ? m.get(tableKey(t))!.name : `${what} "${ft(t)}"이(가) 없습니다.`);
-      if (n === 'CLAYER') {
-        const r = nameIn(doc.layers, '도면층');
-        if (!doc.layers.has(tableKey(t))) return r;
-        after = r!;
-      } else if (n === 'TEXTSTYLE' || n === 'DIMTXSTY') {
-        if (!doc.textStyles.has(tableKey(t))) return nameIn(doc.textStyles, '문자 스타일');
-        after = doc.textStyles.get(tableKey(t))!.name;
-      } else if (n === 'DIMSTYLE') {
-        if (!doc.dimStyles.has(tableKey(t))) return nameIn(doc.dimStyles, '치수 스타일');
-        after = doc.dimStyles.get(tableKey(t))!.name;
-      } else if (n === 'CELTYPE') {
-        if (!/^(bylayer|byblock|continuous)$/i.test(t) && !doc.linetypes.has(tableKey(t))) return `선종류 "${ft(t)}"이(가) 없습니다.`;
-        after = doc.linetypes.get(tableKey(t))?.name ?? t;
-      } else after = t;
+      const named = NAME_VARS.has(n) ? nameValue(st.doc, n, t) : { value: t };
+      if ('error' in named) return named.error;
+      after = named.value;
     }
   }
   if (JSON.stringify(after) === JSON.stringify(cur)) return null;

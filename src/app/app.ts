@@ -10,7 +10,7 @@ import { currentUcs, dirToUcs, isWorld, toUcs, toWcs } from './ucs';
 import { beginOpen, type InputKind } from 'opencad-site-kit/analytics';
 import { viewportModel } from './psltscale';
 import type { Entity, ViewportEntity } from '../core/model';
-import { MODEL_SPACE, normalizeHandle, tableKey } from '../core/model';
+import { MODEL_SPACE, PAPER_SPACE, normalizeHandle, tableKey } from '../core/model';
 import { dirDegText, formatLength } from '../core/units';
 import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
@@ -40,7 +40,7 @@ import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
 import { EditManager } from './edits';
-import { OverlayScene, type ViewportXf, layoutViewports, paperInfo } from './scene';
+import { OverlayScene, type ViewportXf, layoutHasDrawing, layoutViewports, paperInfo } from './scene';
 import { expandXrefBounds } from './refs';
 import type { EditOp, EditSession, Transaction } from '../edit/session';
 import { isEditableTable } from '../edit/table/entity';
@@ -1527,10 +1527,12 @@ export class App {
       dropPreview();
       preview.dispose();
       const st = this.addDocument(res, name, size, sourceUrl);
+      await this.openSavedTab(st);
       const w = st.warnings.filter((x) => x.code !== 'entity.not_drawn' || (x.count ?? 0) > 0);
       this.cmd.print(`${ft(name)}: ${res.doc.format.toUpperCase()} ${res.doc.version}, 객체 ${res.doc.entityIndex.size}개, 읽기 ${Math.round(res.readMs)}ms, 그리기 ${Math.round(res.model.ms)}ms`);
       for (const x of w.slice(0, 6)) this.cmd.print(`참고: ${x.message}${x.count ? ` (${x.count})` : ''}`);
-      this.onOpened?.(st);
+      // 배치를 그리는 사이 닫은 도면이면 고리를 돌리지 않는다(713차)
+      if (this.docs.includes(st)) this.onOpened?.(st);
       attempt.success();
       return st;
     } catch (e) {
@@ -1610,6 +1612,24 @@ export class App {
     this.initialView(st);
     void this.loadFonts(st);
     return st;
+  }
+
+  /**
+   * 도면을 저장할 때의 탭으로 연다(713차): $TILEMODE 0이면 활성 배치(*Paper_Space — 마지막으로 본 배치). 전에는 늘 모형 탭으로 열었다. AutoCAD는 도면을
+   * 마지막으로 저장한 보기로 연다(Autodesk 「AutoCAD drawings always open in the model space although it was last saved in the Layout」 — 작업공간 설정이
+   * 덮을 때만 모형). 보기 링크(#view=)는 이 뒤에 적용돼 이기고, 배치를 그리지 못하면 모형 탭에 남는다.
+   * 그 배치에 그림이 없고(layoutHasDrawing — 객체도, 모형을 비추는 뷰포트도 없음) 모형에는 있으면 모형 탭에 둔다: 결정(2026-12-16 — 원칙: 연 도면이
+   * 빈 화면으로 보이지 않게) — 713차 전의 WBLOCK(객체)은 원본의 $TILEMODE 0을 남긴 채 배치를 비웠다
+   */
+  async openSavedTab(st: DocState): Promise<void> {
+    const lay = st.doc.header.get('$TILEMODE') === 0 ? st.layoutFor(PAPER_SPACE) : undefined;
+    const model = !!st.doc.blocks.get(MODEL_SPACE)?.entities.length;
+    if (!lay || this.active !== st || (model && !layoutHasDrawing(st.doc, lay, model))) return;
+    try {
+      await this.setSpace(PAPER_SPACE);
+    } catch (e) {
+      this.reportFailure(e);
+    }
   }
 
   private loadFonts(st: DocState): Promise<void> {
@@ -1720,7 +1740,8 @@ export class App {
     if (st.scenes.has(key)) return;
     let p = st.buildPending.get(key);
     if (!p) {
-      this.ui.setBusy('배치 그리는 중…', 0.5);
+      // 여는 중(713차 — 저장할 때의 배치 탭)이면 막대는 이미 끝까지 찼다: 뒤로 가지 않게, 걷는 것은 열기가
+      this.ui.setBusy('배치 그리는 중…', this.openCount ? 1 : 0.5);
       p = this.engine
         .build(st.docId, key)
         .then((msg) => {
@@ -1732,7 +1753,7 @@ export class App {
         })
         .finally(() => {
           st.buildPending.delete(key);
-          this.ui.setBusy(null);
+          if (!this.openCount) this.ui.setBusy(null);
         });
       st.buildPending.set(key, p);
     }
