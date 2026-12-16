@@ -1691,6 +1691,10 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] AutoLISP setvar도 같은 검사 · TILEMODE·CTAB은 보이는 탭(712차 — 리드가 정함, 711차와 같은 꼴): `(setvar "LTSCALE" 0)`·읽기 전용 HANDSEED가 머리말에 들어가던 것 → **고침**
+  (`app/lisp-host.ts`가 `setSysvarText`를 지남). TILEMODE는 저장 값·MODEL 별칭이라 getvar가 탭을 따르지 않고 0으로 바꿀 수 없던 것, CTAB이 읽기 전용이던 것 → **고침**(`setSpaceVar` — 탭이
+  바뀔 때까지 기다림, `DocState.lastLayout`). 근거 Autodesk 「TILEMODE (System Variable)」·「CTAB (System Variable)」. 고치기 전 진짜 App 13칸 가운데 10칸 틀림
+  (`tests/app/tilemode712.test.ts`). 바뀐 동작은 CHANGELOG 712차 절. 다음 후보(712차): ⓐ 저장·열기의 $TILEMODE(지금 탭으로 쓰고 그 탭으로 여는지 — 셈 안 함) ⓑ 711차 다음 후보 그대로.
 - [x] SETVAR도 변수 이름 입력과 같은 검사를 거침(711차 — 리드가 정함, 633차 다음 후보 ②의 글 값 물음을 모으다 찾음): SETVAR만 도면 머리말에 바로 써 읽기 전용
   변수(ACADVER·HANDSEED)가 바뀌고 없는 도면층·LTSCALE 0·LUNITS 99가 들어가 저장한 도면에 남던 것, 점 변수를 바꿀 수 없던 것 → **고침**(`app/tables.ts` → `promptSysvar`;
   근거 Autodesk 「SETVAR (Command)」). 글 변수·DIMOVERRIDE 새 값·`askText`(그룹 설명 등)의 좌표 꼴 글은 친 그대로(`rawText`). 고치기 전 진짜 App 21칸 가운데 16칸 틀림(`tests/app/setvar711.test.ts`).

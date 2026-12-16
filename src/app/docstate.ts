@@ -122,6 +122,9 @@ export class DocState {
   /** 배치에서 뷰포트를 통해 모형을 다루는 중(MSPACE): 배치 공간 키와 뷰포트 핸들. 이때 space는 모형이다 */
   msVp: { layout: string; handle: string } | null = null;
 
+  /** 마지막으로 본 배치 공간(712차 — TILEMODE 0이 「the most-recently accessed named layout tab」으로). 아직 없으면 null */
+  lastLayout: string | null = null;
+
   /** 화면에 그리는 공간(MSPACE 중이면 배치) */
   get displaySpace(): string {
     return this.msVp?.layout ?? this.space;

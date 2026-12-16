@@ -19,7 +19,7 @@ import { nearestLineweight } from '../edit/layercmd';
 import { Real, toArray, type Value } from '../edit/lisp/types';
 import type { App, CommandContext } from './app';
 import { addHook } from './hooks';
-import { getSysVar, setSysVar } from './lisp-host';
+import { SPACE_VARS, getSysVar, setSpaceVar, setSysVar } from './lisp-host';
 import { h } from './ui/dom';
 import { btn, checkIn, ensureMgrStyle, pickList, prefGet, prefSet, resultDialog, textIn } from './mgr-ui';
 import { prefNumber } from './prefstore';
@@ -347,8 +347,8 @@ function headerKind(name: string, v: HeaderValue | undefined): SysvarKind {
 // ---------------------------------------------------------------------------
 
 // POLARMODE는 13차까지 여기서 극좌표 추적 켜기·끄기였다. 14차부터 AutoCAD처럼 이 브라우저 변수(비트)이고 켜기·끄기는 AUTOSNAP 8
-const SESSION_RW = ['OSMODE', 'OSNAPZ', 'ORTHOMODE', 'SNAPMODE', 'GRIDMODE', 'DYNMODE', 'FILEDIA', 'CMDDIA', 'CMDECHO'];
-const SESSION_RO = ['DWGNAME', 'DWGPREFIX', 'DWGTITLED', 'CDATE', 'DATE', 'MILLISECS', 'ACADVER', 'PRODUCT', 'PLATFORM', 'LOCALE', 'CTAB', 'LASTPOINT', 'SDI', 'LISPINIT', 'UNDOCTL', 'ERRNO'];
+const SESSION_RW = ['OSMODE', 'OSNAPZ', 'ORTHOMODE', 'SNAPMODE', 'GRIDMODE', 'DYNMODE', 'FILEDIA', 'CMDDIA', 'CMDECHO', 'TILEMODE', 'CTAB'];
+const SESSION_RO = ['DWGNAME', 'DWGPREFIX', 'DWGTITLED', 'CDATE', 'DATE', 'MILLISECS', 'ACADVER', 'PRODUCT', 'PLATFORM', 'LOCALE', 'LASTPOINT', 'SDI', 'LISPINIT', 'UNDOCTL', 'ERRNO'];
 
 function lispToHeader(v: Value | undefined): HeaderValue | undefined {
   if (v === undefined || v === null) return undefined;
@@ -463,8 +463,8 @@ export function setSysvarText(app: App, raw: string, text: string): string | nul
   }
   if (info.source === 'session') {
     const num = Number(t);
-    if (!Number.isInteger(num)) return '정수가 필요합니다.';
-    const r = setSysVar(app, n, num);
+    if (info.kind !== 'string' && (!t || !Number.isInteger(num))) return '정수가 필요합니다.';
+    const r = setSysVar(app, n, info.kind === 'string' ? t : num);
     return r === null ? null : r ? `${r}.` : '값이 맞지 않습니다.';
   }
   // 도면 변수
@@ -557,7 +557,12 @@ export async function promptSysvar(app: App, ctx: CommandContext, raw: string, a
       else if ('text' in r) text = r.text;
       else return;
     }
-    const err = setSysvarText(app, info.name, text);
+    // 712차: TILEMODE·CTAB은 탭이 바뀔 때까지 기다린다(스크립트의 다음 줄이 새 탭에서 돌게)
+    let err: string | null;
+    if (SPACE_VARS.has(info.name)) {
+      const t = text.trim().replace(/^"(.*)"$/, '$1');
+      err = (await setSpaceVar(app, info.name, info.kind !== 'string' && /^[01]$/.test(t) ? Number(t) : t)) === null ? null : '값이 맞지 않습니다.';
+    } else err = setSysvarText(app, info.name, text);
     if (!err) {
       if (info.name === 'POLARMODE') polarModeNote(ctx);
       return;

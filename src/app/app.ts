@@ -1865,6 +1865,7 @@ export class App {
     }
     if (stale()) return;
     st.space = key;
+    if (key !== MODEL_SPACE && st.layoutFor(key)) st.lastLayout = key;
     st.selection.clear();
     this.view.setState(st);
     if (!st.cameras.has(key)) this.view.zoomExtents(false);

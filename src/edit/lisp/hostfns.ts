@@ -409,9 +409,13 @@ export function installHost(it: Interp, host: LispHost): void {
   def('GETVAR', 1, 1, ([n]) => host.getvar(str(n!)) ?? null);
   def('SETVAR', 2, 2, ([n, v]) => {
     const name = str(n!);
-    const err = host.setvar(name, v!);
-    if (err !== null) throw new LispError(`AutoCAD 변수 설정 거부: ${prin1(name)} ${prin1(v!)}${err ? ` (${err})` : ''}`);
-    return host.getvar(name) ?? v!;
+    const done = (err: string | null): Value => {
+      if (err !== null) throw new LispError(`AutoCAD 변수 설정 거부: ${prin1(name)} ${prin1(v!)}${err ? ` (${err})` : ''}`);
+      return host.getvar(name) ?? v!;
+    };
+    // 712차: TILEMODE·CTAB은 탭이 바뀔 때까지 기다린다(그 밖은 전처럼 곧바로)
+    const r = host.setvar(name, v!);
+    return r instanceof Promise ? r.then(done) : done(r);
   });
   def('GETENV', 1, 1, () => null);
 

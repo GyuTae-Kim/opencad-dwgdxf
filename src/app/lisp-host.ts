@@ -5,7 +5,7 @@
  * App의 요청 함수는 비공개라 구조 형식으로 꺼낸다(시험의 가짜 App도 같은 이름을 갖춘다).
  */
 import type { Entity, HeaderValue } from '../core/model';
-import { tableKey } from '../core/model';
+import { MODEL_SPACE, tableKey } from '../core/model';
 import { julianLocal } from '../core/julian';
 import { HEADER_VARS } from '../io/dxf/headervars';
 import type { AskOptions, AskResult, LispDrawing, LispHost } from '../edit/lisp/host';
@@ -273,6 +273,9 @@ function sessionVar(app: App, n: string): Value | undefined {
       return '';
     case 'DWGTITLED':
       return st ? 1 : 0;
+    // 712차: 지금 탭(1 모형·0 배치). 전에는 머리말의 저장 값이라 탭을 바꿔도 그대로였다
+    case 'TILEMODE':
+      return st && tableKey(st.displaySpace) !== MODEL_SPACE && st.layoutFor(tableKey(st.displaySpace)) ? 0 : 1;
     case 'CTAB':
       return st ? (st.doc.layouts.find((l) => tableKey(l.blockName) === tableKey(st.displaySpace))?.name ?? 'Model') : 'Model';
     case 'CDATE': {
@@ -308,7 +311,7 @@ function sessionVar(app: App, n: string): Value | undefined {
   }
 }
 
-const READ_ONLY = new Set(['DWGNAME', 'DWGPREFIX', 'DWGTITLED', 'CDATE', 'DATE', 'MILLISECS', 'ACADVER', 'PRODUCT', 'PLATFORM', 'LOCALE', 'SDI', 'LISPINIT', 'CTAB', 'LASTPOINT', 'ERRNO', 'UNDOCTL']);
+const READ_ONLY = new Set(['DWGNAME', 'DWGPREFIX', 'DWGTITLED', 'CDATE', 'DATE', 'MILLISECS', 'ACADVER', 'PRODUCT', 'PLATFORM', 'LOCALE', 'SDI', 'LISPINIT', 'LASTPOINT', 'ERRNO', 'UNDOCTL']);
 
 function headerToValue(name: string, v: HeaderValue): Value {
   if (typeof v === 'string') return v;
@@ -344,10 +347,48 @@ export function getSysVar(app: App, name: string): Value | undefined {
   return v === undefined ? undefined : headerToValue(`$${n}`, v);
 }
 
+/** 값이 보이는 탭인 변수(712차) — 바꾸기가 그 공간 그리기를 기다리므로 AutoLISP·변수 물음은 setSpaceVar로 기다린다 */
+export const SPACE_VARS: ReadonlySet<string> = new Set(['TILEMODE', 'CTAB']);
+
+/**
+ * TILEMODE·CTAB의 새 값이 가리키는 공간(받지 못할 값이면 null). Autodesk 「TILEMODE (System Variable)」 0 「Makes the last active layout tab (paper space) active」·
+ * 1 「Makes the Model tab active」, 「CTAB (System Variable)」은 Model 탭인지 이름 준 배치 탭인지 정한다. 본 배치가 없으면 탭 차례의 첫 배치
+ */
+function spaceOfVar(app: App, n: string, v: Value): string | null {
+  const st = app.active;
+  if (!st) return null;
+  if (n === 'TILEMODE') {
+    if (v === 1) return MODEL_SPACE;
+    if (v !== 0) return null;
+    if (st.lastLayout && st.layoutFor(st.lastLayout)) return st.lastLayout;
+    const first = st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).sort((a, b) => a.tabOrder - b.tabOrder)[0];
+    return first ? tableKey(first.blockName) : null;
+  }
+  if (typeof v !== 'string') return null;
+  const key = tableKey(v.trim());
+  if (key === 'MODEL') return MODEL_SPACE;
+  const l = st.layouts.find((x) => tableKey(x.name) === key);
+  return l ? tableKey(l.blockName) : null;
+}
+
+/** TILEMODE·CTAB을 바꾸고 탭이 바뀔 때까지 기다린다. 받지 못할 값이면 까닭 없이 거절('' — setSysVar 꼴) */
+export async function setSpaceVar(app: App, name: string, v: Value): Promise<string | null> {
+  const space = spaceOfVar(app, name.trim().toUpperCase().replace(/^\$/, ''), v);
+  if (space === null) return '';
+  await app.setSpace(space);
+  return null;
+}
+
 /** 바꾸면 null, 거부하면 까닭(빈 글이면 까닭 없음) */
 export function setSysVar(app: App, name: string, v: Value): string | null {
   const n = name.trim().toUpperCase().replace(/^\$/, '');
   if (READ_ONLY.has(n)) return '읽기 전용';
+  if (SPACE_VARS.has(n)) {
+    // 기다릴 수 없는 길(시스템 변수 창): 검사만 하고 바꾸기는 띄운다
+    if (spaceOfVar(app, n, v) === null) return '';
+    void setSpaceVar(app, n, v).catch((e) => app.reportFailure(e));
+    return null;
+  }
   const int01 = (): number | null => (v === 0 || v === 1 ? v : null);
   switch (n) {
     case 'OSMODE': {
@@ -417,29 +458,28 @@ export function setSysVar(app: App, name: string, v: Value): string | null {
   const key = `$${n}`;
   const cur = st?.doc.header.get(key);
   if (!st || cur === undefined) return '';
-  // CELWEIGHT는 SETVAR·변수 이름 입력과 같은 검사(204차 — −3~211 정수, 표에 없는 값은 가장 가까운 표준 선가중치).
-  // 전에는 검사 없이 29·300·−5를 머리말에 넣어 DWG·DXF 저장 값이 갈렸다
-  if (n === 'CELWEIGHT') {
+  const info = sysvarInfo(app, n);
+  // 712차: 읽기 전용 도면 변수(HANDSEED·EXTMIN …)도 SETVAR처럼 거절 — 전에는 머리말이 바뀌었다
+  if (info?.readOnly) return '읽기 전용';
+  // 수 변수는 SETVAR·변수 이름 입력과 같은 검사(204차 CELWEIGHT — −3~211 정수, 표에 없는 값은 가장 가까운 표준 선가중치 → 712차 모든 수 변수).
+  // 전에는 검사 없이 LTSCALE 0·LUNITS 99를 머리말에 넣어 저장한 도면에 남았다
+  if (info && typeof cur === 'number') {
     if (typeof v !== 'number' && !(v instanceof Real)) return '';
     const num = typeof v === 'number' ? v : v.v;
-    if (!Number.isInteger(num)) return '정수가 필요합니다';
+    if (info.kind !== 'real' && !Number.isInteger(num)) return '정수가 필요합니다';
     const err = setSysvarText(app, n, String(num));
     return err === null ? null : err.replace(/\.$/, '');
   }
   let after: HeaderValue;
   if (typeof cur === 'number') {
     if (typeof v === 'number') after = v;
-    else if (v instanceof Real) {
-      const code = headerCodes.get(key);
-      const isInt = code !== undefined && !(code >= 40 && code < 60);
-      if (isInt && !Number.isInteger(v.v)) return '정수가 필요합니다';
-      after = v.v;
-    } else return '';
+    else if (v instanceof Real) after = v.v;
+    else return '';
   } else if (typeof cur === 'string') {
     if (typeof v !== 'string') return '';
     const doc = st.doc;
     if (n === 'CLAYER' && !doc.layers.has(tableKey(v))) return '도면층이 없습니다';
-    if (n === 'TEXTSTYLE' && !doc.textStyles.has(tableKey(v))) return '문자 스타일이 없습니다';
+    if ((n === 'TEXTSTYLE' || n === 'DIMTXSTY') && !doc.textStyles.has(tableKey(v))) return '문자 스타일이 없습니다';
     if (n === 'DIMSTYLE' && !doc.dimStyles.has(tableKey(v))) return '치수 스타일이 없습니다';
     if (n === 'CELTYPE' && !/^(bylayer|byblock|continuous)$/i.test(v) && !doc.linetypes.has(tableKey(v))) return '선종류가 없습니다';
     after = n === 'CLAYER' ? doc.layers.get(tableKey(v))!.name : v;
@@ -537,7 +577,7 @@ export function makeHost(app: App, s: HostState): LispHost {
     },
     command: (args, mode) => runCommand(app, s, args, mode),
     getvar: (n) => getSysVar(app, n),
-    setvar: (n, v) => setSysVar(app, n, v),
+    setvar: (n, v) => (SPACE_VARS.has(n.trim().toUpperCase().replace(/^\$/, '')) ? setSpaceVar(app, n, v) : setSysVar(app, n, v)),
     drawing,
     async select(prompt) {
       const ai = internals(app);

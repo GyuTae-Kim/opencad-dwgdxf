@@ -606,8 +606,8 @@ export function registerCommands(app: App): void {
   });
   app.register({ name: 'ORTHO', title: '직교 켜기/끄기', transparent: true, noDoc: true, run: () => app.toggleOrtho() });
   app.register({
+    // 712차: TILEMODE는 변수(0 = 마지막 배치 탭, 1 = 모형 탭 — sysvars.ts). 전에는 이 명령의 별칭이라 「TILEMODE 0」도 모형 탭으로 갔다
     name: 'MODEL',
-    aliases: ['TILEMODE'],
     title: '모형 탭',
     run: () => app.setSpace('*Model_Space'),
   });
