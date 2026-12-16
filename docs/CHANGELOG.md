@@ -3,6 +3,32 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-11(710차): 도면층 팔레트의 필터 작업도 U 한 단계 · LAYOUT 복사·삭제와 GATTE 좌표 꼴 글 가드
+
+주제는 리드가 정함(709차 다음 후보 하나 + 700차 전수 셈 「남음」의 다음 열린 항목 둘).
+
+**근거.** ① 709차 근거 그대로(인용만) — Autodesk 「UNDOCTL (System Variable)」 값 32 「Layer property operations are grouped as a single action」·
+「UNDO (Command)」 조정 Layer 「Controls whether the layer dialog operations are combined as a single undo operation.」. 필터 작업은 도면을 바꾸고
+(도면층·LAYER 표 확장 사전 — DXF·DWG에 남음) 도면층 팔레트(도면층 대화 상자) 안의 일이라 같은 단위. ② ㄴ Autodesk 「GATTE (Express Tool)」
+(https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-Core/files/GUID-EABA451D-1351-416A-88CE-2E5C12C14B44.htm) 「specify an attribute by selecting it
+or entering its tag name」 · 「About Arbitrary Keyboard Input (AutoLISP)」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-AutoLISP/files/GUID-3967F2A7-D347-4A42-9162-6E1E45399AA9.htm)
+「control bits and keywords are honored first」(점과 글을 함께 받는 물음은 점 풀이가 먼저 — 보기의 「Point:」 물음에 친 `@1,1,0`은 점).
+
+### 바뀐 동작
+- 도면층 팔레트의 필터 작업 — 필터 메뉴의 가시성(켜기·끄기·동결·동결 해제)·잠금·뷰포트 동결, 그룹 필터에 끌어 놓기·행 메뉴 「그룹 필터에 추가」·
+  「그룹 필터에서 제거」, 필터 이름 바꾸기·삭제·그룹 필터로 변환·도면층 선택 추가/대치, 특성·그룹 필터 상자 확인 — 이 709차 팔레트 도면층 작업과
+  같은 단위로 잇따르면 U 한 단계(`app/layerfilter-ui.ts`가 709차 `layerDialogStep`을 지남; `app/layerfilter-core.ts` `applyFilterAction`에 묶음 번호 칸;
+  `layerDialogStep`은 run의 값을 돌려줌). 사이에 명령이 끼거나 UNDO 조정 도면층(L)이 「아니오」면 전처럼 따로. 전에는 필터 작업마다 따로 한 단계라
+  U가 마지막 필터 작업만 되돌렸다.
+- 필터 고르기·필터 반전·트리 접기는 보기 상태라 명령 취소에 들지 않음 — 그대로(가드). FILTERS 명령(필터 삭제 상자 — 확정 하나)은 그대로.
+- 700차 셈 다음 열린 항목 둘 — **풀림 — 같음**(가드만, 앱 코드 0): ㄱ 634차 다음 후보 ①의 남은 LAYOUT 복사(C)·삭제(D)는 명령 → U 한 번 → 명령 전,
+  REDO → 명령 뒤(634차 「가짜 엔진이 setSpace에서 던져 셈 못 함」은 지금 틀에서 없음; ②는 636·708·709차가 풂) · ㄴ 633차 결정 거리 — GATTE
+  「속성 선택 또는 속성 이름 입력」에 친 좌표 꼴 글(「900,900」 — 같은 이름 태그가 있어도)은 점(그 자리 속성 고르기), 그 밖 글은 태그 이름 — AutoCAD
+  물음 풀이(점 먼저)와 같음. 좌표 꼴 태그도 클릭으로 고를 수 있어 잃는 일 0.
+- 셈 자리: 고치기 전 진짜 App(진짜 도면층 팔레트) — 본 3칸 모두 틀림(U 뒤 도면층·필터 사전이 바뀐 채), 가드 6칸 같음(보기 상태 · 사이에 -LAYER ·
+  도면층(L) 「아니오」 · LAYOUT C·D · GATTE)(`tests/app/filterundo710.test.ts`). 새 원문 0.
+- 다음 후보: 633차 다음 후보 ①②(632차 ①의 남은 이름 물음·`allowText: true` 줄 다시 모으기 — 여러 명령 셈) · 700차 전수 셈 「남음」의 그다음 열린 항목.
+
 ## 2026-12-11(709차): 도면층 팔레트의 잇따른 작업과 -LAYER 한 번은 U 한 단계
 
 주제는 리드가 정함(708차 다음 후보 둘 — 둘이 차수를 써 700차 전수 셈 「남음」의 다음 열린 항목은 다음 차수로).
