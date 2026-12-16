@@ -8,6 +8,8 @@ import { isDwg, readDwg } from './dwg/index';
 import { restoreArcTexts } from './arctext';
 import { restoreAnnoDimScales } from './annoscale';
 import { restoreMultilineAttribs } from './mlattr';
+import { restoreDefinedHeights, restoreMTextFrames } from './mtextframe';
+import { restoreOldRecords } from './recxdata';
 
 export type CadFormat = 'dxf' | 'dwg';
 
@@ -35,6 +37,9 @@ export function readCadFile(data: Uint8Array, fileName = '', options: ReadOption
   restoreArcTexts(doc);
   restoreAnnoDimScales(doc);
   restoreMultilineAttribs(doc);
+  restoreOldRecords(doc);
+  restoreDefinedHeights(doc);
+  restoreMTextFrames(doc);
   const ext = fileName.toLowerCase().split('.').pop();
   if (ext && (ext === 'dxf' || ext === 'dwg') && ext !== fmt) {
     doc.warnings.push({ code: 'file.extension_mismatch', message: `확장자는 .${ext}이지만 내용은 ${fmt.toUpperCase()}입니다.` });

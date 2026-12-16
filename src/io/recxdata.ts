@@ -1,5 +1,7 @@
 /**
  * 모델 칸이 있는데 파일에는 확장 자료로 적는 표 레코드 값(715차 — DXF·DWG 리더와 쓰기가 함께 쓰는 한 곳).
+ * - R2000·R2004의 R2007 치수 변수(ACAD_DSTYLE_… — core/dimvars.ts DIM_OLD_XDATA)와 블록 단위(ACAD 「DesignCenter Data」 — DXF 참조서 BLOCK_RECORD):
+ *   그 판에 칸이 없어 AutoCAD가 확장 자료로 남기는 것(716차). 읽을 때 칸으로 옮기고(restoreOldRecords) 쓸 때 다시 만든다(dimStyleXData·blockUnitsXData)
  * - 도면층 투명도: AcCmTransparency 1071(0x02000000 | 불투명도)
  * - 도면층 설명: AcAecLayerStandard 둘째 1000
  * - 문자 스타일의 트루타입 글꼴 이름·플래그: ACAD 첫 1000·1071(DXF 참조서 STYLE)
@@ -7,7 +9,10 @@
  * 바꾼 투명도·글꼴이 저장되지 않고 설명은 아예 쓰지 않았으며, DXF 쓰기도 트루타입에서 SHX로 바꾼 글꼴은 옛 이름을 남겼다.
  */
 import { decodeCadEscapes } from '../core/codepage';
-import type { Layer, TextStyle, XData } from '../core/model';
+import { DIM_OLD_XDATA, DIM_VAR_DEFAULTS } from '../core/dimvars';
+import type { BlockRecord, CadDocument, DimStyle, Layer, TextStyle, XData, XDataItem } from '../core/model';
+import { tableKey } from '../core/model';
+import { xdataVars } from '../edit/dim/vars';
 
 const TRANSPARENCY = 'AcCmTransparency';
 const DESCRIPTION = 'AcAecLayerStandard';
@@ -70,4 +75,74 @@ export function styleXData(s: TextStyle): XData[] | undefined {
   if (cur === want && (!want || s.fontFlags === undefined || (li >= 0 && Number(items[li]!.value) === s.fontFlags))) return s.xdata;
   const rest = items.filter((_, i) => i !== fi && i !== li);
   return withApp(s.xdata, 'ACAD', want ? [{ code: 1000, value: want }, { code: 1071, value: s.fontFlags ?? 34 }, ...rest] : rest);
+}
+
+// ---------------------------------------------------------------------------
+// R2000·R2004: R2007에 생긴 치수 변수·블록 단위(716차)
+// ---------------------------------------------------------------------------
+
+const DIM_OLD_APPS = new Set(Object.values(DIM_OLD_XDATA).map(([app]) => app));
+
+/**
+ * R2000·R2004로 쓸 치수 스타일의 확장 자료: 기본값이 아닌 R2007 변수마다 묶음 하나(기본값이면 묶음을 뺀다 — AutoCAD도 두지 않는다).
+ * 선종류는 ltype이 준 핸들로 적고, 없는 선종류면 두지 않는다. 바뀔 것이 없으면 받은 배열 그대로
+ */
+export function dimStyleXData(d: DimStyle, ltype: (name: string) => string | undefined): XData[] | undefined {
+  const add: XData[] = [];
+  for (const [name, [app, mark, code]] of Object.entries(DIM_OLD_XDATA)) {
+    const v = d.vars[name] ?? DIM_VAR_DEFAULTS[name]!;
+    // 선종류의 기본값은 빈 이름(ByBlock)
+    if (v === DIM_VAR_DEFAULTS[name] || (code === 1005 && tableKey(String(v)) === 'BYBLOCK')) continue;
+    const value = code === 1005 ? ltype(String(v)) : Number.isFinite(Number(v)) ? Number(v) : undefined;
+    if (value !== undefined) add.push({ app, items: [{ code: 1070, value: mark }, { code, value }] });
+  }
+  const rest = (d.xdata ?? []).filter((x) => !DIM_OLD_APPS.has(x.app.toUpperCase()));
+  if (!add.length && rest.length === (d.xdata?.length ?? 0)) return d.xdata;
+  return rest.length || add.length ? [...rest, ...add] : undefined;
+}
+
+const DESIGN_CENTER = 'DesignCenter Data';
+
+/** ACAD 자료 안의 DesignCenter 묶음: 1000 이름 · 1002 { · 1070 판 · 1070 삽입 단위 · 1002 } (꼴이 다르면 -1) */
+function designCenterAt(items: readonly XDataItem[]): number {
+  const i = items.findIndex((x) => x.code === 1000 && x.value === DESIGN_CENTER);
+  const ok = i >= 0 && items[i + 1]?.value === '{' && items[i + 2]?.code === 1070 && items[i + 3]?.code === 1070 && items[i + 4]?.value === '}';
+  return ok ? i : -1;
+}
+
+/** R2000·R2004로 쓸 블록 레코드의 확장 자료: 삽입 단위를 DesignCenter 묶음으로(단위 없음이면 뺀다). 이미 맞으면 받은 배열 그대로 */
+export function blockUnitsXData(r: BlockRecord): XData[] | undefined {
+  const items = find(r.xdata, 'ACAD')?.items ?? [];
+  const at = designCenterAt(items);
+  const units = r.insertUnits || 0;
+  if (at < 0 ? !units : Number(items[at + 3]!.value) === units) return r.xdata;
+  const rest = at < 0 ? items : [...items.slice(0, at), ...items.slice(at + 5)];
+  return withApp(r.xdata, 'ACAD', units ? [{ code: 1000, value: DESIGN_CENTER }, { code: 1002, value: '{' }, { code: 1070, value: 1 }, { code: 1070, value: units }, { code: 1002, value: '}' }, ...rest] : rest);
+}
+
+/** 읽은 직후 한 번(R2007 전 판): 확장 자료로 남긴 치수 변수·블록 단위 → 모델 칸. 옮긴 묶음은 뺀다(쓸 때 판에 맞게 다시 만든다) */
+export function restoreOldRecords(doc: CadDocument): void {
+  if (!(doc.version < 'AC1021')) return;
+  for (const d of doc.dimStyles.values()) {
+    if (!d.xdata?.some((x) => DIM_OLD_APPS.has(x.app.toUpperCase()))) continue;
+    const got: Record<string, number | string> = {};
+    xdataVars(doc, d.xdata, got, new Set(Object.keys(DIM_OLD_XDATA).filter((k) => d.vars[k] === undefined)));
+    const done = new Set(Object.keys(got).map((k) => DIM_OLD_XDATA[k]![0]));
+    if (!done.size) continue;
+    Object.assign(d.vars, got);
+    const rest = d.xdata.filter((x) => !done.has(x.app.toUpperCase()));
+    if (rest.length) d.xdata = rest;
+    else delete d.xdata;
+  }
+  for (const r of doc.blockRecords.values()) {
+    if (r.insertUnits) continue;
+    const items = find(r.xdata, 'ACAD')?.items;
+    const at = items ? designCenterAt(items) : -1;
+    const units = at < 0 ? 0 : Number(items![at + 3]!.value);
+    if (!Number.isInteger(units) || units <= 0) continue;
+    r.insertUnits = units;
+    const x = withApp(r.xdata, 'ACAD', [...items!.slice(0, at), ...items!.slice(at + 5)]);
+    if (x) r.xdata = x;
+    else delete r.xdata;
+  }
 }

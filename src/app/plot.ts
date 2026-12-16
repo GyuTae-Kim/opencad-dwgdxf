@@ -31,9 +31,51 @@ export function unitMm(insunits: number): number {
 /** 문서별 마지막 출력 설정(PLOT·-PLOT이 함께 쓴다) */
 export const lastSettings = new WeakMap<DocState, PlotSettings>();
 
+/** 출력 파일을 만드는 걸음: 쪽 하나를 그렸다 · 그린 쪽 하나를 파일에 적었다(적은 수, 모든 수) */
+export interface PlotProgress {
+  drew(): Promise<void>;
+  wrote(done: number, total: number): Promise<void>;
+}
+
+/** 설정이 그릴 쪽 수(진행 막대의 몫) */
+export function plotSheetCount(st: DocState, s: PlotSettings): number {
+  return s.what === 'layouts' ? (s.layouts?.length ?? st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).length) : 1;
+}
+
+const STOPPED = Symbol('stopped');
+
+/**
+ * 출력 파일을 만드는 동안의 진행 덮개(716차 — 전에는 배치 장면을 워커가 그리는 동안만 「배치 그리는 중…」이 뜨고, 쪽과 PDF를 만드는 동안은 화면이 말없이 멈췄다).
+ * 쪽 수를 아는 일이라 걸음을 세어 채운다: 그리기가 앞 반, 파일에 적기가 뒤 반. 쪽 그림은 메인에서 쉬지 않고 만들어지므로 걸음마다 화면이 그릴 틈을 준다.
+ * 이 일이 끝날 때까지 배치 그리기(ensureScene)는 덮개를 바꾸지 않는다. 명령을 그만두면(Esc) 덮개를 곧 걷고 다음 걸음에서 멈춰 null을 돌려준다
+ */
+export async function withPlotProgress<T>(app: App, ctx: CommandContext, sheets: number, run: (p: PlotProgress) => Promise<T>): Promise<T | null> {
+  const signal = ctx.signal;
+  let drawn = 0;
+  const hide = (): void => app.ui.setBusy(null);
+  const show = async (share: number): Promise<void> => {
+    if (!signal?.aborted) app.ui.setBusy('출력 파일을 만드는 중…', share);
+    await new Promise<void>((r) => setTimeout(r));
+    if (signal?.aborted) throw STOPPED;
+  };
+  app.busyHold++;
+  signal?.addEventListener('abort', hide, { once: true });
+  try {
+    await show(0);
+    return await run({ drew: () => show(Math.min(1, ++drawn / Math.max(1, sheets)) / 2), wrote: (done, total) => show(0.5 + done / Math.max(1, total) / 2) });
+  } catch (e) {
+    if (e === STOPPED) return null;
+    throw e;
+  } finally {
+    signal?.removeEventListener('abort', hide);
+    app.busyHold--;
+    if (!signal?.aborted) hide();
+  }
+}
+
 /** 설정대로 페이지들을 만든다(배치 장면이 없으면 그려 온다). 플롯 스탬프를 켰으면 각 쪽에 적는다(화면에는 그리지 않는다) */
-export async function plotPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: number): Promise<Page[]> {
-  const pages = await drawPages(app, st, s, unitsPerMm);
+export async function plotPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: number, progress?: PlotProgress): Promise<Page[]> {
+  const pages = await drawPages(app, st, s, unitsPerMm, progress?.drew);
   // 배치의 간격띄우기: 용지 위에서 그림 전체를 옮긴다(모형은 modelPlotPage가, 대화상자 설정으로 그린 배치는 layoutView가 맞춘다)
   if ((s.what === 'layouts' || (s.what === 'layout' && !pages.some((p) => p.viewed))) && s.centered === false && s.offset && (s.offset.x || s.offset.y)) for (const p of pages) shiftPage(p, s.offset.x * unitsPerMm, -s.offset.y * unitsPerMm);
   if (s.upsideDown) for (const p of pages) turnPage(p);
@@ -69,9 +111,18 @@ function turnPage(p: Page): void {
 
 /** 출력 페이지를 SVG 그림으로 미리 보인다(용지 그림자, 여러 쪽은 아래로) */
 async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotSettings): Promise<boolean> {
-  const pages = await plotPages(app, st, s, 1);
+  const made = await withPlotProgress(app, ctx, plotSheetCount(st, s), async (progress) => {
+    const pages = await plotPages(app, st, s, 1, progress);
+    const svgs: Blob[] = [];
+    for (const pg of pages) {
+      svgs.push(exportPageSvg(pg, 'mm'));
+      await progress.wrote(svgs.length, pages.length);
+    }
+    return { pages, svgs };
+  });
   // 쪽을 그리는 사이 그만두었으면 상자를 띄우지 않는다(469차 — PREVIEW·PLOT 장치 「미리보기」 둘 다 이 길; 「미리 볼 내용이 없습니다」도 내지 않게 참)
-  if (ctx.signal?.aborted) return true;
+  if (!made || ctx.signal?.aborted) return true;
+  const { pages, svgs } = made;
   if (!pages.length) return false;
   const urls: string[] = [];
   const wrap = h('div', { style: 'width:min(80vw,960px);max-height:70vh;overflow:auto;background:#5b616b;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;align-items:center' });
@@ -80,8 +131,8 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
     return true;
   };
   try {
-    for (const pg of pages) {
-      const url = URL.createObjectURL(exportPageSvg(pg, 'mm'));
+    for (const svg of svgs) {
+      const url = URL.createObjectURL(svg);
       urls.push(url);
       // 그림을 읽으면(또는 못 읽으면) 주소는 더 쓰지 않는다 — Esc·닫기(X)·막 누르기로 닫아도 거둔다(370차 — 전에는 단추 둘만 거둠)
       const drop = () => URL.revokeObjectURL(url);
@@ -176,26 +227,28 @@ export function registerPlotCommands(app: App): void {
         if (!r) return;
         chosen = r;
       }
-      const pages: Page[] = [];
       const docs = [...new Set(chosen.map((x) => x.st))];
-      for (const d of docs) {
-        const base: PlotSettings = { ...(lastSettings.get(d) ?? { what: 'layouts', paper: d.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 }), copies: 1 };
-        const mine = chosen.filter((x) => x.st === d);
-        if (mine.some((x) => x.model)) pages.push(...(await plotPages(app, d, { ...base, what: 'extents', scale: 'fit' }, PT_PER_MM)));
-        const lays = mine.filter((x) => !x.model).map((x) => x.key);
-        if (lays.length) pages.push(...(await plotPages(app, d, { ...base, what: 'layouts', layouts: lays }, PT_PER_MM)));
-      }
-      // 쪽을 그리는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 PDF를 만들지 않는다(469차 — 457차 PLOT과 같은 꼴: 결과만 버림)
-      if (ctx.signal?.aborted) return;
-      if (!pages.length) {
+      const made = await withPlotProgress(app, ctx, chosen.length, async (progress) => {
+        const pages: Page[] = [];
+        for (const d of docs) {
+          const base: PlotSettings = { ...(lastSettings.get(d) ?? { what: 'layouts', paper: d.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 }), copies: 1 };
+          const mine = chosen.filter((x) => x.st === d);
+          if (mine.some((x) => x.model)) pages.push(...(await plotPages(app, d, { ...base, what: 'extents', scale: 'fit' }, PT_PER_MM, progress)));
+          const lays = mine.filter((x) => !x.model).map((x) => x.key);
+          if (lays.length) pages.push(...(await plotPages(app, d, { ...base, what: 'layouts', layouts: lays }, PT_PER_MM, progress)));
+        }
+        return { count: pages.length, blob: pages.length ? await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName, progress.wrote) : null };
+      });
+      // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴)
+      if (!made || ctx.signal?.aborted) return;
+      const { count, blob } = made;
+      if (!blob) {
         ctx.print('배치가 없습니다. 모형은 PLOT으로 출력하십시오.', 'err');
         return;
       }
       const name = docs.length > 1 ? `${baseName(st.saveName)}-게시.pdf` : `${baseName(docs[0]!.saveName)}-배치.pdf`;
-      const blob = await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName);
-      if (ctx.signal?.aborted) return;
       download(blob, name);
-      ctx.print(docs.length > 1 ? `도면 ${docs.length}개의 시트 ${pages.length}쪽을 PDF 하나로 저장했습니다.` : `배치 ${pages.length}쪽을 PDF 하나로 저장했습니다.`);
+      ctx.print(docs.length > 1 ? `도면 ${docs.length}개의 시트 ${count}쪽을 PDF 하나로 저장했습니다.` : `배치 ${count}쪽을 PDF 하나로 저장했습니다.`);
     },
   });
 }
@@ -429,18 +482,21 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   }
   ctx.print('출력 파일을 만드는 중…');
   const name = baseName(st.saveName);
+  const sheets = plotSheetCount(st, s);
   if (device === 'svg') {
-    const pages = await plotPages(app, st, s, 1);
-    // 쪽을 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(457차 — 「*취소*」 뒤에도 파일·완료 글이 나왔다. 워커·쪽 만들기는 끝까지: 결과만 버림)
-    if (ctx.signal?.aborted) return;
-    if (!pages.length) return;
-    download(exportPageSvg(pages[0]!, 'mm'), `${name}.svg`);
+    const svg = await withPlotProgress(app, ctx, sheets, async (progress) => {
+      const pages = await plotPages(app, st, s, 1, progress);
+      return pages.length ? exportPageSvg(pages[0]!, 'mm') : null;
+    });
+    // 쪽을 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(457차 — 「*취소*」 뒤에도 파일·완료 글이 나왔다)
+    if (!svg || ctx.signal?.aborted) return;
+    download(svg, `${name}.svg`);
     ctx.print('SVG로 저장했습니다(단위 mm).');
     return;
   }
   if (device === 'print') {
-    const pages = await plotPages(app, st, s, 1);
-    if (ctx.signal?.aborted) return;
+    const pages = await withPlotProgress(app, ctx, sheets, (progress) => plotPages(app, st, s, 1, progress));
+    if (!pages || ctx.signal?.aborted) return;
     if (!pages.length) {
       ctx.print('출력할 내용이 없습니다.', 'err');
       return;
@@ -450,17 +506,18 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     ctx.print(`브라우저 인쇄 창에 ${pages.length}쪽을 보냈습니다.`);
     return;
   }
-  const pages = await plotPages(app, st, s, PT_PER_MM);
-  if (ctx.signal?.aborted) return;
-  if (!pages.length) {
+  const made = await withPlotProgress(app, ctx, sheets, async (progress) => {
+    const pages = await plotPages(app, st, s, PT_PER_MM, progress);
+    return { count: pages.length, blob: pages.length ? await pdfDocument(pages, st.saveName, progress.wrote) : null };
+  });
+  if (!made || ctx.signal?.aborted) return;
+  if (!made.blob) {
     ctx.print('출력할 내용이 없습니다.', 'err');
     return;
   }
-  const blob = await pdfDocument(pages, st.saveName);
-  if (ctx.signal?.aborted) return;
   const suffix = s.what === 'layouts' ? '-배치' : s.what === 'layout' ? `-${layout?.name ?? 'layout'}` : '';
-  download(blob, `${name}${suffix}.pdf`);
-  ctx.print(`PDF ${pages.length}쪽을 저장했습니다.`);
+  download(made.blob, `${name}${suffix}.pdf`);
+  ctx.print(`PDF ${made.count}쪽을 저장했습니다.`);
 }
 
 interface PlotDialogState {

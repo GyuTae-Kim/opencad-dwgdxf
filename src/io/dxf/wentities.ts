@@ -500,8 +500,11 @@ function writeMText(w: TagOut, e: MTextEntity): void {
       if (c.rgb !== undefined) w.t(421, c.rgb & 0xffffff);
       if (c.name) w.t(431, c.name);
     }
-    w.t(45, e.backgroundScale || 1.5);
-    if (ver >= 1021) w.t(441, 0);
+    // 틀(16)만이면 R2013은 90뿐이다(공개된 R2013 DXF의 글 — 배율은 TEXT_BORDERS 묶음의 46, io/mtextframe.ts)
+    if (ver >= 1032 || e.backgroundFlags & 3) {
+      w.t(45, e.backgroundScale || 1.5);
+      if (ver >= 1021) w.t(441, 0);
+    }
   }
   const cols = e.columns;
   if (ver >= 1032 && cols && cols.type > 0) {

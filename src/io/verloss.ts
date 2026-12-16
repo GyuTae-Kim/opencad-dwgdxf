@@ -1,0 +1,324 @@
+/**
+ * 옛 판으로 쓰기(716차): 그 판에 칸이 없는 값을 AutoCAD가 남기는 꼴로 바꾼 문서(oldVersionForWrite)와, 꼴이 없어 빠지는 값의 셈(versionLosses).
+ * DXF·DWG 쓰기가 함께 부른다(원래 문서는 바꾸지 않는다).
+ *
+ * 바꿔 남기는 것: 여러 줄 문자의 틀(io/mtextframe.ts) · R2007 치수 변수와 블록 단위(io/recxdata.ts) · 여러 줄 문자의 정한 높이(ACAD_MTEXT_DEFINED_HEIGHT —
+ * AutoCAD R2000 파일의 묶음, edit/util/mtextcols.ts).
+ * 셈: 기본값과 다른 값만 센다 — 기본값은 다시 열어도 같아 잃는 것이 없다. 빠진 값은 종류와 개수를 쓰기 경고로 돌려주고 저장 전 확인(app/saveloss.ts)이 보인다.
+ * 빠뜨린 종류가 없는지는 모든 칸에 값을 넣은 도면의 왕복(tests/robust/savekeep715.test.ts의 KNOWN)이 칸마다 견준다.
+ */
+import { shadePlotOf } from '../core/finalize';
+import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
+import type { AttribEntity, BlockRecord, CadColor, CadDocument, DimStyle, Entity, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning } from '../core/model';
+import { tableKey } from '../core/model';
+import { dimStyleOf } from '../edit/dim/vars';
+import { columnXDataOf, hasDefinedHeight, withColumnXData } from '../edit/util/mtextcols';
+import type { TextEngine } from '../text/layout';
+import { DEFAULT_HEADER, HEADER_VARS, METRIC_HEADER, R12_HEADER_VARS } from './dxf/headervars';
+import { nextHandle } from './mlattr-write';
+import { FRAME_AS_POLYLINE, framePolyline, withFrameLink } from './mtextframe';
+import { blockUnitsXData, dimStyleXData } from './recxdata';
+
+type Ext = 'dwg' | 'dxf';
+
+// ---------------------------------------------------------------------------
+// 바꿔 남기기
+// ---------------------------------------------------------------------------
+
+/** ver(1009·1015 …)로 쓸 문서. 바꿀 것이 없으면 원래 문서 그대로 */
+export function oldVersionForWrite(doc: CadDocument, ver: number, text?: TextEngine): { doc: CadDocument; warnings: ReadWarning[] } {
+  if (ver >= 1032) return { doc, warnings: [] };
+  const out: CadDocument = { ...doc };
+  let changed = false;
+  let next = 0;
+  const newHandle = (): string => {
+    if (!next) next = nextHandle(doc);
+    return (next++).toString(16).toUpperCase();
+  };
+
+  // 여러 줄 문자: 틀 → 폴리선과 확장 자료, 정한 높이(R2007부터의 칸) → 확장 자료
+  let loose = 0;
+  const heightX = ver >= 1015 && ver < 1021;
+  for (const [key, b] of doc.blocks) {
+    let list: Entity[] | null = null;
+    for (let i = 0; i < b.entities.length; i++) {
+      const e = b.entities[i]!;
+      let put: Entity[] | null = null;
+      if (e.type === 'MTEXT') {
+        const framed = (e.backgroundFlags & 16) !== 0;
+        const tall = heightX && !e.columns && hasDefinedHeight(e.rectHeight) && !columnXDataOf(e.xdata);
+        if (framed || tall) {
+          let m: MTextEntity = e;
+          const pl = framed ? framePolyline(e, doc.textStyles.get(tableKey(e.style)), text) : null;
+          if (pl) {
+            pl.handle = newHandle();
+            const cols = (e.columns?.count ?? 0) > 1 || (columnXDataOf(e.xdata)?.info?.count ?? 0) > 1;
+            if (cols) loose++;
+            const linked = ver >= 1015 && !cols;
+            m = withFrameLink(m, linked ? pl.handle : null);
+            // 90의 16은 R2013 DXF에만 폴리선과 함께 있다
+            if (!(linked && ver >= 1027)) m.backgroundFlags &= ~16;
+          }
+          if (tall) m = { ...m, xdata: withColumnXData(m.xdata, { definedHeight: e.rectHeight! }) };
+          put = pl ? [m, pl] : [m];
+        }
+      }
+      if (put) {
+        list ??= b.entities.slice(0, i);
+        list.push(...put);
+      } else list?.push(e);
+    }
+    if (!list) continue;
+    if (out.blocks === doc.blocks) out.blocks = new Map(doc.blocks);
+    changed = true;
+    out.blocks.set(key, { ...b, entities: list });
+  }
+
+  if (ver >= 1015 && ver < 1021) {
+    // 치수 스타일의 R2007 변수(선종류는 핸들로 가리키므로 핸들이 없는 선종류에는 붙여 준다)
+    const styles = new Map<string, DimStyle>();
+    const ltypes = new Map<string, Linetype>();
+    const handleOf = (name: string): string | undefined => {
+      const k = tableKey(name);
+      const l = ltypes.get(k) ?? doc.linetypes.get(k);
+      if (!l) return undefined;
+      if (!l.handle) ltypes.set(k, { ...l, handle: newHandle() });
+      return l.handle || ltypes.get(k)!.handle;
+    };
+    for (const [k, d] of doc.dimStyles) {
+      const xdata = dimStyleXData(d, handleOf);
+      if (xdata !== d.xdata) styles.set(k, { ...d, xdata });
+    }
+    if (styles.size) out.dimStyles = new Map([...doc.dimStyles].map(([k, d]) => [k, styles.get(k) ?? d]));
+    if (ltypes.size) out.linetypes = new Map([...doc.linetypes].map(([k, l]) => [k, ltypes.get(k) ?? l]));
+    const recs = new Map<string, BlockRecord>();
+    for (const [k, r] of doc.blockRecords) {
+      const xdata = blockUnitsXData(r);
+      if (xdata !== r.xdata) recs.set(k, { ...r, xdata });
+    }
+    if (recs.size) out.blockRecords = new Map([...doc.blockRecords].map(([k, r]) => [k, recs.get(k) ?? r]));
+    changed ||= styles.size > 0 || recs.size > 0;
+  }
+  return { doc: changed ? out : doc, warnings: loose ? [{ code: 'mtext.frame_as_polyline', message: FRAME_AS_POLYLINE, count: loose }] : [] };
+}
+
+// ---------------------------------------------------------------------------
+// 빠지는 값의 셈
+// ---------------------------------------------------------------------------
+
+export const VALUES_DROPPED = '이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다).';
+export const DIMVARS_DROPPED = '이 형식·버전에 없는 치수 스타일 변수를 뺐습니다.';
+export const HEADER_DROPPED = '이 형식·버전에 없는 도면 변수를 뺐습니다.';
+export const OBJECTS_DROPPED = '이 형식·버전에 없는 객체를 뺐습니다.';
+
+/** 쓰기가 정하는 머리말 변수(도면에 정한 값이 아니다): 판·코드 페이지·핸들 씨앗·GUID·시각·저장한 사람 */
+const WRITER_VARS = /^\$(ACADVER|ACADMAINTVER|DWGCODEPAGE|HANDSEED|REQUIREDVERSIONS|FINGERPRINTGUID|VERSIONGUID|LASTSAVEDBY|TD[A-Z]+|CUSTOMPROPERTY(TAG)?|HANDLING|TILEMODE)$/;
+
+const sameValue = (a: HeaderValue | undefined, b: HeaderValue | undefined): boolean => {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+  if (typeof a === 'string' && typeof b === 'string') return tableKey(a) === tableKey(b);
+  if (a && b && typeof a === 'object' && typeof b === 'object') return a.x === b.x && a.y === b.y && ((a as { z?: number }).z ?? 0) === ((b as { z?: number }).z ?? 0);
+  return a === b;
+};
+
+/** 색 안에 트루컬러가 하나라도 있는지(다중 지시선·스타일처럼 색 칸이 여럿인 객체) */
+function hasRgb(v: unknown): boolean {
+  if (!v || typeof v !== 'object' || ArrayBuffer.isView(v)) return false;
+  if (Array.isArray(v)) return v.some(hasRgb);
+  const o = v as Record<string, unknown>;
+  if (typeof o.aci === 'number') return (o as unknown as CadColor).rgb !== undefined;
+  return Object.values(o).some(hasRgb);
+}
+
+/** 사용자가 정한 페이지 설정·UCS가 있는 배치인지(새 도면의 배치는 이름·장치·플롯 스타일 없이 1:1 — R12로 써도 잃는 것이 없다) */
+function hasPageSetup(l: Layout): boolean {
+  const p = l.plot;
+  const named = !!p.pageSetupName || !!p.styleSheet || !!p.plotViewName || (!!p.printerName && !/^none(_device)?$/i.test(p.printerName));
+  const placed = !!p.rotation || !!p.plotOrigin.x || !!p.plotOrigin.y || p.scaleNumerator !== p.scaleDenominator;
+  return named || placed || !!l.elevation || l.ucsXAxis.x !== 1 || l.ucsYAxis.y !== 1 || !!l.ucsOrigin.x || !!l.ucsOrigin.y || !!l.ucsOrigin.z;
+}
+
+/** AutoCAD 축척 리스트의 처음 항목(미터 1:n·n:1, 인치는 이름에 피트·인치 표시가 있다) — 사용자가 더한 축척만 센다 */
+const FIRST_SCALE = /^(1:(1|2|4|5|8|10|16|20|30|40|50|100)|(2|4|8|10|100):1|.*['"].*)$/;
+
+/**
+ * ver·ext로 쓸 때 조용히 빠질 값의 경고(종류마다 개수). 다른 경고가 이미 알리는 것(R12에 없는 객체, 나누거나 바꾼 객체)은 넣지 않는다.
+ */
+export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
+  const dxf = ext === 'dxf';
+  const r12 = ver <= 1009;
+  const values: Record<string, number> = {};
+  const add = (kind: string, n = 1): void => {
+    if (n) values[kind] = (values[kind] ?? 0) + n;
+  };
+
+  // --- 도형
+  if (ver < 1024 || dxf) {
+    const before2004 = ver < 1018;
+    const before2007 = ver < 1021;
+    const clear = (layer: string): boolean => (doc.layers.get(tableKey(layer))?.transparency ?? 255) === 255;
+    // R2000 DWG는 도형의 트루컬러를 왕복 묶음(RTTcAl)으로 남긴다 — 언더레이만 남기지 않는다(dwg/xdata.ts)
+    const common = (e: Entity): void => {
+      if (before2004) {
+        // 불투명(255)을 정한 객체는 도면층도 불투명하면 ByLayer가 되어도 같다. ByBlock(-2)은 제 값이 없다 — 물려줄 블록 참조·치수의 값을 센다(치수 그림 블록의 선이 모두 ByBlock)
+        if (e.transparency >= 0 && !(e.transparency === 255 && clear(e.layer))) add('투명도');
+        if (e.color.rgb !== undefined && (dxf || /UNDERLAY$/.test(e.type))) add('트루컬러');
+      }
+      if (!r12) return;
+      if (e.lineweight !== -1 && e.lineweight !== -2 && e.lineweight !== undefined) add('선가중치');
+      if (e.ltscale !== 1 && e.ltscale !== undefined) add('객체 선종류 축척');
+      if (e.invisible) add('숨긴 객체(보이게 됨)');
+    };
+    for (const b of doc.blocks.values()) {
+      // 외부 참조 블록은 정의만 쓴다(내용은 참조 파일에 있다)
+      if (b.flags & 12) continue;
+      for (const e of b.entities) {
+        if (ver < 1018) common(e);
+        switch (e.type) {
+          case 'INSERT':
+            if (before2007)
+              for (const a of e.attribs) {
+                if (before2004) common(a);
+                if (a.lockPosition) add('속성 자리 잠금');
+              }
+            break;
+          case 'ATTDEF':
+            if (before2007 && (e as AttribEntity).lockPosition) add('속성 자리 잠금');
+            break;
+          case 'DIMENSION':
+            if (before2007 && (e.flipArrow1 || e.flipArrow2)) add('치수 화살표 뒤집기');
+            if (r12 && !e.subtype && ((e.attachment ?? 5) !== 5 || (e.lineSpacingStyle ?? 1) !== 1 || (e.lineSpacingFactor ?? 1) !== 1)) add('치수 문자 부착·줄 간격');
+            break;
+          case 'HATCH':
+            if (before2004 && !r12 && e.gradient?.enabled) add('그라데이션(단색으로)');
+            break;
+          case 'MPOLYGON':
+            if (dxf && !r12 && e.fillColor) add('MPOLYGON 채움 색');
+            break;
+          case 'IMAGE':
+          case 'WIPEOUT':
+            if (ver < 1024 && !r12 && e.clipInverted) add('뒤집은 자르기(보통 자르기로)');
+            break;
+          case 'SPLINE':
+            if (dxf && before2007 && !r12 && e.helix) add('나선(스플라인으로)');
+            break;
+          case 'VIEWPORT':
+            if (before2004 && e.shadePlotMode) add('음영 플롯');
+            if (r12 && (e.clipBoundary || e.ucsPerViewport || e.styleSheet || e.renderMode)) add('뷰포트의 다각형 자르기·UCS·플롯 스타일');
+            break;
+          case 'MULTILEADER':
+            if (dxf && before2007) break;
+            if (before2004 && hasRgb({ ...e, color: undefined })) add('트루컬러');
+            if (!dxf && ver < 1024 && e.context.leaders.some((l) => l.lines.some((x) => x.color && (x.color.aci !== 0 || x.color.rgb !== undefined)))) add('다중 지시선의 선마다 색');
+            break;
+        }
+      }
+    }
+  }
+
+  // --- 표
+  for (const l of doc.layers.values()) {
+    if (ver < 1018 && l.color.rgb !== undefined) add('트루컬러');
+    if (!r12) continue;
+    if (l.lineweight !== -3 && l.lineweight !== undefined) add('선가중치');
+    if (l.transparency !== 255 && l.transparency !== undefined && !l.xdata?.some((x) => x.app.toUpperCase() === 'ACCMTRANSPARENCY')) add('투명도');
+    // Defpoints는 이름으로 플롯하지 않는 도면층이다
+    if (!l.plot && tableKey(l.name) !== 'DEFPOINTS') add('플롯하지 않는 도면층(플롯됨)');
+    if (l.description) add('도면층 설명');
+  }
+  if (r12) for (const l of doc.linetypes.values()) if (l.elements.some((x) => x.flags & 6)) add('선종류의 문자·쉐이프');
+  if (ver < 1021)
+    for (const [k, r] of doc.blockRecords) {
+      const name = r.name || k;
+      if (name.startsWith('*')) continue;
+      if (!r.explodable) add('블록 분해 금지');
+      if (!r.scalable) add('블록 같은 축척');
+      if (r12 && r.insertUnits) add('블록 단위');
+    }
+  if (r12) {
+    for (const b of doc.blocks.values()) if (b.description) add('블록 설명');
+    for (const v of doc.views.values()) if (v.renderMode) add('뷰·UCS 설정');
+    for (const u of doc.ucs.values()) if (u.elevation) add('뷰·UCS 설정');
+    for (const l of doc.layouts) if (hasPageSetup(l)) add('배치의 페이지 설정');
+  }
+  const shaded = (p: Layout['plot']): boolean => {
+    const [m, r, d] = shadePlotOf(p);
+    return m !== 0 || r !== 2 || d !== 300;
+  };
+  if (ver < 1018) for (const l of doc.layouts) if (shaded(l.plot)) add('음영 플롯');
+
+  // --- 객체
+  const objects: Record<string, number> = {};
+  const drop = (type: string): void => {
+    objects[type] = (objects[type] ?? 0) + 1;
+  };
+  for (const o of doc.objects.values()) {
+    if (r12) {
+      // 새 도면에도 있는 것(사전·배치·자리 표시자·기본 축척)·프로그램이 스스로 두는 것과 Standard 스타일은 세지 않는다
+      if (/^(DICTIONARY|ACDBDICTIONARYWDFLT|ACDBPLACEHOLDER|LAYOUT|DICTIONARYVAR|SORTENTSTABLE|CELLSTYLEMAP|RASTERVARIABLES|WIPEOUTVARIABLES|FIELDLIST|IMAGEDEF_REACTOR)$/.test(o.type)) continue;
+      const name = (o as { name?: string }).name;
+      if (o.type === 'SCALE' && FIRST_SCALE.test(name ?? '')) continue;
+      if (/^(MLINESTYLE|MLEADERSTYLE|TABLESTYLE)$/.test(o.type) && (!name || tableKey(name) === 'STANDARD')) continue;
+      drop(o.type);
+      continue;
+    }
+    if (o.type === 'PLOTSETTINGS' && ver < 1018 && shaded((o as PlotSettingsObject).plot)) add('음영 플롯');
+    if (o.type === 'MLINESTYLE' && (dxf || ver < 1018) && hasRgb((o as MLineStyleObject).elements)) add('트루컬러');
+    if (dxf && ver < 1021 && o.type === 'MLEADERSTYLE' && tableKey((o as MLeaderStyleObject).name) !== 'STANDARD') drop(o.type);
+    if (dxf && ver < 1024 && o.type === 'PDFDEFINITION') drop(o.type);
+  }
+
+  // --- 치수 스타일 변수
+  const dimvars: Record<string, number> = {};
+  const fresh: Record<string, number> = {};
+  const noDimVar = (k: string): boolean => {
+    if (/^DIM(ALT)?MZ[FS]$/.test(k)) return dxf || ver < 1024;
+    if (k === 'DIMTFILLCLR') return dxf || ver < 1021;
+    if (k === 'DIMTXTDIRECTION') return ver < 1024;
+    if (DIM_OLD_XDATA[k]) return r12;
+    return r12 && R13_DIM.has(k);
+  };
+  for (const d of doc.dimStyles.values())
+    for (const [k, v] of Object.entries(d.vars)) {
+      if (!noDimVar(k)) continue;
+      const base = /MZF$/.test(k) ? 100 : /MZS$/.test(k) ? '' : DIM_VAR_DEFAULTS[k];
+      if (sameValue(v, base) || (/^DIML(TYPE|TEX[12])$/.test(k) && tableKey(String(v)) === 'BYBLOCK')) continue;
+      dimvars[k] = (dimvars[k] ?? 0) + 1;
+      // 새 미터 도면의 치수 스타일이 처음부터 가진 값(소수 자릿수·소수점 등)은 경고에는 세고 저장 전 확인에서는 묻지 않는다 — 새 도면을 R12로 저장할 때마다 묻게 된다
+      if (sameValue(v, METRIC_HEADER[`$${k}`])) fresh[k] = (fresh[k] ?? 0) + 1;
+    }
+
+  // --- 머리말 변수
+  const header: Record<string, number> = {};
+  const have = new Set((r12 ? R12_HEADER_VARS.map((v) => v[0]) : HEADER_VARS.filter((v) => v[3] <= ver).map((v) => v[0])) as string[]);
+  const metric = doc.header.get('$MEASUREMENT') === 1;
+  const cur = dimStyleOf(doc, { dimStyle: String(doc.header.get('$DIMSTYLE') ?? '') });
+  for (const [k, v] of doc.header) {
+    if (have.has(k) || WRITER_VARS.test(k) || !(k in DEFAULT_HEADER)) continue;
+    if (sameValue(v, DEFAULT_HEADER[k]) || (metric && sameValue(v, METRIC_HEADER[k]))) continue;
+    // 현재 치수 변수가 현재 스타일 값 그대로면 스타일이 남긴다(빠지면 치수 스타일 변수로 센다)
+    if (k.startsWith('$DIM') && cur && sameValue(v, cur.vars[k.slice(1)] as HeaderValue | undefined)) continue;
+    header[k] = 1;
+  }
+
+  const out: ReadWarning[] = [];
+  const push = (code: string, message: string, types: Record<string, number>, quiet?: Record<string, number>): void => {
+    const count = Object.values(types).reduce((a, b) => a + b, 0);
+    if (count) out.push({ code, message, count, detail: quiet && Object.keys(quiet).length ? { types, quiet } : { types } });
+  };
+  push('version.values_dropped', VALUES_DROPPED, values);
+  push('version.dimvars_dropped', DIMVARS_DROPPED, dimvars, fresh);
+  push('version.header_dropped', HEADER_DROPPED, header);
+  push('version.objects_dropped', OBJECTS_DROPPED, objects);
+  return out;
+}
+
+/** R13·R2000에 생긴 치수 변수(R12 DIMSTYLE에 자리가 없다 — dxf/wtables.ts dimCodeMinVersion과 같은 코드) */
+const R13_DIM = new Set(
+  Object.entries(DIM_VAR_CODES)
+    .filter(([c]) => {
+      const code = Number(c);
+      return code === 79 || code === 148 || code === 179 || (code >= 271 && code <= 289) || code === 340 || code === 341 || code === 371 || code === 372;
+    })
+    .map(([, name]) => name),
+);

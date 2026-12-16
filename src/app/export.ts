@@ -675,8 +675,8 @@ function hiddenText(chars: { ch: string; m: Affine; d: number; adv?: number }[],
   return out;
 }
 
-/** 여러 페이지 PDF */
-export async function pdfDocument(pages: Page[], title: string): Promise<Blob> {
+/** 여러 페이지 PDF. wrote는 쪽 하나를 적을 때마다(적은 쪽 수, 모든 쪽 수 — 진행, 716차) */
+export async function pdfDocument(pages: Page[], title: string, wrote?: (done: number, total: number) => Promise<void>): Promise<Blob> {
   const out: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[] = [];
   const keys: string[] = [];
   const res = new PdfResources();
@@ -686,6 +686,7 @@ export async function pdfDocument(pages: Page[], title: string): Promise<Blob> {
     const z = await deflate(raw);
     for (const k of used) if (!keys.includes(k)) keys.push(k);
     out.push({ w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used });
+    await wrote?.(out.length, pages.length);
   }
   // 이미지 XObject(RGB, 알파가 있으면 SMask)
   const xobjs: PdfImage[] = [];

@@ -183,7 +183,9 @@ describe('DXF 쓰기 바이트·경고가 125차 판과 같다', () => {
           process.env.TZ = 'UTC';
           try {
             const r = writeDxf(mk(), { version, binary });
-            expect(`${sha(r.data, 16)}:${sha(JSON.stringify(r.warnings), 8)}`).toBe(GOLDEN[key]);
+            // 716차부터 그 판이 담지 못하는 값의 경고(version.*_dropped)가 더해진다 — 앞 경고는 그대로
+            const before = r.warnings.filter((w) => !/^version\..*_dropped$/.test(w.code));
+            expect(`${sha(r.data, 16)}:${sha(JSON.stringify(before), 8)}`).toBe(GOLDEN[key]);
           } finally {
             vi.restoreAllMocks();
             if (tz === undefined) delete process.env.TZ;

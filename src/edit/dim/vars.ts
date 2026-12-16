@@ -2,7 +2,7 @@
  * 치수 변수 풀기: DIMSTYLE 표 값 + ACAD DSTYLE 재지정(확장 데이터).
  * 핸들 값(340~347)은 이름으로 바꾸고, 크기 변수는 DIMSCALE을 곱해 둔다.
  */
-import { DIM_HANDLE_CODES, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../../core/dimvars';
+import { DIM_HANDLE_CODES, DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../../core/dimvars';
 import { type CadDocument, type DimStyle, type DimensionEntity, MODEL_SPACE, type TextStyle, tableKey } from '../../core/model';
 import { dimKindName } from './format';
 
@@ -31,32 +31,24 @@ const num = (v: number | string | undefined, d: number): number => {
 /** 옛 DIMUNIT(270) → DIMLUNIT·DIMFRAC */
 const OLD_UNIT: Record<number, [number, number]> = { 1: [1, 0], 2: [2, 0], 3: [3, 0], 4: [4, 0], 5: [5, 0], 6: [4, 2], 7: [5, 2], 8: [6, 0] };
 
-/**
- * R2007 이전 파일: AutoCAD는 새 치수 변수를 확장 데이터(ACAD_DSTYLE_…)로 남긴다.
- * 선종류(380·381·382 → 핸들)와 문자 채움(376)만 읽는다.
- */
-const XDATA_VARS: Record<string, [number, string]> = {
-  ACAD_DSTYLE_DIM_LINETYPE: [380, 'DIMLTYPE'],
-  ACAD_DSTYLE_DIM_EXT1_LINETYPE: [381, 'DIMLTEX1'],
-  ACAD_DSTYLE_DIM_EXT2_LINETYPE: [382, 'DIMLTEX2'],
-};
+/** R2007 이전 파일: AutoCAD는 새 치수 변수를 확장 데이터(ACAD_DSTYLE_…)로 남긴다. 앱 이름 → [변수, 1070 표지, 값 코드](716차 — 표는 core/dimvars.ts 한 곳) */
+const OLD_VAR_BY_APP = new Map(Object.entries(DIM_OLD_XDATA).map(([name, [app, mark, code]]) => [app, { name, mark, code }] as const));
 
-function xdataVars(doc: CadDocument, xdata: { app: string; items: { code: number; value: unknown }[] }[] | undefined, out: RawVars, only: Set<string> | null): void {
+/** 확장 데이터의 옛 판 치수 변수를 out에 더한다(only가 있으면 그 변수만). 선종류는 핸들 → 이름 */
+export function xdataVars(doc: CadDocument, xdata: { app: string; items: { code: number; value: unknown }[] }[] | undefined, out: RawVars, only: ReadonlySet<string> | null): void {
   if (!xdata) return;
   for (const x of xdata) {
-    const app = x.app.toUpperCase();
-    const lt = XDATA_VARS[app];
-    if (lt && (!only || only.has(lt[1]))) {
+    const d = OLD_VAR_BY_APP.get(x.app.toUpperCase());
+    if (!d || (only && !only.has(d.name))) continue;
+    if (d.code === 1005) {
       const h = x.items.find((i) => i.code === 1005);
-      if (typeof h?.value === 'string') {
-        const name = byHandle(doc, 345, h.value);
-        if (name) out[lt[1]] = name;
-      }
-    } else if (app === 'ACAD_DSTYLE_DIMTEXT_FILL' && (!only || only.has('DIMTFILL'))) {
-      const i = x.items.findIndex((it) => it.code === 1070 && it.value === 376);
-      const v = x.items[i + 1]?.value;
-      if (i >= 0 && typeof v === 'number') out.DIMTFILL = v;
+      const name = typeof h?.value === 'string' ? byHandle(doc, 345, h.value) : null;
+      if (name) out[d.name] = name;
+      continue;
     }
+    const i = x.items.findIndex((it) => it.code === 1070 && it.value === d.mark);
+    const v = x.items[i + 1];
+    if (i >= 0 && v?.code === d.code && typeof v.value === 'number') out[d.name] = v.value;
   }
 }
 
@@ -128,7 +120,7 @@ export function filledDimVars(doc: CadDocument, ds: DimStyle | undefined): RawVa
 
 /**
  * 스타일에서 오는 치수 변수 한 곳: 채운 값(filledDimVars) + R14 이전 스타일의 옛 변수 옮기기(DIMUNIT → DIMLUNIT·DIMFRAC, DIMFIT → DIMATFIT·
- * DIMTMOVE) + 스타일 확장 자료(DIMLTYPE·DIMLTEX1·2·DIMTFILL). 676차: 편집 커널(rawDimVars)만 쓰던 것을 그리기(render/build.ts `dimVars`)·
+ * DIMTMOVE) + 스타일 확장 자료(DIM_OLD_XDATA). 676차: 편집 커널(rawDimVars)만 쓰던 것을 그리기(render/build.ts `dimVars`)·
  * 조회(app/inquiry.ts `dimVars`)도 쓴다 — 전에는 채운 값만 써 R14 스타일 치수의 조회 숫자가 십진(블록은 건축 단위)이었다
  */
 export function dimStyleVars(doc: CadDocument, ds: DimStyle | undefined): RawVars {
@@ -147,7 +139,7 @@ export function dimStyleVars(doc: CadDocument, ds: DimStyle | undefined): RawVar
       out.DIMATFIT = f <= 3 ? f : 3;
       if (ds.vars.DIMTMOVE === undefined) out.DIMTMOVE = f === 4 ? 1 : f === 5 ? 2 : 0;
     }
-    const missing = new Set(['DIMLTYPE', 'DIMLTEX1', 'DIMLTEX2', 'DIMTFILL'].filter((k) => ds.vars[k] === undefined));
+    const missing = new Set(Object.keys(DIM_OLD_XDATA).filter((k) => ds.vars[k] === undefined));
     if (missing.size) xdataVars(doc, ds.xdata, out, missing);
   }
   return out;

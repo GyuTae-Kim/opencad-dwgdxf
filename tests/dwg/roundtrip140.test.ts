@@ -179,12 +179,13 @@ describe('여러 줄 문자 저장 묶음(140차)', () => {
       const m = rd(docOf(mtext('E1', items, vals))).entityIndex.get('E1') as MTextEntity;
       expect(acadItems(m.xdata)).toEqual(items);
       expect([m.lineSpacingStyle, m.lineSpacingFactor, m.backgroundFlags, m.backgroundScale, m.backgroundColor]).toEqual([2, 1.5, 1, 1.25, BG]);
-      // 앱에서 배경을 지웠다·ACI 색으로 바꿨다: 낡은 배경 묶음을 빼서 다시 열 때 살아나지 않는다(R2000에는 배경 칸이 없다)
-      for (const over of [{ backgroundFlags: 0 }, { backgroundColor: { aci: 3 } }]) {
-        const s = rd(docOf(mtext('E2', items, { ...vals, ...over }))).entityIndex.get('E2') as MTextEntity;
-        expect(acadItems(s.xdata), JSON.stringify(over)).toEqual([...info, ...mtb(2, 1.5)]);
-        expect(s.backgroundFlags, JSON.stringify(over)).toBe(0);
-      }
+      // 앱에서 배경을 지웠다·ACI 색으로 바꿨다: 낡은 배경 묶음을 빼서 다시 열 때 살아나지 않는다(R2000에는 배경 칸이 없다). ACI 색은 새 묶음으로(716차)
+      const gone = rd(docOf(mtext('E2', items, { ...vals, backgroundFlags: 0 }))).entityIndex.get('E2') as MTextEntity;
+      expect(acadItems(gone.xdata)).toEqual([...info, ...mtb(2, 1.5)]);
+      expect(gone.backgroundFlags).toBe(0);
+      const aci = rd(docOf(mtext('E2', items, { ...vals, backgroundColor: { aci: 3 } }))).entityIndex.get('E2') as MTextEntity;
+      expect(acadItems(aci.xdata)).toEqual([...info, ...mtb(2, 1.5), ...bbrt(1, 1.25, 0xc3000003)]);
+      expect([aci.backgroundFlags, aci.backgroundColor]).toEqual([1, { aci: 3 }]);
       // 배율·트루컬러를 바꿨다: 새 값으로 다시 만든다
       const s = rd(docOf(mtext('E3', items, { ...vals, backgroundScale: 1.5, backgroundColor: { aci: 1, rgb: 0xff0000 } }))).entityIndex.get('E3') as MTextEntity;
       expect(acadItems(s.xdata)).toEqual([...info, ...mtb(2, 1.5), ...bbrt(1, 1.5, 0xc2ff0000)]);
@@ -215,9 +216,9 @@ describe('여러 줄 문자 저장 묶음(140차)', () => {
       [mtext('F4', [...info, ...mtb(1, 1)], { lineSpacingStyle: 2, lineSpacingFactor: 0.8 }), [{ app: 'ACAD', items: [...info, ...mtb(2, 0.8)] }]],
       // 트루컬러 배경 → MTEXTBEGIN 바로 뒤에 BBRT
       [mtext('F5', undefined, bgVals), [{ app: 'ACAD', items: [...mtb(), ...bbrt()] }]],
-      // 실물이 없는 배경(도면 창 색 2, ACI 색)은 만들지 않는다
-      [mtext('F6', undefined, { ...bgVals, backgroundFlags: 3 }), [{ app: 'ACAD', items: mtb() }]],
-      [mtext('F7', undefined, { ...bgVals, backgroundColor: { aci: 5 } }), [{ app: 'ACAD', items: mtb() }]],
+      // 도면 창 색(91 = 3, 64는 저장된 색)·ACI 색(0xC3)도(716차 — AutoCAD 코어 콘솔이 판마다 쓴 기록. 전에는 실물이 없어 만들지 않았다)
+      [mtext('F6', undefined, { ...bgVals, backgroundFlags: 3 }), [{ app: 'ACAD', items: [...mtb(), ...bbrt(3)] }]],
+      [mtext('F7', undefined, { ...bgVals, backgroundColor: { aci: 5 } }), [{ app: 'ACAD', items: [...mtb(), ...bbrt(1, 1.25, 0xc3000005)] }]],
       // 색상표 색은 같은 RGB의 표본 꼴로(이름은 빠진다 — 152차, roundtrip152)
       [mtext('F8', undefined, { ...bgVals, backgroundColor: { aci: 97, rgb: 0x367542, name: 'BOOK$C' } }), [{ app: 'ACAD', items: [...mtb(), ...bbrt()] }]],
     ];

@@ -646,7 +646,9 @@ export class TextEngine {
     const boxTop = offY;
     const boxBottom = offY - totalH;
     if (p.background) {
-      const mgn = Math.max(0, (p.background.scale - 1) * h * 0.5);
+      // 여백 = (배율 − 1) × 문자 높이(사방) — 공개된 R2013·R2010 DXF의 틀 폴리선: 높이 1·1.5에서 배율 1.5의 여백이 0.5·0.75(io/mtextframe.ts).
+      // 716차 전에는 그 반이라 배경·틀이 AutoCAD보다 좁았다
+      const mgn = Math.max(0, (p.background.scale - 1) * h);
       out.background = [boxLeft - mgn, boxBottom - mgn, (W > 0 ? boxRight : Math.max(boxRight, out.maxX)) + mgn, boxTop + mgn];
     }
     if (p.frame) out.frame = true;

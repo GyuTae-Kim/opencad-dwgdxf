@@ -164,3 +164,21 @@ export const DIM_VAR_DEFAULTS: Record<string, number | string> = {
 
 /** 핸들을 값으로 갖는 치수 변수 코드 */
 export const DIM_HANDLE_CODES = new Set([340, 341, 342, 343, 344, 345, 346, 347]);
+
+/**
+ * R2007에 생긴 치수 변수를 그 전 판(R2000·R2004)의 AutoCAD가 치수 스타일의 확장 자료로 남기는 꼴(716차): 변수 → [앱 이름, 1070 표지, 값 코드].
+ * 1001 앱 · 1070 표지 · 값(1070 정수·1040 실수(각도는 라디안)·1005 선종류 핸들). 기본값이면 두지 않는다.
+ * 근거: ezdxf 「DIMSTYLE Table」의 Extended Settings as Special XDATA Groups(378·380~383), 공개된 R2000 DXF(nextgis dwg_samples arc_2000.dxf)의 DIMSTYLE
+ * (ISO-25는 384 = π/2가 있고 기본값 π/4인 Annotative에는 없다), 공개된 R2000·R2004 DXF의 글(376·379).
+ * 문자 채우기 색(DIMTFILLCLR)은 앱 이름을 확인하지 못해 두지 않는다(저장 경고로 알린다 — io/verloss.ts)
+ */
+export const DIM_OLD_XDATA: Readonly<Record<string, readonly [app: string, mark: number, code: 1005 | 1040 | 1070]>> = {
+  DIMTFILL: ['ACAD_DSTYLE_DIMTEXT_FILL', 376, 1070],
+  DIMFXL: ['ACAD_DSTYLE_DIMEXT_LENGTH', 378, 1040],
+  DIMARCSYM: ['ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL', 379, 1070],
+  DIMLTYPE: ['ACAD_DSTYLE_DIM_LINETYPE', 380, 1005],
+  DIMLTEX1: ['ACAD_DSTYLE_DIM_EXT1_LINETYPE', 381, 1005],
+  DIMLTEX2: ['ACAD_DSTYLE_DIM_EXT2_LINETYPE', 382, 1005],
+  DIMFXLON: ['ACAD_DSTYLE_DIMEXT_ENABLED', 383, 1070],
+  DIMJOGANG: ['ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL', 384, 1040],
+};

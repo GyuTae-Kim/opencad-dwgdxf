@@ -20,7 +20,7 @@ function hexValue(h: string | undefined): number {
 }
 
 /** 문서가 쓰는 가장 큰 핸들 + 1(과 $HANDSEED 가운데 큰 것) */
-function nextHandle(doc: CadDocument): number {
+export function nextHandle(doc: CadDocument): number {
   let max = 0;
   const see = (s: string | undefined) => {
     const h = hexValue(s);

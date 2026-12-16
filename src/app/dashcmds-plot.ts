@@ -15,7 +15,7 @@ import { ctbByName, ctbList } from './ctblib';
 import { askLine, askNameWord, askOption, askWord, askYN, parseReal } from './dashcmds-ask';
 import { DRAWING_ACCEPT, loadedDrawings, pickFiles, readDrawingFile } from './drawingfiles';
 import { PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
-import { PAPERS, type PlotSettings, lastSettings, plotPages, styleSheetPlotStyle } from './plot';
+import { PAPERS, type PlotSettings, lastSettings, plotPages, plotSheetCount, styleSheetPlotStyle, withPlotProgress } from './plot';
 import { mediaName, paperKeyOfSize, paperOf, userPaperKey } from './papers';
 import { plotViewRect } from './pagesetup-ui';
 import { fileNameMode } from './script';
@@ -420,15 +420,17 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   lastSettings.set(st, { ...s, format: kind === 'svg' ? 'svg' : 'pdf' });
-  const pages = await plotPages(app, st, s, kind === 'svg' ? 1 : PT_PER_MM);
-  // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴: 결과만 버림)
-  if (ctx.signal?.aborted) return;
-  if (!pages.length) {
+  const made = await withPlotProgress(app, ctx, plotSheetCount(st, s), async (progress) => {
+    const pages = await plotPages(app, st, s, kind === 'svg' ? 1 : PT_PER_MM, progress);
+    return { out: !pages.length ? null : kind === 'svg' ? exportPageSvg(pages[0]!, 'mm') : await pdfDocument(pages, st.saveName, progress.wrote) };
+  });
+  // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴)
+  if (!made || ctx.signal?.aborted) return;
+  const { out } = made;
+  if (!out) {
     ctx.print('출력할 내용이 없습니다.', 'err');
     return;
   }
-  const out = kind === 'svg' ? exportPageSvg(pages[0]!, 'mm') : await pdfDocument(pages, st.saveName);
-  if (ctx.signal?.aborted) return;
   download(out, fileName);
   ctx.print(`${ft(fileName)}(으)로 플롯했습니다.`);
 }

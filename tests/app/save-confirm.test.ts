@@ -78,4 +78,31 @@ describe('저장 전 확인', () => {
     expect(document.querySelector('.dialog')).toBeNull();
     expect(h.downloads).toEqual(['t.dwg']);
   });
+  it('716차: 객체는 남고 빠지는 값은 종류마다 개수로, 변수는 이름으로 — 끝까지 보인다', async () => {
+    const vars = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`DIMVAR${i}`, 1]));
+    const h = setup([
+      { code: 'version.values_dropped', message: '이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다).', count: 14, detail: { types: { 투명도: 12, 트루컬러: 2 } } },
+      { code: 'version.dimvars_dropped', message: '이 형식·버전에 없는 치수 스타일 변수를 뺐습니다.', count: 13, detail: { types: { ...vars, DIMDEC: 1 }, quiet: { DIMDEC: 1 } } },
+    ]);
+    void h.app.run('QSAVE');
+    await until(() => !!document.querySelector('.dialog'));
+    const rows = [...document.querySelectorAll('.dialog .save-loss li')];
+    expect(rows.map((x) => x.textContent)).toEqual([
+      '바뀜: 이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다). (14) 투명도 12, 트루컬러 2',
+      `바뀜: 이 형식·버전에 없는 치수 스타일 변수를 뺐습니다. (12) ${Object.keys(vars).join(', ')}`,
+    ]);
+    // 값의 종류는 화면 언어로 옮기고(번역층이 보는 글 마디), 변수 이름은 옮기지 않는다
+    const kind = [...rows[0]!.querySelectorAll('span')].find((x) => x.textContent === '투명도')!;
+    expect(kind.getAttribute('translate')).toBeNull();
+    expect([...rows[1]!.querySelectorAll('span')].find((x) => x.textContent!.includes('DIMVAR0'))!.getAttribute('translate')).toBe('no');
+  });
+  it('716차: 2D에 보이지 않는 3D 변수·새 도면이 가진 값만 빠지면 묻지 않는다', async () => {
+    const h = setup([
+      { code: 'version.header_dropped', message: 'h', count: 1, detail: { types: { $CAMERAHEIGHT: 1 } } },
+      { code: 'version.dimvars_dropped', message: 'd', count: 2, detail: { types: { DIMDEC: 2 }, quiet: { DIMDEC: 2 } } },
+    ]);
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 0);
+    expect(document.querySelector('.dialog')).toBeNull();
+  });
 });

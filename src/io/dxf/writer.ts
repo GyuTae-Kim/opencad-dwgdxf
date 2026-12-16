@@ -10,13 +10,14 @@ import type { BlockDef, CadDocument, HeaderValue, RawTag, ReadWarning, Vec3 } fr
 import { tableKey } from '../../core/model';
 import { STANDARD_CLASSES } from './classes';
 import { DEFAULT_HEADER, HEADER_VARS, R12_HEADER_VARS } from './headervars';
-import { DxfSerializer, type DxfVersion, DXF_VERSIONS, type TagSink, concatChunks, kindOf } from './tagwriter';
+import { DxfSerializer, type DxfVersion, DXF_VERSIONS, type TagSink, concatChunks, kindOf, versionNum } from './tagwriter';
 import { type DxfWriteOptions, WriteContext } from './wcontext';
 import { TagOut, writeEntity } from './wentities';
 import { writeObjects } from './wobjects';
 import { writeTables } from './wtables';
 import { arcTextsForWrite } from '../arctext';
 import { multilineAttribsForWrite } from '../mlattr-write';
+import { oldVersionForWrite, versionLosses } from '../verloss';
 import { activeVport, vportSnap } from '../vportsnap';
 import { drawingProps } from '../dwgprops';
 
@@ -336,8 +337,10 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   const codepage = (options.codepage ?? docCp).toUpperCase();
   const escapeNonAscii = options.escapeNonAscii ?? !options.codepage;
   const arc = arcTextsForWrite(doc, 'dxf', version);
-  const res = serialize(multilineAttribsForWrite(arc.doc, version), { ...options, version, escapeNonAscii }, codepage);
-  res.warnings.push(...arc.warnings);
+  const ver = versionNum(version);
+  const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, version), ver, options.text);
+  const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
+  res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver));
   if (asked && asked !== version) res.warnings.push({ code: 'version.changed', message: `${asked}로는 쓸 수 없어 ${version}로 썼습니다.`, detail: { from: asked, to: version } });
   if (res.unencodable.size && !escapeNonAscii) {
     res.warnings.push({ code: 'text.escaped', message: '코드 페이지에 없는 문자를 \\U+XXXX로 썼습니다.', count: res.unencodable.size });

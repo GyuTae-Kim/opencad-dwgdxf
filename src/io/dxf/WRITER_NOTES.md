@@ -86,6 +86,10 @@ ACAD_PLOTSETTINGS·ACAD_PLOTSTYLENAME(기본값 Normal 자리 표시), R2007+는
 재질 핸들 묶음 RTMaterial은 가리키는 객체를 쓰지 않으면 뺀다 — DWG에서 읽은 MATERIAL은 쓰지 않으므로 DWG 원본에서는 늘 빠진다(141차, AutoCAD가 쓴 DXF에 0/133쌍).
 MTEXT의 여러 줄 문자 저장 묶음(MTEXTBEGIN·ACAD_MTEXT_BBRT)은 R2000 DXF에만 AutoCAD처럼 모든 MTEXT에 두고(없으면 제 칸 줄 간격으로 만들고, 표본 꼴 배경에 BBRT —
 색상표 배경은 이름 없이 같은 RGB로(152차), 모델 배경과 다른 BBRT는 뺀다), 다른 판에서는 꼴이 맞는 묶음을 뺀다(140차 — AutoCAD가 쓴 DXF는 R2000 판에만 있다. `io/dwg/xdata.ts`).
+배경의 BBRT는 트루컬러뿐 아니라 ACI 색·도면 창 색(91 = 3)도 만든다(716차).
+MTEXT의 문자 틀(90의 16)은 R2018부터의 칸이라 그 전 판은 MTEXT 바로 뒤의 닫힌 LWPOLYLINE과 ACAD 확장 자료 `ACAD_MTEXT_TEXT_BORDERS_BEGIN`…`END`(1070 80·16, 46·1040 배율, 81·1, 5·1005 핸들)로
+쓰고, 90의 16은 R2013에만 함께 둔다(716차 — `io/mtextframe.ts`, 여러 단 문자는 이어지지 않은 폴리선 + `mtext.frame_as_polyline`). 읽을 때 한 객체로 합친다. R2004·R2000의 정한 높이(46)는
+`ACAD_MTEXT_DEFINED_HEIGHT` 묶음으로 남는다.
 R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~439)로 쓰고 리더도 431을 읽는다(152차 — 전에는 읽지 않아 다시 열면 이름이 빠졌다).
 
 | 객체 | 쓰는 방식 |
@@ -124,12 +128,18 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 | R2018 미만 | MTEXT 단은 단 객체·확장 자료로(`io/mtextcols.ts` — 나눌 근거가 없는 꼴은 단 정보 빠짐), 여러 줄 속성은 한 줄 속성 + ACAD_MLATT 기록으로(`io/mlattr-write.ts`) |
 | R12 | LWPOLYLINE → POLYLINE, ELLIPSE·SPLINE → 2D/3D 폴리선 근사, MTEXT → 줄마다 TEXT, LEADER → 3D 폴리선, 위 변환 모두. XLINE·RAY·HATCH·MPOLYGON·TOLERANCE·MLINE·IMAGE·WIPEOUT 등은 뺀다(`r12.unsupported`). 배치는 하나(*Paper_Space)만, 블록 이름 $MODEL_SPACE·$PAPER_SPACE, 선종류 표에 ByBlock·ByLayer 없음, 하위 클래스 표지·소유자·OBJECTS·CLASSES·BLOCK_RECORD 없음, 확장 자료 1071 → 1070/1040 |
 
+옛 판에 칸이 없는 값은 쓰기 앞에서 `io/verloss.ts`가 맡는다(716차 — DWG 쓰기와 한 곳): `oldVersionForWrite`가 남기는 꼴로 바꾼 문서를 만들고, `versionLosses`가 꼴이 없어 빠지는 값을
+종류마다 세어 `version.values_dropped`·`version.dimvars_dropped`·`version.header_dropped`·`version.objects_dropped` 경고로 돌려준다(기본값은 세지 않는다). 새 칸을 빼게 되면
+`tests/robust/savekeep715.test.ts`의 「조용히 잃는 칸이 없다」가 잡는다.
+
 바꾼 첫 객체는 원래 핸들을 이어받는다(그룹·정렬 표가 계속 가리키게). `WriteContext.converted`에 문서 객체 → 쓴 객체들을 남긴다.
 
 ## 표·객체(OBJECTS)
 
 - DIMSTYLE: 변수 이름 → 그룹 코드(`core/dimvars.ts`), 버전에 없는 코드는 뺀다. 340(DIMTXSTY)·341~344(블록)·345~347(선종류)은
   이름을 핸들로 바꾼다(없으면 그 변수만 빼고 `dimstyle.ref_missing`). R12는 5·6·7 블록 이름.
+  R2004·R2000은 R2007 변수 여덟을 `ACAD_DSTYLE_…` 확장 자료로(기본값이면 두지 않는다 — `core/dimvars.ts` DIM_OLD_XDATA, `io/recxdata.ts`, 716차).
+- BLOCK_RECORD: R2004·R2000은 단위(70)를 ACAD 「DesignCenter Data」 확장 자료로(716차). 분해 허용·같은 축척(280·281)은 꼴을 몰라 알림.
 - LAYER: 꺼짐은 음수 색, 동결·잠금 70, 플롯 290, 선가중치 370, 플롯 스타일 390(없으면 Normal), 투명도·설명은
   모델 값이 바뀌었을 때만 AcCmTransparency·AcAecLayerStandard 확장 자료를 다시 만든다(`io/recxdata.ts` — DWG 쓰기와 한 곳, 715차).
 - STYLE: 트루타입 글꼴 이름·플래그는 ACAD 확장 자료(1000·1071 — `io/recxdata.ts`). SHX로 바꾼 스타일은 옛 이름·플래그를 뺀다(715차).
