@@ -228,7 +228,8 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
           // 지금 도면: 참조 편집 중이면 작업 세트를 빼고, 결합·경로 바꾸기는 사본에만
           const ops = [...(f.item.id === 'root' ? [...workingSetRemovalOps(st), ...bindOps] : []), ...pathOps(s.doc, ownedBy(f.item.id), rewrites)];
           const fmt = saveFormatFor(s.doc, settings.format);
-          data = ops.length ? (await saveDocCopy(app, s.doc, f.item.name, ops, fmt)).data : (await app.engine.save(s.docId, fmt.format, fmt.version, fmt.binary)).data;
+          const tab = f.item.id === 'root' ? st.savedTab : undefined;
+          data = ops.length ? (await saveDocCopy(app, s.doc, f.item.name, ops, fmt, tab)).data : (await app.engine.save(s.docId, fmt.format, fmt.version, fmt.binary, tab)).data;
         } else if (s.original) {
           data = await s.original();
           if (needCopy) notes.push(`"${f.item.name}"은(는) 로드되지 않아 고른 파일 그대로 넣었습니다(형식·경로를 바꾸지 못함).`);

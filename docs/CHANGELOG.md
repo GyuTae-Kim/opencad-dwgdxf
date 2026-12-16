@@ -3,6 +3,51 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-16(713차): 저장할 때의 탭으로 저장하고 열기 · 같은 값을 바꾸는 길은 같은 검사
+
+주제는 리드가 정함(712차 다음 후보 ⓐ와 711·712차 「한 길만 검사」 꼴 찾기).
+
+**근거.**
+- Autodesk 지원 글 「AutoCAD drawings always open in the model space although it was last saved in the Layout.」
+  (https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/AutoCAD-drawings-always-open-in-the-model-space-although-it-was-last-saved-in-the-Layout.html —
+  쪽은 403이라 검색 요지로만 읽음): 기본은 마지막으로 저장한 보기로 열고, 작업공간의 「Start On」 설정이 덮을 때만 모형으로 연다. 「TILEMODE」·「CTAB」은 712차 근거 그대로.
+- ezdxf 「Layout Management Structures」(https://ezdxf.readthedocs.io/en/stable/dxfinternals/layout_management.html, 읽음): 활성 배치의 블록 이름은 `*Paper_Space`, 나머지는 `*Paper_Space0` ….
+- Autodesk 「About Adding an Entity without Using the Command Function (AutoLISP)」
+  (https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-AutoLISP/files/GUID-DFDAE6CD-E753-4D01-9D9B-4D1F66B1DE6E.htm, 검색 요지): entmake는 도면층·선종류·색과 블록·문자 스타일 이름을 확인하고,
+  만들 수 없으면 nil. 없는 도면층만 새로 만든다. entmod도 문자 스타일·선종류·블록은 도면에 있어야 한다(AutoLISP 개발자 안내서, 검색 요지).
+- Autodesk 「Make a Layer Current」(http://docs.autodesk.com/ACD/2011/CHS/filesMDG/WS1a9193826455f5ff2566ffd511ff6f8c7ca-3d31.htm, 검색 요지): 동결된 도면층은 현재 도면층이 될 수 없다.
+
+### 바뀐 동작 ① 탭
+- **저장**: 지금 보는 탭을 쓴다 — 배치 탭이면 `$TILEMODE` 0, 모형 탭이면 1. 마지막으로 본 배치가 파일의 활성 배치(`*Paper_Space`)가 된다(`io/savedtab.ts` — 쓸 때만 이름을 맞바꾼 사본;
+  화면 문서의 블록 열쇠는 그대로). 전에는 파일에서 읽은 값이 그대로 나가, 배치를 보다 저장해도 다시 열면 모형 탭이었다. DWG·DXF 저장, 공유용 HTML, 자동 저장, 전송 패키지의 지금 도면,
+  WBLOCK 「전체 도면」이 같은 길이다.
+- **열기**: `$TILEMODE` 0인 DWG·DXF는 활성 배치 탭으로 연다(`app/app.ts` `openSavedTab`). 전에는 늘 모형 탭이었다. 파일 열기·주소·최근 문서·복구·REVERT가 같은 길이고, 템플릿으로 새 도면과
+  외부 참조 열기(XOPEN)도 같다. 보기 링크(`#view=`)는 그 뒤에 적용돼 링크의 탭이 이긴다.
+- **빈 배치**: 활성 배치에 그림이 없고(객체도, 모형을 비추는 뷰포트도 없음) 모형에는 있으면 모형 탭으로 연다 — 결정(2026-12-16 — 원칙: 연 도면이 빈 화면으로 보이지 않게).
+- **시간**: 배치 장면은 배치의 객체만 그린다. 재 보니(노드, 합성 도면 — 모형 선 20만·배치 선 2천, DWG 3.3 MB) 읽기 406·모형 장면 155·배치 장면 3 ms(한 번씩).
+- 그 배치를 그리지 못하면 모형 탭에 남고 까닭을 명령행에 알린다. 여는 동안 막대는 「배치 그리는 중…」에서 뒤로 가지 않는다.
+- R12 DXF는 배치가 하나뿐이라 마지막으로 본 배치를 남긴다(전에는 늘 `*Paper_Space`). `*Paper_Space` 배치를 지우고 저장하면 빈 배치가 새로 생기던 것도 사라졌다.
+- WBLOCK(블록·객체)은 배치를 비우므로 늘 `$TILEMODE` 1(전에는 원본 값이 남았다).
+- TILEMODE 0(712차)은 연 뒤 배치를 본 적이 없으면 파일의 활성 배치로 간다(전에는 탭 차례의 첫 배치).
+
+### 바뀐 동작 ② 한 길만 검사하던 값 셋
+- **현재 도면층·여러 줄 스타일·치수 이름 변수**: SETVAR·변수 이름 입력·AutoLISP setvar가 동결된 도면층(CLAYER), 없는 CMLSTYLE, 없는 치수 선종류(DIMLTYPE·DIMLTEX1·2)·화살촉 블록(DIMBLK 등)을
+  거절한다. 도면층 팔레트·-LAYER·MLINE·DIMOVERRIDE는 전부터 거절했다(`app/sysvars.ts` `nameValue` 한 곳). DIMBLK 「.」은 빈 값(기본 화살촉)으로 — 전에는 「.」이라는 이름이 남았다.
+- **치수 변수의 수**: DIMDEC 99·DIMTAD 9·DIMASZ −1 등을 DIMOVERRIDE와 같은 검사로 거절한다. 거꾸로 DIMOVERRIDE만 거절하던 음수 DIMGAP(문자 둘레 상자 — 498차)은 이제 받는다.
+- **AutoLISP entmod·entmake**: 없는 문자 스타일과 쓸 수 없는 이름의 새 도면층은 nil, 문자 높이·선종류 축척 0 이하는 「잘못된 DXF 그룹」 오류, 표에 없는 선가중치는 가장 가까운 표준 값(203차 셈),
+  현재 도면층 동결은 nil. 전에는 모두 들어가 저장한 도면에 남았다.
+- 본 것 가운데 이미 맞던 것: 특성 팔레트(고른 것 없음)의 선종류 축척 0·음수는 이미 거절(코드 읽기 — `GENERAL_FIELDS` `positive`), 선종류 관리자 상자의 두 축척도 0보다 큰 수만.
+
+### 셈
+- `tests/app/savedtab713.test.ts` 36칸(① 진짜 App + 진짜 엔진 워커, DWG 2018·2004·2000과 DXF 2018·2000·R12를 쓰고 다시 읽음 · ② 진짜 App): 고치기 전 31칸 틀림 — 이 가운데 셋(그리기 실패·그리는 사이 닫기·뷰포트 안과 블록 편집기의 저장 탭)은
+  새 길만 보는 칸이라 전의 결함이 아니다. 새 원문 0.
+
+### 다음 후보(713차 — 실제로 본 것만)
+- ⓐ 멈춘 진행 막대(코드 읽기, 세지 않음): 주소로 받는 크기를 모르면 3%(`ui/shell.ts`), 저장·공유용 HTML·도면 비교 50%, 글꼴 받기 62%에 서 있다 — STEP 510·NC 519·SKP 504차의 모름 막대 꼴.
+- ⓑ CMLSCALE: MLINE 축척(S)은 음수를 받고 변수 길은 거절한다(0은 둘 다 안 받음).
+- ⓒ 머리말 DIMBLK에 도면에 없는 기본 화살촉(`_Dot` 등)을 넣으면 DWG 쓰기가 핸들 0으로 쓴다(`writer/context.ts` `arrowBlock`, 코드 읽기).
+- ⓓ 배치 탭으로 저장한 큰 도면은 여는 동안 모형 미리 보기가 먼저 보인다(`LoadPreview`는 모형만).
+
 ## 2026-12-16(712차): AutoLISP setvar도 같은 검사 · TILEMODE·CTAB은 보이는 탭
 
 주제는 리드가 정함(711차 SETVAR 고침과 같은 꼴을 AutoLISP에서 찾음).

@@ -177,7 +177,7 @@ async function autosaveTick(app: App, force = false, auto = false): Promise<numb
       try {
         await app.edits.flush(st);
         const gen = st.gen;
-        const res = await app.engine.save(st.docId, t.format, t.version, false);
+        const res = await app.engine.save(st.docId, t.format, t.version, false, st.savedTab);
         if (!app.docs.includes(st)) continue;
         const ok = await putRecovery({ id: idOf(st), name: st.saveName, format: t.format, version: t.version, savedAt: Date.now(), size: res.data.byteLength, data: res.data });
         // 남기지 못했으면(저장소가 가득 참·막힘 — 369차) 그 세대는 자동 저장본이 없다: 아래 catch처럼 다음 차례에 다시(알림 없이)

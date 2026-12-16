@@ -27,7 +27,7 @@ import { findSnap } from './snap';
 import { grClear, grDraw } from './lisp-gr';
 import { affApply } from '../text/layout';
 import { ft } from './filetext';
-import { isBrowserSysvar, setSysvarText, sysvarInfo } from './sysvars';
+import { NAME_VARS, isBrowserSysvar, setSysvarText, sysvarInfo } from './sysvars';
 
 type Pt = { x: number; y: number };
 
@@ -360,9 +360,7 @@ function spaceOfVar(app: App, n: string, v: Value): string | null {
   if (n === 'TILEMODE') {
     if (v === 1) return MODEL_SPACE;
     if (v !== 0) return null;
-    if (st.lastLayout && st.layoutFor(st.lastLayout)) return st.lastLayout;
-    const first = st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).sort((a, b) => a.tabOrder - b.tabOrder)[0];
-    return first ? tableKey(first.blockName) : null;
+    return st.layoutTab;
   }
   if (typeof v !== 'string') return null;
   const key = tableKey(v.trim());
@@ -477,12 +475,12 @@ export function setSysVar(app: App, name: string, v: Value): string | null {
     else return '';
   } else if (typeof cur === 'string') {
     if (typeof v !== 'string') return '';
-    const doc = st.doc;
-    if (n === 'CLAYER' && !doc.layers.has(tableKey(v))) return '도면층이 없습니다';
-    if ((n === 'TEXTSTYLE' || n === 'DIMTXSTY') && !doc.textStyles.has(tableKey(v))) return '문자 스타일이 없습니다';
-    if (n === 'DIMSTYLE' && !doc.dimStyles.has(tableKey(v))) return '치수 스타일이 없습니다';
-    if (n === 'CELTYPE' && !/^(bylayer|byblock|continuous)$/i.test(v) && !doc.linetypes.has(tableKey(v))) return '선종류가 없습니다';
-    after = n === 'CLAYER' ? doc.layers.get(tableKey(v))!.name : v;
+    // 이름 변수(CLAYER·TEXTSTYLE …)는 SETVAR·변수 이름 입력과 같은 검사(713차 — 전에는 따로 적은 검사라 동결된 도면층이 현재 도면층이 됐다)
+    if (NAME_VARS.has(n)) {
+      const err = setSysvarText(app, n, v);
+      return err === null ? null : err.replace(/\.$/, '');
+    }
+    after = v;
   } else {
     if (!isPoint(v)) return '';
     const p = point(v);

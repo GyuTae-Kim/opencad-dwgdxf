@@ -98,7 +98,8 @@ export function parseVarValue(doc: CadDocument, code: number, input: string): Pa
   if (kind === 'real') {
     if (!t || !Number.isFinite(n)) return { error: '실수 값을 입력하십시오.' };
     if (code === 144 && n === 0) return { error: '0이 아닌 값을 입력하십시오.' };
-    if (![145, 47, 48, 141, 144].includes(code) && n < 0) return { error: '양수 또는 0을 입력하십시오.' };
+    // 147 DIMGAP: 음수는 치수 문자 둘레 상자(498차 — 713차 전에는 DIMOVERRIDE만 거절했다)
+    if (![145, 47, 48, 141, 144, 147].includes(code) && n < 0) return { error: '양수 또는 0을 입력하십시오.' };
     return { value: n };
   }
   if (kind === 'angle') {

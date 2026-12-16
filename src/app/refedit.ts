@@ -31,6 +31,7 @@ import { type LevelView, RefEditBar, type RefEditSettings, refEditDialog } from 
 import { rememberFile } from './sessionfiles';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
+import type { SavedTab } from '../io/savedtab';
 import { prefGet, prefMerge, prefNumber, prefSet } from './prefstore';
 
 type XrefFile = NonNullable<ReturnType<typeof xrefOfDoc>>;
@@ -369,7 +370,7 @@ let rawSave: App['engine']['save'] | null = null;
  * 작업을 메인 문서에 적용한 채 사본을 워커에 넘기고(postMessage가 그 자리에서 복사한다) 곧바로 되돌린 뒤, 그 사본을 쓰고 닫는다.
  * 워커는 저장 중 쓰기 모듈을 기다리는 동안 다음 메시지를 처리하므로, 열린 문서에 잠시 적용했다 되돌리는 방법은 쓰지 않는다.
  */
-export async function saveDocCopy(app: App, doc: CadDocument, name: string, ops: readonly EditOp[], fmt: { format: 'dwg' | 'dxf'; version: string; binary: boolean }): Promise<{ data: Uint8Array; warnings: { code: string; message: string; count?: number }[] }> {
+export async function saveDocCopy(app: App, doc: CadDocument, name: string, ops: readonly EditOp[], fmt: { format: 'dwg' | 'dxf'; version: string; binary: boolean }, tab?: SavedTab): Promise<{ data: Uint8Array; warnings: { code: string; message: string; count?: number }[] }> {
   let p: ReturnType<App['engine']['adopt']>;
   applyOps(doc, ops);
   try {
@@ -379,7 +380,7 @@ export async function saveDocCopy(app: App, doc: CadDocument, name: string, ops:
   }
   const res = await p;
   try {
-    return await (rawSave ?? app.engine.save.bind(app.engine))(res.docId, fmt.format, fmt.version, fmt.binary);
+    return await (rawSave ?? app.engine.save.bind(app.engine))(res.docId, fmt.format, fmt.version, fmt.binary, tab);
   } finally {
     app.engine.closeDoc(res.docId);
   }
@@ -403,11 +404,11 @@ function installSaveGuard(app: App): void {
   const engine = app.engine;
   const orig = engine.save.bind(engine);
   rawSave = orig;
-  engine.save = async (docId, format, version, binary) => {
+  engine.save = async (docId, format, version, binary, tab) => {
     const sess = [...sessions.values()].find((s) => s.st.docId === docId);
     const ops = sess ? workingSetRemovalOps(sess.st) : [];
-    if (!sess || !ops.length) return orig(docId, format, version, binary);
-    const r = await saveDocCopy(app, sess.st.doc, sess.st.saveName, ops, { format, version, binary: !!binary });
+    if (!sess || !ops.length) return orig(docId, format, version, binary, tab);
+    const r = await saveDocCopy(app, sess.st.doc, sess.st.saveName, ops, { format, version, binary: !!binary }, tab);
     if (!sess.savedNote) {
       sess.savedNote = true;
       app.cmd.print('참고: 참조 편집 중이라 작업 세트는 저장하지 않았습니다(참조는 편집 전 그대로 저장).');

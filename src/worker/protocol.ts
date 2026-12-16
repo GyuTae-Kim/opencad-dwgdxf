@@ -6,6 +6,7 @@ import type { WireOp } from './editwire';
 import type { DocPart } from './doctransfer';
 import type { Encoded } from './codec';
 import type { PartialScene } from '../render/build';
+import type { SavedTab } from '../io/savedtab';
 
 export type ToWorker =
   | { type: 'init'; fontBase: string }
@@ -27,8 +28,8 @@ export type ToWorker =
   | { type: 'hide'; docId: number; handles: string[] }
   /** 사용자가 불러온 SHX 글꼴(문자 그리기에 쓴다). clear면 먼저 모두 지운다 */
   | { type: 'shx'; files: { name: string; data: ArrayBuffer }[]; clear?: boolean }
-  /** 워커 문서를 파일로 쓴다 */
-  | { type: 'save'; id: number; docId: number; format: SaveFormat; version: string; binary?: boolean }
+  /** 워커 문서를 파일로 쓴다. tab: 지금 보는 탭(713차 — 주면 $TILEMODE와 활성 배치를 그 탭으로) */
+  | { type: 'save'; id: number; docId: number; format: SaveFormat; version: string; binary?: boolean; tab?: SavedTab }
   /**
    * 파일을 읽어 바로 다른 형식·버전으로 쓴다(DWG 버전 변환 쪽 — src/convert). 장면을 만들지 않고 문서를 메인에 보내거나 워커에 남기지 않는다
    * (열기는 장면·문서 보내기에 읽기보다 큰 시간·메모리를 쓴다). 결과는 converted, 실패는 error(읽기는 엔진 오류 코드, 쓰기는 'write')

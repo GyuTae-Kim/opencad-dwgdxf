@@ -14,22 +14,11 @@ import { type EngineClient, EngineError, type OpenResult } from '../app/engine';
 import { type Page, PT_PER_MM, pdfDocument } from '../app/export';
 import { loadFonts } from '../app/fontstore';
 import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
-import { type SceneRenderer, layoutViewports } from '../app/scene';
+import { type SceneRenderer, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
 import type { GpuScene } from '../render/webgl';
 import { type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
 import { outputName } from './rules';
-
-/**
- * 배치에 그림이 있는가: 도면 공간에 뷰포트 밖 객체(표제란 등)가 있거나, 뷰포트가 있고 모형에 그림이 있다.
- * 새 도면의 빈 Layout1처럼 아무것도 없는 배치는 빈 쪽이 되어 넣지 않는다
- */
-export function layoutHasDrawing(doc: CadDocument, layout: Layout, modelDrawn: boolean): boolean {
-  const block = doc.blocks.get(tableKey(layout.blockName));
-  if (!block) return false;
-  if (block.entities.some((e) => e.type !== 'VIEWPORT')) return true;
-  return modelDrawn && layoutViewports(doc, layout).length > 0;
-}
 
 /** 「배치 모두」로 그릴 배치: 모형 밖 배치를 탭 순서대로, 그림이 없는 배치는 뺀다 */
 export function drawnLayouts(doc: CadDocument, modelDrawn: boolean): Layout[] {

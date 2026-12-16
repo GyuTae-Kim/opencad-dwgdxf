@@ -106,7 +106,7 @@ export async function saveDefaultBytes(app: App, st: DocState): Promise<Uint8Arr
   await app.edits.flush(st);
   syncActiveVports(app, st);
   const t = saveDefault(st);
-  return (await app.engine.save(st.docId, t.format, t.version, t.binary)).data;
+  return (await app.engine.save(st.docId, t.format, t.version, t.binary, st.savedTab)).data;
 }
 
 /** 실제로 쓰기 */
@@ -118,7 +118,7 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   app.ui.setBusy('저장하는 중…', 0.5);
   let res;
   try {
-    res = await app.engine.save(st.docId, t.format, t.version, t.binary);
+    res = await app.engine.save(st.docId, t.format, t.version, t.binary, st.savedTab);
   } catch (e) {
     // 엔진이 쓰다 메모리가 모자라면 영어 원문 대신 이미 있는 안내 글 한 줄(381차)
     ctx.print(failureLine(e, (m) => `저장하지 못했습니다: ${m}`), 'err');
@@ -341,7 +341,8 @@ export function registerSaveCommands(app: App): void {
         for (const k of ['$TDUCREATE', '$TDUUPDATE']) fresh.header.set(k, julianUtc(at));
         fresh.header.set('$TDINDWG', 0);
         const res = await app.engine.adopt(name, fresh);
-        app.addDocument(res, name, 0);
+        // 템플릿을 저장할 때의 탭으로(713차 — 파일 열기와 같은 길)
+        await app.openSavedTab(app.addDocument(res, name, 0));
         ctx.print(`템플릿 ${ft(f.name)}(으)로 새 도면 ${ft(name)}을(를) 만들었습니다.`);
         return;
       }

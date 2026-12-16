@@ -1,7 +1,7 @@
 /** 열린 도면 하나의 상태(메인 스레드) */
 import type { LtVariant } from './psltscale';
 import type { CadDocument, Layout, ViewportEntity } from '../core/model';
-import { MODEL_SPACE, isPaperView, tableKey } from '../core/model';
+import { MODEL_SPACE, PAPER_SPACE, isPaperView, tableKey } from '../core/model';
 import { annoDisplayFor } from '../edit/annoscale/view';
 import { type UnitSettings, unitSettings } from '../core/units';
 import type { LayerState } from '../render/styles';
@@ -9,6 +9,7 @@ import type { SceneMessage } from '../worker/protocol';
 import { type OverlayScene, type SceneRenderer, SpaceScene } from './scene';
 // 편집 세션은 형만(앱이 문서를 열 때 만든다 — 출력만 하는 DWG PDF 변환 쪽은 세션 없이 장면만 쓴다)
 import type { EditSession } from '../edit/session';
+import type { SavedTab } from '../io/savedtab';
 import type { VpViewPatch } from './vpzoom';
 
 export interface Camera {
@@ -100,6 +101,7 @@ export class DocState {
     this.snap = { x: pos(act?.snapSpacing.x), y: pos(act?.snapSpacing.y), baseX: act?.snapBase.x ?? 0, baseY: act?.snapBase.y ?? 0 };
     for (const w of doc.warnings) this.warnings.push(w);
     this.saveName = name;
+    if (this.layoutFor(PAPER_SPACE)) this.lastLayout = PAPER_SPACE;
   }
 
   spaceEdits(space: string): SpaceEdits {
@@ -122,8 +124,25 @@ export class DocState {
   /** 배치에서 뷰포트를 통해 모형을 다루는 중(MSPACE): 배치 공간 키와 뷰포트 핸들. 이때 space는 모형이다 */
   msVp: { layout: string; handle: string } | null = null;
 
-  /** 마지막으로 본 배치 공간(712차 — TILEMODE 0이 「the most-recently accessed named layout tab」으로). 아직 없으면 null */
+  /**
+   * 마지막으로 본 배치 공간(712차 — TILEMODE 0이 「the most-recently accessed named layout tab」으로). 처음 값은 파일의 활성 배치
+   * (*Paper_Space — 저장할 때 마지막으로 본 배치, 713차). 지운 배치일 수 있어 읽기는 layoutTab으로
+   */
   lastLayout: string | null = null;
+
+  /** 배치 탭으로 갈 때의 배치: 마지막으로 본 배치, 지웠으면 탭 차례의 첫 배치(배치가 없으면 null) */
+  get layoutTab(): string | null {
+    if (this.lastLayout && this.layoutFor(this.lastLayout)) return this.lastLayout;
+    const first = this.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).sort((a, b) => a.tabOrder - b.tabOrder)[0];
+    return first ? tableKey(first.blockName) : null;
+  }
+
+  /** 파일에 저장할 탭(713차): 지금 보는 탭(뷰포트 안이면 그 배치, 블록 편집기면 돌아갈 공간)과 마지막으로 본 배치 */
+  get savedTab(): SavedTab {
+    const key = tableKey(this.msVp?.layout ?? this.blockEdit?.back ?? this.space);
+    const paper = key !== MODEL_SPACE && !!this.layoutFor(key);
+    return { model: !paper, layout: paper ? key : this.layoutTab };
+  }
 
   /** 화면에 그리는 공간(MSPACE 중이면 배치) */
   get displaySpace(): string {

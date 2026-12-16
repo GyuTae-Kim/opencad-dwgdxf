@@ -736,7 +736,7 @@ export function registerUtil2BlockCommands(app: App): void {
         const built = buildWblockDocument(st.doc, source, { insUnits: Number(v.units) });
         const res = await app.engine.adopt(fileName, built.doc);
         try {
-          const out = await app.engine.save(res.docId, type.format, type.version, false);
+          const out = await app.engine.save(res.docId, type.format, type.version, false, source.kind === 'all' ? st.savedTab : undefined);
           // 쓰는 사이 그만두었으면 내려받지 않는다 — saved가 거짓이라 「삭제」·「블록으로 변환」도 도면을 바꾸지 않음(469차)
           if (ctx.signal?.aborted) return;
           download(new Blob([out.data as BlobPart], { type: type.format === 'dxf' ? 'application/dxf' : 'application/acad' }), fileName);

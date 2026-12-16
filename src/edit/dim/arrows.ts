@@ -32,6 +32,9 @@ const BUILTIN = [
 ];
 const BUILTIN_KEY = new Map(BUILTIN.map((n) => [n.slice(1).toUpperCase(), n]));
 
+/** AutoCAD 기본 화살촉 이름(앞 _ 없어도, 대소문자 무시)이면 그 블록 이름, 아니면 undefined */
+export const builtinArrowOf = (name: string): string | undefined => BUILTIN_KEY.get(name.replace(/^_/, '').toUpperCase());
+
 /** 치수선을 화살 끝에서 잘라내지 않는 화살촉(눈금·작은 점) */
 const ORIGIN_ZERO = new Set(['_ArchTick', '_Oblique', '_DotSmall', '_Small', '_Integral', '_None']);
 /** 치수선 연장(DIMDLE)이 적용되는 눈금형 */

@@ -202,6 +202,18 @@ export function layoutViewports(doc: CadDocument, layout: Layout): ViewportEntit
   return vps.filter((v) => v !== overall && v.status !== 0 && !(v.flags & 0x20000) && v.width > 0 && v.height > 0 && v.viewHeight > 0 && viewportOk(v));
 }
 
+/**
+ * 배치에 그림이 있는가: 도면 공간에 뷰포트 밖 객체(표제란 등)가 있거나, 뷰포트가 있고 모형에 그림이 있다.
+ * 새 도면의 빈 Layout1처럼 아무것도 없는 배치는 빈 쪽이 되어 넣지 않는다
+ * (DWG PDF 변환 — convert/pdf-make.ts; 713차부터 도면을 열 때의 탭도 이 셈으로 빈 배치를 거른다)
+ */
+export function layoutHasDrawing(doc: CadDocument, layout: Layout, modelDrawn: boolean): boolean {
+  const block = doc.blocks.get(tableKey(layout.blockName));
+  if (!block) return false;
+  if (block.entities.some((e) => e.type !== 'VIEWPORT')) return true;
+  return modelDrawn && layoutViewports(doc, layout).length > 0;
+}
+
 /** 뷰포트: 모형 → 종이 변환 정보 */
 export interface ViewportXf {
   vp: ViewportEntity;

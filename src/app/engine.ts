@@ -3,6 +3,7 @@ import type { CadDocument } from '../core/model';
 import type { FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { EditOp } from '../edit/session';
+import type { SavedTab } from '../io/savedtab';
 import { type DocAssembler, receiveDocument } from '../worker/doctransfer';
 import { ENCODE_MIN_OPS, encodeWire, packOps } from '../worker/editwire';
 import { type Encoded, encodedTransfer, encoderScratch, type EncoderScratch } from '../worker/codec';
@@ -309,9 +310,9 @@ export class EngineClient {
   }
 
   /** 워커 문서를 DXF·DWG로 쓴다 */
-  save(docId: number, format: SaveFormat, version: string, binary = false): Promise<SaveResult> {
+  save(docId: number, format: SaveFormat, version: string, binary = false, tab?: SavedTab): Promise<SaveResult> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'save', id, docId, format, version, binary });
+    return this.request(id, {}, { type: 'save', id, docId, format, version, binary, ...(tab ? { tab } : {}) });
   }
 
   /**

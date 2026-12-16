@@ -11,6 +11,11 @@ import { Real, fromArray, type Value, wrap32 } from './types';
 
 const TAU = Math.PI * 2;
 
+/** 표 이름(도면층 등)으로 쓸 수 있는 글인가(snvalid). entmod·entmake가 새 도면층을 만들 때도 같은 셈(713차) */
+export function validSymbolName(t: string): boolean {
+  return t.length > 0 && t.length <= 255 && !/[<>/\\":;?*|,=`]/.test(t) && t.trim() === t;
+}
+
 /** DIMZIN: 8 = 끝 0 생략, 4 = 앞 0 생략 */
 function zeros(s: string, dimzin: number): string {
   let t = s;
@@ -241,7 +246,6 @@ export function installText(it: Interp, vars: (name: string) => number | undefin
     }).join('');
   });
   def('SNVALID', 1, 2, ([s]) => {
-    const t = str(s!);
-    return t.length > 0 && t.length <= 255 && !/[<>/\\":;?*|,=`]/.test(t) && t.trim() === t ? T : null;
+    return validSymbolName(str(s!)) ? T : null;
   });
 }

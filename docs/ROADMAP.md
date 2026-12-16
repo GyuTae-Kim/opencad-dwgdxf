@@ -1691,10 +1691,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 저장할 때의 탭으로 저장·열기 · 같은 값은 같은 검사(713차 — 리드가 정함, 712차 다음 후보 ⓐ + 711·712차 꼴 찾기): ① 저장이 파일에서 읽은 `$TILEMODE`·활성 배치(`*Paper_Space`)를 그대로
+  쓰고 열기는 늘 모형 탭이던 것 → **고침**(`io/savedtab.ts` `withSavedTab`·`DocState.savedTab`·`App.openSavedTab` — DWG·DXF·R12, 자동 저장·공유용 HTML·전송·WBLOCK 전체, 템플릿·XOPEN까지).
+  그림 없는 배치로 저장된 도면은 모형 탭으로 — 결정(2026-12-16 — 원칙: 연 도면이 빈 화면으로 보이지 않게). 보기 링크의 탭이 이긴다. ② 한 길만 검사하던 셋 → **고침**: 변수 길의 동결된
+  CLAYER·없는 CMLSTYLE·치수 이름, 치수 변수의 수 범위(DIMOVERRIDE와 한 셈; 음수 DIMGAP은 거꾸로 DIMOVERRIDE가 받게), AutoLISP entmod·entmake(문자 스타일·높이·선종류 축척·선가중치·도면층 이름·
+  현재 도면층 동결). 근거 Autodesk 지원 글·AutoLISP 안내서·「Make a Layer Current」(검색 요지), ezdxf 「Layout Management Structures」. 고치기 전 36칸 가운데 31칸 틀림
+  (`tests/app/savedtab713.test.ts`). 바뀐 동작은 CHANGELOG 713차 절. 다음 후보(713차): ⓐ 멈춘 진행 막대(모름 막대 — STEP 510·NC 519·SKP 504차 꼴) ⓑ CMLSCALE 음수 ⓒ 머리말 DIMBLK의 도면에 없는
+  기본 화살촉 ⓓ 배치 탭 도면의 여는 중 미리 보기.
 - [x] AutoLISP setvar도 같은 검사 · TILEMODE·CTAB은 보이는 탭(712차 — 리드가 정함, 711차와 같은 꼴): `(setvar "LTSCALE" 0)`·읽기 전용 HANDSEED가 머리말에 들어가던 것 → **고침**
   (`app/lisp-host.ts`가 `setSysvarText`를 지남). TILEMODE는 저장 값·MODEL 별칭이라 getvar가 탭을 따르지 않고 0으로 바꿀 수 없던 것, CTAB이 읽기 전용이던 것 → **고침**(`setSpaceVar` — 탭이
   바뀔 때까지 기다림, `DocState.lastLayout`). 근거 Autodesk 「TILEMODE (System Variable)」·「CTAB (System Variable)」. 고치기 전 진짜 App 13칸 가운데 10칸 틀림
-  (`tests/app/tilemode712.test.ts`). 바뀐 동작은 CHANGELOG 712차 절. 다음 후보(712차): ⓐ 저장·열기의 $TILEMODE(지금 탭으로 쓰고 그 탭으로 여는지 — 셈 안 함) ⓑ 711차 다음 후보 그대로.
+  (`tests/app/tilemode712.test.ts`). 바뀐 동작은 CHANGELOG 712차 절. 다음 후보(712차): ⓐ 저장·열기의 $TILEMODE(지금 탭으로 쓰고 그 탭으로 여는지 — 셈 안 함 — 713차가 함) ⓑ 711차 다음 후보 그대로.
 - [x] SETVAR도 변수 이름 입력과 같은 검사를 거침(711차 — 리드가 정함, 633차 다음 후보 ②의 글 값 물음을 모으다 찾음): SETVAR만 도면 머리말에 바로 써 읽기 전용
   변수(ACADVER·HANDSEED)가 바뀌고 없는 도면층·LTSCALE 0·LUNITS 99가 들어가 저장한 도면에 남던 것, 점 변수를 바꿀 수 없던 것 → **고침**(`app/tables.ts` → `promptSysvar`;
   근거 Autodesk 「SETVAR (Command)」). 글 변수·DIMOVERRIDE 새 값·`askText`(그룹 설명 등)의 좌표 꼴 글은 친 그대로(`rawText`). 고치기 전 진짜 App 21칸 가운데 16칸 틀림(`tests/app/setvar711.test.ts`).
