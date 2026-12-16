@@ -20,6 +20,7 @@ import { builtinArrowOf } from '../edit/dim/arrows';
 import { nearestLineweight } from '../edit/layercmd';
 import { findMLineStyle } from '../edit/mline/style';
 import { Real, toArray, type Value } from '../edit/lisp/types';
+import { xrefLayerError } from './layers';
 import type { App, CommandContext } from './app';
 import { addHook } from './hooks';
 import { SPACE_VARS, getSysVar, setSpaceVar, setSysVar } from './lisp-host';
@@ -454,6 +455,8 @@ function nameValue(doc: CadDocument, n: string, t: string): { value: string } | 
   switch (n) {
     case 'CLAYER': {
       const l = doc.layers.get(k);
+      const xref = xrefLayerError(l, true);
+      if (xref) return { error: xref };
       return l?.frozen ? { error: `동결된 도면층 "${ft(l.name)}"은(는) 현재 도면층으로 만들 수 없습니다.` } : of(doc.layers, '도면층');
     }
     case 'TEXTSTYLE':

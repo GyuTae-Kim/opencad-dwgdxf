@@ -7,6 +7,7 @@ import type { PBlock, PRec, TableName, WCtx } from './context';
 import { eedOf, wcolor } from './common';
 import { HARD_OWNER, HARD_PTR, SOFT_OWNER, SOFT_PTR, type ObjWriter } from './objwriter';
 import { lwIndex } from './util';
+import { layerXData, styleXData } from '../../recxdata';
 import { vportSnap } from '../../vportsnap';
 
 const TYPE: Record<string, number> = {
@@ -185,12 +186,7 @@ export class TableWriter {
   private layer(r: PRec<Layer>): void {
     const ctx = this.ctx;
     const l = r.rec;
-    let xdata = l.xdata;
-    // 도면층 투명도는 AcCmTransparency 확장 자료다
-    if (l.transparency !== undefined && l.transparency !== 255 && !xdata?.some((x) => x.app.toUpperCase() === 'ACCMTRANSPARENCY')) {
-      xdata = [...(xdata ?? []), { app: 'AcCmTransparency', items: [{ code: 1071, value: (0x02000000 | (l.transparency & 0xff)) >>> 0 }] }];
-    }
-    this.head('LAYER', r, 'LAYER', xdata);
+    this.head('LAYER', r, 'LAYER', layerXData(l) ?? []);
     const d = this.ow.dat;
     let v = 0;
     if (l.frozen) v |= 1;
@@ -212,11 +208,7 @@ export class TableWriter {
 
   private style(r: PRec<TextStyle>): void {
     const s = r.rec;
-    let xdata = s.xdata;
-    if (s.fontFamily && !xdata?.some((x) => x.app.toUpperCase() === 'ACAD')) {
-      xdata = [...(xdata ?? []), { app: 'ACAD', items: [{ code: 1000, value: s.fontFamily }, { code: 1071, value: s.fontFlags ?? 0 }] }];
-    }
-    this.head('STYLE', r, 'STYLE', xdata);
+    this.head('STYLE', r, 'STYLE', styleXData(s) ?? []);
     const d = this.ow.dat;
     // 이름 없는 항목은 쉐이프 파일이다(DXF에서 읽은 것은 70 비트 1이 빠져 있기도 하다)
     d.B((s.flags & 1) !== 0 || !s.name);

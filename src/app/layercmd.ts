@@ -25,7 +25,7 @@ import {
   unquote,
 } from '../edit/layercmd';
 import type { App, CommandContext, Keyword } from './app';
-import { currentLayer, renameLayer, setCurrentLayer, validLayerName } from './layers';
+import { currentLayer, renameLayer, setCurrentLayer, validLayerName, xrefLayerError } from './layers';
 import { runLayerStateOptions } from './layerstate-cmd';
 import { askText, padWide } from './util2-ui';
 import { askRgb } from './dashcmds-ask';
@@ -179,7 +179,8 @@ export function registerDashLayerCommand(app: App): void {
                 group: ctx.group,
               });
             } else if (existing.frozen) ctx.print(`동결된 도면층 "${ft(existing.name)}"은(는) 현재 도면층으로 만들 수 없습니다.`, 'err');
-            else if (existing.off) turnOnCurrent(existing);
+            // 외부 참조 도면층은 꺼져 있어도 켜지 않고 setCurrentLayer가 알린다(715차)
+            else if (existing.off && !xrefLayerError(existing)) turnOnCurrent(existing);
             else setCurrentLayer(app, existing.name, ctx.group);
             break;
           }
@@ -195,7 +196,7 @@ export function registerDashLayerCommand(app: App): void {
             const l = doc.layers.get(tableKey(name));
             if (!l) ctx.print(`도면층 "${ft(name)}"을(를) 찾을 수 없습니다.`, 'err');
             // 동결 도면층은 전과 같이 setCurrentLayer가 알리고 켜지 않는다(도움말: 동결 도면층은 현재로 만들 수 없다)
-            else if (l.off && !l.frozen) turnOnCurrent(l);
+            else if (l.off && !l.frozen && !xrefLayerError(l)) turnOnCurrent(l);
             else setCurrentLayer(app, l.name, ctx.group);
             break;
           }

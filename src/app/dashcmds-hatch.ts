@@ -15,6 +15,7 @@ import type { IslandStyle } from '../edit/hatch';
 import { boundaryObjects } from '../edit/geom/bpoly';
 import { matchNameList, opacityFromPercent } from '../edit/layercmd';
 import { HATCH_CREATE_LIMIT } from '../render/hatch';
+import { xrefLayerError } from './layers';
 import type { App, CommandContext, Keyword } from './app';
 import { askAngleDeg, askNameWord, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
 import { askColor, colorName } from './dashcmds-insert';
@@ -416,6 +417,11 @@ export function registerDashHatchCommands(app: App): void {
             const l = doc.layers.get(tableKey(t));
             if (!l) {
               ctx.print(`도면층 "${ft(t)}"을(를) 찾을 수 없습니다.`, 'err');
+              continue;
+            }
+            const xref = xrefLayerError(l);
+            if (xref) {
+              ctx.print(xref, 'err');
               continue;
             }
             layer = l.name;

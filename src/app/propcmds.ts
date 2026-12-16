@@ -18,7 +18,7 @@ import { addEntities, currentElevation, currentProps } from './draw';
 import { askRgb, matchKeyword } from './dashcmds-ask';
 import { form } from './ui/dom';
 import { ft } from './filetext';
-import { unlockedOnly } from './layers';
+import { unlockedOnly, xrefLayerError } from './layers';
 import { uiText } from './i18n-text';
 
 type Pt = { x: number; y: number };
@@ -124,7 +124,9 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
       case 'LA': {
         const t = await ask('새 도면층 이름 입력:');
         const L = t ? st.doc.layers.get(tableKey(t)) : undefined;
+        const xref = xrefLayerError(L);
         if (!L) ctx.print(`도면층 "${ft(t ?? '')}"을(를) 찾을 수 없습니다.`, 'err');
+        else if (xref) ctx.print(xref, 'err');
         else modifyAll(st, ctx, label, hs, (e) => ({ ...e, layer: L.name }) as Entity);
         break;
       }

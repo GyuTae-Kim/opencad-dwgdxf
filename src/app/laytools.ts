@@ -9,7 +9,7 @@ import type { EditOp } from '../edit/session';
 import { hintOnce, modifyOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
-import { currentLayer, patchLayers, setCurrentLayer, unlockedOnly } from './layers';
+import { currentLayer, patchLayers, setCurrentLayer, unlockedOnly, xrefLayerError } from './layers';
 import { ft } from './filetext';
 
 /** 객체를 골라 그 도면층 이름, 또는 이름(N)으로 입력 */
@@ -130,6 +130,8 @@ export function registerLayerToolCommands(app: App): void {
       if (!hs.length) return;
       const n = await pickLayer(app, ctx, '대상 도면층에 있는 객체 선택 또는 [이름(N)]:', true);
       if (!n || n === 'done') return;
+      const xref = xrefLayerError(st.doc.layers.get(tableKey(n)));
+      if (xref) return ctx.print(xref, 'err');
       const set = new Set(hs);
       const ops = relayerOps(st, (e) => set.has(e.handle) && e.layer !== n, n).filter((o) => o.kind === 'modify' && set.has(o.before.handle));
       if (ops.length) st.session.commit({ label: 'LAYMCH', ops, group: ctx.group });
@@ -203,6 +205,8 @@ export function registerLayerToolCommands(app: App): void {
       if (!names.length) return;
       const target = await pickLayer(app, ctx, '대상 도면층의 객체 선택 또는 [이름(N)]:', true);
       if (!target || target === 'done') return;
+      const xref = xrefLayerError(st.doc.layers.get(tableKey(target)));
+      if (xref) return ctx.print(xref, 'err');
       const tkey = tableKey(target);
       const from = new Set(names.map(tableKey).filter((k) => k !== tkey));
       if (!from.size) return;

@@ -25,7 +25,7 @@ import { rawColorToCad } from '../../core/color';
 import { defaultLayout } from '../../core/finalize';
 import type { DxfRecord } from './records';
 import { fieldFromTags } from '../fields';
-import { DEG, Tags, handle, int, name, num, parseColor, parseXData, str } from './tagutil';
+import { DEG, Tags, handle, int, name, num, parseColor, parseXData, plain, str } from './tagutil';
 
 function split(rec: DxfRecord, raw?: RawTag[]): { base: ObjectBase; tags: Tags } {
   const codes = rec.codes;
@@ -75,7 +75,8 @@ function split(rec: DxfRecord, raw?: RawTag[]): { base: ObjectBase; tags: Tags }
       }
     }
     sc.push(c);
-    sv.push(v);
+    // 사전 항목 이름(그룹·페이지 설정)·설명·파일 이름·XRECORD 글(도면 특성)도 이름처럼 \U+XXXX를 푼다(715차). 원본 태그(raw)는 파일 그대로
+    sv.push(plain(v));
     ss.push(sub);
     raw?.push({ code: c, value: v });
   }

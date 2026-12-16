@@ -5781,6 +5781,8 @@
   "외부 참조 기호 결합": "Bind External Reference Symbols",
   "외부 참조 기호 결합(명령행)": "Bind External Reference Symbols (Command Line)",
   "외부 참조 도면을 저장하지 못했습니다: {0}": "Failed to save external reference drawing: {0}",
+  "외부 참조 도면층 \"{0}\"에는 객체를 둘 수 없습니다.": "Objects cannot be placed on external reference layer \"{0}\".",
+  "외부 참조 도면층 \"{0}\"은(는) 현재 도면층으로 만들 수 없습니다.": "External reference layer \"{0}\" cannot be made the current layer.",
   "외부 참조 도면층은 이름을 바꿀 수 없습니다.": "External reference layers cannot be renamed.",
   "외부 참조 도면층은 지울 수 없습니다.": "External reference layers cannot be deleted.",
   "외부 참조 문자 스타일은 이름을 바꿀 수 없습니다.": "External reference text styles cannot be renamed.",

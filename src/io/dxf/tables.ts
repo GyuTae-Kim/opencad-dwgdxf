@@ -11,13 +11,13 @@ import type {
   UcsRecord,
   VPortRecord,
   ViewRecord,
-  XData,
 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES } from '../../core/dimvars';
 import { ucsElevationOf, viewProjectionRead, viewRenderModeOf } from '../../core/finalize';
 import type { DxfRecord } from './records';
-import { DEG, Tags, findXData, handle, int, name, num, parseXData, str } from './tagutil';
+import { readLayerXData, readStyleXData } from '../recxdata';
+import { DEG, Tags, handle, int, name, num, parseXData, plain, str } from './tagutil';
 
 /** 표 레코드의 공통 부분과 나머지 태그 */
 function split(rec: DxfRecord): { base: TableRecordBase; tags: Tags } {
@@ -64,7 +64,8 @@ function split(rec: DxfRecord): { base: TableRecordBase; tags: Tags } {
     }
     if (c === 330 && sc.length === 0 && sub === '') continue;
     sc.push(c);
-    sv.push(v);
+    // 글 값(설명·글꼴 파일·치수 머리·꼬리 글 …)도 이름처럼 \U+XXXX를 풀어 둔다(715차 — R2004 이하로 쓴 DXF는 한글이 모두 이 꼴이다)
+    sv.push(plain(v));
     ss.push(sub);
   }
   if (i < codes.length) base.xdata = parseXData(codes, values, i);
@@ -107,24 +108,8 @@ function layer(rec: DxfRecord): Layer {
     transparency: 255,
   };
   if (t.has(390)) l.plotStyle = handle(t.str(390));
-  applyLayerXData(l, base.xdata);
+  readLayerXData(l);
   return l;
-}
-
-function applyLayerXData(l: Layer, xdata: XData[] | undefined): void {
-  const tr = findXData(xdata, 'AcCmTransparency');
-  if (tr) {
-    const it = tr.items.find((x) => x.code === 1071);
-    if (it) {
-      const v = Number(it.value) >>> 0;
-      if (v & 0x02000000) l.transparency = v & 0xff;
-    }
-  }
-  const desc = findXData(xdata, 'AcAecLayerStandard');
-  if (desc) {
-    const strs = desc.items.filter((x) => x.code === 1000).map((x) => String(x.value));
-    if (strs[1]) l.description = strs[1];
-  }
 }
 
 function linetype(rec: DxfRecord): Linetype {
@@ -184,13 +169,7 @@ function textStyle(rec: DxfRecord): TextStyle {
     font: str(t.str(3)).trim(),
     bigFont: str(t.str(4)).trim(),
   };
-  const acad = findXData(base.xdata, 'ACAD');
-  if (acad) {
-    const fam = acad.items.find((x) => x.code === 1000);
-    if (fam && String(fam.value)) s.fontFamily = String(fam.value);
-    const fl = acad.items.find((x) => x.code === 1071);
-    if (fl) s.fontFlags = Number(fl.value);
-  }
+  readStyleXData(s);
   return s;
 }
 

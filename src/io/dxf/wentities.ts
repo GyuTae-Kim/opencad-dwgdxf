@@ -621,8 +621,9 @@ function writeVertices(w: TagOut, e: PolylineEntity, h: string, paper: boolean):
       const sw = polyStartWidth(e, i);
       const ew = polyEndWidth(e, i);
       const bulge = polyBulge(e, i);
-      if (sw) w.t(40, sw);
-      if (ew) w.t(41, ew);
+      // 40·41이 없는 정점은 폴리선 머리의 기본 폭(40·41)을 따른다 — 기본 폭이 있으면 폭 0도 적는다(715차 — 전에는 가는 구간이 다시 열면 기본 폭으로 굵어졌다)
+      if (sw || e.defaultStartWidth) w.t(40, sw);
+      if (ew || e.defaultEndWidth) w.t(41, ew);
       if (bulge) w.t(42, bulge);
     }
     w.t(70, flags);

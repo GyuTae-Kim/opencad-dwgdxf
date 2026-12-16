@@ -43,7 +43,7 @@ import { VP_PICK, addDimension, pickedViewport, segmentShape, viewportScaled } f
 import { inheritedRef, objectRef, pointRef } from './dimassoc';
 import { textDialog } from './draw';
 import { commitResults } from './modify';
-import { unlockedOnly } from './layers';
+import { unlockedOnly, xrefLayerError } from './layers';
 import { askText } from './util2-ui';
 import type { OverlayGeom, Pt } from './view';
 import type { ViewportXf } from './scene';
@@ -147,7 +147,8 @@ export function registerDimSmartCommand(app: App): void {
       const layerOpt = (): string | undefined => {
         const l = dimLayerSetting(doc);
         if (l === '.') return undefined;
-        return doc.layers.get(tableKey(l))?.name;
+        const L = doc.layers.get(tableKey(l));
+        return xrefLayerError(L) ? undefined : L?.name;
       };
       const opts = (o: TextOpts) => ({ text: o.text, layer: layerOpt() });
       const withRot = (d: DimensionEntity, o: TextOpts): DimensionEntity => {
@@ -792,6 +793,11 @@ export function registerDimSmartCommand(app: App): void {
           next = doc.layers.get(tableKey(e.layer))?.name ?? e.layer;
         }
         if (!next) return;
+        const xref = next === '.' ? null : xrefLayerError(doc.layers.get(tableKey(next)));
+        if (xref) {
+          ctx.print(xref, 'err');
+          return;
+        }
         if (next !== '.' && !doc.layers.has(tableKey(next))) ctx.print(`도면층 "${ft(next)}"이(가) 없어 새 치수는 현재 도면층에 만듭니다.`);
         // 그 도면의 변수로 확정(같은 값이면 확정 없음). DIM 묶음 거래에 합쳐지므로 명령 안 U가 끝 작업부터 떼도록 한 단계로 센다
         if (next !== cur) {

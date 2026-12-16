@@ -33,6 +33,7 @@ import { HandleMap } from '../../core/handlemap';
 import { HandleSet } from '../../core/handleset';
 import { PolyAccum } from '../../core/polyverts';
 import { attachAcisWires } from '../acis';
+import { readLayerXData, readStyleXData } from '../recxdata';
 import { warnShortClips } from '../xclipcheck';
 import { acdsRecords } from './acds';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../core/codepage';
@@ -450,14 +451,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
     };
     if (l.plotStyle) layer.plotStyle = hex(l.plotStyle);
     applyRecordExtras(layer, l, names);
-    if (layer.xdata) {
-      const t = layerTransparency(layer.xdata);
-      if (t !== undefined) layer.transparency = t;
-      // 도면층 설명: AcAecLayerStandard 확장 자료의 두 번째 문자열
-      const std = layer.xdata.find((x) => x.app.toUpperCase() === 'ACAECLAYERSTANDARD');
-      const strs = std?.items.filter((i) => i.code === 1000).map((i) => String(i.value)) ?? [];
-      if (strs.length >= 2 && strs[1]) layer.description = strs[1];
-    }
+    readLayerXData(layer);
     doc.layers.set(tableKey(l.name), layer);
   }
   for (const h of live(refs.ltypeControl, ltypes)) {
@@ -488,13 +482,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       bigFont: s.bigFont,
     };
     applyRecordExtras(ts, s, names);
-    const acad = ts.xdata?.find((x) => x.app.toUpperCase() === 'ACAD');
-    if (acad) {
-      const fam = acad.items.find((i) => i.code === 1000);
-      const fl = acad.items.find((i) => i.code === 1071);
-      if (fam && typeof fam.value === 'string') ts.fontFamily = fam.value;
-      if (fl && typeof fl.value === 'number') ts.fontFlags = fl.value;
-    }
+    readStyleXData(ts);
     // 이름 없는 쉐이프 파일 항목은 핸들로 구분한다(DXF 리더와 같은 키)
     doc.textStyles.set(tableKey(s.name) || `*SHAPE:${hex(h)}`, ts);
   }
@@ -572,7 +560,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       let name = 'ByLayer';
       if (ref) {
         if (ref.handle) name = ltypeName.get(ref.handle) ?? 'ByLayer';
-        else if (ref.index === 32767 || ref.index < 0) name = ref.index === 32766 ? 'ByBlock' : 'ByLayer';
+        else if (ref.index === 32766) name = 'ByBlock';
         else if (ltCtrl && ref.index < ltCtrl.entries.length) name = ltypeName.get(ltCtrl.entries[ref.index]) ?? 'ByLayer';
       }
       return { ...el, linetype: name };
@@ -953,16 +941,6 @@ function applyRecordExtras(target: { xdata?: TableRecordBase['xdata']; xdict?: s
 function withXData<T extends RecordCommon>(rec: T, or: ObjectReader): T {
   (rec as T & { eed?: unknown }).eed = or.h.eed;
   return rec;
-}
-
-/** 도면층 투명도(확장 자료 AcCmTransparency) */
-function layerTransparency(xdata: NonNullable<Layer['xdata']>): number | undefined {
-  const x = xdata.find((d) => d.app.toUpperCase() === 'ACCMTRANSPARENCY');
-  const v = x?.items.find((i) => i.code === 1071)?.value;
-  if (typeof v !== 'number') return undefined;
-  const kind = (v >>> 24) & 0xff;
-  if (kind >= 2) return v & 0xff;
-  return undefined;
 }
 
 interface HeaderNames {
