@@ -426,7 +426,7 @@ async function runTransmit(app: App, ctx: CommandContext): Promise<void> {
   if (!v) return;
   storeSettings(shown, v.settings);
   ctx.print('전송 패키지를 만드는 중…');
-  app.ui.setBusy('전송 패키지를 만드는 중…', 0.5);
+  app.ui.setBusy('전송 패키지를 만드는 중…', -1);
   let built: Built;
   try {
     built = await buildPackage(app, st, sources, v.settings, v.memo);

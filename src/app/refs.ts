@@ -377,7 +377,11 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
   if (!want.size) return { rendered: 0, failed: [] };
   const failed: string[] = [];
   let rendered = 0;
-  app.ui.setBusy('PDF 페이지 그리는 중…', 0.5);
+  const total = [...want.values()].reduce((n, keys) => n + keys.size, 0);
+  let done = 0;
+  // 쪽마다 걸리는 시간은 모른다 — 첫 쪽까지는 모름 꼴, 그 뒤는 그린 쪽 몫(714차 — 전에는 늘 50%)
+  const show = () => app.ui.setBusy('PDF 페이지 그리는 중…', done ? done / total : -1);
+  show();
   try {
     const r = await import('./pdfraster');
     const gl = app.view.renderer.gl;
@@ -392,11 +396,14 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
         if (isChunkFailure(e)) throw e;
         failed.push(fk);
         pdfData.delete(fk);
+        done += keys.size;
         continue;
       }
       try {
         for (const [key, n] of keys) {
+          if (done) show();
           const page = await r.rasterPage(opened.pdf, n, max, pdfKeyHidden(key)).catch(() => null);
+          done++;
           if (!page) continue;
           bitmaps.get(key)?.close();
           bitmaps.set(key, page.bitmap);

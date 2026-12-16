@@ -639,7 +639,7 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
     applyOps(xdoc, drop);
     app.engine.edit(file.docId, [...xops, ...drop]);
     const fmt = docSaveFormat(xdoc);
-    app.ui.setBusy(`${ft(file.name)} 저장하는 중…`, 0.5);
+    app.ui.setBusy(`${ft(file.name)} 저장하는 중…`, -1);
     try {
       const saved = await app.engine.save(file.docId, fmt.format, fmt.version, fmt.binary);
       const blob = new Blob([saved.data as BlobPart], { type: fmt.format === 'dxf' ? 'application/dxf' : 'application/acad' });

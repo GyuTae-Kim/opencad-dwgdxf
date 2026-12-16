@@ -261,8 +261,8 @@ const INT_RANGE: Record<string, readonly [number, number]> = {
   CECOLOR: [0, 257],
 };
 
-/** 0보다 커야 하는 실수 변수 */
-const POSITIVE_REAL = new Set(['LTSCALE', 'CELTSCALE', 'TEXTSIZE', 'DIMTXT', 'CMLSCALE']);
+/** 0보다 커야 하는 실수 변수. CMLSCALE은 0(한 선으로 겹침)과 음수(선 차례를 뒤집음)도 받는다(714차 — Autodesk 「CMLSCALE (System Variable)」) */
+const POSITIVE_REAL = new Set(['LTSCALE', 'CELTSCALE', 'TEXTSIZE', 'DIMTXT']);
 
 const DESC: Record<string, string> = {
   ANGBASE: '각도 0의 방향',

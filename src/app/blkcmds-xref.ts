@@ -306,7 +306,7 @@ async function runPdfattach(app: App, ctx: CommandContext): Promise<void> {
   }
   // 페이지 수(크기는 고른 페이지만 잰다)
   let opened: { pdf: { numPages: number; getPage(n: number): Promise<{ getViewport(o: { scale: number }): { width: number; height: number } }> }; close: () => Promise<void> };
-  app.ui.setBusy('PDF 읽는 중…', 0.3);
+  app.ui.setBusy('PDF 읽는 중…', -1);
   try {
     const r = await import('./pdfraster');
     opened = await r.openPdf(new Uint8Array(await file.arrayBuffer()));
@@ -575,7 +575,7 @@ async function runXopen(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   if (xf) {
-    app.ui.setBusy(`${ft(xf.name)} 여는 중…`, 0.5);
+    app.ui.setBusy(`${ft(xf.name)} 여는 중…`, -1);
     try {
       const res = await app.engine.adopt(xf.name, xf.doc);
       const nst = app.addDocument(res, xf.name, 0);

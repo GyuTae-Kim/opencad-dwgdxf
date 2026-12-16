@@ -87,6 +87,15 @@ function setText(el: HTMLElement, text: string): void {
   el.textContent = text;
 }
 
+/**
+ * 파일 막대: 얼마나 걸릴지 모르면(−1 — 714차) 값 없는 꼴(HTML progress의 indeterminate — 브라우저가 움직인다). 전에는 엔진·글꼴을 받거나 쓰는 동안 멈춰 있었다.
+ * 운영 체제 「동작 줄이기」면 앞 값 그대로 멈춘 막대(브라우저 기본 움직임은 CSS로 끌 수 없다)
+ */
+function showProgress(bar: HTMLProgressElement, progress: number): void {
+  if (progress >= 0) bar.value = progress;
+  else if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) bar.removeAttribute('value');
+}
+
 /** 쪽 HTML의 칸(없으면 쪽 HTML과 어긋난 개발 오류 — 화면 글이 아니다) */
 export function need<T extends Element>(root: ParentNode, selector: string, page: string): T {
   const el = root.querySelector<T>(selector);
@@ -211,7 +220,7 @@ export function mountFileTool<T, R extends ToolResult>(root: HTMLElement, spec: 
       row.extra.replaceChildren(...extra.filter((x): x is HTMLElement => !!x));
     }
     if (row.note) setText(row.note, `큰 파일(${formatBytes(job.file.size)})이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.`);
-    if (row.bar) row.bar.value = job.progress;
+    if (row.bar) showProgress(row.bar, job.progress);
     paintActions();
   }
 

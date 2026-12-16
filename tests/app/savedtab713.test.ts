@@ -202,9 +202,9 @@ describe('713차 ① 저장할 때의 탭', () => {
     const f = FORMATS[0]!;
     const st = await open(h, bytesOf(twoLayouts(0), f), f);
     expect(tab(st)).toBe('Layout1');
-    // 여는 동안 막대는 뒤로 가지 않고, 마지막에 한 번 걷힌다
-    const pct = busy.filter(([t]) => t !== null).map(([, v]) => v ?? 0);
-    expect(busy.some(([t]) => t === '배치 그리는 중…')).toBe(true);
+    // 여는 동안 막대는 뒤로 가지 않고(모름 −1은 뺌 — 714차), 마지막에 한 번 걷힌다
+    const pct = busy.filter(([t, v]) => t !== null && (v ?? 0) >= 0).map(([, v]) => v ?? 0);
+    expect(busy.filter(([t]) => t === '배치 그리는 중…')).toEqual([['배치 그리는 중…', -1]]);
     expect(pct.every((v, i) => v >= (pct[i - 1] ?? 0)), pct.join(' ')).toBe(true);
     expect(busy.filter(([t]) => t === null)).toHaveLength(1);
     await h.app.setSpace(MODEL_SPACE);

@@ -416,7 +416,7 @@ async function start(app: App, ctx: CommandContext, st: DocState, blockKey: stri
   closeXCompare();
   closeCompare();
   const s = new XCompareSession(app, st, blockKey, fileKey, prev, cur);
-  app.ui.setBusy('외부 참조 비교 중…', 0.5);
+  app.ui.setBusy('외부 참조 비교 중…', -1);
   await new Promise((r) => setTimeout(r, 30));
   try {
     // 그 틈에 명령이 끝났으면(Esc·탭 바꿈·도면 닫기) 비교를 설치하지 않는다(366차)

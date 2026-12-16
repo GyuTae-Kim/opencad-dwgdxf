@@ -11,7 +11,7 @@ import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES } from '../../core/dimvars';
 import type { EditOp } from '../session';
 import { isFixedName } from '../refedit/names';
-import { builtinArrowBlock } from '../dim/arrows';
+import { builtinArrowBlock, builtinArrowOf } from '../dim/arrows';
 import { ft } from '../../app/filetext';
 
 const DEG = Math.PI / 180;
@@ -354,11 +354,14 @@ export function importDimStylesOps(doc: CadDocument, content: DimFileContent, ov
     return def.name;
   };
   const madeBlk = new Set<string>();
-  const arrow = (n: string, owner: string): string => {
+  const arrow = (raw: string, owner: string): string => {
+    // 기본 화살촉은 블록 이름 철자로(714차 — 치수 스타일 관리자가 적는 「_ARCHTICK」이면 그림 없는 블록이 생겨 화살촉이 보이지 않았다)
+    const builtin = doc.blocks.has(tableKey(raw)) ? undefined : builtinArrowOf(raw);
+    const n = builtin ?? raw;
     const k = tableKey(n);
     const have = doc.blocks.get(k);
     if (have || madeBlk.has(k)) return have?.name ?? n;
-    if (!n.startsWith('_')) {
+    if (!builtin) {
       res.notes.push(`치수 스타일 ${owner}: 화살촉 블록 ${n}이(가) 이 도면에 없어 기본 화살촉(닫고 채움)을 씁니다.`);
       return '';
     }

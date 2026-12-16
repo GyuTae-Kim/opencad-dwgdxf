@@ -35,12 +35,13 @@ const HTML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../d
 interface Call {
   name: string;
   version: string;
+  progress?: (stage: string, f: number) => void;
   resolve: (r: ConvertResult) => void;
   reject: (e: unknown) => void;
 }
 let calls: Call[] = [];
 const engine: ConvertEngine = {
-  convert: (name, _data, target) => new Promise((resolve, reject) => void calls.push({ name, version: target.version, resolve, reject })),
+  convert: (name, _data, target, progress) => new Promise((resolve, reject) => void calls.push({ name, version: target.version, progress, resolve, reject })),
 };
 const result = (warnings: ConvertResult['warnings'] = [], bytes = 4): ConvertResult => ({ data: new Uint8Array(bytes).fill(7), warnings, ms: 1, source: { format: 'dwg', version: 'AC1032', binary: false } });
 /** 파일(jsdom의 File에는 arrayBuffer가 없어 붙인다 — 브라우저는 Blob.arrayBuffer) */
@@ -147,7 +148,19 @@ describe('DWG 버전 변환 쪽 화면', () => {
     expect($('#cv-status').textContent).toBe('파일 2개를 변환합니다.');
     expect(rows().map((li) => li.dataset.state)).toEqual(['working', 'waiting']);
     expect(rowText(rows()[1]!)).toContain('기다리는 중');
-    expect(rows()[0]!.querySelector('progress')!.getAttribute('aria-labelledby')).toBe(rows()[0]!.querySelector('.cv-file-name')!.id);
+    const bar = rows()[0]!.querySelector('progress')!;
+    expect(bar.getAttribute('aria-labelledby')).toBe(rows()[0]!.querySelector('.cv-file-name')!.id);
+    // 714차: 얼마나 걸릴지 모르는 동안(엔진 받기·쓰기)은 값 없는 막대, 「동작 줄이기」면 앞 값 그대로
+    expect(bar.hasAttribute('value')).toBe(false);
+    calls[0]!.progress!('read', 1);
+    expect(bar.getAttribute('value')).toBe('0.85');
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-reduced-motion: reduce)' }));
+    calls[0]!.progress!('write', 0);
+    expect(bar.getAttribute('value')).toBe('0.85');
+    vi.stubGlobal('matchMedia', undefined);
+    calls[0]!.progress!('write', 0);
+    expect(bar.hasAttribute('value')).toBe(false);
+    vi.unstubAllGlobals();
     expect($<HTMLButtonElement>('#cv-zip').disabled).toBe(true);
     calls[0]!.resolve(
       result([

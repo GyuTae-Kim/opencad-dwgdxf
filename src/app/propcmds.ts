@@ -3,13 +3,13 @@
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다.
  */
 import type { AttribEntity, CadColor, Entity, FaceEntity, HeaderValue, InsertEntity, Vec3 } from '../core/model';
-import { tableKey } from '../core/model';
+import { TRANSPARENCY_BYBLOCK, TRANSPARENCY_BYLAYER, tableKey } from '../core/model';
 import { nearestAci } from '../core/color';
 import { numberAngleDegrees } from '../core/units';
 import { type EditOp, cloneEntity } from '../edit/session';
 import { type Affine, affApply, affDet, affInv, affLin, affMul, affRotate, affTranslate } from '../edit/geom/math';
 import { planProj } from '../edit/geom/ocs';
-import { nearestLineweight } from '../edit/layercmd';
+import { nearestLineweight, opacityFromPercent, parseTransparency } from '../edit/layercmd';
 import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
 import type { App, CommandContext } from './app';
 import { dateTimeText, drawingTimeText } from './datetext';
@@ -167,8 +167,10 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
       }
       case 'TR': {
         const t = ((await ask('새 투명도 값 입력 [BYLAYER/BYBLOCK] <BYLAYER>:')) ?? '').toUpperCase();
-        // 모델 값: -1 도면층별, 0 블록별, 그 밖에는 불투명도(255 = 불투명)
-        const v = t === '' || t === 'BYLAYER' ? -1 : t === 'BYBLOCK' ? 0 : Math.round(255 * (1 - Math.min(90, Math.max(0, Number(t))) / 100));
+        // 수는 -LAYER 투명도와 같은 검사(0~90 — Autodesk CHPROP 도움말, 714차). 전에는 BYBLOCK이 불투명도 0(완전히 투명)이 되어 객체가 사라졌고,
+        // 100·−5는 말없이 끝 값으로 묶였다
+        const pct = parseTransparency(t);
+        const v = t === '' || t === 'BYLAYER' ? TRANSPARENCY_BYLAYER : t === 'BYBLOCK' ? TRANSPARENCY_BYBLOCK : pct === null ? NaN : opacityFromPercent(pct);
         if (!Number.isFinite(v)) ctx.print('0에서 90 사이의 값을 입력하십시오.', 'err');
         else modifyAll(st, ctx, label, hs, (e) => ({ ...e, transparency: v }) as Entity);
         break;

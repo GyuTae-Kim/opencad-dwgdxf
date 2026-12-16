@@ -34,6 +34,7 @@ import type {
   XRecordObject,
 } from '../../core/model';
 import { assocDxfWritable } from '../../edit/assocnet/codec';
+import { missingArrowBlocks } from '../../edit/dim/arrows';
 import { MODEL_SPACE, PAPER_SPACE, tableKey } from '../../core/model';
 import { defaultLayout } from '../../core/finalize';
 import { HandleSet } from '../../core/handleset';
@@ -533,6 +534,14 @@ export class WriteContext {
         if (pb.def.entities.length) this.warn('r12.layout_dropped', 'R12에는 배치가 하나뿐이라 다른 배치를 쓰지 않았습니다.', pb.name);
         continue;
       }
+      this.blocks.push(pb);
+      this.blockByKey.set(key, pb);
+    }
+    // 치수 변수가 가리키는 기본 화살촉(714차 — 전에는 치수 스타일의 그 변수를 빼 다시 열면 닫고 채운 화살촉)
+    for (const def of missingArrowBlocks(d)) {
+      const key = tableKey(def.name);
+      if (this.blockByKey.has(key)) continue;
+      const pb = make(key, def, undefined);
       this.blocks.push(pb);
       this.blockByKey.set(key, pb);
     }

@@ -131,6 +131,8 @@ function instantImportant(v: string | undefined): boolean {
 const KNOWN: Record<string, string> = {
   'src/styles.css .dropzone | transition: border-color 0.15s, background 0.15s': '꾸밈 — 시작 화면 놓기 칸 끌기·가리킴 강조(색만 바뀜). 동작 줄이기에서는 색이 바로 바뀐다',
   'src/styles.css .bar > div | transition: width 0.15s': '진행 — 여는 중 진행 막대(shell.ts busyBar). 동작 줄이기에서는 미끄러지지 않고 단계로 바로 채운다(진행 표시는 남는다)',
+  'src/styles.css .bar > .unknown | animation: busy-slide 1.2s ease-in-out infinite alternate':
+    '진행 — 얼마나 걸릴지 모르는 동안(714차) 오가는 조각. 동작 줄이기에서는 규칙째 빠져(no-preference 덩이 안) 멈춘 막대와 단계 글만',
 };
 
 describe('가·마) CSS 전환·애니메이션 — 동작 줄이기 덩이', () => {

@@ -8,6 +8,7 @@
  */
 import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
+import { openShare } from './engine';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { buildSnapshot, stripEntity } from '../edit/compare';
@@ -54,8 +55,8 @@ function sourceFromDoc(d: DocState): CompareSource {
 async function sourceFromFile(app: App, ctx: CommandContext, file: File): Promise<CompareSource | null> {
   app.ui.setBusy(`${ft(file.name)} 읽는 중…`, 0);
   try {
-    // 읽기는 막대 앞 몫(0~0.45) — 끝나면 덮개를 걷고 그림 틀 없이 곧 「도면 비교 중…」 0.5가 뜬다(461차 ①: 전에는 0.9까지 채운 뒤 0.5로 돌아갔다)
-    const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? '비교할 도면 읽는 중…' : '비교할 도면 준비 중…', stage === 'read' ? f * 0.4 : 0.45));
+    // 막대는 열기 몫 그대로(714차 — 전에는 앞 45%만 쓰고 준비하는 동안 거기에 멈췄다). 뒤의 「도면 비교 중…」은 모름 꼴이라 뒤로 가지 않는다(461차 ①)
+    const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? '비교할 도면 읽는 중…' : '비교할 도면 준비 중…', openShare(stage, f)));
     // 읽는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 읽은 워커 문서를 닫고 끝낸다(457차 — 전에는 앞 비교를 닫고 모형으로 바꾸고 「도면 비교 중…」 막을 띄운 뒤에야 버렸다)
     if (ctx.signal?.aborted) {
       app.engine.closeDoc(res.docId);
@@ -111,7 +112,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   }
   if (st.space !== MODEL_SPACE || st.msVp) await app.setSpace(MODEL_SPACE);
   const s = new CompareSession(app, st, src);
-  app.ui.setBusy('도면 비교 중…', 0.5);
+  app.ui.setBusy('도면 비교 중…', -1);
   await nextFrame();
   try {
     // 그 틈에 명령이 끝났으면(Esc·탭 바꿈·도면 닫기) 비교를 설치하지 않는다 — 세션만 닫는다(파일에서 읽은 비교 도면의 워커 문서도, 366차)
@@ -335,7 +336,7 @@ async function compareExport(app: App, ctx: CommandContext): Promise<void> {
   if (!s) return;
   const r = s.result!;
   const set = s.settings;
-  app.ui.setBusy('스냅샷 만드는 중…', 0.3);
+  app.ui.setBusy('스냅샷 만드는 중…', -1);
   await nextFrame();
   try {
     // 그 틈에 명령이 끝났으면 스냅샷을 만들지 않는다(366차)
@@ -356,7 +357,7 @@ async function compareExport(app: App, ctx: CommandContext): Promise<void> {
     const stem = `Compare_${baseName(s.st.name)} vs ${baseName(s.src.name)}`;
     let name = `${stem}.${ext}`;
     for (let i = 2; app.docs.some((d) => d.saveName === name || d.name === name); i++) name = `${stem} (${i}).${ext}`;
-    app.ui.setBusy('스냅샷 여는 중…', 0.7);
+    app.ui.setBusy('스냅샷 여는 중…', -1);
     const res = await app.engine.adopt(name, snap.doc);
     // 받아들이는 사이 그만두었으면 스냅샷 탭을 열지 않고 워커 문서를 닫는다(469차 — 366차는 30ms 틈만 봄)
     if (ctx.signal?.aborted) {

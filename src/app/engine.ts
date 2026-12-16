@@ -59,6 +59,17 @@ type Pending = {
   docId?: number;
 };
 
+/**
+ * 열기 알림(단계·몫)이 전체에서 차지하는 몫: 읽기 0~0.6, 그리기 0.64~0.9, 문서 묶음 0.9~1. 글꼴 받기는 얼마나 걸릴지 몰라 −1
+ * (모름 꼴 막대 — ui/shell.ts setBusy, 714차: 전에는 62%에 멈춰 있었다)
+ */
+export function openShare(stage: string, f: number): number {
+  if (stage === 'read') return f * 0.6;
+  if (stage === 'fonts') return -1;
+  if (stage === 'build') return 0.64 + f * 0.26;
+  return stage === 'document' ? 0.9 + f * 0.1 : 0.9;
+}
+
 export class EngineClient {
   private worker?: Worker;
   /** 응답을 보낸 적이 있는 워커(381차 — 스크립트를 받아 돌던 워커가 글 없이 멈추면 「불러오지 못함」이 아니라 멈춤) */
@@ -71,6 +82,11 @@ export class EngineClient {
   onEditFailed?: (docId: number, message: string) => void;
 
   constructor(private readonly fontBase: string) {}
+
+  /** 엔진 워커가 돌고 있는가 — 첫 도면은 워커 스크립트부터 받아 첫 알림이 언제 올지 모른다(714차) */
+  get running(): boolean {
+    return !!this.worker && this.answered === this.worker;
+  }
 
   private post(m: ToWorker, transfer: Transferable[] = []): void {
     // The start page and its guide do not need the 2D parsing engine. Queue init

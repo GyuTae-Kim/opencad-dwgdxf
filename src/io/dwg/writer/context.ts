@@ -40,6 +40,7 @@ import { defaultLayout } from '../../../core/finalize';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../../core/codepage';
 import { proxyEntities } from '../../../edit/geom/proxygeom';
+import { missingArrowBlocks } from '../../../edit/dim/arrows';
 import { packPoly, polyCount } from '../../../core/polyverts';
 import { fingerprint } from '../rawbody';
 import { R2000, R2004, R2007, R2018 } from '../version';
@@ -683,6 +684,13 @@ export class WCtx {
       }
     }
     if (missing.length) this.warn('block.missing', '없는 블록을 가리키는 객체가 있어 빈 블록 정의를 만들었습니다.', { items: missing.slice(0, 20), count: missing.length });
+    // 치수 변수가 가리키는 기본 화살촉(714차 — 전에는 핸들 0으로 써 다시 열면 닫고 채운 화살촉)
+    for (const def of missingArrowBlocks(doc)) {
+      const k = tableKey(def.name);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      list.push({ key: k, def });
+    }
     if (!seen.has(MODEL_SPACE)) list.push({ key: MODEL_SPACE, def: { name: '*Model_Space', handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: [] } });
     if (!seen.has(PAPER_SPACE)) list.push({ key: PAPER_SPACE, def: { name: '*Paper_Space', handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: [] } });
     for (const { key, def } of list) {
