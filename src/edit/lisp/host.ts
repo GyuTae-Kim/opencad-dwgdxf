@@ -57,7 +57,7 @@ export interface LispHost {
   /** 시스템 변수 값(모르는 변수면 undefined) */
   getvar(name: string): Value | undefined;
   /** 시스템 변수 바꾸기. 거부하면 오류 글 */
-  setvar(name: string, v: Value): string | null;
+  setvar(name: string, v: Value): string | null | Promise<string | null>;
   /** 지금 도면(없으면 null) */
   drawing(): LispDrawing | null;
   /** 대화형 선택(객체 선택: 프롬프트). 하나만 고르기(single)면 첫 선택에서 끝 */
