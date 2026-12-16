@@ -63,11 +63,11 @@ class PdfHost implements PlotHost {
   }
 }
 
-/** 열기 진행(단계·몫) → 파일 진행 몫: 읽기 0~0.45, 글꼴 0.47, 모형 장면 0.5~0.7, 문서 0.7~0.8 */
+/** 열기 진행(단계·몫) → 파일 진행 몫: 읽기 0~0.45, 글꼴 모름(−1 — 714차), 모형 장면 0.5~0.7, 문서 0.7~0.8 */
 function openShare(stage: string, f: number): number {
   const x = Math.min(1, Math.max(0, f));
   if (stage === 'read') return x * 0.45;
-  if (stage === 'fonts') return 0.47;
+  if (stage === 'fonts') return -1;
   if (stage === 'build') return 0.5 + x * 0.2;
   if (stage === 'document') return 0.7 + x * 0.1;
   return 0.7;
@@ -116,10 +116,10 @@ export class PdfMaker {
     host.docs.push(st);
     try {
       st.addScene(NULL_RENDERER, opened.model, MODEL_SPACE);
-      // 배치마다 0.8~0.94, PDF 쓰기 0.95(끝 1은 차례가 매긴다)
+      // 배치마다 0.8~0.94, PDF 쓰기는 모름(끝 1은 차례가 매긴다)
       const { pages, range } = await this.draw(host, st, target, progress);
       if (!pages.length) throw new PdfError('pdf.empty', '', true);
-      progress(0.95);
+      progress(-1);
       const blob = await pdfDocument(pages, file.name);
       const fallback = target.range === 'layouts' && range === 'model';
       return { blob, name: outputName(file.name, 'pdf'), pages: pages.length, range, notes: pdfNotes(fallback, st.warnings, usesOutsideFiles(st.doc)) };

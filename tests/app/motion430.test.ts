@@ -9,6 +9,7 @@
  *     399차 liveregion399는 누른 채 끌기(1초 두 번 안)를 본다.
  * 다·라) 소스 글(src의 TS·CSS, index.html, public SVG): @keyframes·CSS 애니메이션 선언·text-decoration blink·<blink>·<marquee>·동영상·autoplay·앱 자신의
  *     움직이는 그림(gif·apng)·SVG 애니메이션·파선 위상(행진하는 개미)·시간 위상 0 — 깜박이는 것 0이라 번쩍임 최대 0번/초(2.3.1 문턱 3번/초).
+ *     진행 막대의 모름 꼴(busy-slide — 714차)은 사용자가 시작한 일이 끝나면 멈추는 진행 표시이고(2.2.2 Note 4) 1.2초에 한 번 미끄러져 번쩍이지 않아 뺀다(BUSY).
  *     동작 줄이기 덩이의 animation-duration(418차)은 움직임을 끄는 쪽이라 셈 밖. 명령행·글 편집기 커서는 브라우저 기본 글 커서(셈 밖).
  * 진짜 시작 길(src/editor.ts startEditor — idle422 꼴), 가짜 화면·글꼴·엔진(견본 DXF를 읽고 장면은 짓지 않음). 가짜 시계는 startEditor 앞에서 setInterval·Date·
  * performance만(setTimeout은 진짜 — 가짜 IndexedDB·settle가 쓴다). 시험마다 어긴 것을 모두 모아 한 번에 낸다. 파일 끝에 관찰자·감싼 시계·가짜를 되돌리고
@@ -361,6 +362,9 @@ const BLINK: [RegExp, string][] = [
   [/(?:Date\.now|performance\.now)\(\)\s*%/, '시간 위상(깜박임 주기)'],
 ];
 
+/** 진행 막대의 모름 꼴(714차) — 조각이 1.2초에 한 번 미끄러질 뿐 켜졌다 꺼지지 않는다 */
+const BUSY = /^src\/styles\.css:\d+ .* — (?:animation: busy-slide 1\.2s ease-in-out infinite alternate;|@keyframes busy-slide \{)$/;
+
 function files(dir: string, exts: RegExp): string[] {
   return (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
     .map((f) => `${dir}/${f.split('\\').join('/')}`)
@@ -381,6 +385,8 @@ describe('430차 저절로 움직이거나 바뀌는 내용 — 소스 글', () 
     // 시험 전제: 훑은 파일에 동작 줄이기 덩이(418차)가 있다(움직임을 끄는 animation-duration은 꼴 밖)
     expect(list.length, '훑은 파일 수').toBeGreaterThan(100);
     expect(readFileSync(join(ROOT, 'src/styles.css'), 'utf8')).toMatch(/animation-duration:\s*0s\s*!important/);
+    expect(hits.filter((x) => BUSY.test(x)), '진행 막대의 모름 꼴').toHaveLength(2);
+    hits.splice(0, hits.length, ...hits.filter((x) => !BUSY.test(x)));
     expect(hits, `깜박임·번쩍임 꼴 ${hits.length}(번쩍임 최대 ${hits.length ? '셈 필요' : '0번/초'}): ${hits.join(' / ')}`).toEqual([]);
   });
 });

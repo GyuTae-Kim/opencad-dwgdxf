@@ -13,7 +13,7 @@ import { drawOrder, sortentsOp, sortentsTable } from '../edit/draworder';
 import { PATTERNS, boundaryFromEntities, createHatch, detectBoundary, estimatePatternLines, findPattern, reactorLinks } from '../edit/hatch';
 import type { IslandStyle } from '../edit/hatch';
 import { boundaryObjects } from '../edit/geom/bpoly';
-import { matchNameList } from '../edit/layercmd';
+import { matchNameList, opacityFromPercent } from '../edit/layercmd';
 import { HATCH_CREATE_LIMIT } from '../render/hatch';
 import type { App, CommandContext, Keyword } from './app';
 import { askAngleDeg, askNameWord, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
@@ -485,7 +485,8 @@ export function registerDashHatchCommands(app: App): void {
           color: color ?? props.color,
           linetype: props.linetype,
           lineweight: props.lineweight,
-          transparency: transparency ?? props.transparency,
+          // 친 값은 투명도 %, 객체 값은 불투명도(714차 — 전에는 %를 그대로 넣어 0은 보이지 않고 30은 88% 투명했다)
+          transparency: transparency === null ? props.transparency : transparency < 0 ? transparency : opacityFromPercent(transparency),
         });
         if (!gradient && estimatePatternLines(hatch) > HATCH_CREATE_LIMIT) {
           ctx.print('해치 무늬 축척이 너무 작거나 영역이 너무 큽니다. 축척을 키우십시오.', 'err');

@@ -72,7 +72,7 @@ async function attempt(app: App, st: DocState): Promise<string> {
   ]);
   if (answer !== 'save' || !app.docs.includes(st)) return '';
   // 바이트(「저장」 형식) → HTML → 내려받기(앱 도우미 — iOS·설치 앱 규칙 그대로) → 방문 통계(마쳤을 때만)
-  app.ui.setBusy('저장하는 중…', 0.5);
+  app.ui.setBusy('저장하는 중…', -1);
   try {
     const data = await saveDefaultBytes(app, st);
     download(await share.shareHtml({ app: 'dwgdxf', name, data, lang: currentLanguage(location.href) as ShareLanguage }), file);

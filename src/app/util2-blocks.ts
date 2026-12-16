@@ -730,7 +730,7 @@ export function registerUtil2BlockCommands(app: App): void {
         source = { kind: 'objects', handles: chosen, base };
       }
       const fileName = `${name}.${type.format}`;
-      app.ui.setBusy('블록 쓰는 중…', 0.4);
+      app.ui.setBusy('블록 쓰는 중…', -1);
       let saved = false;
       try {
         const built = buildWblockDocument(st.doc, source, { insUnits: Number(v.units) });

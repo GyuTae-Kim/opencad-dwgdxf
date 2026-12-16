@@ -8,7 +8,7 @@
  * 확장 데이터(-3)·비도형 객체(사전·XRECORD)·표 기록은 objects.ts.
  */
 import type { AttribEntity, CadColor, Entity, InsertEntity, Layer, LwVertex, MTextEntity, PolylineEntity, TextEntity, Vec3 } from '../../core/model';
-import { MODEL_SPACE, entityDefaults, tableKey } from '../../core/model';
+import { MODEL_SPACE, TRANSPARENCY_BYBLOCK, entityDefaults, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { cloneEntity, isLayoutBlock } from '../session';
 import type { LispDrawing } from './host';
@@ -185,6 +185,7 @@ function common(it: Interp, d: LispDrawing, e: Entity, key: string, ownerHandle:
   if (e.ltscale !== 1) out.push([48, R(e.ltscale)]);
   if (e.invisible) out.push([60, 1]);
   if (e.transparency >= 0) out.push([440, 0x2000000 + e.transparency]);
+  else if (e.transparency === TRANSPARENCY_BYBLOCK) out.push([440, 0x1000000]);
   return out;
 }
 
@@ -524,7 +525,8 @@ function applyCommon(d: LispDrawing, e: Entity, code: number, v: Value, ctx: App
       return true;
     case 440: {
       const t = iv(code, v);
-      e.transparency = t & 0x2000000 ? t & 0xff : -1;
+      // 0x1000000 = ByBlock(DXF 읽기와 같다 — 714차 전에는 ByLayer가 됐다)
+      e.transparency = t & 0x1000000 ? TRANSPARENCY_BYBLOCK : t & 0x2000000 ? t & 0xff : -1;
       return true;
     }
     default:

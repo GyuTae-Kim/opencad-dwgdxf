@@ -15,7 +15,7 @@ import { dirDegText, formatLength } from '../core/units';
 import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { collectTextUsage } from '../text/collect';
-import { EngineClient, EngineError, type OpenResult } from './engine';
+import { EngineClient, EngineError, type OpenResult, openShare } from './engine';
 import { failureLine, openErrorInfo, openErrorText, type OpenErrorInfo } from './openerror';
 import { markOpening } from './openmarker';
 import { LoadPreview } from './loadpreview';
@@ -292,6 +292,7 @@ export interface UiHooks {
   refreshPalette(selection?: boolean): void;
   showStart(show: boolean): void;
   /** cancel이 있으면 진행 상자에 「취소」 단추(413차 — ?open= 받기) */
+  /** 진행 덮개(null이면 걷는다). fraction < 0: 얼마나 걸릴지 모름(714차) */
   setBusy(text: string | null, fraction?: number, cancel?: () => void): void;
   /** 진행 상자 뒤로 그림이 보이게(도면을 여는 동안의 미리 보기) */
   setBusySeeThrough?(on: boolean): void;
@@ -1490,8 +1491,9 @@ export class App {
     const size = data.byteLength;
     this.openCount++;
     // from: 앞 일이 막대에서 이미 쓴 몫(주소로 열기의 받기 — 461차 ①: 전에는 받기가 100%까지 채운 뒤 여는 단계가 3%부터 다시 채웠다). 여는 단계는 나머지 몫에
-    const at = (v: number) => from + (1 - from) * v;
-    this.ui.setBusy(`${ft(name)} 여는 중…`, at(0));
+    const at = (v: number) => (v < 0 ? v : from + (1 - from) * v);
+    // 첫 도면은 엔진 워커를 받는 동안 모름 꼴(714차 — 전에는 3%, 주소로 열기는 30%에 멈춰 있었다)
+    this.ui.setBusy(`${ft(name)} 여는 중…`, at(this.engine.running ? 0 : -1));
     // 점진 빌드: 장면을 만드는 동안 오는 조각을 먼저 그린다(문서·장면이 다 오면 탭을 연다)
     const preview = new LoadPreview(this.view.renderer);
     const showPreview = () => {
@@ -1514,7 +1516,7 @@ export class App {
         data,
         (stage, f) => {
           const label = stage === 'read' ? '도면 읽는 중' : stage === 'fonts' ? '글꼴 받는 중' : stage === 'build' ? '화면 그리는 중' : stage === 'scene' || stage === 'document' ? '도면 정보 받는 중' : '처리 중';
-          this.ui.setBusy(`${label}…`, at(stage === 'read' ? f * 0.6 : stage === 'fonts' ? 0.62 : stage === 'build' ? 0.64 + f * 0.26 : stage === 'document' ? 0.9 + f * 0.1 : 0.9));
+          this.ui.setBusy(`${label}…`, at(openShare(stage, f)));
         },
         (part, view) => {
           const first = preview.empty;
@@ -1740,8 +1742,8 @@ export class App {
     if (st.scenes.has(key)) return;
     let p = st.buildPending.get(key);
     if (!p) {
-      // 여는 중(713차 — 저장할 때의 배치 탭)이면 막대는 이미 끝까지 찼다: 뒤로 가지 않게, 걷는 것은 열기가
-      this.ui.setBusy('배치 그리는 중…', this.openCount ? 1 : 0.5);
+      // 얼마나 걸릴지 모른다(714차). 여는 중(713차 — 저장할 때의 배치 탭)이면 걷는 것은 열기가
+      this.ui.setBusy('배치 그리는 중…', -1);
       p = this.engine
         .build(st.docId, key)
         .then((msg) => {

@@ -99,9 +99,11 @@ describe('PDF 만들기(진짜 처리기)', () => {
     const open = sent.find((m) => m.type === 'open')!;
     expect(open).toBeTruthy();
     expect(closed).toHaveBeenCalledTimes(1);
-    // 진행 몫은 늘기만 하고 1 밑(끝 1은 차례가 매긴다)
-    expect(progress.length).toBeGreaterThan(3);
-    expect(progress.every((p, i) => p >= (progress[i - 1] ?? 0) && p < 1), progress.join(' ')).toBe(true);
+    // 진행 몫은 늘기만 하고 1 밑(끝 1은 차례가 매긴다), 글꼴 받기·PDF 쓰기는 모름(−1 — 714차)
+    const known = progress.filter((p) => p >= 0);
+    expect(known.length).toBeGreaterThan(3);
+    expect(known.every((p, i) => p >= (known[i - 1] ?? 0) && p < 1), progress.join(' ')).toBe(true);
+    expect([progress.filter((p) => p < 0).length, progress.at(-1)]).toEqual([2, -1]);
     // 글꼴을 받지 못하면 대체 글꼴로 그리고 알린다
     expect(r.notes).toEqual([NOTE_FONT]);
   });

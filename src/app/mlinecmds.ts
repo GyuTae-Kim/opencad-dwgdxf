@@ -510,8 +510,9 @@ export function registerMLineCommands(app: App): void {
           const v = await ctx.getPoint(`여러 줄 축척 입력 <${fmtNum(scale)}>:`, { preferNumber: true });
           if ('text' in v) {
             const n = Number(v.text);
-            if (Number.isFinite(n) && n !== 0) scale = n;
-            else ctx.print('0이 아닌 숫자를 입력하십시오.', 'err');
+            // 0은 한 선으로 겹치고 음수는 선 차례를 뒤집는다(CMLSCALE 도움말 — 714차 전에는 0을 거절했다)
+            if (Number.isFinite(n)) scale = n;
+            else ctx.print('숫자를 입력하십시오.', 'err');
           }
         } else if (r.keyword === 'ST') {
           for (;;) {

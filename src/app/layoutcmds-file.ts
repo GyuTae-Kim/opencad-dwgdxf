@@ -16,6 +16,7 @@ import { wcmatch } from '../edit/lisp/text';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import { loadedDrawings, pickFiles } from './drawingfiles';
+import { openShare } from './engine';
 import { baseName, download } from './export';
 import { fileNameMode } from './script';
 import { sessionFile } from './sessionfiles';
@@ -84,9 +85,11 @@ export async function findTemplate(app: App, name: string): Promise<{ name: stri
     // 보이는 이름: 고른 파일의 이름(없으면 입력한 이름 + 찾은 확장자)
     const typed = name.trim().replace(/^"|"$/g, '').replace(/^.*[\\/]/, '');
     const shown = (blob as File).name || (TEMPLATE_EXT.test(typed) ? typed : typed + cand.slice(bare.length));
-    app.ui?.setBusy?.(`${ft(shown)} 읽는 중…`, 0.3);
+    // 막대는 열기 몫(714차 — 전에는 30%에 멈춰 있었다)
+    const busy = (stage: string, f: number) => app.ui?.setBusy?.(`${ft(shown)} 읽는 중…`, openShare(stage, f));
+    busy('read', 0);
     try {
-      const res = await app.engine.open(shown, await blob.arrayBuffer());
+      const res = await app.engine.open(shown, await blob.arrayBuffer(), busy);
       app.engine.closeDoc(res.docId);
       return { name: shown, doc: res.doc };
     } finally {
@@ -115,9 +118,10 @@ async function askTemplateByName(app: App, ctx: CommandContext): Promise<{ name:
 async function pickTemplateFile(app: App, ctx: CommandContext): Promise<{ name: string; doc: CadDocument } | null> {
   const f = (await pickFiles('.dwt,.dwg,.dxf,.DWT,.DWG,.DXF', false))[0];
   if (!f) return null;
-  app.ui.setBusy(`${ft(f.name)} 읽는 중…`, 0.3);
+  const busy = (stage: string, v: number) => app.ui.setBusy(`${ft(f.name)} 읽는 중…`, openShare(stage, v));
+  busy('read', 0);
   try {
-    const res = await app.engine.open(f.name, await f.arrayBuffer());
+    const res = await app.engine.open(f.name, await f.arrayBuffer(), busy);
     app.engine.closeDoc(res.docId);
     return { name: f.name, doc: res.doc };
   } catch (e) {

@@ -275,7 +275,7 @@ function dimstyle(w: TagOut, p: PlannedRecord<DimStyle>): void {
         let h: string | undefined;
         if (code === 340) h = ctx.styleH.get(tableKey(nm));
         else if (code >= 345) h = ctx.ltypeH.get(tableKey(nm));
-        else h = ctx.blockByKey.get(tableKey(nm))?.recH;
+        else h = (ctx.blockByKey.get(tableKey(nm)) ?? ctx.blockByKey.get(tableKey('_' + nm)))?.recH;
         if (h) tags.push([code, h]);
         else ctx.warn('dimstyle.ref_missing', '치수 스타일이 가리키는 블록·스타일·선종류가 없어 그 변수를 쓰지 않았습니다.', `${d.name}.${name}=${nm}`);
         continue;

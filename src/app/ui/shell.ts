@@ -2276,6 +2276,10 @@ export class Shell implements UiHooks {
     this.palette.open(tab);
   }
 
+  /**
+   * 진행 덮개. fraction은 막대 몫(0~1), 얼마나 걸릴지 모르면 0보다 작은 수(714차 — 조각이 오가는 모름 꼴, styles.css .bar > .unknown): 전에는 크기 모르는
+   * 받기 3%·저장과 비교 50%·글꼴 받기 62%처럼 지어낸 폭에 멈춰 있어 멈춘 앱으로 보였다(STEP 510·NC 519·SKP 504차와 같은 꼴)
+   */
   setBusy(text: string | null, fraction = 0, cancel?: () => void): void {
     this.busyCancel = cancel;
     // 바뀐 값만 쓴다(461차 ④ — 워커 진행 알림마다 같은 단계 글로 글 마디를 새로 만들고 같은 숨김·폭을 다시 썼다)
@@ -2285,8 +2289,13 @@ export class Shell implements UiHooks {
       if (this.busy.classList.contains('see-through')) this.busy.classList.remove('see-through');
       return;
     }
-    if (this.busy.hidden) this.busy.hidden = false;
+    const fresh = this.busy.hidden;
+    if (fresh) this.busy.hidden = false;
     if (this.busyText.textContent !== text) this.busyText.textContent = text;
+    const unknown = fraction < 0;
+    if (this.busyBar.classList.contains('unknown') !== unknown) this.busyBar.classList.toggle('unknown', unknown);
+    // 모름 꼴은 같은 일에서 채운 폭을 그대로 둔다(동작 줄이기의 멈춘 막대가 뒤로 가지 않게)
+    if (unknown && !fresh) return;
     const width = `${Math.round(Math.max(0.03, Math.min(1, fraction)) * 100)}%`;
     if (this.busyBar.style.width !== width) this.busyBar.style.width = width;
   }
@@ -2696,7 +2705,7 @@ export class Shell implements UiHooks {
       const first = urlName(u);
       let name = first || 'drawing';
       let label = `${ft(name)} 여는 중…`;
-      ui.setBusy(label, 0, cancel);
+      ui.setBusy(label, -1, cancel);
       const r = await fetch(target.url, { signal: stop.signal, ...openUrlInit(target) });
       answered = true;
       // 넘겨진 끝 주소: 같은 사이트에서 시작했으면 같은 사이트만(확인 없이 다른 사이트로 새지 않게), 다른 사이트에서 시작했으면 https만
@@ -2710,7 +2719,8 @@ export class Shell implements UiHooks {
       name = serverName(r.headers?.get('content-disposition')) || [first, last].find((n) => /\.(dwg|dxf)$/i.test(n)) || first || last || 'drawing';
       label = `${ft(name)} 여는 중…`;
       // 받은 몫만 몸 흐름에 끼워 세고 모으기는 브라우저에 맡긴다(리드 검토 — 조각을 모아 다시 잇던 것은 큰 도면에서 메모리를 두 벌 썼다; 전과 같은 한 벌 꼴).
-      // 막대는 길이를 모르면 그대로, gzip으로 온 글 파일은 content-length가 압축 크기라 1에서 자른다. 크기로 거절하거나 자르지 않는다
+      // 막대는 길이를 모르면 모름 꼴, gzip으로 온 글 파일은 content-length가 압축 크기라 그보다 더 받으면 모름 꼴(714차 — 전에는 다 받은 폭에 멈췄다).
+      // 크기로 거절하거나 자르지 않는다
       const total = Number(r.headers?.get('content-length')) || 0;
       let got = 0;
       const data =
@@ -2720,7 +2730,7 @@ export class Shell implements UiHooks {
                 new TransformStream<Uint8Array, Uint8Array>({
                   transform(chunk, c) {
                     got += chunk.byteLength;
-                    ui.setBusy(label, total ? Math.min(1, got / total) * URL_SHARE : 0, cancel);
+                    ui.setBusy(label, total && got <= total ? (got / total) * URL_SHARE : -1, cancel);
                     c.enqueue(chunk);
                   },
                 }),

@@ -5,6 +5,7 @@
  */
 import type { CadDocument } from '../core/model';
 import type { App } from './app';
+import { openShare } from './engine';
 import { h } from './ui/dom';
 import { errText, ft } from './filetext';
 
@@ -50,8 +51,8 @@ export function pickFiles(accept = DRAWING_ACCEPT, multiple = true): Promise<Fil
  * nth·count: 여러 파일을 한 번에 읽을 때 이 파일의 차례와 파일 수 — 막대를 파일 수로 나눠 잇는다(461차 ①: 전에는 파일마다 0부터 다시 채워 앞 파일 95% 뒤 5%로 돌아갔다)
  */
 export async function readDrawingFile(app: App, file: File, nth = 0, count = 1): Promise<LoadedDrawing> {
-  const at = (v: number) => (nth + v) / count;
-  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${ft(file.name)} 읽는 중…` : `${ft(file.name)} 준비 중…`, at(stage === 'read' ? f * 0.9 : 0.95)));
+  const at = (v: number) => (v < 0 ? v : (nth + v) / count);
+  const res = await app.engine.open(file.name, await file.arrayBuffer(), (stage, f) => app.ui.setBusy(stage === 'read' ? `${ft(file.name)} 읽는 중…` : `${ft(file.name)} 준비 중…`, at(openShare(stage, f))));
   app.engine.closeDoc(res.docId);
   const item: LoadedDrawing = { name: file.name, size: file.size, doc: res.doc, serial: ++serial };
   const i = history.findIndex((x) => x.name.toLowerCase() === file.name.toLowerCase());

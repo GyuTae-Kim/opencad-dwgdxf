@@ -94,8 +94,8 @@ const OTHER: [string, string, string][] = [
   ['src/app/dimstyle.ts', "label: '치수선 색상(ACI, 0 블록별·256 도면층별)'", '지킴 — 치수 스타일 선 탭 첫 칸'],
   ['src/app/dimstyle.ts', "{ v: 'DIMCLRT', label: '문자 색상', kind: 'color' }", '판단 거리 — ACI 풀이는 선 탭 첫 칸에만, 0~256 밖은 끝 값을 칸에 다시 보임(403차)'],
   ['src/app/sysvars.ts', "— ${r.desc || '설명 없음'}`", '판단 거리 — 시스템 변수 창 고른 변수 설명 줄(범위는 틀린 값 뒤 문구)'],
-  ['src/app/propcmds.ts', "ask('새 투명도 값 입력 [BYLAYER/BYBLOCK] <BYLAYER>:')", '결정 거리 — CHPROP 투명도 물음에 범위 없음'],
-  ['src/app/propcmds.ts', 'Math.min(90, Math.max(0, Number(t)))', '결정 거리 — 0~90 밖은 오류 없이 끝 값'],
+  ['src/app/propcmds.ts', "ask('새 투명도 값 입력 [BYLAYER/BYBLOCK] <BYLAYER>:')", '판단 거리 — CHPROP 투명도 물음에 범위 없음(넘으면 거절 글에 범위 — 714차)'],
+  ['src/app/propcmds.ts', 'const pct = parseTransparency(t);', '지킴 — 0~90 밖은 -LAYER처럼 거절하고 범위를 알림(714차 — 전에는 오류 없이 끝 값)'],
 ];
 
 const KINDS = new Set(['length', 'number', 'angle']);

@@ -3,15 +3,16 @@
  * 461차 (A) 진행 표시 정확성 감사(NC 339·STEP 350·SKP 353차와 같은 주제 — 공통 기준 topic-nc339). 표는 docs/CHANGELOG.md 461차 절.
  * DWG는 진행을 바쁨 덮개 하나(ui/shell.ts setBusy — 단계 글 + 막대 폭, aria 값 없음)로 보인다. 사용자를 기다리게 하는 일마다 덮개가
  *  ① 같은 일 안에서 뒤로 가지 않는다(단계가 바뀌거나 다음 파일로 넘어갈 때 0부터 다시 채우지 않음 — 덮개를 걷고 그림 틀 없이 곧 다시 띄워도 같은 일)
- *  ② 끝나면 거둔다(열기는 문서가 보이는 때 — 마지막 폭 90% 넘게)  ③ 길이를 모르면 지어낸 폭을 보이지 않는다(최소 폭 그대로, aria 값 0)
+ *  ② 끝나면 거둔다(열기는 문서가 보이는 때 — 마지막 폭 90% 넘게)  ③ 길이를 모르면 지어낸 폭을 보이지 않는다(조각이 오가는 모름 꼴 — 714차, 전에는 최소 폭에 멈춤. aria 값 0)
  *  ④ 같은 값을 다시 쓰지 않는다(덮개 아래 바뀜 기록에서 앞 값과 같은 글·속성 쓰기 0)  ⑤ 단계 글이 지금 단계와 같다
  * 진짜 App(가짜 화면·명령행·글꼴)·진짜 EngineClient + 가짜 Worker(race449 꼴 — 진행·장면·문서 알림을 차례로 보냄)·진짜 덮개 마디(Shell.prototype.setBusy)로 본다.
  *  가) 도면 열기(읽기·글꼴·그리기·장면·문서 묶음 — 같은 알림 되풀이 포함)
  *  나) 주소로 열기 — 받는 크기 앎: 받기 → 여는 단계(461차 ① 고침 — 전에는 받기 100% 뒤 여는 단계가 3%부터 다시 채웠다)
- *  다) 주소로 열기 — 받는 크기 모름: 받는 동안 최소 폭 그대로·aria 값 0
+ *  다) 주소로 열기 — 받는 크기 모름: 받는 동안 모름 꼴·aria 값 0
  *  라) 여러 파일 한 작업(pickAndReadDrawings — 셋): 461차 ① 고침(파일마다 0부터 다시 채워 앞 파일 95% 뒤 5%로)
  *  마) 도면 비교(파일에서): 읽기 → 덮개 걷고 곧 「도면 비교 중…」(461차 ① 고침 — 화면에는 90% 뒤 50%)
  *  바) 같은 일 다시 하기(같은 도면을 두 번 열기): 둘째 일도 최소 폭부터
+ *  아) 714차 모름 꼴: 첫 도면의 워커 받기·글꼴 받기·몸이 Content-Length보다 큰 받기(gzip)·저장·비교·배치 그리기는 모름, 같은 일의 앞 폭은 그대로
  *  사) 정적 표: setBusy를 부르는 자리(파일마다 줄 수)와 src에 진행을 aria 값으로 내는 꼴 0 — 새 자리는 ①~⑤를 판정해 표에
  * 461차 고치기 전에는 가)~바) 모두 ④(알림마다 같은 단계 글·같은 숨김을 다시 씀), 나)·라)·마)가 ①로 실패했다. 어긴 것은 목록 전체를 메시지로 낸다.
  * 가짜(Worker·fetch 전역, 파일 고르기 click)와 붙인 마디는 시험마다 되돌린다.
@@ -98,8 +99,8 @@ function makeBox(): Box {
   return { busy, busyText, busyBar, busyStop, busyCancel: undefined };
 }
 
-/** setBusy를 부른 뒤 덮개 모습(숨었으면 null) — 폭은 막대 style.width의 % 수 */
-type Shot = { text: string; pct: number } | null;
+/** setBusy를 부른 뒤 덮개 모습(숨었으면 null) — 폭은 막대 style.width의 % 수, 모름 꼴이면 unknown */
+type Shot = { text: string; pct: number; unknown: boolean } | null;
 type Rec = { h: RealApp; box: Box; shots: Shot[]; recs: MutationRecord[]; stop: () => void };
 
 /** 진짜 App + 진짜 EngineClient(가짜 Worker) — UI 고리 setBusy는 진짜 덮개 마디를 Shell.prototype.setBusy로 바꾸고 부를 때마다 모습을 남긴다 */
@@ -114,7 +115,7 @@ function realApp(): Rec {
   const setBusy = Shell.prototype.setBusy;
   h.app.ui.setBusy = (t: string | null, f?: number, c?: () => void): void => {
     setBusy.call(box as unknown as Shell, t, f, c);
-    shots.push(box.busy.hidden ? null : { text: box.busyText.textContent ?? '', pct: Number.parseInt(box.busyBar.style.width, 10) });
+    shots.push(box.busy.hidden ? null : { text: box.busyText.textContent ?? '', pct: Number.parseInt(box.busyBar.style.width, 10), unknown: box.busyBar.classList.contains('unknown') });
   };
   const stop = (): void => {
     recs.push(...mo.takeRecords());
@@ -172,6 +173,8 @@ function backwards(shots: readonly Shot[], split: boolean): string[] {
       if (split) prev = null;
       continue;
     }
+    // 모름 꼴은 폭이 뜻이 없다(앞 폭 그대로 — 비교처럼 덮개를 걷고 곧 뜬 모름 꼴은 최소 폭)
+    if (s.unknown) continue;
     if (prev && s.pct < prev.pct) out.push(`① 뒤로 감 ${prev.pct}% 「${prev.text}」 → ${s.pct}% 「${s.text}」`);
     prev = s;
   }
@@ -329,7 +332,7 @@ describe('461차 (A) 진행 표시 — 일마다 ①~⑤', () => {
     expect(fails, report(fails)).toEqual([]);
   });
 
-  it('다) 주소로 열기(받는 크기 모름): 받는 동안 최소 폭(3%) 그대로 — 지어낸 % 0·aria 값 0, 뒤로 0', async () => {
+  it('다) 주소로 열기(받는 크기 모름): 받는 동안 모름 꼴(714차 — 전에는 3%에 멈춤) — 지어낸 % 0·aria 값 0, 뒤로 0', async () => {
     const r = realApp();
     const fails: string[] = [];
     const before = unhandled.length;
@@ -341,8 +344,8 @@ describe('461차 (A) 진행 표시 — 일마다 ①~⑤', () => {
     await job;
     const down = r.shots.slice(0, at.n);
     if (down.length < 5) fails.push(`전제: 받는 동안 기록 ${down.length}(처음 + 조각 넷)`);
-    const made = down.filter((s) => !s || s.pct !== 3);
-    if (made.length) fails.push(`③ 받는 크기를 모르는데 지어낸 폭 ${made.map((s) => (s ? `${s.pct}%` : '덮개 없음')).join('·')}`);
+    const made = down.filter((s) => !s?.unknown || s.pct !== 3);
+    if (made.length) fails.push(`③ 받는 크기를 모르는데 모름 꼴이 아님 ${made.map((s) => (s ? `${s.pct}%` : '덮개 없음')).join('·')}`);
     fails.push(...verdict(r, { end: 90 }));
     if (unhandled.length > before) fails.push(`잡히지 않은 거부 ${unhandled.length - before}`);
     expect(fails, report(fails)).toEqual([]);
@@ -392,7 +395,7 @@ describe('461차 (A) 진행 표시 — 일마다 ①~⑤', () => {
     expect(fails, report(fails)).toEqual([]);
   });
 
-  it('바) 같은 일 다시 하기(같은 도면을 두 번 열기): 둘째 일도 최소 폭(3%)부터 — 앞 일의 큰 값에서 시작해 내려가지 않는다', async () => {
+  it('바) 같은 일 다시 하기(같은 도면을 두 번 열기): 둘째 일도 최소 폭(3%)부터 — 앞 일의 큰 값에서 시작해 내려가지 않는다. 첫 도면만 모름 꼴로 시작(엔진 워커를 받는 동안)', async () => {
     const r = realApp();
     const fails: string[] = [];
     const before = unhandled.length;
@@ -401,11 +404,85 @@ describe('461차 (A) 진행 표시 — 일마다 ①~⑤', () => {
       play(r, await nthOpen(n), 30 + n, OPEN_STEPS, openLabel, fails);
       if (!(await job)) fails.push(`전제: ${n + 1}번째 열기가 문서로 끝나지 않음`);
     }
-    const starts = r.shots.flatMap((s, i) => (s && (i === 0 || r.shots[i - 1] === null) ? [s.pct] : []));
-    if (starts.join() !== '3,3') fails.push(`① 일마다 첫 폭 ${starts.join('·')}%(바람 3·3)`);
+    const starts = r.shots.flatMap((s, i) => (s && (i === 0 || r.shots[i - 1] === null) ? [`${s.pct}${s.unknown ? ' 모름' : ''}`] : []));
+    if (starts.join() !== '3 모름,3') fails.push(`① 일마다 첫 폭 ${starts.join('·')}(바람 3 모름·3)`);
     fails.push(...verdict(r, { split: true, end: 90 }));
     if (unhandled.length > before) fails.push(`잡히지 않은 거부 ${unhandled.length - before}`);
     expect(fails, report(fails)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 아) 714차 — 얼마나 걸릴지 모르는 동안
+// ---------------------------------------------------------------------------
+
+describe('714차 아) 얼마나 걸릴지 모르는 동안은 모름 꼴 — 전에는 지어낸 폭(3·30·50·62·100%)에 멈춰 있었다', () => {
+  /** 단계 글마다 모름 꼴이었는지(같은 글이 두 꼴이면 둘 다) */
+  const byText = (r: Rec): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const s of r.shots) if (s) out[s.text] = [...new Set([...(out[s.text]?.split('·') ?? []), s.unknown ? '모름' : '앎'])].join('·');
+    return out;
+  };
+
+  it('도면 열기: 첫 알림 전(워커 받기)과 글꼴 받기만 모름, 읽기·그리기·문서 묶음은 폭 — 글꼴 동안 앞 폭을 그대로 둔다', async () => {
+    const r = realApp();
+    const name = 'g714.dwg';
+    const job = r.h.app.openFile(name, new ArrayBuffer(8));
+    play(r, await nthOpen(0), 1, OPEN_STEPS, openLabel, []);
+    await job;
+    r.stop();
+    expect(byText(r)).toEqual({ [`${ft(name)} 여는 중…`]: '모름', '도면 읽는 중…': '앎', '글꼴 받는 중…': '모름', '화면 그리는 중…': '앎', '도면 정보 받는 중…': '앎' });
+    const at = r.shots.findIndex((s) => s?.text === '글꼴 받는 중…');
+    expect([r.shots[at - 1]?.pct, r.shots[at]?.pct]).toEqual([60, 60]);
+    // 다음 일을 아는 폭으로 시작하면 모름 꼴이 남지 않는다
+    r.h.app.ui.setBusy('다음 일', 0.5);
+    expect(r.shots.at(-1)).toEqual({ text: '다음 일', pct: 50, unknown: false });
+  });
+
+  it('주소로 열기: 받은 몸이 Content-Length보다 크면(gzip으로 온 글 파일 — 압축 크기) 그때부터 모름 꼴', async () => {
+    const r = realApp();
+    vi.stubGlobal('fetch', async () => new Response(chunks(new Uint8Array(100), 4), { status: 200, headers: { 'content-length': '50' } }));
+    const at = openAt(r);
+    const job = Shell.prototype.openUrl.call({ app: r.h.app } as unknown as Shell, 'https://files.example/h714.dxf');
+    play(r, await nthOpen(0), 2, OPEN_STEPS, openLabel, []);
+    await job;
+    r.stop();
+    expect(r.shots.slice(0, at.n).map((s) => (s!.unknown ? '모름' : s!.pct))).toEqual(['모름', 15, 30, '모름', '모름']);
+  });
+
+  it('도면 비교: 「도면 비교 중…」은 모름 꼴, 읽기는 폭', async () => {
+    const r = realApp();
+    vi.spyOn(CompareSession.prototype, 'compare').mockImplementation(function (this: CompareSession) {
+      this.result = RESULT as never;
+      return RESULT as never;
+    });
+    vi.spyOn(CompareSession.prototype, 'install').mockImplementation(() => {});
+    registerCompareCommands(r.h.app);
+    ctl.file = drawingFile('i714.dwg');
+    const run = r.h.app.run('COMPARE');
+    play(r, await nthOpen(0), 20, CMP_STEPS, () => '', []);
+    await run;
+    r.stop();
+    const seen = byText(r);
+    expect([seen['비교할 도면 읽는 중…'], seen['도면 비교 중…']]).toEqual(['앎', '모름']);
+  });
+
+  it('진행을 알리지 않는 일(저장·공유용 HTML·블록 쓰기·전송·비교·PDF 읽기·배치 그리기)에 지어낸 몫이 없다 — setBusy의 몫은 0·−1·셈한 값뿐', () => {
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.ts$/.test(n) ? [join(d, n)] : []));
+    const made = walk(join(ROOT, 'src')).flatMap((f) =>
+      readFileSync(f, 'utf8')
+        .split('\n')
+        .filter((l) => /setBusy\??\.?\(.*[,:] (?:0\.\d+|1)\)/.test(l))
+        .map((l) => `${rel(f)}: ${l.trim()}`),
+    );
+    expect(made).toEqual([]);
+  });
+
+  it('모름 꼴 막대는 조각이 오가고(transform만 — 비교처럼 화면 스레드가 바빠도 움직임), 「동작 줄이기」에서는 멈춘 막대', () => {
+    const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ \.bar > \.unknown \{[^}]*animation: busy-slide [^}]*infinite alternate;/);
+    expect(css).toMatch(/@keyframes busy-slide \{ to \{ transform: translateX\(150%\); \} \}/);
+    expect(css.match(/\.unknown/g)).toHaveLength(1);
   });
 });
 

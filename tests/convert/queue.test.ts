@@ -64,7 +64,7 @@ describe('변환 차례', () => {
     expect(idle).toEqual([3]);
   });
 
-  it('진행: 읽기 몫은 0~0.85, 쓰기 시작은 0.9, 끝은 1', async () => {
+  it('진행: 첫 알림 전(엔진 받기)과 쓰는 동안은 모름(−1 — 714차, 전에는 0·0.9에 멈춤), 읽기 몫은 0~0.85, 끝은 1', async () => {
     const { engine, calls } = fakeEngine();
     const seen: number[] = [];
     const q = new ConvertQueue(engine, T2010, { change: (j) => j && seen.push(j.progress) });
@@ -75,7 +75,7 @@ describe('변환 차례', () => {
     calls[0]!.progress!('write', 0);
     calls[0]!.resolve(result());
     await settle();
-    expect(seen).toEqual([0, 0.425, 0.85, 0.9, 1]);
+    expect(seen).toEqual([-1, 0.425, 0.85, -1, 1]);
   });
 
   it('실패는 파일마다(다음 파일은 계속): 읽기 오류는 편집기 열기와 같은 안내, 방문 통계 끝은 실패와 함께', async () => {

@@ -25,7 +25,7 @@ export interface Job<R = JobResult> {
   readonly id: number;
   readonly file: File;
   state: JobState;
-  /** 진행 몫(0~1) */
+  /** 진행 몫(0~1), 얼마나 걸릴지 모르면 −1(엔진을 받는 동안·글꼴 받기·쓰기 — 714차, tool.ts가 값 없는 막대로) */
   progress: number;
   result?: R;
   failure?: Failure;
@@ -122,7 +122,7 @@ export class FileQueue<T, R> {
     const target = this.target;
     const live = () => round === this.round;
     job.state = 'working';
-    job.progress = 0;
+    job.progress = -1;
     this.hooks.change?.(job);
     const end = this.hooks.begin?.(job);
     const fail = (failure: Failure) => {
@@ -166,8 +166,8 @@ export class ConvertQueue extends FileQueue<ConvertTarget, JobResult> {
     super(
       async (file, data, t, progress) => {
         const res = await engine.convert(file.name, data, t, (stage, f) => {
-          // 읽기가 대부분의 시간 — 쓰기는 몫을 알리지 않아 끝 몫(0.9)에서 기다린다
-          progress(stage === 'write' ? 0.9 : Math.min(0.85, Math.max(0, f) * 0.85));
+          // 읽기가 대부분의 시간 — 쓰기는 몫을 알리지 않아 모름(714차 — 전에는 90%에 멈춰 있었다)
+          progress(stage === 'write' ? -1 : Math.min(0.85, Math.max(0, f) * 0.85));
         });
         return {
           blob: new Blob([res.data as BlobPart], { type: MIME[t.format] }),

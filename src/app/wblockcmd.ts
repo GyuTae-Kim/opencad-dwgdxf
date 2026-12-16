@@ -38,7 +38,7 @@ export function wblockTarget(input: string): { fileName: string; base: string; f
 async function writeWblock(app: App, ctx: CommandContext, source: WblockSource, target: NonNullable<ReturnType<typeof wblockTarget>>): Promise<boolean> {
   const st = app.active!;
   const insunits = Number(st.doc.header.get('$INSUNITS') ?? 0) || 0;
-  app.ui.setBusy('블록 쓰는 중…', 0.4);
+  app.ui.setBusy('블록 쓰는 중…', -1);
   try {
     const built = buildWblockDocument(st.doc, source, { insUnits: source.kind === 'block' ? undefined : insunits });
     const res = await app.engine.adopt(target.fileName, built.doc);

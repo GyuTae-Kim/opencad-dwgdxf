@@ -237,7 +237,8 @@ describe('463차 ③ gzip 머리·짧은 Content-Length와 끊긴 몸', () => {
     if (down.length < 3) fails.push(`전제: 받는 동안 기록 ${down.length}`);
     const over = down.filter((f) => f > 0.3);
     if (over.length) fails.push(`받기 몫 0.3 넘음 ${JSON.stringify(over)}`);
-    const all = r.busy.filter((b) => b.text !== null).map((b) => b.f ?? 0);
+    // 모름(−1 — 714차: 몸이 Content-Length보다 크면)은 폭이 아니다
+    const all = r.busy.filter((b) => b.text !== null && (b.f ?? 0) >= 0).map((b) => b.f ?? 0);
     const back = all.filter((f, i) => i > 0 && f < all[i - 1]!);
     if (back.length) fails.push(`뒤로 감 ${JSON.stringify(all)}`);
     if (r.h.app.docs.length !== before + 1 || r.h.app.active?.name !== 'gzip-463.dxf') fails.push(`다 받은 뒤 열지 않음 ${JSON.stringify(errs(r))}`);

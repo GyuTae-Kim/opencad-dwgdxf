@@ -115,7 +115,7 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   // 다시 열 때 같은 화면·타일 뷰포트로 열리게 *Active 뷰를 지금 화면으로
   syncActiveVports(app, st);
   ctx.print(`${ft(name)} 저장하는 중…`);
-  app.ui.setBusy('저장하는 중…', 0.5);
+  app.ui.setBusy('저장하는 중…', -1);
   let res;
   try {
     res = await app.engine.save(st.docId, t.format, t.version, t.binary, st.savedTab);

@@ -2,7 +2,7 @@
  * 치수 화살촉: 기본(닫고 채움)은 SOLID, 그 밖은 화살촉 블록 INSERT(크기 = DIMASZ, 회전 = 화살 방향).
  * 도면에 없는 AutoCAD 기본 화살촉 블록은 내용을 만들어 Out.arrowBlocks에 담는다.
  */
-import { type Entity, type LwVertex, entityDefaults, tableKey } from '../../core/model';
+import { type BlockDef, type CadDocument, type Entity, type LwVertex, entityDefaults, tableKey } from '../../core/model';
 import type { Out } from './builder';
 import { type P, add, ang, madd, mul, perp, sub } from './vec';
 import { packLw } from '../../core/lwpoly';
@@ -174,5 +174,26 @@ export function builtinArrowBlock(name: string): Entity[] {
     default:
       return [];
   }
+}
+
+/**
+ * 머리말·치수 스타일이 이름으로 가리키는데 도면에 없는 기본 화살촉 블록(714차). 블록은 치수를 그릴 때 생겨, 치수 스타일에서 화살촉만 고르거나 DIMBLK만 바꾸고
+ * 저장하면 가리킬 블록이 없었다(DWG는 빈 핸들, DXF는 그 변수를 뺌 — 다시 열면 닫고 채운 화살촉). 파일을 쓰는 두 길(io/dwg/writer/context.ts·io/dxf/wcontext.ts)이 쓴다
+ */
+export function missingArrowBlocks(doc: CadDocument): BlockDef[] {
+  const out = new Map<string, BlockDef>();
+  const see = (v: unknown): void => {
+    const name = typeof v === 'string' ? builtinArrowOf(v) : undefined;
+    // 닫고 채움은 블록 없이도 같은 화살촉(기본)
+    if (!name || name === '_ClosedFilled') return;
+    const key = tableKey(name);
+    if (out.has(key) || doc.blocks.has(key) || doc.blocks.has(tableKey(v as string))) return;
+    out.set(key, { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: builtinArrowBlock(name) });
+  };
+  for (const n of ['DIMBLK', 'DIMBLK1', 'DIMBLK2', 'DIMLDRBLK']) {
+    see(doc.header.get(`$${n}`));
+    for (const s of doc.dimStyles.values()) see(s.vars[n]);
+  }
+  return [...out.values()];
 }
 
