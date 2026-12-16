@@ -36,6 +36,10 @@ import {
   setFilterView,
 } from './layerfilter-core';
 import { PickList, ensureLtStyle, guardKeys, wideDialog } from './layertools-ui';
+// 팔레트의 필터 작업(필터 메뉴 가시성·잠금, 그룹 필터에 추가·제거, 이름 바꾸기, 삭제, 변환, 필터 상자 확인)은 도면 바꿈이라 709차 팔레트 도면층 작업과
+// 같은 명령 취소 단위(710차 — UNDOCTL 32 「Layer property operations are grouped as a single action」·UNDO 조정 Layer). 전에는 작업마다 따로 한 단계였다.
+// 필터 고르기·필터 반전·트리 접기는 보기 상태라 명령 취소에 들지 않는다
+import { layerDialogStep } from './layers';
 import { loadPref, savePref } from './util2-ui';
 import { pickColor } from './ui/colorpick';
 import { uiText } from './i18n-text';
@@ -240,7 +244,7 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
           const names = draggedLayers(ev);
           if (!names) return;
           ev.preventDefault();
-          const n2 = editGroupLayers(app, n.label, names, 'add');
+          const n2 = layerDialogStep(app, (g) => editGroupLayers(app, n.label, names, 'add', g));
           if (n2 > 0) app.cmd.print(`그룹 필터 "${ft(n.label)}"에 도면층 ${n2}개를 넣었습니다.`);
         });
       }
@@ -324,7 +328,7 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
       const cur = isUserRef(res.ref) ? filters.find((f) => userRef(f.name) === res.ref) : undefined;
       const out: MenuItem[] = [];
       if (cur?.kind === 'group' && !res.invert) {
-        out.push({ separator: true }, { label: '그룹 필터에서 제거', run: () => editGroupLayers(app, cur.name, [layerName], 'remove') });
+        out.push({ separator: true }, { label: '그룹 필터에서 제거', run: () => layerDialogStep(app, (g) => editGroupLayers(app, cur.name, [layerName], 'remove', g)) });
       }
       if (groups.length) {
         out.push({ separator: true }, { heading: '그룹 필터에 추가' });
@@ -332,7 +336,7 @@ export function layerFilterPanel(app: App, refresh: () => void): LayerFilterPane
         for (const g of groups) {
           const has = g.layers.some((n) => tableKey(n) === tableKey(layerName));
           // 필터 이름은 도면 글(109차)
-          out.push({ label: ft(g.name), disabled: has, run: () => editGroupLayers(app, g.name, [layerName], 'add') });
+          out.push({ label: ft(g.name), disabled: has, run: () => layerDialogStep(app, (grp) => editGroupLayers(app, g.name, [layerName], 'add', grp)) });
         }
       }
       return out;
@@ -363,7 +367,7 @@ function renameInline(app: App, lbl: HTMLElement, name: string, refresh: () => v
     done = true;
     const v = input.value.trim();
     if (ok && v && v !== name) {
-      const err = renameLayerFilter(app, name, v);
+      const err = layerDialogStep(app, (g) => renameLayerFilter(app, name, v, g));
       if (err) app.cmd.print(err, 'err');
     }
     refresh();
@@ -387,7 +391,7 @@ async function confirmDelete(app: App, name: string): Promise<void> {
     ]);
     if (a !== 'yes') return;
   }
-  deleteLayerFilter(app, name);
+  layerDialogStep(app, (g) => deleteLayerFilter(app, name, g));
 }
 
 /** 필터(트리 노드) 오른쪽 클릭 메뉴 */
@@ -395,7 +399,7 @@ function filterMenu(app: App, n: FilterNode, x: number, y: number, startRename: 
   const st = app.active!;
   const filters = listLayerFilters(st.doc);
   const f = isUserRef(n.ref) ? findFilter(filters, n.label) : null;
-  const act = (a: FilterAction) => () => void applyFilterAction(app, n.ref, a);
+  const act = (a: FilterAction) => () => void layerDialogStep(app, (g) => applyFilterAction(app, n.ref, a, undefined, g));
   const items: MenuItem[] = [
     { heading: '가시성' },
     { label: '켜기', icon: 'eye', run: act('on') },
@@ -415,7 +419,7 @@ function filterMenu(app: App, n: FilterNode, x: number, y: number, startRename: 
       label: '그룹 필터로 변환',
       disabled: !f || !canConvertToGroup(filters, f),
       run: () => {
-        const err = convertToGroupFilter(app, f!.name);
+        const err = layerDialogStep(app, (g) => convertToGroupFilter(app, f!.name, g));
         app.cmd.print(err ?? `특성 필터 "${ft(f!.name)}"을(를) 그룹 필터로 바꿨습니다.`, err ? 'err' : undefined);
       },
     },
@@ -428,7 +432,7 @@ function filterMenu(app: App, n: FilterNode, x: number, y: number, startRename: 
     const pick = (mode: 'add' | 'replace') => async () => {
       const names = await pickLayersFromDrawing(app);
       if (!names) return;
-      const k = editGroupLayers(app, f.name, names, mode);
+      const k = layerDialogStep(app, (g) => editGroupLayers(app, f.name, names, mode, g));
       if (k >= 0) app.cmd.print(`그룹 필터 "${ft(f.name)}"의 도면층: ${mode === 'add' ? '추가' : '대치'} — ${names.map(ft).join(', ')}`);
     };
     items.push({ heading: '도면층 선택' }, { label: '추가', run: () => void pick('add')() }, { label: '대치', run: () => void pick('replace')() });
@@ -686,7 +690,7 @@ export async function propertyFilterDialog(app: App, init: LayerFilter, previous
       keep: () => {
         const d = draft();
         d.name = nameIn.value.trim();
-        const e = saveLayerFilter(app, d, previousName);
+        const e = layerDialogStep(app, (g) => saveLayerFilter(app, d, previousName, g));
         if (e) {
           err.textContent = e;
           return true;
@@ -825,7 +829,7 @@ export async function groupFilterDialog(app: App, init: LayerFilter, previousNam
         primary: true,
         keep: () => {
           const f: LayerFilter = { name: nameIn.value.trim(), kind: 'group', parent: init.parent, rows: [], layers: [...members.values()] };
-          const e = saveLayerFilter(app, f, previousName);
+          const e = layerDialogStep(app, (g) => saveLayerFilter(app, f, previousName, g));
           if (e) {
             err.textContent = e;
             return true;

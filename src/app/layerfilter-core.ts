@@ -253,8 +253,11 @@ export function migrateFiltersOnCommit(st: DocState, tx: Transaction): Transacti
 
 export type FilterAction = 'on' | 'off' | 'thaw' | 'freeze' | 'lock' | 'unlock' | 'vpfreeze' | 'vpthaw';
 
-/** 필터(반전하지 않은 결과)의 도면층에 가시성·잠금·뷰포트 동결을 적용한다. 바뀐 도면층 수 */
-export function applyFilterAction(app: App, ref: string, action: FilterAction, print: Print = (t, c) => app.cmd.print(t, c)): number {
+/**
+ * 필터(반전하지 않은 결과)의 도면층에 가시성·잠금·뷰포트 동결을 적용한다. 바뀐 도면층 수.
+ * group: 명령 취소 묶음(710차 — 도면층 팔레트의 필터 메뉴는 709차 `layerDialogStep`의 묶음으로 팔레트 도면층 작업과 한 단계)
+ */
+export function applyFilterAction(app: App, ref: string, action: FilterAction, print: Print = (t, c) => app.cmd.print(t, c), group?: number): number {
   const st = app.active!;
   const keys = filterLayerKeys(st, ref);
   if (!keys) return 0;
@@ -265,20 +268,20 @@ export function applyFilterAction(app: App, ref: string, action: FilterAction, p
   }
   switch (action) {
     case 'on':
-      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { off: false }]));
+      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { off: false }]), group);
     case 'off':
-      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { off: true }]));
+      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { off: true }]), group);
     case 'thaw':
-      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { frozen: false }]));
+      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { frozen: false }]), group);
     case 'lock':
-      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { locked: true }]));
+      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { locked: true }]), group);
     case 'unlock':
-      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { locked: false }]));
+      return patchLayers(app, 'LAYER', layers.map((l) => [l.name, { locked: false }]), group);
     case 'freeze': {
       const cl = tableKey(currentLayer(app));
       const list = layers.filter((l) => tableKey(l.name) !== cl);
       if (list.length < layers.length) print(`현재 도면층 "${ft(currentLayer(app))}"은(는) 동결할 수 없어 동결하지 않았습니다.`);
-      return patchLayers(app, 'LAYER', list.map((l) => [l.name, { frozen: true }]));
+      return patchLayers(app, 'LAYER', list.map((l) => [l.name, { frozen: true }]), group);
     }
     case 'vpfreeze':
     case 'vpthaw': {
@@ -302,7 +305,7 @@ export function applyFilterAction(app: App, ref: string, action: FilterAction, p
           n++;
         }
       }
-      if (n) commit(app, 'VPLAYER', [{ kind: 'modify', block: cv.block, before: cv.vp, after: { ...cv.vp, frozenLayers: [...cur.values()] } }]);
+      if (n) commit(app, 'VPLAYER', [{ kind: 'modify', block: cv.block, before: cv.vp, after: { ...cv.vp, frozenLayers: [...cur.values()] } }], group);
       return n;
     }
   }

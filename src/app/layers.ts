@@ -42,20 +42,18 @@ const dialogSteps = new WeakMap<EditSession, { tx: Transaction; group: number; s
  * 「Layer property operations are grouped as a single action」(처음 값 53 — 켜짐)·UNDO 조정(C) 도면층(L). 전에는 누를 때마다 한 단계였다.
  * 잇따름: 앞 팔레트 작업 뒤로 명령이 없고(명령마다 묶음 번호가 오른다 — 받은 번호가 앞 번호 + 1) 맨 위 명령 취소 항목이 그 작업 항목 그대로이며
  * 보기 모드가 같음(보기 모드 바닥 — 251차: 편집 화면 항목에 보기 모드에서 켠 것을 합치면 보기 모드에서 되돌릴 수 없다).
- * UNDO 조정 도면층(L)이 「아니오」면 전처럼 하나씩(group 없음)
+ * UNDO 조정 도면층(L)이 「아니오」면 전처럼 하나씩(group 없음). 돌려주는 값은 run의 값(710차 — 팔레트 필터 작업의 알림 글·바뀐 수)
  */
-export function layerDialogStep(app: App, run: (group: number | undefined) => unknown): void {
+export function layerDialogStep<T>(app: App, run: (group: number | undefined) => T): T {
   const s = app.active?.session;
-  if (!s || !combineLayerOps(s)) {
-    run(undefined);
-    return;
-  }
+  if (!s || !combineLayerOps(s)) return run(undefined);
   const serial = app.nextGroup();
   const last = dialogSteps.get(s);
   const group = last && last.serial + 1 === serial && last.view === app.viewOnly && s.undoTop() === last.tx ? last.group : serial;
-  run(group);
+  const out = run(group);
   const top = s.undoTop();
   if (top && top.group === group) dialogSteps.set(s, { tx: top, group, serial, view: app.viewOnly });
+  return out;
 }
 
 export function currentLayer(app: App): string {
