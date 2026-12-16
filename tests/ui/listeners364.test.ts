@@ -423,7 +423,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 2,
       // 388차: PLOT 브라우저 인쇄 영역을 걷을 때(afterprint·60초 대체·다시 인쇄) once 듣개도 뗀다 — 위 plot.ts 1과 짝
-      'src/app/plot.ts': 1,
+      // 716차: 플롯이 끝나면 명령 취소 신호의 듣개(진행 덮개 걷기)를 뗀다 — once로 단 것
+      'src/app/plot.ts': 2,
       'src/app/script.ts': 1,
       'src/app/textedit/editor.ts': 1,
       'src/app/ui/dom.ts': 5,

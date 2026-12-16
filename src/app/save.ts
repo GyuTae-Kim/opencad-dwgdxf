@@ -16,7 +16,7 @@ import type { DocState } from './docstate';
 import { baseName, download } from './export';
 import { form, h } from './ui/dom';
 import { prefGet, prefSet, resultDialog } from './mgr-ui';
-import { type SaveLoss, saveLosses, saveLossLines } from './saveloss';
+import { type SaveLoss, saveLosses, saveLossLines, saveLossParts } from './saveloss';
 import { commandLineMode, inScript } from './script';
 import { docTitle, errText, ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -157,7 +157,7 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   // 형식 이름(파일 형식 고르기 항목 — 네 사전에 열쇠)은 틀 {1} 자리라 화면 언어로 끼운다(340차)
   ctx.print(`${ft(name)}을(를) ${uiText(label)}${t.binary ? ' 이진' : ''} 형식으로 저장했습니다(${(res.data.byteLength / 1024).toFixed(0)} KB, ${Math.round(res.ms)}ms).`);
   // 「참고: {0}」 틀은 「글 (개수)」를 통째로 잡아 옮기지 않는다(317차) — 쓰기 경고 글을 먼저 화면 언어로(MATCHPROP 꼴, 한국어는 그대로)
-  for (const w of res.warnings.slice(0, 5)) ctx.print(`참고: ${uiText(w.message)}${w.count ? ` (${w.count})` : ''}`);
+  for (const w of res.warnings) ctx.print(`참고: ${uiText(w.message)}${w.count ? ` (${w.count})` : ''}`);
   return true;
 }
 
@@ -169,7 +169,7 @@ async function confirmSaveLosses(app: App, ctx: CommandContext, st: DocState, t:
   const label = SAVE_TYPES.find((x) => x.format === t.format && x.version === t.version)?.label ?? t.version;
   const orig = st.doc.format === 'dwg' ? SAVE_TYPES.find((x) => x.format === 'dwg' && x.version === st.doc.version) : st.doc.format === 'dxf' ? SAVE_TYPES.find((x) => x.format === 'dxf' && x.version === st.doc.version) : undefined;
   const hint = orig && (orig.format !== t.format || orig.version !== t.version) ? orig.label : null;
-  const lines = saveLossLines(losses);
+  const lines = saveLossLines(losses, uiText);
   if (inScript(app)) {
     for (const l of lines) ctx.print(`참고: ${l}`);
     return true;
@@ -184,9 +184,7 @@ async function confirmSaveLosses(app: App, ctx: CommandContext, st: DocState, t:
   const list = h(
     'ul',
     { class: 'save-loss' },
-    ...losses.map((l) =>
-      h('li', {}, h('span', {}, l.converted ? '바뀜: ' : '빠짐: '), h('span', {}, l.message), h('span', { translate: 'no' }, ` (${l.count})${l.types.length ? ` ${l.types.slice(0, 8).join(', ')}${l.types.length > 8 ? ' …' : ''}` : ''}`)),
-    ),
+    ...losses.map((l) => h('li', {}, ...saveLossParts(l).map((x) => h('span', x.keep ? { translate: 'no' } : {}, x.text)))),
   );
   const body = h(
     'div',

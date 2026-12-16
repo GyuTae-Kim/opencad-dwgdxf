@@ -255,8 +255,8 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
           onProgress: (f) => post({ type: 'progress', id: msg.id, stage: 'read', fraction: f }),
         });
         bytes = null;
-        // 여러 단 MTEXT를 R2018 전 단 객체로 나눌 때만 글꼴로 줄을 잰다 — 편집기(열 때 도면 글꼴을 받음)에서 같은 도면을 저장한 것과 같은 파일이 나오게
-        if (msg.version !== 'AC1032' && lib && hasColumnText(doc)) {
+        // 여러 단 MTEXT를 R2018 전 단 객체로 나누거나 문자 틀을 폴리선으로 쓸 때만 글꼴로 줄을 잰다 — 편집기(열 때 도면 글꼴을 받음)에서 같은 도면을 저장한 것과 같은 파일이 나오게
+        if (msg.version !== 'AC1032' && lib && measuresText(doc)) {
           const usage = collectTextUsage(doc);
           if (usage.needsOutline) {
             try {
@@ -318,9 +318,9 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
   return { data, warnings: r.warnings.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail((w as { detail?: unknown }).detail) })) };
 }
 
-/** 단 정보가 든 MTEXT(R2018 꼴 — R2018 전으로 쓰면 단 객체로 나눈다, io/mtextcols.ts)가 있는지 */
-function hasColumnText(doc: CadDocument): boolean {
-  for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === 'MTEXT' && e.columns) return true;
+/** 단 정보나 문자 틀이 든 MTEXT(R2018 꼴 — R2018 전으로 쓰면 단 객체로 나누고 틀을 폴리선으로 쓴다, io/mtextcols.ts·mtextframe.ts)가 있는지 */
+function measuresText(doc: CadDocument): boolean {
+  for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === 'MTEXT' && (e.columns || e.backgroundFlags & 16)) return true;
   return false;
 }
 

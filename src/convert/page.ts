@@ -2,6 +2,7 @@
  * DWG 버전 변환 쪽 화면: dwg-version-converter/index.html의 정적 틀에 공통 몸(tool.ts — 파일 넣기·차례·결과 목록·ZIP·알림)을 붙인다.
  * 이 쪽 것: 형식 고르기(name=target 다섯 DWG와 DXF — DXF를 고르면 버전 고르기 칸), 결과 줄의 「읽은 형식 → 저장 형식 · 크기」, 빠지거나 바뀐 객체의 접히는 목록.
  */
+import { saveLossParts } from '../app/saveloss';
 import { formatBytes, h } from '../app/ui/dom';
 import { type ConvertEngine, ConvertQueue, type JobResult } from './queue';
 import { type ConvertTarget, DEFAULT_TARGET, targetOf, zipFileName } from './rules';
@@ -26,9 +27,7 @@ function lossDetails(r: JobResult): HTMLElement | null {
     h(
       'ul',
       {},
-      ...losses.losses.map((l) =>
-        h('li', {}, h('span', {}, l.converted ? '바뀜: ' : '빠짐: '), h('span', {}, l.message), h('span', { translate: 'no' }, ` (${l.count})${l.types.length ? ` ${l.types.slice(0, 8).join(', ')}${l.types.length > 8 ? ' …' : ''}` : ''}`)),
-      ),
+      ...losses.losses.map((l) => h('li', {}, ...saveLossParts(l).map((x) => h('span', x.keep ? { translate: 'no' } : {}, x.text)))),
     ),
   );
 }

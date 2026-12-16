@@ -865,6 +865,7 @@
   "tests/robust/matchprop503.test.ts": 10,
   "tests/robust/missing-pages.test.ts": 5048,
   "tests/robust/nurbs-decompose.test.ts": 2362,
+  "tests/robust/oldver716.test.ts": 1050,
   "tests/robust/placement493.test.ts": 65,
   "tests/robust/r2004-temp.test.ts": 17,
   "tests/robust/read-limits.test.ts": 1650,

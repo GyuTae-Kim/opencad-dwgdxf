@@ -27,10 +27,11 @@ import { CompareSession } from '../../src/app/compare-session';
 import { DocState } from '../../src/app/docstate';
 import { pickAndReadDrawings } from '../../src/app/drawingfiles';
 import { ft } from '../../src/app/filetext';
+import { registerPlotCommands } from '../../src/app/plot';
 import { Shell } from '../../src/app/ui/shell';
 import { createNewDocument } from '../../src/core/newdoc';
 import type { FromWorker, ToWorker } from '../../src/worker/protocol';
-import { makeApp, type RealApp } from '../polish/real-app';
+import { makeApp, type RealApp, settle } from '../polish/real-app';
 
 /** 비교 명령이 고를 파일(파일 고르기 창 대신) */
 const ctl = vi.hoisted(() => ({ file: null as File | null }));
@@ -487,10 +488,93 @@ describe('714차 아) 얼마나 걸릴지 모르는 동안은 모름 꼴 — 전
 });
 
 // ---------------------------------------------------------------------------
+// 자) 플롯·게시·미리보기(716차)
+// ---------------------------------------------------------------------------
+
+describe('716차 자) 출력 파일을 만드는 동안의 덮개 — 쪽을 세어 채우고 끝나면 거둠', () => {
+  const PLOTTING = '출력 파일을 만드는 중…';
+  /** 배치 셋인 도면. 배치 장면은 엔진이 그린 것처럼(gate가 있으면 그것을 기다림) */
+  function plotApp(gate?: Promise<void>): Rec {
+    const r = realApp();
+    const doc = r.h.doc;
+    const base = doc.layouts[1]!;
+    for (const n of [0, 1]) {
+      const name = `*Paper_Space${n}`;
+      const rec = `F${n}0`;
+      doc.blocks.set(name.toUpperCase(), { ...doc.blocks.get('*PAPER_SPACE')!, name, handle: `F${n}1`, recordHandle: rec, endHandle: `F${n}2`, entities: [] });
+      doc.layouts.push({ ...base, name: `배치${n + 2}`, handle: `F${n}3`, blockName: name, blockRecord: rec, tabOrder: n + 2 });
+    }
+    r.h.app.engine.build = (async () => {
+      await gate;
+      return {};
+    }) as never;
+    // 장면 장치(GPU)는 없다 — 장면 없이도 쪽은 용지대로 나온다
+    r.h.st.addScene = (() => undefined) as never;
+    registerPlotCommands(r.h.app);
+    // jsdom Blob에는 stream이 없다 — 압축 없이 적는다
+    vi.stubGlobal('CompressionStream', undefined);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:p716', revokeObjectURL: () => undefined }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    return r;
+  }
+  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.dialog button')].find((b) => (b.textContent ?? '').trim() === label);
+  async function publish(r: Rec): Promise<{ run: Promise<void> }> {
+    const run = r.h.app.run('PUBLISH');
+    await vi.waitFor(() => expect(button('게시(P)'), '게시 상자').toBeTruthy());
+    button('게시(P)')!.click();
+    return { run };
+  }
+
+  it('PUBLISH(배치 셋): 그린 쪽·적은 쪽마다 앞으로 차고(모름 꼴·다른 글 없음) 끝나면 걷힌다', async () => {
+    const r = plotApp();
+    await (await publish(r)).run;
+    r.stop();
+    expect(r.h.out().join(' / ')).toContain('배치 3쪽을 PDF 하나로 저장했습니다.');
+    const shown = r.shots.filter((x) => x !== null);
+    expect([...new Set(shown.map((x) => x.text))]).toEqual([PLOTTING]);
+    expect(shown.some((x) => x.unknown)).toBe(false);
+    expect(shown.map((x) => x.pct)).toEqual([3, 17, 33, 50, 67, 83, 100]);
+    expect(r.shots.at(-1)).toBeNull();
+    expect(sameWrites(r.recs, r.box)).toEqual([]);
+  });
+
+  it('걸음마다 화면이 그릴 틈을 준다(메인에서 쉬지 않고 만들지 않음) — 덮개가 선 채 타이머가 돈다', async () => {
+    const r = plotApp();
+    const { run } = await publish(r);
+    const seen = new Set<number>();
+    const timer = setInterval(() => {
+      const x = r.shots.at(-1);
+      if (x) seen.add(x.pct);
+    });
+    await run;
+    clearInterval(timer);
+    r.stop();
+    expect(seen.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('만드는 사이 Esc로 그만두면 곧 걷고 다시 띄우지 않는다, 그 뒤 배치 그리기는 제 덮개를 쓴다', async () => {
+    let open!: () => void;
+    const r = plotApp(new Promise<void>((done) => (open = done)));
+    const { run } = await publish(r);
+    await vi.waitFor(() => expect(r.shots.at(-1)?.text).toBe(PLOTTING));
+    void r.h.app.cancel();
+    await vi.waitFor(() => expect(r.shots.at(-1)).toBeNull());
+    const at = r.shots.length;
+    open();
+    await run;
+    await settle();
+    expect(r.shots.slice(at).filter((x) => x !== null)).toEqual([]);
+    await r.h.app.ensureScene(r.h.st, '*PAPER_SPACE1');
+    r.stop();
+    expect(r.shots.slice(at).map((x) => x?.text ?? null).filter((x, i, a) => x !== a[i - 1])).toEqual([...(r.shots[at] === null ? [null] : []), '배치 그리는 중…', null]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 사) 정적 표
 // ---------------------------------------------------------------------------
 
-/** setBusy를 부르는 줄(주석 밖) — 461차 표(17파일 46줄: 정의 둘(app.ts UiHooks·ui/shell.ts) + 부르는 44) + 공유용 HTML 둘. 진행 표는 CHANGELOG 461차 절 */
+/** setBusy를 부르는 줄(주석 밖) — 461차 표(18파일 48줄: 정의 둘(app.ts UiHooks·ui/shell.ts) + 부르는 46) + 공유용 HTML 둘. 진행 표는 CHANGELOG 461차 절 */
 const SITES: Readonly<Record<string, number>> = {
   'src/app/app.ts': 6,
   'src/app/blkcmds-xref.ts': 4,
@@ -501,6 +585,8 @@ const SITES: Readonly<Record<string, number>> = {
   'src/app/filecmds-export.ts': 1,
   'src/app/layerstate-core.ts': 1,
   'src/app/layoutcmds-file.ts': 2,
+  // 플롯·게시·미리보기(716차): 쪽 수를 아는 일이라 그린 쪽·적은 쪽을 세어 채운다(앞으로만), 그만두거나 끝나면 거둠(withPlotProgress 한 곳)
+  'src/app/plot.ts': 2,
   'src/app/refedit.ts': 2,
   'src/app/refs.ts': 2,
   'src/app/save.ts': 3,
@@ -514,7 +600,7 @@ const SITES: Readonly<Record<string, number>> = {
 };
 
 describe('461차 (A) 사) 진행 자리 정적 표', () => {
-  it('setBusy를 부르는 자리(17파일 46줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
+  it('setBusy를 부르는 자리(18파일 48줄)가 표와 같고, src에 진행을 aria 값(aria-valuenow·progressbar)으로 내는 꼴이 없다 — 새 자리는 ①~⑤를 판정해 표에', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
@@ -534,7 +620,7 @@ describe('461차 (A) 사) 진행 자리 정적 표', () => {
     for (const [f, n] of Object.entries(seen)) if (SITES[f] !== n) fails.push(`${f}: setBusy 줄 ${n}(표 ${SITES[f] ?? '없음'}) — 새 진행 자리면 ①~⑤(뒤로·끝·모름·같은 값·단계 글)를 판정해 표에`);
     for (const f of Object.keys(SITES)) if (!(f in seen)) fails.push(`표의 ${f}에 setBusy 줄이 없음 — 표에서 뺀다`);
     const total = Object.values(seen).reduce((a, b) => a + b, 0);
-    if (total !== 46 || Object.keys(seen).length !== 17) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 46·17 — 702차 전 48·18)`);
+    if (total !== 48 || Object.keys(seen).length !== 18) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 48·18)`);
     if (aria) fails.push(`src에 aria-valuenow·progressbar ${aria}줄 — 진행을 값으로 알리면 길이 모름은 값 없는 꼴(③)·같은 값 다시 쓰기 0(④)을 함께 판정`);
     expect(fails, report(fails)).toEqual([]);
   });

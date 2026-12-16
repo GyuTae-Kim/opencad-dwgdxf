@@ -1,6 +1,6 @@
 /** 확장 자료 해석 도우미 */
 import type { CadColor, CadDocument, MTextEntity, XData, XDataItem } from '../../core/model';
-import { rawColorToCad } from '../../core/color';
+import { cadColorToRaw, rawColorToCad } from '../../core/color';
 import { entityLineweightFromIndex } from './lineweight';
 import { R13, R14, R2000, versionNumber } from './version';
 import { lwIndex } from './writer/util';
@@ -353,21 +353,24 @@ function mtbItems(style: number, factor: number): XDataItem[] {
 }
 
 /**
- * 표본 꼴(배경 색 1·트루컬러·이름 빈칸)의 BBRT 묶음. 색상표 색도 이 꼴로 쓴다(152차 — R2004+ CMC의 RGB 낱말이 트루컬러와 같은 0xC2RRGGBB라 64가 같고,
+ * 배경 채우기의 BBRT 묶음. 색상표 색도 트루컬러 꼴로 쓴다(152차 — R2004+ CMC의 RGB 낱말이 트루컬러와 같은 0xC2RRGGBB라 64가 같고,
  * 이름을 65·66에 어떻게 적는지는 실물이 없어 빈칸 — 색상표 이름만 빠진다. 전에는 DWG에서 온 색상표 배경은 R2000 출력에서 배경째 잃었고,
- * DXF에서 온 것은 리더가 이름을 읽지 않아 이 꼴이 되었다). 그 밖의 배경(도면 창 색 2, ACI 색)은 AutoCAD 실물이 없어 만들지 않는다
+ * DXF에서 온 것은 리더가 이름을 읽지 않아 이 꼴이 되었다). 716차: ACI 배경(0xC3 | 번호 — ByLayer 0xC0·ByBlock 0xC1)과 도면 창 색(91 = 3, 64는 저장된 색)도
+ * 같은 꼴 — AutoCAD 코어 콘솔이 같은 MTEXT를 판마다 쓴 기록(91은 1·3, 64는 도면 창 색일 때도 저장된 색). 전에는 실물이 없어 만들지 않아 R2000에서 배경을 잃었다.
+ * 틀(16)은 91에 넣지 않는다(폴리선과 TEXT_BORDERS 묶음 — io/mtextframe.ts)
  */
 function bbrtItems(e: MTextSaveFields): XDataItem[] | undefined {
-  const c = e.backgroundColor;
-  if (e.backgroundFlags !== 1 || c?.rgb === undefined) return undefined;
+  const flags = (e.backgroundFlags ?? 0) & 3;
+  if (!flags) return undefined;
+  const raw = cadColorToRaw(e.backgroundColor ?? { aci: 256 });
   return [
     { code: 1000, value: 'ACAD_MTEXT_BBRT' },
     { code: 1070, value: 91 },
-    { code: 1071, value: 1 },
+    { code: 1071, value: flags & 2 ? 3 : 1 },
     { code: 1070, value: 46 },
     { code: 1040, value: e.backgroundScale || 1.5 },
     { code: 1070, value: 64 },
-    { code: 1071, value: (0xc2000000 | (c.rgb & 0xffffff)) | 0 },
+    { code: 1071, value: raw },
     { code: 1070, value: 65 },
     { code: 1000, value: '' },
     { code: 1070, value: 66 },
@@ -384,7 +387,7 @@ function bbrtItems(e: MTextSaveFields): XDataItem[] | undefined {
  * - MTEXTBEGIN이 없으면 제 칸 줄 간격으로 만든다(자리: BBRT·ACAD_MTEXT_DEFINED_HEIGHT 앞, 없으면 ACAD 자료 끝 — 단 정보 ACAD_MTEXT_COLUMN_INFO·RT 묶음은
  *   앞에 온다. ACAD 자료가 없으면 다른 앱 뒤에 더한다). 표준 꼴의 MTEXTBEGIN이 제 칸과 다르면(앱에서 줄 간격을 바꾼 MTEXT) 제 칸 값으로 고친다
  * - BBRT가 모델 배경과 다르면 뺀다(앱에서 배경을 바꾸거나 지운 MTEXT — R2000에는 배경 칸이 없어 남기면 다시 열 때 낡은 배경이 살아난다).
- *   모델 배경이 배경 색·트루컬러(색상표 색이면 이름 없이 — 152차)이고 BBRT가 없으면 MTEXTBEGIN 바로 뒤에 표본 꼴로 만든다(전에는 R2000으로 쓰면 배경을 잃었다)
+ *   모델 배경이 있는데(색상표 색이면 이름 없이 — 152차) BBRT가 없으면 MTEXTBEGIN 바로 뒤에 만든다(전에는 R2000으로 쓰면 배경을 잃었다)
  * 읽지 못한 꼴의 묶음은 그대로 둔다.
  * @returns 바뀌지 않으면 받은 배열 그대로
  */
@@ -449,7 +452,7 @@ export function mtextSaveXDataForR2000(xdata: XData[] | undefined, e: MTextSaveF
 function sameBackground(g: MTextSave, e: Pick<MTextEntity, 'backgroundFlags' | 'backgroundScale' | 'backgroundColor'>): boolean {
   const bg = bbrtBackground(g);
   if (!bg) return true;
-  if (bg.flags !== (e.backgroundFlags ?? 0)) return false;
+  if ((bg.flags & 3) !== ((e.backgroundFlags ?? 0) & 3)) return false;
   if (bg.scale !== undefined && bg.scale !== e.backgroundScale) return false;
   const c = e.backgroundColor;
   return !bg.color || (!!c && c.aci === bg.color.aci && c.rgb === bg.color.rgb);

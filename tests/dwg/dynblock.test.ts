@@ -298,7 +298,8 @@ describe('표본 없이: DWG로 쓸 수 있는 동적 블록(dynMiniFixture)', (
       expect(repWant.type).toBe('ACDB_BLOCKREPRESENTATION_DATA');
 
       const w = writeDwg(doc, { version: v });
-      expect(w.warnings.filter((x) => /dropped/.test(x.code))).toEqual([]);
+      // 객체는 빠지지 않는다(같은 축척만 허용하는 블록 설정은 R2007부터라 R2004·R2000에서 값으로 알린다 — 716차)
+      expect(w.warnings.filter((x) => /dropped/.test(x.code)).map((x) => [x.code, x.detail])).toEqual(v === 'AC1018' || v === 'AC1015' ? [['version.values_dropped', { types: { '블록 같은 축척': 1 } }]] : []);
       const c = readDwg(w.data);
       // 정의 노드·그래프·지움 막기는 같은 태그(블록 요소 판은 형식 계열의 값)
       for (const o of dynObjects(doc)) {

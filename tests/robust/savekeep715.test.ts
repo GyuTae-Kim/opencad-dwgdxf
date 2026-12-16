@@ -4,6 +4,8 @@
  * 표(tests/table2/roundtrip.test.ts)·동적 블록(tests/dynblock)·주석 축척 레코드(tests/annoscale/roundtrip.test.ts)·OLE·ACIS(tests/dwg/saveloss.test.ts·acis-save.test.ts)는 제 시험이 본다.
  */
 import { describe, expect, it } from 'vitest';
+import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
+import type { ReadWarning } from '../../src/core/model';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
@@ -23,11 +25,25 @@ const all = (): boolean => true;
 /** 그 판에 있는 머리말 변수인지 */
 const headerIn = (name: string, f: Fmt): boolean => (r12(f) ? R12_HEADER_VARS.some(([n]) => n === name) : (HEADER_VARS.find(([n]) => n === name)?.[3] ?? 0) <= f.ver);
 
+/** 저장 경고 [코드, 종류(세부 types의 열쇠 — 없으면 코드만)] */
+type Told = [code: string, type?: string];
 interface Known {
   at: RegExp | ((c: Cell, f: Fmt) => boolean);
   in: (f: Fmt) => boolean;
   why: string;
+  /** 값을 잃거나 바꾸는 줄: 그것을 알리는 저장 경고(716차 — 없으면 다시 열어도 뜻이 같거나 쓰기·읽기가 정하는 칸이다) */
+  told?: Told | ((c: Cell, f: Fmt) => Told | undefined);
 }
+const VALUES = 'version.values_dropped';
+const DIMVARS = 'version.dimvars_dropped';
+const OBJECTS = 'version.objects_dropped';
+/** 치수 스타일 변수 이름(경로 끝) */
+const dimVar = (c: Cell): Told => [DIMVARS, c.path.split('.').pop()!];
+const dimDefault = (c: Cell): string => JSON.stringify(DIM_VAR_DEFAULTS[c.path.split('.').pop()!]);
+/** 쓰기가 정하는 머리말 변수(도면에 정한 값이 아니다): 코드 페이지·저장한 사람·시각 */
+const WRITER_HEADER = /\.\$(DWGCODEPAGE|LASTSAVEDBY|TD\w+)$/;
+/** 현재 치수 스타일의 값 — 머리말의 현재 치수 변수가 이것과 같으면 스타일이 남긴다(스타일에서 빠지면 치수 스타일 변수로 알린다) */
+const STYLE_VARS = new Map(Object.entries(fullDocument().doc.dimStyles.get('내치수')!.vars).map(([k, v]) => [k, JSON.stringify(v)]));
 const KNOWN: Known[] = [
   // 읽을 때 정하는 칸(잃은 값이 아니다)
   { at: /^머리말\.\$(ACADVER|HANDSEED)$/, in: all, why: '쓰는 판·다음 핸들 — 쓰기가 정한다' },
@@ -43,59 +59,81 @@ const KNOWN: Known[] = [
   { at: /^스플라인\((유리\)\.fitTolerance|맞춤점\)\.(knots|controlVerts|knotTolerance|controlTolerance))/, in: all, why: 'DWG에는 맞춤점·조정점 자료 중 하나만 남고(splineflags.ts) 맞춤점이 없으면 맞춤 공차를 적지 않는다' },
   { at: /^쉐이프\.name$/, in: dwg, why: 'DWG는 쉐이프 번호만 적는다' },
   { at: /^쉐이프\.(shapeNumber|styleHandle)$/, in: dxf, why: 'DXF는 쉐이프 이름만 적는다' },
-  { at: /^MPOLYGON$/, in: dwg, why: 'DWG에는 HATCH로 쓴다(dwg.write_mpolygon 알림)' },
-  { at: /^머리말\.\$TDU(CREATE|UPDATE)$/, in: dwg, why: 'UTC 시각 변수는 DWG 머리말에 자리가 없다' },
+  { at: /^MPOLYGON$/, in: dwg, why: 'DWG에는 HATCH로 쓴다', told: ['dwg.write_mpolygon'] },
+  { at: /^머리말\.\$TDU(CREATE|UPDATE)$/, in: dwg, why: 'UTC 시각 변수는 DWG 머리말에 자리가 없다(현지 시각 TDCREATE·TDUPDATE가 남는다)' },
   // 판에 자리가 없는 것
-  { at: (c, f) => c.path.startsWith('머리말.') && !headerIn(c.path.slice(4), f), in: below(1024), why: '그 판의 머리말에 없는 변수(headervars.ts)' },
-  { at: /\.transparency$/, in: below(1018), why: '투명도는 R2004부터' },
-  { at: /\.color\.(rgb|name|aci)$/, in: below(1018), why: '트루컬러·색상표는 R2004부터(DWG R2000 도형은 RTTcAl로 남긴다 — PDF 언더레이·표 레코드는 자리가 없다)' },
-  { at: /\.backgroundColor\.(rgb|aci)$/, in: (f) => f.ver === 1015, why: '다중 지시선 배경의 트루컬러는 R2004부터' },
+  { at: (c, f) => c.path.startsWith('머리말.') && !headerIn(c.path.slice(4), f), in: below(1024), why: '그 판의 머리말에 없는 변수(headervars.ts)', told: (c) => (WRITER_HEADER.test(c.path) || c.want === STYLE_VARS.get(c.path.slice(5)) ? undefined : ['version.header_dropped', c.path.slice(4)]) },
+  { at: /\.transparency$/, in: below(1018), why: '투명도는 R2004부터', told: [VALUES, '투명도'] },
+  { at: /\.color\.(rgb|name|aci)$/, in: below(1018), why: '트루컬러·색상표는 R2004부터(DWG R2000 도형은 RTTcAl로 남긴다 — PDF 언더레이·표 레코드는 자리가 없다)', told: [VALUES, '트루컬러'] },
+  { at: /\.backgroundColor\.(rgb|aci)$/, in: (f) => f.ver === 1015, why: '다중 지시선 배경의 트루컬러는 R2004부터', told: [VALUES, '트루컬러'] },
   { at: /xdata(\[0\]\.items)?\.length$/, in: (f) => dwg(f) && f.ver === 1015, why: 'R2000 DWG는 트루컬러를 ACAD 확장 자료 RTTcAl로 더한다' },
-  { at: /\.gradient$/, in: below(1018), why: '그라데이션은 R2004부터' },
-  { at: /shadePlot(Mode|Resolution|Dpi)$/, in: below(1018), why: '음영 플롯은 R2004부터' },
-  { at: /\.(rectHeight|lockPosition|flipArrow[12])$/, in: below(1021), why: '정의 높이·속성 위치 잠금·화살표 반전은 R2007부터' },
-  { at: /^이미지\.clipInverted$/, in: below(1024), why: '뒤집은 자르기는 R2010부터' },
-  { at: /^나선\.helix$/, in: (f) => dxf(f) && f.ver < 1021, why: 'HELIX는 R2007부터 — 스플라인으로 남는다' },
-  { at: /^치수\((호 길이|꺾기 반지름)\)$|^객체 TABLESTYLE|^객체 DICTIONARY:2A\./, in: (f) => dxf(f) && f.ver < 1018, why: '호 길이·꺾기 반지름 치수(그림 블록 참조로)와 표 스타일은 R2004부터' },
-  { at: /^다중 지시선\(|^객체 (MLEADERSTYLE|내지시선|DICTIONARY:28\.)/, in: (f) => dxf(f) && f.ver < 1021, why: '다중 지시선은 R2007부터 — 선과 문자로 나눈다(entity.mleader_exploded 알림)' },
-  { at: /^다중 지시선\(.*\.lines\[0\]\.color$/, in: below(1024), why: '지시선 선마다의 색은 R2010부터' },
-  { at: /^(메시|PDF 언더레이)$|^객체 (PDF 정의|ACAD_PDFDEFINITIONS\.)/, in: (f) => dxf(f) && f.ver < 1024, why: 'MESH(폴리페이스로)·PDF 언더레이(알림)는 R2010부터' },
+  { at: /\.gradient$/, in: below(1018), why: '그라데이션은 R2004부터', told: [VALUES, '그라데이션(단색으로)'] },
+  { at: /shadePlot(Mode|Resolution|Dpi)$/, in: below(1018), why: '음영 플롯은 R2004부터', told: [VALUES, '음영 플롯'] },
+  { at: /\.lockPosition$/, in: below(1021), why: '속성 위치 잠금은 R2007부터', told: [VALUES, '속성 자리 잠금'] },
+  { at: /\.flipArrow[12]$/, in: below(1021), why: '화살표 반전은 R2007부터', told: [VALUES, '치수 화살표 뒤집기'] },
+  { at: /^여러 줄 문자\(단\)\.rectHeight$/, in: below(1021), why: '정한 높이 칸은 R2007부터 — 단 묶음의 ACAD_MTEXT_DEFINED_HEIGHT 확장 자료로 남는다(mtextcols.ts)' },
+  { at: /^이미지\.clipInverted$/, in: below(1024), why: '뒤집은 자르기는 R2010부터', told: [VALUES, '뒤집은 자르기(보통 자르기로)'] },
+  { at: /^나선\.helix$/, in: (f) => dxf(f) && f.ver < 1021, why: 'HELIX는 R2007부터 — 스플라인으로 남는다', told: [VALUES, '나선(스플라인으로)'] },
+  { at: /^치수\((호 길이|꺾기 반지름)\)$|^객체 TABLESTYLE|^객체 DICTIONARY:2A\./, in: (f) => dxf(f) && f.ver < 1018, why: '호 길이·꺾기 반지름 치수(그림 블록 참조로)와 표 스타일은 R2004부터(Standard 표 스타일은 새 도면에도 있다)', told: ['entity.dimension_as_insert'] },
+  { at: /^다중 지시선\(|^객체 (MLEADERSTYLE|내지시선|DICTIONARY:28\.)/, in: (f) => dxf(f) && f.ver < 1021, why: '다중 지시선은 R2007부터 — 선과 문자로 나눈다', told: (c) => (/내지시선/.test(c.path) ? [OBJECTS, 'MLEADERSTYLE'] : ['entity.mleader_exploded']) },
+  { at: /^다중 지시선\(.*\.lines\[0\]\.color$/, in: below(1024), why: '지시선 선마다의 색은 R2010부터', told: [VALUES, '다중 지시선의 선마다 색'] },
+  { at: /^(메시|PDF 언더레이)$|^객체 (PDF 정의|ACAD_PDFDEFINITIONS\.)/, in: (f) => dxf(f) && f.ver < 1024, why: 'MESH(폴리페이스로)·PDF 언더레이는 R2010부터', told: (c) => (/^객체/.test(c.path) ? [OBJECTS, 'PDFDEFINITION'] : c.path === '메시' ? ['entity.mesh_as_polyface'] : ['entity.underlay_dropped', 'PDFUNDERLAY']) },
   { at: /^여러 줄 문자\(단\)\.columns$/, in: below(1032), why: '단 칸은 R2018부터 — 그 전 판은 단 객체·확장 자료로(mtextcols.ts, 글꼴로 줄을 재야 나눈다)' },
   // 이미 아는 남은 일(ROADMAP)
-  { at: /^MPOLYGON\.fillColor$/, in: dxf, why: 'ROADMAP 155차: 63의 차례를 가를 AutoCAD 실물이 없다' },
-  { at: /^dimStyles\..*\.DIMTFILLCLR$/, in: dxf, why: 'ROADMAP 153·154차: DIMSTYLE의 둘째 70은 참조서에 없다' },
-  { at: /^객체 벽선\.elements\[1\]\.color\.(rgb|aci)$/, in: (f) => dxf(f) || f.ver < 1018, why: 'ROADMAP 153·154차: MLINESTYLE의 420은 참조서에 없다' },
-  { at: /^dimStyles\..*\.DIM(ALT)?MZF$/, in: (f) => dxf(f) || f.ver < 1021, why: '미터 아래 단위 배율(DIMMZF·DIMALTMZF)은 DXF 참조서 DIMSTYLE 표에 없고 DWG는 R2010부터' },
-  { at: /^dimStyles\..*\.DIM(FXL|FXLON|JOGANG|TFILL|TFILLCLR|ARCSYM|LTYPE|LTEX[12])$/, in: below(1021), why: 'R2007 치수 변수 — AutoCAD는 옛 판에 ACAD_DSTYLE_… 확장 자료로 남긴다(715차 ROADMAP 남음)' },
-  { at: /^dimStyles\..*\.DIMTXTDIRECTION$/, in: below(1024), why: '치수 문자 방향(DIMTXTDIRECTION)은 R2010부터' },
-  { at: /^blockRecords\..*\.(insertUnits|explodable|scalable)$/, in: below(1021), why: '블록 단위·분해·같은 축척 칸은 R2007부터(옛 판의 확장 자료는 715차 ROADMAP 남음)' },
-  { at: /^여러 줄 문자\.backgroundFlags$/, in: (f) => f.ver < 1032, why: '문자 틀(16)은 R2018부터 — AutoCAD는 옛 판에 폴리선과 ACAD_MTEXT_TEXT_BORDERS로 남긴다(715차 ROADMAP 남음)' },
-  { at: /^여러 줄 문자\.background(Color|Scale)$/, in: below(1018), why: '배경은 R2004부터 — R2000은 BBRT 확장 자료로(틀이 함께 있으면 만들지 않는다)' },
+  { at: /^MPOLYGON\.fillColor$/, in: dxf, why: 'ROADMAP 155차: 63의 차례를 가를 AutoCAD 실물이 없다', told: [VALUES, 'MPOLYGON 채움 색'] },
+  { at: /^dimStyles\..*\.DIMTFILLCLR$/, in: (f) => dxf(f) || f.ver < 1021, why: 'ROADMAP 153·154차: DIMSTYLE의 둘째 70은 참조서에 없고, 옛 DWG의 확장 자료는 앱 이름을 확인하지 못했다(core/dimvars.ts)', told: dimVar },
+  { at: /^객체 벽선\.elements\[1\]\.color\.(rgb|aci)$/, in: (f) => dxf(f) || f.ver < 1018, why: 'ROADMAP 153·154차: MLINESTYLE의 420은 참조서에 없다', told: [VALUES, '트루컬러'] },
+  { at: /^dimStyles\..*\.DIM(ALT)?MZF$/, in: (f) => dxf(f) || f.ver < 1021, why: '미터 아래 단위 배율(DIMMZF·DIMALTMZF)은 DXF 참조서 DIMSTYLE 표에 없고 DWG는 R2010부터(100은 기본값)' },
+  { at: (c) => /^dimStyles\..*\.DIM(FXL|JOGANG)$/.test(c.path) && /^(1|0\.7853981633974483)$/.test(c.want), in: below(1021), why: '기본값(1·π/4)이면 확장 자료를 두지 않는다(AutoCAD도 — recxdata.ts)' },
+  { at: /^dimStyles\..*\.DIM(FXL|FXLON|JOGANG|TFILL|ARCSYM|LTYPE|LTEX[12])$/, in: r12, why: 'R2007 치수 변수 — R12는 확장 자료로도 남기지 않는다', told: dimVar },
+  { at: /^dimStyles\..*\.DIMTXTDIRECTION$/, in: below(1024), why: '치수 문자 방향(DIMTXTDIRECTION)은 R2010부터', told: dimVar },
+  { at: /^blockRecords\.\*.*\.scalable$/, in: below(1021), why: '배치·치수 그림 블록(이름 *)의 같은 축척 칸 — 사용자가 삽입하는 블록이 아니다' },
+  { at: /^blockRecords\..*\.(explodable|scalable)$/, in: below(1021), why: '블록 분해·같은 축척 칸은 R2007부터(단위는 DesignCenter 확장 자료로 남는다 — recxdata.ts)', told: (c) => [VALUES, /explodable$/.test(c.path) ? '블록 분해 금지' : '블록 같은 축척'] },
   // R12
-  { at: /^(배치|blockRecords\.|객체 |블록 .*\.(recordHandle|endHandle|description)$|linetypes\.BY(LAYER|BLOCK)\.handle$)/, in: r12, why: 'R12에는 배치·블록 레코드·객체 구역과 ByLayer·ByBlock 선종류 레코드가 없다' },
-  { at: /\.(lineweight|ltscale|invisible|reactors|plot)$|^layers\.벽\.description$/, in: r12, why: '선가중치·객체 선종류 축척·숨김·반응자·플롯 여부·도면층 설명은 R13 뒤에 생겼다' },
-  { at: /^dimStyles\..*\.DIM(DEC|TDEC|ALTU|ALTTD|LUNIT|DSEP|TOLJ|ATFIT|LWD|LWE|TXSTY|LDRBLK|AZIN|ALTRND|ADEC|AUNIT|FRAC|TMOVE|JUST|SD1|SD2|TZIN|ALTZ|ALTTZ|UPT)$/, in: r12, why: 'R13·R2000에 생긴 치수 변수' },
-  { at: /^치수\(.*\.(attachment|lineSpacing(Style|Factor))$/, in: r12, why: '치수 문자 부착·줄 간격은 R13부터' },
-  { at: /^linetypes\.(GASLINE|FENCE)\.elements\[1\]\./, in: r12, why: '문자·쉐이프가 든 복합 선종류는 R13부터' },
-  { at: /^views\.상세\.renderMode$|^ucs\.기준\.elevation$|^(용지 )?뷰포트\.(ucs|styleSheet|renderMode|flags|clipBoundary)/, in: r12, why: '뷰의 렌더 모드·UCS 고도·뷰포트 UCS·다각형 자르기는 R2000부터(R12 뷰포트는 MVIEW 묶음)' },
-  { at: /xdata\[0\]\.items\[\d\]\.code$|\.fontFlags$/, in: r12, why: 'R12에는 1071(긴 정수)이 없어 1070·1040으로 쓴다' },
-  { at: (c) => c.got === 'TEXT' || c.got === 'POLYLINE', in: r12, why: '폴리선(LWPOLYLINE → POLYLINE)·타원·스플라인·여러 줄 문자·지시선은 R12 객체로 바꾼다(r12.approximated 등 알림)' },
-  { at: /^(구성선|반직선|공차|해치\(.*|MPOLYGON|이미지|마스크|여러 줄)$/, in: r12, why: 'R12에 없는 객체(r12.unsupported 알림)' },
+  { at: /^(배치|객체 |블록 .*\.(recordHandle|endHandle)$|linetypes\.BY(LAYER|BLOCK)\.handle$)/, in: r12, why: 'R12에는 배치·객체 구역과 ByLayer·ByBlock 선종류 레코드가 없다(새 도면에도 있는 사전·기본 축척·Standard 스타일은 세지 않는다)', told: (c) => (/^배치\[\d\]\.(plot|limits|insertionBase|elevation|ucs)/.test(c.path) ? [VALUES, '배치의 페이지 설정'] : /^객체 (벽선|내지시선|이미지 정의|PDF 정의|XRECORD|그룹|페이지 설정|축척 1:75)$/.test(c.path) ? [OBJECTS, c.want] : undefined) },
+  { at: /^blockRecords\./, in: r12, why: 'R12에는 블록 레코드가 없다(단위·분해 금지를 함께 잃는다)', told: (c) => (c.path === 'blockRecords.문' ? [VALUES, '블록 단위'] : undefined) },
+  { at: /^블록 .*\.description$/, in: r12, why: '블록 설명은 R13부터', told: [VALUES, '블록 설명'] },
+  { at: /\.lineweight$/, in: r12, why: '선가중치는 R2000부터', told: [VALUES, '선가중치'] },
+  { at: /\.ltscale$/, in: r12, why: '객체 선종류 축척은 R13부터', told: [VALUES, '객체 선종류 축척'] },
+  { at: /\.invisible$/, in: r12, why: '객체 숨김은 R13부터', told: [VALUES, '숨긴 객체(보이게 됨)'] },
+  { at: /\.reactors$/, in: r12, why: '반응자는 R13부터(연관이 풀린다 — 연관 객체 자체가 빠지거나 바뀐다)' },
+  { at: /^layers\..*\.plot$/, in: r12, why: '플롯 여부는 R2000부터', told: [VALUES, '플롯하지 않는 도면층(플롯됨)'] },
+  { at: /^layers\.벽\.description$/, in: r12, why: '도면층 설명은 R2000부터', told: [VALUES, '도면층 설명'] },
+  { at: (c) => /^dimStyles\..*\.DIM(DEC|TDEC|ALTU|ALTTD|LUNIT|DSEP|TOLJ|ATFIT|LWD|LWE|TXSTY)$/.test(c.path) && c.want === dimDefault(c), in: r12, why: 'R13·R2000에 생긴 치수 변수의 기본값(없으면 그 값으로 읽는다)' },
+  { at: /^dimStyles\..*\.DIM(DEC|TDEC|ALTU|ALTTD|LUNIT|DSEP|TOLJ|ATFIT|LWD|LWE|TXSTY|LDRBLK|AZIN|ALTRND|ADEC|AUNIT|FRAC|TMOVE|JUST|SD1|SD2|TZIN|ALTZ|ALTTZ|UPT)$/, in: r12, why: 'R13·R2000에 생긴 치수 변수', told: dimVar },
+  { at: /^치수\(.*\.(attachment|lineSpacing(Style|Factor))$/, in: r12, why: '치수 문자 부착·줄 간격은 R13부터', told: [VALUES, '치수 문자 부착·줄 간격'] },
+  { at: /^linetypes\.(GASLINE|FENCE)\.elements\[1\]\./, in: r12, why: '문자·쉐이프가 든 복합 선종류는 R13부터', told: [VALUES, '선종류의 문자·쉐이프'] },
+  { at: /^views\.상세\.renderMode$|^ucs\.기준\.elevation$/, in: r12, why: '뷰의 렌더 모드·UCS 고도는 R2000부터', told: [VALUES, '뷰·UCS 설정'] },
+  { at: /^(용지 )?뷰포트\.(ucs|styleSheet|renderMode|flags|clipBoundary)/, in: r12, why: '뷰포트 UCS·다각형 자르기·플롯 스타일은 R2000부터(R12 뷰포트는 MVIEW 묶음)', told: [VALUES, '뷰포트의 다각형 자르기·UCS·플롯 스타일'] },
+  { at: /xdata\[0\]\.items\[\d\]\.code$|\.fontFlags$/, in: r12, why: 'R12에는 1071(긴 정수)이 없어 1070·1040으로 쓴다(값은 같다)' },
+  { at: (c) => c.got === 'TEXT' || c.got === 'POLYLINE', in: r12, why: '폴리선(LWPOLYLINE → POLYLINE — 같은 모양)·타원·스플라인·여러 줄 문자·지시선은 R12 객체로 바꾼다', told: (c) => (c.want === 'LWPOLYLINE' ? undefined : [c.want === 'MTEXT' ? 'r12.mtext_as_text' : c.want === 'LEADER' ? 'r12.leader_as_polyline' : c.want === 'MULTILEADER' ? 'entity.mleader_exploded' : c.want === 'MESH' ? 'entity.mesh_as_polyface' : 'r12.approximated']) },
+  { at: /^이미지$/, in: r12, why: 'R12에 없는 객체', told: ['entity.image_dropped'] },
+  { at: /^(구성선|반직선|공차|해치\(.*|MPOLYGON|마스크|여러 줄)$/, in: r12, why: 'R12에 없는 객체', told: (c) => ['r12.unsupported', c.want] },
 ];
 
-const run = (f: Fmt): Cell[] => {
-  const full = fullDocument();
-  const r = dwg(f) ? writeDwg(full.doc, { version: `AC${f.ver}` as never }) : writeDxf(full.doc, { version: `AC${f.ver}` as never });
-  const back = readCadFile(r.data);
-  expect(back.warnings, '읽기 경고').toEqual([]);
-  return compareDocuments(full, back);
+const runs = new Map<Fmt, { cells: Cell[]; warnings: ReadWarning[] }>();
+const run = (f: Fmt): { cells: Cell[]; warnings: ReadWarning[] } => {
+  let r = runs.get(f);
+  if (!r) {
+    const full = fullDocument();
+    const w = dwg(f) ? writeDwg(full.doc, { version: `AC${f.ver}` as never }) : writeDxf(full.doc, { version: `AC${f.ver}` as never });
+    const back = readCadFile(w.data);
+    expect(back.warnings, '읽기 경고').toEqual([]);
+    runs.set(f, (r = { cells: compareDocuments(full, back), warnings: w.warnings }));
+  }
+  return r;
 };
 const matches = (k: Known, c: Cell, f: Fmt): boolean => k.in(f) && (typeof k.at === 'function' ? k.at(c, f) : k.at.test(c.path));
+/** 그 줄이 말하는 경고(없으면 잃는 칸이 아니다) */
+const toldOf = (k: Known, c: Cell, f: Fmt): Told | undefined => (typeof k.told === 'function' ? k.told(c, f) : k.told);
+/** 쓰기 경고에 그 코드(와 종류)가 있는지 */
+const tells = (warnings: ReadWarning[], [code, type]: Told): boolean =>
+  warnings.some((w) => w.code === code && (type === undefined || ((w.detail as { types?: Record<string, number> } | undefined)?.types?.[type] ?? 0) > 0));
 
 describe('715차 ① 모든 칸이 저장 왕복에서 그대로', () => {
   const used = new Set<Known>();
   it.each(FORMATS)('$ext AC$ver', (f) => {
-    const left = run(f).filter((c) => {
+    const left = run(f).cells.filter((c) => {
       const hit = KNOWN.filter((k) => matches(k, c, f));
       for (const k of hit) used.add(k);
       return !hit.length;
@@ -105,5 +143,17 @@ describe('715차 ① 모든 칸이 저장 왕복에서 그대로', () => {
   });
   it('KNOWN 표에 쓰이지 않는 줄이 없다(고친 칸이 표에 남지 않게)', () => {
     expect(KNOWN.filter((k) => !used.has(k)).map((k) => `${String(k.at)} — ${k.why}`)).toEqual([]);
+  });
+});
+
+describe('716차 ③ 조용히 잃는 칸이 없다 — 빠지거나 바뀌는 칸마다 저장 경고(종류와 개수)가 있다', () => {
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const { cells, warnings } = run(f);
+    const silent = cells.flatMap((c) => {
+      const told = KNOWN.filter((k) => matches(k, c, f)).map((k) => toldOf(k, c, f)).filter((x): x is Told => !!x);
+      // 한 칸에 두 줄이 맞으면(예: R12에서 빠진 객체) 어느 하나라도 알리면 된다
+      return told.length && !told.some((x) => tells(warnings, x)) ? [`${c.path}: ${c.want} → ${c.got} — ${told.map((x) => x.join(' ')).join(' · ')}`] : [];
+    });
+    expect(silent, `조용히 잃는 칸 ${silent.length}`).toEqual([]);
   });
 });

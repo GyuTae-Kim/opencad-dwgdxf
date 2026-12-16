@@ -17,6 +17,7 @@ import { ByteOut, ObjectStore, type R2004Section, auxHeader, emptyPreview, objec
 import { parseHandle } from './util';
 import { arcTextsForWrite } from '../../arctext';
 import { multilineAttribsForWrite } from '../../mlattr-write';
+import { oldVersionForWrite, versionLosses } from '../../verloss';
 import { encodeSummaryInfo, summaryFromDoc } from '../../dwgprops';
 import type { TextEngine } from '../../../text/layout';
 
@@ -54,8 +55,10 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
     ver = R2018;
   }
   const arc = arcTextsForWrite(doc, 'dwg', options.version ?? 'AC1032');
-  doc = multilineAttribsForWrite(arc.doc, `AC${ver}`);
-  warnings.push(...arc.warnings);
+  warnings.push(...arc.warnings, ...versionLosses(doc, 'dwg', ver));
+  const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, `AC${ver}`), ver, options.text);
+  doc = old.doc;
+  warnings.push(...old.warnings);
   const progress = options.onProgress;
   progress?.(0);
   const maint = MAINT[ver] ?? 0;

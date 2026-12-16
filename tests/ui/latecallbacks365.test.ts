@@ -193,7 +193,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   ],
   'src/app/mgr-ui.ts': [['setTimeout(() => {', '해 없음']],
   // PLOT 인쇄 60초 대체: 388차부터 인쇄 영역을 걷는 길(done — afterprint·다시 인쇄)이 이 시계를 지우고, print() 안에서 이미 걷혔으면 걸지 않는다(전에는 살아 있음 — 머리에서 isConnected)
-  'src/app/plot.ts': [['if (box.isConnected) timer = window.setTimeout(done, 60_000);', '거둠']],
+  // 716차: 쪽을 만드는 걸음마다 화면이 그릴 틈(withPlotProgress) — 기다린 명령이 바로 이어 가고, 이은 뒤 멈춤 신호를 본다
+  'src/app/plot.ts': [['await new Promise<void>((r) => setTimeout(r));', '해 없음'], ['if (box.isConnected) timer = window.setTimeout(done, 60_000);', '거둠']],
   'src/app/psltscale.ts': [['window.setTimeout(() => {', '살아 있음']],
   'src/app/pwa-app.ts': [['else setTimeout(fn, 1500);', '셈 밖']],
   'src/app/script.ts': [
@@ -274,9 +275,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(SRC.has('src/app/app.ts') && SRC.has('src/editor.ts')).toBe(true);
   });
 
-  it('setTimeout 54줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나, DWG 버전 변환 쪽 내려받기 주소 풀기 하나, 692차 문맥 할 일 안내 시계 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
+  it('setTimeout 55줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나, DWG 버전 변환 쪽 내려받기 주소 풀기 하나, 692차 문맥 할 일 안내 시계 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
     expect(lines('setTimeout(')).toEqual(textOf(TIMEOUTS));
-    expect(Object.values(TIMEOUTS).flat()).toHaveLength(54);
+    expect(Object.values(TIMEOUTS).flat()).toHaveLength(55);
   });
 
   it('requestAnimationFrame 11줄(422차 글 편집기 둘 → 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
@@ -306,7 +307,8 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     // 422차: 글 편집기 틀 고리 두 줄(거둠)을 follow 한 줄(거둠)로 — 거둠 9 → 8
     // 484차: 시작 화면 최근 문서 자정 시계 하나(살아 있음 — 머리에서 시작 화면 숨김을 봄) — 살아 있음 19 → 20
     // 692차: 문맥 할 일 안내 시계 하나(거둠 — 되찾으면 clearTimeout) — 거둠 8 → 9
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 9, '해 없음': 28, 둠: 1, 고침: 1 });
+    // 716차: 플롯 진행의 그릴 틈 하나 — 해 없음 28 → 29
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 20, 거둠: 9, '해 없음': 29, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {

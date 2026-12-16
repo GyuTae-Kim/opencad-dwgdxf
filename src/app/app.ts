@@ -1485,6 +1485,8 @@ export class App {
    * 뒤 열기의 미리 보기를 떼고 바쁨 막을 걷던 것 — 미리 보기는 자기 것일 때만 떼고, 막·시작 화면은 마지막 열기가 끝날 때 걷는다
    */
   private openCount = 0;
+  /** 덮개를 쥔 일(플롯 — plot.ts withPlotProgress)의 수: 그 안에서 배치를 그려도 덮개 글·막대를 바꾸거나 걷지 않는다(716차) */
+  busyHold = 0;
   private openPreview: LoadPreview | null = null;
 
   async openFile(name: string, data: ArrayBuffer, input: InputKind = 'local', attempt = beginOpen(input, name.split('.').pop() ?? 'other'), from = 0, sourceUrl?: string): Promise<DocState | null> {
@@ -1743,7 +1745,7 @@ export class App {
     let p = st.buildPending.get(key);
     if (!p) {
       // 얼마나 걸릴지 모른다(714차). 여는 중(713차 — 저장할 때의 배치 탭)이면 걷는 것은 열기가
-      this.ui.setBusy('배치 그리는 중…', -1);
+      if (!this.busyHold) this.ui.setBusy('배치 그리는 중…', -1);
       p = this.engine
         .build(st.docId, key)
         .then((msg) => {
@@ -1755,7 +1757,7 @@ export class App {
         })
         .finally(() => {
           st.buildPending.delete(key);
-          if (!this.openCount) this.ui.setBusy(null);
+          if (!this.openCount && !this.busyHold) this.ui.setBusy(null);
         });
       st.buildPending.set(key, p);
     }

@@ -186,8 +186,8 @@ export async function layoutSheet(app: PlotHost, st: DocState, key: string, unit
   return layoutPage(st, tableKey(key), unitsPerMm, opt);
 }
 
-/** 설정대로 쪽들을 그린다(장면이 없으면 그려 온다). 간격띄우기·거꾸로·스탬프·매수는 plot.ts plotPages가 덧댄다 */
-export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, unitsPerMm: number): Promise<Page[]> {
+/** 설정대로 쪽들을 그린다(장면이 없으면 그려 온다). 간격띄우기·거꾸로·스탬프·매수는 plot.ts plotPages가 덧댄다. drew는 쪽 하나를 그릴 때마다(진행 — 716차) */
+export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, unitsPerMm: number, drew?: () => Promise<void>): Promise<Page[]> {
   await app.edits.flush(st);
   const opt = pageOptions(s);
   const pages: Page[] = [];
@@ -198,6 +198,7 @@ export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, un
     for (const l of lays) {
       const p = await layoutSheet(app, st, l.blockName, unitsPerMm, opt);
       if (p) pages.push(p);
+      await drew?.();
     }
     return pages;
   }
@@ -205,11 +206,13 @@ export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, un
     await ensureLayoutVariants(app, st, st.displaySpace);
     const p = layoutPage(st, st.displaySpace, unitsPerMm, opt, layoutView(app, st, st.displaySpace, s, unitsPerMm) ?? undefined);
     if (p) pages.push(p);
+    await drew?.();
     return pages;
   }
   // 모형 장면이 아직 없을 수 있다(PUBLISH가 열어만 둔 다른 도면의 모형 시트 등) — 범위·장면을 쓰기 전에 만든다
   await app.ensureScene(st, MODEL_SPACE);
   const p = modelPlotPage(app, st, s, unitsPerMm);
   if (p) pages.push(p);
+  await drew?.();
   return pages;
 }
