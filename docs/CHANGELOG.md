@@ -3,6 +3,24 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-16(712차): AutoLISP setvar도 같은 검사 · TILEMODE·CTAB은 보이는 탭
+
+주제는 리드가 정함(711차 SETVAR 고침과 같은 꼴을 AutoLISP에서 찾음).
+
+**근거**(검색 결과로 읽음). Autodesk 「TILEMODE (System Variable)」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-02F55DD8-1EB1-493C-929D-A7CFDE55C348.htm) 0 「Makes the last
+active layout tab (paper space) active」 · 1 「Makes the Model tab active」, 「CTAB (System Variable)」(https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-LT/files/GUID-20529853-0C88-4417-8D8C-9783E9789BBC.htm)
+— 그리기 영역이 Model 탭을 보일지 정한 배치 탭을 보일지 정하는 변수.
+
+### 바뀐 동작
+- `(setvar …)`로 도면 변수를 바꿀 때 SETVAR·변수 이름 입력과 같은 검사를 거친다(`app/lisp-host.ts`). 전에는 CELWEIGHT만 검사해 LTSCALE 0·LUNITS 99·없는 DIMTXSTY·읽기 전용
+  HANDSEED가 머리말에 들어가 저장한 도면에 남았다. 이제 「AutoCAD 변수 설정 거부」로 그 식이 멈춘다.
+- TILEMODE는 지금 탭이다: `(getvar "TILEMODE")`는 모형 탭이면 1, 배치 탭이면 0(전에는 파일에 저장된 값이라 탭을 바꿔도 그대로). 0으로 바꾸면 마지막으로 본 배치(본 적 없으면 첫 배치),
+  1이면 모형 탭으로 간다 — AutoLISP·SETVAR·변수 이름 입력 모두. 전에는 TILEMODE가 MODEL 명령의 별칭이라 「TILEMODE 0」도 모형 탭으로 갔다(MODEL 명령은 그대로).
+- CTAB도 바꿀 수 있다: 배치 이름(대소문자 무시)이나 Model. 없는 이름은 거절하고 탭은 그대로.
+- AutoLISP·스크립트의 다음 줄은 탭이 바뀐 뒤 돈다.
+- 셈 자리: 진짜 App 13칸 가운데 고치기 전 10칸 틀림(`tests/app/tilemode712.test.ts`). 새 원문 0.
+- 다음 후보: 저장할 때 $TILEMODE를 지금 탭으로 쓰는지와 TILEMODE 0인 파일을 배치 탭으로 여는지(셈 안 함) · 633차 다음 후보 ① · 700차 전수 셈 「남음」의 다음 열린 항목.
+
 ## 2026-12-16(711차): SETVAR도 변수 이름 입력과 같은 검사를 거침
 
 주제는 리드가 정함(633차 다음 후보 ②의 글 값 물음을 모으다 찾음).
