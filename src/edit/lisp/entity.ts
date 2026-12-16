@@ -21,6 +21,7 @@ import { lwCount, lwVertices, setLwVertices } from '../../core/lwpoly';
 import { polyCount, polyHas, polyVertex, polyVertices, setPolyVertices } from '../../core/polyverts';
 import { ctrlCount, fitCount, splineCtrl, splineFit } from '../../core/flat3';
 import { dimMeasurementOf } from '../geom/dimmeasure';
+import { isXrefLayer } from '../layerfilter/match';
 import { ft } from '../../app/filetext';
 
 type Pair = [number, Value];
@@ -489,6 +490,9 @@ function applyCommon(d: LispDrawing, e: Entity, code: number, v: Value, ctx: App
       return true;
     case 8: {
       const n = sv(code, v);
+      const have = d.doc.layers.get(tableKey(n));
+      // 외부 참조 도면층으로는 옮기거나 만들지 않는다(715차 — 특성 팔레트·CHPROP과 같다). 이미 그 도면층이면 그대로
+      if (have && isXrefLayer(have) && tableKey(e.layer ?? '') !== tableKey(n)) throw new LispError(`외부 참조 도면층 "${ft(have.name)}"에는 객체를 둘 수 없습니다.`);
       ensureLayer(d, n, ctx);
       e.layer = d.doc.layers.get(tableKey(n))?.name ?? n;
       return true;

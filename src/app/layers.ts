@@ -5,6 +5,7 @@
 import type { Entity, Layer } from '../core/model';
 import { tableKey } from '../core/model';
 import type { EditOp, EditSession, Transaction } from '../edit/session';
+import { isXrefLayer } from '../edit/layerfilter/match';
 import { dropLayerFromFiltersOps } from '../edit/layerfilter/store';
 import { hintOnce, modifyOp } from '../edit/session';
 import type { App } from './app';
@@ -56,6 +57,16 @@ export function layerDialogStep<T>(app: App, run: (group: number | undefined) =>
   return out;
 }
 
+/**
+ * 외부 참조 도면층(`참조|도면층`)을 현재 도면층으로(current) 또는 이 도면 객체의 도면층으로 고른 것을 거절하는 글(쓸 수 있으면 null — 715차).
+ * Autodesk 「About Name Conflicts in External References」: 외부 참조에 종속된 이름은 바로 쓸 수 없다 — 도면층을 현재로 만들어 객체를 그릴 수 없다(참조 도면이 바뀌면
+ * 정의가 달라지거나 없어진다). 켜기·동결·색 같은 재지정은 전처럼 된다. 도면층 복사·이름 바꾸기·지우기·도면층 상태는 전부터 거절했다
+ */
+export function xrefLayerError(l: Layer | undefined, current = false): string | null {
+  if (!l || !isXrefLayer(l)) return null;
+  return current ? `외부 참조 도면층 "${ft(l.name)}"은(는) 현재 도면층으로 만들 수 없습니다.` : `외부 참조 도면층 "${ft(l.name)}"에는 객체를 둘 수 없습니다.`;
+}
+
 export function currentLayer(app: App): string {
   const v = app.active?.doc.header.get('$CLAYER');
   return typeof v === 'string' && v ? v : '0';
@@ -67,6 +78,11 @@ export function setCurrentLayer(app: App, name: string, group?: number): boolean
   if (!st) return false;
   const l = st.doc.layers.get(tableKey(name));
   if (!l) return false;
+  const xref = xrefLayerError(l, true);
+  if (xref) {
+    app.cmd.print(xref, 'err');
+    return false;
+  }
   if (l.frozen) {
     app.cmd.print(`동결된 도면층 "${ft(l.name)}"은(는) 현재 도면층으로 만들 수 없습니다.`, 'err');
     return false;

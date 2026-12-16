@@ -1743,6 +1743,8 @@ export class Shell implements UiHooks {
     const st = this.app?.active;
     if (!c) return;
     const fill = (sel: HTMLSelectElement, opts: { value: string; label: string }[], value: string | undefined, varies: boolean) => {
+      // 목록에 없는 지금 값(외부 참조 도면층이 현재 도면층인 옛 파일 등)도 빈칸 대신 보인다(715차 — 특성 팔레트 칸과 같은 꼴)
+      if (!varies && value && !opts.some((o) => o.value.toUpperCase() === value.toUpperCase())) opts = [{ value, label: value }, ...opts];
       const key = JSON.stringify(opts) + String(varies);
       if (sel.dataset.key !== key) {
         sel.innerHTML = '';

@@ -16,7 +16,7 @@ import { MODEL_SPACE, PAPER_SPACE, createDocument, normalizeHandle, tableKey } f
 import { attachAcisWires } from '../acis';
 import { warnShortClips } from '../xclipcheck';
 import { CadReadError } from '../../core/errors';
-import { codepageToEncoding } from '../../core/codepage';
+import { codepageToEncoding, decodeCadEscapes } from '../../core/codepage';
 import { finalizeDocument } from '../../core/finalize';
 import { PolyAccum } from '../../core/polyverts';
 import { type DxfRecord, type DxfSource, type RecordStream, isStringCode, openDxf } from './records';
@@ -69,7 +69,8 @@ function readHeader(doc: CadDocument, rec: DxfRecord): void {
       }
       value = dims === 3 ? { x, y, z } : { x, y };
     } else if (isStringCode(c)) {
-      value = str(values[i]);
+      // 현재 도면층·문자 스타일·치수 스타일·여러 줄 스타일 같은 이름이 표의 이름(풀어 둔 것)과 맞게(715차)
+      value = decodeCadEscapes(str(values[i]));
     } else {
       value = num(values[i]);
     }
@@ -240,11 +241,11 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
             entities: [],
           };
           const xref = val(1);
-          if (xref !== undefined && str(xref)) b.xrefPath = str(xref);
+          if (xref !== undefined && str(xref)) b.xrefPath = decodeCadEscapes(str(xref));
           // 외부 참조인데 32(확인됨)가 없으면 불러오지 않은(언로드한) 외부 참조다(AutoCAD DXF로 확인)
           if (b.flags & 4 && !(b.flags & 32)) b.xrefUnloaded = true;
           const desc = val(4);
-          if (desc !== undefined && str(desc)) b.description = str(desc);
+          if (desc !== undefined && str(desc)) b.description = decodeCadEscapes(str(desc));
           const lay = val(8);
           if (lay !== undefined) b.layer = name(lay);
           for (let er = stream.next(); er && er.type !== 'ENDSEC' && er.type !== 'EOF'; er = stream.next()) {

@@ -23,6 +23,9 @@ export const str = (v: TagValue | undefined): string => (v === undefined ? '' : 
 /** 이름(도면층·블록·스타일)은 \U+ 이스케이프를 풀어 둔다. */
 export const name = (v: TagValue | undefined): string => decodeCadEscapes(str(v).trim());
 
+/** 글 값이면 \U+ 이스케이프를 푼 값(그리는 문자 내용은 여기로 오지 않는다 — 렌더러가 푼다) */
+export const plain = (v: TagValue): TagValue => (typeof v === 'string' ? decodeCadEscapes(v) : v);
+
 export const handle = (v: TagValue | undefined): string => normalizeHandle(str(v));
 
 export const DEG = Math.PI / 180;
@@ -148,7 +151,7 @@ export function parseXData(codes: number[], values: TagValue[], start: number): 
     } else if ((code >= 1040 && code <= 1042) || (code >= 1060 && code <= 1071)) {
       item = { code, value: num(v) };
     } else {
-      item = { code, value: str(v) };
+      item = { code, value: decodeCadEscapes(str(v)) };
     }
     cur.items.push(item);
   }

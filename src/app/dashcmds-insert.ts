@@ -13,6 +13,7 @@ import { ocsToWcs } from '../edit/geom/ocs';
 import { cloneEntity, isLayoutBlock } from '../edit/session';
 import { matchNameList, parseLayerColor, parseTrueColor } from '../edit/layercmd';
 import { UNIT_NAMES, insertUnitFactor } from '../edit/script/dash';
+import { xrefLayerError } from './layers';
 import type { App, CommandContext, Keyword } from './app';
 import { makeAttribs } from './blocks';
 import { addEntities, currentElevation, currentProps } from './draw';
@@ -448,6 +449,11 @@ export function registerDashInsertCommands(app: App): void {
               const l = doc.layers.get(tableKey(v));
               if (!l) {
                 ctx.print(`도면층 "${ft(v)}"을(를) 찾을 수 없습니다.`, 'err');
+                break;
+              }
+              const xref = xrefLayerError(l);
+              if (xref) {
+                ctx.print(xref, 'err');
                 break;
               }
               patch(it, (x) => {

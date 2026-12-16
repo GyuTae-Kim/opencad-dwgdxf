@@ -35,6 +35,7 @@ import type {
 } from '../../../core/model';
 import { pushAll } from '../../../core/arrays';
 import { groupReactorMap } from '../../groupreactors';
+import { layerXData, styleXData } from '../../recxdata';
 import { MODEL_SPACE, PAPER_SPACE, tableKey } from '../../../core/model';
 import { defaultLayout } from '../../../core/finalize';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
@@ -1125,7 +1126,10 @@ export class WCtx {
     const add = (xd: XData[] | undefined) => {
       if (xd) for (const x of xd) if (x.app) need.add(x.app);
     };
-    for (const list of [this.ltypes, this.layers, this.styles, this.dimstyles, this.appids, this.vports, this.views, this.ucss] as PRec<TableRecordBase>[][]) for (const r of list) add(r.rec.xdata);
+    for (const list of [this.ltypes, this.dimstyles, this.appids, this.vports, this.views, this.ucss] as PRec<TableRecordBase>[][]) for (const r of list) add(r.rec.xdata);
+    // 도면층 투명도·설명과 문자 스타일 글꼴은 확장 자료로 쓴다(tables.ts와 같은 셈)
+    for (const l of this.layers) add(layerXData(l.rec));
+    for (const s of this.styles) add(styleXData(s.rec));
     for (const pb of this.blocks) {
       add(pb.rec.xdata);
       for (const pe of pb.ents) {
@@ -1138,8 +1142,6 @@ export class WCtx {
       }
     }
     for (const po of this.objects) add(po.o.xdata);
-    // 도면층 투명도·문자 스타일 글꼴은 확장 자료로 쓴다
-    for (const l of this.layers) if (l.rec.transparency !== undefined && l.rec.transparency !== 255 && !l.rec.xdata?.some((x) => x.app.toUpperCase() === 'ACCMTRANSPARENCY')) need.add('AcCmTransparency');
     for (const name of need) {
       const k = tableKey(name);
       if (this.appidH.has(k)) continue;

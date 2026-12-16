@@ -67,7 +67,8 @@ ACAD_PLOTSETTINGS·ACAD_PLOTSTYLENAME(기본값 Normal 자리 표시), R2007+는
 
 - R2007(AC1021)+는 UTF-8. 그 전 버전은 기본으로 모든 비ASCII 문자를 `\U+XXXX`로 써서 파일 전체가 ASCII다
   (`$DWGCODEPAGE`는 문서 값 그대로). `options.codepage`를 주면 그 코드 페이지 바이트로 쓰고 없는 문자만 `\U+XXXX`로 쓴다
-  (`text.escaped`). 리더는 이름(도면층·블록·스타일)의 `\U+`만 풀고 문자 내용은 그대로 두므로(렌더러가 푼다),
+  (`text.escaped`). 리더는 이름(도면층·블록·스타일)과 머리말 글·표 레코드와 객체의 글 칸·사전 항목 이름·확장 자료·XRECORD 글의 `\U+`를 풀고(715차 — `tagutil.ts` `plain`),
+  그리는 문자 내용과 원본 태그(raw)는 그대로 두므로(렌더러·쓰는 쪽이 푼다),
   R2007 이전으로 쓴 파일을 다시 읽으면 문자 내용이 `\U+XXXX` 표기로 돌아온다.
 - 제어 문자(0x00~0x1F)는 AutoCAD처럼 캐럿 표기(`^J`, `^I` …)로, 글자 ^는 `^ `로 쓴다. DWG의 MTEXT 줄바꿈(LF)은 `^J`가 된다.
   리더가 문자열 값의 캐럿 표기를 풀어(`records.ts` decodeCaret) 모델에는 DWG와 같은 글자로 둔다(같은 도면의 AutoCAD DWG·DXF 짝으로 확인).
@@ -130,8 +131,8 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 - DIMSTYLE: 변수 이름 → 그룹 코드(`core/dimvars.ts`), 버전에 없는 코드는 뺀다. 340(DIMTXSTY)·341~344(블록)·345~347(선종류)은
   이름을 핸들로 바꾼다(없으면 그 변수만 빼고 `dimstyle.ref_missing`). R12는 5·6·7 블록 이름.
 - LAYER: 꺼짐은 음수 색, 동결·잠금 70, 플롯 290, 선가중치 370, 플롯 스타일 390(없으면 Normal), 투명도·설명은
-  모델 값이 바뀌었을 때만 AcCmTransparency·AcAecLayerStandard 확장 자료를 다시 만든다.
-- STYLE: 트루타입 글꼴 이름·플래그는 ACAD 확장 자료(1000·1071).
+  모델 값이 바뀌었을 때만 AcCmTransparency·AcAecLayerStandard 확장 자료를 다시 만든다(`io/recxdata.ts` — DWG 쓰기와 한 곳, 715차).
+- STYLE: 트루타입 글꼴 이름·플래그는 ACAD 확장 자료(1000·1071 — `io/recxdata.ts`). SHX로 바꾼 스타일은 옛 이름·플래그를 뺀다(715차).
 - VIEW: R2000+ 렌더 모드 281은 읽은 1~6, 없거나 참조서 범위(0~6) 밖이면 0(232차, `core/finalize.ts` `viewRenderModeOf` — DWG RC도 같음).
   보기 모드 71·렌즈 42·앞뒤 자르기 43·44는 한 묶음(233차, `viewProjectionOf` — 71은 0~31 정수, 42는 양수 유한, 43·44는 유한, 칸마다 아니면 0·50·0·0, R12도 같은 코드).
   DWG 보기 모드는 비트 1·2·4·16만 자리가 있어 71의 8(UCS 따라감)은 DWG로 쓰면 빠진다(전에도 0으로 써 잃음). 72·73은 상수.

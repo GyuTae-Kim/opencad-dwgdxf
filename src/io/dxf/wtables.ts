@@ -1,5 +1,5 @@
 /** TABLES 구역 쓰기(VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID, DIMSTYLE, BLOCK_RECORD) */
-import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord, XData } from '../../core/model';
+import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES } from '../../core/dimvars';
 import { ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
@@ -7,6 +7,7 @@ import type { TagSink } from './tagwriter';
 import { kindOf } from './tagwriter';
 import type { PlannedRecord, TableName, WriteContext } from './wcontext';
 import { TagOut, appGroups, writeXData } from './wentities';
+import { layerXData, styleXData } from '../recxdata';
 import { vportSnap } from '../vportsnap';
 
 const SUBCLASS: Record<TableName, string> = {
@@ -136,12 +137,6 @@ function ltype(w: TagOut, p: PlannedRecord<Linetype>): void {
 }
 
 /** 확장 자료에서 앱 하나를 바꾸거나 넣는다. */
-function setApp(list: XData[] | undefined, app: string, items: XData['items'] | null): XData[] | undefined {
-  const out = (list ?? []).filter((x) => x.app.toUpperCase() !== app.toUpperCase());
-  if (items) out.push({ app, items });
-  return out.length ? out : undefined;
-}
-
 function layer(w: TagOut, p: PlannedRecord<Layer>): void {
   const l = p.rec;
   const ctx = w.ctx;
@@ -160,21 +155,7 @@ function layer(w: TagOut, p: PlannedRecord<Layer>): void {
     if (!w.h(390, l.plotStyle) && ctx.plotStyleNormalH) w.t(390, ctx.plotStyleNormalH);
   }
   // 투명도·설명 확장 자료는 모델 값과 다를 때만 다시 만든다.
-  let xdata = l.xdata;
-  if (ver >= 1015) {
-    const tr = xdata?.find((x) => x.app.toUpperCase() === 'ACCMTRANSPARENCY');
-    const cur = tr ? Number(tr.items.find((i) => i.code === 1071)?.value ?? 0) >>> 0 : undefined;
-    const curT = cur !== undefined && cur & 0x02000000 ? cur & 0xff : 255;
-    if (curT !== l.transparency && l.transparency >= 0 && l.transparency <= 255) {
-      xdata = setApp(xdata, 'AcCmTransparency', l.transparency === 255 ? null : [{ code: 1071, value: (0x02000000 | l.transparency) | 0 }]);
-    }
-    const ds = xdata?.find((x) => x.app.toUpperCase() === 'ACAECLAYERSTANDARD');
-    const curD = ds ? String(ds.items.filter((i) => i.code === 1000)[1]?.value ?? '') : '';
-    if ((l.description ?? '') !== curD) {
-      xdata = setApp(xdata, 'AcAecLayerStandard', l.description ? [{ code: 1000, value: '' }, { code: 1000, value: l.description }] : null);
-    }
-  }
-  writeXData(w, xdata);
+  writeXData(w, ver >= 1015 ? layerXData(l) : l.xdata);
 }
 
 function style(w: TagOut, p: PlannedRecord<TextStyle>): void {
@@ -187,19 +168,7 @@ function style(w: TagOut, p: PlannedRecord<TextStyle>): void {
   w.t(42, s.lastHeight || 2.5);
   w.t(3, s.font ?? '');
   w.t(4, s.bigFont ?? '');
-  let xdata = s.xdata;
-  if (!w.r12 && s.fontFamily) {
-    const acad = xdata?.find((x) => x.app.toUpperCase() === 'ACAD');
-    const fam = acad?.items.find((i) => i.code === 1000)?.value;
-    const fl = acad?.items.find((i) => i.code === 1071)?.value;
-    if (fam !== s.fontFamily || (s.fontFlags !== undefined && Number(fl) !== s.fontFlags)) {
-      xdata = setApp(xdata, 'ACAD', [
-        { code: 1000, value: s.fontFamily },
-        { code: 1071, value: s.fontFlags ?? 34 },
-      ]);
-    }
-  }
-  writeXData(w, xdata);
+  writeXData(w, styleXData(s));
 }
 
 function view(w: TagOut, p: PlannedRecord<ViewRecord>): void {

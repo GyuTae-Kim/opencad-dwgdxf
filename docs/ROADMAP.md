@@ -1691,12 +1691,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 쓰고 다시 읽어도 같은 도면 · 외부 참조 도면층(715차 — 리드가 정함, 714차 다음 후보 ⓑ + 저장 결함 찾기): 모델 칸마다 기본이 아닌 값을 넣은 합성 도면을 DWG 다섯 판·DXF 여섯 판으로 쓰고 다시
+  읽어 칸마다 견주는 시험 틀(`tests/robust/savekeep.ts`·`savekeep715.test.ts` — 뺀 칸은 까닭 표). ① 바꾼 트루타입 글꼴·도면층 투명도·설명이 DWG에서 옛 값으로 돌아오고(SHX로 바꾼 글꼴은 DXF도)
+  설명은 쓰지 않던 것 → **고침**(`io/recxdata.ts` — 두 리더·두 쓰기가 함께 씀). ② R2004 이하 DXF의 머리말·설명·사전 이름이 `\U+XXXX` 글자로 남아 현재 도면층·스타일이 맞지 않던 것 → **고침**
+  (`io/dxf/tagutil.ts` `plain`). ③ 2D 폴리선의 폭 0이 DXF에서 기본 폭이 되고 DWG 2013 이하 여러 줄 스타일의 ByBlock 선종류가 ByLayer로 읽히던 것 → **고침**. ④ 외부 참조 도면층은 현재·객체
+  도면층으로 고를 수 없음(`app/layers.ts` `xrefLayerError` — Autodesk 「About Name Conflicts in External References」) → **고침**. 고치기 전 43칸 가운데 37칸 틀림
+  (`tests/app/savekeep715.test.ts`·`tests/robust/savekeep715.test.ts`). 바뀐 동작은 CHANGELOG 715차 절. 다음 후보(715차): ⓐ 문자 틀의 R2013 이하 저장 ⓑ R2007 치수 변수의 R2004·R2000 저장
+  ⓒ 블록 단위의 R2004·R2000 저장 ⓓ 묶음 인쇄·PLOT의 진행 덮개.
+- [ ] 저장 왕복의 남은 일(715차에 셈 — `tests/robust/savekeep715.test.ts` KNOWN 표): 여러 줄 문자의 문자 틀(R2018 전 판 — AutoCAD는 LWPOLYLINE + `ACAD_MTEXT_TEXT_BORDERS` 확장 자료,
+  ezdxf 「MTEXT Internals」 읽음), R2007 치수 변수의 R2004·R2000 저장(`ACAD_DSTYLE_…` 확장 자료 — 리더는 읽음), 블록 단위·분해 허용의 R2004·R2000 저장. 셋 모두 알림 없이 빠진다
 - [x] 얼마나 걸릴지 모르는 동안은 움직이는 막대 · 여러 줄 축척 · 고르기만 한 화살촉 · 투명도 값(714차 — 리드가 정함, 713차 다음 후보 ⓐ~ⓒ + 같은 값을 넣는 길 찾기): ① 크기 모르는 받기 3%·
   저장과 비교 50%·글꼴 받기 62%·배치 그리기 50%처럼 지어낸 폭에 서 있던 막대 → **고침**(`setBusy` 몫 −1 = 조각이 오가는 모름 꼴, 열기 몫은 `engine.ts` `openShare` 한 곳, 변환 쪽은 값 없는
   `<progress>` — 어느 일이 값을 아는지 표는 CHANGELOG). ② CMLSCALE 0·음수를 세 길이 모두 받음(Autodesk 「CMLSCALE (System Variable)」), 치수를 그리기 전에 고르기만 한 기본 화살촉이 저장 때
   사라지던 것 → **고침**(`missingArrowBlocks` — DWG·DXF 쓰기), DIMIM의 그림 없는 화살촉 블록 → **고침**. ③ 투명도: CHPROP BYBLOCK이 객체를 감추고 -HATCH가 %를 불투명도로 넣고 AutoLISP
   ByBlock이 ByLayer가 되던 것 → **고침**(특성 팔레트·-LAYER와 같은 값·검사; Autodesk 「CHPROP (Command)」). 고치기 전 26칸 가운데 16칸 틀림(`tests/app/samevalue714.test.ts`), 막대 다섯 칸
-  모두 틀림(`tests/app/progress461.test.ts`). 바뀐 동작은 CHANGELOG 714차 절. 다음 후보(714차): ⓐ 묶음 인쇄·PLOT의 진행 덮개 ⓑ 외부 참조 도면층을 현재·객체 도면층으로 고르는 것 ⓒ 713차 ⓓ.
+  모두 틀림(`tests/app/progress461.test.ts`). 바뀐 동작은 CHANGELOG 714차 절. 다음 후보(714차): ⓐ 묶음 인쇄·PLOT의 진행 덮개 ⓑ 외부 참조 도면층을 현재·객체 도면층으로 고르는 것 ⓒ 713차 ⓓ. (ⓑ는 715차가 함)
 - [x] 저장할 때의 탭으로 저장·열기 · 같은 값은 같은 검사(713차 — 리드가 정함, 712차 다음 후보 ⓐ + 711·712차 꼴 찾기): ① 저장이 파일에서 읽은 `$TILEMODE`·활성 배치(`*Paper_Space`)를 그대로
   쓰고 열기는 늘 모형 탭이던 것 → **고침**(`io/savedtab.ts` `withSavedTab`·`DocState.savedTab`·`App.openSavedTab` — DWG·DXF·R12, 자동 저장·공유용 HTML·전송·WBLOCK 전체, 템플릿·XOPEN까지).
   그림 없는 배치로 저장된 도면은 모형 탭으로 — 결정(2026-12-16 — 원칙: 연 도면이 빈 화면으로 보이지 않게). 보기 링크의 탭이 이긴다. ② 한 길만 검사하던 셋 → **고침**: 변수 길의 동결된

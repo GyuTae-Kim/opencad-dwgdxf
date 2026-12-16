@@ -6,8 +6,10 @@ import { pushAll, unshiftAll } from '../core/arrays';
 import type { AttribEntity, CadColor, CadDocument, DimensionEntity, Entity, InsertEntity, LwPolylineEntity, MLeaderEntity, MLeaderStyleObject, ToleranceEntity, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { foldFullTurn, formatAngle, formatLength, parseAngle, parseBearing, parseLength, type UnitSettings } from '../core/units';
+import { isXrefLayer } from '../edit/layerfilter/match';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
+import { xrefLayerError } from './layers';
 import type { App } from './app';
 import { colorText, dimMeasurement, isAngleDim, lineweightText, measurementText } from './inquiry';
 import { followOps } from './dimassoc';
@@ -56,7 +58,8 @@ export const GENERAL_FIELDS: Field[] = [
   {
     label: '도면층',
     kind: 'select',
-    options: (doc) => [...doc.layers.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((l) => ({ value: l.name, label: l.name })),
+    // 외부 참조 도면층은 고를 수 없다(715차 — layers.ts xrefLayerError)
+    options: (doc) => [...doc.layers.values()].filter((l) => !isXrefLayer(l)).sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((l) => ({ value: l.name, label: l.name })),
     get: (e) => e.layer,
     set: (e, v) => {
       e.layer = String(v);
@@ -600,6 +603,11 @@ export function parseValue(field: Field, text: string, u: UnitSettings): { value
 export function applyField(app: App, handles: string[], field: Field, value: unknown, applies: (e: Entity) => boolean = () => true): number {
   const st = app.active;
   if (!st) return 0;
+  const xref = field === GENERAL_FIELDS[0] ? xrefLayerError(st.doc.layers.get(tableKey(String(value)))) : null;
+  if (xref) {
+    app.cmd.print(xref, 'err');
+    return 0;
+  }
   const ops: EditOp[] = [];
   const locked = lockedLayers(st.doc);
   let skipped = 0;

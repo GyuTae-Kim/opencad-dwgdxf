@@ -12,7 +12,7 @@ import { makeAttribs } from './blocks';
 import { currentProps } from './draw';
 import type { DocState } from './docstate';
 import { baseName } from './export';
-import { createLayer, unlockedOnly } from './layers';
+import { createLayer, unlockedOnly, xrefLayerError } from './layers';
 import { createLayoutOps, defaultPlot, mediaName, nextLayoutName } from './layoutcmds';
 import { memOf } from './modify2-util';
 import { PAPERS, unitMm } from './plot';
@@ -517,6 +517,11 @@ async function optionsStep(app: App, ctx: CommandContext, st: DocState): Promise
       const n = t.text.trim();
       if (n === '.' || !n) mv.layer = '';
       else {
+        const xref = xrefLayerError(st.doc.layers.get(tableKey(n)));
+        if (xref) {
+          ctx.print(xref, 'err');
+          continue;
+        }
         if (!st.doc.layers.has(tableKey(n)) && !createLayer(app, n, {}, ctx.group)) continue;
         mv.layer = st.doc.layers.get(tableKey(n))?.name ?? n;
       }

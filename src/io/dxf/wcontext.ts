@@ -44,6 +44,7 @@ import { CTX_TYPES } from '../annoscale';
 import type { TextEngine } from '../../text/layout';
 import { COLUMNS_MERGED, columnsForR2018, linkColumnHead, splitColumnsForLegacy } from '../mtextcols';
 import { groupReactorMap } from '../groupreactors';
+import { layerXData, styleXData } from '../recxdata';
 
 export interface DxfWriteOptions {
   /** 기본 AC1032(R2018) */
@@ -794,12 +795,10 @@ export class WriteContext {
     }
     // APPID
     const apps = [...d.appIds.values()];
-    for (const l of layerList) if (l.xdata) for (const x of l.xdata) this.refApps.add(x.app);
-    for (const s of styles) if (s.xdata) for (const x of s.xdata) this.refApps.add(x.app);
+    for (const l of layerList) for (const x of layerXData(l) ?? []) this.refApps.add(x.app);
+    for (const s of styles) for (const x of styleXData(s) ?? []) this.refApps.add(x.app);
     for (const s of d.vports) if (s.xdata) for (const x of s.xdata) this.refApps.add(x.app);
     for (const s of d.blockRecords.values()) if (s.xdata) for (const x of s.xdata) this.refApps.add(x.app);
-    if (layerList.some((l) => l.transparency !== 255 && l.transparency >= 0)) this.refApps.add('AcCmTransparency');
-    if (layerList.some((l) => l.description)) this.refApps.add('AcAecLayerStandard');
     this.refApps.add('ACAD');
     const appKeys = new Set(apps.map((a) => tableKey(a.name)));
     if (!appKeys.has('ACAD')) {
