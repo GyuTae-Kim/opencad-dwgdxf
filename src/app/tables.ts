@@ -261,35 +261,13 @@ export function registerTableCommands(app: App): void {
         await app.run(key.slice(1));
         return;
       }
-      const cur = st.doc.header.get(key);
-      if (cur === undefined) {
-        // 머리말에 없는 이 브라우저 변수(AUTOSNAP·PICKBOX·POLARMODE …)·세션 변수(ORTHOMODE·DYNMODE …)는 변수 이름을 친 것과 같게(전에는 "없습니다")
-        const { promptSysvar, sysvarInfo } = await import('./sysvars');
-        const info = sysvarInfo(app, key.slice(1));
-        if (info && info.source !== 'header') {
-          await promptSysvar(app, ctx, info.name);
-          return;
-        }
-        ctx.print(`변수 "${ft(name)}"이(가) 이 도면에 없습니다.`, 'err');
-        return;
-      }
-      if (typeof cur === 'object') {
-        ctx.print(`${key.slice(1)} = ${ft(show(cur))} (읽기 전용)`);
-        return;
-      }
-      const r = await ctx.getPoint(`${key.slice(1)}에 대한 새 값 입력 <${ft(show(cur))}>:`, { allowText: true });
-      if (!('text' in r)) return;
-      let after: HeaderValue = r.text;
-      if (typeof cur === 'number') {
-        const n = Number(r.text);
-        if (!Number.isFinite(n)) {
-          ctx.print('숫자를 입력하십시오.', 'err');
-          return;
-        }
-        after = n;
-      }
-      const ops = setHeaderOps(st.doc, { [key]: after });
-      if (ops.length) st.session.commit({ label: key.slice(1), ops });
+      // 그 밖은 변수 이름을 친 것과 같은 길(AUTOSNAP 같은 이 브라우저 변수·ORTHOMODE 같은 세션 변수·도면 변수). 711차: 전에는 도면 변수만 머리말에 바로 써
+      // 읽기 전용(ACADVER·HANDSEED)이 바뀌고 없는 도면층·LTSCALE 0·LUNITS 99가 들어가 저장한 도면에 남았고, 점 변수는 바꿀 수 없었다
+      // (Autodesk 「SETVAR (Command)」 — 변수 이름과 새 값을 치는 것과 같은 일)
+      const { promptSysvar, sysvarInfo } = await import('./sysvars');
+      const info = sysvarInfo(app, key.slice(1));
+      if (info) await promptSysvar(app, ctx, info.name);
+      else ctx.print(`변수 "${ft(name)}"이(가) 이 도면에 없습니다.`, 'err');
     },
   });
 }

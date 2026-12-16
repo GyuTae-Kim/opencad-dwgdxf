@@ -465,7 +465,8 @@ export function registerAnnot2Commands(app: App): void {
           continue;
         }
         const shown = formatVarValue(doc, name, changes[code] !== undefined && code !== 342 && code < 340 ? changes[code] : cur[name]);
-        const v = await ctx.getPoint(`치수 변수에 대한 새 값 입력 <${ft(shown)}>:`, { allowText: true, preferNumber: true });
+        // 711차: 친 좌표 꼴 글(「2,5」)도 글 그대로 — 전에는 점으로 읽어 알림 없이 버리고 변수 이름을 다시 물었다
+        const v = await ctx.getPoint(`치수 변수에 대한 새 값 입력 <${ft(shown)}>:`, { allowText: true, preferNumber: true, rawText: true });
         if (!('text' in v)) continue;
         const pv = parseVarValue(doc, code, v.text);
         if (pv.error) {

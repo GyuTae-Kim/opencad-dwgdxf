@@ -203,13 +203,13 @@ export async function askYesNo(ctx: CommandContext, prompt: string, def: boolean
   }
 }
 
-/** 글 입력(빈칸 포함). Enter면 def */
+/** 글 입력(빈칸 포함). Enter면 def. 친 글은 좌표 꼴이어도 글 그대로(711차 rawText — 538차 askString 꼴; 전에는 그룹 설명 「1,250.00」이 「1,250」, 「10<45」가 x,y 글이 됐다). 클릭한 점은 전처럼 「x,y」 */
 export async function askText(ctx: CommandContext, prompt: string, def = ''): Promise<string> {
   const app = ctx.app;
   const prev = app.cmd.acceptSpaces;
   app.cmd.acceptSpaces = true;
   try {
-    const r = await ctx.getPoint(prompt, { allowText: true });
+    const r = await ctx.getPoint(prompt, { allowText: true, rawText: true });
     if ('text' in r) return r.text;
     if ('point' in r) return `${r.point.x},${r.point.y}`;
     return def;

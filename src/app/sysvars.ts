@@ -550,7 +550,8 @@ export async function promptSysvar(app: App, ctx: CommandContext, raw: string, a
     } else {
       // 글 변수는 "."으로 비운다(AutoCAD 문자열 변수의 "없음")
       const none = browserTextVar(info.name) ? ' 또는 없음은 . 입력' : '';
-      const r = await ctx.getPoint(`${info.name}에 대한 새 값 입력${none} <${ft(sysvarText(cur.value, cur.kind))}>:`, { allowText: true, preferNumber: true });
+      // 711차: 글 변수(PROJECTNAME 등)는 좌표 꼴 글(「1,250.00」·「10<45」)도 친 그대로 — 전에는 점으로 읽어 「1,250」이 됐다
+      const r = await ctx.getPoint(`${info.name}에 대한 새 값 입력${none} <${ft(sysvarText(cur.value, cur.kind))}>:`, { allowText: true, preferNumber: true, rawText: cur.kind === 'string' });
       if ('enter' in r) return;
       if ('point' in r) text = `${r.point.x},${r.point.y}`;
       else if ('text' in r) text = r.text;
