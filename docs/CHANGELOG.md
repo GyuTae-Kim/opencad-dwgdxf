@@ -3,6 +3,27 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-16(711차): SETVAR도 변수 이름 입력과 같은 검사를 거침
+
+주제는 리드가 정함(633차 다음 후보 ②의 글 값 물음을 모으다 찾음).
+
+**근거.** Autodesk 「SETVAR (Command)」(https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-LT-MAC/files/GUID-01E38833-6D3A-4AA5-A446-C03B44E7AB56.htm) 「You can also change the value of
+system variables at the Command prompt by entering the name of the variable and its new value.」 — 두 길은 같은 일. 「About System Variables and Bitcodes」 「Some system variables can be changed
+by the user; others are read-only.」(둘 다 검색 요지로 읽음)
+
+### 바뀐 동작
+- SETVAR로 도면 변수를 바꿀 때도 변수 이름을 칠 때와 같은 검사를 거친다(`app/tables.ts` — `promptSysvar`로). 전에는 SETVAR만 머리말에 바로 써서:
+  - 읽기 전용 변수(ACADVER·HANDSEED 등)가 바뀌었다. 이제 값만 보이고 끝난다.
+  - 없는 도면층·문자 스타일이 현재 값이 되고 LTSCALE 0·LUNITS 99가 들어가 저장한 도면에 남았다. 이제 까닭을 알리고 다시 묻는다.
+  - 점 변수(LIMMAX 등)는 「읽기 전용」이라며 바꿀 수 없었다. 이제 「1000,500」으로 바꾼다.
+  - 「1,5」처럼 좌표 꼴로 친 수는 알림 없이 명령이 끝났다. 이제 「실수가 필요합니다.」 뒤 다시 묻는다.
+- 글 변수(PROJECTNAME 등)에 친 좌표 꼴 글(「1,250.00」·「10<45」)은 친 그대로 들어간다(`app/sysvars.ts` — 변수 이름 입력도 함께).
+- DIMOVERRIDE의 새 값에 친 좌표 꼴 글(「2,5」)은 말없이 버리지 않고 값 검사가 알린다(`app/annot2.ts`).
+- 글 물음 도우미 `askText`(그룹 이름·설명, RENAME 이름, 주석 축척 이름, 구속 식 등 — `app/util2-ui.ts`)는 친 좌표 꼴 글을 친 그대로 받는다. 전에는 그룹 설명 「1,250.00」이 「1,250」,
+  「3,4,5」가 「3,4」, 「@1,2」가 「1,2」로 바뀌어 들어갔다. 클릭한 점은 전처럼 「x,y」 글.
+- 셈 자리: 진짜 App 21칸 가운데 고치기 전 16칸 틀림(`tests/app/setvar711.test.ts`). 새 원문 0.
+- 다음 후보: 633차 다음 후보 ①(블록·뷰·UCS·배치·스타일 이름 물음 — 좌표 꼴 글은 쓸 수 없는 이름이라 알림 글만 갈림) · 700차 전수 셈 「남음」의 다음 열린 항목.
+
 ## 2026-12-11(710차): 도면층 팔레트의 필터 작업도 U 한 단계 · LAYOUT 복사·삭제와 GATTE 좌표 꼴 글 가드
 
 주제는 리드가 정함(709차 다음 후보 하나 + 700차 전수 셈 「남음」의 다음 열린 항목 둘).
