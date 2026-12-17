@@ -319,9 +319,10 @@ describe('DWG 왕복', () => {
       const idx = new ScaleIndex(back);
       const ver = Number(v.slice(2));
       for (const [k, h] of Object.entries(f.handles)) {
-        if (k === 'mleader' && ver < 1021) {
-          // 725차: DXF처럼 선·문자로 나누고 확장 사전(축척 레코드)은 쓰지 않는다
-          expect(back.entityIndex.get(h)?.type, k).not.toBe('MULTILEADER');
+        if ((k === 'mleader' && ver < 1021) || (k === 'arc' && ver < 1018)) {
+          // 725차: DXF처럼 선·문자로 나누고 확장 사전(축척 레코드)은 쓰지 않는다. 726차: 호 길이 치수(R2004부터)도 R2000에서 DXF처럼 치수 그림 블록 참조로
+          if (k === 'arc') expect(back.entityIndex.get(h)?.type, k).toBe('INSERT');
+          else expect(back.entityIndex.get(h)?.type, k).not.toBe('MULTILEADER');
           expect(allRecords(back, h), k).toEqual([]);
           continue;
         }

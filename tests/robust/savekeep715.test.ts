@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { CadColor, CadDocument, DictionaryObject, Entity, HatchEntity, InsertEntity, MTextEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
+import type { CadColor, CadDocument, CadObject, DictionaryObject, Entity, HatchEntity, InsertEntity, MTextEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { ACI_RGB, nearestAci } from '../../src/core/color';
 import { decodeCadEscapes } from '../../src/core/codepage';
@@ -26,7 +26,7 @@ import { captureLayerState, listLayerStates } from '../../src/edit/layerstate/st
 import { readStandardsLink, standardsLinkOps } from '../../src/edit/layertools/standards';
 import { type EditOp, EditSession, applyOps } from '../../src/edit/session';
 import { drawingProps, emptyDrawingProps, tagsFromProps } from '../../src/io/dwgprops';
-import { HEADER_DROPPED, OBJECTS_DROPPED, VALUES_DROPPED } from '../../src/io/verloss';
+import { HEADER_DROPPED, OBJECTS_DROPPED, VALUES_DROPPED, versionLosses } from '../../src/io/verloss';
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
@@ -90,7 +90,7 @@ const KNOWN: Known[] = [
   // 판에 자리가 없는 것
   { at: (c, f) => c.path.startsWith('머리말.') && !headerIn(c.path.slice(4), f), in: below(1024), why: '그 판의 머리말에 없는 변수(headervars.ts)', told: (c) => (WRITER_HEADER.test(c.path) || c.want === STYLE_VARS.get(c.path.slice(5)) ? undefined : ['version.header_dropped', c.path.slice(4)]) },
   { at: /\.transparency$/, in: below(1018), why: '투명도는 R2004부터', told: [VALUES, '투명도'] },
-  { at: /\.color\.(rgb|name|aci)$/, in: below(1018), why: '트루컬러·색상표는 R2004부터(DWG R2000 도형은 RTTcAl로 남긴다 — PDF 언더레이·표 레코드는 자리가 없다)', told: [VALUES, '트루컬러'] },
+  { at: /\.color\.(rgb|name|aci)$/, in: below(1018), why: '트루컬러·색상표는 R2004부터(DWG R2000 도형은 RTTcAl로 남긴다 — 표 레코드는 자리가 없다)', told: [VALUES, '트루컬러'] },
   { at: /xdata(\[0\]\.items)?\.length$/, in: (f) => dwg(f) && f.ver === 1015, why: 'R2000 DWG는 트루컬러를 ACAD 확장 자료 RTTcAl로 더한다' },
   { at: /\.gradient$/, in: below(1018), why: '그라데이션은 R2004부터', told: [VALUES, '그라데이션(단색으로)'] },
   { at: /shadePlot(Mode|Resolution|Dpi)$/, in: below(1018), why: '음영 플롯은 R2004부터', told: [VALUES, '음영 플롯'] },
@@ -98,12 +98,13 @@ const KNOWN: Known[] = [
   { at: /\.flipArrow[12]$/, in: below(1021), why: '화살표 반전은 R2007부터', told: [VALUES, '치수 화살표 뒤집기'] },
   { at: /^여러 줄 문자\(단\)\.rectHeight$/, in: below(1021), why: '정한 높이 칸은 R2007부터 — 단 묶음의 ACAD_MTEXT_DEFINED_HEIGHT 확장 자료로 남는다(mtextcols.ts)' },
   { at: /^이미지\.clipInverted$/, in: below(1024), why: '뒤집은 자르기는 R2010부터', told: [VALUES, '뒤집은 자르기(보통 자르기로)'] },
-  { at: /^나선\.helix$/, in: (f) => dxf(f) && f.ver < 1021, why: 'HELIX는 R2007부터 — 스플라인으로 남는다', told: [VALUES, '나선(스플라인으로)'] },
-  { at: /^치수\((호 길이|꺾기 반지름)\)$/, in: (f) => dxf(f) && f.ver < 1018, why: '호 길이·꺾기 반지름 치수는 R2004부터 — DXF는 그림 블록 참조로(DWG는 그대로 — 725차 다음 후보)', told: ['entity.dimension_as_insert'] },
+  // 726차: 나선·호 길이/꺾기 반지름 치수·메시·밑그림도 DWG가 DXF처럼(그대로 쓰면 프록시 그림이 없어 옛 프로그램에서 보이지 않는다 — 725차 결정)
+  { at: /^나선\.helix$/, in: below(1021), why: 'HELIX는 R2007부터 — 스플라인으로 남는다(DXF·DWG)', told: [VALUES, '나선(스플라인으로)'] },
+  { at: /^치수\((호 길이|꺾기 반지름)\)$/, in: below(1018), why: '호 길이·꺾기 반지름 치수는 R2004부터 — 그림 블록 참조로(DXF·DWG)', told: ['entity.dimension_as_insert'] },
   // 725차: DWG도 DXF처럼 — 이 앱은 프록시 그림을 쓰지 않아 그 판에 없는 다중 지시선·표를 그대로 쓰면 옛 프로그램에서 보이지 않는다
   { at: /^객체 TABLESTYLE|^객체 DICTIONARY:2A\./, in: below(1018), why: '표 스타일은 R2004부터(Standard 표 스타일은 새 도면에도 있다 — 잃는 것이 없다)' },
   { at: /^다중 지시선\(|^객체 (MLEADERSTYLE|내지시선|DICTIONARY:28\.)/, in: below(1021), why: '다중 지시선은 R2007부터 — 선과 문자·블록 참조로 나눈다(DXF·DWG)', told: (c) => (/내지시선/.test(c.path) ? [OBJECTS, 'MLEADERSTYLE'] : ['entity.mleader_exploded']) },
-  { at: /^(메시|PDF 언더레이)$|^객체 (PDF 정의|ACAD_PDFDEFINITIONS\.)/, in: (f) => dxf(f) && f.ver < 1024, why: 'MESH(폴리페이스로)·PDF 언더레이는 R2010부터', told: (c) => (/^객체/.test(c.path) ? [OBJECTS, 'PDFDEFINITION'] : c.path === '메시' ? ['entity.mesh_as_polyface'] : ['entity.underlay_dropped', 'PDFUNDERLAY']) },
+  { at: /^(메시|PDF 언더레이)$|^객체 (PDF 정의|ACAD_PDFDEFINITIONS\.)/, in: below(1024), why: 'MESH(폴리페이스로)·PDF 언더레이는 R2010부터(DXF·DWG)', told: (c) => (/^객체/.test(c.path) ? [OBJECTS, 'PDFDEFINITION'] : c.path === '메시' ? ['entity.mesh_as_polyface'] : ['entity.underlay_dropped', 'PDFUNDERLAY']) },
   { at: /^여러 줄 문자\(단\)\.columns$/, in: below(1032), why: '단 칸은 R2018부터 — 그 전 판은 단 객체·확장 자료로(mtextcols.ts, 글꼴로 줄을 재야 나눈다)' },
   // 이미 아는 남은 일(ROADMAP)
   { at: /^MPOLYGON\.fillColor$/, in: dxf, why: 'ROADMAP 155차: 63의 차례를 가를 AutoCAD 실물이 없다', told: [VALUES, 'MPOLYGON 채움 색'] },
@@ -662,9 +663,9 @@ describe('725차 ① 그 판보다 새 다중 지시선(R2007)·표(R2004) — D
     return {
       kinds: { MULTILEADER: n('MULTILEADER'), ACAD_TABLE: n('ACAD_TABLE'), MLEADERSTYLE: n('MLEADERSTYLE'), TABLESTYLE: n('TABLESTYLE') },
       at: handles.map((h) => ms.find((e) => e.handle === h)?.type ?? '없음'),
-      // 나눈 다중 지시선의 문자(그 스타일)와 블록 내용·표 그림의 블록 참조(R2000 DXF의 호 길이·꺾기 반지름 치수 그림 *D는 DXF만 — 725차 다음 후보)
+      // 나눈 다중 지시선의 문자(그 스타일)와 블록 내용·표 그림의 블록 참조(R2000의 호 길이·꺾기 반지름 치수 그림 *D도 — 726차: DWG도)
       texts: ms.filter((e): e is MTextEntity => e.type === 'MTEXT').map((e) => `${decodeCadEscapes(e.text)}@${e.style}`),
-      inserts: ms.filter((e): e is InsertEntity => e.type === 'INSERT' && !e.block.startsWith('*D')).map((e) => e.block),
+      inserts: ms.filter((e): e is InsertEntity => e.type === 'INSERT').map((e) => e.block),
     };
   };
   const SPLIT = ['entity.mleader_exploded', 'entity.table_as_insert'];
@@ -693,7 +694,8 @@ describe('725차 ① 그 판보다 새 다중 지시선(R2007)·표(R2004) — D
       expect(ms.some((e) => e.type === 'MTEXT' && decodeCadEscapes(e.text) === '지시선 {\\C1;문자}' && e.style === '기울임'), `AC${ver}`).toBe(true);
       expect(ms.filter((e) => e.type === 'INSERT' && e.block === '문').length, `AC${ver}`).toBe(3);
       expect([...back.objects.values()].filter((o) => o.type === 'MLEADERSTYLE')).toEqual([]);
-      expect(saveLossLines(saveLosses(w.warnings)).filter((l) => /MLEADERSTYLE/.test(l))).toEqual([`${OBJECTS_DROPPED} (1): MLEADERSTYLE`]);
+      // 726차: 그 판에 없는 PDF 정의도(PDF 밑그림을 빼므로 — DXF와 같다)
+      expect(saveLossLines(saveLosses(w.warnings)).filter((l) => /MLEADERSTYLE/.test(l))).toEqual([`${OBJECTS_DROPPED} (2): MLEADERSTYLE, PDFDEFINITION`]);
       const t = writeDwg(tableFieldDocument().doc, { version: `AC${ver}` as never });
       const tb = readCadFile(t.data);
       expect(tb.blocks.get(MODEL_SPACE)!.entities.map((e) => e.type).sort(), `AC${ver}`).toEqual(ver === 1015 ? ['INSERT', 'MTEXT', 'TEXT'] : ['ACAD_TABLE', 'MTEXT', 'TEXT']);
@@ -717,17 +719,18 @@ describe('725차 ① 그 판보다 새 다중 지시선(R2007)·표(R2004) — D
   });
 });
 
+/** 그 도형을 이 판에서 읽은 것처럼(원본 본문·지문 — 바이트는 쓰지 않고 계획만 본다) */
+const asRead = (e: Entity, ver: number): void => {
+  e.dwgRaw = { version: `AC${ver}`, typeName: e.type, typeNum: 0, data: new Uint8Array(0), dataBits: 0, handles: new Uint8Array(0), handleBits: 0, fingerprint: fingerprint(e) };
+};
+const planOf = (doc: CadDocument, ver: number) => {
+  const ctx = new WCtx(doc, ver, []);
+  ctx.plan();
+  const ents = ctx.blocks.find((b) => b.key === MODEL_SPACE)!.ents;
+  return { ents, objects: ctx.objects.map((p) => p.o.type) };
+};
+
 describe('725차 ② R2004·R2000 DWG — 같은 판의 원본 본문(AutoCAD가 쓴 그림 포함)이 그대로인 다중 지시선·표는 나누지 않고 그 스타일도 둔다', () => {
-  /** 그 도형을 이 판에서 읽은 것처럼(원본 본문·지문 — 바이트는 쓰지 않고 계획만 본다) */
-  const asRead = (e: Entity, ver: number): void => {
-    e.dwgRaw = { version: `AC${ver}`, typeName: e.type, typeNum: 0, data: new Uint8Array(0), dataBits: 0, handles: new Uint8Array(0), handleBits: 0, fingerprint: fingerprint(e) };
-  };
-  const planOf = (doc: CadDocument, ver: number) => {
-    const ctx = new WCtx(doc, ver, []);
-    ctx.plan();
-    const ents = ctx.blocks.find((b) => b.key === MODEL_SPACE)!.ents;
-    return { ents, objects: ctx.objects.map((p) => p.o.type) };
-  };
   it('R2004: 원본 본문 다중 지시선 하나는 그대로(스타일 둘도), 고친 다른 하나는 나눈다', () => {
     const doc = fullDocument().doc;
     const mls = doc.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER');
@@ -749,5 +752,136 @@ describe('725차 ② R2004·R2000 DWG — 같은 판의 원본 본문(AutoCAD가
     const q = planOf(tableFieldDocument().doc, 1015);
     expect(q.ents.filter((x) => x.e.type === 'ACAD_TABLE').map((x) => [!!x.raw, !!x.asInsert])).toEqual([[false, true]]);
     expect(q.objects.filter((t) => t === 'TABLESTYLE')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 726차
+// ---------------------------------------------------------------------------
+
+/** 새 도면 + PDF·DWF·DGN 밑그림 하나씩(정의 사전과 함께) */
+function underlayDocument(): CadDocument {
+  const doc = createNewDocument('metric');
+  const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
+  const ms = doc.blocks.get(MODEL_SPACE)!;
+  let seq = 0x8000;
+  const h = (): string => (seq++).toString(16).toUpperCase();
+  for (const kind of ['PDF', 'DWF', 'DGN']) {
+    const dict: DictionaryObject = { type: 'DICTIONARY', handle: h(), owner: root.handle, reactors: [root.handle], entries: new Map(), hardOwner: false, cloning: 1 };
+    const def = { type: `${kind}DEFINITION`, handle: h(), owner: dict.handle, reactors: [dict.handle], fileName: `시트.${kind.toLowerCase()}`, name: '1' } as CadObject;
+    dict.entries.set('시트 - 1', def.handle);
+    root.entries.set(`ACAD_${kind}DEFINITIONS`, dict.handle);
+    doc.objects.set(dict.handle, dict);
+    doc.objects.set(def.handle, def);
+    const u = { ...entityDefaults(), type: `${kind}UNDERLAY`, handle: h(), owner: ms.recordHandle, definition: def.handle, insert: { x: 1, y: 2, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, flags: 2, contrast: 50, fade: 0, clipBoundary: [] } as unknown as Entity;
+    ms.entities.push(u);
+    doc.entityIndex.set(u.handle, u);
+  }
+  doc.header.set('$HANDSEED', h());
+  return doc;
+}
+
+describe('726차 ① 그 판보다 새 나선(R2007)·메시(R2010)·밑그림(PDF R2010·DWF·DGN R2007)·호 길이/꺾기 반지름 치수(R2004) — DWG도 DXF처럼 스플라인·폴리페이스 메시·뺌·그림 블록 참조로(같은 결과·같은 저장 전 확인)', () => {
+  /** 넷의 자리(핸들)에 다시 읽은 종류, 밑그림 정의 수 */
+  const NEW_KIND = (e: Entity): boolean => (e.type === 'SPLINE' && !!e.helix) || e.type === 'MESH' || e.type.endsWith('UNDERLAY') || (e.type === 'DIMENSION' && !!e.subtype);
+  const kindOf = (e: Entity | undefined): string => {
+    if (!e) return '없음';
+    if (e.type === 'SPLINE') return e.helix ? 'HELIX' : 'SPLINE';
+    if (e.type === 'POLYLINE') return `POLYLINE(${e.kind} ${e.mCount}·${e.nCount})`;
+    if (e.type === 'INSERT') return `INSERT(${e.block})`;
+    if (e.type === 'DIMENSION') return e.subtype ?? 'DIMENSION';
+    return e.type;
+  };
+  const CODES = ['entity.dimension_as_insert', 'entity.dimension_dropped', 'entity.underlay_dropped', 'entity.mesh_as_polyface', 'entity.invalid_dropped'];
+  const shape = (src: CadDocument, w: { data: Uint8Array; warnings: ReadWarning[] }) => {
+    const back = readCadFile(w.data);
+    expect(back.warnings, '읽기 경고').toEqual([]);
+    const ms = back.blocks.get(MODEL_SPACE)!.entities;
+    const values = (w.warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+    const objects = (w.warnings.find((x) => x.code === OBJECTS)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+    return {
+      at: src.blocks.get(MODEL_SPACE)!.entities.filter(NEW_KIND).map((e) => `${e.handle} ${kindOf(ms.find((x) => x.handle === e.handle))}`),
+      defs: [...back.objects.values()].filter((o) => /^(PDF|DWF|DGN)DEFINITION$/.test(o.type)).map((o) => o.type).sort(),
+      // 저장 전 확인 줄(바꾸거나 뺀 도형)과 판별 손실의 나선·밑그림 정의
+      lines: saveLossLines(saveLosses(w.warnings.filter((x) => CODES.includes(x.code)))).sort(),
+      helix: values['나선(스플라인으로)'] ?? 0,
+      defsDropped: Object.entries(objects).filter(([k]) => /DEFINITION$/.test(k)).sort(),
+    };
+  };
+  it.each([1032, 1027, 1024, 1018, 1015])('AC%s — DWG와 DXF가 같다', (ver) => {
+    for (const make of [() => fullDocument().doc, underlayDocument]) {
+      const got = (['dwg', 'dxf'] as const).map((ext) => {
+        const doc = make();
+        return shape(doc, writeAs(doc, { ext, ver }));
+      });
+      expect(got[0], `AC${ver}`).toEqual(got[1]);
+      // 그 판에 있으면 그대로
+      const src = make().blocks.get(MODEL_SPACE)!.entities.filter(NEW_KIND);
+      const since = (e: Entity): number => (e.type === 'DIMENSION' ? 1018 : e.type === 'SPLINE' || e.type === 'DWFUNDERLAY' || e.type === 'DGNUNDERLAY' ? 1021 : 1024);
+      expect(got[0]!.at.filter((x, i) => ver >= since(src[i]!) && x !== `${src[i]!.handle} ${kindOf(src[i])}`), `AC${ver}`).toEqual([]);
+    }
+  });
+
+  it('DWG R2004·R2000: 나선은 스플라인, 메시는 폴리페이스 메시(정점 5·면 4), 밑그림 셋과 정의는 빼고 알리며, R2000은 호 길이·꺾기 반지름 치수를 그 그림 블록 참조로', () => {
+    for (const ver of [1018, 1015]) {
+      const full = fullDocument();
+      const hs = new Map([...full.label].map(([h, n]) => [n, h]));
+      const dims = ['치수(호 길이)', '치수(꺾기 반지름)'].map((n) => full.doc.entityIndex.get(hs.get(n)!) as Extract<Entity, { type: 'DIMENSION' }>);
+      const w = writeDwg(full.doc, { version: `AC${ver}` as never });
+      const ms = readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities;
+      const at = (h: string | undefined) => kindOf(ms.find((x) => x.handle === h));
+      expect(['나선', '메시', 'PDF 언더레이'].map((n) => at(hs.get(n))), `AC${ver}`).toEqual(['SPLINE', 'POLYLINE(polyface 5·4)', '없음']);
+      expect(dims.map((d) => at(d.handle)), `AC${ver}`).toEqual(ver === 1015 ? dims.map((d) => `INSERT(${d.block})`) : ['ARC_DIMENSION', 'LARGE_RADIAL_DIMENSION']);
+      const lines = saveLossLines(saveLosses(w.warnings));
+      expect(lines.filter((l) => /치수 종류|밑그림|MESH|DEFINITION/.test(l)).sort(), `AC${ver}`).toEqual([
+        ...(ver === 1015 ? ['이 버전에 없는 치수 종류를 치수 그림 블록의 삽입으로 썼습니다. (2): ARC_DIMENSION, LARGE_RADIAL_DIMENSION'] : []),
+        '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다. (1): PDFUNDERLAY',
+        '이 버전에 없는 MESH를 폴리페이스 메시로 썼습니다. (1)',
+        `${OBJECTS_DROPPED} (2): MLEADERSTYLE, PDFDEFINITION`,
+      ].sort());
+      expect(lines.some((l) => l.startsWith(VALUES_DROPPED) && l.includes('나선(스플라인으로) 1')), `AC${ver}`).toBe(true);
+      const u = writeDwg(underlayDocument(), { version: `AC${ver}` as never });
+      const ub = readCadFile(u.data);
+      expect(ub.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type.endsWith('UNDERLAY'))).toEqual([]);
+      expect([...ub.objects.values()].filter((o) => o.type.endsWith('DEFINITION'))).toEqual([]);
+      expect(saveLossLines(saveLosses(u.warnings)).sort(), `AC${ver}`).toEqual([
+        '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다. (3): PDFUNDERLAY, DWFUNDERLAY, DGNUNDERLAY',
+        `${OBJECTS_DROPPED} (3): PDFDEFINITION, DWFDEFINITION, DGNDEFINITION`,
+      ].sort());
+    }
+  });
+
+  it('가드 — R2010 뒤 DWG는 전처럼 나선·메시·밑그림·치수를 그대로 쓰고 묻지 않는다', () => {
+    for (const ver of [1032, 1027, 1024]) {
+      const w = writeDwg(underlayDocument(), { version: `AC${ver}` as never });
+      expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type), `AC${ver}`).toEqual(['PDFUNDERLAY', 'DWFUNDERLAY', 'DGNUNDERLAY']);
+      expect(saveLossLines(saveLosses(w.warnings)), `AC${ver}`).toEqual([]);
+    }
+  });
+});
+
+describe('726차 ② R2004·R2000 DWG — 같은 판의 원본 본문(AutoCAD가 쓴 그림 포함)이 그대로인 나선·메시·밑그림·치수는 바꾸지 않고 밑그림 정의도 둔다', () => {
+  it('R2004: 원본 본문 나선·메시·PDF 밑그림은 그대로(PDF 정의도 — 저장 전 확인에 묻지 않는다), 없으면 바꾸거나 뺀다', () => {
+    const full = fullDocument();
+    const hs = new Map([...full.label].map(([h, n]) => [n, h]));
+    const pick = ['나선', '메시', 'PDF 언더레이'].map((n) => full.doc.entityIndex.get(hs.get(n)!)!);
+    for (const e of pick) asRead(e, 1018);
+    const p = planOf(full.doc, 1018);
+    expect(pick.map((e) => [e.type, !!p.ents.find((x) => x.e.handle === e.handle)?.raw])).toEqual([['SPLINE', true], ['MESH', true], ['PDFUNDERLAY', true]]);
+    expect(p.objects.filter((t) => t === 'PDFDEFINITION')).toHaveLength(1);
+    const lines = saveLossLines(saveLosses(versionLosses(full.doc, 'dwg', 1018)));
+    // 판별 손실은 원본 본문이 있으면 세지 않는다(쓰기와 같은 판단 — 고쳤는지는 보지 않는다)
+    expect(lines.filter((l) => /나선|PDFDEFINITION/.test(l))).toEqual([]);
+    const q = planOf(fullDocument().doc, 1018);
+    expect(q.ents.filter((x) => x.e.type === 'MESH' || x.e.type === 'PDFUNDERLAY' || (x.e.type === 'SPLINE' && x.e.helix))).toEqual([]);
+    expect(q.objects.filter((t) => t === 'PDFDEFINITION')).toEqual([]);
+  });
+  it('R2000: 원본 본문 호 길이 치수는 그대로, 없으면 그림 블록 참조로', () => {
+    const full = fullDocument();
+    const h = [...full.label].find(([, n]) => n === '치수(호 길이)')![0];
+    asRead(full.doc.entityIndex.get(h)!, 1015);
+    const at = (doc: CadDocument) => planOf(doc, 1015).ents.find((x) => x.e.handle === h)!;
+    expect([at(full.doc).e.type, !!at(full.doc).raw]).toEqual(['DIMENSION', true]);
+    expect([at(fullDocument().doc).e.type, !!at(fullDocument().doc).raw]).toEqual(['INSERT', false]);
   });
 });

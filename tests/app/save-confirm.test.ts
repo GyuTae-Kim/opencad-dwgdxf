@@ -4,10 +4,16 @@
  * 취소하면 파일을 내지 않고(도면은 고친 상태 그대로), 확인하면 저장한다. 손실이 없으면 묻지 않는다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
+import { type Entity, MODEL_SPACE, entityDefaults } from '../../src/core/model';
+import { packMesh } from '../../src/core/meshdata';
 import { makeMLeader } from '../../src/app/annotate';
+import { dimensionBlockOps } from '../../src/app/dimcmds';
 import { registerSaveCommands } from '../../src/app/save';
 import { scriptVars } from '../../src/app/script';
+import { pdfAttachOps } from '../../src/edit/blkcmds/attach';
+import { createArcLengthDimension } from '../../src/edit/dim/create';
+import { placeIn } from '../../src/edit/dim/vars';
+import { helixEntity } from '../../src/edit/helix';
 import { createTable, setText } from '../../src/edit/table/model';
 import { addTableOps, saveTableStyleOps } from '../../src/edit/table/ops';
 import { defaultTableStyle } from '../../src/edit/table/style';
@@ -206,5 +212,53 @@ describe('725차: 다중 지시선·표가 있는 도면을 R2004·R2000 DWG로 
     expect(dwg.types).toEqual(dxf.types);
     expect(dwg.types).not.toContain('MULTILEADER');
     expect(dwg.types.includes('ACAD_TABLE')).toBe(ver === 'AC1018');
+  });
+});
+
+describe('726차: 나선·메시·PDF 밑그림·호 길이 치수가 있는 도면을 R2004·R2000 DWG로 저장하면 DXF처럼 스플라인·폴리페이스 메시·뺌·그림 블록 참조로 쓰고, 저장 전 확인이 DXF와 같은 줄을 보인다', () => {
+  /** 나선(HELIX 명령과 같은 함수)·메시·PDF 밑그림(PDFATTACH와 같은 함수)·호 길이 치수(DIMARC와 같은 함수·치수 그림 블록)를 더한 진짜 App에서 QSAVE */
+  const save = async (format: 'dwg' | 'dxf', ver: string): Promise<{ rows: string[]; types: string[] }> => {
+    const h = setup([]);
+    h.doc.format = format;
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = fmt === 'dwg' ? writeDwg(h.doc, { version: version as never }) : writeDxf(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    const s = h.st.session;
+    const nh = (): string => s.newHandle();
+    const p = (x: number, y: number, z = 0) => ({ x, y, z });
+    const helix: Entity = { ...helixEntity({ center: p(0, 0), baseRadius: 10, topRadius: 10, startAngle: 0, turns: 2, height: 20, ccw: true }, entityDefaults()), handle: nh() };
+    const mesh = { ...entityDefaults(), type: 'MESH', handle: nh(), ...packMesh([p(30, 0), p(40, 0), p(40, 10), p(30, 10)], [[0, 1, 2, 3]], [[0, 1], [1, 2], [2, 3], [3, 0]]), subdivision: 0 } as Entity;
+    s.commit({ label: 'HELIX·MESH', ops: [helix, mesh].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    s.commit({ label: 'PDFATTACH', ops: pdfAttachOps(h.doc, { fileName: 'plan726.pdf', page: 1, space: MODEL_SPACE, insert: p(50, 0), scale: 1, rotation: 0, insunits: 4, props: entityDefaults() }, nh).ops });
+    const dim = createArcLengthDimension(h.doc, p(100, 0), 10, 0, Math.PI / 2, p(110, 10));
+    placeIn(h.doc, MODEL_SPACE, dim);
+    const blockOps = dimensionBlockOps(h.st, dim, false);
+    dim.handle = nh();
+    s.commit({ label: 'DIMARC', ops: [...blockOps, { kind: 'add', block: MODEL_SPACE, entity: dim }] });
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 0 || !!document.querySelector('.dialog'));
+    const rows = [...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '');
+    const ok = [...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined;
+    ok?.click();
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`${format}-${ver}`]);
+    const types = readCadFile(files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'SPLINE' && e.helix ? 'HELIX' : e.type)).sort();
+    document.body.replaceChildren();
+    return { rows, types };
+  };
+
+  it.each(['AC1018', 'AC1015'])('%s', async (ver) => {
+    const dwg = await save('dwg', ver);
+    const dxf = await save('dxf', ver);
+    expect([...dwg.rows].sort()).toEqual([...dxf.rows].sort());
+    for (const said of ['MESH를 폴리페이스 메시로 썼습니다', '밑그림을 쓰지 않았습니다', '나선(스플라인으로)', 'PDFDEFINITION']) expect(dwg.rows.some((r) => r.includes(said)), said).toBe(true);
+    expect(dwg.rows.some((r) => r.includes('치수 종류를 치수 그림 블록의 삽입으로 썼습니다'))).toBe(ver === 'AC1015');
+    expect(dwg.types).toEqual(dxf.types);
+    expect(dwg.types).toEqual([ver === 'AC1015' ? 'INSERT' : 'DIMENSION', 'POLYLINE', 'SPLINE']);
   });
 });

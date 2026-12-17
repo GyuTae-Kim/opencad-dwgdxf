@@ -41,11 +41,11 @@ import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
 import { HEADER_VARS } from '../../dxf/headervars';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../../core/codepage';
 import { proxyEntities } from '../../../edit/geom/proxygeom';
-import { type MLeaderNames, explodeMLeaderWith, mleaderNames } from '../../mlexplode';
+import { type MLeaderNames, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames } from '../../mlexplode';
 import { missingArrowBlocks } from '../../../edit/dim/arrows';
 import { packPoly, polyCount } from '../../../core/polyverts';
 import { fingerprint } from '../rawbody';
-import { R2000, R2004, R2007, R2018 } from '../version';
+import { R2000, R2004, R2007, R2010, R2018 } from '../version';
 import { dxfSatText, encodeSatBytes, satVersion } from '../../acis';
 import { ClassTable } from './classes';
 import { type TextEncoderCp, encoderFor } from './codepage';
@@ -161,6 +161,23 @@ export interface PLayout {
 
 /** 원본 본문만 있으면 쓸 수 있는 도형 */
 const RAW_ONLY_ENTITIES = new Set(['UNKNOWN', 'REGION', '3DSOLID', 'BODY', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE', 'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'NURBSURFACE', 'OLE2FRAME', 'OLEFRAME']);
+
+/** 그 종류가 생긴 판 — 그 전 판에는 DXF 쓰기처럼 바꾸거나 뺀다(726차 — WCtx.olderForm). 0 = 모든 판에 있다 */
+function kindSince(e: Entity): number {
+  switch (e.type) {
+    case 'SPLINE':
+      return e.helix ? R2007 : 0;
+    case 'MESH':
+    case 'PDFUNDERLAY':
+      return R2010;
+    case 'DWFUNDERLAY':
+    case 'DGNUNDERLAY':
+      return R2007;
+    case 'DIMENSION':
+      return e.subtype ? R2004 : 0;
+  }
+  return 0;
+}
 
 /** 모델 값으로 쓸 수 있는 객체 */
 const NATIVE_OBJECTS = new Set([
@@ -358,9 +375,9 @@ export class WCtx {
   private acadArrays: boolean | undefined;
   /** 프록시 그림으로 바꿔 쓴 사용자 객체 수 */
   private proxyConverted: number | undefined;
-  /** R2004·R2000에 원본 본문(같은 판·고치지 않음) 그대로 쓰는 다중 지시선·표가 있는지 — 있으면 그 판에 없는 스타일도 빼지 않는다(725차) */
-  private readonly keepOld = { MLEADERSTYLE: false, TABLESTYLE: false };
-  /** 나눠 쓴 다중 지시선의 확장 사전(대문자 핸들) — 그것과 그 아래(주석 축척 레코드 등)는 쓰지 않는다(DXF 쓰기와 같다) */
+  /** R2004·R2000에 원본 본문(같은 판·고치지 않음) 그대로 쓰는 다중 지시선·표가 있는지 — 있으면 그 판에 없는 스타일도 빼지 않는다(725차). 밑그림이면 그 정의도(726차) */
+  private readonly keepOld: Record<string, boolean> = { MLEADERSTYLE: false, TABLESTYLE: false, PDFDEFINITION: false, DWFDEFINITION: false, DGNDEFINITION: false };
+  /** 나눠 쓴 다중 지시선(726차: 다른 종류로 바꾸거나 뺀 메시·밑그림·치수도)의 확장 사전(대문자 핸들) — 그것과 그 아래(주석 축척 레코드 등)는 쓰지 않는다(DXF 쓰기와 같다) */
   private readonly lostXdicts = new Set<string>();
   /** 다중 지시선을 나눌 때 푸는 문자 스타일·블록 이름 */
   private mlNames: MLeaderNames | undefined;
@@ -797,6 +814,15 @@ export class WCtx {
           }
           continue;
         }
+        // 726차: 나선·메시·밑그림·호 길이/꺾기 반지름 치수도 그 판에 없으면 DXF 쓰기처럼 그 판에 있는 꼴로(빼거나)
+        const older = this.olderForm(e);
+        if (older) {
+          for (const x of older) {
+            const pe = this.planEntity(x, dropped);
+            if (pe) pb.ents.push(pe);
+          }
+          continue;
+        }
         // 원본 본문으로 쓸 수 없는 사용자 객체: 프록시 그림이 있으면 보이는 모양을 보통 도형으로 남긴다(DXF 쓰기와 같다)
         if (e.type === 'UNKNOWN' && e.graphics?.length && !(this.useRaw && e.dwgRaw?.version === this.verStr)) {
           const dec = decoderFor(codepageToEncoding(this.doc.codepage || 'ANSI_1252'));
@@ -861,6 +887,7 @@ export class WCtx {
       pe.raw = raw;
       if (e.type === 'MULTILEADER' && this.ver < R2007) this.keepOld.MLEADERSTYLE = true;
       if (e.type === 'ACAD_TABLE' && this.ver < R2004) this.keepOld.TABLESTYLE = true;
+      if (e.type.endsWith('UNDERLAY')) this.keepOld[e.type.replace('UNDERLAY', 'DEFINITION')] = true;
     } else if (sat) pe.acisSat = sat;
     else if (RAW_ONLY_ENTITIES.has(e.type) && !(e.type === 'OLE2FRAME' && e.ole)) {
       const t = e.type === 'UNKNOWN' ? e.originalType : e.type;
@@ -945,8 +972,9 @@ export class WCtx {
       if (layoutHandles.has(key)) continue;
       const h = this.take(o.handle || key);
       const po: PObj = { o: dbColorFromRaw(o), h };
-      // 725차: 나눠 쓴 다중 지시선의 확장 사전과 그 아래, 그 판에 없는 다중 지시선·테이블 스타일(DXF 쓰기처럼 — Standard 아닌 것은 io/verloss.ts가 센다)
-      if (this.underLostXdict(o) || this.oldStyleDropped(o)) {
+      // 725차: 나눠 쓴 다중 지시선의 확장 사전과 그 아래, 그 판에 없는 다중 지시선·테이블 스타일(DXF 쓰기처럼 — Standard 아닌 것은 io/verloss.ts가 센다).
+      // 726차: 뺀 밑그림의 정의도(io/verloss.ts가 센다)
+      if (this.underLostXdict(o) || this.oldKindDropped(o)) {
         this.silent.add(h);
         oldDropped = true;
         continue;
@@ -1173,11 +1201,64 @@ export class WCtx {
     return false;
   }
 
-  /** 그 판에 없는 스타일(다중 지시선 스타일 R2007부터·테이블 스타일 R2004부터)이라 뺄지 — 그 판에 원본 본문 그대로 쓰는 다중 지시선·표가 있으면 둔다 */
-  private oldStyleDropped(o: CadObject): boolean {
+  /**
+   * 그 판에 없는 스타일(다중 지시선 스타일 R2007부터·테이블 스타일 R2004부터)·밑그림 정의(PDF R2010부터·DWF·DGN R2007부터 — 726차)라 뺄지.
+   * 그 판에 원본 본문 그대로 쓰는 다중 지시선·표·밑그림이 있으면 둔다
+   */
+  private oldKindDropped(o: CadObject): boolean {
     if (o.type === 'MLEADERSTYLE') return this.ver < R2007 && !this.keepOld.MLEADERSTYLE;
     if (o.type === 'TABLESTYLE') return this.ver < R2004 && !this.keepOld.TABLESTYLE;
+    if (o.type === 'PDFDEFINITION') return this.ver < R2010 && !this.keepOld.PDFDEFINITION;
+    if (o.type === 'DWFDEFINITION' || o.type === 'DGNDEFINITION') return this.ver < R2007 && !this.keepOld[o.type];
     return false;
+  }
+
+  /**
+   * 726차: 그 판보다 새 종류를 DXF 쓰기(io/dxf/wconvert.ts)처럼 그 판에 있는 꼴로 — 나선(R2007부터)은 스플라인, 메시(R2010부터)는 폴리페이스 메시,
+   * 밑그림(PDF R2010부터·DWF·DGN R2007부터)은 뺀다, 호 길이·꺾기 반지름 치수(R2004부터)는 치수 그림 블록 참조. 이 앱은 프록시 그림을 쓰지 않아 그대로 쓰면
+   * 옛 AutoCAD·다른 프로그램에서 보이지 않는다(725차 결정). null = 그대로(그 판에 있거나 같은 판 원본 본문 — 그 그림 포함), [] = 뺀다
+   */
+  private olderForm(e: Entity): Entity[] | null {
+    if (this.ver >= kindSince(e) || this.rawFor(e, parseHandle(e.handle))) return null;
+    if (e.type === 'SPLINE') {
+      // 나선은 스플라인으로 근사한 곡선이라 나선 칸만 뺀다(DXF 쓰기와 같다 — 잃는 값은 io/verloss.ts가 센다)
+      const s = { ...e };
+      delete s.helix;
+      return [s];
+    }
+    if (e.xdict) this.lostXdicts.add(e.xdict.toUpperCase());
+    if (e.type === 'MESH') {
+      const pl = meshPolyface(e);
+      if (!pl) {
+        this.warnType('entity.invalid_dropped', '모양이 잘못된 객체를 쓰지 않았습니다.', e.type);
+        return [];
+      }
+      this.warn('entity.mesh_as_polyface', '이 버전에 없는 MESH를 폴리페이스 메시로 썼습니다.');
+      return [pl];
+    }
+    if (e.type === 'DIMENSION') {
+      if (!e.block || !this.block(e.block)) {
+        this.warnType('entity.dimension_dropped', '이 버전에 없는 치수 종류에 그림 블록이 없어 쓰지 않았습니다.', e.subtype!);
+        return [];
+      }
+      this.warnType('entity.dimension_as_insert', '이 버전에 없는 치수 종류를 치수 그림 블록의 삽입으로 썼습니다.', e.subtype!);
+      return [blockInsert(e, e.block, { x: 0, y: 0, z: 0 })];
+    }
+    this.warnType('entity.underlay_dropped', '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다.', e.type);
+    return [];
+  }
+
+  /** DXF 쓰기의 경고처럼 종류마다 센다(같은 경고 세부·같은 저장 전 확인 줄 — 726차) */
+  private warnType(code: string, message: string, type: string): void {
+    const w = this.warnings.find((x) => x.code === code);
+    if (!w) {
+      this.warnings.push({ code, message, count: 1, detail: { items: [type], types: { [type]: 1 } } });
+      return;
+    }
+    w.count = (w.count ?? 1) + 1;
+    const d = w.detail as { items: string[]; types: Record<string, number> };
+    if (!d.items.includes(type)) d.items.push(type);
+    d.types[type] = (d.types[type] ?? 0) + 1;
   }
 
   /** 모델 값만으로 쓸 수 있는 객체인지 */
