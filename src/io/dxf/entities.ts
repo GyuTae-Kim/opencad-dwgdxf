@@ -57,6 +57,7 @@ import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOver
 import { parseArcAlignedText } from './arctext';
 import { applyMviewXData } from '../mview';
 import { applyMTextSaveXData } from '../dwg/xdata';
+import { NEWER_KINDS } from './rawkeep';
 
 export interface EntityContext {
   version: string;
@@ -67,6 +68,8 @@ export interface EntityContext {
   badSizes?: Map<string, number>;
   /** 정수 칸(60~79·90~99 — 플래그·정렬·개수 등)을 정수로 읽지 못한 객체 수(종류별) — 그 칸은 0으로 읽는다(512차, 리더가 경고로 알림) */
   badInts?: Map<string, number>;
+  /** 그 판보다 새 종류라 원본 태그를 남긴 도형(727차 — 리더가 읽기를 마친 뒤 지문을 단다, io/dxf/rawkeep.ts) */
+  rawKept?: Entity[];
 }
 
 interface Common {
@@ -1840,8 +1843,22 @@ const MODELED_TYPES = new Set([
 ]);
 
 export function parseEntity(rec: DxfRecord, ctx: EntityContext): Entity | null {
-  const keepRaw = RAW_TYPES.has(rec.type) || ACIS_TYPES.has(rec.type) || !MODELED_TYPES.has(rec.type);
+  // 727차: 그 판보다 새 종류(R13 뒤 옛 판 DXF — AutoCAD가 프록시 그림과 함께 그대로 쓴다)는 원본 태그와 그림을 남긴다(같은 판 DXF로 고치지 않고 쓸 때 그대로 — io/dxf/rawkeep.ts)
+  const since = NEWER_KINDS[rec.type];
+  const ver = since ? Number(ctx.version.slice(2)) : 0;
+  const old = since !== undefined && ver > 1009 && ver < since;
+  const keepRaw = old || RAW_TYPES.has(rec.type) || ACIS_TYPES.has(rec.type) || !MODELED_TYPES.has(rec.type);
   const c = splitCommon(rec, keepRaw);
+  const e = entityOf(rec, ctx, c);
+  if (old && e && c.raw) {
+    e.dxfRaw = { version: ctx.version, type: rec.type, tags: c.raw, fingerprint: '' };
+    if (c.graphics) e.dxfRaw.graphics = c.graphics;
+    (ctx.rawKept ??= []).push(e);
+  }
+  return e;
+}
+
+function entityOf(rec: DxfRecord, ctx: EntityContext, c: Common): Entity | null {
   if (c.badCoord) {
     const bad = (ctx.badCoords ??= new Map());
     bad.set(rec.type, (bad.get(rec.type) ?? 0) + 1);

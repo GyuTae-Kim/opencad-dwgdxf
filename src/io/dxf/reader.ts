@@ -21,6 +21,7 @@ import { finalizeDocument } from '../../core/finalize';
 import { PolyAccum } from '../../core/polyverts';
 import { type DxfRecord, type DxfSource, type RecordStream, isStringCode, openDxf } from './records';
 import { type EntityContext, parseEntity, parseVertex } from './entities';
+import { keepDxfRaw } from './rawkeep';
 import { createTableHandles, readTableEntry, resolveDimStyleHandles } from './tables';
 import { parseObject } from './objects';
 import { foldRepeats } from './repeat';
@@ -363,7 +364,9 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     doc.warnings.push({ code: 'entity.limit', message: `객체가 너무 많아 ${skipped}개를 읽지 않았습니다.`, count: skipped });
   }
   options.onProgress?.(1);
-  return finalizeDocument(doc);
+  const done = finalizeDocument(doc);
+  if (ctx.rawKept) keepDxfRaw(done, ctx.rawKept);
+  return done;
 }
 
 /** 핸들이 없는 객체(R12 등)에 $HANDSEED 이후 핸들을 붙인다. 선택·편집이 핸들로 객체를 찾는다. */

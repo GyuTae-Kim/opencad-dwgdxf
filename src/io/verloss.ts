@@ -23,6 +23,7 @@ import { drawingProps } from './dwgprops';
 import { nextHandle } from './mlattr-write';
 import { FRAME_AS_POLYLINE, framePolyline, withFrameLink } from './mtextframe';
 import { blockUnitsXData, dimStyleXData, oldDimOverrides, oldDimXData } from './recxdata';
+import { dxfRawFor } from './dxf/rawkeep';
 
 type Ext = 'dwg' | 'dxf';
 
@@ -261,8 +262,13 @@ function changedDocVar(key: string, raw: unknown): string | null {
 export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
   const dxf = ext === 'dxf';
   const r12 = ver <= 1009;
-  /** DWG 쓰기가 원본 본문(그 판에서 읽은 것)으로 쓰는 객체 — 그 판에 없는 종류도 바꾸지 않는다(725·726차 — io/dwg/writer/context.ts). 고쳤는지는 보지 않는다 */
-  const sameRaw = (e: Entity): boolean => !dxf && (e as { dwgRaw?: { version: string } }).dwgRaw?.version === `AC${ver}`;
+  /**
+   * 쓰기가 원본(그 판에서 읽은 것)으로 쓰는 객체 — 그 판에 없는 종류도 바꾸지 않는다. DWG는 원본 본문(725·726차 — io/dwg/writer/context.ts, 고쳤는지는 보지 않는다),
+   * DXF는 원본 태그(727차 — io/dxf/rawkeep.ts, 쓰기와 같은 판단)
+   */
+  const sameRaw = (e: Entity): boolean => (dxf ? !!e.dxfRaw && !!dxfRawFor(e, ver) : e.dwgRaw?.version === `AC${ver}`);
+  /** 쓰기가 통째로 빼는 도형 — 그 값(색·투명도·선가중치 …)은 따로 세지 않는다: 뺀 객체의 경고가 알린다(727차 — 전에는 「객체는 남습니다」 줄에 한 번 더 셌다) */
+  const dropsWhole = (e: Entity): boolean => (/UNDERLAY$/.test(e.type) ? ver < (e.type === 'PDFUNDERLAY' ? 1024 : 1021) && !sameRaw(e) : r12 && R12_DROPPED.has(e.type));
   const values: Record<string, number> = {};
   const add = (kind: string, n = 1): void => {
     if (n) values[kind] = (values[kind] ?? 0) + n;
@@ -289,6 +295,7 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
       // 외부 참조 블록은 정의만 쓴다(내용은 참조 파일에 있다)
       if (b.flags & 12) continue;
       for (const e of b.entities) {
+        if (dropsWhole(e)) continue;
         if (ver < 1018) common(e);
         if (ver < 1024 && (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE') && e.overrides) {
           // R12의 지시선·공차와 R2004 전의 호 길이·꺾기 반지름 치수(DXF — 726차: DWG도)는 다른 경고가 알린다(폴리선으로·없음·그림 블록 참조로)
@@ -380,9 +387,8 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     for (const d of doc.objects.values())
       if (d.type === 'DICTIONARY' || d.type === 'ACDBDICTIONARYWDFLT') for (const [k, h] of (d as DictionaryObject).entries) keys.set(h.toUpperCase(), { key: k, dict: d.handle.toUpperCase() });
   const stdTableStyle = (entryOf(dictOf(doc, entryOf(dictOf(doc, doc.rootDictionary), 'ACAD_TABLESTYLE')), 'Standard') ?? '').toUpperCase();
-  // DWG 쓰기는 그 판의 원본 본문 그대로 쓰는 다중 지시선·표가 있으면 그 스타일을 빼지 않는다(725차 — io/dwg/writer/context.ts keepOld)
+  // 쓰기는 그 판의 원본 그대로 쓰는 다중 지시선·표·밑그림이 있으면 그 스타일·정의를 빼지 않는다(725차 — io/dwg/writer/context.ts keepOld, 727차: DXF도 — io/dxf/wcontext.ts)
   const rawKept = (type: string): boolean => {
-    if (dxf) return false;
     for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === type && sameRaw(e)) return true;
     return false;
   };
@@ -471,6 +477,9 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
 }
 
 /** R13·R2000에 생긴 치수 변수(R12 DIMSTYLE에 자리가 없다 — core/dimvars.ts dimCodeMinVersion과 같은 코드) */
+/** R12 쓰기가 통째로 빼는 종류(io/dxf/wconvert.ts — r12.unsupported·image_dropped·ole_dropped) */
+const R12_DROPPED = new Set(['XLINE', 'RAY', 'HATCH', 'MPOLYGON', 'TOLERANCE', 'MLINE', 'IMAGE', 'WIPEOUT', 'OLE2FRAME', 'OLEFRAME']);
+
 const R13_DIM = new Set(
   Object.entries(DIM_VAR_CODES)
     .filter(([c]) => {

@@ -92,6 +92,24 @@ export interface EntityBase {
   hyperlink?: { url: string; description?: string; location?: string };
   /** DWG 리더가 남긴 원본 본문(같은 버전으로 다시 쓸 때만 쓴다) */
   dwgRaw?: DwgRawBody;
+  /** DXF 리더가 남긴 원본 태그 — 그 판에 없는 종류를 옛 판 DXF에서 읽었을 때만(같은 판 DXF로 고치지 않고 쓸 때 그대로 쓴다, 727차 — io/dxf/rawkeep.ts) */
+  dxfRaw?: DxfRawEntity;
+}
+
+/**
+ * 옛 판 DXF에서 읽은, 그 판보다 새 종류(다중 지시선·표·나선·메시·밑그림·호 길이/꺾기 반지름 치수)의 원본 태그(727차).
+ * AutoCAD가 함께 쓴 프록시 그림(AcDbEntity 92·310)으로 그 판의 프로그램이 모양을 그린다. fingerprint는 읽기를 마친 모델 값(공통 칸 포함)의 지문이다
+ */
+export interface DxfRawEntity {
+  /** 원본 DXF 판(AC1018 …) */
+  version: string;
+  /** 레코드 이름(MULTILEADER·HELIX·ARC_DIMENSION …) */
+  type: string;
+  /** AcDbEntity 다음 태그(하위 클래스 표지 포함, 확장 자료 제외) */
+  tags: RawTag[];
+  /** 프록시 그림(AcDbEntity 92·310) */
+  graphics?: Uint8Array;
+  fingerprint: string;
 }
 
 /**

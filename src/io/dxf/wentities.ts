@@ -193,7 +193,7 @@ function hexChunks(bytes: Uint8Array, size = 127): string[] {
   return out;
 }
 
-function common(w: TagOut, type: string, h: string, owner: string, e: EntityBase, paper: boolean): void {
+function common(w: TagOut, type: string, h: string, owner: string, e: EntityBase, paper: boolean, graphics?: Uint8Array): void {
   const ctx = w.ctx;
   const ver = ctx.ver;
   w.t(0, type);
@@ -225,8 +225,9 @@ function common(w: TagOut, type: string, h: string, owner: string, e: EntityBase
     if (e.ltscale !== 1 && Number.isFinite(e.ltscale) && e.ltscale > 0) w.t(48, e.ltscale);
     if (e.invisible) w.t(60, 1);
     if (ver >= 1015) w.h(390, e.plotStyle);
-    const gfx = (e as { graphics?: Uint8Array }).graphics;
-    if (gfx && gfx.length && e.type === 'UNKNOWN') {
+    // 프록시 그림: 모르는 객체의 그림, 727차: 원본 태그 그대로 쓰는 새 종류의 그림(rawkeep.ts)
+    const gfx = graphics ?? (e.type === 'UNKNOWN' ? (e as { graphics?: Uint8Array }).graphics : undefined);
+    if (gfx && gfx.length) {
       w.t(ver >= 1024 ? 160 : 92, gfx.length);
       for (const c of hexChunks(gfx)) w.t(310, c);
     }
@@ -1382,6 +1383,15 @@ export function writeEntity(s: TagSink, e: Entity, ctx: WriteContext, owner: str
   const r12 = w.r12;
   let type: string = e.type;
   let xdata = xdataOf(e, ctx);
+  // 727차: 그 판보다 새 종류의 같은 판 원본 태그(그림 포함) — 고치지 않았으면 그대로(wconvert.ts가 바꾸지 않았다)
+  const kept = e.dxfRaw && ctx.keptRaw(e);
+  if (kept) {
+    ctx.countType(kept.type);
+    common(w, kept.type, h, owner, e, paper, kept.graphics);
+    w.raw(kept.tags);
+    writeXData(w, xdata);
+    return;
+  }
   switch (e.type) {
     case 'DIMENSION':
       type = e.subtype ?? 'DIMENSION';

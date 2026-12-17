@@ -3,6 +3,7 @@ import type { CadDocument } from '../core/model';
 import { CadReadError } from '../core/errors';
 import { withF64Pool } from '../core/f64pool';
 import { readDxf } from './dxf/reader';
+import { sealDxfRaw } from './dxf/rawkeep';
 import { isBinaryDxf } from './dxf/records';
 import { isDwg, readDwg } from './dwg/index';
 import { restoreArcTexts } from './arctext';
@@ -40,6 +41,8 @@ export function readCadFile(data: Uint8Array, fileName = '', options: ReadOption
   restoreOldRecords(doc);
   restoreDefinedHeights(doc);
   restoreMTextFrames(doc);
+  // 727차: 옛 판 DXF에서 원본 태그를 남긴 새 종류의 지문은 위 복원까지 마친 값으로(그 뒤 고친 것만 원본을 쓰지 않는다)
+  if (fmt === 'dxf') sealDxfRaw(doc);
   const ext = fileName.toLowerCase().split('.').pop();
   if (ext && (ext === 'dxf' || ext === 'dwg') && ext !== fmt) {
     doc.warnings.push({ code: 'file.extension_mismatch', message: `확장자는 .${ext}이지만 내용은 ${fmt.toUpperCase()}입니다.` });

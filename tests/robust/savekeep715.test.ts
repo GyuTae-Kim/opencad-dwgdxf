@@ -34,7 +34,10 @@ import { WCtx } from '../../src/io/dwg/writer/context';
 import { fingerprint } from '../../src/io/dwg/rawbody';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
-import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
+import { dxfRawFor } from '../../src/io/dxf/rawkeep';
+import { SceneBuilder } from '../../src/render/build';
+import { TextEngine } from '../../src/text/layout';
+import { type Cell, type Fmt, PROXY_GFX, autocadOldDxf, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
 import { viewport as viewportEntity } from '../layertools/helpers';
 
 const FORMATS: Fmt[] = [
@@ -883,5 +886,134 @@ describe('726차 ② R2004·R2000 DWG — 같은 판의 원본 본문(AutoCAD가
     const at = (doc: CadDocument) => planOf(doc, 1015).ents.find((x) => x.e.handle === h)!;
     expect([at(full.doc).e.type, !!at(full.doc).raw]).toEqual(['DIMENSION', true]);
     expect([at(fullDocument().doc).e.type, !!at(fullDocument().doc).raw]).toEqual(['INSERT', false]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 727차
+// ---------------------------------------------------------------------------
+
+/** 그 판보다 새 종류의 이름(나선·호 길이/꺾기 반지름 치수는 모델 종류가 SPLINE·DIMENSION) */
+const kind727 = (e: Entity | undefined): string => {
+  if (!e) return '없음';
+  if (e.type === 'SPLINE') return e.helix ? 'HELIX' : 'SPLINE';
+  if (e.type === 'DIMENSION') return e.subtype ?? 'DIMENSION';
+  if (e.type === 'POLYLINE') return `POLYLINE(${e.kind})`;
+  return e.type;
+};
+/** 저장 전 확인에서 그 판보다 새 종류·그 스타일·정의를 바꾸거나 뺀다는 줄 */
+const NEWER_LINES = /MULTILEADER|ACAD_TABLE|MESH|밑그림|치수 종류|나선|MLEADERSTYLE|TABLESTYLE|DEFINITION/;
+
+describe('727차 ① AutoCAD가 쓴 꼴의 R2004·R2000 DXF(그 판보다 새 종류 + 프록시 그림) — 같은 판 DXF로 저장하면 원본 태그·그림 그대로(스타일·정의도 둔다), 저장 전 확인에 묻지 않는다', () => {
+  it.each([1018, 1015])('AC%s', (ver) => {
+    const doc = readCadFile(autocadOldDxf(fullDocument().doc, ver));
+    expect(doc.warnings, '읽기 경고').toEqual([]);
+    const kept = doc.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.dxfRaw);
+    // 리더는 그 판보다 새 종류만 원본 태그와 그림을 남긴다(R2000은 호 길이·꺾기 반지름 치수도)
+    expect(kept.map(kind727).sort()).toEqual(['HELIX', 'MESH', 'MULTILEADER', 'MULTILEADER', 'PDFUNDERLAY', ...(ver === 1015 ? ['ARC_DIMENSION', 'LARGE_RADIAL_DIMENSION'] : [])].sort());
+    // 엔진 워커는 연 문서로 장면을 만든 뒤 그 문서로 저장한다 — 장면 만들기가 도형 값을 바꾸지 않아 원본 태그를 그대로 쓴다
+    new SceneBuilder(doc, { text: new TextEngine(null) }).build(MODEL_SPACE);
+    expect(kept.filter((e) => !dxfRawFor(e, ver)).map(kind727)).toEqual([]);
+    const w = writeDxf(doc, { version: `AC${ver}` as never });
+    expect(saveLossLines(saveLosses(w.warnings)).filter((l) => NEWER_LINES.test(l))).toEqual([]);
+    const back = readCadFile(w.data);
+    expect(back.warnings, '다시 읽은 경고').toEqual([]);
+    const ms = back.blocks.get(MODEL_SPACE)!.entities;
+    for (const e of kept) {
+      const b = ms.find((x) => x.handle === e.handle);
+      expect(kind727(b), e.handle).toBe(kind727(e));
+      expect(b!.dxfRaw?.tags, `${kind727(e)} 원본 태그`).toEqual(e.dxfRaw!.tags);
+      expect(Buffer.from(b!.dxfRaw!.graphics!).toString('hex').toUpperCase(), `${kind727(e)} 프록시 그림`).toBe(PROXY_GFX);
+    }
+    expect([...back.objects.values()].filter((o) => /^(MLEADERSTYLE|PDFDEFINITION)$/.test(o.type)).map((o) => o.type).sort()).toEqual(['MLEADERSTYLE', 'MLEADERSTYLE', 'PDFDEFINITION']);
+    // 판별 손실(저장 전 확인)도 원본 그대로인 것은 세지 않는다
+    const lines = saveLossLines(saveLosses(versionLosses(doc, 'dxf', ver)));
+    expect(lines.filter((l) => /나선|MLEADERSTYLE|PDFDEFINITION/.test(l))).toEqual([]);
+  });
+
+  it('R2000: 표도 원본 태그 그대로(테이블 스타일도) — 전에는 표 그림 블록의 블록 참조로 바꿨다', () => {
+    const doc = readCadFile(autocadOldDxf(tableFieldDocument().doc, 1015));
+    const w = writeDxf(doc, { version: 'AC1015' });
+    expect(saveLossLines(saveLosses(w.warnings)).filter((l) => NEWER_LINES.test(l))).toEqual([]);
+    const back = readCadFile(w.data);
+    expect(back.blocks.get(MODEL_SPACE)!.entities.map((e) => e.type).sort()).toEqual(['ACAD_TABLE', 'MTEXT', 'TEXT']);
+    expect([...back.objects.values()].filter((o) => o.type === 'TABLESTYLE')).toHaveLength(2);
+  });
+});
+
+describe('727차 ① 가드 — 고치거나 복사한 것·다른 판·DWG로는 전처럼 그 판에 있는 꼴로 바꾸고 알린다', () => {
+  const read = (ver: number) => {
+    const doc = readCadFile(autocadOldDxf(fullDocument().doc, ver));
+    const session = new EditSession(doc, () => {});
+    const mls = doc.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER');
+    return { doc, session, mls };
+  };
+  const exploded = (w: { warnings: ReadWarning[] }) => w.warnings.find((x) => x.code === 'entity.mleader_exploded')?.count ?? 0;
+  const multileaders = (w: { data: Uint8Array }) => readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER').length;
+
+  it('R2004: 색을 고친 다중 지시선 하나는 나누고(그 판의 꼴), 고치지 않은 하나는 그대로 — 스타일은 둔다', () => {
+    const { doc, session, mls } = read(1018);
+    session.commit({ label: 'CHPROP', ops: [{ kind: 'modify', block: MODEL_SPACE, before: mls[0]!, after: { ...mls[0]!, color: { aci: 3 } } }] });
+    const w = writeDxf(doc, { version: 'AC1018' });
+    expect([exploded(w), multileaders(w)]).toEqual([1, 1]);
+    expect([...readCadFile(w.data).objects.values()].filter((o) => o.type === 'MLEADERSTYLE')).toHaveLength(2);
+  });
+
+  it('R2004: 옮긴(값을 고친) 것과 복사한 것(새 핸들)도 나눈다', () => {
+    const { doc, session, mls } = read(1018);
+    const m = mls[0]! as Extract<Entity, { type: 'MULTILEADER' }>;
+    const copy = { ...mls[1]!, handle: session.newHandle() };
+    session.commit({
+      label: 'MOVE·COPY',
+      ops: [
+        { kind: 'modify', block: MODEL_SPACE, before: m, after: { ...m, context: { ...m.context, contentBase: { ...m.context.contentBase, x: m.context.contentBase.x + 1 } } } },
+        { kind: 'add', block: MODEL_SPACE, entity: copy },
+      ],
+    });
+    const w = writeDxf(doc, { version: 'AC1018' });
+    expect([exploded(w), multileaders(w)]).toEqual([2, 1]);
+  });
+
+  it('다른 판 DXF(R2004 → R2000)·같은 판 DWG로는 전처럼 나누고 알린다(원본 태그는 그 판 DXF의 것)', () => {
+    const a = writeDxf(read(1018).doc, { version: 'AC1015' });
+    expect([exploded(a), multileaders(a)]).toEqual([2, 0]);
+    const b = writeDwg(read(1018).doc, { version: 'AC1018' });
+    expect([exploded(b), multileaders(b)]).toEqual([2, 0]);
+  });
+});
+
+describe('727차 ② 통째로 빠지는 도형의 값(트루컬러·투명도·선가중치 …)을 「객체는 남습니다」 줄에 한 번 더 세지 않는다', () => {
+  /** 밑그림 셋에 트루컬러·투명도 */
+  const colored = (): CadDocument => {
+    const doc = underlayDocument();
+    for (const e of doc.blocks.get(MODEL_SPACE)!.entities) Object.assign(e, { color: { aci: 1, rgb: 0x123456 }, transparency: 50 });
+    return doc;
+  };
+  const valuesOf = (warnings: ReadWarning[]) => (warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+
+  it.each(['dxf', 'dwg'] as const)('R2000 %s: 밑그림 셋을 빼면(밑그림 줄이 알린다) 그 트루컬러·투명도는 세지 않는다', (ext) => {
+    const w = writeAs(colored(), { ext, ver: 1015 });
+    expect(w.warnings.find((x) => x.code === 'entity.underlay_dropped')?.count).toBe(3);
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it('R12 DXF: 빠지는 구성선의 선가중치·선종류 축척·투명도·트루컬러는 세지 않고, 남는 선의 것은 센다', () => {
+    const doc = createNewDocument('metric');
+    const ms = doc.blocks.get(MODEL_SPACE)!;
+    const props = { ...entityDefaults(), color: { aci: 1, rgb: 0x123456 }, transparency: 50, lineweight: 35, ltscale: 2 };
+    const p = (x: number, y: number) => ({ x, y, z: 0 });
+    ms.entities.push({ ...props, type: 'XLINE', handle: 'A001', base: p(0, 0), direction: p(1, 0) } as Entity);
+    const w = writeDxf(doc, { version: 'AC1009' });
+    expect(w.warnings.find((x) => x.code === 'r12.unsupported')?.count).toBe(1);
+    expect(valuesOf(w.warnings)).toEqual({});
+    ms.entities.push({ ...props, type: 'LINE', handle: 'A002', start: p(0, 0), end: p(1, 1) } as Entity);
+    expect(valuesOf(writeDxf(doc, { version: 'AC1009' }).warnings)).toEqual({ 투명도: 1, 트루컬러: 1, 선가중치: 1, '객체 선종류 축척': 1 });
+  });
+
+  it('가드 — 같은 판 원본 태그로 남는 R2000 DXF의 밑그림은 그 트루컬러를 센다(밑그림은 남고 그 판에 트루컬러 자리가 없다)', () => {
+    const doc = readCadFile(autocadOldDxf(colored(), 1015));
+    const w = writeDxf(doc, { version: 'AC1015' });
+    expect(w.warnings.find((x) => x.code === 'entity.underlay_dropped')).toBeUndefined();
+    expect(valuesOf(w.warnings)).toEqual({ 투명도: 3, 트루컬러: 3 });
   });
 });
