@@ -3,6 +3,49 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-17(720차): DXF로 저장하고 다시 열어도 그라데이션의 색 번호 색이 그대로 · R12로 저장할 때 여러 줄 문자의 필드가 빠지는 것을 저장 전에 알림
+
+주제는 리드가 정함(719차가 실제로 보고 남긴 후보 넷 — ① 뷰포트 축척 ② R12 여러 줄 문자의 필드 ③ DXF 그라데이션 색 ④ 값 목록이 있는 XY 매개변수의 DWG 쓰기, 고치기 전에 셈. ①·④는 고치지 않음, 아래 셈).
+
+**근거.**
+- ezdxf `entities/gradient.py`(719차 읽음): 그라데이션 색마다 463 뒤에 63(색 번호)은 있을 때만, 421(RGB)은 늘 쓴다 — 「code 63 "color as ACI" could be left off」.
+- LibreDWG `src/dwg.spec`(https://raw.githubusercontent.com/LibreDWG/libredwg/master/src/dwg.spec, 읽음): HATCH 그라데이션 색은 색마다 `SUB_FIELD_BD (colors[rcount1], shift_value, 463)`와
+  `SUB_FIELD_CMC (colors[rcount1], color, 63)` — DWG의 색(CMC)은 색 번호와 트루컬러를 가른다(이 앱의 DWG 읽기 `cmcToCad`도 그렇게 읽고, DWG 왕복은 전에도 그대로였다).
+- AutoCAD DXF 참조서 HATCH(https://help.autodesk.com/cloudhelp/2025/ENU/AutoCAD-DXF/files/GUID-C6C71CED-CE0F-4184-82A5-07AD6241F15B.htm, 읽음): 63은 MPOLYGON 채움 색으로만 적혀 있고
+  421은 없다 — 그라데이션 색의 꼴은 참조서에 없다. AutoCAD가 쓴 그라데이션 DXF 표본은 검색 둘로 찾지 못했고, acadrust `entities/hatch.rs`(읽음)에도 63·421 꼴은 없다.
+- 결정(2026-12-17 — 원칙: DXF로 저장하고 다시 열어도 DWG와 같은 뜻 — 사용자가 색 번호로 고른 색은 색 번호로): 읽기는 63이 있고 421이 그 색 번호의 RGB면 색 번호 색, 다르면 트루컬러(그 색 번호),
+  63이 없으면 트루컬러(가장 가까운 색 번호 — 앱이 트루컬러를 만드는 꼴 `nearestAci`). 쓰기는 ezdxf처럼 색 번호 색에만 63을 쓰고 트루컬러는 421만 쓴다(트루컬러의 색 번호가 가장 가까운 번호가 아니면 — DWG에서 연 색 —
+  63으로 남긴다). 그리는 색은 전과 같다. 트루컬러가 색상표의 RGB와 같아도 63이 없어 트루컬러로 돌아온다(전 판이 쓴 파일은 63이 있어 색 번호 색이 된다 — 그리는 색은 같다).
+- LibreDWG `src/dwg2.spec`(https://raw.githubusercontent.com/LibreDWG/libredwg/master/src/dwg2.spec, 읽음 — 아래 ④): `AcDbBlockParamValueSet_fields(var, i_code, d_code, s_code, t_code)`의 값 목록 코드는 `d_code + 3`이고
+  XY 매개변수는 `(y_value_set,97,146,176,309)`·`(x_value_set,96,142,175,410)` — 목록 코드 Y 149·X 145(`io/dwg/NOTES.md`의 짐작, `edit/dynblock/definition.ts`가 읽는 코드와 같다).
+
+### 바뀐 동작 ② R12로 저장할 때 여러 줄 문자의 필드
+R12 DXF로 저장하면 여러 줄 문자(MTEXT)가 줄마다 한 줄 문자가 되며 필드가 마지막 값의 일반 문자가 되는데(AutoCAD R12에는 필드가 없다), 저장 전 확인에는 「바뀜: R12에 없는 MTEXT를 줄마다 TEXT로 썼습니다.」만 보여
+필드를 잃는지 알 수 없었다. 이제 같은 확인에 「필드(일반 문자로) n」(필드 수)이 함께 보인다(`io/verloss.ts` — 사전 넷). 한 줄 문자의 필드는 R12에도 남는다(719차).
+
+### 바뀐 동작 ③ DXF 그라데이션 색
+| 보이는 곳 | 전 — DXF 2018·2013·2007·2004로 저장하고 다시 열면 | 후 |
+|---|---|---|
+| 그라데이션 색을 색 번호로 고른 해치(GRADIENT 기본 파랑 5 → 노랑 2, -HATCH의 색 번호)의 특성 | 그 RGB의 트루컬러(0,0,255 …) | 색 번호 5·2 그대로 |
+| 그 도면을 DWG로 저장 | 트루컬러로 감 | 색 번호로 감 |
+| 트루컬러로 고른 색(색상표와 같은 RGB 포함) | 트루컬러 | 트루컬러(그대로) |
+
+`io/dxf/entities.ts` `hatch`(63·421 읽기), `io/dxf/wentities.ts` `writeGradient`(63은 색 번호 색에만).
+
+### 셈
+- 고치기 전: `tests/robust/savekeep715.test.ts` 66 가운데 18 틀림 — 715차 ① DXF 2018·2013·2007·2004(그라데이션 색 번호 — 719차 KNOWN 줄을 뺌), 719차 ① R12(필드 경고), 720차 ③ 네 꼴 가운데 셋(색 번호 둘 — 다시 읽은 색, 앱의 트루컬러 — 쓴 63) × 판 넷 12, ② R12 1.
+  고친 뒤 66 통과. 관련 시험 40파일 513 통과(21 건너뜀 — 표본 도면이 없는 시험). 첫 화면 크기 변화 없음(index 2,179 B 그대로 — 엔진 워커 +1,521 B, 사전마다 +52~65 B).
+- 후보 ① 뷰포트의 주석 축척·뷰포트 축척: 주석 축척 1:50과 다른 뷰포트 축척(1:37)을 둔 뷰포트를 DWG 다섯 판·DXF 여섯 판으로 쓰고 다시 읽음 — 열 판 모두 그대로(앱은 AutoCAD처럼 뷰포트 확장 사전의
+  `ASDK_XREC_ANNOTATION_SCALE_INFO` 340에 두고, 뷰포트 축척은 뷰 높이로 정해진다). 잃는 값이 없어 고치지 않음 — 모델의 `annotationScale`·`customScale`은 쓰이지 않는 칸이다.
+  R12만 주석 축척 기록(XRECORD)이 빠지고 저장 전 확인에는 보이지 않는다(R12에는 주석 축척이 없다, XRECORD·SCALE은 조용히 넘기는 종류 — 다음 후보 ⓑ).
+- 후보 ④ 값 목록이 있는 XY 매개변수의 DWG 쓰기: 목록 코드는 LibreDWG로 확인했지만, LibreDWG는 DWG 안 두 값 집합의 차례를 X 먼저(DXF는 Y 먼저)로 적고 이 코덱(`io/dwg/dyncodec.ts` `rXY`·`wXY`)은 Y 먼저다.
+  차례를 가를 실물(값이 다른 두 값 집합의 DWG·DXF 짝)을 이 Mac에서 볼 수 없어(표본 폴더 없음) 쓰지 않음 — 틀린 차례로 쓰면 AutoCAD에서 X·Y 값 목록이 바뀐다.
+
+### 다음 후보(720차 — 실제로 본 것만)
+- ⓐ XY 매개변수 두 값 집합의 DWG 안 차례: LibreDWG `dwg2.spec`은 X 먼저, 이 코덱은 Y 먼저. 표본(구조 예제의 XY 매개변수 넷, ACadSharp 짝)으로 가르면 ④(값 목록 DWG 쓰기)도 풀린다.
+- ⓑ R12로 저장할 때 뷰포트 주석 축척 기록이 빠지는 것은 저장 전 확인에 없다(뷰포트 축척은 남는다).
+- 719차 ⓒ(DWG 2004 이하 동적 블록 원본 태그의 `\U+XXXX`)·718차 ⓐ(DIMTFILLCLR의 R2004·R2000 꼴)는 이번에 보지 않음.
+
 ## 2026-12-17(719차): R2004·R2000 DXF를 다시 열어도 동적 블록 특성·테이블 스타일의 한글 이름이 그대로 · R12 DXF로 저장해도 한 줄 문자의 필드가 남음
 
 주제는 리드가 정함(715~718차의 「쓰고 다시 읽는」 왕복 틀을 아직 넣지 않은 개체 — 해치·표·여러 줄·다중 지시선·배치/뷰포트·그룹·필드·동적 블록 — 로 넓혀 셈).

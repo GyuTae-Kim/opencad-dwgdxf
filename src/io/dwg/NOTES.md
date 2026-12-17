@@ -418,6 +418,8 @@ DWG 리더는 XRECORD 점을 "x,y,z" 태그 하나로 담는다. 동적 블록 �
 DXF 짝이 없어 DXF 코드를 확인하지 못한 자료가 든 객체는 풀지 않는다(DWG 배치는 위와 같이 확인했다):
 - XY·극좌표 매개변수의 값 목록(개수가 0이 아닐 때). 예제 도면의 구조 블록 XY 매개변수 4개가 여기에 걸린다. 선형과 같은 꼴(증분 코드 + 1:
   XY X 145, Y 149, 극좌표 거리 144, 각도 148)로 짐작되지만 쓰지 않는다(DXF 리더 쪽 정의 해석은 이 짐작 코드로 읽는다).
+  720차: LibreDWG `src/dwg2.spec` `AcDbBlockParamValueSet_fields`의 목록 코드는 최소 코드 + 3 — XY는 Y 149·X 145로 짐작과 같다. 다만 LibreDWG는
+  `BLOCKXYPARAMETER`의 DWG 안 차례를 X 값 집합 먼저(DXF는 Y 먼저)로 적어 이 코덱(Y 먼저)과 다르다. 값이 다른 두 값 집합의 DWG·DXF 짝으로 가르기 전에는 쓰지 않는다.
 - 극좌표 신축의 BL 72 목록(점이 묶인 객체, 공개 짝 도면의 두 동작)과 BL 78이 0이 아닌 노드 기록.
 - 그 밖에 표본에 없던 값 종류의 평가식, 0이 아닌 축척 동작 끝 바이트.
 - 구속 매개변수(BLOCK…CONSTRAINTPARAMETER)와 BLOCKPARAMDEPENDENCYBODY는 DXF 실물(architectural_example-imperial의 창 블록)만
