@@ -261,6 +261,8 @@ function changedDocVar(key: string, raw: unknown): string | null {
 export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
   const dxf = ext === 'dxf';
   const r12 = ver <= 1009;
+  /** DWG 쓰기가 원본 본문(그 판에서 읽은 것)으로 쓰는 객체 — 그 판에 없는 종류도 바꾸지 않는다(725·726차 — io/dwg/writer/context.ts). 고쳤는지는 보지 않는다 */
+  const sameRaw = (e: Entity): boolean => !dxf && (e as { dwgRaw?: { version: string } }).dwgRaw?.version === `AC${ver}`;
   const values: Record<string, number> = {};
   const add = (kind: string, n = 1): void => {
     if (n) values[kind] = (values[kind] ?? 0) + n;
@@ -289,8 +291,8 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
       for (const e of b.entities) {
         if (ver < 1018) common(e);
         if (ver < 1024 && (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE') && e.overrides) {
-          // R12의 지시선·공차와 R2004 전 DXF의 호 길이·꺾기 반지름 치수는 다른 경고가 알린다(폴리선으로·없음·그림 블록 참조로)
-          const other = e.type === 'DIMENSION' ? dxf && ver < 1018 && !!e.subtype : r12;
+          // R12의 지시선·공차와 R2004 전의 호 길이·꺾기 반지름 치수(DXF — 726차: DWG도)는 다른 경고가 알린다(폴리선으로·없음·그림 블록 참조로)
+          const other = e.type === 'DIMENSION' ? ver < 1018 && !!e.subtype && !sameRaw(e) : r12;
           if (!other) add(OVERRIDE_VARS, oldDimOverrides(doc, e.overrides, ver)?.dropped ?? 0);
         }
         switch (e.type) {
@@ -324,7 +326,8 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
             if (ver < 1024 && !r12 && e.clipInverted) add('뒤집은 자르기(보통 자르기로)');
             break;
           case 'SPLINE':
-            if (dxf && before2007 && !r12 && e.helix) add('나선(스플라인으로)');
+            // 나선은 R2007부터 — DXF·DWG 쓰기가 스플라인으로 쓴다(726차: DWG도)
+            if (before2007 && !r12 && e.helix && !sameRaw(e)) add('나선(스플라인으로)');
             break;
           case 'VIEWPORT':
             if (before2004 && e.shadePlotMode) add('음영 플롯');
@@ -380,7 +383,7 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
   // DWG 쓰기는 그 판의 원본 본문 그대로 쓰는 다중 지시선·표가 있으면 그 스타일을 빼지 않는다(725차 — io/dwg/writer/context.ts keepOld)
   const rawKept = (type: string): boolean => {
     if (dxf) return false;
-    for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === type && (e as { dwgRaw?: { version: string } }).dwgRaw?.version === `AC${ver}`) return true;
+    for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === type && sameRaw(e)) return true;
     return false;
   };
   /** R12에서 빠지는 도면 변수 사전의 변수 이름(722차 — 머리말 변수와 함께 센다) */
@@ -409,7 +412,8 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     if (o.type === 'MLINESTYLE' && (dxf || ver < 1018) && hasRgb((o as MLineStyleObject).elements)) add('트루컬러');
     // 다중 지시선 스타일은 R2007부터 — DXF·DWG 쓰기가 R2004·R2000에서 뺀다(725차: DWG도 다중 지시선을 나누므로 같게)
     if (ver < 1021 && o.type === 'MLEADERSTYLE' && tableKey((o as MLeaderStyleObject).name) !== 'STANDARD' && !rawKept('MULTILEADER')) drop(o.type);
-    if (dxf && ver < 1024 && o.type === 'PDFDEFINITION') drop(o.type);
+    // 밑그림 정의는 PDF R2010부터·DWF·DGN R2007부터 — DXF·DWG 쓰기가 밑그림과 함께 뺀다(726차: DWG도, DWF·DGN 정의도 센다)
+    if (ver < (o.type === 'PDFDEFINITION' ? 1024 : 1021) && /^(PDF|DWF|DGN)DEFINITION$/.test(o.type) && !rawKept(o.type.replace('DEFINITION', 'UNDERLAY'))) drop(o.type);
     // 표 스타일은 R2004부터(DXF 쓰기가 뺀다 — 724차: 전에는 사전 항목 경고가 「참고」로만 알렸다 · 725차: DWG 쓰기도 R2000에서 뺀다). 이름은 사전 항목이라 Standard(새 도면에도 있다)는 그 항목으로 가른다
     if (ver < 1018 && o.type === 'TABLESTYLE' && o.handle.toUpperCase() !== stdTableStyle && !rawKept('ACAD_TABLE')) drop(o.type);
   }

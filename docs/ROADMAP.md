@@ -1691,6 +1691,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 725차 다음 후보 ⓐ를 셈(726차 — 리드가 정함, 725차 결정으로 나머지 넷을 맞춤, 고치기 전에 판마다 셈): DWG 쓰기가 R2004·R2000 DWG에 나선·메시·PDF/DWF/DGN 밑그림과 정의를, R2000 DWG에 호 길이·꺾기 반지름 치수를
+  그대로 써서(프록시 그림 없이 — 옛 AutoCAD·다른 프로그램에서 보이지 않음) DXF(스플라인·폴리페이스 메시·뺌·치수 그림 블록 참조)와 다르던 것 → **고침**(`io/dwg/writer/context.ts` `olderForm` — DXF와 같은 꼴·같은 경고,
+  같은 판 원본 본문은 그대로; `io/mlexplode.ts` `meshPolyface`·`blockInsert` 공용; `io/verloss.ts` 나선·밑그림 정의 셈을 DWG에도). 같은 셈에서 DXF 2004·2000이 DWF·DGN 정의를 조용히 빼던 것 → 저장 전 확인에 셈.
+  근거: Autodesk 「About Helixes」·「About Creating Meshes」(+ AutoCAD 2010 안내서 사본)·「About Publishing, Saving, and ETransmitting Drawings Containing Underlays」·「About Converting to Previous Drawing File Formats」 읽음,
+  나선 R2007·치수 R2004 형식부터는 검색 요지. 판단은 725차 결정(2026-12-17 — 리드 검토, 원칙: 프록시 그림을 쓸 수 없으면 옛 판에서 보이는 꼴을 지킨다).
+  고치기 전 `savekeep715.test.ts`·`save-confirm.test.ts` 170 가운데 9 틀림, 고친 뒤 170 통과(R2000 DWG 호 길이 치수·R2004 DWG PDF 밑그림을 보던 시험 넷은 기대를 바꿈). 바뀐 동작은 CHANGELOG 726차 절.
 - [x] 724차 다음 후보 ⓐ를 셈(725차 — 리드가 정함, 같은 길로 「그 판에 없는 종류」를 판마다 훑음, 고치기 전에 셈): DWG 쓰기가 R2004·R2000 DWG에 다중 지시선·그 스타일과 R2000 DWG에 표·테이블 스타일을
   그대로 써서(프록시 그림 없이 — 옛 AutoCAD·다른 프로그램에서 사라짐) R2004·R2000 DXF(나누고 블록 참조로)와 다르던 것 → **고침**(`io/dwg/writer/context.ts` — DXF와 같은 분해·블록 참조·스타일 빼기,
   같은 판 원본 본문은 그대로; `io/verloss.ts`). 같은 셈에서 DXF로 나눈 다중 지시선이 블록 내용·문자 스타일을 잃던 것 → **고침**(`io/mlexplode.ts` `mleaderNames` — 두 쓰기가 함께 쓰는 분해 함수).
@@ -1698,6 +1704,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   결정(2026-12-17 — 리드 검토, 원칙: 프록시 그림을 쓸 수 없으면 옛 판에서 보이는 꼴을 지킨다 — 보이는 결과가 AutoCAD SAVEAS에 가깝다). 처음 안(DXF를 그대로 쓰기로)은 이 원칙으로 버림.
   고치기 전 `savekeep715.test.ts`·`save-confirm.test.ts`·`dwgsave126.test.ts` 등 일곱 파일 242 가운데 13 틀림, 고친 뒤 242 통과(R2000 DWG 표를 보던 시험은 R2004로). 바뀐 동작은 CHANGELOG 725차 절.
   같은 길로 셈만 한 것(나선·메시·PDF 언더레이·호 길이/꺾기 반지름 치수 — DWG·DXF가 아직 다름)과 프록시 그림은 CHANGELOG 725차 「다음 후보」.
+  (726차 덧말: 셈만 한 넷 **고침** — DWG도 DXF처럼 스플라인·폴리페이스 메시·뺌·치수 그림 블록 참조, DWF·DGN 밑그림도 — 726차 줄)
 - [x] 723차 다음 후보 셋을 셈(724차 — 리드가 정함, 고치기 전에 셈): ① R2004·R2000 DWG 리더가 이름 밖의 글(도면 변수 사전 값·사전 항목 이름·그룹·확장 자료·설명·페이지 설정 이름·머리말 글 변수 …)의
   `\U+XXXX`를 풀지 않아, 한 코드 페이지에 다 들지 않는 글(한글+태국 글자)이나 다른 프로그램이 `\U+`로 쓴 파일이 그 글 그대로 보이던 것 → **고침**(`io/dwg/bitstream.ts` `plain` — 머리말·도형이 아닌 객체의 글과
   확장 자료 글을 DXF 리더처럼 푼다, 도형의 문자 내용은 그대로; LibreDWG 매뉴얼 「strings」·Autodesk 「About Working with Drawings in Earlier Versions」 읽음, 결정(2026-12-17 — 원칙: DWG는 AutoCAD 동작이 기준)).

@@ -79,7 +79,8 @@ describe('실제 측정값이 없는 치수(136차)', () => {
     }
     for (const version of ['AC1015', 'AC1018', 'AC1032'] as const) {
       const got = dimsOf(readDwg(writeDwg(doc, { version }).data));
-      expect(got).toHaveLength(11);
+      // 726차: 호 길이 치수는 R2004부터 — R2000 DWG에는 DXF처럼 치수 그림 블록 참조로 쓴다(치수 10개)
+      expect(got).toHaveLength(version === 'AC1015' ? 10 : 11);
       for (const r of got) expect(r.measurement, `${version} ${r.handle}`).toBeCloseTo(want.get(r.handle)!, 9);
     }
     // 평행한 두 선(잴 수 없음): NaN 비트가 아니라 0

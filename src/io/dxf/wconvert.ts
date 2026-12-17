@@ -9,14 +9,12 @@
 import type {
   AcisEntity,
   Entity,
-  InsertEntity,
   MLeaderEntity,
   PolyVertex,
   PolylineEntity,
   RawTag,
   SplineEntity,
   TextEntity,
-  Vec3,
 } from '../../core/model';
 import { ellipsePoints, nurbsPoints, fitPointsCurve, TAU } from '../../geom/curves';
 import { lwVertices } from '../../core/lwpoly';
@@ -25,10 +23,9 @@ import { proxyEntities } from '../../edit/geom/proxygeom';
 import { satDxfTags } from '../acis';
 import { codepageToEncoding, decoderFor } from '../../core/codepage';
 import type { WriteContext } from './wcontext';
-import { meshFaces, meshVertices } from '../../core/meshdata';
 import { fitCount, leaderCount, leaderVertices, splineCtrl } from '../../core/flat3';
 import { mtextPlainLines } from '../mtextplain';
-import { type MLeaderNames, base, explodeMLeaderWith, mleaderNames, polyline, v } from '../mlexplode';
+import { type MLeaderNames, base, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, polyline, v } from '../mlexplode';
 
 export { mtextPlainLines };
 
@@ -52,22 +49,6 @@ function explodeMLeader(e: MLeaderEntity, ctx: WriteContext): Entity[] {
   let names = namesOf.get(ctx);
   if (!names) namesOf.set(ctx, (names = mleaderNames(ctx.doc)));
   return explodeMLeaderWith(e, names);
-}
-
-function blockInsert(e: Entity, block: string, insert: Vec3, scale: Vec3 = { x: 1, y: 1, z: 1 }, rotation = 0): InsertEntity {
-  return {
-    ...base(e, e.handle),
-    type: 'INSERT',
-    block,
-    insert,
-    scale,
-    rotation,
-    columnCount: 1,
-    rowCount: 1,
-    columnSpacing: 0,
-    rowSpacing: 0,
-    attribs: [],
-  };
 }
 
 function splineToPolyline(e: SplineEntity): PolylineEntity {
@@ -214,25 +195,10 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       return null;
     case 'MESH':
       if (ver < 1024) {
-        if (!e.verts.length || !e.faceData.length) return [];
+        // 폴리페이스 메시로(DWG 쓰기와 같은 함수 — 726차 io/mlexplode.ts)
+        const pl = meshPolyface(e);
+        if (!pl) return [];
         ctx.warn('entity.mesh_as_polyface', '이 버전에 없는 MESH를 폴리페이스 메시로 썼습니다.');
-        const mverts = meshVertices(e);
-        const vs: PolyVertex[] = mverts.map((p) => v(p, 192));
-        for (const f of meshFaces(e)) {
-          if (f.length < 3) continue;
-          // 폴리페이스 면은 정점 4개까지 → 그보다 많으면 부채꼴 삼각형으로 나눈다.
-          const groups: number[][] = [];
-          if (f.length <= 4) groups.push(f);
-          else for (let i = 1; i + 1 < f.length; i++) groups.push([f[0]!, f[i]!, f[i + 1]!]);
-          for (const g of groups) {
-            const fv = v({ x: 0, y: 0 }, 128);
-            fv.faceIndices = g.map((k) => k + 1);
-            vs.push(fv);
-          }
-        }
-        const pl = polyline(e, 'polyface', vs, 64, e.handle);
-        pl.mCount = mverts.length;
-        pl.nCount = vs.length - mverts.length;
         return [pl];
       }
       return null;

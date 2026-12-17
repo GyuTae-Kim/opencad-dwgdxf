@@ -1,10 +1,12 @@
 /**
  * 그 판에 없는 다중 지시선(MULTILEADER — R2007부터)을 보이는 객체로 나누기. DXF 쓰기(R2004·R2000·R12 — `io/dxf/wconvert.ts`)와
  * DWG 쓰기(R2004·R2000 — `io/dwg/writer/context.ts`, 725차)가 함께 쓴다. 이 앱은 프록시 그림을 만들지 않아 그대로 쓰면 옛 프로그램에서 보이지 않는다.
+ * 726차: 메시(R2010부터)의 폴리페이스 메시·호 길이/꺾기 반지름 치수(R2004부터)와 표의 그림 블록 참조도 함께 쓴다.
  * DXF 판 변환 전체(wconvert)를 DWG 쓰기에 끌어오지 않게 따로 둔다
  */
-import type { CadDocument, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
+import type { CadDocument, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, MeshEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
 import { recordBlockMap } from '../core/model';
+import { meshFaces, meshVertices } from '../core/meshdata';
 import { packPoly } from '../core/polyverts';
 
 /** 바꾼 객체의 공통 칸(도면층·선종류·색·선가중치·축척·투명도·숨김·돌출·두께) */
@@ -45,6 +47,45 @@ export function polyline(e: Entity, kind: PolylineEntity['kind'], vertices: Poly
 
 export function v(p: { x: number; y: number; z?: number }, flags = 0, bulge = 0): PolyVertex {
   return { location: { x: p.x, y: p.y, z: p.z ?? 0 }, bulge, startWidth: 0, endWidth: 0, flags };
+}
+
+/** 그림 블록의 블록 참조(표·호 길이/꺾기 반지름 치수 — 그 판에 없는 종류). 객체의 핸들을 이어받는다 */
+export function blockInsert(e: Entity, block: string, insert: Vec3, scale: Vec3 = { x: 1, y: 1, z: 1 }, rotation = 0): InsertEntity {
+  return {
+    ...base(e, e.handle),
+    type: 'INSERT',
+    block,
+    insert,
+    scale,
+    rotation,
+    columnCount: 1,
+    rowCount: 1,
+    columnSpacing: 0,
+    rowSpacing: 0,
+    attribs: [],
+  };
+}
+
+/** 그 판에 없는 메시 → 폴리페이스 메시(점·면이 없으면 null). 폴리페이스 면은 정점 4개까지라 그보다 많은 면은 부채꼴 삼각형으로 나눈다 */
+export function meshPolyface(e: MeshEntity): PolylineEntity | null {
+  if (!e.verts.length || !e.faceData.length) return null;
+  const mverts = meshVertices(e);
+  const vs: PolyVertex[] = mverts.map((p) => v(p, 192));
+  for (const f of meshFaces(e)) {
+    if (f.length < 3) continue;
+    const groups: number[][] = [];
+    if (f.length <= 4) groups.push(f);
+    else for (let i = 1; i + 1 < f.length; i++) groups.push([f[0]!, f[i]!, f[i + 1]!]);
+    for (const g of groups) {
+      const fv = v({ x: 0, y: 0 }, 128);
+      fv.faceIndices = g.map((k) => k + 1);
+      vs.push(fv);
+    }
+  }
+  const pl = polyline(e, 'polyface', vs, 64, e.handle);
+  pl.mCount = mverts.length;
+  pl.nCount = vs.length - mverts.length;
+  return pl;
 }
 
 /** 다중 지시선을 나눌 때 핸들(대문자)로 푸는 문자 스타일·블록 이름 — 문서에서(쓰기가 표·블록을 정하기 전에도 같게) */

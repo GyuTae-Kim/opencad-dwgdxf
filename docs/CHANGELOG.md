@@ -3,6 +3,79 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-17(726차): 나선·메시·PDF/DWF/DGN 밑그림·호 길이/꺾기 반지름 치수가 있는 도면을 그 종류가 없는 옛 판 DWG로 저장하면 DXF처럼 스플라인·폴리페이스 메시·뺌·그림 블록 참조로 씀(이 앱은 프록시 그림을 쓰지 않아 그대로 쓰면 옛 프로그램에서 보이지 않음)
+
+주제는 리드가 정함(725차 다음 후보 ⓐ — 725차가 왕복 틀로 센 나머지 넷을 725차 결정으로 맞춤, 고치기 전에 판마다 셈).
+
+**근거.**
+- 판단은 725차 결정 그대로(2026-12-17 — 리드 검토, 원칙: 프록시 그림을 쓸 수 없으면 옛 판에서 보이는 꼴을 지킨다). 이 앱의 쓰기는 프록시 그림을 만들지 않으므로(725차 — 코드로 봄)
+  그 판에 없는 종류를 그대로 쓰면 옛 AutoCAD·다른 프로그램에서 보이지 않는다. 그래서 DWG도 DXF 쓰기(`io/dxf/wconvert.ts`)가 이미 쓰던 꼴로 쓴다. 같은 판에서 읽어 고치지 않은 원본 본문은 그 그림과 함께 그대로 쓴다.
+- 나선: Autodesk 「About Helixes」(AutoCAD 2015 도움말, https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-Core/files/GUID-D887B1ED-2084-48B3-92AA-56E4A93CC766.htm, 읽음):
+  "A helix is a spline approximation of a real helix." — 나선 칸을 뺀 스플라인도 보이는 곡선은 같다. 나선이 AutoCAD 2007(R2007 형식)부터라는 것은 검색 요지만 봄(CAD Forum 명령 페이지는 읽으려 했으나 404).
+- 메시: Autodesk 「About Creating Meshes」(AutoCAD 2015 도움말, https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-Core/files/GUID-A6232957-5039-4AB7-8B1D-8FD0AD98F77B.htm, 읽음)와
+  AutoCAD 2010 안내서 사본 「Overview of Creating Meshes」(https://techshelps.github.io/Acad_aug/WS73099cc142f48755-1257e12111bf108800e-21a8.htm, 읽음): "Starting with AutoCAD 2010, the default mesh object type can be smoothed, creased, split, and refined",
+  옛 폴리페이스·폴리곤 메시는 계속 만들 수 있다 — 메시는 R2010 형식부터이고 그 전 판의 꼴은 폴리페이스 메시다.
+- 밑그림: Autodesk 「About Publishing, Saving, and ETransmitting Drawings Containing Underlays」(AutoCAD LT 2016 도움말, https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-LT/files/GUID-BF215599-C96C-4FFF-A2DB-21DEFFAC71C0.htm, 읽음) —
+  옛 DWG 형식으로 저장할 때: "PDF underlays are not supported in releases earlier than AutoCAD 2010", DWF 밑그림은 AutoCAD 2007 전 판에서 보이지 않고 프록시로도 바뀌지 않으며, DGN 밑그림은 AutoCAD 2008부터다.
+  AutoCAD가 써도 옛 판에서 보이지 않으므로 DXF처럼 밑그림과 그 정의를 뺀다. DWF·DGN 밑그림(AutoCAD 2007·2008 = R2007 형식)도 DXF 쓰기와 같은 판(R2007부터)으로 함께 맞춘다(왕복 틀에는 없어 따로 셈).
+- 호 길이·꺾기 반지름 치수: AutoCAD 2006(R2004 형식)부터라는 것은 검색 요지만 봄. Autodesk 「About Converting to Previous Drawing File Formats」(AutoCAD LT 2022·2019 도움말,
+  https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-0E8A86C9-CCFB-455C-8693-E3380359D31C.htm, 읽음)는 R14 형식 절에 "Arc length and jogged dimension objects might not retain their original color in AutoCAD Release 14."만 적고
+  AutoCAD 2000 형식 절에는 치수를 적지 않는다 — 옛 판에서 보이는 꼴은 적지 않음. 그래서 DXF 쓰기가 이미 쓰던 꼴(치수 그림 블록 *D의 블록 참조 — `io/dxf/WRITER_NOTES.md` 「R2004 미만」 줄)을 따른다.
+- Autodesk 「About Working with Drawings in Earlier Versions」(AutoCAD 2023 도움말, 725차 글, 다시 읽음)에는 넷이 없다(AutoCAD 2008의 DGN 밑그림·다중 지시선·치수 개선만).
+
+### 바뀐 동작
+| 저장 | 전 | 후 |
+|---|---|---|
+| R2004·R2000 DWG의 나선 | 나선 그대로(그림 없음) | 나선 칸을 뺀 스플라인, 저장 전 확인 「이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다).」의 「나선(스플라인으로)」 |
+| R2004·R2000 DWG의 메시 | 메시 그대로 | 폴리페이스 메시, 「이 버전에 없는 MESH를 폴리페이스 메시로 썼습니다.」 |
+| R2004·R2000 DWG의 PDF·DWF·DGN 밑그림 | 밑그림과 정의 그대로 | 뺌, 「이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다.」·「이 형식·버전에 없는 객체를 뺐습니다.」(정의) |
+| R2000 DWG의 호 길이·꺾기 반지름 치수 | 그대로 | 치수 그림 블록(*D)의 블록 참조, 「이 버전에 없는 치수 종류를 치수 그림 블록의 삽입으로 썼습니다.」 |
+| R2004·R2000 DXF의 DWF·DGN 밑그림 정의 | 조용히 뺌 | 「이 형식·버전에 없는 객체를 뺐습니다.」에 셈(PDF 정의처럼) |
+| 같은 판에서 읽어 고치지 않은 넷 | 원본 본문 그대로 | 같음(밑그림 정의도 둔다, 저장 전 확인에 묻지 않음) |
+| R2010 뒤 DWG | 그대로 | 같음 |
+
+바꾸거나 뺀 메시·밑그림·치수의 확장 사전과 그 아래는 DXF처럼 쓰지 않는다. 경고는 DXF와 같은 코드·같은 세부(종류마다 개수)로 낸다.
+`io/dwg/writer/context.ts`(`olderForm`·`kindSince`·`warnType`, `keepOld`에 밑그림 정의, `oldStyleDropped` → `oldKindDropped`), `io/mlexplode.ts`(`meshPolyface`·`blockInsert` — `io/dxf/wconvert.ts`에서 옮겨 두 쓰기가 함께 씀),
+`io/verloss.ts`(나선·치수 재지정 셈과 밑그림 정의 빠짐을 DWG에도 — 같은 판 원본 본문은 세지 않음 `sameRaw`, DWF·DGN 정의도 셈). 새 화면 글 없음(DXF와 같은 경고 글).
+
+### 셈
+- 715차 왕복 틀의 합성 도면(`fullDocument` — 나선 하나·메시 하나(정점 5·면 4)·PDF 밑그림과 정의·호 길이/꺾기 반지름 치수 하나씩)을 DWG 다섯 판·DXF 일곱 판으로 쓰고 다시 읽어 셈. 고치기 전:
+
+  | 다시 읽은 것 | DWG 2004 | DWG 2000 | DXF 2007 | DXF 2004 | DXF 2000 |
+  |---|---|---|---|---|---|
+  | 나선 | 나선 | 나선 | 나선 | 스플라인 | 스플라인 |
+  | 메시 | 메시 | 메시 | 폴리페이스 | 폴리페이스 | 폴리페이스 |
+  | PDF 밑그림·정의 | 1·1 | 1·1 | 0·0 | 0·0 | 0·0 |
+  | 호 길이·꺾기 반지름 치수 | 치수 | 치수 | 치수 | 치수 | 블록 참조 *D |
+  | 저장 전 확인의 넷 | 없음 | 없음 | 밑그림·메시·PDF 정의 | 나선·밑그림·메시·PDF 정의 | 치수·나선·밑그림·메시·PDF 정의 |
+
+  고친 뒤 DWG 2004는 DXF 2004와, DWG 2000은 DXF 2000과 넷의 자리 종류·밑그림 정의 수·저장 전 확인 줄(치수 그림 블록 참조·밑그림·메시, 「나선(스플라인으로)」, 빠진 PDF 정의)이 같다. R2010 뒤 DWG·DXF는 전처럼 그대로.
+  DWF·DGN 밑그림(왕복 틀에 없어 따로 — PDF·DWF·DGN 밑그림 하나씩인 도면): 고치기 전 DWG 2004·2000은 셋과 정의를 그대로 썼고, DXF 2004·2000은 셋을 빼되 저장 전 확인에 PDF 정의만 셌다 → 고친 뒤 둘 다 셋과 정의 셋을 빼고 알린다.
+
+### 기대를 바꾼 시험(전 동작을 적던 것)
+R2000 DWG에 호 길이 치수가 남는다던 `tests/dwg/dimmeasure136.test.ts`(치수 11 → R2000은 10)·`tests/annotedit/roundtrip.test.ts`(R2000은 DXF·DWG 모두 블록 참조)·`tests/annoscale/contextdata.test.ts`(R2000 DWG의 호 길이 치수는 블록 참조, 축척 레코드 없음 — 725차 다중 지시선과 같은 꼴),
+R2004 DWG에 PDF 밑그림이 남는다던 `tests/app/openitems703.test.ts`(도면층 재지정 가드는 R2010 DWG로 봄), R2004·R2000 DWG에서 빠지는 객체 줄이 다중 지시선 스타일뿐이라던 `tests/robust/savekeep715.test.ts` 725차 ①(이제 PDF 정의도),
+같은 파일 725차 ①의 「DWG와 DXF가 같다」가 DXF 2000의 치수 그림 블록 참조(*D)를 견주지 않던 것(이제 견줌). 왕복 틀 KNOWN 표의 나선·호 길이/꺾기 반지름 치수·메시/PDF 밑그림 줄은 DXF만 → DXF·DWG.
+
+### 시험
+- 새로 넣음: `tests/robust/savekeep715.test.ts` 726차 ①(DWG·DXF 다섯 판이 넷의 자리·정의 수·저장 전 확인 줄까지 같음 — 합성 도면과 PDF·DWF·DGN 밑그림 도면, DWG R2004·R2000의 꼴과 줄, R2010 뒤 가드)·
+  ②(같은 판 원본 본문 나선·메시·PDF 밑그림·호 길이 치수는 그대로·PDF 정의도 둠·판별 손실이 세지 않음 — 계획으로), `tests/app/save-confirm.test.ts` 진짜 App(나선·메시·PDF 밑그림(PDFATTACH 함수)·호 길이 치수(DIMARC 함수와 치수 그림 블록)를 더하고 QSAVE —
+  R2004·R2000에서 DWG와 DXF의 저장 전 확인 줄과 다시 읽은 종류가 같음).
+- 고치기 전 `savekeep715.test.ts`·`save-confirm.test.ts` 170 가운데 9 틀림(726차 ① 셋·② 둘, 725차 ① 둘(*D·PDF 정의 줄), 진짜 App 2) → 고친 뒤 170 통과.
+- 관련 시험(바꾼 src를 쓰거나 옛 줄·식별자·소스 글을 세는 시험, 네 종류를 쓰는 시험, DWG·DXF 쓰기를 쓰는 시험, 감사 표 시험) 467파일: 첫 돌림 5 틀림(위 「기대를 바꾼 시험」 넷과,
+  셈에 쓴 임시 시험 파일을 본 `tests/skips455.test.ts` — 임시 파일은 지움) → 기대를 고치고 더 찾은 10파일(네 종류를 만드는 시험·DWG·DXF 쓰기를 쓰는 시험)과 문서 글을 세는 시험을 더해 477파일 4,281 통과(203 건너뜀). 타입 검사·빌드·check:seo·check:i18n 통과.
+- 첫 화면 크기 변화 없음(index 2,179 B 그대로). 엔진 워커 940,797 → 943,345 B(+2,548 — 나선·메시·밑그림·치수 꼴 바꾸기), 쓰기 묶음 89,624 → 89,093 B(−531 — 메시·블록 참조 함수를 `io/mlexplode.ts`로 옮김), 그 밖 같음(이 워크트리의 725차 빌드와 견줌).
+
+### 위험
+- R2004·R2000 DWG로 저장하면 이 앱에서 만들거나 고친 나선·메시·호 길이/꺾기 반지름 치수는 다른 종류가 되고 밑그림은 빠져, 같은 파일을 새 AutoCAD·이 앱으로 다시 열어도 되돌릴 수 없다(DXF와 같다 — 저장 전 확인이 묻는다).
+  AutoCAD SAVEAS는 그림과 함께 그대로 둔다(밑그림은 AutoCAD가 써도 옛 판에서 보이지 않는다 — 위 근거). 프록시 그림을 쓰게 되면 그대로 쓰는 쪽으로 돌릴 수 있다(725차 다음 후보 ⓑ).
+- 호 길이·꺾기 반지름 치수가 옛 판에서 보이지 않는다는 것과 나선이 R2007 형식부터라는 것은 검색 요지·코드로 본 추론이다(읽은 글은 R14의 색·나선의 스플라인 근사만). 바꾸는 꼴은 DXF 쓰기가 이미 쓰던 것을 따랐다.
+- 원본 본문 유지는 계획(`WCtx.plan`)과 판별 손실만 시험했다(725차처럼 — AutoCAD가 쓴 R2004·R2000 파일로 쓰고 다시 읽지 않음). 판별 손실은 같은 판 원본 본문이 있으면 고쳤는지 보지 않고 세지 않는다(725차 `rawKept`와 같은 근사 — 고친 것은 쓰기가 바꾸는데 셈이 빠질 수 있다).
+
+### 다음 후보(726차 — 실제로 본 것만)
+- ⓐ 판별 손실이 R2004 전으로 빼는 밑그림의 트루컬러도 「값」으로 센다(`io/verloss.ts` `common` — DXF는 모든 도형, DWG R2000은 밑그림만; 밑그림은 통째로 빠져 밑그림 줄과 겹침 — 코드로 봄, 세지 않음).
+- ⓑ 725차 다음 후보 ⓑ(프록시 그림 쓰기)·ⓒ(같은 판 DXF의 다중 지시선)·ⓓ(R2004 표)는 그대로 남음.
+
 ## 2026-12-17(725차): 다중 지시선·표가 있는 도면을 R2004·R2000 DWG로 저장하면 DXF처럼 나누거나 그림 블록 참조로 씀(이 앱은 프록시 그림을 쓰지 않아 그대로 쓰면 옛 프로그램에서 보이지 않음) · DXF 쓰기가 다중 지시선을 나눌 때 블록 내용과 문자 스타일을 잃던 것 고침
 
 주제는 리드가 정함(724차 다음 후보 ⓐ — DWG·DXF 쓰기가 그 판에 없는 종류를 다르게 다룸, 고치기 전에 셈). 처음에는 DXF를 DWG(그대로 씀)에 맞췄으나 리드 검토로 거꾸로 함(아래 결정).

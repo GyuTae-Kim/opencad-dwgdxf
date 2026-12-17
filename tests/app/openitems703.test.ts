@@ -236,11 +236,12 @@ describe('703차 ②: PDF 도면층 재지정(`layerOff`)은 DXF·DWG에 짓지 
     }).toEqual({ n: true, same: true, l1: false, back: [{ insert: { x: 5, y: 6, z: 0 }, scale: { x: 2, y: 2, z: 1 }, flags: 2, contrast: 60, fade: 10, clip: 0, layerOff: undefined }] });
   });
 
-  it('DWG(2004): 재지정이 있든 없든 다시 읽은 언더레이가 같고 재지정 없음', () => {
+  // 726차: PDF 밑그림은 R2010부터 — R2004 DWG에는 DXF처럼 쓰지 않으므로 R2010 DWG로 본다
+  it('DWG(2010): 재지정이 있든 없든 다시 읽은 언더레이가 같고 재지정 없음', () => {
     const { doc, u } = underlayDoc();
-    const withOff = underlays(readDwg(writeDwg(doc, { version: 'AC1018' }).data)).map(view);
+    const withOff = underlays(readDwg(writeDwg(doc, { version: 'AC1024' }).data)).map(view);
     delete u.layerOff;
-    const without = underlays(readDwg(writeDwg(doc, { version: 'AC1018' }).data)).map(view);
+    const without = underlays(readDwg(writeDwg(doc, { version: 'AC1024' }).data)).map(view);
     expect({ withOff, same: JSON.stringify(withOff) === JSON.stringify(without) }).toEqual({
       withOff: [{ insert: { x: 5, y: 6, z: 0 }, scale: { x: 2, y: 2, z: 1 }, flags: 2, contrast: 60, fade: 10, clip: 0, layerOff: undefined }],
       same: true,
