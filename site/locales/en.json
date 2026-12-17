@@ -8146,6 +8146,7 @@
   "필드 편집...": "Edit field...",
   "필드 표현식:": "Field expression:",
   "필드(두 번 클릭하면 필드 편집)": "Field (double-click to edit field)",
+  "필드(일반 문자로)": "Fields (as plain text)",
   "필드가 있는 문자 {0}개는 바꾸지 않았습니다(바꾸면 필드가 사라집니다).": "{0} text object(s) containing fields were not replaced (replacing them would remove the fields).",
   "필드가 있는 문자는 대치하지 않습니다": "Text containing fields will not be replaced.",
   "필드를 고르십시오.": "Select a field.",

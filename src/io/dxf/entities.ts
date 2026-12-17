@@ -3,6 +3,7 @@ import type {
   AcisEntity,
   ArcEntity,
   AttribEntity,
+  CadColor,
   CircleEntity,
   DimensionEntity,
   EllipseEntity,
@@ -49,7 +50,7 @@ import { BYLAYER, LW_BYLAYER, SHARED_BYLAYER_COLOR, TRANSPARENCY_BYLAYER, shareU
 import type { PolyAccum } from '../../core/polyverts';
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../core/hatchedges';
 import { f64Of } from '../../core/f64pool';
-import { rawColorToCad } from '../../core/color';
+import { ACI_RGB, nearestAci, rawColorToCad } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import type { DxfRecord, TagValue } from './records';
 import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, str } from './tagutil';
@@ -1401,6 +1402,8 @@ function hatch(c: Common, type: 'HATCH' | 'MPOLYGON', version: string): HatchEnt
   let lineCur: HatchPatternLine | null = null;
   let gradient: HatchGradient | undefined;
   let gradColorIdx = 0;
+  /** 지금 색의 63(색 번호) — 421에서 쓴다 */
+  let gradAci: number | undefined;
   let seedCount = 0;
   for (; i < n; i++) {
     const code = codes[i]!;
@@ -1481,15 +1484,22 @@ function hatch(c: Common, type: 'HATCH' | 'MPOLYGON', version: string): HatchEnt
         break;
       case 63:
         if (gradient) {
-          const col = { aci: int(v) };
+          gradAci = int(v);
+          const col = { aci: gradAci };
           if (gradColorIdx === 0) gradient.color1 = col;
           else gradient.color2 = col;
         }
         break;
       case 421:
         if (gradient) {
-          const target = gradColorIdx === 0 ? gradient.color1 : gradient.color2;
-          target.rgb = int(v) & 0xffffff;
+          // 720차: 421(RGB)은 늘 있고 63(색 번호)은 덧붙는다(ezdxf gradient.py) — 63이 있고 421이 그 색 번호의 RGB면 색 번호로 고른 색이다
+          // (DWG는 색(CMC)이 색 번호·트루컬러를 가른다). 전에는 색 번호 색이 그 RGB의 트루컬러로 돌아왔다. 63이 없으면 가장 가까운 색 번호(앱의 트루컬러 꼴)
+          const rgb = int(v) & 0xffffff;
+          const idx = gradAci !== undefined && gradAci > 0 && gradAci < 256 ? gradAci : undefined;
+          const col: CadColor = idx !== undefined && ACI_RGB[idx] === rgb ? { aci: idx } : { aci: idx ?? nearestAci(rgb), rgb };
+          if (gradColorIdx === 0) gradient.color1 = col;
+          else gradient.color2 = col;
+          gradAci = undefined;
           gradColorIdx++;
         }
         break;

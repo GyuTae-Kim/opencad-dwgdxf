@@ -31,7 +31,7 @@ import type {
   XData,
 } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { ACI_RGB, cadColorToRaw } from '../../core/color';
+import { ACI_RGB, cadColorToRaw, nearestAci } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import { lwCount, lwHasWidths, vertCount } from '../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyIsFaceRecord, polyLoc, polyStartWidth, polyTangent, polyX, polyY, polyZ } from '../../core/polyverts';
@@ -1089,7 +1089,10 @@ function writeGradient(w: TagOut, e: HatchEntity, force: boolean): void {
   w.t(453, 2);
   for (const [i, c] of [g.color1, g.color2].entries()) {
     w.t(463, i);
-    if (c.aci > 0 && c.aci < 256) w.t(63, c.aci);
+    // 63 = 색 번호(720차): 색 번호로 고른 색에만 쓰고, 트루컬러는 421만(ezdxf gradient.py — 색 번호가 없으면 63을 뺀다). 트루컬러의 색 번호가
+    // 가장 가까운 색 번호(앱의 트루컬러 꼴 — 읽기가 63 없으면 그 값을 준다)가 아니면 63으로 남긴다(DWG에서 연 색 번호 그대로)
+    const idx = c.rgb === undefined || c.aci !== nearestAci(c.rgb & 0xffffff) ? c.aci : 0;
+    if (idx > 0 && idx < 256) w.t(63, idx);
     // 421 = 그 색의 트루컬러 값(읽기는 rgb로 받음) — ACI만 있는 색은 그 ACI의 RGB(그리기 colorRgb와 같은 표). 0이면 검정이 된다
     w.t(421, (c.rgb ?? ACI_RGB[c.aci & 255] ?? 0) & 0xffffff);
   }

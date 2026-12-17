@@ -12,6 +12,7 @@ import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars'
 import type { AttribEntity, BlockRecord, CadColor, CadDocument, DimStyle, Entity, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning } from '../core/model';
 import { tableKey } from '../core/model';
 import { dimStyleOf } from '../edit/dim/vars';
+import { fieldCount } from '../edit/field/store';
 import { columnXDataOf, hasDefinedHeight, withColumnXData } from '../edit/util/mtextcols';
 import type { TextEngine } from '../text/layout';
 import { DEFAULT_HEADER, HEADER_VARS, METRIC_HEADER, R12_HEADER_VARS } from './dxf/headervars';
@@ -148,6 +149,12 @@ function hasPageSetup(l: Layout): boolean {
  */
 const MULTILINE_ONE_LINE = '여러 줄 속성(한 줄로)';
 
+/**
+ * R12의 여러 줄 문자 필드(720차): MTEXT는 줄마다 TEXT가 되고(io/dxf/wconvert.ts — 경고 r12.mtext_as_text) 필드 기록(OPENCAD_FIELD)은 옮기지 않는다 —
+ * 필드가 마지막 값의 일반 문자가 된다. 저장 전 확인에는 「바뀜」만 보여 필드를 잃는지 알 수 없었다(필드 수를 센다)
+ */
+const FIELD_AS_TEXT = '필드(일반 문자로)';
+
 /** 치수·지시선·공차 재지정 가운데 그 판에 꼴이 없어 빠지는 변수(718차 — io/recxdata.ts oldDimOverrides): 문자 채우기 색·R2010 문자 방향, R12의 R13 뒤 변수 */
 const OVERRIDE_VARS = '치수 재지정 변수';
 
@@ -208,6 +215,9 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
           case 'DIMENSION':
             if (before2007 && (e.flipArrow1 || e.flipArrow2)) add('치수 화살표 뒤집기');
             if (r12 && !e.subtype && ((e.attachment ?? 5) !== 5 || (e.lineSpacingStyle ?? 1) !== 1 || (e.lineSpacingFactor ?? 1) !== 1)) add('치수 문자 부착·줄 간격');
+            break;
+          case 'MTEXT':
+            if (r12) add(FIELD_AS_TEXT, fieldCount(e));
             break;
           case 'HATCH':
             if (before2004 && !r12 && e.gradient?.enabled) add('그라데이션(단색으로)');
