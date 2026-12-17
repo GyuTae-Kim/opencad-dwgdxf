@@ -1,11 +1,12 @@
 /**
  * 자동 저장과 도면 복구: SAVETIME(분, 0이면 끔), DRAWINGRECOVERY(도면 복구 관리자), DRAWINGRECOVERYHIDE, RECOVER.
- * 바뀐 도면을 SAVETIME마다 이 브라우저(IndexedDB)에 같은 형식으로 저장해 둔다(AutoCAD의 .sv$ 자리).
+ * 바뀐 도면을 SAVETIME마다 이 브라우저(IndexedDB)에 QSAVE와 같은 형식으로 저장해 둔다(AutoCAD의 .sv$ 자리).
  * 저장하거나 닫으면 지우고, 브라우저가 갑자기 닫히면 남아 다음에 열 때 복구할 수 있다. 파일은 이 컴퓨터를 떠나지 않는다.
  */
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
-import { sameFormat } from './save';
+import { quickSaveTarget } from './save';
+import { syncActiveVports } from './vports';
 import { baseName, download } from './export';
 import { ask, dialog, h, toast } from './ui/dom';
 import { ft } from './filetext';
@@ -173,11 +174,13 @@ async function autosaveTick(app: App, force = false, auto = false): Promise<numb
       const age = prev ? mono() - prev.at : Infinity;
       const due = force || age < 0 || age >= minutes * 60_000;
       if (!due) continue;
-      const t = sameFormat(st) ?? { format: 'dxf' as const, version: 'AC1032', binary: false };
+      // QSAVE와 같은 바이트(728차): 같은 형식·버전·이진(다른 이름으로 저장한 뒤에도 — 아직 모르면 새 도면이라 DXF 2018), 같은 *Active 뷰(지금 화면 — 되살리면 그 화면으로)
+      const t = quickSaveTarget(st) ?? { format: 'dxf' as const, version: 'AC1032', binary: false };
       try {
         await app.edits.flush(st);
+        syncActiveVports(app, st);
         const gen = st.gen;
-        const res = await app.engine.save(st.docId, t.format, t.version, false, st.savedTab);
+        const res = await app.engine.save(st.docId, t.format, t.version, t.binary, st.savedTab);
         if (!app.docs.includes(st)) continue;
         const ok = await putRecovery({ id: idOf(st), name: st.saveName, format: t.format, version: t.version, savedAt: Date.now(), size: res.data.byteLength, data: res.data });
         // 남기지 못했으면(저장소가 가득 참·막힘 — 369차) 그 세대는 자동 저장본이 없다: 아래 catch처럼 다음 차례에 다시(알림 없이)

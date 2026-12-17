@@ -9,7 +9,9 @@ import { packMesh } from '../../src/core/meshdata';
 import { makeMLeader } from '../../src/app/annotate';
 import { dimensionBlockOps } from '../../src/app/dimcmds';
 import { registerSaveCommands } from '../../src/app/save';
-import { scriptVars } from '../../src/app/script';
+import { autosaveNow } from '../../src/app/autosave';
+import { saveLossLines, saveLosses } from '../../src/app/saveloss';
+import { runScriptText, scriptVars } from '../../src/app/script';
 import { pdfAttachOps } from '../../src/edit/blkcmds/attach';
 import { createArcLengthDimension } from '../../src/edit/dim/create';
 import { placeIn } from '../../src/edit/dim/vars';
@@ -292,5 +294,133 @@ describe('727차: AutoCAD가 쓴 꼴의 R2004·R2000 DXF(다중 지시선과 그
     const back = readCadFile(files[0]!);
     const mls = back.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER');
     expect(mls.map((e) => [e.handle, Buffer.from(e.dxfRaw?.graphics ?? []).toString('hex').toUpperCase()])).toEqual([[ml.handle, PROXY_GFX]]);
+  });
+});
+
+describe('728차 ②: 저장하는 여러 길(QSAVE·SAVEAS 대화상자·FILEDIA 0 명령행·스크립트·자동 저장)이 같은 판·형식에서 같은 바이트와 같은 저장 전 확인을 낸다', () => {
+  /** R12 DXF로 연 도면(R12에 없는 구성선 + 선가중치가 있는 선)을 실제 쓰기로 저장하는 App */
+  const r12App = () => {
+    const h = setup([]);
+    // 새 도면이 머리말에 두는 만든 때(그때의 벽시계)를 같은 값으로 — App마다 같은 도면
+    for (const k of ['$TDCREATE', '$TDUPDATE', '$TDUCREATE', '$TDUUPDATE']) h.doc.header.set(k, 2461392.5);
+    h.doc.format = 'dxf';
+    h.doc.version = 'AC1009';
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string, binary?: boolean) => {
+      h.saves.push(`${fmt}-${version}${binary ? '-이진' : ''}`);
+      const w = fmt === 'dwg' ? writeDwg(h.doc, { version: version as never }) : writeDxf(h.doc, { version: version as never, binary });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    const p = (x: number, y: number) => ({ x, y, z: 0 });
+    const s = h.st.session;
+    const xline = { ...entityDefaults(), type: 'XLINE', handle: s.newHandle(), base: p(0, 0), direction: p(1, 0) } as Entity;
+    const line = { ...entityDefaults(), lineweight: 35, type: 'LINE', handle: s.newHandle(), start: p(0, 0), end: p(5, 5) } as Entity;
+    s.commit({ label: 'XLINE·LINE', ops: [xline, line].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    return { ...h, files };
+  };
+  /** 저장 전 확인 상자의 줄(뜰 때까지 기다린다) */
+  const confirmRows = async (h: ReturnType<typeof r12App>): Promise<string[]> => {
+    await until(() => !!document.querySelector('.dialog .save-loss') || h.downloads.length > 0);
+    return [...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '');
+  };
+  const pressSave = async (h: ReturnType<typeof r12App>): Promise<void> => {
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement).click();
+    await until(() => h.downloads.length > 0);
+  };
+  /** 명령행 프롬프트가 글을 담을 때까지 기다린 뒤 입력 */
+  const answer = async (h: ReturnType<typeof r12App>, prompt: string, text: string): Promise<void> => {
+    await until(() => h.cmd.prompt.includes(prompt));
+    expect(h.cmd.prompt).toContain(prompt);
+    h.app.submitInput(text);
+  };
+  const ROWS = ['빠짐: R12에 없는 객체를 쓰지 않았습니다. (1) XLINE', '바뀜: 이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다). (1) 선가중치 1'];
+
+  it('R12 DXF: QSAVE·SAVEAS 대화상자·FILEDIA 0 SAVEAS·스크립트 SAVEAS·자동 저장의 바이트가 같고, 확인은 같은 줄이다', async () => {
+    // QSAVE
+    const q = r12App();
+    void q.app.run('QSAVE');
+    expect(await confirmRows(q)).toEqual(ROWS);
+    await pressSave(q);
+    const bytes = q.files[0]!;
+    expect([q.saves, q.downloads]).toEqual([['dxf-AC1009'], ['t.dxf']]);
+    document.body.replaceChildren();
+
+    // SAVEAS 대화상자
+    const d = r12App();
+    void d.app.run('SAVEAS');
+    await until(() => !!document.querySelector('.dialog select'));
+    (document.querySelector('.dialog select') as HTMLSelectElement).value = 'dxf-AC1009';
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '저장') as HTMLButtonElement).click();
+    expect(await confirmRows(d)).toEqual(ROWS);
+    await pressSave(d);
+    expect([d.saves, d.downloads, Buffer.from(d.files[0]!).equals(Buffer.from(bytes))]).toEqual([['dxf-AC1009'], ['t.dxf'], true]);
+    document.body.replaceChildren();
+
+    // FILEDIA 0: 대화상자 없이 명령행으로 묻는다(전에는 다른 이름으로 저장 상자)
+    scriptVars.FILEDIA = 0;
+    try {
+      const f = r12App();
+      void f.app.run('SAVEAS');
+      await answer(f, '파일 형식 입력 [2000/2004/2010/2013/2018/DXF/템플릿(T)] <DXF>:', '');
+      expect(f.out()).toContain('현재 파일 형식: AutoCAD R12/LT2 DXF (*.dxf)');
+      await answer(f, 'DXF 버전 입력 [R12/2000/2004/2007/2010/2013/2018/이진(B)] <R12>:', '');
+      await answer(f, '도면을 다른 이름으로 저장 <t.dxf>:', '');
+      expect(await confirmRows(f)).toEqual(ROWS);
+      await pressSave(f);
+      expect([f.saves, f.downloads, Buffer.from(f.files[0]!).equals(Buffer.from(bytes))]).toEqual([['dxf-AC1009'], ['t.dxf'], true]);
+    } finally {
+      scriptVars.FILEDIA = 1;
+    }
+    document.body.replaceChildren();
+
+    // 스크립트: 묻지 않고 같은 손실을 「참고:」로 적는다(전에는 상자를 띄워 멈추고 뒤 줄을 명령으로 읽었다)
+    const sc = r12App();
+    runScriptText(sc.app, 's728.scr', 'SAVEAS\nDXF\nR12\nt\n');
+    await until(() => sc.downloads.length > 0);
+    expect(document.querySelector('.dialog')).toBeNull();
+    expect([sc.saves, sc.downloads, Buffer.from(sc.files[0]!).equals(Buffer.from(bytes))]).toEqual([['dxf-AC1009'], ['t.dxf'], true]);
+    const lines = saveLossLines(saveLosses(writeDxf(sc.doc, { version: 'AC1009' }).warnings));
+    expect(lines).toHaveLength(2);
+    // 저장하기 전에 적는 줄(저장한 뒤의 「참고:」는 묻지 않은 경고 — 717차)
+    const out = sc.out();
+    const saved = out.findIndex((l) => l.includes('저장했습니다'));
+    expect(out.slice(0, saved).filter((l) => l.startsWith('참고: '))).toEqual(lines.map((l) => `참고: ${l}`));
+    expect(sc.out().filter((l) => l.includes('알 수 없는 명령'))).toEqual([]);
+    document.body.replaceChildren();
+
+    // 자동 저장: 묻지 않고 QSAVE와 같은 바이트
+    const a = r12App();
+    await autosaveNow(a.app);
+    expect([a.saves, Buffer.from(a.files[0]!).equals(Buffer.from(bytes))]).toEqual([['dxf-AC1009'], true]);
+  });
+
+  it('R12 DXF를 DWG 2018로 다른 이름으로 저장한 뒤의 자동 저장본은 QSAVE처럼 DWG 2018이다(전에는 연 형식 R12 DXF라 구성선이 빠졌다)', async () => {
+    const h = r12App();
+    void h.app.run('SAVEAS');
+    await until(() => !!document.querySelector('.dialog select'));
+    (document.querySelector('.dialog select') as HTMLSelectElement).value = 'dwg-AC1032';
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '저장') as HTMLButtonElement).click();
+    await until(() => h.downloads.length > 0);
+    const p = (x: number, y: number) => ({ x, y, z: 0 });
+    h.st.session.commit({ label: 'LINE', ops: [{ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), type: 'LINE', handle: h.st.session.newHandle(), start: p(1, 0), end: p(2, 2) } as Entity }] });
+    await autosaveNow(h.app);
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 1);
+    expect(h.saves).toEqual(['dwg-AC1032', 'dwg-AC1032', 'dwg-AC1032']);
+    // DWG는 쓸 때마다 새 GUID를 둔다 — 다시 읽은 모형 공간으로 견준다
+    const model = (b: Uint8Array) => readCadFile(b).blocks.get(MODEL_SPACE)!.entities.map((e) => `${e.type} ${e.handle}`).sort();
+    expect(model(h.files[1]!)).toEqual(model(h.files[2]!));
+    expect(model(h.files[1]!).map((x) => x.split(' ')[0])).toEqual(['LINE', 'LINE', 'XLINE']);
+  });
+
+  it('스크립트 SAVEAS: DWG 판·템플릿·이진 DXF와 파일 이름(경로·확장자는 형식에 맞춤)', async () => {
+    const h = r12App();
+    runScriptText(h.app, 's728b.scr', 'SAVEAS\n2004\n"C:\\work\\plan 728.dwg"\nSAVEAS\nT\n\nSAVEAS\nDXF\nB\n2000\nout728\n');
+    await until(() => h.downloads.length > 2);
+    expect(document.querySelector('.dialog')).toBeNull();
+    expect(h.saves).toEqual(['dwg-AC1018', 'dwg-AC1032', 'dxf-AC1015-이진']);
+    expect(h.downloads).toEqual(['plan 728.dwg', 'plan 728.dwt', 'out728.dxf']);
+    expect(h.out()).toContain('현재 파일 형식: AutoCAD 2004/LT2004 도면 (*.dwg)');
   });
 });

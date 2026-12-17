@@ -1017,3 +1017,54 @@ describe('727차 ② 통째로 빠지는 도형의 값(트루컬러·투명도·
     expect(valuesOf(w.warnings)).toEqual({ 투명도: 3, 트루컬러: 3 });
   });
 });
+
+describe('728차 ① 쓰기가 실제로 통째로 뺀 도형의 값은 「객체는 남습니다」 줄에 세지 않는다(DXF — 손으로 옮긴 R12 종류 표 대신 쓰기가 뺀 것)', () => {
+  const valuesOf = (warnings: ReadWarning[]) => (warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+  const p = (x: number, y: number, z = 0) => ({ x, y, z });
+  const props = () => ({ ...entityDefaults(), color: { aci: 1, rgb: 0x123456 }, transparency: 50, lineweight: 35, ltscale: 2 });
+  /** 쓰기가 통째로 빼는 것(그 판·까닭): 그림·와이어가 없는 ACIS, 그림 없는 모르는 객체, 이름 모르는 쉐이프, 모양이 잘못된 타원, 그림 블록 없는 표, 정의 없는 이미지 */
+  const DROPPED: Record<string, () => Entity> = {
+    '3DSOLID': () => ({ ...props(), type: '3DSOLID' }) as Entity,
+    REGION: () => ({ ...props(), type: 'REGION' }) as Entity,
+    BODY: () => ({ ...props(), type: 'BODY' }) as Entity,
+    SURFACE: () => ({ ...props(), type: 'SURFACE' }) as Entity,
+    'UNKNOWN(그림 없음)': () => ({ ...props(), type: 'UNKNOWN', originalType: 'ACME_THING' }) as Entity,
+    'SHAPE(이름 없음)': () => ({ ...props(), type: 'SHAPE', insert: p(0, 0), size: 1, name: '', rotation: 0, widthFactor: 1, oblique: 0 }) as Entity,
+    'ELLIPSE(축 0)': () => ({ ...props(), type: 'ELLIPSE', center: p(0, 0), majorAxis: p(0, 0), ratio: 0.5, startParam: 0, endParam: Math.PI * 2 }) as Entity,
+    'ACAD_TABLE(그림 블록 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+    'IMAGE(정의 없음)': () => ({ ...props(), type: 'IMAGE', insert: p(0, 0), u: p(1, 0), v: p(0, 1), size: { x: 10, y: 10 }, flags: 7, clip: false, brightness: 50, contrast: 50, fade: 0, clipBoundary: [] }) as unknown as Entity,
+  };
+  const docWith = (e: Entity, key = MODEL_SPACE): CadDocument => {
+    const doc = createNewDocument('metric');
+    e.handle = 'A728';
+    if (!doc.blocks.has(key)) doc.blocks.set(key, { name: '*Paper_Space0', handle: '', recordHandle: '', basePoint: p(0, 0), flags: 0, entities: [] });
+    doc.blocks.get(key)!.entities.push(e);
+    doc.entityIndex.set(e.handle, e);
+    return doc;
+  };
+  const cases = Object.keys(DROPPED).flatMap((kind) => [1009, 1015].map((ver) => [kind, ver] as const));
+
+  it.each(cases)('%s — DXF AC%s: 다시 읽으면 없고, 빠짐 줄만 있다', (kind, ver) => {
+    const w = writeDxf(docWith(DROPPED[kind]!()), { version: `AC${ver}` as never });
+    expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual([]);
+    expect(saveLosses(w.warnings).filter((l) => !l.converted).length, '빠짐 줄').toBe(1);
+    // 전에는 R12 3DSOLID에 「투명도 1, 트루컬러 1, 선가중치 1, 객체 선종류 축척 1」, R2000에 「투명도 1, 트루컬러 1」을 함께 셌다
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it('R12 DXF: 쓰지 않는 둘째 배치의 선은 배치 줄이 알리고 그 값은 세지 않는다', () => {
+    const w = writeDxf(docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity, '*PAPER_SPACE0'), { version: 'AC1009' });
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(['R12에는 배치가 하나뿐이라 다른 배치를 쓰지 않았습니다. (1): *Paper_Space0']);
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it.each([1009, 1015])('가드 — DXF AC%s: 남는 선과 와이어로 남는 ACIS는 그 값을 센다', (ver) => {
+    const doc = docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity);
+    const solid = { ...props(), type: '3DSOLID', handle: 'A729', wires: [[p(0, 0), p(5, 0)]] } as Entity;
+    doc.blocks.get(MODEL_SPACE)!.entities.push(solid);
+    doc.entityIndex.set(solid.handle, solid);
+    const w = writeDxf(doc, { version: `AC${ver}` as never });
+    expect(w.warnings.find((x) => x.code === 'entity.acis_as_wires')).toBeDefined();
+    expect(valuesOf(w.warnings)).toEqual(ver === 1009 ? { 투명도: 2, 트루컬러: 2, 선가중치: 2, '객체 선종류 축척': 2 } : { 투명도: 2, 트루컬러: 2 });
+  });
+});
