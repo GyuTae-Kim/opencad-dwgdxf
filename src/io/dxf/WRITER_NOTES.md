@@ -41,6 +41,8 @@ createNewDocument('metric' | 'imperial'): CadDocument               // src/core/
 - 객체(OBJECTS)는 소유자를 따라 쓸지 정한다. 소유자를 쓰지 않으면(뺀 도형의 확장 사전 등) 그 객체도 뺀다
   (`object.orphan_dropped`). 소유자가 문서에 없는 객체는 어떤 사전의 항목일 때만 그 사전을 소유자로 고쳐 쓴다.
 - 사전 항목은 쓰는 객체만 남긴다(`dictionary.entry_dropped`). ACAD_LAYOUT 사전은 쓰는 배치로 다시 만든다.
+  그 판에 없는 종류의 객체(`OBJECT_MIN_VERSION`)를 가리키는 항목은 알리지 않고 뺀다(724차 — 잃는 값은 `io/verloss.ts`가 센다: R2007 전의 Standard 아닌 다중 지시선 스타일,
+  R2004 전의 Standard 아닌 표 스타일 …). 새 도면을 R2004·R2000 DXF로 저장할 때마다 Standard 스타일의 항목이 「참고」로 나왔다.
 - 그룹 구성원에는 그룹을 반응자(102 {ACAD_REACTORS)로 붙이고, IMAGE마다 IMAGEDEF_REACTOR를 만들어 서로 잇는다.
 
 ## 필수 항목(없으면 만든다)
