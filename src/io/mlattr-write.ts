@@ -7,7 +7,7 @@
  *   이미 확장 사전이 있으면(주석 축척 등) 그 사전의 사본에 두 항목을 더한다.
  * AutoCAD는 한 줄 꼴 속성의 태그 뒤에 "_001"을 붙였지만(표본 하나) 언제 붙이는지 몰라 태그는 그대로 쓴다.
  */
-import type { AttribEntity, CadDocument, DictionaryObject, Entity, InsertEntity, RawTag, XRecordObject } from '../core/model';
+import type { AttribEntity, CadDocument, DictionaryObject, Entity, InsertEntity, MTextEntity, RawTag, XRecordObject } from '../core/model';
 import { tableKey } from '../core/model';
 import { EMBEDDED_OBJECT, MATT_HEIGHT, MLATT_KEY, ROUNDTRIP_KEY, withoutRoundtripSection } from './mlattr';
 import { mtextPlainLines, textChunks } from './mtextplain';
@@ -50,6 +50,32 @@ export function nextHandle(doc: CadDocument): number {
 
 const plainOneLine = (s: string): string => mtextPlainLines(s).join(' ');
 
+/**
+ * 여러 줄 문자의 배경 채우기·틀 태그 한 곳(717차): MTEXT 객체(dxf/wentities.ts writeMText), R2018 여러 줄 속성의 끼운 MTEXT(writeAttrib),
+ * 옛 판 ACAD_MLATT 기록(아래 mlattRecordData — R2018 꼴)이 함께 쓴다. ver는 DXF 판 번호(1018 = R2004, 1032 = R2018).
+ * 90 플래그(1 배경 색, 2 도면 창 색, 16 틀 — R2018), 63·421·431 배경 색, 45 여백 배율, 441 배경 투명도(R2007부터 0). 플래그가 0이면 아무것도 쓰지 않는다.
+ * 틀(16)만이면 R2013 이하는 90뿐이다(공개된 R2013 DXF의 글 — 배율은 TEXT_BORDERS 묶음의 46, io/mtextframe.ts).
+ * 끼운 MTEXT에도 같은 칸이 있다: ezdxf attrib.py EmbeddedMText가 73·44 뒤에 45·90·63·421·431·441을 쓴다(차례는 MTEXT 객체와 같게 두었다 —
+ * 이 앱과 ezdxf의 읽기 모두 코드로 읽어 차례를 보지 않는다).
+ * 전에는 MTEXT 객체만 썼고 여러 줄 속성은 DWG 2018에만 남아, DXF 2018과 R2013 이하로 저장하면 배경과 틀이 알림 없이 사라졌다
+ */
+export function mtextBackgroundTags(m: Pick<MTextEntity, 'backgroundFlags' | 'backgroundColor' | 'backgroundScale'>, ver: number): RawTag[] {
+  const f = m.backgroundFlags;
+  if (ver < 1018 || !f) return [];
+  const out: RawTag[] = [{ code: 90, value: f }];
+  if (f & 1) {
+    const c = m.backgroundColor ?? { aci: 1 };
+    out.push({ code: 63, value: c.aci >= 0 && c.aci <= 256 ? c.aci : 1 });
+    if (c.rgb !== undefined) out.push({ code: 421, value: c.rgb & 0xffffff });
+    if (c.name) out.push({ code: 431, value: c.name });
+  }
+  if (ver >= 1032 || f & 3) {
+    out.push({ code: 45, value: m.backgroundScale || 1.5 });
+    if (ver >= 1021) out.push({ code: 441, value: 0 });
+  }
+  return out;
+}
+
 /** ACAD_MLATT 자료(AutoCAD가 쓴 차례 — 7·210·11/50은 기본값이 아닐 때만) */
 export function mlattRecordData(a: AttribEntity, version: string, styleExists: (name: string) => boolean): RawTag[] {
   const m = a.mtext!;
@@ -80,6 +106,8 @@ export function mlattRecordData(a: AttribEntity, version: string, styleExists: (
   else if (!d && m.rotation) out.push({ code: 50, value: (m.rotation * 180) / Math.PI });
   out.push({ code: 73, value: m.lineSpacingStyle || 1 });
   out.push({ code: 44, value: m.lineSpacingFactor || 1 });
+  // 배경 채우기·틀(717차): 기록은 판과 상관없이 R2018 끼운 MTEXT의 꼴로(읽기 mlattr.ts parseMlattRecord가 90·63·421·431·45를 읽는다)
+  out.push(...mtextBackgroundTags(m, 1032));
   return out;
 }
 

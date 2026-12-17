@@ -294,3 +294,57 @@ describe('옛 판 읽기(AutoCAD가 쓴 꼴)', () => {
     expect(lines.filter((l) => l === 'ACAD_MLATT')).toHaveLength(2);
   });
 });
+
+/**
+ * 717차: 여러 줄 속성의 배경 채우기·틀. 끼운 MTEXT에도 MTEXT와 같은 칸(90·63·421·431·45·441)이 있다(ezdxf attrib.py EmbeddedMText — 73·44 뒤).
+ * 전에는 MTEXT 객체만 써서 DWG 2018에만 남고 DXF 2018과 R2013 이하(ACAD_MLATT 기록)로 저장하면 알림 없이 사라졌다.
+ */
+describe('717차 여러 줄 속성의 배경 채우기·틀', () => {
+  const bgDoc = (flags: number): CadDocument => {
+    const doc = makeDoc();
+    for (const m of [insertOf(doc).attribs[0]!.mtext!, defOf(doc).mtext!]) {
+      m.backgroundFlags = flags;
+      m.backgroundScale = 1.25;
+      if (flags & 1) m.backgroundColor = { aci: 5, rgb: 0x0000ff };
+    }
+    return doc;
+  };
+  const bg = (m: MTextEntity | undefined) => m && { flags: m.backgroundFlags, scale: m.backgroundScale, rgb: m.backgroundFlags & 1 ? m.backgroundColor?.rgb : undefined };
+  const all: Save[] = [{ kind: 'dwg', version: 'AC1032' }, { kind: 'dxf', version: 'AC1032' }, ...saves, { kind: 'dwg', version: 'AC1024' }, { kind: 'dxf', version: 'AC1018' }];
+  for (const flags of [1, 3, 16, 1 | 16])
+    for (const s of all)
+      it(`플래그 ${flags} — ${s.kind} ${s.version}로 쓰고 다시 열어도 같다`, () => {
+        const back = readCadFile(save(bgDoc(flags), s), 'b.' + s.kind);
+        const want = { flags, scale: 1.25, rgb: flags & 1 ? 0x0000ff : undefined };
+        expect(bg(insertOf(back).attribs[0]!.mtext)).toEqual(want);
+        expect(bg(defOf(back).mtext)).toEqual(want);
+      });
+
+  it('DXF 2018: 끼운 MTEXT의 44 뒤에 90·63·421·45·441', () => {
+    const lines = new TextDecoder().decode(writeDxf(bgDoc(1), { version: 'AC1032' }).data).replace(/\r/g, '').split('\n');
+    const at = lines.findIndex((l, i) => l === 'Embedded Object' && lines[i - 1]!.trim() === '101');
+    expect(at).toBeGreaterThan(0);
+    const tags: string[] = [];
+    for (let i = at + 1; i < lines.length - 1 && lines[i]!.trim() !== '0'; i += 2) tags.push(`${lines[i]!.trim()}:${lines[i + 1]!.trim()}`);
+    const i44 = tags.findIndex((t) => t.startsWith('44:'));
+    expect(tags.slice(i44 + 1)).toEqual(['90:1', '63:5', '421:255', '45:1.25', '441:0']);
+  });
+
+  it('배경이 없으면 쓰지 않는다(전과 같은 글)', () => {
+    const lines = new TextDecoder().decode(writeDxf(makeDoc(), { version: 'AC1032' }).data).replace(/\r/g, '').split('\n');
+    const at = lines.findIndex((l, i) => l === 'Embedded Object' && lines[i - 1]!.trim() === '101');
+    const codes: string[] = [];
+    for (let i = at + 1; i < lines.length - 1 && lines[i]!.trim() !== '0'; i += 2) codes.push(lines[i]!.trim());
+    expect(codes.slice(codes.indexOf('44') + 1)).toEqual([]);
+  });
+
+  it('DXF R12: 한 줄 속성이 되는 여러 줄 속성(정의)을 저장 전에 알린다(확장 사전이 없어 남길 자리가 없다)', () => {
+    const w = writeDxf(makeDoc(), { version: 'AC1009' }).warnings.find((x) => x.code === 'version.values_dropped');
+    expect((w?.detail as { types: Record<string, number> } | undefined)?.types['여러 줄 속성(한 줄로)']).toBe(2);
+    // R2000 이상은 기록으로 남아 알리지 않는다
+    for (const s of saves) {
+      const ws = (s.kind === 'dwg' ? writeDwg(makeDoc(), { version: s.version as 'AC1027' }) : writeDxf(makeDoc(), { version: s.version as 'AC1027' })).warnings;
+      expect(ws.some((x) => (x.detail as { types?: Record<string, number> } | undefined)?.types?.['여러 줄 속성(한 줄로)'])).toBe(false);
+    }
+  });
+});

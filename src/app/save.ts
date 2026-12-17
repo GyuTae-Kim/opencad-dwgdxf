@@ -156,8 +156,10 @@ async function write(app: App, ctx: CommandContext, st: DocState, t: SaveTarget,
   const label = t.ext === 'dwt' ? TEMPLATE_TYPE.label : (SAVE_TYPES.find((x) => x.format === t.format && x.version === t.version)?.label ?? t.version);
   // 형식 이름(파일 형식 고르기 항목 — 네 사전에 열쇠)은 틀 {1} 자리라 화면 언어로 끼운다(340차)
   ctx.print(`${ft(name)}을(를) ${uiText(label)}${t.binary ? ' 이진' : ''} 형식으로 저장했습니다(${(res.data.byteLength / 1024).toFixed(0)} KB, ${Math.round(res.ms)}ms).`);
-  // 「참고: {0}」 틀은 「글 (개수)」를 통째로 잡아 옮기지 않는다(317차) — 쓰기 경고 글을 먼저 화면 언어로(MATCHPROP 꼴, 한국어는 그대로)
-  for (const w of res.warnings) ctx.print(`참고: ${uiText(w.message)}${w.count ? ` (${w.count})` : ''}`);
+  // 「참고: {0}」 틀은 「글 (개수)」를 통째로 잡아 옮기지 않는다(317차) — 쓰기 경고 글을 먼저 화면 언어로(MATCHPROP 꼴, 한국어는 그대로).
+  // 저장 전 확인에서 이미 보이고 확인받은 경고(손실 목록에 드는 것)는 다시 적지 않는다(717차 — 전에는 확인창·명령행 목록 뒤에
+  // 같은 것을 종류 없이 「참고:」로 되풀이해, 명령행 모드와 스크립트에서는 같은 손실이 두 번 적혔다)
+  for (const w of res.warnings) if (!saveLosses([w]).length) ctx.print(`참고: ${uiText(w.message)}${w.count ? ` (${w.count})` : ''}`);
   return true;
 }
 

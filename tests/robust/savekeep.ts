@@ -9,7 +9,7 @@ import { packEdges } from '../../src/core/hatchedges';
 import { packMesh } from '../../src/core/meshdata';
 import { packPoly } from '../../src/core/polyverts';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, HeaderValue, Layout, XData } from '../../src/core/model';
+import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, HeaderValue, Layout, MTextEntity, XData } from '../../src/core/model';
 import { MODEL_SPACE, PAPER_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { decodeCadEscapes } from '../../src/core/codepage';
 import { finalizeDocument } from '../../src/core/finalize';
@@ -148,6 +148,13 @@ export function fullDocument(): FullDoc {
   const blkRec = h('문');
   const text = { height: 2.5, rotation: 0.1, widthFactor: 0.9, oblique: 0.15, style: '기울임', generation: 2 };
   const attdef = { ...entityDefaults(), type: 'ATTDEF', handle: h('속성 정의'), owner: blkRec, ...text, insert: p(1, 2), alignPoint: p(3, 4), text: '기본값', halign: 1, valign: 2, tag: '번호', prompt: '번호를 입력', attFlags: 4, lockPosition: true } as AttribEntity;
+  // 여러 줄 속성(R2018 끼운 MTEXT — 옛 판은 ACAD_MLATT 기록, io/mlattr-write.ts). 끼운 MTEXT의 공통 칸은 속성과 같다(읽을 때 속성의 칸을 쓴다)
+  const multiline = (type: 'ATTDEF' | 'ATTRIB', handle: string, owner: string, value: string, extra: object = {}): AttribEntity => {
+    const base = { ...entityDefaults(), handle, owner, layer: '벽', color: { aci: 3 } };
+    const mtext = { ...base, owner: undefined, type: 'MTEXT', insert: p(5, 6), height: 2.5, width: 30, rectHeight: 0, attachment: 1, drawingDirection: 5, text: value, style: '기울임', direction: p(0, 1), rotation: 0, lineSpacingStyle: 2, lineSpacingFactor: 1.25, backgroundFlags: 1 | 16, backgroundColor: { aci: 170, rgb: 0x3366cc }, backgroundScale: 1.25 } as unknown as MTextEntity;
+    return { ...base, type, insert: p(5, 3.5), alignPoint: p(5, 6), height: 2.5, text: '', rotation: Math.PI / 2, widthFactor: 1, oblique: 0, style: '기울임', generation: 0, halign: 0, valign: 3, tag: '메모', attFlags: 0, mtext, ...extra } as AttribEntity;
+  };
+  const mlattdef = multiline('ATTDEF', h('여러 줄 속성 정의'), blkRec, '첫 줄\\P둘째 줄', { prompt: '메모를 입력' });
   const blk: BlockDef = {
     name: '문',
     handle: h(),
@@ -157,7 +164,7 @@ export function fullDocument(): FullDoc {
     layer: '벽',
     endHandle: h(),
     description: '문짝 블록',
-    entities: [{ ...entityDefaults(), type: 'LINE', handle: h('블록 안 선'), owner: blkRec, layer: '벽', color: { aci: 0 }, linetype: 'ByBlock', lineweight: -2, transparency: -2, start: p(0, 0), end: p(10, 0) } as Entity, attdef],
+    entities: [{ ...entityDefaults(), type: 'LINE', handle: h('블록 안 선'), owner: blkRec, layer: '벽', color: { aci: 0 }, linetype: 'ByBlock', lineweight: -2, transparency: -2, start: p(0, 0), end: p(10, 0) } as Entity, attdef, mlattdef],
   };
   doc.blocks.set(tableKey(blk.name), blk);
   doc.blockRecords.set(tableKey(blk.name), { name: blk.name, handle: blkRec, flags: 0, insertUnits: 4, explodable: false, scalable: true, xdata });
@@ -238,7 +245,7 @@ export function fullDocument(): FullDoc {
   add('2D 솔리드', { type: 'SOLID', points: [p(0, 0, 2), p(5, 0, 2), p(0, 5, 2), p(5, 5, 2)], invisibleEdges: 0, thickness: 1, extrusion: ext });
   add('TRACE', { type: 'TRACE', points: [p(10, 0), p(15, 0), p(10, 5), p(15, 5)], invisibleEdges: 0, thickness: 2 });
   add('3D 면', { type: '3DFACE', points: [p(0, 0, 1), p(5, 0, 1), p(5, 5, 2), p(0, 5, 3)], invisibleEdges: 5 });
-  add('블록 참조(속성)', { type: 'INSERT', block: '문', insert: p(30, 30, 1), scale: p(2, -3, 4), rotation: 0.5, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, extrusion: ext, attribs: [{ ...attdef, ...common, type: 'ATTRIB', prompt: undefined, handle: h('속성'), text: 'D-12', attFlags: 1 }] });
+  add('블록 참조(속성)', { type: 'INSERT', block: '문', insert: p(30, 30, 1), scale: p(2, -3, 4), rotation: 0.5, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, extrusion: ext, attribs: [{ ...attdef, ...common, type: 'ATTRIB', prompt: undefined, handle: h('속성'), text: 'D-12', attFlags: 1 }, multiline('ATTRIB', h('여러 줄 속성'), '', '값 한 줄\\P값 두 줄')] });
   add('블록 배열', { type: 'INSERT', block: '문', insert: p(60, 30), scale: p(1, 1, 1), rotation: 0.25, columnCount: 3, rowCount: 2, columnSpacing: 15, rowSpacing: 10, attribs: [] });
   // 치수 그림 블록(그림은 이 시험이 보지 않는다 — 선 하나)
   let dimNo = 0;
