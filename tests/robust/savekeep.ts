@@ -9,7 +9,7 @@ import { packEdges } from '../../src/core/hatchedges';
 import { packMesh } from '../../src/core/meshdata';
 import { packPoly } from '../../src/core/polyverts';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, HeaderValue, Layout, MTextEntity, XData } from '../../src/core/model';
+import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, HeaderValue, InsertEntity, Layout, MTextEntity, TableEntity, TextEntity, XData } from '../../src/core/model';
 import { MODEL_SPACE, PAPER_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { decodeCadEscapes } from '../../src/core/codepage';
 import { finalizeDocument } from '../../src/core/finalize';
@@ -17,6 +17,15 @@ import { createNewDocument } from '../../src/core/newdoc';
 import { type Overrides, applyOverrides } from '../../src/edit/annot/override';
 import { withHyperlink } from '../../src/edit/hyperlink';
 import { DEFAULT_HEADER, HEADER_VARS } from '../../src/io/dxf/headervars';
+import { EditSession, applyOps } from '../../src/edit/session';
+import { LOCK_CONTENT, LOCK_FORMAT, type TableData, createTable, mergeCells, setAlign, setFill, setLock, setText, setTextColor, setTextHeight, setTextStyle } from '../../src/edit/table/model';
+import { type TableStyle, defaultTableStyle } from '../../src/edit/table/style';
+import { addTableOps, saveTableStyleOps } from '../../src/edit/table/ops';
+import { tableFromEntity } from '../../src/edit/table/entity';
+import { varField } from '../../src/edit/field/code';
+import { applyTemplate, fieldTemplate } from '../../src/edit/field/store';
+import { dynProperties, dynSetOps } from '../../src/edit/dynblock';
+import { dynFixture, loadDyn } from '../dynblock/fixture';
 
 const p = (x: number, y: number, z = 0) => ({ x, y, z });
 
@@ -307,13 +316,15 @@ export function fullDocument(): FullDoc {
   add('해치(단색)', { ...hb, patternName: 'SOLID', solid: true, paths: [{ flags: 3, polyline: { closed: true, verts: sq(0, 0, 10) } }] });
   add('해치(사용자)', { ...hb, patternName: 'USER', solid: false, patternType: 0, patternAngle: 0.25, patternScale: 3, patternDouble: true, patternLines: [{ angle: 0.25, base: { x: 0, y: 0 }, offset: { x: 0, y: 3 }, dashes: [] }, { angle: 0.25 + Math.PI / 2, base: { x: 0, y: 0 }, offset: { x: 3, y: 0 }, dashes: [] }], paths: [{ flags: 3, polyline: { closed: true, verts: sq(0, 0, 10) } }] });
   add('해치(그라데이션)', { ...hb, patternName: 'SOLID', solid: true, gradient: { enabled: true, name: 'SPHERICAL', color1: { aci: 5, rgb: 0x0000ff }, color2: { aci: 2, rgb: 0xffff00 }, singleColor: true, tint: 0.3, angle: 0.5, shift: 1 }, paths: [{ flags: 3, polyline: { closed: true, verts: sq(50, 0, 10) } }] });
+  // 719차: 두 색 그라데이션·섬 감지 무시(75 = 2)
+  add('해치(두 색·섬 무시)', { ...hb, patternName: 'SOLID', solid: true, hatchStyle: 2, gradient: { enabled: true, name: 'CYLINDER', color1: { aci: 1 }, color2: { aci: 170, rgb: 0x3366cc }, singleColor: false, tint: 0, angle: 1, shift: 0 }, paths: [{ flags: 3, polyline: { closed: true, verts: sq(70, 0, 10) } }, { flags: 2, polyline: { closed: true, verts: sq(72, 2, 4) } }] });
   add('MPOLYGON', { ...hb, type: 'MPOLYGON', patternName: 'ANSI31', solid: false, patternScale: 2, seedPoints: [], pixelSize: 0, fillColor: { aci: 4 }, patternLines: [{ angle: 0.7, base: { x: 0, y: 0 }, offset: { x: -2, y: 2 }, dashes: [] }], paths: [{ flags: 2, polyline: { closed: true, verts: sq(50, 0, 10) } }] });
   const img = { insert: p(200, 0, 1), uVector: p(0.1, 0.02), vVector: p(-0.02, 0.1), imageSize: { x: 640, y: 480 }, displayFlags: 1 | 2 | 4 | 8, clipping: true, brightness: 40, contrast: 60, fade: 10, clipBoundaryType: 2, clipBoundary: [{ x: 10, y: 10 }, { x: 600, y: 20 }, { x: 300, y: 400 }, { x: 10, y: 10 }], clipInverted: true };
   add('이미지', { type: 'IMAGE', ...img, imageDef: imgDef });
   add('마스크', { type: 'WIPEOUT', ...img, clipInverted: undefined, displayFlags: 7, insert: p(300, 0), uVector: p(10, 0), vVector: p(0, 10), imageSize: { x: 1, y: 1 }, brightness: 50, contrast: 50, fade: 0, clipBoundary: [{ x: -0.5, y: -0.5 }, { x: 0.5, y: -0.5 }, { x: 0, y: 0.5 }, { x: -0.5, y: -0.5 }] });
   add('PDF 언더레이', { type: 'PDFUNDERLAY', definition: pdfDef, insert: p(10, 20, 1), scale: p(2, 2, 2), rotation: 0.5, flags: 1 | 2 | 8, contrast: 80, fade: 20, clipBoundary: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] });
   add('여러 줄', {
-    type: 'MLINE', styleName: '벽선', styleHandle: mls, scale: -2, justification: 2, flags: 1 | 4, startPoint: p(0, 200, 1), normal: p(0, 0, 1), elementCount: 3,
+    type: 'MLINE', styleName: '벽선', styleHandle: mls, scale: -2, justification: 2, flags: 1 | 2 | 4 | 8, startPoint: p(0, 200, 1), normal: p(0, 0, 1), elementCount: 3,
     vertices: [0, 50].map((x) => ({ position: p(x, 200, 1), direction: p(1, 0), miter: p(0, 1), elements: [{ params: [2, 0], fillParams: [0, 5] }, { params: [1, 0, 3, 4], fillParams: [] }, { params: [-1, 0], fillParams: [] }] })),
   });
   add('쉐이프', { type: 'SHAPE', insert: p(1, 2, 3), size: 4, name: 'CIRC1', shapeNumber: 133, styleHandle: shapeStyle, rotation: 0.5, widthFactor: 0.9, oblique: 0.2, thickness: 1, extrusion: ext });
@@ -327,6 +338,8 @@ export function fullDocument(): FullDoc {
     circleSides: 500, flags: 0x8000 | 0x4000 | 0x10000 | 0x20, clipBoundary: clip, frozenLayers: ['트루'], styleSheet: 'monochrome.ctb', renderMode: 1, ucsPerViewport: true, ucsOrigin: p(1, 2, 3), ucsXAxis: p(0, 1), ucsYAxis: p(-1, 0), shadePlotMode: 2,
   }, ps);
   (ps.entities.find((e) => e.handle === clip) as Entity).reactors = [ps.entities[ps.entities.length - 1]!.handle];
+  // 719차: 배치의 마지막으로 활성화된 뷰포트(331)
+  const lastVp = ps.entities[ps.entities.length - 1]!.handle;
 
   // 그룹·정렬
   const gDict = dictOf('ACAD_GROUP');
@@ -343,6 +356,7 @@ export function fullDocument(): FullDoc {
     };
   };
   doc.layouts.forEach(plot);
+  doc.layouts.find((l) => l.blockRecord === ps.recordHandle)!.viewport = lastVp;
   const psDict = dictOf('ACAD_PLOTSETTINGS');
   const pset = h('페이지 설정');
   psDict.entries.set('A1 인쇄', pset);
@@ -465,6 +479,81 @@ export function compareDocuments(want: FullDoc, got: CadDocument): Cell[] {
     const name = `객체 ${label.get(o.handle) ?? `${o.type}:${o.handle}`}`;
     if (!g) out.push({ path: name, want: o.type, got: '없음' });
     else cmp(o, g, name);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 719차: 모델 칸 대신 앱이 읽어 보이는 값으로 견주는 개체 — 표·테이블 스타일·필드·동적 블록
+// (표의 셀 서식은 확장 자료·원본 태그, 동적 블록은 정의 객체의 원본 태그, 필드는 확장 자료에 있어 칸을 견주면 뜻이 아니라 꼴을 본다)
+// ---------------------------------------------------------------------------
+
+/** 표 하나(한글 이름의 테이블 스타일·셀마다 재지정)와 필드 문자 둘(여러 줄·한 줄)을 넣은 도면 */
+export function tableFieldDocument() {
+  const doc = createNewDocument('metric');
+  const s = new EditSession(doc, () => {});
+  const nh = (): string => s.newHandle();
+  doc.textStyles.set('기울임', { name: '기울임', handle: nh(), flags: 0, height: 0, widthFactor: 0.8, oblique: 0, generation: 0, lastHeight: 2.5, font: 'romans.shx', bigFont: '' });
+  const style = defaultTableStyle(true, '공정표');
+  Object.assign(style, { description: '공정 일정 표', hMargin: 1, vMargin: 0.75 });
+  Object.assign(style.cells.title, { fill: { aci: 4 }, height: 7 });
+  Object.assign(style.cells.header, { textStyle: '기울임', fill: { aci: 8 }, borderColor: { aci: 5 } });
+  Object.assign(style.cells.data, { align: 4, color: { aci: 3 } });
+  const saved = saveTableStyleOps(doc, nh, style);
+  s.commit({ label: 'TABLESTYLE', ops: saved.ops });
+  let t = createTable({ cols: 3, colWidth: 40, dataRows: 3, rowLines: 1, first: 'title', second: 'header' }, style);
+  t = setText(t, 0, 0, '공정 일정');
+  t = setText(t, 1, 0, '항목');
+  t = setText(t, 2, 1, '가나다');
+  t = mergeCells(t, 3, 1, 4, 2)!;
+  t = setText(t, 3, 1, '병합된 셀');
+  t = setAlign(t, 2, 2, 2, 2, 9);
+  t = setFill(t, 2, 0, 2, 0, { aci: 1 });
+  t = setFill(t, 1, 1, 1, 1, null);
+  t = setTextHeight(t, 2, 1, 2, 1, 6);
+  t = setTextColor(t, 4, 0, 4, 0, { aci: 30, rgb: 0x123456 });
+  t = setTextStyle(t, 3, 0, 3, 0, '기울임');
+  t = setLock(t, 2, 2, 2, 2, LOCK_CONTENT | LOCK_FORMAT);
+  const added = addTableOps(doc, nh, { space: MODEL_SPACE, data: t, style, styleHandle: saved.handle, insert: p(10, 100), props: entityDefaults() });
+  s.commit({ label: 'TABLE', ops: added.ops });
+  const ctx = { doc, fileName: '도면/평면.dwg', now: new Date(2026, 0, 2) };
+  const mtextTemplate = `파일: ${varField('Filename', '%fn2')} 날짜: ${varField('Date', 'yyyy-MM-dd')}`;
+  const textTemplate = `작성: ${varField('Date', 'yyyy.MM.dd')}`;
+  const mt = { ...entityDefaults(), type: 'MTEXT', handle: nh(), insert: p(0, -20), height: 2.5, width: 0, attachment: 1, drawingDirection: 1, text: '', style: 'Standard', rotation: 0, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 } as MTextEntity;
+  const tx = { ...entityDefaults(), type: 'TEXT', handle: nh(), insert: p(0, -40), alignPoint: p(0, -40), height: 2.5, rotation: 0, widthFactor: 1, oblique: 0, style: '기울임', generation: 0, halign: 0, valign: 0, text: '' } as TextEntity;
+  s.commit({ label: 'FIELD', ops: [applyTemplate(mt, mtextTemplate, ctx), applyTemplate(tx, textTemplate, ctx)].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+  return { doc, table: t, style, mtextTemplate, textTemplate };
+}
+
+/** 앱이 읽는 표(정의·스타일)와 필드 템플릿 — 표가 아니면(블록 참조로 바꿔 쓴 판) 표 자리에 객체 종류 */
+export function readTableField(doc: CadDocument): { table: TableData | string; style?: TableStyle; mtext: string | null; text: string | null } {
+  const ms = doc.blocks.get(MODEL_SPACE)!.entities;
+  const te = ms.find((e): e is TableEntity => e.type === 'ACAD_TABLE');
+  const rt = te ? tableFromEntity(te, doc) : null;
+  const field = (type: string): string | null => {
+    const e = ms.find((x) => x.type === type && fieldTemplate(x as TextEntity) !== null);
+    return e ? fieldTemplate(e as TextEntity) : null;
+  };
+  return { table: rt?.data ?? (te ? 'ACAD_TABLE(읽지 못함)' : (ms.find((e) => e.type === 'INSERT')?.type ?? '없음')), style: rt?.style, mtext: field('MTEXT'), text: field('TEXT') };
+}
+
+/** 동적 블록 시험 도면(tests/dynblock/fixture.ts — 매개변수 이름이 한글)에 한글 가시성 상태를 두고, 참조 하나의 폭·상태를 바꾼 것 */
+export function dynamicDocument() {
+  const f = dynFixture();
+  const doc = loadDyn(f.text.replaceAll('\nBoth\n', '\n둘 다\n'));
+  let n = 0x9000;
+  const insA = doc.entityIndex.get(f.h.insA!) as InsertEntity;
+  applyOps(doc, dynSetOps(doc, insA, [{ key: '폭', value: 20 }, { key: '모양', value: '둘 다' }], () => (n++).toString(16).toUpperCase()).ops);
+  return { doc, refs: { insA: f.h.insA!, insB: f.h.insB!, insC: f.h.insC! } };
+}
+
+/** 참조마다 특성 팔레트의 동적 특성 행(이름·값) */
+export function readDynamic(doc: CadDocument, refs: Record<string, string>): Record<string, [string, unknown][] | string> {
+  const out: Record<string, [string, unknown][] | string> = {};
+  for (const [k, h] of Object.entries(refs)) {
+    const e = doc.entityIndex.get(h);
+    const rows = e?.type === 'INSERT' ? dynProperties(doc, e) : null;
+    out[k] = rows ? rows.map((r): [string, unknown] => [r.label, r.value]) : e ? '동적 블록 아님' : '없음';
   }
   return out;
 }

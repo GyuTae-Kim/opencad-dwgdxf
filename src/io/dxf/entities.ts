@@ -52,7 +52,7 @@ import { f64Of } from '../../core/f64pool';
 import { rawColorToCad } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import type { DxfRecord, TagValue } from './records';
-import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, str } from './tagutil';
+import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, str } from './tagutil';
 import { parseArcAlignedText } from './arctext';
 import { applyMviewXData } from '../mview';
 import { applyMTextSaveXData } from '../dwg/xdata';
@@ -232,7 +232,8 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
     sc.push(c);
     sv.push(v);
     ss.push(sub);
-    if (raw) raw.push({ code: c, value: v });
+    // 원본 태그의 글은 \U+XXXX를 풀어 둔다(719차 — 표 셀의 문자 스타일 재지정(7)이 R2004 이하 DXF에서 도면의 이름과 맞지 않았다. objects.ts split과 같다)
+    if (raw) raw.push({ code: c, value: plain(v) });
   }
   if (i < codes.length) base.xdata = parseXData(codes, values, i);
   if (aci !== undefined && aci < 0) aci = -aci; // 일부 프로그램이 음수 색을 쓴다

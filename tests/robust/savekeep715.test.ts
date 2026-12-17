@@ -1,16 +1,21 @@
 /**
  * 715차 ① 「파일로 쓰고 다시 읽어도 같은 도면」: 모델 칸마다 기본이 아닌 값을 넣은 합성 도면(savekeep.ts)을 DWG 다섯 판·DXF 여섯 판으로 쓰고 다시 읽어
  * 머리말 변수·표 레코드·블록·배치·객체·도형의 칸을 하나하나 견준다. 그 판에 자리가 없거나 이미 아는 남은 일은 KNOWN 표에 까닭과 함께 두고, 쓰이지 않는 줄도 실패로 본다.
- * 표(tests/table2/roundtrip.test.ts)·동적 블록(tests/dynblock)·주석 축척 레코드(tests/annoscale/roundtrip.test.ts)·OLE·ACIS(tests/dwg/saveloss.test.ts·acis-save.test.ts)는 제 시험이 본다.
+ * 719차: 표·테이블 스타일·필드·동적 블록은 모델 칸 대신 앱이 읽어 보이는 값(표 정의·스타일, 필드 템플릿, 동적 특성 행)을 같은 판들로 견준다(맨 아래).
+ * 주석 축척 레코드(tests/annoscale/roundtrip.test.ts)·OLE·ACIS(tests/dwg/saveloss.test.ts·acis-save.test.ts)는 제 시험이 본다.
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { ReadWarning } from '../../src/core/model';
+import type { CadDocument, InsertEntity, ReadWarning, TableEntity } from '../../src/core/model';
+import { MODEL_SPACE, tableKey } from '../../src/core/model';
+import { dynSetOps } from '../../src/edit/dynblock';
+import { applyOps } from '../../src/edit/session';
+import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
-import { type Cell, type Fmt, compareDocuments, fullDocument } from './savekeep';
+import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, fullDocument, readDynamic, readTableField, tableFieldDocument } from './savekeep';
 
 const FORMATS: Fmt[] = [
   ...[1032, 1027, 1024, 1018, 1015].map((ver) => ({ ext: 'dwg' as const, ver })),
@@ -82,6 +87,11 @@ const KNOWN: Known[] = [
   { at: /^여러 줄 문자\(단\)\.columns$/, in: below(1032), why: '단 칸은 R2018부터 — 그 전 판은 단 객체·확장 자료로(mtextcols.ts, 글꼴로 줄을 재야 나눈다)' },
   // 이미 아는 남은 일(ROADMAP)
   { at: /^MPOLYGON\.fillColor$/, in: dxf, why: 'ROADMAP 155차: 63의 차례를 가를 AutoCAD 실물이 없다', told: [VALUES, 'MPOLYGON 채움 색'] },
+  {
+    at: /^해치\(두 색·섬 무시\)\.gradient\.color1\.(aci|rgb)$/,
+    in: (f) => dxf(f) && f.ver >= 1018,
+    why: '719차: DXF 그라데이션 색은 421(RGB)이 늘 있고 63(색 번호)은 덧붙는 값이라(ezdxf gradient.py — 「code 63 "color as ACI" could be left off」) 색 번호 색이 그 RGB의 트루컬러로 돌아온다 — 그리는 색은 같다(719차 다음 후보)',
+  },
   { at: /^dimStyles\..*\.DIMTFILLCLR$/, in: (f) => dxf(f) || f.ver < 1021, why: 'ROADMAP 153·154차: DIMSTYLE의 둘째 70은 참조서에 없고, 옛 DWG의 확장 자료는 앱 이름을 확인하지 못했다(core/dimvars.ts)', told: dimVar },
   { at: /^객체 벽선\.elements\[1\]\.color\.(rgb|aci)$/, in: (f) => dxf(f) || f.ver < 1018, why: 'ROADMAP 153·154차: MLINESTYLE의 420은 참조서에 없다', told: [VALUES, '트루컬러'] },
   { at: /^dimStyles\..*\.DIM(ALT)?MZF$/, in: (f) => dxf(f) || f.ver < 1021, why: '미터 아래 단위 배율(DIMMZF·DIMALTMZF)은 DXF 참조서 DIMSTYLE 표에 없고 DWG는 R2010부터(100은 기본값)' },
@@ -165,5 +175,95 @@ describe('716차 ③ 조용히 잃는 칸이 없다 — 빠지거나 바뀌는 �
       return told.length && !told.some((x) => tells(warnings, x)) ? [`${c.path}: ${c.want} → ${c.got} — ${told.map((x) => x.join(' ')).join(' · ')}`] : [];
     });
     expect(silent, `조용히 잃는 칸 ${silent.length}`).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 719차: 왕복 틀이 넣지 않던 개체 — 표·테이블 스타일·필드·동적 블록. 모델 칸 대신 앱이 읽어 보이는 값(표 정의·스타일, 필드 템플릿, 동적 특성 행)을 견준다
+// ---------------------------------------------------------------------------
+
+interface Known719 {
+  at: RegExp;
+  in: (f: Fmt) => boolean;
+  why: string;
+  told: Told | ((c: Cell) => Told);
+}
+const KNOWN719: Known719[] = [
+  { at: /^(표|스타일)$/, in: (f) => dxf(f) && f.ver < 1018, why: '표(ACAD_TABLE)·테이블 스타일은 R2004부터 — 표 그림 블록의 삽입으로 쓴다', told: ['entity.table_as_insert'] },
+  { at: /^필드\(여러 줄\)$/, in: r12, why: 'R12의 여러 줄 문자는 한 줄 문자로 바꾼다(필드 템플릿은 여러 줄 문자의 서식이라 함께 빠진다)', told: ['r12.mtext_as_text'] },
+  { at: /^동적\.insC$/, in: dwg, why: '값 목록이 있는 XY 매개변수는 목록의 DXF 코드를 확인하지 못해 DWG로 쓰지 않는다(io/dwg/dyncodec.ts — tests/dwg/dynblock.test.ts)', told: ['dwg.write_object_dropped', 'BLOCKXYPARAMETER'] },
+  { at: /^동적\.ins[ABC]$/, in: r12, why: 'R12에는 객체 구역이 없어 동적 블록 정의가 빠진다(참조는 보이는 모양의 블록 참조로 남는다)', told: (c) => ['version.objects_dropped', c.path.endsWith('insC') ? 'BLOCKXYPARAMETER' : 'BLOCKLINEARPARAMETER'] },
+];
+
+describe('719차 ① 표·테이블 스타일·필드·동적 블록 — 모든 판의 왕복에서 앱이 읽는 값이 그대로, 빠지면 저장 경고가 있다', () => {
+  const used = new Set<Known719>();
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const opts = { version: `AC${f.ver}` as never };
+    const write = (doc: CadDocument) => (dwg(f) ? writeDwg(doc, opts) : writeDxf(doc, opts));
+    const tf = tableFieldDocument();
+    const dyn = dynamicDocument();
+    const wt = write(tf.doc);
+    const wd = write(dyn.doc);
+    const backT = readCadFile(wt.data);
+    const backD = readCadFile(wd.data);
+    expect([...backT.warnings, ...backD.warnings], '읽기 경고').toEqual([]);
+    const got = readTableField(backT);
+    const want = { 표: tf.table, 스타일: tf.style, '필드(여러 줄)': tf.mtextTemplate, '필드(한 줄)': tf.textTemplate, 동적: readDynamic(dyn.doc, dyn.refs) };
+    const cells: Cell[] = [];
+    diffValue(want, { 표: got.table, 스타일: got.style, '필드(여러 줄)': got.mtext, '필드(한 줄)': got.text, 동적: readDynamic(backD, dyn.refs) }, '', cells);
+    const warnings = [...wt.warnings, ...wd.warnings];
+    const left: string[] = [];
+    const silent: string[] = [];
+    for (const c of cells) {
+      const line = `${c.path}: ${c.want} → ${c.got}`;
+      const k = KNOWN719.find((x) => x.in(f) && x.at.test(c.path));
+      if (!k) left.push(line);
+      else {
+        used.add(k);
+        const told = typeof k.told === 'function' ? k.told(c) : k.told;
+        if (!tells(warnings, told)) silent.push(`${line} — ${told.join(' ')}`);
+      }
+    }
+    expect(left).toEqual([]);
+    expect(silent, `조용히 잃는 칸 ${silent.length}`).toEqual([]);
+  });
+  it('KNOWN719 표에 쓰이지 않는 줄이 없다', () => {
+    expect(KNOWN719.filter((k) => !used.has(k)).map((k) => `${String(k.at)} — ${k.why}`)).toEqual([]);
+  });
+});
+
+describe('719차 ② R2004 이하 DXF의 원본 태그 글(\\U+XXXX)을 읽을 때 푼다', () => {
+  it.each([1018, 1015])('DXF AC%s: 다시 연 도면에서 한글 이름의 동적 특성을 이름으로 고치고 한글 가시성 상태를 고른다(같은 판으로 다시 쓰면 \\U+ 글은 같은 꼴)', (ver) => {
+    const dyn = dynamicDocument();
+    const bytes = writeDxf(dyn.doc, { version: `AC${ver}` as never }).data;
+    const back = readCadFile(bytes);
+    const escaped = (b: Uint8Array): string[] => new TextDecoder().decode(b).split(/\r?\n/).filter((l) => l.includes('\\U+'));
+    expect(escaped(writeDxf(back, { version: `AC${ver}` as never }).data)).toEqual(escaped(bytes));
+    expect(escaped(bytes).length).toBeGreaterThan(10);
+    const insA = (): InsertEntity => back.entityIndex.get(dyn.refs.insA) as InsertEntity;
+    expect(readDynamic(back, { insA: dyn.refs.insA }).insA).toEqual([['폭', 20], ['모양', '둘 다'], ['반전', false], ['크기', '사용자'], ['각도', 0]]);
+    let n = 0xa000;
+    const nh = (): string => (n++).toString(16).toUpperCase();
+    for (const [key, value] of [['폭', 15], ['모양', 'A'], ['모양', '둘 다']] as const) {
+      const r = dynSetOps(back, insA(), { key, value }, nh);
+      expect(r.ops.length, `${key} = ${value}: ${r.message ?? ''}`).toBeGreaterThan(0);
+      applyOps(back, r.ops);
+    }
+    expect(readDynamic(back, { insA: dyn.refs.insA }).insA).toEqual([['폭', 15], ['모양', '둘 다'], ['반전', false], ['크기', '사용자'], ['각도', 0]]);
+  });
+
+  it('DXF AC1018: 테이블 스타일의 설명·문자 스타일과 확장 자료 없는 표(AutoCAD 표처럼 원본 태그만)의 셀 문자 스타일이 도면의 이름 그대로 — DWG·DXF 2018로 옮겨도', () => {
+    const tf = tableFieldDocument();
+    const back = readCadFile(writeDxf(tf.doc, { version: 'AC1018' }).data);
+    const r = readTableField(back);
+    expect([r.style?.description, r.style?.cells.header.textStyle]).toEqual(['공정 일정 표', '기울임']);
+    expect(back.textStyles.has(tableKey(r.style!.cells.header.textStyle))).toBe(true);
+    const te = back.blocks.get(MODEL_SPACE)!.entities.find((e): e is TableEntity => e.type === 'ACAD_TABLE')!;
+    const noX: TableEntity = { ...te, xdata: te.xdata?.filter((x) => x.app.toUpperCase() !== TABLE_APP) };
+    expect(tableFromEntity(noX, back)!.data.cells[9]!.textStyle).toBe('기울임');
+    for (const again of [writeDwg(back, { version: 'AC1032' }).data, writeDwg(back, { version: 'AC1018' }).data, writeDxf(back, { version: 'AC1032' }).data]) {
+      const s = readTableField(readCadFile(again)).style;
+      expect([s?.description, s?.cells.header.textStyle]).toEqual(['공정 일정 표', '기울임']);
+    }
   });
 });
