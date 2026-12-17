@@ -1691,14 +1691,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 여러 줄 속성의 배경 채우기·틀 저장 · 확인받은 손실을 저장 뒤에 되풀이하지 않음(717차 — 리드가 정함, 716차 다음 후보 ⓐ~ⓒ와 옛 판 꼴, 고치기 전에 셈): ① 여러 줄 속성(정의)의 배경 채우기·틀이
+  DWG 2018에만 남고 DXF 2018과 DWG·DXF 2013~2000에서 알림 없이 사라지던 것 → **고침**(`io/mlattr-write.ts` `mtextBackgroundTags` — MTEXT 객체·끼운 MTEXT·ACAD_MLATT 기록이 함께 씀,
+  ezdxf attrib.py EmbeddedMText 읽음), R12에서 한 줄 속성이 되는 것은 저장 전 확인에 셈(`io/verloss.ts`). ② 저장 전 확인에서 확인받은 손실을 저장 뒤 「참고:」로 되풀이하던 것(명령행 모드·스크립트는 두 번)
+  → **고침**(`app/save.ts` — 결정(2026-12-17 — 원칙: 확인받은 것은 다시 적지 않는다)). 왕복 틀에 여러 줄 속성을 더해 조용히 잃던 칸 58 → 0. 고치기 전 87칸 가운데 50칸 틀림
+  (`tests/dwg/mlattr124.test.ts`·`tests/robust/savekeep715.test.ts`·`tests/app/save-confirm.test.ts`). 바뀐 동작은 CHANGELOG 717차 절. 716차 ⓐ(치수 재지정의 R2007 변수)는 근거를 찾지 못해 남김 —
+  ezdxf는 옛 판 DSTYLE에 새 변수를 쓰지 않고 넘긴다(`set_acad_dstyle` 읽음), AutoCAD의 꼴은 모름. 다음 후보(717차): ⓐ 그 꼴 ⓑ DXF 2018 리더가 끼운 MTEXT에 속성의 소유자·확장 자료를 주는 것(보이는 결함 없음).
 - [x] 옛 버전으로 저장해도 남는 값 · 빠지는 값은 종류와 개수로 · 플롯 진행 덮개(716차 — 리드가 정함, 715차 다음 후보 ⓐ~ⓓ): ① 여러 줄 문자의 틀이 DWG 2013 이하·DXF 2000에서 사라지던 것(DXF 2013~2004는 폴리선 없이 비트만) → **고침**
   (`io/mtextframe.ts` — 닫힌 LWPOLYLINE + `ACAD_MTEXT_TEXT_BORDERS` 확장 자료, 읽을 때 한 객체로; 여러 단 문자는 이어지지 않은 폴리선과 알림, R12는 폴리선), 배경·틀 여백이 AutoCAD의 반이던 것 → **고침**
   (`text/layout.ts` — (배율 − 1) × 높이), R2000의 도면 창 색·ACI 배경 → **고침**(`io/dwg/xdata.ts` BBRT). ② R2007 치수 변수 여덟·블록 단위·정한 높이의 R2004·R2000 저장 → **고침**
   (`core/dimvars.ts` DIM_OLD_XDATA, `io/recxdata.ts` — 읽을 때 칸으로). ③ 꼴이 없는 값은 저장 전 확인에 종류와 개수로(`io/verloss.ts` `versionLosses`, `app/saveloss.ts`) — 715차 틀의 KNOWN 표에 알리는 경고를 적어
   칸마다 견줌: 조용히 잃던 칸 1,019 → 0. ④ PLOT·-PLOT·PUBLISH·PREVIEW의 진행 덮개(`app/plot.ts` `withPlotProgress` — 쪽을 세어 채움, Esc면 남은 쪽을 만들지 않음) → **고침**.
-  고치기 전 시험 99칸 가운데 36칸 틀림(`tests/robust/oldver716.test.ts`·`savekeep715.test.ts`·`tests/app/progress461.test.ts`·`save-confirm.test.ts`). 바뀐 동작은 CHANGELOG 716차 절. 다음 후보(716차): ⓐ 치수 재지정의 R2007 변수의 옛 판 꼴 ⓑ 여러 줄 속성의 배경·틀 ⓒ 저장 뒤 「참고:」 줄의 되풀이.
+  고치기 전 시험 99칸 가운데 36칸 틀림(`tests/robust/oldver716.test.ts`·`savekeep715.test.ts`·`tests/app/progress461.test.ts`·`save-confirm.test.ts`). 바뀐 동작은 CHANGELOG 716차 절. 다음 후보(716차): ⓐ 치수 재지정의 R2007 변수의 옛 판 꼴 ⓑ 여러 줄 속성의 배경·틀 ⓒ 저장 뒤 「참고:」 줄의 되풀이. (717차 덧말: ⓑ·ⓒ 풀림, ⓐ는 근거를 찾지 못해 남김 — 717차 줄)
 - [ ] 옛 버전 저장의 남은 일(716차 — 꼴을 확인하지 못해 알림으로 남긴 것): 문자 채우기 색(DIMTFILLCLR — 확장 자료 앱 이름을 모름), 블록 분해 금지·같은 축척·속성 자리 잠금·치수 화살표 뒤집기의 R2004 이하 꼴, 여러 단
   문자의 틀이 R2013 이하에서 단마다 남는 꼴. 실제 AutoCAD로 열어 보지 못한 것: 틀·치수 변수·블록 단위의 쓴 파일 모두(꼴은 공개 문서·공개 도면의 글과 견줌)
+  (717차 덧말: 치수·지시선 재지정의 R2007 변수도 옛 판 꼴을 모름 — 이 앱은 DSTYLE에 새 코드를 그대로 쓰고, ezdxf는 쓰지 않고 넘긴다. 여러 줄 속성의 배경·틀은 풀림)
 - [x] 쓰고 다시 읽어도 같은 도면 · 외부 참조 도면층(715차 — 리드가 정함, 714차 다음 후보 ⓑ + 저장 결함 찾기): 모델 칸마다 기본이 아닌 값을 넣은 합성 도면을 DWG 다섯 판·DXF 여섯 판으로 쓰고 다시
   읽어 칸마다 견주는 시험 틀(`tests/robust/savekeep.ts`·`savekeep715.test.ts` — 뺀 칸은 까닭 표). ① 바꾼 트루타입 글꼴·도면층 투명도·설명이 DWG에서 옛 값으로 돌아오고(SHX로 바꾼 글꼴은 DXF도)
   설명은 쓰지 않던 것 → **고침**(`io/recxdata.ts` — 두 리더·두 쓰기가 함께 씀). ② R2004 이하 DXF의 머리말·설명·사전 이름이 `\U+XXXX` 글자로 남아 현재 도면층·스타일이 맞지 않던 것 → **고침**

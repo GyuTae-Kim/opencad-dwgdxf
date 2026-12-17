@@ -99,7 +99,7 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 | POLYLINE | 2D·3D·폴리곤 메시·폴리페이스 메시 → POLYLINE + VERTEX(필수 플래그 32·64·128·192 붙임) + SEQEND |
 | SPLINE·HELIX | 매듭 수가 맞지 않으면 고른 매듭으로 다시 만든다(`spline.knots_fixed`). HELIX는 R2007+ |
 | TEXT | 정렬(72·73)이 있으면 11을 늘 쓴다(없으면 삽입점). 73은 두 번째 AcDbText 뒤 |
-| ATTRIB·ATTDEF | R2010+ 버전 280, 잠금 280(R2007+), 74 세로 정렬. 여러 줄 속성(R2018)은 101 Embedded Object MTEXT. 그 전 버전은 AutoCAD처럼 한 줄 속성(글 = MTEXT 평문)과 확장 사전의 ACAD_MLATT·ACAD_XREC_ROUNDTRIP XRECORD(R2000+, `io/mlattr-write.ts` — DWG 쓰기도 같다) |
+| ATTRIB·ATTDEF | R2010+ 버전 280, 잠금 280(R2007+), 74 세로 정렬. 여러 줄 속성(R2018)은 101 Embedded Object MTEXT(717차: 44 뒤에 배경 채우기·틀 90·63·421·431·45·441 — ezdxf attrib.py EmbeddedMText, MTEXT와 한 곳 `mtextBackgroundTags`). 그 전 버전은 AutoCAD처럼 한 줄 속성(글 = MTEXT 평문)과 확장 사전의 ACAD_MLATT·ACAD_XREC_ROUNDTRIP XRECORD(R2000+, `io/mlattr-write.ts` — DWG 쓰기도 같다. 717차: 기록에도 R2018 꼴의 배경 채우기·틀). R12는 한 줄 속성만 남아 저장 전에 알린다 |
 | MTEXT | 250자 조각, 46 정의 높이(R2007+, 값이 있을 때), 배경(R2004+), 단(R2018 101 Embedded Object — R2000~R2013 꼴 단 묶음은 첫 단 자리의 한 객체로 합친다. R2013 이하는 단 정보를 ACAD 확장 자료로, 단이 둘 이상이면 단 객체로 나눈다 — `io/mtextcols.ts`. 나눌 근거가 없는 꼴은 `mtext.columns_dropped`) |
 | INSERT·MINSERT | 66·ATTRIB들·SEQEND. 행·열이 있으면 AcDbMInsertBlock |
 | DIMENSION | 종류별 하위 클래스(회전·정렬·2선 각도·지름·반지름·3점 각도·세로좌표), ARC_DIMENSION(AcDbArcDimension, 70 종류 값은 모든 버전에서 5 — AutoCAD 2026이 쓴 R2018 DXF로 확인, 다른 프로그램이 쓴 8은 읽을 때 5로), LARGE_RADIAL_DIMENSION(70 종류 값 9, 모델은 & 7로 가리는 4). 재지정(`overrides`)은 ACAD DSTYLE 확장 자료로(원래 확장 자료와 같으면 원래 순서 그대로). 실제 측정값 42가 없으면(R2000 전 파일에서 읽음) 정의점으로 잰 값(138차 — DWG 쓰기와 같은 `dimMeasurementOf`, AutoCAD R2000+ DXF는 늘 적는다), 잴 수 없으면 뺀다. 길이 치수의 42는 잰 값 × 치수 문자의 DIMLFAC 몫이다(145차 — AutoCAD가 적는 값, 실제 도면의 DIMLFAC ≠ 1 치수 278개 모두) |
