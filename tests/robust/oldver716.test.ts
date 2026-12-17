@@ -10,12 +10,14 @@
 import { describe, expect, it } from 'vitest';
 import { saveLosses, saveLossLines } from '../../src/app/saveloss';
 import { packLw } from '../../src/core/lwpoly';
-import type { CadDocument, Entity, LwPolylineEntity, MTextEntity } from '../../src/core/model';
+import type { CadDocument, DimensionEntity, Entity, LwPolylineEntity, MTextEntity } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
 import { readCadFile } from '../../src/io';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { writeDxf } from '../../src/io/dxf/writer';
+import { applyOverrides } from '../../src/edit/annot/override';
+import { createLinearDimension } from '../../src/edit/dim';
 
 const VERS = [
   ...[1027, 1024, 1018, 1015].map((ver) => ({ ext: 'dwg' as const, ver })),
@@ -267,5 +269,83 @@ describe('716차 ③ 저장 전 확인', () => {
     expect(saveLossLines(saveLosses(write(doc, { ext: 'dwg', ver: 1015 }).warnings))[0]).toBe('이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다). (2): 투명도 2');
     expect(saveLosses(write(doc, { ext: 'dwg', ver: 1018 }).warnings).map((l) => l.types)).toEqual([['DIMTXTDIRECTION']]);
     expect(saveLosses(write(doc, { ext: 'dwg', ver: 1024 }).warnings)).toEqual([]);
+  });
+});
+
+/**
+ * 718차: 치수·지시선·공차의 재지정(ACAD DSTYLE)에 든 새 변수. 결정(2026-12-17 — 원칙: 재지정도 치수 스타일 표와 같은 판 문턱을 따른다):
+ * 그 판의 DSTYLE에는 그 판에 있는 변수만 쓰고(ezdxf `set_acad_dstyle`처럼), R2007 변수 여덟은 R2000·R2004에서 치수 스타일과 같은 ACAD_DSTYLE_… 묶음으로
+ * 치수에 남기고(이 앱의 리더가 이미 치수의 묶음을 읽는다 — 읽을 때 재지정으로 되돌린다), R12의 화살 블록(342~344)은 R12 치수 스타일처럼 이름(5~7)으로 쓴다.
+ * 꼴이 없는 값(문자 채우기 색·R2010 문자 방향, R12의 R13 뒤 변수)은 빼고 저장 전 확인에 센다.
+ */
+describe('718차 재지정의 새 치수 변수를 옛 판에', () => {
+  const LT = 'C1';
+  const ARW = 'C2';
+  /** R2007·R2010에 생긴 변수(문자 채우기·색, 고정 길이, 꺾기 각도, 호 기호, 고정 길이 켬, 문자 방향, 선종류 셋)와 R12에도 있는 둘(문자 높이, 둘째 화살) */
+  const OV = { 140: 3.5, 344: ARW, 49: 2.5, 50: 0.5, 69: 2, 70: 5, 90: 1, 290: 1, 294: 1, 345: LT, 346: LT, 347: LT };
+  function dimDoc(): CadDocument {
+    const doc = createNewDocument('metric');
+    doc.linetypes.set('DASHED', { name: 'DASHED', handle: LT, flags: 0, description: '__ __', patternLength: 0.75, elements: [] } as never);
+    doc.blocks.set('ARW1', { name: 'ARW1', handle: 'C3', recordHandle: ARW, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, layer: '0', endHandle: 'C4', entities: [] });
+    doc.blockRecords.set('ARW1', { name: 'ARW1', handle: ARW, flags: 0, insertUnits: 0, explodable: true, scalable: true });
+    const d = createLinearDimension(doc, { x: 0, y: 0, z: 0 }, { x: 50, y: 0, z: 0 }, { x: 25, y: 10, z: 0 });
+    Object.assign(d, { handle: 'D1', owner: doc.blocks.get(MODEL_SPACE)!.recordHandle });
+    const o = applyOverrides(d, OV);
+    ms(doc).push(o);
+    doc.entityIndex.set(o.handle, o);
+    return doc;
+  }
+  const dimOf = (doc: CadDocument): DimensionEntity => ms(doc).find((e) => e.handle === 'D1') as DimensionEntity;
+  /** DXF에 쓴 치수의 확장 자료: DSTYLE 안 코드와 묶음(앱 · 표지 · 값) */
+  function written(ver: number): { dstyle: string; groups: string[] } {
+    const rec = records(write(dimDoc(), { ext: 'dxf', ver }).data, 'DIMENSION').find((r) => r.some(([c, v]) => c === 5 && v === 'D1'))!;
+    const [acad = '', ...groups] = xdataText(rec).split(' 1001:');
+    const dstyle = /1000:DSTYLE 1002:\{ (.*?) 1002:\}/.exec(acad)?.[1] ?? '';
+    return { dstyle, groups: groups.sort() };
+  }
+  const codes = (dstyle: string): number[] => dstyle.split(' ').filter((_, i) => i % 2 === 0).map((x) => Number(x.split(':')[1]));
+
+  it('DXF 파일 안의 꼴: 그 판에 있는 변수만 DSTYLE에, R2000·R2004는 R2007 변수 여덟을 묶음으로, R12의 화살은 이름으로', () => {
+    expect(codes(written(1032).dstyle)).toEqual([49, 50, 69, 70, 90, 140, 290, 294, 344, 345, 346, 347]);
+    expect(codes(written(1024).dstyle)).toEqual([49, 50, 69, 70, 90, 140, 290, 294, 344, 345, 346, 347]);
+    expect(codes(written(1021).dstyle)).toEqual([49, 50, 69, 70, 90, 140, 290, 344, 345, 346, 347]);
+    expect(written(1021).groups).toEqual([]);
+    for (const ver of [1018, 1015]) {
+      const w = written(ver);
+      expect(codes(w.dstyle), `AC${ver}`).toEqual([140, 344]);
+      expect(w.groups, `AC${ver}`).toEqual([
+        'ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL 1070:379 1070:1',
+        'ACAD_DSTYLE_DIMEXT_ENABLED 1070:383 1070:1',
+        'ACAD_DSTYLE_DIMEXT_LENGTH 1070:378 1040:2.5',
+        'ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL 1070:384 1040:0.5',
+        'ACAD_DSTYLE_DIMTEXT_FILL 1070:376 1070:2',
+        `ACAD_DSTYLE_DIM_EXT1_LINETYPE 1070:381 1005:${LT}`,
+        `ACAD_DSTYLE_DIM_EXT2_LINETYPE 1070:382 1005:${LT}`,
+        `ACAD_DSTYLE_DIM_LINETYPE 1070:380 1005:${LT}`,
+      ]);
+    }
+    expect(written(1009)).toEqual({ dstyle: '1070:7 1000:ARW1 1070:140 1040:3.5', groups: [] });
+  });
+
+  it.each(VERS.filter((f) => f.ver < 1021))('$ext AC$ver: 다시 열면 R2007 변수 여덟이 재지정으로 돌아오고 묶음은 남지 않는다, R2018로 다시 쓰면 DSTYLE에', (f: Fmt) => {
+    const want = { ...OV } as Record<number, string | number>;
+    delete want[70];
+    delete want[294];
+    const back = readCadFile(write(dimDoc(), f).data);
+    const d = dimOf(back);
+    expect(d.overrides).toEqual(want);
+    expect((d.xdata ?? []).map((x) => x.app)).toEqual(['ACAD']);
+    const again = dimOf(readCadFile(write(back, { ext: f.ext, ver: 1032 }).data));
+    expect(again.overrides).toEqual(want);
+  });
+
+  it('빠지는 재지정(문자 채우기 색·R2010 문자 방향, R12의 R13 뒤 변수)은 저장 전 확인에 개수로, 다 남는 판은 묻지 않는다', () => {
+    const lines = (f: { ext: 'dwg' | 'dxf'; ver: number }) => saveLossLines(saveLosses(write(dimDoc(), f).warnings));
+    const msg = '이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다).';
+    expect(lines({ ext: 'dwg', ver: 1018 })).toEqual([`${msg} (2): 치수 재지정 변수 2`]);
+    expect(lines({ ext: 'dxf', ver: 1015 })).toEqual([`${msg} (2): 치수 재지정 변수 2`]);
+    expect(lines({ ext: 'dxf', ver: 1021 })).toEqual([`${msg} (1): 치수 재지정 변수 1`]);
+    expect(lines({ ext: 'dxf', ver: 1009 })).toEqual([`${msg} (10): 치수 재지정 변수 10`]);
+    for (const f of [{ ext: 'dwg', ver: 1024 }, { ext: 'dxf', ver: 1024 }, { ext: 'dwg', ver: 1032 }] as const) expect(lines(f), `${f.ext} ${f.ver}`).toEqual([]);
   });
 });

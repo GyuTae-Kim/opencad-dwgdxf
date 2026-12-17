@@ -162,6 +162,17 @@ export const DIM_VAR_DEFAULTS: Record<string, number | string> = {
   DIMLWE: -2,
 };
 
+/**
+ * 치수 변수 코드가 처음 생긴 판(1009 R12 · 1015 R2000 · 1021 R2007 · 1024 R2010): DIMSTYLE 표(dxf/wtables.ts)와 치수·지시선·공차의 재지정(DSTYLE — 718차,
+ * io/recxdata.ts oldDimOverrides)이 그 판에 없는 코드를 쓰지 않는 한 문턱. R12의 화살 블록은 핸들(342~344)이 아니라 이름(5~7)이다
+ */
+export function dimCodeMinVersion(code: number): number {
+  if (code === 49 || code === 50 || code === 69 || code === 70 || code === 90 || code === 290 || (code >= 345 && code <= 347)) return 1021;
+  if (code === 294) return 1024;
+  if (code === 79 || code === 148 || code === 179 || (code >= 271 && code <= 289) || (code >= 340 && code <= 344) || code === 371 || code === 372) return 1015;
+  return 1009;
+}
+
 /** 핸들을 값으로 갖는 치수 변수 코드 */
 export const DIM_HANDLE_CODES = new Set([340, 341, 342, 343, 344, 345, 346, 347]);
 

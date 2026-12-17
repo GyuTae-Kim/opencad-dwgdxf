@@ -1,7 +1,7 @@
 /** TABLES 구역 쓰기(VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID, DIMSTYLE, BLOCK_RECORD) */
 import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { DIM_VAR_CODES } from '../../core/dimvars';
+import { DIM_VAR_CODES, dimCodeMinVersion } from '../../core/dimvars';
 import { ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
 import type { TagSink } from './tagwriter';
 import { kindOf } from './tagwriter';
@@ -216,13 +216,6 @@ for (const [code, name] of Object.entries(DIM_VAR_CODES)) {
   const list = DIM_CODES_BY_NAME.get(name) ?? [];
   list.push(Number(code));
   DIM_CODES_BY_NAME.set(name, list);
-}
-
-function dimCodeMinVersion(code: number): number {
-  if (code === 49 || code === 50 || code === 69 || code === 70 || code === 90 || code === 290 || (code >= 345 && code <= 347)) return 1021;
-  if (code === 294) return 1024;
-  if (code === 79 || code === 148 || code === 179 || (code >= 271 && code <= 289) || (code >= 340 && code <= 344) || code === 371 || code === 372) return 1015;
-  return 1009;
 }
 
 function dimstyle(w: TagOut, p: PlannedRecord<DimStyle>): void {
