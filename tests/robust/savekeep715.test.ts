@@ -6,20 +6,33 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { CadColor, CadDocument, HatchEntity, InsertEntity, ReadWarning, TableEntity } from '../../src/core/model';
+import type { CadColor, CadDocument, DictionaryObject, HatchEntity, InsertEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { ACI_RGB, nearestAci } from '../../src/core/color';
 import { packBulge } from '../../src/core/lwpoly';
 import { createNewDocument } from '../../src/core/newdoc';
 import { saveLossLines, saveLosses } from '../../src/app/saveloss';
+import { setViewportAnnoScale } from '../../src/app/annoscale-core';
+import { DocState } from '../../src/app/docstate';
+import { drawingPropsOps } from '../../src/app/dwgprops';
+import { type AnnoScale, dictVarOps, readDictVar, scaleList, scaleListOps } from '../../src/edit/annoscale';
+import { storeOps } from '../../src/edit/constraint/store';
+import { emptyStore } from '../../src/edit/constraint/types';
 import { dynSetOps } from '../../src/edit/dynblock';
-import { applyOps } from '../../src/edit/session';
+import { LayerFilterWriter } from '../../src/edit/layerfilter/store';
+import { importLayerStatesOps } from '../../src/edit/layerstate/import';
+import { captureLayerState, listLayerStates } from '../../src/edit/layerstate/store';
+import { readStandardsLink, standardsLinkOps } from '../../src/edit/layertools/standards';
+import { type EditOp, EditSession, applyOps } from '../../src/edit/session';
+import { drawingProps, emptyDrawingProps, tagsFromProps } from '../../src/io/dwgprops';
+import { VALUES_DROPPED } from '../../src/io/verloss';
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, fullDocument, readDynamic, readTableField, tableFieldDocument } from './savekeep';
+import { viewport as viewportEntity } from '../layertools/helpers';
 
 const FORMATS: Fmt[] = [
   ...[1032, 1027, 1024, 1018, 1015].map((ver) => ({ ext: 'dwg' as const, ver })),
@@ -106,7 +119,7 @@ const KNOWN: Known[] = [
   { at: /^blockRecords\.\*.*\.scalable$/, in: below(1021), why: '배치·치수 그림 블록(이름 *)의 같은 축척 칸 — 사용자가 삽입하는 블록이 아니다' },
   { at: /^blockRecords\..*\.(explodable|scalable)$/, in: below(1021), why: '블록 분해·같은 축척 칸은 R2007부터(단위는 DesignCenter 확장 자료로 남는다 — recxdata.ts)', told: (c) => [VALUES, /explodable$/.test(c.path) ? '블록 분해 금지' : '블록 같은 축척'] },
   // R12
-  { at: /^(배치|객체 |블록 .*\.(recordHandle|endHandle)$|linetypes\.BY(LAYER|BLOCK)\.handle$)/, in: r12, why: 'R12에는 배치·객체 구역과 ByLayer·ByBlock 선종류 레코드가 없다(새 도면에도 있는 사전·기본 축척·Standard 스타일은 세지 않는다)', told: (c) => (/^배치\[\d\]\.(plot|limits|insertionBase|elevation|ucs)/.test(c.path) ? [VALUES, '배치의 페이지 설정'] : /^객체 (벽선|내지시선|이미지 정의|PDF 정의|XRECORD|그룹|페이지 설정|축척 1:75)$/.test(c.path) ? [OBJECTS, c.want] : undefined) },
+  { at: /^(배치|객체 |블록 .*\.(recordHandle|endHandle)$|linetypes\.BY(LAYER|BLOCK)\.handle$)/, in: r12, why: 'R12에는 배치·객체 구역과 ByLayer·ByBlock 선종류 레코드가 없다(새 도면에도 있는 사전·기본 축척·Standard 스타일은 세지 않는다)', told: (c) => (/^배치\[\d\]\.(plot|limits|insertionBase|elevation|ucs)/.test(c.path) ? [VALUES, '배치의 페이지 설정'] : c.path === '객체 축척 1:75' ? [VALUES, '축척 리스트'] : /^객체 (벽선|내지시선|이미지 정의|PDF 정의|XRECORD|그룹|페이지 설정)$/.test(c.path) ? [OBJECTS, c.want] : undefined) },
   { at: /^blockRecords\./, in: r12, why: 'R12에는 블록 레코드가 없다(단위·분해 금지를 함께 잃는다)', told: (c) => (c.path === 'blockRecords.문' ? [VALUES, '블록 단위'] : undefined) },
   { at: /^블록 .*\.description$/, in: r12, why: '블록 설명은 R13부터', told: [VALUES, '블록 설명'] },
   { at: /\.lineweight$/, in: r12, why: '선가중치는 R2000부터', told: [VALUES, '선가중치'] },
@@ -342,5 +355,76 @@ describe('720차 ② R12로 저장: 여러 줄 문자의 필드가 일반 문자
     const lines = saveLossLines(saveLosses(w.warnings)).filter((l) => l.includes('필드'));
     // 여러 줄 필드 문자 하나에 필드 둘(파일 이름·날짜). 한 줄 문자의 필드는 R12에도 남는다(719차)
     expect(lines).toEqual(r12(f) ? [expect.stringMatching(/: .*필드\(일반 문자로\) 2/)] : []);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 721차
+// ---------------------------------------------------------------------------
+
+describe('721차 ① R12로 저장: 객체 구역과 함께 빠지는, 사용자가 보는 기록을 저장 전 확인에 종류와 개수로 보인다', () => {
+  /** 앱의 편집 함수로 만든 기록(도면 특성·도면층 상태·도면층 필터·CAD 표준·축척 리스트·현재 주석 축척·뷰포트 주석 축척·구속)과 AutoCAD의 뷰포트 재지정 */
+  const recordsDocument = (): { doc: CadDocument; vp: string } => {
+    const doc = createNewDocument('metric');
+    const session = new EditSession(doc, () => {});
+    const nh = (): string => session.newHandle();
+    const c = (ops: EditOp[] | null | undefined): void => {
+      if (ops?.length) session.commit({ label: 'T', ops });
+    };
+    c(drawingPropsOps(doc, { ...drawingProps(doc), title: '평면도', author: '김' }, nh));
+    c(importLayerStatesOps(doc, nh, [captureLayerState(doc, { name: '상태1' })]).ops);
+    const fw = new LayerFilterWriter(doc, nh);
+    fw.put({ name: '건축', kind: 'property', parent: null, rows: [{ NAME: 'A-*' }], layers: [] });
+    c(fw.finish());
+    c(standardsLinkOps(doc, ['office.dws'], nh));
+    c(scaleListOps(doc, [...scaleList(doc), { name: '1:75', paper: 1, drawing: 75, unit: false } as AnnoScale], nh).ops);
+    c(dictVarOps(doc, 'CANNOSCALE', '1:20', nh));
+    c(storeOps(doc, { ...emptyStore(), userParams: [{ name: '폭', expr: '100', value: 100 }] }, nh));
+    const st = new DocState(1, doc, 't.dwg', 0, 0);
+    st.session = session;
+    const paper = doc.layouts.find((l) => l.name === 'Layout1')!;
+    const vp = { ...viewportEntity(), owner: paper.blockRecord, handle: nh() } as ViewportEntity;
+    session.commit({ label: 'MVIEW', ops: [{ kind: 'add', block: tableKey(paper.blockName), entity: vp }] });
+    setViewportAnnoScale(st, vp, '1:50', false, 1);
+    // 뷰포트 재지정(VP 색상 — AutoCAD가 도면층 확장 사전에 둔다, core/vpoverrides.ts)
+    const layer0 = doc.layers.get('0')!;
+    const xd = nh();
+    const rec = nh();
+    doc.objects.set(xd, { type: 'DICTIONARY', handle: xd, owner: layer0.handle, entries: new Map([['ADSK_XREC_LAYER_COLOR_OVR', rec]]), hardOwner: true, cloning: 1 } as DictionaryObject);
+    doc.objects.set(rec, { type: 'XRECORD', handle: rec, owner: xd, reactors: [xd], cloning: 1, data: [{ code: 335, value: vp.handle }, { code: 420, value: 0xc3000001 }] } as XRecordObject);
+    doc.layers.set('0', { ...layer0, xdict: xd });
+    return { doc, vp: vp.handle };
+  };
+  const KINDS = ['도면 특성 1', '도면층 상태 1', '도면층 필터 1', 'CAD 표준 1', '축척 리스트 1', '현재 주석 축척 1', '구속 1', '뷰포트 주석 축척 1', '뷰포트 재지정 1'];
+
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const { doc } = recordsDocument();
+    const w = dwg(f) ? writeDwg(doc, { version: `AC${f.ver}` as never }) : writeDxf(doc, { version: `AC${f.ver}` as never });
+    const lines = saveLossLines(saveLosses(w.warnings));
+    if (!r12(f)) {
+      expect(lines.filter((l) => KINDS.some((k) => l.includes(k.split(' ')[0]!)))).toEqual([]);
+      // 다른 판에는 그대로 남는다
+      const back = readCadFile(w.data);
+      expect([drawingProps(back).title, listLayerStates(back).length, readStandardsLink(back).length, readDictVar(back, 'CANNOSCALE')]).toEqual(['평면도', 1, 1, '1:20']);
+      return;
+    }
+    const line = lines.find((l) => l.startsWith(VALUES_DROPPED));
+    for (const k of KINDS) expect(line, k).toContain(k);
+  });
+
+  it('가드 — AutoCAD가 늘 두는 빈 도면 특성·1:1 현재 주석 축척·기본 축척과 앱·다른 프로그램의 XRECORD는 R12에서도 묻지 않는다(전처럼 객체로만 센다)', () => {
+    const doc = createNewDocument('metric');
+    const session = new EditSession(doc, () => {});
+    const nh = (): string => session.newHandle();
+    session.commit({ label: 'T', ops: [...dictVarOps(doc, 'CANNOSCALE', '1:1', nh)] });
+    const root = doc.objects.get(doc.rootDictionary!.toUpperCase()) as DictionaryObject;
+    const props = nh();
+    const mine = nh();
+    doc.objects.set(props, { type: 'XRECORD', handle: props, owner: root.handle, cloning: 1, data: tagsFromProps(emptyDrawingProps()) } as XRecordObject);
+    doc.objects.set(mine, { type: 'XRECORD', handle: mine, owner: root.handle, cloning: 1, data: [{ code: 1, value: '앱 자료' }] } as XRecordObject);
+    root.entries = new Map([...root.entries, ['DWGPROPS', props], ['MY_APP', mine]]);
+    const w = writeDxf(doc, { version: 'AC1009' });
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual([]);
+    expect(w.warnings.find((x) => x.code === OBJECTS)?.detail).toEqual({ types: { XRECORD: 1 } });
   });
 });

@@ -21,6 +21,7 @@ import { dimensionBlockOps } from './dimcmds';
 import { purgeable } from './editcmds';
 import { fileNameMode } from './script';
 import { type NamedKind, emptyText, purgeNamedOps, purgeRegAppOps, purgeableNamed, purgeableRegApps, removeWhereOps, zeroLength } from '../edit/purge';
+import { xrefNameError } from '../edit/util/xrefname';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 
@@ -366,6 +367,11 @@ async function runDashLinetype(app: App, ctx: CommandContext): Promise<void> {
         ctx.print(`선종류 "${ft(t)}"을(를) 찾을 수 없습니다. 로드(L) 옵션으로 먼저 로드하십시오.`, 'err');
         continue;
       }
+      const xref = xrefNameError('linetype', doc.linetypes.get(up));
+      if (xref) {
+        ctx.print(xref, 'err');
+        continue;
+      }
       const ops = headerOps(doc, { $CELTYPE: value });
       if (ops.length) st.session.commit({ label: 'LINETYPE', ops, group: ctx.group });
       break;
@@ -509,6 +515,12 @@ async function runDashDimstyle(app: App, ctx: CommandContext): Promise<void> {
           }
           // 차이를 보인 뒤 앞 프롬프트(이름 입력)로 돌아간다(220차, Autodesk -DIMSTYLE 도움말 「복원」 — 명령을 끝내지 않음).
           // 전에는 명령을 끝내 스크립트의 다음 낱말이 새 명령으로 갔다. 변수(V)의 ~이름은 도움말이 그 뒤를 적지 않아 그대로 끝낸다
+          continue;
+        }
+        // 외부 참조에 종속된 스타일은 현재로 만들 수 없다(721차 — 이름 입력으로 돌아간다)
+        const xref = xrefNameError('dimStyle', p.style);
+        if (xref) {
+          ctx.print(xref, 'err');
           continue;
         }
         const ops = headerOps(doc, { $DIMSTYLE: p.style.name });

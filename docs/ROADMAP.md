@@ -1691,12 +1691,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] R12 저장의 빠지는 기록 알림 · 같은 값을 바꾸는 길마다 같은 검사(721차 — 리드가 정함, 720차 다음 후보 ⓑ + 두 길 견주기, 고치기 전에 셈): ① R12 DXF로 저장할 때 뷰포트 주석 축척·도면 특성·도면층 상태·
+  도면층 필터·CAD 표준 연결·뷰포트 재지정·이 앱의 구속·사용자 축척·현재 주석 축척이 빠지는데 저장 전 확인에 나오지 않던 것(XRECORD·SCALE은 조용히 넘기는 종류, 변수 사전은 세지도 않음) → **고침**
+  (`io/verloss.ts` `r12Record` — 사전 항목 이름으로 가려 「자리가 없는 값」에 종류와 개수, 그룹·페이지 설정은 전부터 보임). ② AutoLISP `entmod`가 잠긴 도면층의 객체(와 잠긴 도면층 블록 참조의 속성)를 바꾸던 것
+  (CHPROP·CHANGE·LAYMCH·특성 팔레트·-ATTEDIT는 뺌) → **고침**(`edit/lisp/entity.ts` — 결정(2026-12-17 — 원칙: 잠긴 도면층의 객체는 바꿀 수 없다, 실패한 entmod는 nil), Autodesk 「About Determining Whether an Object
+  Is Available for Updating (AutoLISP)」 읽음). ③ 외부 참조에 종속된 선종류·문자 스타일·치수 스타일을 CHPROP·CHANGE·특성 팔레트·리본·entmod·entmake·-LINETYPE·-DIMSTYLE·SETVAR·AutoLISP setvar·대화상자 「현재로 설정」이
+  모두 받던 것(715차는 도면층만 거절) → **고침**(`edit/util/xrefname.ts` — Autodesk 「About Name Conflicts in External References」 읽음). 고치기 전 `savekeep715.test.ts` 둘 132 가운데 21 틀림, 고친 뒤 132 통과.
+  바뀐 동작은 CHANGELOG 721차 절. 다음 후보(721차): ⓐ AutoLISP `entdel`이 잠긴 도면층의 객체를 지움(코드로 봄) ⓑ R12 저장의 CANNOSCALE 밖 도면 변수 사전(DIMLAYER·FIELDEVAL 등) 빠짐 알림
+  ⓒ 스타일 대화상자에서 외부 참조 스타일 고치기.
 - [x] 719차 다음 후보 넷을 셈(720차 — 리드가 정함, 고치기 전에 셈): ③ DXF 2018·2013·2007·2004로 저장하고 다시 열면 그라데이션의 색 번호 색이 그 RGB의 트루컬러로 돌아오던 것(DWG로 옮기면 트루컬러로 감)
   → **고침**(`io/dxf/entities.ts` `hatch`·`wentities.ts` `writeGradient` — 결정(2026-12-17 — 원칙: DXF 왕복도 DWG의 색(CMC)과 같은 뜻): 63이 있고 421이 그 RGB면 색 번호 색, 쓰기는 색 번호 색에만 63(ezdxf `gradient.py`),
   LibreDWG `dwg.spec`·AutoCAD DXF 참조서 HATCH 읽음 — 참조서에 꼴 없음). ② R12로 저장할 때 여러 줄 문자의 필드가 일반 문자가 되는 것을 저장 전 확인이 「바뀜」으로만 보이던 것 → **고침**(「필드(일반 문자로) n」,
   `io/verloss.ts`). ① 뷰포트 주석 축척·축척은 열 판 왕복에서 그대로라 고치지 않음(R12만 기록이 빠지고 알림 없음). ④ 값 목록이 있는 XY 매개변수의 DWG 쓰기는 LibreDWG `dwg2.spec`으로 목록 코드(Y 149·X 145)를
   확인했으나 DWG 안 두 값 집합의 차례(LibreDWG X 먼저, 이 코덱 Y 먼저)를 가를 실물이 없어 쓰지 않음. 고치기 전 `savekeep715.test.ts` 66 가운데 18 틀림, 고친 뒤 66 통과. 바뀐 동작은 CHANGELOG 720차 절.
   다음 후보(720차): ⓐ XY 매개변수 값 집합의 DWG 안 차례(표본으로 가르면 ④도 풀림) ⓑ R12 저장의 뷰포트 주석 축척 기록 빠짐 알림.
+  (721차 덧말: ⓑ **고침** — 도면 특성·도면층 상태 등 같은 꼴로 빠지던 기록과 함께, 721차 줄)
 - [x] 왕복 틀을 표·테이블 스타일·필드·동적 블록으로 넓힘(719차 — 리드가 정함, 715~718차 왕복 틀이 넣지 않은 개체로 넓혀 셈): 앱이 읽어 보이는 값(표 정의·스타일 `tableFromEntity`, 필드 템플릿,
   동적 특성 행 `dynProperties`)을 DWG 다섯 판·DXF 여섯 판으로 견줌(`tests/robust/savekeep.ts` `tableFieldDocument`·`dynamicDocument`, `savekeep715.test.ts` KNOWN719). ① R2004·R2000 DXF를 다시 열면
   동적 블록의 매개변수 이름·가시성 상태가 `\U+D3ED`처럼 보이고 이름으로 바꾸지 못하며, 테이블 스타일의 설명·문자 스타일이 `\U+…`라 도면의 문자 스타일과 맞지 않던 것(DWG로 옮기면 Standard,
@@ -1736,6 +1745,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   도면층으로 고를 수 없음(`app/layers.ts` `xrefLayerError` — Autodesk 「About Name Conflicts in External References」) → **고침**. 고치기 전 43칸 가운데 37칸 틀림
   (`tests/app/savekeep715.test.ts`·`tests/robust/savekeep715.test.ts`). 바뀐 동작은 CHANGELOG 715차 절. 다음 후보(715차): ⓐ 문자 틀의 R2013 이하 저장 ⓑ R2007 치수 변수의 R2004·R2000 저장
   ⓒ 블록 단위의 R2004·R2000 저장 ⓓ 묶음 인쇄·PLOT의 진행 덮개. (넷 모두 716차가 함)
+  (721차 덧말: ④의 거절을 외부 참조 선종류·문자 스타일·치수 스타일로 넓힘 — 같은 Autodesk 글, 721차 줄)
 - [x] 저장 왕복의 남은 일(715차에 셈 — `tests/robust/savekeep715.test.ts` KNOWN 표): 여러 줄 문자의 문자 틀(R2018 전 판 — AutoCAD는 LWPOLYLINE + `ACAD_MTEXT_TEXT_BORDERS` 확장 자료,
   ezdxf 「MTEXT Internals」 읽음), R2007 치수 변수의 R2004·R2000 저장(`ACAD_DSTYLE_…` 확장 자료 — 리더는 읽음), 블록 단위·분해 허용의 R2004·R2000 저장. 셋 모두 알림 없이 빠진다 — **풀림(716차 — 위 716차 줄: 틀·치수 변수·블록 단위는 남기고, 분해 허용은 알림)**
 - [x] 얼마나 걸릴지 모르는 동안은 움직이는 막대 · 여러 줄 축척 · 고르기만 한 화살촉 · 투명도 값(714차 — 리드가 정함, 713차 다음 후보 ⓐ~ⓒ + 같은 값을 넣는 길 찾기): ① 크기 모르는 받기 3%·

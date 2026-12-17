@@ -13,6 +13,7 @@ import { isShxFont } from '../../text/layout';
 import type { App } from '../app';
 import type { DocState } from '../docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu } from '../ui/dom';
+import { xrefNameError } from '../../edit/util/xrefname';
 import { ft } from '../filetext';
 
 /** 트루타입 글꼴(파일 → 패밀리) */
@@ -385,6 +386,12 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
     };
     const setCurrent = async () => {
       if (!(await settle())) return;
+      // 외부 참조의 문자 스타일은 현재로 만들 수 없다(721차 — SETVAR TEXTSTYLE과 같다)
+      const xref = xrefNameError('textStyle', doc.textStyles.get(tableKey(picked)));
+      if (xref) {
+        app.cmd.print(xref, 'err');
+        return;
+      }
       if (tableKey(String(doc.header.get('$TEXTSTYLE') ?? '')) !== tableKey(picked)) st.session.commit({ label: 'STYLE', ops: [{ kind: 'header', name: '$TEXTSTYLE', before: doc.header.get('$TEXTSTYLE'), after: work.name }], group });
       render();
     };

@@ -3,6 +3,7 @@
  */
 import type { HeaderValue } from '../core/model';
 import { tableKey } from '../core/model';
+import { isXrefDependent } from '../edit/util/xrefname';
 import type { EditOp } from '../edit/session';
 import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
 import type { App, CommandContext } from './app';
@@ -65,7 +66,8 @@ export function registerTableCommands(app: App): void {
         list.append(h('label', { class: 'lt-row' }, box, h('b', { translate: 'no' }, d.name), h('span', { translate: 'no' }, d.description)));
       }
       const cur = String(st.doc.header.get('$CELTYPE') ?? 'ByLayer');
-      const sel = h('select', {}, h('option', { value: 'ByLayer' }, 'ByLayer'), h('option', { value: 'ByBlock' }, 'ByBlock'), ...[...st.doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name)).map((l) => h('option', { value: l.name }, l.name))) as HTMLSelectElement;
+      const sel = h('select', {}, h('option', { value: 'ByLayer' }, 'ByLayer'), h('option', { value: 'ByBlock' }, 'ByBlock'), ...[...st.doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name) && !isXrefDependent(l)).map((l) => h('option', { value: l.name }, l.name))) as HTMLSelectElement;
+      // 외부 참조 선종류는 현재로 고를 수 없다(721차 — edit/util/xrefname.ts)
       sel.value = [...sel.options].find((o) => o.value.toUpperCase() === cur.toUpperCase())?.value ?? 'ByLayer';
       const lts = h('input', { value: String(st.doc.header.get('$LTSCALE') ?? 1) }) as HTMLInputElement;
       const celts = h('input', { value: String(st.doc.header.get('$CELTSCALE') ?? 1) }) as HTMLInputElement;
