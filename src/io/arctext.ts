@@ -142,8 +142,9 @@ function nextAnonymous(doc: CadDocument): () => string {
 /**
  * 쓰기 전에 원호 정렬 문자를 쓸 수 있는 객체로 바꾼 문서(원래 문서는 바꾸지 않는다).
  * format이 'dxf'이고 R2000 이상이면 고치지 않은 원본은 원본 태그 그대로(모르는 객체로), 나머지는 익명 블록 참조 기록으로.
+ * gone: 놓을 수 없어 뺀 원래 문서의 문자(729차 — 저장 전 확인의 값 셈이 그 값을 「객체는 남습니다」에 세지 않게, io/verloss.ts versionLosses)
  */
-export function arcTextsForWrite(doc: CadDocument, format: 'dxf' | 'dwg', version: string): { doc: CadDocument; warnings: ReadWarning[] } {
+export function arcTextsForWrite(doc: CadDocument, format: 'dxf' | 'dwg', version: string): { doc: CadDocument; warnings: ReadWarning[]; gone: Set<Entity> } {
   let any = false;
   for (const b of doc.blocks.values()) {
     if (b.entities.some((e) => e.type === 'ARCALIGNEDTEXT')) {
@@ -151,7 +152,8 @@ export function arcTextsForWrite(doc: CadDocument, format: 'dxf' | 'dwg', versio
       break;
     }
   }
-  if (!any) return { doc, warnings: [] };
+  const gone = new Set<Entity>();
+  if (!any) return { doc, warnings: [], gone };
   const rawAllowed = format === 'dxf' && version !== 'AC1009';
   const blocks = new Map(doc.blocks);
   const blockRecords = new Map(doc.blockRecords);
@@ -213,6 +215,7 @@ export function arcTextsForWrite(doc: CadDocument, format: 'dxf' | 'dwg', versio
       const c = convert(e);
       if (!c) {
         if (e.handle) entityIndex.delete(e.handle);
+        gone.add(e);
         continue;
       }
       list.push(c);
@@ -236,7 +239,7 @@ export function arcTextsForWrite(doc: CadDocument, format: 'dxf' | 'dwg', versio
     });
   if (dropped) warnings.push({ code: 'arctext.dropped', message: '배치할 수 없는 원호 정렬 문자를 쓰지 않았습니다.', count: dropped });
   void kept;
-  return { doc: out, warnings };
+  return { doc: out, warnings, gone };
 }
 
 const near = (a: number, b: number, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));

@@ -56,8 +56,11 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
   }
   // 사전 없는 도면의 파일 밖 도면 변수는 도면 변수 사전에(723차)
   doc = memoVarsForWrite(doc, ver);
+  const src = doc;
   const arc = arcTextsForWrite(doc, 'dwg', options.version ?? 'AC1032');
-  warnings.push(...arc.warnings, ...versionLosses(doc, 'dwg', ver));
+  warnings.push(...arc.warnings);
+  // 판별 손실(io/verloss.ts versionLosses)은 도형을 쓴 뒤 쓰기가 실제로 뺀 것으로 세어 이 자리에 둔다(729차 — DXF 쓰기와 같은 한 곳, 줄 차례는 전과 같다)
+  const lossAt = warnings.length;
   const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, `AC${ver}`), ver, options.text);
   doc = old.doc;
   warnings.push(...old.warnings);
@@ -84,6 +87,10 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
     ew.writeBlock(pb);
     progress?.(0.1 + 0.6 * ((i + 1) / nb));
   });
+  // 통째로 쓰지 않은 객체: 옛 판에 맞춰 바꾼 문서의 객체는 같은 핸들로 원래 문서의 객체와 짝짓고, 놓을 수 없어 뺀 원호 정렬 문자도 넣는다(DXF 쓰기와 같다 — 728차)
+  const gone = ctx.gone();
+  const goneHandles = new Set([...gone].map((e) => e.handle.toUpperCase()).filter(Boolean));
+  warnings.splice(lossAt, 0, ...versionLosses(src, 'dwg', ver, (e) => gone.has(e) || arc.gone.has(e) || (!!e.handle && goneHandles.has(e.handle.toUpperCase()))));
   // 표
   const tw = new TableWriter(ctx, ow, put);
   tw.writeAll();
