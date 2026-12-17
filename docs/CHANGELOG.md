@@ -3,6 +3,89 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-17(725차): 다중 지시선·표가 있는 도면을 R2004·R2000 DWG로 저장하면 DXF처럼 나누거나 그림 블록 참조로 씀(이 앱은 프록시 그림을 쓰지 않아 그대로 쓰면 옛 프로그램에서 보이지 않음) · DXF 쓰기가 다중 지시선을 나눌 때 블록 내용과 문자 스타일을 잃던 것 고침
+
+주제는 리드가 정함(724차 다음 후보 ⓐ — DWG·DXF 쓰기가 그 판에 없는 종류를 다르게 다룸, 고치기 전에 셈). 처음에는 DXF를 DWG(그대로 씀)에 맞췄으나 리드 검토로 거꾸로 함(아래 결정).
+
+**근거.**
+- Autodesk 「About Working with Drawings in Earlier Versions」(https://help.autodesk.com/cloudhelp/2023/ENG/AutoCAD-Core/files/GUID-65D81338-0F34-4B9B-B500-CFEAFEDA58AD.htm, 읽음):
+  "Multileaders display as proxy objects in versions prior to AutoCAD 2008" — 옛 AutoCAD에서 다중 지시선은 프록시로 보이고, 보이는 꼴은 PROXYSHOW(프록시 그림)가 정한다.
+- Steve Johnson 「Dealing with blacked-out leader plots in older AutoCAD」(cad nauseam, 2010-09-20, https://www.cadnauseam.com/tag/multileaders/, 읽음): AutoCAD 2008 뒤 다중 지시선이 든 도면을
+  옛 AutoCAD에서 열면 프록시 객체로 보이고(지우기만 된다), 저절로 분해되지 않는다 — AutoCAD는 그림과 함께 그대로 쓴다. 같은 검색의 Autodesk 포럼 글(2000 형식으로 내보내니 프록시 경고)은 검색 요지만 봄.
+- ACadSharp `samples/sample_base/save_samples.lsp`(GitHub, 읽음): 이 저장소의 「AutoCAD 표본」 `sample_AC1015`~`AC1032`는 한 도면을 AutoCAD `SAVEAS`로 판마다 DWG·DXF로 저장한 것이다.
+  그 표본으로 이 저장소 시험이 본 것: R2004 DWG·DXF와 R2000 DWG에 다중 지시선, R2000 DWG·DXF에 표·테이블 스타일이 그대로 있다(`tests/annoscale/fixtures.test.ts`·`tests/dwg/table.test.ts`·135차).
+  그 표본에 프록시 그림이 있는지는 보지 못했다(표본이 이 기계에 없고 파일은 받지 않는다 — 세지 않음).
+- 결정(2026-12-17 — 리드 검토, 원칙: 프록시 그림을 쓸 수 없으면 옛 판에서 보이는 꼴을 지킨다 — 보이는 결과가 AutoCAD SAVEAS에 가깝다): 이 앱의 쓰기는 프록시 그림을 만들지 않는다
+  (DWG는 원본 본문에 있을 때만 `io/dwg/writer/objwriter.ts`, DXF는 모르는 객체만 `io/dxf/wentities.ts` 92·310). 그대로 쓰면 AutoCAD 2004~2007·다른 프로그램에서 다중 지시선·표가 사라지므로
+  DWG도 DXF처럼 R2004·R2000에서 다중 지시선을 3D 폴리선·선·여러 줄 문자·블록 참조로 나누고, R2000에서 표를 표 그림 블록(*T)의 블록 참조로 쓰며, 그 판에 없는 스타일(다중 지시선 스타일 R2007부터·
+  테이블 스타일 R2004부터)은 뺀다. 표는 블록 참조의 하위 꼴이지만 위처럼 이 앱의 표는 옛 프로그램에서 보이지 않으므로 바꾼다.
+  다만 같은 판에서 읽은 원본 본문이 그대로인(고치지 않은) 다중 지시선·표는 AutoCAD가 쓴 그 바이트(그림 포함)를 그대로 쓰고 그 스타일도 둔다 — 그 파일 그대로라 AutoCAD SAVEAS와 같다.
+- 표가 옛 판에서 보이는지(리드가 물은 거리): Autodesk 「Converting Drawing File Formats - Effect on Objects and Features: Reference」(https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-0E8A86C9-CCFB-455C-8693-E3380359D31C.htm, 읽음)은
+  표를 옛 판에서 고치면 서식이 빠진다고만 적고 바꾸는 꼴은 적지 않는다. 「AutoCAD 2000 DWG의 표는 치수처럼 *T 블록으로 보인다」는 포럼 글은 검색 요지만 봄(그 페이지는 읽지 못함 — 403).
+  DWG에서 표는 클래스 번호로 적혀 표를 모르는 AutoCAD 2000~2004에는 프록시라, 보이는 것은 AutoCAD가 함께 쓰는 그림 덕이다 — 이 앱의 표에는 그림이 없어 *T 블록이 있어도 보이지 않는다(추론).
+- 결정(2026-12-17 — 원칙: 같은 셈은 한 곳): DXF·DWG가 한 분해 함수(`io/mlexplode.ts` `explodeMLeaderWith` — `io/dxf/wconvert.ts`에서 옮김, DXF 판 변환 전체를 엔진 워커의 DWG 쓰기에 끌어오지 않게)를 쓰고,
+  문자 스타일·블록 이름은 문서에서 푼다(`mleaderNames` — 블록은 그리기·MLEADER와 같은 `recordBlockMap`). DXF는 표·블록을 정하기 전에 나눠, 쓰기의 표로 이름을 풀면 늘 비어 있었다(아래 ②).
+
+### 바뀐 동작 ① R2004·R2000 DWG의 다중 지시선·표·스타일
+| 저장 | 전 | 후 |
+|---|---|---|
+| R2004·R2000 DWG의 다중 지시선 | 그대로(프록시 그림 없음 — 옛 프로그램에서 사라짐) | DXF처럼 나눔, 저장 전 확인 「이 버전에 없는 MULTILEADER를 선·문자·블록으로 분해했습니다.」 |
+| R2000 DWG의 표 | 그대로(그림 없음) | 표 그림 블록의 블록 참조, 「이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.」 |
+| 다중 지시선 스타일(R2004·R2000 DWG)·테이블 스타일(R2000 DWG) | 그대로 | 뺌 — Standard 아닌 것은 「이 형식·버전에 없는 객체를 뺐습니다.」(DXF와 같은 셈) |
+| 같은 판에서 읽어 고치지 않은 다중 지시선·표 | 원본 본문 그대로 | 같음(그 스타일도 둔다) |
+| R2010 뒤 DWG | 그대로 | 같음 |
+
+나눈 다중 지시선의 확장 사전과 그 아래(주석 축척 레코드 등)는 DXF처럼 쓰지 않는다. `io/dwg/writer/context.ts`(`planBlocks`·`planEntity`·`planObjects` — `keepOld`·`lostXdicts`), `io/verloss.ts`. 새 화면 글 없음(DXF와 같은 경고 글).
+
+### 바뀐 동작 ② DXF(R2004·R2000·R12)로 나눈 다중 지시선
+| | 전 | 후 |
+|---|---|---|
+| 블록 내용 다중 지시선 | 블록 참조가 빠짐(지시선만 남음) | 블록 참조로 남음 |
+| 문자 다중 지시선의 문자 스타일 | 늘 Standard | 그 문자 스타일 |
+
+`io/mlexplode.ts`(새 — `io/dxf/wconvert.ts`에서 옮김). 새 화면 글 없음.
+
+### 기대를 바꾼 시험(전 동작을 적던 것)
+R2000 DWG에 표가 남는다던 표 시험(`tests/table2/` 아홉·`tests/table2/roundtrip.test.ts`·`tests/dwg/table.test.ts`·`tests/robust/read-limits.test.ts`)은 같은 옛 셀 배치인 R2004 DWG로 옮겨 보고 R2000은 블록 참조를 본다.
+R2004·R2000 DWG의 다중 지시선·그 스타일을 보던 `tests/annoscale/contextdata.test.ts`·`tests/annotedit/roundtrip.test.ts`·`tests/layertools/clone.test.ts`(옛 판은 R2010으로)와
+DWG 왕복 비교(`tests/dwg/writer.test.ts`·`writer-compare.ts`)는 나눈 자리를 견주지 않는다. `tests/dwg/dwgsave126.test.ts`는 R2004·R2000 바이트 기준값을 새로(뺀 Standard 스타일만 다름 — 견줘 봄).
+
+### 셈
+- 합성 도면 둘(715차 왕복 틀 `fullDocument` — 다중 지시선 둘(문자 「기울임」·블록 내용 「문」)·그 스타일 「내지시선」, 719차 `tableFieldDocument` — 표 하나·테이블 스타일 「공정표」)을
+  DWG 다섯 판·DXF 여섯 판으로 쓰고 다시 읽어 셈. 고치기 전:
+
+  | 다시 읽은 것 | DWG 2004·2000 | DXF 2004·2000(R12) |
+  |---|---|---|
+  | 다중 지시선 | 2 그대로(그림 없음) | 0 — 나눔 |
+  | 나눈 문자의 문자 스타일 | — | Standard(원래 「기울임」) |
+  | 나눈 블록 내용의 블록 참조 「문」 | — | 0(원래 1) |
+  | 다중 지시선 스타일 | 2 | 0 |
+  | 표(R2000) | 1 그대로(그림 없음) | 0 — 블록 참조 |
+  | 테이블 스타일(R2000) | 2 | 0 |
+
+  고친 뒤 DWG 2004·2000과 DXF 2004·2000이 다중 지시선 자리의 종류·나눈 문자(글과 스타일)·블록 참조·스타일 수·나눔/블록 참조 경고까지 같다(DXF 2000의 호 길이·꺾기 반지름 치수 그림 *D는 DXF만 — 아래).
+  R2010 뒤 DWG·DXF는 전처럼 그대로.
+- 같은 길로 훑어 DWG·DXF가 아직 다르게 다루는 것(셈만 — 고치지 않음): 나선(DXF 2004·2000은 스플라인으로, DWG는 나선 그대로), 메시(DXF 2007·2004·2000은 폴리페이스 메시로, DWG 2004·2000은 메시 그대로),
+  PDF 언더레이·정의(DXF 2007·2004·2000은 뺌, DWG 2004·2000은 그대로), 호 길이·꺾기 반지름 치수(DXF 2000은 그림 블록 참조로, DWG 2000은 그대로).
+- 시험: 고치기 전 `tests/robust/savekeep715.test.ts`·`tests/app/save-confirm.test.ts`·`tests/dwg/dwgsave126.test.ts`와 가까운 넷(`writer.unit`·`dxfsave126`·`roundtrip157`·`dictvar237`) 242 가운데 13 틀림 —
+  왕복 틀 DWG 2004·2000의 조용히 잃는 칸 2, 725차 ① 넷(DWG·DXF 같음 둘, DWG 나눔, DXF 나눔의 블록 내용·문자 스타일)·② 둘(원본 본문 유지 계획), 진짜 App 2(QSAVE — DWG는 묻지 않고 그대로 썼다),
+  DWG 바이트 기준값 3(새 도면의 Standard 다중 지시선·테이블 스타일을 빼서 — 고치기 전후로 써서 다시 읽은 객체를 견줘 그 둘과 사전 항목만 다름을 봄). 고친 뒤 242 통과.
+- 관련 시험(바꾼 src를 쓰거나 옛 줄·식별자·소스 글·문서 글을 세는 시험, 감사 표 시험) 436파일 — 첫 돌림 19 틀림(15파일 — 위 「기대를 바꾼 시험」: R2000 DWG에 표·다중 지시선이 남는다던 기대) →
+  시험을 고친 뒤 3,753 통과(203 건너뜀). 타입 검사·빌드·check:seo·check:i18n 통과. 첫 화면 크기 변화 없음(index 2,179 B 그대로 — 엔진 워커 +3,524 B(나누기 함수),
+  쓰기 묶음 −1,827 B, 그 밖 같음; 나누기를 DXF 판 변환 파일째 끌어오면 워커가 +16,031 B라 작은 파일로 옮김; 이 워크트리에 있던 앞 빌드와 견줌).
+
+### 위험
+- R2004·R2000 DWG로 저장하면 이 앱에서 만들거나 고친 다중 지시선이 선·문자·블록 참조가 되어, 같은 파일을 AutoCAD 2008 뒤·이 앱으로 다시 열어도 다중 지시선으로 고칠 수 없다(DXF와 같다 — 저장 전 확인이 묻는다).
+  AutoCAD SAVEAS는 다중 지시선을 그림과 함께 그대로 둔다(AutoCAD 2008 뒤에서는 다중 지시선) — 이 앱이 프록시 그림을 쓰게 되면 그대로 쓰는 쪽으로 돌릴 수 있다(다음 후보 ⓑ).
+- 원본 본문 유지는 계획만 시험했다(같은 판 원본 본문을 꾸며 넣고 `WCtx.plan` — AutoCAD R2004 표본이 이 기계에 없어 실제 파일로 쓰고 다시 읽지 않음, 그 표본에 그림이 있는지도 보지 않음).
+- 나눈 다중 지시선에 화살촉은 그리지 않는다(DXF 분해 그대로 — 전부터).
+
+### 다음 후보(725차 — 실제로 본 것만)
+- ⓐ 위 셈의 넷(나선·메시·PDF 언더레이·호 길이/꺾기 반지름 치수)은 DWG가 옛 판에 그대로 쓰고 DXF는 바꾸거나 뺀다(왕복 틀로 셈). 이번 결정(보이는 꼴)으로 가르면 프록시 그림 없이 그대로 쓰는 DWG 쪽이 옛 프로그램에서 안 보일 수 있다 — 종류마다 근거를 찾아 맞출 것.
+- ⓑ 이 앱의 쓰기가 프록시 그림을 만들지 않는다(코드로 봄 — DWG `io/dwg/writer/objwriter.ts`는 원본 본문의 그림만, DXF `io/dxf/wentities.ts`는 모르는 객체의 그림만). 만들면 다중 지시선·표를 AutoCAD처럼 그대로 쓸 수 있다.
+- ⓒ AutoCAD가 쓴 R2004·R2000 DXF를 열어 같은 판 DXF로 저장해도 다중 지시선을 나눈다(DXF는 원본 그림을 지니지 않음 — 코드로 봄, 세지 않음). DWG는 이번에 원본 본문 그대로.
+- ⓓ R2004 DWG·DXF는 표를 그대로 쓰는데(그림 없음) 표는 AutoCAD 2005부터라 같은 R2004 형식을 여는 AutoCAD 2004에서는 보이지 않을 수 있다(리드 지시대로 이번에는 DXF와 같게 R2000만 바꿈 — 세지 않음).
+
 ## 2026-12-17(724차): R2004·R2000 DWG를 열 때 이름 밖의 글(도면 변수·사전 항목 이름·확장 자료·설명 …)의 `\U+XXXX`를 풂 · R2000 DWG로 저장할 때 그 판에 없는 $PROJECTNAME으로 코드 페이지를 바꾸지 않음 · 새 도면을 R2004·R2000 DXF로 저장해도 「참고: 쓰지 않는 객체를 가리키는 사전 항목을 뺐습니다.」가 나오지 않음
 
 주제는 리드가 정함(723차 다음 후보 ⓐⓑⓒ — 고치기 전에 셈).

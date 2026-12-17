@@ -1691,6 +1691,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 724차 다음 후보 ⓐ를 셈(725차 — 리드가 정함, 같은 길로 「그 판에 없는 종류」를 판마다 훑음, 고치기 전에 셈): DWG 쓰기가 R2004·R2000 DWG에 다중 지시선·그 스타일과 R2000 DWG에 표·테이블 스타일을
+  그대로 써서(프록시 그림 없이 — 옛 AutoCAD·다른 프로그램에서 사라짐) R2004·R2000 DXF(나누고 블록 참조로)와 다르던 것 → **고침**(`io/dwg/writer/context.ts` — DXF와 같은 분해·블록 참조·스타일 빼기,
+  같은 판 원본 본문은 그대로; `io/verloss.ts`). 같은 셈에서 DXF로 나눈 다중 지시선이 블록 내용·문자 스타일을 잃던 것 → **고침**(`io/mlexplode.ts` `mleaderNames` — 두 쓰기가 함께 쓰는 분해 함수).
+  근거: Autodesk 「About Working with Drawings in Earlier Versions」·cad nauseam 「Dealing with blacked-out leader plots in older AutoCAD」·ACadSharp 표본 `save_samples.lsp` 읽음 — AutoCAD는 그림과 함께 그대로 쓴다.
+  결정(2026-12-17 — 리드 검토, 원칙: 프록시 그림을 쓸 수 없으면 옛 판에서 보이는 꼴을 지킨다 — 보이는 결과가 AutoCAD SAVEAS에 가깝다). 처음 안(DXF를 그대로 쓰기로)은 이 원칙으로 버림.
+  고치기 전 `savekeep715.test.ts`·`save-confirm.test.ts`·`dwgsave126.test.ts` 등 일곱 파일 242 가운데 13 틀림, 고친 뒤 242 통과(R2000 DWG 표를 보던 시험은 R2004로). 바뀐 동작은 CHANGELOG 725차 절.
+  같은 길로 셈만 한 것(나선·메시·PDF 언더레이·호 길이/꺾기 반지름 치수 — DWG·DXF가 아직 다름)과 프록시 그림은 CHANGELOG 725차 「다음 후보」.
 - [x] 723차 다음 후보 셋을 셈(724차 — 리드가 정함, 고치기 전에 셈): ① R2004·R2000 DWG 리더가 이름 밖의 글(도면 변수 사전 값·사전 항목 이름·그룹·확장 자료·설명·페이지 설정 이름·머리말 글 변수 …)의
   `\U+XXXX`를 풀지 않아, 한 코드 페이지에 다 들지 않는 글(한글+태국 글자)이나 다른 프로그램이 `\U+`로 쓴 파일이 그 글 그대로 보이던 것 → **고침**(`io/dwg/bitstream.ts` `plain` — 머리말·도형이 아닌 객체의 글과
   확장 자료 글을 DXF 리더처럼 푼다, 도형의 문자 내용은 그대로; LibreDWG 매뉴얼 「strings」·Autodesk 「About Working with Drawings in Earlier Versions」 읽음, 결정(2026-12-17 — 원칙: DWG는 AutoCAD 동작이 기준)).
@@ -1698,6 +1705,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   ③ 새 도면을 R2004·R2000 DXF로 저장하면 「참고: 쓰지 않는 객체를 가리키는 사전 항목을 뺐습니다.」(ACAD_MLEADERSTYLE·ACAD_TABLESTYLE의 Standard)가 나오던 것 → **고침**
   (`io/dxf/wcontext.ts` — 그 판에 없는 종류의 객체를 가리키는 항목은 조용히 빼고, `io/verloss.ts`가 Standard 아닌 표 스타일을 R2000 DXF의 「이 형식·버전에 없는 객체」로 센다).
   고치기 전 `savekeep715.test.ts`·`save-confirm.test.ts` 147 가운데 10 틀림, 고친 뒤 147 통과. 바뀐 동작은 CHANGELOG 724차 절. 다음 후보(724차): 아래 CHANGELOG 724차 「다음 후보」.
+  (725차 덧말: 다음 후보 ⓐ **고침** — DWG도 R2004·R2000에서 다중 지시선을 나누고 R2000에서 표를 블록 참조로 쓰며 그 스타일을 DXF처럼 뺀다; ③의 표 스타일 셈은 DWG R2000에도 — 725차 줄)
 - [x] 722차 다음 후보 둘을 셈(723차 — 리드가 정함, 같은 꼴의 다른 글도 함께, 고치기 전에 셈): ① R2004·R2000 DWG로 저장할 때 코드 페이지 고르기가 이름·글·일부 원본 태그만 보아,
   한글이 도면 변수 사전 값·그룹 이름과 설명·사전 항목 이름·확장 자료(하이퍼링크)·선종류와 블록 설명·머리말 글 변수·치수 접미사·페이지 설정 이름에만 있으면 `\U+XXXX`로 쓰고 다시 열어도 그 글 그대로이던 것
   → **고침**(`io/dwg/writer/context.ts` `chooseCodepage` — 쓰는 모든 문자열을 보고 앞 40만 자 한도를 뺌; Autodesk 「DWGCODEPAGE」·ezdxf 「DXF File Encoding」 읽음,
