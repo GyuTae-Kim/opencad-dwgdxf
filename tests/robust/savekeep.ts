@@ -154,7 +154,7 @@ export function fullDocument(): FullDoc {
     const mtext = { ...base, owner: undefined, type: 'MTEXT', insert: p(5, 6), height: 2.5, width: 30, rectHeight: 0, attachment: 1, drawingDirection: 5, text: value, style: '기울임', direction: p(0, 1), rotation: 0, lineSpacingStyle: 2, lineSpacingFactor: 1.25, backgroundFlags: 1 | 16, backgroundColor: { aci: 170, rgb: 0x3366cc }, backgroundScale: 1.25 } as unknown as MTextEntity;
     return { ...base, type, insert: p(5, 3.5), alignPoint: p(5, 6), height: 2.5, text: '', rotation: Math.PI / 2, widthFactor: 1, oblique: 0, style: '기울임', generation: 0, halign: 0, valign: 3, tag: '메모', attFlags: 0, mtext, ...extra } as AttribEntity;
   };
-  const mlattdef = multiline('ATTDEF', h('여러 줄 속성 정의'), blkRec, '첫 줄\\P둘째 줄', { prompt: '메모를 입력' });
+  const mlattdef = multiline('ATTDEF', h('여러 줄 속성 정의'), blkRec, '첫 줄\\P둘째 줄', { prompt: '메모를 입력', lockPosition: true });
   const blk: BlockDef = {
     name: '문',
     handle: h(),
@@ -245,7 +245,7 @@ export function fullDocument(): FullDoc {
   add('2D 솔리드', { type: 'SOLID', points: [p(0, 0, 2), p(5, 0, 2), p(0, 5, 2), p(5, 5, 2)], invisibleEdges: 0, thickness: 1, extrusion: ext });
   add('TRACE', { type: 'TRACE', points: [p(10, 0), p(15, 0), p(10, 5), p(15, 5)], invisibleEdges: 0, thickness: 2 });
   add('3D 면', { type: '3DFACE', points: [p(0, 0, 1), p(5, 0, 1), p(5, 5, 2), p(0, 5, 3)], invisibleEdges: 5 });
-  add('블록 참조(속성)', { type: 'INSERT', block: '문', insert: p(30, 30, 1), scale: p(2, -3, 4), rotation: 0.5, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, extrusion: ext, attribs: [{ ...attdef, ...common, type: 'ATTRIB', prompt: undefined, handle: h('속성'), text: 'D-12', attFlags: 1 }, multiline('ATTRIB', h('여러 줄 속성'), '', '값 한 줄\\P값 두 줄')] });
+  add('블록 참조(속성)', { type: 'INSERT', block: '문', insert: p(30, 30, 1), scale: p(2, -3, 4), rotation: 0.5, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, extrusion: ext, attribs: [{ ...attdef, ...common, type: 'ATTRIB', prompt: undefined, handle: h('속성'), text: 'D-12', attFlags: 1 }, multiline('ATTRIB', h('여러 줄 속성'), '', '값 한 줄\\P값 두 줄', { lockPosition: true })] });
   add('블록 배열', { type: 'INSERT', block: '문', insert: p(60, 30), scale: p(1, 1, 1), rotation: 0.25, columnCount: 3, rowCount: 2, columnSpacing: 15, rowSpacing: 10, attribs: [] });
   // 치수 그림 블록(그림은 이 시험이 보지 않는다 — 선 하나)
   let dimNo = 0;
@@ -259,15 +259,17 @@ export function fullDocument(): FullDoc {
   const blockH = (n: string): string => doc.blockRecords.get(n)!.handle;
   const ltypeH = (n: string): string => doc.linetypes.get(n)!.handle;
   const dimOver: Overrides = { 140: 3.5, 178: 1, 41: 4, 3: '<>X', 344: blockH('ARW1'), 347: ltypeH('GASLINE'), 371: 30 };
+  // 718차: R2007·R2010에 생긴 변수의 재지정(문자 채우기·색, 고정 길이 보조선, 꺾기 각도, 호 기호, 선종류, 문자 방향)
+  const newOver: Overrides = { 49: 2.5, 50: 0.5, 69: 2, 70: 5, 90: 1, 290: 1, 294: 1, 345: ltypeH('GASLINE'), 346: ltypeH('DASHED') };
   const dim = { type: 'DIMENSION', dimStyle: '내치수', textMid: p(50, 75), defPoint: p(0, 0), defPoint2: p(0, 0), defPoint3: p(0, 0), defPoint4: p(0, 0), defPoint5: p(0, 0), text: '<>±0.1', measurement: 100, rotation: 0, obliqueAngle: 0, textRotation: 0.3, horizontalDirection: 0.2, attachment: 2, leaderLength: 0, lineSpacingStyle: 2, lineSpacingFactor: 1.25 };
   add('치수(회전)', overridden({ ...dim, ...drawn(), dimType: 32 | 128, defPoint: p(100, 80), defPoint2: p(0, 70), defPoint3: p(100, 70), rotation: 0.1, obliqueAngle: 1.2, flipArrow1: true }, dimOver));
-  add('치수(정렬)', { ...dim, ...drawn(), dimType: 33, defPoint: p(100, 85), defPoint2: p(0, 70), defPoint3: p(100, 70), flipArrow2: true });
-  add('치수(각도)', { ...dim, ...drawn(), dimType: 34, defPoint: p(10, 10), defPoint2: p(0, 0), defPoint3: p(10, 0), defPoint4: p(0, 10), defPoint5: p(7, 7), measurement: 0.5 });
+  add('치수(정렬)', overridden({ ...dim, ...drawn(), dimType: 33, defPoint: p(100, 85), defPoint2: p(0, 70), defPoint3: p(100, 70), flipArrow2: true }, newOver));
+  add('치수(각도)', { ...dim, ...drawn(), dimType: 34, defPoint: p(10, 10), defPoint2: p(0, 0), defPoint3: p(10, 0), defPoint4: p(0, 10), defPoint5: p(7, 7), measurement: 0.5, flipArrow1: true, flipArrow2: true });
   add('치수(3점 각도)', { ...dim, ...drawn(), dimType: 37, defPoint: p(7, 7), defPoint2: p(10, 0), defPoint3: p(0, 10), defPoint4: p(0, 0), measurement: 0.5 });
   add('치수(지름)', { ...dim, ...drawn(), dimType: 35, defPoint: p(0, 0), defPoint4: p(10, 0), leaderLength: 2, measurement: 10 });
   add('치수(반지름)', { ...dim, ...drawn(), dimType: 36, defPoint: p(50, 50), defPoint4: p(60, 50), leaderLength: 3, measurement: 10 });
   add('치수(세로좌표)', { ...dim, ...drawn(), dimType: 38 | 64, defPoint: p(0, 0), defPoint2: p(5, 5), defPoint3: p(15, 20), measurement: 5 });
-  add('치수(호 길이)', { ...dim, ...drawn(), subtype: 'ARC_DIMENSION', dimType: 37, defPoint: p(80, 65), defPoint2: p(90, 50), defPoint3: p(80, 60), defPoint4: p(80, 50), measurement: 15.7, arc: { center: p(80, 50), start: p(90, 50), end: p(80, 60), startAngle: 0, endAngle: Math.PI / 2, partial: false } });
+  add('치수(호 길이)', { ...dim, ...drawn(), subtype: 'ARC_DIMENSION', dimType: 37, defPoint: p(80, 65), defPoint2: p(90, 50), defPoint3: p(80, 60), defPoint4: p(80, 50), measurement: 15.7, arc: { center: p(80, 50), start: p(90, 50), end: p(80, 60), startAngle: 0, endAngle: Math.PI / 2, partial: false }, flipArrow2: true });
   add('치수(꺾기 반지름)', { ...dim, ...drawn(), subtype: 'LARGE_RADIAL_DIMENSION', dimType: 36, defPoint: p(0, 0), defPoint2: p(5, 5), defPoint3: p(6, 6), defPoint4: p(10, 0), leaderLength: 0.7, measurement: 10 });
   const note = add('지시선 주석', { type: 'MTEXT', insert: p(22, 12), height: 2.5, width: 0, attachment: 1, drawingDirection: 1, text: '주석', style: 'Standard', direction: p(1, 0), rotation: 0, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 });
   const lead = add('지시선', overridden({ type: 'LEADER', dimStyle: '내치수', verts: pack3([p(0, 0), p(10, 10), p(20, 10)]), arrowHead: false, pathType: 1, creation: 0, hooklineDirection: 1, hookline: false, textHeight: 2.5, textWidth: 8, annotation: note, normal: p(0, 0, 1), horizontalDirection: p(1, 0), blockOffset: p(0, 0), annotationOffset: p(1, 2) }, { 41: 4, 341: blockH('ARW2') }));

@@ -139,6 +139,8 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 - DIMSTYLE: 변수 이름 → 그룹 코드(`core/dimvars.ts`), 버전에 없는 코드는 뺀다. 340(DIMTXSTY)·341~344(블록)·345~347(선종류)은
   이름을 핸들로 바꾼다(없으면 그 변수만 빼고 `dimstyle.ref_missing`). R12는 5·6·7 블록 이름.
   R2004·R2000은 R2007 변수 여덟을 `ACAD_DSTYLE_…` 확장 자료로(기본값이면 두지 않는다 — `core/dimvars.ts` DIM_OLD_XDATA, `io/recxdata.ts`, 716차).
+  치수·지시선·공차의 재지정(DSTYLE)도 같은 판 문턱(`core/dimvars.ts` `dimCodeMinVersion`): R2004·R2000의 R2007 변수 여덟은 치수에 같은 묶음으로, R12의 화살 블록은 이름(5~7)으로,
+  나머지는 빼고 저장 경고로 알린다(`io/recxdata.ts` `oldDimOverrides`, 718차).
 - BLOCK_RECORD: R2004·R2000은 단위(70)를 ACAD 「DesignCenter Data」 확장 자료로(716차). 분해 허용·같은 축척(280·281)은 꼴을 몰라 알림.
 - LAYER: 꺼짐은 음수 색, 동결·잠금 70, 플롯 290, 선가중치 370, 플롯 스타일 390(없으면 Normal), 투명도·설명은
   모델 값이 바뀌었을 때만 AcCmTransparency·AcAecLayerStandard 확장 자료를 다시 만든다(`io/recxdata.ts` — DWG 쓰기와 한 곳, 715차).

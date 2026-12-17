@@ -88,6 +88,12 @@ const KNOWN: Known[] = [
   { at: (c) => /^dimStyles\..*\.DIM(FXL|JOGANG)$/.test(c.path) && /^(1|0\.7853981633974483)$/.test(c.want), in: below(1021), why: '기본값(1·π/4)이면 확장 자료를 두지 않는다(AutoCAD도 — recxdata.ts)' },
   { at: /^dimStyles\..*\.DIM(FXL|FXLON|JOGANG|TFILL|ARCSYM|LTYPE|LTEX[12])$/, in: r12, why: 'R2007 치수 변수 — R12는 확장 자료로도 남기지 않는다', told: dimVar },
   { at: /^dimStyles\..*\.DIMTXTDIRECTION$/, in: below(1024), why: '치수 문자 방향(DIMTXTDIRECTION)은 R2010부터', told: dimVar },
+  {
+    at: /^치수\(정렬\)\.(overrides\.(70|294)|xdata\[0\]\.items(\.length|\[\d+\]\.(code|value)))$/,
+    in: below(1024),
+    why: '718차: 재지정의 문자 채우기 색(70)은 R2007부터·문자 방향(294)은 R2010부터 — 그 판의 DSTYLE에서 뺀다(뒤 칸이 당겨진다 — R2000 DWG는 RTTcAl이 뒤에 온다). R2000·R2004의 R2007 변수 일곱은 치수의 ACAD_DSTYLE_… 묶음으로 남는다(recxdata.ts oldDimOverrides)',
+    told: [VALUES, '치수 재지정 변수'],
+  },
   { at: /^blockRecords\.\*.*\.scalable$/, in: below(1021), why: '배치·치수 그림 블록(이름 *)의 같은 축척 칸 — 사용자가 삽입하는 블록이 아니다' },
   { at: /^blockRecords\..*\.(explodable|scalable)$/, in: below(1021), why: '블록 분해·같은 축척 칸은 R2007부터(단위는 DesignCenter 확장 자료로 남는다 — recxdata.ts)', told: (c) => [VALUES, /explodable$/.test(c.path) ? '블록 분해 금지' : '블록 같은 축척'] },
   // R12
@@ -103,6 +109,8 @@ const KNOWN: Known[] = [
   { at: (c) => /^dimStyles\..*\.DIM(DEC|TDEC|ALTU|ALTTD|LUNIT|DSEP|TOLJ|ATFIT|LWD|LWE|TXSTY)$/.test(c.path) && c.want === dimDefault(c), in: r12, why: 'R13·R2000에 생긴 치수 변수의 기본값(없으면 그 값으로 읽는다)' },
   { at: /^dimStyles\..*\.DIM(DEC|TDEC|ALTU|ALTTD|LUNIT|DSEP|TOLJ|ATFIT|LWD|LWE|TXSTY|LDRBLK|AZIN|ALTRND|ADEC|AUNIT|FRAC|TMOVE|JUST|SD1|SD2|TZIN|ALTZ|ALTTZ|UPT)$/, in: r12, why: 'R13·R2000에 생긴 치수 변수', told: dimVar },
   { at: /^치수\(.*\.(attachment|lineSpacing(Style|Factor))$/, in: r12, why: '치수 문자 부착·줄 간격은 R13부터', told: [VALUES, '치수 문자 부착·줄 간격'] },
+  { at: /^치수\(회전\)\.overrides\.(344|7)$/, in: r12, why: '718차: R12 재지정의 화살 블록은 R12 치수 스타일처럼 핸들(344)이 아니라 이름(7)으로 쓴다(같은 블록)' },
+  { at: /^치수\((회전|정렬)\)\.(overrides(\.(347|371))?|xdata(\[0\]\.items\.length)?)$/, in: r12, why: '718차: R12의 DSTYLE에는 R13 뒤 변수(선가중치·선종류·R2007 변수)를 쓰지 않는다', told: [VALUES, '치수 재지정 변수'] },
   { at: /^linetypes\.(GASLINE|FENCE)\.elements\[1\]\./, in: r12, why: '문자·쉐이프가 든 복합 선종류는 R13부터', told: [VALUES, '선종류의 문자·쉐이프'] },
   { at: /^views\.상세\.renderMode$|^ucs\.기준\.elevation$/, in: r12, why: '뷰의 렌더 모드·UCS 고도는 R2000부터', told: [VALUES, '뷰·UCS 설정'] },
   { at: /^(용지 )?뷰포트\.(ucs|styleSheet|renderMode|flags|clipBoundary)/, in: r12, why: '뷰포트 UCS·다각형 자르기·플롯 스타일은 R2000부터(R12 뷰포트는 MVIEW 묶음)', told: [VALUES, '뷰포트의 다각형 자르기·UCS·플롯 스타일'] },

@@ -3,7 +3,7 @@
  * DXF·DWG 쓰기가 함께 부른다(원래 문서는 바꾸지 않는다).
  *
  * 바꿔 남기는 것: 여러 줄 문자의 틀(io/mtextframe.ts) · R2007 치수 변수와 블록 단위(io/recxdata.ts) · 여러 줄 문자의 정한 높이(ACAD_MTEXT_DEFINED_HEIGHT —
- * AutoCAD R2000 파일의 묶음, edit/util/mtextcols.ts).
+ * AutoCAD R2000 파일의 묶음, edit/util/mtextcols.ts) · 치수·지시선·공차 재지정의 새 변수(718차 — 그 판의 DSTYLE에는 그 판의 변수만, io/recxdata.ts oldDimOverrides).
  * 셈: 기본값과 다른 값만 센다 — 기본값은 다시 열어도 같아 잃는 것이 없다. 빠진 값은 종류와 개수를 쓰기 경고로 돌려주고 저장 전 확인(app/saveloss.ts)이 보인다.
  * 빠뜨린 종류가 없는지는 모든 칸에 값을 넣은 도면의 왕복(tests/robust/savekeep715.test.ts의 KNOWN)이 칸마다 견준다.
  */
@@ -17,7 +17,7 @@ import type { TextEngine } from '../text/layout';
 import { DEFAULT_HEADER, HEADER_VARS, METRIC_HEADER, R12_HEADER_VARS } from './dxf/headervars';
 import { nextHandle } from './mlattr-write';
 import { FRAME_AS_POLYLINE, framePolyline, withFrameLink } from './mtextframe';
-import { blockUnitsXData, dimStyleXData } from './recxdata';
+import { blockUnitsXData, dimStyleXData, oldDimOverrides, oldDimXData } from './recxdata';
 
 type Ext = 'dwg' | 'dxf';
 
@@ -62,6 +62,10 @@ export function oldVersionForWrite(doc: CadDocument, ver: number, text?: TextEng
           if (tall) m = { ...m, xdata: withColumnXData(m.xdata, { definedHeight: e.rectHeight! }) };
           put = pl ? [m, pl] : [m];
         }
+      } else if (ver < 1024 && (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE') && e.overrides) {
+        // 재지정: 그 판에 없는 변수는 DSTYLE에서 빼고 R2000·R2004의 R2007 변수는 묶음으로(DXF 쓰기는 overrides로, DWG 쓰기는 xdata로 쓴다 — 둘을 함께)
+        const o = oldDimOverrides(doc, e.overrides, ver);
+        if (o) put = [{ ...e, overrides: Object.keys(o.keep).length ? o.keep : undefined, xdata: oldDimXData(e.xdata, o) }];
       }
       if (put) {
         list ??= b.entities.slice(0, i);
@@ -144,6 +148,9 @@ function hasPageSetup(l: Layout): boolean {
  */
 const MULTILINE_ONE_LINE = '여러 줄 속성(한 줄로)';
 
+/** 치수·지시선·공차 재지정 가운데 그 판에 꼴이 없어 빠지는 변수(718차 — io/recxdata.ts oldDimOverrides): 문자 채우기 색·R2010 문자 방향, R12의 R13 뒤 변수 */
+const OVERRIDE_VARS = '치수 재지정 변수';
+
 /** AutoCAD 축척 리스트의 처음 항목(미터 1:n·n:1, 인치는 이름에 피트·인치 표시가 있다) — 사용자가 더한 축척만 센다 */
 const FIRST_SCALE = /^(1:(1|2|4|5|8|10|16|20|30|40|50|100)|(2|4|8|10|100):1|.*['"].*)$/;
 
@@ -180,6 +187,11 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
       if (b.flags & 12) continue;
       for (const e of b.entities) {
         if (ver < 1018) common(e);
+        if (ver < 1024 && (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE') && e.overrides) {
+          // R12의 지시선·공차와 R2004 전 DXF의 호 길이·꺾기 반지름 치수는 다른 경고가 알린다(폴리선으로·없음·그림 블록 참조로)
+          const other = e.type === 'DIMENSION' ? dxf && ver < 1018 && !!e.subtype : r12;
+          if (!other) add(OVERRIDE_VARS, oldDimOverrides(doc, e.overrides, ver)?.dropped ?? 0);
+        }
         switch (e.type) {
           case 'INSERT':
             if (before2007)
@@ -321,7 +333,7 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
   return out;
 }
 
-/** R13·R2000에 생긴 치수 변수(R12 DIMSTYLE에 자리가 없다 — dxf/wtables.ts dimCodeMinVersion과 같은 코드) */
+/** R13·R2000에 생긴 치수 변수(R12 DIMSTYLE에 자리가 없다 — core/dimvars.ts dimCodeMinVersion과 같은 코드) */
 const R13_DIM = new Set(
   Object.entries(DIM_VAR_CODES)
     .filter(([c]) => {
