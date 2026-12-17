@@ -1,6 +1,6 @@
 /**
  * 왕복: 새 도면에 표·테이블 스타일·여러 줄(끊기 포함)·여러 줄 스타일·필드 문자를 편집 작업으로 넣고
- * DXF(R2018·R2004)로 써서 다시 읽으면 같은지 본다. DWG(R2018·R2000)도 표가 ACAD_TABLE로 남는지 본다.
+ * DXF(R2018·R2004)로 써서 다시 읽으면 같은지 본다. DWG(R2018·R2004)도 표가 ACAD_TABLE로 남는지 본다(725차: R2000 DWG는 DXF R2000처럼 그림 블록 참조로).
  */
 import { describe, expect, it } from 'vitest';
 import type { CadDocument, Entity, InsertEntity, MLineEntity, MLineStyleObject, MTextEntity, TableEntity } from '../../src/core/model';
@@ -136,7 +136,16 @@ describe('표·여러 줄·필드 DXF 왕복', () => {
     expect(tableFromEntity(te, back)!.data.cells[12]!.text).toBe('추가');
   });
 
-  for (const version of ['AC1032', 'AC1015'] as const) {
+  it('725차: DWG AC1015는 DXF R2000처럼 표를 표 그림 블록의 블록 참조로 쓰고 알린다', () => {
+    const b = build();
+    const res = writeDwg(b.doc, { version: 'AC1015' });
+    expect(res.warnings.map((w) => w.code)).toContain('entity.table_as_insert');
+    const back = readCadFile(res.data, 'x.dwg');
+    expect(find<TableEntity>(back, 'ACAD_TABLE')).toHaveLength(0);
+    expect(find<InsertEntity>(back, 'INSERT').map((e) => e.block)).toEqual([b.table.block]);
+  });
+
+  for (const version of ['AC1032', 'AC1018'] as const) {
     it(`DWG ${version}: 표가 ACAD_TABLE로 남고 다시 고칠 수 있다`, () => {
       const b = build();
       const res = writeDwg(b.doc, { version });

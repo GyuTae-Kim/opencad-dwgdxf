@@ -6,9 +6,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { CadColor, CadDocument, DictionaryObject, HatchEntity, InsertEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
+import type { CadColor, CadDocument, DictionaryObject, Entity, HatchEntity, InsertEntity, MTextEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { ACI_RGB, nearestAci } from '../../src/core/color';
+import { decodeCadEscapes } from '../../src/core/codepage';
 import { packBulge } from '../../src/core/lwpoly';
 import { createNewDocument } from '../../src/core/newdoc';
 import { saveLossLines, saveLosses } from '../../src/app/saveloss';
@@ -29,6 +30,8 @@ import { HEADER_DROPPED, OBJECTS_DROPPED, VALUES_DROPPED } from '../../src/io/ve
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
+import { WCtx } from '../../src/io/dwg/writer/context';
+import { fingerprint } from '../../src/io/dwg/rawbody';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
@@ -88,7 +91,6 @@ const KNOWN: Known[] = [
   { at: (c, f) => c.path.startsWith('머리말.') && !headerIn(c.path.slice(4), f), in: below(1024), why: '그 판의 머리말에 없는 변수(headervars.ts)', told: (c) => (WRITER_HEADER.test(c.path) || c.want === STYLE_VARS.get(c.path.slice(5)) ? undefined : ['version.header_dropped', c.path.slice(4)]) },
   { at: /\.transparency$/, in: below(1018), why: '투명도는 R2004부터', told: [VALUES, '투명도'] },
   { at: /\.color\.(rgb|name|aci)$/, in: below(1018), why: '트루컬러·색상표는 R2004부터(DWG R2000 도형은 RTTcAl로 남긴다 — PDF 언더레이·표 레코드는 자리가 없다)', told: [VALUES, '트루컬러'] },
-  { at: /\.backgroundColor\.(rgb|aci)$/, in: (f) => f.ver === 1015, why: '다중 지시선 배경의 트루컬러는 R2004부터', told: [VALUES, '트루컬러'] },
   { at: /xdata(\[0\]\.items)?\.length$/, in: (f) => dwg(f) && f.ver === 1015, why: 'R2000 DWG는 트루컬러를 ACAD 확장 자료 RTTcAl로 더한다' },
   { at: /\.gradient$/, in: below(1018), why: '그라데이션은 R2004부터', told: [VALUES, '그라데이션(단색으로)'] },
   { at: /shadePlot(Mode|Resolution|Dpi)$/, in: below(1018), why: '음영 플롯은 R2004부터', told: [VALUES, '음영 플롯'] },
@@ -97,9 +99,10 @@ const KNOWN: Known[] = [
   { at: /^여러 줄 문자\(단\)\.rectHeight$/, in: below(1021), why: '정한 높이 칸은 R2007부터 — 단 묶음의 ACAD_MTEXT_DEFINED_HEIGHT 확장 자료로 남는다(mtextcols.ts)' },
   { at: /^이미지\.clipInverted$/, in: below(1024), why: '뒤집은 자르기는 R2010부터', told: [VALUES, '뒤집은 자르기(보통 자르기로)'] },
   { at: /^나선\.helix$/, in: (f) => dxf(f) && f.ver < 1021, why: 'HELIX는 R2007부터 — 스플라인으로 남는다', told: [VALUES, '나선(스플라인으로)'] },
-  { at: /^치수\((호 길이|꺾기 반지름)\)$|^객체 TABLESTYLE|^객체 DICTIONARY:2A\./, in: (f) => dxf(f) && f.ver < 1018, why: '호 길이·꺾기 반지름 치수(그림 블록 참조로)와 표 스타일은 R2004부터(Standard 표 스타일은 새 도면에도 있다)', told: ['entity.dimension_as_insert'] },
-  { at: /^다중 지시선\(|^객체 (MLEADERSTYLE|내지시선|DICTIONARY:28\.)/, in: (f) => dxf(f) && f.ver < 1021, why: '다중 지시선은 R2007부터 — 선과 문자로 나눈다', told: (c) => (/내지시선/.test(c.path) ? [OBJECTS, 'MLEADERSTYLE'] : ['entity.mleader_exploded']) },
-  { at: /^다중 지시선\(.*\.lines\[0\]\.color$/, in: below(1024), why: '지시선 선마다의 색은 R2010부터', told: [VALUES, '다중 지시선의 선마다 색'] },
+  { at: /^치수\((호 길이|꺾기 반지름)\)$/, in: (f) => dxf(f) && f.ver < 1018, why: '호 길이·꺾기 반지름 치수는 R2004부터 — DXF는 그림 블록 참조로(DWG는 그대로 — 725차 다음 후보)', told: ['entity.dimension_as_insert'] },
+  // 725차: DWG도 DXF처럼 — 이 앱은 프록시 그림을 쓰지 않아 그 판에 없는 다중 지시선·표를 그대로 쓰면 옛 프로그램에서 보이지 않는다
+  { at: /^객체 TABLESTYLE|^객체 DICTIONARY:2A\./, in: below(1018), why: '표 스타일은 R2004부터(Standard 표 스타일은 새 도면에도 있다 — 잃는 것이 없다)' },
+  { at: /^다중 지시선\(|^객체 (MLEADERSTYLE|내지시선|DICTIONARY:28\.)/, in: below(1021), why: '다중 지시선은 R2007부터 — 선과 문자·블록 참조로 나눈다(DXF·DWG)', told: (c) => (/내지시선/.test(c.path) ? [OBJECTS, 'MLEADERSTYLE'] : ['entity.mleader_exploded']) },
   { at: /^(메시|PDF 언더레이)$|^객체 (PDF 정의|ACAD_PDFDEFINITIONS\.)/, in: (f) => dxf(f) && f.ver < 1024, why: 'MESH(폴리페이스로)·PDF 언더레이는 R2010부터', told: (c) => (/^객체/.test(c.path) ? [OBJECTS, 'PDFDEFINITION'] : c.path === '메시' ? ['entity.mesh_as_polyface'] : ['entity.underlay_dropped', 'PDFUNDERLAY']) },
   { at: /^여러 줄 문자\(단\)\.columns$/, in: below(1032), why: '단 칸은 R2018부터 — 그 전 판은 단 객체·확장 자료로(mtextcols.ts, 글꼴로 줄을 재야 나눈다)' },
   // 이미 아는 남은 일(ROADMAP)
@@ -201,7 +204,7 @@ interface Known719 {
   told: Told | ((c: Cell) => Told);
 }
 const KNOWN719: Known719[] = [
-  { at: /^(표|스타일)$/, in: (f) => dxf(f) && f.ver < 1018, why: '표(ACAD_TABLE)·테이블 스타일은 R2004부터 — 표 그림 블록의 삽입으로 쓴다', told: ['entity.table_as_insert'] },
+  { at: /^(표|스타일)$/, in: below(1018), why: '표(ACAD_TABLE)·테이블 스타일은 R2004부터 — 표 그림 블록의 삽입으로 쓴다(725차: DWG도 DXF처럼)', told: ['entity.table_as_insert'] },
   {
     at: /^필드\(여러 줄\)$/,
     in: r12,
@@ -644,5 +647,107 @@ describe('724차 ③ 새 도면을 DXF R2004·R2000으로 저장 — 그 판에 
     const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
     root.entries.set('MYDICT', 'FFFF0');
     expect(writeDxf(doc, { version: 'AC1018' }).warnings.filter((x) => x.code === 'dictionary.entry_dropped').map((x) => (x.detail as { items?: string[] })?.items)).toEqual([['MYDICT']]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 725차
+// ---------------------------------------------------------------------------
+
+describe('725차 ① 그 판보다 새 다중 지시선(R2007)·표(R2004) — DWG도 DXF처럼 R2004·R2000에서 나누고 R2000에서 그림 블록 참조로, 그 스타일은 뺀다(같은 결과·같은 알림)', () => {
+  /** 다시 읽은 모형 공간: 다중 지시선·표와 그 스타일의 수, 다중 지시선 자리(핸들)의 종류, 나눈 문자의 스타일과 블록 참조 */
+  const shape = (doc: CadDocument, handles: string[]) => {
+    const ms = doc.blocks.get(MODEL_SPACE)!.entities;
+    const n = (t: string) => ms.filter((e) => e.type === t).length + [...doc.objects.values()].filter((o) => o.type === t).length;
+    return {
+      kinds: { MULTILEADER: n('MULTILEADER'), ACAD_TABLE: n('ACAD_TABLE'), MLEADERSTYLE: n('MLEADERSTYLE'), TABLESTYLE: n('TABLESTYLE') },
+      at: handles.map((h) => ms.find((e) => e.handle === h)?.type ?? '없음'),
+      // 나눈 다중 지시선의 문자(그 스타일)와 블록 내용·표 그림의 블록 참조(R2000 DXF의 호 길이·꺾기 반지름 치수 그림 *D는 DXF만 — 725차 다음 후보)
+      texts: ms.filter((e): e is MTextEntity => e.type === 'MTEXT').map((e) => `${decodeCadEscapes(e.text)}@${e.style}`),
+      inserts: ms.filter((e): e is InsertEntity => e.type === 'INSERT' && !e.block.startsWith('*D')).map((e) => e.block),
+    };
+  };
+  const SPLIT = ['entity.mleader_exploded', 'entity.table_as_insert'];
+  it.each([1032, 1027, 1024, 1018, 1015])('AC%s — DWG와 DXF가 같다', (ver) => {
+    for (const make of [fullDocument, tableFieldDocument]) {
+      const src = make().doc;
+      const handles = src.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER' || e.type === 'ACAD_TABLE').map((e) => e.handle);
+      const got = (['dwg', 'dxf'] as const).map((ext) => {
+        const w = writeAs(make().doc, { ext, ver });
+        return { ...shape(readCadFile(w.data), handles), told: w.warnings.filter((x) => SPLIT.includes(x.code)).map((x) => `${x.code}(${x.count})`).sort() };
+      });
+      expect(got[0], `${make.name} AC${ver}`).toEqual(got[1]);
+      // 그 판에 있으면 그대로
+      if (ver >= 1021) expect(got[0]!.at).toEqual(handles.map((h) => src.entityIndex.get(h)!.type));
+    }
+  });
+
+  it('R2004·R2000: 다중 지시선 2개를 나누고(문자 스타일 「기울임」·블록 내용 「문」 그대로) 알리며, R2000은 표도 그림 블록 참조로 — 스타일은 R2004에서 다중 지시선, R2000에서 둘 다 빠진다', () => {
+    for (const ver of [1018, 1015]) {
+      const full = fullDocument().doc;
+      const w = writeDwg(full, { version: `AC${ver}` as never });
+      const back = readCadFile(w.data);
+      const ms = back.blocks.get(MODEL_SPACE)!.entities;
+      expect(ms.filter((e) => e.type === 'MULTILEADER')).toEqual([]);
+      expect(w.warnings.find((x) => x.code === 'entity.mleader_exploded')?.count, `AC${ver}`).toBe(2);
+      expect(ms.some((e) => e.type === 'MTEXT' && decodeCadEscapes(e.text) === '지시선 {\\C1;문자}' && e.style === '기울임'), `AC${ver}`).toBe(true);
+      expect(ms.filter((e) => e.type === 'INSERT' && e.block === '문').length, `AC${ver}`).toBe(3);
+      expect([...back.objects.values()].filter((o) => o.type === 'MLEADERSTYLE')).toEqual([]);
+      expect(saveLossLines(saveLosses(w.warnings)).filter((l) => /MLEADERSTYLE/.test(l))).toEqual([`${OBJECTS_DROPPED} (1): MLEADERSTYLE`]);
+      const t = writeDwg(tableFieldDocument().doc, { version: `AC${ver}` as never });
+      const tb = readCadFile(t.data);
+      expect(tb.blocks.get(MODEL_SPACE)!.entities.map((e) => e.type).sort(), `AC${ver}`).toEqual(ver === 1015 ? ['INSERT', 'MTEXT', 'TEXT'] : ['ACAD_TABLE', 'MTEXT', 'TEXT']);
+      expect([...tb.objects.values()].filter((o) => o.type === 'TABLESTYLE').length, `AC${ver}`).toBe(ver === 1015 ? 0 : 2);
+    }
+  });
+
+  it('DXF R2004·R2000·R12로 나눈 다중 지시선도 블록 내용(블록 참조 「문」)과 문자 스타일(「기울임」)을 지킨다 — 전에는 표·블록을 정하기 전에 나눠 늘 Standard·블록 참조 없음', () => {
+    for (const ver of [1018, 1015, 1009]) {
+      const ms = readCadFile(writeDxf(fullDocument().doc, { version: `AC${ver}` as never }).data).blocks.get(MODEL_SPACE)!.entities;
+      // 블록 참조(속성)·블록 배열 둘 + 나눈 블록 내용 하나
+      expect(ms.filter((e) => e.type === 'INSERT' && e.block === '문').length, `AC${ver}`).toBe(3);
+      if (ver !== 1009) expect(ms.some((e) => e.type === 'MTEXT' && decodeCadEscapes(e.text) === '지시선 {\\C1;문자}' && e.style === '기울임'), `AC${ver}`).toBe(true);
+    }
+  });
+
+  it('가드 — R2010 뒤 DWG는 전처럼 다중 지시선·표·스타일을 그대로 쓴다', () => {
+    const w = writeDwg(fullDocument().doc, { version: 'AC1024' });
+    expect(w.warnings.map((x) => x.code)).not.toContain('entity.mleader_exploded');
+    expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER')).toHaveLength(2);
+  });
+});
+
+describe('725차 ② R2004·R2000 DWG — 같은 판의 원본 본문(AutoCAD가 쓴 그림 포함)이 그대로인 다중 지시선·표는 나누지 않고 그 스타일도 둔다', () => {
+  /** 그 도형을 이 판에서 읽은 것처럼(원본 본문·지문 — 바이트는 쓰지 않고 계획만 본다) */
+  const asRead = (e: Entity, ver: number): void => {
+    e.dwgRaw = { version: `AC${ver}`, typeName: e.type, typeNum: 0, data: new Uint8Array(0), dataBits: 0, handles: new Uint8Array(0), handleBits: 0, fingerprint: fingerprint(e) };
+  };
+  const planOf = (doc: CadDocument, ver: number) => {
+    const ctx = new WCtx(doc, ver, []);
+    ctx.plan();
+    const ents = ctx.blocks.find((b) => b.key === MODEL_SPACE)!.ents;
+    return { ents, objects: ctx.objects.map((p) => p.o.type) };
+  };
+  it('R2004: 원본 본문 다중 지시선 하나는 그대로(스타일 둘도), 고친 다른 하나는 나눈다', () => {
+    const doc = fullDocument().doc;
+    const mls = doc.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER');
+    asRead(mls[0]!, 1018);
+    const p = planOf(doc, 1018);
+    expect(p.ents.filter((x) => x.e.type === 'MULTILEADER').map((x) => [x.e.handle, !!x.raw])).toEqual([[mls[0]!.handle, true]]);
+    expect(p.objects.filter((t) => t === 'MLEADERSTYLE')).toHaveLength(2);
+    // 원본 본문이 없으면 둘 다 나누고 스타일은 뺀다
+    const q = planOf(fullDocument().doc, 1018);
+    expect(q.ents.filter((x) => x.e.type === 'MULTILEADER')).toEqual([]);
+    expect(q.objects.filter((t) => t === 'MLEADERSTYLE')).toEqual([]);
+  });
+  it('R2000: 원본 본문 표는 그대로(테이블 스타일도), 없으면 그림 블록 참조로', () => {
+    const doc = tableFieldDocument().doc;
+    asRead(doc.blocks.get(MODEL_SPACE)!.entities.find((e) => e.type === 'ACAD_TABLE')!, 1015);
+    const p = planOf(doc, 1015);
+    expect(p.ents.filter((x) => x.e.type === 'ACAD_TABLE').map((x) => [!!x.raw, !!x.asInsert])).toEqual([[true, false]]);
+    expect(p.objects.filter((t) => t === 'TABLESTYLE')).toHaveLength(2);
+    const q = planOf(tableFieldDocument().doc, 1015);
+    expect(q.ents.filter((x) => x.e.type === 'ACAD_TABLE').map((x) => [!!x.raw, !!x.asInsert])).toEqual([[false, true]]);
+    expect(q.objects.filter((t) => t === 'TABLESTYLE')).toEqual([]);
   });
 });

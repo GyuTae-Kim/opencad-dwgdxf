@@ -234,7 +234,8 @@ describe('정의 복사', () => {
     for (const [kind, out] of [
       ['dxf', writeDxf(d.doc, { version: 'AC1032' as never }).data],
       ['dwg', writeDwg(d.doc, { version: 'AC1032' }).data],
-      ['dwg2000', writeDwg(d.doc, { version: 'AC1015' as never }).data],
+      // 725차: R2004·R2000 DWG는 그 판에 없는 다중 지시선 스타일을 DXF처럼 뺀다 — 옛 판은 R2010으로
+      ['dwg2010', writeDwg(d.doc, { version: 'AC1024' as never }).data],
     ] as const) {
       const back = readCadFile(out, `rt.${kind.slice(0, 3)}`);
       expect(back.layouts.map((l) => l.name), kind).toContain('평면도');

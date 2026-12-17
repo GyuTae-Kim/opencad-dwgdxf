@@ -293,7 +293,7 @@ describe('셀 메뉴의 잠금', () => {
     expect(getText(h.data(), 2, 0)).toBe('나');
   });
 
-  it('잠금은 DXF R2004~R2018·DWG R2000~R2018 왕복에서 확장 자료로 남고, DWG R2010+는 셀 상태로도 써서 확장 자료 없이 돌아온다(DXF는 참조에 코드가 없어 확장 자료뿐)', () => {
+  it('잠금은 DXF R2004~R2018·DWG R2004~R2018 왕복에서 확장 자료로 남고, DWG R2010+는 셀 상태로도 써서 확장 자료 없이 돌아온다(DXF는 참조에 코드가 없어 확장 자료뿐)', () => {
     const h = setup();
     h.click(h.center(2, 0));
     lockVia(h, h.center(2, 0), '내용과 서식 잠금');
@@ -302,20 +302,21 @@ describe('셀 메뉴의 잠금', () => {
     const want = h.data();
     const files: [string, Uint8Array][] = [
       ...(['AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dxf`, writeDxf(h.doc, { version: v }).data]),
-      ...(['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ...(['AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
     ];
     for (const [name, bytes] of files) {
       const { back, te } = tableOf(bytes, name);
       expect(tableFromEntity(te, back)!.data, name).toEqual(want);
       const noX: TableEntity = { ...te, xdata: te.xdata?.filter((x) => x.app.toUpperCase() !== TABLE_APP) };
       const d = tableFromEntity(noX, back)!.data;
-      const r2010dwg = name.endsWith('.dwg') && !/AC1015|AC1018/.test(name);
+      const r2010dwg = name.endsWith('.dwg') && !/AC1018/.test(name);
       expect(d.cells.slice(6, 8).map((c) => c.lock ?? 0), name).toEqual(r2010dwg ? [5, 4] : [0, 0]);
     }
   });
 
   it('잠금을 걸었다 푼 표는 잠금 없이 같은 횟수로 고친 표와 DXF·DWG 저장 바이트가 같다', () => {
-    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1015' }).data];
+    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1018' }).data]; // 725차: 옛 셀 배치는 R2004 DWG로(R2000 DWG는 표를 그림 블록 참조로 쓴다)
     const a = setup();
     a.click(a.center(2, 0));
     expect(a.cells.edit('TABLEDIT', (d) => setText(d, 2, 0, '가'))).toBe(true);

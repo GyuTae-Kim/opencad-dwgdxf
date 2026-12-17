@@ -1,7 +1,7 @@
 /**
  * 컨텍스트 데이터(주석 축척 레코드) 쓰기·읽기:
  * - DWG 코덱(src/io/dwg/ctxcodec.ts): 모든 종류의 원본 태그 → 비트 → 원본 태그가 같다(R2000~R2018).
- * - DXF 왕복(R2018·R2013·R2010·R2007), DWG 왕복(R2018·R2013·R2010·R2004·R2000): 레코드 태그·상태가 같다.
+ * - DXF 왕복(R2018·R2013·R2010·R2007), DWG 왕복(R2018·R2013·R2010·R2004·R2000): 레코드 태그·상태가 같다(725차: R2004·R2000 DWG는 다중 지시선을 나눠 그 레코드가 없다).
  * - 치수·해치·다중 지시선의 레코드 꼴(기능 명세의 DXF 태그 순서), 주석 치수의 DIMSCALE, R2018 주석 MTEXT.
  * - 예전 빌드의 자체 기록(OPENCAD_ANNOSCALE)은 계속 읽히고 AutoCAD 레코드로 바뀐다.
  * - 편집: 보이는 축척 바꾸기·축척 삭제·복사본·주석 아님.
@@ -319,6 +319,12 @@ describe('DWG 왕복', () => {
       const idx = new ScaleIndex(back);
       const ver = Number(v.slice(2));
       for (const [k, h] of Object.entries(f.handles)) {
+        if (k === 'mleader' && ver < 1021) {
+          // 725차: DXF처럼 선·문자로 나누고 확장 사전(축척 레코드)은 쓰지 않는다
+          expect(back.entityIndex.get(h)?.type, k).not.toBe('MULTILEADER');
+          expect(allRecords(back, h), k).toEqual([]);
+          continue;
+        }
         const a = allRecords(f.doc, h);
         const b = allRecords(back, h);
         expect(b.length, k).toBe(a.length);

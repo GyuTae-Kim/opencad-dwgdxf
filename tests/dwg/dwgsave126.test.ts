@@ -220,15 +220,17 @@ function polyDoc(): CadDocument {
  * 157차부터 미터 새 도면(이 문서)의 MLEADERSTYLE 끊기 간격(DWG 본문 BD — DXF 143)을 DXF 쓰기·acadiso.dwt처럼 3.75로 써서(전에는 늘 0.125)
  * 다섯 판·GOLDEN_ACI 모두 쓴 값은 그 실수 하나만 다르다(DWG 쓰기에서 바뀐 곳은 그 기본값 한 줄, 두 값 모두 BD 64비트라 비트 길이는 같다 — 압축·CRC 때문에 파일 바이트는 더 넓게 바뀐다).
  * 아래 값은 157차 판으로 쓴 바이트다 — 126차가 지키는 「핸들 모음·정점 공통 자료로 바꿔도 같은 바이트」는 그 판끼리 그대로다
+ * 725차: AC1018·AC1015(·GOLDEN_ACI)는 그 판에 없는 새 도면의 Standard 다중 지시선 스타일(R2004·R2000)과 Standard 테이블 스타일(R2000)을 DXF 쓰기처럼 빼서 바뀌었다
+ *        (고치기 전후로 써서 다시 읽은 객체를 견줘 그 둘과 그것을 가리키던 사전 항목만 다름을 봄 — 도형·머리말·경고는 같다)
  */
 const GOLDEN: Record<string, string> = {
   AC1032: '7d31021a8c66f306',
   AC1027: 'bd91ca1211c18389',
   AC1024: '132c363be76dd9b5',
-  AC1018: '00ec7058229d6f91',
-  AC1015: '439b7eae037f7c54',
+  AC1018: '00624fb1b65e01f3',
+  AC1015: '6305f4f6cff162d1',
 };
-const GOLDEN_ACI = 'ff256eae4b8d70df';
+const GOLDEN_ACI = 'e43feac2998d15be';
 
 describe('폴리선 정점의 공통 자료를 폴리선마다 한 번 구하기', () => {
   /** 시각·GUID를 고정한 채 문서를 만들어 쓴 바이트의 sha256 앞 16자 */

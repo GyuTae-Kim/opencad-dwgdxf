@@ -52,7 +52,7 @@ const fixHeader = (h: H) => {
   h.doc.header.set('$FINGERPRINTGUID', '{00000000-0000-0000-0000-000000000001}');
   h.doc.header.set('$VERSIONGUID', '{00000000-0000-0000-0000-000000000002}');
 };
-const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1015' }).data];
+const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1018' }).data]; // 725차: 옛 셀 배치는 R2004 DWG로(R2000 DWG는 표를 그림 블록 참조로 쓴다)
 
 describe('셀 재지정 지우기 자료', () => {
   it('clearOverrides: 범위(덮인 셀 포함)의 정렬·채우기·문자 높이·문자 색 재지정만 지우고 문자·병합·크기는 그대로, 지울 것이 없으면 null', () => {

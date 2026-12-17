@@ -41,6 +41,7 @@ import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
 import { HEADER_VARS } from '../../dxf/headervars';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../../core/codepage';
 import { proxyEntities } from '../../../edit/geom/proxygeom';
+import { type MLeaderNames, explodeMLeaderWith, mleaderNames } from '../../mlexplode';
 import { missingArrowBlocks } from '../../../edit/dim/arrows';
 import { packPoly, polyCount } from '../../../core/polyverts';
 import { fingerprint } from '../rawbody';
@@ -357,6 +358,12 @@ export class WCtx {
   private acadArrays: boolean | undefined;
   /** 프록시 그림으로 바꿔 쓴 사용자 객체 수 */
   private proxyConverted: number | undefined;
+  /** R2004·R2000에 원본 본문(같은 판·고치지 않음) 그대로 쓰는 다중 지시선·표가 있는지 — 있으면 그 판에 없는 스타일도 빼지 않는다(725차) */
+  private readonly keepOld = { MLEADERSTYLE: false, TABLESTYLE: false };
+  /** 나눠 쓴 다중 지시선의 확장 사전(대문자 핸들) — 그것과 그 아래(주석 축척 레코드 등)는 쓰지 않는다(DXF 쓰기와 같다) */
+  private readonly lostXdicts = new Set<string>();
+  /** 다중 지시선을 나눌 때 푸는 문자 스타일·블록 이름 */
+  private mlNames: MLeaderNames | undefined;
 
   constructor(doc: CadDocument, ver: number, warnings: ReadWarning[], useRaw = true) {
     this.useRaw = useRaw;
@@ -778,6 +785,18 @@ export class WCtx {
             continue;
           }
         }
+        // 725차: R2004·R2000에는 다중 지시선을 DXF 쓰기처럼 3D 폴리선·선·여러 줄 문자·블록 참조로 나눈다. 이 앱은 프록시 그림을 쓰지 않아
+        // 그대로 쓰면 옛 AutoCAD(2004~2007)·다른 프로그램에서 보이지 않는다(AutoCAD는 그림과 함께 그대로 쓴다). 같은 판 원본 본문(그 그림 포함)이 그대로면 그대로 쓴다
+        if (e.type === 'MULTILEADER' && this.ver < R2007 && !this.rawFor(e, parseHandle(e.handle))) {
+          this.warn('entity.mleader_exploded', '이 버전에 없는 MULTILEADER를 선·문자·블록으로 분해했습니다.');
+          if (e.xdict) this.lostXdicts.add(e.xdict.toUpperCase());
+          const parts = explodeMLeaderWith(e, (this.mlNames ??= mleaderNames(this.doc)));
+          for (const x of parts) {
+            const pe = this.planEntity(x, dropped);
+            if (pe) pb.ents.push(pe);
+          }
+          continue;
+        }
         // 원본 본문으로 쓸 수 없는 사용자 객체: 프록시 그림이 있으면 보이는 모양을 보통 도형으로 남긴다(DXF 쓰기와 같다)
         if (e.type === 'UNKNOWN' && e.graphics?.length && !(this.useRaw && e.dwgRaw?.version === this.verStr)) {
           const dec = decoderFor(codepageToEncoding(this.doc.codepage || 'ANSI_1252'));
@@ -838,14 +857,21 @@ export class WCtx {
     }
     const raw = this.rawFor(e, h);
     const sat = !raw && this.ver === R2000 ? satForR2000(e) : null;
-    if (raw) pe.raw = raw;
-    else if (sat) pe.acisSat = sat;
+    if (raw) {
+      pe.raw = raw;
+      if (e.type === 'MULTILEADER' && this.ver < R2007) this.keepOld.MLEADERSTYLE = true;
+      if (e.type === 'ACAD_TABLE' && this.ver < R2004) this.keepOld.TABLESTYLE = true;
+    } else if (sat) pe.acisSat = sat;
     else if (RAW_ONLY_ENTITIES.has(e.type) && !(e.type === 'OLE2FRAME' && e.ole)) {
       const t = e.type === 'UNKNOWN' ? e.originalType : e.type;
       dropped[t] = (dropped[t] ?? 0) + 1;
       return null;
     } else if (e.type === 'ACAD_TABLE') {
-      if (e.rows > 0 && e.columns > 0 && e.rows * e.columns <= 100000) {
+      if (this.ver < R2004) {
+        // 725차: R2000에는 DXF 쓰기처럼 표 그림 블록의 블록 참조로 쓴다(표는 R2004부터 — 프록시 그림 없이 그대로 쓰면 옛 프로그램에서 보이지 않는다)
+        pe.asInsert = true;
+        this.warn('entity.table_as_insert', '이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.');
+      } else if (e.rows > 0 && e.columns > 0 && e.rows * e.columns <= 100000) {
         pe.table = true;
         this.hasTables = true;
       } else {
@@ -912,12 +938,19 @@ export class WCtx {
   private planObjects(): void {
     const doc = this.doc;
     const dropped: Record<string, number> = {};
+    let oldDropped = false;
     const layoutHandles = new Set(this.layouts.map((l) => l.lay.handle).filter(Boolean));
     for (const [key, o] of doc.objects) {
       if (o.type === 'LAYOUT') continue; // 배치는 따로
       if (layoutHandles.has(key)) continue;
       const h = this.take(o.handle || key);
       const po: PObj = { o: dbColorFromRaw(o), h };
+      // 725차: 나눠 쓴 다중 지시선의 확장 사전과 그 아래, 그 판에 없는 다중 지시선·테이블 스타일(DXF 쓰기처럼 — Standard 아닌 것은 io/verloss.ts가 센다)
+      if (this.underLostXdict(o) || this.oldStyleDropped(o)) {
+        this.silent.add(h);
+        oldDropped = true;
+        continue;
+      }
       const raw = this.rawFor(o, h);
       if (raw) po.raw = raw;
       else if (SILENT_OBJECTS.has(o.type)) {
@@ -958,6 +991,10 @@ export class WCtx {
       const c = po.o.type === 'DBCOLOR' ? (po.o as GenericObject).color : undefined;
       if (c?.name && !this.dbColorH.has(c.name.toUpperCase())) this.dbColorH.set(c.name.toUpperCase(), po.h);
     }
+    // 뺀 객체를 가리키는 원본 본문 사전(같은 판에서 읽은 ACAD_MLEADERSTYLE 등)은 항목을 걸러 모델 값으로 쓴다
+    if (oldDropped)
+      for (const po of this.objects)
+        if (po.raw && (po.o.type === 'DICTIONARY' || po.o.type === 'ACDBDICTIONARYWDFLT') && [...(po.o as DictionaryObject).entries.values()].some((x) => this.silent.has(parseHandle(x)))) delete po.raw;
     const n = Object.values(dropped).reduce((a, b) => a + b, 0);
     if (n) this.warn('dwg.write_object_dropped', `이 버전으로 쓸 수 없는 객체 ${n}개를 뺐습니다(원본 자료가 없거나 다른 버전).`, { types: dropped });
 
@@ -1123,6 +1160,24 @@ export class WCtx {
       }
       this.tableStyleStd = std || first;
     }
+  }
+
+  /** 나눠 쓴 다중 지시선의 확장 사전이거나 그 아래 객체인지 */
+  private underLostXdict(o: CadObject): boolean {
+    if (!this.lostXdicts.size) return false;
+    let cur: CadObject | undefined = o;
+    for (let i = 0; cur && i < 64; i++) {
+      if (this.lostXdicts.has(cur.handle.toUpperCase())) return true;
+      cur = cur.owner ? (this.doc.objects.get(cur.owner) ?? this.doc.objects.get(cur.owner.toUpperCase())) : undefined;
+    }
+    return false;
+  }
+
+  /** 그 판에 없는 스타일(다중 지시선 스타일 R2007부터·테이블 스타일 R2004부터)이라 뺄지 — 그 판에 원본 본문 그대로 쓰는 다중 지시선·표가 있으면 둔다 */
+  private oldStyleDropped(o: CadObject): boolean {
+    if (o.type === 'MLEADERSTYLE') return this.ver < R2007 && !this.keepOld.MLEADERSTYLE;
+    if (o.type === 'TABLESTYLE') return this.ver < R2004 && !this.keepOld.TABLESTYLE;
+    return false;
   }
 
   /** 모델 값만으로 쓸 수 있는 객체인지 */

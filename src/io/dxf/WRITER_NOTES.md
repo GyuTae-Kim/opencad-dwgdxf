@@ -235,5 +235,6 @@ ezdxf 결과는 파일 내용 해시로 `.runtime/dxfw-cache`에 캐시하고, �
 - DWG에서 읽은 문서: DWG 리더가 해석하지 않은 객체(VISUALSTYLE·MATERIAL 등)는 원본 태그가 없어 빠진다(DICTIONARYVAR는 표지 100·280·1로 풀어 쓴다 — 표지는 237차부터).
   DWG 리더가 XRECORD의 8비트 값(280~289)을 16비트로 읽어 자료가 어긋나는 경우가 있고(예: sample_AC1018.dwg의
   AcDb_Thumbnail_Schema), 그런 XRECORD는 빠진다.
-- 대상 버전이 R2004 이전일 때 MULTILEADER 분해는 화살촉을 그리지 않는다(지시선·걸이·문자·블록만).
+- 대상 버전이 R2004 이전일 때 MULTILEADER 분해는 화살촉을 그리지 않는다(지시선·걸이·문자·블록만). DWG 쓰기도 R2004·R2000에서 같은 함수(`io/mlexplode.ts` `explodeMLeaderWith`)로 나눈다(725차).
+  문자 스타일·블록 내용의 이름은 문서에서 푼다(`mleaderNames` — 725차 전에는 표·블록을 정하기 전에 쓰기의 표로 풀어 늘 Standard·블록 참조 없음).
 - R12의 곡선 근사는 크기의 1/1000 허용 오차다.

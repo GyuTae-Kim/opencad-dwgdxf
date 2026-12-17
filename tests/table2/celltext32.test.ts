@@ -296,7 +296,7 @@ describe('셀 문자 높이·문자 색 자료', () => {
 });
 
 describe('셀 문자 높이·문자 색 저장', () => {
-  it('고른 셀에서 바꾼 문자 높이·색(트루컬러 포함)은 DXF R2004~R2018·DWG R2000~R2018 왕복에서 남고, 확장 자료를 지워도 셀 재지정(140·64)으로 돌아온다', () => {
+  it('고른 셀에서 바꾼 문자 높이·색(트루컬러 포함)은 DXF R2004~R2018·DWG R2004~R2018 왕복에서 남고, 확장 자료를 지워도 셀 재지정(140·64)으로 돌아온다', () => {
     const h = setup();
     h.click(h.center(2, 0));
     expect(h.cells.edit('셀 문자 높이', (d, g) => setTextHeight(d, g.r0, g.c0, g.r1, g.c1, 6.5))).toBe(true);
@@ -308,7 +308,8 @@ describe('셀 문자 높이·문자 색 저장', () => {
     expect(want.cells.map((c) => c.height ?? '-')).toEqual(['-', '-', '-', '-', '-', '-', 6.5, '-', '-', '-', '-', '-', '-', '-', '-']);
     const targets: [string, Uint8Array][] = [
       ...(['AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dxf`, writeDxf(h.doc, { version: v }).data]),
-      ...(['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ...(['AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
     ];
     for (const [name, bytes] of targets) {
       const { back, te } = tableOf(bytes, name);
@@ -333,7 +334,7 @@ describe('셀 문자 높이·문자 색 저장', () => {
   });
 
   it('재지정을 넣었다 지운 표는 재지정 없이 같은 횟수로 고친 표와 DXF·DWG 저장 바이트가 같다(재지정이 없는 표의 저장은 그대로)', () => {
-    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1015' }).data];
+    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1018' }).data]; // 725차: 옛 셀 배치는 R2004 DWG로(R2000 DWG는 표를 그림 블록 참조로 쓴다)
     // 같은 표를 두 번 다시 그린다(핸들을 같은 수만큼 쓰게): 하나는 문자만 그대로 다시, 하나는 재지정을 넣었다 지운다
     const a = setup();
     a.click(a.center(2, 0));
