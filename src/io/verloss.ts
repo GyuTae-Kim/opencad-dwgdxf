@@ -11,7 +11,7 @@ import { shadePlotOf } from '../core/finalize';
 import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
 import type { AttribEntity, BlockRecord, CadColor, CadDocument, CadObject, DictionaryObject, DimStyle, Entity, GenericObject, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning, ScaleObject, XRecordObject } from '../core/model';
 import { tableKey } from '../core/model';
-import { dictOf } from '../edit/annoscale/scales';
+import { dictOf, entryOf } from '../edit/annoscale/scales';
 import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
 import { compareVar, normalizeStored } from '../edit/compare/settings';
 import { dimStyleOf } from '../edit/dim/vars';
@@ -381,6 +381,7 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
   if (r12)
     for (const d of doc.objects.values())
       if (d.type === 'DICTIONARY' || d.type === 'ACDBDICTIONARYWDFLT') for (const [k, h] of (d as DictionaryObject).entries) keys.set(h.toUpperCase(), { key: k, dict: d.handle.toUpperCase() });
+  const stdTableStyle = (entryOf(dictOf(doc, entryOf(dictOf(doc, doc.rootDictionary), 'ACAD_TABLESTYLE')), 'Standard') ?? '').toUpperCase();
   /** R12에서 빠지는 도면 변수 사전의 변수 이름(722차 — 머리말 변수와 함께 센다) */
   const lostVars: string[] = [];
   for (const o of doc.objects.values()) {
@@ -407,6 +408,8 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     if (o.type === 'MLINESTYLE' && (dxf || ver < 1018) && hasRgb((o as MLineStyleObject).elements)) add('트루컬러');
     if (dxf && ver < 1021 && o.type === 'MLEADERSTYLE' && tableKey((o as MLeaderStyleObject).name) !== 'STANDARD') drop(o.type);
     if (dxf && ver < 1024 && o.type === 'PDFDEFINITION') drop(o.type);
+    // 표 스타일은 R2004부터(DXF 쓰기가 뺀다 — 724차: 전에는 사전 항목 경고가 「참고」로만 알렸다). 이름은 사전 항목이라 Standard(새 도면에도 있다)는 그 항목으로 가른다
+    if (dxf && ver < 1018 && o.type === 'TABLESTYLE' && o.handle.toUpperCase() !== stdTableStyle) drop(o.type);
   }
 
   // --- 치수 스타일 변수

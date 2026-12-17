@@ -564,38 +564,42 @@ export function readDynamic(doc: CadDocument, refs: Record<string, string>): Rec
 // (위 fullDocument는 이름마다 한글이 있어 늘 ANSI_949를 골라 이 결함이 보이지 않았다)
 // ---------------------------------------------------------------------------
 
-/** 이름은 모두 ASCII(새 도면 — ANSI_1252)이고 한글이 이름 밖의 문자열에만 있는 도면과 그 선의 핸들 */
-export function outsideNamesDocument(): { doc: CadDocument; line: string } {
+/**
+ * 이름은 모두 ASCII(새 도면 — ANSI_1252)이고 한글이 이름 밖의 문자열에만 있는 도면과 그 선의 핸들.
+ * tail은 그 글마다 덧붙이는 글(724차 — 한글과 태국 글자처럼 한 코드 페이지에 다 들지 않는 글: R2007 전 DWG는 남는 글자를 \U+XXXX로 쓴다)
+ */
+export function outsideNamesDocument(tail = ''): { doc: CadDocument; line: string } {
+  const t = (s: string): string => s + tail;
   const doc = createNewDocument('metric');
   let seq = 0x9000;
   const nh = (): string => (seq++).toString(16).toUpperCase();
-  applyOps(doc, dictVarOps(doc, 'DIMLAYER', '치수', nh));
+  applyOps(doc, dictVarOps(doc, 'DIMLAYER', t('치수'), nh));
   const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
   const ms = doc.blocks.get(MODEL_SPACE)!;
   doc.appIds.set('MYAPP', { name: 'MYAPP', handle: nh(), flags: 0 });
   const line = { ...entityDefaults(), type: 'LINE', handle: nh(), owner: ms.recordHandle, start: p(0, 0), end: p(10, 0) } as Entity;
-  line.xdata = withHyperlink([{ app: 'MYAPP', items: [{ code: 1000, value: '한글 값' }, { code: 1070, value: 7 }] }], { url: 'https://example.com/a', description: '설명 글', location: '' });
+  line.xdata = withHyperlink([{ app: 'MYAPP', items: [{ code: 1000, value: t('한글 값') }, { code: 1070, value: 7 }] }], { url: 'https://example.com/a', description: t('설명 글'), location: '' });
   ms.entities.push(line);
   doc.entityIndex.set(line.handle, line);
   const groups = doc.objects.get(root.entries.get('ACAD_GROUP')!) as DictionaryObject;
   const grp = nh();
-  groups.entries.set('창문', grp);
-  doc.objects.set(grp, { type: 'GROUP', handle: grp, owner: groups.handle, reactors: [groups.handle], description: '창 묶음', unnamed: false, selectable: true, entities: [line.handle] } as GroupObject);
+  groups.entries.set(t('창문'), grp);
+  doc.objects.set(grp, { type: 'GROUP', handle: grp, owner: groups.handle, reactors: [groups.handle], description: t('창 묶음'), unnamed: false, selectable: true, entities: [line.handle] } as GroupObject);
   const user = nh();
   root.entries.set('MYDICT', user);
   const rec = nh();
-  doc.objects.set(user, { type: 'DICTIONARY', handle: user, owner: root.handle, reactors: [root.handle], entries: new Map([['자료', rec]]), hardOwner: false, cloning: 1 } as DictionaryObject);
+  doc.objects.set(user, { type: 'DICTIONARY', handle: user, owner: root.handle, reactors: [root.handle], entries: new Map([[t('자료'), rec]]), hardOwner: false, cloning: 1 } as DictionaryObject);
   doc.objects.set(rec, { type: 'XRECORD', handle: rec, owner: user, reactors: [user], cloning: 1, data: [{ code: 1, value: 'a' }] } as CadObject);
   const dash = (length: number) => ({ length, flags: 0, scale: 1, rotation: 0, offset: { x: 0, y: 0 } });
-  doc.linetypes.set('DASHED', { name: 'DASHED', handle: nh(), flags: 0, description: '파선 __ __', patternLength: 0.75, elements: [dash(0.5), dash(-0.25)] });
+  doc.linetypes.set('DASHED', { name: 'DASHED', handle: nh(), flags: 0, description: t('파선 __ __'), patternLength: 0.75, elements: [dash(0.5), dash(-0.25)] });
   const blkRec = nh();
-  doc.blocks.set('DOOR', { name: 'DOOR', handle: nh(), recordHandle: blkRec, basePoint: p(0, 0), flags: 0, layer: '0', endHandle: nh(), description: '문짝 블록', entities: [{ ...entityDefaults(), type: 'LINE', handle: nh(), owner: blkRec, start: p(0, 0), end: p(1, 0) } as Entity] });
+  doc.blocks.set('DOOR', { name: 'DOOR', handle: nh(), recordHandle: blkRec, basePoint: p(0, 0), flags: 0, layer: '0', endHandle: nh(), description: t('문짝 블록'), entities: [{ ...entityDefaults(), type: 'LINE', handle: nh(), owner: blkRec, start: p(0, 0), end: p(1, 0) } as Entity] });
   doc.blockRecords.set('DOOR', { name: 'DOOR', handle: blkRec, flags: 0, insertUnits: 0, explodable: true, scalable: false });
-  doc.header.set('$PROJECTNAME', '사업 이름');
-  doc.header.set('$DIMPOST', '<>㎜');
+  doc.header.set('$PROJECTNAME', t('사업 이름'));
+  doc.header.set('$DIMPOST', t('<>㎜'));
   const ds = doc.dimStyles.get(tableKey(String(doc.header.get('$DIMSTYLE'))))!;
-  ds.vars = { ...ds.vars, DIMPOST: '<>㎜' };
-  doc.layouts[1]!.plot = { ...doc.layouts[1]!.plot!, pageSetupName: '내 설정' };
+  ds.vars = { ...ds.vars, DIMPOST: t('<>㎜') };
+  doc.layouts[1]!.plot = { ...doc.layouts[1]!.plot!, pageSetupName: t('내 설정') };
   return { doc, line: line.handle };
 }
 

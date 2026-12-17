@@ -25,7 +25,7 @@ import { captureLayerState, listLayerStates } from '../../src/edit/layerstate/st
 import { readStandardsLink, standardsLinkOps } from '../../src/edit/layertools/standards';
 import { type EditOp, EditSession, applyOps } from '../../src/edit/session';
 import { drawingProps, emptyDrawingProps, tagsFromProps } from '../../src/io/dwgprops';
-import { HEADER_DROPPED, VALUES_DROPPED } from '../../src/io/verloss';
+import { HEADER_DROPPED, OBJECTS_DROPPED, VALUES_DROPPED } from '../../src/io/verloss';
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
@@ -526,5 +526,123 @@ describe('723차 ② 이름 있는 객체 사전이 없는 도면(R12 DXF)에서
     const doc = readCadFile(writeDxf(createNewDocument('metric'), { version: 'AC1009' }).data);
     applyOps(doc, Object.entries({ DIMLAYER: '.', FIELDEVAL: '31', COMPARETEXT: '1' }).map(([name, after]) => ({ kind: 'docVar', name, before: undefined, after }) as EditOp));
     expect(saveLossLines(saveLosses(writeDxf(doc, { version: 'AC1009' }).warnings))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 724차
+// ---------------------------------------------------------------------------
+
+describe('724차 ① 한 코드 페이지에 다 들지 않는 글(한글+태국 글자) — R2007 전 DWG가 남는 글자를 \\U+XXXX로 써도 다시 열면 그 글 그대로', () => {
+  /** 태국 글자(ANSI_949에도 ANSI_874에도 한글과 함께 들지 않는다) */
+  const THAI = '\u0E44\u0E17\u0E22';
+  it.each(FORMATS.filter((f) => !r12(f)))('$ext AC$ver', (f) => {
+    const { doc, line } = outsideNamesDocument(THAI);
+    const w = writeAs(doc, f);
+    const back = readCadFile(w.data);
+    const want = readOutsideNames(doc, line);
+    if (!headerIn('$PROJECTNAME', f)) want.$PROJECTNAME = undefined;
+    expect(readOutsideNames(back, line)).toEqual(want);
+    expect(escapedStrings(back)).toEqual([]);
+  });
+
+  it('다른 프로그램이 \\U+XXXX로 쓴 R2004·R2000 DWG(코드 페이지에 드는 글자도) — 머리말·사전 항목 이름·확장 자료·그룹 설명을 풀어 읽는다', () => {
+    const { doc, line } = outsideNamesDocument();
+    const esc = (s: string): string => [...s].map((c) => (c.charCodeAt(0) < 0x80 ? c : `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)).join('');
+    const want = readOutsideNames(doc, line);
+    // 모든 한글 자리를 \U+XXXX 글로(쓰기는 ASCII 그대로 쓰고 코드 페이지를 바꾸지 않는다)
+    const { doc: raw } = outsideNamesDocument();
+    const swap = (v: unknown): unknown => (typeof v === 'string' ? esc(v) : v);
+    const walk = (o: unknown, seen = new WeakSet<object>()): void => {
+      if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || seen.has(o)) return;
+      seen.add(o);
+      if (o instanceof Map) {
+        for (const [k, v] of [...o]) {
+          o.delete(k);
+          o.set(swap(k), swap(v));
+          walk(v, seen);
+        }
+        return;
+      }
+      for (const k of Object.keys(o)) {
+        const r = o as Record<string, unknown>;
+        r[k] = swap(r[k]);
+        walk(r[k], seen);
+      }
+    };
+    for (const k of ['header', 'linetypes', 'dimStyles', 'blocks', 'layouts', 'objects'] as const) walk(raw[k]);
+    walk(raw.entityIndex.get(line));
+    for (const ver of [1018, 1015]) {
+      const w = writeDwg(raw, { version: `AC${ver}` as never });
+      expect(w.warnings.map((x) => x.code), `AC${ver}`).not.toContain('dwg.write_codepage');
+      const back = readCadFile(w.data);
+      if (ver === 1015) want.$PROJECTNAME = undefined;
+      expect(readOutsideNames(back, line), `AC${ver}`).toEqual(want);
+      expect(escapedStrings(back), `AC${ver}`).toEqual([]);
+    }
+  });
+
+  it('가드 — 도형의 글(여러 줄 문자의 \\\\U+ 글자 그대로·한 줄 문자)은 읽을 때 풀지 않는다(렌더러가 푼다 — DXF 리더와 같음)', () => {
+    const doc = createNewDocument('metric');
+    const ms = doc.blocks.get(MODEL_SPACE)!;
+    const mt = { ...entityDefaults(), type: 'MTEXT', handle: 'A001', owner: ms.recordHandle, insert: { x: 0, y: 0, z: 0 }, height: 2.5, width: 0, attachment: 1, drawingDirection: 1, text: 'a\\\\U+0041b', style: 'Standard', rotation: 0, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 } as never;
+    ms.entities.push(mt);
+    doc.entityIndex.set('A001', mt);
+    for (const ver of [1018, 1015, 1032]) {
+      const back = readCadFile(writeDwg(doc, { version: `AC${ver}` as never }).data);
+      expect((back.entityIndex.get('A001') as { text?: string } | undefined)?.text, `AC${ver}`).toBe('a\\\\U+0041b');
+    }
+  });
+});
+
+describe('724차 ② R2000 DWG — 그 판 머리말에 없는 $PROJECTNAME의 한글로 코드 페이지를 바꾸지 않는다', () => {
+  it.each([1015, 1018])('DWG AC%s', (ver) => {
+    const doc = createNewDocument('metric');
+    doc.header.set('$PROJECTNAME', '사업 이름');
+    const w = writeDwg(doc, { version: `AC${ver}` as never });
+    const back = readCadFile(w.data);
+    if (ver === 1015) {
+      // 쓰는 글에 한글이 없다: 처음 코드 페이지 그대로, 빠지는 변수만 알린다(716차)
+      expect([back.codepage, tells(w.warnings, ['dwg.write_codepage'])]).toEqual(['ANSI_1252', false]);
+      expect(tells(w.warnings, ['version.header_dropped', '$PROJECTNAME'])).toBe(true);
+    } else {
+      expect([back.codepage, tells(w.warnings, ['dwg.write_codepage']), back.header.get('$PROJECTNAME')]).toEqual(['ANSI_949', true, '사업 이름']);
+    }
+  });
+});
+
+describe('724차 ③ 새 도면을 DXF R2004·R2000으로 저장 — 그 판에 없는 Standard 다중 지시선·표 스타일의 사전 항목을 알리지 않는다', () => {
+  it.each(FORMATS.filter((f) => !r12(f)))('$ext AC$ver', (f) => {
+    const w = writeAs(createNewDocument('metric'), f);
+    expect(w.warnings.filter((x) => /entry_dropped/.test(x.code)).map((x) => `${x.code} ${JSON.stringify(x.detail)}`)).toEqual([]);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual([]);
+  });
+
+  /** 새 도면에 내 표 스타일(사용자 사전 항목 이름 「공정」)을 더한 것 */
+  const withMyStyle = (): CadDocument => {
+    const doc = createNewDocument('metric');
+    const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
+    const dict = doc.objects.get(root.entries.get('ACAD_TABLESTYLE')!) as DictionaryObject;
+    const std = doc.objects.get(dict.entries.get('Standard')!)!;
+    doc.objects.set('B001', { ...std, handle: 'B001' });
+    dict.entries.set('공정', 'B001');
+    return doc;
+  };
+
+  it('가드 — 내 표 스타일은 R2000 DXF에서 빠짐을 저장 전 확인에 보이고(전에는 「참고」로 사전 항목만), R2004 DXF는 그대로 쓴다', () => {
+    const r2000 = writeDxf(withMyStyle(), { version: 'AC1015' });
+    expect(saveLossLines(saveLosses(r2000.warnings))).toEqual([`${OBJECTS_DROPPED} (1): TABLESTYLE`]);
+    const r2004 = writeDxf(withMyStyle(), { version: 'AC1018' });
+    expect(saveLossLines(saveLosses(r2004.warnings))).toEqual([]);
+    const back = readCadFile(r2004.data);
+    const root = back.objects.get(back.rootDictionary!) as DictionaryObject;
+    expect([...(back.objects.get(root.entries.get('ACAD_TABLESTYLE')!) as DictionaryObject).entries.keys()].sort()).toEqual(['Standard', '공정']);
+  });
+
+  it('가드 — 없는 객체를 가리키는 사전 항목은 전처럼 알린다', () => {
+    const doc = createNewDocument('metric');
+    const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
+    root.entries.set('MYDICT', 'FFFF0');
+    expect(writeDxf(doc, { version: 'AC1018' }).warnings.filter((x) => x.code === 'dictionary.entry_dropped').map((x) => (x.detail as { items?: string[] })?.items)).toEqual([['MYDICT']]);
   });
 });

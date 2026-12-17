@@ -38,6 +38,7 @@ import { layerXData, styleXData } from '../../recxdata';
 import { MODEL_SPACE, PAPER_SPACE, tableKey } from '../../../core/model';
 import { defaultLayout } from '../../../core/finalize';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
+import { HEADER_VARS } from '../../dxf/headervars';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../../core/codepage';
 import { proxyEntities } from '../../../edit/geom/proxygeom';
 import { missingArrowBlocks } from '../../../edit/dim/arrows';
@@ -213,8 +214,9 @@ const CP_CANDIDATES = [40, 38, 39, 41, 29, 28, 32, 33, 34, 35, 36, 37, 44];
  * 723차: 쓰는 모든 문자열을 본다 — 머리말·표 레코드(설명·확장 자료)·배치·블록 설명·도형(글·재지정·확장 자료)·객체(사전 항목 이름·도면 변수 사전 값·
  * 그룹 설명·원본 태그). 전에는 이름·글·일부 원본 태그만 보아(앞 40만 자까지 — 크기로 자르지 않게 한도도 뺐다), 한글이 도면 변수(DIMLAYER)·그룹·사전 항목 이름·
  * 확장 자료(하이퍼링크)·선종류와 블록 설명·페이지 설정 이름·치수 접미사에만 있으면 \U+XXXX로 써서 다시 열어도 그 글 그대로 보였다(DWG 리더는 표 이름·도면층 설명 등 일부만 푼다)
+ * 724차: 머리말은 그 판에 쓰는 변수만 본다 — R2000에 없는 $PROJECTNAME(빠지고 따로 알린다 — io/verloss.ts)에만 한글이 있어도 ANSI_949로 바꾸고 알렸다
  */
-function chooseCodepage(doc: CadDocument, cur: number): number {
+function chooseCodepage(doc: CadDocument, cur: number, ver: number): number {
   const chars = new Set<number>();
   const str = (s: string): void => {
     for (let i = 0; i < s.length; i++) {
@@ -252,7 +254,8 @@ function chooseCodepage(doc: CadDocument, cur: number): number {
       else if (x && typeof x === 'object' && deep(x)) walk(x);
     }
   };
-  walk(doc.header);
+  const written = new Set<string>(HEADER_VARS.filter((v) => v[3] <= ver).map((v) => v[0]));
+  for (const [k, x] of doc.header) if (typeof x === 'string' && written.has(k)) str(x);
   for (const m of [doc.layers, doc.linetypes, doc.textStyles, doc.dimStyles, doc.views, doc.ucs, doc.appIds, doc.blockRecords]) walk(m);
   walk(doc.vports);
   walk(doc.layouts);
@@ -365,7 +368,7 @@ export class WCtx {
     let cpNum = codepageNumber(cp || 'ANSI_1252');
     // R2007 이전은 문자열이 코드 페이지 바이트다: 도면 코드 페이지로 못 쓰는 글자가 있으면 더 맞는 코드 페이지를 고른다
     if (ver < R2007) {
-      const better = chooseCodepage(doc, cpNum);
+      const better = chooseCodepage(doc, cpNum, ver);
       if (better !== cpNum) {
         warnOnce(warnings, 'dwg.write_codepage', `도면 코드 페이지(${dwgCodepageName(cpNum)})로 쓸 수 없는 글자가 있어 ${dwgCodepageName(better)}로 썼습니다.`);
         cpNum = better;

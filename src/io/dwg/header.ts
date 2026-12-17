@@ -101,6 +101,8 @@ export function readHeader(sec: DwgSections, decoder: TextDecoder): DwgHeader {
   }
 
   const dat = new BitReader(data, ver, decoder);
+  // 머리말 글 변수의 \U+XXXX를 푼다(724차 — DXF 리더 reader.ts처럼. 현재 도면층·스타일 이름이 표의 이름과 맞게)
+  dat.plain = true;
   dat.pos = start * 8;
   dat.end = (start + size) * 8;
   let hdl = dat;

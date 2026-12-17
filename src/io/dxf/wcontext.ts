@@ -941,6 +941,9 @@ export class WriteContext {
       for (const [k, h] of (o as DictionaryObject).entries) {
         if (this.objByH.has(h) || this.live.has(h)) list.push([k, h]);
         else if (objs.get(h)?.type === 'LAYOUT') continue; // 배치 사전은 배치 목록으로 다시 만든다
+        // 이 판에 없는 종류의 객체(R2004 전의 표 스타일, R2007 전의 다중 지시선 스타일·비주얼 스타일 …)를 가리키는 항목은 객체와 함께 조용히 빠진다(724차 —
+        // 새 도면을 R2004·R2000 DXF로 저장할 때마다 Standard 스타일의 항목이 「참고」로 나왔다). 잃는 값은 판별 손실이 센다(io/verloss.ts version.objects_dropped)
+        else if ((OBJECT_MIN_VERSION[objs.get(h)?.type ?? ''] ?? 0) > this.ver) continue;
         else this.warn('dictionary.entry_dropped', '쓰지 않는 객체를 가리키는 사전 항목을 뺐습니다.', k);
       }
       this.dictEntries.set(p.h, list);
