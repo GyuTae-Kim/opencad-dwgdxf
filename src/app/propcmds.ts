@@ -19,6 +19,7 @@ import { askRgb, matchKeyword } from './dashcmds-ask';
 import { form } from './ui/dom';
 import { ft } from './filetext';
 import { unlockedOnly, xrefLayerError } from './layers';
+import { xrefNameError } from '../edit/util/xrefname';
 import { uiText } from './i18n-text';
 
 type Pt = { x: number; y: number };
@@ -142,6 +143,8 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
           const lt = makeLinetype(def, st.session.newHandle(), Number(st.doc.header.get('$MEASUREMENT') ?? 1) === 1);
           modifyAll(st, ctx, label, hs, (e) => ({ ...e, linetype: lt.name }) as Entity, [{ kind: 'linetype', key: k, before: null, after: lt }]);
         } else if (k !== 'BYLAYER' && k !== 'BYBLOCK' && !st.doc.linetypes.has(k)) ctx.print(`선종류 "${ft(name)}"을(를) 찾을 수 없습니다. 선종류 관리자(LINETYPE)에서 먼저 로드하십시오.`, 'err');
+        // 외부 참조 선종류는 객체에 쓸 수 없다(721차 — 도면층(LA)의 외부 참조 도면층과 같다)
+        else if (xrefNameError('linetype', st.doc.linetypes.get(k))) ctx.print(xrefNameError('linetype', st.doc.linetypes.get(k))!, 'err');
         else modifyAll(st, ctx, label, hs, (e) => ({ ...e, linetype: k === 'BYLAYER' ? 'ByLayer' : k === 'BYBLOCK' ? 'ByBlock' : st.doc.linetypes.get(k)!.name }) as Entity);
         break;
       }

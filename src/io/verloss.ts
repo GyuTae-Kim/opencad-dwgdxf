@@ -9,13 +9,14 @@
  */
 import { shadePlotOf } from '../core/finalize';
 import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
-import type { AttribEntity, BlockRecord, CadColor, CadDocument, DimStyle, Entity, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning } from '../core/model';
+import type { AttribEntity, BlockRecord, CadColor, CadDocument, CadObject, DictionaryObject, DimStyle, Entity, GenericObject, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning, ScaleObject, XRecordObject } from '../core/model';
 import { tableKey } from '../core/model';
 import { dimStyleOf } from '../edit/dim/vars';
 import { fieldCount } from '../edit/field/store';
 import { columnXDataOf, hasDefinedHeight, withColumnXData } from '../edit/util/mtextcols';
 import type { TextEngine } from '../text/layout';
 import { DEFAULT_HEADER, HEADER_VARS, METRIC_HEADER, R12_HEADER_VARS } from './dxf/headervars';
+import { drawingProps } from './dwgprops';
 import { nextHandle } from './mlattr-write';
 import { FRAME_AS_POLYLINE, framePolyline, withFrameLink } from './mtextframe';
 import { blockUnitsXData, dimStyleXData, oldDimOverrides, oldDimXData } from './recxdata';
@@ -162,6 +163,42 @@ const OVERRIDE_VARS = '치수 재지정 변수';
 const FIRST_SCALE = /^(1:(1|2|4|5|8|10|16|20|30|40|50|100)|(2|4|8|10|100):1|.*['"].*)$/;
 
 /**
+ * R12로 쓸 때 객체 구역과 함께 빠지는 기록 가운데 사용자가 보는 것(721차): 사전 항목 이름으로 가려 값의 종류로 센다(사전 넷에 있는 화면 글).
+ * 전에는 XRECORD·SCALE을 객체로만 세고 저장 전 확인(app/saveloss.ts)은 그 둘을 조용히 넘겨, 도면 특성·도면층 상태·뷰포트 주석 축척 등을 잃는 것을 알 수 없었다.
+ * 앱·다른 프로그램이 제 자료를 둔 XRECORD는 전처럼 객체로 센다(보이지 않는다). 셈은 종류마다 그 기록의 수(재지정은 뷰포트·도면층 짝, 구속은 구속·매개변수 수)
+ */
+function r12Record(doc: CadDocument, o: CadObject, keys: ReadonlyMap<string, { key: string; dict: string }>): [kind: string, count: number] | null {
+  if (o.type === 'SCALE') return FIRST_SCALE.test((o as ScaleObject).name ?? '') ? null : ['축척 리스트', 1];
+  const at = keys.get(o.handle.toUpperCase());
+  if (!at) return null;
+  const key = at.key.toUpperCase();
+  const parent = keys.get(at.dict)?.key.toUpperCase() ?? '';
+  if (o.type === 'DICTIONARYVAR') {
+    // 현재 주석 축척(CANNOSCALE — 1:1은 R12로 열어도 같다). 다른 도면 변수는 셈하지 않는다
+    const v = (o as GenericObject).raw?.find((t) => t.code === 1)?.value;
+    return key === 'CANNOSCALE' && v !== undefined && String(v).trim().toUpperCase() !== '1:1' ? ['현재 주석 축척', 1] : null;
+  }
+  if (o.type !== 'XRECORD') return null;
+  const data = (o as XRecordObject).data;
+  if (key === 'DWGPROPS') {
+    // 저장한 사람은 쓰기가 정하고, 하이퍼링크 기준은 머리말 변수($HYPERLINKBASE)로도 센다. 빈 특성(AutoCAD가 늘 둔다)은 잃는 것이 없다(0)
+    const p = drawingProps(doc);
+    return ['도면 특성', [p.title, p.subject, p.author, p.keywords, p.comments, p.revisionNumber].some(Boolean) || p.custom.length ? 1 : 0];
+  }
+  if (parent === 'ACAD_LAYERSTATES') return ['도면층 상태', 1];
+  if (parent === 'ACLYDICTIONARY' || parent === 'OPENCAD_LAYERFILTERS') return ['도면층 필터', 1];
+  if (parent === 'ACSTSTANDARD') return ['CAD 표준', 1];
+  if (key === 'OPENCAD_STANDARDS') return ['CAD 표준', Math.max(1, data.filter((t) => t.code === 1).length)];
+  if (key === 'ASDK_XREC_ANNOTATION_SCALE_INFO') {
+    const dict = doc.objects.get(at.dict);
+    return dict?.owner && doc.entityIndex.get(dict.owner.toUpperCase())?.type === 'VIEWPORT' ? ['뷰포트 주석 축척', 1] : null;
+  }
+  if (/^ADSK_XREC_LAYER_\w+_OVR$/.test(key)) return ['뷰포트 재지정', data.filter((t) => t.code === 335).length];
+  if (key === 'OPENCAD_CONSTRAINTS') return ['구속', data.filter((t) => t.code === 1 && /^(GC|DC|UP)$/.test(String(t.value))).length];
+  return null;
+}
+
+/**
  * ver·ext로 쓸 때 조용히 빠질 값의 경고(종류마다 개수). 다른 경고가 이미 알리는 것(R12에 없는 객체, 나누거나 바꾼 객체)은 넣지 않는다.
  */
 export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
@@ -282,8 +319,18 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
   const drop = (type: string): void => {
     objects[type] = (objects[type] ?? 0) + 1;
   };
+  // 사전 항목: 객체 핸들 → 항목 이름과 그 사전(R12의 기록 가르기 — 721차)
+  const keys = new Map<string, { key: string; dict: string }>();
+  if (r12)
+    for (const d of doc.objects.values())
+      if (d.type === 'DICTIONARY' || d.type === 'ACDBDICTIONARYWDFLT') for (const [k, h] of (d as DictionaryObject).entries) keys.set(h.toUpperCase(), { key: k, dict: d.handle.toUpperCase() });
   for (const o of doc.objects.values()) {
     if (r12) {
+      const rec = r12Record(doc, o, keys);
+      if (rec) {
+        add(rec[0], rec[1]);
+        continue;
+      }
       // 새 도면에도 있는 것(사전·배치·자리 표시자·기본 축척)·프로그램이 스스로 두는 것과 Standard 스타일은 세지 않는다
       if (/^(DICTIONARY|ACDBDICTIONARYWDFLT|ACDBPLACEHOLDER|LAYOUT|DICTIONARYVAR|SORTENTSTABLE|CELLSTYLEMAP|RASTERVARIABLES|WIPEOUTVARIABLES|FIELDLIST|IMAGEDEF_REACTOR)$/.test(o.type)) continue;
       const name = (o as { name?: string }).name;

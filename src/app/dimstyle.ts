@@ -20,6 +20,7 @@ import { drawGeometry } from './blockpreview';
 import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
+import { xrefNameError } from '../edit/util/xrefname';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
@@ -830,6 +831,12 @@ export function registerDimStyleCommands(app: App): void {
       const setCurrent = async () => {
         const s = picked === null ? null : doc.dimStyles.get(tableKey(picked));
         if (!s) return;
+        // 외부 참조의 치수 스타일은 현재로 만들 수 없다(721차 — -DIMSTYLE 복원·SETVAR와 같다)
+        const xref = xrefNameError('dimStyle', s);
+        if (xref) {
+          app.cmd.print(xref, 'err');
+          return;
+        }
         const cur = curName();
         const ov = headerOverrides(doc, cur);
         if (tableKey(s.name) !== tableKey(cur) && Object.keys(ov).length) {

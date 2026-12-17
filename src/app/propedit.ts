@@ -10,6 +10,7 @@ import { isXrefLayer } from '../edit/layerfilter/match';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { xrefLayerError } from './layers';
+import { isXrefDependent, xrefNameError } from '../edit/util/xrefname';
 import type { App } from './app';
 import { colorText, dimMeasurement, isAngleDim, lineweightText, measurementText } from './inquiry';
 import { followOps } from './dimassoc';
@@ -79,7 +80,8 @@ export const GENERAL_FIELDS: Field[] = [
     options: (doc) => [
       { value: 'ByLayer', label: 'ByLayer' },
       { value: 'ByBlock', label: 'ByBlock' },
-      ...[...doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name)).map((l) => ({ value: l.name, label: l.name })),
+      // 외부 참조 선종류는 고를 수 없다(721차 — edit/util/xrefname.ts)
+      ...[...doc.linetypes.values()].filter((l) => !/^by(layer|block)$/i.test(l.name) && !isXrefDependent(l)).map((l) => ({ value: l.name, label: l.name })),
     ],
     get: (e) => e.linetype,
     set: (e, v) => {
@@ -171,7 +173,7 @@ function textPos(axis: 'x' | 'y'): Field {
 }
 
 const textStyleOptions = (doc: CadDocument) =>
-  [...doc.textStyles.values()].filter((s) => s.name && !(s.flags & 1)).map((s) => ({ value: s.name, label: s.name }));
+  [...doc.textStyles.values()].filter((s) => s.name && !(s.flags & 1) && !isXrefDependent(s)).map((s) => ({ value: s.name, label: s.name }));
 
 /** 블록 참조를 새 위치·축척·회전으로 옮기면서 속성 문자도 같이 옮긴다 */
 export function retransformInsert(e: InsertEntity, ins: Vec3, scale: Vec3, rotation: number): void {
@@ -599,11 +601,24 @@ export function parseValue(field: Field, text: string, u: UnitSettings): { value
   }
 }
 
+/**
+ * 외부 참조 도면층(715차)·선종류·문자 스타일·치수 스타일(721차)을 고른 값이면 거절 글. 목록에서는 빼지만 지금 값으로는 보이고
+ * 빠른 특성·리본도 이 함수로 적용한다
+ */
+function xrefFieldError(doc: CadDocument, field: Field, value: unknown): string | null {
+  const k = tableKey(String(value));
+  if (field === GENERAL_FIELDS[0]) return xrefLayerError(doc.layers.get(k));
+  if (field === GENERAL_FIELDS[2]) return xrefNameError('linetype', doc.linetypes.get(k));
+  if (field.label === '문자 스타일') return xrefNameError('textStyle', doc.textStyles.get(k));
+  if (field.label === '치수 스타일') return xrefNameError('dimStyle', doc.dimStyles.get(k));
+  return null;
+}
+
 /** 고른 객체에 항목 값을 적용한다(바뀐 객체만 명령 하나로) */
 export function applyField(app: App, handles: string[], field: Field, value: unknown, applies: (e: Entity) => boolean = () => true): number {
   const st = app.active;
   if (!st) return 0;
-  const xref = field === GENERAL_FIELDS[0] ? xrefLayerError(st.doc.layers.get(tableKey(String(value)))) : null;
+  const xref = xrefFieldError(st.doc, field, value);
   if (xref) {
     app.cmd.print(xref, 'err');
     return 0;

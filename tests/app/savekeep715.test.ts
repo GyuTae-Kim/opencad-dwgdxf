@@ -20,7 +20,7 @@ import { setCurrentLayer } from '../../src/app/layers';
 import { registerLayerToolCommands } from '../../src/app/laytools';
 import { registerLispCommands } from '../../src/app/lisp';
 import { registerPropCommands } from '../../src/app/propcmds';
-import { GENERAL_FIELDS, applyField } from '../../src/app/propedit';
+import { type Field, GENERAL_FIELDS, applyField, geometryFields } from '../../src/app/propedit';
 import { registerSysvarCommands } from '../../src/app/sysvars';
 import { registerTableCommands } from '../../src/app/tables';
 import type { CadDocument, DictionaryObject, Entity, GroupObject, InsertEntity, Layer, MLineStyleObject } from '../../src/core/model';
@@ -33,7 +33,7 @@ import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { drawingProps, tagsFromProps, emptyDrawingProps } from '../../src/io/dwgprops';
 import { writeDxf } from '../../src/io/dxf/writer';
-import { line } from '../edit/make';
+import { line, text } from '../edit/make';
 import { type RealApp, makeApp, settle } from '../polish/real-app';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -289,5 +289,143 @@ describe('715차 ㉰ 외부 참조 도면층은 현재 도면층도 객체의 �
     expect([h.doc.layers.get(tableKey(X))!.color.aci, h.doc.layers.get(tableKey(X))!.off]).toEqual([1, true]);
     expect(await lisp(h, `(not (entmod (append (entget (handent "9010")) (list (cons 62 3)))))`)).toBe('nil');
     expect((h.doc.entityIndex.get('9010') as Entity).color.aci).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 721차 ② 같은 값을 바꾸는 여러 길이 같은 검사를 한다
+// ---------------------------------------------------------------------------
+
+describe('721차 ② 잠긴 도면층의 객체 — AutoLISP entmod도 CHPROP·CHANGE·특성 팔레트처럼 바꾸지 않는다', () => {
+  const setup = (d: CadDocument): void => {
+    d.layers.set('L', layerRec('L', { handle: '9002', locked: true }));
+    d.layers.set('A', layerRec('A', { handle: '9003' }));
+    d.textStyles.set('S2', { ...d.textStyles.get('STANDARD')!, name: 'S2', handle: '9004' });
+  };
+  const ents = (layer = 'L'): Entity[] => [Object.assign(line(0, 0, 10, 0), { handle: '9010', layer }), Object.assign(text(0, 5, 'ab'), { handle: '9011', layer })];
+  /** 선의 색·도면층, 문자의 스타일 */
+  const state = (h: RealApp): unknown[] => {
+    const e = h.doc.entityIndex.get('9010') as Entity;
+    return [e.color.aci, e.layer, (h.doc.entityIndex.get('9011') as Entity & { style: string }).style];
+  };
+  const style = (): Field => geometryFields('TEXT').find((f) => f.label === '문자 스타일')!;
+  const mod = (h: RealApp, hd: string, code: number, v: string): Promise<string> =>
+    lisp(h, `(entmod (append (vl-remove (assoc ${code} (entget (handent "${hd}"))) (entget (handent "${hd}"))) (list (cons ${code} ${v}))))`);
+
+  it.each<[string, (h: RealApp) => Promise<unknown>]>([
+    ['CHPROP 색·도면층', (h) => feed(h, 'CHPROP', ['ALL', '', 'C', '1', 'LA', 'A', ''])],
+    ['CHANGE 특성(P) 색·도면층', (h) => feed(h, 'CHANGE', ['ALL', '', 'P', 'C', '1', 'LA', 'A', ''])],
+    ['특성 팔레트 색·도면층·문자 스타일', async (h) => {
+      applyField(h.app, ['9010', '9011'], GENERAL_FIELDS[1]!, { aci: 1 });
+      applyField(h.app, ['9010'], GENERAL_FIELDS[0]!, 'A');
+      applyField(h.app, ['9011'], style(), 'S2');
+    }],
+    ['AutoLISP entmod 색(62)·도면층(8)·문자 스타일(7) — nil', async (h) => {
+      expect([await mod(h, '9010', 62, '1'), await mod(h, '9010', 8, '"A"'), await mod(h, '9011', 7, '"S2"')]).toEqual(['nil', 'nil', 'nil']);
+    }],
+  ])('%s: 잠긴 도면층의 객체는 그대로', async (_, run) => {
+    const h = app(setup, ...ents());
+    await run(h);
+    expect(state(h)).toEqual([256, 'L', 'Standard']);
+  });
+
+  it('잠긴 도면층의 블록 참조: 속성의 entmod도 -ATTEDIT처럼 바꾸지 않는다(속성은 풀린 도면층에 있어도)', async () => {
+    const at = { x: 0, y: 0, z: 0 };
+    const tx = { height: 2.5, text: '1', rotation: 0, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 0, valign: 0, tag: '번호', attFlags: 0, insert: at };
+    const ins = { ...entityDefaults(), type: 'INSERT', handle: '9020', layer: 'L', block: '문', insert: at, scale: { x: 1, y: 1, z: 1 }, rotation: 0, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [{ ...entityDefaults(), ...tx, type: 'ATTRIB', handle: '9021', owner: '9020', layer: 'A' }] } as unknown as Entity;
+    const h = app((d) => {
+      setup(d);
+      d.blocks.set('문', { name: '문', handle: '9013', recordHandle: '9014', basePoint: at, flags: 2, entities: [] });
+    }, ins);
+    expect(await mod(h, '9021', 1, '"2"')).toBe('nil');
+    await feed(h, '-ATTEDIT', ['Y', '*', '*', '*', 'ALL', '', 'V', 'R', '3', 'N']);
+    expect((h.doc.entityIndex.get('9020') as InsertEntity).attribs[0]!.text).toBe('1');
+  });
+
+  it('가드 — 풀린 도면층의 객체는 entmod로 바꾸고, 잠긴 도면층으로 옮기는 것은 CHPROP처럼 된다', async () => {
+    const h = app(setup, ...ents('A'));
+    expect(await mod(h, '9010', 62, '1')).not.toBe('nil');
+    expect(await mod(h, '9011', 7, '"S2"')).not.toBe('nil');
+    expect(await mod(h, '9010', 8, '"L"')).not.toBe('nil');
+    expect(state(h)).toEqual([1, 'L', 'S2']);
+    await feed(h, 'CHPROP', ['ALL', '', 'LA', 'L', '']);
+    expect((h.doc.entityIndex.get('9011') as Entity).layer).toBe('L');
+  });
+});
+
+describe('721차 ② 외부 참조에 종속된 선종류·문자 스타일·치수 스타일은 현재로도 객체에도 쓸 수 없다(외부 참조 도면층처럼 길마다 같은 알림)', () => {
+  const LT = '참조|DASHED';
+  const ST = '참조|ST';
+  const DS = '참조|DS';
+  const setup = (d: CadDocument): void => {
+    const cont = d.linetypes.get('CONTINUOUS')!;
+    const dash = { ...cont, flags: 0, elements: [{ length: 5, flags: 0 }, { length: -2.5, flags: 0 }] as never, patternLength: 7.5 };
+    d.linetypes.set(tableKey(LT), { ...dash, name: LT, handle: '9060', flags: 48 });
+    d.linetypes.set('DASHED2', { ...dash, name: 'DASHED2', handle: '9063' });
+    d.textStyles.set(tableKey(ST), { ...d.textStyles.get('STANDARD')!, name: ST, handle: '9061', flags: 48 });
+    d.textStyles.set('S2', { ...d.textStyles.get('STANDARD')!, name: 'S2', handle: '9064' });
+    const ds = [...d.dimStyles.values()][0]!;
+    d.dimStyles.set(tableKey(DS), { ...ds, name: DS, handle: '9062', flags: 48 });
+    d.dimStyles.set('DS2', { ...ds, name: 'DS2', handle: '9065' });
+  };
+  const ents = (): Entity[] => [Object.assign(line(0, 0, 10, 0), { handle: '9010' }), Object.assign(text(0, 5, 'ab'), { handle: '9011' })];
+  const style = (): Field => geometryFields('TEXT').find((f) => f.label === '문자 스타일')!;
+  const said = (h: RealApp): string => h.out().join('\n');
+  /** 선의 선종류, 문자의 스타일, 현재 선종류·문자 스타일·치수 스타일 */
+  const state = (h: RealApp): unknown[] => [
+    (h.doc.entityIndex.get('9010') as Entity).linetype,
+    (h.doc.entityIndex.get('9011') as Entity & { style: string }).style,
+    ...['$CELTYPE', '$TEXTSTYLE', '$DIMSTYLE'].map((k) => h.doc.header.get(k)),
+  ];
+  const NO_LT = /외부 참조 선종류 "참조\|DASHED"은\(는\) 이 도면에서 쓸 수 없습니다\./;
+  const NO_ST = /외부 참조 문자 스타일 "참조\|ST"은\(는\) 이 도면에서 쓸 수 없습니다\./;
+  const NO_DS = /외부 참조 치수 스타일 "참조\|DS"은\(는\) 이 도면에서 쓸 수 없습니다\./;
+  const NIL = /R715=nil;/;
+  const REFUSED = /변수 설정 거부/;
+
+  it.each<[string, (h: RealApp) => Promise<unknown>, RegExp]>([
+    ['CHPROP 선종류(LT)', (h) => feed(h, 'CHPROP', ['ALL', '', 'LT', LT, '']), NO_LT],
+    ['CHANGE 특성 선종류(LT)', (h) => feed(h, 'CHANGE', ['ALL', '', 'P', 'LT', LT, '']), NO_LT],
+    ['특성 팔레트·리본 선종류', async (h) => applyField(h.app, ['9010'], GENERAL_FIELDS[2]!, LT), NO_LT],
+    ['AutoLISP entmod 선종류(6)', (h) => lisp(h, `(entmod (append (entget (handent "9010")) (list (cons 6 "${LT}"))))`), NIL],
+    ['AutoLISP entmake 선종류(6)', (h) => lisp(h, `(entmake (list (cons 0 "LINE") (cons 6 "${LT}") (list 10 0.0 0.0 0.0) (list 11 1.0 0.0 0.0)))`), NIL],
+    ['-LINETYPE 설정(S)', (h) => feed(h, '-LINETYPE', ['S', LT, '']), NO_LT],
+    ['SETVAR CELTYPE', (h) => feed(h, 'SETVAR', ['CELTYPE', LT]), NO_LT],
+    ['AutoLISP setvar CELTYPE', (h) => lisp(h, `(setvar "CELTYPE" "${LT}")`), REFUSED],
+    ['특성 팔레트 문자 스타일', async (h) => applyField(h.app, ['9011'], style(), ST), NO_ST],
+    ['AutoLISP entmod 문자 스타일(7)', (h) => lisp(h, `(entmod (subst (cons 7 "${ST}") (assoc 7 (entget (handent "9011"))) (entget (handent "9011"))))`), NIL],
+    ['SETVAR TEXTSTYLE', (h) => feed(h, 'SETVAR', ['TEXTSTYLE', ST]), NO_ST],
+    ['AutoLISP setvar TEXTSTYLE', (h) => lisp(h, `(setvar "TEXTSTYLE" "${ST}")`), REFUSED],
+    ['-DIMSTYLE 복원(R)', (h) => feed(h, '-DIMSTYLE', ['R', DS]), NO_DS],
+    ['SETVAR DIMSTYLE', (h) => feed(h, 'SETVAR', ['DIMSTYLE', DS]), NO_DS],
+    ['AutoLISP setvar DIMSTYLE', (h) => lisp(h, `(setvar "DIMSTYLE" "${DS}")`), REFUSED],
+  ])('%s', async (_, run, says) => {
+    const h = app(setup, ...ents());
+    const before = state(h);
+    const n = h.doc.blocks.get(MODEL_SPACE)!.entities.length;
+    await run(h);
+    expect(state(h)).toEqual(before);
+    expect(h.doc.blocks.get(MODEL_SPACE)!.entities.length).toBe(n);
+    expect(said(h)).toMatch(says);
+  });
+
+  it('특성 팔레트·리본의 선종류·문자 스타일·치수 스타일 목록에 외부 참조 이름이 없다(전부터 없던 치수 스타일과 같게)', () => {
+    const h = app(setup);
+    const opts = (f: Field): string[] => f.options!(h.doc).map((o) => o.value);
+    expect([opts(GENERAL_FIELDS[2]!).includes(LT), opts(style()).includes(ST)]).toEqual([false, false]);
+    expect([opts(GENERAL_FIELDS[2]!).includes('DASHED2'), opts(style()).includes('S2')]).toEqual([true, true]);
+  });
+
+  it('가드 — 이 도면의 이름은 전처럼 되고, 이미 외부 참조 선종류인 객체는 entmod로 다른 칸을 바꿀 수 있다', async () => {
+    const h = app(setup, ...ents());
+    await feed(h, 'CHPROP', ['ALL', '', 'LT', 'DASHED2', '']);
+    applyField(h.app, ['9011'], style(), 'S2');
+    await feed(h, 'SETVAR', ['CELTYPE', 'DASHED2']);
+    expect(await lisp(h, '(setvar "TEXTSTYLE" "S2")')).toBe('S2');
+    await feed(h, '-DIMSTYLE', ['R', 'DS2']);
+    expect(state(h)).toEqual(['DASHED2', 'S2', 'DASHED2', 'S2', 'DS2']);
+    (h.doc.entityIndex.get('9010') as Entity).linetype = LT;
+    expect(await lisp(h, `(not (entmod (append (entget (handent "9010")) (list (cons 62 3)))))`)).toBe('nil');
+    expect([(h.doc.entityIndex.get('9010') as Entity).color.aci, (h.doc.entityIndex.get('9010') as Entity).linetype]).toEqual([3, LT]);
   });
 });

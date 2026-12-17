@@ -22,6 +22,7 @@ import { polyCount, polyHas, polyVertex, polyVertices, setPolyVertices } from '.
 import { ctrlCount, fitCount, splineCtrl, splineFit } from '../../core/flat3';
 import { dimMeasurementOf } from '../geom/dimmeasure';
 import { isXrefLayer } from '../layerfilter/match';
+import { xrefNameError } from '../util/xrefname';
 import { ft } from '../../app/filetext';
 
 type Pair = [number, Value];
@@ -466,6 +467,9 @@ function linetypeOk(d: LispDrawing, n: string): boolean {
 function styleOf(d: LispDrawing, name: string, cur: string): string {
   const s = d.doc.textStyles.get(tableKey(name));
   if (!s && tableKey(name) !== tableKey(cur)) throw new LispError(`문자 스타일 "${ft(name)}"을(를) 찾을 수 없습니다.`);
+  // 외부 참조 문자 스타일은 쓰지 않는다(721차 — 특성 팔레트와 같다)
+  const xref = tableKey(name) === tableKey(cur) ? null : xrefNameError('textStyle', s);
+  if (xref) throw new LispError(xref);
   return s?.name ?? name;
 }
 
@@ -500,6 +504,9 @@ function applyCommon(d: LispDrawing, e: Entity, code: number, v: Value, ctx: App
     case 6: {
       const n = sv(code, v);
       if (!linetypeOk(d, n)) throw new LispError(`선종류 "${ft(n)}"이(가) 도면에 없습니다`);
+      // 외부 참조 선종류는 쓰지 않는다(721차 — CHPROP·특성 팔레트와 같다). 이미 그 선종류면 그대로
+      const xref = tableKey(e.linetype ?? '') === tableKey(n) ? null : xrefNameError('linetype', d.doc.linetypes.get(tableKey(n)));
+      if (xref) throw new LispError(xref);
       e.linetype = /^bylayer$/i.test(n) ? 'ByLayer' : /^byblock$/i.test(n) ? 'ByBlock' : (d.doc.linetypes.get(tableKey(n))?.name ?? n);
       return true;
     }
@@ -701,6 +708,12 @@ function applyGroups(d: LispDrawing, e: Entity, pairs: Pair[], ctx: Apply): void
 
 // --------------------------------------------------------------------------- entmod
 
+/**
+ * 잠긴 도면층의 객체인지(721차): AutoCAD는 잠긴 도면층의 객체를 바꾸지 못한다 — Autodesk 「About Determining Whether an Object Is Available for Updating
+ * (AutoLISP)」. entmod는 nil(CHPROP·CHANGE·특성 팔레트가 그 객체를 빼는 것과 같다). 잠긴 도면층으로 옮기는 것은 그 명령들처럼 된다
+ */
+const onLocked = (d: LispDrawing, e: Entity): boolean => d.doc.layers.get(tableKey(e.layer ?? ''))?.locked === true;
+
 /** entmod: 바꾼 목록을 돌려준다. 실패하면 null */
 export function entmod(it: Interp, d: LispDrawing, list: Value): Value {
   const pairs = readPairs(list);
@@ -713,7 +726,7 @@ export function entmod(it: Interp, d: LispDrawing, list: Value): Value {
     const [ph, is] = h.slice(VERTEX.length).split(':');
     const p = d.doc.entityIndex.get(ph!);
     const i = Number(is);
-    if (p?.type !== 'POLYLINE' || !polyHas(p, i)) return null;
+    if (p?.type !== 'POLYLINE' || !polyHas(p, i) || onLocked(d, p)) return null;
     const after = cloneEntity(p) as PolylineEntity;
     const avs = polyVertices(after);
     const vx = { ...avs[i]! };
@@ -740,10 +753,12 @@ export function entmod(it: Interp, d: LispDrawing, list: Value): Value {
   }
   const type = pairs.find(([c]) => c === 0)?.[1];
   if (typeof type === 'string' && type.toUpperCase() !== dxfType(e)) throw new LispError(`잘못된 인수 값: 객체 형식을 바꿀 수 없음: ${prin1(type)}`);
+  if (onLocked(d, e)) return null;
   if (e.type === 'ATTRIB') {
     const ins = parentInsert(d, e as AttribEntity);
     const key = ins ? topKey(d, ins.handle) : null;
-    if (!ins || !key) return null;
+    // 블록 참조가 잠긴 도면층에 있어도(-ATTEDIT가 그 참조를 빼는 것과 같다)
+    if (!ins || !key || onLocked(d, ins)) return null;
     const a = cloneEntity(e) as AttribEntity;
     try {
       applyGroups(d, a, pairs, ctx);

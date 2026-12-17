@@ -21,6 +21,7 @@ import { nearestLineweight } from '../edit/layercmd';
 import { findMLineStyle } from '../edit/mline/style';
 import { Real, toArray, type Value } from '../edit/lisp/types';
 import { xrefLayerError } from './layers';
+import { xrefNameError } from '../edit/util/xrefname';
 import type { App, CommandContext } from './app';
 import { addHook } from './hooks';
 import { SPACE_VARS, getSysVar, setSpaceVar, setSysVar } from './lisp-host';
@@ -459,11 +460,16 @@ function nameValue(doc: CadDocument, n: string, t: string): { value: string } | 
       if (xref) return { error: xref };
       return l?.frozen ? { error: `동결된 도면층 "${ft(l.name)}"은(는) 현재 도면층으로 만들 수 없습니다.` } : of(doc.layers, '도면층');
     }
+    // 외부 참조에 종속된 이름은 현재로 만들 수 없다(721차 — edit/util/xrefname.ts)
     case 'TEXTSTYLE':
-    case 'DIMTXSTY':
-      return of(doc.textStyles, '문자 스타일');
-    case 'DIMSTYLE':
-      return of(doc.dimStyles, '치수 스타일');
+    case 'DIMTXSTY': {
+      const xref = xrefNameError('textStyle', doc.textStyles.get(k));
+      return xref ? { error: xref } : of(doc.textStyles, '문자 스타일');
+    }
+    case 'DIMSTYLE': {
+      const xref = xrefNameError('dimStyle', doc.dimStyles.get(k));
+      return xref ? { error: xref } : of(doc.dimStyles, '치수 스타일');
+    }
     case 'CMLSTYLE': {
       const s = findMLineStyle(doc, t);
       return s || k === 'STANDARD' ? { value: s?.name ?? t } : { error: `여러 줄 스타일 ${ft(t)}을(를) 찾을 수 없습니다.` };
@@ -480,6 +486,8 @@ function nameValue(doc: CadDocument, n: string, t: string): { value: string } | 
     default: {
       // CELTYPE·DIMLTYPE·DIMLTEX1·DIMLTEX2(치수 선종류는 빈 값 = ByBlock)
       if (n !== 'CELTYPE' && (!t || t === '.')) return { value: '' };
+      const xref = xrefNameError('linetype', doc.linetypes.get(k));
+      if (xref) return { error: xref };
       return /^(bylayer|byblock|continuous)$/i.test(t) ? { value: doc.linetypes.get(k)?.name ?? t } : of(doc.linetypes, '선종류');
     }
   }
