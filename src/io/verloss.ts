@@ -11,6 +11,7 @@ import { shadePlotOf } from '../core/finalize';
 import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
 import type { AttribEntity, BlockRecord, CadColor, CadDocument, CadObject, DictionaryObject, DimStyle, Entity, GenericObject, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning, ScaleObject, XRecordObject } from '../core/model';
 import { tableKey } from '../core/model';
+import { compareVar, normalizeStored } from '../edit/compare/settings';
 import { dimStyleOf } from '../edit/dim/vars';
 import { fieldCount } from '../edit/field/store';
 import { columnXDataOf, hasDefinedHeight, withColumnXData } from '../edit/util/mtextcols';
@@ -199,6 +200,24 @@ function r12Record(doc: CadDocument, o: CadObject, keys: ReadonlyMap<string, { k
 }
 
 /**
+ * R12로 쓸 때 객체 구역과 함께 빠지는 도면 변수 사전(AcDbVariableDictionary)의 변수 가운데 앱이 도면에 두는 것(722차 — app/docvars.ts:
+ * DIMLAYER 640차·FIELDEVAL 639차·도면 비교 변수 641차). 처음 값이 아니면 그 이름(머리말 변수처럼 「이 형식·버전에 없는 도면 변수」로 센다 —
+ * 다시 열면 처음 값이 된다). 처음 값·앱이 읽지 않는 변수는 null(전처럼 세지 않는다). CANNOSCALE은 r12Record가 「현재 주석 축척」으로 센다
+ */
+function lostDocVar(o: GenericObject, keys: ReadonlyMap<string, { key: string; dict: string }>): string | null {
+  const at = keys.get(o.handle.toUpperCase());
+  const raw = o.raw?.find((t) => t.code === 1)?.value;
+  if (!at || raw === undefined || keys.get(at.dict)?.key.toUpperCase() !== 'ACDBVARIABLEDICTIONARY') return null;
+  const name = at.key.toUpperCase();
+  const v = String(raw).trim();
+  // DIMLAYER: 빈 글·「.」은 현재 도면층(처음 값). FIELDEVAL: 0~31 정수가 아니면 앱이 처음 값 31로 읽는다
+  if (name === 'DIMLAYER') return v && v !== '.' ? name : null;
+  if (name === 'FIELDEVAL') return v && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 31 ? name : null;
+  const c = compareVar(name);
+  return c && normalizeStored(c, v) !== c.def ? name : null;
+}
+
+/**
  * ver·ext로 쓸 때 조용히 빠질 값의 경고(종류마다 개수). 다른 경고가 이미 알리는 것(R12에 없는 객체, 나누거나 바꾼 객체)은 넣지 않는다.
  */
 export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
@@ -324,8 +343,15 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
   if (r12)
     for (const d of doc.objects.values())
       if (d.type === 'DICTIONARY' || d.type === 'ACDBDICTIONARYWDFLT') for (const [k, h] of (d as DictionaryObject).entries) keys.set(h.toUpperCase(), { key: k, dict: d.handle.toUpperCase() });
+  /** R12에서 빠지는 도면 변수 사전의 변수 이름(722차 — 머리말 변수와 함께 센다) */
+  const lostVars: string[] = [];
   for (const o of doc.objects.values()) {
     if (r12) {
+      const lost = o.type === 'DICTIONARYVAR' ? lostDocVar(o as GenericObject, keys) : null;
+      if (lost) {
+        lostVars.push(lost);
+        continue;
+      }
       const rec = r12Record(doc, o, keys);
       if (rec) {
         add(rec[0], rec[1]);
@@ -377,6 +403,7 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     if (k.startsWith('$DIM') && cur && sameValue(v, cur.vars[k.slice(1)] as HeaderValue | undefined)) continue;
     header[k] = 1;
   }
+  for (const n of lostVars) header[n] = 1;
 
   const out: ReadWarning[] = [];
   const push = (code: string, message: string, types: Record<string, number>, quiet?: Record<string, number>): void => {

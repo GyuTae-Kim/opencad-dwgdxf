@@ -25,7 +25,7 @@ import { captureLayerState, listLayerStates } from '../../src/edit/layerstate/st
 import { readStandardsLink, standardsLinkOps } from '../../src/edit/layertools/standards';
 import { type EditOp, EditSession, applyOps } from '../../src/edit/session';
 import { drawingProps, emptyDrawingProps, tagsFromProps } from '../../src/io/dwgprops';
-import { VALUES_DROPPED } from '../../src/io/verloss';
+import { HEADER_DROPPED, VALUES_DROPPED } from '../../src/io/verloss';
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
@@ -426,5 +426,42 @@ describe('721차 ① R12로 저장: 객체 구역과 함께 빠지는, 사용자
     const w = writeDxf(doc, { version: 'AC1009' });
     expect(saveLossLines(saveLosses(w.warnings))).toEqual([]);
     expect(w.warnings.find((x) => x.code === OBJECTS)?.detail).toEqual({ types: { XRECORD: 1 } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 722차
+// ---------------------------------------------------------------------------
+
+describe('722차 ② R12로 저장: 도면 변수 사전의 DIMLAYER·FIELDEVAL·도면 비교 변수가 빠지는 것을 저장 전 확인에 변수 이름으로 보인다(CANNOSCALE처럼)', () => {
+  /** 앱이 도면 변수 사전에 두는 변수(docvars.ts — 640차 DIMLAYER·639차 FIELDEVAL·641차 도면 비교 변수) */
+  const varsDocument = (vals: Record<string, string>): CadDocument => {
+    const doc = createNewDocument('metric');
+    const session = new EditSession(doc, () => {});
+    const nh = (): string => session.newHandle();
+    // DIMLAYER가 가리키는 도면층(한글 이름 — R2004 이하 DWG의 코드 페이지가 이것으로 정해진다)
+    doc.layers.set(tableKey('치수'), { ...doc.layers.get('0')!, name: '치수', handle: nh() });
+    for (const [k, v] of Object.entries(vals)) session.commit({ label: 'T', ops: dictVarOps(doc, k, v, nh) });
+    return doc;
+  };
+  const SET = { DIMLAYER: '치수', FIELDEVAL: '0', COMPARETEXT: '0', COMPARERCMARGIN: '10' };
+
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const w = dwg(f) ? writeDwg(varsDocument(SET), { version: `AC${f.ver}` as never }) : writeDxf(varsDocument(SET), { version: `AC${f.ver}` as never });
+    const line = saveLossLines(saveLosses(w.warnings)).find((l) => l.startsWith(HEADER_DROPPED)) ?? '';
+    if (!r12(f)) {
+      expect(line).not.toMatch(/DIMLAYER|FIELDEVAL|COMPARE/);
+      // 다른 판에는 그대로 남는다
+      const back = readCadFile(w.data);
+      expect(Object.keys(SET).map((k) => readDictVar(back, k))).toEqual(Object.values(SET));
+      return;
+    }
+    for (const k of Object.keys(SET)) expect(line, k).toContain(k);
+  });
+
+  it('가드 — 처음 값(DIMLAYER 「.」·빈 글, FIELDEVAL 31, 도면 비교 변수의 처음 값)은 R12에서도 묻지 않는다', () => {
+    for (const vals of [{ DIMLAYER: '.', FIELDEVAL: '31', COMPARETEXT: '1', COMPARERCMARGIN: '5' }, { DIMLAYER: '' }] as Record<string, string>[]) {
+      expect(saveLossLines(saveLosses(writeDxf(varsDocument(vals), { version: 'AC1009' }).warnings)), JSON.stringify(vals)).toEqual([]);
+    }
   });
 });

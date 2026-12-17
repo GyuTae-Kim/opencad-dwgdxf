@@ -20,7 +20,7 @@ import { drawGeometry } from './blockpreview';
 import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
-import { xrefNameError } from '../edit/util/xrefname';
+import { xrefEditError, xrefNameError } from '../edit/util/xrefname';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
@@ -889,6 +889,12 @@ export function registerDimStyleCommands(app: App): void {
         if (picked === null) return override();
         const s = pickedStyle();
         if (!s) return;
+        // 외부 참조 치수 스타일은 고칠 수 없다(722차 — Autodesk 「Dimension Style Manager」; 새로 만들기의 바탕으로는 쓴다)
+        const xref = xrefEditError('dimStyle', s);
+        if (xref) {
+          app.cmd.print(xref, 'err');
+          return;
+        }
         const r = await editDialog(app, `치수 스타일 수정: ${s.name}`, s, styleVars(s), annotativeFlag(s.xdata));
         if (!r) return;
         let next: DimStyle = { ...structuredClone(s), vars: { ...s.vars, ...diffFrom(styleVars(s), r.vars) } };
@@ -975,6 +981,11 @@ export function registerDimStyleCommands(app: App): void {
       const remove = async () => {
         const s = pickedStyle();
         if (!s || picked === null) return;
+        const xref = xrefEditError('dimStyle', s);
+        if (xref) {
+          app.cmd.print(xref, 'err');
+          return;
+        }
         const key = tableKey(s.name);
         if (key === 'STANDARD' || key === tableKey(curName()) || usedStyles(st).has(key)) {
           app.cmd.print(`치수 스타일 "${ft(s.name)}"은(는) 현재 스타일이거나 사용 중이라 삭제할 수 없습니다.`, 'err');
