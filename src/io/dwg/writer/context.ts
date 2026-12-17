@@ -31,7 +31,6 @@ import type {
   ViewRecord,
   VPortRecord,
   XData,
-  XRecordObject,
 } from '../../../core/model';
 import { pushAll } from '../../../core/arrays';
 import { groupReactorMap } from '../../groupreactors';
@@ -208,39 +207,66 @@ const isPaperName = (k: string): boolean => /^\*PAPER_SPACE/.test(k);
 /** 코드 페이지 후보(번호): 한·일·중·대만, 키릴, 중유럽, 그리스, 터키, 히브리, 아랍, 발트, 태국, 베트남 */
 const CP_CANDIDATES = [40, 38, 39, 41, 29, 28, 32, 33, 34, 35, 36, 37, 44];
 
-/** 문서 문자열을 가장 많이 담을 수 있는 코드 페이지 번호 */
+/**
+ * 문서 문자열을 가장 많이 담을 수 있는 코드 페이지 번호. R2007 전 DWG는 모든 문자열이 한 코드 페이지 바이트이고(AutoCAD는 시스템 코드 페이지 —
+ * DWGCODEPAGE 도움말 「Stores the same value as SYSCODEPAGE」), 그 코드 페이지에 없는 글자는 \U+XXXX로 쓴다.
+ * 723차: 쓰는 모든 문자열을 본다 — 머리말·표 레코드(설명·확장 자료)·배치·블록 설명·도형(글·재지정·확장 자료)·객체(사전 항목 이름·도면 변수 사전 값·
+ * 그룹 설명·원본 태그). 전에는 이름·글·일부 원본 태그만 보아(앞 40만 자까지 — 크기로 자르지 않게 한도도 뺐다), 한글이 도면 변수(DIMLAYER)·그룹·사전 항목 이름·
+ * 확장 자료(하이퍼링크)·선종류와 블록 설명·페이지 설정 이름·치수 접미사에만 있으면 \U+XXXX로 써서 다시 열어도 그 글 그대로 보였다(DWG 리더는 표 이름·도면층 설명 등 일부만 푼다)
+ */
 function chooseCodepage(doc: CadDocument, cur: number): number {
   const chars = new Set<number>();
-  let budget = 400000;
-  const add = (s: unknown) => {
-    if (typeof s !== 'string' || budget <= 0) return;
-    budget -= s.length;
+  const str = (s: string): void => {
     for (let i = 0; i < s.length; i++) {
       const c = s.charCodeAt(i);
       if (c >= 0x80) chars.add(c);
     }
   };
-  for (const m of [doc.layers, doc.linetypes, doc.textStyles, doc.dimStyles, doc.views, doc.ucs, doc.appIds, doc.blockRecords]) for (const r of m.values()) add(r.name);
-  for (const l of doc.layouts) add(l.name);
+  // 수·점(x가 수인 객체)은 부르지 않고 넘긴다(큰 도면에서 저장 시간을 덜 늘리게)
+  const deep = (x: object): boolean => typeof (x as { x?: unknown }).x !== 'number';
+  // 들른 객체는 다시 보지 않는다(같은 객체를 여러 곳이 가리키거나 서로 가리키는 고리가 있어도 한 번만 — 저장이 끝없이 돌지 않게)
+  const seen = new WeakSet<object>();
+  const walk = (v: object): void => {
+    if (ArrayBuffer.isView(v) || seen.has(v)) return;
+    seen.add(v);
+    if (v instanceof Map) {
+      for (const [k, x] of v) {
+        if (typeof k === 'string') str(k);
+        if (typeof x === 'string') str(x);
+        else if (x && typeof x === 'object' && deep(x)) walk(x);
+      }
+      return;
+    }
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) {
+        const x: unknown = v[i];
+        if (typeof x === 'string') str(x);
+        else if (x && typeof x === 'object' && deep(x)) walk(x);
+      }
+      return;
+    }
+    const o = v as Record<string, unknown>;
+    for (const k in o) {
+      const x = o[k];
+      if (typeof x === 'string') str(x);
+      else if (x && typeof x === 'object' && deep(x)) walk(x);
+    }
+  };
+  walk(doc.header);
+  for (const m of [doc.layers, doc.linetypes, doc.textStyles, doc.dimStyles, doc.views, doc.ucs, doc.appIds, doc.blockRecords]) walk(m);
+  walk(doc.vports);
+  walk(doc.layouts);
   for (const b of doc.blocks.values()) {
-    add(b.name);
+    walk({ ...b, entities: undefined });
     for (const e of b.entities) {
-      const x = e as { text?: unknown; tag?: unknown; prompt?: unknown; attribs?: { text: string; tag: string }[]; context?: { text?: { text?: unknown } } };
-      add(x.text);
-      if (e.type === 'MULTILEADER') add(x.context?.text?.text);
-      add(x.tag);
-      add(x.prompt);
-      if (x.attribs) for (const a of x.attribs) {
-        add(a.text);
-        add(a.tag);
+      try {
+        walk(e);
+      } catch {
+        // 읽다 실패하는 도형은 넘긴다 — 도형 쓰기가 그것만 빼고 알린다(dwg.write_entity_failed)
       }
     }
   }
-  // 동적 블록 객체의 이름·레이블·상태 이름(원본 태그), 다중 지시선 축척 레코드의 문자(304)와 캐시(XRECORD)의 문자열
-  for (const o of doc.objects.values()) {
-    const tags = DYN_TYPES.has(o.type) || CTX_TYPES.has(o.type) || ASSOC_DWG_TYPES.has(o.type) ? (o as GenericObject).raw : o.type === 'XRECORD' ? (o as XRecordObject).data : undefined;
-    if (tags) for (const t of tags) if ((t.code >= 1 && t.code <= 9) || (t.code >= 300 && t.code <= 309)) add(t.value);
-  }
+  walk(doc.objects);
   if (!chars.size) return cur;
   const score = (n: number) => {
     const enc = encoderFor(dwgCodepageName(n));
