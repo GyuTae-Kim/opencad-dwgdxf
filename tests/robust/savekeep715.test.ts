@@ -54,6 +54,7 @@ const KNOWN: Known[] = [
   { at: (c) => c.want === '없음' && /\.(reactors|imageDefReactor|xdata|props|color|entries\.(ACAD_MATERIAL|ACAD_COLOR|ACAD_VISUALSTYLE|DWGPROPS))$/.test(c.path), in: all, why: '없던 칸이 생김: 그룹·이미지 반응자, 모델 칸을 담는 확장 자료, 다중 지시선의 나머지 본문 값, 판이 요구하는 사전' },
   { at: /^layers\.벽\.xdata\.length$|^객체 이미지 정의\.reactors\.length$/, in: (f) => !r12(f), why: '투명도·설명을 담는 확장 자료와 IMAGEDEF_REACTOR가 더해진다' },
   { at: /^지시선\.normal$/, in: dwg, why: '지시선 법선 (0, 0, 1)은 기본값이라 DWG 리더가 두지 않는다' },
+  { at: /\.mtext\.owner$/, in: (f) => dxf(f) && f.ver >= 1032, why: 'DXF 2018 리더는 여러 줄 속성의 끼운 MTEXT에 속성의 공통 칸(소유자)을 그대로 준다 — 끼운 객체에는 제 소유자 칸이 없다' },
   { at: /^객체 XRECORD\.data/, in: (f) => !r12(f), why: 'DWG는 점 하나(10·20·30)가 한 칸, DXF는 수를 글로 둔다(값은 같다)' },
   // 자료 형식이 다른 칸
   { at: /^스플라인\((유리\)\.fitTolerance|맞춤점\)\.(knots|controlVerts|knotTolerance|controlTolerance))/, in: all, why: 'DWG에는 맞춤점·조정점 자료 중 하나만 남고(splineflags.ts) 맞춤점이 없으면 맞춤 공차를 적지 않는다' },
@@ -107,6 +108,7 @@ const KNOWN: Known[] = [
   { at: /^(용지 )?뷰포트\.(ucs|styleSheet|renderMode|flags|clipBoundary)/, in: r12, why: '뷰포트 UCS·다각형 자르기·플롯 스타일은 R2000부터(R12 뷰포트는 MVIEW 묶음)', told: [VALUES, '뷰포트의 다각형 자르기·UCS·플롯 스타일'] },
   { at: /xdata\[0\]\.items\[\d\]\.code$|\.fontFlags$/, in: r12, why: 'R12에는 1071(긴 정수)이 없어 1070·1040으로 쓴다(값은 같다)' },
   { at: (c) => c.got === 'TEXT' || c.got === 'POLYLINE', in: r12, why: '폴리선(LWPOLYLINE → POLYLINE — 같은 모양)·타원·스플라인·여러 줄 문자·지시선은 R12 객체로 바꾼다', told: (c) => (c.want === 'LWPOLYLINE' ? undefined : [c.want === 'MTEXT' ? 'r12.mtext_as_text' : c.want === 'LEADER' ? 'r12.leader_as_polyline' : c.want === 'MULTILEADER' ? 'entity.mleader_exploded' : c.want === 'MESH' ? 'entity.mesh_as_polyface' : 'r12.approximated']) },
+  { at: /^(여러 줄 속성 정의|블록 참조\(속성\)\.attribs\[1\])\.(text|mtext)$/, in: r12, why: 'R12에는 확장 사전이 없어 여러 줄 속성은 값의 줄을 빈칸으로 이은 한 줄 속성이 된다(717차)', told: [VALUES, '여러 줄 속성(한 줄로)'] },
   { at: /^이미지$/, in: r12, why: 'R12에 없는 객체', told: ['entity.image_dropped'] },
   { at: /^(구성선|반직선|공차|해치\(.*|MPOLYGON|마스크|여러 줄)$/, in: r12, why: 'R12에 없는 객체', told: (c) => ['r12.unsupported', c.want] },
 ];

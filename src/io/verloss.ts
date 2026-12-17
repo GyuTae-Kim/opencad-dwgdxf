@@ -138,6 +138,12 @@ function hasPageSetup(l: Layout): boolean {
   return named || placed || !!l.elevation || l.ucsXAxis.x !== 1 || l.ucsYAxis.y !== 1 || !!l.ucsOrigin.x || !!l.ucsOrigin.y || !!l.ucsOrigin.z;
 }
 
+/**
+ * R12의 여러 줄 속성(717차): 확장 사전이 없어 ACAD_MLATT 기록(io/mlattr-write.ts)을 둘 수 없다 — 값의 줄을 빈칸으로 이은 한 줄 속성이 되고
+ * 폭·줄 간격·배경 채우기·틀이 빠진다. 전에는 알리지 않았다
+ */
+const MULTILINE_ONE_LINE = '여러 줄 속성(한 줄로)';
+
 /** AutoCAD 축척 리스트의 처음 항목(미터 1:n·n:1, 인치는 이름에 피트·인치 표시가 있다) — 사용자가 더한 축척만 센다 */
 const FIRST_SCALE = /^(1:(1|2|4|5|8|10|16|20|30|40|50|100)|(2|4|8|10|100):1|.*['"].*)$/;
 
@@ -180,10 +186,12 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
               for (const a of e.attribs) {
                 if (before2004) common(a);
                 if (a.lockPosition) add('속성 자리 잠금');
+                if (r12 && a.mtext) add(MULTILINE_ONE_LINE);
               }
             break;
           case 'ATTDEF':
             if (before2007 && (e as AttribEntity).lockPosition) add('속성 자리 잠금');
+            if (r12 && (e as AttribEntity).mtext) add(MULTILINE_ONE_LINE);
             break;
           case 'DIMENSION':
             if (before2007 && (e.flipArrow1 || e.flipArrow2)) add('치수 화살표 뒤집기');

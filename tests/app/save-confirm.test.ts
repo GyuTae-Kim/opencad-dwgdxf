@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerSaveCommands } from '../../src/app/save';
+import { scriptVars } from '../../src/app/script';
 import { makeApp, settle } from '../polish/real-app';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -104,5 +105,33 @@ describe('저장 전 확인', () => {
     void h.app.run('QSAVE');
     await until(() => h.downloads.length > 0);
     expect(document.querySelector('.dialog')).toBeNull();
+  });
+
+  /** 저장한 뒤 명령행에서 글 s가 든 줄 */
+  const linesWith = (h: ReturnType<typeof setup>, s: string) => h.out().filter((x) => x.includes(s));
+  const NOTE = { code: 'dwg.write_codepage', message: '한글 이름을 담을 코드 페이지로 썼습니다.', count: 1 };
+  it('717차: 확인창에서 확인받은 것은 저장한 뒤 「참고:」로 되풀이하지 않는다(묻지 않은 경고는 적는다)', async () => {
+    const h = setup([LOSS, NOTE]);
+    void h.app.run('QSAVE');
+    await until(() => !!document.querySelector('.dialog'));
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement).click();
+    await until(() => h.downloads.length > 0);
+    expect(linesWith(h, '저장했습니다')).toHaveLength(1);
+    expect(linesWith(h, LOSS.message)).toEqual([]);
+    expect(linesWith(h, NOTE.message)).toEqual([`참고: ${NOTE.message} (1)`]);
+  });
+  it('717차: 명령행으로 물은 것(CMDDIA 0)은 한 번만 적는다', async () => {
+    scriptVars.CMDDIA = 0;
+    try {
+      const h = setup([LOSS, NOTE]);
+      void h.app.run('QSAVE');
+      await until(() => h.out().some((x) => x.includes('그래도 저장하시겠습니까')));
+      h.app.submitInput('Y');
+      await until(() => h.downloads.length > 0);
+      expect(linesWith(h, LOSS.message)).toEqual([`  ${LOSS.message} (3): 3DSOLID, REGION`]);
+      expect(linesWith(h, NOTE.message)).toHaveLength(1);
+    } finally {
+      scriptVars.CMDDIA = 1;
+    }
   });
 });

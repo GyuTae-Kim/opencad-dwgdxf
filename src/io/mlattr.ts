@@ -72,6 +72,7 @@ export function parseMlattRecord(data: readonly RawTag[], base: Omit<EntityBase,
   };
   let bgAci: number | undefined;
   let bgRgb: number | undefined;
+  let bgName: string | undefined;
   for (let i = ei + 1; i < data.length; i++) {
     const { code, value: v } = data[i]!;
     switch (code) {
@@ -129,6 +130,10 @@ export function parseMlattRecord(data: readonly RawTag[], base: Omit<EntityBase,
       case 421:
         bgRgb = int(v) & 0xffffff;
         break;
+      // 색상표 이름(717차 — 쓰기 mlattr-write.ts mtextBackgroundTags와 같은 칸)
+      case 431:
+        bgName = String(v);
+        break;
       case 45:
         m.backgroundScale = num(v) || 1.5;
         break;
@@ -137,6 +142,7 @@ export function parseMlattRecord(data: readonly RawTag[], base: Omit<EntityBase,
   if (m.backgroundFlags & 1) {
     const c: CadColor = { aci: bgAci ?? 1 };
     if (bgRgb !== undefined) c.rgb = bgRgb;
+    if (bgName) c.name = bgName;
     m.backgroundColor = c;
   }
   return { tag, mtext: m };

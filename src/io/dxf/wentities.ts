@@ -36,6 +36,7 @@ import { viewportShadePlotOf } from '../../core/finalize';
 import { lwCount, lwHasWidths, vertCount } from '../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyIsFaceRecord, polyLoc, polyStartWidth, polyTangent, polyX, polyY, polyZ } from '../../core/polyverts';
 import { clampedKnots } from '../../geom/curves';
+import { mtextBackgroundTags } from '../mlattr-write';
 import { CollectSink, kindOf, rawTagValid, rawTagsValid, type TagSink } from './tagwriter';
 import type { WriteContext } from './wcontext';
 import { mtextPlainLines, textChunks } from '../mtextplain';
@@ -473,6 +474,8 @@ function writeAttrib(w: TagOut, e: AttribEntity): void {
     else if (m.rotation) w.deg(50, m.rotation);
     w.t(73, m.lineSpacingStyle || 1);
     w.t(44, m.lineSpacingFactor || 1);
+    // 717차: 배경 채우기·틀도(전에는 쓰지 않아 DXF 2018로 저장하면 사라졌다 — DWG 2018은 남았다)
+    for (const t of mtextBackgroundTags(m, ver)) w.t(t.code, t.value);
   }
 }
 
@@ -492,20 +495,8 @@ function writeMText(w: TagOut, e: MTextEntity): void {
   else if (e.rotation) w.deg(50, e.rotation);
   w.t(73, e.lineSpacingStyle || 1);
   w.t(44, e.lineSpacingFactor || 1);
-  if (ver >= 1018 && e.backgroundFlags) {
-    w.t(90, e.backgroundFlags);
-    if (e.backgroundFlags & 1) {
-      const c = e.backgroundColor ?? { aci: 1 };
-      w.t(63, c.aci >= 0 && c.aci <= 256 ? c.aci : 1);
-      if (c.rgb !== undefined) w.t(421, c.rgb & 0xffffff);
-      if (c.name) w.t(431, c.name);
-    }
-    // 틀(16)만이면 R2013은 90뿐이다(공개된 R2013 DXF의 글 — 배율은 TEXT_BORDERS 묶음의 46, io/mtextframe.ts)
-    if (ver >= 1032 || e.backgroundFlags & 3) {
-      w.t(45, e.backgroundScale || 1.5);
-      if (ver >= 1021) w.t(441, 0);
-    }
-  }
+  // 배경 채우기·틀(90·63·421·431·45·441 — 여러 줄 속성과 한 곳, io/mlattr-write.ts)
+  for (const t of mtextBackgroundTags(e, ver)) w.t(t.code, t.value);
   const cols = e.columns;
   if (ver >= 1032 && cols && cols.type > 0) {
     const count = cols.count || 1;

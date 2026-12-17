@@ -5522,6 +5522,7 @@
   "여러 줄 선택 또는 [": "Select multiline or [",
   "여러 줄 선택 또는 [명령 취소(U)]:": "Select multiple lines or [Undo (U)]:",
   "여러 줄 선택:": "Select multiple lines:",
+  "여러 줄 속성(한 줄로)": "Multiline attributes (as single-line)",
   "여러 줄 속성입니다. 줄바꿈은 그대로 여러 줄 문자 줄바꿈이 됩니다.": "Multiline properties. Line breaks are preserved as multiline text line breaks.",
   "여러 줄 스타일": "Multiline style",
   "여러 줄 스타일 {0}을(를) 찾을 수 없습니다.": "Cannot find multiline style {0}.",
