@@ -37,6 +37,7 @@ import { writeDxf } from '../../src/io/dxf/writer';
 import { dxfRawFor } from '../../src/io/dxf/rawkeep';
 import { SceneBuilder } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
+import { arcTextDefaults } from '../../src/text/arctext';
 import { type Cell, type Fmt, PROXY_GFX, autocadOldDxf, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
 import { viewport as viewportEntity } from '../layertools/helpers';
 
@@ -1066,5 +1067,107 @@ describe('728차 ① 쓰기가 실제로 통째로 뺀 도형의 값은 「객�
     const w = writeDxf(doc, { version: `AC${ver}` as never });
     expect(w.warnings.find((x) => x.code === 'entity.acis_as_wires')).toBeDefined();
     expect(valuesOf(w.warnings)).toEqual(ver === 1009 ? { 투명도: 2, 트루컬러: 2, 선가중치: 2, '객체 선종류 축척': 2 } : { 투명도: 2, 트루컬러: 2 });
+  });
+});
+
+describe('729차 ①② DWG R2000·R2004도 쓰기가 실제로 통째로 뺀 도형(계획·도형 쓰기 뒤)의 값은 「객체는 남습니다」에 세지 않고, 쓰지 못해 뺀 도형은 저장 전 확인에 보인다', () => {
+  const valuesOf = (warnings: ReadWarning[]) => (warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+  const p = (x: number, y: number, z = 0) => ({ x, y, z });
+  const props = () => ({ ...entityDefaults(), color: { aci: 1, rgb: 0x123456 }, transparency: 50, lineweight: 35, ltscale: 2 });
+  /** DWG 쓰기가 계획에서 통째로 빼는 것(dwg.write_entity_dropped): 그림·와이어가 없는 ACIS, 그림 없는 모르는 객체, 그림 블록 없는 표 */
+  const DROPPED: Record<string, () => Entity> = {
+    '3DSOLID': () => ({ ...props(), type: '3DSOLID' }) as Entity,
+    REGION: () => ({ ...props(), type: 'REGION' }) as Entity,
+    BODY: () => ({ ...props(), type: 'BODY' }) as Entity,
+    SURFACE: () => ({ ...props(), type: 'SURFACE' }) as Entity,
+    'UNKNOWN(그림 없음)': () => ({ ...props(), type: 'UNKNOWN', originalType: 'ACME_THING' }) as Entity,
+    'ACAD_TABLE(그림 블록 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+  };
+  /**
+   * 칸이 빠진 이미지(728차가 「정의 없는 이미지」로 둔 표본 — u·v·size·flags 이름이 모델과 달라 uVector·imageSize가 없다): DWG 쓰기가 본문을 쓰다 실패해 뺀다(dwg.write_entity_failed).
+   * 바른 칸의 정의 없는 이미지는 DWG 쓰기가 그대로 쓰고 다시 읽어도 남는다(729차 셈)
+   */
+  const brokenImage = (): Entity => ({ ...props(), type: 'IMAGE', insert: p(0, 0), u: p(1, 0), v: p(0, 1), size: { x: 10, y: 10 }, flags: 7, clipping: true, clipInverted: true, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 1, clipBoundary: [] }) as unknown as Entity;
+  const docWith = (...es: Entity[]): CadDocument => {
+    const doc = createNewDocument('metric');
+    es.forEach((e, i) => {
+      e.handle = (0xa729 + i).toString(16).toUpperCase();
+      doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+      doc.entityIndex.set(e.handle, e);
+    });
+    return doc;
+  };
+  const model = (data: Uint8Array) => readCadFile(data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type);
+
+  it.each(Object.keys(DROPPED).flatMap((kind) => [1015, 1018].map((ver) => [kind, ver] as const)))('%s — DWG AC%s: 다시 읽으면 없고, 빠짐 줄만 있다', (kind, ver) => {
+    const w = writeDwg(docWith(DROPPED[kind]!()), { version: `AC${ver}` as never });
+    expect(model(w.data)).toEqual([]);
+    expect(saveLosses(w.warnings).filter((l) => !l.converted).length, '빠짐 줄').toBe(1);
+    // 전에는 R2000에 「투명도 1」을 함께 셌다(쓰기 전에 세어 쓰기가 뺄지 몰랐다)
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it.each([1015, 1018, 1032])('DWG AC%s: 쓰지 못해 뺀 도형은 「도형을 쓰지 못해 뺐습니다」로 저장 전 확인에 보이고 그 값(투명도·뒤집은 자르기)은 세지 않는다', (ver) => {
+    const w = writeDwg(docWith(brokenImage(), { ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity), { version: `AC${ver}` as never });
+    expect(model(w.data)).toEqual(['LINE']);
+    const lines = saveLossLines(saveLosses(w.warnings));
+    // 전에는 확인에 없고 저장 뒤 「참고:」로만 적었다. R2000은 「투명도 2, 뒤집은 자르기(보통 자르기로) 1」, R2004는 「뒤집은 자르기 1」을 셌다
+    expect(lines.filter((l) => !l.startsWith('이 형식·버전에 자리가 없는 값'))).toEqual(['도형을 쓰지 못해 뺐습니다. (1)']);
+    expect(valuesOf(w.warnings)).toEqual(ver === 1015 ? { 투명도: 1 } : {});
+  });
+
+  it('가드 — DWG AC1015: 남는 선·와이어로 남는 ACIS·바른 칸의 정의 없는 이미지는 그 값을 센다', () => {
+    const solid = { ...props(), type: '3DSOLID', wires: [[p(0, 0), p(5, 0)]] } as Entity;
+    const image = { ...props(), type: 'IMAGE', insert: p(0, 0), uVector: p(1, 0), vVector: p(0, 1), imageSize: { x: 10, y: 10 }, displayFlags: 7, clipping: false, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 1, clipBoundary: [{ x: -0.5, y: -0.5 }, { x: 9.5, y: 9.5 }] } as unknown as Entity;
+    const w = writeDwg(docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity, solid, image), { version: 'AC1015' });
+    expect(model(w.data).sort()).toEqual(['IMAGE', 'LINE', 'POLYLINE']);
+    expect(w.warnings.find((x) => x.code === 'entity.acis_as_wires')).toBeDefined();
+    expect(valuesOf(w.warnings)).toEqual({ 투명도: 3 });
+  });
+});
+
+describe('729차 ③ 놓을 수 없는 원호 정렬 문자를 뺄 때(arctext.dropped) 저장 전 확인에 보이고 그 값은 세지 않는다', () => {
+  const valuesOf = (warnings: ReadWarning[]) => (warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+  /** 원호 정렬 문자(트루컬러·투명도·선가중치·선종류 축척). 왼쪽·오른쪽 간격띄우기가 호를 다 차지하면 놓을 수 없다 */
+  const arcText = (offset: number): CadDocument => {
+    const doc = createNewDocument('metric');
+    const e = {
+      ...entityDefaults(),
+      ...arcTextDefaults(),
+      color: { aci: 1, rgb: 0x123456 },
+      transparency: 50,
+      lineweight: 35,
+      ltscale: 2,
+      type: 'ARCALIGNEDTEXT',
+      handle: 'A729',
+      text: 'ABC',
+      center: { x: 0, y: 0, z: 0 },
+      radius: 10,
+      startAngle: 0,
+      endAngle: Math.PI,
+      style: 'Standard',
+      height: 1,
+      alignment: 4,
+      leftOffset: offset,
+      rightOffset: offset,
+    } as unknown as Entity;
+    doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+    doc.entityIndex.set(e.handle, e);
+    return doc;
+  };
+
+  it.each(FORMATS)('$ext AC$ver: 다시 읽으면 없고, 저장 전 확인에 빠짐 줄 하나만', (f) => {
+    const w = writeAs(arcText(20), f);
+    expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities).toEqual([]);
+    // 전에는 확인에 없고(저장 뒤 「참고:」로만) R2000·R12에서는 뺀 문자의 투명도·트루컬러 …를 「객체는 남습니다」에 셌다
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(['배치할 수 없는 원호 정렬 문자를 쓰지 않았습니다. (1)']);
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it.each([dxf, dwg].map((x) => FORMATS.find((f) => x(f) && f.ver === 1015)!))('가드 — $ext AC$ver: 놓을 수 있는 원호 정렬 문자는 블록 참조로 남아 그 값을 센다', (f) => {
+    const w = writeAs(arcText(0), f);
+    expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['ARCALIGNEDTEXT']);
+    expect(saveLosses(w.warnings)).toHaveLength(1);
+    expect(valuesOf(w.warnings)).toEqual(dxf(f) ? { 투명도: 1, 트루컬러: 1 } : { 투명도: 1 });
   });
 });

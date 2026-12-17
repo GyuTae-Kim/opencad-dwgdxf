@@ -82,6 +82,8 @@ export interface PEnt {
   seqend?: number;
   /** R2000에 ACIS 객체로 쓸 SAT(판 1 자료 바이트, 감춘 것) */
   acisSat?: Uint8Array;
+  /** 이것을 낸 문서 객체(729차 — 나누거나 바꾼 것도 원래 객체로, WCtx.gone) */
+  src?: Entity;
 }
 
 const ACIS_ENTITIES = new Set(['REGION', '3DSOLID', 'BODY', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE', 'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'NURBSURFACE']);
@@ -381,6 +383,9 @@ export class WCtx {
   private readonly lostXdicts = new Set<string>();
   /** 다중 지시선을 나눌 때 푸는 문자 스타일·블록 이름 */
   private mlNames: MLeaderNames | undefined;
+  /** 계획하는 문서 객체(planEntity가 PEnt.src로 단다)와 R2018 첫 단에 합친 다른 단(빠진 것이 아니다) */
+  private planning: Entity | undefined;
+  private readonly folded = new Set<Entity>();
 
   constructor(doc: CadDocument, ver: number, warnings: ReadWarning[], useRaw = true) {
     this.useRaw = useRaw;
@@ -780,11 +785,13 @@ export class WCtx {
       const cols = this.ver >= R2018 ? columnsForR2018(pb.def.entities) : null;
       for (const e0 of pb.def.entities) {
         let e = e0;
+        this.planning = e0;
         if (cols?.has(e0)) {
           const merged = cols.get(e0);
           if (!merged) {
             // 첫 단에 합친 다른 단(개수만큼 센다 — 저장 뒤 참고)
             this.warn('mtext.columns_merged', COLUMNS_MERGED);
+            this.folded.add(e0);
             continue;
           }
           e = merged;
@@ -852,6 +859,7 @@ export class WCtx {
         if (pe) pb.ents.push(pe);
       }
     }
+    this.planning = undefined;
     if (Object.keys(acisWires).length) this.warn('entity.acis_as_wires', 'ACIS 자료를 이 버전으로 쓸 수 없어 ACIS 객체를 와이어(3D 폴리선)로 썼습니다.', { types: acisWires });
     // ACAD_TABLE을 바꿔 쓸 때 가리키는 블록이 있어야 한다
     for (const pb of this.blocks) {
@@ -875,7 +883,7 @@ export class WCtx {
 
   private planEntity(e: Entity, dropped: Record<string, number>): PEnt | null {
     const h = this.take(e.handle);
-    const pe: PEnt = { e, h };
+    const pe: PEnt = { e, h, src: this.planning };
     // DXF의 AutoCAD 연관 배열: 연관 객체는 DWG로 못 쓰므로 이 앱의 배열 기록을 붙여 쓴다(assocarray.ts)
     if (e.type === 'INSERT' && e.reactors?.length && (this.acadArrays ??= hasAcadArrays(this.doc))) {
       const xdata = arrayRecordXData(this.doc, e);
@@ -923,6 +931,22 @@ export class WCtx {
     if (pe.subs) for (const s of pe.subs) this.live.add(s);
     if (pe.seqend) this.live.add(pe.seqend);
     return pe;
+  }
+
+  /**
+   * 통째로 쓰지 않은 문서 객체(729차 — 계획(plan)과 도형 쓰기(EntityWriter.writeBlock) 뒤에 부른다): 그 판에 없거나 쓸 수 없어 뺀 것과 쓰다 실패한 것.
+   * 저장 전 확인의 값 셈(io/verloss.ts versionLosses)이 이것으로 가른다 — 전에는 쓰기 전에 세어 그림 없는 ACIS·모르는 객체·그림 블록 없는 표의 투명도를
+   * 「객체는 남습니다」에 한 번 더 셌다(DXF 쓰기의 gone과 같다 — 728차)
+   */
+  gone(): Set<Entity> {
+    const kept = new Set<Entity>(this.folded);
+    for (const pb of this.blocks) for (const pe of pb.ents) if (pe.src) kept.add(pe.src);
+    const out = new Set<Entity>();
+    for (const pb of this.blocks) {
+      if (pb.def.flags & 12 && pb !== this.modelBlock && pb !== this.paperBlock) continue;
+      for (const e of pb.def.entities) if (!kept.has(e)) out.add(e);
+    }
+    return out;
   }
 
   private planLayouts(): void {

@@ -30,6 +30,9 @@ const QUIET_OBJECTS = new Set(['MATERIAL', 'VISUALSTYLE', 'ACDBSECTIONVIEWSTYLE'
 const ENTITY_DROPS = new Set([
   'dwg.write_entity_dropped',
   'dwg.write_object_failed',
+  // 쓰다 실패해 뺀 도형(729차 — 전에는 저장 뒤 「참고:」로만 적었다), 놓을 수 없어 뺀 원호 정렬 문자(io/arctext.ts)
+  'dwg.write_entity_failed',
+  'arctext.dropped',
   'entity.invalid_dropped',
   'entity.acis_dropped',
   'entity.unknown_dropped',

@@ -22,6 +22,7 @@ import { defaultTableStyle } from '../../src/edit/table/style';
 import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { writeDxf } from '../../src/io/dxf/writer';
+import { arcTextDefaults } from '../../src/text/arctext';
 import { makeApp, settle } from '../polish/real-app';
 import { PROXY_GFX, autocadOldDxf } from '../robust/savekeep';
 
@@ -422,5 +423,78 @@ describe('728차 ②: 저장하는 여러 길(QSAVE·SAVEAS 대화상자·FILEDI
     expect(h.saves).toEqual(['dwg-AC1018', 'dwg-AC1032', 'dxf-AC1015-이진']);
     expect(h.downloads).toEqual(['plan 728.dwg', 'plan 728.dwt', 'out728.dxf']);
     expect(h.out()).toContain('현재 파일 형식: AutoCAD 2004/LT2004 도면 (*.dwg)');
+  });
+});
+
+describe('729차: 진짜 App에서 DWG로 저장 — 쓰기가 실제로 뺀 도형의 값은 세지 않고, 놓을 수 없는 원호 정렬 문자는 저장 전 확인에 묻고 저장 뒤 다시 적지 않는다', () => {
+  const p = (x: number, y: number) => ({ x, y, z: 0 });
+  /** 실제 DWG 쓰기로 저장하는 App(그 판으로 연 도면) */
+  const dwgApp = (ver: string) => {
+    const h = setup([]);
+    h.doc.format = 'dwg';
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = writeDwg(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    return { ...h, files };
+  };
+  const confirmRows = async (h: ReturnType<typeof dwgApp>): Promise<string[]> => {
+    await until(() => !!document.querySelector('.dialog .save-loss') || h.downloads.length > 0);
+    return [...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '');
+  };
+  const pressSave = async (h: ReturnType<typeof dwgApp>): Promise<void> => {
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined)?.click();
+    await until(() => h.downloads.length > 0);
+  };
+  const model = (b: Uint8Array) => readCadFile(b).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type);
+
+  it('R2000 DWG: 자료 없는 3DSOLID(빠짐)와 선(남음)에 투명도 — 「객체는 남습니다」는 선의 투명도 1만(전에는 빠지는 3DSOLID까지 2)', async () => {
+    const h = dwgApp('AC1015');
+    const s = h.st.session;
+    const solid = { ...entityDefaults(), transparency: 50, type: '3DSOLID', handle: s.newHandle() } as Entity;
+    const line = { ...entityDefaults(), transparency: 50, type: 'LINE', handle: s.newHandle(), start: p(0, 0), end: p(5, 5) } as Entity;
+    s.commit({ label: '3DSOLID·LINE', ops: [solid, line].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    void h.app.run('QSAVE');
+    expect(await confirmRows(h)).toEqual([
+      '바뀜: 이 형식·버전에 자리가 없는 값을 뺐습니다(객체는 남습니다). (1) 투명도 1',
+      '빠짐: 이 버전으로 쓸 수 없는 도형 1개를 뺐습니다(원본 자료가 없거나 다른 버전). (1) 3DSOLID',
+    ]);
+    await pressSave(h);
+    expect(h.saves).toEqual(['dwg-AC1015']);
+    expect(model(h.files[0]!)).toEqual(['LINE']);
+  });
+
+  it.each(['AC1032', 'AC1015'])('%s DWG: 놓을 수 없는 원호 정렬 문자 — 저장 전 확인에 묻고(전에는 묻지 않고 저장 뒤 「참고:」로만), 저장한 뒤 다시 적지 않는다', async (ver) => {
+    const h = dwgApp(ver);
+    const s = h.st.session;
+    const text = {
+      ...entityDefaults(),
+      ...arcTextDefaults(),
+      transparency: 50,
+      type: 'ARCALIGNEDTEXT',
+      handle: s.newHandle(),
+      text: 'ABC',
+      center: p(0, 0),
+      radius: 10,
+      startAngle: 0,
+      endAngle: Math.PI,
+      style: 'Standard',
+      height: 1,
+      alignment: 4,
+      leftOffset: 20,
+      rightOffset: 20,
+    } as unknown as Entity;
+    s.commit({ label: 'ARCTEXT', ops: [{ kind: 'add', block: MODEL_SPACE, entity: text }] });
+    void h.app.run('QSAVE');
+    // R2000에서 전에는 빠지는 문자의 「투명도 1」을 「객체는 남습니다」로 물었다
+    expect(await confirmRows(h)).toEqual(['빠짐: 배치할 수 없는 원호 정렬 문자를 쓰지 않았습니다. (1)']);
+    await pressSave(h);
+    expect(h.saves).toEqual([`dwg-${ver}`]);
+    expect(model(h.files[0]!)).toEqual([]);
+    expect(h.out().filter((l) => l.includes('원호 정렬 문자'))).toEqual([]);
   });
 });

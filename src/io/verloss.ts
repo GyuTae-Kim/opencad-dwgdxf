@@ -258,7 +258,7 @@ function changedDocVar(key: string, raw: unknown): string | null {
 
 /**
  * ver·ext로 쓸 때 조용히 빠질 값의 경고(종류마다 개수). 다른 경고가 이미 알리는 것(R12에 없는 객체, 나누거나 바꾼 객체)은 넣지 않는다.
- * gone: 쓰기가 실제로 통째로 뺀 도형(728차 — DXF 쓰기가 넘긴다, io/dxf/writer.ts). 없으면(DWG 쓰기 — 쓰기 전에 센다) 그 판에 없는 밑그림만 뺀다고 본다
+ * gone: 쓰기가 실제로 통째로 뺀 도형(728차 — DXF 쓰기가 넘긴다, io/dxf/writer.ts · 729차 — DWG 쓰기도 도형을 쓴 뒤 넘긴다, io/dwg/writer/index.ts). 없으면 그 판에 없는 밑그림만 뺀다고 본다
  */
 export function versionLosses(doc: CadDocument, ext: Ext, ver: number, gone?: (e: Entity) => boolean): ReadWarning[] {
   const dxf = ext === 'dxf';

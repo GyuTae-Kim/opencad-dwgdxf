@@ -343,7 +343,8 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
   // 통째로 쓰지 않은 객체(728차 — 쓰기가 실제로 뺀 것): 옛 판에 맞춰 바꾼 문서의 객체는 같은 핸들로 원래 문서의 객체와 짝짓는다
   const goneHandles = new Set([...res.gone].map((e) => e.handle.toUpperCase()).filter(Boolean));
-  const gone = (e: Entity): boolean => res.gone.has(e) || (!!e.handle && goneHandles.has(e.handle.toUpperCase()));
+  // 놓을 수 없어 뺀 원호 정렬 문자(729차 — 쓰기 앞에서 빠져 res.gone에 없다)
+  const gone = (e: Entity): boolean => res.gone.has(e) || arc.gone.has(e) || (!!e.handle && goneHandles.has(e.handle.toUpperCase()));
   res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver, gone));
   if (asked && asked !== version) res.warnings.push({ code: 'version.changed', message: `${asked}로는 쓸 수 없어 ${version}로 썼습니다.`, detail: { from: asked, to: version } });
   if (res.unencodable.size && !escapeNonAscii) {
