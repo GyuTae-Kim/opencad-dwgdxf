@@ -129,6 +129,7 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 | R2004 미만 | ACAD_TABLE·ARC_DIMENSION·LARGE_RADIAL_DIMENSION → 그림 블록의 INSERT(블록이 없으면 뺀다). 트루컬러·투명도·그라데이션·MTEXT 배경은 쓰지 않는다(R2000은 표본 꼴 MTEXT 배경을 ACAD_MTEXT_BBRT 확장 자료로 — 140차) |
 | R2010 미만 | MESH → 폴리페이스 POLYLINE(면이 4점보다 많으면 부채꼴 삼각형 — `io/mlexplode.ts` `meshPolyface`). PDFUNDERLAY·PDFDEFINITION 빠짐 |
 | (DWG 쓰기) | R2004·R2000 DWG도 위 나선·메시·밑그림·호 길이/꺾기 반지름 치수를 같은 꼴로 쓴다(726차 — `io/dwg/writer/context.ts` `olderForm`, 같은 판 원본 본문은 그대로). 다중 지시선·표는 725차 |
+| (같은 판 원본) | 위 종류(다중 지시선·표·나선·메시·밑그림·호 길이/꺾기 반지름 치수)를 그 판보다 옛 판 DXF에서 읽으면 리더가 원본 태그와 프록시 그림(92·310)을 남긴다(`rawkeep.ts`). 같은 판 DXF로 고치지 않고(지문 — 공통 칸·핸들 포함) 쓰면 바꾸지 않고 그대로 쓰고, 그 스타일·정의도 둔다(727차 — DWG의 같은 판 원본 본문처럼) |
 | R2018 미만 | MTEXT 단은 단 객체·확장 자료로(`io/mtextcols.ts` — 나눌 근거가 없는 꼴은 단 정보 빠짐), 여러 줄 속성은 한 줄 속성 + ACAD_MLATT 기록으로(`io/mlattr-write.ts`) |
 | R12 | LWPOLYLINE → POLYLINE, ELLIPSE·SPLINE → 2D/3D 폴리선 근사, MTEXT → 줄마다 TEXT, LEADER → 3D 폴리선, 위 변환 모두. XLINE·RAY·HATCH·MPOLYGON·TOLERANCE·MLINE·IMAGE·WIPEOUT 등은 뺀다(`r12.unsupported`). 배치는 하나(*Paper_Space)만, 블록 이름 $MODEL_SPACE·$PAPER_SPACE, 선종류 표에 ByBlock·ByLayer 없음, 하위 클래스 표지·소유자·OBJECTS·CLASSES·BLOCK_RECORD 없음, 확장 자료 1071 → 1070/1040(앱의 필드 기록 `OPENCAD_FIELD`는 조각 수를 1070으로도 읽는다 — 719차) |
 

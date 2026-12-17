@@ -4,7 +4,7 @@
  * 취소하면 파일을 내지 않고(도면은 고친 상태 그대로), 확인하면 저장한다. 손실이 없으면 묻지 않는다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type Entity, MODEL_SPACE, entityDefaults } from '../../src/core/model';
+import { type CadDocument, type Entity, MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { packMesh } from '../../src/core/meshdata';
 import { makeMLeader } from '../../src/app/annotate';
 import { dimensionBlockOps } from '../../src/app/dimcmds';
@@ -21,6 +21,7 @@ import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { makeApp, settle } from '../polish/real-app';
+import { PROXY_GFX, autocadOldDxf } from '../robust/savekeep';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
 vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
@@ -29,8 +30,8 @@ vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), Ou
 
 afterEach(() => document.body.replaceChildren());
 
-function setup(warnings: { code: string; message: string; count?: number; detail?: Record<string, unknown> }[]) {
-  const h = makeApp();
+function setup(warnings: { code: string; message: string; count?: number; detail?: Record<string, unknown> }[], init?: (doc: CadDocument) => void) {
+  const h = makeApp(init);
   h.doc.format = 'dwg';
   h.doc.version = 'AC1021';
   registerSaveCommands(h.app);
@@ -260,5 +261,36 @@ describe('726차: 나선·메시·PDF 밑그림·호 길이 치수가 있는 도
     expect(dwg.rows.some((r) => r.includes('치수 종류를 치수 그림 블록의 삽입으로 썼습니다'))).toBe(ver === 'AC1015');
     expect(dwg.types).toEqual(dxf.types);
     expect(dwg.types).toEqual([ver === 'AC1015' ? 'INSERT' : 'DIMENSION', 'POLYLINE', 'SPLINE']);
+  });
+});
+
+describe('727차: AutoCAD가 쓴 꼴의 R2004·R2000 DXF(다중 지시선과 그 프록시 그림)를 열어 고치지 않고 QSAVE하면 묻지 않고 원본 그대로 쓴다', () => {
+  it.each(['AC1018', 'AC1015'])('%s', async (ver) => {
+    // MLEADER 명령과 같은 꼴의 다중 지시선 하나가 있는 새 도면을 AutoCAD가 쓴 꼴의 옛 판 DXF로
+    const src = setup([]);
+    const ml = { ...makeMLeader(src.app, { x: 10, y: 20 }, { x: 30, y: 25 }, 'L727', 2.5, { lineType: 1, landing: true, doglegLength: 8 }), handle: src.st.session.newHandle() };
+    src.st.session.commit({ label: 'MLEADER', ops: [{ kind: 'add', block: MODEL_SPACE, entity: ml }] });
+    const bytes = autocadOldDxf(src.doc, Number(ver.slice(2)));
+    document.body.replaceChildren();
+
+    const h = setup([], (doc) => void Object.assign(doc, readCadFile(bytes, 't.dxf')));
+    h.doc.format = 'dxf';
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = writeDxf(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 0 || !!document.querySelector('.dialog'));
+    // 전에는 「MULTILEADER를 선·문자·블록으로 분해했습니다」와 빠지는 MLEADERSTYLE을 물었다
+    expect(document.querySelector('.dialog')).toBeNull();
+    expect(h.saves).toEqual([`dxf-${ver}`]);
+    expect(h.out().filter((l) => l.startsWith('참고'))).toEqual([]);
+    const back = readCadFile(files[0]!);
+    const mls = back.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'MULTILEADER');
+    expect(mls.map((e) => [e.handle, Buffer.from(e.dxfRaw?.graphics ?? []).toString('hex').toUpperCase()])).toEqual([[ml.handle, PROXY_GFX]]);
   });
 });

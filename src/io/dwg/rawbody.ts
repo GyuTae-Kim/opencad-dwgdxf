@@ -27,6 +27,7 @@ const COMMON = new Set([
   'material',
   'hyperlink',
   'dwgRaw',
+  'dxfRaw',
   'graphics',
 ]);
 

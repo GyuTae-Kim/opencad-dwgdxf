@@ -106,6 +106,8 @@ function invalid(e: Entity): boolean {
 function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
   const ver = ctx.ver;
   const r12 = ver <= 1009;
+  // 727차: 그 판보다 새 종류라도 같은 판 DXF에서 읽어 고치지 않았으면 원본 태그(AutoCAD가 쓴 프록시 그림 포함)를 그대로 쓴다(DWG 쓰기처럼 — io/dxf/rawkeep.ts)
+  if (e.dxfRaw && ctx.keptRaw(e)) return null;
   if (invalid(e)) {
     ctx.warn('entity.invalid_dropped', '모양이 잘못된 객체를 쓰지 않았습니다.', e.type);
     return [];

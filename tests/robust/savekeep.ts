@@ -18,6 +18,7 @@ import { type Overrides, applyOverrides } from '../../src/edit/annot/override';
 import { readHyperlink, withHyperlink } from '../../src/edit/hyperlink';
 import { dictVarOps, readDictVar } from '../../src/edit/annoscale';
 import { DEFAULT_HEADER, HEADER_VARS } from '../../src/io/dxf/headervars';
+import { writeDxf } from '../../src/io/dxf/writer';
 import { EditSession, applyOps } from '../../src/edit/session';
 import { LOCK_CONTENT, LOCK_FORMAT, type TableData, createTable, mergeCells, setAlign, setFill, setLock, setText, setTextColor, setTextHeight, setTextStyle } from '../../src/edit/table/model';
 import { type TableStyle, defaultTableStyle } from '../../src/edit/table/style';
@@ -638,4 +639,27 @@ export function escapedStrings(doc: CadDocument): string[] {
   };
   for (const k of ['header', 'layers', 'linetypes', 'textStyles', 'dimStyles', 'appIds', 'blockRecords', 'layouts', 'blocks', 'objects'] as const) walk(doc[k], k);
   return out;
+}
+
+/** 727차: 옛 판 DXF에 AutoCAD가 그 판보다 새 종류와 함께 쓰는 프록시 그림(공통 칸 92·310 — DXF 참조서 「Common Group Codes for Entities」)의 본뜬 바이트 */
+export const PROXY_GFX = 'DEADBEEF01020304';
+const NEWER = /^(MULTILEADER|ACAD_TABLE|HELIX|MESH|PDFUNDERLAY|DWFUNDERLAY|DGNUNDERLAY|ARC_DIMENSION|LARGE_RADIAL_DIMENSION)$/;
+
+/**
+ * AutoCAD가 쓴 꼴의 옛 판(ver) DXF(727차): 도면을 그 종류가 다 있는 R2010 DXF로 쓰고 판 표시($ACADVER)를 ver로 바꾼 뒤, 그 판보다 새 종류마다
+ * AcDbEntity 뒤에 프록시 그림(92·310)을 붙인다 — AutoCAD는 그 종류를 옛 판에도 그대로 쓰고 그림을 함께 쓴다(725차 근거). 그 판에 있는 종류에도 붙지만
+ * 리더는 그 판보다 새 종류의 것만 남긴다
+ */
+export function autocadOldDxf(doc: CadDocument, ver: number): Uint8Array {
+  const lines = new TextDecoder().decode(writeDxf(doc, { version: 'AC1024' }).data).split(/\r?\n/);
+  const out: string[] = [];
+  let type = '';
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const c = lines[i]!.trim();
+    const v = lines[i + 1]!;
+    if (c === '0') type = v.trim();
+    out.push(lines[i]!, c === '1' && out[out.length - 1] === '$ACADVER' ? `AC${ver}` : v);
+    if (c === '100' && v.trim() === 'AcDbEntity' && NEWER.test(type)) out.push(' 92', String(PROXY_GFX.length / 2), '310', PROXY_GFX);
+  }
+  return new TextEncoder().encode(out.join('\n') + '\n');
 }

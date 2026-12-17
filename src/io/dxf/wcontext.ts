@@ -11,6 +11,7 @@ import type {
   CadDocument,
   CadObject,
   DictionaryObject,
+  DxfRawEntity,
   DimStyle,
   Entity,
   GenericObject,
@@ -40,6 +41,7 @@ import { defaultLayout } from '../../core/finalize';
 import { HandleSet } from '../../core/handleset';
 import { type DxfVersion, rawTagsValid, versionNum } from './tagwriter';
 import { convertEntity } from './wconvert';
+import { dxfRawFor } from './rawkeep';
 import { CTX_TYPES } from '../annoscale';
 import type { TextEngine } from '../../text/layout';
 import { COLUMNS_MERGED, columnsForR2018, linkColumnHead, splitColumnsForLegacy } from '../mtextcols';
@@ -245,6 +247,10 @@ export class WriteContext {
 
   /** 버전에 맞게 바꾼 객체: 문서 객체 → 실제로 쓸 객체들(부분 저장용) */
   readonly converted = new Map<Entity, Entity[]>();
+  /** 그 판보다 새 종류의 같은 판 원본 태그(727차 — 없으면 null) */
+  private readonly rawOf = new Map<Entity, DxfRawEntity | null>();
+  /** 원본 태그 그대로 쓰는 다중 지시선·표·밑그림이 있어 그 판에 없어도 두는 스타일·정의(DWG 쓰기 keepOld와 같다 — 725·726차) */
+  private readonly keepOld = new Set<string>();
   private refLtypes = new Set<string>();
   private refStyles = new Set<string>();
   private refBlocks = new Map<string, string>();
@@ -1108,9 +1114,25 @@ export class WriteContext {
     return ok;
   }
 
+  /**
+   * 727차: 그 판보다 새 종류를 같은 판 DXF에서 읽어 고치지 않았으면 그 원본 태그(프록시 그림 포함) — 바꾸지 않고 그대로 쓴다(io/dxf/rawkeep.ts).
+   * 다중 지시선·표면 그 스타일, 밑그림이면 그 정의도 그 판에 두고 쓴다
+   */
+  keptRaw(e: Entity): DxfRawEntity | undefined {
+    let r = this.rawOf.get(e);
+    if (r === undefined) {
+      r = (e.dxfRaw && this.ver > 1009 && dxfRawFor(e, this.ver)) || null;
+      this.rawOf.set(e, r);
+      if (r && e.type === 'MULTILEADER') this.keepOld.add('MLEADERSTYLE');
+      if (r && e.type === 'ACAD_TABLE') this.keepOld.add('TABLESTYLE');
+      if (r && e.type.endsWith('UNDERLAY')) this.keepOld.add(e.type.replace('UNDERLAY', 'DEFINITION'));
+    }
+    return r ?? undefined;
+  }
+
   private checkObject(o: CadObject): boolean {
     const min = OBJECT_MIN_VERSION[o.type];
-    if (min && this.ver < min) return false;
+    if (min && this.ver < min && !this.keepOld.has(o.type)) return false;
     switch (o.type) {
       case 'DICTIONARY':
       case 'ACDBDICTIONARYWDFLT':
