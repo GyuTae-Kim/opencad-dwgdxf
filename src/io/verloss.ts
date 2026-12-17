@@ -11,6 +11,8 @@ import { shadePlotOf } from '../core/finalize';
 import { DIM_OLD_XDATA, DIM_VAR_CODES, DIM_VAR_DEFAULTS } from '../core/dimvars';
 import type { AttribEntity, BlockRecord, CadColor, CadDocument, CadObject, DictionaryObject, DimStyle, Entity, GenericObject, HeaderValue, Layout, Linetype, MLeaderStyleObject, MLineStyleObject, MTextEntity, PlotSettingsObject, ReadWarning, ScaleObject, XRecordObject } from '../core/model';
 import { tableKey } from '../core/model';
+import { dictOf } from '../edit/annoscale/scales';
+import { dictVarOps, readDictVar } from '../edit/annoscale/vars';
 import { compareVar, normalizeStored } from '../edit/compare/settings';
 import { dimStyleOf } from '../edit/dim/vars';
 import { fieldCount } from '../edit/field/store';
@@ -107,6 +109,37 @@ export function oldVersionForWrite(doc: CadDocument, ver: number, text?: TextEng
     changed ||= styles.size > 0 || recs.size > 0;
   }
   return { doc: changed ? out : doc, warnings: loose ? [{ code: 'mtext.frame_as_polyline', message: FRAME_AS_POLYLINE, count: loose }] : [] };
+}
+
+/**
+ * 파일 밖 도면 변수(`memoVars` — 이름 있는 객체 사전이 없던 도면(R12 DXF 등)에서 바꾼 DIMLAYER·FIELDEVAL·도면 비교 변수, app/docvars.ts)를
+ * R13 뒤 판으로 쓸 때 도면 변수 사전(AcDbVariableDictionary)의 DICTIONARYVAR로 둔 문서(723차). 루트 사전이 없으면 그것부터 만든다 —
+ * 그 판의 쓰기는 어차피 루트 사전을 만들어 쓰므로 자리가 있고, 사전 있는 도면에서 바꾼 같은 변수는 거기 남는다(640·639·641차).
+ * 전에는 R2018 DWG·DXF로 저장해도 빠지고 저장 전 확인에도 없었다. R12는 자리가 없어 versionLosses가 도면 변수로 센다.
+ * 사전에 이미 있는 변수는 그 값을 둔다(앱도 그 값을 읽는다 — docVar). 원래 문서는 바꾸지 않는다(바꿀 것이 없으면 그대로)
+ */
+export function memoVarsForWrite(doc: CadDocument, ver: number): CadDocument {
+  if (ver <= 1009 || !doc.memoVars?.size) return doc;
+  const out: CadDocument = { ...doc, objects: new Map(doc.objects) };
+  let next = 0;
+  const newHandle = (): string => {
+    if (!next) next = nextHandle(doc);
+    return (next++).toString(16).toUpperCase();
+  };
+  if (!dictOf(out, out.rootDictionary)) {
+    const h = newHandle();
+    out.objects.set(h, { type: 'DICTIONARY', handle: h, owner: '0', entries: new Map(), hardOwner: false, cloning: 1 } as DictionaryObject);
+    out.rootDictionary = h;
+  }
+  for (const [name, value] of doc.memoVars) {
+    if (readDictVar(doc, name) !== undefined) continue;
+    for (const op of dictVarOps(out, name, value, newHandle)) {
+      if (op.kind !== 'object') continue;
+      if (op.after) out.objects.set(op.key, op.after);
+      else out.objects.delete(op.key);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -208,7 +241,12 @@ function lostDocVar(o: GenericObject, keys: ReadonlyMap<string, { key: string; d
   const at = keys.get(o.handle.toUpperCase());
   const raw = o.raw?.find((t) => t.code === 1)?.value;
   if (!at || raw === undefined || keys.get(at.dict)?.key.toUpperCase() !== 'ACDBVARIABLEDICTIONARY') return null;
-  const name = at.key.toUpperCase();
+  return changedDocVar(at.key, raw);
+}
+
+/** 앱이 읽는 도면 변수가 처음 값이 아니면 그 이름(대문자 — 사전의 DICTIONARYVAR와 파일 밖 칸 memoVars가 함께 쓴다, 723차) */
+function changedDocVar(key: string, raw: unknown): string | null {
+  const name = key.toUpperCase();
   const v = String(raw).trim();
   // DIMLAYER: 빈 글·「.」은 현재 도면층(처음 값). FIELDEVAL: 0~31 정수가 아니면 앱이 처음 값 31로 읽는다
   if (name === 'DIMLAYER') return v && v !== '.' ? name : null;
@@ -403,6 +441,12 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     if (k.startsWith('$DIM') && cur && sameValue(v, cur.vars[k.slice(1)] as HeaderValue | undefined)) continue;
     header[k] = 1;
   }
+  // 파일 밖 도면 변수(사전 없는 도면 — memoVarsForWrite가 R13 뒤 판에는 사전에 둔다): R12에는 자리가 없다(723차)
+  if (r12 && doc.memoVars)
+    for (const [n, v] of doc.memoVars) {
+      const lost = readDictVar(doc, n) === undefined ? changedDocVar(n, v) : null;
+      if (lost) lostVars.push(lost);
+    }
   for (const n of lostVars) header[n] = 1;
 
   const out: ReadWarning[] = [];

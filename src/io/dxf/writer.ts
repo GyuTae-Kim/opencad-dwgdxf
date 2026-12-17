@@ -17,7 +17,7 @@ import { writeObjects } from './wobjects';
 import { writeTables } from './wtables';
 import { arcTextsForWrite } from '../arctext';
 import { multilineAttribsForWrite } from '../mlattr-write';
-import { oldVersionForWrite, versionLosses } from '../verloss';
+import { memoVarsForWrite, oldVersionForWrite, versionLosses } from '../verloss';
 import { activeVport, vportSnap } from '../vportsnap';
 import { drawingProps } from '../dwgprops';
 
@@ -336,8 +336,9 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   const docCp = (typeof doc.header.get('$DWGCODEPAGE') === 'string' ? (doc.header.get('$DWGCODEPAGE') as string) : doc.codepage) || 'ANSI_1252';
   const codepage = (options.codepage ?? docCp).toUpperCase();
   const escapeNonAscii = options.escapeNonAscii ?? !options.codepage;
-  const arc = arcTextsForWrite(doc, 'dxf', version);
   const ver = versionNum(version);
+  // 사전 없는 도면의 파일 밖 도면 변수는 R13 뒤 판의 도면 변수 사전에(723차 — R12는 versionLosses가 센다)
+  const arc = arcTextsForWrite(memoVarsForWrite(doc, ver), 'dxf', version);
   const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, version), ver, options.text);
   const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
   res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver));

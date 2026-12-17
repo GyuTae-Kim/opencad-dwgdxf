@@ -37,6 +37,9 @@ import { blockAnnotative } from '../../src/edit/annoscale/xdata';
 import { encodeFieldXData } from '../../src/edit/field/store';
 import type { EditOp } from '../../src/edit/session';
 import { writeDxf } from '../../src/io/dxf/writer';
+import { writeDwg } from '../../src/io/dwg';
+import { HEADER_DROPPED } from '../../src/io/verloss';
+import { saveLossLines, saveLosses } from '../../src/app/saveloss';
 import { readCadFile } from '../../src/io/index';
 import { insert, text as atext } from '../annoscale/helpers';
 import { text } from '../edit/make';
@@ -432,5 +435,22 @@ describe('701차 C: 비교 중 표시 설정 바꿈은 다시 비교하지 않�
     await feed(t.h, 'COMPARESHOWRC', ['0']);
     await follow(s);
     expect(recompared(t)).toBe(1);
+  });
+});
+
+describe('723차 ②: 사전 없는 도면(R12)에서 명령으로 바꾼 도면 변수를 다른 판으로 저장하면 남고, R12로 저장하면 저장 전 확인에 보인다', () => {
+  it('R12 도면 B FIELDEVAL 5·COMPARETEXT 0 → DWG 2018·2004·DXF 2018로 쓰고 다시 열면 5·0, R12 DXF로는 두 변수가 「없는 도면 변수」', async () => {
+    const t = setup(r12Doc());
+    await use(t, t.b);
+    await feed(t.h, 'FIELDEVAL', ['5']);
+    await feed(t.h, 'COMPARETEXT', ['0']);
+    const kept = [writeDwg(t.b.doc, { version: 'AC1032' }), writeDwg(t.b.doc, { version: 'AC1018' }), writeDxf(t.b.doc, { version: 'AC1032' })].map((w) => {
+      const back = readCadFile(w.data, 'b.dwg');
+      return [fieldEval(back), getCompareVar('COMPARETEXT', back)];
+    });
+    const r12 = saveLossLines(saveLosses(writeDxf(t.b.doc, { version: 'AC1009' }).warnings)).find((l) => l.startsWith(HEADER_DROPPED)) ?? '';
+    const r = { kept, r12: ['FIELDEVAL', 'COMPARETEXT'].filter((k) => r12.includes(k)), memo: [...(t.b.doc.memoVars ?? [])].length, root: t.b.doc.rootDictionary ?? '' };
+    console.log(`723 ② ${JSON.stringify(r)}`);
+    expect(r).toEqual({ kept: [[5, 0], [5, 0], [5, 0]], r12: ['FIELDEVAL', 'COMPARETEXT'], memo: 2, root: '' });
   });
 });

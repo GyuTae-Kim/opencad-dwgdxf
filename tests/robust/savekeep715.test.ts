@@ -31,7 +31,7 @@ import { readCadFile } from '../../src/io';
 import { writeDwg } from '../../src/io/dwg';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
-import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, fullDocument, readDynamic, readTableField, tableFieldDocument } from './savekeep';
+import { type Cell, type Fmt, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
 import { viewport as viewportEntity } from '../layertools/helpers';
 
 const FORMATS: Fmt[] = [
@@ -463,5 +463,68 @@ describe('722차 ② R12로 저장: 도면 변수 사전의 DIMLAYER·FIELDEVAL�
     for (const vals of [{ DIMLAYER: '.', FIELDEVAL: '31', COMPARETEXT: '1', COMPARERCMARGIN: '5' }, { DIMLAYER: '' }] as Record<string, string>[]) {
       expect(saveLossLines(saveLosses(writeDxf(varsDocument(vals), { version: 'AC1009' }).warnings)), JSON.stringify(vals)).toEqual([]);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 723차
+// ---------------------------------------------------------------------------
+
+const writeAs = (doc: CadDocument, f: Fmt) => (dwg(f) ? writeDwg(doc, { version: `AC${f.ver}` as never }) : writeDxf(doc, { version: `AC${f.ver}` as never }));
+
+describe('723차 ① 한글이 이름 밖에만 있는 도면(ANSI_1252) — 왕복에서 그 글 그대로(R2007 전 DWG가 \\U+XXXX로 쓰고 그 글 그대로 읽지 않는다)', () => {
+  it.each(FORMATS.filter((f) => !r12(f)))('$ext AC$ver', (f) => {
+    const { doc, line } = outsideNamesDocument();
+    const w = writeAs(doc, f);
+    const back = readCadFile(w.data);
+    const want = readOutsideNames(doc, line);
+    // R2000 머리말에 없는 변수는 빠지고 저장 전 확인에 보인다(716차 ③)
+    if (!headerIn('$PROJECTNAME', f)) {
+      want.$PROJECTNAME = undefined;
+      expect(tells(w.warnings, ['version.header_dropped', '$PROJECTNAME'])).toBe(true);
+    }
+    expect(readOutsideNames(back, line)).toEqual(want);
+    expect(escapedStrings(back)).toEqual([]);
+    // R2007 전 DWG는 한글을 담는 코드 페이지를 골라 알린다(R2007 뒤는 유니코드)
+    if (dwg(f) && f.ver < 1021) {
+      expect(back.codepage).toBe('ANSI_949');
+      expect(tells(w.warnings, ['dwg.write_codepage'])).toBe(true);
+    }
+  });
+});
+
+describe('723차 ② 이름 있는 객체 사전이 없는 도면(R12 DXF)에서 바꾼 도면 변수 — R13 뒤 판은 도면 변수 사전으로 쓰고, R12는 저장 전 확인에 보인다', () => {
+  const SET = { DIMLAYER: '치수', FIELDEVAL: '5', COMPARETEXT: '0' };
+  /** R12 DXF로 쓰고 다시 읽은 도면(사전 없음)에 파일 밖 칸(memoVars — 편집 작업 docVar, app/docvars.ts)으로 둔 변수 */
+  const r12Vars = (): CadDocument => {
+    const doc = readCadFile(writeDxf(createNewDocument('metric'), { version: 'AC1009' }).data);
+    expect(doc.rootDictionary ?? '', '이름 있는 객체 사전 없음(시험 전제)').toBe('');
+    applyOps(doc, Object.entries(SET).map(([name, after]) => ({ kind: 'docVar', name, before: undefined, after }) as EditOp));
+    return doc;
+  };
+
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const doc = r12Vars();
+    const w = writeAs(doc, f);
+    const back = readCadFile(w.data);
+    const line = saveLossLines(saveLosses(w.warnings)).find((l) => l.startsWith(HEADER_DROPPED)) ?? '';
+    // 원래 문서는 그대로(쓰기는 사본에 사전을 만든다)
+    expect([doc.rootDictionary ?? '', doc.objects.size, [...(doc.memoVars ?? [])].length]).toEqual(['', 0, 3]);
+    if (r12(f)) {
+      for (const k of Object.keys(SET)) expect(line, k).toContain(k);
+      return;
+    }
+    expect(line).not.toMatch(/DIMLAYER|FIELDEVAL|COMPARE/);
+    expect(Object.keys(SET).map((k) => readDictVar(back, k))).toEqual(Object.values(SET));
+    expect(w.warnings.map((x) => x.code)).not.toContain('object.root_created');
+    // 다시 쓴 도면은 다른 판으로도 그대로(사전이 생겼다)
+    const again = readCadFile(writeDxf(back, { version: 'AC1032' }).data);
+    expect(Object.keys(SET).map((k) => readDictVar(again, k))).toEqual(Object.values(SET));
+  });
+
+  it('가드 — 처음 값(DIMLAYER 「.」, FIELDEVAL 31, COMPARETEXT 1)은 R12에서 묻지 않는다', () => {
+    const doc = readCadFile(writeDxf(createNewDocument('metric'), { version: 'AC1009' }).data);
+    applyOps(doc, Object.entries({ DIMLAYER: '.', FIELDEVAL: '31', COMPARETEXT: '1' }).map(([name, after]) => ({ kind: 'docVar', name, before: undefined, after }) as EditOp));
+    expect(saveLossLines(saveLosses(writeDxf(doc, { version: 'AC1009' }).warnings))).toEqual([]);
   });
 });

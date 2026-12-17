@@ -9,13 +9,14 @@ import { packEdges } from '../../src/core/hatchedges';
 import { packMesh } from '../../src/core/meshdata';
 import { packPoly } from '../../src/core/polyverts';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, HeaderValue, InsertEntity, Layout, MTextEntity, TableEntity, TextEntity, XData } from '../../src/core/model';
+import type { AttribEntity, BlockDef, CadDocument, CadObject, DictionaryObject, Entity, GroupObject, HeaderValue, InsertEntity, Layout, MTextEntity, TableEntity, TextEntity, XData } from '../../src/core/model';
 import { MODEL_SPACE, PAPER_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { decodeCadEscapes } from '../../src/core/codepage';
 import { finalizeDocument } from '../../src/core/finalize';
 import { createNewDocument } from '../../src/core/newdoc';
 import { type Overrides, applyOverrides } from '../../src/edit/annot/override';
-import { withHyperlink } from '../../src/edit/hyperlink';
+import { readHyperlink, withHyperlink } from '../../src/edit/hyperlink';
+import { dictVarOps, readDictVar } from '../../src/edit/annoscale';
 import { DEFAULT_HEADER, HEADER_VARS } from '../../src/io/dxf/headervars';
 import { EditSession, applyOps } from '../../src/edit/session';
 import { LOCK_CONTENT, LOCK_FORMAT, type TableData, createTable, mergeCells, setAlign, setFill, setLock, setText, setTextColor, setTextHeight, setTextStyle } from '../../src/edit/table/model';
@@ -555,5 +556,82 @@ export function readDynamic(doc: CadDocument, refs: Record<string, string>): Rec
     const rows = e?.type === 'INSERT' ? dynProperties(doc, e) : null;
     out[k] = rows ? rows.map((r): [string, unknown] => [r.label, r.value]) : e ? '동적 블록 아님' : '없음';
   }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 723차: 한글이 이름 밖에만 있는 도면 — R2007 전 DWG는 모든 문자열이 한 코드 페이지라 쓰기가 그것을 고를 때 모든 문자열을 보아야 한다
+// (위 fullDocument는 이름마다 한글이 있어 늘 ANSI_949를 골라 이 결함이 보이지 않았다)
+// ---------------------------------------------------------------------------
+
+/** 이름은 모두 ASCII(새 도면 — ANSI_1252)이고 한글이 이름 밖의 문자열에만 있는 도면과 그 선의 핸들 */
+export function outsideNamesDocument(): { doc: CadDocument; line: string } {
+  const doc = createNewDocument('metric');
+  let seq = 0x9000;
+  const nh = (): string => (seq++).toString(16).toUpperCase();
+  applyOps(doc, dictVarOps(doc, 'DIMLAYER', '치수', nh));
+  const root = doc.objects.get(doc.rootDictionary!) as DictionaryObject;
+  const ms = doc.blocks.get(MODEL_SPACE)!;
+  doc.appIds.set('MYAPP', { name: 'MYAPP', handle: nh(), flags: 0 });
+  const line = { ...entityDefaults(), type: 'LINE', handle: nh(), owner: ms.recordHandle, start: p(0, 0), end: p(10, 0) } as Entity;
+  line.xdata = withHyperlink([{ app: 'MYAPP', items: [{ code: 1000, value: '한글 값' }, { code: 1070, value: 7 }] }], { url: 'https://example.com/a', description: '설명 글', location: '' });
+  ms.entities.push(line);
+  doc.entityIndex.set(line.handle, line);
+  const groups = doc.objects.get(root.entries.get('ACAD_GROUP')!) as DictionaryObject;
+  const grp = nh();
+  groups.entries.set('창문', grp);
+  doc.objects.set(grp, { type: 'GROUP', handle: grp, owner: groups.handle, reactors: [groups.handle], description: '창 묶음', unnamed: false, selectable: true, entities: [line.handle] } as GroupObject);
+  const user = nh();
+  root.entries.set('MYDICT', user);
+  const rec = nh();
+  doc.objects.set(user, { type: 'DICTIONARY', handle: user, owner: root.handle, reactors: [root.handle], entries: new Map([['자료', rec]]), hardOwner: false, cloning: 1 } as DictionaryObject);
+  doc.objects.set(rec, { type: 'XRECORD', handle: rec, owner: user, reactors: [user], cloning: 1, data: [{ code: 1, value: 'a' }] } as CadObject);
+  const dash = (length: number) => ({ length, flags: 0, scale: 1, rotation: 0, offset: { x: 0, y: 0 } });
+  doc.linetypes.set('DASHED', { name: 'DASHED', handle: nh(), flags: 0, description: '파선 __ __', patternLength: 0.75, elements: [dash(0.5), dash(-0.25)] });
+  const blkRec = nh();
+  doc.blocks.set('DOOR', { name: 'DOOR', handle: nh(), recordHandle: blkRec, basePoint: p(0, 0), flags: 0, layer: '0', endHandle: nh(), description: '문짝 블록', entities: [{ ...entityDefaults(), type: 'LINE', handle: nh(), owner: blkRec, start: p(0, 0), end: p(1, 0) } as Entity] });
+  doc.blockRecords.set('DOOR', { name: 'DOOR', handle: blkRec, flags: 0, insertUnits: 0, explodable: true, scalable: false });
+  doc.header.set('$PROJECTNAME', '사업 이름');
+  doc.header.set('$DIMPOST', '<>㎜');
+  const ds = doc.dimStyles.get(tableKey(String(doc.header.get('$DIMSTYLE'))))!;
+  ds.vars = { ...ds.vars, DIMPOST: '<>㎜' };
+  doc.layouts[1]!.plot = { ...doc.layouts[1]!.plot!, pageSetupName: '내 설정' };
+  return { doc, line: line.handle };
+}
+
+/** outsideNamesDocument의 한글 자리마다 다시 읽은 값 */
+export function readOutsideNames(doc: CadDocument, line: string): Record<string, unknown> {
+  const root = doc.objects.get(doc.rootDictionary ?? '') as DictionaryObject | undefined;
+  const dict = (name: string): DictionaryObject | undefined => doc.objects.get(root?.entries.get(name) ?? '') as DictionaryObject | undefined;
+  const e = doc.entityIndex.get(line);
+  return {
+    '도면 변수(DIMLAYER)': readDictVar(doc, 'DIMLAYER'),
+    '그룹 이름': [...(dict('ACAD_GROUP')?.entries.keys() ?? [])],
+    '그룹 설명': [...doc.objects.values()].filter((o) => o.type === 'GROUP').map((o) => (o as GroupObject).description),
+    '사전 항목 이름': [...(dict('MYDICT')?.entries.keys() ?? [])],
+    '확장 자료': e?.xdata?.find((x) => x.app === 'MYAPP')?.items[0]?.value,
+    '하이퍼링크 설명': e ? readHyperlink(e)?.description : '선 없음',
+    '선종류 설명': doc.linetypes.get('DASHED')?.description,
+    '블록 설명': doc.blocks.get('DOOR')?.description,
+    $PROJECTNAME: doc.header.get('$PROJECTNAME'),
+    $DIMPOST: doc.header.get('$DIMPOST'),
+    '치수 스타일 DIMPOST': doc.dimStyles.get(tableKey(String(doc.header.get('$DIMSTYLE'))))?.vars.DIMPOST,
+    '페이지 설정 이름': doc.layouts[1]?.plot?.pageSetupName,
+  };
+}
+
+/** 문서의 모든 문자열 가운데 \U+XXXX가 남은 것(경로: 값) */
+export function escapedStrings(doc: CadDocument): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, at: string): void => {
+    if (typeof v === 'string') {
+      if (/\\U\+[0-9A-Fa-f]{4}/.test(v)) out.push(`${at}: ${v}`);
+    } else if (v instanceof Map) for (const [k, x] of v) {
+      walk(k, `${at}.<키>`);
+      walk(x, `${at}.${String(k)}`);
+    }
+    else if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`);
+  };
+  for (const k of ['header', 'layers', 'linetypes', 'textStyles', 'dimStyles', 'appIds', 'blockRecords', 'layouts', 'blocks', 'objects'] as const) walk(doc[k], k);
   return out;
 }

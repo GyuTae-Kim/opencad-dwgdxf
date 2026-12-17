@@ -17,7 +17,7 @@ import { ByteOut, ObjectStore, type R2004Section, auxHeader, emptyPreview, objec
 import { parseHandle } from './util';
 import { arcTextsForWrite } from '../../arctext';
 import { multilineAttribsForWrite } from '../../mlattr-write';
-import { oldVersionForWrite, versionLosses } from '../../verloss';
+import { memoVarsForWrite, oldVersionForWrite, versionLosses } from '../../verloss';
 import { encodeSummaryInfo, summaryFromDoc } from '../../dwgprops';
 import type { TextEngine } from '../../../text/layout';
 
@@ -54,6 +54,8 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
     warnings.push({ code: 'dwg.write_version', message: `${options.version}은(는) 쓸 수 없어 AC1032(R2018)로 썼습니다.`, count: 1 });
     ver = R2018;
   }
+  // 사전 없는 도면의 파일 밖 도면 변수는 도면 변수 사전에(723차)
+  doc = memoVarsForWrite(doc, ver);
   const arc = arcTextsForWrite(doc, 'dwg', options.version ?? 'AC1032');
   warnings.push(...arc.warnings, ...versionLosses(doc, 'dwg', ver));
   const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, `AC${ver}`), ver, options.text);
