@@ -6,8 +6,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { CadDocument, InsertEntity, ReadWarning, TableEntity } from '../../src/core/model';
-import { MODEL_SPACE, tableKey } from '../../src/core/model';
+import type { CadColor, CadDocument, HatchEntity, InsertEntity, ReadWarning, TableEntity } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
+import { ACI_RGB, nearestAci } from '../../src/core/color';
+import { packBulge } from '../../src/core/lwpoly';
+import { createNewDocument } from '../../src/core/newdoc';
+import { saveLossLines, saveLosses } from '../../src/app/saveloss';
 import { dynSetOps } from '../../src/edit/dynblock';
 import { applyOps } from '../../src/edit/session';
 import { TABLE_APP, tableFromEntity } from '../../src/edit/table/entity';
@@ -87,11 +91,6 @@ const KNOWN: Known[] = [
   { at: /^여러 줄 문자\(단\)\.columns$/, in: below(1032), why: '단 칸은 R2018부터 — 그 전 판은 단 객체·확장 자료로(mtextcols.ts, 글꼴로 줄을 재야 나눈다)' },
   // 이미 아는 남은 일(ROADMAP)
   { at: /^MPOLYGON\.fillColor$/, in: dxf, why: 'ROADMAP 155차: 63의 차례를 가를 AutoCAD 실물이 없다', told: [VALUES, 'MPOLYGON 채움 색'] },
-  {
-    at: /^해치\(두 색·섬 무시\)\.gradient\.color1\.(aci|rgb)$/,
-    in: (f) => dxf(f) && f.ver >= 1018,
-    why: '719차: DXF 그라데이션 색은 421(RGB)이 늘 있고 63(색 번호)은 덧붙는 값이라(ezdxf gradient.py — 「code 63 "color as ACI" could be left off」) 색 번호 색이 그 RGB의 트루컬러로 돌아온다 — 그리는 색은 같다(719차 다음 후보)',
-  },
   { at: /^dimStyles\..*\.DIMTFILLCLR$/, in: (f) => dxf(f) || f.ver < 1021, why: 'ROADMAP 153·154차: DIMSTYLE의 둘째 70은 참조서에 없고, 옛 DWG의 확장 자료는 앱 이름을 확인하지 못했다(core/dimvars.ts)', told: dimVar },
   { at: /^객체 벽선\.elements\[1\]\.color\.(rgb|aci)$/, in: (f) => dxf(f) || f.ver < 1018, why: 'ROADMAP 153·154차: MLINESTYLE의 420은 참조서에 없다', told: [VALUES, '트루컬러'] },
   { at: /^dimStyles\..*\.DIM(ALT)?MZF$/, in: (f) => dxf(f) || f.ver < 1021, why: '미터 아래 단위 배율(DIMMZF·DIMALTMZF)은 DXF 참조서 DIMSTYLE 표에 없고 DWG는 R2010부터(100은 기본값)' },
@@ -190,7 +189,12 @@ interface Known719 {
 }
 const KNOWN719: Known719[] = [
   { at: /^(표|스타일)$/, in: (f) => dxf(f) && f.ver < 1018, why: '표(ACAD_TABLE)·테이블 스타일은 R2004부터 — 표 그림 블록의 삽입으로 쓴다', told: ['entity.table_as_insert'] },
-  { at: /^필드\(여러 줄\)$/, in: r12, why: 'R12의 여러 줄 문자는 한 줄 문자로 바꾼다(필드 템플릿은 여러 줄 문자의 서식이라 함께 빠진다)', told: ['r12.mtext_as_text'] },
+  {
+    at: /^필드\(여러 줄\)$/,
+    in: r12,
+    why: 'R12의 여러 줄 문자는 한 줄 문자로 바꾼다(필드 템플릿은 여러 줄 문자의 서식이라 함께 빠진다 — 720차: 바뀜과 함께 필드 수를 알린다)',
+    told: [VALUES, '필드(일반 문자로)'],
+  },
   { at: /^동적\.insC$/, in: dwg, why: '값 목록이 있는 XY 매개변수는 목록의 DXF 코드를 확인하지 못해 DWG로 쓰지 않는다(io/dwg/dyncodec.ts — tests/dwg/dynblock.test.ts)', told: ['dwg.write_object_dropped', 'BLOCKXYPARAMETER'] },
   { at: /^동적\.ins[ABC]$/, in: r12, why: 'R12에는 객체 구역이 없어 동적 블록 정의가 빠진다(참조는 보이는 모양의 블록 참조로 남는다)', told: (c) => ['version.objects_dropped', c.path.endsWith('insC') ? 'BLOCKXYPARAMETER' : 'BLOCKLINEARPARAMETER'] },
 ];
@@ -265,5 +269,78 @@ describe('719차 ② R2004 이하 DXF의 원본 태그 글(\\U+XXXX)을 읽을 �
       const s = readTableField(readCadFile(again)).style;
       expect([s?.description, s?.cells.header.textStyle]).toEqual(['공정 일정 표', '기울임']);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 720차
+// ---------------------------------------------------------------------------
+
+describe('720차 ③ DXF 그라데이션 색: 색 번호로 고른 색은 색 번호로, 트루컬러는 트루컬러로 돌아온다(DWG처럼)', () => {
+  /** 그라데이션 해치 하나인 도면 */
+  const gradientDoc = (color1: CadColor, color2: CadColor): { doc: CadDocument; handle: string } => {
+    const doc = createNewDocument('metric');
+    const ms = doc.blocks.get(MODEL_SPACE)!;
+    const verts = packBulge([{ x: 0, y: 0, bulge: 0 }, { x: 10, y: 0, bulge: 0 }, { x: 10, y: 10, bulge: 0 }, { x: 0, y: 10, bulge: 0 }]);
+    const handle = 'A000';
+    const e = {
+      ...entityDefaults(), type: 'HATCH', handle, owner: ms.recordHandle, patternName: 'SOLID', solid: true, patternType: 1, patternAngle: 0, patternScale: 1, patternDouble: false, elevation: 0, pixelSize: 0,
+      seedPoints: [], associative: false, hatchStyle: 0, patternLines: [], paths: [{ flags: 3, polyline: { closed: true, verts } }],
+      gradient: { enabled: true, name: 'LINEAR', color1, color2, singleColor: false, tint: 0, angle: 0, shift: 0 },
+    } as unknown as HatchEntity;
+    ms.entities.push(e);
+    doc.entityIndex.set(handle, e);
+    return { doc, handle };
+  };
+  /** HATCH의 63·421 태그 */
+  const colorTags = (data: Uint8Array): string[] => {
+    const l = new TextDecoder().decode(data).split(/\r?\n/);
+    const out: string[] = [];
+    let hatch = false;
+    for (let i = 0; i + 1 < l.length; i += 2) {
+      const code = Number(l[i]!.trim());
+      const v = l[i + 1]!.trim();
+      if (code === 0) hatch = v === 'HATCH';
+      else if (hatch && (code === 63 || code === 421)) out.push(`${code}:${v}`);
+    }
+    return out;
+  };
+  const colorsOf = (doc: CadDocument, h: string): CadColor[] => {
+    const g = (doc.entityIndex.get(h) as HatchEntity).gradient!;
+    return [g.color1, g.color2];
+  };
+  const app = (rgb: number): CadColor => ({ aci: nearestAci(rgb), rgb });
+  const CASES: [string, CadColor, CadColor, string[]][] = [
+    ['색 번호 5·2(GRADIENT 기본)', { aci: 5 }, { aci: 2 }, ['63:5', `421:${ACI_RGB[5]}`, '63:2', `421:${ACI_RGB[2]}`]],
+    ['색 번호 7·255(흰색 — 같은 RGB의 두 번호)', { aci: 7 }, { aci: 255 }, ['63:7', `421:${ACI_RGB[7]}`, '63:255', `421:${ACI_RGB[255]}`]],
+    ['앱이 고른 트루컬러(가장 가까운 색 번호 — 색상표와 같은 RGB도)', app(0x3366cc), app(0xff0000), [`421:${0x3366cc}`, `421:${0xff0000}`]],
+    ['DWG에서 연 트루컬러(가장 가깝지 않은 색 번호)', { aci: 7, rgb: 0 }, { aci: 170, rgb: 0xff0000 }, ['63:7', '421:0', '63:170', `421:${0xff0000}`]],
+  ];
+  for (const ver of [1032, 1027, 1021, 1018] as const)
+    it.each(CASES)(`DXF AC${ver}: %s`, (_, c1, c2, tags) => {
+      const { doc, handle } = gradientDoc(c1, c2);
+      const w = writeDxf(doc, { version: `AC${ver}` as never });
+      expect(colorTags(w.data)).toEqual(tags);
+      const back = readCadFile(w.data);
+      expect(colorsOf(back, handle)).toEqual([c1, c2]);
+      // 다시 연 도면을 DWG로 옮겨도 색 번호·트루컬러가 그대로(DWG는 색 CMC가 가른다)
+      expect(colorsOf(readCadFile(writeDwg(back, { version: 'AC1032' }).data), handle)).toEqual([c1, c2]);
+    });
+  it('다른 프로그램의 꼴: 63 없이 421만 있으면 트루컬러(가장 가까운 색 번호), 63과 다른 RGB면 트루컬러(그 색 번호)', () => {
+    const { doc, handle } = gradientDoc({ aci: 5 }, { aci: 2 });
+    const text = new TextDecoder().decode(writeDxf(doc, { version: 'AC1032' }).data);
+    const edited = text.replace(/\n\s*63\r?\n\s*5\r?\n/, '\n').replace(new RegExp(`\\n\\s*421\\r?\\n\\s*${ACI_RGB[2]}\\r?\\n`), `\n421\n${0x123456}\n`);
+    expect(edited).not.toBe(text);
+    expect(colorsOf(readCadFile(new TextEncoder().encode(edited)), handle)).toEqual([{ aci: 5, rgb: ACI_RGB[5] }, { aci: 2, rgb: 0x123456 }]);
+  });
+});
+
+describe('720차 ② R12로 저장: 여러 줄 문자의 필드가 일반 문자가 되는 것을 저장 전 확인에 필드 수로 보인다', () => {
+  it.each(FORMATS)('$ext AC$ver', (f) => {
+    const tf = tableFieldDocument();
+    const w = dwg(f) ? writeDwg(tf.doc, { version: `AC${f.ver}` as never }) : writeDxf(tf.doc, { version: `AC${f.ver}` as never });
+    const lines = saveLossLines(saveLosses(w.warnings)).filter((l) => l.includes('필드'));
+    // 여러 줄 필드 문자 하나에 필드 둘(파일 이름·날짜). 한 줄 문자의 필드는 R12에도 남는다(719차)
+    expect(lines).toEqual(r12(f) ? [expect.stringMatching(/: .*필드\(일반 문자로\) 2/)] : []);
   });
 });
