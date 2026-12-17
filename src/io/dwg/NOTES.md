@@ -284,6 +284,7 @@ R2007 이전으로 쓸 때 도면 코드 페이지로 못 쓰는 글자가 있�
 - MTEXT의 문자 틀(배경 플래그 0x10)은 R2018부터다: 그 전 판은 닫힌 LWPOLYLINE과 ACAD_MTEXT_TEXT_BORDERS 묶음으로 쓰고 읽을 때 합친다(716차 — `io/mtextframe.ts`, DXF와 한 곳).
 - R2004·R2000의 DIMSTYLE R2007 변수(`ACAD_DSTYLE_…`)·블록 단위(「DesignCenter Data」)·MTEXT 정한 높이는 확장 자료로 쓰고 읽을 때 칸으로 옮긴다, 꼴이 없는 값은 종류와 개수로 알린다
   (716차 — `io/recxdata.ts`·`io/verloss.ts`, DXF와 한 곳).
+  (718차: 치수·지시선·공차 재지정의 R2007 변수도 치수에 같은 묶음으로 쓰고 읽을 때 재지정으로 — DSTYLE에는 그 판의 변수만, `io/recxdata.ts` `oldDimOverrides`)
 - XRECORD 280~289는 8비트(리더도 고쳤다), 1004는 길이(RC) + 바이트. DXF에서 읽은 점(10·20·30)은 X 코드 하나로 합친다.
 - 해치 그라데이션은 색 두 개를 늘 쓴다. 트루컬러의 ACI 칸은 가장 가까운 색, 표 레코드 CMC의 ACI 칸은 0(AutoCAD와 같다).
 - R2004+ 파일 머리 0xEC~0x100은 같은 수열의 0xEC번째부터다(XOR에 쓰는 0x6C바이트 뒤가 아님).
