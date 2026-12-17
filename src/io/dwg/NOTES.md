@@ -232,6 +232,10 @@ ACAD_TABLE·TABLESTYLE·FIELD·FIELDLIST·DIMASSOC·주석 축척 자료 14종(`
 표 쓰기(`writer/entities.ts` `table`): INSERT 자료(속성 없음) + R2010+ 새 배치(표 내용: 열·행·셀·내용 값·셀 스타일 재지정·병합 범위,
 행 셀 스타일 ID 1 제목·2 머리글·3 데이터) 또는 R2000·R2004 옛 배치(셀마다 병합·재지정). 셀 배치는 `io/tablecells.ts`
 (앱 표 = OPENCAD_TABLE + 표 스타일, AutoCAD 표 = 원본 태그). 행·열이 없는 표만 블록 참조(`dwg.write_table_as_insert`).
+그 판보다 새 종류(725차 — DXF 쓰기와 같게): R2004·R2000에는 다중 지시선을 3D 폴리선·선·MTEXT·INSERT로 나누고(`io/mlexplode.ts` `explodeMLeaderWith` — DXF 쓰기와 같은 함수, `entity.mleader_exploded`)
+R2000에는 표를 표 그림 블록의 블록 참조로(`entity.table_as_insert`), 그 판에 없는 다중 지시선 스타일(R2007부터)·테이블 스타일(R2004부터)과 나눈 다중 지시선의 확장 사전은 뺀다.
+이 쓰기는 프록시 그림을 만들지 않아 그대로 쓰면 옛 AutoCAD·다른 프로그램에서 보이지 않는다(리드 결정 — CHANGELOG 725차). 같은 판 원본 본문이 그대로인 다중 지시선·표는
+그 바이트(그림 포함)를 그대로 쓰고 그 스타일도 둔다(`writer/context.ts` `keepOld`).
 테이블 스타일(`writer/objects.ts`): 원본 태그의 값(없으면 Standard 기본값)으로 R2010+는 셀 스타일 넷(Table·_TITLE·_HEADER·_DATA,
 AutoCAD 서식과 같은 배치), 그 전은 옛 배치. 표가 있으면 ACAD_TABLESTYLE 사전과 Standard를 만든다.
 

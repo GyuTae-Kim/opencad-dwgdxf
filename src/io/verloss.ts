@@ -330,11 +330,6 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
             if (before2004 && e.shadePlotMode) add('음영 플롯');
             if (r12 && (e.clipBoundary || e.ucsPerViewport || e.styleSheet || e.renderMode)) add('뷰포트의 다각형 자르기·UCS·플롯 스타일');
             break;
-          case 'MULTILEADER':
-            if (dxf && before2007) break;
-            if (before2004 && hasRgb({ ...e, color: undefined })) add('트루컬러');
-            if (!dxf && ver < 1024 && e.context.leaders.some((l) => l.lines.some((x) => x.color && (x.color.aci !== 0 || x.color.rgb !== undefined)))) add('다중 지시선의 선마다 색');
-            break;
         }
       }
     }
@@ -382,6 +377,12 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     for (const d of doc.objects.values())
       if (d.type === 'DICTIONARY' || d.type === 'ACDBDICTIONARYWDFLT') for (const [k, h] of (d as DictionaryObject).entries) keys.set(h.toUpperCase(), { key: k, dict: d.handle.toUpperCase() });
   const stdTableStyle = (entryOf(dictOf(doc, entryOf(dictOf(doc, doc.rootDictionary), 'ACAD_TABLESTYLE')), 'Standard') ?? '').toUpperCase();
+  // DWG 쓰기는 그 판의 원본 본문 그대로 쓰는 다중 지시선·표가 있으면 그 스타일을 빼지 않는다(725차 — io/dwg/writer/context.ts keepOld)
+  const rawKept = (type: string): boolean => {
+    if (dxf) return false;
+    for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === type && (e as { dwgRaw?: { version: string } }).dwgRaw?.version === `AC${ver}`) return true;
+    return false;
+  };
   /** R12에서 빠지는 도면 변수 사전의 변수 이름(722차 — 머리말 변수와 함께 센다) */
   const lostVars: string[] = [];
   for (const o of doc.objects.values()) {
@@ -406,10 +407,11 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
     }
     if (o.type === 'PLOTSETTINGS' && ver < 1018 && shaded((o as PlotSettingsObject).plot)) add('음영 플롯');
     if (o.type === 'MLINESTYLE' && (dxf || ver < 1018) && hasRgb((o as MLineStyleObject).elements)) add('트루컬러');
-    if (dxf && ver < 1021 && o.type === 'MLEADERSTYLE' && tableKey((o as MLeaderStyleObject).name) !== 'STANDARD') drop(o.type);
+    // 다중 지시선 스타일은 R2007부터 — DXF·DWG 쓰기가 R2004·R2000에서 뺀다(725차: DWG도 다중 지시선을 나누므로 같게)
+    if (ver < 1021 && o.type === 'MLEADERSTYLE' && tableKey((o as MLeaderStyleObject).name) !== 'STANDARD' && !rawKept('MULTILEADER')) drop(o.type);
     if (dxf && ver < 1024 && o.type === 'PDFDEFINITION') drop(o.type);
-    // 표 스타일은 R2004부터(DXF 쓰기가 뺀다 — 724차: 전에는 사전 항목 경고가 「참고」로만 알렸다). 이름은 사전 항목이라 Standard(새 도면에도 있다)는 그 항목으로 가른다
-    if (dxf && ver < 1018 && o.type === 'TABLESTYLE' && o.handle.toUpperCase() !== stdTableStyle) drop(o.type);
+    // 표 스타일은 R2004부터(DXF 쓰기가 뺀다 — 724차: 전에는 사전 항목 경고가 「참고」로만 알렸다 · 725차: DWG 쓰기도 R2000에서 뺀다). 이름은 사전 항목이라 Standard(새 도면에도 있다)는 그 항목으로 가른다
+    if (ver < 1018 && o.type === 'TABLESTYLE' && o.handle.toUpperCase() !== stdTableStyle && !rawKept('ACAD_TABLE')) drop(o.type);
   }
 
   // --- 치수 스타일 변수

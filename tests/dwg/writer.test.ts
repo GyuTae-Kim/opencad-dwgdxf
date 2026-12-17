@@ -81,6 +81,8 @@ function normalizeSummary(src: CadDocument, e: Sum, a: Sum, ver: number, warning
         out.push(y);
         continue;
       }
+      // R2004·R2000은 다중 지시선을 나눈다(725차 — DXF 쓰기와 같다): 그 자리는 견주지 않는다
+      if (x.type === 'MULTILEADER' && y.type !== x.type && ver < R2007) continue;
       // DWG에는 맞춤점·조정점 자료 중 하나만 남는다(splineflags.ts — 훑기의 normalizeSplinePair와 같은 규칙):
       // 맞춤점만 있으면 다시 읽을 때 조정점·매듭이 채워지고, 조정점만 남은 1024는 맞춤점을 되살리고, R2013 전 판의 제곱근·균일은 맞춤점이 빠진다
       if (x.type === 'SPLINE' && y.type === 'SPLINE' && de?.type === 'SPLINE') {

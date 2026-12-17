@@ -243,7 +243,7 @@ describe('고른 셀의 바로 가기 메뉴', () => {
     expect(h.cur()).toEqual([2, 0, 2, 0]);
   });
 
-  it('Delete는 셀 내용을 지우지 않는다(근거 없음 — 예전처럼), 메뉴로 바꾼 표는 DXF R2018·DWG R2018·R2000 왕복도 같다', async () => {
+  it('Delete는 셀 내용을 지우지 않는다(근거 없음 — 예전처럼), 메뉴로 바꾼 표는 DXF R2018·DWG R2018·R2004 왕복도 같다', async () => {
     const h = setup();
     h.click(h.center(2, 0));
     h.press('Delete');
@@ -261,7 +261,8 @@ describe('고른 셀의 바로 가기 메뉴', () => {
     for (const [name, bytes] of [
       ['x.dxf', writeDxf(h.doc, { version: 'AC1032' }).data],
       ['x.dwg', writeDwg(h.doc, { version: 'AC1032' }).data],
-      ['x2000.dwg', writeDwg(h.doc, { version: 'AC1015' }).data],
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ['x2004.dwg', writeDwg(h.doc, { version: 'AC1018' }).data],
     ] as const) {
       const back = readCadFile(bytes, name);
       const te = back.blocks.get(MODEL_SPACE)!.entities.find((e): e is TableEntity => e.type === 'ACAD_TABLE');
@@ -473,7 +474,7 @@ describe('셀 그립(진짜 App)', () => {
     expect(pending(h)).toBeNull();
   });
 
-  it('그립으로 바꾼 표는 DXF R2018·DWG R2018·R2000 왕복도 같다(삽입점 포함)', async () => {
+  it('그립으로 바꾼 표는 DXF R2018·DWG R2018·R2004 왕복도 같다(삽입점 포함)', async () => {
     const h = setup();
     h.click(C3MID);
     h.click({ x: C3.x0, y: C3MID.y });
@@ -484,7 +485,8 @@ describe('셀 그립(진짜 App)', () => {
     for (const [name, bytes] of [
       ['x.dxf', writeDxf(h.doc, { version: 'AC1032' }).data],
       ['x.dwg', writeDwg(h.doc, { version: 'AC1032' }).data],
-      ['x2000.dwg', writeDwg(h.doc, { version: 'AC1015' }).data],
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ['x2004.dwg', writeDwg(h.doc, { version: 'AC1018' }).data],
     ] as const) {
       const back = readCadFile(bytes, name);
       const te = back.blocks.get(MODEL_SPACE)!.entities.find((e): e is TableEntity => e.type === 'ACAD_TABLE')!;

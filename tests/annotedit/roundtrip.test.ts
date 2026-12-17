@@ -133,8 +133,8 @@ describe('주석 편집 값의 저장 왕복', () => {
       const a = r.entityIndex.get(h.arc!) as DimensionEntity;
       // 호 길이 치수(ARC_DIMENSION)는 R2004부터: DXF R2000에서는 정의가 없는 치수로 돌아온다
       if (name !== 'DXF R2000') expect(a.arc?.partial).toBe(true);
-      // 다중 지시선은 R2008부터: DXF R2000에는 객체가 없다
-      if (name !== 'DXF R2000') {
+      // 다중 지시선은 R2008부터: R2000에는 객체가 없다(DXF·DWG 모두 선·문자로 나눈다 — 725차)
+      if (!name.endsWith('R2000')) {
         const ml = r.entityIndex.get(h.ml!) as MLeaderEntity;
         expect(ml.context.text?.text).toBe('메모');
         expect(ml.context.text?.width).toBeCloseTo(30, 6);

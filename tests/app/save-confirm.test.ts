@@ -4,8 +4,15 @@
  * 취소하면 파일을 내지 않고(도면은 고친 상태 그대로), 확인하면 저장한다. 손실이 없으면 묻지 않는다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
+import { makeMLeader } from '../../src/app/annotate';
 import { registerSaveCommands } from '../../src/app/save';
 import { scriptVars } from '../../src/app/script';
+import { createTable, setText } from '../../src/edit/table/model';
+import { addTableOps, saveTableStyleOps } from '../../src/edit/table/ops';
+import { defaultTableStyle } from '../../src/edit/table/style';
+import { readCadFile } from '../../src/io';
+import { writeDwg } from '../../src/io/dwg';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { makeApp, settle } from '../polish/real-app';
 
@@ -152,5 +159,52 @@ describe('724차: 새 도면을 DXF R2004·R2000으로 저장해도 그 판에 �
     expect(h.saves).toEqual([`dxf-${ver}`]);
     expect(document.querySelector('.dialog')).toBeNull();
     expect(h.out().filter((l) => l.startsWith('참고'))).toEqual([]);
+  });
+});
+
+describe('725차: 다중 지시선·표가 있는 도면을 R2004·R2000 DWG로 저장하면 DXF처럼 나누거나 그림 블록 참조로 쓰고, 저장 전 확인이 DXF와 같은 줄을 보인다', () => {
+  /** 다중 지시선(MLEADER 명령과 같은 꼴)·표(내 테이블 스타일)를 더한 진짜 App에서 QSAVE — 확인 줄과 다시 읽은 모형 공간 종류 */
+  const save = async (format: 'dwg' | 'dxf', ver: string): Promise<{ rows: string[]; types: string[] }> => {
+    const h = setup([]);
+    h.doc.format = format;
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = fmt === 'dwg' ? writeDwg(h.doc, { version: version as never }) : writeDxf(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    const s = h.st.session;
+    const nh = (): string => s.newHandle();
+    const ml = { ...makeMLeader(h.app, { x: 10, y: 20 }, { x: 30, y: 25 }, 'L725', 2.5, { lineType: 1, landing: true, doglegLength: 8 }), handle: nh() };
+    s.commit({ label: 'MLEADER', ops: [{ kind: 'add', block: MODEL_SPACE, entity: ml }] });
+    const style = defaultTableStyle(true, 'PLAN725');
+    const saved = saveTableStyleOps(h.doc, nh, style);
+    s.commit({ label: 'TABLESTYLE', ops: saved.ops });
+    const data = setText(createTable({ cols: 2, colWidth: 30, dataRows: 1, rowLines: 1, first: 'title', second: 'header' }, style), 0, 0, 'T725');
+    s.commit({ label: 'TABLE', ops: addTableOps(h.doc, nh, { space: MODEL_SPACE, data, style, styleHandle: saved.handle, insert: { x: 0, y: 100, z: 0 }, props: entityDefaults() }).ops });
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 0 || !!document.querySelector('.dialog'));
+    const rows = [...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '');
+    const ok = [...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined;
+    ok?.click();
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`${format}-${ver}`]);
+    const types = readCadFile(files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type).sort();
+    document.body.replaceChildren();
+    return { rows, types };
+  };
+
+  it.each(['AC1018', 'AC1015'])('%s', async (ver) => {
+    const dwg = await save('dwg', ver);
+    const dxf = await save('dxf', ver);
+    // 줄 차례는 쓰기마다 경고를 모으는 차례라 다를 수 있다 — 같은 줄들
+    expect([...dwg.rows].sort()).toEqual([...dxf.rows].sort());
+    expect(dwg.rows.some((r) => r.includes('MULTILEADER를 선·문자·블록으로 분해했습니다'))).toBe(true);
+    expect(dwg.rows.some((r) => r.includes('표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다'))).toBe(ver === 'AC1015');
+    expect(dwg.types).toEqual(dxf.types);
+    expect(dwg.types).not.toContain('MULTILEADER');
+    expect(dwg.types.includes('ACAD_TABLE')).toBe(ver === 'AC1018');
   });
 });

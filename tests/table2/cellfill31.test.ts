@@ -348,7 +348,7 @@ describe('셀 메뉴의 배경 채우기', () => {
     expect(h.out().at(-1)).toBe('객체가 잠긴 도면층에 있습니다.');
   });
 
-  it('메뉴로 바꾼 채우기(색·채우지 않음·트루컬러)는 DXF R2018·DWG R2018·R2000 왕복에서 남고, 셀 재지정(63·283)으로도 쓴다', () => {
+  it('메뉴로 바꾼 채우기(색·채우지 않음·트루컬러)는 DXF R2018·DWG R2018·R2004 왕복에서 남고, 셀 재지정(63·283)으로도 쓴다', () => {
     const h = setup();
     h.click(h.center(2, 0));
     fillVia(h, h.center(2, 0), '빨간색');
@@ -368,7 +368,8 @@ describe('셀 메뉴의 배경 채우기', () => {
     for (const [name, bytes] of [
       ['x.dxf', writeDxf(h.doc, { version: 'AC1032' }).data],
       ['x.dwg', writeDwg(h.doc, { version: 'AC1032' }).data],
-      ['x2000.dwg', writeDwg(h.doc, { version: 'AC1015' }).data],
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ['x2004.dwg', writeDwg(h.doc, { version: 'AC1018' }).data],
     ] as const) {
       const back = readCadFile(bytes, name);
       const te = back.blocks.get(MODEL_SPACE)!.entities.find((e): e is TableEntity => e.type === 'ACAD_TABLE')!;
@@ -393,7 +394,7 @@ describe('셀 메뉴의 배경 채우기', () => {
     expect([Number(c04[6]!.get(177)) & 6, c04[6]!.get(63), c04[6]!.get(283)]).toEqual([6, 1, 0]);
   });
 
-  it('모든 쓰기 판(DXF R2004~R2018, DWG R2000~R2018): 확장 자료로 같은 표, 확장 자료를 지워도 셀 재지정으로 채우기가 돌아온다', () => {
+  it('모든 쓰기 판(DXF R2004~R2018, DWG R2004~R2018): 확장 자료로 같은 표, 확장 자료를 지워도 셀 재지정으로 채우기가 돌아온다', () => {
     const h = setup();
     h.click(h.center(1, 0));
     h.click(h.center(1, 2), { shiftKey: true });
@@ -403,7 +404,8 @@ describe('셀 메뉴의 배경 채우기', () => {
     const want = h.data();
     const targets: [string, Uint8Array][] = [
       ...(['AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dxf`, writeDxf(h.doc, { version: v }).data]),
-      ...(['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ...(['AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
     ];
     for (const [name, bytes] of targets) {
       const back = readCadFile(bytes, name);

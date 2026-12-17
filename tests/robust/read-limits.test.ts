@@ -168,7 +168,8 @@ describe('객체 안의 개수', () => {
   };
 
   it('옛 표의 행 × 열이 남은 비트를 넘으면 셀을 돌지 않는다', () => {
-    const { sec, ver, type, handle, off } = tableClassDoc('AC1015');
+    // 725차: R2000 DWG는 표를 그림 블록 참조로 쓰므로 옛 셀 배치(R2000·R2004 같음)는 R2004로 만든다
+    const { sec, ver, type, handle, off } = tableClassDoc('AC1018');
     const bytes = objectBytes(ver, {
       type,
       handle,

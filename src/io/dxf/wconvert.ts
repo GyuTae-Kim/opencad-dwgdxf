@@ -9,10 +9,8 @@
 import type {
   AcisEntity,
   Entity,
-  EntityBase,
   InsertEntity,
   MLeaderEntity,
-  MTextEntity,
   PolyVertex,
   PolylineEntity,
   RawTag,
@@ -22,7 +20,6 @@ import type {
 } from '../../core/model';
 import { ellipsePoints, nurbsPoints, fitPointsCurve, TAU } from '../../geom/curves';
 import { lwVertices } from '../../core/lwpoly';
-import { packPoly } from '../../core/polyverts';
 import { rawTagsValid } from './tagwriter';
 import { proxyEntities } from '../../edit/geom/proxygeom';
 import { satDxfTags } from '../acis';
@@ -31,49 +28,11 @@ import type { WriteContext } from './wcontext';
 import { meshFaces, meshVertices } from '../../core/meshdata';
 import { fitCount, leaderCount, leaderVertices, splineCtrl } from '../../core/flat3';
 import { mtextPlainLines } from '../mtextplain';
+import { type MLeaderNames, base, explodeMLeaderWith, mleaderNames, polyline, v } from '../mlexplode';
 
 export { mtextPlainLines };
 
 const ACIS = new Set(['REGION', '3DSOLID', 'BODY', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE', 'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'NURBSURFACE']);
-
-function base(e: Entity, handle = ''): EntityBase {
-  const b: EntityBase = {
-    type: '',
-    handle,
-    layer: e.layer,
-    linetype: e.linetype,
-    color: e.color,
-    lineweight: e.lineweight,
-    ltscale: e.ltscale,
-    transparency: e.transparency,
-  };
-  if (e.invisible) b.invisible = true;
-  if (e.extrusion) b.extrusion = e.extrusion;
-  if (e.thickness) b.thickness = e.thickness;
-  return b;
-}
-
-function polyline(e: Entity, kind: PolylineEntity['kind'], vertices: PolyVertex[], flags: number, handle: string, elevation = 0): PolylineEntity {
-  return {
-    ...base(e, handle),
-    type: 'POLYLINE',
-    kind,
-    flags,
-    ...packPoly(vertices),
-    elevation,
-    defaultStartWidth: 0,
-    defaultEndWidth: 0,
-    mCount: 0,
-    nCount: 0,
-    mDensity: 0,
-    nDensity: 0,
-    smoothType: 0,
-  };
-}
-
-function v(p: { x: number; y: number; z?: number }, flags = 0, bulge = 0): PolyVertex {
-  return { location: { x: p.x, y: p.y, z: p.z ?? 0 }, bulge, startWidth: 0, endWidth: 0, flags };
-}
 
 /** 점 배열 [x, y, z?…] → 정점 */
 function vertsFrom(pts: number[], stride: number, flags: number): PolyVertex[] {
@@ -86,76 +45,13 @@ function tolOf(size: number): number {
   return Math.max(size * 1e-3, 1e-9);
 }
 
+const namesOf = new WeakMap<WriteContext, MLeaderNames>();
+
 function explodeMLeader(e: MLeaderEntity, ctx: WriteContext): Entity[] {
-  const out: Entity[] = [];
-  const c = e.context;
-  let first = true;
-  const take = () => {
-    const h = first ? e.handle : '';
-    first = false;
-    return h;
-  };
-  if (e.leaderLineType !== 0) {
-    for (const ld of c.leaders) {
-      for (const ln of ld.lines) {
-        const pts: Vec3[] = [...ln.vertices];
-        if (ld.lastLeaderPoint) pts.push(ld.lastLeaderPoint);
-        if (pts.length >= 2) out.push(polyline(e, '3d', pts.map((p) => v(p, 32)), 8, take()));
-      }
-      if (e.dogleg && ld.hasDogleg && ld.lastLeaderPoint && ld.doglegVector) {
-        const p0 = ld.lastLeaderPoint;
-        const d = ld.doglegVector;
-        const len = ld.doglegLength || e.doglegLength;
-        out.push({ ...base(e, take()), type: 'LINE', start: p0, end: { x: p0.x + d.x * len, y: p0.y + d.y * len, z: p0.z + d.z * len } } as Entity);
-      }
-    }
-  }
-  if (c.text && c.text.text) {
-    const t = c.text;
-    let style = 'Standard';
-    const sh = t.styleHandle ?? e.textStyleHandle;
-    if (sh) for (const s of ctx.styles) if (s.h === sh.toUpperCase()) style = s.rec.name;
-    const m: MTextEntity = {
-      ...base(e, take()),
-      type: 'MTEXT',
-      insert: t.location,
-      height: t.height || c.textHeight,
-      width: t.width,
-      attachment: t.attachment || 1,
-      drawingDirection: t.flowDirection || 1,
-      text: t.text,
-      style,
-      direction: t.direction,
-      rotation: 0,
-      lineSpacingStyle: t.lineSpacingStyle || 1,
-      lineSpacingFactor: t.lineSpacingFactor || 1,
-      backgroundFlags: 0,
-      backgroundScale: 1.5,
-    };
-    if (t.color && t.color.aci !== 0) m.color = t.color;
-    delete m.extrusion;
-    out.push(m);
-  }
-  if (c.block && c.block.blockHandle) {
-    const pb = ctx.blockOf(c.block.blockHandle.toUpperCase());
-    if (pb) {
-      const ins: InsertEntity = {
-        ...base(e, take()),
-        type: 'INSERT',
-        block: pb.name,
-        insert: c.block.location,
-        scale: c.block.scale,
-        rotation: c.block.rotation,
-        columnCount: 1,
-        rowCount: 1,
-        columnSpacing: 0,
-        rowSpacing: 0,
-        attribs: [],
-      };
-      out.push(ins);
-    }
-  }
-  return out;
+  // 725차: 이름을 문서에서 푼다 — 나누기는 표·블록을 정하기 전(planBlocks)이라 쓰기의 표로 풀면 문자 스타일이 늘 Standard, 블록 내용이 빠졌다
+  let names = namesOf.get(ctx);
+  if (!names) namesOf.set(ctx, (names = mleaderNames(ctx.doc)));
+  return explodeMLeaderWith(e, names);
 }
 
 function blockInsert(e: Entity, block: string, insert: Vec3, scale: Vec3 = { x: 1, y: 1, z: 1 }, rotation = 0): InsertEntity {

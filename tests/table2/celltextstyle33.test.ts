@@ -235,7 +235,7 @@ describe('셀 문자 스타일 — 앱', () => {
     expect(blockStyles(h).find((x) => x[0] === '가')).toEqual(['가', 'Standard']);
   });
 
-  it('바꾼 문자 스타일은 DXF R2004~R2018·DWG R2000~R2018 왕복에서 남고, 확장 자료를 지워도 셀 재지정 7로 돌아온다(DXF 태그 0x10·7)', () => {
+  it('바꾼 문자 스타일은 DXF R2004~R2018·DWG R2004~R2018 왕복에서 남고, 확장 자료를 지워도 셀 재지정 7로 돌아온다(DXF 태그 0x10·7)', () => {
     const h = setup();
     addStyle(h, 'Bold');
     h.click(h.center(2, 0));
@@ -243,7 +243,8 @@ describe('셀 문자 스타일 — 앱', () => {
     const want = h.data();
     const targets: [string, Uint8Array][] = [
       ...(['AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dxf`, writeDxf(h.doc, { version: v }).data]),
-      ...(['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ...(['AC1018', 'AC1024', 'AC1027', 'AC1032'] as const).map((v): [string, Uint8Array] => [`${v}.dwg`, writeDwg(h.doc, { version: v }).data]),
     ];
     for (const [name, bytes] of targets) {
       const { back, te } = tableOf(bytes, name);
@@ -265,7 +266,7 @@ describe('셀 문자 스타일 — 앱', () => {
       h.doc.header.set('$FINGERPRINTGUID', '{00000000-0000-0000-0000-000000000001}');
       h.doc.header.set('$VERSIONGUID', '{00000000-0000-0000-0000-000000000002}');
     };
-    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1015' }).data];
+    const files = (h: H) => [writeDxf(h.doc, { version: 'AC1032' }).data, writeDxf(h.doc, { version: 'AC1018' }).data, writeDwg(h.doc, { version: 'AC1032' }).data, writeDwg(h.doc, { version: 'AC1018' }).data]; // 725차: 옛 셀 배치는 R2004 DWG로(R2000 DWG는 표를 그림 블록 참조로 쓴다)
     const a = setup();
     addStyle(a, 'Bold');
     a.click(a.center(2, 0));

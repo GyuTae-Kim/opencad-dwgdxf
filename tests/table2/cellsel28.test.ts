@@ -222,7 +222,7 @@ describe('셀 고르기(진짜 App)', () => {
     expect(h.cur()).toBeNull();
   });
 
-  it('고르기·화살표는 도면을 바꾸지 않는다(객체·명령 취소 목록 같음), 고른 셀 입력 결과 = setText 결과이고 DXF R2018·DWG R2018·R2000 왕복도 같다', async () => {
+  it('고르기·화살표는 도면을 바꾸지 않는다(객체·명령 취소 목록 같음), 고른 셀 입력 결과 = setText 결과이고 DXF R2018·DWG R2018·R2004 왕복도 같다', async () => {
     const h = setup();
     const snap = () => JSON.stringify(h.doc.blocks.get(MODEL_SPACE)!.entities);
     const ents0 = snap();
@@ -249,7 +249,8 @@ describe('셀 고르기(진짜 App)', () => {
     for (const [name, bytes] of [
       ['x.dxf', writeDxf(h.doc, { version: 'AC1032' }).data],
       ['x.dwg', writeDwg(h.doc, { version: 'AC1032' }).data],
-      ['x2000.dwg', writeDwg(h.doc, { version: 'AC1015' }).data],
+      // 725차: R2000 DWG는 DXF R2000처럼 표를 그림 블록 참조로 쓴다 — 옛 셀 배치는 같은 꼴인 R2004 DWG로 본다
+      ['x2004.dwg', writeDwg(h.doc, { version: 'AC1018' }).data],
     ] as const) {
       const back = readCadFile(bytes, name);
       const te = back.blocks.get(MODEL_SPACE)!.entities.find((e): e is TableEntity => e.type === 'ACAD_TABLE');

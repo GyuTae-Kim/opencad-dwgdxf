@@ -1,0 +1,139 @@
+/**
+ * 그 판에 없는 다중 지시선(MULTILEADER — R2007부터)을 보이는 객체로 나누기. DXF 쓰기(R2004·R2000·R12 — `io/dxf/wconvert.ts`)와
+ * DWG 쓰기(R2004·R2000 — `io/dwg/writer/context.ts`, 725차)가 함께 쓴다. 이 앱은 프록시 그림을 만들지 않아 그대로 쓰면 옛 프로그램에서 보이지 않는다.
+ * DXF 판 변환 전체(wconvert)를 DWG 쓰기에 끌어오지 않게 따로 둔다
+ */
+import type { CadDocument, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
+import { recordBlockMap } from '../core/model';
+import { packPoly } from '../core/polyverts';
+
+/** 바꾼 객체의 공통 칸(도면층·선종류·색·선가중치·축척·투명도·숨김·돌출·두께) */
+export function base(e: Entity, handle = ''): EntityBase {
+  const b: EntityBase = {
+    type: '',
+    handle,
+    layer: e.layer,
+    linetype: e.linetype,
+    color: e.color,
+    lineweight: e.lineweight,
+    ltscale: e.ltscale,
+    transparency: e.transparency,
+  };
+  if (e.invisible) b.invisible = true;
+  if (e.extrusion) b.extrusion = e.extrusion;
+  if (e.thickness) b.thickness = e.thickness;
+  return b;
+}
+
+export function polyline(e: Entity, kind: PolylineEntity['kind'], vertices: PolyVertex[], flags: number, handle: string, elevation = 0): PolylineEntity {
+  return {
+    ...base(e, handle),
+    type: 'POLYLINE',
+    kind,
+    flags,
+    ...packPoly(vertices),
+    elevation,
+    defaultStartWidth: 0,
+    defaultEndWidth: 0,
+    mCount: 0,
+    nCount: 0,
+    mDensity: 0,
+    nDensity: 0,
+    smoothType: 0,
+  };
+}
+
+export function v(p: { x: number; y: number; z?: number }, flags = 0, bulge = 0): PolyVertex {
+  return { location: { x: p.x, y: p.y, z: p.z ?? 0 }, bulge, startWidth: 0, endWidth: 0, flags };
+}
+
+/** 다중 지시선을 나눌 때 핸들(대문자)로 푸는 문자 스타일·블록 이름 — 문서에서(쓰기가 표·블록을 정하기 전에도 같게) */
+export interface MLeaderNames {
+  style(h: string): string | undefined;
+  block(h: string): string | undefined;
+}
+
+/** 문서의 문자 스타일·블록 핸들 → 이름(블록은 그리기·MLEADER 명령과 같은 지도 `recordBlockMap` — 정의의 레코드 핸들도 표 핸들도) */
+export function mleaderNames(doc: CadDocument): MLeaderNames {
+  const styles = new Map<string, string>();
+  for (const t of doc.textStyles.values()) if (t.handle) styles.set(t.handle.toUpperCase(), t.name);
+  const blocks = new Map<string, string>();
+  for (const [h, b] of recordBlockMap(doc)) blocks.set(h.toUpperCase(), b.name);
+  return { style: (h) => styles.get(h), block: (h) => blocks.get(h) };
+}
+
+/**
+ * 그 판에 없는 다중 지시선 → 3D 폴리선(지시선)·선(걸이)·MTEXT·INSERT(화살촉은 그리지 않는다). 첫 객체가 핸들을 이어받는다.
+ * DXF 쓰기(R2004·R2000·R12)와 DWG 쓰기(R2004·R2000 — 725차)가 함께 쓴다
+ */
+export function explodeMLeaderWith(e: MLeaderEntity, names: MLeaderNames): Entity[] {
+  const out: Entity[] = [];
+  const c = e.context;
+  let first = true;
+  const take = () => {
+    const h = first ? e.handle : '';
+    first = false;
+    return h;
+  };
+  if (e.leaderLineType !== 0) {
+    for (const ld of c.leaders) {
+      for (const ln of ld.lines) {
+        const pts: Vec3[] = [...ln.vertices];
+        if (ld.lastLeaderPoint) pts.push(ld.lastLeaderPoint);
+        if (pts.length >= 2) out.push(polyline(e, '3d', pts.map((p) => v(p, 32)), 8, take()));
+      }
+      if (e.dogleg && ld.hasDogleg && ld.lastLeaderPoint && ld.doglegVector) {
+        const p0 = ld.lastLeaderPoint;
+        const d = ld.doglegVector;
+        const len = ld.doglegLength || e.doglegLength;
+        out.push({ ...base(e, take()), type: 'LINE', start: p0, end: { x: p0.x + d.x * len, y: p0.y + d.y * len, z: p0.z + d.z * len } } as Entity);
+      }
+    }
+  }
+  if (c.text && c.text.text) {
+    const t = c.text;
+    let style = 'Standard';
+    const sh = t.styleHandle ?? e.textStyleHandle;
+    if (sh) style = names.style(sh.toUpperCase()) ?? style;
+    const m: MTextEntity = {
+      ...base(e, take()),
+      type: 'MTEXT',
+      insert: t.location,
+      height: t.height || c.textHeight,
+      width: t.width,
+      attachment: t.attachment || 1,
+      drawingDirection: t.flowDirection || 1,
+      text: t.text,
+      style,
+      direction: t.direction,
+      rotation: 0,
+      lineSpacingStyle: t.lineSpacingStyle || 1,
+      lineSpacingFactor: t.lineSpacingFactor || 1,
+      backgroundFlags: 0,
+      backgroundScale: 1.5,
+    };
+    if (t.color && t.color.aci !== 0) m.color = t.color;
+    delete m.extrusion;
+    out.push(m);
+  }
+  if (c.block && c.block.blockHandle) {
+    const name = names.block(c.block.blockHandle.toUpperCase());
+    if (name !== undefined) {
+      const ins: InsertEntity = {
+        ...base(e, take()),
+        type: 'INSERT',
+        block: name,
+        insert: c.block.location,
+        scale: c.block.scale,
+        rotation: c.block.rotation,
+        columnCount: 1,
+        rowCount: 1,
+        columnSpacing: 0,
+        rowSpacing: 0,
+        attribs: [],
+      };
+      out.push(ins);
+    }
+  }
+  return out;
+}

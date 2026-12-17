@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CadDocument, GenericObject, TableEntity } from '../../src/core/model';
+import { MODEL_SPACE } from '../../src/core/model';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../src/core/codepage';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
@@ -183,7 +184,8 @@ describe.skipIf(!existsSync(DWG('AC1032')))('DWG 리더: 표·스타일 원본 �
 const sortM = (m: { row: number; col: number }[]) => [...m].sort((a, b) => a.row - b.row || a.col - b.col);
 
 describe('DWG 쓰기: 앱이 만든 표', () => {
-  for (const version of WRITE) {
+  // 725차: R2000은 DXF R2000처럼 표 그림 블록의 블록 참조로 쓴다(아래) — 옛 셀 배치는 R2004로 본다
+  for (const version of WRITE.filter((v) => v !== 'AC1015')) {
     it(`${version}: 진짜 표로 쓰고 다시 읽으면 병합·정렬·서식·스타일이 같다`, () => {
       const f = tableFixture();
       const res = writeDwg(f.doc, { version });
@@ -220,6 +222,15 @@ describe('DWG 쓰기: 앱이 만든 표', () => {
       expect(sortM(rawTableCells(tablesOf(dxf)[0]!.raw).merges)).toEqual(sortM(f.data.merges));
     });
   }
+  it('725차: AC1015는 표 그림 블록의 블록 참조로 쓰고(entity.table_as_insert) 그 판에 없는 테이블 스타일은 뺀다(내 스타일 「공정표」는 판별 손실로 알린다)', () => {
+    const f = tableFixture();
+    const res = writeDwg(f.doc, { version: 'AC1015' });
+    expect(res.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(['entity.table_as_insert', 'version.objects_dropped']));
+    const back = readDwg(res.data);
+    expect(tablesOf(back)).toEqual([]);
+    expect([...back.objects.values()].filter((o) => o.type === 'TABLESTYLE')).toEqual([]);
+    expect(back.blocks.get(MODEL_SPACE)!.entities.filter((e) => e.type === 'INSERT')).toHaveLength(1);
+  });
   it('새 도면의 기본 테이블 스타일(원본 태그 없음)도 Standard로 쓴다', () => {
     const f = tableFixture();
     const std = [...f.doc.objects.values()].find((o) => o.type === 'TABLESTYLE' && !(o as GenericObject).raw)!;
@@ -232,7 +243,6 @@ describe('DWG 쓰기: 앱이 만든 표', () => {
 
 describe.skipIf(!existsSync(DWG('AC1032')))('DWG 쓰기: AutoCAD 표를 다른 버전·DXF에서', () => {
   for (const [src, dst] of [
-    ['AC1032', 'AC1015'],
     ['AC1032', 'AC1018'],
     ['AC1018', 'AC1032'],
     ['AC1021', 'AC1024'],
@@ -272,9 +282,9 @@ describe.skipIf(!existsSync(DWG('AC1032')))('DWG 쓰기: AutoCAD 표를 다른 �
 describe.skipIf(!engineAvailable)('DWG 표 ↔ 엔진(블랙박스)', () => {
   it('엔진이 쓴 표를 열고 같은 셀로 읽는다', () => {
     const files = new Map<string, Uint8Array>();
-    for (const v of WRITE) files.set(`app@${v}`, writeDwg(tableFixture().doc, { version: v }).data);
+    for (const v of WRITE.filter((x) => x !== 'AC1015')) files.set(`app@${v}`, writeDwg(tableFixture().doc, { version: v }).data);
     if (existsSync(DWG('AC1032'))) {
-      files.set('dwg1032@AC1015', writeDwg(readDwg(readFileSync(DWG('AC1032'))), { version: 'AC1015' }).data);
+      files.set('dwg1032@AC1018', writeDwg(readDwg(readFileSync(DWG('AC1032'))), { version: 'AC1018' }).data);
       files.set('dxf1032@AC1032', writeDwg(readDxf(readFileSync(DXF('AC1032'))), { version: 'AC1032' }).data);
     }
     const res = engineRead(files);
