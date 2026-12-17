@@ -224,8 +224,11 @@ function chooseCodepage(doc: CadDocument, cur: number): number {
   };
   // 수·점(x가 수인 객체)은 부르지 않고 넘긴다(큰 도면에서 저장 시간을 덜 늘리게)
   const deep = (x: object): boolean => typeof (x as { x?: unknown }).x !== 'number';
+  // 들른 객체는 다시 보지 않는다(같은 객체를 여러 곳이 가리키거나 서로 가리키는 고리가 있어도 한 번만 — 저장이 끝없이 돌지 않게)
+  const seen = new WeakSet<object>();
   const walk = (v: object): void => {
-    if (ArrayBuffer.isView(v)) return;
+    if (ArrayBuffer.isView(v) || seen.has(v)) return;
+    seen.add(v);
     if (v instanceof Map) {
       for (const [k, x] of v) {
         if (typeof k === 'string') str(k);
