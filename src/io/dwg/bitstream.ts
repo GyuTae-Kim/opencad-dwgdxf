@@ -4,6 +4,7 @@
  * 여러 리더(자료·문자열·핸들 흐름)를 둘 수 있다.
  */
 import type { Vec2, Vec3 } from '../../core/model';
+import { decodeCadEscapes } from '../../core/codepage';
 import { R2000, R2004, R2007, R2010 } from './version';
 
 /** 읽는 도중 자료가 끝났거나 값이 말이 안 될 때 */
@@ -48,6 +49,11 @@ export class BitReader {
   decoder: TextDecoder;
   /** 문자열을 읽을 리더(R2007+ 문자열 흐름). 기본은 자기 자신 */
   strReader: BitReader;
+  /**
+   * 글(T·TV)의 \U+XXXX·\M+nXXXX를 풀지(724차): 머리말과 도형이 아닌 객체(표 레코드·사전·그룹·배치·XRECORD …)는 풀고, 도형은 풀지 않는다
+   * (문자 내용은 렌더러가 푼다 — DXF 리더 io/dxf/tagutil.ts plain과 같은 가름). 객체 읽기는 객체마다 정한다(objects/reader.ts begin)
+   */
+  plain = false;
 
   constructor(buf: Uint8Array, ver: number, decoder: TextDecoder) {
     this.buf = buf;
@@ -365,7 +371,8 @@ export class BitReader {
     const len = this.BS();
     if (len <= 0) return '';
     this.checkCount(len, 8);
-    return this.bytesToString(len);
+    const s = this.bytesToString(len);
+    return this.plain ? decodeCadEscapes(s) : s;
   }
 
   /** n바이트 그대로(새 배열 — 파일 버퍼를 붙잡지 않는다) */
@@ -411,8 +418,9 @@ export class BitReader {
 
   /** 버전에 따른 문자열(TV). R2007+는 문자열 흐름에서 읽는다. */
   TV(): string {
-    if (this.ver >= R2007) return this.strReader.TU();
-    return this.T();
+    if (this.ver < R2007) return this.T();
+    const s = this.strReader.TU();
+    return this.plain ? decodeCadEscapes(s) : s;
   }
 
   // -------------------------------------------------------------------------

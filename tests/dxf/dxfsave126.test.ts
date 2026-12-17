@@ -68,30 +68,33 @@ function docC(): CadDocument {
   return doc;
 }
 
-/** 125차 판(4da6b21)으로 쓴 값: 바이트 sha256 앞 16자 : 경고 JSON sha256 앞 8자 */
+/**
+ * 125차 판(4da6b21)으로 쓴 값: 바이트 sha256 앞 16자 : 경고 JSON sha256 앞 8자.
+ * 724차: R2004·R2000의 경고에서 그 판에 없는 Standard 다중 지시선·표 스타일을 가리키는 사전 항목 경고(dictionary.entry_dropped)가 빠져 AC1032와 같은 경고가 됐다(바이트는 그대로)
+ */
 const GOLDEN: Record<string, string> = {
   'A-AC1032': 'bf8f6bcbf2565a96:6eae6d2d',
   'A-AC1032b': '658cc46de52de1f3:6eae6d2d',
-  'A-AC1018': 'b6277091a2d0bfe0:caec6a75',
-  'A-AC1018b': '86735f50b97d137f:caec6a75',
-  'A-AC1015': '8db83a9005170637:fa5b51db',
-  'A-AC1015b': '675f7baaf8852bfc:fa5b51db',
+  'A-AC1018': 'b6277091a2d0bfe0:6eae6d2d',
+  'A-AC1018b': '86735f50b97d137f:6eae6d2d',
+  'A-AC1015': '8db83a9005170637:6eae6d2d',
+  'A-AC1015b': '675f7baaf8852bfc:6eae6d2d',
   'A-AC1009': 'a5782e3132f202ac:6eae6d2d',
   'A-AC1009b': 'a43c77fba3b754ca:6eae6d2d',
   'B-AC1032': 'e4aefe7d7f1ad17a:4f53cda1',
   'B-AC1032b': 'f598ad5d56d310e0:4f53cda1',
-  'B-AC1018': 'db83a24d2164064a:3f311732',
-  'B-AC1018b': 'd8a4f3ec5766819a:3f311732',
-  'B-AC1015': 'eb00f263cea37441:564da3c5',
-  'B-AC1015b': '390d58c4cc075fb4:564da3c5',
+  'B-AC1018': 'db83a24d2164064a:4f53cda1',
+  'B-AC1018b': 'd8a4f3ec5766819a:4f53cda1',
+  'B-AC1015': 'eb00f263cea37441:4f53cda1',
+  'B-AC1015b': '390d58c4cc075fb4:4f53cda1',
   'B-AC1009': 'a84dacb38220bc97:4f53cda1',
   'B-AC1009b': '27fe900d9ea8caeb:4f53cda1',
   'C-AC1032': '4b684f3ed43f959c:4f53cda1',
   'C-AC1032b': '3a6a2c156225b6ec:4f53cda1',
-  'C-AC1018': '4bb0ce4c0349085a:3f311732',
-  'C-AC1018b': '575ef6fb0b440c6e:3f311732',
-  'C-AC1015': '07522f583440e38f:564da3c5',
-  'C-AC1015b': '1d05f34e9b76bc51:564da3c5',
+  'C-AC1018': '4bb0ce4c0349085a:4f53cda1',
+  'C-AC1018b': '575ef6fb0b440c6e:4f53cda1',
+  'C-AC1015': '07522f583440e38f:4f53cda1',
+  'C-AC1015b': '1d05f34e9b76bc51:4f53cda1',
   'C-AC1009': 'b4d1e8372e3bd11a:4f53cda1',
   'C-AC1009b': '306efd13acac2fae:4f53cda1',
 };

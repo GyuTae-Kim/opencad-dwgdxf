@@ -112,7 +112,7 @@ function readPlotSettings(r: BitReader, ver: number): PlotSettings {
   p.windowMax = r.BD2();
   if (ver < R2004) {
     // 플롯 뷰 이름(DXF 6 — 229차). R2004+는 핸들 흐름의 VIEW 레코드 핸들이라 build가 이름으로 푼다
-    const view = decodeCadEscapes(r.T());
+    const view = r.T();
     if (view) p.plotViewName = view;
   }
   p.scaleNumerator = r.BD();
@@ -135,7 +135,7 @@ export function readLayout(or: ObjectReader): LayoutRaw {
   const r = or.dat;
   const ver = or.ver;
   const plot = readPlotSettings(r, ver);
-  const name = decodeCadEscapes(r.TV());
+  const name = r.TV();
   const tabOrder = r.BL();
   const flags = r.BS();
   const ucsOrigin = r.BD3();
@@ -194,7 +194,7 @@ export function readMLineStyle(or: ObjectReader): MLineStyleRaw {
   or.commonObject();
   const r = or.dat;
   const ver = or.ver;
-  const name = decodeCadEscapes(r.TV());
+  const name = r.TV();
   const description = r.TV();
   const f = r.BS();
   // DWG 비트 → DXF 비트
@@ -483,11 +483,12 @@ function readTagValue(r: BitReader, code: number, ver: number): string | number 
       const len = r.RSu();
       const codes: number[] = new Array(len);
       for (let i = 0; i < len; i++) codes[i] = r.RSu();
-      return codesToString(codes, len);
+      return decodeCadEscapes(codesToString(codes, len));
     }
     const len = r.RSu();
     r.RC(); // 코드 페이지
-    return r.bytesToString(len);
+    // XRECORD 글도 \U+XXXX를 푼다(724차 — DXF 리더처럼, 715차)
+    return decodeCadEscapes(r.bytesToString(len));
   }
   if ((code >= 10 && code <= 39) || (code >= 110 && code <= 139) || (code >= 210 && code <= 239) || (code >= 1010 && code <= 1039)) {
     // 점: X(그리고 Y·Z) — DWG는 10~18에 3RD를 둔다

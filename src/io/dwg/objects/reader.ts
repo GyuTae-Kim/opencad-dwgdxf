@@ -3,6 +3,7 @@
  * 자료·문자열·핸들 흐름 세 리더를 객체마다 다시 맞춘다(새 객체를 만들지 않는다).
  */
 import type { CadClass, XDataItem } from '../../../core/model';
+import { decodeCadEscapes } from '../../../core/codepage';
 import { BitReader, DwgFormatError, type DwgColor, byteOfBit, codesToString } from '../bitstream';
 import { crc8 } from '../crc';
 import { attachStringStream } from '../streams';
@@ -144,6 +145,8 @@ export class ObjectReader {
     const crcPos = byteOfBit(endBit);
     const crcOk = crcPos + 2 <= this.buf.length && crc8(0xc0c1, this.buf, offset, crcPos) === (this.buf[crcPos] | (this.buf[crcPos + 1] << 8));
     const info = this.typeInfo(typeNum);
+    // 도형이 아닌 객체의 글은 \U+XXXX를 푼다(724차 — bitstream.ts plain)
+    r.plain = !info.isEntity;
     const handle = r.H();
     if (handle !== expectHandle && expectHandle >= 0) {
       // 지도와 다르면 지도 값을 믿는다
@@ -421,11 +424,12 @@ export class ObjectReader {
               const len = r.RSu();
               const codes: number[] = new Array(len);
               for (let i = 0; i < len; i++) codes[i] = r.RSu();
-              items.push({ code: 1000, value: codesToString(codes, len) });
+              items.push({ code: 1000, value: decodeCadEscapes(codesToString(codes, len)) });
             } else {
               const len = r.RC();
               r.RSu(); // 코드 페이지
-              items.push({ code: 1000, value: r.bytesToString(len) });
+              // 확장 자료 글은 도형의 것도 \U+XXXX를 푼다(724차 — DXF 리더 tagutil.ts parseXData와 같게)
+              items.push({ code: 1000, value: decodeCadEscapes(r.bytesToString(len)) });
             }
             break;
           }

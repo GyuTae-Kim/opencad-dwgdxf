@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerSaveCommands } from '../../src/app/save';
 import { scriptVars } from '../../src/app/script';
+import { writeDxf } from '../../src/io/dxf/writer';
 import { makeApp, settle } from '../polish/real-app';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -133,5 +134,23 @@ describe('저장 전 확인', () => {
     } finally {
       scriptVars.CMDDIA = 1;
     }
+  });
+});
+
+describe('724차: 새 도면을 DXF R2004·R2000으로 저장해도 그 판에 없는 Standard 스타일의 사전 항목을 「참고」로 적지 않는다', () => {
+  it.each(['AC1018', 'AC1015'])('DXF %s — 실제 쓰기 경고로', async (ver) => {
+    const h = setup([]);
+    h.doc.format = 'dxf';
+    h.doc.version = ver;
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, format: string, version: string) => {
+      h.saves.push(`${format}-${version}`);
+      const w = writeDxf(h.doc, { version: version as never });
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    void h.app.run('QSAVE');
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`dxf-${ver}`]);
+    expect(document.querySelector('.dialog')).toBeNull();
+    expect(h.out().filter((l) => l.startsWith('참고'))).toEqual([]);
   });
 });
