@@ -1691,6 +1691,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 왕복 틀을 표·테이블 스타일·필드·동적 블록으로 넓힘(719차 — 리드가 정함, 715~718차 왕복 틀이 넣지 않은 개체로 넓혀 셈): 앱이 읽어 보이는 값(표 정의·스타일 `tableFromEntity`, 필드 템플릿,
+  동적 특성 행 `dynProperties`)을 DWG 다섯 판·DXF 여섯 판으로 견줌(`tests/robust/savekeep.ts` `tableFieldDocument`·`dynamicDocument`, `savekeep715.test.ts` KNOWN719). ① R2004·R2000 DXF를 다시 열면
+  동적 블록의 매개변수 이름·가시성 상태가 `\U+D3ED`처럼 보이고 이름으로 바꾸지 못하며, 테이블 스타일의 설명·문자 스타일이 `\U+…`라 도면의 문자 스타일과 맞지 않던 것(DWG로 옮기면 Standard,
+  확장 자료 없는 표의 셀 문자 스타일 재지정은 빠짐) → **고침**(`io/dxf/objects.ts`·`entities.ts` — 원본 태그 글도 푼다). ② R12 DXF로 저장한 한 줄 문자의 필드가 일반 문자가 되던 것(조각 수 1071 → 1070을
+  읽지 못함, 저장 전 확인에도 없음) → **고침**(`edit/field/store.ts`). 두 색 그라데이션·섬 감지 무시·여러 줄 닫힘·마지막 뷰포트도 715차 도면에 더함(조용히 잃는 칸 0). 고치기 전 38 가운데 6 틀림
+  (DXF 2004 15칸·2000 13칸·R12 1칸 + ② 셋). 바뀐 동작은 CHANGELOG 719차 절. 다음 후보(719차): ⓐ DXF 그라데이션 색 번호가 트루컬러로 돌아옴(그리는 색은 같음 — ezdxf `gradient.py` 읽음, AutoCAD 꼴 모름)
+  ⓑ 값 목록이 있는 XY 매개변수의 DWG 쓰기(알림 있음) ⓒ DWG 2004 이하 동적 블록 원본 태그의 `\U+XXXX`(표본 없음) ⓓ 쓰이지 않는 뷰포트 칸 `annotationScale`·`customScale`.
 - [x] 옛 버전으로 저장할 때 치수 재지정의 새 변수(718차 — 리드가 정함, 717차 다음 후보 ⓐ와 716차 「옛 버전 저장의 남은 일」, 고치기 전에 셈): 치수·지시선·공차의 재지정(DSTYLE)에 그 판에
   없는 변수 코드(R2004·R2000의 49·50·69·70·90·290·294·345~347, R12의 R13 뒤 코드)를 그대로 쓰던 것 → **고침**(`io/recxdata.ts` `oldDimOverrides` — 결정(2026-12-17 — 원칙: 재지정도
   치수 스타일 표와 같은 판 문턱 `core/dimvars.ts` `dimCodeMinVersion`을 따른다), ezdxf `set_acad_dstyle`·ObjectARX 「Dimension Style Overrides」 읽음). R2000·R2004의 R2007 변수 여덟은
@@ -1718,7 +1725,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
 - [x] 쓰고 다시 읽어도 같은 도면 · 외부 참조 도면층(715차 — 리드가 정함, 714차 다음 후보 ⓑ + 저장 결함 찾기): 모델 칸마다 기본이 아닌 값을 넣은 합성 도면을 DWG 다섯 판·DXF 여섯 판으로 쓰고 다시
   읽어 칸마다 견주는 시험 틀(`tests/robust/savekeep.ts`·`savekeep715.test.ts` — 뺀 칸은 까닭 표). ① 바꾼 트루타입 글꼴·도면층 투명도·설명이 DWG에서 옛 값으로 돌아오고(SHX로 바꾼 글꼴은 DXF도)
   설명은 쓰지 않던 것 → **고침**(`io/recxdata.ts` — 두 리더·두 쓰기가 함께 씀). ② R2004 이하 DXF의 머리말·설명·사전 이름이 `\U+XXXX` 글자로 남아 현재 도면층·스타일이 맞지 않던 것 → **고침**
-  (`io/dxf/tagutil.ts` `plain`). ③ 2D 폴리선의 폭 0이 DXF에서 기본 폭이 되고 DWG 2013 이하 여러 줄 스타일의 ByBlock 선종류가 ByLayer로 읽히던 것 → **고침**. ④ 외부 참조 도면층은 현재·객체
+  (`io/dxf/tagutil.ts` `plain` — 719차 덧말: 동적 블록·테이블 스타일·표의 원본 태그 글도 풀림). ③ 2D 폴리선의 폭 0이 DXF에서 기본 폭이 되고 DWG 2013 이하 여러 줄 스타일의 ByBlock 선종류가 ByLayer로 읽히던 것 → **고침**. ④ 외부 참조 도면층은 현재·객체
   도면층으로 고를 수 없음(`app/layers.ts` `xrefLayerError` — Autodesk 「About Name Conflicts in External References」) → **고침**. 고치기 전 43칸 가운데 37칸 틀림
   (`tests/app/savekeep715.test.ts`·`tests/robust/savekeep715.test.ts`). 바뀐 동작은 CHANGELOG 715차 절. 다음 후보(715차): ⓐ 문자 틀의 R2013 이하 저장 ⓑ R2007 치수 변수의 R2004·R2000 저장
   ⓒ 블록 단위의 R2004·R2000 저장 ⓓ 묶음 인쇄·PLOT의 진행 덮개. (넷 모두 716차가 함)

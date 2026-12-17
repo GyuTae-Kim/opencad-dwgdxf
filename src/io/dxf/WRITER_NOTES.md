@@ -68,7 +68,8 @@ ACAD_PLOTSETTINGS·ACAD_PLOTSTYLENAME(기본값 Normal 자리 표시), R2007+는
 - R2007(AC1021)+는 UTF-8. 그 전 버전은 기본으로 모든 비ASCII 문자를 `\U+XXXX`로 써서 파일 전체가 ASCII다
   (`$DWGCODEPAGE`는 문서 값 그대로). `options.codepage`를 주면 그 코드 페이지 바이트로 쓰고 없는 문자만 `\U+XXXX`로 쓴다
   (`text.escaped`). 리더는 이름(도면층·블록·스타일)과 머리말 글·표 레코드와 객체의 글 칸·사전 항목 이름·확장 자료·XRECORD 글의 `\U+`를 풀고(715차 — `tagutil.ts` `plain`),
-  그리는 문자 내용과 원본 태그(raw)는 그대로 두므로(렌더러·쓰는 쪽이 푼다),
+  객체와 표(ACAD_TABLE) 같은 원본 태그(raw)의 글도 푼다(719차 — 동적 블록 매개변수·가시성 상태·조회 값, 테이블 스타일의 설명·문자 스타일, 표 셀의 문자 스타일 재지정을
+  원본 태그에서 읽는다. 쓸 때는 태그 쓰기가 그 판의 꼴로 다시 적는다). 그리는 문자 내용은 그대로 두므로(렌더러가 푼다),
   R2007 이전으로 쓴 파일을 다시 읽으면 문자 내용이 `\U+XXXX` 표기로 돌아온다.
 - 제어 문자(0x00~0x1F)는 AutoCAD처럼 캐럿 표기(`^J`, `^I` …)로, 글자 ^는 `^ `로 쓴다. DWG의 MTEXT 줄바꿈(LF)은 `^J`가 된다.
   리더가 문자열 값의 캐럿 표기를 풀어(`records.ts` decodeCaret) 모델에는 DWG와 같은 글자로 둔다(같은 도면의 AutoCAD DWG·DXF 짝으로 확인).
@@ -126,7 +127,7 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 | R2004 미만 | ACAD_TABLE·ARC_DIMENSION·LARGE_RADIAL_DIMENSION → 그림 블록의 INSERT(블록이 없으면 뺀다). 트루컬러·투명도·그라데이션·MTEXT 배경은 쓰지 않는다(R2000은 표본 꼴 MTEXT 배경을 ACAD_MTEXT_BBRT 확장 자료로 — 140차) |
 | R2010 미만 | MESH → 폴리페이스 POLYLINE(면이 4점보다 많으면 부채꼴 삼각형). PDFUNDERLAY 빠짐 |
 | R2018 미만 | MTEXT 단은 단 객체·확장 자료로(`io/mtextcols.ts` — 나눌 근거가 없는 꼴은 단 정보 빠짐), 여러 줄 속성은 한 줄 속성 + ACAD_MLATT 기록으로(`io/mlattr-write.ts`) |
-| R12 | LWPOLYLINE → POLYLINE, ELLIPSE·SPLINE → 2D/3D 폴리선 근사, MTEXT → 줄마다 TEXT, LEADER → 3D 폴리선, 위 변환 모두. XLINE·RAY·HATCH·MPOLYGON·TOLERANCE·MLINE·IMAGE·WIPEOUT 등은 뺀다(`r12.unsupported`). 배치는 하나(*Paper_Space)만, 블록 이름 $MODEL_SPACE·$PAPER_SPACE, 선종류 표에 ByBlock·ByLayer 없음, 하위 클래스 표지·소유자·OBJECTS·CLASSES·BLOCK_RECORD 없음, 확장 자료 1071 → 1070/1040 |
+| R12 | LWPOLYLINE → POLYLINE, ELLIPSE·SPLINE → 2D/3D 폴리선 근사, MTEXT → 줄마다 TEXT, LEADER → 3D 폴리선, 위 변환 모두. XLINE·RAY·HATCH·MPOLYGON·TOLERANCE·MLINE·IMAGE·WIPEOUT 등은 뺀다(`r12.unsupported`). 배치는 하나(*Paper_Space)만, 블록 이름 $MODEL_SPACE·$PAPER_SPACE, 선종류 표에 ByBlock·ByLayer 없음, 하위 클래스 표지·소유자·OBJECTS·CLASSES·BLOCK_RECORD 없음, 확장 자료 1071 → 1070/1040(앱의 필드 기록 `OPENCAD_FIELD`는 조각 수를 1070으로도 읽는다 — 719차) |
 
 옛 판에 칸이 없는 값은 쓰기 앞에서 `io/verloss.ts`가 맡는다(716차 — DWG 쓰기와 한 곳): `oldVersionForWrite`가 남기는 꼴로 바꾼 문서를 만들고, `versionLosses`가 꼴이 없어 빠지는 값을
 종류마다 세어 `version.values_dropped`·`version.dimvars_dropped`·`version.header_dropped`·`version.objects_dropped` 경고로 돌려준다(기본값은 세지 않는다). 새 칸을 빼게 되면
