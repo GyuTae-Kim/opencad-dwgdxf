@@ -13,7 +13,7 @@ import { isShxFont } from '../../text/layout';
 import type { App } from '../app';
 import type { DocState } from '../docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu } from '../ui/dom';
-import { xrefNameError } from '../../edit/util/xrefname';
+import { isXrefDependent, xrefEditError, xrefNameError } from '../../edit/util/xrefname';
 import { ft } from '../filetext';
 
 /** 트루타입 글꼴(파일 → 패밀리) */
@@ -306,6 +306,13 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
       drawStylePreview(app, canvas, work);
     };
     const changed = () => {
+      // 외부 참조 문자 스타일은 고칠 수 없다(722차 — 치수 스타일 관리자와 같다): 칸을 그 스타일 값으로 되돌리고 까닭을 보인다
+      const xref = xrefEditError('textStyle', doc.textStyles.get(tableKey(work.name)));
+      if (xref) {
+        fill();
+        err.textContent = xref;
+        return;
+      }
       if (!read()) return;
       dirty = true;
       bigRow.hidden = !useBig.checked;
@@ -410,6 +417,8 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
       const name = String(v.name).trim();
       const src = doc.textStyles.get(tableKey(picked));
       const s: TextStyle = { ...(src ? structuredClone(src) : { flags: 0, height: 0, widthFactor: 1, oblique: 0, generation: 0, lastHeight: 2.5, font: 'txt', bigFont: '' }), name, handle: st.session.newHandle() } as TextStyle;
+      // 외부 참조 스타일을 바탕으로 만든 스타일은 이 도면의 것(722차 — 외부 참조 표지 16·32를 떼어 현재로 쓸 수 있게; 치수 스타일 관리자는 표지 0)
+      s.flags &= ~48;
       st.session.commit({ label: 'STYLE', ops: [{ kind: 'textStyle', key: tableKey(name), before: null, after: s }], group });
       picked = name;
       work = structuredClone(s);
@@ -420,6 +429,11 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
       if (!s) return;
       if (tableKey(s.name) === 'STANDARD') {
         err.textContent = 'Standard 스타일의 이름은 바꿀 수 없습니다.';
+        return;
+      }
+      // 외부 참조 문자 스타일은 이름을 바꿀 수 없다(722차 — RENAME·치수 스타일 관리자와 같다)
+      if (isXrefDependent(s)) {
+        err.textContent = '외부 참조에 종속된 이름은 바꿀 수 없습니다.';
         return;
       }
       if (!(await settle())) return;
@@ -443,6 +457,11 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
       const key = tableKey(picked);
       const s = doc.textStyles.get(key);
       if (!s) return;
+      const xref = xrefEditError('textStyle', s);
+      if (xref) {
+        err.textContent = xref;
+        return;
+      }
       if (key === 'STANDARD' || key === tableKey(curName()) || usedTextStyles(doc).has(key)) {
         err.textContent = `문자 스타일 "${ft(s.name)}"은(는) 현재 스타일이거나 사용 중이라 삭제할 수 없습니다.`;
         return;

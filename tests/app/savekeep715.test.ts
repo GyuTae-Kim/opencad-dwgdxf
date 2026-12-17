@@ -7,15 +7,17 @@
  *    표의 이름과 맞지 않았다 — 새 객체가 도면층 0에 Standard로 그려졌다.
  *  ㉰ 외부 참조 도면층(`참조|도면층`)을 현재 도면층·객체의 도면층으로 고를 수 있던 것: Autodesk 「About Name Conflicts in External References」는 현재로 만들 수 없고 객체를 그릴 수 없다고 적는다.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerCommands } from '../../src/app/commands';
 import { registerDashHatchCommands } from '../../src/app/dashcmds-hatch';
 import { registerDashInsertCommands } from '../../src/app/dashcmds-insert';
 import { registerDashTableCommands } from '../../src/app/dashcmds-tables';
 import { registerDimSmartCommand } from '../../src/app/dimsmart';
-import { currentProps } from '../../src/app/draw';
+import { registerDimStyleCommands } from '../../src/app/dimstyle';
+import { currentProps, registerDrawCommands } from '../../src/app/draw';
 import { registerFileCommands } from '../../src/app/filecmds';
 import { registerDashLayerCommand } from '../../src/app/layercmd';
+import { registerModifyCommands } from '../../src/app/modify';
 import { setCurrentLayer } from '../../src/app/layers';
 import { registerLayerToolCommands } from '../../src/app/laytools';
 import { registerLispCommands } from '../../src/app/lisp';
@@ -427,5 +429,186 @@ describe('721차 ② 외부 참조에 종속된 선종류·문자 스타일·치
     (h.doc.entityIndex.get('9010') as Entity).linetype = LT;
     expect(await lisp(h, `(not (entmod (append (entget (handent "9010")) (list (cons 62 3)))))`)).toBe('nil');
     expect([(h.doc.entityIndex.get('9010') as Entity).color.aci, (h.doc.entityIndex.get('9010') as Entity).linetype]).toEqual([3, LT]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 722차 ① 잠긴 도면층의 객체를 지우는 길이 같은 검사를 한다
+// ---------------------------------------------------------------------------
+
+// STRETCH도 같은 거르기(unlockedOnly)를 쓴다 — 가짜 화면은 창 고르기를 하지 않아 여기서는 세지 않는다(코드로 봄)
+describe('722차 ① 잠긴 도면층의 객체 — AutoLISP entdel도 ERASE·MOVE·COPY처럼 손대지 않는다(721차 entmod와 같은 판단)', () => {
+  const setup = (d: CadDocument): void => {
+    d.layers.set('L', layerRec('L', { handle: '9002', locked: true }));
+    d.layers.set('A', layerRec('A', { handle: '9003' }));
+  };
+  const ents = (layer: string): Entity[] => [Object.assign(line(0, 0, 10, 0), { handle: '9010', layer }), Object.assign(text(0, 5, 'ab'), { handle: '9011', layer })];
+  /** 그리기·수정 명령까지 등록한 App */
+  const editApp = (layer: string, ...more: Entity[]): RealApp => {
+    const h = app(setup, ...ents(layer), ...more);
+    registerDrawCommands(h.app);
+    registerModifyCommands(h.app);
+    return h;
+  };
+  /** 모형의 객체 핸들과 선의 시작점 */
+  const state = (h: RealApp): string => JSON.stringify([h.doc.blocks.get(MODEL_SPACE)!.entities.map((e) => e.handle), (h.doc.entityIndex.get('9010') as (Entity & { start: unknown }) | undefined)?.start]);
+
+  it.each<[string, (h: RealApp) => Promise<unknown>]>([
+    ['ERASE', (h) => feed(h, 'ERASE', ['ALL', ''])],
+    ['MOVE', (h) => feed(h, 'MOVE', ['ALL', '', '0,0', '5,5'])],
+    ['COPY', (h) => feed(h, 'COPY', ['ALL', '', '0,0', '5,5', ''])],
+    ['AutoLISP (command "_.ERASE" …)', (h) => lisp(h, '(command "_.ERASE" (handent "9010") (handent "9011") "")')],
+    ['AutoLISP entdel', (h) => lisp(h, '(progn (entdel (handent "9010")) (entdel (handent "9011")))')],
+  ])('%s: 잠긴 도면층의 객체는 그대로(대조 — 풀린 도면층이면 바뀐다)', async (_, run) => {
+    const h = editApp('L');
+    const before = state(h);
+    await run(h);
+    expect(state(h), '잠긴 도면층').toBe(before);
+    const o = editApp('A');
+    const was = state(o);
+    await run(o);
+    expect(state(o), '풀린 도면층(그 길을 지났다)').not.toBe(was);
+  });
+
+  it('entdel은 잠긴 도면층의 객체에 nil. 풀린 도면층이면 지우고 다시 부르면 되살리며, 지운 뒤 그 도면층을 잠그면 되살리지 않는다(되살림도 객체를 바꾸는 것)', async () => {
+    const h = editApp('L', Object.assign(line(0, 9, 10, 9), { handle: '9012', layer: 'A' }));
+    expect([await lisp(h, '(entdel (handent "9010"))'), await lisp(h, '(entdel (handent "9011"))')]).toEqual(['nil', 'nil']);
+    expect(await lisp(h, '(progn (setq e722 (handent "9012")) (entdel e722))')).not.toBe('nil');
+    expect(h.doc.entityIndex.has('9012')).toBe(false);
+    expect(await lisp(h, '(entdel e722)')).not.toBe('nil');
+    expect(h.doc.entityIndex.has('9012')).toBe(true);
+    expect(await lisp(h, '(entdel e722)')).not.toBe('nil');
+    const a = h.doc.layers.get('A')!;
+    h.st.session.commit({ label: 'T', ops: [{ kind: 'layer', key: 'A', before: a, after: { ...a, locked: true } }] });
+    expect(await lisp(h, '(entdel e722)')).toBe('nil');
+    expect(h.doc.entityIndex.has('9012')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 722차 ③ 스타일 대화상자의 외부 참조 스타일
+// ---------------------------------------------------------------------------
+
+describe('722차 ③ 외부 참조 문자 스타일·치수 스타일 — 스타일 대화상자에서도 고치거나 지우거나 이름을 바꿀 수 없고, 새 스타일의 바탕으로는 쓴다', () => {
+  const ST = '참조|ST';
+  const DS = '참조|DS';
+  const setup = (d: CadDocument): void => {
+    d.textStyles.set(tableKey(ST), { ...d.textStyles.get('STANDARD')!, name: ST, handle: '9061', flags: 48, height: 0 });
+    d.dimStyles.set(tableKey(DS), { ...[...d.dimStyles.values()][0]!, name: DS, handle: '9062', flags: 48 });
+  };
+  // jsdom에는 캔버스 그리기가 없다(미리보기는 그리지 않고 넘어간다 — stylemgr708 꼴)
+  beforeEach(() => void vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null));
+  afterEach(() => vi.restoreAllMocks());
+  const box = (label: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('.dialog')].find((d) => d.getAttribute('aria-label') === label);
+  const press = (root: ParentNode | null | undefined, label: string): void => {
+    const b = [...(root?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((x) => x.textContent === label);
+    expect(b, `단추 ${label}`).toBeTruthy();
+    b!.click();
+  };
+  /** 상자의 스타일 줄을 누름(줄 글은 이름을 방향 고립 글자로 감싼다 — ft) */
+  const row = async (label: string, name: string): Promise<void> => {
+    const r = [...(box(label)?.querySelectorAll<HTMLElement>('[role=option]') ?? [])].find((x) => (x.textContent ?? '').includes(name));
+    expect(r, `줄 ${name}`).toBeTruthy();
+    r!.click();
+    await settle();
+  };
+  const key = async (label: string, k: string): Promise<void> => {
+    box(label)!.querySelector('[role=listbox]')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    await settle();
+  };
+  /** 물음·이름 상자가 뜨면(고치기 전) 그대로 받아들인다 */
+  const accept = async (label: string, button: string, fill?: string): Promise<void> => {
+    const b = box(label);
+    if (!b) return;
+    if (fill !== undefined) b.querySelector<HTMLInputElement>('input')!.value = fill;
+    press(b, button);
+    await settle();
+  };
+  const tables = (h: RealApp): string => JSON.stringify([h.doc.textStyles.get(tableKey(ST)), h.doc.dimStyles.get(tableKey(DS)), [...h.doc.textStyles.keys()], [...h.doc.dimStyles.keys()]]);
+  const styleApp = (): RealApp => {
+    const h = app(setup);
+    registerDimStyleCommands(h.app);
+    return h;
+  };
+  const openStyle = async (h: RealApp): Promise<void> => {
+    void h.app.run('STYLE');
+    await vi.waitFor(() => expect(box('문자 스타일')).toBeTruthy(), { timeout: 3000, interval: 5 });
+    await row('문자 스타일', ST);
+  };
+  const openDim = async (h: RealApp): Promise<void> => {
+    void h.app.run('DIMSTYLE');
+    await vi.waitFor(() => expect(box('치수 스타일 관리자')).toBeTruthy(), { timeout: 3000, interval: 5 });
+    await row('치수 스타일 관리자', DS);
+  };
+  const closeAll = async (h: RealApp): Promise<void> => {
+    if (box('문자 스타일')) press(box('문자 스타일')!.querySelector('footer'), '닫기');
+    if (box('치수 스타일 관리자')) press(box('치수 스타일 관리자')!.querySelector('footer'), '닫기');
+    await vi.waitFor(() => expect(h.app.busyCommand).toBeFalsy(), { timeout: 3000, interval: 5 });
+    await settle();
+  };
+  const NO_EDIT_ST = /외부 참조 문자 스타일 "참조\|ST"은\(는\) 고치거나 지울 수 없습니다\./;
+  const NO_EDIT_DS = /외부 참조 치수 스타일 "참조\|DS"은\(는\) 고치거나 지울 수 없습니다\./;
+  /** 명령행과 문자 스타일 상자의 확인 글(이름을 감싼 방향 고립 글자 U+2066~U+2069는 뺀다) */
+  const shown = (h: RealApp): string => `${h.out().join('\n')}\n${box('문자 스타일')?.querySelector('.form-error')?.textContent ?? ''}`.replace(/[\u2066-\u2069]/g, '');
+
+  it.each<[string, (h: RealApp) => Promise<void>, RegExp]>([
+    ['STYLE — 높이를 바꾸고 적용', async (h) => {
+      await openStyle(h);
+      const f = box('문자 스타일')!.querySelector<HTMLInputElement>('input[aria-label="높이"]')!;
+      f.value = '5';
+      f.dispatchEvent(new Event('change'));
+      press(box('문자 스타일')!.querySelector('footer'), '적용');
+      await settle();
+    }, NO_EDIT_ST],
+    ['STYLE — 삭제', async (h) => {
+      await openStyle(h);
+      press(box('문자 스타일'), '삭제');
+      await settle();
+      await accept('문자 스타일 - 삭제', '예');
+    }, NO_EDIT_ST],
+    ['STYLE — 이름 바꾸기(F2)', async (h) => {
+      await openStyle(h);
+      await key('문자 스타일', 'F2');
+      await accept('이름 바꾸기', '확인', 'X722');
+    }, /외부 참조에 종속된 이름은 바꿀 수 없습니다\./],
+    ['치수 스타일 관리자 — 수정', async (h) => {
+      await openDim(h);
+      press(box('치수 스타일 관리자'), '수정...');
+      await settle();
+      const dlg = box(`치수 스타일 수정: ${DS}`);
+      if (dlg) {
+        [...dlg.querySelectorAll<HTMLButtonElement>('[role=tab]')].find((b) => b.textContent === '1차 단위')?.click();
+        const f = dlg.querySelector<HTMLInputElement>('input[aria-label="정밀도(소수 자릿수)"]')!;
+        f.value = '1';
+        f.dispatchEvent(new Event('change'));
+        press(dlg.querySelector('footer'), '확인');
+        await settle();
+      }
+    }, NO_EDIT_DS],
+    ['치수 스타일 관리자 — 삭제(Delete)', async (h) => {
+      await openDim(h);
+      await key('치수 스타일 관리자', 'Delete');
+      await accept('치수 스타일 - 삭제', '예');
+    }, NO_EDIT_DS],
+  ])('%s: 외부 참조 스타일은 그대로이고 까닭을 알린다', async (_, run, says) => {
+    const h = styleApp();
+    const before = tables(h);
+    await run(h);
+    const msg = shown(h);
+    await closeAll(h);
+    expect(tables(h)).toBe(before);
+    expect(msg).toMatch(says);
+  });
+
+  it('STYLE — 외부 참조 스타일을 바탕으로 새로 만든 스타일은 이 도면의 것(외부 참조 표지 없음)이라 현재로 설정된다(치수 스타일 관리자처럼)', async () => {
+    const h = styleApp();
+    await openStyle(h);
+    press(box('문자 스타일'), '새로 만들기...');
+    await settle();
+    await accept('새 문자 스타일', '확인', 'N722');
+    press(box('문자 스타일'), '현재로 설정');
+    await settle();
+    await closeAll(h);
+    expect([h.doc.header.get('$TEXTSTYLE'), (h.doc.textStyles.get('N722')?.flags ?? -1) & 48]).toEqual(['N722', 0]);
   });
 });

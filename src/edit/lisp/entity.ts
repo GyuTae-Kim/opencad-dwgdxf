@@ -710,7 +710,8 @@ function applyGroups(d: LispDrawing, e: Entity, pairs: Pair[], ctx: Apply): void
 
 /**
  * 잠긴 도면층의 객체인지(721차): AutoCAD는 잠긴 도면층의 객체를 바꾸지 못한다 — Autodesk 「About Determining Whether an Object Is Available for Updating
- * (AutoLISP)」. entmod는 nil(CHPROP·CHANGE·특성 팔레트가 그 객체를 빼는 것과 같다). 잠긴 도면층으로 옮기는 것은 그 명령들처럼 된다
+ * (AutoLISP)」. entmod는 nil(CHPROP·CHANGE·특성 팔레트가 그 객체를 빼는 것과 같다). 잠긴 도면층으로 옮기는 것은 그 명령들처럼 된다.
+ * entdel도 지우거나 되살리지 않는다(722차 — ERASE와 같다)
  */
 const onLocked = (d: LispDrawing, e: Entity): boolean => d.doc.layers.get(tableKey(e.layer ?? ''))?.locked === true;
 
@@ -933,7 +934,11 @@ function makeLayer(d: LispDrawing, pairs: Pair[]): boolean {
 
 const deleted = new WeakMap<object, Map<string, { block: string; entity: Entity; index: number }>>();
 
-/** entdel: 지우거나(있으면) 이번 세션에 지운 것을 되살린다. 처리하지 못하면 false */
+/**
+ * entdel: 지우거나(있으면) 이번 세션에 지운 것을 되살린다. 처리하지 못하면 false.
+ * 잠긴 도면층의 객체는 지우지도 되살리지도 않는다(722차 — ERASE·(command "_.ERASE")가 그 객체를 빼는 것과 같고, 721차 entmod와 같은 결정:
+ * 잠긴 도면층의 객체는 바꿀 수 없다)
+ */
 export function entdel(d: LispDrawing, h: string): boolean {
   let m = deleted.get(d.doc);
   if (!m) {
@@ -943,14 +948,14 @@ export function entdel(d: LispDrawing, h: string): boolean {
   const e = d.doc.entityIndex.get(h);
   if (e) {
     const key = topKey(d, h);
-    if (!key) return false;
+    if (!key || onLocked(d, e)) return false;
     const index = d.doc.blocks.get(key)!.entities.indexOf(e);
     m.set(h, { block: key, entity: e, index });
     d.commit([{ kind: 'remove', block: key, entity: e, index }], 'ENTDEL');
     return true;
   }
   const was = m.get(h);
-  if (!was || !d.doc.blocks.has(was.block)) return false;
+  if (!was || !d.doc.blocks.has(was.block) || onLocked(d, was.entity)) return false;
   m.delete(h);
   const len = d.doc.blocks.get(was.block)!.entities.length;
   d.commit([{ kind: 'add', block: was.block, entity: was.entity, index: Math.min(was.index, len) }], 'ENTDEL');
