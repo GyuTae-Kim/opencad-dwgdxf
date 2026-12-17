@@ -247,6 +247,11 @@ export class WriteContext {
 
   /** 버전에 맞게 바꾼 객체: 문서 객체 → 실제로 쓸 객체들(부분 저장용) */
   readonly converted = new Map<Entity, Entity[]>();
+  /**
+   * 통째로 쓰지 않은 문서 객체(728차): 그 판에 없거나 쓸 수 없어 뺀 것과 R12에서 뺀 배치의 것. 저장 전 확인의 값 셈(io/verloss.ts versionLosses)이
+   * 이것으로 가른다 — 전에는 R12에서 빼는 종류를 손으로 옮긴 표라 그림·와이어가 없는 ACIS·모르는 객체 등의 값을 「객체는 남습니다」에 한 번 더 셌다
+   */
+  readonly gone = new Set<Entity>();
   /** 그 판보다 새 종류의 같은 판 원본 태그(727차 — 없으면 null) */
   private readonly rawOf = new Map<Entity, DxfRawEntity | null>();
   /** 원본 태그 그대로 쓰는 다중 지시선·표·밑그림이 있어 그 판에 없어도 두는 스타일·정의(DWG 쓰기 keepOld와 같다 — 725·726차) */
@@ -539,6 +544,7 @@ export class WriteContext {
       const pb = make(key, d.blocks.get(key), d.blockRecords.get(key));
       if (this.ver <= 1009 && pb.kind === 'paper') {
         if (pb.def.entities.length) this.warn('r12.layout_dropped', 'R12에는 배치가 하나뿐이라 다른 배치를 쓰지 않았습니다.', pb.name);
+        for (const e of pb.def.entities) this.gone.add(e);
         continue;
       }
       this.blocks.push(pb);
@@ -593,6 +599,7 @@ export class WriteContext {
         let list = conv ?? (this.ver >= 1015 && this.ver < 1032 && src.type === 'MTEXT' && src.columns && src.columns.type > 0 ? this.legacyColumns(src) : [src]);
         list = list.map((x) => this.nameDimBlock(x));
         if (list.length !== 1 || list[0] !== e) this.converted.set(e, list);
+        if (!list.length) this.gone.add(e);
         for (const x of list) {
           out.push(x);
           this.collectRefs(x);

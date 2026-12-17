@@ -258,8 +258,9 @@ function changedDocVar(key: string, raw: unknown): string | null {
 
 /**
  * ver·ext로 쓸 때 조용히 빠질 값의 경고(종류마다 개수). 다른 경고가 이미 알리는 것(R12에 없는 객체, 나누거나 바꾼 객체)은 넣지 않는다.
+ * gone: 쓰기가 실제로 통째로 뺀 도형(728차 — DXF 쓰기가 넘긴다, io/dxf/writer.ts). 없으면(DWG 쓰기 — 쓰기 전에 센다) 그 판에 없는 밑그림만 뺀다고 본다
  */
-export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarning[] {
+export function versionLosses(doc: CadDocument, ext: Ext, ver: number, gone?: (e: Entity) => boolean): ReadWarning[] {
   const dxf = ext === 'dxf';
   const r12 = ver <= 1009;
   /**
@@ -267,8 +268,12 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
    * DXF는 원본 태그(727차 — io/dxf/rawkeep.ts, 쓰기와 같은 판단)
    */
   const sameRaw = (e: Entity): boolean => (dxf ? !!e.dxfRaw && !!dxfRawFor(e, ver) : e.dwgRaw?.version === `AC${ver}`);
-  /** 쓰기가 통째로 빼는 도형 — 그 값(색·투명도·선가중치 …)은 따로 세지 않는다: 뺀 객체의 경고가 알린다(727차 — 전에는 「객체는 남습니다」 줄에 한 번 더 셌다) */
-  const dropsWhole = (e: Entity): boolean => (/UNDERLAY$/.test(e.type) ? ver < (e.type === 'PDFUNDERLAY' ? 1024 : 1021) && !sameRaw(e) : r12 && R12_DROPPED.has(e.type));
+  /**
+   * 쓰기가 통째로 빼는 도형 — 그 값(색·투명도·선가중치 …)은 따로 세지 않는다: 뺀 객체의 경고가 알린다(727차 — 전에는 「객체는 남습니다」 줄에 한 번 더 셌다).
+   * 728차: DXF는 쓰기가 실제로 뺀 것(gone)으로 — 전에는 R12에서 빼는 종류를 손으로 옮긴 표라 그림·와이어가 없는 ACIS·모르는 객체, 이름 모르는 쉐이프,
+   * 모양이 잘못된 객체, 그림 블록 없는 표, 정의 없는 이미지, R12에서 뺀 배치의 객체 값을 한 번 더 셌다
+   */
+  const dropsWhole = gone ?? ((e: Entity): boolean => /UNDERLAY$/.test(e.type) && ver < (e.type === 'PDFUNDERLAY' ? 1024 : 1021) && !sameRaw(e));
   const values: Record<string, number> = {};
   const add = (kind: string, n = 1): void => {
     if (n) values[kind] = (values[kind] ?? 0) + n;
@@ -477,9 +482,6 @@ export function versionLosses(doc: CadDocument, ext: Ext, ver: number): ReadWarn
 }
 
 /** R13·R2000에 생긴 치수 변수(R12 DIMSTYLE에 자리가 없다 — core/dimvars.ts dimCodeMinVersion과 같은 코드) */
-/** R12 쓰기가 통째로 빼는 종류(io/dxf/wconvert.ts — r12.unsupported·image_dropped·ole_dropped) */
-const R12_DROPPED = new Set(['XLINE', 'RAY', 'HATCH', 'MPOLYGON', 'TOLERANCE', 'MLINE', 'IMAGE', 'WIPEOUT', 'OLE2FRAME', 'OLEFRAME']);
-
 const R13_DIM = new Set(
   Object.entries(DIM_VAR_CODES)
     .filter(([c]) => {

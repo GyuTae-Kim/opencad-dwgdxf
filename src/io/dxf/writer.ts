@@ -6,7 +6,7 @@
  */
 import { pushAll } from '../../core/arrays';
 import { julianLocal, julianUtc } from '../../core/julian';
-import type { BlockDef, CadDocument, HeaderValue, RawTag, ReadWarning, Vec3 } from '../../core/model';
+import type { BlockDef, CadDocument, Entity, HeaderValue, RawTag, ReadWarning, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { STANDARD_CLASSES } from './classes';
 import { DEFAULT_HEADER, HEADER_VARS, R12_HEADER_VARS } from './headervars';
@@ -319,7 +319,7 @@ function serialize(doc: CadDocument, options: DxfWriteOptions, codepage: string)
   if (ctx.ver >= 1015) writeClasses(head, ctx);
   const data = concatChunks([...head.finish(), ...body.finish()]);
   const unencodable = new Set([...head.unencodable, ...body.unencodable]);
-  return { data, warnings: ctx.warnings, unencodable };
+  return { data, warnings: ctx.warnings, unencodable, gone: ctx.gone };
 }
 
 /**
@@ -341,7 +341,10 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   const arc = arcTextsForWrite(memoVarsForWrite(doc, ver), 'dxf', version);
   const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, version), ver, options.text);
   const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
-  res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver));
+  // 통째로 쓰지 않은 객체(728차 — 쓰기가 실제로 뺀 것): 옛 판에 맞춰 바꾼 문서의 객체는 같은 핸들로 원래 문서의 객체와 짝짓는다
+  const goneHandles = new Set([...res.gone].map((e) => e.handle.toUpperCase()).filter(Boolean));
+  const gone = (e: Entity): boolean => res.gone.has(e) || (!!e.handle && goneHandles.has(e.handle.toUpperCase()));
+  res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver, gone));
   if (asked && asked !== version) res.warnings.push({ code: 'version.changed', message: `${asked}로는 쓸 수 없어 ${version}로 썼습니다.`, detail: { from: asked, to: version } });
   if (res.unencodable.size && !escapeNonAscii) {
     res.warnings.push({ code: 'text.escaped', message: '코드 페이지에 없는 문자를 \\U+XXXX로 썼습니다.', count: res.unencodable.size });

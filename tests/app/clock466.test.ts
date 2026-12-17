@@ -134,6 +134,10 @@ interface Doc {
   session: { dirty: boolean };
   saveName: string;
   doc: { format: 'dxf'; version: string };
+  /** 728차: 자동 저장도 QSAVE처럼 *Active 뷰를 지금 화면으로 맞춘다(app/vports.ts syncActiveVports) — 이 가짜 도면은 배치 탭(모형 카메라 없음)이라 맞출 것이 없다 */
+  space: string;
+  tiles: null;
+  cameras: Map<string, unknown>;
 }
 const app = {
   docs: [] as Doc[],
@@ -168,7 +172,7 @@ async function until(ok: () => boolean, what: string): Promise<void> {
 }
 const stored = (name: string): boolean =>
   [...(fake.dbs.get('opencad-recovery')?.stores.get('docs')?.rows.values() ?? [])].some((v) => (v as { name?: string }).name === name) && fake.openConnections() === 0;
-const newDoc = (name: string): Doc => ({ docId: 4660 + ++seq, gen: 1, session: { dirty: true }, saveName: name, doc: { format: 'dxf', version: 'AC1032' } });
+const newDoc = (name: string): Doc => ({ docId: 4660 + ++seq, gen: 1, session: { dirty: true }, saveName: name, doc: { format: 'dxf', version: 'AC1032' }, space: '*PAPER_SPACE', tiles: null, cameras: new Map() });
 
 /** 새 바뀐 도면 하나: 처음 본 차례 → (벽시계만 뜀) → 19차례(9분 30초) 저장 0 → 스무째 차례(10분)에 한 번, 자동 저장본 때는 그때의 벽시계 */
 async function caseOf(label: string, jumpMs: number, fails: string[]): Promise<void> {

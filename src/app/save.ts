@@ -11,13 +11,14 @@ import { julianLocal, julianUtc } from '../core/julian';
 import type { CadDocument } from '../core/model';
 import { pickFiles, readDrawingFile } from './drawingfiles';
 import type { SaveFormat } from '../worker/protocol';
-import type { App, CommandContext } from './app';
+import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
 import { baseName, download } from './export';
 import { form, h } from './ui/dom';
 import { prefGet, prefSet, resultDialog } from './mgr-ui';
 import { type SaveLoss, saveLosses, saveLossLines, saveLossParts } from './saveloss';
-import { commandLineMode, inScript } from './script';
+import { commandLineMode, fileNameMode, inScript } from './script';
+import { askLine, askOption } from './dashcmds-ask';
 import { docTitle, errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { failureLine } from './openerror';
@@ -199,11 +200,51 @@ async function confirmSaveLosses(app: App, ctx: CommandContext, st: DocState, t:
   return ok === true;
 }
 
+/** 명령행 SAVEAS의 형식 낱말 → 판(DWG·DXF — 쓰는 판만) */
+const DWG_YEARS: Record<string, string> = { 2000: 'AC1015', 2004: 'AC1018', 2010: 'AC1024', 2013: 'AC1027', 2018: 'AC1032' };
+const DXF_YEARS: Record<string, string> = { R12: 'AC1009', 2000: 'AC1015', 2004: 'AC1018', 2007: 'AC1021', 2010: 'AC1024', 2013: 'AC1027', 2018: 'AC1032' };
+const yearOf = (years: Record<string, string>, version: string): string | undefined => Object.keys(years).find((k) => years[k] === version);
+const wordsOf = (years: Record<string, string>): Keyword[] => Object.keys(years).map((k) => ({ key: k, label: k }));
+
+/**
+ * 명령행 SAVEAS(728차 — FILEDIA 0·스크립트): Autodesk 「SAVEAS Command Prompts」처럼 지금 파일 형식을 보이고 형식(DWG 판·DXF·템플릿),
+ * DXF면 버전(이진은 B), 파일 이름을 차례로 묻는다. 전에는 스크립트·FILEDIA 0에도 대화상자를 띄워 스크립트가 멈추고 뒤 줄이 명령으로 읽혔다.
+ * 쓰기·저장 전 확인은 대화상자와 같은 길(write). DXF의 소수 정밀도·객체 고르기·미리 보기는 이 쓰기에 없는 칸이라 묻지 않는다
+ */
+async function saveAsCommandLine(app: App, ctx: CommandContext, st: DocState, prev: SaveTarget | null): Promise<void> {
+  const cur: SaveTarget = prev ?? { format: 'dwg', version: 'AC1032', binary: false };
+  const label = cur.ext === 'dwt' ? TEMPLATE_TYPE.label : (SAVE_TYPES.find((x) => x.format === cur.format && x.version === cur.version)?.label ?? cur.version);
+  ctx.print(`현재 파일 형식: ${uiText(label)}`);
+  const def = cur.ext === 'dwt' ? 'T' : cur.format === 'dxf' ? 'DXF' : (yearOf(DWG_YEARS, cur.version) ?? '2018');
+  const kind = await askOption(
+    ctx,
+    def === 'T' ? '파일 형식 입력 [2000/2004/2010/2013/2018/DXF/템플릿(T)] <템플릿>:' : `파일 형식 입력 [2000/2004/2010/2013/2018/DXF/템플릿(T)] <${def}>:`,
+    [...wordsOf(DWG_YEARS), { key: 'DXF', label: 'DXF' }, { key: 'T', label: '템플릿' }],
+    def,
+  );
+  let t: SaveTarget;
+  if (kind === 'T') t = { format: 'dwg', version: TEMPLATE_TYPE.version, binary: false, ext: 'dwt' };
+  else if (kind === 'DXF') {
+    const vdef = (cur.format === 'dxf' && yearOf(DXF_YEARS, cur.version)) || '2018';
+    let binary = false;
+    let v: string | null;
+    // B는 이진 DXF로 하고 버전을 다시 묻는다
+    while ((v = await askOption(ctx, `DXF 버전 입력 [R12/2000/2004/2007/2010/2013/2018/이진(B)] <${vdef}>:`, [...wordsOf(DXF_YEARS), { key: 'B', label: '이진' }], vdef)) === 'B') binary = true;
+    t = { format: 'dxf', version: DXF_YEARS[v ?? vdef]!, binary };
+  } else t = { format: 'dwg', version: DWG_YEARS[kind ?? def]!, binary: false };
+  const name = fileName(st, t);
+  // 경로·따옴표는 떼고(브라우저는 내려받기로 쓴다) 확장자는 형식에 맞춘다(대화상자의 이름 칸과 같다)
+  const typed = (await askLine(ctx, `도면을 다른 이름으로 저장 <${ft(name)}>:`, '')).trim().replace(/^"(.*)"$/, '$1').replace(/^.*[\\/]/, '');
+  await write(app, ctx, st, t, typed ? `${typed.replace(/\.(dxf|dwg|dwt)$/i, '')}.${t.ext ?? t.format}` : name);
+}
+
 async function saveAs(app: App, ctx: CommandContext): Promise<void> {
   const st = app.active!;
   // OPTIONS › 열기 및 저장 › 다른 이름으로 저장 형식을 정했으면 그것이 기본(이 도면을 이미 저장한 형식이 먼저)
   const opt = SAVE_TYPES.find((x) => x.value === prefGet('opencad.options.saveType'));
   const prev = targets.get(st) ?? (opt ? { format: opt.format, version: opt.version, binary: false } : sameFormat(st));
+  // 스크립트·FILEDIA 0은 명령행으로(728차)
+  if (fileNameMode(app)) return saveAsCommandLine(app, ctx, st, prev);
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   const v = await form(
     '다른 이름으로 저장',
@@ -247,9 +288,17 @@ function lastUnits(): 'metric' | 'imperial' {
   return prefGet('opencad.newUnits') === 'imperial' ? 'imperial' : 'metric';
 }
 
+/**
+ * QSAVE가 쓸 형식·버전: 이 도면을 이미 저장한 형식, 아니면 열린 파일과 같은 형식(모르면 null — 다른 이름으로 저장 상자).
+ * 자동 저장도 이것으로 쓴다(728차 — 전에는 열린 파일 형식만 보아, R12 DXF를 연 뒤 DWG 2018로 저장한 도면의 자동 저장본이 R12 DXF라 해치 등이 빠졌다)
+ */
+export function quickSaveTarget(st: DocState): SaveTarget | null {
+  return targets.get(st) ?? sameFormat(st);
+}
+
 /** 문서 하나를 QSAVE처럼 저장한다(형식을 모르면 그 문서를 활성으로 하고 다른 이름으로 저장 상자). 저장했으면 true */
 export async function quickSave(app: App, ctx: CommandContext, st: DocState): Promise<boolean> {
-  const t = targets.get(st) ?? sameFormat(st);
+  const t = quickSaveTarget(st);
   if (!t) {
     if (app.active !== st) app.activate(st);
     await saveAs(app, ctx);
