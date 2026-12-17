@@ -41,7 +41,8 @@ export function decodeFieldRecord(x: XData | undefined): StoredField | null {
   if (it[0]?.value !== 'OPENCAD_FIELD 1') return null;
   let i = 1;
   const read = (): string | undefined => {
-    if (it[i]?.code !== 1071) return undefined;
+    // 조각 수는 1071로 쓰지만 R12 DXF에는 1071이 없어 쓰기가 1070으로 바꾼다(dxf/wentities.ts — 719차: 전에는 R12로 저장하면 필드가 일반 문자가 되었다)
+    if (it[i]?.code !== 1071 && it[i]?.code !== 1070) return undefined;
     const n = Number(it[i++]?.value) || 0;
     let s = '';
     for (let k = 0; k < n; k++) s += String(it[i++]?.value ?? '');

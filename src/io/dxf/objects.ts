@@ -56,7 +56,7 @@ function split(rec: DxfRecord, raw?: RawTag[]): { base: ObjectBase; tags: Tags }
         for (; j < codes.length && codes[j] !== 102; j++) {
           if (app === 'ACAD_REACTORS' && codes[j] === 330) (base.reactors ??= []).push(handle(values[j]));
           else if (app === 'ACAD_XDICTIONARY' && codes[j] === 360) base.xdict = handle(values[j]);
-          else if (!known) raw?.push({ code: codes[j]!, value: values[j]! });
+          else if (!known) raw?.push({ code: codes[j]!, value: plain(values[j]!) });
         }
         if (!known && j < codes.length) raw?.push({ code: 102, value: values[j]! });
         i = j;
@@ -75,10 +75,14 @@ function split(rec: DxfRecord, raw?: RawTag[]): { base: ObjectBase; tags: Tags }
       }
     }
     sc.push(c);
-    // 사전 항목 이름(그룹·페이지 설정)·설명·파일 이름·XRECORD 글(도면 특성)도 이름처럼 \U+XXXX를 푼다(715차). 원본 태그(raw)는 파일 그대로
-    sv.push(plain(v));
+    // 사전 항목 이름(그룹·페이지 설정)·설명·파일 이름·XRECORD 글(도면 특성)도 이름처럼 \U+XXXX를 푼다(715차).
+    // 원본 태그(raw)도 같이 푼다(719차): 동적 블록 매개변수·가시성 상태·조회 값과 테이블 스타일의 설명·문자 스타일은 원본 태그에서 읽는데,
+    // R2004 이하 DXF는 한글이 모두 이 꼴이라 특성 팔레트에 \U+D3ED가 보이고 문자 스타일·참조 캐시(XRECORD — 715차부터 sv로 푼다)의 이름과 맞지 않았다.
+    // 쓸 때는 태그 쓰기가 그 판의 꼴로 다시 적는다(dxf/tagwriter.ts — R2004 이하는 \U+XXXX, DWG는 코드 페이지)
+    const pv = plain(v);
+    sv.push(pv);
     ss.push(sub);
-    raw?.push({ code: c, value: v });
+    raw?.push({ code: c, value: pv });
   }
   if (i < codes.length) base.xdata = parseXData(codes, values, i);
   return { base, tags: new Tags(sc, sv, ss) };
