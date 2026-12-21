@@ -11,6 +11,7 @@ import type { DocState } from './docstate';
 import { ask, h } from './ui/dom';
 import { btn, fail, pickList, resultDialog, row, textIn } from './mgr-ui';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 
 type Rect = [number, number, number, number];
 
@@ -215,7 +216,8 @@ async function viewManager(app: App, ctx: CommandContext): Promise<void> {
         return;
       case 'new': {
         const rect = screenRect(app);
-        const nameIn = textIn(`뷰${st.doc.views.size + 1}`, '뷰 이름');
+        // 기본 이름은 화면 언어 낱말 + 번호(739차 — 입력 칸 값은 번역층이 옮기지 않는다). 틀 「뷰{0}」은 두지 않는다(331차 — 번역층이 도면 이름 「뷰1」을 옮기지 않게)
+        const nameIn = textIn(`${uiText('뷰')}${st.doc.views.size + 1}`, '뷰 이름');
         const n = await resultDialog('새 뷰', h('div', { class: 'mgr-dlg' }, row('뷰 이름(N)', nameIn), h('div', { class: 'mgr-note' }, '지금 화면을 뷰로 저장합니다.')), {
           ok: '확인',
           width: 380,

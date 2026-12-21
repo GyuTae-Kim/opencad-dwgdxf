@@ -11,6 +11,7 @@ import type { App } from './app';
 import { currentElevation, currentProps } from './draw';
 import { baseName, download } from './export';
 import { form } from './ui/dom';
+import { uiFill, uiText } from './i18n-text';
 
 /** 글자 수로 어림한 열 폭. 행은 객체마다 하나일 수 있어(묶지 않은 추출) 펼쳐 넘기지 않는다(110차) */
 export function colWidths(r: ExtractResult, height: number, margin: number): number[] {
@@ -65,7 +66,8 @@ export function registerDataExtractCommands(app: App): void {
             { value: 'both', label: '둘 다' },
           ],
         },
-        { key: 'title', label: '표 제목', type: 'text', value: '데이터 추출' },
+        // 표 제목 기본값은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다)
+        { key: 'title', label: '표 제목', type: 'text', value: uiText('데이터 추출') },
       ]);
       if (!v) return;
       const block = doc.blocks.get(st.space);
@@ -88,7 +90,8 @@ export function registerDataExtractCommands(app: App): void {
       }
       ctx.print(`${res.rows.length}개 행, ${res.columns.length}개 열을 추출했습니다.`);
       if (v.output === 'csv' || v.output === 'both') {
-        download(new Blob([toCsv(res)], { type: 'text/csv;charset=utf-8' }), `${baseName(st.saveName)}_데이터추출.csv`);
+        // 내려받기 이름의 앱 낱말은 화면 언어로(739차 — 사전 틀 「{0}_데이터추출.csv」, 도면 이름은 그대로)
+        download(new Blob([toCsv(res)], { type: 'text/csv;charset=utf-8' }), uiFill('{0}_데이터추출.csv', baseName(st.saveName)));
         ctx.print('CSV 파일을 내려받았습니다.');
       }
       if (v.output === 'csv') return;

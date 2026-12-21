@@ -21,6 +21,9 @@
  * - 330차: 명령행 기록 줄(물음 + 친 입력 — app.ts 한 글 마디)을 더했다 — LINE·RECTANG을 진짜 입력 칸에 쳐서(좌표·옵션 글자) 기본값 없는 물음
  *   「…:」·「… [닫기(C)/명령 취소(U)]:」 뒤에 입력이 붙은 줄이 옮겨지는지 본다(물음마다 사전으로 본 것은 i18n-asked330).
  * - 화면·엔진·글꼴은 가짜(i18n-mobileview·infocard241·menutype265 꼴), 홈 화면 앱(서비스 워커·새 판 알림)은 화면이 아니라 가짜.
+ * - 739차: 번역층이 옮기지 않는 칸도 센다 — SKIP 안 글 마디(translate="no"·data-i18n-skip 등 — 도면 글·언어 메뉴의 제 언어 이름은 뺌)와 글 입력 칸 값(명령행 입력 칸 밖).
+ *   같은 걸음으로 영어·독일어를 세니 문자 스타일 대화 상자의 앱 글꼴 이름 아홉(「맑은 고딕」 등 — translate="no" 고르기 항목)이 남아 있었다(고침 — 이름표만 uiText).
+ *   data-* 속성(리본 data-tip·명령행 data-kw·특성 칸 data-field 등)은 화면에 나오지 않는 내부 열쇠라 세지 않는다.
  */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -157,12 +160,17 @@ function hangulLeft(): string[] {
       if (child.nodeType === 3) {
         const p = child.parentElement;
         if (p && !p.closest(SKIP)) add('글', child.nodeValue ?? '');
+        // 739차: 번역층이 옮기지 않는 칸의 글. 언어 메뉴(opencad-site-kit — .language-list)의 언어 이름은 제 글자로 쓰는 것이 맞아 뺀다
+        else if (p && !p.closest('script, style, .language-list')) add('옮기지 않는 칸 글', child.nodeValue ?? '');
       } else if (child.nodeType === 1) {
         const el = child as Element;
         // i18n.ts update·element와 같은 거르기: SKIP 안쪽은 건너뛰고, SKIP인 입력 칸·캔버스는 속성만 옮긴다
         const skipAttrs =
           !!el.parentElement?.closest(SKIP) || (el.matches(SKIP) && !el.matches('input, textarea, canvas, [contenteditable]')) || !!el.closest('[translate="no"], [data-i18n-skip]');
         if (!skipAttrs) for (const a of ['title', 'aria-label']) if (el.hasAttribute(a)) add(a, el.getAttribute(a)!);
+        // 739차: 글 입력 칸 값(번역층은 값을 옮기지 않는다 — 앱이 넣은 기본값이 한국어면 그대로 보인다). 명령행 입력 칸은 친 글이라 뺀다
+        if ((el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(?:text|search|)$/.test(el.getAttribute('type') ?? ''))) && !el.closest('.cmd-input'))
+          add('입력 칸 값', (el as HTMLInputElement).value);
         walk(el);
       }
     }

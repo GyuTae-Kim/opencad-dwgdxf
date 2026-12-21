@@ -626,10 +626,12 @@ export async function runPageSetupManager(app: App, ctx: CommandContext, importS
         break;
       }
       case 'new': {
+        // 기본 이름은 화면 언어 낱말 + 번호(739차 — 입력 칸 값은 번역층이 옮기지 않는다). 틀 「설정{0}」은 두지 않는다(331차 — 번역층이 도면 이름 「설정1」을 옮기지 않게)
+        const word = uiText('설정');
         let n = 1;
-        while (taken(`설정${n}`)) n++;
+        while (taken(`${word}${n}`)) n++;
         const label = model ? '모형' : layout.name;
-        const r2 = await askSetupName('새 페이지 설정', '새 페이지 설정 이름(N)', `설정${n}`, taken, [
+        const r2 = await askSetupName('새 페이지 설정', '새 페이지 설정 이름(N)', `${word}${n}`, taken, [
           { value: '*layout*', label: `*${model ? label : ft(label)}*` },
           { value: '', label: '<없음>' },
           ...named()

@@ -728,6 +728,7 @@
   "tests/i18n-unify313.test.ts": 105,
   "tests/i18n-unify315.test.ts": 133,
   "tests/i18n-units318.test.ts": 145,
+  "tests/i18n-untranslated739.test.ts": 12100,
   "tests/i18n-view302.test.ts": 983,
   "tests/i18n.test.ts": 7500,
   "tests/inject458.test.ts": 327,

@@ -15,6 +15,7 @@ import type { DocState } from '../docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu } from '../ui/dom';
 import { isXrefDependent, xrefEditError, xrefNameError } from '../../edit/util/xrefname';
 import { ft } from '../filetext';
+import { uiFill, uiText } from '../i18n-text';
 
 /** 트루타입 글꼴(파일 → 패밀리) */
 export const TTF_FONTS: { file: string; family: string }[] = [
@@ -115,7 +116,10 @@ export function textStyleRenameOps(st: DocState, from: string, to: string): Edit
   return ops;
 }
 
-/** 미리보기(AaBb123 가나다)를 이 앱의 글꼴 엔진으로 캔버스에 */
+/**
+ * 미리보기(AaBb123 가나다)를 이 앱의 글꼴 엔진으로 캔버스에. 견본 글은 화면 언어로(739차 — 캔버스는 번역층이 닿지 않아 다른 언어에서도 「가나다」가 그려졌다:
+ * 다른 언어는 AutoCAD 문자 스타일 미리보기의 「AaBb123」)
+ */
 export function drawStylePreview(app: App, canvas: HTMLCanvasElement, s: TextStyle): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth || canvas.width;
@@ -126,9 +130,10 @@ export function drawStylePreview(app: App, canvas: HTMLCanvasElement, s: TextSty
   if (!c) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, hh);
+  const sample = uiText('AaBb123 가나다');
   let lay;
   try {
-    lay = app.text.layoutText({ text: 'AaBb123 가나다', insert: { x: 0, y: 0 }, height: 1, rotation: 0, widthFactor: s.widthFactor || 1, oblique: s.oblique || 0, generation: s.generation || 0, halign: 0, valign: 0, style: s });
+    lay = app.text.layoutText({ text: sample, insert: { x: 0, y: 0 }, height: 1, rotation: 0, widthFactor: s.widthFactor || 1, oblique: s.oblique || 0, generation: s.generation || 0, halign: 0, valign: 0, style: s });
   } catch {
     lay = null;
   }
@@ -136,7 +141,7 @@ export function drawStylePreview(app: App, canvas: HTMLCanvasElement, s: TextSty
   c.fillStyle = '#e8ebf0';
   if (!lay || !Number.isFinite(lay.minX)) {
     c.font = '13px sans-serif';
-    c.fillText('AaBb123 가나다', 8, hh / 2);
+    c.fillText(sample, 8, hh / 2);
     return;
   }
   const bw = Math.max(lay.maxX - lay.minX, 1e-6);
@@ -237,7 +242,8 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
         // 글꼴 이름은 옮기지 않는다(104차)
         fontSel.append(h('option', { value, translate: 'no' }, label));
       };
-      for (const f of TTF_FONTS) add(`ttf:${f.family}`, f.family);
+      // 앱 글꼴 목록의 한글 패밀리 이름은 이름표만 화면 언어로(739차 — 문자 편집기 글꼴 고르기 329차와 같이 「Malgun Gothic」 꼴, 값은 그대로)
+      for (const f of TTF_FONTS) add(`ttf:${f.family}`, uiText(f.family));
       for (const t of doc.textStyles.values()) if (t.fontFamily) add(`ttf:${t.fontFamily}`, t.fontFamily);
       for (const f of SHX_FONTS) add(`shx:${f}`, f);
       for (const t of doc.textStyles.values()) if (!t.fontFamily && t.font && isShxFont(t.font)) add(`shx:${t.font}`, t.font);
@@ -404,9 +410,10 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
     };
     const create = async () => {
       if (!(await settle())) return;
+      // 기본 이름은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다: 다른 언어에서도 「스타일1」 — AutoCAD 영어판 「style1」 꼴)
       let n = 1;
-      while (doc.textStyles.has(tableKey(`스타일${n}`))) n++;
-      const v = await form('새 문자 스타일', [{ key: 'name', label: '스타일 이름', type: 'text', value: `스타일${n}` }], {
+      while (doc.textStyles.has(tableKey(uiFill('스타일{0}', String(n))))) n++;
+      const v = await form('새 문자 스타일', [{ key: 'name', label: '스타일 이름', type: 'text', value: uiFill('스타일{0}', String(n)) }], {
         validate: (x) => {
           const s = String(x.name).trim();
           if (!s || BAD.test(s)) return '스타일 이름이 올바르지 않습니다.';

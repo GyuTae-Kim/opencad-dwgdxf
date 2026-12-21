@@ -22,7 +22,7 @@ import type { DocState } from './docstate';
 import { ask, dialog, form, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
 import { xrefEditError, xrefNameError } from '../edit/util/xrefname';
 import { ft } from './filetext';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
 
 type Opt = { value: string; label: string };
@@ -672,7 +672,8 @@ function compareDialog(app: App, first: string): void {
     {
       label: '클립보드로 복사',
       run: () => {
-        const text = rows.map((r) => [r.label, r.name, r.a, r.b].join('\t')).join('\n');
+        // 설명 칸은 화면에 보이는 글과 같이 화면 언어로(739차 — 클립보드는 번역층이 닿지 않아 다른 언어에서도 한국어 설명이 갔다). 변수 이름·값은 그대로
+        const text = rows.map((r) => [uiText(r.label), r.name, r.a, r.b].join('\t')).join('\n');
         // 클립보드가 없거나(보안 문맥 아님·iframe) 거절하면 알린다(370차 — 전에는 글 없이 닫혀 된 줄 알았다. 명령행 메뉴 ctxmenu.ts 꼴)
         const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
         if (!clip?.writeText) toast('이 브라우저에서는 클립보드에 쓸 수 없습니다.', 'warn');
@@ -857,7 +858,8 @@ export function registerDimStyleCommands(app: App): void {
         const v = await form(
           '새 치수 스타일 작성',
           [
-            { key: 'name', label: '새 스타일 이름', type: 'text', value: `${base.name} 사본` },
+            // 기본 이름은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다: AutoCAD 영어판 「Copy of Standard」)
+            { key: 'name', label: '새 스타일 이름', type: 'text', value: uiFill('{0} 사본', base.name) },
             { key: 'start', label: '시작', type: 'select', value: parentOf(base.name), options: [...doc.dimStyles.values()].filter((s) => s.name && !CHILD_RE.test(s.name)).map((s) => ({ value: s.name, label: s.name })) },
             { key: 'anno', label: '주석', type: 'check', value: annotativeFlag(base.xdata) ?? false },
             // 사용 대상: 모든 치수 = 새 스타일, 그 밖 = 시작 스타일의 하위 스타일(이름$n, 이름 칸은 쓰지 않는다)
@@ -938,7 +940,7 @@ export function registerDimStyleCommands(app: App): void {
           const cur = curName();
           const s = doc.dimStyles.get(tableKey(cur));
           if (!s) return;
-          const v = await form('새 스타일 이름', [{ key: 'name', label: '새 스타일 이름', type: 'text', value: `${cur} 재지정` }], {
+          const v = await form('새 스타일 이름', [{ key: 'name', label: '새 스타일 이름', type: 'text', value: uiFill('{0} 재지정', cur) }], {
             validate: (x) => {
               const n = String(x.name).trim();
               if (!n || BAD_NAME.test(n)) return '스타일 이름이 올바르지 않습니다.';
