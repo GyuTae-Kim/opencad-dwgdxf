@@ -258,7 +258,8 @@ describe('오프라인 서비스 워커: 공유 받기', () => {
     const loc = new URL((await share(sw, [big]))!.headers.get('location')!);
     expect([loc.searchParams.getAll('recent'), loc.searchParams.get('share-error')]).toEqual([[`big.dwg:${61 * 1024 * 1024}`], null]);
     const row = sw.idb.dbs.get('opencad-2d')!.stores.get('recent')!.rows.get(`big.dwg:${61 * 1024 * 1024}`) as { name: string; size: number; data: Blob };
-    expect([row.name, row.size, Object.prototype.toString.call(row.data), await row.data.text(), reads]).toEqual(['big.dwg', 61 * 1024 * 1024, '[object File]', '0\nSECTION\n', 0]);
+    // 담은 값은 받은 파일(Blob) 그대로 — Node 판마다 File의 toString 꼴이 달라(Node 22는 [object Blob], 24는 [object File]) instanceof로 본다(733차 CI)
+    expect([row.name, row.size, row.data instanceof Blob, await row.data.text(), reads]).toEqual(['big.dwg', 61 * 1024 * 1024, true, '0\nSECTION\n', 0]);
   });
 
   it('733차: 한 파일을 담지 못해도 나머지는 담고 까닭(share-error=store)을 함께 보낸다(전에는 그 뒤 파일도 담지 않았다)', async () => {
