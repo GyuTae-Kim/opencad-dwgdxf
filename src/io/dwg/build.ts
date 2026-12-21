@@ -696,7 +696,8 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
         used.add(ch);
         if (seen.has(ch)) continue;
         seen.add(ch);
-        if (c && c.entity && c.kind === 'attrib') e.attribs.push(c.entity as AttribEntity);
+        // 속성 없는 블록 참조는 함께 쓰는 얼린 빈 배열(735차 — io/dwg/objects/entities.ts) — 처음 붙일 때 새 배열로
+        if (c && c.entity && c.kind === 'attrib') (e.attribs.length ? e.attribs : (e.attribs = [])).push(c.entity as AttribEntity);
       }
     } else if (e.type === 'POLYLINE') {
       const acc = new PolyAccum();

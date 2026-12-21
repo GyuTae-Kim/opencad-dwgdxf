@@ -46,7 +46,7 @@ import type {
   ViewportEntity,
   XLineEntity,
 } from '../../core/model';
-import { BYLAYER, LW_BYLAYER, SHARED_BYLAYER_COLOR, TRANSPARENCY_BYLAYER, shareUnitScale, shareXDirection } from '../../core/model';
+import { BYLAYER, LW_BYLAYER, SHARED_BYLAYER_COLOR, TRANSPARENCY_BYLAYER, aciColor, emptyList, shareEmpty, shareOrigin, shareUnitScale, shareXDirection, shareZAxis } from '../../core/model';
 import type { PolyAccum } from '../../core/polyverts';
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../core/hatchedges';
 import { f64Of } from '../../core/f64pool';
@@ -241,8 +241,8 @@ function splitCommon(rec: DxfRecord, keepRaw = false): Common {
   }
   if (i < codes.length) base.xdata = parseXData(codes, values, i);
   if (aci !== undefined && aci < 0) aci = -aci; // 일부 프로그램이 음수 색을 쓴다
-  // ByLayer 색(대부분의 객체)은 얼려 둔 객체 하나를 함께 쓴다
-  base.color = (aci === undefined || aci === BYLAYER) && rgb === undefined && !colorName ? SHARED_BYLAYER_COLOR : parseColor(aci, rgb, colorName);
+  // 색 번호만 있는 색(대부분의 객체 — ByLayer·ByBlock·색 번호)은 얼려 둔 객체를 함께 쓴다(735차 — 전에는 ByLayer만)
+  base.color = rgb === undefined && !colorName ? aciColor(aci ?? BYLAYER) : parseColor(aci, rgb, colorName);
   const tags = new Tags(sc, sv, ss);
   const out: Common = { base, tags };
   if (raw) out.raw = raw;
@@ -460,7 +460,8 @@ function spline(c: Common): SplineEntity {
     type: 'SPLINE',
     flags,
     degree: t.int(71, 3),
-    knots,
+    // 맞춤점만 있는 스플라인의 매듭은 함께 쓰는 얼린 빈 배열(735차)
+    knots: shareEmpty(knots),
     controlVerts: f64Of(controlVerts),
     fitVerts: f64Of(fitVerts),
     knotTolerance: t.num(42, 1e-10),
@@ -472,7 +473,8 @@ function spline(c: Common): SplineEntity {
   const sp = t.subs.includes('AcDbSpline') ? 'AcDbSpline' : undefined;
   if (t.find(12, sp) >= 0) e.startTangent = t.point(12, undefined, sp);
   if (t.find(13, sp) >= 0) e.endTangent = t.point(13, undefined, sp);
-  if (t.has(210)) e.normal = t.point(210);
+  // 평면 스플라인의 법선 (0, 0, 1)은 얼린 Z축 하나를 함께 쓴다(735차)
+  if (t.has(210)) e.normal = shareZAxis(t.point(210));
   if (helix) e.helix = helix;
   return e;
 }
@@ -689,7 +691,8 @@ function insert(c: Common): InsertEntity {
     rowCount: Math.max(1, t.int(71, 1)),
     columnSpacing: t.num(44),
     rowSpacing: t.num(45),
-    attribs: [],
+    // 속성은 io/dxf/reader.ts takeEntity가 붙인다 — 없으면 함께 쓰는 얼린 빈 배열(735차)
+    attribs: emptyList(),
   } as InsertEntity;
   ocs(t, e);
   return e;
@@ -783,10 +786,11 @@ function leader(c: Common): LeaderEntity {
     textWidth: t.num(41),
   } as LeaderEntity;
   if (t.has(340)) e.annotation = handle(t.str(340));
-  if (t.has(210)) e.normal = t.point(210);
-  if (t.has(211)) e.horizontalDirection = t.point(211);
-  if (t.has(212)) e.blockOffset = t.point(212);
-  if (t.has(213)) e.annotationOffset = t.point(213);
+  // 흔한 값(법선 Z축·가로 방향 X축·오프셋 원점)은 얼린 점을 함께 쓴다(735차 — DWG 리더와 같게)
+  if (t.has(210)) e.normal = shareZAxis(t.point(210));
+  if (t.has(211)) e.horizontalDirection = shareXDirection(t.point(211));
+  if (t.has(212)) e.blockOffset = shareOrigin(t.point(212));
+  if (t.has(213)) e.annotationOffset = shareOrigin(t.point(213));
   const ov = parseDimOverrides(c.base.xdata);
   if (ov) e.overrides = ov;
   return e;
@@ -1510,6 +1514,9 @@ function hatch(c: Common, type: 'HATCH' | 'MPOLYGON', version: string): HatchEnt
   }
   if (gradient && gradient.enabled) e.gradient = gradient;
   if (!e.patternName && e.solid) e.patternName = 'SOLID';
+  // 단색 해치의 무늬 선·씨앗점 없는 해치는 함께 쓰는 얼린 빈 배열(735차)
+  e.patternLines = shareEmpty(e.patternLines);
+  e.seedPoints = shareEmpty(e.seedPoints);
   return e;
 }
 

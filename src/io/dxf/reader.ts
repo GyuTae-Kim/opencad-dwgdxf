@@ -142,11 +142,14 @@ function takeEntity(rec: DxfRecord, stream: RecordStream, ctx: EntityContext): E
   } else if (e.type === 'INSERT') {
     const ins = e as InsertEntity;
     let p = stream.peek();
+    // 속성이 없으면 insert()가 둔 함께 쓰는 얼린 빈 배열 그대로(735차)
+    let list: AttribEntity[] | null = null;
     while (p && p.type === 'ATTRIB') {
       const a = parseEntity(stream.next()!, ctx);
-      if (a && a.type === 'ATTRIB') ins.attribs.push(a as AttribEntity);
+      if (a && a.type === 'ATTRIB') (list ??= []).push(a as AttribEntity);
       p = stream.peek();
     }
+    if (list) ins.attribs = list;
     if (p && p.type === 'SEQEND') stream.next();
   }
   return e;

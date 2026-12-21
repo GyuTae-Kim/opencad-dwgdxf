@@ -40,7 +40,8 @@ const KEEP: Readonly<Record<string, readonly [readonly string[], string]>> = {
   'src/app/ui/dom.ts': [['escapeHtml'], APP_NEXT],
   'src/app/viewtools-iso.ts': [['onIsoChange'], APP_NEXT],
   'src/core/lwpoly.ts': [['lwBulge', 'lwX', 'lwY'], CORE_NEXT],
-  'src/core/model.ts': [['EntityType', 'LW_DEFAULT', 'Z_AXIS'], CORE_NEXT],
+  // Z_AXIS는 735차부터 스플라인·지시선 법선의 함께 쓰는 얼린 Z축(core/model.ts shareZAxis)으로 쓴다
+  'src/core/model.ts': [['EntityType', 'LW_DEFAULT'], CORE_NEXT],
   'src/core/units.ts': [['unitName'], CORE_NEXT],
   'src/edit/annoscale/context.ts': [['CLASS_CPP', 'dimRecordWith'], CORE_NEXT],
   'src/edit/annoscale/represent.ts': [['isAnnotative'], CORE_NEXT],

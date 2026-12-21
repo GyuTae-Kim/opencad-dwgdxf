@@ -47,7 +47,7 @@ import type {
 } from '../../../core/model';
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../../core/hatchedges';
 import { TABLE_CELL_LIMIT, TABLE_EMPTY_CELLS } from '../../../core/limits';
-import { BYLAYER, SHARED_BYLAYER_COLOR, shareUnitScale, shareXDirection } from '../../../core/model';
+import { emptyList, shareColor, shareEmpty, shareOrigin, shareUnitScale, shareXDirection, shareZAxis } from '../../../core/model';
 import { viewportShadePlotOf } from '../../../core/finalize';
 import { tidyWidths } from '../../../core/lwpoly';
 import { f64Of, newF64 } from '../../../core/f64pool';
@@ -128,11 +128,6 @@ function linetypeName(or: ObjectReader, c: EntCommon, names: Names): string {
   }
 }
 
-/** ByLayer 색(대부분의 도형)은 얼려 둔 객체 하나를 함께 쓴다 */
-function byLayerShared(c: CadColor): CadColor {
-  return c.aci === BYLAYER && c.rgb === undefined && c.name === undefined ? SHARED_BYLAYER_COLOR : c;
-}
-
 /** 공통 도형 속성 */
 function entBase(or: ObjectReader, c: EntCommon, names: Names): Omit<EntityBase, 'type'> {
   const h = or.h;
@@ -140,7 +135,8 @@ function entBase(or: ObjectReader, c: EntCommon, names: Names): Omit<EntityBase,
     handle: hex(h.handle),
     layer: names.layer(c.layer) || '0',
     linetype: linetypeName(or, c, names),
-    color: byLayerShared(encToCad(c.color)),
+    // 색 번호만 있는 색(대부분의 도형 — ByLayer·ByBlock·색 번호)은 얼려 둔 객체를 함께 쓴다(735차 — 전에는 ByLayer만)
+    color: shareColor(encToCad(c.color)),
     lineweight: or.ver >= R2000 ? entityLineweightFromIndex(c.lineweight) : -1,
     ltscale: c.ltscale,
     transparency: c.color.transparency ?? -1,
@@ -773,8 +769,8 @@ function readInsert(or: ObjectReader, b: Omit<EntityBase, 'type'>, out: ParsedEn
     }
     out.seqend = hr.H(hb);
   }
-  // 축척 1은 얼린 점 하나를 함께 쓴다(큰 지도 도면의 블록 참조 수십만 개 — 96차)
-  const e: InsertEntity = { ...b, type: 'INSERT', block, insert, scale: shareUnitScale(scale), rotation, columnCount, rowCount, columnSpacing, rowSpacing, attribs: [] };
+  // 축척 1은 얼린 점 하나를 함께 쓴다(큰 지도 도면의 블록 참조 수십만 개 — 96차). 속성은 io/dwg/build.ts가 붙인다 — 없으면 함께 쓰는 얼린 빈 배열(735차)
+  const e: InsertEntity = { ...b, type: 'INSERT', block, insert, scale: shareUnitScale(scale), rotation, columnCount, rowCount, columnSpacing, rowSpacing, attribs: emptyList() };
   setExtrusion(e, extrusion);
   return e;
 }
@@ -978,6 +974,8 @@ function readSpline(or: ObjectReader, b: Omit<EntityBase, 'type'>, helix: boolea
     throw new DwgFormatError(`스플라인 종류 ${scenario}`);
   }
   for (let i = 0; i < nknots; i++) e.knots.push(r.BD());
+  // 맞춤점만 있는 스플라인의 매듭은 함께 쓰는 얼린 빈 배열(735차 — 아래 fillFitControl은 새 배열을 넣는다)
+  e.knots = shareEmpty(e.knots);
   const weights: number[] = [];
   // 조정점·맞춤점은 평탄 좌표로(src/core/flat3.ts)
   const cv: number[] = [];
@@ -998,7 +996,8 @@ function readSpline(or: ObjectReader, b: Omit<EntityBase, 'type'>, helix: boolea
   const n = planeNormal(unpack3(e.controlVerts.length ? e.controlVerts : e.fitVerts));
   if (n) {
     flags |= 8;
-    e.normal = n;
+    // 평면 스플라인의 법선 (0, 0, 1)은 얼린 Z축 하나를 함께 쓴다(735차)
+    e.normal = shareZAxis(n);
   }
   // AutoCAD가 같은 도면을 DXF로 쓸 때의 70: 첫 값이 1인 맞춤점 스플라인만 1024 + 매듭 매개변수 비트(예: 1064·1160).
   // R2000~R2010의 맞춤점 자료는 현 길이 맞춤점 방식(AutoCAD가 그 DWG를 DXF로 쓰면 1064)
@@ -1384,10 +1383,11 @@ function readLeader(or: ObjectReader, b: Omit<EntityBase, 'type'>, names: Names)
     hookline: false,
     textHeight,
     textWidth,
-    horizontalDirection,
-    blockOffset,
+    // 흔한 값(가로 방향 X축·오프셋 원점)은 얼린 점을 함께 쓴다(735차 — 지시선마다 점 셋)
+    horizontalDirection: shareXDirection(horizontalDirection),
+    blockOffset: shareOrigin(blockOffset),
   };
-  if (annotationOffset) e.annotationOffset = annotationOffset;
+  if (annotationOffset) e.annotationOffset = shareOrigin(annotationOffset);
   if (ann) e.annotation = hex(ann);
   if (!isZAxis(normal)) {
     e.normal = normal;
@@ -1707,6 +1707,9 @@ function readHatch(or: ObjectReader, b: Omit<EntityBase, 'type'>, type: 'HATCH')
   if (anyDerived) e.pixelSize = r.BD();
   const ns = r.checkCount(r.BL(), 128);
   for (let i = 0; i < ns; i++) e.seedPoints.push(r.RD2());
+  // 단색 해치의 무늬 선·씨앗점 없는 해치는 함께 쓰는 얼린 빈 배열(735차 — DXF 리더와 같게)
+  e.patternLines = shareEmpty(e.patternLines);
+  e.seedPoints = shareEmpty(e.seedPoints);
   // 연관 경계 핸들
   for (let p = 0; p < e.paths.length; p++) {
     const n = boundaryCounts[p];
