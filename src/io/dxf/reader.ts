@@ -12,7 +12,7 @@ import type {
   RawSection,
   TableHead,
 } from '../../core/model';
-import { MODEL_SPACE, PAPER_SPACE, createDocument, normalizeHandle, tableKey } from '../../core/model';
+import { MODEL_SPACE, PAPER_SPACE, SHARED_ORIGIN, createDocument, normalizeHandle, shareOrigin, tableKey } from '../../core/model';
 import { attachAcisWires } from '../acis';
 import { warnShortClips } from '../xclipcheck';
 import { CadReadError } from '../../core/errors';
@@ -240,7 +240,8 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
             name: blockName,
             handle: val(5) !== undefined ? handle(val(5)) : '',
             recordHandle: val(330) !== undefined ? handle(val(330)) : '',
-            basePoint: { x: num(val(10)), y: num(val(20)), z: num(val(30)) },
+            // 기준점 (0, 0, 0)은 함께 쓰는 얼린 원점(736차 — 블록마다 점 하나. 치수·배열 블록이 수만 개인 도면)
+            basePoint: shareOrigin({ x: num(val(10)), y: num(val(20)), z: num(val(30)) }),
             flags: int(val(70)),
             entities: [],
           };
@@ -302,7 +303,7 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
     const key = tableKey(nm);
     let b = doc.blocks.get(key);
     if (!b) {
-      b = { name: nm, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: [] };
+      b = { name: nm, handle: '', recordHandle: '', basePoint: SHARED_ORIGIN, flags: 0, entities: [] };
       doc.blocks.set(key, b);
     }
     return b;

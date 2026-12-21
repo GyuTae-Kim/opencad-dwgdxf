@@ -14,6 +14,7 @@ import { partIndex } from './types';
 import { lwVertices, packLw } from '../../core/lwpoly';
 import { packPoly, polyBulge, polyCount, polyFlags, polyLoc, polyVertices } from '../../core/polyverts';
 import { ctrlCount, pack3, splineCtrl } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 
 const TAU = Math.PI * 2;
 
@@ -539,7 +540,7 @@ export function writePrim(pr: Prim, x: X, doc: CadDocument): Entity {
       const out: SplineEntity = { ...e, controlVerts: pack3(splineCtrl(e).map((p, i) => ({ ...p, x: x[pr.cp[i]!]!, y: x[pr.cp[i]! + 1]! }))) };
       // 조정점을 직접 바꿨으므로 맞춤점 정의는 버린다(AutoCAD에서 조정점을 편집한 스플라인과 같다)
       if (out.fitVerts.length) {
-        out.fitVerts = new Float64Array(0);
+        out.fitVerts = EMPTY_F64;
         delete out.startTangent;
         delete out.endTangent;
       }

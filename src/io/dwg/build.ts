@@ -26,6 +26,7 @@ import {
   type VPortRecord,
   type ViewportEntity,
   createDocument,
+  shareOrigin,
   tableKey,
 } from '../../core/model';
 import { finalizeDocument, ucsElevationOf, viewProjectionRead, viewRenderModeOf } from '../../core/finalize';
@@ -727,7 +728,8 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       name: rec.name,
       handle: hex(rec.blockEntity),
       recordHandle: hex(bh),
-      basePoint: rec.basePoint,
+      // 기준점 (0, 0, 0)은 함께 쓰는 얼린 원점(736차 — DXF 리더와 같게)
+      basePoint: shareOrigin(rec.basePoint),
       // 모형·배치 공간 블록은 DXF처럼 플래그 0
       flags: /^\*(model|paper)_space/i.test(rec.name) ? 0 : rec.flags,
       entities: [],

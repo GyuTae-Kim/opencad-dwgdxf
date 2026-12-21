@@ -7,11 +7,14 @@
  * structuredClone과 같은 것: 자기 열거 속성만 같은 차례로(undefined 값 속성도), 원형은 Object.prototype, 얼린 객체도 얼리지 않은 사본,
  * NaN·-0·BigInt 그대로, 형식 배열은 같은 종류의 새 버퍼.
  * 다른 것: 형식 배열은 보는 부분만 복사한다(구조화 복제는 버퍼 전체를 복사해 읽을 때 떼어 준 덩어리 뷰 — core/f64pool.ts — 하나에 512KiB를 옮긴다).
+ * 길이 0 Float64Array는 새로 만들지 않고 함께 쓰는 얼린 EMPTY_F64를 준다(736차 — 값을 쓸 칸이 없어 고칠 것이 없다. 조정점만 있는 스플라인의
+ * 특성을 바꾸면 사본마다 Node 힙 200B 빈 맞춤점이 새로 생겨 객체에 남았다. 바꿀 때는 늘 새 배열을 넣는다).
  * 한 값 안에서 같은 객체를 두 곳에서 가리키면 사본은 따로따로다(구조화 복제는 함께 쓴다 — 값은 같다).
  * 배열에 붙은 번호 아닌 속성은 옮기지 않고, 객체의 기호 열쇠 속성은 그대로 옮긴다(둘 다 도면 자료에는 없다. 찾으려면 값마다 열쇠 목록을 만들어야 해 비싸다).
  * 그 밖의 값(Map·Set·Date·클래스 객체·DataView·Node Buffer 같은 형식 배열 하위 클래스·빈칸 있는 배열·함수·기호·`__proto__` 속성·아주 깊은 값)이
  * 하나라도 있으면 값 전체를 structuredClone으로 복사한다(예전과 같은 결과·같은 오류).
  */
+import { EMPTY_F64 } from './f64pool';
 
 /** 이 깊이를 넘으면(순환 참조일 수 있다) structuredClone으로 */
 const MAX_DEPTH = 64;
@@ -57,7 +60,7 @@ function copy(v: unknown, depth: number): unknown {
   }
   const proto = Object.getPrototypeOf(v);
   if (proto !== Object.prototype && proto !== null) {
-    if (TYPED.has(proto)) return (v as Float64Array).slice();
+    if (TYPED.has(proto)) return proto === Float64Array.prototype && (v as Float64Array).length === 0 ? EMPTY_F64 : (v as Float64Array).slice();
     return FAIL;
   }
   // 얕은 사본을 펼치기로 만든다: 원본과 같은 숨은 클래스(속성이 객체 안에)를 이어받아, 속성을 하나씩 붙인 객체보다

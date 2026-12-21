@@ -3,6 +3,7 @@
  * 대칭이고 MIRRHATCH가 0이면(기본) 무늬는 방향 그대로 경계 첫 꼭짓점이 옮겨 간 만큼만 옮긴다.
  */
 import type { HatchEdge, HatchEntity, HatchPath, HatchPatternLine, Vec2 } from '../../core/model';
+import { shareEmpty } from '../../core/model';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
 import { ellipseFromConjugate, geomToParam, paramToGeom } from './conic';
 import { cloneEntityExcept } from './path';
@@ -37,11 +38,12 @@ export function xformHatch(e: HatchEntity, m: Affine, opt: TransformOptions): Ha
     const inv = affInv(Wnew) ?? [1, 0, 0, 1, 0, 0];
     G = affMul(inv, affMul(S, Wold));
   }
-  r.patternLines = e.patternLines.map((pl) => xformPatternLine(pl, G));
+  // 빈 목록(단색 해치의 무늬 선·씨앗점 없는 해치·실선 무늬 선의 대시)은 리더처럼 함께 쓰는 얼린 빈 배열(736차 — 옮기기마다 해치 하나에 새 빈 배열 둘셋)
+  r.patternLines = shareEmpty(e.patternLines.map((pl) => xformPatternLine(pl, G)));
   r.patternAngle = normAngle(affAngle(G, e.patternAngle));
   const sim = affSimilarity(A);
   r.patternScale = e.patternScale * (sim ? sim.s : affScaleOf(A));
-  r.seedPoints = e.seedPoints.map((p) => affApply(A, p));
+  r.seedPoints = shareEmpty(e.seedPoints.map((p) => affApply(A, p)));
   if (e.gradient) r.gradient = { ...e.gradient, angle: normAngle(affAngle(G, e.gradient.angle)) };
   r.elevation = pm.z;
   r.extrusion = pm.ext;
@@ -70,7 +72,7 @@ export function xformPatternLine(pl: HatchPatternLine, A: Affine): HatchPatternL
     angle: normAngle(Math.atan2(du.y, du.x)),
     base: affApply(A, pl.base),
     offset: affLin(A, pl.offset),
-    dashes: pl.dashes.map((d) => d * k),
+    dashes: shareEmpty(pl.dashes.map((d) => d * k)),
   };
 }
 

@@ -4,15 +4,17 @@
  * 735차: 색 번호 색(ByBlock·1~255 — 전에는 ByLayer만), 속성 없는 블록 참조의 attribs·단색 해치의 무늬 선·씨앗점 없는 해치·매듭 없는 스플라인의 빈 목록,
  * 길이 0 평탄 좌표(조정점만 있는 스플라인의 맞춤점), 스플라인·지시선 법선 Z축, 지시선 가로 방향 X축·오프셋 원점도 함께 쓴다(SKP 530차 꼴 — 함께 쓰는 빈 배열).
  * 메인으로 보낼 때 얼린 배열·형식 배열도 한 묶음 안에서 함께 쓴다(worker/codec.ts T_SHARED). 저장 바이트는 함께 쓰지 않은 깊은 사본과 같다.
+ * 736차: 블록 기준점 (0, 0, 0)·실선 해치 무늬 선의 빈 대시도 함께 쓰고, 편집 결과(깊은 사본·옮기기·스플라인 편집)가 빈 맞춤점·빈 목록을 객체마다 새로 만들지 않는다.
  */
 import { describe, expect, it } from 'vitest';
-import type { AttribEntity, CadColor, CadDocument, Entity, HatchEntity, InsertEntity, LeaderEntity, MTextEntity, SplineEntity, Vec3 } from '../../src/core/model';
+import type { AttribEntity, BlockDef, CadColor, CadDocument, Entity, HatchEntity, InsertEntity, LeaderEntity, MTextEntity, SplineEntity, Vec3 } from '../../src/core/model';
 import { SHARED_EMPTY_LIST, SHARED_ORIGIN, SHARED_UNIT_SCALE, SHARED_X_DIRECTION, Z_AXIS, aciColor, entityDefaults, shareColor, shareUnitScale, shareXDirection } from '../../src/core/model';
 import { EMPTY_F64, f64Of, newF64 } from '../../src/core/f64pool';
 import { cloneData } from '../../src/core/clone';
 import { generate } from '../../scripts/perf/gen-big';
 import { pinHeader } from '../perf/synthetic';
 import { gripMove } from '../../src/edit/geom/grips';
+import { closeSpline, purgeFit } from '../../src/edit/geom/splinedit';
 import { createNewDocument } from '../../src/core/newdoc';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
@@ -180,7 +182,7 @@ function allEntities(doc: CadDocument): Entity[] {
   return out;
 }
 
-/** 함께 쓰지 않는 깊은 사본(735차 전의 모양 — 객체마다 제 색·빈 배열·점). 핸들 색인은 같은 차례로 사본을 가리킨다 */
+/** 함께 쓰지 않는 깊은 사본(735차 전의 모양 — 객체마다 제 색·빈 배열·점, 블록마다 제 기준점). 핸들 색인은 같은 차례로 사본을 가리킨다 */
 function unshared(doc: CadDocument): CadDocument {
   const map = new Map<Entity, Entity>();
   const blocks = new Map<string, (typeof doc.blocks extends Map<string, infer B> ? B : never)>();
@@ -191,7 +193,8 @@ function unshared(doc: CadDocument): CadDocument {
       if (e.type === 'INSERT' && c.type === 'INSERT') e.attribs.forEach((a, i) => map.set(a, c.attribs[i]!));
       return c;
     });
-    blocks.set(k, { ...b, entities: list });
+    // 블록 기준점도 제 점으로(736차 — 함께 쓰는 원점)
+    blocks.set(k, { ...b, basePoint: { ...b.basePoint }, entities: list });
   }
   return { ...doc, blocks, entityIndex: new Map([...doc.entityIndex].map(([h, e]) => [h, map.get(e) ?? e])) };
 }
@@ -380,5 +383,132 @@ describe('함께 쓰는 색 번호 색·빈 목록·흔한 점(735차)', () => {
         expect(Object.isFrozen(of(list[0]!)), name).toBe(false);
       }
     }
+  });
+});
+
+describe('블록 기준점·무늬 선 대시·편집 결과의 빈 값(736차)', () => {
+  /** 기준점 (0, 0, 0)인 블록 B(makeDoc)와 (5, 6, 0)인 블록 C, 대시 있는 무늬 선이 하나 든 정점 섞음 합성 도면 */
+  function makeDocs(): [string, CadDocument][] {
+    const src = readDxf(mixDxf(1200));
+    const b = src.blocks.get('*MODEL_SPACE')!;
+    const rec = 'C0FFEE';
+    src.blocks.set('C', { name: 'C', handle: 'C0FFEF', recordHandle: rec, basePoint: P(5, 6, 0), flags: 0, entities: [], endHandle: 'C0FFF0', layer: '0' } as BlockDef);
+    src.blockRecords.set('C', { name: 'C', handle: rec, flags: 0, insertUnits: 0, explodable: true, scalable: true });
+    const h = b.entities.find((e): e is HatchEntity => e.type === 'HATCH' && e.patternLines.length > 0)!;
+    h.patternLines = [h.patternLines[0]!, { angle: 0, base: { x: 1, y: 2 }, offset: { x: 0, y: 3 }, dashes: [2, -1] }];
+    return [
+      ['dxf2018', readDxf(writeDxf(src, { version: 'AC1032' }).data)],
+      ['dxf2000', readDxf(writeDxf(src, { version: 'AC1015' }).data)],
+      ['dwg2018', readDwg(writeDwg(src, { version: 'AC1032' }).data)],
+      ['dwg2000', readDwg(writeDwg(src, { version: 'AC1015' }).data)],
+    ];
+  }
+  const docs = makeDocs();
+
+  it('DXF·DWG(네 판)를 읽으면 기준점 (0, 0, 0)인 블록은 얼린 원점 하나를 함께 쓰고, 다른 기준점은 제 점이다', () => {
+    for (const [name, doc] of docs) {
+      let origin = 0;
+      for (const b of doc.blocks.values()) {
+        if (isXYZ(b.basePoint, 0, 0, 0)) {
+          origin++;
+          expect(b.basePoint, `${name} ${b.name}`).toBe(SHARED_ORIGIN);
+        } else expect(b.basePoint, `${name} ${b.name}`).not.toBe(SHARED_ORIGIN);
+      }
+      // 모형·배치 공간과 합성 도면의 블록
+      expect(origin, name).toBeGreaterThan(2);
+      const c = doc.blocks.get('C')!.basePoint;
+      expect(c, name).toStrictEqual(P(5, 6, 0));
+      expect(Object.isFrozen(c), name).toBe(false);
+    }
+  });
+
+  it('실선 무늬 선의 빈 대시는 함께 쓰는 얼린 빈 배열이고, 대시가 있으면 제 배열이다(네 판)', () => {
+    for (const [name, doc] of docs) {
+      let solidLines = 0;
+      let dashed = 0;
+      for (const e of allEntities(doc)) {
+        if (e.type !== 'HATCH') continue;
+        for (const l of e.patternLines) {
+          if (l.dashes.length) {
+            dashed++;
+            expect(l.dashes, name).toStrictEqual([2, -1]);
+            expect(Object.isFrozen(l.dashes), name).toBe(false);
+          } else {
+            solidLines++;
+            expect(l.dashes, name).toBe(SHARED_EMPTY_LIST);
+          }
+        }
+      }
+      expect(solidLines, name).toBeGreaterThan(10);
+      expect(dashed, name).toBe(1);
+    }
+  });
+
+  it('함께 쓰는 블록 기준점·대시는 저장 바이트를 바꾸지 않는다(함께 쓰지 않은 깊은 사본과 같은 DXF·DWG)', () => {
+    for (const [name, doc] of [docs[0]!, docs[2]!]) {
+      pinHeader(doc);
+      const copy = unshared(doc);
+      expect(copy.blocks.get('*MODEL_SPACE')!.basePoint).not.toBe(SHARED_ORIGIN);
+      for (const version of ['AC1032', 'AC1015'] as const) {
+        expect(sameBytes(writeDxf(copy, { version }).data, writeDxf(doc, { version }).data), `${name} DXF ${version}`).toBe(true);
+        expect(sameBytes(writeDwg(copy, { version }).data, writeDwg(doc, { version }).data), `${name} DWG ${version}`).toBe(true);
+      }
+    }
+  });
+
+  it('편집 결과(특성 사본·옮기기·돌리기·축척·대칭·조정점 그립·맞춤 지우기·닫기)가 빈 맞춤점·빈 목록을 함께 쓰는 값으로 남기고, 값은 같다', () => {
+    const dxf = allEntities(docs[0]![1]);
+    const dwgDoc = docs[2]![1];
+    const dwg = allEntities(dwgDoc);
+    const ctrl = dwg.find((e): e is SplineEntity => e.type === 'SPLINE' && !e.fitVerts.length && e.controlVerts.length >= 12)!;
+    const fit = dwg.find((e): e is SplineEntity => e.type === 'SPLINE' && e.fitVerts.length >= 6 && e.controlVerts.length >= 6)!;
+    const fitOnly = dxf.find((e): e is SplineEntity => e.type === 'SPLINE' && !e.knots.length)!;
+    const solid = dwg.find((e): e is HatchEntity => e.type === 'HATCH' && !e.patternLines.length)!;
+    const ansi = dwg.find((e): e is HatchEntity => e.type === 'HATCH' && e.patternLines.length === 1 && !e.patternLines[0]!.dashes.length)!;
+    const bare = dwg.find((e): e is InsertEntity => e.type === 'INSERT' && !e.attribs.length)!;
+    const withAtt = dwg.find((e): e is InsertEntity => e.type === 'INSERT' && e.attribs.length > 0)!;
+    for (const e of [ctrl, fit, fitOnly, solid, ansi, bare, withAtt]) expect(e).toBeDefined();
+    // 특성 바꾸기·복사의 깊은 사본: 빈 맞춤점(조정점만 있는 스플라인)·빈 조정점(맞춤점만 있는 DXF 스플라인)은 함께 쓰고 값은 구조화 복제와 같다
+    for (const [e, empty] of [
+      [ctrl, (x: SplineEntity) => x.fitVerts],
+      [fitOnly, (x: SplineEntity) => x.controlVerts],
+    ] as const) {
+      expect(empty(e)).toBe(EMPTY_F64);
+      const c = cloneEntity(e);
+      expect(empty(c)).toBe(EMPTY_F64);
+      expect(c).toStrictEqual(structuredClone(e));
+    }
+    expect(cloneEntity(fit).fitVerts).not.toBe(fit.fitVerts);
+    const nonSim = affScale(2, 3);
+    for (const mat of [affTranslate(5, -3), affRotate(0.7, { x: 1, y: 2 }), nonSim, affMirror({ x: 0, y: 0 }, { x: 0, y: 1 })]) {
+      const one = <T extends Entity>(e: T) => transformEntity(e, mat, dwgDoc).replace![0] as T;
+      const s = one(solid);
+      expect([s.patternLines, s.seedPoints]).toStrictEqual([SHARED_EMPTY_LIST, SHARED_EMPTY_LIST]);
+      expect(s.patternLines).toBe(SHARED_EMPTY_LIST);
+      expect(s.seedPoints).toBe(SHARED_EMPTY_LIST);
+      const a = one(ansi);
+      expect(a.patternLines.length).toBe(1);
+      expect(a.patternLines[0]!.dashes).toBe(SHARED_EMPTY_LIST);
+      expect(one(bare).attribs).toBe(SHARED_EMPTY_LIST);
+      const w = one(withAtt);
+      expect(w.attribs.length).toBe(withAtt.attribs.length);
+      expect(Object.isFrozen(w.attribs)).toBe(false);
+      // 맞춤점만 있는 스플라인: 닮음 변환은 매듭 없이 함께 쓰는 빈 배열, 닮음이 아니면 조정점 정의로 바꿔 매듭이 생긴다
+      const k = one(fitOnly).knots;
+      if (mat === nonSim) expect(k.length).toBeGreaterThan(0);
+      else expect(k).toBe(SHARED_EMPTY_LIST);
+      expect(one(ctrl).fitVerts).toBe(EMPTY_F64);
+    }
+    // 대시가 있는 무늬 선은 옮겨도 제 배열(축척을 곱한 값)
+    const dashedHatch = dwg.find((e): e is HatchEntity => e.type === 'HATCH' && e.patternLines.some((l) => l.dashes.length > 0))!;
+    const moved = transformEntity(dashedHatch, affScale(2, 2), dwgDoc).replace![0] as HatchEntity;
+    expect(moved.patternLines.find((l) => l.dashes.length)!.dashes).toStrictEqual([4, -2]);
+    // 조정점을 옮기거나 맞춤 정의를 지우거나 닫으면 맞춤점은 함께 쓰는 빈 평탄 좌표
+    expect((gripMove(ctrl, 'c1', { x: 1, y: 1 }, dwgDoc).replace![0] as SplineEntity).fitVerts).toBe(EMPTY_F64);
+    expect(purgeFit(fit).fitVerts).toBe(EMPTY_F64);
+    expect(closeSpline(ctrl)!.fitVerts).toBe(EMPTY_F64);
+    // 원본은 그대로
+    expect(fit.fitVerts.length).toBeGreaterThan(0);
+    expect(SHARED_EMPTY_LIST.length + EMPTY_F64.length).toBe(0);
   });
 });

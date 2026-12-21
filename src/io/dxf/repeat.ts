@@ -5,7 +5,7 @@
  * R2.10 뒤 판에는 이 객체가 없으므로 사이 객체를 익명 블록(*U)에 넣고 그 블록을 같은 열·행으로 배열한 블록 참조(MINSERT)로 바꾼다.
  */
 import type { BlockDef, CadDocument, Entity, InsertEntity, UnknownEntity } from '../../core/model';
-import { tableKey } from '../../core/model';
+import { SHARED_ORIGIN, tableKey } from '../../core/model';
 
 const isMarker = (e: Entity, t: string): e is UnknownEntity => e.type === 'UNKNOWN' && (e as UnknownEntity).originalType.toUpperCase() === t;
 
@@ -51,7 +51,7 @@ export function foldRepeats(doc: CadDocument, unsupported: Map<string, number>):
       }
       const end = list[j] as UnknownEntity;
       const name = anonName();
-      const def: BlockDef = { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: list.slice(i + 1, j) };
+      const def: BlockDef = { name, handle: '', recordHandle: '', basePoint: SHARED_ORIGIN, flags: 1, entities: list.slice(i + 1, j) };
       doc.blocks.set(tableKey(name), def);
       const { originalType: _t, raw: _r, graphics: _g, ...base } = rep as UnknownEntity;
       const ins: InsertEntity = {

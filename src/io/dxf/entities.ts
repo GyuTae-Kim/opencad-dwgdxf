@@ -49,7 +49,7 @@ import type {
 import { BYLAYER, LW_BYLAYER, SHARED_BYLAYER_COLOR, TRANSPARENCY_BYLAYER, aciColor, emptyList, shareEmpty, shareOrigin, shareUnitScale, shareXDirection, shareZAxis } from '../../core/model';
 import type { PolyAccum } from '../../core/polyverts';
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../core/hatchedges';
-import { f64Of } from '../../core/f64pool';
+import { EMPTY_F64, f64Of } from '../../core/f64pool';
 import { ACI_RGB, nearestAci, rawColorToCad } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import type { DxfRecord, TagValue } from './records';
@@ -401,7 +401,7 @@ function polylineHead(c: Common): PolylineEntity {
     type: 'POLYLINE',
     kind,
     flags,
-    verts: new Float64Array(0),
+    verts: EMPTY_F64,
     bulges: undefined,
     widths: undefined,
     vflags: undefined,
@@ -1517,6 +1517,8 @@ function hatch(c: Common, type: 'HATCH' | 'MPOLYGON', version: string): HatchEnt
   // 단색 해치의 무늬 선·씨앗점 없는 해치는 함께 쓰는 얼린 빈 배열(735차)
   e.patternLines = shareEmpty(e.patternLines);
   e.seedPoints = shareEmpty(e.seedPoints);
+  // 대시 없는(실선) 무늬 선의 대시도(736차 — ANSI31 해치마다 하나)
+  for (const l of e.patternLines) l.dashes = shareEmpty(l.dashes);
   return e;
 }
 

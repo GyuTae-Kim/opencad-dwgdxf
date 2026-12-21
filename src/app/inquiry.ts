@@ -138,14 +138,19 @@ export function polyLength(vs: readonly Bulged[], closed: boolean): number {
   return L;
 }
 
-/** 볼록도를 포함한 닫힌 폴리선 면적(부호 있음) */
+/**
+ * 볼록도를 포함한 닫힌 폴리선 면적(부호 있음). 첫 정점을 원점으로 옮겨 곱한다(736차 — 넓이는 옮겨도 같다. 절대 좌표를 그대로 곱하면
+ * UTM 좌표(북 412만)의 12.34 × 5.67 사각형이 곱의 끝자리 오차로 69.9680(맞는 값 69.9678)이 되어 원점의 같은 사각형과 달랐다)
+ */
 export function polyArea(vs: readonly Bulged[]): number {
   const n = vs.length;
+  const x0 = n ? vs[0]!.x : 0;
+  const y0 = n ? vs[0]!.y : 0;
   let A = 0;
   for (let i = 0; i < n; i++) {
     const a = vs[i]!;
     const b = vs[(i + 1) % n]!;
-    A += a.x * b.y - b.x * a.y;
+    A += (a.x - x0) * (b.y - y0) - (b.x - x0) * (a.y - y0);
   }
   A /= 2;
   for (let i = 0; i < n; i++) {
@@ -160,11 +165,14 @@ export function polyArea(vs: readonly Bulged[]): number {
   return A;
 }
 
+/** 평탄 고리 [x0, y0, x1, y1, …]의 부호 있는 면적 — 첫 점을 원점으로 옮겨 곱한다(736차 — polyArea와 같은 까닭) */
 export function ringArea(pts: readonly number[]): number {
   let A = 0;
+  const x0 = pts[0] ?? 0;
+  const y0 = pts[1] ?? 0;
   for (let i = 0, n = pts.length; i < n; i += 2) {
     const j = (i + 2) % n;
-    A += pts[i]! * pts[j + 1]! - pts[j]! * pts[i + 1]!;
+    A += (pts[i]! - x0) * (pts[j + 1]! - y0) - (pts[j]! - x0) * (pts[i + 1]! - y0);
   }
   return A / 2;
 }

@@ -5,6 +5,7 @@
  */
 import type { SplineEntity, Vec3 } from '../core/model';
 import { pack3 } from '../core/flat3';
+import { EMPTY_F64 } from '../core/f64pool';
 
 export interface HelixSpec {
   center: Vec3;
@@ -86,7 +87,7 @@ export function helixEntity(s: HelixSpec, props: Omit<SplineEntity, 'type' | 'ha
     degree: 3,
     knots,
     controlVerts: pack3(ctrl),
-    fitVerts: new Float64Array(0),
+    fitVerts: EMPTY_F64,
     knotTolerance: 1e-10,
     controlTolerance: 1e-10,
     fitTolerance: 1e-10,

@@ -485,19 +485,22 @@ export function pathLength(path: Path, s0 = 0, s1 = path.pieces.length): number 
   return L;
 }
 
-/** 조각의 ∫(x dy − y dx). 선·호·타원은 닫힌 식, 넙스는 64칸 가우스 적분 */
-export function pieceAreaTerm(p: Piece): number {
+/** 넓이 적분의 기본 원점 */
+const ORIGIN2: Vec2 = { x: 0, y: 0 };
+
+/** 조각의 ∫((x − o.x) dy − (y − o.y) dx)(o 기본 원점). 선·호·타원은 닫힌 식, 넙스는 64칸 가우스 적분 */
+export function pieceAreaTerm(p: Piece, o: Vec2 = ORIGIN2): number {
   switch (p.k) {
     case 'line':
-      return p.a.x * p.b.y - p.b.x * p.a.y;
+      return (p.a.x - o.x) * (p.b.y - o.y) - (p.b.x - o.x) * (p.a.y - o.y);
     case 'arc': {
       const a1 = p.a0 + p.sw;
-      return p.r * p.r * p.sw + p.c.x * p.r * (Math.sin(a1) - Math.sin(p.a0)) - p.c.y * p.r * (Math.cos(a1) - Math.cos(p.a0));
+      return p.r * p.r * p.sw + (p.c.x - o.x) * p.r * (Math.sin(a1) - Math.sin(p.a0)) - (p.c.y - o.y) * p.r * (Math.cos(a1) - Math.cos(p.a0));
     }
     case 'ell': {
       const q0 = pieceAt(p, 0);
       const q1 = pieceAt(p, 1);
-      return p.c.x * (q1.y - q0.y) - p.c.y * (q1.x - q0.x) + (p.u.x * p.v.y - p.u.y * p.v.x) * p.dt;
+      return (p.c.x - o.x) * (q1.y - q0.y) - (p.c.y - o.y) * (q1.x - q0.x) + (p.u.x * p.v.y - p.u.y * p.v.x) * p.dt;
     }
     case 'nurbs': {
       const N = 64;
@@ -507,7 +510,7 @@ export function pieceAreaTerm(p: Piece): number {
           const t = (i + (x + 1) / 2) / N;
           const q = pieceAt(p, t);
           const d = pieceD1(p, t);
-          s += (w / 2 / N) * (q.x * d.y - q.y * d.x);
+          s += (w / 2 / N) * ((q.x - o.x) * d.y - (q.y - o.y) * d.x);
         }
       return s;
     }
@@ -517,13 +520,11 @@ export function pieceAreaTerm(p: Piece): number {
 /** 경로가 둘러싼 부호 면적(반시계 +). 열린 경로는 끝에서 시작으로 잇는 현으로 닫는다(AutoCAD AREA와 같다) */
 export function pathSignedArea(path: Path): number {
   if (!path.pieces.length) return 0;
+  // 경로 시작점을 원점으로 옮겨 적분한다(736차 — 넓이는 옮겨도 같다. 절대 좌표를 곱하면 측량 좌표에서 끝자리 오차가 넓이의 넷째 자리까지 왔다).
+  // 열린 경로를 닫는 현(끝점 → 시작점)의 항은 시작점이 원점이라 0이다
+  const o = pathStart(path);
   let s = 0;
-  for (const p of path.pieces) s += pieceAreaTerm(p);
-  if (!path.closed) {
-    const a = pathEnd(path);
-    const b = pathStart(path);
-    s += a.x * b.y - b.x * a.y;
-  }
+  for (const p of path.pieces) s += pieceAreaTerm(p, o);
   return s / 2;
 }
 

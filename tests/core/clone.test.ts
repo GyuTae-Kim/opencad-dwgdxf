@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cloneData } from '../../src/core/clone';
-import { withF64Pool, newF64 } from '../../src/core/f64pool';
+import { EMPTY_F64, withF64Pool, newF64 } from '../../src/core/f64pool';
 import { SHARED_BYLAYER_COLOR, SHARED_UNIT_SCALE } from '../../src/core/model';
 import { cloneEntity } from '../../src/edit/session';
 import { cloneEntity as cloneEntityGeom } from '../../src/edit/geom/path';
@@ -81,6 +81,22 @@ describe('cloneData', () => {
     expect(c.color).not.toBe(SHARED_BYLAYER_COLOR);
     c.scale.x = 2;
     expect(SHARED_UNIT_SCALE.x).toBe(1);
+  });
+
+  it('길이 0 Float64Array는 함께 쓰는 얼린 EMPTY_F64(736차 — 쓸 칸이 없다), 다른 형식 배열·빈 배열은 제 값이고 값은 구조화 복제와 같다', () => {
+    const v = { a: new Float64Array(0), b: new Float64Array([1, 2]), c: new Uint8Array(0), d: [] as number[], e: EMPTY_F64, f: [{ g: new Float64Array(0) }] };
+    const c = cloneData(v);
+    expect(c.a).toBe(EMPTY_F64);
+    expect(c.e).toBe(EMPTY_F64);
+    expect(c.f[0]!.g).toBe(EMPTY_F64);
+    expect(c.b).not.toBe(v.b);
+    expect(Array.from(c.b)).toEqual([1, 2]);
+    expect(c.c).not.toBe(v.c);
+    expect(c.c).toBeInstanceOf(Uint8Array);
+    expect(c.d).not.toBe(v.d);
+    expect(sameValue(c, structuredClone(v))).toBe(true);
+    expect(Object.isFrozen(c.a)).toBe(true);
+    expect(EMPTY_F64.length).toBe(0);
   });
 
   it('읽을 때 떼어 준 덩어리 뷰는 보는 부분만 새 버퍼로(구조화 복제는 덩어리 전체를 복사한다)', () => {

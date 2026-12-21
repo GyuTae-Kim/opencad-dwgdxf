@@ -23,6 +23,7 @@ import { cloneData, cloneDataExcept } from '../../core/clone';
 import { lwCount, packLw } from '../../core/lwpoly';
 import { packPoly, polyVertices } from '../../core/polyverts';
 import { ctrlCount, fitCount, pack3, splineCtrl } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 import { bulgeArc, sharedFitCurve } from '../../geom/curves';
 import { ellipseFromConjugate } from './conic';
 import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, type Path, type Piece, pieceAt, pieceLength, pieceSize, reversePiece } from './curve';
@@ -360,7 +361,7 @@ export function makeSpline(src: Entity, n: Nurbs, closed = false): SplineEntity 
     knots: [...n.knots],
     controlVerts: pack3(n.ctrl),
     weights: rational ? [...n.weights!] : undefined,
-    fitVerts: new Float64Array(0),
+    fitVerts: EMPTY_F64,
     knotTolerance: base?.knotTolerance ?? 1e-10,
     controlTolerance: base?.controlTolerance ?? 1e-10,
     fitTolerance: base?.fitTolerance ?? 1e-10,
