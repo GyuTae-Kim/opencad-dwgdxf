@@ -28,6 +28,7 @@ import {
 import { layerStateEntry, namedPlotStyles, plotStyleNameMap, stateMatches, xrefOfState } from '../edit/layerstate/store';
 import type { App, CommandContext } from './app';
 import { ft } from './filetext';
+import { uiFill } from './i18n-text';
 import {
   type ImportSource,
   currentViewport,
@@ -94,7 +95,8 @@ function btn(label: string, run: () => void): HTMLButtonElement {
 /** 쓸 수 있는 새 상태 이름 */
 function defaultName(app: App): string {
   for (let i = 1; ; i++) {
-    const n = `도면층 상태${i}`;
+    // 기본 이름은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다)
+    const n = uiFill('도면층 상태{0}', String(i));
     if (!stateByName(app, n)) return n;
   }
 }

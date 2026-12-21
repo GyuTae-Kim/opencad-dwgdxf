@@ -23,6 +23,7 @@ import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import { dialog, form, h } from './ui/dom';
 import { ft } from './filetext';
+import { uiFill } from './i18n-text';
 import type { Pt } from './view';
 import { pack3 } from '../core/flat3';
 
@@ -671,7 +672,8 @@ function mleaderStyleManager(app: App, ctx: CommandContext): Promise<void> {
       }
       const all = styles(app);
       const v = await form('새 다중 지시선 스타일 작성', [
-        { key: 'name', label: '새 스타일 이름', type: 'text', value: `${selected()?.name ?? 'Standard'}의 복사본` },
+        // 기본 이름은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다: AutoCAD 영어판 「Copy of Standard」)
+        { key: 'name', label: '새 스타일 이름', type: 'text', value: uiFill('{0}의 복사본', selected()?.name ?? 'Standard') },
         { key: 'base', label: '시작', type: 'select', value: selected()?.handle ?? all[0]?.handle ?? '', options: all.map((s) => ({ value: s.handle, label: ft(s.name) })) },
       ], {
         ok: '계속',

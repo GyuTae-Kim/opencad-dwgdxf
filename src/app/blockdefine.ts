@@ -19,6 +19,7 @@ import { listBlocks } from './dashcmds-insert';
 import { askOption, askWord, askYN } from './dashcmds-ask';
 import { ask, h } from './ui/dom';
 import { ft } from './filetext';
+import { uiText } from './i18n-text';
 import { checkIn, fail, group, numIn, numOf, resultDialog, row, selectIn, textIn, areaIn, btn } from './mgr-ui';
 
 export const BAD_BLOCK_NAME = /[<>/\\":;?*|,=`]/;
@@ -365,11 +366,13 @@ export function registerBlockDefine(app: App, make: AttribMaker): void {
     title: '블록 정의',
     async run(ctx) {
       const st = app.active!;
+      // 기본 이름은 화면 언어 낱말 + 번호(739차 — 입력 칸 값은 번역층이 옮기지 않는다). 틀 「블록{0}」은 두지 않는다(331차 — 번역층이 도면 이름 「블록1」을 옮기지 않게)
+      const word = uiText('블록');
       let n = 1;
-      while (st.doc.blocks.has(tableKey(`블록${n}`))) n++;
+      while (st.doc.blocks.has(tableKey(`${word}${n}`))) n++;
       const insu = Number(st.doc.header.get('$INSUNITS') ?? 0) || 0;
       let s: BlockDialogState = {
-        name: `블록${n}`,
+        name: `${word}${n}`,
         description: '',
         base: { x: 0, y: 0, z: 0 },
         baseOnScreen: false,

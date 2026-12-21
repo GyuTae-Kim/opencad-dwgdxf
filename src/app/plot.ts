@@ -16,6 +16,7 @@ import { ctbByName, pickCtbFiles } from './ctblib';
 import { paperSizeText } from './papers';
 import { plotStampOn, setPlotStampOn, stampPages } from './filecmds-stamp';
 import { ft } from './filetext';
+import { uiFill, uiText } from './i18n-text';
 
 /** 용지(mm, 세로 방향 폭 × 높이) — ISO A·B, JIS B, ANSI, ARCH와 사용자 크기(src/app/papers.ts) */
 export { PAPERS } from './papers';
@@ -246,7 +247,8 @@ export function registerPlotCommands(app: App): void {
         ctx.print('배치가 없습니다. 모형은 PLOT으로 출력하십시오.', 'err');
         return;
       }
-      const name = docs.length > 1 ? `${baseName(st.saveName)}-게시.pdf` : `${baseName(docs[0]!.saveName)}-배치.pdf`;
+      // 내려받기 이름의 앱 낱말은 화면 언어로(739차 — 사전 틀 「{0}-게시.pdf」·「{0}-배치.pdf」, 도면 이름은 그대로)
+      const name = docs.length > 1 ? uiFill('{0}-게시.pdf', baseName(st.saveName)) : uiFill('{0}-배치.pdf', baseName(docs[0]!.saveName));
       download(blob, name);
       ctx.print(docs.length > 1 ? `도면 ${docs.length}개의 시트 ${count}쪽을 PDF 하나로 저장했습니다.` : `배치 ${count}쪽을 PDF 하나로 저장했습니다.`);
     },
@@ -515,7 +517,8 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     ctx.print('출력할 내용이 없습니다.', 'err');
     return;
   }
-  const suffix = s.what === 'layouts' ? '-배치' : s.what === 'layout' ? `-${layout?.name ?? 'layout'}` : '';
+  // 모든 배치의 꼬리는 화면 언어로(739차 — 사전 「-배치」), 배치 하나는 그 배치 이름(도면 글) 그대로
+  const suffix = s.what === 'layouts' ? uiText('-배치') : s.what === 'layout' ? `-${layout?.name ?? 'layout'}` : '';
   download(made.blob, `${name}${suffix}.pdf`);
   ctx.print(`PDF ${made.count}쪽을 저장했습니다.`);
 }

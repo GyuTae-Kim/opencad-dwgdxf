@@ -14,7 +14,7 @@ import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
 import { dialog, form, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 import { type CellKind, type TableStyle, type TableStyleEntry, ALIGN_LABEL, KIND_LABEL, cloneTableStyle, currentTableStyle, defaultTableStyle, isMetric, listTableStyles } from '../edit/table/style';
 import {
   type MergeMode,
@@ -1199,7 +1199,8 @@ export function registerTableEditCommands(app: App): void {
             const v = await form(
               '새 테이블 스타일 작성',
               [
-                { key: 'name', label: '새 스타일 이름', type: 'text', value: `${s?.name ?? 'Standard'}의 복사` },
+                // 기본 이름은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다: AutoCAD 영어판 「Copy of Standard」)
+                { key: 'name', label: '새 스타일 이름', type: 'text', value: uiFill('{0}의 복사', s?.name ?? 'Standard') },
                 { key: 'from', label: '시작', type: 'select', value: s?.handle ?? '', options: entries.map((e) => ({ value: e.handle, label: ft(e.name) })) },
               ],
               {

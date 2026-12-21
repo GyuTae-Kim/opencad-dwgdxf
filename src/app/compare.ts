@@ -26,6 +26,7 @@ import type { Pt } from './view';
 import { BoxList, type EntityBox } from '../render/displaylist';
 import type { Box } from '../edit/compare';
 import { errText, ft } from './filetext';
+import { uiText } from './i18n-text';
 
 let session: CompareSession | null = null;
 let toolbar: CompareToolbar | null = null;
@@ -223,7 +224,9 @@ async function compareInfo(app: App, ctx: CommandContext): Promise<void> {
   const s = need(app, ctx);
   if (!s) return;
   const rows = infoRows(s);
-  const lines = ['도면 비교 정보', ...rows.map((r) => (r.length === 1 ? `[${r[0]}]` : `${r[0]}: ${r[1]}`))];
+  // 클립보드·도면에 넣는 글은 번역층이 닿지 않는다(739차 — 다른 언어에서도 한국어 줄이 갔다): 상자에 보이는 글과 같이 앱 낱말을 화면 언어로.
+  // 도면 글 칸(이름·저장한 사람 — 상자의 translate="no" 칸)은 그대로
+  const lines = [uiText('도면 비교 정보'), ...rows.map((r) => (r.length === 1 ? `[${uiText(r[0])}]` : `${uiText(r[0])}: ${r[0] === '이름' || r[0] === '저장한 사람' ? r[1] : uiText(r[1])}`))];
   const choice = await showInfo(rows);
   if (choice === 'copy') {
     try {

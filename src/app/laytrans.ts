@@ -29,6 +29,7 @@ import { currentLayer, validLayerName } from './layers';
 import { type ListItem, PickList, TempLayerView, guardKeys, wideDialog } from './layertools-ui';
 import { layerSwatch } from './laywalk';
 import { errText, ft } from './filetext';
+import { uiFill } from './i18n-text';
 import { LINEWEIGHTS } from './propedit';
 import { ask, form, h, showMenu } from './ui/dom';
 
@@ -330,7 +331,8 @@ export function registerLayTransCommands(app: App): void {
           if (!it) byTarget.set(tk, (it = { layer: t.layer, source: t.source, from: [] }));
           it.from.push(doc.layers.get(fk)?.name ?? fk);
         }
-        const name = `${baseName(st.name)}-도면층 매핑.dws`;
+        // 내려받기 이름의 앱 낱말은 화면 언어로(739차 — 사전 틀 「{0}-도면층 매핑.dws」, 도면 이름은 그대로)
+        const name = uiFill('{0}-도면층 매핑.dws', baseName(st.name));
         let docId = -1;
         try {
           const out = layTransMappingDocument([...byTarget.values()], doc);

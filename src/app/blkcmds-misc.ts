@@ -27,7 +27,7 @@ import { checkbox, modal, select, textInput } from './util2-ui';
 import { outputName, pickOneFile, readTextFile, registerOnce, saveText } from './blkcmds-io';
 import { attachImageFile } from './blkcmds-xref';
 import { errText, ft } from './filetext';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 
 // ---------------------------------------------------------------------------
 // UNDEFINE·REDEFINE
@@ -435,14 +435,15 @@ function registerPasteSpec(app: App): void {
           ctx.print('복사한 객체를 그림으로 만들 수 없습니다.', 'err');
           return;
         }
-        const file = new File([png.blob], `${baseName(st.saveName)}_붙여넣기_${stampOf()}.png`, { type: 'image/png' });
+        // 앱이 짓는 그림 파일 이름의 낱말은 화면 언어로(739차 — 사전 틀 「{0}_붙여넣기_{1}.png」, 도면 이름·시각은 그대로)
+        const file = new File([png.blob], uiFill('{0}_붙여넣기_{1}.png', baseName(st.saveName), stampOf()), { type: 'image/png' });
         rememberFile(file.name, file);
         if (await attachImageFile(app, ctx, file, 'PASTESPEC', png.width)) ctx.print(`참고: 그림은 파일 ${ft(file.name)}(으)로 연결했습니다. 도면을 다른 곳에서 열려면 이 파일이 함께 있어야 합니다(ETRANSMIT로 묶으면 들어갑니다).`);
         return;
       }
       if (kind === 'image' && sys.image) {
         const ext = (sys.image.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
-        const file = new File([sys.image], `${baseName(st.saveName)}_붙여넣기_${stampOf()}.${ext}`, { type: sys.image.type });
+        const file = new File([sys.image], uiFill('{0}_붙여넣기_{1}.{2}', baseName(st.saveName), stampOf(), ext), { type: sys.image.type });
         rememberFile(file.name, file);
         if (await attachImageFile(app, ctx, file, 'PASTESPEC')) ctx.print(`참고: 그림은 파일 ${ft(file.name)}(으)로 연결했습니다. 도면을 다른 곳에서 열려면 이 파일이 함께 있어야 합니다(ETRANSMIT로 묶으면 들어갑니다).`);
         return;
