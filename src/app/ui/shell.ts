@@ -1007,6 +1007,8 @@ export class Shell implements UiHooks {
   private readonly fileInput: HTMLInputElement;
   private activeTab = 0;
   private app!: App;
+  /** 제목 막대 「전체 화면」 단추(740차 — 켜짐 표시) */
+  private fsBtn: HTMLElement | null = null;
   palette!: Palette;
   /** 휴대폰 보기 모드(보기 단추 줄·측정 띠·정보 카드) */
   mobile!: MobileView;
@@ -1134,6 +1136,8 @@ export class Shell implements UiHooks {
       applyColorTheme(colorTheme());
       this.refreshStatus();
     });
+    // 전체 화면에 들고 날 때(단추·명령 말고 Esc·브라우저가 끝낸 것까지) 제목 막대·리본 「전체 화면」의 켜짐 표시를 맞춘다(740차 — 앱 한 번)
+    document.addEventListener('fullscreenchange', () => this.refreshFullscreen());
     for (const el of [this.ribbonTabs, this.fileTabs, this.layoutTabs, this.status]) wheelToHorizontal(el);
     new ResizeObserver(() => this.scheduleFitStatus()).observe(this.status);
     watchViewport(this.workspace);
@@ -1358,6 +1362,9 @@ export class Shell implements UiHooks {
     // 전체 화면을 못 쓰는 브라우저(iPhone Safari)에서는 단추를 감춘다
     const fs = right.lastElementChild as HTMLElement;
     if (document.fullscreenEnabled === false || typeof document.documentElement.requestFullscreen !== 'function') fs.hidden = true;
+    // 켜고 끄는 단추라 지금 전체 화면인지를 켜짐 표시·aria-pressed로 보인다(740차 — 들고 날 때 attach의 fullscreenchange 듣개가 맞춤)
+    this.fsBtn = fs;
+    this.refreshFullscreen();
     this.title.append(appBtn, qat, titleText, right);
     // 설치 앱 창은 포트폴리오 링크를 새 창으로(421차 — 같은 창에서 넘어가면 연 도면을 버리고 돌아올 뒤로 단추가 없다)
     linksOutOfAppWindow(this.title);
@@ -1845,6 +1852,14 @@ export class Shell implements UiHooks {
     return this.app.run(name!, rest.length ? rest.join(' ') : undefined);
   }
 
+  /** 「전체 화면」 단추 둘(제목 막대·리본 「표시」)의 켜짐 표시·aria-pressed = 지금 전체 화면인가(740차 — 전에는 전체 화면 중에도 안 눌린 모양) */
+  private refreshFullscreen(): void {
+    const on = !!document.fullscreenElement;
+    this.fsBtn?.classList.toggle('on', on);
+    this.fsBtn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (this.app) this.refreshRibbonState();
+  }
+
   private refreshRibbonState(): void {
     const has = !!this.app?.active;
     for (const el of document.querySelectorAll<HTMLButtonElement>('.ribbon button[data-cmd], .ribbon-pop button[data-cmd]')) {
@@ -1860,7 +1875,9 @@ export class Shell implements UiHooks {
       }
       // 켜짐 표시를 보이는 리본 단추는 화면 읽기 상태(aria-pressed)도 함께(737차 — 상태 막대 405차 꼴, WCAG 4.1.2: 전에는 on뿐이라 눌림이 가지 않았다).
       // 「배경색」은 같은 명령의 상태 막대 단추와 같이 흰 배경일 때 켜짐(738차 — 전에는 리본만 켜짐 표시도 aria-pressed도 없었다)
-      const pressed = c === 'LWDISPLAY' ? !!this.app.view.lwDisplay : c === 'BACKGROUND' ? this.app.view.modelBg === 0xffffff : null;
+      // 「전체 화면」(FULLSCREEN)은 지금 전체 화면이면 켜짐(740차 — 제목 막대 단추와 같이)
+      const pressed =
+        c === 'LWDISPLAY' ? !!this.app.view.lwDisplay : c === 'BACKGROUND' ? this.app.view.modelBg === 0xffffff : c === 'FULLSCREEN' ? !!document.fullscreenElement : null;
       if (pressed !== null) {
         el.classList.toggle('on', pressed);
         el.setAttribute('aria-pressed', pressed ? 'true' : 'false');

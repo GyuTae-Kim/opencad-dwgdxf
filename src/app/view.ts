@@ -122,6 +122,26 @@ const CONTEXT_LOST_TEXT = '그래픽을 다시 준비하는 중…';
 const CONTEXT_STUCK_MS = 10_000;
 const CONTEXT_STUCK_TEXT = '브라우저가 그래픽 장치를 아직 되돌려 주지 않았습니다. 계속 이대로면 페이지를 새로 고친 뒤 도면을 다시 여십시오.';
 
+/** canvasUiFont가 읽은 UI 글꼴 목록(화면 언어 html lang마다 하나) */
+let uiFontFamily: { lang: string; family: string } | null = null;
+
+/**
+ * 덧그림 캔버스 2D font 값: 크기(px) + 앱 UI 글꼴 목록(CSS 변수 --font의 실제 값 — 화면 언어마다 다르다, styles.css).
+ * 캔버스 font는 CSS font 값만 읽고 var() 같은 CSS 전용 꼴이 든 값은 통째로 버린다(HTML 표준 canvas font — 그러면 앞 값 그대로).
+ * 덧그림의 UCS 아이콘 글·블록 기준점 글·구속 글이 「크기px var(--font, sans-serif)」를 넣어 늘 10px sans-serif로 그려졌다(740차).
+ * 덧그림은 포인터가 움직일 때마다 그리므로 화면 언어가 바뀔 때만 다시 읽는다. 스타일이 없으면(노드 시험) sans-serif
+ */
+export function canvasUiFont(px: number): string {
+  const root = typeof document === 'undefined' ? null : document.documentElement;
+  const lang = root?.lang ?? '';
+  if (uiFontFamily?.lang !== lang) {
+    const v = root && typeof getComputedStyle === 'function' ? getComputedStyle(root).getPropertyValue('--font').trim() : '';
+    if (!v || /\b(?:var|env|attr|calc)\(/i.test(v)) return `${px}px sans-serif`;
+    uiFontFamily = { lang, family: v };
+  }
+  return `${px}px ${uiFontFamily.family}`;
+}
+
 function rgbF(c: number): [number, number, number] {
   return [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
 }
@@ -1151,7 +1171,7 @@ export class CadView {
     const ye = ax(-L * sn, L * c);
     g.save();
     g.lineWidth = 1.6;
-    g.font = '10px var(--font, sans-serif)';
+    g.font = canvasUiFont(10);
     g.strokeStyle = g.fillStyle = dark ? 'rgba(240,90,90,0.95)' : 'rgba(190,30,30,0.95)';
     g.beginPath();
     g.moveTo(o.x, o.y);
@@ -1329,7 +1349,7 @@ export class CadView {
       g.lineTo(q.x, q.y - 28);
       g.stroke();
       g.fillStyle = g.strokeStyle;
-      g.font = '11px var(--font, sans-serif)';
+      g.font = canvasUiFont(11);
       g.fillText(uiText('기준점'), q.x + 4, q.y + 13);
       g.restore();
     }
