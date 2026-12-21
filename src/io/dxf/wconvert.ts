@@ -25,7 +25,7 @@ import { codepageToEncoding, decoderFor } from '../../core/codepage';
 import type { WriteContext } from './wcontext';
 import { fitCount, leaderCount, leaderVertices, splineCtrl } from '../../core/flat3';
 import { mtextPlainLines } from '../mtextplain';
-import { type MLeaderNames, base, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, polyline, v } from '../mlexplode';
+import { type MLeaderNames, UNDERLAY_DROPPED, base, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, polyline, unwritable, v } from '../mlexplode';
 
 export { mtextPlainLines };
 
@@ -88,28 +88,14 @@ export function convertEntity(e: Entity, ctx: WriteContext): Entity[] | null {
   return out;
 }
 
-/** 쓸 수 없을 만큼 모양이 잘못된 객체 */
-function invalid(e: Entity): boolean {
-  switch (e.type) {
-    case 'ELLIPSE':
-      return Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12 || !(e.ratio > 0);
-    case 'LEADER':
-      return leaderCount(e) < 2;
-    case 'SPLINE':
-      return e.degree < 1 || (e.controlVerts.length === 0 && e.fitVerts.length === 0);
-    case 'MESH':
-      return !e.verts.length || !e.faceData.length;
-  }
-  return false;
-}
-
 function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
   const ver = ctx.ver;
   const r12 = ver <= 1009;
   // 727차: 그 판보다 새 종류라도 같은 판 DXF에서 읽어 고치지 않았으면 원본 태그(AutoCAD가 쓴 프록시 그림 포함)를 그대로 쓴다(DWG 쓰기처럼 — io/dxf/rawkeep.ts)
   if (e.dxfRaw && ctx.keptRaw(e)) return null;
-  if (invalid(e)) {
-    ctx.warn('entity.invalid_dropped', '모양이 잘못된 객체를 쓰지 않았습니다.', e.type);
+  const no = unwritable(e, ver, (h, types) => ctx.hasObjectOfType(h, types));
+  if (no) {
+    ctx.warn(no.code, no.message, no.type);
     return [];
   }
   if (ACIS.has(e.type)) {
@@ -149,19 +135,6 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       if (!r12 && e.type === 'OLE2FRAME' && e.ole) return null;
       ctx.warn('entity.ole_dropped', 'OLE 자료가 없어 OLE 객체를 쓰지 않았습니다.');
       return [];
-    case 'SHAPE':
-      // 이름을 모르면 AutoCAD처럼 쉐이프 번호(70)로 쓴다(DWG에서 읽은 SHAPE는 번호만 있다). R12에는 번호 자리가 없다
-      if (!e.name && (r12 || !(e.shapeNumber! > 0))) {
-        ctx.warn('entity.shape_dropped', '쉐이프 이름을 몰라 SHAPE를 쓰지 않았습니다.');
-        return [];
-      }
-      return null;
-    case 'IMAGE':
-      if (r12 || !ctx.hasObjectOfType(e.imageDef, ['IMAGEDEF'])) {
-        ctx.warn('entity.image_dropped', 'IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다.');
-        return [];
-      }
-      return null;
     case 'WIPEOUT':
       if (r12) {
         ctx.warn('r12.unsupported', 'R12에 없는 객체를 쓰지 않았습니다.', e.type);
@@ -171,10 +144,9 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
     case 'PDFUNDERLAY':
     case 'DWFUNDERLAY':
     case 'DGNUNDERLAY': {
-      const min = e.type === 'PDFUNDERLAY' ? 1024 : 1021;
-      const defType = e.type.replace('UNDERLAY', 'DEFINITION');
-      if (ver < min || !ctx.hasObjectOfType(e.definition, [defType])) {
-        ctx.warn('entity.underlay_dropped', '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다.', e.type);
+      // 정의가 없는 밑그림은 위(unwritable)에서 뺐다
+      if (ver < (e.type === 'PDFUNDERLAY' ? 1024 : 1021)) {
+        ctx.warn('entity.underlay_dropped', UNDERLAY_DROPPED, e.type);
         return [];
       }
       return null;
@@ -186,11 +158,8 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       }
       return null;
     case 'ACAD_TABLE':
+      // 그림 블록 이름이 없는 표는 위(unwritable)에서 뺐다
       if (ver < 1018) {
-        if (!e.block) {
-          ctx.warn('entity.table_dropped', '이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다.');
-          return [];
-        }
         ctx.warn('entity.table_as_insert', '이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.');
         return [blockInsert(e, e.block, e.insert, e.scale, e.rotation)];
       }

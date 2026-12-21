@@ -6179,6 +6179,7 @@
   "이 버전에 없는 치수 종류에 그림 블록이 없어 쓰지 않았습니다.": "A dimension type not supported in this version was omitted because no corresponding drawing block was available.",
   "이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.": "A table (ACAD_TABLE) not supported in this version was represented by inserting a table drawing block.",
   "이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다.": "A table (ACAD_TABLE), which does not exist in this version, was not written because it has no graphics block.",
+  "그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다.": "A table (ACAD_TABLE) without a graphics block was not written.",
   "이 버전으로 쓸 수 없는 객체 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).": "Excluded {0} object(s) that cannot be written in this version (missing source data or incompatible version).",
   "이 버전으로 쓸 수 없는 도형 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).": "Excluded entities that cannot be written in this version: {0} (missing source data or incompatible version).",
   "이 브라우저": "This browser",

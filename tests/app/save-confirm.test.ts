@@ -498,3 +498,54 @@ describe('729차: 진짜 App에서 DWG로 저장 — 쓰기가 실제로 뺀 도
     expect(h.out().filter((l) => l.includes('원호 정렬 문자'))).toEqual([]);
   });
 });
+
+describe('730차: 진짜 App에서 DWG로 저장 — 모양이 잘못된 타원·정의 없는 이미지를 DXF처럼 빼고 저장 전 확인에 묻는다(전에는 묻지 않고 그대로 써 정의 핸들 0·축 0 타원이 파일에 남았다)', () => {
+  const p = (x: number, y: number) => ({ x, y, z: 0 });
+  const dwgApp = (ver: string) => {
+    const h = setup([]);
+    h.doc.format = 'dwg';
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = writeDwg(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    return { ...h, files };
+  };
+
+  it.each(['AC1032', 'AC1015'])('%s DWG: 저장 전 확인에 두 줄, 그래도 저장하면 선만 남는다', async (ver) => {
+    const h = dwgApp(ver);
+    const s = h.st.session;
+    const image = {
+      ...entityDefaults(),
+      type: 'IMAGE',
+      handle: s.newHandle(),
+      insert: p(0, 0),
+      uVector: p(1, 0),
+      vVector: p(0, 1),
+      imageSize: { x: 10, y: 10 },
+      displayFlags: 7,
+      clipping: false,
+      brightness: 50,
+      contrast: 50,
+      fade: 0,
+      clipBoundaryType: 1,
+      clipBoundary: [],
+    } as unknown as Entity;
+    const ellipse = { ...entityDefaults(), type: 'ELLIPSE', handle: s.newHandle(), center: p(0, 0), majorAxis: p(0, 0), ratio: 0.5, startParam: 0, endParam: Math.PI * 2 } as Entity;
+    const line = { ...entityDefaults(), type: 'LINE', handle: s.newHandle(), start: p(0, 0), end: p(5, 5) } as Entity;
+    s.commit({ label: 'IMAGE·ELLIPSE·LINE', ops: [image, ellipse, line].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    void h.app.run('QSAVE');
+    await until(() => !!document.querySelector('.dialog .save-loss') || h.downloads.length > 0);
+    expect([...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '')).toEqual([
+      '빠짐: IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다. (1)',
+      '빠짐: 모양이 잘못된 객체를 쓰지 않았습니다. (1) ELLIPSE',
+    ]);
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined)?.click();
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`dwg-${ver}`]);
+    expect(readCadFile(h.files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['LINE']);
+  });
+});

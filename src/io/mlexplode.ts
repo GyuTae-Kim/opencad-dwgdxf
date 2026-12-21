@@ -2,12 +2,14 @@
  * 그 판에 없는 다중 지시선(MULTILEADER — R2007부터)을 보이는 객체로 나누기. DXF 쓰기(R2004·R2000·R12 — `io/dxf/wconvert.ts`)와
  * DWG 쓰기(R2004·R2000 — `io/dwg/writer/context.ts`, 725차)가 함께 쓴다. 이 앱은 프록시 그림을 만들지 않아 그대로 쓰면 옛 프로그램에서 보이지 않는다.
  * 726차: 메시(R2010부터)의 폴리페이스 메시·호 길이/꺾기 반지름 치수(R2004부터)와 표의 그림 블록 참조도 함께 쓴다.
+ * 730차: 어느 형식으로도 그대로 쓸 수 없어 빼는 판단(`unwritable` — 모양이 잘못된 객체·정의 없는 이미지 등)도 함께 쓴다.
  * DXF 판 변환 전체(wconvert)를 DWG 쓰기에 끌어오지 않게 따로 둔다
  */
 import type { CadDocument, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, MeshEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
 import { recordBlockMap } from '../core/model';
 import { meshFaces, meshVertices } from '../core/meshdata';
 import { packPoly } from '../core/polyverts';
+import { leaderCount } from '../core/flat3';
 
 /** 바꾼 객체의 공통 칸(도면층·선종류·색·선가중치·축척·투명도·숨김·돌출·두께) */
 export function base(e: Entity, handle = ''): EntityBase {
@@ -177,4 +179,59 @@ export function explodeMLeaderWith(e: MLeaderEntity, names: MLeaderNames): Entit
     }
   }
   return out;
+}
+
+/** 쓸 수 없을 만큼 모양이 잘못된 객체 */
+function invalid(e: Entity): boolean {
+  switch (e.type) {
+    case 'ELLIPSE':
+      return Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12 || !(e.ratio > 0);
+    case 'LEADER':
+      return leaderCount(e) < 2;
+    case 'SPLINE':
+      return e.degree < 1 || (e.controlVerts.length === 0 && e.fitVerts.length === 0);
+    case 'MESH':
+      return !e.verts.length || !e.faceData.length;
+  }
+  return false;
+}
+
+/** 밑그림을 빼는 경고 글(정의가 없거나 그 판에 없다) */
+export const UNDERLAY_DROPPED = '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다.';
+
+/** 쓰지 않고 빼는 까닭(쓰기 경고 코드·글·종류) */
+export interface Unwritable {
+  code: string;
+  message: string;
+  type?: string;
+}
+
+/**
+ * 730차: 어느 형식으로도 그대로 쓸 수 없어 빼는 도형 — DXF 쓰기(io/dxf/wconvert.ts convertOnce)와 DWG 쓰기(io/dwg/writer/context.ts planEntity)가 함께 쓴다.
+ * 모양이 잘못된 객체(축·비가 0인 타원, 차수·점이 없는 스플라인, 점 하나 지시선, 빈 메시), 이름도 번호도 모르는 쉐이프(R12는 번호 자리가 없어 이름만),
+ * 정의가 없는 이미지·밑그림(AutoCAD는 이미지 정의를 떼면 그 이미지를 모두 지운다 — 「About Detaching Raster Images」), 그림 블록 이름이 없는 표(표는 그 그림 블록을 가리키는 블록 참조 — DXF 참조 2·343).
+ * 전에는 DXF만 빼고 DWG는 잘못된 모양·정의 핸들 0·쉐이프 번호 0으로 그대로 썼고(차수 0 스플라인은 다시 읽지도 못했다), 이름 없는 표는 판·형식마다 다른 줄로 빼거나 블록 핸들 0으로 썼다. null = 쓸 수 있다
+ */
+export function unwritable(e: Entity, ver: number, hasObject: (h: string | undefined, types: string[]) => boolean): Unwritable | null {
+  const r12 = ver <= 1009;
+  if (invalid(e)) return { code: 'entity.invalid_dropped', message: '모양이 잘못된 객체를 쓰지 않았습니다.', type: e.type };
+  switch (e.type) {
+    case 'SHAPE':
+      // 이름을 모르면 AutoCAD처럼 쉐이프 번호(70)로 쓴다(DWG에서 읽은 SHAPE는 번호만 있다). R12에는 번호 자리가 없다
+      if (!e.name && (r12 || !(e.shapeNumber! > 0))) return { code: 'entity.shape_dropped', message: '쉐이프 이름을 몰라 SHAPE를 쓰지 않았습니다.' };
+      break;
+    case 'IMAGE':
+      if (r12 || !hasObject(e.imageDef, ['IMAGEDEF'])) return { code: 'entity.image_dropped', message: 'IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다.' };
+      break;
+    case 'PDFUNDERLAY':
+    case 'DWFUNDERLAY':
+    case 'DGNUNDERLAY':
+      if (!hasObject(e.definition, [e.type.replace('UNDERLAY', 'DEFINITION')])) return { code: 'entity.underlay_dropped', message: UNDERLAY_DROPPED, type: e.type };
+      break;
+    case 'ACAD_TABLE':
+      if (!e.block)
+        return { code: 'entity.table_dropped', message: ver < 1018 ? '이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다.' : '그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다.' };
+      break;
+  }
+  return null;
 }

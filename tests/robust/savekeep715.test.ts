@@ -20,6 +20,7 @@ import { type AnnoScale, dictVarOps, readDictVar, scaleList, scaleListOps } from
 import { storeOps } from '../../src/edit/constraint/store';
 import { emptyStore } from '../../src/edit/constraint/types';
 import { dynSetOps } from '../../src/edit/dynblock';
+import { imageAttachOps } from '../../src/edit/blkcmds/attach';
 import { LayerFilterWriter } from '../../src/edit/layerfilter/store';
 import { importLayerStatesOps } from '../../src/edit/layerstate/import';
 import { captureLayerState, listLayerStates } from '../../src/edit/layerstate/store';
@@ -1108,7 +1109,16 @@ describe('729차 ①② DWG R2000·R2004도 쓰기가 실제로 통째로 뺀 �
   });
 
   it.each([1015, 1018, 1032])('DWG AC%s: 쓰지 못해 뺀 도형은 「도형을 쓰지 못해 뺐습니다」로 저장 전 확인에 보이고 그 값(투명도·뒤집은 자르기)은 세지 않는다', (ver) => {
-    const w = writeDwg(docWith(brokenImage(), { ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity), { version: `AC${ver}` as never });
+    // 730차: 정의 없는 이미지는 쓰기 전에 「IMAGEDEF가 없거나」로 빠지므로(io/dxf/wconvert.ts unwritable) 정의를 붙여 부착한 이미지의 칸 이름만 틀리게 한다
+    const doc = docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity);
+    let seq = 0xb729;
+    const { handle: _h, ...base } = props();
+    const r = imageAttachOps(doc, { fileName: 'pic.png', widthPx: 10, heightPx: 10, space: MODEL_SPACE, insert: p(0, 0), width: 10, rotation: 0, props: base }, () => (seq++).toString(16).toUpperCase());
+    applyOps(doc, r.ops);
+    const img = doc.entityIndex.get(r.image.handle) as unknown as Record<string, unknown>;
+    for (const k of ['uVector', 'vVector', 'imageSize', 'displayFlags']) delete img[k];
+    Object.assign(img, { ...(brokenImage() as unknown as Record<string, unknown>), handle: img.handle, owner: img.owner, imageDef: img.imageDef, imageDefReactor: img.imageDefReactor });
+    const w = writeDwg(doc, { version: `AC${ver}` as never });
     expect(model(w.data)).toEqual(['LINE']);
     const lines = saveLossLines(saveLosses(w.warnings));
     // 전에는 확인에 없고 저장 뒤 「참고:」로만 적었다. R2000은 「투명도 2, 뒤집은 자르기(보통 자르기로) 1」, R2004는 「뒤집은 자르기 1」을 셌다
@@ -1116,10 +1126,14 @@ describe('729차 ①② DWG R2000·R2004도 쓰기가 실제로 통째로 뺀 �
     expect(valuesOf(w.warnings)).toEqual(ver === 1015 ? { 투명도: 1 } : {});
   });
 
-  it('가드 — DWG AC1015: 남는 선·와이어로 남는 ACIS·바른 칸의 정의 없는 이미지는 그 값을 센다', () => {
+  it('가드 — DWG AC1015: 남는 선·와이어로 남는 ACIS·바른 칸의 이미지는 그 값을 센다', () => {
     const solid = { ...props(), type: '3DSOLID', wires: [[p(0, 0), p(5, 0)]] } as Entity;
-    const image = { ...props(), type: 'IMAGE', insert: p(0, 0), uVector: p(1, 0), vVector: p(0, 1), imageSize: { x: 10, y: 10 }, displayFlags: 7, clipping: false, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 1, clipBoundary: [{ x: -0.5, y: -0.5 }, { x: 9.5, y: 9.5 }] } as unknown as Entity;
-    const w = writeDwg(docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity, solid, image), { version: 'AC1015' });
+    const doc = docWith({ ...props(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity, solid);
+    // 730차: 정의 없는 이미지는 DWG도 DXF처럼 뺀다 — 남는 이미지는 정의를 붙여 부착한다
+    let seq = 0xb729;
+    const { handle: _h, ...base } = props();
+    applyOps(doc, imageAttachOps(doc, { fileName: 'pic.png', widthPx: 10, heightPx: 10, space: MODEL_SPACE, insert: p(0, 0), width: 10, rotation: 0, props: base }, () => (seq++).toString(16).toUpperCase()).ops);
+    const w = writeDwg(doc, { version: 'AC1015' });
     expect(model(w.data).sort()).toEqual(['IMAGE', 'LINE', 'POLYLINE']);
     expect(w.warnings.find((x) => x.code === 'entity.acis_as_wires')).toBeDefined();
     expect(valuesOf(w.warnings)).toEqual({ 투명도: 3 });
@@ -1169,5 +1183,87 @@ describe('729차 ③ 놓을 수 없는 원호 정렬 문자를 뺄 때(arctext.d
     expect(readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['ARCALIGNEDTEXT']);
     expect(saveLosses(w.warnings)).toHaveLength(1);
     expect(valuesOf(w.warnings)).toEqual(dxf(f) ? { 투명도: 1, 트루컬러: 1 } : { 투명도: 1 });
+  });
+});
+
+describe('730차 ① 어느 형식으로도 그대로 쓸 수 없는 도형(모양이 잘못된 객체·이름도 번호도 모르는 쉐이프·정의 없는 이미지·밑그림·그림 블록 이름이 없는 표) — DWG도 DXF처럼 빼고 같은 줄 하나로 알린다', () => {
+  const valuesOf = (warnings: ReadWarning[]) => (warnings.find((x) => x.code === VALUES)?.detail as { types?: Record<string, number> } | undefined)?.types ?? {};
+  const p = (x: number, y: number, z = 0) => ({ x, y, z });
+  const props = () => ({ ...entityDefaults(), color: { aci: 1, rgb: 0x123456 }, transparency: 50, lineweight: 35, ltscale: 2 });
+  const INVALID = '모양이 잘못된 객체를 쓰지 않았습니다. (1): ';
+  const UNDERLAY = '이 버전에 없거나 정의가 없는 밑그림을 쓰지 않았습니다. (1): ';
+  const image = (imageDef?: string) =>
+    ({ ...props(), type: 'IMAGE', imageDef, insert: p(0, 0), uVector: p(1, 0), vVector: p(0, 1), imageSize: { x: 10, y: 10 }, displayFlags: 7, clipping: false, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 1, clipBoundary: [{ x: -0.5, y: -0.5 }, { x: 9.5, y: 9.5 }] }) as unknown as Entity;
+  const underlay = (type: string) => ({ ...props(), type, insert: p(1, 2), scale: p(1, 1, 1), rotation: 0, flags: 2, contrast: 50, fade: 0, clipBoundary: [] }) as unknown as Entity;
+  const spline = (degree: number, ctrl: number[]) =>
+    ({ ...props(), type: 'SPLINE', degree, flags: 8, knots: ctrl.length ? [0, 0, 1, 1] : [], controlVerts: new Float64Array(ctrl), fitVerts: new Float64Array(0), knotTolerance: 1e-10, controlTolerance: 1e-10, fitTolerance: 1e-10 }) as unknown as Entity;
+  /** [도형, 저장 전 확인 줄(판마다)] — 전에는 DWG가 다섯 판 모두 그대로 썼다(정의 핸들 0·쉐이프 번호 0·차수 0 스플라인은 다시 읽지 못함), 표는 R2000 두 줄·DXF R2004 뒤는 블록 핸들 0으로 씀 */
+  const KINDS: Record<string, [() => Entity, (ver: number) => string]> = {
+    'ELLIPSE(축 0)': [() => ({ ...props(), type: 'ELLIPSE', center: p(0, 0), majorAxis: p(0, 0), ratio: 0.5, startParam: 0, endParam: Math.PI * 2 }) as Entity, () => `${INVALID}ELLIPSE`],
+    'ELLIPSE(비 0)': [() => ({ ...props(), type: 'ELLIPSE', center: p(0, 0), majorAxis: p(5, 0), ratio: 0, startParam: 0, endParam: Math.PI * 2 }) as Entity, () => `${INVALID}ELLIPSE`],
+    'SPLINE(차수 0)': [() => spline(0, [0, 0, 0, 1, 1, 0]), () => `${INVALID}SPLINE`],
+    'SPLINE(점 없음)': [() => spline(3, []), () => `${INVALID}SPLINE`],
+    'LEADER(점 하나)': [
+      () => ({ ...props(), type: 'LEADER', dimStyle: 'Standard', verts: new Float64Array([0, 0, 0]), arrowHead: true, pathType: 0, creation: 3, hooklineDirection: 0, hookline: false, textHeight: 0, textWidth: 0 }) as unknown as Entity,
+      () => `${INVALID}LEADER`,
+    ],
+    'MESH(빈)': [() => ({ ...props(), type: 'MESH', verts: new Float64Array(0), faceData: [], edgePairs: [], subdivision: 0 }) as unknown as Entity, () => `${INVALID}MESH`],
+    'SHAPE(이름·번호 없음)': [() => ({ ...props(), type: 'SHAPE', insert: p(0, 0), size: 1, name: '', rotation: 0, widthFactor: 1, oblique: 0 }) as Entity, () => '쉐이프 이름을 몰라 SHAPE를 쓰지 않았습니다. (1)'],
+    'IMAGE(정의 없음)': [() => image(), () => 'IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다. (1)'],
+    'IMAGE(없는 정의 핸들)': [() => image('FFF0'), () => 'IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다. (1)'],
+    'PDFUNDERLAY(정의 없음)': [() => underlay('PDFUNDERLAY'), () => `${UNDERLAY}PDFUNDERLAY`],
+    'DWFUNDERLAY(정의 없음)': [() => underlay('DWFUNDERLAY'), () => `${UNDERLAY}DWFUNDERLAY`],
+    'ACAD_TABLE(그림 블록 이름 없음)': [
+      () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+      (ver) => (ver < 1018 ? '이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다. (1)' : '그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다. (1)'),
+    ],
+  };
+  const docWith = (...es: Entity[]): CadDocument => {
+    const doc = createNewDocument('metric');
+    es.forEach((e, i) => {
+      e.handle = (0xa730 + i).toString(16).toUpperCase();
+      doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+      doc.entityIndex.set(e.handle, e);
+    });
+    return doc;
+  };
+  const model = (data: Uint8Array) => readCadFile(data).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type);
+
+  it.each(Object.keys(KINDS).flatMap((kind) => FORMATS.map((f) => [kind, `${f.ext} AC${f.ver}`, f] as const)))('%s — %s: 다시 읽으면 없고, 저장 전 확인에 같은 줄 하나만, 그 값은 세지 않는다', (kind, _name, f) => {
+    const [make, line] = KINDS[kind]!;
+    const w = writeAs(docWith(make()), f);
+    expect(model(w.data)).toEqual([]);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual([line(f.ver)]);
+    expect(valuesOf(w.warnings)).toEqual({});
+  });
+
+  it.each(FORMATS.filter(dwg))('$ext AC$ver: 둘이 섞여도 종류마다 한 줄, 남는 선은 그대로', (f) => {
+    const w = writeAs(docWith(KINDS['ELLIPSE(축 0)']![0](), KINDS['SPLINE(차수 0)']![0](), { ...entityDefaults(), type: 'LINE', start: p(0, 0), end: p(1, 1) } as Entity), f);
+    expect(model(w.data)).toEqual(['LINE']);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(['모양이 잘못된 객체를 쓰지 않았습니다. (2): ELLIPSE, SPLINE']);
+  });
+
+  it.each(FORMATS)('가드 — $ext AC$ver: 번호만 있는 쉐이프(DWG에서 읽은 것)는 R12 DXF만 빼고 그 번호로 쓴다', (f) => {
+    const w = writeAs(docWith({ ...props(), type: 'SHAPE', insert: p(0, 0), size: 1, name: '', shapeNumber: 5, rotation: 0, widthFactor: 1, oblique: 0 } as Entity), f);
+    const back = readCadFile(w.data).blocks.get(MODEL_SPACE)!.entities;
+    expect(back.map((e) => (e.type === 'SHAPE' ? e.shapeNumber : e.type))).toEqual(r12(f) ? [] : [5]);
+  });
+
+  it.each(FORMATS)('가드 — $ext AC$ver: 없는 블록을 가리키는 표(이름은 있음)는 전처럼 빈 블록을 만들어 쓴다(R2004 뒤 표, 그 전 블록 참조)', (f) => {
+    const t = KINDS['ACAD_TABLE(그림 블록 이름 없음)']![0]() as TableEntity;
+    t.block = '*T99';
+    const back = readCadFile(writeAs(docWith(t), f).data).blocks.get(MODEL_SPACE)!.entities;
+    expect(back.map((e) => `${e.type} ${(e as { block?: string }).block}`)).toEqual([f.ver < 1018 ? 'INSERT *T99' : 'ACAD_TABLE *T99']);
+  });
+
+  it.each([1015, 1032])('가드 — DWG AC%s: 정의가 있는 이미지·밑그림은 그대로 쓴다', (ver) => {
+    const doc = underlayDocument();
+    let seq = 0xb730;
+    const { handle: _h, ...base } = props();
+    applyOps(doc, imageAttachOps(doc, { fileName: 'pic.png', widthPx: 10, heightPx: 10, space: MODEL_SPACE, insert: p(0, 0), width: 10, rotation: 0, props: base }, () => (seq++).toString(16).toUpperCase()).ops);
+    const w = writeDwg(doc, { version: `AC${ver}` as never });
+    // R2000에는 밑그림 셋이 그 판에 없어 빠진다(726차) — 정의가 없어서가 아니다
+    expect(model(w.data).sort()).toEqual(ver === 1015 ? ['IMAGE'] : ['DGNUNDERLAY', 'DWFUNDERLAY', 'IMAGE', 'PDFUNDERLAY']);
+    expect(w.warnings.find((x) => x.code === 'entity.image_dropped')).toBeUndefined();
   });
 });
