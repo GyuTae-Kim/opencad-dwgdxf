@@ -341,13 +341,15 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   // 사전 없는 도면의 파일 밖 도면 변수는 R13 뒤 판의 도면 변수 사전에(723차 — R12는 versionLosses가 센다)
   const arc = arcTextsForWrite(memoVarsForWrite(doc, ver), 'dxf', version);
   // 그림 블록이 없는 치수는 화면과 같은 그림으로 블록을 지어 쓴다(731차 — DWG 쓰기와 같은 한 곳, io/dimblock.ts)
-  const old = oldVersionForWrite(multilineAttribsForWrite(dimBlocksForWrite(arc.doc), version), ver, options.text);
+  // 지을 수 없어 빈 그림 블록으로 쓰는 치수는 저장 전 확인에 묻는다(734차 — dims.warnings)
+  const dims = dimBlocksForWrite(arc.doc);
+  const old = oldVersionForWrite(multilineAttribsForWrite(dims.doc, version), ver, options.text);
   const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
   // 통째로 쓰지 않은 객체(728차 — 쓰기가 실제로 뺀 것): 옛 판에 맞춰 바꾼 문서의 객체는 같은 핸들로 원래 문서의 객체와 짝짓는다
   const goneHandles = new Set([...res.gone].map((e) => e.handle.toUpperCase()).filter(Boolean));
   // 놓을 수 없어 뺀 원호 정렬 문자(729차 — 쓰기 앞에서 빠져 res.gone에 없다)
   const gone = (e: Entity): boolean => res.gone.has(e) || arc.gone.has(e) || (!!e.handle && goneHandles.has(e.handle.toUpperCase()));
-  res.warnings.push(...arc.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver, gone));
+  res.warnings.push(...arc.warnings, ...dims.warnings, ...old.warnings, ...versionLosses(doc, 'dxf', ver, gone));
   if (asked && asked !== version) res.warnings.push({ code: 'version.changed', message: `${asked}로는 쓸 수 없어 ${version}로 썼습니다.`, detail: { from: asked, to: version } });
   if (res.unencodable.size && !escapeNonAscii) {
     res.warnings.push({ code: 'text.escaped', message: '코드 페이지에 없는 문자를 \\U+XXXX로 썼습니다.', count: res.unencodable.size });

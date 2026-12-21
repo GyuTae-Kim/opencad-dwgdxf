@@ -85,6 +85,8 @@ export const DATA_LOSS_WARNINGS = new Set([
   'entity.underlay_dropped',
   'entity.table_dropped',
   'entity.dimension_dropped',
+  // 그림을 지을 수 없어 빈 그림 블록으로 쓴 치수(734차 — io/dimblock.ts)
+  'entity.dimension_unbuilt',
 ]);
 
 /** 버전 변환 경고(대상 버전이 원본보다 낮을 때만 나와야 한다) */
@@ -99,7 +101,7 @@ export const VERSION_WARNINGS = new Set([
 /** 쓰기가 쓰려고 정한 문서의 요약(기준) */
 export function plannedSummary(doc: CadDocument, version: DxfVersion): { summary: Summary; ctx: WriteContext } {
   // 옛 판에 칸이 없는 값은 쓰기가 먼저 바꾼 문서로(716차 — io/verloss.ts), 그림 블록이 없는 치수는 쓰기가 지은 블록과 함께(731차 — io/dimblock.ts)
-  doc = oldVersionForWrite(dimBlocksForWrite(doc), Number(version.slice(2))).doc;
+  doc = oldVersionForWrite(dimBlocksForWrite(doc).doc, Number(version.slice(2))).doc;
   const ctx = new WriteContext(doc, { version });
   const blocks = new Map<string, BlockDef>();
   const withHandle = (e: Entity): Entity => {

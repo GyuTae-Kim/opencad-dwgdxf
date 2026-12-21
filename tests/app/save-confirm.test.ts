@@ -577,3 +577,42 @@ describe('731차: 진짜 App에서 DWG로 저장 — 이름만 있는 쉐이프(
     expect(readCadFile(files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['LINE']);
   });
 });
+
+describe('734차: 진짜 App에서 DWG로 저장 — 지을 수 없어 정의점으로 간단히 그린 치수(종류 7)는 빈 그림 블록으로 쓰므로 저장 전 확인에 묻는다(전에는 묻지 않고 저장 뒤 「참고: 없는 블록…」만)', () => {
+  const p = (x: number, y: number) => ({ x, y, z: 0 });
+  /** 블록 이름 없는 종류 7 치수(DXF에서 읽음 — 화면은 정의점으로 간단히 그린다) */
+  const dim7 = (): Entity =>
+    readCadFile(
+      new TextEncoder().encode(
+        ['0', 'SECTION', '2', 'ENTITIES', '0', 'DIMENSION', '5', 'E7', '8', '0', '10', '0', '20', '5', '30', '0', '11', '5', '21', '6', '31', '0', '70', '7', '3', 'Standard', '13', '0', '23', '0', '33', '0', '14', '10', '24', '0', '34', '0', '50', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n'),
+      ),
+    ).blocks.get(MODEL_SPACE)!.entities[0]!;
+
+  it.each(['AC1032', 'AC1015'])('%s DWG: 「바뀜」 한 줄, 그래도 저장하면 치수는 빈 그림 블록으로 남고 저장 뒤 「참고:」로 다시 적지 않는다', async (ver) => {
+    const h = setup([]);
+    h.doc.format = 'dwg';
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = writeDwg(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    const s = h.st.session;
+    const dim = { ...dim7(), handle: s.newHandle() } as Entity;
+    const line = { ...entityDefaults(), type: 'LINE', handle: s.newHandle(), start: p(0, 0), end: p(5, 5) } as Entity;
+    s.commit({ label: 'DIMENSION·LINE', ops: [dim, line].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    void h.app.run('QSAVE');
+    await until(() => !!document.querySelector('.dialog .save-loss') || h.downloads.length > 0);
+    expect([...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '')).toEqual([
+      '바뀜: 치수 스타일대로 다시 만들 수 없는 치수는 빈 그림 블록으로 썼습니다(화면에 정의점으로 간단히 그린 그림은 넣지 않습니다). (1)',
+    ]);
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined)?.click();
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`dwg-${ver}`]);
+    const back = readCadFile(files[0]!);
+    expect(back.blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'DIMENSION' ? `DIMENSION ${back.blocks.get(e.block.toUpperCase())?.entities.length}` : e.type))).toEqual(['DIMENSION 0', 'LINE']);
+    expect(h.out().filter((x) => x.includes('없는 블록을 가리키는') || x.includes('치수 스타일대로'))).toEqual([]);
+  });
+});

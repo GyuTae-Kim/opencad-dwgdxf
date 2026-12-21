@@ -1400,10 +1400,11 @@ describe('731차 ② 그림 블록이 없는 치수(DXF에서 블록 이름 없�
     expect(Number(made!.split(':')[1])).toBeGreaterThan(0);
   });
 
-  it.each(FORMATS)('가드 — $ext AC$ver: 그림을 지을 수 없는 치수(종류 7)는 전의 DXF처럼 빈 블록 정의를 만들어 알린다(DWG도 같게)', (f) => {
+  it.each(FORMATS)('가드 — $ext AC$ver: 그림을 지을 수 없는 치수(종류 7)는 전의 DXF처럼 빈 블록 정의를 만들어 알린다(DWG도 같게 — 734차부터 block.missing 대신 저장 전 확인 줄)', (f) => {
     const w = writeAs(dxfDoc([], dim(undefined, 7)), f);
     expect(dims(w.data)).toEqual(['*D1:0']);
-    expect(w.warnings.map((x) => x.code)).toContain('block.missing');
+    expect(w.warnings.map((x) => x.code)).toContain('entity.dimension_unbuilt');
+    expect(w.warnings.map((x) => x.code)).not.toContain('block.missing');
   });
 });
 
@@ -1620,5 +1621,59 @@ describe('733차 그리기 알림 — 블록을 지어 그린 치수·표만 「
       '치수 블록이 없고 치수 스타일대로 다시 만들 수 없는 치수는 정의점으로 간단히 그렸습니다(저장한 파일에는 이 그림을 넣지 않습니다).',
       '그림 블록이 없는 표는 셀 자료로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).',
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 734차
+// ---------------------------------------------------------------------------
+
+describe('734차 지을 수 없어 정의점으로 간단히 그린 치수(종류 7) — 저장하면 빈 그림 블록이라 저장 전 확인에 묻는다(전에는 줄 없이 쓰고 저장 뒤 「참고: 없는 블록…」만)', () => {
+  /** 회전 선형 치수(0,0)–(10,0), 치수선 y = 5. block: 2번 칸(없으면 쓰지 않는다), type: 70 */
+  const dim = (handle: string, type: number, block?: string): string[] => [
+    '0', 'DIMENSION', '5', handle, '8', '0', ...(block === undefined ? [] : ['2', block]),
+    '10', '0', '20', '5', '30', '0', '11', '5', '21', '6', '31', '0', '70', String(type), '3', 'Standard',
+    '13', '0', '23', '0', '33', '0', '14', '10', '24', '0', '34', '0', '50', '0',
+  ];
+  const UNBUILT = '치수 스타일대로 다시 만들 수 없는 치수는 빈 그림 블록으로 썼습니다(화면에 정의점으로 간단히 그린 그림은 넣지 않습니다).';
+  /** 종류 0(지을 수 있음) · 종류 7 셋 — 블록 이름 없음 · 비어 있는 익명 블록 *D5 · 없는 블록 *D9 */
+  const doc734 = (): CadDocument => {
+    const doc = dxfDoc([], [...dim('E0', 0), ...dim('E7', 7), ...dim('F7', 7, '*D5'), ...dim('G7', 7, '*D9')]);
+    doc.blocks.set(tableKey('*D5'), { name: '*D5', handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: [] });
+    return doc;
+  };
+  /** 다시 읽은 치수: 블록 이름과 그 블록의 객체 수(0보다 많으면 「+」) */
+  const dims = (data: Uint8Array) => {
+    const back = readCadFile(data);
+    return back.blocks.get(MODEL_SPACE)!.entities.map((e) => {
+      const n = e.type === 'DIMENSION' ? back.blocks.get(tableKey(e.block))?.entities.length : undefined;
+      return e.type === 'DIMENSION' ? `${e.block}:${n === undefined ? '없음' : n > 0 ? '+' : 0}` : e.type;
+    });
+  };
+
+  it.each(FORMATS)('$ext AC$ver: 종류 7 셋은 「바뀜」 한 줄(3) — 빈 그림 블록(그 이름 그대로), 지을 수 있는 종류 0은 줄 없이 그림 블록', (f) => {
+    const w = writeAs(doc734(), f);
+    expect(saveLosses(w.warnings).filter((l) => l.message === UNBUILT)).toEqual([{ message: UNBUILT, count: 3, types: [], converted: true }]);
+    expect(saveLossLines(saveLosses(w.warnings)).filter((l) => l.includes('치수'))).toEqual([`${UNBUILT} (3)`]);
+    // 같은 일을 저장 뒤 「참고: 없는 블록을 가리키는 객체가 있어 빈 블록 정의를 만들었습니다」로 다시 적지 않는다
+    expect(w.warnings.map((x) => x.code)).not.toContain('block.missing');
+    expect(dims(w.data)).toEqual(['*D1:+', '*D2:0', '*D5:0', '*D9:0']);
+  });
+
+  it('가드 — 지을 수 있는 치수만 있으면 묻지 않고, 블록 참조가 가리키는 없는 블록은 전처럼 block.missing(「참고」)', () => {
+    const doc = dxfDoc([], dim('E0', 0));
+    const ins = { ...entityDefaults(), type: 'INSERT', handle: 'B1', block: 'part', insert: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as unknown as InsertEntity;
+    doc.blocks.get(MODEL_SPACE)!.entities.push(ins);
+    doc.entityIndex.set(ins.handle, ins);
+    for (const f of FORMATS.filter((x) => x.ver === 1032)) {
+      const w = writeAs(doc, f);
+      expect(saveLosses(w.warnings).map((l) => l.message)).not.toContain(UNBUILT);
+      expect(w.warnings.map((x) => x.code)).toContain('block.missing');
+    }
+  });
+
+  it('화면 알림과 저장 전 확인이 같은 치수를 센다 — 화면 dimension.simple 3, 저장 「바뀜」 3', () => {
+    const notes = buildSpace(doc734(), MODEL_SPACE, { text: new TextEngine(null) }).warnings.filter((w) => w.code.startsWith('dimension.'));
+    expect(Object.fromEntries(notes.map((w) => [w.code, w.count ?? 1]))).toMatchObject({ 'dimension.generated': 1, 'dimension.simple': 3 });
   });
 });
