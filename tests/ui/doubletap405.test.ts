@@ -13,6 +13,7 @@
  *     대조: 저장이 끝난 뒤 다시 누르면 다시 저장.
  * 다) 상태 막대 켜고 끄기를 한 번·두 번 누르면 보이는 켜짐(on)·aria-pressed가 실제와 같다(405차가 고침 — aria-pressed, 385차에 보고 둔 (1)).
  *     리본 「선가중치」(켜짐 표시를 보이는 리본 단추 하나)도 aria-pressed가 실제와 같다(737차가 고침).
+ *     리본 「배경색」은 같은 명령의 상태 막대 단추와 같이 흰 배경일 때 켜짐·aria-pressed, 상태 막대 주석 축척 토글 둘도 aria-pressed(738차가 고침).
  * 라) 단추는 손가락 두 번 톡 확대·두 번 누르기 글 고르기를 하지 않는다(styles.css button 규칙 — 405차가 고침), 그리기 영역은 그대로.
  * 마) 메뉴 항목 「저장」을 두 번 누르면 둘째가 그 뒤 리본 단추를 누르지 않고, 상자를 연 단추를 두 번 누르면 상자가 남고 초점이 상자 안이며,
  *     같은 알림·「명령: …」 줄이 두 번 남지 않는다.
@@ -25,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
 import { listRecovery } from '../../src/app/autosave';
+import { annoAutoscale, tabAllVisible } from '../../src/app/annoscale-core';
 import { DEGREE_UNITS } from '../../src/app/polar';
 import { polarAddEditor } from '../../src/app/polar-addlist';
 import { ask, dialog, h, toast } from '../../src/app/ui/dom';
@@ -553,6 +555,66 @@ describe('다) 상태 막대 켜고 끄기는 화면 표시·aria-pressed가 실
     tick(600);
     tabs()[0]!.click();
     await quiet();
+    expect(fails).toEqual([]);
+  });
+
+  it('738차: 리본 「배경색」은 같은 명령의 상태 막대 단추와 같이 흰 배경이면 켜짐(on·aria-pressed), 상태 막대 「주석 객체 표시」·「축척 추가」도 aria-pressed가 실제와 같다', async () => {
+    const fails: string[] = [];
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.ribbon-tabs [role="tab"]')];
+    for (let i = 1; i < tabs().length && !ribbon('BACKGROUND'); i++) {
+      tabs()[i]!.click();
+      await quiet();
+    }
+    // 가짜 화면에는 배경색이 없다 — 진짜 화면의 처음 값(어두운 배경)으로
+    const view = app.view as unknown as { modelBg: number };
+    view.modelBg = 0x212830;
+    app.ui.refreshStatus();
+    await quiet();
+    const white = () => view.modelBg === 0xffffff;
+    const same = (when: string, b: HTMLButtonElement | null | undefined, what: string, v: boolean) => {
+      if (!b) return void fails.push(`${when}: ${what} 단추가 없음`);
+      if (b.classList.contains('on') !== v) fails.push(`${when}: ${what} 켜짐 표시 ${b.classList.contains('on')} ≠ 실제 ${v}`);
+      if (b.getAttribute('aria-pressed') !== String(v)) fails.push(`${when}: ${what} aria-pressed ${b.getAttribute('aria-pressed')} ≠ 실제 ${v}`);
+    };
+    const checkBg = (when: string) => {
+      same(when, ribbon('BACKGROUND'), '리본 배경색', white());
+      same(when, shell().statusBtns.bg, '상태 막대 배경색', white());
+    };
+    checkBg('처음(어두운 배경)');
+    press(shell().statusBtns.bg!, 1);
+    await quiet();
+    if (!white()) fails.push('상태 막대 배경색을 눌러도 흰 배경이 아님');
+    checkBg('상태 막대로 흰 배경');
+    tick(600);
+    press(ribbon('BACKGROUND')!, 1);
+    await quiet();
+    if (white()) fails.push('리본 배경색을 눌러도 흰 배경 그대로');
+    checkBg('리본으로 어두운 배경');
+    tick(600);
+    tabs()[0]!.click();
+    await quiet();
+    // 주석 축척 토글 둘(annoscale-status.ts — 도면이 있을 때 보임): 한 번 눌러 바꾸고 다시 눌러 되돌린다
+    const st = app.active!;
+    const annos: [string, () => boolean][] = [
+      ['주석 객체 표시', () => tabAllVisible(st)],
+      ['주석 축척 변경 시 축척 추가', () => annoAutoscale() > 0],
+    ];
+    for (const [label, real] of annos) {
+      const b = document.querySelector<HTMLButtonElement>(`.statusbar button[aria-label="${label}"]`);
+      const v0 = real();
+      same(`${label} 처음`, b, label, v0);
+      if (!b) continue;
+      press(b, 1);
+      await quiet();
+      if (real() === v0) fails.push(`${label}: 눌러도 그대로`);
+      same(`${label} 누른 뒤`, b, label, real());
+      tick(600);
+      press(b, 1);
+      await quiet();
+      if (real() !== v0) fails.push(`${label}: 다시 눌러도 제자리가 아님`);
+      same(`${label} 되돌린 뒤`, b, label, real());
+      tick(600);
+    }
     expect(fails).toEqual([]);
   });
 });

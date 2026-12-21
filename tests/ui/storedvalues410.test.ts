@@ -6,6 +6,8 @@
  * 앱을 세운 뒤 가) 이상한 칸만 기본값·나머지는 살림·화면에 NaN 없음·잡히지 않은 오류 0, 나) 읽기만으로 다시 쓰지 않음(펜 표 넣기가 읽지 못한 뒤 표를
  * 지우지 않음), 라) 다른 탭이 이상한 값을 쓴 storage 사건, 마) 큰 값·깊은 중첩을 본다. IndexedDB는 tests/app/fake-idb에 기록을 바로 넣는다(글꼴은
  * 커서가 필요해 감싼다 — 브라우저처럼 커서 처리에서 던지면 잡히지 않은 오류로 적고 그 거래를 멈춘다). 시험마다 어긴 것을 모두 모아 한 번에 낸다.
+ * 바) 738차: 저장한 흰 모형 배경(OPTIONS — 다른 판이 쓴 대문자 꼴 #FFFFFF)으로 시작하면 도면을 열기 전 상태 막대·리본 「배경색」이 눌린 채(on·aria-pressed) —
+ *     상태 막대는 시작 길 끝 activate(null)이 이미 맞췄고(셈 가드), 리본은 738차가 고침(전에는 켜짐 표시도 aria-pressed도 없었다).
  * 파일 끝에 localStorage·sessionStorage·가짜를 모두 되돌린다.
  */
 import { readFileSync } from 'node:fs';
@@ -183,6 +185,8 @@ const LOCAL: [string, string][] = [
   ['opencad.txt2mtxt', '{"combine":"no","order":"diagonal","wordWrap":true}'],
   ['opencad.layerstate.options', '{"offMissing":"false","asOverrides":true,"hideXref":1}'],
   ['opencad.quickcalc.v1', '{"history":[null,{"expr":"1+1","result":"2"}],"vars":{"k":"x","n":2}}'],
+  // 바른 값(738차 바)) — 다른 판이 쓴 대문자 흰색
+  ['opencad.options.modelBg', '#FFFFFF'],
 ];
 
 let app: App;
@@ -343,6 +347,28 @@ describe('410차 저장된 값 읽기', () => {
     for (const [k, v] of LOCAL) if (!['opencad.savetime'].includes(k) && localStorage.getItem(k) !== v) fails.push(`시작이 저장소 ${k}를 다시 씀: ${JSON.stringify(v)} → ${JSON.stringify(localStorage.getItem(k))}`);
     if (unhandled.length) fails.push(...unhandled.splice(0));
     expect(fails, fails.join('\n')).toEqual([]);
+  });
+
+  it('바) 738차: 저장한 흰 모형 배경으로 시작하면 도면을 열기 전 상태 막대·리본 「배경색」이 눌린 채(on·aria-pressed)', async () => {
+    const fails: string[] = [];
+    if (app.active) fails.push(`열린 도면 ${app.active.name}(시험 전제 — 도면을 열기 전)`);
+    const bg = (app.view as unknown as { modelBg: number }).modelBg;
+    if (bg !== 0xffffff) fails.push(`시작한 모형 배경 ${bg?.toString(16)}(저장한 ffffff)`);
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.ribbon-tabs [role="tab"]')];
+    const ribbon = () => document.querySelector<HTMLButtonElement>('.ribbon button[data-cmd="BACKGROUND"]');
+    // 배경색이 있는 리본 탭으로(고른 탭을 다시 누르면 리본을 접으므로 둘째 탭부터 — doubletap405 꼴)
+    for (let i = 1; i < tabs().length && !ribbon(); i++) {
+      tabs()[i]!.click();
+      await quiet();
+    }
+    const status = document.querySelector<HTMLButtonElement>('.statusbar button[aria-label="배경색 전환"]');
+    for (const [what, b] of [['상태 막대', status], ['리본', ribbon()]] as const) {
+      if (!b) fails.push(`${what} 「배경색」 단추가 없음`);
+      else if (!b.classList.contains('on') || b.getAttribute('aria-pressed') !== 'true') fails.push(`${what} 「배경색」 켜짐 표시 ${b.classList.contains('on')}·aria-pressed ${b.getAttribute('aria-pressed')}(흰 배경 — true·true)`);
+    }
+    tabs()[0]!.click();
+    await quiet();
+    expect(fails).toEqual([]);
   });
 
   it('가) 묶음 값은 칸마다 — 자동 구속·TXT2MTXT·도면층 상태 옵션·계산기 기록, 나) 펜 표 넣기가 읽지 못한 뒤 표를 지우지 않음', async () => {

@@ -1858,10 +1858,12 @@ export class Shell implements UiHooks {
         el.dataset.ready = ready;
         el.title = ribbonTip(el.dataset.tip ?? el.title.replace(/ — 준비 중$/, ''), known);
       }
-      // 켜짐 표시를 보이는 리본 단추는 화면 읽기 상태(aria-pressed)도 함께(737차 — 상태 막대 405차 꼴, WCAG 4.1.2: 전에는 on뿐이라 눌림이 가지 않았다)
-      if (c === 'LWDISPLAY') {
-        el.classList.toggle('on', !!this.app.view.lwDisplay);
-        el.setAttribute('aria-pressed', this.app.view.lwDisplay ? 'true' : 'false');
+      // 켜짐 표시를 보이는 리본 단추는 화면 읽기 상태(aria-pressed)도 함께(737차 — 상태 막대 405차 꼴, WCAG 4.1.2: 전에는 on뿐이라 눌림이 가지 않았다).
+      // 「배경색」은 같은 명령의 상태 막대 단추와 같이 흰 배경일 때 켜짐(738차 — 전에는 리본만 켜짐 표시도 aria-pressed도 없었다)
+      const pressed = c === 'LWDISPLAY' ? !!this.app.view.lwDisplay : c === 'BACKGROUND' ? this.app.view.modelBg === 0xffffff : null;
+      if (pressed !== null) {
+        el.classList.toggle('on', pressed);
+        el.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       }
     }
     this.refreshCombos();
