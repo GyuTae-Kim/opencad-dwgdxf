@@ -202,6 +202,8 @@ export function compareEntity(e0: Entity, a0: Entity, o: CompareOptions): string
     skipType.add('rotation_mtext');
   }
   if (t === 'MTEXT') skipType.add('rotation');
+  // 731차: 그림 블록 이름이 없는 치수는 쓰기가 *Dn 블록을 지어 그 이름으로 쓴다(io/dimblock.ts)
+  if (t === 'DIMENSION' && !(e0 as { block?: string }).block) skipType.add('block');
   // 원본에 없던 기본값이 생기는 것(DXF에 없는 LEADER 방향·간격, R14·DXF 뷰포트 UCS)
   // DXF R2000의 SAT 원본 태그로 쓴 R2000 ACIS 객체는 다시 읽으면 SAT 글(sat)을 가진다
   for (const k of ['horizontalDirection', 'blockOffset', 'annotationOffset', 'ucsOrigin', 'ucsXAxis', 'ucsYAxis', 'styleSheet', 'styleHandle', 'sat']) skipType.add('+' + k);

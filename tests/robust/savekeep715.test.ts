@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DIM_VAR_DEFAULTS } from '../../src/core/dimvars';
-import type { CadColor, CadDocument, CadObject, DictionaryObject, Entity, HatchEntity, InsertEntity, MTextEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
+import type { CadColor, CadDocument, CadObject, DictionaryObject, DimensionEntity, EllipseEntity, Entity, HatchEntity, InsertEntity, MTextEntity, ReadWarning, TableEntity, ViewportEntity, XRecordObject } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { ACI_RGB, nearestAci } from '../../src/core/color';
 import { decodeCadEscapes } from '../../src/core/codepage';
@@ -36,8 +36,9 @@ import { fingerprint } from '../../src/io/dwg/rawbody';
 import { HEADER_VARS, R12_HEADER_VARS } from '../../src/io/dxf/headervars';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { dxfRawFor } from '../../src/io/dxf/rawkeep';
-import { SceneBuilder } from '../../src/render/build';
+import { SceneBuilder, buildSpace } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
+import { ShxLibrary } from '../../src/text/shx';
 import { arcTextDefaults } from '../../src/text/arctext';
 import { type Cell, type Fmt, PROXY_GFX, autocadOldDxf, compareDocuments, diffValue, dynamicDocument, escapedStrings, fullDocument, outsideNamesDocument, readDynamic, readOutsideNames, readTableField, tableFieldDocument } from './savekeep';
 import { viewport as viewportEntity } from '../layertools/helpers';
@@ -1265,5 +1266,172 @@ describe('730차 ① 어느 형식으로도 그대로 쓸 수 없는 도형(모�
     // R2000에는 밑그림 셋이 그 판에 없어 빠진다(726차) — 정의가 없어서가 아니다
     expect(model(w.data).sort()).toEqual(ver === 1015 ? ['IMAGE'] : ['DGNUNDERLAY', 'DWFUNDERLAY', 'IMAGE', 'PDFUNDERLAY']);
     expect(w.warnings.find((x) => x.code === 'entity.image_dropped')).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 731차
+// ---------------------------------------------------------------------------
+
+/** DXF 글(표 구역·도형 구역)로 읽은 도면 */
+const dxfDoc = (tables: string[], ents: string[]): CadDocument =>
+  readCadFile(new TextEncoder().encode([...(tables.length ? ['0', 'SECTION', '2', 'TABLES', ...tables, '0', 'ENDSEC'] : []), '0', 'SECTION', '2', 'ENTITIES', ...ents, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')));
+const modelOf = (data: Uint8Array): Entity[] => readCadFile(data).blocks.get(MODEL_SPACE)!.entities;
+
+describe('731차 ① 이름만 있는 쉐이프(DXF에서 읽음) — DWG는 불러온 쉐이프 파일(SHX)에서 찾은 번호로 쓰고, 못 찾으면 묻고 뺀다(전에는 세 판 모두 번호 0, 줄 없음)', () => {
+  /** 쉐이프 파일 하나: [번호, 이름] 마다 펜 내림 · 동쪽으로 1 · 북쪽으로 1 */
+  const shxOf = (shapes: [number, string][]): Uint8Array => {
+    const u16 = (v: number) => [v & 255, v >> 8];
+    const defs = shapes.map(([, name]) => [...Array.from(name, (c) => c.charCodeAt(0)), 0, 0x01, 0x10, 0x14, 0x00]);
+    const nums = shapes.map(([n]) => n);
+    const head = Array.from('AutoCAD-86 shapes 1.0\r\n', (c) => c.charCodeAt(0));
+    return new Uint8Array([...head, 0x1a, ...u16(Math.min(...nums)), ...u16(Math.max(...nums)), ...u16(shapes.length), ...shapes.flatMap(([n], i) => [...u16(n), ...u16(defs[i]!.length)]), ...defs.flat()]);
+  };
+  /** 쉐이프 파일 스타일 둘(A.shx 핸들 A1, B.shx 핸들 B1)과 이름만 있는 SHAPE 하나(DXF SHAPE에는 번호·스타일 칸이 없다) */
+  const shapeDoc = (name: string): CadDocument =>
+    dxfDoc(
+      ['0', 'TABLE', '2', 'STYLE', '5', '3', '70', '3', ...['A1', 'B1'].flatMap((h) => ['0', 'STYLE', '5', h, '2', '', '70', '1', '40', '0', '41', '1', '50', '0', '71', '0', '42', '0.2', '3', `${h[0]}.shx`, '4', '']), '0', 'ENDTAB'],
+      ['0', 'SHAPE', '5', 'C1', '8', '0', '62', '1', '10', '10', '20', '10', '30', '0', '40', '2', '2', name],
+    );
+  /** 불러온 SHX — A.shx에는 BOX731이 7번, B.shx에는 3번 */
+  const loaded = (): TextEngine => {
+    const lib = new ShxLibrary();
+    lib.add('A.shx', shxOf([[5, 'OTHER'], [7, 'BOX731']]));
+    lib.add('B.shx', shxOf([[3, 'box731']]));
+    const t = new TextEngine(null);
+    t.shx = lib;
+    return t;
+  };
+  const write = (doc: CadDocument, f: Fmt, text?: TextEngine) => (dwg(f) ? writeDwg(doc, { version: `AC${f.ver}` as never, text }) : writeDxf(doc, { version: `AC${f.ver}` as never, text }));
+  /** 다시 읽은 쉐이프: 이름·번호·그 스타일의 쉐이프 파일 */
+  const shapes = (data: Uint8Array) => {
+    const back = readCadFile(data);
+    return back.blocks.get(MODEL_SPACE)!.entities.map((e) =>
+      e.type === 'SHAPE' ? { name: e.name, num: e.shapeNumber, file: [...back.textStyles.values()].find((s) => !!e.styleHandle && s.handle === e.styleHandle)?.font } : e.type,
+    );
+  };
+  const LINE = '쉐이프 파일(SHX)에서 쉐이프 번호를 찾지 못해 SHAPE를 쓰지 않았습니다. (1)';
+
+  it.each(FORMATS)('$ext AC$ver: 불러온 SHX가 없으면 DWG는 빼고 저장 전 확인에 한 줄(값 셈 없음), DXF는 이름 그대로', (f) => {
+    const w = write(shapeDoc('BOX731'), f);
+    expect(shapes(w.data)).toEqual(dwg(f) ? [] : [{ name: 'BOX731', num: undefined, file: undefined }]);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(dwg(f) ? [LINE] : []);
+  });
+
+  it.each(FORMATS)('$ext AC$ver: 불러온 SHX에서 찾으면 DWG는 그 번호와 그 쉐이프 파일 스타일로 쓰고(첫 쉐이프 파일 A의 7번, 이름은 대소문자 무시) 묻지 않는다', (f) => {
+    const w = write(shapeDoc('box731'), f, loaded());
+    expect(shapes(w.data)).toEqual(dwg(f) ? [{ name: '', num: 7, file: 'A.shx' }] : [{ name: 'box731', num: undefined, file: undefined }]);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual([]);
+  });
+
+  it.each(FORMATS.filter(dwg))('$ext AC$ver: 쉐이프의 스타일 핸들이 가리키는 쉐이프 파일이 먼저(B의 3번)', (f) => {
+    const doc = shapeDoc('BOX731');
+    const e = doc.blocks.get(MODEL_SPACE)!.entities[0] as Entity & { styleHandle?: string };
+    e.styleHandle = 'B1';
+    expect(shapes(write(doc, f, loaded()).data)).toEqual([{ name: '', num: 3, file: 'B.shx' }]);
+  });
+
+  it.each(FORMATS.filter(dwg))('$ext AC$ver: SHX를 불러왔어도 도면의 쉐이프 파일에 없는 이름은 빼고 묻는다 — 섞인 선은 그대로', (f) => {
+    const doc = shapeDoc('NOPE');
+    doc.blocks.get(MODEL_SPACE)!.entities.push({ ...entityDefaults(), type: 'LINE', handle: 'D1', start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 1, z: 0 } } as Entity);
+    const w = write(doc, f, loaded());
+    expect(shapes(w.data)).toEqual(['LINE']);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual([LINE]);
+    expect((w.warnings.find((x) => x.code === VALUES)?.detail as { types?: object } | undefined)?.types ?? {}).toEqual({});
+  });
+});
+
+describe('731차 ② 그림 블록이 없는 치수(DXF에서 블록 이름 없이 읽음·없는 블록을 가리킴) — DXF·DWG 모두 화면과 같은 그림으로 블록을 지어 쓴다(전에는 DXF가 빈 *D1, DWG가 블록 이름 빈칸)', () => {
+  /** 회전 선형 치수(0,0)–(10,0), 치수선 y = 5. block: 2번 칸(없으면 쓰지 않는다), type: 70 */
+  const dim = (block?: string, type = 0): string[] => [
+    '0', 'DIMENSION', '5', `E${block ?? ''}${type}`.replace(/\*/g, ''), '8', '0', ...(block === undefined ? [] : ['2', block]),
+    '10', '0', '20', '5', '30', '0', '11', '5', '21', '6', '31', '0', '70', String(type), '3', 'Standard',
+    '13', '0', '23', '0', '33', '0', '14', '10', '24', '0', '34', '0', '50', '0',
+  ];
+  /** 화면: 선분 수와 둘레 상자(넷째 자리까지) */
+  const screen = (doc: CadDocument) => {
+    const s = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null) });
+    const drawn = s.list.chunks.filter((c) => c.segCount > 0);
+    const r = (v: number) => Math.round(v * 1e4) / 1e4;
+    return {
+      segs: s.list.chunks.reduce((a, c) => a + c.segCount, 0),
+      box: drawn.length ? [Math.min(...drawn.map((c) => c.minX)), Math.min(...drawn.map((c) => c.minY)), Math.max(...drawn.map((c) => c.maxX)), Math.max(...drawn.map((c) => c.maxY))].map(r) : [],
+      generated: s.warnings.some((w) => w.code === 'dimension.generated'),
+    };
+  };
+  /** 다시 읽은 치수: 블록 이름과 그 블록의 객체 수 */
+  const dims = (data: Uint8Array) => {
+    const back = readCadFile(data);
+    return back.blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'DIMENSION' ? `${e.block}:${back.blocks.get(tableKey(e.block))?.entities.length ?? '없음'}` : e.type));
+  };
+
+  it.each(FORMATS)('$ext AC$ver: 블록 이름이 없는 치수와 없는 블록(*D7)을 가리키는 치수 — 다시 열면 지은 블록으로 화면과 같게 그린다, 묻지 않는다', (f) => {
+    const doc = dxfDoc([], [...dim(), ...dim('*D7')]);
+    const want = screen(doc);
+    expect(want.generated).toBe(true);
+    const w = writeAs(doc, f);
+    const names = dims(w.data);
+    expect(names.map((x) => x.split(':')[0])).toEqual(['*D1', '*D7']);
+    for (const x of names) expect(Number(x.split(':')[1])).toBeGreaterThan(0);
+    const got = screen(readCadFile(w.data));
+    expect(got.generated).toBe(false);
+    expect({ ...got, generated: true }).toEqual(want);
+    expect(w.warnings.map((x) => x.code)).not.toContain('block.missing');
+    // R12는 그림 블록의 여러 줄 문자를 한 줄 문자로(치수 블록이 있는 치수를 R12로 쓸 때와 같다)
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(r12(f) ? ['R12에 없는 MTEXT를 줄마다 TEXT로 썼습니다. (2)'] : []);
+    if (r12(f)) {
+      const withBlocks = readCadFile(writeDwg(doc, { version: 'AC1032' }).data);
+      expect(saveLossLines(saveLosses(writeDxf(withBlocks, { version: 'AC1009' }).warnings)).filter((x) => x.includes('MTEXT')), '블록이 있는 치수를 R12로').toEqual(['R12에 없는 MTEXT를 줄마다 TEXT로 썼습니다. (2)']);
+    }
+  });
+
+  it.each(FORMATS)('가드 — $ext AC$ver: 새 이름은 도면에 있는 *D 블록을 피하고, 블록이 있는 치수는 그대로', (f) => {
+    const doc = dxfDoc([], [...dim(), ...dim(), '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '1', '21', '1', '31', '0']);
+    const [a, b] = doc.blocks.get(MODEL_SPACE)!.entities as DimensionEntity[];
+    a!.handle = 'A1';
+    b!.handle = 'B1';
+    b!.block = '*D1';
+    doc.blocks.set('*D1', { name: '*D1', handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: [{ ...entityDefaults(), type: 'LINE', handle: '', start: { x: 0, y: 0, z: 0 }, end: { x: 2, y: 2, z: 0 } } as Entity] });
+    const [made, kept, line] = dims(writeAs(doc, f).data);
+    expect([made!.split(':')[0], kept, line]).toEqual(['*D2', '*D1:1', 'LINE']);
+    expect(Number(made!.split(':')[1])).toBeGreaterThan(0);
+  });
+
+  it.each(FORMATS)('가드 — $ext AC$ver: 그림을 지을 수 없는 치수(종류 7)는 전의 DXF처럼 빈 블록 정의를 만들어 알린다(DWG도 같게)', (f) => {
+    const w = writeAs(dxfDoc([], dim(undefined, 7)), f);
+    expect(dims(w.data)).toEqual(['*D1:0']);
+    expect(w.warnings.map((x) => x.code)).toContain('block.missing');
+  });
+});
+
+describe('731차 ③ 비가 AutoCAD 범위(1E-6~1) 밖인 타원 — DWG도 DXF처럼 1보다 크면 축을 바꾸고 1E-6보다 작으면 1E-6으로(전에는 DWG가 읽은 비 그대로)', () => {
+  /** 매개변수 t의 점(단축 = 법선 × 장축 × 비) */
+  const at = (e: { center: { x: number; y: number }; majorAxis: { x: number; y: number }; ratio: number }, t: number) => {
+    const r = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+    return [r(e.center.x + e.majorAxis.x * Math.cos(t) - e.majorAxis.y * e.ratio * Math.sin(t)), r(e.center.y + e.majorAxis.y * Math.cos(t) + e.majorAxis.x * e.ratio * Math.sin(t))];
+  };
+  const ellipse = (ratio: number, p0: number, p1: number) => ({ ...entityDefaults(), type: 'ELLIPSE', handle: 'A731', center: { x: 1, y: 2, z: 0 }, majorAxis: { x: 10, y: 0, z: 0 }, ratio, startParam: p0, endParam: p1 }) as Entity;
+  const docWith = (e: Entity): CadDocument => {
+    const doc = createNewDocument('metric');
+    doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+    doc.entityIndex.set(e.handle, e);
+    return doc;
+  };
+  const NOT_R12 = FORMATS.filter((f) => !r12(f));
+
+  it.each(NOT_R12)('$ext AC$ver: 비 1.5 호 — 비 2/3·축을 바꿔 쓰고 시작·끝 점은 그대로, 온 타원은 0~2π', (f) => {
+    const arc = ellipse(1.5, 0.3, 2);
+    const [back] = modelOf(writeAs(docWith(arc), f).data) as EllipseEntity[];
+    expect(back!.ratio).toBeCloseTo(2 / 3, 12);
+    expect([at(back!, back!.startParam), at(back!, back!.endParam)]).toEqual([at(arc as EllipseEntity, 0.3), at(arc as EllipseEntity, 2)]);
+    const [full] = modelOf(writeAs(docWith(ellipse(1.5, 0, Math.PI * 2)), f).data) as EllipseEntity[];
+    expect([full!.majorAxis.x, full!.majorAxis.y, full!.startParam, full!.endParam]).toEqual([0, 15, 0, Math.PI * 2]);
+  });
+
+  it.each(NOT_R12)('$ext AC$ver: 비 1E-7은 1E-6으로, 범위 안(1E-6·0.5·1)은 그대로', (f) => {
+    for (const [ratio, want] of [[1e-7, 1e-6], [1e-6, 1e-6], [0.5, 0.5], [1, 1]] as const) {
+      const [back] = modelOf(writeAs(docWith(ellipse(ratio, 0, Math.PI * 2)), f).data) as EllipseEntity[];
+      expect([back!.ratio, back!.majorAxis.x, back!.majorAxis.y], `비 ${ratio}`).toEqual([want, 10, 0]);
+    }
   });
 });

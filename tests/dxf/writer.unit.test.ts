@@ -129,7 +129,8 @@ describe('DXF 쓰기: 객체 규칙', () => {
     const m = doc.blocks.get('*MODEL_SPACE')!.entities.find((e) => e.type === 'MTEXT') as MTextEntity;
     for (const version of ['AC1015', 'AC1032'] as const) {
       const res = writeDxf(doc, { version });
-      const rec = recordsOf(tagsOf(res.data, version === 'AC1032'), 'MTEXT')[0]!;
+      // 모형 공간의 그 MTEXT(731차 — 그림 블록이 없는 표본 치수의 블록을 쓰기가 지어 그 안에도 MTEXT가 있다)
+      const rec = recordsOf(tagsOf(res.data, version === 'AC1032'), 'MTEXT').find((r) => r.some(([c, v]) => c === 5 && v === m.handle))!;
       const parts = rec.filter(([c]) => c === 3 || c === 1);
       expect(parts.length).toBeGreaterThan(2);
       expect(parts.slice(0, -1).every(([c]) => c === 3)).toBe(true);
@@ -221,8 +222,9 @@ describe('DXF 쓰기: 객체 규칙', () => {
     const doc = filled();
     const r15 = writeDxf(doc, { version: 'AC1015' });
     const codes = r15.warnings.map((w) => w.code);
-    // 호 치수는 그림 블록이 없어(표본) 빠진다.
-    expect(codes).toEqual(expect.arrayContaining(['entity.mleader_exploded', 'entity.mesh_as_polyface', 'entity.dimension_dropped']));
+    // 호 치수는 그림 블록이 없어도(표본) 쓰기가 화면과 같은 그림으로 블록을 지어(731차 io/dimblock.ts) 그 블록 참조로 쓴다 — 전에는 빠졌다.
+    expect(codes).toEqual(expect.arrayContaining(['entity.mleader_exploded', 'entity.mesh_as_polyface', 'entity.dimension_as_insert']));
+    expect(codes).not.toContain('entity.dimension_dropped');
     const back = readDxf(r15.data).blocks.get('*MODEL_SPACE')!.entities;
     expect(back.some((e) => e.type === 'MULTILEADER' || e.type === 'MESH')).toBe(false);
     expect(back.some((e) => e.type === 'POLYLINE' && e.kind === 'polyface' && polyVertices(e).length > 5)).toBe(true);

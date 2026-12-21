@@ -16,6 +16,7 @@ import { TagOut, writeEntity } from './wentities';
 import { writeObjects } from './wobjects';
 import { writeTables } from './wtables';
 import { arcTextsForWrite } from '../arctext';
+import { dimBlocksForWrite } from '../dimblock';
 import { multilineAttribsForWrite } from '../mlattr-write';
 import { memoVarsForWrite, oldVersionForWrite, versionLosses } from '../verloss';
 import { activeVport, vportSnap } from '../vportsnap';
@@ -339,7 +340,8 @@ export function writeDxf(doc: CadDocument, options: DxfWriteOptions = {}): DxfWr
   const ver = versionNum(version);
   // 사전 없는 도면의 파일 밖 도면 변수는 R13 뒤 판의 도면 변수 사전에(723차 — R12는 versionLosses가 센다)
   const arc = arcTextsForWrite(memoVarsForWrite(doc, ver), 'dxf', version);
-  const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, version), ver, options.text);
+  // 그림 블록이 없는 치수는 화면과 같은 그림으로 블록을 지어 쓴다(731차 — DWG 쓰기와 같은 한 곳, io/dimblock.ts)
+  const old = oldVersionForWrite(multilineAttribsForWrite(dimBlocksForWrite(arc.doc), version), ver, options.text);
   const res = serialize(old.doc, { ...options, version, escapeNonAscii }, codepage);
   // 통째로 쓰지 않은 객체(728차 — 쓰기가 실제로 뺀 것): 옛 판에 맞춰 바꾼 문서의 객체는 같은 핸들로 원래 문서의 객체와 짝짓는다
   const goneHandles = new Set([...res.gone].map((e) => e.handle.toUpperCase()).filter(Boolean));
