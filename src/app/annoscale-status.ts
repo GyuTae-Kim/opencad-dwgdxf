@@ -160,8 +160,11 @@ export function annoStatus(app: App): AnnoStatus {
         : sh.where === 'viewport'
           ? `뷰포트 주석 축척: ${ft(s?.name ?? '')}${sh.locked ? ' (잠긴 뷰포트)' : ''}`
           : `주석 축척(CANNOSCALE): ${ft(s?.name ?? '')}`;
-    visBtn.classList.toggle('on', tabAllVisible(st!));
-    autoBtn.classList.toggle('on', annoAutoscale() > 0);
+    // 켜짐은 보이는 표시(on)와 화면 읽기 상태(aria-pressed)를 함께(738차 — shell.ts refreshStatus 405차 꼴: 전에는 on뿐이라 두 토글의 눌림이 가지 않았다)
+    for (const [b, v] of [[visBtn, tabAllVisible(st!)], [autoBtn, annoAutoscale() > 0]] as const) {
+      b.classList.toggle('on', v);
+      b.setAttribute('aria-pressed', v ? 'true' : 'false');
+    }
     syncBtn.hidden = !(sh.where === 'viewport' && sh.synced === false && !sh.locked);
   };
   return { elements: [syncBtn, scaleBtn, visBtn, autoBtn], refresh };

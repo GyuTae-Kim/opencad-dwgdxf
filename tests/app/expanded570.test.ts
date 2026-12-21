@@ -8,11 +8,15 @@
  *  나) 다시 그린 뒤 같은 자리 요소로 돌려주는 초점 셋은 화면을 옮기지 않는다(465차 꼴 — 이미 보던 자리라 스크롤할 까닭이 없음): 특성 팔레트 restoreFocus의 특성 칸·
  *      치수 스타일 탭 줄·도면 비교 설정 창. 시작 화면 최근 목록(되돌리기 알림 단추 → 다시 그린 목록의 되살린 줄)은 다른 자리로 옮기는 초점이라
  *      그 줄을 보이게 스크롤하는 것이 맞아(WCAG 2.4.11) 그대로 둔다(셈 가드). 셋 모두 도면이 있어야 열리는 화면이라 소스 줄로 본다(465차 라) 꼴).
+ *  다) 738차: 도면 비교 막대(도면 비교·참조 비교가 함께 씀)의 「⚙ 설정」 단추도 설정 창 열림을 aria-expanded로 알린다 — 처음 false, 누르면 true, 다시 누르면·
+ *      창 안 Esc·막대 숨김 뒤 false(전에는 켜짐 표시(on)뿐). 막대는 진짜 CompareToolbar를 빈 칸에 세운다(backbutton398 꼴 — 비교 세션은 도면 두 벌이 필요).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../src/app/app';
+import { CompareToolbar } from '../../src/app/compare-ui';
+import { compareSettings } from '../../src/app/compare-vars';
 import { activeEditor, openTextEditor } from '../../src/app/textedit/editor';
 import { closeMenu } from '../../src/app/ui/dom';
 import { startEditor } from '../../src/editor';
@@ -177,5 +181,32 @@ describe('570차 나) 다시 그린 뒤 같은 자리로 돌려주는 초점은 
     expect(src('src/app/compare-ui.ts')).toContain('if (at >= 0) ctls()[at]?.focus({ preventScroll: true });');
     // 최근 목록: 되돌리기 알림 단추에서 목록 안 되살린 줄로 — 화면 밖일 수 있어 스크롤이 맞음(셈 가드)
     expect(src('src/app/ui/shell.ts')).toContain("[...this.recentList.querySelectorAll<HTMLElement>('.recent-open')].find((b) => unmark(b.firstElementChild?.textContent ?? '') === want)?.focus();");
+  });
+});
+
+describe('738차 다) 도면 비교 「⚙ 설정」 단추의 aria-expanded', () => {
+  it('처음 false · 누르면 true(창 열림) · 다시 누르면 false · 창 안 Esc 뒤 false · 막대를 숨기면 false', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const bar = new CompareToolbar({ view: { el: host } } as unknown as App, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
+    const btn = [...host.querySelectorAll<HTMLButtonElement>('.cmp-bar button')].find((b) => b.title === '비교 설정');
+    const seen: string[] = [];
+    if (btn) {
+      const state = () => `${btn.getAttribute('aria-expanded')}·${host.querySelector('.cmp-pop') ? '열림' : '닫힘'}·${btn.classList.contains('on') ? 'on' : '-'}`;
+      seen.push(state());
+      btn.click();
+      seen.push(state());
+      btn.click();
+      seen.push(state());
+      btn.click();
+      q('.cmp-pop', host)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      seen.push(state());
+      btn.click();
+      bar.setVisible(false);
+      seen.push(state());
+    }
+    bar.dispose();
+    host.remove();
+    await quiet();
+    expect(seen).toEqual(['false·닫힘·-', 'true·열림·on', 'false·닫힘·-', 'false·닫힘·-', 'false·닫힘·-']);
   });
 });

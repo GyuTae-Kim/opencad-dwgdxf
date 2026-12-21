@@ -120,6 +120,8 @@ export class CompareToolbar {
     // 「가져오기」(インポート·导入)가 풀이 번역(読み込み·获取)에 없었다. 기호 단추(◀·▶·✕)는 풀이가 이름
     const btn = (label: string, title: string, run: () => void) => h('button', { type: 'button', title, 'aria-label': /[가-힣]/.test(label) ? undefined : title, onclick: () => run() }, label);
     this.setBtn = btn('⚙ 설정', '비교 설정', () => this.toggleSettings());
+    // 설정 창을 여닫는 단추는 열림 상태(aria-expanded)를 알린다(738차 — 570차 「형식 더 보기」 꼴, WCAG 4.1.2: 전에는 켜짐 표시(on)뿐이라 열렸는지 가지 않았다)
+    this.setBtn.setAttribute('aria-expanded', 'false');
     this.prevBtn = btn('◀', '이전 변경 세트', actions.prev);
     this.nextBtn = btn('▶', '다음 변경 세트', actions.next);
     this.count = h('span', { class: 'count', title: '변경 세트' }, '–');
@@ -190,6 +192,7 @@ export class CompareToolbar {
     // 뒤로 단추(398차)는 설정 창의 Esc와 같게 닫는다
     this.popBack = closeOnBack(() => this.closeSettings());
     this.setBtn.classList.add('on');
+    this.setBtn.setAttribute('aria-expanded', 'true');
   }
 
   closeSettings(): void {
@@ -198,6 +201,7 @@ export class CompareToolbar {
     this.pop?.remove();
     this.pop = null;
     this.setBtn.classList.remove('on');
+    this.setBtn.setAttribute('aria-expanded', 'false');
   }
 
   private fillSettings(pop: HTMLDivElement): void {
