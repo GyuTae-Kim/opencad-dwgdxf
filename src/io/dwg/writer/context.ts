@@ -41,7 +41,7 @@ import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
 import { HEADER_VARS } from '../../dxf/headervars';
 import { codepageToEncoding, decoderFor, dwgCodepageName } from '../../../core/codepage';
 import { proxyEntities } from '../../../edit/geom/proxygeom';
-import { type MLeaderNames, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames } from '../../mlexplode';
+import { type MLeaderNames, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, unwritable } from '../../mlexplode';
 import { missingArrowBlocks } from '../../../edit/dim/arrows';
 import { packPoly, polyCount } from '../../../core/polyverts';
 import { fingerprint } from '../rawbody';
@@ -861,17 +861,7 @@ export class WCtx {
     }
     this.planning = undefined;
     if (Object.keys(acisWires).length) this.warn('entity.acis_as_wires', 'ACIS 자료를 이 버전으로 쓸 수 없어 ACIS 객체를 와이어(3D 폴리선)로 썼습니다.', { types: acisWires });
-    // ACAD_TABLE을 바꿔 쓸 때 가리키는 블록이 있어야 한다
-    for (const pb of this.blocks) {
-      pb.ents = pb.ents.filter((pe) => {
-        if ((pe.asInsert || pe.table) && !this.block((pe.e as { block?: string }).block)) {
-          dropped.ACAD_TABLE = (dropped.ACAD_TABLE ?? 0) + 1;
-          this.live.delete(pe.h);
-          return false;
-        }
-        return true;
-      });
-    }
+    // 표는 가리키는 그림 블록이 있어야 한다 — 이름이 없으면 planEntity가 뺐고(730차 unwritable), 없는 이름은 위에서 빈 블록 정의를 만들었다
     if (this.proxyConverted) this.warn('entity.proxy_as_geometry', `내용을 알 수 없는 사용자 객체 ${this.proxyConverted}개를 그 그림(선·호·문자)으로 바꿔 썼습니다.`);
     const n = Object.values(dropped).reduce((a, b) => a + b, 0);
     if (n) this.warn('dwg.write_entity_dropped', `이 버전으로 쓸 수 없는 도형 ${n}개를 뺐습니다(원본 자료가 없거나 다른 버전).`, { types: dropped });
@@ -891,6 +881,14 @@ export class WCtx {
     }
     const raw = this.rawFor(e, h);
     const sat = !raw && this.ver === R2000 ? satForR2000(e) : null;
+    // 730차: 모양이 잘못된 객체·이름도 번호도 모르는 쉐이프·정의 없는 이미지·밑그림·그림 블록 이름이 없는 표는 DXF 쓰기와 같은 판단·같은 알림으로 뺀다(io/mlexplode.ts unwritable).
+    // 전에는 그대로 써(정의 핸들 0·쉐이프 번호 0, 차수 0 스플라인은 이 앱도 다시 읽지 못함) DXF로 저장할 때만 빠졌고, R2000의 블록 없는 표는 「삽입으로 썼습니다」와 「뺐습니다」를 함께 보였다
+    const no = raw || sat ? null : unwritable(e, this.ver, (s, types) => !!s && types.includes(this.doc.objects.get(s.toUpperCase())?.type ?? ''));
+    if (no) {
+      if (no.type) this.warnType(no.code, no.message, no.type);
+      else this.warn(no.code, no.message);
+      return null;
+    }
     if (raw) {
       pe.raw = raw;
       if (e.type === 'MULTILEADER' && this.ver < R2007) this.keepOld.MLEADERSTYLE = true;

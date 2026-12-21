@@ -6179,6 +6179,7 @@
   "이 버전에 없는 치수 종류에 그림 블록이 없어 쓰지 않았습니다.": "In dieser Version nicht vorhandene Bemaßungstypen wurden nicht geschrieben, da kein Grafikblock vorhanden war.",
   "이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.": "In dieser Version nicht vorhandene Tabellen (ACAD_TABLE) wurden als Einfügungen von Tabellenfigurenblöcken geschrieben.",
   "이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다.": "In dieser Version nicht vorhandene Tabellen (ACAD_TABLE) wurden nicht geschrieben, da kein Grafikblock vorhanden war.",
+  "그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다.": "Eine Tabelle (ACAD_TABLE) ohne Grafikblock wurde nicht geschrieben.",
   "이 버전으로 쓸 수 없는 객체 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).": "{0} Objekt(e), die in dieser Version nicht geschrieben werden können, wurden entfernt (Quelldaten fehlen oder sind von anderer Version).",
   "이 버전으로 쓸 수 없는 도형 {0}개를 뺐습니다(원본 자료가 없거나 다른 버전).": "Entfernte grafische Objekte, die in dieser Version nicht geschrieben werden können: {0} (Quelldaten fehlen oder sind von anderer Version).",
   "이 브라우저": "Dieser Browser",
