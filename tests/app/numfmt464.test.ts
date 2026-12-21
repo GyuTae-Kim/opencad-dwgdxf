@@ -7,6 +7,7 @@
  *  나) 저장된 UCS의 원점 — -UCS ? 목록·UCS 관리자 표가 ID(상태 막대·LIST와 같은 formatLength)와 같은 글(①), 「-0」 없음(②), LUNITS·LUPREC을 따름(⑤).
  *  다) 셈 수 — 344차 묶음 없는 꼴 하나: 1008개를 고른 특성 팔레트 제목과 번역층(ko·en)의 셈 줄이 「1008」(④ — 「1,008」·「1.008」 0).
  *  라) 소스 표 — src/app의 `toFixed(` 자리 수(파일마다)·`toExponential(`·지역 꼴 수 글이 아래 표와 같다(새 자리는 판정과 함께 표에).
+ * 737차: MASSPROP이 측량 좌표(UTM)에서도 원점의 같은 모양과 같은 글이고, 지금 UCS로 잰다.
  * 화면·명령행·엔진·글꼴은 가짜(numfmt417 꼴). 어긴 것 목록 전체를 메시지로 낸다.
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -231,6 +232,58 @@ describe('숫자 표시 일관성(464차)', () => {
     // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
     expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(211);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
+  });
+});
+
+describe('MASSPROP — 측량 좌표와 UCS(737차)', () => {
+  // UTM 좌표(원점에서 수백만 — 736차 넓이 가드와 같은 자리)의 12.34 × 5.67 사각형
+  const X = 312345.678;
+  const Y = 4123456.789;
+  const W = 12.34;
+  const H = 5.67;
+  /** MASSPROP 보고(머리 줄부터 J 줄까지 15줄, 앞뒤 빈칸 걷음) */
+  async function report(h: ReturnType<typeof app>, handle: string): Promise<string[]> {
+    h.app.setSelection([handle], 'replace');
+    const lines = await h.run('MASSPROP', 'N');
+    const i = lines.findIndex((t) => t.includes('영역   ---'));
+    return lines.slice(i, i + 15).map((t) => t.trim());
+  }
+  const box = (h: ReturnType<typeof app>, x: number, y: number) => h.add({ ...lw([[x, y], [x + W, y], [x + W, y + H], [x, y + H]], true), handle: h.st.session.newHandle() });
+
+  it('UTM 좌표의 사각형은 원점의 같은 사각형과 면적·둘레·주 모멘트·방향이 같은 글이고 도심·경계 상자·회전 반경은 옮긴 값(전에는 면적 69.9680·도심 Y 4123455.3499·주 모멘트 I 225.7765)', async () => {
+    const h = app(FMTS[0]!);
+    const near = await report(h, box(h, 0, 0).handle);
+    const far = await report(h, box(h, X, Y).handle);
+    const pick = (r: string[], head: RegExp) => r.filter((t) => head.test(t));
+    const same = /^(면적|둘레):|^[IJ]: /;
+    expect(pick(far, same), far.join('\n')).toEqual(pick(near, same));
+    expect(pick(near, same)).toEqual(['면적:                    69.9678', '둘레:                    36.0200', 'I: 187.4490 방향 [1.0000 0.0000]', 'J: 887.8657 방향 [0.0000 1.0000]']);
+    const want = ['경계 상자:            X: 312345.6780  --  312358.0180', 'Y: 4123456.7890  --  4123462.4590', '도심:                 X: 312351.8480', 'Y: 4123459.6240', '회전 반경:            X: 4123459.6240', 'Y: 312351.8480'];
+    // 원점 기준 관성 모멘트·관성 곱: Ic + A·d² — 12.34·5.67³/12 + 69.9678·4123459.624², 5.67·12.34³/12 + 69.9678·312351.848², 69.9678·312351.848·4123459.624
+    want.push('관성 모멘트:          X: 1.1897E+15', 'Y: 6.8263E+12', '관성 곱:             XY: 9.0116E+13');
+    const miss = want.filter((w) => !far.includes(w));
+    expect(miss, far.join('\n')).toEqual([]);
+  });
+
+  it('지금 UCS로 잰다 — UCS 원점을 UTM 사각형의 구석에 두면(X축을 돌려도) 원점의 같은 사각형을 표준 UCS로 잰 보고와 줄마다 같다(전에는 UCS를 무시한 WCS 값)', async () => {
+    const h = app(FMTS[0]!);
+    const near = await report(h, box(h, 0, 0).handle);
+    // 옮기기만
+    const far = box(h, X, Y);
+    h.doc.header.set('$UCSORG', { x: X, y: Y, z: 0 });
+    expect(await report(h, far.handle)).toEqual(near);
+    // 원점을 옮기고 X축을 30° 돌린 UCS — 그 UCS 좌표에 그린 같은 사각형
+    const a = Math.PI / 6;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const P = (x: number, y: number): [number, number] => [X + x * c - y * s, Y + x * s + y * c];
+    const turned = h.add({ ...lw([P(0, 0), P(W, 0), P(W, H), P(0, H)], true), handle: h.st.session.newHandle() });
+    h.doc.header.set('$UCSXDIR', { x: c, y: s, z: 0 });
+    h.doc.header.set('$UCSYDIR', { x: -s, y: c, z: 0 });
+    // 주 방향은 끝자리 잡음 없이 [1.0000 0.0000]·[0.0000 1.0000](전에는 [-1.0000 0.0000]·[-0.0000 -1.0000])
+    const got = await report(h, turned.handle);
+    expect(got.filter((t) => /-0\.0+(?!\d*[1-9])/.test(t))).toEqual([]);
+    expect(got).toEqual(near);
   });
 });
 

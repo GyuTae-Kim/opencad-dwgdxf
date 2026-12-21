@@ -4,6 +4,10 @@
  *
  * REGION은 ACIS 모서리의 정확한 곡선(선·원/타원 호·넙스)을 그린 정리로 적분한다(화면용 다각형이 아니다 — r = 10 원 영역의 면적이
  * 313.9350이 아니라 314.1593). 같은 면(face)의 안쪽 고리만 구멍이고, 서로 다른 면·서로 다른 REGION은 더한다(AutoCAD와 같다).
+ *
+ * 737차: 적분은 고리마다 그 고리의 기준점(첫 꼭짓점)에서 잰 좌표로 하고, 묶음을 더할 때 첫 고리의 기준점으로 옮긴 뒤 도심 기준 값을 먼저 구해
+ * 원점 기준 값은 평행축 정리로 낸다. 전에는 절대 좌표로 적분해 측량 좌표(UTM 등 원점에서 수백만 떨어진 곳)의 12.34 × 5.67 사각형이
+ * 면적 69.9680(맞는 값 69.9678)·도심 Y 4.27 어긋남·주 모멘트 I −225.7765(맞는 값 187.4490)였다 — x·y 곱(10¹²)과 ∫y²(10¹⁵)의 끝자리 오차.
  */
 import type { AcisCurve } from '../../core/model';
 import { pushAll } from '../../core/arrays';
@@ -25,8 +29,8 @@ export interface MassProps {
   principal: { i: number; dir: [number, number] }[];
 }
 
-/** 고리 하나의 (부호 면적, ∫x dA, ∫y dA, ∫x² dA, ∫y² dA, ∫xy dA, 둘레) — 반시계 +. 그린 정리 */
-function ringIntegrals(r: readonly number[]): number[] {
+/** 고리 하나의 (부호 면적, ∫x dA, ∫y dA, ∫x² dA, ∫y² dA, ∫xy dA, 둘레) — 반시계 +. 그린 정리. 좌표는 기준점 (ox, oy)에서 잰다 */
+function ringIntegrals(r: readonly number[], ox: number, oy: number): number[] {
   let a = 0;
   let sx = 0;
   let sy = 0;
@@ -36,11 +40,11 @@ function ringIntegrals(r: readonly number[]): number[] {
   let per = 0;
   const n = r.length / 2;
   for (let i = 0; i < n; i++) {
-    const x0 = r[i * 2]!;
-    const y0 = r[i * 2 + 1]!;
+    const x0 = r[i * 2]! - ox;
+    const y0 = r[i * 2 + 1]! - oy;
     const j = (i + 1) % n;
-    const x1 = r[j * 2]!;
-    const y1 = r[j * 2 + 1]!;
+    const x1 = r[j * 2]! - ox;
+    const y1 = r[j * 2 + 1]! - oy;
     const c = x0 * y1 - x1 * y0;
     a += c;
     sx += (x0 + x1) * c;
@@ -66,10 +70,11 @@ function inside(px: number, py: number, r: readonly number[]): boolean {
   return c;
 }
 
-/** 고리 하나: 안팎 판정용 다각형, 적분값(ringIntegrals와 같은 차례, 고리 방향의 부호), 범위 */
+/** 고리 하나: 안팎 판정용 다각형, 적분값(ringIntegrals와 같은 차례, 고리 방향의 부호 — 기준점 o에서 잰 좌표로), 범위 */
 export interface RegionLoop {
   ring: number[];
   v: number[];
+  o: [number, number];
   box: [number, number, number, number];
 }
 
@@ -87,9 +92,10 @@ function ringBox(r: readonly number[]): [number, number, number, number] {
   return [minX, minY, maxX, maxY];
 }
 
-/** 다각형 고리 */
+/** 다각형 고리(기준점은 첫 꼭짓점) */
 export function ringLoop(r: readonly number[]): RegionLoop {
-  return { ring: [...r], v: ringIntegrals(r), box: ringBox(r) };
+  const o: [number, number] = [r[0] ?? 0, r[1] ?? 0];
+  return { ring: [...r], v: ringIntegrals(r, o[0], o[1]), o, box: ringBox(r) };
 }
 
 /** 닫힌 고리들의 질량 특성(구멍은 빼고). 고리가 없으면 null */
@@ -104,6 +110,8 @@ export function massProps(rings: readonly number[][]): MassProps | null {
 export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): MassProps | null {
   const all = groups.flat();
   if (!all.length) return null;
+  // 함께 쓰는 기준점: 첫 고리의 기준점(고리마다 잰 적분을 이 점으로 옮겨 더한다)
+  const [ox, oy] = all[0]!.o;
   let A = 0;
   let SX = 0;
   let SY = 0;
@@ -121,35 +129,52 @@ export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): M
       // 구멍인가: 첫 꼭짓점이 같은 묶음의 다른 고리 안에 든 횟수
       let depth = 0;
       for (let m = 0; m < list.length; m++) if (m !== k && inside(r[0]!, r[1]!, list[m]!.ring)) depth++;
-      const v = lp.v;
+      const [a, sx, sy, sxx, syy, sxy, per] = lp.v as [number, number, number, number, number, number, number];
       // 고리 방향과 관계없이 바깥 = +, 구멍 = −
-      const s = (v[0]! >= 0 ? 1 : -1) * (depth % 2 ? -1 : 1);
-      A += s * v[0]!;
-      SX += s * v[1]!;
-      SY += s * v[2]!;
-      SXX += s * v[3]!;
-      SYY += s * v[4]!;
-      SXY += s * v[5]!;
-      P += v[6]!;
+      const s = (a >= 0 ? 1 : -1) * (depth % 2 ? -1 : 1);
+      // 고리의 기준점 → 함께 쓰는 기준점(x = x′ + dx): ∫x = ∫x′ + dx·a, ∫x² = ∫x′² + 2dx∫x′ + dx²·a, ∫xy = ∫x′y′ + dx∫y′ + dy∫x′ + dx·dy·a
+      const dx = lp.o[0] - ox;
+      const dy = lp.o[1] - oy;
+      A += s * a;
+      SX += s * (sx + dx * a);
+      SY += s * (sy + dy * a);
+      SXX += s * (sxx + 2 * dx * sx + dx * dx * a);
+      SYY += s * (syy + 2 * dy * sy + dy * dy * a);
+      SXY += s * (sxy + dx * sy + dy * sx + dx * dy * a);
+      P += per;
       minX = Math.min(minX, lp.box[0]);
       minY = Math.min(minY, lp.box[1]);
       maxX = Math.max(maxX, lp.box[2]);
       maxY = Math.max(maxY, lp.box[3]);
     });
   if (!(Math.abs(A) > 0)) return null;
-  const cx = SX / A;
-  const cy = SY / A;
-  // 도심 기준(평행축 정리)
-  const icx = SYY - A * cy * cy;
-  const icy = SXX - A * cx * cx;
-  const icxy = SXY - A * cx * cy;
+  // 기준점에서 본 도심
+  const lx = SX / A;
+  const ly = SY / A;
+  const cx = ox + lx;
+  const cy = oy + ly;
+  // 도심 기준(평행축 정리 — 기준점 가까이의 작은 값끼리 빼서 측량 좌표에서도 끝자리를 잃지 않는다)
+  const icx = SYY - A * ly * ly;
+  const icy = SXX - A * lx * lx;
+  const icxy = SXY - A * lx * ly;
+  // 원점 기준(AutoCAD 보고의 관성 모멘트·관성 곱·회전 반경): 도심 기준 값 + 면적 × 도심 거리
+  const ix = icx + A * cy * cy;
+  const iy = icy + A * cx * cx;
+  const ixy = icxy + A * cx * cy;
   // 축 방향 d(단위)에 대한 모멘트 = Qd·d, Q = [[icx, −icxy], [−icxy, icy]] — 주 모멘트는 Q의 고윳값(작은 것 I, 큰 것 J)
   const avg = (icx + icy) / 2;
   const rad = Math.hypot((icx - icy) / 2, icxy);
   const dirOf = (lam: number): [number, number] => {
     if (Math.abs(icxy) > 1e-12 * Math.max(1, Math.abs(icx), Math.abs(icy))) {
-      const l = Math.hypot(icxy, icx - lam);
-      return [icxy / l, (icx - lam) / l];
+      // 고유 벡터는 (icx − λ)·d₀ = icxy·d₁ 또는 icxy·d₀ = (icy − λ)·d₁ — 대각 차가 큰 식으로 낸다(737차: 축에 거의 나란하면 한쪽 식은 작은 두 수의 비라
+      // 돌린 UCS·측량 좌표의 끝자리 잡음이 방향 「[-1.0000 -0.0001]」이 됐다)
+      const a = icx - lam;
+      const b = icy - lam;
+      const d: [number, number] = Math.abs(b) > Math.abs(a) ? [b, icxy] : [icxy, a];
+      // 부호: 큰 성분이 +(축에 나란한 모양의 [1 0]·[0 1]과 같은 꼴 — 같은 모양은 어디에 두어도 같은 방향 글, 737차)
+      const big = Math.abs(d[0]) >= Math.abs(d[1]) ? d[0] : d[1];
+      const l = Math.hypot(d[0], d[1]) * Math.sign(big);
+      return [d[0] / l, d[1] / l];
     }
     return Math.abs(lam - icx) <= Math.abs(lam - icy) ? [1, 0] : [0, 1];
   };
@@ -166,11 +191,11 @@ export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): M
     perimeter: P,
     box: [minX, minY, maxX, maxY],
     centroid: [cx, cy],
-    ix: SYY,
-    iy: SXX,
-    ixy: SXY,
-    rx: Math.sqrt(Math.abs(SYY / A)),
-    ry: Math.sqrt(Math.abs(SXX / A)),
+    ix,
+    iy,
+    ixy,
+    rx: Math.sqrt(Math.abs(ix / A)),
+    ry: Math.sqrt(Math.abs(iy / A)),
     principal,
   };
 }
@@ -244,12 +269,15 @@ function nurbsPoint(c: Extract<AcisCurve, { k: 'nurbs' }>, u: number): [number, 
  * 면적 = ½∮(x dy − y dx), ∫x = ½∮x² dy, ∫y = −½∮y² dx, ∫x² = ⅓∮x³ dy, ∫y² = −⅓∮y³ dx, ∫xy = ½∮x²y dy
  * (닫힌 고리 전체로는 ringIntegrals와 같은 값 — 모서리마다 같은 식을 써야 한다)
  */
-function addCurve(acc: number[], box: number[], f: (t: number) => [number, number, number, number], a: number, b: number, pieces: number): void {
+function addCurve(acc: number[], box: number[], f: (t: number) => [number, number, number, number], a: number, b: number, pieces: number, o: readonly [number, number]): void {
   const h = (b - a) / pieces;
   for (let i = 0; i < pieces; i++) {
     const m = a + h * (i + 0.5);
     for (let g = 0; g < 8; g++) {
-      const [x, y, dx, dy] = f(m + (h / 2) * GX[g]!);
+      const [X, Y, dx, dy] = f(m + (h / 2) * GX[g]!);
+      // 적분은 고리의 기준점 o에서 잰 좌표로(737차), 범위는 절대 좌표로
+      const x = X - o[0];
+      const y = Y - o[1];
       const w = (GW[g]! * h) / 2;
       acc[0]! += w * 0.5 * (x * dy - y * dx);
       acc[1]! += w * 0.5 * x * x * dy;
@@ -258,10 +286,10 @@ function addCurve(acc: number[], box: number[], f: (t: number) => [number, numbe
       acc[4]! += (w * -y * y * y * dx) / 3;
       acc[5]! += w * 0.5 * x * x * y * dy;
       acc[6]! += Math.abs(w) * Math.hypot(dx, dy);
-      box[0] = Math.min(box[0]!, x);
-      box[1] = Math.min(box[1]!, y);
-      box[2] = Math.max(box[2]!, x);
-      box[3] = Math.max(box[3]!, y);
+      box[0] = Math.min(box[0]!, X);
+      box[1] = Math.min(box[1]!, Y);
+      box[2] = Math.max(box[2]!, X);
+      box[3] = Math.max(box[3]!, Y);
     }
   }
 }
@@ -273,10 +301,10 @@ function addPoint(box: number[], x: number, y: number): void {
   box[3] = Math.max(box[3]!, y);
 }
 
-/** 모서리 하나(정확한 곡선, 없으면 그 선을 이은 선분들)를 고리 방향으로 적분한다 */
-function addEdge(acc: number[], box: number[], curve: AcisCurve | null, pts: readonly { x: number; y: number }[], rev: boolean): void {
+/** 모서리 하나(정확한 곡선, 없으면 그 선을 이은 선분들)를 고리 방향으로 적분한다(좌표는 고리의 기준점 o에서) */
+function addEdge(acc: number[], box: number[], curve: AcisCurve | null, pts: readonly { x: number; y: number }[], rev: boolean, o: readonly [number, number]): void {
   const seg = (p: { x: number; y: number }, q: { x: number; y: number }) =>
-    addCurve(acc, box, (t) => [p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, q.x - p.x, q.y - p.y], 0, 1, 1);
+    addCurve(acc, box, (t) => [p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, q.x - p.x, q.y - p.y], 0, 1, 1, o);
   if (curve?.k === 'line') {
     const [p, q] = rev ? [curve.b, curve.a] : [curve.a, curve.b];
     seg(p, q);
@@ -292,7 +320,7 @@ function addEdge(acc: number[], box: number[], curve: AcisCurve | null, pts: rea
       return [c.x + u.x * ct + v.x * st, c.y + u.y * ct + v.y * st, -u.x * st + v.x * ct, -u.y * st + v.y * ct];
     };
     const [a, b] = rev ? [curve.s1, curve.s0] : [curve.s0, curve.s1];
-    addCurve(acc, box, f, a, b, Math.max(4, Math.ceil(Math.abs(b - a) / (Math.PI / 16))));
+    addCurve(acc, box, f, a, b, Math.max(4, Math.ceil(Math.abs(b - a) / (Math.PI / 16))), o);
     // 범위: 끝점과 축 방향의 극점(구간 안에 있으면)
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
@@ -316,7 +344,7 @@ function addEdge(acc: number[], box: number[], curve: AcisCurve | null, pts: rea
     const breaks = [lo, ...[...new Set(curve.knots)].filter((k) => k > lo && k < hi), hi];
     if (rev) breaks.reverse();
     const f = (t: number) => nurbsEval(curve, t);
-    for (let i = 0; i + 1 < breaks.length; i++) addCurve(acc, box, f, breaks[i]!, breaks[i + 1]!, 4);
+    for (let i = 0; i + 1 < breaks.length; i++) addCurve(acc, box, f, breaks[i]!, breaks[i + 1]!, 4, o);
     for (const t of [a, b]) {
       const [x, y] = nurbsPoint(curve, t);
       addPoint(box, x, y);
@@ -392,8 +420,10 @@ function chainLoop(edges: readonly number[], wires: readonly { x: number; y: num
   const ring: number[] = [];
   const first = items.shift()!;
   const start = first.w[0]!;
+  // 적분의 기준점: 고리의 시작점(측량 좌표에서 절대 좌표 곱의 끝자리 오차를 피한다 — 737차)
+  const o: [number, number] = [start.x, start.y];
   let end = first.w[first.w.length - 1]!;
-  addEdge(acc, box, curves[first.i] ?? null, first.w, false);
+  addEdge(acc, box, curves[first.i] ?? null, first.w, false, o);
   for (const p of first.w.slice(0, -1)) ring.push(p.x, p.y);
   while (items.length) {
     const k = items.findIndex((x) => near(x.w[0]!, end) || near(x.w[x.w.length - 1]!, end));
@@ -401,10 +431,10 @@ function chainLoop(edges: readonly number[], wires: readonly { x: number; y: num
     const x = items.splice(k, 1)[0]!;
     const rev = !near(x.w[0]!, end);
     const pts = rev ? [...x.w].reverse() : x.w;
-    addEdge(acc, box, curves[x.i] ?? null, x.w, rev);
+    addEdge(acc, box, curves[x.i] ?? null, x.w, rev, o);
     for (const p of pts.slice(0, -1)) ring.push(p.x, p.y);
     end = pts[pts.length - 1]!;
   }
   if (!near(start, end) || ring.length < 6) return null;
-  return { ring, v: acc, box: box as [number, number, number, number] };
+  return { ring, v: acc, o, box: box as [number, number, number, number] };
 }
