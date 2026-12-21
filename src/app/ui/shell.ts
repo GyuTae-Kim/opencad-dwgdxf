@@ -919,6 +919,12 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
 const BIG_FILE_BYTES = 100 * 1024 * 1024;
 
 /**
+ * 아주 큰 파일을 열기 전 알림(파일 고르기·끌어 놓기와 공유 받은 큰 파일 — 733차 readRecent). 글은 함수로 — 떠 있는 채 언어를 바꾸면 크기를 새 언어 꼴로
+ * 다시 쓴다(349차 — relangToasts)
+ */
+const bigFileNote = (f: { size: number }): void => void toast(() => `큰 파일(${formatBytes(f.size)})이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.`, 'warn', 8000);
+
+/**
  * from 다음의 Tab 차례 요소에 초점을 준다(283차 — 접힌 리본 패널 팝업 끝에서 Tab): 문서 차례로 from 뒤의 보이는 켜진 컨트롤(focusables) 가운데
  * tabindex -1(로빙 tabindex로 비운 탭·메뉴 항목)과 skip(팝업) 안을 뺀 첫 요소 — 조상이 숨어 초점을 받지 못하면 그다음으로(브라우저 Tab 차례와 같은 셈). 준 곳이 없으면 false
  */
@@ -1253,9 +1259,8 @@ export class Shell implements UiHooks {
         if (script) await scriptRunner(this.app).finished;
         continue;
       }
-      // 크기로 막지 않고 기기가 잡을 수 있는 만큼 연다. 아주 큰 파일은 미리 알린다(휴대폰은 메모리가 모자라면 탭째 닫힐 수 있다).
-      // 글은 함수로 — 떠 있는 채 언어를 바꾸면 크기를 새 언어 꼴로 다시 쓴다(349차 — relangToasts)
-      if (f.size > BIG_FILE_BYTES) toast(() => `큰 파일(${formatBytes(f.size)})이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.`, 'warn', 8000);
+      // 크기로 막지 않고 기기가 잡을 수 있는 만큼 연다. 아주 큰 파일은 미리 알린다(휴대폰은 메모리가 모자라면 탭째 닫힐 수 있다)
+      if (f.size > BIG_FILE_BYTES) bigFileNote(f);
       const attempt = beginOpen('local', f.name.split('.').pop() ?? 'other');
       let buf: ArrayBuffer;
       try {
@@ -2610,7 +2615,26 @@ export class Shell implements UiHooks {
       toast('저장해 둔 파일을 지금 읽지 못했습니다. 잠시 뒤 다시 눌러 보십시오.', 'warn');
       return false;
     }
-    const st = await this.app.openFile(got.name, got.data, 'local', beginOpen('local', got.name.split('.').pop() ?? 'other'));
+    const attempt = beginOpen('local', got.name.split('.').pop() ?? 'other');
+    let data: ArrayBuffer;
+    if (got.kind === 'file') {
+      // 공유 받은 큰 파일(733차 — 최근 문서 한 파일 최대보다 커서 서비스 워커가 받은 파일 그대로 담음; 전에는 60MB보다 크면 받지 않았다): 파일 고르기(openFiles)와
+      // 같게 아주 큰 파일은 미리 알리고 바이트를 읽지 못하면 메모리 탓으로 알린다. 최근 문서는 60MB까지만 남기므로(RecentStore.add — 파일 고르기도 남기지 않는다)
+      // 읽은 뒤 기록을 지운다 — 여는 동안 탭이 꺼져도 큰 기록이 남지 않게 열기 전에
+      if (got.size > BIG_FILE_BYTES) bigFileNote(got);
+      try {
+        data = await got.file.arrayBuffer();
+      } catch (e) {
+        attempt.error('read_error');
+        const gone = e instanceof DOMException && e.name === 'NotFoundError';
+        this.app.reportOpenError(got.name, openErrorInfo(got.size > BIG_FILE_BYTES && !gone ? 'memory' : 'read'));
+        await this.recent.remove(id);
+        void this.refreshRecent();
+        return false;
+      }
+      await this.recent.remove(id);
+    } else data = got.data;
+    const st = await this.app.openFile(got.name, data, 'local', attempt);
     if (!st && dropOnFail) await this.recent.remove(id);
     void this.refreshRecent();
     return !!st;

@@ -240,12 +240,31 @@ describe('오프라인 서비스 워커: 공유 받기', () => {
     expect(rows).toContain('d9.dwg:10');
   });
 
-  it('60MB보다 크거나 파일이 없으면 까닭(share-error)을 붙여 보낸다', async () => {
+  it('파일이 없거나 담지 못하면 까닭(share-error)을 붙여 보낸다', async () => {
     const sw = runSw();
-    const big = { name: 'big.dwg', size: 61 * 1024 * 1024, arrayBuffer: async () => new ArrayBuffer(0) };
-    expect(new URL((await share(sw, [big]))!.headers.get('location')!).searchParams.get('share-error')).toBe('too-big');
     expect(new URL((await share(sw, ['just text']))!.headers.get('location')!).searchParams.get('share-error')).toBe('no-file');
     const broken = await sw.fire(req(`${SCOPE}share-target`, { method: 'POST', formData: async () => Promise.reject(new Error('bad form')) }));
     expect(new URL(broken!.headers.get('location')!).searchParams.get('share-error')).toBe('store');
+  });
+
+  // 733차: 크기로 거절하지 않는다(2026-11-02 사용자 원칙 — 전에는 60MB보다 크면 받지 않고 share-error=too-big 「파일 열기로 여십시오」)
+  it('733차: 60MB보다 큰 파일도 받는다 — 바이트를 이 워커 메모리에 읽지 않고 받은 파일 그대로 최근 문서에 담고 ?recent=로 보낸다', async () => {
+    const sw = runSw();
+    const big = new File(['0\nSECTION\n'], 'big.dwg');
+    // 시험 바이트는 작게 두고 크기만 61MB로(서비스 워커는 file.size로 가린다)
+    Object.defineProperty(big, 'size', { value: 61 * 1024 * 1024 });
+    let reads = 0;
+    Object.defineProperty(big, 'arrayBuffer', { value: async () => (reads++, new ArrayBuffer(0)) });
+    const loc = new URL((await share(sw, [big]))!.headers.get('location')!);
+    expect([loc.searchParams.getAll('recent'), loc.searchParams.get('share-error')]).toEqual([[`big.dwg:${61 * 1024 * 1024}`], null]);
+    const row = sw.idb.dbs.get('opencad-2d')!.stores.get('recent')!.rows.get(`big.dwg:${61 * 1024 * 1024}`) as { name: string; size: number; data: Blob };
+    expect([row.name, row.size, Object.prototype.toString.call(row.data), await row.data.text(), reads]).toEqual(['big.dwg', 61 * 1024 * 1024, '[object File]', '0\nSECTION\n', 0]);
+  });
+
+  it('733차: 한 파일을 담지 못해도 나머지는 담고 까닭(share-error=store)을 함께 보낸다(전에는 그 뒤 파일도 담지 않았다)', async () => {
+    const sw = runSw();
+    const bad = { name: 'bad.dwg', size: 5, arrayBuffer: async () => Promise.reject(new Error('read')) };
+    const loc = new URL((await share(sw, [bad, new File(['abc'], 'good.dxf')]))!.headers.get('location')!);
+    expect([loc.searchParams.getAll('recent'), loc.searchParams.get('share-error')]).toEqual([['good.dxf:3'], 'store']);
   });
 });

@@ -3,7 +3,7 @@
  * 449차 (A) 겹친 비동기 일 견딤 감사(경쟁 상태 — NC 327·SKP 341·STEP 338차와 같은 주제). 표는 docs/CHANGELOG.md 449차 절.
  * 사용자가 한 일이 끝나기 전에 다음 일을 해도 늦게 끝난 앞 일이 뒤 일의 결과를 덮거나, 그만둔 일의 상자를 다시 띄우거나,
  * 앞 문서·끈 워커의 결과·오류를 뒤 문서에 섞지 않는지를 차례를 뒤집어(손으로 끝내는 가짜 워커·PDF 해석기·다시 그리기) 센다.
- *  가) 정적 표: 기다림 줄 113(35파일 — 주석 줄 밖, 파일 주소로 열기가 둘·공유용 HTML이 하나·위챗 띠가 하나·저장할 때의 탭으로 열기(713차)가 둘 더함)과 막는 꼴 자리. 새 기다림이 생기면 표를 고치며 판정한다
+ *  가) 정적 표: 기다림 줄 115(35파일 — 주석 줄 밖, 파일 주소로 열기가 둘·공유용 HTML이 하나·위챗 띠가 하나·저장할 때의 탭으로 열기(713차)가 둘·공유 받은 큰 파일 기록 지우기(733차)가 둘 더함)과 막는 꼴 자리. 새 기다림이 생기면 표를 고치며 판정한다
  *  나) ⑥⑦ 끈 워커의 늦은 오류 사건 둘·늦은 메시지 셋 — 진짜 App + 진짜 EngineClient + 가짜 Worker: 새 워커로 여는 도면 B가 실패하지 않고 알림 0
  *  다) ① 겹친 열기 — 뒤 열기가 먼저 끝나고 앞 열기가 늦게 끝나도 두 도면 모두 제 탭(덮지 않음), 바쁨 막은 마지막 열기가 걷는다
  *  라) ③ PDF 해석기 조각을 기다리는 명령 셋(PDFIMPORT·PDFATTACH·PDFLAYERS) — Esc로 그만둔 뒤 늦은 상자 0·초점 그대로(대조: 그만두지 않으면 상자)
@@ -190,7 +190,9 @@ const WAIT_TABLE: Record<string, number> = {
   // 파일 주소로 열기: 시작 주소 확인 창 뒤 받기(openStartUrl — 확인 창은 모달, 시작 길의 다른 열기와 겹쳐도 도면마다 제 탭 — 373 겹친 열기 막음),
   // 「주소로 열기」 상자 뒤 받기(askUrl — 하나만, 아래 막는 꼴)
   // 위챗 띠: 위챗일 때만 모듈을 나눠 받는다 — 받는 동안 언어를 바꾸면 늦은 띠가 남지 않게 차례 번호(아래 막는 꼴)
-  'src/app/ui/shell.ts': 20,
+  // 733차 둘: 공유 받은 큰 파일의 최근 문서 기록 지우기(readRecent — 바이트를 읽은 뒤·읽지 못했을 때). 같은 기록의 거듭 열기는 openRecent가 한 일로 묶고(372),
+  // 지우는 사이 다른 도면을 열어도 이 도면은 제 탭으로 열린다(373 겹친 열기 막음) — 파일 고르기의 바이트 읽기 기다림과 같은 꼴
+  'src/app/ui/shell.ts': 22,
   'src/app/viewlink-app.ts': 1,
   'src/app/xcompare.ts': 1,
   // 써 보기 주소(?sample&cmd=): 예제 도면을 받는 동안 사용자가 다른 도면을 열거나 명령을 시작할 수 있다 — 예제가 앞에 있고 도는 명령이 없을 때만 시작(app/trycmd.ts 막는 꼴)
@@ -223,7 +225,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 113(35파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 115(35파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -243,7 +245,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 113 || Object.keys(seen).length !== 35) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 113·35)`);
+    if (total !== 115 || Object.keys(seen).length !== 35) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 115·35)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

@@ -20,8 +20,11 @@ const keySize = (k: IDBValidKey): number => {
   return m ? Number(m[1]) : Infinity;
 };
 
-/** 저장해 둔 파일 읽기 결과: 있음 / 없음(지워짐) / 지금 못 읽음(저장소 오류) */
-export type RecentRead = { kind: 'ok'; name: string; data: ArrayBuffer } | { kind: 'missing' } | { kind: 'error' };
+/**
+ * 저장해 둔 파일 읽기 결과: 있음 / 공유 받은 큰 파일(733차 — 최근 문서 한 파일 최대보다 커서 서비스 워커가 받은 파일(Blob) 그대로 담은 것: 바이트는 여는 쪽이 읽고
+ * 기록은 지운다) / 없음(지워짐) / 지금 못 읽음(저장소 오류)
+ */
+export type RecentRead = { kind: 'ok'; name: string; data: ArrayBuffer } | { kind: 'file'; name: string; size: number; file: Blob } | { kind: 'missing' } | { kind: 'error' };
 
 const DB = 'opencad-2d';
 const STORE = 'recent';
@@ -119,24 +122,29 @@ export class RecentStore {
   /** 파일 바이트(순서를 맨 앞으로 올린다). 없거나 못 읽으면 null */
   async get(id: string): Promise<ArrayBuffer | null> {
     const r = await this.read(id);
-    return r.kind === 'ok' ? r.data : null;
+    return r.kind === 'ok' ? r.data : r.kind === 'file' ? r.file.arrayBuffer().catch(() => null) : null;
   }
 
   /** 파일 이름과 바이트(순서를 맨 앞으로 올린다) */
   async read(id: string): Promise<RecentRead> {
-    let r: (RecentEntry & { data?: ArrayBuffer }) | undefined;
+    let r: (RecentEntry & { data?: ArrayBuffer | Blob }) | undefined;
     try {
-      r = (await tx('readonly', (s) => s.get(id))) as (RecentEntry & { data?: ArrayBuffer }) | undefined;
+      r = (await tx('readonly', (s) => s.get(id))) as (RecentEntry & { data?: ArrayBuffer | Blob }) | undefined;
     } catch {
       return { kind: 'error' };
     }
     if (!r?.data) return { kind: 'missing' };
+    // 공유 받은 큰 파일(733차 — tools/sw-template.js receiveShare): 열면 지우므로 순서를 올리지 않는다(큰 바이트를 다시 써 넣지 않게)
+    if (Object.prototype.toString.call(r.data) !== '[object ArrayBuffer]' && typeof (r.data as Blob).arrayBuffer === 'function') {
+      const file = r.data as Blob;
+      return { kind: 'file', name: r.name, size: Number.isFinite(r.size) ? r.size : file.size, file };
+    }
     try {
       await tx('readwrite', (s) => s.put({ ...r, time: stamp() }));
     } catch {
       /* 순서만 못 바꿈 */
     }
-    return { kind: 'ok', name: r.name, data: r.data };
+    return { kind: 'ok', name: r.name, data: r.data as ArrayBuffer };
   }
 
   /** 지운다. keep이면 지운 기록(「되돌리기」 사본 — 425차, drop). 저장소를 못 쓰면 빈 목록 */

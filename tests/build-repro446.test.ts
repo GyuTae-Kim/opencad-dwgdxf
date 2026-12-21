@@ -49,7 +49,7 @@ const VOLATILE: [RegExp, string][] = [
 
 /** 허용 줄(파일: 줄 글 → 까닭) — 빌드 때 값이 산출물에 들지 않는 자리 */
 const KNOWN = new Map([
-  ['tools/sw-template.js: await request(db.transaction(RECENT_STORE, \'readwrite\').objectStore(RECENT_STORE).put({ id, name, size: data.byteLength, time: Date.now(), data }));', '서비스 워커가 실행 때 부르는 코드 글(공유 받은 파일의 최근 문서 시각) — 빌드 때 값이 아님'],
+  ['tools/sw-template.js: await request(db.transaction(RECENT_STORE, \'readwrite\').objectStore(RECENT_STORE).put({ id, name, size, time: Date.now(), data }));', '서비스 워커가 실행 때 부르는 코드 글(공유 받은 파일의 최근 문서 시각) — 빌드 때 값이 아님'],
   ["vite.config.ts: const root = join(process.cwd(), 'node_modules/pdfjs-dist');", 'pdf.js 자료를 읽는 자리 — 산출물에는 파일 내용만(경로 글 안 씀)'],
 ]);
 

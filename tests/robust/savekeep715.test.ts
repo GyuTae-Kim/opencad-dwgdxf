@@ -14,7 +14,7 @@ import { packBulge } from '../../src/core/lwpoly';
 import { createNewDocument } from '../../src/core/newdoc';
 import { saveLossLines, saveLosses } from '../../src/app/saveloss';
 import { setViewportAnnoScale } from '../../src/app/annoscale-core';
-import { DocState } from '../../src/app/docstate';
+import { DocState, warningText } from '../../src/app/docstate';
 import { drawingPropsOps } from '../../src/app/dwgprops';
 import { type AnnoScale, dictVarOps, readDictVar, scaleList, scaleListOps } from '../../src/edit/annoscale';
 import { storeOps } from '../../src/edit/constraint/store';
@@ -1564,5 +1564,61 @@ describe('732차 ③ 그림 블록이 없거나 비어 있는 표(ACAD_TABLE) �
     const got = model(writeAs(doc, f).data);
     expect(got.map((x) => x.split(':')[0])).toEqual(f.ver < 1018 ? ['INSERT *T1', 'INSERT *T99'] : ['ACAD_TABLE *T1', 'ACAD_TABLE *T99']);
     for (const x of got) expect(Number(x.split(':')[1])).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 733차
+// ---------------------------------------------------------------------------
+
+describe('733차 그리기 알림 — 블록을 지어 그린 치수·표만 「저장하면 이 그림으로 블록을 지어 넣습니다」, 지을 수 없어 간단히 그린 치수는 「저장한 파일에는 이 그림을 넣지 않습니다」', () => {
+  /** 블록 이름이 없는 회전 선형 치수(0,0)–(10,0), 치수선 y = 5. type: 70 */
+  const dim = (handle: string, type: number): string[] => [
+    '0', 'DIMENSION', '5', handle, '8', '0',
+    '10', '0', '20', '5', '30', '0', '11', '5', '21', '6', '31', '0', '70', String(type), '3', 'Standard',
+    '13', '0', '23', '0', '33', '0', '14', '10', '24', '0', '34', '0', '50', '0',
+  ];
+  /** 2×2 표(행 높이 10, 열 너비 30, 셀 문자 A~D — 732차 ③ 꼴). block: 그림 블록 이름, n: 행·열 수 */
+  const table = (block: string, handle: string, n = 2): TableEntity =>
+    ({ ...entityDefaults(), type: 'ACAD_TABLE', handle, block, insert: { x: 5, y: 7, z: 0 }, direction: { x: 1, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, rows: n, columns: n, rowHeights: Array(n).fill(10), columnWidths: Array(n).fill(30), cells: ['A', 'B', 'C', 'D'].slice(0, n * n).map((text) => ({ text })) }) as unknown as TableEntity;
+  const docWith = (...es: Entity[]): CadDocument => {
+    const doc = createNewDocument('metric');
+    for (const e of es) {
+      doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+      doc.entityIndex.set(e.handle, e);
+    }
+    return doc;
+  };
+  const NOTES = ['dimension.generated', 'dimension.simple', 'table.generated'];
+  /** 화면의 그리기 알림(세 열쇠만): 열쇠 → 개수 */
+  const notes = (doc: CadDocument): Record<string, number> =>
+    Object.fromEntries(buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null) }).warnings.filter((w) => NOTES.includes(w.code)).map((w) => [w.code, w.count ?? 1]));
+
+  it('블록 없는 치수: 지어 그린 종류 0은 dimension.generated, 생성기가 아무것도 내지 못해 정의점으로 간단히 그린 종류 7은 dimension.simple(전에는 둘 다 「저장하면 … 지어 넣습니다」)', () => {
+    expect(notes(dxfDoc([], [...dim('E0', 0), ...dim('E7', 7)]))).toEqual({ 'dimension.generated': 1, 'dimension.simple': 1 });
+    expect(notes(dxfDoc([], dim('E7', 7)))).toEqual({ 'dimension.simple': 1 });
+  });
+
+  it.each(FORMATS)('$ext AC$ver: 알림 글대로 — 종류 0은 저장하면 그림 블록이 들고, 종류 7은 빈 블록(그 그림을 넣지 않는다)', (f) => {
+    const back = readCadFile(writeAs(dxfDoc([], [...dim('E0', 0), ...dim('E7', 7)]), f).data);
+    const n = back.blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'DIMENSION' ? back.blocks.get(tableKey(e.block))?.entities.length ?? 0 : -1));
+    expect([n[0]! > 0, n[1]]).toEqual([true, 0]);
+  });
+
+  it('그림 블록이 없거나(이름 없음·없는 *T99) 비어 있는 표는 셀 자료로 지어 그리며 table.generated(전에는 알림 없음) — 앱이 만든 블록이 있는 표·행·열 없는 표(그리지 않음)는 알림 없음', () => {
+    const empty = docWith(table('*T1', 'A3'));
+    empty.blocks.set(tableKey('*T1'), { name: '*T1', handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: [] });
+    expect(notes(docWith(table('', 'A1'), table('*T99', 'A2')))).toEqual({ 'table.generated': 2 });
+    expect(notes(empty)).toEqual({ 'table.generated': 1 });
+    expect(notes(readCadFile(writeDwg(docWith(table('', 'A1')), { version: 'AC1032' }).data))).toEqual({});
+    expect(notes(docWith(table('', 'A4', 0)))).toEqual({});
+  });
+
+  it('알림 글(docstate warningText)', () => {
+    expect(NOTES.map(warningText)).toEqual([
+      '치수 블록이 없는 치수는 치수 스타일대로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).',
+      '치수 블록이 없고 치수 스타일대로 다시 만들 수 없는 치수는 정의점으로 간단히 그렸습니다(저장한 파일에는 이 그림을 넣지 않습니다).',
+      '그림 블록이 없는 표는 셀 자료로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).',
+    ]);
   });
 });

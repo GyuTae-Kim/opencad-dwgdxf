@@ -12,7 +12,8 @@
  *   설치가 끝나면 이 판과 맡은 판 밖의 앱 캐시(더 새 판에 밀려 버려진 기다리던 판·설치에 실패한 반쪽)를 지운다(412차 — 판마다 쌓이지 않게).
  * - 앱이 CACHE_URLS로 서비스 워커가 맡기 전에 받은 파일 주소를 보내면, 위 규칙에 맞는 것만 담는다(첫 방문의 언어 사전·글꼴).
  * - 공유 받기(Android share_target): POST …/share-target의 도면을 최근 문서 IndexedDB(opencad-2d, recent)에 넣고
- *   그 언어 쪽 ?recent=<id>로 보낸다. 파일은 서버로 가지 않는다. 60MB보다 크면 ?share-error=too-big.
+ *   그 언어 쪽 ?recent=<id>로 보낸다. 파일은 서버로 가지 않는다. 크기로 거절하지 않는다(733차 — 최근 문서 한 파일 최대보다 큰 것은 받은 파일 그대로 담고
+ *   앱이 열 때 읽은 뒤 지운다). 담지 못한 파일은 ?share-error=store.
  */
 'use strict';
 const VERSION = '__VERSION__';
@@ -211,12 +212,15 @@ function request(r) {
   });
 }
 
-/** 최근 문서에 넣고(앱 recent.ts와 같은 꼴: id = 이름:크기, data = ArrayBuffer) 새것부터 8개만 남긴다 */
-async function putRecent(name, data) {
+/**
+ * 최근 문서에 넣고(앱 recent.ts와 같은 꼴: id = 이름:크기, data = ArrayBuffer — 최근 문서 한 파일 최대보다 큰 것은 받은 파일(Blob) 그대로, 733차)
+ * 새것부터 8개만 남긴다
+ */
+async function putRecent(name, data, size) {
   const db = await openRecent();
   try {
-    const id = `${name}:${data.byteLength}`;
-    await request(db.transaction(RECENT_STORE, 'readwrite').objectStore(RECENT_STORE).put({ id, name, size: data.byteLength, time: Date.now(), data }));
+    const id = `${name}:${size}`;
+    await request(db.transaction(RECENT_STORE, 'readwrite').objectStore(RECENT_STORE).put({ id, name, size, time: Date.now(), data }));
     const all = await request(db.transaction(RECENT_STORE, 'readonly').objectStore(RECENT_STORE).getAll());
     const extra = (all || []).sort((a, b) => b.time - a.time).slice(RECENT_MAX);
     if (extra.length) {
@@ -238,16 +242,21 @@ async function receiveShare(req) {
   try {
     const form = await req.formData();
     // 여러 파일을 함께 공유하면 모두 담고 ?recent=를 파일마다(421차 — 전에는 첫 파일만 담고 나머지를 말없이 버렸다; 앱은 끌어 놓기처럼 모두 연다).
-    // 60MB보다 큰 것만 빼고 까닭(share-error=too-big)을 함께 보낸다
+    // 크기로 거절하지 않는다(733차 — 2026-11-02 사용자 원칙: 전에는 60MB보다 크면 받지 않고 share-error=too-big으로 「파일 열기로 여십시오」라 했다;
+    // 파일 고르기·끌어 놓기·설치 앱·넣은 화면은 크기와 상관없이 연다). 최근 문서 한 파일 최대(60MB)보다 큰 것은 바이트를 이 워커 메모리에 읽지 않고
+    // 받은 파일 그대로 담는다 — 앱이 열 때 읽고 최근 문서에서 지운다(app/ui/shell.ts readRecent — 파일 고르기처럼 큰 파일은 최근 문서에 남기지 않는다).
+    // 담지 못한 파일만 빼고 까닭(share-error=store)을 함께 보낸다(733차 — 전에는 그 뒤 파일도 담지 않았다)
     const files = form.getAll('file').filter((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function');
     if (!files.length) return go('share-error', 'no-file');
     for (const file of files) {
-      if (file.size > RECENT_MAX_SIZE) {
-        back.searchParams.set('share-error', 'too-big');
-        continue;
-      }
       const name = String(file.name || 'shared.dwg').replace(/^.*[\\/]/, '') || 'shared.dwg';
-      back.searchParams.append('recent', await putRecent(name, await file.arrayBuffer()));
+      try {
+        const big = file.size > RECENT_MAX_SIZE;
+        const data = big ? file : await file.arrayBuffer();
+        back.searchParams.append('recent', await putRecent(name, data, big ? file.size : data.byteLength));
+      } catch (e) {
+        back.searchParams.set('share-error', 'store');
+      }
     }
     return Response.redirect(back.href, 303);
   } catch (e) {

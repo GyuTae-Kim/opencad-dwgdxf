@@ -5,7 +5,10 @@
  */
 export * from 'opencad-site-kit/pwa/client';
 
-/** 공유 받기 실패 안내 */
+/**
+ * 공유 받기 실패 안내. too-big은 733차부터 서비스 워커가 보내지 않는다(크기로 거절하지 않음 — tools/sw-template.js). 새 판으로 바뀌기 전의
+ * 옛 서비스 워커가 아직 맡은 기기에서 오는 주소를 위해 글은 둔다
+ */
 export function shareErrorMessage(code: string): string {
   if (code === 'too-big') return '공유한 파일이 60MB보다 커서 받지 못했습니다. 파일 열기로 여십시오.';
   if (code === 'no-file') return '공유한 내용에 도면 파일이 없습니다. DWG·DXF 파일을 공유하십시오.';
