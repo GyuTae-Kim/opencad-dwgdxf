@@ -1,5 +1,5 @@
 /** 1단계 명령: 보기·조회·도면층·파일 */
-import { type Entity, tableKey } from '../core/model';
+import { type AcisCurve, type AcisEntity, type Entity, type Vec3, tableKey } from '../core/model';
 import { entityPath } from '../edit/geom/path';
 import { flattenPiece, pathLength, pathSignedArea, pieceSize } from '../edit/geom/curve';
 import { type MassProps, type RegionLoop, massPropsOfGroups, regionGroups, ringLoop, wiresToRings } from '../edit/geom/massprop';
@@ -14,7 +14,7 @@ import { type ListFrame, entityLength, entityProperties, hatchArea, ringArea, ri
 import type { Pt } from './view';
 import { h } from './ui/dom';
 import { type MeasureFormat, angleResult, areaResult, distance3d, distanceResult, pointResult, radiusResult, totalAreaResult } from './measure-result';
-import { currentUcs, dirToUcs, toUcs } from './ucs';
+import { type Ucs, WORLD, currentUcs, dirToUcs, isWorld, toUcs } from './ucs';
 import { displayDirection } from './polar';
 import { type MultiHost, measureMultiple } from './distmulti';
 import { polyPreview } from './draw';
@@ -374,7 +374,8 @@ export function registerCommands(app: App): void {
     title: '질량 특성',
     async run(ctx) {
       const hs = await ctx.getSelection('객체 선택:');
-      const { groups, skipped } = massGroups(hs.map((h) => app.entity(h)));
+      // 지금 UCS로 잰다(737차 — massGroups 주석)
+      const { groups, skipped } = massGroups(hs.map((h) => app.entity(h)), currentUcs(app.active));
       if (skipped) ctx.print(`영역이나 닫힌 객체가 아닌 ${skipped}개는 뺐습니다(3D 솔리드는 2D에서 잴 수 없습니다).`);
       const mp = massPropsOfGroups(groups);
       if (!mp) {
@@ -782,25 +783,47 @@ export function objectArea(e: Entity): { a: number | null; per: number | null } 
 
 /**
  * MASSPROP이 재는 묶음: REGION은 하나씩(ACIS 모서리의 정확한 곡선, 같은 면의 안쪽 고리만 구멍 — 서로 다른 영역은 AutoCAD처럼 더한다),
- * 닫힌 객체(원·닫힌 폴리선·타원·닫힌 스플라인)는 함께 하나의 영역으로(안에 든 것은 구멍 — 영역을 만들지 못하는 이 앱의 대신 쓰는 방법)
+ * 닫힌 객체(원·닫힌 폴리선·타원·닫힌 스플라인)는 함께 하나의 영역으로(안에 든 것은 구멍 — 영역을 만들지 못하는 이 앱의 대신 쓰는 방법).
+ * 좌표는 ucs로 옮겨 잰다(737차 — AutoCAD 도움말 MASSPROP: 결과는 지금 UCS 기준, 지금 UCS의 XY 평면에 놓인 영역의 경계 상자·도심은 그 UCS의 2D 값.
+ * 이 앱의 UCS는 평면 안의 원점·회전뿐이라 모든 영역이 그 평면에 놓인다). 전에는 UCS를 옮겨도 WCS 값이라 ID·LIST(UCS 좌표)와 달랐다
  */
-export function massGroups(ents: readonly (Entity | null | undefined)[]): { groups: RegionLoop[][]; skipped: number } {
+export function massGroups(ents: readonly (Entity | null | undefined)[], ucs: Ucs = WORLD): { groups: RegionLoop[][]; skipped: number } {
   const groups: RegionLoop[][] = [];
   const curves: RegionLoop[] = [];
+  const world = isWorld(ucs);
   let skipped = 0;
   for (const e of ents) {
     if (e?.type === 'REGION') {
-      const g = regionGroups(e);
+      const g = regionGroups(world ? e : regionInUcs(e, ucs));
       if (g.length) groups.push(...g);
       else skipped++;
       continue;
     }
     const r = e ? entityRings(e) : null;
-    if (r) curves.push(...r.map(ringLoop));
+    if (r) curves.push(...r.map((ring) => ringLoop(world ? ring : ringInUcs(ring, ucs))));
     else skipped++;
   }
   if (curves.length) groups.push(curves);
   return { groups, skipped };
+}
+
+/** 평면 고리 [x, y, …]의 UCS 좌표 */
+function ringInUcs(ring: readonly number[], u: Ucs): number[] {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < ring.length; i += 2) {
+    const q = toUcs(u, { x: ring[i]!, y: ring[i + 1]! });
+    out.push(q.x, q.y);
+  }
+  return out;
+}
+
+/** REGION의 모서리 선·정확한 곡선을 UCS 좌표로(평면 안의 돌리기·옮기기라 곡선 꼴·매개변수·방향은 그대로) */
+function regionInUcs(e: AcisEntity, u: Ucs): Pick<AcisEntity, 'wires' | 'acisCurves' | 'acisLoops'> {
+  const P = (p: Vec3): Vec3 => ({ ...toUcs(u, p), z: p.z });
+  const D = (v: Vec3): Vec3 => ({ ...dirToUcs(u, v), z: v.z });
+  const curve = (c: AcisCurve | null): AcisCurve | null =>
+    !c ? c : c.k === 'line' ? { ...c, a: P(c.a), b: P(c.b) } : c.k === 'ell' ? { ...c, c: P(c.c), u: D(c.u), v: D(c.v) } : { ...c, ctrl: c.ctrl.map(P) };
+  return { wires: e.wires?.map((w) => w.map(P)), acisCurves: e.acisCurves?.map(curve), acisLoops: e.acisLoops };
 }
 
 /** MASSPROP·면적이 쓰는 닫힌 고리(REGION은 모서리 선을 이어서, 닫힌 곡선은 잘게 나눠서). 닫히지 않았으면 null */
@@ -843,8 +866,9 @@ function massPropLines(app: App, mp: MassProps): string[] {
     `회전 반경:            X: ${f(mp.rx)}`,
     `                      Y: ${f(mp.ry)}`,
     '도심 기준 주 모멘트와 X-Y 방향:',
-    `                      I: ${n(Math.abs(mp.principal[0]!.i))} 방향 [${mp.principal[0]!.dir.map((v) => v.toFixed(4)).join(' ')}]`,
-    `                      J: ${n(Math.abs(mp.principal[1]!.i))} 방향 [${mp.principal[1]!.dir.map((v) => v.toFixed(4)).join(' ')}]`,
+    // 방향 성분의 끝자리 잡음(1e-12쯤)은 0 — 「-0.0000」이 아니게(737차)
+    `                      I: ${n(Math.abs(mp.principal[0]!.i))} 방향 [${mp.principal[0]!.dir.map((v) => zeroish(v).toFixed(4)).join(' ')}]`,
+    `                      J: ${n(Math.abs(mp.principal[1]!.i))} 방향 [${mp.principal[1]!.dir.map((v) => zeroish(v).toFixed(4)).join(' ')}]`,
   ];
 }
 

@@ -2,6 +2,7 @@
  * MASSPROP(2D 영역 질량 특성)과 REGION 면적: 구멍 있는 영역의 면적·도심·관성 모멘트·주 모멘트.
  * REGION은 ACIS 모서리의 정확한 곡선(원호·넙스)으로 적분하고, 같은 면의 안쪽 고리만 구멍(서로 다른 영역은 더한다).
  * REGION·UNION·SUBTRACT·INTERSECT는 ACIS 형상을 만들어야 해서 대신 쓸 명령을 알린다.
+ * 737차: 측량 좌표(UTM)의 모양은 원점의 같은 모양을 옮긴 값과 같고, MASSPROP(massGroups)은 지금 UCS로 잰다.
  */
 import { describe, expect, it } from 'vitest';
 import type { Entity } from '../../src/core/model';
@@ -185,5 +186,98 @@ describe('REGION: ACIS 모서리의 정확한 곡선', () => {
     await h.run('MASSPROP', [{ sel: [r.handle] }, '']);
     expect(h.printed).toContainEqual(expect.stringMatching(/^면적:\s+314\.1593$/));
     expect(h.printed).toContainEqual(expect.stringMatching(/^둘레:\s+62\.8319$/));
+  });
+});
+
+describe('측량 좌표·UCS(737차)', () => {
+  const reg = (sat: string): Entity => {
+    const e = { ...entityDefaults(), handle: '', type: 'REGION' } as Entity;
+    setAcisShape(e as never, satShape(sat));
+    return e;
+  };
+  // UTM 좌표(원점에서 수백만) — 736차 넓이 시험과 같은 자리
+  const X = 312345.678;
+  const Y = 4123456.789;
+  /** 원점의 같은 모양(near)을 (dx, dy)만큼 옮긴 맞는 값과 견준다: 면적·둘레·주 모멘트·방향은 같고 도심·경계 상자는 옮긴 값, 원점 기준 값은 평행축 정리 */
+  function sameAsMoved(far: ReturnType<typeof massProps>, near: ReturnType<typeof massProps>, dx: number, dy: number) {
+    const f = far!;
+    const n = near!;
+    const A = n.area;
+    const cx = n.centroid[0] + dx;
+    const cy = n.centroid[1] + dy;
+    const icx = n.ix - A * n.centroid[1] ** 2;
+    const icy = n.iy - A * n.centroid[0] ** 2;
+    const icxy = n.ixy - A * n.centroid[0] * n.centroid[1];
+    expect(f.area).toBeCloseTo(A, 6);
+    expect(f.perimeter).toBeCloseTo(n.perimeter, 6);
+    expect(f.centroid[0]).toBeCloseTo(cx, 6);
+    expect(f.centroid[1]).toBeCloseTo(cy, 6);
+    expect(f.box[0]).toBeCloseTo(n.box[0] + dx, 6);
+    expect(f.box[3]).toBeCloseTo(n.box[3] + dy, 6);
+    // 원점 기준 값은 10¹⁵쯤 — 상대 오차로(입력 좌표 자체의 끝자리 1e-11쯤)
+    for (const [got, want] of [
+      [f.ix, icx + A * cy * cy],
+      [f.iy, icy + A * cx * cx],
+      [f.ixy, icxy + A * cx * cy],
+    ] as const)
+      expect(Math.abs(got - want) / Math.abs(want)).toBeLessThan(1e-9);
+    expect(f.rx).toBeCloseTo(Math.sqrt((icx + A * cy * cy) / A), 6);
+    expect(f.ry).toBeCloseTo(Math.sqrt((icy + A * cx * cx) / A), 6);
+    for (const k of [0, 1]) {
+      expect(f.principal[k]!.i).toBeCloseTo(n.principal[k]!.i, 5);
+      expect(f.principal[k]!.dir[0]).toBeCloseTo(n.principal[k]!.dir[0], 6);
+      expect(f.principal[k]!.dir[1]).toBeCloseTo(n.principal[k]!.dir[1], 6);
+    }
+  }
+  it('UTM 좌표의 사각형·구멍 사각형(닫힌 객체)은 원점의 같은 모양을 옮긴 값과 같다(전에는 면적 69.9680·도심 Y 4.27 어긋남·주 모멘트 I −225.78)', () => {
+    const r = (x0: number, y0: number, w: number, h: number) => rect(x0, y0, x0 + w, y0 + h);
+    const far = massProps([r(X, Y, 12.34, 5.67)])!;
+    sameAsMoved(far, massProps([r(0, 0, 12.34, 5.67)]), X, Y);
+    expect(far.area).toBeCloseTo(69.9678, 7);
+    expect(far.principal[0]!.i).toBeCloseTo((12.34 * 5.67 ** 3) / 12, 5);
+    sameAsMoved(massProps([r(X, Y, 10, 6), r(X + 2, Y + 2, 2, 2)]), massProps([r(0, 0, 10, 6), r(2, 2, 2, 2)]), X, Y);
+    // TM 좌표(736차의 3.3 × 2.2 — 넓이 7.259995였던 것)
+    sameAsMoved(massProps([r(200123.456, 550321.987, 3.3, 2.2)]), massProps([r(0, 0, 3.3, 2.2)]), 200123.456, 550321.987);
+  });
+  it('UTM 좌표의 REGION(ACIS 원·구멍 원·두 영역)도 원점의 같은 영역을 옮긴 값과 같다', () => {
+    const at = (sat: string) => massPropsOfGroups(regionGroups(reg(sat) as never));
+    sameAsMoved(at(circlesFaceSat([[X, Y, 10]])), at(circlesFaceSat([[0, 0, 10]])), X, Y);
+    sameAsMoved(at(circlesFaceSat([[X, Y, 10], [X + 3, Y, 2]])), at(circlesFaceSat([[0, 0, 10], [3, 0, 2]])), X, Y);
+    // 서로 다른 REGION 둘을 더해도(묶음마다 기준점이 다르다)
+    const two = (dx: number, dy: number) => massPropsOfGroups(massGroups([reg(circlesFaceSat([[dx, dy, 10]])), reg(circlesFaceSat([[dx + 30, dy + 5, 4]]))]).groups);
+    sameAsMoved(two(X, Y), two(0, 0), X, Y);
+    // REGION의 AREA·LIST 면적(objectArea)도
+    expect(objectArea(reg(circlesFaceSat([[X, Y, 10]])))!.a).toBeCloseTo(Math.PI * 100, 7);
+  });
+  it('MASSPROP은 지금 UCS로 잰다: UCS 원점·X축을 옮기면 UCS 좌표에 그린 같은 모양과 같은 값(AutoCAD 도움말 — 결과는 지금 UCS 기준)', () => {
+    const a = Math.PI / 6;
+    const u = { ox: X, oy: Y, angle: a };
+    const W = (x: number, y: number): [number, number] => [X + x * Math.cos(a) - y * Math.sin(a), Y + x * Math.sin(a) + y * Math.cos(a)];
+    // 닫힌 폴리선: UCS 좌표 (0, 0)~(10, 6) 사각형을 WCS로 그린 것
+    const pl = lw([W(0, 0), W(10, 0), W(10, 6), W(0, 6)], true);
+    const inUcs = massPropsOfGroups(massGroups([pl], u).groups)!;
+    const local = massProps([rect(0, 0, 10, 6)])!;
+    expect(inUcs.box.map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 10, 6]);
+    expect(inUcs.centroid.map((v) => +v.toFixed(6) + 0)).toEqual([5, 3]);
+    expect(inUcs.ix).toBeCloseTo(local.ix, 6);
+    expect(inUcs.iy).toBeCloseTo(local.iy, 6);
+    expect(inUcs.ixy).toBeCloseTo(local.ixy, 6);
+    expect(inUcs.principal[0]!.i).toBeCloseTo(local.principal[0]!.i, 6);
+    // 주 방향도 원점의 같은 모양과 같은 [1 0]·[0 1](전에는 끝자리 잡음으로 [-1 -0]·[-0 -1] — 축에 거의 나란할 때 작은 두 수의 비)
+    expect(inUcs.principal.map((p) => p.dir.map((v) => +v.toFixed(9) + 0))).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    // 표준 UCS(기본)면 WCS 값 그대로
+    expect(massPropsOfGroups(massGroups([pl]).groups)!.centroid[0]).toBeCloseTo(W(5, 3)[0], 6);
+    // REGION(ACIS 원 — 중심·축 방향 벡터도 UCS로): UCS (3, 4)에 r = 2
+    const [cx, cy] = W(3, 4);
+    const rg = reg(circlesFaceSat([[cx, cy, 2]]));
+    const mp = massPropsOfGroups(massGroups([rg], u).groups)!;
+    expect(mp.box.map((v) => +v.toFixed(6) + 0)).toEqual([1, 2, 5, 6]);
+    expect(mp.centroid.map((v) => +v.toFixed(6) + 0)).toEqual([3, 4]);
+    expect(mp.ix).toBeCloseTo((Math.PI * 16) / 4 + Math.PI * 4 * 16, 6);
+    expect(mp.iy).toBeCloseTo((Math.PI * 16) / 4 + Math.PI * 4 * 9, 6);
+    expect(mp.ixy).toBeCloseTo(Math.PI * 4 * 12, 6);
   });
 });

@@ -12,6 +12,7 @@
  * 나) 저장 두 번 누르기·저장하는 동안(엔진 저장을 붙잡음) 1.5초 뒤 또 누르기는 엔진 저장·내려받기 하나(405차가 고침 — QSAVE가 그 도면의 저장을 함께 기다림).
  *     대조: 저장이 끝난 뒤 다시 누르면 다시 저장.
  * 다) 상태 막대 켜고 끄기를 한 번·두 번 누르면 보이는 켜짐(on)·aria-pressed가 실제와 같다(405차가 고침 — aria-pressed, 385차에 보고 둔 (1)).
+ *     리본 「선가중치」(켜짐 표시를 보이는 리본 단추 하나)도 aria-pressed가 실제와 같다(737차가 고침).
  * 라) 단추는 손가락 두 번 톡 확대·두 번 누르기 글 고르기를 하지 않는다(styles.css button 규칙 — 405차가 고침), 그리기 영역은 그대로.
  * 마) 메뉴 항목 「저장」을 두 번 누르면 둘째가 그 뒤 리본 단추를 누르지 않고, 상자를 연 단추를 두 번 누르면 상자가 남고 초점이 상자 안이며,
  *     같은 알림·「명령: …」 줄이 두 번 남지 않는다.
@@ -519,6 +520,39 @@ describe('다) 상태 막대 켜고 끄기는 화면 표시·aria-pressed가 실
       if (real() !== v0) press(b, 1);
       await quiet();
     }
+    expect(fails).toEqual([]);
+  });
+
+  it('737차: 리본 「선가중치」도 켜짐 표시(on)와 aria-pressed가 실제와 같다 — 상태 막대로 켜도, 리본으로 켜고 꺼도(전에는 on만이라 화면 읽기에 눌림이 가지 않았다)', async () => {
+    const fails: string[] = [];
+    // 선가중치가 있는 리본 탭으로(고른 탭을 다시 누르면 리본을 접으므로 둘째 탭부터 — 가) 확대 꼴)
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.ribbon-tabs [role="tab"]')];
+    for (let i = 1; i < tabs().length && !ribbon('LWDISPLAY'); i++) {
+      tabs()[i]!.click();
+      await quiet();
+    }
+    const real = () => !!app.view.lwDisplay;
+    const check = (when: string) => {
+      const b = ribbon('LWDISPLAY');
+      if (!b) return void fails.push(`${when}: 리본에 선가중치(LWDISPLAY) 단추가 없음`);
+      const v = real();
+      if (b.classList.contains('on') !== v) fails.push(`${when}: 리본 켜짐 표시 ${b.classList.contains('on')} ≠ 실제 ${v}`);
+      if (b.getAttribute('aria-pressed') !== String(v)) fails.push(`${when}: 리본 aria-pressed ${b.getAttribute('aria-pressed')} ≠ 실제 ${v}`);
+    };
+    const v0 = real();
+    check('처음');
+    press(shell().statusBtns.lw!, 1);
+    await quiet();
+    if (real() === v0) fails.push('상태 막대 선가중치를 눌러도 그대로');
+    check('상태 막대로 바꾼 뒤');
+    tick(600);
+    press(ribbon('LWDISPLAY')!, 1);
+    await quiet();
+    if (real() !== v0) fails.push('리본 선가중치를 눌러도 그대로');
+    check('리본으로 되돌린 뒤');
+    tick(600);
+    tabs()[0]!.click();
+    await quiet();
     expect(fails).toEqual([]);
   });
 });
