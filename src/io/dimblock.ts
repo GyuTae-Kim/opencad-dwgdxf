@@ -7,14 +7,36 @@
  * (render/build.ts dimension → edit/dim/generate.ts generateDimensionGeometry), 쓰기는 DXF가 빈 *Dn 블록(block.missing)으로, DWG가 블록 이름 빈칸(블록 핸들 0)으로
  * 써 — 같은 치수가 형식마다 달랐고 어느 쪽도 다른 프로그램에서 보이지 않았다. 이제 화면과 같은 생성기로 *Dn 블록을 짓고(없는 이름이면 그 이름으로),
  * 도면에 없는 기본 화살촉 블록과 정의점 도면층도 치수 명령(app/dimcmds.ts dimensionBlockOps)처럼 더한다.
- * 생성기가 아무것도 내지 못하면 이름만 정해 둔다(두 쓰기가 전의 DXF처럼 빈 블록 정의를 만들고 block.missing으로 알린다). 원래 문서는 바꾸지 않는다
+ * 생성기가 아무것도 내지 못하면 이름만 정해 둔다(두 쓰기가 전의 DXF처럼 빈 블록 정의를 만들고 block.missing으로 알린다). 원래 문서는 바꾸지 않는다.
+ * 732차: 블록은 있으나 비어 있는 치수도 — 화면은 블록이 비면 생성기로 그리는데(render/build.ts dimension `b.entities.length`) 쓰기는 빈 블록 그대로 써
+ * AutoCAD에서 그 치수가 보이지 않았다(ezdxf 「Tutorial for Linear Dimensions」: AutoCAD는 치수 객체만으로 치수선을 보이지 않고 그 모양이 든 익명 블록이 있어야 한다).
+ * 그 치수 하나만 가리키는 익명 블록이면 그 블록을 채우고(이름·핸들 그대로), 다른 객체도 가리키거나 이름 있는·외부 참조 블록이면 새 *Dn으로 지어 그 블록은 그대로 둔다.
+ * 732차: 표(ACAD_TABLE — 표 그림 블록 *Tn을 가리키는 블록 참조)도 같은 규칙 — 그림 블록이 없거나(이름 없음·없는 블록) 비어 있으면 셀 자료로 표 만들기와 같은 그림
+ * (edit/table/build.ts tablePicture)을 지어 쓴다. 화면도 같은 그림으로 그린다(render/build.ts). 전에는 화면이 그리지 않고 이름 없는 표는 쓰기가 뺐다(730차 unwritable).
+ * 지을 수 없으면(행·열 없음) 전처럼 둔다
  */
-import type { BlockDef, BlockRecord, CadDocument, DimensionEntity, Entity } from '../core/model';
+import type { BlockDef, BlockRecord, CadDocument, DimensionEntity, Entity, TableEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { defpointsLayerDef, generateDimensionGeometry } from '../edit/dim/generate';
+import { tablePicture } from '../edit/table/build';
 
-/** 그림 블록을 지어야 하는 치수인지(이름이 없거나 도면에 없는 블록을 가리킴) */
-const needsBlock = (doc: CadDocument, e: Entity): e is DimensionEntity => e.type === 'DIMENSION' && (!e.block || !doc.blocks.has(tableKey(e.block)));
+/** 그림 블록을 지어야 하는 치수·표인지(이름이 없거나, 도면에 없거나 비어 있는 블록을 가리킴 — 화면이 지어 그리는 때와 같다) */
+const needsBlock = (doc: CadDocument, e: Entity): e is DimensionEntity | TableEntity =>
+  (e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && !doc.blocks.get(tableKey(e.block || ''))?.entities.length;
+
+/** 치수 그림(생성기 — 화살촉 블록·정의점 도면층과 함께) 또는 표 그림. 지을 수 없으면 null */
+function picture(doc: CadDocument, e: DimensionEntity | TableEntity): { entities: Entity[]; dim?: ReturnType<typeof generateDimensionGeometry> } | null {
+  try {
+    if (e.type === 'ACAD_TABLE') {
+      const entities = tablePicture(e, doc);
+      return entities?.length ? { entities } : null;
+    }
+    const g = generateDimensionGeometry(doc, e);
+    return g?.entities.length ? { entities: g.entities, dim: g } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function dimBlocksForWrite(doc: CadDocument): CadDocument {
   let any = false;
@@ -29,21 +51,34 @@ export function dimBlocksForWrite(doc: CadDocument): CadDocument {
   const layers = new Map(doc.layers);
   const entityIndex = new Map(doc.entityIndex);
   const out: CadDocument = { ...doc, blocks, blockRecords, layers, entityIndex };
-  // 새 *Dn 이름: 도면의 블록·블록 레코드와 다른 객체가 가리키는 이름을 피한다
+  // 새 *Dn·*Tn 이름: 도면의 블록·블록 레코드와 다른 객체가 가리키는 이름을 피한다. refs: 블록을 가리키는 객체 수(빈 블록을 채워도 되는지 — 732차)
   const taken = new Set<string>([...doc.blocks.keys(), ...doc.blockRecords.keys()]);
-  for (const b of doc.blocks.values()) for (const e of b.entities) if ((e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && e.block) taken.add(tableKey(e.block));
-  let n = 0;
-  const nextName = (): string => {
+  const refs = new Map<string, number>();
+  for (const b of doc.blocks.values())
+    for (const e of b.entities)
+      if ((e.type === 'INSERT' || e.type === 'DIMENSION' || e.type === 'ACAD_TABLE') && e.block) {
+        const k = tableKey(e.block);
+        taken.add(k);
+        refs.set(k, (refs.get(k) ?? 0) + 1);
+      }
+  /** 이 쓰기에서 지은 블록 */
+  const built = new Set<string>();
+  const seq = { D: 0, T: 0 };
+  /** 새 익명 이름 — 치수 *Dn, 표 *Tn */
+  const nextName = (kind: 'D' | 'T'): string => {
     let name: string;
-    do name = `*D${++n}`;
+    do name = `*${kind}${++seq[kind]}`;
     while (taken.has(tableKey(name)));
     taken.add(tableKey(name));
     return name;
   };
   const addBlock = (name: string, entities: Entity[], anonymous: boolean): void => {
     const key = tableKey(name);
-    const def: BlockDef = { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: anonymous ? 1 : 0, entities };
+    // 732차: 비어 있던 블록은 이름·핸들·플래그를 두고 내용만(치수 블록 그림은 기준점 0의 치수 좌표 — 화면도 기준점을 빼지 않는다)
+    const was = blocks.get(key);
+    const def: BlockDef = was ? { ...was, basePoint: { x: 0, y: 0, z: 0 }, entities } : { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: anonymous ? 1 : 0, entities };
     blocks.set(key, def);
+    built.add(key);
     if (!blockRecords.has(key)) {
       const rec: BlockRecord = { name, handle: '', flags: anonymous ? 1 : 0, insertUnits: 0, explodable: true, scalable: true };
       blockRecords.set(key, rec);
@@ -53,21 +88,23 @@ export function dimBlocksForWrite(doc: CadDocument): CadDocument {
     if (!b.entities.some((e) => needsBlock(doc, e))) continue;
     const list = b.entities.map((e) => {
       // 같은 쓰기 안에서 먼저 지은 블록(없던 이름을 가리키는 치수 둘)은 다시 짓지 않는다
-      if (!needsBlock(doc, e) || (e.block && blocks.has(tableKey(e.block)))) return e;
-      let g: ReturnType<typeof generateDimensionGeometry> | null = null;
-      try {
-        g = generateDimensionGeometry(doc, e);
-      } catch {
-        g = null;
-      }
-      const name = e.block || nextName();
-      if (g?.entities.length) {
-        for (const ab of g.arrowBlocks) if (!blocks.has(tableKey(ab.name))) addBlock(ab.name, ab.entities, false);
-        if (g.defpointsLayer && !layers.has(tableKey(g.defpointsLayer))) layers.set(tableKey(g.defpointsLayer), defpointsLayerDef(doc, g.defpointsLayer, ''));
+      if (!needsBlock(doc, e) || (e.block && built.has(tableKey(e.block)))) return e;
+      const g = picture(doc, e);
+      const table = e.type === 'ACAD_TABLE';
+      // 비어 있는 블록(732차): 이 객체 하나만 가리키는 익명 블록만 채운다 — 다른 객체도 가리키거나 이름 있는·외부 참조 블록이면 새 이름으로(그 블록은 그대로).
+      // 지을 수 없으면 전처럼 그 빈 블록을 가리킨 채 둔다. 표는 지을 수 없으면 이름도 정하지 않는다(이름 없는 표는 전처럼 쓰기가 빼고 묻는다 — 730차)
+      const empty = e.block ? doc.blocks.get(tableKey(e.block)) : undefined;
+      if ((empty || table) && !g) return e;
+      const fill = !empty || ((empty.flags & 1 || empty.name.startsWith('*')) && !(empty.flags & 4) && refs.get(tableKey(e.block)) === 1);
+      const name = (fill && e.block) || nextName(table ? 'T' : 'D');
+      if (g) {
+        for (const ab of g.dim?.arrowBlocks ?? []) if (!blocks.has(tableKey(ab.name))) addBlock(ab.name, ab.entities, false);
+        const dp = g.dim?.defpointsLayer;
+        if (dp && !layers.has(tableKey(dp))) layers.set(tableKey(dp), defpointsLayerDef(doc, dp, ''));
         addBlock(name, g.entities, name.startsWith('*'));
       }
       if (name === e.block) return e;
-      const c: DimensionEntity = { ...e, block: name };
+      const c: DimensionEntity | TableEntity = { ...e, block: name };
       if (c.handle) entityIndex.set(c.handle, c);
       return c;
     });

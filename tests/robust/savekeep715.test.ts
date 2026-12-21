@@ -1034,7 +1034,8 @@ describe('728차 ① 쓰기가 실제로 통째로 뺀 도형의 값은 「객�
     'UNKNOWN(그림 없음)': () => ({ ...props(), type: 'UNKNOWN', originalType: 'ACME_THING' }) as Entity,
     'SHAPE(이름 없음)': () => ({ ...props(), type: 'SHAPE', insert: p(0, 0), size: 1, name: '', rotation: 0, widthFactor: 1, oblique: 0 }) as Entity,
     'ELLIPSE(축 0)': () => ({ ...props(), type: 'ELLIPSE', center: p(0, 0), majorAxis: p(0, 0), ratio: 0.5, startParam: 0, endParam: Math.PI * 2 }) as Entity,
-    'ACAD_TABLE(그림 블록 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+    // 732차: 행·열이 있는 표는 쓰기가 셀 자료로 그림 블록을 지어 쓴다(io/dimblock.ts) — 통째로 빼는 것은 행·열도 없는 표
+    'ACAD_TABLE(그림 블록·행·열 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 0, columns: 0, rowHeights: [], columnWidths: [] }) as unknown as Entity,
     'IMAGE(정의 없음)': () => ({ ...props(), type: 'IMAGE', insert: p(0, 0), u: p(1, 0), v: p(0, 1), size: { x: 10, y: 10 }, flags: 7, clip: false, brightness: 50, contrast: 50, fade: 0, clipBoundary: [] }) as unknown as Entity,
   };
   const docWith = (e: Entity, key = MODEL_SPACE): CadDocument => {
@@ -1083,7 +1084,8 @@ describe('729차 ①② DWG R2000·R2004도 쓰기가 실제로 통째로 뺀 �
     BODY: () => ({ ...props(), type: 'BODY' }) as Entity,
     SURFACE: () => ({ ...props(), type: 'SURFACE' }) as Entity,
     'UNKNOWN(그림 없음)': () => ({ ...props(), type: 'UNKNOWN', originalType: 'ACME_THING' }) as Entity,
-    'ACAD_TABLE(그림 블록 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+    // 732차: 행·열이 있는 표는 쓰기가 셀 자료로 그림 블록을 지어 쓴다(io/dimblock.ts) — 통째로 빼는 것은 행·열도 없는 표
+    'ACAD_TABLE(그림 블록·행·열 없음)': () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 0, columns: 0, rowHeights: [], columnWidths: [] }) as unknown as Entity,
   };
   /**
    * 칸이 빠진 이미지(728차가 「정의 없는 이미지」로 둔 표본 — u·v·size·flags 이름이 모델과 달라 uVector·imageSize가 없다): DWG 쓰기가 본문을 쓰다 실패해 뺀다(dwg.write_entity_failed).
@@ -1214,8 +1216,9 @@ describe('730차 ① 어느 형식으로도 그대로 쓸 수 없는 도형(모�
     'IMAGE(없는 정의 핸들)': [() => image('FFF0'), () => 'IMAGEDEF가 없거나 R12라 IMAGE를 쓰지 않았습니다. (1)'],
     'PDFUNDERLAY(정의 없음)': [() => underlay('PDFUNDERLAY'), () => `${UNDERLAY}PDFUNDERLAY`],
     'DWFUNDERLAY(정의 없음)': [() => underlay('DWFUNDERLAY'), () => `${UNDERLAY}DWFUNDERLAY`],
-    'ACAD_TABLE(그림 블록 이름 없음)': [
-      () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] }) as unknown as Entity,
+    // 732차: 행·열이 있는 표는 셀 자료로 그림 블록을 지어 쓴다(io/dimblock.ts — 아래 732차 ③) — 빼는 것은 그림을 지을 수 없는(행·열 없는) 표
+    'ACAD_TABLE(그림 블록 이름·행·열 없음)': [
+      () => ({ ...props(), type: 'ACAD_TABLE', block: '', insert: p(0, 0), direction: p(1, 0), scale: p(1, 1, 1), rotation: 0, rows: 0, columns: 0, rowHeights: [], columnWidths: [] }) as unknown as Entity,
       (ver) => (ver < 1018 ? '이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다. (1)' : '그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다. (1)'),
     ],
   };
@@ -1250,8 +1253,8 @@ describe('730차 ① 어느 형식으로도 그대로 쓸 수 없는 도형(모�
     expect(back.map((e) => (e.type === 'SHAPE' ? e.shapeNumber : e.type))).toEqual(r12(f) ? [] : [5]);
   });
 
-  it.each(FORMATS)('가드 — $ext AC$ver: 없는 블록을 가리키는 표(이름은 있음)는 전처럼 빈 블록을 만들어 쓴다(R2004 뒤 표, 그 전 블록 참조)', (f) => {
-    const t = KINDS['ACAD_TABLE(그림 블록 이름 없음)']![0]() as TableEntity;
+  it.each(FORMATS)('가드 — $ext AC$ver: 없는 블록을 가리키는 표(이름은 있음)는 빼지 않고 그 이름으로 쓴다(R2004 뒤 표, 그 전 블록 참조 — 732차부터 그 블록에 셀 자료의 그림)', (f) => {
+    const t = { ...(KINDS['ACAD_TABLE(그림 블록 이름·행·열 없음)']![0]() as TableEntity), rows: 1, columns: 1, rowHeights: [1], columnWidths: [1] };
     t.block = '*T99';
     const back = readCadFile(writeAs(docWith(t), f).data).blocks.get(MODEL_SPACE)!.entities;
     expect(back.map((e) => `${e.type} ${(e as { block?: string }).block}`)).toEqual([f.ver < 1018 ? 'INSERT *T99' : 'ACAD_TABLE *T99']);
@@ -1433,5 +1436,133 @@ describe('731차 ③ 비가 AutoCAD 범위(1E-6~1) 밖인 타원 — DWG도 DXF�
       const [back] = modelOf(writeAs(docWith(ellipse(ratio, 0, Math.PI * 2)), f).data) as EllipseEntity[];
       expect([back!.ratio, back!.majorAxis.x, back!.majorAxis.y], `비 ${ratio}`).toEqual([want, 10, 0]);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 732차
+// ---------------------------------------------------------------------------
+
+describe('732차 ② 블록은 있으나 비어 있는 치수 — 화면처럼 쓰기도 그 그림으로 블록을 채운다(전에는 모든 판에서 빈 블록 그대로 — AutoCAD에서 보이지 않음)', () => {
+  /** 회전 선형 치수(0,0)–(10,0), 치수선 y = 5, 블록 이름 block. type: 70 */
+  const dim = (handle: string, block: string, type = 0): string[] => [
+    '0', 'DIMENSION', '5', handle, '8', '0', '2', block,
+    '10', '0', '20', '5', '30', '0', '11', '5', '21', '6', '31', '0', '70', String(type), '3', 'Standard',
+    '13', '0', '23', '0', '33', '0', '14', '10', '24', '0', '34', '0', '50', '0',
+  ];
+  /** 빈 블록 정의(익명이면 70 = 1) */
+  const emptyBlock = (handle: string, name: string, anonymous: boolean): string[] => ['0', 'BLOCK', '5', handle, '8', '0', '2', name, '70', anonymous ? '1' : '0', '10', '0', '20', '0', '30', '0', '3', name, '1', '', '0', 'ENDBLK', '5', `${handle}E`, '8', '0'];
+  /** 블록 구역·도형 구역으로 읽은 도면 */
+  const blocksDoc = (blocks: string[], ents: string[]): CadDocument =>
+    readCadFile(new TextEncoder().encode(['0', 'SECTION', '2', 'BLOCKS', ...blocks, '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...ents, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')));
+  /** 화면: 선분 수와 둘레 상자(넷째 자리까지) */
+  const screen = (doc: CadDocument) => {
+    const s = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null) });
+    const drawn = s.list.chunks.filter((c) => c.segCount > 0);
+    const r = (v: number) => Math.round(v * 1e4) / 1e4;
+    return {
+      segs: s.list.chunks.reduce((a, c) => a + c.segCount, 0),
+      box: drawn.length ? [Math.min(...drawn.map((c) => c.minX)), Math.min(...drawn.map((c) => c.minY)), Math.max(...drawn.map((c) => c.maxX)), Math.max(...drawn.map((c) => c.maxY))].map(r) : [],
+      generated: s.warnings.some((w) => w.code === 'dimension.generated'),
+    };
+  };
+  /** 다시 읽은 모형 공간: 치수는 「블록 이름:그 블록의 객체 수」, 블록 참조는 「INSERT 이름:객체 수」 */
+  const model = (data: Uint8Array) => {
+    const back = readCadFile(data);
+    const n = (name: string) => back.blocks.get(tableKey(name))?.entities.length ?? '없음';
+    return back.blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'DIMENSION' ? `${e.block}:${n(e.block)}` : e.type === 'INSERT' ? `INSERT ${e.block}:${n(e.block)}` : e.type));
+  };
+
+  it.each(FORMATS)('$ext AC$ver: 그 치수 하나만 가리키는 빈 익명 블록(*D1)은 그 이름 그대로 채운다 — 다시 열면 그 블록으로 화면과 같게 그린다, 묻지 않는다', (f) => {
+    const doc = blocksDoc(emptyBlock('B1', '*D1', true), dim('E1', '*D1'));
+    const want = screen(doc);
+    expect(want.generated).toBe(true);
+    const w = writeAs(doc, f);
+    const [d] = model(w.data);
+    expect(d!.split(':')[0]).toBe('*D1');
+    expect(Number(d!.split(':')[1])).toBeGreaterThan(0);
+    const got = screen(readCadFile(w.data));
+    expect(got.generated).toBe(false);
+    expect({ ...got, generated: true }).toEqual(want);
+    expect(w.warnings.map((x) => x.code)).not.toContain('block.missing');
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(r12(f) ? ['R12에 없는 MTEXT를 줄마다 TEXT로 썼습니다. (1)'] : []);
+  });
+
+  it.each(FORMATS)('$ext AC$ver: 빈 블록을 다른 객체도 가리키면(치수 둘·이름 있는 블록의 블록 참조) 그 블록은 그대로 두고 치수마다 새 *Dn으로 짓는다', (f) => {
+    const doc = blocksDoc(
+      [...emptyBlock('B1', '*D1', true), ...emptyBlock('B2', 'DIMPIC', false)],
+      [...dim('E1', '*D1'), ...dim('E2', '*D1'), ...dim('E3', 'DIMPIC'), '0', 'INSERT', '5', 'E4', '8', '0', '2', 'DIMPIC', '10', '0', '20', '0', '30', '0'],
+    );
+    const got = model(writeAs(doc, f).data);
+    const names = got.slice(0, 3).map((x) => x.split(':')[0]);
+    expect(names.every((x) => /^\*D\d+$/.test(x!) && x !== '*D1')).toBe(true);
+    expect(new Set(names).size).toBe(3);
+    for (const x of got.slice(0, 3)) expect(Number(x.split(':')[1])).toBeGreaterThan(0);
+    // 이름 있는 블록의 블록 참조는 빈 블록 그대로(치수 그림을 넣지 않는다)
+    expect(got[3]).toBe('INSERT DIMPIC:0');
+  });
+
+  it.each(FORMATS)('가드 — $ext AC$ver: 그림을 지을 수 없는 치수(종류 7)는 전처럼 그 빈 블록을 가리킨 채 — 새 이름·알림 없음', (f) => {
+    const w = writeAs(blocksDoc(emptyBlock('B1', '*D1', true), dim('E1', '*D1', 7)), f);
+    expect(model(w.data)).toEqual(['*D1:0']);
+    expect(w.warnings.map((x) => x.code)).not.toContain('block.missing');
+  });
+});
+
+describe('732차 ③ 그림 블록이 없거나 비어 있는 표(ACAD_TABLE) — 화면과 쓰기 모두 셀 자료로 표 만들기와 같은 그림을 지어 그리고 쓴다(전에는 화면에 없고 이름 없는 표는 쓰기가 뺐다)', () => {
+  /** 2×2 표(행 높이 10, 열 너비 30, 셀 문자 A~D). block: 그림 블록 이름 */
+  const table = (block: string, handle = 'A732'): TableEntity =>
+    ({ ...entityDefaults(), type: 'ACAD_TABLE', handle, block, insert: { x: 5, y: 7, z: 0 }, direction: { x: 1, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, rows: 2, columns: 2, rowHeights: [10, 10], columnWidths: [30, 30], cells: ['A', 'B', 'C', 'D'].map((text) => ({ text })) }) as unknown as TableEntity;
+  const docWith = (...es: Entity[]): CadDocument => {
+    const doc = createNewDocument('metric');
+    for (const e of es) {
+      doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+      doc.entityIndex.set(e.handle, e);
+    }
+    return doc;
+  };
+  const emptyAnon = (doc: CadDocument, name: string): void => void doc.blocks.set(tableKey(name), { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: [] });
+  /** 화면: 선분 수와 둘레 상자(넷째 자리까지) */
+  const screen = (doc: CadDocument) => {
+    const s = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null) });
+    const drawn = s.list.chunks.filter((c) => c.segCount > 0);
+    const r = (v: number) => Math.round(v * 1e4) / 1e4;
+    return { segs: s.list.chunks.reduce((a, c) => a + c.segCount, 0), box: drawn.length ? [Math.min(...drawn.map((c) => c.minX)), Math.min(...drawn.map((c) => c.minY)), Math.max(...drawn.map((c) => c.maxX)), Math.max(...drawn.map((c) => c.maxY))].map(r) : [] };
+  };
+  /** 다시 읽은 모형 공간: 「종류 블록 이름:그 블록의 객체 수」 */
+  const model = (data: Uint8Array) => {
+    const back = readCadFile(data);
+    return back.blocks.get(MODEL_SPACE)!.entities.map((e) => `${e.type} ${(e as { block?: string }).block}:${back.blocks.get(tableKey((e as { block?: string }).block ?? ''))?.entities.length ?? '없음'}`);
+  };
+
+  it('화면: 그림 블록이 없거나(이름 없음·없는 *T99) 비어 있는 표도 셀 자료로 지어 그린다 — 앱이 만든 블록이 있는 같은 표와 같게', () => {
+    const want = screen(readCadFile(writeDwg(docWith(table('')), { version: 'AC1032' }).data));
+    expect(want.segs).toBeGreaterThan(0);
+    expect(screen(docWith(table('')))).toEqual(want);
+    expect(screen(docWith(table('*T99')))).toEqual(want);
+    const doc = docWith(table('*T1'));
+    emptyAnon(doc, '*T1');
+    expect(screen(doc)).toEqual(want);
+  });
+
+  it.each(FORMATS)('$ext AC$ver: 이름 없는 표 — *T1 블록을 지어 쓰고, 다시 열면 그 블록으로 화면과 같게 그린다. 저장 전 확인은 블록이 있는 같은 표를 그 판으로 쓸 때와 같다', (f) => {
+    const doc = docWith(table(''));
+    const want = screen(doc);
+    const w = writeAs(doc, f);
+    const [t] = model(w.data);
+    expect(t!.split(':')[0]).toBe(f.ver < 1018 ? 'INSERT *T1' : 'ACAD_TABLE *T1');
+    expect(Number(t!.split(':')[1])).toBeGreaterThan(0);
+    expect(screen(readCadFile(w.data))).toEqual(want);
+    const withBlock = readCadFile(writeDwg(doc, { version: 'AC1032' }).data);
+    expect(saveLossLines(saveLosses(w.warnings))).toEqual(saveLossLines(saveLosses(writeAs(withBlock, f).warnings)));
+    expect(w.warnings.map((x) => x.code)).not.toContain('entity.table_dropped');
+  });
+
+  it.each(FORMATS)('$ext AC$ver: 비어 있는 익명 블록(*T1)을 가리키는 표는 그 블록을 채우고, 없는 블록(*T99)을 가리키는 표는 그 이름으로 짓는다', (f) => {
+    const doc = docWith(table('*T1', 'A1'), table('*T99', 'A2'));
+    emptyAnon(doc, '*T1');
+    const got = model(writeAs(doc, f).data);
+    expect(got.map((x) => x.split(':')[0])).toEqual(f.ver < 1018 ? ['INSERT *T1', 'INSERT *T99'] : ['ACAD_TABLE *T1', 'ACAD_TABLE *T99']);
+    for (const x of got) expect(Number(x.split(':')[1])).toBeGreaterThan(0);
   });
 });

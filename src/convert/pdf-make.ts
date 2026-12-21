@@ -12,13 +12,13 @@
 import { DocState } from '../app/docstate';
 import { type EngineClient, EngineError, type OpenResult } from '../app/engine';
 import { type Page, PT_PER_MM, pdfDocument } from '../app/export';
-import { loadFonts } from '../app/fontstore';
 import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
 import { type SceneRenderer, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
 import type { GpuScene } from '../render/webgl';
 import { type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
 import { outputName } from './rules';
+import { StoredShx } from './fonts';
 
 /** 「배치 모두」로 그릴 배치: 모형 밖 배치를 탭 순서대로, 그림이 없는 배치는 뺀다 */
 export function drawnLayouts(doc: CadDocument, modelDrawn: boolean): Layout[] {
@@ -74,12 +74,14 @@ function openShare(stage: string, f: number): number {
 }
 
 export class PdfMaker {
-  /** 보관한 SHX 글꼴을 워커에 넣었는가(처음 만들 때 한 번) */
-  private fonts?: Promise<void>;
+  /** 보관한 SHX 글꼴 넣기(처음 만들 때 한 번 — 732차 버전 변환과 같은 fonts.ts) */
+  private readonly fonts: StoredShx;
   /** 끊은 횟수 — 만들기는 시작 때 쥔 값이 글꼴 읽기 뒤 달라졌으면 끊긴 것(679차) */
   private cancels = 0;
 
-  constructor(private readonly engine: PdfEngine) {}
+  constructor(private readonly engine: PdfEngine) {
+    this.fonts = new StoredShx(engine);
+  }
 
   /**
    * 돌던 만들기를 멈춘다(674차 — 비우기·다시 처리): 엔진이 워커를 껐으면 다음 파일에 글꼴을 새 워커에 다시 넣는다.
@@ -87,23 +89,13 @@ export class PdfMaker {
    */
   cancel(): void {
     this.cancels++;
-    if (this.engine.cancel()) this.fonts = undefined;
-  }
-
-  /** 보관한 SHX 글꼴(편집기에서 불러 둔 것 — app/fontstore.ts)을 워커 문자 엔진에 넣는다. 못 읽으면 대체 글꼴 그대로 */
-  private restoreFonts(): Promise<void> {
-    return (this.fonts ??= loadFonts().then(
-      (files) => {
-        if (files.length) this.engine.shx(files);
-      },
-      () => undefined,
-    ));
+    if (this.engine.cancel()) this.fonts.lost();
   }
 
   /** 파일 하나를 PDF로. data는 워커로 옮긴다. 실패는 PdfError(읽기 실패는 opened 거짓) */
   async make(file: File, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void): Promise<PdfResult> {
     const mine = this.cancels;
-    await this.restoreFonts();
+    await this.fonts.ready();
     if (mine !== this.cancels) throw new PdfError('worker', '', false);
     let opened: OpenResult;
     try {

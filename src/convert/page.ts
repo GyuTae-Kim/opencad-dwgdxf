@@ -43,9 +43,10 @@ export function mountConverter(root: HTMLElement, engine: ConvertEngine): Conver
     return targetOf(v === 'dxf' ? dxfVersion.value : v) ?? targetOf(DEFAULT_TARGET)!;
   };
 
+  let queue: ConvertQueue | undefined;
   return mountFileTool<ConvertTarget, JobResult>(root, {
     page: PAGE,
-    queue: (hooks) => new ConvertQueue(engine, selected(), hooks),
+    queue: (hooks) => (queue = new ConvertQueue(engine, selected(), hooks)),
     selected,
     same: (a, b) => a.value === b.value,
     inputs: [...radios, dxfVersion],
@@ -57,6 +58,7 @@ export function mountConverter(root: HTMLElement, engine: ConvertEngine): Conver
     extra: (r) => [lossDetails(r)],
     zipName: zipFileName,
     format: (t) => t.format,
-    abort: () => void engine.cancel?.(),
+    // 워커를 끄면 보관한 SHX 글꼴을 다음 파일 앞에 다시 넣는다(732차 — queue.ts)
+    abort: () => queue?.cancel(),
   });
 }

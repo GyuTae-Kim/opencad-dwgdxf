@@ -6,7 +6,7 @@ import { entityDefaults, tableKey } from '../../core/model';
 import type { TableStyle } from './style';
 import type { TableData } from './model';
 import { tableBlockEntities } from './geometry';
-import { applyTableData } from './entity';
+import { applyTableData, tableFromEntity } from './entity';
 
 /** 아직 쓰이지 않은 익명 표 블록 이름(*T1, *T2 …) */
 export function nextTableBlockName(doc: CadDocument, taken: ReadonlySet<string> = new Set()): string {
@@ -52,6 +52,15 @@ export function newTableEntity(t: TableData, p: NewTableParams): TableEntity {
 /** 그림 블록 정의(핸들 없음, 익명 플래그 1) */
 export function newTableBlock(name: string, t: TableData, style: TableStyle): BlockDef {
   return { name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities: tableBlockEntities(t, style) };
+}
+
+/**
+ * 732차: 그림 블록이 없거나 비어 있는 표의 그림 — 표 객체의 셀 자료(행·열 크기·셀 문자·셀 재지정)와 테이블 스타일로 표 만들기(newTableBlock)와 같은 짓기.
+ * 화면(render/build.ts)과 두 쓰기(io/dimblock.ts)가 같이 쓴다. 행·열이 없으면 null
+ */
+export function tablePicture(e: TableEntity, doc: CadDocument): Entity[] | null {
+  const t = tableFromEntity(e, doc);
+  return t ? tableBlockEntities(t.data, t.style) : null;
 }
 
 /** 표 그림 블록을 다른 객체도 쓰는지(쓰면 고칠 때 새 블록을 만든다) */
