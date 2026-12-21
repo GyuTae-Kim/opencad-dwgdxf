@@ -5,7 +5,7 @@
 import { type ConstraintGlyphs, constraintGlyphs } from '../edit/constraint/glyphs';
 import { hasConstraints } from '../edit/constraint/store';
 import type { App } from './app';
-import type { Pt } from './view';
+import { type Pt, canvasUiFont } from './view';
 
 type W = (x: number, y: number) => Pt;
 
@@ -65,7 +65,7 @@ export function paintConstraintGlyphs(g: CanvasRenderingContext2D, gl: Constrain
   for (const t of gl.texts) {
     const q = W(t.x, t.y);
     const size = Math.max(10, Math.min(16, Math.abs(W(t.x, t.y + t.size).y - q.y) * 1.05));
-    g.font = `${size}px var(--font, sans-serif)`;
+    g.font = canvasUiFont(size);
     g.textBaseline = 'middle';
     g.textAlign = 'left';
     const w = g.measureText(t.text).width;

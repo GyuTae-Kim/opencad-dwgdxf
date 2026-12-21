@@ -14,6 +14,7 @@
  * 다) 상태 막대 켜고 끄기를 한 번·두 번 누르면 보이는 켜짐(on)·aria-pressed가 실제와 같다(405차가 고침 — aria-pressed, 385차에 보고 둔 (1)).
  *     리본 「선가중치」(켜짐 표시를 보이는 리본 단추 하나)도 aria-pressed가 실제와 같다(737차가 고침).
  *     리본 「배경색」은 같은 명령의 상태 막대 단추와 같이 흰 배경일 때 켜짐·aria-pressed, 상태 막대 주석 축척 토글 둘도 aria-pressed(738차가 고침).
+ *     「전체 화면」(제목 막대·리본 — 켜고 끄는 FULLSCREEN)은 전체 화면인 동안 켜짐·aria-pressed, Esc로 나와도 맞음(740차가 고침 — fullscreenchange를 들음).
  * 라) 단추는 손가락 두 번 톡 확대·두 번 누르기 글 고르기를 하지 않는다(styles.css button 규칙 — 405차가 고침), 그리기 영역은 그대로.
  * 마) 메뉴 항목 「저장」을 두 번 누르면 둘째가 그 뒤 리본 단추를 누르지 않고, 상자를 연 단추를 두 번 누르면 상자가 남고 초점이 상자 안이며,
  *     같은 알림·「명령: …」 줄이 두 번 남지 않는다.
@@ -615,6 +616,74 @@ describe('다) 상태 막대 켜고 끄기는 화면 표시·aria-pressed가 실
       same(`${label} 되돌린 뒤`, b, label, real());
       tick(600);
     }
+    expect(fails).toEqual([]);
+  });
+
+  it('740차: 「전체 화면」(제목 막대·리본 「표시」)은 전체 화면인 동안 켜짐(on·aria-pressed) — 단추로 들고 나도, 단추 밖(Esc — 브라우저가)에서 끝내도', async () => {
+    const fails: string[] = [];
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.ribbon-tabs [role="tab"]')];
+    for (let i = 1; i < tabs().length && !ribbon('FULLSCREEN'); i++) {
+      tabs()[i]!.click();
+      await quiet();
+    }
+    // jsdom에는 전체 화면이 없다 — 이 시험 동안만 브라우저 꼴(들고 나면 그 요소에서 fullscreenchange가 문서로 거품 — Fullscreen API 표준)로 두고 끝에 되돌린다
+    const html = document.documentElement;
+    let full: Element | null = null;
+    const set = (el: Element | null) => {
+      const at = el ?? full ?? html;
+      full = el;
+      at.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+    };
+    const back: (() => void)[] = [];
+    const own = (o: object, name: string, d: PropertyDescriptor) => {
+      const had = Object.getOwnPropertyDescriptor(o, name);
+      Object.defineProperty(o, name, { configurable: true, ...d });
+      back.push(() => (had ? Object.defineProperty(o, name, had) : Reflect.deleteProperty(o, name)));
+    };
+    own(document, 'fullscreenElement', { get: () => full });
+    own(html, 'requestFullscreen', { writable: true, value: async () => set(html) });
+    own(document, 'exitFullscreen', { writable: true, value: async () => set(null) });
+    try {
+      const title = document.querySelector<HTMLButtonElement>('.title-right button[aria-label="전체 화면"]');
+      const check = (when: string) => {
+        const v = full !== null;
+        for (const [what, b] of [
+          ['제목 막대', title],
+          ['리본', ribbon('FULLSCREEN')],
+        ] as const) {
+          if (!b) {
+            fails.push(`${when}: ${what} 전체 화면 단추가 없음`);
+            continue;
+          }
+          if (b.classList.contains('on') !== v) fails.push(`${when}: ${what} 켜짐 표시 ${b.classList.contains('on')} ≠ 실제 ${v}`);
+          if (b.getAttribute('aria-pressed') !== String(v)) fails.push(`${when}: ${what} aria-pressed ${b.getAttribute('aria-pressed')} ≠ 실제 ${v}`);
+        }
+      };
+      check('처음');
+      press(ribbon('FULLSCREEN')!, 1);
+      await quiet();
+      if (!full) fails.push('리본 전체 화면을 눌러도 전체 화면이 아님');
+      check('리본으로 들어간 뒤');
+      tick(600);
+      // Esc — 앱 명령 없이 브라우저가 끝낸다
+      set(null);
+      await quiet();
+      check('Esc로 나온 뒤');
+      press(title!, 1);
+      await quiet();
+      if (!full) fails.push('제목 막대 전체 화면을 눌러도 전체 화면이 아님');
+      check('제목 막대로 들어간 뒤');
+      tick(600);
+      press(title!, 1);
+      await quiet();
+      if (full) fails.push('제목 막대 전체 화면을 다시 눌러도 전체 화면 그대로');
+      check('제목 막대로 나온 뒤');
+      tick(600);
+    } finally {
+      for (const f of back.reverse()) f();
+    }
+    tabs()[0]!.click();
+    await quiet();
     expect(fails).toEqual([]);
   });
 });
