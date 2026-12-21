@@ -1586,10 +1586,54 @@ export function v2(x = 0, y = 0): Vec2 {
 export const Z_AXIS: Readonly<Vec3> = Object.freeze({ x: 0, y: 0, z: 1 });
 
 /**
- * 리더가 객체 색으로 함께 쓰는 ByLayer 색(얼려 둔 객체 하나). 수백만 객체마다 같은 { aci: 256 }을 만들지 않는다.
+ * 리더가 객체 색으로 함께 쓰는 색 번호 색(735차 — 0 ByBlock ~ 256 ByLayer, 257 ByEntity. 트루컬러·색상표 이름이 없는 색).
+ * 수백만 객체마다 같은 { aci: n }을 만들지 않는다(96차의 ByLayer 색을 모든 색 번호로 넓힘 — 블록 안 ByBlock 색, 객체마다 색 번호를 준 도면).
  * 색을 바꿀 때는 언제나 새 객체를 넣는다(이 객체를 고치면 오류가 난다).
  */
-export const SHARED_BYLAYER_COLOR: CadColor = Object.freeze({ aci: BYLAYER }) as CadColor;
+const SHARED_ACI_COLORS: readonly CadColor[] = Array.from({ length: 258 }, (_, aci) => Object.freeze({ aci }) as CadColor);
+
+/** 리더가 객체 색으로 함께 쓰는 ByLayer 색(얼려 둔 객체 하나 — SHARED_ACI_COLORS의 256) */
+export const SHARED_BYLAYER_COLOR: CadColor = SHARED_ACI_COLORS[BYLAYER]!;
+
+/** 색 번호만 있는 색(트루컬러·이름 없음): 0~257 정수면 함께 쓰는 얼린 색, 아니면 새 { aci }(735차) */
+export function aciColor(aci: number): CadColor {
+  return aci >= 0 && aci <= 257 && (aci | 0) === aci && !Object.is(aci, -0) ? SHARED_ACI_COLORS[aci]! : { aci };
+}
+
+/** 리더가 만든 색: 트루컬러·이름 칸이 없으면(undefined 값 칸도 없음) 함께 쓰는 얼린 색, 아니면 받은 색 그대로(735차) */
+export function shareColor(c: CadColor): CadColor {
+  return !('rgb' in c) && !('name' in c) ? aciColor(c.aci) : c;
+}
+
+/**
+ * 리더가 빈 목록으로 함께 쓰는 얼린 빈 배열 하나(735차 — 속성 없는 블록 참조의 attribs, 단색 해치의 무늬 선, 씨앗점 없는 해치, 매듭 없는 스플라인).
+ * 큰 도면은 블록 참조가 수십만 개이고 거의 모두 속성이 없어 객체마다 빈 배열을 만들지 않는다(SKP 530차 — 함께 쓰는 빈 배열).
+ * 목록을 바꿀 때는 언제나 새 배열을 넣는다(이 배열에 넣으려 하면 오류가 난다 — 편집은 늘 사본을 고친다).
+ */
+export const SHARED_EMPTY_LIST: readonly never[] = Object.freeze([]);
+
+/** 함께 쓰는 얼린 빈 배열(735차 — 리더가 객체를 만들 때. 넣을 것이 생기면 새 배열로 바꾼다) */
+export function emptyList<T>(): T[] {
+  return SHARED_EMPTY_LIST as unknown as T[];
+}
+
+/** 비었으면 함께 쓰는 얼린 빈 배열, 아니면 받은 배열 그대로(735차) */
+export function shareEmpty<T>(a: T[]): T[] {
+  return a.length ? a : (SHARED_EMPTY_LIST as unknown as T[]);
+}
+
+/** 리더가 원점 (0, 0, 0)으로 함께 쓰는 얼린 점 하나(735차 — DWG 지시선의 블록·주석 오프셋) */
+export const SHARED_ORIGIN: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 }) as Vec3;
+
+/** 점이 꼭 (+0, +0, +0)이면 함께 쓰는 얼린 점, 아니면 받은 점 그대로(-0은 다시 쓸 때 바이트가 달라질 수 있어 그대로 둔다 — 735차) */
+export function shareOrigin(p: Vec3): Vec3 {
+  return Object.is(p.x, 0) && Object.is(p.y, 0) && Object.is(p.z, 0) ? SHARED_ORIGIN : p;
+}
+
+/** 방향이 꼭 (+0, +0, 1)이면 함께 쓰는 얼린 Z축(Z_AXIS), 아니면 받은 점 그대로(735차 — 스플라인 법선) */
+export function shareZAxis(d: Vec3): Vec3 {
+  return Object.is(d.x, 0) && Object.is(d.y, 0) && d.z === 1 ? (Z_AXIS as Vec3) : d;
+}
 
 /**
  * 리더가 블록 참조 축척 (1, 1, 1)으로 함께 쓰는 얼린 점 하나(96차). 큰 지도 도면은 블록 참조가 수십만 개이고 거의 모두 축척 1이라

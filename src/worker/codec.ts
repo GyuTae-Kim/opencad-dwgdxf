@@ -10,7 +10,7 @@
  *   (89차 — 둘 다 찾은 결과와 같은 번호를 쓰므로 부호화 결과는 바이트까지 그대로다).
  * - 수는 Float64Array, 짧은 문자열은 표 하나(같은 값은 한 번), 바이트 배열은 버퍼 하나에 모은다(모두 transfer로 옮긴다).
  * - 수만 든 배열(폴리선 평탄 좌표·매듭 등)은 값마다 태그를 쓰지 않고 수 배열에 이어 적는다(되살리면 상자 없는 실수 배열).
- * - 얼린 객체(공유 ByLayer 색 등)는 같은 객체로 다시 만든다(구조화 복제처럼 한 번 보낸 안에서 공유를 지킨다).
+ * - 얼린 객체(공유 색 등)·얼린 배열·얼린 형식 배열(공유 빈 목록·빈 평탄 좌표 — 735차)은 같은 값으로 다시 만든다(구조화 복제처럼 한 번 보낸 안에서 공유를 지킨다).
  * - 순환 참조·함수·BigInt·희소 배열처럼 다루지 않는 값이 있으면 encode가 null을 돌려준다(그때는 구조화 복제로 보낸다).
  * - 얼리지 않은 같은 객체를 두 번 만나면 사본 둘을 만든다(구조화 복제는 하나로 되살린다). 그래서는 안 되는 곳은 Encoder에 seen을 준다(129차).
  * 구조화 복제와 같게: 객체는 자기 열거 문자열 속성만(프로토타입은 버린다), undefined 값 속성도 남긴다, NaN·-0도 그대로.
@@ -35,6 +35,11 @@ const T_FROZEN = 12;
 const T_U8 = 13;
 /** 수만 든 배열(정점 평탄 좌표·매듭 등): 길이 + 수 배열에 이어서(값마다 태그를 쓰지 않는다) */
 const T_NUMS = 14;
+/**
+ * 얼린 배열·형식 배열(처음): 다음 값(배열·바이트 배열)을 얼린 객체와 같은 번호 줄에 넣어 T_REF로 다시 쓴다
+ * (735차 — 리더가 객체마다 함께 쓰는 빈 목록 core/model.ts SHARED_EMPTY_LIST·빈 평탄 좌표 core/f64pool.ts EMPTY_F64)
+ */
+const T_SHARED = 15;
 
 /** 형식 배열 종류(bins 안에서) */
 const BIN_KINDS = ['Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array', 'Uint8ClampedArray'] as const;
@@ -324,34 +329,27 @@ export class Encoder {
 
   /** 일반 객체가 아닌 객체(원형이 Object.prototype도 null도 아님): 배열·형식 배열·Map·Set, 그 밖은 제 열거 속성만 */
   private nonPlain(o: object): void {
+    // 얼린 배열·형식 배열(735차 — 리더가 객체마다 함께 쓰는 빈 목록·빈 평탄 좌표)은 얼린 객체처럼 한 번만 적고 다시 쓴다(seen 밖 — 함께 쓰는 값이다)
+    if ((Array.isArray(o) || ArrayBuffer.isView(o)) && Object.isFrozen(o)) {
+      const id = this.frozen.get(o);
+      if (id !== undefined) {
+        this.tag(T_REF);
+        this.int(id);
+        return;
+      }
+      this.frozen.set(o, this.frozen.size);
+      this.tag(T_SHARED);
+      if (Array.isArray(o)) this.array(o);
+      else this.bin(o as ArrayBufferView);
+      return;
+    }
     const seen = this.seen;
     if (seen) {
       if (seen.has(o)) throw new Unsupported();
       seen.add(o);
     }
     if (Array.isArray(o)) {
-      const n = o.length;
-      if (n > 1 && allNumbers(o, n)) {
-        this.numbers(o, n);
-        return;
-      }
-      this.tag(T_ARR);
-      this.int(n);
-      // 배열 안 일반 객체는 바로 앞 객체의 모양부터 맞춰 본다(확장 자료 항목·블록 안 객체 등)
-      let guess = -1;
-      for (let i = 0; i < n; i++) {
-        if (!(i in o)) throw new Unsupported();
-        const v: unknown = o[i];
-        if (typeof v !== 'object' || v === null) {
-          this.value(v);
-          continue;
-        }
-        const proto = Object.getPrototypeOf(v);
-        if (proto === Object.prototype || proto === null) {
-          const id = this.record(v as Record<string, unknown>, true, guess);
-          if (id >= 0) guess = id;
-        } else this.nonPlain(v);
-      }
+      this.array(o);
       return;
     }
     if (ArrayBuffer.isView(o)) {
@@ -376,6 +374,32 @@ export class Encoder {
     // 구조화 복제가 다루지 않거나 다르게 다루는 것(Date, RegExp, ArrayBuffer, Error, Promise …)
     if (o instanceof Date || o instanceof RegExp || o instanceof ArrayBuffer || o instanceof Error || typeof (o as { then?: unknown }).then === 'function') throw new Unsupported();
     this.record(o as Record<string, unknown>, false, -1);
+  }
+
+  /** 배열(수만 들었으면 수 배열에 이어서) */
+  private array(o: readonly unknown[]): void {
+    const n = o.length;
+    if (n > 1 && allNumbers(o, n)) {
+      this.numbers(o as readonly number[], n);
+      return;
+    }
+    this.tag(T_ARR);
+    this.int(n);
+    // 배열 안 일반 객체는 바로 앞 객체의 모양부터 맞춰 본다(확장 자료 항목·블록 안 객체 등)
+    let guess = -1;
+    for (let i = 0; i < n; i++) {
+      if (!(i in o)) throw new Unsupported();
+      const v: unknown = o[i];
+      if (typeof v !== 'object' || v === null) {
+        this.value(v);
+        continue;
+      }
+      const proto = Object.getPrototypeOf(v);
+      if (proto === Object.prototype || proto === null) {
+        const id = this.record(v as Record<string, unknown>, true, guess);
+        if (id >= 0) guess = id;
+      } else this.nonPlain(v);
+    }
   }
 
   /**
@@ -666,6 +690,14 @@ export class Decoder {
         const o = this.factory(e.ints[this.ii++]!)(this.r);
         this.frozen[slot] = o;
         return o;
+      }
+      case T_SHARED: {
+        // 얼린 객체처럼 얼리지 않은 사본을 한 번 보낸 안에서 함께 쓴다(735차 — 번호는 값을 읽기 전에 잡는다: 부호화도 값 앞에서 매겼다)
+        const slot = this.frozen.length;
+        this.frozen.push(undefined);
+        const v = this.read();
+        this.frozen[slot] = v;
+        return v;
       }
       case T_REF:
         return this.frozen[e.ints[this.ii++]!];

@@ -1,10 +1,18 @@
 /**
  * 리더가 함께 쓰는 얼린 점(96차): 블록 참조 축척 (1, 1, 1)과 여러 줄 문자 방향 (1, 0, 0)은 객체마다 점을 만들지 않고 얼린 점 하나를 쓴다.
  * 큰 지도 도면(블록 참조 수십만 개)의 문서 힙을 줄인다. 값은 그대로이고, 편집은 언제나 새 점을 넣으므로 얼린 점을 고치지 않는다.
+ * 735차: 색 번호 색(ByBlock·1~255 — 전에는 ByLayer만), 속성 없는 블록 참조의 attribs·단색 해치의 무늬 선·씨앗점 없는 해치·매듭 없는 스플라인의 빈 목록,
+ * 길이 0 평탄 좌표(조정점만 있는 스플라인의 맞춤점), 스플라인·지시선 법선 Z축, 지시선 가로 방향 X축·오프셋 원점도 함께 쓴다(SKP 530차 꼴 — 함께 쓰는 빈 배열).
+ * 메인으로 보낼 때 얼린 배열·형식 배열도 한 묶음 안에서 함께 쓴다(worker/codec.ts T_SHARED). 저장 바이트는 함께 쓰지 않은 깊은 사본과 같다.
  */
 import { describe, expect, it } from 'vitest';
-import type { CadDocument, Entity, InsertEntity, MTextEntity, Vec3 } from '../../src/core/model';
-import { SHARED_UNIT_SCALE, SHARED_X_DIRECTION, entityDefaults, shareUnitScale, shareXDirection } from '../../src/core/model';
+import type { AttribEntity, CadColor, CadDocument, Entity, HatchEntity, InsertEntity, LeaderEntity, MTextEntity, SplineEntity, Vec3 } from '../../src/core/model';
+import { SHARED_EMPTY_LIST, SHARED_ORIGIN, SHARED_UNIT_SCALE, SHARED_X_DIRECTION, Z_AXIS, aciColor, entityDefaults, shareColor, shareUnitScale, shareXDirection } from '../../src/core/model';
+import { EMPTY_F64, f64Of, newF64 } from '../../src/core/f64pool';
+import { cloneData } from '../../src/core/clone';
+import { generate } from '../../scripts/perf/gen-big';
+import { pinHeader } from '../perf/synthetic';
+import { gripMove } from '../../src/edit/geom/grips';
 import { createNewDocument } from '../../src/core/newdoc';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
@@ -151,5 +159,226 @@ describe('함께 쓰는 얼린 점(96차)', () => {
     for (const s of scales) expect(s).toBe(scales[0]);
     const dirs = m.xdir.map((h) => (byHandle(main, h) as MTextEntity).direction);
     expect(dirs[1]).toBe(dirs[0]);
+  });
+});
+
+/** 정점 섞음 합성 DXF(선·폴리선·단색과 ANSI31 해치·조정점과 맞춤점 스플라인·지시선·속성 있는·없는 블록 참조, 객체 1/8은 색 번호 색) */
+function mixDxf(count: number): Uint8Array {
+  const parts: string[] = [];
+  generate({ count, layers: 20, mix: 'verts' }, (s) => parts.push(s));
+  return new Uint8Array(Buffer.from(parts.join(''), 'latin1'));
+}
+
+/** 문서의 모든 객체(블록 안·블록 참조의 속성 포함) */
+function allEntities(doc: CadDocument): Entity[] {
+  const out: Entity[] = [];
+  for (const b of doc.blocks.values())
+    for (const e of b.entities) {
+      out.push(e);
+      if (e.type === 'INSERT') out.push(...e.attribs);
+    }
+  return out;
+}
+
+/** 함께 쓰지 않는 깊은 사본(735차 전의 모양 — 객체마다 제 색·빈 배열·점). 핸들 색인은 같은 차례로 사본을 가리킨다 */
+function unshared(doc: CadDocument): CadDocument {
+  const map = new Map<Entity, Entity>();
+  const blocks = new Map<string, (typeof doc.blocks extends Map<string, infer B> ? B : never)>();
+  for (const [k, b] of doc.blocks) {
+    const list = b.entities.map((e) => {
+      const c = cloneData(e);
+      map.set(e, c);
+      if (e.type === 'INSERT' && c.type === 'INSERT') e.attribs.forEach((a, i) => map.set(a, c.attribs[i]!));
+      return c;
+    });
+    blocks.set(k, { ...b, entities: list });
+  }
+  return { ...doc, blocks, entityIndex: new Map([...doc.entityIndex].map(([h, e]) => [h, map.get(e) ?? e])) };
+}
+
+const isXYZ = (p: Vec3 | undefined, x: number, y: number, z: number) => !!p && Object.is(p.x, x) && Object.is(p.y, y) && Object.is(p.z, z);
+const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength)) === 0;
+
+describe('함께 쓰는 색 번호 색·빈 목록·흔한 점(735차)', () => {
+  const src = readDxf(mixDxf(2500));
+  const docs: [string, CadDocument][] = [
+    ['dxf2000', src],
+    ['dxf2018', readDxf(writeDxf(src, { version: 'AC1032' }).data)],
+    ['dwg2018', readDwg(writeDwg(src, { version: 'AC1032' }).data)],
+    ['dwg2000', readDwg(writeDwg(src, { version: 'AC1015' }).data)],
+  ];
+
+  it('함께 쓰는 값은 얼렸고, 꼭 같은 값일 때만 돌려준다', () => {
+    for (const v of [SHARED_EMPTY_LIST, SHARED_ORIGIN, Z_AXIS, EMPTY_F64, aciColor(0), aciColor(7), aciColor(256)]) expect(Object.isFrozen(v)).toBe(true);
+    expect(aciColor(256)).toBe(aciColor(256));
+    expect(aciColor(5)).toStrictEqual({ aci: 5 });
+    // 0~257 밖·정수 아님·-0은 새 색
+    for (const a of [-1, 258, 1.5, -0, NaN]) {
+      expect(Object.isFrozen(aciColor(a))).toBe(false);
+      expect(Object.is(aciColor(a).aci, a)).toBe(true);
+    }
+    // 트루컬러·이름 칸이 있으면(undefined 값 칸도) 받은 색 그대로
+    for (const c of [{ aci: 3, rgb: 0x123456 }, { aci: 3, name: 'BOOK$RED' }, { aci: 3, rgb: undefined }] as CadColor[]) expect(shareColor(c)).toBe(c);
+    expect(shareColor({ aci: 3 })).toBe(aciColor(3));
+    expect(newF64(0)).toBe(EMPTY_F64);
+    expect(f64Of([])).toBe(EMPTY_F64);
+    expect(f64Of([1, 2])).not.toBe(EMPTY_F64);
+  });
+
+  it('DXF·DWG를 읽으면 색 번호 색·빈 목록·빈 평탄 좌표·Z축 법선·지시선 X축·원점을 함께 쓰고, 다른 값은 제 값이다', () => {
+    for (const [name, doc] of docs) {
+      const n = { aci: 0, attribsEmpty: 0, attribsFull: 0, solid: 0, pattern: 0, noSeed: 0, splineZ: 0, fitEmpty: 0, noKnots: 0, leaderX: 0, leaderO: 0 };
+      for (const e of allEntities(doc)) {
+        if (!('rgb' in e.color) && !('name' in e.color)) {
+          expect(e.color, name).toBe(aciColor(e.color.aci));
+          if (e.color.aci !== 256) n.aci++;
+        }
+        if (e.type === 'INSERT') {
+          if (e.attribs.length) {
+            n.attribsFull++;
+            expect(Object.isFrozen(e.attribs), name).toBe(false);
+          } else {
+            n.attribsEmpty++;
+            expect(e.attribs, name).toBe(SHARED_EMPTY_LIST);
+          }
+        } else if (e.type === 'HATCH') {
+          if (e.patternLines.length) n.pattern++;
+          else {
+            n.solid++;
+            expect(e.patternLines, name).toBe(SHARED_EMPTY_LIST);
+          }
+          if (!e.seedPoints.length) {
+            n.noSeed++;
+            expect(e.seedPoints, name).toBe(SHARED_EMPTY_LIST);
+          }
+        } else if (e.type === 'SPLINE') {
+          if (isXYZ(e.normal, 0, 0, 1)) {
+            n.splineZ++;
+            expect(e.normal, name).toBe(Z_AXIS);
+          } else if (e.normal) expect(e.normal, name).not.toBe(Z_AXIS);
+          if (!e.fitVerts.length) {
+            n.fitEmpty++;
+            expect(e.fitVerts, name).toBe(EMPTY_F64);
+          }
+          if (!e.knots.length) {
+            n.noKnots++;
+            expect(e.knots, name).toBe(SHARED_EMPTY_LIST);
+          }
+        } else if (e.type === 'LEADER') {
+          if (isXYZ(e.horizontalDirection, 1, 0, 0)) {
+            n.leaderX++;
+            expect(e.horizontalDirection, name).toBe(SHARED_X_DIRECTION);
+          }
+          for (const p of [e.blockOffset, e.annotationOffset])
+            if (isXYZ(p, 0, 0, 0)) {
+              n.leaderO++;
+              expect(p, name).toBe(SHARED_ORIGIN);
+            }
+        }
+      }
+      for (const k of ['aci', 'attribsEmpty', 'attribsFull', 'solid', 'pattern', 'noSeed', 'splineZ', 'fitEmpty'] as const) expect(n[k], `${name} ${k}`).toBeGreaterThan(0);
+      // DWG 지시선은 가로 방향·오프셋을 늘 가진다(합성 DXF에는 211·212가 없다). 맞춤점만 있는 DXF 스플라인은 매듭이 없다(DWG는 조정점·매듭을 채운다)
+      if (name.startsWith('dwg')) expect(n.leaderX * n.leaderO, name).toBeGreaterThan(0);
+      else expect(n.noKnots, name).toBeGreaterThan(0);
+    }
+  });
+
+  it('트루컬러·색상표 이름 색은 함께 쓰지 않고, ByBlock·색 번호 색은 함께 쓴다', () => {
+    const m = makeDoc();
+    const colors: CadColor[] = [{ aci: 0 }, { aci: 1 }, { aci: 255 }, { aci: 3, rgb: 0x123456 }, { aci: 5, rgb: 0 }];
+    const ms = m.doc.blocks.get('*MODEL_SPACE')!.entities;
+    m.unit.forEach((h, i) => (ms.find((e) => e.handle === h)!.color = colors[i]!));
+    m.other.forEach((h, i) => (ms.find((e) => e.handle === h)!.color = colors[3 + (i % 2)]!));
+    for (const back of [readDxf(writeDxf(m.doc, { version: 'AC1032' }).data), readDwg(writeDwg(m.doc, { version: 'AC1032' }).data), readDwg(writeDwg(m.doc, { version: 'AC1018' }).data)]) {
+      for (const [i, h] of m.unit.entries()) expect(byHandle(back, h).color).toBe(aciColor(colors[i]!.aci));
+      for (const h of m.other) {
+        const c = byHandle(back, h).color;
+        expect(Object.isFrozen(c)).toBe(false);
+        expect(c.rgb).toBeDefined();
+      }
+    }
+  });
+
+  it('함께 쓰는 값은 저장 바이트를 바꾸지 않는다(함께 쓰지 않은 깊은 사본과 같은 DXF·DWG — 네 판)', () => {
+    for (const [name, doc] of docs.slice(1)) {
+      pinHeader(doc);
+      const copy = unshared(doc);
+      for (const version of ['AC1032', 'AC1015'] as const) {
+        expect(sameBytes(writeDxf(copy, { version }).data, writeDxf(doc, { version }).data), `${name} DXF ${version}`).toBe(true);
+        expect(sameBytes(writeDwg(copy, { version }).data, writeDwg(doc, { version }).data), `${name} DWG ${version}`).toBe(true);
+      }
+    }
+  });
+
+  it('편집(옮기기·분해·복제·속성 그립)이 함께 쓰는 값을 고치지 않고, 고치려 하면 오류가 난다', () => {
+    const doc = docs[2]![1];
+    const ents = allEntities(doc);
+    const ins = ents.find((e): e is InsertEntity => e.type === 'INSERT' && !e.attribs.length)!;
+    const hatch = ents.find((e): e is HatchEntity => e.type === 'HATCH' && !e.patternLines.length)!;
+    const spline = ents.find((e): e is SplineEntity => e.type === 'SPLINE' && e.normal === (Z_AXIS as Vec3) && !e.fitVerts.length)!;
+    const leader = ents.find((e): e is LeaderEntity => e.type === 'LEADER' && e.blockOffset === SHARED_ORIGIN)!;
+    const colored = ents.find((e) => e.color === aciColor(e.color.aci) && e.color.aci !== 256)!;
+    for (const e of [ins, hatch, spline, leader, colored]) {
+      expect(e, e?.type).toBeDefined();
+      for (const mat of [affTranslate(5, -3), affRotate(0.7, { x: 1, y: 2 }), affScale(2, 3), affMirror({ x: 0, y: 0 }, { x: 0, y: 1 })]) {
+        const r = transformEntity(e, mat, doc).replace![0]!;
+        expect(r).not.toBe(e);
+      }
+      const c = cloneEntity(e);
+      expect(c).toStrictEqual(structuredClone(e));
+    }
+    expect(explodeEntity(ins, doc).add!.length).toBeGreaterThan(0);
+    // 복제한 객체의 목록은 제 배열(넣을 수 있다)
+    const c = cloneEntity(ins);
+    expect(c.attribs).not.toBe(SHARED_EMPTY_LIST);
+    c.attribs.push({ ...ins, type: 'ATTRIB' } as unknown as AttribEntity);
+    expect(gripMove(ins, 'a0', { x: 1, y: 1 }, doc).replace).toBeUndefined();
+    // 함께 쓰는 값은 그대로이고, 고치려 하면 오류가 난다(조용히 다른 객체까지 바뀌지 않는다)
+    expect(SHARED_EMPTY_LIST.length + EMPTY_F64.length).toBe(0);
+    expect(Z_AXIS).toStrictEqual({ x: 0, y: 0, z: 1 });
+    expect(SHARED_ORIGIN).toStrictEqual({ x: 0, y: 0, z: 0 });
+    expect(() => ins.attribs.push(c.attribs[0]!)).toThrow(TypeError);
+    expect(() => hatch.seedPoints.push({ x: 1, y: 2 })).toThrow(TypeError);
+    expect(() => {
+      (colored.color as { aci: number }).aci = 2;
+    }).toThrow(TypeError);
+    expect(() => {
+      (leader.blockOffset as { x: number }).x = 2;
+    }).toThrow(TypeError);
+  });
+
+  it('메인으로 보내면 한 묶음 안에서 빈 목록·빈 평탄 좌표·색을 함께 쓰고(얼리지 않은 사본) 문서는 구조화 복제와 같다', () => {
+    for (const [name, doc] of [docs[0]!, docs[2]!]) {
+      let asm: DocAssembler | null = null;
+      sendDocument(
+        doc,
+        (d, streamed) => {
+          asm = new DocAssembler(structuredClone(d), structuredClone(streamed));
+        },
+        (p: DocPart, t) => asm!.add(structuredClone(p, { transfer: t })),
+        undefined,
+        { minEntities: 4, batch: 400 },
+      );
+      const main = asm!.doc;
+      const want = structuredClone(doc);
+      ownIndexes(want);
+      expect(main, name).toStrictEqual(want);
+      const batch = main.blocks.get('*MODEL_SPACE')!.entities.slice(0, 400);
+      const ins = batch.filter((e): e is InsertEntity => e.type === 'INSERT' && !e.attribs.length);
+      const fit = batch.filter((e): e is SplineEntity => e.type === 'SPLINE' && !e.fitVerts.length);
+      // 묶음 안에서 가장 많이 쓴 색 번호(ByLayer 말고)
+      const byAci = new Map<number, Entity[]>();
+      for (const e of batch) if (e.color.aci !== 256 && !('rgb' in e.color)) byAci.set(e.color.aci, [...(byAci.get(e.color.aci) ?? []), e]);
+      const red = [...byAci.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+      for (const [list, of] of [
+        [ins, (e: InsertEntity) => e.attribs],
+        [fit, (e: SplineEntity) => e.fitVerts],
+        [red, (e: Entity) => e.color],
+      ] as [Entity[], (e: Entity) => object][]) {
+        expect(list.length, name).toBeGreaterThan(1);
+        for (const e of list) expect(of(e), name).toBe(of(list[0]!));
+        expect(Object.isFrozen(of(list[0]!)), name).toBe(false);
+      }
+    }
   });
 });

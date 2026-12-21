@@ -25,10 +25,17 @@ export function withF64Pool<T>(fn: () => T): T {
   }
 }
 
-/** 0으로 채운 길이 n의 평탄 좌표(읽는 중이면 덩어리에서 — 덩어리는 다시 쓰지 않으므로 늘 0이다) */
+/**
+ * 길이 0의 평탄 좌표: 함께 쓰는 얼린 빈 배열 하나(735차 — 조정점만 있는 스플라인의 맞춤점처럼 객체마다 빈 배열이면
+ * 형식 배열 하나가 Node 힙 200B로(버퍼 객체 포함) 스플라인 하나 900B의 5분의 1이었다). 길이가 0이라 값을 쓸 수 없고, 바꿀 때는 새 배열을 넣는다
+ */
+export const EMPTY_F64: Float64Array = Object.freeze(new Float64Array(0)) as Float64Array;
+
+/** 0으로 채운 길이 n의 평탄 좌표(읽는 중이면 덩어리에서 — 덩어리는 다시 쓰지 않으므로 늘 0이다). 길이 0이면 함께 쓰는 EMPTY_F64(735차) */
 export function newF64(n: number): Float64Array {
+  if (n === 0) return EMPTY_F64;
   const p = pool;
-  if (!p || n === 0) return new Float64Array(n);
+  if (!p) return new Float64Array(n);
   if (p.at + n > p.chunk.length) {
     p.chunk = new Float64Array(Math.max(n, Math.min(MAX, Math.max(FIRST, p.chunk.length * 2))));
     p.at = 0;

@@ -153,6 +153,25 @@ describe('codec', () => {
     expect(back[0]!.color).toStrictEqual({ aci: 256 });
   });
 
+  it('얼린 배열도 한 번 보낸 안에서 같은 배열(얼리지 않은 사본)로 함께 쓴다(735차 — 리더가 함께 쓰는 빈 목록)', () => {
+    const empty = Object.freeze([]);
+    const pair = Object.freeze([1, 'a', Object.freeze({ aci: 3 })]);
+    const back = roundTrip([{ attribs: empty }, { attribs: empty }, { attribs: [] }, [empty, pair, pair], { seeds: empty }]) as unknown[];
+    const a0 = (back[0] as { attribs: unknown[] }).attribs;
+    expect((back[1] as { attribs: unknown[] }).attribs).toBe(a0);
+    expect((back[2] as { attribs: unknown[] }).attribs).not.toBe(a0);
+    expect((back[4] as { seeds: unknown[] }).seeds).toBe(a0);
+    expect(Object.isFrozen(a0)).toBe(false);
+    const list = back[3] as unknown[][];
+    expect(list[0]).toBe(a0);
+    expect(list[1]).toBe(list[2]);
+    expect(list[1]).toStrictEqual([1, 'a', { aci: 3 }]);
+    expect(back).toStrictEqual(structuredClone([{ attribs: empty }, { attribs: empty }, { attribs: [] }, [empty, pair, pair], { seeds: empty }]));
+    // 얼린 배열은 seen(같은 객체 지키기 — 129차)에 들어 있어도 함께 쓰는 값이라 막지 않는다. 얼린 배열의 빈칸은 다루지 않는다
+    expect(new Encoder(undefined, new Set<object>([empty])).add([{ a: empty }, { b: empty }])).toBe(true);
+    expect(new Encoder().add({ a: Object.freeze([1, , 3]) })).toBe(false);
+  });
+
   it('다루지 않는 값이면 false', () => {
     const cyc: Record<string, unknown> = { a: 1 };
     cyc.self = cyc;
