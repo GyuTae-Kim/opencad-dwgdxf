@@ -112,7 +112,8 @@ let shell: Shell;
 /** 명령행 기록 줄(진짜를 감싸 센다) */
 let print: MockInstance;
 const printed = (): [string, unknown][] => print.mock.calls.map((c) => [String(c[0]), c[1]]);
-const toastTexts = () => vi.mocked(toast).mock.calls.map((c) => String(c[0]));
+// 글을 함수로 준 알림(큰 파일 — 언어를 바꾸면 다시 씀)은 지금 글로
+const toastTexts = () => vi.mocked(toast).mock.calls.map((c) => String(typeof c[0] === 'function' ? c[0]() : c[0]));
 const dialogBox = (name: string) => document.querySelector<HTMLElement>(`.dialog[aria-label="${name}"]`);
 const footerButton = (box: Element | null, label: string) => [...(box?.querySelectorAll<HTMLButtonElement>('footer button') ?? [])].find((b) => b.textContent === label);
 const confirmBox = () => dialogBox('다른 사이트의 파일 열기');
@@ -367,6 +368,48 @@ describe('다) 다른 사이트가 응답 없이 실패하면 그 사이트 이�
     action!.click();
     expect(openWindow).toHaveBeenCalledWith(page, '_blank', 'noopener');
     expect(app.docs.length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 734차 큰 파일 알림
+// ---------------------------------------------------------------------------
+
+describe('734차: 주소로 받는 아주 큰 파일(100 MB 넘음)도 파일 고르기·공유 받기처럼 큰 파일 알림(전에는 받는 진행 막대만)', () => {
+  const MB = 1024 * 1024;
+  const bigNote = (size: string) => `큰 파일(${size})이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.`;
+  /** 받는 크기(Content-Length)를 알리는 응답 머리 */
+  const sized = (n: number) => ({ headers: { get: (k: string) => (k.toLowerCase() === 'content-length' ? String(n) : null) } });
+  const bigToasts = () => toastTexts().filter((t) => t.startsWith('큰 파일('));
+
+  it('?open=·「주소로 열기」(같은 openUrl): 받는 크기가 100 MB를 넘으면 받기 전에 한 번 알리고 그대로 연다', async () => {
+    respond = ok(sample, sized(150 * MB));
+    await shell.openUrl('https://files.example/big-plan.dxf');
+    await settle();
+    expect(bigToasts()).toEqual([bigNote('150.0 MB')]);
+    expect(errLines()).toEqual([]);
+    expect(app.active?.name).toBe('big-plan.dxf');
+  });
+
+  it('gzip으로 온 글 파일(Content-Length는 압축 크기 30 MB)이 받고 보니 100 MB를 넘으면 열기 전에 한 번 알린다', async () => {
+    // 받은 바이트의 크기만 150 MB로(견본 DXF 그대로 — 큰 버퍼를 만들지 않는다)
+    const bytes = sample.slice(0);
+    Object.defineProperty(bytes, 'byteLength', { value: 150 * MB });
+    respond = async () => ({ ok: true, status: 200, arrayBuffer: async () => bytes, ...sized(30 * MB) });
+    await shell.openUrl('https://files.example/zipped-plan.dxf');
+    await settle();
+    expect(bigToasts()).toEqual([bigNote('150.0 MB')]);
+    expect(app.active?.name).toBe('zipped-plan.dxf');
+  });
+
+  it('가드 — 100 MB 이하·크기를 모르는 받기는 알리지 않는다(파일 고르기와 같은 문턱)', async () => {
+    respond = ok(sample, sized(100 * MB));
+    await shell.openUrl('https://files.example/edge-plan.dxf');
+    respond = ok(sample);
+    await shell.openUrl('https://files.example/plain-plan.dxf');
+    await settle();
+    expect(bigToasts()).toEqual([]);
+    expect(app.docs.map((d) => d.name)).toEqual(['edge-plan.dxf', 'plain-plan.dxf']);
   });
 });
 

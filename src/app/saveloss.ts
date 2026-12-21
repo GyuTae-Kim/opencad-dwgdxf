@@ -64,6 +64,8 @@ const CONVERSIONS = new Set([
   'mtext.columns_dropped',
   // 여러 단 문자의 틀을 이어지지 않은 폴리선으로(716차)
   'mtext.frame_as_polyline',
+  // 그림을 지을 수 없어 빈 그림 블록으로 쓴 치수(734차 — 치수는 남고 화면에 간단히 그린 그림만 빠진다, io/dimblock.ts)
+  'entity.dimension_unbuilt',
 ]);
 
 /** 객체는 남고 값만 빠지는 경고(716차 — io/verloss.ts) */

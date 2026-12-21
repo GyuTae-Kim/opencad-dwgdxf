@@ -919,7 +919,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
 const BIG_FILE_BYTES = 100 * 1024 * 1024;
 
 /**
- * 아주 큰 파일을 열기 전 알림(파일 고르기·끌어 놓기와 공유 받은 큰 파일 — 733차 readRecent). 글은 함수로 — 떠 있는 채 언어를 바꾸면 크기를 새 언어 꼴로
+ * 아주 큰 파일을 열기 전 알림(파일 고르기·끌어 놓기와 공유 받은 큰 파일 — 733차 readRecent, 주소로 받는 큰 파일 — 734차 openUrl). 글은 함수로 — 떠 있는 채 언어를 바꾸면 크기를 새 언어 꼴로
  * 다시 쓴다(349차 — relangToasts)
  */
 const bigFileNote = (f: { size: number }): void => void toast(() => `큰 파일(${formatBytes(f.size)})이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.`, 'warn', 8000);
@@ -2748,6 +2748,10 @@ export class Shell implements UiHooks {
       // 막대는 길이를 모르면 모름 꼴, gzip으로 온 글 파일은 content-length가 압축 크기라 그보다 더 받으면 모름 꼴(714차 — 전에는 다 받은 폭에 멈췄다).
       // 크기로 거절하거나 자르지 않는다
       const total = Number(r.headers?.get('content-length')) || 0;
+      // 아주 큰 파일은 파일 고르기·공유 받기처럼 미리 알린다(734차 — 같은 파일은 여는 길마다 같은 알림; 전에는 받는 진행 막대만).
+      // 받는 크기를 알면 받기 전에, gzip으로 온 글 파일처럼 받은 뒤에야 알면 열기 전에 한 번
+      const noted = total > BIG_FILE_BYTES;
+      if (noted) bigFileNote({ size: total });
       let got = 0;
       const data =
         r.body && typeof TransformStream === 'function'
@@ -2763,6 +2767,7 @@ export class Shell implements UiHooks {
               ),
             ).arrayBuffer()
           : await r.arrayBuffer();
+      if (!noted && data.byteLength > BIG_FILE_BYTES) bigFileNote({ size: data.byteLength });
       // 받은 주소는 탭을 열기 전에 적는다(692차 — 주소 줄 맞추기가 이 도면을 링크 도면으로 셈)
       await this.app.openFile(name, data, 'url', attempt, URL_SHARE, target.url);
     } catch (e) {
