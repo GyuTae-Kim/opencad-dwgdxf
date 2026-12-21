@@ -10,6 +10,7 @@ import { createHatch } from './hatch';
 import { nearestAci } from '../core/color';
 import { packBulge, packLwPoints } from '../core/lwpoly';
 import { pack3 } from '../core/flat3';
+import { EMPTY_F64 } from '../core/f64pool';
 
 export type PdfSeg = { k: 'L'; x: number; y: number } | { k: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number };
 
@@ -201,7 +202,7 @@ export function pdfToEntities(doc: CadDocument, page: PdfPageData, opt: PdfImpor
             flags: 8,
             knots,
             controlVerts: pack3(r.pts.map((p) => ({ x: p.x, y: p.y, z: 0 }))),
-            fitVerts: new Float64Array(0),
+            fitVerts: EMPTY_F64,
             knotTolerance: 1e-10,
             controlTolerance: 1e-10,
             fitTolerance: 1e-10,

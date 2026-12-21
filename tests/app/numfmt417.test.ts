@@ -9,9 +9,12 @@
  * 가) 같은 값이 자리마다 다른 글이면 어김(치수 측정값: LIST·정보 카드 「33.3333°」 ↔ 특성 팔레트·빠른 특성의 라디안 「0.581776」, 「12.3455」 ↔ 「12.34549」).
  * 바) 도면 내용 쪽 글(AutoLISP rtos — AutoCAD API 꼴)은 그대로.
  * 진짜 App·명령·MobileView·Palette, 화면·명령행·엔진·글꼴은 가짜(infocard241·measurecard-units240 꼴). 어긴 것 목록 전체를 메시지로 낸다.
+ * 736차: 측량 좌표(1234567.891, 2345678.912)에서 시작하는 선과 UTM 좌표(312345.678, 4123456.789)에 둔 닫힌 사각형(12.34 × 5.67)도 —
+ * 좌표는 특성 팔레트 칸·LIST·ID(명령행·카드·도면 표시)·상태 막대, 넓이·둘레는 특성 팔레트·정보 카드·LIST·AREA(명령행·카드·도면 표시)에서 견준다
+ * (넓이는 원점의 같은 사각형과 같은 「69.9678」 — 전에는 절대 좌표 곱의 끝자리 오차로 모든 자리가 「69.9680」).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DimensionEntity, Entity, LineEntity } from '../../src/core/model';
+import type { DimensionEntity, Entity, LineEntity, LwPolylineEntity } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { registerCommands } from '../../src/app/commands';
 import { coordsText } from '../../src/app/coords';
@@ -49,6 +52,13 @@ const FMTS: Fmt[] = [
 ];
 
 const R = 12.34549;
+/** 736차: 측량 좌표(원점에서 먼 점)와 UTM 좌표에 둔 사각형의 꼭짓점·가로·세로 — 넓이 69.9678(12.34 × 5.67), 둘레 36.02 */
+const BX = 1234567.891;
+const BY = 2345678.912;
+const UX = 312345.678;
+const UY = 4123456.789;
+const UW = 12.34;
+const UH = 5.67;
 const ANG = (33.33333 * Math.PI) / 180;
 const TINY = -1e-9;
 const V = (x: number, y: number, z = 0) => ({ x, y, z });
@@ -125,6 +135,18 @@ async function collect(f: Fmt): Promise<Shown[]> {
       lineSpacingStyle: 1,
       lineSpacingFactor: 1,
     } as DimensionEntity);
+  const rect = (x: number, y: number, w: number, hh: number) =>
+    add({
+      ...entityDefaults(),
+      type: 'LWPOLYLINE',
+      handle: h.st.session.newHandle(),
+      verts: new Float64Array([x, y, 0, x + w, y, 0, x + w, y + hh, 0, x, y + hh, 0]),
+      widths: undefined,
+      closed: true,
+      plinegen: false,
+      constantWidth: 0,
+      elevation: 0,
+    } as LwPolylineEntity);
   const lastMark = () => (h.view.overlay.marks.at(-1) as { text?: string } | undefined)?.text ?? null;
   /** 측정 카드: 큰 값과 보조 줄(이름 → 값) */
   const measureCard = () => {
@@ -174,9 +196,12 @@ async function collect(f: Fmt): Promise<Shown[]> {
     { tag: 'L3', hd: line(V(0, 0), e3), edit: {} },
     { tag: '길이 치수', hd: dim(0, R), edit: { 측정값: '길이 치수 측정값' } },
     { tag: '각도 치수', hd: dim(2, ANG), edit: { 측정값: '각도 치수 측정값' } },
+    // 736차: 측량 좌표에서 시작하는 선(좌표 칸·LIST 시작점)과 사각형(길이 = 둘레·면적)
+    { tag: 'B선', hd: line(V(BX, BY), V(BX + 3, BY + 4)), edit: { '시작 X': 'B선 시작 X', '시작 Y': 'B선 시작 Y' } },
+    { tag: 'B사각형', hd: rect(UX, UY, UW, UH), edit: {} },
   ];
   /** 이 무리로 견줄 줄 이름(LIST·정보 카드·팔레트 읽기 줄) */
-  const ROWS = ['길이', '각도', '델타 X', '델타 Y', '측정값'];
+  const ROWS = ['길이', '각도', '델타 X', '델타 Y', '측정값', '면적'];
   for (const o of objects) {
     h.app.setSelection([o.hd], 'replace');
     mv.refresh();
@@ -259,6 +284,47 @@ async function collect(f: Fmt): Promise<Shown[]> {
     put('상태 막대 좌표(COORDS 2)', 'L3 각도', polar?.[2]);
     put('상태 막대 좌표(COORDS 2)', 'P Z', polar?.[3]);
   }
+  // (6) 736차 ID: 측량 좌표 — 명령행·카드·도면 표시·상태 막대(선 B선의 시작점과 같은 점)
+  {
+    const from = h.out().length;
+    void h.app.run('ID');
+    await settle();
+    await type(`${BX},${BY}`);
+    const m = /^X = (.*?) {5}Y = (.*?) {5}Z = (.*)$/.exec(h.out().slice(from).find((t) => t.startsWith('X = ')) ?? '');
+    put('명령행 ID', 'B선 시작 X', m?.[1]);
+    put('명령행 ID', 'B선 시작 Y', m?.[2]);
+    const c = measureCard();
+    const [cx, cy] = (c.big ?? '').split(', ');
+    put('휴대폰 측정 카드', 'B선 시작 X', cx);
+    put('휴대폰 측정 카드', 'B선 시작 Y', cy);
+    const [mx, my] = (lastMark() ?? '').split(', ');
+    put('도면 위 측정 표시', 'B선 시작 X', mx);
+    put('도면 위 측정 표시', 'B선 시작 Y', my);
+    const [sx, sy] = coordsText(h.st, { x: BX, y: BY }, 0, null).split(', ');
+    put('상태 막대 좌표(COORDS 1)', 'B선 시작 X', sx);
+    put('상태 막대 좌표(COORDS 1)', 'B선 시작 Y', sy);
+  }
+  // (7) 736차 AREA: 사각형 B사각형(UTM 좌표)의 네 꼭짓점을 찍어 — 명령행 면적·둘레, 측정 카드(큰 값 면적·보조 줄 둘레), 도면 위 표시
+  {
+    const from = h.out().length;
+    void h.app.run('AREA');
+    await settle();
+    for (const [x, y] of [
+      [UX, UY],
+      [UX + UW, UY],
+      [UX + UW, UY + UH],
+      [UX, UY + UH],
+    ] as const)
+      await type(`${x},${y}`);
+    await type('');
+    const m = /^면적 = (.*?), {2}둘레 = (.*)$/.exec(h.out().slice(from).find((t) => t.startsWith('면적 = ')) ?? '');
+    put('명령행 AREA', 'B사각형 면적', m?.[1]);
+    put('명령행 AREA', 'B사각형 길이', m?.[2]);
+    const c = measureCard();
+    put('휴대폰 측정 카드', 'B사각형 면적', c.big);
+    put('휴대폰 측정 카드', 'B사각형 길이', c.sub.get('둘레'));
+    put('도면 위 측정 표시', 'B사각형 면적', /^면적 (.*)$/.exec(lastMark() ?? '')?.[1]);
+  }
   return out;
 }
 
@@ -308,6 +374,21 @@ describe('치수·숫자 표시 일관성(417차)', () => {
     const ang = shown.filter((s) => s.group === '각도 치수 측정값');
     expect(ang.map((s) => s.where).sort()).toEqual(['명령행 LIST', '빠른 특성 칸', '특성 팔레트 칸', '휴대폰 정보 카드']);
     expect(ang.filter((s) => s.text !== '33.3333°').map((s) => `${s.where} 「${s.text}」`)).toEqual([]);
+  });
+
+  it('(가) 측량 좌표·넓이(736차) — 좌표 칸·LIST·ID·상태 막대는 「1234567.8910」, UTM 좌표 사각형 넓이는 특성 팔레트·정보 카드·LIST·AREA 모두 원점에서와 같은 「69.9678」', async () => {
+    const shown = await collect(FMTS[0]!);
+    const of = (g: string) => shown.filter((s) => s.group === g);
+    const want: Record<string, string> = {
+      'B선 시작 X': '1234567.8910',
+      'B선 시작 Y': '2345678.9120',
+      'B사각형 면적': '69.9678',
+      'B사각형 길이': '36.0200',
+    };
+    for (const [g, text] of Object.entries(want)) expect(of(g).filter((s) => s.text !== text).map((s) => `${g} · ${s.where} 「${s.text}」`)).toEqual([]);
+    expect(of('B선 시작 X').map((s) => s.where).sort()).toEqual(['도면 위 측정 표시', '명령행 ID', '명령행 LIST', '상태 막대 좌표(COORDS 1)', '특성 팔레트 칸', '휴대폰 측정 카드']);
+    expect(of('B사각형 면적').map((s) => s.where).sort()).toEqual(['도면 위 측정 표시', '명령행 AREA', '명령행 LIST', '특성 팔레트 읽기 줄', '휴대폰 정보 카드', '휴대폰 측정 카드']);
+    expect(of('B사각형 길이').map((s) => s.where).sort()).toEqual(['명령행 AREA', '명령행 LIST', '특성 팔레트 읽기 줄', '휴대폰 정보 카드', '휴대폰 측정 카드']);
   });
 
   it('(바) AutoLISP rtos(AutoCAD API 꼴)는 그대로 — 화면 글만 바꾼다', () => {

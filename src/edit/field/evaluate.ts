@@ -49,11 +49,13 @@ const DOC_PROPS: Record<string, string> = {
 };
 
 function shoelace(pts: Vec2[]): number {
+  // 첫 점을 원점으로 옮겨 곱한다(736차 — 넓이는 옮겨도 같다. 측량 좌표에서 절대 좌표 곱의 끝자리 오차가 넓이 필드의 넷째 자리까지 왔다)
+  const o = pts[0] ?? { x: 0, y: 0 };
   let a = 0;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!;
     const q = pts[(i + 1) % pts.length]!;
-    a += p.x * q.y - q.x * p.y;
+    a += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y);
   }
   return Math.abs(a) / 2;
 }

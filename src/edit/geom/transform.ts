@@ -18,6 +18,7 @@ import type {
   Vec3,
   ViewportEntity,
 } from '../../core/model';
+import { shareEmpty } from '../../core/model';
 import { lwCount, tidyWidths } from '../../core/lwpoly';
 import { polyVertices, setPolyVertices } from '../../core/polyverts';
 import { fitPointsCurve } from '../../geom/curves';
@@ -56,6 +57,7 @@ import { xformDimension, xformLeader, xformMLeader, xformTable } from './xannot'
 import { xformArcText } from '../textools/arctext';
 import { meshVertices, packMesh } from '../../core/meshdata';
 import { ctrlCount, fitCount, pack3, splineCtrl, splineFit } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 
 export function transformEntity(e: Entity, m: Affine, doc: CadDocument, opts: TransformOptions = {}): EditResult {
   return transformOne(e, m, doc, opts);
@@ -314,7 +316,7 @@ function xformLw(e: LwPolylineEntity, m: Affine, opt: TransformOptions): EditRes
   const s = sim ? sim.s : affScaleOf(pm.A);
   const flip = affDet(pm.A) < 0 ? -1 : 1;
   // 정점은 아래에서 새로 만들므로 복제하지 않는다
-  const r = cloneEntity<LwPolylineEntity>({ ...e, verts: new Float64Array(0), widths: undefined });
+  const r = cloneEntity<LwPolylineEntity>({ ...e, verts: EMPTY_F64, widths: undefined });
   const A = pm.A;
   const out = new Float64Array(nv * 3);
   for (let i = 0; i < nv; i++) {
@@ -343,7 +345,7 @@ function splineIn(src: Entity, n: import('./nurbs').Nurbs, closed: boolean, ext:
     knots: nn.knots,
     controlVerts: pack3(nn.ctrl),
     weights: nn.weights,
-    fitVerts: new Float64Array(0),
+    fitVerts: EMPTY_F64,
     knotTolerance: 1e-10,
     controlTolerance: 1e-10,
     fitTolerance: 1e-10,
@@ -408,12 +410,14 @@ export function xformSpline(e: SplineEntity, m: Affine, opt: TransformOptions): 
       r.controlVerts = pack3(s.ctrl);
       r.weights = undefined;
     }
-    r.fitVerts = new Float64Array(0);
+    r.fitVerts = EMPTY_F64;
     r.startTangent = undefined;
     r.endTangent = undefined;
   }
   r.controlVerts = pack3(splineCtrl(r).map(P));
   r.fitVerts = pack3(splineFit(r).map(P));
+  // 매듭 없는(맞춤점만 있는 DXF) 스플라인은 리더처럼 함께 쓰는 얼린 빈 배열(736차 — 복사한 빈 배열을 남기지 않는다)
+  r.knots = shareEmpty(r.knots);
   if (r.startTangent) r.startTangent = dir3(m, r.startTangent);
   if (r.endTangent) r.endTangent = dir3(m, r.endTangent);
   if (e.normal) r.normal = xformNormal(m, e.normal);
@@ -451,7 +455,8 @@ function xformInsert(e: InsertEntity, m: Affine, opt: TransformOptions, doc: Cad
     r.columnSpacing = e.columnSpacing * (d.sx / sx);
     r.rowSpacing = e.rowSpacing * (d.sy / sy);
   }
-  r.attribs = e.attribs.map((a) => xformText(a, m, opt, doc));
+  // 속성 없는 블록 참조는 리더처럼 함께 쓰는 얼린 빈 배열(736차 — 옮기기마다 참조 하나에 새 빈 배열)
+  r.attribs = shareEmpty(e.attribs.map((a) => xformText(a, m, opt, doc)));
   return d.shear ? { replace: [r], message: MSG.shear } : { replace: [r] };
 }
 

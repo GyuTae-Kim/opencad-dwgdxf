@@ -14,6 +14,7 @@ import { isNaturalExt, ocsToWcs } from './ocs';
 import { fitKind, frameVerts, isClosed, isPolyline } from './pedit';
 import { closeSpline } from './splinedit';
 import { pack3 } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 
 // ---------------------------------------------------------------------------
 // RECTANG
@@ -575,7 +576,7 @@ export function makeCvSpline(base: Omit<EntityBase, 'type' | 'handle'>, ctrl: re
     degree: p,
     knots: clampedKnots(ctrl.length, p),
     controlVerts: pack3(ctrl),
-    fitVerts: new Float64Array(0),
+    fitVerts: EMPTY_F64,
     knotTolerance: 1e-10,
     controlTolerance: 1e-10,
     fitTolerance: 1e-10,

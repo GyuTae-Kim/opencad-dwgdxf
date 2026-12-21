@@ -30,6 +30,7 @@ import { layoutArcText } from '../../text/arctext';
 import { hatchEdges, packEdges } from '../../core/hatchedges';
 import { meshVertices, packMesh } from '../../core/meshdata';
 import { ctrlCount, leaderVertices, pack3, splineCtrl, splineFit } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 
 /** 걸침 영역: 두 점이면 사각형 */
 function polygonOf(crossing: readonly Vec2[]): Vec2[] {
@@ -360,7 +361,7 @@ function stretchSpline(e: SplineEntity, In: (p: Vec3) => boolean, d: Vec2): Spli
   r.controlVerts = pack3(ctrl.map((p) => (In(p) ? mv(p, d) : p)));
   if (ctrl.some(In)) {
     // 조정점을 옮기면 맞춤 데이터는 더 이상 맞지 않는다
-    r.fitVerts = new Float64Array(0);
+    r.fitVerts = EMPTY_F64;
     r.startTangent = undefined;
     r.endTangent = undefined;
   }

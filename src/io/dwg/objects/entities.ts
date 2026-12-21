@@ -50,7 +50,7 @@ import { TABLE_CELL_LIMIT, TABLE_EMPTY_CELLS } from '../../../core/limits';
 import { emptyList, shareColor, shareEmpty, shareOrigin, shareUnitScale, shareXDirection, shareZAxis } from '../../../core/model';
 import { viewportShadePlotOf } from '../../../core/finalize';
 import { tidyWidths } from '../../../core/lwpoly';
-import { f64Of, newF64 } from '../../../core/f64pool';
+import { EMPTY_F64, f64Of, newF64 } from '../../../core/f64pool';
 import { unpack3 } from '../../../core/flat3';
 import { decodeCadEscapes } from '../../../core/codepage';
 import { type BitReader, DwgFormatError } from '../bitstream';
@@ -801,7 +801,7 @@ function readPolyline(or: ObjectReader, b: Omit<EntityBase, 'type'>, out: Parsed
     type: 'POLYLINE',
     kind: '2d',
     flags: 0,
-    verts: new Float64Array(0),
+    verts: EMPTY_F64,
     bulges: undefined,
     widths: undefined,
     vflags: undefined,
@@ -941,8 +941,8 @@ function readSpline(or: ObjectReader, b: Omit<EntityBase, 'type'>, helix: boolea
     flags: 0,
     degree,
     knots: [],
-    controlVerts: new Float64Array(0),
-    fitVerts: new Float64Array(0),
+    controlVerts: EMPTY_F64,
+    fitVerts: EMPTY_F64,
     knotTolerance: 0,
     controlTolerance: 0,
     fitTolerance: 0,
@@ -1700,7 +1700,8 @@ function readHatch(or: ObjectReader, b: Omit<EntityBase, 'type'>, type: 'HATCH')
       const nd = r.checkCount(r.BS(), 2);
       const dashes: number[] = [];
       for (let k = 0; k < nd; k++) dashes.push(r.BD());
-      const pl: HatchPatternLine = { angle, base, offset, dashes };
+      // 대시 없는(실선) 무늬 선의 대시는 함께 쓰는 얼린 빈 배열(736차 — DXF 리더와 같게)
+      const pl: HatchPatternLine = { angle, base, offset, dashes: shareEmpty(dashes) };
       e.patternLines.push(pl);
     }
   }

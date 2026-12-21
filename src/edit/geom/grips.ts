@@ -49,6 +49,7 @@ import { mtextDir } from './xtext';
 import { hatchEdges, packEdges } from '../../core/hatchedges';
 import { meshVertexCount, meshVertices } from '../../core/meshdata';
 import { ctrlCount, fitCount, leaderCount, leaderVertices, pack3, splineCtrl, splineFit } from '../../core/flat3';
+import { EMPTY_F64 } from '../../core/f64pool';
 
 export interface GripOptions {
   /** 호 중간 그립: 'stretch'(기본, 세 점 호) 또는 'radius'(반지름만) */
@@ -659,7 +660,7 @@ function splineGrip(e: SplineEntity, id: string, to: Vec2): SplineEntity {
   const ctrl = splineCtrl(r);
   ctrl[i] = { x: to.x, y: to.y, z: ctrl[i]!.z };
   r.controlVerts = pack3(ctrl);
-  r.fitVerts = new Float64Array(0);
+  r.fitVerts = EMPTY_F64;
   r.startTangent = undefined;
   r.endTangent = undefined;
   return r;
