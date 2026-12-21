@@ -3,6 +3,58 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-21(740차): 덧그림 캔버스 글(UCS 아이콘 X·Y, 블록 편집기 「기준점」, 구속 글)이 늘 10px sans-serif로 그려지던 것을 제 크기·앱 UI 글꼴로 — 캔버스 font에 넣은 CSS 변수 var()를 브라우저가 값째 버렸다 · 「전체 화면」 단추가 전체 화면인 동안 눌린 채(켜짐 표시·aria-pressed)
+
+주제는 리드가 정함(SKP 536차가 찾은 꼴 — 캔버스 2D `font`에 CSS 변수; 시간이 남으면 738차 다음 후보 첫째 「전체 화면」). 둘 다 먼저 세고 고침.
+
+**근거.**
+- 표준: HTML 표준 canvas 「Text styles」의 `font` 설정(읽음 — html.spec.whatwg.org canvas, `#dom-context-2d-font`): 새 값은 CSS `<'font'>` 값으로 읽되
+  「property-independent style sheet syntax」(보기 `inherit`·`initial`)는 받지 않고, 틀린 값은 「ignored, without assigning a new font value」 — 앞 값 그대로. `var()`라는 낱말은 그 항목에 없음.
+- 실제 브라우저(앱 내장 브라우저 Chrome 156 — 127.0.0.1 임시 쪽에 styles.css의 `:root --font`만 두고 잼, 결과 `.runtime/r740/chrome-font-check.txt`):
+  `'10px var(--font, sans-serif)'`·`'11px …'`·`'14px …'`을 넣으면 `font`는 앞 값 `10px sans-serif` 그대로(버림). `getComputedStyle(html).getPropertyValue('--font')`로 읽은 목록을 붙인
+  `'11px Pretendard, …'`·`'12.6px …'`은 받음. 글 폭 `measureText('d1=100')`: `16px var(…)`는 30.10(= 10px 값), 읽은 목록 16px은 48.16.
+- 셈 ①(소스 — `src` 전체 `.font =` 대입과 캔버스 `fillStyle`·`strokeStyle`·`shadowColor`·`filter`의 `var(`·`calc(`·`env(` 훑기): 캔버스 `font`에 CSS 전용 값을 넣는 곳은 리드가 찾은 셋뿐,
+  다른 캔버스 값에는 없음. 다른 캔버스 글(동적 입력·추적 풍선 `ui-monospace`, 블록·참조 편집 미리보기 「미리보기 없음」, 문자 스타일 견본)은 날 글꼴 이름이라 그대로 그려짐.
+  DOM 스타일의 `var(--font)`(대화 상자 칸·글 편집기 글꼴 목록 `cssFamily`)는 CSS라 맞음 — 가름.
+- 셈 ②(새 시험 — 진짜 `CadView` 덧그림·구속 그리기에 넣은 `font` 값 그대로를 견줌, jsdom 캔버스는 `font`를 검사하지 않음): 세 자리 모두 덧그림 캔버스의 `save`·`restore` 안이라 앞 값은 처음 값 `10px sans-serif`.
+  - UCS 아이콘 X·Y(`view.ts drawUcsIcon` — 10px 뜻): 크기는 맞고 글꼴만 앱 UI 글꼴(한국어 Pretendard…, 일본어·중국어는 제 목록 — `styles.css html:lang(ja)`·`html:lang(zh-CN)`)이 아니었다.
+  - 블록 편집기 기준점 글 「기준점」(11px 뜻): 10px.
+  - 구속 글(`constraints-draw.ts` — 문자 높이를 따라 10~16px 뜻): 늘 10px. 바탕 칸 높이(크기 + 2)와 자물쇠(크기 × 0.8)는 제 크기라 큰 칸에 작은 글이 떴다.
+  - 한국어·일본어·중국어 화면 각 세 자리 9 + 소스 가드 1 틀림.
+- 「전체 화면」(738차 다음 후보 첫째): FULLSCREEN은 켜고 끄는 명령(전체 화면이면 나가기)인데 제목 막대 단추·리본 「표시」 「전체 화면」에 켜짐 표시·`aria-pressed`가 없었다(`fullscreenchange`를 듣는 곳 없음 — Esc로 나와도 모름).
+  진짜 시작 길로 세니 처음·리본으로 들어간 뒤·Esc로 나온 뒤·제목 막대로 들어간 뒤·나온 뒤 어긴 것 14(`aria-pressed` null 10·켜짐 표시 4).
+  근거: 405·737·738차 `aria-pressed`(WCAG 4.1.2 — 새로 읽지 않음). 들고 날 때 `fullscreenchange`가 문서까지 온다는 것은 기억(Fullscreen 표준은 새로 읽지 않음 — 시험도 그 꼴로 흉내).
+  결정(12-21 — 원칙: 켜고 끄는 단추는 지금 상태를 보이고 화면 읽기에도 — 738차 「같은 명령의 단추는 어디서든 같은 상태 표시」): 두 단추 모두 `document.fullscreenElement`가 있으면 켜짐.
+  AutoCAD 「Clean Screen」 단추의 켜짐 표시는 찾지 않음.
+
+### 바뀐 것
+- `app/view.ts`: `canvasUiFont(px)` — CSS 변수 `--font`의 실제 값(`getComputedStyle(html)` — styles.css `:root`·`html:lang(ja)`·`html:lang(zh-CN)`)을 읽어 「크기px 목록」.
+  덧그림은 포인터가 움직일 때마다 그리므로 화면 언어(`html lang`)가 바뀔 때만 다시 읽음. 스타일이 없거나 값에 CSS 전용 꼴이 있으면 `sans-serif`.
+  UCS 아이콘 `canvasUiFont(10)`, 블록 기준점 `canvasUiFont(11)`. `app/constraints-draw.ts`: 구속 글 `canvasUiFont(size)`.
+  (처음에는 `app/ui/dom.ts`에 두었으나 두 변환 쪽이 함께 받는 덩이라 그 쪽 지문·수정일까지 바뀌고 그 덩이가 +348 B — 덧그림을 가진 `view.ts`로 옮김)
+- `app/ui/shell.ts`: 제목 막대 「전체 화면」 단추의 켜짐 표시·`aria-pressed`(`refreshFullscreen`), `Shell.attach`에서 `fullscreenchange` 하나(앱 한 번), `refreshRibbonState`의 리본 「전체 화면」 = `document.fullscreenElement`.
+
+### 셈
+- 시험: 새 `tests/app/canvasfont740.test.ts`(styles.css의 `--font` 덩이 셋을 시험 문서에 넣고 한국어·일본어·중국어 화면마다 — `canvasUiFont`, 진짜 `CadView` 덧그림의 UCS 아이콘 X·Y 10px·
+  블록 기준점 11px, `paintConstraintGlyphs` 구속 글 10·12.6·16px과 바탕 칸 높이가 그 언어 목록·계산한 크기이고 CSS 전용 꼴 없음; 소스 가드 — `src`의 `.font =` 줄에 `var(`·`calc(`·`env(`·`attr(` 없음, 덧그림 셋은 `canvasUiFont`),
+  `tests/ui/doubletap405.test.ts` 740차(진짜 시작 길 — 전체 화면을 흉내 내 리본으로 들어감·Esc·제목 막대로 들고 남마다 두 단추의 켜짐 표시·`aria-pressed`가 실제와 같음),
+  `tests/ui/listeners364.test.ts` 다)(document 듣기 달기 표에 `shell.ts` 1), `tests/shard-weights.json`.
+- 고치기 전 세 파일 35 가운데 15 틀림(canvasfont740 13 — 세 언어 × (세 자리 + `canvasUiFont` 없음) + 소스 가드, doubletap405 740차 1 — 어긴 것 14, listeners364 1 — 표에 더한 새 듣개), 고친 뒤 35 통과.
+- 관련 시험(바꾼 세 소스를 쓰거나 읽는 시험·진짜 시작 길·`aria-pressed`·전체 화면·캔버스 글꼴 시험, 감사 표·소스 표 시험, 시험 폴더를 훑는 시험) 171파일 1,919 통과(32 건너뜀),
+  문서·수정일을 읽는 시험(문서를 다 고친 뒤 다시) 189파일 1,964 통과(1 건너뜀).
+- 기대를 바꾼 시험: `tests/ui/listeners364.test.ts` 다) document 듣기 달기 5 → 6(`shell.ts` 1 — 앱이 사는 동안 한 번 다는 `fullscreenchange`; 364차 기준 「앱 한 번 다는 것은 괜찮음」, 나)의 살아 있는 듣기 셈은 그대로 같음).
+- 첫 화면 크기 변화 없음(index 2,179 B·index.html 13,371 B 그대로). editor 2,736,124 → 2,736,750 B(+626), 다른 덩이·두 변환 쪽은 같음.
+  타입 검사 오류 0, 수정일 2026-12-21T14:04:10Z(앱만) — 다시 빌드한 뒤 SEO·i18n 검사 통과.
+
+### 위험
+- 덧그림 글이 앱 UI 글꼴이 되고 구속 글이 문자 높이를 따라 커진다(최대 16px — 전에는 늘 10px 산세리프). 바탕 칸·자물쇠는 전과 같은 크기라 글이 칸에 맞는다.
+- `--font`는 화면 언어로만 바뀌어(styles.css) 그때만 다시 읽는다 — 앞으로 테마 등으로 `--font`를 바꾸면 `canvasUiFont`가 담아 둔 값도 비워야 한다.
+- 「전체 화면」 단추가 전체 화면인 동안 눌린 모양이고 화면 읽기가 전환 단추로 읽는다. 브라우저 F11 전체 화면(요소 전체 화면이 아님)은 `fullscreenElement`가 없어 꺼진 채(명령도 그때 들어가기를 시도 — 전과 같음).
+
+### 다음 후보(실제로 본 것만)
+- 다른 캔버스 글은 날 글꼴 이름: 블록·참조 편집 미리보기 「미리보기 없음」(11·12px `sans-serif`)·문자 스타일 견본(13px `sans-serif`)은 일본어·중국어 화면에서도 기본 산세리프로 그려짐 — 앱 UI 글꼴로 맞출지(코드로 봄, 세지 않음).
+- 내려받는 기록·보고 파일의 글(739차 다음 후보 첫째)은 이번에도 보지 않음.
+
 ## 2026-12-21(739차): 다른 언어 화면에서 번역층이 옮기지 않는 칸에 남던 한국어 — 문자 스타일 대화 상자의 글꼴 이름·미리보기 견본, 새 스타일·페이지 설정·도면층 상태·뷰·블록의 기본 이름, 「클립보드로 복사」한 글, PDF·CSV 내려받기 이름을 화면 언어로
 
 주제는 리드가 정함(IFC 15차가 IFC에서 91자리 → 0으로 한 꼴 — STEP 536·NC 552차도 같은 훑기, 738차 다음 후보 둘째). 먼저 세고, 앱이 만든 한글만 고침(도면 글·파일 이름·명령 이름은 옮기지 않는 것이 맞아 가름).
@@ -61,6 +113,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 ### 다음 후보(실제로 본 것만)
 - 내려받는 기록·보고 파일의 글(LAYTRANS 변환 로그·ETRANSMIT 보고서 — 480차 결정 거리 「내려받는 기록 글 언어」)은 이번에도 한국어 그대로 둠(AutoCAD 지역판은 제품 언어로 씀 — 근거 찾기와 셈부터).
 - 「전체 화면」 단추의 켜짐 표시(738차 다음 후보 첫째)는 이번에 보지 않음.
+  (740차 덧말: 고침 — 740차 절)
 
 ## 2026-12-21(738차): 리본 「배경색」이 상태 막대처럼 흰 배경이면 눌린 채(켜짐 표시·aria-pressed) · 상태 막대 「주석 객체 표시」·「축척 추가」의 눌림을 화면 읽기에도 · 도면 비교 「⚙ 설정」이 설정 창 열림을 알림
 
