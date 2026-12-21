@@ -4,13 +4,15 @@
  * 독립 창에는 주소 막대·뒤로·새로 고침 단추·탭이 없다. 진짜 앱(startEditor — shortcuts420 꼴)을 독립 창 흉내(matchMedia '(display-mode: standalone)' 참)로 세워 본다.
  * 가) 앱 창 밖으로 가는 링크(포트폴리오·OpenCAD 도구 목록·안내)가 새 창(target=_blank·rel=noopener)인지, 주소 막대에 기대는 안내(보기 링크 복사 실패)가 없는지
  * 나) 설치 앱 파일 열기(런치 큐)가 여러 파일을 모두 열고, 대화 상자·글 편집기가 열린 채 온 파일·주소는 닫힌 뒤에 여는지(앞 도면과 엇갈리지 않게),
- *     공유 받기(서비스 워커 — tools/sw-template.js)가 여러 파일을 모두 담고 앱이 모두 여는지
+ *     공유 받기(서비스 워커 — tools/sw-template.js)가 여러 파일을 모두 담고 앱이 모두 여는지.
+ *     733차: 공유 받기도 크기로 거절하지 않는지(60MB 넘는 파일 — 서비스 워커와 앱이 같은 가짜 IndexedDB를 쓰는 진짜 앱 열기, 큰 파일 알림·메모리 실패 알림·최근 문서에 남기지 않음)
  * 다) 화면에 붙은 띠(고정 위치·맨 위·맨 아래)가 독립 창에서 안전 영역(env(safe-area-inset-*))을 비우는지(소스 글 — styles.css)
  * 라) 첫 그림 전 테마(index.html head 스크립트)가 밝은 테마의 바탕(data-theme)·머리 색(theme-color)을 모듈보다 먼저 정하는지
  * 마) 「새로 고치십시오」 안내가 도는 독립 창에 앱 안 새로 고침(응용프로그램 메뉴·WebGL 실패 화면)이 있는지
  * 바) 보통 브라우저 탭은 그대로인지(같은 탭 링크·주소 막대 알림·메뉴에 새로 고침 없음·실패 화면 그대로)
  * 어긴 것은 목록 전체를 메시지로 낸다. 파일 끝에 matchMedia·navigator.standalone·launchQueue 가짜를 되돌린다(공용 규칙 19번).
  */
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fillTemplate } from 'opencad-site-kit/pwa/sw-plugin';
@@ -119,6 +121,8 @@ const handles = (...files: File[]) => files.map((f) => ({ getFile: async () => f
 
 let app: App;
 let shell: Shell;
+/** 앱의 IndexedDB(733차 — 공유 받기 서비스 워커와 함께 쓴다: 진짜 기기에서 둘은 같은 출처의 같은 저장소) */
+const appIdb = createFakeIndexedDB();
 const toastTexts = () => vi.mocked(dom.toast).mock.calls.map((c) => String(typeof c[0] === 'function' ? c[0]() : c[0]));
 
 /** 응용프로그램 메뉴를 열어 항목 글을 읽고 닫는다 */
@@ -136,7 +140,7 @@ beforeAll(async () => {
   patch(globalThis, 'fetch', vi.fn(async () => {
     throw new TypeError('Failed to fetch');
   }));
-  patch(globalThis, 'indexedDB', createFakeIndexedDB().indexedDB);
+  patch(globalThis, 'indexedDB', appIdb.indexedDB);
   patch(HTMLCanvasElement.prototype, 'getContext', () => null);
   patch(globalThis, 'ResizeObserver', class {
     observe(): void {}
@@ -318,7 +322,7 @@ describe('나) 설치 앱 파일 열기(런치 큐)·공유 받기', () => {
     expect({ opened, left }).toEqual({ opened: ['a.dwg:1', 'b.dxf:2'], left: '/?sample#view=1' });
   });
 
-  it('서비스 워커가 공유 받은 여러 파일을 모두 최근 문서에 담고 파일마다 ?recent=로 보낸다(60MB 넘는 것만 빼고 까닭을 함께)', async () => {
+  it('서비스 워커가 공유 받은 여러 파일을 모두 최근 문서에 담고 파일마다 ?recent=로 보낸다(733차부터 60MB 넘는 것도 — 크기로 빼지 않는다)', async () => {
     const fails: string[] = [];
     const sw = shareWorker();
     const two = await sw.share([fileLike('평면.dxf', new Uint8Array(10)), 'text', fileLike('입면.dwg', new Uint8Array(12))]);
@@ -326,22 +330,77 @@ describe('나) 설치 앱 파일 열기(런치 큐)·공유 받기', () => {
     if (JSON.stringify(two.searchParams.getAll('recent')) !== JSON.stringify(['평면.dxf:10', '입면.dwg:12'])) fails.push(`둘 공유: recent ${two.searchParams.getAll('recent').join(',') || '없음'}`);
     if (two.searchParams.get('share-error')) fails.push(`둘 공유: share-error ${two.searchParams.get('share-error')}`);
     for (const id of ['평면.dxf:10', '입면.dwg:12']) if (!sw.rows().includes(id)) fails.push(`최근 문서에 ${id} 없음`);
-    const big = { name: 'big.dwg', size: 61 * 1024 * 1024, arrayBuffer: async () => new ArrayBuffer(0) };
+    const big = bigFile('big.dwg', 61 * 1024 * 1024);
     const mixed = await sw.share([big, fileLike('작은.dxf', new Uint8Array(3))]);
-    if (JSON.stringify(mixed.searchParams.getAll('recent')) !== JSON.stringify(['작은.dxf:3'])) fails.push(`큰 것과 함께: recent ${mixed.searchParams.getAll('recent').join(',') || '없음'}`);
-    if (mixed.searchParams.get('share-error') !== 'too-big') fails.push(`큰 것과 함께: share-error ${mixed.searchParams.get('share-error')}`);
+    if (JSON.stringify(mixed.searchParams.getAll('recent')) !== JSON.stringify([`big.dwg:${61 * 1024 * 1024}`, '작은.dxf:3'])) fails.push(`큰 것과 함께: recent ${mixed.searchParams.getAll('recent').join(',') || '없음'}`);
+    if (mixed.searchParams.get('share-error')) fails.push(`큰 것과 함께: share-error ${mixed.searchParams.get('share-error')}`);
     // 하나만 공유하면 전과 같다
     const one = await sw.share([fileLike('하나.dxf', new Uint8Array(4))]);
     if (one.search !== `?recent=${encodeURIComponent('하나.dxf:4')}`) fails.push(`하나 공유: ${one.search}`);
     expect(fails).toEqual([]);
   });
+
+  // 733차: 공유 받기도 크기로 거절하지 않는다(2026-11-02 사용자 원칙 — 전에는 60MB보다 크면 받지 않고 「공유한 파일이 60MB보다 커서 받지 못했습니다. 파일 열기로 여십시오.」;
+  // 파일 고르기·끌어 놓기·설치 앱·넣은 화면은 크기와 상관없이 연다). 열면 파일 고르기와 같은 결과: 아주 큰 파일 알림, 못 읽으면 메모리 탓 알림, 큰 파일은 최근 문서에 남기지 않음
+  it('733차: 공유 받은 큰 파일(150 MB)도 작은 파일과 함께 연다 — 큰 파일 알림을 띄우고 큰 기록은 최근 문서에서 지운다(파일 고르기처럼), 작은 것은 남긴다', async () => {
+    const fails: string[] = [];
+    const sw = shareWorker(appIdb);
+    const size = 150 * 1024 * 1024;
+    const to = await sw.share([bigFile('공유큰.dxf', size), fileLike('공유작은.dxf')]);
+    const ids = to.searchParams.getAll('recent');
+    if (JSON.stringify(ids) !== JSON.stringify([`공유큰.dxf:${size}`, `공유작은.dxf:${SAMPLE.byteLength}`])) fails.push(`recent ${ids.join(',') || '없음'}`);
+    if (to.searchParams.get('share-error')) fails.push(`share-error ${to.searchParams.get('share-error')}`);
+    vi.mocked(dom.toast).mockClear();
+    const n0 = app.docs.length;
+    await handleLaunchQuery(shell, to.href);
+    await quiet();
+    const names = app.docs.slice(n0).map((d) => d.name);
+    if (JSON.stringify(names) !== JSON.stringify(['공유큰.dxf', '공유작은.dxf'])) fails.push(`연 도면 ${names.join(',') || '없음'}`);
+    if (!toastTexts().includes('큰 파일(150.0 MB)이라 여는 데 시간이 걸리고 메모리를 많이 씁니다. 다른 탭을 닫아 두면 좋습니다.')) fails.push(`큰 파일 알림 없음: ${toastTexts().join(' / ')}`);
+    if (toastTexts().some((t) => t.includes('60MB'))) fails.push('60MB 거절 알림');
+    const left = sw.rows();
+    if (left.includes(`공유큰.dxf:${size}`)) fails.push('큰 기록이 최근 문서에 남음');
+    if (!left.includes(`공유작은.dxf:${SAMPLE.byteLength}`)) fails.push('작은 기록이 최근 문서에 없음');
+    for (const d of app.docs.slice(n0)) await app.close(d, true);
+    await quiet();
+    expect(fails).toEqual([]);
+  });
+
+  it('733차: 공유 받은 큰 파일의 바이트를 읽지 못하면(메모리) 파일 고르기와 같은 「메모리가 모자라」 알림, 기록은 지우고 탭은 열지 않는다', async () => {
+    const fails: string[] = [];
+    const sw = shareWorker(appIdb);
+    const size = 150 * 1024 * 1024;
+    const to = await sw.share([bigFile('못읽음.dxf', size)]);
+    // 노드 File의 arrayBuffer는 Blob의 것(앱이 최근 문서에서 받은 파일의 바이트를 읽을 때 한 번 메모리 실패)
+    const read = vi.spyOn(NodeBlob.prototype, 'arrayBuffer').mockRejectedValueOnce(new RangeError('Array buffer allocation failed'));
+    const n0 = app.docs.length;
+    try {
+      await handleLaunchQuery(shell, to.href);
+      await quiet();
+    } finally {
+      read.mockRestore();
+    }
+    if (app.docs.length !== n0) fails.push(`탭 ${app.docs.length - n0}개 열림`);
+    const said = app.cmd.historyText();
+    if (!said.includes('못읽음.dxf — 메모리가 모자라 도면을 열지 못했습니다.')) fails.push(`명령행: ${said.slice(-300)}`);
+    if (sw.rows().includes(`못읽음.dxf:${size}`)) fails.push('못 읽은 큰 기록이 최근 문서에 남음');
+    expect(fails).toEqual([]);
+  });
 });
 
 const SCOPE = 'https://x.test/app/';
-/** 공유 받기만 쓰는 서비스 워커 흉내(sw.test.ts runSw의 줄인 꼴) */
-function shareWorker() {
+/**
+ * 큰 파일(733차): 바이트는 견본 DXF, 크기만 size. 노드의 File이라 가짜 IndexedDB(structuredClone)에 받은 파일 그대로 담긴다(jsdom File은 복제되지 않는다)
+ */
+function bigFile(name: string, size: number): File {
+  const f = new NodeFile([SAMPLE], name);
+  Object.defineProperty(f, 'size', { value: size });
+  return f as unknown as File;
+}
+
+/** 공유 받기만 쓰는 서비스 워커 흉내(sw.test.ts runSw의 줄인 꼴). idb: 그 IndexedDB(733차 — 앱과 함께 쓸 때) */
+function shareWorker(idb = createFakeIndexedDB()) {
   const listeners = new Map<string, (e: Record<string, unknown>) => void>();
-  const idb = createFakeIndexedDB();
   const self = {
     location: { origin: 'https://x.test' },
     registration: { scope: SCOPE },

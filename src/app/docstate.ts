@@ -375,6 +375,10 @@ export function warningText(code: string): string {
       return '도형 파일(SHX)이 없어 쉐이프 객체를 그리지 못했습니다. SHXFONTS로 도형 파일을 불러올 수 있습니다.';
     case 'dimension.generated':
       return '치수 블록이 없는 치수는 치수 스타일대로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).';
+    case 'dimension.simple':
+      return '치수 블록이 없고 치수 스타일대로 다시 만들 수 없는 치수는 정의점으로 간단히 그렸습니다(저장한 파일에는 이 그림을 넣지 않습니다).';
+    case 'table.generated':
+      return '그림 블록이 없는 표는 셀 자료로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).';
     case 'ole.no_position':
       return 'R2000 이전 DWG에서 읽은 OLE 객체(붙여 넣은 표·그림)는 위치를 알 수 없어 그리지 않았습니다. 같은 버전 DWG로 저장하면 그대로 남습니다.';
     case 'ole.frame_only':

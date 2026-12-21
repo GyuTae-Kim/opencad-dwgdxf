@@ -67,6 +67,9 @@ const DRAW = [
   '경계 고리가 너무 많이 겹쳐 든 채우기 해치는 채우지 않고 경계만 그렸습니다.',
   SHAPEF,
   '치수 블록이 없는 치수는 치수 스타일대로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).',
+  // 733차: 지을 수 없어 간단히 그린 치수·셀 자료로 지어 그린 표
+  '치수 블록이 없고 치수 스타일대로 다시 만들 수 없는 치수는 정의점으로 간단히 그렸습니다(저장한 파일에는 이 그림을 넣지 않습니다).',
+  '그림 블록이 없는 표는 셀 자료로 다시 만들어 그렸습니다(저장하면 이 그림으로 블록을 지어 넣습니다).',
   'R2000 이전 DWG에서 읽은 OLE 객체(붙여 넣은 표·그림)는 위치를 알 수 없어 그리지 않았습니다. 같은 버전 DWG로 저장하면 그대로 남습니다.',
   'OLE 객체(붙여 넣은 표·그림)는 내용 없이 틀만 그립니다.',
 ];
@@ -210,8 +213,8 @@ describe('도면 감사·복구·파일 읽기 경고 묶음의 번역(316차)',
     for (const m of DRAW) expect(doc, m).toContain(`return '${m}';`);
     for (const [m] of READ) expect(inSource(m, READ_FILES), m).toBe(true);
     const all: [string, boolean][] = [...DRAW.map((m): [string, boolean] => [m, true]), ...READ];
-    expect(all).toHaveLength(45);
-    expect(new Set(all.map(([m]) => m)).size).toBe(45);
+    expect(all).toHaveLength(47);
+    expect(new Set(all.map(([m]) => m)).size).toBe(47);
     for (const l of LANGS) {
       const d = dict[l];
       for (const [m, count] of all) {

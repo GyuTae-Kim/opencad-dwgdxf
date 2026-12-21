@@ -281,6 +281,8 @@ export class SceneBuilder {
     'spline.fit_limited',
     'linetype.dash_limited',
     'dimension.generated',
+    'dimension.simple',
+    'table.generated',
     'hatch.fill_limited',
     'hatch.pattern_truncated',
     'ole.frame_only',
@@ -1360,6 +1362,8 @@ export class SceneBuilder {
           }
           if (!entities?.length) return;
           b = { name: `*TABLEGEN${e.handle}`, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities };
+          // 733차: 치수(dimension.generated)처럼 다시 만들어 그렸다고 알린다(전에는 알림이 없었다 — 저장하면 이 그림으로 블록을 짓는다, io/dimblock.ts)
+          this.warnInc('table.generated');
         }
         const ang = Math.atan2(e.direction.y, e.direction.x);
         const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(ang), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
@@ -2035,7 +2039,6 @@ export class SceneBuilder {
       this.blockContents(b, e, m, ctx, !!ocsMatrix(e.extrusion));
       return;
     }
-    this.warnInc('dimension.generated');
     // 치수 하나를 만드는 데 조각 수백 개 그리는 시간이 든다(안쪽 블록의 객체마다 준비 일을 새로 세므로 바로 더한다)
     if (ctx.depth > 0) this.blockVisits += 150;
     // 치수 블록이 없는 파일(다른 프로그램이 만든 DXF 등): 치수를 만들 때와 같은 생성기로 치수 스타일·재지정대로 다시 만들어 그린다
@@ -2045,7 +2048,10 @@ export class SceneBuilder {
     } catch {
       geo = null;
     }
+    // 그리기 알림은 지은 뒤에 고른다(733차 — 전에는 짓기 전에 dimension.generated를 세어, 생성기가 아무것도 내지 못해 정의점으로 간단히 그린 치수(종류 7 등)에도
+    // 「(저장하면 이 그림으로 블록을 지어 넣습니다)」라 했다; 그 치수는 쓰기도 지을 수 없어 빈 블록으로 쓴다 — io/dimblock.ts)
     if (geo?.entities.length) {
+      this.warnInc('dimension.generated');
       for (const ab of geo.arrowBlocks) {
         const k = tableKey(ab.name);
         if (!this.doc.blocks.has(k) && !this.genBlocks.has(k)) this.genBlocks.set(k, { name: ab.name, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ab.entities });
@@ -2056,6 +2062,7 @@ export class SceneBuilder {
       this.blockContents(blk, e, m, ctx, !!ocsMatrix(e.extrusion));
       return;
     }
+    this.warnInc('dimension.simple');
     this.simpleDimension(e, ctx);
   }
 
