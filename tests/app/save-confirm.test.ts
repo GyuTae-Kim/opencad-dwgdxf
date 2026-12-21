@@ -549,3 +549,31 @@ describe('730차: 진짜 App에서 DWG로 저장 — 모양이 잘못된 타원�
     expect(readCadFile(h.files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['LINE']);
   });
 });
+
+describe('731차: 진짜 App에서 DWG로 저장 — 이름만 있는 쉐이프(DXF에서 읽음)의 번호를 모르면 저장 전 확인에 묻고 뺀다(전에는 묻지 않고 번호 0으로 써 이름을 잃었다)', () => {
+  const p = (x: number, y: number) => ({ x, y, z: 0 });
+
+  it.each(['AC1032', 'AC1015'])('%s DWG: 저장 전 확인에 한 줄, 그래도 저장하면 선만 남는다', async (ver) => {
+    const h = setup([]);
+    h.doc.format = 'dwg';
+    h.doc.version = ver;
+    const files: Uint8Array[] = [];
+    (h.app.engine as unknown as { save: unknown }).save = async (_id: number, fmt: string, version: string) => {
+      h.saves.push(`${fmt}-${version}`);
+      const w = writeDwg(h.doc, { version: version as never });
+      files.push(w.data);
+      return { data: w.data, warnings: w.warnings, ms: 1 };
+    };
+    const s = h.st.session;
+    const shape = { ...entityDefaults(), type: 'SHAPE', handle: s.newHandle(), insert: p(0, 0), size: 1, name: 'BOX731', rotation: 0, widthFactor: 1, oblique: 0 } as Entity;
+    const line = { ...entityDefaults(), type: 'LINE', handle: s.newHandle(), start: p(0, 0), end: p(5, 5) } as Entity;
+    s.commit({ label: 'SHAPE·LINE', ops: [shape, line].map((entity) => ({ kind: 'add' as const, block: MODEL_SPACE, entity })) });
+    void h.app.run('QSAVE');
+    await until(() => !!document.querySelector('.dialog .save-loss') || h.downloads.length > 0);
+    expect([...document.querySelectorAll('.dialog .save-loss li')].map((x) => x.textContent ?? '')).toEqual(['빠짐: 쉐이프 파일(SHX)에서 쉐이프 번호를 찾지 못해 SHAPE를 쓰지 않았습니다. (1)']);
+    ([...document.querySelectorAll('.dialog footer button')].find((b) => b.textContent === '그래도 저장') as HTMLButtonElement | undefined)?.click();
+    await until(() => h.downloads.length > 0);
+    expect(h.saves).toEqual([`dwg-${ver}`]);
+    expect(readCadFile(files[0]!).blocks.get(MODEL_SPACE)!.entities.map((e) => e.type)).toEqual(['LINE']);
+  });
+});

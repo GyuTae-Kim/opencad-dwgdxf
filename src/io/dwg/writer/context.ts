@@ -25,6 +25,7 @@ import type {
   MLineStyleObject,
   PolylineEntity,
   ReadWarning,
+  ShapeEntity,
   TableRecordBase,
   TextStyle,
   UcsRecord,
@@ -57,6 +58,7 @@ import { ASSOC_DWG_TYPES } from '../assoccodec';
 import { rawObjectOk } from './rawobjects';
 import { arrayRecordXData, hasAcadArrays } from './assocarray';
 import type { TextEngine } from '../../../text/layout';
+import type { ShxLibrary } from '../../../text/shx';
 import { COLUMNS_DROPPED, COLUMNS_MERGED, columnsForR2018, linkColumnHead, splitColumnsForLegacy } from '../../mtextcols';
 
 export type TableName = 'BLOCK_RECORD' | 'LAYER' | 'STYLE' | 'LTYPE' | 'VIEW' | 'UCS' | 'VPORT' | 'APPID' | 'DIMSTYLE' | 'VPENT';
@@ -101,6 +103,30 @@ function satForR2000(e: Entity): Uint8Array | null {
   const v = satVersion(text);
   if (!(v >= 400 && v <= 700)) return null;
   return encodeSatBytes(text);
+}
+
+/** 쉐이프 파일(SHX)에서 번호를 찾지 못해 뺀 쉐이프의 경고 글(731차) */
+const SHAPE_NUMBER_UNKNOWN = '쉐이프 파일(SHX)에서 쉐이프 번호를 찾지 못해 SHAPE를 쓰지 않았습니다.';
+
+/**
+ * 731차: 이름만 있는 쉐이프(DXF에서 읽음 — DXF SHAPE는 이름(2)만 적는다)의 쉐이프 번호와 그 쉐이프 파일 스타일.
+ * DWG SHAPE에는 이름 칸이 없고 쉐이프 파일 안 번호와 쉐이프 파일 스타일 핸들만 있어, 이름 → 번호를 쉐이프 파일에서 찾아야 한다
+ * (FME 「AutoCAD DWG/DXF Writer — Shapes」: DWG로 쓸 때는 쉐이프 파일에서 번호를 찾고, DXF는 이름과 쉐이프 파일 이름이면 된다).
+ * 쉐이프의 스타일 핸들이 가리키는 쉐이프 파일 먼저, 그다음 도면의 쉐이프 파일 스타일(플래그 1) 차례로 불러온 SHX에서 찾는다(이름은 화면 render/build.ts findShape처럼 대소문자 무시).
+ * 불러온 SHX가 없거나 도면의 쉐이프 파일에 그 이름이 없으면 null
+ */
+function shapeByName(doc: CadDocument, lib: ShxLibrary | null | undefined, e: ShapeEntity): { num: number; style: TextStyle } | null {
+  if (!lib?.size) return null;
+  const want = e.name.toUpperCase();
+  const sh = e.styleHandle?.toUpperCase();
+  const all = [...doc.textStyles.values()].filter((s) => (s.flags & 1) !== 0);
+  const own = sh ? all.filter((s) => s.handle?.toUpperCase() === sh) : [];
+  for (const s of [...own, ...all]) {
+    const f = lib.get(s.font);
+    if (f?.kind !== 'shapes') continue;
+    for (const [n, name] of f.names) if (n > 0 && name.toUpperCase() === want) return { num: n, style: s };
+  }
+  return null;
 }
 
 /** ACIS 객체의 모서리 선(와이어) → 3D 폴리선(DXF 쓰기와 같다 — 보이는 모양은 남긴다) */
@@ -888,6 +914,17 @@ export class WCtx {
       if (no.type) this.warnType(no.code, no.message, no.type);
       else this.warn(no.code, no.message);
       return null;
+    }
+    // 731차: 이름만 있는 쉐이프는 불러온 쉐이프 파일에서 찾은 번호·그 쉐이프 파일 스타일로 쓰고, 못 찾으면 묻고 뺀다.
+    // 전에는 세 판 모두 번호 0으로 써(이름도 잃음) 다시 열면 아무 쉐이프도 아니었고 저장 전 확인에 줄이 없었다
+    if (!raw && e.type === 'SHAPE' && e.name && !(e.shapeNumber! > 0)) {
+      const at = shapeByName(this.doc, this.text?.shx, e);
+      if (!at) {
+        this.warn('entity.shape_dropped', SHAPE_NUMBER_UNKNOWN);
+        return null;
+      }
+      const st = this.styles.find((s) => s.rec === at.style)?.h;
+      pe.e = { ...e, shapeNumber: at.num, styleHandle: st ? st.toString(16).toUpperCase() : e.styleHandle };
     }
     if (raw) {
       pe.raw = raw;

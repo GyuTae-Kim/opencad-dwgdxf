@@ -345,7 +345,8 @@ describe('718차 재지정의 새 치수 변수를 옛 판에', () => {
     expect(lines({ ext: 'dwg', ver: 1018 })).toEqual([`${msg} (2): 치수 재지정 변수 2`]);
     expect(lines({ ext: 'dxf', ver: 1015 })).toEqual([`${msg} (2): 치수 재지정 변수 2`]);
     expect(lines({ ext: 'dxf', ver: 1021 })).toEqual([`${msg} (1): 치수 재지정 변수 1`]);
-    expect(lines({ ext: 'dxf', ver: 1009 })).toEqual([`${msg} (10): 치수 재지정 변수 10`]);
+    // 731차: 그림 블록이 없는 표본 치수는 쓰기가 블록을 지어(io/dimblock.ts) R12에서는 그 블록의 여러 줄 문자를 한 줄 문자로 — 블록이 있는 치수를 R12로 쓸 때와 같은 줄
+    expect(lines({ ext: 'dxf', ver: 1009 })).toEqual(['R12에 없는 MTEXT를 줄마다 TEXT로 썼습니다. (1)', `${msg} (10): 치수 재지정 변수 10`]);
     for (const f of [{ ext: 'dwg', ver: 1024 }, { ext: 'dxf', ver: 1024 }, { ext: 'dwg', ver: 1032 }] as const) expect(lines(f), `${f.ext} ${f.ver}`).toEqual([]);
   });
 });

@@ -42,6 +42,7 @@ import { meshEdges, meshFaces, meshVertexCount, meshVertices } from '../../../co
 import { leaderVertices } from '../../../core/flat3';
 import { oleDataAt } from '../../oledata';
 import { dimMeasurementOf } from '../../../edit/geom/dimmeasure';
+import { ellipseForWrite } from '../../mlexplode';
 
 const Z: Vec3 = { x: 0, y: 0, z: 1 };
 const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 };
@@ -397,12 +398,14 @@ export class EntityWriter {
         this.begin(T.ELLIPSE, h, e);
         this.common(e, l);
         const d = this.ow.dat;
+        // 731차: 비가 1보다 크면 축을 바꾸고 1E-6~1로 — DXF 쓰기와 같은 한 곳(io/mlexplode.ts ellipseForWrite). 전에는 읽은 비(1.5·1E-7)를 그대로 썼다
+        const el = ellipseForWrite(e);
         d.BD3(e.center);
-        d.BD3(e.majorAxis);
+        d.BD3(el.majorAxis);
         d.BD3(e.extrusion ?? Z);
-        d.BD(e.ratio);
-        d.BD(e.startParam);
-        d.BD(e.endParam);
+        d.BD(el.ratio);
+        d.BD(el.startParam);
+        d.BD(el.endParam);
         break;
       }
       case 'XLINE':

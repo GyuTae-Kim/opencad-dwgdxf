@@ -21,6 +21,7 @@ import { decodeCadEscapes } from '../../src/core/codepage';
 import { WriteContext } from '../../src/io/dxf/wcontext';
 import { decodeCaret } from '../../src/io/dxf/records';
 import { oldVersionForWrite } from '../../src/io/verloss';
+import { dimBlocksForWrite } from '../../src/io/dimblock';
 import type { DxfVersion } from '../../src/io/dxf/tagwriter';
 import { type Summary, summarizeDocument } from '../oracle/summarize';
 import { FIXTURES, PYTHON, hasPython } from '../oracle/ezdxf';
@@ -97,8 +98,8 @@ export const VERSION_WARNINGS = new Set([
 
 /** 쓰기가 쓰려고 정한 문서의 요약(기준) */
 export function plannedSummary(doc: CadDocument, version: DxfVersion): { summary: Summary; ctx: WriteContext } {
-  // 옛 판에 칸이 없는 값은 쓰기가 먼저 바꾼 문서로(716차 — io/verloss.ts)
-  doc = oldVersionForWrite(doc, Number(version.slice(2))).doc;
+  // 옛 판에 칸이 없는 값은 쓰기가 먼저 바꾼 문서로(716차 — io/verloss.ts), 그림 블록이 없는 치수는 쓰기가 지은 블록과 함께(731차 — io/dimblock.ts)
+  doc = oldVersionForWrite(dimBlocksForWrite(doc), Number(version.slice(2))).doc;
   const ctx = new WriteContext(doc, { version });
   const blocks = new Map<string, BlockDef>();
   const withHandle = (e: Entity): Entity => {

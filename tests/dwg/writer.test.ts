@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CadDocument, Entity } from '../../src/core/model';
+import { type CadDocument, type Entity, tableKey } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { BitReader } from '../../src/io/dwg/bitstream';
@@ -55,6 +55,8 @@ function normalizeSummary(src: CadDocument, e: Sum, a: Sum, ver: number, warning
   for (const b of src.blocks.values()) for (const x of b.entities) index.set(x.handle, x);
   const eb = e.blocks as Record<string, ESum[]>;
   const ab = a.blocks as Record<string, ESum[]>;
+  // 731차: 그림 블록이 없는 치수(이름 없음·없는 블록)는 쓰기가 화면과 같은 그림으로 블록을 지어 쓴다(io/dimblock.ts) — 그 이름과 지은 블록은 견주지 않는다
+  const made = new Set<string>();
   for (const key of Object.keys(eb)) {
     let akey = key;
     if (!(key in ab)) {
@@ -80,6 +82,10 @@ function normalizeSummary(src: CadDocument, e: Sum, a: Sum, ver: number, warning
       if (x.type === 'ACAD_TABLE' && y.type === 'INSERT') {
         out.push(y);
         continue;
+      }
+      if (x.type === 'DIMENSION' && y.type === 'DIMENSION' && de?.type === 'DIMENSION' && (!de.block || !src.blocks.has(tableKey(de.block)))) {
+        x.block = y.block;
+        made.add(tableKey(String(y.block)));
       }
       // R2004·R2000은 다중 지시선을 나눈다(725차 — DXF 쓰기와 같다): 그 자리는 견주지 않는다
       if (x.type === 'MULTILEADER' && y.type !== x.type && ver < R2007) continue;
@@ -108,6 +114,7 @@ function normalizeSummary(src: CadDocument, e: Sum, a: Sum, ver: number, warning
     eb[key] = out;
     ab[key] = act.filter((y) => out.some((x) => x.handle === y.handle));
   }
+  for (const k of made) if (!(k in eb)) delete ab[k];
 }
 
 function roundTrip(src: CadDocument, version: string, fromDxf: boolean): { summary: unknown[]; deep: string[]; warnings: string[]; ms: number } {

@@ -5233,6 +5233,7 @@
   "쉐이프 옵션 입력 [": "Enter shape option [",
   "쉐이프 옵션 입력 [원형(R)/각도(A)/없음(N)] <원형(R)>:": "Enter shape option [Circular(R)/Angle(A)/None(N)] <Circular(R)>:",
   "쉐이프 이름을 몰라 SHAPE를 쓰지 않았습니다.": "SHAPE was not saved because the shape name is unknown.",
+  "쉐이프 파일(SHX)에서 쉐이프 번호를 찾지 못해 SHAPE를 쓰지 않았습니다.": "SHAPE was not saved because its shape number could not be found in the shape file (SHX).",
   "쉐이프(S)": "Shape (S)",
   "쉼표 구분 파일(CDF)": "Comma Separated File (CDF)",
   "스냅": "Snap",

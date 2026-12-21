@@ -51,7 +51,7 @@ createNewDocument('metric' | 'imperial'): CadDocument               // src/core/
 *Model_Space·*Paper_Space 블록과 배치(Model·Layout1), 루트 사전과 ACAD_GROUP·ACAD_LAYOUT·ACAD_MLINESTYLE(Standard)·
 ACAD_PLOTSETTINGS·ACAD_PLOTSTYLENAME(기본값 Normal 자리 표시), R2007+는 ACAD_MLEADERSTYLE(Standard),
 표가 있으면 ACAD_TABLESTYLE(Standard). 객체가 가리키는데 정의가 없는 선종류·문자 스타일·블록은 빈 정의로 만든다
-(`table.linetype_missing`, `table.style_missing`, `block.missing`). 이름 없는 치수 그림 블록은 `*Dn` 빈 블록으로 만든다.
+(`table.linetype_missing`, `table.style_missing`, `block.missing`). 그림 블록이 없는 치수(이름 없음·없는 블록)는 화면과 같은 생성기로 `*Dn`(없는 이름이면 그 이름) 블록을 지어 쓴다(731차 `../dimblock.ts` — 지을 수 없으면 빈 블록).
 
 ## 헤더
 

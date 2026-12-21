@@ -16,6 +16,7 @@ import { writeClasses } from './classes';
 import { ByteOut, ObjectStore, type R2004Section, auxHeader, emptyPreview, objectMapOf, templateData, writeR2000, writeR2004 } from './container';
 import { parseHandle } from './util';
 import { arcTextsForWrite } from '../../arctext';
+import { dimBlocksForWrite } from '../../dimblock';
 import { multilineAttribsForWrite } from '../../mlattr-write';
 import { memoVarsForWrite, oldVersionForWrite, versionLosses } from '../../verloss';
 import { encodeSummaryInfo, summaryFromDoc } from '../../dwgprops';
@@ -61,7 +62,8 @@ export function writeDwg(doc: CadDocument, options: DwgWriteOptions = {}): DwgWr
   warnings.push(...arc.warnings);
   // 판별 손실(io/verloss.ts versionLosses)은 도형을 쓴 뒤 쓰기가 실제로 뺀 것으로 세어 이 자리에 둔다(729차 — DXF 쓰기와 같은 한 곳, 줄 차례는 전과 같다)
   const lossAt = warnings.length;
-  const old = oldVersionForWrite(multilineAttribsForWrite(arc.doc, `AC${ver}`), ver, options.text);
+  // 그림 블록이 없는 치수는 화면과 같은 그림으로 블록을 지어 쓴다(731차 — DXF 쓰기와 같은 한 곳, io/dimblock.ts)
+  const old = oldVersionForWrite(multilineAttribsForWrite(dimBlocksForWrite(arc.doc), `AC${ver}`), ver, options.text);
   doc = old.doc;
   warnings.push(...old.warnings);
   const progress = options.onProgress;

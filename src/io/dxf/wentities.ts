@@ -37,6 +37,7 @@ import { lwCount, lwHasWidths, vertCount } from '../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyIsFaceRecord, polyLoc, polyStartWidth, polyTangent, polyX, polyY, polyZ } from '../../core/polyverts';
 import { clampedKnots } from '../../geom/curves';
 import { mtextBackgroundTags } from '../mlattr-write';
+import { ellipseForWrite } from '../mlexplode';
 import { CollectSink, kindOf, rawTagValid, rawTagsValid, type TagSink } from './tagwriter';
 import type { WriteContext } from './wcontext';
 import { mtextPlainLines, textChunks } from '../mtextplain';
@@ -1442,28 +1443,15 @@ export function writeEntity(s: TagSink, e: Entity, ctx: WriteContext, owner: str
       w.deg(51, e.endAngle);
       break;
     case 'ELLIPSE': {
-      let major = e.majorAxis;
-      let ratio = e.ratio;
-      let p0 = e.startParam;
-      let p1 = e.endParam;
-      if (ratio > 1) {
-        // 단축이 더 길면 축을 바꾼다(비율은 1 이하여야 한다).
-        const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
-        const minor = { x: (n.y * major.z - n.z * major.y) * ratio, y: (n.z * major.x - n.x * major.z) * ratio, z: (n.x * major.y - n.y * major.x) * ratio };
-        major = minor;
-        ratio = 1 / ratio;
-        p0 -= Math.PI / 2;
-        p1 -= Math.PI / 2;
-        if (p0 < 0) p0 += TAU;
-        if (p1 < 0) p1 += TAU;
-      }
+      // 단축이 더 길면 축을 바꾸고 비는 1E-6~1로(DWG 쓰기와 같은 한 곳 — 731차 io/mlexplode.ts ellipseForWrite)
+      const el = ellipseForWrite(e);
       w.sub('AcDbEllipse');
       w.p3(10, e.center);
-      w.p3(11, major);
+      w.p3(11, el.majorAxis);
       w.p3(210, e.extrusion ?? { x: 0, y: 0, z: 1 });
-      w.t(40, Math.max(1e-6, Math.min(1, ratio)));
-      w.t(41, fin(p0));
-      w.t(42, fin(p1, TAU));
+      w.t(40, el.ratio);
+      w.t(41, fin(el.startParam));
+      w.t(42, fin(el.endParam, TAU));
       break;
     }
     case 'LWPOLYLINE':

@@ -3,9 +3,10 @@
  * DWG 쓰기(R2004·R2000 — `io/dwg/writer/context.ts`, 725차)가 함께 쓴다. 이 앱은 프록시 그림을 만들지 않아 그대로 쓰면 옛 프로그램에서 보이지 않는다.
  * 726차: 메시(R2010부터)의 폴리페이스 메시·호 길이/꺾기 반지름 치수(R2004부터)와 표의 그림 블록 참조도 함께 쓴다.
  * 730차: 어느 형식으로도 그대로 쓸 수 없어 빼는 판단(`unwritable` — 모양이 잘못된 객체·정의 없는 이미지 등)도 함께 쓴다.
+ * 731차: 타원의 축·비를 AutoCAD 범위로 맞추는 것(`ellipseForWrite`)도 함께 쓴다.
  * DXF 판 변환 전체(wconvert)를 DWG 쓰기에 끌어오지 않게 따로 둔다
  */
-import type { CadDocument, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, MeshEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
+import type { CadDocument, EllipseEntity, Entity, EntityBase, InsertEntity, MLeaderEntity, MTextEntity, MeshEntity, PolyVertex, PolylineEntity, Vec3 } from '../core/model';
 import { recordBlockMap } from '../core/model';
 import { meshFaces, meshVertices } from '../core/meshdata';
 import { packPoly } from '../core/polyverts';
@@ -194,6 +195,37 @@ function invalid(e: Entity): boolean {
       return !e.verts.length || !e.faceData.length;
   }
   return false;
+}
+
+/**
+ * 731차: 쓰는 타원의 축·비·매개변수 — DXF 쓰기(io/dxf/wentities.ts)와 DWG 쓰기(io/dwg/writer/entities.ts)가 함께 쓴다.
+ * AutoCAD의 비는 1E-6~1.0(ObjectARX 「AcDbEllipse Constructor」: radiusRatio must be in the range 1E-6 to 1.0) — 비가 1보다 크면(단축이 더 긴 타원)
+ * 축을 바꾸고 매개변수를 π/2 당기며, 1E-6보다 작으면 1E-6으로 쓴다. 전에는 DXF 쓰기만 이렇게 쓰고 DWG 쓰기는 읽은 값(비 1.5·1E-7)을 그대로 써
+ * 같은 타원이 형식마다 달랐다. 축을 바꾼 온 타원은 0~2π로(전에는 DXF가 시작·끝을 같은 3π/2로 썼다). 비 0 이하·축 0은 unwritable이 먼저 뺀다
+ */
+export function ellipseForWrite(e: EllipseEntity): { majorAxis: Vec3; ratio: number; startParam: number; endParam: number } {
+  let major = e.majorAxis;
+  let ratio = e.ratio;
+  let p0 = e.startParam;
+  let p1 = e.endParam;
+  if (ratio > 1) {
+    const TAU = Math.PI * 2;
+    const full = Math.abs(p1 - p0 - TAU) < 1e-9 || Math.abs(p1 - p0) < 1e-12;
+    // 단축 = 법선 × 장축 × 비 — 이것이 새 장축이 된다
+    const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
+    major = { x: (n.y * major.z - n.z * major.y) * ratio, y: (n.z * major.x - n.x * major.z) * ratio, z: (n.x * major.y - n.y * major.x) * ratio };
+    ratio = 1 / ratio;
+    if (full) {
+      p0 = 0;
+      p1 = TAU;
+    } else {
+      p0 -= Math.PI / 2;
+      p1 -= Math.PI / 2;
+      if (p0 < 0) p0 += TAU;
+      if (p1 < 0) p1 += TAU;
+    }
+  }
+  return { majorAxis: major, ratio: Math.max(1e-6, Math.min(1, ratio)), startParam: p0, endParam: p1 };
 }
 
 /** 밑그림을 빼는 경고 글(정의가 없거나 그 판에 없다) */
