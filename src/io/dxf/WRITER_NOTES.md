@@ -52,6 +52,7 @@ createNewDocument('metric' | 'imperial'): CadDocument               // src/core/
 ACAD_PLOTSETTINGS·ACAD_PLOTSTYLENAME(기본값 Normal 자리 표시), R2007+는 ACAD_MLEADERSTYLE(Standard),
 표가 있으면 ACAD_TABLESTYLE(Standard). 객체가 가리키는데 정의가 없는 선종류·문자 스타일·블록은 빈 정의로 만든다
 (`table.linetype_missing`, `table.style_missing`, `block.missing`). 그림 블록이 없는 치수(이름 없음·없는 블록)는 화면과 같은 생성기로 `*Dn`(없는 이름이면 그 이름) 블록을 지어 쓴다(731차 `../dimblock.ts` — 지을 수 없으면 빈 블록).
+732차: 비어 있는 블록을 가리키는 치수와 그림 블록이 없거나 비어 있는 표(ACAD_TABLE — 셀 자료로 표 만들기와 같은 그림, 새 이름 `*Tn`)도 같은 한 곳에서 지어 쓴다.
 
 ## 헤더
 
@@ -126,7 +127,7 @@ R2004+ MTEXT 배경 색은 63·421·431(색상표 이름 — DXF 참조서 430~4
 | 대상 | 바꾸는 것 |
 | --- | --- |
 | R2007 미만 | MULTILEADER → 3D 폴리선(지시선)·선(걸이)·MTEXT·INSERT로 분해(`entity.mleader_exploded`). HELIX → SPLINE. DWFUNDERLAY·DGNUNDERLAY와 그 정의 빠짐(정의 빠짐도 판별 손실이 센다 — 726차) |
-| R2004 미만 | ACAD_TABLE·ARC_DIMENSION·LARGE_RADIAL_DIMENSION → 그림 블록의 INSERT(블록이 없으면 뺀다). 트루컬러·투명도·그라데이션·MTEXT 배경은 쓰지 않는다(R2000은 표본 꼴 MTEXT 배경을 ACAD_MTEXT_BBRT 확장 자료로 — 140차) |
+| R2004 미만 | ACAD_TABLE·ARC_DIMENSION·LARGE_RADIAL_DIMENSION → 그림 블록의 INSERT(블록이 없으면 먼저 지어 쓰고 — 치수 731차·표 732차 — 지을 수 없으면 뺀다). 트루컬러·투명도·그라데이션·MTEXT 배경은 쓰지 않는다(R2000은 표본 꼴 MTEXT 배경을 ACAD_MTEXT_BBRT 확장 자료로 — 140차) |
 | R2010 미만 | MESH → 폴리페이스 POLYLINE(면이 4점보다 많으면 부채꼴 삼각형 — `io/mlexplode.ts` `meshPolyface`). PDFUNDERLAY·PDFDEFINITION 빠짐 |
 | (DWG 쓰기) | R2004·R2000 DWG도 위 나선·메시·밑그림·호 길이/꺾기 반지름 치수를 같은 꼴로 쓴다(726차 — `io/dwg/writer/context.ts` `olderForm`, 같은 판 원본 본문은 그대로). 다중 지시선·표는 725차 |
 | (같은 판 원본) | 위 종류(다중 지시선·표·나선·메시·밑그림·호 길이/꺾기 반지름 치수)를 그 판보다 옛 판 DXF에서 읽으면 리더가 원본 태그와 프록시 그림(92·310)을 남긴다(`rawkeep.ts`). 같은 판 DXF로 고치지 않고(지문 — 공통 칸·핸들 포함) 쓰면 바꾸지 않고 그대로 쓰고, 그 스타일·정의도 둔다(727차 — DWG의 같은 판 원본 본문처럼) |

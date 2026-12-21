@@ -7,6 +7,7 @@
  */
 import { type ConvertResult, EngineError } from '../app/engine';
 import { type ConvertTarget, type Failure, type LossSummary, convertFailure, lossSummary, outputName, readFailure, sourceLabel } from './rules';
+import { type ShxEngine, StoredShx } from './fonts';
 
 export type JobState = 'waiting' | 'working' | 'done' | 'failed';
 
@@ -31,10 +32,10 @@ export interface Job<R = JobResult> {
   failure?: Failure;
 }
 
-/** 엔진 중 변환에 쓰는 것(app/engine.ts EngineClient.convert) */
-export interface ConvertEngine {
+/** 엔진 중 변환에 쓰는 것(app/engine.ts EngineClient.convert·cancel·shx) */
+export interface ConvertEngine extends ShxEngine {
   convert(name: string, data: ArrayBuffer, target: { format: ConvertTarget['format']; version: string }, onProgress?: (stage: string, f: number) => void): Promise<ConvertResult>;
-  /** 도는 변환을 멈춘다(674차 — 비우기·다시 처리) */
+  /** 도는 변환을 멈춘다(674차 — 비우기·다시 처리). 워커를 껐으면 참 */
   cancel?(): unknown;
 }
 
@@ -160,11 +161,22 @@ export class FileQueue<T, R> {
 
 const MIME: Record<ConvertTarget['format'], string> = { dwg: 'application/acad', dxf: 'application/dxf' };
 
-/** DWG 버전 변환 차례: 엔진 워커에서 읽기 → 쓰기(convert) */
+/**
+ * DWG 버전 변환 차례: 엔진 워커에서 읽기 → 쓰기(convert).
+ * 732차: 처음 파일 앞에 편집기에서 보관한 SHX 글꼴을 워커에 넣는다(fonts.ts — PDF 변환과 같은 길). 쓰기는 그 SHX에서 이름만 있는 쉐이프의 번호를 찾는다
+ */
 export class ConvertQueue extends FileQueue<ConvertTarget, JobResult> {
+  private readonly stop: () => void;
+
   constructor(engine: ConvertEngine, target: ConvertTarget, hooks: QueueHooks = {}) {
+    const fonts = new StoredShx(engine);
+    let cancels = 0;
     super(
       async (file, data, t, progress) => {
+        const mine = cancels;
+        await fonts.ready();
+        // 글꼴을 읽는 사이 끊었으면(엔진 요청 전이라 끊을 요청이 없다) 변환을 보내지 않는다 — 버린 차례가 워커를 잡지 않게(679차 PDF와 같음)
+        if (mine !== cancels) throw new EngineError('worker', '');
         const res = await engine.convert(file.name, data, t, (stage, f) => {
           // 읽기가 대부분의 시간 — 쓰기는 몫을 알리지 않아 모름(714차 — 전에는 90%에 멈춰 있었다)
           progress(stage === 'write' ? -1 : Math.min(0.85, Math.max(0, f) * 0.85));
@@ -181,5 +193,14 @@ export class ConvertQueue extends FileQueue<ConvertTarget, JobResult> {
       target,
       hooks,
     );
+    this.stop = () => {
+      cancels++;
+      if (engine.cancel?.()) fonts.lost();
+    };
+  }
+
+  /** 도는 변환을 멈춘다(674차 — 비우기·다시 처리). 워커를 껐으면 다음 파일 앞에 보관한 SHX 글꼴을 새 워커에 다시 넣는다 */
+  cancel(): void {
+    this.stop();
   }
 }

@@ -7,7 +7,8 @@
  *      끊긴 앞 일의 실패는 새 목록 줄·끝 알림·경고 칸에 섞이지 않는다(665차 가드 그대로)
  *  나) 진짜 EngineClient + 가짜 Worker(engine-worker-error 틀): 기다리던 요청이 있을 때만 워커를 끄고 그 요청을 끝낸다, 다음 요청은 새 워커로,
  *      끈 워커의 늦은 응답은 새 요청에 닿지 않는다(449차 가드), 대조: 기다리는 요청이 없으면 워커를 그대로 둔다
- *  다) 진짜 PdfMaker + 가짜 엔진: 워커를 끈 뒤 다음 파일에 보관한 SHX 글꼴을 새 워커에 다시 넣는다(대조: 끄지 않았으면 다시 넣지 않음), lazyWork가 끊기를 넘긴다
+ *  다) 진짜 PdfMaker + 가짜 엔진: 워커를 끈 뒤 다음 파일에 보관한 SHX 글꼴을 새 워커에 다시 넣는다(대조: 끄지 않았으면 다시 넣지 않음), lazyWork가 끊기를 넘긴다.
+ *      732차: 버전 변환 차례(ConvertQueue)도 같은 글꼴 넣기(src/convert/fonts.ts)
  * 비우기·다시 처리와 넣기는 사용자 동작 둘이라 사이에 settle(0 ms 매크로태스크 — tests/convert/settle.ts)을 둔다.
  */
 import { readFileSync } from 'node:fs';
@@ -18,6 +19,8 @@ import { type ConvertResult, EngineClient, EngineError, type OpenResult } from '
 import { mountConverter } from '../../src/convert/page';
 import { PdfMaker, type PdfEngine, type PdfResult } from '../../src/convert/pdf-make';
 import { lazyWork, mountPdfConverter } from '../../src/convert/pdf-page';
+import { ConvertQueue } from '../../src/convert/queue';
+import { DEFAULT_TARGET, targetOf } from '../../src/convert/rules';
 import { settle } from './settle';
 
 vi.mock('opencad-site-kit/analytics', () => ({
@@ -231,6 +234,26 @@ describe('674차 다) PDF 만들기 — 워커를 끈 뒤 보관한 SHX 글꼴 �
     void maker.make(fileOf('b.dwg'), new ArrayBuffer(1), { range: 'layouts', color: 'drawing' }, () => {}).catch(() => {});
     await settle();
     expect(shx).toEqual([1]);
+  });
+
+  it('732차 버전 변환 차례도 — 변환을 기다리는 중 끊어 워커를 껐으면 다음 파일은 보관한 글꼴을 새 워커에 다시 넣는다(대조: 끄지 않았으면 다시 넣지 않음)', async () => {
+    for (const stops of [true, false]) {
+      pending = [];
+      const shx: number[] = [];
+      const cancel = () => {
+        for (const p of pending) p.fail();
+        return stops;
+      };
+      const q = new ConvertQueue({ convert: (name) => hold(name, convertResult), shx: (files) => void shx.push(files.length), cancel }, targetOf(DEFAULT_TARGET)!);
+      q.add([fileOf('a.dwg')]);
+      await settle();
+      expect(shx).toEqual([1]);
+      q.clear();
+      q.cancel();
+      q.add([fileOf('b.dwg')]);
+      await settle();
+      expect([shx, pending.map((p) => p.name)], stops ? '워커를 끔' : '워커를 둠').toEqual([stops ? [1, 1] : [1], ['a.dwg', 'b.dwg']]);
+    }
   });
 
   it('lazyWork: 받기 전 끊기는 아무것도 안 함, 받은 뒤에는 받은 PDF 만들기에 넘김', async () => {

@@ -261,6 +261,7 @@ export function unwritable(e: Entity, ver: number, hasObject: (h: string | undef
       if (!hasObject(e.definition, [e.type.replace('UNDERLAY', 'DEFINITION')])) return { code: 'entity.underlay_dropped', message: UNDERLAY_DROPPED, type: e.type };
       break;
     case 'ACAD_TABLE':
+      // 732차: 셀 자료로 그림을 지을 수 있는 표는 쓰기가 먼저 블록을 지어 이름을 준다(io/dimblock.ts) — 여기 오는 것은 행·열이 없는 표
       if (!e.block)
         return { code: 'entity.table_dropped', message: ver < 1018 ? '이 버전에 없는 표(ACAD_TABLE)에 그림 블록이 없어 쓰지 않았습니다.' : '그림 블록이 없는 표(ACAD_TABLE)를 쓰지 않았습니다.' };
       break;

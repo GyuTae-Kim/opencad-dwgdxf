@@ -63,6 +63,7 @@ import { type Affine, type TextEngine, type TextLayout, affMul } from '../text/l
 import { type ShxFont, ShxRunner } from '../text/shx';
 import { parseProxyGraphics } from './proxy';
 import { type DimensionGeometry, generateDimensionGeometry } from '../edit/dim/generate';
+import { tablePicture } from '../edit/table/build';
 import { dimKindName, storedDimensionText } from '../edit/dim/format';
 import { dimArrowNames, dimStyleOf, linearFactor, rawDimVars } from '../edit/dim/vars';
 import { arcTextDrawParts, arcTextUseProxy } from './arctext';
@@ -1347,8 +1348,19 @@ export class SceneBuilder {
         return;
       }
       case 'ACAD_TABLE': {
-        const b = this.doc.blocks.get(tableKey(e.block));
-        if (!b) return;
+        let b = this.doc.blocks.get(tableKey(e.block));
+        // 732차: 그림 블록이 없거나(이름 없음·없는 블록) 비어 있는 표는 셀 자료로 표 만들기와 같은 그림을 지어 그린다(쓰기도 같은 그림으로 블록을 짓는다 —
+        // io/dimblock.ts). 전에는 그리지 않아 셀 자료가 있어도 화면에 없었다. 지을 수 없으면(행·열 없음) 전처럼 그리지 않는다
+        if (!b?.entities.length) {
+          let entities: Entity[] | null = null;
+          try {
+            entities = tablePicture(e, this.doc);
+          } catch {
+            entities = null;
+          }
+          if (!entities?.length) return;
+          b = { name: `*TABLEGEN${e.handle}`, handle: '', recordHandle: '', basePoint: { x: 0, y: 0, z: 0 }, flags: 1, entities };
+        }
         const ang = Math.atan2(e.direction.y, e.direction.x);
         const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(ang), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
         const m = multiply(this.ocsM(ctx, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));

@@ -5,8 +5,16 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineClient, EngineError } from '../../src/app/engine';
+import { saveLossLines } from '../../src/app/saveloss';
+import { MODEL_SPACE } from '../../src/core/model';
+import { ConvertQueue } from '../../src/convert/queue';
+import { targetOf } from '../../src/convert/rules';
 import { readCadFile } from '../../src/io/index';
 import type { FromWorker, ToWorker } from '../../src/worker/protocol';
+
+/** 732차: 이 브라우저에 보관한 SHX 글꼴(편집기에서 불러 둔 것 — app/fontstore.ts). 시험마다 정한다 */
+const stored = vi.hoisted(() => ({ files: [] as { name: string; data: Uint8Array }[] }));
+vi.mock('../../src/app/fontstore', () => ({ loadFonts: async () => stored.files }));
 
 /** 쓰기에서 던질 글(없으면 진짜 쓰기) */
 const writeFault: { message?: string } = {};
@@ -139,5 +147,63 @@ describe('EngineClient.convert', () => {
     writeFault.message = 'bad table';
     const write = await engine.convert('s.dxf', bytes(), { format: 'dwg', version: 'AC1024' }).catch((e: unknown) => e);
     expect([(write as EngineError).code, (write as EngineError).message]).toEqual(['write', 'bad table']);
+  });
+});
+
+describe('732차 DWG 버전 변환 차례 — 편집기에서 보관한 SHX 글꼴을 워커에 넣고 바꾼다(PDF 변환과 같은 길 — 전에는 넣지 않아 이름만 있는 쉐이프가 DWG에서 늘 빠짐)', () => {
+  /** 쉐이프 파일 하나: [번호, 이름] 마다 펜 내림 · 동쪽으로 1 · 북쪽으로 1(savekeep715 731차와 같은 꼴) */
+  const shxOf = (shapes: [number, string][]): Uint8Array => {
+    const u16 = (v: number) => [v & 255, v >> 8];
+    const defs = shapes.map(([, name]) => [...Array.from(name, (c) => c.charCodeAt(0)), 0, 0x01, 0x10, 0x14, 0x00]);
+    const nums = shapes.map(([n]) => n);
+    const head = Array.from('AutoCAD-86 shapes 1.0\r\n', (c) => c.charCodeAt(0));
+    return new Uint8Array([...head, 0x1a, ...u16(Math.min(...nums)), ...u16(Math.max(...nums)), ...u16(shapes.length), ...shapes.flatMap(([n], i) => [...u16(n), ...u16(defs[i]!.length)]), ...defs.flat()]);
+  };
+  /** 쉐이프 파일 스타일(A.shx)과 이름만 있는 SHAPE·선 하나인 DXF(DXF SHAPE에는 번호 칸이 없다) */
+  const DXF = [
+    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'STYLE', '5', '3', '70', '1',
+    '0', 'STYLE', '5', 'A1', '2', '', '70', '1', '40', '0', '41', '1', '50', '0', '71', '0', '42', '0.2', '3', 'A.shx', '4', '', '0', 'ENDTAB', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'SHAPE', '5', 'C1', '8', '0', '10', '10', '20', '10', '30', '0', '40', '2', '2', 'BOX732',
+    '0', 'LINE', '5', 'C2', '8', '0', '10', '0', '20', '0', '30', '0', '11', '1', '21', '1', '31', '0',
+    '0', 'ENDSEC', '0', 'EOF', '',
+  ].join('\n');
+  /** 가짜 Worker: 보내기는 진짜 처리기로(위 EngineClient.convert 시험과 같은 다리) */
+  function bridge(): void {
+    class FakeWorker {
+      onmessage?: (ev: { data: FromWorker }) => void;
+      onerror = null;
+      onmessageerror = null;
+      constructor() {
+        workerSelf.postMessage = (m) => queueMicrotask(() => this.onmessage?.({ data: m }));
+      }
+      postMessage(m: ToWorker) {
+        queueMicrotask(() => void workerSelf.onmessage({ data: m }));
+      }
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+  }
+  /** 진짜 버전 변환 차례로 DXF 하나를 DWG R2018로: 다시 읽은 모형 공간(쉐이프는 번호)과 빠짐 목록 줄 */
+  async function convert(): Promise<{ model: (string | number | undefined)[]; lines: string[] }> {
+    bridge();
+    let idle!: () => void;
+    const done = new Promise<void>((r) => (idle = r));
+    const q = new ConvertQueue(new EngineClient('fonts/'), targetOf('dwg-AC1032')!, { idle: () => idle() });
+    const [job] = q.add([new File([DXF], 'shape.dxf')]);
+    await done;
+    expect(job!.state).toBe('done');
+    const back = readCadFile(new Uint8Array(await job!.result!.blob.arrayBuffer()), 'shape.dwg');
+    return { model: back.blocks.get(MODEL_SPACE)!.entities.map((e) => (e.type === 'SHAPE' ? e.shapeNumber : e.type)), lines: saveLossLines(job!.result!.losses.losses) };
+  }
+
+  it('보관한 글꼴이 없으면 쉐이프를 빼고 결과 줄에 알린다(731차 줄) — 선은 그대로', async () => {
+    stored.files = [];
+    expect(await convert()).toEqual({ model: ['LINE'], lines: ['쉐이프 파일(SHX)에서 쉐이프 번호를 찾지 못해 SHAPE를 쓰지 않았습니다. (1)'] });
+  });
+
+  it('편집기에서 A.shx를 불러 두었으면(보관) 그 SHX에서 찾은 번호로 쓰고 알리지 않는다 — 편집기에서 DWG로 저장할 때와 같다', async () => {
+    stored.files = [{ name: 'A.shx', data: shxOf([[5, 'OTHER'], [7, 'BOX732']]) }];
+    expect(await convert()).toEqual({ model: [7, 'LINE'], lines: [] });
   });
 });

@@ -2,12 +2,13 @@
 /**
  * 679차: DWG PDF 변환 쪽 파일이 엔진 요청 전 단계에 있을 때의 「목록 비우기」·「다시 …」(674차 다음 후보 ⓐ).
  * 674차는 비우기·다시 처리가 기다리는 엔진 요청이 있을 때만 워커를 끄게 했다(EngineClient.cancel). PDF 만들기는 엔진에 열기를 보내기 전에
- * 편집기 출력 길 조각을 받고(src/convert/pdf-page.ts lazyWork) 보관한 SHX 글꼴을 읽는다(src/convert/pdf-make.ts PdfMaker.restoreFonts) — 그때 비우면
+ * 편집기 출력 길 조각을 받고(src/convert/pdf-page.ts lazyWork) 보관한 SHX 글꼴을 읽는다(src/convert/fonts.ts StoredShx.ready — 732차 전 PdfMaker.restoreFonts) — 그때 비우면
  * 끊을 요청이 없어, 전에는 그 단계가 끝난 뒤 버려진 차례의 열기를 그대로 보냈고 차례(src/convert/queue.ts — 한 번에 하나)가 그 변환 끝을 기다려
  * 비운 뒤 넣은 첫 파일이 「기다리는 중」으로 남았다.
  *  가) 진짜 쪽 HTML·진짜 쪽 모듈·진짜 lazyWork·PdfMaker + 붙잡는 가짜 엔진: 앞 단계 중 비우기·다시 처리 → 그 단계가 끝나면 새 차례의 파일만 열기를 보낸다
  *      (열기 기록 「이름:바이트 길이」 — 파일을 읽을 때마다 길이가 1씩 늘어 어느 차례의 열기인지 가른다), 대조: 비우지 않으면 그대로 연다
- *  나) 대조·가드: DWG 버전 변환 쪽은 엔진 요청 전 단계가 바이트 읽기뿐이고 차례가 이미 거른다(queue.ts run — 읽은 뒤 live)
+ *  나) 대조·가드: DWG 버전 변환 쪽의 바이트 읽기는 차례가 이미 거른다(queue.ts run — 읽은 뒤 live). 732차: 버전 변환도 보관한 SHX 글꼴을 읽는 단계가 생겨
+ *      그 사이 비우면 PDF처럼 버려진 차례의 변환을 보내지 않는다(queue.ts ConvertQueue)
  *  다) PdfMaker·lazyWork 바로: 앞 단계 중 끊긴 만들기는 엔진 열기 없이 끝나고, 다음 만들기는 받은 조각·읽은 글꼴을 그대로 쓴다
  * 비우기·다시 처리와 넣기는 사용자 동작 둘이라 사이에 settle(0 ms 매크로태스크 — tests/convert/settle.ts)을 둔다.
  */
@@ -110,7 +111,7 @@ function rerunWithOther(): void {
 type Stage = 'load' | 'fonts';
 const STAGES: [what: string, stage: Stage][] = [
   ['조각 받기(lazyWork)', 'load'],
-  ['SHX 글꼴 읽기(restoreFonts)', 'fonts'],
+  ['SHX 글꼴 읽기(fonts.ts StoredShx)', 'fonts'],
 ];
 /** PDF 쪽을 붙이고 그 단계를 붙잡는다(돌려준 문을 열면 그 단계가 끝남) */
 function start(stage: Stage): Gate {
@@ -184,6 +185,31 @@ describe('679차 나) 대조·가드 — DWG 버전 변환 쪽의 바이트 읽�
     await settle();
     await settle();
     expect([converts, rows()]).toEqual([['b.dwg:2'], ['b.dwg']]);
+  });
+
+  it('732차: 보관한 SHX 글꼴 읽기 중 비움 → 글꼴을 다 읽어도 버려진 차례는 변환에 가지 않고 넣은 첫 파일만 간다(글꼴은 한 번만 넣음)', async () => {
+    const converts: string[] = [];
+    let sent = 0;
+    const g = gate();
+    fontGate.next = g.promise.then(() => [{ name: 'gothic.shx', data: new Uint8Array([1]) }]);
+    page = mountConverter(setHtml(HTML.convert), {
+      convert: (name, data) => {
+        converts.push(`${name}:${data.byteLength}`);
+        return new Promise<ConvertResult>(() => {});
+      },
+      cancel: () => false,
+      shx: () => void sent++,
+    });
+    add(fileOf('a.dwg'));
+    await settle();
+    $<HTMLButtonElement>('#cv-clear').click();
+    await settle();
+    add(fileOf('b.dwg'));
+    await settle();
+    g.open();
+    await settle();
+    await settle();
+    expect([converts, rows(), sent]).toEqual([['b.dwg:2'], ['b.dwg'], 1]);
   });
 });
 
