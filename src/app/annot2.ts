@@ -99,7 +99,7 @@ export function registerAnnot2Commands(app: App): void {
       if (!dims.length) return;
       app.clearSelection();
       if (kind === 'O') {
-        const a = await askAngle(ctx, '기울기 각도 입력 (없는 경우 ENTER 키 누름):', 0);
+        const a = await askAngle(ctx, '기울기 각도 입력 (없는 경우 ENTER 키 누름):', 0, null, true);
         angle = a ?? 0;
       }
       const out: DimensionEntity[] = [];

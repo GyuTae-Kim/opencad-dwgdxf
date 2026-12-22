@@ -13,6 +13,7 @@ import { layoutViewports, outlineOf, paperInfo, viewportXf } from './scene';
 import { unlockedOnly } from './layers';
 import { packLw, packLwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
+import { paperToModel, viewCenterFor } from '../edit/viewtools/vpsync';
 
 type Pt = { x: number; y: number };
 type Rect = [number, number, number, number];
@@ -409,15 +410,15 @@ export function registerViewportCommands(app: App): void {
       const vx = viewportXf(st.doc, vp);
       const cx = (x0 + x1) / 2;
       const cy = (y0 + y1) / 2;
-      const refX = vx.refX + (cx - vp.center.x) / vx.k;
-      const refY = vx.refY + (cy - vp.center.y) / vx.k;
+      // 비틀린 뷰포트에서도 새 가운데에 보이던 모형 점이 그 자리에 남는다(754차 — 전에는 비틀림을 빼고 셈해 그림이 옮겨 갔다)
+      const ref = paperToModel(vp, { x: cx, y: cy });
       const after: ViewportEntity = {
         ...vp,
         center: { x: cx, y: cy, z: vp.center.z },
         width: x1 - x0,
         height: y1 - y0,
         viewHeight: (y1 - y0) / vx.k,
-        viewCenter: { x: refX - vp.viewTarget.x, y: refY - vp.viewTarget.y },
+        viewCenter: viewCenterFor(vp, ref),
         clipBoundary: clip.handle,
         flags: vp.flags | VP_NONRECT,
       };

@@ -28,8 +28,8 @@ import { type CircleItem, type RectOptions, arcByCenter, arcByCenterAngle, arcFr
 import { entityPath } from '../edit/geom/path';
 import { type Piece, pathNearest } from '../edit/geom/curve';
 import { ctrlHeld } from './gripmenu';
-import { promptAngle } from './polar';
-import { snapDirection, ucsAngle } from './ucs';
+import { angleBase, clockwise, fromDrawingAngle, promptAngle, toDrawingAngle } from './polar';
+import { shownDirection, snapDirection, typedDirection, ucsAngle } from './ucs';
 
 // ---------------------------------------------------------------------------
 // 공통
@@ -137,19 +137,18 @@ export async function getDistance(ctx: CommandContext, prompt: string, base: Pt 
 
 /**
  * 각도 입력(라디안). 수는 도, 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위(225차 — parseAngleDegrees), 점은 base에서의 방향.
- * kind가 direction이면 방향(WCS)이라 글과 기본값을 지금 UCS X축에서 잰 각으로 읽고 보인다(753차 — ucsAngle). 사이각처럼 크기면 그대로
+ * kind가 direction이면 방향(WCS)이라 글과 기본값을 지금 UCS와 ANGBASE·ANGDIR로 읽고 보인다(753·754차 — typedDirection). 사이각처럼 크기면 그대로
  */
 export async function getAngle(ctx: CommandContext, prompt: string, base: Pt | null, def = 0, kind: 'sweep' | 'direction' = 'sweep'): Promise<number> {
   const st = ctx.app.active!;
   const dir = kind === 'direction';
-  const ua = dir ? ucsAngle(st) : 0;
   for (;;) {
-    const r = await ctx.getPoint(`${prompt} <${promptAngle(def - ua, st.units, dir)}>:`, { base, preferNumber: true });
+    const r = await ctx.getPoint(`${prompt} <${promptAngle(dir ? shownDirection(st, def) : def, st.units, dir)}>:`, { base, preferNumber: true });
     if ('enter' in r) return def;
     if ('point' in r && base) return ang(base, r.point);
     if ('text' in r) {
       const v = parseAngleDegrees(r.text);
-      if (v !== null) return ua + (v * Math.PI) / 180;
+      if (v !== null) return dir ? typedDirection(st, (v * Math.PI) / 180) : (v * Math.PI) / 180;
     }
     ctx.print('각도(도)를 입력하거나 점을 지정하십시오.', 'err');
   }
@@ -208,11 +207,13 @@ function rectModeOf(st: DocState): RectMode {
 
 /**
  * `회전 각도 지정 또는 [점 선택(P)] <기본>:` — 숫자는 도(단위 글자 꼴은 그 단위 — 225차), 점은 base에서의 방향, P는 두 점.
- * 기본값·돌려주는 값은 지금 UCS X축(ua)에서 잰 각(753차)
+ * 기본값·돌려주는 값은 지금 UCS X축(ua)에서 잰 각(753차). 친 수와 보이는 기본값은 ANGBASE·ANGDIR을 따른다(754차)
  */
 async function rotationAngle(ctx: CommandContext, base: Pt, def: number, ua: number): Promise<number> {
+  const conv = ctx.app.active!.units;
+  const shown = angleBase(conv) || clockwise(conv) ? toDrawingAngle(def, conv) : def;
   for (;;) {
-    const r = await ctx.getPoint(`회전 각도 지정 또는 [점 선택(P)] <${promptAngle(def, ctx.app.active!.units)}>:`, { base, preferNumber: true, keywords: [{ key: 'P', label: '점 선택' }] });
+    const r = await ctx.getPoint(`회전 각도 지정 또는 [점 선택(P)] <${promptAngle(shown, conv)}>:`, { base, preferNumber: true, keywords: [{ key: 'P', label: '점 선택' }] });
     if ('enter' in r) return def;
     if ('point' in r) return ang(base, r.point) - ua;
     if ('keyword' in r) {
@@ -224,7 +225,7 @@ async function rotationAngle(ctx: CommandContext, base: Pt, def: number, ua: num
     }
     if ('text' in r) {
       const v = parseAngleDegrees(r.text);
-      if (v !== null) return (v * Math.PI) / 180;
+      if (v !== null) return fromDrawingAngle((v * Math.PI) / 180, conv);
     }
     ctx.print('각도(도)를 입력하거나 점을 지정하십시오.', 'err');
   }
@@ -1006,7 +1007,7 @@ export function registerDrawCommands(app: App): void {
           const r = await ask('호의 시작점에 대한 접선 방향 지정(방향 전환은 Ctrl 키):', { base: sp, preferNumber: true, rubber: (q) => preview(sp, ep, arcByDirection(sp, ang(sp, q), ep)) });
           let dir: number | null = null;
           const v = 'text' in r ? parseAngleDegrees(r.text) : null;
-          if (v !== null) dir = ucsAngle(app.active) + (v * Math.PI) / 180;
+          if (v !== null) dir = typedDirection(app.active, (v * Math.PI) / 180);
           else if ('point' in r) dir = ang(sp, r.point) + (r.ctrl ? Math.PI : 0);
           if (dir !== null) finish(sp, ep, arcByDirection(sp, dir, ep));
         } else if ('keyword' in cr && cr.keyword === 'R') {
@@ -1657,7 +1658,7 @@ export function registerDrawCommands(app: App): void {
               break;
             }
             if ('enter' in a) {
-              fixed = ua;
+              fixed = typedDirection(st, 0);
               break;
             }
             if ('point' in a) {
@@ -1668,7 +1669,7 @@ export function registerDrawCommands(app: App): void {
             }
             const v = 'text' in a ? parseAngleDegrees(a.text) : null;
             if (v !== null) {
-              fixed = ua + (v * Math.PI) / 180;
+              fixed = typedDirection(st, (v * Math.PI) / 180);
               break;
             }
             ctx.print('각도(도)를 입력하십시오.', 'err');

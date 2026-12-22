@@ -8,6 +8,9 @@ import { attributeValues } from './blockinsert';
 import { entityDefaults, recordBlockMap, tableKey } from '../core/model';
 import { numberAngleDegrees } from '../core/units';
 import { boundsOf } from '../edit/geom/query';
+import { transformEntity } from '../edit/geom/transform';
+import { affRotate } from '../edit/geom/math';
+import { currentUcs, ucsBox, ucsFrame } from './ucs';
 import type { App, CommandContext, Keyword } from './app';
 import { addEntities, currentElevation, currentProps, textDialog } from './draw';
 import type { Pt } from './view';
@@ -372,19 +375,23 @@ export function registerAnnotateCommands(app: App): void {
         }
         return;
       }
+      // 글·연결선은 지금 UCS의 X축으로 눕는다(754차, UCS 도움말 — UCS가 글과 치수의 정렬·각도를 정한다. 전에는 점만 UCS고 글은 WCS였다).
+      // 점을 UCS 축에 맞춘 틀(first가 중심)로 옮겨 셈하고, 다 만든 지시선을 되돌린다. 각도 구속도 그 틀에서
+      const fr = ucsFrame(st, first);
+      const constrain = (from: Pt, to: Pt, step: number): Pt => (step > 0 ? fr.world(constrainAngle(fr.local(from), fr.local(to), step)) : to);
       const askPoint = async (prompt: string, base: Pt | null, step = 0): Promise<Pt | null> => {
-        const r = await ctx.getPoint(prompt, { base, rubber: base ? (q) => [{ pts: [base.x, base.y, ...((p) => [p.x, p.y])(constrainAngle(base, q, step))] }] : undefined });
+        const r = await ctx.getPoint(prompt, { base, rubber: base ? (q) => [{ pts: [base.x, base.y, ...((p) => [p.x, p.y])(constrain(base, q, step))] }] : undefined });
         if (!('point' in r)) return null;
-        return base ? constrainAngle(base, r.point, step) : r.point;
+        return base ? constrain(base, r.point, step) : r.point;
       };
       let arrow: Pt | null = null;
       let landing: Pt | null = null;
       const mids: Pt[] = [];
       if (s.order === 'C') {
         if (s.content === 'M') {
-          const b = await ctx.getPoint('반대 구석 지정:', { base: first, rubber: (q) => [{ pts: [first!.x, first!.y, q.x, first!.y, q.x, q.y, first!.x, q.y], closed: true, dashed: true }] });
+          const b = await ctx.getPoint('반대 구석 지정:', { base: first, rubber: (q) => [{ pts: ucsBox(currentUcs(st), first!, q), closed: true, dashed: true }] });
           if (!('point' in b)) return;
-          box = { a: first, b: b.point };
+          box = { a: first, b: fr.local(b.point) };
         } else box = { a: first, b: first };
       } else if (s.order === 'L') {
         landing = first;
@@ -400,10 +407,10 @@ export function registerAnnotateCommands(app: App): void {
           const step = n === 1 ? s.firstAngle : n === 2 ? s.secondAngle : 0;
           const r = await ctx.getPoint(last ? '지시선 연결선 위치 지정:' : '다음 점 지정:', {
             base: pts[n - 1]!,
-            rubber: (q) => [{ pts: [...pts, constrainAngle(pts[n - 1]!, q, step)].flatMap((p) => [p.x, p.y]) }],
+            rubber: (q) => [{ pts: [...pts, constrain(pts[n - 1]!, q, step)].flatMap((p) => [p.x, p.y]) }],
           });
           if ('point' in r) {
-            pts.push(constrainAngle(pts[n - 1]!, r.point, step));
+            pts.push(constrain(pts[n - 1]!, r.point, step));
             if (last || s.maxPoints === 2) break;
             continue;
           }
@@ -412,8 +419,11 @@ export function registerAnnotateCommands(app: App): void {
           break;
         }
         landing = pts[pts.length - 1]!;
-        mids.push(...pts.slice(1, -1));
+        mids.push(...pts.slice(1, -1).map(fr.local));
       }
+      // 여기부터 셈은 UCS 축에 맞춘 틀에서
+      if (arrow) arrow = fr.local(arrow);
+      if (landing) landing = fr.local(landing);
       // 내용
       let text: string | undefined;
       let width = 0;
@@ -433,7 +443,7 @@ export function registerAnnotateCommands(app: App): void {
           at = { x: landing!.x + (right ? 1 : -1) * (dl + gap), y: landing!.y + height / 2 };
           att = right ? 1 : 3;
         }
-        const t = await textDialog('다중 지시선 문자', '', height, { app, ctx, at, attachment: att, width, style: textStyleName });
+        const t = await textDialog('다중 지시선 문자', '', height, { app, ctx, at: fr.world(at), rotation: fr.angle, attachment: att, width, style: textStyleName });
         if (!t || !t.plain.trim()) return;
         text = t.text;
         width = t.width;
@@ -443,7 +453,7 @@ export function registerAnnotateCommands(app: App): void {
         // 내용 먼저: 이제 화살촉. 연결선은 상자의 가까운 옆
         const a = await askPoint('지시선 화살촉 위치 지정:', null);
         if (!a) return;
-        arrow = a;
+        arrow = fr.local(a);
         const left = Math.min(box.a.x, box.b.x);
         const rightX = Math.max(box.a.x, box.b.x);
         const top = Math.max(box.a.y, box.b.y);
@@ -457,7 +467,11 @@ export function registerAnnotateCommands(app: App): void {
         if (!toRight && landing.x > arrow.x) landing = { ...landing, x: arrow.x };
       }
       // 찍은 점(X·Y만)의 Z는 현재 고도(211차, ELEV 도움말 — DXF MLeader 문맥 데이터의 점은 고도 칸 없이 3D 점). 전에는 늘 0이었다
-      const e = makeMLeader(app, arrow!, landing!, text ?? '', h, s, { text, block: s.content === 'B' ? s.block || undefined : undefined, width, vertices: mids, z: currentElevation(app) });
+      let e = makeMLeader(app, arrow!, landing!, text ?? '', h, s, { text, block: s.content === 'B' ? s.block || undefined : undefined, width, vertices: mids, z: currentElevation(app) });
+      if (fr.angle) {
+        const turned = transformEntity(e, affRotate(fr.angle, first), doc).replace?.[0];
+        if (turned?.type === 'MULTILEADER') e = { ...turned, blockRotation: turned.context.block?.rotation ?? 0 };
+      }
       if (s.content === 'B' && !s.block) ctx.print('블록 이름이 없어 내용 없이 만듭니다. 옵션(O) › 내용 유형(C)에서 블록을 정하십시오.');
       // 블록 내용의 속성(풍선 번호 등): INSERT처럼 값을 받아 지시선에 둔다(상수 속성은 블록이 그린다)
       if (e.contentType === 1 && s.block) {

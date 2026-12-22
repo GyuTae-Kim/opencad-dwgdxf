@@ -52,6 +52,7 @@ import { type SmartTarget, smartTarget } from '../edit/dim/smart';
 import type { ViewportXf } from './scene';
 import { circleToPaper, layoutXfs, modelToPaperVp, paperProjection } from './vpsnap';
 import { dimPlainText, plainText } from './inquiry';
+import { fromDrawingAngle } from './polar';
 import { currentUcs, ucsOrigin } from './ucs';
 import { ft } from './filetext';
 
@@ -517,7 +518,12 @@ export function registerDimCommands(app: App): void {
       else if (r.keyword === 'R') {
         const a = await ctx.getPoint('치수선의 각도 지정 <0>:', { preferNumber: true });
         // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 0). 못 읽는 글은 전처럼 0
-        rotation = 'text' in a ? ((numberAngleDegrees(a.text) || 0) * Math.PI) / 180 : 0;
+        // 754차: 친 각은 ANGBASE·ANGDIR을 따르고, 점을 찍으면 두 점의 방향(결정 — 이 앱의 다른 각도 물음과 같게. 전에는 찍은 점을 버리고 0도로 쟀다)
+        if ('point' in a) {
+          const b = await ctx.getPoint('두 번째 점 지정:', { base: a.point });
+          if (!('point' in b)) return;
+          rotation = Math.atan2(b.point.y - a.point.y, b.point.x - a.point.x) - currentUcs(st).angle;
+        } else rotation = fromDrawingAngle('text' in a ? ((numberAngleDegrees(a.text) || 0) * Math.PI) / 180 : 0, st.units);
       }
     }
   };

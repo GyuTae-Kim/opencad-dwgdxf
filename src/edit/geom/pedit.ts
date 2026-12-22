@@ -437,7 +437,8 @@ export function splinePolyline(e0: PolyEntity, type: 5 | 6, segs = 8): PolylineE
   const pts = splineFitPoints(ctrl, type === 5 ? 2 : 3, closed, segs);
   // 폭: 첫 정점의 폭에서 마지막 정점의 폭으로 점점 변한다
   const w0 = vs[0]?.sw ?? 0;
-  const w1 = closed ? w0 : (vs[vs.length - 1]?.ew ?? vs[vs.length - 2]?.ew ?? 0);
+  // 열린 폴리선의 끝 폭은 마지막 세그먼트의 끝 폭이다(마지막 정점의 칸은 그리지 않는 세그먼트의 것이라 0인 때가 많다 — 754차, 전에는 끝이 뾰족했다)
+  const w1 = closed ? w0 : (vs[Math.max(0, vs.length - 2)]?.ew ?? 0);
   const m = pts.length;
   const segCount = closed ? m : m - 1;
   const gen: PolyVertex[] = pts.map((q, i) => {

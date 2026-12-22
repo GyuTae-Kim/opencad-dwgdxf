@@ -463,7 +463,12 @@ export function setSysVar(app: App, name: string, v: Value): string | null {
   // 전에는 검사 없이 LTSCALE 0·LUNITS 99를 머리말에 넣어 저장한 도면에 남았다
   if (info && typeof cur === 'number') {
     if (typeof v !== 'number' && !(v instanceof Real)) return '';
+    // ANGBASE: AutoLISP는 라디안, SETVAR는 도(754차 — sysvars.ts)
     const num = typeof v === 'number' ? v : v.v;
+    if (info.kind === 'angle') {
+      const err = setSysvarText(app, n, String(Math.round(((num * 180) / Math.PI) * 1e9) / 1e9));
+      return err === null ? null : err.replace(/\.$/, '');
+    }
     if (info.kind !== 'real' && !Number.isInteger(num)) return '정수가 필요합니다';
     const err = setSysvarText(app, n, String(num));
     return err === null ? null : err.replace(/\.$/, '');

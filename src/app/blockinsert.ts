@@ -26,7 +26,7 @@ import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
-import { currentUcs, dirToUcs, toWcs, ucsBox } from './ucs';
+import { currentUcs, dirToUcs, toWcs, typedDirection, ucsBox } from './ucs';
 
 type MakeAttribs = (def: BlockDef, ins: Vec3, scale: Vec3, rot: number, values: Map<string, string>, handle: string) => AttribEntity[];
 
@@ -252,11 +252,11 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
   const rec = st.doc.blockRecords.get(tableKey(def.name));
   const f = insertUnitFactor(rec?.insertUnits ?? 0, Number(st.doc.header.get('$INSUNITS') ?? 0) || 0);
   if (f !== 1) ctx.print(`단위: ${uiText(INSUNITS_NAMES[rec?.insertUnits ?? 0]?.name ?? '단위 없음')}   변환:   ${fmt4(f)}`);
-  // 회전 각도의 0도와 X·Y 칸의 좌표는 지금 UCS(753차 — 전에는 돌린 UCS에서도 WCS)
+  // 회전 각도의 0도와 X·Y 칸의 좌표는 지금 UCS(753차 — 전에는 돌린 UCS에서도 WCS), 회전은 ANGBASE·ANGDIR도(754차 — typedDirection)
   const u = currentUcs(st);
   for (;;) {
     let scale: Vec3 = { x: v.scale.x * f, y: v.scale.y * f, z: v.scale.z * f };
-    let rot = u.angle + v.rotDeg * D2R;
+    let rot = typedDirection(st, v.rotDeg * D2R);
     const ghost = (p: Pt) => previewOf(app, [{ ...entityDefaults(), type: 'INSERT', handle: '', block: def.name, insert: { x: p.x, y: p.y, z: 0 }, scale, rotation: rot, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as InsertEntity]);
     let at: Vec3;
     if (v.pointOnScreen) {
@@ -275,7 +275,7 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
       for (;;) {
         const r = await ctx.getPoint('회전 각도 지정 <0>:', { base: at, preferNumber: true, allowText: true });
         if ('enter' in r) {
-          rot = u.angle;
+          rot = typedDirection(st, 0);
           break;
         }
         if ('point' in r) {
@@ -285,7 +285,7 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
         // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)도 그 각(전에는 아래 오류 뒤 다시 물었다)
         const rd = 'text' in r ? numberAngleDegrees(r.text) : NaN;
         if (Number.isFinite(rd)) {
-          rot = u.angle + rd * D2R;
+          rot = typedDirection(st, rd * D2R);
           break;
         }
         ctx.print('각도 또는 점이 필요합니다.', 'err');
@@ -487,7 +487,7 @@ async function runAttdef(app: App, ctx: CommandContext): Promise<void> {
   let height = v.height;
   // 회전과 X·Y 칸은 지금 UCS에서(753차)
   const u = currentUcs(st);
-  let rotation = u.angle + v.rotDeg * D2R;
+  let rotation = typedDirection(st, v.rotDeg * D2R);
   let style = v.style;
   if (v.alignBelow && prevAtt) {
     const p = belowPrevious(prevAtt);

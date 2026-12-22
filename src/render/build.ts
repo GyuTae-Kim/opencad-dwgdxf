@@ -53,7 +53,7 @@ import {
   withOcs,
 } from '../geom/matrix';
 import { type FitWork, TAU, arcPoints, bulgePoints, ccwSweep, fitPointsCurve, interpolateFitPoints, nurbsPoints } from '../geom/curves';
-import { type DashPattern, type DashWork, dashPolyline, patternChars } from './linetype';
+import { type DashPattern, type DashWork, dashPolyline, patternChars, subPath } from './linetype';
 import { DisplayListBuilder, type DisplayList, type SnapshotView, clipConvex } from './displaylist';
 import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
 import { coverTriangles, ringsCross } from './hatchcover';
@@ -583,6 +583,8 @@ export class SceneBuilder {
         const texts: NonNullable<DashPattern['texts']> = [];
         let at = 0;
         for (const el of def.elements) {
+          // 문자·도형은 제 길이(49) 뒤의 자리에 놓인다 — `A,.5,-.2,["GAS",…,X=-.1],-.25`의 GAS는 DXF에서 -.2 요소에 붙고 자리는 .7 - .1(754차)
+          at += Math.abs(el.length);
           if (el.flags & 2 && el.text) {
             const st = el.styleHandle ? this.styleByHandle.get(el.styleHandle) : undefined;
             texts.push({ at, text: el.text, style: st?.name, scale: el.scale, rotation: el.rotation, absolute: (el.flags & 1) !== 0, dx: el.offset.x, dy: el.offset.y });
@@ -591,7 +593,6 @@ export class SceneBuilder {
             const st = el.styleHandle ? this.styleByHandle.get(el.styleHandle) : undefined;
             if (st?.font) texts.push({ at, text: '', scale: el.scale, rotation: el.rotation, absolute: (el.flags & 1) !== 0, dx: el.offset.x, dy: el.offset.y, shape: { file: st.font, num: el.shapeNumber } });
           }
-          at += Math.abs(el.length);
         }
         base = { dashes: def.elements.map((e) => e.length), period: def.elements.reduce((a, e) => a + Math.abs(e.length), 0), texts: texts.length ? texts : undefined };
         base.chars = patternChars(base);
@@ -1533,7 +1534,15 @@ export class SceneBuilder {
     }
     const segCount = closed ? n : n - 1;
     if (ws) {
+      const pat = this.pattern(r.linetype);
+      if (pat && !this.piecesSpent()) {
+        this.wideDashes(xyb, n, segCount, ws, plinegen, pat, m, z, r, ctx);
+        return;
+      }
+      // 이웃한 곧은 세그먼트의 모서리는 비스듬히 맞댄다(754차 — PLINE 도움말 「intersections of adjacent wide polyline segments are usually beveled」)
+      let start = closed ? this.wideJoint(xyb, n, ws, segCount - 1, 0) : null;
       for (let i = 0; i < segCount; i++) {
+        const end = i + 1 < segCount ? this.wideJoint(xyb, n, ws, i, i + 1) : closed ? this.wideJoint(xyb, n, ws, i, 0) : null;
         const a = i * 3;
         const b = ((i + 1) % n) * 3;
         const ax = xyb[a]!;
@@ -1543,8 +1552,9 @@ export class SceneBuilder {
         // 폭이 0인 세그먼트는 보통 선으로. 채우기를 끄면(FILLMODE 0) 폭의 윤곽만
         const sw = ws[i * 2]!;
         const ew = ws[i * 2 + 1]!;
-        if (sw > 0 || ew > 0) this.wideStrip(pts, sw, ew, m, z, r, !this.fill);
+        if (sw > 0 || ew > 0) this.wideStrip(pts, sw, ew, m, z, r, !this.fill, start, end);
         else this.stroke(this.xf(m, pts, z), false, r, ctx);
+        start = end;
       }
       return;
     }
@@ -1571,8 +1581,125 @@ export class SceneBuilder {
     }
   }
 
-  /** 폭 있는 선분(로컬 점 배열, 시작·끝 폭) → 삼각형 띠 */
-  private wideStrip(pts: number[], sw: number, ew: number, m: Mat, z: number, r: Resolved, outline = false): void {
+  /**
+   * 폭 있는 폴리선에 선종류를 입힌다(754차 — 전에는 폭이 있으면 늘 이어진 띠였다). 대시마다 띠 하나이고 모서리는 맞대지 않는다
+   * (PLINE 도움말 「no beveling … when a dash-dot linetype is used」). 무늬는 세그먼트마다 다시 시작하고, PLINEGEN이면 정점을 지나 이어지되
+   * 폭이 변하는 세그먼트가 있으면 이어지지 않는다(PEDIT 도움말 「Ltype gen does not apply to polylines with tapered segments」).
+   */
+  private wideDashes(xyb: ArrayLike<number>, n: number, segCount: number, ws: readonly number[], plinegen: boolean, pat: DashPattern, m: Mat, z: number, r: Resolved, ctx: Ctx): void {
+    const tol = this.localTol(m);
+    let through = plinegen;
+    for (let i = 0; i < segCount && through; i++) through = ws[i * 2] === ws[i * 2 + 1];
+    this.out.dashed = true;
+    const scale = r.ltscale * planarScale(ctx.m);
+    for (let from = 0; from < segCount; from = through ? segCount : from + 1) {
+      const to = through ? segCount : from + 1;
+      const segs: { pts: number[]; s0: number; len: number; sw: number; ew: number }[] = [];
+      const path: number[] = [];
+      let at = 0;
+      for (let i = from; i < to; i++) {
+        const a = i * 3;
+        const b = ((i + 1) % n) * 3;
+        const pts: number[] = [xyb[a]!, xyb[a + 1]!];
+        bulgePoints(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts);
+        const w = this.xf(m, pts, z);
+        let len = 0;
+        for (let k = 2; k < w.length; k += 2) len += Math.hypot(w[k]! - w[k - 2]!, w[k + 1]! - w[k - 1]!);
+        for (let k = path.length ? 2 : 0; k < w.length; k++) path.push(w[k]!);
+        segs.push({ pts, s0: at, len, sw: ws[i * 2]!, ew: ws[i * 2 + 1]! });
+        at += len;
+      }
+      if (!(at > 0)) continue;
+      const closed = through && segCount === n;
+      if (closed) path.length -= 2;
+      // 이어진 조각은 한 대시로 모은다 [시작, 끝, …]
+      const eps = at * 1e-9;
+      const runs: number[] = [];
+      const work: DashWork = { n: 0 };
+      const before = this.out.effort;
+      // 장면 일이 한도를 넘었으면 이어진 띠로
+      if (this.piecesSpent()) runs.push(0, at);
+      else dashPolyline(path, closed, pat, (x0, y0, x1, y1, s) => {
+        const e = s + Math.hypot(x1 - x0, y1 - y0);
+        if (runs.length && e > s && runs[runs.length - 1]! > runs[runs.length - 2]! && Math.abs(runs[runs.length - 1]! - s) <= eps) runs[runs.length - 1] = e;
+        else runs.push(s, e);
+      }, undefined, work, scale);
+      let k = 0;
+      for (let j = 0; j < runs.length; j += 2) {
+        const a = runs[j]!;
+        const b = runs[j + 1]!;
+        while (k + 1 < segs.length && segs[k]!.s0 + segs[k]!.len <= a + (b > a ? eps : 0)) k++;
+        for (let q = k; q < segs.length && (q === k || segs[q]!.s0 < b - eps); q++) {
+          const g = segs[q]!;
+          if (!(g.len > 0)) continue;
+          const t0 = Math.max(0, (a - g.s0) / g.len);
+          const t1 = Math.min(1, (b - g.s0) / g.len);
+          const part = subPath(g.pts, t0, Math.max(t0, t1));
+          const w0 = g.sw + (g.ew - g.sw) * t0;
+          const w1 = g.sw + (g.ew - g.sw) * Math.max(t0, t1);
+          if (!(w0 > 0 || w1 > 0)) this.out.polyline(this.xf(m, part, z), false, r.style);
+          else if (b > a) this.wideStrip(part, w0, w1, m, z, r, !this.fill);
+          else {
+            // 점은 폭을 가로지르는 선
+            const l = Math.hypot(part[2]! - part[0]!, part[3]! - part[1]!) || 1;
+            const nx = (-(part[3]! - part[1]!) / l) * (w0 / 2);
+            const ny = ((part[2]! - part[0]!) / l) * (w0 / 2);
+            this.out.polyline(this.xf(m, [part[0]! - nx, part[1]! - ny, part[0]! + nx, part[1]! + ny], z), false, r.style);
+          }
+        }
+      }
+      this.settleIdle(work.n, before);
+      if (work.limited) this.warnInc('linetype.dash_limited');
+    }
+  }
+
+  /**
+   * 이웃한 두 곧은 세그먼트(i → j)의 왼쪽·오른쪽 가장자리가 만나는 점 [왼x, 왼y, 오x, 오y](로컬). 맞대지 않으면 null:
+   * 호가 끼거나(접하는 호는 가장자리가 이미 이어진다) 나란하거나, 아주 뾰족하거나(폭 반의 4배보다 멀리 나가면), 안쪽 점이 세그먼트의 반을 넘는 것(양 끝이 엇갈린다)
+   */
+  private wideJoint(xyb: ArrayLike<number>, n: number, ws: readonly number[], i: number, j: number): [number, number, number, number] | null {
+    if (i === j || xyb[i * 3 + 2] || xyb[j * 3 + 2]) return null;
+    const we = ws[i * 2 + 1]!;
+    const wsj = ws[j * 2]!;
+    if (!(we > 0) || !(wsj > 0)) return null;
+    const px = xyb[j * 3]!;
+    const py = xyb[j * 3 + 1]!;
+    const k = ((j + 1) % n) * 3;
+    const ax = px - xyb[i * 3]!;
+    const ay = py - xyb[i * 3 + 1]!;
+    const bx = xyb[k]! - px;
+    const by = xyb[k + 1]! - py;
+    const la = Math.hypot(ax, ay);
+    const lb = Math.hypot(bx, by);
+    if (!(la > 0) || !(lb > 0) || Math.abs(ax * by - ay * bx) < 1e-9 * la * lb) return null;
+    const wa = ws[i * 2]!;
+    const wb = ws[j * 2 + 1]!;
+    const out: number[] = [];
+    for (const side of [1, -1]) {
+      // 가장자리 선: 정점 쪽 점과 방향(폭이 변하면 중심선과 나란하지 않다). 방향의 길이가 세그먼트 하나
+      const h = side / 2;
+      const p0x = px - (ay / la) * we * h;
+      const p0y = py + (ax / la) * we * h;
+      const ux = ax - (ay / la) * (we - wa) * h;
+      const uy = ay + (ax / la) * (we - wa) * h;
+      const q0x = px - (by / lb) * wsj * h;
+      const q0y = py + (bx / lb) * wsj * h;
+      const vx = bx - (by / lb) * (wb - wsj) * h;
+      const vy = by + (bx / lb) * (wb - wsj) * h;
+      const det = ux * vy - uy * vx;
+      if (Math.abs(det) < 1e-9 * la * lb) return null;
+      const t = ((q0x - p0x) * vy - (q0y - p0y) * vx) / det;
+      const x = p0x + ux * t;
+      const y = p0y + uy * t;
+      const u = Math.abs(vx) > Math.abs(vy) ? (x - q0x) / vx : (y - q0y) / vy;
+      if (t < -0.5 - 1e-9 || u > 0.5 + 1e-9 || Math.hypot(x - px, y - py) > 2 * Math.max(we, wsj)) return null;
+      out.push(x, y);
+    }
+    return out as [number, number, number, number];
+  }
+
+  /** 폭 있는 선분(로컬 점 배열, 시작·끝 폭) → 삼각형 띠. start·end = 모서리에서 맞댄 끝 점(wideJoint) */
+  private wideStrip(pts: number[], sw: number, ew: number, m: Mat, z: number, r: Resolved, outline = false, start: readonly number[] | null = null, end: readonly number[] | null = null): void {
     const n = pts.length >> 1;
     if (n < 2) return;
     let total = 0;
@@ -1596,6 +1723,13 @@ export class SceneBuilder {
       ty /= l;
       left.push(pts[i * 2]! - ty * w, pts[i * 2 + 1]! + tx * w);
       right.push(pts[i * 2]! + ty * w, pts[i * 2 + 1]! - tx * w);
+    }
+    if (start) {
+      [left[0], left[1], right[0], right[1]] = start as [number, number, number, number];
+    }
+    if (end) {
+      const o = n * 2 - 2;
+      [left[o], left[o + 1], right[o], right[o + 1]] = end as [number, number, number, number];
     }
     const L = this.xf(m, left, z);
     const R = this.xf(m, right, z);

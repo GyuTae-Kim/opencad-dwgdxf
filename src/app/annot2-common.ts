@@ -6,6 +6,7 @@ import { parseBearing, parseUnitAngle } from '../core/units';
 import { generateDimensionGeometry, placeIn } from '../edit/dim';
 import type { App, CommandContext } from './app';
 import { commitResults } from './modify';
+import { typedDirection, ucsAngle } from './ucs';
 import type { OverlayGeom, Pt } from './view';
 
 const RAD = Math.PI / 180;
@@ -37,18 +38,23 @@ export function dimGhost(app: App, make: (p: Pt) => DimensionEntity | DimensionE
   };
 }
 
-/** 각도 입력(도). 숫자 또는 두 점. Enter면 def(없으면 null) */
-export async function askAngle(ctx: CommandContext, prompt: string, def: number | null = null, base: Pt | null = null): Promise<number | null> {
+/**
+ * 각도 입력(도). 숫자 또는 두 점. Enter면 def(없으면 null). direction이면 친 수를 방향으로 — 지금 UCS와 ANGBASE·ANGDIR에서 재고 WCS로 돌려준다(754차)
+ */
+export async function askAngle(ctx: CommandContext, prompt: string, def: number | null = null, base: Pt | null = null, direction = false): Promise<number | null> {
+  const st = direction ? ctx.app.active : null;
   for (;;) {
     const r = await ctx.getPoint(prompt, { preferNumber: true, base });
     if ('enter' in r) return def;
     if ('text' in r) {
       const n = Number(r.text);
-      if (Number.isFinite(n)) return n * RAD;
+      if (Number.isFinite(n)) return direction ? typedDirection(st, n * RAD) : n * RAD;
       // 측량 방위(N45d0'0"E·정방위 글자 — 223차): 수와 같은 동쪽 0·반시계 각(AutoLISP angtof 4)
       // 단위 글자 꼴(45d30'·50g·0.7854r — 224차)도
-      const b = parseBearing(r.text) ?? parseUnitAngle(r.text);
-      if (b !== null) return b;
+      const b = parseBearing(r.text);
+      if (b !== null) return direction ? ucsAngle(st) + b : b;
+      const u = parseUnitAngle(r.text);
+      if (u !== null) return direction ? typedDirection(st, u) : u;
       ctx.print('각도를 입력하십시오.', 'err');
       continue;
     }

@@ -81,6 +81,11 @@ export const INSUNITS_MM: Record<number, number> = {
   18: 1.495978707e14,
   19: 9.46073e18,
   20: 3.08567758e19,
+  // 미국 측량 단위(1 m = 39.37 in): 피트·인치·야드·마일(754차 — 전에는 모르는 단위라 배율 1)
+  21: 1_200_000 / 3937,
+  22: 100_000 / 3937,
+  23: 3_600_000 / 3937,
+  24: 6_336_000_000 / 3937,
 };
 
 export const PICK_FUNCS = new Set(['cur', 'end', 'mid', 'cen', 'int', 'nea', 'qua', 'per', 'ins', 'nod', 'tan', 'app']);

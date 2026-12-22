@@ -590,7 +590,8 @@ describe('선종류 무늬', () => {
       return { n, work };
     };
     const at = count(repeats * pairs * 2);
-    expect(at.n).toBe(repeats * pairs);
+    // 양 끝이 대시라 하나 더(754차)
+    expect(at.n).toBe(repeats * pairs + 1);
     expect(at.work.limited).toBeUndefined();
     const over = count(repeats * pairs * 2 + 1);
     expect(over.n).toBe(1);
@@ -602,7 +603,7 @@ describe('선종류 무늬', () => {
     const work: DashWork = { n: 0 };
     expect(LINETYPE_ELEMENTS).toBe(12);
     dashPolyline([0, 0, 20_000 * 12, 0], false, pat(6), () => n++, undefined, work);
-    expect(n).toBe(20_000 * 6);
+    expect(n).toBe(20_000 * 6 + 1);
     expect(work.limited).toBeUndefined();
     // 반복 한도를 넘는 것은 보통 도면에도 있는 일이라 경고하지 않는다
     const w2: DashWork = { n: 0 };
@@ -614,7 +615,7 @@ describe('선종류 무늬', () => {
     let n = 0;
     const work: DashWork = { n: 0 };
     dashPolyline([0, 0, 8000, 0], false, { dashes: [1, -1, -1, -1, -1, -1, -1, -1], period: 8 }, () => n++, undefined, work);
-    expect(n).toBe(1000);
+    expect(n).toBe(1001);
     // 주기 1000번 × 요소 8개 / 8
     expect(work.n).toBe(1000);
     // 블록 안: 주기 100번 × 요소 16개 / 8이 조각 100개보다 많다(60차부터 무늬를 객체마다 복사하지 않아 요소 16개 / 8 몫은 없다)
@@ -623,7 +624,7 @@ describe('선종류 무늬', () => {
     gaps.push('0', 'ENDTAB', '0', 'ENDSEC');
     const blk = ['0', 'BLOCK', '8', '0', '2', 'L', '70', '0', '10', '0', '20', '0', '30', '0', '3', 'L', ...longLine(1600), '0', 'ENDBLK', '8', '0'];
     const s = scene(load([insertOf('L')], [blk], gaps));
-    expect(segs(s)).toBe(100);
+    expect(segs(s)).toBe(101);
     // 칸 1 + 객체 방문 1 + 일 200
     expect(s.stats.blockWork).toBe(2 + 200);
   });
@@ -655,7 +656,7 @@ describe('선종류 무늬', () => {
 });
 
 describe('복합 선종류 문자', () => {
-  const textPat = (chars: number): DashPattern => ({ dashes: [1, -1], period: 2, texts: [{ at: 0, text: ' '.repeat(chars), scale: 1, rotation: 0, absolute: false, dx: 0, dy: 0 }] });
+  const textPat = (chars: number): DashPattern => ({ dashes: [1, -1], period: 2, texts: [{ at: 1, text: ' '.repeat(chars), scale: 1, rotation: 0, absolute: false, dx: 0, dy: 0 }] });
   const textLtype = (text: string): string[] => ['0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LTYPE', '70', '1', '0', 'LTYPE', '2', 'D', '70', '0', '3', 'd', '72', '65', '73', '2', '40', '2', '49', '1', '74', '2', '75', '0', '46', '1', '50', '0', '44', '0', '45', '0', '9', text, '49', '-1', '74', '0', '0', 'ENDTAB', '0', 'ENDSEC'];
   const line = ['0', 'LINE', '8', '0', '6', 'D', '10', '0', '20', '0', '30', '0', '11', String(2 * 19999), '21', '0', '31', '0'];
 
@@ -693,7 +694,7 @@ describe('복합 선종류 문자', () => {
   });
 
   it('글자가 없는 도형 요소도 주기마다 하나로 센다', () => {
-    const pat: DashPattern = { dashes: [1, -1], period: 2, texts: [{ at: 0, text: '', scale: 1, rotation: 0, absolute: false, dx: 0, dy: 0, shape: { file: 'x', num: 1 } }] };
+    const pat: DashPattern = { dashes: [1, -1], period: 2, texts: [{ at: 1, text: '', scale: 1, rotation: 0, absolute: false, dx: 0, dy: 0, shape: { file: 'x', num: 1 } }] };
     const work: DashWork = { n: 0 };
     dashPolyline([0, 0, 800, 0], false, pat, () => {}, () => {}, work);
     expect(work.n).toBe(((400 * 3) >> 3) + 200);
@@ -866,10 +867,11 @@ describe('장면 조각 한도', () => {
   it('넘은 뒤의 선은 실선으로 그린다', () => {
     const ents = [0, 1, 2, 3].map((i) => dashedLine(i, 100));
     const doc = load(ents, [], ltypeTable(0.5));
-    expect(segs(scene(doc))).toBe(400);
+    // 주기 100에 끝 대시 하나 더(754차)
+    expect(segs(scene(doc))).toBe(404);
     const s = scene(doc, { scenePieceLimit: 150 });
     expect(codes(s)).toContain('scene.piece_limit');
-    expect(segs(s)).toBe(200 + 1 + 1);
+    expect(segs(s)).toBe(202 + 1 + 1);
   });
 
   /** 문자 100자를 반복하는 복합 선종류: 선 하나가 글리프 2,000개 = 일 6,000 */
@@ -880,9 +882,9 @@ describe('장면 조각 한도', () => {
     const doc = load([textLine(0), textLine(1), textLine(2)], [], textLtype);
     const s = scene(doc, { scenePieceLimit: 6_500 });
     expect(codes(s)).toContain('scene.piece_limit');
-    // 첫 선이 한도 안(일 6,020), 둘째 선은 한도를 넘겨 그린 뒤, 셋째 선은 실선
+    // 첫 선이 한도 안(일 6,021), 둘째 선은 한도를 넘겨 그린 뒤, 셋째 선은 실선
     expect(s.list.glyphs.instanceCount).toBe(4000);
-    expect(segs(s)).toBe(40 + 1);
+    expect(segs(s)).toBe(42 + 1);
   });
 
   it('기본 장면 한도는 블록 일 한도로 묶여 작은 파일의 메모리가 공식 안이다', () => {
@@ -904,7 +906,7 @@ describe('장면 조각 한도', () => {
     const ents = [0, 1, 2, 3].map((i) => dashedLine(i, 100));
     const s = scene(load(ents, [], ltypeTable(0.5)), { blockWorkLimit: 150 });
     expect(codes(s)).toContain('scene.piece_limit');
-    expect(segs(s)).toBe(200 + 1 + 1);
+    expect(segs(s)).toBe(202 + 1 + 1);
   });
 
   it('장면 일이 무늬를 낮추는 한도를 넘어도 뒤의 블록과 치수는 빠지지 않는다', () => {
@@ -955,8 +957,8 @@ describe('장면 조각 한도', () => {
       ents.push(minsert(1000, 1000, 'F1', 'P'));
       const s = scene(load(ents, [blockP()], lt12()), { blockWorkLimit: L });
       expect(codes(s)).toEqual(expect.arrayContaining(['scene.piece_limit', 'block.expansion_limit']));
-      // 대시 51줄(줄마다 119,994개)에서 낮추고, 남은 선 1개는 실선
-      const top = 51 * 119_994;
+      // 대시 51줄(줄마다 119,995개)에서 낮추고, 남은 선 1개는 실선
+      const top = 51 * 119_995;
       expect(segs(s)).toBeGreaterThan(top + SCENE_BLOCK_TAIL - 100);
       expect(segs(s)).toBeLessThanOrEqual(top + SCENE_BLOCK_TAIL + 20);
     });
@@ -981,11 +983,11 @@ describe('장면 조각 한도', () => {
   });
 
   it('글리프의 장면 일로도 블록을 더 펼치지 않는다', () => {
-    // 조각은 2,020개라 한도 5,000 안이지만 일은 6,020이다
+    // 조각은 2,021개라 한도 5,000 안이지만 일은 6,021이다
     const s = scene(load([textLine(0), minsert(10, 10)], [BLOCK_B], textLtype), { blockWorkLimit: 1e12, scenePieceLimit: 5_000 });
     expect(codes(s)).toContain('block.expansion_limit');
     expect(s.list.glyphs.instanceCount).toBe(2000);
-    expect(segs(s)).toBe(20);
+    expect(segs(s)).toBe(21);
   });
 
   describe('최상위 해치 일', () => {

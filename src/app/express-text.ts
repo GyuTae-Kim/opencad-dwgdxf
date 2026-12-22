@@ -26,6 +26,8 @@ import { commitResults } from './modify';
 import { askNumber, choose, previewOf } from './modify2-util';
 import { form } from './ui/dom';
 import { askAngle, askString, degText, numText } from './express-util';
+import { clockwise } from './polar';
+import { shownDirection, typedDirection } from './ucs';
 import type { Pt } from './view';
 import { ft } from './filetext';
 
@@ -172,11 +174,13 @@ async function runTorient(app: App, ctx: CommandContext): Promise<void> {
   }
   const a = await askAngle(ctx, '새 절대 회전 각도 <가장 읽기 쉬운 방향>:');
   const target: number | 'readable' = typeof a === 'number' ? a : 'readable';
-  const doc = app.active!.doc;
+  const st = app.active!;
+  const doc = st.doc;
+  const zero = typedDirection(st, 0) !== 0 || clockwise(st.units);
   const changed = list.map((e) => orientEntity(e, target, doc)).filter((e): e is Entity => !!e);
   const n = commitReplace(app, ctx, changed, 'TORIENT');
   app.clearSelection();
-  ctx.print(n ? `객체 ${n}개의 방향을 ${uiText(target === 'readable' ? '가장 읽기 쉽게' : `${degText(target)}°로`)} 바꿨습니다.` : '바뀐 객체가 없습니다(이미 그 방향입니다).');
+  ctx.print(n ? `객체 ${n}개의 방향을 ${uiText(target === 'readable' ? '가장 읽기 쉽게' : `${degText(zero ? shownDirection(st, target) : target)}°로`)} 바꿨습니다.` : '바뀐 객체가 없습니다(이미 그 방향입니다).');
 }
 
 // ---------------------------------------------------------------------------

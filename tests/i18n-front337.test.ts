@@ -694,6 +694,7 @@ const TR_CALLERS: readonly (readonly [string, string])[] = [
 // 결과 줄의 식 가운데 소스 글로 값을 뽑지 못하는 것(338차 FILL 표에 더함 — 파일|식)
 Object.assign(FILL, {
   // 블록 삽입 단위 이름(core/units.ts INSUNITS_NAMES의 name)
+  'app/modify.ts|INSUNITS_NAMES[from]?.name': { kind: '앱 낱말', values: ['밀리미터', '인치'], pins: ['INSUNITS_NAMES[from]?.name'] },
   'app/blockinsert.ts|INSUNITS_NAMES[rec?.insertUnits ?? 0]?.name': { kind: '앱 낱말', values: ['밀리미터', '인치'], pins: ['INSUNITS_NAMES[rec?.insertUnits ?? 0]?.name'] },
   // 문자 스타일 생성 플래그 낱말 목록
   "app/dashcmds-tables.ts|[s.generation & 2 ? '반대로' : '', s.generation & 4 ? '거꾸로' : '', s.flags & 4 ? '수직' : ''].filter(Boolean).join(', ')": {

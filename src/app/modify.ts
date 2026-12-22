@@ -7,7 +7,9 @@ import { setCellClip } from './cellclip';
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
-import { formatAngle, formatLength, parseAngleDegrees, parseLength } from '../core/units';
+import { INSUNITS_NAMES, formatAngle, formatLength, parseAngleDegrees, parseLength } from '../core/units';
+import { insertUnitFactor } from '../edit/script/dash';
+import { fmt4 } from './dashcmds-ask';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { explodeArrayItems } from '../edit/assocarray/explode';
@@ -685,6 +687,19 @@ interface Clip {
   scales: (ClipScales | null)[];
 }
 let clipboard: Clip | null = null;
+
+/**
+ * 다른 도면에서 복사한 것을 붙일 때의 배율(754차): 두 도면의 삽입 단위(INSUNITS)가 다르면 실제 크기가 같게 — INSERT·XATTACH와 같은 비율이고
+ * 어느 쪽이든 단위 없음이면 1. 전에는 늘 1이라 미터 도면의 문 1을 mm 도면에 붙이면 1 mm였다. 배율이 있으면 INSERT와 같은 안내 줄을 낸다
+ */
+function pasteUnits(st: DocState, clip: Clip, ctx: CommandContext): number {
+  if (clip.doc === st.doc) return 1;
+  const units = (d: CadDocument) => Number(d.header.get('$INSUNITS') ?? 0) || 0;
+  const from = units(clip.doc);
+  const f = insertUnitFactor(from, units(st.doc));
+  if (f !== 1) ctx.print(`단위: ${uiText(INSUNITS_NAMES[from]?.name ?? '단위 없음')}   변환:   ${fmt4(f)}`);
+  return f;
+}
 
 /** 이 앱 클립보드(선택하여 붙여넣기 PASTESPEC가 형식을 고르고 그림으로 붙일 때 읽는다). 비었으면 null */
 export function clipboardContent(): { readonly doc: CadDocument; readonly entities: readonly Entity[]; readonly base: Pt } | null {
@@ -2381,7 +2396,8 @@ export function registerModifyCommands(app: App): void {
       const ghost = (p: Pt): OverlayGeom[] => (pg ? pg.at(translate(p.x - clip.base.x, p.y - clip.base.y)) : []);
       const r = await ctx.getPoint('삽입점 지정:', { ghost });
       if (!('point' in r)) return;
-      const d = translate(r.point.x - clip.base.x, r.point.y - clip.base.y);
+      const f = pasteUnits(st, clip, ctx);
+      const d: Affine = [f, 0, 0, f, r.point.x - f * clip.base.x, r.point.y - f * clip.base.y];
       const list = clip.entities.map((e) => cloneEntity(e));
       const deps = importDependencies(st, clip.doc, list);
       if (deps.length) st.session.commit({ label: 'PASTECLIP', ops: deps, group: ctx.group });
@@ -2407,11 +2423,13 @@ export function registerModifyCommands(app: App): void {
         ctx.print('같은 도면에서 복사한 객체는 원래 좌표에 붙여 넣을 수 없습니다.', 'err');
         return;
       }
+      // 원래 좌표도 실제 크기로: 단위가 다르면 원점에서 그 비율(미터 도면의 (3, 2)는 mm 도면의 (3000, 2000))
+      const f = pasteUnits(st, clip, ctx);
       const list = clip.entities.map((e) => cloneEntity(e));
       const deps = importDependencies(st, clip.doc, list);
       if (deps.length) st.session.commit({ label: 'PASTEORIG', ops: deps, group: ctx.group });
       st.selection.clear();
-      const a = pasteWithScales(app, st, { doc: clip.doc, entities: list, scales: clip.scales }, 'PASTEORIG', ctx.group, () => commitResults(app, ctx, list.map((e) => copyEntity(e, translate(0, 0), st.doc)), 'PASTEORIG'));
+      const a = pasteWithScales(app, st, { doc: clip.doc, entities: list, scales: clip.scales }, 'PASTEORIG', ctx.group, () => commitResults(app, ctx, list.map((e) => copyEntity(e, [f, 0, 0, f, 0, 0], st.doc)), 'PASTEORIG'));
       app.setSelection(a.added.slice(0, 5000));
       ctx.print(`${a.added.length}개를 원래 좌표에 붙여 넣었습니다.`);
     },
@@ -2433,7 +2451,7 @@ export function registerModifyCommands(app: App): void {
       if (!('point' in r)) return;
       const list = clip.entities.map((e) => cloneEntity(e));
       const deps = importDependencies(st, clip.doc, list);
-      const name = pasteAsBlock(app, st, list, clip.base, r.point, { deps, group: ctx.group, clip });
+      const name = pasteAsBlock(app, st, list, clip.base, r.point, { deps, group: ctx.group, clip, scale: pasteUnits(st, clip, ctx) });
       ctx.print(`블록 "${ft(name)}"(객체 ${list.length}개)으로 붙여 넣었습니다.`);
     },
   });
@@ -2443,6 +2461,7 @@ export function registerModifyCommands(app: App): void {
  * 블록으로 붙여넣기(PASTEBLOCK·오른쪽 버튼 끌어 놓기의 [블록으로 붙여넣기]): list(새로 넣을 사본 — 새 핸들을 준다)를
  * AutoCAD처럼 A$C + 16진 8자리 이름의 새 블록(기준점 base)으로 정의하고 at에 삽입한다. deps(다른 도면의 정의)와 함께 한 편집 단계,
  * 새 블록 참조를 고른다. 블록 이름.
+ * scale(단위가 다른 도면에서 붙일 때 — pasteUnits)이 있으면 블록은 복사한 도면의 크기와 단위 그대로 두고 참조를 그 배율로 넣는다(INSERT와 같다).
  * 블록 안 주석 객체는 클립보드 축척 표현을 지킨다(686차 — `pasteWithScales`; AutoCAD 「Nonannotative blocks can contain annotative
  * objects」 — 전에는 `prepareNew`가 확장 사전을 지워 표현 0). clip이 없으면 list는 이 도면 객체의 사본(끌어 놓기)
  */
@@ -2452,9 +2471,10 @@ export function pasteAsBlock(
   list: Entity[],
   base: Pt,
   at: Pt,
-  opt: { deps?: EditOp[]; group?: number; clip?: { readonly doc: CadDocument; readonly scales: readonly (ClipScales | null)[] } } = {},
+  opt: { deps?: EditOp[]; group?: number; scale?: number; clip?: { readonly doc: CadDocument; readonly scales: readonly (ClipScales | null)[] } } = {},
 ): string {
   const clip = opt.clip ?? { doc: st.doc, scales: clipScalesOf(st.doc, list) };
+  const k = opt.scale ?? 1;
   return pasteWithScales(app, st, { doc: clip.doc, entities: list, scales: clip.scales }, 'PASTEBLOCK', opt.group, () => {
     let name = '';
     do name = `A$C${Math.floor(Math.random() * 0x100000000).toString(16).toUpperCase().padStart(8, '0')}`;
@@ -2472,7 +2492,7 @@ export function pasteAsBlock(
     relinkClonedColumns(list, sources);
     // 지시선과 주석을 함께 붙여 넣었으면 블록 안의 복사본끼리 잇고, 지시선만이면 주석 연결을 뗀다(Autodesk "Leader Associativity" — 161차)
     relinkLeaderCopies(list);
-    const record: BlockRecord = { name, handle: recordHandle, flags: 0, insertUnits: Number(st.doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true };
+    const record: BlockRecord = { name, handle: recordHandle, flags: 0, insertUnits: Number(clip.doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true };
     const def: BlockDef = {
       name,
       handle: st.session.newHandle(),
@@ -2492,7 +2512,7 @@ export function pasteAsBlock(
       owner: space.recordHandle,
       block: name,
       insert: { x: at.x, y: at.y, z: 0 },
-      scale: { x: 1, y: 1, z: 1 },
+      scale: { x: k, y: k, z: k },
       rotation: 0,
       columnCount: 1,
       rowCount: 1,

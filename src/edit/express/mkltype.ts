@@ -6,8 +6,8 @@
  * - 문자(TEXT): 문자 요소(스타일·높이·선에 대한 회전·위치)
  * - 쉐이프(SHAPE): 쉐이프 요소(쉐이프 번호·글꼴 파일)
  * 선은 겹치면 합치고, 처음이 틈이면 무늬를 돌려 대시로 시작한다(같은 무늬의 위상만 다르다).
- * 복합 요소(문자·쉐이프)는 그 자리에서 시작하는 요소에 붙는다(이 앱의 렌더러·DXF와 같은 방식):
- * .lin 파일에서는 그 요소 앞에 적는다.
+ * 복합 요소(문자·쉐이프)는 그 자리에서 끝나는 요소에 붙는다(DXF의 LTYPE 49·74, 이 앱의 렌더러와 같은 방식 — 754차, 전에는 다음 요소):
+ * .lin 파일에서는 그 요소 뒤에 적는다.
  */
 import type { CadDocument, Entity, Linetype, LinetypeElement, Vec2 } from '../../core/model';
 import { tableKey } from '../../core/model';
@@ -24,8 +24,8 @@ interface Mark {
   t: number;
   kind: 'text' | 'shape';
   el: Omit<LinetypeElement, 'length'>;
-  /** .lin 표기 */
-  lin: string;
+  /** .lin 표기(x = 요소 끝에서 잰 자리) */
+  lin: (x: number) => string;
 }
 
 const fmt = (v: number): string => {
@@ -77,7 +77,7 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
         t: Math.min(L, Math.max(0, t)),
         kind: 'text',
         el: { flags: 2, text: e.text, styleHandle: style?.handle, scale: e.height, rotation: rot, offset: { x: 0, y: off(e.insert) } },
-        lin: `["${e.text.replace(/"/g, "'")}",${style?.name ?? e.style},S=${fmt(e.height)},R=${fmt(deg)},X=0,Y=${fmt(off(e.insert))}]`,
+        lin: (x) => `["${e.text.replace(/"/g, "'")}",${style?.name ?? e.style},S=${fmt(e.height)},R=${fmt(deg)},X=${fmt(x)},Y=${fmt(off(e.insert))}]`,
       });
     } else if (e.type === 'SHAPE') {
       const t = along(e.insert);
@@ -89,7 +89,7 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
         t: Math.min(L, Math.max(0, t)),
         kind: 'shape',
         el: { flags: 4, shapeNumber: e.shapeNumber, styleHandle: e.styleHandle, scale: e.size, rotation: rot, offset: { x: 0, y: off(e.insert) } },
-        lin: `[${e.name},${style?.font || 'ltypeshp.shx'},S=${fmt(e.size)},R=${fmt(deg)},X=0,Y=${fmt(off(e.insert))}]`,
+        lin: (x) => `[${e.name},${style?.font || 'ltypeshp.shx'},S=${fmt(e.size)},R=${fmt(deg)},X=${fmt(x)},Y=${fmt(off(e.insert))}]`,
       });
     }
   }
@@ -114,7 +114,7 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
     if (r < -tol) r += L;
     return Math.max(0, Math.min(L, r));
   };
-  // 경계(요소가 시작하는 자리): 그리는 것의 시작·끝, 복합 요소 자리
+  // 경계(요소가 나뉘는 자리): 그리는 것의 시작·끝, 복합 요소 자리
   const segs: { a: number; b: number; dash: boolean }[] = [];
   let cur = 0;
   for (const p of pieces) {
@@ -127,7 +127,7 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
   if (L - cur > tol) segs.push({ a: cur, b: L, dash: false });
   // 복합 요소 자리에서 조각을 나눈다
   const cuts = marks.map((m) => ({ ...m, r: rel(m.t) })).sort((a, b) => a.r - b.r);
-  const split: { a: number; b: number; dash: boolean; mark?: Mark }[] = [];
+  const split: { a: number; b: number; dash: boolean; mark?: Mark; x?: number }[] = [];
   for (const s of segs) {
     let a = s.a;
     for (const c of cuts) {
@@ -139,8 +139,13 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
     split.push({ a, b: s.b, dash: s.dash });
   }
   for (const c of cuts) {
-    const at = split.find((s) => Math.abs(s.a - c.r) <= tol && !s.mark) ?? split.find((s) => c.r >= s.a - tol && c.r <= s.b + tol && !s.mark);
-    if (at) at.mark = c;
+    // 무늬가 시작하는 자리(0)는 끝(L)과 같은 자리다. 같은 자리에 둘이면 이웃 요소에 붙이고 X로 자리를 맞춘다
+    const r = c.r <= tol ? L : c.r;
+    const at = split.find((s) => Math.abs(s.b - r) <= tol && !s.mark) ?? split.find((s) => r >= s.a - tol && r <= s.b + tol && !s.mark);
+    if (at) {
+      at.mark = c;
+      at.x = Math.abs(r - at.b) <= tol ? 0 : r - at.b;
+    }
   }
   const elements: LinetypeElement[] = [];
   const lin: string[] = [];
@@ -148,9 +153,12 @@ export function linetypeFromObjects(inp: MkltypeInput, ents: readonly Entity[], 
     const len = Number((s.b - s.a).toPrecision(12));
     const value = s.dash ? (len > tol ? len : 0) : -len;
     if (s.mark) {
-      elements.push({ ...s.mark.el, length: value } as LinetypeElement);
-      lin.push(s.mark.lin);
-    } else elements.push({ length: value, flags: 0, scale: 1, rotation: 0, offset: { x: 0, y: 0 } });
+      const x = s.x ?? 0;
+      elements.push({ ...s.mark.el, offset: { x, y: s.mark.el.offset.y }, length: value } as LinetypeElement);
+      lin.push(fmt(value), s.mark.lin(x));
+      continue;
+    }
+    elements.push({ length: value, flags: 0, scale: 1, rotation: 0, offset: { x: 0, y: 0 } });
     lin.push(fmt(value));
   }
   return { elements, pattern: `A,${lin.join(',')}`, patternLength: L };
