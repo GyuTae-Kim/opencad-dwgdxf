@@ -3,6 +3,7 @@
  * ARRAYRECT, ARRAYPOLAR, COPYCLIP, CUTCLIP, COPYBASE, PASTECLIP
  * 프롬프트와 옵션은 AutoCAD 2026 한국어판을 따른다. 기하 계산은 src/edit/geom.
  */
+import { setCellClip } from './cellclip';
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
@@ -2337,6 +2338,7 @@ export function registerModifyCommands(app: App): void {
     const st = app.active!;
     const hs = cut ? await selectEditable(app, ctx) : (await ctx.getSelection()).filter((h) => st.doc.entityIndex.has(h));
     if (!hs.length) return;
+    setCellClip(null);
     let base: Pt;
     if (askBase) {
       const b = await ctx.getPoint('기준점 지정:');

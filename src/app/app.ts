@@ -3761,6 +3761,11 @@ export class App {
         void this.run('NEW');
         return;
       }
+      // 고른 표 셀의 복사·붙여넣기(750차). 명령행에 초점이 있으면 명령행이 먼저 넘긴다(interceptKey)
+      if ((k === 'c' || k === 'v') && !typing && this.subKey(ev)) {
+        ev.preventDefault();
+        return;
+      }
       // 휴대폰 보기 모드는 보기만(247차): 키보드가 붙은 태블릿에서도 잘라내지 않는다(복사는 그대로)
       if ((k === 'c' || (k === 'x' && !this.viewOnly)) && !ownText && this.active?.selection.size) {
         ev.preventDefault();

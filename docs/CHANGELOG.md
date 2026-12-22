@@ -3,6 +3,83 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-22(750차): 표 셀에 수식(=A1+B2, =Sum(A1:A3))을 넣으면 셈하기 · COUNT 창의 줄이 키보드로 닿지 않고, 데이터 추출이 배치를 빠뜨리고, $ANGBASE를 DXF에 라디안으로 쓰던 것을 고침
+
+주제는 리드가 정함(749차가 남긴 것). 답을 손으로 아는 작은 표로 값을 견주고, 그 화면을 휴대폰과 키보드로 봄.
+
+**전에는.** 셀에 넣은 `=A1+B2`가 글 그대로 남음. AutoCAD가 만든 표의 셀 필드는 값만 읽었고, 그 값이 비어 있는 DWG 표(R2010 이후 형식은 셀에 필드 핸들만 둠)는 표를 고치거나 다른 판으로 저장하면 셈한 값이 사라질 수 있었음(코드로 본 것 — 표본 없음).
+
+**표 셀 수식이 하는 일.**
+
+| 넣은 것·한 일 | 결과 |
+| --- | --- |
+| A1 = 2, B1 = 3.5에서 `=A1+B1`·`=a1*b1^2`·`=(A1+B1)/2` | 5.50 · 24.50 · 2.75 |
+| `=-2^2`·`=2^3^2` | -4.00 · 512.00(QUICKCALC과 같은 차례) |
+| 10·「가」·빈 셀·20·1,200·「6 EA」의 Sum·Average·Count | 1230.00 · 410.00 · 3 |
+| 빈 셀이나 글을 가리키는 `+ − * / ^`, 0으로 나누기, 표 밖 셀, 제 셀로 돌아오는 식 | `####`(그 셀을 쓰는 식까지) |
+| 1/3을 보이는 셀(0.33)에 3을 곱함 | 1.00(보이는 글이 아니라 밑의 값) |
+| 식을 한 행 아래로 복사 | `A1*B1` → `A2*B2`, `$A$1`은 그대로 |
+| 범위 안에 행 넣기 / 가리키던 행 지우기 | `Sum(A1:A3)` → `Sum(A1:A4)` / `#REF!`로 남고 `####` |
+| 건축 단위 도면에서 1'-6"와 8'-4 1/2"의 합 | 9'-10 1/2" |
+
+- 셀 편집기·모든 셀 대화상자·특성 팔레트에 값 대신 식이 보이고 고칠 수 있음. 등호로 시작하지만 식으로 읽지 못한 글은 글로 두고 셀 이름과 함께 알림.
+- 새로: 셀을 고른 채 Ctrl(⌘)+C·V와 셀 메뉴의 복사·붙여넣기(내용만 — 서식·잠금은 받는 셀의 것), 식이 든 셀의 「데이터 형식」(형식·정밀도).
+- UPDATEFIELD와 재생성 때도 다시 셈함(도면 단위를 바꾼 뒤). 찾기·바꾸기는 식이 든 셀을 값으로 찾고 바꾸지는 않음(필드와 같음).
+- 데이터 추출이 만든 표의 글은 `=`로 시작해도 식이 되지 않음(블록 이름·속성 값은 남이 적은 글).
+
+**저장.** 값은 셀 글로 DXF·DWG에 그대로 남아 다른 프로그램이 읽음. 식과 형식은 이 앱의 확장 자료 `OPENCAD_TABLE_FORMULA`에 둠.
+- 다시 열 때 셀 글이 적어 둔 값과 다르면(다른 프로그램이 고친 셀) 그 글을 두고 식을 뗌.
+- 같은 꼴로 이어진 식은 한 묶음으로 적음(합계 열 300행이 항목 170개 안쪽). 그래도 객체의 확장 자료 한도 16KB를 넘으면 식만 빼고 값을 저장하며 저장 경고로 알림.
+- AutoCAD의 셀 필드(`\AcExpr`, DXF 344)로는 쓰지 않음: AutoCAD가 쓴 수식 표의 표본이 없어, 읽히지 않는 파일을 만들 위험이 더 큼. 그래서 AutoCAD에서는 값이 글로 보이고 식은 보이지 않음.
+- AutoCAD가 만든 셀 수식은 고치지 않은 표에서 원본 그대로 저장됨. 재생성은 건드리지 않고 UPDATEFIELD로 고른 때만 셈할 수 있는 수식을 다시 셈함. 그 표를 이 앱에서 고치면 셈이 지금 값과 같은 수식은 이 앱의 식으로 옮기고, 나머지는 값을 글로 남기며 몇 개인지 알림.
+- 글이 빈 필드 셀은 필드가 마지막으로 셈한 값으로 채움.
+
+**749차가 남긴 것.**
+
+| 어긋남 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| COUNT 창의 줄(블록을 고르고 확대) | 누르기만 됨 | 블록 이름이 단추라 Tab·Enter로도 |
+| 데이터 추출의 범위 | 지금 공간과 고른 객체 | 「모형과 모든 배치의 객체」도 고를 수 있음(처음 값은 전과 같이 지금 공간). 배치 용지 자체인 뷰포트는 세지 않음 |
+| 0 방향이 90°인 도면의 DXF `$ANGBASE` | 1.5708(라디안) | 90. 읽을 때는 90을 90°로(전에는 90라디안). R12 DWG도 다른 판과 같아짐 |
+
+**정한 것과 근거.** 「읽음」은 그 쪽을 직접 읽은 것, 「검색 요지」는 검색 결과의 요약만 본 것.
+- 식의 꼴·셀 이름·병합 셀·복사·`$`: [About Using Formulas in Table Cells](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-505EF5BB-5347-43DA-91A6-03141A9134C8.htm)(읽음). 합계·평균·개수는 "ignore empty cells and cells that do not resolve to a numeric value", 그 밖의 식은 그런 셀이 있으면 오류(#).
+- 연산 기호와 예(`=sum(a1:a25,b1)`·`=count(a1:m500)`): [To Manually Enter a Formula in a Table](https://help.autodesk.com/cloudhelp/2019/ENU/AutoCAD-Core/files/GUID-15E0C775-6E60-456D-B5C7-4726E0C586B7.htm)(읽음). 데이터 형식 단추: [Table Cell Ribbon Contextual Tab](https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-LT/files/GUID-918CE7B7-9D4E-4F22-9A2B-CD89D49B4BAE.htm)(읽음).
+- 오류 글 `####`와 잠긴 셀에 넣지 않음: [ARES 도움말](https://onlinehelp.graebert.com/EN/ARESCMD/26/additional/hlpid_edit_tablecell_formula.htm)(읽음 — Autodesk 문서 아님). Autodesk 도움말은 「#」라고만 적음.
+- 셀의 필드 핸들 344: [DXF 참조서 TABLE](https://help.autodesk.com/cloudhelp/2025/ENU/AutoCAD-DXF/files/GUID-D8CCD2F0-18A3-42BB-A64D-539114A07DA0.htm)(읽음). 필드 코드의 꼴 `\AcExpr (…) \f "%lu2"`는 검색 요지.
+- `$ANGBASE`: [DXF 참조서 그룹 코드 표](https://help.autodesk.com/cloudhelp/2025/ENU/AutoCAD-DXF/files/GUID-3F0380A5-1C15-464D-BC66-2C5F094BCFB9.htm)의 50~58이 "output in degrees to DXF files and radians through AutoLISP and ObjectARX applications"(읽음). 문서 안과 AutoLISP는 라디안 그대로.
+- 데이터 추출의 배치: [Additional Settings](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-8DA270FB-7914-4FB5-B017-14826CEFF5D3.htm)의 "All Objects in Drawing — Includes all objects in model space and paper space"(읽음). AutoCAD는 이것이 처음 값.
+- 결정(12-22 — 도움말에서 근거를 못 찾음): 0으로 나누기·순환·표 밖이나 병합에 덮인 셀·숫자가 없는 범위의 평균은 `####`. 표보다 큰 범위는 표 안만 봄. 행·열을 넣거나 지우면 식이 셀을 따라가고 지운 셀은 `#REF!`.
+  세 자리마다 쉼표를 넣은 수는 숫자로, 피트-인치는 건축·공학·분수 단위 도면에서만 숫자로 읽음. 형식이 없으면 도면 단위와 정밀도, Count만의 식은 정수.
+
+### 바뀐 것
+- 새 `edit/table/formula.ts`(식 읽기, 셀 이름 고치기)·`recalc.ts`(셈)·`read.ts`(AutoCAD 셀 필드), `app/cellclip.ts`, `app/numberformats.ts`(`fieldcmds.ts`에서 옮김), `io/xdformula.ts`, `core/xdsize.ts`(`edit/lisp/objects.ts`에서 옮김).
+- `edit/table/model.ts`·`entity.ts`·`ops.ts`, `app/tablecmds.ts`·`tablecell.ts`·`fieldcmds.ts`·`editcmds.ts`·`modify.ts`·`app.ts`, `app/textedit/palette.ts`·`findreplace.ts`: 식을 보이고 고치고 옮기고 다시 셈하기.
+- `io/fields.ts`·`io/tablecells.ts`·`io/dxf/`(`entities.ts`·`reader.ts`·`wentities.ts`·`writer.ts`)·`io/dwg/`(`build.ts`·`tablemodel.ts`·`objects/tableraw.ts`·`writer/common.ts`): 셀의 필드 핸들과 빈 글, 확장 자료 한도, `$ANGBASE`.
+- `app/count.ts`·`app/dataextract.ts`.
+- 화면 글: 새로 더한 것 열둘, 쓰지 않게 된 것 하나 뺌(사전 9,825 → 9,836).
+- 시험: 새 `tests/table2/formula750.test.ts`·`tests/app/counttable750.test.ts`. 새 동작에 맞게 고침: 셀 메뉴의 줄을 세는 `cellmenu29`·`celllock34`(복사·붙여넣기·데이터 형식이 늘어남).
+
+### 셈
+- 고치기 전 코드에서: `counttable750` 5개 가운데 3 실패(나머지 둘은 전에도 맞던 것 — 추출한 글의 `=`, 값이 0이거나 없는 $ANGBASE), `formula750` 26개는 셈하는 함수가 없어 파일째 실패(하나하나의 실패 수는 아님), 새 동작에 맞춘 두 시험은 1씩 실패. 고친 뒤 모두 통과.
+- 바뀐 자리의 시험·소스 감사 시험·표 시험 304파일 통과. `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. 머리 없는 Chrome(1280×800, 390×844·844×390 터치)에서 키보드로 식 넣기·다시 열기·고치기·행 넣기·복사·셀 메뉴·데이터 형식·모든 셀 대화상자·COUNT의 Tab·Enter·데이터 추출 상자. 큰 입력을 쓰는 시험과 저장소 전체 시험은 로컬에서 돌리지 않음(CI 몫).
+- 크기: 첫 화면(HTML·CSS·첫 JS) 그대로, 편집기 조각 2,753.40 → 2,761.10 kB(+7.70, gzip +3.29), 읽기 워커 954.56 → 961.12 kB(+6.56 — 셀 필드 읽기와 저장 한도), 사전 조각 +0.4 kB 안팎(gzip).
+
+### 위험
+- AutoCAD에서 열면 이 앱의 식은 글로 보임(값은 맞음). AutoCAD에서 셀을 고치면 다시 셈해지지 않고, 이 앱에서 다시 열면 고친 셀은 글, 나머지 식은 살아 있음.
+- AutoCAD가 쓴 수식 표의 표본이 없어, 그쪽 시험은 DXF 참조서의 구조대로 만든 표로 함.
+- 이 앱이 전에 저장한 DXF 가운데 0 방향을 바꾼 도면은 라디안 값이 도로 읽힘(90°가 1.57°로). DWG는 그대로.
+- 전에 글로 두었던 `=A1+B2`는 다시 열어도 글임. 셀을 고쳐 한 번 더 넣으면 식이 됨.
+- 셀을 고른 채 누르는 Ctrl+C는 이제 셀 내용을 복사함(전에는 고른 객체가 없으면 COPYCLIP이 객체를 물음).
+- 실제 아이폰·안드로이드에서는 확인하지 않음.
+
+### 남긴 것·다음 후보(실제로 본 것만)
+- 식을 AutoCAD의 셀 필드로 저장하기(AutoCAD가 쓴 수식 표의 DXF·DWG 짝이 있어야 함).
+- 다른 표의 셀을 가리키는 식, 자동 채우기 그립(도움말에 있음), 숫자를 바로 친 셀의 데이터 형식.
+- 명령행에서 ANGBASE에 90을 치면 90라디안으로 들어감(값을 라디안 그대로 받고 보임). -UNITS는 맞음(도로 받아 라디안으로 둠). AutoCAD 명령행이 도로 받는다는 문장을 찾지 못해 그대로 둠.
+- 데이터 추출의 외부 참조 안(749차가 적은 것)은 그대로.
+- 건축·공학 단위에서 SCALE이 비율의 기본값을 `<0'-1">`처럼 보임(749차와 같음).
+
 ## 2026-12-22(749차): 필드가 도면 단위를 따르지 않고 AutoCAD가 만든 필드를 고치지 못하던 것, BCOUNT·COUNT가 블록 안의 참조를 거꾸로 세던 것, 추출 표의 글이 옆 칸을 덮던 것을 고침 · 휴대폰에서 필드의 객체를 고르면 다른 필드로 바뀌던 것, 원을 나누는 첫 점과 스냅 회전 각도
 
 주제는 리드가 정함(셈해서 글로 내는 값 견주기, 748차가 남긴 것, 그 화면을 휴대폰과 키보드로). 먼저 재고 눌러 본 뒤 고침.

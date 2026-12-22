@@ -150,7 +150,7 @@ describe('셀 메뉴의 잠금', () => {
     const h = setup();
     h.click(h.center(2, 0));
     context(h, h.center(2, 0));
-    expect(menuRows()!.slice(-3)).toEqual(['배경 채우기 ▸', '잠금 ▸', '특성 재지정 제거(꺼짐)']);
+    expect(menuRows()!.slice(-4)).toEqual(['배경 채우기 ▸', '데이터 형식...(꺼짐)', '잠금 ▸', '특성 재지정 제거(꺼짐)']);
     clickMenu('잠금 ▸');
     expect(menuRows()).toEqual(['잠금', ...ITEMS.map((l) => (l === '잠금 해제' ? `${l}✓` : l))]);
     const t0 = h.data();

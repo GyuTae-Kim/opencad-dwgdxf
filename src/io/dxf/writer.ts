@@ -118,6 +118,11 @@ function writeHeader(s: TagSink, ctx: WriteContext, codepage: string): void {
       case '$INSUNITS':
         // 값이 없는 문서(R12 등)는 단위 없음으로 둔다(acad.dwt의 1 = 인치를 붙이지 않는다).
         return typeof H.get(name) === 'number' ? H.get(name) : 0;
+      case '$ANGBASE': {
+        // DXF는 도(750차 — 읽을 때 라디안으로 바꾼 것의 짝). 90 같은 값이 90.00000000000001이 되지 않게
+        const v = H.get(name);
+        return typeof v === 'number' ? Number(((v * 180) / Math.PI).toPrecision(15)) : 0;
+      }
     }
     return undefined;
   };

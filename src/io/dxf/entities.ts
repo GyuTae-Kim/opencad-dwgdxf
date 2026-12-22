@@ -1702,11 +1702,13 @@ function table(c: Common, version: string): TableEntity {
   } as TableEntity;
   if (t.has(342)) e.tableStyle = handle(t.str(342));
   // 셀: 171(셀 종류)마다 하나. R2007+는 302에 문자 전체, 그 전은 2·3 조각 + 1.
-  const cells: { text: string }[] = [];
+  // 344는 셀 글을 만드는 FIELD 객체(750차)
+  const cells: { text: string; field?: string }[] = [];
   let parts: string[] | null = null;
   let full: string | undefined;
+  let field = '';
   const flush = () => {
-    if (parts) cells.push({ text: full ?? parts.join('') });
+    if (parts) cells.push({ text: full ?? parts.join(''), ...(field && field !== '0' ? { field } : {}) });
   };
   for (let i = 0; i < t.codes.length; i++) {
     if (t.subs[i] !== 'AcDbTable') continue;
@@ -1715,8 +1717,10 @@ function table(c: Common, version: string): TableEntity {
       flush();
       parts = [];
       full = undefined;
+      field = '';
     } else if (parts) {
-      if (code === 302 && full === undefined) full = str(t.values[i]);
+      if (code === 344) field = handle(str(t.values[i]));
+      else if (code === 302 && full === undefined) full = str(t.values[i]);
       else if (code >= 1 && code <= 3) parts.push(str(t.values[i]));
     }
   }

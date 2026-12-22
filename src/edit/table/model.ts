@@ -7,9 +7,17 @@
 import type { CadColor } from '../../core/model';
 import type { CellKind, TableStyle } from './style';
 import { rowHeightForLines } from './style';
+import { columnName, copyFormula, deleteInFormula, insertInFormula } from './formula';
+
+export { columnName };
 
 export interface CellData {
+  /** 셀 문자. 식이 든 셀이면 셈한 값(recalc.ts가 채운다) */
   text: string;
+  /** 셀 수식(750차 — 등호 뒤의 식, 친 그대로) */
+  formula?: string;
+  /** 식 값의 표시 형식(750차 — 필드 형식 코드 %lu·%pr …). 없으면 도면 단위와 정밀도 */
+  fmt?: string;
   /** 셀 정렬 재지정(1~9). 없으면 행 종류의 셀 스타일 */
   align?: number;
   /**
@@ -120,8 +128,70 @@ export function getText(t: TableData, r: number, c: number): string {
 export function setText(t: TableData, r: number, c: number, text: string): TableData {
   const out = cloneTable(t);
   const a = anchorOf(out, r, c);
-  out.cells[cellIndex(out, a.r, a.c)]!.text = text;
+  const cell = out.cells[cellIndex(out, a.r, a.c)]!;
+  cell.text = text;
+  delete cell.formula;
+  delete cell.fmt;
   return out;
+}
+
+/** 셀의 내용(문자·식·식의 표시 형식)을 옮긴다. 서식 재지정·잠금은 그대로 */
+function moveContent(from: CellData, to: CellData): void {
+  to.text = from.text;
+  if (from.formula !== undefined) to.formula = from.formula;
+  else delete to.formula;
+  if (from.fmt !== undefined) to.fmt = from.fmt;
+  else delete to.fmt;
+}
+
+/** 셀마다 식의 셀 이름을 고친다 */
+function mapFormulas(t: TableData, f: (src: string) => string): void {
+  for (const c of t.cells) if (c.formula !== undefined) c.formula = f(c.formula);
+}
+
+/** 셀 내용의 사본(750차 — 셀 복사): 범위의 행마다. 병합에 덮인 셀은 null */
+export interface CellBlock {
+  r0: number;
+  c0: number;
+  rows: ({ text: string; formula?: string; fmt?: string } | null)[][];
+}
+
+export function copyCells(t: TableData, g: { r0: number; c0: number; r1: number; c1: number }): CellBlock {
+  const rows: CellBlock['rows'] = [];
+  for (let r = g.r0; r <= g.r1; r++) {
+    const row: CellBlock['rows'][number] = [];
+    for (let c = g.c0; c <= g.c1; c++) {
+      const m = mergeAt(t, r, c);
+      const q = t.cells[cellIndex(t, r, c)];
+      row.push(!q || (m && (m.row !== r || m.col !== c)) ? null : { text: q.text, ...(q.formula !== undefined ? { formula: q.formula } : {}), ...(q.fmt !== undefined ? { fmt: q.fmt } : {}) });
+    }
+    rows.push(row);
+  }
+  return { r0: g.r0, c0: g.c0, rows };
+}
+
+/**
+ * 셀 내용 붙여넣기(750차): 범위 g의 왼쪽 위부터. g가 사본보다 크고 행·열 수가 그 배수면 되풀이해 채운다(한 셀을 여러 셀에). 식의 셀 이름은 새 자리로 바뀌고
+ * $는 그대로(도움말 "About Using Formulas in Table Cells"). 병합에 덮인 셀은 건너뛰고 서식 재지정·잠금은 그대로. 표 밖으로 나가면 null
+ */
+export function pasteCells(t: TableData, g: { r0: number; c0: number; r1: number; c1: number }, b: CellBlock): { data: TableData; range: { r0: number; c0: number; r1: number; c1: number } } | null {
+  const h = b.rows.length;
+  const w = b.rows[0]?.length ?? 0;
+  if (!h || !w) return null;
+  const span = (have: number, n: number) => (have > n && have % n === 0 ? have : n);
+  const range = { r0: g.r0, c0: g.c0, r1: g.r0 + span(g.r1 - g.r0 + 1, h) - 1, c1: g.c0 + span(g.c1 - g.c0 + 1, w) - 1 };
+  if (range.r1 >= t.rows || range.c1 >= t.cols) return null;
+  const out = cloneTable(t);
+  for (let r = range.r0; r <= range.r1; r++)
+    for (let c = range.c0; c <= range.c1; c++) {
+      const i = (r - range.r0) % h;
+      const j = (c - range.c0) % w;
+      const src = b.rows[i]![j];
+      const m = mergeAt(out, r, c);
+      if (!src || (m && (m.row !== r || m.col !== c))) continue;
+      moveContent(src.formula === undefined ? src : { ...src, formula: copyFormula(src.formula, r - b.r0 - i, c - b.c0 - j) }, out.cells[cellIndex(out, r, c)]!);
+    }
+  return { data: out, range };
 }
 
 /** 셀 정렬 재지정(범위, 0이면 지운다) */
@@ -339,6 +409,7 @@ export function insertRows(t: TableData, at: number, count = 1, opt: { kind?: Ce
     if (r < t.rows) newCells.push(...out.cells.slice(r * t.cols, (r + 1) * t.cols));
   }
   out.cells = newCells;
+  mapFormulas(out, (f) => insertInFormula(f, 'r', pos, n));
   out.rows = t.rows + n;
   out.rowHeights.splice(pos, 0, ...Array.from({ length: n }, () => h));
   out.baseRowHeights.splice(pos, 0, ...Array.from({ length: n }, () => h));
@@ -358,6 +429,7 @@ export function deleteRows(t: TableData, r0: number, r1: number): TableData | nu
   if (n <= 0 || n >= t.rows) return null;
   const out = cloneTable(t);
   const merges: Merge[] = [];
+  const moved = new Map<number, { r: number; c: number }>();
   for (const m of t.merges) {
     const top = m.row;
     const bot = m.row + m.rows - 1;
@@ -365,12 +437,17 @@ export function deleteRows(t: TableData, r0: number, r1: number): TableData | nu
     // 남는 맨 위 행(옛 번호): 빼는 범위 안에서 시작하면 범위 바로 아래 행
     const keepTop = top < a || top > b ? top : b + 1;
     // 기준 셀이 빠지면 문자를 새 기준 셀로 옮긴다
-    if (top >= a && top <= b) out.cells[cellIndex(out, b + 1, m.col)]!.text ||= out.cells[cellIndex(out, top, m.col)]!.text;
+    if (top >= a && top <= b) {
+      const to = out.cells[cellIndex(out, b + 1, m.col)]!;
+      if (!to.text) moveContent(out.cells[cellIndex(out, top, m.col)]!, to);
+      moved.set(cellIndex(t, top, m.col), { r: b + 1, c: m.col });
+    }
     const removedInside = Math.max(0, Math.min(bot, b) - Math.max(top, a) + 1);
     const rows = m.rows - removedInside;
     const row = keepTop > b ? keepTop - n : keepTop;
     if (rows * m.cols > 1) merges.push({ ...m, row, rows });
   }
+  mapFormulas(out, (f) => deleteInFormula(f, 'r', a, b, (r, c) => (c < t.cols ? moved.get(cellIndex(t, r, c)) : undefined) ?? null));
   out.cells.splice(a * t.cols, n * t.cols);
   out.rows = t.rows - n;
   out.rowHeights.splice(a, n);
@@ -395,6 +472,7 @@ export function insertCols(t: TableData, at: number, count = 1, width?: number):
       if (c < t.cols) cells.push(out.cells[r * t.cols + c]!);
     }
   out.cells = cells;
+  mapFormulas(out, (f) => insertInFormula(f, 'c', pos, n));
   out.cols = cols;
   out.colWidths.splice(pos, 0, ...Array.from({ length: n }, () => w));
   out.merges = out.merges.map((m) => {
@@ -411,17 +489,23 @@ export function deleteCols(t: TableData, c0: number, c1: number): TableData | nu
   if (n <= 0 || n >= t.cols) return null;
   const out = cloneTable(t);
   const merges: Merge[] = [];
+  const moved = new Map<number, { r: number; c: number }>();
   for (const m of t.merges) {
     const left = m.col;
     const right = m.col + m.cols - 1;
     if (left >= a && right <= b) continue;
-    if (left >= a && left <= b) out.cells[cellIndex(out, m.row, b + 1)]!.text ||= out.cells[cellIndex(out, m.row, left)]!.text;
+    if (left >= a && left <= b) {
+      const to = out.cells[cellIndex(out, m.row, b + 1)]!;
+      if (!to.text) moveContent(out.cells[cellIndex(out, m.row, left)]!, to);
+      moved.set(cellIndex(t, m.row, left), { r: m.row, c: b + 1 });
+    }
     const removedInside = Math.max(0, Math.min(right, b) - Math.max(left, a) + 1);
     const cols = m.cols - removedInside;
     const keepLeft = left < a || left > b ? left : b + 1;
     const col = keepLeft > b ? keepLeft - n : keepLeft;
     if (cols * m.rows > 1) merges.push({ ...m, col, cols });
   }
+  mapFormulas(out, (f) => deleteInFormula(f, 'c', a, b, (r, c) => (c < t.cols ? moved.get(cellIndex(t, r, c)) : undefined) ?? null));
   const cells: CellData[] = [];
   for (let r = 0; r < t.rows; r++) for (let c = 0; c < t.cols; c++) if (c < a || c > b) cells.push(out.cells[r * t.cols + c]!);
   out.cells = cells;
@@ -466,14 +550,14 @@ export function mergeCells(t: TableData, r0: number, c0: number, r1: number, c1:
   else if (mode === 'rows') for (let r = g.r0; r <= g.r1; r++) groups.push({ row: r, col: g.c0, rows: 1, cols: g.c1 - g.c0 + 1 });
   else for (let c = g.c0; c <= g.c1; c++) groups.push({ row: g.r0, col: c, rows: g.r1 - g.r0 + 1, cols: 1 });
   for (const m of groups) {
-    const texts: string[] = [];
+    const found: CellData[] = [];
     for (let r = m.row; r < m.row + m.rows; r++)
       for (let c = m.col; c < m.col + m.cols; c++) {
         const cell = out.cells[cellIndex(out, r, c)]!;
-        if (cell.text) texts.push(cell.text);
-        if (r !== m.row || c !== m.col) cell.text = '';
+        if (cell.text) found.push({ ...cell });
+        if (r !== m.row || c !== m.col) moveContent({ text: '' }, cell);
       }
-    out.cells[cellIndex(out, m.row, m.col)]!.text = texts[0] ?? '';
+    moveContent(found[0] ?? { text: '' }, out.cells[cellIndex(out, m.row, m.col)]!);
     if (m.rows * m.cols > 1) out.merges.push(m);
   }
   return out;
@@ -567,18 +651,6 @@ export function cellAt(t: TableData, x: number, y: number, flow: 0 | 1 = 0): { r
     }
   }
   return r >= 0 && c >= 0 ? { r, c } : null;
-}
-
-/** 열 이름(A, B, … Z, AA …) */
-export function columnName(c: number): string {
-  let s = '';
-  let n = c + 1;
-  while (n > 0) {
-    const m = (n - 1) % 26;
-    s = String.fromCharCode(65 + m) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
 }
 
 /** 셀 이름(A1 …) */

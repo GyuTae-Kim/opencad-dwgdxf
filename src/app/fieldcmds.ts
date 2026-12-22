@@ -2,7 +2,9 @@
  * 필드 명령: FIELD(필드 대화상자 → 필드가 든 여러 줄 문자), UPDATEFIELD(필드 다시 계산), FIELDDISPLAY(필드 배경 표시 변수).
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다. 필드 코드 해석·평가는 src/edit/field의 순수 함수가 한다.
  */
-import type { CadDocument, Entity, MTextEntity } from '../core/model';
+import type { CadDocument, Entity, InsertEntity, MTextEntity, TableEntity } from '../core/model';
+import type { TableData } from '../edit/table/model';
+import type { TableStyle } from '../edit/table/style';
 import { tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext, Keyword } from './app';
@@ -11,11 +13,17 @@ import type { DocState } from './docstate';
 import { currentElevation, currentProps } from './draw';
 import { dialog, guardKeys, h } from './ui/dom';
 import { objectField, varField } from '../edit/field/code';
-import { type FieldContext, evaluateTemplate, objectProperty } from '../edit/field/evaluate';
+import { type FieldContext, evaluateTemplate, numberContext, objectProperty } from '../edit/field/evaluate';
 import { formatDate } from '../edit/field/format';
 import { applyTemplate, fieldTemplate, isFieldHost, updateEntityFields } from '../edit/field/store';
+import { FORMULA_APP, isEditableTable } from '../edit/table/entity';
+import { updateTableOps } from '../edit/table/ops';
+import { readTable } from '../edit/table/read';
+import { recalcTable } from '../edit/table/recalc';
 import { docVar, setDocVar } from './docvars';
 import { ft } from './filetext';
+import { LINEAR_UNITS, precisionOptions } from './numberformats';
+import { fitTable } from './tablecmds';
 
 // ---------------------------------------------------------------------------
 // FIELDDISPLAY(필드 배경 표시): AutoCAD처럼 도면이 아니라 사용자 설정이다
@@ -90,7 +98,7 @@ export function updateFieldsOn(app: App, event: FieldEvent, opt: { fileName?: st
   const st = app.active;
   if (!st || !(fieldEval(st.doc) & EVENT_BIT[event])) return 0;
   // 자동 갱신: 날짜 및 시간 Date 필드는 그대로(702차 — FIELDEVAL 도움말 Note, UPDATEFIELD만 고침)
-  const r = fieldUpdateOps(st, undefined, opt.fileName, true);
+  const r = fieldUpdateOps(st, undefined, opt.fileName, true, (t, style) => fitTable(app, t, style));
   if (r.ops.length) st.session.commit({ label: 'UPDATEFIELD', ops: r.ops });
   return r.ops.length;
 }
@@ -106,12 +114,15 @@ export function fieldContext(st: DocState, fileName?: string): FieldContext {
 /**
  * 도면(또는 고른 객체)의 필드를 다시 계산하는 작업. 저장 직전(SaveDate·Filename)이나 REGEN에서 리더가 부를 수 있다.
  * handles가 없으면 모든 블록의 문자를 본다. auto: FIELDEVAL 자동 갱신(날짜 및 시간 Date 필드는 그대로 — 702차)
+ * 750차: 표 셀 수식도 다시 셈한다(도면 단위를 바꾼 뒤 등). AutoCAD가 셀에 둔 필드는 자동 갱신에서 건드리지 않고, UPDATEFIELD에서 셈할 수 있는 수식만 다시 셈한다.
+ * fit은 표의 행 높이를 문자에 맞추는 함수(tablecmds.ts fitTable)
  */
 export function fieldUpdateOps(
   st: DocState,
   handles?: Iterable<string>,
   fileName?: string,
   auto = false,
+  fit: (t: TableData, style: TableStyle) => TableData = (t) => t,
 ): { ops: EditOp[]; found: number; updated: number; stale: number; kept: number } {
   const ctx = fieldContext(st, fileName);
   const ops: EditOp[] = [];
@@ -119,7 +130,23 @@ export function fieldUpdateOps(
   let updated = 0;
   let stale = 0;
   let kept = 0;
+  const taken = new Set<string>();
+  const visitTable = (block: string, e: TableEntity | InsertEntity) => {
+    const rt = readTable(e, st.doc, !auto);
+    const n = rt?.data.cells.filter((c) => c.formula !== undefined).length ?? 0;
+    if (!rt) return;
+    found += n + rt.lost;
+    kept += rt.lost;
+    updated += n;
+    const next = recalcTable(rt.data, numberContext(st.doc));
+    if (next !== rt.data) ops.push(...updateTableOps(st.doc, () => st.session.newHandle(), e, block, fit(next, rt.style), rt.style, rt.styleEntry?.handle, taken).ops);
+  };
   const visit = (block: string, e: Entity) => {
+    if (e.type === 'ACAD_TABLE' || e.type === 'INSERT') {
+      const own = !!e.xdata?.some((x) => x.app === FORMULA_APP);
+      if ((own || (!auto && e.type === 'ACAD_TABLE' && e.cells?.some((c) => c.field))) && isEditableTable(e)) visitTable(block, e);
+      if (e.type === 'ACAD_TABLE') return;
+    }
     const r = updateEntityFields(e, ctx, { auto });
     found += r.fields;
     stale += r.stale;
@@ -208,14 +235,6 @@ const OBJECT_PROPS: { id: string; label: string }[] = [
 ];
 
 /** 값의 종류마다 고를 수 있는 단위 형식(749차 — 전에는 늘 십진이라 건축·공학 단위나 도/분/초 도면의 특성 칸과 달랐다). 면적은 LIST처럼 피트-인치로 쓰지 않는다 */
-const LINEAR_UNITS = [
-  { value: '%lu6', label: '현재 단위' },
-  { value: '%lu2', label: '십진' },
-  { value: '%lu4', label: '건축' },
-  { value: '%lu3', label: '공학' },
-  { value: '%lu5', label: '분수' },
-  { value: '%lu1', label: '과학' },
-];
 const ANGLE_UNITS = [
   { value: '%au5', label: '현재 단위' },
   { value: '%au0', label: '십진 도수' },
@@ -317,7 +336,6 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
       return i;
     };
     let read: () => string = () => '';
-    const precisionOptions = Array.from({ length: 9 }, (_, i) => ({ value: String(i), label: i === 0 ? '0' : `0.${'0'.repeat(i)}` }));
     function buildOptions(): void {
       opts.innerHTML = '';
       const def = FIELDS.find((f) => f.id === names.value);
@@ -631,7 +649,7 @@ export function registerFieldCommands(app: App): void {
       const st = app.active!;
       const hs = await ctx.getSelection('객체 선택:');
       if (!hs.length) return;
-      const r = fieldUpdateOps(st, hs);
+      const r = fieldUpdateOps(st, hs, undefined, false, (t, style) => fitTable(app, t, style));
       ctx.print(`${r.found}개의 필드를 찾았습니다.`);
       if (r.ops.length) st.session.commit({ label: 'UPDATEFIELD', ops: r.ops });
       if (r.kept) ctx.print(`이 앱이 셈하지 못하는 필드 ${r.kept}개는 지금 값을 그대로 두었습니다.`);

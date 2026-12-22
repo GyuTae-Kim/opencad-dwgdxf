@@ -2,11 +2,13 @@
  * 팔레트 조각: 찾기 및 대치(FIND) 탭, 표 셀 문자 편집 묶음(특성 탭).
  */
 import { tableKey } from '../../core/model';
-import { isEditableTable, tableFromEntity } from '../../edit/table/entity';
-import { LOCK_CONTENT, cellLock, getText, mergeAt, setText } from '../../edit/table/model';
+import { isEditableTable } from '../../edit/table/entity';
+import { LOCK_CONTENT, cellLock, getText, mergeAt } from '../../edit/table/model';
+import { getInput, setInput } from '../../edit/table/recalc';
+import { readTable } from '../../edit/table/read';
 import type { App } from '../app';
 import { zoomToHandles } from '../commands';
-import { commitTable, editTableAt } from '../tablecmds';
+import { commitTable, editTableAt, warnBadFormulas } from '../tablecmds';
 import { h } from '../ui/dom';
 import { FIND_KINDS, type FindKind, type FindQuery, type FindScope, type FindTarget, findTargets, replaceTargets } from './findreplace';
 
@@ -183,7 +185,7 @@ export function tableCellGroup(app: App, handle: string): HTMLElement | null {
   const st = app.active;
   const e = st?.doc.entityIndex.get(handle);
   if (!st || !isEditableTable(e)) return null;
-  const rt = tableFromEntity(e, st.doc);
+  const rt = readTable(e, st.doc);
   if (!rt) return null;
   const data = rt.data;
   // 셀 고르기는 어느 셀 글을 볼지만 바꾼다(도면 그대로) — 휴대폰 보기 모드의 읽기 전용 특성 탭에서도 열어 둔다(248차 표지)
@@ -206,11 +208,12 @@ export function tableCellGroup(app: App, handle: string): HTMLElement | null {
   const ta = h('textarea', { rows: 3, 'aria-label': '셀 문자', 'data-field': 'pf-셀 문자' }) as HTMLTextAreaElement;
   const load = () => {
     const [r, c] = sel.value.split(',').map(Number);
-    ta.value = getText(data, r!, c!).replace(/\\P/g, '\n');
+    // 식이 든 셀은 값이 아니라 식을 보이고 고친다(750차 — 값은 위의 셀 목록에)
+    ta.value = getInput(data, r!, c!).replace(/\\P/g, '\n');
     // 34차: 내용이 잠긴 셀은 고칠 수 없다
     const locked = !!(cellLock(data, r!, c!) & LOCK_CONTENT);
-    ta.disabled = locked || ta.value.startsWith('=');
-    ta.title = locked ? '셀 내용이 잠겨 있습니다.' : ta.disabled ? '수식 셀은 표 편집(TABLEDIT)으로 고치십시오.' : '';
+    ta.disabled = locked;
+    ta.title = locked ? '셀 내용이 잠겨 있습니다.' : '';
   };
   sel.addEventListener('change', () => {
     try {
@@ -224,12 +227,14 @@ export function tableCellGroup(app: App, handle: string): HTMLElement | null {
   ta.addEventListener('change', () => {
     const [r, c] = sel.value.split(',').map(Number);
     const text = ta.value.replace(/\r?\n/g, '\\P');
-    if (text === getText(data, r!, c!)) return;
+    if (text === getInput(data, r!, c!)) return;
     if (st.doc.layers.get(tableKey(e.layer))?.locked) {
       app.cmd.print('객체가 잠긴 도면층에 있습니다.', 'err');
       return;
     }
-    commitTable(app, { entity: e, space: st.session.ownerOf(handle) ?? st.space, style: rt.style, styleHandle: rt.styleEntry?.handle }, setText(data, r!, c!, text), 'TABLEDIT');
+    const next = setInput(data, r!, c!, text);
+    warnBadFormulas(app, data, next);
+    commitTable(app, { entity: e, space: st.session.ownerOf(handle) ?? st.space, style: rt.style, styleHandle: rt.styleEntry?.handle }, next, 'TABLEDIT');
   });
   load();
   const edit = h('button', { class: 'btn', type: 'button' }, '셀 편집...');

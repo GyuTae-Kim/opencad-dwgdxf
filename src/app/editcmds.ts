@@ -17,7 +17,8 @@ import { type FormField, form } from './ui/dom';
 import { loadPref, savePref, selectWithKeywords } from './util2-ui';
 import { emptyText, purgeNamedOps, purgeRegAppOps, purgeableNamed, purgeableRegApps, removeWhereOps, zeroLength } from '../edit/purge';
 import { lwCount, tidyWidths } from '../core/lwpoly';
-import { tableFromEntity, tableTextStyleRefs } from '../edit/table/entity';
+import { tableTextStyleRefs } from '../edit/table/entity';
+import { readTable } from '../edit/table/read';
 import { findTableStyle, listTableStyles } from '../edit/table/style';
 import { uiText } from './i18n-text';
 import { dimensionBlockOps } from './dimcmds';
@@ -211,7 +212,7 @@ export function registerEditCommands(app: App): void {
           // 표 스타일이 바뀐 표는 표 그림 블록을 새 스타일로 다시 만든다(스타일을 고쳤을 때 restyleTablesOps와 같게 — 72차, 전에는 옛 그림이 남았다)
           if (c.type === 'ACAD_TABLE' && e.type === 'ACAD_TABLE' && c.tableStyle !== e.tableStyle) {
             const entry = findTableStyle(st.doc, c.tableStyle);
-            const rt = entry ? tableFromEntity(e, st.doc) : null;
+            const rt = entry ? readTable(e, st.doc) : null;
             if (entry && rt) {
               const up = updateTableOps(st.doc, () => st.session.newHandle(), e, block, rt.data, entry.style, entry.handle, taken);
               pushAll(blockOps, up.ops.filter((o) => o.kind !== 'modify'));

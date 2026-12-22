@@ -36,7 +36,6 @@ import {
   LOCK_FORMAT,
   rangeHasOverrides,
   rangeLockedFor,
-  getText,
   insertCols,
   insertRows,
   setText,
@@ -49,13 +48,15 @@ import {
   tableWidth,
   unmergeCells,
 } from '../edit/table/model';
-import { isEditableTable, tableFromEntity } from '../edit/table/entity';
+import { isEditableTable } from '../edit/table/entity';
+import { readTable } from '../edit/table/read';
+import { badFormula, getInput, recalcTable, setInput } from '../edit/table/recalc';
 import { addTableOps, deleteTableStyleOps, previewSegments, restyleTablesOps, saveTableStyleOps, tablesUsingStyle, updateTableOps } from '../edit/table/ops';
 import { EDITOR_MIN_PX, type TextEditor, activeEditor, openTextEditor } from './textedit/editor';
 import { newGroup } from './annoscale-core';
 import type { Camera } from './docstate';
 import { PHONE_WIDTH } from './ui/layout';
-import { escapeMText } from '../edit/field/evaluate';
+import { escapeMText, numberContext } from '../edit/field/evaluate';
 
 
 // ---------------------------------------------------------------------------
@@ -166,7 +167,7 @@ export function readPicked(app: App, handle: string, point: Pt | null): PickedTa
   if (!isEditableTable(e)) return null;
   const space = st.session.ownerOf(handle);
   if (!space) return null;
-  const rt = tableFromEntity(e, st.doc);
+  const rt = readTable(e, st.doc);
   if (!rt) return null;
   let cell: { r: number; c: number } | null = null;
   if (point) {
@@ -210,10 +211,14 @@ export function fitTable(app: App, data: TableData, style: TableStyle): TableDat
   return fitRowHeights(data, style, measurer(app, app.active!.doc));
 }
 
-/** 표 정의를 적용한다(행 높이를 문자에 맞춘 뒤). insert를 주면 표의 삽입점도 옮긴다(셀 그립의 왼쪽·위쪽 — 29차) */
+/**
+ * 표 정의를 적용한다(셀 수식을 다시 셈하고 행 높이를 문자에 맞춘 뒤 — 750차). AutoCAD가 만든 표에 이 앱의 식으로 옮기지 못한 필드가 있으면
+ * 보이던 값이 글로 남는다고 알린다(표를 새로 쓰므로 AutoCAD의 필드는 남지 않는다). insert를 주면 표의 삽입점도 옮긴다(셀 그립의 왼쪽·위쪽 — 29차) */
 export function commitTable(app: App, p: Pick<PickedTable, 'entity' | 'space' | 'style' | 'styleHandle'>, data: TableData, label: string, group?: number, insert?: Pt): TableEntity {
   const st = app.active!;
-  const fitted = fitTable(app, data, p.style);
+  const fitted = fitTable(app, recalcTable(data, numberContext(st.doc)), p.style);
+  const lost = p.entity.type === 'ACAD_TABLE' && p.entity.cells?.some((c) => c.field) ? (readTable(p.entity, st.doc)?.lost ?? 0) : 0;
+  if (lost) app.cmd.print(`이 앱이 셈하지 못하는 셀 필드 ${lost}개는 지금 값을 글로 남겼습니다.`);
   const r = updateTableOps(st.doc, () => st.session.newHandle(), p.entity, p.space, fitted, p.style, p.styleHandle);
   // 바뀐 표 객체(작업의 after와 같은 것)는 새로 만든 것이라 그 자리에서 고쳐도 원본은 그대로다
   if (insert) r.table.insert = { x: insert.x, y: insert.y, z: r.table.insert.z };
@@ -265,11 +270,13 @@ const INPUT_CSS = 'width:100%;min-width:72px;box-sizing:border-box;resize:vertic
 /**
  * 셀 문자 편집 대화상자. 병합된 셀은 하나의 칸, 줄바꿈은 여러 줄 문자 문단(\P).
  * Enter 아래 셀, Alt+Enter·Shift+Enter 줄바꿈, Tab·Shift+Tab 다음·이전 셀, Ctrl+Enter 확인, Esc 취소.
+ * 식이 든 셀은 값이 아니라 식을 보인다(750차). 고치지 않은 칸은 그대로 둔다
  */
 export function editCellsDialog(title: string, t: TableData, focus: { r: number; c: number } | null): Promise<TableData | null> {
   return new Promise((resolve) => {
     let done = false;
     const inputs = new Map<number, HTMLTextAreaElement>();
+    const first = new Map<number, string>();
     const table = h('table', { style: 'border-collapse:collapse;width:100%' });
     const head = h('tr', {}, h('th', { style: 'width:28px' }));
     for (let c = 0; c < t.cols; c++) head.append(h('th', { style: 'color:var(--text-dim);font-weight:500;padding:2px' }, columnName(c)));
@@ -280,7 +287,8 @@ export function editCellsDialog(title: string, t: TableData, focus: { r: number;
         const m = mergeAt(t, r, c);
         if (m && (m.row !== r || m.col !== c)) continue;
         const ta = h('textarea', { rows: 1, 'aria-label': `셀 ${cellName(r, c)}`, style: INPUT_CSS + (t.rowKinds[r] !== 'data' ? ';font-weight:600' : '') });
-        ta.value = (t.cells[cellIndex(t, r, c)]?.text ?? '').replace(/\\P/g, '\n');
+        ta.value = getInput(t, r, c).replace(/\\P/g, '\n');
+        first.set(cellIndex(t, r, c), ta.value);
         // 34차: 내용이 잠긴 셀은 읽기만(확인해도 그 셀 문자는 그대로)
         if (cellLock(t, r, c) & LOCK_CONTENT) {
           ta.readOnly = true;
@@ -295,10 +303,11 @@ export function editCellsDialog(title: string, t: TableData, focus: { r: number;
       {},
       h('div', { style: 'max-height:60vh;overflow:auto' }, table),
       h('div', { style: 'margin-top:6px;color:var(--text-dim)' }, 'Enter 아래 셀 · Alt+Enter 줄 바꿈 · Tab 다음 셀 · Ctrl+Enter 확인'),
+      h('div', { style: 'margin-top:2px;color:var(--text-dim)' }, '등호(=)로 시작하면 수식입니다. 예: =A1*B1, =Sum(A1:A3)'),
     );
     const read = (): TableData => {
-      const out: TableData = structuredClone(t);
-      for (const [i, ta] of inputs) out.cells[i]!.text = ta.value.replace(/\r?\n/g, '\\P');
+      let out: TableData = structuredClone(t);
+      for (const [i, ta] of inputs) if (ta.value !== first.get(i)) out = setInput(out, Math.floor(i / t.cols), i % t.cols, ta.value.replace(/\r?\n/g, '\\P'));
       return out;
     };
     const back = dialog(title, body, [
@@ -356,7 +365,15 @@ export async function editTableAt(app: App, handle: string, point: Pt | null): P
   if (p.cell) return editTableInPlace(app, handle, p.cell);
   const out = await editCellsDialog('테이블 셀 편집', p.data, p.cell);
   if (!out) return;
+  warnBadFormulas(app, p.data, out);
   commitTable(app, p, out, 'TABLEDIT');
+}
+
+/** 등호로 시작하지만 식으로 읽지 못해 글로 둔 셀을 알린다(750차 — 새로 친 셀만) */
+export function warnBadFormulas(app: App, before: TableData, after: TableData): void {
+  after.cells.forEach((c, i) => {
+    if (c.formula === undefined && c.text !== before.cells[i]?.text && badFormula(c.text)) app.cmd.print(`${cellName(Math.floor(i / after.cols), i % after.cols)}: 수식으로 읽지 못해 글로 두었습니다.`, 'err');
+  });
 }
 
 /**
@@ -424,7 +441,7 @@ export async function editTableInPlace(app: App, handle: string, start: { r: num
         return;
       }
       const place = cellTextPlace(p.entity, p.data, p.style, a.r, a.c);
-      const original = getText(p.data, a.r, a.c);
+      const original = getInput(p.data, a.r, a.c);
       const text = replace !== undefined ? escapeMText(replace) : original;
       replace = undefined;
       let next: { r: number; c: number } | null = null;
@@ -478,12 +495,19 @@ export async function editTableInPlace(app: App, handle: string, start: { r: num
       }
       const res = await pending;
       if (!res) return;
-      if (res.textChanged || res.text !== original) commitTable(app, p, setText(p.data, a.r, a.c, res.text), label, group);
+      if (res.textChanged || res.text !== original) {
+        const data = setInput(p.data, a.r, a.c, res.text);
+        warnBadFormulas(app, p.data, data);
+        commitTable(app, p, data, label, group);
+      }
       if (all) {
         const q = readPicked(app, handle, null);
         if (!q) return;
         const out = await editCellsDialog('테이블 셀 편집', q.data, a);
-        if (out) commitTable(app, q, out, label, group);
+        if (out) {
+          warnBadFormulas(app, q.data, out);
+          commitTable(app, q, out, label, group);
+        }
         return;
       }
       if (!next) return;
@@ -911,7 +935,7 @@ export function registerTableEditCommands(app: App): void {
       if (c.mode !== 'edit' || c.selection.length !== 1 || !c.st) return null;
       const e = c.st.doc.entityIndex.get(c.selection[0]!);
       if (!isEditableTable(e)) return null;
-      const rt = tableFromEntity(e, c.st.doc);
+      const rt = readTable(e, c.st.doc);
       if (!rt) return null;
       const handle = e.handle;
       const run = (what: 'cols' | 'rows', label: string) => () => {

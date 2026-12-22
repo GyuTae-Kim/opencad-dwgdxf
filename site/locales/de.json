@@ -5127,7 +5127,6 @@
   "수락": "Übernehmen",
   "수락(A)": "Übernehmen (A)",
   "수를 입력하십시오.": "Geben Sie eine Zahl ein.",
-  "수식 셀은 표 편집(TABLEDIT)으로 고치십시오.": "Ändern Sie die Formelzelle mithilfe der Tabellenbearbeitung (TABLEDIT).",
   "수요일": "Mittwoch",
   "수정": "Bearbeiten",
   "수정 번호": "Revisionsnummer",
@@ -9823,5 +9822,17 @@
   "꺼지거나 동결된 도면층에 있거나 숨긴 객체 {0}개는 뺐습니다.": "Ausgelassene Objekte (ausgeblendet oder auf ausgeschalteten oder gefrorenen Layern): {0}",
   "다중 삽입(MINSERT) {0}개는 배열 칸마다가 아니라 하나씩 셌습니다.": "Mehrfacheinfügungen (MINSERT), je einmal statt pro Array-Zelle gezählt: {0}",
   "따로 두면 {0}개 행이라 같은 행을 묶었습니다.": "Gleiche Zeilen wurden kombiniert; einzeln wäre die Zeilenzahl {0}.",
-  "이 앱이 셈하지 못하는 필드 {0}개는 지금 값을 그대로 두었습니다.": "Felder, die diese App nicht berechnen kann und deren aktueller Wert beibehalten wurde: {0}"
+  "이 앱이 셈하지 못하는 필드 {0}개는 지금 값을 그대로 두었습니다.": "Felder, die diese App nicht berechnen kann und deren aktueller Wert beibehalten wurde: {0}",
+  "데이터 형식": "Datenformat",
+  "데이터 형식...": "Datenformat...",
+  "현재 정밀도": "Aktuelle Genauigkeit",
+  "데이터 형식: 표 {0}행 {1}열": "Datenformat: Tabelle mit {0} Zeile(n) × {1} Spalte(n)",
+  "붙여넣기: 표 {0}행 {1}열": "Einfügen: Tabelle mit {0} Zeile(n) × {1} Spalte(n)",
+  "셀 {0}개를 복사했습니다.": "{0} Zelle(n) kopiert.",
+  "복사한 셀이 표 밖으로 나가 붙여넣지 않았습니다. 행이나 열을 먼저 넣으십시오.": "Nicht eingefügt: Die kopierten Zellen würden über die Tabelle hinausreichen. Fügen Sie zuerst Zeilen oder Spalten ein.",
+  "이 앱이 셈하지 못하는 셀 필드 {0}개는 지금 값을 글로 남겼습니다.": "Zellenfelder, die diese App nicht berechnen kann und deren aktueller Wert als Text beibehalten wurde: {0}",
+  "등호(=)로 시작하면 수식입니다. 예: =A1*B1, =Sum(A1:A3)": "Text, der mit einem Gleichheitszeichen (=) beginnt, ist eine Formel. Beispiele: =A1*B1, =Sum(A1:A3)",
+  "{0}: 수식으로 읽지 못해 글로 두었습니다.": "{0}: Konnte nicht als Formel gelesen werden und bleibt Text.",
+  "표의 수식이 확장 자료 한도(16KB)를 넘어 값만 글로 저장했습니다.": "Die Tabellenformeln überschreiten die Grenze für erweiterte Daten (16 KB); nur ihre Werte wurden als Text gespeichert.",
+  "모형과 모든 배치의 객체": "Objekte im Modell und in allen Layouts"
 }

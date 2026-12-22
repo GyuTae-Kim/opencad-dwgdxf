@@ -4,6 +4,9 @@
  * 모델의 ACAD_TABLE은 행·열 크기와 셀 문자만 가진다. 병합·행 종류·셀 정렬·준 행 높이·셀 배경 채우기(31차)·셀 문자 높이·문자 색(32차)·셀 문자 스타일(33차)·
  * 셀 잠금(34차)은 확장 자료 OPENCAD_TABLE에 남긴다(DXF·DWG 모두 그대로 저장된다). 셀 잠금은 DWG R2010+ 셀 상태로도 쓰고 읽는다(DXF 참조에는 코드가 없다). AutoCAD가 쓴 표는 원본 태그의 셀 병합(173·175·176)과
  * 셀 정렬(170), 셀 배경 채우기(63·283), 셀 문자 높이(140)·문자 색(64)·문자 스타일(7)을 읽는다. 표를 블록 참조로 저장한 파일(DWG 쓰기)도 확장 자료가 있으면 다시 표로 읽을 수 있다.
+ *
+ * 셀 수식(750차)은 값을 셀 문자로 두고(다른 프로그램은 그 글을 본다) 식은 따로 둔 확장 자료 OPENCAD_TABLE_FORMULA에 남긴다. AutoCAD의 셀 필드(\AcExpr, DXF 344)로는
+ * 쓰지 않는다 — AutoCAD가 쓴 수식 표의 표본이 없어 읽히지 않는 파일을 만들 수 있다.
  */
 import { TABLE_EMPTY_CELLS, TABLE_MERGE_RATIO, tableSizeOk } from '../../core/limits';
 import type { CadColor, CadDocument, Entity, InsertEntity, RawTag, TableEntity, XData, XDataItem } from '../../core/model';
@@ -11,6 +14,7 @@ import { tableKey } from '../../core/model';
 import type { CellKind, TableStyle } from './style';
 import { findTableStyle, isMetric, defaultTableStyle, type TableStyleEntry } from './style';
 import type { CellData, Merge, TableData } from './model';
+import { copyFormula, parseFormula } from './formula';
 import { decodeCadEscapes } from '../../core/codepage';
 
 export const TABLE_APP = 'OPENCAD_TABLE';
@@ -132,6 +136,93 @@ export function encodeTableXData(t: TableData): XData {
     for (const run of lruns) run.forEach(i32);
   }
   return { app: TABLE_APP, items: it };
+}
+
+/** 셀 수식의 확장 자료 앱 이름(750차). 묶음을 따로 둬 너무 길 때 이것만 뺄 수 있다(io/xdformula.ts) */
+export const FORMULA_APP = 'OPENCAD_TABLE_FORMULA';
+
+/** 셀 글의 16비트 요약: 다른 프로그램이 그 셀을 고쳤는지 본다(필드의 낡음 판정과 같은 뜻) */
+function textMark(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return (h ^ (h >>> 16)) & 0xffff;
+}
+
+/**
+ * 셀 수식 → 확장 자료(식이 없으면 null). 머리 글, 행 수, 열 수, 묶음 수, 묶음마다 시작 셀 번호·셀 수·셀 번호 간격·형식·식(첫 셀의 것, 조각 수와 조각), 끝에 셀 글 요약(한 칸에
+ * 둘씩, 묶음 차례). 아래·오른쪽으로 복사한 꼴이 이어진 식은 한 묶음이다(합계 열처럼 긴 표가 확장 자료 한도를 넘지 않게)
+ */
+export function encodeFormulaXData(t: TableData): XData | null {
+  const it: XDataItem[] = [];
+  const s = (v: string) => it.push({ code: 1000, value: v });
+  const i32 = (v: number) => it.push({ code: 1071, value: v });
+  const left = new Set(t.cells.flatMap((c, i) => (c.formula !== undefined ? [i] : [])));
+  if (!left.size) return null;
+  const marks: number[] = [];
+  let runs = 0;
+  for (const i of [...left]) {
+    if (!left.has(i)) continue;
+    const { formula = '', fmt = '' } = t.cells[i]!;
+    const follow = (step: number, dr: number, dc: number): number => {
+      let n = 1;
+      for (let j = i + step; j < t.cells.length && (dr || j % t.cols); j += step, n++) {
+        const c = t.cells[j]!;
+        if (!left.has(j) || (c.fmt ?? '') !== fmt || c.formula !== copyFormula(formula, dr * n, dc * n)) break;
+      }
+      return n;
+    };
+    const down = follow(t.cols, 1, 0);
+    const right = follow(1, 0, 1);
+    const [n, step] = right > down ? [right, 1] : [down, t.cols];
+    const parts = chunks(formula);
+    i32(i);
+    i32(n);
+    i32(step);
+    s(fmt);
+    i32(parts.length);
+    parts.forEach(s);
+    for (let k = 0; k < n; k++) {
+      left.delete(i + k * step);
+      marks.push(textMark(t.cells[i + k * step]!.text));
+    }
+    runs++;
+  }
+  for (let k = 0; k < marks.length; k += 2) i32((marks[k]! << 16) | (marks[k + 1] ?? 0));
+  return { app: FORMULA_APP, items: [{ code: 1000, value: 'OPENCAD_TABLE_FORMULA 1' }, ...[t.rows, t.cols, runs].map((v) => ({ code: 1071, value: v })), ...it] };
+}
+
+/** 확장 자료의 셀 수식(셀 번호 → 식·형식·그때 셀 글의 요약). 표 크기가 다르거나 망가진 자료면 비어 있다 */
+function decodeFormulaXData(e: Entity, rows: number, cols: number): Map<number, { formula: string; fmt: string; mark: number }> {
+  const out = new Map<number, { formula: string; fmt: string; mark: number }>();
+  const items = e.xdata?.find((q) => q.app.toUpperCase() === FORMULA_APP)?.items;
+  if (!items) return out;
+  let i = 1;
+  const int = (): number => Math.round(Number(items[i++]?.value)) || 0;
+  const text = (): string => String(items[i++]?.value ?? '');
+  if (int() !== rows || int() !== cols) return out;
+  const order: number[] = [];
+  for (let n = int(); n > 0 && i < items.length; n--) {
+    const start = int();
+    const count = int();
+    const step = int();
+    const fmt = text();
+    let formula = '';
+    for (let p = int(); p > 0 && i < items.length; p--) formula += text();
+    if (start < 0 || (step !== 1 && step !== cols) || !parseFormula(formula)) return new Map();
+    for (let k = 0; k < count; k++) {
+      const j = start + k * step;
+      if (j >= rows * cols || out.has(j)) return new Map();
+      const over = step === 1 && cols > 1;
+      out.set(j, { formula: k ? copyFormula(formula, over ? 0 : k, over ? k : 0) : formula, fmt, mark: -1 });
+      order.push(j);
+    }
+  }
+  for (let k = 0; k < order.length && i < items.length; k += 2) {
+    const v = int();
+    out.get(order[k]!)!.mark = (v >>> 16) & 0xffff;
+    if (k + 1 < order.length) out.get(order[k + 1]!)!.mark = v & 0xffff;
+  }
+  return out;
 }
 
 export interface DecodedTable {
@@ -578,10 +669,17 @@ export function tableFromEntity(e: TableEntity | InsertEntity, doc: CadDocument)
   // 원본 태그의 셀 재지정은 셀마다 하나씩 있을 때만(표 크기와 맞지 않으면 어느 셀인지 모른다)
   const rawOk = !xok && raw.count === rows * cols;
   const rawFills = rawOk ? raw.fills : null;
+  const formulas = xok ? decodeFormulaXData(e, rows, cols) : null;
   const cells: CellData[] = Array.from({ length: rows * cols }, (_, i) => {
     // R2007 이전 DXF는 비ASCII 문자를 \U+XXXX로 쓰고 리더는 문자 내용을 그대로 둔다 → 편집할 수 있게 푼다
     const text = decodeCadEscapes(te?.cells?.[i]?.text ?? (xok ? (x!.texts?.get(i) ?? '') : ''));
     const c: CellData = { text };
+    // 750차 셀 수식: 셀 글이 적어 둔 값과 다르면 다른 프로그램이 고친 셀이라 글로 둔다
+    const fx = formulas?.get(i);
+    if (fx && fx.mark === textMark(text)) {
+      c.formula = fx.formula;
+      if (fx.fmt) c.fmt = fx.fmt;
+    }
     const a = xok ? x!.aligns.get(i) : raw.aligns.get(i);
     if (a) c.align = a;
     // 31차 셀 배경 채우기(앱 표는 확장 자료, AutoCAD 표는 셀 재지정 63·283)
@@ -623,7 +721,8 @@ export function applyTableData(e: TableEntity, t: TableData, styleHandle: string
   r.cells = t.cells.map((c) => ({ text: c.text }));
   if (styleHandle) r.tableStyle = styleHandle;
   else delete r.tableStyle;
-  r.xdata = [...(e.xdata ?? []).filter((x) => x.app.toUpperCase() !== TABLE_APP), encodeTableXData(t)];
+  const fx = encodeFormulaXData(t);
+  r.xdata = [...(e.xdata ?? []).filter((x) => x.app.toUpperCase() !== TABLE_APP && x.app.toUpperCase() !== FORMULA_APP), encodeTableXData(t), ...(fx ? [fx] : [])];
   delete r.raw;
   delete r.rawVersion;
   delete r.dwgRaw;

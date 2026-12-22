@@ -26,8 +26,7 @@ export type Pair = [number, Value];
 const R = (x: number) => new Real(x);
 const P3 = (x: number, y: number, z: number) => fromArray([R(x), R(y), R(z)]);
 
-/** 객체 하나의 확장 데이터 한도(바이트) */
-export const XD_LIMIT = 16383;
+export { XD_LIMIT, xdataSize } from '../../core/xdsize';
 
 const bad = (v: Value) => new LispError(`잘못된 DXF 그룹: ${prin1(v)}`);
 
@@ -167,47 +166,6 @@ export function mergeXData(old: readonly XData[] | undefined, upd: readonly XDat
     else out.push({ app: u.app, items: [...u.items] });
   }
   return out.length ? out : undefined;
-}
-
-/** 확장 데이터 크기(DWG EED 크기로 센다: 앱마다 머리 4바이트, 항목마다 코드 1바이트 + 값) */
-export function xdataSize(xs: readonly XData[]): number {
-  let n = 0;
-  for (const x of xs) {
-    n += 4;
-    for (const it of x.items) {
-      n += 1;
-      const v = it.value;
-      switch (true) {
-        case it.code === 1000:
-          n += 3 + new TextEncoder().encode(String(v)).length;
-          break;
-        case it.code === 1002:
-          n += 1;
-          break;
-        case it.code === 1003 || it.code === 1005:
-          n += 8;
-          break;
-        case it.code === 1004:
-          n += 1 + (v instanceof Uint8Array ? v.length : 0);
-          break;
-        case it.code >= 1010 && it.code <= 1013:
-          n += 24;
-          break;
-        case it.code >= 1040 && it.code <= 1042:
-          n += 8;
-          break;
-        case it.code === 1070:
-          n += 2;
-          break;
-        case it.code === 1071:
-          n += 4;
-          break;
-        default:
-          n += 8;
-      }
-    }
-  }
-  return n;
 }
 
 /** xdsize 인자: (-3 ("APP" …)), ((-3 …)) 또는 ("APP" …) 꼴 */
