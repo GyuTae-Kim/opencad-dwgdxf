@@ -478,9 +478,13 @@ function joinChains(list: { chain: Chain; style: Style }[]): { chain: Chain; sty
   return out;
 }
 
+/** 같은 길이로 볼 수 있는지(대시 추정) */
+const same = (a: number, b: number) => Math.abs(a - b) <= 0.05 + 0.03 * Math.max(a, b);
+
 /**
- * 한 직선 위에 차례로 늘어선 짧은 선(과 점)들을 점선 하나로 읽는다. 양 끝 조각은 길이가 달라도 되고, 그 사이는 선·틈 한 쌍~세 쌍이
- * 두 번 넘게 되풀이되어야 한다. 아니면 받은 그대로 둔다
+ * 한 직선 위에 차례로 늘어선 짧은 선(과 점)들을 점선 하나로 읽는다. 선·틈 한 쌍~세 쌍이 두 번 넘게 되풀이되어야 하고, 되풀이가 깨지는
+ * 자리에서 끊는다(같은 줄에 이어 그린 다른 점선 · 실선은 따로다). 양 끝의 선은 길이가 달라도 되지만 무늬의 선보다 훨씬 길면 다른 선이다.
+ * 되풀이가 없으면 받은 그대로 둔다
  */
 function inferDashes(chains: Chain[]): { chain: Chain; dash?: number[] }[] {
   const out: { chain: Chain; dash?: number[] }[] = [];
@@ -488,79 +492,75 @@ function inferDashes(chains: Chain[]): { chain: Chain; dash?: number[] }[] {
   const endOf = (c: Chain): [number, number] => (c.prims.length ? [c.prims[0]!.x, c.prims[0]!.y] : [c.x0, c.y0]);
   for (let i = 0; i < chains.length; ) {
     const a = chains[i]!;
-    let j = i + 1;
     const d: number[] = [];
     const g: number[] = [];
-    if (single(a) && chains[j] && single(chains[j]!)) {
-      const [ax, ay] = endOf(chains[j]!);
+    // 되풀이가 이어진 조각 수와 그 쌍의 수
+    let good = 0;
+    let by = 0;
+    const next = chains[i + 1];
+    if (single(a) && next && single(next)) {
+      const [ax, ay] = endOf(next);
       const L = Math.hypot(ax - a.x0, ay - a.y0);
-      if (L > 0) {
-        const ux = (ax - a.x0) / L;
-        const uy = (ay - a.y0) / L;
-        const along = (x: number, y: number) => (x - a.x0) * ux + (y - a.y0) * uy;
-        const off = (x: number, y: number) => Math.abs((x - a.x0) * uy - (y - a.y0) * ux);
-        let end = along(...endOf(a));
-        let far = L;
-        // 방향은 첫 두 조각에서 정하므로 멀어질수록 좌표 반올림이 커진다
-        const slack = (t: number) => PAPER_TOL * Math.max(1, t / far);
-        if (end >= 0 && off(...endOf(a)) <= PAPER_TOL) {
-          d.push(end);
-          for (; j < chains.length; j++) {
-            const b = chains[j]!;
-            if (!single(b)) break;
-            const s0 = along(b.x0, b.y0);
-            const [ex, ey] = endOf(b);
-            const s1 = along(ex, ey);
-            if (s0 - end <= PAPER_TOL || s1 < s0 || off(b.x0, b.y0) > slack(s0) || off(ex, ey) > slack(s1)) break;
-            g.push(s0 - end);
-            d.push(s1 - s0);
-            end = s1;
-            far = Math.max(far, L);
-          }
+      const ux = (ax - a.x0) / L;
+      const uy = (ay - a.y0) / L;
+      const along = (x: number, y: number) => (x - a.x0) * ux + (y - a.y0) * uy;
+      // 방향은 첫 두 조각에서 정하므로 멀어질수록 좌표 반올림이 커진다
+      const near = (x: number, y: number) => Math.abs((x - a.x0) * uy - (y - a.y0) * ux) <= PAPER_TOL * Math.max(1, along(x, y) / L);
+      let end = along(...endOf(a));
+      if (L > 0 && end >= 0 && near(...endOf(a))) {
+        d.push(end);
+        let open = [1, 2, 3];
+        for (let j = i + 1; j < chains.length; j++) {
+          const b = chains[j]!;
+          if (!single(b)) break;
+          const s0 = along(b.x0, b.y0);
+          const [ex, ey] = endOf(b);
+          const s1 = along(ex, ey);
+          if (s0 - end <= PAPER_TOL || s1 < s0 || !near(b.x0, b.y0) || !near(ex, ey)) break;
+          g.push(s0 - end);
+          d.push(s1 - s0);
+          end = s1;
+          // 새 틈과, 이제 가운데가 된 앞의 선이 한 되풀이 앞과 같은지
+          const k = g.length - 1;
+          open = open.filter((p) => (k < p || same(g[k]!, g[k - p]!)) && (k - p < 1 || same(d[k]!, d[k - p]!)));
+          if (!open.length) break;
+          const p = open.find((q) => g.length >= 2 * q && Math.max(d[0]!, d[k + 1]!) <= 0.05 + 2 * d.slice(1, q + 1).reduce((m, v) => Math.max(m, v), 0));
+          if (!p) continue;
+          good = d.length;
+          by = p;
         }
       }
     }
-    const dash = d.length >= 3 ? period(d, g) : null;
-    if (!dash) {
+    if (!good) {
       out.push({ chain: a });
       i++;
       continue;
     }
-    const [x, y] = endOf(chains[j - 1]!);
-    out.push({ chain: { x0: a.x0, y0: a.y0, prims: [{ k: 'L', x, y }], closed: false }, dash });
-    i = j;
+    const [x, y] = endOf(chains[i + good - 1]!);
+    out.push({ chain: { x0: a.x0, y0: a.y0, prims: [{ k: 'L', x, y }], closed: false }, dash: period(d.slice(0, good), g.slice(0, good - 1), by) });
+    i += good;
   }
   return out;
 }
 
-/** 선 길이 d와 틈 g의 되풀이(선·틈 쌍 하나~셋)의 평균. 없으면 null */
-function period(d: readonly number[], g: readonly number[]): number[] | null {
-  const m = d.length;
-  const same = (a: number, b: number) => Math.abs(a - b) <= 0.05 + 0.03 * Math.max(a, b);
-  for (let p = 1; p <= 3; p++) {
-    if (g.length < 2 * p) break;
-    let ok = true;
-    for (let i = 0; ok && i + p < g.length; i++) ok = same(g[i]!, g[i + p]!);
-    for (let i = 1; ok && i + p < m - 1; i++) ok = same(d[i]!, d[i + p]!);
-    if (!ok) continue;
-    const sum = new Array<number>(p * 2).fill(0);
-    const cnt = new Array<number>(p * 2).fill(0);
-    for (let i = 0; i < g.length; i++) {
-      // 양 끝의 선은 길이가 달라질 수 있어 평균에 넣지 않는다
-      if (i > 0 || m <= 2 * p + 1) {
-        sum[(i % p) * 2]! += d[i]!;
-        cnt[(i % p) * 2]!++;
-      }
-      sum[(i % p) * 2 + 1]! += g[i]!;
-      cnt[(i % p) * 2 + 1]!++;
+/** 선 길이 d와 틈 g의 되풀이(선·틈 p쌍)의 평균 */
+function period(d: readonly number[], g: readonly number[], p: number): number[] {
+  const sum = new Array<number>(p * 2).fill(0);
+  const cnt = new Array<number>(p * 2).fill(0);
+  for (let i = 0; i < g.length; i++) {
+    // 양 끝의 선은 길이가 달라질 수 있어 평균에 넣지 않는다
+    if (i > 0) {
+      sum[(i % p) * 2]! += d[i]!;
+      cnt[(i % p) * 2]!++;
     }
-    const v = sum.map((x, i) => x / Math.max(1, cnt[i]!));
-    // 가장 긴 선에서 시작하는 무늬로
-    let k = 0;
-    for (let i = 1; i < p; i++) if (v[i * 2]! > v[k * 2]!) k = i;
-    return [...v.slice(k * 2), ...v.slice(0, k * 2)].map((x) => (x < 0.05 ? 0 : x));
+    sum[(i % p) * 2 + 1]! += g[i]!;
+    cnt[(i % p) * 2 + 1]!++;
   }
-  return null;
+  const v = sum.map((x, i) => x / Math.max(1, cnt[i]!));
+  // 가장 긴 선에서 시작하는 무늬로
+  let k = 0;
+  for (let i = 1; i < p; i++) if (v[i * 2]! > v[k * 2]!) k = i;
+  return [...v.slice(k * 2), ...v.slice(0, k * 2)].map((x) => (x < 0.05 ? 0 : x));
 }
 
 /** 새 도면층(없는 것만) */

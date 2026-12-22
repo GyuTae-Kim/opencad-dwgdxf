@@ -11,6 +11,7 @@ import { splineCtrl } from '../../src/core/flat3';
 import { lwVertices } from '../../src/core/lwpoly';
 import { extractPdfPage } from '../../src/app/pdfvector';
 import { type PdfImportOptions, pdfToEntities } from '../../src/edit/pdfimport';
+import { fillRings } from '../../src/edit/pdfgeom';
 import { hatchLoops, triangulateLoops } from '../../src/render/hatch';
 import { MODEL_SPACE } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
@@ -250,6 +251,37 @@ describe('761 PDFIMPORT: 모양', () => {
     near(pts(r.entities[0]!), [[0, 10], [38, 10]]);
     near(r.linetypes.map((l) => l.dashes.map((d) => d / MM)), [[6, -3]]);
   });
+  it('대시의 추정은 되풀이가 깨지는 자리에서 끊는다(같은 줄에 이어 그린 다른 점선 · 실선은 따로)', async () => {
+    // 틈의 차례대로 놓는다: 선 · 틈 · 선 · 틈 …
+    const row = (list: number[]) => {
+      let x = 0;
+      const o: string[] = [];
+      list.forEach((v, i) => {
+        if (i % 2 === 0) o.push(`${x} 10 m ${x + v} 10 l`);
+        x += v;
+      });
+      return `${o.join(' ')} S`;
+    };
+    const read1 = async (list: number[]) => {
+      const r = await go(row(list), {}, { infer: true });
+      return r.entities.map((e) => [...pts(e).map((p) => p[0]), e.linetype === 'ByLayer' ? '실선' : r.linetypes.find((l) => l.name === e.linetype)!.dashes.map((v) => Math.round((v / MM) * 100) / 100).join(' ')]);
+    };
+    expect(await read1([3, 1, 3, 1, 3, 20, 3, 1, 3, 1, 3])).toEqual([
+      [0, 11, '3 -1'],
+      [31, 42, '3 -1'],
+    ]);
+    expect(await read1([3, 1, 3, 1, 3, 1, 30])).toEqual([
+      [0, 11, '3 -1'],
+      [12, 42, '실선'],
+    ]);
+    expect(await read1([10, 1, 1, 1, 10, 1, 1, 1, 10])).toEqual([[0, 36, '10 -1 1 -1']]);
+    // 긴 선 · 짧은 선 · 긴 선은 되풀이가 아니다
+    expect(await read1([10, 1, 1, 1, 10])).toEqual([
+      [0, 10, '실선'],
+      [11, 12, '실선'],
+      [13, 23, '실선'],
+    ]);
+  });
 });
 
 describe('761 PDFIMPORT: 채움과 자르기', () => {
@@ -312,6 +344,15 @@ describe('761 PDFIMPORT: 채움과 자르기', () => {
     near(pts(r.entities[0]!), [[20, 50], [40, 50]]);
     near(pts(r.entities[1]!), [[60, 50], [80, 50]]);
     expect(filled(r.entities[2]!)).toBeCloseTo(6000 - 400, 1);
+  });
+  it('같은 점이 잇달아 적힌 고리도 셈한다', () => {
+    const area = (list: number[][]) => list.reduce((sum, l) => sum + l.reduce((t, v, i) => t + (i % 2 ? 0 : v * l[(i + 3) % l.length]! - l[(i + 2) % l.length]! * l[i + 1]!), 0) / 2, 0);
+    // 나비 모양(두 세모 넓이 25씩)과, 그 가로지르는 변의 상자 안에 되풀이된 점
+    const bow = [0, 0, 10, 10, 10, 0, 0, 10];
+    const twice = [0, 0, 10, 10, 10, 10, 10, 0, 0, 10, 0, 10];
+    expect(fillRings([bow], false).map((l) => Math.abs(area([l])))).toEqual([25, 25]);
+    expect(fillRings([twice], false).map((l) => Math.abs(area([l])))).toEqual([25, 25]);
+    expect(() => fillRings([[40, 40, 100, 90, 30, 80, 40, 30, 30, 90, 40, 30, 40, 30]], false)).not.toThrow();
   });
   it('삼각형으로 나눠 칠한 고리 모양은 윤곽으로, 삼각형 구멍은 그대로', async () => {
     // 이 앱의 PDF가 구멍 있는 네모를 적는 꼴: 방향이 섞인 삼각형 여덟

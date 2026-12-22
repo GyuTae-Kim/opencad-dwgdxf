@@ -1036,12 +1036,23 @@ function uncross(loops: readonly (readonly number[])[], evenOdd: boolean): numbe
   return r.lost ? null : r.loops.filter((l) => Math.abs(area(l)) > 1e-6);
 }
 
+/** 잇달아 되풀이된 점을 뺀 고리(길이 0인 변은 방향이 없어 걸친 자리를 셈할 수 없다) */
+function distinct(l: readonly number[]): number[] {
+  const n = l.length >> 1;
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const k = ((i + n - 1) % n) * 2;
+    if (l[i * 2] !== l[k] || l[i * 2 + 1] !== l[k + 1]) out.push(l[i * 2]!, l[i * 2 + 1]!);
+  }
+  return out;
+}
+
 /**
  * 채움 규칙(감김 · 짝홀)으로 칠한 고리들 → 짝홀로 칠해 같은 모양이 되는, 서로 걸치지 않는 고리들. 해치는 겹치지 않는 고리만 옳게 그린다.
  * 서로 닿지 않는 고리들은 덩어리로 나눠 따로 셈하고, 걸친 곳이 없는 덩어리는 고리를 그대로 둔다(감김 규칙에서 건너도 칠이 바뀌지 않는 고리는 뺀다)
  */
 export function fillRings(loops: readonly (readonly number[])[], evenOdd: boolean): number[][] {
-  const L = loops.filter((l) => l.length >= 6).map((l) => l.slice());
+  const L = loops.map(distinct).filter((l) => l.length >= 6);
   const n = L.length;
   if (!n) return [];
   const reg = L.map((l) => new Region([l], true));

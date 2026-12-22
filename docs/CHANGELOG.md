@@ -41,6 +41,8 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 
 **동적 블록.** 반원(지름 10)의 한 끝만 신축 틀에 들면 「이 매개변수의 동작은 지원되지 않습니다.」로 멈추던 것이, STRETCH처럼 그 끝만 옮기고 현의 높이를 지킴(폭 16이면 반지름 8.9). 두 명령이 같은 함수를 씀.
 
+**리드 검토에서 고친 것.** 한 줄로 늘어선 대시의 추정이 같은 줄에 다른 점선이나 실선이 이어지면 앞의 점선을 놓치던 것(3 -1로 그린 점선 둘 사이가 20 벌어지면 앞의 것이 선 넷으로 남음)을 되풀이가 깨지는 자리에서 끊게 함. 같은 점이 잇달아 적힌 고리로 자르면 가져오기가 멈추던 것도 막음. 무작위 채움 700개(고리 1~4, 자르기 0~2, 감김 · 짝홀)와 선 500개(선 · 호 · 베지어 · 잘게 나눈 호)를 점 20만 개로 손셈과 견줘 모두 맞음.
+
 **맞아서 그대로 둔 것(값으로 견줌).** 겹친 `cm`(축척 · 거울 · 기울임), 볼록도 폴리선의 신축(볼록도 그대로).
 
 **정한 것과 근거.**
@@ -54,10 +56,10 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 고르기와 스냅: `app/pick.ts` · `app/snap.ts` · `app/snap-app.ts` · `app/snap-exact.ts` · `app/refs.ts` · `app/docstate.ts` · `app/app.ts` · `edit/xclip.ts`.
 - 신축: 새 `edit/geom/stretcharc.ts` · `edit/geom/stretch.ts` · `edit/dynblock/evaluate.ts`.
 - 화면 글: PDF 가져오기 상자에 칸 셋(결합, 선종류 추정, 보이지 않는 문자)과 도면층 고르기 하나, 끝 알림과 빠진 것 여섯 줄. 다섯 언어. 새 명령은 없음.
-- 시험: 새 `tests/render/pdfvalue761.test.ts`(39), `tests/app/pdfimport761.test.ts`(3). `tests/app/xrefvalue760.test.ts`에 열, `tests/dynblock/dynvalue759.test.ts`에 하나. `tests/direct/appsnap9b.test.ts`의 가짜 고르기에 새 자리 하나.
+- 시험: 새 `tests/render/pdfvalue761.test.ts`(41), `tests/app/pdfimport761.test.ts`(3). `tests/app/xrefvalue760.test.ts`에 열, `tests/dynblock/dynvalue759.test.ts`에 하나. `tests/direct/appsnap9b.test.ts`의 가짜 고르기에 새 자리 하나.
 
 ### 셈
-- 고치기 전 코드에서: 새 시험 53개 가운데 51 실패(PDF 40, 스냅과 고르기 10, 신축 1).
+- 고치기 전 코드에서: 새 시험 55개 가운데 53 실패(PDF 42, 스냅과 고르기 10, 신축 1).
 - `src`를 다 고친 뒤 감사 시험과 사전 · 관련 시험 219파일을 나눠 돌려 통과. `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. 큰 입력은 재지 않음. 저장소 전체는 CI에서 확인.
 - 느는 꼴은 식으로만 봄: 고리와 자르기는 띠 색인, 해치 겹침은 쓸어 가기라 조각의 수에 거의 비례함. 거부하거나 자르는 한도는 없음.
 - 화면: 1280 × 800, 390 × 844, 844 × 390에서 상자와 삽입점 물음을, 1280 × 800에서 가져온 결과와 끈 도면층 누르기를 진짜 WebGL로 봄. 다섯 언어의 상자(390 폭)와 알림도 봄.
