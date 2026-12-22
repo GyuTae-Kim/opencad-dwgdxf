@@ -520,6 +520,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       twist: v.twist,
       ...(v.snapStyle ? { snapStyle: v.snapStyle } : {}),
       ...(v.snapIsoPair ? { snapIsoPair: v.snapIsoPair } : {}),
+      ...(v.snapAngle ? { snapAngle: v.snapAngle } : {}),
     };
     applyRecordExtras(rec, v, names);
     doc.vports.push(rec);

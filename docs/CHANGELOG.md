@@ -3,6 +3,79 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-22(749차): 필드가 도면 단위를 따르지 않고 AutoCAD가 만든 필드를 고치지 못하던 것, BCOUNT·COUNT가 블록 안의 참조를 거꾸로 세던 것, 추출 표의 글이 옆 칸을 덮던 것을 고침 · 휴대폰에서 필드의 객체를 고르면 다른 필드로 바뀌던 것, 원을 나누는 첫 점과 스냅 회전 각도
+
+주제는 리드가 정함(셈해서 글로 내는 값 견주기, 748차가 남긴 것, 그 화면을 휴대폰과 키보드로). 먼저 재고 눌러 본 뒤 고침.
+
+**재 본 것.** 답을 손으로 아는 작은 도면에서.
+- 필드: 객체의 길이·면적·각도·좌표·이름·내용을 길이 단위 다섯 꼴과 각도 단위 다섯 꼴에서 LIST와 견줌. 도면 특성·날짜·파일 이름. 객체를 고치고 지운 뒤의 UPDATEFIELD, DWG 저장·다시 열기.
+- BCOUNT·COUNT·COUNTTABLE·DATAEXTRACTION·ATTEXT가 중첩 블록·배열(연관·다중 삽입)·동결층·외부 참조를 넣는지, 화면이 그렇게 말하는지, CSV의 따옴표·쉼표·한글.
+- 머리 없는 Chrome(예제 도면, 390×844와 1280×800): 필드 상자, 데이터 추출 상자, 표 셀 편집, 끝난 뒤의 초점.
+
+**맞아서 그대로 둔 것.** 십진 도면의 길이·면적·반지름·지름 필드, 날짜·파일 이름·크기, CSV(BOM·줄바꿈·따옴표), ATTEXT(중첩 수준까지 — 코드로 봄), 데이터 추출 상자와 표 셀 편집의 휴대폰 화면(잘리거나 닿지 않는 것 없음), 키보드로 추출 상자를 끝까지 지나 표를 놓은 뒤 초점이 명령행으로 돌아오는 것.
+
+**찾은 것과 고친 것.**
+
+| 어긋남 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 건축 단위 도면에서 길이 100.5의 필드(현재 단위·건축) | 100.5 | 8'-4 1/2"(LIST와 같음). 공학·분수·과학도 |
+| 도/분/초 도면에서 30° 선의 각도 필드 | 30° | 30d0'0". 그라디안·라디안·측량 단위도 LIST와 같음 |
+| 아래로 45° 기운 선의 각도 필드 | −45° | 315°(LIST와 같음) |
+| 소수점·천 단위 글자, 0 빼기 코드(`%ds`·`%th`·`%zs`) | 버리거나 늘 쉼표 | 12.345,50 등 코드대로 |
+| DWGPROPS에 제목을 적은 도면의 제목·작성자 필드 | 늘 「----」 | 적은 값. 수정 번호와 사용자 정의 값도 |
+| 여러 줄 문자의 내용 필드 | 서식 코드째 | 보이는 글만 |
+| 동적 블록의 이름 필드 | `*U7` | 정의 이름 |
+| 해치 면적, 좌표(중심·끝점·삽입점) 필드 | 「####」 | 값이 나옴 |
+| 날짜 바로 뒤에 다른 필드를 붙인 글을 저장·재생성 | 날짜가 사라짐 | 그대로 |
+| AutoCAD가 만든 필드에 UPDATEFIELD | 「0개의 필드를 찾았습니다」 | 다시 셈함. 지운 객체는 「####」, 셈하지 못하는 것은 값을 두고 수를 알림 |
+| PLATE 둘(안에 BOLT 둘씩)과 BOLT 하나의 BCOUNT | BOLT 5 | BOLT 1 |
+| 배열로 놓은 BOLT 셋의 COUNT | 0 | 3. 블록 안의 것도 셈 |
+| 동결층의 참조 | COUNT는 세고 DATAEXTRACTION은 말없이 뺌 | 둘 다 빼고 몇 개인지 말함 |
+| DATAEXTRACTION에서 배열로 놓은 블록 | `*U5` 1 | 안의 블록을 셈(끌 수 있음) |
+| 추출 표에서 「M8 BOLT」(단선 글꼴) | 글이 옆 칸을 덮음 | 글꼴로 잰 폭. 개수 표도 |
+| 휴대폰에서 필드의 객체를 도면에서 고름 | 뒤따르는 click이 목록에 떨어져 필드가 「객체」에서 「키워드」로 바뀜 | 고른 객체의 특성이 이어서 나옴 |
+| 390 폭 필드 상자의 형식·정밀도 칸 | 60px이라 「(없」까지만 보임 | 위아래로 놓여 252px |
+| 스냅 회전 각도 45°에서 원을 DIVIDE·MEASURE | 늘 0°에서 시작 | 45°에서 시작 |
+| 스냅 회전 각도가 든 DXF·DWG를 저장 | 0이 됨 | 그대로 |
+| 높이가 다른 선의 LIST | 델타 X·Y뿐 | 델타 Z도 |
+
+**정한 것과 근거.** 「읽음」은 그 쪽을 직접 읽은 것, 「검색 요지」는 검색 결과의 요약만 본 것.
+- BCOUNT: [도움말](https://help.autodesk.com/cloudhelp/2021/ENU/AutoCAD-Core/files/GUID-2C2991B4-779F-4FEE-9E55-8B0D6B62DEF8.htm)이 "BCOUNT does not select or count nested blocks or blocks nested in associative array objects."라고 적음(읽음).
+- COUNT: [2022 새 기능](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-WhatsNew/files/GUID-B5191238-926D-4B66-964F-BB183E9BE1BF.htm)의 "The count list includes blocks that are nested within other blocks."(읽음). 꺼지거나 동결된 도면층을 빼는 것은 검색 요지(Autodesk 문서 아님).
+- DATAEXTRACTION의 블록 안 객체를 처음부터 넣음: [도움말](https://help.autodesk.com/cloudhelp/2020/ENG/AutoCAD-Core/files/GUID-BDC14AAD-FABB-4EC3-BDAA-51A178790A98.htm)의 "By default, objects are extracted from both model space and paper space, including objects in blocks and xrefs."(읽음). 이 앱은 지금 공간만 보고 외부 참조 안은 넣지 않음 — 그대로 둠.
+- 원의 첫 점: MEASURE [도움말](https://help.autodesk.com/cloudhelp/2016/ENU/AutoCAD-MAC-Core/files/GUID-212933E8-BC53-4872-A3DC-32C48DE1B2D0.htm)의 "Measurement of circles starts at the angle from the center set as the current snap rotation angle."(읽음). 결정: DIVIDE도 같은 각도(DIVIDE 도움말은 말하지 않음).
+- 스냅 회전 각도의 단위: [DXF 참조서 그룹 코드 표](https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-DXF/files/GUID-3F0380A5-1C15-464D-BC66-2C5F094BCFB9.htm)가 50~58을 "output in degrees to DXF files"라고 적음(읽음). -ARRAY가 머리말의 도 값을 라디안으로 쓰던 것도 바로잡음. DWG는 같은 레코드의 다른 각도처럼 라디안으로 봄(0이 아닌 AutoCAD 표본은 없음).
+- 필드 형식 코드: `%lu6`(현재 단위)·`%au`·`%ds`·`%th`·`%zs`의 뜻은 검색 요지(제3자 목록). 좌표 성분 `%pt`는 근거가 약해, AutoCAD 필드의 성분 수가 이 앱의 풀이와 다르면 값을 그대로 둠.
+- 결정(12-22 — 원칙: 남의 도면의 글을 말없이 바꾸지 않음): AutoCAD가 만든 필드는 UPDATEFIELD로 고른 때만 다시 셈함. 손으로 고친 글, 다른 언어로 적힌 날짜, 이 파일에서 읽지 못한 도면 특성은 덮지 않음. 한 번 고친 글에는 이 앱의 필드 기록이 붙음.
+- 결정(12-22): 면적은 건축·공학·분수 도면에서도 소수(LIST의 면적 줄과 같음).
+- 근거를 못 찾아 그대로 두고 화면에 적은 것: BCOUNT·DATAEXTRACTION은 다중 삽입(MINSERT)을 하나로 셈(COUNT는 칸마다).
+
+### 바뀐 것
+- `edit/field/`(`format.ts`·`evaluate.ts`·`store.ts`·`code.ts`)·`io/fields.ts`·`app/fieldcmds.ts`: 단위 형식, 도면 특성, 객체 특성, AutoCAD 필드, 상자의 형식·좌표 칸과 좁은 화면, 손가락으로 고른 뒤의 click.
+- 새 `edit/nested.ts`(블록 안의 객체 — 참조를 펼치지 않고 정의마다 놓인 수를 셈)·`edit/count.ts`·`edit/extract.ts`·`edit/util/blockutil.ts`·`app/count.ts`·`app/dataextract.ts`·`app/util2-blocks.ts`.
+- 새 `app/tablefit.ts`: 표 열 폭을 글꼴로 잼.
+- `edit/geom/measure.ts`·`app/modify2.ts`·`app/dashcmds-array.ts`·`io/vportsnap.ts`와 VPORT 읽기·쓰기(DXF 50, DWG 스냅 회전). `app/inquiry.ts`: 델타 Z.
+- 화면 글: 바꾼 것 넷, 새로 더한 것 일곱(사전 9,818 → 9,825).
+- 시험: 새 `tests/app/fields749.test.ts`. 새 동작에 맞게 고침: `tests/util2/blocks.test.ts`(BCOUNT)·`tests/plural472.test.ts`(COUNT의 글)·`tests/i18n-output741.test.ts`(늘어난 확인 칸)·`tests/robust/large-arrays110.test.ts`(옮긴 함수). 소스를 세는 표 여섯(`concurrent436`·`focusreturn465`·`latecallbacks365`·`listeners364`·`pointercancel357`·`timing355`)에 필드 상자의 새 자리를 판정과 함께 더함.
+
+### 셈
+- 고치기 전 소스로: 새 시험 21 가운데 20 실패(면적은 어느 단위에서도 소수라는 것 하나는 전부터 맞음), 새 동작에 맞춘 시험은 BCOUNT 1·추출 화면 글 11 실패. 고친 뒤 모두 통과.
+- 바꾼 이름·글·명령으로 고른 시험과 소스를 훑는 감사 시험 202파일 통과. 저장소 전체 시험은 로컬에서 돌리지 않음(CI에서 확인).
+- 크기: 첫 화면(HTML·CSS·첫 JS) 그대로, 편집기 조각 2,740.63 → 2,753.40 kB(+12.77, gzip +4.95), 사전 조각 +0.3 kB 안팎(gzip)
+
+### 위험
+- BCOUNT·COUNT·DATAEXTRACTION의 개수가 전과 다름(중첩 블록·배열·동결층이 있는 도면). 추출 상자의 「블록·배열 안의 객체도 추출」을 끄면 전과 같은 범위.
+- 이 앱의 상자로 새로 넣는 객체 필드는 「현재 단위」가 처음 값이라, 나중에 도면 단위를 바꾸면 따라 바뀜. 전에 넣은 필드(`%lu2`)는 그대로 소수.
+- AutoCAD가 쓴 FIELD 표본이 저장소에 없어, AutoCAD 필드 시험은 DXF 참조서의 구조대로 만든 도면으로 함.
+- 실제 아이폰·안드로이드에서는 확인하지 않음.
+
+### 남긴 것·다음 후보(실제로 본 것만)
+- **표 셀의 수식 기능이 없음**(가장 큼): `=A1+B2`·`=Sum(…)`을 넣어도 글 그대로라 이번 거리의 표 수식 견주기는 하지 못함.
+- COUNT 창의 줄(블록을 고르고 확대)은 누르기만 되고 키보드로는 닿지 않음.
+- 데이터 추출은 지금 공간만 보고 외부 참조 안을 넣지 않음(AutoCAD는 처음부터 모형·배치·외부 참조를 넣음).
+- 머리말 $ANGBASE는 여전히 라디안으로 다룸. 위의 그룹 코드 표가 도라고 적으므로 다음에 가를 수 있음.
+- 건축·공학 단위에서 SCALE이 비율의 기본값을 `<0'-1">`처럼 보임 — 한 번 더 찾았으나 근거가 없어 그대로 둠.
+
 ## 2026-12-22(748차): 원을 4등분하면 점이 셋만 놓이고, 기운 선과 3D 폴리선을 나누거나 늘이면 길이와 높이가 어긋나고, 수직 세그먼트의 정점이 사라지던 것을 고침 · 열린 폴리선의 면적, 폴리선 변의 각도 재기, 좌표의 피트-인치, 블록 이름 칸을 바로 치기
 
 주제는 리드가 정함(747차 다음 후보 셋과 편집 결과 값 견주기). 먼저 재고 눌러 본 뒤 고침.

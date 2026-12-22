@@ -34,3 +34,13 @@ export function vportSnap(doc: CadDocument, v: VPortRecord | undefined): VportSn
   const pair = pairOf(v?.snapIsoPair) ?? (fromHeader ? pairOf(doc.header.get('$SNAPISOPAIR')) : undefined) ?? 0;
   return { style, pair };
 }
+
+/**
+ * 스냅 회전 각도(SNAPANG, 라디안): *Active 레코드의 값, 없으면 머리말 $SNAPANG(도 — R12). -ARRAY의 행 방향과 원을 나누는 첫 점(DIVIDE·MEASURE)이 쓴다.
+ * 749차: 전에는 레코드의 값을 읽지 않고(저장하면 0이 됨) 머리말의 도 값을 라디안으로 썼다
+ */
+export function snapAngleOf(doc: CadDocument): number {
+  const deg = Number(doc.header.get('$SNAPANG') ?? 0);
+  const a = activeVport(doc)?.snapAngle ?? (deg * Math.PI) / 180;
+  return Number.isFinite(a) ? a : 0;
+}

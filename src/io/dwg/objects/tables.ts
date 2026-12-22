@@ -97,6 +97,8 @@ export interface VportRec extends RecordCommon {
   /** 스냅 스타일(0 표준, 1 등각투영)·등각평면(0 왼쪽, 1 위, 2 오른쪽) */
   snapStyle: number;
   snapIsoPair: number;
+  /** 스냅 회전 각도(라디안 — 749차) */
+  snapAngle: number;
 }
 
 export interface ViewRec extends RecordCommon {
@@ -424,7 +426,7 @@ export function readVport(or: ObjectReader): VportRec {
   r.B(); // 스냅 켜기
   const snapStyle = r.B();
   const snapIsoPair = r.BS();
-  r.BD(); // 스냅 회전
+  const snapAngle = r.BD();
   const snapBase = r.RD2();
   const snapSpacing = r.RD2();
   return {
@@ -443,6 +445,7 @@ export function readVport(or: ObjectReader): VportRec {
     gridSpacing,
     snapStyle,
     snapIsoPair,
+    snapAngle,
   };
 }
 

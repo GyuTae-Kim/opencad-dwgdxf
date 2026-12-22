@@ -98,6 +98,7 @@ function currentActives(app: App, st: DocState, layout?: { rects: R[]; cams: (Ca
       // 등각투영 설정(SNAPSTYL·SNAPISOPAIR)은 뷰포트 레코드에 저장한다(viewtools-iso.ts)
       ...(base?.snapStyle !== undefined ? { snapStyle: base.snapStyle } : {}),
       ...(base?.snapIsoPair !== undefined ? { snapIsoPair: base.snapIsoPair } : {}),
+      ...(base?.snapAngle ? { snapAngle: base.snapAngle } : {}),
       ...(base?.xdata ? { xdata: base.xdata } : {}),
     };
   });

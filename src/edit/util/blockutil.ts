@@ -6,6 +6,7 @@ import type { AttribEntity, BlockDef, CadColor, CadDocument, Entity, InsertEntit
 import { BYBLOCK, BYLAYER, LW_BYBLOCK, LW_BYLAYER, TRANSPARENCY_BYBLOCK, mleaderBlockRefs, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { cloneEntity, isLayoutBlock } from '../session';
+import { blockDisplayName } from '../extract';
 import { explodeEntity } from '../geom/explode';
 import type { EditResult } from '../geom/types';
 import { attribHeightK, spaceAnnoFactor } from '../annoscale/attrib';
@@ -152,40 +153,20 @@ export function blockReaches(doc: CadDocument, from: string, target: string): bo
 }
 
 /**
- * BCOUNT: 블록 이름별 참조 수. nested면 블록 안의 참조도 (바깥 참조 수만큼) 센다.
+ * BCOUNT: 블록 이름별 참조 수. 고른 참조만 센다 — Autodesk BCOUNT 도움말 「BCOUNT does not select or count nested blocks or blocks nested in associative
+ * array objects」(749차 — 전에는 블록 안의 참조도 더해 AutoCAD보다 많았고, 동적 블록·배열이 익명 이름 *U7로 나왔다). 이름 없는 블록(배열)은 뺀다.
  * 값은 { 표시 이름, 개수 }, 개수가 많은 순.
  */
-export function countBlocks(doc: CadDocument, entities: readonly Entity[], nested = true): { name: string; count: number }[] {
+export function countBlocks(doc: CadDocument, entities: readonly Entity[]): { name: string; count: number }[] {
   const counts = new Map<string, { name: string; count: number }>();
-  const inner = new Map<string, Map<string, number>>();
-  const stack = new Set<string>();
-  const add = (name: string, n: number) => {
-    const k = tableKey(name);
-    const c = counts.get(k);
-    if (c) c.count += n;
-    else counts.set(k, { name: doc.blocks.get(k)?.name ?? name, count: n });
-  };
-  /** 블록 하나에 들어 있는 (중첩 포함) 참조 수 */
-  const innerOf = (k: string): Map<string, number> => {
-    const hit = inner.get(k);
-    if (hit) return hit;
-    const m = new Map<string, number>();
-    if (stack.has(k)) return m;
-    stack.add(k);
-    for (const e of doc.blocks.get(k)?.entities ?? []) {
-      if (e.type !== 'INSERT') continue;
-      const ck = tableKey(e.block);
-      m.set(ck, (m.get(ck) ?? 0) + 1);
-      for (const [nk, n] of innerOf(ck)) m.set(nk, (m.get(nk) ?? 0) + n);
-    }
-    stack.delete(k);
-    inner.set(k, m);
-    return m;
-  };
   for (const e of entities) {
     if (e.type !== 'INSERT') continue;
-    add(e.block, 1);
-    if (nested) for (const [k, n] of innerOf(tableKey(e.block))) add(doc.blocks.get(k)?.name ?? k, n);
+    const shown = blockDisplayName(doc, e);
+    if (shown.startsWith('*')) continue;
+    const k = tableKey(shown);
+    const c = counts.get(k);
+    if (c) c.count++;
+    else counts.set(k, { name: doc.blocks.get(k)?.name ?? shown, count: 1 });
   }
   return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko'));
 }

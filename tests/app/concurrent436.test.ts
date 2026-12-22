@@ -5,7 +5,7 @@
  * 판정되기 쉽다 — 판정 하나로 마우스 길·키보드 길을 끄면 그 사람은 쓸 수 없다.
  * 가) 판정 자리 표(소스 글): 손가락 판정은 styles.css 네 덩이와 mobileview.ts isCoarse·onCoarseChange(셸이 파일 고르기 accept·처음 보기 모드에만)뿐이고,
  *     손가락 판정 CSS 덩이가 숨기는 것은 안내 글(.fine-only)뿐(outline·pointer-events 끄기 0 — 나머지는 누르는 크기), 판정으로 보이는 초점 칸은 눈 단추와 명령행의 완료·취소 단추(746차)뿐(마),
- *     any-pointer·any-hover·hover: none·pointer: fine·ontouchstart·maxTouchPoints·userAgent 판정 0, 손가락·마우스 가르기는 사건마다(pointerType — app.ts·view.ts),
+ *     any-pointer·any-hover·hover: none·pointer: fine·ontouchstart·maxTouchPoints·userAgent 판정 0, 손가락·마우스 가르기는 사건마다(pointerType — app.ts·view.ts·fieldcmds.ts),
  *     mousedown 듣기는 표의 자리만(목록 줄 고르기·끌기 켜기·초점 지키기 — 손가락 톡은 브라우저의 호환 마우스 사건으로 닿는다). 새 자리는 판정하고 이 표를 고친다.
  * 나·다·라) 진짜 시작 길(src/editor.ts startEditor — gestures426·bypass431 꼴 가짜: 화면·엔진·글꼴)의 넓은 창 편집 화면에서 마우스 판정과 손가락 판정 두 상태마다
  *     같은 길이 된다: 마우스 누르기로 점 찍기·오른쪽 누름 메뉴·눌러 끌어 올가미(나), 손가락 톡으로 점 찍기·길게 눌러 메뉴(다), 글자가 명령행으로·F8 직교(라).
@@ -279,7 +279,8 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
       'isCoarse(': { 'src/app/ui/mobileview.ts': 1, 'src/app/ui/shell.ts': 3 },
       'onCoarseChange(': { 'src/app/ui/mobileview.ts': 1, 'src/app/ui/shell.ts': 1 },
       // 사건마다 그 기기의 길(판정 아님): 손가락 커서·맴돌기·그립 맴돌기·창 끌기·오른쪽 끌기·고르기 거리, view.ts 손가락 몸짓
-      pointerType: { 'src/app/app.ts': 15, 'src/app/view.ts': 6 },
+      // 749차 fieldcmds.ts 1: 필드의 객체를 고른 마지막 누름이 손가락일 때만 뒤따르는 click(늦어도 0.4초)을 기다려 상자를 다시 보인다 — 막는 입력 길 없음
+      pointerType: { 'src/app/app.ts': 15, 'src/app/fieldcmds.ts': 1, 'src/app/view.ts': 6 },
       // 목록 줄 고르기(도면층 도구·변환·디자인센터·도면층 상태)·끌기 켜기(도면층 필터)·초점 지키기(명령행 제안 둘·글 편집기) — 톡은 호환 마우스 사건으로 닿는다
       // 746차 명령행 2 → 3: 완료·Enter·취소 단추 묶음의 초점 지키기(기본 동작만 막는다 — 누르기는 click 그대로)
       "'mousedown'": {

@@ -2,6 +2,7 @@
  * 필드 값 형식: 날짜(M/d/yyyy …), 숫자(%lu 단위·%pr 정밀도·%ct 변환·%ps 접두·접미),
  * 대소문자(%tc1 대문자·%tc2 소문자·%tc3 첫 글자 대문자·%tc4 제목 대소문자), 파일 이름(%fn 비트: 1 경로, 2 이름, 4 확장자).
  */
+import { foldFullTurn, formatAngle, formatLength } from '../../core/units';
 
 const KO_DAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 const KO_DAYS_SHORT = ['일', '월', '화', '수', '목', '금', '토'];
@@ -101,10 +102,22 @@ export interface NumberFormatContext {
   luprec: number;
   /** 기본 단위(LUNITS) */
   lunits: number;
+  /** 기본 각도 단위(AUNITS)·각도 정밀도(AUPREC). 없으면 십진 도수와 LUPREC */
+  aunits?: number;
+  auprec?: number;
 }
 
-/** 숫자 형식: %luN(1 과학, 2 십진, 3 공학, 4 건축, 5 분수 — 3~5는 십진으로), %prN, %ct8[k] 곱하기, %ps[앞,뒤], %th 천 단위 구분 */
-export function formatNumber(v: number, fmt: string, ctx: NumberFormatContext): string {
+/** 길이만 피트-인치·분수로 쓴다. 면적과 그 밖의 수는 어느 단위 도면에서도 소수(LIST의 면적 줄과 같다) */
+export type NumberKind = 'length' | 'area' | 'number';
+
+const charOf = (m: RegExpExecArray | null, none: string): string => (m ? (m[1] ? String.fromCodePoint(Math.min(0x10ffff, Number(m[1]))) : none) : '');
+
+/**
+ * 숫자 형식: %luN(1 과학, 2 십진, 3 공학, 4 건축, 5 분수, 6 현재 단위 — 없어도 현재 단위), %prN(없으면 LUPREC), %ct8[k] 곱하기, %ps[앞,뒤],
+ * %dsN 소수점 글자(글자 번호 — 44 쉼표), %thN 천 단위 글자(번호가 없으면 쉼표), %zsN 0 빼기(DIMZIN처럼 4 소수의 앞 0·8 뒤 0).
+ * 749차: 전에는 3~5와 현재 단위를 모두 소수로 써 건축 단위 도면의 길이 필드가 LIST(8'-4 1/2")와 다른 100.5였고, %ds·%zs를 버리고 %th32도 쉼표로 썼다
+ */
+export function formatNumber(v: number, fmt: string, ctx: NumberFormatContext, kind: NumberKind = 'number'): string {
   let x = v;
   const ct = /%ct8\[([^\]]+)\]/.exec(fmt);
   if (ct) {
@@ -112,25 +125,51 @@ export function formatNumber(v: number, fmt: string, ctx: NumberFormatContext): 
     if (Number.isFinite(k)) x *= k;
   }
   const pr = /%pr(\d+)/.exec(fmt);
-  const prec = pr ? Math.min(8, Number(pr[1])) : ctx.luprec;
-  const lu = /%lu(\d)/.exec(fmt);
-  const unit = lu ? Number(lu[1]) : ctx.lunits;
-  let s: string;
-  if (unit === 1) s = x.toExponential(prec).replace(/e([+-])(\d+)$/, (_, sg: string, d: string) => `E${sg}${d.padStart(2, '0')}`);
-  else s = x.toFixed(prec);
-  if (/%th/.test(fmt)) {
+  const prec = Math.min(8, pr ? Number(pr[1]) : ctx.luprec);
+  const lu = Number(/%lu([1-5])/.exec(fmt)?.[1] ?? ctx.lunits);
+  const unit = lu === 1 || (kind === 'length' && lu >= 3 && lu <= 5) ? lu : 2;
+  let s = formatLength(x, { lunits: unit, luprec: prec }, prec);
+  if (unit === 2 && !s.includes('E')) {
+    const zs = Number(/%zs(\d+)/.exec(fmt)?.[1] ?? 0);
+    if (zs & 8 && s.includes('.')) s = s.replace(/\.?0+$/, '');
+    if (zs & 4) s = s.replace(/^(-?)0\./, '$1.');
+    const th = charOf(/%th(\d*)/.exec(fmt), ',');
+    const ds = charOf(/%ds(\d+)/.exec(fmt), '.') || '.';
     const [a, b] = s.split('.');
-    s = a!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b !== undefined ? '.' + b : '');
+    s = (th ? a!.replace(/\B(?=(\d{3})+(?!\d))/g, th) : a!) + (b !== undefined ? ds + b : '');
   }
   const ps = /%ps\[([^,\]]*),?([^\]]*)\]/.exec(fmt);
   if (ps) s = ps[1]! + s + ps[2]!;
   return s;
 }
 
-/** 각도 형식(라디안 값, %au0 도 …, %pr 정밀도) */
-export function formatAngleValue(rad: number, fmt: string, ctx: NumberFormatContext): string {
-  const deg = (rad * 180) / Math.PI;
+/**
+ * 각도 형식(라디안 값): %auN(0 십진 도수, 1 도/분/초, 2 그라디안, 3 라디안, 4 측량 단위, 5 현재 단위 — 없어도 현재 단위), %pr 정밀도.
+ * sweep: 방향이 아니라 크기인 각(호의 사이각)이라 측량 단위면 방위가 아니라 도/분/초로 쓴다. 749차: 전에는 늘 십진 도수라 도/분/초 도면의 LIST와 달랐다
+ */
+export function formatAngleValue(rad: number, fmt: string, ctx: NumberFormatContext, sweep = false): string {
   const pr = /%pr(\d+)/.exec(fmt);
-  const prec = pr ? Number(pr[1]) : Math.min(ctx.luprec, 4);
-  return `${deg.toFixed(prec)}°`;
+  const prec = Math.min(8, pr ? Number(pr[1]) : (ctx.auprec ?? Math.min(ctx.luprec, 4)));
+  const au = Number(/%au([0-4])/.exec(fmt)?.[1] ?? ctx.aunits ?? 0);
+  const u = { aunits: sweep && au === 4 ? 1 : au, auprec: prec };
+  const s = formatAngle(sweep ? rad : foldFullTurn(rad, u), u);
+  const ps = /%ps\[([^,\]]*),?([^\]]*)\]/.exec(fmt);
+  return ps ? ps[1]! + s + ps[2]! : s;
+}
+
+/** 좌표 형식: 성분마다 숫자 형식, 쉼표로 잇는다. %ptN은 보일 성분(1 X · 2 Y · 4 Z — 없으면 모두) */
+export function formatPoint(p: { x: number; y: number; z: number }, fmt: string, ctx: NumberFormatContext): string {
+  const bits = Number(/%pt([1-7])/.exec(fmt)?.[1] ?? 7);
+  const one = fmt.replace(/%ps\[[^\]]*\]/, '');
+  const s = [p.x, p.y, p.z].filter((_, i) => bits & (1 << i)).map((v) => formatNumber(v, one, ctx, 'length')).join(', ');
+  const ps = /%ps\[([^,\]]*),?([^\]]*)\]/.exec(fmt);
+  return ps ? ps[1]! + s + ps[2]! : s;
+}
+
+/** 이 앱이 뜻을 아는 형식 코드만 들었는지(AutoCAD가 만든 필드의 모르는 코드 — %ct4%qf1 등 — 를 잘못 셈하지 않게) */
+export function knownFormat(fmt: string, date: boolean): boolean {
+  if (date) return !fmt.includes('%');
+  const zs = /%zs(\d+)/.exec(fmt);
+  if (zs && Number(zs[1]) & ~12) return false;
+  return !/%/.test(fmt.replace(/%ct8\[[^\]]+\]|%ps\[[^\]]*\]|%(?:lu[1-6]|au[0-5]|pt[1-7]|pr\d+|zs\d+|ds\d+|th\d*|tc[0-4]|fn\d+)/g, ''));
 }

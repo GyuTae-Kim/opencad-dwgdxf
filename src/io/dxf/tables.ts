@@ -219,6 +219,7 @@ function vport(rec: DxfRecord): VPortRecord {
     // 등각투영 설정(SNAPSTYL·SNAPISOPAIR): 0이 아니면만 둔다(없으면 0)
     ...(t.int(77) ? { snapStyle: t.int(77) } : {}),
     ...(t.int(78) ? { snapIsoPair: t.int(78) } : {}),
+    ...(t.num(50) ? { snapAngle: t.num(50) * DEG } : {}),
   };
 }
 

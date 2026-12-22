@@ -2,8 +2,11 @@
  * 블록 개수: COUNT(개수 창 — 블록별 개수, 누르면 그 참조를 고르고 확대), COUNTTABLE(개수 표 삽입).
  * 범위는 지금 공간 전체 또는 고른 객체다.
  */
+import { minsertCells } from '../core/limits';
+import type { Entity, InsertEntity } from '../core/model';
 import { type CountRow, countRows } from '../edit/count';
 import { boundsOf } from '../edit/geom/query';
+import { isShown } from '../edit/nested';
 import { createTable, setText, tableHeight, tableWidth } from '../edit/table/model';
 import { addTableOps } from '../edit/table/ops';
 import { currentTableStyle, defaultTableStyle, isMetric } from '../edit/table/style';
@@ -11,12 +14,27 @@ import type { App, CommandContext } from './app';
 import { currentElevation, currentProps } from './draw';
 import { drawnText } from './drawntext';
 import { uiText } from './i18n-text';
+import { cellMeasure, colWidths } from './tablefit';
 import { dialog, h } from './ui/dom';
 
-function scopeRows(app: App, handles: string[] | null): CountRow[] {
+/** 꺼지거나 동결된 도면층에 있어 뺀 객체 수를 말한다(749차 — COUNT·COUNTTABLE·DATAEXTRACTION) */
+export function tellHidden(ctx: CommandContext, n: number): void {
+  if (n) ctx.print(`꺼지거나 동결된 도면층에 있거나 숨긴 객체 ${n}개는 뺐습니다.`);
+}
+
+/** 다중 삽입을 배열 칸마다가 아니라 참조 하나로 센 명령(BCOUNT·DATAEXTRACTION)이 그렇게 말한다(749차 — COUNT는 칸마다 센다) */
+export function tellMinsert(ctx: CommandContext, ents: readonly Entity[]): void {
+  const n = ents.filter((e) => e.type === 'INSERT' && minsertCells(e) > 1).length;
+  if (n) ctx.print(`다중 삽입(MINSERT) ${n}개는 배열 칸마다가 아니라 하나씩 셌습니다.`);
+}
+
+function scopeRows(app: App, ctx: CommandContext, handles: string[] | null): CountRow[] {
   const st = app.active!;
   const ents = handles ? handles.map((x) => st.doc.entityIndex.get(x)).filter((e) => !!e) : (st.doc.blocks.get(st.space)?.entities ?? []);
-  return countRows(st.doc, ents as never);
+  const refs = ents.filter((e): e is InsertEntity => e.type === 'INSERT');
+  const shown = refs.filter((e) => isShown(st.doc, e));
+  tellHidden(ctx, refs.length - shown.length);
+  return countRows(st.doc, shown);
 }
 
 async function insertCountTable(app: App, ctx: CommandContext, rows: CountRow[]): Promise<void> {
@@ -25,11 +43,9 @@ async function insertCountTable(app: App, ctx: CommandContext, rows: CountRow[])
   const entry = currentTableStyle(doc);
   const style = entry?.style ?? defaultTableStyle(isMetric(doc));
   let data = createTable({ cols: 2, colWidth: 10, dataRows: rows.length, rowLines: 1, first: 'title', second: 'header' }, style);
-  const th = style.cells.data.height;
   // 표 제목·머리글은 앱 글 — 화면 언어로(741차, 도면 글꼴에 없는 글자가 든 낱말은 영어)
   const word = await drawnText(app, ['개수', '항목']);
-  const widest = Math.max(4, ...[...rows.map((r) => r.name), word('항목')].map((name) => [...name].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.6), 0)));
-  data = { ...data, colWidths: [widest * th + 2 * style.hMargin, 6 * th + 2 * style.hMargin] };
+  data = { ...data, colWidths: colWidths({ columns: [word('항목'), word('개수')], rows: rows.map((r) => [r.name, String(r.count)]) }, style.cells.data.height, style.hMargin, cellMeasure(app, doc, style)) };
   data = setText(data, 0, 0, word('개수'));
   data = setText(data, 1, 0, word('항목'));
   data = setText(data, 1, 1, word('개수'));
@@ -61,13 +77,13 @@ export function registerCountCommands(app: App): void {
     async run(ctx) {
       const st = app.active!;
       const picked = st.selection.size ? [...st.selection] : null;
-      const rows = scopeRows(app, picked);
+      const rows = scopeRows(app, ctx, picked);
       if (!rows.length) {
         ctx.print(`${uiText(picked ? '고른 객체' : '지금 공간')}에 셀 블록 참조가 없습니다.`);
         return;
       }
       const total = rows.reduce((n, r) => n + r.count, 0);
-      ctx.print(`블록 ${rows.length}종, 참조 ${total}개(${uiText(picked ? '고른 객체' : '지금 공간 전체')}).`);
+      ctx.print(`블록 ${rows.length}종, 참조 ${total}개(${uiText(picked ? '고른 객체' : '지금 공간 전체')}, 중첩 포함).`);
       let want: 'table' | null = null;
       await new Promise<void>((resolve) => {
         const list = h(
@@ -78,7 +94,7 @@ export function registerCountCommands(app: App): void {
             'tbody',
             {},
             ...rows.map((r) => {
-              const tr = h('tr', { style: 'cursor:pointer', title: '누르면 이 블록의 참조를 고르고 확대합니다' }, h('td', { translate: 'no' }, r.name), h('td', { style: 'text-align:right' }, String(r.count)));
+              const tr = h('tr', { style: 'cursor:pointer', title: '누르면 이 블록이거나 이 블록이 안에 든 참조를 고르고 확대합니다' }, h('td', { translate: 'no' }, r.name), h('td', { style: 'text-align:right' }, String(r.count)));
               tr.addEventListener('click', () => {
                 const hs = r.handles;
                 app.setSelection(hs, 'replace');
@@ -110,7 +126,7 @@ export function registerCountCommands(app: App): void {
     title: '개수 표 삽입',
     async run(ctx) {
       const hs = await ctx.getSelection('객체 선택 <지금 공간 전체>:');
-      const rows = scopeRows(app, hs.length ? hs : null);
+      const rows = scopeRows(app, ctx, hs.length ? hs : null);
       if (!rows.length) {
         ctx.print('셀 블록 참조가 없습니다.');
         return;

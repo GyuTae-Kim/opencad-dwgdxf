@@ -132,7 +132,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
     return out;
   };
 
-  it('누름 사건 이름 30(17파일 — 표 #1~#29, 746차 명령행 완료·취소 단추 묶음은 #4와 같은 기본 동작 막기뿐) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
+  it('누름 사건 이름 32(18파일 — 표 #1~#29, 746차 명령행 완료·취소 단추 묶음은 #4와 같은 기본 동작 막기뿐, 749차 필드 객체 고르기는 기기 종류만 적음) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
     expect(count(/'(?:pointerdown|mousedown|touchstart)'/g)).toEqual({
       'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 2,
@@ -140,6 +140,8 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/compare-ui.ts': 1,
       'src/app/designcenter.ts': 3,
       'src/app/editcmds2-qp.ts': 1,
+      // 749차: 고르는 동안 마지막 누름이 손가락인지만 적는다(달기·떼기 — 누름으로 실행하는 것 없음)
+      'src/app/fieldcmds.ts': 2,
       'src/app/gripmenu.ts': 1,
       'src/app/layerfilter-ui.ts': 2,
       'src/app/layerstate-ui.ts': 1,

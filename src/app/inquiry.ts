@@ -435,6 +435,8 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         { k: '끝점', v: P(e.end) },
         { k: '델타 X', v: L(dx) },
         { k: '델타 Y', v: L(dy) },
+        // 높이가 다른 선만(749차 — 길이는 Z까지 잰 값이라 델타 X·Y만으로는 맞지 않아 보였다)
+        ...(zeroish(e.end.z - e.start.z) ? [{ k: '델타 Z', v: L(e.end.z - e.start.z) }] : []),
         { k: '길이', v: L(Math.hypot(dx, dy, e.end.z - e.start.z)) },
         { k: '각도', v: A(Math.atan2(dy, dx) < 0 ? Math.atan2(dy, dx) + TAU : Math.atan2(dy, dx)) },
       );

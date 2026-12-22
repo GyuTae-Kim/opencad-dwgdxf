@@ -70,7 +70,7 @@ function vport(w: TagOut, p: PlannedRecord<VPortRecord>): void {
   w.t(42, v.lensLength || 50);
   w.t(43, 0);
   w.t(44, 0);
-  w.t(50, 0);
+  w.deg(50, v.snapAngle ?? 0);
   w.deg(51, v.twist);
   w.t(71, 0);
   w.t(72, 1000);

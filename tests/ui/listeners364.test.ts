@@ -385,7 +385,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
     return out;
   };
 
-  it('window 듣기 달기 43(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나·398차 뒤로 단추의 Esc 표지 하나는 앱 한 번)·document 달기 6(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나·740차 전체 화면 들고 남 fullscreenchange 하나는 앱 한 번)·떼기 16(485차 손잡이 끌기 넷을 holdDrag 하나로 — 21 → 16, 387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
+  it('window 듣기 달기 45(W1~W22 — gripmenu.ts 하나는 typeof 검사, 375차 크기 바뀜 셋·377차 조합 키 거름 하나·382차 끌어 놓기 둘·384차 스페이스 끌기 blur 하나·387차 되살린 쪽 pageshow 하나·396차 다른 탭 보관 값 storage 하나·398차 뒤로 단추의 Esc 표지 하나는 앱 한 번)·document 달기 6(app.ts 하나는 typeof 검사, 394차 탭 숨김 visibilitychange 하나·740차 전체 화면 들고 남 fullscreenchange 하나는 앱 한 번)·떼기 16(485차 손잡이 끌기 넷을 holdDrag 하나로 — 21 → 16, 387차 떠나기 경고 — 고친 도면이 없어지면 뗌, 388차 PLOT 인쇄 영역 걷기)·글 편집기 on 도우미 둘(E2)', () => {
     expect(count('window.addEventListener')).toEqual({
       // 377차: 글 칸에서 입력기가 조합 중인 키를 그 칸에 맡기는 창 앞 단계(capture) 거름 하나(App 생성자 — 앱 한 번)
       'src/app/app.ts': 6,
@@ -393,6 +393,8 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       // 375차: 끌어 옮긴 떠 있는 팔레트를 새 창 안으로 — 처음 열 때 하나(앱 한 번, 열린 팔레트만 본다)
       'src/app/blkcmds-palette.ts': 1,
       'src/app/designcenter.ts': 1,
+      // 749차: 필드의 객체를 도면에서 고르는 동안만 — 마지막 누름의 기기를 보는 pointerdown 하나, 손가락이면 뒤따르는 click 하나(둘 다 아래 떼기와 짝)
+      'src/app/fieldcmds.ts': 2,
       'src/app/gripmenu.ts': 3,
       'src/app/lisp.ts': 1,
       'src/app/plot.ts': 1,
@@ -423,6 +425,7 @@ describe('다) 소스 셈 — 다는 자리(꼴별)가 표(docs/CHANGELOG.md 364
       // 387차: 떠나기 경고(beforeunload)는 고친 도면이 있는 동안만 — 달기(syncLeaveGuard, 위 app.ts 6 안의 하나)와 짝
       'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 2,
+      'src/app/fieldcmds.ts': 2,
       // 388차: PLOT 브라우저 인쇄 영역을 걷을 때(afterprint·60초 대체·다시 인쇄) once 듣개도 뗀다 — 위 plot.ts 1과 짝
       // 716차: 플롯이 끝나면 명령 취소 신호의 듣개(진행 덮개 걷기)를 뗀다 — once로 단 것
       'src/app/plot.ts': 2,

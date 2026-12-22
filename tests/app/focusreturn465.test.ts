@@ -343,6 +343,7 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/copytolayer.ts': 1, // 여는 자리
       'src/app/designcenter.ts': 4, // 화살표 2(탭 줄·나무 — 572차)·여는 자리 2(다시 그린 나무 줄로 돌려줌은 572차가 preventScroll로)
       'src/app/dimstyle.ts': 1, // 탭 화살표 1(다시 그린 탭은 570차가 preventScroll로)
+      'src/app/fieldcmds.ts': 1, // 도면에서 객체를 고르고 온 뒤 다음 칸(특성)으로 옮김 — 넘치는 상자에서 그 칸이 보여야 한다(749차)
       'src/app/layerfilter-ui.ts': 5, // 트리 화살표 2·여는 자리 3
       'src/app/mgr-ui.ts': 2, // 화살표 1·여는 자리 1
       'src/app/polar-addlist.ts': 8, // 목록 안 고치기 칸 열고 닫기(굴리는 목록 안)

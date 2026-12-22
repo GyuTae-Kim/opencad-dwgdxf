@@ -27,7 +27,7 @@ import { EditSession } from '../../src/edit/session';
 import { PdfResources, modelPage, pdfContent } from '../../src/app/export';
 import { insertItems, itemsIn, mtextMeaning, parseRich, serializeRich } from '../../src/text/mtextedit';
 import { plainText } from '../../src/app/inquiry';
-import { colWidths } from '../../src/app/dataextract';
+import { colWidths } from '../../src/app/tablefit';
 import { sortForCount } from '../../src/edit/express/tcount';
 import { DEFAULT_OPTIONS, entitySignature } from '../../src/edit/compare/signature';
 import { piecesNurbs } from '../../src/edit/geom/path';

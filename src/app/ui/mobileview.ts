@@ -158,7 +158,7 @@ export function promptParts(prompt: string): PromptParts {
 const sameLabel = (a: string, b: string | null): boolean => b !== null && unmark(a).trim() === unmark(b).trim();
 
 /** 정보 카드에 보일 치수 항목(이 차례로, 있는 것만) */
-const INFO_KEYS = ['측정값', '표시 문자', '치수 종류', '길이', '반지름', '지름', '호 길이', '사이 각도', '각도', '둘레', '면적', '장축 반지름', '단축 반지름', '델타 X', '델타 Y', '문자 높이', '높이', '내용', '이름'];
+const INFO_KEYS = ['측정값', '표시 문자', '치수 종류', '길이', '반지름', '지름', '호 길이', '사이 각도', '각도', '둘레', '면적', '장축 반지름', '단축 반지름', '델타 X', '델타 Y', '델타 Z', '문자 높이', '높이', '내용', '이름'];
 const INFO_MAX = 6;
 
 /** 정보 카드 행: file은 도면에서 온 글(표시 문자·블록 이름·문자 내용 — 특성 목록 PropRow.file)이라 화면 번역층이 옮기지 않는다 */
