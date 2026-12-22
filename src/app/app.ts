@@ -2094,6 +2094,11 @@ export class App {
     this.pickers.delete(`${st.docId}:${space}`);
   }
 
+  /** 블록 정의가 바뀌었다: 그 문서의 고르기 형상을 다시 짓게 한다(752차) */
+  blocksEdited(st: DocState): void {
+    for (const [k, p] of this.pickers) if (k.startsWith(`${st.docId}:`)) p.blocksEdited();
+  }
+
   /** 변경을 한 번의 명령으로 적용한다(명령 취소 단위) */
   commit(label: string, ops: EditOp[]): void {
     const st = this.active;

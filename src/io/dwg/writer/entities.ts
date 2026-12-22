@@ -42,6 +42,7 @@ import { meshEdges, meshFaces, meshVertexCount, meshVertices } from '../../../co
 import { leaderVertices } from '../../../core/flat3';
 import { oleDataAt } from '../../oledata';
 import { dimMeasurementOf } from '../../../edit/geom/dimmeasure';
+import { oldTableXData } from '../../../edit/table/entity';
 import { ellipseForWrite } from '../../mlexplode';
 
 const Z: Vec3 = { x: 0, y: 0, z: 1 };
@@ -196,7 +197,7 @@ export class EntityWriter {
           this.rtColorApplied,
         );
     } else if (xd?.length) xd = withoutRoundTripXData(xd, e.type === 'MTEXT', this.ver >= R2007 ? (m) => this.ctx.ref(m) !== 0 : undefined);
-    this.ow.begin(type, h, eedOf(this.ctx, xd));
+    this.ow.begin(type, h, eedOf(this.ctx, xd, e.type === 'ACAD_TABLE'));
   }
 
   private common(e: Entity | MTextEntity, l: Links, dataStore = false, graphics?: Uint8Array): void {
@@ -339,7 +340,7 @@ export class EntityWriter {
     }
     if (pe.asInsert) {
       const t = e as Extract<Entity, { type: 'ACAD_TABLE' }>;
-      const ins: InsertEntity = { ...t, type: 'INSERT', block: t.block, insert: t.insert, scale: t.scale, rotation: t.rotation, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] };
+      const ins: InsertEntity = { ...t, type: 'INSERT', block: t.block, insert: t.insert, scale: t.scale, rotation: t.rotation, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [], xdata: this.ver < R2004 ? oldTableXData(t, this.ctx.doc) : t.xdata };
       this.insert(ins, pe, l);
       return;
     }

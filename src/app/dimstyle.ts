@@ -205,6 +205,16 @@ const TABS: [string, VarField[]][] = [
       },
       { v: 'DIMDEC', label: '정밀도(소수 자릿수)', kind: 'int' },
       {
+        v: 'DIMFRAC',
+        label: '분수 형식',
+        kind: 'select',
+        options: [
+          { value: '0', label: '수평' },
+          { value: '1', label: '대각선' },
+          { value: '2', label: '스택되지 않음' },
+        ],
+      },
+      {
         v: 'DIMDSEP',
         label: '소수 구분 기호',
         kind: 'select',
@@ -236,9 +246,27 @@ const TABS: [string, VarField[]][] = [
     '대체 단위',
     [
       { v: 'DIMALT', label: '대체 단위 표시', kind: 'check' },
-      { v: 'DIMALTF', label: '대체 단위 승수', kind: 'num' },
+      // 752차: 형식·반올림·0 억제 칸(값은 전부터 치수 글에 쓰였다). 차례는 도움말의 대체 단위 탭
+      {
+        v: 'DIMALTU',
+        label: '대체 단위 형식',
+        kind: 'select',
+        options: [
+          { value: '1', label: '과학' },
+          { value: '2', label: '십진' },
+          { value: '3', label: '공학' },
+          { value: '4', label: '건축 스택' },
+          { value: '5', label: '분수 스택' },
+          { value: '6', label: '건축' },
+          { value: '7', label: '분수' },
+          { value: '8', label: 'Windows 바탕 화면' },
+        ],
+      },
       { v: 'DIMALTD', label: '대체 단위 정밀도', kind: 'int' },
+      { v: 'DIMALTF', label: '대체 단위 승수', kind: 'num' },
+      { v: 'DIMALTRND', label: '대체 단위 반올림', kind: 'num' },
       { v: 'DIMAPOST', label: '대체 단위 머리말·꼬리말([]가 값 자리)', kind: 'text' },
+      { v: 'DIMALTZ', label: '대체 단위 0 억제(DIMALTZ: 4 선행, 8 후행, 12 둘 다)', kind: 'int' },
     ],
   ],
   [
@@ -268,6 +296,9 @@ const TABS: [string, VarField[]][] = [
           { value: '2', label: '위' },
         ],
       },
+      { v: 'DIMTZIN', label: '공차 0 억제(DIMTZIN: 4 선행, 8 후행, 12 둘 다)', kind: 'int' },
+      { v: 'DIMALTTD', label: '대체 단위 공차 정밀도', kind: 'int' },
+      { v: 'DIMALTTZ', label: '대체 단위 공차 0 억제(DIMALTTZ: 4 선행, 8 후행, 12 둘 다)', kind: 'int' },
     ],
   ],
 ];

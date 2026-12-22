@@ -579,7 +579,8 @@ function cornerFillet(A: Piece, B: Piece, r: number, allowExtend: boolean): { t1
   return { t1: best.cand.t1, t2: best.cand.t2, arc: best.arc };
 }
 
-function cornerChamfer(A: Piece, B: Piece, spec: ChamferSpec, allowExtend: boolean): { t1: number; t2: number; line?: LinePiece } | string {
+/** 꼭짓점 모따기. flip: 뒤 조각 B를 먼저 골랐음(첫 거리·길이가 B의 것) */
+function cornerChamfer(A: Piece, B: Piece, spec: ChamferSpec, allowExtend: boolean, flip = false): { t1: number; t2: number; line?: LinePiece } | string {
   if (A.k !== 'line' || B.k !== 'line') return MSG.cannotChamfer;
   if (parallelLines(A, B)) return MSG.parallel;
   const hits = intersectPieces(A, B, true, true);
@@ -590,8 +591,8 @@ function cornerChamfer(A: Piece, B: Piece, spec: ChamferSpec, allowExtend: boole
   const theta = Math.acos(Math.max(-1, Math.min(1, dot(uA, uB))));
   const ds = chamferDistances(spec, theta);
   if (!ds) return MSG.distanceTooLarge;
-  const T1 = add(X, mul(uA, ds[0]));
-  const T2 = add(X, mul(uB, ds[1]));
+  const T1 = add(X, mul(uA, ds[flip ? 1 : 0]));
+  const T2 = add(X, mul(uB, ds[flip ? 0 : 1]));
   const t1 = paramOf(A, T1);
   const t2 = paramOf(B, T2);
   if (t1 <= 1e-9 || t2 >= 1 - 1e-9) return MSG.distanceTooLarge;
@@ -617,22 +618,31 @@ function sameEntityCorner(s1: Sel, s2: Sel, r: number, kind: 'fillet' | 'chamfer
   const pcs = s1.path.pieces;
   const n = pcs.length;
   const closed = s1.path.closed;
-  let i = s1.idx;
-  let j = s2.idx;
-  if (i === j) return { message: EXTRA_MSG.sameObject };
-  // i가 앞, j가 뒤(닫힌 폴리선은 감싸는 쪽도)
+  if (s1.idx === s2.idx) return { message: EXTRA_MSG.sameObject };
+  // i가 앞, j가 뒤(닫힌 폴리선은 감싸는 쪽도). 이웃한 짝이 먼저다(752차 — 삼각형에서 뒤 변을 먼저 고르면 셋째 변을 사이에 둔 짝으로 읽어 그 변을 지웠다)
   const fwd = (a: number, b: number) => (closed ? (b - a + n) % n : b - a);
-  let gap: number;
-  if (fwd(i, j) === 1 || fwd(i, j) === 2) gap = fwd(i, j);
-  else if (fwd(j, i) === 1 || fwd(j, i) === 2) {
-    [i, j] = [j, i];
-    gap = fwd(i, j);
-  } else return { message: MSG.differentPlines };
-  if (gap === 2 && (pcs[i]!.k !== 'line' || pcs[j]!.k !== 'line')) return { message: MSG.differentPlines };
+  const ways: { i: number; j: number; gap: number; flip: boolean }[] = [];
+  for (const gap of [1, 2])
+    for (const flip of [false, true]) {
+      const [i, j] = flip ? [s2.idx, s1.idx] : [s1.idx, s2.idx];
+      if (fwd(i, j) === gap && (gap === 1 || (pcs[i]!.k === 'line' && pcs[j]!.k === 'line'))) ways.push({ i, j, gap, flip });
+    }
+  if (!ways.length) return { message: MSG.differentPlines };
+  if (ways[0]!.gap === 1) ways.length = 1;
+  // 변이 넷이면 마주 보는 두 변은 사이가 양쪽 다 하나다: 고른 차례의 쪽에서 만나지 않으면 다른 쪽(752차). flip이면 모따기의 첫 거리는 뒤 조각의 것이다
+  let at = ways[0]!;
+  let res: ReturnType<typeof cornerFillet> | ReturnType<typeof cornerChamfer> = '';
+  for (const w of ways) {
+    const got = kind === 'fillet' ? cornerFillet(pcs[w.i]!, pcs[w.j]!, r, w.gap === 2) : cornerChamfer(pcs[w.i]!, pcs[w.j]!, spec!, w.gap === 2, w.flip);
+    if (w !== at && typeof got === 'string') continue;
+    at = w;
+    res = got;
+    if (typeof got !== 'string') break;
+  }
+  if (typeof res === 'string') return { message: res };
+  const { i, j, gap } = at;
   const A = pcs[i]!;
   const B = pcs[j]!;
-  const res = kind === 'fillet' ? cornerFillet(A, B, r, gap === 2) : cornerChamfer(A, B, spec!, gap === 2);
-  if (typeof res === 'string') return { message: res };
   const mid1 = 'arc' in res ? res.arc : 'line' in res ? res.line : undefined;
   const out: Piece[] = [];
   for (let k = 0; k < n; k++) {
@@ -762,8 +772,10 @@ function polylineCorners(pl: Entity, fn: CornerFn, verb: string, resharpen: bool
   }
   const built = makePolyline(pl, out, closed, path.z);
   if (!built) return { message: verb === '모깎기' ? MSG.cannotFillet : MSG.cannotChamfer };
-  const msg = `${done}개 선이 ${verb}되었습니다.` + (short ? ` ${short}개는 너무 짧습니다.` : '');
-  const changed = done > 0 || pcs.length !== path.pieces.length;
+  const gone = path.pieces.length - pcs.length;
+  // 반지름 0은 앞 모깎기 호를 지워 모서리로 되돌린다: 되돌린 수(752차 — 전에는 네 구석을 되돌리고도 「0개 선이」라고 적었다)
+  const msg = `${done || (short ? 0 : gone)}개 선이 ${verb}되었습니다.` + (short ? ` ${short}개는 너무 짧습니다.` : '');
+  const changed = done > 0 || gone > 0;
   return changed ? { replace: [keepIdentity(pl, built)], message: msg } : { message: msg };
 }
 

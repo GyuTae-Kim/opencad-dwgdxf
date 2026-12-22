@@ -1,14 +1,16 @@
 /**
  * 해치 편집: HATCHEDIT(HE, 대화상자), -HATCHEDIT(명령행). 해치를 두 번 눌러도 연다.
  * 무늬·축척·각도·이중·간격·섬 검출을 바꾸면 같은 경계로 무늬를 다시 만들고, 연관을 끊을 수 있다.
- * 무늬 사전에 없는 무늬(파일에서 온 사용자 무늬)는 지금 무늬 선을 축척·각도만큼 바꾼다.
+ * 무늬를 그대로 두고 고치면 지금 무늬 선을 원점(HPORIGIN — `hatchOrigin`) 둘레로 축척·각도만큼 바꾼다: 원점과 파일에서 온 무늬 정의가 그대로다.
  */
 import type { HatchEntity, HatchPatternLine } from '../core/model';
 import { numberAngleDegrees } from '../core/units';
 import { PATTERNS, createHatch, estimatePatternLines, findPattern, reactorUnlinks } from '../edit/hatch';
+import { hatchOrigin } from '../edit/editcmds2/hatch';
 import type { EditOp } from '../edit/session';
 import { HATCH_CREATE_LIMIT } from '../render/hatch';
 import type { App, CommandContext } from './app';
+import { hatchFrame, settingsOf } from './hatchcmd';
 import { unlockedOnly } from './layers';
 import { form } from './ui/dom';
 import { ft } from './filetext';
@@ -37,12 +39,16 @@ function current(h: HatchEntity): Edit {
   };
 }
 
-/** 무늬 선을 원점 기준으로 k배·da 회전 */
-function transformLines(lines: readonly HatchPatternLine[], k: number, da: number): HatchPatternLine[] {
+/** 무늬 선을 o 둘레로 k배·da 회전 */
+function transformLines(lines: readonly HatchPatternLine[], k: number, da: number, o: { x: number; y: number }): HatchPatternLine[] {
   const c = Math.cos(da);
   const s = Math.sin(da);
-  const R = (p: { x: number; y: number }) => ({ x: (p.x * c - p.y * s) * k, y: (p.x * s + p.y * c) * k });
-  return lines.map((l) => ({ angle: l.angle + da, base: R(l.base), offset: R(l.offset), dashes: l.dashes.map((d) => d * k) }));
+  const R = (x: number, y: number) => ({ x: (x * c - y * s) * k, y: (x * s + y * c) * k });
+  const turn = 2 * Math.PI;
+  return lines.map((l) => {
+    const b = R(l.base.x - o.x, l.base.y - o.y);
+    return { angle: (((l.angle + da) % turn) + turn) % turn, base: { x: o.x + b.x, y: o.y + b.y }, offset: R(l.offset.x, l.offset.y), dashes: l.dashes.map((d) => d * k) };
+  });
 }
 
 /** 바뀐 설정으로 다시 만든 해치(정체·특성은 그대로). 만들 수 없으면 까닭 */
@@ -51,14 +57,20 @@ export function rebuildHatch(app: App, h: HatchEntity, e: Edit): HatchEntity | s
   const old = current(h);
   const keepAssoc = e.associative && h.associative;
   const same = e.pattern === old.pattern;
+  const known = e.pattern === 'SOLID' || e.pattern === '_USER' || !!findPattern(e.pattern);
   let n: HatchEntity;
   if (h.gradient && same) n = { ...h, hatchStyle: e.style, associative: keepAssoc };
-  else if (e.pattern !== 'SOLID' && e.pattern !== '_USER' && !findPattern(e.pattern)) {
-    if (!same) return `무늬 ${e.pattern}을(를) 찾을 수 없습니다.`;
-    // 사전에 없는 무늬: 지금 선을 축척·각도만큼
-    const k = e.scale / (old.scale || 1);
-    n = { ...h, patternScale: e.scale, patternAngle: e.angle, patternLines: transformLines(h.patternLines, k, e.angle - old.angle), hatchStyle: e.style, associative: keepAssoc };
+  else if (same && (!known || (h.patternLines.length > 0 && e.double === old.double))) {
+    // 같은 무늬: 지금 선을 원점 둘레로 축척·각도만큼(752차 — 전에는 사전의 무늬로 새로 만들어 섬 방식만 바꿔도 원점이 0,0으로 돌아갔다)
+    const user = e.pattern === '_USER';
+    const k = user ? e.spacing / (old.spacing || 1) : e.scale / (old.scale || 1);
+    // 대화상자는 각도를 도의 소수 여섯 자리로 보인다: 그보다 작은 차이는 고치지 않은 것이다
+    const da = Math.abs(e.angle - old.angle) < 2e-8 ? 0 : e.angle - old.angle;
+    const o = hatchOrigin(h) ?? { x: 0, y: 0 };
+    n = { ...h, hatchStyle: e.style, associative: keepAssoc };
+    if (k !== 1 || da !== 0) Object.assign(n, { patternScale: user ? e.spacing : e.scale, patternAngle: e.angle, patternLines: transformLines(h.patternLines, k, da, o) });
   } else {
+    if (!known) return `무늬 ${e.pattern}을(를) 찾을 수 없습니다.`;
     const made = createHatch(doc, h.paths, {
       pattern: e.pattern,
       scale: e.scale,
@@ -69,6 +81,8 @@ export function rebuildHatch(app: App, h: HatchEntity, e: Edit): HatchEntity | s
       associative: keepAssoc,
       layer: h.layer,
       seedPoints: h.seedPoints,
+      // 원점은 그대로. 단색·그라데이션에서 바꾸면 기본 원점
+      origin: hatchOrigin(h) ?? hatchFrame(app.active!, settingsOf(app.active!)).origin,
     });
     n = { ...h, patternName: made.patternName, solid: made.solid, patternType: made.patternType, patternAngle: made.patternAngle, patternScale: made.patternScale, patternDouble: made.patternDouble, patternLines: made.patternLines, hatchStyle: made.hatchStyle, associative: made.associative, paths: made.paths };
     delete n.gradient;

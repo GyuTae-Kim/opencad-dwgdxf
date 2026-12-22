@@ -20,8 +20,9 @@ import type { App, CommandContext, Keyword } from './app';
 import { askAngleDeg, askNameWord, askOption, askReal, askWord, askYN, fmt4, matchKeyword } from './dashcmds-ask';
 import { askColor, colorName } from './dashcmds-insert';
 import { addEntities, currentProps } from './draw';
-import { candidates, settingsOf } from './hatchcmd';
+import { candidates, hatchFrame, settingsOf } from './hatchcmd';
 import { memOf, previewOf, visibleEntities } from './modify2-util';
+import { currentUcs, toUcs } from './ucs';
 import type { OverlayGeom, Pt } from './view';
 import { lwPoints, packBulge } from '../core/lwpoly';
 import { MSG } from '../edit/geom/types';
@@ -152,7 +153,8 @@ export function registerDashHatchCommands(app: App): void {
       let retain = false;
       let separate = false;
       let candidateSet: string[] | null = null;
-      let origin: Pt | null = (m.hpOrigin as Pt | undefined) ?? null;
+      /** 이번 해치에만 쓰는 원점(WCS). null이면 기본 원점(HPORIGIN — HATCH와 함께 쓴다) */
+      let origin: Pt | null = null;
       let originCorner: string | null = null;
       const picks: Pick[] = [];
       const cands = (): Entity[] => (candidateSet ? candidateSet.map((h) => doc.entityIndex.get(h)).filter((e): e is Entity => !!e) : candidates(st));
@@ -353,7 +355,7 @@ export function registerDashHatchCommands(app: App): void {
               if ('point' in p) {
                 origin = p.point;
                 originCorner = null;
-                if (await askYN(ctx, '이 원점을 기본 원점으로 저장하시겠습니까?', false)) m.hpOrigin = origin;
+                if (await askYN(ctx, '이 원점을 기본 원점으로 저장하시겠습니까?', false)) s.origin = toUcs(currentUcs(st), origin);
               }
             } else if (k === 'D') {
               originCorner = await askOption(
@@ -370,7 +372,7 @@ export function registerDashHatchCommands(app: App): void {
               );
               if (await askYN(ctx, '이 원점을 기본 원점으로 저장하시겠습니까?', false)) ctx.print('참고: 경계 범위 원점은 이번 해치에만 씁니다.');
             } else {
-              origin = (m.hpOrigin as Pt | undefined) ?? null;
+              origin = null;
               originCorner = null;
             }
             continue;
@@ -462,7 +464,8 @@ export function registerDashHatchCommands(app: App): void {
         const paths = g.flatMap((p) => p.paths);
         const bridged = g.some((p) => p.bridged);
         const box = pathsBox(paths);
-        let org = origin ?? undefined;
+        const frame = hatchFrame(st, s);
+        let org = origin ?? frame.origin;
         if (originCorner && box) {
           const c = originCorner;
           org = { x: c === 'R' || c === 'U' ? box.maxX : c === 'C' ? (box.minX + box.maxX) / 2 : box.minX, y: c === 'T' || c === 'U' ? box.maxY : c === 'C' ? (box.minY + box.maxY) / 2 : box.minY };
@@ -473,7 +476,7 @@ export function registerDashHatchCommands(app: App): void {
           hatch = createHatch(doc, paths, {
             pattern: gradient ? 'SOLID' : s.pattern,
             scale: s.scale,
-            angle: s.angle,
+            angle: frame.angle,
             double: user && s.double,
             userSpacing: user ? s.userSpacing : undefined,
             style: s.islands === 'normal' ? 0 : s.islands === 'outer' ? 1 : 2,

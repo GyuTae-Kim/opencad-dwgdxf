@@ -200,7 +200,8 @@ export function ringPerimeter(pts: readonly number[], closed = true): number {
 /**
  * 해치 면적: 홀짝 규칙(바깥 고리 − 구멍). 고리가 서로 품는지는 꺾은선 고리로 가리고, 넓이는 경로의 곡선 그대로 잰다(747차 — 전에는 꺾은선 고리의 넓이라
  * 원 구멍이 든 해치가 AREA로 잰 경계와 넷째 자리에서 달랐고, 펴는 정도가 무늬 축척을 따라 같은 경계의 넓이가 축척마다 달랐다: 축척 50에서 8743.3629가 8745.3806).
- * 곡선 넓이가 꺾은선 넓이와 펴는 오차보다 크게 다르면(끊긴 모서리·규격 밖 모서리) 화면이 채우는 꺾은선 넓이를 쓴다
+ * 곡선 넓이가 꺾은선 넓이와 펴는 오차보다 크게 다르면(끊긴 모서리·규격 밖 모서리) 화면이 채우는 꺾은선 넓이를 쓴다.
+ * 고리가 서로 걸치면(겹친 두 객체를 골라 만든 해치) 칠하는 곳을 직접 잰다(752차 — 겹침이 400인 1,200 두 네모가 2,400이었다. 무늬가 그리는 곳은 1,600)
  */
 export function hatchArea(h: HatchEntity): number {
   const tol = 1e-6 + 0.0005 * Math.max(1, Math.abs(h.patternScale));
@@ -212,6 +213,7 @@ export function hatchArea(h: HatchEntity): number {
   const loops = islandLoops([...pathOf.keys()], h.hatchStyle);
   // 깊이 = 다른 고리 안에 든 횟수
   let total = 0;
+  let nested = 0;
   for (let i = 0; i < loops.length; i++) {
     const l = loops[i]!;
     const x = (l[0]! + l[2]!) / 2;
@@ -222,8 +224,100 @@ export function hatchArea(h: HatchEntity): number {
     const exact = Math.abs(pathSignedArea({ pieces: hatchPathPieces(pathOf.get(l)!), closed: true, z: 0 }));
     const a = Math.abs(exact - flat) <= tol * ringPerimeter(l) + 1e-3 * flat ? exact : flat;
     total += depth % 2 === 0 ? a : -a;
+    nested += depth % 2 === 0 ? flat : -flat;
+  }
+  if (pathOf.size > 1) {
+    // 서로 걸친 고리는 품은 횟수로 더하고 뺄 수 없다: 점을 품은 고리 수로 칠하는 곳을 정해 가로 띠로 잰다(752차)
+    const all = [...pathOf.keys()];
+    const scan = coveredArea(all, h.hatchStyle);
+    if (Math.abs(scan - Math.abs(nested)) > 1e-6 * all.reduce((n, l) => n + Math.abs(ringArea(l)), 0)) {
+      const span = all.reduce((n, l) => Math.max(n, ringPerimeter(l)), 0);
+      // 호를 편 꺾은선의 넓이는 모자란 만큼이 펴는 정도에 비례한다(호 하나를 1,024로 나눠도 넷째 자리에서 다르다): 두 정도로 재서 그만큼을 더한다
+      const at = (t: number) => coveredArea([...pathOf.values()].map((p) => pathLoop(p, t)), h.hatchStyle);
+      const fine = at(span * 1e-6);
+      return fine + (fine - at(span * 4e-6)) / 3;
+    }
   }
   return Math.abs(total);
+}
+
+/**
+ * 고리들이 칠하는 넓이. 점을 품은 고리 수 c로 정한다(섬 감지 스타일 — `render/hatch.ts islandLoops`와 같은 뜻): 일반은 홀수, 외부는 하나, 무시는 하나 이상.
+ * 정점의 y마다 가로 띠로 나누고, 띠 안에서 변이 엇갈리면 그 높이에서 다시 나눈다. 띠 안의 칸은 사다리꼴이라 가운데 폭 × 높이가 정확한 넓이다
+ */
+function coveredArea(loops: readonly number[][], style: number): number {
+  const filled = style === 1 ? (c: number) => c === 1 : style === 2 ? (c: number) => c > 0 : (c: number) => c % 2 === 1;
+  const ox = loops[0]?.[0] ?? 0;
+  const oy = loops[0]?.[1] ?? 0;
+  interface Edge {
+    y0: number;
+    y1: number;
+    x0: number;
+    k: number;
+    loop: number;
+  }
+  const edges: Edge[] = [];
+  const ys: number[] = [];
+  loops.forEach((l, loop) => {
+    for (let i = 0, n = l.length; i < n; i += 2) {
+      const j = (i + 2) % n;
+      let [xa, ya, xb, yb] = [l[i]! - ox, l[i + 1]! - oy, l[j]! - ox, l[j + 1]! - oy];
+      ys.push(ya);
+      if (ya === yb) continue;
+      if (ya > yb) [xa, ya, xb, yb] = [xb, yb, xa, ya];
+      edges.push({ y0: ya, y1: yb, x0: xa, k: (xb - xa) / (yb - ya), loop });
+    }
+  });
+  edges.sort((a, b) => a.y0 - b.y0);
+  ys.sort((a, b) => a - b);
+  const xAt = (e: Edge, y: number) => e.x0 + (y - e.y0) * e.k;
+  const inLoop = new Uint8Array(loops.length);
+  let area = 0;
+  let next = 0;
+  let active: Edge[] = [];
+  const strip = (a: number, b: number) => {
+    const m = (a + b) / 2;
+    const row = active.map((e) => ({ x: xAt(e, m), loop: e.loop })).sort((p, q) => p.x - q.x);
+    inLoop.fill(0);
+    let c = 0;
+    let w = 0;
+    row.forEach((e, i) => {
+      if (i && filled(c)) w += e.x - row[i - 1]!.x;
+      inLoop[e.loop]! ^= 1;
+      c += inLoop[e.loop] ? 1 : -1;
+    });
+    area += w * (b - a);
+  };
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const a = ys[i]!;
+    const b = ys[i + 1]!;
+    if (!(b > a)) continue;
+    while (next < edges.length && edges[next]!.y0 <= a) active.push(edges[next++]!);
+    active = active.filter((e) => e.y1 > a);
+    if (active.length < 2) continue;
+    // 띠 안에서 엇갈리는 높이: 아래에서 놓인 차례와 위에서 놓인 차례가 다른 짝
+    const cuts: number[] = [];
+    active.sort((p, q) => xAt(p, a) - xAt(q, a) || p.k - q.k);
+    // 위에서 놓인 차례로 하나씩 끼워 넣으며 앞지른 짝을 모두 본다
+    for (let u = 1; u < active.length; u++) {
+      const q = active[u]!;
+      let v = u - 1;
+      for (; v >= 0 && xAt(active[v]!, b) > xAt(q, b); v--) {
+        const p = active[v]!;
+        const y = a + (xAt(q, a) - xAt(p, a)) / (p.k - q.k);
+        if (y > a && y < b) cuts.push(y);
+        active[v + 1] = p;
+      }
+      active[v + 1] = q;
+    }
+    let from = a;
+    for (const y of cuts.sort((p, q) => p - q)) {
+      if (y > from) strip(from, y);
+      from = Math.max(from, y);
+    }
+    strip(from, b);
+  }
+  return area;
 }
 
 function inside(x: number, y: number, c: readonly number[]): boolean {

@@ -17,7 +17,7 @@ import { type FieldContext, evaluateTemplate, numberContext, objectProperty } fr
 import { formatDate } from '../edit/field/format';
 import { applyTemplate, fieldTemplate, isFieldHost, updateEntityFields } from '../edit/field/store';
 import { FORMULA_APP, isEditableTable } from '../edit/table/entity';
-import { updateTableOps } from '../edit/table/ops';
+import { type RestoredStyles, updateTableOps } from '../edit/table/ops';
 import { readTable } from '../edit/table/read';
 import { recalcTable } from '../edit/table/recalc';
 import { docVar, setDocVar } from './docvars';
@@ -131,6 +131,7 @@ export function fieldUpdateOps(
   let stale = 0;
   let kept = 0;
   const taken = new Set<string>();
+  const restored: RestoredStyles = { made: [] };
   const visitTable = (block: string, e: TableEntity | InsertEntity) => {
     const rt = readTable(e, st.doc, !auto);
     const n = rt?.data.cells.filter((c) => c.formula !== undefined).length ?? 0;
@@ -139,7 +140,7 @@ export function fieldUpdateOps(
     kept += rt.lost;
     updated += n;
     const next = recalcTable(rt.data, numberContext(st.doc));
-    if (next !== rt.data) ops.push(...updateTableOps(st.doc, () => st.session.newHandle(), e, block, fit(next, rt.style), rt.style, rt.styleEntry?.handle, taken).ops);
+    if (next !== rt.data) ops.push(...updateTableOps(st.doc, () => st.session.newHandle(), e, block, fit(next, rt.style), rt.style, rt.styleEntry?.handle, taken, restored).ops);
   };
   const visit = (block: string, e: Entity) => {
     if (e.type === 'ACAD_TABLE' || e.type === 'INSERT') {

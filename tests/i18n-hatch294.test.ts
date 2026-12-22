@@ -72,7 +72,7 @@ describe('해치 묶음의 번역과 293차 한도 밖 기준점 오역(294차)'
       ['app/dashcmds-hatch.ts', "const on = await askYN(ctx, '섬 검출 여부', s.islands !== 'ignore');"],
       ['app/dashcmds-hatch.ts', "s.associative = await askYN(ctx, '연관 여부', s.associative);"],
       ['app/dashcmds-hatch.ts', "separate = await askYN(ctx, '개별 해치 작성 여부', separate);"],
-      ['app/dashcmds-hatch.ts', "if (await askYN(ctx, '이 원점을 기본 원점으로 저장하시겠습니까?', false)) m.hpOrigin = origin;"],
+      ['app/dashcmds-hatch.ts', "if (await askYN(ctx, '이 원점을 기본 원점으로 저장하시겠습니까?', false)) s.origin = toUcs(currentUcs(st), origin);"],
       ['app/dashcmds-hatch.ts', "if (await askYN(ctx, '주석 해치 작성', false))"],
       ['app/dashcmds-hatch.ts', "g.shift = (await askYN(ctx, '가운데 맞춤', g.shift === 0)) ? 0 : 0.25;"],
       ['app/dashcmds-hatch.ts', "islands = await askYN(ctx, '섬 검출 여부', islands);"],

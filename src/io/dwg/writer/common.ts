@@ -1,7 +1,7 @@
 /** 쓰기 공용: 확장 자료(EED)와 색 */
 import type { CadColor, XData, XDataItem } from '../../../core/model';
 import { tableKey } from '../../../core/model';
-import { R2004 } from '../version';
+import { R2004, R2007 } from '../version';
 import type { WColor } from './bitwriter';
 import { nearestAci } from '../color';
 import type { WCtx } from './context';
@@ -9,11 +9,11 @@ import type { EedOut } from './objwriter';
 import { parseHandle } from './util';
 import { savedXData } from '../../xdformula';
 
-/** 모델 확장 자료 → EED(앱 이름은 APPID 핸들로) */
-export function eedOf(ctx: WCtx, xdata: XData[] | undefined): EedOut[] | null {
+/** 모델 확장 자료 → EED(앱 이름은 APPID 핸들로). table은 표 객체의 것인지(한도를 넘을 때 뺄 차례가 다르다 — io/xdformula.ts). R2007 전의 글은 코드 페이지 바이트로 센다(752차) */
+export function eedOf(ctx: WCtx, xdata: XData[] | undefined, table = false): EedOut[] | null {
   if (!xdata || !xdata.length) return null;
   const out: EedOut[] = [];
-  for (const x of savedXData(xdata, (c, m) => ctx.warn(c, m))) {
+  for (const x of savedXData(xdata, (c, m) => ctx.warn(c, m), ctx.ver < R2007 ? (s) => ctx.enc.encode(s).length : undefined, table)) {
     const app = ctx.appid(x.app);
     if (!app) continue;
     out.push({ app, items: x.items.map((it) => fixItem(ctx, it)) });

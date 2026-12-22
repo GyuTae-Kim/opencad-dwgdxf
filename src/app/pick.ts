@@ -268,6 +268,15 @@ export class Picker {
     for (const h of handles) this.cache.delete(h);
   }
 
+  /**
+   * 블록 정의가 바뀌었다(752차): 형상을 모두 다시 짓는다. 표·치수의 그림은 블록에 있고 블록 참조도 정의를 따라 바뀐다 — 전에는 워커가 다시 그릴 때까지
+   * 고른 표의 강조가 옛 글이었다
+   */
+  blocksEdited(): void {
+    this.cache.clear();
+    this.builder.blocksEdited();
+  }
+
   /** 점 근처 상자 번호(찾은 차례, 겹치지 않게) */
   private baseCandidates(x: number, y: number, tol: number): number[] {
     const out = new Set<number>();
