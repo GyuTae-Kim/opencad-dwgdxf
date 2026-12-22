@@ -439,7 +439,9 @@ describe('426차 한 손가락·한 번 누름으로 다 되는지(WCAG 2.5.1·2
     if (motion.length) fails.push(`기기 움직임 듣기(2.5.4 — 끄는 길과 단추 길이 있어야): ${motion.join(', ')}`);
     const gesture = hits(/['"]gesture(start|change|end)['"]/);
     if (gesture.length) fails.push(`Safari 몸짓 사건 듣기(여러 손가락 — 한 손가락 길을 표에): ${gesture.join(', ')}`);
-    const touch = hits(/['"]touch(start|move|end|cancel)['"]/);
+    // 751차: 몸짓이 아니라 길게 누르기로 연 메뉴 뒤의 click만 막는 자리(view.ts touchend — 몸통이 preventDefault 하나)는 뺀다. 다른 일을 하면 걸린다
+    const guard = /'touchend',\s*\(ev\) => \{\s*if \(this\.holdMenu && ev\.cancelable\) ev\.preventDefault\(\);\s*\},/;
+    const touch = files.filter((f) => /['"]touch(start|move|end|cancel)['"]/.test(f === 'src/app/view.ts' ? text.get(f)!.replace(guard, '') : text.get(f)!));
     if (touch.length) fails.push(`touch 사건 듣기(쓸어 넘기기 등 — 한 번 누름 길을 표에): ${touch.join(', ')}`);
     const multi = hits(/touches\.size\s*(===|>=)\s*2|\.touches\.length|targetTouches|changedTouches/);
     if (multi.join() !== 'src/app/view.ts') fails.push(`여러 손가락 몸짓 자리 「${multi.join(', ')}」(view.ts 하나 — 새 자리는 한 손가락 길과 함께)`);

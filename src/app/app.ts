@@ -3368,7 +3368,7 @@ export class App {
     closeMenu();
     // 끌지 않은 오른쪽 클릭이다(끌어 놓기를 지켜보던 것은 끝)
     this.endRightDrag();
-    // 보기 모드: 편집 명령 메뉴를 띄우지 않는다(안드로이드 길게 누르기도 여기로 온다)
+    // 보기 모드: 편집 명령 메뉴를 띄우지 않는다(안드로이드 길게 누르기의 contextmenu도 여기로 온다)
     if (this.viewOnly) return;
     if (this.windowStart) {
       this.windowStart = null;

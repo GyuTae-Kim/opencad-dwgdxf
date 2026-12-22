@@ -19,6 +19,39 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => [x0, y0, x1, y0
 const v = (x: number, y: number) => ({ x, y, z: 0 });
 const region = (wires: [number, number][][]): Entity => ({ ...entityDefaults(), handle: '', type: 'REGION', wires: wires.map((w) => w.map(([x, y]) => v(x, y))) }) as Entity;
 
+describe('구멍 판정(751차): 통째로 품은 고리만 구멍', () => {
+  const area = (...rings: number[][]) => massProps(rings)!.area;
+  it('조금 걸친 두 모양은 구멍이 아니라 더한다(전에는 첫 꼭짓점 하나만 보아 뺐다)', () => {
+    expect(area(rect(0, 0, 10, 10), rect(5, 5, 11, 11))).toBeCloseTo(136, 9);
+    expect(area(rect(0, 0, 10, 10), rect(5, 0, 15, 10))).toBeCloseTo(200, 9);
+    // 같은 자리에 두 번 그린 것(전에는 서로를 구멍으로 보아 −200)
+    expect(area(rect(0, 0, 10, 10), rect(0, 0, 10, 10))).toBeCloseTo(200, 9);
+    // 좁은 모양이 가로질러 꼭짓점이 모두 밖인 때
+    expect(area(rect(0, 0, 10, 10), rect(-5, 4, 15, 6))).toBeCloseTo(140, 9);
+  });
+  it('원에 내접한 사각형은 구멍(314.159 − 200)', () => {
+    const ring = Array.from({ length: 128 }, (_, i) => [10 * Math.cos((i * Math.PI) / 64), 10 * Math.sin((i * Math.PI) / 64)]).flat();
+    const whole = area(ring);
+    // 꼭짓점이 꺾은선의 변 가운데 자리(조금 밖)에 오게 돌린다
+    const a = Math.PI / 128;
+    const sq = [0, 1, 2, 3].flatMap((i) => [10 * Math.cos(a + (i * Math.PI) / 2), 10 * Math.sin(a + (i * Math.PI) / 2)]);
+    expect(area(ring, sq)).toBeCloseTo(whole - 200, 6);
+  });
+  it('안의 구멍·섬·변에 닿은 구멍·떨어진 둘은 전과 같다', () => {
+    expect(area(rect(0, 0, 100, 100), rect(70, 40, 90, 60))).toBeCloseTo(9600, 9);
+    expect(area(rect(0, 0, 100, 100), rect(20, 20, 80, 80), rect(40, 40, 60, 60))).toBeCloseTo(6800, 9);
+    expect(area(rect(0, 0, 100, 100), rect(40, 0, 60, 20))).toBeCloseTo(9600, 9);
+    expect(area(rect(0, 0, 10, 10), rect(50, 0, 60, 10))).toBeCloseTo(200, 9);
+    // 고리의 방향·시작 꼭짓점과 관계없다
+    expect(area(rect(0, 0, 100, 100), [90, 60, 90, 40, 70, 40, 70, 60])).toBeCloseTo(9600, 9);
+  });
+  it('원점에 대칭인 모양의 관성 곱은 0(끝자리 잡음 없음), 대칭이 아니면 그 값', () => {
+    const ring = Array.from({ length: 128 }, (_, i) => [10 * Math.cos((i * Math.PI) / 64), 10 * Math.sin((i * Math.PI) / 64)]).flat();
+    expect(massProps([ring])!.ixy).toBe(0);
+    expect(massProps([rect(0, 0, 10, 6)])!.ixy).toBeCloseTo(900, 9);
+  });
+});
+
 describe('massProps', () => {
   it('구멍 뚫린 직사각형(고리 방향과 관계없이 구멍은 뺀다)', () => {
     // 바깥 0..10 × 0..6, 구멍 2..4 × 2..4(같은 방향으로 줘도 구멍)

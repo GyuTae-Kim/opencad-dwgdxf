@@ -3,7 +3,7 @@
  *
  * 모델의 ACAD_TABLE은 행·열 크기와 셀 문자만 가진다. 병합·행 종류·셀 정렬·준 행 높이·셀 배경 채우기(31차)·셀 문자 높이·문자 색(32차)·셀 문자 스타일(33차)·
  * 셀 잠금(34차)은 확장 자료 OPENCAD_TABLE에 남긴다(DXF·DWG 모두 그대로 저장된다). 셀 잠금은 DWG R2010+ 셀 상태로도 쓰고 읽는다(DXF 참조에는 코드가 없다). AutoCAD가 쓴 표는 원본 태그의 셀 병합(173·175·176)과
- * 셀 정렬(170), 셀 배경 채우기(63·283), 셀 문자 높이(140)·문자 색(64)·문자 스타일(7)을 읽는다. 표를 블록 참조로 저장한 파일(DWG 쓰기)도 확장 자료가 있으면 다시 표로 읽을 수 있다.
+ * 셀 정렬(170), 셀 배경 채우기(63·283), 셀 문자 높이(140)·문자 색(64)·문자 스타일(7)을 읽는다. 표를 블록 참조로 저장한 파일(R2000까지의 DWG, 751차부터 R12·R2000 DXF)도 확장 자료가 있으면 다시 표로 읽을 수 있다.
  *
  * 셀 수식(750차)은 값을 셀 문자로 두고(다른 프로그램은 그 글을 본다) 식은 따로 둔 확장 자료 OPENCAD_TABLE_FORMULA에 남긴다. AutoCAD의 셀 필드(\AcExpr, DXF 344)로는
  * 쓰지 않는다 — AutoCAD가 쓴 수식 표의 표본이 없어 읽히지 않는 파일을 만들 수 있다.
@@ -24,14 +24,29 @@ const CODE_KIND: CellKind[] = ['data', 'title', 'header'];
 
 /** 확장 자료 문자열 한 조각의 최대 글자 수(DXF 1000 그룹 255바이트 제한 안쪽) */
 const CHUNK = 80;
+/** 그 조각의 최대 바이트. R2007 전 DXF는 비ASCII 글자를 `\U+XXXX` 7바이트(보조 평면은 둘)로 쓴다 — 751차 전에는 한글 80자가 560바이트였다 */
+const CHUNK_BYTES = 250;
 /** 셀 문자를 확장 자료에 담는 최대 글자 수(AutoCAD 확장 자료 16KB 제한 안쪽) */
 const MAX_TEXT = 4000;
 
 function chunks(s: string): string[] {
   const out: string[] = [];
-  const cps = Array.from(s);
-  for (let i = 0; i < cps.length; i += CHUNK) out.push(cps.slice(i, i + CHUNK).join(''));
-  return out.length ? out : [''];
+  let cur = '';
+  let chars = 0;
+  let bytes = 0;
+  for (const ch of s) {
+    const n = ch < '\u0080' ? 1 : 7 * ch.length;
+    if (chars === CHUNK || bytes + n > CHUNK_BYTES) {
+      out.push(cur);
+      cur = '';
+      chars = bytes = 0;
+    }
+    cur += ch;
+    chars++;
+    bytes += n;
+  }
+  out.push(cur);
+  return out;
 }
 
 export function encodeTableXData(t: TableData): XData {
@@ -631,13 +646,16 @@ export function rawTableCells(raw: readonly RawTag[] | undefined): RawTableCells
   return out;
 }
 
-/** 표로 편집할 수 있는 객체인지(ACAD_TABLE, 또는 표 확장 자료가 있는 블록 참조). 빈 곳을 누를 때마다 객체마다 부르므로 머리 값만 본다 */
+/**
+ * 표로 편집할 수 있는 객체인지(ACAD_TABLE, 또는 표 확장 자료가 있는 블록 참조). 빈 곳을 누를 때마다 객체마다 부르므로 머리 값만 본다.
+ * 블록 참조의 셀 글은 확장 자료뿐이라 글 묶음이 없으면(글 합이 MAX_TEXT를 넘은 표) 표로 다루지 않는다 — 751차 전에는 모든 셀이 빈 표로 열려 고치면 글이 사라졌다
+ */
 export function isEditableTable(e: Entity | undefined): e is TableEntity | InsertEntity {
   if (!e) return false;
   if (e.type === 'ACAD_TABLE') return true;
   if (e.type !== 'INSERT' || e.tableTooLarge) return false;
   const d = decodeTableXData(e.xdata?.find((x) => x.app.toUpperCase() === TABLE_APP), true);
-  return !!d && d.rows > 0 && d.cols > 0 && !!d.rowHeights && !!d.colWidths;
+  return !!d && d.rows > 0 && d.cols > 0 && !!d.rowHeights && !!d.colWidths && !!d.texts;
 }
 
 export interface ReadTable {
@@ -651,6 +669,7 @@ export function tableFromEntity(e: TableEntity | InsertEntity, doc: CadDocument)
   if (e.type === 'INSERT' && e.tableTooLarge) return null;
   const x = tableDataOf(e);
   const te = e.type === 'ACAD_TABLE' ? e : null;
+  if (!te && !x?.texts) return null;
   const rows = te ? te.rows : (x?.rows ?? 0);
   const cols = te ? te.columns : (x?.cols ?? 0);
   if (!(rows > 0 && cols > 0)) return null;

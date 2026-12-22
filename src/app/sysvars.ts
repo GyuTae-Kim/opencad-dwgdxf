@@ -15,6 +15,7 @@ import type { CadDocument, HeaderValue, Vec2, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { formatLength } from '../core/units';
 import { DEFAULT_HEADER, HEADER_VARS, R12_HEADER_VARS } from '../io/dxf/headervars';
+import type { EditOp } from '../edit/session';
 import { DIM_VAR_BY_NAME, parseVarValue } from '../edit/annot/override';
 import { builtinArrowOf } from '../edit/dim/arrows';
 import { nearestLineweight } from '../edit/layercmd';
@@ -572,16 +573,27 @@ export function setSysvarText(app: App, raw: string, text: string): string | nul
       break;
     }
     default: {
-      const named = NAME_VARS.has(n) ? nameValue(st.doc, n, t) : { value: t };
+      // 751차: DIMPOST·DIMAPOST의 마침표 하나는 비우기(DIMAPOST 도움말 · DIMOVERRIDE와 같다) — 전에는 치수 글이 「10.0.」
+      const named = NAME_VARS.has(n) ? nameValue(st.doc, n, t) : { value: t === '.' && DOT_CLEARS.has(n) ? '' : t };
       if ('error' in named) return named.error;
       after = named.value;
     }
   }
   if (JSON.stringify(after) === JSON.stringify(cur)) return null;
-  st.session.commit({ label: n, ops: [{ kind: 'header', name: key, before: cur, after }] });
+  const ops: EditOp[] = [{ kind: 'header', name: key, before: cur, after }];
+  // 751차: 공차와 한계는 함께 켜지지 않는다(DIMTOL·DIMLIM 도움말: 한쪽을 켜면 다른 쪽이 꺼진다)
+  const other = after === 1 ? TOL_PAIR[n] : undefined;
+  const was = other ? st.doc.header.get(`$${other}`) : undefined;
+  if (other && was) ops.push({ kind: 'header', name: `$${other}`, before: was, after: 0 });
+  st.session.commit({ label: n, ops });
   app.ui?.refreshStatus?.();
   return null;
 }
+
+/** 마침표 하나로 비우는 도면 글 변수 */
+const DOT_CLEARS: ReadonlySet<string> = new Set(['DIMPOST', 'DIMAPOST']);
+/** 켜면 서로를 끄는 치수 변수 */
+const TOL_PAIR: Readonly<Record<string, string>> = { DIMTOL: 'DIMLIM', DIMLIM: 'DIMTOL' };
 
 /** 명령행 프롬프트: `이름에 대한 새 값 입력 <값>:`(읽기 전용은 값만). 잘못된 값은 알리고 다시 묻는다 */
 export async function promptSysvar(app: App, ctx: CommandContext, raw: string, arg?: string): Promise<void> {
@@ -607,7 +619,7 @@ export async function promptSysvar(app: App, ctx: CommandContext, raw: string, a
       pending = undefined;
     } else {
       // 글 변수는 "."으로 비운다(AutoCAD 문자열 변수의 "없음")
-      const none = browserTextVar(info.name) ? ' 또는 없음은 . 입력' : '';
+      const none = browserTextVar(info.name) || DOT_CLEARS.has(info.name) ? ' 또는 없음은 . 입력' : '';
       // 711차: 글 변수(PROJECTNAME 등)는 좌표 꼴 글(「1,250.00」·「10<45」)도 친 그대로 — 전에는 점으로 읽어 「1,250」이 됐다
       const r = await ctx.getPoint(`${info.name}에 대한 새 값 입력${none} <${ft(sysvarText(cur.value, cur.kind))}>:`, { allowText: true, preferNumber: true, rawText: cur.kind === 'string' });
       if ('enter' in r) return;

@@ -485,6 +485,7 @@ const CSS_IN = 'height:24px;background:var(--bg-input);color:var(--text);border:
  */
 function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void, typed: Map<string, string>): HTMLElement {
   const styles = [...st.doc.textStyles.values()].filter((t) => t.name && !(t.flags & 1)).map((t) => t.name);
+  const boxes = new Map<string, HTMLInputElement | HTMLSelectElement>();
   const rows = tab.map((f) => {
     const cur = vars[f.v] ?? DIM_VAR_DEFAULTS[f.v] ?? 0;
     let el: HTMLInputElement | HTMLSelectElement;
@@ -498,6 +499,14 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
           vars.DIMBLK = b1;
           vars.DIMSAH = 0;
         } else vars.DIMSAH = 1;
+      }
+      // 공차와 한계는 함께 켜지지 않는다(751차 — DIMTOL·DIMLIM 도움말). 같은 탭의 다른 칸도 끈 값으로 보인다
+      const other = v === 1 && f.v === 'DIMTOL' ? 'DIMLIM' : v === 1 && f.v === 'DIMLIM' ? 'DIMTOL' : '';
+      if (other) {
+        vars[other] = 0;
+        const box = boxes.get(other);
+        if (box instanceof HTMLInputElement) box.checked = false;
+        else if (box) box.value = '0';
       }
       change();
     };
@@ -536,7 +545,11 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         // 그 칸에 잇는다(aria-invalid·aria-describedby — 354차, WCAG 3.3.1). 맞는 값이면 뗀다. 대화 상자에는 한 탭 쪽만 있어 변수 이름이 id로 겹치지 않는다
         const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}` });
         i.addEventListener('change', () => {
-          if (f.kind === 'text') return set(i.value);
+          if (f.kind === 'text') {
+            // 마침표 하나는 비우기(751차 — SETVAR·DIMOVERRIDE와 같다)
+            if (i.value.trim() === '.') i.value = '';
+            return set(i.value);
+          }
           // 숫자 칸 읽기 parseDecimal(403차 — 전에는 Number가 빈 칸을 0으로·0x10을 16으로 조용히 썼고 전각 ３을 거절했다)
           const n = parseDecimal(i.value);
           if (Number.isNaN(n)) {
@@ -561,6 +574,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         el = i;
       }
     }
+    boxes.set(f.v, el);
     const row = h('label', { class: 'form-row ds-row' }, h('span', {}, f.label), el);
     // 받지 않은 글을 되놓고 같은 알림을 다시 단다(429차 — 칸 처리기를 한 번 부른다. 줄에 붙은 뒤라 오류 글이 칸 바로 뒤에 선다)
     const kept = typed.get(f.v);

@@ -15,7 +15,7 @@ import type { Camera, DocState, Tile } from './docstate';
 import type { LoadPreview } from './loadpreview';
 import { type OverlayScene, type PaperInfo, type ViewportXf, layoutViewports, paperInfo, viewportXf } from './scene';
 import type { DisplayList } from '../render/displaylist';
-import { AIM_HOLD_MS, aimCoverGap, aimPoint } from './aim';
+import { AIM_HOLD_MS, MENU_HOLD_MS, aimCoverGap, aimPoint } from './aim';
 import { type Box, placeLabel, placeTip } from './overlay-place';
 import { RightDragGesture } from './rightdrag';
 import { DEFAULT_SETTINGS, RightClickTimer, type Settings, crosshairArm, gripHalf, showSnapMarker, snapMarkerRadius, timedRightClick, wheelZoom } from './settings';
@@ -174,6 +174,8 @@ export class CadView {
   private aim: { id: number } | null = null;
   private aimTimer = 0;
   private aimRelease = false;
+  /** 이 누름이 길게 누르기 메뉴를 이미 열었는지(751차) */
+  private holdMenu = false;
   /** 손가락 하나를 누른 자리의 타일(touchTileAt): 다른 타일을 활성으로 바꾼 누르기면 'activate', 타일 고르기 중이면 그 번호 */
   private touchTile: number | 'activate' | null = null;
   /** 길게 눌러 정밀 조준을 쓸지(앱: 휴대폰 보기 모드이거나 명령이 입력을 기다릴 때). 없으면 쓰지 않는다 */
@@ -1656,7 +1658,7 @@ export class CadView {
     el.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       // 길게 눌러 조준하는 동안(안드로이드는 길게 누르면 메뉴를 보낸다) 메뉴를 띄우지 않는다
-      if (this.aim) return;
+      if (this.aim || (this.holdMenu && this.touches.size)) return;
       // 손가락을 누른 채 온 메뉴(안드로이드 길게 누르기 — 29차): 그 손가락을 떼는 것은 누르기로 치지 않는다(떼며 누른 것이 막 띄운 메뉴를 닫았다)
       if (this.touches.size && this.leftDown && !this.leftDown.dragging) {
         this.leftDown = null;
@@ -1666,6 +1668,14 @@ export class CadView {
       if (this.rightDrag.context(performance.now(), () => this.sendContext(ev)) !== 'pass') return;
       this.sendContext(ev);
     });
+    // 751차: 길게 눌러 메뉴를 연 손가락을 떼면 브라우저가 그 자리에 click을 만든다 — 손가락 밑에 뜬 항목(「왼쪽에 열 삽입」)이 눌렸다. 그 click을 막는다
+    el.addEventListener(
+      'touchend',
+      (ev) => {
+        if (this.holdMenu && ev.cancelable) ev.preventDefault();
+      },
+      { passive: false },
+    );
     window.addEventListener('pointerup', (ev) => {
       if (ev.button !== 2) return;
       const held = this.rightClick.up(performance.now());
@@ -1704,6 +1714,7 @@ export class CadView {
           this.startPinch();
         } else if (this.touches.size === 1) {
           this.leftDown = { x: p.x, y: p.y, dragging: false };
+          this.holdMenu = false;
           // 타일 뷰포트(243차): 마우스 누르기처럼 손가락이 닿은 타일을 본다(다른 타일이면 활성으로만 — 조준하지 않는다)
           this.touchTile = this.touchTileAt(p);
           if (this.touchTile === null) this.armAim(ev);
@@ -1895,25 +1906,34 @@ export class CadView {
 
   private spaceHeld = false;
 
-  /** 한 손가락을 눌렀을 때: 움직이지 않고 AIM_HOLD_MS 동안 누르고 있으면 정밀 조준 */
+  /** 한 손가락을 눌렀을 때: 움직이지 않고 AIM_HOLD_MS 동안 누르고 있으면 정밀 조준, 조준하지 않는 때면 MENU_HOLD_MS에 바로 가기 메뉴 */
   private armAim(down: PointerEvent): void {
     clearTimeout(this.aimTimer);
-    if (!this.aimEnabled?.()) return;
     const id = down.pointerId;
+    // 751차: 조준하지 않는 때(편집 화면의 명령 밖)는 길게 누르기가 오른쪽 클릭 — 고른 셀·객체의 바로 가기 메뉴다. 안드로이드는 브라우저가 contextmenu를 보내 그렇게 됐지만
+    // iOS Safari는 보내지 않아 메뉴를 열 길이 없었다. 먼저 온 contextmenu는 이 시계를 끈다
+    const aims = !!this.aimEnabled?.();
     this.aimTimer = window.setTimeout(() => {
       const ld = this.leftDown;
       const p = this.touches.get(id);
-      if (!ld || ld.dragging || this.touches.size !== 1 || !p || this.pinch) return;
-      this.aim = { id };
-      this.overlay.aim = true;
-      // 짧은 떨림으로 조준이 시작됐음을 알린다(지원하는 기기만)
+      if (!ld || ld.dragging || this.touches.size !== 1 || !p || this.pinch || (!aims && this.aimEnabled?.())) return;
+      // 짧은 떨림으로 조준·메뉴가 시작됐음을 알린다(지원하는 기기만)
       try {
         navigator.vibrate?.(12);
       } catch {
         /* 진동을 막은 브라우저 */
       }
+      if (!aims) {
+        // 그 손가락을 떼는 것은 누르기로 치지 않고, 뒤늦게 온 contextmenu로 메뉴를 다시 열지 않는다
+        this.leftDown = null;
+        this.holdMenu = true;
+        this.sendContext(down);
+        return;
+      }
+      this.aim = { id };
+      this.overlay.aim = true;
       this.aimMove(p, down);
-    }, AIM_HOLD_MS);
+    }, aims ? AIM_HOLD_MS : MENU_HOLD_MS);
   }
 
   /**

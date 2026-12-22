@@ -11,6 +11,7 @@
  */
 import { codePointsOf, insertAll, pushAll } from '../core/arrays';
 import { decodePercent, parseMText } from './mtext';
+import { readStack, unescapeStack } from './stack';
 
 // ---------------------------------------------------------------------------
 // 형식
@@ -336,10 +337,9 @@ function parseMTextRich(s: string, opt: ParseOpt): RichDoc {
         break;
       }
       case 'S': {
-        const [arg, j] = readUntil(s, i + 1, ';');
-        i = j - 1;
-        const m = /^(.*?)([/#^])(.*)$/s.exec(arg);
-        para.items.push({ k: 'stack', top: m ? m[1]! : arg, bot: m ? m[3]! : '', sep: (m?.[2] as StackSep) ?? '^', f });
+        const a = readStack(s, i + 1);
+        i = a.next - 1;
+        para.items.push({ k: 'stack', top: a.top, bot: a.bot, sep: a.sep ?? '^', f });
         break;
       }
       default:
@@ -576,7 +576,7 @@ function serializeText(doc: RichDoc): string {
 /** 쌓기 원문(\로 이스케이프) → 보이는 글자 */
 export function decodeStack(raw: string): string {
   // 쌓기 글자 수는 문자 내용을 따른다(조각으로 나눠 푼다 — 111차)
-  return codePointsOf(decodePercent(raw.replace(/\\(.)/g, '$1')).filter((c) => c >= 0));
+  return codePointsOf(decodePercent(unescapeStack(raw)).filter((c) => c >= 0));
 }
 
 /** 보이는 글자 → 쌓기 원문(/ # ^ ; \ 는 \로) */

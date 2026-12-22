@@ -31,6 +31,7 @@ import { registerAnnot2Leader } from './annot2-leader';
 import { registerAnnot2Misc } from './annot2-misc';
 import { registerDimFlip } from './dimflip';
 import { ft } from './filetext';
+import { dimPlainText } from './inquiry';
 
 const v3 = (p: Pt, z = 0): Vec3 => ({ x: p.x, y: p.y, z });
 
@@ -49,7 +50,7 @@ function dimsOf(app: App, handles: string[]): DimensionEntity[] {
 function shownText(app: App, d: DimensionEntity): string {
   const st = app.active!;
   try {
-    return storedDimensionText(measureVars(st.doc, d), 'radius', generateDimensionGeometry(st.doc, d).measurement, '').measured;
+    return dimPlainText(storedDimensionText(measureVars(st.doc, d), 'radius', generateDimensionGeometry(st.doc, d).measurement, '').mtext);
   } catch {
     return formatLength(d.measurement, st.units);
   }

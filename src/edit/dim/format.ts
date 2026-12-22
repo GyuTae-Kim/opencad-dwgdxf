@@ -42,6 +42,12 @@ function sep(s: string, dsep: number): string {
   return dsep && dsep !== 46 ? s.replace('.', String.fromCharCode(dsep)) : s;
 }
 
+/**
+ * 쌓는 글(\S 위^아래;) 안에 넣을 값 글(751차): 안에서 또 쌓지 못하고 `/`·`#`·`^`가 위아래를 나누는 글자라 분수를 푼 글로 쓰고 그 글자 앞에 `\`를 둔다
+ * (전에는 `\S8'-4{\H1x;\S3/4;}"^…`처럼 쌓은 글 안에 쌓은 분수가 들어가 건축·분수 단위의 한계·편차 치수가 `8'-4{H1x`로 보였다)
+ */
+const inStack = (s: string): string => s.replace(/[/#^]/g, '\\$&');
+
 /** 쌓은 분수 */
 function stackFrac(n: number, d: number, frac: number, tfac: number): string {
   if (frac === 2) return `${n}/${d}`;
@@ -206,8 +212,9 @@ export function formatAngleValue(rad: number, f: AngleFmt): string {
   return neg ? '-' + s : s;
 }
 
-/** DIMPOST·DIMAPOST: "<>"(또는 "[]") 앞뒤를 접두·접미로 */
+/** DIMPOST·DIMAPOST: "<>"(또는 "[]") 앞뒤를 접두·접미로. 마침표 하나는 없음(DIMAPOST 도움말: 끄려면 마침표 하나 — 751차, 전에는 `10.0.`) */
 function prePost(post: string, mark: string): { pre: string; suf: string } {
+  if (post === '.') return { pre: '', suf: '' };
   const i = post.indexOf(mark);
   if (i >= 0) return { pre: post.slice(0, i), suf: post.slice(i + mark.length) };
   return { pre: '', suf: post };
@@ -222,6 +229,8 @@ export interface DimText {
   mtext: string;
   /** 기본 측정 문자(재지정 전) */
   measured: string;
+  /** 사용자 문자의 `[]` 자리에 넣은 대체 단위 글(751차 — 그 자리가 있을 때만) */
+  alt?: string;
 }
 
 /**
@@ -238,6 +247,9 @@ export function storedDimensionText(r: RawVars, kind: DimKindName, stored: numbe
   return dimensionText({ ...r, DIMLFAC: 1 }, kind, stored, userText);
 }
 
+/** 사용자 문자가 측정값을 보이는가: `<>`(주 단위) 또는 `[]`(대체 단위 — 751차) */
+export const showsMeasure = (user: string): boolean => !user || user.includes('<>') || user.includes('[]');
+
 /** 치수 문자 만들기 */
 export function dimensionText(r: RawVars, kind: DimKindName, measurement: number, userText: string): DimText {
   const lunit = num(r.DIMLUNIT, 2);
@@ -250,9 +262,13 @@ export function dimensionText(r: RawVars, kind: DimKindName, measurement: number
     tfac: num(r.DIMTFAC, 1) || 1,
   };
   const tolFmt: UnitFmt = { ...primary, dec: num(r.DIMTDEC, primary.dec), zin: num(r.DIMTZIN, 0) };
+  // 편차·한계는 위아래로 쌓은 글이라 그 안의 분수는 푼 글로(751차 — inStack)
+  const flat = (f: UnitFmt): UnitFmt => ({ ...f, frac: 2 });
   const isAngle = kind === 'angular';
   let main: string;
   let value: number;
+  /** 대체 단위 글 `[254.0]`(각도 치수는 없음) */
+  let alt = '';
   const tolUp = num(r.DIMTP, 0);
   const tolDn = num(r.DIMTM, 0);
   const tfac = primary.tfac;
@@ -265,9 +281,16 @@ export function dimensionText(r: RawVars, kind: DimKindName, measurement: number
     const tf: AngleFmt = { ...af, dec: num(r.DIMTDEC, adec), zin: num(r.DIMTZIN, 0) };
     // 각도 치수의 공차 값(DIMTP·DIMTM)은 도 단위
     const rad = Math.PI / 180;
-    const tol = tolerance(r, (x) => formatAngleValue(x * rad, tf), (x) => formatAngleValue(value + x * rad, af), tolUp, tolDn, tfac);
+    const tol = tolerance(r, (x) => formatAngleValue(x * rad, tf), (x) => formatAngleValue(x * rad, tf), (x) => formatAngleValue(value + x * rad, af), tolUp, tolDn, tfac);
     if (tol.limits !== null) main = tol.limits;
     else main += tol.suffix;
+    // 751차: `<>`가 든 DIMPOST는 각도 치수에도 붙는다(DIMPOST 도움말 「각도 치수에는 <> 방식을 쓴다」 · 144차에 본 AutoCAD 블록 `60°'`).
+    // `<>` 없는 글(「mm」)은 길이의 접미로만 보고 전처럼 붙이지 않는다(정한 것)
+    const ps = String(r.DIMPOST ?? '');
+    if (ps.includes('<>')) {
+      const { pre, suf } = prePost(ps, '<>');
+      main = pre + main + suf;
+    }
   } else {
     value = Math.abs(measurement) * measureScale(r, kind);
     const rnd = num(r.DIMRND, 0);
@@ -278,45 +301,55 @@ export function dimensionText(r: RawVars, kind: DimKindName, measurement: number
     if (!pre && kind === 'diameter') pre = SYM_DIAMETER;
     if (kind === 'arc' && num(r.DIMARCSYM, 0) === 0) pre = SYM_ARC + pre;
     const lin = (x: number) => formatLinearValue(x, primary);
-    const tol = tolerance(r, (x) => formatLinearValue(x, tolFmt), (x) => lin(value + x), tolUp, tolDn, tfac);
+    const tol = tolerance(r, (x) => formatLinearValue(x, tolFmt), (x) => formatLinearValue(x, flat(tolFmt)), (x) => formatLinearValue(value + x, flat(primary)), tolUp, tolDn, tfac);
     main = pre + (tol.limits ?? lin(value) + tol.suffix) + post.suf;
-    if (num(r.DIMALT, 0)) {
+    // 751차: 사용자 문자의 `[]`는 대체 단위 자리 — DIMALT가 꺼져 있어도 보인다(도움말 DIMLINEAR 「대체 단위를 켜지 않았으면 대괄호를 넣어 보일 수 있다」)
+    const altOn = !!num(r.DIMALT, 0);
+    const altMark = userText.includes('[]');
+    if (altOn || altMark) {
       const au = OLD_UNIT[num(r.DIMALTU, 2)] ?? [2, 0];
-      const alt: UnitFmt = { unit: au[0], dec: num(r.DIMALTD, 2), zin: num(r.DIMALTZ, 0), dsep: primary.dsep, frac: au[1], tfac };
-      const altTol: UnitFmt = { ...alt, dec: num(r.DIMALTTD, alt.dec), zin: num(r.DIMALTTZ, 0) };
+      const altFmt: UnitFmt = { unit: au[0], dec: num(r.DIMALTD, 2), zin: num(r.DIMALTZ, 0), dsep: primary.dsep, frac: au[1], tfac };
+      const altTol: UnitFmt = { ...altFmt, dec: num(r.DIMALTTD, altFmt.dec), zin: num(r.DIMALTTZ, 0) };
       const f = num(r.DIMALTF, 25.4);
       let av = value * f;
       const arnd = num(r.DIMALTRND, 0);
       if (arnd > 0) av = Math.round(av / arnd + 1e-9) * arnd;
       const ap = prePost(String(r.DIMAPOST ?? ''), '[]');
-      const at = tolerance(r, (x) => formatLinearValue(x * f, altTol), (x) => formatLinearValue(av + x * f, alt), tolUp, tolDn, tfac);
-      main += ` [${ap.pre}${at.limits ?? formatLinearValue(av, alt) + at.suffix}${ap.suf}]`;
+      const at = tolerance(r, (x) => formatLinearValue(x * f, altTol), (x) => formatLinearValue(x * f, flat(altTol)), (x) => formatLinearValue(av + x * f, flat(altFmt)), tolUp, tolDn, tfac);
+      alt = `[${ap.pre}${at.limits ?? formatLinearValue(av, altFmt) + at.suffix}${ap.suf}]`;
+      // `<>`와 `[]`를 함께 쓴 글은 대체 단위를 `[]` 자리에 한 번만 보인다(DIMALT가 켜져 있어도 `<>`는 주 단위만 — 정한 것)
+      if (!altMark) main += ` ${alt}`;
     }
   }
   let text: string;
   if (!userText || userText === '<>') text = main;
   else if (userText === ' ') return { mtext: '', measured: main };
-  else text = userText.replace('<>', main);
-  return { mtext: text, measured: main };
+  else {
+    // 함수로 바꾼다(치수 글의 `$`가 바꾸기 꼴로 읽히지 않게)
+    text = userText.replace(/<>|\[\]/g, (m, at: number) => (m === '<>' ? (at === userText.indexOf('<>') ? main : m) : alt && at === userText.indexOf('[]') ? alt : m));
+  }
+  return alt && userText.includes('[]') ? { mtext: text, measured: main, alt } : { mtext: text, measured: main };
 }
 
-/** 공차·한계: limits가 있으면 측정값 대신, 아니면 suffix를 측정값 뒤에 */
+/** 공차·한계: limits가 있으면 측정값 대신, 아니면 suffix를 측정값 뒤에. fmtTol은 ± 한 값, fmtDev·fmtVal은 쌓는 글 안의 값(분수를 풀어 쓴 글) */
 function tolerance(
   r: RawVars,
   fmtTol: (x: number) => string,
+  fmtDev: (x: number) => string,
   fmtVal: (x: number) => string,
   tp: number,
   tm: number,
   tfac: number,
 ): { suffix: string; limits: string | null } {
   if (num(r.DIMLIM, 0)) {
-    return { suffix: '', limits: `{\\H${trimNum(tfac)}x;\\S${fmtVal(tp)}^${fmtVal(-tm)};}` };
+    return { suffix: '', limits: `{\\H${trimNum(tfac)}x;\\S${inStack(fmtVal(tp))}^${inStack(fmtVal(-tm))};}` };
   }
   if (!num(r.DIMTOL, 0)) return { suffix: '', limits: null };
   if (Math.abs(tp - tm) < 1e-12) return { suffix: `${SYM_PLUSMINUS}${fmtTol(Math.abs(tp))}`, limits: null };
   const sg = (x: number, plus: boolean) => {
-    const s = fmtTol(Math.abs(x));
-    if (/^[0.,]+$/.test(s) && !/[1-9]/.test(s)) return ` ${s}`;
+    const s = inStack(fmtDev(Math.abs(x)));
+    // 0으로 보이는 값은 부호 대신 빈칸 — 단위 글자가 붙는 꼴(`0"`·`0'-0"`·`0.0E+00`·`0°`)도(751차, 전에는 숫자뿐인 꼴만이라 건축·공학·각도의 0이 `-0"`)
+    if (!/[1-9]/.test(s.replace(/\\U\+[0-9A-Fa-f]{4}/g, ''))) return ` ${s}`;
     return (plus ? (x >= 0 ? '+' : '-') : x >= 0 ? '-' : '+') + s;
   };
   return { suffix: `{\\H${trimNum(tfac)}x;\\S${sg(tp, true)}^${sg(tm, false)};}`, limits: null };

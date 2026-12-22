@@ -5,7 +5,7 @@
 import type { BlockDef, CadDocument, DimensionEntity, Entity, LeaderEntity, MLeaderEntity, TableEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { dimDisplayText } from '../../app/inquiry';
-import { dimKindName, storedDimensionText } from '../dim/format';
+import { dimKindName, showsMeasure, storedDimensionText } from '../dim/format';
 import { measureScaleOf, measureVars } from '../dim/vars';
 import { cloneEntity, cloneEntityExcept, freshEntity } from './path';
 import {
@@ -162,13 +162,16 @@ function replaceDimNumber(texts: { text: string }[], find: string, rep: string):
   return hit;
 }
 
+/** 대체 단위 자리를 잠깐 비워 두는 글자(사용자 영역 글자 — 치수 문자에 쓰이지 않는다) */
+const ALT_HOLD = String.fromCharCode(0xe751);
+
 /**
  * 치수 블록의 숫자 문자를 새 측정값으로 바꾼다(재지정 문자 없이 측정값을 보일 때만).
  * 먼저 치수 생성기가 블록에 쓰는 측정 문자(피트·인치·분수·공차·대체 단위 꼴째 — 147차)를, 다음에 치수 스타일로 서식한 값의 숫자를 블록 문자의 서식 코드 밖에서 찾고,
  * 없으면 블록 문자 안에서 옛 값과 같은 숫자(그 자릿수로 반올림)를 찾아 같은 자릿수로 바꾼다.
  */
 export function updateDimNumber(doc: CadDocument, before: DimensionEntity, after: DimensionEntity, ents: Entity[]): void {
-  if (!(before.text === '' || before.text.includes('<>'))) return;
+  if (!showsMeasure(before.text)) return;
   if (!Number.isFinite(before.measurement) || !Number.isFinite(after.measurement)) return;
   const da = dimDisplayText(doc, before);
   const db = dimDisplayText(doc, after);
@@ -178,8 +181,16 @@ export function updateDimNumber(doc: CadDocument, before: DimensionEntity, after
   const texts = ents.filter((e): e is Extract<Entity, { type: 'TEXT' | 'MTEXT' }> => e.type === 'MTEXT' || e.type === 'TEXT');
   // 생성기의 측정 문자: 전에는 아래 숫자 정규식이 건축 단위의 피트만 바꿔 `2'-2"` → `4'-2"`, 쌓은 분수는 그대로 두었다(146·147차에 잼 — 실제 도면 치수를 옮기거나 늘일 때)
   const kind = dimKindName(before);
-  const sa = storedDimensionText(measureVars(doc, before), kind, da.value, '').measured;
-  const sb = storedDimensionText(measureVars(doc, after), kind, db.value, '').measured;
+  const ta = storedDimensionText(measureVars(doc, before), kind, da.value, before.text.includes('[]') ? before.text : '');
+  const tb = storedDimensionText(measureVars(doc, after), kind, db.value, before.text.includes('[]') ? before.text : '');
+  const sa = ta.measured;
+  const sb = tb.measured;
+  // 751차: 사용자 문자의 `[]` 자리(대체 단위)도 새 값으로 — 먼저 그 자리를 비워 두어 주 단위 숫자가 그 안에서 잡히지 않게 한다
+  if (ta.alt && tb.alt && replaceDimNumber(texts, ta.alt, ALT_HOLD)) {
+    const shown = before.text.includes('<>') ? sa === sb || replaceDimNumber(texts, sa, sb) : true;
+    replaceDimNumber(texts, ALT_HOLD, tb.alt);
+    if (shown) return;
+  }
   if (sa && sa !== sb && replaceDimNumber(texts, sa, sb)) return;
   const num = /[-+]?\d[\d.,']*/;
   const na = num.exec(a)?.[0];

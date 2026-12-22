@@ -13,6 +13,7 @@
  */
 import { parseLength } from '../../core/units';
 import { mtextPlainLines } from '../../io/mtextplain';
+import { replaceStacks } from '../../text/stack';
 import { FIELD_ERROR, escapeMText } from '../field/evaluate';
 import { type NumberFormatContext, formatNumber } from '../field/format';
 import { type CellRef, type FormulaArg, type FormulaNode, formulaOf, parseFormula } from './formula';
@@ -20,7 +21,7 @@ import { type TableData, anchorOf, cellIndex, cloneTable } from './model';
 
 /** 셀 글을 숫자로 읽는다. 숫자가 아니면 null */
 export function cellNumber(text: string, nc: NumberFormatContext): number | null {
-  const s = mtextPlainLines(text.replace(/\\S([^;]*);/g, (_, f: string) => ` ${f.replace(/[\^#]/g, '/')} `))
+  const s = mtextPlainLines(replaceStacks(text, (top, bot, sep) => ` ${top}${sep ? '/' : ''}${bot} `))
     .join(' ')
     .trim();
   if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s)) return Number(s);
