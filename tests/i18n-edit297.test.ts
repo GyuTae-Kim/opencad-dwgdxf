@@ -185,7 +185,7 @@ describe('수정(편집) 명령 묶음의 번역과 296차 한도 밖 오역(297
     for (const l of LANGS) expect(dict[l]['투영 옵션 입력 ['], l).toMatch(/projection|Projektion|投影/i);
     // 모깎기는 Abrunden(고기 Filet이 아니다 — 「모깎기(F)」·「…모깎기하지 않았습니다」), 폴리선 끝 모깎기는 verrundet(gefüllt가 아니다)
     expect([de['모깎기'], de['모깎기 (F)']]).toEqual(['Abrunden', 'Abrunden (F)']);
-    expect(de['폴리선의 끝 세그먼트만 모깎기·모따기할 수 있습니다.']).toContain('verrundet');
+    expect(de['폴리선의 끝 세그먼트만 모깎기·모따기할 수 있습니다.']).toContain('abgerundet');
     expect(ja['같은 객체의 같은 세그먼트는 모깎기·모따기할 수 없습니다.']).toContain(`${ja['모깎기']}・${ja['모따기']}`);
     // 간격띄우기(offset)는 versetzen(verschieben = 이동이 아니다), 끊기점은 Trennpunkt, 모따기 거리는 Fasenabstand(길이 Fasenlänge가 아니다)
     expect(de['해당 객체를 간격띄우기할 수 없습니다.']).toContain('versetzt');

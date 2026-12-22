@@ -186,7 +186,7 @@ describe('이미지·PDF 언더레이·도면 비교·계산기 묶음의 번역
     expect(zh['자르기 경계가 없습니다.']).toBe(`无${zh['자르기\u{2060}']}边界。`);
     expect(de['이미지 {0}개에 적용합니다.']).toBe('Wird auf {0} Bilder angewendet.');
     expect(zh['PDF 파일({0})이 연결되지 않았습니다. EXTERNALREFERENCES(XR)에서 파일을 연결하십시오.']).toBe('PDF 文件 ({0}) 未连接。请在 EXTERNALREFERENCES (XR) 中链接文件。');
-    // -COMPARE 설정 통째 = 옵션 조각의 낱말(특성 Properties·Eigenschaften, 앞 Vordergrund·前置, 구름형 리비전 雲型リビジョン·云状修订)
+    // -COMPARE 설정 통째 = 옵션 조각의 낱말(특성 Properties·Eigenschaften, 앞 Vordergrund·前置, 구름형 리비전 雲マーク·修订云线)
     const SET = '설정 옵션 입력 [문자(T)/해치(H)/특성(P)/허용 오차(O)/구름형 리비전(R)/쉐이프(S)/여백(M)/앞(F)]:';
     expect(en[SET]).toContain('/Properties (P)/');
     expect(de[SET]).toContain(`/${de['특성(P)']}/`);
@@ -197,7 +197,7 @@ describe('이미지·PDF 언더레이·도면 비교·계산기 묶음의 번역
     const SNAP = '스냅샷 "{0}"을(를) 열었습니다: 현재 도면에서만 {1}개, 차이 없음 {2}개, 비교 도면에서만 {3}개, 구름형 리비전 {4}개. QSAVE나 SAVEAS로 저장하십시오.';
     expect(ja[SNAP]).toContain(`${ja['구름형 리비전']} {4}個`);
     expect(zh[SNAP]).toContain(`{4} 个${zh['구름형 리비전']}`);
-    for (const d of [ja, zh]) expect([d[SNAP], d[SET]].join('')).not.toMatch(/雲マーク|云版本|云图修订/);
+    for (const d of [ja, zh]) expect([d[SNAP], d[SET]].join('')).not.toMatch(/リビジョン|云状修订|云版本|云图修订/);
     expect(zh['비교된 도면에만 있는 객체가 없습니다.']).toBe('没有仅存在于比较图纸中的对象。');
     // 같은 계보 꼬리: 핸들 = 객체 핸들(de Handle·zh 句柄 — 그립 Griff·手柄이 아니다), 맞추기 = 짝 맞춤(matched·abgleichen·匹配 — fit·拟合이 아니다)
     for (const k of [LIN1, LIN2]) {

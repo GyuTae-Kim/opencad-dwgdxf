@@ -114,7 +114,7 @@ describe('치수 묶음의 번역(287차)', () => {
       }
     }
     expect(left).toEqual([]);
-    expect(show(NEW_WHOLE[0]!, 'en')).toBe('Specify location for dimension line or [Multiline (M)/Text (T)/Angle (A)/Horizontal (H)/Vertical (V)/Rotate (R)]:');
+    expect(show(NEW_WHOLE[0]!, 'en')).toBe('Specify location for dimension line or [Mtext (M)/Text (T)/Angle (A)/Horizontal (H)/Vertical (V)/Rotate (R)]:');
     expect(guardedTranslate(`${ft('ISO-25')} (현재)  · 3`, 'de')).toBe('ISO-25 (aktuell) · 3');
     expect(translate('새 치수의 도면층 = 현재 사용', 'zh-CN')).toBe('新标注的图层 = 使用当前');
   });

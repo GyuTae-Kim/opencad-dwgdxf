@@ -429,7 +429,7 @@ describe('파일·출력·도면에 쓰는 앱 글과 pre·svg 칸은 화면 언
   it('그릴 수 없는 낱말만 영어로 — 파일(CSV)은 글꼴과 상관없이 화면 언어', () => {
     const first = (lang: string, site: string) => linesOf(at[lang]!.text[site]);
     expect(first('zh-CN', 'DATAEXTRACTION .csv')[0]).toBe('计数,类型,名称,图层');
-    expect(first('zh-CN', 'DATAEXTRACTION 표').slice(0, 5)).toEqual(['Data Extraction', 'Count', 'Type', 'Name', 'Layers']);
+    expect(first('zh-CN', 'DATAEXTRACTION 표').slice(0, 5)).toEqual(['Data Extraction', 'Count', 'Type', 'Name', 'Layer']);
     expect(first('ja', 'DATAEXTRACTION .csv')[0]).toBe('個数,種類,名前,画層');
     expect(first('ja', 'DATAEXTRACTION 표').slice(0, 5)).toEqual(['データ抽出', 'Count', '種類', '名前', '画層']);
     expect(first('ja', '플롯 스탬프')).toEqual(['house.dwg, モデル, <DATE>, DWG To PDF.pc3, 用紙に合わせる']);

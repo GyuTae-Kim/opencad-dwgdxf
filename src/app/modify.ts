@@ -916,7 +916,8 @@ export function registerModifyCommands(app: App): void {
   app.register({
     name: 'SCALE',
     aliases: ['SC'],
-    title: '축척',
+    // 끝의 U+2060(보이지 않는 글자)은 비율을 뜻하는 칸·옵션 「축척」(Maßstab·尺度·比例)과 사전 열쇠를 가른다(CLIP의 자르기와 같은 꼴 — 742차)
+    title: '축척\u{2060}',
     async run(ctx) {
       const st = app.active!;
       const hs = await selectEditable(app, ctx);
@@ -2003,7 +2004,7 @@ export function registerModifyCommands(app: App): void {
         { key: 'ST', label: '신축' },
         { key: 'MO', label: '이동' },
         { key: 'RO', label: '회전' },
-        { key: 'SC', label: '축척' },
+        { key: 'SC', label: '축척\u{2060}' },
         { key: 'MI', label: '대칭' },
       ];
       let mi = 0;

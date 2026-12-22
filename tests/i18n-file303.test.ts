@@ -250,7 +250,7 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(en['"{0}"을(를) 넣지 못했습니다: {1}']).toContain(en['전송 보고서를 패키지에 넣기']!.split(' ')[0]!.toLowerCase());
     expect(zh['"{0}"을(를) 넣지 못했습니다: {1}']).toContain('放入');
     expect(zh['전송 보고서를 패키지에 넣기']).toContain('放入');
-    // 묶음의 나머지: PDF 쪽 Page(Strip 띠가 아니다), RECOVER 검사(명령꼴 Examine이 아니다), 주제 Subject, 지금 now·今すぐ, 일본어 플롯 プロット(印刷 인쇄가 아니다)·찾음·이름 바꾸기 단추
+    // 묶음의 나머지: PDF 쪽 Page(Strip 띠가 아니다), RECOVER 검사(명령꼴 Examine이 아니다), 주제 Subject, 지금 now·今すぐ, 일본어 플롯 印刷(742차 — AutoCAD 일본어판)·찾음·이름 바꾸기 단추
     expect(en['쪽(1~{0})']).toMatch(/^Page /);
     expect(en['{0}을(를) 열었습니다. 도면을 검사합니다.']).toContain('Checking');
     expect(en['복구(파일 열고 검사)…']).toContain('check');

@@ -136,7 +136,7 @@ describe('지시선·표·공차·필드 주석 묶음의 번역과 299차가 �
     // MLEADEREDIT 지시선 添加引线(前导线 앞 채움선이 아니다), MLEADERALIGN 현재 간격두기 사용, MLEADERCOLLECT 줄바꿈 Wrap·环绕(줄바꿈 문자가 아니다)·독일어 다중 지시선
     expect(at('zh-CN', MLE)).toContain('[添加引线(A)/');
     expect(at('de', MLAL)).toContain('/Aktuellen Abstand verwenden (U)]');
-    expect(at('de', MLC)).toContain('Multileader-Platzierung angeben oder [');
+    expect(at('de', MLC)).toContain('Platzierung der Multi-Führungslinien angeben oder [');
     expect(at('zh-CN', MLC)).toContain('/环绕(W)]');
     // 뒤 글(「]:」)은 번역층이 통째 열쇠 번역의 끝(중국어는 전각 「：」)을 따른다
     expect(at('zh-CN', MLC_W)).toBe('指定环绕宽度或 [编号(N)]：');
@@ -187,7 +187,7 @@ describe('지시선·표·공차·필드 주석 묶음의 번역과 299차가 �
     expect(tr('en')('위에 행 삽입: 표 4행 3열')).toBe('Insert row above: table of 4 row(s) × 3 column(s)');
     expect(tr('de')('셀 정렬: 표 3행 3열')).toBe('Zellausrichtung: Tabelle mit 3 Zeile(n) × 3 Spalte(n)');
     expect(tr('ja')('셀 문자 색상: 표 2행 2열')).toBe('セルの文字の色：表2行2列');
-    expect(tr('zh-CN')('내용: 여러 줄 문자, 문자 높이 2.5, 화살촉 크기 3, 연결선 8, 축척 1')).toBe('内容：多行文本，文本高度2.5，箭头大小3，基线8，比例1');
+    expect(tr('zh-CN')('내용: 여러 줄 문자, 문자 높이 2.5, 화살촉 크기 3, 연결선 8, 축척 1')).toBe('内容：多行文字，文字高度2.5，箭头大小3，基线8，比例1');
     expect(tr('ja')('내용: 블록, 문자 높이 2.5, 화살촉 크기 3, 연결선 없음, 축척 1')).toBe('内容: ブロック、文字高さ 2.5、矢印サイズ 3、接続線 なし、尺度 1');
     expect(tr('en')('내용: 없음, 문자 높이 2.5, 화살촉 크기 3, 연결선 없음, 축척 1')).toBe('Content: None, text height 2.5, arrowhead size 3, landing None, scale 1');
     expect(tr('en')(`${ft('Standard')}  (현재)`)).toContain('(current)');
@@ -234,7 +234,7 @@ describe('지시선·표·공차·필드 주석 묶음의 번역과 299차가 �
     for (const l of ['ja', 'zh-CN', 'de'] as const) expect(dict[l]['정렬 입력 ['], l).toBe(dict[l]['자리맞추기 입력 [']);
     expect(en['정렬 입력 [']).toBe('Enter alignment [');
     expect(de['Enter 아래 셀 · Alt+Enter 줄 바꿈 · Tab 다음 셀 · Ctrl+Enter 확인']).toMatch(/^Eingabetaste .* · Alt\+Eingabetaste /);
-    expect(de['다중 지시선 배치 지정 또는 [']!.startsWith(de['다중 지시선']!)).toBe(true);
+    expect(de['다중 지시선 배치 지정 또는 [']).toContain(de['다중 지시선']!);
     expect(de['첫 번째 지시선 점 지정 또는 [']).toBe(de[QL]!.slice(0, de[QL]!.indexOf('[') + 1));
     expect(de['지시선 연결선 먼저']).toBe(de['내용 먼저']!.replace('Inhalt', 'Führungslinien-Anbindung'));
     expect(de['지시선 연결선 위치 지정']).toContain('Führungslinien-Anbindung');

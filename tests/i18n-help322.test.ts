@@ -119,15 +119,15 @@ describe('도움말(F1) 명령 표의 번역(322차)', () => {
     expect(ja[LISP_BACK]).toBe('{0} コマンドを戻しました。AutoLISPコマンドは (c:{1}) として呼び出してください。');
     for (const l of LANGS) expect(dict[l][LISP_BACK], l).toContain('(c:{1})');
     // 플롯 스타일 모드 변환: 같은 사전 「플롯 스타일 변환」의 낱말(바꾸어 놓기 切り替え·切换이 아니다)
-    expect(ja['플롯 스타일 변환']).toBe('プロットスタイルの変換');
-    expect(ja['플롯 스타일 모드 변환']).toBe('プロットスタイルモードの変換');
+    expect(ja['플롯 스타일 변환']).toBe('印刷スタイルの変換');
+    expect(ja['플롯 스타일 모드 변환']).toBe('印刷スタイルモードの変換');
     expect(zh['플롯 스타일 변환']).toBe('转换打印样式');
     expect(zh['플롯 스타일 모드 변환']).toBe('转换打印样式模式');
-    // 중국어 여러 줄(MLINE)은 多线 — 多行은 여러 줄 문자(MTEXT 多行文本)의 낱말
-    expect([zh['여러 줄'], zh['여러 줄 문자']]).toEqual(['多线', '多行文本']);
+    // 중국어 여러 줄(MLINE)은 多线 — 多行은 여러 줄 문자(MTEXT 多行文字)의 낱말
+    expect([zh['여러 줄'], zh['여러 줄 문자']]).toEqual(['多线', '多行文字']);
     expect([zh['여러 줄 스타일'], zh['여러 줄 편집'], zh['여러 줄 편집(명령행)']]).toEqual([zh['다중선 스타일'], '多线编辑', '多线编辑（命令行）']);
-    // QTEXT: 같은 사전 「빠른 문자 변수(…)」 快速文本变量 — 「입력」이 붙지 않는다
-    expect(zh['빠른 문자']).toBe('快速文本');
+    // QTEXT: 같은 사전 「빠른 문자 변수(…)」 快速文字变量 — 「입력」이 붙지 않는다
+    expect(zh['빠른 문자']).toBe('快速文字');
     expect(zh['빠른 문자 변수(0 끄기, 1 켜기)']!.startsWith(zh['빠른 문자']!)).toBe(true);
     // XCLIP 자르기는 裁剪(같은 사전 XCLIP 조각 「자르기 경계 지정 또는 [」) — 修剪은 TRIM의 낱말
     expect(src('app/xclip.ts')).toContain(`'${XCLIP_ASK}'`);

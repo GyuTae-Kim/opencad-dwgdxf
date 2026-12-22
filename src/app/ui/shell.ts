@@ -199,7 +199,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           [
             { cmd: 'ROTATE', label: '회전', icon: 'rotate', tip: '회전 (RO)' },
             { cmd: 'MIRROR', label: '대칭', icon: 'mirror', tip: '대칭 (MI)' },
-            { cmd: 'SCALE', label: '축척', icon: 'scale', tip: '축척 (SC)' },
+            { cmd: 'SCALE', label: '축척\u{2060}', icon: 'scale', tip: '축척 (SC)' },
           ],
           [
             {
@@ -269,7 +269,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
         ],
       },
       {
-        title: '도면층',
+        title: '도면층\u{2060}',
         large: [{ cmd: 'LAYER', label: '도면층 특성', icon: 'layers', tip: '도면층 목록에서 켜기·동결·잠금·색을 바꿉니다 (LA)' }],
         custom: 'layer',
         cols: [

@@ -119,8 +119,8 @@ describe('명령행 맞춤·지시선 주석 옵션 열쇠(121차)', () => {
     expect(translate('주석 문자의 첫 번째 행 입력 또는 <옵션>:', 'de')).toBe('Erste Zeile des Maßtexts eingeben oder <Optionen>:');
     expect(translate('주석 문자의 첫 번째 행 입력 <여러 줄 문자>:', 'de')).toBe('Erste Zeile des Beschriftungstexts eingeben <Mehrzeiliger Text>:');
     // 중국어 첫 줄 프롬프트는 기본값 꺾쇠를 지킨다(명령행이 < >를 읽는다)
-    expect(translate('주석 문자의 첫 번째 행 입력 또는 <옵션>:', 'zh-CN')).toBe('输入第一行注释文本或 <选项>：');
-    expect(translate('주석 문자의 첫 번째 행 입력 <여러 줄 문자>:', 'zh-CN')).toBe('输入第一行注释文本 <多行文本>：');
+    expect(translate('주석 문자의 첫 번째 행 입력 또는 <옵션>:', 'zh-CN')).toBe('输入第一行注释文字或 <选项>：');
+    expect(translate('주석 문자의 첫 번째 행 입력 <여러 줄 문자>:', 'zh-CN')).toBe('输入第一行注释文字 <多行文字>：');
   });
 
   it('명령행(조각마다 옮김): 중국어 -PLOT 布满·TEXT 调整, 영어 LEADER Annotation, 한국어 화면은 그대로', async () => {

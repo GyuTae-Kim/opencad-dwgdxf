@@ -139,7 +139,7 @@ describe('파라메트릭 구속 묶음의 번역과 306차가 남긴 것(307차
     expect(tr('zh-CN')('일치 적용')).toBe('应用重合');
     expect(tr('ja')('수직(참조)')).toBe('垂直（参照）');
     expect(tr('en')('대칭 구속조건')).toBe('Symmetric constraint');
-    expect(tr('de')(`${ft('d2')}: 순환 참조입니다: d1 → d2 → d1`)).toBe('d2: Zirkelverweis: d1 → d2 → d1');
+    expect(tr('de')(`${ft('d2')}: 순환 참조입니다: d1 → d2 → d1`)).toBe('d2: Zirkelreferenz: d1 → d2 → d1');
     expect(tr('zh-CN')('(빈 이름): 이름을 입력하십시오.')).toBe('（空名）：请输入名称。');
     expect(tr('en')(NOTICES[2]!)).toBe(
       'Note: Read 3 constraints and 2 user parameters from the AutoCAD constraint group. You can edit them with the constraint bar or PARAMETERS; saving updates them in AutoCAD format.',
@@ -248,7 +248,7 @@ describe('파라메트릭 구속 묶음의 번역과 306차가 남긴 것(307차
     expect(de[EXPR]).toContain('sqrt');
     expect(de['구속조건 유형 입력 [{0}] <일치>:']).toBe(`${de['구속조건 유형 입력 [']}{0}] <${strip(de['일치(C)'])}>:`);
     expect(de['직교 객체는 공유 교차점이 있어야 함']!.startsWith(`${de['직교 구속']!.split(' ')[0]} Objekte`)).toBe(true);
-    expect(de['순환 참조입니다: {0}']).toBe('Zirkelverweis: {0}');
+    expect(de['순환 참조입니다: {0}']).toBe('Zirkelreferenz: {0}');
   });
 
   it('새 열쇠는 조각·틀 번역에서 만든 꼴이다(구속 옵션·통째 프롬프트·설정 칸·명령 제목·유형 칸·오류 줄·안내)', () => {

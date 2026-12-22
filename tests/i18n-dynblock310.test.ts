@@ -47,7 +47,7 @@ describe('동적 블록·블록 편집기·그룹 묶음의 번역과 309차가 
     expect(zh['참조 편집 흐림 정도']).toBe(`${zh['참조 편집']}${zh['흐리기']}`);
     for (const l of LANGS) expect(dict[l]['참조 편집 흐림 정도'], l).not.toMatch(/Blur|Weichzeichnen|ぼかし|模糊/);
     // 도면 공간 한계 = 「모형 공간 한계」 꼴(한계 Grenzen — 구속 Beschränkung이 아니다), 도면 공간 Papierbereich
-    expect(de['도면 공간 한계 재설정:']).toBe(de['모형 공간 한계 재설정:']!.replace('Modellraum', `${de['도면 공간']}s`));
+    expect(de['도면 공간 한계 재설정:']).toBe(de['모형 공간 한계 재설정:']!.replace('Modellbereich', de['도면 공간']!));
     // TRIM·EXTEND 앞 글 = 옵션 목록 앞 조각(「… 또는 [」, 297차)의 앞부분(자르기 trim·トリム·修剪·stutzen, 연장 extend·延伸·verlängern)
     const OR: Record<Lang, string> = { en: ' or [', de: ', oder [', ja: '、または [', 'zh-CN': '或 [' };
     for (const l of LANGS) expect(dict[l][`${T} 또는 [`], l).toBe(dict[l][T] + OR[l]);
@@ -118,8 +118,8 @@ describe('동적 블록·블록 편집기·그룹 묶음의 번역과 309차가 
     // 고칠 특성 입력(-DYNPROPS): 통째 = 앞 조각 + 옵션 + 「] <종료>:」(특성 = 「동적 블록 특성」의 낱말 — 속성 attribute·특징 特征이 아니다)
     const P = '고칠 특성 입력 [';
     for (const l of LANGS) expect(dict[l][`${P}{0}] <종료>:`], l).toBe(`${dict[l][P]}{0}${dict[l]['] <종료>:']}`);
-    expect([en[P], de[P], ja[P], zh[P]]).toEqual(['Enter property to modify [', 'Zu ändernde Eigenschaft eingeben [', '修正するプロパティを入力 [', '输入要修改的属性 [']);
-    expect([en[P], de[P], ja[P], zh[P]].join('')).not.toMatch(/attribute|Attribut|Feature|特性|特征|修复|repar/);
+    expect([en[P], de[P], ja[P], zh[P]]).toEqual(['Enter property to modify [', 'Zu ändernde Eigenschaft eingeben [', '修正するプロパティを入力 [', '输入要修改的特性 [']);
+    expect([en[P], de[P], ja[P], zh[P]].join('')).not.toMatch(/attribute|Attribut|Feature|属性|特征|修复|repar/);
     // BCLOSE 저장 줄: 고쳤습니다 = 바꿨다(BEDIT 안내 「블록 정의를 고칩니다」 Modify·Ändern)
     expect([en['블록 {0}을(를) 고쳤습니다.'], de['블록 {0}을(를) 고쳤습니다.']]).toEqual(['Modified block {0}.', 'Block {0} geändert.']);
     expect(en[BE]).toMatch(/^Modify /);
@@ -128,7 +128,7 @@ describe('동적 블록·블록 편집기·그룹 묶음의 번역과 309차가 
     expect(ja[BE]).toContain('更新');
     expect(en[BE]).toContain('Closing updates all references to this block.');
     expect(de[BE]).toContain('Durch das Schließen werden alle Referenzen dieses Blocks aktualisiert.');
-    expect(zh[BE]).toContain('关闭后，此块的所有引用都将更新。');
+    expect(zh[BE]).toContain('关闭后，此块的所有参照都将更新。');
     expect([en[BE], de[BE], zh[BE]].join('')).not.toMatch(/replace|ersetzt|替换|此块中/);
     // 상태(가시성·조회 그립 — 「가시성 상태」 Sichtbarkeitsstatus·可視性状態): 나라 Staat·ステータス가 아니다
     expect(de['목록에서 상태를 고르십시오.']).toBe('Wählen Sie einen Status aus der Liste aus.');

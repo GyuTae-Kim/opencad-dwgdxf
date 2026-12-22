@@ -76,8 +76,8 @@ describe('주석 축척·축척 목록 묶음의 번역과 311차가 남긴 「�
     expect([zh[SKIP[1]], zh[SKIP[4]]]).toEqual(['已排除块内无法复制的对象（{0}）。', '已排除无法复制的对象（{0}）。']);
     // 결합 줄: 결합(bind)은 그대로(295·304차), 일본어 差し引いた(빼기 셈)가 아니다
     expect(en[SKIP[0]]).toBe('When binding "{0}", {1} object(s) that could not be copied (multileaders, images, tables, etc.) were left out.');
-    expect(de[SKIP[0]]).toBe('Beim Binden von „{0}“ wurden {1} Objekt(e), die nicht übernommen werden konnten (Multiführungslinien, Bilder, Tabellen usw.), ausgelassen.');
-    expect(ja[SKIP[0]]).toBe('「{0}」をバインドするときに移せないオブジェクト {1} 個（複数引出線・画像・表など）を除外しました。');
+    expect(de[SKIP[0]]).toBe('Beim Binden von „{0}“ wurden {1} Objekt(e), die nicht übernommen werden konnten (Multi-Führungslinien, Bilder, Tabellen usw.), ausgelassen.');
+    expect(ja[SKIP[0]]).toBe('「{0}」をバインドするときに移せないオブジェクト {1} 個（マルチ引出線・画像・表など）を除外しました。');
     expect(zh[SKIP[0]]).toBe('绑定“{0}”时，已排除 {1} 个无法复制的对象（多重引线、图像、表格等）。');
     // 추가할 축척(OBJECTSCALE 「객체에 축척 추가」 목록 머리): 중국어 = 「축척 추가」 添加比例 + 311차 「Ctrl 或 Shift 键可多选」, 독일어 = Maßstab + 「Strg oder Umschalt für mehrere」
     expect(src('app/annoscale-ui.ts')).toContain("h('div', { class: 'u2-note' }, '추가할 축척(Ctrl·Shift로 여러 개)')");
