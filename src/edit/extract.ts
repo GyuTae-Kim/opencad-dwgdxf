@@ -62,7 +62,8 @@ export function kindName(type: string): string {
   return KIND[type] ?? type;
 }
 
-export function extractData(doc: CadDocument, entities: readonly Entity[], opt: ExtractOptions): ExtractResult {
+/** word: 열 머리글·종류 이름을 화면 언어로 옮기는 함수(741차 — 앱은 uiText, 도면에 그리는 표는 drawnText). 없으면 한국어 */
+export function extractData(doc: CadDocument, entities: readonly Entity[], opt: ExtractOptions, word: (ko: string) => string = (ko) => ko): ExtractResult {
   const list = opt.blocksOnly ? entities.filter((e): e is InsertEntity => e.type === 'INSERT') : entities;
   // 속성 태그(처음 나온 순서)
   const tags: string[] = [];
@@ -73,7 +74,15 @@ export function extractData(doc: CadDocument, entities: readonly Entity[], opt: 
           const t = a.tag?.toUpperCase();
           if (t && !tags.includes(t)) tags.push(t);
         }
-  const columns = [opt.combine ? '개수' : null, opt.blocksOnly ? '이름' : '종류', opt.blocksOnly ? null : '이름', opt.layer ? '도면층' : null, ...tags].filter((c): c is string => c !== null);
+  const heads = [opt.combine ? '개수' : null, opt.blocksOnly ? '이름' : '종류', opt.blocksOnly ? null : '이름', opt.layer ? '도면층' : null].filter((c): c is string => c !== null);
+  const columns = [...heads.map(word), ...tags];
+  // 종류 이름은 종류마다 한 번만 옮긴다(객체 수십만 개)
+  const kinds = new Map<string, string>();
+  const kindOf = (type: string): string => {
+    let k = kinds.get(type);
+    if (k === undefined) kinds.set(type, (k = KIND[type] ? word(KIND[type]) : type));
+    return k;
+  };
   const rowsOf = (e: Entity): string[] => {
     const ins = e.type === 'INSERT' ? (e as InsertEntity) : null;
     const name = ins ? blockDisplayName(doc, ins) : '';
@@ -81,7 +90,7 @@ export function extractData(doc: CadDocument, entities: readonly Entity[], opt: 
       const a = ins?.attribs.find((x) => x.tag?.toUpperCase() === t);
       return a ? (a.mtext?.text ?? a.text ?? '') : '';
     });
-    const head = opt.blocksOnly ? [name] : [kindName(e.type), name];
+    const head = opt.blocksOnly ? [name] : [kindOf(e.type), name];
     return [...head, ...(opt.layer ? [e.layer] : []), ...vals];
   };
   const raw = list.map(rowsOf);

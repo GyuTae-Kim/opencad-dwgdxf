@@ -230,7 +230,8 @@ describe('숫자 표시 일관성(464차)', () => {
     // 560차: 디자인센터 블록 기준점 둘이 formatLength(그 도면 단위)로 — 213 → 211
     // 562차: 디자인센터 스타일 설명 값 글 도우미 하나(그 값을 보이는 관리자와 같은 수 꼴) — 211 → 212
     // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(211);
+    // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(210);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -311,7 +312,7 @@ const TO_FIXED: Record<string, number> = {
   'sysvars.ts': 3, // 변수 값(AutoCAD 꼴)
   'propcmds.ts': 3, // 물음 기본값
   'hatchedit.ts': 3, // 입력 칸·물음 기본값
-  'commands.ts': 3, // MASSPROP 보통 값·주 방향 성분 — 지수 꼴은 formatLength(464차)
+  'commands.ts': 2, // MASSPROP 보통 값·주 방향 성분(741차: 두 방향 줄이 함수 하나로) — 지수 꼴은 formatLength(464차)
   'blockinsert.ts': 3, // 입력 칸
   'app.ts': 2, // 추적 열쇠 둘(칸 없는 점 물음 툴팁 각도는 507차부터 units.ts dirDegText — 한 바퀴 접기. 자리 꼴은 417차 판단 그대로 — 사용자 결정 거리)
   'ucs.ts': 2, // X축 각도 — 결정 거리(AUPREC 따를지), 원점은 formatLength(464차)

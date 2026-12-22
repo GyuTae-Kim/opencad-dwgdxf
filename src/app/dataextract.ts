@@ -11,6 +11,7 @@ import type { App } from './app';
 import { currentElevation, currentProps } from './draw';
 import { baseName, download } from './export';
 import { form } from './ui/dom';
+import { drawnText } from './drawntext';
 import { uiFill, uiText } from './i18n-text';
 
 /** 글자 수로 어림한 열 폭. 행은 객체마다 하나일 수 있어(묶지 않은 추출) 펼쳐 넘기지 않는다(110차) */
@@ -31,6 +32,7 @@ export function registerDataExtractCommands(app: App): void {
     async run(ctx) {
       const st = app.active!;
       const doc = st.doc;
+      const title0 = (await drawnText(app, ['데이터 추출']))('데이터 추출');
       const v = await form('데이터 추출', [
         {
           key: 'scope',
@@ -66,8 +68,8 @@ export function registerDataExtractCommands(app: App): void {
             { value: 'both', label: '둘 다' },
           ],
         },
-        // 표 제목 기본값은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다)
-        { key: 'title', label: '표 제목', type: 'text', value: uiText('데이터 추출') },
+        // 표 제목 기본값은 화면 언어로(739차 — 입력 칸 값은 번역층이 옮기지 않는다), 도면 글꼴로 그릴 수 있는 글로(741차)
+        { key: 'title', label: '표 제목', type: 'text', value: title0 },
       ]);
       if (!v) return;
       const block = doc.blocks.get(st.space);
@@ -83,7 +85,10 @@ export function registerDataExtractCommands(app: App): void {
         const L = doc.layers.get(tableKey(e.layer));
         return !(L && (L.off || L.frozen));
       });
-      const res = extractData(doc, ents, { blocksOnly: v.kind === 'blocks', attributes: !!v.attributes, layer: !!v.layer, combine: !!v.combine });
+      // 열 머리글·종류 이름은 앱 글 — 화면 언어로(741차, 전에는 어느 언어 화면에서도 한국어). CSV는 uiText, 도면에 그리는 표는 아래 drawnText
+      const used = new Set<string>();
+      const collect = (word: (ko: string) => string) => extractData(doc, ents, { blocksOnly: v.kind === 'blocks', attributes: !!v.attributes, layer: !!v.layer, combine: !!v.combine }, (ko) => (used.add(ko), word(ko)));
+      let res = collect(uiText);
       if (!res.rows.length) {
         ctx.print(v.kind === 'blocks' ? '추출할 블록 참조가 없습니다.' : '추출할 객체가 없습니다.', 'err');
         return;
@@ -95,6 +100,8 @@ export function registerDataExtractCommands(app: App): void {
         ctx.print('CSV 파일을 내려받았습니다.');
       }
       if (v.output === 'csv') return;
+      const drawn = await drawnText(app, [...used]);
+      if (drawn !== uiText) res = collect(drawn);
       const entry = currentTableStyle(doc);
       const style = entry?.style ?? defaultTableStyle(isMetric(doc));
       const title = String(v.title ?? '').trim();

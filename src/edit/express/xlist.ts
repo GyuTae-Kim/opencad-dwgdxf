@@ -6,6 +6,7 @@
  */
 import type { BlockDef, CadDocument, Entity, InsertEntity, XData, XDataValue } from '../../core/model';
 import { colorText, lineweightText, typeLabel } from '../util/select';
+import { type Fill, plainFill } from '../util/fill';
 import { wcmatch } from '../util/wildcard';
 import { chainXf, xformEntity } from '../refedit/xform';
 import { freshEntity } from '../geom/path';
@@ -59,15 +60,15 @@ function valueText(v: XDataValue): string {
   return String(v);
 }
 
-/** XDLIST 줄(app = 응용 프로그램 이름 와일드카드, 기본 *) */
-export function xdataLines(xdata: readonly XData[] | undefined, app = '*'): string[] {
+/** XDLIST 줄(app = 응용 프로그램 이름 와일드카드, 기본 *). 상자의 pre 칸은 번역층이 건너뛰므로 fill(uiFill)로 화면 언어에(741차), 명령행은 한국어 원문을 번역층이 옮긴다 */
+export function xdataLines(xdata: readonly XData[] | undefined, app = '*', fill: Fill = plainFill): string[] {
   const pat = app.trim() || '*';
   const list = (xdata ?? []).filter((x) => wcmatch(x.app, pat));
   if (!list.length) return [];
   const out: string[] = [];
   for (const x of list) {
-    out.push(`* 등록된 응용 프로그램 이름: ${ft(x.app)}`);
-    for (const it of x.items) out.push(`* 코드 ${it.code}, ${CODE_LABEL[it.code] ?? '값'}: ${ft(valueText(it.value))}`);
+    out.push(fill('* 등록된 응용 프로그램 이름: {0}', ft(x.app)));
+    for (const it of x.items) out.push(fill('* 코드 {0}, {1}: {2}', `${it.code}`, fill(CODE_LABEL[it.code] ?? '값'), ft(valueText(it.value))));
   }
   return out;
 }

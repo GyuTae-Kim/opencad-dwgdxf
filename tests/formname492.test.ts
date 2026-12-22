@@ -5,7 +5,7 @@
  *   남는 자리 13(보이는 것 6: OVERKILL 「무시: 색상」 → 「Ignored: 색상」, STANDARDS 「도면층 표준」, CHECKSTANDARDS 문제 글 둘,
  *   특성 창 「배열(직사각형)」, XBIND 「결합됨: 블록 2개.」 · 화면 읽개 7: STANDARDS 확인 칸 aria-label, TABLESTYLE 셀 칸 aria-label 여섯).
  *   DESIGNCENTER 메뉴 「{0} 추가(A)」·자동 구속 설정 「{0} 적용」(닿는 값 아홉 — 표의 고정·부드럽게·대칭은 자동 구속 종류 밖)은 값마다 통째 열쇠라 0,
- *   ETRANSMIT 보고서 글은 내려받는 파일(화면 밖 — 480차 결정 거리)이라 둠.
+ *   ETRANSMIT 보고서 글은 내려받는 파일(화면 밖 — 480차 결정 거리)이라 뒀다가 741차에 화면 언어로 옮겨 끼웠다(i18n-output741).
  * - 고침: 표 값을 uiText로 화면 언어에 옮겨 끼운다(사전 바꿈 0 — 틀 열쇠 「무시: {0}」·「{0} 표준」·「배열({0})」·「결합됨: {0}.」·「{0} {1}개」와
  *   문제 글 틀은 네 사전에 있다). 한국어 화면은 글자 하나 안 바뀐다(uiText는 ko에서 그대로).
  * - 가드(491차 askname491을 물음 밖 머리 자리로 넓힘): 물음 밖 머리 자리에 날 이름 표 값은 KNOWN(통째 열쇠·닿지 않는 값·화면 밖 — 까닭과 함께)에만.
@@ -350,7 +350,6 @@ const KNOWN: readonly { file: string; template: string; why: string; check: bool
   { file: 'app/tablecmds.ts', template: '{0} 문자 색상: ByBlock·ByLayer 또는 1~255', why: 'TABLESTYLE 확인 글 — 값마다 통째 열쇠', check: true },
   { file: 'app/tablecmds.ts', template: '{0} 채우기 색상: 비우면 없음, 또는 1~255', why: 'TABLESTYLE 확인 글 — 값마다 통째 열쇠', check: true },
   { file: 'app/tablecmds.ts', template: '{0} 테두리 색상: ByBlock·ByLayer 또는 1~255', why: 'TABLESTYLE 확인 글 — 값마다 통째 열쇠', check: true },
-  { file: 'app/transmit.ts', template: '모든 도면을 {0} 형식으로 바꿔 넣었습니다.', why: 'ETRANSMIT 보고서 .txt(내려받는 파일 — 화면 밖, 글 통째 한국어: 480차 결정 거리 「내려받는 기록 글 언어」)', check: false },
   { file: 'app/viewtools-iso.ts', template: '등각평면 {0}', why: 'ISODRAFT 기본값·옵션 이름 — 값마다 통째 열쇠(491차)', check: true },
 ];
 

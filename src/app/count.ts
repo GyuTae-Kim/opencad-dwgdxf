@@ -9,6 +9,7 @@ import { addTableOps } from '../edit/table/ops';
 import { currentTableStyle, defaultTableStyle, isMetric } from '../edit/table/style';
 import type { App, CommandContext } from './app';
 import { currentElevation, currentProps } from './draw';
+import { drawnText } from './drawntext';
 import { uiText } from './i18n-text';
 import { dialog, h } from './ui/dom';
 
@@ -25,11 +26,13 @@ async function insertCountTable(app: App, ctx: CommandContext, rows: CountRow[])
   const style = entry?.style ?? defaultTableStyle(isMetric(doc));
   let data = createTable({ cols: 2, colWidth: 10, dataRows: rows.length, rowLines: 1, first: 'title', second: 'header' }, style);
   const th = style.cells.data.height;
-  const widest = Math.max(4, ...rows.map((r) => [...r.name].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.6), 0)));
+  // 표 제목·머리글은 앱 글 — 화면 언어로(741차, 도면 글꼴에 없는 글자가 든 낱말은 영어)
+  const word = await drawnText(app, ['개수', '항목']);
+  const widest = Math.max(4, ...[...rows.map((r) => r.name), word('항목')].map((name) => [...name].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.6), 0)));
   data = { ...data, colWidths: [widest * th + 2 * style.hMargin, 6 * th + 2 * style.hMargin] };
-  data = setText(data, 0, 0, '개수');
-  data = setText(data, 1, 0, '항목');
-  data = setText(data, 1, 1, '개수');
+  data = setText(data, 0, 0, word('개수'));
+  data = setText(data, 1, 0, word('항목'));
+  data = setText(data, 1, 1, word('개수'));
   rows.forEach((r, i) => {
     data = setText(data, 2 + i, 0, r.name);
     data = setText(data, 2 + i, 1, String(r.count));

@@ -42,7 +42,7 @@ describe('주석 축척·축척 목록 묶음의 번역과 311차가 남긴 「�
     // 쓰는 곳: 모두 다른 도면의 객체를 이 도면·새 파일로 복사한다(도면 안 이동이 아니다)
     const tm = src('app/transmit.ts');
     expect(tm).toContain('const r = bindXrefOps(st.doc, s.blockKey, file.doc, alloc.newHandle);');
-    expect(tm).toContain('notes.push(`"${s.item.name}"을(를) 결합할 때 옮길 수 없는 객체 ${r.skipped}개(다중 지시선·이미지·표 등)를 뺐습니다.`);');
+    expect(tm).toContain(`notes.push(uiFill('${SKIP[0]}', s.item.name, `);
     const dc = src('app/designcenter.ts');
     for (const s of ['const cp = new DefinitionCopier(p.doc, doc, () => st.session.newHandle());', 'ctx.print(`블록 안의 옮길 수 없는 객체(${skipped})는 뺐습니다.`);', 'ctx.print(`옮길 수 없는 객체(${skipped})는 뺐습니다(파일을 가리키는 이미지·언더레이 등).`);'])
       expect(dc, s).toContain(s);

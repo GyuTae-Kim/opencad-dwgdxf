@@ -3,6 +3,7 @@ import { type AcisCurve, type AcisEntity, type Entity, type Vec3, tableKey } fro
 import { entityPath } from '../edit/geom/path';
 import { flattenPiece, pathLength, pathSignedArea, pieceSize } from '../edit/geom/curve';
 import { type MassProps, type RegionLoop, massPropsOfGroups, regionGroups, ringLoop, wiresToRings } from '../edit/geom/massprop';
+import { type Fill, plainFill } from '../edit/util/fill';
 import { baseName, download } from './export';
 import { formatAngle, formatLength, unitAbbr } from '../core/units';
 import { ccwSweep } from '../geom/curves';
@@ -23,7 +24,8 @@ import type { ViewportXf } from './scene';
 import { type PaperPick, paperProjection, projectedDelta } from './vpsnap';
 import { type LimitsRect, parseZoomFactor } from './vpzoom';
 import { ft } from './filetext';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
+import { padWide, textWidth } from './util2-ui';
 import { polyArcOf } from './dimcmds';
 
 function pointOf(r: PointResult): Pt | null {
@@ -385,7 +387,8 @@ export function registerCommands(app: App): void {
       const lines = massPropLines(app, mp);
       for (const l of lines) ctx.print(l, 'res');
       const w = await ctx.getPoint('분석 결과를 파일에 쓰시겠습니까? [예(Y)/아니요(N)] <아니요>:', { keywords: [{ key: 'Y', label: '예' }, { key: 'N', label: '아니요' }] });
-      if ('keyword' in w && w.keyword === 'Y') download(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain' }), `${baseName(app.active!.saveName)}.mpr`);
+      // 파일 글은 번역층이 닿지 않는다 — 화면 언어로 다시 짓는다(741차, 전에는 어느 언어 화면에서도 한국어)
+      if ('keyword' in w && w.keyword === 'Y') download(new Blob([massPropLines(app, mp, uiFill).join('\r\n') + '\r\n'], { type: 'text/plain' }), `${baseName(app.active!.saveName)}.mpr`);
     },
   });
   // ACIS 영역을 만드는 명령: 형상(ACIS 자료)을 새로 써야 해서 아직 하지 않는다 — 무엇을 대신 쓸지 알린다
@@ -846,30 +849,38 @@ export function entityRings(e: Entity): number[][] | null {
   return ring.length >= 6 ? [ring] : null;
 }
 
-/** MASSPROP 보고(AutoCAD 영역 형식) */
-function massPropLines(app: App, mp: MassProps): string[] {
+/**
+ * MASSPROP 보고(AutoCAD 영역 형식). 명령행에는 한국어 원문을 내고(번역층이 줄마다 옮긴다) 파일에는 fill(uiFill)로 화면 언어 글을 낸다.
+ * 이름표 틀은 사전 열쇠(빈칸 하나로 누른 꼴)라, 값이 한 칸에서 시작하게 이름표와 축(X·Y·XY·I·J) 사이를 다시 채운다(한글·한자는 두 칸)
+ */
+function massPropLines(app: App, mp: MassProps, fill: Fill = plainFill): string[] {
   const f = (v: number) => L(app, v);
   const ar = (v: number) => area(app, v);
   // 464차: 지수 꼴은 앱의 과학 꼴(LUNITS 1 — AutoCAD 「3.3333E+08」, SETVAR 과학 값과 같은 꼴). 전에는 JS 꼴 「3.3333e+8」(1 m 판 mm 도면도 1e8)
   const n = (v: number) => (Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-3 && v !== 0) ? formatLength(v, { lunits: 1, luprec: 4 }) : v.toFixed(4));
-  return [
-    '----------------   영역   ----------------',
-    `면적:                    ${ar(Math.abs(mp.area))}`,
-    `둘레:                    ${f(mp.perimeter)}`,
-    `경계 상자:            X: ${f(mp.box[0])}  --  ${f(mp.box[2])}`,
-    `                      Y: ${f(mp.box[1])}  --  ${f(mp.box[3])}`,
-    `도심:                 X: ${f(mp.centroid[0])}`,
-    `                      Y: ${f(mp.centroid[1])}`,
-    `관성 모멘트:          X: ${n(Math.abs(mp.ix))}`,
-    `                      Y: ${n(Math.abs(mp.iy))}`,
-    `관성 곱:             XY: ${n(mp.ixy)}`,
-    `회전 반경:            X: ${f(mp.rx)}`,
-    `                      Y: ${f(mp.ry)}`,
-    '도심 기준 주 모멘트와 X-Y 방향:',
-    // 방향 성분의 끝자리 잡음(1e-12쯤)은 0 — 「-0.0000」이 아니게(737차)
-    `                      I: ${n(Math.abs(mp.principal[0]!.i))} 방향 [${mp.principal[0]!.dir.map((v) => zeroish(v).toFixed(4)).join(' ')}]`,
-    `                      J: ${n(Math.abs(mp.principal[1]!.i))} 방향 [${mp.principal[1]!.dir.map((v) => zeroish(v).toFixed(4)).join(' ')}]`,
-  ];
+  // 방향 성분의 끝자리 잡음(1e-12쯤)은 0 — 「-0.0000」이 아니게(737차)
+  const dir = (k: 0 | 1) => mp.principal[k]!.dir.map((v) => zeroish(v).toFixed(4)).join(' ');
+  const rows = [
+    fill('면적: {0}', ar(Math.abs(mp.area))),
+    fill('둘레: {0}', f(mp.perimeter)),
+    fill('경계 상자: X: {0} -- {1}', `${f(mp.box[0])} `, ` ${f(mp.box[2])}`),
+    `Y: ${f(mp.box[1])}  --  ${f(mp.box[3])}`,
+    fill('도심: X: {0}', f(mp.centroid[0])),
+    `Y: ${f(mp.centroid[1])}`,
+    fill('관성 모멘트: X: {0}', n(Math.abs(mp.ix))),
+    `Y: ${n(Math.abs(mp.iy))}`,
+    fill('관성 곱: XY: {0}', n(mp.ixy)),
+    fill('회전 반경: X: {0}', f(mp.rx)),
+    `Y: ${f(mp.ry)}`,
+    fill('I: {0} 방향 [{1}]', n(Math.abs(mp.principal[0]!.i)), dir(0)),
+    fill('J: {0} 방향 [{1}]', n(Math.abs(mp.principal[1]!.i)), dir(1)),
+  ].map((row) => {
+    const [, label = '', axis = '', value = ''] = /^((?!(?:XY|[XYIJ]): )[^:]*: ?)?((?:XY|[XYIJ]): )?(.*)$/.exec(row)!;
+    return { label: label.trimEnd(), axis, value };
+  });
+  const col = Math.max(25, ...rows.map((r) => textWidth(r.label) + 1 + r.axis.length));
+  const out = rows.map((r) => padWide(r.label, col - r.axis.length) + r.axis + r.value);
+  return [fill('---------------- 영역 ----------------').replace(/^(-+) (.*) (-+)$/, '$1   $2   $3'), ...out.slice(0, 11), fill('도심 기준 주 모멘트와 X-Y 방향:'), ...out.slice(11)];
 }
 
 async function measureArea(app: App, ctx: CommandContext): Promise<void> {

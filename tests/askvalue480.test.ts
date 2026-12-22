@@ -154,7 +154,8 @@ describe('479차가 남긴 값 낱말 나머지(480차)', () => {
         for (const t of line.matchAll(/`([^`]*)`/g)) {
           const slots = [...t[1]!.matchAll(/(<?)\$\{((?:[^{}]|\{[^{}]*\})*)\}/g)];
           // STATUS 줄은 칸 이름도 자리(padWide)에 들어 바깥 글에 한글이 없어도 기록 줄 번역층을 거친다
-          if (!f.startsWith('util2-misc') && !HANGUL.test(t[1]!.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))) continue;
+          // MLSTYLE 설명(pre 칸)은 741차부터 이름표까지 uiText로 끼워 바깥 글에 한글이 없다 — 그 줄도 본다
+          if (!f.startsWith('util2-misc') && !/info\.textContent = `/.test(line) && !HANGUL.test(t[1]!.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))) continue;
           for (const s of slots) {
             if (s[1] === '<') continue;
             for (const w of s[2]!.matchAll(WORDS)) {

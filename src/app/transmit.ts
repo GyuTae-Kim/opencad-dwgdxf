@@ -13,6 +13,7 @@ import { bindXrefOps } from '../edit/refedit/bind';
 import { seedAllocator } from '../edit/refedit/workset';
 import { type PackagePlan, type TransmitFormat, type TransmitItem, type TransmitSettings, DEFAULT_SETTINGS, FORMAT_LABELS, baseNameOf, drawingName, kindLabel, planPackage, transmitReport } from '../edit/transmit/plan';
 import { type ZipEntry, buildZip } from '../edit/transmit/zip';
+import { uiFill, uiText } from './i18n-text';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { baseName, download } from './export';
@@ -203,19 +204,19 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
       if (s.item.kind !== 'xref' || !s.blockKey) continue;
       const file = xrefOfDoc(st.doc, s.blockKey);
       if (!file) {
-        notes.push(`외부 참조 "${s.item.name}"은(는) 로드되지 않아 결합하지 못했습니다(경로만 남은 외부 참조).`);
+        notes.push(uiFill('외부 참조 "{0}"은(는) 로드되지 않아 결합하지 못했습니다(경로만 남은 외부 참조).', s.item.name));
         continue;
       }
       const r = bindXrefOps(st.doc, s.blockKey, file.doc, alloc.newHandle);
       if (!r) continue;
       bindOps.push(...r.ops);
-      if (r.skipped) notes.push(`"${s.item.name}"을(를) 결합할 때 옮길 수 없는 객체 ${r.skipped}개(다중 지시선·이미지·표 등)를 뺐습니다.`);
-      if (r.nested) notes.push(`"${s.item.name}" 안의 중첩 외부 참조 ${r.nested}개는 결합 블록에 넣지 않았습니다.`);
+      if (r.skipped) notes.push(uiFill('"{0}"을(를) 결합할 때 옮길 수 없는 객체 {1}개(다중 지시선·이미지·표 등)를 뺐습니다.', s.item.name, `${r.skipped}`));
+      if (r.nested) notes.push(uiFill('"{0}" 안의 중첩 외부 참조 {1}개는 결합 블록에 넣지 않았습니다.', s.item.name, `${r.nested}`));
     }
     bindOps.push(...alloc.finish());
   }
   await app.edits.flush(st);
-  if (workingSetRemovalOps(st).length) notes.push('참조 편집 중이라 지금 도면은 작업 세트 없이(참조는 편집 전 그대로) 넣었습니다.');
+  if (workingSetRemovalOps(st).length) notes.push(uiText('참조 편집 중이라 지금 도면은 작업 세트 없이(참조는 편집 전 그대로) 넣었습니다.'));
   for (const f of plan.files) {
     const s = byId.get(f.item.id);
     if (!s) continue;
@@ -232,17 +233,17 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
           data = ops.length ? (await saveDocCopy(app, s.doc, f.item.name, ops, fmt, tab)).data : (await app.engine.save(s.docId, fmt.format, fmt.version, fmt.binary, tab)).data;
         } else if (s.original) {
           data = await s.original();
-          if (needCopy) notes.push(`"${f.item.name}"은(는) 로드되지 않아 고른 파일 그대로 넣었습니다(형식·경로를 바꾸지 못함).`);
+          if (needCopy) notes.push(uiFill('"{0}"은(는) 로드되지 않아 고른 파일 그대로 넣었습니다(형식·경로를 바꾸지 못함).', f.item.name));
         }
       } else if (s.original) data = await s.original();
     } catch (e) {
-      notes.push(`"${f.item.name}"을(를) 넣지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+      notes.push(uiFill('"{0}"을(를) 넣지 못했습니다: {1}', f.item.name, uiText(e instanceof Error ? e.message : String(e))));
     }
     if (data) entries.push({ name: f.zipPath, data, modified: now });
   }
-  if (items.some((i) => i.kind === 'font')) notes.push('글꼴은 이 세션에서 고르거나 이 브라우저에 보관한 SHX 파일만 넣었습니다(트루타입 글꼴은 받는 쪽 컴퓨터의 것을 씁니다).');
-  if (settings.format !== 'keep') notes.push(`모든 도면을 ${FORMAT_LABELS[settings.format]} 형식으로 바꿔 넣었습니다.`);
-  const report = transmitReport({ items, plan, settings, zipName, date: now, notes, memo });
+  if (items.some((i) => i.kind === 'font')) notes.push(uiText('글꼴은 이 세션에서 고르거나 이 브라우저에 보관한 SHX 파일만 넣었습니다(트루타입 글꼴은 받는 쪽 컴퓨터의 것을 씁니다).'));
+  if (settings.format !== 'keep') notes.push(uiFill('모든 도면을 {0} 형식으로 바꿔 넣었습니다.', uiText(FORMAT_LABELS[settings.format])));
+  const report = transmitReport({ items, plan, settings, zipName, date: now, notes, memo, fill: uiFill });
   if (settings.report) entries.push({ name: `${baseName(st.saveName)}.txt`, data: new TextEncoder().encode('﻿' + report), modified: now });
   const zip = await buildZip(entries);
   return { blob: new Blob([zip as BlobPart], { type: 'application/zip' }), name: zipName, report, plan, entries: entries.map((e) => ({ name: e.name, size: e.data.length })) };
@@ -384,7 +385,7 @@ function transmitDialog(st: DocState, sources: Source[], settings: TransmitSetti
         run: () => {
           const s = read();
           const items = sources.map((x) => x.item);
-          showReport(transmitReport({ items, plan: planPackage(items, s), settings: s, zipName: `${baseName(st.saveName)}.zip`, date: new Date(), memo: memo.value }), `${baseName(st.saveName)}.txt`);
+          showReport(transmitReport({ items, plan: planPackage(items, s), settings: s, zipName: `${baseName(st.saveName)}.zip`, date: new Date(), memo: memo.value, fill: uiFill }), `${baseName(st.saveName)}.txt`);
           return true;
         },
       },

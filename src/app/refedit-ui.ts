@@ -4,7 +4,7 @@ import { uiText } from './i18n-text';
  * 편집 중에 도면 영역 위에 뜨는 "참조 편집" 띠(작업 세트에 추가·제거, 변경 사항 저장·취소).
  */
 import type { App } from './app';
-import type { OverlayGeom } from './view';
+import { type OverlayGeom, canvasUiFont } from './view';
 import { dialog, h, tabKeyTarget } from './ui/dom';
 import { ft } from './filetext';
 
@@ -88,7 +88,7 @@ function drawPreview(cv: HTMLCanvasElement, g: OverlayGeom | null): void {
   c.clearRect(0, 0, w, hh);
   if (!g || (!g.segs.length && !g.tris?.length)) {
     c.fillStyle = '#7d8796';
-    c.font = '12px sans-serif';
+    c.font = canvasUiFont(12);
     c.textAlign = 'center';
     c.fillText(uiText('미리보기 없음'), w / 2, hh / 2);
     return;

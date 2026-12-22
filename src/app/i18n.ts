@@ -6,7 +6,7 @@ const loaders: Record<string, () => Promise<{default: Record<string,string>}>> =
   en: () => import('../../site/locales/en.json'), ja: () => import('../../site/locales/ja.json'),
   'zh-CN': () => import('../../site/locales/zh-CN.json'), de: () => import('../../site/locales/de.json'),
 };
-async function loadLanguage(language: string): Promise<void> { if (loaders[language]) registerCatalog(language,(await loaders[language]()).default); }
+export async function loadLanguage(language: string): Promise<void> { if (loaders[language]) registerCatalog(language,(await loaders[language]()).default); }
 
 type RecordValue = { source: string; rendered: string };
 /**

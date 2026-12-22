@@ -8,7 +8,7 @@ import { tableKey } from '../core/model';
 import { SceneBuilder } from '../render/build';
 import type { App } from './app';
 import { expandDisplayList } from './pick';
-import type { OverlayGeom } from './view';
+import { type OverlayGeom, canvasUiFont } from './view';
 
 const builders = new WeakMap<CadDocument, SceneBuilder>();
 const cache = new WeakMap<CadDocument, Map<string, OverlayGeom | null>>();
@@ -83,7 +83,7 @@ export function drawGeometry(canvas: HTMLCanvasElement, g: OverlayGeom | null, c
   if (!g || !b) {
     c.fillStyle = color;
     c.globalAlpha = 0.45;
-    c.font = '11px sans-serif';
+    c.font = canvasUiFont(11);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(uiText('미리보기 없음'), w / 2, hgt / 2);

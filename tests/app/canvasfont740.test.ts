@@ -10,13 +10,17 @@
  * 고침: canvasUiFont(px)(view.ts) — CSS 변수 --font의 실제 값(화면 언어마다 다르다 — styles.css :root·html:lang(ja)·html:lang(zh-CN))을 읽어
  * 「크기px 글꼴 목록」으로 넣는다. jsdom 캔버스는 font를 검사하지 않으므로 넣은 값 그대로를 견준다(CSS 전용 꼴 없음 + 계산한 크기 + 그 언어의 --font 목록).
  * 라) 소스 가드: src의 캔버스 font 대입에 var(·calc(·env(·attr(가 없다.
+ * 마) 741차: 블록 미리보기(blockpreview.ts 11px)와 참조 편집 미리보기(refedit-ui.ts 12px)의 앱 글 「미리보기 없음」도 canvasUiFont — 전에는 날 sans-serif라
+ *    일본어·중국어 화면에서 앱 글꼴 목록이 아닌 브라우저 기본 산세리프로 그려졌다. 문자 스타일 견본(styledlg.ts)의 sans-serif는 도면 글꼴로 배치하지 못할 때만의 대비라 그대로
  * 진짜 CadView(그리기 틀 GL만 가짜 — 아무것도 하지 않음), 덧그림 캔버스는 넣은 font와 fillText 글만 적는 기록기. 끝에 가짜를 원래 서술자로 되돌린다.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { drawGeometry } from '../../src/app/blockpreview';
 import { paintConstraintGlyphs } from '../../src/app/constraints-draw';
 import { DocState } from '../../src/app/docstate';
+import { refEditDialog } from '../../src/app/refedit-ui';
 import { CadView, type Pt, canvasUiFont } from '../../src/app/view';
 import type { ConstraintGlyphs } from '../../src/edit/constraint/glyphs';
 import { MODEL_SPACE, tableKey } from '../../src/core/model';
@@ -182,6 +186,28 @@ describe.each([
       expect(rects[i]![3], d.text).toBeCloseTo(px[i]! + 2, 9);
     });
   });
+
+  it('마) 블록 미리보기의 「미리보기 없음」은 11px UI 글꼴(741차)', () => {
+    const { ctx, drawn } = recorder();
+    const cv = document.createElement('canvas');
+    cv.getContext = (() => ctx) as never;
+    drawGeometry(cv, null, '#fff');
+    expect(drawn).toEqual([{ text: '미리보기 없음', font: `11px ${fam()}` }]);
+  });
+
+  it('마) 참조 편집 상자의 「미리보기 없음」은 12px UI 글꼴(741차)', async () => {
+    const { ctx, drawn } = recorder();
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+    try {
+      void refEditDialog([{ label: 'A', depth: 0, kind: 'block', preview: () => null }], { unique: true, attdefs: false, lock: true }, 'auto');
+      await vi.waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+    } finally {
+      HTMLCanvasElement.prototype.getContext = get;
+      for (const b of Array.from(document.querySelectorAll('.dialog-back'))) b.remove();
+    }
+    expect([...new Set(drawn.map((d) => `${d.text}|${d.font}`))]).toEqual([`미리보기 없음|12px ${fam()}`]);
+  });
 });
 
 describe('라) 소스 가드: 캔버스 font 대입에 CSS 전용 꼴이 없다', () => {
@@ -195,8 +221,9 @@ describe('라) 소스 가드: 캔버스 font 대입에 CSS 전용 꼴이 없다'
   };
   walk(join(ROOT, 'src'));
 
-  it('src의 「.font = …」 줄에 var(·calc(·env(·attr(가 없고, 덧그림 세 자리는 canvasUiFont', () => {
+  it('src의 「.font = …」 줄에 var(·calc(·env(·attr(가 없고, 앱 글 다섯 자리는 canvasUiFont — 날 sans-serif는 문자 스타일 견본(도면 글꼴)의 대비 하나', () => {
     const bad: string[] = [];
+    const raw: string[] = [];
     let ui = 0;
     for (const f of files) {
       const lines = readFileSync(f, 'utf8').split('\n');
@@ -204,9 +231,11 @@ describe('라) 소스 가드: 캔버스 font 대입에 CSS 전용 꼴이 없다'
         if (!/\.font\s*=(?!=)/.test(l)) return;
         if (CSS_ONLY.test(l)) bad.push(`${f.slice(ROOT.length + 1)}:${i + 1}: ${l.trim()}`);
         if (/\.font\s*=\s*canvasUiFont\(/.test(l)) ui++;
+        if (/\bsans-serif\b/.test(l)) raw.push(f.slice(ROOT.length + 1));
       });
     }
     expect(bad).toEqual([]);
-    expect(ui).toBe(3);
+    expect(ui).toBe(5);
+    expect(raw).toEqual(['src/app/textedit/styledlg.ts']);
   });
 });

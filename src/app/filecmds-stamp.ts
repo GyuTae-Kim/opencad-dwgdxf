@@ -13,6 +13,7 @@ import type { PlotSettings } from './plot';
 import { paperOf, paperSizeText } from './papers';
 import { type SpaceScene, paperInfo } from './scene';
 import { form } from './ui/dom';
+import { drawnText } from './drawntext';
 import { ft } from './filetext';
 import { mergeChanged, unknownFields, withUnknown } from './prefstore';
 
@@ -73,12 +74,15 @@ export function setPlotStampOn(on: boolean): void {
 
 const trimNum = (v: number) => String(Math.round(v * 10000) / 10000);
 
+/** 스탬프에 찍는 앱 글 */
+const STAMP_WORDS = ['모형', '용지에 맞춤'];
+
 /** 쪽마다 배치 이름·용지·축척·인쇄 가능 여백(mm, [왼쪽, 위, 오른쪽, 아래]) */
-function pageInfos(st: DocState, s: PlotSettings, count: number): { layout: string; paper: string; scale: string; inset: [number, number, number, number] }[] {
+function pageInfos(st: DocState, s: PlotSettings, count: number, word: (ko: string) => string): { layout: string; paper: string; scale: string; inset: [number, number, number, number] }[] {
   const model = () => ({
-    layout: '모형',
+    layout: word('모형'),
     paper: paperOf(s.paper)?.label ?? s.paper,
-    scale: s.scale === 'fit' ? '용지에 맞춤' : s.scale,
+    scale: s.scale === 'fit' ? word('용지에 맞춤') : s.scale,
     inset: [s.margin, s.margin, s.margin, s.margin] as [number, number, number, number],
   });
   const ofLayout = (spaceKey: string) => {
@@ -117,7 +121,8 @@ async function glyphSource(app: App, text: string): Promise<(code: number) => Gl
 /** 출력 쪽마다 스탬프 레이어를 덧붙인다(용지 mm → 출력 단위 unitsPerMm) */
 export async function stampPages(app: App, st: DocState, s: PlotSettings, pages: Page[], unitsPerMm: number): Promise<void> {
   const set = plotStampSettings();
-  const infos = pageInfos(st, s, pages.length);
+  // 「모형」·「용지에 맞춤」은 앱 글 — 화면 언어로(741차, 도면 글꼴에 없는 글자가 든 낱말은 영어). 배치 이름은 도면 글
+  const infos = pageInfos(st, s, pages.length, await drawnText(app, STAMP_WORDS));
   const date = new Date();
   const device = s.format === 'svg' ? 'SVG' : 'DWG To PDF.pc3';
   const all = infos.map((pi) => plotStampLines(set, { drawing: st.saveName, layout: pi.layout, date, device, paper: pi.paper, scale: pi.scale }));
@@ -152,9 +157,10 @@ export function registerPlotStampCommand(app: App, reg: (c: Parameters<App['regi
     async run(ctx) {
       const cur = plotStampSettings();
       const st = app.active;
+      const model = (await drawnText(app, STAMP_WORDS))('모형');
       const sample: PlotStampInfo = {
         drawing: st?.saveName ?? 'Drawing1.dwg',
-        layout: st ? (st.onLayout ? (st.layoutFor(st.displaySpace)?.name ?? '') : '모형') : '모형',
+        layout: st ? (st.onLayout ? (st.layoutFor(st.displaySpace)?.name ?? '') : model) : model,
         date: new Date(),
         device: 'DWG To PDF.pc3',
         paper: 'ISO A3 (420.00 x 297.00 MM)',
