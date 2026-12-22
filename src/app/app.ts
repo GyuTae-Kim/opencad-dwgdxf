@@ -36,6 +36,7 @@ import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
 import { spaceTolerance } from '../render/build';
 import { ask, closeMenu, closeOnBack, formatBytes, keyboardControl, setTabHidden, showMenu, toast, type ToastAction } from './ui/dom';
+import { PHONE_WIDTH } from './ui/layout';
 import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
@@ -1659,7 +1660,10 @@ export class App {
     return p;
   }
 
-  /** 저장된 *Active 뷰가 범위와 겹치고 충분히 크면 그 화면, 아니면 전체 보기 */
+  /**
+   * 저장된 *Active 뷰가 범위와 겹치고 충분히 크면 그 화면, 아니면 전체 보기. 세로 휴대폰 폭에서는 늘 전체 보기(747차 — 저장된 화면은 데스크톱 비율이라
+   * 도면 양옆이 잘린 채 열렸다. 보기 모드는 처음 볼 때 이미 이렇게 맞춘다 — ui/mobileview.ts fitted)
+   */
   private initialView(st: DocState): void {
     // *Active가 여럿이면 타일 뷰포트로 연다
     if (st.doc.vports.filter((v) => v.name.toUpperCase() === '*ACTIVE').length > 1 && this.onVportsChanged) {
@@ -1668,7 +1672,8 @@ export class App {
     }
     const vp = st.doc.vports.find((v) => v.name.toUpperCase() === '*ACTIVE');
     const b = st.scenes.get(MODEL_SPACE)?.bounds;
-    if (vp && b && vp.height > 0 && Number.isFinite(vp.center.x)) {
+    const phone = this.view.width <= PHONE_WIDTH && this.view.width < this.view.height;
+    if (!phone && vp && b && vp.height > 0 && Number.isFinite(vp.center.x)) {
       const aspect = vp.aspect > 0 ? vp.aspect : this.view.width / this.view.height;
       const hw = (vp.height * aspect) / 2;
       const hh = vp.height / 2;

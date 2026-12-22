@@ -1,19 +1,22 @@
 /** 객체 특성·측정값(특성 창, LIST, 치수 목록) */
 import { codePointsOf } from '../core/arrays';
-import type { CadColor, CadDocument, DimensionEntity, Entity, HatchEntity, Vec3 } from '../core/model';
+import type { CadColor, CadDocument, DimensionEntity, Entity, HatchEntity, HatchPath, Vec3 } from '../core/model';
+import { hatchPathPieces } from '../edit/geom/bpoly';
+import { pathSignedArea } from '../edit/geom/curve';
 import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
+import { curveLength3 } from '../edit/geom/path';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
 import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
-import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve, TAU } from '../geom/curves';
-import { hatchLoops } from '../render/hatch';
+import { bulgeArc, ccwSweep, TAU } from '../geom/curves';
+import { islandLoops, pathLoop } from '../render/hatch';
 import { decodePercent } from '../text/mtext';
 import { definitionName } from '../edit/dynblock';
 import { lwVertices } from '../core/lwpoly';
 import { polyDrawnBulgeVerts, polyVertices } from '../core/polyverts';
 import { measureVars, rawDimVars } from '../edit/dim/vars';
 import { dimKindName, storedDimensionText } from '../edit/dim/format';
-import { ctrlCount, fitCount, leaderCount, splineCtrl } from '../core/flat3';
+import { ctrlCount, fitCount, leaderCount } from '../core/flat3';
 import { ft } from './filetext';
 
 export const TYPE_NAMES: Record<string, string> = {
@@ -185,9 +188,19 @@ export function ringPerimeter(pts: readonly number[], closed = true): number {
   return L;
 }
 
-/** 해치 면적: 홀짝 규칙(바깥 고리 − 구멍) */
+/**
+ * 해치 면적: 홀짝 규칙(바깥 고리 − 구멍). 고리가 서로 품는지는 꺾은선 고리로 가리고, 넓이는 경로의 곡선 그대로 잰다(747차 — 전에는 꺾은선 고리의 넓이라
+ * 원 구멍이 든 해치가 AREA로 잰 경계와 넷째 자리에서 달랐고, 펴는 정도가 무늬 축척을 따라 같은 경계의 넓이가 축척마다 달랐다: 축척 50에서 8743.3629가 8745.3806).
+ * 곡선 넓이가 꺾은선 넓이와 펴는 오차보다 크게 다르면(끊긴 모서리·규격 밖 모서리) 화면이 채우는 꺾은선 넓이를 쓴다
+ */
 export function hatchArea(h: HatchEntity): number {
-  const loops = hatchLoops(h, 1e-6 + 0.0005 * Math.max(1, Math.abs(h.patternScale)));
+  const tol = 1e-6 + 0.0005 * Math.max(1, Math.abs(h.patternScale));
+  const pathOf = new Map<number[], HatchPath>();
+  for (const p of h.paths) {
+    const l = pathLoop(p, tol);
+    if (l.length >= 6) pathOf.set(l, p);
+  }
+  const loops = islandLoops([...pathOf.keys()], h.hatchStyle);
   // 깊이 = 다른 고리 안에 든 횟수
   let total = 0;
   for (let i = 0; i < loops.length; i++) {
@@ -196,7 +209,9 @@ export function hatchArea(h: HatchEntity): number {
     const y = (l[1]! + l[3]!) / 2;
     let depth = 0;
     for (let j = 0; j < loops.length; j++) if (j !== i && inside(x, y, loops[j]!)) depth++;
-    const a = Math.abs(ringArea(l));
+    const flat = Math.abs(ringArea(l));
+    const exact = Math.abs(pathSignedArea({ pieces: hatchPathPieces(pathOf.get(l)!), closed: true, z: 0 }));
+    const a = Math.abs(exact - flat) <= tol * ringPerimeter(l) + 1e-3 * flat ? exact : flat;
     total += depth % 2 === 0 ? a : -a;
   }
   return Math.abs(total);
@@ -212,27 +227,6 @@ function inside(x: number, y: number, c: readonly number[]): boolean {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) r = !r;
   }
   return r;
-}
-
-export function ellipsePerimeter(a: number, b: number): number {
-  // 라마누잔 근사
-  const h = ((a - b) * (a - b)) / ((a + b) * (a + b));
-  return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
-}
-
-function splineLength(e: Extract<Entity, { type: 'SPLINE' }>): number {
-  let pts: number[];
-  if (ctrlCount(e) >= 2) {
-    // 차수가 1보다 작은 스플라인은 곡선이 없다(523차 그리기와 같은 판정) — 조정점 꺾은선 길이를 내지 않는다(526차)
-    if (!(e.degree >= 1)) return 0;
-    pts = nurbsPoints(e.degree, e.knots, splineCtrl(e), e.weights, 1e-6);
-  } else if (fitCount(e) >= 2) {
-    const s = sharedFitCurve(e);
-    pts = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, 1e-6);
-  } else return 0;
-  let L = 0;
-  for (let i = 3; i + 2 < pts.length; i += 3) L += Math.hypot(pts[i]! - pts[i - 3]!, pts[i + 1]! - pts[i - 2]!, pts[i + 2]! - pts[i - 1]!);
-  return L;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +377,7 @@ export interface PropGroup {
 
 /**
  * LIST가 위치를 보이는 좌표계(AutoCAD 도움말 LIST: 위치를 현재 UCS 기준 X·Y·Z로, 돌출 방향은 현재 UCS의 Z축과 다를 때 UCS 좌표로).
- * point·dir은 WCS를 받는다. 특성 팔레트·DBLIST·휴대폰 정보 카드는 frame 없이 저장된 좌표 그대로다
+ * point·dir은 WCS를 받는다. 특성 팔레트·DBLIST·휴대폰 정보 카드는 frame 없이 WCS 좌표 그대로다(747차 — 전에는 저장된 OCS 값)
  */
 export interface ListFrame {
   point(p: Vec3): Vec3;
@@ -402,9 +396,11 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
   const A = (v: number) => formatAngle(foldFullTurn(v, u), u);
   // LIST(frame)는 늘 X, Y, Z. ocs: 객체 좌표계(OCS)로 저장된 점(원·호 중심, 문자·블록 삽입점, 폴리선 정점, 치수 문자 중간점)
   const P = (p: { x: number; y: number; z?: number }, ocs = false) => {
-    if (!frame) return `${L(p.x)}, ${L(p.y)}${p.z ? `, ${L(p.z)}` : ''}`;
     const p3 = { x: p.x, y: p.y, z: p.z ?? 0 };
-    const q = frame.point(ocs && !isNaturalExt(e.extrusion) ? ocsToWcs(p3, e.extrusion) : p3);
+    const w = ocs && !isNaturalExt(e.extrusion) ? ocsToWcs(p3, e.extrusion) : p3;
+    // 747차: 돌출 방향이 −Z인 객체(뒤집힌 원·블록 참조)도 화면 자리의 값 — 전에는 저장된 OCS 값이라 LIST·상태 막대와 X 부호가 반대였다
+    if (!frame) return `${L(w === p3 ? w.x : zeroish(w.x))}, ${L(w === p3 ? w.y : zeroish(w.y))}${zeroish(w.z) ? `, ${L(w.z)}` : ''}`;
+    const q = frame.point(w);
     return `${L(zeroish(q.x))}, ${L(zeroish(q.y))}, ${L(zeroish(q.z))}`;
   };
   const area = (v: number) => formatLength(v, { lunits: u.lunits === 3 || u.lunits === 4 ? 2 : u.lunits, luprec: u.luprec });
@@ -464,8 +460,12 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       const b = a * e.ratio;
       const full = Math.abs(e.endParam - e.startParam - TAU) < 1e-9 || Math.abs(e.endParam - e.startParam) < 1e-12;
       geo.push({ k: '중심', v: P(e.center) }, { k: '장축 반지름', v: L(a) }, { k: '단축 반지름', v: L(b) }, { k: '반지름 비율', v: e.ratio.toFixed(4) });
-      if (full) geo.push({ k: '둘레', v: L(ellipsePerimeter(a, b)) }, { k: '면적', v: area(Math.PI * a * b) });
-      else geo.push({ k: '시작 매개변수', v: formatAngle(e.startParam, u) }, { k: '끝 매개변수', v: formatAngle(e.endParam, u) });
+      if (full) geo.push({ k: '둘레', v: L(curveLength3(e)) }, { k: '면적', v: area(Math.PI * a * b) });
+      else {
+        // 747차: 타원호도 호처럼 길이와 (현으로 닫은) 면적을 보인다 — AREA와 같은 값, 전에는 어느 칸에도 길이가 없었다
+        const sw = ccwSweep(e.startParam, e.endParam);
+        geo.push({ k: '시작 매개변수', v: formatAngle(e.startParam, u) }, { k: '끝 매개변수', v: formatAngle(e.endParam, u) }, { k: '길이', v: L(curveLength3(e)) }, { k: '면적', v: area((a * b * (sw - Math.sin(sw))) / 2) });
+      }
       break;
     }
     case 'LWPOLYLINE': {
@@ -475,7 +475,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       if (e.constantWidth) geo.push({ k: '전역 폭', v: L(e.constantWidth) });
       if (e.elevation) geo.push({ k: '고도', v: L(e.elevation) });
       const v0 = vs[0];
-      if (v0) geo.push({ k: '첫 정점', v: frame ? P({ x: v0.x, y: v0.y, z: e.elevation ?? 0 }, true) : P(v0) });
+      if (v0) geo.push({ k: '첫 정점', v: frame || !isNaturalExt(e.extrusion) ? P({ x: v0.x, y: v0.y, z: e.elevation ?? 0 }, true) : P(v0) });
       break;
     }
     case 'POLYLINE': {
@@ -488,9 +488,8 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         geo.push({ k: '닫힘', v: closed ? '예' : '아니요' }, { k: '길이', v: L(polyLength(b, closed)) });
         if (closed) geo.push({ k: '면적', v: area(Math.abs(polyArea(b))) });
       } else if (e.kind === '3d') {
-        let len = 0;
-        for (let i = 1; i < vs.length; i++) len += Math.hypot(vs[i]!.location.x - vs[i - 1]!.location.x, vs[i]!.location.y - vs[i - 1]!.location.y, vs[i]!.location.z - vs[i - 1]!.location.z);
-        geo.push({ k: '길이', v: L(len) });
+        // 747차: 닫힌 3D 폴리선은 끝점에서 시작점으로 닫는 변까지 잰다(2D 폴리선과 같이 「닫힘」도 보인다)
+        geo.push({ k: '닫힘', v: closed ? '예' : '아니요' }, { k: '길이', v: L(curveLength3(e)) });
       }
       break;
     }
@@ -500,7 +499,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         { k: '조정점 수', v: String(ctrlCount(e)) },
         { k: '맞춤점 수', v: String(fitCount(e)) },
         { k: '닫힘', v: e.flags & 1 ? '예' : '아니요' },
-        { k: '길이', v: L(splineLength(e)) },
+        { k: '길이', v: L(curveLength3(e)) },
       );
       break;
     case 'POINT':
@@ -663,10 +662,13 @@ export function entityLength(e: Entity): number | null {
     case 'LWPOLYLINE':
       return polyLength(lwVertices(e), e.closed);
     case 'POLYLINE':
+      if (e.kind === '3d') return curveLength3(e);
       if (e.kind !== '2d') return null;
       return polyLength(polyDrawnBulgeVerts(e), (e.flags & 1) !== 0);
+    // 747차: 타원·타원호·3D 폴리선도 길이 합계에 든다(전에는 말없이 빠졌다)
+    case 'ELLIPSE':
     case 'SPLINE':
-      return splineLength(e);
+      return curveLength3(e);
     default:
       return null;
   }

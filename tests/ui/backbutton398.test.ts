@@ -7,8 +7,8 @@
  * 요청을 준다.
  * 가) Esc로 닫는 자체 칸이 열려 있으면 뒤로 단추는 그 칸을 Esc와 같은 길로 닫는다(398차가 고침 — 공용 길 ui/dom.ts closeOnBack): 대화 상자(ask·form·명령의
  *     상자 — 약속은 null, 초점은 연 곳, 명령은 끝남)·바로 가기 메뉴(초점을 옮긴 것·커서를 올려 뜬 것)·겹친 칸(상자 위 메뉴 — 위부터)·디자인센터·블록 팔레트·
- *     도면 비교 설정 창·글 편집기·접힌 리본 패널 팝업·휴대폰 시트 팔레트·겹침 리본. 칸을 다른 길로 닫으면 감시자를 거둔다. 막지 않은 Esc(form 글 칸·
- *     디자인센터의 Esc)는 다른 칸을 닫지 않는다(Esc 동작 그대로).
+ *     도면 비교 설정 창·글 편집기·접힌 리본 패널 팝업·휴대폰 시트 팔레트·겹침 리본. 칸을 다른 길로 닫으면 감시자를 거둔다. 막지 않은 Esc(디자인센터의
+ *     Esc)는 다른 칸을 닫지 않는다(Esc 동작 그대로). form 글 칸의 Esc는 747차부터 상자가 받아 닫는다.
  * 나) 칸 없이 명령이 진행 중이면 뒤로 단추는 Esc처럼 그 명령을 그만둔다(398차가 고침 — 명령 틀 한 곳; *취소*, 끝나면 감시자도 거둠).
  * 다) 문서만 열려 있으면(칸·명령 없음) 감시자가 없어 뒤로 단추는 쪽을 떠난다(387차 떠나기 경고가 고친 도면을 지킨다 — 판정표만).
  * 라) CloseWatcher가 없는 브라우저(사파리 등)에서는 아무것도 만들지 않고 칸·명령은 전과 같다. history(pushState·popstate) 꼴은 쓰지 않는다.
@@ -242,7 +242,7 @@ afterAll(async () => {
 });
 
 describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
-  it('가) 대화 상자(ask·form·명령의 상자): 뒤로 단추는 Esc와 같게 닫고(null·연 곳 초점·명령 끝남) 다른 길로 닫으면 감시자를 거둔다, 글 칸의 Esc는 그대로', async () => {
+  it('가) 대화 상자(ask·form·명령의 상자): 뒤로 단추는 Esc와 같게 닫고(null·연 곳 초점·명령 끝남) 다른 길로 닫으면 감시자를 거둔다, 글 칸의 Esc도 닫는다(747차)', async () => {
     const fails: string[] = [];
     unhandled.length = 0;
     await tidy();
@@ -264,16 +264,26 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     }
     if (result.back !== result.esc) fails.push(`ask: 뒤로 단추(${result.back})가 Esc(${result.esc})와 다름`);
     if (!result.esc!.startsWith('약속 null · 상자 0 · 초점 연 곳 · 감시자 0')) fails.push(`ask: Esc 기준이 바뀜(${result.esc})`);
-    // form — 뒤로 단추는 null(취소와 같음). 글 칸의 Esc(칸이 막지 않음 — 닫기 요청이 옴)는 상자를 닫지 않는다(전과 같음)
+    // form — 글 칸의 Esc도 상자를 닫는다(747차 — 398차는 그때의 동작 「닫지 않음」을 못 박아 두었다. WAI-ARIA APG 대화 상자 꼴에는 칸의 예외가 없다)
+    {
+      const p = form('Esc 칸', [{ key: 'a', label: '값', type: 'text', value: '1' }]);
+      await until(() => document.activeElement === q('.dialog input'));
+      if (!esc(q('.dialog input')!)) fails.push('form: 글 칸의 Esc가 막히지 않음(닫기 요청이 뒤 칸으로 감)');
+      if ((await within(p)) !== null || dialogs()) fails.push('form: 글 칸의 Esc가 상자를 닫지 않음');
+      if (live()) fails.push(`form: 글 칸의 Esc 뒤 살아 있는 감시자 ${live()}(0이어야)`);
+      await tidy();
+    }
+    // 친 글이 있으면 첫 Esc는 칸에서만 나오고(글·상자·감시자 그대로), 뒤로 단추는 null(취소와 같음)
     {
       const p = form('뒤로 칸', [{ key: 'a', label: '값', type: 'text', value: '1' }]);
       await until(() => !!q('.dialog input'));
       const input = q<HTMLInputElement>('.dialog input');
-      input?.focus();
-      if (input && esc(input)) fails.push('form: 글 칸의 Esc가 막힘(전에는 막지 않음 — 시험 전제)');
+      await until(() => document.activeElement === input);
+      if (input) input.value = '12';
+      if (input && !esc(input)) fails.push('form: 친 글이 있는 칸의 Esc가 막히지 않음');
       await quiet();
-      if (dialogs() !== 1) fails.push(`form: 글 칸의 Esc 뒤 상자 ${dialogs()}(1 — Esc 동작 그대로여야)`);
-      if (live() !== 1) fails.push(`form: 글 칸의 Esc 뒤 살아 있는 감시자 ${live()}(1 — 다시 걸어야)`);
+      if (dialogs() !== 1 || input?.value !== '12') fails.push(`form: 친 글이 있는 칸의 Esc 뒤 상자 ${dialogs()}·글 「${input?.value}」(1·「12」여야)`);
+      if (live() !== 1) fails.push(`form: 친 글이 있는 칸의 Esc 뒤 살아 있는 감시자 ${live()}(1이어야)`);
       if (back() === 'leave') fails.push('form: 뒤로 단추가 쪽을 떠남');
       await quiet();
       const r = await within(p);

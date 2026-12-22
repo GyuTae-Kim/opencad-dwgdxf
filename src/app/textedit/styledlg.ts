@@ -12,7 +12,7 @@ import { hintOnce, modifyOp } from '../../edit/session';
 import { isShxFont } from '../../text/layout';
 import type { App } from '../app';
 import type { DocState } from '../docstate';
-import { ask, dialog, form, h, parseDecimal, showMenu } from '../ui/dom';
+import { ask, dialog, form, guardKeys, h, parseDecimal, showMenu } from '../ui/dom';
 import { isXrefDependent, xrefEditError, xrefNameError } from '../../edit/util/xrefname';
 import { ft } from '../filetext';
 import { uiFill, uiText } from '../i18n-text';
@@ -231,7 +231,7 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
     // 기울기 각도는 −85~85라 소수 자판(음수 기호를 약속하지 않음)을 두지 않는다(288차). 높이(0 이상)·폭 비율(0.01~100)은 소수 자판
     const oblIn = h('input', { 'aria-label': '기울기 각도', style: `${CSS_IN};width:90px` }) as HTMLInputElement;
     const err = h('div', { class: 'form-error', role: 'alert' });
-    for (const i of [heightIn, widthIn, oblIn]) i.addEventListener('keydown', (ev) => ev.stopPropagation());
+    for (const i of [heightIn, widthIn, oblIn]) guardKeys(i);
     const bigRow = h('label', { class: 'form-row' }, h('span', {}, '큰 글꼴'), bigSel);
     const fontOptions = () => {
       fontSel.replaceChildren();

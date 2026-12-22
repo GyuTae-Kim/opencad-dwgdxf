@@ -19,7 +19,7 @@ import type { App } from './app';
 import { drawGeometry } from './blockpreview';
 import { dimensionBlockOps } from './dimcmds';
 import type { DocState } from './docstate';
-import { ask, dialog, form, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
+import { ask, dialog, form, guardKeys, h, parseDecimal, showMenu, tabKeyTarget, toast } from './ui/dom';
 import { xrefEditError, xrefNameError } from '../edit/util/xrefname';
 import { ft } from './filetext';
 import { uiFill, uiText } from './i18n-text';
@@ -531,7 +531,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         // 머리말·꼬리말(DIMPOST 「<>mm」)은 대소문자가 치수 글에 그대로 — 화면 자판의 첫 글자 대문자·자동 고침을 끈다(445차, 숫자 칸엔 영향 없음)
         const i = h('input', { 'aria-label': f.label, style: `${CSS_IN};width:110px`, inputmode: f.kind === 'text' || f.kind === 'lw' || f.signed ? undefined : 'decimal', autocapitalize: 'off', autocorrect: 'off' }) as HTMLInputElement;
         i.value = f.kind === 'angle' ? String(+((Number(cur) * 180) / Math.PI).toFixed(6)) : f.kind === 'lw' ? String(Number(cur) < 0 ? Number(cur) : Number(cur) / 100) : String(cur);
-        i.addEventListener('keydown', (ev) => ev.stopPropagation());
+        guardKeys(i);
         // 숫자가 아니면 테두리 색만이 아니라 칸 줄 아래 글(있는 틀 「{0}: 숫자를 입력하십시오.」 — 이름표는 화면 언어, 바로 읽히는 알림)로 알리고
         // 그 칸에 잇는다(aria-invalid·aria-describedby — 354차, WCAG 3.3.1). 맞는 값이면 뗀다. 대화 상자에는 한 탭 쪽만 있어 변수 이름이 id로 겹치지 않는다
         const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}` });

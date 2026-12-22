@@ -22,7 +22,7 @@ import { docSaveFormat, saveDocCopy, workingSetRemovalOps } from './refedit';
 import { installFileRegistry, sessionFile } from './sessionfiles';
 import { usedShxFonts } from './shxfonts';
 import { loadFonts } from './fontstore';
-import { dialog, formatBytes, h } from './ui/dom';
+import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 import { errText, ft } from './filetext';
 import { prefGet, prefMerge } from './prefstore';
 
@@ -378,7 +378,7 @@ function transmitDialog(st: DocState, sources: Source[], settings: TransmitSetti
         ),
       ),
     );
-    body.addEventListener('keydown', (ev) => ev.stopPropagation());
+    guardKeys(body);
     const back = dialog('전송 파일 작성', body, [
       {
         label: '보고서 보기',

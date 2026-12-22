@@ -4,7 +4,7 @@
  */
 import type { App } from './app';
 import type { DocState } from './docstate';
-import { closeOnBack, dialog, h, parseDecimal } from './ui/dom';
+import { closeOnBack, dialog, guardKeys, h, parseDecimal } from './ui/dom';
 import { rgbToCss } from '../core/color';
 import { compareRgb } from './compare-session';
 import type { CompareSettings } from '../edit/compare/settings';
@@ -305,7 +305,7 @@ export function chooseDrawing(current: DocState, others: DocState[]): Promise<Do
         const r = h('input', { type: 'radio', name: 'cmp-doc', value: String(i) }) as HTMLInputElement;
         r.checked = i === 0;
         r.addEventListener('change', () => (picked = d));
-        r.addEventListener('keydown', (ev) => ev.stopPropagation());
+        guardKeys(r);
         // 도면 파일 이름은 옮기지 않는다(104차)
         return h('label', {}, r, h('span', { translate: 'no' }, d.name));
       }),

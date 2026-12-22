@@ -131,6 +131,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
     // (blkcmds-palette 3 → 1·designcenter 3 → 1·editor 2 → 0·palettes 2 → 0·dom 3 → 5 — 띄우는 내용 없음, tests/holddrag485)
     // 573차: 디자인센터 내용 목록 'focus' — 초점이 오면 활성 항목(aria-activedescendant)을 첫 고른 항목·첫 항목으로 둘 뿐, 띄우는 내용 없음(designcenter 1 → 2, tests/app/listkeys573)
     // 575차: 도면층 도구 목록(PickList) 'focus' — 같은 꼴(활성 항목을 첫 고른 항목·첫 항목으로 둘 뿐, 띄우는 내용 없음 — layertools-ui 0 → 1, tests/app/picklistkeys575)
+    // 747차: 대화 상자(dialog)의 'focusin' — 초점이 든 칸과 그때 글을 적어 둘 뿐(친 글이 있으면 첫 Esc가 칸에서만 나온다), 띄우는 내용 없음(dom 5 → 6, tests/app/measure747)
     expect(count(/(['"`])(?:mouseenter|mouseover|mousemove|pointerenter|pointerover|pointermove|focus|focusin)\1/g)).toEqual({
       'src/app/blkcmds-palette.ts': 1,
       'src/app/compare-ui.ts': 1,
@@ -138,7 +139,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/gripmenu.ts': 1,
       'src/app/layertools-ui.ts': 1,
       'src/app/refedit-ui.ts': 1,
-      'src/app/ui/dom.ts': 5,
+      'src/app/ui/dom.ts': 6,
       'src/app/ui/shell.ts': 1,
       'src/app/view.ts': 1,
     });

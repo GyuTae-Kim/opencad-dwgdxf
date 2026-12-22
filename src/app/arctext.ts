@@ -17,7 +17,7 @@ import { uiText } from './i18n-text';
 import { colorText } from './inquiry';
 import { unlockedOnly } from './layers';
 import { pickColor } from './ui/colorpick';
-import { dialog, h } from './ui/dom';
+import { dialog, guardKeys, h } from './ui/dom';
 
 // ---------------------------------------------------------------------------
 // 연관(호 따라가기)
@@ -193,10 +193,9 @@ function workshop(app: App, title: string, base: ArcTextEntity): Promise<ArcText
       el.addEventListener('change', update);
       el.addEventListener('keydown', (ev) => {
         const k = ev as KeyboardEvent;
-        k.stopPropagation();
-        if (k.key === 'Escape') back.remove();
-        else if (k.key === 'Enter' && submit() === false) back.remove();
+        if (k.key === 'Enter' && submit() === false) back.remove();
       });
+      guardKeys(el);
     }
     const obs = new MutationObserver(() => {
       if (!back.isConnected) {

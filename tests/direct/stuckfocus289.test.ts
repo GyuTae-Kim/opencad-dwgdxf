@@ -118,6 +118,8 @@ describe('누른 단추가 막히거나 숨거나 빠지면 초점을 옮긴다(
     const run = h.app.run('LAYERSTATE');
     await vi.waitFor(() => expect(dlgOf('도면층 상태 관리자')).toBeTruthy());
     const d = dlgOf('도면층 상태 관리자')!;
+    // 747차: 고른 상태가 없어 막힌 「복원」에 상자가 준 첫 초점이 문서로 빠져 Esc가 듣지 않았다
+    expect([btnOf(d, '복원(R)').disabled, where()]).toEqual([true, 'button:닫기(C)']);
     const row = [...d.querySelectorAll('tr')].find((tr) => tr.querySelector('td')?.textContent === 'S1')!;
     row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     const del = btnOf(d, '삭제(D)');

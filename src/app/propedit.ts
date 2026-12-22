@@ -9,6 +9,7 @@ import { foldFullTurn, formatAngle, formatLength, parseAngle, parseBearing, pars
 import { isXrefLayer } from '../edit/layerfilter/match';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
+import { isNaturalExt, ocsToWcs, wcsToOcs } from '../edit/geom/ocs';
 import { xrefLayerError } from './layers';
 import { isXrefDependent, xrefNameError } from '../edit/util/xrefname';
 import type { App } from './app';
@@ -130,14 +131,28 @@ export const GENERAL_FIELDS: Field[] = [
 // 형상
 // ---------------------------------------------------------------------------
 
-function coord(label: string, path: string, axis: 'x' | 'y' | 'z'): Field {
+/**
+ * 원·호 중심과 문자·블록 삽입점은 객체 좌표계(OCS)로 저장된다. 돌출 방향이 −Z인 객체(뒤집힌 원·블록 참조)의 칸도 화면 자리(WCS)로 보이고 받는다
+ * (747차 — 전에는 저장된 값 그대로라 X 부호가 LIST·상태 막대와 반대였고, 화면에서 읽은 X를 넣으면 거울상 자리로 갔다)
+ */
+const shown = (e: Entity, p: Vec3): Vec3 => (isNaturalExt(e.extrusion) ? p : ocsToWcs(p, e.extrusion));
+/** 화면 자리의 축 하나를 v로 바꾼 저장 값 */
+const placed = (e: Entity, p: Vec3, axis: 'x' | 'y' | 'z', v: number): Vec3 =>
+  isNaturalExt(e.extrusion) ? { ...p, [axis]: v } : wcsToOcs({ ...ocsToWcs(p, e.extrusion), [axis]: v }, e.extrusion);
+
+/** ocs: 그 점이 OCS 값이다 */
+function coord(label: string, path: string, axis: 'x' | 'y' | 'z', ocs = false): Field {
   return {
     label,
     kind: 'length',
-    get: (e) => ((e as unknown as Any)[path] as Vec3 | undefined)?.[axis],
+    get: (e) => {
+      const p = (e as unknown as Any)[path] as Vec3 | undefined;
+      return p && (ocs ? shown(e, p) : p)[axis];
+    },
     set: (e, v) => {
       const p = (e as unknown as Any)[path] as Vec3;
-      p[axis] = num(v);
+      if (ocs) Object.assign(p, placed(e, p, axis, num(v)));
+      else p[axis] = num(v);
     },
   };
 }
@@ -161,13 +176,14 @@ function textPos(axis: 'x' | 'y'): Field {
     kind: 'length',
     get: (e) => {
       const t = e as Entity & { insert: Vec3; alignPoint?: Vec3 };
-      return (t.alignPoint ?? t.insert)[axis];
+      return shown(t, t.alignPoint ?? t.insert)[axis];
     },
     set: (e, v) => {
       const t = e as Entity & { insert: Vec3; alignPoint?: Vec3 };
-      const d = num(v) - (t.alignPoint ?? t.insert)[axis];
-      t.insert[axis] += d;
-      if (t.alignPoint) t.alignPoint[axis] += d;
+      const from = t.alignPoint ?? t.insert;
+      const to = placed(t, from, axis, num(v));
+      const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+      for (const p of [t.insert, t.alignPoint]) if (p) Object.assign(p, { x: p.x + d.x, y: p.y + d.y, z: p.z + d.z });
     },
   };
 }
@@ -230,13 +246,13 @@ export function geometryFields(type: string): Field[] {
       return [coord('시작 X', 'start', 'x'), coord('시작 Y', 'start', 'y'), coord('시작 Z', 'start', 'z'), coord('끝 X', 'end', 'x'), coord('끝 Y', 'end', 'y'), coord('끝 Z', 'end', 'z')];
     case 'CIRCLE':
       return [
-        coord('중심 X', 'center', 'x'),
-        coord('중심 Y', 'center', 'y'),
+        coord('중심 X', 'center', 'x', true),
+        coord('중심 Y', 'center', 'y', true),
         scalar('반지름', 'radius', 'length', true),
         { label: '지름', kind: 'length', positive: true, get: (e) => num((e as unknown as Any).radius) * 2, set: (e, v) => ((e as unknown as Any).radius = num(v) / 2) },
       ];
     case 'ARC':
-      return [coord('중심 X', 'center', 'x'), coord('중심 Y', 'center', 'y'), scalar('반지름', 'radius', 'length', true), scalar('시작 각도', 'startAngle', 'angle'), scalar('끝 각도', 'endAngle', 'angle')];
+      return [coord('중심 X', 'center', 'x', true), coord('중심 Y', 'center', 'y', true), scalar('반지름', 'radius', 'length', true), scalar('시작 각도', 'startAngle', 'angle'), scalar('끝 각도', 'endAngle', 'angle')];
     case 'ELLIPSE':
       return [
         coord('중심 X', 'center', 'x'),
@@ -334,8 +350,8 @@ export function geometryFields(type: string): Field[] {
       ];
     case 'INSERT':
       return [
-        insertField('위치 X', 'length', (e) => e.insert.x, (e, v) => ({ ins: { ...e.insert, x: v }, scale: e.scale, rot: e.rotation })),
-        insertField('위치 Y', 'length', (e) => e.insert.y, (e, v) => ({ ins: { ...e.insert, y: v }, scale: e.scale, rot: e.rotation })),
+        insertField('위치 X', 'length', (e) => shown(e, e.insert).x, (e, v) => ({ ins: placed(e, e.insert, 'x', v), scale: e.scale, rot: e.rotation })),
+        insertField('위치 Y', 'length', (e) => shown(e, e.insert).y, (e, v) => ({ ins: placed(e, e.insert, 'y', v), scale: e.scale, rot: e.rotation })),
         insertField('축척 X', 'number', (e) => e.scale.x, (e, v) => ({ ins: e.insert, scale: { ...e.scale, x: v || e.scale.x }, rot: e.rotation })),
         insertField('축척 Y', 'number', (e) => e.scale.y, (e, v) => ({ ins: e.insert, scale: { ...e.scale, y: v || e.scale.y }, rot: e.rotation })),
         insertField('축척 Z', 'number', (e) => e.scale.z, (e, v) => ({ ins: e.insert, scale: { ...e.scale, z: v || e.scale.z }, rot: e.rotation })),

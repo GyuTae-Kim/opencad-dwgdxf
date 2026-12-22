@@ -61,16 +61,18 @@ describe('527차: 반지름 0·음수 원·호, 축비 0·음수·주축 0 타�
     const el = look(ellipse(4, 0.5));
     expect(el.path).toBe(true);
     expect(el.snaps).toContain('cen:0,0');
+    // 747차부터 타원도 길이 합계에 든다(깨진 타원은 원·호처럼 0)
+    expect(el.length).toBe(19.377);
   });
 
-  it.each<[string, string[], number | null]>([
+  it.each<[string, string[], number]>([
     ['원 반지름 0', circle(0), 0],
     ['원 반지름 음수(둘레 −12.566)', circle(-2), 0],
     ['호 반지름 0', arc(0), 0],
     ['호 반지름 음수(중심 건너편 호)', arc(-2), 0],
-    ['타원 축비 0', ellipse(4, 0), null],
-    ['타원 축비 음수', ellipse(4, -0.5), null],
-    ['타원 주축 길이 0', ellipse(0, 0.5), null],
+    ['타원 축비 0', ellipse(4, 0), 0],
+    ['타원 축비 음수', ellipse(4, -0.5), 0],
+    ['타원 주축 길이 0', ellipse(0, 0.5), 0],
   ])('%s — 경로 없음 · 스냅 없음 · 길이 0', (_, e, length) => {
     expect(look(e)).toEqual({ path: false, snaps: [], length });
   });

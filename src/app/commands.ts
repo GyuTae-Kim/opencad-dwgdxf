@@ -2,6 +2,7 @@
 import { type AcisCurve, type AcisEntity, type Entity, type Vec3, tableKey } from '../core/model';
 import { entityPath } from '../edit/geom/path';
 import { flattenPiece, pathLength, pathSignedArea, pieceSize } from '../edit/geom/curve';
+import { circleOf } from '../edit/geom/ocs';
 import { type MassProps, type RegionLoop, massPropsOfGroups, regionGroups, ringLoop, wiresToRings } from '../edit/geom/massprop';
 import { type Fill, plainFill } from '../edit/util/fill';
 import { baseName, download } from './export';
@@ -749,7 +750,8 @@ async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
       return;
     }
     if (e.type === 'CIRCLE') {
-      const c = e.center;
+      // 747차: 돌출 방향이 −Z인 원의 중심(OCS)도 화면 자리로(circleOf — 전에는 X 거울상 자리의 중심으로 각도를 재었다)
+      const c = circleOf(e)!.c;
       const p1 = r.point;
       const p2 = await needPoint(ctx, '각도의 두 번째 끝점 지정:', c);
       const a0 = Math.abs(Math.atan2(p2.y - c.y, p2.x - c.x) - Math.atan2(p1.y - c.y, p1.x - c.x));

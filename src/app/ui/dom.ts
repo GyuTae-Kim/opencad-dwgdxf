@@ -437,7 +437,7 @@ interface BackWatcher {
  * 앞 쪽으로 가 앱을 떠났다(고친 도면이면 387차 떠나기 경고가 묻지만 사용자가 원한 것은 칸 닫기). Esc로 닫는 칸이 열 때 Esc와 같은 닫기를 넘기고,
  * 칸을 다른 길로 닫을 때 돌려받은 함수를 부른다(destroy). 겹친 칸은 나중에 연 것부터 닫힌다(브라우저 차례). CloseWatcher가 없으면(사파리 등)
  * 아무것도 하지 않는다 — history(pushState) 꼴은 쓰지 않는다. 데스크톱 크롬은 Esc도 닫기 요청으로 준다: 칸의 Esc 처리가 막은(preventDefault) Esc는
- * 오지 않고, 막지 않은 Esc(글 칸의 Esc 등)는 같은 일 차례에 온다 — 그때는 닫지 않고 새로 걸어 Esc 동작을 칸마다의 처리 그대로 둔다
+ * 오지 않고, 막지 않은 Esc(디자인센터의 Esc 등)는 같은 일 차례에 온다 — 그때는 닫지 않고 새로 걸어 Esc 동작을 칸마다의 처리 그대로 둔다
  */
 export function closeOnBack(close: () => void): () => void {
   const CW = (globalThis as { CloseWatcher?: new () => BackWatcher }).CloseWatcher;
@@ -770,7 +770,22 @@ export function showMenu(x: number, y: number, items: MenuItem[], opt: { onClose
 let dialogSeq = 0;
 
 /**
- * 대화상자(모달). 키보드: 열면 주 단추(없으면 상자)에 초점, Tab·Shift+Tab은 상자 안에서만 돈다, Esc는 닫는다.
+ * 대화 상자 칸의 키가 도면 단축키로 새지 않게 한다. Esc만은 상자로 보내 상자가 닫는다(747차 — WAI-ARIA APG 대화 상자 꼴 「Escape: Closes the dialog.」에는
+ * 칸에 초점이 있을 때의 예외가 없다. 전에는 도면층 도구 상자만 이 길이고 플롯·도면 단위·글 상자 등은 Esc까지 막아, 첫 칸에 초점을 두고 여는 상자가
+ * 열자마자 누른 Esc에 그대로였다)
+ */
+export function guardKeys(el: HTMLElement): void {
+  el.addEventListener('keydown', (ev) => {
+    if ((ev as KeyboardEvent).key !== 'Escape') ev.stopPropagation();
+  });
+}
+
+/** 글을 치는 칸이면 그 글(아니면 빈 글) */
+const typedText = (t: EventTarget | null): string =>
+  t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !/^(?:checkbox|radio|range|color|file|button)$/.test(t.type)) ? t.value : '';
+
+/**
+ * 대화상자(모달). 키보드: 열면 주 단추(없으면 상자)에 초점, Tab·Shift+Tab은 상자 안에서만 돈다, Esc는 닫는다(칸에 든 뒤 글을 쳤으면 첫 Esc는 칸에서만 나온다 — 747차).
  * 어떻게 닫히든(단추·Esc·바깥 누르기·back.remove()) 열기 전에 초점이 있던 곳으로 초점을 돌린다
  */
 export function dialog(title: string, body: Node | string, buttons: { label: string; primary?: boolean; run?: () => void | boolean }[] = [{ label: '닫기', primary: true }]): HTMLDivElement {
@@ -832,13 +847,21 @@ export function dialog(title: string, body: Node | string, buttons: { label: str
     if (downOnBack && ev.target === back && clickKind(ev, back) !== 'stray') close();
     downOnBack = false;
   });
+  // 칸에 든 뒤 친 글은 Esc 한 번에 버리지 않는다(747차): 첫 Esc는 글을 둔 채 상자로 초점을 옮기고, 다음 Esc가 닫는다. 입력기 조합 중의 Esc는 앱이 먼저 거른다(app.ts composing)
+  let field: EventTarget | null = null;
+  let before = '';
+  back.addEventListener('focusin', (ev) => {
+    field = ev.target;
+    before = typedText(field);
+  });
   back.addEventListener('keydown', (ev) => {
     const k = ev as KeyboardEvent;
     if (k.key === 'Escape') {
       // 명령 중에 연 도움말 같은 상자를 Esc로 닫아도 진행 중인 명령은 그대로 둔다
       k.preventDefault();
       k.stopPropagation();
-      close();
+      if (k.target === field && typedText(field) !== before) box.focus({ preventScroll: true });
+      else close();
       return;
     }
     if (k.key !== 'Tab') return;
@@ -980,10 +1003,9 @@ export function form(title: string, fields: FormField[], opt: { ok?: string; not
       if (list) el.setAttribute('list', list.id);
       inputs.set(f.key, el);
       el.addEventListener('keydown', (ev) => {
-        const k = ev as KeyboardEvent;
-        k.stopPropagation();
-        if (k.key === 'Enter' && f.type !== 'textarea') submit();
+        if ((ev as KeyboardEvent).key === 'Enter' && f.type !== 'textarea') submit();
       });
+      guardKeys(el);
       return h('label', { class: `form-row ${f.type === 'check' ? 'check' : ''}` }, h('span', {}, f.label), el, list);
     });
     const read = () => {

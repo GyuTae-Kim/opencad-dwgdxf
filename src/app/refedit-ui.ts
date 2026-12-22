@@ -5,7 +5,7 @@ import { uiText } from './i18n-text';
  */
 import type { App } from './app';
 import { type OverlayGeom, canvasUiFont } from './view';
-import { dialog, h, tabKeyTarget } from './ui/dom';
+import { dialog, guardKeys, h, tabKeyTarget } from './ui/dom';
 import { ft } from './filetext';
 
 const STYLE = `
@@ -238,10 +238,9 @@ export function refEditDialog(levels: readonly LevelView[], settings: RefEditSet
       h('label', { title: '작업 세트에 없는 객체는 고를 수 없게 합니다(REFSET으로 추가할 때는 고를 수 있습니다).' }, cLock, '작업 세트에 없는 객체 잠금(L)'),
     );
     const body = h('div', { class: 're-dlg' }, h('div', { class: 're-tabs', role: 'tablist' }, tabId, tabSet), pageId, pageSet);
+    guardKeys(body);
     body.addEventListener('keydown', (ev) => {
-      const k = ev as KeyboardEvent;
-      k.stopPropagation();
-      if (k.key === 'Enter') submit();
+      if ((ev as KeyboardEvent).key === 'Enter') submit();
     });
     const submit = () => {
       const l = levels[index];

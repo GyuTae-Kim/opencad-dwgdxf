@@ -114,9 +114,14 @@ export function rawLength(v: number, u: Pick<UnitSettings, 'lunits' | 'luprec'>,
       // 공학: 피트-인치(소수)
       const neg = v < 0;
       const a = Math.abs(v);
-      const ft = Math.floor(a / 12);
-      const inch = a - ft * 12;
-      const s = `${ft}'-${inch.toFixed(prec)}"`;
+      let ft = Math.floor(a / 12);
+      let inch = (a - ft * 12).toFixed(prec);
+      // 자릿수로 반올림한 인치가 12면 1피트로 올린다(747차 — 11.99999가 0'-12.0000"; 건축 꼴은 전부터 올렸다)
+      if (Number(inch) >= 12) {
+        ft++;
+        inch = (0).toFixed(prec);
+      }
+      const s = `${ft}'-${inch}"`;
       return neg ? '-' + s : s;
     }
     case 4: {

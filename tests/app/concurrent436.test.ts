@@ -326,7 +326,8 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
     const kills = coarse.filter((r) => /display:\s*none|visibility:\s*hidden|pointer-events:\s*none|outline:\s*(?:none|0)[\s;]/.test(r.body)).map((r) => r.sel);
     if (JSON.stringify(kills) !== JSON.stringify(['.fine-only'])) fails.push(`손가락 판정 덩이가 숨기거나 끄는 규칙 ${JSON.stringify(kills)}(['.fine-only'] — 안내 글만)`);
     const shows = coarse.filter((r) => /display:\s*(?!none)[a-z-]+/.test(r.body)).map((r) => r.sel);
-    if (JSON.stringify(shows) !== JSON.stringify(['#app:not(.view-mode) .mode-btn.edit-only', '.cmd-keys', '.coarse-only'])) fails.push(`손가락 판정으로 보이는 규칙 ${JSON.stringify(shows)}(눈 단추·명령행 완료/취소 단추·안내 글 — 초점 칸은 앞의 둘, 마)가 판정 바뀜 초점을 본다)`);
+    // 「.cmd-prompt .kw」(747차 — 옵션 낱말)는 보이기가 아니라 누르는 높이 24px만 주는 규칙: 초점을 받는 칸이 아니다
+    if (JSON.stringify(shows) !== JSON.stringify(['#app:not(.view-mode) .mode-btn.edit-only', '.cmd-keys', '.cmd-prompt .kw', '.coarse-only'])) fails.push(`손가락 판정으로 보이는 규칙 ${JSON.stringify(shows)}(눈 단추·명령행 완료/취소 단추·안내 글 — 초점 칸은 앞의 둘, 마)가 판정 바뀜 초점을 본다)`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
   });
 });
