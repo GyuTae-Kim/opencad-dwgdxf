@@ -25,6 +25,7 @@ import { keepDxfRaw } from './rawkeep';
 import { createTableHandles, readTableEntry, resolveDimStyleHandles } from './tables';
 import { parseObject } from './objects';
 import { foldRepeats } from './repeat';
+import { fillTableFields } from '../fields';
 import { handle, int, name, num, parseXData, str } from './tagutil';
 
 export interface DxfReadOptions {
@@ -74,6 +75,8 @@ function readHeader(doc: CadDocument, rec: DxfRecord): void {
       value = decodeCadEscapes(str(values[i]));
     } else {
       value = num(values[i]);
+      // $ANGBASE: DXF는 도, 문서는 라디안(750차 — DXF 참조서 그룹 코드 표 50~58 "output in degrees to DXF files and radians through AutoLISP". DWG 머리말도 라디안)
+      if (varName === '$ANGBASE') value *= Math.PI / 180;
     }
     // 같은 변수에 값이 여럿이면 첫 값을 둔다.
     if (!doc.header.has(varName)) {
@@ -369,6 +372,7 @@ export function readDxfSource(src: Pick<DxfSource, 'stream' | 'version' | 'codep
   }
   options.onProgress?.(1);
   const done = finalizeDocument(doc);
+  fillTableFields(done);
   if (ctx.rawKept) keepDxfRaw(done, ctx.rawKept);
   return done;
 }

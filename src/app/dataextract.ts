@@ -2,8 +2,10 @@
  * 데이터 추출: DATAEXTRACTION(DX, EATTEXT). 블록 참조의 이름·개수·속성 값(또는 모든 객체의 종류)을 모아
  * 도면에 표로 넣거나 CSV로 내려받는다. 프롬프트는 AutoCAD 2026 한국어판을 따른다.
  */
+import { isPaperView } from '../core/model';
 import { extractData, toCsv } from '../edit/extract';
 import { isShown } from '../edit/nested';
+import { isLayoutBlock } from '../edit/session';
 import { createTable, setText, tableHeight, tableWidth } from '../edit/table/model';
 import { addTableOps } from '../edit/table/ops';
 import { currentTableStyle, defaultTableStyle, isMetric } from '../edit/table/style';
@@ -33,6 +35,8 @@ export function registerDataExtractCommands(app: App): void {
           value: st.selection.size ? 'select' : 'space',
           options: [
             { value: 'space', label: '지금 공간의 모든 객체' },
+            // 도움말 "Data Extraction - Additional Settings Dialog Box"의 Extract From ▸ All Objects in Drawing(750차)
+            { value: 'drawing', label: '모형과 모든 배치의 객체' },
             { value: 'select', label: '현재 도면에서 객체 선택' },
           ],
         },
@@ -67,6 +71,9 @@ export function registerDataExtractCommands(app: App): void {
       if (!v) return;
       const block = doc.blocks.get(st.space);
       let ents = block?.entities ?? [];
+      if (v.scope === 'drawing') ents = [...doc.blocks.entries()].filter(([k]) => isLayoutBlock(k)).flatMap(([, b]) => b.entities);
+      // 배치 용지 자체인 뷰포트는 객체가 아니다(「모두」 꼴 고르기와 같은 셈)
+      ents = ents.filter((e) => !isPaperView(e));
       if (v.scope === 'select') {
         const hs = await ctx.getSelection('객체 선택:');
         if (!hs.length) return;

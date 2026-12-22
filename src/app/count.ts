@@ -94,7 +94,9 @@ export function registerCountCommands(app: App): void {
             'tbody',
             {},
             ...rows.map((r) => {
-              const tr = h('tr', { style: 'cursor:pointer', title: '누르면 이 블록이거나 이 블록이 안에 든 참조를 고르고 확대합니다' }, h('td', { translate: 'no' }, r.name), h('td', { style: 'text-align:right' }, String(r.count)));
+              // 이름은 단추라 Tab·Enter로도 닿는다(750차). 줄 어디를 눌러도 같은 일(click이 줄로 올라온다)
+              const title = '누르면 이 블록이거나 이 블록이 안에 든 참조를 고르고 확대합니다';
+              const tr = h('tr', { style: 'cursor:pointer', title }, h('td', {}, h('button', { type: 'button', class: 'count-row', style: 'display:block;width:100%;min-height:32px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer', title }, h('span', { translate: 'no' }, r.name))), h('td', { style: 'text-align:right' }, String(r.count)));
               tr.addEventListener('click', () => {
                 const hs = r.handles;
                 app.setSelection(hs, 'replace');

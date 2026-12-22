@@ -41,6 +41,7 @@ import { ellipseForWrite } from '../mlexplode';
 import { CollectSink, kindOf, rawTagValid, rawTagsValid, type TagSink } from './tagwriter';
 import type { WriteContext } from './wcontext';
 import { mtextPlainLines, textChunks } from '../mtextplain';
+import { savedXData } from '../xdformula';
 import { COLUMNS_DROPPED } from '../mtextcols';
 import { annoDimWriteOverrides } from '../annoscale';
 import { parseDimOverrides } from './tagutil';
@@ -258,7 +259,7 @@ function xdataLayer(ctx: WriteContext, v: string): string {
 /** 확장 자료(등록된 APPID만) */
 export function writeXData(w: TagOut, list: XData[] | undefined): void {
   if (!list) return;
-  for (const x of list) {
+  for (const x of savedXData(list, (c, m) => w.ctx.warn(c, m))) {
     if (!x.app || !w.ctx.appidSet.has(tableKey(x.app))) continue;
     w.t(1001, x.app);
     for (const it of x.items) {

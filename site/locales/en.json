@@ -5127,7 +5127,6 @@
   "수락": "Accept",
   "수락(A)": "Accept (A)",
   "수를 입력하십시오.": "Enter a number.",
-  "수식 셀은 표 편집(TABLEDIT)으로 고치십시오.": "Modify the formula cell using table editing (TABLEDIT).",
   "수요일": "Wednesday",
   "수정": "Edit",
   "수정 번호": "Revision number",
@@ -9823,5 +9822,17 @@
   "꺼지거나 동결된 도면층에 있거나 숨긴 객체 {0}개는 뺐습니다.": "Objects left out because they are hidden or on layers that are off or frozen: {0}",
   "다중 삽입(MINSERT) {0}개는 배열 칸마다가 아니라 하나씩 셌습니다.": "Multiple inserts (MINSERT) counted once each, not once per array cell: {0}",
   "따로 두면 {0}개 행이라 같은 행을 묶었습니다.": "Identical rows were combined because separate rows would number {0}.",
-  "이 앱이 셈하지 못하는 필드 {0}개는 지금 값을 그대로 두었습니다.": "Fields this app cannot calculate, left at their current values: {0}"
+  "이 앱이 셈하지 못하는 필드 {0}개는 지금 값을 그대로 두었습니다.": "Fields this app cannot calculate, left at their current values: {0}",
+  "데이터 형식": "Data format",
+  "데이터 형식...": "Data format...",
+  "현재 정밀도": "Current precision",
+  "데이터 형식: 표 {0}행 {1}열": "Data format: table of {0} row(s) × {1} column(s)",
+  "붙여넣기: 표 {0}행 {1}열": "Paste: table of {0} row(s) × {1} column(s)",
+  "셀 {0}개를 복사했습니다.": "Copied {0} cell(s).",
+  "복사한 셀이 표 밖으로 나가 붙여넣지 않았습니다. 행이나 열을 먼저 넣으십시오.": "Not pasted: the copied cells would extend beyond the table. Insert rows or columns first.",
+  "이 앱이 셈하지 못하는 셀 필드 {0}개는 지금 값을 글로 남겼습니다.": "Cell fields this app cannot calculate, kept as text with their current values: {0}",
+  "등호(=)로 시작하면 수식입니다. 예: =A1*B1, =Sum(A1:A3)": "Text that starts with an equal sign (=) is a formula. Examples: =A1*B1, =Sum(A1:A3)",
+  "{0}: 수식으로 읽지 못해 글로 두었습니다.": "{0}: could not be read as a formula, so it was kept as text.",
+  "표의 수식이 확장 자료 한도(16KB)를 넘어 값만 글로 저장했습니다.": "The table formulas exceed the extended data limit (16 KB), so only their values were saved as text.",
+  "모형과 모든 배치의 객체": "Objects in the model and all layouts"
 }

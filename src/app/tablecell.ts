@@ -49,7 +49,8 @@
  */
 import type { CadColor, Entity, InsertEntity, TableEntity } from '../core/model';
 import { tableKey } from '../core/model';
-import { isEditableTable, tableFromEntity } from '../edit/table/entity';
+import { isEditableTable } from '../edit/table/entity';
+import { readTable } from '../edit/table/read';
 import {
   type TableData,
   anchorOf,
@@ -63,11 +64,14 @@ import {
   clearOverrides,
   cloneTable,
   colOffset,
+  copyCells,
   LOCK_CONTENT,
   LOCK_FORMAT,
   mergeAt,
+  pasteCells,
   rangeHasOverrides,
   rangeLock,
+  rangeLockedFor,
   rowOffset,
   sameFill,
   setAlign,
@@ -80,8 +84,11 @@ import { previewSegments } from '../edit/table/ops';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type ContextMenuItem, type SubSelection, addHook } from './hooks';
-import { typedChar } from './keys';
-import { type CellOp, cellOp, commitTable, editTableInPlace, fitTable, formatLockedIn, fromTableLocal, lockedLayer, readPicked, tabCell, toTableLocal } from './tablecmds';
+import { shortcutKey, typedChar } from './keys';
+import { cellClip, setCellClip } from './cellclip';
+import { LINEAR_UNITS, precisionOptions } from './numberformats';
+import { form } from './ui/dom';
+import { CONTENT_LOCKED, type CellOp, cellOp, commitTable, editTableInPlace, fitTable, formatLockedIn, fromTableLocal, lockedLayer, readPicked, tabCell, toTableLocal } from './tablecmds';
 import type { Pt } from './view';
 
 type Cell = { r: number; c: number };
@@ -420,11 +427,11 @@ export function registerTableCellSelection(app: App): TableCellSelection {
   if (had) return had;
   let state: { st: DocState; space: string; handle: string; anchor: Cell; end: Cell } | null = null;
   // 표 자료는 객체가 바뀔 때만 다시 읽는다(강조는 확대·이동마다 다시 그린다)
-  const cache = new WeakMap<Entity, ReturnType<typeof tableFromEntity>>();
+  const cache = new WeakMap<Entity, ReturnType<typeof readTable>>();
   const read = (e: TableEntity | InsertEntity, doc: DocState['doc']) => {
     let r = cache.get(e);
     if (r === undefined) {
-      r = tableFromEntity(e, doc);
+      r = readTable(e, doc);
       cache.set(e, r);
     }
     return r;
@@ -621,6 +628,80 @@ export function registerTableCellSelection(app: App): TableCellSelection {
     ];
   };
 
+  /**
+   * 셀 복사·붙여넣기(750차): 고른 범위의 내용(문자·식)을 복사하고, 고른 셀부터 붙여넣는다(한 셀을 복사해 여러 셀을 고르면 모두에). 식의 셀 이름은 새 자리로
+   * 바뀌고 $는 그대로(도움말 "About Using Formulas in Table Cells"). 서식·잠금은 받는 셀의 것 그대로
+   */
+  const copyRange = (): void => {
+    const cur = live();
+    if (!cur) return;
+    const b = copyCells(cur.t, cur.range);
+    setCellClip(b);
+    app.cmd.print(`셀 ${b.rows.flat().filter(Boolean).length}개를 복사했습니다.`);
+  };
+  const pasteRange = (): void => {
+    const cur = live();
+    const b = cellClip();
+    if (!cur || !state || !b) return;
+    const handle = state.handle;
+    const p = readPicked(app, handle, null);
+    if (!p || lockedLayer(app, p.entity)) return;
+    const next = pasteCells(p.data, cur.range, b);
+    if (!next) {
+      app.cmd.print('복사한 셀이 표 밖으로 나가 붙여넣지 않았습니다. 행이나 열을 먼저 넣으십시오.', 'err');
+      return;
+    }
+    const g = next.range;
+    if (rangeLockedFor(p.data, g.r0, g.c0, g.r1, g.c1, LOCK_CONTENT)) {
+      app.cmd.print(CONTENT_LOCKED, 'err');
+      return;
+    }
+    commitTable(app, p, next.data, '붙여넣기');
+    hook.select(handle, { r: g.r0, c: g.c0 }, { r: g.r1, c: g.c1 });
+  };
+  /** 범위에서 식이 든 첫 셀 */
+  const formulaIn = (t: TableData, g: Range) => {
+    for (let r = g.r0; r <= g.r1; r++)
+      for (let c = g.c0; c <= g.c1; c++) {
+        const cell = t.cells[r * t.cols + c];
+        if (cell?.formula !== undefined) return cell;
+      }
+    return null;
+  };
+  /** 식 값의 표시 형식(750차 — 도움말 "Table Cell Ribbon Contextual Tab"의 Data Format 가운데 단위·정밀도). 글과 숫자를 바로 친 셀은 친 그대로라 식이 든 셀만 */
+  const askFormat = async (): Promise<void> => {
+    const cur = live();
+    const now = cur && formulaIn(cur.t, cur.range);
+    if (!now) return;
+    const fmt = now.fmt ?? '';
+    const v = await form('데이터 형식', [
+      { key: 'unit', label: '형식', type: 'select', value: /%lu\d/.exec(fmt)?.[0] ?? '%lu6', options: LINEAR_UNITS },
+      { key: 'prec', label: '정밀도', type: 'select', value: /%pr(\d+)/.exec(fmt)?.[1] ?? '', options: [{ value: '', label: '현재 정밀도' }, ...precisionOptions] },
+    ]);
+    if (!v) return;
+    applyRange(
+      '데이터 형식',
+      (t, g) => {
+        const out = cloneTable(t);
+        let changed = false;
+        for (let r = g.r0; r <= g.r1; r++)
+          for (let c = g.c0; c <= g.c1; c++) {
+            const cell = out.cells[r * t.cols + c]!;
+            if (cell.formula === undefined) continue;
+            const rest = (cell.fmt ?? '').replace(/%(?:lu|pr)\d+/g, '');
+            const prec = v.prec === '' ? '' : `%pr${v.prec}`;
+            const next = v.unit === '%lu6' && !prec && !rest ? undefined : `${v.unit}${prec}${rest}`;
+            if (next === cell.fmt) continue;
+            changed = true;
+            if (next === undefined) delete cell.fmt;
+            else cell.fmt = next;
+          }
+        return changed ? out : null;
+      },
+      true,
+    );
+  };
+
   const hook: TableCellSelection = {
     name: 'table-cells',
     click(w, picked, opt) {
@@ -668,6 +749,15 @@ export function registerTableCellSelection(app: App): TableCellSelection {
       if (!cur || !state) {
         state = null;
         return false;
+      }
+      // 750차 Ctrl(⌘)+C·V: 고른 셀의 내용을 복사하고 붙여넣는다(붙여넣을 셀이 없으면 앱의 객체 붙여넣기로 넘긴다)
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && !ev.isComposing) {
+        const k = shortcutKey(ev);
+        if (k === 'c') copyRange();
+        else if (k === 'v' && cellClip()) {
+          if (!ev.repeat) pasteRange();
+        } else return false;
+        return true;
       }
       // 수식 키가 붙은 키는 앱·브라우저 단축키로 넘긴다 — AltGr(윈도 Ctrl+Alt)·맥 Option으로 친 특수 글자(@·{·€ 등)는 글자로 셀에(452차 — keys.ts typedChar)
       if (((ev.ctrlKey || ev.metaKey || ev.altKey) && !typedChar(ev)) || ev.isComposing) return false;
@@ -806,6 +896,9 @@ export function registerTableCellSelection(app: App): TableCellSelection {
       const run = (op: CellOp, label: string) => () => applyCellOp(handle, op, label);
       const items: ContextMenuItem[] = [
         { heading: `셀 ${name}` },
+        { label: '복사', kbd: 'Ctrl+C', run: copyRange },
+        { label: '붙여넣기', kbd: 'Ctrl+V', disabled: !cellClip(), run: pasteRange },
+        { separator: true },
         // 화면 위·아래(위로 쌓는 표는 번호 차례가 반대)
         { label: '위에 행 삽입', run: run(flow === 1 ? 'rowAfter' : 'rowBefore', '위에 행 삽입') },
         { label: '아래에 행 삽입', run: run(flow === 1 ? 'rowBefore' : 'rowAfter', '아래에 행 삽입') },
@@ -833,6 +926,7 @@ export function registerTableCellSelection(app: App): TableCellSelection {
         },
         // 31차 배경 채우기(도움말 "Table Cell Ribbon Contextual Tab"의 Table Cell Background Color — 없음·색·색 선택). 범위가 모두 그 채우기면 ✓
         { label: '배경 채우기', items: fillMenu(t, cur.rt.style, g) },
+        { label: '데이터 형식...', disabled: !formulaIn(t, g), run: () => void askFormat() },
         // 34차 잠금 ▸(잠금 해제·내용 잠금·서식 잠금·내용과 서식 잠금 — 범위가 모두 그 잠금이면 ✓)
         { label: '잠금', items: lockMenu(t, g) },
         // 33차 특성 재지정 제거(도움말 "To Change the Properties of Cells in a Table" — 고른 셀을 오른쪽 누르기 → Remove Property Overrides로 기본값으로).

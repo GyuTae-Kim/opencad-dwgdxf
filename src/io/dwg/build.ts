@@ -95,6 +95,7 @@ import { parseDimOverrides } from './xdata';
 import { adoptSummaryInfo, parseSummaryInfo } from '../dwgprops';
 import { leaderCount, leaderVertices, pack3 } from '../../core/flat3';
 import { rawDimVars } from '../../edit/dim/vars';
+import { fillTableFields } from '../fields';
 
 /** 원본 본문을 남기는 도형 */
 const RAW_TYPES = new Set(['UNKNOWN', 'REGION', '3DSOLID', 'BODY', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE', 'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'NURBSURFACE', 'OLE2FRAME', 'OLEFRAME', 'ACAD_TABLE', 'MULTILEADER', 'MESH']);
@@ -924,6 +925,8 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
   warnShortClips(doc);
   opts.onProgress?.(0.95);
   finalizeDocument(doc);
+  // 채운 글까지 넣어 원본 본문 지문을 다시 잰다(고치지 않은 표는 AutoCAD의 셀 필드가 든 원본 그대로 저장)
+  for (const e of fillTableFields(doc)) if (e.dwgRaw) e.dwgRaw.fingerprint = fingerprint(e);
   opts.onProgress?.(1);
   // R2013+ ACIS 객체의 모서리 선: 자료 저장소(AcDsPrototype_1b)의 SAB에서
   if (sec.dataStore?.data.length) {

@@ -8,7 +8,8 @@ import type { EditOp } from '../session';
 import { type TableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from './style';
 import type { TableData } from './model';
 import { blockSharedBy, insertToTable, newTableBlock, newTableEntity, nextTableBlockName } from './build';
-import { applyTableData, tableFromEntity } from './entity';
+import { applyTableData } from './entity';
+import { readTable } from './read';
 import { tableBlockEntities } from './geometry';
 
 type NewHandle = () => string;
@@ -178,7 +179,7 @@ export function restyleTablesOps(doc: CadDocument, nh: NewHandle, handle: string
   const ops: EditOp[] = [];
   const taken = new Set<string>();
   for (const { space, table } of tablesUsingStyle(doc, handle, unstyled)) {
-    const rt = tableFromEntity(table, doc);
+    const rt = readTable(table, doc);
     if (!rt) continue;
     ops.push(...updateTableOps(doc, nh, table, space, rt.data, style, handle, taken).ops);
   }

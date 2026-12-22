@@ -122,6 +122,9 @@ export function layoutFromR24(t: TTableR24, styleName: (h: number) => string): T
       // 34차 셀 잠금: 셀 상태의 내용 잠김 1·서식 잠김 4(ActiveX AcCellState와 같은 값 — 읽기 전용·연결 같은 다른 비트는 두지 않는다)
       const lk = (cell?.state ?? 0) & 5;
       if (lk) co.lock = lk;
+      // 750차 필드 셀: 내용이 필드 핸들뿐이라 글이 없다(값은 모두 읽은 뒤 io/fields.ts fillTableFields가 채운다)
+      const fh = cell?.contents.find((x) => x.type === 2)?.handle;
+      if (fh) co.field = fh.toString(16).toUpperCase();
       if (cell) {
         const p: Props = {};
         for (const x of cell.contents) if (x.hasFormat && x.format) propsOf(undefined, x.format, p);
@@ -169,6 +172,7 @@ export function layoutFromOld(t: TTableOld, styleName: (h: number) => string): T
     let text = c.text ?? '';
     if (!text && c.value) text = c.value.type === 4 && c.value.str !== undefined ? c.value.str : c.value.text;
     const co: CellOut = { text: c.merged ? '' : text, covered: !!c.merged, spanCols: c.merged ? 1 : Math.max(1, c.mergeWidth), spanRows: c.merged ? 1 : Math.max(1, c.mergeHeight) };
+    if (c.type === 1 && c.fieldHandle && !c.merged) co.field = c.fieldHandle.toString(16).toUpperCase();
     if (c.hasOverride && c.ovr) {
       const f = c.ovr;
       if (f & 0x01 && c.align) co.align = c.align;

@@ -33,7 +33,8 @@ export function julianToLocal(jd: number): Date | null {
   return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
 }
 
-function numCtx(doc: CadDocument): NumberFormatContext {
+/** 도면의 단위·정밀도(숫자 형식의 기본값) */
+export function numberContext(doc: CadDocument): NumberFormatContext {
   const n = (k: string, d: number) => {
     const v = doc.header.get(k);
     return typeof v === 'number' && Number.isFinite(v) ? v : d;
@@ -221,7 +222,7 @@ export function shownValues(template: string, shown: string): Map<number, string
 /** 필드 하나의 값(평가하지 못하면 null) */
 export function evaluateField(f: FieldPart, ctx: FieldContext): string | null {
   const doc = ctx.doc;
-  const nc = numCtx(doc);
+  const nc = numberContext(doc);
   if (f.evaluator === 'AcVar') {
     const name = f.body.trim();
     const key = name.toUpperCase();

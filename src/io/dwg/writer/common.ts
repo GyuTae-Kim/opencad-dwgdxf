@@ -7,12 +7,13 @@ import { nearestAci } from '../color';
 import type { WCtx } from './context';
 import type { EedOut } from './objwriter';
 import { parseHandle } from './util';
+import { savedXData } from '../../xdformula';
 
 /** 모델 확장 자료 → EED(앱 이름은 APPID 핸들로) */
 export function eedOf(ctx: WCtx, xdata: XData[] | undefined): EedOut[] | null {
   if (!xdata || !xdata.length) return null;
   const out: EedOut[] = [];
-  for (const x of xdata) {
+  for (const x of savedXData(xdata, (c, m) => ctx.warn(c, m))) {
     const app = ctx.appid(x.app);
     if (!app) continue;
     out.push({ app, items: x.items.map((it) => fixItem(ctx, it)) });

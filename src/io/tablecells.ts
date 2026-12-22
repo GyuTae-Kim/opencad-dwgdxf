@@ -32,6 +32,8 @@ export interface CellOut {
   kind?: CellKind;
   /** 셀 잠금 비트(34차 — 1 내용, 4 서식). DWG R2010+ 셀 상태로만 쓴다(DXF 참조에 코드가 없다) */
   lock?: number;
+  /** AutoCAD가 셀에 둔 FIELD 객체의 핸들(750차 — DWG 읽기에서만) */
+  field?: string;
 }
 
 export interface TableOut {

@@ -13,7 +13,7 @@
  * 값(사양 20.4.99): (R2007+) 93 플래그, 90 종류, 값(91 정수·140 실수·1 문자열·330 객체·92 크기 + 310 바이트·
  * 10/11 점), (R2007+) 94 단위, 300 형식, 302 값 문자열, 304 ACVALUE_END.
  */
-import type { CadDocument, CadObject, DictionaryObject, FieldObject, FieldValue, GenericObject, RawTag } from '../core/model';
+import type { CadDocument, CadObject, DictionaryObject, FieldObject, FieldValue, GenericObject, RawTag, TableEntity } from '../core/model';
 import { decodeCadEscapes } from '../core/codepage';
 
 export const FIELD_VALUE_KEY = 'ACFD_FIELD_VALUE';
@@ -337,7 +337,11 @@ function topFieldHandle(doc: CadDocument, xdict: string | undefined): string | n
  */
 export function fieldCodesOf(doc: CadDocument, entity: { xdict?: string }): EntityFieldCodes | null {
   const h = topFieldHandle(doc, entity.xdict);
-  if (!h) return null;
+  return h ? fieldCodesAt(doc, h) : null;
+}
+
+/** 맨 위 FIELD 객체 h의 필드 코드(750차 — 표 셀은 확장 사전 없이 FIELD를 바로 가리킨다) */
+export function fieldCodesAt(doc: CadDocument, h: string): EntityFieldCodes | null {
   const top = fieldOf(doc.objects.get(h));
   if (!top) return null;
   const codes: string[] = [];
@@ -354,5 +358,50 @@ export function fieldCodesOf(doc: CadDocument, entity: { xdict?: string }): Enti
   const out: EntityFieldCodes = { template: decodeCadEscapes(template), codes: codes.map(decodeCadEscapes), handle: h, values: values.map((v) => (v === undefined ? v : decodeCadEscapes(v))) };
   const v = lastValue(top);
   if (v !== undefined) out.value = decodeCadEscapes(v);
+  return out;
+}
+
+/** 이 앱의 태그(io/tablecells.ts acdbTableTags)로 만든 원본 태그에 셀 글을 넣는다. FIELD(344)를 가리키는 셀은 AutoCAD가 쓴 태그라 그대로 */
+function withCellTexts(raw: readonly RawTag[], texts: ReadonlyMap<number, string>): RawTag[] {
+  const out: RawTag[] = [];
+  let cell = -1;
+  for (let i = 0; i < raw.length; ) {
+    let end = i + 1;
+    while (end < raw.length && raw[end]!.code !== 171 && raw[end]!.code !== 100) end++;
+    const part = raw.slice(i, end);
+    const text = part[0]!.code === 171 ? texts.get(++cell) : undefined;
+    const value = part.findIndex((t) => t.code === 301);
+    if (text === undefined || part.some((t) => t.code === 344)) out.push(...part);
+    else
+      part.forEach((t, k) => {
+        if (value < 0) out.push(t.code === 1 ? { code: 1, value: text } : t);
+        else if (k <= value) out.push(t);
+        else if (t.code === 93) out.push({ code: 93, value: 6 });
+        else if (t.code === 90) out.push({ code: 90, value: 4 }, { code: 1, value: text });
+        else out.push(t.code === 302 ? { code: 302, value: text } : t);
+      });
+    i = end;
+  }
+  return out;
+}
+
+/**
+ * 필드로 된 표 셀의 빈 글을 AutoCAD가 마지막으로 셈한 값으로 채운다(750차 — 읽기 끝). DWG의 필드 셀은 글이 없어 표를 고치거나 다른 판으로 저장하면
+ * 셈한 값이 사라졌다. 채운 표를 돌려준다
+ */
+export function fillTableFields(doc: CadDocument): TableEntity[] {
+  const out: TableEntity[] = [];
+  for (const b of doc.blocks.values())
+    for (const e of b.entities) {
+      if (e.type !== 'ACAD_TABLE' || !e.cells?.some((c) => c.field && !c.text)) continue;
+      const texts = new Map<number, string>();
+      e.cells.forEach((c, i) => {
+        const v = c.field && !c.text ? fieldCodesAt(doc, c.field)?.value : undefined;
+        if (v) texts.set(i, (c.text = v));
+      });
+      if (!texts.size) continue;
+      if (e.raw) e.raw = withCellTexts(e.raw, texts);
+      out.push(e);
+    }
   return out;
 }

@@ -10,7 +10,8 @@ import { fieldTemplate } from '../../edit/field/store';
 import type { EditOp } from '../../edit/session';
 import { cloneEntity, isLayoutBlock } from '../../edit/session';
 import { LOCK_CONTENT, cellLock, getText, setText } from '../../edit/table/model';
-import { isEditableTable, tableFromEntity } from '../../edit/table/entity';
+import { isEditableTable } from '../../edit/table/entity';
+import { readTable } from '../../edit/table/read';
 import { parseRich, plainText } from '../../text/mtextedit';
 import type { App, CommandContext } from '../app';
 import { commitResults } from '../modify';
@@ -125,14 +126,16 @@ export function findTargets(app: App, q: FindQuery): FindTarget[] {
 
   function pushTable(e: Entity): void {
     if (!isEditableTable(e)) return;
-    const t = tableFromEntity(e, st.doc);
+    const t = readTable(e, st.doc);
     if (!t) return;
     const space = st.session.ownerOf(e.handle) ?? st.space;
     for (let r = 0; r < t.data.rows; r++)
       for (let c = 0; c < t.data.cols; c++) {
-        const text = t.data.cells[r * t.data.cols + c]?.text ?? '';
-        if (!text || text.startsWith('=')) continue;
-        push({ handle: e.handle, space, kind: 'table', label: `표 ${colName(c)}${r + 1}`, cell: { r, c }, locked: !!st.doc.layers.get(tableKey(e.layer))?.locked }, text, 'mtext');
+        const cell = t.data.cells[r * t.data.cols + c];
+        const text = cell?.text ?? '';
+        if (!text) continue;
+        // 750차: 식이 든 셀은 값으로 찾고, 바꾸기는 필드처럼 건너뛴다(값은 식이 정한다)
+        push({ handle: e.handle, space, kind: 'table', label: `표 ${colName(c)}${r + 1}`, cell: { r, c }, field: cell?.formula !== undefined, locked: !!st.doc.layers.get(tableKey(e.layer))?.locked }, text, 'mtext');
       }
   }
 }
@@ -223,7 +226,7 @@ export function replaceTargets(app: App, targets: readonly FindTarget[], q: Find
   for (const [hd, cells] of tables) {
     const e = st.doc.entityIndex.get(hd);
     if (!isEditableTable(e)) continue;
-    const t = tableFromEntity(e, st.doc);
+    const t = readTable(e, st.doc);
     if (!t) continue;
     let data = t.data;
     let n = 0;
