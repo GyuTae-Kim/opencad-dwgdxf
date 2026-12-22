@@ -8,7 +8,7 @@
 import { lispUnclosed } from '../edit/lisp/reader';
 import type { MeasureResult } from './measure-result';
 import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './polar';
-import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
+import { digitsApart, parseBearing, parseLength, parseUnitAngle } from '../core/units';
 import { edgeUnmark, unmark } from './filetext';
 import { browserKey } from './keys';
 import { clickKind, h, iconSpan, noteLogged, showText } from './ui/dom';
@@ -507,12 +507,24 @@ function elevAngle(t: string, unitAngles: boolean): number {
 }
 
 /**
+ * 좌표·거리 자리의 피트-인치·분수 인치(`2'6-1/2"`·`72'8"`·`1/2`) → 인치 수 글(748차 — 전에는 건축·공학 단위 도면에서도 `@2'6",0`이 점이 아니었다).
+ * `<` 뒤 각도 자리의 '·"는 분·초라 그대로 둔다. 못 읽는 자리도 그대로(점이 아니게)
+ */
+function inchNumbers(body: string): string {
+  return body.replace(/(^|,)([^,<]*['"/][^,<]*)/g, (m, sep: string, v: string) => {
+    const n = parseLength(v);
+    return n === null ? m : `${sep}${n}`;
+  });
+}
+
+/**
  * 점 입력 해석(AutoCAD 좌표 입력): "x,y", "x,y,z", "@dx,dy[,dz]", "d<a", "@d<a", 원통 "d<a,z"·"@d<a,dz",
  * 구 "d<a<b"·"@d<a<b", 숫자(직접 거리). 각도는 도.
  * Z: 절대 좌표는 Z를 준 때만 z가 있다. @ 상대 좌표·직접 거리는 마지막 점(last)의 Z를 잇는다. last에 z가 없으면(평면 점)
  * 평면 상대 좌표에는 z가 없고, dz를 준 상대 좌표는 relZ0(고도)에서 잰다.
  * 극좌표·원통·구 좌표의 XY 평면 각도는 도면 단위의 0 방향(ANGBASE)에서 양의 방향(ANGDIR)으로 잰다(conv — AutoCAD 도움말
  * "About Entering 2D Polar Coordinates": 기본은 시계 반대 방향, 각도 규칙은 UNITS로 바꾼다). 구 좌표의 올려 본 각은 그대로.
+ * 좌표·거리는 피트-인치 `2'6"`·분수 `1/2`도(748차 — inchNumbers. 숫자 하나인 직접 거리는 unitAngles일 때만),
  * 수는 지수 `1.55E+01`도, XY 각도는 측량 방위 `N45d0'0"E`·`N`도 받는다(223차 — ANGBASE 0·ANGDIR 0 도면만, xyAngle).
  * 직접 거리(숫자 하나)의 지수는 전과 같다(`1E1`은 받고 `1E+01`은 점이 아니다 — 글을 받는 프롬프트에서 글 갈래가 따로 있어서).
  * unitAngles(224차)면 극좌표·원통·구 좌표의 각 자리(XY 각·올려 본 각)에 단위 글자 꼴 `45d30'`·`45°`·`50g`·`0.7854r`도 받는다. App은 글을 받지 않는
@@ -524,7 +536,8 @@ export function parsePointInput(s: string, last: { x: number; y: number; z?: num
   const t = s.trim().replace(/\s+/g, '');
   if (!t) return null;
   const rel = t.startsWith('@');
-  const body = rel ? t.slice(1) : t.startsWith('#') ? t.slice(1) : t;
+  const typed = rel ? t.slice(1) : t.startsWith('#') ? t.slice(1) : t;
+  const body = unitAngles || /[,<]/.test(typed) ? inchNumbers(typed) : typed;
   const base = rel ? (last ?? { x: 0, y: 0 }) : { x: 0, y: 0 };
   const baseZ = rel ? last?.z : undefined;
   /** dz를 주었으면 기준 Z(절대면 0, 상대면 마지막 점 — 없으면 relZ0)에 더하고, 주지 않았으면 상대 좌표만 마지막 점의 Z */
@@ -551,8 +564,8 @@ export function parsePointInput(s: string, last: { x: number; y: number; z?: num
   const xy = RE_XY.exec(body);
   if (xy) return out(base.x + Number(xy[1]!), base.y + Number(xy[2]!), zOf(xy[3] !== undefined ? Number(xy[3]) : null));
   const dist = /^-?[\d.]+(?:e-?\d+)?$/i.exec(body);
-  if (dist && last && cursorDir && !rel) {
-    const d = Number(t);
+  if (dist && last && cursorDir && typed === t) {
+    const d = Number(body);
     const l = Math.hypot(cursorDir.x, cursorDir.y);
     if (!Number.isFinite(d) || l < 1e-12) return null;
     // 직접 거리는 평면도의 커서 방향(수평)으로: Z는 마지막 점 그대로

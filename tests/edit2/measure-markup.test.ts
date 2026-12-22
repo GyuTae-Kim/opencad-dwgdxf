@@ -15,12 +15,13 @@ describe('DIVIDE·MEASURE', () => {
     near(s[2]!.p, V(75, 0));
     expect(s[1]!.angle).toBeCloseTo(0);
   });
-  it('원을 4등분: 0°부터 반시계로 90°마다(시작점 제외)', () => {
+  it('원을 4등분: 0°부터 반시계로 90°마다 네 점(748차 — 닫힌 곡선은 시작점부터)', () => {
     const s = divideStations(entityPath(circle(0, 0, 10))!, 4);
-    expect(s.length).toBe(3);
-    near(s[0]!.p, V(0, 10), 1e-6);
-    near(s[1]!.p, V(-10, 0), 1e-6);
-    expect(s[0]!.angle).toBeCloseTo(Math.PI);
+    expect(s.length).toBe(4);
+    near(s[0]!.p, V(10, 0), 1e-6);
+    near(s[1]!.p, V(0, 10), 1e-6);
+    near(s[2]!.p, V(-10, 0), 1e-6);
+    expect(s[1]!.angle).toBeCloseTo(Math.PI);
   });
   it('폴리선 길이 분할: 꺾인 곳을 넘어 길이로 잰다', () => {
     const p = entityPath(

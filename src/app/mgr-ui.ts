@@ -204,6 +204,8 @@ export function resultDialog<T>(title: string, body: HTMLElement, opt: ResultDia
     setTimeout(() => {
       const first = wrap.querySelector('input,select,textarea') as HTMLElement | null;
       first?.focus();
+      // 미리 채운 글을 골라 둬 치면 바뀐다(748차 — form과 같다. 전에는 「블록1」 뒤에 붙어 「블록1부품A」가 되었다)
+      if (first instanceof HTMLInputElement) first.select();
     });
   });
 }

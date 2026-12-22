@@ -98,6 +98,18 @@ export function ringLoop(r: readonly number[]): RegionLoop {
   return { ring: [...r], v: ringIntegrals(r, o[0], o[1]), o, box: ringBox(r) };
 }
 
+/**
+ * 닫힌 곡선 객체 하나의 고리(748차): 적분·범위는 조각의 정확한 곡선(REGION의 모서리와 같은 식)으로, ring은 안팎 판정에만 쓴다.
+ * 전에는 꺾은선 고리로 적분해 원 r = 10의 면적·둘레가 314.1591·62.8318로 AREA(314.1593·62.8319)와 끝자리가 달랐다
+ */
+export function curveLoop(curves: readonly AcisCurve[], ring: readonly number[]): RegionLoop {
+  const o: [number, number] = [ring[0] ?? 0, ring[1] ?? 0];
+  const v = [0, 0, 0, 0, 0, 0, 0];
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const c of curves) addEdge(v, box, c, [], false, o);
+  return { ring: [...ring], v, o, box };
+}
+
 /** 닫힌 고리들의 질량 특성(구멍은 빼고). 고리가 없으면 null */
 export function massProps(rings: readonly number[][]): MassProps | null {
   return massPropsOfGroups([rings.filter((r) => r.length >= 6).map(ringLoop)]);

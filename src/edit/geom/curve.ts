@@ -196,17 +196,48 @@ export function pieceLength(p: Piece, t0 = 0, t1 = 1): number {
   }
 }
 
-/** 시작(t = 0)에서 길이 L인 곳의 t(L이 전체보다 길면 1을 넘긴다 — 선·호만) */
-export function pieceTAtLength(p: Piece, L: number): number {
+/**
+ * 조각의 실제 길이(Z까지, 748차): 선은 두 끝의 Z, 넙스는 조정점의 Z로 잰다. 평면 조각은 pieceLength(평면도 길이)와 같다.
+ * LIST·특성 칸이 보이는 길이라 길이를 묻거나 나누는 명령(LENGTHEN·DIVIDE·MEASURE·AREA의 둘레)이 이것을 쓴다
+ */
+export function pieceLength3(p: Piece, t0 = 0, t1 = 1): number {
+  if (p.k === 'line') return Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y, (p.zb ?? 0) - (p.za ?? 0)) * Math.abs(t1 - t0);
+  if (p.k !== 'nurbs' || p.n.ctrl.every((c) => c.z === p.n.ctrl[0]!.z)) return pieceLength(p, t0, t1);
+  const at = (t: number) => p.u0 + (p.u1 - p.u0) * t;
+  const a = Math.min(at(t0), at(t1));
+  const b = Math.max(at(t0), at(t1));
+  const cuts = [a, ...p.n.knots.filter((k) => k > a && k < b), b];
+  // 매듭 구간마다 여섯 칸씩 5점 가우스 적분(pieceLength의 넙스와 같은 꼴)
+  let L = 0;
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const h = (cuts[i + 1]! - cuts[i]!) / 6;
+    if (!(h > 0)) continue;
+    for (let j = 0; j < 6; j++)
+      for (const [x, w] of GL5) {
+        const d = nurbsDeriv(p.n, cuts[i]! + h * (j + (x + 1) / 2));
+        L += (w * h * Math.hypot(d.x, d.y, d.z)) / 2;
+      }
+  }
+  return L;
+}
+
+/** 조각 위 t 자리의 Z(선은 두 끝 사이, 넙스는 곡선). 평면 조각은 null — 경로의 z */
+function pieceZ(p: Piece, t: number): number | null {
+  if (p.k === 'line') return p.za === undefined ? null : p.za + ((p.zb ?? p.za) - p.za) * t;
+  return p.k === 'nurbs' ? nurbsPoint(p.n, p.u0 + (p.u1 - p.u0) * t).z : null;
+}
+
+/** 시작(t = 0)에서 길이 L인 곳의 t(L이 전체보다 길면 1을 넘긴다 — 선·호만). len은 잴 길이(평면도 pieceLength, Z까지 pieceLength3) */
+export function pieceTAtLength(p: Piece, L: number, len: typeof pieceLength = pieceLength): number {
   if (p.k === 'line') {
-    const l = dist(p.a, p.b);
+    const l = len(p);
     return l > 0 ? L / l : 0;
   }
   if (p.k === 'arc') {
     const l = p.r * Math.abs(p.sw);
     return l > 0 ? L / l : 0;
   }
-  const total = pieceLength(p);
+  const total = len(p);
   if (!(total > 0)) return 0;
   if (L >= total) return 1;
   if (L <= 0) return 0;
@@ -214,7 +245,7 @@ export function pieceTAtLength(p: Piece, L: number): number {
   let hi = 1;
   for (let i = 0; i < 60; i++) {
     const m = (lo + hi) / 2;
-    if (pieceLength(p, 0, m) < L) lo = m;
+    if (len(p, 0, m) < L) lo = m;
     else hi = m;
   }
   return (lo + hi) / 2;
@@ -504,6 +535,17 @@ export function pathLength(path: Path, s0 = 0, s1 = path.pieces.length): number 
   return L;
 }
 
+/** 경로의 실제 길이(Z까지 — pieceLength3) */
+export function pathLength3(path: Path): number {
+  return path.pieces.reduce((L, p) => L + pieceLength3(p), 0);
+}
+
+/** 경로 위 s 자리의 Z */
+export function pathZAt(path: Path, s: number): number {
+  const i = Math.max(0, Math.min(path.pieces.length - 1, Math.floor(s)));
+  return pieceZ(path.pieces[i]!, s - i) ?? path.z;
+}
+
 /** 넓이 적분의 기본 원점 */
 const ORIGIN2: Vec2 = { x: 0, y: 0 };
 
@@ -547,13 +589,13 @@ export function pathSignedArea(path: Path): number {
   return s / 2;
 }
 
-/** 경로 시작에서 길이 L인 곳의 s */
-export function pathSAtLength(path: Path, L: number): number {
+/** 경로 시작에서 길이 L인 곳의 s(len — pieceTAtLength와 같다) */
+export function pathSAtLength(path: Path, L: number, len: typeof pieceLength = pieceLength): number {
   let acc = 0;
   const n = path.pieces.length;
   for (let i = 0; i < n; i++) {
-    const l = pieceLength(path.pieces[i]!);
-    if (acc + l >= L || i === n - 1) return i + Math.min(1, pieceTAtLength(path.pieces[i]!, L - acc));
+    const l = len(path.pieces[i]!);
+    if (acc + l >= L || i === n - 1) return i + Math.min(1, pieceTAtLength(path.pieces[i]!, L - acc, len));
     acc += l;
   }
   return n;
@@ -575,7 +617,7 @@ export function pathSub(path: Path, s0: number, s1: number): Piece[] {
     const pc = path.pieces[i]!;
     out.push(a <= 0 && b >= 1 ? pc : subPiece(pc, a, b));
   }
-  return out.filter((pc) => pieceLength(pc) > 1e-12 * Math.max(1, pieceSize(pc)));
+  return out.filter((pc) => pieceLength3(pc) > 1e-12 * Math.max(1, pieceSize(pc)));
 }
 
 export function pathBox(path: Path): Box {

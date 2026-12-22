@@ -26,9 +26,9 @@ import { ctrlCount, fitCount, pack3, splineCtrl } from '../../core/flat3';
 import { EMPTY_F64 } from '../../core/f64pool';
 import { bulgeArc, sharedFitCurve } from '../../geom/curves';
 import { ellipseFromConjugate } from './conic';
-import { type ArcPiece, type EllPiece, GL5, type LinePiece, type NurbsPiece, type Path, type Piece, pieceAt, pieceLength, pieceSize, reversePiece } from './curve';
+import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, type Path, type Piece, pathLength3, pieceLength3, pieceAt, pieceLength, pieceSize, reversePiece } from './curve';
 import { type Affine, TAU, affApply, affLin, affSimilarity, dist, normAngle, sweepToBulge } from './math';
-import { type Nurbs, arcBeziers, beziersToNurbs, domain, ellBeziers, lineBezier, normalizeNurbs, nurbsDeriv, reverseNurbs, subNurbs, toBezier } from './nurbs';
+import { type Nurbs, arcBeziers, beziersToNurbs, domain, ellBeziers, lineBezier, normalizeNurbs, reverseNurbs, subNurbs, toBezier } from './nurbs';
 import { planProj, planZ } from './ocs';
 import { noteColumnCopy, stripMTextColumnLinks } from '../util/mtextcols';
 import { noteLeaderCopy } from '../util/leadercopy';
@@ -210,8 +210,12 @@ export function splineNurbs(e: SplineEntity): Nurbs | null {
   return null;
 }
 
-/** 곡선 객체의 평면도 경로(곡선이 아니면 null) */
-export function entityPath(e: Entity): Path | null {
+/**
+ * 곡선 객체의 평면도 경로(곡선이 아니면 null).
+ * vertical(748차)이면 3D 폴리선의 수직 세그먼트(평면도 길이 0)도 조각으로 둔다 — Z까지의 길이로 나누거나(DIVIDE·MEASURE) 조각으로
+ * 객체를 다시 지을 때(TRIM·EXTEND·BREAK·LENGTHEN — 전에는 수직 세그먼트의 정점이 말없이 사라져 비스듬한 변이 되었다)
+ */
+export function entityPath(e: Entity, vertical = false): Path | null {
   switch (e.type) {
     case 'LINE':
       return {
@@ -270,7 +274,7 @@ export function entityPath(e: Entity): Path | null {
         for (let i = 0; i < (closed ? n : n - 1); i++) {
           const a = vs[i]!.location;
           const b = vs[(i + 1) % n]!.location;
-          if (Math.hypot(b.x - a.x, b.y - a.y) <= 1e-12) continue;
+          if (Math.hypot(b.x - a.x, b.y - a.y, vertical ? b.z - a.z : 0) <= 1e-12) continue;
           const pc: LinePiece = { k: 'line', a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, za: a.z, zb: b.z };
           (pc as Piece & { seg?: number }).seg = i;
           pieces.push(pc);
@@ -322,21 +326,8 @@ export function curveLength3(e: EllipseEntity | SplineEntity | PolylineEntity): 
     }
     return L;
   }
-  const n = splineNurbs(e);
-  if (!n) return 0;
-  // 매듭 구간마다 여섯 칸씩 5점 가우스 적분(pieceLength의 넙스와 같은 꼴, Z까지)
-  const [u0, u1] = domain(n);
-  const cuts = [u0, ...n.knots.filter((k) => k > u0 && k < u1), u1];
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const h = (cuts[i + 1]! - cuts[i]!) / 6;
-    if (!(h > 0)) continue;
-    for (let j = 0; j < 6; j++)
-      for (const [x, w] of GL5) {
-        const d = nurbsDeriv(n, cuts[i]! + h * (j + (x + 1) / 2));
-        L += (w * h * Math.hypot(d.x, d.y, d.z)) / 2;
-      }
-  }
-  return L;
+  const path = entityPath(e);
+  return path ? pathLength3(path) : 0;
 }
 
 function ccw(a0: number, a1: number): number {
@@ -595,7 +586,7 @@ export function makeRay(src: Entity, base: Vec2, dir: Vec2, z: number, type: 'RA
 
 /** 조각 길이가 거의 0인지 */
 export function tinyPiece(p: Piece): boolean {
-  return pieceLength(p) <= 1e-10 * Math.max(1, pieceSize(p), Math.abs(pieceAt(p, 0).x), Math.abs(pieceAt(p, 0).y));
+  return pieceLength3(p) <= 1e-10 * Math.max(1, pieceSize(p), Math.abs(pieceAt(p, 0).x), Math.abs(pieceAt(p, 0).y));
 }
 
 export function v3of(p: Vec2, z = 0): Vec3 {
