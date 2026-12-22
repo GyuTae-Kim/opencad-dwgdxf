@@ -25,6 +25,7 @@ import { codepageToEncoding, decoderFor } from '../../core/codepage';
 import type { WriteContext } from './wcontext';
 import { fitCount, leaderCount, leaderVertices, splineCtrl } from '../../core/flat3';
 import { mtextPlainLines } from '../mtextplain';
+import { oldTableXData } from '../xdformula';
 import { type MLeaderNames, UNDERLAY_DROPPED, base, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, polyline, unwritable, v } from '../mlexplode';
 
 export { mtextPlainLines };
@@ -162,7 +163,7 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       if (ver < 1018) {
         ctx.warn('entity.table_as_insert', '이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.');
         // 751차: 확장 자료(표 크기·셀 글·수식)를 함께 싣는다 — 같은 판의 DWG처럼 다시 열면 고칠 수 있는 표가 된다(전에는 그림만 남았다)
-        return [{ ...blockInsert(e, e.block, e.insert, e.scale, e.rotation), ...(e.xdata ? { xdata: e.xdata } : {}) }];
+        return [{ ...blockInsert(e, e.block, e.insert, e.scale, e.rotation), ...(e.xdata ? { xdata: oldTableXData(e.xdata, (c, m) => ctx.warn(c, m)) } : {}) }];
       }
       return null;
     case 'MESH':

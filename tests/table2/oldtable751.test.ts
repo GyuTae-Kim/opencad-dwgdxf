@@ -94,6 +94,28 @@ describe('옛 판으로 저장한 표', () => {
     expect(b.entities.some((x) => 'text' in x && String(x.text).includes('xxxx'))).toBe(true);
   });
 
+  it('옛 판 DXF는 한글이 많아 확장 자료가 한도(16,383바이트)를 넘는 표를 그림만 쓴다(전처럼) — 넘지 않으면 고칠 수 있는 표', () => {
+    /** 객체 하나의 확장 자료 글 바이트 가운데 가장 큰 것 */
+    const most = (data: Uint8Array): number => {
+      const l = new TextDecoder('latin1').decode(data).split(/\r?\n/);
+      let max = 0;
+      let n = 0;
+      for (let i = 0; i + 1 < l.length; i += 2) {
+        if (l[i]!.trim() === '0') n = 0;
+        else if (l[i]!.trim() === '1000') max = Math.max(max, (n += l[i + 1]!.length));
+      }
+      return max;
+    };
+    for (const v of ['AC1009', 'AC1015'] as const)
+      for (const [n, table] of [[2000, true], [2500, false], [3900, false]] as const) {
+        const data = save(docWith('가'.repeat(n)), 'dxf', v);
+        expect(most(data), `${v} ${n}`).toBeLessThanOrEqual(16383);
+        const { doc, e } = reopen(data, 'dxf');
+        expect([e.type, isEditableTable(e)], `${v} ${n}`).toEqual(['INSERT', table]);
+        if (table) expect(tableFromEntity(e, doc)!.data.cells[4]!.formula).toBe('A1+A2');
+      }
+  });
+
   it.each(OLD)('%s %s: 글이 하나도 없는 표는 다시 열어도 고칠 수 있다', (f, v) => {
     const { doc, e } = reopen(save(docWith('', undefined, undefined, true), f, v), f);
     expect(isEditableTable(e)).toBe(true);
