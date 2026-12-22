@@ -91,7 +91,7 @@ const WANT: Readonly<Record<'en' | 'de', Readonly<Record<string, string>>>> = {
     '{0}: 표 {1}행 {2}열': '{0}: Tabelle mit {1} Zeile(n) × {2} Spalte(n)',
     '{0}개 선이 모깎기되었습니다.': '{0} Linie(n) wurden abgerundet.',
     '선종류 {0}개가 추가되었습니다({1}).': '{0} Linientyp(en) wurden hinzugefügt ({1}).',
-    '{0} — 다중 지시선 스타일 {1}개': '{0} — {1} Multileader-Stil(e)',
+    '{0} — 다중 지시선 스타일 {1}개': '{0} — {1} Multi-Führungslinienstil(e)',
     '{0}분마다 바뀐 도면을 이 브라우저에 자동 저장합니다.': 'Geänderte Zeichnungen werden alle {0} Minute(n) automatisch in diesem Browser gespeichert.',
     '{0}일': '{0} Tag(e)',
     '모든 배치 플롯({0}쪽)': 'Alle Layouts plotten ({0} Seite(n))',

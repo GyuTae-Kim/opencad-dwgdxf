@@ -37,7 +37,8 @@ const MENU: [string, string][] = [
 /** 이번에 「이름 (명령)」 열쇠를 더한 것(원·호·해치·점·여러 줄은 이미 옮겨졌다) */
 const ADDED = MENU.filter(([n]) => !['원', '호', '해치', '점', '여러 줄'].includes(n));
 /** 접힌 패널 단추에 이름이 들어가는 패널 제목 몇 */
-const PANELS = ['그리기', '수정', '주석', '도면층', '특성', '유틸리티', '그룹', '블록', '정리', '외부 참조 비교'];
+/** 리본 패널 이름(「도면층」은 칸·열 이름과 사전 열쇠를 가르는 U+2060이 붙는다 — 742차) */
+const PANELS = ['그리기', '수정', '주석', '도면층\u{2060}', '특성', '유틸리티', '그룹', '블록', '정리', '외부 참조 비교'];
 
 describe('리본 묶음의 번역과 305차가 남긴 것(306차)', () => {
   it('펼침 메뉴 끝 항목과 접힌 패널 단추가 네 언어 모두 한국어 없이 보인다', () => {
@@ -46,7 +47,7 @@ describe('리본 묶음의 번역과 305차가 남긴 것(306차)', () => {
     // 329차: 제목과 「 ▾」는 다른 글 마디(한 마디 「뷰·좌표 ▾」는 틀 「뷰{0}」에 잡혀 「View·좌표 ▾」로 남았다 — i18n-screens327-shared 접힌 리본 패널 걸음)
     expect(shell).toContain("h('span', {}, p.title, ' ▾')");
     for (const [n, c] of MENU) expect(shell, c).toMatch(new RegExp(`cmd: '${c}',\\n\\s+label: '${n}',`));
-    for (const t of PANELS) expect(shell, t).toContain(`title: '${t}'`);
+    for (const t of PANELS) expect(shell, t).toContain(`title: '${t.replace('\u{2060}', '\\u{2060}')}'`);
     const left: string[] = [];
     for (const l of LANGS) {
       for (const [n, c] of MENU) if (HANGUL.test(translate(`${n} (${c})`, l))) left.push(`${l}: ${translate(`${n} (${c})`, l)}`);

@@ -140,7 +140,7 @@ describe('language URLs and UI presentation', () => {
         if (/를 쓰지 않았습니다|쓰지 못해 뺐|를 쓰지 못했습니다|쓰지 않는 객체를 가리키는|소유 객체를 쓰지 않는/.test(key))
           expect(value, `${code}: ${key}`).not.toMatch(/\b(use|used|using)\b|verwend|使用|使わ|使え/);
         // "표시하지만 플롯 안 함"(display but do not plot)은 플롯하지 않는다는 뜻 그대로(ja "プロットには含める"·de "nicht zeichnen"처럼 뒤집거나 바꾸지 않는다)
-        if (/플롯 안 함/.test(key)) expect(value, `${code}: ${key}`).toMatch(/not plot|nicht plotten|nicht geplottet|プロットしない|印刷しない|不打印/i);
+        if (/플롯 안 함/.test(key)) expect(value, `${code}: ${key}`).toMatch(/not plot|nicht plotten|nicht geplottet|印刷しない|不打印/i);
         // "현재 제외"(현재 것을 뺀 나머지)는 "지금 제외됨"·"전류"가 아니다
         if (/현재 제외/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/currently|Strom|Aktuell ausgeschlossen|現在、|当前已/i);
         // 도면층은 AutoCAD 각 언어판 낱말로: Layer(독일어판도 Layer — Ebene·Schicht 아님) · 画層(レイヤー 아님) · 图层
@@ -161,7 +161,7 @@ describe('language URLs and UI presentation', () => {
         // 끌 도면층 = 끌(끄다) 도면층, 끌다(drag)가 아니다
         if (/^끌 도면층/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/drag|zieh|ドラッグ|拖/i);
       }
-    expect(codes.map((code) => translate('표시하지만 플롯 안 함(D)', code))).toEqual(['Display but do not plot (D)', '表示するがプロットしない(D)', '显示但不打印(D)', 'Anzeigen, aber nicht plotten (D)']);
+    expect(codes.map((code) => translate('표시하지만 플롯 안 함(D)', code))).toEqual(['Display but do not plot (D)', '表示するが印刷しない(D)', '显示但不打印(D)', 'Anzeigen, aber nicht plotten (D)']);
     expect(codes.map((code) => translate('현재 제외', code))).toEqual(['Except current', '現在以外', '排除当前', 'Außer aktuellem']);
     expect(translate('좌표나 값이 수가 아닙니다.', 'zh-CN')).toBe('坐标或值不是数字。');
     expect(translate('직사각형이 너무 작아 모깎기하지 않았습니다.', 'de')).toBe('Das Rechteck ist zu klein zum Abrunden.');

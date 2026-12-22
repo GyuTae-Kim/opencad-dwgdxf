@@ -32,18 +32,18 @@ const KINDS = ['블록', '도면층', '선종류', '문자 스타일', '치수 �
 /** 영어·독일어 종류 낱말 — 복수는 같은 사전 「도면층 {0}개, 선종류 {1}개, 문자 스타일 {2}개, 치수 스타일 {3}개」 꼴 */
 const PL: Record<'en' | 'de', readonly string[]> = {
   en: ['blocks', 'layers', 'linetypes', 'text styles', 'dimension styles', 'multileader styles', 'table styles', 'layouts'],
-  de: ['Blöcke', 'Layer', 'Linientypen', 'Textstile', 'Bemaßungsstile', 'Multileader-Stile', 'Tabellenstile', 'Layouts'],
+  de: ['Blöcke', 'Layer', 'Linientypen', 'Textstile', 'Bemaßungsstile', 'Multi-Führungslinienstile', 'Tabellenstile', 'Layouts'],
 };
 const SG: Record<'en' | 'de', readonly string[]> = {
   en: ['block', 'layer', 'linetype', 'text style', 'dimension style', 'multileader style', 'table style', 'layout'],
-  de: ['Block', 'Layer', 'Linientyp', 'Textstil', 'Bemaßungsstil', 'Multileader-Stil', 'Tabellenstil', 'Layout'],
+  de: ['Block', 'Layer', 'Linientyp', 'Textstil', 'Bemaßungsstil', 'Multi-Führungslinienstil', 'Tabellenstil', 'Layout'],
 };
 /** 455차: 수가 붙는 자리(「{0} — {1} …」·「Added {0} …」·「도면층 {0}개, …」)의 꼴 — 블록·도면층은 수와 상관없는 꼴(1개에서도 맞음), 나머지 종류는 다음 차수
  *  468차: 배치도 수와 상관없는 꼴(layout(s)·Layout(s) — plural468)
  *  473차: 선종류·스타일도 수와 상관없는 꼴(linetype(s)·text style(s)·Linientyp(en)·Textstil(e) … — plural473) */
 const CNT: Record<'en' | 'de', readonly string[]> = {
   en: ['block(s)', 'layer(s)', ...SG.en.slice(2, 7).map((s) => `${s}(s)`), 'layout(s)'],
-  de: ['Block/Blöcke', 'Layer', 'Linientyp(en)', 'Textstil(e)', 'Bemaßungsstil(e)', 'Multileader-Stil(e)', 'Tabellenstil(e)', 'Layout(s)'],
+  de: ['Block/Blöcke', 'Layer', 'Linientyp(en)', 'Textstil(e)', 'Bemaßungsstil(e)', 'Multi-Führungslinienstil(e)', 'Tabellenstil(e)', 'Layout(s)'],
 };
 
 describe('스크립트·명령 별칭·디자인센터 묶음의 번역과 310차가 남긴 RESETBLOCK 결과 줄(311차)', () => {

@@ -148,7 +148,7 @@ export function idleMenu(app: App, point: Pt, extra: ContextMenuItem[]): { mode:
       cmdItem(app, '지우기', 'ERASE', { kbd: 'Delete', icon: 'erase' }),
       cmdItem(app, '이동', 'MOVE', { icon: 'move' }),
       cmdItem(app, '복사 선택', 'COPY', { icon: 'copy' }),
-      cmdItem(app, '축척', 'SCALE', { icon: 'scale' }),
+      cmdItem(app, '축척\u{2060}', 'SCALE', { icon: 'scale' }),
       cmdItem(app, '회전', 'ROTATE', { icon: 'rotate' }),
       {
         label: '그리기 순서',

@@ -120,7 +120,7 @@ describe('명령행 DOM(jsdom) — 프롬프트 키워드와 기록 복사', () 
     // 예전에는 "{0} 입력 <{1}>:" 틀에 걸려 "문자 높이에 대한 간격띄우기 비율 Eingabe <0.35>: 0.5"였다
     expect([...document.querySelectorAll('.cmd-history div')].map((d) => d.textContent)).toEqual([
       'Versatzverhältnis relativ zur Texthöhe eingeben <0.35>: 0.5',
-      'Maßstabsverhältnis angeben oder [Referenz (R)] <1>: 2',
+      'Skalierungsfaktor angeben oder [Referenz (R)] <1>: 2',
       // 기본값·친 입력이 도면 글(ft)이면 사전 열쇠와 같은 글이어도 옮기지 않는다
       'Als aktuell festzulegendes Layout eingeben <간격 거리 지정>: 간격 거리 지정',
     ]);

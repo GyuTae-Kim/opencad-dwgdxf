@@ -189,7 +189,7 @@ describe('도면층 묶음의 번역(290차)', () => {
     expect(['도면층 이전', '도면층 이전 기록'].map((k) => dict.en[k])).toEqual(['Layer Previous', 'Layer Previous history']);
     expect([dict.en['‹ 유지'], dict.de['‹ 유지']]).toEqual(['‹ Keep', '‹ Behalten']);
     expect([dict.ja['공간'], dict.de['공간'], dict['zh-CN']['식'], dict.de['식']]).toEqual(['空間', 'Bereich', '表达式', 'Ausdruck']);
-    expect([dict['zh-CN']['VP 동결'], dict.de['VP 동결'], dict['zh-CN']['현재 VP 가시성']]).toEqual(['VP 冻结', 'VP-Freeze', '当前 VP 可见性']);
+    expect([dict['zh-CN']['VP 동결'], dict.de['VP 동결'], dict['zh-CN']['현재 VP 가시성']]).toEqual(['VP 冻结', 'AF frieren', '当前 VP 可见性']);
     for (const k of ['매핑(M)', '매핑 {0}개 · 변환 대상 {1}개', '매핑을 저장하지 못했습니다: {0}', '파일에 저장된 도면층 매핑 {0}개를 불러왔습니다.'])
       expect(dict['zh-CN'][k], k).toContain('映射');
     for (const k of ['로드된 선종류 이름 입력 또는 [?] <Continuous>:', '로드된 선종류 이름 입력 <Continuous>:', '로드된 선종류: Continuous', '로드된 선종류: {0}', '선종류 {0}을(를) 찾을 수 없습니다. LINETYPE 명령으로 로드하십시오.'])

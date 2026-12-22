@@ -73,7 +73,7 @@
       {"name":"COPY","title":"복사","aliases":["CO","CP"],"try":true},
       {"name":"COPYM","title":"여러 번 복사","aliases":[],"try":true},
       {"name":"ROTATE","title":"회전","aliases":["RO"],"try":true},
-      {"name":"SCALE","title":"축척","aliases":["SC"],"try":true},
+      {"name":"SCALE","title":"축척⁠","aliases":["SC"],"try":true},
       {"name":"MIRROR","title":"대칭","aliases":["MI"],"try":true},
       {"name":"OFFSET","title":"간격띄우기","aliases":["O"],"try":true},
       {"name":"OFFSETGAPTYPE","title":"간격띄우기 틈 유형","aliases":[],"try":false},

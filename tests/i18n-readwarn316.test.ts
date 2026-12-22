@@ -186,7 +186,7 @@ describe('도면 감사·복구·파일 읽기 경고 묶음의 번역(316차)',
     // 뜻이 깨진 줄
     expect(zh[SOME]).toBe(zh[MEM]!.split('，')[1]);
     expect(de[SOME]).toMatch(/\.$/);
-    expect(zh[SELF]).toBe('已跳过引用自身或嵌套过深的块。');
+    expect(zh[SELF]).toBe('已跳过参照自身或嵌套过深的块。');
     expect(de[SELF]).toBe('Blöcke, die sich selbst referenzieren oder zu tief verschachtelt sind, wurden übersprungen.');
     expect(zh[MANY]).toBe('对象过多，{0} 个未读取。');
     expect([ja[POS], en[POS], de[POS]]).toEqual(['位置が正しくないオブジェクトをスキップしました。', 'Skipped an object with an invalid location.', 'Ein Objekt mit falscher Position wurde übersprungen.']);
