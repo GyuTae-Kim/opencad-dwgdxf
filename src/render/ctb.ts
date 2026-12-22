@@ -62,10 +62,12 @@ export function parseCtbText(text: string, name: string, named = false): CtbTabl
   const ps = root.plot_style;
   if (!ps || typeof ps === 'string') return null;
   const lwTable = root.custom_lineweight_table;
+  // 0 = 객체 선가중치, n(1부터) = 표의 n − 1번(758차 — 전에는 n번을 읽어 한 칸 굵었다. AutoCAD가 함께 주는 DWF Virtual Pens.ctb는 펜마다 1번을 쓰고
+  // 표의 0번만 0.254로 바꿔 두었다)
   const lwOf = (i: number): number | null => {
-    if (!i) return null;
+    if (!(i > 0)) return null;
     if (lwTable && typeof lwTable !== 'string') {
-      const v = lwTable[String(i)];
+      const v = lwTable[String(i - 1)];
       if (typeof v === 'string' && Number.isFinite(Number(v))) return Number(v);
     }
     return null;

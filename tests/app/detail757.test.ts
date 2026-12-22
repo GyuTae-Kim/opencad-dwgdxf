@@ -223,7 +223,7 @@ async function stage(doc: CadDocument, cam: { x: number; y: number; scale: numbe
     st.scenes.set(space, { source: b.list, bounds: { minX: 0, minY: 0, maxX: 987.654, maxY: 654.321 }, entities: [], annotative: 0 } as never);
   }
   if (o.layout) st.space = PAPER_SPACE;
-  const view = { renderer, detail: null, layoutDetails: new Map(), pixelRatio: o.ratio ?? 1, camera: () => cam, visibleWorld: vis, paperView: () => ({ scale: cam.scale, visible: vis() }), requestRender() {} };
+  const view = { renderer, detail: null, layoutDetails: new Map(), shownXrefs: new Map(), pixelRatio: o.ratio ?? 1, camera: () => cam, visibleWorld: vis, paperView: () => ({ scale: cam.scale, visible: vis() }), requestRender() {} };
   const pickerFor = (_s: DocState, space: string) => ({ overlapping: () => (o.found ? Array.from({ length: o.found }, (_, i) => `N${i}`) : doc.blocks.get(space)!.entities.map((e) => e.handle)) });
   const app = { view, text: text(), pickerFor, imageKeys: new Set(), pdfPages: new Map() } as unknown as App;
   return { app, st, state, cam, view: app.view, update: () => mod.updateDetails(app, st), drop: () => mod.dropDetails(app), vis };

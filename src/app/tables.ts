@@ -1,12 +1,14 @@
 /**
- * 표·설정 명령: STYLE(문자 스타일), LINETYPE(선종류 불러오기), LTSCALE·CELTSCALE·PSLTSCALE, UNITS, SETVAR
+ * 표·설정 명령: STYLE(문자 스타일), LINETYPE(선종류 불러오기), LTSCALE·CELTSCALE·PSLTSCALE·MSLTSCALE, UNITS, SETVAR
  */
 import type { HeaderValue } from '../core/model';
 import { tableKey } from '../core/model';
 import { isXrefDependent } from '../edit/util/xrefname';
 import type { EditOp } from '../edit/session';
+import { msltscale } from '../edit/annoscale/vars';
 import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
 import type { App, CommandContext } from './app';
+import { setDocVar } from './docvars';
 import { dialog, form, h, parseDecimal } from './ui/dom';
 import { textStyleDialog } from './textedit/styledlg';
 import { compareVar } from '../edit/compare/settings';
@@ -150,6 +152,16 @@ export function registerTableCommands(app: App): void {
       if (v === null) return;
       const ops = setHeaderOps(st.doc, { $PSLTSCALE: v });
       if (ops.length) st.session.commit({ label: 'PSLTSCALE', ops });
+    },
+  });
+  app.register({
+    name: 'MSLTSCALE',
+    title: '모형 선종류 축척',
+    async run(ctx) {
+      const st = app.active!;
+      const cur = msltscale(st.doc);
+      const v = await askNumber(ctx, 'MSLTSCALE에 대한 새 값 입력(0 또는 1)', cur, (x) => x === 0 || x === 1);
+      if (v !== null && v !== cur) setDocVar(st, 'MSLTSCALE', String(v));
     },
   });
 

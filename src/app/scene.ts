@@ -2,7 +2,7 @@
 import type { CadDocument, Entity, Layout, ViewportEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { BoxList, type DisplayList, type EntityBox } from '../render/displaylist';
-import { SceneBuilder, viewportOk } from '../render/build';
+import { SceneBuilder, spaceTolerance, viewportOk } from '../render/build';
 import type { TextEngine } from '../text/layout';
 import type { LayerState, PlotStyle, StyleSpec } from '../render/styles';
 import type { CtbTable } from '../render/ctb';
@@ -13,12 +13,17 @@ import { bulgePolylinePoints, circlePoints, ellipsePoints, nurbsPoints } from '.
 import { lwVertices } from '../core/lwpoly';
 import { polyVertices } from '../core/polyverts';
 import { splineCtrl, splineFit } from '../core/flat3';
+import { plotOffset, setupScale, turnedMargins } from './papers';
 
 /**
  * 장면이 쓰는 그리기 장치의 몫: 올리기·놓기만. 편집기는 WebGL 장치(GLRenderer), 화면 없이 출력만 하는 곳(DWG PDF 변환 쪽 — src/convert/pdf-make.ts)은
  * 아무것도 올리지 않는 장치를 준다 — 출력(export.ts)은 GPU 버퍼가 아니라 원본 표시 목록(source)을 읽는다
  */
 export type SceneRenderer = Pick<GLRenderer, 'upload' | 'dispose'>;
+
+/** 올리지 않는 장치: 장면은 원본 표시 목록만 쥔다(GPU 버퍼 자리는 빈 것) */
+const NO_GPU = { chunks: [], groups: [], groupSize: 0, src: [] } as unknown as GpuScene;
+export const NO_RENDERER: SceneRenderer = { upload: () => NO_GPU, dispose: () => {} };
 
 export class SpaceScene {
   gpu: GpuScene;
@@ -91,6 +96,34 @@ export class SpaceScene {
   }
 }
 
+/** 기본 장면의 그림이 제자리에서 벗어날 수 있는 거리(도면 단위): 현과 곡선 사이, 그리고 묶음 원점에서 잰 float32 좌표의 반올림(크기의 2^-17) */
+export function sceneError(doc: CadDocument, space: string, b: SpaceScene['bounds'] | undefined): number {
+  return Math.max(spaceTolerance(doc, space), b ? Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 131072 : 0);
+}
+
+/** 변환 m(도면 → 화면·쪽)으로 네모 r에 나오는 도면 네모(돌린 것은 감싼다). 되돌릴 수 없으면 null */
+export function sourceRect(m: readonly number[], r: readonly number[]): [number, number, number, number] | null {
+  const [a, b, c, d, e, f] = m as [number, number, number, number, number, number];
+  const det = a * d - b * c;
+  if (!det || !Number.isFinite(det)) return null;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const x of [r[0]! - e, r[2]! - e])
+    for (const y of [r[1]! - f, r[3]! - f]) {
+      xs.push((d * x - c * y) / det);
+      ys.push((a * y - b * x) / det);
+    }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** 변환 m이 길이를 가장 크게 늘리는 배율 */
+export function affineStretch(m: readonly number[]): number {
+  const [a, b, c, d] = m as [number, number, number, number];
+  const h = (a * a + b * b + c * c + d * d) / 2;
+  const det = a * d - b * c;
+  return Math.sqrt(h + Math.sqrt(Math.max(0, h * h - det * det)));
+}
+
 /** 세부 장면(깊이 확대 — detail.ts)으로 그릴 것 */
 export interface RegionOptions {
   /** 확대해 보는 네모(모형 좌표). 곡선은 이 안에서 tolerance를 지키고, 그림은 이 안 것만 담는다 */
@@ -158,7 +191,7 @@ export interface PaperInfo {
   minY: number;
   maxX: number;
   maxY: number;
-  /** 용지 단위 1이 몇 mm인지 */
+  /** 배치 단위 1이 용지에서 몇 mm인지(페이지 설정의 플롯 축척까지) */
   mmPerUnit: number;
   /** 인쇄 가능 영역 */
   printable?: [number, number, number, number];
@@ -166,24 +199,32 @@ export interface PaperInfo {
 
 export function paperInfo(layout: Layout, fallback: { minX: number; minY: number; maxX: number; maxY: number } | null): PaperInfo {
   const p = layout.plot;
-  const inch = p.paperUnits === 0;
-  const mmPerUnit = inch ? 25.4 : 1;
-  let w = p.paperWidth / mmPerUnit;
-  let h = p.paperHeight / mmPerUnit;
-  if (p.rotation === 1 || p.rotation === 3) [w, h] = [h, w];
+  const unit = p.paperUnits === 0 ? 25.4 : 1;
   const lm = layout.limitsMin;
   const lx = layout.limitsMax;
+  const turned = p.rotation === 1 || p.rotation === 3;
+  const W = turned ? p.paperHeight : p.paperWidth;
+  const H = turned ? p.paperWidth : p.paperHeight;
+  /** 한계가 배치 단위 1 = mm인 용지와 같은 크기인가(AutoCAD가 저장한 배치) */
+  const limitsFit = (mm: number) => lx.x - lm.x > 0 && lx.y - lm.y > 0 && Math.abs(lx.x - lm.x - W / mm) < (W / mm) * 0.02 && Math.abs(lx.y - lm.y - H / mm) < (H / mm) * 0.02;
+  // 플롯 축척 a:b는 배치 단위 b를 용지 a에 놓는다: 1:2면 A3가 840 × 594(758차 — 전에는 늘 1:1이라 축척을 준 배치가 용지를 벗어났다).
+  // 한계가 1:1 용지 크기로 저장돼 있으면 그대로 1:1
+  const [a, b] = setupScale(p).split(':').map(Number);
+  let mmPerUnit = a! > 0 && b! > 0 ? (unit * a!) / b! : unit;
+  if (mmPerUnit !== unit && !limitsFit(mmPerUnit) && limitsFit(unit)) mmPerUnit = unit;
+  let w = W / mmPerUnit;
+  let h = H / mmPerUnit;
   // 여백(용지 매체 기준 mm) → 배치 방향
-  const m = p.margins.map((v) => v / mmPerUnit);
-  const r = p.rotation & 3;
-  const side = (i: number) => m[(((i - r) % 4) + 4) % 4] ?? 0;
+  const [pl, pb, pr, pt] = turnedMargins(p.margins, p.rotation).map((v) => v / mmPerUnit) as [number, number, number, number];
   let minX: number;
   let minY: number;
   if (w > 0 && h > 0) {
-    minX = -side(0);
-    minY = -side(1);
+    // 배치의 원점은 인쇄 가능 영역의 구석에서 간격띄우기만큼 간 점이다
+    const off = plotOffset(p);
+    minX = -pl - off.x / mmPerUnit;
+    minY = -pb - off.y / mmPerUnit;
     // 한계가 용지와 같은 크기면 한계를 쓴다(AutoCAD가 저장한 배치)
-    if (lx.x - lm.x > 0 && lx.y - lm.y > 0 && Math.abs(lx.x - lm.x - w) < w * 0.02 && Math.abs(lx.y - lm.y - h) < h * 0.02) {
+    if (limitsFit(mmPerUnit)) {
       minX = lm.x;
       minY = lm.y;
     }
@@ -205,10 +246,6 @@ export function paperInfo(layout: Layout, fallback: { minX: number; minY: number
     h = 297;
   }
   const info: PaperInfo = { minX, minY, maxX: minX + w, maxY: minY + h, mmPerUnit };
-  const pl = side(0);
-  const pb = side(1);
-  const pr = side(2);
-  const pt = side(3);
   if (pl || pb || pr || pt) info.printable = [minX + pl, minY + pb, minX + w - pr, minY + h - pt];
   return info;
 }

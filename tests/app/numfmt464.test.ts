@@ -231,8 +231,8 @@ describe('숫자 표시 일관성(464차)', () => {
     // 562차: 디자인센터 스타일 설명 값 글 도우미 하나(그 값을 보이는 관리자와 같은 수 꼴) — 211 → 212
     // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
     // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210. 748차: LENGTHEN의 사이각을 도면 각도 단위(formatAngle)로 — 210 → 209
-    // 753차: 물음 기본값·설정 줄의 각도를 도우미 하나(polar.ts promptAngle — 도면 각도 단위, 가리는 자리는 늘려 보임)로 — 209 → 191
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(191);
+    // 753차: 물음 기본값·설정 줄의 각도를 도우미 하나(polar.ts promptAngle — 도면 각도 단위, 가리는 자리는 늘려 보임)로 — 209 → 191. 758차: 축척 칸 값 하나로(papers.ts setupScale) → 190
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(190);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -302,8 +302,7 @@ const TO_FIXED: Record<string, number> = {
   'mlinecmds.ts': 8, // 여러 줄 축척·미리보기 SVG·입력 칸·요소 간격
   'textedit/commands.ts': 6, // 물음 기본값
   'tables.ts': 5, // 물음 기본값·표 값 글
-  'papers.ts': 5, // 용지 이름·크기
-  'pagesetup-ui.ts': 2, // 축척 칸 값 「n:d」(단위 없는 비율 — 417차 판단; 플롯·페이지 설정 두 상자가 같은 pageFormOf). 용지 크기는 558차부터 papers.ts paperSizeText(플롯 「배치 용지」와 같은 글)
+  'papers.ts': 6, // 용지 이름·크기, 축척 칸 값 「n:d」(단위 없는 비율 — 417차 판단; 플롯·페이지 설정 두 상자가 같은 pageFormOf, 758차에 pagesetup-ui.ts에서 옮김)
   'lisp-gr.ts': 4, // 캐시 열쇠
   'hatchcmd.ts': 2, // 입력 칸·설정 줄 각도
   'express-util.ts': 4, // 열쇠·비율

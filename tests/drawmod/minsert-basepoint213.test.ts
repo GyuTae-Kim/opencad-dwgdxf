@@ -90,7 +90,7 @@ describe('MINSERT 기준점(B)(213차)', () => {
     await run(h, 'MINSERT', ['B1', 'B', '1,2', '10,20', '2', '', '90', '2', '3', '5', '4']);
     expect(rejected(h)).toEqual([]);
     const [ins] = model<InsertEntity>(h.doc, 'INSERT');
-    expect(ins).toMatchObject({ block: 'B1', rowCount: 2, columnCount: 3, rowSpacing: 5, columnSpacing: 4, scale: { x: 2, y: 2, z: 1 } });
+    expect(ins).toMatchObject({ block: 'B1', rowCount: 2, columnCount: 3, rowSpacing: 5, columnSpacing: 4, scale: { x: 2, y: 2, z: 2 } });
     expect(ins!.rotation).toBeCloseTo(Math.PI / 2, 12);
     // 삽입점 = (10, 20) − 회전(90°)·축척(2)·(1, 2) = (10, 20) − (−4, 2)
     expect(xyz(ins!.insert)).toEqual([14, 18, 0]);
@@ -103,7 +103,7 @@ describe('MINSERT 기준점(B)(213차)', () => {
     await run(h, 'MINSERT', ['B1', 'S', '2', 'B', '1,2', '10,20', '', '', '']);
     expect(rejected(h)).toEqual([]);
     const [ins] = model<InsertEntity>(h.doc, 'INSERT');
-    expect(ins).toMatchObject({ rowCount: 1, columnCount: 1, scale: { x: 2, y: 2, z: 1 }, rotation: 0 });
+    expect(ins).toMatchObject({ rowCount: 1, columnCount: 1, scale: { x: 2, y: 2, z: 2 }, rotation: 0 });
     expect(xyz(ins!.insert)).toEqual([8, 16, -1.5]);
     expect(ins!.attribs.map((a) => [a.tag, ...xyz(a.insert)!])).toEqual([['N', 10, 20, -1.5]]);
   });

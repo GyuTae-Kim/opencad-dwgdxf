@@ -5,7 +5,7 @@
 import { pushAll } from '../core/arrays';
 import type { AttribEntity, BlockDef, BlockRecord, Entity, InsertEntity, Vec3 } from '../core/model';
 import { entityDefaults, tableKey } from '../core/model';
-import { numberAngleDegrees } from '../core/units';
+import { INSUNITS_NAMES, numberAngleDegrees } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { boundsOf } from '../edit/geom/query';
@@ -22,12 +22,14 @@ import {
   syncAllOps,
   withAttdefs,
 } from '../edit/util/blockutil';
+import { insertUnitFactor } from '../edit/script/dash';
 import { buildWblockDocument, type WblockSource } from '../edit/util/wblock';
 import { ScaleIndex, attribHeightK, explodeView, factorOf } from '../edit/annoscale';
 import type { App, CommandContext } from './app';
 import { scaleForSpace } from './annoscale-core';
 import { userBlocks } from './blocks';
 import { tellMinsert } from './count';
+import { fmt4 } from './dashcmds-ask';
 import { insertPointFor } from './dashcmds-insert';
 import { addEntities, currentElevation, currentProps } from './draw';
 import { baseName, download } from './export';
@@ -482,8 +484,8 @@ export function registerUtil2BlockCommands(app: App): void {
       const box = boundsOf(bd.entities, st.doc);
       let sx = 1;
       let sy = 1;
-      // Z 축척: 옵션 없이·축척(S)·구석은 전처럼 1(도움말은 축척(S)의 Z = |S| — 바꾸면 지금 결과가 바뀌어 213차에 보고 둠)
-      let sz = 1;
+      /** Z 축척. 따로 정하지 않으면 |X|(-INSERT와 같다. 도움말도 축척(S)의 Z = |S|) */
+      let sz: number | undefined;
       // 회전의 0도와 구석·단위 셀의 X·Y는 지금 UCS에서(753차)
       const u = currentUcs(st);
       const zero = typedDirection(st, 0);
@@ -491,10 +493,14 @@ export function registerUtil2BlockCommands(app: App): void {
       // 삽입점 전에 회전(R)을 줬으면 0이어도 다시 묻지 않는다(754차 — -INSERT와 같다. 전에는 0을 주면 또 물어 스크립트의 다음 값이 밀렸다)
       let rotSet = false;
       // 214차: 삽입점 전에 미리 준 축척. X·Y는 -INSERT(app/dashcmds-insert.ts)와 같은 식 — 축마다 마지막 값, X = X ?? Y ?? 1, Y = Y ?? X, Z = Z ?? |X|.
-      // 축척(S)은 X·Y를 준 값으로, Z를 전처럼 1로 준 것으로 둔다(S 뒤 X면 X만 바뀐다)
+      // 축척(S)은 X·Y를 준 값으로, Z를 |S|로 준 것으로 둔다(S 뒤 X면 X만 바뀐다)
       const pre: { sx?: number; sy?: number; sz?: number } = {};
-      // X·Y로 미리 준 축척이 있으면 뒤 X·Y 축척을 묻지 않는다(-INSERT와 같다 — 1을 줘도). 없으면 전처럼 X·Y 축척이 둘 다 1일 때만 묻는다
+      // 미리 준 축척이 있으면 뒤 X·Y 축척을 묻지 않는다(-INSERT와 같다 — 1을 줘도. 758차: 축척(S) 1은 다시 물어 스크립트의 다음 값이 밀렸다)
       let presetXY = false;
+      // 블록 단위와 도면 단위(INSUNITS)가 다르면 실제 크기가 같게(758차 — INSERT·-INSERT와 같다. 전에는 m 블록이 mm 도면에 1/1000로 들어갔다)
+      const units = st.doc.blockRecords.get(tableKey(bd.name))?.insertUnits ?? 0;
+      const f = insertUnitFactor(units, Number(st.doc.header.get('$INSUNITS') ?? 0) || 0);
+      if (f !== 1) ctx.print(`단위: ${uiText(INSUNITS_NAMES[units]?.name ?? '단위 없음')}   변환:   ${fmt4(f)}`);
       const applyPre = () => {
         const ux = pre.sx ?? pre.sy ?? 1;
         sx = ux;
@@ -514,8 +520,8 @@ export function registerUtil2BlockCommands(app: App): void {
           [box.maxX, box.maxY],
           [box.minX, box.maxY],
         ].flatMap(([x, y]) => {
-          const dx = (x! - b.x) * scx;
-          const dy = (y! - b.y) * scy;
+          const dx = (x! - b.x) * scx * f;
+          const dy = (y! - b.y) * scy * f;
           return [p.x + dx * c - dy * s, p.y + dx * s + dy * c];
         });
         return [{ pts, closed: true, dashed: true }];
@@ -544,7 +550,8 @@ export function registerUtil2BlockCommands(app: App): void {
           const v = await askNumber(ctx, '모든 축에 대한 축척 비율 지정 <1>:', 1, (x) => x !== 0);
           if (v !== null) {
             pre.sx = pre.sy = v;
-            pre.sz = 1;
+            pre.sz = Math.abs(v);
+            presetXY = true;
             applyPre();
           }
         } else if ('keyword' in r && r.keyword === 'X') {
@@ -571,7 +578,7 @@ export function registerUtil2BlockCommands(app: App): void {
         }
       }
       const p0 = ins;
-      if (!presetXY && sx === 1 && sy === 1) {
+      if (!presetXY) {
         const rect = (p: Pt) => [{ pts: ucsBox(u, p0, p), closed: true, dashed: true }];
         let r = await ctx.getPoint('X 축척 비율 입력, 반대 구석 지정, 또는 [구석(C)/XYZ(XYZ)] <1>:', {
           base: p0,
@@ -648,7 +655,7 @@ export function registerUtil2BlockCommands(app: App): void {
         if (v) ask.forEach((d, i) => values.set(d.tag.toUpperCase(), String(v[`a${i}`])));
       }
       const handle = st.session.newHandle();
-      const scale = { x: sx, y: sy, z: sz };
+      const scale = { x: sx * f, y: sy * f, z: (sz ?? Math.abs(sx)) * f };
       const z = currentElevation(app);
       const e: InsertEntity = {
         ...entityDefaults(),

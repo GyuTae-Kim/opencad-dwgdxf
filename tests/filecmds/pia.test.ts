@@ -19,8 +19,8 @@ describe('PIA 본문', () => {
 
   it('선가중치 mm → 표 번호(없으면 0)', () => {
     expect(lineweightIndex(null)).toBe(0);
-    expect(lineweightIndex(0.25)).toBe(8);
-    expect(lineweightIndex(0.7)).toBe(17);
+    expect(lineweightIndex(0.25)).toBe(9);
+    expect(lineweightIndex(0.7)).toBe(18);
   });
 });
 

@@ -4,7 +4,7 @@
  * X·Y는 그 축의 축척을 정한다. 전에는 MINSERT가 기준점(B)·축척(S)·회전(R)만 받아 X·Y를 「점이 올바르지 않습니다.」로 거절했다
  * (X는 EXPLODE 별칭이지만 투명 명령이 아니고 Y는 명령이 없다).
  * 도움말이 적지 않은 빈칸(다른 축의 값·뒤 축척 프롬프트)은 -INSERT의 미리 준 축척 규칙과 같다: 미리 준 축척이 있으면 뒤 X·Y 축척을 묻지 않고,
- * X = X ?? Y ?? 1, Y = Y ?? X, Z = |X|. 축척(S)은 전처럼 X·Y = 준 값·Z 1이다(도움말은 |S| — 213차에 보고 둔 그대로).
+ * X = X ?? Y ?? 1, Y = Y ?? X, Z = |X|. 축척(S)은 X·Y = 준 값·Z = |S|이고 1이어도 다시 묻지 않는다(758차 — 전에는 Z 1, 1이면 다시 물었다).
  * Z 옵션은 넣지 않았다(Z는 지금 투명 ZOOM으로 받는 글자 — 213차 판단). X·Y를 쓰지 않은 입력은 전과 같은 값이다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -118,19 +118,19 @@ describe('MINSERT X·Y 옵션(214차)', () => {
     const [a, b, c] = model<InsertEntity>(h.doc, 'INSERT');
     expect([a!.scale, xyz(a!.insert), xyz(a!.attribs[0]!.insert)]).toEqual([{ x: -0.5, y: -0.5, z: 0.5 }, [10, 20, 0], [9.5, 19, 0]]);
     expect([b!.scale, xyz(b!.insert), xyz(b!.attribs[0]!.insert)]).toEqual([{ x: 1, y: 1, z: 1 }, [50, 60, 0], [51, 62, 0]]);
-    expect([c!.scale, xyz(c!.insert), xyz(c!.attribs[0]!.insert)]).toEqual([{ x: 3, y: 2, z: 1 }, [30, 40, 0], [33, 44, 0]]);
+    expect([c!.scale, xyz(c!.insert), xyz(c!.attribs[0]!.insert)]).toEqual([{ x: 3, y: 2, z: 2 }, [30, 40, 0], [33, 44, 0]]);
   });
 
-  it('전과 같은 값: 옵션 없이는 X 축척을 묻고 (1, 1, 1), 축척(S) 2는 묻지 않고 (2, 2, 1), 축척(S) 1이면 다시 물어 3을 주면 (3, 3, 1)', async () => {
+  it('옵션 없이는 X 축척을 묻고 (1, 1, 1), 축척(S) 2는 묻지 않고 (2, 2, 2), 축척(S) 1도 묻지 않고 (1, 1, 1)', async () => {
     const h = setup();
     await run(h, 'MINSERT', ['B1', '30,40', '', '', '', '', '']);
     await run(h, 'MINSERT', ['B1', 'S', '2', '50,60', '', '', '']);
-    await run(h, 'MINSERT', ['B1', 'S', '1', '70,80', '3', '', '', '', '']);
-    expect(askedScale(h)).toBe(2);
+    await run(h, 'MINSERT', ['B1', 'S', '1', '70,80', '', '', '']);
+    expect(askedScale(h)).toBe(1);
     const [a, b, c] = model<InsertEntity>(h.doc, 'INSERT');
     expect([a!.scale, xyz(a!.insert), xyz(a!.attribs[0]!.insert)]).toEqual([{ x: 1, y: 1, z: 1 }, [30, 40, 0], [31, 42, 0]]);
-    expect([b!.scale, xyz(b!.insert), xyz(b!.attribs[0]!.insert)]).toEqual([{ x: 2, y: 2, z: 1 }, [50, 60, 0], [52, 64, 0]]);
-    expect([c!.scale, xyz(c!.insert), xyz(c!.attribs[0]!.insert)]).toEqual([{ x: 3, y: 3, z: 1 }, [70, 80, 0], [73, 86, 0]]);
+    expect([b!.scale, xyz(b!.insert), xyz(b!.attribs[0]!.insert)]).toEqual([{ x: 2, y: 2, z: 2 }, [50, 60, 0], [52, 64, 0]]);
+    expect([c!.scale, xyz(c!.insert), xyz(c!.attribs[0]!.insert)]).toEqual([{ x: 1, y: 1, z: 1 }, [70, 80, 0], [71, 82, 0]]);
   });
 
   it('DWG·DXF로 쓰고 다시 읽어도 X·Y로 넣은 다중 삽입의 삽입점·속성·행·열·간격·X·Y·Z 축척이 같다', async () => {

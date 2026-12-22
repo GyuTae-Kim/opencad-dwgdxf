@@ -8,12 +8,21 @@ import type { Encoded } from './codec';
 import type { PartialScene } from '../render/build';
 import type { SavedTab } from '../io/savedtab';
 
+/** 정밀하게 다시 그리기: 곡선 정밀도(도면 단위)와 그 자리 [x0, y0, x1, y1] */
+export interface FineBuild {
+  tolerance: number;
+  focus: [number, number, number, number];
+}
+
 export type ToWorker =
   | { type: 'init'; fontBase: string }
   /** view: 그림 영역 크기(CSS 픽셀) — 점진 빌드의 첫 화면을 정한다 */
   | { type: 'open'; id: number; name: string; data: ArrayBuffer; view?: { width: number; height: number } }
-  /** ltFactor: 선종류 배율(PSLTSCALE), annoScale·annoAllVisible: 주석 축척 표현(배치 뷰포트의 모형 장면) */
-  | { type: 'build'; id: number; docId: number; space: string; ltFactor?: number; annoScale?: string | null; annoAllVisible?: boolean }
+  /**
+   * ltFactor: 선종류 배율(PSLTSCALE), annoScale·annoAllVisible: 주석 축척 표현(배치 뷰포트의 모형 장면).
+   * fine: 출력 쪽에 나오는 자리(focus)만 tolerance까지 나눠 그린다(758차 — app/finepage.ts)
+   */
+  | { type: 'build'; id: number; docId: number; space: string; ltFactor?: number; annoScale?: string | null; annoAllVisible?: boolean; fine?: FineBuild }
   /** 메인에서 적용한 편집을 워커 문서에도 적용한다(응답 없음, 전송 형식은 editwire.ts) */
   | { type: 'edit'; docId: number; ops: WireOp[] }
   /** 큰 편집(작업 ENCODE_MIN_OPS개 이상)은 묶음 부호화해 버퍼를 옮긴다(editwire.ts encodeWire) */

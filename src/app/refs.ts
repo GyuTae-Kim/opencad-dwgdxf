@@ -4,7 +4,8 @@
  * 파일은 서버로 보내지 않는다.
  */
 import type { CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
-import { tableKey } from '../core/model';
+import { MODEL_SPACE, tableKey } from '../core/model';
+import { modelLtFactor } from '../edit/annoscale/vars';
 import type { DisplayList } from '../render/displaylist';
 import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey } from '../render/build';
 import type { LayerState } from '../render/styles';
@@ -230,6 +231,8 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
     const key = asKey ?? f.name.toLowerCase();
     try {
       const res = await app.engine.open(f.name, await f.arrayBuffer());
+      // 참조 도면의 주석 축척은 이 도면의 선종류를 늘이지 않는다(MSLTSCALE)
+      if (res.model.list.dashed && modelLtFactor(res.doc) !== 1) res.model = await app.engine.build(res.docId, MODEL_SPACE, 1);
       const old = xrefFiles.get(key);
       if (old) {
         old.scene.dispose(app.view.renderer);

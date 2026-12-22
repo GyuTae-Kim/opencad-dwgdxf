@@ -20,7 +20,7 @@ plot_style{
   color=-65536
   color_policy=5
   screen=100
-  lineweight=3
+  lineweight=4
  }
  2{
   name="Half

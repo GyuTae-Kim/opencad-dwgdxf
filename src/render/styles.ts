@@ -153,8 +153,8 @@ export function plotColor(rgb: number, style: PlotStyle): number {
   const r = (rgb >> 16) & 255;
   const g = (rgb >> 8) & 255;
   const b = rgb & 255;
-  // 밝은 색도 흰 종이에서 보이도록 회색 값을 조금 어둡게
-  const y = Math.round(Math.min(255, 0.299 * r + 0.587 * g + 0.114 * b) * 0.85);
+  // Grayscale.ctb의 농도는 100이라 불러온 표(penColor)와 같은 값(758차 — 전에는 0.85를 곱해 파일을 불러온 것보다 어두웠다)
+  const y = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
   return (y << 16) | (y << 8) | y;
 }
 

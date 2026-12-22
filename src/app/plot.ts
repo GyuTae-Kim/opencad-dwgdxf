@@ -2,11 +2,12 @@
  * 출력: PLOT(명명된 페이지 설정·용지·축척·간격띄우기·플롯 스타일·매수를 골라 PDF·SVG·브라우저 인쇄로), PREVIEW, PUBLISH(고른 배치를 한 PDF로).
  * PLOT의 "배치에 적용"은 지금 설정을 배치(모형 탭이면 모형)의 페이지 설정으로 도면에 저장한다(명령 취소 한 단계).
  */
-import { type Layout, MODEL_SPACE, tableKey } from '../core/model';
+import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type Page, PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
-import { type PlotSettings, drawPages, styleSheetPlotStyle } from './plotpages';
+import { finePage } from './finepage';
+import { type PlotSettings, drawPages, layoutShift, styleSheetPlotStyle } from './plotpages';
 import { dialog, h } from './ui/dom';
 import { namedPageSetups } from '../edit/script/pagesetup';
 import { type PageForm, layoutPlotOps, pageFields, pageFormOf, pageSettingsOf, plotViewNames, plotViewRect } from './pagesetup-ui';
@@ -31,6 +32,27 @@ export function unitMm(insunits: number): number {
 
 /** 문서별 마지막 출력 설정(PLOT·-PLOT이 함께 쓴다) */
 export const lastSettings = new WeakMap<DocState, PlotSettings>();
+/** 그 설정으로 플롯한 탭과 그때의 페이지 설정 */
+const plottedWith = new WeakMap<PlotSettings, string>();
+
+function setupKey(st: DocState): string {
+  return `${st.displaySpace}|${JSON.stringify(st.layoutFor(st.displaySpace)?.plot ?? null)}`;
+}
+
+export function keepSettings(st: DocState, s: PlotSettings): void {
+  lastSettings.set(st, s);
+  plottedWith.set(s, setupKey(st));
+}
+
+/**
+ * 이 탭에서 이어 쓸 앞 플롯의 설정. 그 뒤 페이지 설정을 바꿨거나 다른 탭에서 플롯한 것이면 없다 — 페이지 설정의 값이 이긴다(758차 — 전에는 1:1로 플롯한 뒤
+ * 배치에 1:2를 적용해도 미리보기와 플롯 상자가 1:1이었고, 앞 배치의 용지 · 축척이 다음 배치의 상자에 남았다)
+ */
+export function previousSettings(st: DocState): PlotSettings | undefined {
+  const s = lastSettings.get(st);
+  const key = s && plottedWith.get(s);
+  return key === undefined || key === setupKey(st) ? s : undefined;
+}
 
 /** 출력 파일을 만드는 걸음: 쪽 하나를 그렸다 · 그린 쪽 하나를 파일에 적었다(적은 수, 모든 수) */
 export interface PlotProgress {
@@ -77,8 +99,11 @@ export async function withPlotProgress<T>(app: App, ctx: CommandContext, sheets:
 /** 설정대로 페이지들을 만든다(배치 장면이 없으면 그려 온다). 플롯 스탬프를 켰으면 각 쪽에 적는다(화면에는 그리지 않는다) */
 export async function plotPages(app: App, st: DocState, s: PlotSettings, unitsPerMm: number, progress?: PlotProgress): Promise<Page[]> {
   const pages = await drawPages(app, st, s, unitsPerMm, progress?.drew);
-  // 배치의 간격띄우기: 용지 위에서 그림 전체를 옮긴다(모형은 modelPlotPage가, 대화상자 설정으로 그린 배치는 layoutView가 맞춘다)
-  if ((s.what === 'layouts' || (s.what === 'layout' && !pages.some((p) => p.viewed))) && s.centered === false && s.offset && (s.offset.x || s.offset.y)) for (const p of pages) shiftPage(p, s.offset.x * unitsPerMm, -s.offset.y * unitsPerMm);
+  // 배치의 간격띄우기: 용지 위에서 그림 전체를, 배치에 이미 든 만큼은 빼고 옮긴다(모형은 modelPlotPage가, 대화상자 설정으로 그린 배치는 layoutView가 맞춘다)
+  if (s.what === 'layouts' || (s.what === 'layout' && !pages.some((p) => p.viewed))) {
+    const { x, y } = layoutShift(st, st.displaySpace, s);
+    if (x || y) for (const p of pages) shiftPage(p, x * unitsPerMm, -y * unitsPerMm);
+  }
   if (s.upsideDown) for (const p of pages) turnPage(p);
   if (pages.length && plotStampOn()) await stampPages(app, st, s, pages, unitsPerMm);
   const n = Math.max(1, Math.min(99, Math.round(s.copies ?? 1)));
@@ -116,7 +141,7 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
     const pages = await plotPages(app, st, s, 1, progress);
     const svgs: Blob[] = [];
     for (const pg of pages) {
-      svgs.push(exportPageSvg(pg, 'mm'));
+      svgs.push(exportPageSvg(await finePage(app.engine, pg, 1), 'mm'));
       await progress.wrote(svgs.length, pages.length);
     }
     return { pages, svgs };
@@ -126,7 +151,7 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
   const { pages, svgs } = made;
   if (!pages.length) return false;
   const urls: string[] = [];
-  const wrap = h('div', { style: 'width:min(80vw,960px);max-height:70vh;overflow:auto;background:#5b616b;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;align-items:center' });
+  const wrap = h('div', { style: 'width:100%;max-height:min(70vh,calc(100vh - 170px));overflow:auto;background:#5b616b;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;align-items:center' });
   const free = () => {
     for (const u of urls) URL.revokeObjectURL(u);
     return true;
@@ -137,7 +162,8 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
       urls.push(url);
       // 그림을 읽으면(또는 못 읽으면) 주소는 더 쓰지 않는다 — Esc·닫기(X)·막 누르기로 닫아도 거둔다(370차 — 전에는 단추 둘만 거둠)
       const drop = () => URL.revokeObjectURL(url);
-      const img = h('img', { src: url, alt: '플롯 미리보기', style: 'background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5);width:100%;height:auto', onload: drop, onerror: drop });
+      // 쪽 하나가 한눈에 들어오게(758차 — 전에는 상자 520보다 넓은 960으로 그려 데스크톱에서 오른쪽과 아래가 잘려 보였다)
+      const img = h('img', { src: url, alt: '플롯 미리보기', style: 'background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5);flex:none;max-width:100%;max-height:calc(min(70vh,100vh - 170px) - 32px)', onload: drop, onerror: drop });
       wrap.append(img);
     }
   } catch (e) {
@@ -145,7 +171,7 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
     free();
     throw e;
   }
-  dialog(`플롯 미리보기 (${pages.length}쪽)`, wrap, [
+  const back = dialog(`플롯 미리보기 (${pages.length}쪽)`, wrap, [
     {
       label: '플롯…',
       run: () => {
@@ -156,6 +182,8 @@ async function showPreview(app: App, ctx: CommandContext, st: DocState, s: PlotS
     },
     { label: '닫기', primary: true, run: free },
   ]);
+  const box = back.querySelector<HTMLElement>('.dialog');
+  if (box) box.style.width = 'min(960px, 100%)';
   return true;
 }
 
@@ -187,10 +215,10 @@ export function registerPlotCommands(app: App): void {
     title: '플롯 미리보기',
     async run(ctx) {
       const st = app.active!;
-      const prev = lastSettings.get(st);
+      const prev = previousSettings(st);
       const s: PlotSettings = prev
         ? { ...prev, what: st.onLayout ? (prev.what === 'layouts' ? 'layouts' : 'layout') : prev.what === 'layout' || prev.what === 'layouts' ? 'display' : prev.what }
-        : { what: st.onLayout ? 'layout' : 'display', paper: st.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 };
+        : setupSettings(st);
       if (!(await showPreview(app, ctx, st, s))) ctx.print('미리 볼 내용이 없습니다.', 'err');
     },
   });
@@ -232,13 +260,13 @@ export function registerPlotCommands(app: App): void {
       const made = await withPlotProgress(app, ctx, chosen.length, async (progress) => {
         const pages: Page[] = [];
         for (const d of docs) {
-          const base: PlotSettings = { ...(lastSettings.get(d) ?? { what: 'layouts', paper: d.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 }), copies: 1 };
+          const base: PlotSettings = { ...(lastSettings.get(d) ?? { what: 'layouts', paper: d.units.measurement ? 'A3' : 'TABLOID', landscape: true, scale: 'fit', plotStyle: 'mono', lineweights: true, format: 'pdf', margin: 5 }), copies: 1, centered: true };
           const mine = chosen.filter((x) => x.st === d);
           if (mine.some((x) => x.model)) pages.push(...(await plotPages(app, d, { ...base, what: 'extents', scale: 'fit' }, PT_PER_MM, progress)));
           const lays = mine.filter((x) => !x.model).map((x) => x.key);
           if (lays.length) pages.push(...(await plotPages(app, d, { ...base, what: 'layouts', layouts: lays }, PT_PER_MM, progress)));
         }
-        return { count: pages.length, blob: pages.length ? await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName, progress.wrote) : null };
+        return { count: pages.length, blob: pages.length ? await pdfDocument(pages, docs.length > 1 ? baseName(st.saveName) : docs[0]!.saveName, progress.wrote, app.engine) : null };
       });
       // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴)
       if (!made || ctx.signal?.aborted) return;
@@ -409,19 +437,9 @@ async function printPages(pages: Page[], paperMm: { w: number; h: number }, sign
   return true;
 }
 
-async function runPlot(app: App, ctx: CommandContext): Promise<void> {
-  const st = app.active!;
-  if (st.blockEdit) {
-    ctx.print('블록 편집기에서는 쓸 수 없습니다.', 'err');
-    return;
-  }
-  const model = !st.onLayout;
-  const layout = st.layoutFor(st.displaySpace);
-  const metric = !!st.units.measurement;
-  const layoutCount = st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).length;
-  const prev = lastSettings.get(st);
-  // 처음 값: 이전 플롯 → 배치(모형)의 페이지 설정
-  const defaults: PageForm = {
+/** 이전 플롯도 페이지 설정도 없을 때의 플롯 상자 값 */
+function defaultForm(model: boolean, metric: boolean): PageForm {
+  return {
     paper: metric ? 'A3' : 'TABLOID',
     landscape: true,
     upsideDown: false,
@@ -437,7 +455,38 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     plotTransparency: false,
     paperspaceLast: false,
   };
-  const init = initialPlotForm(layout ?? undefined, model, prev, defaults);
+}
+
+/** 모형의 한계(LIMMIN · LIMMAX)를 플롯할 창으로 */
+function withLimits(doc: CadDocument, form: PageForm): PageForm {
+  const lo = doc.header.get('$LIMMIN') as { x: number; y: number } | undefined;
+  const hi = doc.header.get('$LIMMAX') as { x: number; y: number } | undefined;
+  return { ...form, window: lo && hi ? [lo.x, lo.y, hi.x, hi.y] : form.window };
+}
+
+/** 지금 탭의 페이지 설정대로의 출력 설정: 처음 연 플롯 상자에서 바로 확인한 것과 같다 */
+export function setupSettings(st: DocState): PlotSettings {
+  const model = !st.onLayout;
+  const metric = !!st.units.measurement;
+  let { form } = initialPlotForm(st.layoutFor(st.displaySpace) ?? undefined, model, undefined, defaultForm(model, metric));
+  if (model && form.area === 'limits') form = withLimits(st.doc, form);
+  if (model && form.area === 'window' && !form.window) form = { ...form, area: 'display' };
+  return plotSettingsOfForm(form, model, false, 'pdf', 1, metric, form.area === 'view' ? plotViewRect(st.doc, form.view, model) : null);
+}
+
+async function runPlot(app: App, ctx: CommandContext): Promise<void> {
+  const st = app.active!;
+  if (st.blockEdit) {
+    ctx.print('블록 편집기에서는 쓸 수 없습니다.', 'err');
+    return;
+  }
+  const model = !st.onLayout;
+  const layout = st.layoutFor(st.displaySpace);
+  const metric = !!st.units.measurement;
+  const layoutCount = st.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).length;
+  const prev = previousSettings(st);
+  // 처음 값: 이전 플롯 → 배치(모형)의 페이지 설정
+  const init = initialPlotForm(layout ?? undefined, model, prev, defaultForm(model, metric));
   const keepLabel = init.keepLabel;
   let form = init.form;
   let device: Device = lastDevice.get(st) ?? (prev?.format === 'svg' ? 'svg' : 'pdf');
@@ -471,13 +520,9 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     if (!w) return;
     form = { ...form, window: w };
   }
-  if (form.area === 'limits' && model) {
-    const lo = st.doc.header.get('$LIMMIN') as { x: number; y: number } | undefined;
-    const hi = st.doc.header.get('$LIMMAX') as { x: number; y: number } | undefined;
-    form = { ...form, window: lo && hi ? [lo.x, lo.y, hi.x, hi.y] : form.window };
-  }
+  if (form.area === 'limits' && model) form = withLimits(st.doc, form);
   const s = plotSettingsOfForm(form, model, allLayouts, device, copies, metric, form.area === 'view' ? plotViewRect(st.doc, form.view, model) : null);
-  lastSettings.set(st, s);
+  keepSettings(st, s);
   if (device === 'preview') {
     await showPreview(app, ctx, st, s);
     return;
@@ -488,7 +533,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   if (device === 'svg') {
     const svg = await withPlotProgress(app, ctx, sheets, async (progress) => {
       const pages = await plotPages(app, st, s, 1, progress);
-      return pages.length ? exportPageSvg(pages[0]!, 'mm') : null;
+      return pages.length ? exportPageSvg(await finePage(app.engine, pages[0]!, 1), 'mm') : null;
     });
     // 쪽을 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(457차 — 「*취소*」 뒤에도 파일·완료 글이 나왔다)
     if (!svg || ctx.signal?.aborted) return;
@@ -497,7 +542,11 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   if (device === 'print') {
-    const pages = await withPlotProgress(app, ctx, sheets, (progress) => plotPages(app, st, s, 1, progress));
+    const pages = await withPlotProgress(app, ctx, sheets, async (progress) => {
+      const fine: Page[] = [];
+      for (const p of await plotPages(app, st, s, 1, progress)) fine.push(await finePage(app.engine, p, 1));
+      return fine;
+    });
     if (!pages || ctx.signal?.aborted) return;
     if (!pages.length) {
       ctx.print('출력할 내용이 없습니다.', 'err');
@@ -510,7 +559,7 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   }
   const made = await withPlotProgress(app, ctx, sheets, async (progress) => {
     const pages = await plotPages(app, st, s, PT_PER_MM, progress);
-    return { count: pages.length, blob: pages.length ? await pdfDocument(pages, st.saveName, progress.wrote) : null };
+    return { count: pages.length, blob: pages.length ? await pdfDocument(pages, st.saveName, progress.wrote, app.engine) : null };
   });
   if (!made || ctx.signal?.aborted) return;
   if (!made.blob) {

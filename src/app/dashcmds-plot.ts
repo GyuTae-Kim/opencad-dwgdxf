@@ -15,8 +15,9 @@ import { ctbByName, ctbList } from './ctblib';
 import { askLine, askNameWord, askOption, askWord, askYN, parseReal } from './dashcmds-ask';
 import { DRAWING_ACCEPT, loadedDrawings, pickFiles, readDrawingFile } from './drawingfiles';
 import { PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
-import { PAPERS, type PlotSettings, lastSettings, plotPages, plotSheetCount, styleSheetPlotStyle, withPlotProgress } from './plot';
-import { mediaName, paperKeyOfSize, paperOf, userPaperKey } from './papers';
+import { PAPERS, type PlotSettings, keepSettings, plotPages, plotSheetCount, styleSheetPlotStyle, previousSettings, withPlotProgress } from './plot';
+import { finePage } from './finepage';
+import { mediaName, paperKeyOfSize, paperOf, usedStyleSheet, userPaperKey } from './papers';
 import { plotViewRect } from './pagesetup-ui';
 import { fileNameMode } from './script';
 import { ask, form } from './ui/dom';
@@ -115,7 +116,7 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     await app.setSpace(MODEL_SPACE);
     st = app.active!;
   }
-  const prev = lastSettings.get(st);
+  const prev = previousSettings(st);
   const page = layout?.plot;
   const metric = !!st.units.measurement;
   const s: PlotSettings = {
@@ -123,8 +124,8 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     paper: prev?.paper ?? (page && keyOfPage(page)) ?? (metric ? 'A3' : 'TABLOID'),
     landscape: prev?.landscape ?? true,
     scale: prev?.scale ?? 'fit',
-    plotStyle: prev?.plotStyle ?? styleSheetPlotStyle(page?.styleSheet) ?? 'mono',
-    ctb: prev?.ctb ?? ctbByName(page?.styleSheet)?.name,
+    plotStyle: prev?.plotStyle ?? (page?.styleSheet ? styleSheetPlotStyle(usedStyleSheet(page)) ?? 'color' : 'mono'),
+    ctb: prev?.ctb ?? ctbByName(page && usedStyleSheet(page))?.name,
     lineweights: prev?.lineweights ?? true,
     format: 'pdf',
     margin: 5,
@@ -170,8 +171,8 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
       const h = hit.plot.rotation & 1 ? hit.plot.paperWidth : hit.plot.paperHeight;
       s.landscape = w >= h;
       if (hit.plot.styleSheet) {
-        s.ctb = ctbByName(hit.plot.styleSheet)?.name;
-        s.plotStyle = styleSheetPlotStyle(hit.plot.styleSheet) ?? 'color';
+        s.ctb = ctbByName(usedStyleSheet(hit.plot))?.name;
+        s.plotStyle = styleSheetPlotStyle(usedStyleSheet(hit.plot)) ?? 'color';
       }
       if (deviceKind(hit.plot.printerName)) devName = hit.plot.printerName;
       break;
@@ -419,10 +420,10 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     ctx.print('출력 장치가 "없음"이라 플롯할 수 없습니다.', 'err');
     return;
   }
-  lastSettings.set(st, { ...s, format: kind === 'svg' ? 'svg' : 'pdf' });
+  keepSettings(st, { ...s, format: kind === 'svg' ? 'svg' : 'pdf' });
   const made = await withPlotProgress(app, ctx, plotSheetCount(st, s), async (progress) => {
     const pages = await plotPages(app, st, s, kind === 'svg' ? 1 : PT_PER_MM, progress);
-    return { out: !pages.length ? null : kind === 'svg' ? exportPageSvg(pages[0]!, 'mm') : await pdfDocument(pages, st.saveName, progress.wrote) };
+    return { out: !pages.length ? null : kind === 'svg' ? exportPageSvg(await finePage(app.engine, pages[0]!, 1), 'mm') : await pdfDocument(pages, st.saveName, progress.wrote, app.engine) };
   });
   // 쪽·PDF를 만드는 사이 Esc·다른 명령·탭 바꿈으로 그만두었으면 내려받지 않는다(469차 — 457차 PLOT과 같은 꼴)
   if (!made || ctx.signal?.aborted) return;

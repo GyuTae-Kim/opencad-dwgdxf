@@ -141,12 +141,12 @@ export function ctbTextFromPens(pens: readonly CtbPen[], description = ''): stri
   ]);
 }
 
-/** 선가중치(mm) → 표 번호(없으면 0 = 객체 선가중치) */
+/** 선가중치(mm) → 펜에 적는 번호: 0 = 객체 선가중치, n = 표의 n − 1번(758차 — 전에는 n번이라 AutoCAD에서 한 칸 가늘게 나왔다) */
 export function lineweightIndex(mm: number | null): number {
-  if (mm === null || !(mm > 0)) return 0;
-  let best = 1;
+  if (mm === null || !(mm >= 0)) return 0;
+  let best = 0;
   for (let i = 1; i < PIA_LINEWEIGHTS.length; i++) if (Math.abs(PIA_LINEWEIGHTS[i]! - mm) < Math.abs(PIA_LINEWEIGHTS[best]! - mm)) best = i;
-  return best;
+  return best + 1;
 }
 
 /** AutoCAD와 함께 오는 색상 종속 표의 펜(파일 없이 변환할 수 있게) */

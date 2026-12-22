@@ -645,7 +645,7 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
       const blob = new Blob([saved.data as BlobPart], { type: fmt.format === 'dxf' ? 'application/dxf' : 'application/acad' });
       download(blob, file.name);
       rememberFile(file.name, blob);
-      const msg = await app.engine.build(file.docId, MODEL_SPACE);
+      const msg = await app.engine.build(file.docId, MODEL_SPACE, 1);
       const old = file.scene;
       file.scene = new SpaceScene(app.view.renderer, msg, MODEL_SPACE);
       file.layers = msg.layers;

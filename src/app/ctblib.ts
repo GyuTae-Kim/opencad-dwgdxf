@@ -1,13 +1,27 @@
 /**
  * 불러온 플롯 스타일 표(CTB·STB). 펜 표만 이 브라우저(localStorage)에 보관한다.
  */
-import { type CtbTable, readCtb } from '../render/ctb';
+import { type CtbPen, type CtbTable, readCtb } from '../render/ctb';
+import { PIA_LINEWEIGHTS, standardCtbPens } from '../edit/filecmds/pia';
 import { h, toast } from './ui/dom';
 import { NOT_KEPT } from './prefstore';
 
 const KEY = 'opencad.ctb';
+/** 보관하는 표의 판. 758차 전(판 없음)에는 펜 굵기를 표의 다음 칸에서 읽어 한 칸 굵다 */
+const EDITION = 2;
+type Kept = CtbTable & { v?: number };
 const tables = new Map<string, CtbTable>();
 let restored = false;
+
+/** 보관한 표 → 펜 표. 옛 판은 굵기를 한 칸 되돌린다(표준 굵기에 없는 값은 고친 표라 앞 칸을 알 수 없어 그대로) */
+function read({ v, ...t }: Kept): CtbTable {
+  if (v === EDITION) return t;
+  const fix = (p: CtbPen): CtbPen => {
+    const i = p?.lineweight == null ? -1 : PIA_LINEWEIGHTS.indexOf(p.lineweight);
+    return i > 0 ? { ...p, lineweight: PIA_LINEWEIGHTS[i - 1]! } : p;
+  };
+  return { ...t, pens: t.pens.map(fix), ...(Array.isArray(t.named) && { named: t.named.map(([n, p]) => [n, fix(p)]) }) };
+}
 
 /** 보관소의 표(이름 소문자 → 표). 못 읽거나 깨졌으면 빈 것 */
 function stored(): Map<string, CtbTable> {
@@ -15,7 +29,7 @@ function stored(): Map<string, CtbTable> {
   try {
     const raw = localStorage.getItem(KEY);
     // 항목마다(410차 — 저장된 값 읽기 견딤: 전에는 이름이 글이 아닌 항목에서 던져 그 뒤 표를 못 읽었고, 다음 표 넣기(persist)가 그 표들을 지웠다)
-    if (raw) for (const t of JSON.parse(raw) as CtbTable[]) if (typeof t?.name === 'string' && t.name && Array.isArray(t.pens)) out.set(t.name.toLowerCase(), t);
+    if (raw) for (const t of JSON.parse(raw) as Kept[]) if (typeof t?.name === 'string' && t.name && Array.isArray(t.pens)) out.set(t.name.toLowerCase(), read(t));
   } catch {
     /* 보관소를 못 쓰면 이번 세션만 */
   }
@@ -39,7 +53,7 @@ function persist(): void {
   const all = stored();
   for (const [k, t] of added) all.set(k, t);
   try {
-    localStorage.setItem(KEY, JSON.stringify([...all.values()]));
+    localStorage.setItem(KEY, JSON.stringify([...all.values()].map((t): Kept => ({ ...t, v: EDITION }))));
   } catch {
     // 저장소가 가득 참·막힘(400차 — 전에는 알림 없이 다음에 열면 없었다): 알리고 이 세션에서는 쓴다(tables)
     toast(NOT_KEPT, 'warn');
@@ -59,9 +73,12 @@ export function ctbList(): CtbTable[] {
   return [...tables.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** 이름의 표. 불러오지 않았어도 AutoCAD와 함께 오는 「Screening n%.ctb」는 농도를 안다(758차 — 전에는 고르는 목록에 있어도 농도 100으로 나왔다) */
 export function ctbByName(name: string | undefined): CtbTable | undefined {
   restore();
-  return name ? tables.get(name.toLowerCase()) : undefined;
+  if (!name) return undefined;
+  const pens = tables.has(name.toLowerCase()) || !/^screening /i.test(name) ? null : standardCtbPens(name);
+  return pens ? { name, pens } : tables.get(name.toLowerCase());
 }
 
 /**

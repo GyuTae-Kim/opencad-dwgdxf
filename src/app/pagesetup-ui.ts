@@ -12,7 +12,7 @@ import { rootDictionary } from '../core/framevars';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { PAPERS } from './plot';
-import { mediaName, paperKeyOfSize, paperOf, paperSizeText, userPaperKey } from './papers';
+import { STD_SCALES, mediaName, paperKeyOfSize, paperOf, paperSizeText, plotOffset, setupScale, turnedMargins, usedStyleSheet, userPaperKey } from './papers';
 import { paperInfo } from './scene';
 import { ctbList } from './ctblib';
 import { ask, h } from './ui/dom';
@@ -53,9 +53,6 @@ export interface PageForm {
   paperspaceLast: boolean;
 }
 
-/** DXF 75 표준 축척 번호 → "용지:단위"(미터·비율 축척만) */
-const STD_SCALES: Record<number, string> = { 16: '1:1', 17: '1:2', 18: '1:4', 19: '1:8', 20: '1:10', 21: '1:16', 22: '1:20', 23: '1:30', 24: '1:40', 25: '1:50', 26: '1:100', 27: '2:1', 28: '4:1', 29: '8:1', 30: '10:1', 31: '100:1', 32: '1000:1' };
-
 export const PAGE_SCALES = ['fit', '1:1', '1:2', '1:4', '1:5', '1:8', '1:10', '1:16', '1:20', '1:25', '1:30', '1:40', '1:50', '1:100', '1:200', '1:500', '1:1000', '2:1', '4:1', '5:1', '8:1', '10:1', '100:1'];
 
 const AREA_TYPE: Record<PlotArea, number> = { display: 0, extents: 1, limits: 2, view: 3, window: 4, layout: 5 };
@@ -74,10 +71,7 @@ function paperKeyOf(p: PageSettings): string {
 
 /** PLOTSETTINGS → 칸 */
 export function pageFormOf(p: PageSettings, model: boolean): PageForm {
-  const n = p.scaleNumerator || 1;
-  const d = p.scaleDenominator || 1;
-  const fit = p.flags & 16 ? p.standardScaleType === 0 : false;
-  const scale = fit ? 'fit' : p.flags & 16 && STD_SCALES[p.standardScaleType] ? STD_SCALES[p.standardScaleType]! : `${+n.toFixed(6)}:${+d.toFixed(6)}`;
+  const offset = plotOffset(p);
   // 74 = 3(뷰 — 230차): 전에는 모형 화면표시·배치 배치로 보여 적용하면 0·5가 됐다
   const area: PlotArea =
     p.plotType === 3 ? 'view' : model ? (p.plotType === 1 ? 'extents' : p.plotType === 2 ? 'limits' : p.plotType === 4 ? 'window' : 'display') : p.plotType === 1 ? 'extents' : p.plotType === 0 ? 'display' : p.plotType === 4 ? 'window' : 'layout';
@@ -85,13 +79,13 @@ export function pageFormOf(p: PageSettings, model: boolean): PageForm {
     paper: paperKeyOf(p) || 'KEEP',
     landscape: isLandscapeOf(p),
     upsideDown: (p.rotation & 2) !== 0,
-    styleSheet: p.styleSheet ?? '',
+    styleSheet: usedStyleSheet(p),
     area,
     window: p.plotType === 4 ? [p.windowMin.x, p.windowMin.y, p.windowMax.x, p.windowMax.y] : undefined,
     view: p.plotViewName,
-    scale: model ? scale : scale === 'fit' ? 'fit' : '1:1',
-    offsetX: p.plotOrigin.x,
-    offsetY: p.plotOrigin.y,
+    scale: setupScale(p),
+    offsetX: offset.x,
+    offsetY: offset.y,
     centered: (p.flags & 4) !== 0,
     lineweights: (p.flags & 128) !== 0 || (p.flags & 32) !== 0,
     scaleLineweights: (p.flags & 64) !== 0,
@@ -112,6 +106,8 @@ export function pageSettingsOf(base: PageSettings, v: PageForm, model: boolean):
     p.paperWidth = w;
     p.paperHeight = hgt;
     p.rotation = v.upsideDown ? 2 : 0;
+    // 여백은 돌리지 않은 용지 기준이라, 돌려 놓았던 용지를 눕힌 크기로 바꾸면 여백도 함께 돌린다(758차)
+    p.margins = turnedMargins(turnedMargins(base.margins, base.rotation ^ (v.landscape === isLandscapeOf(base) ? 0 : 1)), -p.rotation);
   } else {
     const was = isLandscapeOf(base);
     let r = base.rotation & 1;
@@ -119,7 +115,8 @@ export function pageSettingsOf(base: PageSettings, v: PageForm, model: boolean):
     p.rotation = r | (v.upsideDown ? 2 : 0);
   }
   p.paperUnits = v.paperUnits === 'in' ? 0 : 1;
-  p.styleSheet = v.styleSheet;
+  // 표를 쓰지 않게 저장된 설정(플래그 32 꺼짐)은 표 이름을 지킨다
+  p.styleSheet = v.styleSheet || (base.flags & 32 ? '' : base.styleSheet);
   p.plotType = AREA_TYPE[v.area];
   if (v.area === 'view' && v.view) p.plotViewName = v.view;
   if (v.area === 'window' && v.window) {
@@ -147,7 +144,7 @@ export function pageSettingsOf(base: PageSettings, v: PageForm, model: boolean):
     } else p.standardScaleType = 16;
   }
   p.flags = flags;
-  p.plotOrigin = v.centered ? { x: 0, y: 0 } : { x: v.offsetX, y: v.offsetY };
+  p.plotOrigin = v.centered ? { x: 0, y: 0 } : plotOffset({ plotOrigin: { x: v.offsetX, y: v.offsetY }, rotation: p.rotation });
   return p;
 }
 
@@ -162,26 +159,25 @@ export function plotViewNames(doc: CadDocument, model: boolean): string[] {
     .sort((a, b) => a.localeCompare(b, 'ko'));
 }
 
-/** 그 공간에 저장된 뷰의 범위(도면 좌표 — VIEW 복원처럼 DCS 중심 + 대상, 비틀림은 무시). 이름이 없거나 표에 없거나 다른 공간의 뷰면 null */
-export function plotViewRect(doc: CadDocument, name: string | undefined, model: boolean): [number, number, number, number] | null {
-  const v = name ? doc.views.get(tableKey(name)) : undefined;
-  if (!v || ((v.flags & 1) === 0) !== model) return null;
-  const cx = v.center.x + v.viewTarget.x;
-  const cy = v.center.y + v.viewTarget.y;
-  return [cx - v.width / 2, cy - v.height / 2, cx + v.width / 2, cy + v.height / 2];
-}
+export { plotViewRect } from './papers';
 
 // ---------------------------------------------------------------------------
 // 편집 작업
 // ---------------------------------------------------------------------------
 
-/** 배치의 플롯 설정을 바꾸는 작업(용지가 바뀌면 원점은 두고 한계를 새 크기로) */
+/** 배치의 플롯 설정을 바꾸는 작업(한계를 새 용지로. 용지만 바뀌면 원점은 그대로, 간격띄우기·축척이 바뀌면 용지가 그만큼 움직이고 커진다 — 758차) */
 export function layoutPlotOps(layout: Layout, plot: PageSettings): EditOp[] {
-  const before = paperInfo(layout, null);
+  const zero = { x: 0, y: 0 };
+  const sheet = (p: PageSettings) => paperInfo({ ...layout, plot: p, limitsMin: zero, limitsMax: zero }, null);
+  const now = paperInfo(layout, null);
+  const before = sheet(layout.plot);
+  const after = sheet(plot);
+  const k = now.mmPerUnit / after.mmPerUnit;
+  const minX = after.minX + (now.minX - (before.minX * before.mmPerUnit) / now.mmPerUnit) * k;
+  const minY = after.minY + (now.minY - (before.minY * before.mmPerUnit) / now.mmPerUnit) * k;
   const nl: Layout = { ...layout, plot };
-  const after = paperInfo({ ...nl, limitsMin: { x: 0, y: 0 }, limitsMax: { x: 0, y: 0 } }, null);
-  nl.limitsMin = { x: before.minX, y: before.minY };
-  nl.limitsMax = { x: before.minX + (after.maxX - after.minX), y: before.minY + (after.maxY - after.minY) };
+  nl.limitsMin = { x: minX, y: minY };
+  nl.limitsMax = { x: minX + (after.maxX - after.minX), y: minY + (after.maxY - after.minY) };
   return [{ kind: 'layout', key: tableKey(layout.blockName), before: layout, after: nl }];
 }
 
