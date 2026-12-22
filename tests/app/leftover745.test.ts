@@ -7,6 +7,7 @@
  *  (다) 명령행에 수 하나를 치고 Enter하면 제목에 그 수가 든 명령(CMDDIA·SNAPSTYL)이 돌았다.
  *  (라) 예제 도면의 현재 치수 스타일이 만든 도구의 기본값(DIMLFAC 100·글 0.25)이라 새로 넣은 치수가 100배 값에 보이지 않는 글이었고, A3 배치가 왼쪽 치수를 잘랐다.
  *  (마) 손가락 기기의 글 칸 16px 규칙을 뒤의 font: inherit이 덮었다 / 휴대폰 편집 화면에 되돌리기 단추가 없었다 / 표 스타일 수정의 칸이 이름 열에 밀려 잘렸다.
+ *  (바) 명령이 도는 중 Ctrl+Z·되돌리기 단추가 명령을 끊고 그 명령이 그린 것을 모두 걷었다 — 「명령 취소(U)」를 묻는 명령이면 마지막 한 단계만.
  * 초점이 명령행·고르기 칸에 남은 때의 Ctrl+Z 등은 reserved459.test.ts.
  */
 import { readFileSync } from 'node:fs';
@@ -112,6 +113,35 @@ describe('745차 (가): 복사가 끝나면 고른 것을 푼다', () => {
   });
 });
 
+describe('745차 (바): 명령이 도는 중의 되돌리기', () => {
+  it('Ctrl+Z·명령 취소 단추(undoStep)는 「명령 취소(U)」를 묻는 LINE에서 마지막 선분 하나만 되돌리고 명령은 이어진다. 묻지 않으면 도면 되돌리기', async () => {
+    const { h } = setup();
+    const n = count(h);
+    await type(h, 'LINE', '0,0', '10,0', '10,10', '0,10');
+    expect(count(h) - n).toBe(3);
+    h.app.undoStep();
+    await settle();
+    expect(count(h) - n).toBe(2);
+    expect(prompt(h)).toMatch(/^다음 점 지정/);
+    // 이어 그린 선은 되돌린 자리에서 시작한다
+    h.app.submitInput('5,20');
+    await settle();
+    expect((h.doc.blocks.get(MODEL_SPACE)!.entities.at(-1) as LineEntity).start).toMatchObject({ x: 10, y: 10 });
+    h.app.submitInput('');
+    await settle();
+    expect(h.app.pendingInput).toBeFalsy();
+    h.app.undoStep();
+    await settle();
+    expect(count(h)).toBe(n);
+  });
+
+  it('단축키와 제목 막대의 단추가 그 길로 간다', () => {
+    const app = read('src/app/app.ts');
+    expect(app).toMatch(/k === 'z' && !ownText && this\.viewStep\(false\)\) \{\s*ev\.preventDefault\(\);\s*this\.undoStep\(\);/);
+    expect(read('src/app/ui/shell.ts')).toContain("this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => app.undoStep(), true)");
+  });
+});
+
 describe('745차 (나): 고친 객체의 옛 강조', () => {
   it('마우스 아래 객체를 편집하거나 되돌리면 강조를 지운다(다음 움직임에 다시 고른다)', async () => {
     const { h, line } = setup();
@@ -209,7 +239,7 @@ describe('745차 (마): 휴대폰 화면 규칙(styles.css)', () => {
     const rules = [...block.matchAll(/\n {2}([^{}]+)\{ display: none; \}/g)].map((x) => x[1]!.trim());
     expect(rules.length).toBe(2);
     const shell = read('src/app/ui/shell.ts');
-    for (const n of ['undo', 'redo']) expect(shell).toMatch(new RegExp(`this\\.iconBtn\\('${n}', '[^']+', \\(\\) => void app\\.run\\('[^']+'\\), true\\)`));
+    for (const [n, run] of [['undo', 'app\\.undoStep\\(\\)'], ['redo', "void app\\.run\\('REDO'\\)"]]) expect(shell).toMatch(new RegExp(`this\\.iconBtn\\('${n}', '[^']+', \\(\\) => ${run}, true\\)`));
     const hidden = (cls: string) => {
       document.body.innerHTML = `<div id="app" class="${cls}"><div class="titlebar"><div class="qat"><button class="icon-btn a"></button><button class="icon-btn step b"></button></div><a class="portfolio-link c"></a></div></div>`;
       return ['.a', '.b', '.c'].map((s) => {

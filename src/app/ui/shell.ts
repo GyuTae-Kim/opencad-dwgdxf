@@ -1343,7 +1343,7 @@ export class Shell implements UiHooks {
       this.iconBtn('new', '새 도면 (Ctrl+N)', () => void app.run('NEW')),
       this.iconBtn('open', '열기 (Ctrl+O)', () => this.pickFiles()),
       this.iconBtn('save', '저장 (Ctrl+S)', () => void app.run('QSAVE')),
-      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => void app.run('U'), true),
+      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => app.undoStep(), true),
       // 432차(WCAG 3.2.4): 오른쪽 누름·명령 제목·글 편집기와 같은 이름 「명령 복구」(틀 「명령 복구 ({0}Y)」가 네 언어로), 리본·앱 메뉴와 같은 「플롯」
       this.iconBtn('redo', '명령 복구 (Ctrl+Y)', () => void app.run('REDO'), true),
       this.iconBtn('print', '플롯 (Ctrl+P)', () => void app.run('PLOT')),

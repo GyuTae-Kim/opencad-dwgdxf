@@ -3541,6 +3541,15 @@ export class App {
   }
 
   /**
+   * Ctrl+Z·명령 취소 단추(745차): 도는 명령이 「명령 취소(U)」를 묻고 있으면 그 옵션(LINE·PLINE이면 마지막 선분 하나), 아니면 도면 되돌리기.
+   * 도면 되돌리기(U)는 도는 명령을 끊어 그 명령이 그린 것이 통째로 사라졌다. AutoCAD 웹 도움말 LINE: 앞 선분은 Ctrl(⌘)+Z로 되돌린다
+   */
+  undoStep(): void {
+    if (this.request?.keywords.some((k) => k.key === 'U' && k.label === '명령 취소')) this.submitInput('U');
+    else void this.run('U');
+  }
+
+  /**
    * Enter(Ctrl+J·Ctrl+M·도면 위 Enter): 명령 중이면 입력, 아니면 직전 명령 반복(보기 모드는 보기 모드가 여는 명령만 — repeatName).
    * held(누르고 있는 키의 되풀이 — 384차): 물음에는 그대로 넣고(AutoCAD 데스크톱 키 반복 꼴), 직전 명령 반복은 처음 누름만 —
    * 전에는 되풀이마다 직전 명령을 다시 돌려(물음이 있는 명령은 「시작 → 다음 되풀이 Enter로 끝 → 다시 시작」) 수십 번 돌았다
@@ -3732,7 +3741,7 @@ export class App {
       // 보기 모드는 보기 모드에서 한 단계(도면층 시트의 켜고 끄기 등)만 되돌리고 다시 한다(251차 — 편집 화면에서 한 편집은 건드리지 않음)
       if (k === 'z' && !ownText && this.viewStep(false)) {
         ev.preventDefault();
-        void this.run('U');
+        this.undoStep();
         return;
       }
       if (k === 'y' && !ownText && this.viewStep(true)) {
