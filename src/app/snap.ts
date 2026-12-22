@@ -11,7 +11,7 @@ import { type ExpandBudget, SNAP_EXPAND_LIMIT, expandBudget, spendExpand } from 
 import { tableKey } from '../core/model';
 import { type Mat, apply, applyXY, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve } from '../geom/curves';
-import type { Picker } from './pick';
+import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt, SnapKind } from './view';
 import { lwVertices } from '../core/lwpoly';
 import { polyVertices } from '../core/polyverts';
@@ -20,8 +20,8 @@ import { segmentShape } from '../edit/geom/gripops';
 import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
-import { apparentSnaps, curveSlack } from './snap-app';
-import { crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
+import { apparentSnaps, curveSlack, seenOn } from './snap-app';
+import { crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
 import { xclipShows } from '../edit/xclip';
@@ -128,7 +128,7 @@ function polySnaps(m: Mat, vs: { x: number; y: number; bulge: number }[], closed
 }
 
 /** 객체의 정의 스냅점(월드 좌표). 블록 참조는 안쪽 객체까지(깊이 제한, 펼친 객체 수는 펼침 몫 안 — 몫을 넘는 참조는 삽입점만) */
-export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT)): void {
+export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer)): void {
   switch (e.type) {
     case 'LINE': {
       const a = apply(m, e.start.x, e.start.y, e.start.z);
@@ -205,13 +205,21 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
     case 'INSERT': {
       const om = withOcs(m, e.extrusion);
       out.push({ ...apply(om, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
-      for (const a of e.attribs) entitySnaps(doc, a, m, out, depth + 1, budget);
+      for (const a of e.attribs) if (seenLayer(a, holder, layers) !== null) entitySnaps(doc, a, m, out, depth + 1, budget);
       if (depth >= 3) return;
       const b = doc.blocks.get(tableKey(e.block));
       if (!b || b.entities.length > 400 || !spendExpand(budget, b.entities.length)) return;
       const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
       const bm = multiply(om, multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
-      for (const c of b.entities) if (c.type !== 'ATTDEF') entitySnaps(doc, c, bm, out, depth + 1, budget);
+      // 끄거나 동결한 도면층의 것과 숨긴 것(동적 블록의 가시성)은 화면에 없으므로 잡지 않는다(761차)
+      const inner: SnapPoint[] = [];
+      for (const c of b.entities) {
+        const layer = c.type === 'ATTDEF' ? null : seenLayer(c, holder, layers);
+        if (layer !== null) entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer);
+      }
+      // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다). 761차: 블록 안의 자른 참조도
+      const shows = inner.length ? xclipShows(doc, e, m) : null;
+      for (const s of inner) if (!shows || shows(s.x, s.y)) out.push(s);
       return;
     }
     case 'DIMENSION':
@@ -760,17 +768,14 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   for (const handle of near) {
     const e = picker.entity(handle);
     if (!e) continue;
-    let pts: SnapPoint[] = [];
-    entitySnaps(doc, e, m, pts, 0, budget);
+    const pts: SnapPoint[] = [];
+    entitySnaps(doc, e, m, pts, 0, budget, picker.layers);
     if (e.type === 'INSERT') {
-      // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다)
-      const shows = xclipShows(doc, e);
-      if (shows) pts = pts.filter((s, i) => i <= e.attribs.length || shows(s.x, s.y));
       // 이은 외부 참조: 참조 도면의 객체에도 블록 안의 객체처럼(760차 — 전에는 삽입점뿐이었다)
       const reach = aperture + slack;
       for (const x of picker.xrefs?.parts(handle, [p.x - reach, p.y - reach, p.x + reach, p.y + reach]) ?? []) {
         const own: SnapPoint[] = [];
-        entitySnaps(x.doc, x.e, x.m, own, 1, budget);
+        entitySnaps(x.doc, x.e, x.m, own, 1, budget, x.layers);
         for (const s of own) if (x.shows(s.x, s.y)) pts.push(x.flat ? { ...s, z: undefined } : s);
       }
     }
@@ -831,11 +836,11 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         const A = pieces[i]!;
         for (let j = i + 1; j < all.length; j++) {
           const B = all[j]!;
-          const hits = crossings(segs, A, B, eps);
+          const hits = crossings(segs, A, B, eps).filter((q) => seenOn(A, q) && seenOn(B, q));
           const drawn = slack && hits.length ? drawnCrossings(segs, A, B, hits) : [];
           hits.forEach((q, k) => consider(onObj({ ...q, kind: 'int' }, A.handle, B.handle || undefined), drawn[k] ?? null));
         }
-        for (const q of selfCrossings(segs, A)) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
+        for (const q of selfCrossings(segs, A)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
       }
       for (let x = 0; x < raw.length; x++)
         for (let y = x + 1; y < raw.length; y++) {
@@ -855,13 +860,13 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
     if (modes.has('per') && base) {
-      for (const { pc, handle } of pieces) for (const q of perpendicularFeet(pc, base, p)) consider(onObj({ ...q, kind: 'per' }, handle), drawnOn(handle, q));
+      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, A.handle), drawnOn(A.handle, q));
       for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l.handle || undefined));
     }
     if (modes.has('nea') && !found.length) {
-      for (const { pc, handle } of pieces) {
-        const q = pieceNearest(pc, p).p;
-        consider(onObj({ ...q, kind: 'nea' }, handle), drawnOn(handle, q));
+      for (const A of pieces) {
+        const q = nearestSeen(segs, A, p);
+        consider(onObj({ ...q, kind: 'nea' }, A.handle), drawnOn(A.handle, q));
       }
       for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l.handle || undefined));
     }

@@ -314,6 +314,12 @@ const LATIN_FILES: Record<LatinFamily, { file: string; cap: number }> = {
   mono: { file: 'LiberationMono-Regular.ttf', cap: 1170 / 2048 },
 };
 
+/** 글꼴 이름의 대문자 높이(em 비율). 이 앱이 문자 높이 1로 그리는 크기와 같다(라틴 글꼴이 아니면 Noto Sans KR의 값) */
+export function capRatio(font: string): number {
+  const fam = latinFamilyOf(font);
+  return fam ? LATIN_FILES[fam].cap : 733 / 1000;
+}
+
 class OutlineFace implements FontFace {
   readonly kind = 'outline' as const;
   private readonly cache = new Map<number, GlyphGeom | null>();

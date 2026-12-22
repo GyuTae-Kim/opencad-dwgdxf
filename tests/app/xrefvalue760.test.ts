@@ -410,3 +410,118 @@ describe('결합', () => {
     expect(expandDisplayList(s.source).segs).toHaveLength(want.length);
   });
 });
+
+describe('블록과 참조의 안쪽: 화면에 없는 것에는 잡히지 않는다(761차)', () => {
+  const on = (e: Entity, layer: string) => ({ ...e, layer });
+  const at = (h: RealApp, x: number, y: number, k: SnapKind, base?: { x: number; y: number }) => {
+    const s = snapAt(h, x, y, k, base);
+    return s && r5([s.x, s.y]);
+  };
+  /** 블록 B: y = 0은 도면층 0, 10은 A, 20은 숨긴 객체(동적 블록의 가시성), 30은 도면층 A에 놓인 안쪽 블록의 도면층 0 선. 참조는 도면층 Z에 */
+  function blocks(): { h: RealApp; e: InsertEntity } {
+    const h = setup((d) => {
+      for (const n of ['A', 'Z']) d.layers.set(n, { ...d.layers.get('0')!, name: n, handle: H() });
+      addBlock(d, 'IN', [line(0, 0, 100, 0)]);
+      addBlock(d, 'B', [line(0, 0, 100, 0), on(line(0, 10, 100, 10), 'A'), { ...line(0, 20, 100, 20), invisible: true }, insertOf('IN', 0, 30, { layer: 'A' })]);
+      put(d, insertOf('B', 0, 0, { layer: 'Z' }), line(50, -50, 50, 50));
+    });
+    redraw(h);
+    return { h, e: h.doc.blocks.get(MODEL_SPACE)!.entities.find((x): x is InsertEntity => x.type === 'INSERT')! };
+  }
+  /** 줄마다 끝점 · 중간점 · 근처점 · 교차점 · 수직과 고르기가 되는지 */
+  const seen = (h: RealApp, e: InsertEntity) =>
+    [0, 10, 20, 30].map((y) => {
+      const all = [at(h, 0.2, y, 'end'), at(h, 70, y + 0.2, 'nea'), at(h, 50.2, y, 'int'), at(h, 30, y + 0.2, 'per', { x: 30, y: 70 })].map((s) => s !== null);
+      // 하나라도 다르면 그대로 보인다
+      return new Set([...all, picker(h).pick(80, y, 1) === e.handle]).size === 1 ? all[0]! : all.join();
+    });
+  it.each([
+    ['모두 켬', {}, [true, true, false, true]],
+    ['A를 끔 — 안쪽 블록의 도면층 0 선도 A를 따른다', { A: { on: false } }, [true, false, false, false]],
+    ['A를 동결', { A: { frozen: true } }, [true, false, false, false]],
+    ['참조의 도면층 Z를 끔 — 도면층 0의 것만 숨는다', { Z: { on: false } }, [false, true, false, true]],
+    ['Z를 동결 — 통째로 숨는다', { Z: { frozen: true } }, [false, false, false, false]],
+  ] as [string, Record<string, Partial<{ on: boolean; frozen: boolean }>>, boolean[]][])('%s', (_n, state, want) => {
+    const { h, e } = blocks();
+    // 앞서 짓고 외운 형상이 도면층을 바꾼 뒤에 남지 않는다
+    expect(seen(h, e)).toEqual([true, true, false, true]);
+    for (const [k, s] of Object.entries(state)) Object.assign(h.st.layers.get(k)!, s);
+    h.st.touchLayers();
+    expect(seen(h, e)).toEqual(want);
+  });
+
+  const clipped = async (kind: 'block' | 'xref') => {
+    files.set('c.dxf', xdoc([line(0, 0, 100, 0), circle(50, 50, 10)]));
+    const h = setup((d) => {
+      addBlock(d, 'C1', [line(0, 0, 100, 0), circle(50, 50, 10)]);
+      // 자르기 틀에 잡히는 것과 섞이지 않게 틀은 끈다
+      d.header.set('$XCLIPFRAME', 0);
+      put(d, line(19.6, -50, 19.6, 30), line(40, -50, 40, 30));
+      if (kind === 'block') put(d, insertOf('C1'));
+    });
+    const e = kind === 'xref' ? await attach(h, 'c.dxf', '0,0', '', '') : h.doc.blocks.get(MODEL_SPACE)!.entities.find((x): x is InsertEntity => x.type === 'INSERT')!;
+    // 보이는 곳: x 20 ~ 60, y −10 ~ 50(원은 아래 반쪽)
+    clip(h, e, [20, -10], [60, -10], [60, 50], [20, 50]);
+    return h;
+  };
+  it.each(['block', 'xref'] as const)('자른 선의 근처점 · 수직 · 교차점 · 가상 교차점은 경계를 넘지 않는다(%s)', async (kind) => {
+    const h = await clipped(kind);
+    // 커서가 경계 밖이면 보이는 끝 (60, 0)이 근처점이다. 전에는 잘려 없는 (60.5, 0)
+    expect(at(h, 60.5, 0.3, 'nea')).toEqual([60, 0]);
+    expect(at(h, 45, 0.3, 'nea')).toEqual([45, 0]);
+    expect(at(h, 60.4, 0.2, 'per', { x: 60.4, y: 50 })).toBeNull();
+    expect(at(h, 45, 0.2, 'per', { x: 45, y: 50 })).toEqual([45, 0]);
+    // 다른 선(x = 19.6)과는 잘린 자리에서만 만난다
+    expect(at(h, 19.8, 0.1, 'int')).toBeNull();
+    expect(at(h, 19.8, 0.1, 'app')).toBeNull();
+    expect(at(h, 40.2, 0.1, 'int')).toEqual([40, 0]);
+    expect(at(h, 40.2, 0.1, 'app')).toEqual([40, 0]);
+    // 원의 위쪽 반은 잘렸다: (60, 50)에서 끊긴다
+    const c = at(h, 59.9, 50.6, 'nea')!;
+    expect(Math.hypot(c[0]! - 60, c[1]! - 50)).toBeLessThan(0.02);
+  });
+  it('블록 안의 자른 참조는 담은 블록의 자리 · 회전 · 축척대로 가린다', () => {
+    const h = setup((d) => {
+      addBlock(d, 'C1', [line(0, 0, 100, 0)]);
+      const inner = insertOf('C1');
+      addBlock(d, 'OUT', [inner]);
+      applyOps(d, setXclipOps(d, inner, tableKey('OUT'), [{ x: 20, y: -10 }, { x: 60, y: -10 }, { x: 60, y: 10 }, { x: 20, y: 10 }], H));
+      d.header.set('$XCLIPFRAME', 0);
+      put(d, insertOf('OUT', 200, 100, { scale: { x: 2, y: 2, z: 2 }, rotation: Math.PI / 2 }));
+    });
+    redraw(h);
+    // (x, 0) → (200, 100 + 2x): 보이는 곳은 y 140 ~ 220
+    expect(at(h, 200.1, 100.1, 'end')).toBeNull();
+    expect(at(h, 200.1, 300.1, 'end')).toBeNull();
+    expect(at(h, 200.1, 200.1, 'mid')).toEqual([200, 200]);
+    expect(at(h, 200.2, 220.6, 'nea')).toEqual([200, 220]);
+  });
+  it('참조 도면 안의 블록에서도: 호스트가 끈 도면층과 숨긴 객체', async () => {
+    const d = xdoc([]);
+    d.layers.set('A', { ...d.layers.get('0')!, name: 'A', handle: H() });
+    addBlock(d, 'B', [line(0, 0, 100, 0), on(line(0, 10, 100, 10), 'A'), { ...line(0, 20, 100, 20), invisible: true }]);
+    put(d, insertOf('B'));
+    files.set('n.dxf', d);
+    const h = setup();
+    await attach(h, 'n.dxf', '0,0', '', '');
+    const ends = () => [0, 10, 20].map((y) => at(h, 0.2, y, 'end') !== null);
+    expect(ends()).toEqual([true, true, false]);
+    h.st.layers.get('N|A')!.on = false;
+    h.st.touchLayers();
+    expect(ends()).toEqual([true, false, false]);
+  });
+  it('맨 위 객체: 도면층을 끄거나 동결하면 누르기 · 걸침 · 스냅에 잡히지 않는다', () => {
+    const h = setup((d) => {
+      d.layers.set('A', { ...d.layers.get('0')!, name: 'A', handle: H() });
+      put(d, on(line(0, 0, 100, 0), 'A'), line(50, -50, 50, 50));
+    });
+    redraw(h);
+    const got = () => [picker(h).pick(80, 0, 1), picker(h).pickAll(80, 0, 1)[0], picker(h).select([70, -5, 75, 5], true)[0], picker(h).select([-1, -1, 101, 1], false)[0]].map(Boolean).concat([at(h, 0.1, 0, 'end'), at(h, 80, 0.1, 'nea'), at(h, 50.1, 0.1, 'int'), at(h, 50.1, 0.1, 'app')].map((s) => s !== null));
+    expect(got()).toEqual(new Array(8).fill(true));
+    for (const s of [{ on: false }, { on: true, frozen: true }]) {
+      Object.assign(h.st.layers.get('A')!, s);
+      h.st.touchLayers();
+      expect(got()).toEqual(new Array(8).fill(false));
+    }
+  });
+});

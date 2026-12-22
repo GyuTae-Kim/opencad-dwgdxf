@@ -449,11 +449,13 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
         if (direct) for (const i of [2, 6, 8, 9, 10, 11]) m[i] = direct[i]!;
         const polys = p.clips?.map((q) => Array.from({ length: q.length >> 1 }, (_, i) => ({ x: q[i * 2]!, y: q[i * 2 + 1]! })));
         const shows = (x: number, y: number) => !polys || polys.every((q) => pointInPolygon(x, y, q));
+        const at = new Map(p.file.layers.map((l, i) => [tableKey(l.name), p.layers[i]!]));
+        const layers = (k: string) => at.get(k);
         for (const box of boxesIn(p, r)) {
           if (out.length >= SNAP_PARTS) return out;
           const ent = p.file.doc.entityIndex.get(box.handle);
           const g = ent && expandDisplayList(p.file.scene.source, box, shown);
-          if (g && (g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct });
+          if (g && (g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct, layers });
         }
       }
       return out;

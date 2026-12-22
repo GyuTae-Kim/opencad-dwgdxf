@@ -27,7 +27,7 @@ function setup(...es: Entity[]): { doc: CadDocument; pk: Picker; hs: string[] } 
     return e.handle;
   });
   // 모든 객체를 후보로(블록 참조도 — 거리는 snap-app이 조각으로 잰다)
-  const pk = { candidates: () => [...doc.entityIndex.keys()].map((handle) => ({ handle })), entity: (h: string) => doc.entityIndex.get(h), distance: () => 0, segmentsNear: () => [] } as unknown as Picker;
+  const pk = { candidates: () => [...doc.entityIndex.keys()].map((handle) => ({ handle })), entity: (h: string) => doc.entityIndex.get(h), distance: () => 0, segmentsNear: () => [], layers: () => undefined } as unknown as Picker;
   return { doc, pk, hs };
 }
 

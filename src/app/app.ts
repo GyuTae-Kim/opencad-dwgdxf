@@ -2034,6 +2034,7 @@ export class App {
     if (!p) {
       p = new Picker(st.doc, scene.entities, this.text, space);
       p.xrefs = xrefPicks(st, space);
+      p.live = { version: () => st.layerVersion, layers: st.layers, vpFrozen: () => (space === MODEL_SPACE && st.msVp ? st.vpFrozenNames : undefined) };
       this.pickers.set(key, p);
       const ed = st.edits.get(space);
       if (ed) {

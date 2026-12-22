@@ -198,6 +198,12 @@ export class DocState {
     return !this.vpFrozen(h, k);
   }
 
+  /** 들어가 있는 배치 뷰포트에서 동결한 도면층의 이름(고르기 · 스냅 — 761차) */
+  get vpFrozenNames(): readonly string[] | undefined {
+    const e = this.msVp ? this.doc.entityIndex.get(this.msVp.handle) : undefined;
+    return e?.type === 'VIEWPORT' ? e.frozenLayers : undefined;
+  }
+
   /**
    * MSPACE 중인 배치 뷰포트에서 동결한(VPLAYER — VP 동결) 도면층의 모형 객체인가 — 그 뷰포트에서 안 보임(VPLAYER Freeze 「Objects on
    * frozen layers are not displayed, regenerated, or plotted.」). 뷰포트 찾기는 `msViewportEntity` 한 곳이고 `shown`(662차)·`thawed`(681차)가

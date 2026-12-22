@@ -14,6 +14,7 @@
  * 모든 좌표는 블록 정의 좌표다. 지원하지 않는 경우는 DynError(MSG_UNSUPPORTED)로 거절한다(부분 결과를 남기지 않는다).
  */
 import type { CadDocument, Entity, Vec3 } from '../../core/model';
+import { stretchArc } from '../geom/stretcharc';
 import { transformEntity } from '../geom/transform';
 import { type Affine, affApply, affIdentity, affMirror, affMul, affRotate, affScale, affTranslate, pointInPolygon } from '../geom/math';
 import { blockConstraints, maintain, refPoint, solveParams } from './cblock';
@@ -177,8 +178,12 @@ function stretchEntity(e: Entity, pts: readonly number[], d: Vec3, doc: CadDocum
       r.controlVerts = pack3(splineCtrl(e).map((p, i) => (set.has(i) ? mv(p) : p)));
       return r;
     }
-    case 'ARC':
-      return set.has(0) && set.has(1) ? whole() : null;
+    case 'ARC': {
+      // 한 끝만 들면 STRETCH처럼 그 끝을 옮기고 현의 높이를 지킨다(761차 — 전에는 매개변수를 바꾸지 못했다)
+      if (set.has(0) && set.has(1)) return whole();
+      const r = stretchArc(e, (_p, i) => set.has(i), d);
+      return r?.type !== 'ARC' ? null : { ...structuredClone(e), center: r.center, radius: r.radius, startAngle: r.startAngle, endAngle: r.endAngle };
+    }
     case 'CIRCLE':
     case 'POINT':
     case 'TEXT':
@@ -529,7 +534,7 @@ export class DynEval {
             this.geometryChanged = true;
             if (it.defHandle) this.touched.add(it.defHandle);
             // 한 점짜리 객체는 통째로 옮긴 것과 같다(속성이 따라간다)
-            if (['TEXT', 'ATTDEF', 'MTEXT', 'INSERT', 'CIRCLE', 'POINT', 'ELLIPSE', 'SHAPE', 'TOLERANCE', 'ARC'].includes(r.type)) this.moved.set(it.index, affMul(m, this.moved.get(it.index) ?? affIdentity()));
+            if ((r.type !== 'ARC' || pts.length > 1) && ['TEXT', 'ATTDEF', 'MTEXT', 'INSERT', 'CIRCLE', 'POINT', 'ELLIPSE', 'SHAPE', 'TOLERANCE', 'ARC'].includes(r.type)) this.moved.set(it.index, affMul(m, this.moved.get(it.index) ?? affIdentity()));
           }
         }
         const listed = new Set<number>();

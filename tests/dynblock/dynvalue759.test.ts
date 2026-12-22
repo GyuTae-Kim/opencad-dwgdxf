@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ArcEntity, AttribEntity, CircleEntity, Entity, InsertEntity, LineEntity, LwPolylineEntity, Vec3 } from '../../src/core/model';
 import { lwVertices } from '../../src/core/lwpoly';
+import { stretch as stretchCmd } from '../../src/edit/geom/stretch';
 import { applyOps } from '../../src/edit/session';
 import { DynEval, snapAngle } from '../../src/edit/dynblock/evaluate';
 import { type DynRef, defaultValues, workItems } from '../../src/edit/dynblock/reference';
@@ -84,6 +85,33 @@ describe('이동·신축: 거리 배율·각도 간격띄우기·틀', () => {
       expect(now<CircleEntity>(ev, inn).center.x, `${w}`).toBeCloseTo(w - 1, 9);
       expect(now<CircleEntity>(ev, out).center.x, `${w}`).toBe(2);
       expect(now<ArcEntity>(ev, ar).center.x, `${w}`).toBeCloseTo(w - 0.5, 9);
+    }
+  });
+
+  it('틀에 한 끝만 든 호는 STRETCH처럼 그 끝만 옮기고 현의 높이를 지킨다, 볼록도 폴리선은 볼록도 그대로(761차)', () => {
+    // 반원 (10, 0) → (0, 0), 높이 5
+    const ar = arc(5, 0, 5, 0, 180);
+    const pl = lw([[0, 0, 1], [10, 0]]);
+    const p = linear(P(0, 0), P(10, 0));
+    const ev = evalOf([p], [stretch(10, [ar.handle, pl.handle], 8, -1, 12, 6)], [ar, pl]);
+    for (const w of [16, 6, 10]) {
+      ev.setLinear(p, w);
+      const a = now<ArcEntity>(ev, ar);
+      // 현 w, 높이 5: r = (w²/4 + 25) / 10, 중심 (w/2, 5 − r)
+      const r = (w * w / 4 + 25) / 10;
+      expect(a.type, `${w}`).toBe('ARC');
+      expect(a.radius, `${w}`).toBeCloseTo(r, 9);
+      expect(a.center.x, `${w}`).toBeCloseTo(w / 2, 9);
+      expect(a.center.y, `${w}`).toBeCloseTo(5 - r, 9);
+      const at = (t: number) => [a.center.x + r * Math.cos(t), a.center.y + r * Math.sin(t)];
+      expect(Math.hypot(at(a.startAngle)[0]! - w, at(a.startAngle)[1]!), `${w}`).toBeLessThan(1e-9);
+      expect(Math.hypot(at(a.endAngle)[0]!, at(a.endAngle)[1]!), `${w}`).toBeLessThan(1e-9);
+      if (w === 16) {
+        const cmd = stretchCmd([ar], [{ x: 8, y: -1 }, { x: 12, y: 6 }], { x: 6, y: 0 }, newDoc()).replace![0] as ArcEntity;
+        expect([cmd.radius, cmd.center.x, cmd.center.y, cmd.startAngle, cmd.endAngle]).toEqual([a.radius, a.center.x, a.center.y, a.startAngle, a.endAngle]);
+      }
+      expect(xyOf(now(ev, pl)), `${w}`).toEqual([[0, 0], [w, 0]]);
+      expect(lwVertices(now<LwPolylineEntity>(ev, pl))[0]!.bulge, `${w}`).toBe(1);
     }
   });
 
