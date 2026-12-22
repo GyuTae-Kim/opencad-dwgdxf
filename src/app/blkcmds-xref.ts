@@ -22,6 +22,7 @@ import type { Pt } from './view';
 import { errLine, errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import { failureLine } from './openerror';
+import { currentUcs, toWcs, ucsAngle } from './ucs';
 
 const DWG_ACCEPT = '.dwg,.dxf,.DWG,.DXF';
 const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.gif,.bmp,.webp,.PNG,.JPG,.JPEG,.GIF,.BMP,.WEBP';
@@ -62,14 +63,15 @@ function boxRubber(box: { minX: number; minY: number; maxX: number; maxY: number
   };
 }
 
-/** 삽입점 묻기(축척(S)·회전(R) 키워드로 값을 바꾼다). 취소면 null */
+/** 삽입점 묻기(축척(S)·회전(R) 키워드로 값을 바꾼다). 취소면 null. 회전의 0도는 지금 UCS의 X축(753차 — INSERT와 같게) */
 async function placeWithKeywords(ctx: CommandContext, rubber: (p: Pt, s: number, r: number) => ReturnType<ReturnType<typeof boxRubber>>, scale: number, rotDeg: number, prompt = '삽입점 지정 또는 [축척(S)/회전(R)]:'): Promise<{ at: Pt; scale: number; rotDeg: number } | null> {
   const kws: Keyword[] = [
     { key: 'S', label: '축척' },
     { key: 'R', label: '회전' },
   ];
+  const zero = ucsAngle(ctx.app.active);
   for (;;) {
-    const r = await ctx.getPoint(prompt, { keywords: kws, rubber: (p) => rubber(p, scale, deg(rotDeg)) });
+    const r = await ctx.getPoint(prompt, { keywords: kws, rubber: (p) => rubber(p, scale, zero + deg(rotDeg)) });
     if ('point' in r) return { at: r.point, scale, rotDeg };
     if ('keyword' in r && r.keyword === 'S') scale = await askReal(ctx, `축척 비율 지정 <${fmt4(scale)}>:`, scale, (v) => (v > 0 ? null : '축척은 0보다 커야 합니다.'));
     // 227차: 회전은 단위 글자 꼴(`50g` 등)도 그 각(전에는 「숫자 값이 필요합니다.」 뒤 다시) — 아래 명령행 판 회전·PDFATTACH도 같다
@@ -171,7 +173,7 @@ async function runXattach(app: App, ctx: CommandContext): Promise<void> {
     const r = xrefAttachOps(
       doc,
       { name, path: file.name, overlay, xdoc },
-      { space: st.space, insert: { x: placed.at.x, y: placed.at.y, z: currentElevation(app) }, scale: { x: placed.scale, y: placed.scale, z: placed.scale }, rotation: deg(placed.rotDeg), props: currentProps(app) },
+      { space: st.space, insert: { x: placed.at.x, y: placed.at.y, z: currentElevation(app) }, scale: { x: placed.scale, y: placed.scale, z: placed.scale }, rotation: ucsAngle(st) + deg(placed.rotDeg), props: currentProps(app) },
       () => st.session.newHandle(),
     );
     st.selection.clear();
@@ -228,23 +230,23 @@ export async function attachImageFile(app: App, ctx: CommandContext, file: File,
     scale = Number(v.scale);
     rotDeg = Number(v.rot);
     if (!v.onscreen) {
-      const p = await ctx.getPoint('삽입점 지정 <0,0>:', { rubber: (q) => imageRubber(q, w, hgt, scale, deg(rotDeg)) });
-      if ('enter' in p) return commitImage(app, ctx, file, w, hgt, { x: 0, y: 0 }, 0, scale, rotDeg, label);
+      const p = await ctx.getPoint('삽입점 지정 <0,0>:', { rubber: (q) => imageRubber(q, w, hgt, scale, ucsAngle(app.active) + deg(rotDeg)) });
+      if ('enter' in p) return commitImage(app, ctx, file, w, hgt, toWcs(currentUcs(app.active), { x: 0, y: 0 }), 0, scale, rotDeg, label);
       if (!('point' in p)) return false;
       return commitImage(app, ctx, file, w, hgt, p.point, pickZ, scale, rotDeg, label);
     }
   }
-  const p = await ctx.getPoint('삽입점 지정 <0,0>:', { rubber: (q) => imageRubber(q, w, hgt, scale, deg(rotDeg)) });
+  const p = await ctx.getPoint('삽입점 지정 <0,0>:', { rubber: (q) => imageRubber(q, w, hgt, scale, ucsAngle(app.active) + deg(rotDeg)) });
   let at: Pt;
   let atZ = 0;
   if ('point' in p) {
     at = p.point;
     atZ = pickZ;
-  } else if ('enter' in p) at = { x: 0, y: 0 };
+  } else if ('enter' in p) at = toWcs(currentUcs(app.active), { x: 0, y: 0 });
   else return false;
   ctx.print(`기본 이미지 크기: 폭: ${fmt4(scale)}, 높이: ${fmt4((scale * hgt) / w)}${defaultWidth === 1 ? ', 단위 없음' : ''}`);
   for (;;) {
-    const r = await ctx.getPoint(`축척 비율 지정 <${fmt4(scale)}>:`, { base: at, preferNumber: true, allowText: true, rubber: (q) => imageRubber(at, w, hgt, Math.hypot(q.x - at.x, q.y - at.y) || scale, deg(rotDeg)) });
+    const r = await ctx.getPoint(`축척 비율 지정 <${fmt4(scale)}>:`, { base: at, preferNumber: true, allowText: true, rubber: (q) => imageRubber(at, w, hgt, Math.hypot(q.x - at.x, q.y - at.y) || scale, ucsAngle(app.active) + deg(rotDeg)) });
     if ('enter' in r) break;
     if ('point' in r) {
       const d = Math.hypot(r.point.x - at.x, r.point.y - at.y);
@@ -284,7 +286,7 @@ function imageRubber(q: Pt, w: number, hgt: number, width: number, rot: number) 
 /** z: 삽입점의 Z(IMAGEATTACH로 찍은 점은 현재 고도, Enter·PASTESPEC은 0) */
 function commitImage(app: App, ctx: CommandContext, file: File, w: number, hgt: number, at: Pt, z: number, width: number, rotDeg: number, label: string): boolean {
   const st = app.active!;
-  const r = imageAttachOps(st.doc, { fileName: file.name, widthPx: w, heightPx: hgt, space: st.space, insert: { x: at.x, y: at.y, z }, width, rotation: deg(rotDeg), props: currentProps(app) }, () => st.session.newHandle());
+  const r = imageAttachOps(st.doc, { fileName: file.name, widthPx: w, heightPx: hgt, space: st.space, insert: { x: at.x, y: at.y, z }, width, rotation: ucsAngle(st) + deg(rotDeg), props: currentProps(app) }, () => st.session.newHandle());
   st.selection.clear();
   st.session.commit({ label, ops: r.ops, group: ctx.group, rebuildNow: true });
   app.lastCreated = [r.image.handle];
@@ -379,7 +381,7 @@ async function placePdf(app: App, ctx: CommandContext, file: File, pdf: { numPag
   const size = { w: vp.width / 72, h: vp.height / 72 };
   const upi = unitsPerInch(insunits);
   const box = { minX: 0, minY: 0, maxX: size.w * upi, maxY: size.h * upi };
-  const p = await ctx.getPoint('삽입점 지정:', { rubber: (q) => boxRubber(box, { x: 0, y: 0, z: 0 }, () => scale, () => deg(rotDeg))(q) });
+  const p = await ctx.getPoint('삽입점 지정:', { rubber: (q) => boxRubber(box, { x: 0, y: 0, z: 0 }, () => scale, () => ucsAngle(st) + deg(rotDeg))(q) });
   if (!('point' in p)) return;
   const at = p.point;
   if (commandLineMode(app)) {
@@ -387,7 +389,7 @@ async function placePdf(app: App, ctx: CommandContext, file: File, pdf: { numPag
     rotDeg = await askRealAngle(ctx, `회전 지정 <${rotDeg}>:`, rotDeg);
   }
   // 화면에서 찍은 삽입점(X·Y만)의 Z는 현재 고도(ELEV 도움말 — 210차, 언더레이 10은 고도 칸 없이 점의 Z). 전에는 늘 0이었다
-  const r = pdfAttachOps(st.doc, { fileName: file.name, page, space: st.space, insert: { x: at.x, y: at.y, z: currentElevation(app) }, scale, rotation: deg(rotDeg), insunits, props: currentProps(app) }, () => st.session.newHandle());
+  const r = pdfAttachOps(st.doc, { fileName: file.name, page, space: st.space, insert: { x: at.x, y: at.y, z: currentElevation(app) }, scale, rotation: ucsAngle(st) + deg(rotDeg), insunits, props: currentProps(app) }, () => st.session.newHandle());
   st.selection.clear();
   st.session.commit({ label: 'PDFATTACH', ops: r.ops, group: ctx.group, rebuildNow: true });
   app.lastCreated = [r.underlay.handle];

@@ -44,7 +44,7 @@ const line3 = (a: Vec3, b: Vec3, o: Partial<LineEntity> = {}) => ({ ...entityDef
 /** 화면에 남긴 마지막 표시(DIST가 둘째 점에 거리 글을 단다) */
 const lastMark = (h: { view: { overlay: { marks: unknown[] } } }) => h.view.overlay.marks.at(-1) as { p: Pt; text?: string };
 
-/** 뷰포트 변환을 직접(장면 렌더러의 drawViewport 행렬: 화면 y 아래, 모형 (dx, dy) → [k·c, −k·s; −k·s, −k·c], c = cos(−비틀기)) */
+/** 뷰포트 변환을 직접(장면 렌더러의 drawViewport 행렬: 화면 y 아래, 모형 (dx, dy) → [k·c, −k·s; −k·s, −k·c], c = cos(−vx.twist)) */
 function rendererPaper(vx: VpXf, m: Pt): Pt {
   const c = Math.cos(-vx.twist);
   const s = Math.sin(-vx.twist);
@@ -77,23 +77,23 @@ describe('뷰포트 변환과 투영 증분(순수 함수)', () => {
       expect(back.x).toBeCloseTo(m.x, 9);
       expect(back.y).toBeCloseTo(m.y, 9);
     }
-    // 뷰 중심(DCS)을 비틀기만큼 돌린 모형 점이 뷰포트 중심에 온다
-    const c = Math.cos(30 * D);
-    const s = Math.sin(30 * D);
+    // 뷰 중심(DCS)을 비틀기만큼 거꾸로 돌린 모형 점이 뷰포트 중심에 온다(DCS → WCS는 −비틀기 — 753차에 방향을 바로잡음)
+    const c = Math.cos(-30 * D);
+    const s = Math.sin(-30 * D);
     const ref = modelToPaperVp(vx, P(1000 + c * 400 + s * 250, 2000 + s * 400 - c * 250));
     expect(ref.x).toBeCloseTo(120, 9);
     expect(ref.y).toBeCloseTo(105, 9);
   });
 
-  it('투영 증분: 길이는 모형 평면 거리, 방향은 화면 축(R(−비틀기)), 종이 증분 ÷ 축척과 같다', () => {
+  it('투영 증분: 길이는 모형 평면 거리, 방향은 화면 축(R(비틀기) — 753차), 종이 증분 ÷ 축척과 같다', () => {
     const vp = vpAt('A1', 2, [0, 0, 200, 100], 1 / 50, P(0, 0), { twistAngle: 30 * D });
     const vx = viewportXf(doc, vp);
     const a = P(10, 20);
     const b = P(110, 20);
     const d = projectedDelta(vx, a, b);
     expect(Math.hypot(d.x, d.y)).toBeCloseTo(100, 12);
-    expect(d.x).toBeCloseTo(100 * Math.cos(-30 * D), 12);
-    expect(d.y).toBeCloseTo(100 * Math.sin(-30 * D), 12);
+    expect(d.x).toBeCloseTo(100 * Math.cos(30 * D), 12);
+    expect(d.y).toBeCloseTo(100 * Math.sin(30 * D), 12);
     const pa = modelToPaperVp(vx, a);
     const pb = modelToPaperVp(vx, b);
     expect((pb.x - pa.x) / vx.k).toBeCloseTo(d.x, 9);
@@ -292,8 +292,8 @@ describe('도면 공간 DIST의 투영 거리(진짜 App)', () => {
     await settle();
     await h.at(P(a.x + 0.3, a.y + 0.2));
     await h.at(P(b.x - 0.3, b.y + 0.2));
-    // 화면에서는 −30° 방향(뷰 비틀기만큼 돌아 보인다)
-    expect(h.result()).toEqual(['거리 = 300.0000 mm,  XY 평면에서의 각도 = 330°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 259.8076,  Y 증분 = -150.0000,  Z 증분 = 0.0000']);
+    // 화면에서는 30° 방향(뷰 비틀기만큼 시계 반대로 돌아 보인다 — 753차에 바로잡음, 전에는 330°)
+    expect(h.result()).toEqual(['거리 = 300.0000 mm,  XY 평면에서의 각도 = 30°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 259.8076,  Y 증분 = 150.0000,  Z 증분 = 0.0000']);
     // 도면 공간 UCS를 90° 돌리면 증분이 그 축으로(거리는 그대로)
     h.doc.header.set('$PUCSXDIR', V(0, 1, 0));
     h.doc.header.set('$PUCSYDIR', V(-1, 0, 0));
@@ -301,7 +301,7 @@ describe('도면 공간 DIST의 투영 거리(진짜 App)', () => {
     await settle();
     await h.at(P(a.x + 0.3, a.y + 0.2));
     await h.at(P(b.x - 0.3, b.y + 0.2));
-    expect(h.result().slice(-2)).toEqual(['거리 = 300.0000 mm,  XY 평면에서의 각도 = 240°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = -150.0000,  Y 증분 = -259.8076,  Z 증분 = 0.0000']);
+    expect(h.result().slice(-2)).toEqual(['거리 = 300.0000 mm,  XY 평면에서의 각도 = 300°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 150.0000,  Y 증분 = -259.8076,  Z 증분 = 0.0000']);
   });
 
   it('한 점만 모형 스냅이면 도면 공간 2D 거리(도면 공간 단위)', async () => {

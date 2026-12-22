@@ -169,7 +169,7 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
         if (a) add(flat3(a.end), a.bulge);
       } else if ('keyword' in r && r.keyword === 'R') {
         const R = await getDistance(ctx, '호의 반지름 지정', lp);
-        const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2);
+        const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2, 'direction');
         const a = arcByRadiusAngle(lp, R, sw, dir);
         if (a) add(flat3(a.end), a.bulge);
       }
@@ -199,7 +199,7 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
       return true;
     }
     if (k === 'D') {
-      const dir = await getAngle(ctx, '호의 시작 방향 지정', lp, tan ?? 0);
+      const dir = await getAngle(ctx, '호의 시작 방향 지정', lp, tan ?? 0, 'direction');
       const er = await getPoint('호의 끝점 지정(방향 전환은 Ctrl 키):', { base: lp, rubber: (q) => arcRubber(arcByDirection(lp, ctrlHeld() ? dir + Math.PI : dir, q), q) });
       if (!('point' in er)) return true;
       const b = arcByDirection(lp, er.ctrl ? dir + Math.PI : dir, er.point);
@@ -221,7 +221,7 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
         else add(flat3(r.point), b);
       } else if ('keyword' in r) {
         const sw = await getAngle(ctx, '사이각 지정', null, Math.PI / 2);
-        const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2);
+        const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2, 'direction');
         const a = arcByRadiusAngle(lp, R, sw, dir);
         if (a) add(flat3(a.end), a.bulge);
       }

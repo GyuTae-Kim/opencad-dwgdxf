@@ -30,6 +30,7 @@ import { icon } from './ui/icons';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { paperSizeText } from './papers';
+import { ucsAngle } from './ucs';
 
 /*
  * 562차: 설명의 스타일 값 수 글(valueText — 563차부터 core/units.ts, MLEADERSTYLE 관리자 설명과 함께 씀)은 같은 값을 보이는 그 스타일 관리자와
@@ -756,7 +757,8 @@ async function insertBlock(app: App, ctx: CommandContext, p: Pending): Promise<v
   const g = blockGeometry(app, geomDoc, def.name);
   const ghost = g ? Ghost.of(g) : null;
   const xf = (q: { x: number; y: number }): Affine => {
-    const r = (rotDeg * Math.PI) / 180;
+    // 회전의 0도는 지금 UCS의 X축(753차)
+    const r = ucsAngle(st) + (rotDeg * Math.PI) / 180;
     const a = scale * Math.cos(r);
     const b = scale * Math.sin(r);
     const bx = def.basePoint.x;
@@ -811,7 +813,7 @@ async function insertBlock(app: App, ctx: CommandContext, p: Pending): Promise<v
   const handle = st.session.newHandle();
   const insPt = { x: at.x, y: at.y, z: 0 };
   const sc = { x: scale, y: scale, z: scale };
-  const rot = (rotDeg * Math.PI) / 180;
+  const rot = ucsAngle(st) + (rotDeg * Math.PI) / 180;
   const ins: InsertEntity = {
     ...entityDefaults(),
     ...currentProps(app),

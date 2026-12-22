@@ -14,6 +14,7 @@ import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
 import { dialog, form, guardKeys, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
+import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
 import { uiFill, uiText } from './i18n-text';
 import { type CellKind, type TableStyle, type TableStyleEntry, ALIGN_LABEL, KIND_LABEL, cloneTableStyle, currentTableStyle, defaultTableStyle, isMetric, listTableStyles } from '../edit/table/style';
 import {
@@ -673,10 +674,12 @@ function styleFor(doc: CadDocument, handle: string): { entry: TableStyleEntry | 
   return { entry, style: entry?.style ?? defaultTableStyle(isMetric(doc)) };
 }
 
-/** 표 좌표 선분을 삽입점 기준 월드 선분으로 */
-function ghostSegs(segs: number[][], at: Pt): number[] {
+/** 표 좌표 선분을 삽입점 기준 월드 선분으로(표의 가로는 angle 방향) */
+function ghostSegs(segs: number[][], at: Pt, angle: number): number[] {
+  const c = Math.cos(angle);
+  const n = Math.sin(angle);
   const out: number[] = [];
-  for (const s of segs) out.push(s[0]! + at.x, s[1]! + at.y, s[2]! + at.x, s[3]! + at.y);
+  for (const s of segs) for (const i of [0, 2]) out.push(at.x + s[i]! * c - s[i + 1]! * n, at.y + s[i]! * n + s[i + 1]! * c);
   return out;
 }
 
@@ -979,9 +982,11 @@ export function registerTableEditCommands(app: App): void {
       const { entry, style } = styleFor(doc, set.style);
       let data = createTable({ cols: set.cols, colWidth: set.colWidth, dataRows: set.dataRows, rowLines: set.rowLines, first: set.first, second: set.second }, style);
       let insert: Pt;
+      // 표의 가로는 지금 UCS의 X축(753차 — 문자의 정렬과 같다, 전에는 돌린 UCS에서도 WCS)
+      const u = currentUcs(st);
       if (set.mode === 'point') {
         const segs = previewSegments(data, style);
-        const r = await ctx.getPoint('삽입점 지정:', { ghost: (q) => [{ segs: ghostSegs(segs, q) }] });
+        const r = await ctx.getPoint('삽입점 지정:', { ghost: (q) => [{ segs: ghostSegs(segs, q, u.angle) }] });
         if (!('point' in r)) return;
         insert = r.point;
       } else {
@@ -990,12 +995,13 @@ export function registerTableEditCommands(app: App): void {
         const p0 = a.point;
         const b = await ctx.getPoint('두 번째 구석 지정:', {
           base: p0,
-          rubber: (q) => [{ pts: [p0.x, p0.y, q.x, p0.y, q.x, q.y, p0.x, q.y], closed: true, dashed: true }],
+          rubber: (q) => [{ pts: ucsBox(u, p0, q), closed: true, dashed: true }],
         });
         if (!('point' in b)) return;
-        const p1 = b.point;
-        const w = Math.abs(p1.x - p0.x);
-        const hgt = Math.abs(p1.y - p0.y);
+        const q0 = toUcs(u, p0);
+        const q1 = toUcs(u, b.point);
+        const w = Math.abs(q1.x - q0.x);
+        const hgt = Math.abs(q1.y - q0.y);
         if (!(w > 0 && hgt > 0)) {
           ctx.print('창의 크기가 0입니다.', 'err');
           return;
@@ -1004,12 +1010,11 @@ export function registerTableEditCommands(app: App): void {
         const total = tableHeight(data);
         const k = Math.max(1, hgt / total);
         data = { ...data, colWidths: data.colWidths.map(() => w / data.cols), rowHeights: data.rowHeights.map((x) => x * k), baseRowHeights: data.baseRowHeights.map((x) => x * k) };
-        const left = Math.min(p0.x, p1.x);
-        insert = { x: left, y: style.flow === 1 ? Math.min(p0.y, p1.y) : Math.max(p0.y, p1.y) };
+        insert = toWcs(u, { x: Math.min(q0.x, q1.x), y: style.flow === 1 ? Math.min(q0.y, q1.y) : Math.max(q0.y, q1.y) });
       }
       // 208차: 화면에서 찍은 삽입점(두 구석)의 Z는 현재 고도(ELEVATION, 배치는 PELEVATION — Autodesk ELEV 도움말: X·Y만 준 점의 Z).
       // 전에는 늘 0이었다. DXF 참조서의 ACAD_TABLE은 삽입점 10(블록 참조 부분)의 Z 말고 따로 고도 칸이 없다 — INSERT(206차)와 같은 꼴
-      const r = addTableOps(doc, () => st.session.newHandle(), { space: st.space, data, style, styleHandle: entry?.handle, insert: { x: insert.x, y: insert.y, z: currentElevation(app) }, props: currentProps(app) });
+      const r = addTableOps(doc, () => st.session.newHandle(), { space: st.space, data, style, styleHandle: entry?.handle, insert: { x: insert.x, y: insert.y, z: currentElevation(app) }, rotation: u.angle, props: currentProps(app) });
       st.session.commit({ label: 'TABLE', ops: r.ops, group: ctx.group });
       app.lastCreated = [r.table.handle];
       ctx.print(`${data.rows}행 ${data.cols}열 표를 만들었습니다(폭 ${+tableWidth(data).toFixed(4)}, 높이 ${+tableHeight(data).toFixed(4)}).`);

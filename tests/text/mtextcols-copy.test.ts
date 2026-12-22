@@ -149,12 +149,11 @@ describe('여러 단 MTEXT 묶음의 복사본', () => {
     for (const x of inBlocks[0]![1]) expect(h.st.session.ownerOf(x)).toBe(owner);
     const arr = model(h.doc).find((e) => e.type === 'INSERT')!;
     await run(h, [['EXPLODE', [{ sel: [arr.handle] }]]]);
-    // 항목 참조(원본 블록)를 한 번 더 분해하면 항목마다 묶음
-    const items = model(h.doc).filter((e) => e.type === 'INSERT').map((e) => e.handle);
-    expect(items.length).toBeGreaterThan(1);
-    await run(h, [['EXPLODE', [{ sel: items }]]]);
+    // 기본 4 × 3 = 12항목이 저마다 한 묶음(753차부터 한 번에 원본까지 — 전에는 항목의 블록 참조를 한 번 더 분해해야 했다). 섞이지 않게 머리와 단이 모두 다르다
+    expect(model(h.doc).filter((e) => e.type === 'INSERT')).toHaveLength(0);
     const mine = [...groups(h.doc)].filter(([k]) => h.st.session.ownerOf(k) === MODEL_SPACE);
-    expect(mine.length).toBe(items.length);
+    expect(mine).toHaveLength(12);
+    expect(new Set(mine.flatMap(([k, v]) => [k, ...v])).size).toBe(36);
   });
 
   it('여러 단 MTEXT가 든 블록을 분해하면 모형 공간에 새 묶음이 생긴다', async () => {

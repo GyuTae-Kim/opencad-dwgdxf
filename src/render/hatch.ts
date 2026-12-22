@@ -7,6 +7,7 @@ import { pushAll } from '../core/arrays';
 import { LINETYPE_ELEMENTS, hatchFillWorkLimit } from '../core/limits';
 import type { HatchEdge, HatchEntity, HatchPath, HatchPatternLine } from '../core/model';
 import { type FitWork, arcPoints, bulgeFlatPoints, ccwSweep, ellipsePoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
+import { coverRule } from './hatchcover';
 import { type DashWork, dashInterval } from './linetype';
 import { hatchEdges } from '../core/hatchedges';
 
@@ -2224,8 +2225,9 @@ export function clipLoopsToRect(loops: number[][], r: readonly [number, number, 
  * 변마다 지나는 선 번호(k) 범위를 미리 구해 k 순으로 쓸어 가며 그 선에 걸칠 수 있는 변만 본다(교차 판정·순서는 그대로).
  * work가 있으면 들인 일을 더한다(무늬가 조각을 내지 않아도 시간이 드는 것을 블록 펼침 한도가 센다).
  * 일이 budget을 넘으면 null(장면에 남은 일 — 무늬 선 수 × 변 수가 해치 하나로 장면 한도를 넘어 몇 초씩 돌지 않게).
+ * crossed는 고리가 서로 걸친 해치의 섬 감지 스타일(753차 — hatchcover.ts): 홀짝이 아니라 그 자리를 품은 고리 수로 구간을 고른다(loops는 모든 고리)
  */
-export function patternSegments(lines: readonly HatchPatternLine[], loops: number[][], limit = HATCH_LINE_LIMIT, work?: DashWork, budget = Infinity): number[] | null {
+export function patternSegments(lines: readonly HatchPatternLine[], loops: number[][], limit = HATCH_LINE_LIMIT, work?: DashWork, budget = Infinity, crossed?: number): number[] | null {
   const out: number[] = [];
   if (!loops.length) return out;
   // 조각 한도(선 하나당 8)까지 형식 안의 무늬(요소 12개)가 밟는 수. 구간 하나는 조각 하나에 주기 4개까지 세므로(주기 2개 길이에 대시 하나 + 2) 4배를 둔다
@@ -2264,6 +2266,7 @@ export function patternSegments(lines: readonly HatchPatternLine[], loops: numbe
       }
     }
   }
+  const cover = crossed === undefined ? null : coverIntervals(loops, crossed);
   const corners = [minX, minY, maxX, minY, maxX, maxY, minX, maxY];
   const kLo = new Float64Array(edgeCount);
   const kHi = new Float64Array(edgeCount);
@@ -2311,7 +2314,8 @@ export function patternSegments(lines: readonly HatchPatternLine[], loops: numbe
     const dashes = pl.dashes;
     const period = dashes.reduce((a, b) => a + Math.abs(b), 0);
     const onDashes = dashes.filter((d) => d >= 0).length;
-    const ts: number[] = [];
+    let ts: number[] = [];
+    const es: number[] = [];
     for (let k = k0; k <= k1; k++) {
       // 이 선에 걸칠 수 있는 변: 새로 들어온 변을 더하고 지나간 변은 뺀다
       while (next < edgeCount && kLo[order[next]!]! <= k) active[nActive++] = order[next++]!;
@@ -2329,7 +2333,7 @@ export function patternSegments(lines: readonly HatchPatternLine[], loops: numbe
       // 선 k의 원점(무늬 시작)
       const ox = pl.base.x + pl.offset.x * k;
       const oy = pl.base.y + pl.offset.y * k;
-      ts.length = 0;
+      ts.length = es.length = 0;
       let w = 0;
       for (let r = 0; r < nActive; r++) {
         const e = active[r]!;
@@ -2343,10 +2347,12 @@ export function patternSegments(lines: readonly HatchPatternLine[], loops: numbe
         const px = ax[e]! + (bx[e]! - ax[e]!) * s;
         const py = ay[e]! + (by[e]! - ay[e]!) * s;
         ts.push((px - ox) * ux + (py - oy) * uy);
+        if (cover) es.push(e);
       }
       nActive = w;
       if (ts.length < 2) continue;
-      ts.sort((a, b) => a - b);
+      if (cover) ts = cover(ts, es);
+      else ts.sort((a, b) => a - b);
       for (let i = 0; i + 1 < ts.length; i += 2) {
         const t0 = ts[i]!;
         const t1 = ts[i + 1]!;
@@ -2374,6 +2380,29 @@ export function patternSegments(lines: readonly HatchPatternLine[], loops: numbe
     }
   }
   return out;
+}
+
+/** 무늬 선이 고리와 만난 자리(ts)와 그 변 번호(es) → 칠하는 구간의 두 끝(753차 — 품은 고리 수로) */
+function coverIntervals(loops: readonly (readonly number[])[], style: number): (ts: readonly number[], es: readonly number[]) => number[] {
+  const filled = coverRule(style);
+  const ringOf: number[] = [];
+  loops.forEach((l, k) => {
+    for (let i = 0; i < l.length; i += 2) ringOf.push(k);
+  });
+  const inLoop = new Uint8Array(loops.length);
+  return (ts, es) => {
+    inLoop.fill(0);
+    const out: number[] = [];
+    let c = 0;
+    for (const i of Array.from(ts, (_, q) => q).sort((p, q) => ts[p]! - ts[q]!)) {
+      const r = ringOf[es[i]!]!;
+      inLoop[r]! ^= 1;
+      const was = filled(c);
+      c += inLoop[r] ? 1 : -1;
+      if (filled(c) !== was) out.push(ts[i]!);
+    }
+    return out;
+  };
 }
 
 /**

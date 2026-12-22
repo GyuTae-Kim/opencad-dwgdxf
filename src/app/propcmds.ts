@@ -21,6 +21,8 @@ import { ft } from './filetext';
 import { unlockedOnly, xrefLayerError } from './layers';
 import { xrefNameError } from '../edit/util/xrefname';
 import { uiText } from './i18n-text';
+import { promptAngle } from './polar';
+import { ucsAngle } from './ucs';
 
 type Pt = { x: number; y: number };
 
@@ -192,6 +194,8 @@ async function changeProps(app: App, ctx: CommandContext, hs: string[], label: s
  */
 async function changePoint(app: App, ctx: CommandContext, hs: string[], p: Pt): Promise<void> {
   const st = app.active!;
+  // 회전 각도는 지금 UCS의 X축에서 잰 각으로 보이고 받는다(753차). 뒤집힌(−Z) 객체는 전처럼 객체 평면의 각
+  const zeroOf = (e: Entity) => (e.extrusion && e.extrusion.z < 0 ? 0 : ucsAngle(st));
   const ops: EditOp[] = [];
   for (const h of hs) {
     const e = st.doc.entityIndex.get(h);
@@ -214,22 +218,22 @@ async function changePoint(app: App, ctx: CommandContext, hs: string[], p: Pt): 
       if (!q) continue;
       const pt = { x: q.x, y: q.y, z: e.insert.z };
       const nh = await ctx.getPoint(`새 높이 지정 <${e.height.toFixed(4)}>:`, { allowText: true, preferNumber: true });
-      const na = await ctx.getPoint(`새 회전 각도 지정 <${((e.rotation * 180) / Math.PI).toFixed(0)}>:`, { allowText: true, preferNumber: true });
+      const na = await ctx.getPoint(`새 회전 각도 지정 <${promptAngle(e.rotation - zeroOf(e), st.units, zeroOf(e) !== 0)}>:`, { allowText: true, preferNumber: true });
       // 새 문자는 글 입력(541차 — CHANGE 도움말: 새 문자를 치거나 Enter). 친 「1,250.00」을 점으로 읽어 옛 문자를 두었다
       const nt = await ctx.getPoint(`새 문자 입력 <${ft(e.text)}>:`, { allowText: true, rawText: true });
       const height = 'text' in nh && Number(nh.text) > 0 ? Number(nh.text) : e.height;
       // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 앞 각). 못 읽는 글은 전처럼 앞 각
       const ad = 'text' in na ? numberAngleDegrees(na.text) : NaN;
-      const rotation = Number.isFinite(ad) ? (ad * Math.PI) / 180 : e.rotation;
+      const rotation = Number.isFinite(ad) ? zeroOf(e) + (ad * Math.PI) / 180 : e.rotation;
       const text = 'text' in nt ? nt.text : e.text;
       const after = { ...e, insert: pt, height, rotation, text } as Entity;
       // 맞춤점을 쓰는 자리맞추기면 맞춤점도 같은 만큼 옮긴다
       if ('alignPoint' in e && e.alignPoint && (e.halign || e.valign)) (after as typeof e).alignPoint = { x: e.alignPoint.x + q.x - e.insert.x, y: e.alignPoint.y + q.y - e.insert.y, z: e.alignPoint.z };
       modify(after);
     } else if (e.type === 'INSERT') {
-      const na = await ctx.getPoint(`새 블록 회전 각도 지정 <${((e.rotation * 180) / Math.PI).toFixed(0)}>:`, { allowText: true, preferNumber: true });
+      const na = await ctx.getPoint(`새 블록 회전 각도 지정 <${promptAngle(e.rotation - zeroOf(e), st.units, zeroOf(e) !== 0)}>:`, { allowText: true, preferNumber: true });
       const ad = 'text' in na ? numberAngleDegrees(na.text) : NaN;
-      const rotation = Number.isFinite(ad) ? (ad * Math.PI) / 180 : e.rotation;
+      const rotation = Number.isFinite(ad) ? zeroOf(e) + (ad * Math.PI) / 180 : e.rotation;
       const moved = relocateInsert(e, p, rotation);
       if (moved) modify(moved);
     }

@@ -56,6 +56,7 @@ import { type FitWork, TAU, arcPoints, bulgePoints, ccwSweep, fitPointsCurve, in
 import { type DashPattern, type DashWork, dashPolyline, patternChars } from './linetype';
 import { DisplayListBuilder, type DisplayList, type SnapshotView, clipConvex } from './displaylist';
 import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
+import { coverTriangles, ringsCross } from './hatchcover';
 import { HATCH_LINE_LIMIT, type LoopWork, clipLoopsToRect, hatchRings, islandLoops, patternSegments, spreadPattern, triangulateLoops, userPattern } from './hatch';
 import { builtinArrow } from './arrows';
 import { boundaryEdges, contourSegments, openRing, stripOutline, textLineBoxes } from './fillmode';
@@ -2379,8 +2380,10 @@ export class SceneBuilder {
     for (const l of rings) verts += l.length >> 1;
     // 섬 감지 스타일(바깥만·무시, 95차): 채우기·무늬는 고른 고리로, 경계 윤곽(채우기를 끔·한도에 걸림·MPOLYGON 테두리)은 모든 경로로 그린다.
     // 고르느라 든 포함 관계 일은 채우기 삼각분할의 일처럼 센다(조각 하나 = 일 32)
+    // 고리가 서로 걸치면 깊이로 고를 수 없으므로 모든 고리를 넘기고 품은 고리 수로 칠한다(753차 — 넓이와 같은 규칙, hatchcover.ts)
+    const crossed = ringsCross(rings, 2 * tol) ? e.hatchStyle : undefined;
     const nest = { n: 0 };
-    const loops = islandLoops(rings, e.hatchStyle, nest);
+    const loops = crossed === undefined ? islandLoops(rings, e.hatchStyle, nest) : rings;
     this.prepWork += verts + Math.floor(nest.n / 32);
     const z = e.elevation;
     // 채우기를 끄면(FILLMODE 0) 해치·그라데이션·MPOLYGON은 경계 윤곽만
@@ -2389,7 +2392,7 @@ export class SceneBuilder {
       return;
     }
     if (e.gradient) {
-      this.gradient(e, loops, rings, m, z, r, ctx, verts);
+      this.gradient(e, loops, rings, m, z, r, ctx, verts, crossed);
       return;
     }
     if (e.solid || e.type === 'MPOLYGON') {
@@ -2400,7 +2403,7 @@ export class SceneBuilder {
       }
       // 삼각분할은 정점 하나에 조각 몇 개 그리는 시간이 든다
       this.prepWork += verts * 4;
-      const tris = this.fillTriangles(loops, rings, verts, m, z, r, outlined);
+      const tris = this.fillTriangles(loops, rings, verts, m, z, r, outlined, crossed);
       if (!tris) return;
       const style = e.type === 'MPOLYGON' && e.fillColor ? this.styleWithColor(r, e.fillColor, ctx) : r.style;
       this.out.triangles(this.xf(m, tris, z), style);
@@ -2435,7 +2438,7 @@ export class SceneBuilder {
     const work: DashWork = { n: 0 };
     // 해치 하나가 장면에 남은 일과 꼬리를 넘으면 멈춘다: 한도 근처의 해치는 예전처럼 마저 그리고, 무늬 선 수 × 변 수가 아주 큰 해치가 몇 초씩 돌지 않게
     const budget = () => this.sceneLimit - this.out.effort + SCENE_BLOCK_TAIL;
-    let segs = spent ? null : patternSegments(lines, fillLoops, limit, work, budget());
+    let segs = spent ? null : patternSegments(lines, fillLoops, limit, work, budget(), crossed);
     if (!segs) {
       // 너무 촘촘하면(멀리서 보거나 아주 넓은 해치) 경계와 성긴 무늬로. 확대하면 세부 장면이 원래 간격으로 다시 그린다
       this.warnInc('hatch.pattern_truncated');
@@ -2446,7 +2449,7 @@ export class SceneBuilder {
         this.out.addWork(work.n);
         work.n = 0;
         if (this.piecesSpent()) break;
-        segs = patternSegments(spreadPattern(lines, f), fillLoops, limit, work, budget());
+        segs = patternSegments(spreadPattern(lines, f), fillLoops, limit, work, budget(), crossed);
       }
     }
     if (work.limited) this.warnInc('linetype.dash_limited');
@@ -2462,7 +2465,15 @@ export class SceneBuilder {
    * 해치 채우기 삼각형. 고리 포함 관계와 삼각분할에 든 일을 세고(포함 판정에서 본 변 32개가 조각 하나 몫),
    * 일이 한도(hatchFillWorkLimit)를 넘으면 경계(rings — 섬 감지 스타일로 고르기 전 모든 경로)만 그리고 null — 고리가 겹겹이 든 해치는 고리 수의 제곱만큼 걸린다
    */
-  private fillTriangles(loops: number[][], rings: number[][], verts: number, m: Mat, z: number, r: Resolved, outlined = false): number[] | null {
+  private fillTriangles(loops: number[][], rings: number[][], verts: number, m: Mat, z: number, r: Resolved, outlined = false, crossed?: number): number[] | null {
+    if (crossed !== undefined) {
+      // 일이 한도를 넘으면 전처럼 깊이로 고른 고리를 채운다
+      const w = { n: 0, limit: hatchFillWorkLimit(verts) };
+      const tris = coverTriangles(rings, crossed, w);
+      this.prepWork += Math.floor(w.n / 32);
+      if (tris) return tris;
+      loops = islandLoops(rings, crossed);
+    }
     const work: LoopWork = { n: 0, limit: hatchFillWorkLimit(verts) };
     const tris = triangulateLoops(loops, work);
     this.prepWork += Math.floor(work.n / 32);
@@ -2473,9 +2484,9 @@ export class SceneBuilder {
   }
 
   /** 그라데이션: 삼각형을 잘게 나눠 색을 단계로 칠한다 */
-  private gradient(e: HatchEntity, loops: number[][], rings: number[][], m: Mat, z: number, r: Resolved, ctx: Ctx, verts: number): void {
+  private gradient(e: HatchEntity, loops: number[][], rings: number[][], m: Mat, z: number, r: Resolved, ctx: Ctx, verts: number, crossed?: number): void {
     const g = e.gradient!;
-    const tris = this.fillTriangles(loops, rings, verts, m, z, r);
+    const tris = this.fillTriangles(loops, rings, verts, m, z, r, false, crossed);
     if (!tris) return;
     let minX = Infinity;
     let minY = Infinity;

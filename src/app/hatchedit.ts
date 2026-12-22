@@ -14,6 +14,9 @@ import { hatchFrame, settingsOf } from './hatchcmd';
 import { unlockedOnly } from './layers';
 import { form } from './ui/dom';
 import { ft } from './filetext';
+import { promptAngle } from './polar';
+import { ucsAngle } from './ucs';
+import { TAU } from '../geom/curves';
 
 interface Edit {
   pattern: string;
@@ -131,6 +134,12 @@ async function pickHatch(app: App, ctx: CommandContext): Promise<HatchEntity | n
   }
 }
 
+/**
+ * 무늬 각도의 0도(WCS 라디안): 지금 UCS의 X축(753차). 근거: 도움말 HATCHEDIT — 해치 편집 창의 칸은 해치 및 그라데이션 창과 같다,
+ * 그 창의 각도 — 지금 UCS의 X축에 대한 무늬의 각도. 뒤집힌(−Z) 평면의 해치는 전처럼 객체 평면의 X축
+ */
+const angleZero = (app: App, h: HatchEntity) => (h.extrusion && h.extrusion.z < 0 ? 0 : ucsAngle(app.active));
+
 export function registerHatchEditCommands(app: App): void {
   app.register({
     name: 'HATCHEDIT',
@@ -140,6 +149,8 @@ export function registerHatchEditCommands(app: App): void {
       const h = await pickHatch(app, ctx);
       if (!h) return;
       const c = current(h);
+      const zero = angleZero(app, h);
+      const shown = +(((zero ? (((c.angle - zero) % TAU) + TAU) % TAU : c.angle) * 180) / Math.PI).toFixed(6);
       const v = await form('해치 편집', [
         {
           key: 'pattern',
@@ -155,7 +166,7 @@ export function registerHatchEditCommands(app: App): void {
           ],
         },
         { key: 'scale', label: '축척', type: 'number', value: c.scale },
-        { key: 'angle', label: '각도(도)', type: 'number', value: +((c.angle * 180) / Math.PI).toFixed(6), signed: true },
+        { key: 'angle', label: '각도(도)', type: 'number', value: shown, signed: true },
         { key: 'spacing', label: '간격(사용자 정의)', type: 'number', value: c.spacing },
         { key: 'double', label: '이중(사용자 정의, 90° 교차)', type: 'check', value: c.double },
         {
@@ -175,7 +186,8 @@ export function registerHatchEditCommands(app: App): void {
       const e: Edit = {
         pattern: String(v.pattern),
         scale: Number(v.scale),
-        angle: (Number(v.angle) * Math.PI) / 180,
+        // 보인 값 그대로면 고치지 않은 것이다(한 바퀴 접은 차이로 무늬를 돌리지 않게)
+        angle: Number(v.angle) === shown ? c.angle : zero + (Number(v.angle) * Math.PI) / 180,
         double: !!v.double,
         spacing: Number(v.spacing),
         style: Number(v.style) as 0 | 1 | 2,
@@ -198,6 +210,8 @@ export function registerHatchEditCommands(app: App): void {
       const h = await pickHatch(app, ctx);
       if (!h) return;
       const c = current(h);
+      const zero = angleZero(app, h);
+      const angleText = promptAngle(c.angle - zero, app.active!.units, zero !== 0);
       const r = await ctx.getPoint('해치 옵션 입력 [연관 해제(DI)/스타일(S)/특성(P)] <특성>:', {
         keywords: [
           { key: 'DI', label: '연관 해제' },
@@ -234,10 +248,10 @@ export function registerHatchEditCommands(app: App): void {
           e.pattern = t === 'S' ? 'SOLID' : t === 'U' ? '_USER' : t;
         } else if (!('enter' in name)) return;
         if (e.pattern === '_USER') {
-          const a = await ctx.getPoint(`선 각도 지정 <${((c.angle * 180) / Math.PI).toFixed(0)}>:`, { preferNumber: true, allowText: true });
+          const a = await ctx.getPoint(`선 각도 지정 <${angleText}>:`, { preferNumber: true, allowText: true });
           // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 앞 각). 못 읽는 글은 전처럼 앞 각
           const ad = 'text' in a ? numberAngleDegrees(a.text) : NaN;
-          if (Number.isFinite(ad)) e.angle = (ad * Math.PI) / 180;
+          if (Number.isFinite(ad)) e.angle = zero + (ad * Math.PI) / 180;
           const sp = await ctx.getPoint(`선 간격 지정 <${c.spacing}>:`, { preferNumber: true, allowText: true });
           if ('text' in sp && Number(sp.text) > 0) e.spacing = Number(sp.text);
           const d = await ctx.getPoint(`해치 영역을 이중 해치하시겠습니까? [예(Y)/아니오(N)] <${c.double ? '예' : '아니오'}>:`, {
@@ -250,9 +264,9 @@ export function registerHatchEditCommands(app: App): void {
         } else if (e.pattern !== 'SOLID') {
           const sc = await ctx.getPoint(`무늬에 대한 축척 지정 <${c.scale}>:`, { preferNumber: true, allowText: true });
           if ('text' in sc && Number(sc.text) > 0) e.scale = Number(sc.text);
-          const a = await ctx.getPoint(`무늬에 대한 각도 지정 <${((c.angle * 180) / Math.PI).toFixed(0)}>:`, { preferNumber: true, allowText: true });
+          const a = await ctx.getPoint(`무늬에 대한 각도 지정 <${angleText}>:`, { preferNumber: true, allowText: true });
           const ad = 'text' in a ? numberAngleDegrees(a.text) : NaN;
-          if (Number.isFinite(ad)) e.angle = (ad * Math.PI) / 180;
+          if (Number.isFinite(ad)) e.angle = zero + (ad * Math.PI) / 180;
         }
       }
       const n = rebuildHatch(app, h, e);

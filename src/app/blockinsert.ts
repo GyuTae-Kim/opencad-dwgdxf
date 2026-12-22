@@ -26,6 +26,7 @@ import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
+import { currentUcs, dirToUcs, toWcs, ucsBox } from './ucs';
 
 type MakeAttribs = (def: BlockDef, ins: Vec3, scale: Vec3, rot: number, values: Map<string, string>, handle: string) => AttribEntity[];
 
@@ -162,8 +163,10 @@ export async function attributeValues(app: App, ctx: CommandContext, def: BlockD
   return values;
 }
 
-/** 화면에서 축척(-INSERT와 같은 프롬프트) */
+/** 화면에서 축척(-INSERT와 같은 프롬프트). 구석으로 주면 삽입점에서 구석까지의 X·Y(지금 UCS — 753차) */
 async function askScale(ctx: CommandContext, at: Pt, uniform: boolean): Promise<Vec3> {
+  const u = currentUcs(ctx.app.active);
+  const across = (q: Pt) => dirToUcs(u, { x: q.x - at.x, y: q.y - at.y });
   for (;;) {
     const r = await ctx.getPoint(`${uniform ? '축척 비율 지정' : 'X 축척 비율 입력, 반대 구석 지정, 또는 [구석(C)/XYZ(XYZ)]'} <${fmt4(1)}>:`, {
       base: at,
@@ -175,12 +178,11 @@ async function askScale(ctx: CommandContext, at: Pt, uniform: boolean): Promise<
             { key: 'C', label: '구석' },
             { key: 'XYZ', label: 'XYZ' },
           ],
-      rubber: uniform ? undefined : (q) => [{ pts: [at.x, at.y, q.x, at.y, q.x, q.y, at.x, q.y], closed: true, dashed: true }],
+      rubber: uniform ? undefined : (q) => [{ pts: ucsBox(u, at, q), closed: true, dashed: true }],
     });
     if ('enter' in r) return { x: 1, y: 1, z: 1 };
     if ('point' in r) {
-      const x = r.point.x - at.x;
-      const y = r.point.y - at.y;
+      const { x, y } = across(r.point);
       if (uniform) {
         const d = Math.hypot(x, y);
         if (d > 1e-12) return { x: d, y: d, z: d };
@@ -197,8 +199,7 @@ async function askScale(ctx: CommandContext, at: Pt, uniform: boolean): Promise<
     if ('keyword' in r && r.keyword === 'C') {
       const q = await ctx.getPoint('반대 구석 지정:', { base: at });
       if ('point' in q) {
-        const x = q.point.x - at.x;
-        const y = q.point.y - at.y;
+        const { x, y } = across(q.point);
         if (Math.abs(x) > 1e-12 && Math.abs(y) > 1e-12) return { x, y, z: Math.abs(x) };
       }
       continue;
@@ -251,9 +252,11 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
   const rec = st.doc.blockRecords.get(tableKey(def.name));
   const f = insertUnitFactor(rec?.insertUnits ?? 0, Number(st.doc.header.get('$INSUNITS') ?? 0) || 0);
   if (f !== 1) ctx.print(`단위: ${uiText(INSUNITS_NAMES[rec?.insertUnits ?? 0]?.name ?? '단위 없음')}   변환:   ${fmt4(f)}`);
+  // 회전 각도의 0도와 X·Y 칸의 좌표는 지금 UCS(753차 — 전에는 돌린 UCS에서도 WCS)
+  const u = currentUcs(st);
   for (;;) {
     let scale: Vec3 = { x: v.scale.x * f, y: v.scale.y * f, z: v.scale.z * f };
-    let rot = v.rotDeg * D2R;
+    let rot = u.angle + v.rotDeg * D2R;
     const ghost = (p: Pt) => previewOf(app, [{ ...entityDefaults(), type: 'INSERT', handle: '', block: def.name, insert: { x: p.x, y: p.y, z: 0 }, scale, rotation: rot, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as InsertEntity]);
     let at: Vec3;
     if (v.pointOnScreen) {
@@ -263,7 +266,7 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
       // 전에는 늘 0이었다. DXF 참조서 INSERT: 10의 30이 삽입점 Z(OCS — 따로 고도 칸 없음). 속성은 makeAttribs가 이 Z에서 옮긴다.
       // 대화 상자의 X·Y·Z 칸(화면에서 지정 끔)은 사용자가 준 값 그대로. -INSERT·MINSERT·ATTDEF도 207차부터 같은 고도
       at = { x: r.point.x, y: r.point.y, z: currentElevation(app) };
-    } else at = { ...v.point };
+    } else at = { ...toWcs(u, v.point), z: v.point.z };
     if (v.scaleOnScreen) {
       const s = await askScale(ctx, at, v.uniform || (rec ? !rec.scalable : false));
       scale = { x: s.x * f, y: s.y * f, z: s.z * f };
@@ -272,7 +275,7 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
       for (;;) {
         const r = await ctx.getPoint('회전 각도 지정 <0>:', { base: at, preferNumber: true, allowText: true });
         if ('enter' in r) {
-          rot = 0;
+          rot = u.angle;
           break;
         }
         if ('point' in r) {
@@ -282,7 +285,7 @@ export async function runInsert(app: App, ctx: CommandContext, arg: string | und
         // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)도 그 각(전에는 아래 오류 뒤 다시 물었다)
         const rd = 'text' in r ? numberAngleDegrees(r.text) : NaN;
         if (Number.isFinite(rd)) {
-          rot = rd * D2R;
+          rot = u.angle + rd * D2R;
           break;
         }
         ctx.print('각도 또는 점이 필요합니다.', 'err');
@@ -482,7 +485,9 @@ async function runAttdef(app: App, ctx: CommandContext): Promise<void> {
   let insert: Vec3;
   let alignPoint: Vec3 | undefined;
   let height = v.height;
-  let rotation = v.rotDeg * D2R;
+  // 회전과 X·Y 칸은 지금 UCS에서(753차)
+  const u = currentUcs(st);
+  let rotation = u.angle + v.rotDeg * D2R;
   let style = v.style;
   if (v.alignBelow && prevAtt) {
     const p = belowPrevious(prevAtt);
@@ -507,7 +512,7 @@ async function runAttdef(app: App, ctx: CommandContext): Promise<void> {
       rotation = Math.atan2(r2.point.y - r.point.y, r2.point.x - r.point.x);
     } else if (halign !== 0 || valign !== 0) alignPoint = { ...insert };
   } else {
-    insert = { ...v.point };
+    insert = { ...toWcs(u, v.point), z: v.point.z };
     if (halign !== 0 || valign !== 0) alignPoint = { ...insert };
   }
   const att: AttribEntity = {

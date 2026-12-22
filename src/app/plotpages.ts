@@ -150,7 +150,12 @@ export function layoutView(app: PlotHost, st: DocState, space: string, s: PlotSe
 
 export function pageOptions(s: PlotSettings): PageOptions {
   const ctb = ctbByName(s.ctb);
-  const common = { lineweights: s.lineweights, transparency: !!s.transparency, paperspaceLast: !!s.paperspaceLast };
+  const common = {
+    lineweights: s.lineweights,
+    transparency: !!s.transparency,
+    paperspaceLast: !!s.paperspaceLast,
+    ...(s.what === 'extents' || (s.what === 'layout' && s.area === 'extents') ? { wholeEdges: true } : {}),
+  };
   return ctb ? { ctb, ...common } : { plotStyle: s.plotStyle, ...common };
 }
 

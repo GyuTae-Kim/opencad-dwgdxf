@@ -12,7 +12,7 @@
  * - 가드: 끝이 있는 값(Enter 0·`45`·`90`·`45d30'`·`100g`)은 두 물음에서 그 값 글(고치기 전 코드로 본 글과 같다).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BlockDef, CadDocument, Entity } from '../../src/core/model';
+import type { BlockDef, CadDocument, Entity, InsertEntity } from '../../src/core/model';
 import { entityDefaults, tableKey } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
 import { registerBlkXrefCommands } from '../../src/app/blkcmds-xref';
@@ -132,4 +132,25 @@ describe('XATTACH 명령행 판 회전 각도 물음 기본값(567차)', () => {
     expect(FINITE.map(([, w]) => String(+(+w).toFixed(4)))).toEqual(FINITE.map(([, w]) => w));
     expect(FINITE.map(([, w]) => (+w).toFixed(0))).toEqual(['0', '45', '90', '46', '90']);
   });
+});
+
+it('753차: 돌린 UCS에서 회전 0은 그 UCS의 X축 — 30도 UCS에서 0이면 WCS 30도, 45면 75도(전에는 0·45도)', async () => {
+  for (const [typed, want] of [['', 30], ['45', 75]] as const) {
+    const h = setup();
+    h.doc.header.set('$UCSXDIR', { x: Math.cos(Math.PI / 6), y: 0.5, z: 0 });
+    h.doc.header.set('$UCSYDIR', { x: -0.5, y: Math.cos(Math.PI / 6), z: 0 });
+    scriptVars.CMDDIA = 0;
+    picked.file = { name: 'site.dxf', arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File;
+    picked.xdoc = createNewDocument('metric');
+    void h.app.run('XATTACH');
+    await settle();
+    // 삽입점 (10, 0) → 축척 → 회전
+    for (const t of ['10,0', '', typed]) {
+      h.app.submitInput(t);
+      await settle();
+    }
+    const ins = [...h.doc.entityIndex.values()].filter((e): e is InsertEntity => e.type === 'INSERT').at(-1);
+    expect((ins!.rotation * 180) / Math.PI, h.cmd.prompt).toBeCloseTo(want, 9);
+    expect([ins!.insert.x, ins!.insert.y]).toEqual([expect.closeTo(10 * Math.cos(Math.PI / 6), 9), expect.closeTo(5, 9)]);
+  }
 });

@@ -219,6 +219,7 @@ export interface ViewportXf {
   vp: ViewportEntity;
   /** 종이 단위 / 모형 단위 */
   k: number;
+  /** 종이의 가로 방향이 모형에서 갖는 각(라디안) = −비틀림 각도(DXF 51) */
   twist: number;
   /** 뷰포트 중심에 오는 모형 점 */
   refX: number;
@@ -230,8 +231,10 @@ export interface ViewportXf {
 
 export function viewportXf(doc: CadDocument, vp: ViewportEntity): ViewportXf {
   const k = vp.height / vp.viewHeight;
-  const tw = vp.twistAngle || 0;
-  // DCS 중심(viewCenter)을 WCS로: target + R(twist)·viewCenter
+  // 비틀림 각도(DXF 51)는 그림을 시계 반대 방향으로 돌린다: WCS → DCS는 +비틀림, DCS → WCS는 −비틀림(753차 — 전에는 반대라 비틀린 뷰포트의 그림이
+  // 거꾸로 돌고, 뷰 중심도 다른 자리였다)
+  const tw = vp.twistAngle ? -vp.twistAngle : 0;
+  // DCS 중심(viewCenter)을 WCS로: target + R(−비틀림)·viewCenter
   const c = Math.cos(tw);
   const s = Math.sin(tw);
   const refX = vp.viewTarget.x + c * vp.viewCenter.x - s * vp.viewCenter.y;

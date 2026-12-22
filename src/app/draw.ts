@@ -28,6 +28,8 @@ import { type CircleItem, type RectOptions, arcByCenter, arcByCenterAngle, arcFr
 import { entityPath } from '../edit/geom/path';
 import { type Piece, pathNearest } from '../edit/geom/curve';
 import { ctrlHeld } from './gripmenu';
+import { promptAngle } from './polar';
+import { snapDirection, ucsAngle } from './ucs';
 
 // ---------------------------------------------------------------------------
 // 공통
@@ -115,6 +117,8 @@ function pt(r: PointResult): Pt | null {
 const v3 = (p: Pt, z = 0): Vec3 => ({ x: p.x, y: p.y, z });
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y);
 const ang = (a: Pt, b: Pt) => Math.atan2(b.y - a.y, b.x - a.x);
+/** 각의 차이를 −π 초과 π 이하로 */
+const signedTurn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** 숫자 입력(거리·반지름 등). 점을 찍으면 base에서 그 점까지 거리(PLINE·DIST 다중 점) */
 export async function getDistance(ctx: CommandContext, prompt: string, base: Pt | null, def?: number): Promise<number> {
@@ -131,15 +135,21 @@ export async function getDistance(ctx: CommandContext, prompt: string, base: Pt 
   }
 }
 
-/** 각도 입력(라디안). 수는 도, 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위(225차 — parseAngleDegrees), 점은 base에서의 방향 */
-export async function getAngle(ctx: CommandContext, prompt: string, base: Pt | null, def = 0): Promise<number> {
+/**
+ * 각도 입력(라디안). 수는 도, 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위(225차 — parseAngleDegrees), 점은 base에서의 방향.
+ * kind가 direction이면 방향(WCS)이라 글과 기본값을 지금 UCS X축에서 잰 각으로 읽고 보인다(753차 — ucsAngle). 사이각처럼 크기면 그대로
+ */
+export async function getAngle(ctx: CommandContext, prompt: string, base: Pt | null, def = 0, kind: 'sweep' | 'direction' = 'sweep'): Promise<number> {
+  const st = ctx.app.active!;
+  const dir = kind === 'direction';
+  const ua = dir ? ucsAngle(st) : 0;
   for (;;) {
-    const r = await ctx.getPoint(`${prompt} <${((def * 180) / Math.PI).toFixed(0)}>:`, { base, preferNumber: true });
+    const r = await ctx.getPoint(`${prompt} <${promptAngle(def - ua, st.units, dir)}>:`, { base, preferNumber: true });
     if ('enter' in r) return def;
     if ('point' in r && base) return ang(base, r.point);
     if ('text' in r) {
       const v = parseAngleDegrees(r.text);
-      if (v !== null) return (v * Math.PI) / 180;
+      if (v !== null) return ua + (v * Math.PI) / 180;
     }
     ctx.print('각도(도)를 입력하거나 점을 지정하십시오.', 'err');
   }
@@ -173,7 +183,7 @@ function memOf(st: DocState): Record<string, number | string | boolean> {
   return m;
 }
 
-/** RECTANG 모드(AutoCAD처럼 도면을 여는 동안 기억한다) */
+/** RECTANG 모드(AutoCAD처럼 도면을 여는 동안 기억한다). rotation은 지금 UCS의 X축에서 잰 각(753차) */
 interface RectMode {
   chamfer: [number, number];
   fillet: number;
@@ -196,18 +206,21 @@ function rectModeOf(st: DocState): RectMode {
   return m;
 }
 
-/** `회전 각도 지정 또는 [점 선택(P)] <기본>:` — 숫자는 도(단위 글자 꼴은 그 단위 — 225차), 점은 base에서의 방향, P는 두 점 */
-async function rotationAngle(ctx: CommandContext, base: Pt, def: number): Promise<number> {
+/**
+ * `회전 각도 지정 또는 [점 선택(P)] <기본>:` — 숫자는 도(단위 글자 꼴은 그 단위 — 225차), 점은 base에서의 방향, P는 두 점.
+ * 기본값·돌려주는 값은 지금 UCS X축(ua)에서 잰 각(753차)
+ */
+async function rotationAngle(ctx: CommandContext, base: Pt, def: number, ua: number): Promise<number> {
   for (;;) {
-    const r = await ctx.getPoint(`회전 각도 지정 또는 [점 선택(P)] <${((def * 180) / Math.PI).toFixed(0)}>:`, { base, preferNumber: true, keywords: [{ key: 'P', label: '점 선택' }] });
+    const r = await ctx.getPoint(`회전 각도 지정 또는 [점 선택(P)] <${promptAngle(def, ctx.app.active!.units)}>:`, { base, preferNumber: true, keywords: [{ key: 'P', label: '점 선택' }] });
     if ('enter' in r) return def;
-    if ('point' in r) return ang(base, r.point);
+    if ('point' in r) return ang(base, r.point) - ua;
     if ('keyword' in r) {
       const p1 = pt(await ctx.getPoint('첫 번째 점 지정:'));
       if (!p1) return def;
       const p2 = pt(await ctx.getPoint('두 번째 점 지정:', { base: p1 }));
       if (!p2) return def;
-      return ang(p1, p2);
+      return ang(p1, p2) - ua;
     }
     if ('text' in r) {
       const v = parseAngleDegrees(r.text);
@@ -496,7 +509,7 @@ export function registerDrawCommands(app: App): void {
           } else if ('keyword' in r && r.keyword === 'R') {
             const R = await getDistance(ctx, '호의 반지름 지정', lp);
             const def = (tan ?? 0) + sw / 2;
-            const dir = await getAngle(ctx, '호의 현 방향 지정', lp, def);
+            const dir = await getAngle(ctx, '호의 현 방향 지정', lp, def, 'direction');
             const a = arcByRadiusAngle(lp, R, sw, dir);
             if (a) pushArc(last, a.bulge, a.end);
           }
@@ -526,7 +539,7 @@ export function registerDrawCommands(app: App): void {
           return true;
         }
         if (k === 'D') {
-          const dir = await getAngle(ctx, '호의 시작 방향 지정', lp, tan ?? 0);
+          const dir = await getAngle(ctx, '호의 시작 방향 지정', lp, tan ?? 0, 'direction');
           // Ctrl: 시작 방향을 거꾸로
           const er = await ctx.getPoint('호의 끝점 지정(방향 전환은 Ctrl 키):', { base: lp, rubber: (q) => arcRubber(arcByDirection(lp, ctrlHeld() ? dir + Math.PI : dir, q), q) });
           const ep = pt(er);
@@ -550,7 +563,7 @@ export function registerDrawCommands(app: App): void {
             else pushArc(last, b, r.point);
           } else if ('keyword' in r) {
             const sw = await getAngle(ctx, '사이각 지정', null, Math.PI / 2);
-            const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2);
+            const dir = await getAngle(ctx, '호의 현 방향 지정', lp, (tan ?? 0) + sw / 2, 'direction');
             const a = arcByRadiusAngle(lp, R, sw, dir);
             if (a) pushArc(last, a.bulge, a.end);
           }
@@ -979,12 +992,13 @@ export function registerDrawCommands(app: App): void {
           },
         });
         if ('keyword' in cr && cr.keyword === 'A') {
-          // 사이각: + 반시계, − 시계(점을 찍으면 시작점에서 그 점까지의 각도)
-          const r = await ask('사이각 지정(방향 전환은 Ctrl 키):', { base: sp, preferNumber: true, rubber: (q) => preview(sp, ep, bulgeOfSweep(ang(sp, q))) });
+          // 사이각: + 반시계, − 시계(점을 찍으면 시작점에서 그 점까지의 각도 — 지금 UCS X축에서 잰 각, 753차)
+          const at = (q: Pt) => signedTurn(ang(sp, q) - ucsAngle(app.active));
+          const r = await ask('사이각 지정(방향 전환은 Ctrl 키):', { base: sp, preferNumber: true, rubber: (q) => preview(sp, ep, bulgeOfSweep(at(q))) });
           let sw: number | null = null;
           const v = 'text' in r ? parseAngleDegrees(r.text) : null;
           if (v !== null) sw = (v * Math.PI) / 180;
-          else if ('point' in r) sw = r.ctrl ? -ang(sp, r.point) : ang(sp, r.point);
+          else if ('point' in r) sw = r.ctrl ? -at(r.point) : at(r.point);
           if (sw === null || Math.abs(sw) < 1e-12 || Math.abs(sw) >= TAU) ctx.print('호를 만들 수 없습니다.', 'err');
           else finish(sp, ep, bulgeOfSweep(sw));
         } else if ('keyword' in cr && cr.keyword === 'D') {
@@ -992,7 +1006,7 @@ export function registerDrawCommands(app: App): void {
           const r = await ask('호의 시작점에 대한 접선 방향 지정(방향 전환은 Ctrl 키):', { base: sp, preferNumber: true, rubber: (q) => preview(sp, ep, arcByDirection(sp, ang(sp, q), ep)) });
           let dir: number | null = null;
           const v = 'text' in r ? parseAngleDegrees(r.text) : null;
-          if (v !== null) dir = (v * Math.PI) / 180;
+          if (v !== null) dir = ucsAngle(app.active) + (v * Math.PI) / 180;
           else if ('point' in r) dir = ang(sp, r.point) + (r.ctrl ? Math.PI : 0);
           if (dir !== null) finish(sp, ep, arcByDirection(sp, dir, ep));
         } else if ('keyword' in cr && cr.keyword === 'R') {
@@ -1082,17 +1096,20 @@ export function registerDrawCommands(app: App): void {
         a = pt(r);
       }
       const A = a;
+      // 변은 지금 UCS의 축에 나란하다(753차 — 전에는 돌린 UCS에서도 WCS 축). 회전(R)은 거기서 더 돌린 각이고 도면을 여는 동안 기억한다
+      const ua = ucsAngle(st);
+      const turn = () => ua + mode.rotation;
       const opt = (): RectOptions => ({ chamfer: mode.chamfer, fillet: mode.fillet, width: mode.width });
       // 치수(D)로 길이·폭을 정했으면 커서가 있는 쪽(사분면)에 그 크기로
       let dims: { L: number; W: number } | null = null;
       const cornerFor = (q: Pt): Pt => {
         if (!dims) return q;
-        const u = { x: Math.cos(mode.rotation), y: Math.sin(mode.rotation) };
+        const u = { x: Math.cos(turn()), y: Math.sin(turn()) };
         const lx = (q.x - A.x) * u.x + (q.y - A.y) * u.y;
         const ly = -(q.x - A.x) * u.y + (q.y - A.y) * u.x;
-        return rectOtherCorner(A, dims.L, dims.W, mode.rotation, lx < 0 ? -1 : 1, ly < 0 ? -1 : 1);
+        return rectOtherCorner(A, dims.L, dims.W, turn(), lx < 0 ? -1 : 1, ly < 0 ? -1 : 1);
       };
-      const preview = (b: Pt) => [{ pts: polyPreview(rectVertices(rectCorners(A, cornerFor(b), mode.rotation), opt()), true), closed: true }];
+      const preview = (b: Pt) => [{ pts: polyPreview(rectVertices(rectCorners(A, cornerFor(b), turn()), opt()), true), closed: true }];
       let b: Pt | null = null;
       for (;;) {
         const r = await ctx.getPoint('다른 구석점 지정 또는 [영역(A)/치수(D)/회전(R)]:', {
@@ -1116,7 +1133,7 @@ export function registerDrawCommands(app: App): void {
             continue;
           }
           if (r.keyword === 'R') {
-            mode.rotation = await rotationAngle(ctx, A, mode.rotation);
+            mode.rotation = await rotationAngle(ctx, A, mode.rotation, ua);
             continue;
           }
           // 영역(A): 넓이와 한 변으로 다른 변(모따기·모깎기 넓이 반영), 첫 구석점에서 +X·+Y 쪽으로
@@ -1141,7 +1158,7 @@ export function registerDrawCommands(app: App): void {
           const W = byW ? side : other;
           mode.length = L;
           mode.breadth = W;
-          b = rectOtherCorner(A, L, W, mode.rotation);
+          b = rectOtherCorner(A, L, W, turn());
           break;
         }
         b = pt(r);
@@ -1150,7 +1167,7 @@ export function registerDrawCommands(app: App): void {
           break;
         }
       }
-      const corners = rectCorners(A, b, mode.rotation);
+      const corners = rectCorners(A, b, turn());
       const L = Math.hypot(corners[1]!.x - corners[0]!.x, corners[1]!.y - corners[0]!.y);
       const W = Math.hypot(corners[2]!.x - corners[1]!.x, corners[2]!.y - corners[1]!.y);
       if (L < 1e-12 || W < 1e-12) return;
@@ -1221,12 +1238,14 @@ export function registerDrawCommands(app: App): void {
           }
           return Array.from({ length: n }, (_, i) => ({ x: c.x + r * Math.cos(a0 + (i * TAU) / n), y: c.y + r * Math.sin(a0 + (i * TAU) / n) }));
         };
-        const rr = await ctx.getPoint('원의 반지름 지정:', { base: c, allowText: true, rubber: (q) => [{ pts: poly(q).flatMap((p) => [p.x, p.y]), closed: true }] });
+        // 친 수는 커서 방향 거리(직접 거리 입력)로 읽지 않는다 — 커서가 화면에 있으면 다각형이 커서 쪽으로 돌았다(753차)
+        const rr = await ctx.getPoint('원의 반지름 지정:', { base: c, preferNumber: true, rubber: (q) => [{ pts: poly(q).flatMap((p) => [p.x, p.y]), closed: true }] });
         let q: Pt | null = pt(rr);
         if (!q && 'text' in rr) {
-          // 반지름을 입력하면 AutoCAD처럼 아래 변이 수평(내접: 아래 두 꼭짓점이 −90° ± 180°/n, 외접: 아래 변의 중점이 −90°)
-          const v = parseFloat(rr.text);
-          const a = circ ? -Math.PI / 2 : -Math.PI / 2 + Math.PI / n;
+          // 반지름을 입력하면 아래 변이 지금 스냅 회전 각도(도움말 POLYGON — 753차, 전에는 늘 WCS 수평):
+          // 내접은 아래 두 꼭짓점이 그 각도에서 −90° ± 180°/n, 외접은 아래 변의 중점이 −90°
+          const v = parseLength(rr.text) ?? 0;
+          const a = snapDirection(app.active!) + (circ ? -Math.PI / 2 : -Math.PI / 2 + Math.PI / n);
           if (v > 0) q = { x: c.x + v * Math.cos(a), y: c.y + v * Math.sin(a) };
         }
         if (!q) return;
@@ -1284,7 +1303,8 @@ export function registerDrawCommands(app: App): void {
       const rr = await ctx.getPoint('다른 축으로 거리를 지정 또는 [회전(R)]:', {
         base: center,
         keywords: [{ key: 'R', label: '회전' }],
-        allowText: true,
+        // 친 수는 그대로 다른 축의 길이 — 커서 방향 거리로 읽으면 장축에 수직인 몫만 남아 짧아졌다(753차)
+        preferNumber: true,
         rubber: (q) => [{ pts: ellipsePoints(center.x, center.y, major.x, major.y, ratioOf(q), 0, TAU, ml * 0.002), closed: true }],
       });
       let ratio: number;
@@ -1292,7 +1312,7 @@ export function registerDrawCommands(app: App): void {
         const a = await getAngle(ctx, '장축 주위로 회전 지정', null, 0);
         ratio = Math.max(1e-6, Math.abs(Math.cos(a)));
       } else if ('text' in rr) {
-        const v = parseFloat(rr.text);
+        const v = parseLength(rr.text) ?? 0;
         if (!(v > 0)) {
           ctx.print('다른 축으로 거리는 0보다 커야 합니다.', 'err');
           return;
@@ -1622,8 +1642,10 @@ export function registerDrawCommands(app: App): void {
       let fixed: number | null = null;
       let basePt: Pt | null = null;
       if ('keyword' in r0) {
-        if (r0.keyword === 'H') fixed = 0;
-        else if (r0.keyword === 'V') fixed = Math.PI / 2;
+        // 수평·수직·친 각도는 지금 UCS의 X축에서(도움말 XLINE: 수평은 X축, 수직은 Y축에 나란하다 — 753차)
+        const ua = ucsAngle(st);
+        if (r0.keyword === 'H') fixed = ua;
+        else if (r0.keyword === 'V') fixed = ua + Math.PI / 2;
         else {
           // 각도: 숫자(도) 또는 참조(R) — 고른 선의 각도에 더한다
           for (;;) {
@@ -1635,7 +1657,7 @@ export function registerDrawCommands(app: App): void {
               break;
             }
             if ('enter' in a) {
-              fixed = 0;
+              fixed = ua;
               break;
             }
             if ('point' in a) {
@@ -1646,7 +1668,7 @@ export function registerDrawCommands(app: App): void {
             }
             const v = 'text' in a ? parseAngleDegrees(a.text) : null;
             if (v !== null) {
-              fixed = (v * Math.PI) / 180;
+              fixed = ua + (v * Math.PI) / 180;
               break;
             }
             ctx.print('각도(도)를 입력하십시오.', 'err');

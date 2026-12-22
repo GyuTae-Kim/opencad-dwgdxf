@@ -25,6 +25,7 @@ import { commitResults } from './modify';
 import { runArrayPath } from './arraypath';
 import { uiText } from './i18n-text';
 import type { Pt } from './view';
+import { dirToUcs, ucsAngle, ucsBox } from './ucs';
 
 const RECT_KW: Keyword[] = [
   { key: 'AS', label: '연관' },
@@ -187,10 +188,11 @@ async function rectCountSpacing(app: App, ctx: CommandContext, handle: string, k
   if (typeof d !== 'number') {
     const a = await ctx.getPoint('단위 셀 지정:');
     if (!('point' in a)) return;
-    const b = await ctx.getPoint('다른 구석점 지정:', { base: a.point, rubber: (q) => [{ pts: [a.point.x, a.point.y, q.x, a.point.y, q.x, q.y, a.point.x, q.y], closed: true, dashed: true }] });
+    // 단위 셀의 가로·세로는 이 배열의 열·행 방향으로(753차 — 돌린 UCS에서 만든 배열은 참조가 돌아 있다)
+    const u = { ox: 0, oy: 0, angle: info.ins.rotation };
+    const b = await ctx.getPoint('다른 구석점 지정:', { base: a.point, rubber: (q) => [{ pts: ucsBox(u, a.point, q), closed: true, dashed: true }] });
     if (!('point' in b)) return;
-    const cx = b.point.x - a.point.x;
-    const cy = b.point.y - a.point.y;
+    const { x: cx, y: cy } = dirToUcs(u, { x: b.point.x - a.point.x, y: b.point.y - a.point.y });
     if (Math.abs(cx) < 1e-12 || Math.abs(cy) < 1e-12) return;
     applyArrayState(app, ctx, info, { ...info.state, params: { ...p, columnSpacing: cx, rowSpacing: cy } }, 'ARRAYRECT');
     return;
@@ -281,8 +283,8 @@ export async function runArrayRect(app: App, ctx: CommandContext, hs: string[]):
   const w = Math.max(ext[2] - ext[0], 1e-6);
   const hgt = Math.max(ext[3] - ext[1], 1e-6);
   const ops0 = st.session.opsInGroup(ctx.group);
-  // AutoCAD 기본: 4열 3행, 간격 = 선택 범위의 1.5배
-  const handle = createAssocArray(app, ctx, { kind: 'rect', handles: hs, rows: 3, columns: 4, rowSpacing: +(hgt * 1.5).toPrecision(6), columnSpacing: +(w * 1.5).toPrecision(6), angle: 0 }, 'ARRAYRECT', { quiet: true });
+  // AutoCAD 기본: 4열 3행, 간격 = 선택 범위의 1.5배. 각도 0의 열·행은 지금 UCS의 X·Y축(도움말 배열 대화상자 — 753차, 전에는 WCS)
+  const handle = createAssocArray(app, ctx, { kind: 'rect', handles: hs, rows: 3, columns: 4, rowSpacing: +(hgt * 1.5).toPrecision(6), columnSpacing: +(w * 1.5).toPrecision(6), angle: ucsAngle(st) }, 'ARRAYRECT', { quiet: true });
   if (!handle) return;
   const s = startSession(app, handle, ops0, hs);
   if (!s) return;

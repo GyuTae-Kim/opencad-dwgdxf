@@ -140,18 +140,19 @@ export async function askInteger(ctx: CommandContext, prompt: string, def: numbe
 /**
  * 각도(도) 입력 또는 기준점에서 찍은 점의 방향. 라디안을 돌려준다. Enter면 def(라디안).
  * 수가 아니면 측량 방위(N45d0'0"E·정방위 글자 — parseBearing)와 단위 글자 꼴(45d30'·50g·0.7854r — parseUnitAngle)도 받는다(224차 — 수와 같은
- * 동쪽 0·반시계 각. 이 프롬프트에는 키워드가 없어 방위 글자와 겹치지 않는다)
+ * 동쪽 0·반시계 각. 이 프롬프트에는 키워드가 없어 방위 글자와 겹치지 않는다).
+ * zero: 글로 친 각의 0도가 가리키는 WCS 방향(753차 — 블록 회전은 지금 UCS의 X축). 점은 그대로 그 방향
  */
-export async function askAngleDeg(ctx: CommandContext, prompt: string, base: Pt | null, def: number): Promise<number> {
+export async function askAngleDeg(ctx: CommandContext, prompt: string, base: Pt | null, def: number, zero = 0): Promise<number> {
   for (;;) {
     const r = await ctx.getPoint(prompt, { base, preferNumber: true, allowText: true });
     if ('enter' in r) return def;
     if ('point' in r && base) return Math.atan2(r.point.y - base.y, r.point.x - base.x);
     if ('text' in r) {
       const v = parseReal(r.text);
-      if (v !== null) return (v * Math.PI) / 180;
+      if (v !== null) return zero + (v * Math.PI) / 180;
       const a = parseBearing(r.text) ?? parseUnitAngle(r.text);
-      if (a !== null) return a;
+      if (a !== null) return zero + a;
     }
     ctx.print('각도 또는 점이 필요합니다.', 'err');
   }

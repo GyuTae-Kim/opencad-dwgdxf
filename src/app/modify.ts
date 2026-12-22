@@ -10,6 +10,7 @@ import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
 import { formatAngle, formatLength, parseAngleDegrees, parseLength } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
+import { explodeArrayItems } from '../edit/assocarray/explode';
 import { selectWithKeywords } from './util2-ui';
 import {
   type EditResult,
@@ -55,7 +56,7 @@ import { prefGet, prefSet } from './prefstore';
 import { dynGripEdit } from './dynblock';
 import { currentProps } from './draw';
 import { currentUcs } from './ucs';
-import { angleBase, fromDrawingAngle, signedAngle, toDrawingAngle } from './polar';
+import { angleBase, fromDrawingAngle, promptAngle, signedAngle, toDrawingAngle } from './polar';
 import { constraintEditHook } from './constraints-hook';
 import { arrayAssociativity, createAssocArray, setArrayAssociativity } from './assocarray';
 import { registerArrayCommands } from './arraycmd';
@@ -584,7 +585,7 @@ async function askAngle(ctx: CommandContext, prompt: string, base: Pt, def: numb
   const direction = opt.kind === 'direction';
   const shown = direction ? toDrawingAngle(def - ua, conv) : signedAngle(def, conv);
   for (;;) {
-    const r = await ctx.getPoint(`${prompt} <${deg(shown).toFixed(0)}>:`, {
+    const r = await ctx.getPoint(`${prompt} <${promptAngle(shown, conv, direction)}>:`, {
       base,
       preferNumber: true,
       keywords: opt.keywords,
@@ -851,7 +852,7 @@ export function registerModifyCommands(app: App): void {
       const st = app.active!;
       const angdir = Number(st.doc.header.get('$ANGDIR') ?? 0) === 1;
       const angbase = Number(st.doc.header.get('$ANGBASE') ?? 0);
-      ctx.print(`UCS에서 현재 양의 각도: 측정 방향=${angdir ? '시계 방향' : '시계 반대 방향'} 기준 방향=${deg(angbase).toFixed(0)}`);
+      ctx.print(`UCS에서 현재 양의 각도: 측정 방향=${angdir ? '시계 방향' : '시계 반대 방향'} 기준 방향=${promptAngle(angbase, st.units)}`);
       const hs = await selectEditable(app, ctx);
       if (!hs.length) return;
       const b = await ctx.getPoint('기준점 지정:');
@@ -878,7 +879,7 @@ export function registerModifyCommands(app: App): void {
         if (r.keyword === 'R') {
           // 참조 각도·새 각도는 절대 각도: 숫자는 지금 UCS X축 + ANGBASE에서 ANGDIR 쪽으로(점은 두 점의 방향 그대로)
           const ua = currentUcs(st).angle;
-          const ref = await ctx.getPoint(`참조 각도 지정 <${deg(toDrawingAngle(Number(m.rotateRef ?? 0) - ua, st.units)).toFixed(0)}>:`, { preferNumber: true });
+          const ref = await ctx.getPoint(`참조 각도 지정 <${promptAngle(toDrawingAngle(Number(m.rotateRef ?? 0) - ua, st.units), st.units, true)}>:`, { preferNumber: true });
           let refAng = Number(m.rotateRef ?? 0);
           if ('text' in ref) refAng = ua + fromDrawingAngle(((angNum(ref.text) ?? 0) * Math.PI) / 180, st.units);
           else if ('point' in ref) {
@@ -1485,7 +1486,7 @@ export function registerModifyCommands(app: App): void {
         if (key === 'DE') {
           const v = await ctx.getPoint(`증분 길이 또는 [각도(A)] 입력 <${formatLength(Number(m.lenDelta ?? 0), st.units)}>:`, { preferNumber: true, keywords: [{ key: 'A', label: '각도' }] });
           if ('keyword' in v) {
-            const a = await ctx.getPoint(`증분 각도 입력 <${deg(Number(m.lenAngle ?? 0)).toFixed(0)}>:`, { preferNumber: true });
+            const a = await ctx.getPoint(`증분 각도 입력 <${promptAngle(Number(m.lenAngle ?? 0), st.units)}>:`, { preferNumber: true });
             const av = 'text' in a ? angNum(a.text) : deg(Number(m.lenAngle ?? 0));
             if (av === null) return;
             m.lenAngle = (av * Math.PI) / 180;
@@ -1505,7 +1506,7 @@ export function registerModifyCommands(app: App): void {
         } else if (key === 'T') {
           const v = await ctx.getPoint(`전체 길이 또는 [각도(A)] 지정 <${formatLength(Number(m.lenTotal ?? 1), st.units)}>:`, { preferNumber: true, keywords: [{ key: 'A', label: '각도' }] });
           if ('keyword' in v) {
-            const a = await ctx.getPoint(`전체 각도 지정 <${deg(Number(m.lenTotalAngle ?? Math.PI / 3)).toFixed(0)}>:`, { preferNumber: true });
+            const a = await ctx.getPoint(`전체 각도 지정 <${promptAngle(Number(m.lenTotalAngle ?? Math.PI / 3), st.units)}>:`, { preferNumber: true });
             const av = 'text' in a ? angNum(a.text) : deg(Number(m.lenTotalAngle ?? Math.PI / 3));
             if (av === null) return;
             m.lenTotalAngle = (av * Math.PI) / 180;
@@ -1564,6 +1565,7 @@ export function registerModifyCommands(app: App): void {
       const hs = await selectEditable(app, ctx);
       if (!hs.length) return;
       const results: EditResult[] = [];
+      let done = 0;
       let fail = 0;
       const reasons = new Set<string>();
       // 주석 객체는 지금 공간의 주석 축척 표현을 분해한다(120차 — 결과는 주석이 아니다: explodeEntity)
@@ -1574,19 +1576,21 @@ export function registerModifyCommands(app: App): void {
         if (!e0) continue;
         const e = idx ? explodeView(st.doc, e0, scale, idx) : e0;
         // 속성이 든 블록은 속성 값을 지우고 속성 정의를 다시 보인다(123차, Autodesk EXPLODE 도움말 — 값을 남기려면 BURST)
-        const r = explodeEntity(e, st.doc, false, 'definitions');
+        // 연관 배열은 항목의 익명 블록까지 풀어 원본의 사본으로(753차)
+        const [r, ...items] = explodeArrayItems(st.doc, e, explodeEntity(e, st.doc, false, 'definitions')) as [EditResult, ...EditResult[]];
         if (!r.add?.length && !r.remove?.length && !r.replace?.length) {
           fail++;
           if (r.message) reasons.add(r.message);
           continue;
         }
-        results.push({ ...r, message: undefined });
+        done++;
+        for (const x of [r, ...items]) results.push({ ...x, message: undefined });
       }
       st.selection.clear();
       const a = commitResults(app, ctx, results, 'EXPLODE');
       if (fail) ctx.print(`${fail}개는 분해할 수 없습니다.`);
       for (const m of reasons) ctx.print(m);
-      ctx.print(`${results.length}개를 분해해 객체 ${a.added.length}개를 만들었습니다.`);
+      ctx.print(`${done}개를 분해해 객체 ${a.added.length}개를 만들었습니다.`);
       app.setSelection(a.added.slice(0, 5000));
     },
   });
@@ -1625,7 +1629,8 @@ export function registerModifyCommands(app: App): void {
       const rows = Math.round(Number(v.rows));
       const cols = Math.round(Number(v.cols));
       Object.assign(m, { acRows: rows, acCols: cols, acDy: Number(v.dy), acDx: Number(v.dx), acAngle: Number(v.angle) });
-      const a = (Number(v.angle) * Math.PI) / 180;
+      // 행 축 각도의 0도는 지금 UCS의 X축(도움말 배열 대화상자 — 753차)
+      const a = currentUcs(st).angle + (Number(v.angle) * Math.PI) / 180;
       setArrayAssociativity(!!v.assoc);
       if (v.assoc) {
         createAssocArray(app, ctx, { kind: 'rect', handles: hs, rows, columns: cols, rowSpacing: Number(v.dy), columnSpacing: Number(v.dx), angle: a }, 'ARRAYRECT');
@@ -1750,11 +1755,11 @@ export function registerModifyCommands(app: App): void {
     const status = () => {
       const mode = trim ? '자르기' : '자르지 않기';
       if (kind === 'fillet') ctx.print(`현재 설정: 모드 = ${mode}, 반지름 = ${formatLength(hnum(st, '$FILLETRAD', 0), st.units)}`);
-      else if (m.chamferMethod === 'A') ctx.print(`(${mode} 모드) 현재 모따기 길이 = ${formatLength(hnum(st, '$CHAMFERC', 0), st.units)}, 각도 = ${deg(hnum(st, '$CHAMFERD', 0)).toFixed(0)}`);
+      else if (m.chamferMethod === 'A') ctx.print(`(${mode} 모드) 현재 모따기 길이 = ${formatLength(hnum(st, '$CHAMFERC', 0), st.units)}, 각도 = ${promptAngle(hnum(st, '$CHAMFERD', 0), st.units)}`);
       else ctx.print(`(${mode} 모드) 현재 모따기 거리1 = ${formatLength(hnum(st, '$CHAMFERA', 0), st.units)}, 거리2 = ${formatLength(hnum(st, '$CHAMFERB', 0), st.units)}`);
     };
     const askNum = async (prompt: string, def: number, angle = false): Promise<number | null> => {
-      const r = await ctx.getPoint(`${prompt} <${angle ? deg(def).toFixed(0) : formatLength(def, st.units)}>:`, { preferNumber: true });
+      const r = await ctx.getPoint(`${prompt} <${angle ? promptAngle(def, st.units) : formatLength(def, st.units)}>:`, { preferNumber: true });
       if ('enter' in r) return def;
       if ('text' in r) {
         const v = angle ? angNum(r.text) : num(r.text);
@@ -2153,7 +2158,7 @@ export function registerModifyCommands(app: App): void {
         const m = mem(st);
         const def = Number(m.rotateRef ?? 0);
         const ua = currentUcs(st).angle;
-        const rr = await ctx.getPoint(`참조 각도 지정 <${deg(toDrawingAngle(def - ua, st.units)).toFixed(0)}>:`, { preferNumber: true });
+        const rr = await ctx.getPoint(`참조 각도 지정 <${promptAngle(toDrawingAngle(def - ua, st.units), st.units, true)}>:`, { preferNumber: true });
         let a = def;
         if ('text' in rr) {
           const v = angNum(rr.text);

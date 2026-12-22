@@ -35,7 +35,8 @@ import { polyLocs, polyVertices } from '../../core/polyverts';
 import { bulgeArc, interpolateFitPoints } from '../../geom/curves';
 import { drawnDimVars } from '../../app/inquiry';
 import { builtinArrow } from '../../render/arrows';
-import { hatchLoops, patternSegments, userPattern } from '../../render/hatch';
+import { hatchLoops, hatchRings, patternSegments, userPattern } from '../../render/hatch';
+import { ringsCross } from '../../render/hatchcover';
 import { drawnTextHeight } from '../../text/layout';
 import { type Affine, affMul, affRotate, affScale, affTranslate, normAngle, norm3, cross3 } from './math';
 import { arcFrom, cloneEntity, freshEntity, inherit, lineFrom, makeEllipse, makeSpline, polyVerts } from './path';
@@ -730,10 +731,13 @@ function explodeTolerance(e: ToleranceEntity, doc: CadDocument): Entity[] {
 function explodeHatch(e: HatchEntity): EditResult {
   if (e.solid || e.gradient) return { message: '솔리드·그라데이션 해치는 분해할 수 없습니다.' };
   const tol = 1e-3;
-  const loops = hatchLoops(e, tol);
+  // 그리기와 같게: 고리가 서로 걸치면 품은 고리 수로(753차)
+  const rings = hatchRings(e, tol);
+  const crossed = ringsCross(rings, 2 * tol) ? e.hatchStyle : undefined;
+  const loops = crossed === undefined ? hatchLoops(e, tol) : rings;
   let lines = e.patternLines;
   if (!lines.length) lines = userPattern(e);
-  const segs = patternSegments(lines, loops, 40000);
+  const segs = patternSegments(lines, loops, 40000, undefined, Infinity, crossed);
   if (!segs || !segs.length) return { message: MSG.cannotExplode };
   const out: Entity[] = [];
   for (let i = 0; i + 3 < segs.length; i += 4) {

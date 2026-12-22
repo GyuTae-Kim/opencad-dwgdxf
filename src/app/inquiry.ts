@@ -10,6 +10,7 @@ import { tableKey } from '../core/model';
 import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
 import { bulgeArc, ccwSweep, TAU } from '../geom/curves';
 import { islandLoops, pathLoop } from '../render/hatch';
+import { coveredArea, ringsCross } from '../render/hatchcover';
 import { decodePercent } from '../text/mtext';
 import { replaceStacks } from '../text/stack';
 import { definitionName } from '../edit/dynblock';
@@ -210,114 +211,48 @@ export function hatchArea(h: HatchEntity): number {
     const l = pathLoop(p, tol);
     if (l.length >= 6) pathOf.set(l, p);
   }
-  const loops = islandLoops([...pathOf.keys()], h.hatchStyle);
+  const all = [...pathOf.keys()];
+  if (ringsCross(all, 2 * tol)) {
+    // 서로 걸친 고리는 품은 횟수로 더하고 뺄 수 없다: 점을 품은 고리 수로 칠하는 곳을 정해 가로 띠로 잰다(752차, 그림도 같은 규칙 — 753차)
+    const span = all.reduce((n, l) => Math.max(n, ringPerimeter(l)), 0);
+    // 호를 편 꺾은선의 넓이는 모자란 만큼이 펴는 정도에 비례한다(호 하나를 1,024로 나눠도 넷째 자리에서 다르다): 두 정도로 재서 그만큼을 더한다
+    const at = (t: number) => coveredArea([...pathOf.values()].map((p) => pathLoop(p, t)), h.hatchStyle);
+    const fine = at(span * 1e-6);
+    return fine + (fine - at(span * 4e-6)) / 3;
+  }
+  const loops = islandLoops(all, h.hatchStyle);
+  // 품는지 볼 고리는 점이 상자 안에 드는 것만(753차 — 값은 같고, 전에는 고리마다 다른 모든 고리의 변을 훑었다)
+  const box = loops.map(ringBox);
   // 깊이 = 다른 고리 안에 든 횟수
   let total = 0;
-  let nested = 0;
   for (let i = 0; i < loops.length; i++) {
     const l = loops[i]!;
     const x = (l[0]! + l[2]!) / 2;
     const y = (l[1]! + l[3]!) / 2;
     let depth = 0;
-    for (let j = 0; j < loops.length; j++) if (j !== i && inside(x, y, loops[j]!)) depth++;
+    for (let j = 0; j < loops.length; j++) {
+      const b = box[j]!;
+      if (j !== i && x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3] && inside(x, y, loops[j]!)) depth++;
+    }
     const flat = Math.abs(ringArea(l));
     const exact = Math.abs(pathSignedArea({ pieces: hatchPathPieces(pathOf.get(l)!), closed: true, z: 0 }));
     const a = Math.abs(exact - flat) <= tol * ringPerimeter(l) + 1e-3 * flat ? exact : flat;
     total += depth % 2 === 0 ? a : -a;
-    nested += depth % 2 === 0 ? flat : -flat;
-  }
-  if (pathOf.size > 1) {
-    // 서로 걸친 고리는 품은 횟수로 더하고 뺄 수 없다: 점을 품은 고리 수로 칠하는 곳을 정해 가로 띠로 잰다(752차)
-    const all = [...pathOf.keys()];
-    const scan = coveredArea(all, h.hatchStyle);
-    if (Math.abs(scan - Math.abs(nested)) > 1e-6 * all.reduce((n, l) => n + Math.abs(ringArea(l)), 0)) {
-      const span = all.reduce((n, l) => Math.max(n, ringPerimeter(l)), 0);
-      // 호를 편 꺾은선의 넓이는 모자란 만큼이 펴는 정도에 비례한다(호 하나를 1,024로 나눠도 넷째 자리에서 다르다): 두 정도로 재서 그만큼을 더한다
-      const at = (t: number) => coveredArea([...pathOf.values()].map((p) => pathLoop(p, t)), h.hatchStyle);
-      const fine = at(span * 1e-6);
-      return fine + (fine - at(span * 4e-6)) / 3;
-    }
   }
   return Math.abs(total);
 }
 
-/**
- * 고리들이 칠하는 넓이. 점을 품은 고리 수 c로 정한다(섬 감지 스타일 — `render/hatch.ts islandLoops`와 같은 뜻): 일반은 홀수, 외부는 하나, 무시는 하나 이상.
- * 정점의 y마다 가로 띠로 나누고, 띠 안에서 변이 엇갈리면 그 높이에서 다시 나눈다. 띠 안의 칸은 사다리꼴이라 가운데 폭 × 높이가 정확한 넓이다
- */
-function coveredArea(loops: readonly number[][], style: number): number {
-  const filled = style === 1 ? (c: number) => c === 1 : style === 2 ? (c: number) => c > 0 : (c: number) => c % 2 === 1;
-  const ox = loops[0]?.[0] ?? 0;
-  const oy = loops[0]?.[1] ?? 0;
-  interface Edge {
-    y0: number;
-    y1: number;
-    x0: number;
-    k: number;
-    loop: number;
+/** 고리의 상자 [x0, y0, x1, y1](교점 식의 반올림만큼 넉넉히) */
+function ringBox(l: readonly number[]): [number, number, number, number] {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 1 < l.length; i += 2) {
+    x0 = Math.min(x0, l[i]!);
+    x1 = Math.max(x1, l[i]!);
+    y0 = Math.min(y0, l[i + 1]!);
+    y1 = Math.max(y1, l[i + 1]!);
   }
-  const edges: Edge[] = [];
-  const ys: number[] = [];
-  loops.forEach((l, loop) => {
-    for (let i = 0, n = l.length; i < n; i += 2) {
-      const j = (i + 2) % n;
-      let [xa, ya, xb, yb] = [l[i]! - ox, l[i + 1]! - oy, l[j]! - ox, l[j + 1]! - oy];
-      ys.push(ya);
-      if (ya === yb) continue;
-      if (ya > yb) [xa, ya, xb, yb] = [xb, yb, xa, ya];
-      edges.push({ y0: ya, y1: yb, x0: xa, k: (xb - xa) / (yb - ya), loop });
-    }
-  });
-  edges.sort((a, b) => a.y0 - b.y0);
-  ys.sort((a, b) => a - b);
-  const xAt = (e: Edge, y: number) => e.x0 + (y - e.y0) * e.k;
-  const inLoop = new Uint8Array(loops.length);
-  let area = 0;
-  let next = 0;
-  let active: Edge[] = [];
-  const strip = (a: number, b: number) => {
-    const m = (a + b) / 2;
-    const row = active.map((e) => ({ x: xAt(e, m), loop: e.loop })).sort((p, q) => p.x - q.x);
-    inLoop.fill(0);
-    let c = 0;
-    let w = 0;
-    row.forEach((e, i) => {
-      if (i && filled(c)) w += e.x - row[i - 1]!.x;
-      inLoop[e.loop]! ^= 1;
-      c += inLoop[e.loop] ? 1 : -1;
-    });
-    area += w * (b - a);
-  };
-  for (let i = 0; i + 1 < ys.length; i++) {
-    const a = ys[i]!;
-    const b = ys[i + 1]!;
-    if (!(b > a)) continue;
-    while (next < edges.length && edges[next]!.y0 <= a) active.push(edges[next++]!);
-    active = active.filter((e) => e.y1 > a);
-    if (active.length < 2) continue;
-    // 띠 안에서 엇갈리는 높이: 아래에서 놓인 차례와 위에서 놓인 차례가 다른 짝
-    const cuts: number[] = [];
-    active.sort((p, q) => xAt(p, a) - xAt(q, a) || p.k - q.k);
-    // 위에서 놓인 차례로 하나씩 끼워 넣으며 앞지른 짝을 모두 본다
-    for (let u = 1; u < active.length; u++) {
-      const q = active[u]!;
-      let v = u - 1;
-      for (; v >= 0 && xAt(active[v]!, b) > xAt(q, b); v--) {
-        const p = active[v]!;
-        const y = a + (xAt(q, a) - xAt(p, a)) / (p.k - q.k);
-        if (y > a && y < b) cuts.push(y);
-        active[v + 1] = p;
-      }
-      active[v + 1] = q;
-    }
-    let from = a;
-    for (const y of cuts.sort((p, q) => p - q)) {
-      if (y > from) strip(from, y);
-      from = Math.max(from, y);
-    }
-    strip(from, b);
-  }
-  return area;
+  const e = 1e-9 * (Math.abs(x0) + Math.abs(x1));
+  return [x0 - e, y0, x1 + e, y1];
 }
 
 function inside(x: number, y: number, c: readonly number[]): boolean {
