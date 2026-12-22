@@ -214,6 +214,18 @@ export function setupPageOptions(p: PageSetup | undefined, mono = false): PageOp
   return pageOptions({ what: 'layouts', paper: '', landscape: true, scale: '1:1', format: 'pdf', margin: 5, ...setupPlotSettings(p, mono) });
 }
 
+/** 쪽을 180° 돌린다(대칭으로 플롯) */
+export function turnPage(p: Page): void {
+  const W = p.width;
+  const H = p.height;
+  for (const L of p.layers) {
+    const m = L.m;
+    L.m = [-m[0], -m[1], -m[2], -m[3], W - m[4], H - m[5]];
+    if (L.clipPx) L.clipPx = [W - L.clipPx[2], H - L.clipPx[3], W - L.clipPx[0], H - L.clipPx[1]];
+    if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => (i & 1 ? H - v : W - v));
+  }
+}
+
 /** 배치의 페이지 설정이 고른 플롯 영역(범위·윈도우·뷰)과 그 축척·간격띄우기. 배치 전체면 null — 용지 그대로 그린다 */
 function sheetSettings(st: DocState, key: string): PlotSettings | null {
   const p = st.layoutFor(key)?.plot;
@@ -252,10 +264,13 @@ export async function layoutSheet(app: PlotHost, st: DocState, key: string, unit
   const space = tableKey(key);
   const s = sheetSettings(st, space);
   const view = s && layoutView(app, st, space, s, unitsPerMm);
-  return layoutPage(st, space, unitsPerMm, view && s.area === 'extents' ? { ...opt, wholeEdges: true } : opt, view ?? undefined);
+  const page = layoutPage(st, space, unitsPerMm, view && s.area === 'extents' ? { ...opt, wholeEdges: true } : opt, view ?? undefined);
+  // 거꾸로 놓은(DXF 73 = 2 · 3) 배치는 PLOT처럼 쪽을 돌린다(759차 — 전에는 게시와 PDF 변환이 바로 냈다)
+  if (page && (st.layoutFor(space)?.plot.rotation ?? 0) & 2) turnPage(page);
+  return page;
 }
 
-/** 설정대로 쪽들을 그린다(장면이 없으면 그려 온다). 간격띄우기·거꾸로·스탬프·매수는 plot.ts plotPages가 덧댄다. drew는 쪽 하나를 그릴 때마다(진행 — 716차) */
+/** 설정대로 쪽들을 그린다(장면이 없으면 그려 온다). 간격띄우기·스탬프·매수와 한 쪽의 거꾸로는 plot.ts plotPages가 덧댄다. drew는 쪽 하나를 그릴 때마다(진행 — 716차) */
 export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, unitsPerMm: number, drew?: () => Promise<void>): Promise<Page[]> {
   await app.edits.flush(st);
   const opt = pageOptions(s);

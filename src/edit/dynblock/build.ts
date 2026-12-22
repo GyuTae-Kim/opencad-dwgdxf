@@ -459,10 +459,19 @@ function dropOldRepresentation(doc: CadDocument, ref: DynRef, ins: InsertEntity)
 function followAttribs(doc: CadDocument, ins: InsertEntity, ref: DynRef, ev: DynEval): AttribEntity[] {
   const W = insertAffine(ref.defBlock, ins);
   const Wi = affInv(W);
-  const byTag = new Map<string, (typeof ev.items)[number]>();
-  for (const x of ev.items) if (x.entity.type === 'ATTDEF' && !byTag.has((x.entity as AttribEntity).tag.toUpperCase())) byTag.set((x.entity as AttribEntity).tag.toUpperCase(), x);
+  // 같은 태그가 여럿이면 차례대로 짝짓는다(759차 — 전에는 모두 첫 속성 정의를 따라가 둘째 값이 엉뚱하게 움직이거나 숨었다)
+  const byTag = new Map<string, (typeof ev.items)[number][]>();
+  for (const x of ev.items)
+    if (x.entity.type === 'ATTDEF') {
+      const k = (x.entity as AttribEntity).tag.toUpperCase();
+      byTag.set(k, [...(byTag.get(k) ?? []), x]);
+    }
+  const seen = new Map<string, number>();
   return ins.attribs.map((a0) => {
-    const it = byTag.get(a0.tag.toUpperCase());
+    const k = a0.tag.toUpperCase();
+    const n = seen.get(k) ?? 0;
+    seen.set(k, n + 1);
+    const it = byTag.get(k)?.[n] ?? byTag.get(k)?.[0];
     if (!it) return a0;
     let a = cloneEntity(a0);
     const m = ev.moved.get(it.index);

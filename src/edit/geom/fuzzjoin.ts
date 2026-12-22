@@ -3,7 +3,7 @@
  * 끝점 사이 틈이 퍼지 거리 이하인 폴리선 끝끼리 맞붙여, 뒤이은 결합(joinEntities)이 하나로 잇게 한다.
  *
  * - 연장(E): 두 끝 세그먼트(직선)를 늘이거나 잘라 두 직선이 만나는 점에서 잇는다. 한 직선 위에서 마주 보면 한쪽을 늘인다.
- *   끝 세그먼트가 호이거나 두 직선이 평행(어긋남)하면 잇지 않는다.
+ *   끝 세그먼트가 호이거나 두 직선이 평행(어긋남)하거나, 만나는 점까지 자르면 끝 세그먼트가 사라지면 잇지 않는다.
  * - 추가(A): 두 끝 사이에 직선 세그먼트를 더한다.
  * - 모두(B): 늘일 수 있으면 늘이고, 아니면 직선을 더한다.
  *
@@ -11,6 +11,7 @@
  */
 import type { Entity, LineEntity, Vec2 } from '../../core/model';
 import { type PV, type PolyEntity, frameVerts, is3d, isClosed, toOcs, vertexPoint, withVerts } from './pedit';
+import { joinTol } from './join';
 import { isPlanarExt, planZ } from './ocs';
 
 export type JoinType = 'E' | 'A' | 'B';
@@ -21,6 +22,8 @@ interface End {
   p: Vec2;
   /** 끝 세그먼트가 직선이면 바깥 방향 단위 벡터 */
   dir: Vec2 | null;
+  /** 끝 세그먼트의 길이 */
+  len: number;
 }
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -33,7 +36,6 @@ const unit = (a: Vec2, b: Vec2): Vec2 | null => {
 export function fuzzJoinPrep(polys: readonly PolyEntity[], fuzz: number, type: JoinType): { polys: PolyEntity[]; bridges: LineEntity[]; joined: number } {
   const verts = polys.map((e) => frameVerts(e));
   const ends: End[] = [];
-  let size = 1;
   polys.forEach((e, i) => {
     const vs = verts[i]!;
     if (isClosed(e) || vs.length < 2) return;
@@ -41,11 +43,13 @@ export function fuzzJoinPrep(polys: readonly PolyEntity[], fuzz: number, type: J
     const w = (v: PV) => vertexPoint(e, v);
     const p0 = w(vs[0]!);
     const pn = w(vs[n - 1]!);
-    size = Math.max(size, Math.abs(p0.x), Math.abs(p0.y), Math.abs(pn.x), Math.abs(pn.y));
-    ends.push({ i, atStart: true, p: p0, dir: vs[0]!.bulge === 0 ? unit(p0, w(vs[1]!)) : null });
-    ends.push({ i, atStart: false, p: pn, dir: vs[n - 2]!.bulge === 0 ? unit(pn, w(vs[n - 2]!)) : null });
+    const p1 = w(vs[1]!);
+    const pm = w(vs[n - 2]!);
+    ends.push({ i, atStart: true, p: p0, dir: vs[0]!.bulge === 0 ? unit(p0, p1) : null, len: dist(p0, p1) });
+    ends.push({ i, atStart: false, p: pn, dir: vs[n - 2]!.bulge === 0 ? unit(pn, pm) : null, len: dist(pn, pm) });
   });
-  const tol = size * 1e-9;
+  // 이보다 가까우면 결합(joinEntities)이 닿은 것으로 잇는다
+  const tol = joinTol(ends.map((e) => e.p));
   const pairs: [number, number, number][] = [];
   for (let a = 0; a < ends.length; a++)
     for (let b = a + 1; b < ends.length; b++) {
@@ -120,7 +124,9 @@ function extendMeet(A: End, B: End, gap: number): Vec2 | null {
   const t = (w.x * db.y - w.y * db.x) / den;
   const X = { x: A.p.x + da.x * t, y: A.p.y + da.y * t };
   if (dist(X, A.p) > limit || dist(X, B.p) > limit) return null;
-  return X;
+  // 자르는 길이가 끝 세그먼트 길이 이상이면 세그먼트가 사라지거나 거꾸로 선다(759차)
+  const cut = (e: End) => (e.p.x - X.x) * e.dir!.x + (e.p.y - X.y) * e.dir!.y;
+  return cut(A) < A.len * (1 - 1e-9) && cut(B) < B.len * (1 - 1e-9) ? X : null;
 }
 
 /**

@@ -93,6 +93,28 @@ export function snapToValueSet(vs: ValueSet, value: number, drawn: number | null
   return v;
 }
 
+/**
+ * 각도(라디안)를 값 집합에 맞춘다: 한 바퀴 차이는 같은 각이다(759차 — 전에는 −90°를 0°·270° 목록에서 0°로, 0°~270° 범위에서
+ * 끈 200°(그립은 −160°로 읽는다)를 0°로 보냈다). 거리처럼 그려진 각도도 허용 값이다
+ */
+export function snapAngle(vs: ValueSet, angle: number, drawn: number): number {
+  if (!vs.type) return angle;
+  const T = 2 * Math.PI;
+  const norm = (a: number) => ((a % T) + T) % T;
+  let best = angle;
+  let gap = Infinity;
+  for (const k of [0, -T, T])
+    for (const d of vs.type & 8 ? [norm(drawn), norm(drawn) - T] : [null]) {
+      const a = norm(angle) + k;
+      const v = snapToValueSet(vs, a, d);
+      if (Math.abs(v - a) < gap - 1e-12) {
+        gap = Math.abs(v - a);
+        best = v;
+      }
+    }
+  return best;
+}
+
 /** 값 집합의 고를 수 있는 값(목록 + 그려진 값, 오름차순). 목록이 아니면 빈 배열 */
 export function valueChoices(vs: ValueSet, drawn: number | null): number[] {
   if (!(vs.type & 8) || !vs.list.length) return [];
@@ -231,6 +253,8 @@ export class DynEval {
   /** 배열 사본(원본 뒤에 붙는다). finish가 지금 값으로 다시 만든다 */
   copies: WorkItem[];
   readonly values: RefValues;
+  /** 정의 객체(그린 그대로) — 신축 틀에 든 점은 여기서 정한다 */
+  private readonly drawn = new Map<string, Entity>();
   /** ETag 색인 → 블록 좌표에서 통째로 적용된 변환(속성 따라가기용) */
   readonly moved = new Map<number, Affine>();
   /** 값이 바뀐 노드 id(캐시 갱신) */
@@ -252,7 +276,19 @@ export class DynEval {
     this.items = all.filter((it) => !it.copy);
     this.copies = all.filter((it) => it.copy);
     for (const it of this.items) if (it.defHandle) this.byDef.set(it.defHandle, it);
+    for (const e of ref.defBlock.entities) this.drawn.set(e.handle.toUpperCase(), e);
     this.values = cloneValues(ref.values);
+  }
+
+  /**
+   * 신축 틀(정의 좌표) 안에 든 신축점의 번호. 정의 객체에서 정하므로 이미 늘리거나 돌리거나 뒤집은 참조에서도 같은 점이다
+   * (759차 — 전에는 지금 모양을 처음 틀에 대어, 한 번 늘린 뒤 다시 바꾸면 틀 밖으로 나간 점이 움직이지 않았다)
+   */
+  private insideFrame(h: string, frame: readonly { x: number; y: number }[]): number[] {
+    const e = this.drawn.get(h.toUpperCase());
+    const pts = e ? stretchPoints(e) : null;
+    if (!pts) throw new DynError(MSG_UNSUPPORTED);
+    return pts.flatMap((q, i) => (pointInPolygon(q, frame) ? [i] : []));
   }
 
   /** 정의 핸들의 작업 객체 */
@@ -300,6 +336,12 @@ export class DynEval {
 
   lookupValue(p: LookupParam): string {
     return this.values.get(p.id)?.value ?? '';
+  }
+
+  /** 동작을 부르는 매개변수의 지금 방향(라디안) */
+  private paramAngle(a: MoveAction): number {
+    const [p, q] = this.points(a.x.node || a.y.node);
+    return p && q ? Math.atan2(q.y - p.y, q.x - p.x) : 0;
   }
 
   /** 정의가 그려진 거리 */
@@ -465,15 +507,8 @@ export class DynEval {
           return;
         }
         const bound = new Map(a.bindings.map((b) => [b.handle, b.points]));
-        // 묶음이 없는 신축(예전 형식): 틀 안의 신축점(정의 좌표의 틀 — 처음 평가에서 정확하다)
-        if (!a.bindings.length && a.frame.length >= 3)
-          for (const h of a.entities) {
-            const it = this.item(h);
-            const pts = it ? stretchPoints(it.entity) : null;
-            if (!it) continue;
-            if (!pts) throw new DynError(MSG_UNSUPPORTED);
-            bound.set(h.toUpperCase(), pts.flatMap((q, i) => (pointInPolygon(q, a.frame) ? [i] : [])));
-          }
+        // 묶음이 없는 신축(예전 형식): 틀 안의 신축점
+        if (!a.bindings.length && a.frame.length >= 3) for (const h of a.entities) if (this.item(h)) bound.set(h.toUpperCase(), this.insideFrame(h, a.frame));
         for (const h of new Set([...a.entities, ...a.bindings.map((b) => b.handle)])) {
           const it = this.item(h);
           if (!it) continue;
@@ -723,7 +758,7 @@ export class DynEval {
   /**
    * 극좌표 신축: 끝점의 거리 변화 Δd(지금 방향 u)와 각도 변화 Δθ(첫 점 둘레).
    * 신축 객체(332, 없으면 선택 집합)마다 틀 안의 신축점은 u·Δd만큼 옮긴 뒤 객체 전체를 Δθ 돌린다 — 틀 안에 다 들면
-   * 통째로 옮겨 돌고, 하나도 없으면 돌기만 한다. 틀은 정의 좌표라 지금 매개변수 상태로 옮겨서 쓴다.
+   * 통째로 옮겨 돌고, 하나도 없으면 돌기만 한다. 틀은 정의 좌표라 정의 객체에 댄다.
    * 점이 묶인 객체(72)가 있거나 첫 점이 움직이면 지원하지 않는다(그 DXF 코드·뜻을 확인하지 못했다).
    */
   private polarStretch(a: OtherAction, param: DynParam, old: Vec3[], now: Vec3[]): void {
@@ -731,16 +766,7 @@ export class DynEval {
     const [a0, b0] = old;
     const [a1, b1] = now;
     if (!a0 || !b0 || !a1 || !b1 || len(sub(a1, a0)) > EPS) throw new DynError(MSG_UNSUPPORTED);
-    const polarMap = (p0: Vec3, q0: Vec3, p1: Vec3, q1: Vec3): Affine => {
-      const d0 = len(sub(q0, p0));
-      const u = d0 > EPS ? mul(sub(q0, p0), 1 / d0) : { x: 1, y: 0, z: 0 };
-      const dd = len(sub(q1, p1)) - d0;
-      const th = Math.atan2(q1.y - p1.y, q1.x - p1.x) - Math.atan2(q0.y - p0.y, q0.x - p0.x);
-      return affMul(affRotate(th, p1), affMul(affTranslate(p1.x - p0.x, p1.y - p0.y), affTranslate(u.x * dd, u.y * dd)));
-    };
-    // 정의 상태 → 지금(바꾸기 전) 상태로 틀을 옮긴다
-    const toOld = polarMap(param.base, param.end, a0, b0);
-    const f = a.frame.map((q) => xf(toOld, { x: q.x, y: q.y, z: 0 }));
+    const f = a.frame;
     const poly =
       f.length === 2
         ? [
@@ -761,10 +787,8 @@ export class DynEval {
     for (const h of handles) {
       const it = this.item(h);
       if (!it) continue;
-      const pts = stretchPoints(it.entity);
-      if (!pts) throw new DynError(MSG_UNSUPPORTED);
-      const inside = pts.flatMap((q, i) => (pointInPolygon(q, poly) ? [i] : []));
-      if (inside.length === pts.length) {
+      const inside = this.insideFrame(h, poly);
+      if (inside.length === stretchPoints(it.entity)?.length) {
         if (turns || len(delta) > EPS) this.transformItem(it, full);
         continue;
       }
@@ -842,11 +866,25 @@ export class DynEval {
     const [a, b] = this.points(p.id);
     if (!a || !b || len(sub(b, a)) < EPS) throw new DynError(MSG_UNSUPPORTED);
     const m = affMirror(a, b);
+    const axis = Math.atan2(b.y - a.y, b.x - a.x);
     this.constrainedRun(() => {
       for (const act of actionsOf(this.def, p.id)) {
         if (act.kind !== 'flip') throw new DynError(MSG_UNSUPPORTED);
         this.transformEntities(act.entities, m);
+        // 뒤집기에 함께 고른 이동·신축 동작: 매개변수 방향에서 잰 각도 간격띄우기도 대칭한 방향으로(759차 — 전에는 그대로라,
+        // 간격띄우기가 있는 블록은 뒤집은 뒤 늘리면 뒤집힌 객체와 반대쪽으로 움직였다)
+        const turned = act.nodes.flatMap((n) => {
+          const t = this.def.actions.find((x) => x.id === n && (x.kind === 'move' || x.kind === 'stretch')) as MoveAction | undefined;
+          return t ? [{ t, dir: this.paramAngle(t) }] : [];
+        });
         for (const n of act.nodes) this.transformNode(n, m, p.id);
+        for (const { t, dir } of turned) {
+          const v = this.values.get(t.id) ?? {};
+          v.angle = 2 * axis - dir - (v.angle ?? t.angle) - this.paramAngle(t);
+          v.angle = Math.atan2(Math.sin(v.angle), Math.cos(v.angle));
+          this.values.set(t.id, v);
+          this.changedNodes.add(t.id);
+        }
       }
     });
     this.values.get(p.id)!.flipped = flipped;
@@ -951,7 +989,7 @@ export class DynEval {
     const [a, b] = old;
     if (!a || !b) throw new DynError(MSG_UNSUPPORTED);
     let t = angle;
-    if (!opt.exact && p.values.type) t = snapToValueSet(p.values, t, null);
+    if (!opt.exact) t = snapAngle(p.values, t, Math.atan2(p.end.y - p.base.y, p.end.x - p.base.x));
     let delta = t - Math.atan2(b.y - a.y, b.x - a.x);
     delta = Math.atan2(Math.sin(delta), Math.cos(delta));
     if (Math.abs(delta) < 1e-12) return false;
@@ -1003,7 +1041,7 @@ export class DynEval {
     }
     if (angle !== undefined) {
       if (!Number.isFinite(angle)) throw new DynError('각도가 올바르지 않습니다.');
-      t = !opt.exact && p.angleValues.type ? snapToValueSet(p.angleValues, angle, null) : angle;
+      t = opt.exact ? angle : snapAngle(p.angleValues, angle, Math.atan2(p.end.y - p.base.y, p.end.x - p.base.x));
     }
     let delta = t - t0;
     delta = Math.atan2(Math.sin(delta), Math.cos(delta));

@@ -8629,6 +8629,7 @@
   "회전 선형·정렬 치수의 화살촉만 반전할 수 있습니다(눈금·작은 점 꼴은 빼고).": "Nur Pfeilspitzen gedrehter linearer und ausgerichteter Bemaßungen können umgekehrt werden (außer Schrägstrich- und kleinen Punktformen).",
   "회전 수 = {0} 비틀기={1}": "Anzahl der Rotationen = {0} Drehung = {1}",
   "회전 수 입력 <{0}>:": "Anzahl der Rotationen eingeben <{0}>:",
+  "회전 수를 정한 나선에는 회전 높이를 지정할 수 없습니다.": "Für eine Spirale mit festgelegter Anzahl der Rotationen kann keine Rotationshöhe angegeben werden.",
   "회전 수는 0보다 크고 500 이하여야 합니다.": "Die Anzahl der Rotationen muss größer als 0 und kleiner oder gleich 500 sein.",
   "회전 지정 <{0}>:": "Rotation festlegen <{0}>:",
   "회전 화면상에 지정": "Rotation auf dem Bildschirm festlegen",

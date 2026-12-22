@@ -4,7 +4,7 @@
  *
  * - 맞춤(F): 정점마다 접선(이웃 두 정점과 지나는 원의 접선)을 정하고 세그먼트마다 두 호(이중 호)로 잇는다.
  *   2D POLYLINE(70 비트 2)이 되고, 더한 정점은 VERTEX 70 비트 1이다.
- * - 스플라인(S): 정점을 조정점으로 하는 2차(SPLINETYPE 5)·3차(6) 균일 B 스플라인을 SPLINESEGS로 나눈 꺾은선.
+ * - 스플라인(S): 정점을 조정점으로 하는 2차(SPLINETYPE 5)·3차(6) 균일 B 스플라인을 SPLINESEGS로 나눈 꺾은선(음수면 그 수로 나눈 호 — 759차).
  *   2D·3D POLYLINE(70 비트 4, 75 = 5·6)이 되고, 틀 정점은 VERTEX 70 비트 16, 만든 정점은 8이다.
  * - 비곡선화(D): 맞춤·스플라인이 더한 정점을 지우고 틀을 되살린다. 모든 세그먼트를 직선으로.
  * 맞춤·스플라인 폴리선을 닫기·열기·폭·정점 편집·반전하면 틀을 고친 뒤 다시 맞춘다.
@@ -13,8 +13,8 @@ import type { ArcEntity, Entity, LineEntity, LwPolylineEntity, LwVertex, PolyVer
 import { clampedKnots } from '../../geom/curves';
 import { lwPoints, lwVertices, packLw, packLwPoints } from '../../core/lwpoly';
 import { packPoly, polyDrawnPoints, polyVertices, setPolyVertices } from '../../core/polyverts';
-import { type Affine, ccwSweep, cross, dist, dot, norm, rot90, sub, sweepToBulge } from './math';
-import { domain, nurbsPoint } from './nurbs';
+import { type Affine, ccwSweep, cross, dist, dot, len, norm, rot90, sub, sweepToBulge } from './math';
+import { domain, nurbsDeriv, nurbsPoint } from './nurbs';
 import { inherit, splineNurbs } from './path';
 import { planProj } from './ocs';
 import { affApply } from './math';
@@ -64,8 +64,11 @@ export function frameVerts(e: PolyEntity): PV[] {
   else if (fk === 'fit') vs = ev.filter((v) => !(v.flags & 1) && !(v.flags & 16));
   else vs = ev.filter((v) => !(v.flags & 16));
   if (fk === 'spline' && vs.length < 2) vs = ev.filter((v) => !(v.flags & 8));
+  // 맞춤이 세그먼트를 둘로 나눠 앞 조각의 끝 폭은 가운데 폭이다. 원래 끝 폭은 더한 정점(비트 1)이 지닌다(759차 — 전에는 맞춤을 풀거나 고칠 때마다 끝 폭이 줄었다)
+  const ends = new Map<PolyVertex, number>();
+  if (fk === 'fit') ev.forEach((v, i) => i && v.flags & 1 && !(ev[i - 1]!.flags & 1) && ends.set(ev[i - 1]!, v.endWidth));
   return vs.map((v) => {
-    const pv: PV = { x: v.location.x, y: v.location.y, z: v.location.z, bulge: fk === 'none' ? v.bulge : 0, sw: v.startWidth, ew: v.endWidth };
+    const pv: PV = { x: v.location.x, y: v.location.y, z: v.location.z, bulge: fk === 'none' ? v.bulge : 0, sw: v.startWidth, ew: ends.get(v) ?? v.endWidth };
     if (v.flags & 2 && typeof v.tangent === 'number' && e.kind === '2d') pv.tan = v.tangent;
     return pv;
   });
@@ -238,7 +241,7 @@ export function straightenBetween(e: PolyEntity, i0: number, j0: number, splines
   return editFrame(e, out, isClosed(e), splinesegs);
 }
 
-/** 정점 편집 접선(T): 정점 i에 곡선 맞춤 접선 방향(라디안, null이면 지움). 경량 폴리선은 2D 폴리선이 된다(접선을 담을 수 있게) */
+/** 정점 편집 접선(T): 정점 i에 곡선 맞춤 접선 방향(평면도 WCS 라디안, null이면 지움). 경량 폴리선은 2D 폴리선이 된다(접선을 담을 수 있게) */
 export function setVertexTangent(e: PolyEntity, i: number, angle: number | null, splinesegs = 8): PolyEntity | null {
   if (is3d(e)) return null;
   const pl = toPolyline2d(e);
@@ -246,7 +249,12 @@ export function setVertexTangent(e: PolyEntity, i: number, angle: number | null,
   if (i < 0 || i >= vs.length) return null;
   const out = vs.map((v) => ({ ...v }));
   if (angle === null) delete out[i]!.tan;
-  else out[i]!.tan = angle;
+  else {
+    // 정점의 접선은 OCS 각도다(759차 — 전에는 뒤집힌 평면의 폴리선에서 좌우가 반대였다)
+    const o = toOcs(pl, { x: 0, y: 0 });
+    const q = toOcs(pl, { x: Math.cos(angle), y: Math.sin(angle) });
+    out[i]!.tan = Math.atan2(q.y - o.y, q.x - o.x);
+  }
   return editFrame(pl, out, isClosed(pl), splinesegs);
 }
 
@@ -268,47 +276,37 @@ export function setSegmentWidth(e: PolyEntity, i: number, sw: number, ew: number
 
 /** 세 점을 지나는 원 위에서 점 x의 진행 방향 접선(a → b → c 순서). 일직선이면 null */
 function circleTangent(a: Vec2, b: Vec2, c: Vec2, x: Vec2): Vec2 | null {
-  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-  const scale = Math.max(dist(a, b), dist(b, c), 1e-300);
+  // 가운데 점에서 잰다(759차 — 측량 좌표의 제곱을 빼면 자릿수가 모자라 중심이 엉뚱한 데로 갔다)
+  const p = sub(a, b);
+  const q = sub(c, b);
+  const d = 2 * cross(p, q);
+  const scale = Math.max(len(p), len(q), 1e-300);
   if (Math.abs(d) < 1e-12 * scale * scale) return null;
-  const a2 = a.x * a.x + a.y * a.y;
-  const b2 = b.x * b.x + b.y * b.y;
-  const c2 = c.x * c.x + c.y * c.y;
-  const o = { x: (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d, y: (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d };
-  const ccw = cross(sub(b, a), sub(c, b)) > 0;
-  const t = norm(rot90(sub(x, o)));
+  const pp = dot(p, p);
+  const qq = dot(q, q);
+  const o = { x: (pp * q.y - qq * p.y) / d, y: (qq * p.x - pp * q.x) / d };
+  const ccw = cross(q, p) > 0;
+  const t = norm(rot90(sub(sub(x, b), o)));
   return ccw ? t : { x: -t.x, y: -t.y };
 }
 
-/** 정점마다 맞춤 접선 */
-export function fitTangents(pts: readonly Vec2[], closed: boolean): Vec2[] {
+/** 정점마다 맞춤 접선. 겹친 이웃 정점(끝점을 처음에 겹쳐 그린 닫힌 폴리선 등)은 한 점으로 본다(759차 — 전에는 그 자리의 접선이 틀어졌다) */
+export function fitTangents(all: readonly Vec2[], closed: boolean): Vec2[] {
+  const pts: Vec2[] = [];
+  const at = all.map((p) => {
+    if (!pts.length || dist(pts[pts.length - 1]!, p) > 0) pts.push(p);
+    return pts.length - 1;
+  });
+  if (closed && pts.length > 1 && dist(pts[0]!, pts[pts.length - 1]!) === 0) pts.pop();
   const n = pts.length;
-  const out: Vec2[] = [];
-  for (let i = 0; i < n; i++) {
-    let a: Vec2;
-    let b: Vec2;
-    let c: Vec2;
-    let at: Vec2;
-    if (closed || (i > 0 && i < n - 1)) {
-      a = pts[(i - 1 + n) % n]!;
-      b = pts[i]!;
-      c = pts[(i + 1) % n]!;
-      at = b;
-    } else if (i === 0) {
-      a = pts[0]!;
-      b = pts[1]!;
-      c = pts[Math.min(2, n - 1)]!;
-      at = a;
-    } else {
-      a = pts[Math.max(0, n - 3)]!;
-      b = pts[n - 2]!;
-      c = pts[n - 1]!;
-      at = c;
-    }
-    const t = n >= 3 ? circleTangent(a, b, c, at) : null;
-    out.push(t ?? norm(sub(c, a)));
-  }
-  return out;
+  const P = (i: number) => pts[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))]!;
+  const tan = pts.map((p, i) => {
+    // 열린 끝은 끝의 세 점을 지나는 원의 그 끝 접선
+    const m = closed ? i : Math.max(1, Math.min(n - 2, i));
+    const [a, b, c] = [P(m - 1), P(m), P(m + 1)];
+    return (n >= 3 && circleTangent(a, b, c, p)) || norm(sub(c, a));
+  });
+  return at.map((i) => tan[i % n]!);
 }
 
 /** 각 a → b의 부호 있는 각도 */
@@ -318,7 +316,8 @@ function signedAngle(a: Vec2, b: Vec2): number {
 
 /**
  * P0(접선 t0) → P1(접선 t1) 이중 호: 이음점과 두 호의 볼록도.
- * 같은 길이 d로 접선을 따라 나간 두 점의 가운데가 이음점이다.
+ * 같은 길이 d로 접선을 따라 나간 두 점의 가운데가 이음점이다. 두 접선이 나란하면 이음점은 늘 현의 가운데이고(d가 끝없어도),
+ * 현에 수직이면 반원 둘이다(759차 — 전에는 곧은 선으로 이어 접선이 맞지 않았다).
  */
 export function biarc(p0: Vec2, t0: Vec2, p1: Vec2, t1: Vec2): { j: Vec2; b0: number; b1: number } {
   const v = sub(p1, p0);
@@ -326,19 +325,19 @@ export function biarc(p0: Vec2, t0: Vec2, p1: Vec2, t1: Vec2): { j: Vec2; b0: nu
   const t = { x: t0.x + t1.x, y: t0.y + t1.y };
   const vt = dot(v, t);
   const denom = 2 * (1 - dot(t0, t1));
-  let d: number;
-  if (Math.abs(denom) < 1e-12) {
-    const vt1 = dot(v, t1);
-    d = Math.abs(vt1) > 1e-300 ? vv / (4 * vt1) : 0;
-  } else d = (-vt + Math.sqrt(Math.max(0, vt * vt + denom * vv))) / denom;
+  const root = Math.sqrt(Math.max(0, vt * vt + denom * vv));
+  const d = vt > 0 ? vv / (vt + root) : denom < 1e-12 ? 0 : (root - vt) / denom;
   const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
-  if (!(d > 0) || !Number.isFinite(d)) return { j: mid, b0: 0, b1: 0 };
-  const j = { x: (p0.x + p1.x + d * (t0.x - t1.x)) / 2, y: (p0.y + p1.y + d * (t0.y - t1.y)) / 2 };
-  const c0 = sub(j, p0);
-  const c1 = sub(p1, j);
+  if (!Number.isFinite(d) || !(vv > 0)) return { j: mid, b0: 0, b1: 0 };
+  // p0에서 잰 이음점(측량 좌표에서도 자릿수를 잃지 않게)
+  const c0 = { x: (v.x + d * (t0.x - t1.x)) / 2, y: (v.y + d * (t0.y - t1.y)) / 2 };
+  const c1 = sub(v, c0);
   if (dot(c0, c0) < 1e-24 * vv || dot(c1, c1) < 1e-24 * vv) return { j: mid, b0: 0, b1: 0 };
+  const j = { x: p0.x + c0.x, y: p0.y + c0.y };
   const s0 = 2 * signedAngle(t0, c0);
   const s1 = 2 * signedAngle(c1, t1);
+  // 접선이 현을 곧장 거슬러 가면(한 바퀴) 호로 나타낼 수 없다
+  if (Math.max(Math.abs(s0), Math.abs(s1)) > 2 * Math.PI - 1e-6) return { j: mid, b0: 0, b1: 0 };
   return { j, b0: sweepToBulge(s0), b1: sweepToBulge(s1) };
 }
 
@@ -402,10 +401,10 @@ export function fitPolyline(e0: PolyEntity): PolyEntity {
 // 스플라인 맞춤
 // ---------------------------------------------------------------------------
 
-/** 틀 정점(조정점)의 균일 B 스플라인 위 점들. 닫힌 틀은 주기 곡선 */
-export function splineFitPoints(ctrl: readonly Vec3[], degree: 2 | 3, closed: boolean, segs: number): Vec3[] {
+/** 틀 정점(조정점)의 균일 B 스플라인 위 점들과 그 점의 접선. 닫힌 틀은 주기 곡선 */
+export function splineFitPoints(ctrl: readonly Vec3[], degree: 2 | 3, closed: boolean, segs: number): { p: Vec3; t: Vec2 }[] {
   const n = ctrl.length;
-  if (n < 2) return ctrl.map((p) => ({ ...p }));
+  if (n < 2) return ctrl.map((p) => ({ p: { ...p }, t: { x: 0, y: 0 } }));
   const p = Math.min(degree, closed ? n - 1 : n - 1);
   const s = Math.max(1, Math.min(1024, Math.round(Math.abs(segs) || 8)));
   let P: Vec3[];
@@ -421,20 +420,33 @@ export function splineFitPoints(ctrl: readonly Vec3[], degree: 2 | 3, closed: bo
   const c = { degree: p, knots: U, ctrl: P };
   const [a, b] = domain(c);
   const total = closed && n >= 3 ? n * s : (n - 1) * s;
-  const out: Vec3[] = [];
+  const out: { p: Vec3; t: Vec2 }[] = [];
   const last = closed && n >= 3 ? total - 1 : total;
-  for (let i = 0; i <= last; i++) out.push(nurbsPoint(c, a + ((b - a) * i) / total));
+  for (let i = 0; i <= last; i++) {
+    const u = a + ((b - a) * i) / total;
+    out.push({ p: nurbsPoint(c, u), t: norm(nurbsDeriv(c, u)) });
+  }
   return out;
 }
 
-/** 스플라인 맞춤(type 5 = 2차, 6 = 3차) */
+/**
+ * 스플라인 맞춤(type 5 = 2차, 6 = 3차). segs(SPLINESEGS)가 음수면 그 수로 나눈 점들을 맞춤 곡선처럼 호로 잇는다
+ * (759차 — SPLINESEGS 도움말. 호의 접선은 스플라인의 접선. 3D 폴리선은 호를 담지 못해 선분 그대로)
+ */
 export function splinePolyline(e0: PolyEntity, type: 5 | 6, segs = 8): PolylineEntity {
   const e = toPolyline2d(e0);
   const vs = frameVerts(e);
   const closed = isClosed(e);
   const d3 = e.kind === '3d';
   const ctrl = vs.map((v) => ({ x: v.x, y: v.y, z: d3 ? v.z : e.elevation }));
-  const pts = splineFitPoints(ctrl, type === 5 ? 2 : 3, closed, segs);
+  let pts = splineFitPoints(ctrl, type === 5 ? 2 : 3, closed, segs).map((q) => ({ ...q, b: 0 }));
+  if (segs < 0 && !d3)
+    pts = pts.flatMap((q, i) => {
+      const r = pts[i + 1] ?? (closed ? pts[0]! : null);
+      if (!r) return [q];
+      const arcs = biarc(q.p, q.t, r.p, r.t);
+      return [{ ...q, b: arcs.b0 }, { p: { ...arcs.j, z: 0 }, t: q.t, b: arcs.b1 }];
+    });
   // 폭: 첫 정점의 폭에서 마지막 정점의 폭으로 점점 변한다
   const w0 = vs[0]?.sw ?? 0;
   // 열린 폴리선의 끝 폭은 마지막 세그먼트의 끝 폭이다(마지막 정점의 칸은 그리지 않는 세그먼트의 것이라 0인 때가 많다 — 754차, 전에는 끝이 뾰족했다)
@@ -444,9 +456,9 @@ export function splinePolyline(e0: PolyEntity, type: 5 | 6, segs = 8): PolylineE
   const gen: PolyVertex[] = pts.map((q, i) => {
     const t0 = segCount > 0 ? Math.min(1, i / segCount) : 0;
     const t1 = segCount > 0 ? Math.min(1, (i + 1) / segCount) : 0;
-    return { location: { x: q.x, y: q.y, z: d3 ? q.z : e.elevation }, bulge: 0, startWidth: d3 ? 0 : w0 + (w1 - w0) * t0, endWidth: d3 ? 0 : w0 + (w1 - w0) * t1, flags: d3 ? 8 | 32 : 8 };
+    return { location: { x: q.p.x, y: q.p.y, z: d3 ? q.p.z : e.elevation }, bulge: q.b, startWidth: d3 ? 0 : w0 + (w1 - w0) * t0, endWidth: d3 ? 0 : w0 + (w1 - w0) * t1, flags: d3 ? 8 | 32 : 8 };
   });
-  const frame: PolyVertex[] = vs.map((v) => ({ location: { x: v.x, y: v.y, z: d3 ? v.z : e.elevation }, bulge: 0, startWidth: v.sw, endWidth: v.ew, flags: d3 ? 16 | 32 : 16 }));
+  const frame: PolyVertex[] = vs.map((v) => ({ location: { x: v.x, y: v.y, z: d3 ? v.z : e.elevation }, bulge: 0, startWidth: v.sw, endWidth: v.ew, ...tanOf(v), flags: d3 ? 16 | 32 : 16 | tanOf(v).flags }));
   return { ...e, flags: (e.flags & ~2) | 4, smoothType: type, ...packPoly([...gen, ...frame]) };
 }
 

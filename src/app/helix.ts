@@ -6,6 +6,7 @@ import { formatLength } from '../core/units';
 import { type HelixSpec, helixEntity, helixPreview } from '../edit/helix';
 import type { App, CommandContext } from './app';
 import { addEntities, currentProps } from './draw';
+import { ucsAngle } from './ucs';
 import type { Pt } from './view';
 
 /** 마지막에 쓴 값(AutoCAD처럼 다음 나선의 기본값) */
@@ -57,7 +58,7 @@ export function registerHelixCommands(app: App): void {
         center: { x: center.x, y: center.y, z: 0 },
         baseRadius: last.base,
         topRadius: last.top,
-        startAngle: 0,
+        startAngle: ucsAngle(app.active),
         turns: last.turns,
         height: last.height,
         ccw: last.ccw,
@@ -69,7 +70,8 @@ export function registerHelixCommands(app: App): void {
         ctx.print('반지름은 0보다 커야 합니다.', 'err');
         return;
       }
-      const startAngle = b.at ? Math.atan2(b.at.y - center.y, b.at.x - center.x) : 0;
+      // 반지름을 치면 시작점은 지금 UCS의 X축 쪽이다(759차 — 전에는 돌린 UCS에서도 WCS X축)
+      const startAngle = b.at ? Math.atan2(b.at.y - center.y, b.at.x - center.x) : ucsAngle(app.active);
       const base = b.r;
       // 상단 반지름 기본값은 기준 반지름(AutoCAD와 같다)
       const t = await radiusInput(ctx, '상단 반지름 지정', center, base, (q) => [{ pts: helixPreview(spec({ baseRadius: base, topRadius: Math.hypot(q.x - center.x, q.y - center.y), startAngle })) }]);
@@ -82,6 +84,19 @@ export function registerHelixCommands(app: App): void {
       let turns = last.turns;
       let ccw = last.ccw;
       let height = last.height;
+      /** 회전 높이(H)로 정한 한 바퀴의 높이 — 회전 수는 높이에서 나온다. 회전 수(T)를 정했으면 받지 않는다(HELIX 도움말, 759차) */
+      let pitch = 0;
+      let fixed = false;
+      const settle = (h: number): boolean => {
+        const n = pitch ? Math.abs(h / pitch) : turns;
+        if (!(n > 0 && n <= 500)) {
+          ctx.print('회전 수는 0보다 크고 500 이하여야 합니다.', 'err');
+          return false;
+        }
+        turns = n;
+        height = h;
+        return true;
+      };
       for (;;) {
         const preview = () => [{ pts: helixPreview(spec({ baseRadius: base, topRadius: top, startAngle, turns, ccw })) }];
         const r = await ctx.getPoint(`나선 높이 지정 또는 [축 끝점(A)/회전(T)/회전 높이(H)/비틀기(W)] <${f(height)}>:`, {
@@ -95,17 +110,20 @@ export function registerHelixCommands(app: App): void {
             { key: 'W', label: '비틀기' },
           ],
         });
-        if ('enter' in r) break;
+        if ('enter' in r) {
+          if (settle(height)) break;
+          continue;
+        }
         if ('point' in r) {
-          height = Math.hypot(r.point.x - center.x, r.point.y - center.y);
-          break;
+          if (settle(Math.hypot(r.point.x - center.x, r.point.y - center.y))) break;
+          continue;
         }
         if ('text' in r) {
           const v = parseFloat(r.text);
           if (Number.isFinite(v)) {
             // 음수 높이 허용(아래로 감긴다)
-            height = v;
-            break;
+            if (settle(v)) break;
+            continue;
           }
           ctx.print('숫자를 입력하거나 점을 지정하십시오.', 'err');
           continue;
@@ -115,18 +133,25 @@ export function registerHelixCommands(app: App): void {
           const v = await ctx.getPoint(`회전 수 입력 <${turns.toFixed(4)}>:`, { allowText: true, preferNumber: true });
           if ('text' in v) {
             const n = parseFloat(v.text);
-            if (Number.isFinite(n) && n > 0 && n <= 500) turns = n;
-            else ctx.print('회전 수는 0보다 크고 500 이하여야 합니다.', 'err');
+            if (Number.isFinite(n) && n > 0 && n <= 500) {
+              turns = n;
+              fixed = true;
+              pitch = 0;
+            } else ctx.print('회전 수는 0보다 크고 500 이하여야 합니다.', 'err');
           }
         } else if (k === 'H') {
+          if (fixed) {
+            ctx.print('회전 수를 정한 나선에는 회전 높이를 지정할 수 없습니다.', 'err');
+            continue;
+          }
           const v = await ctx.getPoint(`회전 사이의 거리 지정 <${f(turns > 0 ? height / turns : 0)}>:`, { allowText: true, preferNumber: true });
           if ('text' in v) {
             const n = parseFloat(v.text);
-            if (Number.isFinite(n)) {
-              // 회전 높이를 정하면 높이 = 회전 수 × 회전 높이
-              height = n * turns;
-              break;
-            }
+            if (Number.isFinite(n) && n !== 0) {
+              pitch = n;
+              // 미리보기와 기본 높이에서의 회전 수
+              if (height) turns = Math.min(500, Math.abs(height / n));
+            } else ctx.print('0이 아닌 값을 입력하십시오.', 'err');
           }
         } else if (k === 'W') {
           const v = await ctx.getPoint(`나선의 비틀기 방향 입력 [시계 방향(CW)/시계 반대 방향(CCW)] <${ccw ? 'CCW' : 'CW'}>:`, {
@@ -143,8 +168,8 @@ export function registerHelixCommands(app: App): void {
             const parts = v.text.split(',').map((s) => parseFloat(s));
             if (parts.length === 3 && parts.every(Number.isFinite)) {
               if (Math.hypot(parts[0]! - center.x, parts[1]! - center.y) > 1e-9) ctx.print('축은 Z 방향만 지원합니다. 축 끝점의 Z 좌표를 높이로 씁니다.');
-              height = parts[2]!;
-              break;
+              if (settle(parts[2]!)) break;
+              continue;
             }
           }
           ctx.print('축 끝점은 x,y,z로 입력하십시오(축은 Z 방향).', 'err');

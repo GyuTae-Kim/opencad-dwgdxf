@@ -333,7 +333,7 @@ function readAttribTail(or: ObjectReader, isDef: boolean, names: Names): AttribT
   }
   if (isDef) {
     if (ver >= R2010) r.RC();
-    out.prompt = r.TV();
+    out.prompt = decodeCadEscapes(r.TV());
   }
   return out;
 }
@@ -368,6 +368,8 @@ export function readEntity(or: ObjectReader, names: Names): ParsedEntity {
       const tail = readAttribTail(or, type === 'ATTDEF', names);
       const te = textEntity(type, b, t, style) as unknown as AttribEntity;
       te.tag = tail.tag;
+      // 값과 물음도 태그처럼 푼다(759차 — dxf/entities.ts attrib)
+      te.text = decodeCadEscapes(te.text);
       te.attFlags = tail.flags;
       if (tail.lock) te.lockPosition = true;
       if (tail.prompt !== undefined) te.prompt = tail.prompt;

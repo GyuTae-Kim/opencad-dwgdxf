@@ -52,6 +52,7 @@ import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../core/hatchedg
 import { EMPTY_F64, f64Of } from '../../core/f64pool';
 import { ACI_RGB, nearestAci, rawColorToCad } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
+import { decodeCadEscapes } from '../../core/codepage';
 import type { DxfRecord, TagValue } from './records';
 import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, str } from './tagutil';
 import { parseArcAlignedText } from './arctext';
@@ -526,7 +527,10 @@ function attrib(c: Common, type: 'ATTRIB' | 'ATTDEF'): AttribEntity {
   base.type = type;
   base.tag = name(mainTags.str(2, '', hasSub ? tagSub : undefined));
   base.attFlags = mainTags.int(70, 0, hasSub ? tagSub : undefined);
-  if (type === 'ATTDEF') base.prompt = mainTags.str(3, '', hasSub ? tagSub : undefined);
+  // 값과 물음은 표·목록·명령행에 그대로 보이는 한 줄 글이라 태그처럼 \U+XXXX를 푼다(759차 — 전에는 R2004 이하로 저장한 한글 속성이 다시 열면
+  // 속성 편집기에 \U+D55C로 보였다). 쓸 때는 그 판의 꼴로 다시 적는다
+  base.text = decodeCadEscapes(base.text);
+  if (type === 'ATTDEF') base.prompt = decodeCadEscapes(mainTags.str(3, '', hasSub ? tagSub : undefined));
   // R2010+는 하위 클래스 표지 바로 뒤에 280(버전)이 하나 더 있다. 잠금은 마지막 280이다.
   if (hasSub) {
     let lock: number | undefined;

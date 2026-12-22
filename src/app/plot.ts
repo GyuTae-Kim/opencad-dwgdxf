@@ -7,7 +7,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type Page, PT_PER_MM, baseName, download, exportPageSvg, pdfDocument } from './export';
 import { finePage } from './finepage';
-import { type PlotSettings, drawPages, layoutShift, styleSheetPlotStyle } from './plotpages';
+import { type PlotSettings, drawPages, layoutShift, styleSheetPlotStyle, turnPage } from './plotpages';
 import { dialog, h } from './ui/dom';
 import { namedPageSetups } from '../edit/script/pagesetup';
 import { type PageForm, layoutPlotOps, pageFields, pageFormOf, pageSettingsOf, plotViewNames, plotViewRect } from './pagesetup-ui';
@@ -104,7 +104,8 @@ export async function plotPages(app: App, st: DocState, s: PlotSettings, unitsPe
     const { x, y } = layoutShift(st, st.displaySpace, s);
     if (x || y) for (const p of pages) shiftPage(p, x * unitsPerMm, -y * unitsPerMm);
   }
-  if (s.upsideDown) for (const p of pages) turnPage(p);
+  // 여러 배치는 저마다의 페이지 설정대로 layoutSheet가 돌린다(759차 — 전에는 앞 플롯의 값으로 모든 배치를 돌리거나, 거꾸로 놓은 배치를 바로 냈다)
+  if (s.upsideDown && s.what !== 'layouts') for (const p of pages) turnPage(p);
   if (pages.length && plotStampOn()) await stampPages(app, st, s, pages, unitsPerMm);
   const n = Math.max(1, Math.min(99, Math.round(s.copies ?? 1)));
   if (n > 1) {
@@ -120,18 +121,6 @@ function shiftPage(p: Page, dx: number, dy: number): void {
     L.m = [L.m[0], L.m[1], L.m[2], L.m[3], L.m[4] + dx, L.m[5] + dy];
     if (L.clipPx) L.clipPx = [L.clipPx[0] + dx, L.clipPx[1] + dy, L.clipPx[2] + dx, L.clipPx[3] + dy];
     if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => v + (i & 1 ? dy : dx));
-  }
-}
-
-/** 쪽을 180° 돌린다(대칭으로 플롯) */
-function turnPage(p: Page): void {
-  const W = p.width;
-  const H = p.height;
-  for (const L of p.layers) {
-    const m = L.m;
-    L.m = [-m[0], -m[1], -m[2], -m[3], W - m[4], H - m[5]];
-    if (L.clipPx) L.clipPx = [W - L.clipPx[2], H - L.clipPx[3], W - L.clipPx[0], H - L.clipPx[1]];
-    if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => (i & 1 ? H - v : W - v));
   }
 }
 

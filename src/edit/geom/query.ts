@@ -360,20 +360,18 @@ export function reverseEntity(e: Entity): EditResult {
       const ev = polyVertices(e);
       const frame = ev.filter((v) => v.flags & 16);
       const drawn = ev.filter((v) => !(v.flags & 16));
-      const rev = reverseBulged(
-        drawn.map((v) => ({ x: v.location.x, y: v.location.y, bulge: v.bulge, startWidth: v.startWidth, endWidth: v.endWidth })),
-        (e.flags & 1) !== 0,
-      );
-      const order = reverseOrder(drawn.length, (e.flags & 1) !== 0);
-      setPolyVertices(r, [
-        ...order.map((k, i): PolyVertex => {
-          const v = drawn[k]!;
+      const closed = (e.flags & 1) !== 0;
+      const flip = (vs: PolyVertex[]): PolyVertex[] => {
+        const rev = reverseBulged(vs.map((v) => ({ x: v.location.x, y: v.location.y, bulge: v.bulge, startWidth: v.startWidth, endWidth: v.endWidth })), closed);
+        return reverseOrder(vs.length, closed).map((k, i): PolyVertex => {
+          const v = vs[k]!;
           const nv: PolyVertex = { ...v, location: { ...v.location }, bulge: rev[i]!.bulge, startWidth: rev[i]!.startWidth, endWidth: rev[i]!.endWidth };
           if (v.tangent !== undefined) nv.tangent = (v.tangent + Math.PI) % (Math.PI * 2);
           return nv;
-        }),
-        ...frame.reverse().map((v) => ({ ...v, location: { ...v.location } })),
-      ]);
+        });
+      };
+      // 스플라인 맞춤의 틀도 세그먼트마다의 폭과 정점의 접선까지 뒤집는다(759차 — 전에는 자리만 뒤집어, 맞춤을 풀면 폭이 다른 세그먼트로 갔다)
+      setPolyVertices(r, [...flip(drawn), ...flip(frame)]);
       return { replace: [r] };
     }
     case 'SPLINE':

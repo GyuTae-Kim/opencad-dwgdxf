@@ -3,7 +3,7 @@
  *
  * - 맞춤점 스플라인(맞춤점 2개 이상)은 맞춤점을 고칠 때마다 곡선(조정점·매듭)을 다시 만든다:
  *   열린 곡선은 AutoCAD와 같은 3차 보간(70의 매듭 매개변수, 끝 접선이 있으면 그 끝의 도함수, 없으면 자연 끝 — fitSplineAcad),
- *   닫힌 곡선은 맞춤점을 지나는 주기 3차 곡선.
+ *   닫힌 곡선은 맞춤점을 지나는 주기 3차 곡선(매듭 매개변수도 같이 따른다 — periodicFit).
  * - 닫힌(주기) 조정점 스플라인: 조정점 n개 + 처음 차수 개 반복, 매듭 0 … n + 2·차수(고정되지 않음).
  * - 맞춤점 스플라인의 정점을 고치면 맞춤 데이터를 버리고 조정점 정의가 된다(AutoCAD와 같다).
  * 문서의 조정점·맞춤점은 평탄 좌표(src/core/flat3.ts) — 계산은 풀어 쓴 점으로 하고 결과를 되담는다.
@@ -12,7 +12,7 @@ import type { SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { clampedKnots, fitSplineAcad, interpolateFitPoints, knotParamOfFlags } from '../../geom/curves';
 import { pieceNearest } from './curve';
 import { dist } from './math';
-import { domain, elevateBezier, insertKnot, joinBeziers, joinNurbs, normalizeNurbs, periodicInterpolate, toBezier } from './nurbs';
+import { type Nurbs, domain, elevateNurbs, insertKnot, insertPeriodicKnot, joinNurbs, normalizeNurbs, periodicFit } from './nurbs';
 import { cloneEntity, splineNurbs } from './path';
 import { count3, ctrlCount, fitCount, pack3, splineCtrl, splineFit } from '../../core/flat3';
 import { EMPTY_F64 } from '../../core/f64pool';
@@ -30,7 +30,7 @@ export function isSplineClosed(e: SplineEntity): boolean {
 export function isPeriodicForm(e: SplineEntity): boolean {
   const p = e.degree;
   const n = ctrlCount(e);
-  if (!(e.flags & 2) || n < 2 * p + 1) return false;
+  if (!(e.flags & 2) || n < 2 * p) return false;
   const c = e.controlVerts;
   for (let i = 0; i < p; i++) {
     const a = i * 3;
@@ -46,7 +46,9 @@ export function refit(e: SplineEntity): SplineEntity {
   const fit = splineFit(e);
   if (fit.length < 2) return out;
   if (isSplineClosed(e) && fit.length >= 3) {
-    const c = periodicInterpolate(fit);
+    // 매듭 비트가 없는 닫힌 곡선(758차까지 이 앱이 그린 것)은 균일 매듭이었다 — 맞춤점을 고칠 때 모양이 튀지 않게 그대로
+    const old = !(e.flags & (32 | 64 | 128)) && isPeriodicForm(e) && e.knots.every((k, i) => !i || Math.abs(k - e.knots[i - 1]! - 1) < 1e-9);
+    const c = periodicFit(fit, old ? 2 : knotParamOfFlags(e.flags));
     if (c) {
       out.degree = c.degree;
       out.knots = c.knots;
@@ -252,9 +254,18 @@ export function cvWeight(e: SplineEntity, i: number, w: number): SplineEntity | 
   return x;
 }
 
-/** 곡선 위 q에 가장 가까운 매개변수에 매듭을 넣어 조정점을 하나 더한다(모양 유지, 주기 형태는 제외) */
+/** 매듭도 한 바퀴마다 되풀이되는 주기 형태인지(조정점 되풀이는 isPeriodicForm이 본다) */
+function periodicNurbs(e: SplineEntity, n: Nurbs): boolean {
+  if (!isPeriodicForm(e)) return false;
+  const U = n.knots;
+  const [a, b] = domain(n);
+  const N = n.ctrl.length - n.degree;
+  for (let i = 1; i + N < U.length - 1; i++) if (Math.abs(U[i + N]! - U[i]! - (b - a)) > 1e-9 * (b - a)) return false;
+  return true;
+}
+
+/** 곡선 위 q에 가장 가까운 매개변수에 매듭을 넣어 조정점을 하나 더한다(모양 유지. 닫힌 주기 곡선은 주기 그대로 — 759차, 전에는 받지 않았다) */
 export function cvAdd(e: SplineEntity, q: Vec2): SplineEntity | null {
-  if (isPeriodicForm(e)) return null;
   const x = cvBase(e);
   const n = splineNurbs(x);
   if (!n) return null;
@@ -262,7 +273,7 @@ export function cvAdd(e: SplineEntity, q: Vec2): SplineEntity | null {
   const r = pieceNearest({ k: 'nurbs', n, u0: a, u1: b }, q, true);
   const u = a + (b - a) * r.t;
   if (!(u > a) || !(u < b)) return null;
-  const m = normalizeNurbs(insertKnot(n, u, 1));
+  const m = normalizeNurbs(periodicNurbs(x, n) ? insertPeriodicKnot(n, u) : insertKnot(n, u, 1));
   if (m.ctrl.length === n.ctrl.length) return null;
   x.degree = m.degree;
   x.knots = m.knots;
@@ -307,16 +318,19 @@ export function cvDelete(e: SplineEntity, i: number): SplineEntity | null {
   return out;
 }
 
-/** 정점 편집 순서 올리기(E): 순서(차수 + 1)를 order로(모양 그대로, 조정점이 늘어난다). 지금보다 낮거나 26을 넘으면 null */
+/**
+ * 정점 편집 순서 올리기(E): 순서(차수 + 1)를 order로(모양 그대로). 지금보다 낮거나 26을 넘으면 null.
+ * 조정점은 매듭 구간마다 올린 차수만큼만 는다(759차 — 전에는 안쪽 매듭을 모두 C0으로 풀어 더 많이 늘고, 그 뒤 정점을 옮기면 매끈하던 자리가 꺾였다).
+ * 닫힌 주기 곡선은 주기 그대로다
+ */
 export function elevateOrder(e: SplineEntity, order: number): SplineEntity | null {
   const x = cvBase(e);
   const n = splineNurbs(x);
   if (!n) return null;
   const target = Math.round(order) - 1;
   if (target <= n.degree || target > 25) return null;
-  const segs = toBezier(n).map((sg) => elevateBezier(sg, target - (sg.length - 1)));
-  const m = joinBeziers(segs);
-  if (!m) return null;
+  const periodic = periodicNurbs(x, n);
+  const m = elevateNurbs(n, target - n.degree, periodic);
   const out = cloneEntity(x);
   out.degree = m.degree;
   out.knots = m.knots;
@@ -328,8 +342,8 @@ export function elevateOrder(e: SplineEntity, order: number): SplineEntity | nul
     delete out.weights;
     out.flags &= ~4;
   }
-  // 고정 매듭 곡선이 되므로 주기 표시는 뗀다(닫힘은 그대로)
-  out.flags &= ~2;
+  // 주기 형태가 아니면 고정 매듭 곡선이 되므로 주기 표시는 뗀다(닫힘은 그대로)
+  if (!periodic) out.flags &= ~2;
   return out;
 }
 
