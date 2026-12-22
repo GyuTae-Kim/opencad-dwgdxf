@@ -21,7 +21,7 @@ import { turnUp } from '../edit/geom/math';
 import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import { ucsOrigin } from './ucs';
-import { dialog, h } from './ui/dom';
+import { dialog, guardKeys, h } from './ui/dom';
 import type { OverlayGeom, Pt } from './view';
 import { lwCount, packLw } from '../core/lwpoly';
 
@@ -132,7 +132,7 @@ export function toleranceDialog(init: TolSpec = emptySpec()): Promise<TolSpec | 
     const inp = (value: string, set: (v: string) => void, label: string, width = 64) => {
       const el = h('input', { type: 'text', 'aria-label': label, style: `width:${width}px`, oninput: (ev: Event) => set((ev.target as HTMLInputElement).value) });
       el.value = value;
-      el.addEventListener('keydown', (ev) => ev.stopPropagation());
+      guardKeys(el);
       return el;
     };
     const chk = (value: boolean, set: (v: boolean) => void, label: string) => {

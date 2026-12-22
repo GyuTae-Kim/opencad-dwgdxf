@@ -22,7 +22,7 @@ import { type Highlight as HL, Highlight, type Picked, commitOutcome, lockedInSt
 import { unlockedOnly } from './layers';
 import { askKeyword, askText, button, loadPref, modal, savePref, selectWithKeywords } from './util2-ui';
 import { prefFields } from './prefstore';
-import { ask, form, h, showText } from './ui/dom';
+import { ask, form, guardKeys, h, showText } from './ui/dom';
 import { currentUcs } from './ucs';
 import type { Pt } from './view';
 import { installAcadConstraintSync } from './constraints-acad';
@@ -764,7 +764,7 @@ async function parametersManager(app: App, ctx: CommandContext): Promise<void> {
       });
       const desc = h('input', { type: 'text', 'aria-label': '설명', value: r.description, style: 'width:120px' }) as HTMLInputElement;
       desc.addEventListener('input', () => (r.description = desc.value));
-      for (const i of [name, expr, desc]) i.addEventListener('keydown', (ev) => ev.stopPropagation());
+      for (const i of [name, expr, desc]) guardKeys(i);
       const val = h('td', { class: 'num' });
       valueCells.set(r, val);
       const del = button('삭제', () => {

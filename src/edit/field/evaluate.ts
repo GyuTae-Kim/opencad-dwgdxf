@@ -2,9 +2,9 @@
  * 필드 평가: 필드 코드가 든 서식 문자(템플릿)를 값 문자로 바꾼다.
  * 평가하지 못한 필드는 AutoCAD처럼 ####, 값이 비어 있으면 ----로 보인다.
  */
-import type { CadDocument, Entity, Vec2 } from '../../core/model';
-import { entityPath } from '../geom/path';
-import { flattenPath, pathLength } from '../geom/curve';
+import type { CadDocument, Entity } from '../../core/model';
+import { curveLength3, entityPath } from '../geom/path';
+import { pathLength, pathSignedArea } from '../geom/curve';
 import { turnUp } from '../geom/math';
 import { type FieldPart, objectHandleOf, objectPropertyOf, splitFields } from './code';
 import { formatAngleValue, formatDate, formatFileName, formatNumber, textCase, type NumberFormatContext } from './format';
@@ -48,18 +48,6 @@ const DOC_PROPS: Record<string, string> = {
   HYPERLINKBASE: '$HYPERLINKBASE',
 };
 
-function shoelace(pts: Vec2[]): number {
-  // 첫 점을 원점으로 옮겨 곱한다(736차 — 넓이는 옮겨도 같다. 측량 좌표에서 절대 좌표 곱의 끝자리 오차가 넓이 필드의 넷째 자리까지 왔다)
-  const o = pts[0] ?? { x: 0, y: 0 };
-  let a = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]!;
-    const q = pts[(i + 1) % pts.length]!;
-    a += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y);
-  }
-  return Math.abs(a) / 2;
-}
-
 /** 객체 특성 값(숫자 또는 문자, 모르면 null) */
 export function objectProperty(e: Entity, prop: string): { num: number; kind: 'length' | 'area' | 'angle' | 'number' } | { str: string } | null {
   const p = prop.toLowerCase();
@@ -70,15 +58,15 @@ export function objectProperty(e: Entity, prop: string): { num: number; kind: 'l
       if (e.type === 'CIRCLE') return { num: 2 * Math.PI * e.radius, kind: 'length' };
       if (e.type === 'LINE') return { num: Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y, e.end.z - e.start.z), kind: 'length' };
       if (!path) return null;
-      return { num: pathLength(path), kind: 'length' };
+      return { num: e.type === 'SPLINE' || (e.type === 'POLYLINE' && e.kind === '3d') ? curveLength3(e) : pathLength(path), kind: 'length' };
     }
     case 'circumference':
       return e.type === 'CIRCLE' ? { num: 2 * Math.PI * e.radius, kind: 'length' } : null;
     case 'area': {
       if (e.type === 'CIRCLE') return { num: Math.PI * e.radius * e.radius, kind: 'area' };
       if (!path) return null;
-      const size = Math.max(1e-9, pathLength(path));
-      return { num: shoelace(flattenPath(path, size * 1e-5)), kind: 'area' };
+      // 747차: AREA와 같은 곡선 넓이(전에는 꺾은선으로 펴서 재어 호·타원이 든 객체의 넓이 필드가 특성 칸·AREA보다 작았다)
+      return { num: Math.abs(pathSignedArea(path)), kind: 'area' };
     }
     case 'radius':
       return e.type === 'CIRCLE' || e.type === 'ARC' ? { num: e.radius, kind: 'length' } : null;

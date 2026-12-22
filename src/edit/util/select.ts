@@ -5,6 +5,7 @@ import { nearestAci } from '../../core/color';
 import type { CadColor, CadDocument, Entity } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { plainText, TYPE_NAMES } from '../../app/inquiry';
+import { isNaturalExt, ocsToWcs } from '../geom/ocs';
 import { hasWildcard, wcmatch } from './wildcard';
 import { lwCount, lwPoint } from '../../core/lwpoly';
 import { polyCount, polyLoc } from '../../core/polyverts';
@@ -51,6 +52,16 @@ export function propDef(key: string): PropDef | undefined {
 /** 객체 종류의 한국어 이름 */
 export function typeLabel(type: string): string {
   return TYPE_NAMES[type] ?? type;
+}
+
+/** 점을 객체 좌표계(OCS)로 저장하는 종류(DXF 참조서 OCS) */
+const OCS_POINT = new Set(['CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'TEXT', 'ATTRIB', 'ATTDEF', 'INSERT', 'SHAPE', 'DIMENSION']);
+
+/** 대표 점의 WCS 값 — 돌출 방향이 −Z인 객체도 특성 칸·LIST와 같은 화면 자리(747차, 전에는 저장된 OCS 값) */
+function place(e: Entity): { x: number; y: number } | null {
+  const p: { x: number; y: number; z?: number } | null = anchor(e);
+  if (!p || isNaturalExt(e.extrusion) || !OCS_POINT.has(e.type) || (e.type === 'POLYLINE' && e.kind !== '2d')) return p;
+  return ocsToWcs({ x: p.x, y: p.y, z: e.type === 'LWPOLYLINE' || e.type === 'POLYLINE' ? e.elevation : (p.z ?? 0) }, e.extrusion);
 }
 
 /** 대표 점(삽입점·중심·시작점) */
@@ -151,9 +162,9 @@ export function propValue(e: Entity, key: string): PropValue | null {
     case 'length':
       return e.type === 'LINE' ? Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y, e.end.z - e.start.z) : null;
     case 'x':
-      return anchor(e)?.x ?? null;
+      return place(e)?.x ?? null;
     case 'y':
-      return anchor(e)?.y ?? null;
+      return place(e)?.y ?? null;
   }
   return null;
 }

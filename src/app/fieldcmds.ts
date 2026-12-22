@@ -9,7 +9,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { CancelError } from './app';
 import type { DocState } from './docstate';
 import { currentElevation, currentProps } from './draw';
-import { dialog, h } from './ui/dom';
+import { dialog, guardKeys, h } from './ui/dom';
 import { objectField, varField } from '../edit/field/code';
 import { type FieldContext, evaluateTemplate, objectProperty } from '../edit/field/evaluate';
 import { formatDate } from '../edit/field/format';
@@ -256,7 +256,7 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
       const i = h('input', { type: 'text', 'aria-label': label, style: IN_CSS, autocapitalize: 'off', autocorrect: 'off' });
       i.value = value;
       i.addEventListener('input', update);
-      i.addEventListener('keydown', (ev) => ev.stopPropagation());
+      guardKeys(i);
       return i;
     };
     let read: () => string = () => '';

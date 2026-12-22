@@ -9,7 +9,7 @@ import type { EditOp } from '../edit/session';
 import type { App, CommandContext, Keyword } from './app';
 import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
-import { dialog, form, h, parseDecimal } from './ui/dom';
+import { dialog, form, guardKeys, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
 import { type MLineStyleEntry, MAX_ELEMENTS, ML_END_INNER, ML_END_LINE, ML_END_OUTER, ML_FILL, ML_JOINTS, ML_START_INNER, ML_START_LINE, ML_START_OUTER, currentMLineStyle, findMLineStyle, listMLineStyles, mlineStyleUseCount, newMLineStyle, sortElements, validateMLineStyle } from '../edit/mline/style';
 import { addMLineStyleOps, deleteMLineStyleOps, updateMLineStyleOps } from '../edit/mline/ops';
@@ -123,7 +123,7 @@ function mlineStyleEditor(doc: CadDocument, title: string, start: MLineStyleObje
     let done = false;
     const s: MLineStyleObject = structuredClone(start);
     const err = h('div', { class: 'form-error', role: 'alert' });
-    const stop = (el: HTMLElement) => (el.addEventListener('keydown', (ev) => ev.stopPropagation()), el);
+    const stop = (el: HTMLElement) => (guardKeys(el), el);
     const text = (v: string, label: string, w = '100%') => {
       const i = h('input', { type: 'text', 'aria-label': label, style: `${IN_CSS};width:${w}`, disabled: limited });
       i.value = v;

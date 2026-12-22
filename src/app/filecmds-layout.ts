@@ -19,7 +19,7 @@ import { PAPERS, unitMm } from './plot';
 import { paperOf } from './papers';
 import { paperInfo } from './scene';
 import { pickViewports } from './vpcmds';
-import { dialog, h, refocusStuck } from './ui/dom';
+import { dialog, guardKeys, h, refocusStuck } from './ui/dom';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { packLw } from '../core/lwpoly';
@@ -653,7 +653,7 @@ function runWizard(st: DocState): Promise<WizardState | null> {
       const el = h('input', { type: 'text' }) as HTMLInputElement;
       el.value = cur;
       el.addEventListener('input', () => set(el.value));
-      el.addEventListener('keydown', (ev) => ev.stopPropagation());
+      guardKeys(el);
       return el;
     };
     const num = (cur: number, set: (v: number) => void) =>

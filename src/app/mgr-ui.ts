@@ -2,7 +2,7 @@
  * 관리·출력 대화상자(BLOCK·DWGPROPS·OPTIONS·SYSVDLG·ALIASEDIT·PAGESETUP …)가 함께 쓰는 화면 도우미.
  * 탭·입력 칸·목록·결과를 돌려주는 대화상자. CSS 접두사는 mgr-.
  */
-import { dialog, h, parseDecimal, tabKeyTarget } from './ui/dom';
+import { dialog, guardKeys, h, parseDecimal, tabKeyTarget } from './ui/dom';
 
 const STYLE = `
 .mgr-dlg{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -179,9 +179,9 @@ export function resultDialog<T>(title: string, body: HTMLElement, opt: ResultDia
       back.remove();
       resolve(r);
     };
+    guardKeys(wrap);
     wrap.addEventListener('keydown', (ev) => {
       const k = ev as KeyboardEvent;
-      k.stopPropagation();
       if (k.key === 'Enter' && !(k.target instanceof HTMLTextAreaElement) && !(k.target instanceof HTMLButtonElement)) {
         k.preventDefault();
         submit();

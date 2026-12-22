@@ -6,7 +6,7 @@ import { tableKey } from '../core/model';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { shortcutKey } from './keys';
-import { dialog, h } from './ui/dom';
+import { dialog, guardKeys, h } from './ui/dom';
 import { ft } from './filetext';
 
 const STYLE = `
@@ -48,12 +48,8 @@ export function ensureLtStyle(): void {
   document.head.append(s);
 }
 
-/** 입력 칸의 키가 도면 단축키로 새지 않게 */
-export function guardKeys(el: HTMLElement): void {
-  el.addEventListener('keydown', (ev) => {
-    if ((ev as KeyboardEvent).key !== 'Escape') ev.stopPropagation();
-  });
-}
+/** 747차에 ui/dom.ts로 옮김(모든 상자의 칸이 함께 쓴다) */
+export { guardKeys };
 
 export interface WideDialog {
   back: HTMLDivElement;

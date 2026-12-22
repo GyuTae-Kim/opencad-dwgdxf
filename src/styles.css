@@ -2501,6 +2501,13 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   .cmd-keys {
     display: inline-flex;
   }
+  /* 물음의 옵션 낱말: 누르는 자리를 24px 이상으로(747차 — WCAG 2.5.8, 전에는 글 높이 14px뿐). 줄 높이를 못 박지 않고 여백으로 — 글이 커지면 함께 커진다 */
+  .cmd-prompt .kw {
+    display: inline-block;
+    min-width: 24px;
+    padding: 4px 0;
+    text-align: center;
+  }
 }
 
 /* 측정 띠·정보 카드: 도면 아래, 본문 | 닫기 / 단추 줄 */

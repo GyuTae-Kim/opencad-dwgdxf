@@ -175,7 +175,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 
 describe('457차 가) 멈추는 길 표(정적)', () => {
   // 745차 20 → 21: app.ts 명령 끝의 고른 것 풀기(deselect)가 다른 명령에 끊겼는지 봄 — 멈추는 길이 아니라 끝난 뒤 판정
-  it('끊는 꼴 21줄·src/app Esc 30줄(리드 셈 29 + 459차 browserKey 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 21줄·src/app Esc 29줄(리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -198,7 +198,7 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
     // (워커는 일 하나만 멈출 메시지가 없어 워커를 끔 — 기다리는 요청이 있을 때만, 다음 요청이 새 워커. 위 +2의 「늦은 결과를 버린다」는 그대로이고 이제 돌던 일도 멈춘다)
     if (prims !== 21) fails.push(`끊는 꼴 ${prims}줄(표 21) — 새 긴 일·멈추는 길이면 판정해 표에`);
     // 459차 +1: keys.ts browserKey의 Shift+Esc 판정 줄 — 브라우저 작업 관리자로 넘기는 것(멈추는 길 아님)
-    if (esc !== 30) fails.push(`src/app Esc ${esc}줄(표 30) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    if (esc !== 29) fails.push(`src/app Esc ${esc}줄(표 29) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
     for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);

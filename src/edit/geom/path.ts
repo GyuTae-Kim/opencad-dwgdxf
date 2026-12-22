@@ -26,9 +26,9 @@ import { ctrlCount, fitCount, pack3, splineCtrl } from '../../core/flat3';
 import { EMPTY_F64 } from '../../core/f64pool';
 import { bulgeArc, sharedFitCurve } from '../../geom/curves';
 import { ellipseFromConjugate } from './conic';
-import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, type Path, type Piece, pieceAt, pieceLength, pieceSize, reversePiece } from './curve';
+import { type ArcPiece, type EllPiece, GL5, type LinePiece, type NurbsPiece, type Path, type Piece, pieceAt, pieceLength, pieceSize, reversePiece } from './curve';
 import { type Affine, TAU, affApply, affLin, affSimilarity, dist, normAngle, sweepToBulge } from './math';
-import { type Nurbs, arcBeziers, beziersToNurbs, domain, ellBeziers, lineBezier, normalizeNurbs, reverseNurbs, subNurbs, toBezier } from './nurbs';
+import { type Nurbs, arcBeziers, beziersToNurbs, domain, ellBeziers, lineBezier, normalizeNurbs, nurbsDeriv, reverseNurbs, subNurbs, toBezier } from './nurbs';
 import { planProj, planZ } from './ocs';
 import { noteColumnCopy, stripMTextColumnLinks } from '../util/mtextcols';
 import { noteLeaderCopy } from '../util/leadercopy';
@@ -299,6 +299,44 @@ export function entityPath(e: Entity): Path | null {
     default:
       return null;
   }
+}
+
+/**
+ * 타원·스플라인·3D 폴리선의 실제 길이(Z까지 — entityPath + pathLength는 평면도 길이). 747차: LIST·특성 칸·길이 합계와 길이 필드가 함께 쓴다
+ * (전에는 특성 칸이 스플라인을 꺾은선으로, 타원 둘레를 근사식으로 재고 닫힌 3D 폴리선의 닫는 변을 빠뜨려 AREA의 둘레와 달랐다)
+ */
+export function curveLength3(e: EllipseEntity | SplineEntity | PolylineEntity): number {
+  if (e.type === 'ELLIPSE') {
+    const a = Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z);
+    if (!(e.ratio > 0) || a < 1e-12) return 0;
+    const full = Math.abs(e.endParam - e.startParam - TAU) < 1e-9 || Math.abs(e.endParam - e.startParam) < 1e-12;
+    return pieceLength({ k: 'ell', c: { x: 0, y: 0 }, u: { x: a, y: 0 }, v: { x: 0, y: a * e.ratio }, t0: full ? 0 : e.startParam, dt: full ? TAU : ccw(e.startParam, e.endParam) });
+  }
+  let L = 0;
+  if (e.type === 'POLYLINE') {
+    const vs = polyVerts(e);
+    for (let i = e.flags & 1 ? 0 : 1; i < vs.length; i++) {
+      const a = vs[(i || vs.length) - 1]!.location;
+      const b = vs[i]!.location;
+      L += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    }
+    return L;
+  }
+  const n = splineNurbs(e);
+  if (!n) return 0;
+  // 매듭 구간마다 여섯 칸씩 5점 가우스 적분(pieceLength의 넙스와 같은 꼴, Z까지)
+  const [u0, u1] = domain(n);
+  const cuts = [u0, ...n.knots.filter((k) => k > u0 && k < u1), u1];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const h = (cuts[i + 1]! - cuts[i]!) / 6;
+    if (!(h > 0)) continue;
+    for (let j = 0; j < 6; j++)
+      for (const [x, w] of GL5) {
+        const d = nurbsDeriv(n, cuts[i]! + h * (j + (x + 1) / 2));
+        L += (w * h * Math.hypot(d.x, d.y, d.z)) / 2;
+      }
+  }
+  return L;
 }
 
 function ccw(a0: number, a1: number): number {

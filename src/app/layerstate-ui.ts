@@ -556,6 +556,8 @@ export async function openLayerStateManager(app: App, ctx: CommandContext): Prom
   // 복원 단추는 상태를 골랐을 때만
   footerRestore = [...d.box.querySelectorAll('footer button')].find((b) => b.textContent === '복원(R)') as HTMLButtonElement | undefined;
   refresh();
+  // 상자가 첫 초점을 준 「복원」이 고른 상태가 없어 막히면 초점이 문서로 빠져 Esc·Tab이 상자에 오지 않았다(747차) — 「닫기」로
+  refocusStuck(footerRestore ?? null, [footerRestore], [d.box.querySelector<HTMLElement>('footer button:last-child')]);
   const r = await d.closed;
   if (r === 'restore' && selected) {
     const s = stateByName(app, selected);

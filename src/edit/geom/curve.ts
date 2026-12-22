@@ -122,7 +122,8 @@ export function pieceTangent(p: Piece, t: number): Vec2 {
   return { x: d.x / l, y: d.y / l };
 }
 
-const GL5 = [
+/** 5점 가우스 적분의 자리와 무게 */
+export const GL5 = [
   [-0.906179845938664, 0.236926885056189],
   [-0.538469310105683, 0.478628670499366],
   [0, 0.568888888888889],
@@ -144,6 +145,18 @@ function gaussLen(p: Piece, t0: number, t1: number, m: number): number {
   return Math.abs(L);
 }
 
+/**
+ * 가는 타원(단축 ÷ 장축이 0.35쯤보다 작음): 장축 끝에서 빠르기가 급히 바뀌어 고른 칸으로는 끝자리가 틀린다(747차 — 장축 반지름 100, 단축 5의 둘레가 401.9427,
+ * 맞는 값 401.9426). 칸을 둘로 나눈 값과 같아질 때까지 그 칸만 나눈다
+ */
+function fineLen(p: Piece, a: number, b: number, whole: number, depth: number): number {
+  const m = (a + b) / 2;
+  const l = gaussLen(p, a, m, 1);
+  const r = gaussLen(p, m, b, 1);
+  if (depth <= 0 || Math.abs(l + r - whole) <= 1e-13 * pieceSize(p)) return l + r;
+  return fineLen(p, a, m, l, depth - 1) + fineLen(p, m, b, r, depth - 1);
+}
+
 /** t0 → t1 길이(t0 > t1이면 양수 그대로) */
 export function pieceLength(p: Piece, t0 = 0, t1 = 1): number {
   const lo = Math.min(t0, t1);
@@ -153,8 +166,14 @@ export function pieceLength(p: Piece, t0 = 0, t1 = 1): number {
       return dist(p.a, p.b) * (hi - lo);
     case 'arc':
       return p.r * Math.abs(p.sw) * (hi - lo);
-    case 'ell':
-      return gaussLen(p, lo, hi, Math.max(2, Math.ceil((Math.abs(p.dt) * (hi - lo)) / (Math.PI / 16))));
+    case 'ell': {
+      const m = Math.max(2, Math.ceil((Math.abs(p.dt) * (hi - lo)) / (Math.PI / 16)));
+      if (Math.abs(p.u.x * p.v.y - p.u.y * p.v.x) >= 0.3 * (p.u.x ** 2 + p.u.y ** 2 + p.v.x ** 2 + p.v.y ** 2)) return gaussLen(p, lo, hi, m);
+      let L = 0;
+      const h = (hi - lo) / m;
+      for (let i = 0; i < m; i++) L += fineLen(p, lo + h * i, lo + h * (i + 1), gaussLen(p, lo + h * i, lo + h * (i + 1), 1), 24);
+      return L;
+    }
     case 'nurbs': {
       // 매듭 구간마다 나눠 적분
       const U = p.n.knots;

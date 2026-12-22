@@ -12,7 +12,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { type ContextMenuItem, addHook } from './hooks';
 import type { Pt } from './view';
 import { currentElevation, currentProps } from './draw';
-import { dialog, form, h, parseDecimal } from './ui/dom';
+import { dialog, form, guardKeys, h, parseDecimal } from './ui/dom';
 import { ft } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { type CellKind, type TableStyle, type TableStyleEntry, ALIGN_LABEL, KIND_LABEL, cloneTableStyle, currentTableStyle, defaultTableStyle, isMetric, listTableStyles } from '../edit/table/style';
@@ -309,9 +309,9 @@ export function editCellsDialog(title: string, t: TableData, focus: { r: number;
     if (box) box.style.width = `min(${Math.min(1100, 160 + t.cols * 150)}px, 100%)`;
     const order = [...inputs.keys()];
     for (const [i, ta] of inputs) {
+      guardKeys(ta);
       ta.addEventListener('keydown', (ev) => {
         const k = ev as KeyboardEvent;
-        k.stopPropagation();
         if (k.key !== 'Enter') return;
         if (k.ctrlKey || k.metaKey) {
           k.preventDefault();
@@ -689,7 +689,7 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
     const inp = (value: string, label: string) => {
       const el = h('input', { type: 'text', 'aria-label': label, style: FIELD_CSS });
       el.value = value;
-      el.addEventListener('keydown', (ev) => ev.stopPropagation());
+      guardKeys(el);
       return el;
     };
     const sel = (value: string, opts: { value: string; label: string }[], label: string) => {
