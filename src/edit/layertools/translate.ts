@@ -17,6 +17,7 @@ import { stampDate } from '../filecmds/stamp';
 import type { EditOp, ScanHint } from '../session';
 import { applyOps, hintOnce, isLayoutBlock, modifyOp } from '../session';
 import { maxHandle } from '../util/audit';
+import { type Fill, plainFill } from '../util/fill';
 import { DefinitionCopier } from './clone';
 
 export interface LayerMapping {
@@ -214,30 +215,31 @@ export function translateLayersOps(
 
 /**
  * 변환 로그(이 앱의 문장 형식 — 사람이 읽는 내려받는 글 파일, 앱이 다시 읽지 않는다).
- * 날짜는 다른 기록 글(플롯 스탬프·전송 보고서·복구 목록)과 같은 현지 꼴 「YYYY-MM-DD hh:mm:ss」(348차 — 전에는 UTC ISO 꼴이라 이 로그만 갈렸다)
+ * 날짜는 다른 기록 글(플롯 스탬프·전송 보고서·복구 목록)과 같은 현지 꼴 「YYYY-MM-DD hh:mm:ss」(348차 — 전에는 UTC ISO 꼴이라 이 로그만 갈렸다).
+ * 앱 글은 fill로 화면 언어에(741차 — AutoCAD 지역판처럼 제품 언어로 낸다. 전에는 어느 언어 화면에서도 한국어), 도면·도면층 이름은 그대로
  */
-export function translateLog(drawing: string, mappings: readonly LayerMapping[], settings: TranslateSettings, r: TranslateResult, when = new Date()): string {
-  const yn = (b: boolean) => (b ? '예' : '아니오');
+export function translateLog(drawing: string, mappings: readonly LayerMapping[], settings: TranslateSettings, r: TranslateResult, when = new Date(), fill: Fill = plainFill): string {
+  const yn = (b: boolean) => (b ? fill('예') : fill('아니오'));
   const lines = [
-    `도면층 변환 로그 — ${drawing}`,
-    `날짜: ${stampDate(when)}`,
+    fill('도면층 변환 로그 — {0}', drawing),
+    fill('날짜: {0}', stampDate(when)),
     '',
-    '[설정]',
-    `객체 색상을 BYLAYER로 강제: ${yn(settings.forceColor)}`,
-    `객체 선종류를 BYLAYER로 강제: ${yn(settings.forceLinetype)}`,
-    `객체 투명도를 BYLAYER로 강제: ${yn(settings.forceTransparency)}`,
-    `블록의 객체 변환: ${yn(settings.blocks)}`,
-    `변환한 원본 도면층 삭제: ${yn(settings.purge)}`,
+    fill('[설정]'),
+    fill('객체 색상을 BYLAYER로 강제: {0}', yn(settings.forceColor)),
+    fill('객체 선종류를 BYLAYER로 강제: {0}', yn(settings.forceLinetype)),
+    fill('객체 투명도를 BYLAYER로 강제: {0}', yn(settings.forceTransparency)),
+    fill('블록의 객체 변환: {0}', yn(settings.blocks)),
+    fill('변환한 원본 도면층 삭제: {0}', yn(settings.purge)),
     '',
-    '[매핑]',
-    ...mappings.map((m) => `${m.from} → ${m.to.name}: 객체 ${r.counts.get(tableKey(m.from)) ?? 0}개`),
+    fill('[매핑]'),
+    ...mappings.map((m) => `${m.from} → ${m.to.name}: ${fill('객체 {0}개', `${r.counts.get(tableKey(m.from)) ?? 0}`)}`),
     '',
-    `옮긴 객체: ${r.moved}개`,
+    fill('옮긴 객체: {0}개', `${r.moved}`),
   ];
-  if (r.created.length) lines.push(`만든 도면층: ${r.created.join(', ')}`);
-  if (r.updated.length) lines.push(`특성을 바꾼 도면층: ${r.updated.join(', ')}`);
-  if (r.removed.length) lines.push(`삭제한 도면층: ${r.removed.join(', ')}`);
-  if (r.kept.length) lines.push(`객체가 남아 지우지 않은 도면층: ${r.kept.join(', ')}`);
+  if (r.created.length) lines.push(fill('만든 도면층: {0}', r.created.join(', ')));
+  if (r.updated.length) lines.push(fill('특성을 바꾼 도면층: {0}', r.updated.join(', ')));
+  if (r.removed.length) lines.push(fill('삭제한 도면층: {0}', r.removed.join(', ')));
+  if (r.kept.length) lines.push(fill('객체가 남아 지우지 않은 도면층: {0}', r.kept.join(', ')));
   return lines.join('\r\n') + '\r\n';
 }
 

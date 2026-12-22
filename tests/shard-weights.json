@@ -700,6 +700,7 @@
   "tests/i18n-numfmt344.test.ts": 312,
   "tests/i18n-options305.test.ts": 174,
   "tests/i18n-orient329.test.ts": 15,
+  "tests/i18n-output741.test.ts": 38985,
   "tests/i18n-pair324.test.ts": 909,
   "tests/i18n-plot301.test.ts": 1332,
   "tests/i18n-prompts.test.ts": 1662,

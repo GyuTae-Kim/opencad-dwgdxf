@@ -835,9 +835,10 @@ function cssColor(c: CadColor): string {
 function tableStylePreview(style: TableStyle): SVGSVGElement {
   const hMax = Math.max(style.cells.data.height, style.cells.header.height, style.cells.title.height);
   let t = createTable({ cols: 3, colWidth: hMax * 9, dataRows: 3, rowLines: 1, first: 'title', second: 'header' }, style);
-  t = setText(t, 0, 0, '제목');
-  for (let c = 0; c < 3; c++) t = setText(t, 1, c, '머리글');
-  for (let r = 2; r < t.rows; r++) for (let c = 0; c < 3; c++) t = setText(t, r, c, '데이터');
+  // svg 글은 번역층이 건너뛴다 — 화면 언어로 넣는다(741차)
+  t = setText(t, 0, 0, uiText('제목'));
+  for (let c = 0; c < 3; c++) t = setText(t, 1, c, uiText('머리글'));
+  for (let r = 2; r < t.rows; r++) for (let c = 0; c < 3; c++) t = setText(t, r, c, uiText('데이터'));
   const ents = tableBlockEntities(t, style);
   const W = tableWidth(t);
   const H = tableHeight(t);
@@ -874,10 +875,10 @@ function tableStylePreview(style: TableStyle): SVGSVGElement {
   return svg;
 }
 
-/** 스타일 요약(목록 옆 설명) */
+/** 스타일 요약(목록 옆 설명 — pre 칸이라 번역층이 건너뛴다: 앱 글은 화면 언어로 끼운다, 741차) */
 function styleSummary(s: TableStyle): string {
-  const c = (k: CellKind) => `${KIND_LABEL[k]} ${s.cells[k].textStyle} ${+s.cells[k].height.toFixed(4)} · ${ALIGN_LABEL[s.cells[k].align] ?? ''}${s.cells[k].fill ? ` · 채우기 ${aciText(s.cells[k].fill)}` : ''}`;
-  return [`표 방향: ${s.flow === 1 ? '위로' : '아래로'}, 여백 ${+s.hMargin.toFixed(4)} / ${+s.vMargin.toFixed(4)}`, c('title'), c('header'), c('data')].join('\n');
+  const c = (k: CellKind) => `${uiText(KIND_LABEL[k])} ${s.cells[k].textStyle} ${+s.cells[k].height.toFixed(4)} · ${uiText(ALIGN_LABEL[s.cells[k].align] ?? '')}${s.cells[k].fill ? ` · ${uiText('채우기')} ${aciText(s.cells[k].fill)}` : ''}`;
+  return [uiFill('표 방향: {0}, 여백 {1} / {2}', uiText(s.flow === 1 ? '위로' : '아래로'), `${+s.hMargin.toFixed(4)}`, `${+s.vMargin.toFixed(4)}`), c('title'), c('header'), c('data')].join('\n');
 }
 
 // ---------------------------------------------------------------------------

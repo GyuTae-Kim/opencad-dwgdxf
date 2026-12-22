@@ -55,7 +55,7 @@ const ALLOWED: readonly (readonly [string, string, number, string])[] = [
   ['src/app/openerror.ts', 'MEMORY.test(e instanceof Error', 1, '메모리 실패 판정(글을 내지 않음)'],
   ['src/app/openerror.ts', 'CHUNK.test(e instanceof Error', 1, '조각 받기 실패 판정(글을 내지 않음)'],
   ['src/app/engine.ts', 'const message = e instanceof Error ? e.message : String(e);', 1, '콘솔 기록·다시 맞춤(알림은 한국어 원문)'],
-  ['src/app/transmit.ts', '을(를) 넣지 못했습니다: ${e instanceof Error ? e.message : String(e)}', 1, '전송 보고서 .txt 파일 글 — 화면이 아니라 표시 글자를 넣지 않음'],
+  ['src/app/transmit.ts', '"{0}"을(를) 넣지 못했습니다: {1}', 1, '전송 보고서 .txt 파일 글 — 화면이 아니라 표시 글자를 넣지 않음'],
   ['src/app/util2-misc.ts', 'e instanceof CalcError ? `CAL: ${e.message}`', 1, 'CalcError — 앱이 던진 한국어 글'],
   ['src/app/util2-misc.ts', 'err.textContent = e instanceof CalcError ? e.message', 1, 'CalcError — 한국어'],
   ['src/app/layerstate-core.ts', 'e instanceof LasFormatError ? e.message', 1, 'LasFormatError — 한국어'],

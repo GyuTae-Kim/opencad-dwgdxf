@@ -420,7 +420,7 @@ export function registerLayTransCommands(app: App): void {
       ctx.print(`도면층 ${mappings.length}개를 변환했습니다: 객체 ${r.moved}개를 옮겼습니다.${r.created.length ? ` 만든 도면층: ${r.created.join(', ')}.` : ''}${r.removed.length ? ` 삭제한 도면층: ${r.removed.join(', ')}.` : ''}`);
       if (r.kept.length) ctx.print(`블록 정의 안 등에 객체가 남아 지우지 않은 도면층: ${r.kept.map(ft).join(', ')}`);
       if (settings.log) {
-        const text = translateLog(st.name, mappings, settings, r);
+        const text = translateLog(st.name, mappings, settings, r, undefined, uiFill);
         download(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName(st.name)}.log`);
       }
       if (!r.moved && !r.created.length && !r.removed.length) await ask('도면층 변환기', '옮긴 객체가 없습니다.', [{ label: '확인', value: 'ok', primary: true }]);

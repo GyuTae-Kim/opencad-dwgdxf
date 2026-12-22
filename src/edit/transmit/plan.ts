@@ -9,6 +9,7 @@
  *  - 같은 파일(이름이 같은 것)은 한 번만 넣는다. 이름이 겹치는 다른 파일은 `이름(2).확장자`로 넣고 경로를 바꾼다.
  *  - 도면 형식을 바꾸면(.dxf → .dwg 등) 그 도면을 가리키는 경로의 확장자도 바꾼다.
  */
+import { type Fill, plainFill } from '../util/fill';
 
 export type TransmitKind = 'drawing' | 'xref' | 'image' | 'pdf' | 'font' | 'plotstyle';
 
@@ -249,7 +250,10 @@ function stamp(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 전송 보고서(UTF-8 글, BOM은 쓰는 쪽에서) */
+/**
+ * 전송 보고서(UTF-8 글, BOM은 쓰는 쪽에서). 앱 글은 fill로 화면 언어에(741차 — AutoCAD 지역판처럼 제품 언어로 낸다. 전에는 어느 언어 화면에서도 한국어),
+ * 파일 이름·경로·메모는 그대로
+ */
 export function transmitReport(o: {
   items: readonly TransmitItem[];
   plan: PackagePlan;
@@ -258,44 +262,48 @@ export function transmitReport(o: {
   date: Date;
   notes?: readonly string[];
   memo?: string;
+  /** 틀을 화면 언어로 옮겨 값을 끼우는 함수(앱은 uiFill). 없으면 한국어 */
+  fill?: Fill;
 }): string {
-  const { plan, settings } = o;
+  const { plan, settings, fill = plainFill } = o;
   const root = o.items.find((i) => i.owner === null && i.kind === 'drawing');
   const byId = new Map(o.items.map((i) => [i.id, i]));
   const L: string[] = [];
-  L.push('전송 보고서', '');
-  L.push(`만든 날짜: ${stamp(o.date)}`);
-  L.push(`만든 프로그램: OpenCAD DWG·DXF(브라우저 — 파일은 이 컴퓨터에서 묶었습니다)`);
-  L.push(`주 도면: ${root?.name ?? ''}`);
-  L.push(`전송 패키지: ${o.zipName}`);
+  L.push(fill('전송 보고서'), '');
+  L.push(fill('만든 날짜: {0}', stamp(o.date)));
+  L.push(fill('만든 프로그램: OpenCAD DWG·DXF(브라우저 — 파일은 이 컴퓨터에서 묶었습니다)'));
+  L.push(fill('주 도면: {0}', root?.name ?? ''));
+  L.push(fill('전송 패키지: {0}', o.zipName));
   L.push('');
-  L.push('전송 설정');
-  L.push(`  폴더 유형: ${settings.folder === 'flat' ? '단일 폴더(모든 파일을 하나의 폴더에)' : '트리 유지(도면에 저장된 상대 경로대로)'}`);
-  L.push(`  도면 파일 형식: ${FORMAT_LABELS[settings.format]}`);
-  L.push(`  외부 참조: ${settings.bind ? '결합으로 바꿈(외부 참조 파일은 넣지 않음)' : '그대로'}`);
-  L.push(`  참조 경로: ${settings.clearPaths || settings.folder === 'flat' ? '지움(파일 이름만)' : '유지'}`);
+  L.push(fill('전송 설정'));
+  L.push(`  ${settings.folder === 'flat' ? fill('폴더 유형: 단일 폴더(모든 파일을 하나의 폴더에)') : fill('폴더 유형: 트리 유지(도면에 저장된 상대 경로대로)')}`);
+  L.push(`  ${fill('도면 파일 형식: {0}', fill(FORMAT_LABELS[settings.format]))}`);
+  L.push(`  ${settings.bind ? fill('외부 참조: 결합으로 바꿈(외부 참조 파일은 넣지 않음)') : fill('외부 참조: 그대로')}`);
+  L.push(`  ${settings.clearPaths || settings.folder === 'flat' ? fill('참조 경로: 지움(파일 이름만)') : fill('참조 경로: 유지')}`);
   L.push('');
-  L.push(`포함한 파일 (${plan.files.length}${settings.report ? ' + 이 보고서' : ''})`);
+  const kind = (it: TransmitItem) => fill(KIND_LABEL[it.kind]);
+  L.push(settings.report ? fill('포함한 파일 ({0} + 이 보고서)', `${plan.files.length}`) : fill('포함한 파일 ({0}{1})', `${plan.files.length}`, ''));
   for (const f of plan.files) {
     const it = f.item;
-    const what = it.owner === null && it.kind === 'drawing' ? '주 도면' : kindLabel(it.kind);
-    const from = it.owner && it.path ? ` — "${byId.get(it.owner)?.name ?? ''}"에 저장된 경로 "${it.path}"` : '';
+    const what = it.owner === null && it.kind === 'drawing' ? fill('주 도면') : kind(it);
+    const from = it.owner && it.path ? ` ${fill('— "{0}"에 저장된 경로 "{1}"', byId.get(it.owner)?.name ?? '', it.path)}` : '';
     L.push(`  ${f.zipPath}    ${what}${from}`);
   }
   if (plan.missing.length) {
     L.push('');
-    L.push(`찾을 수 없는 파일 (${plan.missing.length})`);
-    for (const it of plan.missing) L.push(`  ${it.name}    ${kindLabel(it.kind)}${it.path ? ` — 경로 "${it.path}"` : ''} — 이 세션에서 파일을 고르지 않았거나 로드되지 않았습니다. 받는 사람에게 따로 보내십시오.`);
+    L.push(fill('찾을 수 없는 파일 ({0})', `${plan.missing.length}`));
+    const why = fill('— 이 세션에서 파일을 고르지 않았거나 로드되지 않았습니다. 받는 사람에게 따로 보내십시오.');
+    for (const it of plan.missing) L.push(`  ${it.name}    ${kind(it)}${it.path ? ` ${fill('— 경로 "{0}"', it.path)}` : ''} ${why}`);
   }
   if (plan.excluded.length) {
     L.push('');
-    L.push(`넣지 않은 파일 (${plan.excluded.length})`);
-    for (const it of plan.excluded) L.push(`  ${it.name}    ${kindLabel(it.kind)}`);
+    L.push(fill('넣지 않은 파일 ({0})', `${plan.excluded.length}`));
+    for (const it of plan.excluded) L.push(`  ${it.name}    ${kind(it)}`);
   }
   if (plan.bound.length) {
     L.push('');
-    L.push(`결합한 외부 참조 (${plan.bound.length})`);
-    for (const it of plan.bound) L.push(`  ${it.name}${it.owner && byId.get(it.owner)?.kind === 'xref' ? '    — 결합한 참조 안의 참조라 결합 블록에 넣지 않았습니다' : ''}`);
+    L.push(fill('결합한 외부 참조 ({0})', `${plan.bound.length}`));
+    for (const it of plan.bound) L.push(`  ${it.name}${it.owner && byId.get(it.owner)?.kind === 'xref' ? `    ${fill('— 결합한 참조 안의 참조라 결합 블록에 넣지 않았습니다')}` : ''}`);
   }
   const rw: string[] = [];
   for (const [owner, m] of plan.rewrites)
@@ -305,17 +313,17 @@ export function transmitReport(o: {
     }
   if (rw.length) {
     L.push('');
-    L.push(`경로를 바꾼 참조 (${rw.length}) — 패키지 안의 도면 사본만 바꿨습니다(열린 도면은 그대로)`);
+    L.push(fill('경로를 바꾼 참조 ({0}) — 패키지 안의 도면 사본만 바꿨습니다(열린 도면은 그대로)', `${rw.length}`));
     L.push(...rw);
   }
   if (o.notes?.length) {
     L.push('');
-    L.push('참고');
+    L.push(fill('참고'));
     for (const n of o.notes) L.push(`  - ${n}`);
   }
   if (o.memo?.trim()) {
     L.push('');
-    L.push('메모');
+    L.push(fill('메모'));
     for (const line of o.memo.trim().split(/\r?\n/)) L.push(`  ${line}`);
   }
   L.push('');

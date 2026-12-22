@@ -24,7 +24,7 @@ import { dialog, h } from './ui/dom';
 import { askString, pickTolerance, visibleInSpace } from './express-util';
 import type { OverlayGeom, Pt } from './view';
 import { ft, unmark } from './filetext';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 
 // ---------------------------------------------------------------------------
 // 중첩 객체 고르기
@@ -275,7 +275,7 @@ async function runXdlist(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   for (const l of lines) ctx.print(l);
-  dialog('XDLIST', h('pre', { style: 'margin:0;max-height:60vh;overflow:auto;white-space:pre-wrap;font-family:var(--mono)' }, unmark(lines.join('\n'))));
+  dialog('XDLIST', h('pre', { style: 'margin:0;max-height:60vh;overflow:auto;white-space:pre-wrap;font-family:var(--mono)' }, unmark(xdataLines(e.xdata, pat, uiFill).join('\n'))));
 }
 
 // ---------------------------------------------------------------------------

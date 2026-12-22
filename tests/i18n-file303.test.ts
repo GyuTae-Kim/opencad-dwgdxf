@@ -142,11 +142,12 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
       ['app/util2-misc.ts', 'ctx.print(`${kd.label} "${ft(oldName)}"을(를) 찾을 수 없습니다.`, \'err\');'],
       ['app/util2-misc.ts', 'ctx.print(`${RENAME_KINDS.find((y) => y.kind === k)!.label} ${ft(x.orig)} → ${ft(x.now)}`);'],
       ['app/transmit.ts', "sum.textContent = `${ft(`${baseName(st.saveName)}.zip`)} — 파일 ${plan.files.length}개${read().report ? ' + 보고서' : ''}"],
-      ['edit/transmit/plan.ts', "L.push(`  폴더 유형: ${settings.folder === 'flat' ? '단일 폴더(모든 파일을 하나의 폴더에)' : '트리 유지(도면에 저장된 상대 경로대로)'}`);"],
+      // 741차: 보고서 글은 틀(사전 열쇠)을 fill로 화면 언어에 — 전에는 한국어로만 지었다
+      ['edit/transmit/plan.ts', "settings.folder === 'flat' ? fill('폴더 유형: 단일 폴더(모든 파일을 하나의 폴더에)') : fill('폴더 유형: 트리 유지(도면에 저장된 상대 경로대로)')"],
       ['edit/transmit/plan.ts', "keep: '기존 파일 형식 유지',"],
-      ['edit/transmit/plan.ts', "L.push(`  외부 참조: ${settings.bind ? '결합으로 바꿈(외부 참조 파일은 넣지 않음)' : '그대로'}`);"],
-      ['edit/transmit/plan.ts', "L.push(`  참조 경로: ${settings.clearPaths || settings.folder === 'flat' ? '지움(파일 이름만)' : '유지'}`);"],
-      ['edit/transmit/plan.ts', "L.push(`포함한 파일 (${plan.files.length}${settings.report ? ' + 이 보고서' : ''})`);"],
+      ['edit/transmit/plan.ts', "settings.bind ? fill('외부 참조: 결합으로 바꿈(외부 참조 파일은 넣지 않음)') : fill('외부 참조: 그대로')"],
+      ['edit/transmit/plan.ts', "settings.clearPaths || settings.folder === 'flat' ? fill('참조 경로: 지움(파일 이름만)') : fill('참조 경로: 유지')"],
+      ['edit/transmit/plan.ts', "L.push(settings.report ? fill('포함한 파일 ({0} + 이 보고서)', `${plan.files.length}`) : fill('포함한 파일 ({0}{1})', `${plan.files.length}`, ''));"],
       ['app/pdfimport.ts', "label: `축척(1 = 실제 크기, ${metric ? 'mm' : '인치'})`"],
     ])
       expect(src(f!), s).toContain(s);
@@ -188,7 +189,7 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(tr('zh-CN')(`${ft('plan.zip')} — 파일 3개 (주 도면 ${ft('plan.dwg')})`)).toBe('plan.zip — 文件 3（主图 plan.dwg）');
     expect(tr('ja')(REPORT[0]!)).toBe('フォルダーの種類: ツリーを保持(図面に保存された相対パスのまま)');
     expect(tr('en')(REPORT[2]!)).toBe('Drawing file format: Maintain existing file format');
-    expect(tr('zh-CN')(REPORT[7]!)).toBe('嵌入式文件 (3 + 本报告)');
+    expect(tr('zh-CN')(REPORT[7]!)).toBe('包含的文件 (3 + 本报告)');
     expect(tr('en')('축척(1 = 실제 크기, 인치)')).toBe('Scale (1 = actual size, inch)');
     expect(show(RECORDS[0]!, 'en')).toBe('Do you want to measure the angle clockwise? [Yes (Y)/No (N)] <No>: Y');
     expect(show(RECORDS[1]!, 'zh-CN')).toBe('您想顺时针测量角度吗？ [是(Y)/否(N)] <是>：N');
