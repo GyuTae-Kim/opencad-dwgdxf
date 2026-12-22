@@ -213,11 +213,10 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/blkcmds-palette.ts': { n: 1, why: '통과 — 사용자가 연 블록 팔레트 창(본문 끝), 열면 초점이 창 안' },
   'src/app/compare-ui.ts': { n: 2, why: '통과 — 도면 위 비교 막대·그 팝업: 앞뒤가 도면 캔버스(글 없음)라 차례가 뜻을 바꾸지 않음' },
   'src/app/designcenter.ts': { n: 1, why: '통과 — 사용자가 연 디자인센터 창(본문 끝), 열면 초점이 내용 칸' },
-  'src/app/dimstyle.ts': { n: 1, why: '통과 — 오류 글이 그 칸 바로 뒤 줄 전체(grid-column 1/-1)' },
   'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
   'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
-  // 444차: 특성 칸 도움 줄(span.prop-hint — 타원 반지름 비율)은 그 칸 바로 뒤 줄 전체(grid-column 1/-1 — 치수 스타일 오류 글과 같은 꼴)
+  // 444차: 특성 칸 도움 줄(span.prop-hint — 타원 반지름 비율)은 그 칸 바로 뒤 줄 전체(grid-column 1/-1). 치수 스타일 오류 글은 744차부터 차례 규칙 없이 줄을 바꿔(flex-wrap) 그 칸 바로 뒤 줄 전체
   'src/app/ui/palettes.ts': { n: 2, why: '통과 — 399차 도면층 수 알림 칸: 화면 밖 1px(보이지 않음)이고 DOM도 팔레트 끝(탭 몸 뒤)이라 읽는 차례 그대로, 444차 특성 칸 도움 줄은 그 칸 바로 뒤 줄 전체' },
 };
 const TS_RE =
