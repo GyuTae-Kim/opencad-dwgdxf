@@ -25,8 +25,9 @@ const STYLE = `
 .bp-tabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--border)}
 .bp-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-dim);padding:4px 8px;font:inherit;cursor:pointer}
 .bp-tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
-.bp-bar{display:flex;gap:6px;align-items:center;padding:6px 8px}
+.bp-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px}
 .bp-bar input,.bp-bar select{flex:1;min-width:0}
+.bp-bar select ~ input{flex-basis:100%}
 .bp-grid{flex:1;overflow:auto;padding:6px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;user-select:none}
 .bp-item{display:flex;flex-direction:column;align-items:center;width:86px;padding:4px;border-radius:4px;cursor:pointer;border:1px solid transparent}
 .bp-item canvas{width:74px;height:58px;background:var(--canvas-model);border-radius:3px;pointer-events:none}
@@ -36,7 +37,7 @@ const STYLE = `
 .bp-empty{color:var(--text-faint);padding:12px;line-height:1.6}
 .bp-foot{display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--border);color:var(--text-dim)}
 .bp-foot label{display:flex;align-items:center;gap:4px;white-space:nowrap}
-.bp-foot .st{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bp-foot .st{flex:1;min-width:0;overflow-wrap:anywhere}
 `;
 
 function ensureStyle(): void {

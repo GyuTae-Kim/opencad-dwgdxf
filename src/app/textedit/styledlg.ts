@@ -215,7 +215,7 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
     const list = h('div', { tabindex: '0', role: 'listbox', 'aria-label': '스타일', style: 'min-height:200px;max-height:40vh;overflow:auto;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);padding:2px' });
     const filterSel = h('select', { 'aria-label': '스타일 거르기', style: CSS_IN }, h('option', { value: 'all' }, '모든 스타일'), h('option', { value: 'used' }, '사용 중인 스타일')) as HTMLSelectElement;
     // 그림 이름(434차 — WCAG 1.1.1, 치수 스타일 미리보기 꼴)
-    const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 220, height: 70, style: 'width:220px;height:70px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
+    const canvas = h('canvas', { role: 'img', 'aria-label': '미리보기', width: 220, height: 70, style: 'width:100%;max-width:220px;height:70px;background:var(--canvas-model);border:1px solid var(--border-soft);border-radius:4px' }) as HTMLCanvasElement;
     const head = h('div', { style: 'margin-bottom:6px' });
     const fontSel = h('select', { 'aria-label': '글꼴 이름', style: CSS_IN }) as HTMLSelectElement;
     const fstyle = h('select', { 'aria-label': '글꼴 스타일', style: CSS_IN }, ...['보통', '굵게', '기울임꼴', '굵은 기울임꼴'].map((l, i) => h('option', { value: String(i) }, l))) as HTMLSelectElement;
@@ -510,7 +510,7 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
     });
     useBig.addEventListener('change', () => (bigRow.hidden = !useBig.checked));
     const btn = (label: string, run: () => void) => {
-      const b = h('button', { class: 'btn', type: 'button', style: 'width:100%;margin-bottom:4px' }, label);
+      const b = h('button', { class: 'btn', type: 'button' }, label);
       b.addEventListener('click', run);
       return b;
     };
@@ -522,7 +522,7 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
       head,
       h(
         'div',
-        { style: 'display:grid;grid-template-columns:minmax(150px,200px) minmax(260px,1fr) 120px;gap:12px;align-items:start' },
+        { class: 'dlg-cols', style: '--cols:minmax(150px,200px) minmax(260px,1fr) 120px' },
         h('div', {}, h('div', { style: 'color:var(--text-dim);margin-bottom:2px' }, '스타일'), list, h('div', { style: 'margin:6px 0' }, filterSel), h('div', { style: 'color:var(--text-dim);margin-bottom:2px' }, '미리보기'), canvas),
         h(
           'div',
@@ -543,7 +543,7 @@ export function textStyleDialog(app: App, group?: number): Promise<void> {
           row('기울기 각도', oblIn),
           err,
         ),
-        h('div', {}, btn('현재로 설정', () => void setCurrent()), btn('새로 만들기...', () => void create()), btn('삭제', () => void remove())),
+        h('div', { class: 'dlg-acts' }, btn('현재로 설정', () => void setCurrent()), btn('새로 만들기...', () => void create()), btn('삭제', () => void remove())),
       ),
     );
     let closing = false;

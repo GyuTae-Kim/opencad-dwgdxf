@@ -7,6 +7,7 @@
  * - 중국어 외부 참조: 원문에 「외부 참조」가 든 열쇠의 값에 外部参照(153곳)와 外部参考(22곳)가 섞였다. AutoCAD 중국어판 낱말 外部参照로.
  * - 그대로: 원문에 구속이 없는 Einschränkung(제한 뜻), QLEADER 지시선 각도 구속의 「0 = 구속 없음」(파라메트릭 구속이 아니고, 같은 흐름의 「각도 구속 입력」이
  *   Winkelbeschränkung — 300차 시험), 「참고」 뜻 参考. 독일어 Beschränkung 무리는 리드 결정이 이름을 대지 않아 두었다(308차에 보고 두 것).
+ * - 744차: 743차가 남긴 연관 배열(ja)·치수 스타일의 두 간격 칸(de).
  * - 743차: 742차가 남긴 원형·직사각형 배열(ja) · 색상(ja) · 간격띄우기(de) · 도면·양사(zh)를 같은 표에 더했다.
  * - 742차: 308차에 그대로 두었던 「참조」 단독도 参照로 맞추고, 핵심 CAD 낱말 표(맨 아래)로 네 사전 전체를 본다.
  */
@@ -204,11 +205,13 @@ const WORDS: Record<string, Word> = {
   },
   간격띄우기: {
     ko: /간격띄우기/,
-    except: /^(원점|치수선)에서 간격띄우기$/, // 치수 스타일 칸 이름(Abstand vom Ursprung · Abstand von der Bemaßungslinie) — 독일어판 이름을 확인하지 못해 둔다
+    except: /^(원점|치수선)에서 간격띄우기$/, // 치수 스타일 칸 이름은 독일어판이 Abstand — 아래 it(744차)
     has: { de: /versatz|versetz|Plotabstand/i },
     ban: { de: /offset/i },
   },
   '플롯 간격띄우기': { ko: /플롯 간격띄우기/, has: { de: /Plotabstand/ } },
+  // 배열의 「연관」(744차 — Autodesk 일본어 도움말 ARRAYRECT 「自動調整(AS)」·「自動調整配列複写」). 치수·해치의 연관은 関連付け 그대로
+  '연관 배열': { ko: /연관 배열|\[?연관\(AS\)|유형 = .*연관 = /, has: { en: /associat/i, de: /assoz|zugeordnet/i, ja: /自動調整/, 'zh-CN': /关联/ }, ban: { ja: /連想|関連付け配列|関連\(AS\)/ } },
   '도면 공간': { ko: /도면 공간/, has: { en: /paper space/i, de: /papierbereich/i, ja: /ペーパー空間/, 'zh-CN': /图纸空间/ }, ban: { de: /Papierraum/ } },
   '페이지 설정': { ko: /페이지 설정/, has: { en: /page[- ]setup/i, de: /seiteneinrichtung/i, ja: /ページ設定/, 'zh-CN': /页面设置/ } },
   '제목 블록': { ko: /제목 블록/, has: { en: /title block/i, de: /titelbl[oö]ck/i, ja: /タイトル ?ブロック|図面枠/, 'zh-CN': /标题栏|标题块/ }, ban: { de: /Schriftf/ } },
@@ -232,6 +235,11 @@ describe('핵심 CAD 낱말 표 — 원문 낱말마다 그 언어판 AutoCAD �
         }
     }
     expect(off).toEqual([]);
+  });
+
+  it('독일어: 치수 스타일의 두 간격 칸은 AutoCAD 독일어판 칸 이름이다(744차)', () => {
+    expect(de['원점에서 간격띄우기']).toBe('Abstand von Ursprung');
+    expect(de['치수선에서 간격띄우기']).toBe('Abstand von Bem.-Linie');
   });
 
   it('중국어: 앱 화면의 「도면」은 图形이고 图纸는 용지·시트다(743차)', () => {

@@ -1961,6 +1961,83 @@ button.aci.on {
   border-color: var(--accent);
   outline: 0;
 }
+/* 고른 글이 190px에 다 들어가지 않는 고르기 칸(744차 — 독일어 해치 무늬 48px·영어 저장 형식 45px이 잘렸다): 들어가면 190px 그대로, 넘칠 때만 고른 글만큼 넓힌다.
+   좁은 창에서는 이름 옆 자리에 들어가지 않으면 이름 아랫줄로 내려간다(들어가면 자리 그대로). field-sizing을 모르는 브라우저는 전과 같다 */
+@supports (field-sizing: content) {
+  .form .form-row select {
+    width: auto;
+    min-width: 190px;
+    max-width: 100%;
+    justify-self: start;
+    field-sizing: content;
+  }
+  @media (max-width: 759.98px) {
+    .form-row:has(> select) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+    }
+    .form-row:has(> select) > span {
+      flex: 0 0 max(84px, 38%);
+    }
+    .form-row > select {
+      flex: 1 1 content;
+      max-width: 100%;
+      field-sizing: content;
+    }
+    .form .form-row > select {
+      flex-grow: 0;
+    }
+  }
+}
+/* 치수 스타일 수정 창의 이름·칸 줄(744차): 이름에 130px이 남지 않으면 칸이 아랫줄로 — 전에는 긴 고르기 칸이 이름을 한 글자 폭까지 밀었다(독일어 휴대폰) */
+.ds-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 3px 0;
+}
+.ds-row > span:first-child {
+  flex: 1 1 130px;
+}
+.ds-row > select {
+  flex: 0 1 auto;
+  max-width: 100%;
+  field-sizing: fixed;
+}
+.ds-row > .form-error {
+  flex: 0 0 100%;
+}
+/* 열을 나눈 관리자 상자(치수·문자 스타일 — 744차): 열 폭은 상자가 --cols로 준다. 좁은 창에서는 한 줄로 쌓는다 —
+   전에는 오른쪽 열(「수정…」 등 단추·미리보기)이 휴대폰 화면 밖이라 옆으로 굴려야 보였다 */
+.dlg-cols {
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 12px;
+  align-items: start;
+}
+.dlg-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+@media (max-width: 759.98px) {
+  .dlg-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dlg-acts {
+    flex-flow: row wrap;
+    gap: 6px;
+  }
+}
+/* 독일어 긴 낱말은 붙임표로 나눈다(744차 — 위 overflow-wrap: anywhere가 「Standardpositio|n」처럼 아무 데서나 끊었다). 도면 이름은 그대로 */
+.dialog .body:lang(de) {
+  hyphens: auto;
+  hyphenate-limit-chars: 12 4 4;
+}
+.dialog .body [translate='no'] {
+  hyphens: manual;
+}
 .form-note {
   margin-top: 6px;
   color: var(--text-dim);
@@ -2236,6 +2313,8 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 }
 @media (max-width: 480px) {
   .titlebar .portfolio-link { display: inline-block; max-width: 80px; overflow: hidden; text-overflow: ellipsis; line-height: 32px; }
+  /* 일본어 「←ポートフォリオ」(99px)는 80px에 다 들어가지 않는다 — 두 줄로(744차). 폭이 줄어 옆 제목 「DWG·DXF」도 다 보인다 */
+  .titlebar .portfolio-link:lang(ja) { max-width: calc(4em + 8px); align-self: center; white-space: normal; text-align: center; line-height: 1.25; }
 }
 
 /* ---------------------------------------------------------------- 휴대폰 보기 모드(ui/mobileview.ts)

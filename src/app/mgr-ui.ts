@@ -16,6 +16,13 @@ const STYLE = `
 .mgr-row > span{color:var(--text-dim);font-size:12.5px}
 .mgr-row input[type=text],.mgr-row select,.mgr-row textarea,.mgr-in{height:28px;min-height:min-content;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;min-width:0;width:100%}
 .mgr-row textarea{height:auto;padding:4px 6px;resize:vertical}
+@supports (field-sizing:content){
+.mgr-row:has(> select){display:flex;flex-wrap:wrap;gap:4px 8px}
+.mgr-row:has(> select) > span{flex:0 0 140px}
+.mgr-row > select{flex:1 1 auto;width:auto;max-width:100%;field-sizing:content}
+.page-fields .mgr-cols .mgr-row:has(> select) > span{flex-basis:112px}
+.plot-dev .mgr-row:has(> select) > span{flex-basis:auto}
+}
 .mgr-group{border:1px solid var(--border-soft);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin:0}
 .mgr-group legend{padding:0 4px;color:var(--text-dim);font-size:12px}
 .mgr-cols{display:flex;gap:10px;flex-wrap:wrap}

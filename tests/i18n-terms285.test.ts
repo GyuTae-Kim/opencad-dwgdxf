@@ -123,7 +123,7 @@ describe('ARRAY 명령 묶음 번역(285차)', () => {
       }
     // 「유형 = … 연관 = …」은 칸 둘(유형·연관)이다 — 한 낱말로 붙이지 않는다
     for (const kind of ['직사각형', '원형', '경로']) {
-      expect(ja[`유형 = ${kind} 연관 = {0}`], kind).toMatch(/^タイプ = \S+ 関連付け = \{0\}$/);
+      expect(ja[`유형 = ${kind} 연관 = {0}`], kind).toMatch(/^タイプ = \S+ 自動調整 = \{0\}$/); // 744차: 배열의 「연관」은 自動調整(ARRAYRECT 일본어 도움말)
       expect(de[`유형 = ${kind} 연관 = {0}`], kind).toMatch(/^Typ = \S+ Assoziativ = \{0\}$/);
     }
     expect(de['유형 = {0} 연관 = 예']).toBe('Typ = {0} Assoziativ = Ja');
