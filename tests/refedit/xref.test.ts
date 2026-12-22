@@ -7,7 +7,8 @@ import { insertXf } from '../../src/edit/refedit/xform';
 import { bindMapper, createImporter, reverseMapper, unbindName, isFixedName } from '../../src/edit/refedit/names';
 import { extendBlocks, openWorkingSet, planSave, seedAllocator } from '../../src/edit/refedit/workset';
 import { affApply } from '../../src/edit/geom/math';
-import { circle, line, newDoc, text } from '../edit/make';
+import { transformEntity } from '../../src/edit/geom/transform';
+import { NEG_Z, circle, line, newDoc, text } from '../edit/make';
 
 const layer = (name: string, aci: number, linetype = 'Continuous') => ({ name, handle: 'L' + name, flags: 0, color: { aci }, off: false, frozen: false, locked: false, linetype, lineweight: -3, plot: true, transparency: 255 });
 
@@ -203,5 +204,49 @@ describe('옮길 수 없는 객체', () => {
     expect(res.skipped).toBe(1);
     expect(res.copies.length).toBe(3);
     expect([...res.origin.values()].includes('ML1')).toBe(false);
+  });
+});
+
+describe('돌리고 축척을 바꾼 참조의 참조 편집(760차 셈)', () => {
+  // 현재 도면에서 (3, 4) 옮긴 것은 참조 좌표로 S⁻¹·R(−회전)만큼 옮긴 것이다. −Z 참조는 X가 뒤집힌다
+  const c = Math.cos(Math.PI / 6);
+  const cases: [string, Partial<InsertEntity>, [number, number]][] = [
+    ['30° · 25.4배', { rotation: Math.PI / 6, scale: { x: 25.4, y: 25.4, z: 25.4 } }, [(3 * c + 2) / 25.4, (4 * c - 1.5) / 25.4]],
+    ['측량 좌표 · 90° · 0.001배', { insert: { x: 500000.123, y: 4100000.456, z: 0 }, rotation: Math.PI / 2, scale: { x: 0.001, y: 0.001, z: 0.001 } }, [4000, -3000]],
+    ['거울(X −2)', { scale: { x: -2, y: 2, z: 2 } }, [-1.5, 2]],
+    ['−Z · 2배', { scale: { x: 2, y: 2, z: 2 }, extrusion: NEG_Z }, [-1.5, 2]],
+  ];
+  it.each(cases)('%s', (_name, more, [dx, dy]) => {
+    const xd = newDoc();
+    const ms = xd.blocks.get(MODEL_SPACE)!;
+    for (const e of [{ ...line(0, 0, 100, 0), handle: 'A1' }, { ...circle(50, 40, 10), handle: 'A2' }]) {
+      ms.entities.push(e);
+      xd.entityIndex.set(e.handle, e);
+    }
+    xd.header.set('$HANDSEED', '100');
+    const { doc: host, ins: ins0 } = hostDoc();
+    const ins = { ...ins0, rotation: 0, ...more };
+    host.blocks.get('X')!.basePoint = { x: 10, y: 20, z: 0 };
+    host.blocks.get(MODEL_SPACE)!.entities[0] = ins;
+    host.entityIndex.set(ins.handle, ins);
+    const xf = insertXf(host.blocks.get('X')!, ins);
+    if (typeof xf === 'string') throw new Error(xf);
+    const target = { kind: 'xref' as const, doc: xd, key: MODEL_SPACE, xf };
+    let n = 0x5000;
+    const newHandle = () => (n++).toString(16).toUpperCase();
+    const imp = createImporter(extendBlocks(xd), host, bindMapper(host, 'X'), newHandle);
+    const res = openWorkingSet(target, { host, space: MODEL_SPACE, attdefs: false, newHandle, importer: imp });
+    applyOps(host, res.ops);
+    const sp = host.blocks.get(MODEL_SPACE)!;
+    applyOps(host, sp.entities.filter((e) => e.handle !== 'H1').map((e) => ({ kind: 'modify' as const, block: MODEL_SPACE, before: e, after: transformEntity(e, [1, 0, 0, 1, 3, 4], host).replace![0]! })));
+    const alloc = seedAllocator(xd);
+    const exporter = createImporter(extendBlocks(host), xd, reverseMapper(imp.origin, 'X'), alloc.newHandle);
+    const plan = planSave({ target, host, space: MODEL_SPACE, working: sp.entities.filter((e) => e.handle !== 'H1'), origin: res.origin, snapshot: res.snapshot, newHandle: alloc.newHandle, exporter });
+    applyOps(xd, [...plan.defOps, ...alloc.finish()]);
+    const l = ms.entities.find((e) => e.type === 'LINE') as LineEntity;
+    const o = ms.entities.find((e) => e.type === 'CIRCLE') as CircleEntity;
+    // 배정밀도: 4,100,000 자리의 끝자리(5e-10)가 0.001배에서 5e-7
+    const got = [l.start.x, l.start.y, l.end.x, l.end.y, o.center.x, o.center.y, o.radius];
+    [dx, dy, 100 + dx, dy, 50 + dx, 40 + dy, 10].forEach((v, i) => expect(got[i]).toBeCloseTo(v, 5));
   });
 });

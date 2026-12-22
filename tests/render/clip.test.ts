@@ -70,4 +70,48 @@ describe('표시 목록 자르기', () => {
       expect(t[i + 1]!).toBeLessThanOrEqual(10 + 1e-9);
     }
   });
+
+  const tris = (b: DisplayListBuilder): number[][] => {
+    const { x, n } = (b as unknown as { tempTris: { x: ArrayLike<number>; n: number } }).tempTris;
+    return Array.from({ length: n }, (_, i) => [0, 1, 3, 4, 6, 7].map((k) => x[i * 9 + k]!));
+  };
+  const area = (list: number[][]) => list.reduce((a, t) => a + Math.abs((t[2]! - t[0]!) * (t[5]! - t[1]!) - (t[4]! - t[0]!) * (t[3]! - t[1]!)) / 2, 0);
+
+  // 760차: 전에는 조각의 무게중심으로 통째로 남기거나 버렸다
+  it.each([
+    ['오목한 경계 안', false, 90],
+    ['오목한 경계 밖', true, 400 - 90],
+  ])('채움은 %s만 남는다', (_n, inverted, want) => {
+    // ㄷ자(100에서 홈 2 × 5를 뺀 90)를 덮은 20 × 20 네모
+    const b = new DisplayListBuilder(() => false);
+    b.pushClip([0, 0, 10, 0, 10, 10, 6, 10, 6, 5, 4, 5, 4, 10, 0, 10], inverted);
+    b.triangles([-5, -5, 15, -5, 15, 15, -5, -5, 15, 15, -5, 15], 1);
+    expect(area(tris(b))).toBeCloseTo(want, 6);
+    // 홈 안의 점은 어느 조각에도 들지 않는다(반전이면 든다)
+    const hit = tris(b).some((t) => pointInPolygon(5.1, 8.3, t));
+    expect(hit).toBe(inverted);
+  });
+
+  it('반전한 네모는 채움에서 그 네모만 뺀다', () => {
+    const b = new DisplayListBuilder(() => false);
+    b.pushClip(square, true);
+    b.triangles([-5, -5, 15, -5, 15, 15, -5, -5, 15, 15, -5, 15], 1);
+    b.triangles([20, 20, 21, 20, 21, 21, 4, 4, 5, 4, 5, 5], 1);
+    expect(area(tris(b))).toBeCloseTo(300.5, 6);
+  });
+
+  it('이미지도 경계 안만 남고 그림의 자리(UV)는 그대로다', () => {
+    const b = new DisplayListBuilder(() => false);
+    b.pushClip([2, 2, 6, 2, 6, 5, 2, 5]);
+    // 10 × 10 이미지: u = x / 10, v = 1 − y / 10
+    b.image('a.png', [0, 0, 0, 1, 10, 0, 1, 1, 10, 10, 1, 0, 0, 0, 0, 1, 10, 10, 1, 0, 0, 10, 0, 0], 1, { brightness: 50, contrast: 50, fade: 0, transparent: false });
+    const im = (b as unknown as { images: { ox: number; oy: number; verts: Float32Array }[] }).images[0]!;
+    const list: number[][] = [];
+    for (let i = 0; i < im.verts.length; i += 12) list.push([0, 1, 4, 5, 8, 9].map((k) => im.verts[i + k]! + (k & 1 ? im.oy : im.ox)));
+    expect(area(list)).toBeCloseTo(12, 5);
+    for (let i = 0; i < im.verts.length; i += 4) {
+      const [x, y] = [im.verts[i]! + im.ox, im.verts[i + 1]! + im.oy];
+      expect([im.verts[i + 2]!, im.verts[i + 3]!].map((v) => +v.toFixed(5))).toEqual([x / 10, 1 - y / 10].map((v) => +v.toFixed(5)));
+    }
+  });
 });

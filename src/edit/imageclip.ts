@@ -4,6 +4,8 @@
  * - 언더레이: 지역 좌표(삽입·회전·축척 전). 플래그 1 자르기 켬, 16 반전.
  */
 import type { ImageEntity, UnderlayEntity, Vec2 } from '../core/model';
+import { affApply, affInv } from './geom/math';
+import { planProj } from './geom/ocs';
 
 /** 도면(평면) 점 → 이미지 픽셀 좌표 */
 export function worldToImagePixel(e: ImageEntity, p: Vec2): Vec2 | null {
@@ -39,8 +41,11 @@ export function imageWithoutClip(e: ImageEntity): ImageEntity {
   return out;
 }
 
-/** 도면(평면) 점 → 언더레이 지역 좌표 */
-export function worldToUnderlay(e: UnderlayEntity, p: Vec2): Vec2 | null {
+/** 도면(평면) 점 → 언더레이 지역 좌표. 760차: 삽입점·회전은 OCS 값이다 — 돌출이 −Z(거울에 비친 것)면 전에는 경계가 X로 뒤집힌 자리에 걸렸다 */
+export function worldToUnderlay(e: UnderlayEntity, world: Vec2): Vec2 | null {
+  const inv = affInv(planProj(e.extrusion, e.insert.z));
+  if (!inv) return null;
+  const p = affApply(inv, world);
   const sx = e.scale.x || 1;
   const sy = e.scale.y || 1;
   const c = Math.cos(-e.rotation);
@@ -52,7 +57,7 @@ export function worldToUnderlay(e: UnderlayEntity, p: Vec2): Vec2 | null {
 
 export function underlayWithClip(e: UnderlayEntity, world: readonly Vec2[], inverted: boolean): UnderlayEntity | null {
   const loc = world.map((p) => worldToUnderlay(e, p)) as Vec2[];
-  if (loc.length < 2) return null;
+  if (loc.length < 2 || loc.some((q) => !q)) return null;
   let pts = loc;
   if (loc.length === 2) {
     const [a, b] = loc as [Vec2, Vec2];

@@ -15,7 +15,7 @@ import { pickFiles, readDrawingFile } from './drawingfiles';
 import { type Page, baseName, download, layoutPage, modelPage, walk } from './export';
 import { presetPdfImportFile } from './pdfimport';
 import { ensureLayoutVariants } from './psltscale';
-import { paperInfo } from './scene';
+import { clipFrame, paperInfo } from './scene';
 import { ask } from './ui/dom';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -78,20 +78,13 @@ export function pageToWmf(page: Page): Uint8Array<ArrayBuffer> {
       const lw = styles[s * 8 + 4]!;
       return { rgb: (r << 16) | (g << 8) | b, width: lw > 0 ? lw * page.lwScale * k : 0 };
     });
-    let clip: [number, number, number, number] | null = L.clipPx ?? null;
-    if (L.clipPoly && L.clipPoly.length >= 6) {
-      const p = L.clipPoly;
-      clip = [Infinity, Infinity, -Infinity, -Infinity];
-      for (let i = 0; i + 1 < p.length; i += 2) {
-        clip[0] = Math.min(clip[0], p[i]!);
-        clip[1] = Math.min(clip[1], p[i + 1]!);
-        clip[2] = Math.max(clip[2], p[i]!);
-        clip[3] = Math.max(clip[3], p[i + 1]!);
-      }
-    }
+    // WMF는 네모로만 자른다: 경계들의 상자가 겹친 곳
+    const px = L.clipPx;
+    const own = L.clipPoly && L.clipPoly.length >= 6 ? L.clipPoly : px;
+    const clip = clipFrame([...(own ? [own] : []), ...(L.clips ?? [])]);
     if (clip) {
       out.saveDC();
-      out.clipRect(clip[0] * k, clip[1] * k, clip[2] * k, clip[3] * k);
+      out.clipRect(clip[0]! * k, clip[1]! * k, clip[4]! * k, clip[5]! * k);
     }
     walk(L.scene.source, L.m, (s) => styles[s * 8 + 5]! > 0, sink, L.clipWorld);
     sink.flush();

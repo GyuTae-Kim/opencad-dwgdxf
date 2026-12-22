@@ -6,6 +6,7 @@
  * - depth = 그리기 순서(나중 객체일수록 작다). 채우기와 선을 따로 그려도 겹침 순서가 맞는다.
  * - 선분 1개 = [x0, y0, x1, y1, depth, style] 24바이트, 삼각형 정점 = [x, y, depth, style] 16바이트.
  */
+import earcut from 'earcut';
 
 export const SEG_STRIDE = 6; // 4바이트 단위
 /** 묶은 상자 하나의 색인 수(PackedBoxes.ranges) */
@@ -238,11 +239,12 @@ export interface XrefDraw {
   key: string;
   handle: string;
   m: [number, number, number, number, number, number];
-  /** XCLIP 경계(이 공간 좌표) */
-  clip?: number[];
-  clipInverted?: boolean;
-  /** 블록 참조의 스타일(도면층 끄기·동결로 숨길 때) */
+  /** XCLIP 경계들(이 공간 좌표). 참조에 건 것과 그것을 담은 블록에 건 것 — 모두 겹친 곳만 보인다(760차) */
+  clips?: number[][];
+  /** 숨길 때를 정하는 스타일: 블록과 같이 삽입 도면층(과 바깥 블록들의 도면층)을 동결했을 때만 숨는다(760차) */
   style: number;
+  /** 삽입 도면층의 이름: 참조 도면의 도면층 0 객체가 따르는 도면층(760차) */
+  layer?: string;
 }
 
 /** 래스터 이미지 하나: 자르기 경계를 삼각형으로 나눈 정점 [x - ox, y - oy, u, v, …] */
@@ -548,17 +550,7 @@ export class DisplayListBuilder {
   /** 월드 좌표 다각형 [x, y, …]으로 자르기 시작 */
   pushClip(poly: number[], inverted = false): void {
     if (poly.length < 6) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < poly.length; i += 2) {
-      minX = Math.min(minX, poly[i]!);
-      maxX = Math.max(maxX, poly[i]!);
-      minY = Math.min(minY, poly[i + 1]!);
-      maxY = Math.max(maxY, poly[i + 1]!);
-    }
-    this.clips.push({ poly: ccw(poly), inverted, convex: isConvex(poly), bbox: [minX, minY, maxX, maxY] });
+    this.clips.push(clipOf(poly, inverted));
     this.clipEdges += poly.length >> 1;
   }
 
@@ -666,23 +658,8 @@ export class DisplayListBuilder {
     if (this.clips.length) {
       this.idle += this.clipEdges >> 3;
       const n0 = this.tempTris.count;
-      let polys: number[][] = [[x0, y0, x1, y1, x2, y2]];
-      for (const c of this.clips) {
-        if (c.convex && !c.inverted) polys = polys.map((pg) => clipConvex(pg, c.poly)).filter((pg) => pg.length >= 6);
-        else
-          polys = polys.filter((pg) => {
-            let cx = 0;
-            let cy = 0;
-            const n = pg.length / 2;
-            for (let i = 0; i < pg.length; i += 2) {
-              cx += pg[i]!;
-              cy += pg[i + 1]!;
-            }
-            return pointInPolygon(cx / n, cy / n, c.poly) !== c.inverted;
-          });
-      }
       // 부채꼴로 다시 나눈다: (0, i, i+1)
-      for (const pg of polys) for (let i = 1; i + 1 < pg.length / 2; i++) this.rawTriangle(pg[0]!, pg[1]!, pg[i * 2]!, pg[i * 2 + 1]!, pg[i * 2 + 2]!, pg[i * 2 + 3]!, style);
+      for (const pg of clipPieces([x0, y0, x1, y1, x2, y2], this.clips)) for (let i = 1; i + 1 < pg.length / 2; i++) this.rawTriangle(pg[0]!, pg[1]!, pg[i * 2]!, pg[i * 2 + 1]!, pg[i * 2 + 2]!, pg[i * 2 + 3]!, style);
       if (this.tempTris.count === n0) this.idle++;
       return;
     }
@@ -807,8 +784,28 @@ export class DisplayListBuilder {
   /** 선종류 무늬를 입혔는지 */
   dashed = false;
 
+  /** 이미지 삼각형을 걸린 경계 안만 남긴다(760차 — 전에는 자른 블록 안의 이미지가 경계 밖까지 나왔다). UV는 삼각형 안에서 고르게 바뀐다 */
+  private clipImage(tris: number[]): number[] {
+    const out: number[] = [];
+    for (let i = 0; i + 11 < tris.length; i += 12) {
+      const [ax, ay, au, av, bx, by, bu, bv, cx, cy, cu, cv] = tris.slice(i, i + 12) as [number, number, number, number, number, number, number, number, number, number, number, number];
+      const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      if (!det) continue;
+      const at = (x: number, y: number) => {
+        const s = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / det;
+        const t = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / det;
+        return [x, y, au + (bu - au) * s + (cu - au) * t, av + (bv - av) * s + (cv - av) * t];
+      };
+      this.idle += this.clipEdges >> 3;
+      for (const pg of clipPieces([ax, ay, bx, by, cx, cy], this.clips))
+        for (let k = 1; k + 1 < pg.length / 2; k++) out.push(...at(pg[0]!, pg[1]!), ...at(pg[k * 2]!, pg[k * 2 + 1]!), ...at(pg[k * 2 + 2]!, pg[k * 2 + 3]!));
+    }
+    return out;
+  }
+
   /** 래스터 이미지(월드 좌표 [x, y, u, v, …] 삼각형) */
   image(key: string, tris: number[], style: number, opt: { brightness: number; contrast: number; fade: number; transparent: boolean; mono?: boolean; adjust?: boolean }): void {
+    if (this.clips.length) tris = this.clipImage(tris);
     if (tris.length < 12) return;
     this.idle += 1 + (tris.length >> 2);
     const ox = tris[0]!;
@@ -836,9 +833,11 @@ export class DisplayListBuilder {
   private xrefs: XrefDraw[] = [];
   private pendingXrefs: XrefDraw[] = [];
 
-  /** 외부 참조 인스턴스. 범위는 참조 쪽 범위를 모르므로 삽입점만 넣는다 */
-  xref(key: string, m: XrefDraw['m'], style: number, clip?: { poly: number[]; inverted: boolean }): void {
-    const d: XrefDraw = { key, handle: '', m, style, clip: clip?.poly, clipInverted: clip?.inverted };
+  /** 외부 참조 인스턴스(지금 걸린 자르기 경계와 함께). 범위는 참조 쪽 범위를 모르므로 삽입점만 넣는다(파일을 이으면 app/refs.ts가 셈한다) */
+  xref(key: string, m: XrefDraw['m'], style: number, layer?: string): void {
+    const d: XrefDraw = { key, handle: '', m, style, layer };
+    // 경계의 점은 참조마다 베끼지 않고 함께 쓴다
+    if (this.clips.length) d.clips = this.clips.filter((c) => !c.inverted).map((c) => c.poly);
     // 인스턴스 하나가 객체와 행렬로 약 220바이트를 끝까지 잡는다(core/limits.ts PEAK_BYTES_PER_WORK. 칸 방문 1과 합쳐 조각 3개 몫)
     this.idle += 2;
     this.xrefs.push(d);
@@ -1661,6 +1660,11 @@ export class BoxList implements Iterable<EntityBox> {
     return b;
   }
 
+  /** 상자를 바꾼다(이은 외부 참조의 범위 — app/refs.ts) */
+  setBounds(i: number, b: { minX: number; minY: number; maxX: number; maxY: number }): void {
+    this.bounds.set([b.minX, b.minY, b.maxX, b.maxY], i * 4);
+  }
+
   /** 핸들의 상자 번호(없으면 -1) */
   indexOf(handle: string): number {
     const t = (this.table ??= this.buildTable());
@@ -1756,6 +1760,56 @@ interface Clip {
   inverted: boolean;
   convex: boolean;
   bbox: [number, number, number, number];
+  /** 오목한 경계를 나눈 반시계 삼각형들(처음 쓸 때 만든다) */
+  parts?: number[][];
+}
+
+/**
+ * 볼록 조각을 오목하거나 뒤집은 경계로 자른다(760차 — 전에는 조각의 무게중심이 안이면 통째로 남기고 밖이면 통째로 버려, 채움이 경계를 넘거나 사라졌다).
+ * 경계의 변이 지나지 않는 조각(거의 모두)은 무게중심으로 정한다
+ */
+function clipConcave(pg: number[], c: Clip): number[][] {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let cx = 0;
+  let cy = 0;
+  const n = pg.length / 2;
+  for (let i = 0; i < pg.length; i += 2) {
+    x0 = Math.min(x0, pg[i]!);
+    x1 = Math.max(x1, pg[i]!);
+    y0 = Math.min(y0, pg[i + 1]!);
+    y1 = Math.max(y1, pg[i + 1]!);
+    cx += pg[i]! / n;
+    cy += pg[i + 1]! / n;
+  }
+  const p = c.poly;
+  let cut = false;
+  for (let i = 0, j = p.length - 2; i < p.length && !cut; j = i, i += 2) cut = !!segmentInBox(p[j]!, p[j + 1]!, p[i]!, p[i + 1]!, [x0, y0, x1, y1]);
+  if (!cut) return pointInPolygon(cx, cy, p) !== c.inverted ? [pg] : [];
+  if (!c.parts) {
+    const idx = earcut(p);
+    c.parts = [];
+    for (let i = 0; i < idx.length; i += 3) c.parts.push(ccw([0, 1, 2].flatMap((k) => [p[idx[i + k]! * 2]!, p[idx[i + k]! * 2 + 1]!])));
+  }
+  const near = c.parts.filter((t) => !(Math.max(t[0]!, t[2]!, t[4]!) < x0 || Math.min(t[0]!, t[2]!, t[4]!) > x1 || Math.max(t[1]!, t[3]!, t[5]!) < y0 || Math.min(t[1]!, t[3]!, t[5]!) > y1));
+  return c.inverted ? near.reduce((list, t) => list.flatMap((q) => outsideTriangle(q, t)), [pg]) : near.map((t) => clipConvex(pg, t));
+}
+
+/** 볼록 조각에서 반시계 삼각형 t를 뺀 볼록 조각들 */
+function outsideTriangle(pg: number[], t: number[]): number[][] {
+  const out: number[][] = [];
+  let rest = pg;
+  for (let i = 0; i < 6; i += 2) {
+    const a = [t[i]!, t[i + 1]!];
+    const b = [t[(i + 2) % 6]!, t[(i + 3) % 6]!];
+    const off = halfPlane(rest, b[0]!, b[1]!, a[0]!, a[1]!);
+    if (off.length >= 6) out.push(off);
+    rest = halfPlane(rest, a[0]!, a[1]!, b[0]!, b[1]!);
+    if (rest.length < 6) return [pg];
+  }
+  return out;
 }
 
 /** 반시계 방향 다각형으로 */
@@ -1828,28 +1882,70 @@ function segmentPolygonParams(x0: number, y0: number, x1: number, y1: number, po
 export function clipConvex(subject: number[], clip: number[]): number[] {
   let out = subject;
   const n = clip.length / 2;
-  for (let i = 0; i < n && out.length >= 6; i++) {
-    const ax = clip[i * 2]!;
-    const ay = clip[i * 2 + 1]!;
-    const bx = clip[((i + 1) % n) * 2]!;
-    const by = clip[((i + 1) % n) * 2 + 1]!;
-    const side = (x: number, y: number) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-    const input = out;
-    out = [];
-    const m = input.length / 2;
-    for (let k = 0; k < m; k++) {
-      const px = input[k * 2]!;
-      const py = input[k * 2 + 1]!;
-      const qx = input[((k + 1) % m) * 2]!;
-      const qy = input[((k + 1) % m) * 2 + 1]!;
-      const sp = side(px, py);
-      const sq = side(qx, qy);
-      if (sp >= 0) out.push(px, py);
-      if (sp >= 0 !== sq >= 0) {
-        const t = sp / (sp - sq);
-        out.push(px + (qx - px) * t, py + (qy - py) * t);
-      }
+  for (let i = 0; i < n && out.length >= 6; i++) out = halfPlane(out, clip[i * 2]!, clip[i * 2 + 1]!, clip[((i + 1) % n) * 2]!, clip[((i + 1) % n) * 2 + 1]!);
+  return out;
+}
+
+/** 볼록 다각형에서 a → b의 왼쪽만 */
+function halfPlane(input: number[], ax: number, ay: number, bx: number, by: number): number[] {
+  const side = (x: number, y: number) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  const out: number[] = [];
+  const m = input.length / 2;
+  for (let k = 0; k < m; k++) {
+    const px = input[k * 2]!;
+    const py = input[k * 2 + 1]!;
+    const qx = input[((k + 1) % m) * 2]!;
+    const qy = input[((k + 1) % m) * 2 + 1]!;
+    const sp = side(px, py);
+    const sq = side(qx, qy);
+    if (sp >= 0) out.push(px, py);
+    if (sp >= 0 !== sq >= 0) {
+      const t = sp / (sp - sq);
+      out.push(px + (qx - px) * t, py + (qy - py) * t);
     }
   }
   return out;
+}
+
+/** 그림(선분·삼각형)을 경계들이 모두 겹친 곳만 남긴다(이은 외부 참조의 고르기 — app/refs.ts) */
+export function clipShape(g: { segs: number[]; tris?: number[] }, polys: readonly number[][]): { segs: number[]; tris: number[] } {
+  const clips = polys.map((p) => clipOf(p, false));
+  const out = { segs: [] as number[], tris: [] as number[] };
+  for (let i = 0; i + 3 < g.segs.length; i += 4) {
+    const [x0, y0, x1, y1] = g.segs.slice(i, i + 4) as [number, number, number, number];
+    const ts = [0, 1];
+    for (const c of clips) segmentPolygonParams(x0, y0, x1, y1, c.poly, ts);
+    ts.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const t = (ts[k]! + ts[k + 1]!) / 2;
+      if (ts[k + 1]! - ts[k]! < 1e-12 || !clips.every((c) => pointInPolygon(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, c.poly))) continue;
+      out.segs.push(x0 + (x1 - x0) * ts[k]!, y0 + (y1 - y0) * ts[k]!, x0 + (x1 - x0) * ts[k + 1]!, y0 + (y1 - y0) * ts[k + 1]!);
+    }
+  }
+  const t = g.tris ?? [];
+  for (let i = 0; i + 5 < t.length; i += 6) {
+    for (const pg of clipPieces(t.slice(i, i + 6), clips)) for (let k = 1; k + 1 < pg.length / 2; k++) out.tris.push(pg[0]!, pg[1]!, pg[k * 2]!, pg[k * 2 + 1]!, pg[k * 2 + 2]!, pg[k * 2 + 3]!);
+  }
+  return out;
+}
+
+/** 볼록 조각을 경계들로 잘라 남은 볼록 조각들 */
+function clipPieces(pg: number[], clips: readonly Clip[]): number[][] {
+  let polys = [pg];
+  for (const c of clips) polys = polys.flatMap((q) => (c.convex && !c.inverted ? [clipConvex(q, c.poly)] : clipConcave(q, c))).filter((q) => q.length >= 6);
+  return polys;
+}
+
+function clipOf(poly: number[], inverted: boolean): Clip {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < poly.length; i += 2) {
+    minX = Math.min(minX, poly[i]!);
+    maxX = Math.max(maxX, poly[i]!);
+    minY = Math.min(minY, poly[i + 1]!);
+    maxY = Math.max(maxY, poly[i + 1]!);
+  }
+  return { poly: ccw(poly), inverted, convex: isConvex(poly), bbox: [minX, minY, maxX, maxY] };
 }

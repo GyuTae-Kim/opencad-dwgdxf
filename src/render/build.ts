@@ -2069,7 +2069,7 @@ export class SceneBuilder {
           this.warnInc('entity.failed');
           continue;
         }
-        const clip = b.flags & 4 && !b.entities.length ? null : this.xclipPolygon(e, m);
+        const clip = this.xclipPolygon(e, m);
         if (clip) this.out.pushClip(clip.poly, clip.inverted);
         this.blockContents(b, e, m, ctx);
         if (clip) {
@@ -2192,8 +2192,9 @@ export class SceneBuilder {
     if (top) this.blockBase = this.out.effort;
     if (b.flags & 4 && !b.entities.length) {
       // 외부 참조: 참조 파일의 모형 장면을 이 변환으로 그리도록 인스턴스만 남긴다(파일을 연결했을 때 화면이 그린다)
-      const clip = parent.type === 'INSERT' ? this.xclipPolygon(parent, m) : null;
-      this.out.xref(tableKey(b.name), [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!], this.resolve(parent, ctx).style, clip ?? undefined);
+      const { layer } = this.resolve(parent, ctx);
+      const style = this.styles.intern({ ...hiddenStyleSpec(), alpha: 255, flags: 0, freezeLayers: this.freezeWith(ctx.freeze, layer) });
+      this.out.xref(tableKey(b.name), [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!], style, this.layers[layer]?.name);
       this.warnInc('xref.not_loaded');
     } else {
       if (this.blockSpent()) return;

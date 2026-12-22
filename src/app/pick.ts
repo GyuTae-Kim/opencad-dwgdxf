@@ -9,11 +9,37 @@ import { BoxList, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/display
 import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
+import type { Mat } from '../geom/matrix';
+
+type Rect = readonly [number, number, number, number];
+
+/** 참조 도면의 객체 하나와 목록 좌표로 옮기는 변환 */
+export interface XrefPart {
+  doc: CadDocument;
+  e: Entity;
+  m: Mat;
+  /** 이 점이 보이는 자리인지(XCLIP 경계 안) */
+  shows: (x: number, y: number) => boolean;
+  /** 변환의 Z를 모른다(겹친 참조·블록 안의 참조) */
+  flat: boolean;
+}
+
+/** 이은 외부 참조의 그림(app/refs.ts xrefPicks). 참조의 그림은 제 도면의 장면에 있어 이 고르기가 짓는 형상에는 없다 */
+export interface XrefPicks {
+  /** 객체가 담은 외부 참조의 보이는 그림. r을 주면 그 네모에 닿는 객체의 것만. 이은 외부 참조가 없으면 null */
+  shape(handle: string, r?: Rect): OverlayGeom | null;
+  /** 그 네모에 닿는 참조 도면의 객체들 */
+  parts(handle: string, r: Rect): XrefPart[];
+  /** 참조의 꺾은선이 곡선에서 벗어날 수 있는 거리(목록 좌표) */
+  curveTol(): number;
+}
+
+const around = (x: number, y: number, d: number): Rect => [x - d, y - d, x + d, y + d];
 
 const NONE: [number, number] = [0, 0];
 
-/** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만 */
-export function expandDisplayList(dl: DisplayList, only?: EntityBox): OverlayGeom {
+/** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만, shown을 주면 그 스타일이 보이는 것만 */
+export function expandDisplayList(dl: DisplayList, only?: EntityBox, shown?: (style: number) => boolean): OverlayGeom {
   const segs: number[] = [];
   const tris: number[] = [];
   for (const c of only ? (only.chunk === undefined ? [] : [dl.chunks[only.chunk]!]) : dl.chunks) {
@@ -22,8 +48,10 @@ export function expandDisplayList(dl: DisplayList, only?: EntityBox): OverlayGeo
       [c.tsegs, only ? (only.tseg ?? NONE) : [0, c.tsegCount]],
     ] as [ArrayBuffer, [number, number]][]) {
       const f = new Float32Array(buf);
+      const u = new Uint32Array(buf);
       for (let i = from; i < from + n; i++) {
         const o = i * SEG_STRIDE;
+        if (shown && !shown(u[o + 5]!)) continue;
         segs.push(f[o]! + c.ox, f[o + 1]! + c.oy, f[o + 2]! + c.ox, f[o + 3]! + c.oy);
       }
     }
@@ -32,12 +60,15 @@ export function expandDisplayList(dl: DisplayList, only?: EntityBox): OverlayGeo
       [c.ttris, only ? (only.ttri ?? NONE) : [0, c.ttriCount]],
     ] as [ArrayBuffer, [number, number]][]) {
       const f = new Float32Array(buf);
+      const u = new Uint32Array(buf);
       for (let i = from * 3; i < (from + n) * 3; i++) {
         const o = i * TRI_STRIDE;
+        if (shown && !shown(u[o + 3]!)) continue;
         tris.push(f[o]! + c.ox, f[o + 1]! + c.oy);
       }
     }
   }
+  if (only && !only.glyphs?.length) return { segs, tris };
   const gs = dl.glyphs;
   const inst = new Float32Array(gs.instances);
   const own = only ? new Set(only.glyphs) : null;
@@ -46,6 +77,7 @@ export function expandDisplayList(dl: DisplayList, only?: EntityBox): OverlayGeo
     for (let k = r.start; k < r.start + r.count; k++) {
       if (own && !own.has(k)) continue;
       const o = k * GLYPH_STRIDE;
+      if (shown && !shown(inst[o + 9]!)) continue;
       const a = inst[o]!;
       const b = inst[o + 1]!;
       const c = inst[o + 2]!;
@@ -310,10 +342,39 @@ export class Picker {
 
   /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리(크게 확대하면 조준창보다 클 수 있다 — 756차 스냅) */
   get curveTol(): number {
-    return this.builder.curveTol;
+    return Math.max(this.builder.curveTol, this.xrefs?.curveTol() ?? 0);
   }
 
+  /** 이은 외부 참조의 그림(앱이 건다) */
+  xrefs: XrefPicks | null = null;
+
+  /** 객체의 그림. 외부 참조는 이은 도면의 그림까지(조각이 아주 많으면 윤곽) */
   geometry(handle: string): OverlayGeom {
+    return this.withXref(handle);
+  }
+
+  /** 객체의 그림 가운데 네모 둘레의 것: 외부 참조는 그 네모에 닿는 객체만 펴고, 다른 객체는 통째로 준다 */
+  drawnNear(handle: string, r: Rect): OverlayGeom {
+    return this.withXref(handle, r);
+  }
+
+  private withXref(handle: string, r?: Rect): OverlayGeom {
+    const g = this.ownGeometry(handle);
+    const x = this.xrefs?.shape(handle, r);
+    if (!x) return g;
+    return g.segs.length || g.tris?.length ? { segs: g.segs.concat(x.segs), tris: (g.tris ?? []).concat(x.tris ?? []) } : x;
+  }
+
+  /** 네모 둘레에 그림이 있는 상자만: 외부 참조는 상자 안이어도 그 자리에 아무것도 없을 수 있다(그림이 없는 객체는 상자로 고른다) */
+  private drawnIn(boxes: EntityBox[], r: Rect): EntityBox[] {
+    return boxes.filter((b) => {
+      if (!this.xrefs?.shape(b.handle, r)) return true;
+      const g = this.drawnNear(b.handle, r);
+      return g.segs.length > 0 || !!g.tris?.length;
+    });
+  }
+
+  private ownGeometry(handle: string): OverlayGeom {
     let g = this.cache.get(handle);
     if (!g) {
       const e = this.doc.entityIndex.get(handle);
@@ -338,13 +399,14 @@ export class Picker {
     return this.inRect(r).map((b) => b.handle);
   }
 
-  distance(handle: string, x: number, y: number): number {
+  /** 점에서 객체의 그림까지 거리. tol을 주면 외부 참조는 그 안의 것만 본다(더 멀면 Infinity) */
+  distance(handle: string, x: number, y: number, tol = Infinity): number {
     // 문자는 글자 획 사이·윤곽 글꼴 조각을 받기 전에도 고를 수 있게 범위 상자 안이면 거리 0(AutoCAD처럼 글자 상자를 누르면 잡힌다)
     if (TEXT_PICK_BY_BOX.has(this.doc.entityIndex.get(handle)?.type ?? '')) {
       const b = this.box(handle);
       if (b && x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY) return 0;
     }
-    const g = this.geometry(handle);
+    const g = Number.isFinite(tol) ? this.drawnNear(handle, around(x, y, tol)) : this.geometry(handle);
     let best = Infinity;
     const s = g.segs;
     for (let i = 0; i + 3 < s.length; i += 4) {
@@ -362,7 +424,7 @@ export class Picker {
     let bestD = Infinity;
     let bestOrder = -1;
     for (const { b, ord } of this.hits(x, y, tol)) {
-      const d = this.distance(b.handle, x, y);
+      const d = this.distance(b.handle, x, y, tol);
       if (d > tol) continue;
       if (d < bestD - tol * 0.05 || (Math.abs(d - bestD) <= tol * 0.05 && ord > bestOrder)) {
         best = b.handle;
@@ -379,7 +441,7 @@ export class Picker {
     const seen = new Set<string>();
     for (const { b, ord } of this.hits(x, y, tol)) {
       if (seen.has(b.handle)) continue;
-      const d = this.distance(b.handle, x, y);
+      const d = this.distance(b.handle, x, y, tol);
       if (d > tol) continue;
       seen.add(b.handle);
       hits.push({ h: b.handle, d, ord });
@@ -398,7 +460,7 @@ export class Picker {
         continue;
       }
       if (!crossing) continue;
-      const g = this.geometry(b.handle);
+      const g = this.drawnNear(b.handle, r);
       let hit = false;
       const s = g.segs;
       for (let i = 0; i + 3 < s.length && !hit; i += 4) hit = segRect(s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!, r);
@@ -419,12 +481,14 @@ export class Picker {
   /** 다각형 선택(crossing이면 걸침 폴리곤 CP, 아니면 윈도우 폴리곤 WP). 다각형은 저절로 닫는다 */
   selectPolygon(poly: Pt[], crossing: boolean): string[] {
     // 다각형 안이거나 다각형과 만나는 상자는 다각형의 범위 상자와 겹친다
-    return polygonHits(this.inRect(ptsBox(poly)), (h) => this.geometry(h), poly, crossing);
+    const r = ptsBox(poly);
+    return polygonHits(this.drawnIn(this.inRect(r), r), (h) => this.drawnNear(h, r), poly, crossing);
   }
 
   /** 울타리 선택(F): 꺾은선과 만나는 객체 */
   selectFence(pts: Pt[]): string[] {
-    return fenceHits(this.inRect(ptsBox(pts)), (h) => this.geometry(h), pts);
+    const r = ptsBox(pts);
+    return fenceHits(this.drawnIn(this.inRect(r), r), (h) => this.drawnNear(h, r), pts);
   }
 
   entity(handle: string): Entity | undefined {
@@ -443,7 +507,7 @@ export class Picker {
   segmentsNear(x: number, y: number, tol: number, limit = 4000, owners?: string[]): number[] {
     const out: number[] = [];
     for (const b of this.candidates(x, y, tol)) {
-      const s = this.geometry(b.handle).segs;
+      const s = this.drawnNear(b.handle, around(x, y, tol)).segs;
       for (let i = 0; i + 3 < s.length; i += 4) {
         if (distSeg(x, y, s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!) <= tol) {
           out.push(s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);

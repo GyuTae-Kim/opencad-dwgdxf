@@ -222,7 +222,9 @@ export function turnPage(p: Page): void {
     const m = L.m;
     L.m = [-m[0], -m[1], -m[2], -m[3], W - m[4], H - m[5]];
     if (L.clipPx) L.clipPx = [W - L.clipPx[2], H - L.clipPx[3], W - L.clipPx[0], H - L.clipPx[1]];
-    if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => (i & 1 ? H - v : W - v));
+    const turn = (c: number[]) => c.map((v, i) => (i & 1 ? H - v : W - v));
+    if (L.clipPoly) L.clipPoly = turn(L.clipPoly);
+    if (L.clips) L.clips = L.clips.map(turn);
   }
 }
 

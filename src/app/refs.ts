@@ -6,10 +6,14 @@
 import type { CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { modelLtFactor } from '../edit/annoscale/vars';
-import type { DisplayList } from '../render/displaylist';
-import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey } from '../render/build';
+import { type DisplayList, type EntityBox, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE, clipShape } from '../render/displaylist';
+import { type XrefPart, type XrefPicks, expandDisplayList } from './pick';
+import type { OverlayGeom } from './view';
+import { insertToWorld } from '../edit/xclip';
+import { pointInPolygon } from '../edit/geom/selpoly';
+import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey, spaceTolerance } from '../render/build';
 import type { LayerState } from '../render/styles';
-import { SpaceScene } from './scene';
+import { SpaceScene, affineStretch, clipFrame, mapPoints, sourceRect } from './scene';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { type MenuItem, dialog, h, showMenu, toast } from './ui/dom';
@@ -77,8 +81,10 @@ export interface XrefPlacement {
   file: XrefFile;
   /** 참조 모형 → 목록 좌표 */
   m: M6;
-  /** 가장 바깥 XCLIP 경계(목록 좌표) */
-  clip?: number[];
+  /** XCLIP 경계들(목록 좌표): 이 참조·담은 참조·담은 블록에 건 것. 모두 겹친 곳만 보인다(760차 — 전에는 가장 바깥 것 하나) */
+  clips?: number[][];
+  /** 목록에서 이 참조를 담은 맨 바깥 객체 */
+  handle?: string;
   /** 호스트의 `참조|도면층` 상태와 뷰포트 동결을 반영한 도면층(장면 순서) */
   layers: LayerState[];
   /** 스타일 표 캐시 열쇠 */
@@ -96,11 +102,15 @@ const compose = (A: readonly number[], B: readonly number[]): M6 => [
   A[1]! * B[4]! + A[3]! * B[5]! + A[5]!,
 ];
 
-/** 참조 파일의 도면층에 호스트 재지정(`블록이름|도면층`)과 뷰포트 동결을 입힌다 */
-function hostLayers(st: DocState, file: XrefFile, prefix: string, vpFrozen?: ReadonlySet<string>): LayerState[] {
+/**
+ * 참조 파일의 도면층에 호스트 재지정(`블록이름|도면층`)과 뷰포트 동결을 입힌다. 도면층 0은 블록과 같이 삽입 도면층(inherit)을 따른다
+ * (760차 — 전에는 참조 도면의 도면층 0 색 그대로라, 결합하면 색이 바뀌었다)
+ */
+function hostLayers(st: DocState, file: XrefFile, prefix: string, inherit: LayerState | undefined, vpFrozen?: ReadonlySet<string>): LayerState[] {
   return file.layers.map((l) => {
     const n = tableKey(l.name);
-    if (n === '0' || n === 'DEFPOINTS') return l;
+    if (n === '0') return inherit ?? l;
+    if (n === 'DEFPOINTS') return l;
     const hk = tableKey(`${prefix}|${l.name}`);
     const h = st.layers.get(hk);
     let out = h ? { ...l, on: h.on, frozen: h.frozen, rgb: h.rgb, aci: h.aci, hasRgb: h.hasRgb, lineweight: h.lineweight, transparency: h.transparency, plot: h.plot } : l;
@@ -110,33 +120,56 @@ function hostLayers(st: DocState, file: XrefFile, prefix: string, vpFrozen?: Rea
 }
 
 /**
- * 표시 목록의 외부 참조 인스턴스를 펼친다. visible(스타일)이 거짓인 인스턴스(꺼진 도면층 등)는 뺀다.
- * 중첩 참조는 덮어씌우기(블록 플래그 8)가 아닐 때만, 같은 파일이 다시 나오면 멈춘다.
+ * 참조 도면이 다시 부르는 것이 지금 도면 자신인지(순환). 파일 이름이 같아도 지문($FINGERPRINTGUID — 다른 이름으로 저장해도 그대로)이 서로 다르면
+ * 다른 폴더의 다른 도면이다
  */
-export function xrefPlacements(st: DocState, list: DisplayList, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>): XrefPlacement[] {
+function isHost(st: DocState, key: string, file: XrefFile): boolean {
+  if (key !== st.name.toLowerCase() && key !== st.saveName.toLowerCase()) return false;
+  const [a, b] = [st.doc, file.doc].map((d) => d.header.get('$FINGERPRINTGUID'));
+  return !a || !b || a === b;
+}
+
+/**
+ * 표시 목록의 외부 참조 인스턴스를 펼친다. visible(스타일)이 거짓인 인스턴스(동결한 도면층 등)와 자르기 경계가 서로 겹치지 않는 것은 뺀다.
+ * 중첩 참조는 덮어씌우기(블록 플래그 8)가 아닐 때만, 같은 파일이나 지금 도면이 다시 나오면 멈춘다.
+ */
+export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>): XrefPlacement[] {
   const out: XrefPlacement[] = [];
   const vf = vpFrozen?.size ? [...vpFrozen].sort().join(',') : '';
-  const walk = (doc: CadDocument, l: DisplayList, base: M6 | null, clip: number[] | undefined, vis: (style: number) => boolean, chain: string[], depth: number) => {
+  interface Outer {
+    m: M6;
+    clips?: number[][];
+    handle: string;
+    /** 바깥 참조들의 파일과 삽입 도면층(스타일 표 캐시 열쇠) */
+    path: string;
+    files: string[];
+  }
+  const walk = (doc: CadDocument, l: Pick<DisplayList, 'xrefs'>, outer: Outer | null, vis: (style: number) => boolean, layerOf: (key: string) => LayerState | undefined) => {
     for (const x of l.xrefs ?? []) {
       if (!vis(x.style)) continue;
       const blk = doc.blocks.get(x.key);
-      if (!blk || !(blk.flags & 4) || (depth > 0 && blk.flags & 8)) continue;
+      if (!blk || !(blk.flags & 4) || (outer && blk.flags & 8)) continue;
       const fk = baseKey(blk.xrefPath || `${blk.name}.dwg`);
       const file = xrefFiles.get(fk);
-      if (!file || chain.includes(fk)) continue;
-      const m = base ? compose(base, x.m) : ([...x.m] as M6);
-      let c = clip;
-      if (!c && x.clip && x.clip.length >= 6 && !x.clipInverted) c = base ? x.clip.map((v, i) => (i & 1 ? base[1] * x.clip![i - 1]! + base[3] * v + base[5] : base[0] * v + base[2] * x.clip![i + 1]! + base[4])) : x.clip;
-      const key = `xref|${st.docId}|${[...chain, fk].join('>')}|${blk.name}|${st.layerVersion}|${vf}`;
-      const layers = hostLayers(st, file, blk.name, vpFrozen);
-      out.push({ file, m, clip: c, layers, key });
-      if (depth + 1 < MAX_NEST && file.scene.source.xrefs?.length) {
+      if (!file || outer?.files.includes(fk) || (outer && isHost(st, fk, file))) continue;
+      const m = outer ? compose(outer.m, x.m) : ([...x.m] as M6);
+      const own = outer ? x.clips?.map((c) => mapPoints(outer.m, c)) : x.clips;
+      const clips = outer?.clips && own ? [...outer.clips, ...own] : (own ?? outer?.clips);
+      const f = clipFrame(clips);
+      if (f && !(f[4]! > f[0]! && f[5]! > f[1]!)) continue;
+      const path = `${outer ? `${outer.path}>` : ''}${fk}@${x.layer ?? ''}`;
+      const key = `xref|${st.docId}|${path}|${blk.name}|${st.layerVersion}|${vf}`;
+      const layers = hostLayers(st, file, blk.name, x.layer === undefined ? undefined : layerOf(tableKey(x.layer)), vpFrozen);
+      const handle = outer?.handle ?? x.handle;
+      out.push({ file, m, clips, handle, layers, key });
+      const files = [...(outer?.files ?? []), fk];
+      if (files.length < MAX_NEST && file.scene.source.xrefs?.length) {
         const styles = file.scene.styleData(layers, `${key}|vis`, false, 0xffffff, false);
-        walk(file.doc, file.scene.source, m, c, (sty) => styles[sty * 8 + 5]! > 0, [...chain, fk], depth + 1);
+        walk(file.doc, file.scene.source, { m, clips, handle, path, files }, (sty) => styles[sty * 8 + 5]! > 0, (k) => layers[file.layers.findIndex((l) => tableKey(l.name) === k)]);
       }
     }
   };
-  walk(st.doc, list, null, undefined, visible, [], 0);
+  walk(st.doc, list, null, visible, (k) => st.layers.get(k));
   return out;
 }
 
@@ -178,49 +211,259 @@ export function syncXrefLayers(st: DocState): void {
   if (changed) st.touchLayers();
 }
 
+interface Extent {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const NOWHERE: Readonly<Extent> = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+
+const join = (a: Extent, b: Extent): Extent => ({ minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) });
+
+const pointsExtent = (pts: ArrayLike<number>): Extent => {
+  let r: Extent = NOWHERE;
+  for (let i = 0; i + 1 < pts.length; i += 2) r = join(r, { minX: pts[i]!, minY: pts[i + 1]!, maxX: pts[i]!, maxY: pts[i + 1]! });
+  return r;
+};
+
+/** 외부 참조를 뺀 장면의 범위와, 외부 참조를 담은 객체마다 제 그림의 범위. 표시 목록의 상자는 참조의 삽입점까지 넣어 두었다 */
+function ownExtents(sc: SpaceScene): { rest: Extent; own: Map<string, Extent> } {
+  const own = new Map<string, Extent>();
+  for (const x of sc.source.xrefs ?? []) {
+    if (own.has(x.handle)) continue;
+    const box = sc.boxOf(x.handle);
+    const g = box && expandDisplayList(sc.source, box);
+    own.set(x.handle, g ? join(pointsExtent(g.segs), pointsExtent(g.tris ?? [])) : NOWHERE);
+  }
+  let rest: Extent = NOWHERE;
+  const bb = sc.entities.bounds;
+  const skip = new Set([...own.keys()].map((h) => sc.entities.indexOf(h)));
+  for (let i = 0; i < sc.entities.length; i++) {
+    if (skip.has(i)) continue;
+    const o = i * 4;
+    if (bb[o]! <= bb[o + 2]!) rest = join(rest, { minX: bb[o]!, minY: bb[o + 1]!, maxX: bb[o + 2]!, maxY: bb[o + 3]! });
+  }
+  return { rest, own };
+}
+
+/** 참조 파일의 범위(중첩 참조의 삽입점은 빼고 — 중첩은 따로 놓는다) */
+const fileExtent = new WeakMap<SpaceScene, Extent>();
+function extentOf(sc: SpaceScene): Extent {
+  if (!sc.source.xrefs?.length) return sc.bounds ?? NOWHERE;
+  let e = fileExtent.get(sc);
+  if (!e) {
+    const { rest, own } = ownExtents(sc);
+    fileExtent.set(sc, (e = [...own.values()].reduce(join, rest)));
+  }
+  return e;
+}
+
+/** 네모의 네 꼭짓점 */
+const corners = (b: Extent): number[] => [b.minX, b.minY, b.maxX, b.minY, b.maxX, b.maxY, b.minX, b.maxY];
+
+/** 참조 파일의 그림을 돌려 놓은 범위(이동 앞). 돌린 그림은 범위의 네 꼭짓점보다 좁으므로 그린 점마다 셈한다. 편집할 때마다 다시 묻는다 */
+const turned = new WeakMap<SpaceScene, Map<string, Extent>>();
+function turnedExtent(sc: SpaceScene, m: M6): Extent {
+  let seen = turned.get(sc);
+  if (!seen) turned.set(sc, (seen = new Map()));
+  const key = m.slice(0, 4).join();
+  let r = seen.get(key);
+  if (r) return r;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  const put = (x: number, y: number) => {
+    const X = m[0] * x + m[2] * y;
+    const Y = m[1] * x + m[3] * y;
+    x0 = Math.min(x0, X);
+    x1 = Math.max(x1, X);
+    y0 = Math.min(y0, Y);
+    y1 = Math.max(y1, Y);
+  };
+  const l = sc.source;
+  for (const c of l.chunks) {
+    for (const [buf, stride, ends] of [
+      [c.segs, SEG_STRIDE, 4],
+      [c.tsegs, SEG_STRIDE, 4],
+      [c.tris, TRI_STRIDE, 2],
+      [c.ttris, TRI_STRIDE, 2],
+    ] as const) {
+      const f = new Float32Array(buf);
+      for (let i = 0; i + stride <= f.length; i += stride) for (let k = 0; k < ends; k += 2) put(f[i + k]! + c.ox, f[i + k + 1]! + c.oy);
+    }
+  }
+  // 글자는 글자마다 제 상자로
+  const inst = new Float32Array(l.glyphs.instances);
+  for (const run of l.glyphs.runs) {
+    const g = l.glyphs.glyphs[run.glyph]!;
+    const n = g.kind === 0 ? 2 : 4;
+    const v = (g.kind === 0 ? l.glyphs.fillVerts : l.glyphs.strokeSegs).subarray(g.first * n, (g.first + g.count) * n);
+    const box = corners(pointsExtent(v));
+    for (let k = run.start; v.length && k < run.start + run.count; k++) {
+      const [a, b, c, d, e, e2, f, f2] = inst.subarray(k * GLYPH_STRIDE) as unknown as [number, number, number, number, number, number, number, number];
+      for (let i = 0; i < 8; i += 2) put(a * box[i]! + c * box[i + 1]! + e + e2, b * box[i]! + d * box[i + 1]! + f + f2);
+    }
+  }
+  for (const im of l.images ?? []) for (let i = 0; i + 3 < im.verts.length; i += 4) put(im.verts[i]! + im.ox, im.verts[i + 1]! + im.oy);
+  seen.set(key, (r = { minX: x0, minY: y0, maxX: x1, maxY: y1 }));
+  return r;
+}
+
+/** 놓인 참조가 보이는 범위(목록 좌표, 자르기 경계의 상자 안). 그릴 것이 없으면 null */
+function placedExtent(p: XrefPlacement): Extent | null {
+  const b = extentOf(p.file.scene);
+  if (!(b.minX <= b.maxX)) return null;
+  const [A, B, C, D, E, F] = p.m;
+  let r = pointsExtent(mapPoints(p.m, corners(b)));
+  if ((B || C) && (A || D)) {
+    const t = turnedExtent(p.file.scene, p.m);
+    if (t.minX <= t.maxX) r = { minX: t.minX + E, minY: t.minY + F, maxX: t.maxX + E, maxY: t.maxY + F };
+  }
+  const f = clipFrame(p.clips);
+  const out = f ? { minX: Math.max(r.minX, f[0]!), minY: Math.max(r.minY, f[1]!), maxX: Math.min(r.maxX, f[4]!), maxY: Math.min(r.maxY, f[5]!) } : r;
+  return out.minX <= out.maxX && out.minY <= out.maxY ? out : null;
+}
+
 /**
- * 연결한 외부 참조의 범위를 블록 참조의 범위와 공간 범위에 넣는다(범위 확대·창 선택·출력 범위).
+ * 연결한 외부 참조의 범위를 블록 참조의 범위와 공간 범위에 넣는다(고르기·범위 확대·창 선택·출력 범위).
+ * 760차: 객체 상자는 묶은 형식의 사본이라 넣은 값이 버려져 참조를 눌러도 고를 수 없었고, 자르기를 보지 않았고, 이은 참조의 삽입점이 범위에 남아
+ * 측량 좌표의 참조를 0,0에 붙이면 전체 보기가 원점까지 넓었다.
  * 장면을 새로 만들 때마다 다시 부른다.
  */
 export function expandXrefBounds(app: App, st: DocState, space?: string): void {
   for (const [key, sc] of st.scenes) {
     if (space && key !== space) continue;
-    let changed = false;
-    for (const x of sc.source.xrefs ?? []) {
-      const e = xrefOfDoc(st.doc, x.key);
-      const b = e?.scene.bounds;
-      if (!b) continue;
-      const [a, bb, c, d, ex, fy] = x.m;
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const [px, py] of [
-        [b.minX, b.minY],
-        [b.maxX, b.minY],
-        [b.maxX, b.maxY],
-        [b.minX, b.maxY],
-      ] as const) {
-        const X = a * px + c * py + ex;
-        const Y = bb * px + d * py + fy;
-        minX = Math.min(minX, X);
-        minY = Math.min(minY, Y);
-        maxX = Math.max(maxX, X);
-        maxY = Math.max(maxY, Y);
-      }
-      const box = sc.boxOf(x.handle);
-      if (box) {
-        box.minX = Math.min(box.minX, minX);
-        box.minY = Math.min(box.minY, minY);
-        box.maxX = Math.max(box.maxX, maxX);
-        box.maxY = Math.max(box.maxY, maxY);
-      }
-      const sb = sc.bounds ?? { minX, minY, maxX, maxY };
-      sc.bounds = { minX: Math.min(sb.minX, minX), minY: Math.min(sb.minY, minY), maxX: Math.max(sb.maxX, maxX), maxY: Math.max(sb.maxY, maxY) };
-      changed = true;
+    const list = sc.source.xrefs;
+    if (!list?.some((x) => xrefOfDoc(st.doc, x.key))) continue;
+    const { rest, own } = ownExtents(sc);
+    // 파일을 잇지 않은 참조는 삽입점
+    for (const x of list) if (!xrefOfDoc(st.doc, x.key)) own.set(x.handle, join(own.get(x.handle)!, pointsExtent(x.m.slice(4))));
+    for (const p of xrefPlacements(st, sc.source, () => true)) {
+      const b = placedExtent(p);
+      if (b) own.set(p.handle!, join(own.get(p.handle!) ?? NOWHERE, b));
     }
-    if (changed) app.resetPicker(st, key);
+    let all = rest;
+    for (const [h, b] of own) {
+      const i = sc.entities.indexOf(h);
+      if (!(b.minX <= b.maxX)) continue;
+      if (i >= 0) sc.entities.setBounds(i, b);
+      all = join(all, b);
+    }
+    if (all.minX <= all.maxX) sc.bounds = all;
+    app.resetPicker(st, key);
   }
+}
+
+/** 강조할 때 참조의 그림을 통째로 펴는 조각 수: 넘으면 윤곽(범위 네모나 자르기 경계)만 보인다 */
+const WHOLE_PIECES = 50000;
+
+/** 한 번에 스냅을 볼 참조 도면의 객체 수(app/snap.ts의 후보 수와 같다) */
+const SNAP_PARTS = 200;
+
+/**
+ * 이은 외부 참조를 고르기·스냅에 보인다(Picker.xrefs — 760차. 전에는 참조의 선 위를 누르거나 걸쳐도 잡히지 않고 스냅은 삽입점뿐이었다).
+ * 끈 도면층과 자르기 경계 밖은 뺀다
+ */
+export function xrefPicks(st: DocState, space: string): XrefPicks {
+  interface Placed {
+    p: XrefPlacement;
+    shown: (style: number) => boolean;
+  }
+  let from: DisplayList | null = null;
+  let version = -1;
+  let placed = new Map<string, Placed[]>();
+  let whole = new Map<string, OverlayGeom>();
+  let last: { key: string; g: OverlayGeom } | null = null;
+  const of = (handle: string): Placed[] | undefined => {
+    const sc = st.scenes.get(space);
+    const ov = st.edits.get(space)?.overlay;
+    // 방금 옮긴 참조는 다시 그리기 전까지 덧그림에 있다
+    const moved = ov?.source.xrefs?.some((x) => x.handle === handle) ? ov : null;
+    const list = moved?.source ?? sc?.source;
+    if (!sc || !list?.xrefs?.length) return undefined;
+    if (list !== from || version !== st.layerVersion) {
+      from = list;
+      version = st.layerVersion;
+      placed = new Map();
+      whole = new Map();
+      last = null;
+      const own = moved ? moved.styleData((k) => st.layers.get(k), false, 0xffffff, false) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false);
+      for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0)) {
+        const styles = p.file.scene.styleData(p.layers, `${p.key}|vis`, false, 0xffffff, false);
+        const at = placed.get(p.handle!);
+        const one = { p, shown: (s: number) => styles[s * 8 + 5]! > 0 };
+        if (at) at.push(one);
+        else placed.set(p.handle!, [one]);
+      }
+      // 동결해 보이지 않는 참조: 그림이 없다(파일을 잇지 않은 참조는 전처럼 삽입점의 상자)
+      for (const x of list.xrefs) if (!placed.has(x.handle) && xrefOfDoc(st.doc, x.key)) placed.set(x.handle, []);
+    }
+    return placed.get(handle);
+  };
+  /** 네모에 닿는 참조 도면의 객체 상자 */
+  const boxesIn = function* (p: XrefPlacement, r: readonly number[]): Generator<EntityBox> {
+    const q = sourceRect(p.m, r);
+    if (!q) return;
+    const list = p.file.scene.entities;
+    const b = list.bounds;
+    for (let i = 0; i < list.length; i++) {
+      const o = i * 4;
+      if (!(b[o + 2]! < q[0] || b[o]! > q[2] || b[o + 3]! < q[1] || b[o + 1]! > q[3])) yield list.at(i);
+    }
+  };
+  const put = (p: XrefPlacement, g: OverlayGeom, out: { segs: number[]; tris: number[] }) => {
+    const on = { segs: mapPoints(p.m, g.segs), tris: mapPoints(p.m, g.tris ?? []) };
+    const c = p.clips?.length ? clipShape(on, p.clips) : on;
+    for (const v of c.segs) out.segs.push(v);
+    for (const v of c.tris) out.tris.push(v);
+  };
+  return {
+    shape(handle, r) {
+      const list = of(handle);
+      if (!list) return null;
+      const key = r ? `${handle}|${r.join()}` : '';
+      const old = r ? (last?.key === key ? last.g : null) : whole.get(handle);
+      if (old) return old;
+      const out = { segs: [] as number[], tris: [] as number[] };
+      for (const { p, shown } of list) {
+        const src = p.file.scene.source;
+        if (r) for (const b of boxesIn(p, r)) put(p, expandDisplayList(src, b, shown), out);
+        else if (src.glyphs.instanceCount + src.chunks.reduce((n, c) => n + c.segCount + c.tsegCount + c.triCount + c.ttriCount, 0) <= WHOLE_PIECES) put(p, expandDisplayList(src, undefined, shown), out);
+        else {
+          const e = extentOf(p.file.scene);
+          const c = p.clips?.length ? p.clips[p.clips.length - 1]! : mapPoints(p.m, corners(e));
+          for (let i = 0; i + 1 < c.length; i += 2) out.segs.push(c[i]!, c[i + 1]!, c[(i + 2) % c.length]!, c[(i + 3) % c.length]!);
+        }
+      }
+      if (r) last = { key, g: out };
+      else whole.set(handle, out);
+      return out;
+    },
+    parts(handle, r) {
+      const out: XrefPart[] = [];
+      const top = st.doc.entityIndex.get(handle);
+      for (const { p, shown } of of(handle) ?? []) {
+        const [a, b, c, d, e, f] = p.m;
+        const direct = top?.type === 'INSERT' && xrefOfDoc(st.doc, tableKey(top.block)) === p.file ? insertToWorld(st.doc, top) : null;
+        const m = new Float64Array([a, c, 0, e, b, d, 0, f, 0, 0, 1, 0]);
+        if (direct) for (const i of [2, 6, 8, 9, 10, 11]) m[i] = direct[i]!;
+        const polys = p.clips?.map((q) => Array.from({ length: q.length >> 1 }, (_, i) => ({ x: q[i * 2]!, y: q[i * 2 + 1]! })));
+        const shows = (x: number, y: number) => !polys || polys.every((q) => pointInPolygon(x, y, q));
+        for (const box of boxesIn(p, r)) {
+          if (out.length >= SNAP_PARTS) return out;
+          const ent = p.file.doc.entityIndex.get(box.handle);
+          const g = ent && expandDisplayList(p.file.scene.source, box, shown);
+          if (g && (g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct });
+        }
+      }
+      return out;
+    },
+    curveTol() {
+      let t = 0;
+      for (const l of placed.values()) for (const { p } of l) t = Math.max(t, spaceTolerance(p.file.doc, MODEL_SPACE) * affineStretch(p.m));
+      return t;
+    },
+  };
 }
 
 /** 고른 파일 중 외부 참조(DWG·DXF)를 연다. 연결한 파일 이름들. asKey면 그 참조 열쇠로(다른 이름의 파일로 다시 로드) */

@@ -6,7 +6,7 @@
 import { tableKey } from '../core/model';
 import type { EngineClient } from './engine';
 import type { Page } from './export';
-import { NO_RENDERER, SpaceScene, affineStretch, sourceRect } from './scene';
+import { NO_RENDERER, SpaceScene, affineStretch, clipFrame, sourceRect } from './scene';
 
 /** 종이에서 이보다 벗어날 수 있으면 다시 나눈다. A0 한 장에 맞춘 도면(0.029 mm)은 그대로 — 600 dpi 점 하나가 0.042 mm */
 const SHOW_MM = 0.03;
@@ -43,17 +43,8 @@ function shownRect(page: Page, L: Layer): Rect | null {
     }
   };
   if (L.clipPx) cut(L.clipPx);
-  const p = L.clipPoly;
-  if (p?.length) {
-    const b: Rect = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i + 1 < p.length; i += 2) {
-      b[0] = Math.min(b[0], p[i]!);
-      b[1] = Math.min(b[1], p[i + 1]!);
-      b[2] = Math.max(b[2], p[i]!);
-      b[3] = Math.max(b[3], p[i + 1]!);
-    }
-    cut(b);
-  }
+  const f = clipFrame([...(L.clipPoly?.length ? [L.clipPoly] : []), ...(L.clips ?? [])]);
+  if (f) cut([f[0]!, f[1]!, f[4]!, f[5]!]);
   return r[2] > r[0] && r[3] > r[1] ? r : null;
 }
 

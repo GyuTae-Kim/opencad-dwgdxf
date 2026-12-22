@@ -15,7 +15,7 @@ import type { DocState } from './docstate';
 import type { LayerState, PlotStyle } from '../render/styles';
 import type { SpaceScene } from './scene';
 import { type FineEngine, type LayerSource, finePage } from './finepage';
-import { layoutViewports, paperInfo, sceneError, viewportXf } from './scene';
+import { layoutViewports, mapPoints, paperInfo, sceneError, viewportXf } from './scene';
 
 export type Affine = [number, number, number, number, number, number];
 
@@ -133,7 +133,8 @@ export interface Page {
   /** 배치를 대화상자 보기(LayoutPlotView)로 그렸다(간격띄우기를 이미 넣었다) */
   viewed?: boolean;
   /** 그릴 장면들(순서대로), 출력 좌표 변환, 스타일 표, 자르기, 스타일의 도면층 이름(PDF 도면층) */
-  layers: { scene: SpaceScene; m: Affine; styles: Float32Array; clipPx?: [number, number, number, number]; clipWorld?: [number, number, number, number]; clipPoly?: number[]; layerName?: (style: number) => string | undefined; source?: LayerSource }[];
+  /** clips는 clipPoly·clipPx와 함께 거는 경계들(외부 참조의 XCLIP — 모두 겹친 곳만) */
+  layers: { scene: SpaceScene; m: Affine; styles: Float32Array; clipPx?: [number, number, number, number]; clipWorld?: [number, number, number, number]; clipPoly?: number[]; clips?: number[][]; layerName?: (style: number) => string | undefined; source?: LayerSource }[];
   /** 투명도를 출력한다(스타일의 알파) */
   transparency?: boolean;
   background: number;
@@ -209,8 +210,8 @@ function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, v
     const byKey = new Map(own.map((l, i) => [tableKey(l.name), p.layers[i]!]));
     const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: 1, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
     const layer: Page['layers'][number] = { scene, m: mm, ...paint(scene, p.layers), clipPx: L.clipPx, clipPoly: L.clipPoly, source };
-    const c = p.clip;
-    if (c && !L.clipPoly) layer.clipPoly = c.map((v, i) => (i & 1 ? m[1] * c[i - 1]! + m[3] * v + m[5] : m[0] * v + m[2] * c[i + 1]! + m[4]));
+    // 760차: 전에는 XCLIP이 쪽·뷰포트의 자르기를 대신해, 경계가 뷰포트보다 크면 참조가 밖으로 나오고 다각형 뷰포트에서는 자르지 않았다
+    if (p.clips) layer.clips = p.clips.map((c) => mapPoints(m, c));
     out.push(layer);
   }
   return out;
@@ -459,19 +460,25 @@ export function exportPageSvg(page: Page, unit: 'px' | 'mm' = 'mm'): Blob {
   out.push(`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${page.width.toFixed(2)}${unit}" height="${page.height.toFixed(2)}${unit}" viewBox="0 0 ${page.width.toFixed(3)} ${page.height.toFixed(3)}">`);
   out.push(`<rect width="100%" height="100%" fill="#ffffff"/>`);
   let clipId = 0;
+  const within = (shape: string) => {
+    out.push(`<clipPath id="c${clipId}">${shape}</clipPath><g clip-path="url(#c${clipId})">`);
+    clipId++;
+  };
+  const polygon = (p: readonly number[]) => {
+    const pts = [];
+    for (let i = 0; i + 1 < p.length; i += 2) pts.push(`${p[i]!.toFixed(3)},${p[i + 1]!.toFixed(3)}`);
+    return `<polygon points="${pts.join(' ')}"/>`;
+  };
   for (const L of page.layers) {
     const styles = L.styles;
     const visible = (s: number) => styles[s * 8 + 5]! > 0;
-    if (L.clipPoly && L.clipPoly.length >= 6) {
-      const pts = [];
-      for (let i = 0; i + 1 < L.clipPoly.length; i += 2) pts.push(`${L.clipPoly[i]!.toFixed(3)},${L.clipPoly[i + 1]!.toFixed(3)}`);
-      out.push(`<clipPath id="c${clipId}"><polygon points="${pts.join(' ')}"/></clipPath><g clip-path="url(#c${clipId})">`);
-      clipId++;
-    } else if (L.clipPx) {
+    if (L.clipPoly && L.clipPoly.length >= 6) within(polygon(L.clipPoly));
+    else if (L.clipPx) {
       const [x0, y0, x1, y1] = L.clipPx;
-      out.push(`<clipPath id="c${clipId}"><rect x="${x0.toFixed(3)}" y="${y0.toFixed(3)}" width="${(x1 - x0).toFixed(3)}" height="${(y1 - y0).toFixed(3)}"/></clipPath><g clip-path="url(#c${clipId})">`);
-      clipId++;
+      within(`<rect x="${x0.toFixed(3)}" y="${y0.toFixed(3)}" width="${(x1 - x0).toFixed(3)}" height="${(y1 - y0).toFixed(3)}"/>`);
     } else out.push('<g>');
+    // 외부 참조의 XCLIP들: 묶음을 겹쳐 모두 겹친 곳만 남긴다
+    for (const c of L.clips ?? []) within(polygon(c));
     // 래스터 이미지(벡터보다 먼저)
     for (const im of pageImages(L)) {
       const url = imageDataUrl(im.key);
@@ -521,7 +528,7 @@ export function exportPageSvg(page: Page, unit: 'px' | 'mm' = 'mm'): Blob {
       L.clipWorld,
     );
     flush();
-    out.push('</g>');
+    out.push('</g>'.repeat(1 + (L.clips?.length ?? 0)));
   }
   out.push('</svg>');
   return new Blob([out.join('\n')], { type: 'image/svg+xml' });
@@ -598,15 +605,18 @@ export function pdfContent(page: Page, images: string[] = [], res?: PdfResources
     const styles = L.styles;
     const visible = (s: number) => styles[s * 8 + 5]! > 0;
     ops.push('q');
-    if (L.clipPoly && L.clipPoly.length >= 6) {
-      const p = L.clipPoly;
+    const within = (p: readonly number[]) => {
       const path = [`${p[0]!.toFixed(2)} ${(H - p[1]!).toFixed(2)} m`];
       for (let i = 2; i + 1 < p.length; i += 2) path.push(`${p[i]!.toFixed(2)} ${(H - p[i + 1]!).toFixed(2)} l`);
       ops.push(...path, 'h W n');
-    } else if (L.clipPx) {
+    };
+    if (L.clipPoly && L.clipPoly.length >= 6) within(L.clipPoly);
+    else if (L.clipPx) {
       const [x0, y0, x1, y1] = L.clipPx;
       ops.push(`${x0.toFixed(2)} ${(H - y1).toFixed(2)} ${(x1 - x0).toFixed(2)} ${(y1 - y0).toFixed(2)} re W n`);
     }
+    // 외부 참조의 XCLIP들(자르기를 거듭 걸면 겹친 곳만 남는다)
+    for (const c of L.clips ?? []) within(c);
     // 래스터 이미지(벡터보다 먼저): 경계 삼각형으로 자르고, 단위 사각형(아래 왼쪽 원점)을 출력 좌표로
     for (const im of pageImages(L)) {
       let n = images.indexOf(im.key);

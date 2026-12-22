@@ -9,7 +9,9 @@ import { enableXclipOps, removeXclipOps, setXclipOps, xclipBoundaryWorld, xclipP
 import type { App, CommandContext } from './app';
 import { currentProps } from './draw';
 import { unlockedOnly } from './layers';
+import { currentUcs, dirToUcs, ucsBox } from './ucs';
 import { lwPoints, lwVertices, packLwPoints } from '../core/lwpoly';
+import { applyXY, ocsMatrix } from '../geom/matrix';
 
 async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
   ctx.print('외부 모드 - 경계 외부의 객체가 숨겨집니다.');
@@ -31,13 +33,17 @@ async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
         if (!('point' in q)) return null;
         a = q.point;
       }
-      const b = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (q) => [{ pts: [a.x, a.y, q.x, a.y, q.x, q.y, a.x, q.y], closed: true, dashed: true }] });
+      // 직사각형의 변은 지금 UCS 축에 나란하다(760차 — 전에는 돌린 UCS에서도 WCS 축이라 친 두 구석만 맞고 다른 두 구석이 어긋났다)
+      const u = currentUcs(app.active!);
+      const b = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (q) => [{ pts: ucsBox(u, a, q), closed: true, dashed: true }] });
       if (!('point' in b)) return null;
-      if (Math.abs(b.point.x - a.x) < 1e-9 || Math.abs(b.point.y - a.y) < 1e-9) {
+      const d = dirToUcs(u, { x: b.point.x - a.x, y: b.point.y - a.y });
+      if (Math.abs(d.x) < 1e-9 || Math.abs(d.y) < 1e-9) {
         ctx.print('경계의 넓이가 0입니다.', 'err');
         continue;
       }
-      return [a, { x: b.point.x, y: a.y }, b.point, { x: a.x, y: b.point.y }];
+      const q = ucsBox(u, a, b.point);
+      return [0, 2, 4, 6].map((i) => ({ x: q[i]!, y: q[i + 1]! }));
     }
     if (k === 'P') {
       const pts: Vec2[] = [];
@@ -72,7 +78,9 @@ async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
       }
       // 호 알림은 있는 세그먼트만(열린 폴리선의 마지막 정점 볼록 값은 이어지는 세그먼트가 없다)
       if (lwVertices(e).some((v, i, all) => (e.closed || i < all.length - 1) && Math.abs(v.bulge) > 1e-12)) ctx.print('호 세그먼트는 직선으로 이어 자릅니다.');
-      return pts;
+      // −Z로 돌출된(거울에 비친) 폴리선의 점은 OCS 값이다
+      const o = ocsMatrix(e.extrusion);
+      return o ? pts.map((p) => applyXY(o, p.x, p.y, e.elevation)) : pts;
     }
   }
 }

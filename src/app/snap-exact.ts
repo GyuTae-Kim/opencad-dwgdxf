@@ -22,7 +22,7 @@ import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
 import type { Picker } from './pick';
-import { collectPieces } from './snap-app';
+import { pickPieces } from './snap-app';
 import type { Pt } from './view';
 
 interface Boxed {
@@ -79,13 +79,17 @@ function fuzzOf(segs: readonly number[]): number {
   return size > 0 && Number.isFinite(size) ? Math.SQRT2 * 2 ** (Math.ceil(Math.log2(size)) - 17) : 0;
 }
 
-function shapeOf(doc: CadDocument, picker: Picker, handle: string): Shape {
-  const geo = picker.geometry(handle);
+/** 점 둘레의 네모: 외부 참조는 이 안에 닿는 것만 편다 */
+type Rect = readonly [number, number, number, number];
+const around = (p: Pt, d: number): Rect => [p.x - d, p.y - d, p.x + d, p.y + d];
+
+function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Shape {
+  const geo = picker.drawnNear(handle, r);
   let shape = cache.get(geo);
   if (!shape) {
     const e = picker.entity(handle);
     const found: { pc: Piece; handle: string }[] = [];
-    if (e) collectPieces(doc, e, null, handle, 0, found);
+    if (e) pickPieces(doc, picker, e, r, found);
     const list = found.map(({ pc }) => ({ pc, box: pc.k === 'line' && (pc.inf0 || pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(pc) }));
     shape = { list, fuzz: fuzzOf(geo.segs) };
     cache.set(geo, shape);
@@ -115,16 +119,17 @@ export function farCurves(picker: Picker, p: Pt, aperture: number, slack: number
 export function farSegments(doc: CadDocument, picker: Picker, p: Pt, aperture: number, slack: number, segs: number[], owners: string[]): void {
   if (owners.length * 4 !== segs.length) return;
   const limit = segs.length + 800 * 4;
+  const r = around(p, aperture + slack);
   for (const { handle } of picker.candidates(p.x, p.y, aperture + slack)) {
     if (!SHAPED.has(picker.entity(handle)?.type ?? '')) continue;
-    const s = picker.geometry(handle).segs;
+    const s = picker.drawnNear(handle, r).segs;
     const far: [number, number][] = [];
     for (let i = 0; i + 3 < s.length; i += 4) {
       const d = gap(p.x, p.y, s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);
       if (d > aperture && d <= aperture + slack) far.push([i, d]);
     }
     if (!far.length) continue;
-    const { list, fuzz } = shapeOf(doc, picker, handle);
+    const { list, fuzz } = shapeOf(doc, picker, handle, r);
     let reach = 0;
     for (const b of list) reach = Math.max(reach, slackOf(b.pc, slack));
     for (const [i, d] of far)
@@ -135,16 +140,16 @@ export function farSegments(doc: CadDocument, picker: Picker, p: Pt, aperture: n
   }
 }
 
-/** 객체의 곡선 조각에서 p까지 거리(곡선이 없으면 Infinity) */
-export function curveDistance(doc: CadDocument, picker: Picker, handle: string, p: Pt): number {
+/** 객체의 곡선 조각에서 p까지 거리(곡선이 없으면 Infinity). reach는 외부 참조를 펴 볼 둘레 */
+export function curveDistance(doc: CadDocument, picker: Picker, handle: string, p: Pt, reach: number): number {
   let d = Infinity;
-  for (const { pc } of shapeOf(doc, picker, handle).list) if (pc.k !== 'line') d = Math.min(d, pieceNearest(pc, p).d);
+  for (const { pc } of shapeOf(doc, picker, handle, around(p, reach)).list) if (pc.k !== 'line') d = Math.min(d, pieceNearest(pc, p).d);
   return d;
 }
 
 /** 곡선 위의 점 q가 그려진 자리(가장 가까운 꺾은선 위). 꺾은선이 벗어날 수 있는 거리 안에 없으면 null */
 export function drawnAt(picker: Picker, handle: string, q: Pt, slack: number): Pt | null {
-  const s = picker.geometry(handle).segs;
+  const s = picker.drawnNear(handle, around(q, slack)).segs;
   let best: Pt | null = null;
   let bd = slack;
   for (let i = 0; i + 3 < s.length; i += 4) {
@@ -178,7 +183,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     const handle = owners.length === n ? owners[i]! : '';
     if (handle !== of) {
       of = handle;
-      ({ list, fuzz } = handle ? shapeOf(doc, picker, handle) : { list: [], fuzz: 0 });
+      ({ list, fuzz } = handle ? shapeOf(doc, picker, handle, around(p, aperture)) : { list: [], fuzz: 0 });
       from = 0;
     }
     // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
