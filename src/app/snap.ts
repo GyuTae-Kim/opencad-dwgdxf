@@ -20,6 +20,7 @@ import { segmentShape } from '../edit/geom/gripops';
 import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNearest } from '../edit/geom/curve';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
 import { apparentSnaps } from './snap-app';
+import { crossings, nearShapes, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
 
@@ -766,9 +767,20 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const segs = picker.segmentsNear(p.x, p.y, aperture, 800, owners);
     const n = segs.length / 4;
     const own = (i: number) => (owners.length === n ? owners[i] : undefined);
+    // 755차: 선분이 놓인 곡선 조각으로 셈한다(전에는 화면의 꺾은선 — 원과의 교차점이 현 위, 원에 내린 수선은 거의 잡히지 않았다). 조각이 없는 것은 선분 그대로
+    const { pieces, raw, eps } = nearShapes(doc, picker, segs, owners, p, aperture);
+    const lines = raw.map((i) => rawPiece(segs, i, own(i) ?? ''));
     if (modes.has('int') && n > 1) {
-      for (let i = 0; i < n; i++)
-        for (let j = i + 1; j < n; j++) {
+      for (let i = 0; i < pieces.length; i++) {
+        const A = pieces[i]!;
+        for (let j = i + 1; j < pieces.length; j++) for (const q of crossings(segs, A, pieces[j]!, eps)) consider(onObj({ ...q, kind: 'int' }, A.handle, pieces[j]!.handle));
+        for (const l of lines) for (const q of crossings(segs, A, l, eps)) consider(onObj({ ...q, kind: 'int' }, A.handle, l.handle || undefined));
+        for (const q of selfCrossings(segs, A)) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
+      }
+      for (let x = 0; x < raw.length; x++)
+        for (let y = x + 1; y < raw.length; y++) {
+          const i = raw[x]!;
+          const j = raw[y]!;
           const q = segInter(segs, i * 4, j * 4);
           if (!q) continue;
           // 같은 꺾은선의 이어진 꼭짓점은 교차점이 아니다
@@ -783,32 +795,12 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
     if (modes.has('per') && base) {
-      for (let i = 0; i < n; i++) {
-        const x0 = segs[i * 4]!;
-        const y0 = segs[i * 4 + 1]!;
-        const x1 = segs[i * 4 + 2]!;
-        const y1 = segs[i * 4 + 3]!;
-        const dx = x1 - x0;
-        const dy = y1 - y0;
-        const l2 = dx * dx + dy * dy;
-        if (l2 < 1e-24) continue;
-        const t = ((base.x - x0) * dx + (base.y - y0) * dy) / l2;
-        if (t < 0 || t > 1) continue;
-        consider(onObj({ x: x0 + dx * t, y: y0 + dy * t, kind: 'per' }, own(i)));
-      }
+      for (const { pc, handle } of pieces) for (const q of perpendicularFeet(pc, base, p)) consider(onObj({ ...q, kind: 'per' }, handle));
+      for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l.handle || undefined));
     }
     if (modes.has('nea') && !found.length) {
-      for (let i = 0; i < n; i++) {
-        const x0 = segs[i * 4]!;
-        const y0 = segs[i * 4 + 1]!;
-        const x1 = segs[i * 4 + 2]!;
-        const y1 = segs[i * 4 + 3]!;
-        const dx = x1 - x0;
-        const dy = y1 - y0;
-        const l2 = dx * dx + dy * dy;
-        const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.y - y0) * dy) / l2)) : 0;
-        consider(onObj({ x: x0 + dx * t, y: y0 + dy * t, kind: 'nea' }, own(i)));
-      }
+      for (const { pc, handle } of pieces) consider(onObj({ ...pieceNearest(pc, p).p, kind: 'nea' }, handle));
+      for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l.handle || undefined));
     }
   }
   if (modes.has('app')) {

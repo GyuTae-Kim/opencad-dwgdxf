@@ -9,7 +9,7 @@ const CSS = `
 .te-box .te-p.te-col{border-top:1px dashed rgba(61,149,240,.6);break-before:column}
 .te-box .te-a{display:inline-block;user-select:all;cursor:default;border-radius:2px}
 .te-box .te-field,.te-box .te-measure{background:rgba(150,150,150,.35);padding:0 1px}
-.te-box .te-stack{vertical-align:middle;text-align:center;line-height:1;font-size:.72em;margin:0 1px}
+.te-box .te-stack{vertical-align:middle;text-align:center;line-height:1;margin:0 1px}
 .te-box .te-stack>span{display:block}
 .te-box .te-st-frac .te-st-top{border-bottom:1px solid currentColor}
 .te-box .te-st-diag{display:inline-flex;align-items:center;gap:1px}

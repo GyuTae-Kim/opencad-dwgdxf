@@ -400,6 +400,41 @@ function golden(f: (t: number) => number, lo: number, hi: number, iters = 60): n
 }
 
 /**
+ * 표본 꺾은선에서 q에 가까운 구간을 골라 곡선 위에서 좁힌 매개변수. 표본 점이 아니라 선분까지의 거리로 고르고, 곡선이 제 옆을 지나면(고리 꼴 스플라인·납작한 타원)
+ * 떨어진 구간을 모두 좁혀 견준다(755차 — 전에는 가장 가까운 표본 점 하나만 좁혀 옆 가지의 점을 골랐다).
+ * tol: 표본 선분이 곡선에서 벗어난 거리, over: 양 끝 밖으로 더 찾는 매개변수(닫힌 곡선)
+ */
+function refineNearest(p: Piece, s: readonly { t: number; x: number; y: number }[], q: Vec2, tol: number, over = 0): number {
+  const n = s.length - 1;
+  if (n < 1) return s[0]?.t ?? 0;
+  const ds = new Float64Array(n);
+  let least = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = s[i]!;
+    const dx = s[i + 1]!.x - a.x;
+    const dy = s[i + 1]!.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const k = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+    ds[i] = Math.hypot(q.x - a.x - dx * k, q.y - a.y - dy * k);
+    least = Math.min(least, ds[i]!);
+  }
+  let t = s[0]!.t;
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (ds[i]! > least + 2 * tol || (i > 0 && ds[i]! > ds[i - 1]!) || (i + 1 < n && ds[i]! >= ds[i + 1]!)) continue;
+    const a = i > 0 ? s[i - 1]!.t : s[0]!.t - over;
+    const b = i + 2 <= n ? s[i + 2]!.t : s[n]!.t + over;
+    const tt = golden((x) => dist(pieceAt(p, x), q), Math.min(a, b), Math.max(a, b));
+    const d = dist(pieceAt(p, tt), q);
+    if (d < best) {
+      best = d;
+      t = tt;
+    }
+  }
+  return t;
+}
+
+/**
  * q에 가장 가까운 점. clamp가 거짓이면 연장한 곡선(선 → 무한선, 호 → 원, 타원호 → 타원)에서 찾는다
  * (호·타원호는 정의역 [0, 1]에 가까운 쪽 매개변수: 음수 또는 1보다 큼).
  */
@@ -438,44 +473,25 @@ export function pieceNearest(p: Piece, q: Vec2, clamp = true): Nearest {
       const span = full ? TAU / Math.abs(p.dt || 1) : 1;
       const N = 128;
       const lo = full ? -span / 2 + 0.5 : 0;
-      let best = lo;
-      let bd = Infinity;
-      for (let i = 0; i <= N; i++) {
-        const t = lo + (span * i) / N;
-        const d = dist(pieceAt(p, t), q);
-        if (d < bd) {
-          bd = d;
-          best = t;
-        }
-      }
       const h = span / N;
-      let a = best - h;
-      let b = best + h;
       // 완전한 타원은 이음매를 넘어 찾는다(주기)
       const periodic = full || Math.abs(p.dt) >= TAU - 1e-9;
-      if (!periodic) {
-        a = Math.max(0, a);
-        b = Math.min(1, b);
+      const s: { t: number; x: number; y: number }[] = [];
+      for (let i = 0; i <= N; i++) {
+        const at = lo + h * i;
+        const c = pieceAt(p, at);
+        s.push({ t: at, x: c.x, y: c.y });
       }
-      let t = golden((tt) => dist(pieceAt(p, tt), q), a, b);
+      // 현이 벗어난 거리: 반지름 × (사이각)² / 8
+      const tol = (Math.max(Math.hypot(p.u.x, p.u.y), Math.hypot(p.v.x, p.v.y)) * (h * p.dt) ** 2) / 8;
+      let t = refineNearest(p, s, q, tol, periodic ? h : 0);
       if (periodic && !full) t = ((t % 1) + 1) % 1;
       const pt = pieceAt(p, t);
       return { t, p: pt, d: dist(pt, q) };
     }
     case 'nurbs': {
-      const s = flattenPiece(p, pieceSize(p) * 1e-3);
-      let bi = 0;
-      let bd = Infinity;
-      for (let i = 0; i < s.length; i++) {
-        const d = Math.hypot(s[i]!.x - q.x, s[i]!.y - q.y);
-        if (d < bd) {
-          bd = d;
-          bi = i;
-        }
-      }
-      const a = s[Math.max(0, bi - 1)]!.t;
-      const b = s[Math.min(s.length - 1, bi + 1)]!.t;
-      const t = golden((tt) => dist(pieceAt(p, tt), q), Math.min(a, b), Math.max(a, b));
+      const tol = pieceSize(p) * 1e-3;
+      const t = refineNearest(p, flattenPiece(p, tol), q, tol);
       const pt = pieceAt(p, t);
       return { t, p: pt, d: dist(pt, q) };
     }

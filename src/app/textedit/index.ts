@@ -7,7 +7,7 @@ import { generateDimensionGeometry, measureVars, storedDimensionText } from '../
 import { dimKindName } from '../../edit/dim/format';
 import { dimMeasurementOf } from '../../edit/geom/dimmeasure';
 import { fieldTemplate } from '../../edit/field/store';
-import { drawnTextHeight } from '../../text/layout';
+import { alignedRun, drawnTextHeight } from '../../text/layout';
 import type { App, CommandContext } from '../app';
 import type { Pt } from '../view';
 import { type EditorHooks, type EditorInit, type EditorResult, TextEditor, openTextEditor } from './editor';
@@ -49,7 +49,7 @@ export function mtextInit(e: MTextEntity, label = '여러 줄 문자 편집'): E
 export function textBaseline(app: App, e: TextEntity): { at: Pt; rotation: number } {
   const st = app.active;
   let rot = e.rotation;
-  if ((e.halign === 3 || e.halign === 5) && e.alignPoint) rot = Math.atan2(e.alignPoint.y - e.insert.y, e.alignPoint.x - e.insert.x);
+  if ((e.halign === 3 || e.halign === 5) && e.alignPoint) rot = alignedRun(e.insert, e.alignPoint, e.rotation, e.generation).rot;
   if (e.halign === 0 && e.valign === 0) return { at: { x: e.insert.x, y: e.insert.y }, rotation: rot };
   try {
     const style = st?.doc.textStyles.get(tableKey(e.style));

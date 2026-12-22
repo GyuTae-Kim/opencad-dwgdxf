@@ -4,6 +4,7 @@
 import type { Entity } from '../core/model';
 import { createGroupOps, deleteGroupOps, expandByGroups, groupNameProblem, groupsContaining, listGroups, type GroupInfo } from '../edit/util/groups';
 import { cachedMTextColumnSets, expandByMTextColumns } from '../edit/util/mtextcols';
+import { expandByClip } from '../edit/geom/vpframe';
 import {
   OP_LABELS,
   PROPS,
@@ -44,6 +45,7 @@ export function setPickstyle(v: number): void {
 
 /**
  * 고르기 넓히기: PICKSTYLE 1이면 그룹 단위로, 그리고 늘 R2000~R2013 형식의 여러 단 MTEXT(단마다 따로 저장된 MTEXT)를 한 묶음으로.
+ * 다각형 뷰포트와 그 경계 객체도 늘 한 짝이다(755차).
  * app.ts가 클릭·창·올가미 선택 결과를 이 함수로 넘긴다(App에 `selectionExpander` 고리가 있을 때 util2가 연결한다).
  */
 export function groupExpander(app: App): (handles: string[]) => string[] {
@@ -51,7 +53,7 @@ export function groupExpander(app: App): (handles: string[]) => string[] {
     const st = app.active;
     if (!st) return handles;
     const g = pickstyle() & 1 ? expandByGroups(st.doc, handles) : handles;
-    return expandByMTextColumns(st.doc, g, cachedMTextColumnSets(st.doc, st.gen));
+    return expandByMTextColumns(st.doc, expandByClip(st.doc, g, st.space), cachedMTextColumnSets(st.doc, st.gen));
   };
 }
 

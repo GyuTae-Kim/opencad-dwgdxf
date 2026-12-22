@@ -2,7 +2,7 @@
  * SCALETEXT·JUSTIFYTEXT 계산: 문자(TEXT·ATTRIB·ATTDEF)와 여러 줄 문자(MTEXT)의 자리맞추기 점.
  * 자리맞추기 점은 그리기(src/text/layout.ts layoutText)와 같은 규칙으로 구한다:
  * 왼쪽 기준선 원점 O에서 글자 틀 F(u, v)(높이 단위)만큼 — 가운데 u = 폭/2, 오른쪽 u = 폭,
- * 맨 아래 v = −하강, 중간 v = 0.5, 맨 위 v = 1, 중간(M) = (폭/2, 0.5).
+ * 맨 아래 v = −하강, 중간 v = 0.5, 맨 위 v = 1, 중간(M) = (폭/2, 내림 글자가 있으면 (1 − 하강)/2, 없으면 0.5 — 755차).
  * TEXT의 점은 OCS, MTEXT의 점은 WCS다.
  */
 import type { AttribEntity, CadDocument, Entity, MTextEntity, TextEntity, Vec2, Vec3 } from '../../core/model';
@@ -12,7 +12,7 @@ import { cloneEntity } from './path';
 import { planProj } from './ocs';
 import { affApply } from './math';
 import { metrics, mtextDir, mtextLocalBox } from './xtext';
-import { drawnTextHeight, isShxFont } from '../../text/layout';
+import { alignedRun, drawnTextHeight, isShxFont } from '../../text/layout';
 
 export type TextLike = TextEntity | AttribEntity;
 
@@ -64,6 +64,8 @@ interface TextFrame {
   W: number;
   /** 기준선 아래 깊이(높이 단위) */
   desc: number;
+  /** 중간(M) 점의 높이(높이 단위 — `TextLayout.middle`) */
+  mid: number;
 }
 
 function frameApply(f: TextFrame, u: number, v: number): Vec2 {
@@ -79,7 +81,7 @@ function frameApply(f: TextFrame, u: number, v: number): Vec2 {
 function justOffset(f: TextFrame, ha: number, va: number): { u: number; v: number } {
   const u = ha === 1 || ha === 4 ? f.W / 2 : ha === 2 ? f.W : 0;
   let v = 0;
-  if (ha === 4) v = 0.5;
+  if (ha === 4) v = f.mid;
   else if (va === 1) v = -f.desc;
   else if (va === 2) v = 0.5;
   else if (va === 3) v = 1;
@@ -103,15 +105,18 @@ export function textFrame(e: TextLike, doc: CadDocument): TextFrame {
   });
   const W = Number.isFinite(unit.maxX) ? Math.max(0, unit.maxX) : 0;
   const desc = Number.isFinite(unit.minY) ? Math.max(0, -unit.minY) : 0;
+  const mid = unit.middle ?? 0.5;
   let h = e.height > 0 ? e.height : style?.height || style?.lastHeight || 2.5;
   let wf = e.widthFactor > 0 ? e.widthFactor : 1;
   let rot = e.rotation;
-  const f: TextFrame = { o: { x: e.insert.x, y: e.insert.y }, rot, h, wf, sh: Math.tan(e.oblique || 0), mx: e.generation & 2 ? -1 : 1, my: e.generation & 4 ? -1 : 1, W, desc };
+  const f: TextFrame = { o: { x: e.insert.x, y: e.insert.y }, rot, h, wf, sh: Math.tan(e.oblique || 0), mx: e.generation & 2 ? -1 : 1, my: e.generation & 4 ? -1 : 1, W, desc, mid };
   const ap = e.alignPoint;
   if ((e.halign === 3 || e.halign === 5) && ap) {
     const L = Math.hypot(ap.x - e.insert.x, ap.y - e.insert.y);
     if (L > 1e-12) {
-      rot = Math.atan2(ap.y - e.insert.y, ap.x - e.insert.x);
+      const run = alignedRun(e.insert, ap, e.rotation, e.generation);
+      rot = run.rot;
+      f.o = { x: run.start.x, y: run.start.y };
       if (W > 1e-12) {
         if (e.halign === 3) h = L / (W * wf);
         else wf = L / (W * h);

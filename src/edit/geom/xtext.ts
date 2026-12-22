@@ -5,7 +5,7 @@
  */
 import type { AttribEntity, CadDocument, MTextEntity, ShapeEntity, TextEntity, ToleranceEntity, Vec2, Vec3 } from '../../core/model';
 import { normalizeHandle, tableKey } from '../../core/model';
-import { TextEngine, drawnTextHeight } from '../../text/layout';
+import { TextEngine, alignedRun, drawnTextHeight } from '../../text/layout';
 import { drawnDimVars } from '../../app/inquiry';
 import { cloneEntity } from './path';
 import { type Affine, add, affApply, affApply3, affDet, affLin, affLin3, affMul, cross, cross3, dot, len, len3, mul, norm, norm3, normAngle, rot90, sub } from './math';
@@ -86,7 +86,10 @@ export function xformText<T extends TextEntity | AttribEntity>(e: T, m: Affine, 
   }
   const aligned = (e.halign === 3 || e.halign === 5) && !!e.alignPoint;
   const ap = e.alignPoint;
-  const rot0 = aligned ? Math.atan2(ap!.y - e.insert.y, ap!.x - e.insert.x) : e.rotation;
+  // 정렬·맞춤은 그리기와 같은 방향·시작점(거꾸로 쓴 글은 둘째 점에서 시작하기도 한다 — 755차)
+  const run = aligned ? alignedRun(e.insert, ap!, e.rotation, e.generation) : null;
+  const rot0 = run ? run.rot : e.rotation;
+  const fromSecond = !!run && run.start === ap;
   const mx = e.generation & 2 ? -1 : 1;
   const my = e.generation & 4 ? -1 : 1;
   const style = doc.textStyles.get(tableKey(e.style));
@@ -103,8 +106,8 @@ export function xformText<T extends TextEntity | AttribEntity>(e: T, m: Affine, 
   } else flags = chooseFlags(Fx, mx, my, ref);
   const d = decompose(Fx, flags[0], flags[1]) ?? { rot: rot0, h: h0, wf: wf0, ob: e.oblique };
   const anchorIsAlign = !aligned && (e.halign !== 0 || e.valign !== 0) && !!ap;
-  const anchor0: Vec2 = anchorIsAlign ? ap! : e.insert;
-  const other0: Vec2 | undefined = anchorIsAlign ? e.insert : aligned ? ap : undefined;
+  const anchor0: Vec2 = anchorIsAlign || fromSecond ? ap! : e.insert;
+  const other0: Vec2 | undefined = anchorIsAlign || fromSecond ? e.insert : aligned ? ap : undefined;
   let anchor: Vec2;
   let other: Vec2 | undefined;
   if (!readable) {
@@ -138,7 +141,8 @@ export function xformText<T extends TextEntity | AttribEntity>(e: T, m: Affine, 
       other = add(anchor, place(loc));
     }
   }
-  if (anchorIsAlign) {
+  // 바로 쓴 정렬·맞춤 문자는 첫 점에서 시작한다. 거꾸로인 채면 두 점의 차례를 지킨다
+  if (anchorIsAlign || (fromSecond && flags[0] < 0)) {
     out.alignPoint = { x: anchor.x, y: anchor.y, z: newZ };
     out.insert = { x: other!.x, y: other!.y, z: newZ };
   } else {

@@ -11,6 +11,7 @@ import { affApply, affInv, affLin, dot, len } from '../geom/math';
 import { planProj } from '../geom/ocs';
 import { cloneEntity } from '../geom/path';
 import { metrics } from '../geom/xtext';
+import { alignedRun } from '../../text/layout';
 
 interface Frame {
   /** 왼쪽 기준선 시작(OCS) */
@@ -24,6 +25,8 @@ interface Frame {
   /** 글자 폭(문자 높이 단위) */
   W: number;
   desc: number;
+  /** 중간(M) 점의 높이(textjust.textFrame) */
+  mid: number;
 }
 
 function apply(f: Frame, u: number, v: number): Vec2 {
@@ -37,7 +40,7 @@ function apply(f: Frame, u: number, v: number): Vec2 {
 function offset(f: Frame, ha: number, va: number): { u: number; v: number } {
   const u = ha === 1 || ha === 4 ? f.W / 2 : ha === 2 ? f.W : 0;
   let v = 0;
-  if (ha === 4) v = 0.5;
+  if (ha === 4) v = f.mid;
   else if (va === 1) v = -f.desc;
   else if (va === 2) v = 0.5;
   else if (va === 3) v = 1;
@@ -53,12 +56,14 @@ function frameOf(e: TextLike, doc: CadDocument, W?: number, desc?: number): Fram
   let h = e.height > 0 ? e.height : style?.height || style?.lastHeight || 2.5;
   let wf = e.widthFactor > 0 ? e.widthFactor : 1;
   let rot = e.rotation;
-  const f: Frame = { o: { x: e.insert.x, y: e.insert.y }, rot, h, wf, sh: Math.tan(e.oblique || 0), mx: e.generation & 2 ? -1 : 1, my: e.generation & 4 ? -1 : 1, W: ww, desc: dd };
+  const f: Frame = { o: { x: e.insert.x, y: e.insert.y }, rot, h, wf, sh: Math.tan(e.oblique || 0), mx: e.generation & 2 ? -1 : 1, my: e.generation & 4 ? -1 : 1, W: ww, desc: dd, mid: base.mid };
   const ap = e.alignPoint;
   if ((e.halign === 3 || e.halign === 5) && ap) {
     const L = Math.hypot(ap.x - e.insert.x, ap.y - e.insert.y);
     if (L > 1e-12) {
-      rot = Math.atan2(ap.y - e.insert.y, ap.x - e.insert.x);
+      const run = alignedRun(e.insert, ap, e.rotation, e.generation);
+      rot = run.rot;
+      f.o = { x: run.start.x, y: run.start.y };
       if (ww > 1e-12) {
         if (e.halign === 3) h = L / (ww * wf);
         else wf = L / (ww * h);
@@ -129,8 +134,12 @@ export function fitText<T extends TextLike>(e: T, end: Vec2, doc: CadDocument, o
     out.halign = 5;
     out.valign = 0;
     out.height = f.h;
-    out.insert = { x: s.x, y: s.y, z };
-    out.alignPoint = { x: s.x + u.x * L * f.mx, y: s.y + u.y * L * f.mx, z };
+    const from = { x: s.x, y: s.y, z };
+    const to = { x: s.x + u.x * L * f.mx, y: s.y + u.y * L * f.mx, z };
+    // 거꾸로 쓴 글이 둘째 점에서 시작하는 꼴이면 두 점의 차례를 지킨다(755차)
+    const back = !!e.alignPoint && alignedRun(e.insert, e.alignPoint, e.rotation, e.generation).start === e.alignPoint;
+    out.insert = back ? to : from;
+    out.alignPoint = back ? from : to;
     return out;
   }
   const wf = L / (f.W * f.h);

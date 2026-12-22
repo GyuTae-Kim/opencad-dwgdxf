@@ -37,6 +37,7 @@ import { listMLineStyles, mlineStyleDictionary } from '../mline/style';
 import { cloneTableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from '../table/style';
 import { mapTableTextStyles } from '../table/entity';
 import { addLeaderReactors } from '../util/leadercopy';
+import { relinkClip } from '../geom/vpframe';
 
 export type DefKind = 'block' | 'layer' | 'linetype' | 'textStyle' | 'dimStyle' | 'mleaderStyle' | 'tableStyle' | 'layout';
 
@@ -630,7 +631,6 @@ export class DefinitionCopier {
         break;
       }
       case 'VIEWPORT':
-        delete c.clipBoundary;
         c.frozenLayers = c.frozenLayers.map((n) => this.layer(n));
         break;
       case 'SHAPE':
@@ -713,6 +713,9 @@ export class DefinitionCopier {
       const h = this.handles.get(normalizeHandle(c.annotation));
       if (h) c.annotation = h;
       else delete c.annotation;
+    } else if (c.type === 'VIEWPORT') {
+      // 다각형 뷰포트: 함께 복사한 경계로(755차 — 전에는 템플릿 배치를 들여오면 네모로 펴졌다)
+      relinkClip(c, (h) => this.handles.get(h));
     } else if (c.type === 'MULTILEADER' && c.blockAttributes) {
       c.blockAttributes = c.blockAttributes.map((a) => ({ ...a, attdefHandle: this.handles.get(normalizeHandle(a.attdefHandle)) ?? a.attdefHandle }));
     }

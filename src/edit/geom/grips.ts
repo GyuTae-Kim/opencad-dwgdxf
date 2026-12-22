@@ -179,6 +179,8 @@ export function gripPoints(e: Entity, doc: CadDocument): GripPoint[] {
     case 'MESH':
       return meshVertices(e).map((v, i) => g('v' + i, v, 'vertex'));
     case 'VIEWPORT': {
+      // 다각형 뷰포트의 모양은 함께 골라지는 경계 객체의 그립으로 고친다(755차 — 바깥 상자의 그립을 끌면 틀은 경계에 묶여 그대로고 그림만 밀린다)
+      if (e.clipBoundary) return [];
       const c = e.center;
       const w = e.width / 2;
       const h = e.height / 2;

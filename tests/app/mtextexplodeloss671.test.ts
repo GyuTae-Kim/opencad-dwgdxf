@@ -132,7 +132,7 @@ describe('671차: MTEXT 분해가 TEXT로 못 담는 꼴은 버림(AutoCAD EXPLO
   });
 
   it('양쪽 정렬(\\pxqj;): 줄마다 TEXT 하나(낱말마다 나누지 않음)·빈칸 하나 — 늘린 빈칸은 버려 첫 줄 끝 글자가 왼쪽으로', async () => {
-    const h = setup(mt('M4', '\\pxqj;aa bb cc dd ee ff gg hh ii jj', { width: 30 }));
+    const h = setup(mt('M4', '\\pxqj;aa bb cc dd ee ff gg hh ii jj', { width: 32 }));
     const want = glyphs(h);
     const top = Math.max(...want.map((g) => g.y));
     const lastX = (gs: Glyph[]) => Math.max(...gs.filter((g) => Math.abs(g.y - top) < 1e-6).map((g) => g.x));

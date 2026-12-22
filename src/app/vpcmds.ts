@@ -14,6 +14,8 @@ import { unlockedOnly } from './layers';
 import { packLw, packLwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
 import { paperToModel, viewCenterFor } from '../edit/viewtools/vpsync';
+import { VP_NONRECT } from '../edit/geom/vpframe';
+import { registerViewportClip } from './vpclip';
 
 type Pt = { x: number; y: number };
 type Rect = [number, number, number, number];
@@ -22,8 +24,6 @@ type Rect = [number, number, number, number];
 const VP_OFF = 0x20000;
 /** 화면 표시 잠금 */
 const VP_LOCKED = 0x4000;
-/** 다각형 자르기 */
-const VP_NONRECT = 0x10000;
 
 function viewportsOf(st: DocState): ViewportEntity[] {
   return (st.doc.blocks.get(st.space)?.entities ?? []).filter((e): e is ViewportEntity => e.type === 'VIEWPORT');
@@ -240,6 +240,7 @@ function invert(m: Affine): Affine {
 }
 
 export function registerViewportCommands(app: App): void {
+  registerViewportClip(app);
   app.register({
     name: 'VPLAYER',
     title: '뷰포트 도면층',
@@ -365,8 +366,15 @@ export function registerViewportCommands(app: App): void {
         keywords: [{ key: 'P', label: '폴리곤' }, ...(vp.clipBoundary ? [{ key: 'D', label: '삭제' }] : [])],
       });
       const block = st.space;
+      // 다시 자르거나 삭제하면 원래 경계 객체는 지운다(755차 — VPCLIP 도움말 「the original clipping boundary is deleted」. 전에는 틀 모양 폴리선이 남았다).
+      // 다른 뷰포트도 쓰는 경계면 둔다
+      const dropOld = (next: Entity | null): EditOp[] => {
+        const e = st.doc.entityIndex.get(vp.clipBoundary ?? '');
+        if (!e || e === next || layoutVps(st).some((v) => v !== vp && v.clipBoundary === vp.clipBoundary)) return [];
+        return [{ kind: 'remove', block, entity: e, index: st.session.ownerIndex(e.handle) }];
+      };
       if ('keyword' in r && r.keyword === 'D') {
-        st.session.commit({ label: 'VPCLIP', ops: [{ kind: 'modify', block, before: vp, after: { ...vp, clipBoundary: undefined, flags: vp.flags & ~VP_NONRECT } }], group: ctx.group });
+        st.session.commit({ label: 'VPCLIP', ops: [...dropOld(null), { kind: 'modify', block, before: vp, after: { ...vp, clipBoundary: undefined, flags: vp.flags & ~VP_NONRECT } }], group: ctx.group });
         return;
       }
       let clip: Entity | null = null;
@@ -423,7 +431,7 @@ export function registerViewportCommands(app: App): void {
         flags: vp.flags | VP_NONRECT,
       };
       ops.push({ kind: 'modify', block, before: vp, after });
-      st.session.commit({ label: 'VPCLIP', ops, group: ctx.group });
+      st.session.commit({ label: 'VPCLIP', ops: [...dropOld(clip), ...ops], group: ctx.group });
     },
   });
 

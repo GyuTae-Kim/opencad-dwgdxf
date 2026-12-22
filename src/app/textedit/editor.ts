@@ -1013,7 +1013,7 @@ export class TextEditor {
     const f = items[0]!.f;
     this.edit((a, b) => {
       M.deleteRange(this.doc, a, b);
-      const o = M.insertItems(this.doc, a, [{ k: 'stack', top: M.encodeStack(m[1]!), bot: M.encodeStack(m[3]!), sep: m[2] as M.StackSep, f }]);
+      const o = M.insertItems(this.doc, a, [{ k: 'stack', top: M.encodeStack(m[1]!), bot: M.encodeStack(m[3]!), sep: m[2] as M.StackSep, f: M.stackFmt(f) }]);
       return { a: o, b: o };
     });
   }
@@ -1023,8 +1023,10 @@ export class TextEditor {
       const pos = M.toPos(this.doc, at);
       const it = this.doc.paras[pos.p]!.items[pos.i];
       if (it?.k !== 'stack') return;
+      const items = this.doc.paras[pos.p]!.items;
+      const f = M.plainFmtAt(items, pos.i);
       M.deleteRange(this.doc, at, at + 1);
-      const o = M.insertText(this.doc, at, `${M.decodeStack(it.top)}${it.sep}${M.decodeStack(it.bot)}`, it.f);
+      const o = M.insertText(this.doc, at, `${M.decodeStack(it.top)}${it.sep}${M.decodeStack(it.bot)}`, f);
       return { a: at, b: o };
     });
   }

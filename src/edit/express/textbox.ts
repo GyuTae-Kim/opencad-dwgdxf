@@ -10,6 +10,7 @@ import { affApply, affLin, angleOf, dist, len, norm, rot90, sub } from '../geom/
 import { isNaturalExt, planProj, planZ } from '../geom/ocs';
 import { mtextDir } from '../geom/xtext';
 import { textCorners, textCornersOcs } from '../textools/textalign';
+import { alignedRun } from '../../text/layout';
 
 export interface TextBox {
   /** 왼쪽 아래 구석(WCS 평면도) */
@@ -41,7 +42,8 @@ export function textAngle(e: Entity): number | null {
     // 정렬·맞춤 문자는 두 점이 방향을 정한다
     if ((e.halign === 3 || e.halign === 5) && e.alignPoint) {
       const a = { x: e.alignPoint.x - e.insert.x, y: e.alignPoint.y - e.insert.y };
-      if (len(a) > 1e-12) return angleOf(affLin(planProj(e.extrusion, e.insert.z), a));
+      const { rot } = alignedRun(e.insert, e.alignPoint, e.rotation, e.generation);
+      if (len(a) > 1e-12) return angleOf(affLin(planProj(e.extrusion, e.insert.z), { x: Math.cos(rot), y: Math.sin(rot) }));
     }
     return angleOf(d);
   }
