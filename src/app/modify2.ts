@@ -20,7 +20,7 @@ import { cloudPolyline, makeWipeout, outlineOf } from '../edit/geom/markup';
 import { affScale, affTranslate } from '../edit/geom/math';
 import { circleStart, divideStations, measureStations, nearerToEnd } from '../edit/geom/measure';
 import { isPlanarExt } from '../edit/geom/ocs';
-import { snapAngleOf } from '../io/vportsnap';
+import { currentUcs, dirToUcs, snapDirection, ucsBox } from './ucs';
 import { type OverkillProp, overkill } from '../edit/geom/overkill';
 import { entityPath, makeSpline } from '../edit/geom/path';
 import { MTEXT_ATTACH, TEXT_JUST, isTextLike, justifyText, scaleBasePoint, textHeightOf } from '../edit/geom/textjust';
@@ -413,7 +413,7 @@ export function registerModify2Commands(app: App): void {
       pick = { e, p: r.point };
     }
     const path = entityPath(pick.e, true)!;
-    const start = pick.e.type === 'CIRCLE' && isPlanarExt(pick.e.extrusion) ? circleStart(path, snapAngleOf(doc)) : 0;
+    const start = pick.e.type === 'CIRCLE' && isPlanarExt(pick.e.extrusion) ? circleStart(path, snapDirection(st)) : 0;
     let block: string | null = null;
     let align = true;
     const askBlock = async (): Promise<boolean> => {
@@ -725,14 +725,21 @@ export function registerModify2Commands(app: App): void {
         if (!('point' in r)) return;
         const p0 = r.point;
         if (type === 'R') {
-          const corners = (q: Pt): Pt[] => [p0, { x: q.x, y: p0.y }, q, { x: p0.x, y: q.y }];
+          // 변은 지금 UCS의 축에 나란하다(753차 — RECTANG과 같게)
+          const u = currentUcs(st);
+          const size = (q: Pt): Pt => dirToUcs(u, { x: q.x - p0.x, y: q.y - p0.y });
+          const flat = (q: Pt) => !(Math.abs(size(q).x) > 1e-12 && Math.abs(size(q).y) > 1e-12);
+          const corners = (q: Pt): Pt[] => {
+            const b = ucsBox(u, p0, q);
+            return [0, 2, 4, 6].map((i) => ({ x: b[i]!, y: b[i + 1]! }));
+          };
           const q = await ctx.getPoint('반대 구석 지정:', {
             base: p0,
             rubber: (q) => [{ pts: corners(q).flatMap((c) => [c.x, c.y]), closed: true, dashed: true }],
-            ghost: (q) => (Math.abs(q.x - p0.x) > 0 && Math.abs(q.y - p0.y) > 0 ? previewOf(app, [cloudOf(corners(q), true).e]) : []),
+            ghost: (q) => (flat(q) ? [] : previewOf(app, [cloudOf(corners(q), true).e])),
           });
           if (!('point' in q)) return;
-          if (!(Math.abs(q.point.x - p0.x) > 0 && Math.abs(q.point.y - p0.y) > 0)) {
+          if (flat(q.point)) {
             ctx.print('직사각형의 폭과 높이는 0보다 커야 합니다.', 'err');
             return;
           }

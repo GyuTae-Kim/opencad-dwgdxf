@@ -16,7 +16,7 @@
  * AUNITS·AUPREC로 보인다(trackAngleText — 도움말 "Drawing Units Dialog Box": 각도 형식·정밀도는 각도를 보이는 형식·자릿수).
  * 화면·DOM을 가져오지 않는다(시험이 가볍게 쓴다).
  */
-import { foldFullTurn, formatAngle, parseAngle } from '../core/units';
+import { type UnitSettings, foldFullTurn, formatAngle, numberAngleDegrees, parseAngle } from '../core/units';
 import { angtof, angtos } from '../edit/lisp/text';
 import { polarAngles } from './tracking';
 
@@ -340,4 +340,23 @@ export function polarReference(mode: number, ucsAngle: number, lastSegment: numb
 export function otrackDirections(s: PolarSettings, polarActive: boolean, ucsAngle: number, conv: AngleConvention = {}): number[] {
   if (polarActive && s.mode & PM_OTRACK_POLAR) return polarDirections(s, ucsAngle + angleBase(conv), clockwise(conv));
   return polarAngles(Math.PI / 2).map((a) => norm(a + ucsAngle));
+}
+
+/**
+ * 프롬프트의 기본 각도·설정 줄의 각도 글(753차). 도면의 각도 단위(AUNITS)와 자릿수(AUPREC)로 적되, 그 자릿수가 값을 가리면(22.5가 23) 드러날 때까지
+ * 자릿수를 늘린다(차이 0.00005도 안 — 십진 도는 많아야 소수 넷째 자리). 전에는 늘 정수 도라 Enter가 쓸 값과 보인 값이 달랐다.
+ * 근거: 도움말 AUPREC — 보이는 자릿수일 뿐 내부 값은 늘 온전하다. 십진 도에는 전처럼 °를 붙이지 않는다(친 수도 도로 읽는다).
+ * 측량 단위(AUNITS 4)는 0도 기준의 크기도 적는 자리라 도/분/초로. direction이면 방향 각(0 이상 한 바퀴 아래)
+ */
+export function promptAngle(a: number, u: Pick<UnitSettings, 'aunits' | 'auprec'>, direction = false): string {
+  const aunits = u.aunits === 4 ? 1 : u.aunits;
+  const v = direction ? norm(a) : a;
+  let text = '';
+  for (let prec = Math.max(0, u.auprec); prec <= Math.max(8, u.auprec); prec++) {
+    const k = { aunits, auprec: prec };
+    text = formatAngle(direction ? foldFullTurn(v, k) : v, k).replace('°', '');
+    const off = Math.abs(numberAngleDegrees(text) - (v * 180) / Math.PI);
+    if (!(Math.min(off, Math.abs(360 - off)) > 5e-5)) break;
+  }
+  return text;
 }

@@ -14,6 +14,7 @@ import type { App, CommandContext } from './app';
 import { currentElevation, currentProps } from './draw';
 import { drawnText } from './drawntext';
 import { uiText } from './i18n-text';
+import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
 import { cellMeasure, colWidths } from './tablefit';
 import { dialog, h } from './ui/dom';
 
@@ -56,16 +57,18 @@ async function insertCountTable(app: App, ctx: CommandContext, rows: CountRow[])
   const w = tableWidth(data);
   const hgt = tableHeight(data);
   const flow = style.flow;
+  const u = currentUcs(st);
   const p = await ctx.getPoint('테이블 삽입점 지정:', {
+    // 표의 가로는 지금 UCS의 X축(753차 — TABLE과 같게)
     rubber: (q) => {
-      const y1 = flow === 1 ? q.y + hgt : q.y - hgt;
-      return [{ pts: [q.x, q.y, q.x + w, q.y, q.x + w, y1, q.x, y1], closed: true, dashed: true }];
+      const p0 = toUcs(u, q);
+      return [{ pts: ucsBox(u, q, toWcs(u, { x: p0.x + w, y: flow === 1 ? p0.y + hgt : p0.y - hgt })), closed: true, dashed: true }];
     },
   });
   if (!('point' in p)) return;
   // 209차: 찍은 표 삽입점의 Z는 현재 고도(ELEVATION, 배치는 PELEVATION — Autodesk ELEV 도움말: X·Y만 준 점의 Z). 전에는 늘 0이었다.
   // COUNT의 「표 삽입」과 COUNTTABLE이 함께 쓴다 — TABLE(208차)과 같은 꼴(DXF 참조서 ACAD_TABLE은 삽입점 10의 Z 말고 고도 칸이 없다)
-  const r = addTableOps(doc, () => st.session.newHandle(), { space: st.space, data, style, styleHandle: entry?.handle, insert: { x: p.point.x, y: p.point.y, z: currentElevation(app) }, props: currentProps(app) });
+  const r = addTableOps(doc, () => st.session.newHandle(), { space: st.space, data, style, styleHandle: entry?.handle, insert: { x: p.point.x, y: p.point.y, z: currentElevation(app) }, rotation: u.angle, props: currentProps(app) });
   st.session.commit({ label: 'COUNTTABLE', ops: r.ops, group: ctx.group });
   app.lastCreated = [r.table.handle];
 }

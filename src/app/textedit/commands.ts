@@ -14,6 +14,8 @@ import { addEntities, currentElevation, currentProps } from '../draw';
 import type { Pt } from '../view';
 import { type EditorResult, TextEditor, openTextEditor } from './editor';
 import { ft } from '../filetext';
+import { promptAngle } from '../polar';
+import { ucsAngle } from '../ucs';
 
 /** 찍은 점(X·Y) + Z. TEXT·MTEXT는 Z에 현재 고도를 준다(206차) */
 const v3 = (p: Pt, z = 0) => ({ x: p.x, y: p.y, z });
@@ -45,18 +47,21 @@ async function askLength(ctx: CommandContext, prompt: string, base: Pt | null, d
 
 /**
  * 각도 입력(도, 또는 base에서 찍은 점의 방향). 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위(225차 — parseAngleDegrees, 224차까지는 parseFloat가
- * 앞 수만 도로 읽어 50g가 50도), 수가 아니면 측량 방위(N45d0'0"E·정방위 글자 — 224차). 모두 수와 같은 동쪽 0·반시계 각이고 이 프롬프트에는 키워드가 없다
+ * 앞 수만 도로 읽어 50g가 50도), 수가 아니면 측량 방위(N45d0'0"E·정방위 글자 — 224차). 모두 수와 같은 동쪽 0·반시계 각이고 이 프롬프트에는 키워드가 없다.
+ * 753차: 문자의 회전이라 글과 기본값의 0도는 지금 UCS의 X축이다(ucsAngle). def와 돌려주는 값은 WCS 각
  */
-async function askAngle(ctx: CommandContext, prompt: string, base: Pt | null, def = 0): Promise<number> {
+async function askAngle(ctx: CommandContext, prompt: string, base: Pt | null, def: number): Promise<number> {
+  const st = ctx.app.active!;
+  const ua = ucsAngle(st);
   for (;;) {
-    const r = await ctx.getPoint(`${prompt} <${+((def * 180) / Math.PI).toFixed(4)}>:`, { base, preferNumber: true });
+    const r = await ctx.getPoint(`${prompt} <${promptAngle(def - ua, st.units, true)}>:`, { base, preferNumber: true });
     if ('enter' in r) return def;
     if ('point' in r && base) return Math.atan2(r.point.y - base.y, r.point.x - base.x);
     if ('text' in r) {
       const v = parseAngleDegrees(r.text);
-      if (v !== null) return (v * Math.PI) / 180;
+      if (v !== null) return ua + (v * Math.PI) / 180;
       const b = parseBearing(r.text);
-      if (b !== null) return b;
+      if (b !== null) return ua + b;
     }
     ctx.print('각도(도)를 입력하거나 점을 지정하십시오.', 'err');
   }
@@ -244,7 +249,7 @@ export function registerTextCommands(app: App): void {
       if (!height && just.h !== 3) height = await askLength(ctx, anno ? '용지 문자 높이 지정' : '높이 지정', p1, defH);
       if (!height) height = defH;
       if (just.h !== 3 && d.header.get('$TEXTSIZE') !== height) st.session.commit({ label: 'TEXTSIZE', ops: [{ kind: 'header', name: '$TEXTSIZE', before: d.header.get('$TEXTSIZE'), after: height }], group: ctx.group });
-      const rot = p2 ? Math.atan2(p2.y - p1.y, p2.x - p1.x) : await askAngle(ctx, '문자의 회전 각도 지정', p1, 0);
+      const rot = p2 ? Math.atan2(p2.y - p1.y, p2.x - p1.x) : await askAngle(ctx, '문자의 회전 각도 지정', p1, ucsAngle(st));
       const props = currentProps(app);
       const base = { ...props, height, rotation: rot, widthFactor: style?.widthFactor || 1, oblique: style?.oblique || 0, style: style?.name ?? styleName, generation: style?.generation ?? 0 };
       // 206차: 줄마다 삽입점·정렬점 Z는 현재 고도(ELEVATION, 배치는 PELEVATION — Autodesk ELEV 도움말: X·Y만 준 점의 Z가 현재 고도).
@@ -359,7 +364,8 @@ export function registerTextCommands(app: App): void {
       if (!('point' in a0)) return;
       const a = a0.point;
       let attachment = 1;
-      let rot = 0;
+      // 글 상자와 문자는 지금 UCS의 X축에 나란하다(753차 — 전에는 돌린 UCS에서도 WCS)
+      let rot = ucsAngle(st);
       let lsStyle = 1;
       let lsFactor = 1;
       let width: number | null = null;

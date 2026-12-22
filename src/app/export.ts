@@ -150,6 +150,8 @@ export interface PageOptions {
   transparency?: boolean;
   /** 배치: 도면 공간을 뷰포트 다음에 그린다(없으면 도면 공간 먼저 — AutoCAD 기본) */
   paperspaceLast?: boolean;
+  /** 플롯 영역이 그림의 범위다: 가장자리에 놓인 선이 두께의 반만 남지 않게 자르기를 가장 굵은 선 두께의 반만큼 넓힌다(753차) */
+  wholeEdges?: boolean;
 }
 
 /** 배치를 대화상자 설정으로 플롯할 때의 보기: 도면 공간 영역 region을 출력 좌표 (offX, offY)부터 k배로 */
@@ -176,6 +178,14 @@ function layerNamer(scene: SpaceScene, layers: readonly LayerState[]): (style: n
 /** 두 사각형 [x0, y0, x1, y1]의 겹침 */
 function meet(a: [number, number, number, number], b: [number, number, number, number]): [number, number, number, number] {
   return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+}
+
+/** 범위 플롯의 자르기 사각형: 보이는 가장 굵은 선 두께의 반만큼 넓힌다(가로선 하나뿐이면 범위의 높이가 0이라, 넓히지 않으면 아무것도 나오지 않는다) */
+function edgeRoom(r: [number, number, number, number], styles: Float32Array, lwScale: number): [number, number, number, number] {
+  let w = THIN_MM;
+  for (let i = 0; i + 7 < styles.length; i += 8) if (styles[i + 5]! > 0 && styles[i + 4]! > w) w = styles[i + 4]!;
+  const d = (w * lwScale) / 2;
+  return [r[0] - d, r[1] - d, r[2] + d, r[3] + d];
 }
 
 /** 모형의 사각형(도면 좌표)을 용지에 놓는다. k = 출력 단위 / 도면 단위, 원점 = 용지 위 왼쪽 기준 출력 좌표 */
@@ -209,6 +219,7 @@ export function modelPage(st: DocState, rect: [number, number, number, number], 
   const c = clipRect ? meet(rect, clipRect) : rect;
   const L: Page['layers'][number] = { scene, m, styles, clipWorld: [c[0], c[1], c[2], c[3]], layerName: layerNamer(scene, st.sceneLayers(MODEL_SPACE)) };
   if (clip) L.clipPx = [width / 2 - (cx - c[0]) * k, height / 2 - (c[3] - cy) * k, width / 2 + (c[2] - cx) * k, height / 2 + (cy - c[1]) * k];
+  if (L.clipPx && opt.wholeEdges) L.clipPx = edgeRoom(L.clipPx, styles, page.lwScale);
   page.layers.push(...xrefLayers(st, L, opt), L);
   return page;
 }
@@ -286,7 +297,7 @@ export function layoutPage(st: DocState, space: string, unitsPerMm: number, opt:
       layerName: layerNamer(scene, st.sceneLayers(space)),
     };
     if (area) {
-      pl.clipPx = area;
+      pl.clipPx = opt.wholeEdges ? edgeRoom(area, pl.styles, page.lwScale) : area;
       if (view) pl.clipWorld = [view.region[0], view.region[1], view.region[2], view.region[3]];
     }
     paperLayers.push(...xrefLayers(st, pl, opt), pl);

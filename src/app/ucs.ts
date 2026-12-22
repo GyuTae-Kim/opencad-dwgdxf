@@ -12,6 +12,7 @@ import type { DocState } from './docstate';
 import { dialog, h } from './ui/dom';
 import { lwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
+import { snapAngleOf } from '../io/vportsnap';
 
 type Pt = { x: number; y: number };
 
@@ -74,6 +75,24 @@ export function dirToUcs(u: Ucs, d: Pt): Pt {
   const c = Math.cos(u.angle);
   const s = Math.sin(u.angle);
   return { x: d.x * c + d.y * s, y: -d.x * s + d.y * c };
+}
+
+/**
+ * 글로 친 각도와 기본 각도의 0도 = 지금 UCS의 X축(WCS 라디안, 753차). 점으로 찍은 각도는 WCS 방향 그대로다.
+ * 근거(AutoCAD 도움말, 우리말 요약): UCS — 직교·좌표 입력의 수평과 수직, 문자·치수의 정렬과 각도, 절대 참조 각도의 방향을 정한다.
+ * ANGDIR — 양의 각도는 지금 UCS의 방향에 대한 0도에서 잰다
+ */
+export const ucsAngle = (st: DocState | null): number => currentUcs(st).angle;
+
+/** 스냅 회전 각도(SNAPANG)의 WCS 방향: 도움말 SNAPANG — 지금 UCS에 대한 각도(753차. POLYGON의 아래 변·-ARRAY의 행·원을 나누는 첫 점이 쓴다) */
+export const snapDirection = (st: DocState): number => ucsAngle(st) + snapAngleOf(st.doc);
+
+/** 두 점을 마주 보는 구석으로 하는 네모의 네 꼭짓점(변이 UCS 축에 나란하다) [x, y, …] */
+export function ucsBox(u: Ucs, a: Pt, b: Pt): number[] {
+  const d = dirToUcs(u, { x: b.x - a.x, y: b.y - a.y });
+  const c = Math.cos(u.angle);
+  const s = Math.sin(u.angle);
+  return [a.x, a.y, a.x + d.x * c, a.y + d.x * s, b.x, b.y, a.x - d.y * s, a.y + d.y * c];
 }
 
 /** UCS를 머리말에 쓰는 편집(현재 공간) */

@@ -1,9 +1,9 @@
 /**
  * 명령행 클래식 배열 -ARRAY(비연관): 객체 선택 → `배열 유형 입력 [직사각형(R)/원형(P)] <R>:` →
  * 직사각형: 행 수 → 열 수 → 행 사이 거리(또는 단위 셀) → 열 사이 거리. 원형: 중심점(또는 기준) → 항목 수 → 채울 각도 → 회전 여부.
- * 직사각형은 SNAPANG(스냅 회전 각도) 방향으로 놓는다. 항목은 각자 따로 만든다(연관 배열이 아니다).
+ * 직사각형은 SNAPANG(스냅 회전 각도 — 지금 UCS에 대한 각도, 753차) 방향으로 놓는다. 항목은 각자 따로 만든다(연관 배열이 아니다).
  */
-import { snapAngleOf } from '../io/vportsnap';
+import { currentUcs, dirToUcs, snapDirection, ucsBox } from './ucs';
 import type { Entity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { polarArrayBasePoint } from '../edit/geom/array';
@@ -79,10 +79,11 @@ export function registerDashArrayCommand(app: App): void {
             const r = await ctx.getPoint('행 사이의 거리 입력 또는 단위 셀 지정 (---):', { preferNumber: true, allowText: true });
             if ('point' in r) {
               const a = r.point;
-              const q = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (p) => [{ pts: [a.x, a.y, p.x, a.y, p.x, p.y, a.x, p.y], closed: true, dashed: true }] });
-              if ('point' in q && Math.abs(q.point.x - a.x) > 1e-12 && Math.abs(q.point.y - a.y) > 1e-12) {
-                dx = q.point.x - a.x;
-                dy = q.point.y - a.y;
+              const q = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (p) => [{ pts: ucsBox(currentUcs(st), a, p), closed: true, dashed: true }] });
+              const d = 'point' in q ? dirToUcs(currentUcs(st), { x: q.point.x - a.x, y: q.point.y - a.y }) : { x: 0, y: 0 };
+              if (Math.abs(d.x) > 1e-12 && Math.abs(d.y) > 1e-12) {
+                dx = d.x;
+                dy = d.y;
                 break;
               }
               ctx.print('단위 셀은 폭과 높이가 0이 아니어야 합니다.', 'err');
@@ -98,7 +99,7 @@ export function registerDashArrayCommand(app: App): void {
           }
         } else if (rows > 1) dy = await askDistance(ctx, '행 사이의 거리 입력 (---):');
         else dx = await askDistance(ctx, '열 사이의 거리 지정 (|||):');
-        for (const o of rectArrayOffsets(rows, cols, dy, dx, snapAngleOf(doc))) pushAll(results, transformList(st, hs, translate(o.x, o.y), true));
+        for (const o of rectArrayOffsets(rows, cols, dy, dx, snapDirection(st))) pushAll(results, transformList(st, hs, translate(o.x, o.y), true));
         count = rows * cols;
       } else {
         // 회전하지 않을 때 옮기는 기준: 기준(B)으로 준 점, 없으면 마지막으로 고른 객체의 기본 기준점(166차 — -ARRAY·Array 대화 상자 도움말),

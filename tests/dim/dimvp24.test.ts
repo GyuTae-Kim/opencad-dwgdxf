@@ -119,8 +119,8 @@ describe('치수 대상의 종이 변환(순수 함수)', () => {
     const c = targetToPaper(vx, { kind: 'circle', c: P(600, 300), r: 200 });
     expect(c).toEqual({ kind: 'circle', c: modelToPaperVp(vx, P(600, 300)), r: expect.closeTo(20, 12) });
     const a = targetToPaper(vx, { kind: 'arc', c: P(600, 300), r: 200, a0: 0, a1: 90 * D });
-    expect(a.kind === 'arc' && a.a0).toBeCloseTo(-30 * D, 12);
-    expect(a.kind === 'arc' && a.a1).toBeCloseTo(60 * D, 12);
+    expect(a.kind === 'arc' && a.a0).toBeCloseTo(30 * D, 12);
+    expect(a.kind === 'arc' && a.a1).toBeCloseTo(120 * D, 12);
   });
 });
 

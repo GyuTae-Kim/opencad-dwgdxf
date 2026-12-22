@@ -3,6 +3,83 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-23(753차): 돌린 UCS에서 직사각형·폴리곤·문자·블록·표·배열이 WCS 축에 놓이고, 비틀린 뷰포트가 반대로 돌고, 걸친 해치 고리의 그림이 넓이와 다르고, 연관 배열을 분해해도 원본이 나오지 않고, 각도 기본값이 정수로만 보이던 것을 고침
+
+주제는 리드가 정함(752차가 남긴 것, 편집 명령의 값, 인쇄와 배치의 값). 답을 손으로 아는 작은 도면으로 앱 값과 견주고 어긋난 것만 고침.
+
+**돌린 UCS(원점 (10, 10), 30°). 값은 UCS에서 잰 것.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| RECTANG 0,0 → 40,30(치수·면적·회전 옵션도) | 변이 WCS 축에 나란함 | 40 × 30, 변이 UCS 축에 나란함 |
+| POLYGON의 반지름을 값으로 침 | 아래 변이 WCS의 가로, 커서가 화면에 있으면 커서 쪽 | 아래 변이 UCS의 가로(스냅 회전 각도 20이면 20°) |
+| ELLIPSE의 다른 축 거리를 값으로 침(돌리지 않은 UCS에서도) | 커서 방향에 따라 짧아짐(10이 9.91) | 친 값 그대로 |
+| XLINE의 수평·수직·각도 0 | 330° · 60° · 330° | 0° · 90° · 0° |
+| TEXT·MTEXT·INSERT·-INSERT·MINSERT·TABLE의 회전 0 | 330° | 0°(친 각도도 UCS의 X축에서) |
+| 원호의 사이각·접선 방향, 폴리선 호의 방향, DIST의 각도 입력 | WCS의 X축에서 | UCS의 X축에서 |
+| ARRAYRECT·-ARRAY·ARRAYCLASSIC의 행·열, 단위 셀 | WCS 축 | UCS 축 |
+| REVCLOUD 직사각형, 외부 참조·이미지·PDF 부착의 회전 0, CHANGE·-ATTEDIT의 회전 | WCS 축 | UCS 축 |
+| HATCHEDIT·-HATCHEDIT의 각도 칸(HATCH로 0을 준 것) | 30 | 0(넣을 때와 같은 기준) |
+
+**물음에 보이는 각도.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 앞 회전이 22.5°인 ROTATE의 기본값(참조·LENGTHEN·CHAMFER·해치 설정 줄도) | <23> | <22.5> |
+| 각도 단위가 도/분/초인 도면 | <23> | <22d30'> |
+
+**해치·배열·뷰포트·인쇄.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 40×30 두 네모가 20×20만큼 걸친 해치의 그림(솔리드·무늬·분해) | 섬 방식과 어긋난 곳이 칠해짐 | 넓이와 같음: 일반 1,600 · 외부 1,600 · 무시 2,000 |
+| 원형 배열(연관) 4개를 EXPLODE | 이름 없는 블록 참조 4개(한 번 더 분해해야 원본) | 원본과 같은 객체 4개, 도면층도 원본대로 |
+| 비틀림 30°인 배치 뷰포트(화면·PDF·SVG·EXPORTLAYOUT) | 그림이 −30°로 돌고 자리도 다름 | +30°, 뷰 중심이 가운데 |
+| 범위로 플롯한 굵은 테두리(0.7 mm) | 가장자리에서 두께의 반이 잘림 | 두께가 다 나옴 |
+| 가로선 하나뿐인 도면을 범위로 플롯 | 빈 쪽 | 선이 나옴 |
+
+**맞아서 그대로 둔 것.**
+- 배열: 직사각형의 개수·간격·음수 간격·전체 길이, 원형의 항목 수·채울 각도(90·−90·360)·사이 각도·행·항목 회전 끄기, 경로의 등분할·길이 분할·접선 맞춤(열린 호, 원).
+- MIRROR: 호·볼록한 폴리선·타원 호·블록(회전 30°, 축척 2·3), MIRRTEXT 1. ALIGN: 한 점·두 점·축척·세 점, 블록. JOIN: 틈이 있는 선, 호(고른 차례대로 시계 반대 방향), 두 반원 → 원, 선과 호, 타원 호. BREAK: 원·호·타원·닫힌 폴리선의 두 방향, 끝 밖의 둘째 점, 첫 점 다시. EXPLODE: 폭 있는 폴리선, 축척이 다른 블록·대칭 블록. TRIM·EXTEND: 원·타원·호, 모서리 연장.
+- 인쇄: 1:50 뷰포트의 모형 2,000 → 40 mm, 문자 높이 125 → 2.5 mm, 용지 맞춤·1:2·인치 용지, 가운데 맞춤과 간격띄우기, 거꾸로·돌린 용지, 선 두께(기본·도면층·객체·축척에 맞춤·끔), 뷰포트별 얼린 도면층.
+- 걸치지 않은 해치의 그림과 넓이는 전과 같음. 고리 901개(안쪽 900개는 32각형)의 넓이는 마지막 자리까지 같고, 한 번 잰 시간은 93 → 42 ms.
+
+**정한 것과 근거.** 「읽음」은 그 쪽을 직접 읽은 것, 「검색 요지」는 검색 결과의 요약만 본 것.
+- UCS가 정하는 것(수평·수직, 문자·해치·표의 정렬과 각도, 좌표 입력): [UCS](https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-Core/files/GUID-E658D5E7-EE5C-4A06-BF34-F71CDB363A71.htm)·[ANGDIR](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-A432574D-35B6-4D9E-8D8F-4259F2066234.htm)·[XLINE](https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-LT/files/GUID-40650DCE-E8CA-483C-8E25-7FA9AB6992C1.htm)(읽음). 직사각형의 변은 [BricsCAD의 직사각형](https://help.bricsys.com/en-us/document/bricscad/2d-drafting/drawing-rectangles)(읽음, Autodesk 아님).
+- POLYGON의 아래 변은 스냅 회전 각도: [POLYGON](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-Core/files/GUID-E5CD464D-C0DC-4464-BFDF-50C4ABEC8B91.htm)(읽음). 그 각도가 지금 UCS에 대한 것이라는 말은 [SNAPANG](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-7C4EAEAE-3738-4E51-AC9B-B16B5A2CDB3B.htm)의 검색 요지.
+- 배열의 행·열은 지금 UCS의 X·Y축: [배열 대화 상자](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-661CF0F1-F856-47E6-9604-D436F47CA70A.htm)(읽음).
+- 해치 각도는 지금 UCS의 X축에서: [해치의 각도·원점](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-B8E46C19-6530-4602-8830-DFA172B7F787.htm)·[해치 편집기 탭](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-LT/files/GUID-B3FF6503-8FFB-4F1A-A603-52A6408F0D66.htm)·[해치 편집 창](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-2290F6B9-08B7-407B-8CF6-B8EC9BA231BA.htm)(읽음). 특성 창의 각도는 기준이 적힌 곳을 찾지 못해 저장 값(WCS) 그대로 둠.
+- 점으로 찍은 각도는 그 방향 그대로, 친 각도만 UCS의 X축에서 잼(결정).
+- 보이는 각도는 도면의 각도 단위와 정밀도([AUPREC](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-EE1ED20C-1096-4299-820F-83F1BC9B96F3.htm), 읽음)로 적되, 값을 가리면 자릿수를 늘림(결정 — Enter로 받는 값이 보여야 함).
+- 연관 배열을 분해하면 원본의 사본: [EXPLODE](https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-Core/files/GUID-E98BCEF4-DED6-48A6-87EB-10FE87188083.htm)(검색 요지).
+- **비틀림의 방향**: [VIEWTWIST](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-5357731F-8FC6-4413-A7B2-3E152CD3127B.htm)(읽음)는 「WCS에 대한 뷰의 회전 각도」라고만 하고 방향을 적지 않음. Autodesk 포럼의 .NET 예제는 DCS → WCS를 −TwistAngle로, WCS → DCS를 +TwistAngle로 돌림([글](https://forums.autodesk.com/t5/net/why-using-viewport-twistangle-affects-viewport-viewcenter/m-p/12805874)은 자동 읽기를 막아 검색 요지만). 그 방향을 따름(결정). 비틀린 뷰포트가 든 AutoCAD 도면으로는 확인하지 못함.
+- 범위 플롯의 자르기를 가장 굵은 선 두께의 반만큼 넓힘(결정). 윈도우·화면 표시·배치는 고른 사각형에서 그대로 자름.
+
+### 바뀐 것
+- `app/ucs.ts`(`ucsAngle`·`snapDirection`·`ucsBox`)·`app/polar.ts`(`promptAngle`): 함께 쓰는 셈 하나로. `app/draw.ts`·`modify.ts`·`modify2.ts`·`arraycmd.ts`·`dashcmds-array.ts`·`dashcmds-insert.ts`·`dashcmds-ask.ts`·`blockinsert.ts`·`blkcmds-xref.ts`·`tablecmds.ts`·`textedit/commands.ts`·`propcmds.ts`·`hatchcmd.ts`·`hatchedit.ts`·`count.ts`·`dataextract.ts`·`designcenter.ts`·`distmulti.ts`·`leaderold.ts`·`util2-blocks.ts`가 씀.
+- `render/hatchcover.ts`(새): 걸친 고리에서 칠할 곳. `render/hatch.ts`·`build.ts`·`edit/geom/explode.ts`·`app/inquiry.ts`가 같은 규칙을 씀(그림·분해·넓이).
+- `edit/assocarray/explode.ts`(새): 배열 분해. `app/scene.ts`: 뷰포트 비틀림. `app/export.ts`·`plotpages.ts`: 범위 플롯의 자르기.
+- 새 화면 글 없음. 시험: 새 `tests/app/ucsdraw753.test.ts`·`angletext753.test.ts`·`tests/hatch/cross753.test.ts`·`tests/render/plotvalue753.test.ts`, 더함 `tests/drawmod/array.test.ts`·`tests/app/xrefrot567.test.ts`, 맞춤 `tests/app/numfmt464.test.ts`·`tests/i18n-edit297.test.ts`(바뀐 줄)·`tests/text/mtextcols-copy.test.ts`(배열 분해가 한 번에 원본까지)·`tests/settings/dist21.test.ts`·`tests/dim/dimvp23.test.ts`·`dimvp24.test.ts`(비틀림의 부호).
+
+### 셈
+- 고치기 전 코드에서: 바뀐 시험 열 파일의 154개 가운데 65 실패(63은 `src`를 모두 되돌려, 2는 POLYGON·ELLIPSE의 물음만 되돌려 셈), `cross753`은 새 파일을 불러오므로 통째로 실패. 고친 뒤 모두 통과.
+- 바뀐 이름·글로 고른 시험과 소스 감사 시험 363파일 통과(여러 번에 나눠). `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. 큰 입력을 쓰는 시험과 저장소 전체는 CI에서 확인.
+- 머리 없는 Chrome(명령은 글쇠로): 1280×800에서 30° 돌린 UCS의 RECTANG·POLYGON·TEXT·ELLIPSE, ARRAYRECT → EXPLODE, 걸친 해치, 비틀림 30°인 배치 뷰포트. 390×844·844×390 터치에서 같은 UCS의 RECTANG·POLYGON, ARRAYPOLAR → EXPLODE, ROTATE의 기본값 <22.50>. 넘치거나 가려진 곳 없음, 콘솔 오류 없음. POLYGON·ELLIPSE의 친 값이 커서 방향에 끌려가던 것은 여기서 찾음(시험에는 커서가 없었음).
+- 크기: 첫 화면(HTML·CSS·첫 JS) 그대로, 편집기 조각 2,767.81 → 2,769.59 kB(+1.78, gzip +1.11), 읽기 워커 965.60 → 971.82 kB(+6.22).
+
+### 위험
+- 비틀린 뷰포트가 든 도면은 화면과 PDF가 전과 다르게 보임. 근거가 포럼 예제의 요지뿐이라, 틀렸다면 `app/scene.ts` `viewportXf`의 부호 하나로 되돌아감. 비틀리지 않은 뷰포트는 전과 같음.
+- 돌린 UCS에서 새로 그리는 것만 달라짐. 이미 그린 객체는 바뀌지 않음. 스크립트가 돌린 UCS에서 WCS 각도를 넣어 왔다면 결과가 달라짐.
+- 걸친 고리가 있는 해치의 그림이 전과 다르게 보임(넓이는 752차에 이미 바뀜).
+- 연관 배열을 분해하면 원본이 바로 나와, 전처럼 두 번 분해하면 원본 안의 블록·폴리선까지 풀림.
+
+### 남은 것(다음 후보)
+- 돌린 UCS의 MLEADER·LEADER: 글과 착지선의 방향이 WCS를 따름.
+- ANGBASE·ANGDIR를 TEXT·INSERT·RECTANG 등에 친 각도에도 쓰기(지금은 일부 명령만).
+- 특성 창 해치 각도의 기준: 근거를 찾지 못함.
+- MIRRTEXT 0인 문자를 가로축으로 대칭하면 글자 상자(내림 부분까지)의 가운데를 맞춰, 내림이 없는 글은 높이의 1/3만큼 축에 가까이 놓임. AutoCAD의 기준을 찾지 못해 그대로 둠.
+- BURST로 연관 배열을 풀면 전처럼 이름 없는 블록 참조가 남음.
+
 ## 2026-12-22(752차): 폭이 좁은 목이 있는 폴리선의 OFFSET이 꼬이고, CHAMFER의 두 거리가 고른 차례를 따르지 않고, 걸친 해치 고리의 넓이가 크게 나오고, 돌린 UCS에서 해치 무늬의 각도·원점이 틀리던 것을 고침 · 옛 판으로 저장한 표에 스타일을 싣고, 치수 스타일 창에 없던 칸 일곱을 넣음
 
 주제는 리드가 정함(751차가 남긴 것, 편집 명령의 값, 해치의 값). 답을 손으로 아는 작은 도면으로 앱 값과 견주고 어긋난 것만 고침.

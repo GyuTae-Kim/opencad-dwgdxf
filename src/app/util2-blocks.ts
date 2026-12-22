@@ -38,6 +38,7 @@ import { form, h } from './ui/dom';
 import type { Pt } from './view';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
+import { currentUcs, dirToUcs, ucsBox } from './ucs';
 import { askInt, askKeyword, askYesNo, button, checkbox, modal, padWide, rememberErased, select, textWidth } from './util2-ui';
 
 const BAD_BLOCK_NAME = /[<>/\\":;?*|,=`]/;
@@ -480,7 +481,10 @@ export function registerUtil2BlockCommands(app: App): void {
       let sy = 1;
       // Z 축척: 옵션 없이·축척(S)·구석은 전처럼 1(도움말은 축척(S)의 Z = |S| — 바꾸면 지금 결과가 바뀌어 213차에 보고 둠)
       let sz = 1;
-      let rot = 0;
+      // 회전의 0도와 구석·단위 셀의 X·Y는 지금 UCS에서(753차)
+      const u = currentUcs(st);
+      const zero = u.angle;
+      let rot = zero;
       // 214차: 삽입점 전에 미리 준 축척. X·Y는 -INSERT(app/dashcmds-insert.ts)와 같은 식 — 축마다 마지막 값, X = X ?? Y ?? 1, Y = Y ?? X, Z = Z ?? |X|.
       // 축척(S)은 X·Y를 준 값으로, Z를 전처럼 1로 준 것으로 둔다(S 뒤 X면 X만 바뀐다)
       const pre: { sx?: number; sy?: number; sz?: number } = {};
@@ -555,12 +559,12 @@ export function registerUtil2BlockCommands(app: App): void {
         } else if ('keyword' in r && r.keyword === 'R') {
           // 226차: 단위 글자 꼴(`50g` 등)도 그 각(전에는 「올바른 값을 입력하십시오.」 뒤 다시 물었다)
           const v = await askNumber(ctx, '회전 각도 지정 <0>:', 0, undefined, numberAngleDegrees);
-          if (v !== null) rot = (v * Math.PI) / 180;
+          if (v !== null) rot = zero + (v * Math.PI) / 180;
         }
       }
       const p0 = ins;
       if (!presetXY && sx === 1 && sy === 1) {
-        const rect = (p: Pt) => [{ pts: [p0.x, p0.y, p.x, p0.y, p.x, p.y, p0.x, p.y], closed: true, dashed: true }];
+        const rect = (p: Pt) => [{ pts: ucsBox(u, p0, p), closed: true, dashed: true }];
         let r = await ctx.getPoint('X 축척 비율 입력, 반대 구석 지정, 또는 [구석(C)/XYZ(XYZ)] <1>:', {
           base: p0,
           preferNumber: true,
@@ -573,19 +577,20 @@ export function registerUtil2BlockCommands(app: App): void {
         if ('keyword' in r && r.keyword === 'C') r = await ctx.getPoint('반대 구석 지정:', { base: p0, rubber: rect });
         // 구석: 삽입점과 구석이 이루는 상자의 가로·세로가 X·Y 축척(AutoCAD와 같다)
         if ('point' in r) {
-          sx = r.point.x - p0.x || 1;
-          sy = r.point.y - p0.y || sx;
+          const d = dirToUcs(u, { x: r.point.x - p0.x, y: r.point.y - p0.y });
+          sx = d.x || 1;
+          sy = d.y || sx;
         } else {
           if ('text' in r && Number(r.text)) sx = Number(r.text);
           const y = await ctx.getPoint('Y 축척 비율 입력 <X 축척 비율 사용>:', { preferNumber: true });
           sy = 'text' in y && Number(y.text) ? Number(y.text) : sx;
         }
       }
-      if (rot === 0) {
+      if (rot === zero) {
         const r = await ctx.getPoint('블록 회전 각도 지정 <0>:', { base: p0, preferNumber: true, rubber: (p) => outline(p0, sx, sy, Math.atan2(p.y - p0.y, p.x - p0.x)) });
         // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 0). 못 읽는 글은 전처럼 0
         const rd = 'text' in r ? numberAngleDegrees(r.text) : NaN;
-        if (Number.isFinite(rd)) rot = (rd * Math.PI) / 180;
+        if (Number.isFinite(rd)) rot = zero + (rd * Math.PI) / 180;
         else if ('point' in r) rot = Math.atan2(r.point.y - p0.y, r.point.x - p0.x);
       }
       const rows = await askInt(ctx, '행 수 입력 (---)', 1, 1, 32767);
@@ -603,10 +608,11 @@ export function registerUtil2BlockCommands(app: App): void {
           }
           if ('point' in r) {
             const a = r.point;
-            const q = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (p) => [{ pts: [a.x, a.y, p.x, a.y, p.x, p.y, a.x, p.y], closed: true, dashed: true }] });
+            const q = await ctx.getPoint('반대 구석 지정:', { base: a, rubber: (p) => [{ pts: ucsBox(u, a, p), closed: true, dashed: true }] });
             if (!('point' in q)) continue;
-            colSp = q.point.x - a.x;
-            rowSp = q.point.y - a.y;
+            const d = dirToUcs(u, { x: q.point.x - a.x, y: q.point.y - a.y });
+            colSp = d.x;
+            rowSp = d.y;
             break;
           }
           ctx.print('거리를 입력하거나 점을 지정하십시오.', 'err');

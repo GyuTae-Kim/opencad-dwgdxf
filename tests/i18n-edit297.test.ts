@@ -133,11 +133,11 @@ describe('수정(편집) 명령 묶음의 번역과 296차 한도 밖 오역(297
   it('기록 줄(친 입력이 붙은 꼴 포함)·현재 설정 줄·결과 줄이 네 언어 모두 한국어 없이 보인다', () => {
     for (const [f, s] of [
       ['app/modify.ts', "ctx.print(`현재 설정: 복사 모드 = ${multiple ? '다중(M)' : '단일(S)'}`);"],
-      ['app/modify.ts', "ctx.print(`UCS에서 현재 양의 각도: 측정 방향=${angdir ? '시계 방향' : '시계 반대 방향'} 기준 방향=${deg(angbase).toFixed(0)}`);"],
+      ['app/modify.ts', "ctx.print(`UCS에서 현재 양의 각도: 측정 방향=${angdir ? '시계 방향' : '시계 반대 방향'} 기준 방향=${promptAngle(angbase, st.units)}`);"],
       ['app/modify.ts', "ctx.print(`현재 설정: 원본 지우기=${erase ? '예' : '아니오'}  도면층=${layerCurrent ? '현재' : '원본'}  OFFSETGAPTYPE=${offsetGapType()}`);"],
       ['app/modify.ts', "const mode = trim ? '자르기' : '자르지 않기';"],
       ['app/modify.ts', "if (kind === 'fillet') ctx.print(`현재 설정: 모드 = ${mode}, 반지름 = ${formatLength(hnum(st, '$FILLETRAD', 0), st.units)}`);"],
-      ['app/modify.ts', "else if (m.chamferMethod === 'A') ctx.print(`(${mode} 모드) 현재 모따기 길이 = ${formatLength(hnum(st, '$CHAMFERC', 0), st.units)}, 각도 = ${deg(hnum(st, '$CHAMFERD', 0)).toFixed(0)}`);"],
+      ['app/modify.ts', "else if (m.chamferMethod === 'A') ctx.print(`(${mode} 모드) 현재 모따기 길이 = ${formatLength(hnum(st, '$CHAMFERC', 0), st.units)}, 각도 = ${promptAngle(hnum(st, '$CHAMFERD', 0), st.units)}`);"],
       ['app/modify.ts', "else ctx.print(`(${mode} 모드) 현재 모따기 거리1 = ${formatLength(hnum(st, '$CHAMFERA', 0), st.units)}, 거리2 = ${formatLength(hnum(st, '$CHAMFERB', 0), st.units)}`);"],
       ['app/modify.ts', 'ctx.print(`현재 길이: ${formatLength(len, st.units)}${arc}`);'],
       ['app/editcmds2-stretch.ts', "ctx.print(`${hs.length}개를 찾음${n < hs.length ? ` (${hs.length - n}개 중복)` : ''}`);"],

@@ -24,6 +24,8 @@ import { attReq } from './sysvars';
 import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
+import { promptAngle } from './polar';
+import { currentUcs, dirToUcs, ucsAngle, ucsBox } from './ucs';
 
 /** 문서별 직전 블록 이름 */
 const lastBlock = new WeakMap<object, string>();
@@ -118,12 +120,14 @@ export function registerDashInsertCommands(app: App): void {
       ctx.print(`단위: ${uiText(UNIT_NAMES[bu] ?? '단위 없음')}   변환:   ${fmt4(f)}`);
       // 삽입점 전에 정할 수 있는 축척·회전·기준점
       const pre: { sx?: number; sy?: number; sz?: number; rot?: number } = {};
+      // 회전의 0도와 구석까지의 X·Y는 지금 UCS에서(753차)
+      const u = currentUcs(st);
       let base: Vec3 = { ...def.basePoint };
       const ghostAt = (p: Pt): ReturnType<typeof previewOf> => {
         const sx = (pre.sx ?? 1) * f;
         const sy = (pre.sy ?? pre.sx ?? 1) * f;
         const scale = { x: sx, y: sy, z: Math.abs(sx) };
-        const rot = pre.rot ?? 0;
+        const rot = pre.rot ?? u.angle;
         return previewOf(app, [{ ...entityDefaults(), type: 'INSERT', handle: '', block: def.name, insert: insertPointFor(def, base, p, scale, rot), scale, rotation: rot, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as InsertEntity]);
       };
       let at: Pt;
@@ -158,7 +162,7 @@ export function registerDashInsertCommands(app: App): void {
             pre.sz = await askReal(ctx, `Z 축척 비율 지정 <${fmt4(1)}>:`, 1, nonZero);
             break;
           case 'R':
-            pre.rot = await askAngleDeg(ctx, '회전 각도 지정 <0>:', null, 0);
+            pre.rot = await askAngleDeg(ctx, '회전 각도 지정 <0>:', null, u.angle, u.angle);
             break;
         }
       }
@@ -171,8 +175,7 @@ export function registerDashInsertCommands(app: App): void {
         if (!anyPreset) sx = sy = await askReal(ctx, `축척 비율 지정 <${fmt4(1)}>:`, 1, nonZero);
       } else if (!anyPreset) {
         const corner = (p: Pt): boolean => {
-          const x = p.x - at.x;
-          const y = p.y - at.y;
+          const { x, y } = dirToUcs(u, { x: p.x - at.x, y: p.y - at.y });
           if (Math.abs(x) < 1e-12 || Math.abs(y) < 1e-12) {
             ctx.print('값은 0이 아니어야 합니다.', 'err');
             return false;
@@ -190,7 +193,7 @@ export function registerDashInsertCommands(app: App): void {
               { key: 'C', label: '구석' },
               { key: 'XYZ', label: 'XYZ' },
             ],
-            rubber: (q) => [{ pts: [at.x, at.y, q.x, at.y, q.x, q.y, at.x, q.y], closed: true, dashed: true }],
+            rubber: (q) => [{ pts: ucsBox(u, at, q), closed: true, dashed: true }],
           });
           if ('enter' in r) {
             sx = 1;
@@ -201,7 +204,7 @@ export function registerDashInsertCommands(app: App): void {
             continue;
           }
           if ('keyword' in r && r.keyword === 'C') {
-            const q = await ctx.getPoint('반대 구석 지정:', { base: at, rubber: (q) => [{ pts: [at.x, at.y, q.x, at.y, q.x, q.y, at.x, q.y], closed: true, dashed: true }] });
+            const q = await ctx.getPoint('반대 구석 지정:', { base: at, rubber: (q) => [{ pts: ucsBox(u, at, q), closed: true, dashed: true }] });
             if ('point' in q && corner(q.point)) break;
             continue;
           }
@@ -224,7 +227,7 @@ export function registerDashInsertCommands(app: App): void {
       }
       const ux = sx ?? sy ?? 1;
       const scale: Vec3 = { x: ux * f, y: (sy ?? ux) * f, z: (sz ?? Math.abs(ux)) * f };
-      const rot = pre.rot ?? (await askAngleDeg(ctx, '회전 각도 지정 <0>:', at, 0));
+      const rot = pre.rot ?? (await askAngleDeg(ctx, '회전 각도 지정 <0>:', at, u.angle, u.angle));
       // 속성 값(ATTREQ 0이면 기본값 — 이 브라우저 값을 정했으면 그것, 아니면 도면 머리말. INSERT와 같다)
       const values = new Map<string, string>();
       const attdefs = def.entities.filter((e): e is AttribEntity => e.type === 'ATTDEF' && !((e as AttribEntity).attFlags & 2));
@@ -422,7 +425,9 @@ export function registerDashInsertCommands(app: App): void {
               break;
             }
             case 'A': {
-              const v = await askAngleDeg(ctx, `새 회전 각도 지정 <${+((a.rotation * 180) / Math.PI).toFixed(4)}>:`, null, a.rotation);
+              // 지금 UCS의 X축에서 잰 각(753차). 뒤집힌(−Z) 속성은 전처럼 객체 평면의 각
+              const zero = a.extrusion && a.extrusion.z < 0 ? 0 : ucsAngle(st);
+              const v = await askAngleDeg(ctx, `새 회전 각도 지정 <${promptAngle(a.rotation - zero, st.units, zero !== 0)}>:`, null, a.rotation, zero);
               patch(it, (x) => {
                 x.rotation = v;
                 if (x.mtext) x.mtext.rotation = v;

@@ -154,8 +154,8 @@ describe('뷰포트 안 모형 객체 고르기와 종이 변환(순수 함수)'
     const q = modelToPaperVp(vx, P(600, 300));
     expect(pc.c).toEqual(q);
     expect(pc.r).toBeCloseTo(20, 12);
-    expect(pc.a0).toBeCloseTo(-30 * D, 12);
-    expect(pc.a1).toBeCloseTo(60 * D, 12);
+    expect(pc.a0).toBeCloseTo(30 * D, 12);
+    expect(pc.a1).toBeCloseTo(120 * D, 12);
     // 호의 시작점은 변환한 중심에서 변환한 각도로
     const s = modelToPaperVp(vx, P(800, 300));
     expect(q.x + 20 * Math.cos(pc.a0!)).toBeCloseTo(s.x, 9);

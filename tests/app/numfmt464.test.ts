@@ -231,7 +231,8 @@ describe('숫자 표시 일관성(464차)', () => {
     // 562차: 디자인센터 스타일 설명 값 글 도우미 하나(그 값을 보이는 관리자와 같은 수 꼴) — 211 → 212
     // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
     // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210. 748차: LENGTHEN의 사이각을 도면 각도 단위(formatAngle)로 — 210 → 209
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(209);
+    // 753차: 물음 기본값·설정 줄의 각도를 도우미 하나(polar.ts promptAngle — 도면 각도 단위, 가리는 자리는 늘려 보임)로 — 209 → 191
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(191);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -296,28 +297,27 @@ const TO_FIXED: Record<string, number> = {
   'export.ts': 70, // 파일 글(SVG·PDF 내보내기 원문)
   'tablecmds.ts': 11, // 표 미리보기 SVG·표 정보 줄·물음 기본값
   'textedit/editor.ts': 8, // CSS px·입력 칸 값·기본값(505차 — 열 설정 상자의 저장된 열 폭·거터 칸 반올림 둘을 뺌)
-  'modify.ts': 9, // 물음 기본값·설정 줄 각도(AutoCAD 꼴)
+  'modify.ts': 1, // 물음 기본값·설정 줄 각도(AutoCAD 꼴)
   'inquiry.ts': 10, // LIST 비율(417차 판단)·선가중치 mm·단위 벡터 성분
   'mlinecmds.ts': 8, // 여러 줄 축척·미리보기 SVG·입력 칸·요소 간격
-  'textedit/commands.ts': 7, // 물음 기본값
+  'textedit/commands.ts': 6, // 물음 기본값
   'tables.ts': 5, // 물음 기본값·표 값 글
   'papers.ts': 5, // 용지 이름·크기
   'pagesetup-ui.ts': 2, // 축척 칸 값 「n:d」(단위 없는 비율 — 417차 판단; 플롯·페이지 설정 두 상자가 같은 pageFormOf). 용지 크기는 558차부터 papers.ts paperSizeText(플롯 「배치 용지」와 같은 글)
   'lisp-gr.ts': 4, // 캐시 열쇠
-  'hatchcmd.ts': 4, // 입력 칸·설정 줄 각도
+  'hatchcmd.ts': 2, // 입력 칸·설정 줄 각도
   'express-util.ts': 4, // 열쇠·비율
   'dashcmds-hatch.ts': 4, // 물음 기본값
   'textedit/styledlg.ts': 3, // 입력 칸
   'textedit/dom.ts': 3, // CSS em
   'sysvars.ts': 3, // 변수 값(AutoCAD 꼴)
-  'propcmds.ts': 3, // 물음 기본값
-  'hatchedit.ts': 3, // 입력 칸·물음 기본값
+  'propcmds.ts': 1, // 물음 기본값
+  'hatchedit.ts': 1, // 입력 칸·물음 기본값
   'commands.ts': 2, // MASSPROP 보통 값·주 방향 성분(741차: 두 방향 줄이 함수 하나로) — 지수 꼴은 formatLength(464차)
   'blockinsert.ts': 3, // 입력 칸
   'app.ts': 2, // 추적 열쇠 둘(칸 없는 점 물음 툴팁 각도는 507차부터 units.ts dirDegText — 한 바퀴 접기. 자리 꼴은 417차 판단 그대로 — 사용자 결정 거리)
   'ucs.ts': 2, // X축 각도 — 결정 거리(AUPREC 따를지), 원점은 formatLength(464차)
   'helix.ts': 2, // 회전 수
-  'draw.ts': 2, // 물음 기본값
   'dimstyle.ts': 2, // 입력 칸
   'constraints.ts': 2, // 구속 값
   'annotate.ts': 2, // 물음 기본값
@@ -340,7 +340,6 @@ const TO_FIXED: Record<string, number> = {
   'fieldcmds.ts': 1, // 물음 기본값
   'dimcmds.ts': 1, // 물음 기본값
   'datetext.ts': 1, // 필드 수 글(필드 형식)
-  'dashcmds-insert.ts': 1, // 물음 기본값
   'dashcmds-ask.ts': 1, // 값 글
   'autosave.ts': 1, // 바이트 KB
   'assocarray-core.ts': 1, // 값 글
