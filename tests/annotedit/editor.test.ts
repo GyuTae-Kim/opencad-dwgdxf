@@ -123,19 +123,46 @@ describe('편집기', () => {
     setSel(ed.box, ed.doc, 0, 3);
     sel.lastSel = { a: 0, b: 3 };
     ed.stack();
-    expect(serializeRich(ed.doc)).toBe('\\S1/2;');
+    expect(serializeRich(ed.doc)).toBe('{\\H0.7x;\\A1;\\S1/2;}');
     sel.lastSel = { a: 1, b: 1 };
     ed.insertString('\u00b0');
-    expect(serializeRich(ed.doc)).toBe('\\S1/2;%%d');
+    expect(serializeRich(ed.doc)).toBe('{\\H0.7x;\\A1;\\S1/2;}%%d');
     ed.undo();
-    expect(serializeRich(ed.doc)).toBe('\\S1/2;');
+    expect(serializeRich(ed.doc)).toBe('{\\H0.7x;\\A1;\\S1/2;}');
     ed.redo();
-    expect(serializeRich(ed.doc)).toBe('\\S1/2;%%d');
+    expect(serializeRich(ed.doc)).toBe('{\\H0.7x;\\A1;\\S1/2;}%%d');
     sel.lastSel = { a: 0, b: 2 };
     ed.setList('bullet');
-    expect(serializeRich(ed.doc)).toBe('\\pxi-3,l3,t3;•\t\\S1/2;%%d');
+    expect(serializeRich(ed.doc)).toBe('\\pxi-3,l3,t3;•\t{\\H0.7x;\\A1;\\S1/2;}%%d');
     ed.cancel();
     expect(await p).toBeNull();
+  });
+
+  it('쌓은 글 뒤에 이어 친 글과 푼 글은 쌓느라 줄인 높이를 물려받지 않는다(755차)', async () => {
+    const cases: [string, number, string, string][] = [
+      // 원본, 쌓을 글의 앞 글자 수, 쌓고 「b」를 이어 친 글, 다시 푼 글
+      ['1/2', 0, '{\\H0.7x;\\A1;\\S1/2;}b', '1/2b'],
+      ['{\\H5;1/2}', 0, '{\\H3.5;\\A1;\\S1/2;}{\\H5;b}', '{\\H5;1/2b}'],
+      ['{\\H2x;a}1/2', 1, '{\\H2x;a}{\\H0.7x;\\A1;\\S1/2;}{\\H2x;b}', '{\\H2x;a1/2b}'],
+    ];
+    for (const [text, at, stacked, plain] of cases) {
+      const ed = new TextEditor(null, { mode: 'mtext', label: '시험', text, height: 2, style: 'Standard' });
+      const p = ed.open();
+      const sel = ed as unknown as { lastSel: { a: number; b: number } };
+      sel.lastSel = { a: at, b: at + 3 };
+      setSel(ed.box, ed.doc, at, at + 3);
+      ed.stack();
+      sel.lastSel = { a: at + 1, b: at + 1 };
+      setSel(ed.box, ed.doc, at + 1, at + 1);
+      ed.insertString('b');
+      expect(serializeRich(ed.doc), text).toBe(stacked);
+      sel.lastSel = { a: at, b: at + 1 };
+      setSel(ed.box, ed.doc, at, at + 1);
+      ed.stack();
+      expect(serializeRich(ed.doc), text).toBe(plain);
+      ed.cancel();
+      expect(await p).toBeNull();
+    }
   });
 
   it('타이핑(브라우저가 DOM을 고친 것)을 읽는다', async () => {

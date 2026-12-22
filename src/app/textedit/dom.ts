@@ -7,7 +7,7 @@
  * 브라우저가 span을 복제해도(나누기·붙이기) 따라간다.
  */
 import { aciToRgb, rgbToCss } from '../../core/color';
-import { type Fmt, type Item, type Para, type RichDoc, decodeStack, defaultParaFmt, docLength, parseFontSpec, toPos } from '../../text/mtextedit';
+import { type Fmt, type Item, type Para, type RichDoc, decodeStack, defaultParaFmt, docLength, parseFontSpec, plainFmtAt, toPos } from '../../text/mtextedit';
 
 /** 0 너비 공백: 커서 자리에 새 서식을 걸어 둘 때(읽을 때 버린다) */
 export const ZWSP = '\u200b';
@@ -196,8 +196,7 @@ export function renderDoc(root: HTMLElement, doc: RichDoc, rc: RenderCtx): void 
   let carry: Fmt = {};
   doc.paras.forEach((p, k) => {
     frag.append(para(doc, p, k, rc, carry));
-    const last = p.items[p.items.length - 1];
-    if (last) carry = last.f;
+    if (p.items.length) carry = plainFmtAt(p.items, p.items.length - 1);
   });
   root.replaceChildren(frag);
 }

@@ -17,11 +17,9 @@ describe('탭 정지', () => {
     expect(xs[0]).toBeCloseTo(0, 6);
   });
 
-  it('탭 정지가 없으면 지금처럼 높이의 4배', () => {
-    const l = eng.layoutMText({ ...base, text: 'a\tb' });
-    const a = l.glyphs[0]!;
-    const b = l.glyphs[1]!;
-    expect(b.m[4] - a.m[4] - a.geom.advance * a.m[0]).toBeCloseTo(8, 6);
+  it('탭 정지가 없으면 높이의 4배의 배수 자리(755차 — 전에는 늘 4배만큼 더 가서 줄마다 열이 어긋났다)', () => {
+    const at = (text: string) => eng.layoutMText({ ...base, text }).glyphs.at(-1)!.m[4];
+    for (const [text, x] of [['a\tb', 8], ['aaa\tb', 8], ['aaaaa\tb', 16], ['a\t\tb', 16]] as const) expect(at(text), text).toBeCloseTo(x, 6);
   });
 });
 

@@ -3,9 +3,10 @@
  * 템플릿(T)·다른 이름으로 저장(SA)은 layoutcmds-file.ts.
  */
 import type { BlockDef, BlockRecord, DictionaryObject, Entity, Layout, LayoutObject, PlotSettings, ViewportEntity } from '../core/model';
-import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
+import { MODEL_SPACE, entityDefaults, normalizeHandle, tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
+import { relinkClip } from '../edit/geom/vpframe';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { paperInfo } from './scene';
@@ -118,9 +119,11 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
   proto.limitsMax = { x: pi.maxX, y: pi.maxY };
   let ents: Entity[];
   if (entities) {
+    const to = new Map<string, string>();
     ents = entities.map((e) => {
       const c = cloneEntity(e);
       c.handle = s.newHandle();
+      if (e.handle) to.set(normalizeHandle(e.handle), c.handle);
       c.owner = recordHandle;
       delete c.xdict;
       delete c.reactors;
@@ -130,6 +133,8 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
       if (c.type === 'INSERT') for (const a of c.attribs) a.handle = s.newHandle();
       return c;
     });
+    // 다각형 뷰포트는 복사한 배치의 경계를 따른다(755차 — 전에는 원본 배치의 경계를 가리켜, 그것을 옮기거나 지우면 이 배치의 뷰포트도 바뀌었다)
+    for (const c of ents) if (c.type === 'VIEWPORT') relinkClip(c, (h) => to.get(h));
   } else {
     const W = pi.maxX - pi.minX;
     const H = pi.maxY - pi.minY;

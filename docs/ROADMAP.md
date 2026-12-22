@@ -1697,11 +1697,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 문자·객체 스냅·곡선의 값을 손셈과 견주기, 754차가 남긴 것(755차 — 리드가 정함):
+  비스듬히 돌린 뷰포트의 다각형 자르기, 뷰포트와 경계의 짝(고르기·복사·지우기·배치 가져오기·VPCLIP), 곡선의 교차점·직교·근처점 스냅, 쌓은 글의 크기와 자리, 줄 끝 빈칸, 탭의 배수 자리, 거꾸로·대칭한 정렬·맞춤 문자, 내림 글자가 있는 중간(M) → **고침**.
+  되풀이는 `tests/app/vpclip755.test.ts`·`tests/direct/snapvalue755.test.ts`·`tests/text/textvalue755.test.ts`·`tests/render/plotvalue753.test.ts`가 막음.
+  결정(12-23): 돌아간 네모는 경계 다각형으로 두고 뷰포트와 짝으로 고름, 경계만 고치면 그림은 제자리, 쌓은 글의 높이는 줄 높이에 들지 않음, 선종류 글의 `U=`는 하지 않음(DXF에 칸이 없음), -ARRAY의 채울 각도는 프롬프트의 부호대로.
+  남은 것(다음 후보): 첫 축이 단축인 타원 호의 각도 기준, 평행 스냅과 원, OVERKILL의 돌아간 선·반대 타원·뒤집힌 스플라인, 줄 간격 상수, 연장 교차·추적 스냅의 값(755차 절).
 - [x] 선종류·폴리선·블록·단위의 값을 손셈과 견주기, 753차가 남긴 것(754차 — 리드가 정함):
   선 끝의 틈과 원의 이음매, 글자 든 선종류의 자리, 폭 있는 폴리선의 모서리·무늬, 스플라인의 끝 폭, 단위가 다른 도면 사이의 붙여넣기, 측량 단위의 비율, 축척이 다른 블록의 속성 폭, 뷰포트의 회전·늘이기·자르기, 돌린 UCS의 지시선·공차, 친 각도의 ANGBASE·ANGDIR, ANGBASE의 단위, BURST의 연관 배열 → **고침**.
   되풀이는 `tests/render/linetype754.test.ts`·`tests/app/anglebase754.test.ts`·`blockvalue754.test.ts`·`tests/edit/vptwist754.test.ts`·`tests/render/plotvalue753.test.ts`가 막음.
   결정(12-23): 원은 주기 수를 반올림해 딱 맞춤, 아주 뾰족한 모서리는 맞대지 않음, 방위는 절대 방향, PASTEORIG의 배율은 원점에서, 거울상 블록의 속성은 그대로.
   남은 것(다음 후보): 비스듬히 돌린 뷰포트의 다각형 자르기, 선종류 글의 `U=`, 점으로 시작하는 무늬의 끝, ANGDIR 1의 사이각·채울 각도, 특성 창 해치 각도의 기준, MIRRTEXT 0의 자리(754차 절).
+  (755차 덧말: 다각형 자르기는 풀림, `U=`와 채울 각도는 결정. 근거를 찾지 못해 남은 것은 점으로 시작하는 무늬의 끝, ARC의 사이각, 해치 각도의 기준, MIRRTEXT 0의 자리)
 - [x] 돌린 UCS의 그리기·배열·블록·표, 편집 명령(ARRAY·MIRROR·ALIGN·EXPLODE·JOIN·BREAK·TRIM·EXTEND)과 인쇄·배치의 값을 손셈과 견주기, 752차가 남긴 것(753차 — 리드가 정함):
   돌린 UCS에서 WCS 축에 놓이던 RECTANG·POLYGON·XLINE·TEXT·MTEXT·INSERT·TABLE·배열·부착의 방향, 걸친 해치 고리의 그림, 정수로만 보이던 각도 기본값, HATCHEDIT의 각도 기준, 연관 배열의 EXPLODE, 비틀린 뷰포트의 도는 방향, 범위 플롯의 가장자리 선 → **고침**.
   되풀이는 `tests/app/ucsdraw753.test.ts`·`angletext753.test.ts`·`tests/hatch/cross753.test.ts`·`tests/render/plotvalue753.test.ts`·`tests/drawmod/array.test.ts`가 막음.

@@ -452,6 +452,37 @@ export function fmtCodes(f: Fmt): string {
   return o;
 }
 
+/** 새로 쌓는 글의 크기(그 자리 높이의 배율 — AutoCAD 여러 줄 문자의 \H0.7x;\S…;) */
+const STACK_SCALE = 0.7;
+
+/** 글을 쌓을 때의 서식: 그 자리 높이의 0.7배, 세로 가운데(Autodesk 스택 특성의 처음 위치)로 — 755차 전에는 크기를 적지 않고 그릴 때 줄였다 */
+export function stackFmt(f: Fmt): Fmt {
+  return { ...f, height: f.height ? { v: f.height.v * STACK_SCALE, rel: f.height.rel } : { v: STACK_SCALE, rel: true }, valign: f.valign ?? 1 };
+}
+
+/**
+ * i번째 조각 자리에 보통 글을 쓸 때의 서식(쌓기를 풀거나 쌓은 글 옆에 이어 칠 때 — 쌓느라 줄인 높이와 세로 정렬을 물려받지 않게).
+ * 쌓은 글이면 문단에서 가장 가까운 보통 글(앞, 없으면 뒤)의 높이·세로 정렬을 쓰고, 그것도 없으면 쌓을 때 줄인 몫을 되돌린다
+ */
+export function plainFmtAt(items: readonly Item[], i: number): Fmt {
+  const it = items[i]!;
+  if (it.k !== 'stack') return it.f;
+  let near: Item | undefined;
+  for (let k = i - 1; k >= 0 && !near; k--) if (items[k]!.k !== 'stack') near = items[k];
+  for (let k = i + 1; k < items.length && !near; k++) if (items[k]!.k !== 'stack') near = items[k];
+  const out = { ...it.f };
+  delete out.height;
+  delete out.valign;
+  if (near) {
+    if (near.f.height) out.height = { ...near.f.height };
+    if (near.f.valign !== undefined) out.valign = near.f.valign;
+  } else if (it.f.height) {
+    const { v, rel } = it.f.height;
+    if (!rel || (Math.abs(v - 1) > 1e-9 && Math.abs(v - STACK_SCALE) > 1e-9)) out.height = { v: +(v / STACK_SCALE).toFixed(9), rel };
+  }
+  return out;
+}
+
 /** 기호 문자 → 서식 코드(AutoCAD 기호 메뉴가 넣는 것과 같다) */
 const SYMBOL_CODES: Record<string, string> = { '°': '%%d', '±': '%%p', '∅': '%%c' };
 
@@ -722,12 +753,11 @@ export function cleanFmt(f: Fmt): Fmt {
 export function fmtAt(doc: RichDoc, off: number): Fmt {
   const at = toPos(doc, off);
   const items = doc.paras[at.p]!.items;
-  const it = items[at.i - 1] ?? items[at.i];
-  if (it) return it.f;
+  if (items.length) return plainFmtAt(items, Math.max(0, at.i - 1));
   // 빈 문단: 앞 문단의 마지막 글자
   for (let p = at.p - 1; p >= 0; p--) {
     const l = doc.paras[p]!.items;
-    if (l.length) return l[l.length - 1]!.f;
+    if (l.length) return plainFmtAt(l, l.length - 1);
   }
   return {};
 }
@@ -812,7 +842,7 @@ export function setList(doc: RichDoc, a: number, b: number, kind: ListKind, inde
   for (const pi of parasIn(doc, a, b)) {
     const p = doc.paras[pi]!;
     const had = listMarkLength(p);
-    const f = p.items[had]?.f ?? p.items[0]?.f ?? {};
+    const f = p.items.length ? plainFmtAt(p.items, had < p.items.length ? had : 0) : {};
     if (had) p.items.splice(0, had);
     if (kind === 'off') {
       p.pf = { ...p.pf, indentFirst: 0, indentLeft: 0, tabs: [] };

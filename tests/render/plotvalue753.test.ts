@@ -13,6 +13,9 @@ import { DocState } from '../../src/app/docstate';
 import { EditSession } from '../../src/edit/session';
 import { PT_PER_MM, pdfContent } from '../../src/app/export';
 import { type PlotSettings, plotPages } from '../../src/app/plot';
+import { viewportClipOps } from '../../src/app/vpclip';
+import { affRotate } from '../../src/edit/geom/math';
+import { transformEntity } from '../../src/edit/geom/transform';
 
 const fakeRenderer = { upload: () => ({}), dispose: () => {} } as never;
 let seq = 0x4000;
@@ -25,7 +28,7 @@ const base: PlotSettings = { what: 'layout', paper: 'A3', landscape: true, scale
 const A30 = Math.PI / 6;
 
 /** PDF 내용의 선(mm)과 자르기 사각형 [왼쪽, 아래, 폭, 높이] */
-async function plot(model: Entity[], paper: Entity[], s: Partial<PlotSettings> = {}, tweak: (d: CadDocument) => void = () => {}) {
+async function plot(model: Entity[], paper: Entity[], s: Partial<PlotSettings> = {}, tweak: (d: CadDocument) => void = () => {}, edit: (st: DocState) => void = () => {}) {
   const doc = createNewDocument('metric');
   const lay = doc.layouts.find((l) => l.blockName.toUpperCase() === PAPER_SPACE)!;
   Object.assign(lay.plot, { paperName: 'ISO_full_bleed_A3_(420.00_x_297.00_MM)', paperWidth: 420, paperHeight: 297, rotation: 0, paperUnits: 1, margins: [0, 0, 0, 0], scaleNumerator: 1, scaleDenominator: 1, plotType: 5 });
@@ -39,6 +42,7 @@ async function plot(model: Entity[], paper: Entity[], s: Partial<PlotSettings> =
   doc.blocks.get(PAPER_SPACE)!.entities = [vport({ id: 1, center: P(210, 148.5), width: 420, height: 297, viewCenter: { x: 210, y: 148.5 }, viewHeight: 297 }), ...paper];
   const st = new DocState(1, doc, 't.dwg', 0, 0);
   st.session = new EditSession(doc, () => {});
+  edit(st);
   for (const space of [MODEL_SPACE, PAPER_SPACE]) {
     const b = buildSpace(doc, space, { text: new TextEngine(null) });
     st.addScene(fakeRenderer, { list: b.list, styles: b.styles.specs, layers: b.layers, layerIndex: [...b.layerIndex], warnings: b.warnings, ms: 0 }, space);
@@ -51,18 +55,25 @@ async function plot(model: Entity[], paper: Entity[], s: Partial<PlotSettings> =
   const lines: number[][] = [];
   const width: number[] = [];
   const clips: number[][] = [];
+  /** 다각형 자르기의 꼭짓점 */
+  const poly: number[][][] = [];
+  let path: number[][] = [];
   let w = 0;
   for (const l of pdfContent(page!).split('\n')) {
     const pen = /^[\d. ]+ RG ([\d.]+) w$/.exec(l);
     const seg = /^(\S+) (\S+) m (\S+) (\S+) l$/.exec(l);
     const clip = /^(\S+) (\S+) (\S+) (\S+) re W n$/.exec(l);
+    const node = /^(\S+) (\S+) ([ml])$/.exec(l);
+    if (node?.[3] === 'm') path = [];
+    if (node) path.push([mm(node[1]!), mm(node[2]!)]);
+    if (l === 'h W n') poly.push(path);
     if (pen) w = mm(pen[1]!);
     else if (seg) {
       lines.push(seg.slice(1).map(mm));
       width.push(w);
     } else if (clip) clips.push(clip.slice(1).map(mm));
   }
-  return { size: [mm(String(page!.width)), mm(String(page!.height))], lines, width, clips };
+  return { size: [mm(String(page!.width)), mm(String(page!.height))], lines, width, clips, poly };
 }
 const near = (got: number[], want: number[], d = 0.011) => {
   expect(got).toHaveLength(want.length);
@@ -147,5 +158,22 @@ describe('플롯 영역과 자리', () => {
     };
     expect((await plot([], two(), {}, heavy)).width).toEqual([0.5, 0.7]);
     expect((await plot([], two(), { scale: '1:2', paper: 'A4', scaleLineweights: true }, heavy)).width).toEqual([0.25, 0.35]);
+  });
+});
+
+describe('비스듬히 돌린 뷰포트(755차)', () => {
+  it('ROTATE 30도로 돌린 200 × 100은 돌아간 네모에서 잘린다', async () => {
+    const vp = vport();
+    const turn = (st: DocState) => {
+      const after = transformEntity(vp, affRotate(A30, { x: 200, y: 150 }), st.doc).replace![0]!;
+      st.session.commit(viewportClipOps(st, { label: 'ROTATE', ops: [{ kind: 'modify', block: PAPER_SPACE, before: vp, after }] }));
+    };
+    // 가운데를 지나는 모형의 긴 가로선: 틀의 긴 쪽 반 100 mm를 30도로
+    const r = await plot([line(-20000, 500, 20000, 500)], [vp], {}, undefined, turn);
+    near(r.lines[0]!, [200 - 420 * Math.cos(A30), 150 - 210, 200 + 380 * Math.cos(A30), 150 + 190]);
+    const want = [[-100, -50], [100, -50], [100, 50], [-100, 50]].map(([x, y]) => [200 + x! * Math.cos(A30) - y! * Math.sin(A30), 150 + x! * Math.sin(A30) + y! * Math.cos(A30)]);
+    expect(want[0]!.map((v) => Math.round(v * 10) / 10)).toEqual([138.4, 56.7]);
+    expect(r.poly).toHaveLength(1);
+    want.forEach((q, i) => near(r.poly[0]![i]!, q));
   });
 });

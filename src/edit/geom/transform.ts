@@ -58,6 +58,7 @@ import { xformArcText } from '../textools/arctext';
 import { meshVertices, packMesh } from '../../core/meshdata';
 import { ctrlCount, fitCount, pack3, splineCtrl, splineFit } from '../../core/flat3';
 import { EMPTY_F64 } from '../../core/f64pool';
+import { noteTurnedFrame } from './vpframe';
 
 export function transformEntity(e: Entity, m: Affine, doc: CadDocument, opts: TransformOptions = {}): EditResult {
   return transformOne(e, m, doc, opts);
@@ -486,6 +487,7 @@ function xformViewport(e: ViewportEntity, m: Affine, opt: TransformOptions): Vie
   const w = e.width / 2;
   const h = e.height / 2;
   const b = emptyBox();
+  const corners: { x: number; y: number }[] = [];
   for (const p of [
     { x: -w, y: -h },
     { x: w, y: -h },
@@ -494,7 +496,11 @@ function xformViewport(e: ViewportEntity, m: Affine, opt: TransformOptions): Vie
   ]) {
     const q = affLin(m, p);
     growBox(b, q.x, q.y);
+    corners.push({ x: r.center.x + q.x, y: r.center.y + q.y });
   }
+  // 비스듬히 놓인 틀은 네 모서리를 경계 다각형으로(755차 — vpframe.ts). 이미 경계가 있으면 경계 객체가 함께 변환된다
+  const ux = affLin(m, { x: 1, y: 0 });
+  if (!e.clipBoundary && Math.min(Math.abs(ux.x), Math.abs(ux.y)) > 1e-9 * Math.hypot(ux.x, ux.y)) noteTurnedFrame(r, corners);
   r.width = b.maxX - b.minX;
   r.height = b.maxY - b.minY;
   // 틀의 높이가 바뀌어도 뷰의 축척(높이 / 뷰 높이)은 그대로다(754차 — 「About Scaling Views in Layout Viewports」의 「Scaling or stretching the layout

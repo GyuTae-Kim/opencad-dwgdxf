@@ -5,6 +5,7 @@
  * - 그리기(text/layout.ts `layoutMText` 쌓기 항목): 위·아래 글리프를 0.7배 높이로 짓고(`glyphItem(c, style, 0.7)`), `/`·`^`는 위 글을
  *   항목 폭 가운데 기준선 + 0.55h·아래 글을 기준선 − 0.4h에 놓고 `/`만 분수선(기준선 + 0.42h, 항목 폭)을 긋는다. `#`은 위 글
  *   (기준선 + 0.45h)·사선·아래 글(기준선 − 0.05h)을 옆으로 잇는다.
+ * - 755차: 쌓은 글의 크기는 앞에 적힌 높이 그대로다(편집기는 `\H0.7x;`를 함께 적는다). 0.7배와 자리는 그 앞 판의 값.
  * - 분해(explode.ts `mtextToTexts`, 589차)는 줄 조각(`runs`)의 글로 TEXT를 짓는다 — 쌓기는 「위/아래」 한 글(제 높이)이고 선이 없어,
  *   같은 조각에 이은 뒤 글자도 밀린다.
  * - 세는 길: 589차 시험(mtextruns589) 틀 — 진짜 App(가짜 보기·명령행·엔진·글꼴, jsdom), EXPLODE를 등록하고 MTEXT를 미리 고른 뒤 분해.
@@ -126,7 +127,7 @@ function sameSegs(got: number[][], want: number[][]): void {
 const texts = (es: Entity[]) => es.filter((x) => x.type === 'TEXT') as TextEntity[];
 const lines = (es: Entity[]) => es.filter((x) => x.type === 'LINE') as LineEntity[];
 
-describe('590차: MTEXT 쌓기 글 분해 — 위·아래 0.7배 TEXT와 선(LINE)이 그림과 같음', () => {
+describe('590차: MTEXT 쌓기 글 분해 — 위·아래 TEXT와 선(LINE)이 그림과 같음', () => {
   it('대조 — 쌓기 없는 줄(589차 그대로): 줄 TEXT 하나, 글리프 같음, 선 0', async () => {
     const h = setup(mt('S0', 'AB CD'));
     const want = glyphs(h);
@@ -138,8 +139,8 @@ describe('590차: MTEXT 쌓기 글 분해 — 위·아래 0.7배 TEXT와 선(LIN
     same(glyphs(h), want);
   });
 
-  it('분수선(\\S1/2;): 위·아래 글이 0.7배 높이로 그림 자리에, 분수선은 LINE 하나', async () => {
-    const h = setup(mt('S1', '\\S1/2;'));
+  it('분수선({\\H0.7x;\\S1/2;}): 위·아래 글이 0.7배 높이로 그림 자리에, 분수선은 LINE 하나', async () => {
+    const h = setup(mt('S1', '{\\H0.7x;\\S1/2;}'));
     const want = glyphs(h);
     const wantSegs = segs(h);
     expect(want.map((x) => x.ch)).toEqual(['1', '2']);

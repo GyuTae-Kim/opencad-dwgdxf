@@ -83,8 +83,8 @@ function carrierDist(pc: Piece, q: Pt): number {
   }
 }
 
-/** 조각을 모은다(블록 참조는 안쪽 객체까지, 깊이·개수 제한 — entitySnaps와 같다) */
-function collect(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, out: { pc: Piece; handle: string }[]): void {
+/** 조각을 모은다(블록 참조는 안쪽 객체까지, 깊이·개수 제한 — entitySnaps와 같다). 교차점·수직·근처점(snap-exact.ts)도 쓴다 */
+export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, out: { pc: Piece; handle: string }[]): void {
   if (e.type === 'INSERT') {
     if (depth >= 3) return;
     const blk = doc.blocks.get(tableKey(e.block));
@@ -92,7 +92,7 @@ function collect(doc: CadDocument, e: Entity, m: Mat | null, handle: string, dep
     const om = withOcs(m ?? identity(), e.extrusion);
     const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
     const bm = multiply(om, multiply(local, translation(-blk.basePoint.x, -blk.basePoint.y, -blk.basePoint.z)));
-    for (const c of blk.entities) if (c.type !== 'ATTDEF') collect(doc, c, bm, handle, depth + 1, out);
+    for (const c of blk.entities) if (c.type !== 'ATTDEF') collectPieces(doc, c, bm, handle, depth + 1, out);
     return;
   }
   const path = entityPath(e);
@@ -112,7 +112,7 @@ export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture:
     const e = picker.entity(c.handle);
     // 화면 형상(캐시)으로 먼저 거른다: 조준창 4배 밖의 객체는 조각을 만들지 않는다
     if (!e || picker.distance(c.handle, p.x, p.y) > reach) continue;
-    collect(doc, e, null, c.handle, 0, all);
+    collectPieces(doc, e, null, c.handle, 0, all);
     if (all.length > 4000) break;
   }
   const near: OwnedPiece[] = [];

@@ -65,6 +65,8 @@ export interface TextLayout {
   background?: [number, number, number, number];
   /** MTEXT 테두리 */
   frame?: boolean;
+  /** 한 줄 문자의 중간(M) 자리맞추기 점 높이(기준선에서, 문자 높이 단위 — `layoutText`) */
+  middle?: number;
   /** 여러 단 MTEXT: 문단마다 첫 줄이 든 단(0부터, parseMText의 문단 차례) */
   paraColumns?: number[];
   /** 여러 단 MTEXT: 줄이 든 단 수 */
@@ -81,7 +83,7 @@ export interface TextLayout {
     align: number;
     /**
      * 589차: 줄 안 서식 조각마다(높이·폭 비율·기울기·자간·색·세로 정렬·글꼴이 바뀌는 자리에서 나눔) 글·첫 자리 x·기준선(\A 세로 정렬 반영)·
-     * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다. 590차: 쌓기 글(\S)은 위·아래 두 조각(그리기 자리·0.7배 높이 — 서식 height × 0.7)
+     * 폭·서식 — 분해가 조각마다 TEXT를 그 서식으로 짓는다. 590차: 쌓기 글(\S)은 위·아래 두 조각(그리기 자리·그 자리 높이 — 755차 전에는 0.7배)
      */
     runs: { text: string; x: number; base: number; width: number; style: RunStyle }[];
     /**
@@ -99,6 +101,7 @@ interface Faces {
 }
 
 const SHX_FONT = /\.shx$/i;
+const LETTER = /\p{L}/u;
 
 /** 글꼴 이름이 SHX(단선)인지. 확장자가 없는 txt·simplex 같은 이름도 SHX다. */
 export function isShxFont(font: string): boolean {
@@ -117,6 +120,18 @@ export function isShxFont(font: string): boolean {
  */
 export function drawnTextHeight(h: number, style: { height?: number; lastHeight?: number } | undefined): number {
   return h > 0 ? h : style?.height || style?.lastHeight || 2.5;
+}
+
+/**
+ * 정렬(A)·맞춤(F) 문자가 나아가는 방향(755차): 두 점은 글이 든 구간의 양 끝이라 거꾸로 쓴 글도 그 사이에 든다. 거꾸로 쓴 글은 글자 축(rot)의
+ * 반대쪽으로 나아가므로, 두 점의 방향이 문자 회전과 반대면(대칭한 글 — MIRRTEXT 1) 첫 점에서, 같으면(특성에서 거꾸로를 켠 글) 둘째 점에서 시작한다
+ * (도움말은 두 점이 기준선의 끝점이라고만 적는다 — 결정). 전에는 늘 첫 점에서 두 점의 방향을 글자 축으로 삼아, 세로축으로 대칭한 정렬·맞춤 문자가
+ * 제자리에 위아래가 뒤집혀 그려지고 거꾸로 쓴 글은 두 점 밖으로 나갔다.
+ */
+export function alignedRun(first: { x: number; y: number }, second: { x: number; y: number }, rotation: number, generation: number): { rot: number; start: { x: number; y: number } } {
+  const dir = Math.atan2(second.y - first.y, second.x - first.x);
+  if (!(generation & 2)) return { rot: dir, start: first };
+  return Math.cos(dir - rotation) < 0 ? { rot: dir > 0 ? dir - Math.PI : dir + Math.PI, start: first } : { rot: dir, start: second };
 }
 
 export class TextEngine {
@@ -226,6 +241,8 @@ export class TextEngine {
     const gl: G[] = [];
     const deco: { kind: number; x0: number; x1: number }[] = [];
     let x = 0;
+    /** 기준선 아래로 내려가는 글자(g·j·p·q·y …)가 있는지 */
+    let deep = false;
     const open = new Map<number, number>();
     for (const code of codes) {
       if (code === TOGGLE_UNDERLINE || code === TOGGLE_OVERLINE || code === TOGGLE_STRIKE) {
@@ -240,6 +257,7 @@ export class TextEngine {
       const g = this.pick(code, faces);
       gl.push({ ...g, x });
       x += g.geom.advance;
+      if (code < 0x1100 && g.geom.minY < -faces.primary.descent / 2 && LETTER.test(String.fromCodePoint(code))) deep = true;
     }
     for (const [kind, start] of open) deco.push({ kind, x0: start, x1: x });
     const width = x; // 문자 높이 단위
@@ -251,6 +269,9 @@ export class TextEngine {
     let dx = 0;
     let dy = 0;
     const descent = faces.primary.descent;
+    // 755차: 중간(M)은 내림 부분까지 든 글의 가운데, 중간 중심(MC)은 대문자 높이의 가운데(Autodesk TEXT 도움말). 내림 글자(g·j·p·q·y …)가 없으면
+    // 두 자리가 같다(결정 — 도움말은 글에 내림 글자가 없을 때를 적지 않는다). 전에는 늘 MC와 같은 자리였다
+    const middle = deep ? (1 - descent) / 2 : 0.5;
     const ha = p.halign;
     const va = p.valign;
     const second = p.alignPoint ?? p.insert;
@@ -259,19 +280,22 @@ export class TextEngine {
       const vx = second.x - p.insert.x;
       const vy = second.y - p.insert.y;
       const len = Math.hypot(vx, vy);
+      ax = p.insert.x;
+      ay = p.insert.y;
       if (len > 1e-12 && width > 1e-12) {
-        rot = Math.atan2(vy, vx);
+        const run = alignedRun(p.insert, second, p.rotation, p.generation);
+        rot = run.rot;
+        ax = run.start.x;
+        ay = run.start.y;
         if (ha === 3) h = len / (width * wf);
         else wf = len / (width * h);
       }
-      ax = p.insert.x;
-      ay = p.insert.y;
     } else if (ha !== 0 || va !== 0) {
       ax = second.x;
       ay = second.y;
       if (ha === 1 || ha === 4) dx = -width / 2;
       else if (ha === 2) dx = -width;
-      if (ha === 4) dy = -0.5;
+      if (ha === 4) dy = -middle;
       else if (va === 1) dy = descent;
       else if (va === 2) dy = -0.5;
       else if (va === 3) dy = -1;
@@ -288,7 +312,7 @@ export class TextEngine {
     const sx = h * wf;
     const sy = h;
     const base: Affine = affMul([c, s, -s, c, ax, ay], affMul([mx, 0, 0, my, 0, 0], [sx, 0, sh * sy, sy, sx * dx + sh * sy * dy, sy * dy]));
-    const out: TextLayout = { glyphs: [], lines: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    const out: TextLayout = { glyphs: [], lines: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, middle };
     for (const g of gl) {
       const m = affMul(base, [1, 0, 0, 1, g.x, 0]);
       out.glyphs.push({ geom: g.geom, kind: g.kind, m, color: null });
@@ -365,10 +389,10 @@ export class TextEngine {
       }
       return f;
     };
-    const glyphItem = (code: number, st: RunStyle, scale = 1): Item => {
+    const glyphItem = (code: number, st: RunStyle): Item => {
       const f = facesOf(st);
       const { geom, kind } = this.pick(code, f);
-      const sy = h * st.height * scale;
+      const sy = h * st.height;
       const sx = sy * st.widthFactor * baseWidth;
       const isCjk = code >= 0x1100;
       return {
@@ -393,11 +417,14 @@ export class TextEngine {
           continue;
         }
         if (run.stack) {
-          const top = run.stack.top.map((c) => glyphItem(c, run.style, 0.7));
-          const bottom = run.stack.bottom.map((c) => glyphItem(c, run.style, 0.7));
+          // 쌓은 글의 높이는 그 자리 높이 그대로다(755차): 「현재 문자의 70%」는 글에 \H0.7x;로 적힌다(Autodesk 스택 특성의 문자 크기, 치수는 DIMTFAC).
+          // 전에는 여기서 또 0.7을 곱해 {\H0.7x;\S1/2;}이 0.49배, DIMTFAC 1인 공차가 0.7배로 그려졌다
+          const hs = h * run.style.height;
+          const top = run.stack.top.map((c) => glyphItem(c, run.style));
+          const bottom = run.stack.bottom.map((c) => glyphItem(c, run.style));
           const tw = top.reduce((a, b) => a + b.width, 0);
           const bw = bottom.reduce((a, b) => a + b.width, 0);
-          const width = run.stack.type === '#' ? tw + bw + h * 0.3 : Math.max(tw, bw) + h * 0.1;
+          const width = run.stack.type === '#' ? tw + bw + hs * 0.3 : Math.max(tw, bw) + hs * 0.1;
           items.push({ kind: 'stack', width, height: h * run.style.height, style: run.style, sx: 0, sy: 0, stack: { top, bottom, type: run.stack.type, tw, bw }, breakAfter: false });
           continue;
         }
@@ -432,7 +459,10 @@ export class TextEngine {
           j++;
         }
         const indent = cur.first ? para.indentFirst : 0;
-        if (cur.items.length && cur.width + ww + indent > limit) {
+        // 낱말 뒤 빈칸·탭은 줄 폭에 들지 않는다(755차 — 줄 끝에서 버린다. 전에는 딱 맞는 낱말도 뒤 빈칸 때문에 다음 줄로 갔다)
+        const end = items[j - 1]!;
+        const blank = end.kind === 'space' || end.kind === 'tab';
+        if (cur.items.length && !(blank && j === i + 1) && cur.width + ww - (blank ? end.width : 0) + indent > limit) {
           flush();
           // 줄 처음의 공백은 버린다
           while (i < j && items[i]!.kind === 'space') {
@@ -443,8 +473,9 @@ export class TextEngine {
         // 한 단어가 폭보다 길어도 자르지 않는다(AutoCAD MTEXT와 같다). 한글·한자는 글자마다 끊을 수 있다.
         for (let k = i; k < j; k++) {
           const it = items[k]!;
-          // 탭 정지(\pt)가 있는 문단: 탭은 다음 정지까지(글머리 기호·번호 목록의 내어쓰기). 정지가 없으면 지금처럼 높이의 4배
-          if (it.kind === 'tab' && para.tabs.length) {
+          // 탭은 다음 정지까지(\pt — 글머리 기호·번호 목록의 내어쓰기). 정한 정지가 없거나 다 지났으면 높이의 4배마다 있는 정지까지
+          // (755차 — 전에는 정지가 없는 문단의 탭이 어디서나 높이의 4배만큼 가서 줄마다 뒤 글의 자리가 달랐다)
+          if (it.kind === 'tab') {
             const pos = (cur.first ? para.indentFirst : 0) + para.indentLeft + cur.width;
             const si = para.tabs.findIndex((t) => t > pos + 1e-9);
             const stop = si >= 0 ? para.tabs[si]! : undefined;
@@ -567,38 +598,36 @@ export class TextEngine {
           let tp: [number, number];
           let bp: [number, number];
           let bar: TextLine | undefined;
-          if (sk.type === '#') {
-            let cx = x;
-            tp = [cx, yb + hh * 0.45];
-            for (const t of sk.top) {
-              emitItem(t, cx, yb + hh * 0.45);
-              cx += t.width;
-            }
-            out.lines.push((bar = { x0: cx + hh * 0.05, y0: yb - hh * 0.05, x1: cx + hh * 0.25, y1: yb + hh * 1.05, color: it.style.color }));
-            cx += hh * 0.3;
-            bp = [cx, yb - hh * 0.05];
-            for (const b of sk.bottom) {
-              emitItem(b, cx, yb - hh * 0.05);
-              cx += b.width;
-            }
-          } else {
-            let cx = x + (it.width - sk.tw) / 2;
-            tp = [cx, yb + hh * 0.55];
-            for (const t of sk.top) {
-              emitItem(t, cx, yb + hh * 0.55);
-              cx += t.width;
-            }
-            cx = x + (it.width - sk.bw) / 2;
-            bp = [cx, yb - hh * 0.4];
-            for (const b of sk.bottom) {
-              emitItem(b, cx, yb - hh * 0.4);
-              cx += b.width;
-            }
-            if (sk.type === '/') out.lines.push((bar = { x0: x, y0: yb + hh * 0.42, x1: x + it.width, y1: yb + hh * 0.42, color: it.style.color }));
+          // 755차: 쌓은 글 전체(위 글 + 틈 + 아래 글)를 줄에 맞춘다 — \A 0이면 아래 글이 기준선에, 1이면 줄 높이의 가운데에, 2면 위 글의 위가 줄 위에
+          // (Autodesk 스택 특성의 위치). 틈은 치수 문자 상자(edit/dim/textbox.ts — AutoCAD 치수 블록에서 잰 값)와 같다
+          const gap = sk.type === '/' ? hh * 0.2 : sk.type === '^' ? hh * 0.15 : 0;
+          const tall = 2 * hh + gap;
+          const low = base + (it.style.valign === 1 ? (l.height - tall) / 2 : it.style.valign === 2 ? l.height - tall : 0);
+          const high = low + hh + gap;
+          let cx = sk.type === '#' ? x : x + (it.width - sk.tw) / 2;
+          tp = [cx, high];
+          for (const t of sk.top) {
+            emitItem(t, cx, high);
+            cx += t.width;
           }
+          if (sk.type === '#') {
+            // 빗금: 위 글 오른쪽 아래에서 아래 글 왼쪽 위로
+            out.lines.push((bar = { x0: cx - hh * 0.1, y0: low, x1: cx + hh * 0.4, y1: low + tall, color: it.style.color }));
+            cx += hh * 0.3;
+          } else {
+            cx = x + (it.width - sk.bw) / 2;
+            if (sk.type === '/') out.lines.push((bar = { x0: x, y0: low + hh + gap / 2, x1: x + it.width, y1: low + hh + gap / 2, color: it.style.color }));
+          }
+          bp = [cx, low];
+          for (const b of sk.bottom) {
+            emitItem(b, cx, low);
+            cx += b.width;
+          }
+          grow(out, x, low);
+          grow(out, x + it.width, low + tall);
           if (tl) {
-            // 위·아래 두 조각(높이 0.7배 — glyphItem 배율, 빈 쪽은 분해가 건넘)과 선. 뒤 글자는 새 조각으로(쌓기 폭 뒤 자리)
-            const st = { ...it.style, height: it.style.height * 0.7 };
+            // 위·아래 두 조각(빈 쪽은 분해가 건넘)과 선. 뒤 글자는 새 조각으로(쌓기 폭 뒤 자리)
+            const st = it.style;
             tl.runs.push({ text: txt(sk.top), x: tp[0], base: tp[1], width: sk.tw, style: st }, { text: txt(sk.bottom), x: bp[0], base: bp[1], width: sk.bw, style: st });
             if (bar) (tl.lines ??= []).push({ ...bar });
             runKey = '';
