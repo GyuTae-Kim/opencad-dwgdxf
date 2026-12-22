@@ -4,11 +4,12 @@
  */
 import type { BlockDef, BlockRecord, CadDocument, DictionaryObject, EntityBase, GenericObject, InsertEntity, TableEntity, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
+import { pushAll } from '../../core/arrays';
 import type { EditOp } from '../session';
-import { type TableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from './style';
+import { type TableStyle, docVersionNumber, listTableStyles, matchTableStyle, tableStyleDictionary, tableStyleRaw } from './style';
 import type { TableData } from './model';
 import { blockSharedBy, insertToTable, newTableBlock, newTableEntity, nextTableBlockName } from './build';
-import { applyTableData } from './entity';
+import { applyTableData, tableDataOf } from './entity';
 import { readTable } from './read';
 import { tableBlockEntities } from './geometry';
 
@@ -59,9 +60,15 @@ export function addTableOps(doc: CadDocument, nh: NewHandle, p: AddTableParams):
   return { ops, table };
 }
 
+/** 한 번에 여러 표를 고치는 동안 되살린 표 스타일(752차): 스타일이 같은 표가 여럿이어도 한 번만 만들고, 사전은 앞 작업의 것에 이어 고친다 */
+export interface RestoredStyles {
+  made: { style: TableStyle; handle: string }[];
+  dict?: DictionaryObject;
+}
+
 /**
  * 표를 새 정의로 바꾼다. 그림 블록을 이 표만 쓰면 그 블록을 고치고, 다른 객체도 쓰면 새 블록을 만든다.
- * 표 확장 자료가 있는 블록 참조는 표 객체로 되돌린다.
+ * 표 확장 자료가 있는 블록 참조는 표 객체로 되돌린다. 그 참조가 옛 판에 실은 표 스타일의 값이 도면에 없으면(styleHandle 없음) 스타일도 만든다(752차)
  */
 export function updateTableOps(
   doc: CadDocument,
@@ -72,12 +79,26 @@ export function updateTableOps(
   style: TableStyle,
   styleHandle: string | undefined,
   taken: Set<string> = new Set(),
+  restored: RestoredStyles = { made: [] },
 ): { ops: EditOp[]; table: TableEntity } {
+  const styleOps: EditOp[] = [];
+  if (!styleHandle && before.type === 'INSERT' && tableDataOf(before)?.style) {
+    const { found, free } = matchTableStyle(restored.made, style);
+    if (found) styleHandle = found.handle;
+    else {
+      const named = { ...style, name: free };
+      const r = saveTableStyleOps(doc, nh, tableStyleDictionary(doc) || doc.rootDictionary ? named : { ...named, description: free }, undefined, restored.dict);
+      pushAll(styleOps, r.ops);
+      styleHandle = r.handle;
+      restored.made.push({ style: named, handle: r.handle });
+      restored.dict = r.dict;
+    }
+  }
   const shared = blockSharedBy(doc, before.block, before.handle);
   const own = shared ? null : (doc.blocks.get(tableKey(before.block)) ?? null);
   const name = own ? own.name : nextTableBlockName(doc, taken);
   taken.add(name.toUpperCase());
-  const ops = blockOps(doc, nh, name, t, style, own);
+  const ops = [...styleOps, ...blockOps(doc, nh, name, t, style, own)];
   let after: TableEntity = before.type === 'ACAD_TABLE' ? applyTableData(before, t, styleHandle) : insertToTable(before, t, styleHandle);
   after = { ...after, block: name };
   ops.push({ kind: 'modify', block: tableKey(space), before, after });
@@ -106,8 +127,8 @@ function ensureStyleDict(doc: CadDocument, nh: NewHandle, ops: EditOp[]): Dictio
   return nd;
 }
 
-/** 새 테이블 스타일 또는 바꾼 스타일(handle이 있으면 그 스타일). 사전 항목 이름 = 스타일 이름 */
-export function saveTableStyleOps(doc: CadDocument, nh: NewHandle, s: TableStyle, handle?: string): { ops: EditOp[]; handle: string } {
+/** 새 테이블 스타일 또는 바꾼 스타일(handle이 있으면 그 스타일). 사전 항목 이름 = 스타일 이름. latest는 아직 적용하지 않은 앞 작업이 남긴 사전 */
+export function saveTableStyleOps(doc: CadDocument, nh: NewHandle, s: TableStyle, handle?: string, latest?: DictionaryObject): { ops: EditOp[]; handle: string; dict?: DictionaryObject } {
   const ops: EditOp[] = [];
   const raw = tableStyleRaw(s, docVersionNumber(doc));
   if (handle) {
@@ -129,7 +150,8 @@ export function saveTableStyleOps(doc: CadDocument, nh: NewHandle, s: TableStyle
     }
     return { ops, handle };
   }
-  const dict = ensureStyleDict(doc, nh, ops);
+  const dict = latest ?? ensureStyleDict(doc, nh, ops);
+  let after = dict ?? undefined;
   const h = nh();
   const obj: GenericObject = { type: 'TABLESTYLE', handle: h, owner: dict?.handle, reactors: dict ? [dict.handle] : undefined, raw };
   ops.push({ kind: 'object', key: h, before: null, after: obj });
@@ -141,9 +163,10 @@ export function saveTableStyleOps(doc: CadDocument, nh: NewHandle, s: TableStyle
       const nd = cloneDict(dict);
       nd.entries.set(s.name, h);
       ops.push({ kind: 'object', key: dict.handle, before: dict, after: nd });
+      after = nd;
     }
   }
-  return { ops, handle: h };
+  return { ops, handle: h, dict: after };
 }
 
 /** 이 스타일을 쓰는 표(핸들이 같거나, 스타일이 없는 표는 Standard). unstyled면 스타일이 없는 표도 */

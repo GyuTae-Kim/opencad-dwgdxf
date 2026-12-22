@@ -251,6 +251,7 @@
   상태 막대 좌표 COORDS 0(점을 지정할 때만)·2(상대 극좌표, Z는 절대)와 좌표 표시 누르기·Ctrl+I(도움말 COORDS, "상태 막대의 좌표 표시 바꾸기")(2026-10-29)
 - [ ] LIST의 델타 X·Y와 각도, 특성 팔레트·DBLIST·휴대폰 정보 카드의 좌표를 UCS로: LIST·특성 팔레트·PROPERTIES·DBLIST 도움말에 증분·각도나 팔레트 좌표의 기준이 없어 그대로(저장된 좌표).
   특성 팔레트에서 고친 좌표도 그대로 WCS로 쓴다
+  (752차 덧말: BricsCAD V9의 LIST 쪽을 읽음 — 예에 각도만 「Angle in UCS XY plane」. 델타의 말은 없어 그대로)
 - [ ] COORDS 3(지리 좌표 — 지리 위치가 있는 도면만), 상태 막대 사용자화 메뉴로 좌표 표시 켜고 끄기(도움말: 사용자화 단추의 "좌표"), COORDS 2의 기준점이 없는 첫 점과
   Ctrl+I로 돌리는 차례(도움말에 없어 첫 점은 절대 좌표, 차례는 0 → 1 → 2), 다중 점의 호 구간 높이(도움말에 없어 앞 점 높이의 평면 호)
 - [x] 도면 공간 DIST의 투영 거리: 뷰포트에 보이는 모형 객체에 스냅하고(도움말 "To Set Dimension Scale for Creating Dimensions in a Layout"),
@@ -1696,11 +1697,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 편집 명령(OFFSET·FILLET·CHAMFER·LENGTHEN·SCALE/ROTATE 참조·STRETCH)과 해치(넓이·간격·각도·원점·연관)의 값을 손셈과 견주기, 751차가 남긴 것(752차 — 리드가 정함):
+  폭이 좁은 목과 작은 모따기·사라진 호가 있는 OFFSET, 폴리선 한 꼭짓점의 FILLET·CHAMFER 차례, 걸친 해치 고리의 넓이, 돌린 UCS의 무늬 각도·원점, HATCHEDIT의 원점, 사용자 정의 무늬의 ADDSELECTED → **고침**.
+  R12·R2000 표에 스타일 싣기, R2004 DXF 표의 확장 자료 한도, 고른 표의 옛 글 강조 → **고침**. 치수 스타일 창의 칸 일곱 → **넣음**. 되풀이는 `tests/app/edit752.test.ts`·`hatch752.test.ts`·`dimfields752.test.ts`·`blockpick752.test.ts`·`tests/table2/oldtable752.test.ts`가 막음.
+  결정(12-22): 걸친 고리의 넓이 규칙, 이름이 같고 값이 다른 표 스타일은 「이름_2」, 한도를 넘을 때 빼는 차례, LIST의 델타·각도는 근거가 모자라 그대로.
+  남은 것(다음 후보): 돌린 UCS의 RECTANG(WCS 축에 나란함), 각도 기본값의 정수 표시, 걸친 고리의 그림과 넓이의 차이, HATCHEDIT·특성 창 각도의 기준, 셀 자동 채우기 그립(752차 절).
 - [x] 치수의 값(반올림·0 자르기·배율·대체 단위·공차·한계·앞뒤 글)과 조회 명령의 값(AREA·MASSPROP·DIST·ID·LIST)을 손셈과 견주기, 750차가 남긴 것(751차 — 리드가 정함):
   R12·R2000 DXF의 표가 다시 열면 고칠 수 없던 것과 글이 긴 표가 빈 표로 열리던 것, 건축·분수 단위의 한계·편차 치수가 깨지던 것, 글 재지정의 `[]`, 각도 치수의 DIMPOST, DIMTOL ↔ DIMLIM, 쌓은 글 안의 `/`, 걸친 두 객체를 구멍으로 빼던 MASSPROP,
   아이폰에서 길게 눌러 바로 가기 메뉴 열기, R12로 쓴 여러 줄 문자의 가운데·아래 맞춤 자리 → **고침**. 되풀이는 `tests/dim/dimval751.test.ts`·`tests/app/dimpair751.test.ts`·`tests/table2/oldtable751.test.ts`·`tests/direct/longpress29.test.ts`·`tests/edit/massprop.test.ts`가 막음.
   결정(12-22): 한계·편차 안의 분수는 쌓지 않고 풀어 씀, 대체 단위를 켠 치수의 `<> []`는 `<>`가 주 단위만, `<>` 없는 DIMPOST는 각도에 붙이지 않음, 통째로 품은 것만 구멍.
   남은 것(다음 후보): 셀 자동 채우기 그립(구석 그립의 자리와 채우는 규칙), LIST의 델타·각도가 돌린 UCS를 따를지, 치수 스타일 창에 없는 칸(DIMTZIN·DIMALTU·DIMALTZ·DIMALTTD·DIMALTRND·DIMFRAC), 고른 표의 셀을 고친 뒤 옛 글 강조가 1초쯤 남는 것(751차 절).
+  (752차 덧말: 치수 스타일 창의 칸과 옛 글 강조는 풀림, LIST는 근거가 모자라 그대로)
 - [x] 표 셀 수식과 749차가 남긴 작은 것(750차 — 리드가 정함):
   `=A1+B2`·`=Sum(…)`·`Average`·`Count`를 셈하고, 고치면 다시 셈하고, 복사·행과 열 넣기와 지우기에 식이 따라가고, DXF·DWG 저장(값은 글, 식은 확장 자료)과 다시 열기, AutoCAD 셀 필드(`\AcExpr`) 지키기 → **넣음**.
   COUNT 창의 줄을 키보드로, 데이터 추출을 모형과 모든 배치까지, 머리말 $ANGBASE의 DXF 단위 → **고침**. 되풀이는 `tests/table2/formula750.test.ts`·`tests/app/counttable750.test.ts`가 막음.

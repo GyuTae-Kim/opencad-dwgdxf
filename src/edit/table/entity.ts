@@ -7,12 +7,14 @@
  *
  * 셀 수식(750차)은 값을 셀 문자로 두고(다른 프로그램은 그 글을 본다) 식은 따로 둔 확장 자료 OPENCAD_TABLE_FORMULA에 남긴다. AutoCAD의 셀 필드(\AcExpr, DXF 344)로는
  * 쓰지 않는다 — AutoCAD가 쓴 수식 표의 표본이 없어 읽히지 않는 파일을 만들 수 있다.
+ *
+ * 표 객체와 표 스타일이 없는 판(R2004 전)에는 표를 블록 참조로 쓰면서 표 스타일의 값도 끝 묶음 style로 싣는다(752차). 다시 열어 셀을 고치면 그 값으로 그린다.
  */
 import { TABLE_EMPTY_CELLS, TABLE_MERGE_RATIO, tableSizeOk } from '../../core/limits';
 import type { CadColor, CadDocument, Entity, InsertEntity, RawTag, TableEntity, XData, XDataItem } from '../../core/model';
 import { tableKey } from '../../core/model';
 import type { CellKind, TableStyle } from './style';
-import { findTableStyle, isMetric, defaultTableStyle, type TableStyleEntry } from './style';
+import { DXF_KIND_ORDER, defaultTableStyle, findTableStyle, isMetric, listTableStyles, matchTableStyle, type TableStyleEntry } from './style';
 import type { CellData, Merge, TableData } from './model';
 import { copyFormula, parseFormula } from './formula';
 import { decodeCadEscapes } from '../../core/codepage';
@@ -153,6 +155,49 @@ export function encodeTableXData(t: TableData): XData {
   return { app: TABLE_APP, items: it };
 }
 
+/**
+ * 표 스타일 값의 묶음(752차): 이름·설명(조각 수와 조각), 흐름, 가로·세로 여백, 제목·머리글 억제, 데이터·제목·머리글마다 문자 스타일 이름·글 높이·정렬·문자 색·채우기 색(없으면 −1)·테두리 색.
+ * 색은 색인만(표 스타일 객체가 담는 만큼)
+ */
+function styleGroup(s: TableStyle): XDataItem[] {
+  const it: XDataItem[] = [{ code: 1000, value: 'style' }];
+  const text = (v: string) => {
+    const parts = chunks(v);
+    it.push({ code: 1071, value: parts.length }, ...parts.map((p) => ({ code: 1000, value: p })));
+  };
+  const i32 = (v: number) => it.push({ code: 1071, value: Math.round(v) });
+  const r = (v: number) => it.push({ code: 1040, value: v });
+  text(s.name);
+  text(s.description);
+  i32(s.flow);
+  r(s.hMargin);
+  r(s.vMargin);
+  i32(s.titleSuppressed ? 1 : 0);
+  i32(s.headerSuppressed ? 1 : 0);
+  for (const k of DXF_KIND_ORDER) {
+    const c = s.cells[k];
+    text(c.textStyle);
+    r(c.height);
+    i32(c.align);
+    i32(c.color.aci);
+    i32(c.fill ? c.fill.aci : -1);
+    i32(c.borderColor.aci);
+  }
+  return it;
+}
+
+/** 확장 자료 항목의 묶음을 바꿔 넣는다(없던 묶음은 끝에) */
+const putGroup = (items: readonly XDataItem[], span: readonly [number, number] | undefined, group: XDataItem[]): XDataItem[] =>
+  span ? [...items.slice(0, span[0]), ...group, ...items.slice(span[1])] : [...items, ...group];
+
+/** 표를 블록 참조로 바꿔 쓰는 판에 실을 확장 자료: 표 자료 끝에 표 스타일의 값을 붙인다(752차 — 그 판에는 표 스타일 객체도 없다). 표 자료가 없는 표(AutoCAD가 만든 표)는 그대로 */
+export function oldTableXData(e: TableEntity, doc: CadDocument): XData[] | undefined {
+  return e.xdata?.map((x) => {
+    const d = decodeTableXData(x, true);
+    return d ? { app: x.app, items: putGroup(x.items, d.spans.get('style'), styleGroup(tableStyleOf(e, doc, d).style)) } : x;
+  });
+}
+
 /** 셀 수식의 확장 자료 앱 이름(750차). 묶음을 따로 둬 너무 길 때 이것만 뺄 수 있다(io/xdformula.ts) */
 export const FORMULA_APP = 'OPENCAD_TABLE_FORMULA';
 
@@ -259,6 +304,8 @@ export interface DecodedTable {
   textStyles?: Map<number, string>;
   /** 셀 잠금 비트(34차 — 1 내용, 4 서식) */
   locks?: Map<number, number>;
+  /** 옛 판에 실은 표 스타일의 값(752차) */
+  style?: TableStyle;
   /** 읽은 묶음마다 확장 자료 항목 안의 자리 [시작, 끝)(33차 — 문자 스타일 이름 바꾸기가 tstyle 묶음만 바꿔 넣을 때 쓴다) */
   spans: Map<string, [number, number]>;
 }
@@ -428,6 +475,36 @@ export function decodeTableXData(x: XData | undefined, head = false): DecodedTab
           }
           break;
         }
+        case 'style': {
+          const text = (): string => {
+            let s = '';
+            for (let p = int(); p > 0 && i < items.length; p--) s += String(next()?.value ?? '');
+            return s;
+          };
+          const s = defaultTableStyle(true, decodeCadEscapes(text()));
+          s.description = decodeCadEscapes(text());
+          s.flow = int() === 1 ? 1 : 0;
+          s.hMargin = real();
+          s.vMargin = real();
+          s.titleSuppressed = int() !== 0;
+          s.headerSuppressed = int() !== 0;
+          let ok = !!s.name && [s.hMargin, s.vMargin].every((v) => Number.isFinite(v) && v >= 0);
+          const aci = (v: number): number => (v >= 0 && v <= 257 ? v : ((ok = false), 0));
+          for (const k of DXF_KIND_ORDER) {
+            const c = s.cells[k];
+            c.textStyle = decodeCadEscapes(text()) || 'Standard';
+            c.height = real();
+            c.align = int();
+            c.color = { aci: aci(int()) };
+            const fill = int();
+            c.fill = fill < 0 ? null : { aci: aci(fill) };
+            c.borderColor = { aci: aci(int()) };
+            if (!(Number.isFinite(c.height) && c.height > 0 && c.align >= 1 && c.align <= 9)) ok = false;
+          }
+          // 망가진 자료면 버린다(전처럼 도면의 스타일·기본값으로)
+          if (ok && i <= items.length) out.style = s;
+          break;
+        }
         default:
           return done();
       }
@@ -496,7 +573,7 @@ function acdbTableRange(raw: readonly RawTag[] | undefined): [number, number] | 
 }
 
 /**
- * 표가 가리키는 문자 스타일 이름(33차): 확장 자료의 셀 문자 스타일 재지정과 AutoCAD 원본 태그(AcDbTable)의 7(셀·표 수준 문자 스타일).
+ * 표가 가리키는 문자 스타일 이름(33차): 확장 자료의 셀 문자 스타일 재지정(옛 판의 블록 참조면 표 스타일의 것도 — 752차)과 AutoCAD 원본 태그(AcDbTable)의 7(셀·표 수준 문자 스타일).
  * 소거(PURGE)가 쓰이는 문자 스타일로 센다
  */
 export function tableTextStyleRefs(e: Entity): string[] {
@@ -504,6 +581,7 @@ export function tableTextStyleRefs(e: Entity): string[] {
   const out = new Set<string>();
   const x = tableDataOf(e);
   for (const n of x?.textStyles?.values() ?? []) out.add(n);
+  if (e.type === 'INSERT' && x?.style) for (const c of Object.values(x.style.cells)) out.add(c.textStyle);
   if (e.type === 'ACAD_TABLE') {
     const r = acdbTableRange(e.raw);
     if (r) for (let k = r[0]; k < r[1]; k++) if (e.raw![k]!.code === 7 && String(e.raw![k]!.value ?? '').trim()) out.add(String(e.raw![k]!.value).trim());
@@ -523,18 +601,24 @@ export function mapTableTextStyles<T extends Entity>(e: T, map: (name: string) =
   if (xi >= 0) {
     const x = e.xdata![xi]!;
     const d = tableDataOf(e);
+    const groups: [[number, number], XDataItem[]][] = [];
     const span = d?.spans.get('tstyle');
     if (d?.textStyles?.size && span) {
-      const names = new Map<number, string>();
-      for (const [i, n] of d.textStyles) {
-        const m = map(n);
-        if (m !== n) changed = true;
-        names.set(i, m);
-      }
-      if (changed) {
-        const items = [...x.items.slice(0, span[0]), ...textStyleGroup(names), ...x.items.slice(span[1])];
-        xdata = e.xdata!.map((q, k) => (k === xi ? { app: q.app, items } : q));
-      }
+      const names = new Map([...d.textStyles].map(([i, n]) => [i, map(n)] as const));
+      if ([...d.textStyles].some(([i, n]) => names.get(i) !== n)) groups.push([span, textStyleGroup(names)]);
+    }
+    // 752차 옛 판의 블록 참조에 실은 표 스타일의 문자 스타일
+    const at = d?.spans.get('style');
+    if (d?.style && at) {
+      const s = structuredClone(d.style);
+      for (const c of Object.values(s.cells)) c.textStyle = map(c.textStyle);
+      if (DXF_KIND_ORDER.some((k) => s.cells[k].textStyle !== d.style!.cells[k].textStyle)) groups.push([at, styleGroup(s)]);
+    }
+    if (groups.length) {
+      changed = true;
+      // 뒤 묶음부터 바꿔야 앞 묶음의 자리가 그대로다
+      const items = groups.sort((a, b) => b[0][0] - a[0][0]).reduce((l, [sp, g]) => putGroup(l, sp, g), x.items);
+      xdata = e.xdata!.map((q, k) => (k === xi ? { app: q.app, items } : q));
     }
   }
   let raw = e.type === 'ACAD_TABLE' ? e.raw : undefined;
@@ -664,6 +748,21 @@ export interface ReadTable {
   styleEntry: TableStyleEntry | null;
 }
 
+/**
+ * 표의 스타일. 옛 판에서 되읽은 블록 참조는 실어 둔 값을 쓴다(752차): 도면에 이름과 값이 같은 스타일이 있으면 그것, 없으면 값만 있고 entry가 없다(표를 고칠 때 ops.ts가 만든다).
+ * 도면에 없는 문자 스타일은 Standard
+ */
+function tableStyleOf(e: TableEntity | InsertEntity, doc: CadDocument, x: DecodedTable | null): { style: TableStyle; entry: TableStyleEntry | null } {
+  if (e.type === 'INSERT' && x?.style) {
+    const own = structuredClone(x.style);
+    for (const c of Object.values(own.cells)) c.textStyle = doc.textStyles.get(tableKey(c.textStyle))?.name ?? 'Standard';
+    const { found, free } = matchTableStyle(listTableStyles(doc), own);
+    return { style: found?.style ?? { ...own, name: free }, entry: found };
+  }
+  const entry = findTableStyle(doc, e.type === 'ACAD_TABLE' ? e.tableStyle : undefined) ?? findTableStyle(doc, 'Standard');
+  return { style: entry?.style ?? defaultTableStyle(isMetric(doc)), entry };
+}
+
 /** 표 객체에서 표 정의를 읽는다 */
 export function tableFromEntity(e: TableEntity | InsertEntity, doc: CadDocument): ReadTable | null {
   if (e.type === 'INSERT' && e.tableTooLarge) return null;
@@ -674,8 +773,7 @@ export function tableFromEntity(e: TableEntity | InsertEntity, doc: CadDocument)
   const cols = te ? te.columns : (x?.cols ?? 0);
   if (!(rows > 0 && cols > 0)) return null;
   const xok = !!x && x.rows === rows && x.cols === cols;
-  const styleEntry = findTableStyle(doc, te?.tableStyle) ?? findTableStyle(doc, 'Standard');
-  const style = styleEntry?.style ?? defaultTableStyle(isMetric(doc));
+  const { style, entry: styleEntry } = tableStyleOf(e, doc, x);
   const pick = (a: number[] | undefined, b: number[] | undefined, n: number, d: number): number[] =>
     Array.from({ length: n }, (_, i) => {
       const v = a?.[i] ?? b?.[i] ?? b?.[b.length - 1];

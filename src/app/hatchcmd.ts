@@ -17,6 +17,7 @@ import type { DocState } from './docstate';
 import { currentProps } from './draw';
 import { uiText } from './i18n-text';
 import { form } from './ui/dom';
+import { currentUcs, toWcs } from './ucs';
 import type { OverlayGeom } from './view';
 import { MSG } from '../edit/geom/types';
 
@@ -29,6 +30,17 @@ export interface HatchSettings {
   islands: IslandStyle;
   associative: boolean;
   gap: number;
+  /** 기본 원점(HPORIGIN — 지금 UCS의 좌표, 처음 0,0) */
+  origin: { x: number; y: number };
+}
+
+/**
+ * 새 해치의 각도와 원점(WCS). 도움말 「해치 및 그라데이션」: 각도는 지금 UCS의 X축에서 재고, 원점은 처음에 지금 UCS의 원점이다
+ * (752차 — 전에는 UCS를 돌리거나 옮겨도 WCS로 그려 무늬가 도면과 나란하지 않았다)
+ */
+export function hatchFrame(st: DocState, s: HatchSettings): { angle: number; origin: { x: number; y: number } } {
+  const u = currentUcs(st);
+  return { angle: s.angle + u.angle, origin: toWcs(u, s.origin) };
 }
 
 const settings = new WeakMap<DocState, HatchSettings>();
@@ -53,6 +65,7 @@ export function settingsOf(st: DocState): HatchSettings {
       islands: 'normal',
       associative: hnum(d, '$HPASSOC', 1) !== 0,
       gap: hnum(d, '$HPGAPTOL', 0),
+      origin: { x: 0, y: 0 },
     };
     settings.set(st, s);
   }
@@ -251,7 +264,7 @@ async function runHatch(app: App, ctx: CommandContext, gradient: boolean): Promi
         const solid = pk.geometryOf([createHatch(doc, paths, { pattern: 'SOLID', associative: false })]);
         tris = solid.tris ?? [];
         const user = s.pattern === '_USER';
-        const look = gradient ? null : createHatch(doc, paths, { pattern: user ? '_USER' : s.pattern, scale: s.scale, angle: s.angle, double: user && s.double, userSpacing: user ? s.userSpacing : undefined, associative: false });
+        const look = gradient ? null : createHatch(doc, paths, { pattern: user ? '_USER' : s.pattern, scale: s.scale, ...hatchFrame(st, s), double: user && s.double, userSpacing: user ? s.userSpacing : undefined, associative: false });
         geom = look && !look.solid && estimatePatternLines(look) <= HOVER_LINE_LIMIT ? [pk.geometryOf([look])] : [solid];
       } catch {
         geom = [];
@@ -316,7 +329,7 @@ async function runHatch(app: App, ctx: CommandContext, gradient: boolean): Promi
   const hatch: HatchEntity = createHatch(doc, paths, {
     pattern: gradient ? 'SOLID' : user ? '_USER' : s.pattern,
     scale: s.scale,
-    angle: s.angle,
+    ...hatchFrame(st, s),
     double: user && s.double,
     userSpacing: user ? s.userSpacing : undefined,
     style: s.islands === 'normal' ? 0 : s.islands === 'outer' ? 1 : 2,

@@ -257,6 +257,32 @@ export function findTableStyle(doc: CadDocument, nameOrHandle: string | undefine
   return list.find((s) => s.handle === h) ?? list.find((s) => tableKey(s.name) === tableKey(nameOrHandle)) ?? null;
 }
 
+/** 두 스타일의 값이 같은지(이름과 설명은 보지 않는다. 실수는 파일을 거친 오차까지 같게 본다) */
+function sameTableStyle(a: TableStyle, b: TableStyle): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+  if (a.flow !== b.flow || a.titleSuppressed !== b.titleSuppressed || a.headerSuppressed !== b.headerSuppressed) return false;
+  if (!near(a.hMargin, b.hMargin) || !near(a.vMargin, b.vMargin)) return false;
+  return DXF_KIND_ORDER.every((k) => {
+    const p = a.cells[k];
+    const q = b.cells[k];
+    return (
+      tableKey(p.textStyle) === tableKey(q.textStyle) && near(p.height, q.height) && p.align === q.align && p.color.aci === q.color.aci && p.fill?.aci === q.fill?.aci && p.borderColor.aci === q.borderColor.aci
+    );
+  });
+}
+
+/**
+ * 옛 판에서 되읽은 스타일(752차)의 짝: 이름과 값이 같은 것이 목록에 있으면 그것(found), 없으면 새로 만들 때 쓸 이름(free). 같은 이름인데 값이 다르면 「이름_2」부터 본다 —
+ * 있던 스타일은 바꾸지 않는다
+ */
+export function matchTableStyle<T extends { style: TableStyle }>(list: readonly T[], s: TableStyle): { found: T | null; free: string } {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? s.name : `${s.name}_${n}`;
+    const e = list.find((q) => tableKey(q.style.name) === tableKey(name));
+    if (!e || sameTableStyle(e.style, s)) return { found: e ?? null, free: name };
+  }
+}
+
 /** 지금 테이블 스타일($CTABLESTYLE, 없으면 Standard, 그것도 없으면 첫 스타일) */
 export function currentTableStyle(doc: CadDocument): TableStyleEntry | null {
   const cur = doc.header.get('$CTABLESTYLE');

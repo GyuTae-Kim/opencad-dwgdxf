@@ -990,6 +990,12 @@ export class SceneBuilder {
     }
   }
 
+  /** 블록 정의가 바뀌었다(752차 — 고르기는 만드는 이를 이어 쓴다): 적어 둔 블록 안 그리기 차례와 블록 레코드의 짝을 새로 */
+  blocksEdited(): void {
+    this.sortCache.clear();
+    for (const b of this.doc.blocks.values()) if (b.recordHandle) this.blockByRecord.set(b.recordHandle, b);
+  }
+
   /** 주석 축척 표현 선택기(prepare가 정한다) */
   private anno: AnnoDisplay | null = null;
 

@@ -13,6 +13,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { addHook, type ContextMenuItem, type ContextMenuProvider } from './hooks';
 import { settingsOf } from './hatchcmd';
+import { currentUcs } from './ucs';
 
 export interface AddSelectedPlan {
   command: string;
@@ -22,7 +23,7 @@ export interface AddSelectedPlan {
   /** 새 객체에 입힐 공통 특성 */
   props: Pick<Entity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale' | 'transparency'>;
   /** 해치 설정 */
-  hatch?: { pattern: string; scale: number; angle: number; double: boolean };
+  hatch?: { pattern: string; scale: number; angle: number; double: boolean; userSpacing?: number };
 }
 
 const DIM_COMMAND: Record<number, string> = { 0: 'DIMLINEAR', 1: 'DIMALIGNED', 2: 'DIMANGULAR', 3: 'DIMDIAMETER', 4: 'DIMRADIUS', 5: 'DIMANGULAR', 6: 'DIMORDINATE' };
@@ -83,7 +84,10 @@ export function addSelectedPlan(st: DocState, e: Entity, has: (cmd: string) => b
     case 'HATCH': {
       const hh = e as HatchEntity;
       command = (e as { gradient?: unknown }).gradient ? 'GRADIENT' : 'HATCH';
-      hatch = { pattern: hh.solid ? 'SOLID' : hh.patternName, scale: hh.patternScale || 1, angle: hh.patternAngle || 0, double: !!hh.patternDouble };
+      // 각도 설정은 지금 UCS 기준이고(hatchFrame), 사용자 정의 무늬의 축척은 간격이다(752차 — 전에는 간격이 앞에 쓰던 값이었다)
+      const user = !hh.solid && (hh.patternType === 0 || hh.patternName.toUpperCase() === '_USER');
+      hatch = { pattern: hh.solid ? 'SOLID' : user ? '_USER' : hh.patternName, scale: user ? 1 : hh.patternScale || 1, angle: (hh.patternAngle || 0) - currentUcs(st).angle, double: !!hh.patternDouble };
+      if (user) hatch.userSpacing = hh.patternScale || 1;
       break;
     }
     case 'MULTILEADER': {
@@ -157,7 +161,7 @@ export async function runAddSelected(app: App, ctx: CommandContext, handle: stri
     st.doc.header.set(k, v);
   }
   const hs = plan.hatch ? settingsOf(st) : null;
-  const hsSaved = hs ? { pattern: hs.pattern, scale: hs.scale, angle: hs.angle, double: hs.double } : null;
+  const hsSaved = hs ? { pattern: hs.pattern, scale: hs.scale, angle: hs.angle, double: hs.double, userSpacing: hs.userSpacing } : null;
   if (hs && plan.hatch) Object.assign(hs, plan.hatch);
   st.selection.clear();
   app.clearSelection?.();

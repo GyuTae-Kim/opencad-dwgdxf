@@ -41,7 +41,7 @@ import { ellipseForWrite } from '../mlexplode';
 import { CollectSink, kindOf, rawTagValid, rawTagsValid, type TagSink } from './tagwriter';
 import type { WriteContext } from './wcontext';
 import { mtextPlainLines, textChunks } from '../mtextplain';
-import { savedXData } from '../xdformula';
+import { escapedBytes, savedXData } from '../xdformula';
 import { COLUMNS_DROPPED } from '../mtextcols';
 import { annoDimWriteOverrides } from '../annoscale';
 import { parseDimOverrides } from './tagutil';
@@ -256,10 +256,10 @@ function xdataLayer(ctx: WriteContext, v: string): string {
   return m.get(v.toUpperCase()) ?? v;
 }
 
-/** 확장 자료(등록된 APPID만) */
-export function writeXData(w: TagOut, list: XData[] | undefined): void {
+/** 확장 자료(등록된 APPID만). table은 표 객체의 것인지(한도를 넘을 때 뺄 차례가 다르다 — io/xdformula.ts) */
+export function writeXData(w: TagOut, list: XData[] | undefined, table = false): void {
   if (!list) return;
-  for (const x of savedXData(list, (c, m) => w.ctx.warn(c, m))) {
+  for (const x of savedXData(list, (c, m) => w.ctx.warn(c, m), w.ctx.ver < 1021 ? escapedBytes : undefined, table)) {
     if (!x.app || !w.ctx.appidSet.has(tableKey(x.app))) continue;
     w.t(1001, x.app);
     for (const it of x.items) {
@@ -1391,7 +1391,7 @@ export function writeEntity(s: TagSink, e: Entity, ctx: WriteContext, owner: str
     ctx.countType(kept.type);
     common(w, kept.type, h, owner, e, paper, kept.graphics);
     w.raw(kept.tags);
-    writeXData(w, xdata);
+    writeXData(w, xdata, e.type === 'ACAD_TABLE');
     return;
   }
   switch (e.type) {
@@ -1593,7 +1593,7 @@ export function writeEntity(s: TagSink, e: Entity, ctx: WriteContext, owner: str
       if (a.raw) w.raw(a.raw);
     }
   }
-  writeXData(w, xdata);
+  writeXData(w, xdata, e.type === 'ACAD_TABLE');
 }
 
 /**

@@ -105,6 +105,7 @@ export class EditManager {
     app.clearHover();
     app.view.requestRender();
     app.scheduleDetail();
+    if (sum.blocksChanged) app.blocksEdited(st);
     app.refreshSelectionOverlay();
     app.ui.refreshPalette();
     app.ui.refreshStatus();
