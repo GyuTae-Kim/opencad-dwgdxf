@@ -34,7 +34,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 | --- | --- | --- |
 | 40×30 두 네모가 20×20만큼 걸친 해치의 그림(솔리드·무늬·분해) | 섬 방식과 어긋난 곳이 칠해짐 | 넓이와 같음: 일반 1,600 · 외부 1,600 · 무시 2,000 |
 | 원형 배열(연관) 4개를 EXPLODE | 이름 없는 블록 참조 4개(한 번 더 분해해야 원본) | 원본과 같은 객체 4개, 도면층도 원본대로 |
-| 비틀림 30°인 배치 뷰포트(화면·PDF·SVG·EXPORTLAYOUT) | 그림이 −30°로 돌고 자리도 다름 | +30°, 뷰 중심이 가운데 |
+| 비틀림 30°인 배치 뷰포트(화면·PDF·SVG·EXPORTLAYOUT) | 그림이 −30°로 돌고 자리도 다름 | +30°, 뷰 중심이 가운데(VPSYNC의 뷰 중심도 같은 부호) |
 | 범위로 플롯한 굵은 테두리(0.7 mm) | 가장자리에서 두께의 반이 잘림 | 두께가 다 나옴 |
 | 가로선 하나뿐인 도면을 범위로 플롯 | 빈 쪽 | 선이 나옴 |
 
@@ -52,13 +52,13 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 점으로 찍은 각도는 그 방향 그대로, 친 각도만 UCS의 X축에서 잼(결정).
 - 보이는 각도는 도면의 각도 단위와 정밀도([AUPREC](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-EE1ED20C-1096-4299-820F-83F1BC9B96F3.htm), 읽음)로 적되, 값을 가리면 자릿수를 늘림(결정 — Enter로 받는 값이 보여야 함).
 - 연관 배열을 분해하면 원본의 사본: [EXPLODE](https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-Core/files/GUID-E98BCEF4-DED6-48A6-87EB-10FE87188083.htm)(검색 요지).
-- **비틀림의 방향**: [VIEWTWIST](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-5357731F-8FC6-4413-A7B2-3E152CD3127B.htm)(읽음)는 「WCS에 대한 뷰의 회전 각도」라고만 하고 방향을 적지 않음. Autodesk 포럼의 .NET 예제는 DCS → WCS를 −TwistAngle로, WCS → DCS를 +TwistAngle로 돌림([글](https://forums.autodesk.com/t5/net/why-using-viewport-twistangle-affects-viewport-viewcenter/m-p/12805874)은 자동 읽기를 막아 검색 요지만). 그 방향을 따름(결정). 비틀린 뷰포트가 든 AutoCAD 도면으로는 확인하지 못함.
+- **비틀림의 방향**: [VIEWTWIST](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-5357731F-8FC6-4413-A7B2-3E152CD3127B.htm)(읽음)는 「WCS에 대한 뷰의 회전 각도」라고만 하고 방향을 적지 않음. Autodesk 포럼의 .NET 예제는 DCS → WCS를 −TwistAngle로, WCS → DCS를 +TwistAngle로 돌림([글](https://forums.autodesk.com/t5/net/why-using-viewport-twistangle-affects-viewport-viewcenter/m-p/12805874)은 자동 읽기를 막아 검색 요지만). 리드 검토에서 공개 소스 둘을 읽어 같은 방향임을 봄: AutoCAD .NET 확장 [Gile.AutoCAD.Extension](https://github.com/gileCAD/Gile.AutoCAD.Extension/blob/main/Gile.AutoCAD.R25.Extension/AbstractViewTableRecordExtension.cs)(눈 → 세계가 −ViewTwist), [ezdxf](https://github.com/mozman/ezdxf/blob/master/src/ezdxf/entities/viewport.py)(모형 → 종이가 +비틀림). 그 방향을 따름(결정). 비틀린 뷰포트가 든 AutoCAD 도면으로는 확인하지 못함.
 - 범위 플롯의 자르기를 가장 굵은 선 두께의 반만큼 넓힘(결정). 윈도우·화면 표시·배치는 고른 사각형에서 그대로 자름.
 
 ### 바뀐 것
 - `app/ucs.ts`(`ucsAngle`·`snapDirection`·`ucsBox`)·`app/polar.ts`(`promptAngle`): 함께 쓰는 셈 하나로. `app/draw.ts`·`modify.ts`·`modify2.ts`·`arraycmd.ts`·`dashcmds-array.ts`·`dashcmds-insert.ts`·`dashcmds-ask.ts`·`blockinsert.ts`·`blkcmds-xref.ts`·`tablecmds.ts`·`textedit/commands.ts`·`propcmds.ts`·`hatchcmd.ts`·`hatchedit.ts`·`count.ts`·`dataextract.ts`·`designcenter.ts`·`distmulti.ts`·`leaderold.ts`·`util2-blocks.ts`가 씀.
 - `render/hatchcover.ts`(새): 걸친 고리에서 칠할 곳. `render/hatch.ts`·`build.ts`·`edit/geom/explode.ts`·`app/inquiry.ts`가 같은 규칙을 씀(그림·분해·넓이).
-- `edit/assocarray/explode.ts`(새): 배열 분해. `app/scene.ts`: 뷰포트 비틀림. `app/export.ts`·`plotpages.ts`: 범위 플롯의 자르기.
+- `edit/assocarray/explode.ts`(새): 배열 분해. `app/scene.ts`·`edit/viewtools/vpsync.ts`: 뷰포트 비틀림(뒤는 리드 검토에서 — 화면만 바뀌어 비틀린 두 뷰포트를 VPSYNC로 맞추면 어긋났음). `app/export.ts`·`plotpages.ts`: 범위 플롯의 자르기.
 - 새 화면 글 없음. 시험: 새 `tests/app/ucsdraw753.test.ts`·`angletext753.test.ts`·`tests/hatch/cross753.test.ts`·`tests/render/plotvalue753.test.ts`, 더함 `tests/drawmod/array.test.ts`·`tests/app/xrefrot567.test.ts`, 맞춤 `tests/app/numfmt464.test.ts`·`tests/i18n-edit297.test.ts`(바뀐 줄)·`tests/text/mtextcols-copy.test.ts`(배열 분해가 한 번에 원본까지)·`tests/settings/dist21.test.ts`·`tests/dim/dimvp23.test.ts`·`dimvp24.test.ts`(비틀림의 부호).
 
 ### 셈
@@ -68,7 +68,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 크기: 첫 화면(HTML·CSS·첫 JS) 그대로, 편집기 조각 2,767.81 → 2,769.59 kB(+1.78, gzip +1.11), 읽기 워커 965.60 → 971.82 kB(+6.22).
 
 ### 위험
-- 비틀린 뷰포트가 든 도면은 화면과 PDF가 전과 다르게 보임. 근거가 포럼 예제의 요지뿐이라, 틀렸다면 `app/scene.ts` `viewportXf`의 부호 하나로 되돌아감. 비틀리지 않은 뷰포트는 전과 같음.
+- 비틀린 뷰포트가 든 도면은 화면과 PDF가 전과 다르게 보임. AutoCAD 도면으로는 확인하지 못했으므로, 틀렸다면 `app/scene.ts` `viewportXf`와 `edit/viewtools/vpsync.ts`의 부호로 되돌아감. 비틀리지 않은 뷰포트는 전과 같음.
 - 돌린 UCS에서 새로 그리는 것만 달라짐. 이미 그린 객체는 바뀌지 않음. 스크립트가 돌린 UCS에서 WCS 각도를 넣어 왔다면 결과가 달라짐.
 - 걸친 고리가 있는 해치의 그림이 전과 다르게 보임(넓이는 752차에 이미 바뀜).
 - 연관 배열을 분해하면 원본이 바로 나와, 전처럼 두 번 분해하면 원본 안의 블록·폴리선까지 풀림.

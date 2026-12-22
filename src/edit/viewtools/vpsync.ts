@@ -1,8 +1,9 @@
 /**
  * 배치 뷰포트 계산(DOM 없음): VPSCALE(축척), VPSYNC(마스터 뷰포트에 맞춘 축척·중심), VPMAX(뷰포트가 보이는 모형 범위).
  *
- * 뷰포트의 모형 → 종이: P = C + k·R(−τ)·(M − ref). k = 높이 / 뷰 높이(종이 단위 / 모형 단위),
- * τ = 비틀기, C = 뷰포트 중심(종이), ref = 뷰포트 중심에 오는 모형 점 = 대상점 + R(τ)·뷰 중심(DCS).
+ * 뷰포트의 모형 → 종이: P = C + k·R(τ)·(M − ref). k = 높이 / 뷰 높이(종이 단위 / 모형 단위),
+ * τ = 비틀기, C = 뷰포트 중심(종이), ref = 뷰포트 중심에 오는 모형 점 = 대상점 + R(−τ)·뷰 중심(DCS).
+ * 화면과 같은 부호다(app/scene.ts viewportXf — 753차에 함께 바꿈).
  */
 
 import type { Vec } from './iso';
@@ -27,20 +28,20 @@ export function vpScale(vp: Pick<VpView, 'height' | 'viewHeight'>): number {
 
 /** 뷰포트 중심에 오는 모형 점 */
 export function vpRef(vp: Pick<VpView, 'viewCenter' | 'viewTarget' | 'twistAngle'>): Vec {
-  const r = rot(vp.twistAngle || 0, vp.viewCenter);
+  const r = rot(-(vp.twistAngle || 0), vp.viewCenter);
   return { x: vp.viewTarget.x + r.x, y: vp.viewTarget.y + r.y };
 }
 
 /** 모형 점 → 뷰포트 중심이 그 점이 되는 뷰 중심(DCS) */
 export function viewCenterFor(vp: Pick<VpView, 'viewTarget' | 'twistAngle'>, ref: Vec): Vec {
-  return rot(-(vp.twistAngle || 0), { x: ref.x - vp.viewTarget.x, y: ref.y - vp.viewTarget.y });
+  return rot(vp.twistAngle || 0, { x: ref.x - vp.viewTarget.x, y: ref.y - vp.viewTarget.y });
 }
 
 /** 종이 점 → 그 뷰포트의 모형 점 */
 export function paperToModel(vp: VpView, p: Vec): Vec {
   const k = vpScale(vp);
   const ref = vpRef(vp);
-  const d = rot(vp.twistAngle || 0, { x: (p.x - vp.center.x) / k, y: (p.y - vp.center.y) / k });
+  const d = rot(-(vp.twistAngle || 0), { x: (p.x - vp.center.x) / k, y: (p.y - vp.center.y) / k });
   return { x: ref.x + d.x, y: ref.y + d.y };
 }
 

@@ -1,5 +1,8 @@
 /** 배치 뷰포트: VPSCALE 축척, VPSYNC 축척·중심, VPMAX 모형 범위 */
 import { describe, expect, it } from 'vitest';
+import { viewportXf } from '../../src/app/scene';
+import { modelToPaperVp } from '../../src/app/vpsnap';
+import { createDocument, type ViewportEntity } from '../../src/core/model';
 import { insideViewport, paperToModel, syncViewport, vpModelWindow, vpRef, vpScale, vpScaleLines, type VpView } from '../../src/edit/viewtools/vpsync';
 
 const vp = (cx: number, cy: number, w: number, h: number, vcx: number, vcy: number, vh: number, twist = 0, target = { x: 0, y: 0 }): VpView => ({
@@ -54,6 +57,25 @@ describe('VPSYNC', () => {
       expect(b.x).toBeCloseTo(a.x, 9);
       expect(b.y).toBeCloseTo(a.y, 9);
     }
+  });
+  it('비틀린 두 뷰포트를 맞추면 화면에 그리는 셈으로도 같은 모형 점이 종이의 같은 자리에 온다(753차)', () => {
+    const tw = Math.PI / 6;
+    const master = vp(0, 0, 100, 100, 10, 20, 200, tw, { x: 5, y: 5 });
+    const target = vp(80, -30, 60, 60, 0, 0, 10, tw, { x: -7, y: 3 });
+    const p = syncViewport(master, target)!;
+    const drawn = (v: VpView) => viewportXf(createDocument(), { frozenLayers: [], ...v } as unknown as ViewportEntity);
+    const a = drawn(master);
+    const b = drawn({ ...target, ...p });
+    for (const m of [{ x: 0, y: 0 }, { x: 130, y: -45 }]) {
+      const pa = modelToPaperVp(a, m);
+      const pb = modelToPaperVp(b, m);
+      expect(pb.x).toBeCloseTo(pa.x, 9);
+      expect(pb.y).toBeCloseTo(pa.y, 9);
+    }
+    // 뷰 중심(10, 20)이 마스터 가운데: 모형 점 = 대상점 + 시계 방향 30°로 돌린 (10, 20)
+    const c = modelToPaperVp(a, { x: 5 + 10 * Math.cos(tw) + 20 * Math.sin(tw), y: 5 - 10 * Math.sin(tw) + 20 * Math.cos(tw) });
+    expect(c.x).toBeCloseTo(0, 9);
+    expect(c.y).toBeCloseTo(0, 9);
   });
   it('비틀기가 다르면 맞출 수 없다', () => {
     expect(syncViewport(vp(0, 0, 10, 10, 0, 0, 10, 0), vp(20, 0, 10, 10, 0, 0, 10, 0.5))).toBeNull();
