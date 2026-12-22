@@ -273,7 +273,8 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
     const fails: string[] = [];
     const want: Record<string, Record<string, number>> = {
       // styles.css @media 넷(크기·모드 단추·안내 글·보기 모드 도면층 칸), mobileview.ts isCoarse·주석 둘·onCoarseChange
-      'pointer: coarse': { 'src/app/ui/mobileview.ts': 4, 'src/styles.css': 4 },
+      // 745차 styles.css 4 → 5: 도면층 표 고르기 칸(.cell-select)의 폭만 — 막는 입력 길 없음
+      'pointer: coarse': { 'src/app/ui/mobileview.ts': 4, 'src/styles.css': 5 },
       // 셸: 파일 고르기 accept(처음·바뀜)·처음 보기 모드(startInViewMode — 기억한 모드나 겹침 배치일 때만)
       'isCoarse(': { 'src/app/ui/mobileview.ts': 1, 'src/app/ui/shell.ts': 3 },
       'onCoarseChange(': { 'src/app/ui/mobileview.ts': 1, 'src/app/ui/shell.ts': 1 },

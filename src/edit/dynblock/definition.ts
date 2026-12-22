@@ -694,13 +694,6 @@ export function paramById(def: DynDefinition, id: number): DynParam | undefined 
   return def.params.find((p) => p.id === id);
 }
 
-/** 매개변수를 이름(레이블·요소 이름, 대소문자 무시)이나 id로 찾는다 */
-export function findParam(def: DynDefinition, key: string | number): DynParam | undefined {
-  if (typeof key === 'number') return paramById(def, key);
-  const k = key.trim().toUpperCase();
-  return def.params.find((p) => p.label.toUpperCase() === k) ?? def.params.find((p) => p.name.toUpperCase() === k) ?? (/^\d+$/.test(k) ? paramById(def, Number(k)) : undefined);
-}
-
 /** 매개변수에 연결된 동작(평가 순서대로) */
 export function actionsOf(def: DynDefinition, paramId: number): DynAction[] {
   const linked = def.actions.filter((a) => {

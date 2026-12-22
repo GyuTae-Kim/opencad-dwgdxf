@@ -200,6 +200,8 @@ const ORDER: Record<string, string> = {
   '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
+  // 745차: 표 스타일 수정(휴대폰)의 칸 이름 — 줄의 첫 칸이 그 줄 맨 위를 다 차지하고 데이터·머리글·제목 칸은 DOM 차례대로 아랫줄
+  '@media (max-width: 480px) » .ts-grid tr > :first-child | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-acts | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-snaps | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-snap::before | position: absolute': '셈 밖 — 꾸밈(알약 그림)',

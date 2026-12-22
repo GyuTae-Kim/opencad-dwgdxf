@@ -251,11 +251,3 @@ export function nextParamName(store: ConstraintStore, prefix: string): string {
 export function nextDimName(store: ConstraintStore, c: Pick<DimConstraint, 'type'>): string {
   return nextParamName(store, dimPrefix(c.type));
 }
-
-/** 모든 매개변수 이름(소문자) */
-export function allParamNames(store: ConstraintStore): Set<string> {
-  const s = new Set<string>();
-  for (const c of store.constraints) if (c.kind === 'dim') s.add(c.name.toLowerCase());
-  for (const u of store.userParams) s.add(u.name.toLowerCase());
-  return s;
-}

@@ -152,6 +152,7 @@ export function registerModify2Commands(app: App): void {
   // ------------------------------------------------------------- COPYM
   app.register({
     name: 'COPYM',
+    deselect: true,
     title: '여러 번 복사',
     async run(ctx) {
       const st = app.active!;
@@ -371,6 +372,7 @@ export function registerModify2Commands(app: App): void {
   // ------------------------------------------------------------- REVERSE
   app.register({
     name: 'REVERSE',
+    deselect: true,
     title: '반전',
     async run(ctx) {
       const st = app.active!;
@@ -989,6 +991,7 @@ export function registerModify2Commands(app: App): void {
 
   app.register({
     name: 'JUSTIFYTEXT',
+    deselect: true,
     title: '문자 자리맞추기',
     async run(ctx) {
       const st = app.active!;

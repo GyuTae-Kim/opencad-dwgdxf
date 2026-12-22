@@ -56,17 +56,17 @@ describe('744차: 대화 상자는 휴대폰 폭과 긴 낱말에서도 다 보�
     expect(css).toMatch(/\.ds-row > span:first-child \{\s*flex: 1 1 130px;/);
   });
 
-  it('(다) 옵션 창의 고르기 항목은 휴대폰 한 줄(300px 안쪽)에 들어가는 길이다', () => {
+  it('(다) 옵션 창의 고르기 항목은 휴대폰 한 줄(글자 16px에 293px 안쪽 — 745차)에 들어가는 길이다', () => {
     const labels = [...read('src/app/options.ts').matchAll(/\{ value: '[^']*', label: '([^']+)' \}/g)].map((m) => m[1]!);
     expect(labels.length).toBeGreaterThan(10);
-    // 글자 폭 어림(화면에서 잰 값 — 12px 글꼴): 한글·한자·가나 12.5px, 그 밖 5.6px
-    const px = (s: string) => [...s].reduce((a, c) => a + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uff01-\uff60]/.test(c) ? 12.5 : 5.6), 0);
+    // 글자 폭 어림(화면에서 잰 값 — 12px 글꼴): 한글·한자·가나 12.5px, 그 밖 5.6px. 손가락 기기의 칸 글자는 16px라 그 4/3
+    const px = (s: string) => [...s].reduce((a, c) => a + (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7a3\uff01-\uff60]/.test(c) ? 12.5 : 5.6), 0) * (16 / 12);
     const long: string[] = [];
     for (const l of ['ko', 'en', 'de', 'ja', 'zh-CN']) {
       const d = l === 'ko' ? null : (JSON.parse(read(`site/locales/${l}.json`)) as Record<string, string>);
       for (const k of labels) {
         const v = d ? (d[k] ?? k) : k;
-        if (px(v) > 300) long.push(`${l}: ${v} — ${Math.round(px(v))}px`);
+        if (px(v) > 293) long.push(`${l}: ${v} — ${Math.round(px(v))}px`);
       }
     }
     expect(long).toEqual([]);

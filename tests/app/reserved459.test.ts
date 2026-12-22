@@ -9,7 +9,7 @@
  *  다) 459차가 고친 것: 수식 키를 보지 않던 F3·F5·Esc·Delete 갈래와 글 편집기 다시 하기가 Shift+F3(앞 찾기)·Shift·Ctrl+F5(캐시 무시 새로 고침)·
  *      Shift+Esc(브라우저 작업 관리자)·Ctrl+Shift+Delete(사용 기록 삭제)·Ctrl+Shift+Y(Firefox 내려받기)를 앱 일(객체 스냅·등각평면·취소·지우기·다시 하기)로
  *      먹고 막았다 — 이제 도면·명령행·글 편집기 모두 넘기고, 누르고 있어도 되풀이를 막지 않는다(keys.ts browserKey 한 판정)
- *  라) 글 칸(명령행·대화 상자 칸·도면층 찾기 칸·특성 칸)의 Ctrl·⌘+C·V·X·A·Z·Y·Shift+Z는 앱 일 없이 넘기고, 글 편집기는 C·V·X·A를 넘기고 Z·Y는 편집기 되돌리기
+ *  라) 글 칸(글이 있는 명령행·대화 상자 칸·도면층 찾기 칸·특성 칸)의 Ctrl·⌘+C·V·X·A·Z·Y·Shift+Z는 앱 일 없이 넘기고, 글 편집기는 C·V·X·A를 넘기고 Z·Y는 편집기 되돌리기
  * 가짜(화면·엔진·글꼴·알림·전역)와 붙인 마디는 파일 끝에 되돌린다(공용 규칙 18·19번). 이 파일은 시계를 읽지 않고 고정 기다림이 없다(clock450·sleeps458).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -427,6 +427,49 @@ describe('459차 라)·다) 글 칸의 편집 키는 앱 단축키에 먹히지 
     blurAll();
     await quiet();
     expect(n, '보낸 편집 키 수(시험 전제)').toBe(EDIT_KEYS.length * 4);
+    expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
+  });
+
+  // 745차: 명령·좌표를 자판으로 친 뒤, 문자 편집을 Enter로 마친 뒤에는 초점이 빈 명령행에, 특성 팔레트에서 도면층을 고른 뒤에는 고르기 칸에 남는다 —
+  // 전에는 그때 Ctrl·⌘+Z·Y·Shift+Z·A·C·X가 아무 일도 하지 않았다(글 칸으로 보고 넘김)
+  it('빈 명령행·고르기 칸·체크 상자에 초점이 남아도 Ctrl·⌘+Z·Y·Shift+Z·A·C·X는 도면의 키(745차), 빈 명령행의 붙여넣기는 글 붙여넣기 그대로', () => {
+    const fails: string[] = [];
+    const WANT: Record<string, string> = { c: 'run COPYCLIP', x: 'run CUTCLIP', a: 'run SELECTALL', z: 'run U', y: 'run REDO', v: 'run PASTECLIP' };
+    const select = document.createElement('select');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    document.body.append(select, check);
+    app.setSelection([firstHandle()]);
+    app.cmd.clearInput();
+    const w = watchApp();
+    try {
+      for (const [where, el] of [['빈 명령행', app.cmd.input], ['고르기 칸', select], ['체크 상자', check]] as [string, HTMLElement][]) {
+        el.focus();
+        if (document.activeElement !== el) fails.push(`${where}: 초점을 받지 않음(시험 전제)`);
+        for (const [name, init] of EDIT_KEYS) {
+          const ev = kev(init);
+          el.dispatchEvent(ev);
+          const k = init.key!.toLowerCase();
+          const want = where === '빈 명령행' && k === 'v' ? '' : init.shiftKey ? 'run REDO' : WANT[k]!;
+          const got = w.fired().join('·');
+          if (got !== want || ev.defaultPrevented !== !!want) fails.push(`${where} ${name}: 앱 일 「${got}」(기대 「${want}」)·막음 ${String(ev.defaultPrevented)}`);
+        }
+      }
+      // 고르기 칸의 글자·Enter·화살표는 그 칸의 키 그대로
+      select.focus();
+      for (const key of ['a', 'Enter', 'ArrowDown', 'Delete']) {
+        const ev = kev({ key });
+        select.dispatchEvent(ev);
+        const got = w.fired();
+        if (got.length || ev.defaultPrevented) fails.push(`고르기 칸 ${key}: 앱 일 ${got.join('·') || '0'}·막음 ${String(ev.defaultPrevented)}`);
+      }
+    } finally {
+      w.done();
+      select.remove();
+      check.remove();
+      app.setSelection([]);
+      blurAll();
+    }
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 

@@ -35,6 +35,7 @@ const CSS = `
 .te-bar.te-compact button{min-width:32px;height:32px}
 .te-bar.te-compact select,.te-bar.te-compact input{height:32px}
 .te-bar.te-compact:not(.te-show-sec) .te-sec,.te-bar.te-compact .te-off{display:none}
+@media (max-width:480px){.te-bar .te-grp{flex-wrap:wrap;max-width:100%}.te-bar select{min-width:0;max-width:100%;field-sizing:content}}
 `;
 
 let installed = false;

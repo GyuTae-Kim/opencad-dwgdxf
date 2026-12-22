@@ -1343,7 +1343,7 @@ export class Shell implements UiHooks {
       this.iconBtn('new', '새 도면 (Ctrl+N)', () => void app.run('NEW')),
       this.iconBtn('open', '열기 (Ctrl+O)', () => this.pickFiles()),
       this.iconBtn('save', '저장 (Ctrl+S)', () => void app.run('QSAVE')),
-      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => void app.run('U'), true),
+      this.iconBtn('undo', '명령 취소 (Ctrl+Z)', () => app.undoStep(), true),
       // 432차(WCAG 3.2.4): 오른쪽 누름·명령 제목·글 편집기와 같은 이름 「명령 복구」(틀 「명령 복구 ({0}Y)」가 네 언어로), 리본·앱 메뉴와 같은 「플롯」
       this.iconBtn('redo', '명령 복구 (Ctrl+Y)', () => void app.run('REDO'), true),
       this.iconBtn('print', '플롯 (Ctrl+P)', () => void app.run('PLOT')),
@@ -1402,7 +1402,7 @@ export class Shell implements UiHooks {
       const k = clickKind(ev);
       if (k === 'first' || (step && k === 'same')) run();
     };
-    return h('button', { class: 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick });
+    return h('button', { class: step ? 'icon-btn step' : 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick });
   }
 
   /** 창 크기에 맞춰 배치 클래스를 붙이고, 겹침 리본으로 바뀌거나 돌아올 때 펼침 상태를 맞춘다 */
@@ -2352,6 +2352,8 @@ export class Shell implements UiHooks {
 
   showStart(show: boolean): void {
     this.start.hidden = !show;
+    // 좁은 화면의 제목 막대는 도면을 볼 때와 시작 화면의 단추가 다르다(745차 — styles.css .qat)
+    this.root.classList.toggle('on-start', show);
     if (show) void this.refreshRecent();
     else this.startError.hidden = true;
   }

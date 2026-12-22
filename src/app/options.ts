@@ -98,7 +98,7 @@ async function optionsDialog(app: App, ctx: CommandContext, startTab: number): P
   const opened = new Map(OPTION_VARS.map((n) => [n, browserSysvar(n)] as const));
   const openedPrefs = { saveType: defaultSaveType() ?? '', marker: autosnapMarkerSize(), theme: colorTheme() };
   // 열기 및 저장
-  const saveType = selectIn([{ value: '', label: '열린 파일과 같은 형식(새 도면은 AutoCAD 2018 DWG)' }, ...SAVE_TYPES.map((t) => ({ value: t.value, label: t.label }))], defaultSaveType() ?? '', '다른 이름으로 저장');
+  const saveType = selectIn([{ value: '', label: '열린 파일과 같은 형식(새 도면: 2018)' }, ...SAVE_TYPES.map((t) => ({ value: t.value, label: t.label }))], defaultSaveType() ?? '', '다른 이름으로 저장');
   const st0 = saveTime();
   const autoSave = checkIn(st0 > 0, '자동 저장');
   const saveMin = numIn(st0 > 0 ? st0 : 10, '저장 간격 분');
@@ -205,7 +205,7 @@ async function optionsDialog(app: App, ctx: CommandContext, startTab: number): P
   const cmdMode = selectIn(
     [
       { value: 'enter', label: 'Enter(E)' },
-      { value: 'options', label: '바로 가기 메뉴: 명령 옵션이 있을 때 사용(C)' },
+      { value: 'options', label: '바로 가기 메뉴: 옵션이 있을 때(C)' },
       { value: 'always', label: '바로 가기 메뉴: 항상 사용(A)' },
     ],
     sm.cmd,
