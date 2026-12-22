@@ -88,6 +88,14 @@ describe('PEDIT 맞춤·스플라인·비곡선화의 값', () => {
     }
   });
 
+  it('닫힌 폴리선: 틀이 없는 2D 폴리선과 맞춤 곡선도 뒤집고, 푼 뒤의 자리와 폭이 바로 뒤집은 것과 같다', () => {
+    const w = [[0, 2], [2, 6], [6, 1], [1, 3]];
+    const sq = { ...lw([], true), ...packLw([[0, 0], [10, 0], [10, 10], [0, 10]].map(([x, y], i) => ({ x: x!, y: y!, bulge: 0, startWidth: w[i]![0]!, endWidth: w[i]![1]! }))) } as LwPolylineEntity;
+    const back = [[0, 0, 0, 3, 1], [0, 10, 0, 1, 6], [10, 10, 0, 6, 2], [10, 0, 0, 2, 0]];
+    nearAll(verts(reverseEntity(decurve(fitPolyline(sq))).replace![0]!), back);
+    for (const e of [fitPolyline(sq), splinePolyline(sq, 6, 2)]) nearAll(verts(decurve(reverseEntity(e).replace![0] as PolyEntity)), back);
+  });
+
   it('현에 수직인 나란한 두 접선은 반원 둘, 기운 두 접선은 접선에 맞는 두 호', () => {
     const r = biarc({ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 10, y: 0 }, { x: 0, y: 1 });
     expect([r.j.x, r.j.y, r.b0, r.b1].map((v) => +v.toFixed(9) + 0)).toEqual([5, 0, -1, 1]);

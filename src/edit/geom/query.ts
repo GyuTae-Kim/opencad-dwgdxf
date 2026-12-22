@@ -384,7 +384,8 @@ export function reverseEntity(e: Entity): EditResult {
 /** 정점 순서(닫힌 폴리선은 첫 정점을 그대로 두고 나머지를 거꾸로 — AutoCAD REVERSE와 같다) */
 function reverseOrder(n: number, closed: boolean): number[] {
   const out: number[] = [];
-  if (closed) {
+  // 스플라인 맞춤이 아니면 틀 정점이 하나도 없다
+  if (closed && n) {
     out.push(0);
     for (let i = n - 1; i >= 1; i--) out.push(i);
   } else for (let i = n - 1; i >= 0; i--) out.push(i);
