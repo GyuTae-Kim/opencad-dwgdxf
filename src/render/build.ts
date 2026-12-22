@@ -992,6 +992,11 @@ export class SceneBuilder {
     }
   }
 
+  /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리(prepare가 정한 값) */
+  get curveTol(): number {
+    return this.tol;
+  }
+
   /** 블록 정의가 바뀌었다(752차 — 고르기는 만드는 이를 이어 쓴다): 적어 둔 블록 안 그리기 차례와 블록 레코드의 짝을 새로 */
   blocksEdited(): void {
     this.sortCache.clear();
@@ -1552,7 +1557,7 @@ export class SceneBuilder {
         // 폭이 0인 세그먼트는 보통 선으로. 채우기를 끄면(FILLMODE 0) 폭의 윤곽만
         const sw = ws[i * 2]!;
         const ew = ws[i * 2 + 1]!;
-        if (sw > 0 || ew > 0) this.wideStrip(pts, sw, ew, m, z, r, !this.fill, start, end);
+        if (sw > 0 || ew > 0) this.wideStrip(pts, sw, ew, m, z, r, !this.fill, start ?? arcEdge(xyb, a, b, a, sw), end ?? arcEdge(xyb, a, b, b, ew));
         else this.stroke(this.xf(m, pts, z), false, r, ctx);
         start = end;
       }
@@ -2869,6 +2874,21 @@ export class SceneBuilder {
     for (const pl of [...d.caps, ...d.joints]) this.stroke(W(pl), false, r, ctx);
     if (st && d.fill.length && this.fill) this.out.triangles(triangulateLoops(d.fill.map(W)), this.styleWithColor(r, st.fillColor, ctx));
   }
+}
+
+/**
+ * 폭 있는 호 세그먼트(정점 자리 a → b)의 끝(at)에서 왼쪽·오른쪽 가장자리 점 [왼x, 왼y, 오x, 오y](로컬): 폭은 호의 접선에 수직이다.
+ * 전에는 그 끝에서 첫 화면 현에 수직으로 잘라, 접하는 두 호의 바깥이 벌어졌다(도넛의 양쪽에 쐐기꼴 틈 — 756차). 곧은 세그먼트는 null
+ */
+function arcEdge(xyb: ArrayLike<number>, a: number, b: number, at: number, width: number): [number, number, number, number] | null {
+  const bulge = xyb[a + 2]!;
+  const dx = xyb[b]! - xyb[a]!;
+  const dy = xyb[b + 1]! - xyb[a + 1]!;
+  if (!bulge || !(dx || dy)) return null;
+  const t = Math.atan2(dy, dx) + (at === a ? -2 : 2) * Math.atan(bulge);
+  const x = (-Math.sin(t) * width) / 2;
+  const y = (Math.cos(t) * width) / 2;
+  return [xyb[at]! + x, xyb[at + 1]! + y, xyb[at]! - x, xyb[at + 1]! - y];
 }
 
 function num(v: unknown, d: number): number {

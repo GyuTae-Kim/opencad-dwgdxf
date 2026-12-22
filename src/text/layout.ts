@@ -6,6 +6,7 @@ import type { CadColor, TextStyle } from '../core/model';
 import type { FontFace, GlyphGeom, OutlineLibrary } from './fonts';
 import { gdtFace, isGdtFont, latinFamilyOf, strokeFace } from './fonts';
 import type { ShxLibrary } from './shx';
+import { LINE_STEP } from './linestep';
 import { type Paragraph, type RunStyle, TOGGLE_OVERLINE, TOGGLE_STRIKE, TOGGLE_UNDERLINE, parseMText, parseTextString } from './mtext';
 
 /** 트루타입 기울임꼴을 기울기로 그릴 때의 각도(원호 정렬 문자와 같다) */
@@ -513,7 +514,7 @@ export class TextEngine {
         const prevH = p.lineSpacingStyle === 2 ? h : Math.max(h, l.height);
         // 문단 줄 간격(\psm 배수·\pse 정확히)이 있으면 그것, 아니면 MTEXT 줄 간격
         const ls = l.para.lineSpacing;
-        y -= ls ? (ls.kind === 'exact' ? ls.value : 1.667 * ls.value * prevH) : 1.667 * factor * prevH;
+        y -= ls ? (ls.kind === 'exact' ? ls.value : LINE_STEP * ls.value * prevH) : LINE_STEP * factor * prevH;
         // 문단 사이 간격(앞 문단의 뒤 간격 + 이 문단의 앞 간격)
         if (l.first) y -= (lines[k - 1]!.para.spaceAfter ?? 0) + (l.para.spaceBefore ?? 0);
       }

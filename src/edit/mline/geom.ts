@@ -521,9 +521,14 @@ export function crossJoint(a: MLineEntity, sa: number, b: MLineEntity, sb: numbe
   return { a: ra, b: rb };
 }
 
-/** 여러 줄을 선분 seg에서 끊어 남길 쪽만 둔다: keepStart면 seg 끝 정점을 end로, 아니면 seg 시작 정점을 end로 옮긴다 */
+/**
+ * 여러 줄을 선분 seg에서 끊어 남길 쪽만 둔다: keepStart면 seg 끝 정점을 end로, 아니면 seg 시작 정점을 end로 옮긴다.
+ * 그 선분에 먼저 낸 틈(MLEDIT 끊기·십자 접합)은 남은 쪽의 제자리에 그대로 두고(756차 — 전에는 모두 메워졌다), 새 끝에 닿는 틈만 메운다
+ * (접합은 요소를 새 끝까지 잇는 일이다)
+ */
 function truncateAt(e: MLineEntity, seg: number, keepStart: boolean, end: Vec2, miter: Vec2): MLineEntity {
   const r = cloneML(e);
+  const at = keepStart ? seg : 0;
   const dist = elementDistancesOf(e);
   if (keepStart) {
     r.vertices = r.vertices.slice(0, seg + 2);
@@ -533,9 +538,6 @@ function truncateAt(e: MLineEntity, seg: number, keepStart: boolean, end: Vec2, 
     last.direction = { x: dir.x, y: dir.y, z: 0 };
     last.miter = { x: miter.x, y: miter.y, z: 0 };
     last.elements = dist.map((d) => ({ params: [miterParam(dir, miter, d), 0], fillParams: [] }));
-    // 바뀐 선분의 끊기는 길이가 바뀌므로 지운다
-    const prev = r.vertices[seg]!;
-    prev.elements = prev.elements.map((el) => ({ params: [el.params[0]!, 0], fillParams: [] }));
   } else {
     r.vertices = r.vertices.slice(seg);
     const first = r.vertices[0]!;
@@ -546,6 +548,19 @@ function truncateAt(e: MLineEntity, seg: number, keepStart: boolean, end: Vec2, 
   }
   r.flags &= ~2;
   r.startPoint = { ...r.vertices[0]!.position };
+  r.vertices[at]!.elements = r.vertices[at]!.elements.map((el, k) => {
+    const old = segmentFrame(e, seg, k);
+    const now = segmentFrame(r, at, k);
+    // 옛 요소 선 위의 자리를 새 요소 선의 자리로(같은 직선 위라 시작점 차이만큼 민다)
+    const shift = dot(sub(old.s, now.s), now.d);
+    const runs = runsOf(e.vertices[seg]!.elements[k]?.params ?? [], old.len)
+      .map(([a, b]) => [Math.max(0, a + shift), Math.min(now.len, b + shift)] as [number, number])
+      .filter(([a, b]) => b > a + EPS);
+    if (!runs.length) runs.push([0, now.len]);
+    else if (keepStart) runs[runs.length - 1]![1] = now.len;
+    else runs[0]![0] = 0;
+    return { params: paramsFromRuns(el.params[0]!, runs, now.len), fillParams: [] };
+  });
   return r;
 }
 
@@ -615,7 +630,11 @@ export function teeJoint(a: MLineEntity, sa: number, pickA: Vec2, b: MLineEntity
   return { a: ra, b: rb };
 }
 
-/** 구석 접합: 두 여러 줄을 기준선 교점까지 자르거나 늘이고, 끝 마이터를 두 방향의 이등분선으로 맞춘다 */
+/**
+ * 구석 접합: 두 여러 줄을 만나는 자리까지 자르거나 늘여 바깥 선은 바깥 선끼리, 안쪽 선은 안쪽 선끼리 닿게 한다.
+ * 끝 마이터 = 꺾인 길의 왼쪽 바깥 선끼리의 교점과 오른쪽 바깥 선끼리의 교점을 잇는 선(756차 — 결정). 전에는 기준선 교점에서 두 방향을
+ * 이등분해, 축척이 다르거나 위·아래 맞춤을 거꾸로 그린 여러 줄은 선끼리 만나지 않았다. 폭과 맞춤이 같으면 이등분선과 같다
+ */
 export function cornerJoint(a: MLineEntity, sa: number, pickA: Vec2, b: MLineEntity, sb: number, pickB: Vec2): { a: MLineEntity; b: MLineEntity } | null {
   if (isClosed(a) || isClosed(b)) return null;
   const na = a.vertices.length;
@@ -633,9 +652,37 @@ export function cornerJoint(a: MLineEntity, sa: number, pickA: Vec2, b: MLineEnt
   // 꺾인 길: a를 따라 X로 들어와 b를 따라 나간다
   const inA = keepA ? Da : mul(Da, -1);
   const outB = keepB ? mul(Db, -1) : Db;
-  const M = bisectMiter(inA, outB);
+  let M = bisectMiter(inA, outB);
+  let endA = X;
+  let endB = X;
+  /** 길 방향의 왼쪽으로 잰 바깥 요소 거리 [왼쪽, 오른쪽] */
+  const sides = (e: MLineEntity, seg: number, along: boolean): [number, number] => {
+    const o = outerElements(e);
+    const p = elementDistance(e, o.max, seg);
+    const q = elementDistance(e, o.min, seg);
+    return along ? [Math.max(p, q), Math.min(p, q)] : [Math.max(-p, -q), Math.min(-p, -q)];
+  };
+  const wa = sides(a, sa, keepA);
+  const wb = sides(b, sb, !keepB);
+  const meet = (i: 0 | 1): Vec2 | null => {
+    const P = add(Pa, mul(left(inA), wa[i]));
+    const t = lineParam(P, inA, add(Pb, mul(left(outB), wb[i])), outB);
+    return t === null ? null : add(P, mul(inA, t));
+  };
+  const L = meet(0);
+  const R = meet(1);
+  if (L && R && len(sub(L, R)) > EPS) {
+    const m = norm(sub(L, R));
+    const ea = lineParam(Pa, Da, R, m);
+    const eb = lineParam(Pb, Db, R, m);
+    if (ea !== null && eb !== null) {
+      M = m;
+      endA = add(Pa, mul(Da, ea));
+      endB = add(Pb, mul(Db, eb));
+    }
+  }
   const fix = (dir: Vec2) => (cross(dir, M) < 0 ? mul(M, -1) : M);
-  const ra = truncateAt(a, sa, keepA, X, fix(Da));
-  const rb = truncateAt(b, sb, keepB, X, fix(Db));
+  const ra = truncateAt(a, sa, keepA, endA, fix(Da));
+  const rb = truncateAt(b, sb, keepB, endB, fix(Db));
   return { a: ra, b: rb };
 }

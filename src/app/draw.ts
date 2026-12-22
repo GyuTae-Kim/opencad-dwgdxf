@@ -1275,7 +1275,12 @@ export function registerDrawCommands(app: App): void {
       let arcMode = false;
       let center: Pt;
       let major: Pt;
-      if ('keyword' in r0 && r0.keyword === 'C') {
+      let first = r0;
+      if ('keyword' in first && first.keyword === 'A') {
+        arcMode = true;
+        first = await ctx.getPoint('타원형 호의 축 끝점 지정 또는 [중심(C)]:', { keywords: [{ key: 'C', label: '중심' }] });
+      }
+      if ('keyword' in first) {
         const c = pt(await ctx.getPoint('타원의 중심 지정:'));
         if (!c) return;
         const e = pt(await ctx.getPoint('축의 끝점 지정:', { base: c }));
@@ -1283,8 +1288,7 @@ export function registerDrawCommands(app: App): void {
         center = c;
         major = { x: e.x - c.x, y: e.y - c.y };
       } else {
-        if ('keyword' in r0) arcMode = true;
-        const a = 'keyword' in r0 ? pt(await ctx.getPoint('타원형 호의 축 끝점 지정:')) : pt(r0);
+        const a = pt(first);
         if (!a) return;
         const b = pt(await ctx.getPoint('축의 다른 끝점 지정:', { base: a }));
         if (!b) return;
@@ -1324,16 +1328,19 @@ export function registerDrawCommands(app: App): void {
         if (!q) return;
         ratio = ratioOf(q);
       }
-      // 단축이 더 길면 축을 바꾼다
+      // 단축이 더 길면 축을 바꾼다(장축 = 첫 축에서 반시계로 90°)
       let mj = major;
+      let firstAxis = 0;
       if (ratio > 1) {
         mj = { x: -major.y * ratio, y: major.x * ratio };
         ratio = 1 / ratio;
+        firstAxis = -Math.PI / 2;
       }
       let p0 = 0;
       let p1 = TAU;
       if (arcMode) {
-        // 각도는 장축에서 잰다. 매개변수(P)는 p(u) = c + a·cos(u) + b·sin(u)의 u(도), 사이각(I)은 시작 각도부터 잰 각도.
+        // 친 각도는 첫 축에서 잰다(도움말 ELLIPSE: 타원 호의 각도는 첫 축의 각도가 정하고, 첫 축은 길이에 따라 장축도 단축도 된다 — 756차,
+        // 전에는 첫 축이 단축이면 장축에서 재어 호가 90° 돌았다). 매개변수(P)는 식의 a가 장축이라 늘 장축에서: p(u) = c + a·cos(u) + b·sin(u)의 u(도), 사이각(I)은 시작 각도부터 잰 각도.
         // 각·매개변수 글은 수면 도, 단위 글자 꼴(45d30'·50g·0.7854r)은 그 단위(225차 — parseAngleDegrees)
         const axis = Math.atan2(mj.y, mj.x);
         const ml2 = Math.hypot(mj.x, mj.y);
@@ -1353,7 +1360,7 @@ export function registerDrawCommands(app: App): void {
           else if ('point' in r) start = toParam(r.point);
           else if (tv !== null) {
             const v = (tv * Math.PI) / 180;
-            start = useParam ? v : ellipseAngleToParam(v, ratio);
+            start = useParam ? v : ellipseAngleToParam(v + firstAxis, ratio);
           } else if ('enter' in r) return;
         }
         const s0 = start;
@@ -1373,7 +1380,7 @@ export function registerDrawCommands(app: App): void {
           else if ('point' in r) end = toParam(r.point);
           else if (tv !== null) {
             const v = (tv * Math.PI) / 180;
-            end = useParam ? v : ellipseAngleToParam(v, ratio);
+            end = useParam ? v : ellipseAngleToParam(v + firstAxis, ratio);
           } else if ('enter' in r) return;
         }
         p0 = norm(s0);
@@ -1739,10 +1746,11 @@ export function registerDrawCommands(app: App): void {
       m.donutIn = inner;
       const outer = await getDistance(ctx, '도넛의 외부 지름 지정', null, typeof m.donutOut === 'number' ? m.donutOut : 1);
       m.donutOut = outer;
-      const w = (outer - inner) / 2;
+      // 안쪽을 더 크게 넣으면 두 지름을 바꿔 본다(756차 — 결정: 전에는 폭이 음수인 폴리선이 파일에 남았다)
+      const w = Math.abs(outer - inner) / 2;
       const rm = (outer + inner) / 4;
       for (;;) {
-        const c = pt(await ctx.getPoint('도넛의 중심 지정 <종료>:', { rubber: (q) => [{ pts: circlePts(q, outer / 2), closed: true }] }));
+        const c = pt(await ctx.getPoint('도넛의 중심 지정 <종료>:', { rubber: (q) => [{ pts: circlePts(q, Math.max(outer, inner) / 2), closed: true }] }));
         if (!c) return;
         const vs: LwVertex[] = [
           { x: c.x - rm, y: c.y, bulge: 1, startWidth: w, endWidth: w },

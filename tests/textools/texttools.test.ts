@@ -46,9 +46,9 @@ describe('TXT2MTXT', () => {
     expect(m.insert.x).toBeCloseTo(0, 9);
     expect(m.insert.y).toBeCloseTo(7.5, 9);
     expect(m.width).toBe(0);
-    // 줄 간격 5 = 1.667 × 2.5 × 계수
+    // 줄 간격 5 = 5/3 × 2.5 × 계수
     expect(m.lineSpacingStyle).toBe(2);
-    expect(m.lineSpacingFactor).toBeCloseTo(5 / (1.667 * 2.5), 6);
+    expect(m.lineSpacingFactor).toBeCloseTo(5 / ((5 / 3) * 2.5), 6);
   });
 
   it('선택 순서, 자동 줄바꿈(한 문단 + 폭), 결합하지 않기', () => {

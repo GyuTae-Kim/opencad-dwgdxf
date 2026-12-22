@@ -1,11 +1,11 @@
 /**
  * 빠른 치수(QDIM): 고른 객체의 치수 점을 모아 연속·다중(엇갈림)·기준선·세로좌표·반지름·지름 치수를 한꺼번에 만든다.
  * 치수 점 = 선·폴리선 끝점과 꼭짓점, 호 끝점, 원 중심, 점, 블록 삽입점. 반지름·지름은 원과 호. 모두 평면도(WCS XY) 자리다.
- * 방향: 치수선 위치가 점들의 범위 위·아래면 수평(X 거리), 왼쪽·오른쪽이면 수직(Y 거리).
+ * 방향: 치수선 위치가 점들의 범위 위·아래면 수평(X 거리), 왼쪽·오른쪽이면 수직(Y 거리). 수평·수직과 거리는 지금 UCS의 축으로 잰다(756차)
  */
 import type { CadDocument, DimensionEntity, Entity, Vec3 } from '../../core/model';
 import { maxOf, minOf } from '../../core/arrays';
-import { createDiameterDimension, createLinearDimension, createOrdinateDimension, createRadialDimension } from '../dim/create';
+import { createDiameterDimension, createLinearDimension, createOrdinateDimension, createRadialDimension, toUcsAxes, ucsLinearRotation } from '../dim/create';
 import { dimVars } from '../dim/vars';
 import { polyLocs } from '../../core/polyverts';
 import type { Affine } from '../geom/math';
@@ -132,6 +132,8 @@ export interface QdimOptions {
   datum?: P | null;
   /** 데이텀 점이 없을 때 세로좌표의 데이텀: 지금 공간의 UCS 원점(없으면 모형 공간 UCS 원점 $UCSORG — createOrdinateDimension) */
   ucsOrigin?: Vec3;
+  /** 지금 UCS X축의 각도(라디안, 없거나 0이면 WCS 축). DIMLINEAR·DIMORDINATE처럼 치수 방향과 거리를 이 축으로 잰다 */
+  ucsAngle?: number;
   style?: string;
 }
 
@@ -147,19 +149,24 @@ export function qdimCreate(doc: CadDocument, mode: QdimMode, g: QdimGeometry, at
     }
     return out;
   }
-  const rot = qdimRotation(g.points, at);
+  // 756차: 점과 위치를 지금 UCS의 축으로 돌려 놓고(원점은 그대로) 셈하고, 만들 때 되돌린다. 전에는 늘 WCS 축이라 돌린 UCS에서 100이 66.6으로 재졌다
+  const ua = opt.ucsAngle || 0;
+  const back = (q: P): Vec3 => v3(toUcsAxes(q, -ua));
+  at = toUcsAxes(at, ua);
+  const all = g.points.map((q) => toUcsAxes(q, ua));
+  const rot = qdimRotation(all, at);
   const hz = rot === 0;
-  const pts = sortedAlong(g.points, hz);
+  const pts = sortedAlong(all, hz);
   if (!pts.length) return out;
-  const ys = g.points.map((q) => (hz ? q.y : q.x));
+  const ys = all.map((q) => (hz ? q.y : q.x));
   const mid = (minOf(ys) + maxOf(ys)) / 2;
   const atN = hz ? at.y : at.x;
   const away = atN >= mid ? 1 : -1;
-  const probe = createLinearDimension(doc, v3(pts[0]!), v3(pts[pts.length - 1]!), v3(at), { rotation: rot, style });
-  const raw = dimVars(doc, probe);
-  const step = (raw.dli > 0 ? raw.dli : raw.txt * 2) * away;
-  const lineAt = (k: number): Vec3 => (hz ? { x: at.x, y: at.y + k * step, z: 0 } : { x: at.x + k * step, y: at.y, z: 0 });
-  const lin = (a: P, b: P, k: number) => createLinearDimension(doc, v3(a), v3(b), lineAt(k), { rotation: rot, style });
+  const lin = (a: P, b: P, k: number) =>
+    createLinearDimension(doc, back(a), back(b), back(hz ? { x: at.x, y: at.y + k * step } : { x: at.x + k * step, y: at.y }), { rotation: ucsLinearRotation(rot, ua), ucsAngle: ua, style });
+  let step = 0;
+  const raw = dimVars(doc, lin(pts[0]!, pts[pts.length - 1]!, 0));
+  step = (raw.dli > 0 ? raw.dli : raw.txt * 2) * away;
   if (mode === 'C') {
     for (let i = 0; i + 1 < pts.length; i++) out.push(lin(pts[i]!, pts[i + 1]!, 0));
   } else if (mode === 'S') {
@@ -169,16 +176,14 @@ export function qdimCreate(doc: CadDocument, mode: QdimMode, g: QdimGeometry, at
     for (let i = 0; i < Math.floor(n / 2); i++) if (i !== n - 1 - i) pairs.push([pts[i]!, pts[n - 1 - i]!]);
     pairs.reverse().forEach(([a, b], k) => out.push(lin(a, b, k)));
   } else if (mode === 'B') {
-    const datum = opt.datum ?? pts[0]!;
+    const datum = opt.datum ? toUcsAxes(opt.datum, ua) : pts[0]!;
     const key = (q: P) => (hz ? q.x : q.y);
     const rest = pts.filter((q) => Math.abs(key(q) - key(datum)) > 1e-9 * Math.max(1, Math.abs(key(datum)))).sort((a, b) => Math.abs(key(a) - key(datum)) - Math.abs(key(b) - key(datum)));
     rest.forEach((q, k) => out.push(lin(datum, q, k)));
   } else if (mode === 'O') {
     for (const q of pts) {
-      const end: Vec3 = hz ? { x: q.x, y: at.y, z: 0 } : { x: at.x, y: q.y, z: 0 };
-      const d = createOrdinateDimension(doc, v3(q), end, { xAxis: hz, style, datum: opt.ucsOrigin });
-      if (opt.datum) d.defPoint = v3(opt.datum);
-      out.push(d);
+      const end = back(hz ? { x: q.x, y: at.y } : { x: at.x, y: q.y });
+      out.push(createOrdinateDimension(doc, back(q), end, { xAxis: hz, style, datum: opt.datum ? v3(opt.datum) : opt.ucsOrigin, ucsAngle: ua }));
     }
   }
   return out;

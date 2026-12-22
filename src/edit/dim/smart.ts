@@ -7,7 +7,7 @@
  */
 import type { DimensionEntity, Entity, Vec3 } from '../../core/model';
 import { bulgeArc } from '../../geom/curves';
-import { angularVertex, extDir, isAngularDim, isLinearDim, linearDir } from '../annot/dimedit';
+import { angularVertex, dimRows, extDir, isAngularDim, isLinearDim, linearDir } from '../annot/dimedit';
 import { lwCount, lwVertices } from '../../core/lwpoly';
 import { toUcsAxes, ucsLinearRotation } from './create';
 
@@ -261,6 +261,7 @@ export function alignDimensions(base: DimensionEntity, others: readonly Dimensio
 /**
  * 분산 › 동일(E): 나란한 선형·정렬 치수(첫 치수 방향) 3개 이상의 치수선을 양 끝 치수 사이에 고르게,
  * 또는 같은 꼭짓점의 각도 치수 3개 이상의 호 반지름을 고르게. 무리에 들지 않은 것은 skipped.
+ * 이은 줄(같은 치수선 위의 겹치지 않는 치수)은 한 줄로 함께 옮긴다(dimRows — 756차). count = 줄 수
  */
 export function distributeEqual(dims: readonly DimensionEntity[]): { changed: DimensionEntity[]; skipped: DimensionEntity[]; count: number } {
   const changed: DimensionEntity[] = [];
@@ -278,30 +279,36 @@ export function distributeEqual(dims: readonly DimensionEntity[]): { changed: Di
     }
     if (group.length < 3) return { changed, skipped: [...dims], count: group.length };
     group.sort((a, b) => a.s - b.s);
+    const rows = dimRows(group);
     const s0 = group[0]!.s;
     const s1 = group[group.length - 1]!.s;
-    group.forEach((g, i) => {
-      if (i === 0 || i === group.length - 1) return;
-      const c = moveLinearTo(g.d, n, s0 + ((s1 - s0) * i) / (group.length - 1));
-      if (c) changed.push(c);
+    rows.forEach((row, i) => {
+      if (i === 0 || i === rows.length - 1) return;
+      for (const g of row) {
+        const c = moveLinearTo(g.d, n, s0 + ((s1 - s0) * i) / (rows.length - 1));
+        if (c) changed.push(c);
+      }
     });
-    return { changed, skipped, count: group.length };
+    return { changed, skipped, count: rows.length };
   }
   const fv = angularVertex(first)!;
-  const group: { d: DimensionEntity; r: number }[] = [];
+  const group: { d: DimensionEntity; s: number }[] = [];
   for (const d of dims) {
     const v = isAngularDim(d) ? angularVertex(d) : null;
-    if (v && Math.hypot(v.c.x - fv.c.x, v.c.y - fv.c.y) <= tol * Math.max(1, Math.hypot(fv.arc.x - fv.c.x, fv.arc.y - fv.c.y))) group.push({ d, r: Math.hypot(v.arc.x - v.c.x, v.arc.y - v.c.y) });
+    if (v && Math.hypot(v.c.x - fv.c.x, v.c.y - fv.c.y) <= tol * Math.max(1, Math.hypot(fv.arc.x - fv.c.x, fv.arc.y - fv.c.y))) group.push({ d, s: Math.hypot(v.arc.x - v.c.x, v.arc.y - v.c.y) });
     else skipped.push(d);
   }
   if (group.length < 3) return { changed, skipped: [...dims], count: group.length };
-  group.sort((a, b) => a.r - b.r);
-  const r0 = group[0]!.r;
-  const r1 = group[group.length - 1]!.r;
-  group.forEach((g, i) => {
-    if (i === 0 || i === group.length - 1) return;
-    const c = setAngularRadius(g.d, r0 + ((r1 - r0) * i) / (group.length - 1));
-    if (c) changed.push(c);
+  group.sort((a, b) => a.s - b.s);
+  const rows = dimRows(group);
+  const r0 = group[0]!.s;
+  const r1 = group[group.length - 1]!.s;
+  rows.forEach((row, i) => {
+    if (i === 0 || i === rows.length - 1) return;
+    for (const g of row) {
+      const c = setAngularRadius(g.d, r0 + ((r1 - r0) * i) / (rows.length - 1));
+      if (c) changed.push(c);
+    }
   });
-  return { changed, skipped, count: group.length };
+  return { changed, skipped, count: rows.length };
 }

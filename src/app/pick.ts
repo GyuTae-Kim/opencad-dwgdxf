@@ -303,6 +303,11 @@ export class Picker {
     return [...out];
   }
 
+  /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리(크게 확대하면 조준창보다 클 수 있다 — 756차 스냅) */
+  get curveTol(): number {
+    return this.builder.curveTol;
+  }
+
   geometry(handle: string): OverlayGeom {
     let g = this.cache.get(handle);
     if (!g) {

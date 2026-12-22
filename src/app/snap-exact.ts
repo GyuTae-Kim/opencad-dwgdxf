@@ -10,6 +10,9 @@
  * 조각이 없는 것(문자 획·해치 무늬·치수 화살표·폭 있는 폴리선의 가장자리 …)은 전처럼 선분으로 셈한다. 그래서 끈 도면층·숨은 블록 부분에는
  * 전과 같이 잡히지 않는다.
  *
+ * 크게 확대하면 화면의 꺾은선이 곡선에서 조준창보다 멀리 벗어난다(꺾은선의 공차는 도면 크기의 2/100,000). 그때는 꺾은선을 그만큼 넓게 찾고
+ * (curveSlack·farSegments) 잡을지는 곡선 위의 점까지의 거리로 정한다. 눈에 보이는 꺾은선을 겨눈 것도 잡는다(drawnAt) — 756차.
+ *
  * 커서를 움직일 때마다 돌므로, 교차점은 화면의 선분끼리 닿은 쌍만 셈하고 타원·스플라인은 그 자리에서 뉴턴으로 푼다
  * (곡선 쌍마다 온 곡선을 견주면 커서 둘레에 타원 60개가 있을 때 한 번에 0.27초).
  */
@@ -35,7 +38,7 @@ export interface NearPiece {
   segs: number[];
   /** 선분마다 가운데의 매개변수 */
   ts: number[];
-  /** 선분이 곡선에서 벗어난 거리(가장 큰 것) */
+  /** 선분이 곡선에서 벗어난 거리(가장 큰 것, 선이면 끝의 어긋남) */
   sag: number;
 }
 
@@ -48,33 +51,126 @@ export interface NearShapes {
   eps: number;
 }
 
-/** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다) */
-const cache = new WeakMap<object, Boxed[]>();
+/** 객체의 조각과 화면 선분의 끝이 어긋날 수 있는 거리 */
+interface Shape {
+  list: Boxed[];
+  fuzz: number;
+}
 
-function piecesOf(doc: CadDocument, picker: Picker, handle: string): Boxed[] {
+/** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다) */
+const cache = new WeakMap<object, Shape>();
+
+/**
+ * 화면 선분의 끝이 제자리에서 어긋날 수 있는 거리: 좌표를 객체 크기 2^n의 256배 칸의 가운데에서 잰 Float32로 두므로(render/displaylist.ts)
+ * 축마다 2^(n − 17)까지 — 객체 크기의 1.5/100,000이다(756차 — 전에는 커서 좌표의 자릿수만 보아 크게 확대하면 조각을 찾지 못하고 현으로 셈했다)
+ */
+function fuzzOf(segs: readonly number[]): number {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < segs.length; i += 2) {
+    x0 = Math.min(x0, segs[i]!);
+    x1 = Math.max(x1, segs[i]!);
+    y0 = Math.min(y0, segs[i + 1]!);
+    y1 = Math.max(y1, segs[i + 1]!);
+  }
+  const size = Math.max(x1 - x0, y1 - y0);
+  return size > 0 && Number.isFinite(size) ? Math.SQRT2 * 2 ** (Math.ceil(Math.log2(size)) - 17) : 0;
+}
+
+function shapeOf(doc: CadDocument, picker: Picker, handle: string): Shape {
   const geo = picker.geometry(handle);
-  let list = cache.get(geo);
-  if (!list) {
+  let shape = cache.get(geo);
+  if (!shape) {
     const e = picker.entity(handle);
     const found: { pc: Piece; handle: string }[] = [];
     if (e) collectPieces(doc, e, null, handle, 0, found);
-    list = found.map(({ pc }) => ({ pc, box: pc.k === 'line' && (pc.inf0 || pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(pc) }));
-    cache.set(geo, list);
+    const list = found.map(({ pc }) => ({ pc, box: pc.k === 'line' && (pc.inf0 || pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(pc) }));
+    shape = { list, fuzz: fuzzOf(geo.segs) };
+    cache.set(geo, shape);
   }
-  return list;
+  return shape;
+}
+
+/** 조각으로 셈하는 객체 */
+const SHAPED = new Set(['LINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT']);
+
+/** 조각을 그린 꺾은선이 벗어날 수 있는 거리: 원은 적어도 8조각이라 반지름의 0.08배를 넘지 않는다. 선은 끝의 어긋남(fuzz)뿐 */
+function slackOf(pc: Piece, slack: number): number {
+  if (pc.k === 'line') return 0;
+  if (pc.k === 'arc') return Math.min(slack, 0.08 * pc.r);
+  return pc.k === 'ell' ? Math.min(slack, 0.08 * Math.max(Math.hypot(pc.u.x, pc.u.y), Math.hypot(pc.v.x, pc.v.y))) : slack;
+}
+
+/** 조준창 밖이지만 꺾은선이 벗어난 만큼 안에 있는 객체 */
+export function farCurves(picker: Picker, p: Pt, aperture: number, slack: number): string[] {
+  const near = new Set(picker.candidates(p.x, p.y, aperture).map((c) => c.handle));
+  const out: string[] = [];
+  for (const { handle } of picker.candidates(p.x, p.y, aperture + slack)) if (!near.has(handle) && SHAPED.has(picker.entity(handle)?.type ?? '')) out.push(handle);
+  return out.slice(0, 200);
+}
+
+/** 조준창 밖이지만 꺾은선이 벗어난 만큼 안에 있는 객체의 선분을 segs·owners에 더한다(segmentsNear가 준 것 뒤에) */
+export function farSegments(doc: CadDocument, picker: Picker, p: Pt, aperture: number, slack: number, segs: number[], owners: string[]): void {
+  if (owners.length * 4 !== segs.length) return;
+  const limit = segs.length + 800 * 4;
+  for (const { handle } of picker.candidates(p.x, p.y, aperture + slack)) {
+    if (!SHAPED.has(picker.entity(handle)?.type ?? '')) continue;
+    const s = picker.geometry(handle).segs;
+    const far: [number, number][] = [];
+    for (let i = 0; i + 3 < s.length; i += 4) {
+      const d = gap(p.x, p.y, s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);
+      if (d > aperture && d <= aperture + slack) far.push([i, d]);
+    }
+    if (!far.length) continue;
+    const { list, fuzz } = shapeOf(doc, picker, handle);
+    let reach = 0;
+    for (const b of list) reach = Math.max(reach, slackOf(b.pc, slack));
+    for (const [i, d] of far)
+      if (list.length && d <= aperture + reach + fuzz && segs.length < limit) {
+        segs.push(s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);
+        owners.push(handle);
+      }
+  }
+}
+
+/** 객체의 곡선 조각에서 p까지 거리(곡선이 없으면 Infinity) */
+export function curveDistance(doc: CadDocument, picker: Picker, handle: string, p: Pt): number {
+  let d = Infinity;
+  for (const { pc } of shapeOf(doc, picker, handle).list) if (pc.k !== 'line') d = Math.min(d, pieceNearest(pc, p).d);
+  return d;
+}
+
+/** 곡선 위의 점 q가 그려진 자리(가장 가까운 꺾은선 위). 꺾은선이 벗어날 수 있는 거리 안에 없으면 null */
+export function drawnAt(picker: Picker, handle: string, q: Pt, slack: number): Pt | null {
+  const s = picker.geometry(handle).segs;
+  let best: Pt | null = null;
+  let bd = slack;
+  for (let i = 0; i + 3 < s.length; i += 4) {
+    const dx = s[i + 2]! - s[i]!;
+    const dy = s[i + 3]! - s[i + 1]!;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s[i]!) * dx + (q.y - s[i + 1]!) * dy) / l2)) : 0;
+    const v = { x: s[i]! + dx * t, y: s[i + 1]! + dy * t };
+    const d = Math.hypot(q.x - v.x, q.y - v.y);
+    if (d > bd) continue;
+    bd = d;
+    best = v;
+  }
+  return best;
 }
 
 /** 선분(segmentsNear의 결과)을 조각으로 바꾼다 */
 export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly number[], owners: readonly string[], p: Pt, aperture: number): NearShapes {
   const n = segs.length / 4;
-  // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
-  const fine = 2.5e-7 * Math.max(Math.abs(p.x) + aperture, Math.abs(p.y) + aperture);
-  const eps = Math.max(aperture * 0.05, fine);
+  const eps = aperture * 0.05;
   const out: NearShapes = { pieces: [], raw: [], eps };
   const at = new Map<Piece, NearPiece>();
   // 선분은 조각의 차례로 온다: 앞에서 찾은 조각부터 본다(꼭짓점이 많은 폴리선에서 선분마다 모든 조각을 훑지 않게)
   let of = '';
   let list: Boxed[] = [];
+  let fuzz = 0;
   let from = 0;
   for (let i = 0; i < n; i++) {
     const a = { x: segs[i * 4]!, y: segs[i * 4 + 1]! };
@@ -82,15 +178,18 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     const handle = owners.length === n ? owners[i]! : '';
     if (handle !== of) {
       of = handle;
-      list = handle ? piecesOf(doc, picker, handle) : [];
+      ({ list, fuzz } = handle ? shapeOf(doc, picker, handle) : { list: [], fuzz: 0 });
       from = 0;
     }
+    // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
+    const fine = Math.max(fuzz, 2.5e-7 * Math.max(Math.abs(p.x) + aperture, Math.abs(p.y) + aperture));
+    const pad = Math.max(eps, fine);
     let best: Piece | null = null;
-    let bd = eps;
+    let bd = pad;
     let t = 0;
     for (let j = 0, k = from; j < list.length; j++, k = k + 1 < list.length ? k + 1 : 0) {
       const { pc, box } = list[k]!;
-      if (Math.min(a.x, b.x) < box.minX - eps || Math.max(a.x, b.x) > box.maxX + eps || Math.min(a.y, b.y) < box.minY - eps || Math.max(a.y, b.y) > box.maxY + eps) continue;
+      if (Math.min(a.x, b.x) < box.minX - pad || Math.max(a.x, b.x) > box.maxX + pad || Math.min(a.y, b.y) < box.minY - pad || Math.max(a.y, b.y) > box.maxY + pad) continue;
       const na = pieceNearest(pc, a);
       const nb = pieceNearest(pc, b);
       const d = Math.max(na.d, nb.d);
@@ -109,7 +208,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     }
     let np = at.get(best);
     if (!np) {
-      np = { pc: best, handle, segs: [], ts: [], sag: 0 };
+      np = { pc: best, handle, segs: [], ts: [], sag: fine };
       at.set(best, np);
       out.pieces.push(np);
     }
@@ -177,6 +276,39 @@ function meet(A: Piece, t0: number, B: Piece, u0: number): { p: Pt; t: number; u
 
 /** 식으로 풀리는 쌍(선·원호끼리, 선과 타원). 나머지는 뉴턴 */
 const closed = (A: Piece, B: Piece): boolean => A.k !== 'nurbs' && B.k !== 'nurbs' && (A.k === 'line' || B.k === 'line' || (A.k === 'arc' && B.k === 'arc'));
+
+/** 화면의 선분 i와 j가 만나는 점(닿기만 하면 null) */
+function drawnCross(s: readonly number[], i: number, j: number): Pt | null {
+  const ax = s[i * 4]!;
+  const ay = s[i * 4 + 1]!;
+  const dx = s[i * 4 + 2]! - ax;
+  const dy = s[i * 4 + 3]! - ay;
+  const ex = s[j * 4 + 2]! - s[j * 4]!;
+  const ey = s[j * 4 + 3]! - s[j * 4 + 1]!;
+  const det = dx * ey - dy * ex;
+  if (!det) return null;
+  const wx = s[j * 4]! - ax;
+  const wy = s[j * 4 + 1]! - ay;
+  const t = (wx * ey - wy * ex) / det;
+  const u = (wx * dy - wy * dx) / det;
+  return t < 0 || t > 1 || u < 0 || u > 1 ? null : { x: ax + dx * t, y: ay + dy * t };
+}
+
+/** 교점마다 그것이 그려진 자리: 화면의 선분끼리 만난 점 가운데 그 교점에 가장 가까운 것(다른 교점에 더 가까우면 null) */
+export function drawnCrossings(segs: readonly number[], A: NearPiece, B: NearPiece, hits: readonly Pt[]): (Pt | null)[] {
+  const out: (Pt | null)[] = hits.map(() => null);
+  for (const i of A.segs)
+    for (const j of B.segs) {
+      const v = drawnCross(segs, i, j);
+      if (!v) continue;
+      const d = (q: Pt) => Math.hypot(q.x - v.x, q.y - v.y);
+      let k = 0;
+      for (let h = 1; h < hits.length; h++) if (d(hits[h]!) < d(hits[k]!)) k = h;
+      const old = out[k];
+      if (hits.length && (!old || d(hits[k]!) < Math.hypot(hits[k]!.x - old.x, hits[k]!.y - old.y))) out[k] = v;
+    }
+  return out;
+}
 
 /** 두 조각의 교점(두 조각의 끝끼리 만나는 자리는 이어진 꼭짓점이라 뺀다). 화면의 선분이 닿은 자리만 */
 export function crossings(segs: readonly number[], A: NearPiece, B: NearPiece, eps: number): Pt[] {

@@ -3,6 +3,7 @@
  * 모두 새 치수 객체를 돌려준다(블록은 부르는 쪽이 다시 만든다).
  */
 import type { CadDocument, DimensionEntity, Vec3 } from '../../core/model';
+import { angularSpan } from '../dim/angular';
 import { dimVars } from '../dim/vars';
 import { applyOverrides } from './override';
 
@@ -173,9 +174,46 @@ export function autoSpacing(doc: CadDocument, base: DimensionEntity): number {
   return 2 * v.txt;
 }
 
+/** 두 치수가 재는 범위가 겹치는지: 나란한 선형 치수는 치수선 방향의 자리, 같은 꼭짓점의 각도 치수는 각도(끝이 맞닿은 것은 겹치지 않는다) */
+function dimsOverlap(a: DimensionEntity, b: DimensionEntity): boolean {
+  if (isLinearDim(a) && isLinearDim(b)) {
+    const u = linearDir(a);
+    const span = (d: DimensionEntity) => {
+      const { d1, d2 } = linearFeetW(d);
+      const s = dot(d1, u);
+      const t = dot(d2, u);
+      return [Math.min(s, t), Math.max(s, t)] as const;
+    };
+    const [a0, a1] = span(a);
+    const [b0, b1] = span(b);
+    return Math.min(a1, b1) - Math.max(a0, b0) > 1e-6 * Math.max(1e-6, Math.min(a1 - a0, b1 - b0));
+  }
+  const p = angularSpan(a);
+  const q = angularSpan(b);
+  if (!p || !q) return true;
+  const tau = 2 * Math.PI;
+  const from = (x: number, y: number) => (((y - x) % tau) + tau) % tau;
+  return from(p.start, q.start) < p.sweep - 1e-6 || from(q.start, p.start) < q.sweep - 1e-6;
+}
+
+/**
+ * 한 줄로 볼 치수끼리 묶는다(756차 — 결정): 이미 같은 치수선(각도 치수는 같은 호 반지름) 위에 있고 재는 범위가 겹치지 않는 치수
+ * (DIMCONTINUE로 이은 줄)는 함께 움직인다. 전에는 이은 줄의 치수마다 한 칸씩 벌려 줄이 계단으로 흩어졌다.
+ * 같은 자리에 겹쳐 놓인 치수(간격 0으로 모은 것)는 전처럼 한 칸씩 벌린다. items는 놓을 차례, seed는 첫 줄에 이미 있는 치수
+ */
+export function dimRows<T extends { d: DimensionEntity; s: number }>(items: readonly T[], seed?: T): T[][] {
+  const rows: T[][] = seed ? [[seed]] : [];
+  for (const it of items) {
+    const row = rows.find((r) => Math.abs(r[0]!.s - it.s) <= 1e-9 * Math.max(1, Math.abs(it.s)) && !r.some((x) => dimsOverlap(x.d, it.d)));
+    if (row) row.push(it);
+    else rows.push([it]);
+  }
+  return rows;
+}
+
 /**
  * 기준 치수와 나란한 선형 치수(또는 같은 꼭짓점의 각도 치수)를 spacing 간격으로 놓는다(0이면 기준 치수선에 맞춘다).
- * 기준 쪽마다 가까운 것부터 차례로 놓는다. 바뀐 치수만 돌려준다(맞지 않는 치수는 skipped).
+ * 기준 쪽마다 가까운 줄부터 차례로 놓는다(한 줄 = dimRows). 바뀐 치수만 돌려준다(맞지 않는 치수는 skipped).
  */
 export function spaceDimensions(base: DimensionEntity, others: readonly DimensionEntity[], spacing: number): { changed: DimensionEntity[]; skipped: DimensionEntity[] } {
   const changed: DimensionEntity[] = [];
@@ -196,16 +234,18 @@ export function spaceDimensions(base: DimensionEntity, others: readonly Dimensio
     }
     for (const sgn of [1, -1]) {
       const side = items.filter((it) => (sgn > 0 ? it.s - sb >= 0 : it.s - sb < 0)).sort((a, b) => Math.abs(a.s - sb) - Math.abs(b.s - sb));
-      side.forEach((it, i) => {
-        const target = sb + sgn * (i + 1) * spacing;
-        const delta = target - it.s;
-        if (Math.abs(delta) < 1e-12) return;
-        const e = extDir(it.d);
-        const k = delta / (dot(e, n) || 1);
-        const c = structuredClone(it.d);
-        c.defPoint = mv(c.defPoint, e, k);
-        if (c.dimType & 128) c.textMid = mv(c.textMid, e, k);
-        changed.push(c);
+      dimRows(side, { d: base, s: sb }).forEach((row, i) => {
+        const target = sb + sgn * i * spacing;
+        for (const it of row) {
+          const delta = target - it.s;
+          if (it.d === base || Math.abs(delta) < 1e-12) continue;
+          const e = extDir(it.d);
+          const k = delta / (dot(e, n) || 1);
+          const c = structuredClone(it.d);
+          c.defPoint = mv(c.defPoint, e, k);
+          if (c.dimType & 128) c.textMid = mv(c.textMid, e, k);
+          changed.push(c);
+        }
       });
     }
     return { changed, skipped };
@@ -214,7 +254,7 @@ export function spaceDimensions(base: DimensionEntity, others: readonly Dimensio
   if (!bv) return { changed, skipped: [...others] };
   const rb = len(sub(bv.arc, bv.c));
   const scale = Math.max(1, rb);
-  const items: { d: DimensionEntity; r: number; v: NonNullable<ReturnType<typeof angularVertex>> }[] = [];
+  const items: { d: DimensionEntity; s: number; v: NonNullable<ReturnType<typeof angularVertex>> }[] = [];
   for (const d of others) {
     if (d.handle === base.handle) continue;
     const v = isAngularDim(d) ? angularVertex(d) : null;
@@ -222,24 +262,26 @@ export function spaceDimensions(base: DimensionEntity, others: readonly Dimensio
       skipped.push(d);
       continue;
     }
-    items.push({ d, r: len(sub(v.arc, v.c)), v });
+    items.push({ d, s: len(sub(v.arc, v.c)), v });
   }
   for (const sgn of [1, -1]) {
-    const side = items.filter((it) => (sgn > 0 ? it.r - rb >= 0 : it.r - rb < 0)).sort((a, b) => Math.abs(a.r - rb) - Math.abs(b.r - rb));
-    side.forEach((it, i) => {
-      const target = Math.max(1e-9, rb + sgn * (i + 1) * spacing);
-      if (Math.abs(target - it.r) < 1e-12) return;
-      const c = structuredClone(it.d);
-      const u = unit(sub(it.v.arc, it.v.c));
-      const q = c[it.v.key];
-      c[it.v.key] = { x: it.v.c.x + u.x * target, y: it.v.c.y + u.y * target, z: q.z };
-      if (c.dimType & 128) {
-        const t = c.textMid;
-        const tu = unit(sub(t, it.v.c), u);
-        const tr = len(sub(t, it.v.c)) + (target - it.r);
-        c.textMid = { x: it.v.c.x + tu.x * tr, y: it.v.c.y + tu.y * tr, z: t.z };
+    const side = items.filter((it) => (sgn > 0 ? it.s - rb >= 0 : it.s - rb < 0)).sort((a, b) => Math.abs(a.s - rb) - Math.abs(b.s - rb));
+    dimRows(side, { d: base, s: rb, v: bv }).forEach((row, i) => {
+      const target = Math.max(1e-9, rb + sgn * i * spacing);
+      for (const it of row) {
+        if (it.d === base || Math.abs(target - it.s) < 1e-12) continue;
+        const c = structuredClone(it.d);
+        const u = unit(sub(it.v.arc, it.v.c));
+        const q = c[it.v.key];
+        c[it.v.key] = { x: it.v.c.x + u.x * target, y: it.v.c.y + u.y * target, z: q.z };
+        if (c.dimType & 128) {
+          const t = c.textMid;
+          const tu = unit(sub(t, it.v.c), u);
+          const tr = len(sub(t, it.v.c)) + (target - it.s);
+          c.textMid = { x: it.v.c.x + tu.x * tr, y: it.v.c.y + tu.y * tr, z: t.z };
+        }
+        changed.push(c);
       }
-      changed.push(c);
     });
   }
   return { changed, skipped };

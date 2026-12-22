@@ -1,13 +1,14 @@
 /**
  * OVERKILL: 중복되거나 겹치는 객체 정리.
- * 1. 중복: 종류·(무시하지 않은) 특성·형상이 공차 안에서 같은 객체. 선과 폴리선은 방향이 반대여도 같다. 먼저 고른 것이 남는다.
+ * 1. 중복: 종류·(무시하지 않은) 특성·형상이 공차 안에서 같은 객체. 선·폴리선·스플라인은 방향이 반대여도, 타원은 장축을 반대로 적었어도
+ *    같다. 먼저 고른 것이 남는다.
  * 2. 같은 직선 위의 선: 다른 선(또는 폴리선의 직선 세그먼트)에 덮인 선은 지우고, 부분 겹침·끝과 끝은 옵션에 따라
- *    먼저 고른 선을 늘리고 나머지를 지운다.
+ *    먼저 고른 선을 늘리고 나머지를 지운다. 공차 안에서 살짝 돌아간 선은 덮인 것과 부분 겹침만 본다.
  * 3. 같은 원 위의 호: 원이나 다른 호(폴리선의 호 세그먼트)에 덮인 호는 지우고, 겹치거나 닿는 호는 합친다(한 바퀴면 원).
  * 4. 폴리선 최적화: 길이 0 세그먼트, 같은 방향으로 이어지는 일직선 정점, 한 호로 합쳐지는 연속 호 정점을 지운다
  *    (정점마다 폭이 다른 폴리선은 건드리지 않는다).
  */
-import type { ArcEntity, CircleEntity, Entity, LineEntity, LwPolylineEntity } from '../../core/model';
+import type { ArcEntity, CircleEntity, EllipseEntity, Entity, LineEntity, LwPolylineEntity } from '../../core/model';
 import { maxOf, minOf } from '../../core/arrays';
 import { tableKey } from '../../core/model';
 import { lwVertices, packLw } from '../../core/lwpoly';
@@ -15,7 +16,7 @@ import type { ArcPiece } from './curve';
 import { TAU, bulgeToSweep, ccwFrom, cross, dist, dot, normAngle, sub, sweepToBulge } from './math';
 import { bulgePieces, cloneEntity, entityPath, inherit, lwVerts } from './path';
 import { planProj, planZ } from './ocs';
-import { reverseEntity } from './query';
+import { reverseEntity, reverseSpline } from './query';
 import type { EditResult } from './types';
 
 export type OverkillProp = 'color' | 'layer' | 'linetype' | 'ltscale' | 'lineweight' | 'transparency' | 'plotstyle' | 'thickness' | 'material';
@@ -115,7 +116,7 @@ function tokens(e: Entity): Tok[] {
 }
 
 /** 방향을 따지지 않는 정규형(선·폴리선은 두 방향 가운데 작은 쪽) */
-function canonical(e: Entity): Tok[] {
+function canonical(e: Entity, tol: number): Tok[] {
   if (e.type === 'LINE') {
     const a = e.start;
     const b = e.end;
@@ -129,15 +130,46 @@ function canonical(e: Entity): Tok[] {
     const t = tokens(r);
     return lexLess(t, f) ? t : f;
   }
+  if (e.type === 'SPLINE' && !e.helix) {
+    const f = tokens(e);
+    const t = tokens(reverseSpline(e));
+    return lexLess(t, f, tol) ? t : f;
+  }
+  if (e.type === 'ELLIPSE') return ellipseTokens(e);
   return tokens(e);
 }
 
-function lexLess(a: Tok[], b: Tok[]): boolean {
+/**
+ * 타원의 정규형(756차): 같은 곡선도 장축을 반대로 적으면 매개변수가 π만큼, 법선을 반대로 적으면(거울상) 매개변수의 부호가 다르다 —
+ * 정한 쪽(흔한 각도에 걸리지 않는 방향)의 장축·법선으로 모은다. 호의 두 끝은 cos·sin으로 적어 0과 2π가 갈리지 않게 한다
+ */
+function ellipseTokens(e: EllipseEntity): Tok[] {
+  const N = e.extrusion ?? { x: 0, y: 0, z: 1 };
+  let a = e.majorAxis;
+  let u0 = e.startParam;
+  let u1 = e.endParam;
+  const full = Math.abs(Math.abs(u1 - u0) - TAU) < 1e-9 || Math.abs(u1 - u0) < 1e-12;
+  const down = N.x * 0.13 + N.y * 0.29 + N.z < 0;
+  if (down) [u0, u1] = [-u1, -u0];
+  if (a.x * 0.955 + a.y * 0.2955 + a.z * 0.13 < 0) {
+    a = { x: -a.x, y: -a.y, z: -a.z };
+    u0 += Math.PI;
+    u1 += Math.PI;
+  }
+  const n = down ? { x: -N.x, y: -N.y, z: -N.z } : N;
+  const out = tokens({ ...e, majorAxis: a, extrusion: undefined, startParam: 0, endParam: 0 });
+  out.push(n.x, n.y, n.z, full ? 'sfull' : 'sarc');
+  if (!full) out.push(Math.cos(u0), Math.sin(u0), Math.cos(u1), Math.sin(u1));
+  return out;
+}
+
+function lexLess(a: Tok[], b: Tok[], tol = 0): boolean {
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
     const x = a[i]!;
     const y = b[i]!;
     if (x === y) continue;
+    if (tol > 0 && typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) <= tol) continue;
     if (typeof x === 'number' && typeof y === 'number') return x < y;
     return String(x) < String(y);
   }
@@ -243,7 +275,7 @@ export function overkill(list: readonly Entity[], opt: OverkillOptions = {}): Ov
   {
     const buckets = new Map<string, { it: Item; tok: Tok[]; first: number }[]>();
     for (const it of items) {
-      const tok = canonical(it.e);
+      const tok = canonical(it.e, tol);
       const sig = it.e.type + '|' + it.pk + '|' + tok.length + '|' + tok.filter((t) => typeof t === 'string').join('|');
       const first = (tok.find((t) => typeof t === 'number') as number | undefined) ?? 0;
       let b = buckets.get(sig);
@@ -407,8 +439,121 @@ function lineOverlaps(
         if (line.length >= 2 && line.some((s) => !s.fixed)) count += collinear(line, tol, combineOverlap, combineEnd, removed, replaced);
       }
     }
+    count += tiltedOverlaps(g, tol, combineOverlap, removed, replaced);
   }
   return count;
+}
+
+/**
+ * 공차 안에서 살짝 돌아간 선(756차): 짧은 쪽의 두 끝이 긴 쪽의 직선에서 공차 안이고 서로 겹치면 같은 직선 위의 선으로 본다. 위의 묶음은 방향이
+ * 1e-7라디안 안이고 원점에서 잰 직선 거리가 공차 안인 것만 모아, 공차를 키워도 조금 돌아간 선은 지워지지 않았다.
+ * 끝과 끝만 닿은 것은 잇지 않는다(결정 — 잘게 나눈 곡선이 펴진다). 공차의 두 배보다 짧은 선은 방향을 알 수 없어 보지 않는다.
+ * g는 방향(th, 0~π) 차례로 줄 선 같은 특성·높이의 선이다
+ */
+function tiltedOverlaps(g: Seg[], tol: number, combineOverlap: boolean, removed: Set<string>, replaced: Map<string, Entity>): number {
+  const n = g.length;
+  if (g.every((s) => s.fixed)) return 0;
+  const lens = g.map((s) => dist(s.a, s.b));
+  /** 방향이 v 이상인 첫 자리 */
+  const at = (v: number) => {
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (g[mid]!.th < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // 방향이 똑같지는 않으면서 공차만큼 돌아간 폭 안인 짝이 있는 선만 고른다 — 흔한 도면은 여기서 끝난다. mark는 짝이 될 수 있는 구간의 차분
+  const shorts: number[] = [];
+  const mark = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const s = g[i]!;
+    if (!(lens[i]! > 2 * tol) || (s.it && removed.has(s.it.e.handle))) continue;
+    const w = Math.asin((2 * tol) / lens[i]!) + 1e-12;
+    // 수평 바로 위와 바로 아래는 이어져 있다(0 = π)
+    const spans: [number, number][] = [[at(s.th - w), at(s.th + w)]];
+    if (s.th - w < 0) spans.push([at(s.th - w + Math.PI), n]);
+    if (s.th + w >= Math.PI) spans.push([0, at(s.th + w - Math.PI)]);
+    const same = at(s.th + 1e-13) - at(s.th - 1e-13);
+    if (spans.reduce((c, [p, q]) => c + Math.max(0, q - p), 0) <= same) continue;
+    shorts.push(i);
+    for (const [p, q] of spans)
+      if (q > p) {
+        mark[p]!++;
+        mark[q]!--;
+      }
+  }
+  if (!shorts.length) return 0;
+  const pool: number[] = [];
+  for (let i = 0, c = 0; i < n; i++) if ((c += mark[i]!) > 0) pool.push(i);
+  const find = segBoxes(pool.map((i) => g[i]!), tol);
+  /** 긴 선 → 그 직선 위의 짧은 선들 */
+  const on = new Map<number, Set<number>>();
+  for (const i of shorts) {
+    const x = g[i]!;
+    const seen = new Set<number>();
+    for (const p of [x.a, x.b])
+      for (const q of find(p)) {
+        const j = pool[q]!;
+        const y = g[j]!;
+        if (j === i || seen.has(j) || lens[j]! < lens[i]! || (x.fixed && y.fixed)) continue;
+        seen.add(j);
+        const d = { x: (y.b.x - y.a.x) / lens[j]!, y: (y.b.y - y.a.y) / lens[j]! };
+        if (Math.abs(cross(d, sub(x.a, y.a))) > tol || Math.abs(cross(d, sub(x.b, y.a))) > tol) continue;
+        const t0 = dot(sub(x.a, y.a), d);
+        const t1 = dot(sub(x.b, y.a), d);
+        if (Math.min(lens[j]!, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) <= tol) continue;
+        let set = on.get(j);
+        if (!set) on.set(j, (set = new Set()));
+        set.add(i);
+      }
+  }
+  let count = 0;
+  // 앞에서 늘린 선은 자리가 달라졌으니 더 견주지 않는다
+  const live = (s: Seg) => s.fixed || !(removed.has(s.it!.e.handle) || replaced.has(s.it!.e.handle));
+  for (const j of [...on.keys()].sort((p, q) => lens[q]! - lens[p]! || g[p]!.rank - g[q]!.rank)) {
+    if (!live(g[j]!)) continue;
+    const group = [g[j]!, ...[...on.get(j)!].map((i) => g[i]!).filter(live)];
+    if (group.length < 2) continue;
+    count += collinear(group, tol, combineOverlap, false, removed, replaced);
+  }
+  return count;
+}
+
+/** 점에서 공차 안에 걸치는 선의 번호를 찾는 상자 나무(위에서부터 긴 쪽으로 반씩 나눈다) */
+function segBoxes(segs: readonly Seg[], tol: number): (p: { x: number; y: number }) => number[] {
+  type Node = { x0: number; y0: number; x1: number; y1: number; ids?: number[]; l?: Node; r?: Node };
+  const build = (ids: number[]): Node => {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const i of ids) {
+      const { a, b } = segs[i]!;
+      x0 = Math.min(x0, a.x, b.x);
+      y0 = Math.min(y0, a.y, b.y);
+      x1 = Math.max(x1, a.x, b.x);
+      y1 = Math.max(y1, a.y, b.y);
+    }
+    if (ids.length <= 8) return { x0, y0, x1, y1, ids };
+    const key = x1 - x0 > y1 - y0 ? (i: number) => segs[i]!.a.x + segs[i]!.b.x : (i: number) => segs[i]!.a.y + segs[i]!.b.y;
+    ids.sort((p, q) => key(p) - key(q));
+    const h = ids.length >> 1;
+    return { x0, y0, x1, y1, l: build(ids.slice(0, h)), r: build(ids.slice(h)) };
+  };
+  const root = build(segs.map((_, i) => i));
+  return (p) => {
+    const out: number[] = [];
+    const stack = [root];
+    for (let b = stack.pop(); b; b = stack.pop()) {
+      if (p.x < b.x0 - tol || p.x > b.x1 + tol || p.y < b.y0 - tol || p.y > b.y1 + tol) continue;
+      if (b.ids) out.push(...b.ids);
+      else stack.push(b.l!, b.r!);
+    }
+    return out;
+  };
 }
 
 function collinear(group: Seg[], tol: number, combineOverlap: boolean, combineEnd: boolean, removed: Set<string>, replaced: Map<string, Entity>): number {

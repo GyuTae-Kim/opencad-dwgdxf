@@ -2474,7 +2474,7 @@ export class App {
     if (!pk || (!wantExt && !wantPar)) return this.dropExtCandidate();
     const ap = this.settings.aperture * this.view.pixelSize();
     const a = wantExt ? findExtAnchor(pk, w, ap) : null;
-    const d = !a && wantPar ? segmentDirAt(pk, w, ap * 0.6) : null;
+    const d = !a && wantPar ? segmentDirAt(this.active!.doc, pk, w, ap * 0.6) : null;
     const key = a ? `e${a.p.x},${a.p.y}` : d ? `p${d.dir.x.toFixed(9)},${d.dir.y.toFixed(9)}` : '';
     if (!key) return this.dropExtCandidate();
     if (this.extCandidate?.key === key) return;
