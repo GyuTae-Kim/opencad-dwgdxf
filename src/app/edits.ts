@@ -101,6 +101,8 @@ export class EditManager {
         (o.kind === 'object' && (o.after ?? o.before)?.type === 'SORTENTSTABLE'),
     );
     if (sum.spaces.size || sum.blocksChanged || sum.tablesChanged || drawVars) this.schedule(st, sum.blocksChanged || sum.tablesChanged || drawVars, tx.rebuildNow || drawVars ? 0 : REBUILD_DELAY);
+    // 마우스 아래 객체의 강조는 바뀌기 전 도형이라 지운다(745차 — 자르기로 잘린 조각이 마우스를 움직일 때까지 굵게 남았다)
+    app.clearHover();
     app.view.requestRender();
     app.scheduleDetail();
     app.refreshSelectionOverlay();

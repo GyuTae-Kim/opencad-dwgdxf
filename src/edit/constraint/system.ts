@@ -434,12 +434,6 @@ export function removeConstraints(store: ConstraintStore, ids: Iterable<number>)
   return { ...store, constraints: cs, userParams: ups, hiddenBars: store.hiddenBars.filter((h) => live.has(h)) };
 }
 
-/** 객체에 걸린 구속 */
-export function constraintsOf(store: ConstraintStore, handles: Iterable<string>): Constraint[] {
-  const hs = new Set(handles);
-  return store.constraints.filter((c) => c.refs.some((r) => hs.has(r.h)));
-}
-
 /** 없는 객체를 가리키는 구속을 지운다 */
 export function pruneStore(doc: CadDocument, store: ConstraintStore): ConstraintStore {
   const dead = store.constraints.filter((c) => c.refs.some((r) => !doc.entityIndex.has(r.h))).map((c) => c.id);

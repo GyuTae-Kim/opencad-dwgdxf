@@ -760,13 +760,16 @@ function tableStyleEditor(doc: CadDocument, title: string, start: TableStyle): P
         },
       },
     ];
-    const grid = h('table', { style: 'width:100%;border-collapse:collapse;margin-top:8px' }, h('tr', {}, h('th', { style: 'text-align:left;color:var(--text-dim);font-weight:500' }, '셀 스타일'), ...kinds.map((k) => h('th', { style: 'text-align:left;padding:2px 4px' }, KIND_LABEL[k]))));
+    const grid = h('table', { class: 'ts-grid', style: 'width:100%;border-collapse:collapse;margin-top:8px' }, h('tr', {}, h('th', { style: 'text-align:left;color:var(--text-dim);font-weight:500' }, '셀 스타일'), ...kinds.map((k) => h('th', { style: 'text-align:left;padding:2px 4px' }, KIND_LABEL[k]))));
     for (const row of rows) {
       const tr = h('tr', {}, h('td', { style: 'color:var(--text-dim);padding-right:6px;white-space:nowrap' }, row.label));
       for (const k of kinds) {
         const el = row.make(k);
         els.set(`${row.label}:${k}`, el);
-        tr.append(h('td', { style: 'padding:2px 4px' }, el));
+        // 고르기 칸 줄은 휴대폰에서 한 칸에 한 줄씩 놓여 셀 종류 이름이 칸 앞에 따로 보인다(745차 — styles.css .ts-grid). 읽기 이름은 칸의 aria-label
+        const pick = el instanceof HTMLSelectElement;
+        if (pick) tr.className = 'ts-pick';
+        tr.append(h('td', { style: 'padding:2px 4px' }, ...(pick ? [h('span', { class: 'ts-kind', 'aria-hidden': 'true' }, KIND_LABEL[k])] : []), el));
       }
       grid.append(tr);
     }

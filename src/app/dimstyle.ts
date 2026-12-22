@@ -649,6 +649,7 @@ function compareDialog(app: App, first: string): void {
   b.value = names.find((n) => tableKey(n) !== tableKey(a.value)) ?? '';
   const out = h('div', { style: 'max-height:50vh;overflow:auto;margin-top:8px' });
   let rows: VarDiff[] = [];
+  const value = (t: string) => h('td', { translate: 'no', style: 'white-space:normal;overflow-wrap:anywhere' }, t);
   const render = () => {
     const va = styleVars(st.doc.dimStyles.get(tableKey(a.value)));
     const vb = b.value ? styleVars(st.doc.dimStyles.get(tableKey(b.value))) : null;
@@ -659,8 +660,8 @@ function compareDialog(app: App, first: string): void {
         'table',
         { class: 'grid' },
         h('thead', {}, h('tr', {}, h('th', {}, '설명'), h('th', {}, '변수'), h('th', { translate: 'no' }, a.value), ...(vb ? [h('th', { translate: 'no' }, b.value)] : []))),
-        // 변수 값은 도면 글(109차 — 문자 스타일·화살촉 블록·선종류 이름이 든다)
-        h('tbody', {}, ...rows.map((r) => h('tr', {}, h('td', {}, r.label), h('td', { style: 'font-family:var(--mono)' }, r.name), h('td', { translate: 'no' }, r.a), ...(vb ? [h('td', { translate: 'no' }, r.b)] : [])))),
+        // 변수 값은 도면 글(109차 — 문자 스타일·화살촉 블록·선종류 이름이 든다). 긴 설명과 이름은 줄을 바꾼다(745차 — 휴대폰에서 둘째 스타일 칸이 표 밖으로 밀렸다)
+        h('tbody', {}, ...rows.map((r) => h('tr', {}, h('td', { style: 'white-space:normal' }, r.label), h('td', { style: 'font-family:var(--mono)' }, r.name), value(r.a), ...(vb ? [value(r.b)] : [])))),
       ),
     );
   };

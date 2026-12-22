@@ -1402,7 +1402,7 @@ export class Shell implements UiHooks {
       const k = clickKind(ev);
       if (k === 'first' || (step && k === 'same')) run();
     };
-    return h('button', { class: 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick });
+    return h('button', { class: step ? 'icon-btn step' : 'icon-btn', title: label, 'aria-label': label, html: icon(name), onclick });
   }
 
   /** 창 크기에 맞춰 배치 클래스를 붙이고, 겹침 리본으로 바뀌거나 돌아올 때 펼침 상태를 맞춘다 */
@@ -2352,6 +2352,8 @@ export class Shell implements UiHooks {
 
   showStart(show: boolean): void {
     this.start.hidden = !show;
+    // 좁은 화면의 제목 막대는 도면을 볼 때와 시작 화면의 단추가 다르다(745차 — styles.css .qat)
+    this.root.classList.toggle('on-start', show);
     if (show) void this.refreshRecent();
     else this.startError.hidden = true;
   }

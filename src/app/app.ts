@@ -52,7 +52,7 @@ import { type Override, parseOverride, runPointOverride } from './osnap-override
 import { type ExtAnchor, findExtAnchor, segmentDirAt } from './snap';
 import { DragGhost, type DropAction, commitDrag, dropMenuItems, pasteDragAsBlock, pressKind } from './dragmove';
 import { Lasso } from './lasso';
-import { CtrlTap, browserKey, composing, ctrlAction, latinName, onceKey, shortcutKey, typedChar } from './keys';
+import { CtrlTap, browserKey, composing, ctrlAction, latinName, onceKey, shortcutKey, textEntry, typedChar } from './keys';
 import { commandLineMenu, commandMenu, idleMenu, osnapItems, showContextMenu } from './ctxmenu';
 import { listGroups } from '../edit/util/groups';
 import {
@@ -281,6 +281,11 @@ export interface Command {
    * 투명이 아닌 명령처럼 앞 명령을 끝낸다(transparent가 참이면 이 값은 보지 않는다)
    */
   quotedTransparent?: boolean;
+  /**
+   * 고른 객체가 그대로 남는 편집(COPY 등 — 745차): 도면을 고쳤으면 끝날 때(Enter·종료·Esc) 고른 것을 푼다. MOVE·ROTATE·MIRROR는 스스로 푼다.
+   * 남겨 두면 다음 편집 명령이 「객체 선택」을 건너뛰고 앞에서 고른 것으로 돌았다
+   */
+  deselect?: boolean;
   run(ctx: CommandContext, arg?: string): Promise<void> | void;
 }
 
@@ -738,7 +743,8 @@ export class App {
     }
     for (const c of this.commands.values()) {
       const n = c.name.toUpperCase();
-      if ((n.startsWith(p) || c.title.includes(prefix)) && !seen.has(n)) {
+      // 제목은 글자가 있을 때만 찾는다(745차 — 수 「0」·「1」이 제목 속 수에 걸려 CMDDIA·SNAPSTYL이 돌았다)
+      if ((n.startsWith(p) || (/\p{L}/u.test(prefix) && c.title.includes(prefix))) && !seen.has(n)) {
         seen.add(n);
         out.push({ name: c.name, title: c.title, score: n === p ? 0 : 2 + n.length });
       }
@@ -782,6 +788,7 @@ export class App {
     if (nested) this.request = null;
     const ctrl = new AbortController();
     if (!nested) this.running = { name: c.name, ctrl };
+    const undoAt = this.active?.session?.undoTop();
     // 뒤로 단추(398차 — 휴대폰 뒤로 가기)는 명령 진행 중이면 Esc처럼 명령을 그만둔다(명령행 Esc·휴대폰 카드 ✕와 같은 길) — 바깥 명령 하나에 하나, 끝날 때 거둔다
     const offBack = nested ? null : closeOnBack(() => this.cmd.escape());
     this.lastCommand = c.name;
@@ -829,6 +836,8 @@ export class App {
       } else {
         if (this.running?.ctrl === ctrl) this.running = null;
         if (!this.running) this.resetCommandUi();
+        // 다른 명령이 이어받았으면(ctrl을 멈춤) 그 명령이 고른 것을 쓰므로 두고, 아무것도 고치지 않고 그만두었으면 고른 것도 그대로
+        if (c.deselect && !ctrl.signal.aborted && this.active?.session?.undoTop() !== undoAt) this.clearSelection();
       }
     }
   }
@@ -2287,7 +2296,8 @@ export class App {
     return null;
   }
 
-  private clearHover(): void {
+  /** 마우스 아래 객체의 강조를 지운다(다음 움직임에 다시 고른다). 편집으로 도형이 바뀐 뒤에도 부른다(edits.ts — 745차) */
+  clearHover(): void {
     if (this.hoverHandle) {
       this.hoverHandle = null;
       this.view.overlay.hover = null;
@@ -3583,6 +3593,11 @@ export class App {
     const t = ev.target as HTMLElement | null;
     const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
     const inCmd = t === this.cmd.input;
+    // Ctrl(⌘) 단축키가 그 칸의 글 고치기인지(745차): 글 칸이면 그 칸의 키. 명령행은 친 글이 있을 때만 — 비었으면 도면의 키(명령·좌표를 자판으로 친 뒤,
+    // 문자 편집을 Enter로 마친 뒤 초점이 명령행에 남아 Ctrl+Z·Y·A·C·X가 아무 일도 하지 않았다). 붙여넣기는 비어도 명령행의 글 붙여넣기 그대로
+    // (AutoCAD PASTECLIP: 커서가 명령행에 있으면 글을 그 프롬프트에 붙인다)
+    const pasting = textEntry(t);
+    const ownText = pasting && !(inCmd && !this.cmd.input.value);
     const mod = ev.ctrlKey || ev.metaKey;
     if (ev.key === 'Shift') this.setShift(true);
     // 대화상자·메뉴 안의 키는 그 상자가 받는다(글자가 뒤의 명령행으로 가거나, Enter가 단추 대신 명령을 끝내지 않게)
@@ -3593,7 +3608,7 @@ export class App {
     // 키를 누르고 있으면(브라우저가 keydown을 repeat로 거듭 보낸다 — 384차): 처음 누름을 메뉴·상자가 받은 키의 되풀이(heldElsewhere)와
     // 켜고 끄기·한 번만 할 일(keys.ts onceKey — F2·F7·Ctrl+G·Ctrl+O·Ctrl+S 등)의 되풀이는 처음 누름이 막은 브라우저 기본 동작(저장·인쇄 창 등)만 막고 버린다.
     // 전에는 되풀이마다 뒤집혀 손을 뗀 때 상태가 우연이었고, 열기·저장·플롯 창과 명령을 거듭 불렀다
-    if (this.heldElsewhere(ev) || (ev.repeat && onceKey(ev, typing, inCmd))) {
+    if (this.heldElsewhere(ev) || (ev.repeat && onceKey(ev, ownText, inCmd))) {
       ev.preventDefault();
       return;
     }
@@ -3602,7 +3617,7 @@ export class App {
     // Ctrl 제도 보조·입력 키(글을 고치는 다른 입력란에서는 그 입력란의 키).
     // 휴대폰 보기 모드는 보기만(250차): Ctrl+K 하이퍼링크 넣기는 도면을 고쳐 받지 않는다(아무것도 하지 않고 기본 동작도 막지 않음 — 247차 Ctrl+X·V 꼴).
     // 처음 화면(연 도면 없음)의 Ctrl/⌘+0은 브라우저 확대 되돌리기(392차 — 정리할 도면 화면이 없다. 전에는 전체 화면을 불러 키운 화면을 되돌리지 못했다)
-    const ca = !typing || inCmd ? ctrlAction(ev) : null;
+    const ca = !ownText || inCmd ? ctrlAction(ev) : null;
     if (ca && !('run' in ca && ((this.viewOnly && ca.run === 'HYPERLINK') || (!this.active && ca.run === 'CLEANSCREENON')))) {
       ev.preventDefault();
       this.ctrlKey(ca, inCmd, ev.repeat);
@@ -3660,7 +3675,7 @@ export class App {
       // 적힌 글자가 먼저, 한글·키릴 자판은 같은 자리의 키(377차 — shortcutKey: 한글 Ctrl+Shift+ㅋ도 다시 하기)
       const k = shortcutKey(ev);
       // 보기 모드는 보기 모드에서 되돌린 단계만 다시 한다(251차 — viewStep, 밖이면 아무것도 하지 않고 기본 동작도 막지 않음)
-      if (k === 'z' && !typing && this.viewStep(true)) {
+      if (k === 'z' && !ownText && this.viewStep(true)) {
         ev.preventDefault();
         void this.run('REDO');
         return;
@@ -3671,19 +3686,19 @@ export class App {
         return;
       }
       // 도면층 상태 관리자(저장·복원이 도면을 고침)는 보기 모드에서 열지 않는다(250차)
-      if (k === 'l' && !typing && !this.viewOnly) {
+      if (k === 'l' && !ownText && !this.viewOnly) {
         ev.preventDefault();
         void this.run('LAYERSTATE');
         return;
       }
       // Ctrl+Shift+C = 기준점을 사용하여 복사, Ctrl+Shift+V = 블록으로 붙여넣기(AutoCAD와 같다 — 249차 전에는 Shift를 거르는 아래 Ctrl+C·V 갈래 안에 있어 닿지 않았다).
       // 조건은 Ctrl+C·Ctrl+V와 같다: 복사는 고른 객체가 있을 때(보기 모드도), 붙여넣기는 보기 모드가 아닐 때, 글 칸에서는 그 칸의 키
-      if (k === 'c' && !typing && this.active?.selection.size) {
+      if (k === 'c' && !ownText && this.active?.selection.size) {
         ev.preventDefault();
         void this.run('COPYBASE');
         return;
       }
-      if (k === 'v' && !typing && !this.viewOnly) {
+      if (k === 'v' && !pasting && !this.viewOnly) {
         ev.preventDefault();
         void this.run('PASTEBLOCK');
         return;
@@ -3693,13 +3708,13 @@ export class App {
       // 적힌 글자가 먼저, 한글·키릴·かな 자판은 같은 자리의 키, 숫자 줄은 물리 키(377차 — shortcutKey: 한글 Ctrl+ㅋ 되돌리기·AZERTY Ctrl+& 특성)
       const k = shortcutKey(ev);
       // 등각평면 전환. 보기 모드는 바꾸지 않는다(251차 — F5와 같음, 아무것도 하지 않고 기본 동작도 막지 않음 — 250차 Ctrl+K 꼴)
-      if (k === 'e' && !typing && this.active && !this.viewOnly) {
+      if (k === 'e' && !ownText && this.active && !this.viewOnly) {
         ev.preventDefault();
         cycleIsoPlane(this);
         return;
       }
       // 최대화한 뷰포트에서 다음 뷰포트로(최대화 중이 아니면 브라우저 새로 고침 그대로)
-      if (k === 'r' && !typing && maximized(this.active)) {
+      if (k === 'r' && !ownText && maximized(this.active)) {
         ev.preventDefault();
         void this.run('VPMAXNEXT');
         return;
@@ -3715,12 +3730,12 @@ export class App {
         return;
       }
       // 보기 모드는 보기 모드에서 한 단계(도면층 시트의 켜고 끄기 등)만 되돌리고 다시 한다(251차 — 편집 화면에서 한 편집은 건드리지 않음)
-      if (k === 'z' && !typing && this.viewStep(false)) {
+      if (k === 'z' && !ownText && this.viewStep(false)) {
         ev.preventDefault();
         void this.run('U');
         return;
       }
-      if (k === 'y' && !typing && this.viewStep(true)) {
+      if (k === 'y' && !ownText && this.viewStep(true)) {
         ev.preventDefault();
         void this.run('REDO');
         return;
@@ -3731,13 +3746,13 @@ export class App {
         return;
       }
       // 휴대폰 보기 모드는 보기만(247차): 키보드가 붙은 태블릿에서도 잘라내지 않는다(복사는 그대로)
-      if ((k === 'c' || (k === 'x' && !this.viewOnly)) && !typing && this.active?.selection.size) {
+      if ((k === 'c' || (k === 'x' && !this.viewOnly)) && !ownText && this.active?.selection.size) {
         ev.preventDefault();
         void this.run(k === 'c' ? 'COPYCLIP' : 'CUTCLIP');
         return;
       }
       // 보기 모드는 붙여넣지 않는다(247차 — 삽입점을 측정 띠로 물어 객체가 들어갔다)
-      if (k === 'v' && !typing && !this.viewOnly) {
+      if (k === 'v' && !pasting && !this.viewOnly) {
         ev.preventDefault();
         void this.run('PASTECLIP');
         return;
@@ -3752,7 +3767,7 @@ export class App {
         this.cmd.el.hidden = !this.cmd.el.hidden;
         return;
       }
-      if (k === '2' && !typing && !this.viewOnly) {
+      if (k === '2' && !ownText && !this.viewOnly) {
         // 디자인센터 열기·닫기(AutoCAD와 같다). 다른 도면의 블록·스타일을 넣는 창이라 보기 모드에서는 열지 않는다(250차)
         ev.preventDefault();
         void this.run('ADCENTER');
@@ -3763,7 +3778,7 @@ export class App {
         void this.run('PLOT');
         return;
       }
-      if (k === 'a' && !typing) {
+      if (k === 'a' && !ownText) {
         ev.preventDefault();
         void this.run('SELECTALL');
         return;

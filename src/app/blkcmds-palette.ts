@@ -27,6 +27,7 @@ const STYLE = `
 .bp-tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
 .bp-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px}
 .bp-bar input,.bp-bar select{flex:1;min-width:0}
+.bp-bar select{flex-basis:auto;max-width:100%;field-sizing:content}
 .bp-bar select ~ input{flex-basis:100%}
 .bp-grid{flex:1;overflow:auto;padding:6px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;user-select:none}
 .bp-item{display:flex;flex-direction:column;align-items:center;width:86px;padding:4px;border-radius:4px;cursor:pointer;border:1px solid transparent}

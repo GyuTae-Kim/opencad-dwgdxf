@@ -23,7 +23,7 @@ const STYLE = `
 .page-fields .mgr-cols .mgr-row:has(> select) > span{flex-basis:112px}
 .plot-dev .mgr-row:has(> select) > span{flex-basis:auto}
 }
-.mgr-group{border:1px solid var(--border-soft);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin:0}
+.mgr-group{border:1px solid var(--border-soft);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin:0;min-width:0}
 .mgr-group legend{padding:0 4px;color:var(--text-dim);font-size:12px}
 .mgr-cols{display:flex;gap:10px;flex-wrap:wrap}
 .mgr-cols > *{flex:1;min-width:200px}

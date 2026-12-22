@@ -85,6 +85,11 @@ def main(out):
             "dimclrt": 2,
         },
     )
+    # 현재 치수 스타일도 ISO-25로(ezdxf setup=True는 머리글을 EZDXF 스타일(DIMLFAC 100·DIMTXT 0.25)로 두어, 이 도면에 새로 넣은 치수가 100배 값·보이지 않는 글이 됐다)
+    doc.dimstyles.get("ISO-25").copy_to_header(doc)
+    doc.header["$DIMBLK"] = ""
+    # 대칭한 문자가 뒤집히지 않게(AutoCAD 새 도면의 처음 값)
+    doc.header["$MIRRTEXT"] = 0
     dim_attr = {"layer": "치수"}
     msp.add_linear_dim(base=(0, -12), p1=(0, 0), p2=(w, 0), dimstyle="ISO-25", dxfattribs=dim_attr).render()
     msp.add_linear_dim(base=(-12, 0), p1=(0, 0), p2=(0, h), angle=90, dimstyle="ISO-25", dxfattribs=dim_attr).render()
@@ -143,7 +148,8 @@ def main(out):
     # ---- 배치: A3 가로, 표제란, 뷰포트 1:1
     lay = doc.layouts.new("A3 도면")
     lay.page_setup(size=(420, 297), margins=(10, 10, 10, 10), units="mm")
-    lay.add_viewport(center=(160, 160), size=(290, 200), view_center_point=(140, 30), view_height=200, dxfattribs={"layer": "뷰포트"})
+    # 정면도 왼쪽 치수(x = -14)부터 볼트 이름(x = 282)까지 1:1로 담는다
+    lay.add_viewport(center=(160, 160), size=(300, 200), view_center_point=(135, 30), view_height=200, dxfattribs={"layer": "뷰포트"})
     lay.add_lwpolyline([(0, 0), (400, 0), (400, 277), (0, 277)], close=True, dxfattribs={"layer": "표제란", "lineweight": 70})
     tb = [(230, 0), (400, 0), (400, 40), (230, 40)]
     lay.add_lwpolyline(tb, close=True, dxfattribs={"layer": "표제란"})

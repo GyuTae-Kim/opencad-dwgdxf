@@ -1,6 +1,6 @@
 /**
  * 동적 블록 참조 명령: DYNPROPS(대화상자), -DYNPROPS(명령행), RESETBLOCK(블록 재설정).
- * 그립·특성 팔레트에 붙이는 도우미(dynGripsOf, dynGripEdit, dynPaletteGroup)도 여기서 낸다.
+ * 그립·특성 팔레트에 붙이는 도우미(dynGripEdit, dynPaletteGroup)도 여기서 낸다.
  *
  * 값을 바꾸면 참조가 새 익명 표현 블록(*U…)을 가리키고 참조 캐시가 바뀐다(명령 취소 한 단계).
  */
@@ -10,7 +10,6 @@ import {
   type AlignTarget,
   type DynChange,
   type DynEditResult,
-  type DynGrip,
   type DynProperty,
   MSG_SAME,
   MSG_UNSUPPORTED,
@@ -148,18 +147,6 @@ const kwLabel = (s: string) => s.replace(/[[\]()/]/g, ' ').replace(/\s+/g, ' ').
 // ---------------------------------------------------------------------------
 // 그립(앱의 그립 목록·GRIPEDIT에 붙인다)
 // ---------------------------------------------------------------------------
-
-/** 선택한 객체가 동적 참조면 그 매개변수 그립 */
-export function dynGripsOf(app: App, handle: string): DynGrip[] {
-  const st = app.active;
-  const ins = st ? insertOf(app, handle) : null;
-  if (!st || !ins) return [];
-  try {
-    return dynGrips(st.doc, ins);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * 정렬 그립을 q 근처로 끌 때 맞출 곡선: 집기 상자 안의 곡선 객체(이 참조는 빼고) 중 가장 가까운 것의 가장 가까운 점과 접선.

@@ -752,6 +752,7 @@ export function registerModifyCommands(app: App): void {
   app.register({
     name: 'COPY',
     aliases: ['CO', 'CP'],
+    deselect: true,
     title: '복사',
     async run(ctx) {
       const st = app.active!;
