@@ -6,6 +6,7 @@
 import type { TextStyle } from '../../core/model';
 import { latinFamilyOf, strokeFace } from '../../text/fonts';
 import { isShxFont } from '../../text/layout';
+import { LINE_STEP } from '../../text/linestep';
 import { parseMText, type Run } from '../../text/mtext';
 import { type GlyphTable, MONO, SANS, SERIF } from './glyphs';
 
@@ -153,7 +154,7 @@ export const measureText: MeasureText = (mtext, height, style) => {
       if (run.stack) x = placeStack(run, x, y, height, hs, wf, table, box);
       else x = placeCodes(run.text, x, y, hs, wf, table, box);
     }
-    y -= height * (5 / 3);
+    y -= height * LINE_STEP;
   }
   if (!(box.maxX >= box.minX)) return { w: 0, h: 0 };
   return { w: box.maxX - box.minX, h: box.maxY - box.minY };

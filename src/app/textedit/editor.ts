@@ -21,6 +21,7 @@ import { pickColor } from '../ui/colorpick';
 import { closeOnBack, focusVisible, form, h, holdDrag, parseDecimal, showMenu, type MenuItem } from '../ui/dom';
 import type { Pt } from '../view';
 import { type RenderCtx, ZWSP, fmtCss, fmtOfNode, getSel, readDoc, renderDoc, setSel } from './dom';
+import { LINE_STEP } from '../../text/linestep';
 import { installEditorStyle } from './style';
 
 export interface EditorInit {
@@ -382,7 +383,8 @@ export class TextEditor {
       entityColor: this.entityColor(),
       fieldValue: (c) => this.fieldValue(c),
       measureText: this.init.measure ?? '<>',
-      attachment: this.props.attachment,
+      // 한 줄 문자는 고른 자리맞추기 — 짧은 글도 상자의 최소 폭 안에서 그려질 자리에 보이게(756차 — 전에는 늘 왼쪽)
+      attachment: this.init.just ? ([1, 2, 3, 1, 2][this.init.just.h] ?? 1) : this.props.attachment,
       lineSpacing: this.props.lineSpacingFactor,
     };
   }
@@ -424,6 +426,18 @@ export class TextEditor {
     this.box.style.color = rc.entityColor;
     this.box.style.lineHeight = String(Math.max(1, 1.1667 * (this.props.lineSpacingStyle === 2 ? 1 : 1) * this.props.lineSpacingFactor));
     this.before = M.cloneDoc(this.doc);
+  }
+
+  /** 중간(M) 자리맞추기 점의 높이(문자 높이의 배) — 그리기와 같은 값(내림 글자가 있으면 내림 부분까지 든 가운데 — 756차, 전에는 늘 대문자 높이의 가운데) */
+  private middle(): number {
+    try {
+      const p = this.props;
+      const at = { x: 0, y: 0 };
+      const text = M.plainText(this.doc, (c) => this.fieldValue(c));
+      return this.app!.text.layoutText({ text, insert: at, alignPoint: at, height: 1, rotation: 0, widthFactor: 1, oblique: 0, generation: 0, halign: 4, valign: 0, style: this.app!.active?.doc.textStyles.get(tableKey(p.style)) }).middle ?? 0.5;
+    } catch {
+      return 0.5; // 글꼴이 없으면 대문자 높이의 가운데
+    }
   }
 
   /** 화면 자리(카메라가 바뀌면 다시) */
@@ -478,8 +492,8 @@ export class TextEditor {
       if (this.init.baseline) {
         // 상자 위에서 기준선까지 2 + 0.925em. 대문자 높이 0.7em, 내림 0.2em
         const j = this.init.just ?? { h: 0, v: 0 };
-        tx = j.h === 1 || j.h === 4 ? '-50%' : j.h === 2 ? '-100%' : '-4px';
-        const lift = j.h === 4 || j.v === 2 ? 0.35 : j.v === 3 ? 0.7 : j.v === 1 ? -0.2 : 0;
+        tx = j.h === 1 || j.h === 4 ? '-50%' : j.h === 2 ? 'calc(-100% + 4px)' : '-4px';
+        const lift = j.h === 4 ? 0.7 * this.middle() : j.v === 2 ? 0.35 : j.v === 3 ? 0.7 : j.v === 1 ? -0.2 : 0;
         ty = `${-(2 + (0.925 - lift) * fpx).toFixed(1)}px`;
       } else {
         const att = p.attachment;
@@ -1198,7 +1212,7 @@ export class TextEditor {
     } catch {
       /* 아래 대략 */
     }
-    return this.doc.paras.length * p.height * 1.667 * p.lineSpacingFactor;
+    return this.doc.paras.length * p.height * LINE_STEP * p.lineSpacingFactor;
   }
 
   /** 필드 삽입(Ctrl+F) */

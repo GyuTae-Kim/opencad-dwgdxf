@@ -213,7 +213,7 @@ describe('MTEXT·TEXT 명령', () => {
     await settle();
     const texts = [...h.doc.entityIndex.values()].filter((x): x is TextEntity => x.type === 'TEXT');
     expect(texts.map((t) => t.text)).toEqual(['첫 줄', '둘째 줄']);
-    expect(texts[1]!.insert.y).toBeCloseTo(-2.5 * 1.667 * 1);
+    expect(texts[1]!.insert.y).toBeCloseTo(-2.5 * (5 / 3));
     expect(document.querySelector('.te-box')).toBeNull();
     expect(h.app.busyCommand).toBeNull();
   });

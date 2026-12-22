@@ -93,7 +93,7 @@ describe('TEXT·MTEXT·INSERT의 현재 고도(206차)', () => {
     const t = model<TextEntity>(h.doc, 'TEXT');
     expect(t.map((e) => e.text)).toEqual(['첫 줄', '둘째 줄']);
     expect(xyz(t[0]!.insert)).toEqual([10, 20, 5]);
-    expect(xyz(t[1]!.insert)).toEqual([10, +(20 - 3 * 1.667).toFixed(6), 5]);
+    expect(xyz(t[1]!.insert)).toEqual([10, +(20 - 3 * (5 / 3)).toFixed(6), 5]);
     expect(t[0]!.alignPoint).toBeUndefined();
     h.st.session.undo();
     expect(model(h.doc, 'TEXT')).toHaveLength(0);

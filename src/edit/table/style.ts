@@ -8,6 +8,7 @@
 import type { CadColor, CadDocument, DictionaryObject, GenericObject, RawTag } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { decodeCadEscapes } from '../../core/codepage';
+import { LINE_STEP } from '../../text/linestep';
 
 export type CellKind = 'title' | 'header' | 'data';
 
@@ -297,5 +298,5 @@ export function currentTableStyle(doc: CadDocument): TableStyleEntry | null {
 /** 행 높이: 문자 줄 수(줄 간격 = 문자 높이 × 5/3)와 위아래 여백 */
 export function rowHeightForLines(lines: number, textHeight: number, vMargin: number): number {
   const n = Math.max(1, Math.floor(lines));
-  return textHeight + (n - 1) * textHeight * (5 / 3) + 2 * vMargin;
+  return textHeight + (n - 1) * textHeight * LINE_STEP + 2 * vMargin;
 }

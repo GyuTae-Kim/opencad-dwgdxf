@@ -58,6 +58,7 @@ import { newGroup } from './annoscale-core';
 import type { Camera } from './docstate';
 import { PHONE_WIDTH } from './ui/layout';
 import { escapeMText, numberContext } from '../edit/field/evaluate';
+import { LINE_STEP } from '../text/linestep';
 
 
 // ---------------------------------------------------------------------------
@@ -81,7 +82,7 @@ function measurer(app: App, doc: CadDocument): (text: string, height: number, wi
     try {
       const lay = app.text.layoutMText({ text, height, width, attachment: 1, lineSpacingStyle: 1, lineSpacingFactor: 1, style: doc.textStyles.get(tableKey(textStyle)) });
       // 글자 상자는 글꼴마다 위아래 여유가 달라 줄 수로 센다(줄 간격 = 높이 × 5/3)
-      const step = height * (5 / 3);
+      const step = height * LINE_STEP;
       const lines = Math.max(1, Math.round((lay.maxY - lay.minY - height) / step) + 1);
       return height + (lines - 1) * step;
     } catch {

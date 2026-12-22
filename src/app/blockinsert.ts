@@ -27,6 +27,7 @@ import { ft } from './filetext';
 import { uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
 import { currentUcs, dirToUcs, toWcs, typedDirection, ucsBox } from './ucs';
+import { LINE_STEP } from '../text/linestep';
 
 type MakeAttribs = (def: BlockDef, ins: Vec3, scale: Vec3, rot: number, values: Map<string, string>, handle: string) => AttribEntity[];
 
@@ -440,7 +441,7 @@ function attdefDialog(st: DocState, v: AttdefForm, prevAtt: AttribEntity | null)
 
 /** 이전 속성 정의 아래 줄의 자리(같은 자리맞추기·스타일·높이·회전, 줄 간격 = 높이 × 5/3) */
 export function belowPrevious(prev: AttribEntity): { insert: Vec3; alignPoint?: Vec3 } {
-  const d = prev.height * (5 / 3);
+  const d = prev.height * LINE_STEP;
   const dx = Math.sin(prev.rotation) * d;
   const dy = -Math.cos(prev.rotation) * d;
   const mv = (p: Vec3): Vec3 => ({ x: p.x + dx, y: p.y + dy, z: p.z });

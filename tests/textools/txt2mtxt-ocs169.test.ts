@@ -102,6 +102,6 @@ describe('TXT2MTXT의 −Z 문자(169차)', () => {
     expect(xy(m.insert)).toEqual([0, 7.5]);
     expect(m.insert.z).toBe(0);
     expect(m.extrusion).toBeUndefined();
-    expect(m.lineSpacingFactor).toBeCloseTo(5 / (1.667 * 2.5), 12);
+    expect(m.lineSpacingFactor).toBeCloseTo(5 / ((5 / 3) * 2.5), 12);
   });
 });

@@ -16,6 +16,7 @@ import { type EditorResult, TextEditor, openTextEditor } from './editor';
 import { ft } from '../filetext';
 import { promptAngle } from '../polar';
 import { shownDirection, typedDirection, ucsAngle } from '../ucs';
+import { LINE_STEP } from '../../text/linestep';
 
 /** 찍은 점(X·Y) + Z. TEXT·MTEXT는 Z에 현재 고도를 준다(206차) */
 const v3 = (p: Pt, z = 0) => ({ x: p.x, y: p.y, z });
@@ -257,7 +258,7 @@ export function registerTextCommands(app: App): void {
       const elev = currentElevation(app);
       // 정렬(A)·맞춤(F)은 한 줄만(AutoCAD와 같다: 두 끝점이 그 줄의 것)
       const single = just.h === 3 || just.h === 5;
-      const step = height * 1.667;
+      const step = height * LINE_STEP;
       let at: Pt = p1;
       // 도면 위 한 줄 편집기(DOM이 없는 곳 — 스크립트 시험 — 에서는 명령행만)
       const ed = typeof document !== 'undefined' && (app as { view?: unknown }).view ? new TextEditor(app, { mode: 'text', label: '단일 행 문자', text: '', height, style: base.style, at, rotation: rot, baseline: true, just, keepOnOutside: true, color: props.color, layer: props.layer, ctx, fields: true }) : null;
@@ -424,7 +425,7 @@ export function registerTextCommands(app: App): void {
               }
               if (n > 0) {
                 // 간격두기(거리): 기본 줄 간격(문자 높이의 5/3)에 대한 비율로
-                lsFactor = n / (height * 1.667);
+                lsFactor = n / (height * LINE_STEP);
                 break;
               }
               ctx.print('비율(예: 1.5x) 또는 간격두기 거리를 입력하십시오.', 'err');

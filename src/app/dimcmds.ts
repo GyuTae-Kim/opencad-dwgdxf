@@ -854,7 +854,8 @@ export function registerDimCommands(app: App): void {
     const step = (Number(raw.DIMDLI) || 0) * scale;
     let prev = base;
     let origin = baseline ? base[baseKey] : base.defPoint3;
-    const steps: number[] = [];
+    // 만든 치수마다 되돌릴 것: 작업 수와 만들기 전의 앞 치수·원점(명령 취소(U) 뒤 다음 치수가 지운 치수에서 이어지지 않게 — 756차)
+    const steps: { n: number; prev: DimensionEntity; origin: Vec3 }[] = [];
     // 각도 기준선의 첫 치수 호 반지름(그다음은 DIMDLI만큼씩 바깥으로)
     let angularRadius = angularSpan(base)?.R ?? 0;
     for (;;) {
@@ -922,14 +923,18 @@ export function registerDimCommands(app: App): void {
         } else refs = pt === 6 ? [null, pointRef(app, r)] : [baseline ? inheritedRef(app, base, baseKey) : inheritedRef(app, prev, 'defPoint3'), pointRef(app, r)];
         const label = baseline ? 'DIMBASELINE' : 'DIMCONTINUE';
         const n = addDimension(app, ctx, d, label, refs);
-        steps.push(n);
+        steps.push({ n, prev, origin });
         prev = d;
         if (!baseline) origin = d.defPoint3;
         continue;
       }
       if ('keyword' in r && r.keyword === 'U') {
-        const n = steps.pop();
-        if (n) st.session.undoLastStep(ctx.group, n);
+        const last = steps.pop();
+        if (last) {
+          st.session.undoLastStep(ctx.group, last.n);
+          prev = last.prev;
+          origin = last.origin;
+        }
         continue;
       }
       if ('enter' in r || ('keyword' in r && r.keyword === 'S')) {

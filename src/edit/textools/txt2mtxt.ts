@@ -3,7 +3,7 @@
  *
  * - 결합(기본): 줄 순서는 위치(첫 문자의 방향으로 위 → 아래, 같은 줄이면 왼쪽 → 오른쪽) 또는 선택 순서.
  *   첫 줄의 문자 스타일·높이·회전·도면층·색을 쓰고, 첫 줄 글자 틀의 왼쪽 위(모두 가운데·오른쪽 맞춤이면 가운데 위·오른쪽 위)를
- *   삽입점으로 한다. 줄 간격은 줄 기준선 사이의 평균 거리(정확하게, 1.667 × 높이 × 계수).
+ *   삽입점으로 한다. 줄 간격은 줄 기준선 사이의 평균 거리(정확하게, 5/3 × 높이 × 계수).
  *   높이·폭 비율·기울기가 첫 줄과 다른 줄은 \H·\W·\Q 서식으로 그 값을 지닌다.
  * - 자동 줄바꿈: 켜면 줄을 빈칸으로 이어 한 문단으로 만들고 가장 긴 줄의 폭을 여러 줄 문자 폭으로 한다.
  *   끄면 줄마다 문단(\P)이고 폭 0(줄바꿈 없음).
@@ -20,6 +20,7 @@ import type { CadDocument, Entity, MTextEntity, TextEntity, Vec3 } from '../../c
 import { maxOf, minOf } from '../../core/arrays';
 import { tableKey } from '../../core/model';
 import { drawnTextHeight } from '../../text/layout';
+import { LINE_STEP } from '../../text/linestep';
 import { TOGGLE_OVERLINE, TOGGLE_STRIKE, TOGGLE_UNDERLINE, parseTextString } from '../../text/mtext';
 import { type Affine, affApply, affLin, dot3 } from '../geom/math';
 import { frameOf, isNaturalExt, isPlanarExt, planProj, planZ } from '../geom/ocs';
@@ -211,7 +212,7 @@ function combineLines(lines: Line[], opt: Txt2MtxtOptions): MTextEntity {
       ds.push(Math.abs((a.ox - b.ox) * vx + (a.oy - b.oy) * vy));
     }
     const d = ds.reduce((x, y) => x + y, 0) / ds.length;
-    if (d > 1e-9) factor = Math.min(4, Math.max(0.25, d / (1.667 * h)));
+    if (d > 1e-9) factor = Math.min(4, Math.max(0.25, d / (LINE_STEP * h)));
   }
   // 맞춤: 모두 가운데면 가운데 위, 모두 오른쪽이면 오른쪽 위, 아니면 왼쪽 위
   const hj = lines.every((l) => l.hj === 1) ? 1 : lines.every((l) => l.hj === 2) ? 2 : 0;

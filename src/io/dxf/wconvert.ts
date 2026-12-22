@@ -26,6 +26,7 @@ import type { WriteContext } from './wcontext';
 import { fitCount, leaderCount, leaderVertices, splineCtrl } from '../../core/flat3';
 import { mtextPlainLines } from '../mtextplain';
 import { oldTableXData } from '../../edit/table/entity';
+import { LINE_STEP } from '../../text/linestep';
 import { type MLeaderNames, UNDERLAY_DROPPED, base, blockInsert, explodeMLeaderWith, meshPolyface, mleaderNames, polyline, unwritable, v } from '../mlexplode';
 
 export { mtextPlainLines };
@@ -224,7 +225,7 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
     case 'MTEXT': {
       const lines = mtextPlainLines(e.text);
       const dir = e.direction ? Math.atan2(e.direction.y, e.direction.x) : e.rotation;
-      const step = e.height * 1.6667 * (e.lineSpacingFactor || 1);
+      const step = e.height * LINE_STEP * (e.lineSpacingFactor || 1);
       const out: TextEntity[] = [];
       const col = (e.attachment - 1) % 3;
       const halign = (col === 0 ? 0 : col === 1 ? 1 : 2) as TextEntity['halign'];

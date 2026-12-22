@@ -101,6 +101,13 @@ export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle
   for (const pc of path.pieces) out.push({ pc: A ? affinePiece(pc, A) : pc, handle });
 }
 
+/** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */
+export function curveSlack(picker: Picker, aperture: number): number {
+  // 스플라인은 나눔 공차를 가운데 점으로만 재므로 두 배로
+  const s = 2 * (picker.curveTol || 0);
+  return s > aperture * 0.1 ? s : 0;
+}
+
 /**
  * 커서 p 근처의 가상 교차점: 조준창 4배 안에 있는 객체의 조각 중 늘린 곡선이 조준창 안을 지나는 것끼리의 교점(조준창 안).
  * 같은 조각끼리는 보지 않는다(서로 다른 객체·같은 폴리선의 다른 구간)
@@ -108,10 +115,12 @@ export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle
 export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: number): AppPoint[] {
   const reach = aperture * 4;
   const all: { pc: Piece; handle: string }[] = [];
-  for (const c of picker.candidates(p.x, p.y, reach).slice(0, 200)) {
+  // 크게 확대하면 화면의 꺾은선이 곡선에서 벗어난 만큼 넓게 고르고 곡선으로 거른다(756차)
+  const wide = reach + curveSlack(picker, aperture);
+  for (const c of picker.candidates(p.x, p.y, wide).slice(0, 200)) {
     const e = picker.entity(c.handle);
     // 화면 형상(캐시)으로 먼저 거른다: 조준창 4배 밖의 객체는 조각을 만들지 않는다
-    if (!e || picker.distance(c.handle, p.x, p.y) > reach) continue;
+    if (!e || picker.distance(c.handle, p.x, p.y) > wide) continue;
     collectPieces(doc, e, null, c.handle, 0, all);
     if (all.length > 4000) break;
   }
