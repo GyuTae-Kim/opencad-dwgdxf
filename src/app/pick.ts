@@ -10,26 +10,29 @@ import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
 
-export function expandDisplayList(dl: DisplayList): OverlayGeom {
+const NONE: [number, number] = [0, 0];
+
+/** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만 */
+export function expandDisplayList(dl: DisplayList, only?: EntityBox): OverlayGeom {
   const segs: number[] = [];
   const tris: number[] = [];
-  for (const c of dl.chunks) {
-    for (const [buf, n] of [
-      [c.segs, c.segCount],
-      [c.tsegs, c.tsegCount],
-    ] as const) {
+  for (const c of only ? (only.chunk === undefined ? [] : [dl.chunks[only.chunk]!]) : dl.chunks) {
+    for (const [buf, [from, n]] of [
+      [c.segs, only ? (only.seg ?? NONE) : [0, c.segCount]],
+      [c.tsegs, only ? (only.tseg ?? NONE) : [0, c.tsegCount]],
+    ] as [ArrayBuffer, [number, number]][]) {
       const f = new Float32Array(buf);
-      for (let i = 0; i < n; i++) {
+      for (let i = from; i < from + n; i++) {
         const o = i * SEG_STRIDE;
         segs.push(f[o]! + c.ox, f[o + 1]! + c.oy, f[o + 2]! + c.ox, f[o + 3]! + c.oy);
       }
     }
-    for (const [buf, n] of [
-      [c.tris, c.triCount],
-      [c.ttris, c.ttriCount],
-    ] as const) {
+    for (const [buf, [from, n]] of [
+      [c.tris, only ? (only.tri ?? NONE) : [0, c.triCount]],
+      [c.ttris, only ? (only.ttri ?? NONE) : [0, c.ttriCount]],
+    ] as [ArrayBuffer, [number, number]][]) {
       const f = new Float32Array(buf);
-      for (let i = 0; i < n * 3; i++) {
+      for (let i = from * 3; i < (from + n) * 3; i++) {
         const o = i * TRI_STRIDE;
         tris.push(f[o]! + c.ox, f[o + 1]! + c.oy);
       }
@@ -37,9 +40,11 @@ export function expandDisplayList(dl: DisplayList): OverlayGeom {
   }
   const gs = dl.glyphs;
   const inst = new Float32Array(gs.instances);
+  const own = only ? new Set(only.glyphs) : null;
   for (const r of gs.runs) {
     const g = gs.glyphs[r.glyph]!;
     for (let k = r.start; k < r.start + r.count; k++) {
+      if (own && !own.has(k)) continue;
       const o = k * GLYPH_STRIDE;
       const a = inst[o]!;
       const b = inst[o + 1]!;

@@ -91,8 +91,22 @@ export class SpaceScene {
   }
 }
 
+/** 세부 장면(깊이 확대 — detail.ts)으로 그릴 것 */
+export interface RegionOptions {
+  /** 확대해 보는 네모(모형 좌표). 곡선은 이 안에서 tolerance를 지키고, 그림은 이 안 것만 담는다 */
+  focus: [number, number, number, number];
+  /** 해치 무늬도 이 안만(촘촘해서 성기게 그린 해치를 원래 간격으로) */
+  hatchRegion?: [number, number, number, number];
+  /** 배치 뷰포트의 선종류 배율 · 주석 축척(psltscale.ts) */
+  ltFactor?: number;
+  annoScale?: string;
+  annoAllVisible?: boolean;
+}
+
 /**
  * 편집 덧그림: 기본 장면을 다시 만들기 전까지 바뀐 객체만 따로 그린다(기본 장면 위에).
+ * region을 주면 기본 장면을 대신하는 세부 장면이다: 기본 장면과 같은 순서 · 투명도로 그린다(757차 — 전에는 모두 같은 깊이라 가리기나 채운 해치가
+ * 확대하면 선 아래로 갔다)
  */
 export class OverlayScene {
   gpu: GpuScene;
@@ -100,11 +114,17 @@ export class OverlayScene {
   readonly styles: StyleTable;
   readonly layerNames: string[];
   readonly entities: EntityBox[];
+  private boxes: Map<string, EntityBox> | null = null;
 
-  constructor(renderer: GLRenderer, doc: CadDocument, list: readonly Entity[], text: TextEngine, space: string, tolerance?: number, images?: ReadonlySet<string>, pdfPages?: ReadonlyMap<string, readonly [number, number]>, hatchRegion?: [number, number, number, number]) {
-    const b = new SceneBuilder(doc, { text, tolerance, images, pdfPages, hatchRegion });
-    b.prepare(space);
-    this.source = b.buildEntities(list);
+  constructor(renderer: GLRenderer, doc: CadDocument, list: readonly Entity[], text: TextEngine, space: string, tolerance?: number, images?: ReadonlySet<string>, pdfPages?: ReadonlyMap<string, readonly [number, number]>, region?: RegionOptions) {
+    const b = new SceneBuilder(doc, { text, tolerance, images, pdfPages, ...region });
+    if (region) {
+      const want = new Set(list);
+      this.source = b.buildRegion(space, (_i, e) => want.has(e));
+    } else {
+      b.prepare(space);
+      this.source = b.buildEntities(list);
+    }
     this.styles = b.styles;
     this.layerNames = b.layers.map((l) => tableKey(l.name));
     this.entities = this.source.entities;
@@ -115,6 +135,11 @@ export class OverlayScene {
     const layers = this.layerNames.map((n) => layerOf(n) ?? { name: n, rgb: 0, aci: 7, hasRgb: false, on: true, frozen: false, lineweight: -3, transparency: 255, plot: true });
     const frozen = vpFrozen ? new Set(this.layerNames.map((n, i) => (vpFrozen.has(n) ? i : -1)).filter((i) => i >= 0)) : undefined;
     return resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: frozen, plot: plot ? { style: plot } : undefined });
+  }
+
+  boxOf(handle: string): EntityBox | undefined {
+    this.boxes ??= new Map(this.entities.map((b) => [b.handle, b]));
+    return this.boxes.get(handle);
   }
 
   /** 그래픽 문맥을 되찾은 뒤 다시 올린다(편집 덧그림·깊이 확대 세부 장면 — 408차) */

@@ -13,7 +13,8 @@ import earcut from 'earcut';
 import { GLRenderer, type GpuScene, type ViewXf } from '../render/webgl';
 import type { Camera, DocState, Tile } from './docstate';
 import type { LoadPreview } from './loadpreview';
-import { type OverlayScene, type PaperInfo, type ViewportXf, layoutViewports, paperInfo, viewportXf } from './scene';
+import { type DetailScene, detailShows, viewportVisible } from './detail';
+import { type PaperInfo, type ViewportXf, layoutViewports, paperInfo, viewportXf } from './scene';
 import type { DisplayList } from '../render/displaylist';
 import { AIM_HOLD_MS, MENU_HOLD_MS, aimCoverGap, aimPoint } from './aim';
 import { type Box, placeLabel, placeTip } from './overlay-place';
@@ -354,8 +355,25 @@ export class CadView {
     return drew;
   }
 
-  /** 깊이 확대용 세부 장면(앱이 만들고 버린다). region 안이고 편집 세대가 같을 때만 기본 장면 대신 그린다 */
-  detail: { docId: number; space: string; gen: number; region: [number, number, number, number]; scale: number; scene: OverlayScene } | null = null;
+  /** 깊이 확대용 세부 장면(detail.ts가 만들고 버린다). region 안이고 편집 세대가 같을 때만 기본 장면 대신 그린다 */
+  detail: DetailScene | null = null;
+  /** 배치의 세부 장면(757차): 뷰포트 핸들마다 모형, 빈 열쇠는 종이 공간 */
+  readonly layoutDetails = new Map<string, DetailScene>();
+
+  /** 화소 배율(CSS 픽셀 하나에 장치 픽셀 몇 개) */
+  get pixelRatio(): number {
+    return this.dpr;
+  }
+
+  /** 배치를 볼 때 종이 1이 몇 CSS 픽셀인지와 보이는 종이 범위(모형 공간으로 들어가 있어도) */
+  paperView(): { scale: number; visible: [number, number, number, number] } {
+    this.paperCam = true;
+    try {
+      return { scale: this.camera().scale, visible: this.visibleRect() };
+    } finally {
+      this.paperCam = false;
+    }
+  }
 
   on(events: ViewEvents): void {
     this.events = events;
@@ -955,7 +973,7 @@ export class CadView {
     const xf = this.viewXf(cam, a);
     const vis = this.visibleRect(cam, a);
     const d = this.detail;
-    const useDetail = active && !!d && d.docId === s.docId && d.space === s.space && d.gen === s.gen && d.region[0] <= vis[0] && d.region[1] <= vis[1] && d.region[2] >= vis[2] && d.region[3] >= vis[3];
+    const useDetail = active && !!d && detailShows(d, s, s.space, vis);
     // 외부 참조(밑그림)
     const toScreenM = (x: number, y: number): [number, number] => [((x - cam.cx) * cam.scale + a.x + a.w / 2) * this.dpr, (-(y - cam.cy) * cam.scale + a.y + a.h / 2) * this.dpr];
     this.drawXrefs(useDetail ? d!.scene.source : scene.source, xf, 3.78 * this.dpr, dark, bg, scene.styleData(s.sceneLayers(s.space), 'model', dark, bg, this.lwDisplay), toScreenM);
@@ -1024,8 +1042,14 @@ export class CadView {
       const paperStyles = scene.styleData(s.sceneLayers(space), 'paper', false, 0xffffff, this.lwDisplay);
       // 종이 공간의 외부 참조(도곽 등)
       this.drawXrefs(scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number]);
-      r.setStyles(paperStyles);
-      r.draw(scene.gpu, this.viewXf(), { lwScale, visible: this.visibleRect() });
+      const d = this.layoutDetails.get('');
+      if (d && detailShows(d, s, space, this.visibleRect())) {
+        r.setStyles(d.scene.styleData((k) => s.layers.get(k), false, 0xffffff, this.lwDisplay));
+        r.draw(d.scene.gpu, this.viewXf(), { lwScale, visible: this.visibleRect() });
+      } else {
+        r.setStyles(paperStyles);
+        r.draw(scene.gpu, this.viewXf(), { lwScale, visible: this.visibleRect() });
+      }
     }
     this.drawOverlayScene(space, this.viewXf(), lwScale, false, 0xffffff);
   }
@@ -1095,7 +1119,13 @@ export class CadView {
         r.setStyles(styles);
       }
     }
-    r.draw(model.gpu, xf, { lwScale, visible: vis });
+    const d = this.layoutDetails.get(vp.handle);
+    const seen = d ? viewportVisible(vx, this.visibleRect()) : null;
+    if (d && seen && detailShows(d, this.state!, MODEL_SPACE, seen)) {
+      const layerOf = (k: string) => vm.layers[layerIdx.get(k) ?? -1] ?? this.state!.layers.get(k);
+      r.setStyles(d.scene.styleData(layerOf, false, 0xffffff, this.lwDisplay, vx.frozen.size ? vx.frozen : undefined));
+      r.draw(d.scene.gpu, xf, { lwScale, visible: vis });
+    } else r.draw(model.gpu, xf, { lwScale, visible: vis });
     this.drawOverlayScene(MODEL_SPACE, xf, lwScale, false, 0xffffff, vx.frozen, vis);
     if (vx.clip) r.stencilClip(null);
   }

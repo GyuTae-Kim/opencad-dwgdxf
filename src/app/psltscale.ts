@@ -152,6 +152,12 @@ function baseModel(st: DocState, base: SpaceScene): ViewportModel {
   return { scene: base, layers: st.sceneLayers(MODEL_SPACE), index: st.sceneLayerIndex(MODEL_SPACE) };
 }
 
+/** 뷰포트에 쓸 변형(기본 장면을 그대로 쓰면 배율 1) — 세부 장면(detail.ts)이 같은 무늬 · 주석 축척으로 그린다 */
+export function viewportSpec(st: DocState, vx: ViewportXf): VariantSpec {
+  const base = st.scenes.get(MODEL_SPACE);
+  return wanted(st, base) ? variantSpec(st, vx, base) : { f: 1, anno: null, vis: true };
+}
+
 /**
  * 뷰포트에서 쓸 모형 장면. 알맞은 변형이 없으면(앱이 주어졌을 때) 만들기를 시작하고, 그동안은 기본 장면을 준다.
  */

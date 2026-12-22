@@ -38,11 +38,12 @@ import { builtinArrow } from '../../render/arrows';
 import { hatchLoops, hatchRings, patternSegments, userPattern } from '../../render/hatch';
 import { ringsCross } from '../../render/hatchcover';
 import { drawnTextHeight } from '../../text/layout';
-import { type Affine, affMul, affRotate, affScale, affTranslate, normAngle, norm3, cross3 } from './math';
+import { type Affine, affApply, affMul, affRotate, affScale, affTranslate, normAngle, norm3, cross3 } from './math';
 import { arcFrom, cloneEntity, freshEntity, inherit, lineFrom, makeEllipse, makeSpline, polyVerts } from './path';
 import { lwCount } from '../../core/lwpoly';
 import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from './ocs';
-import { type EditResult, MSG, type TransformOptions } from './types';
+import { transformEntity } from './transform';
+import { type EditResult, MSG, type TransformOptions, allocBlockName } from './types';
 import { dropExplodeSources, mapBlockContents } from './xannot';
 import { metrics, mtextDir } from './xtext';
 import { mlineDrawing } from '../mline/draw';
@@ -266,24 +267,34 @@ function explodeInsert(e: InsertEntity, doc: CadDocument, partial: boolean, attr
   const sx = e.scale.x || 1;
   const sy = e.scale.y || 1;
   const sz = e.scale.z || 1;
+  const place = affMul(affTranslate(e.insert.x, e.insert.y), affRotate(e.rotation));
   const { rows, cols, cut } = minsertGrid(e);
   if (cut && !partial) return { message: '칸이 너무 많은 다중 삽입은 분해하지 않았습니다(원본은 그대로입니다).' };
   // 동적 블록 표현(*U)에서 가시성 상태로 숨은(60) 객체는 분해 결과에 넣지 않는다(AutoCAD와 같다)
   const dynRep = /^\*U/i.test(e.block);
   // EXPLODE(definitions)는 블록 정의의 ATTDEF를 모두 그대로 옮긴다(상수·숨김 깃발 포함 — 정의는 태그로 보인다)
   const defs = attribs === 'definitions';
-  const content = b.entities.filter((c) => (defs || !(c.type === 'ATTDEF' && !((c as AttribEntity).attFlags & 2))) && !(dynRep && c.invisible));
-  const out: Entity[] = [];
+  const all = b.entities.filter((c) => (defs || !(c.type === 'ATTDEF' && !((c as AttribEntity).attFlags & 2))) && !(dynRep && c.invisible));
+  const opt: TransformOptions = { mirrorText: true, exact: true, mirrorHatch: true, dz: planZ(e.extrusion, e.insert.z) - b.basePoint.z * sz };
   const blocks: NonNullable<EditResult['blocks']> = [];
+  // 가로세로 축척이 다른 참조 속의 돌린 참조는 기울어져 축척과 회전으로 나타낼 수 없다 → 익명 블록 *E에 모아 같은 축척으로 참조하고, 그런 것뿐이면
+  // 분해하지 않는다(757차 — EXPLODE 도움말 「collected into an anonymous block (named with a "*E" prefix)」. 전에는 가장 가까운 축척·회전으로 바꿔 그림이 틀어졌다)
+  const lin = affMul(P, affMul(affRotate(e.rotation), affScale(sx, sy)));
+  const skewed = partial || Math.abs(sx) === Math.abs(sy) ? [] : all.filter((c) => c.type === 'INSERT' && transformEntity(c, lin, doc, opt).message === MSG.shear);
+  if (skewed.length && skewed.length === all.length && !e.attribs.length) return { message: MSG.cannotExplode };
+  const content = skewed.length ? all.filter((c) => !skewed.includes(c)) : all;
+  let rest: string | undefined;
+  if (skewed.length) {
+    const kept = mapBlockContents(skewed, affTranslate(0, 0), doc, {}, false);
+    rest = allocBlockName(doc, '*E');
+    blocks.push(...kept.blocks, { name: rest, handle: '', recordHandle: '', basePoint: { ...b.basePoint }, flags: 1, entities: kept.ents });
+  }
+  const out: Entity[] = [];
   let message: string | undefined;
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
-      const local = affMul(
-        affTranslate(e.insert.x, e.insert.y),
-        affMul(affRotate(e.rotation), affMul(affTranslate(c * e.columnSpacing, r * e.rowSpacing), affMul(affScale(sx, sy), affTranslate(-b.basePoint.x, -b.basePoint.y)))),
-      );
-      const A = affMul(P, local);
-      const opt: TransformOptions = { mirrorText: true, exact: true, mirrorHatch: true, dz: planZ(e.extrusion, e.insert.z) - b.basePoint.z * sz };
+      const cell = affMul(place, affTranslate(c * e.columnSpacing, r * e.rowSpacing));
+      const A = affMul(P, affMul(cell, affMul(affScale(sx, sy), affTranslate(-b.basePoint.x, -b.basePoint.y))));
       const res = mapBlockContents(
         defs ? content : content.map((x) => (x.type === 'ATTDEF' ? attdefAsText(x as AttribEntity) : x)),
         A,
@@ -293,10 +304,11 @@ function explodeInsert(e: InsertEntity, doc: CadDocument, partial: boolean, attr
       );
       // 옮길 수 없는 내용(원본 ACIS 자료가 있는 영역·3D 솔리드·곡면, 모르는 객체 등)은 버리지 않는다(163차, Autodesk EXPLODE 도움말 — 블록은 한 단계씩
       // 분해하고, 비균등 축척 블록에서 분해할 수 없는 객체는 *E 익명 블록으로 모아 참조하며 모두 그러면 참조를 분해하지 않는다). ACIS 형상은 새 핸들로
-      // 복사하면 원본 본문을 잃어 *E 블록으로 모으지 않고, 잘리는 다중 삽입처럼 거부하고 원본을 남긴다. 조회(partial)는 옮길 수 있는 내용만 본다
+      // 복사하면 원본 본문을 잃어 *E 블록으로 모으지 않고(기울어지는 참조만 모은다 — 757차), 잘리는 다중 삽입처럼 거부하고 원본을 남긴다. 조회(partial)는 옮길 수 있는 내용만 본다
       if (res.lost && !partial) return { message: res.lost };
       pushAll(out, res.ents);
       pushAll(blocks, res.blocks);
+      if (rest) out.push({ ...inherit(e), type: 'INSERT', block: rest, insert: { ...affApply(cell, { x: 0, y: 0 }), z: e.insert.z }, scale: { ...e.scale }, rotation: e.rotation, extrusion: e.extrusion && { ...e.extrusion }, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] });
       if (res.message && !message) message = res.message;
     }
   // 속성 → 현재 값의 문자(EXPLODE는 값을 지운다)

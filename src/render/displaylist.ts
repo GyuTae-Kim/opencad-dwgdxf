@@ -371,6 +371,27 @@ function firstPerEntity(g: GrowBuffer, from: number, stride: number, depthAt: nu
   return w;
 }
 
+/** 선분에서 네모 안에 든 부분 [x0, y0, x1, y1]. 만나지 않으면 null. 안에 든 끝점은 그대로 둔다 */
+function segmentInBox(x0: number, y0: number, x1: number, y1: number, b: readonly [number, number, number, number]): [number, number, number, number] | null {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let a = 0;
+  let c = 1;
+  for (const [p, q] of [
+    [-dx, x0 - b[0]],
+    [dx, b[2] - x0],
+    [-dy, y0 - b[1]],
+    [dy, b[3] - y0],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else if (p < 0) a = Math.max(a, q / p);
+    else c = Math.min(c, q / p);
+  }
+  if (a > c) return null;
+  return [a > 0 ? x0 + dx * a : x0, a > 0 ? y0 + dy * a : y0, c < 1 ? x0 + dx * c : x1, c < 1 ? y0 + dy * c : y1];
+}
+
 /**
  * 객체 하나의 그림을 임시로 모았다가(월드 좌표, double) 범위가 정해지면 알맞은 묶음에 넣는다.
  * 수백만 객체에서도 객체마다 작은 JS 배열·객체를 만들지 않게 임시 그림과 글리프 인스턴스는 형식 배열에 둔다.
@@ -426,7 +447,13 @@ export class DisplayListBuilder {
   constructor(
     private readonly transparent: (style: number) => boolean,
     private readonly small = false,
+    focus?: readonly [number, number, number, number],
   ) {
+    if (focus) {
+      const w = (focus[2] - focus[0]) / 10;
+      const h = (focus[3] - focus[1]) / 10;
+      this.frame = { box: [focus[0] - w, focus[1] - h, focus[2] + w, focus[3] + h], ox: (focus[0] + focus[2]) / 2, oy: (focus[1] + focus[3]) / 2 };
+    }
     const boxes = small ? 16 : 1024;
     this.boxB = new Float64Array(4 * boxes);
     this.boxR = new Int32Array(PACK * boxes);
@@ -438,6 +465,12 @@ export class DisplayListBuilder {
     this.tempSegs = new TempPieces(5, small ? 64 : 256);
     this.tempTris = new TempPieces(9, small ? 16 : 64);
   }
+
+  /**
+   * 확대해 보는 네모의 세부 장면(757차): 선분은 네모(가장자리의 굵은 선 끝이 보이지 않게 10분의 1 넓힘)에 걸친 데만 담고 묶음 원점은 모두 네모 가운데.
+   * 보통 묶음은 원점이 객체 크기의 128배까지 떨어져, 1000짜리 선의 끝이 0.004까지 반올림된다(확대하면 몇 픽셀)
+   */
+  private readonly frame: { box: [number, number, number, number]; ox: number; oy: number } | null = null;
 
   /** 끝난 객체들이 그린 선분·삼각형 수 */
   private drawnDone = 0;
@@ -593,6 +626,14 @@ export class DisplayListBuilder {
   }
 
   private rawSegment(x0: number, y0: number, x1: number, y1: number, style: number): void {
+    if (this.frame) {
+      const q = segmentInBox(x0, y0, x1, y1, this.frame.box);
+      if (!q) {
+        this.idle++;
+        return;
+      }
+      [x0, y0, x1, y1] = q;
+    }
     const t = this.tempSegs;
     if (t.n === t.s.length && !this.growTemp(t)) return;
     const n = t.n;
@@ -845,7 +886,7 @@ export class DisplayListBuilder {
     let ch = slot === undefined ? undefined : this.live[slot];
     if (!ch || ch.size > MAX_CHUNK) {
       // 새 묶음을 잡은 뒤에 옛 묶음을 넘긴다(못 잡으면 아무것도 바뀌지 않는다)
-      const fresh = new ChunkBuilder(`${level}:${ix}:${iy}`, (ix + 0.5) * cell, (iy + 0.5) * cell, this.chunkCount, level, this.small);
+      const fresh = new ChunkBuilder(`${level}:${ix}:${iy}`, this.frame?.ox ?? (ix + 0.5) * cell, this.frame?.oy ?? (iy + 0.5) * cell, this.chunkCount, level, this.small);
       this.chunkCount++;
       if (ch) this.done.push(ch);
       ch = fresh;

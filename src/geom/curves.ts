@@ -34,6 +34,33 @@ export function ccwSweep(a0: number, a1: number): number {
   return s;
 }
 
+/** 확대해 보는 네모(곡선의 좌표계)와 그 안에서 지킬 정밀도(757차). 조각 수의 상한에 걸린 큰 곡선도 네모 안은 이만큼 매끈하다 */
+export interface CurveFocus {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  tol: number;
+}
+
+/** 매개변수 a → b의 현이 네모를 지나며 곡선에서 tol보다 벌어지면 반씩 나눠, 사이에 넣을 점(at의 결과)을 차례로 넘긴다 */
+export function focusPoints<P extends ArrayLike<number>>(f: CurveFocus, at: (t: number) => P, a: number, b: number, emit: (p: P) => void): void {
+  const go = (t0: number, p: P, t1: number, q: P, depth: number): void => {
+    const t = (t0 + t1) / 2;
+    const m = at(t);
+    const dx = q[0]! - p[0]!;
+    const dy = q[1]! - p[1]!;
+    const len = Math.hypot(dx, dy);
+    const s = len > 0 ? Math.abs(dx * (m[1]! - p[1]!) - dy * (m[0]! - p[0]!)) / len : Math.hypot(m[0]! - p[0]!, m[1]! - p[1]!);
+    if (!(s > f.tol) || depth > 40) return;
+    if (Math.max(p[0]!, q[0]!, m[0]!) + s < f.minX || Math.min(p[0]!, q[0]!, m[0]!) - s > f.maxX || Math.max(p[1]!, q[1]!, m[1]!) + s < f.minY || Math.min(p[1]!, q[1]!, m[1]!) - s > f.maxY) return;
+    go(t0, p, t, m, depth + 1);
+    emit(m);
+    go(t, m, t1, q, depth + 1);
+  };
+  go(a, at(a), b, at(b), 0);
+}
+
 /** 반시계 호. includeStart가 거짓이면 첫 점을 뺀다. */
 export function arcPoints(
   cx: number,
@@ -44,10 +71,13 @@ export function arcPoints(
   tol: number,
   out: number[] = [],
   includeStart = true,
+  focus?: CurveFocus,
 ): number[] {
   const n = arcSegments(r, sweep, tol);
+  const at = (a: number): [number, number] => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
   for (let i = includeStart ? 0 : 1; i <= n; i++) {
     const a = a0 + (sweep * i) / n;
+    if (focus && i) focusPoints(focus, at, a0 + (sweep * (i - 1)) / n, a, (q) => out.push(q[0], q[1]));
     out.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
   }
   return out;
@@ -69,6 +99,7 @@ export function ellipsePoints(
   tol: number,
   out: number[] = [],
   includeStart = true,
+  focus?: CurveFocus,
 ): number[] {
   const a = Math.hypot(mx, my);
   const ux = a ? mx / a : 1;
@@ -80,17 +111,21 @@ export function ellipsePoints(
   if (Math.abs(sweep - TAU) < 1e-9 || Math.abs(sweep) < 1e-12) sweep = TAU;
   else sweep = ccwSweep(p0, p1);
   const n = arcSegments(a, sweep, tol);
-  for (let i = includeStart ? 0 : 1; i <= n; i++) {
-    const t = p0 + (sweep * i) / n;
+  const at = (t: number): [number, number] => {
     const c = Math.cos(t);
     const s = Math.sin(t);
-    out.push(cx + mx * c + vx * s, cy + my * c + vy * s);
+    return [cx + mx * c + vx * s, cy + my * c + vy * s];
+  };
+  for (let i = includeStart ? 0 : 1; i <= n; i++) {
+    const t = p0 + (sweep * i) / n;
+    if (focus && i) focusPoints(focus, at, p0 + (sweep * (i - 1)) / n, t, (q) => out.push(q[0], q[1]));
+    out.push(...at(t));
   }
   return out;
 }
 
 /** 볼록도(bulge)가 있는 선분을 나눈다. 끝점은 넣고 시작점은 넣지 않는다. */
-export function bulgePoints(x0: number, y0: number, x1: number, y1: number, bulge: number, tol: number, out: number[]): void {
+export function bulgePoints(x0: number, y0: number, x1: number, y1: number, bulge: number, tol: number, out: number[], focus?: CurveFocus): void {
   if (Math.abs(bulge) < 1e-12) {
     out.push(x1, y1);
     return;
@@ -115,11 +150,7 @@ export function bulgePoints(x0: number, y0: number, x1: number, y1: number, bulg
   const cx = mx + nx * h * side;
   const cy = my + ny * h * side;
   const a0 = Math.atan2(y0 - cy, x0 - cx);
-  const n = arcSegments(r, Math.abs(theta), tol);
-  for (let i = 1; i <= n; i++) {
-    const a = a0 + (theta * i) / n;
-    out.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
-  }
+  arcPoints(cx, cy, r, a0, theta, tol, out, false, focus);
   // 마지막 점은 정확한 끝점
   out[out.length - 2] = x1;
   out[out.length - 1] = y1;
@@ -146,7 +177,7 @@ export function bulgePolylinePoints(vs: readonly BulgeVertex[], closed: boolean,
 }
 
 /** bulgePolylinePoints와 같다. 정점은 평탄 좌표 [x, y, 볼록, …] */
-export function bulgeFlatPoints(vs: ArrayLike<number>, closed: boolean, tol: number): number[] {
+export function bulgeFlatPoints(vs: ArrayLike<number>, closed: boolean, tol: number, focus?: CurveFocus): number[] {
   const out: number[] = [];
   const n = (vs.length / 3) | 0;
   if (!n) return out;
@@ -155,7 +186,7 @@ export function bulgeFlatPoints(vs: ArrayLike<number>, closed: boolean, tol: num
   for (let i = 0; i < last; i++) {
     const a = i * 3;
     const b = ((i + 1) % n) * 3;
-    bulgePoints(vs[a]!, vs[a + 1]!, vs[b]!, vs[b + 1]!, vs[a + 2]!, tol, out);
+    bulgePoints(vs[a]!, vs[a + 1]!, vs[b]!, vs[b + 1]!, vs[a + 2]!, tol, out, focus);
   }
   return out;
 }
@@ -258,7 +289,7 @@ export function clampedKnots(nCtrl: number, degree: number): number[] {
 }
 
 /** NURBS를 나눈다. 결과는 3D 점 [x, y, z, …] */
-export function nurbsPoints(degree: number, knots: readonly number[], ctrl: readonly Vec3[], weights: readonly number[] | undefined, tol: number): number[] {
+export function nurbsPoints(degree: number, knots: readonly number[], ctrl: readonly Vec3[], weights: readonly number[] | undefined, tol: number, focus?: CurveFocus): number[] {
   const out: number[] = [];
   const n = ctrl.length;
   if (n === 0) return out;
@@ -287,10 +318,14 @@ export function nurbsPoints(degree: number, knots: readonly number[], ctrl: read
     }
     const m = Math.min(64, Math.max(p === 2 ? 4 : 6, Math.ceil(Math.sqrt(len / Math.max(tol, 1e-12)) * 0.8)));
     const startI = out.length === 0 ? 0 : 1;
+    const at = (u: number): [number, number, number] => {
+      const q = deBoor(p, U, ctrl, weights, Math.min(Math.max(u, u0), u1));
+      return [q.x, q.y, q.z];
+    };
     for (let i = startI; i <= m; i++) {
       const u = a + ((b - a) * i) / m;
-      const q = deBoor(p, U, ctrl, weights, Math.min(Math.max(u, u0), u1));
-      out.push(q.x, q.y, q.z);
+      if (focus && i) focusPoints(focus, at, a + ((b - a) * (i - 1)) / m, u, (q) => out.push(...q));
+      out.push(...at(u));
     }
   }
   return out;

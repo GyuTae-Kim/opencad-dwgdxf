@@ -2639,16 +2639,26 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
   .mv-sub {
     margin-top: 0;
   }
+  .mview-card.is-notice,
   .mview-card.is-result {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
+  /* 찾지 못한 참조 파일 안내도 한 줄로(757차 — 전에는 카드가 도면 칸의 46%에서 잘려 「파일 고르기」 아래쪽이 카드 밖으로 나갔다) */
+  .mview-card.is-notice > .mv-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+  }
   /* 칸 차례는 DOM·Tab 차례(몸 · 닫기 · 동작 — 세로 화면의 몸 | 닫기 / 동작 줄과 같은 차례, 440차 WCAG 3.2.3·2.4.3).
      전에는 몸 | 동작 | 닫기라 Tab이 닫기 → 다시 재기로 보이는 차례와 갈렸다 */
+  .mview-card.is-notice > .mv-acts,
   .mview-card.is-result > .mv-acts {
     grid-column: 3;
     grid-row: 1;
     align-self: center;
   }
+  .mview-card.is-notice > .mv-close,
   .mview-card.is-result > .mv-close {
     grid-column: 2;
     grid-row: 1;

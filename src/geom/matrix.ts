@@ -185,6 +185,14 @@ export function planarScale(m: Mat): number {
   return Math.sqrt(Math.abs(det)) || Math.hypot(m[0]!, m[4]!) || 1;
 }
 
+/** XY 평면에서 가장 많이 늘어나는 배율(곡선 정밀도용, 757차). 가로세로 배율이 같으면 planarScale과 같은 값 */
+export function maxStretch(m: Mat): number {
+  const sum = m[0]! ** 2 + m[1]! ** 2 + m[4]! ** 2 + m[5]! ** 2;
+  const det = Math.abs(m[0]! * m[5]! - m[1]! * m[4]!);
+  if (!(sum - 2 * det > sum * 1e-9)) return planarScale(m);
+  return Math.sqrt((sum + Math.sqrt((sum - 2 * det) * (sum + 2 * det))) / 2);
+}
+
 /** XY 평면에서 좌우가 뒤집히는지 */
 export function isMirrored(m: Mat): boolean {
   return m[0]! * m[5]! - m[1]! * m[4]! < 0;

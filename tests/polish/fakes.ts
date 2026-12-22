@@ -42,6 +42,8 @@ export class FakeView {
   onRestore: unknown = null;
   viewportModel: unknown = null;
   detail: unknown = null;
+  layoutDetails = new Map<string, unknown>();
+  pixelRatio = 1;
   overlayRequests = 0;
   width = 800;
   height = 600;
@@ -70,6 +72,9 @@ export class FakeView {
   }
   visibleWorld(): [number, number, number, number] {
     return [-400, -300, 400, 300];
+  }
+  paperView(): { scale: number; visible: [number, number, number, number] } {
+    return { scale: 1, visible: this.visibleWorld() };
   }
   screenToWorld(x: number, y: number): Pt {
     return { x, y };
