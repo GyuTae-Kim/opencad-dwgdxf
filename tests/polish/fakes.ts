@@ -43,6 +43,7 @@ export class FakeView {
   viewportModel: unknown = null;
   detail: unknown = null;
   layoutDetails = new Map<string, unknown>();
+  shownXrefs = new Map<string, unknown>();
   pixelRatio = 1;
   overlayRequests = 0;
   width = 800;

@@ -13,9 +13,8 @@ import { DocState } from '../app/docstate';
 import { type EngineClient, EngineError, type OpenResult } from '../app/engine';
 import { type Page, PT_PER_MM, pdfDocument } from '../app/export';
 import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
-import { type SceneRenderer, layoutHasDrawing } from '../app/scene';
+import { NO_RENDERER, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
-import type { GpuScene } from '../render/webgl';
 import { type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
 import { outputName } from './rules';
 import { StoredShx } from './fonts';
@@ -40,16 +39,12 @@ export interface PdfResult {
   notes: string[];
 }
 
-/** 올리지 않는 장치: 장면은 원본 표시 목록만 쥔다(GPU 버퍼 자리는 빈 것) */
-const NO_GPU = { chunks: [], groups: [], groupSize: 0, src: [] } as unknown as GpuScene;
-const NULL_RENDERER: SceneRenderer = { upload: () => NO_GPU, dispose: () => {} };
-
 /** 출력 길(PlotHost)의 가벼운 호스트 — 도면 하나 동안 */
 class PdfHost implements PlotHost {
   readonly docs: DocState[] = [];
   readonly edits = { flush: async (): Promise<void> => {} };
   // 화면 범위(모형·배치 「화면표시」)는 이 쪽이 쓰지 않는다 — 부르면 빈 사각형
-  readonly view = { renderer: NULL_RENDERER, requestRender: () => {}, visibleWorld: (): [number, number, number, number] => [0, 0, 0, 0] };
+  readonly view = { renderer: NO_RENDERER, requestRender: () => {}, visibleWorld: (): [number, number, number, number] => [0, 0, 0, 0] };
 
   constructor(readonly engine: PdfEngine) {}
 
@@ -59,7 +54,7 @@ class PdfHost implements PlotHost {
     if (st.scenes.has(key)) return;
     const msg = await this.engine.build(st.docId, key);
     // 그리는 사이 이 도면을 끝냈으면(실패로 놓음) 장면을 붙이지 않는다
-    if (this.docs.includes(st)) st.addScene(NULL_RENDERER, msg, key);
+    if (this.docs.includes(st)) st.addScene(NO_RENDERER, msg, key);
   }
 }
 
@@ -107,12 +102,12 @@ export class PdfMaker {
     const st = new DocState(opened.docId, opened.doc, file.name, file.size, opened.readMs);
     host.docs.push(st);
     try {
-      st.addScene(NULL_RENDERER, opened.model, MODEL_SPACE);
+      st.addScene(NO_RENDERER, opened.model, MODEL_SPACE);
       // 배치마다 0.8~0.94, PDF 쓰기는 모름(끝 1은 차례가 매긴다)
       const { pages, range } = await this.draw(host, st, target, progress);
       if (!pages.length) throw new PdfError('pdf.empty', '', true);
       progress(-1);
-      const blob = await pdfDocument(pages, file.name);
+      const blob = await pdfDocument(pages, file.name, undefined, this.engine);
       const fallback = target.range === 'layouts' && range === 'model';
       return { blob, name: outputName(file.name, 'pdf'), pages: pages.length, range, notes: pdfNotes(fallback, st.warnings, usesOutsideFiles(st.doc)) };
     } catch (e) {
@@ -121,7 +116,7 @@ export class PdfMaker {
     } finally {
       // 장면(표시 목록)을 놓고 워커 문서를 닫는다 — 늦게 오는 배치 장면은 붙지 않는다(ensureScene)
       host.docs.length = 0;
-      st.dispose(NULL_RENDERER);
+      st.dispose(NO_RENDERER);
       this.engine.closeDoc(opened.docId);
     }
   }

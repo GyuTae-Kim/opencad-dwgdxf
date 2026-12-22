@@ -1,6 +1,6 @@
 /** 엔진 워커 클라이언트 */
 import type { CadDocument } from '../core/model';
-import type { FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
+import type { FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { EditOp } from '../edit/session';
 import type { SavedTab } from '../io/savedtab';
@@ -354,9 +354,9 @@ export class EngineClient {
     return true;
   }
 
-  /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게) */
-  build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }): Promise<SceneMessage> {
+  /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게), fine: 한 자리만 정밀하게(출력 쪽) */
+  build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }, fine?: FineBuild): Promise<SceneMessage> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible });
+    return this.request(id, {}, { type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible, fine });
   }
 }

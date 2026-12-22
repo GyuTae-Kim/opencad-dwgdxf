@@ -68,6 +68,22 @@ export function currentScale(doc: CadDocument, list: readonly AnnoScale[] = scal
   return findScale(list, cannoscaleName(doc)) ?? unitScale(list) ?? list[0];
 }
 
+/**
+ * MSLTSCALE: 모형 탭의 선종류를 주석 축척으로 늘일지(1이면 1:50에서 50배). 처음 값 1. 변수가 없는 도면은 AutoCAD 2007 형식부터 1, 그 앞 형식은 0
+ */
+export function msltscale(doc: CadDocument): 0 | 1 {
+  const v = readDictVar(doc, 'MSLTSCALE') ?? doc.memoVars?.get('MSLTSCALE');
+  return v === '0' || v === '1' ? (Number(v) as 0 | 1) : doc.version >= 'AC1021' ? 1 : 0;
+}
+
+/** 모형 공간 장면의 선종류 배율(MSLTSCALE × 현재 주석 축척) */
+export function modelLtFactor(doc: CadDocument): number {
+  if (!msltscale(doc) || cannoscaleName(doc) === '1:1') return 1;
+  const s = currentScale(doc);
+  const f = s ? s.drawing / s.paper : 1;
+  return f > 0 && Number.isFinite(f) && Math.abs(f - 1) > 1e-9 ? f : 1;
+}
+
 // ---------------------------------------------------------------------------
 // ANNOALLVISIBLE(탭마다, 자체 기록): LAYOUT 객체 XDATA `1001 OPENCAD_ANNOALLVISIBLE`, `1070 1`(판), `1070 0`.
 // AutoCAD가 이 값을 도면 어디에 두는지 실물이 없어 0일 때만 쓰고 1이면 기록을 지운다.

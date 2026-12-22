@@ -13,8 +13,8 @@ import earcut from 'earcut';
 import { GLRenderer, type GpuScene, type ViewXf } from '../render/webgl';
 import type { Camera, DocState, Tile } from './docstate';
 import type { LoadPreview } from './loadpreview';
-import { type DetailScene, detailShows, viewportVisible } from './detail';
-import { type PaperInfo, type ViewportXf, layoutViewports, paperInfo, viewportXf } from './scene';
+import { type DetailScene, type ShownXref, detailShows, viewportVisible, xrefDetailShows, xrefKey, xrefVisible } from './detail';
+import { type PaperInfo, type ViewportXf, affineStretch, layoutViewports, paperInfo, viewportXf } from './scene';
 import type { DisplayList } from '../render/displaylist';
 import { AIM_HOLD_MS, MENU_HOLD_MS, aimCoverGap, aimPoint } from './aim';
 import { type Box, placeLabel, placeTip } from './overlay-place';
@@ -317,9 +317,9 @@ export class CadView {
 
   /**
    * 표시 목록의 외부 참조 인스턴스를 그린다(참조 장면을 인스턴스 변환으로).
-   * hostStyles는 호스트 장면의 스타일 표(블록 참조의 도면층이 꺼져 있으면 건너뛴다)
+   * hostStyles는 호스트 장면의 스타일 표(블록 참조의 도면층이 꺼져 있으면 건너뛴다). at은 깊이 확대에 쓸 그린 자리와 보이는 네모(목록 좌표)
    */
-  private drawXrefs(list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], vpFrozen?: ReadonlySet<string>, noClip = false): boolean {
+  private drawXrefs(at: { key: string; vis: [number, number, number, number] } | null, list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], vpFrozen?: ReadonlySet<string>, noClip = false): boolean {
     const s = this.state;
     if (!s || !list?.xrefs?.length || !this.xrefPlacements) return false;
     const r = this.renderer;
@@ -346,8 +346,18 @@ export class CadView {
         r.stencilClip(tris.length ? tris : null);
       }
       r.clearDepth();
-      r.setStyles(p.file.scene.styleData(p.layers, p.key, dark, bg, this.lwDisplay));
-      r.draw(p.file.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
+      const vis = at && xrefVisible(p, at.vis, clip);
+      const key = at && vis ? xrefKey(at.key, p) : '';
+      if (vis) this.shownXrefs.set(key, { p, vis, scale: affineStretch(xxf.A) / this.dpr });
+      const fine = key ? this.layoutDetails.get(key) : undefined;
+      if (vis && xrefDetailShows(fine, p, vis)) {
+        const byName = new Map(p.file.layers.map((l, i) => [tableKey(l.name), p.layers[i]]));
+        r.setStyles(fine.scene.styleData((k) => byName.get(k), dark, bg, this.lwDisplay));
+        r.draw(fine.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
+      } else {
+        r.setStyles(p.file.scene.styleData(p.layers, p.key, dark, bg, this.lwDisplay));
+        r.draw(p.file.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
+      }
       if (clip) r.stencilClip(null);
       drew = true;
     }
@@ -357,8 +367,10 @@ export class CadView {
 
   /** 깊이 확대용 세부 장면(detail.ts가 만들고 버린다). region 안이고 편집 세대가 같을 때만 기본 장면 대신 그린다 */
   detail: DetailScene | null = null;
-  /** 배치의 세부 장면(757차): 뷰포트 핸들마다 모형, 빈 열쇠는 종이 공간 */
+  /** 배치의 세부 장면(757차): 뷰포트 핸들마다 모형, 빈 열쇠는 종이 공간. 외부 참조의 것은 xrefKey(758차 — 모형을 볼 때도) */
   readonly layoutDetails = new Map<string, DetailScene>();
+  /** 마지막에 그린 외부 참조(xrefKey마다) — detail.ts가 세부 장면을 만들 것 */
+  readonly shownXrefs = new Map<string, ShownXref>();
 
   /** 화소 배율(CSS 픽셀 하나에 장치 픽셀 몇 개) */
   get pixelRatio(): number {
@@ -923,6 +935,7 @@ export class CadView {
   renderGL(): void {
     const r = this.renderer;
     const s = this.state;
+    this.shownXrefs.clear();
     if (this.loadPreview) {
       this.renderPreview(this.loadPreview);
       return;
@@ -974,9 +987,9 @@ export class CadView {
     const vis = this.visibleRect(cam, a);
     const d = this.detail;
     const useDetail = active && !!d && detailShows(d, s, s.space, vis);
-    // 외부 참조(밑그림)
+    // 외부 참조(밑그림)는 늘 기본 장면의 것: 참조 INSERT는 제 조각이 없어 세부 장면에 담기지 않는다(758차 — 전에는 깊이 확대하면 참조가 통째로 사라졌다)
     const toScreenM = (x: number, y: number): [number, number] => [((x - cam.cx) * cam.scale + a.x + a.w / 2) * this.dpr, (-(y - cam.cy) * cam.scale + a.y + a.h / 2) * this.dpr];
-    this.drawXrefs(useDetail ? d!.scene.source : scene.source, xf, 3.78 * this.dpr, dark, bg, scene.styleData(s.sceneLayers(s.space), 'model', dark, bg, this.lwDisplay), toScreenM);
+    this.drawXrefs(active ? { key: 'model', vis } : null, scene.source, xf, 3.78 * this.dpr, dark, bg, scene.styleData(s.sceneLayers(s.space), 'model', dark, bg, this.lwDisplay), toScreenM);
     const recolor = this.modelStyleOverride?.(s) ?? null;
     if (useDetail && d) {
       // 깊이 확대: 보이는 영역을 지금 확대에 맞게 다시 나눈 세부 장면
@@ -1041,7 +1054,7 @@ export class CadView {
     if (scene) {
       const paperStyles = scene.styleData(s.sceneLayers(space), 'paper', false, 0xffffff, this.lwDisplay);
       // 종이 공간의 외부 참조(도곽 등)
-      this.drawXrefs(scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number]);
+      this.drawXrefs({ key: 'paper', vis: this.visibleRect() }, scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number]);
       const d = this.layoutDetails.get('');
       if (d && detailShows(d, s, space, this.visibleRect())) {
         r.setStyles(d.scene.styleData((k) => s.layers.get(k), false, 0xffffff, this.lwDisplay));
@@ -1115,7 +1128,8 @@ export class CadView {
     if (model.source.xrefs?.length) {
       const styles = model.styleData(vm.layers, vm.ovKey ? `vp|${vm.ovKey}` : 'vp', false, 0xffffff, this.lwDisplay, frozen.size ? frozen : undefined);
       const toS = (x: number, y: number): [number, number] => [A[0] * (x - xf.refX) + A[2] * (y - xf.refY) + xf.tx, A[1] * (x - xf.refX) + A[3] * (y - xf.refY) + xf.ty];
-      if (this.drawXrefs(model.source, xf, lwScale, false, 0xffffff, styles, toS, vx.frozen, !!vx.clip)) {
+      const at = viewportVisible(vx, this.visibleRect());
+      if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, vx.frozen, !!vx.clip)) {
         r.setStyles(styles);
       }
     }

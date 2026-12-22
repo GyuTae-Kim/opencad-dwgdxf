@@ -83,7 +83,7 @@ describe('페이지 설정의 사용자 크기', () => {
     hh.value = '400';
     const v = f.read();
     expect(v.paper).toBe('USER_400x600');
-    const base = { paperWidth: 420, paperHeight: 297, rotation: 0, flags: 0 } as unknown as PageSettings;
+    const base = { paperWidth: 420, paperHeight: 297, rotation: 0, margins: [0, 0, 0, 0], flags: 0 } as unknown as PageSettings;
     const p = pageSettingsOf(base, v, false);
     expect([p.paperWidth, p.paperHeight]).toEqual([600, 400]);
     expect(p.paperName).toBe('UserDefinedMetric_(600.00_x_400.00_MM)');

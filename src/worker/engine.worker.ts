@@ -13,7 +13,7 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
+import type { FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
 import { applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
 import { withSavedTab } from '../io/savedtab';
@@ -56,6 +56,7 @@ function makeScene(
   anno?: { annoScale?: string | null; annoAllVisible?: boolean },
   onProgress?: (fraction: number) => void,
   partial?: { view: PartialView; post: (part: PartialScene) => void },
+  fine?: FineBuild,
 ): SceneMessage {
   const t0 = performance.now();
   const s = buildSpace(doc, space, {
@@ -70,6 +71,8 @@ function makeScene(
     packBoxes: true,
     onPartial: partial?.post,
     partialView: partial?.view,
+    // 촘촘해서 성기게 그린 해치도 그 자리에서는 원래 간격으로(깊이 확대와 같다)
+    ...(fine && { ...fine, hatchRegion: fine.focus }),
   });
   // 객체 상자는 형식 배열로 만들어 옮긴다(상자 객체를 만들지 않는다 — 메인에서 engine.ts가 푼다)
   const boxes = s.list.packed ?? packBoxes(s.list.entities);
@@ -282,7 +285,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
       case 'build': {
         const doc = docs.get(msg.docId);
         if (!doc) throw new Error('문서가 없습니다');
-        const scene = makeScene(doc, msg.space, msg.ltFactor, msg.docId, { annoScale: msg.annoScale, annoAllVisible: msg.annoAllVisible });
+        const scene = makeScene(doc, msg.space, msg.ltFactor, msg.docId, { annoScale: msg.annoScale, annoAllVisible: msg.annoAllVisible }, undefined, undefined, msg.fine);
         post({ type: 'scene', id: msg.id, docId: msg.docId, space: msg.space, scene }, sceneTransfer(scene));
         break;
       }

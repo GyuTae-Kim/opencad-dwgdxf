@@ -3,6 +3,8 @@
  * 크기는 mm, 세로 방향(폭 ≤ 높이). 사용자 크기는 열쇠 USER_<폭>x<높이>로 나타낸다(목록에 없어도 된다).
  */
 
+import { type CadDocument, type PlotSettings, tableKey } from '../core/model';
+
 export interface Paper {
   key: string;
   label: string;
@@ -95,4 +97,55 @@ export function mediaName(key: string, w: number, h: number): string {
   if (/^ARCH/.test(key)) return `ARCH_full_bleed_${key.slice(4)}_${inch}`;
   if (USER_RE.test(key)) return `UserDefinedMetric_${mm}`;
   return `${INCH_NAMES[key] ?? key}_${inch}`;
+}
+
+// ---------------------------------------------------------------------------
+// 페이지 설정(PLOTSETTINGS)의 값
+// ---------------------------------------------------------------------------
+
+/** DXF 75 표준 축척 번호 → "용지:단위"(미터·비율 축척만) */
+export const STD_SCALES: Record<number, string> = { 16: '1:1', 17: '1:2', 18: '1:4', 19: '1:8', 20: '1:10', 21: '1:16', 22: '1:20', 23: '1:30', 24: '1:40', 25: '1:50', 26: '1:100', 27: '2:1', 28: '4:1', 29: '8:1', 30: '10:1', 31: '100:1', 32: '1000:1' };
+
+/** 페이지 설정의 축척: 'fit'(용지에 맞춤) 또는 "용지:단위" */
+export function setupScale(p: PlotSettings): string {
+  if (p.flags & 16) {
+    if (p.standardScaleType === 0) return 'fit';
+    const std = STD_SCALES[p.standardScaleType];
+    if (std) return std;
+  }
+  const n = (v: number) => +(v > 0 ? v : 1).toFixed(6) || 1;
+  return `${n(p.scaleNumerator)}:${n(p.scaleDenominator)}`;
+}
+
+/** 용지를 r(DXF 73 — 90° 단위)로 돌려 놓았을 때의 인쇄 여백(mm): 왼쪽 · 아래 · 오른쪽 · 위 */
+export function turnedMargins(m: PlotSettings['margins'], r: number): PlotSettings['margins'] {
+  return [0, 1, 2, 3].map((i) => m[(((i - r) % 4) + 4) % 4] ?? 0) as PlotSettings['margins'];
+}
+
+/** 페이지 설정의 용지를 pw × ph로 놓았을 때의 인쇄 여백(mm). 다른 크기의 용지이거나 여백이 없으면 null */
+export function marginsOn(p: PlotSettings | undefined, pw: number, ph: number): PlotSettings['margins'] | null {
+  if (!p || !p.margins.some((v) => v > 0)) return null;
+  const is = (w: number, h: number) => Math.abs(w - pw) < 1 && Math.abs(h - ph) < 1;
+  const { paperWidth: w, paperHeight: h, rotation: r } = p;
+  if (r & 1 ? is(h, w) : is(w, h)) return turnedMargins(p.margins, r);
+  return r & 1 ? (is(w, h) ? turnedMargins(p.margins, r ^ 1) : null) : is(h, w) ? turnedMargins(p.margins, r ^ 1) : null;
+}
+
+/** 플롯 간격띄우기(DXF 46 · 47, mm)를 놓인 용지의 가로 · 세로로. 90° · 270°로 돌린 용지는 46이 세로다(AutoCAD가 저장한 배치의 한계와 맞춤) */
+export function plotOffset(p: Pick<PlotSettings, 'plotOrigin' | 'rotation'>): { x: number; y: number } {
+  return p.rotation & 1 ? { x: p.plotOrigin.y, y: p.plotOrigin.x } : { x: p.plotOrigin.x, y: p.plotOrigin.y };
+}
+
+/** 페이지 설정이 쓰는 플롯 스타일 표. 「플롯 스타일로 플롯」(플래그 32)이 꺼져 있으면 이름이 있어도 쓰지 않는다 */
+export function usedStyleSheet(p: PlotSettings): string {
+  return p.flags & 32 ? (p.styleSheet ?? '') : '';
+}
+
+/** 그 공간에 저장된 뷰의 범위(도면 좌표 — VIEW 복원처럼 DCS 중심 + 대상, 비틀림은 무시). 이름이 없거나 표에 없거나 다른 공간의 뷰면 null */
+export function plotViewRect(doc: CadDocument, name: string | undefined, model: boolean): [number, number, number, number] | null {
+  const v = name ? doc.views.get(tableKey(name)) : undefined;
+  if (!v || ((v.flags & 1) === 0) !== model) return null;
+  const cx = v.center.x + v.viewTarget.x;
+  const cy = v.center.y + v.viewTarget.y;
+  return [cx - v.width / 2, cy - v.height / 2, cx + v.width / 2, cy + v.height / 2];
 }

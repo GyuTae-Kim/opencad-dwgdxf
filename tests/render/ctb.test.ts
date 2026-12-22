@@ -10,7 +10,7 @@ const text = [
   'description="',
   'aci_table_available=TRUE',
   'plot_style{',
-  pen(0, '  color=-16777216\n  color_policy=5\n  screen=100\n  lineweight=8'),
+  pen(0, '  color=-16777216\n  color_policy=5\n  screen=100\n  lineweight=9'),
   pen(1, '  color=-1\n  color_policy=3\n  screen=50\n  lineweight=0'),
   '}',
   'custom_lineweight_table{',
@@ -20,6 +20,7 @@ const text = [
 ].join('\n');
 
 describe('CTB', () => {
+  // 펜의 선가중치 0 = 객체, n = 표의 n − 1번(758차)
   it('펜: 지정 색·회색조·스크린·선가중치 번호', () => {
     const t = parseCtbText(text, 'test.ctb')!;
     expect(t.pens).toHaveLength(255);

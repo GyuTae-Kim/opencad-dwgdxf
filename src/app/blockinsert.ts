@@ -601,6 +601,10 @@ export async function enhancedAttributeEditor(app: App, ctx: CommandContext | nu
   const colorIn = textIn(colorText(cur.color), '색상');
   const lw = numIn(cur.lineweight, '선가중치', true);
   const err = h('div', { class: 'mgr-err' });
+  /** 숫자 칸에 보인 글 */
+  const shown = new Map<HTMLInputElement, string>();
+  const note = () => [height, rot, wf, obl].forEach((el) => shown.set(el, el.value));
+  note();
   function load(): void {
     valueIn.value = cur.mtext ? cur.mtext.text.replace(/\\P/g, '\n') : cur.text;
     style.value = cur.style;
@@ -615,29 +619,34 @@ export async function enhancedAttributeEditor(app: App, ctx: CommandContext | nu
     linetype.value = cur.linetype || 'ByLayer';
     colorIn.value = colorText(cur.color);
     lw.value = String(cur.lineweight);
+    note();
   }
   function store(): string | null {
     const t = valueIn.value;
     if (cur.mtext) cur.mtext.text = t.replace(/\r?\n/g, '\\P');
     cur.text = t.replace(/\r?\n/g, ' ');
-    const nh = numOf(height);
-    const nr = numOf(rot);
-    const nw = numOf(wf);
-    const no = numOf(obl);
+    // 칸에 반올림해 보인 값은 고친 칸만 다시 읽는다(758차 — 전에는 값만 바꿔도 높이·각도가 소수 여섯째에서 잘렸다)
+    const typed = (el: HTMLInputElement, was: number) => (el.value === shown.get(el) ? was : numOf(el));
+    const nh = typed(height, cur.height);
+    const nr = typed(rot, cur.rotation / D2R);
+    const nw = typed(wf, cur.widthFactor || 1);
+    const no = typed(obl, (cur.oblique || 0) / D2R);
+    const turned = nr !== cur.rotation / D2R;
     if (!(nh > 0)) return '높이는 0보다 커야 합니다.';
     if (!(nw > 0)) return '폭 비율은 0보다 커야 합니다.';
     if (!Number.isFinite(nr) || !Number.isFinite(no) || Math.abs(no) > 85) return '각도가 맞지 않습니다(기울기는 -85~85도).';
     const col = parseColor(colorIn.value);
     if (!col) return '색상: BYLAYER·BYBLOCK·1~255 또는 R,G,B를 입력하십시오.';
     const [hh, vv] = HJ(just.value);
-    if ((hh !== cur.halign || vv !== cur.valign) && (hh !== 0 || vv !== 0) && !cur.alignPoint) cur.alignPoint = { ...cur.insert };
+    const rejust = hh !== cur.halign || vv !== cur.valign;
+    if (rejust && (hh !== 0 || vv !== 0) && !cur.alignPoint) cur.alignPoint = { ...cur.insert };
     cur.halign = hh;
     cur.valign = vv;
     // 높이·회전은 문자 기준점(정렬점)을 두고 바꾼다
     cur.height = nh;
-    cur.rotation = nr * D2R;
+    if (turned) cur.rotation = nr * D2R;
     cur.widthFactor = nw;
-    cur.oblique = no * D2R;
+    if (no !== (cur.oblique || 0) / D2R) cur.oblique = no * D2R;
     cur.style = style.value;
     cur.generation = (cur.generation & ~6) | (back.checked ? 2 : 0) | (upside.checked ? 4 : 0);
     cur.layer = layer.value;
@@ -646,7 +655,12 @@ export async function enhancedAttributeEditor(app: App, ctx: CommandContext | nu
     cur.lineweight = Number.isFinite(numOf(lw)) ? numOf(lw) : cur.lineweight;
     if (cur.mtext) {
       cur.mtext.height = nh;
-      cur.mtext.rotation = cur.rotation;
+      if (turned) {
+        cur.mtext.rotation = cur.rotation;
+        cur.mtext.direction = undefined;
+      }
+      // 여러 줄 속성의 자리맞춤은 글 상자의 붙임점(위 왼쪽 1 … 아래 오른쪽 9)이다(758차 — 전에는 고른 자리맞춤이 그림에 나오지 않았다)
+      if (rejust) cur.mtext.attachment = (hh === 4 ? 1 : vv === 3 ? 0 : vv === 2 ? 1 : 2) * 3 + (hh === 4 ? 1 : hh === 1 || hh === 2 ? hh : 0) + 1;
       cur.mtext.style = cur.style;
       cur.mtext.layer = cur.layer;
       cur.mtext.color = cur.color;

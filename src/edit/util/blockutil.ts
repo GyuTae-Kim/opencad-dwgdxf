@@ -59,9 +59,20 @@ export function stretchAttrib(a: AttribEntity, d: AttribEntity, scale: { x: numb
   a.oblique = t.oblique;
 }
 
+/** 여러 줄 속성의 글 상자: 높이는 Y 축척, 줄을 바꾸는 폭은 X 축척을 따른다(758차 — 전에는 폭이 그대로라, 2배로 넣으면 줄이 다른 자리에서 바뀌었다) */
+function scaleAttribMtext(m: NonNullable<AttribEntity['mtext']>, scale: { x: number; y: number }, k: number): void {
+  const sx = Math.abs(scale.x) * k;
+  const sy = Math.abs(scale.y) * k;
+  m.height *= sy;
+  m.width *= sx;
+  if (m.rectHeight) m.rectHeight *= sy;
+  if (m.columns) m.columns = { ...m.columns, width: m.columns.width * sx, gutter: m.columns.gutter * sx, heights: m.columns.heights.map((v) => v * sy) };
+}
+
 /**
  * 정의의 속성 정의로 참조의 속성을 만든다.
- * values: 태그(대문자) → 값. reuse: 태그(대문자) → 지킬 핸들(동기화할 때 같은 속성은 핸들을 유지한다)
+ * values: 태그(대문자) → 값. reuse: 태그(대문자) → 지킬 핸들(동기화할 때 같은 속성은 핸들을 유지한다).
+ * 같은 태그가 또 나온 속성은 nthTag 열쇠를 먼저 본다
  * 속성은 정의의 확장 사전·반응자를 갖지 않는다(119차 — 예전에는 통째로 베껴 정의의 필드·주석 축척 사전을 함께 가리켰다)
  * 속성의 삽입점·맞춤점은 참조 OCS 좌표다. 참조가 자연 +Z가 아니면(−Z·기운 평면) 속성도 참조의 돌출 방향에 두고, 여러 줄 속성의
  * MTEXT 삽입점(WCS)은 참조 OCS에서 WCS로 옮긴다(173차 — DXF 참조서상 INSERT·ATTRIB의 점은 각자 210의 OCS다. 예전에는 정의의 +Z를
@@ -79,8 +90,10 @@ export function buildAttribs(
   const plane = isNaturalExt(ins.extrusion) ? undefined : ins.extrusion;
   const out: AttribEntity[] = [];
   const used = new Set<string>();
+  const nth = nthTag();
   for (const d of attdefsOf(def)) {
-    const tag = d.tag.toUpperCase();
+    const own = nth(d.tag);
+    const tag = values.has(own) || reuse.has(own) ? own : d.tag.toUpperCase();
     const a = cloneEntity(d);
     a.type = 'ATTRIB';
     const keep = reuse.get(tag);
@@ -107,7 +120,7 @@ export function buildAttribs(
         a.mtext.insert = ocsToWcs(mi, onPlane);
         a.mtext.extrusion = { ...onPlane };
       } else a.mtext.insert = mi;
-      a.mtext.height *= Math.abs(ins.scale.y);
+      scaleAttribMtext(a.mtext, ins.scale, k);
       a.mtext.rotation += ins.rotation;
       a.mtext.direction = undefined;
       a.mtext.text = values.get(tag) ?? a.mtext.text;
@@ -118,6 +131,17 @@ export function buildAttribs(
     out.push(a);
   }
   return out;
+}
+
+/** 태그마다 몇 번째인지로 만드는 열쇠: 처음은 대문자 태그, 같은 태그가 또 나오면 차례를 붙인다(태그에는 빈칸을 쓸 수 없다) */
+function nthTag(): (tag: string) => string {
+  const seen = new Map<string, number>();
+  return (tag) => {
+    const t = tag.toUpperCase();
+    const n = (seen.get(t) ?? 0) + 1;
+    seen.set(t, n);
+    return n > 1 ? `${t} ${n}` : t;
+  };
 }
 
 /** 참조의 속성 값(태그 대문자 → 값, 같은 태그는 처음 것) */
@@ -136,9 +160,16 @@ export function attribValues(ins: InsertEntity): Map<string, string> {
  */
 export function syncedInsert(def: BlockDef, ins: InsertEntity, newHandle: () => string, heightK?: BuildAttribOptions['heightK']): InsertEntity | null {
   const reuse = new Map<string, string>();
-  for (const a of ins.attribs) if (!reuse.has(a.tag.toUpperCase()) && a.handle) reuse.set(a.tag.toUpperCase(), a.handle);
+  const values = new Map<string, string>();
+  // 태그가 같은 속성이 여럿이면 차례대로 짝짓는다(758차 — 전에는 둘째부터 첫 속성의 값이 되어 적은 값을 잃었다)
+  const nth = nthTag();
+  for (const a of ins.attribs) {
+    const t = nth(a.tag);
+    values.set(t, a.mtext ? a.mtext.text : a.text);
+    if (a.handle) reuse.set(t, a.handle);
+  }
   const out = cloneEntity(ins);
-  out.attribs = buildAttribs(def, ins, attribValues(ins), newHandle, reuse, { old: ins.attribs, heightK });
+  out.attribs = buildAttribs(def, ins, values, newHandle, reuse, { old: ins.attribs, heightK });
   delete out.dwgRaw;
   return JSON.stringify(stripRaw(out.attribs)) === JSON.stringify(stripRaw(ins.attribs)) ? null : out;
 }

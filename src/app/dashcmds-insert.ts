@@ -149,7 +149,8 @@ export function registerDashInsertCommands(app: App): void {
           }
           case 'S': {
             const v = await askReal(ctx, `모든 축 축척 비율 지정 <${fmt4(1)}>:`, 1, nonZero);
-            pre.sx = pre.sy = pre.sz = v;
+            pre.sx = pre.sy = v;
+            pre.sz = Math.abs(v);
             break;
           }
           case 'X':

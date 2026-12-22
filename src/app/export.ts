@@ -2,9 +2,9 @@
  * 내보내기: PNG(화면 그대로), SVG·PDF(벡터, 표시 목록에서).
  * PDF는 직접 쓴다(선·채움만, 문자는 모양 그대로 그린다).
  */
-import { ensureLayoutVariants, viewportModel } from './psltscale';
+import { ensureLayoutVariants, specLt, viewportModel, viewportSpec } from './psltscale';
 import { pushAll } from '../core/arrays';
-import { MODEL_SPACE } from '../core/model';
+import { MODEL_SPACE, tableKey } from '../core/model';
 import { trackExport, type ExportFormat } from 'opencad-site-kit/analytics';
 import { imageDataUrl, imagePixels, xrefPlacements } from './refs';
 import type { CtbTable } from '../render/ctb';
@@ -14,7 +14,8 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import type { LayerState, PlotStyle } from '../render/styles';
 import type { SpaceScene } from './scene';
-import { layoutViewports, paperInfo, viewportXf } from './scene';
+import { type FineEngine, type LayerSource, finePage } from './finepage';
+import { layoutViewports, paperInfo, sceneError, viewportXf } from './scene';
 
 export type Affine = [number, number, number, number, number, number];
 
@@ -132,7 +133,7 @@ export interface Page {
   /** 배치를 대화상자 보기(LayoutPlotView)로 그렸다(간격띄우기를 이미 넣었다) */
   viewed?: boolean;
   /** 그릴 장면들(순서대로), 출력 좌표 변환, 스타일 표, 자르기, 스타일의 도면층 이름(PDF 도면층) */
-  layers: { scene: SpaceScene; m: Affine; styles: Float32Array; clipPx?: [number, number, number, number]; clipWorld?: [number, number, number, number]; clipPoly?: number[]; layerName?: (style: number) => string | undefined }[];
+  layers: { scene: SpaceScene; m: Affine; styles: Float32Array; clipPx?: [number, number, number, number]; clipWorld?: [number, number, number, number]; clipPoly?: number[]; layerName?: (style: number) => string | undefined; source?: LayerSource }[];
   /** 투명도를 출력한다(스타일의 알파) */
   transparency?: boolean;
   background: number;
@@ -175,6 +176,11 @@ function layerNamer(scene: SpaceScene, layers: readonly LayerState[]): (style: n
   return (i) => layers[scene.styles.specs[i]?.layer ?? -1]?.name;
 }
 
+/** 새로 그린 장면의 도면층 차례(keys)로 도면층 상태를 늘어놓는다 */
+function layersFor(keys: readonly string[], of: (key: string) => LayerState | undefined): LayerState[] {
+  return keys.map((k) => of(k) ?? { name: k, rgb: 0, aci: 7, hasRgb: false, on: true, frozen: false, lineweight: -3, transparency: 255, plot: true });
+}
+
 /** 두 사각형 [x0, y0, x1, y1]의 겹침 */
 function meet(a: [number, number, number, number], b: [number, number, number, number]): [number, number, number, number] {
   return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
@@ -195,13 +201,32 @@ function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, v
   const m = L.m;
   for (const p of xrefPlacements(st, L.scene.source, (sty) => L.styles[sty * 8 + 5]! > 0, vpFrozen)) {
     const mm: Affine = [m[0] * p.m[0] + m[2] * p.m[1], m[1] * p.m[0] + m[3] * p.m[1], m[0] * p.m[2] + m[2] * p.m[3], m[1] * p.m[2] + m[3] * p.m[3], m[0] * p.m[4] + m[2] * p.m[5] + m[4], m[1] * p.m[4] + m[3] * p.m[5] + m[5]];
-    const styles = p.file.scene.styleData(p.layers, `${p.key}|${opt.plotStyle || opt.ctb ? 'plot' : 'export'}`, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb);
-    const layer: Page['layers'][number] = { scene: p.file.scene, m: mm, styles, clipPx: L.clipPx, clipPoly: L.clipPoly, layerName: layerNamer(p.file.scene, p.layers) };
+    const paint = (scene: SpaceScene, layers: LayerState[]) => ({
+      styles: scene.styleData(layers, `${p.key}|${opt.plotStyle || opt.ctb ? 'plot' : 'export'}`, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb),
+      layerName: layerNamer(scene, layers),
+    });
+    const { doc, docId, scene, layers: own } = p.file;
+    const byKey = new Map(own.map((l, i) => [tableKey(l.name), p.layers[i]!]));
+    const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: 1, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
+    const layer: Page['layers'][number] = { scene, m: mm, ...paint(scene, p.layers), clipPx: L.clipPx, clipPoly: L.clipPoly, source };
     const c = p.clip;
     if (c && !L.clipPoly) layer.clipPoly = c.map((v, i) => (i & 1 ? m[1] * c[i - 1]! + m[3] * v + m[5] : m[0] * v + m[2] * c[i + 1]! + m[4]));
     out.push(layer);
   }
   return out;
+}
+
+/** 이 도면의 공간 장면을 칠한 스타일 표와 도면층 이름 */
+function spacePaint(opt: PageOptions, key: string) {
+  return (scene: SpaceScene, layers: LayerState[]): Pick<Page['layers'][number], 'styles' | 'layerName'> => ({
+    styles: scene.styleData(layers, key, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb),
+    layerName: layerNamer(scene, layers),
+  });
+}
+
+/** 이 도면의 공간(모형·종이) 장면을 다시 그리는 길 */
+function spaceSource(st: DocState, scene: SpaceScene, space: string, paint: ReturnType<typeof spacePaint>): LayerSource {
+  return { docId: st.docId, space, error: sceneError(st.doc, space, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => st.layers.get(k))) };
 }
 
 /**
@@ -213,11 +238,12 @@ export function modelPage(st: DocState, rect: [number, number, number, number], 
   const [x0, y0, x1, y1] = rect;
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
-  const styles = scene.styleData(st.sceneLayers(MODEL_SPACE), opt.plotStyle || opt.ctb ? 'plot' : 'export', false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb);
+  const paint = spacePaint(opt, opt.plotStyle || opt.ctb ? 'plot' : 'export');
+  const { styles, layerName } = paint(scene, st.sceneLayers(MODEL_SPACE));
   const m: Affine = [k, 0, 0, -k, width / 2 - cx * k, height / 2 + cy * k];
   const page: Page = { width, height, background: 0xffffff, lwScale: unitsPerMm, layers: [], transparency: !!opt.transparency };
   const c = clipRect ? meet(rect, clipRect) : rect;
-  const L: Page['layers'][number] = { scene, m, styles, clipWorld: [c[0], c[1], c[2], c[3]], layerName: layerNamer(scene, st.sceneLayers(MODEL_SPACE)) };
+  const L: Page['layers'][number] = { scene, m, styles, clipWorld: [c[0], c[1], c[2], c[3]], layerName, source: spaceSource(st, scene, MODEL_SPACE, paint) };
   if (clip) L.clipPx = [width / 2 - (cx - c[0]) * k, height / 2 - (c[3] - cy) * k, width / 2 + (c[2] - cx) * k, height / 2 + (cy - c[1]) * k];
   if (L.clipPx && opt.wholeEdges) L.clipPx = edgeRoom(L.clipPx, styles, page.lwScale);
   page.layers.push(...xrefLayers(st, L, opt), L);
@@ -254,11 +280,18 @@ export function layoutPage(st: DocState, space: string, unitsPerMm: number, opt:
       if (!vm) continue;
       const model = vm.scene;
       const idx = vm.index;
-      const frozen = new Set<number>();
-      for (const n of vx.frozen) {
-        const i = idx.get(n);
-        if (i !== undefined) frozen.add(i);
-      }
+      const paint = (s: SpaceScene, layers: LayerState[], at: (key: string) => number | undefined): Pick<Page['layers'][number], 'styles' | 'layerName'> => {
+        const frozen = new Set<number>();
+        for (const n of vx.frozen) {
+          const i = at(n);
+          if (i !== undefined && i >= 0) frozen.add(i);
+        }
+        return {
+          styles: s.styleData(layers, `${opt.plotStyle || opt.ctb ? 'vp-plot' : 'vp'}${vm.ovKey ? `|${vm.ovKey}` : ''}`, false, 0xffffff, opt.lineweights, frozen.size ? frozen : undefined, opt.plotStyle, opt.ctb),
+          layerName: layerNamer(s, layers),
+        };
+      };
+      const spec = viewportSpec(st, vx);
       const kk = vx.k * k;
       const c = Math.cos(-vx.twist);
       const s = Math.sin(-vx.twist);
@@ -279,22 +312,30 @@ export function layoutPage(st: DocState, space: string, unitsPerMm: number, opt:
       const vl: Page['layers'][number] = {
         scene: model,
         m,
-        styles: model.styleData(vm.layers, `${opt.plotStyle || opt.ctb ? 'vp-plot' : 'vp'}${vm.ovKey ? `|${vm.ovKey}` : ''}`, false, 0xffffff, opt.lineweights, frozen.size ? frozen : undefined, opt.plotStyle, opt.ctb),
+        ...paint(model, vm.layers, (k) => idx.get(k)),
         clipPx,
         clipWorld: [vx.refX - rad, vx.refY - rad, vx.refX + rad, vx.refY + rad],
         clipPoly: clipPoly && clipPoly.length >= 6 ? clipPoly : undefined,
-        layerName: layerNamer(model, vm.layers),
+        source: {
+          docId: st.docId,
+          space: MODEL_SPACE,
+          ltFactor: specLt(st, spec),
+          ...(spec.anno && { anno: { annoScale: spec.anno, annoAllVisible: spec.vis } }),
+          error: sceneError(st.doc, MODEL_SPACE, model.bounds),
+          dress: (sc, keys) => paint(sc, layersFor(keys, (key) => vm.layers[idx.get(key) ?? -1] ?? st.layers.get(key)), (key) => keys.indexOf(key)),
+        },
       };
       vpLayers.push(...xrefLayers(st, vl, opt, vx.frozen), vl);
     }
   }
   const paperLayers: Page['layers'] = [];
   if (scene) {
+    const paint = spacePaint(opt, opt.plotStyle || opt.ctb ? 'paper-plot' : 'paper');
     const pl: Page['layers'][number] = {
       scene,
       m: [k, 0, 0, -k, -X0 * k + offX, Y1 * k + offY],
-      styles: scene.styleData(st.sceneLayers(space), opt.plotStyle || opt.ctb ? 'paper-plot' : 'paper', false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb),
-      layerName: layerNamer(scene, st.sceneLayers(space)),
+      ...paint(scene, st.sceneLayers(space)),
+      source: spaceSource(st, scene, space, paint),
     };
     if (area) {
       pl.clipPx = opt.wholeEdges ? edgeRoom(area, pl.styles, page.lwScale) : area;
@@ -364,7 +405,7 @@ export async function exportSvg(app: App): Promise<Blob | null> {
   if (st.onLayout) await ensureLayoutVariants(app, st, st.displaySpace);
   const page = pageFor(app, 1);
   if (!page) return null;
-  return exportPageSvg(page, !st.onLayout ? 'px' : 'mm');
+  return exportPageSvg(st.onLayout ? await finePage(app.engine, page, 1) : page, !st.onLayout ? 'px' : 'mm');
 }
 
 /** 출력할 래스터 이미지: UV(0~1, v는 위가 0) → 출력 좌표 아핀과 경계 삼각형(출력 좌표) */
@@ -493,7 +534,7 @@ export async function exportPdf(app: App): Promise<Blob | null> {
   // 모형: 지금 화면을 A3 가로(420 mm) 폭에 맞춘다
   const page = pageFor(app, PT_PER_MM, !st.onLayout ? 420 * PT_PER_MM : undefined);
   if (!page) return null;
-  return pdfDocument([page], st.name);
+  return pdfDocument([page], st.name, undefined, app.engine);
 }
 
 export const PT_PER_MM = 72 / 25.4;
@@ -686,14 +727,21 @@ function hiddenText(chars: { ch: string; m: Affine; d: number; adv?: number }[],
   return out;
 }
 
-/** 여러 페이지 PDF. wrote는 쪽 하나를 적을 때마다(적은 쪽 수, 모든 쪽 수 — 진행, 716차) */
-export async function pdfDocument(pages: Page[], title: string, wrote?: (done: number, total: number) => Promise<void>): Promise<Blob> {
+/** 여러 페이지 PDF. wrote는 쪽 하나를 적을 때마다(적은 쪽 수, 모든 쪽 수 — 진행, 716차). engine을 주면 종이에서 각질 곡선을 다시 나눠 적는다(finepage.ts) */
+export async function pdfDocument(pages: Page[], title: string, wrote?: (done: number, total: number) => Promise<void>, engine?: FineEngine): Promise<Blob> {
   const out: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[] = [];
   const keys: string[] = [];
   const res = new PdfResources();
-  for (const p of pages) {
+  for (const [i, p] of pages.entries()) {
+    // 매수로 되풀이한 쪽은 적은 것을 다시 쓴다
+    const same = pages.indexOf(p);
+    if (same < i) {
+      out.push(out[same]!);
+      await wrote?.(out.length, pages.length);
+      continue;
+    }
     const used: string[] = [];
-    const raw = new TextEncoder().encode(pdfContent(p, used, res));
+    const raw = new TextEncoder().encode(pdfContent(engine ? await finePage(engine, p, PT_PER_MM) : p, used, res));
     const z = await deflate(raw);
     for (const k of used) if (!keys.includes(k)) keys.push(k);
     out.push({ w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used });

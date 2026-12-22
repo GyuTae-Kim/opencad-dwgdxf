@@ -1,6 +1,6 @@
 {
-  "count": 512,
-  "tryCount": 336,
+  "count": 513,
+  "tryCount": 337,
   "top": [
     {"alias":"L","name":"LINE"},
     {"alias":"PL","name":"PLINE"},
@@ -302,6 +302,7 @@
       {"name":"LTSCALE","title":"선종류 전역 축척","aliases":["LTS"],"try":true},
       {"name":"CELTSCALE","title":"새 객체 선종류 축척","aliases":[],"try":true},
       {"name":"PSLTSCALE","title":"배치 선종류 축척","aliases":[],"try":true},
+      {"name":"MSLTSCALE","title":"모형 선종류 축척","aliases":[],"try":true},
       {"name":"LWDISPLAY","title":"선가중치 표시","aliases":["LW","LWEIGHT"],"try":true},
       {"name":"DDPTYPE","title":"점 스타일","aliases":["PTYPE"],"try":true},
       {"name":"TRANSPARENCYDISPLAY","title":"투명도 표시","aliases":[],"try":false},

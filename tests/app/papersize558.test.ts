@@ -4,8 +4,8 @@
  * 플롯 대화 상자 「용지 크기」의 「배치 용지(…)」 항목(전에는 소수 첫째 고정, 늘 mm)이 같은 용지를 다른 글로 보이던 것
  * (464차 숫자 표시 일관성 감사가 남긴 ① — numfmt464 표 「pagesetup-ui.ts: 다음 차수(① plot.ts와 자릿수)」).
  * 저장 값(PLOTSETTINGS 44·45)은 용지 단위와 상관없이 mm다(scene.ts paperInfo가 인치 배치에서 25.4로 나눔).
- * 축척 글도 두 대화 상자(플롯·페이지 설정 수정)에서 같은지 함께 센다 — 둘 다 pageFormOf·pageFields(가드). 배치의 축척 칸은
- * 두 상자 모두 1:1(pageFormOf), 저장된 축척 「n:d」(소수 여섯째)는 모형 탭에서 보인다.
+ * 축척 글도 두 대화 상자(플롯·페이지 설정 수정)에서 같은지 함께 센다 — 둘 다 pageFormOf·pageFields(가드). 저장된 축척
+ * 「n:d」(소수 여섯째)는 배치와 모형 탭에서 함께 보인다(758차 — 전에는 배치면 늘 1:1).
  * 화면·명령행·엔진·글꼴은 가짜(557차 viewsize557 꼴). 어긴 것 목록 전체를 메시지로 낸다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,8 +41,8 @@ interface Case {
 /** 표준 축척이 아닌 1:3.33333333 */
 const SCALE = { flags: 0, scaleNumerator: 1, scaleDenominator: 3.33333333 };
 const CASES: Case[] = [
-  { name: 'mm 배치(사용자 크기)', model: false, plot: { paperName: '', paperWidth: 600.25, paperHeight: 450.75, paperUnits: 1, rotation: 0, ...SCALE }, want: '600.25 × 450.75 mm', scale: '1:1' },
-  { name: '인치 배치(사용자 크기)', model: false, plot: { paperName: '', paperWidth: 400.05, paperHeight: 300.04, paperUnits: 0, rotation: 0, ...SCALE }, want: '400.05 × 300.04 mm', scale: '1:1' },
+  { name: 'mm 배치(사용자 크기)', model: false, plot: { paperName: '', paperWidth: 600.25, paperHeight: 450.75, paperUnits: 1, rotation: 0, ...SCALE }, want: '600.25 × 450.75 mm', scale: '1:3.333333' },
+  { name: '인치 배치(사용자 크기)', model: false, plot: { paperName: '', paperWidth: 400.05, paperHeight: 300.04, paperUnits: 0, rotation: 0, ...SCALE }, want: '400.05 × 300.04 mm', scale: '1:3.333333' },
   { name: '모형(A3)', model: true, plot: { paperName: '', paperWidth: 420, paperHeight: 297, paperUnits: 1, rotation: 0, ...SCALE }, want: null, scale: '1:3.333333' },
 ];
 

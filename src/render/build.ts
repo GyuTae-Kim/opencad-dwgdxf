@@ -73,6 +73,7 @@ import { codepageToEncoding, decoderFor } from '../core/codepage';
 import { mlineDrawing } from '../edit/mline/draw';
 import { toleranceLayout } from '../edit/annot/tolerance';
 import { breakRuns } from '../edit/annot/mleader';
+import { modelLtFactor } from '../edit/annoscale/vars';
 import { type AnnoDisplay, annoDisplayFor } from '../edit/annoscale/view';
 import { columnWrapWidth, memberColumnWidths } from '../edit/util/mtextcols';
 import { fitCount, leaderVertices, splineCtrl } from '../core/flat3';
@@ -81,7 +82,7 @@ export interface BuildOptions {
   text: TextEngine;
   /** 파일이 연결된 래스터 이미지 열쇠(imageKey) */
   images?: ReadonlySet<string>;
-  /** 선종류 축척에 곱할 값(PSLTSCALE: 배치 뷰포트에서 무늬를 종이 단위로 맞출 때 1 / 뷰포트 축척) */
+  /** 선종류 축척에 곱할 값(PSLTSCALE: 배치 뷰포트에서 무늬를 종이 단위로 맞출 때 1 / 뷰포트 축척). 없으면 모형 공간은 MSLTSCALE × 주석 축척, 나머지는 1 */
   ltFactor?: number;
   /** 파일이 연결된 PDF 페이지(pdfUnderlayKey → 페이지 폭·높이, 인치) */
   pdfPages?: ReadonlyMap<string, readonly [number, number]>;
@@ -186,6 +187,8 @@ export class SceneBuilder {
   private out!: DisplayListBuilder;
   private tol = 0.01;
   private ltscale = 1;
+  /** $LTSCALE(ltFactor를 곱하기 전) */
+  private readonly globalLt: number;
   private readonly warn = new Map<string, number>();
   /**
    * 블록 펼침 일(35차, core/limits.ts): 끝난 최상위 블록들의 조각 수, 지금 최상위 블록이 시작할 때의 조각 수, 찾아간 칸·객체 수.
@@ -269,7 +272,8 @@ export class SceneBuilder {
       const v = doc.header.get(k);
       return typeof v === 'number' && Number.isFinite(v) ? v : d;
     };
-    this.ltscale = (num('$LTSCALE', 1) || 1) * (opt.ltFactor && opt.ltFactor > 0 ? opt.ltFactor : 1);
+    this.globalLt = num('$LTSCALE', 1) || 1;
+    this.ltscale = this.globalLt * (opt.ltFactor && opt.ltFactor > 0 ? opt.ltFactor : 1);
     this.plotStyleNames = plotStyleNames(doc);
     this.pdmode = num('$PDMODE', 0);
     this.attmode = num('$ATTMODE', 1);
@@ -1006,11 +1010,12 @@ export class SceneBuilder {
     return list;
   }
 
-  /** 공간의 곡선 정밀도를 정한다(도면 범위 대각선 × 2e-5, 또는 주어진 값) */
+  /** 공간의 곡선 정밀도(도면 범위 대각선 × 2e-5, 또는 주어진 값)와 주석 · 선종류 축척을 정한다 */
   prepare(blockName: string): void {
     const diag = spaceExtentSize(this.doc, blockName);
     this.extentSize = diag;
     this.tol = this.opt.tolerance || diag * 2e-5;
+    if (this.opt.ltFactor === undefined) this.ltscale = this.globalLt * (tableKey(blockName) === '*MODEL_SPACE' ? modelLtFactor(this.doc) : 1);
     try {
       this.anno = annoDisplayFor(this.doc, blockName, this.opt);
     } catch {
@@ -1921,8 +1926,11 @@ export class SceneBuilder {
   }
 
   private text(e: TextEntity, ctx: Ctx): void {
-    if (e.type === 'ATTDEF' && ctx.inBlock && !((e as { attFlags?: number }).attFlags! & 2)) return;
-    if (e.type === 'ATTRIB' && (this.attmode === 0 || ((e as { attFlags?: number }).attFlags! & 1 && this.attmode !== 2))) return;
+    // 블록 안의 속성 정의는 상수만 그리고, 상수도 참조의 속성처럼 ATTMODE(ATTDISP)와 보이지 않음을 따른다(758차 — 전에는 상수는 늘 나왔다)
+    if (e.type === 'ATTRIB' || (e.type === 'ATTDEF' && ctx.inBlock)) {
+      const flags = (e as { attFlags?: number }).attFlags ?? 0;
+      if (this.attmode === 0 || (flags & 1 && this.attmode !== 2) || (e.type === 'ATTDEF' && !(flags & 2))) return;
+    }
     const mt = (e as { mtext?: Extract<Entity, { type: 'MTEXT' }> }).mtext;
     if (mt && (e.type === 'ATTRIB' || e.type === 'ATTDEF')) {
       this.mtext({ ...mt, layer: e.layer, color: e.color, linetype: e.linetype, lineweight: e.lineweight, transparency: e.transparency, handle: e.handle }, ctx);

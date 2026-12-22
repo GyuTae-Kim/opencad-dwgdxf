@@ -3,6 +3,7 @@
  * - PSLTSCALE: 모형에 무늬 선이 있으면 뷰포트 축척별로 선종류 배율(1 / 축척)을 곱해 다시 그린다.
  * - 주석 축척: 모형에 주석 객체가 있으면 뷰포트의 주석 축척(과 배치의 ANNOALLVISIBLE)으로 다시 그린다.
  *   모형 장면은 CANNOSCALE·모형 탭의 ANNOALLVISIBLE로 그려져 있으므로 둘이 같으면 기본 장면을 쓴다.
+ * - MSLTSCALE(758차): 모형 장면의 무늬 선은 모형 탭의 주석 축척만큼 늘어나 있으므로, 배율이 그것과 다른 뷰포트(축척이 다르거나 PSLTSCALE 0)도 변형을 쓴다.
  * 두 조건을 한 변형 열쇠(선종류 배율 | 주석 축척 | ANNOALLVISIBLE)로 묶어 워커에서 받아 쓴다.
  * 기본 모형 장면이 바뀌었거나 모형에 아직 다시 그리지 않은 편집이 있으면 변형 장면은 쓰지 않는다.
  */
@@ -14,7 +15,7 @@ import type { EngineClient } from './engine';
 import { type SceneRenderer, SpaceScene, type ViewportXf, layoutViewports, viewportXf } from './scene';
 import { ScaleIndex } from '../edit/annoscale/represent';
 import { viewportAnnoScale } from '../edit/annoscale/view';
-import { allVisible, currentScale } from '../edit/annoscale/vars';
+import { allVisible, currentScale, modelLtFactor } from '../edit/annoscale/vars';
 
 /**
  * 변형 장면을 받아 쥐는 데 쓰는 것: 워커 그리기(build), 열린 도면(닫은 도면의 늦은 장면을 버린다), 장면을 올릴 장치와 다시 그리기 청.
@@ -58,7 +59,7 @@ function withOverrides(st: DocState, vx: ViewportXf, m: ViewportModel): Viewport
   return { ...m, layers, ovKey: vx.vp.handle };
 }
 
-/** 변형 하나: 선종류 배율(1 = 그대로), 주석 축척(null = 모형과 같다), ANNOALLVISIBLE */
+/** 변형 하나: 선종류 배율(modelLt와 같으면 모형 장면 그대로), 주석 축척(null = 모형과 같다), ANNOALLVISIBLE */
 export interface VariantSpec {
   f: number;
   anno: string | null;
@@ -85,6 +86,8 @@ interface AnnoInfo {
   idx: ScaleIndex;
   model: string;
   modelVis: boolean;
+  /** 모형 장면에 든 선종류 배율(MSLTSCALE) */
+  lt: number;
   layoutVis: Map<string, boolean>;
 }
 const annoInfo = new WeakMap<DocState, AnnoInfo>();
@@ -93,10 +96,15 @@ function infoOf(st: DocState): AnnoInfo {
   let a = annoInfo.get(st);
   if (!a || a.gen !== st.gen) {
     const idx = new ScaleIndex(st.doc);
-    a = { gen: st.gen, idx, model: (currentScale(st.doc, idx.list)?.name ?? '1:1').toUpperCase(), modelVis: allVisible(st.doc, MODEL_SPACE), layoutVis: new Map() };
+    a = { gen: st.gen, idx, model: (currentScale(st.doc, idx.list)?.name ?? '1:1').toUpperCase(), modelVis: allVisible(st.doc, MODEL_SPACE), lt: modelLtFactor(st.doc), layoutVis: new Map() };
     annoInfo.set(st, a);
   }
   return a;
+}
+
+/** 변형의 선종류 배율을 워커 · 장면에 줄 값(모형 장면과 같으면 없음) */
+export function specLt(st: DocState, s: VariantSpec): number | undefined {
+  return Math.abs(s.f / infoOf(st).lt - 1) < 1e-9 ? undefined : s.f;
 }
 
 /** 뷰포트가 든 배치 블록 키 */
@@ -108,7 +116,7 @@ function layoutOf(st: DocState, vx: ViewportXf): string {
 
 /** 뷰포트에 쓸 변형(모형 장면 base 기준) */
 export function variantSpec(st: DocState, vx: ViewportXf, base: SpaceScene): VariantSpec {
-  const f = base.source.dashed ? ltFactor(st, vx) : 1;
+  const f = base.source.dashed ? ltFactor(st, vx) : infoOf(st).lt;
   if (!base.annotative) return { f, anno: null, vis: true };
   const info = infoOf(st);
   const lay = layoutOf(st, vx);
@@ -128,7 +136,7 @@ export function viewportAnnoName(st: DocState, vx: ViewportXf): string | null {
   return viewportAnnoScale(st.doc, vx.vp, info.idx.list)?.name ?? null;
 }
 
-const trivial = (s: VariantSpec): boolean => s.f === 1 && !s.anno;
+const trivial = (st: DocState, s: VariantSpec): boolean => !s.anno && specLt(st, s) === undefined;
 
 function modelClean(st: DocState): boolean {
   const ed = st.edits.get(MODEL_SPACE);
@@ -152,10 +160,10 @@ function baseModel(st: DocState, base: SpaceScene): ViewportModel {
   return { scene: base, layers: st.sceneLayers(MODEL_SPACE), index: st.sceneLayerIndex(MODEL_SPACE) };
 }
 
-/** 뷰포트에 쓸 변형(기본 장면을 그대로 쓰면 배율 1) — 세부 장면(detail.ts)이 같은 무늬 · 주석 축척으로 그린다 */
+/** 뷰포트에 쓸 변형(기본 장면을 그대로 쓰면 그 배율) — 세부 장면(detail.ts)이 같은 무늬 · 주석 축척으로 그린다 */
 export function viewportSpec(st: DocState, vx: ViewportXf): VariantSpec {
   const base = st.scenes.get(MODEL_SPACE);
-  return wanted(st, base) ? variantSpec(st, vx, base) : { f: 1, anno: null, vis: true };
+  return wanted(st, base) ? variantSpec(st, vx, base) : { f: infoOf(st).lt, anno: null, vis: true };
 }
 
 /**
@@ -166,7 +174,7 @@ export function viewportModel(app: VariantHost | null, st: DocState, vx: Viewpor
   if (!base) return null;
   if (!wanted(st, base)) return withOverrides(st, vx, baseModel(st, base));
   const spec = variantSpec(st, vx, base);
-  if (trivial(spec)) return withOverrides(st, vx, baseModel(st, base));
+  if (trivial(st, spec)) return withOverrides(st, vx, baseModel(st, base));
   const v = st.ltVariants.get(keyOf(spec));
   if (v && v.base === base) {
     return withOverrides(st, vx, { scene: v.scene, layers: v.names.map((n) => st.layers.get(n)!), index: new Map(v.names.map((n, i) => [n, i])) });
@@ -199,7 +207,7 @@ function scheduleVariants(app: VariantHost, st: DocState): void {
       if (!lay) return;
       for (const vp of layoutViewports(st.doc, lay)) {
         const spec = variantSpec(st, viewportXf(st.doc, vp), base);
-        if (!trivial(spec)) void requestVariant(app, st, spec);
+        if (!trivial(st, spec)) void requestVariant(app, st, spec);
       }
     }, 250),
   );
@@ -219,7 +227,7 @@ export function requestVariant(app: VariantHost, st: DocState, specOrF: VariantS
   dropStale(app, st, base);
   if (st.ltVariants.size >= MAX_VARIANTS) return Promise.resolve(null);
   const p = app.engine
-    .build(st.docId, MODEL_SPACE, spec.f !== 1 ? spec.f : undefined, spec.anno ? { annoScale: spec.anno, annoAllVisible: spec.vis } : undefined)
+    .build(st.docId, MODEL_SPACE, specLt(st, spec), spec.anno ? { annoScale: spec.anno, annoAllVisible: spec.vis } : undefined)
     .then((msg) => {
       if (!app.docs.includes(st) || st.scenes.get(MODEL_SPACE) !== base || !modelClean(st)) return null;
       st.ltVariants.get(k)?.scene.dispose(app.view.renderer);
@@ -253,7 +261,7 @@ export async function ensureLayoutVariants(app: VariantHost, st: DocState, space
   const specs = new Map<string, VariantSpec>();
   for (const vp of layoutViewports(st.doc, lay)) {
     const spec = variantSpec(st, viewportXf(st.doc, vp), base);
-    if (!trivial(spec)) specs.set(keyOf(spec), spec);
+    if (!trivial(st, spec)) specs.set(keyOf(spec), spec);
   }
   await Promise.all([...specs.values()].map((s) => requestVariant(app, st, s)));
 }
