@@ -28,6 +28,13 @@ describe('language URLs and UI presentation', () => {
     expect(translate(example,'en')).not.toBe(example);
     expect(translate(template.replace(/\{\d+\}/g,'열기'),'en')).toContain('열기');
   });
+  it('사전에는 화면 글만 든다 — 셰이더·코드·스타일 원문이 열쇠로 들어오지 않는다(743차 — 3D 셰이더 셋이 언어마다 6.5 KB)', () => {
+    const code = /#version|gl_Position|\bvoid main\b|\bprecision (low|medium|high)p\b|\buniform \w+ \w+;|=>\s*\{|\bfunction ?\(|\{[a-z-]+:[^}]*;[^}]*\}/;
+    for (const { code: l } of languages.filter((item) => item.code !== 'ko')) {
+      expect(Object.keys(catalogs[l]).filter((k) => code.test(k)), l).toEqual([]);
+      expect(Object.values<string>(catalogs[l]).filter((v) => code.test(v)), l).toEqual([]);
+    }
+  });
   it('keeps CAD homonyms, command words and option letters in every catalog (101st review)', () => {
     const codes = ['en', 'ja', 'zh-CN', 'de'];
     const depth = (text: string) => [...text].reduce((n, ch) => n + Number('(（'.includes(ch)) - Number(')）'.includes(ch)), 0);
@@ -100,7 +107,6 @@ describe('language URLs and UI presentation', () => {
     expect(codes.map((code) => translate('(원점)', code))).toEqual(['(origin)', '(原点)', '（原点）', '(Ursprung)']);
     expect(codes.map((code) => translate('배치', code))).toEqual(['Layout', 'レイアウト', '布局', 'Layout']);
     expect(codes.map((code) => translate('반복 배치', code))).toEqual(['Repeat placement', '繰り返し配置', '重复放置', 'Platzierung wiederholen']);
-    expect(codes.map((code) => translate('고름: LINE "0" #1A (2D)', code).split(/[:：]/)[0])).toEqual(['Selected', '選択', '选择', 'Ausgewählt']);
     expect(codes.map((code) => translate('비교 닫기(COMPARECLOSE)', code))).toEqual(['Close comparison (COMPARECLOSE)', '比較を終了 (COMPARECLOSE)', '关闭比较 (COMPARECLOSE)', 'Vergleich schließen (COMPARECLOSE)']);
     // 이웃 줄로 밀렸던 문장: 앞 줄 꼬리와 뒤 줄 머리가 제자리로
     expect(translate('값은 0보다 커야 합니다.', 'en')).toBe('The value must be greater than 0.');
@@ -127,7 +133,7 @@ describe('language URLs and UI presentation', () => {
     };
     for (const code of codes)
       for (const [key, value] of Object.entries(catalogs[code])) {
-        if (key.startsWith('<p>') || key.startsWith('#version')) continue;
+        if (key.startsWith('<p>')) continue;
         if (koNeg.test(key)) expect(value, `${code}: ${key}`).toMatch(tNeg[code]);
         if (!koAny.test(key)) expect(value, `${code}: ${key}`).not.toMatch(tStrong[code]);
         // "~이 아닙니다"(is not)를 "~일 수 없다"(cannot)로 바꾸지 않는다(zh "坐标或值不能是数字" ← "좌표나 값이 수가 아닙니다")

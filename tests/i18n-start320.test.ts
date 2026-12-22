@@ -7,7 +7,7 @@
  *   앞의 것은 고정 앞 글 틀(「DXF {0} 이진」 — 이진은 DXF에만 붙는다), 뒤의 것은 통째 열쇠(틀 번역에 조각 번역을 끼운 것 — 319차 꼴).
  * - 오역(같은 사전의 맞는 번역으로): 포트폴리오 단추 이름 어순(en·de 「Sean Kim Return…」), COLORTHEME 0/1은 어두운·밝은 테마(비교급 아님 —
  *   「어두운 테마로 바꾸기」의 낱말), ABOUT 글꼴 이름(이 앱이 싣는 글꼴은 Noto Sans KR — ja가 JP로 바꿈), ja 빠른 도구 키 이름 꼴·「계속하시겠습니까?」
- *   통째의 전각 괄호(앞 조각 「続行しますか? [」 꼴), zh 「도면 복구 관리자」 낱말 갈림(닫기 단추·새 판 알림은 图纸恢复管理器), zh 「플롯 스타일 변환」
+ *   통째의 전각 괄호(앞 조각 「続行しますか? [」 꼴), zh 「도면 복구 관리자」 낱말 갈림(닫기 단추·새 판 알림은 图形修复管理器), zh 「플롯 스타일 변환」
  *   切换(바꾸어 놓기 — 같은 사전 변환은 转换), de 예제 도면 안내 뜻 바뀜·지원 범위 명령꼴·끌어다 놓기 「hierher … dort」.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -31,7 +31,6 @@ const FETCH_HTTPS = `파일을 받지 못했습니다: ${HTTPS_ONLY}`;
 const PORTFOLIO = '김규태 포트폴리오로 돌아가기';
 const THEME_ERR = '0(어둡게) 또는 1(밝게)을 입력하십시오.';
 const FONTS = 'DXF·DWG 리더와 쓰기(DWG는 ODA 공개 명세 기반)를 직접 구현했습니다. 글꼴: Hershey Roman Simplex(공개 도메인), Noto Sans KR(SIL OFL 1.1).';
-const PRINT_QAT = 'PDF로 인쇄 (Ctrl+P)';
 const GO_ON = '계속하시겠습니까? [예(Y)/아니오(N)] <아니오>:';
 const RECOVERY = '도면 복구 관리자';
 const RECOVERY_MENU = '도면 복구 관리자…';
@@ -47,7 +46,7 @@ const SHOWN = [
   '플롯(PDF)…', '게시(배치를 PDF로)…', '도면 특성…', '도면 정보', '닫기', '모두 닫기', '모두 저장', '옵션…', '어두운 테마로 바꾸기', '밝은 테마로 바꾸기', '단축키·도움말',
   '방문 통계 설정', 'OpenCAD 정보',
   // 빠른 도구·제목 막대 오른쪽
-  '새 도면 (Ctrl+N)', '열기 (Ctrl+O)', '저장 (Ctrl+S)', '명령 취소 (Ctrl+Z)', '다시 실행 (Ctrl+Y)', PRINT_QAT, PORTFOLIO, '← 포트폴리오', '편집 화면으로(리본·명령행)', '편집 화면으로',
+  '새 도면 (Ctrl+N)', '열기 (Ctrl+O)', '저장 (Ctrl+S)', '명령 취소 (Ctrl+Z)', '다시 실행 (Ctrl+Y)', PORTFOLIO, '← 포트폴리오', '편집 화면으로(리본·명령행)', '편집 화면으로',
   '휴대폰 보기 모드로(보기·치수 확인)', '휴대폰 보기 모드로', '도움말 (F1)', '전체 화면', '전체 화면을 쓸 수 없습니다.',
   // 시작 화면(buildStart·refreshRecent·openRecent·openSample·openUrl)
   '최근 문서 목록을 모두 지웁니다(원래 파일은 그대로)', '모두 지우기', '안내 닫기', '도면 파일 열기', DROP, 'DXF·DWG 도면을 골라 여십시오', '또는', '파일 열기', '새 도면 (mm)',
@@ -126,12 +125,11 @@ describe('시작 화면·ABOUT·앱 메뉴 묶음의 번역(320차)', () => {
     }
     // 빠른 도구 키 이름은 옮기지 않는다(같은 줄의 「新規図面 (Ctrl+N)」 꼴)
     expect(ja['새 도면 (Ctrl+N)']).toBe('新規図面 (Ctrl+N)');
-    expect(ja[PRINT_QAT]).toBe('PDFで印刷 (Ctrl+P)');
     // 통째 물음은 앞 조각 「続行しますか? [」로 시작하고 옵션 글자 괄호는 반각(285차 규칙)
     expect(squash(ja[GO_ON]).startsWith(squash(ja['계속하시겠습니까? [']))).toBe(true);
     expect(ja[GO_ON]).toBe('続行しますか? [はい(Y)/いいえ(N)] <いいえ>:');
     // 도면 복구 관리자: 닫기 단추·새 판 알림과 같은 낱말, 메뉴 이름 = 명령 이름 + 「…」
-    expect(zh[RECOVERY]).toBe('图纸恢复管理器');
+    expect(zh[RECOVERY]).toBe('图形修复管理器');
     expect(zh['도면 복구 관리자 닫기']).toContain(zh[RECOVERY]!);
     for (const l of LANGS) {
       expect(dict[l][RECOVERY_MENU], l).toBe(`${dict[l][RECOVERY]}…`);
@@ -157,11 +155,11 @@ describe('시작 화면·ABOUT·앱 메뉴 묶음의 번역(320차)', () => {
     const fresh = [BINARY_TPL, FETCH_HTTPS];
     const changed: [Lang, string[]][] = [
       ['en', [PORTFOLIO, THEME_ERR]],
-      ['ja', [FONTS, PRINT_QAT, GO_ON]],
+      ['ja', [FONTS, GO_ON]],
       ['zh-CN', [THEME_ERR, RECOVERY, RECOVERY_MENU, CONVERT]],
       ['de', [PORTFOLIO, THEME_ERR, SAMPLE_NOTE, DWG_SCOPE, DROP]],
     ];
-    expect(changed.map(([, ks]) => ks.length)).toEqual([2, 3, 4, 5]);
+    expect(changed.map(([, ks]) => ks.length)).toEqual([2, 2, 4, 5]);
     for (const [l, keys] of changed) for (const k of keys) expect(sourceMessage(dict[l][k]!), `${l}: ${k}`).toBe(k);
     for (const l of LANGS) for (const k of fresh) expect(sourceMessage(dict[l][k] ?? '(없음)'), `${l}: ${k}`).toBe(k);
   });

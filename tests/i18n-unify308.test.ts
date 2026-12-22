@@ -7,9 +7,10 @@
  * - 중국어 외부 참조: 원문에 「외부 참조」가 든 열쇠의 값에 外部参照(153곳)와 外部参考(22곳)가 섞였다. AutoCAD 중국어판 낱말 外部参照로.
  * - 그대로: 원문에 구속이 없는 Einschränkung(제한 뜻), QLEADER 지시선 각도 구속의 「0 = 구속 없음」(파라메트릭 구속이 아니고, 같은 흐름의 「각도 구속 입력」이
  *   Winkelbeschränkung — 300차 시험), 「참고」 뜻 参考. 독일어 Beschränkung 무리는 리드 결정이 이름을 대지 않아 두었다(308차에 보고 두 것).
+ * - 743차: 742차가 남긴 원형·직사각형 배열(ja) · 색상(ja) · 간격띄우기(de) · 도면·양사(zh)를 같은 표에 더했다.
  * - 742차: 308차에 그대로 두었던 「참조」 단독도 参照로 맞추고, 핵심 CAD 낱말 표(맨 아래)로 네 사전 전체를 본다.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sourceMessage } from '../site/i18n.mjs';
 
@@ -82,7 +83,7 @@ describe('한 사전 안에서 갈린 CAD 낱말 통일(308차 리드 결정)', 
     expect(de['첫 번째 각도 구속 입력 <{0}>:']).toContain('Winkelbeschränkung');
     expect(zh['DWG 참조']).toBe('DWG 参照');
     expect(zh['{0}(참조)']).toBe('{0}（参照）');
-    expect(zh['참고: 외부 참조를 저장하면 고친 참조 도면을 같은 파일 이름으로 내려받습니다(원래 파일은 사용자가 바꿉니다).']).toContain('修正参照图');
+    expect(zh['참고: 외부 참조를 저장하면 고친 참조 도면을 같은 파일 이름으로 내려받습니다(원래 파일은 사용자가 바꿉니다).']).toContain('修正后的参照图形');
   });
 });
 
@@ -192,6 +193,22 @@ const WORDS: Record<string, Word> = {
   팔레트: { ko: /팔레트/, has: { en: /palette/i, de: /palette/i, ja: /パレット/, 'zh-CN': /选项板/ }, ban: { 'zh-CN': /面板|调色板/ } },
   필터: { ko: /필터/, has: { en: /filter/i, de: /filter/i, ja: /フィルタ/, 'zh-CN': /过滤/ }, ban: { 'zh-CN': /筛选/ } },
   '모형 공간': { ko: /모형 공간/, has: { en: /model space/i, de: /modellbereich/i, ja: /モデル空間/, 'zh-CN': /模型空间/ }, ban: { de: /Modellraum/ } },
+  // 742차가 남긴 다섯(743차 — 근거는 docs/CHANGELOG.md 743차 절). 중국어 「도면」·「{n}개」는 아래 it 둘
+  '원형 배열': { ko: /원형 배열|원형\(PO?\)|^원형$|유형 = 원형/, has: { en: /polar/i, de: /polar/i, ja: /円形状/, 'zh-CN': /环形|极轴/ } },
+  '직사각형 배열': { ko: /직사각형 배열|배열 유형 입력 \[직사각형/, has: { ja: /矩形状/ } },
+  색상: {
+    ko: /색상/,
+    has: { en: /colou?r/i, de: /farb/i, ja: /色|カラーブック|トゥルーカラー/, 'zh-CN': /颜色|色/ },
+    // カラー는 이름에만 남는다: 트루 컬러 · 색상표(COLORBOOK) · 색 테마 · 화면 색상표
+    ban: { ja: /(?<!トゥルー)カラー(?!ブック|パレット|テーマ)/ },
+  },
+  간격띄우기: {
+    ko: /간격띄우기/,
+    except: /^(원점|치수선)에서 간격띄우기$/, // 치수 스타일 칸 이름(Abstand vom Ursprung · Abstand von der Bemaßungslinie) — 독일어판 이름을 확인하지 못해 둔다
+    has: { de: /versatz|versetz|Plotabstand/i },
+    ban: { de: /offset/i },
+  },
+  '플롯 간격띄우기': { ko: /플롯 간격띄우기/, has: { de: /Plotabstand/ } },
   '도면 공간': { ko: /도면 공간/, has: { en: /paper space/i, de: /papierbereich/i, ja: /ペーパー空間/, 'zh-CN': /图纸空间/ }, ban: { de: /Papierraum/ } },
   '페이지 설정': { ko: /페이지 설정/, has: { en: /page[- ]setup/i, de: /seiteneinrichtung/i, ja: /ページ設定/, 'zh-CN': /页面设置/ } },
   '제목 블록': { ko: /제목 블록/, has: { en: /title block/i, de: /titelbl[oö]ck/i, ja: /タイトル ?ブロック|図面枠/, 'zh-CN': /标题栏|标题块/ }, ban: { de: /Schriftf/ } },
@@ -200,8 +217,7 @@ const WORDS: Record<string, Word> = {
 describe('핵심 CAD 낱말 표 — 원문 낱말마다 그 언어판 AutoCAD 낱말(742차)', () => {
   const dicts: Record<Lang, Record<string, string>> = { en: load('en'), de, ja: load('ja'), 'zh-CN': zh };
   const langs = Object.keys(dicts) as Lang[];
-  /** 셰이더 원문 열쇠는 화면 글이 아니다 */
-  const keys = Object.keys(zh).filter((k) => !k.startsWith('#version'));
+  const keys = Object.keys(zh);
 
   it('낱말이 든 열쇠의 번역이 표를 따른다', () => {
     const off: string[] = [];
@@ -215,6 +231,34 @@ describe('핵심 CAD 낱말 표 — 원문 낱말마다 그 언어판 AutoCAD �
           if (w.ban?.[l]?.test(v)) off.push(`${l} ${name} 다른 말: ${k} → ${v}`);
         }
     }
+    expect(off).toEqual([]);
+  });
+
+  it('중국어: 앱 화면의 「도면」은 图形이고 图纸는 용지·시트다(743차)', () => {
+    // 소개·도구·위챗·명령 사전 쪽과 변환 도구(src/convert)는 검색에 쓰는 보통 말 图纸 그대로 둔다
+    const flat = (s: string) => s.replace(/&(amp|lt|gt|quot);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[e]!).replace(/\s+/g, ' ');
+    const read = (dir: string, ext: RegExp): string =>
+      (readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true }) as string[]).filter((f) => ext.test(f)).map((f) => readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8')).join('\n');
+    const page = flat(
+      ['index.html', 'wechat/index.html', 'autocad-commands/index.html', 'dwg-pdf-converter/index.html', 'dwg-version-converter/index.html', 'site/metadata.json', 'public/manifest.webmanifest', 'tools/commands-page.mjs']
+        .map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))
+        .join('\n') + read('site/pages', /\.json$/) + read('site/commands', /\.json$/),
+    );
+    const app = flat(read('src/app', /\.ts$/) + read('src/edit', /\.ts$/));
+    const convert = flat(read('src/convert', /\.ts$/));
+    const pieces = (k: string) => k.split(/\{\d+\}/).filter((p) => p.length > 4);
+    const elsewhere = (k: string) => (page.includes(k) && !app.includes(k)) || (pieces(k).some((p) => convert.includes(p)) && !pieces(k).every((p) => app.includes(p)));
+    // 도면 높이(주석의 종이 높이 图纸高度)와 용지·시트를 함께 말하는 셋은 图纸가 맞다
+    const paper = /도면 높이|^용지에서 도면의 방향|^고른 시트를 열린 도면|도면 \{0\}개의 시트/;
+    const hit = keys.filter((k) => /도면(?!층| 공간)/.test(k) && !paper.test(k) && !elsewhere(k));
+    expect(hit.length).toBeGreaterThan(200);
+    expect(hit.filter((k) => /图纸(?!空间|尺寸)|工程图|绘图(?!区域)/.test(zh[k]!) || !/图形|图号|图框|绘图区域/.test(zh[k]!)).map((k) => `${k} → ${zh[k]}`)).toEqual([]);
+    expect(['도면', '도면 번호', '도면 비교', '도면 복구 관리자', '도면 높이'].map((k) => zh[k])).toEqual(['图形', '图号', '图形比较', '图形修复管理器', '图纸高度']);
+  });
+
+  it('중국어: 「{n}개」의 수 뒤에는 세는 말(양사)이 붙는다(743차)', () => {
+    const off: string[] = [];
+    for (const k of keys) for (const m of k.matchAll(/(\{\d+\})개/g)) if (!new RegExp(`\\${m[1]!.replace('}', '\\}')} ?(个|条|张|处|件|行|列|段|项(?!目))`).test(zh[k]!)) off.push(`${k} → ${zh[k]}`);
     expect(off).toEqual([]);
   });
 

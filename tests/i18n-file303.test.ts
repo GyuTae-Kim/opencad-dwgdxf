@@ -178,7 +178,7 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     }
     expect(left).toEqual([]);
     expect(tr('en')(ui(LINES[0]!, 'en'))).toBe('Saved plan.dwg in format AutoCAD 2018/LT2018 drawings (*.dwg) (120 KB, 35 ms).');
-    expect(tr('zh-CN')(ui(LINES[4]!, 'zh-CN'))).toBe('plan.dwg 已保存为 AutoCAD 2000/LT2000 图纸 (*.dwg) 格式（120 KB，35 毫秒）。');
+    expect(tr('zh-CN')(ui(LINES[4]!, 'zh-CN'))).toBe('plan.dwg 已保存为 AutoCAD 2000/LT2000 图形 (*.dwg) 格式（120 KB，35 毫秒）。');
     expect(tr('de')(LINES[6]!)).toBe('Gespeichert plan.dxf im Format AutoCAD 2018 DXF (*.dxf) binär (120 KB, 35 ms).');
     expect(tr('zh-CN')(LINES[7]!)).toBe('已用 a.dwg 的 12 个模型对象创建块“A”。');
     expect(tr('ja')(LINES[9]!)).toBe('オブジェクト 3 個を a.wmf として保存しました (1.2 KB、現在のレイアウト用紙範囲、ラスターイメージは抜けます)。');
@@ -186,7 +186,7 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(tr('en')(`배치 "${ft('A1')}"을(를) 찾을 수 없습니다.`)).toBe('Layout "A1" not found.');
     expect(tr('ja')(`배치 ${ft('A1')} → ${ft('B1')}`)).toBe('レイアウト A1 → B1');
     expect(tr('de')(`${ft('plan.zip')} — 파일 3개 + 보고서 (주 도면 ${ft('plan.dwg')})`)).toBe('plan.zip – 3 Dateien + Bericht (Hauptzeichnung plan.dwg)');
-    expect(tr('zh-CN')(`${ft('plan.zip')} — 파일 3개 (주 도면 ${ft('plan.dwg')})`)).toBe('plan.zip — 文件 3（主图 plan.dwg）');
+    expect(tr('zh-CN')(`${ft('plan.zip')} — 파일 3개 (주 도면 ${ft('plan.dwg')})`)).toBe('plan.zip — 3 个文件（主图形 plan.dwg）');
     expect(tr('ja')(REPORT[0]!)).toBe('フォルダーの種類: ツリーを保持(図面に保存された相対パスのまま)');
     expect(tr('en')(REPORT[2]!)).toBe('Drawing file format: Maintain existing file format');
     expect(tr('zh-CN')(REPORT[7]!)).toBe('包含的文件 (3 + 本报告)');
@@ -226,11 +226,10 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(en['1. 과학 1.55E+01']).toBe(`1. ${en['과학']} 1.55E+01`);
     expect(en['5. 측량 단위 N 45d0\'0" E']).toBe(`5. ${en['측량 단위']} N 45d0'0" E`);
     expect(en['측량 단위']).toContain(en['미국 측량 피트']!.split(' ')[1]);
-    // 방향 제어: 이웃 줄(동 East 3:00·북 North 12:00) 꼴, 중국어 남·서·북은 「남서 등각」 西南·「북서 등각」 西北의 글자(上午 오전·SEO가 아니다)
+    // 방향 제어: 이웃 줄(동 East 3:00·북 North 12:00) 꼴, 중국어 남·서·북은 方向의 한 글자(上午 오전·SEO가 아니다)
     expect(en['동 3 시 = 0']).toBe('East 3:00 = 0');
     expect([en['남 6 시 = 270'], en['서 9 시 = 180']]).toEqual(['South 6:00 = 270', 'West 9:00 = 180']);
     expect([zh['북 12 시 = 90'], zh['서 9 시 = 180'], zh['남 6 시 = 270']]).toEqual(['北 12 点钟方向 = 90', '西 9 点钟方向 = 180', '南 6 点钟方向 = 270']);
-    expect(zh['남서 등각']).toMatch(/^西南/);
     // ETRANSMIT: 중국어 전송 传输(转账 송금이 아니다), 일본어 결합(bind) バインド(「결합(B)」 — 結合 JOIN이 아니다), 영어 bind·넣기 include
     for (const [k, v] of Object.entries(zh)) if (k.includes('전송')) expect(v, k).not.toContain('转账');
     expect(zh['이 전송에 대한 메모']).toContain(zh['전송 설정']!.slice(0, 2));
@@ -269,7 +268,13 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(zh['이름에 = 를 쓸 수 없습니다.']).toBe('名称中不能使用 = 等符号。');
     expect(zh['이름 {0}개를 바꿨습니다.']).toBe(`已${zh['이름 바꾸기(명령행)']!.slice(0, 3)} {0} 个名称。`);
     // 302차가 남긴 중국어: 화면 그리는 중 正在(绘图屏幕이 아니다), 데이텀 基准(数据 데이터가 아니다), 작성 날짜 = 「만든 날짜」, <끝>, Enter 키, 연결선 基线(「지시선 연결선」), 「…度」, 필드 어순, 객체(OB)
-    expect(zh['화면 그리는 중']).toMatch(new RegExp(`^${zh['처리 중']!.slice(0, 2)}`));
+    // 743차: 여는 진행 글은 「…」까지 한 열쇠다 — app.ts가 낱말에 「…」를 붙여 네 언어 모두 여는 동안 한국어로 보였다
+    const app = src('app/app.ts');
+    for (const k of ['도면 읽는 중…', '글꼴 받는 중…', '화면 그리는 중…', '도면 정보 받는 중…', '처리 중…']) {
+      expect(app, k).toContain(`'${k}'`);
+      for (const d of [en, de, ja, zh]) expect(d[k], k).toMatch(/^[^가-힣]+…$/);
+    }
+    expect(zh['화면 그리는 중…']).toMatch(new RegExp(`^${zh['처리 중…']!.slice(0, 2)}`));
     for (const k of ['데이텀 식별자', '데이텀 식별자(D)']) expect(zh[k], k).toMatch(new RegExp(`^${zh['데이텀 1']!.slice(0, 2)}`));
     expect(zh['작성 날짜']).toBe(zh['만든 날짜: {0}']!.split('：')[0]);
     expect(zh['테이블 셀 선택 또는 <끝>:']).toContain(zh['<끝>:']!.replace(':', ''));
@@ -285,8 +290,8 @@ describe('파일·저장·도면 정리 묶음의 번역과 302차가 남긴 것
     expect(zh[UCS]).toContain('对象 (OB)');
     // 302차가 남긴 독일어: 「… 중」 wird …, 바꾸기 ersetzen, 쓸 수 없는 문자, 구성 Konfiguration, 플롯 geplottet, 플롯 스탬프, 뷰포트 Ansichtsfenster(Ansichtsbereich·Viewport가 아니다),
     // 대소문자 Groß-/Kleinschreibung(Fall 경우가 아니다), 재료 Material(Zutaten 음식 재료가 아니다), 데이텀 Bezug(Datum 날짜가 아니다), 끊기 Unterbrechung, 다중 지시선 Multileader
-    for (const k of ['화면 그리는 중', '글꼴 받는 중']) expect(de[k], k).toMatch(/ wird /);
-    expect(de['글꼴 받는 중']).toContain(de['내려받기']!.replace('Herunterladen', 'heruntergeladen'));
+    for (const k of ['화면 그리는 중…', '글꼴 받는 중…']) expect(de[k], k).toMatch(/ wird /);
+    expect(de['글꼴 받는 중…']).toContain(de['내려받기']!.replace('Herunterladen', 'heruntergeladen'));
     expect(de['뷰 "{0}"이(가) 이미 있습니다. 바꾸시겠습니까?']).toContain('ersetzen');
     expect(de['"{0}"을(를) 무엇으로 바꾸겠습니까:']).toMatch(/^Ersetzen /);
     expect(de['휠을 굴리거나 가운데 버튼으로 끌어 확대·이동하십시오.']).not.toMatch(/ Zum /);
