@@ -198,7 +198,9 @@ describe('틀이 잡은 경고 글을 화면 언어로(317차)', () => {
 
   it('(b)(c) 도면 정보 「· {경고} ({개수})」·저장·WBLOCK 「참고: {경고} ({개수})」도 경고 글을 먼저 화면 언어로 — 맨 글 열쇠가 없던 넷은 316차 통째 열쇠의 글', () => {
     expect(src('app/ui/shell.ts')).toContain(`\`· \${uiText(w.message)}${COUNT}\``);
-    for (const f of ['app/save.ts', 'app/wblockcmd.ts', 'app/util2-blocks.ts']) expect(src(f), f).toContain(`ctx.print(\`참고: \${uiText(w.message)}${COUNT}\`);`);
+    for (const f of ['app/wblockcmd.ts', 'app/util2-blocks.ts']) expect(src(f), f).toContain(`ctx.print(\`참고: \${uiText(w.message)}${COUNT}\`);`);
+    // 746차: 저장은 2D 그림에 쓰지 않는 객체(비주얼 스타일·재료)만 빠졌으면 그 글(saveloss.ts unseenDropNote — uiText를 받아 스스로 옮김), 아니면 전과 같은 줄
+    expect(src('app/save.ts')).toContain(`ctx.print(\`참고: \${unseenDropNote(w, uiText) ?? \`\${uiText(w.message)}${COUNT}\`}\`);`);
     // 열 때 줄(app.ts)은 316차 통째 열쇠 그대로
     expect(src('app/app.ts')).toContain("this.cmd.print(`참고: ${x.message}${x.count ? ` (${x.count})` : ''}`);");
     for (const l of LANGS) {
