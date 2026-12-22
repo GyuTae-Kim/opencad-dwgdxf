@@ -18,8 +18,9 @@ import { bulgeVertices, lwPoints, lwVertices, packBulge, setLwVertices } from '.
 import { polyVertices, setPolyVertices } from '../../core/polyverts';
 import { bulgeArc, fitPointsCurve } from '../../geom/curves';
 import { type Affine, add, affApply, affInv, affTranslate, ccwSweep, dist, norm, normAngle, pointInPolygon, rot90, sub } from './math';
-import { cloneEntity, freshEntity, makeArc } from './path';
+import { cloneEntity, freshEntity } from './path';
 import { frameOf, isNaturalExt, ocsToWcs, planProj, wcsToOcs } from './ocs';
+import { stretchArc } from './stretcharc';
 import { transformEntity } from './transform';
 import { keepIdentity } from './trim';
 import { type EditResult, allocBlockName, mergeResults } from './types';
@@ -210,25 +211,8 @@ function partial(e: Entity, inside: (p: Vec2) => boolean, d: Vec2, doc: CadDocum
       return { replace: [r] };
     }
     case 'ARC': {
-      const pr = planProj(e.extrusion, e.center.z);
-      const sw = ccwSweep(e.startAngle, e.endAngle);
-      const s0 = affApply(pr, { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) });
-      const s1 = affApply(pr, { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) });
-      // 평면도에서의 방향(−Z면 시계)
-      const mirrored = pr[0] * pr[3] - pr[1] * pr[2] < 0;
-      const b0 = Math.tan(sw / 4) * (mirrored ? -1 : 1);
-      const c0 = dist(s0, s1);
-      const n0 = inside(s0) ? add(s0, d) : s0;
-      const n1 = inside(s1) ? add(s1, d) : s1;
-      const c1 = dist(n0, n1);
-      if (!(c1 > 1e-12 * Math.max(1, e.radius))) return null;
-      // 현의 높이 h = b·c/2를 지킨다: b' = b·c/c'
-      const sag = (b0 * c0) / 2;
-      const b1 = (2 * sag) / c1;
-      const arc = bulgeArc(n0.x, n0.y, n1.x, n1.y, b1);
-      if (!arc) return null;
-      const out = makeArc(e, { k: 'arc', c: { x: arc.cx, y: arc.cy }, r: arc.r, a0: arc.a0, sw: arc.sweep }, affApply3z(pr, e.center.z, e.extrusion));
-      return { replace: [keepIdentity(e, out)] };
+      const r = stretchArc(e, inside, d);
+      return r && { replace: [keepIdentity(e, r)] };
     }
     case 'LWPOLYLINE': {
       const pr = planProj(e.extrusion, e.elevation);
@@ -334,11 +318,6 @@ function partial(e: Entity, inside: (p: Vec2) => boolean, d: Vec2, doc: CadDocum
     default:
       return null;
   }
-}
-
-function affApply3z(_pr: Affine, z: number, ext: Vec3 | undefined): number {
-  if (!ext || isNaturalExt(ext)) return z;
-  return frameOf(ext).n.z * z;
 }
 
 function stretchSpline(e: SplineEntity, In: (p: Vec3) => boolean, d: Vec2): SplineEntity {

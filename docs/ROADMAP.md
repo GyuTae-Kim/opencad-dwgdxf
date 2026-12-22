@@ -116,7 +116,7 @@
 - [x] 표를 AutoCAD 표로 남기기: DXF의 셀 병합·셀 정렬·셀 서식, DWG의 ACAD_TABLE·TABLESTYLE 쓰기(R2000~R2018)
 - [x] 필드 회색 배경 표시(FIELDDISPLAY)
 - [x] AutoCAD FIELD 객체 읽기·쓰기(DXF·DWG)
-- [x] PDF 가져오기(PDFIMPORT: 벡터 형상·솔리드 채우기·트루타입 문자)
+- [x] PDF 가져오기(PDFIMPORT: 벡터 형상·솔리드 채우기·트루타입 문자) — 원·호 되살리기, 자르기, PDF 도면층, 선종류, 글의 높이·폭은 761차
 - [x] 나선(HELIX: 기준·상단 반지름, 회전 수, 비틀기), 스케치(SKETCH), 그라데이션(GRADIENT), 블록 개수(COUNT)
 - [x] 이미지·PDF 자르기(IMAGECLIP·PDFCLIP·CLIP), 블록으로·원래 좌표에 붙여넣기, EXPORT·JPGOUT·BMPOUT
 - [x] 해치 편집(HATCHEDIT), 블록 자르기(XCLIP), 하이퍼링크(HYPERLINK), 데이터 추출(DATAEXTRACTION, 표·CSV)
@@ -1697,6 +1697,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] PDFIMPORT의 값, 블록과 참조 안쪽의 스냅·고르기를 손셈과 견주기(761차 — 리드가 정함):
+  쪽의 회전·상자·`/UserUnit`, 원·호·타원 되살리기, 선과 호의 결합, 자르기 경로, 채움 규칙과 구멍, 점선, 선 폭, 글의 높이·폭·간격, 글자 코드를 모르는 글, PDF 도면층, 돌린 UCS와 고도, 끄거나 동결한 도면층의 객체와 숨긴 객체의 스냅·고르기(블록 안과 맨 위 모두), 잘린 선의 근처점·수직·교차점, 신축 틀에 한 끝만 든 호 → **고침**. 겹친 `cm`, 볼록도 폴리선의 신축 → **맞음**.
+  되풀이는 `tests/render/pdfvalue761.test.ts`·`tests/app/pdfimport761.test.ts`·`tests/app/xrefvalue760.test.ts`·`tests/dynblock/dynvalue759.test.ts`가 막음.
+  결정(12-23): 선가중치는 종이의 굵기 그대로, 원으로 되살리는 허용 거리는 0.02포인트, 원이 아닌 곡선은 스플라인, 끈·동결 도면층의 객체는 누르기·창·스냅에서 뺌(「ALL」·QSELECT는 그대로).
+  남은 것(다음 후보): PDF의 이미지 부착·SHX 글 인식·무늬 채우기, 760차가 남긴 참조 쪽(LTSCALE, 선종류, ByBlock 색, 자르기 반전·앞뒤 자르기, 결합), 블록 안 객체의 접점 스냅, MINSERT의 다른 칸, 닫힌 맞춤점 스플라인, PLINECONVERTMODE·맞춤 공차, 축이 Z가 아닌 나선(761차 절).
 - [x] 외부 참조와 밑바탕, 주석 축척의 값을 손셈과 견주기(760차 — 리드가 정함):
   참조의 고르기·스냅·범위, 도면층 0의 색과 삽입 도면층의 끔, 순환 참조, 돌린 UCS의 직사각형 경계, −Z로 비친 참조와 밑바탕의 경계, 겹친 경계와 다각형 뷰포트, 오목·반전 경계에 걸친 채움과 이미지, 참조의 XCLIPFRAME 틀, 잘려서 숨은 끝점의 스냅, 돌린 이미지를 자를 때 미리 보는 네모 → **고침**. 부착의 단위·기준점·측량 좌표, 결합 앞뒤의 자리, 참조 편집이 파일에 넣는 좌표, 이미지의 자리, 주석 객체의 종이 위 크기 → **맞음**.
   되풀이는 `tests/app/xrefvalue760.test.ts`·`tests/render/clip.test.ts`·`tests/render/imageclip.test.ts`·`tests/refedit/xref.test.ts`가 막음.

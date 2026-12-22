@@ -161,10 +161,11 @@ export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity): Vec2[] | 
   });
 }
 
-/** 블록 참조의 자르기 경계 안에 점이 보이는지 가리는 함수(자르기가 없거나 꺼져 있으면 null) */
-export function xclipShows(doc: CadDocument, e: InsertEntity): ((x: number, y: number) => boolean) | null {
+/** 블록 참조의 자르기 경계 안에 점이 보이는지 가리는 함수(자르기가 없거나 꺼져 있으면 null). 블록 안의 참조는 담은 블록의 변환 m을 준다 */
+export function xclipShows(doc: CadDocument, e: InsertEntity, m?: Mat): ((x: number, y: number) => boolean) | null {
   const f = e.xdict ? xclipParts(doc, e).filter : null;
-  const poly = f?.displayBoundary ? xclipBoundaryWorld(doc, e) : null;
-  if (!poly || poly.length < 3) return null;
+  const own = f?.displayBoundary ? xclipBoundaryWorld(doc, e) : null;
+  if (!own || own.length < 3) return null;
+  const poly = m ? own.map((p) => apply(m, p.x, p.y, 0)) : own;
   return (x, y) => pointInPolygon(x, y, poly) !== !!f!.inverted;
 }

@@ -22,18 +22,15 @@ import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
 import type { Picker } from './pick';
-import { pickPieces } from './snap-app';
+import { type EntityPiece, pickPieces, seenOn } from './snap-app';
 import type { Pt } from './view';
 
-interface Boxed {
-  pc: Piece;
+interface Boxed extends EntityPiece {
   box: Box;
 }
 
 /** 커서 근처에 보이는 곡선 조각(정확한 형상)과 그 객체 */
-export interface NearPiece {
-  pc: Piece;
-  handle: string;
+export interface NearPiece extends EntityPiece {
   /** 그 조각을 그린 선분의 번호 */
   segs: number[];
   /** 선분마다 가운데의 매개변수 */
@@ -88,9 +85,9 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
   let shape = cache.get(geo);
   if (!shape) {
     const e = picker.entity(handle);
-    const found: { pc: Piece; handle: string }[] = [];
+    const found: EntityPiece[] = [];
     if (e) pickPieces(doc, picker, e, r, found);
-    const list = found.map(({ pc }) => ({ pc, box: pc.k === 'line' && (pc.inf0 || pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(pc) }));
+    const list = found.map((f) => ({ ...f, box: f.pc.k === 'line' && (f.pc.inf0 || f.pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(f.pc) }));
     shape = { list, fuzz: fuzzOf(geo.segs) };
     cache.set(geo, shape);
   }
@@ -171,7 +168,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
   const n = segs.length / 4;
   const eps = aperture * 0.05;
   const out: NearShapes = { pieces: [], raw: [], eps };
-  const at = new Map<Piece, NearPiece>();
+  const at = new Map<Boxed, NearPiece>();
   // 선분은 조각의 차례로 온다: 앞에서 찾은 조각부터 본다(꼭짓점이 많은 폴리선에서 선분마다 모든 조각을 훑지 않게)
   let of = '';
   let list: Boxed[] = [];
@@ -189,7 +186,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
     const fine = Math.max(fuzz, 2.5e-7 * Math.max(Math.abs(p.x) + aperture, Math.abs(p.y) + aperture));
     const pad = Math.max(eps, fine);
-    let best: Piece | null = null;
+    let best: Boxed | null = null;
     let bd = pad;
     let t = 0;
     for (let j = 0, k = from; j < list.length; j++, k = k + 1 < list.length ? k + 1 : 0) {
@@ -200,7 +197,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
       const d = Math.max(na.d, nb.d);
       if (d > bd) continue;
       bd = d;
-      best = pc;
+      best = list[k]!;
       from = k;
       // 닫힌 곡선의 이음매를 넘는 현
       const wrap = piecePeriodic(pc) && Math.abs(na.t - nb.t) > 0.5 ? 1 : 0;
@@ -213,18 +210,42 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     }
     let np = at.get(best);
     if (!np) {
-      np = { pc: best, handle, segs: [], ts: [], sag: fine };
+      np = { pc: best.pc, handle, segs: [], ts: [], sag: fine, ...(best.shows ? { shows: best.shows } : {}) };
       at.set(best, np);
       out.pieces.push(np);
     }
     np.segs.push(i);
     np.ts.push(t);
-    if (best.k !== 'line') {
-      const q = pieceAt(best, t);
+    if (best.pc.k !== 'line') {
+      const q = pieceAt(best.pc, t);
       np.sag = Math.max(np.sag, Math.hypot(q.x - (a.x + b.x) / 2, q.y - (a.y + b.y) / 2));
     }
   }
   return out;
+}
+
+/**
+ * 조각 위의 근처점. 자른(XCLIP) 것이면 보이는 부분에서 가장 가까운 점: 조각의 가장 가까운 점이 경계 밖이면 화면에 남은 선분에서 찾는다
+ * (761차 — 전에는 잘려 보이지 않는 자리가 근처점이 되었다)
+ */
+export function nearestSeen(segs: readonly number[], A: NearPiece, p: Pt): Pt {
+  const q = pieceNearest(A.pc, p).p;
+  if (seenOn(A, q)) return q;
+  let best = q;
+  let bd = Infinity;
+  for (const i of A.segs) {
+    const x0 = segs[i * 4]!;
+    const y0 = segs[i * 4 + 1]!;
+    const dx = segs[i * 4 + 2]! - x0;
+    const dy = segs[i * 4 + 3]! - y0;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.y - y0) * dy) / l2)) : 0;
+    const d = Math.hypot(x0 + dx * t - p.x, y0 + dy * t - p.y);
+    if (d >= bd) continue;
+    bd = d;
+    best = { x: x0 + dx * t, y: y0 + dy * t };
+  }
+  return pieceNearest(A.pc, best).p;
 }
 
 const isEnd = (pc: Piece, t: number): boolean => !piecePeriodic(pc) && (Math.abs(t) < 1e-9 || Math.abs(1 - t) < 1e-9);

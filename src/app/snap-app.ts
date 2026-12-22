@@ -16,7 +16,8 @@ import { type Piece, pieceBox, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import { mapNurbs } from '../edit/geom/nurbs';
 import { entityPath } from '../edit/geom/path';
-import type { Picker } from './pick';
+import { xclipShows } from '../edit/xclip';
+import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt } from './view';
 
 /** 가상 교차점 후보 하나 */
@@ -28,9 +29,7 @@ export interface AppPoint {
 }
 
 /** 블록 안 객체의 조각(그 블록 참조의 핸들) */
-interface OwnedPiece {
-  pc: Piece;
-  handle: string;
+interface OwnedPiece extends EntityPiece {
   /** 늘린 곡선에서 커서까지 거리 */
   d: number;
 }
@@ -83,8 +82,31 @@ function carrierDist(pc: Piece, q: Pt): number {
   }
 }
 
-/** 조각을 모은다(블록 참조는 안쪽 객체까지, 깊이·개수 제한 — entitySnaps와 같다). 교차점·수직·근처점(snap-exact.ts)도 쓴다 */
-export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, out: { pc: Piece; handle: string }[]): void {
+/** 자르기 경계 안에 보이는 자리인지 */
+type Shows = (x: number, y: number) => boolean;
+
+/** 객체의 조각 하나. 자른(XCLIP) 블록 · 참조의 것이면 shows가 보이는 자리를 가린다 */
+export interface EntityPiece {
+  pc: Piece;
+  handle: string;
+  shows?: Shows;
+}
+
+/** 조각을 모으며 안쪽으로 들고 가는 것 */
+interface Within {
+  /** 담은 참조의 도면층(맨 위면 '0') */
+  layer: string;
+  layers: LayersNow;
+  shows?: Shows;
+}
+
+const both = (a: Shows | undefined, b: Shows | null): Shows | undefined => (a && b ? (x, y) => a(x, y) && b(x, y) : (b ?? a));
+
+/**
+ * 조각을 모은다(블록 참조는 안쪽 객체까지, 깊이·개수 제한 — entitySnaps와 같다). 교차점·수직·근처점(snap-exact.ts)도 쓴다.
+ * 끄거나 동결한 도면층의 것과 숨긴 것은 뺀다(761차)
+ */
+function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, w: Within, out: EntityPiece[]): void {
   if (e.type === 'INSERT') {
     if (depth >= 3) return;
     const blk = doc.blocks.get(tableKey(e.block));
@@ -92,19 +114,26 @@ export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle
     const om = withOcs(m ?? identity(), e.extrusion);
     const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
     const bm = multiply(om, multiply(local, translation(-blk.basePoint.x, -blk.basePoint.y, -blk.basePoint.z)));
-    for (const c of blk.entities) if (c.type !== 'ATTDEF') collectPieces(doc, c, bm, handle, depth + 1, out);
+    const shows = both(w.shows, xclipShows(doc, e, m ?? undefined));
+    for (const c of blk.entities) {
+      const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
+      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, ...(shows ? { shows } : {}) }, out);
+    }
     return;
   }
   const path = entityPath(e);
   if (!path) return;
   const A = m ? planAffine(m, path.z) : null;
-  for (const pc of path.pieces) out.push({ pc: A ? affinePiece(pc, A) : pc, handle });
+  for (const pc of path.pieces) out.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.shows ? { shows: w.shows } : {}) });
 }
 
+/** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
+export const seenOn = (p: { shows?: Shows }, q: Pt): boolean => !p.shows || p.shows(q.x, q.y);
+
 /** 고를 수 있는 객체의 조각: 이은 외부 참조는 네모 r에 닿는 참조 도면의 객체까지(760차) */
-export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: { pc: Piece; handle: string }[]): void {
-  collectPieces(doc, e, null, e.handle, 0, out);
-  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, out);
+export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: EntityPiece[]): void {
+  collectPieces(doc, e, null, e.handle, 0, { layer: tableKey(e.layer), layers: picker.layers }, out);
+  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows }, out);
 }
 
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */
@@ -120,7 +149,7 @@ export function curveSlack(picker: Picker, aperture: number): number {
  */
 export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: number): AppPoint[] {
   const reach = aperture * 4;
-  const all: { pc: Piece; handle: string }[] = [];
+  const all: EntityPiece[] = [];
   // 크게 확대하면 화면의 꺾은선이 곡선에서 벗어난 만큼 넓게 고르고 곡선으로 거른다(756차)
   const wide = reach + curveSlack(picker, aperture);
   for (const c of picker.candidates(p.x, p.y, wide).slice(0, 200)) {
@@ -131,7 +160,7 @@ export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture:
     if (all.length > 4000) break;
   }
   const near: OwnedPiece[] = [];
-  for (const { pc, handle } of all) {
+  for (const { pc, handle, shows } of all) {
     // 범위 상자(무한선은 상자가 없다)로 먼저 거르고, 조각 자체가 조준창 4배 안 + 늘린 곡선이 조준창 안
     if (pc.k !== 'line' || (!pc.inf0 && !pc.inf1)) {
       const b = pieceBox(pc);
@@ -140,7 +169,7 @@ export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture:
     const d = carrierDist(pc, p);
     if (d > aperture) continue;
     if (pieceNearest(pc, p).d > reach) continue;
-    near.push({ pc, handle, d });
+    near.push({ pc, handle, d, ...(shows ? { shows } : {}) });
   }
   near.sort((a, b) => a.d - b.d);
   const list = near.slice(0, 40);
@@ -150,7 +179,8 @@ export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture:
       const A = list[i]!;
       const B = list[j]!;
       for (const h of intersectPieces(A.pc, B.pc, true, true))
-        if (Math.hypot(h.p.x - p.x, h.p.y - p.y) <= aperture) out.push({ x: h.p.x, y: h.p.y, handle: A.handle, handle2: B.handle });
+        // 잘려 보이지 않는 자리는 잡지 않는다(761차)
+        if (Math.hypot(h.p.x - p.x, h.p.y - p.y) <= aperture && seenOn(A, h.p) && seenOn(B, h.p)) out.push({ x: h.p.x, y: h.p.y, handle: A.handle, handle2: B.handle });
     }
   return out;
 }

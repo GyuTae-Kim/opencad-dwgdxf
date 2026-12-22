@@ -18,7 +18,7 @@ export interface PdfPageRaster {
 }
 
 /** PDF를 연다. 다 쓰면 close()로 워커 자원을 놓는다 */
-export async function openPdf(data: Uint8Array): Promise<{ pdf: PDFDocumentProxy; close: () => Promise<void> }> {
+export async function openPdf(data: Uint8Array, opt: { fontExtraProperties?: boolean } = {}): Promise<{ pdf: PDFDocumentProxy; close: () => Promise<void> }> {
   // pdf.js가 버퍼를 넘겨받으므로 복사본을 준다
   const base = new URL('pdfjs/', document.baseURI).href;
   const task = getDocument({
@@ -28,6 +28,7 @@ export async function openPdf(data: Uint8Array): Promise<{ pdf: PDFDocumentProxy
     cMapPacked: true,
     wasmUrl: base + 'wasm/',
     iccUrl: base + 'iccs/',
+    ...opt,
   });
   return { pdf: await task.promise, close: () => task.destroy() };
 }

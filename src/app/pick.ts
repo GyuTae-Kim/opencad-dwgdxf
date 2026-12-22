@@ -2,7 +2,7 @@
  * 객체 고르기: 범위 격자 색인 + 객체 형상과의 거리.
  * 형상은 메인 스레드에서 객체 하나씩 다시 만들어(장면 빌더) 캐시한다.
  */
-import type { CadDocument, Entity } from '../core/model';
+import { type CadDocument, type Entity, tableKey } from '../core/model';
 import { SceneBuilder } from '../render/build';
 import type { DisplayList, EntityBox } from '../render/displaylist';
 import { BoxList, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/displaylist';
@@ -10,6 +10,7 @@ import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
 import type { Mat } from '../geom/matrix';
+import { type LayerState, resolveStyles } from '../render/styles';
 
 type Rect = readonly [number, number, number, number];
 
@@ -22,6 +23,32 @@ export interface XrefPart {
   shows: (x: number, y: number) => boolean;
   /** 변환의 Z를 모른다(겹친 참조·블록 안의 참조) */
   flat: boolean;
+  /** 참조 도면의 도면층의 지금 상태 */
+  layers: LayersNow;
+}
+
+/** 화면의 도면층 상태(app/docstate.ts) */
+export interface LiveLayers {
+  /** 상태가 바뀔 때마다 오르는 수 */
+  version(): number;
+  layers: ReadonlyMap<string, LayerState>;
+  /** 들어가 있는 배치 뷰포트에서 동결한 도면층의 이름 */
+  vpFrozen(): readonly string[] | undefined;
+}
+
+/** 도면층(표 열쇠)의 지금 상태. 없는 도면층이면 undefined */
+export type LayersNow = (key: string) => Pick<LayerState, 'on' | 'frozen'> | undefined;
+
+/**
+ * 블록 안의 객체 e가 보이면 e의 안쪽(도면층 0)이 따를 도면층, 숨었으면 null. holder는 e를 담은 참조의 도면층이다(맨 위면 '0').
+ * 숨김 표시(동적 블록의 가시성), 동결 · 끔을 본다. 참조의 도면층을 끄면 그 안의 도면층 0 객체만 숨고, 동결하면 통째로 숨는다(761차)
+ */
+export function seenLayer(e: Entity, holder: string, layers: LayersNow): string | null {
+  if (e.invisible) return null;
+  const own = tableKey(e.layer);
+  const key = own === '0' ? holder : own;
+  const s = layers(key);
+  return s && (s.frozen || (!s.on && e.type !== 'INSERT')) ? null : key;
 }
 
 /** 이은 외부 참조의 그림(app/refs.ts xrefPicks). 참조의 그림은 제 도면의 장면에 있어 이 고르기가 짓는 형상에는 없다 */
@@ -277,15 +304,16 @@ export class Picker {
 
   /** 점 근처(tol 안)의 후보와 그리기 순서(편집으로 생긴 객체는 맨 위) */
   private hits(x: number, y: number, tol: number): { b: EntityBox; ord: number }[] {
+    this.sync();
     const out: { b: EntityBox; ord: number }[] = [];
     for (const i of this.baseCandidates(x, y, tol)) {
       if (!this.exclude.has(this.boxes.handle(i))) out.push({ b: this.boxes.at(i), ord: i });
     }
     for (const b of this.extra) if (b.minX - tol <= x && b.maxX + tol >= x && b.minY - tol <= y && b.maxY + tol >= y) out.push({ b, ord: Number.MAX_SAFE_INTEGER });
-    return out;
+    return this.hidden ? out.filter((q) => this.visible(q.b.handle)) : out;
   }
 
-  /** 점 근처(tol 안)의 후보 */
+  /** 점 근처(tol 안)의 보이는 후보 */
   candidates(x: number, y: number, tol: number): EntityBox[] {
     return this.hits(x, y, tol).map((h) => h.b);
   }
@@ -348,6 +376,81 @@ export class Picker {
   /** 이은 외부 참조의 그림(앱이 건다) */
   xrefs: XrefPicks | null = null;
 
+  /** 화면의 도면층 상태(앱이 건다). 없으면 문서의 도면층 표를 보고, 맨 위 객체는 거르지 않는다 */
+  live: LiveLayers | null = null;
+  /** 앞서 본 도면층 상태의 판과 뷰포트 동결 목록 */
+  private seen = -1;
+  private seenVp: readonly string[] | undefined;
+  /** 끄거나 동결한 도면층(없으면 null) */
+  private hidden: Set<string> | null = null;
+  /** 들어가 있는 뷰포트에서 동결한 도면층 */
+  private vpFrozen: Set<string> | null = null;
+  /** 형상 빌더의 스타일마다 보이는지 */
+  private shown: Float32Array | null = null;
+
+  /** 도면층 상태가 바뀌었으면 외운 형상을 버린다 */
+  private sync(): void {
+    const l = this.live;
+    if (!l) return;
+    const vp = l.vpFrozen();
+    const now = l.version();
+    if (now === this.seen && vp === this.seenVp) return;
+    this.seen = now;
+    this.seenVp = vp;
+    this.shown = null;
+    this.cache.clear();
+    this.vpFrozen = vp?.length ? new Set(vp.map(tableKey)) : null;
+    const off = [...l.layers].filter(([k, s]) => !s.on || s.frozen || this.vpFrozen?.has(k)).map(([k]) => k);
+    this.hidden = off.length ? new Set(off) : null;
+  }
+
+  /** 도면층의 지금 상태 */
+  readonly layers: LayersNow = (key) => {
+    this.sync();
+    const s = this.live?.layers.get(key);
+    if (s) return this.vpFrozen?.has(key) ? { on: s.on, frozen: true } : s;
+    const l = this.doc.layers.get(key);
+    return l && { on: !l.off, frozen: l.frozen };
+  };
+
+  /**
+   * 화면에 보이는 객체인지. 끄거나 동결한 도면층의 것은 누르기 · 창 · 스냅에 잡히지 않는다(761차 — 전에는 보이지 않아도 잡혔다).
+   * 도면층을 끈 블록 참조는 안쪽에 보이는 것이 있으면 보인다
+   */
+  private visible(handle: string): boolean {
+    if (!this.hidden) return true;
+    const e = this.doc.entityIndex.get(handle);
+    if (!e || !this.hidden.has(tableKey(e.layer))) return true;
+    if (e.type !== 'INSERT' || this.layers(tableKey(e.layer))?.frozen) return false;
+    const g = this.geometry(handle);
+    return g.segs.length > 0 || !!g.tris?.length;
+  }
+
+  /**
+   * 블록 참조에서 화면에 보이는 것만: 안쪽 객체의 도면층을 끄거나 동결했으면 뺀다(761차 — 전에는 보이지 않는 선에서도 블록이 골라지고
+   * 강조 · 스냅에 나왔다)
+   */
+  private visibleStyles(): (style: number) => boolean {
+    const n = this.builder.styles.size;
+    if (!this.shown || this.shown.length < n * 8) {
+      const states = this.builder.layers.slice();
+      for (const [key, i] of this.builder.layerIndex) {
+        const s = this.layers(key);
+        if (s) states[i] = { ...states[i]!, on: s.on, frozen: s.frozen };
+      }
+      this.shown = resolveStyles(this.builder.styles, states, { darkBackground: false, backgroundRgb: 0xffffff, showLineweight: false, defaultLineweight: 25 });
+    }
+    const v = this.shown;
+    return (s) => v[s * 8 + 5]! > 0;
+  }
+
+  /** 사각형과 겹치는 보이는 상자 */
+  private seenIn(r: Rect): EntityBox[] {
+    this.sync();
+    const out = this.inRect(r);
+    return this.hidden ? out.filter((b) => this.visible(b.handle)) : out;
+  }
+
   /** 객체의 그림. 외부 참조는 이은 도면의 그림까지(조각이 아주 많으면 윤곽) */
   geometry(handle: string): OverlayGeom {
     return this.withXref(handle);
@@ -375,10 +478,12 @@ export class Picker {
   }
 
   private ownGeometry(handle: string): OverlayGeom {
+    this.sync();
     let g = this.cache.get(handle);
     if (!g) {
       const e = this.doc.entityIndex.get(handle);
-      g = e ? expandDisplayList(this.builder.buildEntities([e])) : { segs: [], tris: [] };
+      const list = e ? this.builder.buildEntities([e]) : null;
+      g = list ? expandDisplayList(list, undefined, e!.type === 'INSERT' ? this.visibleStyles() : undefined) : { segs: [], tris: [] };
       if (this.cache.size > 4000) this.cache.clear();
       this.cache.set(handle, g);
     }
@@ -453,7 +558,7 @@ export class Picker {
   /** 창 선택(window = 완전히 안, 아니면 걸침) */
   select(r: [number, number, number, number], crossing: boolean): string[] {
     const out: string[] = [];
-    for (const b of this.inRect(r)) {
+    for (const b of this.seenIn(r)) {
       const inside = b.minX >= r[0] && b.maxX <= r[2] && b.minY >= r[1] && b.maxY <= r[3];
       if (inside) {
         out.push(b.handle);
@@ -482,13 +587,13 @@ export class Picker {
   selectPolygon(poly: Pt[], crossing: boolean): string[] {
     // 다각형 안이거나 다각형과 만나는 상자는 다각형의 범위 상자와 겹친다
     const r = ptsBox(poly);
-    return polygonHits(this.drawnIn(this.inRect(r), r), (h) => this.drawnNear(h, r), poly, crossing);
+    return polygonHits(this.drawnIn(this.seenIn(r), r), (h) => this.drawnNear(h, r), poly, crossing);
   }
 
   /** 울타리 선택(F): 꺾은선과 만나는 객체 */
   selectFence(pts: Pt[]): string[] {
     const r = ptsBox(pts);
-    return fenceHits(this.drawnIn(this.inRect(r), r), (h) => this.drawnNear(h, r), pts);
+    return fenceHits(this.drawnIn(this.seenIn(r), r), (h) => this.drawnNear(h, r), pts);
   }
 
   entity(handle: string): Entity | undefined {
