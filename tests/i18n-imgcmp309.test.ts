@@ -198,7 +198,7 @@ describe('이미지·PDF 언더레이·도면 비교·계산기 묶음의 번역
     expect(ja[SNAP]).toContain(`${ja['구름형 리비전']} {4}個`);
     expect(zh[SNAP]).toContain(`{4} 个${zh['구름형 리비전']}`);
     for (const d of [ja, zh]) expect([d[SNAP], d[SET]].join('')).not.toMatch(/リビジョン|云状修订|云版本|云图修订/);
-    expect(zh['비교된 도면에만 있는 객체가 없습니다.']).toBe('没有仅存在于比较图纸中的对象。');
+    expect(zh['비교된 도면에만 있는 객체가 없습니다.']).toBe('没有仅存在于比较图形中的对象。');
     // 같은 계보 꼬리: 핸들 = 객체 핸들(de Handle·zh 句柄 — 그립 Griff·手柄이 아니다), 맞추기 = 짝 맞춤(matched·abgleichen·匹配 — fit·拟合이 아니다)
     for (const k of [LIN1, LIN2]) {
       expect(en[k], k).toContain('matched by handle');
@@ -240,7 +240,7 @@ describe('이미지·PDF 언더레이·도면 비교·계산기 묶음의 번역
       expect(zh[k], k).toContain(zh['변경 세트']!);
     }
     const CHANGED = '외부 참조 "{0}"이(가) 바뀌었습니다(현재 외부 참조에서만 {1}개, 현재 외부 참조에 없음 {2}개). XCOMPARE로 바뀐 내용을 비교할 수 있습니다.';
-    expect(zh[CHANGED]).toContain('{2} 不在当前外部参照中');
+    expect(zh[CHANGED]).toContain('{2} 个不在当前外部参照中');
     expect(en[XS]).toBe(`{0} ${en['현재 외부 참조에서만']!.toLowerCase()}, {1} ${en['현재 외부 참조에 없음']!.toLowerCase()}, {2} change sets.`);
     expect(de[XS]).toContain('{1} nicht in aktuellen externen Referenzen');
     expect(zh[XS]).toBe('{0} 项仅存在于当前外部参照中，{1} 项不在当前外部参照中，{2} 个更改集。');

@@ -399,7 +399,7 @@ export function pageFields(v: PageForm, model: boolean, insunits = 0, keepLabel?
   sync();
   const el = h(
     'div',
-    { class: 'mgr-dlg' },
+    { class: 'mgr-dlg page-fields' },
     h('div', { class: 'mgr-cols' }, group('용지 크기(Z)', paper, userRow), group('플롯 스타일 테이블(펜 지정)(G)', style)),
     h('div', { class: 'mgr-cols' }, group('플롯 영역', row('플롯 대상(W)', area), viewRow, winBtn), group('도면 방향', land, row('대칭으로 플롯(-)', upside))),
     h('div', { class: 'mgr-cols' }, group('플롯 간격띄우기(인쇄 가능 영역의 원점 기준)', row('X(mm)', ox), row('Y(mm)', oy), row('플롯의 중심(C)', centered)), group('플롯 축척', row('축척(S)', scale), row('용지 단위(N)', units), real, row('선가중치 축척(L)', slw))),

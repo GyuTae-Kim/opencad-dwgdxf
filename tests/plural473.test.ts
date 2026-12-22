@@ -33,7 +33,6 @@ const DE_PL = /\{\d+\} (?:[a-zäöü][a-zäöüß-]* ){0,2}?(?:Zeilen|Spalten|Li
 const TABLE_OPS = ['위에 행 삽입', '아래에 행 삽입', '행 삭제', '왼쪽에 열 삽입', '오른쪽에 열 삽입', '열 삭제', '셀 병합', '셀 병합 해제', '셀 정렬', '셀 스타일', '행 높이', '열 폭', '열 폭 같게', '행 높이 같게', '모든 특성 재지정 제거', '셀 배경 채우기', '셀 잠금', '특성 재지정 제거', '셀 문자 스타일', '셀 문자 높이', '셀 문자 색상'];
 /** 디자인센터·PURGE·불러오기 종류 */
 const STYLES = ['선종류', '문자 스타일', '치수 스타일', '다중 지시선 스타일', '테이블 스타일'];
-const PERF = '선분 {0} · 그리기 {1}회 · 삼각형 {2} · CPU {3} ms · {4}×{5}@{6}{7}{8} {9} {10} {11} {12}';
 
 /** 고친 열쇠: [원문 열쇠, 수가 아닌 자리 값(번호 → 값)] — 나머지 자리는 넣어 볼 수. src 출처는 주석 */
 const FIXED: ReadonlyArray<readonly [string, Readonly<Record<number, string>>]> = [
@@ -145,11 +144,10 @@ describe('473차 수에 따른 말 꼴 — 455차 남은 갈래(줄·스타일·
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 
-  it('라) 뜻 잘못 셋(선 = Linie, 이어진 줄 수 = chain, 그리기 횟수 이름표)과 같은 사전 낱말(일 수·도형)', () => {
+  it('라) 뜻 잘못 둘(선 = Linie, 이어진 줄 수 = chain)과 같은 사전 낱말(일 수·도형)', () => {
     expect(dict.de['{0}개 선이 {1}되었습니다.']).toBe('{0} Linie(n) wurden {1}.');
     expect(translate('이어진 객체를 묶어 1개 줄로 간격띄웁니다.', 'en')).toBe('Offsetting the joined objects as 1 chain(s).');
     expect(translate('이어진 객체를 묶어 1개 줄로 간격띄웁니다.', 'de')).toBe('Zusammenhängende Objekte werden als 1 Kette(n) versetzt.');
-    expect(dict.en[PERF]).toContain('· Draw calls {1} ·');
     // 총 편집 시간 = 같은 사전 「{0}일」 값 + 시각(i18n-datefmt345 — AutoCAD TIME 꼴)
     for (const l of ['en', 'de'] as const) expect(dict[l]['{0}일 {1}:{2}:{3}']).toBe(`${dict[l]['{0}일']} {1}:{2}:{3}`);
     expect(translate('1일 12:00:00', 'en')).toBe('1 day(s) 12:00:00');

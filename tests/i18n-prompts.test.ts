@@ -13,7 +13,7 @@ describe('언어 사전 프롬프트', () => {
     it(`${lang}: 프롬프트의 대괄호·꺾쇠 짝이 맞는다`, () => {
       const bad: string[] = [];
       for (const [k, v] of Object.entries(load(lang))) {
-        if (k.startsWith('#version') || !/[[<]/.test(k)) continue;
+        if (!/[[<]/.test(k)) continue;
         // 원문 자체가 조각이라 짝이 없는 줄은 보지 않는다
         if (count(k, '[') !== count(k, ']') || count(k, '<') !== count(k, '>')) continue;
         if (count(v, '[') !== count(v, ']') || count(v, '<') !== count(v, '>')) bad.push(`${k} => ${v}`);
@@ -40,7 +40,7 @@ describe('언어 사전 프롬프트', () => {
     const keep = new Set(['Ttr', 'Qtext', 'Continuous', 'Standard', 'ByLayer', 'ByBlock', 'None', 'UCS']);
     const bad: string[] = [];
     for (const [k, v] of Object.entries(zh)) {
-      if (!/[[<]/.test(k) || k.startsWith('#version') || k.includes('<a ') || k.includes('<p>')) continue;
+      if (!/[[<]/.test(k) || k.includes('<a ') || k.includes('<p>')) continue;
       const inside = [...v.matchAll(/[[<]([^\]>]*)[\]>]/g)].map((m) => m[1]!).join(' ');
       const src = new Set(k.match(/[A-Za-z]{4,}/g) ?? []);
       for (const w of inside.match(/[A-Za-z]{4,}/g) ?? []) if (!src.has(w) && !keep.has(w)) bad.push(`${k} => ${v}`);
@@ -72,7 +72,7 @@ describe('언어 사전 프롬프트', () => {
     // 근거를 확인하지 못해 그대로 둔 줄(도면 영역 등)을 빼고 도면을 绘图로 옮긴 줄이 없다
     const skip = /도면 영역|도면 높이|도면 방향|도면 번호|도면 틀|도면 범위|도면 한계|머리말|도면 폴더|도면 요소|그리/;
     const bad = Object.entries(zh)
-      .filter(([k, v]) => k.includes('도면') && !k.startsWith('#version') && !skip.test(k) && v.includes('绘图'))
+      .filter(([k, v]) => k.includes('도면') && !skip.test(k) && v.includes('绘图'))
       .map(([k, v]) => `${k} => ${v}`);
     expect(bad).toEqual([]);
   });

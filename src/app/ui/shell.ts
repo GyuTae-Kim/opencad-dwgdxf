@@ -33,6 +33,7 @@ import { type AnnoStatus, annoStatus } from '../annoscale-status';
 import { DEGREE_UNITS, POLAR_COMMON_ANGLES, formatPolarAngle } from '../polar';
 import { foldCount, layoutClasses, revealX, ribbonOverlay, statusHidden, watchViewport, wheelToHorizontal } from './layout';
 import { ft, kindName, unmark } from '../filetext';
+import { localizeNow } from '../i18n';
 import { uiText } from '../i18n-text';
 import { currentLanguage } from '../../../site/i18n-core.mjs';
 import type { WeChatLanguage } from 'opencad-site-kit/wechat';
@@ -1507,6 +1508,8 @@ export class Shell implements UiHooks {
       this.ribbon.append(el);
       return el;
     });
+    // 폭은 화면 언어 글로 잰다(743차 — 번역층은 이 함수가 끝난 뒤에 돌아, 한국어 폭으로 접으면 독일어 리본이 1440px에서 493px까지 넘쳐 오른쪽 패널을 옆으로 굴려야 보였다)
+    localizeNow.fn?.();
     // 자리가 모자라면 오른쪽 패널부터 단추 하나로 접는다(겹침 리본은 줄을 바꿔 다 보인다)
     let folds: HTMLDivElement[] = [];
     if (!this.overlayMode && this.ribbonOpen() && this.ribbon.scrollWidth > this.ribbon.clientWidth + 1) {
@@ -1515,6 +1518,7 @@ export class Shell implements UiHooks {
       const full = els.map((e) => e.getBoundingClientRect().width);
       folds = tab.panels.map((p) => this.foldedPanel(p));
       for (const f of folds) this.ribbon.append(f);
+      localizeNow.fn?.();
       const folded = folds.map((f) => f.getBoundingClientRect().width);
       const k = foldCount(full, folded, avail);
       tab.panels.forEach((p, i) => {
@@ -1773,7 +1777,7 @@ export class Shell implements UiHooks {
     for (const el of [c.layer, c.layerState, c.color, c.linetype, c.lineweight]) if (el) el.disabled = !st;
     if (c.layerState) {
       const names = st ? layerStateNames(this.app) : [];
-      const opts = [{ value: '', label: names.length ? '도면층 상태 고르기' : '저장된 도면층 상태 없음' }, ...names.map((n) => ({ value: n, label: n })), { value: '\u0001new', label: '새 도면층 상태…' }, { value: '\u0001manage', label: '도면층 상태 관리…' }];
+      const opts = [{ value: '', label: names.length ? '도면층 상태 고르기' : '도면층 상태 없음' }, ...names.map((n) => ({ value: n, label: n })), { value: '\u0001new', label: '새 도면층 상태…' }, { value: '\u0001manage', label: '도면층 상태 관리…' }];
       fill(c.layerState, opts, '', false);
     }
     if (!st) {
@@ -2495,8 +2499,12 @@ export class Shell implements UiHooks {
     void this.refreshRecent();
     // 위챗 알림 띠는 site-kit 글이라 번역층이 옮기지 않는다 — 그 언어로 다시 만든다(닫았으면 다시 띄우지 않음)
     void this.showWeChatNotice();
-    // 앱을 붙이기 전(attach)에는 탭이 없다
-    if (this.app) this.refreshTabs();
+    // 앱을 붙이기 전(attach)에는 탭이 없다. 리본 접기·상태 막대 숨김은 새 언어 글의 폭으로 다시 잰다(743차)
+    if (this.app) {
+      this.refreshTabs();
+      this.buildRibbon();
+      this.scheduleFitStatus();
+    }
     const name = this.startError.querySelector('.start-error-name');
     if (name && this.startErrorName) name.textContent = this.startErrorName();
     relangToasts();

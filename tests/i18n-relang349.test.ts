@@ -86,6 +86,9 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       startError: el('div', { class: 'start-error', hidden: true }),
       fileTabs: el('div', { class: 'filetabs' }),
       refreshRibbonState() {},
+      // 리본 접기·상태 막대 숨김 다시 재기(743차)는 (다)
+      buildRibbon() {},
+      scheduleFitStatus() {},
     }) as unknown as FakeShell;
     root.append(sh.fileTabs, sh.start);
     sh.buildStart();
@@ -124,6 +127,46 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
         { timeout: 3000 },
       );
     }
+  });
+
+  it('(다) 리본 접기는 화면 언어 글의 폭으로 셈하고, 언어를 바꾸면 다시 셈한다(743차 — 전에는 번역 전 한국어 폭으로 접어 독일어 리본이 옆으로 넘쳤다)', async () => {
+    history.replaceState(null, '', '/');
+    const root = document.createElement('div');
+    root.append(Object.assign(document.createElement('header'), { className: 'titlebar' }));
+    document.body.append(root);
+    dispose = await installLocalization(root);
+    const [ribbonTabs, ribbon] = [el('div', {}), el('div', {})];
+    root.append(ribbonTabs, ribbon);
+    // jsdom에는 폭이 없다: 패널 폭 = 글자 수 × 4px, 접힌 패널 = 글자 수 × 3px, 넘친 폭 = 패널 폭의 합
+    const width = (e: Element) => (e.textContent ?? '').length * (e.querySelector('button.folded') ? 3 : 4);
+    const rect = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const r = rect.call(this);
+      return this.classList.contains('rpanel') ? ({ ...r, width: width(this) } as DOMRect) : r;
+    });
+    const sum = () => [...ribbon.children].reduce((n, e) => n + width(e), 0);
+    const count = () => ribbon.querySelectorAll('button.folded').length;
+    ribbon.style.paddingLeft = ribbon.style.paddingRight = '0px';
+    Object.defineProperty(ribbon, 'scrollWidth', { configurable: true, get: sum });
+    let avail = 1e6;
+    Object.defineProperty(ribbon, 'clientWidth', { configurable: true, get: () => avail });
+    // 뷰 탭(고르기 상자가 없는 탭)
+    const sh = Object.assign(Object.create(Shell.prototype) as object, { app: {}, root, ribbonTabs, ribbon, activeTab: 4, overlayMode: false, refreshRibbonState() {}, refreshTabs() {}, refreshRecent: async () => {}, showWeChatNotice: async () => {}, scheduleFitStatus() {}, startError: el('div', {}) }) as unknown as { buildRibbon(): void; relang(): void };
+    root.addEventListener('languagechange', () => sh.relang());
+    sh.buildRibbon();
+    // 한국어 글이 꼭 맞는 창
+    avail = sum();
+    sh.buildRibbon();
+    expect(count()).toBe(0);
+    await switchTo(root, 'de');
+    const de = count();
+    expect(de).toBeGreaterThan(0);
+    expect(sum()).toBeLessThanOrEqual(avail);
+    // 다시 그린 그 자리에서(번역층의 microtask를 기다리지 않고) 이미 독일어 폭이다
+    sh.buildRibbon();
+    expect([count(), HANGUL.test(ribbon.textContent ?? ''), sum() <= avail]).toEqual([de, false, true]);
+    await switchTo(root, 'ko');
+    expect(count()).toBe(0);
   });
 
   it('(나) 소스 꼴: 셸이 languagechange에서 relang을 부르고, 큰 파일 알림은 글을 만드는 함수로, 열기 중단은 크기를 따로 넘긴다 — 화면 언어 꼴 수·날짜를 넣는 자리가 늘면 실패', () => {

@@ -1517,8 +1517,9 @@ export class App {
         name,
         data,
         (stage, f) => {
-          const label = stage === 'read' ? '도면 읽는 중' : stage === 'fonts' ? '글꼴 받는 중' : stage === 'build' ? '화면 그리는 중' : stage === 'scene' || stage === 'document' ? '도면 정보 받는 중' : '처리 중';
-          this.ui.setBusy(`${label}…`, at(openShare(stage, f)));
+          // 「…」까지 한 글로(743차): `${label}…`로 붙이면 사전에 그 열쇠가 없어 다른 언어 화면에서도 여는 동안 한국어로 보였다
+          const label = stage === 'read' ? '도면 읽는 중…' : stage === 'fonts' ? '글꼴 받는 중…' : stage === 'build' ? '화면 그리는 중…' : stage === 'scene' || stage === 'document' ? '도면 정보 받는 중…' : '처리 중…';
+          this.ui.setBusy(label, at(openShare(stage, f)));
         },
         (part, view) => {
           const first = preview.empty;

@@ -575,7 +575,8 @@ function plotDialog(app: App, ctx: CommandContext, v: PlotDialogState): Promise<
     'div',
     { class: 'mgr-dlg' },
     group('페이지 설정', row('이름(A)', setup)),
-    h('div', { class: 'mgr-cols' }, group('프린터/플로터', row('이름(M)', device)), group('매수(B)', row('1~99', copies))),
+    // 프린터 이름(「DWG To PDF.pc3 (PDF 파일로 내려받기)」)이 고르기 칸에서 잘려 이 줄은 이름 칸을 글만큼만, 프린터 쪽을 두 배로(743차)
+    h('div', { class: 'mgr-cols plot-dev' }, group('프린터/플로터', row('이름(M)', device)), group('매수(B)', row('1~99', copies))),
     fields.el,
     !v.model && v.layoutCount > 1 ? row(`모든 배치 플롯(${v.layoutCount}쪽)`, all) : null,
     row('플롯 스탬프 켜기', stamp),

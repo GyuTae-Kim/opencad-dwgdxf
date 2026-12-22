@@ -20,6 +20,9 @@ const STYLE = `
 .mgr-group legend{padding:0 4px;color:var(--text-dim);font-size:12px}
 .mgr-cols{display:flex;gap:10px;flex-wrap:wrap}
 .mgr-cols > *{flex:1;min-width:200px}
+.plot-dev > :first-child{flex:2}
+.page-fields .mgr-cols .mgr-row:not(.check){grid-template-columns:112px 1fr}
+.plot-dev .mgr-row{grid-template-columns:auto 1fr}
 .mgr-list{border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);overflow:auto;max-height:260px;min-height:120px}
 .mgr-list table{width:100%;border-collapse:collapse;font-size:12.5px}
 .mgr-list th{position:sticky;top:0;background:var(--bg-panel);text-align:left;font-weight:600;padding:3px 6px;border-bottom:1px solid var(--border-soft);color:var(--text-dim)}
