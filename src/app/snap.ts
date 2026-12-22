@@ -20,7 +20,7 @@ import { segmentShape } from '../edit/geom/gripops';
 import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNearest } from '../edit/geom/curve';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
 import { apparentSnaps } from './snap-app';
-import { crossings, nearShapes, perpendicularFeet, selfCrossing } from './snap-exact';
+import { crossings, nearShapes, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
 
@@ -768,24 +768,14 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const n = segs.length / 4;
     const own = (i: number) => (owners.length === n ? owners[i] : undefined);
     // 755차: 선분이 놓인 곡선 조각으로 셈한다(전에는 화면의 꺾은선 — 원과의 교차점이 현 위, 원에 내린 수선은 거의 잡히지 않았다). 조각이 없는 것은 선분 그대로
-    const { pieces, raw } = nearShapes(doc, picker, segs, owners, p, aperture);
-    const asLine = (i: number): LinePiece => ({ k: 'line', a: { x: segs[i * 4]!, y: segs[i * 4 + 1]! }, b: { x: segs[i * 4 + 2]!, y: segs[i * 4 + 3]! } });
+    const { pieces, raw, eps } = nearShapes(doc, picker, segs, owners, p, aperture);
+    const lines = raw.map((i) => rawPiece(segs, i, own(i) ?? ''));
     if (modes.has('int') && n > 1) {
       for (let i = 0; i < pieces.length; i++) {
         const A = pieces[i]!;
-        for (let j = i + 1; j < pieces.length; j++) for (const q of crossings(A.pc, pieces[j]!.pc)) consider(onObj({ ...q, kind: 'int' }, A.handle, pieces[j]!.handle));
-        for (const j of raw) for (const q of crossings(A.pc, asLine(j))) consider(onObj({ ...q, kind: 'int' }, A.handle, own(j)));
-        // 스스로 만나는 스플라인
-        if (A.pc.k === 'nurbs')
-          for (let x = 0; x < A.segs.length; x++)
-            for (let y = x + 1; y < A.segs.length; y++) {
-              const l1 = asLine(A.segs[x]!);
-              const l2 = asLine(A.segs[y]!);
-              if (!crossings(l1, l2).length) continue;
-              const mid = (l: LinePiece): Pt => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 });
-              const q = selfCrossing(A.pc, mid(l1), mid(l2));
-              if (q) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
-            }
+        for (let j = i + 1; j < pieces.length; j++) for (const q of crossings(segs, A, pieces[j]!, eps)) consider(onObj({ ...q, kind: 'int' }, A.handle, pieces[j]!.handle));
+        for (const l of lines) for (const q of crossings(segs, A, l, eps)) consider(onObj({ ...q, kind: 'int' }, A.handle, l.handle || undefined));
+        for (const q of selfCrossings(segs, A)) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
       }
       for (let x = 0; x < raw.length; x++)
         for (let y = x + 1; y < raw.length; y++) {
@@ -806,11 +796,11 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     }
     if (modes.has('per') && base) {
       for (const { pc, handle } of pieces) for (const q of perpendicularFeet(pc, base, p)) consider(onObj({ ...q, kind: 'per' }, handle));
-      for (const i of raw) for (const q of perpendicularFeet(asLine(i), base, p)) consider(onObj({ ...q, kind: 'per' }, own(i)));
+      for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l.handle || undefined));
     }
     if (modes.has('nea') && !found.length) {
       for (const { pc, handle } of pieces) consider(onObj({ ...pieceNearest(pc, p).p, kind: 'nea' }, handle));
-      for (const i of raw) consider(onObj({ ...pieceNearest(asLine(i), p).p, kind: 'nea' }, own(i)));
+      for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l.handle || undefined));
     }
   }
   if (modes.has('app')) {

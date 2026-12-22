@@ -26,6 +26,9 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 | 타원 60 × 30과 x = 30의 교차점 y | 25.9702 | 25.980762 |
 | r100 원에 밖 300에서 내린 수선 24방향 | 18곳에서 잡히지 않음 | 모두 원 위 |
 | 근처점이 곡선에서 떨어진 거리 | 0.0203까지 | 0 |
+| 고리 꼴 스플라인(제어점 (−30, 0) (90, 80) (−90, 80) (30, 0))이 스스로 만나는 점 y | 24.02 | 24 |
+
+교차점은 화면의 선분이 서로 닿은 쌍만 셈해, 곡선이 몰린 자리에서도 커서가 밀리지 않게 함(타원 60개가 겹친 자리에서 한 번에 0.04초. 온 곡선을 쌍마다 견주면 0.27초).
 
 **문자.**
 
@@ -58,6 +61,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 
 ### 바뀐 것
 - `app/snap-exact.ts`(새) · `snap-app.ts` · `snap.ts`: 원 · 호 · 타원 · 스플라인의 교차점 · 직교 · 근처점을 꺾은선이 아닌 곡선에서 구함.
+- `edit/geom/curve.ts`(`refineNearest`): 스플라인과 타원의 가장 가까운 점을 표본 점이 아니라 표본 선분까지의 거리로 고르고, 곡선이 제 옆을 지나면 떨어진 구간을 모두 견줌(전에는 옆 가지의 점을 고르기도 함). 자르기 · 연장 · 나눔도 이 셈을 씀.
 - `text/layout.ts`(`alignedRun` · 쌓은 글 · 줄 끝 빈칸 · 탭 · 중간). 정렬 문자의 방향은 `edit/geom/textjust.ts` · `xtext.ts` · `edit/express/textfit.ts` · `textbox.ts` · `app/textedit/index.ts`가 같은 셈을 씀. `text/mtextedit.ts`(`plainFmtAt`) · `app/textedit/dom.ts` · `editor.ts` · `style.ts`: 편집기의 쌓은 글.
 - `edit/geom/vpframe.ts` · `app/vpclip.ts`(새): 뷰포트와 경계의 짝. 확정 직전에 맞추므로 취소 한 번으로 돌아감. `edit/geom/transform.ts` · `grips.ts` · `app/util2-select.ts` · `vpcmds.ts` · `layoutcmds.ts` · `edit/layertools/clone.ts`가 씀.
 - 새 화면 글 없음. 시험: 새 `tests/app/vpclip755.test.ts` · `tests/direct/snapvalue755.test.ts` · `tests/text/textvalue755.test.ts`, 더함 `tests/render/plotvalue753.test.ts` · `tests/annotedit/editor.test.ts`, 맞춤 `tests/annotedit/layout.test.ts`(탭) · `tests/app/mtextstack590.test.ts`(쌓은 높이) · `mtextexplodeloss671.test.ts`(줄이 나뉘는 너비 30 → 32).
@@ -78,6 +82,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 첫 축이 단축인 타원 호에서 각도 0의 기준. 평행 스냅이 원의 현 방향도 잡는 것. 연장 교차 · 두 점의 중간 · 추적 스냅의 값.
 - OVERKILL: 공차 안에서 살짝 돌아간 선, 장축이 반대인 같은 타원, 뒤집힌 같은 스플라인.
 - 줄 간격의 상수 1.667과 5/3이 섞임(0.02%), 문자 편집기가 내림 글자의 중간(M)에서 살짝 어긋남.
+- 크게 확대하면 곡선을 그린 선분이 커서의 조준창보다 멀어져 곡선이 잡히지 않는 자리가 있음(반지름 100인 원에서 0.02).
 - TEXTALIGN은 새로 재지 못함(기존 시험만 통과). 특성 창 해치 각도의 기준, MIRRTEXT 0의 자리는 이어짐.
 
 ## 2026-12-23(754차): 선종류가 선 끝에서 틈으로 끊기고, 폭 있는 폴리선에 무늬가 없고, 다른 단위 도면에 붙이면 크기가 틀리고, 돌린 뷰포트의 축척이 바뀌고, 돌린 UCS의 지시선과 ANGBASE를 쓴 각도가 어긋나던 것을 고침

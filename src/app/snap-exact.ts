@@ -9,9 +9,12 @@
  * 그려진 선분은 「무엇이 커서 근처에 보이는지」만 정한다: 선분의 두 끝이 놓인 곡선 조각(edit/geom/curve.ts)을 찾아 그 조각으로 셈하고,
  * 조각이 없는 것(문자 획·해치 무늬·치수 화살표·폭 있는 폴리선의 가장자리 …)은 전처럼 선분으로 셈한다. 그래서 끈 도면층·숨은 블록 부분에는
  * 전과 같이 잡히지 않는다.
+ *
+ * 커서를 움직일 때마다 돌므로, 교차점은 화면의 선분끼리 닿은 쌍만 셈하고 타원·스플라인은 그 자리에서 뉴턴으로 푼다
+ * (곡선 쌍마다 온 곡선을 견주면 커서 둘레에 타원 60개가 있을 때 한 번에 0.27초).
  */
 import type { CadDocument } from '../core/model';
-import { type Piece, pieceAt, pieceBox, pieceD1, pieceNearest } from '../edit/geom/curve';
+import { type LinePiece, type Piece, pieceAt, pieceBox, pieceD1, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
@@ -24,12 +27,25 @@ interface Boxed {
   box: Box;
 }
 
+/** 커서 근처에 보이는 곡선 조각(정확한 형상)과 그 객체 */
+export interface NearPiece {
+  pc: Piece;
+  handle: string;
+  /** 그 조각을 그린 선분의 번호 */
+  segs: number[];
+  /** 선분마다 가운데의 매개변수 */
+  ts: number[];
+  /** 선분이 곡선에서 벗어난 거리(가장 큰 것) */
+  sag: number;
+}
+
 /** 커서 근처에 보이는 것 */
 export interface NearShapes {
-  /** 곡선 조각(정확한 형상)과 그 객체, 그 조각의 선분 번호 */
-  pieces: { pc: Piece; handle: string; segs: number[] }[];
+  pieces: NearPiece[];
   /** 조각이 없는 선분의 번호 */
   raw: number[];
+  /** 같은 자리로 보는 거리 */
+  eps: number;
 }
 
 /** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다) */
@@ -51,33 +67,57 @@ function piecesOf(doc: CadDocument, picker: Picker, handle: string): Boxed[] {
 /** 선분(segmentsNear의 결과)을 조각으로 바꾼다 */
 export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly number[], owners: readonly string[], p: Pt, aperture: number): NearShapes {
   const n = segs.length / 4;
-  const out: NearShapes = { pieces: [], raw: [] };
   // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
-  const eps = Math.max(aperture * 0.05, 1e-7 * Math.max(Math.abs(p.x), Math.abs(p.y)));
-  const at = new Map<Piece, number>();
+  const fine = 2.5e-7 * Math.max(Math.abs(p.x) + aperture, Math.abs(p.y) + aperture);
+  const eps = Math.max(aperture * 0.05, fine);
+  const out: NearShapes = { pieces: [], raw: [], eps };
+  const at = new Map<Piece, NearPiece>();
+  // 선분은 조각의 차례로 온다: 앞에서 찾은 조각부터 본다(꼭짓점이 많은 폴리선에서 선분마다 모든 조각을 훑지 않게)
+  let of = '';
+  let list: Boxed[] = [];
+  let from = 0;
   for (let i = 0; i < n; i++) {
     const a = { x: segs[i * 4]!, y: segs[i * 4 + 1]! };
     const b = { x: segs[i * 4 + 2]!, y: segs[i * 4 + 3]! };
     const handle = owners.length === n ? owners[i]! : '';
+    if (handle !== of) {
+      of = handle;
+      list = handle ? piecesOf(doc, picker, handle) : [];
+      from = 0;
+    }
     let best: Piece | null = null;
     let bd = eps;
-    for (const { pc, box } of handle ? piecesOf(doc, picker, handle) : []) {
+    let t = 0;
+    for (let j = 0, k = from; j < list.length; j++, k = k + 1 < list.length ? k + 1 : 0) {
+      const { pc, box } = list[k]!;
       if (Math.min(a.x, b.x) < box.minX - eps || Math.max(a.x, b.x) > box.maxX + eps || Math.min(a.y, b.y) < box.minY - eps || Math.max(a.y, b.y) > box.maxY + eps) continue;
-      const d = Math.max(pieceNearest(pc, a).d, pieceNearest(pc, b).d);
-      if (d <= bd) {
-        bd = d;
-        best = pc;
-      }
+      const na = pieceNearest(pc, a);
+      const nb = pieceNearest(pc, b);
+      const d = Math.max(na.d, nb.d);
+      if (d > bd) continue;
+      bd = d;
+      best = pc;
+      from = k;
+      // 닫힌 곡선의 이음매를 넘는 현
+      const wrap = piecePeriodic(pc) && Math.abs(na.t - nb.t) > 0.5 ? 1 : 0;
+      t = ((na.t + nb.t + wrap) / 2) % 1;
+      if (d <= fine) break;
     }
     if (!best) {
       out.raw.push(i);
       continue;
     }
-    const k = at.get(best);
-    if (k !== undefined) out.pieces[k]!.segs.push(i);
-    else {
-      at.set(best, out.pieces.length);
-      out.pieces.push({ pc: best, handle, segs: [i] });
+    let np = at.get(best);
+    if (!np) {
+      np = { pc: best, handle, segs: [], ts: [], sag: 0 };
+      at.set(best, np);
+      out.pieces.push(np);
+    }
+    np.segs.push(i);
+    np.ts.push(t);
+    if (best.k !== 'line') {
+      const q = pieceAt(best, t);
+      np.sag = Math.max(np.sag, Math.hypot(q.x - (a.x + b.x) / 2, q.y - (a.y + b.y) / 2));
     }
   }
   return out;
@@ -85,33 +125,93 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
 
 const isEnd = (pc: Piece, t: number): boolean => !piecePeriodic(pc) && (Math.abs(t) < 1e-9 || Math.abs(1 - t) < 1e-9);
 
-/** 두 조각의 교점(두 조각의 끝끼리 만나는 자리는 이어진 꼭짓점이라 뺀다) */
-export function crossings(A: Piece, B: Piece): Pt[] {
-  return intersectPieces(A, B)
-    .filter((h) => !(isEnd(A, h.t) && isEnd(B, h.u)))
-    .map((h) => h.p);
+/** 점과 선분의 거리 */
+function gap(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l2)) : 0;
+  return Math.hypot(x - x0 - dx * t, y - y0 - dy * t);
 }
 
-/** 스스로 만나는 스플라인: 두 현이 만난 자리 근처의 정확한 교점(뉴턴). 없으면 null */
-export function selfCrossing(pc: Piece, m1: Pt, m2: Pt): Pt | null {
-  let t = pieceNearest(pc, m1).t;
-  let u = pieceNearest(pc, m2).t;
-  for (let i = 0; i < 30; i++) {
-    const P = pieceAt(pc, t);
-    const Q = pieceAt(pc, u);
-    const D = pieceD1(pc, t);
-    const E = pieceD1(pc, u);
+/** 선분 i와 j가 pad 안으로 만나는지 */
+function touching(s: readonly number[], i: number, j: number, pad: number): boolean {
+  const ax = s[i * 4]!;
+  const ay = s[i * 4 + 1]!;
+  const bx = s[i * 4 + 2]!;
+  const by = s[i * 4 + 3]!;
+  const cx = s[j * 4]!;
+  const cy = s[j * 4 + 1]!;
+  const dx = s[j * 4 + 2]!;
+  const dy = s[j * 4 + 3]!;
+  if (Math.max(ax, bx) < Math.min(cx, dx) - pad || Math.min(ax, bx) > Math.max(cx, dx) + pad || Math.max(ay, by) < Math.min(cy, dy) - pad || Math.min(ay, by) > Math.max(cy, dy) + pad) return false;
+  const side = (px: number, py: number, qx: number, qy: number, x: number, y: number): number => (qx - px) * (y - py) - (qy - py) * (x - px);
+  if (side(ax, ay, bx, by, cx, cy) * side(ax, ay, bx, by, dx, dy) <= 0 && side(cx, cy, dx, dy, ax, ay) * side(cx, cy, dx, dy, bx, by) <= 0) return true;
+  return gap(ax, ay, cx, cy, dx, dy) <= pad || gap(bx, by, cx, cy, dx, dy) <= pad || gap(cx, cy, ax, ay, bx, by) <= pad || gap(dx, dy, ax, ay, bx, by) <= pad;
+}
+
+/** 두 조각이 만나는 점: 매개변수 t0·u0에서 뉴턴. 만나지 않으면 null */
+function meet(A: Piece, t0: number, B: Piece, u0: number): { p: Pt; t: number; u: number } | null {
+  const fit = (pc: Piece, t: number): number => (piecePeriodic(pc) ? ((t % 1) + 1) % 1 : Math.min(1, Math.max(0, t)));
+  let t = t0;
+  let u = u0;
+  for (let i = 0; i < 40; i++) {
+    const P = pieceAt(A, t);
+    const Q = pieceAt(B, u);
+    const D = pieceD1(A, t);
+    const E = pieceD1(B, u);
     const det = E.x * D.y - D.x * E.y;
-    if (Math.abs(det) < 1e-18) return null;
+    if (Math.abs(det) <= 1e-14 * Math.hypot(D.x, D.y) * Math.hypot(E.x, E.y)) break;
     const rx = Q.x - P.x;
     const ry = Q.y - P.y;
     const dt = (E.x * ry - E.y * rx) / det;
     const du = (D.x * ry - D.y * rx) / det;
-    t = Math.min(1, Math.max(0, t + dt));
-    u = Math.min(1, Math.max(0, u + du));
+    t = fit(A, t + dt);
+    u = fit(B, u + du);
     if (Math.abs(dt) + Math.abs(du) < 1e-14) break;
   }
-  return Math.abs(t - u) > 1e-6 ? pieceAt(pc, t) : null;
+  const P = pieceAt(A, t);
+  const Q = pieceAt(B, u);
+  return Math.hypot(P.x - Q.x, P.y - Q.y) <= 1e-9 * Math.max(1, Math.abs(P.x), Math.abs(P.y)) ? { p: P, t, u } : null;
+}
+
+/** 식으로 풀리는 쌍(선·원호끼리, 선과 타원). 나머지는 뉴턴 */
+const closed = (A: Piece, B: Piece): boolean => A.k !== 'nurbs' && B.k !== 'nurbs' && (A.k === 'line' || B.k === 'line' || (A.k === 'arc' && B.k === 'arc'));
+
+/** 두 조각의 교점(두 조각의 끝끼리 만나는 자리는 이어진 꼭짓점이라 뺀다). 화면의 선분이 닿은 자리만 */
+export function crossings(segs: readonly number[], A: NearPiece, B: NearPiece, eps: number): Pt[] {
+  const pad = eps + 1.5 * (A.sag + B.sag);
+  const exact = closed(A.pc, B.pc);
+  const out: Pt[] = [];
+  for (let i = 0; i < A.segs.length; i++)
+    for (let j = 0; j < B.segs.length; j++) {
+      if (!touching(segs, A.segs[i]!, B.segs[j]!, pad)) continue;
+      if (exact)
+        return intersectPieces(A.pc, B.pc)
+          .filter((h) => !(isEnd(A.pc, h.t) && isEnd(B.pc, h.u)))
+          .map((h) => h.p);
+      const h = meet(A.pc, A.ts[i]!, B.pc, B.ts[j]!);
+      if (h && !(isEnd(A.pc, h.t) && isEnd(B.pc, h.u)) && !out.some((q) => Math.hypot(q.x - h.p.x, q.y - h.p.y) <= eps * 1e-3)) out.push(h.p);
+    }
+  return out;
+}
+
+/** 스스로 만나는 스플라인: 떨어진 두 현이 만난 자리의 정확한 교점 */
+export function selfCrossings(segs: readonly number[], A: NearPiece): Pt[] {
+  const out: Pt[] = [];
+  if (A.pc.k !== 'nurbs') return out;
+  for (let i = 0; i < A.segs.length; i++)
+    for (let j = i + 1; j < A.segs.length; j++) {
+      if (!touching(segs, A.segs[i]!, A.segs[j]!, 0)) continue;
+      const h = meet(A.pc, A.ts[i]!, A.pc, A.ts[j]!);
+      if (h && Math.abs(h.t - h.u) > 1e-6 && !(isEnd(A.pc, h.t) && isEnd(A.pc, h.u))) out.push(h.p);
+    }
+  return out;
+}
+
+/** 조각이 없는 선분을 선 조각으로 */
+export function rawPiece(segs: readonly number[], i: number, handle: string): NearPiece & { pc: LinePiece } {
+  return { pc: { k: 'line', a: { x: segs[i * 4]!, y: segs[i * 4 + 1]! }, b: { x: segs[i * 4 + 2]!, y: segs[i * 4 + 3]! } }, handle, segs: [i], ts: [0.5], sag: 0 };
 }
 
 /** 기준점에서 조각에 내린 수선의 발(곡선 범위 안). 타원·스플라인은 커서에 가까운 것 하나 */

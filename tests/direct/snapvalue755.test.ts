@@ -9,6 +9,7 @@ import { findSnaps } from '../../src/app/snap';
 import type { SnapKind } from '../../src/app/view';
 import type { BlockDef, Entity } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
+import { type Piece, pieceAt, pieceNearest } from '../../src/edit/geom/curve';
 import { buildSpace } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
 import { P, arc, circle, ellipse, line, lw, newDoc, spline } from '../edit/make';
@@ -53,6 +54,17 @@ describe('교차점', () => {
     const ins = { ...entityDefaults(), type: 'INSERT', handle: '', block: 'B', insert: P(0, 0), scale: P(2, 1, 1), rotation: 0, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as unknown as Entity;
     const at = scene([ins, line(100, -200, 100, 200)], { name: 'B', entities: [circle(0, 0, 100)] });
     near(at('int', { x: 100.1, y: 86.5 }), { x: 100, y: 100 * Math.sqrt(0.75) });
+  });
+});
+
+describe('곡선이 제 옆을 지나는 자리', () => {
+  it('고리 꼴 스플라인이 스스로 만나는 점', () => {
+    // 제어점 (−30, 0) (90, 80) (−90, 80) (30, 0): 두 매개변수의 곱이 30 / (30 + 3·90) = 0.1이라 y = 3·80·0.1
+    near(scene([spline([[-30, 0], [90, 80], [-90, 80], [30, 0]])])('int', { x: 0.3, y: 23.8 }), { x: 0, y: 24 });
+  });
+  it('납작한 타원 100 × 2에서 곡선 위의 점은 거리 0(반대쪽 옆을 고르지 않음)', () => {
+    const e: Piece = { k: 'ell', c: { x: 0, y: 0 }, u: { x: 100, y: 0 }, v: { x: 0, y: 2 }, t0: 0, dt: 2 * Math.PI };
+    for (let k = 0; k < 40; k++) expect(pieceNearest(e, pieceAt(e, 0.0123 + k / 40)).d).toBeLessThan(1e-7);
   });
 });
 
