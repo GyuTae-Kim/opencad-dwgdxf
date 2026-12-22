@@ -85,6 +85,7 @@
   "tests/app/dimstylepick677.test.ts": 164,
   "tests/app/docvars642.test.ts": 369,
   "tests/app/dragdrop382.test.ts": 1018,
+  "tests/app/edit748.test.ts": 200,
   "tests/app/editheight549.test.ts": 266,
   "tests/app/edits-flush.test.ts": 26,
   "tests/app/embed414.test.ts": 2278,

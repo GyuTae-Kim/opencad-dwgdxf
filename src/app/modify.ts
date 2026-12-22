@@ -6,7 +6,7 @@
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
-import { formatLength, parseAngleDegrees, parseLength } from '../core/units';
+import { formatAngle, formatLength, parseAngleDegrees, parseLength } from '../core/units';
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { selectWithKeywords } from './util2-ui';
@@ -35,6 +35,8 @@ import {
   trimEntity,
 } from '../edit/geom';
 import { entityPath } from '../edit/geom/path';
+import { ccwSweep } from '../geom/curves';
+import { entityLength } from './inquiry';
 import { affDet } from '../edit/geom/math';
 import { mirrorColumnBoxes } from '../edit/geom/xtext';
 import { associatedHatches, boundaryEntitiesOf, dissociate, reactorUnlinks, rebuildAssociative } from '../edit/hatch';
@@ -1471,8 +1473,9 @@ export function registerModifyCommands(app: App): void {
           const e = st.doc.entityIndex.get(r.handle);
           const path = e ? entityPath(e) : null;
           if (path) {
-            const len = pathLength(path);
-            const arc = e?.type === 'ARC' ? `, 사이각: ${deg(((e.endAngle - e.startAngle) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)).toFixed(4)}` : '';
+            // 748차: 길이는 LIST와 같은 실제 길이(Z까지), 사이각은 도면 각도 단위로(전에는 늘 도의 소수 넷째 자리)
+            const len = entityLength(e!) ?? pathLength(path);
+            const arc = e?.type === 'ARC' ? `, 사이각: ${formatAngle(ccwSweep(e.startAngle, e.endAngle), st.units)}` : '';
             ctx.print(`현재 길이: ${formatLength(len, st.units)}${arc}`);
           } else ctx.print('곡선 객체가 아닙니다.');
           continue;

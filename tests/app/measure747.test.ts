@@ -109,8 +109,8 @@ describe('(가) 화면에 적힌 길이·면적은 참값이고 자리마다 같
         same(`${doc} 길이 필드`, field('length'), len);
       }
       if (area !== null) {
-        // 열린 폴리선·스플라인·3D 폴리선은 특성에 면적 줄이 없다(그대로)
-        if (e.type !== 'POLYLINE' && e.type !== 'SPLINE' && !(e.type === 'LWPOLYLINE' && !e.closed)) same(`${doc} 특성·LIST 면적`, row(d, e, '면적'), area);
+        // 열린 폴리선도 끝점을 이은 면적(748차). 3D 폴리선·열린 스플라인은 특성에 면적 줄이 없다(그대로)
+        if (!(e.type === 'POLYLINE' && e.kind === '3d') && e.type !== 'SPLINE') same(`${doc} 특성·LIST 면적`, row(d, e, '면적'), area);
         same(`${doc} AREA`, objectArea(e)?.a, area);
         if (e.type !== 'HATCH') same(`${doc} 면적 필드`, field('area'), area);
       }

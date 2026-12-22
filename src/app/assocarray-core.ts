@@ -5,7 +5,7 @@
 import type { CadDocument, InsertEntity } from '../core/model';
 import { maxOf, minOf } from '../core/arrays';
 import { entityDefaults, tableKey } from '../core/model';
-import { unitAngleDegrees } from '../core/units';
+import { parseLength, unitAngleDegrees } from '../core/units';
 import { insertAffine } from '../edit/dynblock/build';
 import { allocBlockName } from '../edit/geom/types';
 import { boundsOf } from '../edit/geom/query';
@@ -182,7 +182,8 @@ export function evalNumber(ctx: CommandContext, text: string, angle = false): nu
   const t = text.trim();
   const n = Number(t);
   if (t && Number.isFinite(n)) return n;
-  const unit = () => (angle ? unitAngleDegrees(t) : null);
+  // 길이 값의 피트-인치·분수 꼴(2'6"·1-1/2" — 748차, 다른 편집 명령의 거리와 같다)도 식이 못 읽을 때만
+  const unit = () => (angle ? unitAngleDegrees(t) : /['"]/.test(t) ? parseLength(t) : null);
   try {
     const v = calculate(t);
     if (typeof v === 'number' && Number.isFinite(v)) return v;

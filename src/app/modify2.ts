@@ -410,7 +410,7 @@ export function registerModify2Commands(app: App): void {
       }
       pick = { e, p: r.point };
     }
-    const path = entityPath(pick.e)!;
+    const path = entityPath(pick.e, true)!;
     let block: string | null = null;
     let align = true;
     const askBlock = async (): Promise<boolean> => {
@@ -457,7 +457,6 @@ export function registerModify2Commands(app: App): void {
       return;
     }
     const props = currentProps(app);
-    const z = path.z;
     const ents: Entity[] = stations.map((s) => {
       if (block) {
         const ins: InsertEntity = {
@@ -466,7 +465,7 @@ export function registerModify2Commands(app: App): void {
           type: 'INSERT',
           handle: '',
           block,
-          insert: { x: s.p.x, y: s.p.y, z },
+          insert: { x: s.p.x, y: s.p.y, z: s.z },
           scale: { x: 1, y: 1, z: 1 },
           rotation: align ? s.angle : 0,
           columnCount: 1,
@@ -477,7 +476,7 @@ export function registerModify2Commands(app: App): void {
         };
         return ins;
       }
-      const pt: PointEntity = { ...entityDefaults(), ...props, type: 'POINT', handle: '', position: { x: s.p.x, y: s.p.y, z }, angle: 0 };
+      const pt: PointEntity = { ...entityDefaults(), ...props, type: 'POINT', handle: '', position: { x: s.p.x, y: s.p.y, z: s.z }, angle: 0 };
       return pt;
     });
     const added = addEntities(app, ctx, ents, mode === 'divide' ? 'DIVIDE' : 'MEASURE');

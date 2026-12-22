@@ -2,9 +2,9 @@
 import { codePointsOf } from '../core/arrays';
 import type { CadColor, CadDocument, DimensionEntity, Entity, HatchEntity, HatchPath, Vec3 } from '../core/model';
 import { hatchPathPieces } from '../edit/geom/bpoly';
-import { pathSignedArea } from '../edit/geom/curve';
+import { pathLength, pathLength3, pathSignedArea } from '../edit/geom/curve';
 import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
-import { curveLength3 } from '../edit/geom/path';
+import { curveLength3, entityPath } from '../edit/geom/path';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
 import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
@@ -166,6 +166,14 @@ export function polyArea(vs: readonly Bulged[]): number {
     A += a.bulge > 0 ? seg : -seg;
   }
   return A;
+}
+
+/**
+ * 특성 칸·LIST의 폴리선 면적: 열린 폴리선은 끝점과 시작점을 직선으로 이은 것으로 셈한다(748차 — AREA·면적 필드와 같다. Autodesk ActiveX Area 도움말
+ * 「열린 객체는 시작점과 끝점을 직선으로 이은 것처럼 셈한다」. 마지막 정점의 볼록도는 그리지 않는 변이라 뺀다). 전에는 닫힌 폴리선만 면적 줄이 있었다
+ */
+function polyFaceArea(vs: readonly Bulged[], closed: boolean): number {
+  return Math.abs(polyArea(closed ? vs : vs.map((v, i) => (i === vs.length - 1 ? { ...v, bulge: 0 } : v))));
 }
 
 /** 평탄 고리 [x0, y0, x1, y1, …]의 부호 있는 면적 — 첫 점을 원점으로 옮겨 곱한다(736차 — polyArea와 같은 까닭) */
@@ -446,6 +454,8 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       geo.push(
         { k: '중심', v: P(e.center, true) },
         { k: '반지름', v: L(e.radius) },
+        // 돌출 방향이 −Z여도 저장 값(객체 좌표계의 각) 그대로(748차 결정 — ObjectARX 개발자 안내서 「Entity Coordinate System」: 호의 중심은
+        // WCS로 돌려주지만 시작·끝 각도는 그 객체의 ECS로만 뜻이 있다). 목록의 돌출 방향 줄이 함께 보인다
         { k: '시작 각도', v: A(e.startAngle) },
         { k: '끝 각도', v: A(e.endAngle) },
         { k: '사이 각도', v: formatAngle(sw, u) },
@@ -471,7 +481,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
     case 'LWPOLYLINE': {
       const vs = lwVertices(e);
       geo.push({ k: '정점 수', v: String(vs.length) }, { k: '닫힘', v: e.closed ? '예' : '아니요' }, { k: '길이', v: L(polyLength(vs, e.closed)) });
-      if (e.closed) geo.push({ k: '면적', v: area(Math.abs(polyArea(vs))) });
+      geo.push({ k: '면적', v: area(polyFaceArea(vs, e.closed)) });
       if (e.constantWidth) geo.push({ k: '전역 폭', v: L(e.constantWidth) });
       if (e.elevation) geo.push({ k: '고도', v: L(e.elevation) });
       const v0 = vs[0];
@@ -486,7 +496,7 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       if (e.kind === '2d') {
         const b = vs.map((v) => ({ x: v.location.x, y: v.location.y, bulge: v.bulge }));
         geo.push({ k: '닫힘', v: closed ? '예' : '아니요' }, { k: '길이', v: L(polyLength(b, closed)) });
-        if (closed) geo.push({ k: '면적', v: area(Math.abs(polyArea(b))) });
+        geo.push({ k: '면적', v: area(polyFaceArea(b, closed)) });
       } else if (e.kind === '3d') {
         // 747차: 닫힌 3D 폴리선은 끝점에서 시작점으로 닫는 변까지 잰다(2D 폴리선과 같이 「닫힘」도 보인다)
         geo.push({ k: '닫힘', v: closed ? '예' : '아니요' }, { k: '길이', v: L(curveLength3(e)) });
@@ -501,6 +511,11 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         { k: '닫힘', v: e.flags & 1 ? '예' : '아니요' },
         { k: '길이', v: L(curveLength3(e)) },
       );
+      {
+        // 748차: 닫힌 평면 스플라인도 면적(AREA와 같다. Z가 바뀌는 스플라인은 두 길이가 다르다)
+        const p = entityPath(e);
+        if (p?.closed && pathLength(p) === pathLength3(p)) geo.push({ k: '면적', v: area(Math.abs(pathSignedArea(p))) });
+      }
       break;
     case 'POINT':
       geo.push({ k: '위치', v: P(e.position) });

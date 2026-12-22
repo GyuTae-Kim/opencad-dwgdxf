@@ -4,7 +4,7 @@
  * 좌표는 WCS 평면도다.
  */
 import type { Entity, Vec2 } from '../../core/model';
-import { type Piece, pathNearest, pathSub, pieceAt, pieceLength, pieceNearest, pieceTangent, pathLength, reversePiece } from './curve';
+import { type Piece, pathLength3, pathNearest, pathSub, pieceAt, pieceLength, pieceLength3, pieceNearest, pieceTangent, reversePiece } from './curve';
 import { intersectPieces } from './intersect';
 import { ccwFrom, dist } from './math';
 import { entityPath, makePolyline } from './path';
@@ -82,26 +82,27 @@ export function fencePicks(e: Entity, fence: readonly Vec2[]): Vec2[] {
 }
 
 /**
- * LENGTHEN 동적(DY): 고른 끝(pickEnd에 가까운 끝)을 점 to로 끌었을 때의 새 전체 길이.
+ * LENGTHEN 동적(DY): 고른 끝(pickEnd에 가까운 끝)을 점 to로 끌었을 때의 새 전체 길이(Z까지의 실제 길이 — lengthenEntity의 합계).
  * 끝 구간을 연장한 곡선(선 → 무한선, 호 → 원)에 to를 투영한 자리까지. 닫힌 곡선·줄어 없어지면 null.
  */
 export function lengthenToPoint(e: Entity, pickEnd: Vec2, to: Vec2): number | null {
-  const path = entityPath(e);
+  const path = entityPath(e, true);
   if (!path || path.closed || !path.pieces.length) return null;
   const pcs = path.pieces;
-  const L = pathLength(path);
+  const L = pathLength3(path);
   const s0 = pieceAt(pcs[0]!, 0);
   const s1 = pieceAt(pcs[pcs.length - 1]!, 1);
   const atEnd = dist(pickEnd, s1) <= dist(pickEnd, s0);
   // t = 1 쪽이 움직이는 끝이 되게
   const piece = atEnd ? pcs[pcs.length - 1]! : reversePiece(pcs[0]!);
-  const pl = pieceLength(piece);
+  const pl = pieceLength3(piece);
   let next: number;
   if (piece.k === 'line') {
     if ((piece.inf0 ?? false) || (piece.inf1 ?? false)) return null;
     const l = dist(piece.a, piece.b);
     if (!(l > 0)) return null;
-    next = ((to.x - piece.a.x) * (piece.b.x - piece.a.x) + (to.y - piece.a.y) * (piece.b.y - piece.a.y)) / l;
+    // 평면도에 투영한 비율 × 실제 길이(748차 — 기운 선)
+    next = (((to.x - piece.a.x) * (piece.b.x - piece.a.x) + (to.y - piece.a.y) * (piece.b.y - piece.a.y)) / (l * l)) * pl;
   } else if (piece.k === 'arc') {
     const phi = Math.atan2(to.y - piece.c.y, to.x - piece.c.x);
     const sw = piece.sw > 0 ? ccwFrom(piece.a0, phi) : ccwFrom(phi, piece.a0);

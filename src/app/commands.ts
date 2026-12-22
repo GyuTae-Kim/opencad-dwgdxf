@@ -1,13 +1,12 @@
 /** 1단계 명령: 보기·조회·도면층·파일 */
-import { type AcisCurve, type AcisEntity, type Entity, type Vec3, tableKey } from '../core/model';
+import { type AcisCurve, type AcisEntity, type Entity, type Vec2, type Vec3, tableKey } from '../core/model';
 import { entityPath } from '../edit/geom/path';
-import { flattenPiece, pathLength, pathSignedArea, pieceSize } from '../edit/geom/curve';
+import { type Piece, flattenPiece, pathLength, pathNearest, pathSignedArea, pieceSize } from '../edit/geom/curve';
 import { circleOf } from '../edit/geom/ocs';
-import { type MassProps, type RegionLoop, massPropsOfGroups, regionGroups, ringLoop, wiresToRings } from '../edit/geom/massprop';
+import { type MassProps, type RegionLoop, curveLoop, massPropsOfGroups, regionGroups, wiresToRings } from '../edit/geom/massprop';
 import { type Fill, plainFill } from '../edit/util/fill';
 import { baseName, download } from './export';
 import { formatAngle, formatLength, unitAbbr } from '../core/units';
-import { ccwSweep } from '../geom/curves';
 import type { App, CommandContext, PointResult } from './app';
 import { CancelError } from './app';
 import type { DocState } from './docstate';
@@ -724,26 +723,39 @@ function persistMarks(app: App): void {
   });
 }
 
+/**
+ * MEASUREANGLE이 재는 곡선: 선·호, 폴리선은 고른 자리에서 가장 가까운 세그먼트(748차 — 전에는 폴리선의 변을 받지 않았다. DIMANGULAR와 같다).
+ * 원은 부른 쪽이 따로 다룬다. 잴 수 없으면 null
+ */
+function angleSide(e: Entity, at: Pt): Piece | null {
+  if (e.type !== 'LINE' && e.type !== 'ARC' && e.type !== 'LWPOLYLINE' && e.type !== 'POLYLINE') return null;
+  const path = entityPath(e);
+  if (!path) return null;
+  const p = path.pieces[pathNearest(path, at).i]!;
+  return p.k === 'line' || p.k === 'arc' ? p : null;
+}
+
 async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
   const r = await ctx.getEntity('호, 원, 선을 선택하거나 <정점 지정>:');
   const u = app.active!.units;
   if ('handle' in r) {
     const e = app.entity(r.handle)!;
-    if (e.type === 'ARC') {
-      const sweep = ccwSweep(e.startAngle, e.endAngle);
+    const side = angleSide(e, r.point);
+    if (side?.k === 'arc') {
+      const sweep = Math.abs(side.sw);
       ctx.print(`각도 = ${formatAngle(sweep, u)}`, 'res', angleResult(measureFormat(app), sweep));
       return;
     }
-    if (e.type === 'LINE') {
+    if (side?.k === 'line') {
       const r2 = await ctx.getEntity('두 번째 선 선택:');
       if (!('handle' in r2)) return;
-      const f = app.entity(r2.handle)!;
-      if (f.type !== 'LINE') {
+      const f = angleSide(app.entity(r2.handle)!, r2.point);
+      if (f?.k !== 'line') {
         ctx.print('선이 아닙니다.', 'err');
         return;
       }
-      const a1 = Math.atan2(e.end.y - e.start.y, e.end.x - e.start.x);
-      const a2 = Math.atan2(f.end.y - f.start.y, f.end.x - f.start.x);
+      const a1 = Math.atan2(side.b.y - side.a.y, side.b.x - side.a.x);
+      const a2 = Math.atan2(f.b.y - f.a.y, f.b.x - f.a.x);
       let d = Math.abs(a2 - a1) % Math.PI;
       if (d > Math.PI / 2) d = Math.PI - d;
       ctx.print(`각도 = ${formatAngle(d, u)}  (보각 ${formatAngle(Math.PI - d, u)})`, 'res', angleResult(measureFormat(app), d, true));
@@ -771,7 +783,7 @@ async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
   ctx.print(`각도 = ${formatAngle(a, u)}`, 'res', angleResult(measureFormat(app), a));
 }
 
-/** 객체의 면적·둘레(열린 곡선은 현으로 닫은 면적과 곡선 길이, AutoCAD AREA와 같다). 잴 수 없으면 null */
+/** 객체의 면적·둘레(열린 곡선은 현으로 닫은 면적과 곡선 길이, AutoCAD AREA와 같다. 둘레는 Z까지의 실제 길이 — LIST와 같다, 748차). 잴 수 없으면 null */
 export function objectArea(e: Entity): { a: number | null; per: number | null } | null {
   if (e.type === 'HATCH' || e.type === 'MPOLYGON') return { a: hatchArea(e), per: null };
   if (e.type === 'REGION') {
@@ -783,7 +795,7 @@ export function objectArea(e: Entity): { a: number | null; per: number | null } 
   if (!path || !path.pieces.length) return null;
   // 직선 하나(LINE 등)는 면적이 없다
   if (path.pieces.length === 1 && path.pieces[0]!.k === 'line' && !path.closed) return null;
-  return { a: Math.abs(pathSignedArea(path)), per: pathLength(path) };
+  return { a: Math.abs(pathSignedArea(path)), per: entityLength(e) ?? pathLength(path) };
 }
 
 /**
@@ -804,9 +816,11 @@ export function massGroups(ents: readonly (Entity | null | undefined)[], ucs: Uc
       else skipped++;
       continue;
     }
-    const r = e ? entityRings(e) : null;
-    if (r) curves.push(...r.map((ring) => ringLoop(world ? ring : ringInUcs(ring, ucs))));
-    else skipped++;
+    const ring = e ? entityRings(e)?.[0] : undefined;
+    if (e && ring) {
+      const cs = entityPath(e)!.pieces.map(pieceCurve);
+      curves.push(world ? curveLoop(cs, ring) : curveLoop(cs.map((c) => curveInUcs(c, ucs)), ringInUcs(ring, ucs)));
+    } else skipped++;
   }
   if (curves.length) groups.push(curves);
   return { groups, skipped };
@@ -822,13 +836,25 @@ function ringInUcs(ring: readonly number[], u: Ucs): number[] {
   return out;
 }
 
-/** REGION의 모서리 선·정확한 곡선을 UCS 좌표로(평면 안의 돌리기·옮기기라 곡선 꼴·매개변수·방향은 그대로) */
-function regionInUcs(e: AcisEntity, u: Ucs): Pick<AcisEntity, 'wires' | 'acisCurves' | 'acisLoops'> {
+/** 경로 조각의 정확한 곡선(평면도 — MASSPROP이 REGION의 모서리와 같은 식으로 적분한다, 748차) */
+function pieceCurve(p: Piece): AcisCurve {
+  const P = (q: Vec2): Vec3 => ({ x: q.x, y: q.y, z: 0 });
+  if (p.k === 'line') return { k: 'line', a: P(p.a), b: P(p.b) };
+  if (p.k === 'arc') return { k: 'ell', c: P(p.c), u: P({ x: p.r, y: 0 }), v: P({ x: 0, y: p.r }), s0: p.a0, s1: p.a0 + p.sw };
+  if (p.k === 'ell') return { k: 'ell', c: P(p.c), u: P(p.u), v: P(p.v), s0: p.t0, s1: p.t0 + p.dt };
+  return { k: 'nurbs', ...p.n, s0: p.u0, s1: p.u1 };
+}
+
+/** 정확한 곡선을 UCS 좌표로(평면 안의 돌리기·옮기기라 곡선 꼴·매개변수·방향은 그대로) */
+function curveInUcs(c: AcisCurve, u: Ucs): AcisCurve {
   const P = (p: Vec3): Vec3 => ({ ...toUcs(u, p), z: p.z });
   const D = (v: Vec3): Vec3 => ({ ...dirToUcs(u, v), z: v.z });
-  const curve = (c: AcisCurve | null): AcisCurve | null =>
-    !c ? c : c.k === 'line' ? { ...c, a: P(c.a), b: P(c.b) } : c.k === 'ell' ? { ...c, c: P(c.c), u: D(c.u), v: D(c.v) } : { ...c, ctrl: c.ctrl.map(P) };
-  return { wires: e.wires?.map((w) => w.map(P)), acisCurves: e.acisCurves?.map(curve), acisLoops: e.acisLoops };
+  return c.k === 'line' ? { ...c, a: P(c.a), b: P(c.b) } : c.k === 'ell' ? { ...c, c: P(c.c), u: D(c.u), v: D(c.v) } : { ...c, ctrl: c.ctrl.map(P) };
+}
+
+/** REGION의 모서리 선·정확한 곡선을 UCS 좌표로 */
+function regionInUcs(e: AcisEntity, u: Ucs): Pick<AcisEntity, 'wires' | 'acisCurves' | 'acisLoops'> {
+  return { wires: e.wires?.map((w) => w.map((p) => ({ ...toUcs(u, p), z: p.z }))), acisCurves: e.acisCurves?.map((c) => c && curveInUcs(c, u)), acisLoops: e.acisLoops };
 }
 
 /** MASSPROP·면적이 쓰는 닫힌 고리(REGION은 모서리 선을 이어서, 닫힌 곡선은 잘게 나눠서). 닫히지 않았으면 null */
@@ -841,7 +867,7 @@ export function entityRings(e: Entity): number[][] | null {
   if (!path || !path.pieces.length || !path.closed) return null;
   let size = 0;
   for (const p of path.pieces) size = Math.max(size, pieceSize(p));
-  // MASSPROP이 소수 넷째 자리까지 맞게(원 지름 10이면 면적 오차 약 2e-5)
+  // 안팎 판정에 넉넉한 촘촘함(적분은 조각의 정확한 곡선으로 — curveLoop, 748차)
   const tol = Math.max(size, 1e-9) * 1e-7;
   const ring: number[] = [];
   for (const p of path.pieces) {

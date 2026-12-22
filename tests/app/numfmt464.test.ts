@@ -230,8 +230,8 @@ describe('숫자 표시 일관성(464차)', () => {
     // 560차: 디자인센터 블록 기준점 둘이 formatLength(그 도면 단위)로 — 213 → 211
     // 562차: 디자인센터 스타일 설명 값 글 도우미 하나(그 값을 보이는 관리자와 같은 수 꼴) — 211 → 212
     // 563차: 그 도우미(valueText)를 MLEADERSTYLE 관리자 설명과 함께 쓰려 core/units.ts로 옮김(src/app 밖 — formatLength 갈래처럼 표 밖) — 212 → 211
-    // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(210);
+    // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210. 748차: LENGTHEN의 사이각을 도면 각도 단위(formatAngle)로 — 210 → 209
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(209);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -296,7 +296,7 @@ const TO_FIXED: Record<string, number> = {
   'export.ts': 70, // 파일 글(SVG·PDF 내보내기 원문)
   'tablecmds.ts': 11, // 표 미리보기 SVG·표 정보 줄·물음 기본값
   'textedit/editor.ts': 8, // CSS px·입력 칸 값·기본값(505차 — 열 설정 상자의 저장된 열 폭·거터 칸 반올림 둘을 뺌)
-  'modify.ts': 10, // 물음 기본값·설정 줄 각도(AutoCAD 꼴)
+  'modify.ts': 9, // 물음 기본값·설정 줄 각도(AutoCAD 꼴)
   'inquiry.ts': 10, // LIST 비율(417차 판단)·선가중치 mm·단위 벡터 성분
   'mlinecmds.ts': 8, // 여러 줄 축척·미리보기 SVG·입력 칸·요소 간격
   'textedit/commands.ts': 7, // 물음 기본값

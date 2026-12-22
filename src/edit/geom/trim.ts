@@ -6,7 +6,7 @@
 import type { ExpandBudget } from '../../core/limits';
 import type { CadDocument, Entity, HatchEntity, LineEntity, Vec2 } from '../../core/model';
 import { pushAll } from '../../core/arrays';
-import { type ArcPiece, type EllPiece, type LinePiece, type Path, type Piece, pathBox, pathLength, pathNearest, pathSAtLength, pathSub, pieceAt, pieceBox, pieceLength, pieceTAtLength, pieceTangent, subPiece } from './curve';
+import { type ArcPiece, type EllPiece, type LinePiece, type Path, type Piece, pathBox, pathLength, pathLength3, pathNearest, pathSAtLength, pathSub, pieceAt, pieceBox, pieceLength, pieceLength3, pieceTAtLength, pieceTangent, subPiece } from './curve';
 import { boxesOverlap, edgeBox, edgeSet } from './edges';
 import { intersectPieces } from './intersect';
 import { type Box, TAU, add, dist, mul, sub } from './math';
@@ -116,7 +116,7 @@ export function trimEntity(e: Entity, cutters: Entity[] | 'all', pick: Vec2, opt
   if (e.type === 'HATCH') return trimHatch(e, cutters, pick, opts);
   const why = unsupportedTrimExtend(e);
   if (why) return { message: why };
-  const path = entityPath(e);
+  const path = entityPath(e, true);
   if (!path) return { message: MSG.cannotTrim };
   const { edges, self } = cutterPieces(e, cutters, opts, path);
   const params = cutParams(path, edges, self);
@@ -281,7 +281,7 @@ function unsupportedTrimExtend(e: Entity): string | null {
 export function extendEntity(e: Entity, boundaries: Entity[], pick: Vec2, opts: TrimOptions = {}): EditResult {
   const why = unsupportedTrimExtend(e);
   if (why) return { message: why };
-  const path = entityPath(e);
+  const path = entityPath(e, true);
   if (!path || path.closed || isInfinite(path) || e.type === 'CIRCLE') return { message: MSG.cannotExtend };
   if (e.type === 'POLYLINE' && e.kind !== '2d' && e.kind !== '3d') return { message: MSG.cannotExtend };
   const end = whichEnd(path, pick);
@@ -374,7 +374,7 @@ function extendBy(e: Entity, path: Path, atEnd: boolean, ext: Piece, t: number):
 // ---------------------------------------------------------------------------
 
 export function breakEntity(e: Entity, p1: Vec2, p2: Vec2): EditResult {
-  const path = entityPath(e);
+  const path = entityPath(e, true);
   if (!path) return { message: MSG.cannotBreak };
   const n = path.pieces.length;
   const a = pathNearest(path, p1);
@@ -424,11 +424,12 @@ export function breakEntity(e: Entity, p1: Vec2, p2: Vec2): EditResult {
 
 export type LengthenMode = { delta: number } | { total: number } | { percent: number } | { angleDelta: number } | { totalAngle: number };
 
+/** 길이는 Z까지의 실제 길이(748차 — LIST·특성 칸이 보이는 길이. 전에는 기운 선·3D 폴리선의 평면도 길이라 합계 100이 실제 166.7이 되었다) */
 export function lengthenEntity(e: Entity, mode: LengthenMode, pickEnd: Vec2): EditResult {
-  const path = entityPath(e);
+  const path = entityPath(e, true);
   if (!path || path.closed || isInfinite(path)) return { message: MSG.cannotLengthen };
   const pcs = path.pieces;
-  const L = pathLength(path);
+  const L = pathLength3(path);
   const s0 = pieceAt(pcs[0]!, 0);
   const s1 = pieceAt(pcs[pcs.length - 1]!, 1);
   const atEnd = dist(pickEnd, s1) <= dist(pickEnd, s0);
@@ -448,14 +449,24 @@ export function lengthenEntity(e: Entity, mode: LengthenMode, pickEnd: Vec2): Ed
   if (!(Lnew > 1e-10 * Math.max(1, L))) return { message: MSG.tooShort };
   if (Math.abs(Lnew - L) <= 1e-12 * Math.max(1, L)) return { replace: [e] };
   if (Lnew < L) {
-    const keep = atEnd ? pathSub(path, 0, pathSAtLength(path, Lnew)) : pathSub(path, pathSAtLength(path, L - Lnew), pcs.length);
+    const keep = atEnd ? pathSub(path, 0, pathSAtLength(path, Lnew, pieceLength3)) : pathSub(path, pathSAtLength(path, L - Lnew, pieceLength3), pcs.length);
     const built = rebuildFrom(e, keep.filter((p) => !tinyPiece(p)), path.z);
     return built ? resultFrom(e, [built]) : { message: MSG.tooShort };
   }
   const dL = Lnew - L;
+  if (endPiece.k === 'line' && !(pieceLength(endPiece) > 0)) {
+    // 끝이 수직인 선·3D 폴리선은 그 방향(Z)으로
+    const za = endPiece.za ?? path.z;
+    const zb = endPiece.zb ?? za;
+    const up = Math.sign(zb - za) * dL;
+    const np = atEnd ? { ...endPiece, zb: zb + up } : { ...endPiece, za: za - up };
+    const built = rebuildFrom(e, atEnd ? [...pcs.slice(0, -1), np] : [np, ...pcs.slice(1)], path.z);
+    return built ? resultFrom(e, [built]) : { message: MSG.cannotLengthen };
+  }
   const ext = outward(endPiece, atEnd);
   let t: number;
-  if (ext.k === 'line') t = pieceTAtLength(ext, dL);
+  // 선은 끝 조각의 기울기를 잇는다(extendBy) — 실제 길이 dL만큼의 평면도 길이로
+  if (ext.k === 'line') t = pieceTAtLength(ext, endPiece.k === 'line' ? dL * (pieceLength(endPiece) / pieceLength3(endPiece) || 1) : dL);
   else if (ext.k === 'arc') {
     const room = Math.abs(ext.sw) * ext.r;
     if (dL >= room - 1e-12) return { message: MSG.arcTooLong };
