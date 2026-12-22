@@ -1038,7 +1038,8 @@ describe('장면 조각 한도', () => {
       const line = (y: number): string[] => ['0', 'LINE', '8', '0', '6', 'D', '10', '0', '20', String(y), '30', '0', '11', String(16 * 15000), '21', String(y), '31', '0'];
       const s = scene(load([line(0), line(1)], [], lt), { scenePieceLimit: 20_000 });
       expect(codes(s)).toContain('scene.piece_limit');
-      expect(segs(s)).toBe(15000 + 1);
+      // 첫 선은 주기 15,000에 끝 대시 하나 더(754차), 둘째 선은 실선
+      expect(segs(s)).toBe(15001 + 1);
     });
   });
 
