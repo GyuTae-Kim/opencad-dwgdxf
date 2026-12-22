@@ -9,6 +9,7 @@ import { entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, numberAngleDegrees } from '../core/units';
 import { cloneEntity } from '../edit/session';
 import { explodeEntity } from '../edit/geom';
+import { justifyText } from '../edit/geom/textjust';
 import { insertUnitFactor } from '../edit/script/dash';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
@@ -639,9 +640,14 @@ export async function enhancedAttributeEditor(app: App, ctx: CommandContext | nu
     if (!col) return '색상: BYLAYER·BYBLOCK·1~255 또는 R,G,B를 입력하십시오.';
     const [hh, vv] = HJ(just.value);
     const rejust = hh !== cur.halign || vv !== cur.valign;
-    if (rejust && (hh !== 0 || vv !== 0) && !cur.alignPoint) cur.alignPoint = { ...cur.insert };
-    cur.halign = hh;
-    cur.valign = vv;
+    // 정렬·맞춤은 두 점 사이에 놓으므로 지금 글줄의 두 끝을 그 점으로 삼고, 정렬·맞춤에서 나갈 때도 글을 제자리에 둔다(759차 — 전에는 두 점이
+    // 같아져 글이 원래 크기로 한 점에 놓이거나, 나갈 때 둘째 점으로 옮겨 갔다)
+    const two = rejust && !cur.mtext && [hh, cur.halign].some((v) => v === 3 || v === 5);
+    if (!two) {
+      if (rejust && (hh !== 0 || vv !== 0) && !cur.alignPoint) cur.alignPoint = { ...cur.insert };
+      cur.halign = hh;
+      cur.valign = vv;
+    }
     // 높이·회전은 문자 기준점(정렬점)을 두고 바꾼다
     cur.height = nh;
     if (turned) cur.rotation = nr * D2R;
@@ -649,6 +655,11 @@ export async function enhancedAttributeEditor(app: App, ctx: CommandContext | nu
     if (no !== (cur.oblique || 0) / D2R) cur.oblique = no * D2R;
     cur.style = style.value;
     cur.generation = (cur.generation & ~6) | (back.checked ? 2 : 0) | (upside.checked ? 4 : 0);
+    if (two) {
+      const { alignPoint, ...q } = justifyText(cur, just.value, st.doc) as AttribEntity;
+      delete cur.alignPoint;
+      Object.assign(cur, q, alignPoint && { alignPoint });
+    }
     cur.layer = layer.value;
     cur.linetype = linetype.value;
     cur.color = col;

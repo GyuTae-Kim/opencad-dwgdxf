@@ -9,7 +9,7 @@ import type { Entity, Vec2 } from '../../core/model';
 import { type ArcPiece, type LinePiece, type Path, type Piece, flattenPath, pathNearest, pathSize, pieceAt, pieceBox, pieceLength, pieceTangent, subPiece } from './curve';
 import { intersectPieces } from './intersect';
 import { TAU, add, angleOf, cross, dist, mul, norm, pointInPolygon, rot90, sub, wrapPi } from './math';
-import { type Nurbs, interpolate, joinNurbs, nurbsPoint, periodicInterpolate } from './nurbs';
+import { type Nurbs, interpolate, joinNurbs, nurbsPoint, periodicFit } from './nurbs';
 import { entityPath, inherit, makeArc, makePolyline, makeSpline, tinyPiece } from './path';
 import { type EditResult, MSG } from './types';
 
@@ -650,7 +650,7 @@ export function offsetGeneric(e: Entity, path: Path, d: number, side: Vec2, maxF
         if (single) {
           pts = pts.slice(0, -1);
           pts = thin(pts, maxFit, true);
-          const n = periodicInterpolate(pts.map((q) => ({ x: q.x, y: q.y, z: path.z })));
+          const n = periodicFit(pts.map((q) => ({ x: q.x, y: q.y, z: path.z })), 2);
           if (n) parts.push(n);
         } else {
           pts = thin(pts, maxFit);

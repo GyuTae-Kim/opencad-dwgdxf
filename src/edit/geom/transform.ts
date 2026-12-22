@@ -21,7 +21,7 @@ import type {
 import { shareEmpty } from '../../core/model';
 import { lwCount, tidyWidths } from '../../core/lwpoly';
 import { polyVertices, setPolyVertices } from '../../core/polyverts';
-import { fitPointsCurve } from '../../geom/curves';
+import { fitPointsCurve, knotParamOfFlags } from '../../geom/curves';
 import { ellipseFromConjugate, ellipseFromConjugate3 } from './conic';
 import { type ArcPiece, type EllPiece } from './curve';
 import { arcUnder, bulgePieces, cloneEntity, inherit, lwVerts, piecesNurbs, polyVerts } from './path';
@@ -419,8 +419,16 @@ export function xformSpline(e: SplineEntity, m: Affine, opt: TransformOptions): 
   r.fitVerts = pack3(splineFit(r).map(P));
   // 매듭 없는(맞춤점만 있는 DXF) 스플라인은 리더처럼 함께 쓰는 얼린 빈 배열(736차 — 복사한 빈 배열을 남기지 않는다)
   r.knots = shareEmpty(r.knots);
-  if (r.startTangent) r.startTangent = dir3(m, r.startTangent);
-  if (r.endTangent) r.endTangent = dir3(m, r.endTangent);
+  // 끝 접선은 매듭 매개변수에 대한 도함수다. 축척하면 현 길이 매듭은 s배, 제곱근은 √s배로 늘고 균일은 그대로라 접선은 저마다 1·√s·s배
+  // (759차 — 전에는 늘 단위 길이로 바꿔, AutoCAD가 크기를 준 접선이나 제곱근·균일 곡선은 옮기기만 해도 맞춤점과 조정점이 어긋났다)
+  const kp = knotParamOfFlags(e.flags);
+  const tk = kp === 2 ? 1 : 1 / (kp === 1 ? Math.sqrt(affScaleOf(m)) : affScaleOf(m));
+  const T = (v: Vec3): Vec3 => {
+    const d = affLin3(m, v);
+    return { x: d.x * tk, y: d.y * tk, z: d.z * tk };
+  };
+  if (r.startTangent) r.startTangent = T(r.startTangent);
+  if (r.endTangent) r.endTangent = T(r.endTangent);
   if (e.normal) r.normal = xformNormal(m, e.normal);
   if (e.extrusion) r.extrusion = xformNormal(m, e.extrusion);
   const s = sim ? sim.s : affScaleOf(m);

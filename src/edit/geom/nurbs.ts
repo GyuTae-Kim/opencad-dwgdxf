@@ -405,14 +405,124 @@ export function joinBeziers(segs: H[][]): Nurbs | null {
   return fromHomog(p, kn, Pw, rational);
 }
 
-/** 여러 곡선을 차수를 맞춰 잇는다(끝점이 같아야 한다) */
-export function joinNurbs(list: Nurbs[]): Nurbs | null {
+// ---------------------------------------------------------------------------
+// 이어짐을 지키는 매듭 넣기·차수 올리기(759차)
+// ---------------------------------------------------------------------------
+
+/** 매듭 구간 [U[k], U[k + 1])의 다항식을 매개변수 p개로 나눠 셈한 값(블로섬). 매개변수가 이웃한 매듭 p개면 그 조정점이다 */
+function blossom(p: number, U: readonly number[], Pw: readonly H[], k: number, us: readonly number[]): H {
+  const d: H[] = [];
+  for (let j = 0; j <= p; j++) d.push([...Pw[k - p + j]!] as H);
+  for (let r = 1; r <= p; r++)
+    for (let j = p; j >= r; j--) {
+      const i = k - p + j;
+      const a = (us[r - 1]! - U[i]!) / (U[i + p - r + 1]! - U[i]!);
+      const x = d[j]!;
+      const y = d[j - 1]!;
+      d[j] = [(1 - a) * y[0] + a * x[0], (1 - a) * y[1] + a * x[1], (1 - a) * y[2] + a * x[2], (1 - a) * y[3] + a * x[3]];
+    }
+  return d[p]!;
+}
+
+/** 같은 곡선을 매듭 V(원래 매듭을 모두 품고, up이면 저마다 하나씩 더 겹친 것)로 다시 적은 조정점. count개만 셈하고 나머지는 처음부터 되풀이(주기) */
+function rebase(c: Nurbs, V: number[], up: boolean, count: number): Nurbs {
+  const p = c.degree;
+  const q = up ? p + 1 : p;
+  const U = c.knots;
+  const [a, b] = domain(c);
+  const n = c.ctrl.length - 1;
+  const Pw = homog(c);
+  const Q: H[] = [];
+  for (let i = 0; i < V.length - q - 1; i++) {
+    if (i >= count) {
+      Q.push(Q[i - count]!);
+      continue;
+    }
+    const k = findSpan(n, p, (Math.max(V[i]!, a) + Math.min(V[i + q + 1]!, b)) / 2, U);
+    const args = V.slice(i + 1, i + q + 1);
+    if (!up) Q.push(blossom(p, U, Pw, k, args));
+    else {
+      // 한 차수 위의 조정점 = 매개변수를 하나씩 뺀 값의 평균
+      const hs = args.map((_, o) => blossom(p, U, Pw, k, args.filter((_u, j) => j !== o)));
+      Q.push(hs[0]!.map((_, j) => hs.reduce((s, h) => s + h[j]!, 0) / q) as H);
+    }
+  }
+  return fromHomog(q, V, Q, !!c.weights);
+}
+
+/** 매듭 넣기(at)나 차수 하나 올리기(at 없음). 주기 형태(끝의 차수 개 조정점이 처음과 같음)면 주기 그대로 */
+function refine(c0: Nurbs, periodic: boolean, at?: number): Nurbs {
+  const up = at === undefined;
+  const c = periodic ? c0 : clampNurbs(c0);
+  const p = c.degree;
+  const q = up ? p + 1 : p;
+  const U = c.knots;
+  const [a, b] = domain(c);
+  const n = c.ctrl.length;
+  /** 정의역 시작 뒤(시작은 빼고 끝은 넣음)의 매듭 */
+  const inner = U.slice(p + 1, n + 1);
+  const S: number[] = [];
+  inner.forEach((u, i) => {
+    if (!up && at! < u && at! >= (i ? inner[i - 1]! : a)) S.push(at!);
+    S.push(u);
+    if (up && u !== inner[i + 1]) S.push(u);
+  });
+  if (!periodic) {
+    // 고정 매듭: 시작 q + 1개, 끝은 q + 1개(S에는 끝 매듭이 하나 — 올릴 때 둘 — 들어 있다)
+    const mid = S.filter((u) => u < b);
+    const V = [...new Array<number>(q + 1).fill(a), ...mid, ...new Array<number>(q + 1).fill(b)];
+    return rebase(c, V, up, Infinity);
+  }
+  const N = S.length;
+  const T = b - a;
+  const V: number[] = [];
+  for (let j = -q; j <= N + q; j++) V.push(S[(((j - 1) % N) + N) % N]! + T * Math.floor((j - 1) / N));
+  return rebase(c, V, up, N);
+}
+
+/** 차수를 t만큼 올린다(모양과 매듭에서의 이어짐이 그대로 — 조정점은 매듭 구간마다 t개씩만 는다) */
+export function elevateNurbs(c: Nurbs, t: number, periodic = false): Nurbs {
+  if (t <= 0) return c;
+  // 매듭 무리가 정상 꼴이 아니면(겹침이 차수를 넘는 등) 베지어 조각마다 올린다
+  if (!periodic && !knotGroups(c.knots, c.degree, c.ctrl.length - 1)) return joinBeziers(toBezier(c).map((s) => elevateBezier(s, t))) ?? c;
+  const knots: number[] = [];
+  for (const u of c.knots) knots.push(knots.length && u - knots[knots.length - 1]! <= KEPS * Math.max(1, Math.abs(u)) ? knots[knots.length - 1]! : u);
+  let out: Nurbs = { ...c, knots };
+  for (let i = 0; i < t; i++) out = refine(out, periodic);
+  return out;
+}
+
+/** 주기 형태 곡선에 매듭 하나를 넣는다(모양 그대로, 조정점 하나 늘어남) */
+export function insertPeriodicKnot(c: Nurbs, u: number): Nurbs {
+  return multiplicity(c.knots, u) >= c.degree ? c : refine(c, true, snapKnot(c.knots, u));
+}
+
+/**
+ * 여러 곡선을 차수를 맞춰 잇는다(끝점이 같아야 한다). 곡선마다 안쪽 매듭의 이어짐은 그대로다
+ * (759차 — 전에는 안쪽 매듭도 모두 C0으로 풀어 조정점이 세 배 가까이 늘고, 그 뒤 조정점 하나를 옮기면 매끈하던 자리가 꺾였다).
+ * 잇는 곡선 수·조정점 수는 정점 수를 따르므로 펼쳐 넘기지 않는다(110차)
+ */
+export function joinNurbs(list: readonly Nurbs[]): Nurbs | null {
   if (!list.length) return null;
-  // 잇는 곡선 수·베지어 조각 수는 정점 수를 따른다(펼쳐 넘기지 않는다 — 110차)
   const p = maxOf(list.map((c) => c.degree));
-  const segs: H[][] = [];
-  for (const c of list) for (const s of toBezier(c)) segs.push(elevateBezier(s, p - (s.length - 1)));
-  return joinBeziers(segs);
+  const Pw: H[] = [];
+  const knots: number[] = new Array(p + 1).fill(0);
+  let u = 0;
+  for (const c0 of list) {
+    const c = elevateNurbs(clampNurbs(c0), p - c0.degree);
+    const h = homog(c);
+    const k = Pw.length ? Pw[Pw.length - 1]![3] / h[0]![3] : 1;
+    let L = 0;
+    for (let i = 1; i < c.ctrl.length; i++) L += Math.hypot(c.ctrl[i]!.x - c.ctrl[i - 1]!.x, c.ctrl[i]!.y - c.ctrl[i - 1]!.y, c.ctrl[i]!.z - c.ctrl[i - 1]!.z);
+    if (!(L > 0)) L = 1;
+    const [a, b] = domain(c);
+    for (let i = p + 1; i < c.ctrl.length; i++) knots.push(u + (L * (c.knots[i]! - a)) / (b - a));
+    u += L;
+    for (let i = 0; i < p; i++) knots.push(u);
+    for (let i = Pw.length ? 1 : 0; i < h.length; i++) Pw.push(h[i]!.map((v) => v * k) as H);
+  }
+  knots.push(u);
+  return fromHomog(p, knots.map((v) => v / u), Pw, Pw.some((h) => Math.abs(h[3] - 1) > 1e-12));
 }
 
 // ---------------------------------------------------------------------------
@@ -502,58 +612,81 @@ export function sampleNurbs(c: Nurbs, tol: number, u0?: number, u1?: number): Sa
 }
 
 // ---------------------------------------------------------------------------
-// 닫힌 3차 보간(균일 주기 B 스플라인)
+// 닫힌 3차 보간(주기 B 스플라인)
 // ---------------------------------------------------------------------------
 
-/** 점 Q0…Q(n−1)을 지나는 닫힌 균일 3차 B 스플라인(주기 형태: 조정점 n + 3, 매듭 0 … n + 6) */
-export function periodicInterpolate(Q: readonly Vec3[]): Nurbs | null {
-  const n = Q.length;
+/**
+ * 점 Q0…Q(n−1)을 지나는 닫힌 3차 스플라인(주기 형태: 조정점 n + 3, 매듭 n + 7). 매듭 간격은 매듭 매개변수(0 현 길이, 1 제곱근, 2 균일)를 따른다
+ * (759차 — 전에는 늘 균일이라 현 길이로 그린 곡선도 닫으면 짧은 변 옆이 크게 부풀었다). 이웃한 점이 겹쳐 간격이 없으면 균일로.
+ * 매듭에서의 2차 도함수(순환 세 줄 띠, 대각 우세)를 풀고 구간마다 조정점을 셈한다
+ */
+export function periodicFit(Q0: readonly Vec3[], knotParam: number): Nurbs | null {
+  const n = Q0.length;
   if (n < 3) return null;
-  // (P[i-1] + 4 P[i] + P[i+1]) / 6 = Q[i] (순환 삼중대각)
-  const solveAxis = (rhs: number[]): number[] => cyclicTridiag(n, 1 / 6, 4 / 6, 1 / 6, rhs);
-  const xs = solveAxis(Q.map((q) => q.x));
-  const ys = solveAxis(Q.map((q) => q.y));
-  const zs = solveAxis(Q.map((q) => q.z));
-  const P: Vec3[] = [];
-  for (let i = 0; i < n; i++) P.push({ x: xs[i]!, y: ys[i]!, z: zs[i]! });
-  // 곡선이 u = 3 + j 에서 P[j], P[j+1], P[j+2]의 평균 = Q[j+1]을 지나도록 한 칸 당긴다
+  const o = Q0[0]!;
+  // 측량 좌표에서도 자릿수를 잃지 않게 첫 점에서 잰다
+  const Q = Q0.map((q) => ({ x: q.x - o.x, y: q.y - o.y, z: q.z - o.z }));
+  const h: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = Q[i]!;
+    const b = Q[(i + 1) % n]!;
+    const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    h.push(knotParam === 2 ? 1 : knotParam === 1 ? Math.sqrt(d) : d);
+  }
+  if (!h.every((v) => v > 0 && Number.isFinite(v))) return knotParam === 2 ? null : periodicFit(Q0, 2);
+  const H = (i: number) => h[((i % n) + n) % n]!;
+  const dl = h.map((_, i) => H(i - 1));
+  const d = h.map((_, i) => 2 * (H(i - 1) + H(i)));
+  const axis = (k: 'x' | 'y' | 'z') => {
+    const q = (i: number) => Q[((i % n) + n) % n]![k];
+    const M = cyclic(dl, d, h, h.map((_, i) => 6 * ((q(i + 1) - q(i)) / H(i) - (q(i) - q(i - 1)) / H(i - 1))));
+    // 구간 i의 가운데 두 베지어 조정점 b1·b2를 매듭 t(i + 2)까지 늘인 점이 조정점이다
+    return h.map((hi, i) => {
+      const m0 = M[i]!;
+      const m1 = M[(i + 1) % n]!;
+      const s = (q(i + 1) - q(i)) / hi;
+      const b1 = q(i) + (hi * (s - (hi * (2 * m0 + m1)) / 6)) / 3;
+      const b2 = q(i + 1) - (hi * (s + (hi * (m0 + 2 * m1)) / 6)) / 3;
+      return b1 + ((hi + H(i + 1)) / hi) * (b2 - b1);
+    });
+  };
+  const [xs, ys, zs] = [axis('x'), axis('y'), axis('z')];
   const ctrl: Vec3[] = [];
-  for (let i = 0; i < n + 3; i++) ctrl.push({ ...P[(i + n - 1) % n]! });
-  const knots: number[] = [];
-  for (let i = 0; i < n + 7; i++) knots.push(i);
+  for (let j = 0; j < n + 3; j++) {
+    const i = (((j - 2) % n) + n) % n;
+    ctrl.push({ x: xs[i]! + o.x, y: ys[i]! + o.y, z: zs[i]! + o.z });
+  }
+  const knots = [0];
+  for (let j = 0; j < n + 6; j++) knots.push(knots[j]! + H(j - 3));
   return { degree: 3, knots, ctrl };
 }
 
-/** 순환 삼중대각(a 아래, b 대각, c 위 — 모두 상수) */
-function cyclicTridiag(n: number, a: number, b: number, c: number, r: number[]): number[] {
+/** 순환 세 줄 띠 행렬(아래 a, 대각 b, 위 c — 첫 줄의 a와 끝 줄의 c가 모서리) 풀기 */
+function cyclic(a: number[], b: number[], c: number[], r: number[]): number[] {
+  const n = b.length;
   // Sherman–Morrison
-  const gamma = -b;
-  const bb: number[] = new Array(n).fill(b);
-  bb[0] = b - gamma;
-  bb[n - 1] = b - (a * c) / gamma;
-  const x = thomas(n, a, bb, c, r);
-  const u = new Array(n).fill(0);
-  u[0] = gamma;
-  u[n - 1] = c;
-  const z = thomas(n, a, bb, c, u);
-  const fact = (x[0]! + (a * x[n - 1]!) / gamma) / (1 + z[0]! + (a * z[n - 1]!) / gamma);
-  return x.map((xi, i) => xi - fact * z[i]!);
-}
-
-function thomas(n: number, a: number, b: number[], c: number, r: number[]): number[] {
-  const cp = new Array(n).fill(0);
-  const dp = new Array(n).fill(0);
-  cp[0] = c / b[0]!;
-  dp[0] = r[0]! / b[0]!;
-  for (let i = 1; i < n; i++) {
-    const m = b[i]! - a * cp[i - 1];
-    cp[i] = c / m;
-    dp[i] = (r[i]! - a * dp[i - 1]) / m;
-  }
-  const x = new Array(n).fill(0);
-  x[n - 1] = dp[n - 1];
-  for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1];
-  return x;
+  const g = -b[0]!;
+  const bb = b.slice();
+  bb[0] = b[0]! - g;
+  bb[n - 1] = b[n - 1]! - (a[0]! * c[n - 1]!) / g;
+  const band = (rhs: number[]) => {
+    const cp: number[] = [];
+    const x: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const m = bb[i]! - (i ? a[i]! * cp[i - 1]! : 0);
+      cp.push(c[i]! / m);
+      x.push((rhs[i]! - (i ? a[i]! * x[i - 1]! : 0)) / m);
+    }
+    for (let i = n - 2; i >= 0; i--) x[i] = x[i]! - cp[i]! * x[i + 1]!;
+    return x;
+  };
+  const x = band(r);
+  const u = new Array<number>(n).fill(0);
+  u[0] = g;
+  u[n - 1] = c[n - 1]!;
+  const z = band(u);
+  const f = (x[0]! + (a[0]! * x[n - 1]!) / g) / (1 + z[0]! + (a[0]! * z[n - 1]!) / g);
+  return x.map((v, i) => v - f * z[i]!);
 }
 
 /**

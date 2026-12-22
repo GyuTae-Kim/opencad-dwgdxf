@@ -18,6 +18,7 @@ import { type PlotSettings, initialPlotForm, keepSettings, plotPages, plotSettin
 import { layoutSheet, setupPlotSettings } from '../../src/app/plotpages';
 import { type PageForm, layoutPlotOps, pageFormOf, pageSettingsOf } from '../../src/app/pagesetup-ui';
 import { paperInfo } from '../../src/app/scene';
+import { turnedMargins } from '../../src/app/papers';
 
 const fakeRenderer = { upload: () => ({}), dispose: () => {} } as never;
 let seq = 0x4000;
@@ -368,5 +369,35 @@ describe('미리보기와 플롯 상자의 처음 값은 지금 페이지 설정
     expect(previousSettings(d.st)).toBeDefined();
     d.st.space = PAPER_SPACE;
     expect(previousSettings(d.st)).toBeUndefined();
+  });
+});
+
+describe('759차 거꾸로(180°) 놓은 배치', () => {
+  const layouts = { what: 'layouts', paper: 'A3', landscape: true, scale: '1:1', plotStyle: 'color', lineweights: true, format: 'pdf', margin: 5 } as const;
+  const box = (rotation: number) => open({ model: [line(1000, 500, 1500, 500)], paper: [vport(), line(10, 20, 110, 20)], layout: { rotation, ...(rotation & 1 && { paperWidth: 297, paperHeight: 420 }) } });
+  // 바로 놓으면 (10, 20)~(110, 20). 뷰포트(1:50)의 선은 (200, 150)~(210, 150), 자르기는 (100, 100)에서 200 × 100
+  const right = [[10, 20, 110, 20], [200, 150, 210, 150]];
+  const turned = right.map(([a, b, c, d]) => [420 - a!, 297 - b!, 420 - c!, 297 - d!]);
+
+  it.each([[0, right, [100, 100, 200, 100]], [2, turned, [120, 97, 200, 100]], [1, right, [100, 100, 200, 100]], [3, turned, [120, 97, 200, 100]]] as const)('DXF 73 = %s: 게시 · PDF 변환이 PLOT 상자와 같은 자리에', async (rotation, want, clip) => {
+    const d = box(rotation);
+    const pages = [await sheet(d), read((await plotPages(d.app, d.st, { ...layouts }, PT_PER_MM))[0]!), await dialog(d, false)];
+    for (const r of pages) {
+      expect(r.size).toEqual([420, 297]);
+      want.forEach((w, i) => near(r.lines.find((l) => Math.abs(l[0]! - w[0]!) < 0.02 && Math.abs(l[1]! - w[1]!) < 0.02) ?? r.lines[i]!, [...w]));
+      expect(r.clips.some((c) => c.every((v, i) => Math.abs(v - clip[i]!) < 0.02)), JSON.stringify(r.clips)).toBe(true);
+    }
+  });
+
+  it('앞에서 거꾸로 플롯했어도 게시는 배치마다의 페이지 설정대로', async () => {
+    for (const [rotation, want] of [[0, right], [2, turned]] as const) {
+      const d = box(rotation);
+      const r = read((await plotPages(d.app, d.st, { ...layouts, upsideDown: true }, PT_PER_MM))[0]!);
+      expect(r.lines.some((l) => l.every((v, i) => Math.abs(v - want[0]![i]!) < 0.02)), `${rotation}`).toBe(true);
+    }
+  });
+
+  it('여백 [왼쪽 1, 아래 2, 오른쪽 3, 위 4]: 90°면 배치의 왼쪽 아래가 용지의 왼쪽 위(PLOTROTMODE 도움말)라 왼쪽이 4, 180°는 3, 270°는 2', () => {
+    expect([0, 1, 2, 3].map((r) => turnedMargins([1, 2, 3, 4], r))).toEqual([[1, 2, 3, 4], [4, 1, 2, 3], [3, 4, 1, 2], [2, 3, 4, 1]]);
   });
 });

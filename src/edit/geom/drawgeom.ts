@@ -528,7 +528,7 @@ export type KnotParam = 'chord' | 'sqrt' | 'uniform';
 
 const KNOT_PARAM: Record<KnotParam, number> = { chord: 0, sqrt: 1, uniform: 2 };
 /** DXF 70: 맞춤점 방식(1024) + 매듭 매개변수 비트(AutoCAD SPLINE 맞춤 방식으로 그린 곡선과 같은 값) */
-const FIT_FLAGS: Record<KnotParam, number> = { chord: 1024 | 32, sqrt: 1024 | 64, uniform: 1024 | 128 };
+const KNOT_FLAGS: Record<KnotParam, number> = { chord: 32, sqrt: 64, uniform: 128 };
 
 /**
  * 맞춤점 스플라인의 조정점·매듭(열린 곡선): AutoCAD와 같은 보간(fitSplineAcad — 매듭은 맞춤점 매개변수, 끝 접선이 있으면 그 끝의 도함수,
@@ -546,8 +546,8 @@ export function makeFitSpline(base: Omit<EntityBase, 'type' | 'handle'>, fit: re
     ...base,
     type: 'SPLINE',
     handle: '',
-    // 열린 곡선은 맞춤점 방식 비트(닫힌 맞춤점 곡선은 AutoCAD의 계산을 몰라 예전처럼)
-    flags: opt.closed ? 8 : 8 | FIT_FLAGS[opt.knots ?? 'chord'],
+    // 열린 곡선은 맞춤점 방식 비트(1024)도. 닫힌 맞춤점 곡선은 AutoCAD의 계산을 몰라 매듭 매개변수만 적는다(759차 — 맞춤점을 고칠 때도 같은 매듭으로)
+    flags: 8 | KNOT_FLAGS[opt.knots ?? 'chord'] | (opt.closed ? 0 : 1024),
     degree: s.degree,
     knots: s.knots,
     controlVerts: pack3(s.ctrl),

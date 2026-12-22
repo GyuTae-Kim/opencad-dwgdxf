@@ -7,11 +7,12 @@
  *    3D POLYLINE, 아니면 원본이 2D POLYLINE이면 그 종류, 그 밖은 LWPOLYLINE. 끝이 처음과 만나면 닫힌다.
  * 원(닫힌 곡선)·닫힌 폴리선은 결합하지 않는다.
  */
-import type { ArcEntity, CircleEntity, EllipseEntity, Entity, LineEntity } from '../../core/model';
+import type { ArcEntity, CircleEntity, EllipseEntity, Entity, LineEntity, Vec2 } from '../../core/model';
 import { pushAll } from '../../core/arrays';
 import { type ArcPiece, type EllPiece, type Path, type Piece, pathBox, pieceAt, pieceLength, reversePiece } from './curve';
 import { TAU, ccwFrom, ccwSweep, cross, dist, dot, len, norm, sub } from './math';
-import { cloneEntity, entityPath, inherit, make3dPolyline, makeArc, makePolyline, makeSpline, piecesNurbs } from './path';
+import { cloneEntity, entityPath, inherit, make3dPolyline, makeArc, makePolyline, makeSpline, pieceNurbs, piecesNurbs } from './path';
+import { joinNurbs } from './nurbs';
 import { keepIdentity } from './trim';
 import { type EditResult, MSG } from './types';
 
@@ -42,6 +43,22 @@ function joinable(e: Entity): boolean {
 
 const NAMES: Record<string, string> = { LINE: '선', ARC: '호', CIRCLE: '원', ELLIPSE: '타원형 호', LWPOLYLINE: '폴리선', POLYLINE: '폴리선', SPLINE: '스플라인' };
 
+/**
+ * 닿았다고 보는 거리: 고른 범위의 크기에 비례하고, 원점에서 멀면 배정밀도의 반올림만큼만 더 본다
+ * (759차 — 전에는 원점에서 잰 좌표에 비례해, 측량 좌표에서는 몇 mm 떨어진 끝을 닿은 것으로 이어 선이 기울거나 나란한 두 선이 하나가 됐다)
+ */
+export function joinTol(pts: readonly Vec2[]): number {
+  let [x0, y0, x1, y1, far] = [Infinity, Infinity, -Infinity, -Infinity, 0];
+  for (const p of pts) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+    far = Math.max(far, Math.abs(p.x), Math.abs(p.y));
+  }
+  return Math.max(1e-9, (x1 - x0) * 1e-9, (y1 - y0) * 1e-9, far * 1e-14);
+}
+
 export function joinEntities(list: Entity[], opts: { tol?: number } = {}): EditResult {
   const cand = list.filter(joinable);
   const items: Item[] = [];
@@ -52,13 +69,10 @@ export function joinEntities(list: Entity[], opts: { tol?: number } = {}): EditR
     items.push({ e, path, sources: [e], changed: false });
   }
   if (items.length < 2) return { message: MSG.cannotJoin };
-  // 허용 오차: 선택 범위에 비례
-  let ext = 0;
-  for (const it of items) {
+  const tol = opts.tol ?? joinTol(items.flatMap((it) => {
     const b = pathBox(it.path);
-    ext = Math.max(ext, Math.abs(b.minX), Math.abs(b.minY), Math.abs(b.maxX), Math.abs(b.maxY), b.maxX - b.minX, b.maxY - b.minY);
-  }
-  const tol = opts.tol ?? Math.max(1e-9, ext * 1e-9);
+    return [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }];
+  }));
   // 겹치거나 닿는 같은 직선·원·타원 위의 객체를 먼저 합치고, 끝과 끝을 잇고, 남은 낱개끼리 틈을 건너 합친다
   let merged = mergeCollinear(items, tol, false);
   merged = mergeCocircular(merged, tol, false);
@@ -289,6 +303,9 @@ function mergeCoelliptic(items: Item[], tol: number, allowGap: boolean): Item[] 
       continue;
     }
     const e0 = it.e as EllipseEntity;
+    // 같은 타원이라도 장축을 반대로 적었거나(매개변수 + π) 평면을 뒤집었으면(매개변수 부호 반대) 첫 타원의 매개변수로 옮겨 견준다(759차)
+    const opposite = (e: EllipseEntity) => dot(e0.majorAxis, e.majorAxis) < 0;
+    const down = (e: EllipseEntity) => (e.extrusion?.z ?? 1) < 0;
     const group = [it];
     for (const o of items) {
       if (o === it || used.has(o)) continue;
@@ -296,8 +313,10 @@ function mergeCoelliptic(items: Item[], tol: number, allowGap: boolean): Item[] 
       if (!B) continue;
       const e1 = o.e as EllipseEntity;
       if (dist(A.c, B.c) > tol || Math.abs(e0.ratio - e1.ratio) > 1e-9) continue;
-      if (Math.hypot(e0.majorAxis.x - e1.majorAxis.x, e0.majorAxis.y - e1.majorAxis.y) > tol) continue;
-      if (!!e0.extrusion !== !!e1.extrusion) continue;
+      const k = opposite(e1) ? -1 : 1;
+      if (Math.hypot(e0.majorAxis.x - k * e1.majorAxis.x, e0.majorAxis.y - k * e1.majorAxis.y) > tol || Math.abs(it.path.z - o.path.z) > tol) continue;
+      const f = down(e1) === down(e0) ? k : -k;
+      if (Math.hypot(A.v.x - f * B.v.x, A.v.y - f * B.v.y) > tol) continue;
       group.push(o);
     }
     if (group.length < 2) {
@@ -306,7 +325,8 @@ function mergeCoelliptic(items: Item[], tol: number, allowGap: boolean): Item[] 
     }
     const ivs = group.map((g) => {
       const e = g.e as EllipseEntity;
-      return { s: e.startParam, sw: ccwSweep(e.startParam, e.endParam) };
+      const sw = ccwSweep(e.startParam, e.endParam);
+      return { s: (down(e) === down(e0) ? e.startParam : -e.startParam - sw) + (opposite(e) ? Math.PI : 0), sw };
     });
     const u = unionFrom(ivs, 1e-9, allowGap);
     if (u.members.size < 2) {
@@ -423,7 +443,7 @@ function buildChain(ch: Chain, source: Entity): Entity | null {
   const z = ch.items[0]!.path.z;
   const anyCurve = pieces.some((p) => p.k === 'ell' || p.k === 'nurbs') || srcs.some((s) => s.type === 'SPLINE' || s.type === 'ELLIPSE');
   if (anyCurve) {
-    const n = piecesNurbs(pieces, z);
+    const n = joinNurbs(pieces.map((p) => pieceNurbs(p, z)!));
     if (!n) return null;
     const sp = makeSpline(srcs.find((s) => s.type === 'SPLINE') ?? source, n, ch.closed);
     return sp;
