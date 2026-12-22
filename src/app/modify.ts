@@ -236,6 +236,7 @@ function blockOps(st: DocState, def: BlockDef): EditOp[] {
   for (const e of def.entities) {
     if (!e.handle) e.handle = st.session.newHandle();
     e.owner = record.handle;
+    if (e.type === 'INSERT') for (const a of e.attribs) a.handle ||= st.session.newHandle();
   }
   ops.push({ kind: 'blockDef', key, before, after: def });
   return ops;

@@ -40,6 +40,7 @@ import {
   applyXY,
   identity,
   mat,
+  maxStretch,
   multiply,
   multiplyInto,
   ocsMatrix,
@@ -52,7 +53,7 @@ import {
   translation,
   withOcs,
 } from '../geom/matrix';
-import { type FitWork, TAU, arcPoints, bulgePoints, ccwSweep, fitPointsCurve, interpolateFitPoints, nurbsPoints } from '../geom/curves';
+import { type CurveFocus, type FitWork, TAU, arcPoints, bulgeArc, bulgePoints, ccwSweep, fitPointsCurve, focusPoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
 import { type DashPattern, type DashWork, dashPolyline, patternChars, subPath } from './linetype';
 import { DisplayListBuilder, type DisplayList, type SnapshotView, clipConvex } from './displaylist';
 import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
@@ -88,6 +89,11 @@ export interface BuildOptions {
   hidden?: ReadonlySet<string>;
   /** 곡선 정밀도(도면 단위). 없으면 도면 범위로 정한다 */
   tolerance?: number;
+  /**
+   * 확대해 보는 네모(월드 [x0, y0, x1, y1], 757차 세부 장면). 이 안의 곡선은 조각 수 상한에 걸려도 tolerance를 지키고, 선분은 네모에 걸친 데만
+   * 네모 가운데를 원점으로 담는다(묶음 원점이 먼 큰 객체의 float32 반올림이 확대에서 보이지 않게). buildRegion과 함께 쓴다
+   */
+  focus?: [number, number, number, number];
   /** 해치 무늬 선 상한 */
   hatchLineLimit?: number;
   /** 해치 무늬를 이 영역(월드 [x0, y0, x1, y1]) 안만 그린다(확대한 세부 장면 — 촘촘한 해치를 원래 간격으로) */
@@ -869,7 +875,27 @@ export class SceneBuilder {
   }
 
   private localTol(m: Mat): number {
-    return this.tol / planarScale(m);
+    return this.tol / maxStretch(m);
+  }
+
+  /** 월드 네모를 m의 좌표계에서 감싸는 네모 [x0, y0, x1, y1]. 되돌릴 수 없으면 null */
+  private localBox(m: Mat, b: readonly [number, number, number, number]): [number, number, number, number] | null {
+    const inv = invert2d(m);
+    if (!inv) return null;
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const x of [b[0], b[2]])
+      for (const y of [b[1], b[3]]) {
+        xs.push(inv[0] * x + inv[2] * y + inv[4]);
+        ys.push(inv[1] * x + inv[3] * y + inv[5]);
+      }
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  /** 확대해 보는 네모(opt.focus)를 m의 좌표계로. 네모가 없거나 기운 평면이면(z가 평면 자리를 바꿈) undefined */
+  private focusIn(m: Mat): CurveFocus | undefined {
+    const b = this.opt.focus && !m[2] && !m[6] ? this.localBox(m, this.opt.focus) : null;
+    return b ? { minX: b[0], minY: b[1], maxX: b[2], maxY: b[3], tol: this.localTol(m) } : undefined;
   }
 
   private emitText(lay: TextLayout, world: Affine, r: Resolved, ctx: Ctx): void {
@@ -1031,9 +1057,15 @@ export class SceneBuilder {
     return { list: this.out.snapshot(view.origin[0], view.origin[1], view), styles: this.styles.specs.slice(), layers: this.layers };
   }
 
+  /** 세부 장면(757차): only가 고른 최상위 객체만, 기본 장면과 같은 순서(DRAWORDER) · 투명도로 */
+  buildRegion(blockName: string, only: (index: number, e: Entity) => boolean): DisplayList {
+    this.run(blockName, only);
+    return this.out.finish();
+  }
+
   /** 최상위 객체를 차례로 그린다(only가 있으면 고른 것만, 깊이는 전체 순서로) */
   private run(blockName: string, only: ((index: number, e: Entity) => boolean) | null): void {
-    this.out = new DisplayListBuilder((s) => this.styles.isTransparent(s, this.layers));
+    this.out = new DisplayListBuilder((s) => this.styles.isTransparent(s, this.layers), false, this.opt.focus);
     this.resetLimits();
     const block = this.doc.blocks.get(tableKey(blockName));
     const hidden = this.opt.hidden;
@@ -1205,7 +1237,7 @@ export class SceneBuilder {
         }
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
-        const pts = arcPoints(e.center.x, e.center.y, e.radius, 0, TAU, this.localTol(m));
+        const pts = arcPoints(e.center.x, e.center.y, e.radius, 0, TAU, this.localTol(m), [], true, this.focusIn(m));
         pts.length -= 2;
         this.stroke(this.xf(m, pts, e.center.z), true, r, ctx);
         return;
@@ -1219,7 +1251,7 @@ export class SceneBuilder {
         const r = this.resolve(e, ctx);
         const m = this.ocsM(ctx, e.extrusion);
         const sweep = ccwSweep(e.startAngle, e.endAngle);
-        const pts = arcPoints(e.center.x, e.center.y, e.radius, e.startAngle, sweep, this.localTol(m));
+        const pts = arcPoints(e.center.x, e.center.y, e.radius, e.startAngle, sweep, this.localTol(m), [], true, this.focusIn(m));
         this.stroke(this.xf(m, pts, e.center.z), false, r, ctx);
         return;
       }
@@ -1240,11 +1272,16 @@ export class SceneBuilder {
         const len = Math.hypot(M.x, M.y, M.z);
         const nSeg = Math.max(8, Math.min(1024, Math.ceil(sweep / (2 * Math.acos(Math.max(-1, 1 - this.localTol(ctx.m) / Math.max(len, 1e-12)))))));
         const pts3: number[] = [];
-        for (let i = 0; i <= nSeg; i++) {
-          const t = e.startParam + (sweep * i) / nSeg;
+        const at = (t: number): [number, number, number] => {
           const c = Math.cos(t);
           const s = Math.sin(t);
-          pts3.push(e.center.x + M.x * c + minor.x * s, e.center.y + M.y * c + minor.y * s, e.center.z + M.z * c + minor.z * s);
+          return [e.center.x + M.x * c + minor.x * s, e.center.y + M.y * c + minor.y * s, e.center.z + M.z * c + minor.z * s];
+        };
+        const focus = this.focusIn(ctx.m);
+        for (let i = 0; i <= nSeg; i++) {
+          const t = e.startParam + (sweep * i) / nSeg;
+          if (focus && i) focusPoints(focus, at, e.startParam + (sweep * (i - 1)) / nSeg, t, (q) => pts3.push(...q));
+          pts3.push(...at(t));
         }
         if (full) pts3.length -= 3;
         this.stroke(this.xf3(ctx.m, pts3), full, r, ctx);
@@ -1532,6 +1569,7 @@ export class SceneBuilder {
    */
   private polyCommon(xyb: ArrayLike<number>, n: number, ws: readonly number[] | null, closed: boolean, plinegen: boolean, m: Mat, z: number, r: Resolved, ctx: Ctx): void {
     const tol = this.localTol(m);
+    const focus = this.focusIn(m);
     if (n === 1) {
       const p = applyXY(m, xyb[0]!, xyb[1]!, z);
       this.out.segment(p.x, p.y, p.x, p.y, r.style);
@@ -1553,7 +1591,7 @@ export class SceneBuilder {
         const ax = xyb[a]!;
         const ay = xyb[a + 1]!;
         const pts: number[] = [ax, ay];
-        bulgePoints(ax, ay, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts);
+        bulgePoints(ax, ay, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts, focus);
         // 폭이 0인 세그먼트는 보통 선으로. 채우기를 끄면(FILLMODE 0) 폭의 윤곽만
         const sw = ws[i * 2]!;
         const ew = ws[i * 2 + 1]!;
@@ -1568,7 +1606,7 @@ export class SceneBuilder {
       for (let i = 0; i < segCount; i++) {
         const a = i * 3;
         const b = ((i + 1) % n) * 3;
-        bulgePoints(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts);
+        bulgePoints(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts, focus);
       }
       if (closed) pts.length -= 2;
       this.stroke(this.xf(m, pts, z), closed, r, ctx);
@@ -1581,7 +1619,7 @@ export class SceneBuilder {
       const ax = xyb[a]!;
       const ay = xyb[a + 1]!;
       const pts: number[] = [ax, ay];
-      bulgePoints(ax, ay, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts);
+      bulgePoints(ax, ay, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts, focus);
       this.stroke(this.xf(m, pts, z), false, r, ctx);
     }
   }
@@ -1593,25 +1631,26 @@ export class SceneBuilder {
    */
   private wideDashes(xyb: ArrayLike<number>, n: number, segCount: number, ws: readonly number[], plinegen: boolean, pat: DashPattern, m: Mat, z: number, r: Resolved, ctx: Ctx): void {
     const tol = this.localTol(m);
+    const focus = this.focusIn(m);
     let through = plinegen;
     for (let i = 0; i < segCount && through; i++) through = ws[i * 2] === ws[i * 2 + 1];
     this.out.dashed = true;
     const scale = r.ltscale * planarScale(ctx.m);
     for (let from = 0; from < segCount; from = through ? segCount : from + 1) {
       const to = through ? segCount : from + 1;
-      const segs: { pts: number[]; s0: number; len: number; sw: number; ew: number }[] = [];
+      const segs: { pts: number[]; s0: number; len: number; sw: number; ew: number; arc: ReturnType<typeof bulgeArc> }[] = [];
       const path: number[] = [];
       let at = 0;
       for (let i = from; i < to; i++) {
         const a = i * 3;
         const b = ((i + 1) % n) * 3;
         const pts: number[] = [xyb[a]!, xyb[a + 1]!];
-        bulgePoints(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts);
+        bulgePoints(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!, tol, pts, focus);
         const w = this.xf(m, pts, z);
         let len = 0;
         for (let k = 2; k < w.length; k += 2) len += Math.hypot(w[k]! - w[k - 2]!, w[k + 1]! - w[k - 1]!);
         for (let k = path.length ? 2 : 0; k < w.length; k++) path.push(w[k]!);
-        segs.push({ pts, s0: at, len, sw: ws[i * 2]!, ew: ws[i * 2 + 1]! });
+        segs.push({ pts, s0: at, len, sw: ws[i * 2]!, ew: ws[i * 2 + 1]!, arc: bulgeArc(xyb[a]!, xyb[a + 1]!, xyb[b]!, xyb[b + 1]!, xyb[a + 2]!) });
         at += len;
       }
       if (!(at > 0)) continue;
@@ -1643,7 +1682,8 @@ export class SceneBuilder {
           const w0 = g.sw + (g.ew - g.sw) * t0;
           const w1 = g.sw + (g.ew - g.sw) * Math.max(t0, t1);
           if (!(w0 > 0 || w1 > 0)) this.out.polyline(this.xf(m, part, z), false, r.style);
-          else if (b > a) this.wideStrip(part, w0, w1, m, z, r, !this.fill);
+          else if (b > a) this.wideStrip(part, w0, w1, m, z, r, !this.fill, null, null, g.arc);
+          else if (g.arc) this.out.polyline(this.xf(m, radialEdge(g.arc, part[0]!, part[1]!, w0)!, z), false, r.style);
           else {
             // 점은 폭을 가로지르는 선
             const l = Math.hypot(part[2]! - part[0]!, part[3]! - part[1]!) || 1;
@@ -1703,8 +1743,8 @@ export class SceneBuilder {
     return out as [number, number, number, number];
   }
 
-  /** 폭 있는 선분(로컬 점 배열, 시작·끝 폭) → 삼각형 띠. start·end = 모서리에서 맞댄 끝 점(wideJoint) */
-  private wideStrip(pts: number[], sw: number, ew: number, m: Mat, z: number, r: Resolved, outline = false, start: readonly number[] | null = null, end: readonly number[] | null = null): void {
+  /** 폭 있는 선분(로컬 점 배열, 시작·끝 폭) → 삼각형 띠. start·end = 모서리에서 맞댄 끝 점(wideJoint), arc = 이 띠가 놓인 호(폭을 화면 현이 아니라 호의 접선에 수직으로 — 757차) */
+  private wideStrip(pts: number[], sw: number, ew: number, m: Mat, z: number, r: Resolved, outline = false, start: readonly number[] | null = null, end: readonly number[] | null = null, arc: ReturnType<typeof bulgeArc> = null): void {
     const n = pts.length >> 1;
     if (n < 2) return;
     let total = 0;
@@ -1718,6 +1758,12 @@ export class SceneBuilder {
     for (let i = 0; i < n; i++) {
       const t = total > 0 ? acc[i]! / total : 0;
       const w = (sw + (ew - sw) * t) / 2;
+      const edge = radialEdge(arc, pts[i * 2]!, pts[i * 2 + 1]!, w * 2);
+      if (edge) {
+        left.push(edge[0], edge[1]);
+        right.push(edge[2], edge[3]);
+        continue;
+      }
       // 접선(앞뒤 평균)
       const i0 = Math.max(0, i - 1);
       const i1 = Math.min(n - 1, i + 1);
@@ -1861,7 +1907,7 @@ export class SceneBuilder {
     // 실제 차수는 조정점 수로도 줄어든다(geom/curves.ts)
     const real = Math.min(degree, ctrl.length - 1);
     if (real > SPLINE_MAX_DEGREE) this.warnInc('spline.degree_limited');
-    const pts3 = nurbsPoints(degree, knots, ctrl, weights, tol);
+    const pts3 = nurbsPoints(degree, knots, ctrl, weights, tol, this.focusIn(ctx.m));
     // 곡선 위 점 하나에 차수의 제곱만큼 계산한다(보통 차수 3은 조각 수 안쪽)
     const p = Math.min(real, SPLINE_MAX_DEGREE);
     this.prepWork += (pts3.length / 3) * (p * p >> 6);
@@ -2351,7 +2397,7 @@ export class SceneBuilder {
       const fit: FitWork = { n: 0 };
       const s = interpolateFitPoints(leaderVertices(e), undefined, undefined, fit);
       this.countFit(fit);
-      pts3 = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, this.localTol(ctx.m));
+      pts3 = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, this.localTol(ctx.m), this.focusIn(ctx.m));
     } else pts3 = Array.from(e.verts.subarray(0, nv * 3));
     const pts = this.xf3(ctx.m, pts3);
     let color = e.color;
@@ -2407,7 +2453,7 @@ export class SceneBuilder {
             const fit: FitWork = { n: 0 };
             const s = interpolateFitPoints(v3, undefined, undefined, fit);
             this.countFit(fit);
-            pts3 = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, this.localTol(m));
+            pts3 = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, this.localTol(m), this.focusIn(m));
           } else pts3 = v3.flatMap((p) => [p.x, p.y, p.z]);
           const pts = this.xf3(m, pts3);
           const lnStyle = ln.color && !(ln.color.aci === 0 && ln.color.rgb === undefined) ? { ...rl, style: this.styleWithColor(r, ln.color, ctx) } : rl;
@@ -2497,7 +2543,7 @@ export class SceneBuilder {
     const tol = this.localTol(m);
     const fit: FitWork = { n: 0 };
     const outOfSpec = { n: 0 };
-    const rings = hatchRings(e, tol, fit, outOfSpec);
+    const rings = hatchRings(e, tol, fit, outOfSpec, this.focusIn(m));
     this.countFit(fit);
     // 524차: 경계 변 값이 규격 밖이면(호 반지름·타원 축비·스플라인 차수 — badHatchEdge) 고리가 중심·장축 건너편이나 조정점 꺾은선으로 바뀌어
     // 해치가 다른 모양으로 칠해지거나 넓이 0 고리로 경고 없이 사라졌다. 섬 경로 하나만 깨져도 구멍이 달라지므로 해치째 그리지 않고
@@ -2554,23 +2600,10 @@ export class SceneBuilder {
     // 확대해 보이는 영역만 다시 그릴 때(세부 장면)는 그 영역 안의 무늬만
     let fillLoops = loops;
     const region = this.opt.hatchRegion;
-    if (region) {
-      const inv = invert2d(m);
-      if (inv) {
-        const xs: number[] = [];
-        const ys: number[] = [];
-        for (const [x, y] of [
-          [region[0], region[1]],
-          [region[2], region[1]],
-          [region[2], region[3]],
-          [region[0], region[3]],
-        ] as const) {
-          xs.push(inv[0] * x + inv[2] * y + inv[4]);
-          ys.push(inv[1] * x + inv[3] * y + inv[5]);
-        }
-        fillLoops = clipLoopsToRect(loops, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
-        if (!fillLoops.length) return;
-      }
+    const box = region && this.localBox(m, region);
+    if (box) {
+      fillLoops = clipLoopsToRect(loops, box);
+      if (!fillLoops.length) return;
     }
     // 장면이 이미 한도를 넘었으면 무늬를 펼치지 않는다(확대하면 세부 장면이 보이는 곳만 다시 그린다)
     const spent = this.piecesSpent();
@@ -2889,6 +2922,17 @@ function arcEdge(xyb: ArrayLike<number>, a: number, b: number, at: number, width
   const x = (-Math.sin(t) * width) / 2;
   const y = (Math.cos(t) * width) / 2;
   return [xyb[at]! + x, xyb[at + 1]! + y, xyb[at]! - x, xyb[at + 1]! - y];
+}
+
+/** 호 위의 점 (x, y)에서 호를 가로지르는 폭의 왼쪽·오른쪽 끝 [왼x, 왼y, 오x, 오y]. 호가 아니면 null(대시 끝을 화면 현이 아니라 호의 접선에 수직으로 — 757차) */
+function radialEdge(arc: { cx: number; cy: number; sweep: number } | null, x: number, y: number, width: number): [number, number, number, number] | null {
+  if (!arc) return null;
+  const l = Math.hypot(x - arc.cx, y - arc.cy) || 1;
+  // 진행 방향의 왼쪽은 시계 반대 방향 호에서 중심 쪽
+  const h = ((arc.sweep > 0 ? -1 : 1) * width) / 2 / l;
+  const dx = (x - arc.cx) * h;
+  const dy = (y - arc.cy) * h;
+  return [x + dx, y + dy, x - dx, y - dy];
 }
 
 function num(v: unknown, d: number): number {

@@ -23,7 +23,7 @@ import { DocState } from './docstate';
 import { CadView, type OverlayGeom, type Pt, type SnapKind } from './view';
 import { CommandLine, halfwidthNumber, parsePointInput } from './commandline';
 import type { MeasureResult } from './measure-result';
-import { Picker } from './pick';
+import { Picker, expandDisplayList } from './pick';
 import { SELECT_HELP, SELECT_METHODS, SELECT_OPTIONS, runSelectMethod, selectMethodOf } from './selmethod';
 import { DEFAULT_SNAPS, SNAP_NAMES, type SnapPoint, type ViewportSnap, findSnaps, mergeSnaps } from './snap';
 import { type ViewportPick, geometryToPaper, layoutXfs, viewportPick, viewportSnaps } from './vpsnap';
@@ -34,14 +34,14 @@ import { type PolarSettings, angleBase, clockwise, otrackDirections, polarAddLis
 import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
-import { spaceTolerance } from '../render/build';
+import { dropDetails, shownDetail, updateDetails } from './detail';
 import { ask, closeMenu, closeOnBack, formatBytes, keyboardControl, setTabHidden, showMenu, toast, type ToastAction } from './ui/dom';
 import { PHONE_WIDTH } from './ui/layout';
 import { VIEW_COMMANDS } from './ui/mobileview';
 import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
 import { EditManager } from './edits';
-import { OverlayScene, type ViewportXf, layoutHasDrawing, layoutViewports, paperInfo } from './scene';
+import { type ViewportXf, layoutHasDrawing, layoutViewports, paperInfo } from './scene';
 import { expandXrefBounds } from './refs';
 import type { EditOp, EditSession, Transaction } from '../edit/session';
 import { isEditableTable } from '../edit/table/entity';
@@ -560,7 +560,7 @@ export class App {
         for (const v of d.ltVariants.values()) v.scene.reupload(r);
         for (const e of d.edits.values()) e.overlay?.reupload(r);
       }
-      this.view.detail?.scene.reupload(r);
+      for (const d of [this.view.detail, ...this.view.layoutDetails.values()]) d?.scene.reupload(r);
     };
     this.view.viewportModel = (st, vx) => viewportModel(this, st, vx);
     // 설정: 화면이 같은 값을 보게 넣고, OPTIONS·SYSVDLG·변수 이름 입력·setvar로 바뀌면 바로 다시 읽는다
@@ -1749,7 +1749,7 @@ export class App {
     this.edits.detach(st);
     st.dispose(this.view.renderer);
     // 그 도면의 깊이 확대 장면(GPU 버퍼·표시 목록)도 놓는다(395차 — 전에는 다음 화면 바뀜까지, 마지막 도면이면 그대로 남았다)
-    if (this.view.detail?.docId === st.docId) this.dropDetail();
+    for (const d of [this.view.detail, ...this.view.layoutDetails.values()]) if (d?.docId === st.docId) dropDetails(this);
     for (const k of [...this.pickers.keys()]) if (k.startsWith(`${st.docId}:`)) this.pickers.delete(k);
     if (this.active === st) this.activate(this.docs[Math.min(i, this.docs.length - 1)] ?? null);
     else this.ui.refreshTabs();
@@ -1949,53 +1949,17 @@ export class App {
     this.detailTimer = window.setTimeout(() => this.updateDetail(), 250);
   }
 
-  private dropDetail(): void {
-    const d = this.view.detail;
-    if (!d) return;
-    d.scene.dispose(this.view.renderer);
-    this.view.detail = null;
-    this.view.requestRender();
+  private updateDetail(): void {
+    // 강조한 그림도 새 장면의 자리에 맞춘다
+    if (updateDetails(this, this.active) && this.active?.selection.size) this.refreshSelectionOverlay();
   }
 
-  private updateDetail(): void {
+  /** 강조할 형상: 화면을 덮은 세부 장면이 있으면 그 장면의 것(보이는 선과 같은 자리 — 757차), 아니면 고르기 형상 */
+  private markGeometry(p: Picker, handle: string): OverlayGeom {
     const st = this.active;
-    if (!st || !st.isModel || st.msVp || !st.scenes.get(st.space)) return this.dropDetail();
-    const cam = this.view.camera();
-    const vis = this.view.visibleWorld();
-    // 기본 장면의 현-곡선 오차가 0.6픽셀을 넘을 때, 또는 성기게 그린 촘촘한 해치가 있는 공간을 확대했을 때만
-    const b = st.scenes.get(st.space)?.bounds;
-    const zoomedIn = !!b && (vis[2] - vis[0]) * (vis[3] - vis[1]) * 16 < (b.maxX - b.minX) * (b.maxY - b.minY);
-    const dense = st.denseHatch.has(st.space) && zoomedIn;
-    if (!dense && spaceTolerance(st.doc, st.space) * cam.scale < 0.6) return this.dropDetail();
-    const d = this.view.detail;
-    if (
-      d &&
-      d.docId === st.docId &&
-      d.space === st.space &&
-      d.gen === st.gen &&
-      d.region[0] <= vis[0] &&
-      d.region[1] <= vis[1] &&
-      d.region[2] >= vis[2] &&
-      d.region[3] >= vis[3] &&
-      cam.scale <= d.scale * 1.5 &&
-      cam.scale >= d.scale / 4
-    )
-      return;
-    const pk = this.picker();
-    if (!pk) return;
-    const w = vis[2] - vis[0];
-    const hgt = vis[3] - vis[1];
-    const region: [number, number, number, number] = [vis[0] - w * 0.5, vis[1] - hgt * 0.5, vis[2] + w * 0.5, vis[3] + hgt * 0.5];
-    const handles = pk.overlapping(region);
-    if (handles.length > 30000) return this.dropDetail();
-    const block = st.doc.blocks.get(st.space);
-    if (!block) return;
-    const want = new Set(handles);
-    const list = block.entities.filter((e) => want.has(e.handle) && !st.hiddenObjects.has(e.handle));
-    const scene = new OverlayScene(this.view.renderer, st.doc, list, this.text, st.space, 0.3 / cam.scale, this.imageKeys, this.pdfPages, dense ? region : undefined);
-    this.dropDetail();
-    this.view.detail = { docId: st.docId, space: st.space, gen: st.gen, region, scale: cam.scale, scene };
-    this.view.requestRender();
+    const d = st && st.selection.size <= 200 ? shownDetail(this, st) : null;
+    const box = d?.scene.boxOf(handle);
+    return d && box ? expandDisplayList(d.scene.source, box) : p.geometry(handle);
   }
 
   /** 객체 숨기기·격리(HIDEOBJECTS·ISOLATEOBJECTS): 이 객체들을 그리지도 고르지도 않는다. 빈 목록이면 모두 보인다 */
@@ -2004,7 +1968,7 @@ export class App {
     for (const h of handles) st.hiddenObjects.add(h);
     for (const h of st.hiddenObjects) st.selection.delete(h);
     this.engine.hide(st.docId, [...st.hiddenObjects]);
-    this.dropDetail();
+    dropDetails(this);
     this.edits.rebuildEverything(st);
     this.ui.refreshStatus();
     this.refreshSelectionOverlay();
@@ -2258,7 +2222,7 @@ export class App {
         let n = 0;
         for (const h of st.selection) {
           if (n++ > 3000) break;
-          o.selection.push(p.geometry(h));
+          o.selection.push(this.markGeometry(p, h));
         }
         // 그립(GRIPS 0이면 보이지도, 누르지도 않는다. 보기 모드도 없다)
         if (st.selection.size <= 200 && gripsOn(this.settings.grips) && !this.viewOnly) {
@@ -2722,7 +2686,7 @@ export class App {
       this.view.overlay.hover = show && g ? geometryToPaper(vp.vx, g) : null;
       this.view.el.title = '';
     } else {
-      this.view.overlay.hover = show && h && !this.active?.selection.has(h) ? pk.geometry(h) : null;
+      this.view.overlay.hover = show && h && !this.active?.selection.has(h) ? this.markGeometry(pk, h) : null;
       this.view.el.title = h && this.hoverTip && !this.request ? (this.hoverTip(h) ?? '') : '';
     }
     this.view.requestOverlay();

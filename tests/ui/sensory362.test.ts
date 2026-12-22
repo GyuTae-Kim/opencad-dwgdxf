@@ -195,11 +195,11 @@ const ORDER: Record<string, string> = {
   '.language-list | position: fixed': '통과 — 누르기로 여는 언어 목록 팝업(site-kit)',
   '.mview-card | position: absolute': `${PASS_SAME}(도면 아래, DOM도 drawingHost 끝)`,
   // 440차(WCAG 3.2.3·2.4.3): 전에는 동작 2칸·닫기 3칸이라 보이는 차례(결과 글·동작·닫기)가 Tab 차례(결과 글·닫기·동작)·세로 화면 차례와 갈렸다 — 칸 번호를 맞바꿈
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-column: 3':
+  '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-acts, .mview-card.is-result > .mv-acts | grid-column: 3':
     `${PASS_SAME}(낮은 화면 한 줄 결과 글 | 닫기 | 동작 = DOM 결과 글·닫기·동작 = 세로 화면 결과 글 | 닫기 / 동작 줄 — 440차)`,
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
-  '@media (max-height: 479.98px) » .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-acts, .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
   // 745차: 표 스타일 수정(휴대폰)의 칸 이름 — 줄의 첫 칸이 그 줄 맨 위를 다 차지하고 데이터·머리글·제목 칸은 DOM 차례대로 아랫줄
   '@media (max-width: 480px) » .ts-grid tr > :first-child | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-acts | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',

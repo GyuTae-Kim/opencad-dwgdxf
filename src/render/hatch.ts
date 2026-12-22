@@ -6,7 +6,7 @@ import earcut from 'earcut';
 import { pushAll } from '../core/arrays';
 import { LINETYPE_ELEMENTS, hatchFillWorkLimit } from '../core/limits';
 import type { HatchEdge, HatchEntity, HatchPath, HatchPatternLine } from '../core/model';
-import { type FitWork, arcPoints, bulgeFlatPoints, ccwSweep, ellipsePoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
+import { type CurveFocus, type FitWork, arcPoints, bulgeFlatPoints, ccwSweep, ellipsePoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
 import { coverRule } from './hatchcover';
 import { type DashWork, dashInterval } from './linetype';
 import { hatchEdges } from '../core/hatchedges';
@@ -32,8 +32,8 @@ export function badHatchEdge(e: HatchEdge): boolean {
 }
 
 /** 경로 하나 → 닫힌 고리 [x, y, …]. fit이 있으면 맞춤점 보간의 일을 더하고, bad가 있으면 규격 밖 변(badHatchEdge)을 센다 */
-export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: number }): number[] {
-  if (p.polyline) return bulgeFlatPoints(p.polyline.verts, true, tol);
+export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: number }, focus?: CurveFocus): number[] {
+  if (p.polyline) return bulgeFlatPoints(p.polyline.verts, true, tol, focus);
   const out: number[] = [];
   const push = (x: number, y: number) => {
     const n = out.length;
@@ -49,7 +49,7 @@ export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: nu
         break;
       case 'arc': {
         const sweep = ccwSweep(e.startAngle, e.endAngle);
-        const pts = arcPoints(e.center.x, e.center.y, e.radius, e.startAngle, sweep, tol);
+        const pts = arcPoints(e.center.x, e.center.y, e.radius, e.startAngle, sweep, tol, [], true, focus);
         if (!e.ccw) reversePairs(pts);
         for (let i = 0; i < pts.length; i += 2) push(pts[i]!, pts[i + 1]!);
         break;
@@ -61,7 +61,7 @@ export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: nu
         let p1 = toParam(e.endAngle);
         const full = Math.abs(ccwSweep(e.startAngle, e.endAngle) - Math.PI * 2) < 1e-9;
         if (full) p1 = p0 + Math.PI * 2;
-        const pts = ellipsePoints(e.center.x, e.center.y, e.majorAxis.x, e.majorAxis.y, e.ratio, p0, p1, tol);
+        const pts = ellipsePoints(e.center.x, e.center.y, e.majorAxis.x, e.majorAxis.y, e.ratio, p0, p1, tol, [], true, focus);
         if (!e.ccw) reversePairs(pts);
         for (let i = 0; i < pts.length; i += 2) push(pts[i]!, pts[i + 1]!);
         break;
@@ -81,7 +81,7 @@ export function pathLoop(p: HatchPath, tol: number, fit?: FitWork, bad?: { n: nu
           knots = s.knots;
           degree = s.degree;
         }
-        const pts = nurbsPoints(degree, knots, ctrl, e.rational ? e.weights : undefined, tol);
+        const pts = nurbsPoints(degree, knots, ctrl, e.rational ? e.weights : undefined, tol, focus);
         for (let i = 0; i < pts.length; i += 3) push(pts[i]!, pts[i + 1]!);
         break;
       }
@@ -117,8 +117,8 @@ function pointInRing(x: number, y: number, c: readonly number[]): boolean {
 }
 
 /** 해치 경로마다 고리(정점 셋 이상인 것만, 경로 차례). 섬 감지 스타일로 고르기 전이다 */
-export function hatchRings(h: HatchEntity, tol: number, fit?: FitWork, bad?: { n: number }): number[][] {
-  return h.paths.map((p) => pathLoop(p, tol, fit, bad)).filter((l) => l.length >= 6);
+export function hatchRings(h: HatchEntity, tol: number, fit?: FitWork, bad?: { n: number }, focus?: CurveFocus): number[][] {
+  return h.paths.map((p) => pathLoop(p, tol, fit, bad, focus)).filter((l) => l.length >= 6);
 }
 
 /**
