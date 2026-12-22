@@ -24,6 +24,7 @@ import { apparentSnaps, curveSlack } from './snap-app';
 import { crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
+import { xclipShows } from '../edit/xclip';
 
 export interface SnapPoint {
   x: number;
@@ -742,8 +743,8 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   };
   /** 커서가 객체의 테두리 위(화면의 꺾은선이나 곡선)인지 */
   const onRim = (handle: string) => {
-    const d = picker.distance(handle, p.x, p.y);
-    return d <= aperture || (slack > 0 && d <= aperture + slack && curveDistance(doc, picker, handle, p) <= aperture);
+    const d = picker.distance(handle, p.x, p.y, aperture + slack);
+    return d <= aperture || (slack > 0 && d <= aperture + slack && curveDistance(doc, picker, handle, p, aperture + slack) <= aperture);
   };
   // 평면도에서 구한 점(교차점·근처점·수직·접점)이 놓인 객체: 후보를 고른 뒤 그 객체 위의 Z를 단다(snapz.ts)
   const objs = new Map<SnapPoint, (string | undefined)[]>();
@@ -759,8 +760,20 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   for (const handle of near) {
     const e = picker.entity(handle);
     if (!e) continue;
-    const pts: SnapPoint[] = [];
+    let pts: SnapPoint[] = [];
     entitySnaps(doc, e, m, pts, 0, budget);
+    if (e.type === 'INSERT') {
+      // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다)
+      const shows = xclipShows(doc, e);
+      if (shows) pts = pts.filter((s, i) => i <= e.attribs.length || shows(s.x, s.y));
+      // 이은 외부 참조: 참조 도면의 객체에도 블록 안의 객체처럼(760차 — 전에는 삽입점뿐이었다)
+      const reach = aperture + slack;
+      for (const x of picker.xrefs?.parts(handle, [p.x - reach, p.y - reach, p.x + reach, p.y + reach]) ?? []) {
+        const own: SnapPoint[] = [];
+        entitySnaps(x.doc, x.e, x.m, own, 1, budget);
+        for (const s of own) if (x.shows(s.x, s.y)) pts.push(x.flat ? { ...s, z: undefined } : s);
+      }
+    }
     for (const s of pts) consider({ ...s, handle });
     // 테두리 위에 커서가 있으면 중심·기하학적 중심(AutoCAD와 같다)
     const round = e.type === 'CIRCLE' || e.type === 'ARC' || e.type === 'ELLIPSE';

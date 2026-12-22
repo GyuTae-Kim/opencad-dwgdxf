@@ -1,6 +1,10 @@
 /** 이미지·PDF 언더레이 자르기: 도면 좌표 ↔ 경계 좌표 */
 import { describe, expect, it } from 'vitest';
-import { entityDefaults, type ImageEntity, type UnderlayEntity } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults, type ImageEntity, type UnderlayEntity } from '../../src/core/model';
+import { createNewDocument } from '../../src/core/newdoc';
+import { expandDisplayList } from '../../src/app/pick';
+import { buildSpace } from '../../src/render/build';
+import { TextEngine } from '../../src/text/layout';
 import { imageWithClip, imageWithoutClip, underlayWithClip, underlayWithoutClip, worldToImagePixel, worldToUnderlay } from '../../src/edit/imageclip';
 import { wipeoutPolygon } from '../../src/edit/geom/markup';
 
@@ -53,6 +57,22 @@ describe('언더레이 자르기', () => {
     const p = worldToUnderlay(u, { x: 100, y: 10 })!;
     expect(p.x).toBeCloseTo(5, 9);
     expect(p.y).toBeCloseTo(0, 9);
+  });
+  it('돌출이 −Z면 OCS 값인 삽입점·회전으로 되돌린다(그린 자리와 같다)', () => {
+    // OCS (x, y) = WCS (−x, y). 삽입점 WCS (−100, 0), 90° 돌림, 2배: WCS (−100, 10) → OCS (100, 10) → 지역 (5, 0)
+    const m = { ...u, extrusion: { x: 0, y: 0, z: -1 } };
+    const p = worldToUnderlay(m, { x: -100, y: 10 })!;
+    expect(p.x).toBeCloseTo(5, 9);
+    expect(p.y).toBeCloseTo(0, 9);
+    // 잘린 네모를 그리면 고른 두 구석이 그대로 나온다
+    const c = underlayWithClip(m, [{ x: -98, y: 4 }, { x: -90, y: 16 }], false)!;
+    expect(c.clipBoundary.map((q) => [q.x, q.y].map((v) => +v.toFixed(9)))).toEqual([[2, 1], [8, 5]]);
+    const d = createNewDocument('metric');
+    d.blocks.get(MODEL_SPACE)!.entities.push(c);
+    const s = expandDisplayList(buildSpace(d, MODEL_SPACE, { text: new TextEngine(null) }).list).segs;
+    const xs = s.filter((_, i) => i % 2 === 0);
+    const ys = s.filter((_, i) => i % 2 === 1);
+    expect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((v) => +v.toFixed(3))).toEqual([-98, 4, -90, 16]);
   });
   it('켜기·반전 비트와 지우기', () => {
     const c = underlayWithClip(u, [{ x: 90, y: 0 }, { x: 100, y: 10 }], true)!;

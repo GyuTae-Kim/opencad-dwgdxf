@@ -5,6 +5,8 @@
  */
 import type { CadDocument, DictionaryObject, InsertEntity, SpatialFilterObject, Vec2 } from '../core/model';
 import { tableKey } from '../core/model';
+import { type Mat, apply, multiply, ocsMatrix, rotationZ, scaling, translation } from '../geom/matrix';
+import { pointInPolygon } from './geom/selpoly';
 import type { EditOp } from './session';
 
 const I12 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -32,7 +34,7 @@ export function xclipParts(doc: CadDocument, e: InsertEntity): { xdict: Dictiona
   return { xdict, filters, filter: so?.type === 'SPATIAL_FILTER' ? (so as SpatialFilterObject) : null };
 }
 
-/** 블록 좌표 → WCS 변환의 역행렬(4×3, 행 우선). 법선이 Z가 아니면 평면 안의 근사 */
+/** 블록 좌표 → WCS 변환의 역행렬(4×3, 행 우선) */
 export function inverseInsertTransform(doc: CadDocument, e: InsertEntity): number[] {
   const bp = doc.blocks.get(tableKey(e.block))?.basePoint ?? { x: 0, y: 0, z: 0 };
   const sx = e.scale.x || 1;
@@ -40,11 +42,22 @@ export function inverseInsertTransform(doc: CadDocument, e: InsertEntity): numbe
   const sz = e.scale.z || 1;
   const c = Math.cos(-e.rotation);
   const s = Math.sin(-e.rotation);
-  // p_block = S⁻¹ · R(−rot) · (p − ins) + bp
+  // p_block = S⁻¹ · R(−rot) · (OCS⁻¹ · p − ins) + bp
   const tx = -e.insert.x;
   const ty = -e.insert.y;
   const tz = -e.insert.z;
-  return [c / sx, -s / sx, 0, (c * tx - s * ty) / sx + bp.x, s / sy, c / sy, 0, (s * tx + c * ty) / sy + bp.y, 0, 0, 1 / sz, tz / sz + bp.z];
+  const inv = [c / sx, -s / sx, 0, (c * tx - s * ty) / sx + bp.x, s / sy, c / sy, 0, (s * tx + c * ty) / sy + bp.y, 0, 0, 1 / sz, tz / sz + bp.z];
+  // 760차: 돌출이 −Z인(거울에 비친) 참조의 삽입점·회전은 OCS 값이다 — 전에는 WCS로 읽어 경계가 X로 뒤집힌 자리에 걸렸다. OCS의 역은 전치
+  const o = ocsMatrix(e.extrusion);
+  return o ? [...multiply(inv as unknown as Mat, new Float64Array([o[0]!, o[4]!, o[8]!, 0, o[1]!, o[5]!, o[9]!, 0, o[2]!, o[6]!, o[10]!, 0]))] : inv;
+}
+
+/** 블록 좌표 → WCS 변환(블록 참조 하나) */
+export function insertToWorld(doc: CadDocument, e: InsertEntity): Mat {
+  const bp = doc.blocks.get(tableKey(e.block))?.basePoint ?? { x: 0, y: 0, z: 0 };
+  const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), multiply(scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1), translation(-bp.x, -bp.y, -bp.z))));
+  const o = ocsMatrix(e.extrusion);
+  return o ? multiply(o, local) : local;
 }
 
 /** 자르기 경계를 새로 둔다(있으면 바꾼다). boundary는 WCS 점(직사각형은 두 구석도 됨) */
@@ -129,16 +142,29 @@ export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity): Vec2[] | 
     const [a, b] = pts as [Vec2, Vec2];
     pts = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
   }
-  const ap = (M: number[], x: number, y: number) => (M.length >= 12 ? { x: M[0]! * x + M[1]! * y + M[3]!, y: M[4]! * x + M[5]! * y + M[7]! } : { x, y });
+  const ap = (M: number[], p: { x: number; y: number; z: number }) => (M.length >= 12 ? apply(M as unknown as Mat, p.x, p.y, p.z) : p);
   // 경계 → (클립 변환) → 블록 좌표 → 지금 블록 참조 변환
   const bp = doc.blocks.get(tableKey(e.block))?.basePoint ?? { x: 0, y: 0, z: 0 };
   const c = Math.cos(e.rotation);
   const s = Math.sin(e.rotation);
+  const plane = ocsMatrix(f.normal);
+  const o = ocsMatrix(e.extrusion);
   return pts.map((p) => {
-    const w = ap(f.clipTransform, p.x + f.origin.x, p.y + f.origin.y);
-    const b = ap(f.inverseBlockTransform, w.x, w.y);
+    const q = plane ? apply(plane, p.x, p.y, 0) : { x: p.x, y: p.y, z: 0 };
+    const b = ap(f.inverseBlockTransform, ap(f.clipTransform, { x: q.x + f.origin.x, y: q.y + f.origin.y, z: q.z + f.origin.z }));
     const x = (b.x - bp.x) * (e.scale.x || 1);
     const y = (b.y - bp.y) * (e.scale.y || 1);
-    return { x: e.insert.x + c * x - s * y, y: e.insert.y + s * x + c * y };
+    const w = { x: e.insert.x + c * x - s * y, y: e.insert.y + s * x + c * y };
+    if (!o) return w;
+    const v = apply(o, w.x, w.y, e.insert.z + (b.z - bp.z) * (e.scale.z || 1));
+    return { x: v.x, y: v.y };
   });
+}
+
+/** 블록 참조의 자르기 경계 안에 점이 보이는지 가리는 함수(자르기가 없거나 꺼져 있으면 null) */
+export function xclipShows(doc: CadDocument, e: InsertEntity): ((x: number, y: number) => boolean) | null {
+  const f = e.xdict ? xclipParts(doc, e).filter : null;
+  const poly = f?.displayBoundary ? xclipBoundaryWorld(doc, e) : null;
+  if (!poly || poly.length < 3) return null;
+  return (x, y) => pointInPolygon(x, y, poly) !== !!f!.inverted;
 }

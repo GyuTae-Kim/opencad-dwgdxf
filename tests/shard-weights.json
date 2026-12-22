@@ -303,6 +303,7 @@
   "tests/app/xrefdetail758.test.ts": 120,
   "tests/app/xrefname628.test.ts": 99,
   "tests/app/xrefrot567.test.ts": 188,
+  "tests/app/xrefvalue760.test.ts": 580,
   "tests/arraywords474.test.ts": 8808,
   "tests/askcard476.test.ts": 1367,
   "tests/askname491.test.ts": 174,

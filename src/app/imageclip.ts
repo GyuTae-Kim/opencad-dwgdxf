@@ -7,11 +7,13 @@ import { imageWithClip, imageWithoutClip, underlayWithClip, underlayWithoutClip 
 import type { App, CommandContext } from './app';
 import { commitChanged } from './annot2-common';
 import { unlockedOnly } from './layers';
+import { ocsDirToWcs } from '../edit/geom/ocs';
+import { dirToUcs, ucsBox } from './ucs';
 
 type Clippable = ImageEntity | UnderlayEntity;
 
-/** 사각형 또는 폴리곤 경계(도면 좌표)와 반전 여부 */
-async function askBoundary(ctx: CommandContext, inverted0: boolean): Promise<{ pts: Vec2[]; inverted: boolean } | null> {
+/** 사각형 또는 폴리곤 경계(도면 좌표)와 반전 여부. angle은 객체의 가로 변 각: 사각형 경계의 변은 이미지·언더레이의 변에 나란하다 */
+async function askBoundary(ctx: CommandContext, inverted0: boolean, angle: number): Promise<{ pts: Vec2[]; inverted: boolean } | null> {
   let inverted = inverted0;
   for (;;) {
     const k = await ctx.getPoint('[폴리곤(P)/직사각형(R)/반전 자르기(I)] <직사각형>:', {
@@ -48,9 +50,12 @@ async function askBoundary(ctx: CommandContext, inverted0: boolean): Promise<{ p
     const a = await ctx.getPoint('첫 번째 구석점 지정:');
     if (!('point' in a)) return null;
     const p0 = a.point;
-    const b = await ctx.getPoint('반대 구석점 지정:', { rubber: (q) => [{ pts: [p0.x, p0.y, q.x, p0.y, q.x, q.y, p0.x, q.y], closed: true, dashed: true }] });
+    // 760차: 미리 보는 네모도 잘리는 네모와 같게(전에는 돌린 이미지에서도 도면 축에 나란한 네모를 보이고, 자른 것은 이미지의 변에 나란했다)
+    const own = { ox: 0, oy: 0, angle };
+    const b = await ctx.getPoint('반대 구석점 지정:', { rubber: (q) => [{ pts: ucsBox(own, p0, q), closed: true, dashed: true }] });
     if (!('point' in b)) return null;
-    if (Math.abs(b.point.x - p0.x) < 1e-12 || Math.abs(b.point.y - p0.y) < 1e-12) {
+    const d = dirToUcs(own, { x: b.point.x - p0.x, y: b.point.y - p0.y });
+    if (Math.abs(d.x) < 1e-12 || Math.abs(d.y) < 1e-12) {
       ctx.print('경계의 폭과 높이가 0보다 커야 합니다.', 'err');
       return null;
     }
@@ -116,7 +121,8 @@ async function clipCommand(app: App, ctx: CommandContext, kind: 'image' | 'under
       if (!('keyword' in y) && !('enter' in y)) return;
     }
     const inv0 = kind === 'image' ? !!(target as ImageEntity).clipInverted : ((target as UnderlayEntity).flags & 16) !== 0;
-    const b = await askBoundary(ctx, inv0);
+    const u = isImage(target) ? target.uVector : ocsDirToWcs({ x: Math.cos(target.rotation), y: Math.sin(target.rotation), z: 0 }, target.extrusion);
+    const b = await askBoundary(ctx, inv0, Math.atan2(u.y, u.x));
     if (!b) return;
     after = kind === 'image' ? imageWithClip(target as ImageEntity, b.pts, b.inverted) : underlayWithClip(target as UnderlayEntity, b.pts, b.inverted);
     if (!after) {

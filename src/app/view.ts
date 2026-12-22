@@ -14,13 +14,20 @@ import { GLRenderer, type GpuScene, type ViewXf } from '../render/webgl';
 import type { Camera, DocState, Tile } from './docstate';
 import type { LoadPreview } from './loadpreview';
 import { type DetailScene, type ShownXref, detailShows, viewportVisible, xrefDetailShows, xrefKey, xrefVisible } from './detail';
-import { type PaperInfo, type ViewportXf, affineStretch, layoutViewports, paperInfo, viewportXf } from './scene';
+import { type PaperInfo, type ViewportXf, affineStretch, clipFrame, layoutViewports, paperInfo, viewportXf } from './scene';
 import type { DisplayList } from '../render/displaylist';
 import { AIM_HOLD_MS, MENU_HOLD_MS, aimCoverGap, aimPoint } from './aim';
 import { type Box, placeLabel, placeTip } from './overlay-place';
 import { RightDragGesture } from './rightdrag';
 import { DEFAULT_SETTINGS, RightClickTimer, type Settings, crosshairArm, gripHalf, showSnapMarker, snapMarkerRadius, timedRightClick, wheelZoom } from './settings';
 import { type LimitsRect, type VpView, allRect, fitScale, limitsScale, limitsView, lockedPaperCamera, paperScaledView, patchOf, rememberView, scaledView, validView, viewOf, viewOfCamera, windowView } from './vpzoom';
+
+/** 자르기 경계(도면 좌표)를 화면 삼각형들로 */
+function screenTris(poly: readonly number[], toScreen: (x: number, y: number) => readonly [number, number] | number[]): number[] {
+  const px: number[] = [];
+  for (let i = 0; i + 1 < poly.length; i += 2) px.push(...toScreen(poly[i]!, poly[i + 1]!));
+  return earcut(px).flatMap((i) => [px[i * 2]!, px[i * 2 + 1]!]);
+}
 
 /** 뷰포트 화면표시 잠금 플래그 */
 const VP_LOCKED = 0x4000;
@@ -317,9 +324,10 @@ export class CadView {
 
   /**
    * 표시 목록의 외부 참조 인스턴스를 그린다(참조 장면을 인스턴스 변환으로).
-   * hostStyles는 호스트 장면의 스타일 표(블록 참조의 도면층이 꺼져 있으면 건너뛴다). at은 깊이 확대에 쓸 그린 자리와 보이는 네모(목록 좌표)
+   * hostStyles는 호스트 장면의 스타일 표(블록 참조의 도면층이 동결되었으면 건너뛴다). at은 깊이 확대에 쓸 그린 자리와 보이는 네모(목록 좌표).
+   * within은 이미 걸린 다각형 뷰포트의 경계(화면 삼각형 — XCLIP과 겹친 곳만 그린다, 760차)
    */
-  private drawXrefs(at: { key: string; vis: [number, number, number, number] } | null, list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], vpFrozen?: ReadonlySet<string>, noClip = false): boolean {
+  private drawXrefs(at: { key: string; vis: [number, number, number, number] } | null, list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], vpFrozen?: ReadonlySet<string>, within: number[] | null = null): boolean {
     const s = this.state;
     if (!s || !list?.xrefs?.length || !this.xrefPlacements) return false;
     const r = this.renderer;
@@ -336,17 +344,10 @@ export class CadView {
         tx: A[0] * dx + A[2] * dy + xf.tx,
         ty: A[1] * dx + A[3] * dy + xf.ty,
       };
-      const clip = !noClip && p.clip ? p.clip : null;
-      if (clip) {
-        const px: number[] = [];
-        for (let i = 0; i + 1 < clip.length; i += 2) px.push(...toScreen(clip[i]!, clip[i + 1]!));
-        const idx = earcut(px);
-        const tris: number[] = [];
-        for (const i of idx) tris.push(px[i * 2]!, px[i * 2 + 1]!);
-        r.stencilClip(tris.length ? tris : null);
-      }
+      const clips = (p.clips ?? []).map((c) => screenTris(c, toScreen)).filter((t) => t.length);
+      if (clips.length) r.stencilClip(within, ...clips);
       r.clearDepth();
-      const vis = at && xrefVisible(p, at.vis, clip);
+      const vis = at && xrefVisible(p, at.vis, clipFrame(p.clips));
       const key = at && vis ? xrefKey(at.key, p) : '';
       if (vis) this.shownXrefs.set(key, { p, vis, scale: affineStretch(xxf.A) / this.dpr });
       const fine = key ? this.layoutDetails.get(key) : undefined;
@@ -358,7 +359,7 @@ export class CadView {
         r.setStyles(p.file.scene.styleData(p.layers, p.key, dark, bg, this.lwDisplay));
         r.draw(p.file.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
       }
-      if (clip) r.stencilClip(null);
+      if (clips.length) r.stencilClip(within);
       drew = true;
     }
     if (drew) r.clearDepth();
@@ -1095,16 +1096,13 @@ export class CadView {
     r.scissor([x0, y0, x1 - x0, y1 - y0]);
     r.clearDepth();
     // 다각형·원 뷰포트: 경계 안만(스텐실)
+    let within: number[] | null = null;
     if (vx.clip) {
-      const px: number[] = [];
-      for (let i = 0; i + 1 < vx.clip.length; i += 2) {
-        const q = this.worldToScreen(vx.clip[i]!, vx.clip[i + 1]!);
-        px.push(q.x * this.dpr, q.y * this.dpr);
-      }
-      const idx = earcut(px);
-      const tris: number[] = [];
-      for (const i of idx) tris.push(px[i * 2]!, px[i * 2 + 1]!);
-      r.stencilClip(tris.length ? tris : null);
+      const tris = screenTris(vx.clip, (x, y) => {
+        const q = this.worldToScreen(x, y);
+        return [q.x * this.dpr, q.y * this.dpr];
+      });
+      if (tris.length) r.stencilClip((within = tris));
     }
     const frozen = new Set<number>();
     for (const n of vx.frozen) {
@@ -1124,12 +1122,12 @@ export class CadView {
     const rad = Math.hypot(hw, hh) / vx.k;
     const xf: ViewXf = { A, refX: vx.refX, refY: vx.refY, tx: center.x * this.dpr, ty: center.y * this.dpr };
     const vis: [number, number, number, number] = [vx.refX - rad, vx.refY - rad, vx.refX + rad, vx.refY + rad];
-    // 모형의 외부 참조(뷰포트 안). 다각형 뷰포트의 스텐실과 겹치지 않게 XCLIP 없는 것만 자르기 없이
+    // 모형의 외부 참조(뷰포트 안). 다각형 뷰포트에서는 그 경계와 XCLIP이 겹친 곳만
     if (model.source.xrefs?.length) {
       const styles = model.styleData(vm.layers, vm.ovKey ? `vp|${vm.ovKey}` : 'vp', false, 0xffffff, this.lwDisplay, frozen.size ? frozen : undefined);
       const toS = (x: number, y: number): [number, number] => [A[0] * (x - xf.refX) + A[2] * (y - xf.refY) + xf.tx, A[1] * (x - xf.refX) + A[3] * (y - xf.refY) + xf.ty];
       const at = viewportVisible(vx, this.visibleRect());
-      if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, vx.frozen, !!vx.clip)) {
+      if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, vx.frozen, within)) {
         r.setStyles(styles);
       }
     }
@@ -1141,7 +1139,7 @@ export class CadView {
       r.draw(d.scene.gpu, xf, { lwScale, visible: vis });
     } else r.draw(model.gpu, xf, { lwScale, visible: vis });
     this.drawOverlayScene(MODEL_SPACE, xf, lwScale, false, 0xffffff, vx.frozen, vis);
-    if (vx.clip) r.stencilClip(null);
+    if (within) r.stencilClip(null);
   }
 
   /** 격자선: 너무 촘촘하면 주 격자 배수로 넓힌다(적응 격자) */

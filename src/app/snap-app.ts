@@ -101,6 +101,12 @@ export function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle
   for (const pc of path.pieces) out.push({ pc: A ? affinePiece(pc, A) : pc, handle });
 }
 
+/** 고를 수 있는 객체의 조각: 이은 외부 참조는 네모 r에 닿는 참조 도면의 객체까지(760차) */
+export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: { pc: Piece; handle: string }[]): void {
+  collectPieces(doc, e, null, e.handle, 0, out);
+  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, out);
+}
+
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */
 export function curveSlack(picker: Picker, aperture: number): number {
   // 스플라인은 나눔 공차를 가운데 점으로만 재므로 두 배로
@@ -120,8 +126,8 @@ export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture:
   for (const c of picker.candidates(p.x, p.y, wide).slice(0, 200)) {
     const e = picker.entity(c.handle);
     // 화면 형상(캐시)으로 먼저 거른다: 조준창 4배 밖의 객체는 조각을 만들지 않는다
-    if (!e || picker.distance(c.handle, p.x, p.y) > wide) continue;
-    collectPieces(doc, e, null, c.handle, 0, all);
+    if (!e || picker.distance(c.handle, p.x, p.y, wide) > wide) continue;
+    pickPieces(doc, picker, e, [p.x - wide, p.y - wide, p.x + wide, p.y + wide], all);
     if (all.length > 4000) break;
   }
   const near: OwnedPiece[] = [];

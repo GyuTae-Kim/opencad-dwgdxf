@@ -42,7 +42,7 @@ import { docTitle, ft } from './filetext';
 import { kindName as entityKindName } from '../edit/extract';
 import { EditManager } from './edits';
 import { type ViewportXf, layoutHasDrawing, layoutViewports, paperInfo } from './scene';
-import { expandXrefBounds } from './refs';
+import { expandXrefBounds, xrefPicks } from './refs';
 import type { EditOp, EditSession, Transaction } from '../edit/session';
 import { isEditableTable } from '../edit/table/entity';
 import { type CommandFallback, type CommitHook, type ContextMenuItem, type ContextMenuMode, type ContextMenuProvider, type DblClickHandler, type EntityClickHandler, type GripMenuProvider, type InputFilter, type PendingInput, type PointFilter, type ResolvedPoint, type SubSelection, bindCommitHooks } from './hooks';
@@ -2033,6 +2033,7 @@ export class App {
     let p = this.pickers.get(key);
     if (!p) {
       p = new Picker(st.doc, scene.entities, this.text, space);
+      p.xrefs = xrefPicks(st, space);
       this.pickers.set(key, p);
       const ed = st.edits.get(space);
       if (ed) {

@@ -769,7 +769,11 @@ describe('방문마다 도는 일', () => {
     doc.objects.set('C1', { type: 'DICTIONARY', handle: 'C1', entries: new Map([['ACAD_FILTER', 'C2']]) } as never);
     doc.objects.set('C2', { type: 'DICTIONARY', handle: 'C2', entries: new Map([['SPATIAL', 'C3']]) } as never);
     doc.objects.set('C3', { type: 'SPATIAL_FILTER', handle: 'C3', boundary: Array.from({ length: 100 }, (_, i) => ({ x: i, y: i % 7 })), normal: { x: 0, y: 0, z: 1 }, origin: { x: 0, y: 0, z: 0 }, displayBoundary: true, inverted: false, inverseBlockTransform: I, clipTransform: I } as never);
+    doc.header.set('$XCLIPFRAME', 0);
     expect(scene(doc, OFF).stats.blockWork).toBe(4 * (1 + 100 + 2));
+    // 760차: 참조의 경계에도 틀을 그린다(선분 100개 = 25)
+    doc.header.set('$XCLIPFRAME', 1);
+    expect(scene(doc, OFF).stats.blockWork).toBe(4 * (1 + 100 + 2 + 25));
   });
 
   it('모서리가 하나뿐인 메시도 정점을 옮기는 일을 센다', () => {

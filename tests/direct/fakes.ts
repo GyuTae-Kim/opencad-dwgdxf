@@ -153,6 +153,10 @@ export class FakePicker {
     const e = this.doc.entityIndex.get(h);
     return e ? geometryOf(e) : { segs: [] };
   }
+  /** 진짜 고르기는 자리 둘레의 조각만 준다(외부 참조 — 760차). 여기서는 모두 */
+  drawnNear(h: string): Geom {
+    return this.geometry(h);
+  }
   geometryOf(list: Entity[]): Geom {
     return { segs: list.flatMap((e) => geometryOf(e).segs) };
   }

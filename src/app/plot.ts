@@ -120,7 +120,9 @@ function shiftPage(p: Page, dx: number, dy: number): void {
   for (const L of p.layers) {
     L.m = [L.m[0], L.m[1], L.m[2], L.m[3], L.m[4] + dx, L.m[5] + dy];
     if (L.clipPx) L.clipPx = [L.clipPx[0] + dx, L.clipPx[1] + dy, L.clipPx[2] + dx, L.clipPx[3] + dy];
-    if (L.clipPoly) L.clipPoly = L.clipPoly.map((v, i) => v + (i & 1 ? dy : dx));
+    const shift = (c: number[]) => c.map((v, i) => v + (i & 1 ? dy : dx));
+    if (L.clipPoly) L.clipPoly = shift(L.clipPoly);
+    if (L.clips) L.clips = L.clips.map(shift);
   }
 }
 

@@ -116,6 +116,29 @@ export function sourceRect(m: readonly number[], r: readonly number[]): [number,
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+/** 자르기 경계들의 상자가 모두 겹친 네모의 네 꼭짓점(경계가 없으면 null, 겹치지 않으면 뒤집힌 네모) */
+export function clipFrame(clips: readonly (readonly number[])[] | undefined): number[] | null {
+  if (!clips?.length) return null;
+  const r = [-Infinity, -Infinity, Infinity, Infinity];
+  for (const c of clips) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    c.forEach((v, i) => {
+      b[i & 1] = Math.min(b[i & 1]!, v);
+      b[(i & 1) + 2] = Math.max(b[(i & 1) + 2]!, v);
+    });
+    for (const i of [0, 1]) {
+      r[i] = Math.max(r[i]!, b[i]!);
+      r[i + 2] = Math.min(r[i + 2]!, b[i + 2]!);
+    }
+  }
+  const [x0, y0, x1, y1] = r as [number, number, number, number];
+  return [x0, y0, x1, y0, x1, y1, x0, y1];
+}
+
+/** 점들 [x, y, …]을 아핀 m으로 옮긴다 */
+export const mapPoints = (m: readonly number[], pts: readonly number[]): number[] =>
+  pts.map((v, i) => (i & 1 ? m[1]! * pts[i - 1]! + m[3]! * v + m[5]! : m[0]! * v + m[2]! * pts[i + 1]! + m[4]!));
+
 /** 변환 m이 길이를 가장 크게 늘리는 배율 */
 export function affineStretch(m: readonly number[]): number {
   const [a, b, c, d] = m as [number, number, number, number];

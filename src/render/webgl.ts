@@ -903,12 +903,13 @@ export class GLRenderer {
   }
 
   /**
-   * 다각형 자르기(스텐실): 화면 픽셀 삼각형 안에만 그린다. null이면 해제.
+   * 다각형 자르기(스텐실): 화면 픽셀 삼각형 안에만 그린다. 여럿이면 모두 겹친 곳만(760차 — 뷰포트 경계와 외부 참조의 XCLIP들), null이면 해제.
    * 가위 영역이 켜져 있으면 그 안의 스텐실만 지운다.
    */
-  stencilClip(tris: number[] | null): void {
+  stencilClip(...tris: (number[] | null)[]): void {
     const gl = this.gl;
-    if (!tris) {
+    const on = tris.filter((t): t is number[] => !!t);
+    if (!on.length) {
       gl.disable(gl.STENCIL_TEST);
       return;
     }
@@ -916,11 +917,14 @@ export class GLRenderer {
     gl.clearStencil(0);
     gl.clear(gl.STENCIL_BUFFER_BIT);
     gl.colorMask(false, false, false, false);
-    gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-    this.screenFill(tris, [0, 0, 0, 1]);
+    // n번째 다각형은 앞의 것들이 모두 지난 픽셀만 n + 1로 올린다
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+    on.forEach((t, n) => {
+      gl.stencilFunc(gl.EQUAL, n, 0xff);
+      this.screenFill(t, [0, 0, 0, 1]);
+    });
     gl.colorMask(true, true, true, true);
-    gl.stencilFunc(gl.EQUAL, 1, 0xff);
+    gl.stencilFunc(gl.EQUAL, on.length, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
   }
 
