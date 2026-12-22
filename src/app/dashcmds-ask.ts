@@ -5,6 +5,7 @@
  */
 import { parseBearing, parseUnitAngle, unitAngleDegrees } from '../core/units';
 import type { CommandContext, Keyword } from './app';
+import { type AngleConvention, fromDrawingAngle } from './polar';
 import type { Pt } from './view';
 
 /**
@@ -143,16 +144,19 @@ export async function askInteger(ctx: CommandContext, prompt: string, def: numbe
  * 동쪽 0·반시계 각. 이 프롬프트에는 키워드가 없어 방위 글자와 겹치지 않는다).
  * zero: 글로 친 각의 0도가 가리키는 WCS 방향(753차 — 블록 회전은 지금 UCS의 X축). 점은 그대로 그 방향
  */
-export async function askAngleDeg(ctx: CommandContext, prompt: string, base: Pt | null, def: number, zero = 0): Promise<number> {
+export async function askAngleDeg(ctx: CommandContext, prompt: string, base: Pt | null, def: number, zero = 0, conv: AngleConvention = {}): Promise<number> {
   for (;;) {
     const r = await ctx.getPoint(prompt, { base, preferNumber: true, allowText: true });
     if ('enter' in r) return def;
     if ('point' in r && base) return Math.atan2(r.point.y - base.y, r.point.x - base.x);
     if ('text' in r) {
       const v = parseReal(r.text);
-      if (v !== null) return zero + (v * Math.PI) / 180;
-      const a = parseBearing(r.text) ?? parseUnitAngle(r.text);
-      if (a !== null) return zero + a;
+      if (v !== null) return zero + fromDrawingAngle((v * Math.PI) / 180, conv);
+      // 방위(N45E)는 절대 방향이라 0도 방향·양의 방향과 상관없다
+      const b = parseBearing(r.text);
+      if (b !== null) return zero + b;
+      const a = parseUnitAngle(r.text);
+      if (a !== null) return zero + fromDrawingAngle(a, conv);
     }
     ctx.print('각도 또는 점이 필요합니다.', 'err');
   }

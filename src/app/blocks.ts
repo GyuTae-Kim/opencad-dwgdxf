@@ -5,6 +5,7 @@ import type { AttribEntity, BlockDef, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { cloneEntity } from '../edit/session';
 import { isDynamicDefinition } from '../edit/dynblock';
+import { stretchAttrib } from '../edit/util/blockutil';
 import { ScaleIndex, attribHeightK, factorOf } from '../edit/annoscale';
 import { scaleForSpace } from './annoscale-core';
 import type { App, CommandContext } from './app';
@@ -57,8 +58,10 @@ export function makeAttribs(app: App, b: BlockDef, ins: Vec3, scale: Vec3, rot: 
       const s = scaleForSpace(app, st, st.space);
       heightK = attribHeightK(st.doc, b, new ScaleIndex(st.doc), s ? factorOf(s) : undefined);
     }
-    a.height = d.height * Math.abs(scale.y) * (heightK?.(d) ?? 1);
+    const k = heightK?.(d) ?? 1;
+    a.height = d.height * Math.abs(scale.y) * k;
     a.rotation = d.rotation + rot;
+    stretchAttrib(a, d, scale, rot, k);
     a.text = values.get(d.tag) ?? d.text;
     a.prompt = undefined;
     if (a.mtext) {

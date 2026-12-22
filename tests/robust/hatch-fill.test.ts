@@ -1146,10 +1146,10 @@ describe('다중 지시선', () => {
     const ents = doc.blocks.get(MODEL_SPACE)!.entities;
     for (let i = 0; i < n; i++) {
       const vertices = [{ x: 0, y: i, z: 0 }, { x: 10, y: i, z: 0 }];
-      // 표의 마지막 선종류(1, -1): 길이 10이 대시 5개
+      // 표의 마지막 선종류(1, -1): 길이 10이 대시 4개와 양 끝의 반 대시 2개(754차 — 전에는 끝이 틈인 5개)
       ents.push({ ...entityDefaults(), type: 'MULTILEADER', handle: (0x100000 + i).toString(16), leaderLineColor: { aci: 0 }, leaderLineTypeHandle: (0x1000 + n - 1).toString(16).toUpperCase(), leaderLineType: 1, arrowSize: 1, dogleg: false, doglegLength: 0, context: { arrowSize: 1, leaders: [{ lines: [{ vertices }] }] } } as never);
     }
     const s = within2s(() => scene(doc));
-    expect(segs(s)).toBe(n * 5);
+    expect(segs(s)).toBe(n * 6);
   });
 });

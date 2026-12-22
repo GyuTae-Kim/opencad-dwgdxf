@@ -301,14 +301,14 @@ describe('MKLTYPE', () => {
     expect(r.pattern).toBe('A,4,-2,0,-4');
     expect(r.patternLength).toBe(10);
   });
-  it('문자 요소는 그 자리에서 시작하는 요소에 붙는다', () => {
+  it('문자 요소는 그 자리에서 끝나는 요소에 붙는다(754차 — 전에는 다음 요소라 글이 한 요소 뒤로 갔다)', () => {
     const t = text('GAS', 5, -0.5, { height: 0.5 });
     const r = linetypeFromObjects({ start: { x: 0, y: 0 }, end: { x: 8, y: 0 } }, [line(0, 0, 3, 0), t], doc);
     if (typeof r === 'string') throw new Error(r);
     expect(r.elements.map((e) => +e.length.toFixed(9))).toEqual([3, -2, -3]);
-    expect(r.elements[2]!.flags).toBe(2);
-    expect(r.elements[2]!.text).toBe('GAS');
-    expect(r.elements[2]!.offset.y).toBeCloseTo(-0.5, 9);
+    expect(r.elements[1]!.flags).toBe(2);
+    expect(r.elements[1]!.text).toBe('GAS');
+    expect(r.elements[1]!.offset.y).toBeCloseTo(-0.5, 9);
     expect(r.pattern).toBe('A,3,-2,["GAS",Standard,S=0.5,R=0,X=0,Y=-0.5],-3');
     expect(linFileText('GASLINE', 'Gas line', r.pattern)).toContain('*GASLINE,Gas line\nA,3,-2,');
   });

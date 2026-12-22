@@ -442,6 +442,8 @@ export function gripMove(e: Entity, id: string, to: Vec2, doc: CadDocument, opts
       r.width = Math.abs(to.x - opp.x);
       r.height = Math.abs(to.y - opp.y);
       if (!(r.width > 0 && r.height > 0)) return { message: MSG.tooShort };
+      // 틀을 늘여도 뷰의 축척은 그대로(transform.ts xformViewport와 같다 — 754차, 전에는 높이만큼 그림도 커졌다)
+      if (e.height > 0) r.viewHeight = e.viewHeight * (r.height / e.height);
       return { replace: [r] };
     }
     case 'OLE2FRAME':

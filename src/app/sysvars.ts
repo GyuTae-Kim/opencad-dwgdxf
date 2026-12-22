@@ -401,6 +401,8 @@ export function sysvarInfo(app: App, raw: string): SysvarInfo | null {
   const known = HEADER_CODE.has(key) || key in DEFAULT_HEADER;
   if (have === undefined && !known) return null;
   const value = have ?? DEFAULT_HEADER[key];
+  // ANGBASE는 도면에 라디안으로 있다(750차). 보이고 받는 값은 UNITS·DXF와 같은 도(754차 — 전에는 90을 치면 90라디안이 됐다). AutoLISP는 라디안 그대로
+  if (name === 'ANGBASE' && typeof value === 'number') return { name, source: 'header', kind: 'angle', value: (value * 180) / Math.PI, readOnly: !doc, desc: DESC[name]! };
   return { name, source: 'header', kind: headerKind(name, value), value, readOnly: READONLY_HEADER.has(name) || !doc, desc: DESC[name] ?? '' };
 }
 
@@ -563,6 +565,12 @@ export function setSysvarText(app: App, raw: string, text: string): string | nul
       if (!t || !Number.isFinite(v)) return '실수가 필요합니다.';
       if (POSITIVE_REAL.has(n) && !(v > 0)) return '값은 양수이고 0이 아니어야 합니다.';
       after = v;
+      break;
+    }
+    case 'angle': {
+      const d = parseAngleText(t, 0);
+      if (d === null) return '실수가 필요합니다.';
+      after = (d * Math.PI) / 180;
       break;
     }
     case 'point': {

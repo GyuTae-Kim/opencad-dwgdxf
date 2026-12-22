@@ -14,7 +14,7 @@ import {
   allAttdefs,
   attdefsOf,
   buildAttribs,
-  burstInsert,
+  burstResults,
   countBlocks,
   insertsOf,
   purgeBlockOps,
@@ -38,7 +38,7 @@ import { form, h } from './ui/dom';
 import type { Pt } from './view';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
-import { currentUcs, dirToUcs, ucsBox } from './ucs';
+import { currentUcs, dirToUcs, typedDirection, ucsBox } from './ucs';
 import { askInt, askKeyword, askYesNo, button, checkbox, modal, padWide, rememberErased, select, textWidth } from './util2-ui';
 
 const BAD_BLOCK_NAME = /[<>/\\":;?*|,=`]/;
@@ -369,6 +369,7 @@ export function registerUtil2BlockCommands(app: App): void {
       const results: EditResult[] = [];
       let notBlock = 0;
       let fail = 0;
+      let burst = 0;
       // 주석 블록의 참조는 지금 공간의 주석 축척 표현을 분해한다(120차 — EXPLODE와 같다)
       const scale = st.blockEdit ? undefined : scaleForSpace(app, st, st.space)?.name;
       const idx = scale ? new ScaleIndex(st.doc) : null;
@@ -379,13 +380,15 @@ export function registerUtil2BlockCommands(app: App): void {
           continue;
         }
         const e = idx ? (explodeView(st.doc, e0, scale, idx) as InsertEntity) : e0;
-        const r = burstInsert(e, st.doc);
-        if (!r.add?.length) {
+        const parts = burstResults(e, st.doc);
+        if (!parts.some((r) => r.add?.length)) {
           fail++;
-          if (r.message) ctx.print(r.message, 'err');
+          const message = parts[0]?.message;
+          if (message) ctx.print(message, 'err');
           continue;
         }
-        results.push({ ...r, message: undefined });
+        burst++;
+        for (const r of parts) results.push({ ...r, message: undefined });
       }
       st.selection.clear();
       if (!results.length) {
@@ -393,7 +396,7 @@ export function registerUtil2BlockCommands(app: App): void {
         return;
       }
       const a = commitResults(app, ctx, results, 'BURST');
-      ctx.print(`블록 ${results.length}개를 분해해 객체 ${a.added.length}개를 만들었습니다(속성은 값 문자로).${notBlock ? ` 블록이 아닌 객체 ${notBlock}개는 건너뛰었습니다.` : ''}${fail ? ` ${fail}개는 분해할 수 없습니다.` : ''}`);
+      ctx.print(`블록 ${burst}개를 분해해 객체 ${a.added.length}개를 만들었습니다(속성은 값 문자로).${notBlock ? ` 블록이 아닌 객체 ${notBlock}개는 건너뛰었습니다.` : ''}${fail ? ` ${fail}개는 분해할 수 없습니다.` : ''}`);
       app.setSelection(a.added.slice(0, 5000));
     },
   });
@@ -483,8 +486,10 @@ export function registerUtil2BlockCommands(app: App): void {
       let sz = 1;
       // 회전의 0도와 구석·단위 셀의 X·Y는 지금 UCS에서(753차)
       const u = currentUcs(st);
-      const zero = u.angle;
+      const zero = typedDirection(st, 0);
       let rot = zero;
+      // 삽입점 전에 회전(R)을 줬으면 0이어도 다시 묻지 않는다(754차 — -INSERT와 같다. 전에는 0을 주면 또 물어 스크립트의 다음 값이 밀렸다)
+      let rotSet = false;
       // 214차: 삽입점 전에 미리 준 축척. X·Y는 -INSERT(app/dashcmds-insert.ts)와 같은 식 — 축마다 마지막 값, X = X ?? Y ?? 1, Y = Y ?? X, Z = Z ?? |X|.
       // 축척(S)은 X·Y를 준 값으로, Z를 전처럼 1로 준 것으로 둔다(S 뒤 X면 X만 바뀐다)
       const pre: { sx?: number; sy?: number; sz?: number } = {};
@@ -559,7 +564,10 @@ export function registerUtil2BlockCommands(app: App): void {
         } else if ('keyword' in r && r.keyword === 'R') {
           // 226차: 단위 글자 꼴(`50g` 등)도 그 각(전에는 「올바른 값을 입력하십시오.」 뒤 다시 물었다)
           const v = await askNumber(ctx, '회전 각도 지정 <0>:', 0, undefined, numberAngleDegrees);
-          if (v !== null) rot = zero + (v * Math.PI) / 180;
+          if (v !== null) {
+            rot = typedDirection(st, (v * Math.PI) / 180);
+            rotSet = true;
+          }
         }
       }
       const p0 = ins;
@@ -586,11 +594,11 @@ export function registerUtil2BlockCommands(app: App): void {
           sy = 'text' in y && Number(y.text) ? Number(y.text) : sx;
         }
       }
-      if (rot === zero) {
+      if (!rotSet) {
         const r = await ctx.getPoint('블록 회전 각도 지정 <0>:', { base: p0, preferNumber: true, rubber: (p) => outline(p0, sx, sy, Math.atan2(p.y - p0.y, p.x - p0.x)) });
         // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 0). 못 읽는 글은 전처럼 0
         const rd = 'text' in r ? numberAngleDegrees(r.text) : NaN;
-        if (Number.isFinite(rd)) rot = zero + (rd * Math.PI) / 180;
+        if (Number.isFinite(rd)) rot = typedDirection(st, (rd * Math.PI) / 180);
         else if ('point' in r) rot = Math.atan2(r.point.y - p0.y, r.point.x - p0.x);
       }
       const rows = await askInt(ctx, '행 수 입력 (---)', 1, 1, 32767);

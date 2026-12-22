@@ -25,7 +25,7 @@ import { registerLeaderAssoc } from './leaderassoc';
 import type { Pt } from './view';
 import { pack3 } from '../core/flat3';
 import { ft } from './filetext';
-import { ucsAngle } from './ucs';
+import { typedDirection, ucsFrame } from './ucs';
 
 const v3 = (p: Pt, z = 0): Vec3 => ({ x: p.x, y: p.y, z });
 
@@ -129,21 +129,24 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
   const st = app.active!;
   const doc = st.doc;
   const last = pts[pts.length - 1]!;
-  const right = last.x >= pts[pts.length - 2]!.x;
+  // 글·공차·블록은 지금 UCS의 X축으로 눕고, 왼쪽·오른쪽도 그 축에서(754차 — MLEADER와 같다)
+  const fr = ucsFrame(st, last);
+  const right = last.x >= fr.local(pts[pts.length - 2]!).x;
+  const beside = (h: number): Pt => fr.world({ x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + h / 2 });
   const dimStyle = String(doc.header.get('$DIMSTYLE') ?? 'Standard') || 'Standard';
   const dv = dimVars(doc, { dimStyle });
   const mtext = (text: string, height: number): MTextEntity => ({
     ...entityDefaults(),
     ...currentProps(app),
     type: 'MTEXT',
-    insert: { x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + height / 2, z },
+    insert: { ...beside(height), z },
     height,
     width: 0,
     attachment: right ? 1 : 3,
     drawingDirection: 1,
     text,
     style: dv.txsty,
-    rotation: 0,
+    rotation: fr.angle,
     lineSpacingStyle: 1,
     lineSpacingFactor: 1,
     backgroundFlags: 0,
@@ -172,7 +175,7 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
   if (!k) return undefined;
   if (k === 'N') return null;
   if (k === 'M') {
-    const t = await textDialog('지시선 주석', '', dv.txt, { app, ctx, at: { x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + dv.txt / 2 }, attachment: right ? 1 : 3, style: dv.txsty });
+    const t = await textDialog('지시선 주석', '', dv.txt, { app, ctx, at: beside(dv.txt), rotation: fr.angle, attachment: right ? 1 : 3, style: dv.txsty });
     if (!t || !t.plain.trim()) return null;
     const m = mtext(t.text, t.height > 0 ? t.height : dv.txt);
     m.width = t.width;
@@ -185,7 +188,7 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
     const text = spec ? buildToleranceText(spec) : '';
     if (!text) return null;
     const lay = toleranceLayout(text, dv.txt, dv.gap);
-    const t: ToleranceEntity = { ...entityDefaults(), ...currentProps(app), type: 'TOLERANCE', handle: '', dimStyle, insert: v3({ x: right ? last.x : last.x - lay.width, y: last.y }, z), text, direction: { x: 1, y: 0, z: 0 } };
+    const t: ToleranceEntity = { ...entityDefaults(), ...currentProps(app), type: 'TOLERANCE', handle: '', dimStyle, insert: v3(fr.world({ x: right ? last.x : last.x - lay.width, y: last.y }), z), text, direction: fr.dir };
     return t;
   }
   if (k === 'C') {
@@ -206,7 +209,9 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
       } else {
         const b = boundsOf([e], doc);
         if (b) {
-          dx = (right ? last.x + dv.gap : last.x - dv.gap) - (right ? b.minX : b.maxX);
+          // 복사본은 원본의 각도 그대로라 화면(WCS)의 왼쪽·오른쪽
+          const r = last.x >= pts[pts.length - 2]!.x;
+          dx = (r ? last.x + dv.gap : last.x - dv.gap) - (r ? b.minX : b.maxX);
           dy = last.y - (b.minY + b.maxY) / 2;
         }
       }
@@ -243,8 +248,7 @@ async function askAnnotation(app: App, ctx: CommandContext, pts: Pt[], z: number
     const ra = await ctx.getPoint('회전 각도 지정 <0>:', { preferNumber: true, base: at });
     // 226차: Number가 못 읽은 단위 글자 꼴(`50g` 등)은 그 각(전에는 조용히 0). 못 읽는 글은 전처럼 0
     const rd = 'text' in ra ? numberAngleDegrees(ra.text) : NaN;
-    const zero = ucsAngle(app.active);
-    const rot = Number.isFinite(rd) ? zero + (rd * Math.PI) / 180 : 'point' in ra ? Math.atan2(ra.point.y - at.y, ra.point.x - at.x) : zero;
+    const rot = 'point' in ra ? Math.atan2(ra.point.y - at.y, ra.point.x - at.x) : typedDirection(app.active, Number.isFinite(rd) ? (rd * Math.PI) / 180 : 0);
     const ins: InsertEntity = {
       ...entityDefaults(),
       ...currentProps(app),
@@ -271,14 +275,16 @@ function commitLeader(app: App, ctx: CommandContext, pts: Pt[], annotation: Enti
   const dv = dimVars(doc, { dimStyle });
   const last = pts[pts.length - 1]!;
   const isText = annotation?.type === 'MTEXT';
-  const geom = buildLeader(pts, { hook: isText && !fmt.spline, hookLength: dv.asz });
+  // 갈고리선도 지금 UCS의 X축으로(754차)
+  const fr = ucsFrame(st, last);
+  const geom = buildLeader(pts.map(fr.local), { hook: isText && !fmt.spline, hookLength: dv.asz });
   const link = linkable(annotation);
   const leader: LeaderEntity = {
     ...entityDefaults(),
     ...currentProps(app),
     type: 'LEADER',
     dimStyle,
-    verts: pack3(geom.vertices.map((q) => v3(q, z))),
+    verts: pack3(geom.vertices.map((q) => v3(fr.world(q), z))),
     arrowHead: fmt.arrow,
     pathType: fmt.spline ? 1 : 0,
     creation: link ? leaderCreationType(annotation) : 3,
@@ -286,7 +292,7 @@ function commitLeader(app: App, ctx: CommandContext, pts: Pt[], annotation: Enti
     hookline: geom.hooked,
     textHeight: isText ? (annotation as MTextEntity).height : 0,
     textWidth: isText ? (annotation as MTextEntity).width : 0,
-    horizontalDirection: { x: 1, y: 0, z: 0 },
+    horizontalDirection: fr.dir,
     normal: { x: 0, y: 0, z: 1 },
   };
   const space = doc.blocks.get(st.space);

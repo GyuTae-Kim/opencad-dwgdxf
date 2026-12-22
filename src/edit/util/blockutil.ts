@@ -12,6 +12,8 @@ import type { EditResult } from '../geom/types';
 import { attribHeightK, spaceAnnoFactor } from '../annoscale/attrib';
 import { ScaleIndex } from '../annoscale/represent';
 import { isNaturalExt, ocsToWcs } from '../geom/ocs';
+import { xformText } from '../geom/xtext';
+import { explodeArrayItems } from '../assocarray/explode';
 
 /** 블록 좌표 → 도면 좌표(축척·회전만, 2D) */
 export function insertTransform(def: BlockDef, ins: Pick<InsertEntity, 'insert' | 'scale' | 'rotation'>): (p: Vec3) => Vec3 {
@@ -39,6 +41,22 @@ export interface BuildAttribOptions {
   old?: readonly AttribEntity[];
   /** 높이 배율(주석 속성 정의 — annoscale/attrib.ts attribHeightK). 없으면 1 */
   heightK?: (d: AttribEntity, old?: AttribEntity) => number;
+}
+
+/**
+ * 축마다 축척이 다른 참조의 속성 글: 블록 안의 글과 같은 변환으로 폭 비율·높이·각도·기울기를 정한다(754차 — 전에는 높이만 Y 축척을 따라, X 2 · Y 1로
+ * 넣은 블록의 속성이 늘어난 칸에서 원래 폭 그대로였다). 두 축척의 크기가 같으면 아무것도 바꾸지 않는다. 축척의 부호(거울상)는 보지 않는다
+ */
+export function stretchAttrib(a: AttribEntity, d: AttribEntity, scale: { x: number; y: number }, rotation: number, k = 1): void {
+  const sx = Math.abs(scale.x);
+  const sy = Math.abs(scale.y);
+  // 정렬·맞춤(3·5)은 두 점이 크기를 정한다
+  if (!(sx > 0) || !(sy > 0) || Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy) || !(d.height > 0) || d.halign === 3 || d.halign === 5) return;
+  const t = xformText({ ...cloneEntity(d), extrusion: undefined }, [sx, 0, 0, sy, 0, 0], {}, { textStyles: new Map() } as unknown as CadDocument);
+  a.height = t.height * k;
+  a.rotation = t.rotation + rotation;
+  a.widthFactor = t.widthFactor;
+  a.oblique = t.oblique;
 }
 
 /**
@@ -76,8 +94,10 @@ export function buildAttribs(
     if (d.alignPoint) a.alignPoint = tf(d.alignPoint);
     const onPlane = plane && isNaturalExt(d.extrusion) ? plane : undefined;
     if (onPlane) a.extrusion = { ...onPlane };
-    a.height = d.height * Math.abs(ins.scale.y) * (opt.heightK?.(d, prev) ?? 1);
+    const k = opt.heightK?.(d, prev) ?? 1;
+    a.height = d.height * Math.abs(ins.scale.y) * k;
     a.rotation = d.rotation + ins.rotation;
+    stretchAttrib(a, d, ins.scale, ins.rotation, k);
     a.text = values.get(tag) ?? d.text;
     a.prompt = undefined;
     delete a.dwgRaw;
@@ -197,6 +217,11 @@ export function burstInsert(ins: InsertEntity, doc: CadDocument): EditResult {
     if (e.transparency === TRANSPARENCY_BYBLOCK) e.transparency = ins.transparency;
   }
   return r;
+}
+
+/** BURST 한 번에 나오는 결과들: 연관 배열은 EXPLODE(753차)처럼 항목의 익명 블록까지 풀어 원본의 사본으로(754차 — 전에는 이름 없는 블록 참조가 남았다) */
+export function burstResults(ins: InsertEntity, doc: CadDocument): EditResult[] {
+  return explodeArrayItems(doc, ins, burstInsert(ins, doc), (it) => burstInsert(it, doc));
 }
 
 /**

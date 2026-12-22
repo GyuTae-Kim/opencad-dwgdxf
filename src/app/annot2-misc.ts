@@ -20,7 +20,7 @@ import { circleOf, lwPlanVertices } from '../edit/geom/ocs';
 import { turnUp } from '../edit/geom/math';
 import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
-import { ucsOrigin } from './ucs';
+import { ucsFrame, ucsOrigin } from './ucs';
 import { dialog, guardKeys, h } from './ui/dom';
 import type { OverlayGeom, Pt } from './view';
 import { lwCount, packLw } from '../core/lwpoly';
@@ -205,7 +205,10 @@ export function toleranceDialog(init: TolSpec = emptySpec()): Promise<TolSpec | 
 }
 
 /** 공차 그림(선·문자)을 객체로: 미리보기와 확인용 */
-export function toleranceEntities(app: App, doc: CadDocument, text: string, at: Pt, dimStyle: string): Entity[] {
+export function toleranceEntities(app: App, doc: CadDocument, text: string, at: Pt, dimStyle: string, angle = 0): Entity[] {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const W = (q: Pt): Pt => ({ x: at.x + q.x * c - q.y * s, y: at.y + q.x * s + q.y * c });
   const v = dimVars(doc, { dimStyle });
   const hgt = v.txt;
   const style = v.textStyle;
@@ -220,12 +223,12 @@ export function toleranceEntities(app: App, doc: CadDocument, text: string, at: 
   const lay = toleranceLayout(text, hgt, v.gap, measure);
   const out: Entity[] = [];
   const base = { ...entityDefaults(), layer: '0', color: { aci: 0 } };
-  for (const s of lay.strokes) {
+  for (const k of lay.strokes) {
     const pl: LwPolylineEntity = {
       ...base,
       type: 'LWPOLYLINE',
-      ...packLw(s.pts.map((q) => ({ x: at.x + q.x, y: at.y + q.y, bulge: 0, startWidth: 0, endWidth: 0 }))),
-      closed: !!s.closed,
+      ...packLw(k.pts.map((q) => ({ ...W(q), bulge: 0, startWidth: 0, endWidth: 0 }))),
+      closed: !!k.closed,
       plinegen: false,
       constantWidth: 0,
       elevation: 0,
@@ -236,14 +239,14 @@ export function toleranceEntities(app: App, doc: CadDocument, text: string, at: 
     const m: MTextEntity = {
       ...base,
       type: 'MTEXT',
-      insert: { x: at.x + t.x, y: at.y + t.y, z: 0 },
+      insert: { ...W(t), z: 0 },
       height: hgt,
       width: 0,
       attachment: 4,
       drawingDirection: 1,
       text: t.text,
       style: v.txsty,
-      rotation: 0,
+      rotation: angle,
       lineSpacingStyle: 1,
       lineSpacingFactor: 1,
       backgroundFlags: 0,
@@ -470,17 +473,19 @@ export function registerAnnot2Misc(app: App): void {
       const text = buildToleranceText(spec);
       if (!text) return;
       const dimStyle = String(doc.header.get('$DIMSTYLE') ?? 'Standard') || 'Standard';
+      // 공차 틀은 지금 UCS의 X축으로 눕는다(754차 — 전에는 늘 WCS 가로)
+      const fr = ucsFrame(st, { x: 0, y: 0 });
       const p = await ctx.getPoint('공차 위치 입력:', {
         ghost: (q) => {
           const pk = app.picker();
-          return pk ? [pk.geometryOf(toleranceEntities(app, doc, text, q, dimStyle))] : [];
+          return pk ? [pk.geometryOf(toleranceEntities(app, doc, text, q, dimStyle, fr.angle))] : [];
         },
       });
       if (!('point' in p)) return;
       const props = currentProps(app);
       const ds = doc.dimStyles.get(tableKey(dimStyle));
       // 208차: 찍은 공차 위치의 Z는 현재 고도(전에는 늘 0 — Autodesk ELEV 도움말: X·Y만 준 점의 Z). DXF 참조서의 TOLERANCE는 삽입점 10(WCS)의 Z 말고 고도 칸이 없다
-      const e: ToleranceEntity = { ...entityDefaults(), ...props, type: 'TOLERANCE', handle: '', dimStyle: ds?.name ?? dimStyle, insert: v3(p.point, currentElevation(app)), text, direction: { x: 1, y: 0, z: 0 } };
+      const e: ToleranceEntity = { ...entityDefaults(), ...props, type: 'TOLERANCE', handle: '', dimStyle: ds?.name ?? dimStyle, insert: v3(p.point, currentElevation(app)), text, direction: fr.dir };
       addEntities(app, ctx, [e], 'TOLERANCE');
     },
   });

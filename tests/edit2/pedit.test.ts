@@ -122,6 +122,13 @@ describe('PEDIT 맞춤(F)', () => {
 });
 
 describe('PEDIT 스플라인(S)', () => {
+  it('스플라인의 폭은 첫 폭에서 마지막 세그먼트의 끝 폭까지 고르게 변한다(754차 — 전에는 끝이 0으로 뾰족했다)', () => {
+    // 세그먼트 셋의 폭 2→2 · 2→4 · 4→6, 마지막 정점의 칸은 0(그리지 않는 세그먼트)
+    const e = { ...(lw([[0, 0], [0, 10], [10, 10], [10, 0]]) as LwPolylineEntity), widths: new Float64Array([2, 2, 2, 4, 4, 6, 0, 0]) };
+    const vs = polyVertices(splinePolyline(e, 6, 4)).filter((v) => v.flags & 8);
+    expect([vs[0]!.startWidth, vs[vs.length - 2]!.endWidth]).toEqual([2, 6]);
+    for (let i = 0; i + 1 < vs.length; i++) expect(vs[i]!.endWidth).toBeCloseTo(2 + (4 * (i + 1)) / (vs.length - 1), 9);
+  });
   it('3차 스플라인 맞춤: 틀 정점 16, 만든 정점 8, 끝점은 틀의 끝', () => {
     const s = splinePolyline(zig(), 6, 8);
     expect(s.flags & 4).toBe(4);

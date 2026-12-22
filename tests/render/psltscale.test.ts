@@ -34,14 +34,14 @@ describe('PSLTSCALE 선종류 배율', () => {
     const a = segCount(doc);
     const b = segCount(doc, 2);
     expect(a.dashed).toBe(true);
-    expect(a.n).toBe(20); // 300 / 15
-    expect(b.n).toBe(10); // 300 / 30
+    expect(a.n).toBe(21); // 300 / 15 = 주기 20, 양 끝이 대시라 하나 더(754차)
+    expect(b.n).toBe(11); // 300 / 30
   });
 
   it('$LTSCALE과 곱해진다', () => {
     const { doc } = dashedDoc();
     doc.header.set('$LTSCALE', 2);
-    expect(segCount(doc, 0.5).n).toBe(20);
+    expect(segCount(doc, 0.5).n).toBe(21);
   });
 
   it('실선뿐이면 dashed가 없다', () => {

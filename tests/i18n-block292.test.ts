@@ -107,7 +107,7 @@ describe('블록·속성·외부 참조 묶음의 번역(292차)', () => {
       ['blkcmds-xref.ts', "`${ft(x.name)}${x.xdoc ? '' : ' (파일 연결 안 됨)'}`"],
       ['blkcmds-xref.ts', "note: `저장 경로: ${ft(file.name)}(상대 경로). 삽입점은 화면에서 지정합니다.${scale !== 1 ? ` 블록 단위 환산 축척 ${+scale.toPrecision(6)}을(를) 넣었습니다.` : ''}`,"],
       ['util2-blocks.ts', "ctx.print(`블록 ${names}의 속성 정의를 고쳤습니다${sync ? `(참조 ${refs}개 동기화)` : ''}.`);"],
-      ['util2-blocks.ts', "ctx.print(`블록 ${results.length}개를 분해해 객체 ${a.added.length}개를 만들었습니다(속성은 값 문자로).${notBlock ? ` 블록이 아닌 객체 ${notBlock}개는 건너뛰었습니다.` : ''}${fail ? ` ${fail}개는 분해할 수 없습니다.` : ''}`);"],
+      ['util2-blocks.ts', "ctx.print(`블록 ${burst}개를 분해해 객체 ${a.added.length}개를 만들었습니다(속성은 값 문자로).${notBlock ? ` 블록이 아닌 객체 ${notBlock}개는 건너뛰었습니다.` : ''}${fail ? ` ${fail}개는 분해할 수 없습니다.` : ''}`);"],
       ['wblockcmd.ts', "ctx.print(`${ft(target.fileName)}을(를) 썼습니다(객체 ${built.entities}개, ${(out.data.byteLength / 1024).toFixed(0)} KB).${built.skipped ? ` 옮길 수 없는 객체 ${built.skipped}개는 뺐습니다.` : ''}`);"],
       ['blkcmds-att.ts', "ctx.print(`블록 ${r.updated}개의 속성 값을 바꿨습니다${r.unchanged ? `(그대로인 블록 ${r.unchanged}개)` : ''}.`);"],
       ['util2-blocks.ts', 'ctx.print(`${scope}에 블록 참조가 없습니다.`);'],

@@ -497,8 +497,17 @@ function xformViewport(e: ViewportEntity, m: Affine, opt: TransformOptions): Vie
   }
   r.width = b.maxX - b.minX;
   r.height = b.maxY - b.minY;
+  // 틀의 높이가 바뀌어도 뷰의 축척(높이 / 뷰 높이)은 그대로다(754차 — 「About Scaling Views in Layout Viewports」의 「Scaling or stretching the layout
+  // viewport border does not change the scale of the view within the viewport」. 전에는 200 × 100 뷰포트를 90도 돌리면 그림이 두 배로 커졌다)
+  if (e.height > 0 && r.height > 0) r.viewHeight = e.viewHeight * (r.height / e.height);
   const sim = affSimilarity(m);
-  if (sim && !sim.mirror && Math.abs(sim.rot) > 1e-12) r.twistAngle = normAngle(e.twistAngle + sim.rot);
+  if (sim && !sim.mirror && Math.abs(sim.rot) > 1e-12) {
+    r.twistAngle = normAngle(e.twistAngle + sim.rot);
+    // 뷰 중심(DCS)도 함께 돌려야 같은 모형 점이 가운데에 남는다(뷰 중심 = 비틀림만큼 돌린 자리 — app/scene.ts viewportXf). 전에는 다른 곳을 비췄다(754차)
+    const c = Math.cos(sim.rot);
+    const s = Math.sin(sim.rot);
+    r.viewCenter = { x: c * e.viewCenter.x - s * e.viewCenter.y, y: s * e.viewCenter.x + c * e.viewCenter.y };
+  }
   return r;
 }
 

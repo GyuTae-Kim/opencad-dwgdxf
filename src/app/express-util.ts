@@ -6,6 +6,7 @@ import { tableKey } from '../core/model';
 import { parseBearing, parseUnitAngle } from '../core/units';
 import type { App, CommandContext, Keyword } from './app';
 import type { DocState } from './docstate';
+import { typedDirection, ucsAngle } from './ucs';
 import type { Pt } from './view';
 
 /** 문자열 입력(Enter = def, 키워드면 {keyword}). 좌표처럼 생긴 입력도 그대로 문자열로 돌려준다 */
@@ -19,7 +20,7 @@ export async function askString(ctx: CommandContext, prompt: string, def = '', k
   return `${+r.point.x.toFixed(10)},${+r.point.y.toFixed(10)}`;
 }
 
-/** 각도 입력(도, 숫자 또는 두 점). Enter = null(기본값을 쓰라는 뜻) */
+/** 방향 각 입력(도, 숫자 또는 두 점). Enter = null(기본값을 쓰라는 뜻). 돌려주는 값은 WCS — 친 수는 지금 UCS와 ANGBASE·ANGDIR로(754차), 방위는 UCS의 절대 방향 */
 export async function askAngle(ctx: CommandContext, prompt: string, keywords: Keyword[] = []): Promise<number | null | { keyword: string }> {
   for (;;) {
     const r = await ctx.getPoint(prompt, { preferNumber: true, allowText: true, keywords });
@@ -27,11 +28,13 @@ export async function askAngle(ctx: CommandContext, prompt: string, keywords: Ke
     if ('keyword' in r) return { keyword: r.keyword };
     if ('text' in r) {
       const v = Number(r.text);
-      if (Number.isFinite(v)) return (v * Math.PI) / 180;
+      if (Number.isFinite(v)) return typedDirection(ctx.app.active, (v * Math.PI) / 180);
       // 측량 방위(N45d0'0"E·정방위 글자 — 223차): 수와 같은 동쪽 0·반시계 각(AutoLISP angtof 4)
       // 단위 글자 꼴(45d30'·50g·0.7854r — 224차)도
-      const b = parseBearing(r.text) ?? parseUnitAngle(r.text);
-      if (b !== null) return b;
+      const b = parseBearing(r.text);
+      if (b !== null) return ucsAngle(ctx.app.active) + b;
+      const u = parseUnitAngle(r.text);
+      if (u !== null) return typedDirection(ctx.app.active, u);
       ctx.print('각도(도)를 입력하거나 두 점을 지정하십시오.', 'err');
       continue;
     }

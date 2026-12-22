@@ -24,8 +24,8 @@ import { attReq } from './sysvars';
 import type { Pt } from './view';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
-import { promptAngle } from './polar';
-import { currentUcs, dirToUcs, ucsAngle, ucsBox } from './ucs';
+import { angleBase, clockwise, promptAngle, toDrawingAngle } from './polar';
+import { currentUcs, dirToUcs, typedDirection, ucsAngle, ucsBox } from './ucs';
 
 /** 문서별 직전 블록 이름 */
 const lastBlock = new WeakMap<object, string>();
@@ -127,7 +127,7 @@ export function registerDashInsertCommands(app: App): void {
         const sx = (pre.sx ?? 1) * f;
         const sy = (pre.sy ?? pre.sx ?? 1) * f;
         const scale = { x: sx, y: sy, z: Math.abs(sx) };
-        const rot = pre.rot ?? u.angle;
+        const rot = pre.rot ?? typedDirection(st, 0);
         return previewOf(app, [{ ...entityDefaults(), type: 'INSERT', handle: '', block: def.name, insert: insertPointFor(def, base, p, scale, rot), scale, rotation: rot, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] } as InsertEntity]);
       };
       let at: Pt;
@@ -162,7 +162,7 @@ export function registerDashInsertCommands(app: App): void {
             pre.sz = await askReal(ctx, `Z 축척 비율 지정 <${fmt4(1)}>:`, 1, nonZero);
             break;
           case 'R':
-            pre.rot = await askAngleDeg(ctx, '회전 각도 지정 <0>:', null, u.angle, u.angle);
+            pre.rot = await askAngleDeg(ctx, '회전 각도 지정 <0>:', null, typedDirection(st, 0), u.angle, st.units);
             break;
         }
       }
@@ -227,7 +227,7 @@ export function registerDashInsertCommands(app: App): void {
       }
       const ux = sx ?? sy ?? 1;
       const scale: Vec3 = { x: ux * f, y: (sy ?? ux) * f, z: (sz ?? Math.abs(ux)) * f };
-      const rot = pre.rot ?? (await askAngleDeg(ctx, '회전 각도 지정 <0>:', at, u.angle, u.angle));
+      const rot = pre.rot ?? (await askAngleDeg(ctx, '회전 각도 지정 <0>:', at, typedDirection(st, 0), u.angle, st.units));
       // 속성 값(ATTREQ 0이면 기본값 — 이 브라우저 값을 정했으면 그것, 아니면 도면 머리말. INSERT와 같다)
       const values = new Map<string, string>();
       const attdefs = def.entities.filter((e): e is AttribEntity => e.type === 'ATTDEF' && !((e as AttribEntity).attFlags & 2));
@@ -426,8 +426,12 @@ export function registerDashInsertCommands(app: App): void {
             }
             case 'A': {
               // 지금 UCS의 X축에서 잰 각(753차). 뒤집힌(−Z) 속성은 전처럼 객체 평면의 각
-              const zero = a.extrusion && a.extrusion.z < 0 ? 0 : ucsAngle(st);
-              const v = await askAngleDeg(ctx, `새 회전 각도 지정 <${promptAngle(a.rotation - zero, st.units, zero !== 0)}>:`, null, a.rotation, zero);
+              const flipped = !!a.extrusion && a.extrusion.z < 0;
+              const zero = flipped ? 0 : ucsAngle(st);
+              const conv = flipped ? {} : st.units;
+              const based = angleBase(conv) !== 0 || clockwise(conv);
+              const shown = based ? promptAngle(toDrawingAngle(a.rotation - zero, conv), st.units, true) : promptAngle(a.rotation - zero, st.units, zero !== 0);
+              const v = await askAngleDeg(ctx, `새 회전 각도 지정 <${shown}>:`, null, a.rotation, zero, conv);
               patch(it, (x) => {
                 x.rotation = v;
                 if (x.mtext) x.mtext.rotation = v;

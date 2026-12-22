@@ -3,6 +3,98 @@
 OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)를 만들어 온 과정을 단계별로 정리했습니다. 커밋 하나하나는 `git log`에, 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 모든 기능은 브라우저 안에서만 동작하며, 연 파일은 사용자 컴퓨터 밖으로 나가지 않습니다.
 
+## 2026-12-23(754차): 선종류가 선 끝에서 틈으로 끊기고, 폭 있는 폴리선에 무늬가 없고, 다른 단위 도면에 붙이면 크기가 틀리고, 돌린 뷰포트의 축척이 바뀌고, 돌린 UCS의 지시선과 ANGBASE를 쓴 각도가 어긋나던 것을 고침
+
+주제는 리드가 정함(753차가 남긴 것, 블록과 단위의 값, 폴리선과 선종류의 값). 답을 손으로 아는 작은 도면으로 앱 값과 견주고 어긋난 것만 고침.
+
+**선종류(대시 10 · 틈 5).** PDF의 mm로도 견줌.
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 선 44 | 첫 대시 뒤로 차례대로 놓아 끝이 틈 | 양 끝 대시 12, 사이는 10 · 5 그대로 |
+| 선 30(주기 둘이 꼭 맞음) | 10에서 시작해 틈으로 끝남 | 양 끝이 대시의 반(5) |
+| 선 15(주기 하나) | 대시 10 뒤가 틈 | 대시 5 · 틈 5 · 대시 5(14.9는 전처럼 실선) |
+| 원(둘레 62.83) | 이음매의 대시만 12.83 | 주기 넷이 이음매 없이(대시 10.47 · 틈 5.24) |
+| `A,.5,-.2,["GAS",…],-.25` 꼴의 글 | 대시 위에 겹침 | 틈 안 |
+
+**폴리선.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 폭 10의 ㄱ자(100 + 100) | 바깥 모서리가 비고 안쪽이 겹침 | 모서리를 맞댐, 넓이 2,000 |
+| 폭 4에 파선 | 이어진 띠(넓이 400) | 대시마다 띠(280) |
+| 폭 2 → 6인 폴리선을 PEDIT 스플라인으로 | 끝 폭 0 | 끝 폭 6 |
+
+**블록과 단위.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| mm 도면의 반지름 25.4 원을 인치 도면에 PASTECLIP · PASTEORIG · PASTEBLOCK | 25.4 | 1(「단위: 밀리미터 변환: 0.0394」를 알림) |
+| 미국 측량 피트 · 인치 · 야드 · 마일의 INSERT 비율 | 1 | 단위 표의 비율 |
+| X 2 · Y 1로 넣은 블록의 속성 글 | 폭 비율 1 | 2(돌아간 글은 각도와 기울기도) |
+| 연관 배열을 BURST | 이름 없는 블록 참조가 남음 | EXPLODE처럼 원본의 사본, 속성은 값의 글 |
+
+**배치 뷰포트.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 200 × 100 뷰포트를 90° 돌림 | 그림이 두 배, 비춘 곳이 옮겨 감 | 축척과 가운데의 모형 점 그대로 |
+| SCALE이나 모서리 그립으로 틀을 늘임 | 그림도 함께 커짐 | 틀만 커짐 |
+| 30° 비틀린 뷰포트를 VPCLIP으로 자름 | 그림이 옮겨 감 | 제자리 |
+
+**돌린 UCS와 각도 설정.**
+
+| 한 일 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 30° 돌린 UCS의 MLEADER · LEADER · QLEADER의 글과 연결선, TOLERANCE의 틀 | WCS의 가로 | UCS의 가로 |
+| 명령행에서 ANGBASE에 90을 침 | 90라디안(5,156.62°) | 90°(보이는 값도 도. AutoLISP는 라디안 그대로) |
+| ANGBASE 90에서 TEXT · MTEXT · INSERT · MINSERT · RECTANG · XLINE · 부착 등의 각도에 30을 침 | 30° | 120°(ANGDIR 1이면 60°) |
+| DIMLINEAR의 회전(R)을 두 점으로 줌 | 0° | 두 점의 방향 |
+| MINSERT의 R에 0을 줌 | 회전을 다시 물음 | 묻지 않음 |
+
+두 변수가 0이면 전과 같음. 회전하는 양(ROTATE의 각도, 원호의 사이각, 배열의 채울 각도)은 방향이 아니라 ANGBASE와 상관없음.
+
+**맞아서 그대로 둔 것.**
+- LTSCALE × CELTSCALE, PSLTSCALE 1의 1:2 뷰포트에서 무늬의 간격. PLINEGEN 0 · 1이 정점을 다루는 방식.
+- 겹친 블록(안쪽 회전 · 축척과 바깥의 축마다 다른 축척)의 자리와 길이. 배열이 아닌 블록의 BURST는 한 단계만 풀림.
+- 비틀린 뷰포트의 다른 길: 스냅 · 치수 · VPSYNC · EXPORTLAYOUT · DXF와 DWG 왕복이 화면 셈(`app/scene.ts` `viewportXf`)과 같은 자리. 비틀림 0 · 30 · 90 · 200°를 직접 견주는 시험을 둠.
+
+**정한 것과 근거.** 「읽음」은 그 쪽을 직접 읽은 것, 「검색 요지」는 검색 결과의 요약만 본 것.
+- 양 끝은 대시이고 첫 대시의 반 이상, 한 주기도 못 담으면 실선: [단순 사용자화 선종류](https://help.autodesk.com/cloudhelp/2019/ENU/AutoCAD-LT/files/GUID-EF1DF0A9-2088-487C-8085-16FEE6425405.htm)(읽음). 원은 「보기 좋게」라고만 하므로 주기 수를 반올림해 딱 맞추는 것은 결정. 점으로 시작하는 무늬는 적힌 것이 없어 전과 같음.
+- 글과 도형이 붙는 자리: [ezdxf의 LTYPE 설명](https://ezdxf.readthedocs.io/en/stable/dxfinternals/tables/linetype_table.html)(읽음, Autodesk 아님).
+- 이웃한 폭 있는 세그먼트는 맞대고 파선에서는 맞대지 않음: [PLINE](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-LT/files/GUID-11883C70-6435-4F80-8FB4-F6E933B8FD94.htm)(읽음). 아주 뾰족한 모서리를 맞대지 않는 한도는 결정.
+- 스플라인의 폭, 폭이 변하는 폴리선에는 선종류 이음이 없음: [PEDIT](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-MAC-Core/files/GUID-648BDC21-E835-478F-A318-9D201479998D.htm)(읽음).
+- 틀을 늘여도 축척은 그대로: [배치 뷰포트의 축척](https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-LT/files/GUID-A576A246-5D21-45C8-8C12-F1FA2F9E373D.htm)(읽음). 돌리면 그림도 돎: [VPROTATEASSOC](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-D44A1A81-CE0A-49BC-BF34-42A0BF9E847B.htm)(읽음).
+- 0도의 방향은 각도 입력에 듣고 지금 UCS에서 잼: [방향 조정](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-2682959E-E66E-4381-A223-D2204AA2267A.htm) · [ANGBASE](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-LT/files/GUID-B7CAB5F3-16BC-4E06-97BC-AAAEC052727E.htm)(읽음). 블록도 그만큼 돌아 들어간다는 것은 [포럼 글](https://forums.autodesk.com/t5/dynamic-blocks-forum/wrong-blocks-rotation/td-p/10949960)의 검색 요지. 방위(N45E)는 절대 방향(결정).
+- 단위가 다른 도면에 붙이면 크기를 맞춤: [포럼 글](https://forums.autodesk.com/t5/autocad-forum/objects-scaled-12x-with-copyclip-or-ctrl-c-and-ctrl-v/m-p/10628003)의 검색 요지. PASTEORIG는 원점에서 배율을 곱함(결정). 어느 쪽이든 단위가 없으면 1.
+- 축척이 다른 블록의 속성 폭은 블록 안의 글과 같은 변환: [.NET 안내](https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-NET/files/GUID-63FE1010-F9D4-46CF-A246-CAAAFA60560B.htm)의 검색 요지. 거울상은 근거가 없어 보지 않음(결정).
+
+### 바뀐 것
+- `render/linetype.ts`(양 끝 맞춤) · `render/build.ts`(모서리 맞대기 · 폭 있는 대시 · 글의 자리) · `edit/express/mkltype.ts` · `edit/geom/pedit.ts`.
+- `app/modify.ts`(`pasteUnits`) · `edit/util/calc.ts` · `edit/script/dash.ts`(측량 단위 넷) · `edit/util/blockutil.ts`(`stretchAttrib` · `burstResults`) · `app/blocks.ts` · `edit/assocarray/explode.ts`.
+- `edit/geom/transform.ts` · `grips.ts` · `app/vpcmds.ts`: 뷰포트의 축척과 뷰 중심.
+- `app/ucs.ts`(`typedDirection` · `shownDirection` · `ucsFrame`): 함께 쓰는 셈 하나로. 그리기 · 문자 · 블록 · 부착 · 치수 · 지시선 · 공차 명령이 씀. `app/sysvars.ts` · `lisp-host.ts`: ANGBASE의 도와 라디안.
+- 새 화면 글 없음(붙여넣기의 단위 줄은 INSERT의 글). 시험: 새 `tests/render/linetype754.test.ts` · `tests/app/anglebase754.test.ts` · `blockvalue754.test.ts` · `tests/edit/vptwist754.test.ts`, 더함 `tests/render/plotvalue753.test.ts` · `tests/edit2/pedit.test.ts`, 맞춤 `tests/render/psltscale.test.ts` · `tests/express/select-draw.test.ts` · `tests/robust/draw-limits.test.ts` · `hatch-fill.test.ts`(대시 수) · `tests/core/units223.test.ts` · `units224.test.ts` · `tests/i18n-block292.test.ts` · `i18n-front337.test.ts` · `i18n-relabel341.test.ts`(바뀐 줄).
+
+### 셈
+- 고치기 전 코드에서: 값을 견주는 여덟 파일의 187개 가운데 90 실패. 고친 뒤 모두 통과.
+- 바뀐 이름 · 글로 고른 시험과 소스 감사 시험 229파일 통과(여러 번에 나눠). `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. `draw-limits` · `hatch-fill`을 비롯해 큰 입력을 쓰는 시험과 저장소 전체는 CI에서 확인.
+- 머리 없는 Chrome(명령은 글쇠로): 1280×800에서 30° 돌린 UCS의 MLEADER · LEADER · QLEADER, ANGBASE 90 · ANGDIR 1의 TEXT · XLINE, 파선과 폭 있는 폴리선, mm 도면에서 인치 새 도면으로 PASTECLIP · PASTEBLOCK. 390×844 · 844×390에서 같은 파선 · 지시선 · 붙인 도면을 봄. 가로로 넘치는 곳 없음, 콘솔 오류 없음. ANGBASE가 라디안을 받던 것은 여기서 찾음.
+- 크기: 첫 화면 그대로, 편집기 조각 2,769.59 → 2,772.46 kB(+2.87), 인쇄 조각 726.89 → 730.69 kB(+3.80), 읽기 워커 971.82 → 975.40 kB(+3.58).
+
+### 위험
+- 파선이 든 도면은 모두 대시의 자리가 조금 달라짐(간격은 그대로, 원은 간격도 조금).
+- 단위가 다른 도면 사이의 붙여넣기는 크기가 달라짐. INSUNITS가 잘못 적힌 도면이면 틀린 배율이 되므로 배율을 명령행에 알림.
+- MKLTYPE으로 전에 만든 글자 든 선종류는 글이 한 요소 뒤로 옮겨 보임. 새로 만들면 맞음.
+- ANGBASE를 도면에 둔 채 WCS 각도를 넣던 스크립트, ANGBASE에 라디안을 치던 스크립트는 결과가 달라짐.
+- AutoCAD에서 연 화면과는 견주지 못함(원의 대시, 모서리의 한도, 속성의 폭).
+
+### 남은 것(다음 후보)
+- 뷰포트를 90°의 배수가 아닌 각으로 돌리면 틀이 바깥 상자로 바뀜. AutoCAD처럼 다각형으로 자르기.
+- 선종류 글의 `U=`(바로 선 글), 점으로 시작하는 무늬의 양 끝, 거울상 블록의 속성 글.
+- ANGDIR 1에서 ARC의 사이각과 -ARRAY의 채울 각도의 부호, 치수 문자의 각도 · 표 셀 블록의 회전에 ANGBASE.
+- 특성 창 해치 각도의 기준, MIRRTEXT 0에서 가로축으로 대칭한 문자의 자리(753차에서 이어짐).
+
 ## 2026-12-23(753차): 돌린 UCS에서 직사각형·폴리곤·문자·블록·표·배열이 WCS 축에 놓이고, 비틀린 뷰포트가 반대로 돌고, 걸친 해치 고리의 그림이 넓이와 다르고, 연관 배열을 분해해도 원본이 나오지 않고, 각도 기본값이 정수로만 보이던 것을 고침
 
 주제는 리드가 정함(752차가 남긴 것, 편집 명령의 값, 인쇄와 배치의 값). 답을 손으로 아는 작은 도면으로 앱 값과 견주고 어긋난 것만 고침.

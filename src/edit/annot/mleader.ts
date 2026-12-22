@@ -62,32 +62,38 @@ export function lineCount(e: MLeaderEntity): number {
 /**
  * 지시선 추가: 화살촉 점이 내용 가운데의 어느 쪽인지 보고 그 쪽을 향하는 지시선에 선을 더한다.
  * 그 쪽 지시선이 없으면 내용 건너편 끝(contentWidth)에 같은 연결선 길이의 새 지시선을 만든다.
+ * 왼쪽·오른쪽은 그 지시선 평면의 X축(문맥의 baseDirection — DXF 111)에서 본다(754차 — 돌린 UCS에서 그렸거나 돌린 지시선).
  */
 export function addLeaderLine(e: MLeaderEntity, arrow: P, contentWidth: number): MLeaderEntity {
   const c = structuredClone(e);
   const ctx = c.context;
-  const side = (ld: MLeaderLeader) => (ld.doglegVector && ld.doglegVector.x < 0 ? -1 : 1);
+  const bd = ctx.baseDirection;
+  const bl = bd ? Math.hypot(bd.x, bd.y) : 0;
+  const u = bl > 1e-9 ? { x: bd.x / bl, y: bd.y / bl } : { x: 1, y: 0 };
+  const X = (q: P) => q.x * u.x + q.y * u.y;
+  const Y = (q: P) => q.y * u.x - q.x * u.y;
+  const side = (ld: MLeaderLeader) => (ld.doglegVector && X(ld.doglegVector) < -1e-9 ? -1 : 1);
   const first = ctx.leaders[0];
   const gap = ctx.landingGap || 0;
   const w = Math.max(0, contentWidth);
   const base = ctx.contentBase;
   const s0 = first ? side(first) : 1;
   // 내용 왼쪽·오른쪽 끝
-  const near = base.x + s0 * gap;
+  const near = X(base) + s0 * gap;
   const left = s0 > 0 ? near : near - w;
   const right = s0 > 0 ? near + w : near;
-  const want = arrow.x <= (left + right) / 2 ? 1 : -1;
+  const want = X(arrow) <= (left + right) / 2 ? 1 : -1;
   const index = Math.max(-1, ...ctx.leaders.flatMap((l) => l.lines.map((x) => x.index))) + 1;
   let ld = ctx.leaders.find((l) => side(l) === want);
   if (!ld) {
     const dl = first?.doglegLength ?? c.doglegLength ?? 0;
     const hasDogleg = first?.hasDogleg ?? c.dogleg;
-    const y = first?.lastLeaderPoint?.y ?? base.y;
+    const y = Y(first?.lastLeaderPoint ?? base);
     const z = first?.lastLeaderPoint?.z ?? base.z;
     const x = want > 0 ? left - gap - (hasDogleg ? dl : 0) : right + gap + (hasDogleg ? dl : 0);
     ld = {
-      lastLeaderPoint: { x, y, z },
-      doglegVector: { x: want, y: 0, z: 0 },
+      lastLeaderPoint: { x: x * u.x - y * u.y, y: x * u.y + y * u.x, z },
+      doglegVector: { x: want * u.x, y: want * u.y + 0, z: 0 },
       doglegLength: hasDogleg ? dl : 0,
       hasLastPoint: true,
       hasDogleg,

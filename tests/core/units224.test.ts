@@ -131,6 +131,8 @@ function fakeCtx(inputs: string[]): { ctx: CommandContext; errors: string[] } {
       return t === undefined ? { enter: true } : { text: t };
     },
     print: (s: string, cls?: string) => void (cls === 'err' && errors.push(s)),
+    // 도면이 없으면 UCS·ANGBASE·ANGDIR 없이 친 수 그대로(754차)
+    app: { active: null },
   } as unknown as CommandContext;
   return { ctx, errors };
 }

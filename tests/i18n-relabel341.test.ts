@@ -262,7 +262,7 @@ describe('물음이 떠 있는 동안 화면 언어를 바꾸면 물음 줄·휴
       });
     }
     expect(bad, bad.join('\n')).toEqual([]);
-    expect(sites).toEqual(['app/express-text.ts:88 caseAsk']);
+    expect(sites).toEqual(['app/express-text.ts:90 caseAsk']);
   });
 });
 

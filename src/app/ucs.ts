@@ -13,6 +13,7 @@ import { dialog, h } from './ui/dom';
 import { lwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
 import { snapAngleOf } from '../io/vportsnap';
+import { fromDrawingAngle, toDrawingAngle } from './polar';
 
 type Pt = { x: number; y: number };
 
@@ -84,8 +85,30 @@ export function dirToUcs(u: Ucs, d: Pt): Pt {
  */
 export const ucsAngle = (st: DocState | null): number => currentUcs(st).angle;
 
+/**
+ * 글로 친 방향 각(라디안) → WCS 방향: 0도는 지금 UCS X축에서 ANGBASE만큼 돈 방향이고 양의 각은 ANGDIR 쪽(754차 — 전에는 ROTATE 참조와 극좌표만
+ * 두 변수를 따라, ANGBASE 90 도면의 TEXT·INSERT에 친 0이 동쪽이었다). 두 변수가 0이면 ucsAngle + a. 사이각·회전량 같은 크기에는 쓰지 않는다.
+ * 근거(AutoCAD 도움말 Direction Control, 우리말 요약): 0도의 방향은 각도 입력·표시 형식·극좌표 입력에 듣는다
+ */
+export const typedDirection = (st: DocState | null, a: number): number => ucsAngle(st) + (st ? fromDrawingAngle(a, st.units) : a);
+
+/** WCS 방향 → 프롬프트의 기본값으로 보일 도면 각(typedDirection의 반대, 0 이상 한 바퀴 아래) */
+export const shownDirection = (st: DocState, a: number): number => toDrawingAngle(a - ucsAngle(st), st.units);
+
 /** 스냅 회전 각도(SNAPANG)의 WCS 방향: 도움말 SNAPANG — 지금 UCS에 대한 각도(753차. POLYGON의 아래 변·-ARRAY의 행·원을 나누는 첫 점이 쓴다) */
 export const snapDirection = (st: DocState): number => ucsAngle(st) + snapAngleOf(st.doc);
+
+/**
+ * o를 그대로 두고 지금 UCS의 축을 가로·세로로 보는 틀(754차): local로 옮긴 점에서 왼쪽·오른쪽과 자리를 셈하고 world로 되돌린다.
+ * 새로 그리는 지시선·공차가 글과 연결선을 UCS의 X축으로 눕히는 데 쓴다. 돌지 않은 UCS면 점을 그대로 돌려준다
+ */
+export function ucsFrame(st: DocState | null, o: Pt): { angle: number; dir: Vec3; local(p: Pt): Pt; world(p: Pt): Pt } {
+  const angle = ucsAngle(st);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const turn = (p: Pt, k: number): Pt => (angle === 0 ? p : { x: o.x + (p.x - o.x) * c - (p.y - o.y) * s * k, y: o.y + (p.x - o.x) * s * k + (p.y - o.y) * c });
+  return { angle, dir: { x: c, y: s, z: 0 }, local: (p) => turn(p, -1), world: (p) => turn(p, 1) };
+}
 
 /** 두 점을 마주 보는 구석으로 하는 네모의 네 꼭짓점(변이 UCS 축에 나란하다) [x, y, …] */
 export function ucsBox(u: Ucs, a: Pt, b: Pt): number[] {

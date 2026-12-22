@@ -13,6 +13,7 @@ import { copyStyle, styleInUse, updateStyle, type StyleValues } from '../edit/an
 import { applyOverrides } from '../edit/annot/override';
 import { toleranceLayout, buildToleranceText } from '../edit/annot/tolerance';
 import { boundsOf } from '../edit/geom/query';
+import { ucsAngle, ucsFrame } from './ucs';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import { currentMLeaderStyle } from './annotate';
@@ -171,11 +172,14 @@ export function registerAnnot2Leader(app: App): void {
       }
       if (pts.length < 2) return;
       const last = pts[pts.length - 1]!;
-      const right = last.x >= pts[pts.length - 2]!.x;
+      // 글·공차·블록·갈고리선은 지금 UCS의 X축으로 눕는다(754차 — LEADER·MLEADER와 같다)
+      const fr = ucsFrame(st, last);
+      const right = last.x >= fr.local(pts[pts.length - 2]!).x;
       const dimStyle = String(doc.header.get('$DIMSTYLE') ?? 'Standard') || 'Standard';
       const dv = dimVars(doc, { dimStyle });
       // 찍은 점(X·Y만)의 Z는 현재 고도(211차 — LEADER와 같다). 꼭짓점·갈고리선 꼭짓점·주석(여러 줄 문자·공차·블록 참조)이 한 값을 쓴다. 전에는 늘 0이었다
       const z = currentElevation(app);
+      const beside = fr.world({ x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + dv.txt / 2 });
       let annotation: Entity | null = null;
       if (s.annotation === 'M') {
         let width = 0;
@@ -196,7 +200,7 @@ export function registerAnnot2Leader(app: App): void {
           }
           text = lines.join('\\P');
         } else if ('enter' in r) {
-          const t = await textDialog('지시선 주석', '', dv.txt, { app, ctx, at: { x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + dv.txt / 2 }, attachment: right ? 1 : 3, width, style: dv.txsty });
+          const t = await textDialog('지시선 주석', '', dv.txt, { app, ctx, at: beside, rotation: fr.angle, attachment: right ? 1 : 3, width, style: dv.txsty });
           if (!t || !t.plain.trim()) return;
           text = t.text;
           if (t.width !== width) width = t.width;
@@ -205,14 +209,14 @@ export function registerAnnot2Leader(app: App): void {
           ...entityDefaults(),
           ...currentProps(app),
           type: 'MTEXT',
-          insert: { x: last.x + (right ? 1 : -1) * dv.gap, y: last.y + dv.txt / 2, z },
+          insert: { ...beside, z },
           height: dv.txt,
           width,
           attachment: right ? 1 : 3,
           drawingDirection: 1,
           text,
           style: dv.txsty,
-          rotation: 0,
+          rotation: fr.angle,
           lineSpacingStyle: 1,
           lineSpacingFactor: 1,
           backgroundFlags: 0,
@@ -224,7 +228,7 @@ export function registerAnnot2Leader(app: App): void {
         const text = spec ? buildToleranceText(spec) : '';
         if (text) {
           const lay = toleranceLayout(text, dv.txt, dv.gap);
-          const t: ToleranceEntity = { ...entityDefaults(), ...currentProps(app), type: 'TOLERANCE', handle: '', dimStyle, insert: v3({ x: right ? last.x : last.x - lay.width, y: last.y }, z), text, direction: { x: 1, y: 0, z: 0 } };
+          const t: ToleranceEntity = { ...entityDefaults(), ...currentProps(app), type: 'TOLERANCE', handle: '', dimStyle, insert: v3(fr.world({ x: right ? last.x : last.x - lay.width, y: last.y }), z), text, direction: fr.dir };
           annotation = t;
         }
       } else if (s.annotation === 'B') {
@@ -248,7 +252,7 @@ export function registerAnnot2Leader(app: App): void {
             block: b.name,
             insert: v3(last, z),
             scale: { x: 1, y: 1, z: 1 },
-            rotation: 0,
+            rotation: fr.angle,
             columnCount: 1,
             rowCount: 1,
             columnSpacing: 0,
@@ -260,13 +264,13 @@ export function registerAnnot2Leader(app: App): void {
         }
       }
       const props = currentProps(app);
-      const geom = buildLeader(pts, { hook: annotation?.type === 'MTEXT', hookLength: dv.asz });
+      const geom = buildLeader(pts.map(fr.local), { hook: annotation?.type === 'MTEXT', hookLength: dv.asz });
       const leader: LeaderEntity = {
         ...entityDefaults(),
         ...props,
         type: 'LEADER',
         dimStyle,
-        verts: pack3(geom.vertices.map((q) => v3(q, z))),
+        verts: pack3(geom.vertices.map((q) => v3(fr.world(q), z))),
         arrowHead: s.arrow !== '_None',
         pathType: s.spline ? 1 : 0,
         creation: annotation?.type === 'MTEXT' ? 0 : annotation?.type === 'TOLERANCE' ? 1 : annotation?.type === 'INSERT' ? 2 : 3,
@@ -274,7 +278,7 @@ export function registerAnnot2Leader(app: App): void {
         hookline: geom.hooked,
         textHeight: annotation?.type === 'MTEXT' ? dv.txt : 0,
         textWidth: annotation?.type === 'MTEXT' ? (annotation as MTextEntity).width : 0,
-        horizontalDirection: { x: 1, y: 0, z: 0 },
+        horizontalDirection: fr.dir,
         normal: { x: 0, y: 0, z: 1 },
       };
       const blocks: BlockDef[] = [];
@@ -511,6 +515,8 @@ export function registerAnnot2Leader(app: App): void {
       while (doc.blocks.has(tableKey(`MLEADER_COLLECT_${n}`))) n++;
       const name = `MLEADER_COLLECT_${n}`;
       const recordHandle = st.session.newHandle();
+      // 행·열은 지금 UCS의 축으로(754차): 모은 블록 안은 가로로 놓고 내용 블록을 그 각으로 돌린다
+      const ua = ucsAngle(st);
       const inserts: InsertEntity[] = items.map((it, i) => ({
         ...entityDefaults(),
         layer: '0',
@@ -519,7 +525,7 @@ export function registerAnnot2Leader(app: App): void {
         block: it.blk!.name,
         insert: { x: pos[i]!.x - it.box.minX, y: pos[i]!.y - it.box.minY, z: 0 },
         scale: { ...it.bd.scale },
-        rotation: it.bd.rotation,
+        rotation: it.bd.rotation - ua,
         columnCount: 1,
         rowCount: 1,
         columnSpacing: 0,
@@ -533,11 +539,11 @@ export function registerAnnot2Leader(app: App): void {
       const blk = moved.context.block!;
       blk.blockHandle = recordHandle;
       blk.scale = { x: 1, y: 1, z: 1 };
-      blk.rotation = 0;
+      blk.rotation = ua;
       delete blk.matrix;
       moved.blockHandle = recordHandle;
       moved.blockScale = { x: 1, y: 1, z: 1 };
-      moved.blockRotation = 0;
+      moved.blockRotation = ua;
       moved.blockAttributes = undefined;
       commitResults(app, ctx, [{ replace: [moved], remove: items.slice(1).map((i) => i.e.handle), blocks: [def] }], 'MLEADERCOLLECT', { quiet: true });
     },

@@ -97,6 +97,24 @@ describe('배치 뷰포트의 값(1:50, 200 × 100 mm, 가운데 (200, 150))', (
   });
 });
 
+describe('선종류 무늬(754차): 종이의 선 100 mm, 대시 10 · 틈 5', () => {
+  it.each([
+    [1, 1, [[50, 60], [65, 75], [80, 90], [95, 105], [110, 120], [125, 135], [140, 150]]],
+    // LTSCALE 2: 대시 20 · 틈 10, 주기 셋에 남는 10을 나눠 양 끝 대시 15
+    [2, 1, [[50, 65], [75, 95], [105, 125], [135, 150]]],
+    // LTSCALE 2 × 객체 0.5 = 1
+    [2, 0.5, [[50, 60], [65, 75], [80, 90], [95, 105], [110, 120], [125, 135], [140, 150]]],
+  ] as [number, number, number[][]][])('LTSCALE %d × 객체 축척 %d', async (lts, own, want) => {
+    const el = (length: number) => ({ length, flags: 0, scale: 1, rotation: 0, offset: { x: 0, y: 0 } });
+    const r = await plot([], [line(50, 50, 150, 50, { linetype: 'D', ltscale: own })], {}, (d) => {
+      d.header.set('$LTSCALE', lts);
+      d.linetypes.set('D', { name: 'D', handle: H(), flags: 0, description: '', patternLength: 15, elements: [el(10), el(-5)] });
+    });
+    expect(r.lines).toHaveLength(want.length);
+    r.lines.forEach((l, i) => near(l, [want[i]![0]!, 50, want[i]![1]!, 50]));
+  });
+});
+
 describe('플롯 영역과 자리', () => {
   it('범위 플롯은 가장자리 선의 두께를 자르지 않는다: 두께 0.7이면 자르기가 사방 0.35 mm 넓다(전에는 선 가운데서 잘림)', async () => {
     const box = [line(0, 0, 1000, 0, { lineweight: 70 }), line(0, 0, 0, 500)];

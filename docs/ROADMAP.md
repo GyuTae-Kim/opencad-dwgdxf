@@ -1697,11 +1697,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 선종류·폴리선·블록·단위의 값을 손셈과 견주기, 753차가 남긴 것(754차 — 리드가 정함):
+  선 끝의 틈과 원의 이음매, 글자 든 선종류의 자리, 폭 있는 폴리선의 모서리·무늬, 스플라인의 끝 폭, 단위가 다른 도면 사이의 붙여넣기, 측량 단위의 비율, 축척이 다른 블록의 속성 폭, 뷰포트의 회전·늘이기·자르기, 돌린 UCS의 지시선·공차, 친 각도의 ANGBASE·ANGDIR, ANGBASE의 단위, BURST의 연관 배열 → **고침**.
+  되풀이는 `tests/render/linetype754.test.ts`·`tests/app/anglebase754.test.ts`·`blockvalue754.test.ts`·`tests/edit/vptwist754.test.ts`·`tests/render/plotvalue753.test.ts`가 막음.
+  결정(12-23): 원은 주기 수를 반올림해 딱 맞춤, 아주 뾰족한 모서리는 맞대지 않음, 방위는 절대 방향, PASTEORIG의 배율은 원점에서, 거울상 블록의 속성은 그대로.
+  남은 것(다음 후보): 비스듬히 돌린 뷰포트의 다각형 자르기, 선종류 글의 `U=`, 점으로 시작하는 무늬의 끝, ANGDIR 1의 사이각·채울 각도, 특성 창 해치 각도의 기준, MIRRTEXT 0의 자리(754차 절).
 - [x] 돌린 UCS의 그리기·배열·블록·표, 편집 명령(ARRAY·MIRROR·ALIGN·EXPLODE·JOIN·BREAK·TRIM·EXTEND)과 인쇄·배치의 값을 손셈과 견주기, 752차가 남긴 것(753차 — 리드가 정함):
   돌린 UCS에서 WCS 축에 놓이던 RECTANG·POLYGON·XLINE·TEXT·MTEXT·INSERT·TABLE·배열·부착의 방향, 걸친 해치 고리의 그림, 정수로만 보이던 각도 기본값, HATCHEDIT의 각도 기준, 연관 배열의 EXPLODE, 비틀린 뷰포트의 도는 방향, 범위 플롯의 가장자리 선 → **고침**.
   되풀이는 `tests/app/ucsdraw753.test.ts`·`angletext753.test.ts`·`tests/hatch/cross753.test.ts`·`tests/render/plotvalue753.test.ts`·`tests/drawmod/array.test.ts`가 막음.
   결정(12-23): 친 각도는 UCS의 X축에서·찍은 각도는 그 방향 그대로, 값을 가리는 각도는 자릿수를 늘려 보임, 뷰포트 비틀림은 시계 반대 방향(근거가 포럼 예제의 요지뿐 — 비틀린 뷰포트가 든 AutoCAD 도면으로 확인할 것).
   남은 것(다음 후보): 돌린 UCS의 MLEADER·LEADER, 친 각도에 ANGBASE·ANGDIR, 특성 창 해치 각도의 기준, MIRRTEXT 0에서 가로축으로 대칭한 문자의 자리, BURST의 연관 배열(753차 절).
+  (754차 덧말: 해치 각도의 기준과 MIRRTEXT 0의 자리만 남고 나머지는 풀림)
 - [x] 편집 명령(OFFSET·FILLET·CHAMFER·LENGTHEN·SCALE/ROTATE 참조·STRETCH)과 해치(넓이·간격·각도·원점·연관)의 값을 손셈과 견주기, 751차가 남긴 것(752차 — 리드가 정함):
   폭이 좁은 목과 작은 모따기·사라진 호가 있는 OFFSET, 폴리선 한 꼭짓점의 FILLET·CHAMFER 차례, 걸친 해치 고리의 넓이, 돌린 UCS의 무늬 각도·원점, HATCHEDIT의 원점, 사용자 정의 무늬의 ADDSELECTED → **고침**.
   R12·R2000 표에 스타일 싣기, R2004 DXF 표의 확장 자료 한도, 고른 표의 옛 글 강조 → **고침**. 치수 스타일 창의 칸 일곱 → **넣음**. 되풀이는 `tests/app/edit752.test.ts`·`hatch752.test.ts`·`dimfields752.test.ts`·`blockpick752.test.ts`·`tests/table2/oldtable752.test.ts`가 막음.
