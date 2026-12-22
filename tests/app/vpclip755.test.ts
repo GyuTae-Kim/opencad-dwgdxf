@@ -31,7 +31,10 @@ vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()
 vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), EngineClient: (await import('../polish/fakes')).FakeEngine }));
 vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
 
 const D = Math.PI / 180;
 const n = (v: number) => +v.toFixed(4) + 0;
