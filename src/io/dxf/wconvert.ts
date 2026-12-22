@@ -161,7 +161,8 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       // 그림 블록 이름이 없는 표는 위(unwritable)에서 뺐다
       if (ver < 1018) {
         ctx.warn('entity.table_as_insert', '이 버전에 없는 표(ACAD_TABLE)를 표 그림 블록의 삽입으로 썼습니다.');
-        return [blockInsert(e, e.block, e.insert, e.scale, e.rotation)];
+        // 751차: 확장 자료(표 크기·셀 글·수식)를 함께 싣는다 — 같은 판의 DWG처럼 다시 열면 고칠 수 있는 표가 된다(전에는 그림만 남았다)
+        return [{ ...blockInsert(e, e.block, e.insert, e.scale, e.rotation), ...(e.xdata ? { xdata: e.xdata } : {}) }];
       }
       return null;
     case 'MESH':
@@ -226,11 +227,14 @@ function convertOnce(e: Entity, ctx: WriteContext): Entity[] | null {
       const out: TextEntity[] = [];
       const col = (e.attachment - 1) % 3;
       const halign = (col === 0 ? 0 : col === 1 ? 1 : 2) as TextEntity['halign'];
+      // 751차: 첫 기준선 — 부착점이 위면 글자 높이만큼 아래, 가운데·아래(4~9)면 첫 줄 위부터 끝 기준선까지의 반·전부만큼 올린다(그림의 배치와 같게).
+      // 아래쪽은 글을 돌린 방향으로 잰다
+      const row = e.attachment >= 1 && e.attachment <= 9 ? Math.floor((e.attachment - 1) / 3) : 0;
+      const first = e.height - ((e.height + step * (lines.length - 1)) * row) / 2;
       lines.forEach((line, i) => {
         if (!line) return;
-        const dx = Math.sin(dir) * step * i;
-        const dy = -Math.cos(dir) * step * i;
-        const p = { x: e.insert.x + dx, y: e.insert.y + dy - e.height, z: e.insert.z };
+        const down = first + step * i;
+        const p = { x: e.insert.x + Math.sin(dir) * down, y: e.insert.y - Math.cos(dir) * down, z: e.insert.z };
         const t: TextEntity = {
           ...base(e, out.length ? '' : e.handle),
           type: 'TEXT',

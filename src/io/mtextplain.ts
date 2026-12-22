@@ -3,6 +3,8 @@
  * DWG 쓰기(워커 첫 조각)가 여러 줄 속성 기록(`mlattr-write.ts`)을 쓰려고 DXF 쓰기 조각 전체를 끌어오지 않게.
  */
 
+import { readStack, unescapeStack } from '../text/stack';
+
 /** MTEXT 서식 코드를 걷어 낸 줄 목록 */
 export function mtextPlainLines(src: string): string[] {
   let out = '';
@@ -29,10 +31,9 @@ export function mtextPlainLines(src: string): string[] {
       const j = src.indexOf(';', i + 2);
       i = j < 0 ? src.length : j;
     } else if (c === 'S') {
-      const j = src.indexOf(';', i + 2);
-      const body = src.slice(i + 2, j < 0 ? src.length : j);
-      out += body.replace(/[\^#]/g, '/');
-      i = j < 0 ? src.length : j;
+      const a = readStack(src, i + 2);
+      out += unescapeStack(a.top) + (a.sep ? '/' : '') + unescapeStack(a.bot);
+      i = a.next - 1;
     } else {
       out += ch;
     }

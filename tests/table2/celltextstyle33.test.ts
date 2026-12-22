@@ -126,9 +126,11 @@ describe('셀 문자 스타일 자료', () => {
     t = setTextStyle(t, 4, 2, 4, 2, long);
     const x = encodeTableXData(t);
     const strs = x.items.filter((i) => i.code === 1000).map((i) => i.value);
-    expect(strs.slice(-5)).toEqual(['tcolor', 'tstyle', 'Bold', '긴'.repeat(80), '긴'.repeat(20)]);
+    // 751차: 한 조각은 255바이트까지 — R2004까지의 DXF가 한글 한 글자를 `\U+XXXX` 7바이트로 써서 35자씩(전에는 80자)
+    const parts = ['긴'.repeat(35), '긴'.repeat(35), '긴'.repeat(30)];
+    expect(strs.slice(-6)).toEqual(['tcolor', 'tstyle', 'Bold', ...parts]);
     const at = x.items.findIndex((i) => i.code === 1000 && i.value === 'tstyle');
-    expect(x.items.slice(at + 1).map((i) => i.value)).toEqual([2, 3, 6, 1, 'Bold', 14, 1, 2, '긴'.repeat(80), '긴'.repeat(20)]);
+    expect(x.items.slice(at + 1).map((i) => i.value)).toEqual([2, 3, 6, 1, 'Bold', 14, 1, 3, ...parts]);
     // 32차까지의 읽기는 tstyle에서 멈춘다: 그 앞은 문자 스타일 재지정이 없는 표의 확장 자료와 같다
     expect(x.items.slice(0, at)).toEqual(encodeTableXData(base).items);
     expect(encodeTableXData(base).items.some((i) => i.value === 'tstyle')).toBe(false);

@@ -57,6 +57,40 @@ function ringIntegrals(r: readonly number[], ox: number, oy: number): number[] {
   return [a / 2, sx / 6, sy / 6, sxx / 12, syy / 12, sxy / 24, per];
 }
 
+/** 점이 고리의 변 위(거리 tol 안)인가 */
+function onRing(px: number, py: number, r: readonly number[], tol: number): boolean {
+  const n = r.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x = r[j * 2]!;
+    const y = r[j * 2 + 1]!;
+    const dx = r[i * 2]! - x;
+    const dy = r[i * 2 + 1]! - y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x) * dx + (py - y) * dy) / l2)) : 0;
+    if (Math.hypot(x + dx * t - px, y + dy * t - py) <= tol) return true;
+  }
+  return false;
+}
+
+/**
+ * 고리 a가 고리 b를 통째로 품는가(751차 — 전에는 b의 첫 꼭짓점 하나만 보아, 조금 걸친 두 사각형 10×10·6×6이 136이 아니라 64로, 원에 내접한 사각형은 구멍인데도 더해졌다).
+ * b의 꼭짓점·변의 가운데가 모두 a의 안이나 변 위이고, a의 꼭짓점이 b 안에 들지 않아야 한다. 변 위로 보는 거리는 a 크기의 1/1000(원의 고리는 꺾은선이라 내접한 꼭짓점이
+ * 조금 밖에 있다)
+ */
+function holds(a: RegionLoop, b: RegionLoop): boolean {
+  const tol = 1e-3 * Math.hypot(a.box[2] - a.box[0], a.box[3] - a.box[1]);
+  if (Math.abs(a.v[0]!) <= Math.abs(b.v[0]!) * (1 + 1e-9)) return false;
+  if (b.box[0] < a.box[0] - tol || b.box[1] < a.box[1] - tol || b.box[2] > a.box[2] + tol || b.box[3] > a.box[3] + tol) return false;
+  const r = b.ring;
+  const at = (x: number, y: number) => inside(x, y, a.ring) || onRing(x, y, a.ring, tol);
+  for (let i = 0; i < r.length; i += 2) {
+    const j = (i + 2) % r.length;
+    if (!at(r[i]!, r[i + 1]!) || !at((r[i]! + r[j]!) / 2, (r[i + 1]! + r[j + 1]!) / 2)) return false;
+  }
+  for (let i = 0; i < a.ring.length; i += 2) if (inside(a.ring[i]!, a.ring[i + 1]!, r) && !onRing(a.ring[i]!, a.ring[i + 1]!, r, tol)) return false;
+  return true;
+}
+
 function inside(px: number, py: number, r: readonly number[]): boolean {
   let c = false;
   const n = r.length / 2;
@@ -137,10 +171,9 @@ export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): M
   let maxY = -Infinity;
   for (const list of groups)
     list.forEach((lp, k) => {
-      const r = lp.ring;
-      // 구멍인가: 첫 꼭짓점이 같은 묶음의 다른 고리 안에 든 횟수
+      // 구멍인가: 같은 묶음에서 이 고리를 통째로 품는 고리의 수
       let depth = 0;
-      for (let m = 0; m < list.length; m++) if (m !== k && inside(r[0]!, r[1]!, list[m]!.ring)) depth++;
+      for (let m = 0; m < list.length; m++) if (m !== k && holds(list[m]!, lp)) depth++;
       const [a, sx, sy, sxx, syy, sxy, per] = lp.v as [number, number, number, number, number, number, number];
       // 고리 방향과 관계없이 바깥 = +, 구멍 = −
       const s = (a >= 0 ? 1 : -1) * (depth % 2 ? -1 : 1);
@@ -172,7 +205,9 @@ export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): M
   // 원점 기준(AutoCAD 보고의 관성 모멘트·관성 곱·회전 반경): 도심 기준 값 + 면적 × 도심 거리
   const ix = icx + A * cy * cy;
   const iy = icy + A * cx * cx;
-  const ixy = icxy + A * cx * cy;
+  const pxy = icxy + A * cx * cy;
+  // 원점에 대칭인 모양의 계산 끝자리(3.3004E-12)는 0(751차)
+  const ixy = Math.abs(pxy) <= 1e-13 * Math.max(Math.abs(ix), Math.abs(iy)) ? 0 : pxy;
   // 축 방향 d(단위)에 대한 모멘트 = Qd·d, Q = [[icx, −icxy], [−icxy, icy]] — 주 모멘트는 Q의 고윳값(작은 것 I, 큰 것 J)
   const avg = (icx + icy) / 2;
   const rad = Math.hypot((icx - icy) / 2, icxy);

@@ -51,7 +51,7 @@ import { turnUp } from '../edit/geom/math';
 import { type SmartTarget, smartTarget } from '../edit/dim/smart';
 import type { ViewportXf } from './scene';
 import { circleToPaper, layoutXfs, modelToPaperVp, paperProjection } from './vpsnap';
-import { plainText } from './inquiry';
+import { dimPlainText, plainText } from './inquiry';
 import { currentUcs, ucsOrigin } from './ucs';
 import { ft } from './filetext';
 
@@ -230,12 +230,14 @@ function printDimText(app: App, ctx: CommandContext, dim: DimensionEntity): void
   let shown: string;
   try {
     // 측정값은 방금 생성기가 놓일 공간·재지정으로 잰 값(DIMLFAC 몫을 곱한 AutoCAD 42 — 145차)
-    shown = storedDimensionText(measureVars(st.doc, dim), kind, dim.measurement, '').measured;
+    // 751차: 표시 문자와 같은 셈 — `[]`의 대체 단위도, 정수와 쌓은 분수 사이의 빈칸도(전에는 8'-4 1/2"가 「8'-41/2"」)
+    shown = dimPlainText(storedDimensionText(measureVars(st.doc, dim), kind, dim.measurement, dim.text ?? '').mtext);
   } catch {
-    shown = formatLength(dim.measurement, st.units);
+    const v = formatLength(dim.measurement, st.units);
+    shown = plainText(dim.text ? dim.text.replace('<>', v) : v);
   }
   // 각도·지름·호 기호(\U+00B0 등)와 서식 코드는 글자로(이전에는 코드 그대로 보였다)
-  ctx.print(`치수 문자 = ${ft(plainText(dim.text && dim.text !== '<>' ? dim.text.replace('<>', shown) : shown))}`);
+  ctx.print(`치수 문자 = ${ft(shown)}`);
 }
 
 /** 원·호 객체(연관 참조용) */

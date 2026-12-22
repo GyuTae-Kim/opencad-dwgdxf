@@ -4,6 +4,7 @@ import type { CadColor, CadDocument, DimensionEntity, Entity, InsertEntity } fro
 import { tableKey } from '../../core/model';
 import { aciToRgb, nearestAci, rgbToCss } from '../../core/color';
 import { formatLength } from '../../core/units';
+import { showsMeasure } from '../../edit/dim/format';
 import { colorText, dimDisplayText, dimTypeName, entityLength, entityProperties, lineweightText, measurementText, typeName } from '../inquiry';
 import { zoomToHandles } from '../commands';
 import { type Field, GENERAL_FIELDS, LINEWEIGHTS, applyField, attribFields, commonValue, formatValue, geometryFields, parseValue } from '../propedit';
@@ -908,10 +909,10 @@ export class Palette {
       const num = parseFloat(t.text.replace(/[^\d.\-]/g, ''));
       const fnum = parseFloat(t.formatted.replace(/[^\d.\-]/g, ''));
       let match: boolean | null = null;
-      if (e.text && e.text !== '<>' && !e.text.includes('<>') && Number.isFinite(num) && Number.isFinite(fnum)) {
+      if (!showsMeasure(e.text) && Number.isFinite(num) && Number.isFinite(fnum)) {
         const dec = (t.formatted.split('.')[1] ?? '').replace(/\D/g, '').length;
         match = Math.abs(num - fnum) <= 0.5 * Math.pow(10, -dec) + 1e-9;
-      } else if (!e.text || e.text.includes('<>')) match = true;
+      } else if (showsMeasure(e.text)) match = true;
       // 측정값 글은 LIST·특성 팔레트와 같은 함수(417차)
       list.push({ e, text: t.text, value: measurementText(t.value, t.isAngle), match });
     }

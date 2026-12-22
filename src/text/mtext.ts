@@ -5,6 +5,7 @@
  */
 import type { CadColor } from '../core/model';
 import { decoderFor, mifEncoding } from '../core/codepage';
+import { readStack, unescapeStack } from './stack';
 
 export interface RunStyle {
   /** 글꼴 이름(\f 또는 \F). 빈 문자열이면 문자 스타일의 글꼴 */
@@ -379,12 +380,9 @@ export function parseMText(src: string, opt: ParseOptions): Paragraph[] {
         break;
       }
       case 'S': {
-        const [arg, j] = readUntil(s, i + 1, ';');
-        i = j - 1;
-        const m = /^(.*?)([/#^])(.*)$/s.exec(arg);
-        const top = decodePercent((m ? m[1]! : arg).replace(/\\(.)/g, '$1'));
-        const bottom = decodePercent((m ? m[3]! : '').replace(/\\(.)/g, '$1'));
-        para.runs.push({ style: st, text: [], stack: { top, bottom, type: (m?.[2] as '/' | '#' | '^') ?? '^' } });
+        const a = readStack(s, i + 1);
+        i = a.next - 1;
+        para.runs.push({ style: st, text: [], stack: { top: decodePercent(unescapeStack(a.top)), bottom: decodePercent(unescapeStack(a.bot)), type: a.sep ?? '^' } });
         run = null;
         break;
       }

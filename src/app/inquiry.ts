@@ -11,11 +11,12 @@ import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, r
 import { bulgeArc, ccwSweep, TAU } from '../geom/curves';
 import { islandLoops, pathLoop } from '../render/hatch';
 import { decodePercent } from '../text/mtext';
+import { replaceStacks } from '../text/stack';
 import { definitionName } from '../edit/dynblock';
 import { lwVertices } from '../core/lwpoly';
 import { polyDrawnBulgeVerts, polyVertices } from '../core/polyverts';
 import { measureVars, rawDimVars } from '../edit/dim/vars';
-import { dimKindName, storedDimensionText } from '../edit/dim/format';
+import { dimKindName, showsMeasure, storedDimensionText } from '../edit/dim/format';
 import { ctrlCount, fitCount, leaderCount } from '../core/flat3';
 import { ft } from './filetext';
 
@@ -280,7 +281,7 @@ export const isAngleDim = (d: DimensionEntity): boolean => d.subtype !== 'ARC_DI
 export const measurementText = (value: number, isAngle: boolean): string => (isAngle ? formatAngle(value, { aunits: 0, auprec: 4 }) : formatLength(value, { lunits: 2, luprec: 4 }));
 
 /** 치수 문자 MTEXT의 평문: 숫자 바로 뒤 쌓은 분수 앞에 빈칸을 둔다(`10{\H1x;\S1#2;}"` → `10 1/2"` — plainText만으로는 `101/2"`) */
-function dimPlainText(s: string): string {
+export function dimPlainText(s: string): string {
   return plainText(s.replace(/(\d)((?:\{\\H[^;\\]*;)?\\S)/g, '$1 $2'));
 }
 
@@ -334,13 +335,13 @@ export function dimDisplayText(doc: CadDocument, d: DimensionEntity): { text: st
     const dsep = Number(v.DIMDSEP ?? 46);
     if (dsep && dsep !== 46) formatted = formatted.replace('.', String.fromCharCode(dsep));
     const post = String(v.DIMPOST ?? '');
-    if (post) formatted = post.includes('<>') ? post.replace('<>', formatted) : formatted + post;
+    if (post && post !== '.') formatted = post.includes('<>') ? post.replace('<>', formatted) : formatted + post;
     if (k === 3) formatted = '%%c' + formatted;
     if (k === 4) formatted = 'R' + formatted;
   }
   const user = d.text ?? '';
   let text: string;
-  if (user && !user.includes('<>')) text = user === ' ' ? '' : plainText(user);
+  if (!showsMeasure(user)) text = user === ' ' ? '' : plainText(user);
   else {
     const drawn = drawnDimText(doc, d);
     if (drawn !== null) text = drawn;
@@ -352,10 +353,9 @@ export function dimDisplayText(doc: CadDocument, d: DimensionEntity): { text: st
 
 /** MTEXT 서식을 지운 글자 */
 export function plainText(s: string): string {
-  let t = s
+  let t = replaceStacks(s, (top, bot, sep) => (sep ? `${top}/${bot}` : top))
     .replace(/\\P/g, '\n')
     .replace(/\\[Xx]/g, '\n')
-    .replace(/\\S([^;]*?)[/#^]([^;]*);/g, '$1/$2')
     .replace(/\\[ACFHQTWfcp][^;]*;/g, '')
     .replace(/\\[LlOoKk~]/g, '')
     .replace(/\\([\\{}])/g, '$1')

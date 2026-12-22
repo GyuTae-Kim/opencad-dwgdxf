@@ -126,11 +126,11 @@ describe('파일에 없는 칸의 문서 예산', () => {
   });
 
   describe('앱 표 자료', () => {
-    /** 크기와 행 높이·열 폭만 있는 참조 */
+    /** 크기와 행 높이·열 폭·글 0개인 참조(앱은 빈 표에도 글 묶음을 쓴다 — 묶음이 없으면 글이 길어 싣지 못한 표라 표로 다루지 않는다, 751차) */
     const sizeOnly = (rows: number, cols: number, h: string): string[] => [
       '0', 'INSERT', '5', h, '100', 'AcDbEntity', '8', '0', '100', 'AcDbBlockReference', '2', 'B', '10', '0', '20', '0', '30', '0',
       '1001', 'OPENCAD_TABLE', '1000', 'OPENCAD_TABLE 1', '1000', 'size', '1071', String(rows), '1071', String(cols),
-      '1000', 'rowh', '1071', '1', '1040', '5', '1000', 'colw', '1071', '1', '1040', '10',
+      '1000', 'rowh', '1071', '1', '1040', '5', '1000', 'colw', '1071', '1', '1040', '10', '1000', 'text', '1071', '0',
     ];
 
     it('크기만 있는 표 자료도 같은 예산으로 표에서 뺀다', () => {
@@ -407,7 +407,7 @@ describe('표 확장 자료', () => {
 
   it('표인지 물을 때는 셀 묶음을 펼치지 않는다', () => {
     const x = xdata('fill', [1, 0, TABLE_CELL_LIMIT, 1, -1], [1000, 1000]);
-    x.items.splice(4, 0, { code: 1000, value: 'rowh' }, { code: 1071, value: 1 }, { code: 1040, value: 5 }, { code: 1000, value: 'colw' }, { code: 1071, value: 1 }, { code: 1040, value: 10 });
+    x.items.splice(4, 0, { code: 1000, value: 'rowh' }, { code: 1071, value: 1 }, { code: 1040, value: 5 }, { code: 1000, value: 'colw' }, { code: 1071, value: 1 }, { code: 1040, value: 10 }, { code: 1000, value: 'text' }, { code: 1071, value: 0 });
     const e = { type: 'INSERT', xdata: [x] } as unknown as InsertEntity;
     const set = vi.spyOn(Map.prototype, 'set');
     try {

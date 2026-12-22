@@ -287,7 +287,7 @@ export function startEditor(root: HTMLElement): EditorActions {
         ['Ctrl+2 · Ctrl+8 · Ctrl+0 · Ctrl+K · Ctrl+I · Ctrl+H(Ctrl+Shift+A)', '디자인센터 · 빠른 계산기 · 전체 화면 · 하이퍼링크 삽입 · 좌표 표시 방식 · 그룹 선택 켜기·끄기'],
         ['Ctrl+Tab · Ctrl+PgUp/PgDn', '다음 도면 · 배치 전환'],
         ['Delete · Backspace', '고른 객체 지우기(도면 탭에서는 Delete가 그 도면 닫기 — 저장하지 않은 변경이 있으면 묻는다)'],
-        ['터치', '한 손가락 = 이동, 두 손가락 = 확대·축소, 탭 = 선택, 길게 누르기 = 정밀 조준(보기 모드와 명령이 점·객체를 물을 때 — 그 밖에는 안드로이드 바로 가기 메뉴)'],
+        ['터치', '한 손가락 = 이동, 두 손가락 = 확대·축소, 탭 = 선택, 길게 누르기 = 정밀 조준(보기 모드와 명령이 점·객체를 물을 때 — 그 밖에는 바로 가기 메뉴)'],
       ];
       const cmds = [...app.commands.values()]
         .filter((c) => !['MEASURERADIUS', 'ZOOMIN', 'ZOOMOUT', 'GRIPEDIT'].includes(c.name))
