@@ -132,11 +132,11 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
     return out;
   };
 
-  it('누름 사건 이름 29(17파일 — 표 #1~#29) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
+  it('누름 사건 이름 30(17파일 — 표 #1~#29, 746차 명령행 완료·취소 단추 묶음은 #4와 같은 기본 동작 막기뿐) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
     expect(count(/'(?:pointerdown|mousedown|touchstart)'/g)).toEqual({
       'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 2,
-      'src/app/commandline.ts': 2,
+      'src/app/commandline.ts': 3,
       'src/app/compare-ui.ts': 1,
       'src/app/designcenter.ts': 3,
       'src/app/editcmds2-qp.ts': 1,
@@ -159,7 +159,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
 
   it('고친 셋(표 #4·#5·#23): 명령행 mousedown은 기본 동작 막기뿐, 대화 상자 막 누르기는 닫지 않고 click이 닫는다', () => {
     const cl = SRC.get('src/app/commandline.ts')!;
-    expect(cl.match(/\.addEventListener\('mousedown', \(ev\) => ev\.preventDefault\(\)\);/g)).toHaveLength(2);
+    expect(cl.match(/\.addEventListener\('mousedown', \(ev\) => ev\.preventDefault\(\)\);/g)).toHaveLength(3);
     expect(cl).toContain('this.host.keyword(key);');
     expect(cl).toContain('this.submit(it.name);');
     const dom = SRC.get('src/app/ui/dom.ts')!;

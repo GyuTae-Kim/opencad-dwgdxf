@@ -657,6 +657,13 @@ const FN_FILL: Record<string, Fill & { file: string }> = {
     values: ['\u0001색상\u0002 \u0001선종류\u0002', '\u0001없음\u0002'],
     pins: ["{ bit: SBL_COLOR, label: '색상' }", "{ bit: SBL_LINETYPE, label: '선종류' }", "map((p) => tr(p.label));", "return s.length ? s.join(' ') : tr('없음');"],
   },
+  // DWG로 저장할 때 묻지 않고 뺀 객체의 이름과 개수(746차 — 이름마다 옮긴 뒤 통째 틀을 옮긴다)
+  'app/save.ts|unseenDropNote': {
+    file: 'app/saveloss.ts',
+    kind: '앱 낱말',
+    values: ['\u00012D 도면 그림에 쓰지 않는 객체 28개는 저장하지 못했습니다(\u0001재료\u0002 3, \u0001비주얼 스타일\u0002 25). 도면 그림은 그대로입니다.\u0002'],
+    pins: ["VISUALSTYLE: '비주얼 스타일', MATERIAL: '재료'", '${UNSEEN_OBJECTS[t] ? tr(UNSEEN_OBJECTS[t]) : t} ${n}'],
+  },
   'app/modify.ts|projLabel': { file: 'app/modify.ts', kind: '앱 낱말', values: ['없음', '뷰', 'UCS'], pins: ["const projLabel = () => (proj === 0 ? '없음' : proj === 2 ? '뷰' : 'UCS');"] },
   'app/propcmds.ts|days': { file: 'app/propcmds.ts', kind: '앱 낱말', values: ['1일 00:00:00', '-'], pins: ['return `${Math.floor(s / 86400)}일 ', "return '-';"] },
   // 동기화한 참조 수(본문의 한글은 명령행 글 — 돌려주는 것은 수)
@@ -682,6 +689,7 @@ const TR_CALLERS: readonly (readonly [string, string])[] = [
   ['app/layerstate-cmd.ts', '${maskText(mask, uiText)}'],
   ['app/layerstate-tools.ts', '${activeSettingsText(getSetByLayerMode(), uiText)}'],
   ['app/express-draw.ts', '${redirModeText(redirMode, uiText)}'],
+  ['app/save.ts', '${unseenDropNote(w, uiText) ?? '],
 ];
 // 결과 줄의 식 가운데 소스 글로 값을 뽑지 못하는 것(338차 FILL 표에 더함 — 파일|식)
 Object.assign(FILL, {

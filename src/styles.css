@@ -568,6 +568,20 @@ button {
   color: var(--text);
   font: inherit;
 }
+/* 명령행의 Enter·Esc 단추(746차): 손가락 기기에서 물음이 있을 때만(아래 손가락 기기 덩이) */
+.cmd-keys {
+  display: none;
+  gap: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.cmd-keys .btn {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: 14px var(--font);
+}
 .cmd-suggest {
   position: absolute;
   bottom: 100%;
@@ -955,6 +969,13 @@ table.grid tr.clickable {
 }
 .btn:hover {
   background: var(--bg-hover);
+}
+/* 꺼진 단추와 대화 상자의 꺼진 칸(746차 — 켜진 것과 똑같이 보여 플롯 창 「윈도우(O)<」를 눌러도 아무 일이 없는 까닭을 알 수 없었다). 체크·라디오는 브라우저가 흐리게 그린다 */
+.btn:disabled,
+.dialog :is(input:not([type='checkbox'], [type='radio']), select, textarea):disabled {
+  background: var(--bg-ribbon);
+  opacity: 0.45;
+  cursor: default;
 }
 .btn.primary {
   border-color: var(--bg-active);
@@ -2136,9 +2157,6 @@ button.aci.on {
   flex-wrap: wrap;
   gap: 6px;
 }
-.polar-add-btns .btn:disabled {
-  opacity: 0.5;
-}
 .polar-add-msg {
   min-height: 16px;
   font-size: 12px;
@@ -2478,6 +2496,9 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
 }
 @media (pointer: coarse) {
   #app:not(.view-mode) .mode-btn.edit-only {
+    display: inline-flex;
+  }
+  .cmd-keys {
     display: inline-flex;
   }
 }

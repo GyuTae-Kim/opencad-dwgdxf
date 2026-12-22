@@ -1034,6 +1034,7 @@ export class Shell implements UiHooks {
       else this.fileInput.accept = FILE_ACCEPT;
       // 마우스·키보드를 붙이면 눈 단추(손가락 기기의 편집 화면에서만 보임)가 숨는다 — 그 단추의 초점이 문서로 빠지지 않게(436차)
       this.modeRefocus();
+      this.app.cmd.leaveKeys();
     });
     this.title = h('div', { class: 'titlebar' });
     this.ribbonTabs = h('div', { class: 'ribbon-tabs', role: 'tablist' });

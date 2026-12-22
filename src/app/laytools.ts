@@ -123,6 +123,7 @@ export function registerLayerToolCommands(app: App): void {
   app.register({
     name: 'LAYMCH',
     title: '도면층 일치',
+    deselect: true,
     async run(ctx) {
       const st = app.active!;
       // 잠긴 도면층의 객체는 빼고 알린다(643차 — 다른 편집 명령과 같은 `unlockedOnly`; 전에는 잠긴 객체의 도면층을 바꿨다). LAYCUR도 같다
@@ -142,6 +143,7 @@ export function registerLayerToolCommands(app: App): void {
   app.register({
     name: 'LAYCUR',
     title: '객체를 현재 도면층으로',
+    deselect: true,
     async run(ctx) {
       const st = app.active!;
       const hs = unlockedOnly(app, await ctx.getSelection('현재 도면층으로 변경할 객체 선택:'));

@@ -512,9 +512,11 @@ export class App {
         const again = this.repeatName;
         if (again) void this.run(again);
       },
+      selecting: () => this.request?.kind === 'select',
     });
     // 도면 위 측정 결과 글·커서 툴팁이 비킬 떠 있는 판: 명령행과 셸이 더하는 것(휴대폰 보기 모드의 측정 띠·특성 시트)
     this.view.covers = () => coverBoxes(this.view.el, [this.cmd.el, ...this.coverEls]);
+    this.view.fitCover = () => coverBoxes(this.view.el, [this.cmd.el])[0] ?? null;
     this.view.on({
       move: (w, s, ev) => this.onMove(w, s, ev),
       down: (w, s, ev) => this.onDown(w, s, ev),
