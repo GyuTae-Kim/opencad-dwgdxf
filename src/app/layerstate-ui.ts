@@ -56,6 +56,7 @@ const STYLE = `
 .lst-main{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start}
 .lst-side{display:flex;flex-direction:column;gap:6px;min-width:150px}
 .lst-side .ltx-btn{text-align:left}
+@media (max-width:759.98px){.lst-main{display:flex;flex-wrap:wrap}.lst-main > .ltx-list{flex:1 1 min-content;max-width:100%}.lst-side{flex:0 0 auto}}
 .lst-props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(6,auto);grid-auto-flow:column;gap:2px 14px;margin-top:4px}
 .lst-sec{border:1px solid var(--border-soft);border-radius:4px;padding:6px 10px 8px;margin-top:8px}
 .lst-sec legend{padding:0 4px;color:var(--text-dim);font-size:12px}

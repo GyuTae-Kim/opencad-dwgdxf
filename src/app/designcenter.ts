@@ -71,8 +71,9 @@ const STYLE = `
 .dc-bottom{display:flex;gap:8px;padding:6px;border-top:1px solid var(--border);align-items:stretch;height:118px;flex:none}
 .dc-bottom canvas{width:140px;height:104px;background:var(--canvas-model);border-radius:4px;flex:none}
 .dc-desc{flex:1;overflow:auto;color:var(--text-dim);line-height:1.5}
-.dc-foot{display:flex;align-items:center;gap:6px;padding:6px 8px;border-top:1px solid var(--border)}
-.dc-foot .st{flex:1;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-top:1px solid var(--border)}
+.dc-foot .st{flex:1 1 200px;color:var(--text-dim);overflow-wrap:anywhere}
+.dc-foot .st + .btn{margin-left:auto}
 .dc-empty{color:var(--text-faint);padding:12px}
 `;
 

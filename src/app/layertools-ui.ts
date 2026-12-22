@@ -29,7 +29,7 @@ const STYLE = `
 .ltx-btn:hover:not(:disabled){background:var(--bg-hover)}
 .ltx-btn:disabled{opacity:.45;cursor:default}
 .ltx-table{width:100%;border-collapse:collapse;font-size:12px}
-.ltx-table th{text-align:left;font-weight:600;color:var(--text-dim);padding:3px 6px;border-bottom:1px solid var(--border-soft);position:sticky;top:0;background:var(--bg-input)}
+.ltx-table th{overflow-wrap:normal;text-align:left;font-weight:600;color:var(--text-dim);padding:3px 6px;border-bottom:1px solid var(--border-soft);position:sticky;top:0;background:var(--bg-input)}
 .ltx-table td{padding:2px 6px;white-space:nowrap}
 .ltx-table tr.sel td{background:var(--bg-active);color:#fff}
 .ltx-table tr:hover td{background:var(--bg-hover)}

@@ -955,6 +955,7 @@
   "tests/ui/buttons409.test.ts": 1794,
   "tests/ui/contextlost408.test.ts": 948,
   "tests/ui/contrast359.test.ts": 113,
+  "tests/ui/dialogfit744.test.ts": 360,
   "tests/ui/doubletap405.test.ts": 1888,
   "tests/ui/dragdrop401.test.ts": 1144,
   "tests/ui/errorid354.test.ts": 2906,

@@ -534,7 +534,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         i.addEventListener('keydown', (ev) => ev.stopPropagation());
         // 숫자가 아니면 테두리 색만이 아니라 칸 줄 아래 글(있는 틀 「{0}: 숫자를 입력하십시오.」 — 이름표는 화면 언어, 바로 읽히는 알림)로 알리고
         // 그 칸에 잇는다(aria-invalid·aria-describedby — 354차, WCAG 3.3.1). 맞는 값이면 뗀다. 대화 상자에는 한 탭 쪽만 있어 변수 이름이 id로 겹치지 않는다
-        const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}`, style: 'grid-column:1/-1' });
+        const bad = h('span', { class: 'form-error', role: 'alert', id: `ds-error-${f.v}` });
         i.addEventListener('change', () => {
           if (f.kind === 'text') return set(i.value);
           // 숫자 칸 읽기 parseDecimal(403차 — 전에는 Number가 빈 칸을 0으로·0x10을 16으로 조용히 썼고 전각 ３을 거절했다)
@@ -561,7 +561,7 @@ function tabPanel(st: DocState, vars: Vars, tab: VarField[], change: () => void,
         el = i;
       }
     }
-    const row = h('label', { class: 'form-row', style: 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:3px 0' }, h('span', {}, f.label), el);
+    const row = h('label', { class: 'form-row ds-row' }, h('span', {}, f.label), el);
     // 받지 않은 글을 되놓고 같은 알림을 다시 단다(429차 — 칸 처리기를 한 번 부른다. 줄에 붙은 뒤라 오류 글이 칸 바로 뒤에 선다)
     const kept = typed.get(f.v);
     if (kept !== undefined) {
@@ -617,12 +617,12 @@ function editDialog(app: App, title: string, base: DimStyle | undefined, start: 
         const c = h('input', { type: 'checkbox', 'aria-label': '주석(축척은 주석 축척을 따름)' }) as HTMLInputElement;
         c.checked = !!anno;
         c.addEventListener('change', () => (anno = c.checked));
-        p.append(h('label', { class: 'form-row', style: 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:3px 0' }, h('span', {}, '주석(축척은 주석 축척을 따름)'), c));
+        p.append(h('label', { class: 'form-row ds-row' }, h('span', {}, '주석(축척은 주석 축척을 따름)'), c));
       }
       panel.replaceChildren(p);
     };
     showTab(active);
-    const body = h('div', { style: 'display:grid;grid-template-columns:minmax(300px,1fr) 240px;gap:12px;align-items:start' }, h('div', {}, tabs, panel), h('div', {}, h('div', { style: 'color:var(--text-dim);margin-bottom:4px' }, '미리보기'), canvas));
+    const body = h('div', { class: 'dlg-cols', style: '--cols:minmax(300px,1fr) 240px' }, h('div', {}, tabs, panel), h('div', {}, h('div', { style: 'color:var(--text-dim);margin-bottom:4px' }, '미리보기'), canvas));
     const back = dialog(title, body, [
       { label: '취소', run: () => ((done = true), resolve(null)) },
       { label: '확인', primary: true, run: () => ((done = true), resolve({ vars, annotative: anno })) },
@@ -1005,7 +1005,7 @@ export function registerDimStyleCommands(app: App): void {
         render();
       };
       const btn = (label: string, run: () => void) => {
-        const b = h('button', { class: 'btn', type: 'button', style: 'width:100%;margin-bottom:4px' }, label);
+        const b = h('button', { class: 'btn', type: 'button' }, label);
         b.addEventListener('click', run);
         return b;
       };
@@ -1015,12 +1015,12 @@ export function registerDimStyleCommands(app: App): void {
         head,
         h(
           'div',
-          { style: 'display:grid;grid-template-columns:minmax(160px,1fr) 240px 120px;gap:10px;align-items:start' },
+          { class: 'dlg-cols', style: '--cols:minmax(160px,1fr) 240px minmax(120px,max-content);gap:10px' },
           h('div', {}, h('div', { style: 'color:var(--text-dim);margin-bottom:2px' }, '스타일'), list, h('div', { style: 'margin-top:6px;display:flex;gap:6px;align-items:center' }, h('span', { style: 'color:var(--text-dim)' }, '리스트'), filterSel)),
           h('div', {}, h('div', { style: 'color:var(--text-dim);margin-bottom:2px' }, '미리보기'), canvas, desc),
           h(
             'div',
-            {},
+            { class: 'dlg-acts' },
             btn('현재로 설정', () => void setCurrent()),
             btn('새로 만들기...', () => void create()),
             btn('수정...', () => void modify()),
