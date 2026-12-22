@@ -4,6 +4,7 @@
  */
 import type { CadDocument, Entity, InsertEntity } from '../core/model';
 import { tableKey } from '../core/model';
+import { withNested } from './nested';
 import { csvSafe } from './util/csv';
 
 export interface ExtractOptions {
@@ -15,12 +16,19 @@ export interface ExtractOptions {
   layer: boolean;
   /** 같은 행을 묶어 개수로 */
   combine: boolean;
+  /** 블록 안의 객체도(749차 — 배열의 항목 포함. 객체마다 그 블록이 놓인 수만큼) */
+  nested?: boolean;
 }
 
 export interface ExtractResult {
   columns: string[];
   rows: string[][];
+  /** 묶지 않기로 했으나 블록 안의 객체까지 펼치면 이만큼이라 같은 행을 묶었다(749차 — 겹겹이 든 블록은 수십 KB 도면에서도 수억 행이 된다) */
+  grouped?: number;
 }
+
+/** 블록 안의 객체를 펼쳐 따로따로 행으로 두는 한도 */
+const EXPAND_ROWS = 1_000_000;
 
 /** 블록 참조의 보이는 이름(익명 동적 블록이면 본래 이름) */
 export function blockDisplayName(doc: CadDocument, e: InsertEntity): string {
@@ -64,17 +72,22 @@ export function kindName(type: string): string {
 
 /** word: 열 머리글·종류 이름을 화면 언어로 옮기는 함수(741차 — 앱은 uiText, 도면에 그리는 표는 drawnText). 없으면 한국어 */
 export function extractData(doc: CadDocument, entities: readonly Entity[], opt: ExtractOptions, word: (ko: string) => string = (ko) => ko): ExtractResult {
-  const list = opt.blocksOnly ? entities.filter((e): e is InsertEntity => e.type === 'INSERT') : entities;
+  const found = opt.nested ? withNested(doc, entities) : entities.map((e) => ({ e, n: 1 }));
+  // 이름 없는 블록(배열의 *U12)은 행으로 두지 않는다 — 블록 안의 객체를 넣으면 그 항목이 센다(749차)
+  const list = opt.blocksOnly ? found.filter(({ e }) => e.type === 'INSERT' && !blockDisplayName(doc, e).startsWith('*')) : found;
   // 속성 태그(처음 나온 순서)
   const tags: string[] = [];
   if (opt.attributes)
-    for (const e of list)
+    for (const { e } of list)
       if (e.type === 'INSERT')
         for (const a of e.attribs) {
           const t = a.tag?.toUpperCase();
           if (t && !tags.includes(t)) tags.push(t);
         }
-  const heads = [opt.combine ? '개수' : null, opt.blocksOnly ? '이름' : '종류', opt.blocksOnly ? null : '이름', opt.layer ? '도면층' : null].filter((c): c is string => c !== null);
+  const total = list.reduce((t, x) => t + x.n, 0);
+  const grouped = !opt.combine && !!opt.nested && total > Math.max(EXPAND_ROWS, entities.length);
+  const combine = opt.combine || grouped;
+  const heads = [combine ? '개수' : null, opt.blocksOnly ? '이름' : '종류', opt.blocksOnly ? null : '이름', opt.layer ? '도면층' : null].filter((c): c is string => c !== null);
   const columns = [...heads.map(word), ...tags];
   // 종류 이름은 종류마다 한 번만 옮긴다(객체 수십만 개)
   const kinds = new Map<string, string>();
@@ -93,27 +106,26 @@ export function extractData(doc: CadDocument, entities: readonly Entity[], opt: 
     const head = opt.blocksOnly ? [name] : [kindOf(e.type), name];
     return [...head, ...(opt.layer ? [e.layer] : []), ...vals];
   };
-  const raw = list.map(rowsOf);
-  let rows: string[][];
-  if (opt.combine) {
-    const count = new Map<string, { row: string[]; n: number }>();
-    for (const r of raw) {
-      const k = JSON.stringify(r);
-      const c = count.get(k);
-      if (c) c.n++;
-      else count.set(k, { row: r, n: 1 });
-    }
-    rows = [...count.values()].map((c) => [String(c.n), ...c.row]);
-  } else rows = raw;
-  const off = opt.combine ? 1 : 0;
-  rows.sort((a, b) => {
-    for (let i = off; i < a.length; i++) {
-      const d = (a[i] ?? '').localeCompare(b[i] ?? '', 'ko', { numeric: true });
+  const count = new Map<string, { row: string[]; n: number }>();
+  for (const { e, n } of list) {
+    const row = rowsOf(e);
+    const k = JSON.stringify(row);
+    const c = count.get(k);
+    if (c) c.n += n;
+    else if (n) count.set(k, { row, n });
+  }
+  const groups = [...count.values()].sort((a, b) => {
+    for (let i = 0; i < a.row.length; i++) {
+      const d = (a.row[i] ?? '').localeCompare(b.row[i] ?? '', 'ko', { numeric: true });
       if (d) return d;
     }
     return 0;
   });
-  return { columns, rows };
+  const rows: string[][] = [];
+  for (const c of groups)
+    if (combine) rows.push([String(c.n), ...c.row]);
+    else for (let i = 0; i < c.n; i++) rows.push(c.row);
+  return grouped ? { columns, rows, grouped: total } : { columns, rows };
 }
 
 /** CSV(엑셀이 한글을 알아보도록 BOM과 CRLF). 수식 머리 칸은 작은따옴표로 시작(376차 csvSafe — 도면층·블록 이름·속성 값은 남이 만든 글) */

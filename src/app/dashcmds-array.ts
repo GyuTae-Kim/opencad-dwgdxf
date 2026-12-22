@@ -3,6 +3,7 @@
  * 직사각형: 행 수 → 열 수 → 행 사이 거리(또는 단위 셀) → 열 사이 거리. 원형: 중심점(또는 기준) → 항목 수 → 채울 각도 → 회전 여부.
  * 직사각형은 SNAPANG(스냅 회전 각도) 방향으로 놓는다. 항목은 각자 따로 만든다(연관 배열이 아니다).
  */
+import { snapAngleOf } from '../io/vportsnap';
 import type { Entity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { polarArrayBasePoint } from '../edit/geom/array';
@@ -97,8 +98,7 @@ export function registerDashArrayCommand(app: App): void {
           }
         } else if (rows > 1) dy = await askDistance(ctx, '행 사이의 거리 입력 (---):');
         else dx = await askDistance(ctx, '열 사이의 거리 지정 (|||):');
-        const snapang = Number(doc.header.get('$SNAPANG') ?? 0) || 0;
-        for (const o of rectArrayOffsets(rows, cols, dy, dx, snapang)) pushAll(results, transformList(st, hs, translate(o.x, o.y), true));
+        for (const o of rectArrayOffsets(rows, cols, dy, dx, snapAngleOf(doc))) pushAll(results, transformList(st, hs, translate(o.x, o.y), true));
         count = rows * cols;
       } else {
         // 회전하지 않을 때 옮기는 기준: 기준(B)으로 준 점, 없으면 마지막으로 고른 객체의 기본 기준점(166차 — -ARRAY·Array 대화 상자 도움말),

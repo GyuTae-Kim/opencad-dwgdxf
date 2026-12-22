@@ -27,6 +27,7 @@ import { ScaleIndex, attribHeightK, explodeView, factorOf } from '../edit/annosc
 import type { App, CommandContext } from './app';
 import { scaleForSpace } from './annoscale-core';
 import { userBlocks } from './blocks';
+import { tellMinsert } from './count';
 import { insertPointFor } from './dashcmds-insert';
 import { addEntities, currentElevation, currentProps } from './draw';
 import { baseName, download } from './export';
@@ -342,16 +343,17 @@ export function registerUtil2BlockCommands(app: App): void {
         scope = '지금 공간 전체';
       }
       const ents = hs.map((x) => st.doc.entityIndex.get(x)).filter((e): e is Entity => !!e);
-      const rows = countBlocks(st.doc, ents, true);
+      const rows = countBlocks(st.doc, ents);
       app.clearSelection();
       if (!rows.length) {
         ctx.print(`${scope}에 블록 참조가 없습니다.`);
         return;
       }
       const w = Math.max(16, ...rows.map((r) => textWidth(r.name) + 2));
-      ctx.print(`블록${'.'.repeat(Math.max(2, w - 4))}${uiText('개수').padStart(4)} (${uiText(scope)}, 중첩 포함)`, 'res');
+      ctx.print(`블록${'.'.repeat(Math.max(2, w - 4))}${uiText('개수').padStart(4)} (${uiText(scope)}, 중첩 제외)`, 'res');
       ctx.print('-'.repeat(w + 6), 'res');
       for (const r of rows) ctx.print(`${padWide(ft(r.name), w)}${String(r.count).padStart(6)}`, 'res');
+      tellMinsert(ctx, ents);
     },
   });
 

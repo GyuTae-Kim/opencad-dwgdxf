@@ -37,16 +37,12 @@ describe('속성 동기화(ATTSYNC)', () => {
 });
 
 describe('BCOUNT', () => {
-  it('중첩 블록은 바깥 참조 수만큼 센다', () => {
+  it('고른 참조만 세고 블록 안의 참조는 세지 않는다(749차 — Autodesk BCOUNT 도움말)', () => {
     const { doc, h } = setup();
     addBlock(doc, h, 'BOLT', [circle(h(), 0, 0, 1)]);
     addBlock(doc, h, 'PLATE', [line(h(), 0, 0, 10, 0), insert(h(), 'BOLT', 1, 1), insert(h(), 'BOLT', 9, 1)]);
     const ents = [insert(h(), 'PLATE', 0, 0), insert(h(), 'PLATE', 20, 0), insert(h(), 'BOLT', 50, 0), line(h(), 0, 0, 1, 1)];
-    expect(countBlocks(doc, ents, true)).toEqual([
-      { name: 'BOLT', count: 5 },
-      { name: 'PLATE', count: 2 },
-    ]);
-    expect(countBlocks(doc, ents, false)).toEqual([
+    expect(countBlocks(doc, ents)).toEqual([
       { name: 'PLATE', count: 2 },
       { name: 'BOLT', count: 1 },
     ]);

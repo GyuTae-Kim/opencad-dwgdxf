@@ -346,7 +346,7 @@ export class TableWriter {
     d.B(0);
     d.B(snap.style);
     d.BS(snap.pair);
-    d.BD(0);
+    d.BD(v.snapAngle ?? 0);
     d.RD2(v.snapBase);
     d.RD2(v.snapSpacing);
     if (ver >= R2000) {

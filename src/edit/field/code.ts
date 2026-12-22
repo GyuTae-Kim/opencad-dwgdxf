@@ -44,7 +44,8 @@ function closeOf(s: string, i: number): number {
 export function parseFieldCode(code: string): FieldPart {
   const inner = code.slice(2, -2).trim();
   const m = /^\\([A-Za-z_][\w.]*)\s*([\s\S]*)$/.exec(inner);
-  const evaluator = m ? m[1]! : '';
+  // AutoCAD는 평가기 이름 뒤에 판 번호를 붙여 저장하기도 한다(`\AcObjProp.16.2`·`\AcVar.17.0` — 749차)
+  const evaluator = m ? m[1]!.replace(/(?:\.\d+)+$/, '') : '';
   let rest = m ? m[2]! : inner;
   let format = '';
   // 형식 \f "…"(마지막 것)
@@ -88,7 +89,7 @@ export function countFields(s: string): number {
 
 /** 객체 필드의 객체 핸들(Object(%<\_ObjId H>%)) */
 export function objectHandleOf(body: string): string | null {
-  const m = /Object\(\s*%<\\_ObjId\s+([0-9A-Fa-f]+)\s*>%\s*\)/.exec(body);
+  const m = /Object\(\s*%<\\_ObjId\s+([0-9A-Fa-f]+)\s*>%\s*(?:,\s*\d+\s*)?\)/.exec(body);
   return m ? m[1]!.toUpperCase() : null;
 }
 

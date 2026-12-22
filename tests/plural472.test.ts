@@ -55,8 +55,8 @@ const FIXED: ReadonlyArray<readonly [string, number, readonly string[]]> = [
   ['블록 참조 {0}개를 외부 참조 {1}({2})(으)로 바꿨습니다. 속성이 있던 참조 {3}개는 속성이 없어졌습니다. 블록 정의 {4}을(를) 소거했습니다.', 3, ['3', 'PART', 'part.dwg', '', 'PART']],
   ['외부 참조 "{0}"을(를) 결합했습니다(객체 {1}개, 중첩 참조 {2}개는 빠짐).', 2, ['PART', '4']],
   ['외부 참조 "{0}"을(를) 결합했습니다(객체 {1}개, 옮기지 못한 객체 {2}개, 중첩 참조 {3}개는 빠짐).', 3, ['PART', '4', '2']],
-  ['블록 {0}종, 참조 {1}개({2}).', 1, ['3', '', 'ALL']],
-  ['블록 {0}종, 참조 {1}개({2}).', 0, ['', '5', 'ALL']],
+  ['블록 {0}종, 참조 {1}개({2}, 중첩 포함).', 1, ['3', '', 'ALL']],
+  ['블록 {0}종, 참조 {1}개({2}, 중첩 포함).', 0, ['', '5', 'ALL']],
   ['외부 참조 {0}개, 이미지 {1}개, 스타일 글꼴 {2}개의 경로를 바꿨습니다. 브라우저는 파일을 이름으로 다시 연결하므로 화면은 그대로입니다.', 0, ['', '2', '3']],
 ];
 /** 바뀐 영어·독일어 값(열쇠 → 값) — 1에서도 맞는 꼴 */
@@ -65,14 +65,14 @@ const WANT: Readonly<Record<'en' | 'de', Readonly<Record<string, string>>>> = {
     'ATTSYNC 완료: 블록 {0}의 참조 {1}개(바뀐 참조 {2}개).': 'ATTSYNC complete: {1} reference(s) in block {0} ({2} replaced reference(s)).',
     '{0}개의 속성이 선택됨.': '{0} attribute(s) selected.',
     '속성 {0}개를 바꿨습니다.{1}{2}': 'Changed {0} attribute(s).{1}{2}',
-    '블록 {0}종, 참조 {1}개({2}).': 'Blocks: {0} kind(s), {1} reference(s) ({2}).',
+    '블록 {0}종, 참조 {1}개({2}, 중첩 포함).': 'Blocks: {0} kind(s), {1} reference(s) ({2}, including nested).',
     '블록 {0}개의 속성(태그 {1}개)을 {2}(으)로 내보냈습니다. 값을 고친 뒤 ATTIN으로 다시 읽으십시오.': 'Exported the attributes of {0} block(s) ({1} tag(s)) to {2}. Correct the values, then read them back with ATTIN.',
     '블록 {0}이(가) 자신을 참조합니다.': 'Block {0} refers to itself.',
   },
   de: {
     '{0}개의 속성이 선택됨.': '{0} Attribut(e) ausgewählt.',
     '남은 태그 {0}개({1})': 'Verbleibende Tags: {0} ({1})',
-    '블록 {0}종, 참조 {1}개({2}).': 'Blöcke: {0} Art(en), {1} Referenz(en) ({2}).',
+    '블록 {0}종, 참조 {1}개({2}, 중첩 포함).': 'Blöcke: {0} Art(en), {1} Referenz(en) ({2}, mit verschachtelten).',
     '태그 {0}이(가) 이미 있습니다.': 'Tag {0} ist bereits vorhanden.',
   },
 };
@@ -118,7 +118,7 @@ describe('472차 수에 따른 말 꼴 — 블록 참조·속성 갈래(참조·
   it('라) 뜻 잘못: 태그 이름 겹침은 이름 그대로 한 태그, COUNT 「종」은 가짓수, ATTOUT {0}은 블록 수', () => {
     expect(translate('태그 WIDTH이(가) 이미 있습니다.', 'de')).toBe('Tag WIDTH ist bereits vorhanden.');
     expect(translate('태그 WIDTH이(가) 이미 있습니다.', 'en')).toBe('Tag WIDTH already exists.');
-    expect(translate('블록 1종, 참조 1개(ALL).', 'en')).toBe('Blocks: 1 kind(s), 1 reference(s) (ALL).');
+    expect(translate('블록 1종, 참조 1개(ALL, 중첩 포함).', 'en')).toBe('Blocks: 1 kind(s), 1 reference(s) (ALL, including nested).');
     expect(translate('블록 2개의 속성(태그 1개)을 att.txt(으)로 내보냈습니다. 값을 고친 뒤 ATTIN으로 다시 읽으십시오.', 'en')).toBe(
       'Exported the attributes of 2 block(s) (1 tag(s)) to att.txt. Correct the values, then read them back with ATTIN.',
     );

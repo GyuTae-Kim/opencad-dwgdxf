@@ -2,27 +2,19 @@
  * 데이터 추출: DATAEXTRACTION(DX, EATTEXT). 블록 참조의 이름·개수·속성 값(또는 모든 객체의 종류)을 모아
  * 도면에 표로 넣거나 CSV로 내려받는다. 프롬프트는 AutoCAD 2026 한국어판을 따른다.
  */
-import { tableKey } from '../core/model';
-import { type ExtractResult, extractData, toCsv } from '../edit/extract';
+import { extractData, toCsv } from '../edit/extract';
+import { isShown } from '../edit/nested';
 import { createTable, setText, tableHeight, tableWidth } from '../edit/table/model';
 import { addTableOps } from '../edit/table/ops';
 import { currentTableStyle, defaultTableStyle, isMetric } from '../edit/table/style';
 import type { App } from './app';
+import { tellHidden, tellMinsert } from './count';
+import { cellMeasure, colWidths } from './tablefit';
 import { currentElevation, currentProps } from './draw';
 import { baseName, download } from './export';
 import { form } from './ui/dom';
 import { drawnText } from './drawntext';
 import { uiFill, uiText } from './i18n-text';
-
-/** 글자 수로 어림한 열 폭. 행은 객체마다 하나일 수 있어(묶지 않은 추출) 펼쳐 넘기지 않는다(110차) */
-export function colWidths(r: ExtractResult, height: number, margin: number): number[] {
-  const width = (s: string) => [...s].reduce((w, ch) => w + (/[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 1 : 0.62), 0) * height;
-  return r.columns.map((c, i) => {
-    let m = Math.max(width(c), height * 3);
-    for (const row of r.rows) m = Math.max(m, width(row[i] ?? ''));
-    return m + margin * 2;
-  });
-}
 
 export function registerDataExtractCommands(app: App): void {
   app.register({
@@ -54,6 +46,7 @@ export function registerDataExtractCommands(app: App): void {
             { value: 'all', label: '모든 객체 종류 표시' },
           ],
         },
+        { key: 'nested', label: '블록·배열 안의 객체도 추출', type: 'check', value: true },
         { key: 'attributes', label: '블록 속성 값 열', type: 'check', value: true },
         { key: 'layer', label: '도면층 열', type: 'check', value: false },
         { key: 'combine', label: '같은 행 결합(개수 열)', type: 'check', value: true },
@@ -80,19 +73,21 @@ export function registerDataExtractCommands(app: App): void {
         const set = new Set(hs);
         ents = ents.filter((e) => set.has(e.handle));
       }
-      // 꺼지거나 동결된 도면층은 뺀다
-      ents = ents.filter((e) => {
-        const L = doc.layers.get(tableKey(e.layer));
-        return !(L && (L.off || L.frozen));
-      });
+      // 꺼지거나 동결된 도면층은 뺀다 — 뺀 수를 말한다(749차, 전에는 말없이 빠졌다)
+      if (v.kind === 'blocks') ents = ents.filter((e) => e.type === 'INSERT');
+      const picked = ents.length;
+      ents = ents.filter((e) => isShown(doc, e));
+      tellHidden(ctx, picked - ents.length);
       // 열 머리글·종류 이름은 앱 글 — 화면 언어로(741차, 전에는 어느 언어 화면에서도 한국어). CSV는 uiText, 도면에 그리는 표는 아래 drawnText
       const used = new Set<string>();
-      const collect = (word: (ko: string) => string) => extractData(doc, ents, { blocksOnly: v.kind === 'blocks', attributes: !!v.attributes, layer: !!v.layer, combine: !!v.combine }, (ko) => (used.add(ko), word(ko)));
+      const collect = (word: (ko: string) => string) => extractData(doc, ents, { blocksOnly: v.kind === 'blocks', attributes: !!v.attributes, layer: !!v.layer, combine: !!v.combine, nested: !!v.nested }, (ko) => (used.add(ko), word(ko)));
       let res = collect(uiText);
       if (!res.rows.length) {
         ctx.print(v.kind === 'blocks' ? '추출할 블록 참조가 없습니다.' : '추출할 객체가 없습니다.', 'err');
         return;
       }
+      if (res.grouped) ctx.print(`따로 두면 ${res.grouped}개 행이라 같은 행을 묶었습니다.`);
+      tellMinsert(ctx, ents);
       ctx.print(`${res.rows.length}개 행, ${res.columns.length}개 열을 추출했습니다.`);
       if (v.output === 'csv' || v.output === 'both') {
         // 내려받기 이름의 앱 낱말은 화면 언어로(739차 — 사전 틀 「{0}_데이터추출.csv」, 도면 이름은 그대로)
@@ -106,7 +101,7 @@ export function registerDataExtractCommands(app: App): void {
       const style = entry?.style ?? defaultTableStyle(isMetric(doc));
       const title = String(v.title ?? '').trim();
       let data = createTable({ cols: res.columns.length, colWidth: 10, dataRows: res.rows.length, rowLines: 1, first: title ? 'title' : 'header', second: title ? 'header' : 'data' }, style);
-      data = { ...data, colWidths: colWidths(res, style.cells.data.height, style.hMargin) };
+      data = { ...data, colWidths: colWidths(res, style.cells.data.height, style.hMargin, cellMeasure(app, doc, style)) };
       let r0 = 0;
       if (title) data = setText(data, r0++, 0, title);
       res.columns.forEach((c, i) => (data = setText(data, r0, i, c)));

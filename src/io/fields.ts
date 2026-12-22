@@ -284,7 +284,11 @@ export interface EntityFieldCodes {
   handle: string;
   /** AutoCAD가 마지막으로 평가한 값 문자열(있으면) */
   value?: string;
+  /** codes 차례의 마지막 값(없는 것은 undefined — 749차) */
+  values: (string | undefined)[];
 }
+
+const lastValue = (f: FieldObject): string | undefined => f.valueString ?? f.value?.text ?? (typeof f.value?.value === 'string' ? f.value.value : undefined);
 
 const wrap = (code: string): string => {
   const c = code.trim();
@@ -292,7 +296,7 @@ const wrap = (code: string): string => {
 };
 
 /** 필드 하나의 코드: 자식 자리(_FldIdx)·객체 자리(_ObjIdx)를 채운다 */
-function expand(doc: CadDocument, f: FieldObject, depth: number, codes: string[] | null): string {
+function expand(doc: CadDocument, f: FieldObject, depth: number, codes: string[] | null, values: (string | undefined)[] = []): string {
   let s = f.code.replace(/%<\\_ObjIdx\s+(\d+)\s*>%/g, (m, n: string) => {
     const h = f.objects[Number(n)];
     return h ? `%<\\_ObjId ${h}>%` : m;
@@ -303,6 +307,7 @@ function expand(doc: CadDocument, f: FieldObject, depth: number, codes: string[]
     if (!ch) return m;
     const code = wrap(expand(doc, ch, depth + 1, null));
     codes?.push(code);
+    if (codes) values.push(lastValue(ch));
     return code;
   });
   return s;
@@ -336,16 +341,18 @@ export function fieldCodesOf(doc: CadDocument, entity: { xdict?: string }): Enti
   const top = fieldOf(doc.objects.get(h));
   if (!top) return null;
   const codes: string[] = [];
+  const values: (string | undefined)[] = [];
   let template: string;
-  if (top.evaluator === '_text' || /%<\\_FldIdx/.test(top.code)) template = expand(doc, top, 0, codes);
+  if (top.evaluator === '_text' || /%<\\_FldIdx/.test(top.code)) template = expand(doc, top, 0, codes, values);
   else {
     template = wrap(expand(doc, top, 0, null));
     codes.push(template);
+    values.push(lastValue(top));
   }
   if (!codes.length) return null;
   // R2007 이전 DXF는 비ASCII 문자를 \U+XXXX로 쓰고 리더는 그대로 둔다 → 앱 템플릿처럼 푼다
-  const out: EntityFieldCodes = { template: decodeCadEscapes(template), codes: codes.map(decodeCadEscapes), handle: h };
-  const v = top.valueString ?? top.value?.text ?? (typeof top.value?.value === 'string' ? top.value.value : undefined);
+  const out: EntityFieldCodes = { template: decodeCadEscapes(template), codes: codes.map(decodeCadEscapes), handle: h, values: values.map((v) => (v === undefined ? v : decodeCadEscapes(v))) };
+  const v = lastValue(top);
   if (v !== undefined) out.value = decodeCadEscapes(v);
   return out;
 }

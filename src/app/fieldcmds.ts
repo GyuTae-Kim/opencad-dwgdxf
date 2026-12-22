@@ -112,18 +112,20 @@ export function fieldUpdateOps(
   handles?: Iterable<string>,
   fileName?: string,
   auto = false,
-): { ops: EditOp[]; found: number; updated: number; stale: number } {
+): { ops: EditOp[]; found: number; updated: number; stale: number; kept: number } {
   const ctx = fieldContext(st, fileName);
   const ops: EditOp[] = [];
   let found = 0;
   let updated = 0;
   let stale = 0;
+  let kept = 0;
   const visit = (block: string, e: Entity) => {
     const r = updateEntityFields(e, ctx, { auto });
     found += r.fields;
     stale += r.stale;
+    kept += r.kept;
     // AutoCAD처럼 다시 계산한 필드를 모두 센다(값이 같아도)
-    if (!r.stale) updated += r.fields;
+    if (!r.stale) updated += r.fields - r.kept;
     if (r.changed) ops.push({ kind: 'modify', block, before: e, after: r.entity });
   };
   if (handles) {
@@ -133,7 +135,7 @@ export function fieldUpdateOps(
       if (e && b) visit(b, e);
     }
   } else for (const [k, b] of st.doc.blocks) for (const e of b.entities) visit(k, e);
-  return { ops, found, updated, stale };
+  return { ops, found, updated, stale, kept };
 }
 
 // ---------------------------------------------------------------------------
@@ -170,6 +172,7 @@ const FIELDS: FieldDef[] = [
   { id: 'Filename', cat: 'doc', label: '파일 이름', kind: 'file' },
   { id: 'FileSize', cat: 'doc', label: '파일 크기', kind: 'size' },
   { id: 'HyperlinkBase', cat: 'doc', label: '하이퍼링크 기준', kind: 'text' },
+  { id: 'RevisionNumber', cat: 'doc', label: '수정 번호', kind: 'text' },
   { id: 'Object', cat: 'obj', label: '객체', kind: 'object' },
   { id: 'SysVar', cat: 'etc', label: '시스템 변수', kind: 'sysvar' },
 ];
@@ -192,11 +195,41 @@ const OBJECT_PROPS: { id: string; label: string }[] = [
   { id: 'Diameter', label: '지름' },
   { id: 'Angle', label: '각도' },
   { id: 'Rotation', label: '회전' },
+  { id: 'StartPoint', label: '시작점' },
+  { id: 'EndPoint', label: '끝점' },
+  { id: 'Center', label: '중심' },
+  { id: 'InsertionPoint', label: '삽입점' },
+  { id: 'Coordinates', label: '위치' },
   { id: 'Height', label: '높이' },
   { id: 'Layer', label: '도면층' },
   { id: 'Linetype', label: '선종류' },
   { id: 'TextString', label: '문자 내용' },
   { id: 'Name', label: '이름' },
+];
+
+/** 값의 종류마다 고를 수 있는 단위 형식(749차 — 전에는 늘 십진이라 건축·공학 단위나 도/분/초 도면의 특성 칸과 달랐다). 면적은 LIST처럼 피트-인치로 쓰지 않는다 */
+const LINEAR_UNITS = [
+  { value: '%lu6', label: '현재 단위' },
+  { value: '%lu2', label: '십진' },
+  { value: '%lu4', label: '건축' },
+  { value: '%lu3', label: '공학' },
+  { value: '%lu5', label: '분수' },
+  { value: '%lu1', label: '과학' },
+];
+const ANGLE_UNITS = [
+  { value: '%au5', label: '현재 단위' },
+  { value: '%au0', label: '십진 도수' },
+  { value: '%au1', label: '도/분/초' },
+  { value: '%au2', label: '그라디안' },
+  { value: '%au3', label: '라디안' },
+  { value: '%au4', label: '측량 단위' },
+];
+const AXES = [
+  { value: '%pt3', label: 'X, Y' },
+  { value: '%pt7', label: 'X, Y, Z' },
+  { value: '%pt1', label: 'X' },
+  { value: '%pt2', label: 'Y' },
+  { value: '%pt4', label: 'Z' },
 ];
 
 const TYPE_LABEL: Record<string, string> = {
@@ -217,6 +250,30 @@ const TYPE_LABEL: Record<string, string> = {
 
 const SEL_CSS = 'width:100%;box-sizing:border-box;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:3px;font:inherit';
 const IN_CSS = SEL_CSS + ';height:26px;padding:0 6px';
+
+/**
+ * 손가락 누름은 떼는 순간 객체가 골라지고, 브라우저는 그 뒤에 같은 자리로 click을 한 번 더 보낸다. 그 사이에 상자를 다시 보이면 click이 상자의 필드 목록에
+ * 떨어져 고르던 필드가 바뀐다(「객체」 → 「키워드」 — 단추 자리면 상자가 끝난다). 돌려준 함수는 마지막 누름이 손가락이면 그 click(오지 않으면 0.4초)을 기다리는 약속을 준다
+ */
+function watchTap(): () => Promise<void> | null {
+  let touch = false;
+  const seen = (e: PointerEvent) => (touch = e.pointerType !== 'mouse');
+  window.addEventListener('pointerdown', seen, true);
+  return () => {
+    window.removeEventListener('pointerdown', seen, true);
+    if (!touch) return null;
+    return new Promise((done) => {
+      const end = () => {
+        clearTimeout(late);
+        window.removeEventListener('click', end, true);
+        // 이 click이 다 지나간 뒤에
+        setTimeout(done, 0);
+      };
+      const late = setTimeout(end, 400);
+      window.addEventListener('click', end, true);
+    });
+  };
+}
 
 /**
  * 필드 대화상자. 확인하면 필드 코드(%<…>%)를 돌려준다. 객체 선택 단추는 대화상자를 잠시 숨기고 도면에서 고르게 한다.
@@ -301,7 +358,7 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
         case 'size': {
           const tc = def.kind === 'text' ? select('형식', CASES) : null;
           if (tc) opts.append(row('형식', tc));
-          if (def.kind === 'text') opts.append(h('div', { class: 'form-note' }, '문서 특성 값은 도면 머리말 변수($AUTHOR 등)에서 읽습니다. 값이 없으면 ----로 표시됩니다.'));
+          if (def.kind === 'text') opts.append(h('div', { class: 'form-note' }, '값은 도면 특성(DWGPROPS)에서 읽습니다. 값이 없으면 ----로 표시됩니다.'));
           read = () => varField(def.id, tc?.value ?? '');
           break;
         }
@@ -309,38 +366,70 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
           const who = h('div', { style: 'color:var(--text-dim)' }, objHandle ? describe(doc, objHandle) : '객체를 선택하십시오.');
           const pick = h('button', { class: 'btn', type: 'button', disabled: !ctx, title: ctx ? '' : '명령 안에서만 객체를 고를 수 있습니다' }, '객체 선택');
           const props = select('특성', []);
+          const unit = select('형식', LINEAR_UNITS);
+          const axes = select('좌표', AXES);
           const prec = select('정밀도', precisionOptions, '2');
+          const unitRow = row('형식', unit);
+          const axesRow = row('좌표', axes);
+          const precRow = row('정밀도', prec);
+          const valueOf = () => {
+            const e = objHandle ? doc.entityIndex.get(objHandle) : undefined;
+            return e && props.value ? objectProperty(e, props.value, doc) : null;
+          };
+          // 고른 특성의 값에 맞는 칸만 보인다 — 글(도면층·이름)에는 단위와 정밀도가 없다
+          const fillUnits = () => {
+            const v = valueOf();
+            const kind = v && 'num' in v ? v.kind : 'length';
+            const list = kind === 'angle' || kind === 'sweep' ? ANGLE_UNITS : kind === 'area' ? LINEAR_UNITS.filter((u) => !/[345]/.test(u.value)) : LINEAR_UNITS;
+            const keep = unit.value;
+            unit.replaceChildren(...list.map((o) => h('option', { value: o.value }, o.label)));
+            unit.value = list.some((o) => o.value === keep) ? keep : list[0]!.value;
+            const plain = !v || 'str' in v;
+            unitRow.style.display = plain ? 'none' : 'grid';
+            precRow.style.display = plain ? 'none' : 'grid';
+            axesRow.style.display = v && 'pt' in v ? 'grid' : 'none';
+          };
           const fillProps = () => {
             const e = objHandle ? doc.entityIndex.get(objHandle) : undefined;
             const keep = props.value;
             props.innerHTML = '';
-            for (const p of OBJECT_PROPS) if (e && objectProperty(e, p.id)) props.append(h('option', { value: p.id }, p.label));
+            for (const p of OBJECT_PROPS) if (e && objectProperty(e, p.id, doc)) props.append(h('option', { value: p.id }, p.label));
             if ([...props.options].some((o) => o.value === keep)) props.value = keep;
+            fillUnits();
           };
+          props.addEventListener('change', () => {
+            fillUnits();
+            update();
+          });
           pick.addEventListener('click', async () => {
             if (!ctx) return;
             back.style.display = 'none';
+            const tap = watchTap();
             try {
               const r = await ctx.getEntity('객체 선택:');
               if ('handle' in r) objHandle = r.handle;
             } catch (e) {
               if (!(e instanceof CancelError)) throw e;
             } finally {
+              who.textContent = objHandle ? describe(doc, objHandle) : '객체를 선택하십시오.';
+              fillProps();
+              update();
+              // 손가락으로 골랐으면 뒤따르는 click이 지나간 뒤에 상자를 보인다(749차)
+              const wait = tap();
+              if (wait) await wait;
               // 고르는 동안 이 도면을 닫았으면 상자를 다시 보이지 않고 닫는다(366차 — 관찰자가 null로 끝내 닫은 도면에 필드를 넣지 않는다)
               if (app.docs.includes(st)) back.style.display = '';
               else back.remove();
+              // 감춘 단추는 초점을 잃는다 — 이어서 특성을 고르게(749차)
+              (props.options.length ? props : pick).focus();
             }
-            who.textContent = objHandle ? describe(doc, objHandle) : '객체를 선택하십시오.';
-            fillProps();
-            update();
           });
           fillProps();
-          opts.append(h('div', { style: 'display:flex;gap:8px;align-items:center' }, pick, who), row('특성', props), row('정밀도', prec));
+          opts.append(h('div', { style: 'display:flex;gap:8px;align-items:center' }, pick, who), row('특성', props), unitRow, axesRow, precRow);
           read = () => {
             if (!objHandle || !props.value) return '';
-            const e = doc.entityIndex.get(objHandle);
-            const v = e ? objectProperty(e, props.value) : null;
-            const fmt = v && 'num' in v ? `%lu2%pr${prec.value}` : '';
+            const v = valueOf();
+            const fmt = !v || 'str' in v ? '' : `${unit.value}${'pt' in v ? axes.value : ''}%pr${prec.value}`;
             return objectField(objHandle, props.value, fmt);
           };
           break;
@@ -383,9 +472,10 @@ export function fieldDialog(app: App, ctx?: CommandContext, initial?: string): P
       {},
       h(
         'div',
-        { style: 'display:grid;grid-template-columns:180px 1fr;gap:12px' },
-        h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, row('필드 범주', cat), names),
-        h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, opts, row('미리보기', preview)),
+        // 좁은 화면(휴대폰)에서는 위아래 한 줄로(749차 — 전에는 390 폭에서 특성·정밀도 칸이 60px이라 고른 값이 「(없」까지만 보였다)
+        { style: 'display:flex;flex-wrap:wrap;gap:12px' },
+        h('div', { style: 'flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:6px' }, row('필드 범주', cat), names),
+        h('div', { style: 'flex:99 1 260px;min-width:0;display:flex;flex-direction:column;gap:8px' }, opts, row('미리보기', preview)),
       ),
       h('div', { style: 'margin-top:10px;color:var(--text-dim)' }, '필드 표현식:'),
       expr,
@@ -544,6 +634,7 @@ export function registerFieldCommands(app: App): void {
       const r = fieldUpdateOps(st, hs);
       ctx.print(`${r.found}개의 필드를 찾았습니다.`);
       if (r.ops.length) st.session.commit({ label: 'UPDATEFIELD', ops: r.ops });
+      if (r.kept) ctx.print(`이 앱이 셈하지 못하는 필드 ${r.kept}개는 지금 값을 그대로 두었습니다.`);
       if (r.stale) ctx.print(`다른 명령이 내용을 바꾼 문자 ${r.stale}개는 필드를 문자로 바꿨습니다.`);
       ctx.print(`${r.updated}개의 필드를 업데이트했습니다.`);
       app.clearSelection();

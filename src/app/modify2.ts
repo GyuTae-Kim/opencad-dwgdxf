@@ -18,7 +18,9 @@ import { revcloudModify } from '../edit/geom/modgeom';
 import { extrim, isExtrimEdge } from '../edit/geom/extrim';
 import { cloudPolyline, makeWipeout, outlineOf } from '../edit/geom/markup';
 import { affScale, affTranslate } from '../edit/geom/math';
-import { divideStations, measureStations, nearerToEnd } from '../edit/geom/measure';
+import { circleStart, divideStations, measureStations, nearerToEnd } from '../edit/geom/measure';
+import { isPlanarExt } from '../edit/geom/ocs';
+import { snapAngleOf } from '../io/vportsnap';
 import { type OverkillProp, overkill } from '../edit/geom/overkill';
 import { entityPath, makeSpline } from '../edit/geom/path';
 import { MTEXT_ATTACH, TEXT_JUST, isTextLike, justifyText, scaleBasePoint, textHeightOf } from '../edit/geom/textjust';
@@ -411,6 +413,7 @@ export function registerModify2Commands(app: App): void {
       pick = { e, p: r.point };
     }
     const path = entityPath(pick.e, true)!;
+    const start = pick.e.type === 'CIRCLE' && isPlanarExt(pick.e.extrusion) ? circleStart(path, snapAngleOf(doc)) : 0;
     let block: string | null = null;
     let align = true;
     const askBlock = async (): Promise<boolean> => {
@@ -435,7 +438,7 @@ export function registerModify2Commands(app: App): void {
         n = await askNumber(ctx, '세그먼트의 개수 입력', null, { int: true, min: 2, max: 32767, distance: false });
         if (typeof n !== 'number') return;
       }
-      stations = divideStations(path, n);
+      stations = divideStations(path, n, start);
     } else {
       const def = typeof m.measureLen === 'number' ? m.measureLen : null;
       let L = await askNumber(ctx, '세그먼트의 길이 지정 또는 [블록(B)]', def, { positive: true, keywords: [{ key: 'B', label: '블록' }] });
@@ -445,7 +448,7 @@ export function registerModify2Commands(app: App): void {
         if (typeof L !== 'number') return;
       }
       m.measureLen = L;
-      const list = measureStations(path, L, nearerToEnd(path, pick.p), 32768);
+      const list = measureStations(path, L, nearerToEnd(path, pick.p), 32768, start);
       if (list.length >= 32768) {
         ctx.print('세그먼트가 너무 많습니다. 길이를 늘리십시오.', 'err');
         return;

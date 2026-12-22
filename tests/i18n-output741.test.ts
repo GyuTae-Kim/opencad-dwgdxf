@@ -244,7 +244,7 @@ async function walk(lang: string): Promise<Seen> {
       await waitTitle('데이터 추출');
       select('all');
       select('both');
-      const layer = Array.from(top().querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))[1]!;
+      const layer = Array.from(top().querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))[2]!; // 블록 안의 객체 · 속성 값 열 · 도면층 열(749차에 첫 칸이 늘었다)
       layer.checked = true;
       layer.dispatchEvent(new w.Event('change', { bubbles: true }));
       top().querySelector<HTMLButtonElement>('footer .btn.primary')!.click();

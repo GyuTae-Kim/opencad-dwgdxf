@@ -1055,6 +1055,8 @@ export interface VPortRecord extends TableRecordBase {
   snapStyle?: number;
   /** 등각평면(SNAPISOPAIR — DXF 78, DWG VPORT): 0 왼쪽, 1 위, 2 오른쪽. 없으면 0(R12 DXF는 머리말 $SNAPISOPAIR) */
   snapIsoPair?: number;
+  /** 스냅 회전 각도(SNAPANG — DXF 50, DWG VPORT), 라디안. 없으면 0(R12는 머리말 $SNAPANG) */
+  snapAngle?: number;
 }
 
 export interface ViewRecord extends TableRecordBase {
