@@ -4,7 +4,7 @@
  * 손 떨림·한 손 사용자는 손가락과 마우스·키보드를 섞어 쓰고, 태블릿에 트랙패드·키보드를 붙인 사람·터치 노트북 사용자는 「손가락 기기」(pointer: coarse)로
  * 판정되기 쉽다 — 판정 하나로 마우스 길·키보드 길을 끄면 그 사람은 쓸 수 없다.
  * 가) 판정 자리 표(소스 글): 손가락 판정은 styles.css 네 덩이와 mobileview.ts isCoarse·onCoarseChange(셸이 파일 고르기 accept·처음 보기 모드에만)뿐이고,
- *     손가락 판정 CSS 덩이가 숨기는 것은 안내 글(.fine-only)뿐(outline·pointer-events 끄기 0 — 나머지는 누르는 크기), 판정으로 보이는 초점 칸은 눈 단추 하나(마),
+ *     손가락 판정 CSS 덩이가 숨기는 것은 안내 글(.fine-only)뿐(outline·pointer-events 끄기 0 — 나머지는 누르는 크기), 판정으로 보이는 초점 칸은 눈 단추와 명령행의 완료·취소 단추(746차)뿐(마),
  *     any-pointer·any-hover·hover: none·pointer: fine·ontouchstart·maxTouchPoints·userAgent 판정 0, 손가락·마우스 가르기는 사건마다(pointerType — app.ts·view.ts),
  *     mousedown 듣기는 표의 자리만(목록 줄 고르기·끌기 켜기·초점 지키기 — 손가락 톡은 브라우저의 호환 마우스 사건으로 닿는다). 새 자리는 판정하고 이 표를 고친다.
  * 나·다·라) 진짜 시작 길(src/editor.ts startEditor — gestures426·bypass431 꼴 가짜: 화면·엔진·글꼴)의 넓은 창 편집 화면에서 마우스 판정과 손가락 판정 두 상태마다
@@ -269,7 +269,7 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
     return out;
   };
 
-  it('손가락 판정은 표의 자리뿐이고, 판정 CSS 덩이는 안내 글만 숨기며(초점 칸은 눈 단추 하나), 손가락·마우스는 사건마다 가른다', () => {
+  it('손가락 판정은 표의 자리뿐이고, 판정 CSS 덩이는 안내 글만 숨기며(초점 칸은 눈 단추·명령행 단추), 손가락·마우스는 사건마다 가른다', () => {
     const fails: string[] = [];
     const want: Record<string, Record<string, number>> = {
       // styles.css @media 넷(크기·모드 단추·안내 글·보기 모드 도면층 칸), mobileview.ts isCoarse·주석 둘·onCoarseChange
@@ -281,8 +281,9 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
       // 사건마다 그 기기의 길(판정 아님): 손가락 커서·맴돌기·그립 맴돌기·창 끌기·오른쪽 끌기·고르기 거리, view.ts 손가락 몸짓
       pointerType: { 'src/app/app.ts': 15, 'src/app/view.ts': 6 },
       // 목록 줄 고르기(도면층 도구·변환·디자인센터·도면층 상태)·끌기 켜기(도면층 필터)·초점 지키기(명령행 제안 둘·글 편집기) — 톡은 호환 마우스 사건으로 닿는다
+      // 746차 명령행 2 → 3: 완료·Enter·취소 단추 묶음의 초점 지키기(기본 동작만 막는다 — 누르기는 click 그대로)
       "'mousedown'": {
-        'src/app/commandline.ts': 2,
+        'src/app/commandline.ts': 3,
         'src/app/designcenter.ts': 1,
         'src/app/layerfilter-ui.ts': 2,
         'src/app/layerstate-ui.ts': 1,
@@ -325,7 +326,7 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
     const kills = coarse.filter((r) => /display:\s*none|visibility:\s*hidden|pointer-events:\s*none|outline:\s*(?:none|0)[\s;]/.test(r.body)).map((r) => r.sel);
     if (JSON.stringify(kills) !== JSON.stringify(['.fine-only'])) fails.push(`손가락 판정 덩이가 숨기거나 끄는 규칙 ${JSON.stringify(kills)}(['.fine-only'] — 안내 글만)`);
     const shows = coarse.filter((r) => /display:\s*(?!none)[a-z-]+/.test(r.body)).map((r) => r.sel);
-    if (JSON.stringify(shows) !== JSON.stringify(['#app:not(.view-mode) .mode-btn.edit-only', '.coarse-only'])) fails.push(`손가락 판정으로 보이는 규칙 ${JSON.stringify(shows)}(눈 단추·안내 글 — 초점 칸은 눈 단추 하나, 마)가 판정 바뀜 초점을 본다)`);
+    if (JSON.stringify(shows) !== JSON.stringify(['#app:not(.view-mode) .mode-btn.edit-only', '.cmd-keys', '.coarse-only'])) fails.push(`손가락 판정으로 보이는 규칙 ${JSON.stringify(shows)}(눈 단추·명령행 완료/취소 단추·안내 글 — 초점 칸은 앞의 둘, 마)가 판정 바뀜 초점을 본다)`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);
   });
 });
@@ -477,6 +478,18 @@ describe('436차 동시 입력 — 마) 판정 바뀜·모드 단추 뒤 초점(
       pencil()?.click();
       await quiet();
       landed('연필 단추 누름(손가락 판정)', eye(), '짝 눈 단추');
+      // 6. 손가락 판정 편집 화면 — 명령행의 완료 단추에 초점, 판정이 바뀌면 단추가 숨는다 → 명령행 입력란(746차), 물음은 그대로
+      void app.run('MOVE');
+      await quiet();
+      const done = () => q<HTMLButtonElement>('.cmd-keys button');
+      done()?.focus();
+      if (document.activeElement !== done()) fails.push('물음 중 완료 단추가 초점을 받지 못함(시험 전제)');
+      setCoarse(false);
+      await quiet();
+      landed('판정 바뀜(완료 단추)', q('.cmd-input'), '명령행 입력란');
+      if (app.pendingInput?.prompt !== '객체 선택:') fails.push(`판정 바뀜이 물음을 바꿈: ${app.pendingInput?.prompt}`);
+      app.cancel();
+      await quiet();
     } finally {
       if (app.viewOnly) shell().mobile.setMode('edit');
       setCoarse(false);

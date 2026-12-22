@@ -180,6 +180,8 @@ export class CadView {
   aimEnabled: (() => boolean) | null = null;
   /** 보기 위에 떠 있는 판(명령행·휴대폰 보기 모드의 측정 띠 …)의 보기 기준 상자(앱이 넣는다). 측정 결과 글·커서 툴팁이 비킨다 */
   covers: (() => Box[]) | null = null;
+  /** 배치 맞춤 보기가 비킬 명령행의 상자(앱이 넣는다 — 746차) */
+  fitCover: (() => Box | null) | null = null;
   /** 마지막으로 그린 측정 결과 글 상자(보기 좌표 — 시험·헤드리스 확인용) */
   labelBoxes: Box[] = [];
   /** 마지막으로 그린 커서 툴팁(동적 입력 상자 포함) 상자. 없으면 null */
@@ -649,6 +651,21 @@ export class CadView {
       return;
     }
     this.zoomRect(b.minX, b.minY, b.maxX, b.maxY, remember, 0.04);
+    this.clearOfCommandLine(b.minY, b.maxX - b.minX, b.maxY - b.minY);
+  }
+
+  /**
+   * 배치(용지)를 맞춘 뒤 용지 아래가 떠 있는 명령행 밑이면 명령행 위 자리에 다시 맞춘다(746차 — 표제란이 용지 오른쪽 아래라 배치를 열 때마다 가려졌고,
+   * 이 앱의 명령행은 옮길 수 없다). 모형은 AutoCAD처럼 보기 전체에 맞춘다. 명령행이 보기의 1/3 넘게 덮는 낮은 화면(눕힌 휴대폰)은 그대로
+   */
+  private clearOfCommandLine(minY: number, w: number, h: number): void {
+    const s = this.state;
+    if (!s || s.isModel || this.msZoom()) return;
+    const top = this.fitCover?.()?.y0 ?? this.h;
+    const c = this.camera();
+    if (top < (this.h * 2) / 3 || this.h / 2 - (minY - c.cy) * c.scale <= top) return;
+    const k = fitScale(w, h, this.w, top, 0.04);
+    if (k) this.setCamera({ cx: c.cx, cy: minY + h / 2 - (this.h - top) / 2 / k, scale: clampScale(k) }, false);
   }
 
   /**
@@ -662,6 +679,7 @@ export class CadView {
       return;
     }
     this.zoomRect(r.minX, r.minY, r.maxX, r.maxY, true, 0.04);
+    this.clearOfCommandLine(r.minY, r.maxX - r.minX, r.maxY - r.minY);
   }
 
   zoomRect(x0: number, y0: number, x1: number, y1: number, remember = true, margin = 0.02): void {

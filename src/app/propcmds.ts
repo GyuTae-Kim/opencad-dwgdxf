@@ -330,6 +330,7 @@ export function registerPropCommands(app: App): void {
   app.register({
     name: 'CHPROP',
     title: '특성 변경',
+    deselect: true,
     async run(ctx) {
       // 잠긴 도면층의 객체는 빼고 알린다(643차 — 다른 편집 명령과 같은 `unlockedOnly`; 전에는 잠긴 객체의 색·도면층 등을 바꿨다)
       const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:'));
@@ -341,6 +342,7 @@ export function registerPropCommands(app: App): void {
     name: 'CHANGE',
     aliases: ['-CH'],
     title: '변경',
+    deselect: true,
     async run(ctx) {
       // 특성(P)·변경점 모두 잠긴 도면층의 객체는 빼고 알린다(643차 — 전에는 잠긴 선의 끝점까지 옮겼다)
       const hs = unlockedOnly(app, await ctx.getSelection('객체 선택:'));

@@ -218,6 +218,7 @@ const TEXT: Record<string, Case[]> = {
   '.ltx-btn': [c('', 12, 1.4, 2)],
   '.mgr-row input[type=text]': [c('', 12, 1.4, 2)],
   '.mgr-row select': [c('', 12, 1.4, 2)],
+  '.mgr-group > select': [c('', 12, 1.4, 2)],
   '.mgr-in': [c('', 12, 1.4, 2)],
   // 글 편집기 도구 띠(`font: 12px …` 줄임 꼴이라 줄 높이 normal)·좁은 꼴(32px)
   '.te-bar button': [c('', 12, NORMAL, 2)],

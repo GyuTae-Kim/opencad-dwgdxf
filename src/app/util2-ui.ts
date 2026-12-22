@@ -23,7 +23,6 @@ const CSS = `
 }
 .u2 select:focus, .u2 input:focus { border-color: var(--accent); outline: 0; }
 .u2 .btn { height: 28px; min-height: min-content; padding: 0 10px; }
-.u2 .btn[disabled] { opacity: .45; cursor: default; }
 .u2-list { border: 1px solid var(--border-soft); border-radius: 3px; background: var(--bg-input); overflow: auto; min-height: 120px; max-height: 300px; }
 .u2-list .u2-item { padding: 2px 8px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .u2-list .u2-item:hover { background: var(--bg-hover); }

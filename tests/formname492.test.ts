@@ -344,6 +344,12 @@ const KNOWN: readonly { file: string; template: string; why: string; check: bool
   { file: 'app/express-text.ts', template: '문자 {0}개를 {1}(으)로 가렸습니다.', why: 'TEXTMASK 결과 — 값마다 통째 열쇠', check: true },
   { file: 'app/layerstate-cmd.ts', template: '{0}할', why: '-LAYERSTATE 물음 조각(뒤에 이어 붙는 물음 — 478차 통째 물음 열쇠, askwhole478·askname491이 봄)', check: false },
   { file: 'app/modify2-pedit.ts', template: '결합 유형 = {0}', why: 'PEDIT 명령행 — 값마다 통째 열쇠', check: true },
+  {
+    file: 'app/saveloss.ts',
+    template: '2D 도면 그림에 쓰지 않는 객체 {0}개는 저장하지 못했습니다({1}). 도면 그림은 그대로입니다.',
+    why: '저장 뒤 「참고:」 줄 — 이름마다 tr(save.ts가 uiText를 넘김 — i18n-front337 TR_CALLERS)로 옮긴 뒤 잇는다. 네 언어 한글 0은 그 시험이 봄(746차)',
+    check: false,
+  },
   { file: 'app/sketch.ts', template: '유형 = {0} 증분 = {1} 공차 = {2}', why: 'SKETCH 명령행 — 값마다 통째 열쇠', check: true },
   { file: 'app/sketch.ts', template: '{0} {1}개가 기록되었습니다.', why: 'SKETCH 명령행 — 값마다 통째 열쇠', check: true },
   { file: 'app/tablecmds.ts', template: '{0} 문자 높이는 0보다 커야 합니다.', why: 'TABLESTYLE 확인 글 — 값마다 통째 열쇠', check: true },

@@ -14,7 +14,7 @@ const STYLE = `
 .mgr-row{display:grid;grid-template-columns:140px 1fr;align-items:center;gap:8px}
 .mgr-row.check{grid-template-columns:auto 1fr;justify-content:start}
 .mgr-row > span{color:var(--text-dim);font-size:12.5px}
-.mgr-row input[type=text],.mgr-row select,.mgr-row textarea,.mgr-in{height:28px;min-height:min-content;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;min-width:0;width:100%}
+.mgr-row input[type=text],.mgr-row select,.mgr-group > select,.mgr-row textarea,.mgr-in{height:28px;min-height:min-content;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;min-width:0;width:100%}
 .mgr-row textarea{height:auto;padding:4px 6px;resize:vertical}
 @supports (field-sizing:content){
 .mgr-row:has(> select){display:flex;flex-wrap:wrap;gap:4px 8px}

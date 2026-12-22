@@ -127,6 +127,21 @@ export function saveLossLines(losses: readonly SaveLoss[], tr: (s: string) => st
   });
 }
 
+/** 2D 도면 그림에 쓰지 않는 객체의 이름(746차 — 저장 뒤 「참고:」 줄. 이름이 없는 문서화 뷰 스타일은 종류 그대로) */
+const UNSEEN_OBJECTS: Record<string, string> = { VISUALSTYLE: '비주얼 스타일', MATERIAL: '재료', ACDBSECTIONVIEWSTYLE: '', ACDBDETAILVIEWSTYLE: '' };
+
+/**
+ * 묻지 않고 뺀 객체가 모두 2D 도면 그림에 쓰지 않는 것이면 무엇이 몇 개인지와 그림이 그대로임을 적는 글(746차), 아니면 null.
+ * 전에는 예제 도면을 손대지 않고 DWG로 저장해도 「쓸 수 없는 객체 28개를 뺐습니다」만 나와 도형이 빠진 것처럼 읽혔다(비주얼 스타일 25·재료 3)
+ */
+export function unseenDropNote(w: ReadWarning, tr: (s: string) => string = (s) => s): string | null {
+  const d = (w.detail as { types?: Record<string, number> } | undefined)?.types;
+  const list = Object.entries(d ?? {});
+  if (!OBJECT_DROPS.has(w.code) || !list.length || !list.every(([t]) => t in UNSEEN_OBJECTS)) return null;
+  const names = list.map(([t, n]) => `${UNSEEN_OBJECTS[t] ? tr(UNSEEN_OBJECTS[t]) : t} ${n}`).join(', ');
+  return tr(`2D 도면 그림에 쓰지 않는 객체 ${list.reduce((a, [, n]) => a + n, 0)}개는 저장하지 못했습니다(${names}). 도면 그림은 그대로입니다.`);
+}
+
 /** 손실 한 줄의 조각(확인창·버전 변환 쪽 공용): 「바뀜: 」 + 경고 글 + 개수 + 종류. 종류와 개수는 끝까지 보인다 */
 export function saveLossParts(l: SaveLoss): { text: string; keep?: boolean }[] {
   return [

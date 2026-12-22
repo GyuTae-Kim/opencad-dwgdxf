@@ -355,6 +355,7 @@
   "25.1s (OpenCAD 웹)": "25.1s (OpenCAD Web)",
   "2: 표준 공학": "2: Standard Engineering",
   "2D 모형 공간 배경(C)": "2D model space background (C)",
+  "2D 도면 그림에 쓰지 않는 객체 {0}개는 저장하지 못했습니다({1}). 도면 그림은 그대로입니다.": "{0} object(s) not used to display the 2D drawing could not be saved ({1}). The drawing looks the same.",
   "2D 솔리드": "2D solid",
   "2D 캐드 편집기": "2D CAD editor",
   "2D 캐드라 화면표시대로 플롯합니다.": "Plot as shown in 2D CAD.",

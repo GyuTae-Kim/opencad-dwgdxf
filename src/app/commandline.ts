@@ -11,7 +11,7 @@ import { type AngleConvention, angleBase, clockwise, fromDrawingAngle } from './
 import { digitsApart, parseBearing, parseUnitAngle } from '../core/units';
 import { edgeUnmark, unmark } from './filetext';
 import { browserKey } from './keys';
-import { noteLogged, showText } from './ui/dom';
+import { clickKind, h, iconSpan, noteLogged, showText } from './ui/dom';
 /**
  * 차례로 이어 붙일 글 조각들: 도면 글 표시(ft — filetext.ts)가 조각 경계에서 나뉘면 그 조각 안에서 닫고 다음 조각에서 다시 연다
  * (프롬프트를 키워드 단추로 나눌 때 — 번역층은 글 마디마다 지킨다)
@@ -38,6 +38,8 @@ export interface CommandLineHost {
   keyword(k: string): void;
   /** 명령이 아닌 상태에서 입력란이 비었을 때 Enter·Space */
   repeat(): void;
+  /** 지금 물음이 객체 고르기인지(Enter 단추 글 「완료」) */
+  selecting?(): boolean;
 }
 
 /**
@@ -66,6 +68,9 @@ export class CommandLine {
   private readonly promptEl: HTMLSpanElement;
   readonly input: HTMLInputElement;
   private readonly sugg: HTMLDivElement;
+  /** 손가락 기기의 Enter·Esc 단추(746차 — 물음이 있을 때만) */
+  private readonly keys: HTMLSpanElement;
+  private readonly enterKey: HTMLButtonElement;
   private items: Suggestion[] = [];
   private selIdx = 0;
   private history: string[] = [];
@@ -108,7 +113,18 @@ export class CommandLine {
     this.sugg = document.createElement('div');
     this.sugg.className = 'cmd-suggest';
     this.sugg.hidden = true;
-    row.append(this.promptEl, this.input);
+    // 손가락 기기 편집 화면의 Enter·Esc(746차): 화면 자판은 입력 칸을 눌러야 떠, 「객체 선택:」을 끝내거나 <기본값>을 받거나 그만둘 길이 보이지 않았다.
+    // 휴대폰 보기 모드 카드의 「완료」·✕와 같은 짝. 보임은 styles.css .cmd-keys(손가락 기기만), 보기 모드에서는 명령행째 숨는다. 친 글이 있으면 그 글을 넣는다(Enter와 같다)
+    this.enterKey = h('button', { type: 'button', class: 'btn primary', title: 'Enter', onclick: (ev: Event) => clickKind(ev) === 'first' && this.finish(false) });
+    this.keys = h(
+      'span',
+      { class: 'cmd-keys', hidden: true },
+      this.enterKey,
+      h('button', { type: 'button', class: 'btn', title: '취소', onclick: (ev: Event) => clickKind(ev) === 'first' && this.escape() }, iconSpan('close2')),
+    );
+    // 누르기는 입력란 초점(떠 있는 화면 자판)을 지킨다 — 키워드 단추와 같다
+    this.keys.addEventListener('mousedown', (ev) => ev.preventDefault());
+    row.append(this.promptEl, this.input, this.keys);
     this.el.append(this.hist, row, this.sugg);
     parent.append(this.el);
     this.input.addEventListener('keydown', (ev) => this.onKey(ev));
@@ -282,6 +298,9 @@ export class CommandLine {
     for (const w of this.watchers) w.prompt?.(text);
     this.promptEl.textContent = '';
     delete this.promptEl.dataset.kw;
+    if (!text) this.leaveKeys();
+    this.keys.hidden = !text;
+    this.enterKey.textContent = this.host.selecting?.() ? '완료' : 'Enter';
     if (!text) {
       this.promptEl.hidden = true;
       this.input.placeholder = '명령 입력';
@@ -316,6 +335,11 @@ export class CommandLine {
       if (i < parts.length - 1) this.promptEl.append(document.createTextNode(shown[2 + i * 2]!));
     });
     this.promptEl.append(document.createTextNode(shown[shown.length - 1]!));
+  }
+
+  /** 곧 숨을 완료·취소 단추에 초점이 있으면 입력란으로(문서로 빠지지 않게 — 물음이 끝날 때·마우스를 꽂아 손가락 판정이 풀릴 때) */
+  leaveKeys(): void {
+    if (this.keys.contains(document.activeElement)) this.input.focus({ preventScroll: true });
   }
 
   focus(): void {
