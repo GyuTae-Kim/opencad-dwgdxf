@@ -26,7 +26,7 @@ import type { MeasureResult } from './measure-result';
 import { Picker, expandDisplayList } from './pick';
 import { SELECT_HELP, SELECT_METHODS, SELECT_OPTIONS, runSelectMethod, selectMethodOf } from './selmethod';
 import { DEFAULT_SNAPS, SNAP_NAMES, type SnapPoint, type ViewportSnap, findSnaps, mergeSnaps } from './snap';
-import { type ViewportPick, geometryToPaper, layoutXfs, viewportPick, viewportSnaps } from './vpsnap';
+import { type ViewportPick, geometryToPaper, layoutXfs, throughViewport, viewportPick, viewportSnaps } from './vpsnap';
 import { coverBoxes } from './overlay-place';
 import { type Acquired, type PolarTip, objectTrack, polarTrack } from './tracking';
 import { activeEditor } from './textedit/editor';
@@ -2710,7 +2710,9 @@ export class App {
     // 호버 강조는 선택 미리보기(SELECTIONPREVIEW)가 켜져 있을 때만(하이퍼링크 툴팁은 그대로)
     const show = previewOn(this.settings.selectionPreview, !!this.request || !!this.running);
     if (vp) {
-      const g = this.pickerFor(this.active!, MODEL_SPACE)?.geometry(vp.pick.handle);
+      const st = this.active!;
+      const model = this.pickerFor(st, MODEL_SPACE);
+      const g = model && throughViewport(vp.vx, model, st.layers).geometry(vp.pick.handle);
       this.view.overlay.hover = show && g ? geometryToPaper(vp.vx, g) : null;
       this.view.el.title = '';
     } else {

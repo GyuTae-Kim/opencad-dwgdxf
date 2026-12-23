@@ -25,6 +25,7 @@ import { curveSlack, seenOn } from './snap-app';
 import { blockMatrix } from './snap-block';
 import { innerNear } from './snap-inner';
 import type { Pt } from './view';
+import { throughViewport } from './vpsnap';
 
 /** 잴 객체와 그것을 놓은 변환 */
 export interface Target {
@@ -183,7 +184,8 @@ export function targetOf(app: App, r: EntityPick, want: (t: Target) => boolean):
   if (!e) return { t: null, vx, at };
   if (e.type !== 'INSERT') return { t: { e, m: identity(), at }, vx, at };
   const st = app.active!;
-  const picker = vx ? app.pickerFor(st, MODEL_SPACE) : app.picker();
+  const model = vx && app.pickerFor(st, MODEL_SPACE);
+  const picker = model ? throughViewport(vx, model, st.layers) : app.picker();
   return { t: picker && insideAt(st.doc, picker, e, at, app.pickedTolerance() / (vx?.k ?? 1), want), vx, at };
 }
 
@@ -206,14 +208,23 @@ export function areaOf(e: Entity, m: Mat = identity()): Extents | null {
 }
 
 /**
- * 고리의 부호 넓이와 칠해지는 넓이가 다르면 스스로 엇갈린 것이다. slack = 곡선을 꺾은선으로 편 탓에 달라질 수 있는 넓이. 일이 많으면 엇갈리지 않은 것으로
- * 본다. 측량 좌표에서도 작은 고리의 넓이가 흔들리지 않게 첫 점에서 잰다
+ * 고리의 부호 넓이와 칠해지는 넓이가 다르면 스스로 엇갈린 것이다(반대로 도는 쪽이 빠지거나, 두 번 감은 곳이 두 번 세어진다).
+ * slack = 곡선을 꺾은선으로 편 탓에 달라질 수 있는 넓이. 일이 많으면 엇갈리지 않은 것으로 본다. 측량 좌표에서도 작은 고리의 넓이가 흔들리지 않게
+ * 첫 점에서 잰다. 셈의 반올림은 고리의 크기에, 적힌 점의 반올림은 좌표에 비례하고 둘 다 둘레만큼 쌓이므로 그만큼은 같은 것으로 본다(774차 검토 —
+ * 전에는 넓이의 비율만 보아, 길이 10,000에 폭 0.0001인 고리를 엇갈렸다고 했다)
  */
 export function crossesItself(ring: readonly number[], slack = 0): boolean {
   if (ring.length < 8) return false;
   const near = ring.map((v, i) => v - ring[i % 2]!);
+  let far = 0;
+  let round = 0;
+  for (let i = 0; i < ring.length; i += 2) {
+    const j = (i + 2) % ring.length;
+    far = Math.max(far, Math.abs(ring[i]!) + Math.abs(near[i]!), Math.abs(ring[i + 1]!) + Math.abs(near[i + 1]!));
+    round += Math.hypot(near[j]! - near[i]!, near[j + 1]! - near[i + 1]!);
+  }
   const painted = coveredArea([near], 0, { n: 0, limit: 4_000_000 });
-  return Math.abs(painted - Math.abs(ringArea(near))) > 1e-9 * painted + slack;
+  return Math.abs(painted - Math.abs(ringArea(near))) > 1e-9 * painted + 4 * Number.EPSILON * round * far + slack;
 }
 
 /** 넓이가 눈에 보이는 것과 다를 수 있는 까닭 */

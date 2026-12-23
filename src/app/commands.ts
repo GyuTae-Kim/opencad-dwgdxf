@@ -829,7 +829,7 @@ async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
 export const objectArea = (e: Entity): Extents | null => areaOf(e);
 
 /** 면적 값이 눈에 보이는 넓이와 다를 수 있을 때의 알림 */
-const CROSSED = '경계가 스스로 엇갈려, 이 면적은 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.';
+const CROSSED = '경계가 스스로 엇갈려, 이 면적은 겹친 곳을 두 번 세거나 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.';
 const SKEW = '한 평면에 놓이지 않은 객체라, 이 면적은 위에서 내려다본 넓이입니다.';
 
 /**

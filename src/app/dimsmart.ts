@@ -48,7 +48,7 @@ import { unlockedOnly, xrefLayerError } from './layers';
 import { askText } from './util2-ui';
 import type { OverlayGeom, Pt } from './view';
 import type { ViewportXf } from './scene';
-import { circleToPaper, geometryToPaper, modelToPaperVp, paperToModelVp } from './vpsnap';
+import { circleToPaper, geometryToPaper, modelToPaperVp, paperToModelVp, throughViewport } from './vpsnap';
 import { currentUcs, ucsOrigin } from './ucs';
 import { ft } from './filetext';
 
@@ -234,7 +234,8 @@ export function registerDimSmartCommand(app: App): void {
           const g = app.picker()?.geometry(hit.handle);
           return g ? [g] : [];
         }
-        const g = app.pickerFor(app.active!, MODEL_SPACE)?.geometry(hit.handle);
+        const model = app.pickerFor(st, MODEL_SPACE);
+        const g = model && throughViewport(hit.vx, model, st.layers).geometry(hit.handle);
         return g ? [geometryToPaper(hit.vx, g)] : [];
       };
 

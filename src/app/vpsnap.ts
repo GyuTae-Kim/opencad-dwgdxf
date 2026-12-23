@@ -110,11 +110,15 @@ function visibleIn(vx: Pick<ViewportXf, 'frozen'>, layers: ReadonlyMap<string, L
   };
 }
 
-/** 후보를 거른 고르기(같은 색인·형상 캐시를 쓴다) */
-function filtered(pk: Picker, ok: (e: Entity) => boolean): Picker {
-  const v = Object.create(pk) as Picker;
+/**
+ * 뷰포트 vx로 본 모형의 고르기: 그 뷰포트에서 동결한 도면층의 것은 맨 위에서도, 블록과 외부 참조 안에서도 없다. 뷰포트 너머를 고르고 스냅하고
+ * 강조하고 재는 곳이 모두 이것을 쓴다(774차 검토 — 전에는 맨 위 객체의 도면층만 걸렀다). 동결한 목록이 같으면 같은 것을 준다(Picker.through)
+ */
+export function throughViewport(vx: Pick<ViewportXf, 'frozen'>, model: Picker, layers: ReadonlyMap<string, LayerState>): Picker {
+  const v = model.through(vx.frozen);
+  const ok = visibleIn(vx, layers);
   v.keep = (h) => {
-    const e = pk.entity(h);
+    const e = model.entity(h);
     return !!e && ok(e);
   };
   return v;
@@ -140,7 +144,7 @@ export function viewportSnaps(
   for (const vx of vxs) {
     if (!(vx.k > 0) || !viewportCovers(vx, p)) continue;
     const local = new Map<SnapPoint, number>();
-    const found = findSnaps(doc, filtered(model, visibleIn(vx, layers)), paperToModelVp(vx, p), aperture / vx.k, modes, base ? paperToModelVp(vx, base) : null, undefined, local);
+    const found = findSnaps(doc, throughViewport(vx, model, layers), paperToModelVp(vx, p), aperture / vx.k, modes, base ? paperToModelVp(vx, base) : null, undefined, local);
     for (const s of found) {
       if (s.deferred || s.lines) continue;
       const q = modelToPaperVp(vx, s);
@@ -172,7 +176,7 @@ export function viewportPick(vxs: readonly (VpXf & Pick<ViewportXf, 'frozen'>)[]
   if (cover.length !== 1) return null;
   const vx = cover[0]!;
   const m = paperToModelVp(vx, p);
-  const h = filtered(model, visibleIn(vx, layers)).pick(m.x, m.y, tol / vx.k);
+  const h = throughViewport(vx, model, layers).pick(m.x, m.y, tol / vx.k);
   return h ? { handle: h, viewport: { handle: vx.vp.handle, model: m } } : null;
 }
 

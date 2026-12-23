@@ -16,6 +16,7 @@ import { registerBlkXrefCommands } from '../../src/app/blkcmds-xref';
 import { expandXrefBounds, linkXrefFiles } from '../../src/app/refs';
 import { objectProperty } from '../../src/edit/field/evaluate';
 import { entityLength, entityProperties } from '../../src/app/inquiry';
+import { areaCaution } from '../../src/app/measurepick';
 import { newViewport } from '../../src/edit/filecmds/layoutgeom';
 import { applyOps } from '../../src/edit/session';
 import { setXclipOps } from '../../src/edit/xclip';
@@ -255,7 +256,13 @@ describe('잴 수 없는 까닭과 알림', () => {
   it('스스로 엇갈린 폴리선은 값과 함께 알린다. 엇갈리지 않은 것과 오목한 것은 알리지 않는다', async () => {
     // (0,0) (20,20) (20,0) (0,10): 두 세모 40/3²·… 를 뺀 값. 신발끈 = (0 − 400 + 200 + 0)/2 = −100
     const bow = await area(lw([[0, 0], [20, 20], [20, 0], [0, 10]], true), { x: 20, y: 5 });
-    expect([numbers(bow[0]!)[0], bow[1]]).toEqual([100, '경계가 스스로 엇갈려, 이 면적은 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.']);
+    const crossed = '경계가 스스로 엇갈려, 이 면적은 겹친 곳을 두 번 세거나 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.';
+    expect([numbers(bow[0]!)[0], bow[1]]).toEqual([100, crossed]);
+    // 같은 방향으로 두 번 도는 경계는 가운데를 두 번 센다: 두 번 감은 10 × 10과 반지름 10인 오각 별(5/2 · 10² · sin 144°)
+    const twice = await area(lw([...square(0, 0, 10), ...square(0, 0, 10)], true), { x: 5, y: 0 });
+    const star = await area(lw([0, 2, 4, 1, 3].map((i) => [10 * Math.cos((2 * PI * i) / 5), 10 * Math.sin((2 * PI * i) / 5)]), true), { x: 10, y: 0 });
+    expect(wrong([['두 번 감은 네모', numbers(twice[0]!), [200, 80]], ['별', numbers(star[0]!).slice(0, 1), [250 * Math.sin(0.8 * PI)]]])).toEqual([]);
+    expect([twice[1], star[1]]).toEqual([crossed, crossed]);
     const off = { x: FAR.x, y: FAR.y };
     const quiet = [
       await area(lw([[0, 0], [20, 0], [20, 20], [10, 5], [0, 20]], true), { x: 10, y: 0 }),
@@ -263,6 +270,26 @@ describe('잴 수 없는 까닭과 알림', () => {
       await area(SHAPES['호 구간']!.e(), { x: 425, y: 5 }),
     ];
     expect(quiet.map((l) => l.length)).toEqual([1, 1, 1]);
+  });
+
+  it('아주 가늘고 긴 경계와 되짚은 경계는 엇갈렸다고 하지 않고, 나비꼴은 모두 알린다', () => {
+    let seed = 7;
+    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const sorted = () => Array.from({ length: 6 }, () => 0.01 + 0.98 * r()).sort((a, b) => a - b);
+    const bad: string[] = [];
+    for (const off of [0, FAR.x])
+      for (const w of [1, 1e-2, 1e-4])
+        for (let k = 0; k < 40; k++) {
+          const [a, L] = [r() * PI, 3000 + 7000 * r()];
+          const place = (v: [number, number][]) => lw(v.map(([x, y]) => [off + x * Math.cos(a) - y * Math.sin(a), off / 10 + x * Math.sin(a) + y * Math.cos(a)]), true);
+          const thin = place([...[0, ...sorted(), 1].map((x): [number, number] => [x * L, w * (0.1 + r())]), ...[1, ...sorted().reverse(), 0].map((x): [number, number] => [x * L, -w * (0.1 + r())])]);
+          // 바깥 네모에서 안쪽 네모까지 자른 선을 되짚는다. 가는 길에만 점이 하나 더 있어 반올림만큼 어긋난다
+          const keyhole = place([[0, 0], [L, 0], [L, w], [0, w], [0, w / 2], [L * 0.2, w / 2], [L * 0.6, w / 2], [L * 0.6, w * 0.8], [L * 0.9, w * 0.8], [L * 0.9, w * 0.2], [L * 0.6, w * 0.2], [L * 0.6, w / 2], [0, w / 2]]);
+          const bow = place([[0, 0], [L, w], [L, 0], [0, w * (0.2 + 0.7 * r())]]);
+          const got = [thin, keyhole, bow].map((e) => areaCaution(e));
+          if (got.join() !== ',,cross') bad.push([off, w, L.toFixed(), ...got].join());
+        }
+    expect(bad).toEqual([]);
   });
 
   it('기운 평면의 3D 폴리선은 그 평면의 넓이, 한 평면에 놓이지 않은 것은 위에서 본 넓이라고 알린다', async () => {

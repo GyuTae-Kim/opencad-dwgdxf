@@ -3372,7 +3372,7 @@
   "면적: {0}": "Area: {0}",
   "면적을 잴 수 없는 객체입니다.": "This is an object whose area cannot be measured.",
   "한 평면에 놓이지 않은 객체라, 이 면적은 위에서 내려다본 넓이입니다.": "The object does not lie in one plane, so this is the area seen from above.",
-  "경계가 스스로 엇갈려, 이 면적은 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.": "The boundary crosses itself, so this area is the value with the oppositely wound parts subtracted. Split it into parts that do not cross and measure each one.",
+  "경계가 스스로 엇갈려, 이 면적은 겹친 곳을 두 번 세거나 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.": "The boundary crosses itself, so this area counts overlapping parts twice or subtracts parts wound the other way. Split it into parts that do not cross and measure each one.",
   "블록 참조의 이 자리에는 잴 객체가 없습니다. 안쪽 객체의 선을 누르십시오.": "There is nothing to measure at this point of the block reference. Click the lines of an object inside it.",
   "명령": "Command",
   "명령 \"{0}\"이(가) 없습니다.": "Command \"{0}\" does not exist.",

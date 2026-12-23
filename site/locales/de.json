@@ -3372,7 +3372,7 @@
   "면적: {0}": "Fläche: {0}",
   "면적을 잴 수 없는 객체입니다.": "Dies ist ein Objekt, dessen Fläche nicht gemessen werden kann.",
   "한 평면에 놓이지 않은 객체라, 이 면적은 위에서 내려다본 넓이입니다.": "Das Objekt liegt nicht in einer Ebene; dies ist die von oben gesehene Fläche.",
-  "경계가 스스로 엇갈려, 이 면적은 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.": "Die Umgrenzung schneidet sich selbst; bei dieser Fläche sind die gegenläufigen Teile abgezogen. Teilen Sie sie in Teile ohne Überschneidung und messen Sie jeden einzeln.",
+  "경계가 스스로 엇갈려, 이 면적은 겹친 곳을 두 번 세거나 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.": "Die Umgrenzung überschneidet sich selbst. Diese Fläche zählt daher überlappende Teile doppelt oder zieht gegenläufige Teile ab. Teilen Sie sie in Teile ohne Überschneidung auf und messen Sie diese einzeln.",
   "블록 참조의 이 자리에는 잴 객체가 없습니다. 안쪽 객체의 선을 누르십시오.": "An dieser Stelle der Blockreferenz gibt es nichts zu messen. Klicken Sie auf die Linien eines Objekts darin.",
   "명령": "Befehl",
   "명령 \"{0}\"이(가) 없습니다.": "Befehl „{0}“ existiert nicht.",

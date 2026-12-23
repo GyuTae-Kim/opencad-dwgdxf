@@ -502,9 +502,10 @@ const SNAP_PARTS = 200;
 
 /**
  * 이은 외부 참조를 고르기·스냅에 보인다(Picker.xrefs — 760차. 전에는 참조의 선 위를 누르거나 걸쳐도 잡히지 않고 스냅은 삽입점뿐이었다).
- * 끈 도면층과 자르기 경계 밖은 뺀다
+ * 끈 도면층과 자르기 경계 밖은 뺀다. frozen = 너머로 보는 배치 뷰포트에서 동결한 도면층(표 열쇠). 주지 않으면 들어가 있는 뷰포트의 것을 따른다
+ * (774차 검토 — 전에는 뷰포트에서만 동결한 `참조|도면층`의 객체가 보이지 않는데도 잡혔다)
  */
-export function xrefPicks(st: DocState, space: string): XrefPicks {
+export function xrefPicks(st: DocState, space: string, frozen?: ReadonlySet<string>): XrefPicks {
   interface Placed {
     p: XrefPlacement;
     shown: (style: number) => boolean;
@@ -515,6 +516,8 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
     list: DisplayList;
     version: number;
     ltGen: number;
+    /** 뷰포트에서 동결한 도면층의 목록 */
+    names: Iterable<string> | undefined;
     placed: Map<string, Placed[]>;
     whole: Map<string, OverlayGeom>;
     last: { key: string; g: OverlayGeom } | null;
@@ -532,11 +535,16 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
     if (!sc || !list?.xrefs?.length) return undefined;
     const slot = moved ? 'moved' : 'scene';
     let k = kept[slot];
-    if (k?.list !== list || k.version !== st.layerVersion || k.ltGen !== xrefLtGen()) {
+    const model = tableKey(space) === MODEL_SPACE;
+    const names = frozen ?? (model && st.msVp ? st.vpFrozenNames : undefined);
+    if (k?.list !== list || k.version !== st.layerVersion || k.ltGen !== xrefLtGen() || k.names !== names) {
       const placed = new Map<string, Placed[]>();
-      kept[slot] = k = { list, version: st.layerVersion, ltGen: xrefLtGen(), placed, whole: new Map(), last: null };
-      const own = moved ? moved.styleData((l) => st.layers.get(l), false, 0xffffff, false) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false);
-      for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0, undefined, tableKey(space) === MODEL_SPACE ? undefined : 1, false)) {
+      kept[slot] = k = { list, version: st.layerVersion, ltGen: xrefLtGen(), names, placed, whole: new Map(), last: null };
+      const off = new Set([...(names ?? [])].map(tableKey));
+      const at = st.sceneLayerIndex(space);
+      const ids = new Set([...off].flatMap((n) => at.get(n) ?? []));
+      const own = moved ? moved.styleData((l) => st.layers.get(l), false, 0xffffff, false, off) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false, ids);
+      for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0, off, model ? undefined : 1, false)) {
         const styles = p.file.scene.styleData(p.layers, `${p.key}|vis`, false, 0xffffff, false);
         const at = placed.get(p.handle!);
         const shown = (s: number) => styles[s * 8 + 5]! > 0;
@@ -577,6 +585,7 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
     for (const v of c.tris) out.tris.push(v);
   };
   return {
+    through: (names) => xrefPicks(st, space, names),
     shape(handle, r) {
       const k = of(handle);
       const list = k?.placed.get(handle);

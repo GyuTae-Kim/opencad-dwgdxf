@@ -71,6 +71,8 @@ export interface XrefPicks {
   curveTol(): number;
   /** 참조 도면의 끝없는 선이 그 네모를 지나는 참조들. 네모를 주지 않으면 끝없는 선이 보이는 참조 모두(767차) */
   endless?(r?: Rect): Iterable<string>;
+  /** 도면층(표 열쇠) frozen을 동결한 배치 뷰포트로 본 그림(774차) */
+  through?(frozen: ReadonlySet<string>): XrefPicks;
 }
 
 const around = (x: number, y: number, d: number): Rect => [x - d, y - d, x + d, y + d];
@@ -156,6 +158,9 @@ function join(g: OverlayGeom, x: OverlayGeom): OverlayGeom {
 
 /** 끝없는 선이 있는 객체의 상자: 창에 다 들어올 수 없고 어디서나 후보가 된다 */
 const UNBOUND = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
+
+/** 함께 외우는 뷰포트의 고르기 수(동결한 도면층의 목록마다 하나). 넘으면 가장 오래 쓰지 않은 것을 버린다 */
+const VIEWS = 16;
 
 /** 범위 상자 안을 눌러도 고르는 문자 종류 */
 const TEXT_PICK_BY_BOX = new Set(['TEXT', 'MTEXT', 'ATTDEF']);
@@ -436,10 +441,52 @@ export class Picker {
     return out;
   }
 
-  /** 편집 결과 반영: 바뀐 핸들의 형상 캐시를 지운다 */
+  /** 배치 뷰포트로 본 고르기들(동결한 도면층의 목록마다 하나) */
+  private readonly views = new Map<string, Picker>();
+  /** 뷰포트로 본 고르기면 그 바탕과, 그 뷰포트에서 동결한 도면층 */
+  private host: Picker | null = null;
+  private frozenHere: ReadonlySet<string> | null = null;
+
+  /**
+   * 도면층(표 열쇠) frozen을 동결한 배치 뷰포트로 본 고르기(774차 검토). 객체 목록 · 상자 · 형상 빌더는 이것과 함께 쓰고, 도면층에 따라 달라지는
+   * 것(블록 참조의 형상 · 외부 참조의 그림 · 보이는지)만 따로 외운다. 같은 목록이면 같은 것을 준다.
+   * 전에는 맨 위 객체의 도면층만 걸러, 그 뷰포트에서 보이지 않는 객체가 블록과 외부 참조 안에서는 골라지고 스냅과 강조에 나왔다
+   */
+  through(frozen: ReadonlySet<string>): Picker {
+    if (this.host) return this.host.through(frozen);
+    const key = [...frozen].join('\n');
+    let v = this.views.get(key);
+    if (!v) {
+      const view = (v = Object.create(this) as Picker);
+      const names = new Set(frozen);
+      Object.assign(view, {
+        host: this,
+        frozenHere: names,
+        vpFrozen: names,
+        hidden: names.size ? names : null,
+        cache: new Map<string, OverlayGeom>(),
+        frames: null,
+        shown: null,
+        seen: -1,
+        keep: null,
+        layers: (k: string) => view.layerNow(k),
+        xrefs: this.xrefs?.through?.(names) ?? this.xrefs,
+      });
+    }
+    // 마지막에 쓴 것이 뒤로 간다
+    this.views.delete(key);
+    this.views.set(key, v);
+    if (this.views.size > VIEWS) this.views.delete(this.views.keys().next().value!);
+    return v;
+  }
+
+  /** 편집 결과 반영: 바뀐 핸들의 형상 캐시를 지운다(뷰포트로 본 것도) */
   invalidate(handles: Iterable<string>): void {
-    this.frames = null;
-    for (const h of handles) this.cache.delete(h);
+    const list = [...handles];
+    for (const v of [this, ...this.views.values()]) {
+      v.frames = null;
+      for (const h of list) v.cache.delete(h);
+    }
   }
 
   /**
@@ -447,8 +494,10 @@ export class Picker {
    * 고른 표의 강조가 옛 글이었다
    */
   blocksEdited(): void {
-    this.frames = null;
-    this.cache.clear();
+    for (const v of [this, ...this.views.values()]) {
+      v.frames = null;
+      v.cache.clear();
+    }
     this.builder.blocksEdited();
   }
 
@@ -498,9 +547,9 @@ export class Picker {
   private seen = -1;
   private seenVp: readonly string[] | undefined;
   /** 끄거나 동결한 도면층(없으면 null) */
-  private hidden: Set<string> | null = null;
-  /** 들어가 있는 뷰포트에서 동결한 도면층 */
-  private vpFrozen: Set<string> | null = null;
+  private hidden: ReadonlySet<string> | null = null;
+  /** 들어가 있는 뷰포트나 너머로 보는 뷰포트에서 동결한 도면층 */
+  private vpFrozen: ReadonlySet<string> | null = null;
   /** 형상 빌더의 스타일마다 보이는지 */
   private shown: Float32Array | null = null;
 
@@ -508,26 +557,28 @@ export class Picker {
   private sync(): void {
     const l = this.live;
     if (!l) return;
-    const vp = l.vpFrozen();
+    const vp = this.frozenHere ? undefined : l.vpFrozen();
     const now = l.version();
     if (now === this.seen && vp === this.seenVp) return;
     this.seen = now;
     this.seenVp = vp;
     this.shown = null;
     this.cache.clear();
-    this.vpFrozen = vp?.length ? new Set(vp.map(tableKey)) : null;
-    const off = [...l.layers].filter(([k, s]) => !s.on || s.frozen || this.vpFrozen?.has(k)).map(([k]) => k);
-    this.hidden = off.length ? new Set(off) : null;
+    this.vpFrozen = this.frozenHere ?? (vp?.length ? new Set(vp.map(tableKey)) : null);
+    const off = new Set(this.vpFrozen);
+    for (const [k, s] of l.layers) if (!s.on || s.frozen) off.add(k);
+    this.hidden = off.size ? off : null;
   }
 
   /** 도면층의 지금 상태 */
-  readonly layers: LayersNow = (key) => {
+  readonly layers: LayersNow = (key) => this.layerNow(key);
+
+  private layerNow(key: string): ReturnType<LayersNow> {
     this.sync();
-    const s = this.live?.layers.get(key);
-    if (s) return this.vpFrozen?.has(key) ? { on: s.on, frozen: true } : s;
     const l = this.doc.layers.get(key);
-    return l && { on: !l.off, frozen: l.frozen };
-  };
+    const s = this.live?.layers.get(key) ?? (l && { on: !l.off, frozen: l.frozen });
+    return this.vpFrozen?.has(key) ? { on: s?.on ?? true, frozen: true } : s;
+  }
 
   /**
    * 화면에 보이는 객체인지. 끄거나 동결한 도면층의 것은 누르기 · 창 · 스냅에 잡히지 않는다(761차 — 전에는 보이지 않아도 잡혔다).
@@ -613,6 +664,8 @@ export class Picker {
     let g = this.cache.get(handle);
     if (!g) {
       const e = this.doc.entityIndex.get(handle);
+      // 블록 참조가 아니면 형상은 도면층과 상관없다
+      if (this.host && e?.type !== 'INSERT') return this.host.ownGeometry(handle);
       const list = e ? this.builder.buildEntities([e]) : null;
       g = list ? this.expand(list, e!.type === 'INSERT' ? this.visibleStyles() : undefined) : { segs: [], tris: [] };
       if (this.cache.size > 4000) this.cache.clear();

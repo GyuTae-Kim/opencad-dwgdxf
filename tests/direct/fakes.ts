@@ -168,6 +168,10 @@ export class FakePicker {
   }
   /** 진짜 고르기처럼 후보를 거른다(뷰포트에 보이는 것만 — 767차) */
   keep: ((handle: string) => boolean) | null = null;
+  /** 배치 뷰포트로 본 고르기(774차). 이 가짜는 블록 안을 짓지 않으므로 거르는 조건만 따로 갖는다 */
+  through(): FakePicker {
+    return Object.create(this) as FakePicker;
+  }
   candidates(x: number, y: number, tol: number) {
     return this.boxes.filter((b) => b.minX - tol <= x && b.maxX + tol >= x && b.minY - tol <= y && b.maxY + tol >= y && (!this.keep || this.keep(b.handle)));
   }
