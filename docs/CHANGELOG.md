@@ -44,12 +44,13 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 길마다 원본을 알려 줌: `app/modify.ts` · `pastedeps.ts` · `dragmove.ts` · `blockdefine.ts` · `assocarray.ts` · `layoutcmds.ts` · `vpcmds.ts` · `express-select.ts` · `compare.ts`, `edit/assocarray/build.ts` · `dynblock/build.ts` · `express/xlist.ts` · `geom/xannot.ts` · `refedit/names.ts` · `refedit/workset.ts` · `layertools/clone.ts`.
 - 그리는 차례: `edit/draworder.ts`, `edit/geom/explode.ts` · `util/wblock.ts`. 그룹: `edit/util/groups.ts`. 뷰포트: `core/vpoverrides.ts`.
 - 화면 글, 명령, 시스템 변수는 늘지 않음.
-- 시험: 새 `tests/app/copykeep764.test.ts`(30) · `tests/app/copycarry764.test.ts`(19), 함께 쓰는 틀 `tests/app/carry764.ts`. 688차의 `annofieldpaste688`에서 「사본에는 필드가 없음」의 기대 다섯을 「제 필드를 가짐」으로 바꿈.
+- 시험: 새 `tests/app/copykeep764.test.ts`(31) · `tests/app/copycarry764.test.ts`(19), 함께 쓰는 틀 `tests/app/carry764.ts`. 688차의 `annofieldpaste688`에서 「사본에는 필드가 없음」의 기대 다섯을 「제 필드를 가짐」으로 바꿈.
 
 ### 셈
-- 고치기 전 코드에서: 새 시험 49 가운데 43이 실패. 나머지는 전에 맞던 것이 그대로인지 보는 것.
+- 고치기 전 코드에서: 새 시험 50 가운데 44가 실패. 나머지는 전에 맞던 것이 그대로인지 보는 것.
 - 배치 · 축척 · 돌출 · 다중 삽입 · 경계 · 반전 · 끔을 무작위로 섞은 자른 블록 66개를 길 22개에 고루 태워 견줌(견준 원본의 선분 900 넘음). 짝 없는 선분 0.
 - 저장해 다시 읽은 도면(DXF, DWG)에서 그림이 같고, 사전과 필터의 주인이 제 객체이고, 핸들이 겹치지 않음. 명령 취소 한 번에 사전과 필터까지 사라짐.
+- 리드 검토: 자르기를 바꾸고, 복사하고, 블록으로 묶었다 분해하기를 잇달아 297번 해 그때마다 원본의 지금 그림과 견줌. 블록으로 묶은 뒤 원본의 자르기를 끄거나 지우면 그 블록을 분해한 것이 통째로 보이던 것을 고침(도면에 들어간 객체에는 앞 원본의 기록을 남기지 않음). 그리기 순서를 섞은 도면 72개에서 아무 차례로 골라 복사한 사본의 위아래도 원본과 같음.
 - 셈의 양: 확장 사전이 없는 객체만 복사하면 객체마다 원본을 한 번 찾는 것이 전부. 사전은 원본마다 한 번만 읽음. 거부하거나 자르는 한도는 바꾸지 않음. 큰 입력은 재지 않음.
 - 감사 시험과 관련 시험 241파일, `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. `tests/perf`, 큰 배열과 한도 시험, 저장소 전체는 CI에서.
 - 머리 없는 Chrome에서 실제 앱으로 눌러 봄(한국어): 다각형으로 자른 블록의 COPY · MIRROR와 가림막 위 글자의 복사를 1280×800에서 전후로 견주고, PASTEBLOCK과 분해를 더 봄. 앱에서 DXF로 저장한 것을 390×844에서 다시 엶. 사진을 직접 봄.

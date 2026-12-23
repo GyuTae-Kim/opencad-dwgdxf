@@ -201,6 +201,38 @@ describe('사본의 자르기는 제 것이다', () => {
     }
   });
 
+  it('블록으로 묶은 뒤 원본의 자르기를 끄거나 지워도, 그 블록을 분해하면 묶은 때 그대로다. 나온 것의 자르기를 바꿔 복사하면 바꾼 대로다', async () => {
+    const pack: Record<string, (h: RealApp, c: string) => Promise<unknown>> = {
+      BLOCK: async (h, c) => {
+        const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: [c], mode: 'retain' });
+        if ('error' in r) throw new Error(r.error);
+        h.st.session.commit({ label: 'BLOCK', ops: r.ops });
+        put(h, insertOf('KEEP', { insert: { x: 300, y: 20, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0 }));
+      },
+      PASTEBLOCK: async (h, c) => (await clip(h, [c]), await feed(h, 'PASTEBLOCK', '300,20')),
+      '끌어 블록으로': (h, c) => pasteDragAsBlock(h.app, [c], { x: 0, y: 0 }, { x: 300, y: 20 }),
+    };
+    for (const [name, make] of Object.entries(pack))
+      for (const off of [true, false]) {
+        const h = await start();
+        const [c] = cut(h, {}, 'in');
+        const now = () => h.doc.entityIndex.get(c!) as InsertEntity;
+        const src = pic(h.doc, [now()]);
+        await make(h, c!);
+        h.st.session.commit({ label: 'TEST', ops: off ? enableXclipOps(h.doc, now(), false) : removeXclipOps(h.doc, now()) });
+        h.app.setSelection([]);
+        await feed(h, 'EXPLODE', [model(h).at(-1)!.handle]);
+        const out = model(h).at(-1) as InsertEntity;
+        expect(out.block, name).toBe('B');
+        expect(differs(moved(src, MOVE), pic(h.doc, [out])), name).toBe(0);
+        h.st.session.commit({ label: 'TEST', ops: enableXclipOps(h.doc, out, false) });
+        const whole = pic(h.doc, [out]);
+        h.app.setSelection([]);
+        await feed(h, 'COPY', [out.handle], '0,0', '0,400', '');
+        expect(differs(moved(whole, affTranslate(0, 400)), pic(h.doc, [model(h).at(-1)!])), `${name} 다시 복사`).toBe(0);
+      }
+  });
+
   it('자르기를 지운 사본을 지웠다 되살려도(OOPS) 자르기가 다시 붙지 않는다', async () => {
     const h = await start();
     const [c] = cut(h, {}, 'in');

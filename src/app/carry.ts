@@ -9,7 +9,7 @@ import type { CadObject, DictionaryObject, Entity, GenericObject } from '../core
 import { normalizeHandle } from '../core/model';
 import { copySourceOf } from '../edit/geom/query';
 import { type EditOp, type Transaction, isLayoutBlock } from '../edit/session';
-import { type CarryNote, CarryReader, type ObjectSource, carryNoteOf, clonePart, hasExtras } from '../edit/util/carry';
+import { type CarryNote, CarryReader, type ObjectSource, carryNoteOf, clonePart, dropCarry, hasExtras } from '../edit/util/carry';
 import { copyGroupsOps, groupDictionary } from '../edit/util/groups';
 import { copyViewportOverrides } from '../core/vpoverrides';
 import { fieldListHandles } from '../io/fields';
@@ -60,6 +60,7 @@ function collect(st: DocState, tx: Transaction): Transaction {
     const note = noteOf(e);
     if (!note) return;
     seen.add(e);
+    dropCarry(e);
     list.push({ e, note });
     extras ||= hasExtras(note.from);
     views ||= e.type === 'VIEWPORT';

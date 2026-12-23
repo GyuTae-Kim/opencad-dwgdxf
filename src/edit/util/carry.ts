@@ -35,6 +35,9 @@ export function noteCarry(copy: Entity, from: Entity, objects?: ObjectSource, fo
 
 export const carryNoteOf = (e: Entity): CarryNote | undefined => notes.get(e);
 
+/** 도면에 들어간 객체는 제 것을 가진다: 적은 원본을 지운다. 남겨 두면 그 객체를 다시 복사하거나 그 블록을 분해할 때 앞 원본의 지금 자르기를 받았다 */
+export const dropCarry = (e: Entity): void => void notes.delete(e);
+
 /** 확장 사전이 있는지(블록 참조는 속성도) */
 export const hasExtras = (e: Entity): boolean => !!e.xdict || (e.type === 'INSERT' && e.attribs.some((a) => !!a.xdict));
 
