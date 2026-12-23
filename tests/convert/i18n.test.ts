@@ -112,7 +112,10 @@ describe.each(PAGES)('도구 쪽 번역: $path', ({ path, title, must, min }) =>
     expect(Object.keys(own).sort()).toEqual(['application', 'description', 'title']);
     expect(PAGE.url).toBe(`https://gyutae-kim.github.io/opencad-dwgdxf/${path}`);
     expect(metaTexts.length).toBeGreaterThan(8);
-    const missing = LANGS.flatMap((l) => [...messages, ...metaTexts].filter((m) => !load(l)[normalize(m)]).map((m) => `${l}: ${m}`));
+    const missing = LANGS.flatMap((l) => {
+      const words = load(l);
+      return [...messages, ...metaTexts].filter((m) => !words[normalize(m)]).map((m) => `${l}: ${m}`);
+    });
     expect(missing).toEqual([]);
   });
 

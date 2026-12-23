@@ -57,8 +57,8 @@ function setup(warnings: { code: string; message: string; count?: number; detail
  * 기계가 바쁠 때 가져오기가 2초를 넘겨 대화상자가 늦게 뜨면 횟수로 세던 기다림이 먼저 끝나 시험이 실패했다
  */
 async function until(cond: () => boolean): Promise<void> {
-  const end = Date.now() + 15000;
-  while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+  // 시간이 지나면 실패한다: 그냥 넘어가면 끝내 참이 되지 않는 조건도 통과한다(717차 시험 하나가 나오지 않는 글을 15초씩 기다렸다)
+  await vi.waitFor(() => expect(cond(), `15초가 지나도 참이 되지 않음: ${cond}`).toBe(true), 15_000);
   await settle();
 }
 
@@ -143,7 +143,7 @@ describe('저장 전 확인', () => {
     try {
       const h = setup([LOSS, NOTE]);
       void h.app.run('QSAVE');
-      await until(() => h.out().some((x) => x.includes('그래도 저장하시겠습니까')));
+      await until(() => h.cmd.prompt.includes('그래도 저장하시겠습니까'));
       h.app.submitInput('Y');
       await until(() => h.downloads.length > 0);
       expect(linesWith(h, LOSS.message)).toEqual([`  ${LOSS.message} (3): 3DSOLID, REGION`]);
