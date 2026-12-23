@@ -6,17 +6,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DictionaryObject, Entity, InsertEntity, SpatialFilterObject } from '../../src/core/model';
 import { MODEL_SPACE } from '../../src/core/model';
-import { type Affine, affMul, affRotate, affScale, affTranslate } from '../../src/edit/geom/math';
+import { affMul, affRotate, affScale, affTranslate } from '../../src/edit/geom/math';
 import { enableXclipOps, removeXclipOps, setXclipOps, xclipParts } from '../../src/edit/xclip';
 import { defineBlockOps } from '../../src/app/blockdefine';
-import { commitDrag, pasteDragAsBlock } from '../../src/app/dragmove';
+import { pasteDragAsBlock } from '../../src/app/dragmove';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { buildWblockDocument } from '../../src/edit/util/wblock';
-import { line } from '../edit/make';
 import type { RealApp } from '../polish/real-app';
-import { CLIP, define, differs, feed, grid, insertOf, model, moved, other, pic, put, start } from './carry764';
+import { CLIP, MOVE, WAYS, type Way, clip, define, differs, feed, grid, insertOf, model, moved, other, pic, put, start } from './carry764';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
 vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
@@ -24,78 +23,6 @@ vi.mock('../../src/app/engine', async (orig) => ({ ...(await orig<object>()), En
 vi.mock('../../src/text/fonts', async (orig) => ({ ...(await orig<object>()), OutlineLibrary: (await import('../polish/fakes')).FakeFonts }));
 
 afterEach(() => document.body.replaceChildren());
-
-/** 길의 이름 → [몰기, 사본마다의 변환] */
-const MIRROR_X200: Affine = [-1, 0, 0, 1, 400, 0];
-const about = (x: number, y: number, m: Affine) => affMul(affTranslate(x, y), affMul(m, affTranslate(-x, -y)));
-const clip = (h: RealApp, hs: string[]) => feed(h, 'COPYBASE', hs, '0,0');
-const MOVE = affTranslate(300, 20);
-type Way = [(h: RealApp, hs: string[]) => Promise<unknown>, Affine[], string?];
-const WAYS: Record<string, Way> = {
-  'COPY': [(h, hs) => feed(h, 'COPY', hs, '0,0', '300,20', ''), [MOVE]],
-  'COPY 배열': [(h, hs) => feed(h, 'COPY', hs, '0,0', 'A', '3', '300,20', ''), [MOVE, affTranslate(600, 40)]],
-  'MIRROR': [(h, hs) => feed(h, 'MIRROR', hs, '200,0', '200,10', 'N'), [MIRROR_X200]],
-  'ROTATE 복사': [(h, hs) => feed(h, 'ROTATE', hs, '300,0', 'C', '70'), [about(300, 0, affRotate((70 * Math.PI) / 180))]],
-  'SCALE 복사': [(h, hs) => feed(h, 'SCALE', hs, '-100,0', 'C', '2.5'), [about(-100, 0, affScale(2.5, 2.5))]],
-  '그립 복사': [
-    async (h, hs) => {
-      h.app.setSelection(hs);
-      const at = { x: 100, y: 50 };
-      (h.app as unknown as { hotGrip: unknown }).hotGrip = { point: at, items: [{ handle: hs[0], id: 'insert', point: at }] };
-      await feed(h, 'GRIPEDIT', 'MO', 'C', '400,70', 'X');
-    },
-    [MOVE],
-  ],
-  '끌어 복사': [(h, hs) => commitDrag(h.app, hs, { x: 300, y: 20 }, true), [MOVE]],
-  '-ARRAY 직사각형': [(h, hs) => feed(h, '-ARRAY', hs, 'R', '1', '3', '300'), [affTranslate(300, 0), affTranslate(600, 0)]],
-  '-ARRAY 원형': [(h, hs) => feed(h, '-ARRAY', hs, 'P', '-300,0', '4', '360', 'Y'), [90, 180, 270].map((a) => about(-300, 0, affRotate((a * Math.PI) / 180)))],
-  'ARRAYRECT 연관': [(h, hs) => feed(h, 'ARRAYRECT', hs, 'COU', '3', '2', 'S', '300', '400', 'X'), [0, 1, 2, 3, 4, 5].map((i) => affTranslate((i % 3) * 300, i > 2 ? 400 : 0))],
-  'COPYTOLAYER': [(h, hs) => { const [l] = put(h, line(-50, -50, -40, -50)); return feed(h, 'COPYTOLAYER', hs, { handle: l! }, ''); }, [affTranslate(0, 0)]],
-  'PASTECLIP': [async (h, hs) => (await clip(h, hs), await feed(h, 'PASTECLIP', '300,20')), [MOVE]],
-  'PASTEBLOCK': [async (h, hs) => (await clip(h, hs), await feed(h, 'PASTEBLOCK', '300,20')), [MOVE]],
-  '끌어 블록으로': [(h, hs) => pasteDragAsBlock(h.app, hs, { x: 0, y: 0 }, { x: 300, y: 20 }), [MOVE]],
-  '잘라 PASTECLIP': [async (h, hs) => (await feed(h, 'CUTCLIP', hs), await feed(h, 'PASTECLIP', '0,0')), [affTranslate(0, 0)]],
-  '다른 도면 PASTECLIP': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTECLIP', '300,20')), [MOVE]],
-  '다른 도면 PASTEORIG': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTEORIG')), [affTranslate(0, 0)]],
-  '다른 도면 PASTEBLOCK': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTEBLOCK', '300,20')), [MOVE]],
-  'BLOCK 유지 뒤 삽입': [
-    async (h, hs) => {
-      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'retain' });
-      if ('error' in r) throw new Error(r.error);
-      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
-      put(h, insertOf('KEEP', { insert: { x: 300, y: 20, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0 }));
-    },
-    [MOVE],
-  ],
-  'BLOCK 변환': [
-    async (h, hs) => {
-      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'convert' });
-      if ('error' in r) throw new Error(r.error);
-      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
-    },
-    [affTranslate(0, 0)],
-  ],
-  'BLOCK 변환 뒤 EXPLODE': [
-    async (h, hs) => {
-      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'convert' });
-      if ('error' in r) throw new Error(r.error);
-      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
-      await feed(h, 'MOVE', [r.insertHandle!], '0,0', '300,20');
-      await feed(h, 'EXPLODE', [r.insertHandle!]);
-    },
-    [MOVE],
-  ],
-  'EXPLODE 돌리고 늘인 바깥': [
-    async (h, hs) => {
-      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'delete' });
-      if ('error' in r) throw new Error(r.error);
-      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
-      const [i] = put(h, insertOf('KEEP', { insert: { x: 300, y: 20, z: 0 }, scale: { x: -2, y: 2, z: 2 }, rotation: 0.4 }));
-      await feed(h, 'EXPLODE', [i!]);
-    },
-    [affMul(affTranslate(300, 20), affMul(affRotate(0.4), affScale(-2, 2)))],
-  ],
-};
 
 /** 주제: 도면에 놓고 핸들을 돌려준다 */
 const cut = (h: RealApp, more: Partial<InsertEntity>, how: 'in' | 'out' | 'off', poly = CLIP): string[] => {

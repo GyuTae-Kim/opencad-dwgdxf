@@ -4,6 +4,7 @@ import { uiText } from './i18n-text';
  * 편집 중에 도면 영역 위에 뜨는 "참조 편집" 띠(작업 세트에 추가·제거, 변경 사항 저장·취소).
  */
 import type { App } from './app';
+import { pictureBox, segsIn } from './blockpreview';
 import { type OverlayGeom, canvasUiFont } from './view';
 import { dialog, guardKeys, h, tabKeyTarget } from './ui/dom';
 import { ft } from './filetext';
@@ -86,30 +87,15 @@ function drawPreview(cv: HTMLCanvasElement, g: OverlayGeom | null): void {
   if (!c) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, hh);
-  if (!g || (!g.segs.length && !g.tris?.length)) {
+  const b = g && pictureBox(g);
+  if (!g || !b) {
     c.fillStyle = '#7d8796';
     c.font = canvasUiFont(12);
     c.textAlign = 'center';
     c.fillText(uiText('미리보기 없음'), w / 2, hh / 2);
     return;
   }
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const see = (a: readonly number[]) => {
-    for (let i = 0; i + 1 < a.length; i += 2) {
-      const x = a[i]!;
-      const y = a[i + 1]!;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  };
-  see(g.segs);
-  if (g.tris) see(g.tris);
+  const [minX, minY, maxX, maxY] = b;
   const span = Math.max(maxX - minX, maxY - minY, 1e-9);
   const k = (Math.min(w, hh) - 16) / span;
   const ox = w / 2 - ((minX + maxX) / 2) * k;
@@ -131,7 +117,7 @@ function drawPreview(cv: HTMLCanvasElement, g: OverlayGeom | null): void {
   c.strokeStyle = '#e8ebf0';
   c.lineWidth = 1;
   c.beginPath();
-  const s = g.segs;
+  const s = segsIn(g, [-ox / k, (oy - hh) / k, (w - ox) / k, oy / k]);
   for (let i = 0; i + 3 < s.length; i += 4) {
     c.moveTo(X(s[i]!), Y(s[i + 1]!));
     c.lineTo(X(s[i + 2]!), Y(s[i + 3]!));

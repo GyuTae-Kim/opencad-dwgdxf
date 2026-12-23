@@ -31,6 +31,9 @@ import { translate } from '../site/i18n.mjs';
 import { stubDom } from './i18n-screens327-shared';
 import { settle } from './polish/real-app';
 
+/** 조건이 맞을 때까지. vitest의 기본 50밀리초마다 보기는 다섯 언어 × 열세 번에서 2초를 놀았다(768차) — 5밀리초마다 본다 */
+const until = (f: () => void) => vi.waitFor(f, { timeout: 5000, interval: 5 });
+
 /** 가짜가 모으는 것: zip에 넣은 파일, 스탬프 줄 */
 const got = vi.hoisted(() => ({ zip: [] as { name: string; data: Uint8Array }[], stamp: [] as string[] }));
 
@@ -119,7 +122,7 @@ async function walk(lang: string): Promise<Seen> {
   const top = () => dialogs().at(-1)!;
   const button = (ko: string) => Array.from(top().querySelectorAll<HTMLButtonElement>('button')).find((b) => (b.textContent ?? '').trim() === tr(ko))!;
   const waitTitle = async (ko: string) => {
-    await vi.waitFor(() => expect(dialogs().at(-1)?.getAttribute('aria-label'), ko).toBe(tr(ko)), { timeout: 5000 });
+    await until(() => expect(dialogs().at(-1)?.getAttribute('aria-label'), ko).toBe(tr(ko)));
     await settle();
   };
   const select = (value: string) => {
@@ -128,13 +131,13 @@ async function walk(lang: string): Promise<Seen> {
     s.dispatchEvent(new w.Event('change', { bubbles: true }));
   };
   const typed = async (text: string) => {
-    await vi.waitFor(() => expect(app.pendingInput, `물음(${text})`).toBeTruthy(), { timeout: 5000 });
+    await until(() => expect(app.pendingInput, `물음(${text})`).toBeTruthy());
     app.cmd.input.value = text;
     app.cmd.input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
   };
   const file = async (name: string): Promise<string> => {
-    await vi.waitFor(() => expect(files.map((f) => f.name).some((n) => n.endsWith(name)), name).toBe(true), { timeout: 5000 });
+    await until(() => expect(files.map((f) => f.name).some((n) => n.endsWith(name)), name).toBe(true));
     // BOM은 글이 아니다(TextDecoder는 걷는다)
     return new TextDecoder().decode(await files.findLast((f) => f.name.endsWith(name))!.blob.arrayBuffer()).replace(/\r\n/g, '\n');
   };
@@ -206,7 +209,7 @@ async function walk(lang: string): Promise<Seen> {
       button('닫기').click();
       await settle();
       button('확인').click();
-      await vi.waitFor(() => expect(got.zip.some((z) => z.name === 'house.txt')).toBe(true), { timeout: 5000 });
+      await until(() => expect(got.zip.some((z) => z.name === 'house.txt')).toBe(true));
       seen.text['ETRANSMIT .txt'] = new TextDecoder().decode(got.zip.find((z) => z.name === 'house.txt')!.data).replace(/\r\n/g, '\n');
     });
     // 가) LAYTRANS: 설정에서 로그를 켜고 A-WALL → S-WALL
@@ -271,19 +274,19 @@ async function walk(lang: string): Promise<Seen> {
       (app as unknown as { requestEntity: () => Promise<unknown> }).requestEntity = async () => ({ handle: 'C741', point: P(75, 50) });
       void app.run('XDLIST');
       await typed('*');
-      await vi.waitFor(() => expect(top()?.querySelector('pre')).toBeTruthy(), { timeout: 5000 });
+      await until(() => expect(top()?.querySelector('pre')).toBeTruthy());
       seen.text['XDLIST(pre)'] = top().querySelector('pre')!.textContent!;
     });
     await run('TABLESTYLE', async () => {
       void app.run('TABLESTYLE');
-      await vi.waitFor(() => expect(top()?.querySelector('svg text')).toBeTruthy(), { timeout: 5000 });
+      await until(() => expect(top()?.querySelector('svg text')).toBeTruthy());
       await settle();
       seen.text['TABLESTYLE(pre)'] = top().querySelector('pre')!.textContent!;
       seen.text['TABLESTYLE(svg)'] = Array.from(top().querySelectorAll('svg text'), (t) => t.textContent).join('\n');
     });
     await run('MLSTYLE', async () => {
       void app.run('MLSTYLE');
-      await vi.waitFor(() => expect(top()?.querySelector('pre')).toBeTruthy(), { timeout: 5000 });
+      await until(() => expect(top()?.querySelector('pre')).toBeTruthy());
       await settle();
       seen.text['MLSTYLE(pre)'] = top().querySelector('pre')!.textContent!;
     });

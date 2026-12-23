@@ -38,7 +38,7 @@ import { type EditResult, MSG, type TransformOptions, allocBlockName } from './t
 import { metrics, scaleInlineHeights } from './xtext';
 import { tagColumnCopy, transformTag } from '../util/mtextcols';
 import { tagLeaderCopy } from '../util/leadercopy';
-import { hasExtras, noteCarry } from '../util/carry';
+import { hasExtras, hasLinks, noteCarry } from '../util/carry';
 import { transformEntity, decomposeBlock, xformNormal } from './transform';
 import { leaderVertices, pack3 } from '../../core/flat3';
 
@@ -88,7 +88,8 @@ export function mapBlockContents(
     if (!out.length && lost === undefined) lost = r.message ?? MSG.cannotTransform;
     // 드러날 객체 하나 → 블록 정의 안 그 객체(688차): 축척 표현 레코드는 확장 사전에만 있어 사전 있는 것만 짝짓는다
     const from = out.length === 1 && out[0]!.type === c.type && c.xdict ? c : undefined;
-    const extras = out.length === 1 && out[0]!.type === c.type && hasExtras(c) ? c : undefined;
+    // 딸린 것(764차)은 같은 종류일 때만, 연관(768차)은 원이 타원이 되어도 잇는다
+    const extras = out.length === 1 && (hasExtras(c) ? out[0]!.type === c.type : hasLinks(c)) ? c : undefined;
     for (const x of out) {
       // 새 객체: 핸들·사전·반응자·DWG 원본 본문은 잇지 않는다(여러 단 MTEXT는 같은 변환으로 만든 단끼리 다시 잇는다)
       const c = freshEntity(x);

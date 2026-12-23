@@ -10,7 +10,7 @@
  * 한계: 흐리게 보이기는 모형 공간에서만(배치에서는 그대로 보인다). 단일 객체 고르기(getEntity)는 잠금을 거치지 않는다.
  */
 import type { BlockDef, CadDocument, Entity, InsertEntity } from '../core/model';
-import { MODEL_SPACE, tableKey } from '../core/model';
+import { MODEL_SPACE, normalizeHandle, tableKey } from '../core/model';
 import { type EditOp, type Transaction, applyOps, inverseTransaction } from '../edit/session';
 import { definitionName, isDynamicDefinition, isDynamicReference } from '../edit/dynblock';
 import { type RefXf, chainXf, invertXf, xfScale } from '../edit/refedit/xform';
@@ -18,6 +18,7 @@ import { type Importer, bindMapper, createImporter, reverseMapper } from '../edi
 import { type RefTarget, blockRef, dropBlocksOps, dropUnusedBlocksOps, extendBlocks, openWorkingSet, planSave, referencedBlocks, seedAllocator } from '../edit/refedit/workset';
 import { affApply } from '../edit/geom/math';
 import { insertsOf } from '../edit/util/blockutil';
+import { dropExtrasOps } from '../edit/util/carry';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import type { OverlayGeom, Pt } from './view';
@@ -400,7 +401,13 @@ export function workingSetRemovalOps(st: DocState): EditOp[] {
     if (!sess.drawing.has(e.handle) && !sess.fromDrawing.has(e.handle)) idx.push({ e, i });
   });
   idx.sort((a, b) => b.i - a.i);
-  return idx.map((x) => ({ kind: 'remove', block: sess.space, entity: x.e, index: x.i }) as EditOp);
+  return withExtras(st, idx.map((x) => ({ kind: 'remove', block: sess.space, entity: x.e, index: x.i }) as EditOp));
+}
+
+/** 작업 객체를 빼는 작업에 그 확장 사전 아래 것(자르기 · 치수 연관)을 지우는 작업을 더한다. 정의가 물려받은 사전은 둔다 */
+function withExtras(st: DocState, ops: EditOp[]): EditOp[] {
+  const kept = new Set(ops.flatMap((o) => (o.kind === 'object' && o.after ? [normalizeHandle(o.key)] : [])));
+  return [...ops, ...dropExtrasOps(st.doc.objects, ops.flatMap((o) => (o.kind === 'remove' ? [o.entity] : [])), kept)];
 }
 
 /** 세션 중 저장(QSAVE·SAVEAS·자동 저장)은 작업 세트를 뺀 사본으로 쓴다 */
@@ -495,8 +502,9 @@ function rewind(st: DocState, depth: number): Transaction[] {
 
 /** 세션 전체를 한 번의 명령으로 다시 적용하고 끝내는 작업을 더한다(명령 취소 한 단계) */
 function commitAsOne(st: DocState, depth: number, label: string, closeOps: EditOp[]): void {
+  const close = withExtras(st, closeOps);
   const txs = rewind(st, depth);
-  const ops = [...txs.flatMap((t) => t.ops), ...closeOps];
+  const ops = [...txs.flatMap((t) => t.ops), ...close];
   const hook = st.session.beforeCommit;
   st.session.beforeCommit = null;
   try {
@@ -575,7 +583,7 @@ async function openSession(app: App, ctx: CommandContext, st: DocState, lv: Leve
       sess.snapshot.delete(x.e.handle);
     }
     dropped = idx.length;
-    if (ops.length) st.session.commit({ label: 'REFEDIT', ops, group: ctx.group, rebuildNow: true });
+    if (ops.length) st.session.commit({ label: 'REFEDIT', ops: withExtras(st, ops), group: ctx.group, rebuildNow: true });
     app.clearSelection();
   }
   const ref = sess.reference;

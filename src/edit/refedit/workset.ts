@@ -15,8 +15,10 @@ import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity, HeaderVal
 import { normalizeHandle, tableKey } from '../../core/model';
 import { maxHandle } from '../util/audit';
 import { blockReaches } from '../util/blockutil';
+import { type AssocChanges, type PointRef, dimAssocOf, followable, setDimAssocChanges } from '../dim/assoc';
 import { drawOrder } from '../draworder';
-import { noteCarry } from '../util/carry';
+import { copiedRefs, react } from '../util/assoccopy';
+import { isPaths, noteCarry, sourced } from '../util/carry';
 import { syncXclip } from '../xclip';
 import type { EditOp } from '../session';
 import type { Importer } from './names';
@@ -95,6 +97,8 @@ function own(e: Entity, handle: string, owner: string | undefined, newHandle: ()
   e.handle = handle;
   if (owner) e.owner = owner;
   else delete e.owner;
+  // 앞 객체의 반응자(연관 해치 · 치수)는 새 객체의 것이 아니다. 이을 것은 새 핸들로 잇는다(768차)
+  delete e.reactors;
   if (e.type === 'INSERT')
     for (const a of e.attribs) {
       a.handle = newHandle();
@@ -182,8 +186,8 @@ export function openWorkingSet(target: RefTarget, opt: OpenOptions): OpenResult 
   return { ops: [...tableOps, ...addOps], copies, origin, snapshot, skipped, hiddenAttdefs, createdBlocks };
 }
 
-/** 바뀜을 견줄 모양. 확장 사전은 넣을 때 새것을 받으므로 뺀다(저장하면 원래 객체의 사전이 돌아온다) */
-const looks = (e: Entity): string => JSON.stringify({ ...e, xdict: undefined });
+/** 바뀜을 견줄 모양. 확장 사전과 반응자는 넣을 때 새것을 받으므로 뺀다(저장하면 원래 객체의 것이 돌아온다) */
+const looks = (e: Entity): string => JSON.stringify({ ...e, xdict: undefined, reactors: undefined });
 
 export interface SaveInput {
   target: RefTarget;
@@ -215,6 +219,50 @@ export interface SavePlan {
   attdefsChanged: boolean;
   /** 저장할 수 없으면 그 까닭(정의는 그대로) */
   error?: string;
+}
+
+/**
+ * 편집하는 동안 새로 잇거나 끊은 연관을 정의의 객체끼리 맞춘다(768차): 해치의 경계에 반응자를, 새로 넣거나 고친 치수의 기록에 정의 쪽 핸들과 자리를.
+ * dicts = 새 객체가 물려받은 사전을 고치는 작업들(외부 참조는 사전을 옮기지 않으므로 null — 치수의 기록은 정의에 있던 대로 둔다)
+ */
+function linkNew(items: { work: Entity; orig: Entity | null; out: Entity | null }[], host: CadDocument, dicts: EditOp[] | null, alloc: () => string): void {
+  const at = new Map(items.map((it) => [normalizeHandle(it.work.handle), it]));
+  const made = new Map(items.flatMap((it) => (it.out ? [[normalizeHandle(it.out.handle), it] as const] : [])));
+  for (const { work: w, orig, out } of items) {
+    if (!out || out === orig || !isPaths(w) || !isPaths(out) || !sourced(out)) continue;
+    for (const p of w.paths)
+      for (const h of p.sources ?? []) {
+        const b = at.get(normalizeHandle(h));
+        if (!b?.out || !b.work.reactors?.includes(w.handle) || b.out.reactors?.includes(out.handle)) continue;
+        if (b.out === b.orig) b.out = { ...b.orig };
+        react(b.out, out.handle);
+      }
+  }
+  if (!dicts) return;
+  const ch: AssocChanges = { objects: [], entities: new Map() };
+  const current = (h: string) => made.get(normalizeHandle(h))?.out ?? undefined;
+  for (const { work: w, orig, out } of items) {
+    if (!out || out === orig || w.type !== 'DIMENSION' || out.type !== 'DIMENSION') continue;
+    const was = dimAssocOf(host, out);
+    const now = dimAssocOf(host, w);
+    if (!was && !now) continue;
+    // 정의에 있던 치수의 따라가지 못하는 점은 그대로 둔다
+    const refs: (PointRef | null)[] = now ? copiedRefs(out, now.data, (h) => at.get(normalizeHandle(h))?.out ?? undefined) : [];
+    if (orig) was?.data.refs.forEach((r, i) => void (r && !followable(r) && (refs[i] = r)));
+    setDimAssocChanges(host, out, refs, { alloc, current }, ch, { transSpace: false, rotatedType: (now ?? was)!.data.rotatedType });
+  }
+  for (const [h, e] of ch.entities) {
+    const it = made.get(normalizeHandle(h));
+    if (it) it.out = e;
+  }
+  if (!ch.objects.length) return;
+  const byKey = new Map(dicts.flatMap((d) => (d.kind === 'object' ? [[d.key, d] as const] : [])));
+  for (const o of ch.objects) {
+    const op = byKey.get(o.key);
+    if (!op) dicts.push({ kind: 'object', key: o.key, before: o.before, after: o.after });
+    // 물려받은 사전: 새 주인을 지킨다
+    else op.after = o.after && op.after ? { ...o.after, owner: op.after.owner } : o.after;
+  }
 }
 
 /** 작업 세트 저장 계획 */
@@ -323,6 +371,7 @@ export function planSave(inp: SaveInput): SavePlan {
   }
   // 2) 연관 해치의 경계를 정의 핸들로
   for (const it of items) if (it.out && it.out !== it.orig) hatchSources(it.out, (h) => defHandleOf.get(h));
+  linkNew(items, host, exp ? null : extraOps, inp.newHandle);
   // 3) 정의 작업: 떠난 사본의 원래 객체 지우기(뒤에서부터), 바뀐 것 바꾸기, 새 것 더하기
   const defOps: EditOp[] = [];
   const stay = new Set<string>();

@@ -6323,6 +6323,7 @@
   "이전 속성 정의 아래에 정렬(A)": "Unterhalb der vorherigen Attributdefinition ausrichten (A)",
   "이전 화면": "Vorheriger Bildschirm",
   "이전 화면이 없습니다.": "Kein vorheriger Bildschirm.",
+  "고른 객체에 범위가 없어 화면을 그대로 둡니다. 끝없는 구성선과 광선은 범위에 들지 않습니다.": "Die gewählten Objekte haben keine Ausdehnung, daher bleibt die Ansicht unverändert. Unendliche Konstruktionslinien und Strahlen zählen nicht zur Ausdehnung.",
   "배율 또는 높이 입력 <{0}>:": "Vergrößerung oder Höhe eingeben <{0}>:",
   "이전(B)": "Vorheriges (B)",
   "이전(P)": "Vorheriges (P)",

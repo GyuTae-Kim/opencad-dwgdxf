@@ -1,15 +1,17 @@
-/** 764차 시험 둘(copykeep764 · copycarry764)이 함께 쓰는 틀: 진짜 App에 명령을 넣고, 객체 몇 개만 그린 선분으로 그림을 견준다 */
+/** 764차 시험 둘(copykeep764 · copycarry764)과 768차 assoccopy768이 함께 쓰는 틀: 진짜 App에 명령을 넣고, 객체 몇 개만 그린 선분으로 그림을 견준다 */
 import { expect } from 'vitest';
 import type { CadDocument, Entity, InsertEntity } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { registerCommands } from '../../src/app/commands';
+import { defineBlockOps } from '../../src/app/blockdefine';
 import { DocState } from '../../src/app/docstate';
+import { commitDrag, pasteDragAsBlock } from '../../src/app/dragmove';
 import { bindCommitHooks } from '../../src/app/hooks';
 import { registerModifyCommands } from '../../src/app/modify';
 import { expandDisplayList } from '../../src/app/pick';
 import { registerXclipCommands } from '../../src/app/xclip';
 import { createNewDocument } from '../../src/core/newdoc';
-import { type Affine, affApply } from '../../src/edit/geom/math';
+import { type Affine, affApply, affMul, affRotate, affScale, affTranslate } from '../../src/edit/geom/math';
 import { EditSession } from '../../src/edit/session';
 import { buildSpace } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
@@ -135,3 +137,75 @@ export function other(h: RealApp, doc = createNewDocument('metric')): void {
   h.st = st;
   h.doc = doc;
 }
+
+/** 길의 이름 → [몰기, 사본마다의 변환] */
+const MIRROR_X200: Affine = [-1, 0, 0, 1, 400, 0];
+const about = (x: number, y: number, m: Affine) => affMul(affTranslate(x, y), affMul(m, affTranslate(-x, -y)));
+export const clip = (h: RealApp, hs: string[]) => feed(h, 'COPYBASE', hs, '0,0');
+export const MOVE = affTranslate(300, 20);
+export type Way = [(h: RealApp, hs: string[]) => Promise<unknown>, Affine[], string?];
+export const WAYS: Record<string, Way> = {
+  'COPY': [(h, hs) => feed(h, 'COPY', hs, '0,0', '300,20', ''), [MOVE]],
+  'COPY 배열': [(h, hs) => feed(h, 'COPY', hs, '0,0', 'A', '3', '300,20', ''), [MOVE, affTranslate(600, 40)]],
+  'MIRROR': [(h, hs) => feed(h, 'MIRROR', hs, '200,0', '200,10', 'N'), [MIRROR_X200]],
+  'ROTATE 복사': [(h, hs) => feed(h, 'ROTATE', hs, '300,0', 'C', '70'), [about(300, 0, affRotate((70 * Math.PI) / 180))]],
+  'SCALE 복사': [(h, hs) => feed(h, 'SCALE', hs, '-100,0', 'C', '2.5'), [about(-100, 0, affScale(2.5, 2.5))]],
+  '그립 복사': [
+    async (h, hs) => {
+      h.app.setSelection(hs);
+      const at = { x: 100, y: 50 };
+      (h.app as unknown as { hotGrip: unknown }).hotGrip = { point: at, items: [{ handle: hs[0], id: 'insert', point: at }] };
+      await feed(h, 'GRIPEDIT', 'MO', 'C', '400,70', 'X');
+    },
+    [MOVE],
+  ],
+  '끌어 복사': [(h, hs) => commitDrag(h.app, hs, { x: 300, y: 20 }, true), [MOVE]],
+  '-ARRAY 직사각형': [(h, hs) => feed(h, '-ARRAY', hs, 'R', '1', '3', '300'), [affTranslate(300, 0), affTranslate(600, 0)]],
+  '-ARRAY 원형': [(h, hs) => feed(h, '-ARRAY', hs, 'P', '-300,0', '4', '360', 'Y'), [90, 180, 270].map((a) => about(-300, 0, affRotate((a * Math.PI) / 180)))],
+  'ARRAYRECT 연관': [(h, hs) => feed(h, 'ARRAYRECT', hs, 'COU', '3', '2', 'S', '300', '400', 'X'), [0, 1, 2, 3, 4, 5].map((i) => affTranslate((i % 3) * 300, i > 2 ? 400 : 0))],
+  'COPYTOLAYER': [(h, hs) => { const [l] = put(h, line(-50, -50, -40, -50)); return feed(h, 'COPYTOLAYER', hs, { handle: l! }, ''); }, [affTranslate(0, 0)]],
+  'PASTECLIP': [async (h, hs) => (await clip(h, hs), await feed(h, 'PASTECLIP', '300,20')), [MOVE]],
+  'PASTEBLOCK': [async (h, hs) => (await clip(h, hs), await feed(h, 'PASTEBLOCK', '300,20')), [MOVE]],
+  '끌어 블록으로': [(h, hs) => pasteDragAsBlock(h.app, hs, { x: 0, y: 0 }, { x: 300, y: 20 }), [MOVE]],
+  '잘라 PASTECLIP': [async (h, hs) => (await feed(h, 'CUTCLIP', hs), await feed(h, 'PASTECLIP', '0,0')), [affTranslate(0, 0)]],
+  '다른 도면 PASTECLIP': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTECLIP', '300,20')), [MOVE]],
+  '다른 도면 PASTEORIG': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTEORIG')), [affTranslate(0, 0)]],
+  '다른 도면 PASTEBLOCK': [async (h, hs) => (await clip(h, hs), other(h), await feed(h, 'PASTEBLOCK', '300,20')), [MOVE]],
+  'BLOCK 유지 뒤 삽입': [
+    async (h, hs) => {
+      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'retain' });
+      if ('error' in r) throw new Error(r.error);
+      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
+      put(h, insertOf('KEEP', { insert: { x: 300, y: 20, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0 }));
+    },
+    [MOVE],
+  ],
+  'BLOCK 변환': [
+    async (h, hs) => {
+      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'convert' });
+      if ('error' in r) throw new Error(r.error);
+      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
+    },
+    [affTranslate(0, 0)],
+  ],
+  'BLOCK 변환 뒤 EXPLODE': [
+    async (h, hs) => {
+      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'convert' });
+      if ('error' in r) throw new Error(r.error);
+      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
+      await feed(h, 'MOVE', [r.insertHandle!], '0,0', '300,20');
+      await feed(h, 'EXPLODE', [r.insertHandle!]);
+    },
+    [MOVE],
+  ],
+  'EXPLODE 돌리고 늘인 바깥': [
+    async (h, hs) => {
+      const r = defineBlockOps(h.app, { name: 'KEEP', base: { x: 0, y: 0, z: 0 }, handles: hs, mode: 'delete' });
+      if ('error' in r) throw new Error(r.error);
+      h.st.session.commit({ label: 'BLOCK', ops: r.ops });
+      const [i] = put(h, insertOf('KEEP', { insert: { x: 300, y: 20, z: 0 }, scale: { x: -2, y: 2, z: 2 }, rotation: 0.4 }));
+      await feed(h, 'EXPLODE', [i!]);
+    },
+    [affMul(affTranslate(300, 20), affMul(affRotate(0.4), affScale(-2, 2)))],
+  ],
+};

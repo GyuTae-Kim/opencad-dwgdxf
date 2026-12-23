@@ -11,7 +11,7 @@ import { matchNameList } from '../edit/layercmd';
 import { isEditableTable, tableFromEntity } from '../edit/table/entity';
 import { anchorOf, cellAt, cellRect } from '../edit/table/model';
 import type { App, Command, CommandContext } from './app';
-import { blockGeometry, geometryBounds } from './blockpreview';
+import { blockGeometry, geometryBounds, segsIn } from './blockpreview';
 import { makeAttribs, userBlocks } from './blocks';
 import { askNameWord, askOption, askReal, askRealAngle, askWord, askYN, fmt4 } from './dashcmds-ask';
 import { addEntities, currentProps } from './draw';
@@ -359,9 +359,11 @@ async function objectsToPng(app: App, doc: CadDocument, entities: readonly Entit
   }
   x.fill();
   x.beginPath();
-  for (let i = 0; i + 3 < g.segs.length; i += 4) {
-    x.moveTo(X(g.segs[i]!), Y(g.segs[i + 1]!));
-    x.lineTo(X(g.segs[i + 2]!), Y(g.segs[i + 3]!));
+  const m = pad / k;
+  const segs = segsIn(g, [box[0] - m, box[1] - m, box[2] + m, box[3] + m]);
+  for (let i = 0; i + 3 < segs.length; i += 4) {
+    x.moveTo(X(segs[i]!), Y(segs[i + 1]!));
+    x.lineTo(X(segs[i + 2]!), Y(segs[i + 3]!));
   }
   x.stroke();
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));

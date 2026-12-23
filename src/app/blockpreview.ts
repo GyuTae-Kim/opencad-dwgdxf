@@ -7,6 +7,7 @@ import type { CadDocument } from '../core/model';
 import { tableKey } from '../core/model';
 import { SceneBuilder } from '../render/build';
 import type { App } from './app';
+import { ENDLESS, type Rect, cutEndless } from './endless';
 import { expandDisplayList } from './pick';
 import { type OverlayGeom, canvasUiFont } from './view';
 
@@ -36,7 +37,7 @@ export function blockGeometry(app: App, doc: CadDocument, name: string): Overlay
       }
       b.prepare(def.name);
       g = expandDisplayList(b.buildEntities(def.entities));
-      if (!g.segs.length && !(g.tris?.length ?? 0)) g = null;
+      if (!g.segs.length && !(g.tris?.length ?? 0) && !g.endless) g = null;
     } catch {
       g = null;
     }
@@ -46,7 +47,7 @@ export function blockGeometry(app: App, doc: CadDocument, name: string): Overlay
   return g;
 }
 
-/** 형상의 범위 */
+/** 형상의 범위(끝없는 선은 들지 않는다) */
 export function geometryBounds(g: OverlayGeom): [number, number, number, number] | null {
   let x0 = Infinity;
   let y0 = Infinity;
@@ -68,6 +69,33 @@ export function geometryBounds(g: OverlayGeom): [number, number, number, number]
   return Number.isFinite(x0) ? [x0, y0, x1, y1] : null;
 }
 
+/**
+ * 그림에 담을 네모. 구성선과 광선은 도면의 범위에 들지 않으므로(Autodesk "About Construction Lines and Rays") 다른 형상에 맞추고,
+ * 그것뿐이면 선이 놓인 점들을 여유를 두고 담는다(768차)
+ */
+export function pictureBox(g: OverlayGeom): [number, number, number, number] | null {
+  const b = geometryBounds(g);
+  if (b || !g.endless) return b;
+  const l = g.endless;
+  const at: number[] = [];
+  for (let o = 0; o < l.length; o += ENDLESS) at.push(l[o]!, l[o + 1]!);
+  const p = geometryBounds({ segs: at });
+  if (!p) return null;
+  const m = Math.max(p[2] - p[0], p[3] - p[1]) / 4 || 1;
+  return [p[0] - m, p[1] - m, p[2] + m, p[3] + m];
+}
+
+/** 형상의 선분에 끝없는 선이 네모를 지나는 토막을 이은 것 */
+export function segsIn(g: OverlayGeom, r: Rect): number[] {
+  if (!g.endless) return g.segs;
+  const out: number[] = [];
+  for (let o = 0; o < g.endless.length; o += ENDLESS) {
+    const s = cutEndless(g.endless, o, r);
+    if (s) out.push(s[0], s[1], s[2], s[3]);
+  }
+  return out.concat(g.segs);
+}
+
 /** 캔버스에 형상을 맞춰 그린다(없으면 "미리보기 없음") */
 export function drawGeometry(canvas: HTMLCanvasElement, g: OverlayGeom | null, color: string): void {
   const dpr = window.devicePixelRatio || 1;
@@ -79,7 +107,7 @@ export function drawGeometry(canvas: HTMLCanvasElement, g: OverlayGeom | null, c
   if (!c) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, hgt);
-  const b = g ? geometryBounds(g) : null;
+  const b = g ? pictureBox(g) : null;
   if (!g || !b) {
     c.fillStyle = color;
     c.globalAlpha = 0.45;
@@ -116,10 +144,11 @@ export function drawGeometry(canvas: HTMLCanvasElement, g: OverlayGeom | null, c
     c.globalAlpha = 1;
   }
   c.beginPath();
-  const n = Math.min(g.segs.length, 800_000);
+  const segs = segsIn(g, [-ox / s, (oy - hgt) / s, (w - ox) / s, oy / s]);
+  const n = Math.min(segs.length, 800_000);
   for (let i = 0; i + 3 < n; i += 4) {
-    c.moveTo(X(g.segs[i]!), Y(g.segs[i + 1]!));
-    c.lineTo(X(g.segs[i + 2]!), Y(g.segs[i + 3]!));
+    c.moveTo(X(segs[i]!), Y(segs[i + 1]!));
+    c.lineTo(X(segs[i + 2]!), Y(segs[i + 3]!));
   }
   c.stroke();
 }
