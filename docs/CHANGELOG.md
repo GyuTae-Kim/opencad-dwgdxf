@@ -52,6 +52,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 화면과 출력: `app/detail.ts` · `export.ts` · `filecmds-export.ts` · `edit/filecmds/dlfilter.ts`.
 - 외부 파일: `app/refs.ts` · `app/ui/mobileview.ts`. 자르기의 저장: `edit/refedit/workset.ts` · `edit/xclip.ts`. 새 화면 글은 없음.
 - 시험: 새 `tests/app/endless767.test.ts`(38) · `tests/app/endlessrandom767.test.ts`(1) · `tests/app/reforder767.test.ts`(5) · `tests/app/refeditclip767.test.ts`(2). 시험이 쓰는 가짜 고르기(`tests/direct/fakes.ts`)도 뷰포트가 동결한 도면층을 거름.
+- 시험 부하: 개발 컴퓨터에서는 vitest가 일꾼을 하나만 띄움(`tests/local-workers.ts`). 정하지 않으면 코어 수만큼 떠서 다른 일을 멈춰 세웠음. CI는 그대로.
 
 ### 셈
 - 고치기 전 코드에서: 새 시험 46 가운데 43이 실패. 나머지 셋은 전에도 맞던 것이 그대로인지 보는 것(창에 들지 않음, 구성선을 경계로 한 자르기와 연장).

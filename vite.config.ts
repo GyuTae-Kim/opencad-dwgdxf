@@ -8,6 +8,7 @@ import { defineConfig } from 'vitest/config';
 import { offline, site } from './tools/site.mjs';
 import { commandPage } from './tools/commands-page.mjs';
 import commands from './site/commands/commands.json';
+import { localWorkers } from './tests/local-workers';
 import { WeightedSequencer } from './tests/weighted-sequencer';
 
 /**
@@ -65,6 +66,8 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/setup.ts'],
     testTimeout: 120_000,
+    // 767차: CI가 아니면 일꾼 하나만(tests/local-workers.ts)
+    ...localWorkers,
     // CI 2차: --shard 조각을 파일 무게(tests/shard-weights.json)로 고르게 나눈다(tests/weighted-sequencer.ts)
     sequence: { sequencer: WeightedSequencer },
   },

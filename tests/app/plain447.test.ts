@@ -77,7 +77,7 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/transmit.ts': [1, 0, 0],
   'src/app/constraints.ts': [2, 2, 1],
   'src/app/pdfimport.ts': [1, 0, 0],
-  'src/app/refs.ts': [1, 0, 0],
+  'src/app/refs.ts': [2, 0, 0],
   'src/app/arraypath.ts': [1, 0, 0],
   'src/app/dashcmds-plot.ts': [1, 0, 0],
   'src/app/exportlayout.ts': [1, 0, 0],
