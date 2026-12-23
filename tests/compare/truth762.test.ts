@@ -452,6 +452,23 @@ describe('비교 도면의 블록 들이기', () => {
     expect(name([['P', 1]], [['_$0$_P', 7]])).toBe('_$1$_P');
   });
 
+  it('비교 도면의 이름에 이미 앞머리가 있으면 겹치지 않고 번호만 올린다 — 다시 비교하면 같은 블록이다', () => {
+    const a = new Doc();
+    const b = new Doc(0x900);
+    for (const [d, k] of [
+      [a, 0],
+      [b, 10],
+    ] as const) {
+      d.block('P', [line(0, 0, k + 1, 0)]);
+      d.block('_$0$_P', [line(0, 0, k + 2, 0)]);
+      d.add(insert('P', 5, 5));
+      d.add(insert('_$0$_P', 9, 5));
+    }
+    expect(importAll(a, b).sort()).toEqual(['_$1$_P', '_$2$_P']);
+    expect(['P', '_$0$_P', '_$1$_P', '_$2$_P'].map((k) => endX(a.doc, k))).toEqual([1, 2, 11, 12]);
+    expect(compareDrawings(a.doc, b.doc, GEOM).onlyCompare).toEqual([]);
+  });
+
   it('스냅샷: 재정의된 블록은 두 모양이 다 남고, 동결한 도면층의 객체는 그 도면층에 그대로', () => {
     const a = new Doc();
     const b = new Doc(0x900);

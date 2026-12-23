@@ -23,7 +23,7 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 | 외부 참조의 경로 `ref\plan.dwg`와 `.\REF/plan.dwg` | 차이 | 차이 없음. 폴더가 다르면 차이 |
 | ByLayer 객체의 도면층 색만 바뀜(COMPAREPROPS에 색상) | 차이 없음 | 차이 |
 | 변경 세트를 넘기는 차례 | 세트가 조금씩 내려가면 들어온 차례에 따라 뒤섞임 | 위 줄부터, 줄 안에서는 왼쪽부터 |
-| 같은 이름의 다른 블록을 가져오기(COMPAREIMPORT) | 현재 도면의 블록 모양으로 바뀜 | `_$0$_이름`으로 들어옴. 겹친 블록도. 내용이 같으면 그대로 씀 |
+| 같은 이름의 다른 블록을 가져오기(COMPAREIMPORT) | 현재 도면의 블록 모양으로 바뀜 | `_$0$_이름`으로 들어옴. 겹친 블록도. 내용이 같으면 그대로 씀. 비교 도면의 이름에 이미 앞머리가 있으면 겹치지 않고 번호만 올림(`_$1$_이름`) |
 | 스냅샷(COMPAREEXPORT)에서 재정의된 블록 | 두 쪽이 현재 도면의 모양으로 같아짐 | 두 모양이 다 남음 |
 | 「모두(ALL)」 가져오기의 구성선 · 광선 | 빠짐 | 들어옴 |
 
@@ -47,11 +47,12 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 비교: 새 `edit/compare/loops.ts`(고리 맞추기) · `grid.ts`(허용 오차 격자) · `xrefpath.ts`, `edit/compare/signature.ts` · `match.ts` · `sets.ts` · `transfer.ts`, `edit/viewtools/xcompare.ts`, `app/compare.ts` · `compare-session.ts` · `xcompare.ts` · `pastedeps.ts` · `modify.ts`.
 - 참조: 새 `app/xreflt.ts`(배율마다 참조의 장면), `app/refs.ts` · `psltscale.ts` · `view.ts` · `detail.ts` · `export.ts` · `plotpages.ts` · `filecmds-export.ts` · `refedit.ts`.
 - 화면 글 셋(뺀 도면층의 수, 비교 정보의 줄, 앞머리를 붙인 블록의 수). 다섯 언어. 새 명령은 없음.
-- 시험: 새 `tests/compare/truth762.test.ts`(63), `tests/app/compare762.test.ts`(1), `tests/app/xreflt762.test.ts`(6). `tests/compare/transfer.test.ts`의 기대 하나(같은 이름의 다른 블록)를 도움말대로 바꿈.
+- 시험: 새 `tests/compare/truth762.test.ts`(64), `tests/app/compare762.test.ts`(1), `tests/app/xreflt762.test.ts`(6). `tests/compare/transfer.test.ts`의 기대 하나(같은 이름의 다른 블록)를 도움말대로 바꿈.
 
 ### 셈
-- 고치기 전 코드에서: 새 시험 70 가운데 34, 기대를 바꾼 `transfer.test.ts` 하나가 실패. 34 가운데 7은 새 함수가 없어서, 나머지는 값이 달라서임.
+- 고치기 전 코드에서: 새 시험 71 가운데 35, 기대를 바꾼 `transfer.test.ts` 하나가 실패. 35 가운데 8은 새 함수가 없어서, 나머지는 값이 달라서임.
 - 고리 맞추기는 모든 시작점과 두 방향을 다 보는 모형과 무작위 800짝(같은 점이 잇달아 든 것, 길이 0인 변, 되풀이되는 꼴 포함)으로, 격자 짝짓기는 200판으로 견줌.
+- 리드 검토: 폴리선 · 선 · 해치 · 겹친 블록을 섞은 무작위 도면 700짝을 따로 쓴 셈과 견줌. 차이의 목록과 뺀 도면층의 수, 가져온 객체 1,729개의 모양이 모두 맞음. 비교 도면에 이미 `_$0$_이름`이 있을 때 앞머리가 겹쳐, 가져온 뒤 다시 비교하면 차이로 남던 것(40짝)을 고침.
 - 감사 시험과 사전 · 관련 시험 190파일, `tsc --noEmit`, 빌드, `check:seo`, `check:i18n` 통과. `tests/perf` · `tests/compare/perf.test.ts` · 큰 배열 시험과 저장소 전체는 CI에서.
 - 느는 꼴은 식으로만 봄: 짝짓기는 허용 오차 격자의 이웃 칸만 보고, 고리는 가장 드문 정점에서만 시작점을 잡음. 거부하거나 자르는 한도는 없음.
 - 머리 없는 Chrome에서 실제 앱으로 눌러 봄: 비교 정보 · 가져오기는 1280×800 다섯 언어, 비교와 비교 정보는 390×844 · 844×390(한국어), 참조의 점선은 LTSCALE 1 · 3인 모형과 배치의 뷰포트(1280×800). 사진을 직접 봄.

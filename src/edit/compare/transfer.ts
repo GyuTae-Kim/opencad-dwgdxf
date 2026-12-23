@@ -18,7 +18,7 @@ import { applyOps } from '../session';
 import { copyDependencies } from '../../app/pastedeps';
 import { type CopierNaming, isArrowBlock } from '../layertools/clone';
 import { DrawingComparer, hiddenLayers } from './match';
-import { DEFAULT_OPTIONS } from './signature';
+import { DEFAULT_OPTIONS, plainBlockName } from './signature';
 
 /** 객체를 새로 넣을 수 있게: 핸들·확장 사전·반응자·원본 바이트를 지운다(속성 포함) */
 export function stripEntity<T extends Entity>(e: T): T {
@@ -81,10 +81,12 @@ export function handleAllocator(doc: CadDocument): { next: () => string; commit:
  * 비교 도면(src)의 블록을 들일 때의 이름: 받는 도면(dst)에 같은 이름이 있고 내용이 다르면 `_$0$_이름`(AutoCAD 도움말
  * 「COMPAREIMPORT」의 예 — chair가 _$0$_chair로), 그 이름도 다른 내용으로 있으면 번호를 올린다. 내용이 같거나 앞서 들인 것이 같으면
  * 그 정의를 쓴다(정한 것 — 도움말은 내용이 같은 때를 적지 않는다). 내용은 해치와 특성까지 본다. renamed는 이름을 바꾼 블록.
+ * 비교 도면의 이름에 이미 앞머리가 있으면 겹치지 않고 번호만 올린다: 겹치면 다시 비교할 때 같은 블록으로 보지 못한다.
  */
 export function importNaming(src: CadDocument, dst: CadDocument, tolerance = DEFAULT_OPTIONS.tolerance): CopierNaming & { readonly renamed: Map<string, string> } {
   const cmp = new DrawingComparer(src, dst, { tolerance, text: true, hatch: true, props: 127 });
   const renamed = new Map<string, string>();
+  const given = new Set<string>();
   return {
     renamed,
     rename(kind, name) {
@@ -95,10 +97,11 @@ export function importNaming(src: CadDocument, dst: CadDocument, tolerance = DEF
       if (done) return done;
       if (cmp.blockEqual(key, key)) return name;
       for (let n = 0; ; n++) {
-        const to = `_$${n}$_${def.name}`;
+        const to = `_$${n}$_${plainBlockName(def.name)}`;
         const k = tableKey(to);
-        // 비교 도면이 스스로 쓰는 이름은 비운다
-        if (dst.blocks.has(k) ? !cmp.blockEqual(key, k) : src.blocks.has(k)) continue;
+        // 비교 도면이 스스로 쓰는 이름과 다른 블록에 준 이름은 비운다
+        if (given.has(k) || (dst.blocks.has(k) ? !cmp.blockEqual(key, k) : src.blocks.has(k))) continue;
+        given.add(k);
         renamed.set(key, to);
         return to;
       }
