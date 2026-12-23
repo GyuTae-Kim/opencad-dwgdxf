@@ -2835,9 +2835,9 @@ export class SceneBuilder {
       if (px.length >= 6 && px[0] === px[px.length - 2] && px[1] === px[px.length - 1]) px.length -= 2;
       const sx = e.imageSize.x || 1;
       const sy = e.imageSize.y || 1;
-      // 반전 자르기(290): 이미지 전체에서 경계 안을 뺀다
+      // 반전 자르기(290): 이미지 전체에서 경계 안을 뺀다. 경계가 이미지 밖으로 나가도 이미지 안만 그린다(765차 — 밖에는 가장자리 화소가 번졌다)
       const all = [-0.5, -0.5, sx - 0.5, -0.5, sx - 0.5, sy - 0.5, -0.5, sy - 0.5];
-      const tri = e.clipping && e.clipInverted ? trianglesIn([holeFrame(all, px), px], all) : triangulateLoops([px]);
+      const tri = trianglesIn(e.clipping && e.clipInverted ? [holeFrame(all, px), px] : [px], all);
       const out: number[] = [];
       for (let i = 0; i + 1 < tri.length; i += 2) {
         const x = tri[i]! + 0.5;

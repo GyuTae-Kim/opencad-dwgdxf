@@ -5,7 +5,7 @@
  */
 import type { Piece } from './geom/curve';
 import { pieceBox } from './geom/curve';
-import { type Chain, chainOf, clipChain, ellipseOf, linkSubpaths } from './pdfgeom';
+import { type Chain, type Prim, chainOf, clipChain, ellipseOf, linkSubpaths } from './pdfgeom';
 import type { PdfPageData } from './pdfimport';
 
 /** 조각 종류(kind) */
@@ -37,6 +37,20 @@ const FAN = 16;
 const TAU = Math.PI * 2;
 const INCH = 1 / 72;
 
+type Cubic = Extract<Prim, { k: 'C' }>;
+/** 이어진 두 베지에가 매끈한지(두 접선의 각이 1° 안). 접선은 이음매와 떨어진 첫 조종점으로 */
+function smooth(a: Cubic, b: Cubic): boolean {
+  const [x, y] = [a.x, a.y];
+  const from = [a.x2, a.y2, a.x1, a.y1];
+  const to = [b.x1, b.y1, b.x2, b.y2, b.x, b.y];
+  const way = (l: readonly number[]): [number, number] => {
+    for (let k = 0; k < l.length; k += 2) if (Math.hypot(l[k]! - x, l[k + 1]! - y) > 1e-3) return [l[k]! - x, l[k + 1]! - y];
+    return [0, 0];
+  };
+  const [[px, py], [qx, qy]] = [way(from), way(to)];
+  return Math.abs(px * qy - py * qx) <= Math.sin(Math.PI / 180) * Math.hypot(px, py) * Math.hypot(qx, qy) && px * qx + py * qy <= 0;
+}
+
 /** 쪽에서 그은 선 → 스냅 자료 */
 export function pdfSnapGeo(page: PdfPageData): PdfSnapGeo {
   const kind: number[] = [];
@@ -58,10 +72,11 @@ export function pdfSnapGeo(page: PdfPageData): PdfSnapGeo {
       return;
     }
     const n = c.prims.length;
-    /** 조각 i의 시작이 끝점인지(베지에끼리 이어진 자리가 아니면) */
+    /** 조각 i의 시작이 끝점인지(베지에끼리 매끈하게 이어진 자리가 아니면) */
     const joint = (i: number): boolean => {
       if (i === 0 && !c.closed) return true;
-      return !(c.prims[i % n]!.k === 'C' && c.prims[(i + n - 1) % n]!.k === 'C');
+      const [a, b] = [c.prims[(i + n - 1) % n]!, c.prims[i % n]!];
+      return !(a.k === 'C' && b.k === 'C' && smooth(a, b));
     };
     let x = c.x0;
     let y = c.y0;

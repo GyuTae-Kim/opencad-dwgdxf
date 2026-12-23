@@ -44,9 +44,9 @@ describe('PDF 언더레이', () => {
   it('이미지도 같다: 반전한 자르기 경계가 그림의 변을 넘으면 그림 안에 든 몫만 뺀다', () => {
     const doc = newDoc();
     doc.objects.set('I1', { type: 'IMAGEDEF', handle: 'I1', fileName: 'photo.png' } as never);
-    const of = (clip: [number, number][]) => {
+    const of = (clip: [number, number][], clipInverted = true) => {
       // 100 × 50 화소, 화소 하나 = 1. 경계는 왼쪽 위 화소의 가운데가 원점
-      const e = { ...entityDefaults(), type: 'IMAGE', handle: 'E1', imageDef: 'I1', insert: { x: 0, y: 0, z: 0 }, uVector: { x: 1, y: 0, z: 0 }, vVector: { x: 0, y: 1, z: 0 }, imageSize: { x: 100, y: 50 }, displayFlags: 7, clipping: true, clipInverted: true, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 2, clipBoundary: clip.map(([x, y]) => ({ x: x - 0.5, y: y - 0.5 })) } as unknown as Entity;
+      const e = { ...entityDefaults(), type: 'IMAGE', handle: 'E1', imageDef: 'I1', insert: { x: 0, y: 0, z: 0 }, uVector: { x: 1, y: 0, z: 0 }, vVector: { x: 0, y: 1, z: 0 }, imageSize: { x: 100, y: 50 }, displayFlags: 7, clipping: true, clipInverted, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 2, clipBoundary: clip.map(([x, y]) => ({ x: x - 0.5, y: y - 0.5 })) } as unknown as Entity;
       doc.blocks.get(MODEL_SPACE)!.entities = [e];
       const im = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null), images: new Set(['photo.png']) }).list.images ?? [];
       return im.reduce((n, i) => n + area(i.verts), 0);
@@ -54,6 +54,11 @@ describe('PDF 언더레이', () => {
     expect(of([[20, 10], [40, 10], [40, 30], [20, 30]])).toBeCloseTo(5000 - 400, 3);
     expect(of([[80, 10], [140, 10], [140, 30], [80, 30]])).toBeCloseTo(5000 - 400, 3);
     expect(of([[40, -10], [60, -10], [60, 90], [40, 90]])).toBeCloseTo(4000, 3);
+    // 반전하지 않은 것도 그림 밖은 그리지 않는다(전에는 가장자리 화소가 경계까지 번졌다)
+    expect(of([[20, 10], [40, 10], [40, 30], [20, 30]], false)).toBeCloseTo(400, 3);
+    expect(of([[80, 10], [140, 10], [140, 30], [80, 30]], false)).toBeCloseTo(400, 3);
+    expect(of([[-20, -10], [160, -10], [160, 90], [-20, 90]], false)).toBeCloseTo(5000, 3);
+    expect(of([[120, 10], [140, 10], [140, 30], [120, 30]], false)).toBe(0);
   });
 
   it.each([

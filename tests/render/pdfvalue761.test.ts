@@ -306,6 +306,13 @@ describe('761 PDFIMPORT: 채움과 자르기', () => {
     expect([a.startAngle, a.endAngle].map((v) => (v * 180) / Math.PI).map((v) => Math.round(v * 10) / 10)).toEqual([120, 240]);
     expect(filled(r.entities[2]!)).toBeCloseTo((Math.PI * 2500) / 2, -1);
   });
+  it('잘린 원은 그리기 시작점(0°)을 지나도 호 하나다(765차 — 전에는 꼭짓점 셋인 폴리선이었다)', async () => {
+    const r = await go(`q 110 20 200 200 re W n ${circle(100, 100, 50)} S Q`);
+    const a = only<ArcEntity>(r, 'ARC');
+    // x ≥ 110만 남는다: ± acos(10 / 50)
+    expect([a.startAngle, a.endAngle].map((v) => Math.round((v * 180) / Math.PI * 10) / 10)).toEqual([281.5, 78.5]);
+    expect([a.center.x, a.center.y, a.radius].map((v) => Math.round((v / MM) * 100) / 100)).toEqual([100, 100, 50]);
+  });
   it('짝홀 규칙의 자르기(고리 모양)와 겹친 자르기', async () => {
     const r = await go('q 0 0 100 100 re 40 40 20 20 re W* n 20 0 60 200 re W n 0 50 m 200 50 l S 0 0 1 rg 0 0 100 100 re f Q', {}, { join: false });
     expect(types(r)).toEqual(['LINE', 'LINE', 'HATCH']);

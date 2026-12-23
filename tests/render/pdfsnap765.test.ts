@@ -365,9 +365,34 @@ describe('765 PDF 밑그림의 객체 스냅', () => {
     const snap = snapper(doc, g);
     expect(snap('end', { x: 110, y: 40 }, 3)).toEqual([]);
     for (const [x, y] of [[10, 10], [200, 90], [250, 90]] as P2[]) expect(snap('end', { x, y }, 3).length).toBe(1);
+    // 꺾여 만나면 끝점이다(닫힌 고리의 이음매, 조종점이 이음매에 겹친 것도)
+    for (const [path, want] of [
+      ['10 10 m 40 80 80 80 110 40 c 140 80 180 80 200 90 c S', 1],
+      ['10 10 m 40 80 80 80 110 40 c 110 40 180 80 200 90 c S', 1],
+      ['10 10 m 40 80 110 40 110 40 c 140 -40 180 80 200 90 c S', 1],
+      ['110 40 m 140 80 180 80 200 90 c 150 150 60 90 110 40 c h S', 1],
+      ['110 40 m 140 0 180 20 200 90 c 190 150 80 80 110 40 c h S', 0],
+    ] as [string, number][]) {
+      const d = drawing();
+      add(d, underlay());
+      expect([path, snapper(d, await geoOf(pdfFile(path)))('end', { x: 110, y: 40 }, 3).length]).toEqual([path, want]);
+    }
     // 이음매는 근처점 · 곡선 위의 점으로만
     const s = snap('nea', { x: 110.5, y: 40.5 }, 3)[0]!;
     expect(Math.hypot(s.x - 110, s.y - 40)).toBeLessThan(1);
+  });
+
+  it.each([['반시계', 50], ['시계', -50]] as [string, number][])('자르기로 잘린 원(%s 방향으로 그림)은 그리기 시작점을 지나도 호 하나다', async (_, ry) => {
+    // 원 (100, 100) 반지름 50을 x ≥ 110만 남긴다: 끝은 (110, 100 ± √2400), 가운데는 그리기 시작점과 같은 (150, 100)
+    const doc = drawing();
+    add(doc, underlay());
+    const snap = snapper(doc, await geoOf(pdfFile(`q 110 20 200 200 re W n ${pdfCircle(100, 100, 50, ry)} S Q`)));
+    const at = (kind: SnapKind, x: number, y: number) => snap(kind, { x, y }, 3).map((s) => [s.x, s.y].map((v) => Math.round(v * 100) / 100));
+    const h = Math.round(Math.sqrt(2400) * 100) / 100;
+    expect([at('end', 110, 100 + h), at('end', 110, 100 - h), at('end', 150, 100)]).toEqual([[[110, 100 + h]], [[110, 100 - h]], []]);
+    // 반쪽마다의 가운데(± acos(0.2) / 2)에는 없다
+    const [x, y] = [100 + 50 * Math.sqrt(0.6), 50 * Math.sqrt(0.4)];
+    expect([at('mid', 150, 100), at('mid', x, 100 + y), at('mid', x, 100 - y)]).toEqual([[[150, 100]], [], []]);
   });
 });
 
