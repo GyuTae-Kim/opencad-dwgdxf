@@ -38,6 +38,7 @@ import { cloneTableStyle, docVersionNumber, listTableStyles, tableStyleDictionar
 import { mapTableTextStyles } from '../table/entity';
 import { addLeaderReactors } from '../util/leadercopy';
 import { relinkClip } from '../geom/vpframe';
+import { copyXclip } from '../xclip';
 
 export type DefKind = 'block' | 'layer' | 'linetype' | 'textStyle' | 'dimStyle' | 'mleaderStyle' | 'tableStyle' | 'layout';
 
@@ -194,6 +195,8 @@ export interface CopierNaming {
   rename: (kind: RenameKind, name: string) => string;
   /** 새로 만드는 도면층의 상태(결합: 이 도면의 `XREF|도면층` 재지정). 원본 이름으로 묻는다 — 선종류·플롯 스타일은 원본 도면층 것 */
   layerFrom?: (srcName: string) => Layer | undefined;
+  /** 원본이 부르는 외부 참조를 이 도면의 어느 블록으로 들일지(결합: 먼저 결합한 중첩 참조 — 763차). 없으면 옮기지 못한 객체로 센다 */
+  xref?: (def: BlockDef) => string | null;
 }
 
 /**
@@ -317,7 +320,10 @@ export class DefinitionCopier {
     delete after.xdict;
     if (L?.handle) this.handles.set(normalizeHandle(L.handle), after.handle);
     this.remember('layer', name, after.name, after.handle);
-    after.linetype = this.linetype(L?.linetype ?? after.linetype) ?? 'Continuous';
+    // 선종류의 재지정도(763차 — 전에는 결합하면 참조 도면의 무늬로 돌아갔다). `참조|선종류`는 원본의 것
+    const own = S && S !== L ? S.linetype.slice(S.linetype.lastIndexOf('|') + 1) : undefined;
+    const over = own === undefined ? undefined : own === S!.linetype ? this.dst.linetypes.get(tableKey(own))?.name : this.src.linetypes.get(tableKey(own))?.name;
+    after.linetype = over !== undefined && own === S!.linetype ? over : (this.linetype(over ?? L?.linetype ?? after.linetype) ?? 'Continuous');
     after.plotStyle = this.plotStyle(L?.plotStyle);
     if (after.plotStyle === undefined) delete after.plotStyle;
     this.ops.push({ kind: 'layer', key: dn === undefined ? key : tableKey(dn), before: null, after });
@@ -504,6 +510,7 @@ export class DefinitionCopier {
       if (this.dst.blocks.has(key)) return this.dst.blocks.get(key)!.name;
       return null;
     }
+    if (def.flags & 4 && this.naming?.xref) return this.naming.xref(def);
     const anon = def.name.startsWith('*');
     const dn = anon ? undefined : this.bound('block', def.name);
     const dkey = dn === undefined ? key : tableKey(dn);
@@ -611,6 +618,14 @@ export class DefinitionCopier {
           this.attribRefs(x);
           return x;
         });
+        {
+          // 자르기(XCLIP)도 함께(763차 — 전에는 결합·붙여넣기·다른 도면의 블록 들여오기가 자르기를 떨어뜨려 통째로 보였다)
+          const clip = copyXclip(this.src, e as typeof c, c.handle, this.newHandle);
+          if (clip) {
+            c.xdict = clip.xdict;
+            this.ops.push(...clip.ops);
+          }
+        }
         break;
       case 'DIMENSION':
         c.dimStyle = this.dimStyle(c.dimStyle);

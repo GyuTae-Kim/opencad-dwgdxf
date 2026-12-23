@@ -84,7 +84,8 @@ export function xrefDefinitionOps(host: CadDocument, o: XrefDefOptions, newHandl
 /** 참조 도면의 도면층·선종류·문자 스타일·치수 스타일을 `참조|이름` 의존 기호로(이 도면에 없는 것만) */
 export function dependentRecordOps(host: CadDocument, xname: string, x: CadDocument, newHandle: () => string): EditOp[] {
   const ops: EditOp[] = [];
-  const dep = (n: string) => `${xname}|${n}`;
+  // 참조가 다시 부른 참조의 것(`안쪽|이름`)은 그 이름 그대로 온다(763차 — 전에는 앞머리가 겹쳐 붙어 화면이 찾지 못했다)
+  const dep = (n: string) => (n.includes('|') ? n : `${xname}|${n}`);
   const lt = (n: string) => (isFixedName('linetype', n) ? n : dep(n));
   for (const s of x.textStyles.values()) {
     const k = tableKey(dep(s.name));

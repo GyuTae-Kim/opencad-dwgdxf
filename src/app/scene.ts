@@ -4,7 +4,7 @@ import { tableKey } from '../core/model';
 import { BoxList, type DisplayList, type EntityBox } from '../render/displaylist';
 import { SceneBuilder, spaceTolerance, viewportOk } from '../render/build';
 import type { TextEngine } from '../text/layout';
-import type { LayerState, PlotStyle, StyleSpec } from '../render/styles';
+import type { BlockProps, LayerState, PlotStyle, StyleSpec } from '../render/styles';
 import type { CtbTable } from '../render/ctb';
 import { HIDDEN_STYLE, StyleTable, displayFlags, resolveStyles } from '../render/styles';
 import type { GLRenderer, GpuScene } from '../render/webgl';
@@ -58,12 +58,12 @@ export class SpaceScene {
     this.bounds = Number.isFinite(l.minX) && l.minX <= l.maxX ? { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY } : null;
   }
 
-  /** 스타일 표(도면층 상태·배경·뷰포트 동결 기준). 같은 조건이면 캐시를 쓴다. */
-  styleData(layers: LayerState[], key: string, dark: boolean, bg: number, lwDisplay: boolean, vpFrozen?: Set<number>, plot?: PlotStyle, ctb?: CtbTable): Float32Array {
+  /** 스타일 표(도면층 상태·배경·뷰포트 동결 기준). 같은 조건이면 캐시를 쓴다. block(참조를 부착한 객체의 특성)은 key가 가른다 */
+  styleData(layers: LayerState[], key: string, dark: boolean, bg: number, lwDisplay: boolean, vpFrozen?: Set<number>, plot?: PlotStyle, ctb?: CtbTable, block?: BlockProps): Float32Array {
     const k = `${key}|${dark}|${bg}|${lwDisplay}|${vpFrozen ? [...vpFrozen].join(',') : ''}|${plot ?? ''}|${ctb?.name ?? ''}|${displayFlags.fieldBackground}|${displayFlags.transparency}`;
     let d = this.styleCache.get(k);
     if (!d) {
-      d = resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: vpFrozen, plot: plot || ctb ? { style: plot ?? 'color', ctb } : undefined });
+      d = resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: vpFrozen, plot: plot || ctb ? { style: plot ?? 'color', ctb } : undefined, block });
       // 외부 참조 장면은 호스트 도면층 버전마다 열쇠가 바뀌므로 너무 쌓이면 비운다
       if (this.styleCache.size >= 64) this.styleCache.clear();
       this.styleCache.set(k, d);
@@ -157,6 +157,8 @@ export interface RegionOptions {
   ltFactor?: number;
   annoScale?: string;
   annoAllVisible?: boolean;
+  /** 부착한 참조: ByBlock 객체의 선종류(xreflt.ts) */
+  byBlock?: string;
 }
 
 /**
@@ -187,10 +189,10 @@ export class OverlayScene {
     this.gpu = renderer.upload(this.source);
   }
 
-  styleData(layerOf: (key: string) => LayerState | undefined, dark: boolean, bg: number, lwDisplay: boolean, vpFrozen?: Set<string>, plot?: PlotStyle): Float32Array {
+  styleData(layerOf: (key: string) => LayerState | undefined, dark: boolean, bg: number, lwDisplay: boolean, vpFrozen?: Set<string>, plot?: PlotStyle, block?: BlockProps): Float32Array {
     const layers = this.layerNames.map((n) => layerOf(n) ?? { name: n, rgb: 0, aci: 7, hasRgb: false, on: true, frozen: false, lineweight: -3, transparency: 255, plot: true });
     const frozen = vpFrozen ? new Set(this.layerNames.map((n, i) => (vpFrozen.has(n) ? i : -1)).filter((i) => i >= 0)) : undefined;
-    return resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: frozen, plot: plot ? { style: plot } : undefined });
+    return resolveStyles(this.styles, layers, { darkBackground: dark, backgroundRgb: bg, showLineweight: lwDisplay, defaultLineweight: 25, viewportFrozen: frozen, plot: plot ? { style: plot } : undefined, block });
   }
 
   boxOf(handle: string): EntityBox | undefined {

@@ -3,7 +3,7 @@
  * SYSVDLG(시스템 변수 목록·검색·편집 대화상자).
  *
  * 변수는 세 곳에 있다.
- *  - 세션 변수: 앱 상태(OSMODE·OSNAPZ·ORTHOMODE·SNAPMODE·GRIDMODE·DYNMODE, FILEDIA·CMDDIA·CMDECHO)와 읽기 전용 값(DWGNAME·CDATE …).
+ *  - 세션 변수: 앱 상태(OSMODE·OSNAPZ·ORTHOMODE·SNAPMODE·GRIDMODE·DYNMODE, FILEDIA·CMDDIA·CMDECHO·BINDTYPE)와 읽기 전용 값(DWGNAME·CDATE …).
  *    AutoLISP getvar·setvar와 같은 구현(lisp-host.ts)을 쓴다.
  *  - 이 브라우저 변수(AutoCAD의 레지스트리 자리): PICKBOX·GRIPSIZE·GRIPMULTIFUNCTIONAL·CURSORSIZE·APERTURE·AUTOSNAP·POLARMODE·POLARANG·
  *    PICKFIRST·SELECTIONPREVIEW·SHORTCUTMENU·ATTDIA·ATTREQ·COORDS …(수)와 POLARADDANG(글). localStorage에 두고, 바뀌면 onSysvarChange 구독자에게
@@ -312,6 +312,7 @@ const DESC: Record<string, string> = {
   THICKNESS: '새 객체의 두께',
   TILEMODE: '모형 탭(1)·배치 탭(0)',
   FILEDIA: '파일 대화상자 표시',
+  BINDTYPE: '외부 참조 결합 방식(0 = 참조$0$이름, 1 = 이름 그대로)',
   CMDDIA: '명령의 대화상자 표시',
   CMDECHO: '명령 입력 되풀이(AutoLISP)',
   DWGNAME: '도면 파일 이름',
@@ -353,7 +354,7 @@ function headerKind(name: string, v: HeaderValue | undefined): SysvarKind {
 // ---------------------------------------------------------------------------
 
 // POLARMODE는 13차까지 여기서 극좌표 추적 켜기·끄기였다. 14차부터 AutoCAD처럼 이 브라우저 변수(비트)이고 켜기·끄기는 AUTOSNAP 8
-const SESSION_RW = ['OSMODE', 'OSNAPZ', 'ORTHOMODE', 'SNAPMODE', 'GRIDMODE', 'DYNMODE', 'FILEDIA', 'CMDDIA', 'CMDECHO', 'TILEMODE', 'CTAB'];
+const SESSION_RW = ['OSMODE', 'OSNAPZ', 'ORTHOMODE', 'SNAPMODE', 'GRIDMODE', 'DYNMODE', 'FILEDIA', 'CMDDIA', 'CMDECHO', 'BINDTYPE', 'TILEMODE', 'CTAB'];
 const SESSION_RO = ['DWGNAME', 'DWGPREFIX', 'DWGTITLED', 'CDATE', 'DATE', 'MILLISECS', 'ACADVER', 'PRODUCT', 'PLATFORM', 'LOCALE', 'LASTPOINT', 'SDI', 'LISPINIT', 'UNDOCTL', 'ERRNO'];
 
 function lispToHeader(v: Value | undefined): HeaderValue | undefined {

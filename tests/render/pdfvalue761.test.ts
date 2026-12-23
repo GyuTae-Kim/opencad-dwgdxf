@@ -12,6 +12,7 @@ import { lwVertices } from '../../src/core/lwpoly';
 import { extractPdfPage } from '../../src/app/pdfvector';
 import { type PdfImportOptions, pdfToEntities } from '../../src/edit/pdfimport';
 import { fillRings } from '../../src/edit/pdfgeom';
+import { type Tile, repeatTile } from '../../src/edit/pdftile';
 import { hatchLoops, triangulateLoops } from '../../src/render/hatch';
 import { MODEL_SPACE } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
@@ -399,7 +400,7 @@ describe('761 PDFIMPORT: 색과 도면층', () => {
       resources: '/XObject << /I1 5 0 R >> /Pattern << /P1 6 0 R >> /Shading << /S1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> /ExtGState << /G1 << /SMask << /Type /Mask /S /Luminosity /G 7 0 R >> >> >>',
       objects: [
         ['/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB', 'abc'],
-        ['/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 5 5] /XStep 5 /YStep 5 /Resources << >>', '0 0 m 5 5 l S'],
+        ['/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 5 5] /XStep 5 /YStep 5 /Resources << >>', '0 0 m 5 5 l S 1 1 2 2 re f'],
         ['/Type /XObject /Subtype /Form /BBox [0 0 400 300] /Group << /S /Transparency /CS /DeviceGray >>', '1 g 0 0 200 200 re f 0 0 m 9 9 l S'],
       ],
     });
@@ -530,5 +531,118 @@ describe('761 PDFIMPORT: 이 앱이 만든 PDF를 되가져오기', () => {
     expect([got.text, got.color.aci, got.widthFactor]).toEqual(['Hall 12', 7, 1]);
     expect([got.insert.x, got.insert.y, got.height].map((v, i) => Math.abs(v - [1000, 2000, 250][i]!) < 0.125)).toEqual([true, true, true]);
     expect(got.rotation).toBeCloseTo(0.5, 4);
+  });
+});
+
+describe('763 PDFIMPORT: 선만으로 된 무늬 타일은 선으로 되풀이한다', () => {
+  const tile = (body: string, o: { box?: string; step?: string; more?: string; paint?: number } = {}): [string, string] => {
+    const [x, y] = (o.step ?? '5 5').split(' ');
+    return [`/Type /Pattern /PatternType 1 /PaintType ${o.paint ?? 1} /TilingType 1 /BBox [${o.box ?? '0 0 5 5'}] /XStep ${x} /YStep ${y} /Resources << >> ${o.more ?? ''}`, body];
+  };
+  const fill = async (content: string, t: [string, string], more: Pdf = {}) =>
+    await go(content, { resources: '/Pattern << /P1 5 0 R >> /ColorSpace << /U [/Pattern /DeviceRGB] >> /XObject << /X1 6 0 R >>', objects: [t, ...(more.objects ?? [])], ...(more.page ? { page: more.page } : {}) });
+  /** 끝점(왼쪽부터) · 자리 차례로 */
+  const lines = (r: { entities: Entity[] }) =>
+    r.entities
+      .map((e) => pts(e).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!))
+      .sort((a, b) => a[0]![0]! - b[0]![0]! || a[0]![1]! - b[0]![1]!)
+      .flat();
+
+  it('칸마다 토막 나지 않은 온 선이 칠한 자리로 잘려 나온다', async () => {
+    const r = await fill('/Pattern cs /P1 scn 10 20 20 10 re f', tile('2 w 1 0 0 RG 0 0 m 5 5 l S'));
+    expect(new Set(types(r))).toEqual(new Set(['LINE']));
+    // y = x + 5k 가운데 네모 [10, 30] × [20, 30]을 지나는 것(귀퉁이만 스치는 것 빼고)
+    near(lines(r), [[10, 20], [20, 30], [10, 25], [15, 30], [15, 20], [25, 30], [20, 20], [30, 30], [25, 20], [30, 25]]);
+    expect(r.entities.every((e) => e.color.rgb === 0xff0000 && e.lineweight === 70)).toBe(true);
+    expect(r.skipped.patterns).toBe(0);
+  });
+
+  it('무늬 행렬 · 음의 간격 · 색 없는 타일 · 상자로 자른 선', async () => {
+    // 행렬은 쪽의 처음 좌표에 기댄다(cm을 따르지 않는다). 선은 타일 상자 밖까지 그어도 상자에서 잘린다
+    const r = await fill('q 1 0 0 1 100 0 cm /U cs 0 0 1 /P1 scn 0 0 20 30 re f Q', tile('q 0 0 5 10 re W n 0.5 w -3 5 m 9 5 l S Q', { box: '0 0 5 10', step: '-5 10', paint: 2, more: '/Matrix [2 0 0 1 0 2]' }));
+    near(lines(r), [[100, 7], [120, 7], [100, 17], [120, 17], [100, 27], [120, 27]]);
+    expect(r.entities.every((e) => e.color.rgb === 0x0000ff)).toBe(true);
+    // 간격이 상자보다 크면 그만큼 빈다
+    const gap = await fill('/Pattern cs /P1 scn 0 0 24 4 re f', tile('0 2 m 5 2 l S', { step: '10 10' }));
+    near(lines(gap), [[0, 2], [5, 2], [10, 2], [15, 2], [20, 2], [24, 2]]);
+  });
+
+  it('구멍이 있는 자리 · 자르기 경로 · 폼의 좌표 · 테두리', async () => {
+    const h = tile('0 2 m 5 2 l S');
+    // 짝홀: 가운데 네모는 비고, 밖의 자르기가 오른쪽을 자른다
+    const r = await fill('0 0 25 10 re W n /Pattern cs /P1 scn 0 0 30 5 re 10 0 10 5 re f*', h);
+    near(lines(r), [[0, 2], [10, 2], [20, 2], [25, 2]]);
+    // 폼 안의 무늬는 폼의 좌표에 기댄다
+    const f = await fill('q 1 0 0 1 100 50 cm /X1 Do Q', h, { objects: [['/Type /XObject /Subtype /Form /BBox [0 0 50 50] /Matrix [2 0 0 2 0 0] /Resources << /Pattern << /P1 5 0 R >> >>', '/Pattern cs /P1 scn 0 0 10 5 re f']] });
+    near(lines(f), [[100, 54], [120, 54]]);
+    // 칠하고 긋기: 테두리는 그대로
+    const b = await fill('/Pattern cs /P1 scn 0 0 10 5 re B', h);
+    expect(types(b)).toEqual(['LINE', 'LWPOLYLINE']);
+    expect(b.skipped.patterns).toBe(0);
+  });
+
+  it('선만이 아닌 타일 · 너무 촘촘한 타일은 전처럼 세기만 한다', async () => {
+    for (const body of ['0 0 m 5 5 l S 1 1 2 2 re f', '0 0 m 1 4 4 1 5 5 c S', '[1 1] 0 d 0 0 m 5 5 l S', '0 0 3 3 re W n 0 0 m 5 5 l S']) {
+      const r = await fill('/Pattern cs /P1 scn 0 0 20 20 re f', tile(body));
+      expect([body, r.entities.length, r.skipped.patterns]).toEqual([body, 0, 1]);
+    }
+    const fine = await fill('/Pattern cs /P1 scn 0 0 200 200 re f', tile('0 0 m 0.01 0.01 l S', { box: '0 0 0.01 0.01', step: '0.01 0.01' }));
+    expect([fine.entities.length, fine.skipped.patterns]).toEqual([0, 1]);
+    // 무늬로 긋는 선은 아직 세기만 한다
+    const s = await fill('/Pattern CS /P1 SCN 0 0 m 20 20 l S', tile('0 0 m 5 5 l S'));
+    expect([s.entities.length, s.skipped.patterns]).toEqual([0, 1]);
+  });
+
+  it('칸마다 놓은 모형과 같다(무작위 타일)', () => {
+    let seed = 763;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let n = 0; n < 60; n++) {
+      const g = () => Math.floor(rnd() * 5) * 2;
+      const t: Tile = {
+        m: rnd() < 0.5 ? [1, 0, 0, 1, 3, 4] : [0.6, 0.8, -0.8, 0.6, 1, 2],
+        bbox: [0, 0, 8, 8],
+        xstep: rnd() < 0.7 ? 8 : 11,
+        ystep: 8,
+        lines: Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => ({ x0: g(), y0: g(), x1: g(), y1: g(), rgb: 0, width: 1, alpha: 1, cap: 0 })).filter((l) => l.x0 !== l.x1 || l.y0 !== l.y1),
+      };
+      const box = [0, 0, 40, 30];
+      const got = repeatTile(t, box, 1e6)!.runs.flatMap((r) => r.subpaths.map((p) => [p.x0, p.y0, p.segs[0]!.x, p.segs[0]!.y] as const));
+      const off = (x: number, y: number, l: readonly [number, number, number, number]) => {
+        const [dx, dy] = [l[2] - l[0], l[3] - l[1]];
+        const k = Math.max(0, Math.min(1, ((x - l[0]) * dx + (y - l[1]) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - l[0] - k * dx, y - l[1] - k * dy);
+      };
+      const at = (x: number, y: number): [number, number] => [t.m[0] * x + t.m[2] * y + t.m[4], t.m[1] * x + t.m[3] * y + t.m[5]];
+      const placed: [number, number, number, number][] = [];
+      for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) for (const l of t.lines) placed.push([...at(l.x0 + i * t.xstep, l.y0 + j * t.ystep), ...at(l.x1 + i * t.xstep, l.y1 + j * t.ystep)]);
+      // 자리 안의 모든 칸 선이 결과 위에 있고, 결과는 칸 선 위에만 있다
+      let miss = 0;
+      const inside = (x: number, y: number) => x >= 0 && x <= 40 && y >= 0 && y <= 30;
+      for (const p of placed) for (const k of [0.1, 0.5, 0.9]) {
+        const [x, y] = [p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k];
+        if (inside(x, y) && !got.some((l) => off(x, y, l) < 1e-6)) miss++;
+      }
+      for (const l of got) for (let k = 0.05; k < 1; k += 0.1) {
+        const [x, y] = [l[0] + (l[2] - l[0]) * k, l[1] + (l[3] - l[1]) * k];
+        if (inside(x, y) && !placed.some((q) => off(x, y, q) < 1e-6)) miss++;
+      }
+      // 같은 직선 위에서 닿는 토막이 남지 않는다
+      const ends = got.flatMap((l, i) => got.map((q, j) => i !== j && Math.hypot(l[2] - q[0], l[3] - q[1]) < 1e-6 && Math.abs((l[2] - l[0]) * (q[3] - q[1]) - (l[3] - l[1]) * (q[2] - q[0])) < 1e-6)).filter(Boolean).length;
+      expect([n, miss, ends]).toEqual([n, 0, 0]);
+    }
+  });
+
+  it('가져온 무늬선을 PDF로 내보내 되가져와도 같은 선이다', async () => {
+    const r = await fill('/Pattern cs /P1 scn 10 20 60 40 re f', tile('0 0 m 5 5 l S', { step: '20 20', box: '0 0 20 20' }));
+    const doc = createNewDocument('metric');
+    for (const e of r.entities) doc.blocks.get(MODEL_SPACE)!.entities.push(e);
+    const st = new DocState(1, doc, 't.dwg', 0, 0);
+    st.session = new EditSession(doc, () => {});
+    const sc = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null) });
+    st.addScene({ upload: () => ({}), dispose: () => {} } as never, { list: sc.list, styles: sc.styles.specs, layers: sc.layers, layerIndex: [...sc.layerIndex], warnings: sc.warnings, ms: 0 }, MODEL_SPACE);
+    const page = modelPage(st, [0, 0, 210, 297], 210 * PT_PER_MM, 297 * PT_PER_MM, PT_PER_MM, PT_PER_MM, { lineweights: true })!;
+    const back = await read(new Uint8Array(await (await pdfDocument([page], 't')).arrayBuffer()), { scale: MM, unit: MM });
+    expect(r.entities.length).toBeGreaterThan(4);
+    near(lines(back), lines(r), 0.02);
   });
 });

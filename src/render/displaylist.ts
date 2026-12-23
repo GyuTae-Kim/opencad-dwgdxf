@@ -241,10 +241,27 @@ export interface XrefDraw {
   m: [number, number, number, number, number, number];
   /** XCLIP 경계들(이 공간 좌표). 참조에 건 것과 그것을 담은 블록에 건 것 — 모두 겹친 곳만 보인다(760차) */
   clips?: number[][];
+  /** 반전한 XCLIP 경계들: 안쪽을 가린다(763차 — 전에는 버려 참조가 통째로 보였다) */
+  holes?: number[][];
   /** 숨길 때를 정하는 스타일: 블록과 같이 삽입 도면층(과 바깥 블록들의 도면층)을 동결했을 때만 숨는다(760차) */
   style: number;
   /** 삽입 도면층의 이름: 참조 도면의 도면층 0 객체가 따르는 도면층(760차) */
   layer?: string;
+  by?: XrefBy;
+}
+
+/**
+ * 참조를 부착한 객체의 특성(763차): 참조 도면의 ByBlock 객체가 보통 블록 안에서처럼 따른다. 도면층을 따르는 값은 그 도면층의 이름,
+ * 부착한 객체도 ByBlock인데 담은 블록이 없으면 비운다
+ */
+export interface XrefBy {
+  color?: { layer: string } | { aci: number } | { rgb: number };
+  /** 1/100 mm, −3 = 기본값 */
+  width?: { layer: string } | number;
+  /** 0~255 */
+  alpha?: { layer: string } | number;
+  /** 푼 선종류 이름 */
+  linetype: string;
 }
 
 /** 래스터 이미지 하나: 자르기 경계를 삼각형으로 나눈 정점 [x - ox, y - oy, u, v, …] */
@@ -834,10 +851,12 @@ export class DisplayListBuilder {
   private pendingXrefs: XrefDraw[] = [];
 
   /** 외부 참조 인스턴스(지금 걸린 자르기 경계와 함께). 범위는 참조 쪽 범위를 모르므로 삽입점만 넣는다(파일을 이으면 app/refs.ts가 셈한다) */
-  xref(key: string, m: XrefDraw['m'], style: number, layer?: string): void {
-    const d: XrefDraw = { key, handle: '', m, style, layer };
+  xref(key: string, m: XrefDraw['m'], style: number, layer?: string, by?: XrefBy): void {
+    const d: XrefDraw = { key, handle: '', m, style, layer, by };
     // 경계의 점은 참조마다 베끼지 않고 함께 쓴다
-    if (this.clips.length) d.clips = this.clips.filter((c) => !c.inverted).map((c) => c.poly);
+    const at = (inverted: boolean) => this.clips.filter((c) => c.inverted === inverted).map((c) => c.poly);
+    if (this.clips.some((c) => !c.inverted)) d.clips = at(false);
+    if (this.clips.some((c) => c.inverted)) d.holes = at(true);
     // 인스턴스 하나가 객체와 행렬로 약 220바이트를 끝까지 잡는다(core/limits.ts PEAK_BYTES_PER_WORK. 칸 방문 1과 합쳐 조각 3개 몫)
     this.idle += 2;
     this.xrefs.push(d);

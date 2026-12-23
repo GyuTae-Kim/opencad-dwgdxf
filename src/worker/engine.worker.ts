@@ -8,6 +8,7 @@ import { CadReadError } from '../core/errors';
 import { readCadFile } from '../io/index';
 import { type PartialScene, type PartialView, SceneBuilder, buildSpace } from '../render/build';
 import { planPreview } from '../render/preview';
+import { type XrefDress, dressed } from '../render/xrefdress';
 import { packBoxes, transferables } from '../render/displaylist';
 import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
@@ -57,9 +58,10 @@ function makeScene(
   onProgress?: (fraction: number) => void,
   partial?: { view: PartialView; post: (part: PartialScene) => void },
   fine?: FineBuild,
+  dress?: XrefDress,
 ): SceneMessage {
   const t0 = performance.now();
-  const s = buildSpace(doc, space, {
+  const s = buildSpace(dress ? dressed(doc, dress) : doc, space, {
     text,
     images: imageKeys,
     pdfPages,
@@ -71,6 +73,7 @@ function makeScene(
     packBoxes: true,
     onPartial: partial?.post,
     partialView: partial?.view,
+    byBlock: dress?.block,
     // 촘촘해서 성기게 그린 해치도 그 자리에서는 원래 간격으로(깊이 확대와 같다)
     ...(fine && { ...fine, hatchRegion: fine.focus }),
   });
@@ -285,7 +288,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
       case 'build': {
         const doc = docs.get(msg.docId);
         if (!doc) throw new Error('문서가 없습니다');
-        const scene = makeScene(doc, msg.space, msg.ltFactor, msg.docId, { annoScale: msg.annoScale, annoAllVisible: msg.annoAllVisible }, undefined, undefined, msg.fine);
+        const scene = makeScene(doc, msg.space, msg.ltFactor, msg.docId, { annoScale: msg.annoScale, annoAllVisible: msg.annoAllVisible }, undefined, undefined, msg.fine, msg.dress);
         post({ type: 'scene', id: msg.id, docId: msg.docId, space: msg.space, scene }, sceneTransfer(scene));
         break;
       }

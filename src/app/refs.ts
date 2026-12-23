@@ -3,19 +3,23 @@
  * 브라우저는 도면에 적힌 경로를 열 수 없으므로, 사용자가 고른 폴더·파일에서 같은 이름의 파일을 찾아 연결한다.
  * 파일은 서버로 보내지 않는다.
  */
-import type { CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
+import type { BlockDef, CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { modelLtFactor } from '../edit/annoscale/vars';
-import { type DisplayList, type EntityBox, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE, clipShape } from '../render/displaylist';
+import { type DisplayList, type EntityBox, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE, type XrefDraw, clipShape } from '../render/displaylist';
 import { type XrefPart, type XrefPicks, expandDisplayList } from './pick';
 import type { OverlayGeom } from './view';
 import { insertToWorld } from '../edit/xclip';
 import { pointInPolygon } from '../edit/geom/selpoly';
+import { keyhole, keyholeInner } from '../edit/geom/keyhole';
 import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey, spaceTolerance } from '../render/build';
-import type { LayerState } from '../render/styles';
+import type { BlockProps, LayerState } from '../render/styles';
+import { type XrefDress, patternOf } from '../render/xrefdress';
+import { dependentRecordOps } from '../edit/blkcmds/xref';
+import { type EditOp, applyOps } from '../edit/session';
 import { SpaceScene, affineStretch, clipFrame, layoutViewports, mapPoints, sourceRect, viewportXf } from './scene';
 import { ltFactor } from './psltscale';
-import { dropXrefLt, reuploadXrefLt, setXrefLtHost, xrefAtLt, xrefLtGen, xrefLtReady } from './xreflt';
+import { type Dressed, type LtRef, dressOf, dropXrefLt, reuploadXrefLt, setXrefLtHost, xrefAtLt, xrefLtGen, xrefLtReady } from './xreflt';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { type MenuItem, dialog, h, showMenu, toast } from './ui/dom';
@@ -50,6 +54,8 @@ export interface XrefFile {
   layers: LayerState[];
   /** 이 장면의 무늬 선에 걸린 배율(참조 도면의 LTSCALE에 곱한 값, 없으면 1) — xreflt.ts */
   lt?: number;
+  /** 이 도면이 입힌 선종류(없으면 참조 도면 그대로). doc도 입힌 도면이다 — xreflt.ts */
+  dress?: XrefDress;
   /** 같은 이름의 파일을 다시 이어 더는 쓰지 않는다 */
   gone?: boolean;
 }
@@ -87,12 +93,17 @@ export interface XrefPlacement {
   file: XrefFile;
   /** 참조 모형 → 목록 좌표 */
   m: M6;
-  /** XCLIP 경계들(목록 좌표): 이 참조·담은 참조·담은 블록에 건 것. 모두 겹친 곳만 보인다(760차 — 전에는 가장 바깥 것 하나) */
+  /**
+   * XCLIP 경계들(목록 좌표): 이 참조·담은 참조·담은 블록에 건 것. 모두 겹친 곳만 보인다(760차 — 전에는 가장 바깥 것 하나).
+   * 반전한 경계는 이 참조의 그림을 두르고 안쪽을 도려낸 다각형으로 넣는다(763차 — keyhole)
+   */
   clips?: number[][];
   /** 목록에서 이 참조를 담은 맨 바깥 객체 */
   handle?: string;
   /** 호스트의 `참조|도면층` 상태와 뷰포트 동결을 반영한 도면층(장면 순서) */
   layers: LayerState[];
+  /** 참조 도면의 모형에 바로 놓인 ByBlock 객체가 따르는, 부착한 객체의 특성(763차) */
+  block?: BlockProps;
   /** 스타일 표 캐시 열쇠 */
   key: string;
 }
@@ -112,17 +123,59 @@ const compose = (A: readonly number[], B: readonly number[]): M6 => [
  * 참조 파일의 도면층에 호스트 재지정(`블록이름|도면층`)과 뷰포트 동결을 입힌다. 도면층 0은 블록과 같이 삽입 도면층(inherit)을 따른다
  * (760차 — 전에는 참조 도면의 도면층 0 색 그대로라, 결합하면 색이 바뀌었다)
  */
-function hostLayers(st: DocState, file: XrefFile, prefix: string, inherit: LayerState | undefined, vpFrozen?: ReadonlySet<string>): LayerState[] {
+function hostLayers(st: DocState, file: XrefFile, prefix: string, inherit: LayerState | undefined, outer: (key: string) => LayerState | undefined, vpFrozen?: ReadonlySet<string>): LayerState[] {
   return file.layers.map((l) => {
     const n = tableKey(l.name);
     if (n === '0') return inherit ?? l;
     if (n === 'DEFPOINTS') return l;
     const hk = tableKey(`${prefix}|${l.name}`);
-    const h = st.layers.get(hk);
+    // 이 도면에 없으면 담은 참조가 저장해 둔 것(763차)
+    const h = st.layers.get(hk) ?? outer(hk);
     let out = h ? { ...l, on: h.on, frozen: h.frozen, rgb: h.rgb, aci: h.aci, hasRgb: h.hasRgb, lineweight: h.lineweight, transparency: h.transparency, plot: h.plot } : l;
     if (vpFrozen?.has(hk)) out = { ...out, frozen: true };
     return out;
   });
+}
+
+/** 부착한 객체의 색·굵기·투명도. 도면층을 따르면 그 도면층의 것, 그 객체도 담은 것 없는 ByBlock이면 up(담은 참조의 것) */
+function blockProps(x: XrefDraw, layerOf: (key: string) => LayerState | undefined, up: BlockProps): BlockProps {
+  const { color, width, alpha } = x.by ?? { linetype: '' };
+  const L = (n: string) => layerOf(tableKey(n)) ?? PLAIN;
+  const c = !color ? up : 'layer' in color ? L(color.layer) : 'rgb' in color ? { rgb: color.rgb, aci: 7, hasRgb: true } : { rgb: 0, aci: color.aci, hasRgb: false };
+  return {
+    rgb: c.rgb,
+    aci: c.aci,
+    hasRgb: c.hasRgb,
+    lineweight: width === undefined ? up.lineweight : typeof width === 'number' ? width : L(width.layer).lineweight,
+    transparency: alpha === undefined ? up.transparency : typeof alpha === 'number' ? alpha : L(alpha.layer).transparency,
+  };
+}
+const PLAIN: BlockProps = { rgb: 0, aci: 7, hasRgb: false, lineweight: -3, transparency: 255 };
+
+/** doc에서 이름이 가리키는 선종류 */
+const ltRef = (doc: CadDocument, name: string | undefined): LtRef => ({ doc, type: patternOf(doc, name) });
+
+/**
+ * 참조에 입힐 선종류(763차 — 전에는 `참조|도면층`의 선종류를 바꿔도, 도면층 0과 ByBlock 객체를 어디에 부착해도 참조 도면의 무늬 그대로였다).
+ * doc = 이 참조를 담은 도면(담은 참조면 이미 입힌 도면), hosts = `참조|도면층`을 찾을 도면들(이 도면, 담은 참조)
+ */
+function wearOf(key: string, file: XrefFile, prefix: string, x: XrefDraw, doc: CadDocument, hosts: readonly CadDocument[]): Dressed | null {
+  const pre = `${tableKey(prefix)}|`;
+  return dressOf(
+    `${key}|${x.by?.linetype ?? ''}`,
+    file,
+    (k) => {
+      if (k === '0') return x.layer === undefined ? undefined : ltRef(doc, doc.layers.get(tableKey(x.layer))?.linetype);
+      const hk = pre + k;
+      const from = k === 'DEFPOINTS' ? undefined : hosts.find((d) => d.layers.has(hk));
+      if (!from) return undefined;
+      const name = from.layers.get(hk)!.linetype;
+      // `참조|선종류`는 참조 도면의 것
+      const own = tableKey(name).startsWith(pre) ? name.slice(pre.length) : undefined;
+      return own !== undefined && file.doc.linetypes.has(tableKey(own)) ? ltRef(file.doc, own) : ltRef(from, name);
+    },
+    ltRef(doc, x.by?.linetype),
+  );
 }
 
 /**
@@ -133,6 +186,13 @@ function isHost(st: DocState, key: string, file: XrefFile): boolean {
   if (key !== st.name.toLowerCase() && key !== st.saveName.toLowerCase()) return false;
   const [a, b] = [st.doc, file.doc].map((d) => d.header.get('$FINGERPRINTGUID'));
   return !a || !b || a === b;
+}
+
+/** 참조 블록이 부르는 연결한 도면. 지금 도면 자신이거나 연결하지 않았으면 null(결합이 중첩 참조를 따라갈 때) */
+export function xrefDocOf(st: DocState, b: BlockDef): CadDocument | null {
+  const key = xrefFileKey(b);
+  const file = xrefFiles.get(key);
+  return file && !isHost(st, key, file) ? file.doc : null;
 }
 
 /**
@@ -146,12 +206,17 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
   interface Outer {
     m: M6;
     clips?: number[][];
+    holes?: number[][];
+    block: BlockProps;
     handle: string;
     /** 바깥 참조들의 파일과 삽입 도면층(스타일 표 캐시 열쇠) */
     path: string;
     files: string[];
   }
+  const none = () => undefined;
   const walk = (doc: CadDocument, l: Pick<DisplayList, 'xrefs'>, outer: Outer | null, vis: (style: number) => boolean, layerOf: (key: string) => LayerState | undefined) => {
+    // 담은 참조가 VISRETAIN 0이면 제가 저장한 `참조|도면층`은 쓰지 않는다
+    const kept = outer && doc.header.get('$VISRETAIN') !== 0;
     for (const x of l.xrefs ?? []) {
       if (!vis(x.style)) continue;
       const blk = doc.blocks.get(x.key);
@@ -160,19 +225,34 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
       const file = xrefFiles.get(fk);
       if (!file || outer?.files.includes(fk) || (outer && isHost(st, fk, file))) continue;
       const m = outer ? compose(outer.m, x.m) : ([...x.m] as M6);
-      const own = outer ? x.clips?.map((c) => mapPoints(outer.m, c)) : x.clips;
-      const clips = outer?.clips && own ? [...outer.clips, ...own] : (own ?? outer?.clips);
+      const both = (o: number[][] | undefined, own: number[][] | undefined) => {
+        const at = outer ? own?.map((c) => mapPoints(outer.m, c)) : own;
+        return o && at ? [...o, ...at] : (at ?? o);
+      };
+      const clips = both(outer?.clips, x.clips);
+      const holes = both(outer?.holes, x.holes);
       const f = clipFrame(clips);
       if (f && !(f[4]! > f[0]! && f[5]! > f[1]!)) continue;
-      const path = `${outer ? `${outer.path}>` : ''}${fk}@${x.layer ?? ''}`;
+      const layers = hostLayers(st, file, blk.name, x.layer === undefined ? undefined : layerOf(tableKey(x.layer)), kept ? layerOf : none, vpFrozen);
+      const block = blockProps(x, layerOf, outer?.block ?? PLAIN);
+      const at = `${outer ? `${outer.path}>` : ''}${fk}@${x.layer ?? ''}`;
+      const wear = wearOf(`${st.docId}|${at}|${blk.name}|${st.layerVersion}`, file, blk.name, x, doc, kept ? [st.doc, doc] : [st.doc]);
+      const shown = xrefAtLt(st, file, lt, ask, wear);
+      const path = `${at}#${Object.values(block).join()}${shown.dress && wear ? `~${wear.id}` : ''}`;
       const key = `xref|${st.docId}|${path}|${blk.name}|${st.layerVersion}|${vf}`;
-      const layers = hostLayers(st, file, blk.name, x.layer === undefined ? undefined : layerOf(tableKey(x.layer)), vpFrozen);
       const handle = outer?.handle ?? x.handle;
-      out.push({ file: xrefAtLt(st, file, lt, ask), m, clips, handle, layers, key });
+      const p: XrefPlacement = { file: shown, m, clips, handle, layers, block, key };
+      if (holes) {
+        const e = extentOf(file.scene);
+        const around = e.minX <= e.maxX ? mapPoints(m, corners(e)) : [];
+        p.clips = [...holes.map((h) => keyhole(h, around)), ...(clips ?? [])];
+      }
+      out.push(p);
       const files = [...(outer?.files ?? []), fk];
       if (files.length < MAX_NEST && file.scene.source.xrefs?.length) {
-        const styles = file.scene.styleData(layers, `${key}|vis`, false, 0xffffff, false);
-        walk(file.doc, file.scene.source, { m, clips, handle, path, files }, (sty) => styles[sty * 8 + 5]! > 0, (k) => layers[file.layers.findIndex((l) => tableKey(l.name) === k)]);
+        const styles = shown.scene.styleData(layers, `${key}|vis`, false, 0xffffff, false);
+        const byName = new Map(shown.layers.map((l, i) => [tableKey(l.name), layers[i]]));
+        walk(shown.doc, shown.scene.source, { m, clips, holes, block, handle, path, files }, (sty) => styles[sty * 8 + 5]! > 0, (k) => byName.get(k));
       }
     }
   };
@@ -188,11 +268,15 @@ export async function ensureXrefScenes(st: DocState, space: string): Promise<voi
   };
   const key = tableKey(space);
   const lay = key === MODEL_SPACE ? undefined : st.layoutFor(key);
-  if (lay) {
-    ask(key, 1);
-    for (const vp of layoutViewports(st.doc, lay)) ask(MODEL_SPACE, ltFactor(st, viewportXf(st.doc, vp)));
-  } else ask(MODEL_SPACE);
-  await xrefLtReady();
+  // 겹친 참조가 따를 선종류는 담은 참조의 장면이 와야 안다(763차)
+  for (let i = 0, gen = -1; i < MAX_NEST && gen !== xrefLtGen(); i++) {
+    gen = xrefLtGen();
+    if (lay) {
+      ask(key, 1);
+      for (const vp of layoutViewports(st.doc, lay)) ask(MODEL_SPACE, ltFactor(st, viewportXf(st.doc, vp)));
+    } else ask(MODEL_SPACE);
+    await xrefLtReady();
+  }
 }
 
 /** 열린 도면이 쓰는 참조 파일의 키(중첩 포함, 연결된 것을 따라간다) */
@@ -213,24 +297,46 @@ function wantedXrefKeys(app: App): Set<string> {
 }
 
 /**
- * VISRETAIN = 0이면 호스트에 저장된 `참조|도면층` 상태 대신 참조 파일의 상태를 쓴다(연결할 때 맞춘다).
+ * VISRETAIN = 0이면 호스트에 저장된 `참조|도면층` 대신 참조 파일의 것을 쓴다(연결할 때 맞춘다. 그 뒤에 바꾼 것은 다시 연결할 때까지 남는다).
+ * 763차: 전에는 화면의 상태만 맞추어, 아무 도면층이나 한 번 고치면 저장된 값으로 되돌아갔고 선종류는 맞추지 않았다 — 도면의 도면층 표를 맞춘다
  */
-export function syncXrefLayers(st: DocState): void {
+export function syncXrefLayers(app: App, st: DocState): void {
   if (st.doc.header.get('$VISRETAIN') !== 0) return;
-  let changed = false;
-  for (const b of st.doc.blocks.values()) {
-    if (!(b.flags & 4)) continue;
-    const file = xrefFiles.get(baseKey(b.xrefPath || `${b.name}.dwg`));
-    if (!file) continue;
-    for (const l of file.layers) {
-      const hk = tableKey(`${b.name}|${l.name}`);
-      const h = st.layers.get(hk);
-      if (!h) continue;
-      Object.assign(h, { on: l.on, frozen: l.frozen, rgb: l.rgb, aci: l.aci, hasRgb: l.hasRgb, lineweight: l.lineweight, transparency: l.transparency, plot: l.plot });
-      changed = true;
+  const ops: EditOp[] = [];
+  const put = (list: EditOp[]) => {
+    applyOps(st.doc, list);
+    for (const o of list) ops.push(o);
+  };
+  const seed = st.doc.header.get('$HANDSEED');
+  const done = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (doc: CadDocument, nested: boolean) => {
+    for (const b of doc.blocks.values()) {
+      if (!(b.flags & 4) || (nested && b.flags & 8)) continue;
+      const file = xrefFiles.get(xrefFileKey(b));
+      if (!file || seen.has(tableKey(b.name))) continue;
+      seen.add(tableKey(b.name));
+      put(dependentRecordOps(st.doc, b.name, file.doc, () => st.session.newHandle()));
+      const own = (n: string) => (n.includes('|') ? n : `${b.name}|${n}`);
+      for (const l of file.doc.layers.values()) {
+        const key = tableKey(own(l.name));
+        const before = st.doc.layers.get(key);
+        if (!before || !key.includes('|') || done.has(key)) continue;
+        done.add(key);
+        const { off, frozen, lineweight, transparency, plot } = l;
+        const lt = st.doc.linetypes.get(tableKey(own(l.linetype)))?.name ?? (patternOf(file.doc, l.linetype) ? before.linetype : 'Continuous');
+        const after = { ...before, color: { ...l.color }, off, frozen, lineweight, transparency, plot, linetype: lt };
+        if (JSON.stringify(after) !== JSON.stringify(before)) put([{ kind: 'layer', key, before, after }]);
+      }
+      visit(file.doc, true);
     }
-  }
-  if (changed) st.touchLayers();
+  };
+  visit(st.doc, false);
+  if (!ops.length) return;
+  const next = st.doc.header.get('$HANDSEED');
+  if (next !== seed) ops.push({ kind: 'header', name: '$HANDSEED', before: seed, after: next });
+  app.engine.edit(st.docId, ops);
+  app.edits.syncLayers(st);
 }
 
 interface Extent {
@@ -454,9 +560,10 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
         if (r) for (const b of boxesIn(p, r)) put(p, expandDisplayList(src, b, shown), out);
         else if (src.glyphs.instanceCount + src.chunks.reduce((n, c) => n + c.segCount + c.tsegCount + c.triCount + c.ttriCount, 0) <= WHOLE_PIECES) put(p, expandDisplayList(src, undefined, shown), out);
         else {
-          const e = extentOf(p.file.scene);
-          const c = p.clips?.length ? p.clips[p.clips.length - 1]! : mapPoints(p.m, corners(e));
-          for (let i = 0; i + 1 < c.length; i += 2) out.segs.push(c[i]!, c[i + 1]!, c[(i + 2) % c.length]!, c[(i + 3) % c.length]!);
+          const own = p.clips?.length ? p.clips[p.clips.length - 1]! : null;
+          const hole = own && keyholeInner(own);
+          for (const c of [own && !hole ? own : mapPoints(p.m, corners(extentOf(p.file.scene))), hole ?? []])
+            for (let i = 0; i + 1 < c.length; i += 2) out.segs.push(c[i]!, c[i + 1]!, c[(i + 2) % c.length]!, c[(i + 3) % c.length]!);
         }
       }
       if (r) last = { key, g: out };
@@ -519,7 +626,7 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
   }
   if (out.length) {
     for (const st of app.docs) {
-      syncXrefLayers(st);
+      syncXrefLayers(app, st);
       expandXrefBounds(app, st);
     }
     app.view.requestRender();
@@ -776,7 +883,7 @@ function pickFiles(folder: boolean): Promise<File[]> {
 
 /** 문서를 연 뒤: 찾지 못한 참조 안내 */
 export async function noteMissingRefs(app: App, st: DocState): Promise<void> {
-  syncXrefLayers(st);
+  syncXrefLayers(app, st);
   expandXrefBounds(app, st);
   // 이미 연결한 PDF의 다른 페이지를 이 도면이 쓰면 그린다
   if (pdfData.size) await renderPdfPages(app);

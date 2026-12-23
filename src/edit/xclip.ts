@@ -6,6 +6,7 @@
 import type { CadDocument, DictionaryObject, InsertEntity, SpatialFilterObject, Vec2 } from '../core/model';
 import { tableKey } from '../core/model';
 import { type Mat, apply, multiply, ocsMatrix, rotationZ, scaling, translation } from '../geom/matrix';
+import { keyhole, keyholeInner } from './geom/keyhole';
 import { pointInPolygon } from './geom/selpoly';
 import type { EditOp } from './session';
 
@@ -60,8 +61,27 @@ export function insertToWorld(doc: CadDocument, e: InsertEntity): Mat {
   return o ? multiply(o, local) : local;
 }
 
-/** 자르기 경계를 새로 둔다(있으면 바꾼다). boundary는 WCS 점(직사각형은 두 구석도 됨) */
-export function setXclipOps(doc: CadDocument, e: InsertEntity, block: string, boundary: Vec2[], newHandle: () => string): EditOp[] {
+/**
+ * 필터에 적힌 경계의 꼭짓점(필터의 좌표)과 반전 여부. 점 둘은 네모의 두 구석이고, 반전한 경계는 그림을 두르는 네모까지 한 다각형으로 적힌다
+ * (keyhole.ts — 763차). 화면은 그 네모 밖도 보인다: 자른 뒤에 참조 도면이 커져도 가려지지 않는다
+ */
+export function filterBoundary(f: SpatialFilterObject): { pts: Vec2[]; inverted: boolean } {
+  const b = f.boundary;
+  if (b.length === 2) {
+    const [p, q] = b as [Vec2, Vec2];
+    return { pts: [p, { x: q.x, y: p.y }, q, { x: p.x, y: q.y }], inverted: !!f.inverted };
+  }
+  const hole = b.length < 9 ? null : keyholeInner(b.flatMap((p) => [p.x, p.y]));
+  return hole ? { pts: pointsOf(hole), inverted: !f.inverted } : { pts: b, inverted: !!f.inverted };
+}
+
+const pointsOf = (p: readonly number[]): Vec2[] => Array.from({ length: p.length >> 1 }, (_, i) => ({ x: p[i * 2]!, y: p[i * 2 + 1]! }));
+
+/**
+ * 자르기 경계를 새로 둔다(있으면 바꾼다). boundary는 WCS 점(직사각형은 두 구석도 됨).
+ * around를 주면 자르기 반전(경계 안쪽을 가린다): 블록 참조의 그림을 두르는 WCS 점들 [x, y, …]
+ */
+export function setXclipOps(doc: CadDocument, e: InsertEntity, block: string, boundary: Vec2[], newHandle: () => string, around?: readonly number[]): EditOp[] {
   const ops: EditOp[] = [];
   const parts = xclipParts(doc, e);
   let xdict = parts.xdict;
@@ -84,7 +104,8 @@ export function setXclipOps(doc: CadDocument, e: InsertEntity, block: string, bo
     handle: parts.filter?.handle ?? newHandle(),
     owner: filters.handle,
     reactors: [filters.handle],
-    boundary: boundary.map((p) => ({ x: p.x, y: p.y })),
+    // 반전: 넉넉히 두른다 — 다른 프로그램은 두른 네모 밖을 가린다
+    boundary: around ? pointsOf(keyhole(boundary.flatMap((p) => [p.x, p.y]), around, 10)) : boundary.map((p) => ({ x: p.x, y: p.y })),
     normal: { x: 0, y: 0, z: 1 },
     origin: { x: 0, y: 0, z: 0 },
     displayBoundary: true,
@@ -110,7 +131,22 @@ export function setXclipOps(doc: CadDocument, e: InsertEntity, block: string, bo
       merged.set(op.key, op);
     } else out.push(op);
   }
-  return [...out, ...merged.values()];
+  return [...out, ...merged.values(), ...dropNotes(doc, parts.filter)];
+}
+
+/** 필터에 딸린 사전과 기록(다른 프로그램이 적은 옛 경계 — 반전하기 전 것 등)을 지운다: 새 경계와 맞지 않는다 */
+function dropNotes(doc: CadDocument, f: SpatialFilterObject | null): EditOp[] {
+  const seen = new Set<string>();
+  const ops: EditOp[] = [];
+  const drop = (h: string | undefined) => {
+    const o = h && !seen.has(h) ? doc.objects.get(h) : undefined;
+    if (!o) return;
+    seen.add(h!);
+    ops.push({ kind: 'object', key: h!, before: o, after: null });
+    if (isDict(o)) for (const x of o.entries.values()) drop(x);
+  };
+  drop(f?.xdict);
+  return ops;
 }
 
 /** 자르기 켜기·끄기(SPATIAL_FILTER 71) */
@@ -130,18 +166,31 @@ export function removeXclipOps(doc: CadDocument, e: InsertEntity): EditOp[] {
   return [
     { kind: 'object', key: filters.handle, before: filters, after: { ...filters, entries } },
     { kind: 'object', key: filter.handle, before: filter, after: null },
+    ...dropNotes(doc, filter),
   ];
+}
+
+/**
+ * 다른 도면으로 옮기는 블록 참조의 자르기(확장 사전과 필터)의 새 사본. 경계는 블록 좌표에 묶여 있어 그대로 맞다.
+ * owner = 새 블록 참조의 핸들. 자르기가 없으면 null
+ */
+export function copyXclip(doc: CadDocument, e: InsertEntity, owner: string, newHandle: () => string): { xdict: string; ops: EditOp[] } | null {
+  const { filter } = e.xdict ? xclipParts(doc, e) : { filter: null };
+  if (!filter) return null;
+  const [xdict, filters, handle] = [newHandle(), newHandle(), newHandle()];
+  const dict = (h: string, own: string, name: string, item: string): DictionaryObject => ({ type: 'DICTIONARY', handle: h, owner: own, entries: new Map([[name, item]]), hardOwner: false, cloning: 1 });
+  const sf: SpatialFilterObject = { ...structuredClone(filter), handle, owner: filters, reactors: [filters] };
+  delete sf.xdict;
+  delete sf.dwgRaw;
+  const objects = [dict(xdict, owner, 'ACAD_FILTER', filters), { ...dict(filters, xdict, 'SPATIAL', handle), reactors: [xdict] }, sf];
+  return { xdict, ops: objects.map((after) => ({ kind: 'object', key: after.handle, before: null, after })) };
 }
 
 /** 지금의 자르기 경계(WCS). 블록 참조가 옮겨졌으면 따라간 자리 */
 export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity): Vec2[] | null {
   const f = xclipParts(doc, e).filter;
   if (!f) return null;
-  let pts = f.boundary;
-  if (pts.length === 2) {
-    const [a, b] = pts as [Vec2, Vec2];
-    pts = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
-  }
+  const { pts } = filterBoundary(f);
   const ap = (M: number[], p: { x: number; y: number; z: number }) => (M.length >= 12 ? apply(M as unknown as Mat, p.x, p.y, p.z) : p);
   // 경계 → (클립 변환) → 블록 좌표 → 지금 블록 참조 변환
   const bp = doc.blocks.get(tableKey(e.block))?.basePoint ?? { x: 0, y: 0, z: 0 };
@@ -167,5 +216,6 @@ export function xclipShows(doc: CadDocument, e: InsertEntity, m?: Mat): ((x: num
   const own = f?.displayBoundary ? xclipBoundaryWorld(doc, e) : null;
   if (!own || own.length < 3) return null;
   const poly = m ? own.map((p) => apply(m, p.x, p.y, 0)) : own;
-  return (x, y) => pointInPolygon(x, y, poly) !== !!f!.inverted;
+  const { inverted } = filterBoundary(f!);
+  return (x, y) => pointInPolygon(x, y, poly) !== inverted;
 }

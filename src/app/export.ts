@@ -203,12 +203,12 @@ function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, l
   for (const p of xrefPlacements(st, L.scene.source, (sty) => L.styles[sty * 8 + 5]! > 0, vpFrozen, lt)) {
     const mm: Affine = [m[0] * p.m[0] + m[2] * p.m[1], m[1] * p.m[0] + m[3] * p.m[1], m[0] * p.m[2] + m[2] * p.m[3], m[1] * p.m[2] + m[3] * p.m[3], m[0] * p.m[4] + m[2] * p.m[5] + m[4], m[1] * p.m[4] + m[3] * p.m[5] + m[5]];
     const paint = (scene: SpaceScene, layers: LayerState[]) => ({
-      styles: scene.styleData(layers, `${p.key}|${opt.plotStyle || opt.ctb ? 'plot' : 'export'}`, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb),
+      styles: scene.styleData(layers, `${p.key}|${opt.plotStyle || opt.ctb ? 'plot' : 'export'}`, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb, p.block),
       layerName: layerNamer(scene, layers),
     });
     const { doc, docId, scene, layers: own } = p.file;
     const byKey = new Map(own.map((l, i) => [tableKey(l.name), p.layers[i]!]));
-    const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: p.file.lt ?? 1, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
+    const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: p.file.lt ?? 1, xref: p.file.dress, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
     const layer: Page['layers'][number] = { scene, m: mm, ...paint(scene, p.layers), clipPx: L.clipPx, clipPoly: L.clipPoly, source };
     // 760차: 전에는 XCLIP이 쪽·뷰포트의 자르기를 대신해, 경계가 뷰포트보다 크면 참조가 밖으로 나오고 다각형 뷰포트에서는 자르지 않았다
     if (p.clips) layer.clips = p.clips.map((c) => mapPoints(m, c));

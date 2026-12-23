@@ -8,8 +8,8 @@
  */
 import type { CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
 import { tableKey } from '../core/model';
-import type { EditOp } from '../edit/session';
-import { bindXrefOps } from '../edit/refedit/bind';
+import { type EditOp, applyOps } from '../edit/session';
+import { bindXrefOps, tablesCopy } from '../edit/refedit/bind';
 import { seedAllocator } from '../edit/refedit/workset';
 import { type PackagePlan, type TransmitFormat, type TransmitItem, type TransmitSettings, DEFAULT_SETTINGS, FORMAT_LABELS, baseNameOf, drawingName, kindLabel, planPackage, transmitReport } from '../edit/transmit/plan';
 import { type ZipEntry, buildZip } from '../edit/transmit/zip';
@@ -17,7 +17,7 @@ import { uiFill, uiText } from './i18n-text';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { baseName, download } from './export';
-import { xrefOfDoc } from './refs';
+import { xrefDocOf, xrefOfDoc } from './refs';
 import { docSaveFormat, saveDocCopy, workingSetRemovalOps } from './refedit';
 import { installFileRegistry, sessionFile } from './sessionfiles';
 import { usedShxFonts } from './shxfonts';
@@ -200,6 +200,8 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
   const bindOps: EditOp[] = [];
   if (settings.bind) {
     const alloc = seedAllocator(st.doc);
+    // 앞의 참조를 결합한 표를 보며 다음 참조의 이름을 고른다(두 참조가 같은 참조를 품어도 겹치지 않게)
+    const work = tablesCopy(st.doc);
     for (const s of ownedBy('root')) {
       if (s.item.kind !== 'xref' || !s.blockKey) continue;
       const file = xrefOfDoc(st.doc, s.blockKey);
@@ -207,8 +209,9 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
         notes.push(uiFill('외부 참조 "{0}"은(는) 로드되지 않아 결합하지 못했습니다(경로만 남은 외부 참조).', s.item.name));
         continue;
       }
-      const r = bindXrefOps(st.doc, s.blockKey, file.doc, alloc.newHandle);
+      const r = bindXrefOps(work, s.blockKey, file.doc, alloc.newHandle, { nested: (b) => xrefDocOf(st, b) });
       if (!r) continue;
+      applyOps(work, r.ops);
       bindOps.push(...r.ops);
       if (r.skipped) notes.push(uiFill('"{0}"을(를) 결합할 때 옮길 수 없는 객체 {1}개(다중 지시선·이미지·표 등)를 뺐습니다.', s.item.name, `${r.skipped}`));
       if (r.nested) notes.push(uiFill('"{0}" 안의 중첩 외부 참조 {1}개는 결합 블록에 넣지 않았습니다.', s.item.name, `${r.nested}`));

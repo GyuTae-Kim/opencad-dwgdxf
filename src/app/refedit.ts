@@ -341,7 +341,7 @@ function installHooks(app: App): void {
     const sess = shownSession(s);
     const f = xfadectl() / 100;
     if (!sess || f <= 0) return out;
-    return out.map((p) => ({ ...p, layers: p.layers.map((l) => ({ ...l, transparency: Math.round((l.transparency ?? 255) * (1 - f)) })), key: `${p.key}|fade${f}` }));
+    return out.map((p) => ({ ...p, layers: p.layers.map((l) => ({ ...l, transparency: Math.round((l.transparency ?? 255) * (1 - f)) })), block: p.block && { ...p.block, transparency: Math.round(p.block.transparency * (1 - f)) }, key: `${p.key}|fade${f}` }));
   };
   const prevRestore = v.onRestore;
   v.onRestore = () => {

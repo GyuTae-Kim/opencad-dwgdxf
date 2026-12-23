@@ -15,12 +15,16 @@ export const enum ColorKind {
   Layer = 2,
   /** 배경색(WIPEOUT 등) */
   Background = 3,
+  /** 도면 공간에 바로 놓인 ByBlock 객체: 7. 다른 도면에 부착한 참조로 그릴 때는 부착한 객체의 색(763차) */
+  Block = 4,
 }
 
 export const enum WidthKind {
   Value = 0,
   Layer = 1,
   Default = 2,
+  /** ByBlock(ColorKind.Block과 같다): 기본 굵기, 부착한 참조에서는 부착한 객체의 것 */
+  Block = 3,
 }
 
 export interface StyleSpec {
@@ -34,7 +38,10 @@ export interface StyleSpec {
   widthKind: WidthKind;
   /** Value: 1/100 mm, Layer: 도면층 번호 */
   width: number;
-  /** 0..255, -1 = 도면층 투명도 */
+  /**
+   * 0..255, -1 = 도면층 투명도, -2 = ByBlock(불투명, 부착한 참조에서는 부착한 객체의 것), -3 - i = 도면층 i의 투명도(블록 안의 ByBlock이 따르는
+   * 블록 참조의 도면층 — 763차. 전에는 객체의 도면층 것이었다)
+   */
   alpha: number;
   /** 강조·선택 등 */
   flags: number;
@@ -71,6 +78,11 @@ export interface LayerState {
   plotStyleName?: string;
 }
 
+/** 참조를 부착한 객체의 특성(도면층을 따르는 값은 푼 것): 참조 도면의 ByBlock 객체가 따른다 */
+export type BlockProps = Pick<LayerState, 'rgb' | 'aci' | 'hasRgb' | 'lineweight' | 'transparency'>;
+const alphaOf = ({ alpha: a, layer }: StyleSpec, layers: readonly LayerState[], block: BlockProps): number => (a >= 0 ? a : a === -2 ? block.transparency : (layers[a === -1 ? layer : -3 - a]?.transparency ?? 255));
+const BY_BLOCK: BlockProps = { rgb: 0, aci: 7, hasRgb: false, lineweight: -3, transparency: 255 };
+
 /** 이름 있는 플롯 스타일 핸들 → 이름(대문자): ACAD_PLOTSTYLENAME 사전의 항목 */
 export function plotStyleNames(doc: CadDocument): Map<string, string> {
   const out = new Map<string, string>();
@@ -103,7 +115,7 @@ export class StyleTable {
   /** 스타일이 불투명인지(만들 때 패스를 나눈다) */
   isTransparent(i: number, layers: readonly LayerState[]): boolean {
     const s = this.specs[i]!;
-    const a = s.alpha < 0 ? (layers[s.layer]?.transparency ?? 255) : s.alpha;
+    const a = alphaOf(s, layers, BY_BLOCK);
     return a < 255;
   }
 }
@@ -141,6 +153,8 @@ export interface ResolveOptions {
   viewportFrozen?: Set<number>;
   /** 출력(플롯): 플롯하지 않는 도면층과 Defpoints를 빼고, 플롯 스타일로 색을 바꾼다(CTB가 있으면 ACI별 펜) */
   plot?: { style: PlotStyle; ctb?: CtbTable };
+  /** 부착한 참조의 장면이면 부착한 객체의 특성 */
+  block?: BlockProps;
 }
 
 /** 플롯 스타일: 색 그대로, 흑백(monochrome), 회색조(grayscale) */
@@ -163,6 +177,7 @@ export function plotColor(rgb: number, style: PlotStyle): number {
  */
 export function resolveStyles(table: StyleTable, layers: readonly LayerState[], opt: ResolveOptions): Float32Array {
   const out = new Float32Array(Math.max(1, table.size) * 8);
+  const block = opt.block ?? BY_BLOCK;
   for (let i = 0; i < table.size; i++) {
     const s = table.specs[i]!;
     const L = layers[s.layer];
@@ -174,8 +189,9 @@ export function resolveStyles(table: StyleTable, layers: readonly LayerState[], 
       case ColorKind.Aci:
         rgb = aciToRgb(s.color, opt.darkBackground);
         break;
+      case ColorKind.Block:
       case ColorKind.Layer: {
-        const cl = layers[s.color];
+        const cl = s.colorKind === ColorKind.Block ? block : layers[s.color];
         rgb = cl ? (cl.hasRgb ? cl.rgb : aciToRgb(cl.aci, opt.darkBackground)) : aciToRgb(7, opt.darkBackground);
         break;
       }
@@ -193,8 +209,8 @@ export function resolveStyles(table: StyleTable, layers: readonly LayerState[], 
       // 객체의 ACI(도면층별이면 도면층 색, 트루컬러면 가장 가까운 ACI)로 펜을 고른다
       let aci = 7;
       if (s.colorKind === ColorKind.Aci) aci = s.color;
-      else if (s.colorKind === ColorKind.Layer) {
-        const cl = layers[s.color];
+      else if (s.colorKind === ColorKind.Layer || s.colorKind === ColorKind.Block) {
+        const cl = s.colorKind === ColorKind.Block ? block : layers[s.color];
         aci = cl ? (cl.hasRgb ? nearestAci(cl.rgb) : cl.aci) : 7;
       } else if (s.colorKind === ColorKind.Rgb) aci = nearestAci(s.color);
       pen = opt.plot.ctb.pens[Math.max(1, Math.min(255, Math.abs(aci) || 7)) - 1];
@@ -215,11 +231,12 @@ export function resolveStyles(table: StyleTable, layers: readonly LayerState[], 
     let lw: number;
     if (s.widthKind === WidthKind.Value) lw = s.width;
     else if (s.widthKind === WidthKind.Layer) lw = layers[s.width]?.lineweight ?? -3;
+    else if (s.widthKind === WidthKind.Block) lw = block.lineweight;
     else lw = -3;
     if (lw < 0) lw = opt.defaultLineweight;
     if (pen?.lineweight != null) lw = pen.lineweight * 100;
     if (s.flags & STYLE_FLAG_HIDDEN) visible = false;
-    const alpha = !opt.plot && !displayFlags.transparency ? 255 : s.alpha < 0 ? (L?.transparency ?? 255) : s.alpha;
+    const alpha = !opt.plot && !displayFlags.transparency ? 255 : alphaOf(s, layers, block);
     const o = i * 8;
     out[o] = ((rgb >> 16) & 255) / 255;
     out[o + 1] = ((rgb >> 8) & 255) / 255;

@@ -69,7 +69,7 @@ const LISP_FN = 'AutoLISP 명령 {0}은(는) AutoLISP 식이 실행 중일 때 �
 const LISP_BACK = '{0} 명령을 되돌렸습니다. AutoLISP 명령은 (c:{1})로 부르십시오.';
 const LISP_TITLE = 'AutoLISP 명령 C:{0}';
 const LISP_GOES_ON = 'AutoLISP 명령 C:{0}이(가) 계속 실행됩니다.';
-const XCLIP_ASK = '자르기 경계 지정 또는 [폴리선 선택(S)/다각형(P)/직사각형(R)] <직사각형>:';
+const XCLIP_ASK = '자르기 경계 지정 또는 [폴리선 선택(S)/다각형(P)/직사각형(R)/반전 자르기(I)] <직사각형>:';
 
 describe('도움말(F1) 명령 표의 번역(322차)', () => {
   it('명령 표의 제목 칸은 네 언어 모두 한국어 없이 보인다 — 소스의 명령 제목과 실행 중에 만드는 제목(빠진 번역 0)', () => {

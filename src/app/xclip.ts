@@ -1,6 +1,6 @@
 /**
- * 블록 참조 자르기: XCLIP(XC). 새 경계(직사각형·다각형·폴리선 선택), 켜기·끄기, 삭제, 폴리선 생성.
- * 경계 밖이 숨겨진다(자르기 반전은 파일 형식이 확실하지 않아 넣지 않았다). 프롬프트는 AutoCAD 2026 한국어판을 따른다.
+ * 블록 참조 자르기: XCLIP(XC). 새 경계(직사각형·다각형·폴리선 선택·반전 자르기), 켜기·끄기, 삭제, 폴리선 생성.
+ * 경계 밖이 숨겨지고, 반전하면 안이 숨겨진다(763차 — 파일에는 그림을 두르고 안쪽을 도려낸 경계 하나로 적는다). 프롬프트는 AutoCAD 2026 한국어판을 따른다.
  */
 import type { Entity, InsertEntity, Vec2 } from '../core/model';
 import { entityDefaults } from '../core/model';
@@ -13,18 +13,26 @@ import { currentUcs, dirToUcs, ucsBox } from './ucs';
 import { lwPoints, lwVertices, packLwPoints } from '../core/lwpoly';
 import { applyXY, ocsMatrix } from '../geom/matrix';
 
-async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
-  ctx.print('외부 모드 - 경계 외부의 객체가 숨겨집니다.');
+async function boundary(ctx: CommandContext, app: App): Promise<{ pts: Vec2[]; inverted: boolean } | null> {
+  let inverted = false;
+  const mode = () => ctx.print(inverted ? '내부 모드 - 경계 내부의 객체가 숨겨집니다.' : '외부 모드 - 경계 외부의 객체가 숨겨집니다.');
+  mode();
   for (;;) {
-    const r = await ctx.getPoint('자르기 경계 지정 또는 [폴리선 선택(S)/다각형(P)/직사각형(R)] <직사각형>:', {
+    const r = await ctx.getPoint('자르기 경계 지정 또는 [폴리선 선택(S)/다각형(P)/직사각형(R)/반전 자르기(I)] <직사각형>:', {
       keywords: [
         { key: 'S', label: '폴리선 선택' },
         { key: 'P', label: '다각형' },
         { key: 'R', label: '직사각형' },
+        { key: 'I', label: '반전 자르기' },
       ],
     });
     const k = 'keyword' in r ? r.keyword : 'enter' in r ? 'R' : 'point' in r ? 'R*' : null;
     if (!k) return null;
+    if (k === 'I') {
+      inverted = !inverted;
+      mode();
+      continue;
+    }
     if (k === 'R' || k === 'R*') {
       let a: Vec2;
       if ('point' in r) a = r.point;
@@ -43,7 +51,7 @@ async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
         continue;
       }
       const q = ucsBox(u, a, b.point);
-      return [0, 2, 4, 6].map((i) => ({ x: q[i]!, y: q[i + 1]! }));
+      return { pts: [0, 2, 4, 6].map((i) => ({ x: q[i]!, y: q[i + 1]! })), inverted };
     }
     if (k === 'P') {
       const pts: Vec2[] = [];
@@ -55,7 +63,7 @@ async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
         });
         if ('point' in q) pts.push(q.point);
         else if ('keyword' in q) pts.pop();
-        else if ('enter' in q && pts.length >= 3) return pts;
+        else if ('enter' in q && pts.length >= 3) return { pts, inverted };
         else if ('enter' in q) continue;
         else return null;
       }
@@ -80,7 +88,7 @@ async function boundary(ctx: CommandContext, app: App): Promise<Vec2[] | null> {
       if (lwVertices(e).some((v, i, all) => (e.closed || i < all.length - 1) && Math.abs(v.bulge) > 1e-12)) ctx.print('호 세그먼트는 직선으로 이어 자릅니다.');
       // −Z로 돌출된(거울에 비친) 폴리선의 점은 OCS 값이다
       const o = ocsMatrix(e.extrusion);
-      return o ? pts.map((p) => applyXY(o, p.x, p.y, e.elevation)) : pts;
+      return { pts: o ? pts.map((p) => applyXY(o, p.x, p.y, e.elevation)) : pts, inverted };
     }
   }
 }
@@ -149,11 +157,12 @@ export function registerXclipCommands(app: App): void {
           if ('keyword' in q && q.keyword === 'N') return;
           if (!('keyword' in q) && !('enter' in q)) return;
         }
-        const pts = await boundary(ctx, app);
-        if (!pts) return;
+        const at = await boundary(ctx, app);
+        if (!at) return;
         for (const e of inserts) {
           const b = blockOf(e);
-          if (b) ops.push(...setXclipOps(doc, e, b, pts, () => st.session.newHandle()));
+          const box = b && st.scenes.get(b)?.boxOf(e.handle);
+          if (b) ops.push(...setXclipOps(doc, e, b, at.pts, () => st.session.newHandle(), at.inverted ? (box ? [box.minX, box.minY, box.maxX, box.maxY] : []) : undefined));
         }
       }
       if (!ops.length) return;

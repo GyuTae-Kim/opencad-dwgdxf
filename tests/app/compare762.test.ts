@@ -115,6 +115,7 @@ describe('762차: 도면 비교와 가져오기', () => {
     await settle();
     expect(count()).toEqual([1, 2, 1, 2]);
     expect(h.out().join('\n')).toContain('현재 도면에서 끄거나 동결한 도면층의 객체 2개는 비교하지 않았습니다.');
+    expect(h.out().join('\n')).not.toContain('모형 공간만 비교합니다.');
 
     const sizes = () => [dst.doc.blocks.size, dst.doc.blockRecords.size, dst.doc.layers.size, dst.doc.entityIndex.size];
     const before = sizes();
@@ -133,5 +134,14 @@ describe('762차: 도면 비교와 가져오기', () => {
     await h.app.run('-COMPARE', 't.dwg');
     await settle();
     expect(count()).toEqual([1, 0, 3, 2]);
+  });
+
+  it('배치에 놓인 객체가 있으면 비교하지 않았다고 알린다(763차)', async () => {
+    const { h, dst } = setup();
+    const key = tableKey(dst.doc.layouts.find((l) => tableKey(l.blockName) !== MODEL_SPACE)!.blockName);
+    dst.doc.blocks.get(key)!.entities.push(line(0, 0, 1, 1), line(0, 0, 2, 2));
+    await h.app.run('-COMPARE', 't.dwg');
+    await settle();
+    expect(h.out().join('\n')).toContain('모형 공간만 비교합니다. 배치에 있는 객체 2개는 비교하지 않았습니다.');
   });
 });

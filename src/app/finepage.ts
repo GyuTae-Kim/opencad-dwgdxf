@@ -4,6 +4,7 @@
  * 다시 나눠 그려 바꿔 넣는다. 쪽을 적기 바로 앞에 하고(여러 쪽이면 한 쪽씩) 적은 뒤 놓는다. 그리지 못하면 있던 장면 그대로 나간다.
  */
 import { tableKey } from '../core/model';
+import type { XrefDress } from '../render/xrefdress';
 import type { EngineClient } from './engine';
 import type { Page } from './export';
 import { NO_RENDERER, SpaceScene, affineStretch, clipFrame, sourceRect } from './scene';
@@ -25,6 +26,8 @@ export interface LayerSource {
   /** 뷰포트의 선종류 배율 · 주석 축척(psltscale.ts) */
   ltFactor?: number;
   anno?: { annoScale?: string | null; annoAllVisible?: boolean };
+  /** 부착한 참조에 입힌 선종류(xreflt.ts) */
+  xref?: XrefDress;
   /** 지금 장면의 그림이 제자리에서 벗어날 수 있는 거리(도면 단위 — scene.ts sceneError) */
   error: number;
   /** 새 장면의 스타일 표와 도면층 이름. keys는 새 장면의 도면층 차례 */
@@ -56,7 +59,7 @@ async function fineLayer(engine: FineEngine, page: Page, L: Layer, unitsPerMm: n
   const focus = r && sourceRect(L.m, r);
   if (!focus) return L;
   try {
-    const msg = await engine.build(o.docId, o.space, o.ltFactor, o.anno, { tolerance: FINE_MM / mmPerUnit, focus });
+    const msg = await engine.build(o.docId, o.space, o.ltFactor, o.anno, { tolerance: FINE_MM / mmPerUnit, focus }, o.xref);
     if (msg.warnings.some((w) => DROPPED.has(w.code))) return L;
     const scene = new SpaceScene(NO_RENDERER, msg, o.space);
     return { ...L, scene, ...o.dress(scene, msg.layers.map((l) => tableKey(l.name))) };
