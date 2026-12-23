@@ -36,16 +36,21 @@ export interface Cells<T> {
   inner: Cells<T>[];
   /** 이 다중 삽입을 담은 블록들의 자르기(이 다중 삽입이 놓인 좌표) */
   shows?: Shows;
-  /** 첫 칸에 든 것(items)의 범위와, 안쪽까지 모든 칸의 범위(셈한 뒤 둔다) */
+  /** 첫 칸에 든 것(items)의 범위와, 안쪽까지 모든 칸의 범위(셈한 뒤 둔다). 끝없는 선은 넣지 않고 endless로만 안다 */
   own?: Box;
   box?: Box;
+  endless?: boolean;
 }
 
-/** 첫 칸에 있는 것 하나의 범위. 곧은 선이면 두 점도 준다(비스듬한 선의 네모에는 지나지 않는 칸이 많이 든다) */
+/** 첫 칸에 있는 것 하나의 범위. 곧은 선이면 두 점도 준다(비스듬한 선의 네모에는 지나지 않는 칸이 많이 든다). 끝없는 선의 네모는 ENDLESS */
 export interface Extent {
   box: Box;
   line?: readonly [Pt, Pt];
 }
+
+/** 끝없는 선(구성선 · 반직선)의 네모 */
+export const ENDLESS: Box = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
+const isEndless = (x: Extent): boolean => x.box.minX === -Infinity;
 
 const HERE: Step = { x: 0, y: 0, z: 0 };
 
@@ -118,12 +123,12 @@ function spans(g: Lattice, bounds: readonly Bound[], swap: boolean): Span[] {
       r0 = Math.max(r0, Math.ceil(Math.min(u0, u1) + Math.min(w0, w1) - 1e-9));
       r1 = Math.min(r1, Math.floor(Math.max(u0, u1) + Math.max(w0, w1) + 1e-9));
     }
-  // 어느 조건도 번호를 가르지 않으면 모두 같은 자리다: 하나만
-  if (at.every(([, b]) => !b)) r1 = Math.min(r1, r0);
+  // 어느 조건도 번호를 가르지 않으면 모두 같은 자리다: 하나만. 조건이 없으면(끝없는 것) 모든 칸이다
+  if (at.length && at.every(([, b]) => !b)) r1 = Math.min(r1, r0);
   const out: Span[] = [];
   for (let r = r0; r <= r1; r++) {
     let [from, to] = [0, n - 1];
-    let same = true;
+    let same = at.length > 0;
     for (const [a, b, lo, hi] of at) {
       const [u, v] = [lo - b * r, hi - b * r];
       if (!a) {
@@ -176,7 +181,7 @@ function join(b: Box, o: Box): void {
 function ownBox<T>(g: Cells<T>, extent: (t: T) => Extent): Box {
   if (g.own) return g.own;
   const b: Box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  for (const t of g.items) join(b, extent(t).box);
+  for (const t of g.items) if (!isEndless(extent(t))) join(b, extent(t).box);
   return (g.own = b);
 }
 
@@ -194,6 +199,9 @@ function wholeBox<T>(g: Cells<T>, extent: (t: T) => Extent): Box {
   return (g.box = b);
 }
 
+/** 끝없는 선이 안쪽 어디든 들었는지 */
+const hasEndless = <T>(g: Cells<T>, extent: (t: T) => Extent): boolean => (g.endless ??= g.items.some((t) => isEndless(extent(t))) || g.inner.some((i) => hasEndless(i, extent)));
+
 /** 한 번에 보는 칸과 것의 수. 여러 겹의 칸이 한 자리에 겹친 도면에서 커서를 움직일 때마다 멈추지 않게 한다 */
 const VISITS = 20_000;
 
@@ -203,7 +211,7 @@ const FEW = 8;
 /** 다중 삽입들에 든 것 가운데 점 p에서 reach 안에 오는 것마다 visit(첫 칸의 것, 그 칸까지의 걸음, 담은 블록들의 자르기) */
 export function eachNear<T>(cells: readonly Cells<T>[], p: Pt, reach: number, extent: (t: T) => Extent, visit: (t: T, by: Step, shows: Shows | undefined) => void): void {
   let left = VISITS;
-  const walk = (list: readonly Cells<T>[], at: Step, outer: Shows | undefined): void => {
+  const walk = (list: readonly Cells<T>[], at: Step, outer: Shows | undefined, endless: boolean): void => {
     const q = { x: p.x - at.x, y: p.y - at.y };
     const near = (g: Cells<T>, x: Extent, go: (by: Step) => void): void => {
       for (const s of cellsNear(g.grid, x, q, reach)) {
@@ -213,22 +221,30 @@ export function eachNear<T>(cells: readonly Cells<T>[], p: Pt, reach: number, ex
     };
     for (const g of list) {
       const shows = showsAt(g.shows, at, outer);
+      if (endless) {
+        // 끝없는 선은 네모로 칸을 가를 수 없어 선마다 지나는 칸을 푼다. 네모가 있는 것과 섞으면 그 옆의 것까지 칸을 잃는다
+        for (const t of g.items) if (isEndless(extent(t))) near(g, extent(t), (by) => visit(t, by, shows));
+        for (const i of g.inner) if (hasEndless(i, extent)) near(g, { box: ENDLESS }, (by) => walk([i], by, shows, true));
+        continue;
+      }
       const cells = spansNear(g.grid, { box: ownBox(g, extent) }, q, reach);
-      if (count(cells) > FEW) for (const t of g.items) near(g, extent(t), (by) => visit(t, by, shows));
-      else
+      if (count(cells) > FEW) {
+        for (const t of g.items) if (!isEndless(extent(t))) near(g, extent(t), (by) => visit(t, by, shows));
+      } else
         for (const s of stepsOf(g.grid, cells)) {
           const by = { x: at.x + s.x, y: at.y + s.y, z: at.z + s.z };
           const [x, y] = [p.x - by.x, p.y - by.y];
           const pad = reach + 1e-12 * (Math.abs(p.x) + Math.abs(p.y));
           for (const t of g.items) {
             const { box } = extent(t);
-            if (box.minX > x + pad || box.maxX < x - pad || box.minY > y + pad || box.maxY < y - pad) continue;
+            if (box.minX === -Infinity || box.minX > x + pad || box.maxX < x - pad || box.minY > y + pad || box.maxY < y - pad) continue;
             if (--left < 0) return;
             visit(t, by, shows);
           }
         }
-      for (const i of g.inner) near(g, { box: wholeBox(i, extent) }, (by) => walk([i], by, shows));
+      for (const i of g.inner) near(g, { box: wholeBox(i, extent) }, (by) => walk([i], by, shows, false));
     }
   };
-  walk(cells, HERE, undefined);
+  walk(cells, HERE, undefined, false);
+  if (cells.some((g) => hasEndless(g, extent))) walk(cells, HERE, undefined, true);
 }

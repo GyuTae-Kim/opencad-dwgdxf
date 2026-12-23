@@ -15,10 +15,11 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 | 테두리 변수 0으로 숨긴 이미지 · 가림막 · 자른 참조의 테두리(`IMAGEFRAME` · `WIPEOUTFRAME` · `XCLIPFRAME`) | 이미지는 보이지 않는 테두리에 스냅이 걸림. 자른 참조는 테두리를 눌러도 골라지지 않음. 가림막과 자른 참조는 골라도 테두리가 보이지 않음 | 스냅은 없음. 눌러 고를 수 있고, 고르면 강조에 보임 |
 | `PDFFRAME` 0으로 숨긴 PDF 밑그림의 테두리 | 765차가 스냅과 고르기를 모두 없앰 | 스냅은 그대로 없음. 고르기는 되돌림(아래 근거) |
 | 다중 삽입(MINSERT)의 둘째 칸부터 | 끝점 · 중간점 · 중심 · 사분점 · 삽입점 · 노드 · 가상 교차점이 없음. 교차점 · 근처점 · 수직만 됨 | 모든 칸에서 첫 칸과 같음. 참조와 다중 삽입이 겹쳐도, 칸 속 PDF 밑그림에도 |
+| 측량 좌표(400만대)에서 1보다 가까운 옆 선과 나란하거나 겹친 원 | 옆 선의 조각으로 셈해 근처점 · 교차점 · 수직이 없거나 옆 선 자리에 잡힘(757차부터) | 원점 둘레에서와 같음 |
 | 기운 평면의 참조가 겹친 자르기(XCLIP) | 자르기 경계가 그린 자리에서 벗어나, 가려진 끝점이 잡히고 보이는 끝점이 빠짐 | 그린 끝점만 |
 | 블록 참조의 보이지 않는 속성 | 삽입점 스냅이 걸림 | `ATTMODE`에 따라 보이는 것만. 블록 안의 상수 속성은 잡힘 |
 
-칸을 훑지 않고 커서 둘레에 오는 칸 번호만 셈으로 구함(백만 칸이어도 같음). DWF · DGN 밑그림의 경계와 자른 배치 뷰포트의 틀은 전부터 보이는 그대로라 고치지 않음.
+칸을 훑지 않고 커서 둘레에 오는 칸 번호만 셈으로 구함(백만 칸이어도 같음). 끝없는 선(구성선 · 반직선)은 네모가 없어 따로 셈하므로, 함께 든 선과 원이 칸을 잃지 않음. DWF · DGN 밑그림의 경계와 자른 배치 뷰포트의 틀은 전부터 보이는 그대로라 고치지 않음.
 
 **외부 참조의 결합**(`-XREF` 결합 · XBIND · 전송의 「결합」). 참조 도면의 이미지와 PDF · DWF · DGN 밑그림이 정의와 함께 들어옴. 전에는 「옮길 수 없는 객체」로 빠져 그림이 사라졌음.
 
@@ -47,11 +48,13 @@ OpenCAD DWG·DXF(2026-10-16까지 이름은 2D 뷰어, 저장소 `2dcad-viewer`)
 - 고르기와 스냅: `app/pick.ts` · `snap.ts` · `snap-exact.ts` · `snap-app.ts` · `snap-underlay.ts` · `app.ts`, 테두리와 자르기 `render/build.ts` · `render/styles.ts` · `edit/xclip.ts`.
 - 결합: `edit/layertools/clone.ts` · `edit/refedit/bind.ts` · `edit/blkcmds/xref.ts` · `edit/transmit/plan.ts` · `app/transmit.ts`. 결합한 PDF의 쪽은 `app/dashcmds-misc.ts`와 `blkcmds-xref.ts`가 그리게 함.
 - 비교 `edit/compare/signature.ts` · `match.ts`, 배치 내보내기 `edit/exportlayout.ts`. 새 화면 글은 없음.
-- 시험: 새 `tests/render/minsert766.test.ts`(11) · `tests/render/frames766.test.ts`(5) · `tests/app/frames766.test.ts`(4) · `tests/refedit/bindfiles766.test.ts`(27) · `tests/app/transmitbind766.test.ts`(2) · `tests/compare/turned766.test.ts`(8) · `tests/render/exportorder766.test.ts`(4). `tests/render/pdfsnap765.test.ts`는 뒤집은 결정에, `tests/refedit/transmit.test.ts`는 묶음에 더 드는 파일에 맞춤.
+- 시험: 새 `tests/render/minsert766.test.ts`(15) · `tests/render/frames766.test.ts`(5) · `tests/app/frames766.test.ts`(4) · `tests/refedit/bindfiles766.test.ts`(27) · `tests/app/transmitbind766.test.ts`(2) · `tests/compare/turned766.test.ts`(8) · `tests/render/exportorder766.test.ts`(4). `tests/render/pdfsnap765.test.ts`는 뒤집은 결정에, `tests/refedit/transmit.test.ts`는 묶음에 더 드는 파일에 맞춤.
 
 ### 셈
 - 고치기 전 코드에서: 새 시험 61 가운데 38이 실패. 나머지 23 가운데 20은 새 셈(경로 18, 칸 번호 2)만 따로 보는 것, 셋은 전에 맞던 것이 그대로인지 보는 것.
 - 다중 삽입의 스냅: 여러 겹 · 자르기(반전 포함) · 거울 · 회전을 무작위로 섞은 도면 50장에 커서를 아무 데나 놓아 손셈과 7,500번 견줌. 다름 없음(가까운 답이 둘이라 건너뛴 수는 세지 않음).
+- 리드 검토에서 더 고친 것 둘: 구성선이나 반직선이 함께 든 블록의 다중 삽입에서 옆 선과 원까지 둘째 칸의 스냅을 잃던 것(이번 차수의 새 코드), 측량 좌표에서 가까운 옆 선의 조각으로 셈하던 것(757차부터). 더한 시험 넷 가운데 셋이 그 둘을 고치기 전 코드에서 실패하고, 하나는 원점에서 전에도 맞던 것.
+  - 구성선 · 폴리선 · 타원 · 스플라인 · 글자 · 점 · 자르기 · 기운 평면 · 비균일 축척 · 측량 좌표를 섞은 도면에서 다중 삽입의 스냅 열 가지를 칸마다 따로 놓은 참조와 41,039번 견줌. 답이 다른 것은 174번. 94번은 다중 삽입이 더 가까운 점을 냈고, 따로 놓은 참조에서도 그 자리에 같은 점이 있음을 확인. 80번은 모두 근처점이고 차이가 화면 좌표의 반올림 크기 안(가장 큰 것 0.0031).
 - 화면에 그린 선과 고르기 쪽의 선: 이미지 · 가림막 · 밑그림 셋 · 자른 참조를 테두리 변수, 자르기(없음 · 켬 · 반전), 파일을 이었는지, 그대로 · 참조 안 · 다중 삽입 안으로 엮어 견줌. 다름 없음.
 - 비교: 폴리선 240개(열림 · 닫힘 · 볼록 · 폭 · 점선)를 뒤집어 적되 넷 가운데 몇을 일부러 빠뜨려, 그려 본 선과 폭이 같은지와 판정을 견줌. 무한선은 12개씩 60장을 손셈과 견줌. 다름 없음.
 - 커서 한 번의 시간(꼭짓점 2,000개인 폴리선 블록의 5 × 4 다중 삽입, 40번 평균, 한 번 잼): 끝점만 0.47 → 0.35 ms, 모든 스냅 1.21 → 1.09 ms.

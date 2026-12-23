@@ -23,7 +23,7 @@ import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
 import type { Picker } from './pick';
 import { type EntityPiece, type Pieces, cellPieces, extentOfPiece, pickPieces, seenOn } from './snap-app';
-import type { Pt } from './view';
+import type { OverlayGeom, Pt } from './view';
 
 interface Boxed extends EntityPiece {
   box: Box;
@@ -62,20 +62,23 @@ const cache = new WeakMap<object, Shape & { cells: Pieces['cells']; at?: string;
 
 /**
  * 화면 선분의 끝이 제자리에서 어긋날 수 있는 거리: 좌표를 객체 크기 2^n의 256배 칸의 가운데에서 잰 Float32로 두므로(render/displaylist.ts)
- * 축마다 2^(n − 17)까지 — 객체 크기의 1.5/100,000이다(756차 — 전에는 커서 좌표의 자릿수만 보아 크게 확대하면 조각을 찾지 못하고 현으로 셈했다)
+ * 축마다 2^(n − 17)까지 — 객체 크기의 1.5/100,000이다(756차 — 전에는 커서 좌표의 자릿수만 보아 크게 확대하면 조각을 찾지 못하고 현으로 셈했다.
+ * 766차 — 그 뒤로도 커서 좌표의 250만분의 1을 함께 보아, 측량 좌표에서는 1만큼 떨어진 옆 선의 조각으로 셈했다). 크기에는 채운 면도 든다
  */
-function fuzzOf(segs: readonly number[]): number {
+function fuzzOf({ segs, tris = [] }: OverlayGeom): number {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
-  for (let i = 0; i + 1 < segs.length; i += 2) {
-    x0 = Math.min(x0, segs[i]!);
-    x1 = Math.max(x1, segs[i]!);
-    y0 = Math.min(y0, segs[i + 1]!);
-    y1 = Math.max(y1, segs[i + 1]!);
-  }
-  const size = Math.max(x1 - x0, y1 - y0);
+  for (const v of [segs, tris])
+    for (let i = 0; i + 1 < v.length; i += 2) {
+      x0 = Math.min(x0, v[i]!);
+      x1 = Math.max(x1, v[i]!);
+      y0 = Math.min(y0, v[i + 1]!);
+      y1 = Math.max(y1, v[i + 1]!);
+    }
+  // 반올림으로 단계가 하나 낮아지지 않게 조금 크게
+  const size = Math.max(x1 - x0, y1 - y0) * 1.0001;
   return size > 0 && Number.isFinite(size) ? Math.SQRT2 * 2 ** (Math.ceil(Math.log2(size)) - 17) : 0;
 }
 
@@ -90,7 +93,7 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
     const e = picker.entity(handle);
     const found: Pieces = { items: [], cells: [] };
     if (e) pickPieces(doc, picker, e, r, found);
-    shape = { list: found.items.map(boxed), cells: found.cells, fuzz: fuzzOf(geo.segs) };
+    shape = { list: found.items.map(boxed), cells: found.cells, fuzz: fuzzOf(geo) };
     cache.set(geo, shape);
   }
   if (!shape.cells.length) return shape;
@@ -197,8 +200,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
       from = 0;
     }
     // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
-    const fine = Math.max(fuzz, 2.5e-7 * Math.max(Math.abs(p.x) + aperture, Math.abs(p.y) + aperture));
-    const pad = Math.max(eps, fine);
+    const pad = Math.max(eps, fuzz);
     let best: Boxed | null = null;
     let bd = pad;
     let t = 0;
@@ -215,7 +217,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
       // 닫힌 곡선의 이음매를 넘는 현
       const wrap = piecePeriodic(pc) && Math.abs(na.t - nb.t) > 0.5 ? 1 : 0;
       t = ((na.t + nb.t + wrap) / 2) % 1;
-      if (d <= fine) break;
+      if (d <= fuzz) break;
     }
     if (!best) {
       out.raw.push(i);
@@ -223,7 +225,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     }
     let np = at.get(best);
     if (!np) {
-      np = { pc: best.pc, handle, segs: [], ts: [], sag: fine, ...(best.shows ? { shows: best.shows } : {}) };
+      np = { pc: best.pc, handle, segs: [], ts: [], sag: pad, ...(best.shows ? { shows: best.shows } : {}) };
       at.set(best, np);
       out.pieces.push(np);
     }

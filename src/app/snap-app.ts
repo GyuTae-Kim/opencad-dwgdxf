@@ -17,7 +17,7 @@ import { intersectPieces } from '../edit/geom/intersect';
 import { mapNurbs } from '../edit/geom/nurbs';
 import { entityPath } from '../edit/geom/path';
 import { xclipShows } from '../edit/xclip';
-import { type Cells, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
+import { type Cells, ENDLESS, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt } from './view';
 
@@ -108,7 +108,7 @@ export interface Pieces {
 /** 조각 하나의 범위. 무한한 선은 네모가 없다 */
 export function extentOfPiece(pc: Piece): Extent {
   if (pc.k !== 'line') return { box: pieceBox(pc) };
-  return { box: pc.inf0 || pc.inf1 ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(pc), line: [pc.a, pc.b] };
+  return { box: pc.inf0 || pc.inf1 ? ENDLESS : pieceBox(pc), line: [pc.a, pc.b] };
 }
 
 /** 점 p에서 reach 안의 네모에 닿는 다중 삽입 칸의 조각을 visit에 */

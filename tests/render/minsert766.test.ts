@@ -77,6 +77,30 @@ describe('칸마다 같은 스냅', () => {
         }
   });
 
+  it.each(['XLINE', 'RAY'])('%s가 함께 든 블록: 옆의 선 · 원 · 호는 구성선이 없을 때와 같은 답', (type) => {
+    // 구성선의 끝없는 네모가 블록의 네모까지 끝없게 만들어, 칸을 가르는 조건이 없어지고 첫 칸이나 첫 행만 남았다
+    const parts = () => [line(2, 2, 14, 6), circle(8, 10, 3), arc(20, 8, 5, 20, 200), line(4, 9, 16, 9)];
+    const build = (withLine: boolean) => {
+      const doc = newDoc();
+      const inf = { ...entityDefaults(), type, handle: 'X1', base: P(500, -900), direction: P(0.6, 0.8) } as unknown as Entity;
+      defineBlock(doc, 'B', [...(withLine ? [inf] : []), ...parts()]);
+      defineBlock(doc, 'O', [array(insert('B', 0, 0), 3, 2, 30, 24)]);
+      add(doc, array(insert('O', 5, 5, 1, 1, 25), 2, 3, 130, 80));
+      return { doc, pk: pickerOf(doc) };
+    };
+    const [a, b] = [build(true), build(false)];
+    const segs = b.pk.segmentsNear(100, 100, 1e4);
+    let found = 0;
+    for (let i = 0; i < segs.length; i += 28)
+      for (const kind of ['end', 'mid', 'cen', 'qua', 'int', 'nea', 'per'] as const) {
+        const p = { x: segs[i]! + 0.21, y: segs[i + 1]! - 0.13 };
+        const [s, w] = [a, b].map(({ doc, pk }) => findSnaps(doc, pk, p, 0.8, new Set([kind]), { x: 0, y: 0 })[0]);
+        if (w) found++;
+        expect(s && [s.x.toFixed(6), s.y.toFixed(6)], `${kind} ${i}`).toEqual(w && [w.x.toFixed(6), w.y.toFixed(6)]);
+      }
+    expect(found).toBeGreaterThan(300);
+  });
+
   it('기운 평면에 놓은 다중 삽입: 칸의 자리와 높이', () => {
     const doc = newDoc();
     defineBlock(doc, 'B', [line(0, 0, 10, 0)]);
@@ -217,6 +241,31 @@ describe('손으로 센 답과', () => {
     expect(wrong).toEqual([]);
     for (const k of ['end 있음', 'end 없음', 'mid 있음', 'qua 있음', 'int 있음', 'nea 있음', 'nea 없음']) expect(tally[k], k).toBeGreaterThan(40);
   }, 30000);
+});
+
+describe('측량 좌표', () => {
+  // 커서 좌표의 250만분의 1(400만이면 1)까지 어긋날 수 있다고 보아, 그보다 가까운 옆 선의 조각으로 셈했다
+  it.each([['원점', 0, 0], ['측량 좌표', 512345.678, 4123456.789]] as const)('%s: 0.2 떨어진 나란한 선과 원에서 겨눈 것이 잡힌다', (_, X, Y) => {
+    const make: [string, (doc: CadDocument) => Entity][] = [
+      ['블록', (doc) => (defineBlock(doc, 'W', [line(0, 0, 10, 0), line(0, 0.2, 10, 0.2), line(5, -1, 5, 1), circle(20, 0, 5), circle(20, 0, 5.2), line(12, 0, 28, 0)]), insert('W', X, Y))],
+      ['다중 삽입', (doc) => (defineBlock(doc, 'W', [line(0, 0, 10, 0), line(0, 0.2, 10, 0.2), line(5, -1, 5, 1), circle(20, 0, 5), circle(20, 0, 5.2), line(12, 0, 28, 0)]), array(insert('W', X - 100, Y - 40), 3, 2, 100, 40))],
+    ];
+    const probes: [SnapKind, Q, Q][] = [
+      ['nea', [3, 0.21], [3, 0.2]], ['nea', [3, 0.01], [3, 0]], ['int', [5.01, 0.21], [5, 0.2]], ['int', [5.01, 0.01], [5, 0]], ['per', [3, 0.21], [3, 0.2]], ['per', [3, 0.01], [3, 0]],
+      ['int', [25.21, 0.01], [25.2, 0]], ['int', [25.01, 0.01], [25, 0]], ['nea', [20, 5.21], [20, 5.2]], ['nea', [20, 5.01], [20, 5]],
+    ];
+    for (const [name, of] of make) {
+      const doc = newDoc();
+      add(doc, of(doc));
+      const pk = pickerOf(doc);
+      const got = probes.map(([kind, [x, y]]) => { const s = findSnaps(doc, pk, { x: X + x, y: Y + y }, 0.05, new Set([kind]), { x: X + 3, y: Y + 9 })[0]; return s ? [+(s.x - X).toFixed(4), +(s.y - Y).toFixed(4)] : null; });
+      expect(got, name).toEqual(probes.map((q) => q[2]));
+    }
+    const doc = newDoc();
+    add(doc, lw([[X, Y], [X + 10, Y], [X + 10, Y + 0.2], [X, Y + 0.2]], true));
+    const s = findSnaps(doc, pickerOf(doc), { x: X + 3, y: Y + 0.21 }, 0.05, new Set(['nea']))[0];
+    expect(s && +(s.y - Y).toFixed(4)).toBe(0.2);
+  });
 });
 
 describe('칸 번호 풀기', () => {
