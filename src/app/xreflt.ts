@@ -62,6 +62,9 @@ export interface LtRef {
   type: Linetype | undefined;
 }
 
+/** 제 선종류가 따로 있어도 안에 든 것(블록 · 겹친 참조의 도면층 0 객체, 여러 줄의 요소)이 도면층의 선종류를 따를 수 있는 객체 */
+const HOLDERS: ReadonlySet<string> = new Set(['INSERT', 'DIMENSION', 'LEADER', 'MULTILEADER', 'ACAD_TABLE', 'MLINE']);
+
 /** 참조 도면에서 선종류를 도면층(대문자 이름)에서 받는 객체와 ByBlock 객체가 있는지 */
 const followers = new WeakMap<SpaceScene, { layers: Set<string>; block: boolean }>();
 function followersOf(file: XrefFile): { layers: Set<string>; block: boolean } {
@@ -72,8 +75,8 @@ function followersOf(file: XrefFile): { layers: Set<string>; block: boolean } {
     for (const [k, b] of file.doc.blocks)
       for (const e of b.entities) {
         const lt = e.linetype ? tableKey(e.linetype) : 'BYLAYER';
-        if (lt === 'BYLAYER') names.add(e.layer);
-        else if (lt === 'BYBLOCK' && k === MODEL_SPACE) r.block = true;
+        if (lt === 'BYLAYER' || HOLDERS.has(e.type)) names.add(e.layer);
+        if (lt === 'BYBLOCK' && k === MODEL_SPACE) r.block = true;
       }
     for (const n of names) r.layers.add(tableKey(n));
     followers.set(file.scene, r);

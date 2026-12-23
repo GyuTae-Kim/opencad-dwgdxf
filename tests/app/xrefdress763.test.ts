@@ -230,6 +230,24 @@ describe('도면층 선종류의 재지정', () => {
     expect([lineAt(h, 0)![3], asked]).toEqual([12, 3]);
   });
 
+  it('제 선종류가 따로 있는 블록 참조 · 겹친 참조의 도면층도, 안의 도면층 0 객체가 따른다', async () => {
+    const own = { layer: 'WALL', linetype: 'Continuous' };
+    const p = doc({ WALL: [3, 'Continuous'] });
+    p.blocks.set('B', { name: 'B', handle: H(), recordHandle: H(), basePoint: P0, flags: 0, entities: [{ ...at(0), handle: H() } as Entity] });
+    put(p, insertOf('B', own));
+    files.set('in.dxf', doc({}, at(10)));
+    xref(p, 'in', own);
+    files.set('p.dxf', p);
+    const h = await open(host());
+    expect([lineAt(h, 0), lineAt(h, 10)]).toEqual([['00ff00', 0.25, 1, 300], ['00ff00', 0.25, 1, 300]]);
+    setLayer(h, 'p|WALL', { linetype: 'DOTTY' });
+    await redraw(h);
+    expect([lineAt(h, 0), lineAt(h, 10)]).toEqual([['00ff00', 0.25, 1, 2], ['00ff00', 0.25, 1, 2]]);
+    const before = look(h);
+    await run(h, '-XREF', 'B', 'p');
+    expect(look(h)).toEqual(before);
+  });
+
   it('LTSCALE도 함께 걸리고, 뷰포트 밖 출력(SVG)도 같은 무늬다', async () => {
     wall();
     const h = await open(Object.assign(host(), {}));
