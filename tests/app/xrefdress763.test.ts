@@ -20,6 +20,7 @@ import { getSysVar, setSysVar } from '../../src/app/lisp-host';
 import { sysvarInfo } from '../../src/app/sysvars';
 import type { SnapKind } from '../../src/app/view';
 import { registerXclipCommands } from '../../src/app/xclip';
+import { XCompareSession } from '../../src/app/xcompare';
 import { xrefDefinitionOps } from '../../src/edit/blkcmds/xref';
 import { DefinitionCopier } from '../../src/edit/layertools/clone';
 import { applyOps } from '../../src/edit/session';
@@ -595,5 +596,49 @@ describe('자르기 반전', () => {
     applyOps(dst, cp.finish());
     const { filter, filters, xdict } = xclipParts(dst, c);
     expect([filter?.boundary, filter?.owner, filters?.owner, xdict?.owner]).toEqual([[{ x: 1, y: 2 }, { x: 3, y: 4 }], filters!.handle, xdict!.handle, c.handle]);
+  });
+});
+
+describe('외부 참조 비교의 선종류(770차)', () => {
+  /** 비교 장면들이 그리는 선분(색은 비교 색이라 견주지 않는다) */
+  const compared = (h: RealApp, prev: CadDocument) => {
+    const cur = files.get('p.dxf')!;
+    const s = new XCompareSession(h.app, h.st, 'P', 'p.dxf', { name: 'p.dxf', doc: prev }, { name: 'p.dxf', doc: cur });
+    s.compare();
+    const parts = s as unknown as Record<'newScene' | 'commonScene' | 'oldScene', { source: SpaceScene['source'] } | null>;
+    const of = (k: 'newScene' | 'commonScene' | 'oldScene') => {
+      const { segs } = parts[k] ? expandDisplayList(parts[k].source) : { segs: [] as number[] };
+      const out: string[] = [];
+      for (let i = 0; i < segs.length; i += 4) {
+        const v = segs.slice(i, i + 4).map((x) => +x.toFixed(2) + 0);
+        if (Math.hypot(v[2]! - v[0]!, v[3]! - v[1]!) > 0.02) out.push((v[0]! < v[2]! ? v : [v[2], v[3], v[0], v[1]]).join());
+      }
+      return out.sort();
+    };
+    const r = { now: [...of('newScene'), ...of('commonScene')].sort(), old: of('oldScene') };
+    s.close();
+    return r;
+  };
+  const lines = (h: RealApp) => look(h).map((s) => s.split(' : ')[1]!).sort();
+
+  it('이 도면이 준 도면층 · 삽입 도면층 · 블록 참조의 선종류로 그리고, 끄면 보통 그림과 같다', async () => {
+    const parts = () => [at(0, { layer: 'WALL' }), at(10, { layer: 'OTHER' }), at(20), at(30, BY_BLOCK)];
+    const layers: Layers = { WALL: [3, 'DASHED'], OTHER: [2, 'HIDDEN'], IN: [5, 'Continuous'] };
+    files.set('p.dxf', doc(layers, ...parts(), at(40, { layer: 'WALL' })));
+    // 이전 버전: 같은 넷(핸들이 달라도 같은 자리)과 지워진 하나
+    const prev = doc(layers, ...parts(), at(50, { layer: 'WALL' }));
+    // 삽입 도면층의 이름이 참조 도면에도 있다: 이 도면의 것을 따른다
+    const d = doc({ IN: [4, 'DOTTY'], AXIS: [6, 'HIDDEN'] });
+    xref(d, 'p', { layer: 'IN', linetype: 'HIDDEN' });
+    put(d, insertOf('p', { layer: 'AXIS', insert: { x: 0, y: 100, z: 0 } }));
+    const h = await open(d);
+    for (const lt of ['DOTTY', 'Continuous', 'p|HIDDEN', 'p|DASHED']) {
+      setLayer(h, 'p|WALL', { linetype: lt });
+      await redraw(h);
+      const c = compared(h, prev);
+      expect([lt, c.now]).toEqual([lt, lines(h)]);
+      // 지워진 선도 같은 무늬다: 새로 생긴 선을 10만큼 옮긴 것
+      expect(c.old).toEqual(c.now.map((x) => x.split(',').map(Number)).flatMap((v) => (v[1]! % 100 === 40 ? [[v[0], v[1]! + 10, v[2], v[3]! + 10].join()] : [])).sort());
+    }
   });
 });

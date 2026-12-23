@@ -25,11 +25,12 @@ import { CLOUD_ACI, CLOUD_CURRENT_ACI, compareRgb, recolorStyles } from './compa
 import { CompareToolbar, pickDrawingFile } from './compare-ui';
 import { compareSettings, getCompareVar, onCompareVarsChange, setCompareVars } from './compare-vars';
 import { beforeCompare, closeCompare } from './compare';
-import { linkXrefFiles, refHooks, xrefFileKey, xrefOfDoc } from './refs';
+import { givenLinetypes, linkXrefFiles, refHooks, xrefFileKey, xrefOfDoc } from './refs';
 import { type Box, type ChangeSet, type CompareOptions, type CompareSettings, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from '../edit/compare';
 import { type Affine, type XrefDiff, diffXrefVersions, fadeStyles, placeBox, placedDiffBoxes, placementMatrix, xcompareSummary, xrefBlockKeys, xrefChanged, xrefInserts } from '../edit/viewtools/xcompare';
 import { h, toast, visibleInterval } from './ui/dom';
 import { packLw } from '../core/lwpoly';
+import { DressMaker, dressed, patternOf, samePattern } from '../render/xrefdress';
 import { ft } from './filetext';
 
 /** 참조 파일 한 버전 */
@@ -50,6 +51,9 @@ function forceVisible(d: Float32Array): Float32Array {
   for (let o = 5; o < d.length; o += 8) d[o] = 1;
   return d;
 }
+
+/** 이 도면의 삽입 도면층을 참조 도면의 같은 이름과 가르는 앞붙이(도면층 이름에는 `|`를 쓰지 못한다) */
+const HOST = 'XCOMPARE|';
 
 /** 이 파일을 참조하는 호스트 블록 이름들(열린 도면 전체) */
 function hostBlockNames(app: App, key: string): string[] {
@@ -177,7 +181,7 @@ export class XCompareSession {
     const own = new Map([...ls.indexOf].map(([k, i]) => [k, ls.states[i]!]));
     const st = this.st;
     const prefix = this.blockName;
-    return (k) => st.layers.get(tableKey(`${prefix}|${k}`)) ?? own.get(k) ?? st.layers.get(k);
+    return (k) => (k.startsWith(HOST) ? st.layers.get(k.slice(HOST.length)) : undefined) ?? st.layers.get(tableKey(`${prefix}|${k}`)) ?? own.get(k) ?? st.layers.get(k);
   }
 
   /** 자리(호스트의 외부 참조 블록 참조)와 겹쳐 그릴 장면·변경 세트를 다시 만든다(편집으로 참조를 옮겨도) */
@@ -219,6 +223,7 @@ export class XCompareSession {
   /**
    * 참조 파일의 객체 묶음을 호스트의 자리마다 그린 장면: 참조 파일 문서의 얕은 사본에 그 객체들의 임시 블록을 두고
    * 호스트 블록 참조와 같은 삽입점·축척·회전의 블록 참조로 그린다(참조 파일의 블록·도면층·문자 스타일을 그대로 쓴다).
+   * 선종류는 비교하지 않을 때의 참조처럼 이 도면이 준 것: `참조|도면층`, 도면층 0 객체가 따르는 삽입 도면층, ByBlock 객체가 따르는 블록 참조(770차)
    */
   private sceneOf(doc: CadDocument, handles: readonly string[], inserts: readonly InsertEntity[], tag: string): OverlayScene | null {
     if (!handles.length || !inserts.length) return null;
@@ -228,10 +233,22 @@ export class XCompareSession {
     const host = this.st.doc.blocks.get(this.blockKey)!;
     const name = `XCOMPARE$${tag}`;
     // 참조의 점선은 이 도면의 LTSCALE로(762차 — xreflt.ts와 같다)
-    const vdoc: CadDocument = { ...doc, blocks: new Map(doc.blocks) };
+    const maker = new DressMaker();
+    const mine = this.st.doc;
+    const given = givenLinetypes(doc, this.blockName, undefined, mine, [mine]);
+    for (const [k, l] of doc.layers) {
+      const want = given(k);
+      if (want && !samePattern(want.doc, want.type, doc, patternOf(doc, l.linetype))) maker.dress.layers.push([k, want.type && want.doc === doc ? want.type.name : maker.name(want.doc, want.type)]);
+    }
+    const lt = (n: string | undefined) => maker.name(mine, patternOf(mine, n));
+    const on = new Map(inserts.map((ins) => [tableKey(HOST + ins.layer), { ...(mine.layers.get(tableKey(ins.layer)) ?? mine.layers.get('0')!), name: HOST + ins.layer }]));
+    for (const l of on.values()) l.linetype = lt(l.linetype);
+    const by = inserts.map((ins) => (/^by(layer|block)$/i.test(ins.linetype || 'ByLayer') ? ins.linetype : lt(ins.linetype)));
+    const vdoc: CadDocument = { ...dressed(doc, maker.dress), blocks: new Map(doc.blocks) };
+    vdoc.layers = new Map([...vdoc.layers, ...on]);
     vdoc.header = new Map(doc.header).set('$LTSCALE', (globalLt(this.st.doc) * modelLt(this.st)) / modelLtFactor(doc));
     vdoc.blocks.set(tableKey(name), { name, handle: '', recordHandle: '', basePoint: host.basePoint, flags: 0, entities: ents });
-    const refs: Entity[] = inserts.map((ins, i) => ({ ...ins, block: name, attribs: [], columnCount: 1, rowCount: 1, handle: `XCMP${tag}${i}` }));
+    const refs: Entity[] = inserts.map((ins, i) => ({ ...ins, block: name, layer: HOST + ins.layer, linetype: by[i]!, attribs: [], columnCount: 1, rowCount: 1, handle: `XCMP${tag}${i}` }));
     try {
       return new OverlayScene(this.app.view.renderer, vdoc, refs, this.app.text, MODEL_SPACE, undefined, this.app.imageKeys, this.app.pdfPages);
     } catch {

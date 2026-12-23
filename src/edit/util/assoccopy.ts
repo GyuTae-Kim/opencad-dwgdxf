@@ -7,7 +7,8 @@
  *
  * Autodesk "About Modifying Dimension Geometry": 치수와 그 형상을 한 명령으로 옮기거나 복사하거나 배열하면 치수마다 제 형상에 연관된 채로
  * 남는다. 해치에는 같은 말이 없어 같은 규칙으로 정했다. 해치는 경계가 하나라도 빠지면 영역을 다시 만들 수 없으므로 연관을 떼고, 치수는
- * 점마다 제 형상이 함께 복사된 것만 잇는다. 어느 쪽도 원본을 가리키지 않는다.
+ * 점마다 제 형상이 함께 복사된 것만 잇는다. 어느 쪽도 원본을 가리키지 않는다. 배치에서 뷰포트 너머를 잰 치수는 뷰포트와 함께 복사(배치 복사도)하면
+ * 사본 뷰포트에 잇는다 — 두 뷰포트가 같은 모형 객체를 보여 준다(770차).
  */
 import type { CadDocument, CadObject, DimensionEntity, Entity, GenericObject } from '../../core/model';
 import { normalizeHandle } from '../../core/model';
@@ -51,13 +52,18 @@ function linkHatch(e: Paths, from: Paths, twin: TwinOf): void {
 
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** 사본 치수의 점 참조들(twin = 원본 핸들 → 사본). 형상이 함께 복사되지 않은 점과 이 앱이 따라가지 못하는 점(외부 참조 안 · 배치에서 잰 모형 객체)은 잇지 않는다. 블록 참조 안의 점은 바깥 참조의 사본에 잇는다 */
+/** 사본 치수의 점 참조들(twin = 원본 핸들 → 사본). 형상이 함께 복사되지 않은 점과 이 앱이 따라가지 못하는 점(외부 참조 안)은 잇지 않는다. 블록 참조 안의 점은 바깥 참조의 사본에, 배치에서 잰 모형 객체는 뷰포트의 사본에 잇는다 */
 export function copiedRefs(dim: DimensionEntity, data: DimAssocData, twin: (h: string) => Entity | undefined): (PointRef | null)[] {
   const keys = assocKeys(dim);
   return data.refs.map((r, i) => {
     const key = keys[i];
-    if (!r || !key || data.transSpace || !(followable(r) || nestedRef(r))) return null;
+    if (!r || !key) return null;
     const a = twin(r.ids[0]!);
+    if (a?.type === 'VIEWPORT' && r.ids.length > 1) {
+      const ids2 = r.ids2 && (r.ids2[0] === r.ids[0] ? [a.handle, ...r.ids2.slice(1)] : r.ids2);
+      return { ...r, ids: [a.handle, ...r.ids.slice(1)], ...(ids2 ? { ids2 } : {}), point: { x: dim[key].x, y: dim[key].y, z: dim[key].z } };
+    }
+    if (data.transSpace || !(followable(r) || nestedRef(r))) return null;
     const b = r.ids2?.length ? twin(r.ids2[0]!) : undefined;
     if (!a || (r.ids2?.length && !b)) return null;
     const p = { x: dim[key].x, y: dim[key].y };
@@ -68,6 +74,9 @@ export function copiedRefs(dim: DimensionEntity, data: DimAssocData, twin: (h: s
     return out;
   });
 }
+
+/** 뷰포트 너머를 잰 참조가 보는 모형 공간의 객체(블록 참조 안이면 바깥 참조) */
+const seen = (r: PointRef): string[] => [r.ids[1]!, ...(r.ids2 ? [r.ids2[r.ids2[0] === r.ids[0] ? 1 : 0]!] : [])];
 
 /** 참조를 풀면 정의점의 자리인지 */
 function fits(doc: CadDocument, r: PointRef | null, p: { x: number; y: number }, get: (h: string) => Entity | undefined): boolean {
@@ -82,9 +91,10 @@ export const movedRefs = (dim: DimensionEntity, data: DimAssocData, now: (h: str
 /**
  * 한 블록에 함께 들어가는 사본들(원본이 한 도면의 것)의 연관을 사본끼리 다시 잇는다. 새 객체를 제자리에서 고친다.
  * foreign = 원본이 다른 도면의 것: 사본에 남은 핸들은 그 도면의 것이라 이 도면의 새 핸들과 우연히 같을 수 있다.
- * doc = 새 객체가 들어갈 도면, dataOf = 원본 치수의 연관 기록, attach = 새 치수에 DIMASSOC 객체를 달고 그 핸들을 돌려준다(달 수 없으면 null).
+ * doc = 새 객체가 들어갈 도면, dataOf = 원본 치수의 연관 기록, attach = 새 치수에 DIMASSOC 객체를 달고 그 핸들을 돌려준다(달 수 없으면 null),
+ * bind = 도면에 있던 객체(사본 뷰포트 너머의 모형 객체)에 그 기록의 반응자를 단다(없으면 그런 점은 잇지 않는다).
  */
-export function linkCopies(doc: CadDocument, list: readonly Twin[], foreign: boolean, dataOf: (from: DimensionEntity) => DimAssocData | null, attach: (dim: DimensionEntity, make: (handle: string, owner: string) => CadObject) => string | null): void {
+export function linkCopies(doc: CadDocument, list: readonly Twin[], foreign: boolean, dataOf: (from: DimensionEntity) => DimAssocData | null, attach: (dim: DimensionEntity, make: (handle: string, owner: string) => CadObject) => string | null, bind?: (h: string, assoc: string) => void): void {
   const copies = new Map<string, Twin[]>();
   const own = new Map<string, Twin>();
   const nth = list.map((t) => {
@@ -120,23 +130,27 @@ export function linkCopies(doc: CadDocument, list: readonly Twin[], foreign: boo
       const refs = copiedRefs(e, data, (h) => twin(h)?.e).map((r, j) => {
         // 다른 도면의 블록과 이름을 바꾼 블록의 사본은 안쪽 객체의 핸들을 알 수 없다
         const t = r && r.ids.length > 1 ? twin(data.refs[j]!.ids[0]!) : undefined;
+        if (t?.e.type === 'VIEWPORT') return !foreign && bind && seen(r!).every((h) => doc.entityIndex.has(h)) ? r : null;
         return t && (foreign || t.e.type !== 'INSERT' || t.from.type !== 'INSERT' || t.e.block !== t.from.block) ? null : r;
       });
       refs.forEach((r, j) => {
         // 고르지 않게 늘이면 폴리선의 꼭짓점이 늘고 사분점이 옮겨 가며, 뒤집은 글자는 바로 서느라 삽입점이 옮겨 간다. 그 자리의 스냅 점을 다시
         // 찾고, 없으면 풀어 둔다(이으면 다음 편집에서 치수가 튄다). 원본부터 어긋나 있던 점(형상만 고친 도면)은 원본처럼 잇는다
         const key = assocKeys(e)[j];
-        const now = (h: string) => own.get(h)?.e;
-        if (!r || !key || fits(doc, r, e[key], now) || !fits(doc, was.refs[j] ?? null, from[key], (h) => copies.get(normalizeHandle(h))?.[0]?.from)) return;
+        const over = !!r && own.get(r.ids[0]!)?.e.type === 'VIEWPORT';
+        const now = (h: string) => own.get(h)?.e ?? (over ? doc.entityIndex.get(h) : undefined);
+        if (!r || !key || fits(doc, r, e[key], now) || !fits(doc, was.refs[j] ?? null, from[key], (h) => copies.get(normalizeHandle(h))?.[0]?.from ?? (over ? doc.entityIndex.get(h) : undefined))) return;
         refs[j] = r.ids2 || r.ids.length > 1 ? null : snapRef(doc, now(r.ids[0]!)!, r.osnap, e[key], slack(e[key]));
       });
       if (!refs.some((r) => r)) return;
-      const make = (handle: string, owner: string): GenericObject => ({ type: 'DIMASSOC', handle, owner, reactors: [owner], raw: dimAssocRaw({ dimension: e.handle, transSpace: false, rotatedType: data.rotatedType, refs }) });
+      const over = refs.filter((r): r is PointRef => !!r && own.get(r.ids[0]!)?.e.type === 'VIEWPORT');
+      const make = (handle: string, owner: string): GenericObject => ({ type: 'DIMASSOC', handle, owner, reactors: [owner], raw: dimAssocRaw({ dimension: e.handle, transSpace: over.length > 0, rotatedType: data.rotatedType, refs }) });
       const h = attach(e, make);
       if (!h) return;
       data.refs.forEach((r, j) => {
-        if (r && refs[j]) for (const x of [r.ids[0]!, ...(r.ids2?.slice(0, 1) ?? [])]) react(twin(x)!.e, h);
+        if (r && refs[j]) for (const x of [r.ids[0]!, ...(r.ids2?.slice(0, 1) ?? [])]) if (twin(x)) react(twin(x)!.e, h);
       });
+      for (const r of over) for (const x of seen(r)) bind!(x, h);
     }
   });
 }
@@ -184,7 +198,9 @@ export function splitLinks(doc: CadDocument, moved: readonly Entity[], alloc: ()
     const dim = data && now(data.dimension);
     if (dim?.type !== 'DIMENSION') continue;
     const s = side(dim.handle);
-    let refs = data!.refs.map((r) => (r && side(r.ids[0]!) === s && (!r.ids2?.length || side(r.ids2[0]!) === s) ? r : null));
+    // 배치에서 잰 모형 객체를 블록 안으로 옮긴 것도 끊는다(뷰포트가 남아 있어도 그 객체는 이제 블록의 좌표에 있다)
+    const outer = (r: PointRef): string[] => [r.ids[0]!, ...(r.ids2?.slice(0, 1) ?? []), ...(r.ids.length > 1 && doc.entityIndex.get(r.ids[0]!)?.type === 'VIEWPORT' ? seen(r) : [])];
+    let refs = data!.refs.map((r) => (r && outer(r).every((x) => side(x) === s) ? r : null));
     if (shifted && s) refs = movedRefs(dim, { ...data!, refs }, current);
     else if (refs.every((r, i) => r === data!.refs[i])) continue;
     setDimAssocChanges(doc, dim, refs, { alloc, current }, out, data!);

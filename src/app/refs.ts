@@ -165,26 +165,29 @@ const PLAIN: BlockProps = { rgb: 0, aci: 7, hasRgb: false, lineweight: -3, trans
 const ltRef = (doc: CadDocument, name: string | undefined): LtRef => ({ doc, type: patternOf(doc, name) });
 
 /**
+ * 참조 file의 도면층(대문자 이름)이 따를 선종류. layer = 삽입 도면층(도면층 0 객체가 따른다), doc · hosts = wearOf.
+ * 이 도면이 주지 않았으면 undefined(참조 도면의 것)
+ */
+export function givenLinetypes(file: CadDocument, prefix: string, layer: string | undefined, doc: CadDocument, hosts: readonly CadDocument[]): (key: string) => LtRef | undefined {
+  const pre = `${tableKey(prefix)}|`;
+  return (k) => {
+    if (k === '0') return layer === undefined ? undefined : ltRef(doc, doc.layers.get(tableKey(layer))?.linetype);
+    const hk = pre + k;
+    const from = k === 'DEFPOINTS' ? undefined : hosts.find((d) => d.layers.has(hk));
+    if (!from) return undefined;
+    const name = from.layers.get(hk)!.linetype;
+    // `참조|선종류`는 참조 도면의 것
+    const own = tableKey(name).startsWith(pre) ? name.slice(pre.length) : undefined;
+    return own !== undefined && file.linetypes.has(tableKey(own)) ? ltRef(file, own) : ltRef(from, name);
+  };
+}
+
+/**
  * 참조에 입힐 선종류(763차 — 전에는 `참조|도면층`의 선종류를 바꿔도, 도면층 0과 ByBlock 객체를 어디에 부착해도 참조 도면의 무늬 그대로였다).
  * doc = 이 참조를 담은 도면(담은 참조면 이미 입힌 도면), hosts = `참조|도면층`을 찾을 도면들(이 도면, 담은 참조)
  */
 function wearOf(key: string, file: XrefFile, prefix: string, x: XrefDraw, doc: CadDocument, hosts: readonly CadDocument[]): Dressed | null {
-  const pre = `${tableKey(prefix)}|`;
-  return dressOf(
-    `${key}|${x.by?.linetype ?? ''}`,
-    file,
-    (k) => {
-      if (k === '0') return x.layer === undefined ? undefined : ltRef(doc, doc.layers.get(tableKey(x.layer))?.linetype);
-      const hk = pre + k;
-      const from = k === 'DEFPOINTS' ? undefined : hosts.find((d) => d.layers.has(hk));
-      if (!from) return undefined;
-      const name = from.layers.get(hk)!.linetype;
-      // `참조|선종류`는 참조 도면의 것
-      const own = tableKey(name).startsWith(pre) ? name.slice(pre.length) : undefined;
-      return own !== undefined && file.doc.linetypes.has(tableKey(own)) ? ltRef(file.doc, own) : ltRef(from, name);
-    },
-    ltRef(doc, x.by?.linetype),
-  );
+  return dressOf(`${key}|${x.by?.linetype ?? ''}`, file, givenLinetypes(file.doc, prefix, x.layer, doc, hosts), ltRef(doc, x.by?.linetype));
 }
 
 /**
