@@ -560,7 +560,7 @@ export class MobileView {
   /** 문서가 쓰는 외부 참조·이미지·PDF·SHX 글꼴 중 이 기기에 없는 것을 센다(참조 모듈은 처음 쓸 때 불러온다) */
   private async checkMissing(st: DocState): Promise<void> {
     const [refs, shx] = await Promise.all([import('../refs'), import('../shxfonts')]);
-    const miss = refs.docRefs(this.app, st.doc).filter((r) => !r.found);
+    const miss = refs.allRefs(this.app, st).filter((r) => !r.found);
     const n = (k: string) => miss.filter((r) => r.kind === k).length;
     this.missing.set(st, { xref: n('xref'), image: n('image'), pdf: n('pdf'), shx: shx.missingShxFonts(this.app, st.doc).length });
     this.queue();
@@ -590,8 +590,8 @@ export class MobileView {
     // SHX는 readShx와 같은 판정 이름으로 센다(451차 — 이름 끝 U+200B·빈칸: 글꼴을 받고도 「연결할 수 있는 파일이 없습니다」가 뜨지 않게)
     const shxPicked = files.filter((f) => /\.shx$/i.test(kindName(f.name)));
     const shxFiles = await shx.readShx(files);
-    const xr = await refs.linkXrefFiles(app, files);
     const img = await refs.linkImageFiles(app, files);
+    const xr = await refs.linkXrefFiles(app, files);
     const pdf = await refs.linkPdfFiles(app, files);
     const fonts = await shx.addShxFonts(app, shxFiles, true);
     // 열지 못한 외부 참조는 linkXrefFiles가 오류 줄을 적는다. 이미지·PDF·SHX 실패도 참조 관리자·IMAGEATTACH·SHXFONTS의 오류 글로 적는다(보기 모드는 오류 알림 — 270차)

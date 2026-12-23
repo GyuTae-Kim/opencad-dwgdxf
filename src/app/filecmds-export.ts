@@ -61,7 +61,7 @@ function selectedPage(st: DocState, page: Page, handles: ReadonlySet<string>): P
     // 외부 참조 장면은 다른 도면의 핸들이라 고른 객체와 맞춰 볼 수 없다
     if (!own.has(L.scene)) continue;
     const source = filterDisplayList(L.scene.source, L.scene.entities, handles);
-    if (!source.entities.length) continue;
+    if (!source.entities.length && !source.xlines.length) continue;
     layers.push({ ...L, scene: { ...L.scene, source } as typeof L.scene });
   }
   return { ...page, layers };
@@ -88,7 +88,7 @@ export function pageToWmf(page: Page): Uint8Array<ArrayBuffer> {
       out.saveDC();
       out.clipRect(clip[0]! * k, clip[1]! * k, clip[4]! * k, clip[5]! * k);
     }
-    walk(L.scene.source, L.m, (s) => styles[s * 8 + 5]! > 0, sink, L.clipWorld);
+    walk(L.scene.source, L.m, (s) => styles[s * 8 + 5]! > 0, sink, L.clipWorld, page);
     sink.flush();
     if (clip) out.restoreDC();
   }

@@ -20,6 +20,7 @@ import { entityBounds } from '../edit/geom';
 import { type Box, type ChangeSet, type CompareResult, type CompareSettings, boxValid, changeSets, cloudArc, cloudOf, compareDrawings, compareMargin, diagonal, parseCompareColor, setOutlines, unionBox } from '../edit/compare';
 import type { App } from './app';
 import type { DocState } from './docstate';
+import type { EndlessLines } from './endless';
 import { OverlayScene, SpaceScene } from './scene';
 import { isDark } from './view';
 import { visibleInterval } from './ui/dom';
@@ -56,6 +57,7 @@ type Extra = { gpu: GpuScene; styles: (dark: boolean, bg: number, lwDisplay: boo
 interface CmpScene extends Extra {
   /** 워커 장면은 묶은 상자(BoxList), 메인 덧그림은 배열 */
   entities: { filter(f: (b: EntityBox) => boolean): EntityBox[] };
+  lines: EndlessLines;
   dispose(): void;
 }
 type Override = (s: DocState) => ((data: Float32Array) => Float32Array) | null;
@@ -246,7 +248,7 @@ export class CompareSession {
       if (msg) {
         const scene = new SpaceScene(renderer, msg, MODEL_SPACE);
         const layers = this.shownLayers(msg.layers);
-        next = { gpu: scene.gpu, entities: scene.entities, styles: (dark, bg, lw) => scene.styleData(layers, 'compare', dark, bg, lw), dispose: () => scene.dispose(renderer) };
+        next = { gpu: scene.gpu, entities: scene.entities, lines: scene.source, styles: (dark, bg, lw) => scene.styleData(layers, 'compare', dark, bg, lw), dispose: () => scene.dispose(renderer) };
       }
     }
     if (!next && keep.size) next = this.mainThreadCmpScene(keep);
@@ -280,7 +282,7 @@ export class CompareSession {
     const ls = layerStates(this.src.doc);
     const states = this.shownLayers(ls.states);
     const layers = new Map([...ls.indexOf].map(([k, i]) => [k, states[i]!]));
-    return { gpu: ov.gpu, entities: ov.entities, styles: (dark, bg, lw) => ov.styleData((k) => layers.get(k), dark, bg, lw), dispose: () => ov.dispose(renderer) };
+    return { gpu: ov.gpu, entities: ov.entities, lines: ov.source, styles: (dark, bg, lw) => ov.styleData((k) => layers.get(k), dark, bg, lw), dispose: () => ov.dispose(renderer) };
   }
 
   /** 객체 상자: 이 도면은 기본 장면(편집한 것은 편집 덧그림), 비교 도면은 읽을 때의 장면, 없으면 기하 계산 */
@@ -545,6 +547,11 @@ export class CompareSession {
   // -------------------------------------------------------------------------
   // 조회
   // -------------------------------------------------------------------------
+
+  /** 비교 도면에서만 있는 구성선 · 광선(상자가 없어 따로 — 767차) */
+  compareLines(): EndlessLines | undefined {
+    return this.cmpScene?.lines;
+  }
 
   /** 비교 도면에서만 있는 객체의 상자(가져오기에서 고르는 데 쓴다) */
   compareBoxes(): EntityBox[] {

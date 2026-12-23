@@ -37,7 +37,10 @@ const BUILD_FILES = [
 /** 빌드가 읽는 자료(값 — 훑지 않음) */
 const DATA = [/^site\/metadata\.json$/, /^site\/content-history\.json$/, /^site\/locales\/[\w-]+\.json$/, /^site\/pages\/[\w-]+\.json$/, /^site\/commands\/[\w-]+\.json$/, /^public\/manifest\.webmanifest$/];
 /** 설정이 가져오지만 산출물에 들지 않는 것 */
-const TEST_ONLY = new Map([['tests/weighted-sequencer', 'vitest 시험 조각 차례(test.sequence)만 — 빌드 산출물 밖']]);
+const TEST_ONLY = new Map([
+  ['tests/weighted-sequencer', 'vitest 시험 조각 차례(test.sequence)만 — 빌드 산출물 밖'],
+  ['tests/local-workers', '개발 컴퓨터의 vitest 일꾼 수(test.maxWorkers)만 — 빌드 산출물 밖(767차)'],
+]);
 
 /** 빌드 때 바뀌는 값의 꼴 */
 const VOLATILE: [RegExp, string][] = [

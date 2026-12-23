@@ -4,9 +4,11 @@
  * 파일은 서버로 보내지 않는다.
  */
 import type { BlockDef, CadDocument, ImageDefObject, UnderlayDefObject } from '../core/model';
+import { pushAll } from '../core/arrays';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { modelLtFactor } from '../edit/annoscale/vars';
 import { type DisplayList, type EntityBox, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE, type XrefDraw, clipShape } from '../render/displaylist';
+import { ENDLESS, type Rect, cutEndless, endlessIn, endlessOf, moveEndless } from './endless';
 import { type XrefPart, type XrefPicks, expandDisplayList } from './pick';
 import type { OverlayGeom } from './view';
 import { insertToWorld } from '../edit/xclip';
@@ -34,6 +36,8 @@ export interface RefItem {
   /** 연결에 쓰는 열쇠(파일 이름 소문자) */
   key: string;
   found: boolean;
+  /** 이은 참조 도면이 쓰는 것 */
+  nested?: boolean;
 }
 
 const baseKey = (p: string) => p.replace(/^.*[\\/]/, '').toLowerCase();
@@ -44,6 +48,11 @@ const bitmaps = new Map<string, ImageBitmap>();
 const pdfData = new Map<string, Uint8Array>();
 
 const pdfKeyOf = (u: UnderlayDefObject) => `pdf:${baseKey(u.fileName)}#${pdfPageNumber(u.name)}`;
+
+/** 고른 파일 가운데 그때 찾는 도면이 없던 것(이름 소문자 → 파일). 나중에 이은 참조가 찾으면 그때 잇는다(767차) */
+const offered = new Map<string, File>();
+/** 워커에 그림 목록을 새로 보낸 차례(참조 도면을 여는 사이에 이은 그림을 안다) */
+let imageGen = 0;
 
 /** 연결한 외부 참조 파일(열쇠 = 파일 이름 소문자): 워커 문서와 모형 장면 */
 export interface XrefFile {
@@ -496,39 +505,46 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
   interface Placed {
     p: XrefPlacement;
     shown: (style: number) => boolean;
+    /** 보이는 끝없는 선(목록 좌표) */
+    lines: number[];
   }
-  let from: DisplayList | null = null;
-  let version = -1;
-  let ltGen = -1;
-  let placed = new Map<string, Placed[]>();
-  let whole = new Map<string, OverlayGeom>();
-  let last: { key: string; g: OverlayGeom } | null = null;
-  const of = (handle: string): Placed[] | undefined => {
+  interface Kept {
+    list: DisplayList;
+    version: number;
+    ltGen: number;
+    placed: Map<string, Placed[]>;
+    whole: Map<string, OverlayGeom>;
+    last: { key: string; g: OverlayGeom } | null;
+  }
+  /** 장면의 참조들과 편집 덧그림의 참조들 */
+  const kept: { scene?: Kept; moved?: Kept } = {};
+  let edited: { of: DisplayList; handles: Set<string> } | null = null;
+  const of = (handle: string): Kept | undefined => {
     const sc = st.scenes.get(space);
     const ov = st.edits.get(space)?.overlay;
+    if (ov?.source.xrefs && edited?.of !== ov.source) edited = { of: ov.source, handles: new Set(ov.source.xrefs.map((x) => x.handle)) };
     // 방금 옮긴 참조는 다시 그리기 전까지 덧그림에 있다
-    const moved = ov?.source.xrefs?.some((x) => x.handle === handle) ? ov : null;
+    const moved = ov?.source.xrefs && edited!.handles.has(handle) ? ov : null;
     const list = moved?.source ?? sc?.source;
     if (!sc || !list?.xrefs?.length) return undefined;
-    if (list !== from || version !== st.layerVersion || ltGen !== xrefLtGen()) {
-      from = list;
-      version = st.layerVersion;
-      ltGen = xrefLtGen();
-      placed = new Map();
-      whole = new Map();
-      last = null;
-      const own = moved ? moved.styleData((k) => st.layers.get(k), false, 0xffffff, false) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false);
+    const slot = moved ? 'moved' : 'scene';
+    let k = kept[slot];
+    if (k?.list !== list || k.version !== st.layerVersion || k.ltGen !== xrefLtGen()) {
+      const placed = new Map<string, Placed[]>();
+      kept[slot] = k = { list, version: st.layerVersion, ltGen: xrefLtGen(), placed, whole: new Map(), last: null };
+      const own = moved ? moved.styleData((l) => st.layers.get(l), false, 0xffffff, false) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false);
       for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0, undefined, tableKey(space) === MODEL_SPACE ? undefined : 1, false)) {
         const styles = p.file.scene.styleData(p.layers, `${p.key}|vis`, false, 0xffffff, false);
         const at = placed.get(p.handle!);
-        const one = { p, shown: (s: number) => styles[s * 8 + 5]! > 0 };
+        const shown = (s: number) => styles[s * 8 + 5]! > 0;
+        const one = { p, shown, lines: moveEndless(endlessOf(p.file.scene.source, shown), p.m) };
         if (at) at.push(one);
         else placed.set(p.handle!, [one]);
       }
       // 동결해 보이지 않는 참조: 그림이 없다(파일을 잇지 않은 참조는 전처럼 삽입점의 상자)
       for (const x of list.xrefs) if (!placed.has(x.handle) && xrefOfDoc(st.doc, x.key)) placed.set(x.handle, []);
     }
-    return placed.get(handle);
+    return k;
   };
   /** 네모에 닿는 참조 도면의 객체 상자 */
   const boxesIn = function* (p: XrefPlacement, r: readonly number[]): Generator<EntityBox> {
@@ -541,6 +557,16 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
       if (!(b[o + 2]! < q[0] || b[o]! > q[2] || b[o + 3]! < q[1] || b[o + 1]! > q[3])) yield list.at(i);
     }
   };
+  /** 끝없는 선이 네모를 지나는 참조 도면의 객체들 */
+  const linedIn = (p: XrefPlacement, r: Rect, shown: (style: number) => boolean): Set<string> => {
+    const { xlines: x, xlineHandles } = p.file.scene.source;
+    const q = x.length ? sourceRect(p.m, r) : null;
+    return new Set(q ? xlineHandles.filter((_, i) => shown(x[i * 7 + 6]!) && cutEndless(x, i * 7, q)) : []);
+  };
+  const crossed = (lines: readonly number[], r: Rect): boolean => {
+    for (let o = 0; o < lines.length; o += ENDLESS) if (cutEndless(lines, o, r)) return true;
+    return false;
+  };
   const put = (p: XrefPlacement, g: OverlayGeom, out: { segs: number[]; tris: number[] }) => {
     const on = { segs: mapPoints(p.m, g.segs), tris: mapPoints(p.m, g.tris ?? []) };
     const c = p.clips?.length ? clipShape(on, p.clips) : on;
@@ -549,13 +575,14 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
   };
   return {
     shape(handle, r) {
-      const list = of(handle);
-      if (!list) return null;
+      const k = of(handle);
+      const list = k?.placed.get(handle);
+      if (!k || !list) return null;
       const key = r ? `${handle}|${r.join()}` : '';
-      const old = r ? (last?.key === key ? last.g : null) : whole.get(handle);
+      const old = r ? (k.last?.key === key ? k.last.g : null) : k.whole.get(handle);
       if (old) return old;
-      const out = { segs: [] as number[], tris: [] as number[] };
-      for (const { p, shown } of list) {
+      const out: OverlayGeom & { tris: number[] } = { segs: [], tris: [] };
+      for (const { p, shown, lines } of list) {
         const src = p.file.scene.source;
         if (r) for (const b of boxesIn(p, r)) put(p, expandDisplayList(src, b, shown), out);
         else if (src.glyphs.instanceCount + src.chunks.reduce((n, c) => n + c.segCount + c.tsegCount + c.triCount + c.ttriCount, 0) <= WHOLE_PIECES) put(p, expandDisplayList(src, undefined, shown), out);
@@ -565,15 +592,21 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
           for (const c of [own && !hole ? own : mapPoints(p.m, corners(extentOf(p.file.scene))), hole ?? []])
             for (let i = 0; i + 1 < c.length; i += 2) out.segs.push(c[i]!, c[i + 1]!, c[(i + 2) % c.length]!, c[(i + 3) % c.length]!);
         }
+        // 끝없는 선(767차): 네모를 주었거나 자르기 경계가 있으면 그 안의 토막으로
+        if (!lines.length) continue;
+        const f = clipFrame(p.clips);
+        const segs = r ? endlessIn(lines, r) : f ? endlessIn(lines, [f[0]!, f[1]!, f[4]!, f[5]!]) : null;
+        if (segs) for (const v of p.clips?.length ? clipShape({ segs }, p.clips).segs : segs) out.segs.push(v);
+        else out.endless = [...(out.endless ?? []), ...lines];
       }
-      if (r) last = { key, g: out };
-      else whole.set(handle, out);
+      if (r) k.last = { key, g: out };
+      else k.whole.set(handle, out);
       return out;
     },
     parts(handle, r) {
       const out: XrefPart[] = [];
       const top = st.doc.entityIndex.get(handle);
-      for (const { p, shown } of of(handle) ?? []) {
+      for (const { p, shown } of of(handle)?.placed.get(handle) ?? []) {
         const [a, b, c, d, e, f] = p.m;
         const direct = top?.type === 'INSERT' && xrefOfDoc(st.doc, tableKey(top.block))?.docId === p.file.docId ? insertToWorld(st.doc, top) : null;
         const m = new Float64Array([a, c, 0, e, b, d, 0, f, 0, 0, 1, 0]);
@@ -582,33 +615,81 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
         const shows = (x: number, y: number) => !polys || polys.every((q) => pointInPolygon(x, y, q));
         const at = new Map(p.file.layers.map((l, i) => [tableKey(l.name), p.layers[i]!]));
         const layers = (k: string) => at.get(k);
+        const src = p.file.scene.source;
+        const lined = linedIn(p, r, shown);
+        const add = (h: string, drawn: (h: string) => boolean) => {
+          const e = p.file.doc.entityIndex.get(h);
+          const pictured = !!e && !!src.images?.some((i) => i.handle === h && shown(i.style));
+          if (e && (pictured || drawn(h))) out.push({ doc: p.file.doc, e, m, shows, flat: !direct, layers, pictured });
+        };
         for (const box of boxesIn(p, r)) {
           if (out.length >= SNAP_PARTS) return out;
-          const ent = p.file.doc.entityIndex.get(box.handle);
-          const g = ent && expandDisplayList(p.file.scene.source, box, shown);
-          const pictured = !!ent && !!p.file.scene.source.images?.some((i) => i.handle === box.handle && shown(i.style));
-          if (g && (pictured || g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct, layers, pictured });
+          const g = expandDisplayList(src, box, shown);
+          add(box.handle, (h) => lined.delete(h) || g.segs.length > 0 || !!g.tris?.length);
+        }
+        for (const h of lined) {
+          if (out.length >= SNAP_PARTS) return out;
+          add(h, () => true);
         }
       }
       return out;
     },
     curveTol() {
       let t = 0;
-      for (const l of placed.values()) for (const { p } of l) t = Math.max(t, spaceTolerance(p.file.doc, MODEL_SPACE) * affineStretch(p.m));
+      for (const k of [kept.scene, kept.moved]) for (const l of k?.placed.values() ?? []) for (const { p } of l) t = Math.max(t, spaceTolerance(p.file.doc, MODEL_SPACE) * affineStretch(p.m));
       return t;
     },
+    *endless(r) {
+      const seen = new Set<string>();
+      for (const list of [st.scenes.get(space)?.source.xrefs, st.edits.get(space)?.overlay?.source.xrefs])
+        for (const { handle } of list ?? []) {
+          if (seen.has(handle)) continue;
+          seen.add(handle);
+          if (of(handle)?.placed.get(handle)?.some(({ lines }) => (r ? crossed(lines, r) : lines.length > 0))) yield handle;
+        }
+    },
   };
+}
+
+/** 워커가 든 지금 내용으로 참조 도면의 장면을 다시 짓는다(참조 편집의 저장, 나중에 이은 그림) */
+export async function redrawXref(app: App, file: XrefFile): Promise<void> {
+  const msg = await app.engine.build(file.docId, MODEL_SPACE, 1);
+  if (file.gone) return;
+  const old = file.scene;
+  file.scene = new SpaceScene(app.view.renderer, msg, MODEL_SPACE);
+  file.layers = msg.layers;
+  dropXrefLt(file, app.view.renderer);
+  old.dispose(app.view.renderer);
+}
+
+/** 이은 그림(keys = 파일 이름 소문자)을 열린 도면과 그것을 쓰는 참조 도면에 그린다(767차 — 전에는 참조보다 나중에 이은 이미지가 참조 안에서 대각선으로 남았다) */
+async function showImages(app: App, keys: ReadonlySet<string>): Promise<void> {
+  imageGen++;
+  app.engine.images([...app.imageKeys], app.pdfPages);
+  for (const st of app.docs) app.edits.rebuildEverything(st);
+  for (const file of [...xrefFiles.values()]) {
+    if (!docRefs(app, file.doc).some((r) => r.kind !== 'xref' && keys.has(r.key))) continue;
+    try {
+      await redrawXref(app, file);
+    } catch (e) {
+      app.cmd.print(`${ft(file.name)}: 외부 참조를 열지 못했습니다(${errText(e)}).`, 'err');
+    }
+  }
+  app.view.requestRender();
 }
 
 /** 고른 파일 중 외부 참조(DWG·DXF)를 연다. 연결한 파일 이름들. asKey면 그 참조 열쇠로(다른 이름의 파일로 다시 로드) */
 export async function linkXrefFiles(app: App, files: File[], asKey?: string): Promise<string[]> {
   const out: string[] = [];
+  const fresh: XrefFile[] = [];
   setXrefLtHost(app);
   for (const f of files) {
     if (!/\.(dwg|dxf)$/i.test(f.name)) continue;
     const key = asKey ?? f.name.toLowerCase();
     try {
-      const res = await app.engine.open(f.name, await f.arrayBuffer());
+      const data = await f.arrayBuffer();
+      const drawn = imageGen;
+      const res = await app.engine.open(f.name, data);
       // 참조 도면의 주석 축척은 이 도면의 선종류를 늘이지 않는다(MSLTSCALE)
       if (res.model.list.dashed && modelLtFactor(res.doc) !== 1) res.model = await app.engine.build(res.docId, MODEL_SPACE, 1);
       const old = xrefFiles.get(key);
@@ -618,8 +699,12 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
         old.scene.dispose(app.view.renderer);
         app.engine.closeDoc(old.docId);
       }
-      xrefFiles.set(key, { name: f.name, docId: res.docId, doc: res.doc, scene: new SpaceScene(app.view.renderer, res.model, '*MODEL_SPACE'), layers: res.model.layers });
+      const file: XrefFile = { name: f.name, docId: res.docId, doc: res.doc, scene: new SpaceScene(app.view.renderer, res.model, '*MODEL_SPACE'), layers: res.model.layers };
+      xrefFiles.set(key, file);
       out.push(f.name);
+      fresh.push(file);
+      // 여는 사이에 이은 그림
+      if (drawn !== imageGen) await redrawXref(app, file);
       if (old) refHooks.onXrefReload?.(key, { name: old.name, doc: old.doc }, { name: f.name, doc: res.doc });
     } catch (e) {
       app.cmd.print(`${ft(f.name)}: 외부 참조를 열지 못했습니다(${errText(e)}).`, 'err');
@@ -631,10 +716,50 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
       expandXrefBounds(app, st);
     }
     app.view.requestRender();
+    // 먼저 고른 파일 가운데 이 참조들이 찾는 것, 먼저 이은 PDF에서 이 참조들이 쓰는 쪽(767차)
+    const next = new Set<File>();
+    for (const { doc } of fresh)
+      for (const { key } of docRefs(app, doc)) {
+        const f = offered.get(key);
+        if (f) next.add(f);
+        offered.delete(key);
+      }
+    if (next.size) {
+      await linkImageFiles(app, [...next]);
+      await linkXrefFiles(app, [...next]);
+      await linkPdfFiles(app, [...next]);
+    }
+    if (pdfData.size) await renderPdfPages(app);
   }
   return out;
 }
 
+/** 이 도면이 쓰는 외부 파일과, 이은 참조 도면이 다시 쓰는 것(767차 — 전에는 참조 안의 이미지 · PDF가 목록에도 찾는 이름에도 없었다). 참조가 「중첩」으로 부착한 참조는 이 도면에 그리지 않으니 뺀다 */
+export function allRefs(app: App, st: DocState): RefItem[] {
+  const out = docRefs(app, st.doc);
+  const has = new Set(out.map((r) => `${r.kind}|${r.name}`));
+  const seen = new Set<XrefFile>();
+  const visit = (doc: CadDocument, depth: number) => {
+    for (const b of doc.blocks.values()) {
+      if (!(b.flags & 4) || (depth && b.flags & 8)) continue;
+      const key = xrefFileKey(b);
+      const file = xrefFiles.get(key);
+      if (!file || seen.has(file) || isHost(st, key, file) || depth >= MAX_NEST) continue;
+      seen.add(file);
+      const over = new Set([...file.doc.blocks.values()].filter((n) => n.flags & 4 && n.flags & 8).map((n) => n.name));
+      for (const r of docRefs(app, file.doc)) {
+        if (has.has(`${r.kind}|${r.name}`) || (r.kind === 'xref' && over.has(r.name))) continue;
+        has.add(`${r.kind}|${r.name}`);
+        out.push({ ...r, nested: true });
+      }
+      visit(file.doc, depth + 1);
+    }
+  };
+  visit(st.doc, 0);
+  return out;
+}
+
+/** 이 도면 하나가 쓰는 외부 파일 */
 export function docRefs(app: App, doc: CadDocument): RefItem[] {
   const out: RefItem[] = [];
   for (const o of doc.objects.values()) {
@@ -664,7 +789,7 @@ export const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp)$/i;
 /** 열린 도면들이 찾는 참조 파일 열쇠(파일 이름 소문자): 외부 참조(연결한 참조 파일이 다시 찾는 것까지)·이미지·PDF 참고 */
 export function wantedRefKeys(app: App): Set<string> {
   const keys = wantedXrefKeys(app);
-  for (const st of app.docs) for (const r of docRefs(app, st.doc)) keys.add(r.key);
+  for (const st of app.docs) for (const r of allRefs(app, st)) keys.add(r.key);
   return keys;
 }
 
@@ -702,10 +827,7 @@ export async function linkImageFiles(app: App, files: File[]): Promise<{ linked:
       failed.push(f.name);
     }
   }
-  if (linked.length) {
-    app.engine.images([...app.imageKeys], app.pdfPages);
-    for (const st of app.docs) app.edits.rebuildEverything(st);
-  }
+  if (linked.length) await showImages(app, new Set(linked.map((n) => n.toLowerCase())));
   return { linked, unsupported, failed };
 }
 
@@ -736,7 +858,7 @@ export async function linkPdfFiles(app: App, files: File[]): Promise<{ linked: s
 }
 
 /**
- * 열린 도면들이 쓰는 PDF 페이지 중 파일이 있고 아직 그리지 않은 것을 그린다. PDF 도면층을 끈 참조(PDFLAYERS — `layerOff`)는 그 참조의
+ * 열린 도면들과 이은 참조 도면들이 쓰는 PDF 페이지 중 파일이 있고 아직 그리지 않은 것을 그린다. PDF 도면층을 끈 참조(PDFLAYERS — `layerOff`)는 그 참조의
  * 열쇠(끈 식별자가 붙은 것)로 따로 그린다(702차 — 전에는 파일·쪽 열쇠 하나라 한 참조에서 끈 도면층이 다른 참조·다른 도면에 번짐)
  */
 export async function renderPdfPages(app: App): Promise<{ rendered: number; failed: string[] }> {
@@ -749,12 +871,12 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
     if (!keys) want.set(fk, (keys = new Map()));
     keys.set(key, pdfPageNumber(u.name));
   };
-  for (const st of app.docs) {
-    for (const o of st.doc.objects.values()) if (o.type === 'PDFDEFINITION') add(o as UnderlayDefObject, pdfKeyOf(o as UnderlayDefObject));
-    for (const e of st.doc.entityIndex.values()) {
+  for (const { doc } of [...app.docs, ...xrefFiles.values()]) {
+    for (const o of doc.objects.values()) if (o.type === 'PDFDEFINITION') add(o as UnderlayDefObject, pdfKeyOf(o as UnderlayDefObject));
+    for (const e of doc.entityIndex.values()) {
       if (e.type !== 'PDFUNDERLAY' || !e.layerOff) continue;
-      const d = e.definition ? st.doc.objects.get(e.definition) : undefined;
-      if (d?.type === 'PDFDEFINITION') add(d as UnderlayDefObject, pdfUnderlayKey(st.doc, e));
+      const d = e.definition ? doc.objects.get(e.definition) : undefined;
+      if (d?.type === 'PDFDEFINITION') add(d as UnderlayDefObject, pdfUnderlayKey(doc, e));
     }
   }
   if (!want.size) return { rendered: 0, failed: [] };
@@ -807,10 +929,7 @@ export async function renderPdfPages(app: App): Promise<{ rendered: number; fail
   } finally {
     app.ui.setBusy(null);
   }
-  if (rendered) {
-    app.engine.images([...app.imageKeys], app.pdfPages);
-    for (const st of app.docs) app.edits.rebuildEverything(st);
-  }
+  if (rendered) await showImages(app, new Set(want.keys()));
   return { rendered, failed };
 }
 
@@ -888,11 +1007,43 @@ export async function noteMissingRefs(app: App, st: DocState): Promise<void> {
   expandXrefBounds(app, st);
   // 이미 연결한 PDF의 다른 페이지를 이 도면이 쓰면 그린다
   if (pdfData.size) await renderPdfPages(app);
-  const miss = docRefs(app, st.doc).filter((r) => !r.found);
+  const miss = allRefs(app, st).filter((r) => !r.found);
   if (!miss.length) return;
   const n = (k: RefItem['kind']) => miss.filter((r) => r.kind === k).length;
   const parts = [n('xref') && `외부 참조 ${n('xref')}개`, n('image') && `이미지 ${n('image')}개`, n('pdf') && `PDF 참고 ${n('pdf')}개`].filter(Boolean);
   app.cmd.print(`참고: ${parts.join(', ')}의 파일을 찾지 못했습니다. EXTERNALREFERENCES(XR)에서 파일이 있는 폴더를 고르면 표시합니다.`);
+}
+
+/**
+ * 고른 파일 가운데 이 도면이 찾는 이름의 것을 잇는다. 이은 참조가 다시 찾는 외부 참조 · 이미지 · PDF도 같은 선택에서, 앞서 골랐던 파일에서도 찾는다
+ * (767차 — 전에는 한 번에 고르지 않으면 참조 안의 그림을 찾지 않았다)
+ */
+export async function linkPicked(app: App, st: DocState, files: File[]) {
+  const pool = new Map(offered);
+  for (const f of files) if (/\.(dwg|dxf|pdf|tiff?|jp2|ecw|mrsid|sid)$/i.test(f.name) || IMAGE_EXT.test(f.name)) pool.set(f.name.toLowerCase(), f);
+  offered.clear();
+  const img = { linked: [] as string[], unsupported: [] as string[], failed: [] as string[] };
+  const pdf = { linked: [] as string[], failed: [] as string[] };
+  const x: string[] = [];
+  for (let i = 0; i <= MAX_NEST; i++) {
+    const next: File[] = [];
+    for (const { key } of allRefs(app, st)) {
+      const f = pool.get(key);
+      if (f) next.push(f);
+      pool.delete(key);
+    }
+    if (!next.length) break;
+    const a = await linkImageFiles(app, next);
+    pushAll(img.linked, a.linked);
+    pushAll(img.unsupported, a.unsupported);
+    pushAll(img.failed, a.failed);
+    pushAll(x, await linkXrefFiles(app, next));
+    const b = await linkPdfFiles(app, next);
+    pushAll(pdf.linked, b.linked);
+    pushAll(pdf.failed, b.failed);
+  }
+  for (const [k, f] of pool) offered.set(k, f);
+  return { img, x, pdf };
 }
 
 export function registerRefCommands(app: App): void {
@@ -910,7 +1061,7 @@ export function registerRefCommands(app: App): void {
     title: '외부 참조',
     run(ctx) {
       const st = app.active!;
-      const refs = docRefs(app, st.doc);
+      const refs = allRefs(app, st);
       const kindName = { image: '래스터 이미지', xref: 'DWG 참조', pdf: 'PDF 참고' } as const;
       const body = h(
         'div',
@@ -929,7 +1080,7 @@ export function registerRefCommands(app: App): void {
                     'tr',
                     {
                       oncontextmenu: (ev: Event) => {
-                        const items = refHooks.rowMenu?.(r, () => back.remove()) ?? [];
+                        const items = r.nested ? [] : (refHooks.rowMenu?.(r, () => back.remove()) ?? []);
                         if (!items.length) return;
                         ev.preventDefault();
                         const m = ev as MouseEvent;
@@ -953,20 +1104,7 @@ export function registerRefCommands(app: App): void {
       const load = async (folder: boolean) => {
         const files = await pickFiles(folder);
         if (!files.length) return;
-        // 이 도면이 찾는 이름만
-        const want = new Set(refs.map((r) => r.key));
-        const pick = files.filter((f) => want.has(f.name.toLowerCase()));
-        const img = await linkImageFiles(app, pick);
-        const x = await linkXrefFiles(app, pick);
-        // 연결한 참조 파일이 다시 참조하는 파일(중첩)도 같은 선택에서 찾는다
-        for (let i = 0; i < MAX_NEST && x.length; i++) {
-          const more = wantedXrefKeys(app);
-          const next = files.filter((f) => more.has(f.name.toLowerCase()) && !want.has(f.name.toLowerCase()) && !x.includes(f.name));
-          if (!next.length) break;
-          for (const f of next) want.add(f.name.toLowerCase());
-          x.push(...(await linkXrefFiles(app, next)));
-        }
-        const pdf = await linkPdfFiles(app, pick);
+        const { img, x, pdf } = await linkPicked(app, st, files);
         const names = [...img.linked, ...x, ...pdf.linked];
         const n = names.length;
         ctx.print(n ? `파일 ${n}개를 연결했습니다: ${names.slice(0, 6).map(ft).join(', ')}${n > 6 ? ' …' : ''}` : '이 도면이 찾는 이름의 파일이 없습니다.', n ? undefined : 'err');

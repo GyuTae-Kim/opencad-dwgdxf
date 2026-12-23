@@ -282,10 +282,11 @@ export function extendEntity(e: Entity, boundaries: Entity[], pick: Vec2, opts: 
   const why = unsupportedTrimExtend(e);
   if (why) return { message: why };
   const path = entityPath(e, true);
-  if (!path || path.closed || isInfinite(path) || e.type === 'CIRCLE') return { message: MSG.cannotExtend };
+  const ray = e.type === 'RAY';
+  if (!path || path.closed || (isInfinite(path) && !ray) || e.type === 'CIRCLE') return { message: MSG.cannotExtend };
   if (e.type === 'POLYLINE' && e.kind !== '2d' && e.kind !== '3d') return { message: MSG.cannotExtend };
-  const end = whichEnd(path, pick);
-  const atEnd = end === 'end';
+  // 광선의 끝은 시작점 하나라 어디를 고르든 시작점이 뒤로 늘어난다(767차)
+  const atEnd = !ray && whichEnd(path, pick) === 'end';
   const pcs = path.pieces;
   const endPiece = atEnd ? pcs[pcs.length - 1]! : pcs[0]!;
   const ext = outward(endPiece, atEnd);
@@ -308,7 +309,7 @@ export function extendEntity(e: Entity, boundaries: Entity[], pick: Vec2, opts: 
   const tolT = ext.k === 'line' ? 1e-9 / Math.max(1e-300, dist(ext.a, ext.b)) * Math.max(1, Math.abs(ext.a.x), Math.abs(ext.a.y)) : 1e-9;
   for (const q of edges) for (const h of intersectPieces(ext, q)) if (h.t > tolT && h.t < best) best = h.t;
   if (!Number.isFinite(best)) return { message: MSG.noIntersect };
-  const built = extendBy(e, path, atEnd, ext, best);
+  const built = ray ? makeRay(e, pieceAt(ext, best), sub((endPiece as LinePiece).b, (endPiece as LinePiece).a), path.z) : extendBy(e, path, atEnd, ext, best);
   return built ? resultFrom(e, [built]) : { message: MSG.cannotExtend };
 }
 

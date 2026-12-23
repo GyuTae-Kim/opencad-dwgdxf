@@ -286,7 +286,7 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
     ctx.print('비교된 도면에만 있는 객체가 없습니다.', 'err');
     return;
   }
-  const pk = new Picker(s.src.doc, boxes, app.text, MODEL_SPACE, app.pdfPages, app.imageKeys);
+  const pk = new Picker(s.src.doc, boxes, app.text, MODEL_SPACE, app.pdfPages, app.imageKeys, s.compareLines());
   const chosen = new Set<string>();
   const geoms = () => [...chosen].slice(0, 3000).map((h) => pk.geometry(h));
   const show = () => {

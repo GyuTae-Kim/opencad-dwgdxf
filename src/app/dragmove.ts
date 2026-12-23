@@ -13,6 +13,7 @@ import { handlesInDrawOrder } from '../edit/draworder';
 import { noteCarry } from '../edit/util/carry';
 import type { App, CommandContext } from './app';
 import { unlockedOnly } from './layers';
+import { moveEndless } from './endless';
 import type { MenuItem } from './ui/dom';
 import type { OverlayGeom, Pt } from './view';
 import { ft } from './filetext';
@@ -31,17 +32,19 @@ export function pressKind(o: { onGrip: boolean; hit: string | null; selected: Re
 export class DragGhost {
   private segs: number[] = [];
   private tris: number[] = [];
+  private endless: number[] = [];
 
   constructor(geoms: Iterable<OverlayGeom>, limit = 400_000) {
     for (const g of geoms) {
       if (this.segs.length + g.segs.length > limit) break;
       for (const v of g.segs) this.segs.push(v);
       if (g.tris && this.tris.length < limit) for (const v of g.tris) this.tris.push(v);
+      if (g.endless && this.endless.length < limit) for (const v of g.endless) this.endless.push(v);
     }
   }
 
   get empty(): boolean {
-    return !this.segs.length && !this.tris.length;
+    return !this.segs.length && !this.tris.length && !this.endless.length;
   }
 
   at(dx: number, dy: number): OverlayGeom[] {
@@ -53,7 +56,7 @@ export class DragGhost {
       }
       return out;
     };
-    return [{ segs: map(this.segs), tris: map(this.tris) }];
+    return [{ segs: map(this.segs), tris: map(this.tris), ...(this.endless.length ? { endless: moveEndless(this.endless, [1, 0, 0, 1, dx, dy]) } : {}) }];
   }
 }
 

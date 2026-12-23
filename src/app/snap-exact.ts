@@ -54,6 +54,8 @@ export interface NearShapes {
 /** 객체의 조각과 화면 선분의 끝이 어긋날 수 있는 거리 */
 interface Shape {
   list: Boxed[];
+  /** list 가운데 끝없는 선 */
+  endless: Boxed[];
   fuzz: number;
 }
 
@@ -87,13 +89,16 @@ type Rect = readonly [number, number, number, number];
 const around = (p: Pt, d: number): Rect => [p.x - d, p.y - d, p.x + d, p.y + d];
 
 function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Shape {
-  const geo = picker.drawnNear(handle, r);
+  const drawn = picker.drawnNear(handle, r);
+  // 끝없는 선을 네모로 자른 토막은 어긋남의 셈에 넣지 않는다(그림에서 멀리 있으면 크기가 커진다)
+  const geo = drawn.finite ?? drawn;
   let shape = cache.get(geo);
   if (!shape) {
     const e = picker.entity(handle);
     const found: Pieces = { items: [], cells: [] };
     if (e) pickPieces(doc, picker, e, r, found);
-    shape = { list: found.items.map(boxed), cells: found.cells, fuzz: fuzzOf(geo) };
+    const list = found.items.map(boxed);
+    shape = { list, endless: list.filter(isEndless), cells: found.cells, fuzz: fuzzOf(geo) };
     cache.set(geo, shape);
   }
   if (!shape.cells.length) return shape;
@@ -105,7 +110,20 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
     shape.at = key;
     shape.near = near;
   }
-  return { list: shape.near!, fuzz: shape.fuzz };
+  return { list: shape.near!, endless: shape.near!.filter(isEndless), fuzz: shape.fuzz };
+}
+
+const isEndless = ({ pc }: Boxed): boolean => pc.k === 'line' && !!(pc.inf0 || pc.inf1);
+
+/**
+ * 점이 끝없는 선 위에 있는지. 그 선은 double로 자르므로(app/endless.ts) 셈의 반올림만큼만 어긋난다. 조각은 방향을 1만큼 떨어진 두 점으로 적어 기준점
+ * 좌표의 반올림이 방향에 든다: 기준점에서 멀수록 그만큼 넉넉히(측량 좌표에서 3000 떨어지면 1e-6)
+ */
+function onEndless(pc: Piece, q: Pt): boolean {
+  const { p, d } = pieceNearest(pc, q);
+  const o = (pc as LinePiece).a;
+  const away = Math.abs(p.x - o.x) + Math.abs(p.y - o.y);
+  return d <= 1e-14 * (1 + Math.abs(p.x) + Math.abs(p.y) + away) + 1e-15 * away * (Math.abs(o.x) + Math.abs(o.y));
 }
 
 const boxed = (f: EntityPiece): Boxed => ({ ...f, box: extentOfPiece(f.pc).box });
@@ -188,6 +206,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
   // 선분은 조각의 차례로 온다: 앞에서 찾은 조각부터 본다(꼭짓점이 많은 폴리선에서 선분마다 모든 조각을 훑지 않게)
   let of = '';
   let list: Boxed[] = [];
+  let endless: Boxed[] = [];
   let fuzz = 0;
   let from = 0;
   for (let i = 0; i < n; i++) {
@@ -196,16 +215,18 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     const handle = owners.length === n ? owners[i]! : '';
     if (handle !== of) {
       of = handle;
-      ({ list, fuzz } = handle ? shapeOf(doc, picker, handle, around(p, aperture)) : { list: [], fuzz: 0 });
+      ({ list, endless, fuzz } = handle ? shapeOf(doc, picker, handle, around(p, aperture)) : { list: [], endless: [], fuzz: 0 });
       from = 0;
     }
     // 현의 끝은 곡선 위에 있다(Float32 반올림만큼만 어긋난다)
     const pad = Math.max(eps, fuzz);
-    let best: Boxed | null = null;
+    // 끝없는 선의 토막은 제 선과 꼭 맞는다: 블록의 다른 선이 어긋남(pad)보다 가까이 나란해도 섞이지 않게 먼저 찾는다(767차)
+    let best: Boxed | null = endless.find(({ pc }) => onEndless(pc, a) && onEndless(pc, b)) ?? null;
     let bd = pad;
-    let t = 0;
-    for (let j = 0, k = from; j < list.length; j++, k = k + 1 < list.length ? k + 1 : 0) {
-      const { pc, box } = list[k]!;
+    let t = best ? pieceNearest(best.pc, p).t : 0;
+    for (let j = best ? list.length : 0, k = from; j < list.length; j++, k = k + 1 < list.length ? k + 1 : 0) {
+      const { pc, box, shows } = list[k]!;
+      if (endless.length && !shows && isEndless(list[k]!)) continue;
       if (Math.min(a.x, b.x) < box.minX - pad || Math.max(a.x, b.x) > box.maxX + pad || Math.min(a.y, b.y) < box.minY - pad || Math.max(a.y, b.y) > box.maxY + pad) continue;
       const na = pieceNearest(pc, a);
       const nb = pieceNearest(pc, b);
@@ -216,7 +237,8 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
       from = k;
       // 닫힌 곡선의 이음매를 넘는 현
       const wrap = piecePeriodic(pc) && Math.abs(na.t - nb.t) > 0.5 ? 1 : 0;
-      t = ((na.t + nb.t + wrap) / 2) % 1;
+      t = (na.t + nb.t + wrap) / 2;
+      if (!isEndless(best)) t %= 1;
       if (d <= fuzz) break;
     }
     if (!best) {
@@ -263,7 +285,8 @@ export function nearestSeen(segs: readonly number[], A: NearPiece, p: Pt): Pt {
   return pieceNearest(A.pc, best).p;
 }
 
-const isEnd = (pc: Piece, t: number): boolean => !piecePeriodic(pc) && (Math.abs(t) < 1e-9 || Math.abs(1 - t) < 1e-9);
+/** 끝없는 쪽에는 끝이 없다: 구성선의 기준점은 끝이 아니다(767차) */
+const isEnd = (pc: Piece, t: number): boolean => !piecePeriodic(pc) && ((Math.abs(t) < 1e-9 && !(pc.k === 'line' && pc.inf0)) || (Math.abs(1 - t) < 1e-9 && !(pc.k === 'line' && pc.inf1)));
 
 /** 점과 선분의 거리 */
 export function gap(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
@@ -292,7 +315,11 @@ function touching(s: readonly number[], i: number, j: number, pad: number): bool
 
 /** 두 조각이 만나는 점: 매개변수 t0·u0에서 뉴턴. 만나지 않으면 null */
 function meet(A: Piece, t0: number, B: Piece, u0: number): { p: Pt; t: number; u: number } | null {
-  const fit = (pc: Piece, t: number): number => (piecePeriodic(pc) ? ((t % 1) + 1) % 1 : Math.min(1, Math.max(0, t)));
+  const fit = (pc: Piece, t: number): number => {
+    if (piecePeriodic(pc)) return ((t % 1) + 1) % 1;
+    const { inf0, inf1 } = pc.k === 'line' ? pc : {};
+    return Math.min(inf1 ? Infinity : 1, Math.max(inf0 ? -Infinity : 0, t));
+  };
   let t = t0;
   let u = u0;
   for (let i = 0; i < 40; i++) {

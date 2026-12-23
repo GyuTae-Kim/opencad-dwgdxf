@@ -15,7 +15,8 @@
 import type { CadDocument, Entity, Layout } from '../core/model';
 import { tableKey } from '../core/model';
 import type { LayerState } from '../render/styles';
-import { pointInPolygon } from '../render/displaylist';
+import { clipShape, pointInPolygon } from '../render/displaylist';
+import { ENDLESS, cutEndless, moveEndless } from './endless';
 import type { Picker } from './pick';
 import { type ViewportXf, layoutViewports, viewportXf } from './scene';
 import { type SnapPoint, type ViewportSnap, findSnaps } from './snap';
@@ -112,11 +113,10 @@ function visibleIn(vx: Pick<ViewportXf, 'frozen'>, layers: ReadonlyMap<string, L
 /** 후보를 거른 고르기(같은 색인·형상 캐시를 쓴다) */
 function filtered(pk: Picker, ok: (e: Entity) => boolean): Picker {
   const v = Object.create(pk) as Picker;
-  v.candidates = (x, y, tol) =>
-    pk.candidates(x, y, tol).filter((b) => {
-      const e = pk.entity(b.handle);
-      return !!e && ok(e);
-    });
+  v.keep = (h) => {
+    const e = pk.entity(h);
+    return !!e && ok(e);
+  };
   return v;
 }
 
@@ -186,7 +186,21 @@ export function geometryToPaper(vx: VpXf, g: OverlayGeom): OverlayGeom {
     }
     return out;
   };
-  return g.tris ? { segs: map(g.segs), tris: map(g.tris) } : { segs: map(g.segs) };
+  const segs = map(g.segs);
+  if (g.endless) {
+    // 끝없는 선은 뷰포트 안만(767차)
+    const { center: c, width: w, height: h } = vx.vp;
+    const o = modelToPaperVp(vx, { x: 0, y: 0 });
+    const u = modelToPaperVp({ ...vx, vp: { ...vx.vp, center: { x: 0, y: 0, z: 0 } }, refX: 0, refY: 0 }, { x: 1, y: 0 });
+    const on = moveEndless(g.endless, [u.x, u.y, -u.y, u.x, o.x, o.y]);
+    const near: number[] = [];
+    for (let i = 0; i < on.length; i += ENDLESS) {
+      const s = cutEndless(on, i, [c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2]);
+      if (s) near.push(s[0], s[1], s[2], s[3]);
+    }
+    for (const v of vx.clip ? clipShape({ segs: near }, [vx.clip]).segs : near) segs.push(v);
+  }
+  return g.tris ? { segs, tris: map(g.tris) } : { segs };
 }
 
 /**

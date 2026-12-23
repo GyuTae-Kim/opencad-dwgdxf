@@ -186,6 +186,35 @@ export function copyXclip(doc: CadDocument, e: InsertEntity, owner: string, newH
   return { xdict, ops: objects.map((after) => ({ kind: 'object', key: after.handle, before: null, after })) };
 }
 
+/** 필터의 내용(핸들과 주인은 뺀다) */
+function clipOf(f: SpatialFilterObject | null): Partial<SpatialFilterObject> | null {
+  if (!f) return null;
+  const c: Partial<SpatialFilterObject> = structuredClone(f);
+  for (const k of ['handle', 'owner', 'reactors', 'xdict', 'dwgRaw'] as const) delete c[k];
+  return c;
+}
+
+/**
+ * from(src 도면)에 걸린 자르기를 e(doc)에 그대로 둔다: 없으면 지우고, 같으면 아무것도 하지 않는다. 경계는 블록 좌표에 묶여 있어 두 참조의 자리가 달라도 맞다
+ * (767차 — 참조 편집의 저장). 돌려준 e가 확장 사전을 새로 가질 수 있다
+ */
+export function syncXclip<T extends InsertEntity>(doc: CadDocument, e: T, src: CadDocument, from: InsertEntity, newHandle: () => string): { e: T; ops: EditOp[] } {
+  const now = xclipParts(src, from);
+  // 지운 자르기는 빈 ACAD_FILTER를 남긴다. 그 사전도 없으면 자르기를 건 적이 없다
+  if (!now.filters) return { e, ops: [] };
+  const want = clipOf(now.filter);
+  if (JSON.stringify(want) === JSON.stringify(clipOf(xclipParts(doc, e).filter))) return { e, ops: [] };
+  if (!want) return { e, ops: removeXclipOps(doc, e) };
+  let out = e;
+  const ops: EditOp[] = [];
+  for (const op of setXclipOps(doc, e, '', [], newHandle)) {
+    if (op.kind === 'modify') out = op.after as T;
+    else if (op.kind === 'object' && op.after?.type === 'SPATIAL_FILTER') ops.push({ ...op, after: { ...op.after, ...want } as SpatialFilterObject });
+    else ops.push(op);
+  }
+  return { e: out, ops };
+}
+
 /** 지금의 자르기 경계(WCS). 블록 참조가 옮겨졌으면 따라간 자리. 블록 안의 참조는 담은 블록의 변환 m을 준다 */
 export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity, m?: Mat): Vec2[] | null {
   const f = xclipParts(doc, e).filter;

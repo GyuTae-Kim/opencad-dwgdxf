@@ -20,7 +20,7 @@ function copyRanges(buf: ArrayBuffer, stride: number, ranges: Range[]): { buf: A
   return { buf: out.buffer, count };
 }
 
-/** handles에 든 객체의 그림만 남긴 표시 목록(무한선·이미지·외부 참조는 뺀다) */
+/** handles에 든 객체의 그림만 남긴 표시 목록(이미지·외부 참조는 뺀다) */
 export function filterDisplayList(dl: DisplayList, boxes: Iterable<EntityBox>, handles: ReadonlySet<string>): DisplayList {
   const per = new Map<number, { seg: Range[]; tseg: Range[]; tri: Range[]; ttri: Range[] }>();
   const inst = new Set<number>();
@@ -68,6 +68,7 @@ export function filterDisplayList(dl: DisplayList, boxes: Iterable<EntityBox>, h
   }
   const out = new Float32Array(keep.length * GLYPH_STRIDE);
   keep.forEach((k, i) => out.set(src.subarray(k * GLYPH_STRIDE, (k + 1) * GLYPH_STRIDE), i * GLYPH_STRIDE));
+  const lines = dl.xlineHandles.map((h, i) => ({ h, x: dl.xlines.slice(i * 7, i * 7 + 7) })).filter(({ h }) => handles.has(h));
   return {
     chunks,
     glyphs: { ...gs, instances: out.buffer, runs, instanceCount: keep.length },
@@ -76,7 +77,7 @@ export function filterDisplayList(dl: DisplayList, boxes: Iterable<EntityBox>, h
     minY,
     maxX,
     maxY,
-    xlines: [],
-    xlineHandles: [],
+    xlines: lines.flatMap(({ x }) => x),
+    xlineHandles: lines.map(({ h }) => h),
   };
 }

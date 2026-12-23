@@ -267,7 +267,10 @@ export class DocState {
       out.push(h);
     };
     for (const b of base) take(b.handle);
+    // 구성선 · 광선은 범위가 없어 상자 목록에 없다(767차 — 전에는 화면에 보여도 ALL · Ctrl+A · QSELECT에서 빠졌다)
+    for (const h of scene?.source?.xlineHandles ?? []) take(h);
     if (scene?.entities) for (const b of ed?.overlay?.entities ?? []) take(b.handle);
+    if (scene?.entities) for (const h of ed?.overlay?.source?.xlineHandles ?? []) take(h);
     return out;
   }
 

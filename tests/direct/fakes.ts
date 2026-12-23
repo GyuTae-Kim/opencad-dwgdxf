@@ -166,8 +166,10 @@ export class FakePicker {
     for (let i = 0; i + 3 < s.length; i += 4) d = Math.min(d, distSeg(x, y, s, i));
     return d;
   }
+  /** 진짜 고르기처럼 후보를 거른다(뷰포트에 보이는 것만 — 767차) */
+  keep: ((handle: string) => boolean) | null = null;
   candidates(x: number, y: number, tol: number) {
-    return this.boxes.filter((b) => b.minX - tol <= x && b.maxX + tol >= x && b.minY - tol <= y && b.maxY + tol >= y);
+    return this.boxes.filter((b) => b.minX - tol <= x && b.maxX + tol >= x && b.minY - tol <= y && b.maxY + tol >= y && (!this.keep || this.keep(b.handle)));
   }
   pick(x: number, y: number, tol: number): string | null {
     let best: string | null = null;

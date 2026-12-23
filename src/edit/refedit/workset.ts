@@ -17,6 +17,7 @@ import { maxHandle } from '../util/audit';
 import { blockReaches } from '../util/blockutil';
 import { drawOrder } from '../draworder';
 import { noteCarry } from '../util/carry';
+import { syncXclip } from '../xclip';
 import type { EditOp } from '../session';
 import type { Importer } from './names';
 import { canCrossDocs } from './names';
@@ -245,11 +246,22 @@ export function planSave(inp: SaveInput): SavePlan {
   let kept = 0;
   let changed = 0;
   let added = 0;
+  /** 정의의 객체에 딸린 사전과 자르기 */
+  const extraOps: EditOp[] = [];
+  /** 편집하는 동안 새로 걸거나 바꾸거나 지운 자르기(XCLIP)를 저장할 객체에(767차 — 전에는 말없이 사라졌다) */
+  const clipped = (c: Entity, w: Entity): Entity => {
+    if (c.type !== 'INSERT' || w.type !== 'INSERT') return c;
+    const r = syncXclip(tdoc, c, host, w, inp.newHandle);
+    for (const op of r.ops) extraOps.push(op);
+    return r.e;
+  };
   for (const it of items) {
     if (it.orig && inp.snapshot.get(it.work.handle) === looks(it.work)) {
-      it.out = it.orig;
+      const n = extraOps.length;
+      it.out = clipped(it.orig, it.work);
       defHandleOf.set(normalizeHandle(it.work.handle), it.orig.handle);
-      kept++;
+      if (extraOps.length > n) changed++;
+      else kept++;
       continue;
     }
     const x = xformEntity(it.work, inv, host);
@@ -298,10 +310,15 @@ export function planSave(inp: SaveInput): SavePlan {
       if (c.type === 'ATTDEF' || o.type === 'ATTDEF') attdefsChanged = true;
     } else {
       own(c, inp.newHandle(), def.recordHandle, inp.newHandle);
+      // 작업 객체의 확장 사전을 그대로 물려받는다: 주인도 새 핸들로(767차 — 전에는 없어진 작업 객체를 가리켰다)
+      for (const x of c.type === 'INSERT' ? [c, ...c.attribs] : [c]) {
+        const d = x.xdict ? tdoc.objects.get(normalizeHandle(x.xdict)) : undefined;
+        if (d) extraOps.push({ kind: 'object', key: d.handle, before: d, after: { ...d, owner: x.handle } });
+      }
       added++;
       if (c.type === 'ATTDEF') attdefsChanged = true;
     }
-    it.out = c;
+    it.out = clipped(c, it.work);
     defHandleOf.set(normalizeHandle(it.work.handle), c.handle);
   }
   // 2) 연관 해치의 경계를 정의 핸들로
@@ -342,7 +359,7 @@ export function planSave(inp: SaveInput): SavePlan {
     for (const x of idx) removeWorking.push({ kind: 'remove', block: inp.space, entity: x.e, index: x.i });
   }
   return {
-    defOps: [...(exp ? exp.ops : []), ...blockOps, ...defOps],
+    defOps: [...(exp ? exp.ops : []), ...blockOps, ...defOps, ...extraOps],
     removeWorking,
     kept,
     changed,

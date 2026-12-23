@@ -10,6 +10,7 @@ import { ensureXrefScenes, imageDataUrl, imagePixels, xrefPlacements } from './r
 import type { CtbTable } from '../render/ctb';
 import type { DisplayList } from '../render/displaylist';
 import { GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/displaylist';
+import { ENDLESS, cutEndless, moveEndless } from './endless';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import type { LayerState, PlotStyle } from '../render/styles';
@@ -26,8 +27,8 @@ interface Sink {
   char?(ch: string, m: Affine, style: number, depth: number, advance?: number): void;
 }
 
-/** 표시 목록을 그리기 순서(깊이)대로 내보낸다. m: 도면 → 출력 좌표 */
-export function walk(dl: DisplayList, m: Affine, visible: (s: number) => boolean, sink: Sink, clip?: [number, number, number, number]): void {
+/** 표시 목록을 그리기 순서(깊이)대로 내보낸다. m: 도면 → 출력 좌표. 끝없는 선(구성선 · 광선)은 page(쪽의 크기)를 주어야 그 안의 토막으로 내보낸다 */
+export function walk(dl: DisplayList, m: Affine, visible: (s: number) => boolean, sink: Sink, clip?: [number, number, number, number], page?: Pick<Page, 'width' | 'height'>): void {
   type Item = { d: number; f: () => void };
   const items: Item[] = [];
   const X = (x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -121,6 +122,14 @@ export function walk(dl: DisplayList, m: Affine, visible: (s: number) => boolean
         });
       }
     }
+  }
+  // 767차 — 전에는 화면에 보이는 구성선이 PDF · SVG · 인쇄 · WMF에서 빠졌다
+  const xl = dl.xlines;
+  for (let k = 0; page && k < xl.length; k += 7) {
+    const s = xl[k + 6]!;
+    if (!visible(s)) continue;
+    const c = cutEndless(moveEndless(xl.slice(k, k + ENDLESS), m), 0, [-1, -1, page.width + 1, page.height + 1]);
+    if (c) items.push({ d: xl[k + 5]! - 1e-9, f: () => sink.seg(c[0], c[1], c[2], c[3], s) });
   }
   items.sort((p, q) => q.d - p.d);
   for (const it of items) it.f();
@@ -527,6 +536,7 @@ export function exportPageSvg(page: Page, unit: 'px' | 'mm' = 'mm'): Blob {
         },
       },
       L.clipWorld,
+      page,
     );
     flush();
     out.push('</g>'.repeat(1 + (L.clips?.length ?? 0)));
@@ -700,6 +710,7 @@ export function pdfContent(page: Page, images: string[] = [], res?: PdfResources
           : undefined,
       },
       L.clipWorld,
+      page,
     );
     flush();
     if (openLayer !== null) ops.push('EMC');
