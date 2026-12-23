@@ -1,7 +1,7 @@
 /** PDF 언더레이: 지역 좌표(인치) → 도면, 페이지 UV, 자르기·반전, 파일이 없을 때 */
 import { describe, expect, it } from 'vitest';
-import type { CadDocument, UnderlayDefObject, UnderlayEntity } from '../../src/core/model';
-import { entityDefaults } from '../../src/core/model';
+import type { CadDocument, Entity, UnderlayDefObject, UnderlayEntity } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { buildSpace, pdfPageNumber, pdfUnderlayKey } from '../../src/render/build';
 import { TextEngine } from '../../src/text/layout';
 import { add, newDoc } from '../hatch/helpers';
@@ -41,6 +41,36 @@ function area(v: Float32Array): number {
 }
 
 describe('PDF 언더레이', () => {
+  it('이미지도 같다: 반전한 자르기 경계가 그림의 변을 넘으면 그림 안에 든 몫만 뺀다', () => {
+    const doc = newDoc();
+    doc.objects.set('I1', { type: 'IMAGEDEF', handle: 'I1', fileName: 'photo.png' } as never);
+    const of = (clip: [number, number][]) => {
+      // 100 × 50 화소, 화소 하나 = 1. 경계는 왼쪽 위 화소의 가운데가 원점
+      const e = { ...entityDefaults(), type: 'IMAGE', handle: 'E1', imageDef: 'I1', insert: { x: 0, y: 0, z: 0 }, uVector: { x: 1, y: 0, z: 0 }, vVector: { x: 0, y: 1, z: 0 }, imageSize: { x: 100, y: 50 }, displayFlags: 7, clipping: true, clipInverted: true, brightness: 50, contrast: 50, fade: 0, clipBoundaryType: 2, clipBoundary: clip.map(([x, y]) => ({ x: x - 0.5, y: y - 0.5 })) } as unknown as Entity;
+      doc.blocks.get(MODEL_SPACE)!.entities = [e];
+      const im = buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null), images: new Set(['photo.png']) }).list.images ?? [];
+      return im.reduce((n, i) => n + area(i.verts), 0);
+    };
+    expect(of([[20, 10], [40, 10], [40, 30], [20, 30]])).toBeCloseTo(5000 - 400, 3);
+    expect(of([[80, 10], [140, 10], [140, 30], [80, 30]])).toBeCloseTo(5000 - 400, 3);
+    expect(of([[40, -10], [60, -10], [60, 90], [40, 90]])).toBeCloseTo(4000, 3);
+  });
+
+  it.each([
+    // 쪽 10 × 5(넓이 50)에서 경계 안쪽을 뺀 넓이. 경계가 쪽의 변을 넘으면 쪽 안에 든 몫만 뺀다(765차 — 전에는 그림이 사라지거나 엉뚱한 곳이 비었다)
+    ['쪽 안의 네모', [[2, 1], [4, 3]], 46],
+    ['오른쪽 변을 넘은 네모', [[8, 1], [14, 3]], 46],
+    ['네 변을 모두 넘은 마름모', [[5, -3], [13, 2.5], [5, 8], [-3, 2.5]], 0],
+    ['위아래를 넘은 띠', [[4, -1], [6, 6]], 40],
+    ['쪽을 다 덮은 네모', [[-1, -1], [11, 6]], 0],
+    ['쪽 밖의 네모', [[12, 1], [14, 3]], 50],
+  ] as [string, [number, number][], number][])('반전한 자르기: %s', (name, clip, want) => {
+    // 마름모: 네 귀퉁이의 직각삼각형이 남는다. 변 x/8 + y/5.5 = 1에서 쪽의 귀(5, 2.5)까지 — x는 y = 2.5일 때 8·(1 − 2.5/5.5), y는 x = 5일 때 5.5·3/8
+    if (name.startsWith('네 변')) want = 4 * 0.5 * (5 - 8 * (1 - 2.5 / 5.5)) * (2.5 - 5.5 * (3 / 8));
+    const im = build(doc1({ scale: { x: 1, y: 1, z: 1 }, flags: 2 | 1 | 16, clipBoundary: clip.map(([x, y]) => ({ x, y })) }), pages).list.images ?? [];
+    expect(im.reduce((n, i) => n + area(i.verts), 0)).toBeCloseTo(want, 4);
+  });
+
   it('열쇠는 파일 이름(소문자)과 페이지 번호', () => {
     expect(pdfUnderlayKey(doc1(), { definition: 'D1' })).toBe(KEY);
     expect(pdfPageNumber('')).toBe(1);

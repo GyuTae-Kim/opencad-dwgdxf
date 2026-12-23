@@ -5,6 +5,7 @@
  * 접점은 원·호·폴리선의 호 구간·타원·타원호·스플라인에 잡힌다(AutoCAD와 같다 — 타원은 해석적, 스플라인은 매개변수 위 근 찾기).
  * 지연된 접점은 명령이 받겠다고 한 점 요청에서만이고,
  * 원을 그리는 명령(CIRCLE 3P·Ttr·TTT)은 선·폴리선 직선 구간·구성선·광선에도 받는다(SnapContext.deferTanLines).
+ * PDF 밑그림의 선에도 끝점·중간점·중심·사분점·교차점·수직·접점·근처점이 잡힌다(765차 — snap-underlay.ts).
  */
 import type { CadDocument, Entity } from '../core/model';
 import { type ExpandBudget, SNAP_EXPAND_LIMIT, expandBudget, spendExpand } from '../core/limits';
@@ -21,7 +22,8 @@ import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNea
 import { intersectPieces } from '../edit/geom/intersect';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
 import { apparentSnaps, curveSlack, seenOn } from './snap-app';
-import { crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
+import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
+import { nearestShown, underlayPieces } from './snap-underlay';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
 import { xclipShows } from '../edit/xclip';
@@ -755,8 +757,8 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     return d <= aperture || (slack > 0 && d <= aperture + slack && curveDistance(doc, picker, handle, p, aperture + slack) <= aperture);
   };
   // 평면도에서 구한 점(교차점·근처점·수직·접점)이 놓인 객체: 후보를 고른 뒤 그 객체 위의 Z를 단다(snapz.ts)
-  const objs = new Map<SnapPoint, (string | undefined)[]>();
-  const onObj = (s: SnapPoint, ...hs: (string | undefined)[]): SnapPoint => {
+  const objs = new Map<SnapPoint, (string | NearPiece['z'])[]>();
+  const onObj = (s: SnapPoint, ...hs: (string | NearPiece['z'])[]): SnapPoint => {
     objs.set(s, hs);
     return s;
   };
@@ -811,6 +813,20 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
   }
+  // PDF 밑그림의 선(765차). 도면 객체 뒤에 넣어, 같은 자리면 도면 객체의 점이 이긴다
+  const underSegs: number[] = [];
+  const under = underlayPieces(doc, picker, cands.map((c) => c.handle), p, aperture, underSegs);
+  for (const u of under) {
+    for (const s of u.points) {
+      consider(s);
+      if (s.kind === 'cen' && u.rim) considerAt({ ...s }, aperture * 0.5);
+    }
+    if (modes.has('tan') && base && !ctx?.deferTan && u.segs.length) {
+      const pc = u.pc;
+      const feet = pc.k === 'line' ? [] : pc.k === 'arc' ? tangentPoints(base, pc.c, pc.r).filter((q) => pieceNearest(pc, q).d <= 1e-9 * pc.r) : tangentsFromPoint(pc, base).map((s) => s.p);
+      for (const q of feet) if (seenOn(u, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan' }, u.z));
+    }
+  }
   if (modes.has('ext') && ctx?.ext?.length) {
     // 두 연장의 교점이 조준창 안이면 한 연장 위의 점보다 먼저(객체 스냅 추적과 같다 — 756차). 가장 가까운 연장의 자리를 차지한다
     const xs = extSnaps(ctx.ext, p, aperture);
@@ -829,18 +845,26 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     // 755차: 선분이 놓인 곡선 조각으로 셈한다(전에는 화면의 꺾은선 — 원과의 교차점이 현 위, 원에 내린 수선은 거의 잡히지 않았다). 조각이 없는 것은 선분 그대로
     const { pieces, raw, eps } = nearShapes(doc, picker, segs, owners, p, aperture);
     const lines = raw.map((i) => rawPiece(segs, i, own(i) ?? ''));
-    const drawnOn = (handle: string, q: Pt) => (slack ? drawnAt(picker, handle, q, slack) : null);
-    if (modes.has('int') && n > 1) {
+    const drawnOn = (handle: string, q: Pt) => (slack && handle ? drawnAt(picker, handle, q, slack) : null);
+    // 밑그림의 현을 화면의 선분 뒤에 잇는다
+    for (const v of underSegs) segs.push(v);
+    for (const u of under) if (u.segs.length) pieces.push({ ...u, segs: u.segs.map((i) => i + n) });
+    /** 조각이 놓인 객체(밑그림의 선이면 그 평면) */
+    const of = (A: NearPiece) => A.z ?? (A.handle || undefined);
+    if (modes.has('int') && segs.length > 4) {
       const all = [...pieces, ...lines];
       for (let i = 0; i < pieces.length; i++) {
         const A = pieces[i]!;
         for (let j = i + 1; j < all.length; j++) {
           const B = all[j]!;
-          const hits = crossings(segs, A, B, eps).filter((q) => seenOn(A, q) && seenOn(B, q));
+          const hits = crossings(segs, A, B, eps);
+          // 잘려 보이지 않는 교점은 그려진 자리를 가른 뒤에 뺀다(765차 — 먼저 빼면 그 자리가 멀리 있는 다른 교점의 것이 되었다)
           const drawn = slack && hits.length ? drawnCrossings(segs, A, B, hits) : [];
-          hits.forEach((q, k) => consider(onObj({ ...q, kind: 'int' }, A.handle, B.handle || undefined), drawn[k] ?? null));
+          hits.forEach((q, k) => {
+            if (seenOn(A, q) && seenOn(B, q)) consider(onObj({ ...q, kind: 'int' }, of(A), of(B)), drawn[k] ?? null);
+          });
         }
-        for (const q of selfCrossings(segs, A)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'int' }, A.handle, A.handle));
+        for (const q of selfCrossings(segs, A)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'int' }, of(A), of(A)));
       }
       for (let x = 0; x < raw.length; x++)
         for (let y = x + 1; y < raw.length; y++) {
@@ -860,13 +884,18 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
     if (modes.has('per') && base) {
-      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, A.handle), drawnOn(A.handle, q));
+      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, of(A)), drawnOn(A.handle, q));
       for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l.handle || undefined));
     }
     if (modes.has('nea') && !found.length) {
       for (const A of pieces) {
+        if (!A.handle) continue;
         const q = nearestSeen(segs, A, p);
         consider(onObj({ ...q, kind: 'nea' }, A.handle), drawnOn(A.handle, q));
+      }
+      for (const u of under) {
+        const q = u.segs.length ? nearestShown(u, p, aperture) : null;
+        if (q) consider(onObj({ x: q.x, y: q.y, kind: 'nea' }, u.z));
       }
       for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l.handle || undefined));
     }
@@ -890,6 +919,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const hs = objs.get(s);
     if (!hs) continue;
     const zs = hs.map((h) => {
+      if (typeof h === 'function') return h(s);
       const e = h ? picker.entity(h) : undefined;
       return e ? entityZAt(e, s) : undefined;
     });

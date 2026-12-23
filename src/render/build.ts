@@ -2836,7 +2836,8 @@ export class SceneBuilder {
       const sx = e.imageSize.x || 1;
       const sy = e.imageSize.y || 1;
       // 반전 자르기(290): 이미지 전체에서 경계 안을 뺀다
-      const tri = e.clipping && e.clipInverted ? triangulateLoops([[-0.5, -0.5, sx - 0.5, -0.5, sx - 0.5, sy - 0.5, -0.5, sy - 0.5], px]) : triangulateLoops([px]);
+      const all = [-0.5, -0.5, sx - 0.5, -0.5, sx - 0.5, sy - 0.5, -0.5, sy - 0.5];
+      const tri = e.clipping && e.clipInverted ? trianglesIn([holeFrame(all, px), px], all) : triangulateLoops([px]);
       const out: number[] = [];
       for (let i = 0; i + 1 < tri.length; i += 2) {
         const x = tri[i]! + 0.5;
@@ -2884,21 +2885,13 @@ export class SceneBuilder {
     if (e.flags & 2) {
       // 그릴 영역: 자르기 안쪽(또는 반전이면 페이지에서 자르기를 뺀 곳)을 페이지 안으로
       const inverted = clipOn && (e.flags & 16) !== 0;
-      const tris = clipOn ? triangulateLoops(inverted ? [rect, clip!] : [clip!]) : [0, 0, w, 0, w, h, 0, 0, w, h, 0, h];
+      const tris = clipOn ? trianglesIn(inverted ? [holeFrame(rect, clip!), clip!] : [clip!], rect) : [0, 0, w, 0, w, h, 0, 0, w, h, 0, h];
       const out: number[] = [];
-      for (let i = 0; i + 5 < tris.length; i += 6) {
-        let poly = tris.slice(i, i + 6);
-        // 반시계로
-        if ((poly[2]! - poly[0]!) * (poly[5]! - poly[1]!) - (poly[3]! - poly[1]!) * (poly[4]! - poly[0]!) < 0) poly = [poly[0]!, poly[1]!, poly[4]!, poly[5]!, poly[2]!, poly[3]!];
-        if (clipOn) poly = clipConvex(poly, rect);
-        for (let k = 2; k * 2 + 1 < poly.length; k++) {
-          for (const j of [0, k - 1, k]) {
-            const x = poly[j * 2]!;
-            const y = poly[j * 2 + 1]!;
-            const q = applyXY(m, x, y, 0);
-            out.push(q.x, q.y, x / w, 1 - y / h);
-          }
-        }
+      for (let i = 0; i + 1 < tris.length; i += 2) {
+        const x = tris[i]!;
+        const y = tris[i + 1]!;
+        const q = applyXY(m, x, y, 0);
+        out.push(q.x, q.y, x / w, 1 - y / h);
       }
       this.out.image(key, out, r.style, { brightness: 50, contrast: 50, fade: Math.max(0, Math.min(80, e.fade || 0)), transparent: true, mono: (e.flags & 4) !== 0, adjust: (e.flags & 8) !== 0 });
     }
@@ -2990,6 +2983,36 @@ export function imageKey(doc: CadDocument, e: { imageDef?: string }): string {
   const d = e.imageDef ? doc.objects.get(e.imageDef) : undefined;
   const f = d && d.type === 'IMAGEDEF' ? (d as { fileName: string }).fileName : '';
   return f ? f.replace(/^.*[\\/]/, '').toLowerCase() : '';
+}
+
+/**
+ * 반전 자르기의 바깥 고리: 네모 rect를 경계 clip까지 덮게 넓힌다. 구멍이 바깥 고리를 넘으면 삼각형으로 나누지 못해, 쪽 밖으로 나간 경계로
+ * 반전해 자르면 그림이 통째로 사라지거나 엉뚱한 곳이 비었다(765차). 네모 밖은 trianglesIn이 다시 잘라 낸다
+ */
+function holeFrame(rect: readonly number[], clip: readonly number[]): number[] {
+  let [x0, y0, x1, y1] = [rect[0]!, rect[1]!, rect[4]!, rect[5]!];
+  for (let i = 0; i + 1 < clip.length; i += 2) {
+    x0 = Math.min(x0, clip[i]!);
+    x1 = Math.max(x1, clip[i]!);
+    y0 = Math.min(y0, clip[i + 1]!);
+    y1 = Math.max(y1, clip[i + 1]!);
+  }
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.01;
+  return [x0 - pad, y0 - pad, x1 + pad, y0 - pad, x1 + pad, y1 + pad, x0 - pad, y1 + pad];
+}
+
+/** 고리들을 채운 삼각형에서 네모 rect(반시계) 안쪽만 */
+function trianglesIn(loops: number[][], rect: number[]): number[] {
+  const tris = triangulateLoops(loops);
+  const out: number[] = [];
+  for (let i = 0; i + 5 < tris.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = tris.slice(i, i + 6) as [number, number, number, number, number, number];
+    // 반시계로
+    const ccw = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0;
+    const poly = clipConvex(ccw ? [ax, ay, bx, by, cx, cy] : [ax, ay, cx, cy, bx, by], rect);
+    for (let k = 2; k * 2 + 1 < poly.length; k++) for (const j of [0, k - 1, k]) out.push(poly[j * 2]!, poly[j * 2 + 1]!);
+  }
+  return out;
 }
 
 /**

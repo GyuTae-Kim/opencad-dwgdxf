@@ -12,7 +12,7 @@
  *  마) 큰 편집(256개 넘게 — editEncoded): 부호화 버퍼는 옮기고 메인 작업 버퍼는 다음 큰 편집에 다시 쓴다, 작은 편집은 버퍼 0
  *  바) 메인 문서를 넘기는 두 길(adopt·replace)은 옮김 0 — 메인이 그 문서를 계속 쓴다(표의 「복제가 맞음」)
  *  모든 길: 옮김 목록은 ArrayBuffer만·겹침 0(NC 340 꼴), 옮김 목록 밖 버퍼 복제는 표의 「복제가 맞음」 갈래뿐(①), 같은 버퍼를 두 메시지가 복제 0(③)
- *  사) 정적 표: src postMessage( 4줄·new Worker 1파일, 보내기 자리(메인 12·워커 17)마다 옮김 목록 유무가 표와 같다 — 새 자리는 판정과 함께 표에
+ *  사) 정적 표: src postMessage( 6줄·new Worker 2파일(765차에 PDF 밑그림의 스냅 읽기 워커를 더함), 보내기 자리(메인 12·워커 17)마다 옮김 목록 유무가 표와 같다 — 새 자리는 판정과 함께 표에
  * 462차 고치기 전에는 사)가 shx(옮김 목록 없음)로 실패했다(가)~바)는 그 실행에서 다리가 self를 다른 객체로 바꿔 워커를 띄우지 못해 셈 전에 멈춤 — 시험 흠, 고침).
  * 어긴 것은 목록 전체를 메시지로 낸다. 가짜 전역(postMessage·Worker)은 시험마다 되돌린다.
  */
@@ -360,10 +360,16 @@ const WORKER: Readonly<Record<string, number>> = {
   'converted:옮김': 1, // 변환 바이트
 };
 /** src에서 postMessage( 줄(주석 밖) — 파일마다 */
-const POST_LINES: Readonly<Record<string, number>> = { 'src/app/engine.ts': 2, 'src/app/pwa-app.ts': 1, 'src/worker/engine.worker.ts': 1 };
+const POST_LINES: Readonly<Record<string, number>> = {
+  'src/app/engine.ts': 2,
+  'src/app/pdfsnaps.ts': 1, // PDF 바이트 — 옮기지 않음(메인이 그 쪽을 다시 그릴 때 씀 — 복제가 맞음, 쪽마다 한 번)
+  'src/app/pwa-app.ts': 1,
+  'src/worker/engine.worker.ts': 1,
+  'src/worker/pdfsnap.worker.ts': 1, // 읽은 조각의 배열 — 모두 옮김
+};
 
 describe('462차 (A) 사) 보내기 자리 정적 표', () => {
-  it('src postMessage( 4줄·new Worker 1파일, 메인 13·워커 21자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
+  it('src postMessage( 6줄·new Worker 2파일, 메인 13·워커 21자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -381,7 +387,7 @@ describe('462차 (A) 사) 보내기 자리 정적 표', () => {
       listens += text.split("addEventListener('message'").length - 1;
     }
     if (JSON.stringify(Object.entries(posts).sort()) !== JSON.stringify(Object.entries(POST_LINES).sort())) fails.push(`postMessage( 줄 ${JSON.stringify(posts)}(표 ${JSON.stringify(POST_LINES)}) — 새 자리는 옮김 목록을 판정해 표에`);
-    if (workers.join() !== 'src/app/engine.ts') fails.push(`new Worker 파일 ${workers.join()}(표 src/app/engine.ts)`);
+    if (workers.join() !== 'src/app/engine.ts,src/app/pdfsnaps.ts') fails.push(`new Worker 파일 ${workers.join()}(표 src/app/engine.ts,src/app/pdfsnaps.ts)`);
     if (listens !== 0) fails.push(`창 message 듣개 ${listens}(표 0 — 다른 창 배열이 닿으면 옮김 목록 판정을 다시 본다)`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const worker = readFileSync(join(ROOT, 'src/worker/engine.worker.ts'), 'utf8');
