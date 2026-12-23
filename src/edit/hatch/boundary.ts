@@ -552,6 +552,20 @@ export function detectBoundary(doc: CadDocument, candidates: Entity[], pick: Vec
   }
 }
 
+/**
+ * 이미 모은 곡선에서 점을 둘러싼 닫힌 영역(776차 — 빠른 측정: 보이는 조각만, 블록과 외부 참조 안과 뷰포트 너머까지). 섬은 바로 안쪽 것만.
+ * 열린 영역이면 null, 점이 경계 위면 'on'
+ */
+export function regionAmong(curves: Curve[], pick: Vec2): DetectResult | 'on' | null {
+  if (!curves.length) return null;
+  const box = unionBox(curves, pick);
+  const size = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) || 1;
+  const far = Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
+  const prep = graphOf({ curves, boxes: [], box, size, eps: Math.max(size * 1e-9, far * 1e-13, 1e-12) }, curves, 0);
+  const found = findRegion(prep, pick, 'outer');
+  return found && found !== 'on' ? toResult(prep.g, found) : found;
+}
+
 /** 네 축 방향 중 어느 쪽으로든 곡선 상자에 막히지 않으면 열린 영역 */
 function escapes(col: Collected, p: Vec2, gap: number): boolean {
   let px = true;

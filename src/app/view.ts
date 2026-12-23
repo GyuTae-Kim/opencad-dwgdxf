@@ -88,10 +88,22 @@ export interface OverlayState {
   /** 창·올가미를 끄는 동안 걸릴 객체(선택 미리보기) */
   preview: OverlayGeom[];
   marks: { p: Pt; text?: string }[];
+  /** 빠른 측정의 그림(776차 — quickcmd.ts). 십자선 바로 아래에 그린다 */
+  quick: ((q: QuickPaint) => void) | null;
   /** 커서 옆 동적 입력 문구 */
   tip: string | null;
   /** 정밀 조준 중(터치 길게 누르기): 커서에 고리를 두르고 툴팁은 커서 위에(아래에는 손가락) */
   aim: boolean;
+}
+
+/** 빠른 측정이 그리는 데 쓰는 것. W = 도면 좌표를 화면으로, dark = 바탕이 어두운지, area = 그릴 수 있는 네모, avoid = 글이 피할 자리(떠 있는 판과 십자선) */
+export interface QuickPaint {
+  g: CanvasRenderingContext2D;
+  W(x: number, y: number): Pt;
+  dark: boolean;
+  area: Box;
+  avoid: Box[];
+  cursor: Pt | null;
 }
 
 export interface GridInfo {
@@ -133,6 +145,17 @@ const LAYOUT_BG = 0x3b414b;
 type ScreenRect = [number, number, number, number];
 /** 강조 그림의 범위(그림은 지은 뒤 바뀌지 않는다) */
 const drawnBox = new WeakMap<OverlayGeom, [number, number, number, number]>();
+
+/** 덧그림에 긋는 형상 하나(커서가 올라간 것 · 미리보기 · 고른 것 · 끌고 있는 것) */
+interface Lit {
+  geom: OverlayGeom;
+  color: string;
+  width: number;
+  dash: number[] | null;
+  fill: string;
+}
+/** 강조의 선분과 삼각형이 이보다 많으면 그려 둔 그림을 쓴다 */
+const LIT_MANY = 2000;
 
 /** 그래픽 문맥을 잃은 동안의 안내(408차) */
 const CONTEXT_LOST_TEXT = '그래픽을 다시 준비하는 중…';
@@ -1343,7 +1366,7 @@ export class CadView {
     const s = this.state;
     const o = this.overlay;
     const W = (x: number, y: number) => this.worldToScreen(x, y);
-    const drawGeom = (geom: OverlayGeom, color: string, width: number, dash: number[] | null, fill?: string) => {
+    const drawGeom = (g: CanvasRenderingContext2D, { geom, color, width, dash, fill }: Lit) => {
       if (side && !this.onSide(geom, side)) return;
       g.save();
       if (geom.within) {
@@ -1354,7 +1377,7 @@ export class CadView {
         }
         g.clip();
       }
-      if (geom.tris && fill) {
+      if (geom.tris) {
         g.fillStyle = fill;
         g.beginPath();
         const t = geom.tris;
@@ -1416,12 +1439,14 @@ export class CadView {
       g.rect(...vpRect);
       g.clip();
     }
-    if (o.hover) drawGeom(o.hover, dark ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.85)', 2.2, null, 'rgba(120,170,255,0.25)');
+    const lit: Lit[] = [];
+    if (o.hover) lit.push({ geom: o.hover, color: dark ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.85)', width: 2.2, dash: null, fill: 'rgba(120,170,255,0.25)' });
     // 창·올가미에 걸릴 객체(선택 미리보기)
-    for (const pv of o.preview ?? []) drawGeom(pv, dark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.7)', 1.8, null, 'rgba(120,170,255,0.18)');
-    for (const sel of o.selection) drawGeom(sel, '#3d8dff', 1.6, [6, 4], 'rgba(61,141,255,0.25)');
+    for (const geom of o.preview ?? []) lit.push({ geom, color: dark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.7)', width: 1.8, dash: null, fill: 'rgba(120,170,255,0.18)' });
+    for (const geom of o.selection) lit.push({ geom, color: '#3d8dff', width: 1.6, dash: [6, 4], fill: 'rgba(61,141,255,0.25)' });
     // 고른 표 셀(28차): 객체 선택(점선)과 달리 실선 테두리
-    for (const c of o.cells ?? []) drawGeom(c, '#3d8dff', 2.5, null, 'rgba(61,141,255,0.18)');
+    for (const geom of o.cells ?? []) lit.push({ geom, color: '#3d8dff', width: 2.5, dash: null, fill: 'rgba(61,141,255,0.18)' });
+    this.drawLit(g, lit, side, drawGeom);
     // 그립: 보통 파랑, 커서가 올라가면 분홍, 핫 그립 빨강(AutoCAD 기본 GRIPCOLOR·GRIPHOVER·GRIPHOT). 크기는 GRIPSIZE
     const gh = gripHalf(this.prefs.gripSize);
     g.save();
@@ -1496,7 +1521,7 @@ export class CadView {
       g.restore();
     }
     // 끌고 있는 객체
-    for (const gh of o.ghost) drawGeom(gh, dark ? 'rgba(255,209,102,0.85)' : 'rgba(194,124,0,0.85)', 1, null, dark ? 'rgba(255,209,102,0.18)' : 'rgba(194,124,0,0.15)');
+    for (const geom of o.ghost) drawGeom(g, { geom, color: dark ? 'rgba(255,209,102,0.85)' : 'rgba(194,124,0,0.85)', width: 1, dash: null, fill: dark ? 'rgba(255,209,102,0.18)' : 'rgba(194,124,0,0.15)' });
     // 고무줄·임시 형상
     for (const rb of o.rubber) {
       if (rb.pts.length < 2) continue;
@@ -1576,6 +1601,10 @@ export class CadView {
     }
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
+    if (o.quick) {
+      const ar = this.area();
+      o.quick({ g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...covers(), ...this.crossBoxes(o)], cursor: o.cursor });
+    }
     // 십자선(길이는 CURSORSIZE)
     if (o.cursor && o.crosshair) {
       const c = o.cursor;
@@ -1644,6 +1673,65 @@ export class CadView {
       g.restore();
     }
     if (tiles) g.restore();
+  }
+
+  /** 강조를 그려 둔 그림(배치의 종이 위와 그 둘레가 따로). canvas가 null이면 아직 한 번만 그은 것 */
+  private readonly litKept = new Map<boolean, { key: string; items: readonly Lit[]; canvas: HTMLCanvasElement | null }>();
+
+  /**
+   * 강조 · 미리보기 · 고른 것을 긋는다. 커서를 움직일 때마다 덧그림을 모두 다시 그리므로, 평면도를 통째로 넣은 블록을 강조하는 동안에는 움직일 때마다
+   * 수만 선분을 그었다. 이제 같은 화면에서 같은 것을 거듭 그으면 그려 둔 그림을 얹는다(776차). 화면이나 강조할 것이 바뀐 첫 그리기는 바로 긋는다:
+   * 확대하고 옮기는 동안에는 그려 둘 까닭이 없다
+   */
+  private drawLit(g: CanvasRenderingContext2D, items: readonly Lit[], side: { sheet: ScreenRect; on: boolean } | null, draw: (g: CanvasRenderingContext2D, item: Lit) => void): void {
+    const on = !!side?.on;
+    // 종이와 둘레를 나누지 않으면 종이 위의 그림은 쓸 일이 없다
+    if (!side) this.litKept.delete(true);
+    if (items.reduce((n, { geom }) => n + geom.segs.length / 4 + (geom.tris?.length ?? 0) / 6, 0) <= LIT_MANY) {
+      this.litKept.delete(on);
+      for (const x of items) draw(g, x);
+      return;
+    }
+    // 화면에 놓는 셈은 세 점이 정한다. 끝없는 선은 보이는 네모까지, 배치의 한쪽은 종이의 자리까지
+    const at = [[0, 0], [1e6, 0], [0, 1e6]].map(([x, y]) => this.worldToScreen(x!, y!)).flatMap((p) => [p.x, p.y]);
+    const { width, height } = this.ovCanvas;
+    const key = [...at, ...this.visibleWorld(), ...(side?.sheet ?? []), width, height, this.dpr].join();
+    let k = this.litKept.get(on);
+    if (k?.key !== key || k.items.length !== items.length || items.some((x, i) => x.geom !== k!.items[i]!.geom || x.color !== k!.items[i]!.color)) {
+      this.litKept.set(on, { key, items, canvas: null });
+      k = undefined;
+    }
+    if (k && !k.canvas) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const c = canvas.getContext('2d');
+      if (c) {
+        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        for (const x of items) draw(c, x);
+        k.canvas = canvas;
+      }
+    }
+    if (!k?.canvas) {
+      for (const x of items) draw(g, x);
+      return;
+    }
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(k.canvas, 0, 0);
+    g.restore();
+  }
+
+  /** 십자선의 두 팔과 고르기 상자, 정밀 조준의 고리가 차지하는 자리 */
+  private crossBoxes({ cursor: c, crosshair, pickbox, aim }: OverlayState): Box[] {
+    if (!c) return [];
+    const r = (aim ? 20 : pickbox) + 2;
+    const out: Box[] = [{ x0: c.x - r, y0: c.y - r, x1: c.x + r, y1: c.y + r }];
+    if (crosshair) {
+      const L = crosshairArm(this.prefs.cursorSize, this.w, this.h);
+      out.push({ x0: c.x - L, y0: c.y - 2, x1: c.x + L, y1: c.y + 2 }, { x0: c.x - 2, y0: c.y - L, x1: c.x + 2, y1: c.y + L });
+    }
+    return out;
   }
 
   /** 그림이 배치의 종이 위(on) 또는 그 둘레에 걸치는지: 한쪽에만 있는 큰 그림을 두 번 긋지 않게 */
@@ -2201,6 +2289,7 @@ export function emptyOverlay(): OverlayState {
     lasso: null,
     preview: [],
     marks: [],
+    quick: null,
     tip: null,
     aim: false,
   };

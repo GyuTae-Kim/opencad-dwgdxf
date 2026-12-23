@@ -95,8 +95,8 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
   /** 점마다 뷰포트 안 모형 스냅(쳐서·계산해서 만든 점은 null) */
   const src: (ViewportSnap | null)[] = [firstVp];
   let arcMode = false;
-  // 점 요청: 투영이 있으면(도면 공간 DIST) 뷰포트에 보이는 모형 객체에도 스냅한다
-  const getPoint = (prompt: string, opt: PointOptions) => ctx.getPoint(prompt, host.projection ? { ...opt, viewportSnaps: true } : opt);
+  // 점 요청: 투영이 있으면(도면 공간 DIST) 뷰포트에 보이는 모형 객체에도 스냅한다. 지금까지의 모양은 커서가 움직이기 전에도 보인다(776차)
+  const getPoint = (prompt: string, opt: PointOptions) => ctx.getPoint(prompt, { ...opt, drawn: rubber(null), ...(host.projection ? { viewportSnaps: true } : {}) });
   /** 투영되면 그 축척과 모형 좌표의 경로(호는 같은 볼록) */
   const projected = (): { k: number; path: PathVertex[] } | null => {
     const k = host.projection?.(vs.map((v, i) => ({ p: v, viewport: src[i] })));

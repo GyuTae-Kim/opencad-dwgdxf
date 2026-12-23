@@ -38,7 +38,7 @@ export function innerNear(doc: CadDocument, picker: Picker, handle: string, p: P
 }
 
 /** 객체 handle의 조각이 조준창 안에 보이면, 보이는 자리 가운데 커서에 가장 가까운 점과 그 거리 */
-function onPiece(picker: Picker, handle: string, x: Pick<EntityPiece, 'pc' | 'shows'>, p: Pt, aperture: number, slack: number): { q: Pt; d: number } | null {
+export function onPiece(picker: Picker, handle: string, x: Pick<EntityPiece, 'pc' | 'shows'>, p: Pt, aperture: number, slack: number): { q: Pt; d: number } | null {
   const q = nearestShown(x, p, aperture + slack);
   if (!q) return null;
   let d = Math.hypot(q.x - p.x, q.y - p.y);

@@ -30,6 +30,7 @@ import { uiFill, uiText } from './i18n-text';
 import { padWide, textWidth } from './util2-ui';
 import { VP_PICK } from './dimcmds';
 import { type Extents, type Target, areaCaution, areaOf, sideAt, targetOf } from './measurepick';
+import { quickFirst, setDocVar } from './docvars';
 
 function pointOf(r: PointResult): Pt | null {
   return 'point' in r ? r.point : null;
@@ -43,6 +44,9 @@ async function needPoint(ctx: CommandContext, prompt: string, base?: Pt | null):
     if (p) return p;
   }
 }
+
+/** 이 창에서 MEASUREGEOM이 마지막에 쓴 옵션(MEASUREMODE 0이 그것으로 시작한다 — 776차) */
+const lastOption = new WeakMap<App, string>();
 
 /** 조회 명령(DIST·MEASUREGEOM 거리·ID)의 점: 평면 좌표와 그 Z */
 type Pt3 = Pt & { z: number };
@@ -327,28 +331,57 @@ export function registerCommands(app: App): void {
     aliases: ['MEA'],
     title: '측정',
     async run(ctx, arg) {
+      // 보기 모드에서는 도면 변수를 바꾸지 않는다
+      const fixed = app.viewOnly;
       const kws = [
+        { key: 'Q', label: '빠른 측정' },
         { key: 'D', label: '거리' },
         { key: 'R', label: '반지름' },
         { key: 'A', label: '각도' },
         { key: 'AR', label: '면적' },
         { key: 'V', label: '부피' },
+        ...(fixed ? [] : [{ key: 'M', label: '모드' }]),
         { key: 'X', label: '종료' },
       ];
-      let mode = (arg ?? 'D').toUpperCase();
+      const ask = (t: string): string => (fixed ? t.replace('/모드(M)', '') : t);
+      // 도움말 MEASUREMODE: 1이면 늘 빠른 측정으로 시작하고, 0이면 마지막에 쓴 옵션이 기본이다(776차). 처음에는 거리다(정한 것). 빠른 측정은 모든 옵션을
+      // 받으니 바로 시작하고, 나머지는 첫 물음에서 Enter로 고른다: 바로 들어가면 그 물음이 받지 않는 옵션과 첫 점을 칠 수 없다
+      const last = fixed ? 'D' : (lastOption.get(app) ?? 'D');
+      let mode = (arg ?? (last === 'Q' || quickFirst(app.active!.doc) ? 'Q' : 'D')).toUpperCase();
+      let usual = arg === undefined && mode === 'D' ? kws.find((k) => k.key === last && last !== 'D') : undefined;
       for (;;) {
         if (mode === 'X') return;
+        if (mode === 'M') {
+          const now = quickFirst(app.active!.doc);
+          const r = await ctx.getPoint(`빠른 측정을 늘 기본으로 쓰시겠습니까? [예(Y)/아니요(N)] <${now ? '예' : '아니요'}>:`, { keywords: [{ key: 'Y', label: '예' }, { key: 'N', label: '아니요' }] });
+          if ('keyword' in r && now !== (r.keyword === 'Y')) setDocVar(app.active!, 'MEASUREMODE', r.keyword === 'Y' ? '1' : '0', ctx.group);
+          mode = 'D';
+          continue;
+        }
+        if (mode !== 'D') lastOption.set(app, mode);
+        if (mode === 'Q') {
+          const { quickMeasure } = await import('./quickcmd');
+          const next = await quickMeasure(app, ctx, ask('잴 자리에 커서를 올리거나 누르기 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)] <종료>:'), kws, () => measureFormat(app));
+          if (!next) return;
+          mode = next;
+          continue;
+        }
         if (mode === 'D') {
           // 배치의 도면 공간에서는 DIST와 같이 뷰포트에 보이는 모형 객체에도 스냅하고, 두 점이 그런 점이면 모형의 거리다(774차 — 도움말 MEASUREGEOM은
           // "AREA·DIST·MASSPROP과 같은 계산을 많이 한다"고만 적는다. 23차에는 근거가 약하다고 되돌려, 같은 두 점을 눌러도 두 명령의 답이 축척만큼 달랐다)
-          const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/종료(X)] <거리>:', { keywords: kws, snapZ: true, viewportSnaps: true });
-          if ('keyword' in r) {
-            mode = r.keyword;
+          const usualName = usual?.label;
+          const q = (): string => ask('첫 번째 점 지정 또는 [빠른 측정(Q)/거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)] <거리>:').replace('<거리>', usualName ? `<${uiText(usualName)}>` : '<거리>');
+          const r = await ctx.getPoint(q(), { keywords: kws, snapZ: true, viewportSnaps: true, relabel: q });
+          const pick = 'keyword' in r ? r.keyword : 'enter' in r && usual?.key;
+          usual = undefined;
+          if (pick) {
+            mode = pick;
             continue;
           }
           if ('enter' in r) return;
           if (!('point' in r)) continue;
           const a = point3(app, r);
+          lastOption.set(app, 'D');
           // 도움말 MEASUREGEOM 거리: 다중 점은 이어지는 점 사이 거리의 누적 합계
           for (;;) {
             const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, viewportSnaps: true, keywords: [{ key: 'M', label: '다중 점' }] });
@@ -358,7 +391,7 @@ export function registerCommands(app: App): void {
           continue;
         }
         if (mode === 'R') {
-          const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:', kws, VP_PICK);
+          const r = await ctx.getEntity(ask('호 또는 원 선택 [빠른 측정(Q)/거리(D)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)]:'), kws, VP_PICK);
           if ('keyword' in r) {
             mode = r.keyword;
             continue;
@@ -451,6 +484,31 @@ export function registerCommands(app: App): void {
     title: '부피 측정',
     async run() {
       await app.run('MEASUREGEOM', 'V');
+    },
+  });
+  app.register({
+    name: 'MEASUREQUICK',
+    title: '빠른 측정',
+    async run() {
+      await app.run('MEASUREGEOM', 'Q');
+    },
+  });
+  app.register({
+    name: 'MEASUREMODE',
+    title: '측정의 기본 옵션',
+    transparent: true,
+    async run(ctx, arg) {
+      // 도면 변수(FIELDEVAL과 같은 꼴): 0 = 마지막에 쓴 옵션으로, 1 = 늘 빠른 측정으로 시작한다
+      const st = app.active!;
+      const now = quickFirst(st.doc) ? '1' : '0';
+      let v = arg?.trim();
+      if (!v) {
+        const r = await ctx.getPoint(`MEASUREMODE에 대한 새 값 입력 <${now}>:`, { preferNumber: true });
+        if (!('text' in r)) return;
+        v = r.text.trim();
+      }
+      if (v !== '0' && v !== '1') ctx.print('0 또는 1을 입력하십시오.', 'err');
+      else if (v !== now) setDocVar(st, 'MEASUREMODE', v, ctx.group);
     },
   });
   app.register({

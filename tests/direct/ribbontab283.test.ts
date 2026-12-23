@@ -148,6 +148,6 @@ describe('접힌 리본 패널 팝업의 Tab 차례(283차 — 282차 보고 (3)
     await settle();
     got.push(document.querySelectorAll('.menu').length, where(util));
 
-    expect(got).toEqual([0, 'false', 1, 'other:거리', false, 0, 'opener']);
+    expect(got).toEqual([0, 'false', 1, 'other:빠른 측정', false, 0, 'opener']);
   });
 });

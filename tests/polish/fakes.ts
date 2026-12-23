@@ -27,6 +27,7 @@ export function overlayState() {
     hotGrip: null as Pt | null,
     dynInput: null as string | null,
     marks: [] as unknown[],
+    quick: null as ((q: unknown) => void) | null,
     tip: null as string | null,
   };
 }

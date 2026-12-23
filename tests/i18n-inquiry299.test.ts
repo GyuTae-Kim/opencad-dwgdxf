@@ -25,9 +25,9 @@ const dict = Object.fromEntries(LANGS.map((l) => [l, load(l)])) as Record<Lang, 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const strip = (s: string | undefined) => (s ?? '').replace(/\s*[(（][A-Z]+[)）]$/, '');
 
-const MEA = '첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/종료(X)] <거리>:';
+const MEA = '첫 번째 점 지정 또는 [빠른 측정(Q)/거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)] <거리>:';
 const MEA2 = '두 번째 점 지정 또는 [다중 점(M)]:';
-const MEA_R = '호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:';
+const MEA_R = '호 또는 원 선택 [빠른 측정(Q)/거리(D)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)]:';
 const DIST2 = '두 번째 점 지정 또는 <다중 점>:';
 const AREA0 = '첫 번째 구석점 지정 또는 [객체(O)/면적 추가(A)/면적 빼기(S)] <객체(O)>:';
 const AREA_ADD = '(추가 모드) 첫 번째 구석점 지정 또는 [객체(O)/면적 빼기(S)/종료(X)]:';
@@ -117,9 +117,9 @@ afterEach(() => {
 describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)', () => {
   it('명령행 입력 줄(앞 글 「… [」·옵션·뒤 글)이 네 언어 모두 한국어 없이 보이고, 고친 조각 낱말이 보인다', async () => {
     for (const [f, s] of [
-      ['app/commands.ts', "const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/종료(X)] <거리>:', { keywords: kws, snapZ: true, viewportSnaps: true });"],
+      ['app/commands.ts', "const q = (): string => ask('첫 번째 점 지정 또는 [빠른 측정(Q)/거리(D)/반지름(R)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)] <거리>:')"],
       ['app/commands.ts', "const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, viewportSnaps: true, keywords: [{ key: 'M', label: '다중 점' }] });"],
-      ['app/commands.ts', "const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:', kws, VP_PICK);"],
+      ['app/commands.ts', "const r = await ctx.getEntity(ask('호 또는 원 선택 [빠른 측정(Q)/거리(D)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)]:'), kws, VP_PICK);"],
       ['app/commands.ts', "mode === 'A' ? '(추가 모드) 첫 번째 구석점 지정 또는 [객체(O)/면적 빼기(S)/종료(X)]:' : mode ? '(빼기 모드) 첫 번째 구석점 지정 또는 [객체(O)/면적 추가(A)/종료(X)]:' : '첫 번째 구석점 지정 또는 [객체(O)/면적 추가(A)/면적 빼기(S)] <객체(O)>:',"],
       ['app/commands.ts', "const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:', undefined, VP_PICK);"],
       ['app/distmulti.ts', "r = await getPoint(sum ? '다음 점 지정 또는 [호(A)/길이(L)/명령 취소(U)/합계(T)] <합계>:' : close ?"],
@@ -164,7 +164,7 @@ describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)
     expect(at('ja', MEA2)).toContain('[複数点(M)]');
     expect(at('zh-CN', AREA_ADD)).toContain('(“加”模式) 指定第一个角点或 [');
     expect(at('zh-CN', AREA_ADD)).toContain('/减少面积(S)/');
-    expect(at('de', MEA)).toContain('/Fläche (AR)/Volumen (V)/Beenden (X)]');
+    expect(at('de', MEA)).toContain('/Fläche (AR)/Volumen (V)/Modus (M)/Beenden (X)]');
     expect(at('zh-CN', AREA_NEXT)).toMatch(/^指定下一个点或 \[圆弧\(A\)\/.*\/撤销\(U\)\/总计\(T\)\] <总计>[:：]$/);
     // 각도 끝점은 端点(「…を指定します。」 문장이 아니라 프롬프트), CAL 점 지정 点(ドット가 아니다)·표현식 表达式
     expect(at('ja', ANG[1]!)).toBe('角度の最初の端点を指定:');
@@ -218,7 +218,7 @@ describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)
     expect(show(`${JOIN_TYPE} E`, 'de')).toBe('Verbindungstyp eingeben [Verlängern (E)/Hinzufügen (A)/Beide (B)] <Verlängern>: E');
     // 325차: 기록 줄(통째)의 물음을 입력 줄 앞 조각 「Zeichnungsreihenfolgeoptionen eingeben [」과 같은 문장으로(i18n-pair324)
     expect(show(DR, 'de')).toBe('Zeichnungsreihenfolgeoptionen eingeben [Nicht angegeben (N)/Hinten (B)/Vorne (F)/Hinter der Begrenzung (E)/Vor der Begrenzung (R)] <Hinter der Begrenzung>:');
-    expect(show(MEA, 'en')).toBe('Specify first point or [Distance(D)/Radius(R)/Angle(A)/Area(AR)/Volume(V)/Exit(X)] <Distance>:');
+    expect(show(MEA, 'en')).toBe('Specify first point or [Quick(Q)/Distance(D)/Radius(R)/Angle(A)/Area(AR)/Volume(V)/Mode(M)/Exit(X)] <Distance>:');
     expect(show(KNOTS, 'zh-CN')).toContain('[弦线(C)/平方根(S)/均匀(U)]');
   });
 

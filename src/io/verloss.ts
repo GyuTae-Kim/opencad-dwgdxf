@@ -235,7 +235,7 @@ function r12Record(doc: CadDocument, o: CadObject, keys: ReadonlyMap<string, { k
 
 /**
  * R12로 쓸 때 객체 구역과 함께 빠지는 도면 변수 사전(AcDbVariableDictionary)의 변수 가운데 앱이 도면에 두는 것(722차 — app/docvars.ts:
- * DIMLAYER 640차·FIELDEVAL 639차·도면 비교 변수 641차). 처음 값이 아니면 그 이름(머리말 변수처럼 「이 형식·버전에 없는 도면 변수」로 센다 —
+ * DIMLAYER 640차·FIELDEVAL 639차·도면 비교 변수 641차·MEASUREMODE 776차). 처음 값이 아니면 그 이름(머리말 변수처럼 「이 형식·버전에 없는 도면 변수」로 센다 —
  * 다시 열면 처음 값이 된다). 처음 값·앱이 읽지 않는 변수는 null(전처럼 세지 않는다). CANNOSCALE은 r12Record가 「현재 주석 축척」으로 센다
  */
 function lostDocVar(o: GenericObject, keys: ReadonlyMap<string, { key: string; dict: string }>): string | null {
@@ -251,6 +251,7 @@ function changedDocVar(key: string, raw: unknown): string | null {
   const v = String(raw).trim();
   // DIMLAYER: 빈 글·「.」은 현재 도면층(처음 값). FIELDEVAL: 0~31 정수가 아니면 앱이 처음 값 31로 읽는다
   if (name === 'DIMLAYER') return v && v !== '.' ? name : null;
+  if (name === 'MEASUREMODE') return v === '1' ? name : null;
   if (name === 'FIELDEVAL') return v && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 31 ? name : null;
   const c = compareVar(name);
   return c && normalizeStored(c, v) !== c.def ? name : null;

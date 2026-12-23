@@ -52,7 +52,7 @@ const LEN = '측정할 객체 선택 또는 [증분(DE)/퍼센트(P)/합계(T)/�
 const DONUT = '도넛의 중심 지정 <종료>:';
 const NEXT = '다음 점 지정:';
 const ANG_END = ['각도의 첫 번째 끝점 지정:', '각도의 두 번째 끝점 지정:'];
-const MEA_R = '호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:';
+const MEA_R = '호 또는 원 선택 [빠른 측정(Q)/거리(D)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)]:';
 const PROMPTS = [MLA, MLL, MLT, MLB, MLO, ...ANG, MLE, MLAL, MLC, MLC_W, QL, CELL, ALIGN, ...ROWCOL, JUST, HELIX, XLINE, POLY, KNOTS, LEN, DONUT, NEXT, ...ANG_END, MEA_R];
 
 /** 표 결과 줄의 동작 이름(tablecmds.ts·tablecell.ts·tablecell-palette.ts — `${label}: 표 ${rows}행 ${cols}열`) */

@@ -307,8 +307,9 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             cmd: 'MEASUREGEOM',
             label: '측정',
             icon: 'ruler',
-            tip: '거리·반지름·각도·면적·부피 (MEA)',
+            tip: '빠른 측정·거리·반지름·각도·면적·부피 (MEA)',
             menu: [
+              { label: '빠른 측정', cmd: 'MEASUREQUICK', icon: 'quick' },
               { label: '거리', cmd: 'DIST', icon: 'dist' },
               { label: '반지름', cmd: 'MEASURERADIUS', icon: 'radius' },
               { label: '각도', cmd: 'MEASUREANGLE', icon: 'angle' },

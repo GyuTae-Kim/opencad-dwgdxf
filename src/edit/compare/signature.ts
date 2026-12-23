@@ -9,12 +9,14 @@
  *   스플라인은 저장할 때와 같은 셈으로 조정점을 채운다.
  * - 원·호·타원·무한선은 돌출 방향(0, 0, −1)이나 축의 부호만 뒤집어 적은 것도 같은 그림이면 같다(763차 — sameTurned). 두께가 있거나 점선이면
  *   뻗는 쪽과 무늬의 시작점이 달라지므로 적은 그대로 본다. 폴리선도 같다(766차 — 점선이어도 무늬가 같은 정점에서 시작한다).
+ * - 글자·솔리드·꽉 찬 해치의 돌출 방향이 아래면 위로 돌려 적은 값으로 서명한다(776차 — turnsUp).
  * - 무한선은 기준점이 선을 따라 옮겨진 것도 같다(766차 — sameLine). 점선은 무늬가 기준점에서 시작하므로 적은 그대로 본다.
  * - 핸들·소유자·반응자·확장 사전·원본 바이트처럼 파일마다 다른 값은 넣지 않는다.
  */
 import type { CadDocument, Entity, HatchEdge, HatchPath, SplineEntity, Vec2, Vec3 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { bulgeVertices, lwVertices } from '../../core/lwpoly';
+import { ccwSweep } from '../../geom/curves';
 import { polyVertices } from '../../core/polyverts';
 import { hatchEdges } from '../../core/hatchedges';
 import { leaderVertices, splineCtrl, splineFit } from '../../core/flat3';
@@ -74,6 +76,8 @@ export interface Signature {
   turn: Turn | null;
   /** 두께가 있거나 점선: 뒤집으면 뻗는 쪽·무늬의 시작점이 다르다 */
   fixed: boolean;
+  /** 아래로 적은 것을 위로 돌려 서명했다(turnsUp) */
+  down: boolean;
 }
 
 type Turn = 'circle' | 'arc' | 'ellipse' | 'ellipsearc' | 'xline' | 'poly';
@@ -123,6 +127,7 @@ class Builder {
   subs: Signature[] | null = null;
   turn: Turn | null = null;
   fixed = false;
+  down = false;
 
   constructor(type: string) {
     this.parts = [type];
@@ -167,7 +172,7 @@ class Builder {
       this.ax = this.nums[0] ?? 0;
       this.ay = this.nums[1] ?? 0;
     }
-    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed };
+    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed, down: this.down };
   }
 
   /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다). down = 돌출이 아래라 X가 반대인 좌표 */
@@ -215,17 +220,17 @@ export function plainBlockName(name: string): string {
   return name.replace(/^_\$\d+\$_(?=.)/, '');
 }
 
-/** 해치 경계 하나 */
-function hatchPath(p: HatchPath): Signature {
+/** 해치 경계 하나. sx = −1이면 X를 뒤집은 값(도는 방향도 반대) */
+function hatchPath(p: HatchPath, sx: 1 | -1): Signature {
   const s = new Builder('P');
   s.k(p.flags & ~0x100);
   if (p.polyline) {
     const v: number[] = [];
-    for (const q of bulgeVertices(p.polyline.verts)) v.push(q.x, q.y, q.bulge ?? 0, 0, 0);
+    for (const q of bulgeVertices(p.polyline.verts)) v.push(sx * q.x, q.y, sx * (q.bulge ?? 0), 0, 0);
     s.k(p.polyline.closed, v.length);
     s.ring(true, v);
   }
-  for (const e of hatchEdges(p)) hatchEdge(s, e);
+  for (const e of hatchEdges(p)) hatchEdge(s, e, sx);
   return s.finish();
 }
 
@@ -237,35 +242,48 @@ function withControl(e: SplineEntity): SplineEntity {
   return c;
 }
 
-function hatchEdge(s: Builder, e: HatchEdge): void {
+function hatchEdge(s: Builder, e: HatchEdge, sx: 1 | -1): void {
   s.k(e.type);
+  const p = (v: Vec2, sign = 1) => s.n(sign * sx * v.x, sign * v.y);
+  /** 도는 방향과 두 각(늘 반시계 차례). 한 바퀴를 도는 원은 어디서 어느 쪽으로 돌아도 같다 */
+  const turn = (q: { ccw: boolean; startAngle: number; endAngle: number }, whole: boolean, half: number) => {
+    s.k(whole ? 'O' : q.ccw === sx > 0);
+    if (whole) s.a(0, 0);
+    else if (sx > 0) s.a(q.startAngle, q.endAngle);
+    else s.a(half - q.endAngle, half - q.startAngle);
+  };
   switch (e.type) {
     case 'line':
-      s.p(e.start, false);
-      s.p(e.end, false);
+      p(e.start);
+      p(e.end);
       break;
     case 'arc':
-      s.k(e.ccw);
-      s.p(e.center, false);
+      turn(e, round(e), Math.PI);
+      p(e.center);
       s.n(e.radius);
-      s.a(e.startAngle, e.endAngle);
       break;
-    case 'ellipse':
-      s.k(e.ccw);
-      s.p(e.center, false);
-      s.p(e.majorAxis, false);
+    case 'ellipse': {
+      // 각은 긴 축에서 잰다. 온 타원은 긴 축의 부호가 반대여도 같다
+      const whole = round(e);
+      const { x, y } = e.majorAxis;
+      turn(e, whole, 0);
+      p(e.center);
+      p(e.majorAxis, whole && (Math.abs(x) > 1e-9 * Math.abs(y) ? sx * x : y) < 0 ? -1 : 1);
       s.n(e.ratio);
-      s.a(e.startAngle, e.endAngle);
       break;
+    }
     case 'spline':
       s.k(e.degree, e.rational, e.periodic, e.knots.length, e.controlPoints.length, e.fitPoints?.length ?? 0);
       s.nAll(e.knots);
-      for (const c of e.controlPoints) s.p(c, false);
+      for (const c of e.controlPoints) p(c);
       if (e.weights) s.nAll(e.weights);
-      for (const f of e.fitPoints ?? []) s.p(f, false);
+      for (const f of e.fitPoints ?? []) p(f);
       break;
   }
 }
+
+/** 한 바퀴를 도는 해치 경계인지 */
+const round = (e: { startAngle: number; endAngle: number }) => 2 * Math.PI - ccwSweep(e.startAngle, e.endAngle) < 1e-6;
 
 /** 핸들이나 파일마다 다른 값을 담는 키(일반 경로에서 뺀다) */
 const SKIP_KEYS = new Set([
@@ -374,6 +392,9 @@ function walk(s: Builder, v: unknown, key: string, opt: CompareOptions, depth: n
  */
 export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocument, top = false): Signature {
   const s = new Builder(e.type);
+  const sx = (s.down = turnsUp(e, doc)) ? -1 : 1;
+  /** 객체 좌표의 점: 위로 돌려 적으면 X와 Z가 반대다 */
+  const at = (v: Vec3) => s.n(sx * v.x, v.y, sx * (v.z ?? 0));
   switch (e.type) {
     case 'LINE': {
       // 어느 끝에서 그렸든 같은 선: 대표점은 가운데, 맞춰 볼 때 두 차례를 다 본다
@@ -478,12 +499,13 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       const left = h === 0 && v === 0;
       const both = h === 3 || h === 5;
       const pos = left || both || !e.alignPoint ? e.insert : e.alignPoint;
-      s.anchor(pos.x, pos.y);
-      s.p(pos);
-      if (both) s.p(e.alignPoint ?? e.insert);
-      s.k(normText(e.text), up(e.style), e.generation, h, v);
+      s.anchor(sx * pos.x, pos.y);
+      at(pos);
+      if (both) at(e.alignPoint ?? e.insert);
+      // 아래에서 본 글은 거꾸로 쓴 글(비트 2)과 같다
+      s.k(normText(e.text), up(e.style), s.down ? e.generation ^ 2 : e.generation, h, v);
       s.n(e.height, e.widthFactor);
-      s.a(e.rotation, e.oblique);
+      s.a(sx * e.rotation, e.oblique);
       if (e.type !== 'TEXT') {
         const a = e as Extract<Entity, { tag: string }>;
         s.k(up(a.tag), normText(a.prompt), a.attFlags, normText(a.mtext?.text));
@@ -567,7 +589,7 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
     case 'HATCH':
     case 'MPOLYGON': {
       // 경계의 차례가 달라도 같은 해치: 대표점은 경계 대표점들의 왼쪽 아래
-      const subs = e.paths.map(hatchPath);
+      const subs = e.paths.map((p) => hatchPath(p, sx));
       let qx = Infinity;
       let qy = Infinity;
       for (const q of subs) {
@@ -589,15 +611,15 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
         s.a(e.patternAngle);
         if (e.patternType === 2) s.k(e.patternLines.length);
       }
-      s.n(e.elevation ?? 0);
+      s.n(sx * (e.elevation ?? 0));
       break;
     }
     case 'SOLID':
     case 'TRACE':
     case '3DFACE':
-      s.anchor(e.points[0].x, e.points[0].y);
+      s.anchor(sx * e.points[0].x, e.points[0].y);
       s.k(e.invisibleEdges);
-      for (const p of e.points) s.p(p);
+      for (const p of e.points) at(p);
       break;
     case 'IMAGE':
     case 'WIPEOUT': {
@@ -640,8 +662,10 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
   }
   // 공통 특성: 보이기와 돌출 방향은 늘, 나머지는 COMPAREPROPS 비트대로
   s.k(e.invisible ? 1 : 0);
-  s.p(e.extrusion ?? Z);
+  const { x, y, z } = e.extrusion ?? Z;
+  s.n(sx * x, sx * y, sx * z);
   // 폴리선은 뒤집어 적어도 정점의 차례가 그대로라 무늬가 같은 정점에서 시작한다
+  if (s.down || STANDING.has(e.type)) s.fixed = !!e.thickness;
   if (s.turn) s.fixed = !!e.thickness || (s.turn !== 'poly' && dashed(e, doc));
   const pr = opt.props;
   const L = pr && top ? doc?.layers.get(tableKey(e.layer)) : undefined;
@@ -678,6 +702,34 @@ export function nearAngle(a: number, b: number, tol: number): boolean {
 /** 돌출 방향이 아래(0, 0, −1) 언저리인지: 이때 객체 좌표의 X는 도면 좌표의 −X다(임의 축 알고리즘의 1/64 갈림) */
 function downward(v: Vec3 | undefined): boolean {
   return !!v && v.z < 0 && Math.abs(v.x) < 1 / 64 && Math.abs(v.y) < 1 / 64;
+}
+
+/** 뒤집어 적은 것을 위로 돌려 견주는 종류(776차). 좌표가 돌출 방향을 따르는 것 가운데 turn이 맡지 않은 것 */
+const STANDING = new Set<Entity['type']>(['TEXT', 'ATTRIB', 'ATTDEF', 'SOLID', 'TRACE', 'HATCH', 'MPOLYGON']);
+
+/**
+ * 돌출 방향이 아래인 것을 위로 돌려 적어도 같은 그림인지(776차): 돌출 방향과 객체 좌표의 X·Z가 반대가 되고 글은 거꾸로 쓴 글이 된다. 무늬나 그라데이션이
+ * 있는 해치는 무늬가 거울에 비친 꼴이라, 세로 글꼴은 거꾸로 쓸 수 없어 적은 그대로 본다. 두 점 사이에 맞춘 글은 시작하는 점이 회전에 달려(alignedRun) 바뀌지
+ * 않을 때만 돌린다
+ */
+function turnsUp(e: Entity, doc: CadDocument | undefined): boolean {
+  if (!downward(e.extrusion)) return false;
+  switch (e.type) {
+    case 'SOLID':
+    case 'TRACE':
+      return true;
+    case 'HATCH':
+    case 'MPOLYGON':
+      return e.solid && !e.gradient?.enabled;
+    case 'TEXT':
+    case 'ATTRIB':
+    case 'ATTDEF':
+      if ((doc?.textStyles.get(tableKey(e.style))?.flags ?? 0) & 4 || ('mtext' in e && e.mtext)) return false;
+      if (e.halign !== 3 && e.halign !== 5) return true;
+      return Math.cos(Math.atan2((e.alignPoint ?? e.insert).y - e.insert.y, (e.alignPoint ?? e.insert).x - e.insert.x) - e.rotation) < 0 === !!(e.generation & 2);
+    default:
+      return false;
+  }
 }
 
 /** 점선인지: 제 선종류, 도면층을 따르면 그 도면층의 것. 블록 안에서 삽입한 객체를 따르는 것(ByBlock)은 알 수 없어 이어진 선으로 본다 */
@@ -763,6 +815,8 @@ export function nearSignature(a: Signature, b: Signature, tol: number): boolean 
 }
 
 function nearAsIs(a: Signature, b: Signature, tol: number): boolean {
+  // 두께가 있으면 위와 아래로 적은 것이 서로 다른 쪽으로 뻗는다
+  if (a.down !== b.down && a.fixed && b.fixed) return false;
   if (!nearNums(a, b, tol) || a.angs.length !== b.angs.length) return false;
   for (let i = 0; i < a.angs.length; i++) if (!nearAngle(a.angs[i]!, b.angs[i]!, tol)) return false;
   if (a.loop || b.loop) if (!a.loop || !b.loop || !nearLoop(a.loop, b.loop, tol)) return false;

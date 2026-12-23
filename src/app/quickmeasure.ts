@@ -1,0 +1,475 @@
+/**
+ * 빠른 측정(MEASUREGEOM의 Quick — 776차)의 셈: 커서가 올라간 객체의 길이 · 반지름 · 각, 커서 양옆에 보이는 두 선 사이의 거리, 누른 자리를 둘러싼
+ * 닫힌 자리의 넓이와 둘레.
+ *
+ * 커서를 움직일 때마다 도면을 모두 훑지 않는다. 커서에서 가로와 세로로 뻗는 반직선을 가까운 데서부터 두 배씩 넓혀 가며, 그 둘레의 가는 띠에 닿는
+ * 객체만 상자 나무(neargeom.ts · snap-block.ts)로 찾고 처음 만난 데서 멈춘다. 맨 위의 객체와 블록 · 외부 참조 안의 객체가 한 길(snap-app.ts
+ * lookPieces)로 모이므로, 도면층을 끄거나 잘라 보이지 않는 것에는 어디서도 재지 않는다. 배치에서 뷰포트 너머를 볼 때는 모형의 좌표로 셈한다
+ *
+ * 보는 것은 선 · 폴리선 · 원 · 호 · 타원 · 스플라인 · 구성선 · 광선이다(도움말: 치수와 해치 같은 주석은 재지 않는다)
+ */
+import { blockStamp } from '../core/blockstamp';
+import { type ExpandBudget, expandBudget } from '../core/limits';
+import type { CadDocument } from '../core/model';
+import { hatchPathPieces } from '../edit/geom/bpoly';
+import { type Piece, flattenPiece, pathLength, pathSignedArea, pieceAt, pieceLength3, pieceNearest, pieceSize, pieceTangent, subPiece } from '../edit/geom/curve';
+import { intersectPieces } from '../edit/geom/intersect';
+import { TAU, emptyBox, growBox } from '../edit/geom/math';
+import { mapNurbs } from '../edit/geom/nurbs';
+import { affinePiece } from '../edit/geom/placed';
+import { regionAmong } from '../edit/hatch/boundary';
+import { type Curve, pieceToCurve } from '../edit/hatch/curves';
+import { type Mat, identity, planarScale, withOcs } from '../geom/matrix';
+import type { Rect } from './endless';
+import { sideAt } from './measurepick';
+import type { NearWork } from './neargeom';
+import type { Picker } from './pick';
+import { type EntityPiece, PlacedLong, cellPieces, coverOf, curveSlack, lookPieces, seenOn } from './snap-app';
+import { onPiece } from './snap-inner';
+import type { Pt } from './view';
+
+/** 재는 도면: 맨 위의 것이거나 배치의 뷰포트 너머로 본 모형이다. 자리와 길이는 모두 그 도면의 것 */
+export interface Scope {
+  doc: CadDocument;
+  /** 편집할 때마다 바뀌는 수(docstate.ts gen) */
+  gen: number;
+  picker: Picker;
+  /** 화면에 보이는 네모 */
+  view: Rect;
+  /** 화면 1픽셀의 길이 */
+  px: number;
+  /** 커서가 객체에 올라간 것으로 보는 거리 */
+  tol: number;
+  /** 가로로 재는 방향(길이 1) */
+  ax: Pt;
+  /** 뷰포트 너머로 보이는 자리인지(없으면 네모 안이 모두 보인다) */
+  shows?: (q: Pt) => boolean;
+  /** 본 상자와 조각의 수(시험이 본다) */
+  work?: NearWork;
+}
+
+/** 커서가 올라간 객체의 조각. 길이가 없는 것(구성선 · 광선)은 length가 null */
+export interface Held {
+  pc: Piece;
+  length: number | null;
+  /** 원과 호의 반지름 */
+  r?: number;
+  /** 호의 각 */
+  sweep?: number;
+  corners: Corner[];
+}
+
+/** 올라간 조각의 끝에서 이어진 것과 이루는 각(π보다 작다). a와 b는 그 모서리에서 뻗는 두 방향(길이 1) */
+export interface Corner {
+  at: Pt;
+  a: Pt;
+  b: Pt;
+  angle: number;
+  right: boolean;
+}
+
+/** 두 선 사이의 거리. slant = 가로세로가 아닌, 나란한 두 선(한 중심의 두 호) 사이의 수직 거리 */
+export interface Gap {
+  kind: 'x' | 'y' | 'slant';
+  a: Pt;
+  b: Pt;
+  d: number;
+}
+
+/** 닫힌 자리: 바깥 고리와 그 안의 섬들 */
+export interface Region {
+  loops: Piece[][];
+  /** 섬을 뺀 넓이와, 섬까지 더한 둘레 */
+  a: number;
+  per: number;
+}
+
+/** 놓은 조각을 외워 두는 곳. 도면을 고치면 비운다 */
+export class Placed {
+  private doc: CadDocument | null = null;
+  private stamp = '';
+  private long = new PlacedLong();
+  private last: { x: EntityPiece; solid: Piece; length: number } | null = null;
+
+  for({ doc, gen }: Pick<Scope, 'doc' | 'gen'>): PlacedLong {
+    const now = `${gen} ${blockStamp(doc)}`;
+    if (this.doc !== doc || this.stamp !== now) {
+      [this.doc, this.stamp, this.long] = [doc, now, new PlacedLong()];
+      this.last = null;
+    }
+    return this.long;
+  }
+
+  /** 놓인 평면에서 잰 조각과 그 길이. 같은 조각 위에서 커서를 움직이는 동안에는 다시 셈하지 않는다 */
+  solid(x: EntityPiece, make: () => Piece): { solid: Piece; length: number } {
+    if (!this.last || this.last.x.of?.e !== x.of?.e || this.last.x.of?.m.join() !== x.of?.m.join() || !same(this.last.x, x)) {
+      const solid = make();
+      this.last = { x, solid, length: pieceLength3(solid) };
+    }
+    return this.last;
+  }
+}
+
+/** 한자리에서 펼치는 안쪽 객체의 수(snap-app.ts와 같다). 넘으면 띠를 더 가늘게 나눈다 */
+const PARTS = 20_000;
+/** 반직선의 첫 토막(픽셀) */
+const FIRST = 16;
+/** 좌표의 끝자리: 적힌 점과 셈의 반올림이 이만큼 어긋난다 */
+const grain = (...q: readonly Pt[]): number => 2 ** -49 * q.reduce((m, p) => Math.max(m, Math.abs(p.x), Math.abs(p.y)), 0);
+const along = (p: Pt, u: Pt, d: number): Pt => ({ x: p.x + u.x * d, y: p.y + u.y * d });
+const turned = (u: Pt): Pt => ({ x: -u.y, y: u.x });
+const back = (u: Pt): Pt => ({ x: -u.x, y: -u.y });
+const cross = (a: Pt, b: Pt): number => a.x * b.y - a.y * b.x;
+const dot = (a: Pt, b: Pt): number => a.x * b.x + a.y * b.y;
+const full = (pc: Piece): boolean => (pc.k === 'arc' && Math.abs(pc.sw) >= TAU - 1e-9) || (pc.k === 'ell' && Math.abs(pc.dt) >= TAU - 1e-9);
+
+interface Stop {
+  q: Pt;
+  d: number;
+  x: EntityPiece;
+}
+
+/** p에서 u로 뻗은 반직선이 조각과 만나는 거리들(end까지). 셈은 p를 원점으로 옮겨 한다: 측량 좌표에서도 끝자리가 흔들리지 않게 */
+function crossings(pc: Piece, p: Pt, u: Pt, end: number): number[] {
+  if (pc.k !== 'line') return intersectPieces({ k: 'line', a: { x: 0, y: 0 }, b: { x: u.x * end, y: u.y * end } }, affinePiece(pc, [1, 0, 0, 1, -p.x, -p.y])).map((h) => h.t * end);
+  const a = { x: pc.a.x - p.x, y: pc.a.y - p.y };
+  const v = { x: pc.b.x - pc.a.x, y: pc.b.y - pc.a.y };
+  const len = Math.hypot(v.x, v.y);
+  if (!(len > 0)) return [];
+  const near = grain(p, pc.a, pc.b);
+  const den = cross(u, v);
+  if (Math.abs(den) <= 1e-12 * len) {
+    // 나란하다: 반직선 위에 놓였으면 가까운 끝에 닿는다
+    if (Math.abs(cross(a, u)) > near) return [];
+    return [pc.inf0 ? NaN : dot(a, u), pc.inf1 ? NaN : dot(a, u) + dot(v, u)];
+  }
+  const s = cross(a, u) / den;
+  const off = near / len;
+  return (pc.inf0 || s >= -off) && (pc.inf1 || s <= 1 + off) ? [cross(a, v) / den] : [];
+}
+
+/** 두 조각 사이의 거리가 어디서나 같은지: 나란한 두 선이거나 한 중심의 두 호 */
+function facing(a: Piece, b: Piece): boolean {
+  if (a.k === 'line' && b.k === 'line') {
+    const [u, v] = [pieceTangent(a, 0), pieceTangent(b, 0)];
+    return Math.abs(cross(u, v)) <= 1e-6;
+  }
+  return a.k === 'arc' && b.k === 'arc' && Math.hypot(a.c.x - b.c.x, a.c.y - b.c.y) <= 1e-6 * Math.max(a.r, b.r) + grain(a.c, b.c);
+}
+
+const same = (a: EntityPiece, b: EntityPiece): boolean => {
+  if (a.handle !== b.handle || a.pc.k !== b.pc.k) return false;
+  return [0, 0.5, 1].every((t) => {
+    const [p, q] = [pieceAt(a.pc, t), pieceAt(b.pc, t)];
+    return p.x === q.x && p.y === q.y;
+  });
+};
+
+/** 한자리(커서)에서 재는 것 */
+export class QuickLook {
+  private readonly long: PlacedLong;
+
+  constructor(
+    private readonly s: Scope,
+    private readonly kept: Placed,
+  ) {
+    this.long = kept.for(s);
+  }
+
+  /** 점들에서 저마다 reach 안의 네모에 닿는 보이는 객체의 조각 */
+  private near(at: readonly Pt[], reach: number, budget: ExpandBudget): EntityPiece[] {
+    const { doc, picker, work } = this.s;
+    const r = reach + 4 * grain(...at);
+    const rects = at.map((p): Rect => [p.x - r, p.y - r, p.x + r, p.y + r]);
+    const hull: Rect = [Math.min(...rects.map((q) => q[0])), Math.min(...rects.map((q) => q[1])), Math.max(...rects.map((q) => q[2])), Math.max(...rects.map((q) => q[3]))];
+    const out: EntityPiece[] = [];
+    const take = (x: EntityPiece): void => {
+      if (work) work.pieces++;
+      const b = coverOf(x.pc);
+      if (rects.some((q) => b.minX <= q[2] && b.maxX >= q[0] && b.minY <= q[3] && b.maxY >= q[1])) out.push(x);
+    };
+    for (const h of picker.touching(rects, work)) {
+      const e = picker.entity(h);
+      if (!e) continue;
+      const own = lookPieces(doc, picker, e, { at, reach: r, ...(work ? { work } : {}) }, hull, budget, this.long);
+      own.items.forEach(take);
+      if (own.cells.length) for (const p of at) cellPieces(own.cells, p, r, take);
+    }
+    return out;
+  }
+
+  private seen(x: EntityPiece, q: Pt): boolean {
+    return seenOn(x, q) && (this.s.shows?.(q) ?? true);
+  }
+
+  /** p에서 u로 화면 밖까지의 거리 */
+  private exit(p: Pt, u: Pt): number {
+    const [x0, y0, x1, y1] = this.s.view;
+    const to = (o: number, d: number, lo: number, hi: number): number => (d > 0 ? (hi - o) / d : d < 0 ? (lo - o) / d : Infinity);
+    return Math.min(to(p.x, u.x, x0, x1), to(p.y, u.y, y0, y1));
+  }
+
+  /** p에서 u로 뻗은 반직선이 화면 안에서 처음 만나는 보이는 것 */
+  private cast(p: Pt, u: Pt): Stop | null {
+    const far = this.exit(p, u);
+    for (let from = 0, to = FIRST * this.s.px; from < far; from = to, to *= 2) {
+      const end = Math.min(to, far);
+      for (let n = 4; ; n *= 4) {
+        const half = (end - from) / n / 2;
+        const budget: ExpandBudget = { left: PARTS, cut: false };
+        let best: Stop | null = null;
+        const spots = Array.from({ length: n }, (_, i) => along(p, u, from + half * (2 * i + 1)));
+        for (const x of this.near(spots, half, budget))
+          for (const d of crossings(x.pc, p, u, end)) {
+            if (!(d > 0 && d <= end * (1 + 1e-12)) || (best && d >= best.d)) continue;
+            const q = along(p, u, d);
+            if (this.seen(x, q)) best = { q, d, x };
+          }
+        if (budget.cut && n < 256) continue;
+        if (best) return best;
+        break;
+      }
+    }
+    return null;
+  }
+
+  /** 커서 양옆의 두 선 사이: 가로와 세로, 그리고 커서에 가까운 기운 선과 그것에 나란한 건너편 선 사이의 수직 거리 */
+  gaps(p: Pt): Gap[] {
+    const { ax } = this.s;
+    const ay = turned(ax);
+    const ends = ([['x', ax], ['y', ay]] as const).map(([kind, u]) => ({ kind, a: this.cast(p, back(u)), b: this.cast(p, u) }));
+    const stops = ends.flatMap((q) => [q.a, q.b]).filter((q) => q !== null);
+    const slant = stops.length ? this.slanted(p, Math.min(...stops.map((q) => q.d)) * (1 + 1e-9)) : null;
+    const out: Gap[] = slant ? [{ kind: 'slant', a: slant[0].q, b: slant[1].q, d: slant[0].d + slant[1].d }] : [];
+    for (const { kind, a, b } of ends) {
+      if (!a || !b) continue;
+      // 같은 두 선 사이를 비스듬히 잰 것은 수직 거리만 둔다
+      if (slant && ((same(a.x, slant[0].x) && same(b.x, slant[1].x)) || (same(b.x, slant[0].x) && same(a.x, slant[1].x)))) continue;
+      out.push({ kind, a: a.q, b: b.q, d: a.d + b.d });
+    }
+    return out;
+  }
+
+  /** reach 안의 기운 선 가운데 건너편에 나란한 것이 있는 가장 가까운 것 */
+  private slanted(p: Pt, reach: number): [Stop, Stop] | null {
+    const { ax } = this.s;
+    const list: Stop[] = [];
+    for (const x of this.near([p], reach, { left: PARTS, cut: false })) {
+      if (x.pc.k !== 'line' && x.pc.k !== 'arc') continue;
+      const { p: q, d, t } = pieceNearest(x.pc, p);
+      if (!(d > 0) || d > reach || !this.seen(x, q)) continue;
+      // 끝에서 가장 가까우면 수직이 아니다
+      const u = { x: (p.x - q.x) / d, y: (p.y - q.y) / d };
+      if (Math.abs(dot(u, pieceTangent(x.pc, t))) > 1e-6 + grain(p, q) / d || Math.min(Math.abs(dot(u, ax)), Math.abs(cross(u, ax))) < 1e-9) continue;
+      list.push({ q, d, x });
+    }
+    list.sort((a, b) => a.d - b.d);
+    for (const a of list.slice(0, 6)) {
+      const u = { x: (p.x - a.q.x) / a.d, y: (p.y - a.q.y) / a.d };
+      const b = this.cast(p, u);
+      if (b && facing(a.x.pc, b.x.pc)) return [a, b];
+    }
+    return null;
+  }
+
+  /** 커서가 올라간 객체. 없으면 null */
+  held(p: Pt): Held | null {
+    const { picker, tol } = this.s;
+    const slack = curveSlack(picker, tol);
+    let x: EntityPiece | null = null;
+    let near = Infinity;
+    for (const y of this.near([p], tol + slack, { left: PARTS, cut: false })) {
+      const at = onPiece(picker, y.handle, y, p, tol, slack);
+      // 같은 거리면 나중에 그린 것
+      if (!at || !(this.s.shows?.(at.q) ?? true) || (x && at.d >= near + tol * 0.05)) continue;
+      x = y;
+      near = Math.min(at.d, near);
+    }
+    if (!x) return null;
+    const { pc } = x;
+    if (pc.k === 'line' && (pc.inf0 || pc.inf1)) return { pc, length: null, corners: [] };
+    const { solid, length } = this.kept.solid(x, () => this.solid(x, p));
+    return {
+      pc,
+      length,
+      ...(solid.k === 'arc' ? { r: solid.r, ...(full(pc) ? {} : { sweep: Math.abs(solid.sw) }) } : {}),
+      corners: full(pc) ? [] : this.corners(x),
+    };
+  }
+
+  /** 놓인 평면에서 잰 조각(기운 원의 반지름, 높이가 다른 두 끝의 길이): MEASUREGEOM의 반지름과 LIST가 말하는 값과 같다 */
+  private solid({ pc, of, handle, by }: EntityPiece, p: Pt): Piece {
+    const e = of?.e ?? this.s.picker.entity(handle)!;
+    const own = of?.m ?? identity();
+    // 겹친 참조 도면의 것은 놓은 Z를 모른다: 높이도 평면과 같은 배율로 놓인 것으로 본다
+    const m: Mat = of?.flat ? Object.assign(own.slice(), { 10: planarScale(own) }) : own;
+    const tall = e.type === 'LINE' || e.type === 'SPLINE' || e.type === 'ELLIPSE' || (e.type === 'POLYLINE' && e.kind === '3d');
+    if (tall && e.type === 'POLYLINE') {
+      // 꼭짓점이 많은 3D 폴리선을 커서마다 다시 놓지 않게 이 변만
+      if (pc.k !== 'line' || m[2] || m[6]) return pc;
+      return { ...pc, za: m[10]! * (pc.za ?? 0), zb: m[10]! * (pc.zb ?? 0) };
+    }
+    if (!tall) {
+      const M = withOcs(m, e.extrusion);
+      if (Math.abs(M[8]!) + Math.abs(M[9]!) <= 1e-12 * planarScale(M)) return pc.k === 'nurbs' ? { ...pc, n: mapNurbs(pc.n, (q) => ({ ...q, z: 0 })) } : pc;
+    }
+    return sideAt({ e, m, at: by ? { x: p.x - by.x, y: p.y - by.y } : p })?.pc ?? pc;
+  }
+
+  /** 조각의 두 끝에서 이어진 것과 이루는 각 */
+  private corners(x: EntityPiece): Corner[] {
+    const { pc } = x;
+    const [x0, y0, x1, y1] = this.s.view;
+    const out: Corner[] = [];
+    for (const t of [0, 1]) {
+      const at = pieceAt(pc, t);
+      if (at.x < x0 || at.x > x1 || at.y < y0 || at.y > y1 || !this.seen(x, at)) continue;
+      const join = 1e-7 * pieceSize(pc) + 2 ** 9 * grain(at);
+      const outward = (q: Piece, end: number): Pt => (end ? back(pieceTangent(q, 1)) : pieceTangent(q, 0));
+      const a = outward(pc, t);
+      /** 끝에서 뻗는 다른 방향들: a에서 반시계로 잰 각 */
+      const dirs: { b: Pt; turn: number; slop: number }[] = [];
+      for (const y of this.near([at], join, { left: PARTS, cut: false })) {
+        if (same(x, y) || !this.seen(y, at)) continue;
+        const slop = 1e-7 + (4 * join) / Math.min(pieceSize(pc), pieceSize(y.pc) || join);
+        const put = (b: Pt): void => {
+          const turn = Math.atan2(cross(a, b), dot(a, b));
+          dirs.push({ b, turn: turn < 0 ? turn + TAU : turn, slop });
+        };
+        const ends = [0, 1].filter((i) => !full(y.pc) && !(y.pc.k === 'line' && (i ? y.pc.inf1 : y.pc.inf0)) && Math.hypot(pieceAt(y.pc, i).x - at.x, pieceAt(y.pc, i).y - at.y) <= join);
+        if (ends.length) for (const i of ends) put(outward(y.pc, i));
+        else {
+          const n = pieceNearest(y.pc, at);
+          if (n.d > join) continue;
+          const v = pieceTangent(y.pc, n.t);
+          put(v);
+          put(back(v));
+        }
+      }
+      // 겹쳐 놓인 것과 곧게 이어진 것은 각이 아니다
+      const kept = dirs.filter(({ turn, slop }) => turn > slop && turn < TAU - slop && Math.abs(turn - Math.PI) > slop).sort((q, w) => q.turn - w.turn);
+      const seen: number[] = [];
+      for (const [d, angle] of [[kept[0], kept[0]?.turn], [kept.at(-1), TAU - (kept.at(-1)?.turn ?? 0)]] as const) {
+        if (!d || !(angle! < Math.PI) || seen.includes(d.turn)) continue;
+        seen.push(d.turn);
+        out.push({ at, a, b: d.b, angle: angle!, right: Math.abs(angle! - Math.PI / 2) <= Math.min(d.slop, 1e-5) });
+      }
+    }
+    return out;
+  }
+
+  /** 누른 자리를 둘러싼 닫힌 자리. 화면 안에 모두 보이는 것만. 열렸거나 다 보이지 않으면 null */
+  region(p: Pt, onCut?: () => void): Region | null {
+    const { view, ax, doc } = this.s;
+    // 어느 한쪽이라도 화면 끝까지 막는 것이 없으면 열린 자리다
+    let half = 0;
+    for (const u of [ax, back(ax), turned(ax), back(turned(ax))]) {
+      const stop = this.cast(p, u);
+      if (!stop) return null;
+      half = Math.max(half, stop.d);
+    }
+    const whole = Math.max(view[2] - p.x, p.x - view[0], view[3] - p.y, p.y - view[1]);
+    for (half *= 1.25; ; half *= 2) {
+      const budget = expandBudget(doc.entityIndex.size);
+      const curves: Curve[] = [];
+      for (const x of this.near([p], half, budget)) for (const pc of this.shownParts(x, p, half)) {
+        const c = pieceToCurve(pc);
+        if (c) curves.push(c);
+      }
+      if (budget.cut) {
+        onCut?.();
+        return null;
+      }
+      const found = regionAmong(curves, { x: 0, y: 0 });
+      if (found === 'on') return null;
+      if (found) {
+        const local = found.paths.map(hatchPathPieces);
+        const box = emptyBox();
+        const rim: Pt[] = [];
+        for (const pc of local[0]!) for (const q of flattenPiece(pc, pieceSize(pc) * 1e-3)) {
+          growBox(box, q.x, q.y);
+          rim.push({ x: q.x + p.x, y: q.y + p.y });
+        }
+        // 네모 밖까지 뻗은 고리는 다시 찾는다: 밖의 선이 그 안을 가를 수 있다
+        if (Math.max(-box.minX, box.maxX, -box.minY, box.maxY) < half * (1 - 1e-9)) return this.shownRing(rim) ? regionOf(local, p) : null;
+      }
+      if (half >= whole) return null;
+    }
+  }
+
+  /** 고리가 화면 안에 모두 보이는지 */
+  private shownRing(rim: readonly Pt[]): boolean {
+    const [x0, y0, x1, y1] = this.s.view;
+    const pad = 1e-9 * Math.max(x1 - x0, y1 - y0) + grain({ x: x0, y: y0 }, { x: x1, y: y1 });
+    return rim.every((q) => q.x >= x0 - pad && q.x <= x1 + pad && q.y >= y0 - pad && q.y <= y1 + pad && (this.s.shows?.(q) ?? true));
+  }
+
+  /** 조각에서 보이는 토막들(p를 원점으로 옮긴 좌표). 끝없는 선은 네모 둘레까지만 */
+  private shownParts(x: EntityPiece, p: Pt, half: number): Piece[] {
+    let pc = affinePiece(x.pc, [1, 0, 0, 1, -p.x, -p.y]);
+    if (pc.k === 'line' && (pc.inf0 || pc.inf1 || x.shows)) {
+      // 네모보다 조금 넓게 자른다
+      const v = { x: pc.b.x - pc.a.x, y: pc.b.y - pc.a.y };
+      const l2 = dot(v, v);
+      const mid = -dot(pc.a, v) / l2;
+      const reach = (2 * half) / Math.sqrt(l2);
+      const [t0, t1] = [Math.max(pc.inf0 ? -Infinity : 0, mid - reach), Math.min(pc.inf1 ? Infinity : 1, mid + reach)];
+      if (!(t1 > t0)) return [];
+      const [a, b] = [along(pc.a, v, t0), along(pc.a, v, t1)];
+      pc = { k: 'line', a, b };
+    }
+    const { shows } = x;
+    if (!shows) return [pc];
+    const at = (t: number): boolean => {
+      const q = pieceAt(pc, t);
+      return shows(q.x + p.x, q.y + p.y);
+    };
+    const n = 256;
+    const out: Piece[] = [];
+    let from = at(0) ? 0 : -1;
+    for (let i = 0, on = from === 0; i < n; i++) {
+      const next = at((i + 1) / n);
+      if (next !== on) {
+        let [u, v] = [i / n, (i + 1) / n];
+        for (let k = 0; k < 50; k++) {
+          const m = (u + v) / 2;
+          if (at(m) === on) u = m;
+          else v = m;
+        }
+        if (next) from = v;
+        else out.push(subPiece(pc, from, u));
+      }
+      on = next;
+      if (on && i === n - 1) out.push(from === 0 ? pc : subPiece(pc, from, 1));
+    }
+    return out;
+  }
+}
+
+function regionOf(local: readonly Piece[][], p: Pt): Region {
+  let [a, per] = [0, 0];
+  local.forEach((pieces, i) => {
+    const path = { pieces, closed: true, z: 0 };
+    a += (i ? -1 : 1) * Math.abs(pathSignedArea(path));
+    per += pathLength(path);
+  });
+  return { loops: local.map((l) => l.map((pc) => affinePiece(pc, [1, 0, 0, 1, p.x, p.y]))), a, per };
+}
+
+/** 고리를 그릴 꺾은선 */
+export function ringOf(pieces: readonly Piece[], tol: number): Pt[] {
+  return pieces.flatMap((pc) => flattenPiece(pc, Math.max(tol, pieceSize(pc) * 1e-5)).slice(0, -1));
+}
+
+/** 점이 닫힌 자리 안인지(섬 안은 밖이다) */
+export function within(r: Region, p: Pt, tol: number): boolean {
+  let on = false;
+  for (const l of r.loops) {
+    const ring = ringOf(l, tol);
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [a, b] = [ring[i]!, ring[j]!];
+      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
+    }
+  }
+  return on;
+}

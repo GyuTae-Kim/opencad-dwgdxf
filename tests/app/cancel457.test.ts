@@ -166,6 +166,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/pdfimport.ts': 1,
   // 716차 7 → 5(-PLOT 2 → 1): 쪽·PDF를 만드는 사이의 멈춤은 withPlotProgress가 걸음마다 보고 null을 돌려준다 — 남은 것은 끝난 뒤 한 번씩(PLOT 셋·PUBLISH·미리보기)
   'src/app/plot.ts': 5,
+  // 776차: 빠른 측정의 조각을 받은 뒤 — 그만두었으면 뒤에 시작한 명령의 덧그림을 지우지 않는다
+  'src/app/quickcmd.ts': 1,
   'src/app/transmit.ts': 1,
   'src/app/util2-blocks.ts': 1,
   'src/app/wblockcmd.ts': 1,
