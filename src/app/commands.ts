@@ -1,17 +1,18 @@
 /** 1단계 명령: 보기·조회·도면층·파일 */
-import { type AcisCurve, type AcisEntity, type Entity, type Vec2, type Vec3, tableKey } from '../core/model';
+import { type AcisCurve, type AcisEntity, type CircleEntity, type Entity, type Vec2, type Vec3, tableKey } from '../core/model';
 import { entityPath } from '../edit/geom/path';
-import { type Piece, flattenPiece, pathLength, pathNearest, pathSignedArea, pieceSize } from '../edit/geom/curve';
-import { circleOf } from '../edit/geom/ocs';
+import { type Piece, flattenPiece, pieceSize } from '../edit/geom/curve';
+import { isPlanarExt } from '../edit/geom/ocs';
+import { apply, applyDir, planInvert, withOcs } from '../geom/matrix';
 import { type MassProps, type RegionLoop, curveLoop, massPropsOfGroups, regionGroups, wiresToRings } from '../edit/geom/massprop';
 import { type Fill, plainFill } from '../edit/util/fill';
 import { baseName, download } from './export';
 import { formatAngle, formatLength, parseLength, unitAbbr } from '../core/units';
-import type { App, CommandContext, PointResult } from './app';
+import type { App, CommandContext, EntityPick, PointResult } from './app';
 import { CancelError } from './app';
 import type { DocState } from './docstate';
 import { type LayerPatch, patchLayers } from './layers';
-import { type ListFrame, entityLength, entityProperties, hatchArea, ringArea, ringPerimeter, typeName, zeroish } from './inquiry';
+import { type ListFrame, entityLength, entityProperties, ringArea, ringPerimeter, typeName, zeroish } from './inquiry';
 import type { Pt } from './view';
 import { h } from './ui/dom';
 import { type MeasureFormat, angleResult, areaResult, distance3d, distanceResult, pointResult, radiusResult, totalAreaResult } from './measure-result';
@@ -21,12 +22,13 @@ import { type MultiHost, measureMultiple } from './distmulti';
 import { polyPreview } from './draw';
 import type { ViewportSnap } from './snap';
 import type { ViewportXf } from './scene';
-import { type PaperPick, paperProjection, projectedDelta } from './vpsnap';
+import { type PaperPick, modelToPaperVp, paperProjection, paperToModelVp, projectedDelta } from './vpsnap';
 import { type LimitsRect, parseZoomFactor } from './vpzoom';
 import { ft } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { padWide, textWidth } from './util2-ui';
-import { polyArcOf } from './dimcmds';
+import { VP_PICK } from './dimcmds';
+import { type Extents, type Target, areaCaution, areaOf, crossesItself, sideAt, targetOf } from './measurepick';
 
 function pointOf(r: PointResult): Pt | null {
   return 'point' in r ? r.point : null;
@@ -72,6 +74,23 @@ async function needDistPoint(app: App, ctx: CommandContext, prompt: string): Pro
     if ('enter' in r) throw new CancelError();
     if ('point' in r) return { p: point3(app, r), vp: r.snap?.viewport ?? null };
   }
+}
+
+/** DIST와 MEASUREGEOM 거리: 첫 점 a(뷰포트 안 모형 스냅 va)와 둘째 점의 입력 r로 두 점이나 다중 점의 거리를 알린다. 잴 입력이 아니면 false */
+async function measureTo(app: App, ctx: CommandContext, a: Pt3, va: ViewportSnap | null, r: PointResult): Promise<boolean> {
+  if ('enter' in r || 'keyword' in r) {
+    await multiDistance(app, ctx, a, { vp: va });
+    return true;
+  }
+  if (!('point' in r)) return false;
+  const b = point3(app, r);
+  const vb = r.snap?.viewport ?? null;
+  const vx = distProjection(app, [
+    { p: a, viewport: va },
+    { p: b, viewport: vb },
+  ]);
+  reportDistance(app, ctx, a, b, vx && va && vb ? projectedDelta(vx, va.model, vb.model) : undefined);
+  return true;
 }
 
 /**
@@ -298,16 +317,7 @@ export function registerCommands(app: App): void {
       // <다중 점>은 기본값(Enter — 도움말 용어집: 꺾쇠 괄호 안 값은 Enter로 받는 기본값), M도 같다
       for (;;) {
         const r = await ctx.getPoint('두 번째 점 지정 또는 <다중 점>:', { base: base3(app, a), snapZ: true, viewportSnaps: true, keywords: [{ key: 'M', label: '다중 점' }] });
-        if ('point' in r) {
-          const b = point3(app, r);
-          const vb = r.snap?.viewport ?? null;
-          const vx = distProjection(app, [
-            { p: a, viewport: va },
-            { p: b, viewport: vb },
-          ]);
-          return reportDistance(app, ctx, a, b, vx && va && vb ? projectedDelta(vx, va.model, vb.model) : undefined);
-        }
-        if ('enter' in r || 'keyword' in r) return multiDistance(app, ctx, a, { vp: va });
+        if (await measureTo(app, ctx, a, va, r)) return;
       }
     },
   });
@@ -327,9 +337,9 @@ export function registerCommands(app: App): void {
       for (;;) {
         if (mode === 'X') return;
         if (mode === 'D') {
-          // 도면 공간에서는 도면 공간 객체에만 스냅하고 도면 공간 거리(21·22차와 같다). 도움말 MEASUREGEOM에는 도면 공간의 투영 이야기가 없고
-          // "AREA·DIST·MASSPROP과 같은 계산을 많이 한다"는 한 문장뿐이라, 23차에 DIST의 투영을 붙였다가 리뷰 뒤 되돌렸다
-          const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/종료(X)] <거리>:', { keywords: kws, snapZ: true });
+          // 배치의 도면 공간에서는 DIST와 같이 뷰포트에 보이는 모형 객체에도 스냅하고, 두 점이 그런 점이면 모형의 거리다(774차 — 도움말 MEASUREGEOM은
+          // "AREA·DIST·MASSPROP과 같은 계산을 많이 한다"고만 적는다. 23차에는 근거가 약하다고 되돌려, 같은 두 점을 눌러도 두 명령의 답이 축척만큼 달랐다)
+          const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/종료(X)] <거리>:', { keywords: kws, snapZ: true, viewportSnaps: true });
           if ('keyword' in r) {
             mode = r.keyword;
             continue;
@@ -339,28 +349,27 @@ export function registerCommands(app: App): void {
           const a = point3(app, r);
           // 도움말 MEASUREGEOM 거리: 다중 점은 이어지는 점 사이 거리의 누적 합계
           for (;;) {
-            const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, keywords: [{ key: 'M', label: '다중 점' }] });
+            const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, viewportSnaps: true, keywords: [{ key: 'M', label: '다중 점' }] });
             if ('enter' in r2) throw new CancelError();
-            if ('point' in r2) reportDistance(app, ctx, a, point3(app, r2));
-            else if ('keyword' in r2) await multiDistance(app, ctx, a);
-            else continue;
-            break;
+            if (await measureTo(app, ctx, a, r.snap?.viewport ?? null, r2)) break;
           }
           continue;
         }
         if (mode === 'R') {
-          const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:', kws);
+          const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:', kws, VP_PICK);
           if ('keyword' in r) {
             mode = r.keyword;
             continue;
           }
           if ('enter' in r) return;
-          const e = app.entity(r.handle);
           // Autodesk MEASUREGEOM 도움말 반지름: 호, 원, 폴리선 호의 반지름·지름을 잰다(187차 — 전에는 원·호만 받아 폴리선은 알림만).
-          // 폴리선은 고른 점에 가장 가까운 세그먼트가 호일 때만(182차 `polyArcOf` — DIMRADIUS와 같은 고르기, 직선이면 전과 같은 알림, 188차부터 맞춤이 아닌 2D POLYLINE도)
-          const rad = e?.type === 'CIRCLE' || e?.type === 'ARC' ? e.radius : (polyArcOf(e, r.point)?.r ?? null);
-          if (rad === null) ctx.print('호나 원이 아닙니다.', 'err');
-          else ctx.print(`반지름 = ${L(app, rad)}${unitSuffix(app)}\n지름 = ${L(app, rad * 2)}${unitSuffix(app)}`, 'res', radiusResult(measureFormat(app), rad));
+          // 폴리선은 고른 점에 가장 가까운 세그먼트가 호일 때만. 블록·외부 참조 안과 뷰포트 너머의 것도 잰다(774차 — measurepick.ts)
+          const { t } = targetOf(app, r, (x) => sideAt(x)?.pc.k === 'arc');
+          const side = t && sideAt(t);
+          if (!t) ctx.print(NOTHING_INSIDE, 'err');
+          else if (side?.stretched) ctx.print(STRETCHED, 'err');
+          else if (side?.pc.k !== 'arc') ctx.print('호나 원이 아닙니다.', 'err');
+          else ctx.print(`반지름 = ${L(app, side.pc.r)}${unitSuffix(app)}\n지름 = ${L(app, side.pc.r * 2)}${unitSuffix(app)}`, 'res', radiusResult(measureFormat(app), side.pc.r));
           continue;
         }
         if (mode === 'A') {
@@ -383,7 +392,12 @@ export function registerCommands(app: App): void {
     async run(ctx) {
       const hs = await ctx.getSelection('객체 선택:');
       // 지금 UCS로 잰다(737차 — massGroups 주석)
-      const { groups, skipped } = massGroups(hs.map((h) => app.entity(h)), currentUcs(app.active));
+      const picked = hs.map((h) => app.entity(h));
+      const { groups, skipped: out, tilted } = massGroups(picked, currentUcs(app.active));
+      const blocks = picked.filter((e) => e?.type === 'INSERT').length;
+      const skipped = out - blocks - tilted;
+      if (blocks) ctx.print(`블록 참조 ${blocks}개는 뺐습니다. 안쪽 객체의 면적과 둘레는 AREA의 객체(O)로 재고, 관성 모멘트는 분해한 뒤 재십시오.`);
+      if (tilted) ctx.print(`기운 평면에 놓인 ${tilted}개는 뺐습니다. 면적과 둘레는 AREA의 객체(O)로 재십시오.`);
       if (skipped) ctx.print(`영역이나 닫힌 객체가 아닌 ${skipped}개는 뺐습니다(3D 솔리드는 2D에서 잴 수 없습니다).`);
       const mp = massPropsOfGroups(groups);
       if (!mp) {
@@ -731,55 +745,75 @@ function persistMarks(app: App): void {
   });
 }
 
+/** 블록 참조를 골랐는데 누른 자리에서 잴 객체를 찾지 못했다 */
+const NOTHING_INSIDE = '블록 참조의 이 자리에는 잴 객체가 없습니다. 안쪽 객체의 선을 누르십시오.';
+/** 원이나 호가 타원이 되어 반지름과 각도가 없다 */
+const STRETCHED = '가로와 세로의 축척이 다른 블록 안이라 원이 타원이 되었습니다. 타원에는 반지름과 호의 각도가 없습니다.';
+
+/** 선이나 호의 끝을 재는 각도. dir = 화면에서 본 선의 방향 */
+type AngleSide = { sweep: number } | { dir: number } | { circle: Target; vx: ViewportXf | null } | { err: string };
+
 /**
- * MEASUREANGLE이 재는 곡선: 선·호, 폴리선은 고른 자리에서 가장 가까운 세그먼트(748차 — 전에는 폴리선의 변을 받지 않았다. DIMANGULAR와 같다).
- * 원은 부른 쪽이 따로 다룬다. 잴 수 없으면 null
+ * MEASUREANGLE이 재는 것: 선·호·원, 폴리선은 고른 자리에서 가장 가까운 세그먼트(748차 — 전에는 폴리선의 변을 받지 않았다. DIMANGULAR와 같다).
+ * 블록·외부 참조 안과 뷰포트 너머의 것도 잰다(774차)
  */
-function angleSide(e: Entity, at: Pt): Piece | null {
-  if (e.type !== 'LINE' && e.type !== 'ARC' && e.type !== 'LWPOLYLINE' && e.type !== 'POLYLINE') return null;
-  const path = entityPath(e);
-  if (!path) return null;
-  const p = path.pieces[pathNearest(path, at).i]!;
-  return p.k === 'line' || p.k === 'arc' ? p : null;
+function angleSide(app: App, r: EntityPick): AngleSide {
+  const take = ({ e }: Target): boolean => e.type === 'LINE' || e.type === 'ARC' || e.type === 'CIRCLE' || e.type === 'LWPOLYLINE' || e.type === 'POLYLINE';
+  const { t, vx } = targetOf(app, r, take);
+  if (!t) return { err: NOTHING_INSIDE };
+  const side = take(t) ? sideAt(t) : null;
+  if (side?.stretched) return { err: STRETCHED };
+  if (side && t.e.type === 'CIRCLE') return { circle: t, vx };
+  if (side?.pc.k === 'arc') return { sweep: Math.abs(side.pc.sw) };
+  if (side?.plan.k !== 'line') return { err: '호, 원, 선을 선택하십시오.' };
+  const { a, b } = side.plan;
+  return { dir: Math.atan2(b.y - a.y, b.x - a.x) - (vx?.twist ?? 0) };
 }
 
 async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
-  const r = await ctx.getEntity('호, 원, 선을 선택하거나 <정점 지정>:');
+  const r = await ctx.getEntity('호, 원, 선을 선택하거나 <정점 지정>:', undefined, VP_PICK);
   const u = app.active!.units;
   if ('handle' in r) {
-    const e = app.entity(r.handle)!;
-    const side = angleSide(e, r.point);
-    if (side?.k === 'arc') {
-      const sweep = Math.abs(side.sw);
-      ctx.print(`각도 = ${formatAngle(sweep, u)}`, 'res', angleResult(measureFormat(app), sweep));
+    const side = angleSide(app, r);
+    if ('err' in side) {
+      ctx.print(side.err, 'err');
       return;
     }
-    if (side?.k === 'line') {
-      const r2 = await ctx.getEntity('두 번째 선 선택:');
+    if ('sweep' in side) {
+      ctx.print(`각도 = ${formatAngle(side.sweep, u)}`, 'res', angleResult(measureFormat(app), side.sweep));
+      return;
+    }
+    if ('dir' in side) {
+      const r2 = await ctx.getEntity('두 번째 선 선택:', undefined, VP_PICK);
       if (!('handle' in r2)) return;
-      const f = angleSide(app.entity(r2.handle)!, r2.point);
-      if (f?.k !== 'line') {
-        ctx.print('선이 아닙니다.', 'err');
+      const f = angleSide(app, r2);
+      if (!('dir' in f)) {
+        ctx.print('err' in f && f.err === NOTHING_INSIDE ? f.err : '선이 아닙니다.', 'err');
         return;
       }
-      const a1 = Math.atan2(side.b.y - side.a.y, side.b.x - side.a.x);
-      const a2 = Math.atan2(f.b.y - f.a.y, f.b.x - f.a.x);
-      let d = Math.abs(a2 - a1) % Math.PI;
+      let d = Math.abs(f.dir - side.dir) % Math.PI;
       if (d > Math.PI / 2) d = Math.PI - d;
       ctx.print(`각도 = ${formatAngle(d, u)}  (보각 ${formatAngle(Math.PI - d, u)})`, 'res', angleResult(measureFormat(app), d, true));
       return;
     }
-    if (e.type === 'CIRCLE') {
-      // 747차: 돌출 방향이 −Z인 원의 중심(OCS)도 화면 자리로(circleOf — 전에는 X 거울상 자리의 중심으로 각도를 재었다)
-      const c = circleOf(e)!.c;
-      const p1 = r.point;
-      const p2 = await needPoint(ctx, '각도의 두 번째 끝점 지정:', c);
-      const a0 = Math.abs(Math.atan2(p2.y - c.y, p2.x - c.x) - Math.atan2(p1.y - c.y, p1.x - c.x));
-      const a = a0 > Math.PI ? Math.PI * 2 - a0 : a0;
-      ctx.print(`각도 = ${formatAngle(a, u)}`, 'res', angleResult(measureFormat(app), a));
-      return;
-    }
-    ctx.print('호, 원, 선을 선택하십시오.', 'err');
+    // 747차: 돌출 방향이 −Z인 원의 중심(OCS)도 화면 자리로. 기운 원은 그 원이 놓인 평면에서 잰다(774차)
+    const { circle: t, vx } = side;
+    const M = withOcs(t.m, t.e.extrusion);
+    const { center } = t.e as CircleEntity;
+    const c0 = apply(M, center.x, center.y, center.z);
+    const by = t.by ?? { x: 0, y: 0 };
+    const c = { x: c0.x + by.x, y: c0.y + by.y };
+    const paper = (p: Pt): Pt => (vx ? modelToPaperVp(vx, p) : p);
+    const p2 = await needPoint(ctx, '각도의 두 번째 끝점 지정:', paper(c));
+    const onto = planInvert(M);
+    const at = (p: Pt): number => {
+      const q = vx ? paperToModelVp(vx, p) : p;
+      const d = onto ? applyDir(onto, q.x - c.x, q.y - c.y) : { x: q.x - c.x, y: q.y - c.y };
+      return Math.atan2(d.y, d.x);
+    };
+    const a0 = Math.abs(at(p2) - at(r.point));
+    const a = a0 > Math.PI ? Math.PI * 2 - a0 : a0;
+    ctx.print(`각도 = ${formatAngle(a, u)}`, 'res', angleResult(measureFormat(app), a));
     return;
   }
   if ('keyword' in r) return;
@@ -791,20 +825,12 @@ async function measureAngle(app: App, ctx: CommandContext): Promise<void> {
   ctx.print(`각도 = ${formatAngle(a, u)}`, 'res', angleResult(measureFormat(app), a));
 }
 
-/** 객체의 면적·둘레(열린 곡선은 현으로 닫은 면적과 곡선 길이, AutoCAD AREA와 같다. 둘레는 Z까지의 실제 길이 — LIST와 같다, 748차). 잴 수 없으면 null */
-export function objectArea(e: Entity): { a: number | null; per: number | null } | null {
-  if (e.type === 'HATCH' || e.type === 'MPOLYGON') return { a: hatchArea(e), per: null };
-  if (e.type === 'REGION') {
-    const mp = massPropsOfGroups(regionGroups(e));
-    return mp ? { a: Math.abs(mp.area), per: mp.perimeter } : null;
-  }
-  if (e.type === 'XLINE' || e.type === 'RAY') return null;
-  const path = entityPath(e);
-  if (!path || !path.pieces.length) return null;
-  // 직선 하나(LINE 등)는 면적이 없다
-  if (path.pieces.length === 1 && path.pieces[0]!.k === 'line' && !path.closed) return null;
-  return { a: Math.abs(pathSignedArea(path)), per: entityLength(e) ?? pathLength(path) };
-}
+/** 맨 위에 놓인 객체의 면적·둘레(열린 곡선은 현으로 닫은 면적과 곡선 길이 — AutoCAD AREA와 같다). 잴 수 없으면 null(measurepick.ts areaOf) */
+export const objectArea = (e: Entity): Extents | null => areaOf(e);
+
+/** 면적 값이 눈에 보이는 넓이와 다를 수 있을 때의 알림 */
+const CROSSED = '경계가 스스로 엇갈려, 이 면적은 반대로 도는 쪽을 뺀 값입니다. 엇갈리지 않게 나눠서 재십시오.';
+const SKEW = '한 평면에 놓이지 않은 객체라, 이 면적은 위에서 내려다본 넓이입니다.';
 
 /**
  * MASSPROP이 재는 묶음: REGION은 하나씩(ACIS 모서리의 정확한 곡선, 같은 면의 안쪽 고리만 구멍 — 서로 다른 영역은 AutoCAD처럼 더한다),
@@ -812,12 +838,18 @@ export function objectArea(e: Entity): { a: number | null; per: number | null } 
  * 좌표는 ucs로 옮겨 잰다(737차 — AutoCAD 도움말 MASSPROP: 결과는 지금 UCS 기준, 지금 UCS의 XY 평면에 놓인 영역의 경계 상자·도심은 그 UCS의 2D 값.
  * 이 앱의 UCS는 평면 안의 원점·회전뿐이라 모든 영역이 그 평면에 놓인다). 전에는 UCS를 옮겨도 WCS 값이라 ID·LIST(UCS 좌표)와 달랐다
  */
-export function massGroups(ents: readonly (Entity | null | undefined)[], ucs: Ucs = WORLD): { groups: RegionLoop[][]; skipped: number } {
+export function massGroups(ents: readonly (Entity | null | undefined)[], ucs: Ucs = WORLD): { groups: RegionLoop[][]; skipped: number; tilted: number } {
   const groups: RegionLoop[][] = [];
   const curves: RegionLoop[] = [];
   const world = isWorld(ucs);
   let skipped = 0;
+  let tilted = 0;
   for (const e of ents) {
+    if (e && isTilted(e) && (e.type === 'REGION' ? e.wires?.length : entityRings(e))) {
+      skipped++;
+      tilted++;
+      continue;
+    }
     if (e?.type === 'REGION') {
       const g = regionGroups(world ? e : regionInUcs(e, ucs));
       if (g.length) groups.push(...g);
@@ -831,7 +863,20 @@ export function massGroups(ents: readonly (Entity | null | undefined)[], ucs: Uc
     } else skipped++;
   }
   if (curves.length) groups.push(curves);
-  return { groups, skipped };
+  return { groups, skipped, tilted };
+}
+
+/** 도면의 평면과 나란하지 않게 놓였는지. 위에서 본 고리로 재면 넓이가 눌린다(774차 — 전에는 눌린 값을 그대로 알렸다) */
+function isTilted(e: Entity): boolean {
+  const pieces = e.type === 'SPLINE' || (e.type === 'POLYLINE' && e.kind === '3d') ? (entityPath(e, true)?.pieces ?? []) : null;
+  if (!pieces && e.type !== 'REGION') return !isPlanarExt(e.extrusion);
+  const pts: Vec3[] = e.type === 'REGION' ? (e.wires ?? []).flat() : pieces!.flatMap((p) => (p.k === 'nurbs' ? p.n.ctrl : p.k === 'line' ? [{ ...p.a, z: p.za ?? 0 }, { ...p.b, z: p.zb ?? 0 }] : []));
+  const span = (k: keyof Vec3): number => {
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const p of pts) [lo, hi] = [Math.min(lo, p[k]), Math.max(hi, p[k])];
+    return hi - lo;
+  };
+  return span('z') > 1e-6 * Math.max(span('x'), span('y'));
 }
 
 /** 평면 고리 [x, y, …]의 UCS 좌표 */
@@ -948,7 +993,7 @@ async function measureArea(app: App, ctx: CommandContext): Promise<void> {
     const prompt = mode
       ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 첫 번째 구석점 지정 또는 [${kws.map((k) => `${k.label}(${k.key})`).join('/')}]:`
       : '첫 번째 구석점 지정 또는 [객체(O)/면적 추가(A)/면적 빼기(S)] <객체(O)>:';
-    const r = await ctx.getPoint(prompt, { keywords: kws });
+    const r = await ctx.getPoint(prompt, { keywords: kws, viewportSnaps: true });
     if ('keyword' in r && (r.keyword === 'A' || r.keyword === 'S')) {
       mode = r.keyword;
       continue;
@@ -960,40 +1005,48 @@ async function measureArea(app: App, ctx: CommandContext): Promise<void> {
     if ('keyword' in r || 'enter' in r) {
       // 객체: 모드가 없으면 하나만, 더하기·빼기 모드면 Enter까지 이어서
       for (;;) {
-        const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:');
+        const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:', undefined, VP_PICK);
         if (!('handle' in er)) {
           // 하나 재기에서 고른 것 없이 끝나면 알린다(419차 — LIST와 같은 글). 더하기·빼기 모드의 Enter는 다음 단계로(그대로)
           if (!mode) ctx.print('선택된 객체가 없습니다.');
           break;
         }
-        const e = app.entity(er.handle);
-        const m = e ? objectArea(e) : null;
-        if (!m) ctx.print('면적을 잴 수 없는 객체입니다.', 'err');
-        else report(m.a, m.per);
+        const { t } = targetOf(app, er, ({ e, m }) => areaOf(e, m) !== null);
+        const m = t && areaOf(t.e, t.m);
+        if (!t) ctx.print(NOTHING_INSIDE, 'err');
+        else if (!m) ctx.print('면적을 잴 수 없는 객체입니다.', 'err');
+        else {
+          report(m.a, m.per);
+          const why = areaCaution(t.e, t.m);
+          if (why) ctx.print(why === 'cross' ? CROSSED : SKEW);
+        }
         if (!mode) return;
       }
       if (!mode) return;
       continue;
     }
     const pts: number[] = [];
-    let p: Pt | null = pointOf(r);
-    while (p) {
+    const picks: PaperPick[] = [];
+    let at: PointResult = r;
+    for (let p = pointOf(at); p; p = pointOf(at)) {
       pts.push(p.x, p.y);
-      const base = p;
-      const r2 = await ctx.getPoint(pts.length >= 6 ? '다음 점 지정 <합계>:' : '다음 점 지정:', {
-        base,
+      picks.push({ p, viewport: 'point' in at ? (at.snap?.viewport ?? null) : null });
+      at = await ctx.getPoint(pts.length >= 6 ? '다음 점 지정 <합계>:' : '다음 점 지정:', {
+        base: p,
+        viewportSnaps: true,
         rubber: (q) => [{ pts: [...pts, q.x, q.y], closed: true, fill: true }],
       });
-      p = pointOf(r2);
     }
     if (pts.length < 6) {
       ctx.print('점이 3개 이상 필요합니다.', 'err');
       if (!mode) return;
       continue;
     }
-    const a = Math.abs(ringArea(pts));
-    const per = ringPerimeter(pts);
-    report(a, per);
+    // 점이 모두 뷰포트 하나로 본 모형 객체의 스냅이면 모형의 넓이다(774차 — DIST의 거리와 같은 규칙, 전에는 종이 위의 넓이)
+    const real = distProjection(app, picks) ? picks.flatMap(({ viewport }) => [viewport!.model.x, viewport!.model.y]) : pts;
+    const a = Math.abs(ringArea(real));
+    report(a, ringPerimeter(real));
+    if (crossesItself(real)) ctx.print(CROSSED);
     app.view.overlay.rubber = [{ pts, closed: true, fill: true }];
     app.view.overlay.marks = [{ p: { x: pts[0]!, y: pts[1]! }, text: `면적 ${area(app, a)}` }];
     persistMarks(app);

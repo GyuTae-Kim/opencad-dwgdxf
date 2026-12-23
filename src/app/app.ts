@@ -2763,6 +2763,11 @@ export class App {
     return this.view.overlay.pickbox * this.view.pixelSize() * (touch ? 3 : 1);
   }
 
+  /** 마지막으로 누른 것의 허용 거리(도면 단위): 고른 블록 참조 안에서 누른 자리의 객체를 찾을 때 쓴다(774차 — measurepick.ts) */
+  pickedTolerance(): number {
+    return this.pickTolerance(this.lastClickTouch);
+  }
+
   private onClick(w: Pt, s: Pt, ev: PointerEvent): void {
     closeMenu();
     this.press = null;

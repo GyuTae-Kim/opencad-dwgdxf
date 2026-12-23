@@ -387,7 +387,7 @@ describe('도면 공간 DIST의 투영 거리(진짜 App)', () => {
     expect(lines.map((l) => [l.start.x, l.start.y, l.end.x, l.end.y])).toEqual([[10, 10, 150.4, 120.3]]);
   });
 
-  it('MEASUREGEOM 거리는 그대로(도움말에 투영이 없다 — 뷰포트 안 모형 객체에 스냅하지 않고 도면 공간 거리)', async () => {
+  it('MEASUREGEOM 거리도 DIST와 같은 모형의 거리(774차 — 21~773차에는 도면 공간 거리 100이라 같은 두 점의 답이 두 명령에서 달랐다)', async () => {
     const h = setup();
     h.viewport([50, 50, 350, 250], 0.1, P(500, 300));
     h.add(line3(V(0, 0), V(1000, 0)));
@@ -395,7 +395,7 @@ describe('도면 공간 DIST의 투영 거리(진짜 App)', () => {
     await settle();
     await h.at(P(150.5, 120.2));
     await h.at(P(250.5, 120.2));
-    expect(h.result()).toEqual(['거리 = 100.0000 mm,  XY 평면에서의 각도 = 0°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 100.0000,  Y 증분 = 0.0000,  Z 증분 = 0.0000']);
+    expect(h.result()).toEqual(['거리 = 1000.0000 mm,  XY 평면에서의 각도 = 0°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 1000.0000,  Y 증분 = 0.0000,  Z 증분 = 0.0000']);
     await h.type('X');
   });
 

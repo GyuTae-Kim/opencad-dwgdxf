@@ -2,9 +2,11 @@
 import { codePointsOf } from '../core/arrays';
 import type { CadColor, CadDocument, DimensionEntity, Entity, HatchEntity, HatchPath, Vec3 } from '../core/model';
 import { hatchPathPieces } from '../edit/geom/bpoly';
-import { pathLength, pathLength3, pathSignedArea } from '../edit/geom/curve';
+import { pathSignedArea } from '../edit/geom/curve';
+import { massPropsOfGroups, regionGroups } from '../edit/geom/massprop';
 import { isNaturalExt, ocsToWcs } from '../edit/geom/ocs';
-import { curveLength3, entityPath } from '../edit/geom/path';
+import { curveLength3 } from '../edit/geom/path';
+import { laidRegion, shapeArea, trueShape } from '../edit/geom/placed';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
 import { tableKey } from '../core/model';
 import { type UnitSettings, foldFullTurn, formatAngle, formatLength, rawAngle, rawLength } from '../core/units';
@@ -543,9 +545,9 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
         { k: '길이', v: L(curveLength3(e)) },
       );
       {
-        // 748차: 닫힌 평면 스플라인도 면적(AREA와 같다. Z가 바뀌는 스플라인은 두 길이가 다르다)
-        const p = entityPath(e);
-        if (p?.closed && pathLength(p) === pathLength3(p)) geo.push({ k: '면적', v: area(Math.abs(pathSignedArea(p))) });
+        // 748차: 닫힌 평면 스플라인도 면적(AREA와 같다. 774차: 기운 평면에 놓인 것도)
+        const s = trueShape(e);
+        if (s?.closed && !s.skew) geo.push({ k: '면적', v: area(shapeArea(s)!) });
       }
       break;
     case 'POINT':
@@ -630,6 +632,12 @@ export function entityProperties(doc: CadDocument, e: Entity, u: UnitSettings, f
       if (e.gradient) misc.push(fileRow('그라데이션', e.gradient.name));
       misc.push({ k: '연관', v: e.associative ? '예' : '아니요' }, { k: '경계 수', v: String(e.paths.length) });
       geo.push({ k: '면적', v: area(hatchArea(e)) });
+      break;
+    }
+    case 'REGION': {
+      // 774차: 영역의 면적과 둘레(AREA와 같다 — 전에는 AREA로만 볼 수 있었다)
+      const mp = massPropsOfGroups(regionGroups(laidRegion(e)));
+      if (mp) geo.push({ k: '면적', v: area(Math.abs(mp.area)) }, { k: '둘레', v: L(mp.perimeter) });
       break;
     }
     case 'VIEWPORT': {

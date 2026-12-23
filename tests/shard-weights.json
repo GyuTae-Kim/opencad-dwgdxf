@@ -186,6 +186,7 @@
   "tests/app/lockvpi690.test.ts": 273,
   "tests/app/lowmem381.test.ts": 906,
   "tests/app/measure747.test.ts": 900,
+  "tests/app/measure774.test.ts": 4000,
   "tests/app/mlblock553.test.ts": 132,
   "tests/app/mlexplode579.test.ts": 62,
   "tests/app/mlheight595.test.ts": 105,

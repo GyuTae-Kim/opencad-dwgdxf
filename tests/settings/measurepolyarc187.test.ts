@@ -147,10 +147,10 @@ describe('MEASUREGEOM 반지름: 폴리선 호 세그먼트', () => {
 });
 
 describe('전과 같은 꼴', () => {
-  it('직선 세그먼트·곡선 맞춤 POLYLINE 2D는 전과 같은 알림, 원·호는 전과 같은 값', async () => {
+  it('직선 세그먼트는 전과 같은 알림, 원·호는 전과 같은 값. 곡선 맞춤 POLYLINE 2D의 호도 잰다(774차)', async () => {
     const h = setup();
     h.add(polyline());
-    // 곡선 맞춤 POLYLINE 2D(DXF POLYLINE 70 비트 2 — 맞춤이 만든 세그먼트는 188차에도 받지 않음)
+    // 곡선 맞춤 POLYLINE 2D(DXF POLYLINE 70 비트 2): 화면에 호로 보이고 MEASUREANGLE도 그 호의 각도를 말한다
     const fit = poly2d([[0, 40], [10, 40, 1], [20, 40]]) as PolylineEntity;
     fit.flags |= 2;
     h.add(fit);
@@ -160,17 +160,19 @@ describe('전과 같은 꼴', () => {
     await settle();
     // 폴리선의 직선 세그먼트(가장 가까운 세그먼트가 직선)
     await h.at(P(5, 0));
+    expect(notArc(h)).toHaveLength(1);
+    expect(radiusLines(h)).toHaveLength(0);
     // 곡선 맞춤 POLYLINE 2D의 호 세그먼트
     await h.at(P(15, 35));
-    expect(notArc(h)).toHaveLength(2);
-    expect(radiusLines(h)).toHaveLength(0);
+    expect(notArc(h)).toHaveLength(1);
     await h.at(P(112.5, 0));
     await h.at(P(203, 0));
     await h.type('X');
     const out = radiusLines(h);
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatch(/^반지름 = 12\.50* mm\n지름 = 25(\.0+)? mm$/);
-    expect(out[1]).toMatch(R('3', '6'));
+    expect(out).toHaveLength(3);
+    expect(out[0]).toMatch(R('5', '10'));
+    expect(out[1]).toMatch(/^반지름 = 12\.50* mm\n지름 = 25(\.0+)? mm$/);
+    expect(out[2]).toMatch(R('3', '6'));
     expect(h.app.busyCommand).toBeFalsy();
   });
 });

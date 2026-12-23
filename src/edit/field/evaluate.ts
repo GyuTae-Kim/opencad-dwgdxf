@@ -6,8 +6,10 @@ import type { CadDocument, Entity, Vec3 } from '../../core/model';
 import { hatchArea, plainText } from '../../app/inquiry';
 import { drawingProps } from '../../io/dwgprops';
 import { blockDisplayName } from '../extract';
-import { curveLength3, entityPath } from '../geom/path';
-import { pathEnd, pathLength, pathSignedArea, pathStart } from '../geom/curve';
+import { entityPath } from '../geom/path';
+import { laidRegion, shapeArea, shapeLength, trueShape } from '../geom/placed';
+import { massPropsOfGroups, regionGroups } from '../geom/massprop';
+import { pathEnd, pathStart } from '../geom/curve';
 import { turnUp } from '../geom/math';
 import { ocsToWcs } from '../geom/ocs';
 import { type FieldPart, objectHandleOf, objectPropertyOf, splitFields } from './code';
@@ -74,14 +76,19 @@ const ocsPoint = (e: Entity, p: Vec3): ObjectValue => ({ pt: ocsToWcs(p, e.extru
 export function objectProperty(e: Entity, prop: string, doc?: CadDocument): ObjectValue | null {
   const p = prop.toLowerCase();
   const path = entityPath(e);
+  // 영역은 모서리의 정확한 곡선으로(AREA와 같다 — 774차)
+  if (e.type === 'REGION' && (p === 'area' || p === 'perimeter')) {
+    const mp = massPropsOfGroups(regionGroups(laidRegion(e)));
+    return mp && (p === 'area' ? { num: Math.abs(mp.area), kind: 'area' } : { num: mp.perimeter, kind: 'length' });
+  }
   switch (p) {
     case 'length':
     case 'arclength':
     case 'perimeter': {
       if (e.type === 'CIRCLE') return { num: 2 * Math.PI * e.radius, kind: 'length' };
-      if (e.type === 'LINE') return { num: Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y, e.end.z - e.start.z), kind: 'length' };
-      if (!path) return null;
-      return { num: e.type === 'SPLINE' || (e.type === 'POLYLINE' && e.kind === '3d') ? curveLength3(e) : pathLength(path), kind: 'length' };
+      // 놓인 평면에서 잰 길이(774차 — 전에는 기운 평면의 호·타원·폴리선이 위에서 본 길이라 LIST·특성 칸과 달랐다)
+      const s = trueShape(e);
+      return s && { num: shapeLength(s), kind: 'length' };
     }
     case 'circumference':
       return e.type === 'CIRCLE' ? { num: 2 * Math.PI * e.radius, kind: 'length' } : null;
@@ -89,9 +96,10 @@ export function objectProperty(e: Entity, prop: string, doc?: CadDocument): Obje
       if (e.type === 'CIRCLE') return { num: Math.PI * e.radius * e.radius, kind: 'area' };
       if (e.type === 'HATCH' || e.type === 'MPOLYGON') return { num: hatchArea(e), kind: 'area' };
       // 선에는 면적이 없다(749차 — 전에는 필드 상자가 선의 첫 특성으로 면적 0.00을 보였다)
-      if (!path || e.type === 'LINE') return null;
-      // 747차: AREA와 같은 곡선 넓이(전에는 꺾은선으로 펴서 재어 호·타원이 든 객체의 넓이 필드가 특성 칸·AREA보다 작았다)
-      return { num: Math.abs(pathSignedArea(path)), kind: 'area' };
+      // 747차: AREA와 같은 곡선 넓이(전에는 꺾은선으로 펴서 재어 호·타원이 든 객체의 넓이 필드가 특성 칸·AREA보다 작았다). 774차: 놓인 평면에서 잰다
+      const s = trueShape(e);
+      const a = s && shapeArea(s);
+      return a === null ? null : { num: a, kind: 'area' };
     }
     case 'radius':
       return e.type === 'CIRCLE' || e.type === 'ARC' ? { num: e.radius, kind: 'length' } : null;

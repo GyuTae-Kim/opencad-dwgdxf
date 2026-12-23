@@ -264,16 +264,21 @@ function sweep(loops: readonly (readonly number[])[], style: number, strip: (a: 
   return true;
 }
 
-/** 고리들이 칠하는 넓이. 띠 안의 칸은 사다리꼴이라 가운데 폭 × 높이가 정확한 넓이다 */
-export function coveredArea(loops: readonly (readonly number[])[], style: number): number {
+/** 고리들이 칠하는 넓이. 띠 안의 칸은 사다리꼴이라 가운데 폭 × 높이가 정확한 넓이다. work를 주고 일이 한도를 넘으면 NaN */
+export function coveredArea(loops: readonly (readonly number[])[], style: number, work?: { n: number; limit: number }): number {
   let area = 0;
-  sweep(loops, style, (a, b, cells) => {
-    const m = (a + b) / 2;
-    let w = 0;
-    for (let i = 0; i < cells.length; i += 2) w += xAt(cells[i + 1]!, m) - xAt(cells[i]!, m);
-    area += w * (b - a);
-  });
-  return area;
+  const done = sweep(
+    loops,
+    style,
+    (a, b, cells) => {
+      const m = (a + b) / 2;
+      let w = 0;
+      for (let i = 0; i < cells.length; i += 2) w += xAt(cells[i + 1]!, m) - xAt(cells[i]!, m);
+      area += w * (b - a);
+    },
+    work,
+  );
+  return done ? area : NaN;
 }
 
 /**
