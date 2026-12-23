@@ -148,5 +148,17 @@ describe('OOPS로 되살린 연관(770차)', () => {
     expect(dimAssocOf(h.doc, d)?.data.refs.map((r) => !!r)).toEqual([true, false, false, false]);
     expect(get<ViewportEntity>(h, s.at.v!).type).toBe('VIEWPORT');
     expect(tidy(h)).toEqual([]);
+    // 블록 참조 안의 점도 같다: 그 사이 참조가 옮겨졌으면 잇지 않고, 색만 바뀌었으면 잇는다
+    const nested = s.at['v.nested']!;
+    const linked = () => dimAssocOf(h.doc, get<DimensionEntity>(h, nested))?.data.refs.some((r) => r) ?? false;
+    await feed(h, 'ERASE', [nested]);
+    replace(h, { ...get(h, s.at.i!), color: { aci: 1 } } as Entity);
+    await feed(h, 'OOPS');
+    expect(linked()).toBe(true);
+    await feed(h, 'ERASE', [nested]);
+    push(h, s.at.i!, 60, 0);
+    await feed(h, 'OOPS');
+    expect(linked()).toBe(false);
+    expect(tidy(h)).toEqual([]);
   });
 });

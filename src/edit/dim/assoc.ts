@@ -890,7 +890,9 @@ function resolveNested(ctx: ResolveContext, r: PointRef, hint: P): P | null {
   if (!back || !now) return null;
   const local = applyXY(back, hint.x, hint.y);
   const [e, e2] = [r.ids[r.ids.length - 1]!, r.ids2?.[r.ids2.length - 1]];
-  const moved = [e, e2].some((h) => h && ctx.get(h) && ctx.get(h) !== ctx.before(h));
+  // 앞뒤가 같은 물음(지금 그 스냅 점에 있는지 — 되살린 연관 · 사본)에는 스냅 점을 찾아 답한다. 받은 자리를 돌려주면 늘 맞다고 한다
+  const still = ctx.before === ctx.get;
+  const moved = [e, e2].some((h) => h && ctx.get(h) && (still || ctx.get(h) !== ctx.before(h)));
   const to = moved ? resolveRef(ctx, { ...r, ids: [e], ...(e2 ? { ids2: [e2] } : {}) }, local) : local;
   return to && applyXY(now, to.x, to.y);
 }
