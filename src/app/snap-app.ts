@@ -9,15 +9,15 @@
  *  - 호의 연장이 원이 아니라 끝 현의 직선이었고, 교점도 꺾은선 오차·Float32 반올림만큼 어긋났으며,
  *  - 해치 무늬·문자 획·치수 화살촉 선분끼리도 가상 교차점이 되었다.
  */
-import type { CadDocument, Entity } from '../core/model';
+import type { CadDocument, Entity, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
-import { type Mat, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
+import { type Mat, apply, applyDir, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { type Piece, pieceBox, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import { mapNurbs } from '../edit/geom/nurbs';
 import { entityPath } from '../edit/geom/path';
 import { xclipShows } from '../edit/xclip';
-import { type Cells, ENDLESS, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
+import { type Cells, ENDLESS, type Extent, type Shows, type Step, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt } from './view';
 
@@ -98,10 +98,23 @@ export function trailPath(handle: string | undefined, trail: Trail | null | unde
   return out.reverse();
 }
 
+/** 블록 참조 안의 객체와 그것을 도면에 놓는 변환(돌출 앞까지). 그 객체의 조각들이 함께 쓴다(772차) */
+export interface Inside {
+  e: Entity;
+  m: Mat;
+  /** Z를 모르는 참조 도면의 것 */
+  flat?: boolean;
+  /** 닫힌 폴리선의 기하학적 중심(처음 물을 때 셈한다 — snap.ts) */
+  gcen?: Vec3 | null;
+}
+
 /** 객체의 조각 하나. 자른(XCLIP) 블록 · 참조의 것이면 shows가 보이는 자리를 가린다 */
 export interface EntityPiece {
   pc: Piece;
   handle: string;
+  /** 블록 참조 안의 어느 객체의 것인지와, 다중 삽입의 칸이면 첫 칸에서의 걸음 */
+  of?: Inside;
+  by?: Step;
   /** 블록 참조 안의 어느 객체인지(없으면 handle 자신, null이면 이을 수 없는 것 — trailPath) */
   trail?: Trail | null;
   shows?: Shows;
@@ -115,6 +128,7 @@ interface Within {
   layers: LayersNow;
   shows?: Shows;
   trail?: Trail | null;
+  flat?: boolean;
 }
 
 /** 모은 조각. 다중 삽입의 것은 첫 칸만 cells에 있다(minsert.ts) */
@@ -138,7 +152,7 @@ export function cellPieces(cells: readonly Cells<EntityPiece>[], p: Pt, reach: n
     (x) => (x.extent ??= extentOfPiece(x.pc)),
     (x, by, outer) => {
       const shows = showsAt(x.shows, by, outer);
-      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(shows ? { shows } : {}) });
+      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(x.of ? { of: x.of, by } : {}), ...(shows ? { shows } : {}) });
     },
   );
 }
@@ -161,15 +175,55 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const into: Pieces = grid ? { items: [], cells: [] } : out;
     for (const c of blk.entities) {
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
-      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, trail: w.trail === null ? null : { h: c.handle, up: w.trail }, ...(shows ? { shows } : {}) }, into);
+      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, trail: w.trail === null ? null : { h: c.handle, up: w.trail }, ...(shows ? { shows } : {}), ...(w.flat ? { flat: true } : {}) }, into);
     }
     if (grid) out.cells.push({ grid, items: into.items, inner: into.cells, ...(w.shows ? { shows: w.shows } : {}) });
     return;
   }
-  const path = entityPath(e);
-  if (!path) return;
-  const A = m ? planAffine(m, path.z) : null;
-  for (const pc of path.pieces) out.items.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}) });
+  const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
+  for (const pc of m ? placedPieces(e, m) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}) });
+}
+
+/**
+ * 변환 m으로 놓은 객체의 평면도 조각. 기운 참조 안에서는 높이가 평면도의 자리를 옮긴다: 높이가 고르지 않은 선 · 스플라인과 기운 원도 그려진 자리에 놓는다
+ * (772차 — 전에는 객체의 높이 하나로 옮겨, 그린 곡선과 어긋난 조각은 화면의 꺾은선으로 셈했다)
+ */
+function placedPieces(e: Entity, m: Mat): Piece[] {
+  const moved = (o: Entity, at: Mat): Piece[] => {
+    const path = entityPath(o);
+    return path ? path.pieces.map((pc) => affinePiece(pc, planAffine(at, path.z))) : [];
+  };
+  if (!m[2] && !m[6]) return moved(e, m);
+  switch (e.type) {
+    case 'XLINE':
+    case 'RAY':
+      return entityPath({ ...e, base: apply(m, e.base.x, e.base.y, e.base.z), direction: applyDir(m, e.direction.x, e.direction.y, e.direction.z) })?.pieces ?? [];
+    case 'ELLIPSE': {
+      const [pc] = entityPath(e)?.pieces ?? [];
+      if (pc?.k !== 'ell') return [];
+      const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
+      const u = e.majorAxis;
+      return [
+        {
+          ...pc,
+          c: apply(m, e.center.x, e.center.y, e.center.z),
+          u: applyDir(m, u.x, u.y, u.z),
+          v: applyDir(m, (n.y * u.z - n.z * u.y) * e.ratio, (n.z * u.x - n.x * u.z) * e.ratio, (n.x * u.y - n.y * u.x) * e.ratio),
+        },
+      ];
+    }
+    case 'LINE':
+    case 'POLYLINE':
+    case 'SPLINE':
+      if (e.type === 'POLYLINE' && e.kind === '2d') break;
+      return (entityPath(e, true)?.pieces ?? []).map((pc) => {
+        if (pc.k === 'nurbs') return { ...pc, n: mapNurbs(pc.n, (q) => apply(m, q.x, q.y, q.z)) };
+        return pc.k === 'line' ? { ...pc, a: apply(m, pc.a.x, pc.a.y, pc.za), b: apply(m, pc.b.x, pc.b.y, pc.zb) } : pc;
+      });
+    default:
+  }
+  // 평면에 놓인 객체: 제 평면의 좌표에서 바로
+  return moved({ ...e, extrusion: undefined }, withOcs(m, e.extrusion));
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
@@ -178,7 +232,7 @@ export const seenOn = (p: { shows?: Shows }, q: Pt): boolean => !p.shows || p.sh
 /** 고를 수 있는 객체의 조각: 이은 외부 참조는 네모 r에 닿는 참조 도면의 객체까지(760차) */
 export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { layer: tableKey(e.layer), layers: picker.layers }, out);
-  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null }, out);
+  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
 }
 
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */

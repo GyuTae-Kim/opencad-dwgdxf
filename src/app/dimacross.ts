@@ -16,7 +16,7 @@ import { DEFAULT_ORDER, OSNAP, type PointRef, dimAssocOf, findRefAt, tolFor } fr
 import { lfacOf } from '../edit/dim/vars';
 import { planView } from '../edit/dim/viewlink';
 import { insertToWorld } from '../edit/xclip';
-import { type Mat, applyXY, invert, multiply } from '../geom/matrix';
+import { type Mat, applyXY, multiply, planInvert } from '../geom/matrix';
 import type { DocState } from './docstate';
 import type { ViewportXf } from './scene';
 import type { Pt } from './view';
@@ -67,7 +67,7 @@ export function namedRef(doc: CadDocument, paths: readonly (readonly string[])[]
     const m = insertToWorld(doc, e);
     to = to ? multiply(to, m) : m;
   }
-  const back = to && invert(to);
+  const back = to && planInvert(to);
   if (to && !back) return null;
   const q = back ? applyXY(back, p.x, p.y) : p;
   // 참조의 좌표에서 1이 그 공간에서 얼마인지
@@ -82,7 +82,9 @@ export function namedRef(doc: CadDocument, paths: readonly (readonly string[])[]
   const curve = kind === OSNAP.NEAR || kind === OSNAP.PERP || kind === OSNAP.TAN;
   const r =
     (kind === undefined ? null : findRefAt(doc, ents, q, curve ? { tol: near, kinds: [OSNAP.NEAR], nearTol: near } : { tol: kind === OSNAP.INT ? near : exact, kinds: [kind] })) ??
-    findRefAt(doc, ents, q, { tol: exact, kinds: DEFAULT_ORDER });
+    findRefAt(doc, ents, q, { tol: exact, kinds: DEFAULT_ORDER }) ??
+    // 돌아간 블록을 다르게 늘여 보이는 타원의 축 끝은 안쪽 객체의 사분점이 아니다: 곡선 위의 점으로(772차)
+    (to && kind === OSNAP.QUAD ? findRefAt(doc, ents, q, { tol: exact, kinds: [OSNAP.NEAR] }) : null);
   if (!r || !to) return r;
   const at = applyXY(to, r.point.x, r.point.y);
   return { ...r, ids: [...up, ...r.ids], ...(r.ids2 ? { ids2: [...up, ...r.ids2] } : {}), point: { x: at.x, y: at.y, z: 0 } };

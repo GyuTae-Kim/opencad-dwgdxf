@@ -31,6 +31,7 @@ import { coverBoxes } from './overlay-place';
 import { type Acquired, type PolarTip, objectTrack, polarTrack } from './tracking';
 import { activeEditor } from './textedit/editor';
 import { type PolarSettings, angleBase, clockwise, otrackDirections, polarAddList, polarDirections, polarReference, shiftAcquire, trackAngleText } from './polar';
+import type { Piece } from '../edit/geom/curve';
 import { gripPoints } from '../edit/geom';
 import { columnGripsFor } from './mtextcols-grips';
 import { dynGrips, isDynamicReference } from '../edit/dynblock';
@@ -101,6 +102,8 @@ export interface PointSnap {
   on?: string[][];
   /** 지연된 접점(getPoint의 deferTan): point는 원·호 위 찍은 자리, 접점은 명령이 다음 점으로 구한다 */
   deferred?: boolean;
+  /** 지연된 접점이 놓인 곡선(블록 참조 안의 것과 밑그림의 것은 handle로 다시 찾을 수 없다 — snap.ts SnapPoint.piece) */
+  piece?: Piece;
   /** 도면 공간에서 뷰포트에 보이는 모형 객체에 잡은 점(getPoint의 viewportSnaps — handle·handle2는 모형 객체): 그 뷰포트와 모형 좌표 */
   viewport?: ViewportSnap;
 }
@@ -2343,7 +2346,7 @@ export class App {
         const scores = new Map<SnapPoint, number>();
         const own = pk ? findSnaps(st.doc, pk, w, aperture, modes, r.base, { ext: this.extAnchors, par: this.parDirs.map((d) => d.dir), deferTan: r.deferTan, deferTanLines: r.deferTanLines }, scores) : [];
         const vps = vpModel ? viewportSnaps(st.doc, layoutXfs(st.doc, st.layoutFor(st.displaySpace)), vpModel, st.layers, w, aperture, modes, r.base, scores) : [];
-        list = mergeSnaps(own, vps, scores, aperture, (h) => st.doc.entityIndex.get(h)?.type === 'DIMENSION');
+        list = mergeSnaps(own, vps, scores, aperture, (s) => st.doc.entityIndex.get(s.on?.[0]?.at(-1) ?? s.handle ?? '')?.type === 'DIMENSION');
       }
       this.lastSnaps = list;
       const s = this.snapCycle ? list[this.snapCycle.i % list.length] : list[0];
@@ -2351,7 +2354,7 @@ export class App {
         const p = { x: s.x, y: s.y };
         // 연장선·평행은 정렬선을 함께 보인다
         const track = s.lines?.length ? { p, lines: s.lines, tip: SNAP_NAMES[s.kind] ?? '' } : undefined;
-        return { p, snap: { p, kind: s.kind, handle: s.handle, handle2: s.handle2, ...(s.on ? { on: s.on } : {}), ...(s.deferred ? { deferred: true } : {}), ...(s.z !== undefined ? { z: s.z } : {}), ...(s.viewport ? { viewport: s.viewport } : {}) }, track };
+        return { p, snap: { p, kind: s.kind, handle: s.handle, handle2: s.handle2, ...(s.on ? { on: s.on } : {}), ...(s.deferred ? { deferred: true, piece: s.piece } : {}), ...(s.z !== undefined ? { z: s.z } : {}), ...(s.viewport ? { viewport: s.viewport } : {}) }, track };
       }
     }
     // 확장 지점: 객체 스냅이 없으면 고리가 추적·격자 스냅·직교를 대신할 수 있다(등각투영 제도)
@@ -2462,7 +2465,7 @@ export class App {
     const wantPar = !!modes?.has('par') && r?.kind === 'point' && !!r.base;
     if (!pk || (!wantExt && !wantPar)) return this.dropExtCandidate();
     const ap = this.settings.aperture * this.view.pixelSize();
-    const a = wantExt ? findExtAnchor(pk, w, ap) : null;
+    const a = wantExt ? findExtAnchor(pk, w, ap, this.active!.doc) : null;
     const d = !a && wantPar ? segmentDirAt(this.active!.doc, pk, w, ap * 0.6) : null;
     const key = a ? `e${a.p.x},${a.p.y}` : d ? `p${d.dir.x.toFixed(9)},${d.dir.y.toFixed(9)}` : '';
     if (!key) return this.dropExtCandidate();
@@ -2803,7 +2806,7 @@ export class App {
       // OSNAPZ 1이면 그 Z를 지금 고도로 바꾼다(Z 없이 — 명령이 고도를 쓴다). 그 밖의 점·요청은 Z 없이(고도)
       const z = r.snapZ && !this.osnapZ && snap?.z !== undefined ? snap.z : undefined;
       this.lastPoint = z === undefined ? p : { ...p, z };
-      this.finishPoint(r, { point: p, ...(z !== undefined ? { z } : {}), snap: snap ? { kind: snap.kind, handle: snap.handle, handle2: snap.handle2, ...(snap.on ? { on: snap.on } : {}), ...(snap.deferred ? { deferred: true } : {}), ...(snap.viewport ? { viewport: snap.viewport } : {}) } : null, ...(ev.shiftKey ? { shift: true } : {}), ...(ev.ctrlKey || ev.metaKey ? { ctrl: true } : {}) });
+      this.finishPoint(r, { point: p, ...(z !== undefined ? { z } : {}), snap: snap ? { kind: snap.kind, handle: snap.handle, handle2: snap.handle2, ...(snap.on ? { on: snap.on } : {}), ...(snap.deferred ? { deferred: true, piece: snap.piece } : {}), ...(snap.viewport ? { viewport: snap.viewport } : {}) } : null, ...(ev.shiftKey ? { shift: true } : {}), ...(ev.ctrlKey || ev.metaKey ? { ctrl: true } : {}) });
       return;
     }
     const pk = this.picker();

@@ -6,8 +6,9 @@
  * 지연된 접점은 명령이 받겠다고 한 점 요청에서만이고,
  * 원을 그리는 명령(CIRCLE 3P·Ttr·TTT)은 선·폴리선 직선 구간·구성선·광선에도 받는다(SnapContext.deferTanLines).
  * PDF 밑그림의 선에도 끝점·중간점·중심·사분점·교차점·수직·접점·근처점이 잡힌다(765차 — snap-underlay.ts).
+ * 블록 참조(겹친 것·다중 삽입·외부 참조) 안의 객체에도 맨 위의 객체와 같은 점이 잡힌다(772차 — snap-inner.ts).
  */
-import type { CadDocument, Entity } from '../core/model';
+import type { CadDocument, Entity, Vec3 } from '../core/model';
 import { type ExpandBudget, SNAP_EXPAND_LIMIT, expandBudget, spendExpand } from '../core/limits';
 import { tableKey } from '../core/model';
 import { type Mat, apply, applyDir, applyXY, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
@@ -24,6 +25,7 @@ import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit
 import { type Trail, apparentSnaps, curveSlack, seenOn, trailPath } from './snap-app';
 import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { nearestShown, underlayPieces } from './snap-underlay';
+import { centerOf, innerNear, placedAt } from './snap-inner';
 import { type Cells, bothShow, eachNear, latticeOf } from './minsert';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
@@ -51,12 +53,14 @@ export interface SnapPoint {
   lines?: { from: Pt; dir: Pt }[];
   /** 지연된 접점: 기준점이 아직 없어 원·호 위 찍은 자리만 정했다(명령이 다음 점을 받은 뒤 접점을 구한다) */
   deferred?: boolean;
+  /** 지연된 접점이 놓인 곡선(원을 그리는 명령에서는 선도). 블록 참조 안의 것과 밑그림의 것은 핸들로 다시 찾을 수 없다(772차) */
+  piece?: TanCurve | LinePiece;
   /** 도면 공간에서 뷰포트에 보이는 모형 객체에 잡은 점(vpsnap.ts): 그 뷰포트와 모형 좌표. x·y는 종이 좌표다 */
   viewport?: ViewportSnap;
 }
 
-/** 고르는 중의 스냅 점: trail은 블록 참조 안의 어느 객체의 것인지(findSnaps가 고른 점만 on으로 편다). null은 이을 수 없는 것 */
-type RawSnap = SnapPoint & { trail?: Trail | null };
+/** 고르는 중의 스냅 점: trail은 블록 참조 안의 어느 객체의 것인지(findSnaps가 고른 점만 on으로 편다). null은 이을 수 없는 것. dim은 치수의 정의점 */
+type RawSnap = SnapPoint & { trail?: Trail | null; dim?: boolean };
 
 /** 뷰포트 안 모형 객체 스냅의 출처 */
 export interface ViewportSnap {
@@ -109,12 +113,26 @@ export interface SnapContext {
   deferTanLines?: boolean;
 }
 
+/**
+ * 가운데에서 켤레 반지름 u · v를 지닌 타원의 사분점이 놓이는 첫 매개변수. 제 축이 그대로 축이면(3D에서 여전히 원이거나, 축을 따라서만 늘임) 0,
+ * 돌아간 블록을 다르게 늘여 축이 옮겨졌으면 보이는 타원의 긴 축이나 짧은 축(772차 — 그 참조를 분해한 타원의 사분점과 같다)
+ */
+function axisTurn(m: Mat, u: Vec3, v: Vec3): number {
+  const [a, b] = [applyDir(m, u.x, u.y, u.z), applyDir(m, v.x, v.y, v.z)];
+  const [aa, bb, ab] = [a.x * a.x + a.y * a.y + a.z * a.z, b.x * b.x + b.y * b.y + b.z * b.z, a.x * b.x + a.y * b.y + a.z * b.z];
+  return Math.abs(ab) <= 1e-9 * Math.sqrt(aa * bb) ? 0 : Math.atan2(2 * ab, aa - bb) / 2;
+}
+
+const X_AXIS: Vec3 = { x: 1, y: 0, z: 0 };
+const Y_AXIS: Vec3 = { x: 0, y: 1, z: 0 };
+
 function arcSnaps(m: Mat, cx: number, cy: number, z: number, r: number, a0: number, sweep: number, full: boolean, out: SnapPoint[]): void {
   const P = (a: number) => apply(m, cx + r * Math.cos(a), cy + r * Math.sin(a), z);
   const c = apply(m, cx, cy, z);
   out.push({ ...c, kind: 'cen' });
+  const turn = axisTurn(m, X_AXIS, Y_AXIS);
   for (let k = 0; k < 4; k++) {
-    const a = (k * Math.PI) / 2;
+    const a = turn + (k * Math.PI) / 2;
     if (full || ccwSweep(a0, a) <= sweep + 1e-9) out.push({ ...P(a), kind: 'qua' });
   }
   if (!full) {
@@ -185,8 +203,9 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: RawSnap[],
       out.push({ ...apply(m, e.center.x, e.center.y, e.center.z), kind: 'cen' });
       const full = Math.abs(e.endParam - e.startParam - Math.PI * 2) < 1e-9 || Math.abs(e.endParam - e.startParam) < 1e-12;
       const sweep = full ? Math.PI * 2 : ccwSweep(e.startParam, e.endParam);
+      const turn = axisTurn(m, M, mn);
       for (let k = 0; k < 4; k++) {
-        const t = (k * Math.PI) / 2;
+        const t = turn + (k * Math.PI) / 2;
         if (full || ccwSweep(e.startParam, t) <= sweep + 1e-9) out.push({ ...P(t), kind: 'qua' });
       }
       if (!full) out.push({ ...P(e.startParam), kind: 'end' }, { ...P(e.startParam + sweep), kind: 'end' }, { ...P(e.startParam + sweep / 2), kind: 'mid' });
@@ -267,7 +286,7 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: RawSnap[],
       return;
     }
     case 'DIMENSION':
-      for (const p of [e.defPoint, e.defPoint2, e.defPoint3, e.defPoint4]) if (p.x || p.y || p.z) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'nod' });
+      for (const p of [e.defPoint, e.defPoint2, e.defPoint3, e.defPoint4]) if (p.x || p.y || p.z) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'nod', dim: true });
       return;
     case 'SOLID':
     case 'TRACE': {
@@ -346,38 +365,52 @@ function worldArc(m: Mat, cx: number, cy: number, z: number, r: number, a0: numb
   return { cx: c.x, cy: c.y, r: rr, a0: Math.atan2(from.y - c.y, from.x - c.x), sweep };
 }
 
+/** 평면도에서 원이 원으로 보이는 변환인지(고르게 늘이고 돌리고 뒤집은 것) */
+function keepsCircles(m: Mat): boolean {
+  const [a, b, c, d] = [m[0]!, m[1]!, m[4]!, m[5]!];
+  const size = a * a + b * b + c * c + d * d;
+  return size > 0 && Math.abs(a * b + c * d) <= 1e-9 * size && Math.abs(a * a + c * c - b * b - d * d) <= 1e-9 * size;
+}
+
 /** 각 a가 반시계 호(a0에서 sweep) 안에 드는지 */
 function onArc(a: number, a0: number, sweep: number): boolean {
   return sweep >= Math.PI * 2 - 1e-12 || ccwSweep(a0, a) <= sweep + 1e-9 || Math.abs(ccwSweep(a0, a) - Math.PI * 2) < 1e-9;
 }
 
-/** 연장선 획득점이 될 수 있는 객체의 끝(선·호·열린 경량 폴리선·맞춤이 아닌 열린 2D POLYLINE·광선의 시작점) */
-export function extAnchorsOf(e: Entity): ExtAnchor[] {
+/**
+ * 연장선 획득점이 될 수 있는 객체의 끝(선·호·열린 경량 폴리선·맞춤이 아닌 열린 2D POLYLINE·광선의 시작점). at = 블록 참조 안의 객체를 놓는 변환.
+ * 다르게 늘이거나 기울여 타원으로 보이는 호에는 없다: 타원호에도 없고, 전에는 기운 호의 연장이 보이지 않는 원 위였다(772차)
+ */
+export function extAnchorsOf(e: Entity, at: Mat = identity()): ExtAnchor[] {
   switch (e.type) {
     case 'RAY': {
       // 광선의 끝점은 시작점 하나다: 연장은 뒤쪽으로(767차)
-      const l = Math.hypot(e.direction.x, e.direction.y);
-      return l < 1e-12 ? [] : [{ p: { x: e.base.x, y: e.base.y }, dir: { x: -e.direction.x / l, y: -e.direction.y / l } }];
+      const d = applyDir(at, e.direction.x, e.direction.y, e.direction.z);
+      const l = Math.hypot(d.x, d.y);
+      return l < 1e-12 ? [] : [{ p: applyXY(at, e.base.x, e.base.y, e.base.z), dir: { x: -d.x / l, y: -d.y / l } }];
     }
     case 'POLYLINE': {
       // 196차: Autodesk 객체 스냅 탭 도움말은 연장을 객체의 끝점 위에서 보이는 임시 연장선·호라고만 적고 폴리선 종류를 가르지 않는다.
       // 맞춤이 아닌 2D POLYLINE은 188차 `segmentShape`의 경량 꼴로 아래 경량 폴리선 갈래를 그대로 쓴다(닫힘도 그 갈래가 거른다).
       // 곡선 맞춤·스플라인 맞춤 2D POLYLINE·3D 폴리선·메시·폴리면은 전처럼 획득점이 없다
       const lw = segmentShape(e);
-      return lw ? extAnchorsOf(lw) : [];
+      return lw ? extAnchorsOf(lw, at) : [];
     }
     case 'LINE': {
-      const dx = e.end.x - e.start.x;
-      const dy = e.end.y - e.start.y;
+      const a = applyXY(at, e.start.x, e.start.y, e.start.z);
+      const b = applyXY(at, e.end.x, e.end.y, e.end.z);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
       const l = Math.hypot(dx, dy);
       if (l < 1e-12) return [];
       return [
-        { p: { x: e.start.x, y: e.start.y }, dir: { x: -dx / l, y: -dy / l } },
-        { p: { x: e.end.x, y: e.end.y }, dir: { x: dx / l, y: dy / l } },
+        { p: a, dir: { x: -dx / l, y: -dy / l } },
+        { p: b, dir: { x: dx / l, y: dy / l } },
       ];
     }
     case 'ARC': {
-      const m = withOcs(identity(), e.extrusion);
+      const m = withOcs(at, e.extrusion);
+      if (!keepsCircles(m)) return [];
       const a = worldArc(m, e.center.x, e.center.y, e.center.z, e.radius, e.startAngle, ccwSweep(e.startAngle, e.endAngle));
       const P = (t: number) => ({ x: a.cx + a.r * Math.cos(t), y: a.cy + a.r * Math.sin(t) });
       return [
@@ -389,7 +422,7 @@ export function extAnchorsOf(e: Entity): ExtAnchor[] {
       if (e.closed) return [];
       const vs = lwVertices(e);
       if (vs.length < 2) return [];
-      const m = withOcs(identity(), e.extrusion);
+      const m = withOcs(at, e.extrusion);
       const end = (i: number, j: number, bulgeFrom: number): ExtAnchor | null => {
         // i = 끝 정점, j = 이웃 정점. 끝 선분의 볼록도는 bulgeFrom 정점의 것(앞 정점에서 뒤 정점으로)
         const a = vs[i]!;
@@ -401,6 +434,7 @@ export function extAnchorsOf(e: Entity): ExtAnchor[] {
         const second = i < j ? b : a;
         const arc = bulgeArc(first.x, first.y, second.x, second.y, bulge);
         // 볼록도 호의 사잇각은 부호가 있다(음수 = 시계 방향): 반시계 호로 바꾼다
+        if (arc && !keepsCircles(m)) return null;
         if (arc) return { p: pa, arc: worldArc(m, arc.cx, arc.cy, e.elevation, arc.r, arc.sweep < 0 ? arc.a0 + arc.sweep : arc.a0, Math.abs(arc.sweep)) };
         const l = Math.hypot(pa.x - pb.x, pa.y - pb.y);
         return l < 1e-12 ? null : { p: pa, dir: { x: (pa.x - pb.x) / l, y: (pa.y - pb.y) / l } };
@@ -413,20 +447,27 @@ export function extAnchorsOf(e: Entity): ExtAnchor[] {
   }
 }
 
-/** 커서 근처(aperture 안)의 연장선 획득점 후보 */
-export function findExtAnchor(picker: Picker, p: Pt, aperture: number): ExtAnchor | null {
+/** 커서 근처(aperture 안)의 연장선 획득점 후보. doc을 주면 블록 참조 안의 객체에서도(772차) */
+export function findExtAnchor(picker: Picker, p: Pt, aperture: number, doc?: CadDocument): ExtAnchor | null {
   let best: ExtAnchor | null = null;
   let bd = Infinity;
+  const take = (a: ExtAnchor): void => {
+    const d = Math.hypot(a.p.x - p.x, a.p.y - p.y);
+    if (d > aperture || d >= bd) return;
+    bd = d;
+    best = a;
+  };
   for (const c of picker.candidates(p.x, p.y, aperture).slice(0, 200)) {
     const e = picker.entity(c.handle);
     if (!e) continue;
-    for (const a of extAnchorsOf(e)) {
-      const d = Math.hypot(a.p.x - p.x, a.p.y - p.y);
-      if (d <= aperture && d < bd) {
-        bd = d;
-        best = a;
-      }
-    }
+    if (e.type !== 'INSERT') extAnchorsOf(e).forEach(take);
+    else if (doc)
+      for (const x of innerNear(doc, picker, c.handle, p, aperture, 0))
+        for (const a of extAnchorsOf(x.of.e, x.of.m)) {
+          const { x: dx, y: dy } = x.by ?? { x: 0, y: 0 };
+          const q = { x: a.p.x + dx, y: a.p.y + dy };
+          if (seenOn(x, q)) take({ ...a, p: q, ...(a.arc ? { arc: { ...a.arc, cx: a.arc.cx + dx, cy: a.arc.cy + dy } } : {}) });
+        }
   }
   return best;
 }
@@ -531,51 +572,59 @@ export function tangentPoints(base: Pt, c: Pt, r: number): Pt[] {
   return [th + ph, th - ph].map((a) => ({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) }));
 }
 
-/** 닫힌 꼭짓점 목록(볼록도 포함)의 면적 중심. 면적이 0이면 null */
+/** θ − sin θ. 작은 각은 빼면 자릿수를 잃어 급수로 */
+function sliver(t: number): number {
+  const s = t * t;
+  return Math.abs(t) > 0.3 ? t - Math.sin(t) : ((t * s) / 6) * (1 - (s / 20) * (1 - (s / 42) * (1 - (s / 72) * (1 - s / 110))));
+}
+
+/**
+ * 닫힌 꼭짓점 목록(볼록도 포함)의 면적 중심. 면적이 0이면 null.
+ * 첫 꼭짓점에서 재고, 호 구간은 활꼴의 넓이와 중심을 더한다(772차 — 전에는 도면 원점에서 재어 측량 좌표에서 0.4까지, 호를 잘게 나눈 꺾은선으로 재어
+ * 반지름 10에 0.01쯤 어긋났다)
+ */
 export function polygonCentroid(vs: readonly { x: number; y: number; bulge: number }[]): Pt | null {
-  const pts: number[] = [];
   const n = vs.length;
+  const o = vs[0];
+  if (!o) return null;
+  let A = 0;
+  let sx = 0;
+  let sy = 0;
+  const add = (area: number, x: number, y: number): void => {
+    A += area;
+    sx += area * x;
+    sy += area * y;
+  };
   for (let i = 0; i < n; i++) {
     const a = vs[i]!;
     const b = vs[(i + 1) % n]!;
-    const arc = bulgeArc(a.x, a.y, b.x, b.y, a.bulge);
-    if (arc) {
-      // 호를 앞 정점에서 뒤 정점 쪽으로(사잇각은 부호가 있다) 잘게 나눈다. 끝점은 다음 정점이 넣는다
-      const k = Math.max(4, Math.ceil(Math.abs(arc.sweep) / (Math.PI / 32)));
-      for (let t = 0; t < k; t++) pts.push(arc.cx + arc.r * Math.cos(arc.a0 + (arc.sweep * t) / k), arc.cy + arc.r * Math.sin(arc.a0 + (arc.sweep * t) / k));
-    } else pts.push(a.x, a.y);
-  }
-  let A = 0;
-  let cx = 0;
-  let cy = 0;
-  const m = pts.length / 2;
-  for (let i = 0; i < m; i++) {
-    const x0 = pts[i * 2]!;
-    const y0 = pts[i * 2 + 1]!;
-    const x1 = pts[((i + 1) % m) * 2]!;
-    const y1 = pts[((i + 1) % m) * 2 + 1]!;
-    const f = x0 * y1 - x1 * y0;
-    A += f;
-    cx += (x0 + x1) * f;
-    cy += (y0 + y1) * f;
+    const [x0, y0, x1, y1] = [a.x - o.x, a.y - o.y, b.x - o.x, b.y - o.y];
+    add((x0 * y1 - x1 * y0) / 2, (x0 + x1) / 3, (y0 + y1) / 3);
+    const arc = bulgeArc(x0, y0, x1, y1, a.bulge);
+    if (!arc) continue;
+    // 활꼴: 넓이는 사잇각의 부호를 따르고, 중심은 호의 가운데 쪽으로 4r·sin³(θ/2) / 3(θ − sin θ)
+    const f = sliver(arc.sweep);
+    const d = (4 * arc.r * Math.sin(arc.sweep / 2) ** 3) / (3 * f);
+    const w = arc.a0 + arc.sweep / 2;
+    add((arc.r * arc.r * f) / 2, arc.cx + d * Math.cos(w), arc.cy + d * Math.sin(w));
   }
   if (Math.abs(A) < 1e-18) return null;
-  return { x: cx / (3 * A), y: cy / (3 * A) };
+  return { x: o.x + sx / A, y: o.y + sy / A };
 }
 
-/** 닫힌 폴리선의 기하학적 중심(도면 좌표, z는 폴리선 평면 위 — 객체 스냅의 Z). 닫히지 않았으면 null */
-export function geometricCenter(e: Entity): (Pt & { z: number }) | null {
+/** 닫힌 폴리선의 기하학적 중심(도면 좌표, z는 폴리선 평면 위 — 객체 스냅의 Z). 닫히지 않았으면 null. at = 블록 참조 안의 것을 놓는 변환(늘이거나 기울여도 중심은 중심으로 간다) */
+export function geometricCenter(e: Entity, at: Mat = identity()): Vec3 | null {
   if (e.type === 'LWPOLYLINE') {
     if (!e.closed) return null;
     const c = polygonCentroid(lwVertices(e));
-    return c ? apply(withOcs(identity(), e.extrusion), c.x, c.y, e.elevation) : null;
+    return c ? apply(withOcs(at, e.extrusion), c.x, c.y, e.elevation) : null;
   }
   if (e.type === 'POLYLINE' && e.kind === '2d' && e.flags & 1) {
     const vs = polyVertices(e)
       .filter((v) => !(v.flags & 16))
       .map((v) => ({ x: v.location.x, y: v.location.y, bulge: e.flags & 2 ? 0 : v.bulge }));
     const c = polygonCentroid(vs);
-    return c ? apply(withOcs(identity(), e.extrusion), c.x, c.y, e.elevation) : null;
+    return c ? apply(withOcs(at, e.extrusion), c.x, c.y, e.elevation) : null;
   }
   return null;
 }
@@ -729,30 +778,40 @@ export function tanPieceAt(e: Entity, pick: Pt, lines = false): TanCurve | LineP
   return best;
 }
 
-/** 지연된 접점 스냅: 커서에서 가장 가까운 접점 대상 위 점(호는 호 범위 안일 때만)과 커서까지 거리 */
-function deferredTanNear(e: Entity, p: Pt, lines: boolean): { q: Pt; d: number } | null {
-  let best: { q: Pt; d: number } | null = null;
-  for (const pc of tanPieces(e, lines)) {
-    let q: Pt;
-    let d: number;
-    if (pc.k === 'arc') {
-      const c = arcPieceCircle(pc);
-      const a = Math.atan2(p.y - c.cy, p.x - c.cx);
-      if (!onArc(a, c.a0, c.sweep)) continue;
-      q = { x: c.cx + c.r * Math.cos(a), y: c.cy + c.r * Math.sin(a) };
-      d = Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r);
-    } else if (pc.k === 'line') {
-      q = nearestOnLine(pc, p);
-      d = Math.hypot(q.x - p.x, q.y - p.y);
-    } else {
-      // 타원·스플라인: 곡선 위 가장 가까운 점(범위 안)
-      const n = pieceNearest(pc, p);
-      q = n.p;
-      d = n.d;
-    }
-    if (!best || d < best.d) best = { q, d };
+/** 지연된 접점: 커서에서 가장 가까운 조각 위의 점과 그 거리 */
+interface OnPiece {
+  q: Pt;
+  d: number;
+  piece: TanCurve | LinePiece;
+}
+
+/** 조각에서 커서에 가장 가까운 점(호는 호 범위 안일 때만) */
+function deferredOn(piece: TanCurve | LinePiece, p: Pt): OnPiece | null {
+  if (piece.k === 'arc') {
+    const c = arcPieceCircle(piece);
+    const a = Math.atan2(p.y - c.cy, p.x - c.cx);
+    return onArc(a, c.a0, c.sweep) ? { q: { x: c.cx + c.r * Math.cos(a), y: c.cy + c.r * Math.sin(a) }, d: Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r), piece } : null;
   }
-  return best;
+  // 타원·스플라인: 곡선 위 가장 가까운 점(범위 안)
+  const q = piece.k === 'line' ? nearestOnLine(piece, p) : pieceNearest(piece, p).p;
+  return { q, d: Math.hypot(q.x - p.x, q.y - p.y), piece };
+}
+
+const closer = (a: OnPiece | null, b: OnPiece | null): OnPiece | null => (b && (!a || b.d < a.d) ? b : a);
+
+/** 기준점에서 곡선에 그은 접선의 접점들(곡선 범위 안) */
+function tangentFeet(pc: TanCurve, base: Pt): Pt[] {
+  // 타원·타원호(해석적)·스플라인(근 찾기)
+  if (pc.k !== 'arc') return tangentsFromPoint(pc, base).map((s) => s.p);
+  const c = arcPieceCircle(pc);
+  return tangentPoints(base, { x: c.cx, y: c.cy }, c.r).filter((q) => onCircle(c, q));
+}
+
+/** 커서 자리(스냅이 아니라 입력한 점)에 걸친, 블록 참조 안의 접점 대상 조각 */
+export function innerTanPiece(doc: CadDocument, picker: Picker, handle: string, p: Pt, reach: number): TanCurve | LinePiece | null {
+  let best: OnPiece | null = null;
+  for (const { pc, q, d } of innerNear(doc, picker, handle, p, reach, 0)) best = closer(best, { q, d, piece: pc });
+  return best && best.piece;
 }
 
 /** 커서 근처의 스냅점(가장 알맞은 것). ctx는 연장선·평행 획득점(앱이 모은다) */
@@ -764,20 +823,20 @@ export function findSnap(doc: CadDocument, picker: Picker, p: Pt, aperture: numb
  * 점수 차례로 온 후보를 담는다(같은 자리는 하나만). 치수의 정의점(노드)은 같은 자리의 형상에 자리를 내준다: 같은 점에서 치수를 하나 더 그리면 앞 치수가 아니라
  * 그 형상을 잡아야 이어진다(771차). 담겼으면 물러난 것(없으면 s)을, 버렸으면 null을 돌려준다
  */
-function keepSnap(out: SnapPoint[], s: SnapPoint, eps: number, ofDim: (h: string) => boolean): SnapPoint | null {
+function keepSnap(out: SnapPoint[], s: SnapPoint, eps: number, ofDim: (s: SnapPoint) => boolean): SnapPoint | null {
   const i = out.findIndex((o) => Math.abs(o.x - s.x) <= eps && Math.abs(o.y - s.y) <= eps);
   if (i < 0) return out.push(s), s;
   const o = out[i]!;
-  if (o.kind !== 'nod' || !o.handle || !ofDim(o.handle) || (s.handle && ofDim(s.handle))) return null;
+  if (o.kind !== 'nod' || !ofDim(o) || ofDim(s)) return null;
   out[i] = s;
   return o;
 }
 
 /**
  * 두 스냅 목록(각 findSnaps 결과)을 점수 차례로 합친다(같은 자리는 하나만, 앞의 MAX_CYCLE개).
- * scores는 findSnaps가 채운 점수(커서까지 거리 / 조준창 + 종류 차례) — 조준창으로 나눈 값이라 축척이 다른 공간끼리 견줄 수 있다. ofDim = 치수의 핸들인지
+ * scores는 findSnaps가 채운 점수(커서까지 거리 / 조준창 + 종류 차례) — 조준창으로 나눈 값이라 축척이 다른 공간끼리 견줄 수 있다. ofDim = 치수의 점인지
  */
-export function mergeSnaps(a: readonly SnapPoint[], b: readonly SnapPoint[], scores: ReadonlyMap<SnapPoint, number>, aperture: number, ofDim: (h: string) => boolean = () => false): SnapPoint[] {
+export function mergeSnaps(a: readonly SnapPoint[], b: readonly SnapPoint[], scores: ReadonlyMap<SnapPoint, number>, aperture: number, ofDim: (s: SnapPoint) => boolean = () => false): SnapPoint[] {
   if (!b.length) return [...a];
   const all = [...a, ...b].map((s, i) => ({ s, i, score: scores.get(s) ?? Infinity }));
   all.sort((x, y) => x.score - y.score || x.i - y.i);
@@ -825,6 +884,10 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     objs.set(s, hs);
     return s;
   };
+  const tan = modes.has('tan') && !!(base || ctx?.deferTan);
+  const later = (t: OnPiece | null, handle?: string): void => {
+    if (t) considerAt({ x: t.q.x, y: t.q.y, kind: 'tan', ...(handle ? { handle } : {}), deferred: true, piece: t.piece }, t.d);
+  };
   const m = identity();
   // 후보들이 펼침 몫 하나를 함께 쓴다(커서를 움직일 때마다 돈다)
   const budget = expandBudget(0, SNAP_EXPAND_LIMIT);
@@ -859,32 +922,47 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const round = e.type === 'CIRCLE' || e.type === 'ARC' || e.type === 'ELLIPSE';
     const poly = e.type === 'LWPOLYLINE' || e.type === 'POLYLINE';
     if (((round && modes.has('cen')) || (poly && modes.has('gcen'))) && onRim(handle)) {
-      if (poly) {
-        const g = geometricCenter(e);
-        if (g) considerAt({ ...g, kind: 'gcen', handle }, aperture * 0.5);
-      } else if (round) {
-        const cp = apply(withOcs(m, e.extrusion), e.center.x, e.center.y, e.center.z);
-        considerAt({ ...cp, kind: 'cen', handle }, aperture * 0.5);
-      }
+      const c = poly ? geometricCenter(e) : centerOf(e, m);
+      if (c) considerAt({ ...c, kind: poly ? 'gcen' : 'cen', handle }, aperture * 0.5);
     }
-    if (modes.has('tan') && (base || ctx?.deferTan)) {
+    if (tan) {
       if (ctx?.deferTan) {
         // 지연된 접점: 커서에서 가장 가까운 원·호(폴리선 호 구간 포함, 원 그리기는 선도) 위 점 — 접점은 명령이 다음 점을 받은 뒤 구한다
-        const t = deferredTanNear(e, p, !!ctx.deferTanLines);
-        if (t) considerAt({ ...t.q, kind: 'tan', handle, deferred: true }, t.d);
+        let t: OnPiece | null = null;
+        for (const pc of tanPieces(e, !!ctx.deferTanLines)) t = closer(t, deferredOn(pc, p));
+        later(t, handle);
       } else if (base && (e.type !== 'SPLINE' || onRim(handle)))
         // 스플라인은 접점을 근 찾기로 구하므로, 커서가 그 곡선 가까이(조준창 안)일 때만 — 접점은 곡선 위라 그보다 멀면 잡히지 않는다
-        for (const pc of tanPieces(e, false)) {
-          if (pc.k === 'arc') {
-            const circ = arcPieceCircle(pc);
-            for (const q of tangentPoints(base, { x: circ.cx, y: circ.cy }, circ.r))
-              if (onArc(Math.atan2(q.y - circ.cy, q.x - circ.cx), circ.a0, circ.sweep)) consider(onObj({ ...q, kind: 'tan', handle }, handle));
-          } else if (pc.k !== 'line') {
-            // 타원·타원호(해석적)·스플라인(근 찾기): 기준점에서 그은 접선의 접점
-            for (const s of tangentsFromPoint(pc, base)) consider(onObj({ ...s.p, kind: 'tan', handle }, handle));
-          }
-        }
+        for (const pc of tanPieces(e, false)) if (pc.k !== 'line') for (const q of tangentFeet(pc, base)) consider(onObj({ x: q.x, y: q.y, kind: 'tan', handle }, handle));
     }
+    // 블록 참조 안의 객체에도 같은 차례로(772차 — 전에는 맨 위의 객체뿐)
+    if (e.type !== 'INSERT' || !(tan || modes.has('cen') || modes.has('gcen'))) continue;
+    let one: { of: object; by?: object; t: OnPiece | null } | null = null;
+    for (const x of innerNear(doc, picker, handle, p, aperture, slack)) {
+      const { of, pc } = x;
+      /** 테두리로 잡는 중심. 자르기로 보이지 않는 자리면 잡지 않는다 */
+      const rim = (kind: 'cen' | 'gcen', c: Vec3 | null): void => {
+        const q = c && placedAt(x, c);
+        if (q && seenOn(x, q)) considerAt({ ...q, kind, handle, trail: x.trail }, aperture * 0.5);
+      };
+      if (modes.has('cen')) rim('cen', centerOf(of.e, of.m));
+      if (modes.has('gcen')) rim('gcen', (of.gcen ??= geometricCenter(of.e, of.m)));
+      if (!tan) continue;
+      if (!ctx?.deferTan) {
+        if (pc.k !== 'line') for (const q of tangentFeet(pc, base!)) if (seenOn(x, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan', handle }, x));
+        continue;
+      }
+      // 한 객체에서 하나: 조각은 객체의 차례로 온다
+      if (one && (one.of !== of || one.by !== x.by)) {
+        later(one.t, handle);
+        one = null;
+      }
+      one ??= { of, by: x.by, t: null };
+      if (pc.k === 'line' && !ctx.deferTanLines) continue;
+      const t = deferredOn(pc, p);
+      one.t = closer(one.t, t && !seenOn(x, t.q) ? { q: x.q, d: x.d, piece: pc } : t);
+    }
+    if (one) later(one.t, handle);
   }
   // PDF 밑그림의 선(765차). 도면 객체 뒤에 넣어, 같은 자리면 도면 객체의 점이 이긴다
   const underSegs: number[] = [];
@@ -894,11 +972,13 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
       consider(s);
       if (s.kind === 'cen' && u.rim) considerAt({ ...s }, aperture * 0.5);
     }
-    if (modes.has('tan') && base && !ctx?.deferTan && u.segs.length) {
-      const pc = u.pc;
-      const feet = pc.k === 'line' ? [] : pc.k === 'arc' ? tangentPoints(base, pc.c, pc.r).filter((q) => pieceNearest(pc, q).d <= 1e-9 * pc.r) : tangentsFromPoint(pc, base).map((s) => s.p);
-      for (const q of feet) if (seenOn(u, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan' }, u));
-    }
+    const { pc } = u;
+    if (!tan || !u.segs.length || (pc.k === 'line' && !ctx?.deferTanLines)) continue;
+    if (ctx?.deferTan) {
+      const t = deferredOn(pc, p);
+      const q = t && !seenOn(u, t.q) ? nearestShown(u, p, aperture) : null;
+      later(t && !seenOn(u, t.q) ? q && { q, d: Math.hypot(q.x - p.x, q.y - p.y), piece: pc } : t);
+    } else if (pc.k !== 'line') for (const q of tangentFeet(pc, base!)) if (seenOn(u, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan' }, u));
   }
   if (modes.has('ext') && ctx?.ext?.length) {
     // 두 연장의 교점이 조준창 안이면 한 연장 위의 점보다 먼저(객체 스냅 추적과 같다 — 756차). 가장 가까운 연장의 자리를 차지한다
@@ -955,7 +1035,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
     if (modes.has('per') && base) {
-      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, A), drawnOn(A.handle, q));
+      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p, A.ts)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, A), drawnOn(A.handle, q));
       for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l));
     }
     if (modes.has('nea') && !found.length) {
@@ -979,7 +1059,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   found.sort((a, b) => a.score - b.score);
   const out: RawSnap[] = [];
   const eps = aperture * 1e-6;
-  const ofDim = (h: string) => picker.entity(h)?.type === 'DIMENSION';
+  const ofDim = (s: RawSnap) => !!s.dim;
   for (const { s, score } of found) {
     if (out.length >= MAX_CYCLE) break;
     const was = keepSnap(out, s, eps, ofDim);
@@ -989,6 +1069,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const { trail } = s;
     if (trail) s.on = [trailPath(s.handle, trail)!];
     delete s.trail;
+    delete s.dim;
     const hs = objs.get(s);
     if (!hs) continue;
     const of = hs.map((h) => (typeof h === 'object' ? h : { handle: h ?? '', trail: undefined, z: undefined }));

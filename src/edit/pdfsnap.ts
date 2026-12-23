@@ -98,11 +98,12 @@ export function pdfSnapGeo(page: PdfPageData): PdfSnapGeo {
     for (const c of chains) if (c.prims.length) chain(c);
   }
   const g = { kind: Uint8Array.from(kind), ends: Uint8Array.from(ends), at: Uint32Array.from(at), num: Float64Array.from(num) };
-  return { ...g, ...tree(kind.length, (i) => pieceBox(pieceAtIndex(g, i))) };
+  return { ...g, ...boxTree(kind.length, (i) => pieceBox(pieceAtIndex(g, i))) };
 }
 
-/** 상자들을 가까운 것끼리(Z 차례) 열여섯씩 묶은 나무 */
-function tree(n: number, boxOf: (i: number) => { minX: number; minY: number; maxX: number; maxY: number }): Pick<PdfSnapGeo, 'order' | 'boxes' | 'levels'> {
+/** 상자들을 가까운 것끼리(Z 차례) 열여섯씩 묶은 나무. 블록 참조의 조각이 많을 때도 쓴다(772차 — app/snap-exact.ts) */
+export type BoxTree = Pick<PdfSnapGeo, 'order' | 'boxes' | 'levels'>;
+export function boxTree(n: number, boxOf: (i: number) => { minX: number; minY: number; maxX: number; maxY: number }): BoxTree {
   const levels = [0];
   for (let m = n, total = 0; m > 0; m = m > 1 ? Math.ceil(m / FAN) : 0) levels.push((total += m));
   const boxes = new Float64Array(levels[levels.length - 1]! * 4);
@@ -151,7 +152,7 @@ function tree(n: number, boxOf: (i: number) => { minX: number; minY: number; max
 const LEAF_WORK = 20_000;
 
 /** 네모에 상자가 닿고 ok가 받는 조각의 번호. limit개를 넘으면 거기서 그치고 full을 켠다. seen은 본 상자의 수 */
-export function pdfPiecesIn(g: PdfSnapGeo, r: readonly [number, number, number, number], limit: number, ok: (i: number) => boolean = () => true): { ids: number[]; full: boolean; seen: number } {
+export function pdfPiecesIn(g: BoxTree, r: readonly [number, number, number, number], limit: number, ok: (i: number) => boolean = () => true): { ids: number[]; full: boolean; seen: number } {
   const ids: number[] = [];
   const top = g.levels.length - 2;
   let seen = 0;

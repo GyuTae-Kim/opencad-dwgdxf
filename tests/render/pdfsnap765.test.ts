@@ -279,6 +279,18 @@ describe('765 PDF 밑그림의 객체 스냅', () => {
     expect(Math.abs(r.y - 200 - 25 * Math.sqrt(0.75))).toBeLessThan(0.02);
   });
 
+  it('기준점이 아직 없으면 커서에 가까운 곡선의 자리가 그 곡선을 지니고 나온다. 선은 묻는 명령에서만(772차)', () => {
+    const doc = drawing();
+    add(doc, underlay());
+    const pk = pickerOf(doc);
+    pk.underlays = () => (key) => (geo && key === KEY ? { geo, size: SIZE } : null);
+    const late = (x: number, y: number, more = {}) => findSnaps(doc, pk, { x, y }, 3, new Set<SnapKind>(['tan']), null, { deferTan: true, ...more }).map((s) => [Math.round(s.x), Math.round(s.y), !!s.deferred, s.piece?.k]);
+    expect(late(250 + 33, 80 + 24.75)).toEqual([[282, 104, true, 'arc']]);
+    expect(late(100, 81)).toEqual([]);
+    expect(late(100, 81, { deferTanLines: true })).toEqual([[100, 80, true, 'line']]);
+    expect(findSnaps(doc, pk, { x: 283, y: 104.75 }, 3, new Set<SnapKind>(['tan']), null)).toEqual([]);
+  });
+
   it('도면 객체와도 만나고, 같은 자리면 도면 객체의 점이 이긴다', () => {
     const doc = drawing();
     add(doc, underlay());

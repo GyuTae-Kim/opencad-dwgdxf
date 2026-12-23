@@ -25,7 +25,7 @@ import { commitTable, formatLockedIn, lockedLayer, pickCell } from './tablecmds'
 import { currentUcs } from './ucs';
 import type { ViewportXf } from './scene';
 import type { Pt } from './view';
-import { modelToPaperVp } from './vpsnap';
+import { circleToPaper, modelToPaperVp } from './vpsnap';
 import { ft } from './filetext';
 
 const v3 = (p: Pt): Vec3 => ({ x: p.x, y: p.y, z: 0 });
@@ -51,10 +51,13 @@ export function registerEditCmds2Dim(app: App): void {
     async run(ctx) {
       const st = app.active!;
       for (;;) {
-        const r = await ctx.getEntity('호 또는 원 선택:');
+        const r = await ctx.getEntity('호 또는 원 선택:', undefined, VP_PICK);
         if (!('handle' in r)) return;
         // 원·호의 평면도 중심과 평면의 WCS Z(−Z 원·호의 OCS 중심은 X 거울상 자리 — 174차, edit/geom/ocs.ts circleOf)
-        const c = circleOf(st.doc.entityIndex.get(r.handle));
+        const on = circleOf(st.doc.entityIndex.get(r.handle));
+        // 배치에서 뷰포트 너머의 원·호(772차): 종이에, 종이의 크기로(CENTERMARK와 같다)
+        const vx = pickedViewport(app, r);
+        const c = on && vx ? { ...circleToPaper(vx, on), z: 0 } : on;
         if (!c) {
           ctx.print('호 또는 원을 선택하십시오.', 'err');
           continue;

@@ -179,6 +179,14 @@ export function invert(m: Mat): Mat | null {
   return r;
 }
 
+/**
+ * 평면도의 점을 m으로 놓기 전 평면(z = 0)의 점으로 되돌리는 변환(applyXY로 쓴다). 기울지 않은 m이면 invert와 같다. 기운 블록 참조에서는 평면도의 점에
+ * 높이가 없어 invert가 다른 자리를 준다(772차). 옆에서 본 평면이면 null
+ */
+export function planInvert(m: Mat): Mat | null {
+  return invert(mat(m[0]!, m[1]!, 0, m[3]!, m[4]!, m[5]!, 0, m[7]!, 0, 0, 1, 0));
+}
+
 /** XY 평면에서의 평균 축척(선종류 길이·곡선 정밀도에 쓴다) */
 export function planarScale(m: Mat): number {
   const det = m[0]! * m[5]! - m[1]! * m[4]!;

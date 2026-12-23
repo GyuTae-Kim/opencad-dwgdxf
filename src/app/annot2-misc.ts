@@ -15,7 +15,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { addEntities, currentElevation, currentProps } from './draw';
 import { dimGhost } from './annot2-common';
 import { attachAssociation, finishNewDimension } from './dimassoc';
-import { segmentShape } from './dimcmds';
+import { VP_PICK, pickedViewport, segmentShape } from './dimcmds';
 import { circleOf, lwPlanVertices } from '../edit/geom/ocs';
 import { turnUp } from '../edit/geom/math';
 import { unlockedOnly } from './layers';
@@ -23,6 +23,7 @@ import { commitResults } from './modify';
 import { currentUcs, ucsFrame, ucsOrigin } from './ucs';
 import { dialog, guardKeys, h } from './ui/dom';
 import type { OverlayGeom, Pt } from './view';
+import { circleToPaper, modelToPaperVp } from './vpsnap';
 import { lwCount, packLw } from '../core/lwpoly';
 
 const v3 = (p: Pt, z = 0): Vec3 => ({ x: p.x, y: p.y, z });
@@ -499,9 +500,12 @@ export function registerAnnot2Misc(app: App): void {
       const st = app.active!;
       const s = centerSettings(app);
       for (;;) {
-        const r = await ctx.getEntity('중심 표식을 추가할 원 또는 호 선택:');
+        // 배치에서는 뷰포트에 보이는 모형 객체도(772차 — 도움말 "About Center Marks and Centerlines": 도면 공간에서 주석하는 도면에 알맞다). 표식은 종이에, 종이의 크기로
+        const r = await ctx.getEntity('중심 표식을 추가할 원 또는 호 선택:', undefined, VP_PICK);
         if (!('handle' in r)) return;
-        const c = roundOf(st.doc.entityIndex.get(r.handle), r.point);
+        const vx = pickedViewport(app, r);
+        const on = roundOf(st.doc.entityIndex.get(r.handle), r.viewport?.model ?? r.point);
+        const c = on && vx ? { ...circleToPaper(vx, on), z: 0 } : on;
         if (!c) {
           ctx.print('원 또는 호를 선택하십시오.', 'err');
           continue;
@@ -522,10 +526,11 @@ export function registerAnnot2Misc(app: App): void {
       const s = centerSettings(app);
       const pickLine = async (prompt: string): Promise<[Pt, Pt] | null> => {
         for (;;) {
-          const r = await ctx.getEntity(prompt);
+          const r = await ctx.getEntity(prompt, undefined, VP_PICK);
           if (!('handle' in r)) return null;
-          const l = straightOf(st.doc.entityIndex.get(r.handle), r.point);
-          if (l) return l;
+          const vx = pickedViewport(app, r);
+          const l = straightOf(st.doc.entityIndex.get(r.handle), r.viewport?.model ?? r.point);
+          if (l) return vx ? [modelToPaperVp(vx, l[0]), modelToPaperVp(vx, l[1])] : l;
           ctx.print('선 또는 폴리선의 직선 세그먼트를 선택하십시오.', 'err');
         }
       };

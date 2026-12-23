@@ -17,10 +17,11 @@
  * (곡선 쌍마다 온 곡선을 견주면 커서 둘레에 타원 60개가 있을 때 한 번에 0.27초).
  */
 import type { CadDocument } from '../core/model';
-import { type LinePiece, type Piece, pieceAt, pieceD1, pieceNearest } from '../edit/geom/curve';
+import { type LinePiece, type Piece, pieceAt, pieceD1, pieceNearest, pieceSize } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
+import { type BoxTree, boxTree, pdfPiecesIn } from '../edit/pdfsnap';
 import type { Picker } from './pick';
 import { type EntityPiece, type Pieces, cellPieces, extentOfPiece, pickPieces, seenOn } from './snap-app';
 import type { OverlayGeom, Pt } from './view';
@@ -57,6 +58,8 @@ interface Shape {
   /** list 가운데 끝없는 선 */
   endless: Boxed[];
   fuzz: number;
+  /** 다중 삽입의 칸을 더하기 전의 list */
+  own: Boxed[];
 }
 
 /** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다). 다중 삽입이 든 것은 마지막으로 본 네모의 칸까지 담은 것도 */
@@ -98,7 +101,7 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
     const found: Pieces = { items: [], cells: [] };
     if (e) pickPieces(doc, picker, e, r, found);
     const list = found.items.map(boxed);
-    shape = { list, endless: list.filter(isEndless), cells: found.cells, fuzz: fuzzOf(geo) };
+    shape = { list, endless: list.filter(isEndless), cells: found.cells, fuzz: fuzzOf(geo), own: list };
     cache.set(geo, shape);
   }
   if (!shape.cells.length) return shape;
@@ -110,7 +113,7 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
     shape.at = key;
     shape.near = near;
   }
-  return { list: shape.near!, endless: shape.near!.filter(isEndless), fuzz: shape.fuzz };
+  return { list: shape.near!, endless: shape.near!.filter(isEndless), fuzz: shape.fuzz, own: shape.list };
 }
 
 const isEndless = ({ pc }: Boxed): boolean => pc.k === 'line' && !!(pc.inf0 || pc.inf1);
@@ -127,6 +130,35 @@ function onEndless(pc: Piece, q: Pt): boolean {
 }
 
 const boxed = (f: EntityPiece): Boxed => ({ ...f, box: extentOfPiece(f.pc).box });
+
+/** 조각을 이만큼 넘게 지닌 객체는 상자 나무로 찾는다: 커서를 움직일 때마다 블록의 조각을 모두 훑지 않게 */
+const MANY = 64;
+const trees = new WeakMap<Boxed[], { tree: BoxTree; items: Boxed[]; lines: Boxed[] }>();
+/** 조각을 모두 덮는 상자(타원 · 스플라인의 box는 꺾은선의 것이라 곡선이 크기의 1/10,000까지 나간다) */
+function cover({ pc, box }: Boxed): Box {
+  const pad = pc.k === 'ell' || pc.k === 'nurbs' ? pieceSize(pc) * 1.1e-4 : 0;
+  return pad ? { minX: box.minX - pad, minY: box.minY - pad, maxX: box.maxX + pad, maxY: box.maxY + pad } : box;
+}
+
+/** 객체의 조각 가운데 점 p에서 reach 안의 네모에 상자가 닿는 것(끝없는 선은 모두). 상자를 본 수는 work에 더한다 */
+export function piecesNear(doc: CadDocument, picker: Picker, handle: string, p: Pt, reach: number, work?: { boxes: number }): EntityPiece[] {
+  const r = around(p, reach);
+  const { list, own } = shapeOf(doc, picker, handle, r);
+  const near = (b: Boxed): boolean => {
+    if (work) work.boxes++;
+    const { minX, minY, maxX, maxY } = cover(b);
+    return minX <= r[2] && maxX >= r[0] && minY <= r[3] && maxY >= r[1];
+  };
+  if (own.length <= MANY) return list.filter(near);
+  let known = trees.get(own);
+  if (!known) {
+    const items = own.filter((b) => !isEndless(b));
+    trees.set(own, (known = { tree: boxTree(items.length, (i) => cover(items[i]!)), items, lines: own.filter(isEndless) }));
+  }
+  const { ids, seen } = pdfPiecesIn(known.tree, r, Infinity);
+  if (work) work.boxes += seen;
+  return [...ids.sort((a, b) => a - b).map((i) => known.items[i]!), ...known.lines, ...list.slice(own.length).filter(near)];
+}
 
 /** 조각으로 셈하는 객체 */
 const SHAPED = new Set(['LINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT']);
@@ -416,8 +448,11 @@ export function rawPiece(segs: readonly number[], i: number, handle: string): Ne
   return { pc: { k: 'line', a: { x: segs[i * 4]!, y: segs[i * 4 + 1]! }, b: { x: segs[i * 4 + 2]!, y: segs[i * 4 + 3]! } }, handle, segs: [i], ts: [0.5], sag: 0 };
 }
 
-/** 기준점에서 조각에 내린 수선의 발(곡선 범위 안). 타원·스플라인은 커서에 가까운 것 하나 */
-export function perpendicularFeet(pc: Piece, base: Pt, cursor: Pt): Pt[] {
+/**
+ * 기준점에서 조각에 내린 수선의 발(곡선 범위 안). 타원·스플라인은 커서의 가장 가까운 점에서 찾아간 것과, ts(커서 둘레의 현이 놓인 매개변수) 사이에 있는 것
+ * (772차 — 전에는 앞의 것뿐이라, 거기서 조준창 밖의 다른 발로 가 버리면 조준창 안의 발을 잡지 못했다)
+ */
+export function perpendicularFeet(pc: Piece, base: Pt, cursor: Pt, ts: readonly number[] = []): Pt[] {
   if (pc.k === 'line') {
     const dx = pc.b.x - pc.a.x;
     const dy = pc.b.y - pc.a.y;
@@ -437,23 +472,43 @@ export function perpendicularFeet(pc: Piece, base: Pt, cursor: Pt): Pt[] {
     ].filter((q) => pieceNearest(pc, q).d <= 1e-9 * Math.max(1, pc.r));
   }
   // g(t) = (P − base)·D1 의 근(가까운 쪽·먼 쪽 수선 모두)
+  const from = [pieceNearest(pc, cursor).t];
+  const side = (t: number): number => {
+    const [P, D] = [pieceAt(pc, t), pieceD1(pc, t)];
+    return (P.x - base.x) * D.x + (P.y - base.y) * D.y;
+  };
+  const mids = [...ts].sort((a, b) => a - b);
+  for (let i = 1, g = mids.length > 1 ? side(mids[0]!) : 0; i < mids.length; i++) {
+    const h = side(mids[i]!);
+    if (g * h < 0) from.push((mids[i - 1]! + mids[i]!) / 2);
+    g = h;
+  }
+  const out: Pt[] = [];
+  for (const t of from) {
+    const q = footNear(pc, base, t);
+    if (q && !out.some((o) => Math.hypot(o.x - q.x, o.y - q.y) <= 1e-9 * (1 + Math.abs(q.x) + Math.abs(q.y)))) out.push(q);
+  }
+  return out;
+}
+
+/** 매개변수 t에서 뉴턴으로 찾아간 수선의 발 */
+function footNear(pc: Piece, base: Pt, t: number): Pt | null {
   const periodic = piecePeriodic(pc);
-  let t = pieceNearest(pc, cursor).t;
   for (let i = 0; i < 40; i++) {
     const P = pieceAt(pc, t);
     const D = pieceD1(pc, t);
     const E = pieceD2(pc, t);
     const w = { x: P.x - base.x, y: P.y - base.y };
     const dg = D.x * D.x + D.y * D.y + w.x * E.x + w.y * E.y;
-    if (!dg) return [];
+    if (!dg) return null;
     const dt = Math.max(-0.05, Math.min(0.05, -(w.x * D.x + w.y * D.y) / dg));
     t += dt;
     if (Math.abs(dt) < 1e-15) break;
   }
   if (periodic) t = ((t % 1) + 1) % 1;
-  if (!(t >= -1e-9 && t <= 1 + 1e-9)) return [];
+  if (!(t >= -1e-9 && t <= 1 + 1e-9)) return null;
   const q = pieceAt(pc, Math.min(1, Math.max(0, t)));
   const D = pieceD1(pc, Math.min(1, Math.max(0, t)));
   const w = { x: q.x - base.x, y: q.y - base.y };
-  return Math.abs(w.x * D.x + w.y * D.y) <= 1e-6 * Math.hypot(w.x, w.y) * Math.hypot(D.x, D.y) ? [q] : [];
+  return Math.abs(w.x * D.x + w.y * D.y) <= 1e-6 * Math.hypot(w.x, w.y) * Math.hypot(D.x, D.y) ? q : null;
 }

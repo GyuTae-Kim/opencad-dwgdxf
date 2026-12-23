@@ -16,6 +16,7 @@
  * 이 모듈은 형식과 작은 도우미만 두고 app.ts를 값으로 가져오지 않는다(기능 모듈과 app.ts 사이의 순환을 만들지 않는다).
  */
 import type { Entity } from '../core/model';
+import type { Piece } from '../edit/geom/curve';
 import type { Transaction } from '../edit/session';
 import type { DocState } from './docstate';
 import type { Acquired, TrackResult } from './tracking';
@@ -35,7 +36,7 @@ export interface ResolvedPoint {
    * z: 객체에 잡힌 스냅 점의 WCS Z(snapz.ts — 스냅의 Z를 받는 요청이 snapZ로 받는다).
    * viewport: 도면 공간에서 뷰포트에 보이는 모형 객체에 잡은 점이면 그 뷰포트 핸들과 모형 좌표(vpsnap.ts)
    */
-  snap: { p: Pt; kind: SnapKind; handle?: string; handle2?: string; on?: string[][]; deferred?: boolean; z?: number; viewport?: { handle: string; model: Pt } } | null;
+  snap: { p: Pt; kind: SnapKind; handle?: string; handle2?: string; on?: string[][]; deferred?: boolean; piece?: Piece; z?: number; viewport?: { handle: string; model: Pt } } | null;
   track?: TrackResult;
 }
 
