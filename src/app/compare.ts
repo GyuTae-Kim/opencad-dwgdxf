@@ -331,7 +331,7 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
   const src = [...chosen].map((h) => s.src.doc.entityIndex.get(h)!).filter((e) => !!e);
   const list = src.map((e) => stripEntity(structuredClone(e)));
   const naming = importNaming(s.src.doc, st.doc, s.settings.tolerance);
-  const deps = importDependencies(st, s.src.doc, list, naming);
+  const deps = importDependencies(st, s.src.doc, list, naming, { entities: src, objects: s.src.doc.objects });
   if (deps.length) st.session.commit({ label: 'COMPAREIMPORT', ops: deps, group: ctx.group });
   st.selection.clear();
   // 붙여넣기(PASTECLIP)처럼 복사 결과로 넣는다(제자리, 치수 그림 블록은 이 도면의 치수 스타일로 다시 만든다). 주석 객체는 다른 도면

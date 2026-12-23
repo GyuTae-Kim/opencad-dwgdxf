@@ -3,7 +3,7 @@
  * AutoCAD는 블록(공간)에 그리기 순서 표(SORTENTSTABLE: 객체 핸들 → 정렬 핸들)가 있으면 목록 순서가 아니라 정렬 핸들 순서로 그린다
  * (표에 없는 객체는 자기 핸들). 렌더러(src/render/build.ts ordered)도 같다. 그래서 순서를 바꾸는 명령은 목록과 함께 표도 고쳐야 한다.
  */
-import type { CadDocument, DictionaryObject, Entity, SortEntsTableObject } from '../core/model';
+import type { BlockDef, CadDocument, DictionaryObject, Entity, SortEntsTableObject } from '../core/model';
 import type { EditOp } from './session';
 
 /** 블록 키(대문자 이름)의 그리기 순서 표. 없으면 null */
@@ -31,6 +31,13 @@ export function drawOrder(doc: CadDocument, blockKey: string, list: readonly Ent
   const keyed = list.map((e, i) => ({ e, v: key(map.get(e.handle.toUpperCase()) ?? e.handle), i }));
   keyed.sort((a, b) => (a.v < b.v ? -1 : a.v > b.v ? 1 : a.i - b.i));
   return keyed.map((k) => k.e);
+}
+
+/** 배치를 복사할 때 넣을 객체들: 그리는 차례로(새 배치에는 표가 없다 — 764차), 용지 뷰포트는 늘 처음 */
+export function layoutDrawOrder(doc: CadDocument, src: BlockDef): Entity[] {
+  const list = drawOrder(doc, src.name, src.entities);
+  const paper = list.findIndex((e) => e.type === 'VIEWPORT' && e.id === 1);
+  return paper > 0 ? [list[paper]!, ...list.slice(0, paper), ...list.slice(paper + 1)] : list;
 }
 
 /**
@@ -70,4 +77,21 @@ export function sortentsInsertOp(doc: CadDocument, blockKey: string, entity: Ent
   const visual = drawOrder(doc, blockKey);
   const i = Math.max(0, Math.min(visual.length, at));
   return sortentsOp(doc, blockKey, [...visual.slice(0, i), entity, ...visual.slice(i)]);
+}
+
+/**
+ * 한 블록의 객체 핸들을 그리는 차례로(764차 — 사본끼리의 위아래가 원본과 같게). 고르기 모음은 고른 차례라, 가림막 뒤의 글자를 먼저 고르고
+ * 복사하면 사본의 가림막이 글자를 덮었다. indexOf = 블록 안의 자리(편집 세션의 ownerIndex). 이미 맞으면 받은 배열 그대로
+ */
+export function handlesInDrawOrder(doc: CadDocument, blockKey: string, handles: string[], indexOf: (h: string) => number): string[] {
+  if (handles.length < 2) return handles;
+  const at = handles.map(indexOf);
+  const t = sortentsTable(doc, blockKey);
+  if (!t?.entries.length) {
+    if (at.every((v, i) => !i || v >= at[i - 1]!)) return handles;
+    return handles.map((_, i) => i).sort((a, b) => at[a]! - at[b]!).map((i) => handles[i]!);
+  }
+  const map = new Map(t.entries.map((x) => [x.entity.toUpperCase(), x.sort]));
+  const keys = handles.map((h) => key(map.get(h.toUpperCase()) ?? h));
+  return handles.map((_, i) => i).sort((a, b) => (keys[a]! < keys[b]! ? -1 : keys[a]! > keys[b]! ? 1 : at[a]! - at[b]!)).map((i) => handles[i]!);
 }

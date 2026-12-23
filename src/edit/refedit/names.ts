@@ -10,6 +10,8 @@ import type { AttribEntity, BlockDef, BlockRecord, CadDocument, DimStyle, Entity
 import { normalizeHandle, tableKey } from '../../core/model';
 import type { EditOp } from '../session';
 import { DefinitionCopier } from '../layertools/clone';
+import { drawOrder } from '../draworder';
+import { noteCarry } from '../util/carry';
 
 export type NameKind = 'layer' | 'linetype' | 'textStyle' | 'dimStyle' | 'block';
 export type NameMapper = (kind: NameKind, name: string) => string;
@@ -286,7 +288,8 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
     };
     // 블록 안 객체 먼저 이름을 맞춘다(재귀 — 만든 것으로 표시해 두었으니 순환해도 멈춘다)
     const entities: Entity[] = [];
-    for (const e of s.entities) {
+    // 그리기 순서 표는 옮기지 않으므로 그리는 차례로 넣는다(764차)
+    for (const e of drawOrder(src, sk, s.entities)) {
       const c = entity(e);
       if (!c) continue;
       c.owner = rec.handle;
@@ -322,6 +325,8 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
       // 치수 블록이 없으면 치수 생성기가 다시 만든다
       c.block = b ?? '';
     }
+    // 자르기는 확정 고리가 옮긴다(app/carry.ts, 764차)
+    noteCarry(c, e, src.objects, true);
     strip(c);
     c.handle = newHandle();
     c.owner = undefined;

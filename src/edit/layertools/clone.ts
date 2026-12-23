@@ -36,6 +36,7 @@ import { isLayoutBlock } from '../session';
 import { listMLineStyles, mlineStyleDictionary } from '../mline/style';
 import { cloneTableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from '../table/style';
 import { mapTableTextStyles } from '../table/entity';
+import { drawOrder, layoutDrawOrder } from '../draworder';
 import { addLeaderReactors } from '../util/leadercopy';
 import { relinkClip } from '../geom/vpframe';
 import { copyXclip } from '../xclip';
@@ -531,7 +532,8 @@ export class DefinitionCopier {
     const srcRec = this.src.blockRecords.get(key);
     for (const h of [srcRec?.handle, def.recordHandle]) if (h) this.handles.set(normalizeHandle(h), recH);
     this.remember('block', name, newName, recH);
-    const ents = this.entities(def.entities, recH, false);
+    // 그리기 순서 표는 옮기지 않으므로 그리는 차례로 넣는다(764차)
+    const ents = this.entities(drawOrder(this.src, key, def.entities), recH, false);
     const record: BlockRecord = srcRec
       ? { ...structuredClone(srcRec), name: newName, handle: recH }
       : { name: newName, handle: recH, flags: def.flags & 1, insertUnits: 0, explodable: true, scalable: true };
@@ -579,8 +581,8 @@ export class DefinitionCopier {
     return out;
   }
 
-  /** 객체 하나를 이 도면용으로 복사(새 핸들). 옮길 수 없는 객체(파일을 가리키는 이미지 등)는 null */
-  entity(e: Entity, owner: string): Entity | null {
+  /** 객체 하나를 이 도면용으로 복사(새 핸들). 옮길 수 없는 객체(파일을 가리키는 이미지 등)는 null. clips = 이 참조의 자르기도 만들지 */
+  entity(e: Entity, owner: string, clips = true): Entity | null {
     if ((e.type === 'IMAGE' && e.imageDef) || ((e.type === 'PDFUNDERLAY' || e.type === 'DWFUNDERLAY' || e.type === 'DGNUNDERLAY') && e.definition)) {
       this.skip(e.type);
       return null;
@@ -620,7 +622,7 @@ export class DefinitionCopier {
         });
         {
           // 자르기(XCLIP)도 함께(763차 — 전에는 결합·붙여넣기·다른 도면의 블록 들여오기가 자르기를 떨어뜨려 통째로 보였다)
-          const clip = copyXclip(this.src, e as typeof c, c.handle, this.newHandle);
+          const clip = clips ? copyXclip(this.src, e as typeof c, c.handle, this.newHandle) : null;
           if (clip) {
             c.xdict = clip.xdict;
             this.ops.push(...clip.ops);
@@ -969,7 +971,7 @@ export class DefinitionCopier {
     const layoutH = this.newHandle();
     if (srcBlock?.recordHandle) this.handles.set(normalizeHandle(srcBlock.recordHandle), recH);
     if (l.handle) this.handles.set(normalizeHandle(l.handle), layoutH);
-    const ents = srcBlock ? this.entities(srcBlock.entities, recH, true) : [];
+    const ents = srcBlock ? this.entities(layoutDrawOrder(this.src, srcBlock), recH, true) : [];
     if (this.tabOrder < 0) this.tabOrder = Math.max(0, ...this.dst.layouts.map((x) => x.tabOrder));
     this.tabOrder++;
     const proto: Layout = { ...structuredClone(l), handle: layoutH, blockRecord: recH, blockName, tabOrder: this.tabOrder };

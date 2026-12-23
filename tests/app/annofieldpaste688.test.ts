@@ -11,6 +11,7 @@
  * - 세는 길: 687차 clipreps687(두 도면·`feed`·주석 문자 차림), 필드 차림은 tests/dxf/field.fixture.ts 꼴(확장 사전 → ACAD_FIELD 사전 → TEXT → FIELD)
  * - 고치기 전 9 가운데 1 틀림: 붙여넣기 (ㄱ)~(ㅅ)는 687차 뒤 이미 맞음(가드 — 687차 전 같은 도면 길은 (ㅇ)처럼 원본 필드를 함께 쥠), (ㅈ) COPY는
  *   `cloneChain`이 ACAD_FIELD를 원본 핸들로 이어 함께 쥠 → 688차 고침(관리자 밖 항목은 잇지 않음 — (ㅇ)도 함께)
+ * - 764차: 같은 도면의 사본은 필드를 버리지 않고 제 것(새 핸들)을 받는다 — 원본과 함께 쥐지 않는 것은 그대로다. 다른 도면에는 여전히 옮기지 않는다
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DictionaryObject, Entity, FieldObject, GenericObject } from '../../src/core/model';
@@ -208,7 +209,7 @@ async function paste(t: Two, st: DocState): Promise<string[]> {
 const MGR = 'ACDBCONTEXTDATAMANAGER';
 
 describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원본 필드를 함께 쥐지 않고 주석 아닌 문자 사본과 같다', () => {
-  it('(ㄱ) 같은 도면 COPYCLIP → PASTECLIP 주석 TEXT + ACAD_FIELD → 사본은 관리자만, 원본 필드 그대로', async () => {
+  it('(ㄱ) 같은 도면 COPYCLIP → PASTECLIP 주석 TEXT + ACAD_FIELD → 사본은 관리자와 제 필드(764차), 원본 필드 그대로', async () => {
     let src = '';
     const t = setup((x) => {
       src = textIn(x.a, 'TEXT', 0, ['1:1', '1:2']);
@@ -220,10 +221,10 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(made.length, '붙인 문자 하나(시험 전제)').toBe(1);
     const r = seen('(ㄱ)', t.a, made[0]!, { st: t.a, hd: src });
     expect(names(t.a, made[0]!)).toEqual(['1:1', '1:2']);
-    expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: true, template: null });
+    expect({ ...r, field: !!r.field }).toEqual({ text: VALUE, keys: ['ACAD_FIELD', MGR], field: true, shared: false, origAlive: true, template: null });
   });
 
-  it('(ㄴ) 같은 꼴 MTEXT → 사본은 관리자만, 원본 필드 그대로', async () => {
+  it('(ㄴ) 같은 꼴 MTEXT → 사본은 관리자와 제 필드(764차), 원본 필드 그대로', async () => {
     let src = '';
     const t = setup((x) => {
       src = textIn(x.a, 'MTEXT', 0, ['1:1', '1:2']);
@@ -235,7 +236,7 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(made.length).toBe(1);
     const r = seen('(ㄴ)', t.a, made[0]!, { st: t.a, hd: src });
     expect(names(t.a, made[0]!)).toEqual(['1:1', '1:2']);
-    expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: true, template: null });
+    expect({ ...r, field: !!r.field }).toEqual({ text: VALUE, keys: ['ACAD_FIELD', MGR], field: true, shared: false, origAlive: true, template: null });
   });
 
   it('(ㄷ) 다른 도면 PASTECLIP → 사본은 관리자만(666차부터 같음)', async () => {
@@ -254,7 +255,7 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: true, template: null });
   });
 
-  it('(ㄹ) 같은 도면 CUTCLIP → PASTECLIP → 사본은 관리자만', async () => {
+  it('(ㄹ) 같은 도면 CUTCLIP → PASTECLIP → 사본은 관리자와 제 필드(764차)', async () => {
     let src = '';
     const t = setup((x) => {
       src = textIn(x.a, 'TEXT', 0, ['1:1', '1:2']);
@@ -267,7 +268,7 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(made.length).toBe(1);
     const r = seen('(ㄹ)', t.a, made[0]!, null);
     expect(names(t.a, made[0]!)).toEqual(['1:1', '1:2']);
-    expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: null, template: null });
+    expect({ ...r, field: !!r.field }).toEqual({ text: VALUE, keys: ['ACAD_FIELD', MGR], field: true, shared: false, origAlive: null, template: null });
   });
 
   it('(ㅁ) 대조 — 필드 없는 주석 TEXT 같은 도면 붙여넣기 → 관리자만', async () => {
@@ -280,7 +281,7 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: false, template: null });
   });
 
-  it('(ㅂ) 대조 — 필드 있는 주석 아닌 TEXT 같은 도면 붙여넣기 → 확장 사전 없음(ACAD_FIELD 버림), 원본 필드 그대로', async () => {
+  it('(ㅂ) 대조 — 필드 있는 주석 아닌 TEXT 같은 도면 붙여넣기 → 사본은 제 필드(764차 — 전에는 버림), 원본 필드 그대로', async () => {
     let src = '';
     const t = setup((x) => {
       src = textIn(x.a, 'TEXT', 0, []);
@@ -291,7 +292,7 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     const made = await paste(t, t.a);
     expect(made.length).toBe(1);
     const r = seen('(ㅂ)', t.a, made[0]!, { st: t.a, hd: src });
-    expect(r).toEqual({ text: VALUE, keys: [], field: null, shared: false, origAlive: true, template: null });
+    expect({ ...r, field: !!r.field }).toEqual({ text: VALUE, keys: ['ACAD_FIELD'], field: true, shared: false, origAlive: true, template: null });
   });
 
   it('(ㅅ) 앱 필드(OPENCAD_FIELD) 주석 TEXT 같은 도면 붙여넣기 → 템플릿이 사본에 따라감', async () => {
@@ -345,6 +346,6 @@ describe('688차 ⓪: 필드 붙은 주석 문자 붙여넣기 — 사본은 원
     expect(made.length, '복사본 하나(시험 전제)').toBe(1);
     const r = seen('(ㅈ)', t.a, made[0]!, { st: t.a, hd: src });
     expect(names(t.a, made[0]!)).toEqual(['1:1', '1:2']);
-    expect(r).toEqual({ text: VALUE, keys: [MGR], field: null, shared: false, origAlive: true, template: null });
+    expect({ ...r, field: !!r.field }).toEqual({ text: VALUE, keys: ['ACAD_FIELD', MGR], field: true, shared: false, origAlive: true, template: null });
   });
 });

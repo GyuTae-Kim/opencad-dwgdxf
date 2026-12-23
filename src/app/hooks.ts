@@ -11,7 +11,7 @@
  *  - App.gripMenuProviders  다기능 그립: 커서를 올리거나 오른쪽 클릭한 그립의 메뉴 항목 — 정점 추가·제거, 호로 변환, 길이 조정
  *  - App.commandFallbacks   등록되지 않은 이름을 명령행에 쳤을 때(알 수 없는 명령 안내보다 먼저) — 시스템 변수 이름 바로 입력
  *  - App.contextMenuProviders 도면 영역 오른쪽 클릭 메뉴(기본·편집·명령 모드)에 항목 더하기
- *  - App.commitHooks        편집 확정 직전(before)·직후(after) — 주석 축척(before), 도면층 이전·연관 배열 경로 따라가기(after)
+ *  - App.commitHooks        편집 확정 직전(before, 모두 끝난 뒤 settle)·직후(after) — 주석 축척(before), 복사본에 딸린 것(before·settle), 도면층 이전·연관 배열 경로 따라가기(after)
  *
  * 이 모듈은 형식과 작은 도우미만 두고 app.ts를 값으로 가져오지 않는다(기능 모듈과 app.ts 사이의 순환을 만들지 않는다).
  */
@@ -172,6 +172,8 @@ export interface CommitHook {
   readonly name: string;
   /** 확정 직전: 트랜잭션을 고쳐 돌려준다(새 주석 객체에 축척 레코드 붙이기 등). 앞 고리가 고친 것을 받는다 */
   before?(st: DocState, tx: Transaction): Transaction;
+  /** 모든 before가 끝난 뒤, 적용하기 전(764차 — 다른 고리가 만든 확장 사전에 이어 붙이기) */
+  settle?(st: DocState, tx: Transaction): Transaction;
   /** 확정 뒤(문서·화면에 적용한 다음): 적용한 트랜잭션을 본다. 여기서 다시 확정해도 된다(그 확정도 모든 고리를 거친다) */
   after?(st: DocState, tx: Transaction): void;
 }
@@ -192,6 +194,7 @@ export function bindCommitHooks(host: { readonly commitHooks: readonly CommitHoo
   const s = st.session;
   s.beforeCommit = (tx) => {
     for (const h of host.commitHooks) if (h.before) tx = h.before(st, tx);
+    for (const h of host.commitHooks) if (h.settle) tx = h.settle(st, tx);
     return tx;
   };
   s.afterCommit = (tx) => {

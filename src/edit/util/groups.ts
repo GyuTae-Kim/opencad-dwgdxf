@@ -185,3 +185,32 @@ export function expandByGroups(doc: CadDocument, handles: readonly string[]): st
   }
   return out;
 }
+
+/**
+ * 그룹을 통째로 복사했으면 사본도 그룹으로(764차 — Autodesk 도움말 "Have You Tried: Groups": 그룹의 사본도 따로 된 그룹이다). 이름은 이름 없는
+ * 그룹(*A1 …), 설명과 고르기 설정은 원본대로. 일부만 복사한 그룹은 만들지 않는다. copies = 원본 핸들 → 사본 핸들들(배열은 여럿)
+ */
+export function copyGroupsOps(doc: CadDocument, copies: ReadonlyMap<string, readonly string[]>, newHandle: () => string): EditOp[] {
+  const dict = groupDictionary(doc);
+  if (!dict) return [];
+  const ops: EditOp[] = [];
+  const list = listGroups(doc);
+  const used = new Set(list.map((g) => g.name.toUpperCase()));
+  const entries = new Map(dict.entries);
+  let n = 1;
+  for (const { group } of list) {
+    if (!group.entities.length || group.entities.some((h) => !copies.has(normalizeHandle(h)))) continue;
+    const parts = group.entities.map((h) => copies.get(normalizeHandle(h))!);
+    const times = parts.reduce((m, p) => Math.min(m, p.length), Infinity);
+    for (let k = 0; k < times; k++) {
+      while (used.has(`*A${n}`)) n++;
+      const name = `*A${n++}`;
+      const handle = newHandle();
+      entries.set(name, handle);
+      const after: GroupObject = { type: 'GROUP', handle, owner: dict.handle, reactors: [dict.handle], description: group.description, unnamed: true, selectable: group.selectable, entities: parts.map((p) => p[k]!) };
+      ops.push({ kind: 'object', key: handle, before: null, after });
+    }
+  }
+  if (ops.length) ops.push({ kind: 'object', key: dict.handle, before: dict, after: { ...dict, entries } });
+  return ops;
+}

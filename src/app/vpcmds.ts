@@ -15,6 +15,8 @@ import { packLw, packLwPoints } from '../core/lwpoly';
 import { ft } from './filetext';
 import { paperToModel, viewCenterFor } from '../edit/viewtools/vpsync';
 import { VP_NONRECT } from '../edit/geom/vpframe';
+import { handlesInDrawOrder } from '../edit/draworder';
+import { noteCarry } from '../edit/util/carry';
 import { registerViewportClip } from './vpclip';
 
 type Pt = { x: number; y: number };
@@ -470,13 +472,14 @@ export function registerViewportCommands(app: App): void {
       const adds: EditOp[] = [];
       const src = st.doc.blocks.get(fromKey)?.entities ?? [];
       let n = 0;
-      for (const h of hs) {
+      for (const h of handlesInDrawOrder(st.doc, fromKey, hs, (x) => st.session.ownerIndex(x))) {
         const e = st.doc.entityIndex.get(h);
         if (!e || e.type === 'VIEWPORT') continue;
         const res = transformEntity(e, m, st.doc);
         const t = res.replace?.[0];
         if (!t) continue;
         const c = { ...t, handle: st.session.newHandle(), owner: toBlock?.recordHandle, paperSpace: fromModel ? true : undefined } as Entity;
+        noteCarry(c, e);
         delete (c as { xdict?: unknown }).xdict;
         delete (c as { reactors?: unknown }).reactors;
         delete (c as { dwgRaw?: unknown }).dwgRaw;

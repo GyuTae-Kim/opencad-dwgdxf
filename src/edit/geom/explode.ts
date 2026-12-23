@@ -45,6 +45,7 @@ import { isNaturalExt, isPlanarExt, ocsToWcs, planProj, planZ, wcsToOcs } from '
 import { transformEntity } from './transform';
 import { type EditResult, MSG, type TransformOptions, allocBlockName } from './types';
 import { dropExplodeSources, mapBlockContents } from './xannot';
+import { drawOrder } from '../draworder';
 import { metrics, mtextDir } from './xtext';
 import { mlineDrawing } from '../mline/draw';
 import { toleranceLayout } from '../annot/tolerance';
@@ -274,7 +275,8 @@ function explodeInsert(e: InsertEntity, doc: CadDocument, partial: boolean, attr
   const dynRep = /^\*U/i.test(e.block);
   // EXPLODE(definitions)는 블록 정의의 ATTDEF를 모두 그대로 옮긴다(상수·숨김 깃발 포함 — 정의는 태그로 보인다)
   const defs = attribs === 'definitions';
-  const all = b.entities.filter((c) => (defs || !(c.type === 'ATTDEF' && !((c as AttribEntity).attFlags & 2))) && !(dynRep && c.invisible));
+  // 블록에 그리기 순서 표가 있으면 그 차례로 꺼낸다(표는 블록의 것이라 새 자리에 없다 — 764차)
+  const all = drawOrder(doc, e.block, b.entities).filter((c) => (defs || !(c.type === 'ATTDEF' && !((c as AttribEntity).attFlags & 2))) && !(dynRep && c.invisible));
   const opt: TransformOptions = { mirrorText: true, exact: true, mirrorHatch: true, dz: planZ(e.extrusion, e.insert.z) - b.basePoint.z * sz };
   const blocks: NonNullable<EditResult['blocks']> = [];
   // 가로세로 축척이 다른 참조 속의 돌린 참조는 기울어져 축척과 회전으로 나타낼 수 없다 → 익명 블록 *E에 모아 같은 축척으로 참조하고, 그런 것뿐이면
