@@ -247,19 +247,48 @@ export function massPropsOfGroups(groups: readonly (readonly RegionLoop[])[]): M
   };
 }
 
+/**
+ * 모서리의 끝점을 같은 점으로 보는 거리: 고리의 크기와 좌표의 반올림만큼(774차 — 전에는 좌표의 백만분의 1이라, 좌표가 4,000,000인 측량 도면에서는
+ * 4만큼 떨어진 끝도 같은 점이어서 그보다 작은 영역을 잴 수 없었다)
+ */
+function joinTol(wires: readonly (readonly { x: number; y: number }[])[], rel = 1e-6): number {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const w of wires)
+    for (const p of w) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y);
+      y1 = Math.max(y1, p.y);
+    }
+  return rel * Math.max(1, x1 - x0, y1 - y0) + 1e-13 * Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1));
+}
+
+/** 남은 모서리 list 가운데 한 끝이 end에 가장 가까운 것의 번호와 뒤집어야 하는지. tol 안에 없으면 null. 꼭 만나는 것이 나오면 더 보지 않는다 */
+function nextEdge<T, P>(list: readonly T[], ends: (t: T) => readonly [P, P], end: P, gap: (a: P, b: P) => number, tol: number): { k: number; rev: boolean } | null {
+  let best: { k: number; rev: boolean } | null = null;
+  let bd = Infinity;
+  for (let k = 0; k < list.length && bd > tol * 1e-3; k++) {
+    const [a, b] = ends(list[k]!);
+    const [da, db] = [gap(a, end), gap(b, end)];
+    if (Math.min(da, db) < bd) [best, bd] = [{ k, rev: db < da }, Math.min(da, db)];
+  }
+  return bd <= tol ? best : null;
+}
+
 /** REGION의 모서리 선(순서 없는 열린 선들)을 끝점끼리 이어 닫힌 고리들로 */
 export function wiresToRings(wires: readonly { x: number; y: number }[][], tol = 1e-6): number[][] {
   const left = wires.filter((w) => w.length >= 2).map((w) => w.map((p) => [p.x, p.y] as [number, number]));
   const rings: number[][] = [];
-  const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol * Math.max(1, Math.abs(a[0]), Math.abs(a[1]));
+  const reach = joinTol(wires, tol);
+  const gap = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const near = (a: [number, number], b: [number, number]) => gap(a, b) <= reach;
   while (left.length) {
     const chain = left.shift()!;
     for (let guard = 0; guard < 100000 && !near(chain[0]!, chain[chain.length - 1]!); guard++) {
-      const end = chain[chain.length - 1]!;
-      const i = left.findIndex((w) => near(w[0]!, end) || near(w[w.length - 1]!, end));
-      if (i < 0) break;
-      const w = left.splice(i, 1)[0]!;
-      const seg = near(w[0]!, end) ? w : [...w].reverse();
+      const next = nextEdge(left, (w) => [w[0]!, w[w.length - 1]!], chain[chain.length - 1]!, gap, reach);
+      if (!next) break;
+      const w = left.splice(next.k, 1)[0]!;
+      const seg = next.rev ? [...w].reverse() : w;
       pushAll(chain, seg.slice(1));
     }
     if (chain.length >= 4 && near(chain[0]!, chain[chain.length - 1]!)) rings.push(chain.slice(0, -1).flat());
@@ -458,10 +487,8 @@ export function regionGroups(e: { wires?: readonly { x: number; y: number }[][];
 function chainLoop(edges: readonly number[], wires: readonly { x: number; y: number }[][], curves: readonly (AcisCurve | null)[]): RegionLoop | null {
   const items = edges.map((i) => ({ i, w: wires[i]! })).filter((x) => x.w && x.w.length >= 2);
   if (!items.length) return null;
-  let size = 0;
-  for (const x of items) for (const p of x.w) size = Math.max(size, Math.abs(p.x), Math.abs(p.y));
-  const tol = 1e-6 * Math.max(1, size);
-  const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= tol;
+  const tol = joinTol(items.map((x) => x.w));
+  const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
   const acc = [0, 0, 0, 0, 0, 0, 0];
   const box = [Infinity, Infinity, -Infinity, -Infinity];
   const ring: number[] = [];
@@ -473,15 +500,15 @@ function chainLoop(edges: readonly number[], wires: readonly { x: number; y: num
   addEdge(acc, box, curves[first.i] ?? null, first.w, false, o);
   for (const p of first.w.slice(0, -1)) ring.push(p.x, p.y);
   while (items.length) {
-    const k = items.findIndex((x) => near(x.w[0]!, end) || near(x.w[x.w.length - 1]!, end));
-    if (k < 0) return null;
-    const x = items.splice(k, 1)[0]!;
-    const rev = !near(x.w[0]!, end);
+    const next = nextEdge(items, (x) => [x.w[0]!, x.w[x.w.length - 1]!], end, gap, tol);
+    if (!next) return null;
+    const { rev } = next;
+    const x = items.splice(next.k, 1)[0]!;
     const pts = rev ? [...x.w].reverse() : x.w;
     addEdge(acc, box, curves[x.i] ?? null, x.w, rev, o);
     for (const p of pts.slice(0, -1)) ring.push(p.x, p.y);
     end = pts[pts.length - 1]!;
   }
-  if (!near(start, end) || ring.length < 6) return null;
+  if (gap(start, end) > tol || ring.length < 6) return null;
   return { ring, v: acc, o, box: box as [number, number, number, number] };
 }

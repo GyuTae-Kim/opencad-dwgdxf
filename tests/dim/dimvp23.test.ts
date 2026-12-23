@@ -2,10 +2,10 @@
  * 23차: 도면 공간의 다른 치수에 뷰포트 안 모형 객체.
  * 도움말 "To Set Dimension Scale for Creating Dimensions in a Layout"(도면 공간에서 모형 공간 점에 객체 스냅으로 잡거나 객체를 바로 골라
  * 모형 공간 값의 치수를 만든다), DIMLFAC(반지름·지름·좌표를 포함한 모든 선형 치수 거리에 곱하고, 각도 치수에는 효과가 없다).
- * MEASUREGEOM 거리는 21·22차 그대로(도움말에 도면 공간의 투영 이야기가 없다 — 23차에 DIST의 투영을 붙였다가 리뷰 뒤 되돌렸다).
+ * MEASUREGEOM 거리도 774차부터 DIST와 같은 투영 거리(23차에는 붙였다가 리뷰 뒤 되돌려, 같은 두 점의 답이 두 명령에서 축척만큼 달랐다).
  * - 순수 함수: 뷰포트 안 모형 객체 고르기(단일 뷰포트·도면층·겹친 자리), 원·호·형상의 종이 변환(비틀기)
  * - 진짜 App: DIMRADIUS·DIMDIAMETER·DIMARC(부분 포함)·DIMANGULAR(호·두 선·원·정점)·DIMORDINATE·DIMLINEAR <객체 선택>,
- *   배치 객체가 먼저, 겹친 뷰포트, 모형 공간(그대로 연관), 고를 때 강조, MEASUREGEOM 거리는 그대로(두 점·다중 점)
+ *   배치 객체가 먼저, 겹친 뷰포트, 모형 공간(그대로 연관), 고를 때 강조, MEASUREGEOM 거리(두 점·다중 점)
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ArcEntity, CircleEntity, DimensionEntity, Entity, LineEntity, Vec3, ViewportEntity } from '../../src/core/model';
@@ -442,12 +442,12 @@ describe('도면 공간 각도·세로좌표·선형 <객체 선택>(진짜 App)
   });
 });
 
-describe('도면 공간 MEASUREGEOM 거리(진짜 App) — 21·22차 그대로', () => {
-  // 23차에 DIST의 투영을 붙였다가 리뷰 뒤 되돌렸다: 도움말 MEASUREGEOM에는 도면 공간의 투영 이야기가 없고
-  // "AREA·DIST·MASSPROP과 같은 계산을 많이 한다"는 한 문장뿐이라 21차 결정(도면 공간 거리)을 뒤집기에 근거가 약하다
+describe('도면 공간 MEASUREGEOM 거리(진짜 App) — DIST와 같다(774차)', () => {
+  // 도움말 MEASUREGEOM은 도면 공간의 투영을 말하지 않고 "AREA·DIST·MASSPROP과 같은 계산을 많이 한다"고만 적는다. 23차에는 근거가 약하다고
+  // 도면 공간 거리로 되돌렸지만, 같은 두 점의 답이 두 명령에서 다르지 않게 DIST를 따른다
   const result = (h: ReturnType<typeof setup>) => h.out().filter((t) => /^(거리|X 증분) =/.test(t));
 
-  it('뷰포트 안 모형 끝점 자리를 눌러도 모형 객체에 스냅하지 않고 도면 공간 거리', async () => {
+  it('뷰포트 안 모형 끝점에 스냅한 두 점은 모형의 거리', async () => {
     const h = setup('measure');
     h.viewport(VP, 0.1, C);
     h.add(line3(V(0, 0), V(1000, 0)));
@@ -455,13 +455,13 @@ describe('도면 공간 MEASUREGEOM 거리(진짜 App) — 21·22차 그대로',
     await settle();
     await h.at(P(150.5, 120.2));
     await h.at(P(250.5, 120.2));
-    expect(result(h)).toEqual(['거리 = 100.0000 mm,  XY 평면에서의 각도 = 0°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 100.0000,  Y 증분 = 0.0000,  Z 증분 = 0.0000']);
-    expect(h.cmd.lines.at(-1)!.measure!.value).toBe('100.0000 mm');
+    expect(result(h)).toEqual(['거리 = 1000.0000 mm,  XY 평면에서의 각도 = 0°,  XY 평면으로부터의 각도 = 0°', 'X 증분 = 1000.0000,  Y 증분 = 0.0000,  Z 증분 = 0.0000']);
+    expect(h.cmd.lines.at(-1)!.measure!.value).toBe('1000.0000 mm');
     await h.type('X');
     expect(h.app.busyCommand).toBeFalsy();
   });
 
-  it('다중 점(M)도 누른 도면 공간 점 그대로 누적', async () => {
+  it('다중 점(M)도 모형의 거리를 누적', async () => {
     const h = setup('measure');
     h.viewport(VP, 0.1, C);
     h.add(line3(V(0, 0), V(1000, 0)));
@@ -473,8 +473,7 @@ describe('도면 공간 MEASUREGEOM 거리(진짜 App) — 21·22차 그대로',
     await h.at(P(250.4, 119.6));
     await h.at(P(250.3, 170.4));
     await h.type('');
-    const paper = Math.hypot(250.4 - 150.5, 119.6 - 120.2) + Math.hypot(250.3 - 250.4, 170.4 - 119.6);
-    expect(h.out().filter((t) => t.startsWith('거리 =')).at(-1)).toBe(`거리 = ${paper.toFixed(4)} mm`);
+    expect(h.out().filter((t) => t.startsWith('거리 =')).at(-1)).toBe('거리 = 1500.0000 mm');
     await h.type('X');
   });
 });

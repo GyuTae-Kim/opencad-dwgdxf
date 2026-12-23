@@ -12,12 +12,12 @@
 import type { CadDocument, Entity, Vec3 } from '../core/model';
 import { type ExpandBudget, spendExpand } from '../core/limits';
 import { tableKey } from '../core/model';
-import { type Mat, apply, applyDir, identity, withOcs } from '../geom/matrix';
+import { type Mat, identity, withOcs } from '../geom/matrix';
 import { type Piece, pieceBox, pieceNearest, pieceSize } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
-import { mapNurbs } from '../edit/geom/nurbs';
 import { entityPath } from '../edit/geom/path';
+import { affinePiece, placedPieces } from '../edit/geom/placed';
 import { type BoxTree, boxTree } from '../edit/pdfsnap';
 import { xclipShows } from '../edit/xclip';
 import { type Cells, ENDLESS, type Extent, type Shows, type Step, bothShow, eachNear, latticeOf, showsAt } from './minsert';
@@ -25,6 +25,8 @@ import { type LayersNow, type Picker, type XrefPart, seenLayer } from './pick';
 import { type Look, blockMatrix, climb, kidsNear } from './snap-block';
 import type { RawSnap } from './snap';
 import type { Pt } from './view';
+
+export { affinePiece };
 
 /** 가상 교차점 후보 하나 */
 export interface AppPoint {
@@ -38,36 +40,6 @@ export interface AppPoint {
 interface OwnedPiece extends EntityPiece {
   /** 늘린 곡선에서 커서까지 거리 */
   d: number;
-}
-
-/** 4×4 변환의 평면도 부분(객체 Z에서) → 2D 아핀 [a, b, c, d, e, f] (x' = a·x + c·y + e) */
-function planAffine(m: Mat, z: number): [number, number, number, number, number, number] {
-  return [m[0]!, m[4]!, m[1]!, m[5]!, m[3]! + m[2]! * z, m[7]! + m[6]! * z];
-}
-
-/** 조각을 2D 아핀으로 옮긴다(호는 닮음이면 호, 아니면 타원호 — 둘 다 정확) */
-export function affinePiece(pc: Piece, A: readonly number[]): Piece {
-  const [a, b, c, d, e, f] = A as [number, number, number, number, number, number];
-  const P = (q: Pt) => ({ x: a * q.x + c * q.y + e, y: b * q.x + d * q.y + f });
-  const L = (q: Pt) => ({ x: a * q.x + c * q.y, y: b * q.x + d * q.y });
-  switch (pc.k) {
-    case 'line':
-      return { ...pc, a: P(pc.a), b: P(pc.b) };
-    case 'arc': {
-      const det = a * d - b * c;
-      const s = Math.sqrt(Math.abs(det));
-      const similar = Math.abs(a - (det < 0 ? -d : d)) <= 1e-12 * Math.max(1, s) && Math.abs(b - (det < 0 ? c : -c)) <= 1e-12 * Math.max(1, s);
-      if (similar && s > 0) {
-        const u = L({ x: Math.cos(pc.a0), y: Math.sin(pc.a0) });
-        return { ...pc, c: P(pc.c), r: pc.r * s, a0: Math.atan2(u.y, u.x), sw: det < 0 ? -pc.sw : pc.sw };
-      }
-      return { k: 'ell', c: P(pc.c), u: L({ x: pc.r, y: 0 }), v: L({ x: 0, y: pc.r }), t0: pc.a0, dt: pc.sw };
-    }
-    case 'ell':
-      return { ...pc, c: P(pc.c), u: L(pc.u), v: L(pc.v) };
-    case 'nurbs':
-      return { ...pc, n: mapNurbs(pc.n, (q) => ({ ...P(q), z: q.z })) };
-  }
 }
 
 /** 늘린 곡선(선 → 무한선, 호 → 원, 타원호 → 타원, 스플라인 그대로)에서 q까지 거리 */
@@ -242,48 +214,6 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
   }
   const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
   for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}) });
-}
-
-/**
- * 변환 m으로 놓은 객체의 평면도 조각. 기운 참조 안에서는 높이가 평면도의 자리를 옮긴다: 높이가 고르지 않은 선 · 스플라인과 기운 원도 그려진 자리에 놓는다
- * (772차 — 전에는 객체의 높이 하나로 옮겨, 그린 곡선과 어긋난 조각은 화면의 꺾은선으로 셈했다)
- */
-function placedPieces(e: Entity, m: Mat): Piece[] {
-  const moved = (o: Entity, at: Mat): Piece[] => {
-    const path = entityPath(o);
-    return path ? path.pieces.map((pc) => affinePiece(pc, planAffine(at, path.z))) : [];
-  };
-  if (!m[2] && !m[6]) return moved(e, m);
-  switch (e.type) {
-    case 'XLINE':
-    case 'RAY':
-      return entityPath({ ...e, base: apply(m, e.base.x, e.base.y, e.base.z), direction: applyDir(m, e.direction.x, e.direction.y, e.direction.z) })?.pieces ?? [];
-    case 'ELLIPSE': {
-      const [pc] = entityPath(e)?.pieces ?? [];
-      if (pc?.k !== 'ell') return [];
-      const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
-      const u = e.majorAxis;
-      return [
-        {
-          ...pc,
-          c: apply(m, e.center.x, e.center.y, e.center.z),
-          u: applyDir(m, u.x, u.y, u.z),
-          v: applyDir(m, (n.y * u.z - n.z * u.y) * e.ratio, (n.z * u.x - n.x * u.z) * e.ratio, (n.x * u.y - n.y * u.x) * e.ratio),
-        },
-      ];
-    }
-    case 'LINE':
-    case 'POLYLINE':
-    case 'SPLINE':
-      if (e.type === 'POLYLINE' && e.kind === '2d') break;
-      return (entityPath(e, true)?.pieces ?? []).map((pc) => {
-        if (pc.k === 'nurbs') return { ...pc, n: mapNurbs(pc.n, (q) => apply(m, q.x, q.y, q.z)) };
-        return pc.k === 'line' ? { ...pc, a: apply(m, pc.a.x, pc.a.y, pc.za), b: apply(m, pc.b.x, pc.b.y, pc.zb) } : pc;
-      });
-    default:
-  }
-  // 평면에 놓인 객체: 제 평면의 좌표에서 바로
-  return moved({ ...e, extrusion: undefined }, withOcs(m, e.extrusion));
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */

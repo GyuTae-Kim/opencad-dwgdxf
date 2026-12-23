@@ -117,13 +117,13 @@ afterEach(() => {
 describe('조회·측정 명령 묶음의 번역과 298차가 남긴 것(299차)', () => {
   it('명령행 입력 줄(앞 글 「… [」·옵션·뒤 글)이 네 언어 모두 한국어 없이 보이고, 고친 조각 낱말이 보인다', async () => {
     for (const [f, s] of [
-      ['app/commands.ts', "const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/종료(X)] <거리>:', { keywords: kws, snapZ: true });"],
-      ['app/commands.ts', "const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, keywords: [{ key: 'M', label: '다중 점' }] });"],
-      ['app/commands.ts', "const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:', kws);"],
+      ['app/commands.ts', "const r = await ctx.getPoint('첫 번째 점 지정 또는 [거리(D)/반지름(R)/각도(A)/면적(AR)/종료(X)] <거리>:', { keywords: kws, snapZ: true, viewportSnaps: true });"],
+      ['app/commands.ts', "const r2 = await ctx.getPoint('두 번째 점 지정 또는 [다중 점(M)]:', { base: base3(app, a), snapZ: true, viewportSnaps: true, keywords: [{ key: 'M', label: '다중 점' }] });"],
+      ['app/commands.ts', "const r = await ctx.getEntity('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:', kws, VP_PICK);"],
       ['app/commands.ts', "? `(${mode === 'A' ? '추가' : '빼기'} 모드) 첫 번째 구석점 지정 또는 [${kws.map((k) => `${k.label}(${k.key})`).join('/')}]:`"],
       ['app/commands.ts', ": '첫 번째 구석점 지정 또는 [객체(O)/면적 추가(A)/면적 빼기(S)] <객체(O)>:';"],
-      ['app/commands.ts', "const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:');"],
-      ['app/commands.ts', "const r2 = await ctx.getPoint(pts.length >= 6 ? '다음 점 지정 <합계>:' : '다음 점 지정:', {"],
+      ['app/commands.ts', "const er = await ctx.getEntity(mode ? `(${mode === 'A' ? '추가' : '빼기'} 모드) 객체 선택:` : '객체 선택:', undefined, VP_PICK);"],
+      ['app/commands.ts', "at = await ctx.getPoint(pts.length >= 6 ? '다음 점 지정 <합계>:' : '다음 점 지정:', {"],
       ['app/commands.ts', "const p1 = await needPoint(ctx, '각도의 첫 번째 끝점 지정:', v);"],
       // 490차: 스냅 이름을 화면 언어 낱말로 끼우고 언어를 바꾸면 다시 만듦(uiText·relabel — tests/calsnap490)
       ['app/util2-misc.ts', "const ask = (): string => (snap ? `>> ${uiText(SNAP_NAMES[snap] ?? k)} 선택:` : '>> 점 지정:');"],

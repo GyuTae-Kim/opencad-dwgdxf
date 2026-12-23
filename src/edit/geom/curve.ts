@@ -131,30 +131,48 @@ export const GL5 = [
   [0.906179845938664, 0.236926885056189],
 ] as const;
 
-function gaussLen(p: Piece, t0: number, t1: number, m: number): number {
+/** 빠르기 v의 a ~ b 적분(5점 가우스, 고른 칸 m개) */
+function gauss(v: (t: number) => number, a: number, b: number, m = 1): number {
   let L = 0;
-  const h = (t1 - t0) / m;
-  for (let i = 0; i < m; i++) {
-    const a = t0 + h * i;
-    const mid = a + h / 2;
-    for (const [x, w] of GL5) {
-      const d = pieceD1(p, mid + (x * h) / 2);
-      L += w * Math.hypot(d.x, d.y) * (h / 2);
-    }
-  }
-  return Math.abs(L);
+  const h = (b - a) / m;
+  for (let i = 0; i < m; i++) for (const [x, w] of GL5) L += w * v(a + h * (i + (x + 1) / 2)) * (h / 2);
+  return L;
 }
 
 /**
- * 가는 타원(단축 ÷ 장축이 0.35쯤보다 작음): 장축 끝에서 빠르기가 급히 바뀌어 고른 칸으로는 끝자리가 틀린다(747차 — 장축 반지름 100, 단축 5의 둘레가 401.9427,
- * 맞는 값 401.9426). 칸을 둘로 나눈 값과 같아질 때까지 그 칸만 나눈다
+ * 빠르기가 급히 바뀌는 곳(가는 타원의 장축 끝, 스플라인이 급히 꺾이는 곳)은 고른 칸으로는 끝자리가 틀린다(747차 타원 — 장축 반지름 100, 단축 5의 둘레가
+ * 401.9427, 맞는 값 401.9426. 774차 스플라인 — 16.3639가 16.3641). 칸을 둘로 나눈 값과 같아질 때까지 그 칸만 나눈다
  */
-function fineLen(p: Piece, a: number, b: number, whole: number, depth: number): number {
+function fine(v: (t: number) => number, a: number, b: number, tol: number, depth = 24, whole = gauss(v, a, b)): number {
   const m = (a + b) / 2;
-  const l = gaussLen(p, a, m, 1);
-  const r = gaussLen(p, m, b, 1);
-  if (depth <= 0 || Math.abs(l + r - whole) <= 1e-13 * pieceSize(p)) return l + r;
-  return fineLen(p, a, m, l, depth - 1) + fineLen(p, m, b, r, depth - 1);
+  const l = gauss(v, a, m);
+  const r = gauss(v, m, b);
+  if (depth <= 0 || Math.abs(l + r - whole) <= tol) return l + r;
+  return fine(v, a, m, tol, depth - 1, l) + fine(v, m, b, tol, depth - 1, r);
+}
+
+/** 넙스 n의 매개변수 a ~ b 길이. 매듭 구간마다 나눠 적분한다. tall이면 Z까지 */
+function nurbsLen(n: Nurbs, a: number, b: number, tall: boolean): number {
+  let [size, far] = [0, 0];
+  const o = n.ctrl[0]!;
+  for (const c of n.ctrl) {
+    size = Math.max(size, Math.abs(c.x - o.x), Math.abs(c.y - o.y), Math.abs(c.z - o.z));
+    far = Math.max(far, Math.abs(c.x), Math.abs(c.y));
+  }
+  // 큰 좌표에서는 빠르기의 반올림이 이만큼이라 더 나눠도 같아지지 않는다
+  const tol = 1e-11 * size + 1e-14 * far;
+  const v = (u: number): number => {
+    const d = nurbsDeriv(n, u);
+    return tall ? Math.hypot(d.x, d.y, d.z) : Math.hypot(d.x, d.y);
+  };
+  let L = 0;
+  let from = a;
+  for (const k of [...n.knots.filter((u) => u > a && u < b), b]) {
+    const m = (from + k) / 2;
+    if (k > from) L += fine(v, from, m, tol, 12) + fine(v, m, k, tol, 12);
+    from = k;
+  }
+  return L;
 }
 
 /** t0 → t1 길이(t0 > t1이면 양수 그대로) */
@@ -168,30 +186,19 @@ export function pieceLength(p: Piece, t0 = 0, t1 = 1): number {
       return p.r * Math.abs(p.sw) * (hi - lo);
     case 'ell': {
       const m = Math.max(2, Math.ceil((Math.abs(p.dt) * (hi - lo)) / (Math.PI / 16)));
-      if (Math.abs(p.u.x * p.v.y - p.u.y * p.v.x) >= 0.3 * (p.u.x ** 2 + p.u.y ** 2 + p.v.x ** 2 + p.v.y ** 2)) return gaussLen(p, lo, hi, m);
+      const v = (t: number): number => {
+        const d = pieceD1(p, t);
+        return Math.hypot(d.x, d.y);
+      };
+      if (Math.abs(p.u.x * p.v.y - p.u.y * p.v.x) >= 0.3 * (p.u.x ** 2 + p.u.y ** 2 + p.v.x ** 2 + p.v.y ** 2)) return gauss(v, lo, hi, m);
       let L = 0;
       const h = (hi - lo) / m;
-      for (let i = 0; i < m; i++) L += fineLen(p, lo + h * i, lo + h * (i + 1), gaussLen(p, lo + h * i, lo + h * (i + 1), 1), 24);
+      for (let i = 0; i < m; i++) L += fine(v, lo + h * i, lo + h * (i + 1), 1e-13 * pieceSize(p));
       return L;
     }
     case 'nurbs': {
-      // 매듭 구간마다 나눠 적분
-      const U = p.n.knots;
-      const ua = p.u0 + (p.u1 - p.u0) * lo;
-      const ub = p.u0 + (p.u1 - p.u0) * hi;
-      const a = Math.min(ua, ub);
-      const b = Math.max(ua, ub);
-      const cuts = [a, ...U.filter((k) => k > a && k < b), b];
-      let L = 0;
-      for (let i = 0; i + 1 < cuts.length; i++) {
-        const x0 = cuts[i]!;
-        const x1 = cuts[i + 1]!;
-        if (!(x1 > x0)) continue;
-        const tt0 = (x0 - p.u0) / (p.u1 - p.u0);
-        const tt1 = (x1 - p.u0) / (p.u1 - p.u0);
-        L += gaussLen(p, Math.min(tt0, tt1), Math.max(tt0, tt1), 6);
-      }
-      return L;
+      const at = (t: number) => p.u0 + (p.u1 - p.u0) * t;
+      return nurbsLen(p.n, Math.min(at(lo), at(hi)), Math.max(at(lo), at(hi)), false);
     }
   }
 }
@@ -204,21 +211,7 @@ export function pieceLength3(p: Piece, t0 = 0, t1 = 1): number {
   if (p.k === 'line') return Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y, (p.zb ?? 0) - (p.za ?? 0)) * Math.abs(t1 - t0);
   if (p.k !== 'nurbs' || p.n.ctrl.every((c) => c.z === p.n.ctrl[0]!.z)) return pieceLength(p, t0, t1);
   const at = (t: number) => p.u0 + (p.u1 - p.u0) * t;
-  const a = Math.min(at(t0), at(t1));
-  const b = Math.max(at(t0), at(t1));
-  const cuts = [a, ...p.n.knots.filter((k) => k > a && k < b), b];
-  // 매듭 구간마다 여섯 칸씩 5점 가우스 적분(pieceLength의 넙스와 같은 꼴)
-  let L = 0;
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const h = (cuts[i + 1]! - cuts[i]!) / 6;
-    if (!(h > 0)) continue;
-    for (let j = 0; j < 6; j++)
-      for (const [x, w] of GL5) {
-        const d = nurbsDeriv(p.n, cuts[i]! + h * (j + (x + 1) / 2));
-        L += (w * h * Math.hypot(d.x, d.y, d.z)) / 2;
-      }
-  }
-  return L;
+  return nurbsLen(p.n, Math.min(at(t0), at(t1)), Math.max(at(t0), at(t1)), true);
 }
 
 /** 조각 위 t 자리의 Z(선은 두 끝 사이, 넙스는 곡선). 평면 조각은 null — 경로의 z */
@@ -565,7 +558,7 @@ export function pathZAt(path: Path, s: number): number {
 /** 넓이 적분의 기본 원점 */
 const ORIGIN2: Vec2 = { x: 0, y: 0 };
 
-/** 조각의 ∫((x − o.x) dy − (y − o.y) dx)(o 기본 원점). 선·호·타원은 닫힌 식, 넙스는 64칸 가우스 적분 */
+/** 조각의 ∫((x − o.x) dy − (y − o.y) dx)(o 기본 원점). 선·호·타원은 닫힌 식, 넙스는 64칸보다 적지 않은 가우스 적분 */
 export function pieceAreaTerm(p: Piece, o: Vec2 = ORIGIN2): number {
   switch (p.k) {
     case 'line':
@@ -580,15 +573,16 @@ export function pieceAreaTerm(p: Piece, o: Vec2 = ORIGIN2): number {
       return (p.c.x - o.x) * (q1.y - q0.y) - (p.c.y - o.y) * (q1.x - q0.x) + (p.u.x * p.v.y - p.u.y * p.v.x) * p.dt;
     }
     case 'nurbs': {
-      const N = 64;
+      // 매듭에서 곡선의 식이 바뀌므로 매듭 구간마다 나눈다(774차 — 전에는 매듭과 상관없이 64칸이라 점이 많은 스플라인의 넓이가 틀렸다)
+      const cuts = [...new Set([0, ...p.n.knots.map((k) => (k - p.u0) / (p.u1 - p.u0)).filter((t) => t > 0 && t < 1), 1])].sort((a, b) => a - b);
+      const N = Math.ceil(64 / (cuts.length - 1));
+      const v = (t: number): number => {
+        const q = pieceAt(p, t);
+        const d = pieceD1(p, t);
+        return (q.x - o.x) * d.y - (q.y - o.y) * d.x;
+      };
       let s = 0;
-      for (let i = 0; i < N; i++)
-        for (const [x, w] of GL5) {
-          const t = (i + (x + 1) / 2) / N;
-          const q = pieceAt(p, t);
-          const d = pieceD1(p, t);
-          s += (w / 2 / N) * ((q.x - o.x) * d.y - (q.y - o.y) * d.x);
-        }
+      for (let i = 0; i + 1 < cuts.length; i++) s += gauss(v, cuts[i]!, cuts[i + 1]!, N);
       return s;
     }
   }
