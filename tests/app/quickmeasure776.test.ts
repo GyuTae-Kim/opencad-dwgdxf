@@ -340,6 +340,21 @@ describe('띄우는 글', () => {
     expect(got[1]!.includes(16)).toBe(false);
   });
 
+  it('나란한 두 선 가운데 하나를 다른 선이 막은 자리에서는 그 둘의 수직 거리를 띄우지 않는다', async () => {
+    // 방향 (4, 3)/5인 두 선의 사이는 16. 자리에서 아래 선까지는 5.6이고, 막은 선은 그 앞 2.9쯤에 있다. 가로와 세로로는 막은 선에 닿지 않는다
+    const pair = [line(0, 0, 40, 30), line(0, 20, 40, 50)];
+    const p = { x: 20, y: 22 };
+    const rows = async (...more: Entity[]) => {
+      const h = setup((d) => put(d, MODEL_SPACE, ...pair, ...more));
+      await start(h);
+      return hover(h, p).rows.map((r) => +parseFloat(r).toFixed(4));
+    };
+    expect((await rows()).includes(16)).toBe(true);
+    expect((await rows(line(20.6, 19, 23, 20.5))).includes(16)).toBe(false);
+    // 막지 않고 곁에만 있으면 그대로
+    expect((await rows(line(30, 27, 34, 28))).includes(16)).toBe(true);
+  });
+
   it('위에서 본 모양은 그대로이고 높이만 바꾼 선도 고치고 되돌리는 대로 참 길이를 말한다', async () => {
     let wall: Entity | undefined;
     const h = setup((d) => put(d, MODEL_SPACE, (wall = line(0, 0, 30, 40))));

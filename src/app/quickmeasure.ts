@@ -266,6 +266,9 @@ export class QuickLook {
     list.sort((a, b) => a.d - b.d);
     for (const a of list.slice(0, 6)) {
       const u = { x: (p.x - a.q.x) / a.d, y: (p.y - a.q.y) / a.d };
+      // 그 앞을 다른 선이 막으면 커서는 그 두 선 사이가 아니다
+      const first = this.cast(p, back(u));
+      if (first && first.d < a.d * (1 - 1e-9) - 4 * grain(p, a.q)) continue;
       const b = this.cast(p, u);
       if (b && facing(a.x.pc, b.x.pc)) return [a, b];
     }
