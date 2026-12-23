@@ -14,7 +14,7 @@
  */
 import type { CadDocument, Entity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
-import { type CompareOptions, type Signature, entitySignature, isCompared, near, nearSignature, onHiddenLayer } from './signature';
+import { type CompareOptions, type Signature, entitySignature, isCompared, lineAnchor, near, nearSignature, onHiddenLayer, sameLine } from './signature';
 import { pairUp } from './grid';
 import { sameXrefPath } from './xrefpath';
 
@@ -142,6 +142,18 @@ export class DrawingComparer {
     return true;
   }
 
+  /** 남은 무한선을 기준점과 상관없이 짝짓는다(766차 — 선을 따라 옮겨도 같은 그림인데 양쪽의 차이로 나왔다) */
+  private pairLines(sa: readonly Signature[], sb: readonly Signature[], pairA: Int32Array): void {
+    const la = loneLines(sa, (i) => pairA[i]! >= 0);
+    if (!la.length) return;
+    const used = new Set(pairA);
+    const lb = loneLines(sb, (j) => used.has(j));
+    if (!lb.length) return;
+    pairUp(la, lb, this.tol, (x, y) => sameLine(x.s, y.s, this.tol)).forEach((j, i) => {
+      if (j >= 0) pairA[la[i]!.i] = lb[j]!.i;
+    });
+  }
+
   /** 두 객체 목록을 맞춘다: 같은 핸들끼리 먼저, 남은 것은 격자로. top은 블록 안이 아닌 공간의 객체 */
   match(la: readonly Entity[], lb: readonly Entity[], top = false): MatchOut {
     const nA = la.length;
@@ -171,11 +183,24 @@ export class DrawingComparer {
         }
       }
     }
-    if (byHandle < Math.min(nA, nB)) pairUp(sa, sb, this.tol, (x, y) => this.same(x, y), pairA);
+    if (byHandle < Math.min(nA, nB)) {
+      pairUp(sa, sb, this.tol, (x, y) => this.same(x, y), pairA);
+      this.pairLines(sa, sb, pairA);
+    }
     pairB.fill(-1);
     for (let i = 0; i < nA; i++) if (pairA[i]! >= 0) pairB[pairA[i]!] = i;
     return { pairA, pairB, byHandle };
   }
+}
+
+/** 짝을 찾지 못한 서명 가운데 무한선 */
+function loneLines(list: readonly Signature[], paired: (i: number) => boolean) {
+  const out: { i: number; s: Signature; key: string; ax: number; ay: number; az: number }[] = [];
+  list.forEach((s, i) => {
+    const at = s.turn === 'xline' && !paired(i) ? lineAnchor(s) : null;
+    if (at) out.push({ i, s, ...at });
+  });
+  return out;
 }
 
 /** 글의 지문(FNV-1a) */

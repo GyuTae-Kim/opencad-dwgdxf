@@ -17,6 +17,7 @@ import { intersectPieces } from '../edit/geom/intersect';
 import { mapNurbs } from '../edit/geom/nurbs';
 import { entityPath } from '../edit/geom/path';
 import { xclipShows } from '../edit/xclip';
+import { type Cells, ENDLESS, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt } from './view';
 
@@ -82,14 +83,12 @@ function carrierDist(pc: Piece, q: Pt): number {
   }
 }
 
-/** 자르기 경계 안에 보이는 자리인지 */
-type Shows = (x: number, y: number) => boolean;
-
 /** 객체의 조각 하나. 자른(XCLIP) 블록 · 참조의 것이면 shows가 보이는 자리를 가린다 */
 export interface EntityPiece {
   pc: Piece;
   handle: string;
   shows?: Shows;
+  extent?: Extent;
 }
 
 /** 조각을 모으며 안쪽으로 들고 가는 것 */
@@ -100,13 +99,37 @@ interface Within {
   shows?: Shows;
 }
 
-const both = (a: Shows | undefined, b: Shows | null): Shows | undefined => (a && b ? (x, y) => a(x, y) && b(x, y) : (b ?? a));
+/** 모은 조각. 다중 삽입의 것은 첫 칸만 cells에 있다(minsert.ts) */
+export interface Pieces {
+  items: EntityPiece[];
+  cells: Cells<EntityPiece>[];
+}
+
+/** 조각 하나의 범위. 무한한 선은 네모가 없다 */
+export function extentOfPiece(pc: Piece): Extent {
+  if (pc.k !== 'line') return { box: pieceBox(pc) };
+  return { box: pc.inf0 || pc.inf1 ? ENDLESS : pieceBox(pc), line: [pc.a, pc.b] };
+}
+
+/** 점 p에서 reach 안의 네모에 닿는 다중 삽입 칸의 조각을 visit에 */
+export function cellPieces(cells: readonly Cells<EntityPiece>[], p: Pt, reach: number, visit: (x: EntityPiece) => void): void {
+  eachNear(
+    cells,
+    p,
+    reach,
+    (x) => (x.extent ??= extentOfPiece(x.pc)),
+    (x, by, outer) => {
+      const shows = showsAt(x.shows, by, outer);
+      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, ...(shows ? { shows } : {}) });
+    },
+  );
+}
 
 /**
  * 조각을 모은다(블록 참조는 안쪽 객체까지, 깊이·개수 제한 — entitySnaps와 같다). 교차점·수직·근처점(snap-exact.ts)도 쓴다.
  * 끄거나 동결한 도면층의 것과 숨긴 것은 뺀다(761차)
  */
-function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, w: Within, out: EntityPiece[]): void {
+function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: string, depth: number, w: Within, out: Pieces): void {
   if (e.type === 'INSERT') {
     if (depth >= 3) return;
     const blk = doc.blocks.get(tableKey(e.block));
@@ -114,24 +137,28 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const om = withOcs(m ?? identity(), e.extrusion);
     const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
     const bm = multiply(om, multiply(local, translation(-blk.basePoint.x, -blk.basePoint.y, -blk.basePoint.z)));
-    const shows = both(w.shows, xclipShows(doc, e, m ?? undefined));
+    const own = xclipShows(doc, e, m ?? undefined);
+    const grid = latticeOf(e, om);
+    const shows = grid ? (own ?? undefined) : bothShow(w.shows, own);
+    const into: Pieces = grid ? { items: [], cells: [] } : out;
     for (const c of blk.entities) {
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
-      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, ...(shows ? { shows } : {}) }, out);
+      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, ...(shows ? { shows } : {}) }, into);
     }
+    if (grid) out.cells.push({ grid, items: into.items, inner: into.cells, ...(w.shows ? { shows: w.shows } : {}) });
     return;
   }
   const path = entityPath(e);
   if (!path) return;
   const A = m ? planAffine(m, path.z) : null;
-  for (const pc of path.pieces) out.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.shows ? { shows: w.shows } : {}) });
+  for (const pc of path.pieces) out.items.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.shows ? { shows: w.shows } : {}) });
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
 export const seenOn = (p: { shows?: Shows }, q: Pt): boolean => !p.shows || p.shows(q.x, q.y);
 
 /** 고를 수 있는 객체의 조각: 이은 외부 참조는 네모 r에 닿는 참조 도면의 객체까지(760차) */
-export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: EntityPiece[]): void {
+export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { layer: tableKey(e.layer), layers: picker.layers }, out);
   if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows }, out);
 }
@@ -150,13 +177,17 @@ export function curveSlack(picker: Picker, aperture: number): number {
 export function apparentSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: number): AppPoint[] {
   const reach = aperture * 4;
   const all: EntityPiece[] = [];
+  const add = (x: EntityPiece) => void all.push(x);
   // 크게 확대하면 화면의 꺾은선이 곡선에서 벗어난 만큼 넓게 고르고 곡선으로 거른다(756차)
   const wide = reach + curveSlack(picker, aperture);
   for (const c of picker.candidates(p.x, p.y, wide).slice(0, 200)) {
     const e = picker.entity(c.handle);
     // 화면 형상(캐시)으로 먼저 거른다: 조준창 4배 밖의 객체는 조각을 만들지 않는다
     if (!e || picker.distance(c.handle, p.x, p.y, wide) > wide) continue;
-    pickPieces(doc, picker, e, [p.x - wide, p.y - wide, p.x + wide, p.y + wide], all);
+    const own: Pieces = { items: [], cells: [] };
+    pickPieces(doc, picker, e, [p.x - wide, p.y - wide, p.x + wide, p.y + wide], own);
+    own.items.forEach(add);
+    cellPieces(own.cells, p, wide, add);
     if (all.length > 4000) break;
   }
   const near: OwnedPiece[] = [];

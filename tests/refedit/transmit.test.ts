@@ -236,10 +236,11 @@ describe('패키지 경로', () => {
     expect(relativePath([], ['x', 'p.png'])).toBe('.\\x\\p.png');
   });
 
-  it('외부 참조 결합: 참조 파일과 그 안의 참조는 넣지 않는다', () => {
+  it('외부 참조 결합: 참조 파일과 그 안의 참조는 넣지 않고, 그 안의 이미지는 주 도면의 것으로 넣는다', () => {
     const plan = planPackage(tree(), { ...DEFAULT_SETTINGS, bind: true });
-    expect(plan.bound.map((i) => i.id)).toEqual(['x1', 'x2', 'x3', 'i2', 'm1']);
-    expect(plan.files.map((f) => f.item.id)).toEqual(['root', 'i1', 'f1', 's1']);
+    expect(plan.bound.map((i) => i.id)).toEqual(['x1', 'x2', 'x3', 'm1']);
+    expect(plan.files.map((f) => f.item.id)).toEqual(['root', 'i1', 'i2', 'f1', 's1']);
+    expect(plan.placement.get('i2')).toBe('xrefs/img/logo.png');
   });
 
   it('보고서: 설정·포함·찾을 수 없음·넣지 않음·경로 바꿈·메모', () => {

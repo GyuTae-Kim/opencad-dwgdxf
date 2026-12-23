@@ -313,7 +313,8 @@ describe('765 PDF 밑그림의 객체 스냅', () => {
     expect([of(0, clip, { x: 19, y: 150 }), of(1, clip, { x: 19, y: 150 }), of(0, {}, { x: 1, y: 150 }), of(1, {}, { x: 1, y: 150 })]).toEqual([[], [[18, 150]], [], [[0, 150]]]);
   });
 
-  it('자르지 않은 밑그림도 보이는 테두리를 눌러 고른다(전에는 자르기 경계가 있는 것만 골라졌다). 테두리를 숨기면 눌러 고르지 않는다', () => {
+  // 766차: 숨긴 테두리도 눌러 고른다(AutoCAD FRAMESELECTION의 처음 값 1. 765차는 고르지 않게 했다)
+  it('자르지 않은 밑그림도 테두리를 눌러 고른다(전에는 자르기 경계가 있는 것만 골라졌다). $PDFFRAME 0으로 숨긴 테두리도 같다', () => {
     const pick = (frame: number, o: Partial<UnderlayEntity>, x: number) => {
       const doc = drawing();
       doc.header.set('$PDFFRAME', frame);
@@ -321,7 +322,7 @@ describe('765 PDF 밑그림의 객체 스냅', () => {
       return pickerOf(doc).pick(x, 150, 2) !== null;
     };
     const clip = { flags: 3, clipBoundary: [{ x: 0.25, y: 0.25 }, { x: 5, y: 4 }] };
-    expect([pick(1, {}, 1), pick(1, clip, 19), pick(1, clip, 1), pick(0, {}, 1), pick(0, clip, 19)]).toEqual([true, true, false, false, false]);
+    expect([pick(1, {}, 1), pick(1, clip, 19), pick(1, clip, 1), pick(0, {}, 1), pick(0, clip, 19), pick(0, clip, 1)]).toEqual([true, true, false, true, true, false]);
   });
 
   it('쪽 밖으로 나간 선에는 보이는 데까지만 잡힌다', async () => {

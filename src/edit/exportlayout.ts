@@ -2,9 +2,11 @@
  * EXPORTLAYOUT: 배치에 보이는 모든 것을 새 도면의 모형 공간으로(UI 없음).
  * 종이 공간 객체는 그 자리 그대로 모형으로 옮기고, 뷰포트마다 모형을 담은 블록을 뷰포트 축척·비틀기로 넣은 뒤
  * 뷰포트 경계로 XCLIP한다. 뷰포트에서 동결한 도면층의 객체는 그 뷰포트의 블록에서 뺀다(블록 안 중첩 객체는 그대로).
+ * 앞뒤는 배치 화면과 같다(766차): 모형과 종이의 객체는 저마다 그리기 순서 표를 따르고, 종이의 객체가 뷰포트보다 위다.
  */
-import type { BlockDef, BlockRecord, CadDocument, Entity, InsertEntity, Vec2, ViewportEntity } from '../core/model';
+import type { BlockDef, BlockRecord, CadDocument, DictionaryObject, Entity,InsertEntity, Vec2, ViewportEntity } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
+import { drawOrder, sortentsTable } from './draworder';
 import { applyOps } from './session';
 import { setXclipOps } from './xclip';
 
@@ -61,6 +63,18 @@ function handleMaker(doc: CadDocument): () => string {
   };
 }
 
+/** 공간의 객체를 그리는 차례로 꺼내고, 그 공간의 그리기 순서 표는 지운다(객체가 떠난 뒤 남으면 새로 놓은 것의 차례를 흩뜨린다) */
+function takeOrdered(doc: CadDocument, space: string): Entity[] {
+  const list = drawOrder(doc, space);
+  const t = sortentsTable(doc, space);
+  if (t) {
+    doc.objects.delete(t.handle);
+    const xdict = doc.objects.get(doc.blockRecords.get(tableKey(space))!.xdict!);
+    if (xdict?.type === 'DICTIONARY') (xdict as DictionaryObject).entries.delete('ACAD_SORTENTS');
+  }
+  return list;
+}
+
 /** 깊이 복사한 새 도면(원본은 그대로) */
 export function exportLayoutDocument(src: CadDocument, layoutKey: string, viewports: readonly ExportViewport[]): CadDocument {
   const doc = structuredClone(src);
@@ -68,7 +82,7 @@ export function exportLayoutDocument(src: CadDocument, layoutKey: string, viewpo
   const ms = doc.blocks.get(MODEL_SPACE)!;
   const paper = doc.blocks.get(tableKey(layoutKey));
   if (!ms || !paper) throw new Error('배치를 찾을 수 없습니다.');
-  const modelEntities = ms.entities;
+  const modelEntities = takeOrdered(doc, MODEL_SPACE);
   // 동결 도면층이 같은 뷰포트끼리 블록 하나를 쓴다
   const blocks = new Map<string, string>();
   const blockFor = (frozen: ReadonlySet<string>): string => {
@@ -83,12 +97,12 @@ export function exportLayoutDocument(src: CadDocument, layoutKey: string, viewpo
     return name;
   };
   // 종이 공간 객체 → 모형(뷰포트 객체는 뺀다)
-  const moved = paper.entities.filter((e) => e.type !== 'VIEWPORT');
+  const moved = takeOrdered(doc, tableKey(layoutKey)).filter((e) => e.type !== 'VIEWPORT');
   for (const e of moved) {
     e.owner = ms.recordHandle;
     delete e.paperSpace;
   }
-  ms.entities = moved;
+  ms.entities = [];
   const inserts: { e: InsertEntity; boundary: Vec2[] }[] = [];
   for (const v of viewports) {
     const name = blockFor(v.frozen);
@@ -125,6 +139,7 @@ export function exportLayoutDocument(src: CadDocument, layoutKey: string, viewpo
       );
     inserts.push({ e: ins, boundary });
   }
+  ms.entities = ms.entities.concat(moved);
   // 종이 공간에는 배치 전체 뷰포트만 남긴다(배치 객체가 가리킴)
   for (const [k, b] of doc.blocks) if (/^\*PAPER_SPACE/i.test(k)) b.entities = b.entities.filter((e) => e.type === 'VIEWPORT' && (e as ViewportEntity).id === 1);
   doc.entityIndex.clear();

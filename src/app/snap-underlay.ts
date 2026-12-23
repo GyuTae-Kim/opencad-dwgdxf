@@ -15,12 +15,11 @@ import { xclipShows } from '../edit/xclip';
 import { type Mat, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { pdfUnderlayKey } from '../render/build';
 import { pointInPolygon } from '../render/displaylist';
+import { type Cells, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type PdfSnaps, type Picker, seenLayer } from './pick';
 import { affinePiece, seenOn } from './snap-app';
 import { type NearPiece, gap } from './snap-exact';
 import type { Pt, SnapKind } from './view';
-
-type Shows = (x: number, y: number) => boolean;
 
 /** 커서 둘레의 PDF 선 하나 */
 export interface UnderlayPiece extends NearPiece {
@@ -31,6 +30,19 @@ export interface UnderlayPiece extends NearPiece {
 }
 
 const TAU = Math.PI * 2;
+
+/** 다중 삽입의 첫 칸에 든 밑그림 */
+interface Sheet {
+  doc: CadDocument;
+  e: UnderlayEntity;
+  m: Mat;
+  shows: Shows | undefined;
+  flat: boolean;
+  extent: Extent;
+}
+
+/** 밑그림의 지역 좌표 → 담은 좌표 m */
+const placed = (e: UnderlayEntity, m: Mat): Mat => multiply(withOcs(m, e.extrusion), multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, 1))));
 
 /** 한 밑그림에서 한 번에 다루는 조각. 촘촘하면 둘레를 좁혀 커서에 가까운 것부터 */
 const LIMIT = 200;
@@ -125,7 +137,7 @@ export function underlayPieces(doc: CadDocument, picker: Picker, handles: readon
     if (!(e.flags & 2)) return;
     const got: PdfSnaps | null = snaps(pdfUnderlayKey(d, e));
     if (!got) return;
-    const M = multiply(withOcs(m, e.extrusion), multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, 1))));
+    const M = placed(e, m);
     const [a, c, b, dd, x0, y0] = [M[0]!, M[1]!, M[4]!, M[5]!, M[3]!, M[7]!];
     const det = a * dd - b * c;
     // 옆에서 본 밑그림
@@ -203,11 +215,14 @@ export function underlayPieces(doc: CadDocument, picker: Picker, handles: readon
     }
   };
 
-  const block = (d: CadDocument, e: InsertEntity, m: Mat, depth: number, holder: string, layers: LayersNow, within: Shows | undefined, flat: boolean): void => {
+  const block = (d: CadDocument, e: InsertEntity, m: Mat, depth: number, holder: string, layers: LayersNow, within: Shows | undefined, flat: boolean, into?: { items: Sheet[]; cells: Cells<Sheet>[] }): void => {
     const b = d.blocks.get(tableKey(e.block));
     if (depth >= 3 || !b || b.entities.length > 400) return;
     let bm: Mat | null = null;
     let shows = within;
+    const grid = latticeOf(e, withOcs(m, e.extrusion));
+    // 다중 삽입 안의 것은 모아 두고 커서 둘레에 오는 칸만 본다(766차)
+    const to = grid ? { items: [], cells: [] } : into;
     for (const c of b.entities) {
       if (--left < 0) return;
       if (c.type !== 'PDFUNDERLAY' && c.type !== 'INSERT') continue;
@@ -217,11 +232,28 @@ export function underlayPieces(doc: CadDocument, picker: Picker, handles: readon
         const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
         bm = multiply(withOcs(m, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
         const own = xclipShows(d, e, m);
-        if (own) shows = within ? (x, y) => own(x, y) && within(x, y) : own;
+        shows = grid ? (own ?? undefined) : bothShow(within, own);
       }
-      if (c.type === 'INSERT') block(d, c, bm, depth + 1, layer, layers, shows, flat);
+      if (c.type === 'INSERT') block(d, c, bm, depth + 1, layer, layers, shows, flat, to);
+      else if (to) sheet(d, c, bm, shows, flat, to.items);
       else page(d, c, bm, shows, flat);
     }
+    if (!grid || !to || !(to.items.length || to.cells.length)) return;
+    const cells: Cells<Sheet> = { grid, items: to.items, inner: to.cells, ...(within ? { shows: within } : {}) };
+    if (into) into.cells.push(cells);
+    else
+      eachNear([cells], p, aperture, (x) => x.extent, (x, by, outer) => page(x.doc, x.e, multiply(translation(by.x, by.y, by.z), x.m), showsAt(x.shows, by, outer), x.flat));
+  };
+
+  /** 그려진 쪽이면 그 네모와 함께 담는다 */
+  const sheet = (d: CadDocument, e: UnderlayEntity, m: Mat, shows: Shows | undefined, flat: boolean, items: Sheet[]): void => {
+    const got = e.flags & 2 ? snaps(pdfUnderlayKey(d, e)) : null;
+    if (!got) return;
+    const M = placed(e, m);
+    const [w, h] = got.size;
+    const xs = [M[3]!, M[0]! * w + M[3]!, M[1]! * h + M[3]!, M[0]! * w + M[1]! * h + M[3]!];
+    const ys = [M[7]!, M[4]! * w + M[7]!, M[5]! * h + M[7]!, M[4]! * w + M[5]! * h + M[7]!];
+    items.push({ doc: d, e, m, shows, flat, extent: { box: { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) } } });
   };
 
   const top = identity();

@@ -1972,7 +1972,11 @@ export class App {
     const st = this.active;
     const d = st && st.selection.size <= 200 ? shownDetail(this, st) : null;
     const box = d?.scene.boxOf(handle);
-    return d && box ? expandDisplayList(d.scene.source, box) : p.geometry(handle);
+    if (!d || !box) return p.geometry(handle);
+    // 숨긴 테두리는 장면에 없다
+    const { segs, seen } = p.geometry(handle);
+    const g = expandDisplayList(d.scene.source, box);
+    return seen === undefined ? g : { ...g, segs: g.segs.concat(segs.slice(seen)) };
   }
 
   /** 객체 숨기기·격리(HIDEOBJECTS·ISOLATEOBJECTS): 이 객체들을 그리지도 고르지도 않는다. 빈 목록이면 모두 보인다 */
@@ -2045,7 +2049,7 @@ export class App {
     const key = `${st.docId}:${space}`;
     let p = this.pickers.get(key);
     if (!p) {
-      p = new Picker(st.doc, scene.entities, this.text, space, this.pdfPages);
+      p = new Picker(st.doc, scene.entities, this.text, space, this.pdfPages, this.imageKeys);
       p.xrefs = xrefPicks(st, space);
       p.underlays = pdfSnaps(this);
       p.live = { version: () => st.layerVersion, layers: st.layers, vpFrozen: () => (space === MODEL_SPACE && st.msVp ? st.vpFrozenNames : undefined) };

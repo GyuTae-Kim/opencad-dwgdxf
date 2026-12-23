@@ -16,7 +16,7 @@ import type { App, CommandContext, Keyword } from './app';
 import { askLine, askNameWord, askOption, askReal, askWord, askYN } from './dashcmds-ask';
 import { commitResults } from './modify';
 import { memOf, selectEditable } from './modify2-util';
-import { xrefDocOf, xrefOfDoc } from './refs';
+import { renderPdfPages, xrefDocOf, xrefOfDoc } from './refs';
 import { scriptVars } from './script';
 import { ft } from './filetext';
 import { uiText } from './i18n-text';
@@ -229,6 +229,8 @@ async function runDashXref(app: App, ctx: CommandContext): Promise<void> {
     st.session.commit({ label: 'XREF', ops: r.ops, group: ctx.group, rebuildNow: true });
     ctx.print(`외부 참조 "${ft(b.name)}"을(를) 결합했습니다(객체 ${r.entities}개${r.skipped ? `, 옮기지 못한 객체 ${r.skipped}개` : ''}${r.nested ? `, 중첩 참조 ${r.nested}개는 빠짐` : ''}).`);
   }
+  // 참조 도면의 PDF 밑그림이 이 도면의 것이 되었다: 이은 파일이면 그 쪽을 그린다(766차)
+  await renderPdfPages(app);
 }
 
 // ---------------------------------------------------------------------------

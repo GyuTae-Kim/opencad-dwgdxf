@@ -140,7 +140,7 @@ function levelsAt(app: App, st: DocState, ins: InsertEntity, at: Pt, tol: number
     let m = pickers.get(doc);
     if (!m) pickers.set(doc, (m = new Map()));
     let p = m.get(key);
-    if (!p) m.set(key, (p = new Picker(doc, [], app.text, key)));
+    if (!p) m.set(key, (p = new Picker(doc, [], app.text, key, app.pdfPages, app.imageKeys)));
     return p;
   };
   const visit = (chain: Level['chain'], doc: CadDocument, insert: InsertEntity, depth: number, inXref: { file: XrefFile; name: string; path?: string } | null) => {
@@ -193,7 +193,9 @@ function previewOf(app: App, l: Level): OverlayGeom | null {
   const def = l.defDoc.blocks.get(l.defKey);
   if (!def) return null;
   try {
-    return new Picker(l.defDoc, [], app.text, l.defKey).geometryOf(def.entities.filter((e) => e.type !== 'ATTDEF').slice(0, 4000));
+    const g = new Picker(l.defDoc, [], app.text, l.defKey, app.pdfPages, app.imageKeys).geometryOf(def.entities.filter((e) => e.type !== 'ATTDEF').slice(0, 4000));
+    // 미리보기는 화면처럼: 설정으로 숨긴 테두리는 뺀다
+    return { ...g, segs: g.segs.slice(0, g.seen) };
   } catch {
     return null;
   }

@@ -19,6 +19,8 @@ import type {
   DimStyle,
   Entity,
   GenericObject,
+  ImageDefObject,
+  ImageEntity,
   Layer,
   Layout,
   LayoutObject,
@@ -28,6 +30,8 @@ import type {
   MLineStyleObject,
   RawTag,
   TextStyle,
+  UnderlayDefObject,
+  UnderlayEntity,
   XData,
 } from '../../core/model';
 import { MODEL_SPACE, normalizeHandle, tableKey } from '../../core/model';
@@ -198,7 +202,30 @@ export interface CopierNaming {
   layerFrom?: (srcName: string) => Layer | undefined;
   /** 원본이 부르는 외부 참조를 이 도면의 어느 블록으로 들일지(결합: 먼저 결합한 중첩 참조 — 763차). 없으면 옮기지 못한 객체로 센다 */
   xref?: (def: BlockDef) => string | null;
+  /**
+   * 원본 도면에 적힌 파일 경로를 이 도면에서 본 경로로(결합: 참조 파일의 폴더에서 풀어 둔 것 — 766차). 있으면 이미지와 PDF · DWF · DGN 밑그림도
+   * 정의와 함께 옮긴다. 없으면 옮기지 못한 객체로 센다(원본 파일이 어디 있는지 모르는 붙여넣기 · 디자인센터)
+   */
+  path?: (file: string) => string;
 }
+
+type FileDef = ImageDefObject | UnderlayDefObject;
+type FileEntity = (ImageEntity & { type: 'IMAGE'; imageDef: string }) | (UnderlayEntity & { definition: string });
+
+/** 파일을 가리키는 객체(정의가 있는 이미지 · 밑그림)인지 */
+function isFileEntity(e: Entity): e is FileEntity {
+  return (e.type === 'IMAGE' && !!e.imageDef) || ((e.type === 'PDFUNDERLAY' || e.type === 'DWFUNDERLAY' || e.type === 'DGNUNDERLAY') && !!e.definition);
+}
+
+const isFileDef = (o: unknown): o is FileDef => !!o && (o as FileDef).type in FILE_DICT;
+/** 같은 파일(밑그림은 같은 쪽)인지 견주는 글 */
+const fileId = (d: FileDef, fileName: string) => `${d.type}|${fileName.replace(/[\\/]+/g, '/').toUpperCase()}|${'name' in d ? d.name : ''}`;
+/** 정의 하나: 이 도면에 있던 것(없으면 null)과 쓸 것 */
+interface FileSlot { before: FileDef | null; after: FileDef }
+
+/** 정의가 드는 사전 */
+const FILE_DICT: Record<FileDef['type'], string> = { IMAGEDEF: 'ACAD_IMAGE_DICT', PDFDEFINITION: 'ACAD_PDFDEFINITIONS', DWFDEFINITION: 'ACAD_DWFDEFINITIONS', DGNDEFINITION: 'ACAD_DGNDEFINITIONS' };
+const FILE_DEF: Record<FileEntity['type'], FileDef['type']> = { IMAGE: 'IMAGEDEF', PDFUNDERLAY: 'PDFDEFINITION', DWFUNDERLAY: 'DWFDEFINITION', DGNUNDERLAY: 'DGNDEFINITION' };
 
 /**
  * 한 원본 도면 → 이 도면 복사기. 같은 복사기로 여러 정의를 가져오면 의존 정의를 한 번만 만든다.
@@ -218,7 +245,10 @@ export class DefinitionCopier {
   /** 이 복사기가 만든 블록 이름(대문자) */
   private readonly newBlocks = new Set<string>();
   private readonly busy = new Set<string>();
-  private readonly dicts = new Map<string, { before: DictionaryObject; after: DictionaryObject }>();
+  private readonly dicts = new Map<string, { before: DictionaryObject | null; after: DictionaryObject }>();
+  /** 이미지 · 밑그림의 정의(쓸 때 만든다)와, 만들거나 고친 것 */
+  private files: ReturnType<DefinitionCopier['indexFiles']> | null = null;
+  private readonly touched = new Set<FileSlot>();
   private srcIndex: Map<string, SrcRef> | null = null;
   private layoutBlocks = new Set<string>();
   private layoutNames = new Set<string>();
@@ -240,13 +270,13 @@ export class DefinitionCopier {
   /** 지금까지의 작업(정의 추가 → 사전 갱신 순) */
   finish(): EditOp[] {
     const out = [...this.ops];
-    for (const d of this.dicts.values()) out.push({ kind: 'object', key: d.before.handle, before: d.before, after: d.after });
+    for (const d of [...this.dicts.values(), ...this.touched]) out.push({ kind: 'object', key: d.after.handle, before: d.before, after: d.after });
     return out;
   }
 
   /** 아직 작업이 없는지 */
   get empty(): boolean {
-    return this.ops.length === 0 && this.dicts.size === 0;
+    return this.ops.length === 0 && this.dicts.size === 0 && this.touched.size === 0;
   }
 
   /** 정의 하나를 가져온다. 이 도면에 이미 있으면 'exists', 원본에 없으면 'missing' */
@@ -581,9 +611,13 @@ export class DefinitionCopier {
     return out;
   }
 
-  /** 객체 하나를 이 도면용으로 복사(새 핸들). 옮길 수 없는 객체(파일을 가리키는 이미지 등)는 null. clips = 이 참조의 자르기도 만들지 */
+  /**
+   * 객체 하나를 이 도면용으로 복사(새 핸들). 옮길 수 없는 객체는 null(경로 규칙 `naming.path`가 없을 때의 이미지 · 밑그림, 이 도면에 없는 블록의 참조).
+   * clips = 이 참조의 자르기도 만들지
+   */
   entity(e: Entity, owner: string, clips = true): Entity | null {
-    if ((e.type === 'IMAGE' && e.imageDef) || ((e.type === 'PDFUNDERLAY' || e.type === 'DWFUNDERLAY' || e.type === 'DGNUNDERLAY') && e.definition)) {
+    const file = isFileEntity(e) ? this.fileDef(e) : undefined;
+    if (file === null) {
       this.skip(e.type);
       return null;
     }
@@ -599,6 +633,7 @@ export class DefinitionCopier {
     if (e.handle) this.handles.set(normalizeHandle(e.handle), c.handle);
     c.owner = owner;
     this.common(c);
+    if (file) this.linkFile(c as FileEntity, file);
     switch (c.type) {
       case 'TEXT':
       case 'MTEXT':
@@ -686,6 +721,81 @@ export class DefinitionCopier {
       if (c.type === 'ACAD_TABLE' && tm.type === 'ACAD_TABLE') c.raw = tm.raw;
     }
     return c;
+  }
+
+  /**
+   * 이미지 · 밑그림의 정의를 이 도면에(766차 — 전에는 결합하면 그림이 말없이 사라졌다). 같은 파일(밑그림은 같은 쪽)의 정의가 이 도면에 있으면 그것을
+   * 쓴다. 파일 이름만 같고 폴더가 다르면 다른 정의다
+   */
+  private fileDef(e: FileEntity): FileSlot | null {
+    const path = this.naming?.path;
+    const h = normalizeHandle(e.type === 'IMAGE' ? e.imageDef : e.definition);
+    const src = this.src.objects.get(h);
+    if (!path || !isFileDef(src) || src.type !== FILE_DEF[e.type]) return null;
+    const files = (this.files ??= this.indexFiles());
+    const fileName = path(src.fileName);
+    const id = fileId(src, fileName);
+    const have = files.slots.get(id);
+    if (have) return have;
+    const dict = this.fileDict(FILE_DICT[src.type]);
+    const after: FileDef = { ...structuredClone(src), handle: this.newHandle(), owner: dict?.handle, fileName, reactors: dict ? [dict.handle] : undefined };
+    delete after.xdict;
+    delete after.dwgRaw;
+    delete after.xdata;
+    if (dict) {
+      const taken = files.taken.get(dict.handle) ?? new Set([...dict.entries.keys()].map((k) => k.toUpperCase()));
+      files.taken.set(dict.handle, taken);
+      const base = files.names.get(h) ?? (fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '') || 'file');
+      let name = base;
+      for (let n = 2; taken.has(name.toUpperCase()); n++) name = `${base} (${n})`;
+      taken.add(name.toUpperCase());
+      this.addDictEntry(dict, name, after.handle);
+    }
+    const slot: FileSlot = { before: null, after };
+    files.slots.set(id, slot);
+    this.touched.add(slot);
+    return slot;
+  }
+
+  /** 이 도면에 있는 정의와, 원본 사전이 정의를 부르는 이름 */
+  private indexFiles(): { slots: Map<string, FileSlot>; names: Map<string, string>; taken: Map<string, Set<string>> } {
+    const slots = new Map<string, FileSlot>();
+    const names = new Map<string, string>();
+    for (const o of this.dst.objects.values()) if (isFileDef(o) && !slots.has(fileId(o, o.fileName))) slots.set(fileId(o, o.fileName), { before: o, after: o });
+    for (const d of Object.values(FILE_DICT)) for (const [k, h] of namedDictionary(this.src, d)?.entries ?? []) names.set(normalizeHandle(h), k);
+    return { slots, names, taken: new Map() };
+  }
+
+  /** 이 도면의 이름 있는 사전(없으면 만든다). 루트 사전이 없는 도면이면 null */
+  private fileDict(name: string): DictionaryObject | null {
+    const root = rootDictionary(this.dst);
+    if (!root) return null;
+    const made = dictEntry(this.dicts.get(root.handle)?.after ?? null, name)?.[1];
+    const have = (made && this.dicts.get(made)?.after) || namedDictionary(this.dst, name);
+    if (have) return have;
+    const d: DictionaryObject = { type: 'DICTIONARY', handle: this.newHandle(), owner: root.handle, entries: new Map(), hardOwner: false, cloning: 1 };
+    this.dicts.set(d.handle, { before: null, after: d });
+    this.addDictEntry(root, name, d.handle);
+    return d;
+  }
+
+  /** 복사한 이미지 · 밑그림을 정의에 잇는다. 이미지는 정의의 반응자(IMAGEDEF_REACTOR)도 새로 둔다 */
+  private linkFile(c: FileEntity, x: FileSlot): void {
+    if (c.type !== 'IMAGE') {
+      c.definition = x.after.handle;
+      return;
+    }
+    const h = this.newHandle();
+    c.imageDef = x.after.handle;
+    c.imageDefReactor = h;
+    this.ops.push({ kind: 'object', key: h, before: null, after: { type: 'IMAGEDEF_REACTOR', handle: h, owner: c.handle, raw: [{ code: 90, value: 2 }, { code: 330, value: c.handle }] } as GenericObject });
+    // 이 도면에 있던 정의는 그대로 두고 고친 것을 따로 만든다
+    if (x.after === x.before) {
+      x.after = { ...x.after, reactors: [...(x.after.reactors ?? [])] };
+      delete x.after.dwgRaw;
+    }
+    (x.after.reactors ??= []).push(h);
+    this.touched.add(x);
   }
 
   /** 모든 객체에 공통: 도면층·선종류, 원본 도면을 가리키는 연결 끊기 */

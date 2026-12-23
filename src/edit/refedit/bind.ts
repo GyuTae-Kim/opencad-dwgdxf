@@ -7,12 +7,14 @@
  * 블록 참조로 바꾼다 — BINDTYPE·Bind 도움말). 다중 지시선·테이블·여러 줄 스타일(사전 항목)은 붙여넣기처럼 같은 이름이면 이 도면 것.
  * 763차: 참조 도면 안의 외부 참조(중첩)도 연결해 두었으면 함께 보통 블록이 되고, 자르기(XCLIP)와 도면층 선종류의 재지정이 남고, BINDTYPE 1이면
  * 앞머리 없이 들인다.
- * 한계: 연결하지 않은 중첩 참조와 파일을 가리키는 이미지·언더레이는 결합 블록에 넣지 않는다.
+ * 766차: 참조 도면의 이미지와 PDF · DWF · DGN 밑그림도 정의와 함께 들인다. 상대 경로는 참조 파일의 폴더에서 푼 것으로 고쳐 적는다.
+ * 한계: 연결하지 않은 중첩 참조는 결합 블록에 넣지 않는다.
  */
 import type { BlockDef, CadDocument, Entity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { type EditOp, applyOps } from '../session';
 import { DefinitionCopier } from '../layertools/clone';
+import { pathThrough } from '../util/refpath';
 import { bindMapper } from './names';
 
 /** 중첩을 펼치는 깊이(app/refs.ts와 같다) */
@@ -75,8 +77,8 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
     return false;
   };
 
-  /** 참조 도면 src의 모형을 이 도면의 객체로. chain = 담은 참조 도면들(순환을 멈춘다) */
-  const content = (src: CadDocument, prefix: string, owner: string, chain: readonly CadDocument[]): Entity[] => {
+  /** 참조 도면 src의 모형을 이 도면의 객체로. chain = 담은 참조 도면들(순환을 멈춘다), via = 이 도면에서 본 src의 경로 */
+  const content = (src: CadDocument, prefix: string, owner: string, chain: readonly CadDocument[], via: string): Entity[] => {
     const outer = chain[chain.length - 1];
     const inside = new Map<string, string>();
     const placed = new Set<string>();
@@ -86,7 +88,7 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
       // 덮어씌운(오버레이) 중첩 참조는 이 도면에 보이지 않는다
       const doc = isXref(b) && !(b.flags & 8) && placed.has(k) ? opt.nested?.(b) : null;
       if (!doc || doc === src || chain.includes(doc) || chain.length >= MAX_NEST) continue;
-      const name = done.get(k) ?? nestedBlock(b, doc, [...chain, src], bound);
+      const name = done.get(k) ?? nestedBlock(b, doc, [...chain, src], bound, pathThrough(via, b.xrefPath ?? ''));
       done.set(k, name);
       inside.set(k, name);
     }
@@ -95,6 +97,7 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
       rename: opt.plain ? (kind, name) => (kind === 'block' && isXref(work.blocks.get(tableKey(name))) ? bound(kind, name) : name) : bound,
       layerFrom: (s) => host.layers.get(tableKey(`${prefix}|${s}`)) ?? outer?.layers.get(tableKey(`${prefix}|${s}`)),
       xref: (b) => inside.get(tableKey(b.name)) ?? null,
+      path: (p) => pathThrough(via, p),
     });
     const list: Entity[] = [];
     for (const e of src.blocks.get(MODEL_SPACE)?.entities ?? []) {
@@ -108,14 +111,14 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
   };
 
   /** 중첩 참조를 보통 블록으로. 이 도면에 그 이름의 것이 없거나 이 참조 때문에만 있으면 그 이름으로 */
-  const nestedBlock = (b: BlockDef, doc: CadDocument, chain: readonly CadDocument[], bound: ReturnType<typeof bindMapper>): string => {
+  const nestedBlock = (b: BlockDef, doc: CadDocument, chain: readonly CadDocument[], bound: ReturnType<typeof bindMapper>, via: string): string => {
     const k = tableKey(b.name);
     const have = work.blocks.get(k);
     const mine = !have || (isXref(have) && k !== key && !usedElsewhere(k));
     const name = mine ? b.name : bound('block', b.name);
     const rec = mine ? host.blockRecords.get(k) : undefined;
     const recordHandle = (mine && have?.recordHandle) || newHandle();
-    const entities = content(doc, b.name, recordHandle, chain);
+    const entities = content(doc, b.name, recordHandle, chain, via);
     if (mine) gone.push(b.name);
     if (!rec) run([{ kind: 'blockRecord', key: tableKey(name), before: null, after: { name, handle: recordHandle, flags: 0, insertUnits: 0, explodable: true, scalable: true } }]);
     const base = mine && have ? have : { handle: newHandle(), endHandle: newHandle() };
@@ -123,7 +126,7 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
     return name;
   };
 
-  const ents = content(xdoc, def.name, def.recordHandle, []);
+  const ents = content(xdoc, def.name, def.recordHandle, [], def.xrefPath ?? '');
   const removed = (k: string) => gone.some((n) => k.startsWith(`${tableKey(n)}|`));
   for (const [k, l] of host.layers) if (removed(k)) ops.push({ kind: 'layer', key: k, before: l, after: null });
   for (const [k, l] of host.linetypes) if (removed(k)) ops.push({ kind: 'linetype', key: k, before: l, after: null });

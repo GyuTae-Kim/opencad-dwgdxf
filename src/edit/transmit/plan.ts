@@ -7,9 +7,11 @@
  *  - 단일 폴더: 모든 파일을 맨 위에 두고 모든 참조 경로를 파일 이름만으로 바꾼다.
  *  - 경로 지우기: 트리 유지여도 참조 경로를 파일 이름만으로(파일은 참조하는 도면의 폴더에).
  *  - 같은 파일(이름이 같은 것)은 한 번만 넣는다. 이름이 겹치는 다른 파일은 `이름(2).확장자`로 넣고 경로를 바꾼다.
+ *  - 외부 참조를 결합하면 그 안의 이미지 · PDF는 주 도면의 것이 된다: 주 도면에서 본 경로로 풀어 넣는다(766차 — 결합이 그림도 옮긴다).
  *  - 도면 형식을 바꾸면(.dxf → .dwg 등) 그 도면을 가리키는 경로의 확장자도 바꾼다.
  */
 import { type Fill, plainFill } from '../util/fill';
+import { isAbsolutePath, pathThrough } from '../util/refpath';
 
 export type TransmitKind = 'drawing' | 'xref' | 'image' | 'pdf' | 'font' | 'plotstyle';
 
@@ -76,6 +78,8 @@ export interface PackagePlan {
   excluded: TransmitItem[];
   /** 결합해 패키지에 넣지 않는 외부 참조(와 그 안의 참조) */
   bound: TransmitItem[];
+  /** 결합하는 외부 참조 항목 id → 주 도면에서 본 그 참조 파일의 경로 */
+  through: Map<string, string>;
   /** 항목 id → 패키지 안 경로(넣지 않는 것도 계산한 자리) */
   placement: Map<string, string>;
 }
@@ -85,10 +89,6 @@ const segs = (p: string) => p.split(/[\\/]+/).filter((s) => s.length > 0);
 export function baseNameOf(p: string): string {
   const s = segs(p);
   return s[s.length - 1] ?? p;
-}
-
-export function isAbsolutePath(p: string): boolean {
-  return /^[A-Za-z]:/.test(p) || /^[\\/]/.test(p);
 }
 
 /** folder에서 상대 경로의 폴더 부분을 푼다(패키지 밖으로 나가면 null) */
@@ -136,7 +136,7 @@ const sameText = (a: string, b: string) => a.replace(/\//g, '\\').toLowerCase() 
 export function planPackage(items: readonly TransmitItem[], settings: TransmitSettings): PackagePlan {
   const byId = new Map(items.map((i) => [i.id, i]));
   const root = items.find((i) => i.owner === null && i.kind === 'drawing');
-  const plan: PackagePlan = { files: [], rewrites: new Map(), missing: [], excluded: [], bound: [], placement: new Map() };
+  const plan: PackagePlan = { files: [], rewrites: new Map(), missing: [], excluded: [], bound: [], through: new Map(), placement: new Map() };
   if (!root) return plan;
   const folderOf = new Map<string, string[]>([[root.id, []]]);
   const placedByKey = new Map<string, string[]>();
@@ -153,15 +153,24 @@ export function planPackage(items: readonly TransmitItem[], settings: TransmitSe
   };
   for (const it of items) {
     if (it === root) continue;
-    const owner = it.owner ?? root.id;
+    let owner = it.owner ?? root.id;
+    let own = it.path;
     if (settings.bind && ((it.kind === 'xref' && owner === root.id) || boundIds.has(owner))) {
-      boundIds.add(it.id);
-      plan.bound.push(it);
-      continue;
+      const via = plan.through.get(owner) ?? '';
+      if (it.kind === 'image' || it.kind === 'pdf') {
+        // 결합한 참조 안의 그림: 주 도면에 든다
+        own = pathThrough(via, it.path || it.name);
+        owner = root.id;
+      } else {
+        boundIds.add(it.id);
+        plan.bound.push(it);
+        plan.through.set(it.id, pathThrough(via, it.path || it.name));
+        continue;
+      }
     }
     const F = folderOf.get(owner) ?? [];
     const isDrawing = it.kind === 'xref' || it.kind === 'drawing';
-    const stored = it.path || it.name;
+    const stored = own || it.name;
     let base = isDrawing ? drawingName(baseNameOf(stored), settings.format) : baseNameOf(stored);
     let zip: string[];
     let newPath: string | null = null;
@@ -201,7 +210,7 @@ export function planPackage(items: readonly TransmitItem[], settings: TransmitSe
     }
     plan.placement.set(it.id, zip.join('/'));
     if (isDrawing) folderOf.set(it.id, zip.slice(0, -1));
-    if (newPath !== null && !sameText(newPath, it.path)) rewrite(owner, it.id, newPath);
+    if (newPath !== null && !sameText(newPath, own)) rewrite(owner, it.id, newPath);
   }
   // 넣을 파일: 열쇠마다 하나(넣기로 한 것 중 파일이 있는 것)
   const done = new Set<string>();
@@ -210,7 +219,7 @@ export function planPackage(items: readonly TransmitItem[], settings: TransmitSe
   for (const it of items) {
     if (it === root || boundIds.has(it.id) || done.has(it.key)) continue;
     const same = items.filter((x) => x.key === it.key && !boundIds.has(x.id));
-    const wanted = same.filter((x) => x.include && (x.owner === null || ownerIncluded(x, byId, root.id)));
+    const wanted = same.filter((x) => x.include && (x.owner === null || ownerIncluded(x, byId, root.id, boundIds)));
     if (!wanted.length) {
       plan.excluded.push(it);
       done.add(it.key);
@@ -229,11 +238,12 @@ export function planPackage(items: readonly TransmitItem[], settings: TransmitSe
 }
 
 /** 소유 도면(들)이 패키지에 들어가는지(뺀 도면 안의 참조는 넣지 않는다) */
-function ownerIncluded(it: TransmitItem, byId: ReadonlyMap<string, TransmitItem>, rootId: string): boolean {
+function ownerIncluded(it: TransmitItem, byId: ReadonlyMap<string, TransmitItem>, rootId: string, bound: ReadonlySet<string>): boolean {
   let o = it.owner;
   for (let guard = 0; o && o !== rootId && guard < 64; guard++) {
     const p = byId.get(o);
-    if (!p || !p.include || !p.found) return false;
+    // 결합한 참조는 파일을 넣지 않아도 그 안의 것이 주 도면에 든다
+    if (!p || (!bound.has(o) && (!p.include || !p.found))) return false;
     o = p.owner;
   }
   return true;

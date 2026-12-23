@@ -36,7 +36,6 @@ const KEEP: Readonly<Record<string, readonly [readonly string[], string]>> = {
   'src/app/mlinecmds.ts': [['openMLEdit'], APP_NEXT],
   'src/app/psltscale.ts': [['viewportAnnoName'], APP_NEXT],
   'src/app/textedit/index.ts': [['makeEditor'], APP_NEXT],
-  'src/app/transmit.ts': [['transmitPackage'], APP_NEXT],
   'src/app/ui/dom.ts': [['escapeHtml'], APP_NEXT],
   'src/app/viewtools-iso.ts': [['onIsoChange'], APP_NEXT],
   'src/core/lwpoly.ts': [['lwBulge', 'lwX', 'lwY'], CORE_NEXT],

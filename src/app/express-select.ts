@@ -77,7 +77,7 @@ export function nestedPick(app: App, st: DocState, top: InsertEntity, at: Pt, to
     let m = pickers.get(doc);
     if (!m) pickers.set(doc, (m = new Map()));
     let p = m.get(key);
-    if (!p) m.set(key, (p = new Picker(doc, [], app.text, key)));
+    if (!p) m.set(key, (p = new Picker(doc, [], app.text, key, app.pdfPages, app.imageKeys)));
     return p;
   };
   const visit = (doc: CadDocument, ins: InsertEntity, chain: NestItem[], depth: number, inXref: string | undefined): NestHit | null => {
