@@ -267,7 +267,7 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     // form — 글 칸의 Esc도 상자를 닫는다(747차 — 398차는 그때의 동작 「닫지 않음」을 못 박아 두었다. WAI-ARIA APG 대화 상자 꼴에는 칸의 예외가 없다)
     {
       const p = form('Esc 칸', [{ key: 'a', label: '값', type: 'text', value: '1' }]);
-      await until(() => document.activeElement === q('.dialog input'));
+      expect(await until(() => document.activeElement === q('.dialog input'))).toBe(true);
       if (!esc(q('.dialog input')!)) fails.push('form: 글 칸의 Esc가 막히지 않음(닫기 요청이 뒤 칸으로 감)');
       if ((await within(p)) !== null || dialogs()) fails.push('form: 글 칸의 Esc가 상자를 닫지 않음');
       if (live()) fails.push(`form: 글 칸의 Esc 뒤 살아 있는 감시자 ${live()}(0이어야)`);
@@ -276,9 +276,9 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     // 친 글이 있으면 첫 Esc는 칸에서만 나오고(글·상자·감시자 그대로), 뒤로 단추는 null(취소와 같음)
     {
       const p = form('뒤로 칸', [{ key: 'a', label: '값', type: 'text', value: '1' }]);
-      await until(() => !!q('.dialog input'));
+      expect(await until(() => !!q('.dialog input'))).toBe(true);
       const input = q<HTMLInputElement>('.dialog input');
-      await until(() => document.activeElement === input);
+      expect(await until(() => document.activeElement === input)).toBe(true);
       if (input) input.value = '12';
       if (input && !esc(input)) fails.push('form: 친 글이 있는 칸의 Esc가 막히지 않음');
       await quiet();
@@ -387,9 +387,9 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     await tidy();
     // 블록 팔레트 위 디자인센터: 디자인센터의 Esc(막지 않음 — 창을 스스로 닫음)는 블록 팔레트를 닫지 않는다(Esc 그대로)
     void app.run('BLOCKSPALETTE');
-    await until(() => !!q('.bp-panel') && app.busyCommand === null);
+    expect(await until(() => !!q('.bp-panel') && app.busyCommand === null)).toBe(true);
     void app.run('ADCENTER');
-    await until(() => !!q('.dc-panel') && app.busyCommand === null);
+    expect(await until(() => !!q('.dc-panel') && app.busyCommand === null)).toBe(true);
     if (!q('.bp-panel') || !q('.dc-panel')) fails.push('블록 팔레트·디자인센터가 열리지 않음(시험 전제)');
     if (live() !== 2) fails.push(`창 둘: 살아 있는 감시자 ${live()}(2이어야)`);
     const dcInside = q('.dc-panel');
@@ -403,15 +403,15 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     if (q('.bp-panel')) fails.push('블록 팔레트: 뒤로 단추 뒤 창이 남음');
     // 디자인센터: 뒤로 단추로 닫힘, 다시 열어 닫기 단추(ADCENTER 다시)로 닫으면 거둠
     void app.run('ADCENTER');
-    await until(() => !!q('.dc-panel') && app.busyCommand === null);
+    expect(await until(() => !!q('.dc-panel') && app.busyCommand === null)).toBe(true);
     if (back() === 'leave') fails.push('디자인센터: 뒤로 단추가 쪽을 떠남');
     await quiet();
     if (q('.dc-panel')) fails.push('디자인센터: 뒤로 단추 뒤 창이 남음');
     void app.run('ADCENTER');
-    await until(() => !!q('.dc-panel') && app.busyCommand === null);
+    expect(await until(() => !!q('.dc-panel') && app.busyCommand === null)).toBe(true);
     const dcMade = live();
     void app.run('ADCENTER');
-    await until(() => !q('.dc-panel') && app.busyCommand === null);
+    expect(await until(() => !q('.dc-panel') && app.busyCommand === null)).toBe(true);
     if (dcMade !== 1 || live() !== 0) fails.push(`디자인센터: 명령으로 닫은 뒤 감시자 ${dcMade} → ${live()}(1 → 0이어야)`);
     await tidy();
     // 도면 비교 설정 창(⚙ 설정 — 도면 비교·참조 비교가 함께 쓰는 막대)
@@ -433,7 +433,7 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     // 글 편집기(제자리 MTEXT): 뒤로 단추는 Esc처럼 고친 것을 버리고 닫는다(null)
     {
       const p = openTextEditor(app, { mode: 'mtext', label: '뒤로 글', text: 'abc', height: 2.5, style: 'Standard' });
-      await until(() => !!activeEditor());
+      expect(await until(() => !!activeEditor())).toBe(true);
       if (!activeEditor()) fails.push('글 편집기가 열리지 않음(시험 전제)');
       if (back() === 'leave') fails.push('글 편집기: 뒤로 단추가 쪽을 떠남');
       await quiet();
@@ -569,7 +569,7 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
         if (live() !== 1) fails.push(`LINE: 살아 있는 뒤로 감시자 ${live()}(1이어야 — 명령 하나)`);
         if (back() === 'leave') fails.push('LINE: 뒤로 단추가 쪽을 떠남(명령이 진행 중)');
       } else esc(document.body);
-      await until(() => app.busyCommand === null, 600);
+      expect(await until(() => app.busyCommand === null, 600)).toBe(true);
       await quiet();
       const t = app.cmd.historyText();
       const added = (t.startsWith(before) ? t.slice(before.length) : t).trim().split('\n');
@@ -610,7 +610,7 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
       await quiet();
       if (menus()) fails.push('CloseWatcher 없음: 메뉴가 Esc로 닫히지 않음');
       void app.run('LINE');
-      await until(() => app.pendingInput !== null);
+      expect(await until(() => app.pendingInput !== null)).toBe(true);
       esc(document.body);
       if (!(await until(() => app.busyCommand === null, 600))) fails.push('CloseWatcher 없음: LINE이 Esc로 끝나지 않음');
       if (FakeCloseWatcher.made !== made) fails.push(`CloseWatcher 없음: 감시자를 ${FakeCloseWatcher.made - made}개 만들려 함`);

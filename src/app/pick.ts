@@ -9,7 +9,9 @@ import { BoxList, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/display
 import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
-import type { Mat } from '../geom/matrix';
+import { type Mat, identity, withOcs } from '../geom/matrix';
+import { xclipBoundaryWorld, xclipParts } from '../edit/xclip';
+import { latticeOf } from './minsert';
 import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
 import { type EndlessLines, type Rect, cutEndless, endlessDistance, endlessIn, endlessOf } from './endless';
@@ -241,7 +243,7 @@ export class Picker {
     private readonly doc: CadDocument,
     boxes: BoxList | readonly EntityBox[],
     text: TextEngine,
-    space: string,
+    private readonly space: string,
     /**
      * 이은 PDF 쪽(열쇠 → 폭 · 높이). 밑그림의 테두리를 화면과 같게 짓는다(765차 — 전에는 늘 자르기 경계뿐이라, 자르지 않은 밑그림은 보이는
      * 테두리를 눌러도 골라지지 않았고 $PDFFRAME 0으로 숨긴 경계에도 스냅이 걸렸다)
@@ -364,8 +366,28 @@ export class Picker {
     return out;
   }
 
-  /** 점 근처(tol 안)의 후보와 그리기 순서(편집으로 생긴 객체는 맨 위) */
-  private hits(x: number, y: number, tol: number): { b: EntityBox; ord: number }[] {
+  /** 숨긴 자르기 테두리의 상자($XCLIPFRAME 0일 때 처음 물으면 찾고, 편집하면 다시 찾는다) */
+  private frames: EntityBox[] | null = null;
+
+  /**
+   * 숨긴 자르기 테두리의 상자가 네모와 겹치는 블록 참조. 장면의 상자는 그려진 것만 두르므로 테두리가 그보다 넓으면 후보가 되지 않았다
+   * (772차 — 766차부터 숨긴 테두리도 골라지는데, 그림의 상자 밖에서는 눌러도 골라지지 않았다)
+   */
+  private framesIn(r: Rect): EntityBox[] {
+    if (this.doc.header.get('$XCLIPFRAME') !== 0) return [];
+    this.frames ??= (this.doc.blocks.get(this.space)?.entities ?? []).flatMap((e): EntityBox[] => {
+      const pts = e.type === 'INSERT' && e.xdict && xclipParts(this.doc, e).filter?.displayBoundary ? xclipBoundaryWorld(this.doc, e) : null;
+      if (e.type !== 'INSERT' || !pts || pts.length < 3) return [];
+      const b = ptsBox(pts);
+      const g = latticeOf(e, withOcs(identity(), e.extrusion));
+      const [dx, dy] = (['x', 'y'] as const).map((k) => (g ? [0, (g.cols - 1) * g.col[k], (g.rows - 1) * g.row[k], (g.cols - 1) * g.col[k] + (g.rows - 1) * g.row[k]] : [0])) as [number[], number[]];
+      return b.every(Number.isFinite) ? [{ handle: e.handle, minX: b[0] + Math.min(...dx), minY: b[1] + Math.min(...dy), maxX: b[2] + Math.max(...dx), maxY: b[3] + Math.max(...dy) }] : [];
+    });
+    return this.frames.filter((b) => !(b.maxX < r[0] || b.minX > r[2] || b.maxY < r[1] || b.minY > r[3]) && (!this.exclude.has(b.handle) || this.extra.some((x) => x.handle === b.handle)));
+  }
+
+  /** 점 근처(tol 안)의 후보와 그리기 순서(편집으로 생긴 객체는 맨 위). frames = 숨긴 테두리만 가까운 것도(고르기 — 스냅은 숨긴 테두리에 걸리지 않는다) */
+  private hits(x: number, y: number, tol: number, frames = false): { b: EntityBox; ord: number }[] {
     this.sync();
     const out: { b: EntityBox; ord: number }[] = [];
     for (const i of this.baseCandidates(x, y, tol)) {
@@ -377,6 +399,8 @@ export class Picker {
       for (const q of out) lines.delete(q.b.handle);
       for (const [handle, ord] of lines) out.push({ b: { handle, ...UNBOUND }, ord });
     }
+    for (const b of frames ? this.framesIn(around(x, y, tol)) : [])
+      if (!out.some((q) => q.b.handle === b.handle)) out.push({ b, ord: this.exclude.has(b.handle) ? Number.MAX_SAFE_INTEGER : this.boxes.indexOf(b.handle) });
     const { keep } = this;
     return this.hidden || keep ? out.filter((q) => this.visible(q.b.handle) && (!keep || keep(q.b.handle))) : out;
   }
@@ -414,6 +438,7 @@ export class Picker {
 
   /** 편집 결과 반영: 바뀐 핸들의 형상 캐시를 지운다 */
   invalidate(handles: Iterable<string>): void {
+    this.frames = null;
     for (const h of handles) this.cache.delete(h);
   }
 
@@ -422,6 +447,7 @@ export class Picker {
    * 고른 표의 강조가 옛 글이었다
    */
   blocksEdited(): void {
+    this.frames = null;
     this.cache.clear();
     this.builder.blocksEdited();
   }
@@ -538,6 +564,11 @@ export class Picker {
   private seenIn(r: Rect): EntityBox[] {
     this.sync();
     const out = this.inRect(r);
+    const frames = this.framesIn(r);
+    if (frames.length) {
+      const have = new Set(out.map((b) => b.handle));
+      for (const b of frames) if (!have.has(b.handle)) out.push(b);
+    }
     return this.hidden ? out.filter((b) => this.visible(b.handle)) : out;
   }
 
@@ -628,7 +659,7 @@ export class Picker {
     let best: string | null = null;
     let bestD = Infinity;
     let bestOrder = -1;
-    for (const { b, ord } of this.hits(x, y, tol)) {
+    for (const { b, ord } of this.hits(x, y, tol, true)) {
       const d = this.distance(b.handle, x, y, tol);
       if (d > tol) continue;
       if (d < bestD - tol * 0.05 || (Math.abs(d - bestD) <= tol * 0.05 && ord > bestOrder)) {
@@ -644,7 +675,7 @@ export class Picker {
   pickAll(x: number, y: number, tol: number): string[] {
     const hits: { h: string; d: number; ord: number }[] = [];
     const seen = new Set<string>();
-    for (const { b, ord } of this.hits(x, y, tol)) {
+    for (const { b, ord } of this.hits(x, y, tol, true)) {
       if (seen.has(b.handle)) continue;
       const d = this.distance(b.handle, x, y, tol);
       if (d > tol) continue;

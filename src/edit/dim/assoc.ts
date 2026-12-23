@@ -30,7 +30,7 @@ import { ocsToWcs, wcsToOcs } from '../geom/ocs';
 import { entityPath, segOf } from '../geom/path';
 import { insertionPoint, intersections } from '../geom/query';
 import { insertToWorld } from '../xclip';
-import { type Mat, applyXY, invert, multiply } from '../../geom/matrix';
+import { type Mat, applyXY, invert, multiply, planInvert } from '../../geom/matrix';
 import { applyOverrides } from '../annot/override';
 import { type Affine, affMul, affRotate, affTranslate } from '../geom/math';
 import { transformEntity } from '../geom/transform';
@@ -886,7 +886,7 @@ function resolveNested(ctx: ResolveContext, r: PointRef, hint: P): P | null {
     was = was ? multiply(was, m) : m;
     now = now ? multiply(now, n) : n;
   }
-  const back = was && invert(was);
+  const back = was && planInvert(was);
   if (!back || !now) return null;
   const local = applyXY(back, hint.x, hint.y);
   const [e, e2] = [r.ids[r.ids.length - 1]!, r.ids2?.[r.ids2.length - 1]];
@@ -929,7 +929,7 @@ function spotsOf(ctx: ResolveContext, r: PointRef, hint: P): P[] {
       if (e?.type !== 'INSERT') return [];
       m = m ? multiply(m, insertToWorld(ctx.doc, e)) : insertToWorld(ctx.doc, e);
     }
-    const [back, e2] = [m && invert(m), r.ids2?.[r.ids2.length - 1]];
+    const [back, e2] = [m && planInvert(m), r.ids2?.[r.ids2.length - 1]];
     if (!m || !back) return [];
     return spotsOf(ctx, { ...r, ids: [r.ids[r.ids.length - 1]!], ...(e2 ? { ids2: [e2] } : {}) }, applyXY(back, hint.x, hint.y)).map((p) => applyXY(m!, p.x, p.y));
   }

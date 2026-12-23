@@ -9,7 +9,7 @@
 import { SNAP_EXPAND_LIMIT } from '../core/limits';
 import type { CadDocument, InsertEntity, UnderlayEntity } from '../core/model';
 import { tableKey } from '../core/model';
-import { type Piece, pieceAt, pieceBox, pieceNearest } from '../edit/geom/curve';
+import { type Piece, flattenPiece, pieceAt, pieceBox, pieceNearest, pieceSize } from '../edit/geom/curve';
 import { END_START, END_STOP, type PdfSnapGeo, pdfPiecesIn, pieceAtIndex } from '../edit/pdfsnap';
 import { xclipShows } from '../edit/xclip';
 import { type Mat, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
@@ -17,7 +17,7 @@ import { pdfUnderlayKey } from '../render/build';
 import { pointInPolygon } from '../render/displaylist';
 import { type Cells, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type PdfSnaps, type Picker, seenLayer } from './pick';
-import { affinePiece, seenOn } from './snap-app';
+import { type EntityPiece, affinePiece, seenOn } from './snap-app';
 import { type NearPiece, gap } from './snap-exact';
 import type { Pt, SnapKind } from './view';
 
@@ -66,8 +66,14 @@ function bendOf(pc: Piece): number {
 /** 점 p에서 reach 안을 지나는 현들의 매개변수 구간. 굽은 곳은 필요한 만큼만 잘게 나눈다 */
 function chordsNear(pc: Piece, p: Pt, reach: number): [number, number][] {
   if (pc.k === 'line') return [[0, 1]];
-  const bend = bendOf(pc);
   const out: [number, number][] = [];
+  if (pc.k === 'nurbs' && (pc.n.ctrl.length !== 4 || pc.n.degree !== 3 || pc.n.weights)) {
+    // 밑그림의 3차 베지에가 아닌 도면의 스플라인(772차): 꺾은선으로
+    const pts = flattenPiece(pc, Math.max(reach * 0.05, pieceSize(pc) * 1e-6));
+    for (let i = 1; i < pts.length; i++) if (gap(p.x, p.y, pts[i - 1]!.x, pts[i - 1]!.y, pts[i]!.x, pts[i]!.y) <= reach * 1.1) out.push([pts[i - 1]!.t, pts[i]!.t]);
+    return out;
+  }
+  const bend = bendOf(pc);
   const go = (a: number, b: number, left: number): void => {
     const A = pieceAt(pc, a);
     const B = pieceAt(pc, b);
@@ -85,8 +91,8 @@ function chordsNear(pc: Piece, p: Pt, reach: number): [number, number][] {
 }
 
 /** 조각의 보이는 자리 가운데 p에 가장 가까운 점(reach 안). 가장 가까운 점이 잘렸으면 보이는 토막의 끝까지 */
-export function nearestShown(A: UnderlayPiece, p: Pt, reach: number): Pt | null {
-  const q = pieceNearest(A.pc, p).p;
+export function nearestShown(A: Pick<EntityPiece, 'pc' | 'shows'>, p: Pt, reach: number): Pt | null {
+  const { p: q, t: at } = pieceNearest(A.pc, p);
   if (seenOn(A, q)) return q;
   let best: Pt | null = null;
   let bd = reach;
@@ -105,8 +111,7 @@ export function nearestShown(A: UnderlayPiece, p: Pt, reach: number): Pt | null 
       // 선은 조준창에 든 토막만 본다
       const len = Math.hypot(A.pc.b.x - A.pc.a.x, A.pc.b.y - A.pc.a.y);
       const half = Math.sqrt(Math.max(0, reach * reach - (q.x - p.x) ** 2 - (q.y - p.y) ** 2)) / len;
-      const t = Math.hypot(q.x - A.pc.a.x, q.y - A.pc.a.y) / len;
-      [a, b] = [Math.max(0, t - half), Math.min(1, t + half)];
+      [a, b] = [A.pc.inf0 ? at - half : Math.max(0, at - half), A.pc.inf1 ? at + half : Math.min(1, at + half)];
     }
     const n = 32;
     for (let i = 0; i < n; i++) {

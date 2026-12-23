@@ -11,7 +11,7 @@ import type { EditOp } from '../edit/session';
 import { registerUndoCommand } from './undocmd';
 import { registerDraw3dCommands } from './draw3d';
 import type { App, CommandContext, PointResult, PointSnap } from './app';
-import { type TanCurve, commonTangentOf, tangentFromCurve, tanPieceAt } from './snap';
+import { type TanCurve, commonTangentOf, innerTanPiece, tangentFromCurve, tanPieceAt } from './snap';
 import { entityZAt } from './snapz';
 import { CancelError } from './app';
 import type { Pt } from './view';
@@ -82,17 +82,17 @@ export function addEntities(app: App, ctx: CommandContext, list: Entity[], label
 
 /** 지연된 접점 스냅이 잡은 곡선(원·호·폴리선 호 구간·타원·타원호·스플라인, 도면 좌표). at = 스냅 점(객체 위). 지연된 접점이 아니면 null */
 function deferredCircle(app: App, snap: PointSnap | null | undefined, at: Pt): TanCurve | null {
-  if (!snap?.deferred || !snap.handle) return null;
-  const e = app.active?.doc.entityIndex.get(snap.handle);
-  const pc = e ? tanPieceAt(e, at) : null;
+  const pc = deferredPiece(app, snap, at, false);
   return pc && pc.k !== 'line' ? pc : null;
 }
 
 /** 지연된 접점 스냅이 잡은 접점 대상 조각(원을 그리는 명령 — 선 조각도). 지연된 접점이 아니면 null */
-function deferredPiece(app: App, snap: PointSnap | null | undefined, at: Pt): Piece | null {
-  if (!snap?.deferred || !snap.handle) return null;
-  const e = app.active?.doc.entityIndex.get(snap.handle);
-  return e ? tanPieceAt(e, at, true) : null;
+function deferredPiece(app: App, snap: PointSnap | null | undefined, at: Pt, lines = true): Piece | null {
+  if (!snap?.deferred) return null;
+  // 스냅이 잡은 곡선 그대로(772차): 블록 참조 안의 것은 핸들이 참조라 다시 찾을 수 없다
+  if (snap.piece) return snap.piece;
+  const e = snap.handle ? app.active?.doc.entityIndex.get(snap.handle) : undefined;
+  return e ? tanPieceAt(e, at, lines) : null;
 }
 
 /** 지연된 접점 하나 풀기용: 점 요청 결과에서 찍은 자리와 곡선(h: 그 객체 — 접점의 Z) */
@@ -745,9 +745,11 @@ export function registerDrawCommands(app: App): void {
           if (!('point' in r)) return null;
           let piece = deferredPiece(app, r.snap, r.point);
           if (!piece && !r.snap) {
-            const h = app.picker()?.pick(r.point.x, r.point.y, app.view.overlay.pickbox * app.view.pixelSize());
+            const pk = app.picker();
+            const tol = app.view.overlay.pickbox * app.view.pixelSize();
+            const h = pk?.pick(r.point.x, r.point.y, tol);
             const e = h ? app.active!.doc.entityIndex.get(h) : undefined;
-            piece = e ? tanPieceAt(e, r.point, true) : null;
+            piece = !e ? null : e.type === 'INSERT' ? innerTanPiece(app.active!.doc, pk!, e.handle, r.point, tol) : tanPieceAt(e, r.point, true);
           }
           if (piece) return { piece, pick: r.point };
           ctx.print('선, 호, 원, 타원, 스플라인을 선택하십시오.', 'err');
