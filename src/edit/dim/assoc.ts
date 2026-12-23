@@ -24,11 +24,13 @@
  *
  * 이 모듈은 문서를 바꾸지 않는다. 바뀔 객체(사전·DIMASSOC·반응자·치수)를 돌려주면 부르는 쪽이 편집 작업으로 적용한다.
  */
-import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, type RawTag, type Vec2, type Vec3, isNormalHandle } from '../../core/model';
+import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, type RawTag, type Vec2, type Vec3, isNormalHandle, tableKey } from '../../core/model';
 import { type Piece, pieceAt, pieceNearest } from '../geom/curve';
 import { ocsToWcs, wcsToOcs } from '../geom/ocs';
 import { entityPath, segOf } from '../geom/path';
 import { insertionPoint, intersections } from '../geom/query';
+import { insertToWorld } from '../xclip';
+import { type Mat, applyXY, invert, multiply } from '../../geom/matrix';
 import { generateDimensionGeometry } from './generate';
 import { type P, add, ccw, cross, dir, dist, dot, intersect, madd, mid, perp, sub, unit } from './vec';
 import { lwCount } from '../../core/lwpoly';
@@ -320,6 +322,12 @@ export function tolFor(...ps: { x: number; y: number }[]): number {
   return 1e-7 * m;
 }
 
+/** 같은 자리로 볼 거리: 좌표 크기의 1억분의 1(tolFor는 측량 좌표에서 0.4까지 벌어져 글자의 다른 모서리를 같은 점으로 보았다) */
+export const slack = (p: { x: number; y: number }): number => tolFor(p) * 0.1;
+
+/** 편집이 점을 옮겼는지 볼 거리: 좌표 크기의 100억분의 1(측량 좌표 400만에서 0.0004 — 769차까지 tolFor의 0.4 안쪽으로 옮긴 것은 따라가지 않았다) */
+const nudged = (...ps: { x: number; y: number }[]): number => tolFor(...ps) * 1e-3;
+
 // ---------------------------------------------------------------------------
 // 객체 스냅 점(종류별, 객체 안에서 정해진 이름을 가진다)
 // ---------------------------------------------------------------------------
@@ -457,6 +465,42 @@ function nearestCand(cs: readonly Cand[], q: P): Cand | null {
     }
   }
   return best;
+}
+
+/** 한 번 견준 두 모습(치수마다 다시 견주지 않게) */
+const rearrangedOf = new WeakMap<Entity, { was: Entity; on: boolean }>();
+
+/**
+ * 편집이 꼭짓점의 차례나 수를 바꿨는지(반전 · 정점 넣고 빼기 · 닫힌 폴리선 모깎기 · 끊기). 스냅 점의 이름은 꼭짓점 번호라, 이런 편집 뒤에
+ * 같은 이름은 다른 꼭짓점이다(769차 — 치수가 건너편 꼭짓점으로 튀었다): 이름 대신 자리로 찾는다
+ */
+function rearranged(was: Entity, now: Entity): boolean {
+  if (was === now) return false;
+  const had = rearrangedOf.get(now);
+  if (had?.was === was) return had.on;
+  const on = reordered(was, now);
+  rearrangedOf.set(now, { was, on });
+  return on;
+}
+
+function reordered(was: Entity, now: Entity): boolean {
+  if (was.type !== now.type) return true;
+  const a = candidates(was, OSNAP.END);
+  const b = candidates(now, OSNAP.END);
+  const n = a.length;
+  if (n !== b.length) return true;
+  if (n < 2) return false;
+  const tol = nudged(a[0]!.p);
+  const at = (k: number, step: number) => b.every((c, i) => dist(c.p, a[(((k + step * i) % n) + n) % n]!.p) <= tol);
+  if (at(0, 1)) return false;
+  // 첫 점이 겹치는 꼭짓점은 몇 개만 본다(모두 견주면 꼭짓점 수의 제곱이다)
+  let tries = 4;
+  for (let k = 0; k < n && tries; k++) {
+    if (dist(a[k]!.p, b[0]!.p) > tol) continue;
+    tries--;
+    if (at(k, -1) || (k && at(k, 1))) return true;
+  }
+  return false;
 }
 
 /** 형상 객체로 쓸 수 있는 종류(치수·해치·문자 아닌 곡선, 점, 블록 참조·문자의 삽입점) */
@@ -764,24 +808,100 @@ function anchor(e: Entity): P | null {
 }
 
 function shiftOf(was: Entity | undefined, now: Entity | undefined): P {
-  if (!was || !now || was === now) return { x: 0, y: 0 };
+  if (!was || !now || was === now || rearranged(was, now)) return { x: 0, y: 0 };
   const a = anchor(was);
   const b = anchor(now);
   return a && b ? sub(b, a) : { x: 0, y: 0 };
 }
 
-/** 참조가 따라갈 수 있는 것인지(블록 안 객체·외부 참조·공간 넘김은 읽어 두기만 한다) */
+/**
+ * 편집 전 정의점의 매개변수. 기록이 정의점과 어긋나면 곡선 위의 정의점을 따른다 — 769차까지 이 앱은 제자리에서 돌리거나 뒤집은 원의 각도를
+ * 옛 값으로 적어 두었다(그런 파일을 열어 원을 고치면 치수가 옛 각도로 튀었다). 정의점이 곡선 밖이면 형상만 고친 도면이라 기록을 쓴다
+ */
+function paramAt(was: Entity, param: number, hint: P): number {
+  const p = pointAtParam(was, param);
+  const tol = tolFor(hint);
+  if (!p || dist(p, hint) <= nudged(hint)) return param;
+  const c = circlePointRef(was, hint) ?? nearRef(was, hint, tol);
+  return c && dist(c.point, hint) <= tol ? c.param : param;
+}
+
+/** 원 · 호의 각도는 돌출 방향에서 본 값이다: 편집이 뒤집힌 원을 +Z로 바로 세우면(또는 반대) 도면에서 같은 방향인 각도로 옮긴다 */
+function turnedParam(was: Entity, now: Entity, param: number): number {
+  if ((was.type !== 'CIRCLE' && was.type !== 'ARC') || (now.type !== 'CIRCLE' && now.type !== 'ARC')) return param;
+  if ((was.extrusion?.z ?? 1) < 0 === (now.extrusion?.z ?? 1) < 0) return param;
+  const [p, c, to] = [pointAtParam(was, param), candidates(was, OSNAP.CEN)[0]?.p, candidates(now, OSNAP.CEN)[0]?.p];
+  return p && c && to ? (circlePointRef(now, add(to, sub(p, c)))?.param ?? param) : param;
+}
+
+/** 따라간 참조의 기록을 새 형상에 맞춘다: 스냅 점, 곡선 위 매개변수, 폴리선의 세그먼트 표지 */
+function renewRef(r: PointRef, was: Entity | undefined, now: Entity | undefined, p: P): void {
+  r.point = { x: p.x, y: p.y, z: r.point.z };
+  if (!now || r.ids2?.length || r.ids.length > 1) return;
+  const put = (x: PointRef | null) => {
+    if (!x) return;
+    r.param = x.param;
+    r.gsMarker = x.gsMarker;
+    r.subent = x.subent;
+  };
+  if (r.osnap === OSNAP.NEAR) {
+    // 각도는 한 바퀴 다른 값도 같은 자리라 적힌 대로 두고, 길이는 끝을 넘은 값(줄인 선)도 새로 적는다
+    const x = circlePointRef(now, p) ?? nearRef(now, p, Infinity);
+    const at = Number.isFinite(r.param) ? pointAtParam(now, r.param) : null;
+    const round = now.type === 'CIRCLE' || now.type === 'ARC' || now.type === 'ELLIPSE';
+    const kept = !!at && dist(at, p) <= nudged(p) && (round || Math.abs((x?.param ?? r.param) - r.param) <= nudged(p));
+    if (!kept || (was && POLY.has(now.type) && rearranged(was, now))) put(x);
+  } else if (r.gsMarker > 0 && was && POLY.has(now.type) && rearranged(was, now)) {
+    const kind = r.osnap === OSNAP.START ? OSNAP.END : r.osnap;
+    const cs = candidates(now, kind).filter((c) => dist(c.p, p) <= slack(p));
+    if (cs.length && !cs.some((c) => c.segs.includes(r.gsMarker - 1))) put(makeRef(now, kind, p, cs[0]!.segs[0], r.param));
+  }
+}
+
+/** 블록 참조 안의 형상을 잰 점인지(바깥 참조 → 안쪽 객체, 외부 참조는 뺀다). 교차점은 두 객체가 같은 참조 안에 있을 때만 */
+export function nestedRef(r: PointRef): boolean {
+  const up = (l: string[]) => l.slice(0, -1).join();
+  return r.ids.length > 1 && !r.xref && !r.xref2 && (!r.ids2 || up(r.ids2) === up(r.ids));
+}
+
+/**
+ * 블록 참조 안의 점(769차): 참조를 옮기거나 돌리거나 늘이면 같은 변환을 받고, 블록 정의 안의 객체를 고치면(블록 편집기) 블록 좌표에서 스냅 점을 따라간다.
+ * 다른 블록으로 갈아 끼운 참조면 null(이름만 바뀐 블록은 새 이름이 아직 도면에 없다 — 그대로 따라간다)
+ */
+function resolveNested(ctx: ResolveContext, r: PointRef, hint: P): P | null {
+  let was: Mat | null = null;
+  let now: Mat | null = null;
+  for (const h of r.ids.slice(0, -1)) {
+    const [a, b] = [ctx.before(h), ctx.get(h)];
+    if (a?.type !== 'INSERT' || b?.type !== 'INSERT') return null;
+    if (tableKey(a.block) !== tableKey(b.block) && ctx.doc.blocks.has(tableKey(b.block))) return null;
+    const [m, n] = [insertToWorld(ctx.doc, a), insertToWorld(ctx.doc, { ...b, block: a.block })];
+    was = was ? multiply(was, m) : m;
+    now = now ? multiply(now, n) : n;
+  }
+  const back = was && invert(was);
+  if (!back || !now) return null;
+  const local = applyXY(back, hint.x, hint.y);
+  const [e, e2] = [r.ids[r.ids.length - 1]!, r.ids2?.[r.ids2.length - 1]];
+  const moved = [e, e2].some((h) => h && ctx.get(h) && ctx.get(h) !== ctx.before(h));
+  const to = moved ? resolveRef(ctx, { ...r, ids: [e], ...(e2 ? { ids2: [e2] } : {}) }, local) : local;
+  return to && applyXY(now, to.x, to.y);
+}
+
+/** 참조가 따라갈 수 있는 것인지(외부 참조·공간 넘김은 읽어 두기만 한다. 블록 안 객체는 nestedRef) */
 export function followable(r: PointRef): boolean {
   return r.ids.length === 1 && !r.xref && (!r.ids2 || r.ids2.length === 1) && !r.xref2;
 }
 
 /**
  * 점 참조의 지금 자리. hint는 바뀌기 전 자리(치수 정의점 또는 기록된 스냅 점)다.
- * 편집 전 객체에서 hint에 맞는 스냅 점의 이름을 찾고, 편집 뒤 객체의 같은 이름 점을 쓴다. 풀 수 없으면 null.
+ * 편집 전 객체에서 hint에 맞는 스냅 점의 이름을 찾고, 편집 뒤 객체의 같은 이름 점을 쓴다. 꼭짓점의 차례나 수가 바뀌었으면 hint에 가장
+ * 가까운 같은 종류의 점을 쓴다. 풀 수 없으면 null.
  * predict가 있으면(이동·회전·축척·대칭처럼 변환을 알 때 hint를 옮긴 자리) 편집 뒤 객체에서 그 자리에 가장 가까운
  * 같은 종류의 스냅 점을 쓴다(대칭한 호처럼 끝점 차례가 바뀌어도 맞는다).
  */
 export function resolveRef(ctx: ResolveContext, r: PointRef, hint: P, predict?: P): P | null {
+  if (nestedRef(r)) return resolveNested(ctx, r, hint);
   if (!followable(r)) return null;
   const h = r.ids[0]!;
   const now = ctx.get(h);
@@ -812,9 +932,9 @@ export function resolveRef(ctx: ResolveContext, r: PointRef, hint: P, predict?: 
     case OSNAP.TAN:
     case OSNAP.PAR: {
       if (predict) return curveParam(now, predict)?.p ?? null;
-      if (r.osnap === OSNAP.NEAR && Number.isFinite(r.param)) {
+      if (r.osnap === OSNAP.NEAR && Number.isFinite(r.param) && !rearranged(was, now)) {
         // 같은 매개변수의 점(선은 시작점에서 같은 거리, 원·호는 같은 각도)
-        const p = pointAtParam(now, r.param);
+        const p = pointAtParam(now, was === now ? r.param : turnedParam(was, now, paramAt(was, r.param, hint)));
         if (p) return p;
       }
       return curveParam(now, add(hint, shiftOf(was, now)))?.p ?? null;
@@ -824,6 +944,7 @@ export function resolveRef(ctx: ResolveContext, r: PointRef, hint: P, predict?: 
       const after = bySegment(now, candidates(now, kind), r.gsMarker);
       if (!after.length) return null;
       if (predict) return nearestCand(after, predict)!.p;
+      if (rearranged(was, now)) return nearestCand(candidates(now, kind), hint)!.p;
       // 편집 전 스냅 점은 이름을 찾을 때만 만든다(98차 — 변환을 알면 쓰지 않는데 연관 도면 MOVE에서 형상마다 경로를 한 번 더 풀었다)
       const before = bySegment(was, candidates(was, kind), r.gsMarker);
       const id = nearestCand(before, hint)?.id;
@@ -900,10 +1021,10 @@ function sectorPoint(c0: P, a10: P, a20: P, p0: P, c: P, a1: P, a2: P, radius: n
  * - 측정을 정하는 점이 모두 같은 만큼 옮겨지면 치수 전체를 옮긴다(문자 위치 포함).
  * - 아니면 종류별로: 회전 치수는 각도와 치수선 자리, 정렬 치수는 치수선 간격, 각도·호 길이는 호의 반지름과 재는 쪽,
  *   반지름·지름·꺾기 치수는 중심을 따라 문자·꺾기 점, 세로좌표는 지시선 끝을 같은 만큼 옮긴다.
+ * ends = 호 길이 치수가 잰 호의 두 끝(반시계 차례). 알면 두 끝의 차례를 이것으로 정한다
  */
-export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: ReadonlyMap<DefKey, P>): DimensionEntity | null {
-  const ref = [...pts.values(), xy(d.defPoint), xy(d.defPoint2), xy(d.defPoint3), xy(d.defPoint4)];
-  const tol = tolFor(...ref);
+export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: ReadonlyMap<DefKey, P>, ends?: { start: P; end: P } | null): DimensionEntity | null {
+  const tol = nudged(...pts.values(), xy(d.defPoint), xy(d.defPoint2), xy(d.defPoint3), xy(d.defPoint4));
   let changed = false;
   for (const [k, q] of pts) if (dist(q, d[k]) > tol) changed = true;
   if (!changed) return null;
@@ -961,11 +1082,13 @@ export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: Readon
     let a1 = P1('defPoint2');
     let a2 = P1('defPoint3');
     if (kind === 'arc') {
-      // 호 길이는 시작 → 끝 반시계로 잰다: 대칭 등으로 방향이 뒤집혔으면 두 끝을 바꾼다
+      // 호 길이는 시작 → 끝 반시계로 잰다: 대칭 등으로 방향이 뒤집혔으면 두 끝을 바꾼다. 한 끝만 따라가는 치수는 뒤집힌 것이 아니다(바꾸면 이어진
+      // 끝이 반대쪽으로 간다)
       const sw0 = ccw(Math.atan2(P0('defPoint2').y - c0.y, P0('defPoint2').x - c0.x), Math.atan2(P0('defPoint3').y - c0.y, P0('defPoint3').x - c0.x));
       const swSame = ccw(Math.atan2(a1.y - c1.y, a1.x - c1.x), Math.atan2(a2.y - c1.y, a2.x - c1.x));
       const swOpp = ccw(Math.atan2(a2.y - c1.y, a2.x - c1.x), Math.atan2(a1.y - c1.y, a1.x - c1.x));
-      if (Math.abs(swOpp - sw0) < Math.abs(swSame - sw0) - 1e-9) [a1, a2] = [a2, a1];
+      const turned = ends ? dist(a1, ends.end) < dist(a1, ends.start) : Math.abs(swOpp - sw0) < Math.abs(swSame - sw0) - 1e-9;
+      if (pts.has('defPoint2') && pts.has('defPoint3') && turned) [a1, a2] = [a2, a1];
     }
     let radius = dist(P0('defPoint'), c0);
     if (kind === 'arc') radius += dist(a1, c1) - dist(P0('defPoint2'), c0);
@@ -1012,6 +1135,24 @@ export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: Readon
   return r;
 }
 
+/**
+ * 호 길이 치수가 잰 호의 두 끝(반시계 차례). 두 끝이 모두 한 호에 있을 때만 — 잰 각의 크기로 어림하면 반원을 넘게 늘인 호의 두 끝이 바뀌었다
+ */
+function measuredArc(d: DimensionEntity, refs: readonly (PointRef | null)[], pts: ReadonlyMap<DefKey, P>, get: (h: string) => Entity | undefined): { start: P; end: P } | null {
+  const [a, b] = [pts.get('defPoint2'), pts.get('defPoint3')];
+  if (d.subtype !== 'ARC_DIMENSION' || !a || !b) return null;
+  for (const r of refs) {
+    const e = r && followable(r) ? get(r.ids[0]!) : undefined;
+    for (const pc of e && (e.type === 'ARC' || POLY.has(e.type)) ? (pathPieces(e)?.pieces ?? []) : []) {
+      if (pc.k !== 'arc') continue;
+      const [p, q] = pc.sw >= 0 ? [pieceAt(pc, 0), pieceAt(pc, 1)] : [pieceAt(pc, 1), pieceAt(pc, 0)];
+      const tol = slack(p);
+      if ((dist(a, p) <= tol && dist(b, q) <= tol) || (dist(a, q) <= tol && dist(b, p) <= tol)) return { start: p, end: q };
+    }
+  }
+  return null;
+}
+
 /** 호 길이 치수의 두 끝이 바뀌었는지(옮긴 13 자리에 14가 왔으면) */
 export function arcEndsSwapped(nd: DimensionEntity, pts: ReadonlyMap<DefKey, P>): boolean {
   if (nd.subtype !== 'ARC_DIMENSION') return false;
@@ -1020,6 +1161,20 @@ export function arcEndsSwapped(nd: DimensionEntity, pts: ReadonlyMap<DefKey, P>)
   if (!p2 || !p3) return false;
   const tol = tolFor(p2, p3);
   return dist(p2, p3) > tol && dist(xy(nd.defPoint3), p2) <= tol && dist(xy(nd.defPoint2), p3) <= tol;
+}
+
+/**
+ * 뒤집은 호 길이 치수는 호의 두 끝만 바뀌고(시작 → 끝이 반시계) 정의점 둘은 옛 차례로 남는다. 파일에는 호의 끝이 적히므로 정의점과 점 참조도
+ * 같은 차례로 맞춘다 — 두 끝이 다른 객체를 재면 다시 연 뒤 서로 바뀐 점을 따라갔다. 정의점을 바꿨으면 바꾼 차례의 참조를 돌려준다
+ */
+export function orderArcEnds(dim: DimensionEntity, data: DimAssocData): DimAssocData {
+  const [a, b] = [dim.defPoint2, dim.defPoint3];
+  if (dim.subtype !== 'ARC_DIMENSION' || !dim.arc) return data;
+  const tol = slack(a);
+  if (dist(a, b) <= tol || dist(a, dim.arc.end) > tol || dist(b, dim.arc.start) > tol) return data;
+  [dim.defPoint2, dim.defPoint3] = [b, a];
+  const [r0, r1, ...rest] = data.refs;
+  return { ...data, refs: [r1 ?? null, r0 ?? null, ...rest] };
 }
 
 /** 원·호(폴리선 호 세그먼트 포함)의 중심과 반지름 */
@@ -1188,7 +1343,9 @@ export function setDimAssocChanges(doc: CadDocument, dim: DimensionEntity, refs:
   upsertObject(out, doc, ah!, obj);
   const newH = refHandles(data);
   for (const h of oldH) if (!newH.has(h)) setReactor(out, env, h, ah!, false);
-  for (const h of newH) setReactor(out, env, h, ah!, true);
+  // 블록 정의 안의 객체에는 새 반응자를 달지 않는다(모형의 치수를 고치는 것이 블록을 바꾸지 않게) — 바깥 참조만 있으면 따라간다
+  const inner = new Set(want.flatMap((r) => (r ? [...r.ids.slice(1), ...(r.ids2?.slice(1) ?? [])] : [])));
+  for (const h of newH) if (!inner.has(h)) setReactor(out, env, h, ah!, true);
   return { dim: d, changes: out };
 }
 
@@ -1286,7 +1443,7 @@ export function followAssociations(
         released = true;
         return;
       }
-      if (!key || !followable(r)) return;
+      if (!key || !(followable(r) || nestedRef(r))) return;
       const geomChanged = hs.some((h) => changes.has(h));
       const hint = xy(dimBefore[key]);
       if (geomChanged) {
@@ -1298,22 +1455,46 @@ export function followAssociations(
           return;
         }
         pts.set(key, q);
-        r.point = { x: q.x, y: q.y, z: r.point.z };
         refsChanged = true;
       } else if (dimMoved) {
         // 치수만 바뀌었다: 정의점이 스냅 점에서 벗어났으면 그 점을 푼다
         const q = resolveRef({ ...ctx, before: ctx.get }, r, hint);
-        const tol = tolFor(dimNow[key], hint);
+        // 정의점을 옮겼으면 파일에서부터 있던 어긋남까지만 같은 자리로 본다(측량 좌표의 tolFor는 0.4라, 그만큼 옮긴 치수가 형상에 이어진 채 남았다)
+        const still = nudged(dimNow[key], hint);
+        const tol = q && dist(dimNow[key], hint) > still ? still + dist(q, hint) : tolFor(dimNow[key], hint);
         if (!q || dist(q, dimNow[key]) > tol) {
           refs[i] = null;
           released = true;
         }
       }
     });
-    if (pts.size) radialFix(dimNow, refs, pts, ctx.get);
+    if (pts.size) {
+      // 블록 안의 원을 잰 반지름 · 지름 치수가 현 위의 점만 적었으면 중심(반대쪽 점)도 같은 변환으로
+      const chord = refs[0];
+      if (((dimNow.dimType & 7) === 3 || (dimNow.dimType & 7) === 4) && chord && nestedRef(chord) && !pts.has('defPoint')) {
+        const c = resolveNested(ctx, chord, xy(dimBefore.defPoint));
+        if (c) pts.set('defPoint', c);
+      }
+      radialFix(dimNow, refs, pts, ctx.get);
+      // 기록은 다 맞춘 자리로(지름 치수의 두 점은 radialFix가 서로 맞은편에 다시 놓는다)
+      refs.forEach((r, i) => {
+        const q = r && keys[i] && r.ids.some((h) => changes.has(h)) ? pts.get(keys[i]) : undefined;
+        if (r && q) renewRef(r, ctx.before(r.ids[0]!), ctx.get(r.ids[0]!), q);
+        else if (r?.ids2?.length && keys[i] && pts.has(keys[i])) r.point = { ...pts.get(keys[i])!, z: r.point.z };
+      });
+    }
     let nd: DimensionEntity | null = null;
-    if (pts.size) nd = movedDimension(doc, dimNow, pts);
+    if (pts.size) nd = movedDimension(doc, dimNow, pts, measuredArc(dimNow, refs, pts, ctx.get));
     if (nd && arcEndsSwapped(nd, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
+    if (dimNow.subtype === 'ARC_DIMENSION' && (nd || dimMoved)) {
+      const d = { ...(nd ?? dimNow) };
+      const o = orderArcEnds(d, { ...data, refs });
+      if (o.refs !== refs) {
+        nd = d;
+        [refs[0], refs[1]] = [o.refs[0] ?? null, o.refs[1] ?? null];
+        refsChanged = true;
+      }
+    }
     const base = nd ?? dimNow;
     if (nd) res.dims.set(dimH, nd);
     if (released) res.released.add(dimH);
@@ -1364,7 +1545,7 @@ export function regenAssociations(doc: CadDocument, alloc: () => string, only?: 
         released = true;
         return;
       }
-      const tol = tolFor(q, dim[key]);
+      const tol = nudged(q, dim[key]);
       if (dist(q, dim[key]) > tol) pts.set(key, q);
       if (dist(q, r.point) > tol) {
         r.point = { x: q.x, y: q.y, z: r.point.z };
@@ -1372,7 +1553,7 @@ export function regenAssociations(doc: CadDocument, alloc: () => string, only?: 
       }
     });
     if (pts.size) radialFix(dim, refs, pts, ctx.get);
-    const nd = pts.size ? movedDimension(doc, dim, pts) : null;
+    const nd = pts.size ? movedDimension(doc, dim, pts, measuredArc(dim, refs, pts, ctx.get)) : null;
     if (nd && arcEndsSwapped(nd, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
     if (nd) res.dims.set(dim.handle, nd);
     if (released) res.released.add(dim.handle);

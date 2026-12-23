@@ -11,8 +11,8 @@
  */
 import type { CadDocument, CadObject, DimensionEntity, Entity, GenericObject } from '../../core/model';
 import { normalizeHandle } from '../../core/model';
-import { type AssocChanges, type DimAssocData, OSNAP, type PointRef, assocKeys, circlePointRef, dimAssocOf, dimAssocRaw, followable, nearRef, parseDimAssoc, resolveRef, setDimAssocChanges, snapRef, tolFor } from '../dim/assoc';
-import { type Paths, isPaths, sourced } from './carry';
+import { type AssocChanges, type DimAssocData, OSNAP, type PointRef, assocKeys, circlePointRef, dimAssocOf, dimAssocRaw, followable, nearRef, nestedRef, orderArcEnds, parseDimAssoc, resolveRef, setDimAssocChanges, slack, snapRef } from '../dim/assoc';
+import { type Paths, isPaths, sourced, unlinked } from './carry';
 
 /** 새 객체와 그 원본 */
 export interface Twin {
@@ -49,38 +49,22 @@ function linkHatch(e: Paths, from: Paths, twin: TwinOf): void {
   for (const l of next) for (const b of l ?? []) if (b!.from.reactors?.some((r) => normalizeHandle(r) === h)) react(b!.e, e.handle);
 }
 
-/** 같은 자리로 볼 거리: 좌표 크기의 1억분의 1(tolFor는 측량 좌표에서 0.4까지 벌어져 글자의 다른 모서리를 같은 점으로 보았다) */
-const slack = (p: { x: number; y: number }): number => tolFor(p) * 0.1;
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
-/**
- * 뒤집은 호 길이 치수는 호의 두 끝만 바뀌고(시작 → 끝이 반시계) 정의점 둘은 옛 차례로 남는다. 파일에는 호의 끝이 적히므로 정의점과 점 참조도
- * 같은 차례로 맞춘다 — 두 끝이 다른 객체를 재면 다시 연 뒤 서로 바뀐 점을 따라갔다. 정의점을 바꿨으면 바꾼 차례의 참조를 돌려준다
- */
-function orderArcEnds(dim: DimensionEntity, data: DimAssocData): DimAssocData {
-  const [a, b] = [dim.defPoint2, dim.defPoint3];
-  if (dim.subtype !== 'ARC_DIMENSION' || !dim.arc) return data;
-  const tol = slack(a);
-  if (gap(a, b) <= tol || gap(a, dim.arc.end) > tol || gap(b, dim.arc.start) > tol) return data;
-  [dim.defPoint2, dim.defPoint3] = [b, a];
-  const [r0, r1, ...rest] = data.refs;
-  return { ...data, refs: [r1 ?? null, r0 ?? null, ...rest] };
-}
-
-/** 사본 치수의 점 참조들(twin = 원본 핸들 → 사본). 형상이 함께 복사되지 않은 점과 이 앱이 따라가지 못하는 점(블록 참조 안 · 외부 참조 · 배치에서 잰 모형 객체)은 잇지 않는다 */
+/** 사본 치수의 점 참조들(twin = 원본 핸들 → 사본). 형상이 함께 복사되지 않은 점과 이 앱이 따라가지 못하는 점(외부 참조 안 · 배치에서 잰 모형 객체)은 잇지 않는다. 블록 참조 안의 점은 바깥 참조의 사본에 잇는다 */
 export function copiedRefs(dim: DimensionEntity, data: DimAssocData, twin: (h: string) => Entity | undefined): (PointRef | null)[] {
   const keys = assocKeys(dim);
   return data.refs.map((r, i) => {
     const key = keys[i];
-    if (!r || !key || data.transSpace || !followable(r)) return null;
+    if (!r || !key || data.transSpace || !(followable(r) || nestedRef(r))) return null;
     const a = twin(r.ids[0]!);
     const b = r.ids2?.length ? twin(r.ids2[0]!) : undefined;
     if (!a || (r.ids2?.length && !b)) return null;
     const p = { x: dim[key].x, y: dim[key].y };
-    const out: PointRef = { ...r, ids: [a.handle], point: { ...p, z: dim[key].z } };
-    if (b) out.ids2 = [b.handle];
+    const out: PointRef = { ...r, ids: [a.handle, ...r.ids.slice(1)], point: { ...p, z: dim[key].z } };
+    if (b) out.ids2 = [b.handle, ...r.ids2!.slice(1)];
     // 곡선 위 점의 매개변수(선 = 시작에서의 거리, 원 = 각도)는 돌리거나 늘이거나 뒤집은 사본에서 다르다
-    if (r.osnap === OSNAP.NEAR) out.param = (circlePointRef(a, p) ?? nearRef(a, p, Infinity))?.param ?? r.param;
+    if (r.osnap === OSNAP.NEAR && r.ids.length === 1) out.param = (circlePointRef(a, p) ?? nearRef(a, p, Infinity))?.param ?? r.param;
     return out;
   });
 }
@@ -133,32 +117,29 @@ export function linkCopies(doc: CadDocument, list: readonly Twin[], foreign: boo
       const was = dataOf(from);
       if (!was) return;
       const data = orderArcEnds(e, was);
-      const refs = copiedRefs(e, data, (h) => twin(h)?.e);
+      const refs = copiedRefs(e, data, (h) => twin(h)?.e).map((r, j) => {
+        // 다른 도면의 블록과 이름을 바꾼 블록의 사본은 안쪽 객체의 핸들을 알 수 없다
+        const t = r && r.ids.length > 1 ? twin(data.refs[j]!.ids[0]!) : undefined;
+        return t && (foreign || t.e.type !== 'INSERT' || t.from.type !== 'INSERT' || t.e.block !== t.from.block) ? null : r;
+      });
       refs.forEach((r, j) => {
         // 고르지 않게 늘이면 폴리선의 꼭짓점이 늘고 사분점이 옮겨 가며, 뒤집은 글자는 바로 서느라 삽입점이 옮겨 간다. 그 자리의 스냅 점을 다시
         // 찾고, 없으면 풀어 둔다(이으면 다음 편집에서 치수가 튄다). 원본부터 어긋나 있던 점(형상만 고친 도면)은 원본처럼 잇는다
         const key = assocKeys(e)[j];
         const now = (h: string) => own.get(h)?.e;
         if (!r || !key || fits(doc, r, e[key], now) || !fits(doc, was.refs[j] ?? null, from[key], (h) => copies.get(normalizeHandle(h))?.[0]?.from)) return;
-        refs[j] = r.ids2 ? null : snapRef(doc, now(r.ids[0]!)!, r.osnap, e[key], slack(e[key]));
+        refs[j] = r.ids2 || r.ids.length > 1 ? null : snapRef(doc, now(r.ids[0]!)!, r.osnap, e[key], slack(e[key]));
       });
       if (!refs.some((r) => r)) return;
       const make = (handle: string, owner: string): GenericObject => ({ type: 'DIMASSOC', handle, owner, reactors: [owner], raw: dimAssocRaw({ dimension: e.handle, transSpace: false, rotatedType: data.rotatedType, refs }) });
       const h = attach(e, make);
       if (!h) return;
       data.refs.forEach((r, j) => {
-        if (r && refs[j]) for (const x of [...r.ids, ...(r.ids2 ?? [])]) react(twin(x)!.e, h);
+        if (r && refs[j]) for (const x of [r.ids[0]!, ...(r.ids2?.slice(0, 1) ?? [])]) react(twin(x)!.e, h);
       });
     }
   });
 }
-
-/** 경로의 경계 핸들을 뗀 해치 */
-const unlinked = (e: Paths): Paths => {
-  const out = { ...e, paths: e.paths.map(({ sources: _, ...p }) => p) } as Paths;
-  if (out.type === 'HATCH') out.associative = false;
-  return out;
-};
 
 /**
  * 핸들을 지닌 채 블록 안으로 옮기는 객체들(블록으로 변환 · 삭제)과 남는 객체들 사이의 연관을 끊는다: 두고 온 경계를 가리키는 해치는 연관을 떼고,

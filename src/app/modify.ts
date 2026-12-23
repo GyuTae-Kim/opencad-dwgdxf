@@ -79,7 +79,9 @@ import { relinkClonedColumns, relinkColumnCopies } from '../edit/util/mtextcols'
 import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
 import { copySourceOf } from '../edit/geom/query';
 import { handlesInDrawOrder } from '../edit/draworder';
-import { type ObjectSource, carryObjects, noteCarry } from '../edit/util/carry';
+import { restretched, strayed } from '../edit/util/assoctidy';
+import { type ObjectSource, carryObjects, isPaths, noteCarry, unlinked } from '../edit/util/carry';
+import { installAssocTidy } from './assoctidy';
 import { installCarryHook } from './carry';
 import { columnGripEdit } from './mtextcols-grips';
 import { ft } from './filetext';
@@ -414,6 +416,16 @@ function planResults(app: App, ctx: CommandContext, results: EditResult[], label
       out.changed.push(e.handle);
     }
   const userMod = new Set(mod.keys());
+  // 경계를 두고 해치만 옮겼으면 연관을 뗀다(두면 다음에 경계를 고칠 때 해치가 경계로 튀어 돌아간다). 경계의 반응자는 확정 고리가 정리한다
+  const erased = new Set<string>();
+  for (const op of mod.values()) {
+    if (!isPaths(op.after)) continue;
+    if (strayed(op.before, op.after, (h) => userMod.has(h))) op.after = unlinked(op.after);
+    else if (isPaths(op.before) && op.before.type === 'HATCH' && op.before.associative && !op.after.paths.some((p) => p.sources)) {
+      if (!erased.size) for (const r of results) for (const h of r.remove ?? []) erased.add(h);
+      op.after = restretched(doc, op.before, op.after, (h) => (erased.has(h) ? undefined : (mod.get(h)?.after ?? doc.entityIndex.get(h)))) ?? op.after;
+    }
+  }
   // 연관 치수: 형상을 따라 정의점을 옮기고, 지운 형상·벗어난 정의점의 연관을 끊는다(형상 반응자도 맞춘다)
   // 연관 기록이 없는 도면이면 planFollow는 changes를 보지 않고 빈 계획을 낸다 — 바꾼·지운 핸들(큰 EXPLODE는 수십만 개)을 담지 않는다(106차).
   // 연관 기록 찾기는 객체 사전을 훑으므로 여기서 한 번만(planFollow 안에서 다시 훑지 않게 — 있을 때는 첫 기록에서 멈춘다)
@@ -785,6 +797,7 @@ function closeArc(e: Entity): EditResult | null {
 
 export function registerModifyCommands(app: App): void {
   installCarryHook(app);
+  installAssocTidy(app);
   // ------------------------------------------------------------- MOVE
   app.register({
     name: 'MOVE',
