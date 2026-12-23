@@ -97,6 +97,8 @@ export function makeHarness(setup?: (doc: CadDocument) => void): Harness {
     picker: () => picker,
     // 모형 공간만 다루는 틀: 도면 공간의 뷰포트 안 모형 객체는 없다(App.viewportObjectAt)
     viewportObjectAt: () => null,
+    // 휠로 옮긴 뷰포트 뷰도 없다(App.flushViewportView)
+    flushViewportView() {},
     view: { overlay, pixelSize: () => 0.02, requestOverlay() {}, requestRender() {} },
     // 진짜 명령행처럼 도면 글 표시(ft — 105차)는 빼고 모은다(보이는 글과 같게)
     cmd: { print: (t: string) => printed.push(unmark(t)), acceptSpaces: false },
