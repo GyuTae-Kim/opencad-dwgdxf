@@ -7,6 +7,8 @@
  * - 선(LINE)은 두 끝점을 어느 차례로든, 폴리선과 해치 경계 고리는 시작점과 방향이 달라도 맞춰 본다(762차 — loops.ts).
  * - 2D 폴리선(POLYLINE)은 곡선 맞춤이 없으면 경량 폴리선과 같은 서명(R12로 저장하면 이 꼴로 바뀐다), 조정점 없이 맞춤점만 있는
  *   스플라인은 저장할 때와 같은 셈으로 조정점을 채운다.
+ * - 원·호·타원·무한선은 돌출 방향(0, 0, −1)이나 축의 부호만 뒤집어 적은 것도 같은 그림이면 같다(763차 — sameTurned). 두께가 있거나 점선이면
+ *   뻗는 쪽과 무늬의 시작점이 달라지므로 적은 그대로 본다.
  * - 핸들·소유자·반응자·확장 사전·원본 바이트처럼 파일마다 다른 값은 넣지 않는다.
  */
 import type { CadDocument, Entity, HatchEdge, HatchPath, SplineEntity, Vec2, Vec3 } from '../../core/model';
@@ -67,7 +69,13 @@ export interface Signature {
   loop: Loop | null;
   /** 차례가 달라도 같은 딸린 서명(해치 경계들) */
   subs: Signature[] | null;
+  /** 뒤집어 적어도 같은 그림인 종류(nums·angs의 자리는 entitySignature가 넣은 차례) */
+  turn: Turn | null;
+  /** 두께가 있거나 점선: 뒤집으면 뻗는 쪽·무늬의 시작점이 다르다 */
+  fixed: boolean;
 }
+
+type Turn = 'circle' | 'arc' | 'ellipse' | 'ellipsearc' | 'xline';
 
 /** 문자 객체(COMPARETEXT가 0이면 비교하지 않는다) */
 export function isTextEntity(e: Entity): boolean {
@@ -112,6 +120,8 @@ class Builder {
   flip = false;
   loop: Loop | null = null;
   subs: Signature[] | null = null;
+  turn: Turn | null = null;
+  fixed = false;
 
   constructor(type: string) {
     this.parts = [type];
@@ -156,7 +166,7 @@ class Builder {
       this.ax = this.nums[0] ?? 0;
       this.ay = this.nums[1] ?? 0;
     }
-    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs };
+    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed };
   }
 
   /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다) */
@@ -377,20 +387,23 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       s.a(e.angle);
       break;
     case 'CIRCLE':
-      s.anchor(e.center.x, e.center.y);
+      s.anchor(downward(e.extrusion) ? -e.center.x : e.center.x, e.center.y);
       s.az = e.radius;
+      s.turn = 'circle';
       s.p(e.center);
       s.n(e.radius);
       break;
     case 'ARC':
-      s.anchor(e.center.x, e.center.y);
+      s.anchor(downward(e.extrusion) ? -e.center.x : e.center.x, e.center.y);
       s.az = e.radius;
+      s.turn = 'arc';
       s.p(e.center);
       s.n(e.radius);
       s.a(e.startAngle, e.endAngle);
       break;
     case 'ELLIPSE':
       s.anchor(e.center.x, e.center.y);
+      s.turn = Math.abs(Math.abs(e.endParam - e.startParam) - 2 * Math.PI) < 1e-9 || e.endParam === e.startParam ? 'ellipse' : 'ellipsearc';
       s.p(e.center);
       s.p(e.majorAxis);
       s.n(e.ratio);
@@ -448,6 +461,7 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
     case 'XLINE':
     case 'RAY':
       s.anchor(e.base.x, e.base.y);
+      if (e.type === 'XLINE') s.turn = 'xline';
       s.p(e.base);
       s.p(e.direction);
       break;
@@ -623,6 +637,7 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
   // 공통 특성: 보이기와 돌출 방향은 늘, 나머지는 COMPAREPROPS 비트대로
   s.k(e.invisible ? 1 : 0);
   s.p(e.extrusion ?? Z);
+  if (s.turn) s.fixed = !!e.thickness || dashed(e, doc);
   const pr = opt.props;
   const L = pr && top ? doc?.layers.get(tableKey(e.layer)) : undefined;
   if (pr & PROP_COLOR) {
@@ -655,8 +670,57 @@ export function nearAngle(a: number, b: number, tol: number): boolean {
   return d <= tol + 1e-12;
 }
 
+/** 돌출 방향이 아래(0, 0, −1) 언저리인지: 이때 객체 좌표의 X는 도면 좌표의 −X다(임의 축 알고리즘의 1/64 갈림) */
+function downward(v: Vec3 | undefined): boolean {
+  return !!v && v.z < 0 && Math.abs(v.x) < 1 / 64 && Math.abs(v.y) < 1 / 64;
+}
+
+/** 점선인지: 제 선종류, 도면층을 따르면 그 도면층의 것. 블록 안에서 삽입한 객체를 따르는 것(ByBlock)은 알 수 없어 이어진 선으로 본다 */
+function dashed(e: Entity, doc: CadDocument | undefined): boolean {
+  let lt = up(e.linetype || 'BYLAYER');
+  if (lt === 'BYLAYER') lt = up(doc?.layers.get(tableKey(e.layer))?.linetype);
+  return !(lt === '' || lt === 'BYBLOCK' || lt === 'BYLAYER' || lt === 'CONTINUOUS');
+}
+
+/**
+ * b를 뒤집어 적으면 a와 같은지(763차). 다른 프로그램은 같은 원·호를 돌출 방향(0, 0, −1)으로, 온 타원의 긴 축과 무한선의 방향을 반대 부호로 적기도 한다.
+ * 둘 다 두께가 있거나 점선이면 뒤집은 쪽은 다른 그림이라 보지 않는다.
+ */
+function sameTurned(a: Signature, b: Signature, tol: number): boolean {
+  if (!a.turn || a.turn !== b.turn || (a.fixed && b.fixed) || a.nums.length !== b.nums.length) return false;
+  const x = a.nums;
+  const y = b.nums;
+  /** 앞 n개는 b의 값에 sign(+·−)을 곱해, 나머지(특성)는 그대로 견준다 */
+  const fits = (sign: string) => {
+    for (let i = 0; i < x.length; i++) if (!near(x[i]!, sign[i] === '-' ? -y[i]! : y[i]!, tol)) return false;
+    return true;
+  };
+  const angs = (s: number, e: number) => nearAngle(a.angs[0]!, s, tol) && nearAngle(a.angs[1]!, e, tol);
+  const flat = (i: number) => Math.abs(y[i]!) < 1e-9 && Math.abs(y[i + 1]!) < 1e-9;
+  const [s, e] = b.angs as [number, number];
+  switch (a.turn) {
+    // [중심 xyz, 반지름, 돌출 xyz]: 돌출을 뒤집으면 객체 좌표의 X·Z가 반대다
+    case 'circle':
+      return flat(4) && fits('-+-+++-');
+    case 'arc':
+      return flat(4) && fits('-+-+++-') && angs(180 - e, 180 - s);
+    // [중심 xyz, 긴 축 xyz, 비율, 돌출 xyz](도면 좌표): 긴 축의 부호 · 돌출 방향 · 둘 다
+    case 'ellipse':
+      return ['+++---++++', '+++++++---', '+++---+---', ''].some(fits);
+    case 'ellipsearc':
+      return (fits('+++---+') && angs(s + 180, e + 180)) || (fits('+++++++---') && angs(-e, -s)) || (fits('+++---+---') && angs(180 - e, 180 - s));
+    // [기준점 xyz, 방향 xyz, 돌출 xyz]
+    case 'xline':
+      return fits('+++---');
+  }
+}
+
 /** 열쇠가 같은 두 서명의 숫자·각도·정점 줄·딸린 서명이 허용 오차 안에서 맞는지(블록 내용은 따로) */
 export function nearSignature(a: Signature, b: Signature, tol: number): boolean {
+  return nearAsIs(a, b, tol) || sameTurned(a, b, tol);
+}
+
+function nearAsIs(a: Signature, b: Signature, tol: number): boolean {
   if (!nearNums(a, b, tol) || a.angs.length !== b.angs.length) return false;
   for (let i = 0; i < a.angs.length; i++) if (!nearAngle(a.angs[i]!, b.angs[i]!, tol)) return false;
   if (a.loop || b.loop) if (!a.loop || !b.loop || !nearLoop(a.loop, b.loop, tol)) return false;

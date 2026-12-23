@@ -9,13 +9,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CadDocument, Entity } from '../../src/core/model';
-import { MODEL_SPACE, tableKey } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { packBulge, packLw } from '../../src/core/lwpoly';
 import { pack3 } from '../../src/core/flat3';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
 import { writeDxf } from '../../src/io/dxf/writer';
-import { compareDrawings } from '../../src/edit/compare/match';
+import { compareDrawings, layoutEntityCount } from '../../src/edit/compare/match';
 import { type CompareOptions, DEFAULT_OPTIONS, PROP_COLOR, PROP_LINETYPE } from '../../src/edit/compare/signature';
 import { LOOP_STRIDE, type Loop, near, nearLoop } from '../../src/edit/compare/loops';
 import { pairUp } from '../../src/edit/compare/grid';
@@ -25,8 +25,10 @@ import { buildSnapshot, importNaming } from '../../src/edit/compare/transfer';
 import { copyDependencies } from '../../src/app/pastedeps';
 import { applyOps } from '../../src/edit/session';
 import { finalizeDocument } from '../../src/core/finalize';
+import { createNewDocument } from '../../src/core/newdoc';
 import { stable, syntheticDocument } from '../dwg/writer-fixtures';
-import { Doc, P, circle, hatch, insert, line, lw, text } from './make';
+import { ocsMatrix } from '../../src/geom/matrix';
+import { Doc, P, arc, circle, hatch, insert, line, lw, text } from './make';
 
 const SAME = 'same';
 const DIFF = 'diff';
@@ -482,5 +484,157 @@ describe('비교 도면의 블록 들이기', () => {
     const ms = doc.blocks.get(MODEL_SPACE)!.entities;
     expect(ms.map((e) => (e.type === 'INSERT' ? endX(doc, e.block) : e.layer))).toEqual([1, 'A', 2]);
     expect(counts).toEqual({ current: 1, common: 0, compare: 1, clouds: 0 });
+  });
+});
+
+describe('763차: 돌출 방향 · 축의 부호만 뒤집어 적은 것은 그림으로 가른다', () => {
+  const PI = Math.PI;
+  const DOWN = P(0, 0, -1);
+  const ell = (m: [number, number], s = 0, e = 2 * PI, extrusion?: typeof DOWN): Entity => ({ type: 'ELLIPSE', ...entityDefaults(), layer: '0', center: P(3, 4), majorAxis: P(m[0], m[1]), ratio: 0.5, startParam: s, endParam: e, ...(extrusion ? { extrusion } : {}) });
+  const xline = (type: 'XLINE' | 'RAY', x: number, y: number): Entity => ({ type, ...entityDefaults(), layer: '0', base: P(3, 4), direction: P(x, y) });
+  const put = (e: Entity, over: object): Entity => Object.assign(e, over);
+  const pair = (x: Entity, y: Entity, opt = GEOM, prep: (d: Doc) => void = () => {}) => {
+    const a = new Doc();
+    const b = new Doc(0x900);
+    for (const [d, e] of [
+      [a, x],
+      [b, y],
+    ] as const) {
+      prep(d);
+      d.add(structuredClone(e));
+    }
+    const r = verdict(a.doc, b.doc, opt);
+    // 어느 쪽을 현재 도면으로 두어도 같다
+    expect(verdict(b.doc, a.doc, opt)).toBe(r);
+    return r;
+  };
+
+  it('원 · 호 · 온 타원 · 타원 호 · 무한선', () => {
+    expect(pair(circle(3, 4, 2), put(circle(-3, 4, 2), { extrusion: DOWN }))).toBe(SAME);
+    expect(pair(arc(3, 4, 2, 20, 100), put(arc(-3, 4, 2, 80, 160), { extrusion: DOWN }))).toBe(SAME);
+    expect(pair(ell([5, 1]), ell([-5, -1]))).toBe(SAME);
+    expect(pair(ell([5, 1]), ell([5, 1], 0, 2 * PI, DOWN))).toBe(SAME);
+    expect(pair(ell([5, 1]), ell([5, 1], PI, 3 * PI))).toBe(SAME);
+    expect(pair(ell([5, 1], 0.2, 1), ell([-5, -1], 0.2 + PI, 1 + PI))).toBe(SAME);
+    expect(pair(ell([5, 1], 0.2, 1), ell([5, 1], 2 * PI - 1, 2 * PI - 0.2, DOWN))).toBe(SAME);
+    expect(pair(xline('XLINE', 0.6, 0.8), xline('XLINE', -0.6, -0.8))).toBe(SAME);
+  });
+
+  it('다른 그림은 다르다', () => {
+    // 돌출만 뒤집히면 X가 반대인 자리다. 반직선은 뻗는 쪽이 하나뿐이다
+    expect(pair(circle(3, 4, 2), put(circle(3, 4, 2), { extrusion: DOWN }))).toBe(DIFF);
+    expect(pair(put(circle(3, 4, 2), {}), put({ ...circle(-3, 4, 2), center: P(-3, 4, 1) } as Entity, { extrusion: DOWN }))).toBe(DIFF);
+    expect(pair(arc(3, 4, 2, 20, 100), put(arc(-3, 4, 2, 20, 100), { extrusion: DOWN }))).toBe(DIFF);
+    expect(pair(ell([5, 1], 0.2, 1), ell([-5, -1], 0.2, 1))).toBe(DIFF);
+    expect(pair(ell([5, 1], 0.2, 1), ell([5, 1], 0.2, 1, DOWN))).toBe(DIFF);
+    expect(pair(xline('RAY', 0.6, 0.8), xline('RAY', -0.6, -0.8))).toBe(DIFF);
+    expect(pair(xline('XLINE', 0.6, 0.8), xline('XLINE', -0.6, 0.8))).toBe(DIFF);
+  });
+
+  it('두께 · 점선은 뻗는 쪽과 무늬의 시작점이 달라 다르다. 한쪽만 점선이면 선종류를 견줄 때만', () => {
+    const flip = (over: object) => put(circle(-3, 4, 2), { extrusion: DOWN, ...over });
+    const at = (over: object) => put(circle(3, 4, 2), over);
+    expect(pair(at({ thickness: 5 }), flip({ thickness: 5 }))).toBe(DIFF);
+    expect(pair(at({ linetype: 'DASHED' }), flip({ linetype: 'DASHED' }))).toBe(DIFF);
+    const layer = (d: Doc) => (d.doc.layers.get('A')!.linetype = 'DASHED');
+    expect(pair(at({ layer: 'A' }), flip({ layer: 'A' }), GEOM, layer)).toBe(DIFF);
+    expect(pair(at({ layer: 'A' }), flip({ layer: 'A' }))).toBe(SAME);
+    expect(pair(at({ linetype: 'DASHED' }), flip({}))).toBe(SAME);
+    expect(pair(at({ linetype: 'DASHED' }), flip({}), { ...GEOM, props: PROP_LINETYPE })).toBe(DIFF);
+    expect(pair(at({ color: { aci: 1 } }), flip({ color: { aci: 1 } }), { ...GEOM, props: 127 })).toBe(SAME);
+    expect(pair(at({ color: { aci: 1 } }), flip({ color: { aci: 2 } }), { ...GEOM, props: PROP_COLOR })).toBe(DIFF);
+  });
+
+  it('블록 안에서도 같고, 여럿이 한 자리에 있어도 하나씩만 맞는다', () => {
+    const a = new Doc();
+    const b = new Doc(0x900);
+    a.block('P', [circle(3, 4, 2)]);
+    b.block('P', [put(circle(-3, 4, 2), { extrusion: DOWN })]);
+    for (const d of [a, b]) d.add(insert('P', 5, 5));
+    expect(verdict(a.doc, b.doc)).toBe(SAME);
+    for (const e of [circle(3, 4, 2), put(circle(-3, 4, 2), { extrusion: DOWN }), circle(3, 4, 2)]) a.add(e);
+    for (const e of [put(circle(-3, 4, 2), { extrusion: DOWN }), circle(3, 4, 2)]) b.add(e);
+    const r = compareDrawings(a.doc, b.doc, GEOM);
+    expect([r.common, r.onlyCurrent.length, r.onlyCompare.length]).toEqual([3, 1, 0]);
+  });
+
+  it('찍은 점을 견주는 모형과 같다(무작위)', () => {
+    let seed = 763;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const pick = <T,>(l: readonly T[]): T => l[Math.floor(rnd() * l.length)]!;
+    // 곡선을 고르게 나눈 점들(도면 좌표). 뒤집어 적어도 같은 곡선이면 같은 점들이다
+    const points = (e: Entity): [number, number, number][] => {
+      const out: [number, number, number][] = [];
+      if (e.type !== 'ARC' && e.type !== 'ELLIPSE') throw new Error(e.type);
+      const [s0, e0] = e.type === 'ARC' ? [e.startAngle, e.endAngle] : [e.startParam, e.endParam];
+      // 온 타원은 어디서 시작해도 같은 점들이 나오게 0부터
+      const full = Math.abs(e0 - s0) > 2 * PI - 1e-6;
+      const span = full ? 2 * PI : (((e0 - s0) % (2 * PI)) + 2 * PI) % (2 * PI);
+      const n = e.extrusion ?? P(0, 0, 1);
+      for (let i = 0; i <= 12; i++) {
+        const t = (full ? 0 : s0) + (span * i) / 12;
+        const [c, s] = [Math.cos(t), Math.sin(t)];
+        if (e.type === 'ELLIPSE') {
+          const m = e.majorAxis;
+          out.push([e.center.x + c * m.x - s * n.z * m.y * e.ratio, e.center.y + c * m.y + s * n.z * m.x * e.ratio, e.center.z]);
+        } else {
+          const M = ocsMatrix(e.extrusion);
+          const [x, y, z] = [e.center.x + e.radius * c, e.center.y + e.radius * s, e.center.z];
+          out.push(M ? [n.z < 0 ? -x : x, y, n.z < 0 ? -z : z] : [x, y, z]);
+        }
+      }
+      return out;
+    };
+    const covers = (p: number[][], q: number[][]) => p.every((u) => q.some((v) => Math.hypot(u[0]! - v[0]!, u[1]! - v[1]!, u[2]! - v[2]!) < 1e-7));
+    const bad: string[] = [];
+    const seen = { same: 0, diff: 0 };
+    for (let k = 0; k < 400; k++) {
+      const s = pick([0, 0.3, 1, 2]);
+      const e = s + pick([0.5, 1.5, PI, 2 * PI]);
+      const isArc = rnd() < 0.5 && e - s < 6;
+      const x: Entity = isArc ? { ...arc(3, 4, 2, 0, 0), startAngle: s, endAngle: e } as Entity : ell([5, pick([0, 1])], s, e);
+      const y = structuredClone(x);
+      // 뒤집기 가운데 몇 가지만 해서 맞는 것과 어긋난 것을 섞는다
+      const swap = () => {
+        const [a0, a1] = y.type === 'ARC' ? [PI - y.endAngle, PI - y.startAngle] : y.type === 'ELLIPSE' ? [-y.endParam, -y.startParam] : [0, 0];
+        if (y.type === 'ARC') Object.assign(y, { startAngle: a0, endAngle: a1 });
+        else Object.assign(y, { startParam: a0, endParam: a1 });
+      };
+      if (rnd() < 0.7) y.extrusion = DOWN;
+      if (y.extrusion ? rnd() < 0.8 : rnd() < 0.2) swap();
+      if (y.type === 'ARC' && (y.extrusion ? rnd() < 0.8 : rnd() < 0.2)) y.center.x *= -1;
+      if (y.type === 'ELLIPSE' && rnd() < 0.5) {
+        y.majorAxis = P(-y.majorAxis.x, -y.majorAxis.y);
+        if (rnd() < 0.7) Object.assign(y, { startParam: y.startParam + PI, endParam: y.endParam + PI });
+      }
+      const [p, q] = [points(x), points(y)];
+      const want = covers(p, q) && covers(q, p) ? SAME : DIFF;
+      seen[want]++;
+      if (pair(x, y) !== want) bad.push(`${want} ${JSON.stringify([x, y])}`);
+    }
+    expect(bad.slice(0, 3)).toEqual([]);
+    expect(Math.min(seen.same, seen.diff)).toBeGreaterThan(80);
+  });
+
+  it('DXF · DWG로 저장해 다시 읽어도 뒤집어 적은 것끼리 같다', () => {
+    const a = new Doc();
+    const b = new Doc(0x900);
+    for (const e of [circle(3, 4, 2), arc(3, 4, 2, 20, 100), ell([5, 1])]) a.add(e);
+    for (const e of [put(circle(-3, 4, 2), { extrusion: DOWN }), put(arc(-3, 4, 2, 80, 160), { extrusion: DOWN }), ell([-5, -1])]) b.add(e);
+    for (const d of [a, b]) finalizeDocument(d.doc);
+    expect(verdict(a.doc, readDxf(writeDxf(b.doc, { version: 'AC1032' }).data))).toBe(SAME);
+    expect(verdict(a.doc, readDwg(writeDwg(b.doc, { version: 'AC1032' }).data))).toBe(SAME);
+  });
+});
+
+describe('763차: 배치', () => {
+  it('배치에 놓인 객체 수를 센다(모형 · 뷰포트 빼고)', () => {
+    const doc = createNewDocument('metric');
+    const layouts = doc.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE);
+    expect(layouts.length).toBeGreaterThan(0);
+    doc.blocks.get(MODEL_SPACE)!.entities.push(line(0, 0, 1, 1));
+    expect(layoutEntityCount(doc)).toBe(0);
+    layouts.forEach((l, i) => doc.blocks.get(tableKey(l.blockName))!.entities.push(line(0, 0, i, 1), { ...line(0, 0, 1, 1), type: 'VIEWPORT' } as Entity));
+    expect(layoutEntityCount(doc)).toBe(layouts.length);
   });
 });

@@ -7,6 +7,7 @@
 import { AnnotationMode, OPS } from 'pdfjs-dist';
 import { type PdfFont, type PdfPageData, type PdfSeg, type PdfShape, type PdfSubpath, type PdfText, noneSkipped } from '../edit/pdfimport';
 import { Region, chainOf, flatten } from '../edit/pdfgeom';
+import { type Tile, type TileLine, repeatTile } from '../edit/pdftile';
 import { capRatio } from '../text/fonts';
 import { openPdf } from './pdfraster';
 
@@ -39,6 +40,7 @@ function hex(v: unknown): number {
 }
 
 const STROKE = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+const EVEN_ODD = new Set<number>([OPS.eoFill, OPS.eoFillStroke, OPS.closeEOFillStroke]);
 const FILL = new Set<number>([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke, OPS.rawFillPath]);
 
 function decodePath(data: ArrayLike<number>, m: M): PdfSubpath[] {
@@ -135,8 +137,18 @@ interface FontInfo {
   toUnicode?: { _map?: ArrayLike<string | number | undefined> } | null;
 }
 
+/**
+ * 한 쪽에서 무늬 타일로 놓을 선 토막의 상한. 아주 촘촘한 무늬(A4를 채운 칸이 1포인트 아래쯤)는 눈에는 회색 면인데 선은 수백만이 된다 — 넘는 무늬는
+ * 다른 무늬처럼 가져오지 않고 센다
+ */
+const TILE_BUDGET = 1_000_000;
+
 interface State {
   m: M;
+  /** 무늬 행렬이 기대는 좌표: 쪽 또는 폼의 처음 좌표(ISO 32000 8.7.2) */
+  home: M;
+  /** 채움 무늬가 선만으로 된 타일이면 그것 */
+  tile: Tile | null;
   stroke: number;
   fill: number;
   strokeA: number;
@@ -160,7 +172,7 @@ interface State {
   mode: number;
 }
 
-const START: State = { m: I, stroke: 0, fill: 0, strokeA: 1, fillA: 1, groupA: 1, fillPattern: false, strokePattern: false, width: 1, cap: 0, dash: [], clips: [], font: '', size: 0, tc: 0, tw: 0, th: 1, leading: 0, rise: 0, mode: 0 };
+const START: State = { m: I, home: I, tile: null, stroke: 0, fill: 0, strokeA: 1, fillA: 1, groupA: 1, fillPattern: false, strokePattern: false, width: 1, cap: 0, dash: [], clips: [], font: '', size: 0, tc: 0, tw: 0, th: 1, leading: 0, rise: 0, mode: 0 };
 
 /** 쪽의 PDF 사용자 좌표 → 보이는 쪽(왼쪽 아래가 원점, 1/72인치): 상자의 시작, /Rotate(시계 방향), /UserUnit */
 export function pageMatrix(view: readonly number[], rotate: number, userUnit: number): { m: M; width: number; height: number } {
@@ -246,7 +258,8 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
   const texts: PdfText[] = [];
   const skipped = noneSkipped();
   const pageBox = new Region([[0, 0, base.width, 0, base.width, base.height, 0, base.height]], false);
-  let st: State = { ...START, m: base.m, clips: [pageBox] };
+  let st: State = { ...START, m: base.m, home: base.m, clips: [pageBox] };
+  let tileBudget = TILE_BUDGET;
   const stack: State[] = [];
   // 선택 내용(도면층): 겹친 표시의 보임과 이름
   const marks: { visible: boolean; name?: string }[] = [];
@@ -484,6 +497,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
         if (fm && fm.length === 6) st.m = mul(st.m, fm as unknown as M);
         const box = (args[1] as ArrayLike<number> | null) ?? groupBox;
         groupBox = null;
+        st.home = st.m;
         if (box && box.length === 4) addClip([boxLoop(box, st.m)], false);
         break;
       }
@@ -529,6 +543,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
       case OPS.setFillColorN:
       case OPS.setFillTransparent:
         st.fillPattern = true;
+        st.tile = fn === OPS.setFillColorN ? readTile(args, st.home) : null;
         break;
       case OPS.beginMarkedContentProps:
       case OPS.beginMarkedContent: {
@@ -641,7 +656,8 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
       return;
     }
     if ((fill && st.fillPattern) || (stroke && st.strokePattern)) {
-      if (seen(subpaths.flatMap((p) => boxOf(p)))) skipped.patterns++;
+      const drawn = fill && st.fillPattern && paintTile(op, subpaths, fa);
+      if ((!drawn || (stroke && st.strokePattern)) && seen(subpaths.flatMap((p) => boxOf(p)))) skipped.patterns++;
       fill &&= !st.fillPattern;
       stroke &&= !st.strokePattern;
       if (!stroke && !fill) return;
@@ -655,7 +671,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
       fillRgb: st.fill,
       width: st.width * k,
       subpaths,
-      evenOdd: op === OPS.eoFill || op === OPS.eoFillStroke || op === OPS.closeEOFillStroke,
+      evenOdd: EVEN_ODD.has(op),
       strokeAlpha: sa,
       fillAlpha: fa,
       dots: st.cap !== 0,
@@ -665,7 +681,93 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
     });
   }
 
+  /** 선만으로 된 타일로 칠한 자리: 되풀이한 선을 그 자리로 자른 모양으로 넣는다. 그릴 수 없으면 false */
+  function paintTile(op: number, subpaths: PdfSubpath[], alpha: number): boolean {
+    const tile = st.tile;
+    if (!tile) return false;
+    const area = new Region(subpaths.map((p) => flatten(chainOf({ ...p, closed: true }))).filter((l) => l.length >= 6), EVEN_ODD.has(op));
+    const box = [area, ...st.clips].reduce((b, r) => [Math.max(b[0]!, r.minX), Math.max(b[1]!, r.minY), Math.min(b[2]!, r.maxX), Math.min(b[3]!, r.maxY)], [-Infinity, -Infinity, Infinity, Infinity]);
+    const got = repeatTile(tile, box, tileBudget);
+    if (!got) return false;
+    tileBudget -= got.used;
+    const k = scaleOf(tile.m as M) || 1;
+    const layer = layerName();
+    for (const r of got.runs)
+      shapes.push({ stroke: true, fill: false, strokeRgb: r.rgb, fillRgb: 0, width: r.width * k, subpaths: r.subpaths, strokeAlpha: r.alpha * alpha, dots: r.cap !== 0, ...(layer ? { layer } : {}), clips: [...st.clips, area] });
+    return true;
+  }
+
   return { originX: 0, originY: 0, width: base.width, height: base.height, shapes, texts, skipped };
+}
+
+/** 선만으로 된 타일이 지닐 수 있는, 그림을 바꾸지 않는 연산 */
+const TILE_PLAIN = new Set<number>([OPS.dependency, OPS.setLineJoin, OPS.setMiterLimit, OPS.setRenderingIntent, OPS.setFlatness, OPS.setFillRGBColor, OPS.beginMarkedContent, OPS.endMarkedContent, OPS.endPath]);
+
+/** 무늬 타일(pdf.js의 setFillColorN 인자)이 곧은 실선만으로 되어 있으면 그 선들, 아니면 null(채움 · 곡선 · 점선 · 글 · 그림이 있거나 음영) */
+function readTile(args: readonly unknown[], home: M): Tile | null {
+  if (args[0] !== 'TilingPattern') return null;
+  const [, color, ops, matrix, box, xstep, ystep, paintType] = args as [string, unknown, { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, ArrayLike<number> | null, ArrayLike<number>, number, number, number];
+  if (!ops?.fnArray || !box) return null;
+  const bbox = [box[0]!, box[1]!, box[2]!, box[3]!] as const;
+  const lines: TileLine[] = [];
+  let st = { m: I, width: 1, cap: 0, rgb: 0, alpha: 1, dash: false };
+  const stack: (typeof st)[] = [];
+  // 색 없는 타일(PaintType 2)은 칠할 때 준 색으로 그린다
+  const own = paintType === 2 ? hex(color) : null;
+  let clip = false;
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    const fn = ops.fnArray[k]!;
+    const a = (ops.argsArray[k] ?? []) as unknown[];
+    if (fn === OPS.save) stack.push({ ...st });
+    else if (fn === OPS.restore) st = stack.pop() ?? st;
+    else if (fn === OPS.transform) st.m = mul(st.m, a as unknown as M);
+    else if (fn === OPS.setLineWidth) st.width = Number(a[0]) || 0;
+    else if (fn === OPS.setLineCap) st.cap = Number(a[0]) || 0;
+    else if (fn === OPS.setDash) st.dash = Array.from((a[0] as number[]) ?? []).some((d) => d > 0);
+    else if (fn === OPS.setStrokeRGBColor) st.rgb = hex(a[0]);
+    else if (fn === OPS.clip || fn === OPS.eoClip) clip = true;
+    else if (fn === OPS.setGState) {
+      for (const kv of (a[0] as [string, unknown][]) ?? []) {
+        if (!Array.isArray(kv)) continue;
+        const [name, v] = kv;
+        if (name === 'LW') st.width = Number(v) || 0;
+        else if (name === 'LC') st.cap = Number(v) || 0;
+        else if (name === 'CA') st.alpha = Number(v);
+        else if (name === 'D') st.dash = Array.from(((v as unknown[])?.[0] as number[]) ?? []).some((d) => d > 0);
+        else if (name === 'SMask' && v) return null;
+      }
+    } else if (fn === OPS.constructPath) {
+      const op = Number(a[0]);
+      const raw = (a[1] as unknown[])?.[0];
+      const subs = raw && typeof (raw as ArrayLike<number>).length === 'number' ? decodePath(raw as ArrayLike<number>, st.m) : [];
+      if (clip) {
+        // 자르기는 타일 상자를 통째로 품는 네모만(그 밖의 자르기는 옮기지 않는다)
+        const r = new Region(subs.map((p) => flatten(chainOf({ ...p, closed: true }))), false);
+        const e = 1e-6 * (bbox[2] - bbox[0] + bbox[3] - bbox[1]);
+        if (!r.rect || r.minX > bbox[0] + e || r.minY > bbox[1] + e || r.maxX < bbox[2] - e || r.maxY < bbox[3] - e) return null;
+      }
+      clip = false;
+      if (FILL.has(op)) return null;
+      if (!STROKE.has(op)) continue;
+      if (st.dash) return null;
+      const w = st.width * Math.sqrt(Math.abs(st.m[0] * st.m[3] - st.m[1] * st.m[2]));
+      for (const p of subs) {
+        let x = p.x0;
+        let y = p.y0;
+        const to = (x1: number, y1: number) => {
+          if (Math.hypot(x1 - x, y1 - y) > 0) lines.push({ x0: x, y0: y, x1, y1, rgb: own ?? st.rgb, width: w, alpha: st.alpha, cap: st.cap });
+          x = x1;
+          y = y1;
+        };
+        for (const g of p.segs) {
+          if (g.k !== 'L') return null;
+          to(g.x, g.y);
+        }
+        if (p.closed || op === OPS.closeStroke) to(p.x0, p.y0);
+      }
+    } else if (!TILE_PLAIN.has(fn)) return null;
+  }
+  return { m: mul(home, matrix && matrix.length === 6 ? (matrix as unknown as M) : I), bbox, xstep, ystep, lines };
 }
 
 /** 글을 채움 색으로 그리는지(방식 1은 선만) */

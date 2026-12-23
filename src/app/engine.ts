@@ -2,6 +2,7 @@
 import type { CadDocument } from '../core/model';
 import type { FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
+import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
 import type { SavedTab } from '../io/savedtab';
 import { type DocAssembler, receiveDocument } from '../worker/doctransfer';
@@ -354,9 +355,12 @@ export class EngineClient {
     return true;
   }
 
-  /** 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게), fine: 한 자리만 정밀하게(출력 쪽) */
-  build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }, fine?: FineBuild): Promise<SceneMessage> {
+  /**
+   * 공간 장면을 그려 온다. anno: 주석 축척 표현(배치 뷰포트의 모형 장면, 없으면 공간에 맞게), fine: 한 자리만 정밀하게(출력 쪽),
+   * dress: 다른 도면에 부착한 참조로 그릴 때 입힐 선종류(763차)
+   */
+  build(docId: number, space: string, ltFactor?: number, anno?: { annoScale?: string | null; annoAllVisible?: boolean }, fine?: FineBuild, dress?: XrefDress): Promise<SceneMessage> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible, fine });
+    return this.request(id, {}, { type: 'build', id, docId, space, ltFactor, annoScale: anno?.annoScale, annoAllVisible: anno?.annoAllVisible, fine, dress });
   }
 }

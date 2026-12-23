@@ -266,6 +266,7 @@ function sessionVar(app: App, n: string): Value | undefined {
     case 'FILEDIA':
     case 'CMDDIA':
     case 'CMDECHO':
+    case 'BINDTYPE':
       return scriptVars[n];
     case 'DWGNAME':
       return st?.name ?? 'Drawing1.dwg';
@@ -422,7 +423,8 @@ export function setSysVar(app: App, name: string, v: Value): string | null {
     }
     case 'FILEDIA':
     case 'CMDDIA':
-    case 'CMDECHO': {
+    case 'CMDECHO':
+    case 'BINDTYPE': {
       const b = int01();
       if (b === null) return '';
       scriptVars[n] = b;

@@ -11,7 +11,7 @@ import type { DocState } from './docstate';
 import { openShare } from './engine';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
-import { buildSnapshot, importNaming, stripEntity } from '../edit/compare';
+import { buildSnapshot, importNaming, layoutEntityCount, stripEntity } from '../edit/compare';
 import { CLOUD_ACI, type CompareSource, CompareSession } from './compare-session';
 import { CompareToolbar, chooseDrawing, pickDrawingFile, showInfo } from './compare-ui';
 import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCommands, setCompareVars } from './compare-vars';
@@ -153,6 +153,8 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   ctx.print(`"${ft(st.name)}"과(와) "${ft(src.name)}"을(를) 비교했습니다(맞추기 ${Math.round(t.compare)}ms, 그리기 ${Math.round(t.scenes + t.sets)}ms${r.sameLineage ? ', 같은 계보 — 핸들로 맞춤' : ''}).`);
   ctx.print(summary(s), 'res');
   if (r.hidden) ctx.print(`현재 도면에서 끄거나 동결한 도면층의 객체 ${r.hidden}개는 비교하지 않았습니다.`);
+  const onLayouts = layoutEntityCount(st.doc) + layoutEntityCount(src.doc);
+  if (onLayouts) ctx.print(`모형 공간만 비교합니다. 배치에 있는 객체 ${onLayouts}개는 비교하지 않았습니다.`);
 }
 
 /** 열린 다른 도면 이름으로 찾기(확장자는 없어도 된다) */
@@ -216,6 +218,8 @@ function infoRows(s: CompareSession): ([string, string] | [string])[] {
   const f = r.filtered.current + r.filtered.compare;
   if (f) rows.push(['비교하지 않음(문자·해치 필터)', `${f}개`]);
   if (r.hidden) rows.push(['비교하지 않음(끄거나 동결한 도면층)', `${r.hidden}개`]);
+  const onLayouts = layoutEntityCount(s.st.doc) + layoutEntityCount(s.src.doc);
+  if (onLayouts) rows.push(['비교하지 않음(배치)', `${onLayouts}개`]);
   return rows;
 }
 

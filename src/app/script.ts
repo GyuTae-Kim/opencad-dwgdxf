@@ -15,7 +15,8 @@ import { ft } from './filetext';
 const loaded = new Map<string, { name: string; text: string }>();
 
 /** 스크립트용 변수(도면에 저장하지 않는다) */
-export const scriptVars = { FILEDIA: 1, CMDDIA: 1, CMDECHO: 1 };
+/** BINDTYPE: 외부 참조 결합(0 = 이름을 `참조$0$이름`으로, 1 = 앞머리 없이) — 도면에 저장하지 않는다 */
+export const scriptVars = { FILEDIA: 1, CMDDIA: 1, CMDECHO: 1, BINDTYPE: 0 };
 
 const runners = new WeakMap<App, ScriptRunner>();
 

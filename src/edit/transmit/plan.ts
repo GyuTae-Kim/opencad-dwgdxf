@@ -303,7 +303,7 @@ export function transmitReport(o: {
   if (plan.bound.length) {
     L.push('');
     L.push(fill('결합한 외부 참조 ({0})', `${plan.bound.length}`));
-    for (const it of plan.bound) L.push(`  ${it.name}${it.owner && byId.get(it.owner)?.kind === 'xref' ? `    ${fill('— 결합한 참조 안의 참조라 결합 블록에 넣지 않았습니다')}` : ''}`);
+    for (const it of plan.bound) L.push(`  ${it.name}${it.owner && byId.get(it.owner)?.kind === 'xref' && !(it.kind === 'xref' && it.found) ? `    ${fill('— 결합한 참조 안의 참조라 결합 블록에 넣지 않았습니다')}` : ''}`);
   }
   const rw: string[] = [];
   for (const [owner, m] of plan.rewrites)

@@ -77,7 +77,7 @@ export interface PdfFont {
 /** 옮기지 않은 것의 수 */
 export interface PdfSkipped {
   images: number;
-  /** 무늬(타일링)·음영 채우기 */
+  /** 무늬(타일링 — 곧은 선만으로 된 것은 선으로 옮긴다)·음영 채우기 */
   patterns: number;
   /** 유니코드로 되돌릴 수 없는 글 */
   unreadable: number;

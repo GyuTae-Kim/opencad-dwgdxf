@@ -194,7 +194,7 @@ function xrefDetailFor(app: App, st: DocState, { p, vis, scale }: ShownXref, old
   const work = weigh(doc, list, limit);
   if (!work || work > limit) return null;
   budget.n -= work;
-  const scene = new OverlayScene(app.view.renderer, doc, list, app.text, MODEL_SPACE, SHOW_PX / 2 / (scale * ratio), app.imageKeys, app.pdfPages, { focus: region, ltFactor: p.file.lt ?? 1 });
+  const scene = new OverlayScene(app.view.renderer, doc, list, app.text, MODEL_SPACE, SHOW_PX / 2 / (scale * ratio), app.imageKeys, app.pdfPages, { focus: region, ltFactor: p.file.lt ?? 1, byBlock: p.file.dress?.block });
   return { docId: st.docId, space: MODEL_SPACE, gen: st.gen, region, scale, scene, xref: base };
 }
 

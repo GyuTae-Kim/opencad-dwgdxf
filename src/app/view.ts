@@ -354,10 +354,10 @@ export class CadView {
       const fine = key ? this.layoutDetails.get(key) : undefined;
       if (vis && xrefDetailShows(fine, p, vis)) {
         const byName = new Map(p.file.layers.map((l, i) => [tableKey(l.name), p.layers[i]]));
-        r.setStyles(fine.scene.styleData((k) => byName.get(k), dark, bg, this.lwDisplay));
+        r.setStyles(fine.scene.styleData((k) => byName.get(k), dark, bg, this.lwDisplay, undefined, undefined, p.block));
         r.draw(fine.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
       } else {
-        r.setStyles(p.file.scene.styleData(p.layers, p.key, dark, bg, this.lwDisplay));
+        r.setStyles(p.file.scene.styleData(p.layers, p.key, dark, bg, this.lwDisplay, undefined, undefined, undefined, p.block));
         r.draw(p.file.scene.gpu, xxf, { lwScale, bg: rgbF(bg) });
       }
       if (clips.length) r.stencilClip(within);

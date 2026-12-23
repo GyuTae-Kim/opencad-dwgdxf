@@ -55,7 +55,7 @@ import {
 } from '../geom/matrix';
 import { type CurveFocus, type FitWork, TAU, arcPoints, bulgeArc, bulgePoints, ccwSweep, fitPointsCurve, focusPoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
 import { type DashPattern, type DashWork, dashPolyline, patternChars, subPath } from './linetype';
-import { DisplayListBuilder, type DisplayList, type SnapshotView, clipConvex } from './displaylist';
+import { DisplayListBuilder, type DisplayList, type SnapshotView, type XrefBy, clipConvex } from './displaylist';
 import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
 import { coverTriangles, ringsCross } from './hatchcover';
 import { HATCH_LINE_LIMIT, type LoopWork, clipLoopsToRect, hatchRings, islandLoops, patternSegments, spreadPattern, triangulateLoops, userPattern } from './hatch';
@@ -73,6 +73,7 @@ import { codepageToEncoding, decoderFor } from '../core/codepage';
 import { mlineDrawing } from '../edit/mline/draw';
 import { toleranceLayout } from '../edit/annot/tolerance';
 import { breakRuns } from '../edit/annot/mleader';
+import { filterBoundary } from '../edit/xclip';
 import { modelLtFactor } from '../edit/annoscale/vars';
 import { type AnnoDisplay, annoDisplayFor } from '../edit/annoscale/view';
 import { columnWrapWidth, memberColumnWidths } from '../edit/util/mtextcols';
@@ -107,6 +108,8 @@ export interface BuildOptions {
   annoScale?: string | null;
   /** ANNOALLVISIBLE(0이면 그 축척을 지원하지 않는 주석 객체를 숨긴다). 없으면 그 탭의 값 */
   annoAllVisible?: boolean;
+  /** 공간에 바로 놓인 ByBlock 객체의 선종류(다른 도면에 부착한 참조로 그릴 때 — render/xrefdress.ts). 없으면 Continuous */
+  byBlock?: string;
   /** 장면 만들기 진행률(0~1, 최상위 객체 기준으로 약 50번) */
   onProgress?: (fraction: number) => void;
   /** 객체 상자를 형식 배열(list.packed)로만 만든다(워커 → 메인 전송용, list.entities는 빈 배열) */
@@ -395,6 +398,11 @@ export class SceneBuilder {
   // 특성 해석
   // -------------------------------------------------------------------------
 
+  /** 공간에 바로 놓인 ByBlock 객체가 따를 특성: 색 7 · 기본 굵기 · 불투명. 부착한 참조의 장면이면 스타일 표가 부착한 객체의 것으로 푼다(763차) */
+  private get topBy(): Pick<Ctx, 'byColor' | 'byLinetype' | 'byLineweight' | 'byAlpha'> {
+    return { byColor: { kind: ColorKind.Block, value: 7 }, byLinetype: this.opt.byBlock ?? 'Continuous', byLineweight: { kind: WidthKind.Block, value: 0 }, byAlpha: -2 };
+  }
+
   private effLayer(e: { layer: string }, ctx: Ctx): number {
     if (ctx.layer !== null && e.layer === '0') return ctx.layer;
     return this.layerOf(e.layer);
@@ -482,7 +490,10 @@ export class SceneBuilder {
       wv = e.lineweight;
     }
     let alpha = e.transparency;
-    if (alpha === -2) alpha = ctx.byAlpha;
+    if (alpha === -2) {
+      alpha = ctx.byAlpha;
+      if (alpha === -3 - layer) alpha = -1;
+    }
     let lt = e.linetype || 'ByLayer';
     if (lt === 'ByLayer') lt = this.layerLinetype(layer);
     else {
@@ -1082,10 +1093,7 @@ export class SceneBuilder {
     const top: Ctx = {
       m: identity(),
       layer: null,
-      byColor: { kind: ColorKind.Aci, value: 7 },
-      byLinetype: 'Continuous',
-      byLineweight: { kind: WidthKind.Default, value: 0 },
-      byAlpha: 255,
+      ...this.topBy,
       freeze: [],
       depth: 0,
       chain: [blockName.toUpperCase()],
@@ -1134,10 +1142,7 @@ export class SceneBuilder {
       const ctx: Ctx = {
         m: identity(),
         layer: null,
-        byColor: { kind: ColorKind.Aci, value: 7 },
-        byLinetype: 'Continuous',
-        byLineweight: { kind: WidthKind.Default, value: 0 },
-        byAlpha: 255,
+        ...this.topBy,
         freeze: [],
         depth: 0,
         chain: [],
@@ -2136,11 +2141,7 @@ export class SceneBuilder {
     const f = this.xclipFilter(e.xdict);
     // 그룹 71(displayBoundary)은 자르기 사용 여부다(XCLIP 켜기·끄기). 틀 표시는 $XCLIPFRAME
     if (!f || !f.displayBoundary) return null;
-    let pts = f.boundary;
-    if (pts.length === 2) {
-      const [a, b] = pts as [{ x: number; y: number }, { x: number; y: number }];
-      pts = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
-    }
+    const { pts, inverted } = filterBoundary(f);
     if (pts.length < 3) return null;
     // 칸마다 경계를 다시 계산한다(점이 유한하지 않아 자르기를 버리는 경계도 다 훑은 뒤에 안다)
     this.blockVisits += pts.length;
@@ -2160,7 +2161,7 @@ export class SceneBuilder {
       poly.push(q.x, q.y);
     }
     if (!poly.every(Number.isFinite)) return null;
-    return { poly, inverted: !!f.inverted, frame: true };
+    return { poly, inverted, frame: true };
   }
 
   private childCtx(parent: Entity, ctx: Ctx, r: Resolved, m: Mat): Ctx {
@@ -2175,7 +2176,7 @@ export class SceneBuilder {
       byColor: { kind: spec.colorKind, value: spec.color },
       byLinetype: r.linetype,
       byLineweight: lw,
-      byAlpha: spec.alpha,
+      byAlpha: spec.alpha === -1 ? -3 - r.layer : spec.alpha,
       freeze: this.freezeWith(ctx.freeze, r.layer),
       depth: ctx.depth + 1,
       chain: ctx.chain,
@@ -2186,15 +2187,31 @@ export class SceneBuilder {
     };
   }
 
+  /** 부착한 객체의 특성(같은 값이면 한 객체를 함께 쓴다) */
+  private xrefBy({ byColor: c, byLineweight: w, byAlpha, byLinetype }: Ctx): XrefBy {
+    const key = `${c.kind}:${c.value}|${w.kind}:${w.value}|${byAlpha}|${byLinetype}`;
+    let by = this.xrefBys.get(key);
+    if (!by) {
+      by = { linetype: byLinetype };
+      const layer = (i: number) => ({ layer: this.layers[i]?.name ?? '0' });
+      if (c.kind !== ColorKind.Block) by.color = c.kind === ColorKind.Layer ? layer(c.value) : c.kind === ColorKind.Rgb ? { rgb: c.value } : { aci: c.value };
+      if (w.kind !== WidthKind.Block) by.width = w.kind === WidthKind.Layer ? layer(w.value) : w.kind === WidthKind.Value ? w.value : -3;
+      if (byAlpha !== -2) by.alpha = byAlpha < 0 ? layer(-3 - byAlpha) : byAlpha;
+      this.xrefBys.set(key, by);
+    }
+    return by;
+  }
+  private readonly xrefBys = new Map<string, XrefBy>();
+
   private blockContents(b: BlockDef, parent: Entity, m: Mat, ctx: Ctx, dimBlock = false): void {
     // 최상위 블록 하나가 그린 조각을 센다(안쪽 블록은 그 안에 들어간다)
     const top = ctx.depth === 0;
     if (top) this.blockBase = this.out.effort;
     if (b.flags & 4 && !b.entities.length) {
       // 외부 참조: 참조 파일의 모형 장면을 이 변환으로 그리도록 인스턴스만 남긴다(파일을 연결했을 때 화면이 그린다)
-      const { layer } = this.resolve(parent, ctx);
-      const style = this.styles.intern({ ...hiddenStyleSpec(), alpha: 255, flags: 0, freezeLayers: this.freezeWith(ctx.freeze, layer) });
-      this.out.xref(tableKey(b.name), [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!], style, this.layers[layer]?.name);
+      const r = this.resolve(parent, ctx);
+      const style = this.styles.intern({ ...hiddenStyleSpec(), alpha: 255, flags: 0, freezeLayers: this.freezeWith(ctx.freeze, r.layer) });
+      this.out.xref(tableKey(b.name), [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!], style, this.layers[r.layer]?.name, this.xrefBy(this.childCtx(parent, ctx, r, m)));
       this.warnInc('xref.not_loaded');
     } else {
       if (this.blockSpent()) return;

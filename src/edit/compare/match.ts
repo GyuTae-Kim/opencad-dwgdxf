@@ -198,6 +198,16 @@ export function spaceEntities(doc: CadDocument, space = MODEL_SPACE): Entity[] {
   return doc.blocks.get(tableKey(space))?.entities ?? [];
 }
 
+/** 배치(도면 공간)에 있는 객체 수(뷰포트 빼고) — 비교는 모형 공간만 한다 */
+export function layoutEntityCount(doc: CadDocument): number {
+  let n = 0;
+  for (const l of doc.layouts) {
+    const k = tableKey(l.blockName);
+    if (k !== MODEL_SPACE) for (const e of doc.blocks.get(k)?.entities ?? []) if (e.type !== 'VIEWPORT') n++;
+  }
+  return n;
+}
+
 function fingerprint(doc: CadDocument): string {
   const v = doc.header.get('$FINGERPRINTGUID');
   return typeof v === 'string' ? v.trim().toUpperCase() : '';
