@@ -24,14 +24,21 @@
  *
  * 이 모듈은 문서를 바꾸지 않는다. 바뀔 객체(사전·DIMASSOC·반응자·치수)를 돌려주면 부르는 쪽이 편집 작업으로 적용한다.
  */
-import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, type RawTag, type Vec2, type Vec3, isNormalHandle, tableKey } from '../../core/model';
+import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, type RawTag, type Vec2, type Vec3, type ViewportEntity, isNormalHandle, tableKey } from '../../core/model';
 import { type Piece, pieceAt, pieceNearest } from '../geom/curve';
 import { ocsToWcs, wcsToOcs } from '../geom/ocs';
 import { entityPath, segOf } from '../geom/path';
 import { insertionPoint, intersections } from '../geom/query';
 import { insertToWorld } from '../xclip';
 import { type Mat, applyXY, invert, multiply } from '../../geom/matrix';
+import { applyOverrides } from '../annot/override';
+import { type Affine, affMul, affRotate, affTranslate } from '../geom/math';
+import { transformEntity } from '../geom/transform';
 import { generateDimensionGeometry } from './generate';
+import { ucsHorizontalDirection } from './create';
+import { dimKindName } from './format';
+import { lfacOf } from './vars';
+import { type Pin, type ViewLink, viewLink, viewShifted } from './viewlink';
 import { type P, add, ccw, cross, dir, dist, dot, intersect, madd, mid, perp, sub, unit } from './vec';
 import { lwCount } from '../../core/lwpoly';
 import { polyDrawnPoints } from '../../core/polyverts';
@@ -883,12 +890,180 @@ function resolveNested(ctx: ResolveContext, r: PointRef, hint: P): P | null {
   if (!back || !now) return null;
   const local = applyXY(back, hint.x, hint.y);
   const [e, e2] = [r.ids[r.ids.length - 1]!, r.ids2?.[r.ids2.length - 1]];
-  const moved = [e, e2].some((h) => h && ctx.get(h) && ctx.get(h) !== ctx.before(h));
+  // 앞뒤가 같은 물음(지금 그 스냅 점에 있는지 — 되살린 연관 · 사본)에는 스냅 점을 찾아 답한다. 받은 자리를 돌려주면 늘 맞다고 한다
+  const still = ctx.before === ctx.get;
+  const moved = [e, e2].some((h) => h && ctx.get(h) && (still || ctx.get(h) !== ctx.before(h)));
   const to = moved ? resolveRef(ctx, { ...r, ids: [e], ...(e2 ? { ids2: [e2] } : {}) }, local) : local;
   return to && applyXY(now, to.x, to.y);
 }
 
-/** 참조가 따라갈 수 있는 것인지(외부 참조·공간 넘김은 읽어 두기만 한다. 블록 안 객체는 nestedRef) */
+/** 배치에서 뷰포트 너머의 객체를 잰 점이면 그 뷰포트의 핸들(경로의 첫 객체가 뷰포트 — viewlink.ts) */
+function viewportOf(ctx: ResolveContext, r: PointRef): string | null {
+  return r.ids.length > 1 && ctx.before(r.ids[0]!)?.type === 'VIEWPORT' ? r.ids[0]! : null;
+}
+
+/** 뷰포트를 뗀 참조: 모형 공간에서 잰 점과 같다 */
+function beyond(r: PointRef): PointRef {
+  const [vp, ...ids] = r.ids;
+  return { ...r, ids, ...(r.ids2 ? { ids2: r.ids2[0] === vp ? r.ids2.slice(1) : r.ids2 } : {}) };
+}
+
+/** 뷰포트 너머의 점: 모형에서 같은 스냅 점을 찾아 지금 뷰로 종이에 놓는다. transform = 모형 객체가 모두 받은 변환 */
+function resolveAcross(ctx: ResolveContext, r: PointRef, link: ViewLink, hint: P, transform?: (p: P) => P): P | null {
+  const x = beyond(r);
+  if (!link.flat || !(followable(x) || nestedRef(x))) return null;
+  const at = applyXY(link.back, hint.x, hint.y);
+  const e = ctx.get(x.ids[0]!);
+  const fixed = [...x.ids, ...(x.ids2 ?? [])].every((h) => ctx.get(h) === ctx.before(h));
+  // 뷰만 바뀌었으면 곡선 위의 점은 정의점의 자리를 믿는다(기록의 매개변수가 어긋난 파일이 있다 — paramAt)
+  const q = fixed && e && x.osnap === OSNAP.NEAR && x.ids.length === 1 ? pointAtParam(e, paramAt(e, x.param, at)) : resolveRef(ctx, x, at, transform?.(at));
+  return q && applyXY(link.to, q.x, q.y);
+}
+
+/** 참조가 가리킬 수 있는 자리들(같은 객체의 같은 종류 스냅 점). hint = 곡선 위 점을 찾을 자리 */
+function spotsOf(ctx: ResolveContext, r: PointRef, hint: P): P[] {
+  if (nestedRef(r)) {
+    let m: Mat | null = null;
+    for (const h of r.ids.slice(0, -1)) {
+      const e = ctx.before(h);
+      if (e?.type !== 'INSERT') return [];
+      m = m ? multiply(m, insertToWorld(ctx.doc, e)) : insertToWorld(ctx.doc, e);
+    }
+    const [back, e2] = [m && invert(m), r.ids2?.[r.ids2.length - 1]];
+    if (!m || !back) return [];
+    return spotsOf(ctx, { ...r, ids: [r.ids[r.ids.length - 1]!], ...(e2 ? { ids2: [e2] } : {}) }, applyXY(back, hint.x, hint.y)).map((p) => applyXY(m!, p.x, p.y));
+  }
+  const e = followable(r) ? ctx.before(r.ids[0]!) : undefined;
+  if (!e) return [];
+  if (r.osnap === OSNAP.INT || r.osnap === OSNAP.APPINT) {
+    const b = r.ids2?.[0] ? ctx.before(r.ids2[0]) : undefined;
+    try {
+      return b ? intersections(e, b, ctx.doc).map(xy) : [];
+    } catch {
+      return [];
+    }
+  }
+  if (r.osnap === OSNAP.NEAR || r.osnap === OSNAP.PERP || r.osnap === OSNAP.TAN || r.osnap === OSNAP.PAR) {
+    const c = circlePointRef(e, hint) ?? nearRef(e, hint, Infinity);
+    const on = c && dist(c.point, hint) <= tolFor(hint) ? xy(c.point) : r.osnap === OSNAP.NEAR ? pointAtParam(e, r.param) : null;
+    return on ? [on] : [];
+  }
+  return bySegment(e, candidates(e, r.osnap === OSNAP.START ? OSNAP.END : r.osnap), r.gsMarker).map((c) => c.p);
+}
+
+const RADIAL = (d: DimensionEntity): boolean => (d.dimType & 7) === 3 || (d.dimType & 7) === 4;
+
+/** 치수의 정의점 가운데 뷰포트 h 너머를 잰 것(back = 종이 → 모형) */
+function pinsOf(ctx: ResolveContext, dim: DimensionEntity, refs: readonly (PointRef | null)[], h: string, back: Mat): Pin[] {
+  const keys = assocKeys(dim);
+  const pins = refs.flatMap((x, i): Pin[] => (x && keys[i] && x.ids[0] === h ? [{ p: xy(dim[keys[i]]), at: spotsOf(ctx, beyond(x), applyXY(back, dim[keys[i]].x, dim[keys[i]].y)) }] : []));
+  // 반지름 · 지름은 중심도 자리를 안다
+  const c = RADIAL(dim) && refs[0]?.ids[0] === h && followable(beyond(refs[0])) ? circleOf(ctx.before(refs[0].ids[1]!), refs[0].gsMarker) : null;
+  if (c) pins.push({ p: (dim.dimType & 7) === 4 ? xy(dim.defPoint) : mid(xy(dim.defPoint), xy(dim.defPoint4)), at: [c.c] });
+  return pins;
+}
+
+/** 뷰포트마다 그 너머를 잰 치수 몇 개(점이 하나뿐인 치수의 짝 — 편집 하나에 한 번만 훑는다) */
+const peers = new WeakMap<ResolveContext, Map<string, { dim: DimensionEntity; refs: DimAssocData['refs'] }[]>>();
+function* peersOf(ctx: ResolveContext, dim: DimensionEntity, h: string, back: Mat): Generator<Pin[]> {
+  let all = peers.get(ctx);
+  if (!all) {
+    peers.set(ctx, (all = new Map()));
+    for (const o of ctx.doc.objects.values()) {
+      const data = o.type === 'DIMASSOC' ? parseDimAssoc((o as GenericObject).raw) : null;
+      const d = data && ctx.before(data.dimension);
+      if (d?.type !== 'DIMENSION') continue;
+      for (const v of new Set(data!.refs.flatMap((r) => (r && viewportOf(ctx, r)) ?? []))) {
+        const l = all.get(v) ?? [];
+        all.set(v, l);
+        if (l.length < 16) l.push({ dim: d, refs: data!.refs });
+      }
+    }
+  }
+  for (const x of all.get(h) ?? []) if (x.dim !== dim) yield pinsOf(ctx, x.dim, x.refs, h, back);
+}
+
+/** 치수가 거치는 뷰포트마다의 연결(편집 전 정의점으로). 뷰가 없는 뷰포트와 방향이 바뀐 뷰는 빠진다. 배치에서 모형을 잰 점이 없으면 null */
+function viewLinks(ctx: ResolveContext, dim: DimensionEntity, refs: readonly (PointRef | null)[]): Map<string, ViewLink> | null {
+  let out: Map<string, ViewLink> | null = null;
+  for (const r of refs) {
+    const h = r && viewportOf(ctx, r);
+    if (!h || out?.has(h)) continue;
+    out ??= new Map();
+    const [was, now] = [ctx.before(h) as ViewportEntity, ctx.get(h)];
+    if (now?.type !== 'VIEWPORT') continue;
+    const f = lfacOf(ctx.doc, dim);
+    const known = dim.overrides && 144 in dim.overrides && dimKindName(dim) !== 'angular' ? Math.abs(f.style / f.now) : null;
+    const link = viewLink(ctx.doc, was, now, (back) => pinsOf(ctx, dim, refs, h, back), known, (back) => peersOf(ctx, dim, h, back));
+    if (link) out.set(h, link);
+  }
+  return out;
+}
+
+/** 측정값과 문자 자리를 다시 잰다 */
+function remeasure(doc: CadDocument, d: DimensionEntity): DimensionEntity {
+  try {
+    const g = generateDimensionGeometry(doc, d);
+    d.measurement = g.measurement;
+    d.textMid = g.textMid;
+  } catch {
+    /* 생성기가 못 다루는 치수 */
+  }
+  return d;
+}
+
+/**
+ * 뷰가 바뀐 만큼 옮긴 치수. 점이 모두 한 뷰포트 너머를 재면(whole) 치수선까지의 종이 거리를 지키며 통째로 돌리고 옮긴 뒤 정의점을 새 자리에 놓고,
+ * 측정값이 모형의 길이로 남게 DIMLFAC를 축척에 맞춘다. 연관이 없는 점도 그 뷰의 그림을 재던 것이라 함께 옮긴다(pts에 더한다). 새 치수를 돌려준다.
+ * was = 편집 전 치수. 치수도 뷰포트와 함께 옮긴 편집이면 옮긴 자리에서 남은 차이(휠로 어긋나 있던 만큼)만 옮기고, 따로 옮긴 치수는 옮긴 자리에 둔다
+ */
+function reviewed(doc: CadDocument, dim: DimensionEntity, link: ViewLink, pts: Map<DefKey, P>, was: DimensionEntity = dim): DimensionEntity {
+  const t = dim.subtype === 'ARC_DIMENSION' ? 5 : dim.subtype === 'LARGE_RADIAL_DIMENSION' ? 4 : dim.dimType & 7;
+  const pin = t <= 1 ? 'defPoint3' : t === 5 ? 'defPoint4' : t === 6 ? 'defPoint2' : 'defPoint';
+  const anchor = xy(dim[pin]);
+  const carried = dim !== was;
+  const undo = carried ? invert(link.to) : null;
+  /** 뷰포트와 함께 옮긴 점 → 옮기기 전 */
+  const prior = (p: P): P => {
+    if (!undo) return p;
+    const m = applyXY(undo, p.x, p.y);
+    return applyXY(link.seat, m.x, m.y);
+  };
+  const map = (p: P): P => {
+    const q = prior(p);
+    const m = applyXY(link.back, q.x, q.y);
+    return applyXY(link.to, m.x, m.y);
+  };
+  let d = dim;
+  if (carried ? undo && dist(prior(anchor), was[pin]) <= 1e-6 * Math.max(1, dist(anchor, { x: 0, y: 0 })) && dist(map(anchor), anchor) > 1e-9 * Math.max(1, Math.abs(anchor.x), Math.abs(anchor.y)) : link.shifted) {
+    for (const k of t === 6 ? (['defPoint', 'defPoint2'] as const) : measureKeys(dim)) if (!pts.has(k)) pts.set(k, map(xy(dim[k])));
+    const to = map(anchor);
+    const m: Affine = affMul(affTranslate(to.x, to.y), affMul(affRotate(carried ? 0 : link.turn), affTranslate(-anchor.x, -anchor.y)));
+    const r = transformEntity(dim, m, doc).replace?.[0];
+    // 글자는 종이의 수평을 지킨다(51)
+    if (r?.type === 'DIMENSION') d = { ...r, block: dim.block, horizontalDirection: dim.horizontalDirection };
+    if (t === 5 && dim.subtype !== 'ARC_DIMENSION' && link.now !== link.was) {
+      // 세 점 각도의 치수선: 재는 점과 꼭짓점 가운데 가까운 쪽까지의 종이 거리를 지킨다(반지름을 지키면 확대했을 때 치수선이 호 안으로 들어간다)
+      const [c, p] = [xy(d.defPoint4), xy(d.defPoint)];
+      const size = dist(p, c);
+      const near = [d.defPoint2, d.defPoint3].map((q) => dist(q, c)).reduce((a, b) => (Math.abs(b - size) < Math.abs(a - size) ? b : a));
+      const next = size + near * (link.now / link.was - 1);
+      if (Math.abs(near - size) < size && next > 0) d = { ...d, defPoint: { ...d.defPoint, x: c.x + ((p.x - c.x) * next) / size, y: c.y + ((p.y - c.y) * next) / size } };
+    }
+  }
+  // 세로좌표는 뷰와 함께 돌아간 축으로 잰다(치수를 뷰포트와 함께 돌렸어도)
+  if (link.turn && t === 6) d = { ...d, horizontalDirection: ucsHorizontalDirection(link.turn - (was.horizontalDirection || 0)) };
+  if (Math.abs(link.was / link.now - 1) > 1e-12 && dimKindName(dim) !== 'angular') {
+    const f = lfacOf(doc, dim);
+    // 스타일의 DIMLFAC로 모형의 길이를 재던 치수는 그대로 그 길이를, 사용자가 따로 정한 배율은 비율을 지킨다
+    const size = Math.abs(f.now) * link.was;
+    const unitSize = Math.abs(f.style);
+    d = applyOverrides(d, { 144: (Math.sign(f.now) * (Math.abs(size / unitSize - 1) < 1e-6 ? unitSize : size)) / link.now });
+  }
+  return d === dim ? dim : remeasure(doc, d);
+}
+
+/** 참조가 따라갈 수 있는 것인지(외부 참조는 읽어 두기만 한다. 블록 안 객체는 nestedRef, 배치에서 잰 모형 객체는 resolveAcross) */
 export function followable(r: PointRef): boolean {
   return r.ids.length === 1 && !r.xref && (!r.ids2 || r.ids2.length === 1) && !r.xref2;
 }
@@ -901,6 +1076,12 @@ export function followable(r: PointRef): boolean {
  * 같은 종류의 스냅 점을 쓴다(대칭한 호처럼 끝점 차례가 바뀌어도 맞는다).
  */
 export function resolveRef(ctx: ResolveContext, r: PointRef, hint: P, predict?: P): P | null {
+  const vp = viewportOf(ctx, r);
+  if (vp) {
+    const now = ctx.get(vp);
+    const link = now?.type === 'VIEWPORT' ? viewLink(ctx.doc, ctx.before(vp) as ViewportEntity, now, () => [], null) : null;
+    return link && resolveAcross(ctx, r, link, hint);
+  }
   if (nestedRef(r)) return resolveNested(ctx, r, hint);
   if (!followable(r)) return null;
   const h = r.ids[0]!;
@@ -1039,7 +1220,8 @@ export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: Readon
   const mk = measureKeys(d);
   const d0 = mk.length ? sub(P1(mk[0]!), P0(mk[0]!)) : { x: 0, y: 0 };
   const natural = !d.extrusion || (Math.abs(d.extrusion.x) < 1e-12 && Math.abs(d.extrusion.y) < 1e-12 && d.extrusion.z > 0);
-  const rigid = natural && mk.length > 0 && mk.every((k) => pts.has(k) && dist(sub(P1(k), P0(k)), d0) <= tol);
+  // 세로좌표의 원점은 따로 이어진 점이다(통째로 옮기는 셈은 원점을 두고 옮긴다 — 770차, 전에는 이어진 원점도 제자리에 남았다)
+  const rigid = natural && mk.length > 0 && !(kind === 6 && pts.has('defPoint')) && mk.every((k) => pts.has(k) && dist(sub(P1(k), P0(k)), d0) <= tol);
   if (rigid) translateDim(r, d, d0);
   else if (kind === 0) {
     const p2 = P1('defPoint3');
@@ -1138,14 +1320,19 @@ export function movedDimension(doc: CadDocument, d: DimensionEntity, pts: Readon
 /**
  * 호 길이 치수가 잰 호의 두 끝(반시계 차례). 두 끝이 모두 한 호에 있을 때만 — 잰 각의 크기로 어림하면 반원을 넘게 늘인 호의 두 끝이 바뀌었다
  */
-function measuredArc(d: DimensionEntity, refs: readonly (PointRef | null)[], pts: ReadonlyMap<DefKey, P>, get: (h: string) => Entity | undefined): { start: P; end: P } | null {
+function measuredArc(d: DimensionEntity, refs: readonly (PointRef | null)[], pts: ReadonlyMap<DefKey, P>, get: (h: string) => Entity | undefined, links?: Map<string, ViewLink> | null): { start: P; end: P } | null {
   const [a, b] = [pts.get('defPoint2'), pts.get('defPoint3')];
   if (d.subtype !== 'ARC_DIMENSION' || !a || !b) return null;
-  for (const r of refs) {
+  for (const r0 of refs) {
+    const link = r0 && links?.get(r0.ids[0]!);
+    const r = r0 && link ? beyond(r0) : r0;
     const e = r && followable(r) ? get(r.ids[0]!) : undefined;
     for (const pc of e && (e.type === 'ARC' || POLY.has(e.type)) ? (pathPieces(e)?.pieces ?? []) : []) {
       if (pc.k !== 'arc') continue;
-      const [p, q] = pc.sw >= 0 ? [pieceAt(pc, 0), pieceAt(pc, 1)] : [pieceAt(pc, 1), pieceAt(pc, 0)];
+      const [p, q] = (pc.sw >= 0 ? [0, 1] : [1, 0]).map((t) => {
+        const x = pieceAt(pc, t);
+        return link ? applyXY(link.to, x.x, x.y) : x;
+      }) as [P, P];
       const tol = slack(p);
       if ((dist(a, p) <= tol && dist(b, q) <= tol) || (dist(a, q) <= tol && dist(b, p) <= tol)) return { start: p, end: q };
     }
@@ -1177,6 +1364,30 @@ export function orderArcEnds(dim: DimensionEntity, data: DimAssocData): DimAssoc
   return { ...data, refs: [r1 ?? null, r0 ?? null, ...rest] };
 }
 
+/** 점 참조가 모두 한 뷰포트 너머를 재면 그 연결(종이의 객체나 다른 뷰포트를 함께 재면 값이 한 축척이 아니다) */
+function wholeView(refs: readonly (PointRef | null)[], links: Map<string, ViewLink>): ViewLink | null {
+  const on = new Set(refs.flatMap((r) => (r ? [r.ids[0]!] : [])));
+  return on.size === 1 ? (links.get([...on][0]!) ?? null) : null;
+}
+
+/** 배치에서 잰 모형 객체를 뷰포트 없이 적은 기록: 두 공간의 좌표가 달라 따라갈 수 없다(적힌 대로 둔다) */
+function otherSpace(ctx: ResolveContext, data: DimAssocData, r: PointRef, dim: DimensionEntity): boolean {
+  const e = data.transSpace ? ctx.before(r.ids[0]!) : undefined;
+  return !!e && !e.paperSpace !== !dim.paperSpace;
+}
+
+/** 뷰포트 너머를 잰 점의 기록을 새 자리에 맞춘다. 스냅 점(10)은 적혀 있던 공간의 좌표로 적는다(모형의 점을 적은 파일이면 모형의 점) */
+function renewAcross(ctx: ResolveContext, r: PointRef, link: ViewLink, was: P, p: P): void {
+  const back = invert(link.to);
+  if (!back) return;
+  const [old, now] = [applyXY(link.back, was.x, was.y), applyXY(back, p.x, p.y)];
+  const model = dist(r.point, was) > tolFor(was) && dist(r.point, old) <= tolFor(old);
+  const x = beyond(r);
+  if (link.flat && followable(x)) renewRef(x, ctx.before(x.ids[0]!), ctx.get(x.ids[0]!), now);
+  const at = model ? now : p;
+  Object.assign(r, { param: x.param, gsMarker: x.gsMarker, subent: x.subent, point: { x: at.x, y: at.y, z: r.point.z } });
+}
+
 /** 원·호(폴리선 호 세그먼트 포함)의 중심과 반지름 */
 function circleOf(e: Entity | undefined, gs: number): { c: P; r: number } | null {
   if (!e) return null;
@@ -1192,12 +1403,14 @@ function circleOf(e: Entity | undefined, gs: number): { c: P; r: number } | null
 }
 
 /** 반지름·지름·꺾기 치수: 현 위 점 참조가 원·호를 가리키면 중심·반지름을 객체에서 다시 잡는다(각도는 옮겨진 현 위 점) */
-function radialFix(d: DimensionEntity, refs: readonly (PointRef | null)[], pts: Map<DefKey, P>, get: (h: string) => Entity | undefined): void {
+function radialFix(d: DimensionEntity, refs: readonly (PointRef | null)[], pts: Map<DefKey, P>, get: (h: string) => Entity | undefined, links?: Map<string, ViewLink> | null): void {
   const t = d.dimType & 7;
   if (t !== 3 && t !== 4) return;
-  const chord = refs[0];
-  const circ = chord && followable(chord) ? circleOf(get(chord.ids[0]!), chord.gsMarker) : null;
+  const link = refs[0] && links?.get(refs[0].ids[0]!);
+  const chord = refs[0] && link ? beyond(refs[0]) : refs[0];
+  let circ = chord && followable(chord) && (!link || link.flat) ? circleOf(get(chord.ids[0]!), chord.gsMarker) : null;
   if (!circ) return;
+  if (link) circ = { c: applyXY(link.to, circ.c.x, circ.c.y), r: circ.r * link.now };
   const at = pts.get('defPoint4') ?? xy(d.defPoint4);
   const u = unit(sub(at, circ.c), unit(sub(xy(d.defPoint4), xy(d.defPoint))));
   pts.set('defPoint4', madd(circ.c, u, circ.r));
@@ -1318,9 +1531,12 @@ export function setDimAssocChanges(doc: CadDocument, dim: DimensionEntity, refs:
     }
     return { dim: d, changes: out };
   }
+  /** 뷰포트 너머를 잰 점들이 거치는 뷰포트 */
+  const through = (l: readonly (PointRef | null)[]) => new Set(l.flatMap((r) => (r && r.ids.length > 1 && (env.current(r.ids[0]!) ?? doc.entityIndex.get(r.ids[0]!))?.type === 'VIEWPORT' ? [r.ids[0]!] : [])));
+  const views = through(want);
   const data: DimAssocData = {
     dimension: d.handle,
-    transSpace: keep?.transSpace ?? oldData?.transSpace ?? false,
+    transSpace: (keep?.transSpace ?? oldData?.transSpace ?? false) && (views.size > 0 || !through(oldData?.refs ?? []).size),
     rotatedType: keep?.rotatedType ?? oldData?.rotatedType ?? 0,
     refs: want,
   };
@@ -1345,7 +1561,8 @@ export function setDimAssocChanges(doc: CadDocument, dim: DimensionEntity, refs:
   for (const h of oldH) if (!newH.has(h)) setReactor(out, env, h, ah!, false);
   // 블록 정의 안의 객체에는 새 반응자를 달지 않는다(모형의 치수를 고치는 것이 블록을 바꾸지 않게) — 바깥 참조만 있으면 따라간다
   const inner = new Set(want.flatMap((r) => (r ? [...r.ids.slice(1), ...(r.ids2?.slice(1) ?? [])] : [])));
-  for (const h of newH) if (!inner.has(h)) setReactor(out, env, h, ah!, true);
+  // 배치에서 모형을 잰 치수의 뷰포트도 새로 이을 때만(파일에 없던 반응자를 고칠 때마다 더하지 않는다)
+  for (const h of newH) if (!inner.has(h) && !(views.has(h) && oldH.has(h))) setReactor(out, env, h, ah!, true);
   return { dim: d, changes: out };
 }
 
@@ -1374,6 +1591,8 @@ export function followAssociations(
   opt: {
     /** 바뀐 객체가 모두 같은 변환을 받았으면 그 변환(이동·회전·축척·대칭) */
     transform?: (p: P) => P;
+    /** 이미 맞춘 DIMASSOC(다시 보지 않는다) */
+    skip?: Iterable<string>;
   } = {},
 ): FollowResult {
   const res: FollowResult = { objects: [], entities: new Map(), dims: new Map(), released: new Set() };
@@ -1392,6 +1611,22 @@ export function followAssociations(
       }
     }
   }
+  /** 그림이 종이 위에서 옮겨진(또는 지워진) 뷰포트 */
+  const shifted = new Set<string>();
+  for (const [h, now] of changes) {
+    const was = doc.entityIndex.get(h);
+    if (was?.type === 'VIEWPORT' && (now?.type !== 'VIEWPORT' || viewShifted(was, now))) shifted.add(h);
+  }
+  // 뷰포트에는 반응자가 없을 수 있어 기록을 한 번 훑는다
+  if (shifted.size)
+    for (const o of doc.objects.values()) {
+      if (o.type !== 'DIMASSOC' || assocs.has(o.handle)) continue;
+      const data = parseDimAssoc((o as GenericObject).raw);
+      if (!data?.refs.some((r) => r && shifted.has(r.ids[0]!))) continue;
+      assocs.add(o.handle);
+      parsed.set(o.handle, { obj: o, data });
+    }
+  for (const h of opt.skip ?? []) assocs.delete(h);
   if (!assocs.size) return res;
   const nowOf = (h: string): Entity | undefined => {
     const x = res.entities.get(h);
@@ -1433,6 +1668,13 @@ export function followAssociations(
     const refs = data.refs.map((r) => (r ? { ...r, point: { ...r.point } } : null));
     let released = false;
     let refsChanged = false;
+    const links = viewLinks(ctx, dimBefore, refs);
+    const edited = (r: PointRef) => {
+      const x = beyond(r);
+      return (followable(x) || nestedRef(x)) && [...x.ids, ...(x.ids2 ?? [])].some((h) => changes.has(h));
+    };
+    // 뷰포트의 그림이나 그 너머의 형상이 바뀌었는지(치수만 고친 편집은 휠로 어긋난 치수를 맞추지 않는다 — DIMREGEN)
+    const across = !!links && refs.some((r) => r && links.has(r.ids[0]!) && (shifted.has(r.ids[0]!) || (links.get(r.ids[0]!)!.flat && edited(r))));
     refs.forEach((r, i) => {
       if (!r) return;
       const key = keys[i];
@@ -1443,7 +1685,35 @@ export function followAssociations(
         released = true;
         return;
       }
-      if (!key || !(followable(r) || nestedRef(r))) return;
+      if (!key) return;
+      if (links && viewportOf(ctx, r)) {
+        const link = links.get(r.ids[0]!);
+        const hint = xy(dimBefore[key]);
+        const still = nudged(dimNow[key], hint);
+        if (link && across && ((link.flat && edited(r)) || link.shifted)) {
+          const all = !link.shifted && [...beyond(r).ids, ...(beyond(r).ids2 ?? [])].every((h) => changes.has(h));
+          let q = resolveAcross(ctx, r, link, hint, all ? opt.transform : undefined);
+          if (!q && !(link.flat && edited(r))) {
+            // 입체 뷰나 외부 참조 안의 점: 그림이 종이 위에서 옮겨진 만큼만
+            const m = applyXY(link.back, hint.x, hint.y);
+            q = applyXY(link.to, m.x, m.y);
+          }
+          if (q) {
+            pts.set(key, q);
+            refsChanged = true;
+          } else {
+            refs[i] = null;
+            released = true;
+          }
+        } else if (dimMoved && dist(dimNow[key], hint) > still) {
+          const q = link && resolveAcross(ctx, r, link, hint);
+          if (q && dist(q, dimNow[key]) <= tolFor(dimNow[key])) return;
+          refs[i] = null;
+          released = true;
+        }
+        return;
+      }
+      if (!(followable(r) || nestedRef(r)) || otherSpace(ctx, data, r, dimBefore)) return;
       const geomChanged = hs.some((h) => changes.has(h));
       const hint = xy(dimBefore[key]);
       if (geomChanged) {
@@ -1468,23 +1738,32 @@ export function followAssociations(
         }
       }
     });
+    let from = dimNow;
     if (pts.size) {
+      const link = links && wholeView(refs, links);
+      if (link) from = reviewed(doc, dimNow, link, pts, dimBefore);
       // 블록 안의 원을 잰 반지름 · 지름 치수가 현 위의 점만 적었으면 중심(반대쪽 점)도 같은 변환으로
       const chord = refs[0];
-      if (((dimNow.dimType & 7) === 3 || (dimNow.dimType & 7) === 4) && chord && nestedRef(chord) && !pts.has('defPoint')) {
-        const c = resolveNested(ctx, chord, xy(dimBefore.defPoint));
-        if (c) pts.set('defPoint', c);
+      if (RADIAL(dimNow) && chord && !pts.has('defPoint')) {
+        const at = links?.get(chord.ids[0]!);
+        const over = (dimNow.dimType & 7) === 3;
+        const center = over ? mid(xy(dimBefore.defPoint), xy(dimBefore.defPoint4)) : xy(dimBefore.defPoint);
+        const r: PointRef = { ...chord, osnap: OSNAP.CEN };
+        const c = at ? nestedRef(beyond(r)) && resolveAcross(ctx, r, at, center) : nestedRef(r) && !viewportOf(ctx, r) && resolveNested(ctx, r, center);
+        if (c) pts.set('defPoint', over ? sub(add(c, c), pts.get('defPoint4') ?? xy(dimNow.defPoint4)) : c);
       }
-      radialFix(dimNow, refs, pts, ctx.get);
+      radialFix(dimNow, refs, pts, ctx.get, links);
       // 기록은 다 맞춘 자리로(지름 치수의 두 점은 radialFix가 서로 맞은편에 다시 놓는다)
       refs.forEach((r, i) => {
         const q = r && keys[i] && r.ids.some((h) => changes.has(h)) ? pts.get(keys[i]) : undefined;
-        if (r && q) renewRef(r, ctx.before(r.ids[0]!), ctx.get(r.ids[0]!), q);
+        const link = r && links?.get(r.ids[0]!);
+        if (r && q && link) renewAcross(ctx, r, link, xy(dimBefore[keys[i]!]), q);
+        else if (r && q) renewRef(r, ctx.before(r.ids[0]!), ctx.get(r.ids[0]!), q);
         else if (r?.ids2?.length && keys[i] && pts.has(keys[i])) r.point = { ...pts.get(keys[i])!, z: r.point.z };
       });
     }
     let nd: DimensionEntity | null = null;
-    if (pts.size) nd = movedDimension(doc, dimNow, pts, measuredArc(dimNow, refs, pts, ctx.get));
+    if (pts.size) nd = movedDimension(doc, from, pts, measuredArc(dimNow, refs, pts, ctx.get, links)) ?? (from === dimNow ? null : from);
     if (nd && arcEndsSwapped(nd, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
     if (dimNow.subtype === 'ARC_DIMENSION' && (nd || dimMoved)) {
       const d = { ...(nd ?? dimNow) };
@@ -1529,9 +1808,19 @@ export function regenAssociations(doc: CadDocument, alloc: () => string, only?: 
     const refs = data.refs.map((r) => (r ? { ...r, point: { ...r.point } } : null));
     let released = false;
     let refsChanged = false;
+    const links = viewLinks(ctx, dim, refs);
     refs.forEach((r, i) => {
       if (!r) return;
-      if (!followable(r)) return;
+      const link = links?.get(r.ids[0]!);
+      if (link && [...r.ids, ...(r.ids2 ?? [])].every((h) => doc.entityIndex.has(h))) {
+        const q = keys[i] && resolveAcross(ctx, r, link, xy(dim[keys[i]]));
+        if (!q || dist(q, dim[keys[i]!]) <= nudged(q, dim[keys[i]!])) return;
+        pts.set(keys[i]!, q);
+        renewAcross(ctx, r, link, xy(dim[keys[i]!]), q);
+        refsChanged = true;
+        return;
+      }
+      if ((!followable(r) && !link) || otherSpace(ctx, data, r, dim)) return;
       if (![...r.ids, ...(r.ids2 ?? [])].every((h) => doc.entityIndex.has(h))) {
         refs[i] = null;
         released = true;
@@ -1552,8 +1841,10 @@ export function regenAssociations(doc: CadDocument, alloc: () => string, only?: 
         refsChanged = true;
       }
     });
-    if (pts.size) radialFix(dim, refs, pts, ctx.get);
-    const nd = pts.size ? movedDimension(doc, dim, pts, measuredArc(dim, refs, pts, ctx.get)) : null;
+    const view = links && wholeView(refs, links);
+    const from = view && (pts.size || Math.abs(view.was / view.now - 1) > 1e-12) ? reviewed(doc, dim, view, pts) : dim;
+    if (pts.size) radialFix(dim, refs, pts, ctx.get, links);
+    const nd = (pts.size ? movedDimension(doc, from, pts, measuredArc(dim, refs, pts, ctx.get, links)) : null) ?? (from === dim ? null : from);
     if (nd && arcEndsSwapped(nd, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
     if (nd) res.dims.set(dim.handle, nd);
     if (released) res.released.add(dim.handle);

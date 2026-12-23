@@ -118,7 +118,7 @@ export interface ViewEvents {
   leave(): void;
   viewChanged(): void;
   /** MSPACE에서 확대·이동이 뷰포트의 뷰를 바꿀 때 */
-  viewportView?(vp: ViewportEntity, patch: Pick<ViewportEntity, 'viewHeight' | 'viewCenter'>): void;
+  viewportView?(vp: ViewportEntity, patch: Pick<ViewportEntity, 'viewHeight' | 'viewCenter'>, hand?: boolean): void;
 }
 
 /** 측정 결과 글(12px 고정폭)의 기준선 위·아래 높이(자리 고르기) */
@@ -564,7 +564,7 @@ export class CadView {
       rememberView(list, vp);
       s.vpPrevViews.set(vp.handle, list);
     }
-    this.events?.viewportView?.(vp, patchOf(vp, view));
+    this.events?.viewportView?.(vp, patchOf(vp, view), !remember);
     this.requestRender();
     this.events?.viewChanged();
   }

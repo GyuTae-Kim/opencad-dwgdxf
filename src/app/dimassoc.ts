@@ -301,10 +301,10 @@ export function emptyFollow(): FollowPlan {
  * 편집(핸들 → 편집 뒤 객체, null = 지움)에 연관 치수를 맞추는 계획. transform은 바뀐 객체가 모두 받은 변환
  * (이동·회전·축척·대칭)이다. 연관 기록이 없는 도면에서는 빈 계획이다.
  */
-export function planFollow(st: DocState, changes: ReadonlyMap<string, Entity | null>, transform?: Affine): FollowPlan {
+export function planFollow(st: DocState, changes: ReadonlyMap<string, Entity | null>, transform?: Affine, skip?: Iterable<string>): FollowPlan {
   const doc = st.doc;
   if (!hasDimAssoc(st)) return emptyFollow();
-  const r = followAssociations(doc, changes, () => st.session.newHandle(), transform ? { transform: (p) => affApply(transform, p) } : {});
+  const r = followAssociations(doc, changes, () => st.session.newHandle(), { skip, ...(transform ? { transform: (p) => affApply(transform, p) } : {}) });
   // 정의점이 실제로 바뀐 치수만 블록을 다시 만든다
   const plan = planOf(r);
   plan.moved.clear();
@@ -312,7 +312,8 @@ export function planFollow(st: DocState, changes: ReadonlyMap<string, Entity | n
     const before = changes.get(h) ?? doc.entityIndex.get(h);
     if (!before || before.type !== 'DIMENSION') continue;
     const k = ['defPoint', 'defPoint2', 'defPoint3', 'defPoint4', 'defPoint5', 'textMid'] as const;
-    if (k.some((x) => before[x].x !== d[x].x || before[x].y !== d[x].y)) plan.moved.add(h);
+    // 뷰포트의 축척만 바뀐 배치 치수는 정의점이 그대로이고 값(DIMLFAC 재지정)만 바뀔 수 있다(770차)
+    if (k.some((x) => before[x].x !== d[x].x || before[x].y !== d[x].y) || !Object.is(before.measurement, d.measurement) || before.overrides?.[144] !== d.overrides?.[144]) plan.moved.add(h);
   }
   return plan;
 }
@@ -320,9 +321,10 @@ export function planFollow(st: DocState, changes: ReadonlyMap<string, Entity | n
 /**
  * commitResults를 거치지 않는 편집(ERASE·특성 팔레트 등)이 쓸 수 있는 따라가기 작업.
  * changes = 이 편집이 바꿀 객체(핸들 → 편집 뒤, null = 지움). patched는 changes에 든 객체의 새 after(바꿔 넣어야 한다).
+ * skip = 이미 맞춘 DIMASSOC
  */
-export function followOps(st: DocState, changes: ReadonlyMap<string, Entity | null>): { ops: EditOp[]; patched: Map<string, Entity> } {
-  const plan = planFollow(st, changes);
+export function followOps(st: DocState, changes: ReadonlyMap<string, Entity | null>, skip?: Iterable<string>): { ops: EditOp[]; patched: Map<string, Entity> } {
+  const plan = planFollow(st, changes, undefined, skip);
   const ops: EditOp[] = [];
   const patched = new Map<string, Entity>();
   const extra = new Set<string>();
@@ -445,6 +447,8 @@ export function registerDimAssocCommands(app: App): void {
     title: '치수 재생성',
     run(ctx) {
       const st = app.active!;
+      // 방금 휠로 옮긴 뷰를 먼저 적는다(명령 취소의 차례가 맞게)
+      app.flushViewportView();
       const r = regenAssociations(st.doc, () => st.session.newHandle());
       const plan = planOf(r);
       const ops: EditOp[] = [];

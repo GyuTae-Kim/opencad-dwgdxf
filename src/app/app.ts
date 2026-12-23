@@ -539,7 +539,7 @@ export class App {
         // 열린 글 편집기는 다음 그리기 틀에 한 번 자리를 맞춘다(422차 — 전에는 편집기가 틀마다 보기를 읽었다)
         activeEditor()?.follow();
       },
-      viewportView: (vp, patch) => this.onViewportView(vp, patch),
+      viewportView: (vp, patch, hand) => this.onViewportView(vp, patch, hand),
     });
     // 길게 눌러 정밀 조준: 보기 모드이거나 명령이 점·객체를 기다릴 때
     this.view.aimEnabled = () => this.viewOnly || !!this.request;
@@ -1795,9 +1795,9 @@ export class App {
   }
 
   /** MSPACE에서 뷰포트 확대·이동: 뷰를 곧바로 바꾸고, 멈추면 한 번의 편집(명령 취소 한 단계)으로 기록한다 */
-  private vpViewPending: { st: DocState; layout: string; before: ViewportEntity; timer: number } | null = null;
+  private vpViewPending: { st: DocState; layout: string; before: ViewportEntity; timer: number; hand: boolean } | null = null;
 
-  private onViewportView(vp: ViewportEntity, patch: Pick<ViewportEntity, 'viewHeight' | 'viewCenter'>): void {
+  private onViewportView(vp: ViewportEntity, patch: Pick<ViewportEntity, 'viewHeight' | 'viewCenter'>, hand = false): void {
     const st = this.active;
     if (!st?.msVp) return;
     let p = this.vpViewPending;
@@ -1805,7 +1805,8 @@ export class App {
       this.flushViewportView();
       p = null;
     }
-    if (!p) p = this.vpViewPending = { st, layout: st.msVp.layout, before: { ...vp, viewCenter: { ...vp.viewCenter } }, timer: 0 };
+    if (!p) p = this.vpViewPending = { st, layout: st.msVp.layout, before: { ...vp, viewCenter: { ...vp.viewCenter } }, timer: 0, hand };
+    p.hand &&= hand;
     vp.viewHeight = patch.viewHeight;
     vp.viewCenter = { ...patch.viewCenter };
     clearTimeout(p.timer);
@@ -1825,7 +1826,7 @@ export class App {
     const after = { ...cur, viewCenter: { ...cur.viewCenter } };
     // 지금 객체는 이미 바뀌어 있으므로 원래 값으로 되돌린 뒤 편집으로 적용한다
     Object.assign(cur, { viewHeight: p.before.viewHeight, viewCenter: p.before.viewCenter });
-    p.st.session.commit({ label: 'ZOOM', ops: [{ kind: 'modify', block: p.layout, before: p.before, after }] });
+    p.st.session.commit({ label: 'ZOOM', ops: [{ kind: 'modify', block: p.layout, before: p.before, after }], viewByHand: p.hand });
   }
 
   /** 배치의 뷰포트로 들어가 모형을 다룬다(MSPACE). 비틀린 뷰포트는 아직 못 들어간다 */

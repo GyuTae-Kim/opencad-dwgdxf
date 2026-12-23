@@ -56,6 +56,8 @@ export interface Transaction {
   group?: number;
   /** 그리기 순서처럼 덧그림으로 바로 보일 수 없는 변경: 곧바로 다시 그린다 */
   rebuildNow?: boolean;
+  /** 휠 · 끌기 · 손가락으로 옮긴 뷰포트의 뷰를 적는 확정(ZOOM · PAN 명령과 가린다 — 그 너머를 잰 배치 치수는 DIMREGEN 때 맞춘다, 770차) */
+  viewByHand?: boolean;
 }
 
 /** 변경이 화면에 미치는 범위 */

@@ -163,6 +163,15 @@ function carry(st: DocState, tx: Transaction): Transaction {
     if (g) g.list.push({ e, from });
     else groups.set(key, { list: [{ e, from }], foreign: !!note.foreign, objects: note.objects ?? st.doc.objects });
   });
+  /** 사본 뷰포트 너머를 잰 치수의 반응자를 다는 모형 객체(도면에 있던 것) → 새 모습 */
+  const bound = new Map<string, Entity>();
+  let edits: Map<string, number> | null = null;
+  const bind = (h: string, assoc: string): void => {
+    edits ??= new Map(ops.flatMap((op, i): [string, number][] => (op.kind === 'modify' ? [[op.before.handle, i]] : [])));
+    const op = ops[edits.get(h) ?? -1];
+    const e = bound.get(h) ?? (op?.kind === 'modify' ? op.after : st.doc.entityIndex.get(h));
+    if (e && !e.reactors?.includes(assoc)) bound.set(h, { ...e, reactors: [...(e.reactors ?? []), assoc] });
+  };
   for (const g of groups.values())
     linkCopies(
       st.doc,
@@ -179,7 +188,14 @@ function carry(st: DocState, tx: Transaction): Transaction {
         });
         return h;
       },
+      bind,
     );
+  for (const [h, after] of bound) {
+    const i = edits!.get(h);
+    const [before, block] = [st.doc.entityIndex.get(h), st.session.ownerOf(h)];
+    if (i !== undefined) ops[i] = { ...ops[i], after } as EditOp;
+    else if (before && block) more.push(st.session.hinted({ kind: 'modify', block, before, after }));
+  }
   listFields(st, more);
   if (f.groups) pushAll(more, copyGroupsOps(st.doc, f.copies, alloc));
   if (f.views) for (const [key, before, after] of copyViewportOverrides(st.doc, f.copies)) more.push({ kind: 'object', key, before, after });

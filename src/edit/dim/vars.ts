@@ -249,6 +249,12 @@ export function measureScaleOf(doc: CadDocument, d: DimensionEntity): number {
   return dimKindName(d) === 'angular' ? 1 : linearFactor(doc, rawLfac(doc, d), d);
 }
 
+/** 치수의 DIMLFAC(재지정이 있으면 그 값, 0이면 1)와 재지정을 뺀 스타일의 값 — 배치 치수의 축척 맞춤이 쓴다(770차) */
+export function lfacOf(doc: CadDocument, d: DimensionEntity): { now: number; style: number } {
+  const { overrides: _, ...plain } = d;
+  return { now: num(rawLfac(doc, d), 1) || 1, style: num(rawLfac(doc, plain), 1) || 1 };
+}
+
 const str = (v: number | string | undefined): string => (v === undefined || v === null ? '' : String(v));
 
 /** 크기에 DIMSCALE을 곱한 치수 변수 */
