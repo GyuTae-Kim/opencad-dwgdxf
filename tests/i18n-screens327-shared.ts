@@ -121,7 +121,8 @@ export const stubDom = (lang: string) => {
   // 대화 상자의 미리보기 캔버스는 jsdom에 그리기가 없다(tabkeys260 꼴 — 그리기 없이 글만 본다)
   dom.window.HTMLCanvasElement.prototype.getContext = (() => null) as never;
   // NodeFilter: 문자 편집기가 커서를 놓을 때 쓴다(textedit/dom.ts pointAt — createTreeWalker, 329차)
-  for (const name of ['window', 'document', 'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLAnchorElement', 'MouseEvent', 'KeyboardEvent', 'MutationObserver', 'location', 'history', 'localStorage', 'CustomEvent'])
+  // HTMLTextAreaElement: 대화 상자가 초점을 받을 때 본다(ui/dom.ts typedText — 768차. 없으면 상자마다 잡히지 않은 오류 글이 쌓였다)
+  for (const name of ['window', 'document', 'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLAnchorElement', 'MouseEvent', 'KeyboardEvent', 'MutationObserver', 'location', 'history', 'localStorage', 'CustomEvent'])
     vi.stubGlobal(name, w[name]);
   vi.stubGlobal('getComputedStyle', (el: Element, pseudo?: string) => dom.window.getComputedStyle(el, pseudo));
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
