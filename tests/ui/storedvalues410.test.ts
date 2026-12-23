@@ -331,7 +331,7 @@ describe('410차 저장된 값 읽기', () => {
     if (rows('opencad-fonts', 'shx') !== 3) fails.push(`글꼴 기록 ${rows('opencad-fonts', 'shx')}개(3)`);
     // 복구 관리자: 크기 빠진 복구본도 NaN 없이, 모르는 형식은 열기와 같은 확장자로 내려받기
     void app.run('DRAWINGRECOVERY');
-    await until(() => !!document.querySelector('.recovery')?.textContent);
+    expect(await until(() => !!document.querySelector('.recovery')?.textContent)).toBe(true);
     const rec = document.querySelector('.recovery');
     if (!rec?.textContent?.includes('lost410.dxf')) fails.push(`복구 관리자에 lost410.dxf 없음: ${rec?.textContent ?? '(창 없음)'}`);
     else {

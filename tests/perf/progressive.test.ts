@@ -25,6 +25,9 @@ async function textEngine(doc: CadDocument): Promise<TextEngine> {
   return new TextEngine(lib);
 }
 
+/** 바이트까지 같은가(수십만 바이트를 toEqual로 견주면 한 칸씩 객체처럼 견줘 시험 시간의 3분의 2를 썼다) */
+const sameBytes = (a: ArrayBufferLike, b: ArrayBufferLike): boolean => a.byteLength === b.byteLength && Buffer.compare(new Uint8Array(a), new Uint8Array(b)) === 0;
+
 /** 깊이(그리기 순서)별 선분 끝점 절대 좌표 합 — 조각과 최종 장면의 그림을 견준다 */
 function segSums(list: DisplayList, out = new Map<number, number>()): Map<number, number> {
   for (const c of list.chunks)
@@ -65,11 +68,11 @@ describe('점진 빌드', () => {
     expect(withParts.chunks.length).toBe(plain.chunks.length);
     withParts.chunks.forEach((c, i) => {
       const a = plain.chunks[i]!;
-      expect(new Uint8Array(c.segs)).toEqual(new Uint8Array(a.segs));
-      expect(new Uint8Array(c.tris)).toEqual(new Uint8Array(a.tris));
+      expect(sameBytes(c.segs, a.segs)).toBe(true);
+      expect(sameBytes(c.tris, a.tris)).toBe(true);
       expect(c.segCount).toBe(a.segCount);
     });
-    expect(new Uint8Array(withParts.glyphs.instances)).toEqual(new Uint8Array(plain.glyphs.instances));
+    expect(sameBytes(withParts.glyphs.instances, plain.glyphs.instances)).toBe(true);
     expect(unpackBoxes(withParts.packed!)).toEqual(unpackBoxes(plain.packed!));
     // 조각을 모두 합치면 최종 장면과 같은 수
     const sum = { segs: 0, tris: 0, tsegs: 0, ttris: 0, glyphs: 0 };
@@ -99,8 +102,8 @@ describe('점진 빌드', () => {
       const f = new Float32Array(p.list.glyphs.instances);
       for (let i = 0; i < p.list.glyphs.instanceCount; i++) {
         const k = key(f, i * GLYPH_STRIDE);
-        expect(want.get(k)).toBeGreaterThan(0);
-        want.set(k, want.get(k)! - 1);
+        // 모자라면(최종 장면에 없는 글자) 음수로 남아 아래에서 걸린다
+        want.set(k, (want.get(k) ?? 0) - 1);
       }
       // 조각의 글리프 묶음(run)은 조각의 인스턴스를 덮고 조각 글리프 표를 가리킨다
       for (const r of p.list.glyphs.runs) expect(r.glyph).toBeLessThan(p.list.glyphs.glyphs.length);
@@ -118,7 +121,7 @@ describe('점진 빌드', () => {
     const run = (view: Parameters<typeof buildSpace>[2]['partialView']) => {
       const parts: PartialScene[] = [];
       const list = buildSpace(doc, '*Model_Space', { text, onPartial: (p) => parts.push(p), partialView: view, partialInterval: 0 }).list;
-      expect(new Uint8Array(list.chunks[0]!.segs)).toEqual(new Uint8Array(plain.chunks[0]!.segs));
+      expect(sameBytes(list.chunks[0]!.segs, plain.chunks[0]!.segs)).toBe(true);
       const sum = { segs: 0, tris: 0, tsegs: 0, ttris: 0, glyphs: 0 };
       for (const p of parts) {
         const c = counts(p.list);

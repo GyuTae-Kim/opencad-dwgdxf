@@ -440,7 +440,7 @@ describe('마) 진행 중에 놓기', () => {
     if (lit()) bad.push('덮개 켜짐');
     const drop = fire(box, 'drop', dt);
     if (!drop.defaultPrevented) bad.push('drop을 막지 않음');
-    await until(() => others().length > 0, 300);
+    expect(await until(() => others().length > 0, 300)).toBe(false);
     await settle();
     if (others().length) bad.push(`새 탭 ${others().map((d) => d.name)}`);
     if (app.active !== st) bad.push('활성 도면이 바뀜');
@@ -450,7 +450,7 @@ describe('마) 진행 중에 놓기', () => {
     Object.defineProperty(box, 'isContentEditable', { configurable: true, value: true });
     if (fire(box, 'drop', transfer(['text/plain'])).defaultPrevented) bad.push('편집기에 글 놓기를 막음');
     activeEditor()?.confirm();
-    await until(() => app.docs.some((d) => mtextCount(d, '끌기401') > 0));
+    expect(await until(() => app.docs.some((d) => mtextCount(d, '끌기401') > 0))).toBe(true);
     await settle();
     if (mtextCount(st, '끌기401') !== 1) bad.push(`지금 도면의 글 ${mtextCount(st, '끌기401')}개`);
     for (const d of others()) if (mtextCount(d, '끌기401')) bad.push(`새 도면 ${d.name}에 글이 들어감`);

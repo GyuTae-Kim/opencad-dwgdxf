@@ -426,7 +426,7 @@ async function connect(sw: ReturnType<typeof fakeContainer>['sw'], reload: () =>
   } finally {
     vi.unstubAllEnvs();
   }
-  await until(() => sw.registered > 0);
+  expect(await until(() => sw.registered > 0)).toBe(true);
   await quiet();
 }
 
@@ -560,7 +560,7 @@ describe('412차 새 판 알림 — 진짜 앱 + 가짜 서비스 워커 컨테�
     if (!de()) fails.push('언어 메뉴에 독일어 항목이 없음');
     for (let i = 0; i < 2; i++) {
       de()?.click();
-      await until(() => toastsOf(GUIDE).length > 0, 1500);
+      expect(await until(() => toastsOf(GUIDE).length > 0, 1500)).toBe(true);
       await quiet();
     }
     const told = toastsOf(GUIDE);

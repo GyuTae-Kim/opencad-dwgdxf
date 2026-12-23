@@ -227,10 +227,10 @@ beforeAll(async () => {
   shell = app?.ui as unknown as Shell;
   // 파일 주소로 열기: 다른 사이트 파일이라 받기 전에 확인 창 — 틀 안에서도 「열기」를 고른 뒤에 받는다(창이 안 뜨면 아래 받기 단언이 어김을 남긴다)
   const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('.dialog[aria-label="다른 사이트의 파일 열기"] footer button')].find((b) => b.textContent === '열기');
-  await until(() => !!confirm(), 2000);
+  expect(await until(() => !!confirm(), 2000)).toBe(true);
   confirm()?.click();
   // 시작 주소의 ?open=을 받아 여는 길이 끝날 때까지(받지 않았으면 마감까지)
-  await until(() => fetchMock.mock.calls.length > 0 && !!shell && busy().hidden && print.mock.calls.length > 0, 2000);
+  expect(await until(() => fetchMock.mock.calls.length > 0 && !!shell && busy().hidden && print.mock.calls.length > 0, 2000)).toBe(true);
   await settle();
 });
 
@@ -332,7 +332,7 @@ describe('나) 부모가 넘기는 파일 — 파일 열기와 같은 길', () =
       // 1 GiB 넘는 도면(바이트를 만들지 않는 가짜 Blob — 크기만 본다)
       const opened = vi.spyOn(shell, 'openFiles');
       post({ type: 'opencad:open', protocol: 1, id: 'huge', files: [{ name: 'huge.dwg', data: { size: 2 ** 30 + 1, [Symbol.toStringTag]: 'Blob' } }] });
-      await until(() => replies(undefined, 'huge').length > 0);
+      expect(await until(() => replies(undefined, 'huge').length > 0)).toBe(true);
       await settle();
       const huge = replies(undefined, 'huge');
       if (huge.some((m) => m.code === 'too-large')) fails.push('1 GiB 넘는 도면을 크기로 거절(부모에 too-large, 앱 화면은 조용함)');
@@ -489,7 +489,7 @@ describe('마) 부모 페이지에 초점이 있는 동안 부모가 넘긴 파�
       (document.activeElement as HTMLElement | null)?.blur();
       scroll.mockClear();
       post({ type: 'opencad:open', protocol: 1, id: 'f1', files: [{ name: 'away.dxf', data: sample.slice(0) }] });
-      await until(() => replies('opencad:done', 'f1').length === 1);
+      expect(await until(() => replies('opencad:done', 'f1').length === 1)).toBe(true);
       await settle();
       const box = document.querySelector<HTMLElement>('.start-error');
       if (!box || box.hidden) fails.push('열지 못한 안내 상자가 보이지 않음');
@@ -500,7 +500,7 @@ describe('마) 부모 페이지에 초점이 있는 동안 부모가 넘긴 파�
       focused = true;
       scroll.mockClear();
       post({ type: 'opencad:open', protocol: 1, id: 'f2', files: [{ name: 'here.dxf', data: sample.slice(0) }] });
-      await until(() => replies('opencad:done', 'f2').length === 1);
+      expect(await until(() => replies('opencad:done', 'f2').length === 1)).toBe(true);
       await settle();
       if (scroll.mock.calls.length !== 1) fails.push(`대조: 틀에 초점이 있을 때 안내 상자로 굴림 ${scroll.mock.calls.length}번(1이어야)`);
       focus.mockRestore();
@@ -540,7 +540,7 @@ describe('가) sandbox 틀에서 언어 바꾸기', () => {
     unhandled.length = 0;
     // 되돌리기(경로 그대로 — 막히지 않는다)
     pick('ko')?.click();
-    await until(() => changed.includes('ko') || document.documentElement.lang === 'ko');
+    expect(await until(() => changed.includes('ko') || document.documentElement.lang === 'ko')).toBe(true);
     await settle();
     root.removeEventListener('languagechange', seen);
     dispose();
