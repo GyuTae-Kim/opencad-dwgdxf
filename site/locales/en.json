@@ -6506,6 +6506,7 @@
   "재설정(R)": "Reset (R)",
   "재설정할": "To reset",
   "재연관시킬 치수를 선택하십시오 ...": "Select dimensions to re-associate...",
+  "재는 점이 모두 한 뷰포트에 보이는 모형 객체에 있을 때만 모형 객체에 연관합니다.": "The dimension is associated with model objects only when all of its measured points are on model objects shown in the same viewport.",
   "재정의": "Redefine",
   "재정의할 블록의 이름 입력:": "Enter the name of the block to redefine:",
   "재정의했습니다": "Redefined",

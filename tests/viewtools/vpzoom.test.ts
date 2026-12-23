@@ -161,13 +161,16 @@ describe('MSPACE 줌 셈(순수 함수)', () => {
     expect(patchOf(t, { refX: 600, refY: 300, viewHeight: 70 })).toEqual({ viewHeight: 70, viewCenter: { x: -400, y: -1700 } });
   });
 
-  it('ZOOM 축척 입력: nX·nXP·숫자만(대소문자, .5xp), 0 이하·분수·글자는 받지 않는다', () => {
+  it('ZOOM 축척 입력: nX·nXP·숫자만(대소문자, .5xp)과 분수, 0 이하·글자는 받지 않는다', () => {
     expect(parseZoomFactor('2X')).toEqual({ n: 2, unit: 'x' });
     expect(parseZoomFactor('.5xp')).toEqual({ n: 0.5, unit: 'xp' });
     expect(parseZoomFactor(' 0.05 XP ')).toEqual({ n: 0.05, unit: 'xp' });
     expect(parseZoomFactor('3')).toEqual({ n: 3, unit: '' });
     expect(parseZoomFactor('1.')).toEqual({ n: 1, unit: '' });
-    for (const t of ['0', '0xp', '-2x', '1/2xp', 'W', 'x', '2y', '1e3x', '']) expect(parseZoomFactor(t)).toBeNull();
+    // 분수(771차): 바른 것과 아닌 것
+    const read = ['1/50XP', '1/2x', '1/50', ' 3 / 4 xp', '1-1/2X', '.5/2xp'].map((t) => parseZoomFactor(t));
+    expect(read).toEqual([{ n: 0.02, unit: 'xp' }, { n: 0.5, unit: 'x' }, { n: 0.02, unit: '' }, { n: 0.75, unit: 'xp' }, { n: 1.5, unit: 'x' }, { n: 0.25, unit: 'xp' }]);
+    for (const t of ['1/0xp', '0/2x', '-1/2x', '1/', '/2xp', '1/2/3x', '1-2x', '1:50xp', '0', '0xp', '-2x', 'W', 'x', '2y', '1e3x', '']) expect(parseZoomFactor(t)).toBeNull();
   });
 
   it('이전 뷰는 뷰포트마다 10개까지(오래된 것부터 버린다)', () => {

@@ -133,13 +133,17 @@ export function limitsView(vp: VpFrame, lim: LimitsRect, n: number): VpView | nu
   return k ? { ...viewOf(vp), viewHeight: vp.height / k } : null;
 }
 
-/** ZOOM 축척 입력: nX(현재 뷰에 대해), nXP(도면 공간 단위에 대해), 접미사 없는 n(도면 한계에 대해). 숫자가 아니거나 0 이하면 null */
+/**
+ * ZOOM 축척 입력: nX(현재 뷰에 대해), nXP(도면 공간 단위에 대해), 접미사 없는 n(도면 한계에 대해). 숫자가 아니거나 0 이하면 null.
+ * n은 분수로도 적는다(771차 — `1/50XP`. Autodesk 지원 글의 보기가 `0.5xp`와 `1/2xp`다. 전에는 분수를 말없이 버렸다).
+ * 정수와 분수를 이은 `1-1/2`는 길이 입력(core/units parseLength)과 같은 꼴
+ */
 export function parseZoomFactor(text: string): { n: number; unit: '' | 'x' | 'xp' } | null {
-  const m = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*(xp|x)?\s*$/i.exec(text);
+  const m = /^\s*(?:(?:(\d+)-)?(\d+(?:\.\d*)?|\.\d+)\s*\/\s*(\d+(?:\.\d*)?|\.\d+)|(\d+(?:\.\d*)?|\.\d+))\s*(xp|x)?\s*$/i.exec(text);
   if (!m) return null;
-  const n = parseFloat(m[1]!);
+  const n = m[4] !== undefined ? Number(m[4]) : Number(m[1] ?? 0) + Number(m[2]) / Number(m[3]);
   if (!(n > 0) || !Number.isFinite(n)) return null;
-  return { n, unit: (m[2]?.toLowerCase() ?? '') as '' | 'x' | 'xp' };
+  return { n, unit: (m[5]?.toLowerCase() ?? '') as '' | 'x' | 'xp' };
 }
 
 /** 이전 뷰 목록에 지금 뷰를 남긴다(뷰포트마다, 오래된 것부터 버린다) */

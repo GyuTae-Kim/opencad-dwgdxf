@@ -2,9 +2,9 @@
  * 24차: 남은 치수 명령의 뷰포트 안 모형 객체.
  * 도움말 "To Set Dimension Scale for Creating Dimensions in a Layout"(도면 공간에서 모형 공간 점에 객체 스냅으로 잡거나 객체를 바로 골라
  * 모형 공간 값의 치수를 만든다), DIMLFAC(반지름·지름·좌표를 포함한 모든 선형 치수 거리에 곱하고, 각도 치수에는 효과가 없다),
- * DIMCONTINUE·DIMCONTINUEMODE(연속·기준선 치수는 앞 치수의 치수 스타일·도면층을 잇는다 — 뷰포트 축척 재지정은 말하지 않는다).
+ * DIMCONTINUE·DIMCONTINUEMODE(연속·기준선 치수는 앞 치수의 치수 스타일·도면층을 잇는다). 771차부터 모형 객체에 잇고, 앞 치수와 같은 뷰포트 너머면 모형의 길이다.
  * - 진짜 App: 스마트 치수 DIM(마우스 아래 모형 원·선, 두 점, 두 선 각도, 반지름·호 길이·꺾기, 세로좌표, 각도(A), 계속(C)),
- *   DIMJOGGED, DIMCONTINUE·DIMBASELINE(두 번째 원점 스냅 — 값은 이전과 같다), 배치 객체가 먼저, 모형 공간은 그대로
+ *   DIMJOGGED, DIMCONTINUE·DIMBASELINE(두 번째 원점 스냅), 배치 객체가 먼저, 모형 공간은 그대로
  * - DIMJOGGED의 "치수 문자 =" 안내도 놓일 공간의 DIMLFAC 규칙(도면 공간이면 음수 DIMLFAC의 크기)
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -125,7 +125,7 @@ describe('치수 대상의 종이 변환(순수 함수)', () => {
 });
 
 describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () => {
-  it('모형 원 위를 누르면 지름: 마우스 아래 강조는 종이 자리, 값은 모형 지름 800(재지정 −10), 연관 없음', async () => {
+  it('모형 원 위를 누르면 지름: 마우스 아래 강조는 종이 자리, 값은 모형 지름 800(재지정 −10), 그 원에 연관', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     const c = h.add(circle(V(500, 300), 400));
@@ -147,13 +147,13 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(h.shown()).toEqual([expect.stringMatching(/800([.,]0+)?$/)]);
     expect(drawn(h, d!)).toMatch(/800([.,]0+)?$/);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors).toHaveLength(1);
     await h.type('');
     expect(h.app.busyCommand).toBeFalsy();
   });
 
-  it('모형 선을 고르면 선형: 종이 끝점, 값 1000(재지정 −10), 연관 없음', async () => {
+  it('모형 선을 고르면 선형: 종이 끝점, 값 1000(재지정 −10), 그 선에 연관', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     const ln = h.add(line3(V(0, 0), V(1000, 0)));
@@ -170,8 +170,8 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(h.shown()).toEqual([expect.stringMatching(/^치수 문자 = 1000([.,]0+)?$/)]);
     expect(dimDisplayText(h.doc, d!).formatted).toMatch(/^1000([.,]0+)?$/);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors).toHaveLength(1);
     await h.type('');
   });
 
@@ -251,11 +251,11 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(s[0]).toMatch(/^치수 문자 = R400([.,]0+)?$/);
     expect(s[1]).toMatch(/628[.,]32/);
     expect(s[2]).toBe('치수 문자 = 90°');
-    for (const d of [r, l, a]) expect(d!.xdict).toBeUndefined();
+    for (const d of [r, l, a]) expect(d!.xdict).toBeDefined();
     await h.type('');
   });
 
-  it('모형 원의 꺾기(J): 종이 원에 두고 값은 모형 반지름 400, 연관 없음', async () => {
+  it('모형 원의 꺾기(J): 종이 원에 두고 값은 모형 반지름 400, 그 원에 연관', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     h.add(circle(V(500, 300), 400));
@@ -270,7 +270,7 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(d!.measurement).toBeCloseTo(400, 9);
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(h.shown()[0]).toMatch(/^치수 문자 = R400([.,]0+)?$/);
-    expect(d!.xdict).toBeUndefined();
+    expect(d!.xdict).toBeDefined();
     await h.type('');
   });
 
@@ -310,11 +310,11 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(d!.defPoint4.y).toBeCloseTo(150, 9);
     expect(d!.measurement).toBeCloseTo(120 * D, 12);
     expect(d!.overrides?.[144]).toBeUndefined();
-    expect(d!.xdict).toBeUndefined();
+    expect(d!.xdict).toBeDefined();
     await h.type('');
   });
 
-  it('계속(C): 두 번째 원점이 모형 끝점에 스냅하지만 값은 이전처럼 도면 공간(재지정을 잇지 않는다)', async () => {
+  it('계속(C): 두 번째 원점이 모형 끝점에 스냅하고, 앞 치수와 같은 뷰포트라 값도 모형의 길이(771차)', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     h.add(line3(V(0, 0), V(1000, 0)));
@@ -334,8 +334,8 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
     expect(d!.defPoint2.x).toBeCloseTo(250, 9);
     expect(d!.defPoint3.x).toBeCloseTo(300, 9);
     expect(d!.defPoint3.y).toBeCloseTo(120, 9);
-    expect(d!.overrides?.[144]).toBeUndefined();
-    expect(d!.measurement).toBeCloseTo(50, 9);
+    expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
+    expect(d!.measurement).toBeCloseTo(500, 9);
     await h.type('', '');
     expect(h.app.busyCommand).toBeFalsy();
   });
@@ -370,7 +370,7 @@ describe('스마트 치수 DIM의 뷰포트 안 모형 객체(진짜 App)', () =
 });
 
 describe('DIMJOGGED·DIMCONTINUE·DIMBASELINE(진짜 App)', () => {
-  it('DIMJOGGED: 뷰포트 안 모형 원 — 종이 원에 두고 값은 모형 반지름 400(재지정 −10), 연관 없음', async () => {
+  it('DIMJOGGED: 뷰포트 안 모형 원 — 종이 원에 두고 값은 모형 반지름 400(재지정 −10), 그 원에 연관', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     const c = h.add(circle(V(500, 300), 400));
@@ -392,8 +392,8 @@ describe('DIMJOGGED·DIMCONTINUE·DIMBASELINE(진짜 App)', () => {
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(drawn(h, d!)).toMatch(/^R400([.,]0+)?$/);
     expect(dimDisplayText(h.doc, d!).formatted).toMatch(/^R400([.,]0+)?$/);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors).toHaveLength(1);
     expect(h.app.busyCommand).toBeFalsy();
   });
 
@@ -427,7 +427,7 @@ describe('DIMJOGGED·DIMCONTINUE·DIMBASELINE(진짜 App)', () => {
     expect(dimDisplayText(h.doc, d!).formatted).toMatch(/^R100([.,]0+)?$/);
   });
 
-  it('DIMCONTINUE·DIMBASELINE: 두 번째 원점이 뷰포트 안 모형 끝점에 스냅(값은 이전처럼 도면 공간)', async () => {
+  it('DIMCONTINUE·DIMBASELINE: 두 번째 원점이 뷰포트 안 모형 끝점에 스냅하고 값도 모형의 길이(771차)', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     h.add(line3(V(0, 0), V(1000, 0)));
@@ -450,12 +450,12 @@ describe('DIMJOGGED·DIMCONTINUE·DIMBASELINE(진짜 App)', () => {
     expect(first!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(cont!.defPoint2.x).toBeCloseTo(250, 9);
     expect(cont!.defPoint3.x).toBeCloseTo(300, 9);
-    expect(cont!.overrides?.[144]).toBeUndefined();
-    expect(cont!.measurement).toBeCloseTo(50, 9);
+    expect(cont!.overrides?.[144]).toBeCloseTo(-10, 12);
+    expect(cont!.measurement).toBeCloseTo(500, 9);
     expect(base!.defPoint3.x).toBeCloseTo(300, 9);
-    expect(base!.overrides?.[144]).toBeUndefined();
-    // 모형 객체 스냅은 연관하지 않는다(공간을 넘는 연관은 아직 없다)
-    expect(cont!.xdict).toBeUndefined();
+    expect(base!.overrides?.[144]).toBeCloseTo(-10, 12);
+    expect(base!.measurement).toBeCloseTo(1500, 9);
+    expect([cont!.xdict, base!.xdict].every((x) => x)).toBe(true);
     expect(h.app.busyCommand).toBeFalsy();
   });
 });

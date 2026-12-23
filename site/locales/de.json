@@ -6506,6 +6506,7 @@
   "재설정(R)": "Zurücksetzen (R)",
   "재설정할": "Zurücksetzen",
   "재연관시킬 치수를 선택하십시오 ...": "Bemaßungen auswählen, die neu zugeordnet werden sollen …",
+  "재는 점이 모두 한 뷰포트에 보이는 모형 객체에 있을 때만 모형 객체에 연관합니다.": "Die Bemaßung wird nur dann Modellobjekten zugeordnet, wenn alle gemessenen Punkte auf Modellobjekten liegen, die im selben Ansichtsfenster sichtbar sind.",
   "재정의": "Überschreiben",
   "재정의할 블록의 이름 입력:": "Name des zu überschreibenden Blocks eingeben:",
   "재정의했습니다": "Überschreiben",

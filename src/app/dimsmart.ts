@@ -13,7 +13,7 @@
  * 마우스 아래 객체로 고르고(그 뷰포트로 본 종이 형상에 치수를 둔다), 점은 뷰포트에 보이는 모형 객체에도 스냅한다.
  * 근거(AutoCAD 도움말, 우리말 요약): "To Set Dimension Scale for Creating Dimensions in a Layout" — 도면 공간에서 모형 공간 점에
  * 객체 스냅으로 잡거나 객체를 바로 골라 모형 공간 값의 치수를 만든다. 길이 값은 뷰포트 축척 재지정(dimcmds.viewportScaled), 각도는 그대로,
- * 공간을 넘는 연관은 만들지 않는다. 기준선(B)·계속(C)은 두 번째 원점의 스냅만 — 값은 이전과 같다(DIMCONTINUE·DIMBASELINE과 같다)
+ * 모형 객체에는 뷰포트를 거쳐 잇는다(771차 — dimacross.ts). 기준선(B)·계속(C)은 DIMCONTINUE·DIMBASELINE과 같다
  */
 import type { CadDocument, DimensionEntity, Entity, Vec3 } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
@@ -39,15 +39,16 @@ import { type SmartTarget, alignDimensions, distributeEqual, hoverDimLinePoint, 
 import { docVar, setDocVar } from './docvars';
 import type { App, Keyword, PointResult } from './app';
 import { askAngle } from './annot2-common';
-import { VP_PICK, addDimension, pickedViewport, segmentShape, viewportScaled } from './dimcmds';
-import { inheritedRef, objectRef, pointRef } from './dimassoc';
+import { refOn } from './dimacross';
+import { VP_PICK, addDimension, chainView, featureRef, pairRefs, pickedViewport, segmentShape, viewportScaled } from './dimcmds';
+import { heldRef, newRefs, objectRef, pickedView, pointRef, snapRefs } from './dimassoc';
 import { textDialog } from './draw';
 import { commitResults } from './modify';
 import { unlockedOnly, xrefLayerError } from './layers';
 import { askText } from './util2-ui';
 import type { OverlayGeom, Pt } from './view';
 import type { ViewportXf } from './scene';
-import { circleToPaper, geometryToPaper, modelToPaperVp, paperProjection, paperToModelVp } from './vpsnap';
+import { circleToPaper, geometryToPaper, modelToPaperVp, paperToModelVp } from './vpsnap';
 import { currentUcs, ucsOrigin } from './ucs';
 import { ft } from './filetext';
 
@@ -175,6 +176,10 @@ export function registerDimSmartCommand(app: App): void {
       };
       /** 뷰포트 하나의 모형 객체를 재는 길이 치수: 값을 모형 공간 거리로(DIMLFAC 재지정 — dimcmds.viewportScaled). 배치 객체면 그대로 */
       const scaled = (d: DimensionEntity, vx: ViewportXf | null): DimensionEntity => (vx ? viewportScaled(doc, d, vx.k) : d);
+      /** 고른 객체 e(뷰포트 너머면 vx)의 스냅 점 osnap에 놓인 정의점 p의 연관 */
+      const tie = (vx: ViewportXf | null, e: Entity, osnap: number, p: Pt): PointRef | null => refOn(vx, p, (q) => objectRef(app, e, osnap, q));
+      /** 고른 원·호 위의 점의 연관 */
+      const chord = (vx: ViewportXf | null, e: Entity, p: Pt): PointRef | null => refOn(vx, p, (q) => circlePointRef(e, q));
       /** 뷰포트 안 모형 객체를 고른 것이면 그 뷰포트에도 스냅하는 점 요청 옵션(DIMANGULAR 원·DIMARC 부분과 같다) */
       const vpSnaps = (vx: ViewportXf | null) => (vx ? { viewportSnaps: true } : {});
       const undoLast = (): boolean => {
@@ -265,7 +270,7 @@ export function registerDimSmartCommand(app: App): void {
       };
 
       /** 두 선의 각도 치수: 호 위치 */
-      // 두 선의 각도(뷰포트 안 모형 선은 그 뷰포트로 본 종이 선 — 각도는 축척과 무관해 재지정 없이, 모형 선 쪽은 연관하지 않는다)
+      // 두 선의 각도(뷰포트 안 모형 선은 그 뷰포트로 본 종이 선 — 각도는 축척과 무관해 재지정 없이. 두 선이 한 뷰포트 너머면 잇는다)
       const angularTwoLines = async (l1: Target & { t: Extract<SmartTarget, { kind: 'line' }> }, l2: Target & { t: Extract<SmartTarget, { kind: 'line' }> }, o: TextOpts): Promise<void> => {
         const a = l1.t;
         const b = l2.t;
@@ -274,11 +279,12 @@ export function registerDimSmartCommand(app: App): void {
           return;
         }
         const make = (p: Pt) => withRot(createAngular2LineDimension(doc, v3(a.a), v3(a.b), v3(b.a), v3(b.b), v3(p), opts(o)), o);
-        const ends = (l: Target, s: Extract<SmartTarget, { kind: 'line' }>) => (l.vx ? [null, null] : [objectRef(app, l.e, OSNAP.END, s.a), objectRef(app, l.e, OSNAP.END, s.b)]);
+        const ends = (l: Target, s: Extract<SmartTarget, { kind: 'line' }>) => [tie(l.vx, l.e, OSNAP.END, s.a), tie(l.vx, l.e, OSNAP.END, s.b)];
+        const [h1, h2] = [l1.vx?.vp.handle, l2.vx?.vp.handle];
         for (;;) {
           const r = await ctx.getPoint(`각도 치수 위치 지정 또는 ${tail(TEXT_KWS)}`, { keywords: TEXT_KWS, ghost: (p) => geom(make(p)) });
           if ('point' in r) {
-            add(make(r.point), [...ends(l1, a), ...ends(l2, b)]);
+            add(make(r.point), newRefs(app, [...ends(l1, a), ...ends(l2, b)], [h1, h1, h2, h2]).refs);
             return;
           }
           if (!('keyword' in r) || r.keyword === 'U') return;
@@ -317,8 +323,8 @@ export function registerDimSmartCommand(app: App): void {
               await angularTwoLines(first, { ...h2, t: h2.t }, o);
               return;
             }
-            // 뷰포트 안 모형 선: 원점은 그 뷰포트로 본 종이 점, 값은 뷰포트 축척으로(공간을 넘는 연관은 아직 없다)
-            add(scaled(makeLinear(t.a, t.b, r.point, o), vx), vx ? [] : [objectRef(app, e, OSNAP.END, t.a), objectRef(app, e, OSNAP.END, t.b)]);
+            // 뷰포트 안 모형 선: 원점은 그 뷰포트로 본 종이 점, 값은 뷰포트 축척으로
+            add(scaled(makeLinear(t.a, t.b, r.point, o), vx), [tie(vx, e, OSNAP.END, t.a), tie(vx, e, OSNAP.END, t.b)]);
             return;
           }
           if (!('keyword' in r) || r.keyword === 'U') return;
@@ -329,7 +335,6 @@ export function registerDimSmartCommand(app: App): void {
       /** 두 점을 지정한 선형·정렬 */
       const pointFlow = async (r1: Extract<PointResult, { point: Pt }>): Promise<void> => {
         const p1 = r1.point;
-        const ref1 = pointRef(app, r1);
         const r2 = await ctx.getPoint('두 번째 치수보조선 원점 지정 또는 [명령 취소(U)]:', { base: p1, keywords: [KW_U], viewportSnaps: true });
         if (!('point' in r2)) return;
         const p2 = r2.point;
@@ -337,12 +342,8 @@ export function registerDimSmartCommand(app: App): void {
           ctx.print('두 점이 같습니다.', 'err');
           return;
         }
-        const refs = [ref1, pointRef(app, r2)];
-        // 두 점이 같은 뷰포트 하나의 모형 스냅이면 그 축척으로(DIMLINEAR와 같은 규칙 — vpsnap.paperProjection)
-        const vx = paperProjection(st, [
-          { p: p1, viewport: r1.snap?.viewport },
-          { p: p2, viewport: r2.snap?.viewport },
-        ]);
+        // 두 점이 같은 뷰포트 하나의 모형 스냅이면 그 축척으로(DIMLINEAR와 같은 규칙)
+        const { refs, vx } = pairRefs(app, r1, r2);
         const o: TextOpts = {};
         for (;;) {
           const r = await ctx.getPoint(`치수선 위치 지정 또는 ${tail(TEXT_KWS)}`, { keywords: TEXT_KWS, ghost: (p) => geom(scaled(makeLinear(p1, p2, p, o), vx)) });
@@ -356,7 +357,7 @@ export function registerDimSmartCommand(app: App): void {
       };
 
       // ---------------------------------------------------------- 원·호
-      // 뷰포트 안 모형 원·호(vx): 그 뷰포트로 본 종이 원·호에 치수를 두고 반지름·지름·호 길이 값은 뷰포트 축척으로, 각도는 그대로, 연관 없음
+      // 뷰포트 안 모형 원·호(vx): 그 뷰포트로 본 종이 원·호에 치수를 두고 반지름·지름·호 길이 값은 뷰포트 축척으로, 각도는 그대로
       const radialFlow = async (target: Target & { t: Extract<SmartTarget, { kind: 'circle' | 'arc' }> }, pick: Pt): Promise<void> => {
         const { e, t, vx } = target;
         const o: TextOpts = {};
@@ -366,11 +367,11 @@ export function registerDimSmartCommand(app: App): void {
         const modes: RadialMode[] = isArc ? ['radius', 'diameter', 'jogged', 'arclen', 'angular'] : ['radius', 'diameter', 'jogged', 'angular'];
         const center = v3(t.c);
         // 원의 각도: 첫 끝점은 고른 점, 둘째 끝점은 묻는다
-        let circleSecond: Pt | null = null;
+        let circleSecond: Extract<PointResult, { point: Pt }> | null = null;
         const arcEnds = () =>
           t.kind === 'arc'
             ? { a: { x: t.c.x + t.r * Math.cos(t.a0), y: t.c.y + t.r * Math.sin(t.a0) }, b: { x: t.c.x + t.r * Math.cos(t.a1), y: t.c.y + t.r * Math.sin(t.a1) } }
-            : { a: pointOnCircle(t.c, t.r, pick), b: circleSecond ?? pick };
+            : { a: pointOnCircle(t.c, t.r, pick), b: circleSecond?.point ?? pick };
         const make = (p: Pt): DimensionEntity | null => {
           if (mode === 'radius' || mode === 'diameter') {
             const on = v3(pointOnCircle(t.c, t.r, p));
@@ -387,13 +388,15 @@ export function registerDimSmartCommand(app: App): void {
           return null;
         };
         const refsFor = (d: DimensionEntity): (PointRef | null)[] => {
-          if (!realArc || vx) return [];
-          if (mode === 'radius') return [circlePointRef(e, d.defPoint4), objectRef(app, e, OSNAP.CEN, d.defPoint)];
-          if (mode === 'diameter') return [circlePointRef(e, d.defPoint4), circlePointRef(e, d.defPoint)];
-          if (mode === 'arclen') return [objectRef(app, e, OSNAP.END, d.defPoint2), objectRef(app, e, OSNAP.END, d.defPoint3), objectRef(app, e, OSNAP.CEN, d.defPoint4)];
+          if (!realArc) return [];
+          if (mode === 'radius') return [chord(vx, e, d.defPoint4), tie(vx, e, OSNAP.CEN, d.defPoint)];
+          if (mode === 'diameter') return [chord(vx, e, d.defPoint4), chord(vx, e, d.defPoint)];
+          if (mode === 'arclen') return [tie(vx, e, OSNAP.END, d.defPoint2), tie(vx, e, OSNAP.END, d.defPoint3), tie(vx, e, OSNAP.CEN, d.defPoint4)];
           if (mode === 'angular') {
-            if (e.type === 'ARC') return [objectRef(app, e, OSNAP.END, d.defPoint2), objectRef(app, e, OSNAP.END, d.defPoint3), objectRef(app, e, OSNAP.CEN, center)];
-            return [circlePointRef(e, d.defPoint2), null, objectRef(app, e, OSNAP.CEN, center)];
+            if (e.type === 'ARC') return [tie(vx, e, OSNAP.END, d.defPoint2), tie(vx, e, OSNAP.END, d.defPoint3), tie(vx, e, OSNAP.CEN, center)];
+            // 둘째 끝점은 DIMANGULAR처럼 그 점의 스냅으로(771차 — 전에는 스냅해 찍어도 잇지 않았다)
+            const h = vx?.vp.handle;
+            return newRefs(app, [chord(vx, e, d.defPoint2), circleSecond && pointRef(app, circleSecond), tie(vx, e, OSNAP.CEN, center)], [h, circleSecond ? pickedView(circleSecond) : undefined, h], true).refs;
           }
           return [];
         };
@@ -417,7 +420,7 @@ export function registerDimSmartCommand(app: App): void {
           if (next === 'angular' && t.kind === 'circle') {
             const b = await ctx.getPoint('각도의 두 번째 끝점 지정:', { base: t.c, ...vpSnaps(vx) });
             if (!('point' in b)) continue;
-            circleSecond = b.point;
+            circleSecond = b;
           }
           mode = next;
         }
@@ -449,8 +452,8 @@ export function registerDimSmartCommand(app: App): void {
         const j = await ctx.getPoint('꺾기 위치 지정:', { ghost: (q) => geom(build(tp0, q)) });
         if (!('point' in j)) return;
         const d = build(tp0, j.point);
-        const realArc = !vx && (e.type === 'CIRCLE' || e.type === 'ARC');
-        add(d, realArc ? [circlePointRef(e, d.defPoint4), objectRef(app, e, OSNAP.CEN, d.defPoint), null, null] : []);
+        const realArc = e.type === 'CIRCLE' || e.type === 'ARC';
+        add(d, realArc ? [chord(vx, e, d.defPoint4), tie(vx, e, OSNAP.CEN, d.defPoint), null, null] : []);
       };
 
       // ---------------------------------------------------------- 각도(A)
@@ -475,13 +478,11 @@ export function registerDimSmartCommand(app: App): void {
         if (r === 'enter') {
           const v = await ctx.getPoint('각도 정점 지정:', { viewportSnaps: true });
           if (!('point' in v)) return;
-          const rv = pointRef(app, v);
           const a = await ctx.getPoint('첫 번째 각도 끝점 지정:', { base: v.point, viewportSnaps: true });
           if (!('point' in a)) return;
-          const ra = pointRef(app, a);
           const b = await ctx.getPoint('두 번째 각도 끝점 지정:', { base: v.point, viewportSnaps: true });
           if (!('point' in b)) return;
-          refs = [ra, pointRef(app, b), rv];
+          ({ refs } = snapRefs(app, [a, b, v], true));
           make = (p) => withRot(createAngularDimension(doc, v3(v.point), v3(a.point), v3(b.point), v3(p), opts(o)), o);
         } else if (r) {
           const { e, t, vx } = r;
@@ -498,13 +499,14 @@ export function registerDimSmartCommand(app: App): void {
           if (e && t?.kind === 'arc') {
             const a = { x: t.c.x + t.r * Math.cos(t.a0), y: t.c.y + t.r * Math.sin(t.a0) };
             const b = { x: t.c.x + t.r * Math.cos(t.a1), y: t.c.y + t.r * Math.sin(t.a1) };
-            if (e.type === 'ARC' && !vx) refs = [objectRef(app, e, OSNAP.END, a), objectRef(app, e, OSNAP.END, b), objectRef(app, e, OSNAP.CEN, t.c)];
+            if (e.type === 'ARC') refs = [tie(vx, e, OSNAP.END, a), tie(vx, e, OSNAP.END, b), tie(vx, e, OSNAP.CEN, t.c)];
             make = (p) => withRot(createAngularDimension(doc, v3(t.c), v3(a), v3(b), v3(p), opts(o)), o);
           } else if (e && t?.kind === 'circle') {
             const first = pointOnCircle(t.c, t.r, r.point);
             const b = await ctx.getPoint('각도의 두 번째 끝점 지정:', { base: t.c, ...vpSnaps(vx) });
             if (!('point' in b)) return;
-            refs = vx ? [] : [circlePointRef(e, first), pointRef(app, b), objectRef(app, e, OSNAP.CEN, t.c)];
+            const h = vx?.vp.handle;
+            ({ refs } = newRefs(app, [chord(vx, e, first), pointRef(app, b), tie(vx, e, OSNAP.CEN, t.c)], [h, pickedView(b), h], true));
             make = (p) => withRot(createAngularDimension(doc, v3(t.c), v3(first), v3(b.point), v3(p), opts(o)), o);
           } else {
             ctx.print('호, 원, 선을 선택하십시오.', 'err');
@@ -612,12 +614,15 @@ export function registerDimSmartCommand(app: App): void {
             // 수평 방향(51)도 앞 치수에서 잇는다(DIMCONTINUE·DIMBASELINE과 같다 — 27차)
             return createLinearDimension(doc, origin, v3(p), line, { rotation: rot, style: prev.dimStyle, layer: layerOpt(), ucsAngle: -(prev.horizontalDirection || 0) });
           };
-          // 도면 공간이면 두 번째 원점은 뷰포트에 보이는 모형 객체에도 스냅한다. 값은 이전과 같다(앞 치수의 뷰포트 축척 재지정을
-          // 잇는지는 도움말 DIMCONTINUE·DIMBASELINE·DIMCONTINUEMODE에 없다 — 스타일·도면층만 잇는다)
-          const r = await ctx.getPoint(`두 번째 치수보조선 원점 지정 또는 ${tail(kws).replace(/:$/, '')} <선택>:`, { keywords: kws, ghost: (p) => geom(make(p)), viewportSnaps: true });
+          // 도면 공간이면 두 번째 원점은 뷰포트에 보이는 모형 객체에도 스냅한다. 앞 치수가 그 뷰포트 너머에 이어져 있으면 새 치수도 잇고
+          // 모형의 길이로 잰다(771차 — DIMCONTINUE·DIMBASELINE과 같다)
+          const ord = (prev.dimType & 7) === 6;
+          const first = ord ? { ref: null, view: undefined } : heldRef(app, baseline ? base : prev, baseline ? originKey : made.length ? 'defPoint3' : originKey);
+          const r = await ctx.getPoint(`두 번째 치수보조선 원점 지정 또는 ${tail(kws).replace(/:$/, '')} <선택>:`, { keywords: kws, ghost: (p, snap) => geom(scaled(make(p), chainView(app, ord ? null : first.view, snap))), viewportSnaps: true });
           if ('point' in r) {
-            const d = make(r.point);
-            const refs: (PointRef | null)[] = (prev.dimType & 7) === 6 ? [null, pointRef(app, r)] : [inheritedRef(app, baseline ? base : prev, baseline ? originKey : made.length ? 'defPoint3' : originKey), pointRef(app, r)];
+            const at = pickedView(r);
+            const { refs, vx } = newRefs(app, [first.ref, pointRef(app, r)], [ord ? at : first.view, at]);
+            const d = scaled(make(r.point), vx);
             add(d, refs);
             made.push(d);
             prev = d;
@@ -670,8 +675,7 @@ export function registerDimSmartCommand(app: App): void {
             continue;
           }
           if (!('point' in f)) return;
-          const fr = pointRef(app, f);
-          const vx = f.snap?.viewport ? paperProjection(st, [{ p: f.point, viewport: f.snap.viewport }]) : null;
+          const { ref: fr, vx } = featureRef(app, f);
           const o: TextOpts = {};
           let xAxis: boolean | undefined;
           const kws: Keyword[] = [{ key: 'X', label: 'X데이텀' }, { key: 'Y', label: 'Y데이텀' }, KW_M, KW_T, KW_N, KW_U];

@@ -172,7 +172,7 @@ describe('뷰포트 안 모형 객체 고르기와 종이 변환(순수 함수)'
 });
 
 describe('도면 공간 반지름·지름·호 길이 치수(진짜 App)', () => {
-  it('DIMRADIUS: 1:10 뷰포트의 모형 원을 고르면 도면 공간 치수, 종이 원(중심·반지름)에, 값은 모형 반지름 400(재지정 −10), 연관 없음', async () => {
+  it('DIMRADIUS: 1:10 뷰포트의 모형 원을 고르면 도면 공간 치수, 종이 원(중심·반지름)에, 값은 모형 반지름 400(재지정 −10), 그 원에 연관(771차)', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     const c = h.add(circle(V(500, 300), 400));
@@ -197,8 +197,8 @@ describe('도면 공간 반지름·지름·호 길이 치수(진짜 App)', () =>
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(dimDisplayText(h.doc, d!).formatted).toMatch(/^R400([.,]0+)?$/);
     expect(h.shown()).toEqual([expect.stringMatching(/^치수 문자 = R400([.,]0+)?$/)]);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors).toHaveLength(1);
     expect(h.dims(MODEL_SPACE)).toEqual([]);
     expect(h.app.busyCommand).toBeFalsy();
   });
@@ -333,7 +333,7 @@ describe('도면 공간 각도·세로좌표·선형 <객체 선택>(진짜 App)
     expect(d!.defPoint4.y).toBeCloseTo(150, 9);
     expect(d!.overrides?.[144]).toBeUndefined();
     expect(h.shown()).toEqual(['치수 문자 = 120°']);
-    expect(d!.xdict).toBeUndefined();
+    expect(d!.xdict).toBeDefined();
   });
 
   it('DIMANGULAR 두 선: 하나는 모형(1:10 뷰포트), 하나는 배치 선 — 보이는 두 선의 각도 30°', async () => {
@@ -406,7 +406,7 @@ describe('도면 공간 각도·세로좌표·선형 <객체 선택>(진짜 App)
     expect(h.shown()[0]).toMatch(/^치수 문자 = 240([.,]0+)?$/);
   });
 
-  it('DIMLINEAR <객체 선택>: 뷰포트 안 모형 선 → 종이 끝점, 값 1000(재지정 −10), 연관 없음', async () => {
+  it('DIMLINEAR <객체 선택>: 뷰포트 안 모형 선 → 종이 끝점, 값 1000(재지정 −10), 그 선에 연관(771차)', async () => {
     const h = setup();
     h.viewport(VP, 0.1, C);
     const ln = h.add(line3(V(0, 0), V(1000, 0)));
@@ -422,8 +422,8 @@ describe('도면 공간 각도·세로좌표·선형 <객체 선택>(진짜 App)
     expect(d!.defPoint2.y).toBeCloseTo(120, 9);
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(h.shown()).toEqual([expect.stringMatching(/^치수 문자 = 1000([.,]0+)?$/)]);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors).toHaveLength(1);
   });
 
   it('DIMALIGNED <객체 선택>의 배치 선은 그대로(재지정 없이 연관)', async () => {

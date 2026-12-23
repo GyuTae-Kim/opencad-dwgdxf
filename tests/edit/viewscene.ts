@@ -1,6 +1,6 @@
 /**
  * 770차 시험의 도면(vitest 없이도 쓴다): 모형 공간의 형상 일곱과, 배치의 뷰포트마다 그 너머를 잰 연관 치수 열.
- * 이 앱은 공간을 넘는 연관을 새로 만들지 않으므로 기록을 AutoCAD 꼴(331 = 뷰포트, 모형 객체 …)로 적는다. 견주는 값은 앱의 셈을 쓰지 않고 따로 구한다:
+ * 명령으로 잇지 않고(그 길은 tests/dim/newlink771.test.ts) 파일에 있던 기록을 AutoCAD 꼴(331 = 뷰포트, 모형 객체 …)로 적는다. 견주는 값은 앱의 셈을 쓰지 않고 따로 구한다:
  * 모형의 점 M은 종이의 중심 + 축척 × R(비틀기) × (M − 뷰포트 가운데에 오는 모형 점)에 있고, 측정값은 모형에서 잰 길이다.
  */
 import { type ArcEntity, type CircleEntity, type DimensionEntity, type Entity, type InsertEntity, type LineEntity, type LwPolylineEntity, MODEL_SPACE, type Vec3, type ViewportEntity, entityDefaults, tableKey } from '../../src/core/model';

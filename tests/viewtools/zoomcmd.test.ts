@@ -145,6 +145,23 @@ describe('ZOOM·PAN 명령(진짜 App)', () => {
     expect(h.app.busyCommand).toBeFalsy();
   });
 
+  it('분수 축척(771차): 첫 물음과 축척(S)과 중심(C)에서 받고, 읽지 못한 축척은 알리고 다시 묻는다', async () => {
+    const h = setup({ locked: false });
+    const lim = { x0: 0, y0: 0, x1: 420, y1: 297 };
+    await h.zoom('1/50XP');
+    await h.zoom('1/2x');
+    await h.zoom('1/4');
+    await h.zoom('S', '1/0xp', '1/20xp');
+    await h.zoom('C', '200,100', '1/10XP');
+    await h.zoom('C', '200,100', '1/2X');
+    expect(h.calls).toEqual([['zoomPaperScale', 0.02], ['zoomCenter', 0.5], ['zoomLimits', 0.25, lim], ['zoomPaperScale', 0.05], ['zoomCenterAt', 200, 100, 700], ['zoomCenterAt', 200, 100, 1200]]);
+    expect(h.out().filter((t) => t === '0보다 큰 값을 입력하십시오.')).toHaveLength(1);
+    // 중심(C)의 높이는 안내의 기본값과 같은 피트-인치로도
+    await h.zoom('C', '0,0', `-3'`, `2'-6"`);
+    expect(h.calls.at(-1)).toEqual(['zoomCenterAt', 0, 0, 30]);
+    expect(h.app.busyCommand).toBeFalsy();
+  });
+
   it('중심(C) nXP: 잠긴 뷰포트는 알리고 끝, 뷰포트 밖은 nX처럼', async () => {
     const locked = setup({ locked: true });
     await locked.zoom('C', '0,0', '0.5xp');

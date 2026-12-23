@@ -22,7 +22,9 @@ import {
   followable,
   isAssocGeometry,
   movedDimension,
+  nestedRef,
   regenAssociations,
+  resolveRef,
   segmentSnapRef,
   setDimAssocChanges,
   snapRef,
@@ -31,14 +33,19 @@ import {
 import { explodeEntity } from '../edit/geom';
 import { affApply } from '../edit/geom/math';
 import { circleOf } from '../edit/geom/ocs';
+import { dimKindName } from '../edit/dim/format';
+import { lfacOf } from '../edit/dim/vars';
 import type { App, CommandContext, Keyword, PointResult } from './app';
-import { dimensionBlockOps, originsFromEntity, polyArcOf } from './dimcmds';
+import { acrossView, dimView, namedRef, relinked, through, viewOf, viewportOn } from './dimacross';
+import { VP_PICK, dimensionBlockOps, originsFromEntity, pickedViewport, polyArcOf } from './dimcmds';
 import type { DocState } from './docstate';
 import { unlockedOnly } from './layers';
 import { askNumber } from './modify2-util';
 import type { Affine } from './modify';
+import type { ViewportXf } from './scene';
 import { commitResults } from './modify';
 import type { OverlayGeom, Pt, SnapKind } from './view';
+import { modelToPaperVp } from './vpsnap';
 
 // ---------------------------------------------------------------------------
 // DIMASSOC 변수
@@ -59,6 +66,10 @@ export interface SnapInfo {
   kind: SnapKind;
   handle?: string;
   handle2?: string;
+  /** 점이 놓인 객체의 경로(snap.ts SnapPoint.on) */
+  on?: string[][];
+  /** 뷰포트 너머의 점이면 그 뷰포트와 모형의 자리 */
+  viewport?: { handle: string; model: Pt };
 }
 
 const KIND_OSNAP: Partial<Record<SnapKind, number>> = {
@@ -108,19 +119,26 @@ function nearby(app: App, p: Pt, radius: number, first?: string[]): Entity[] {
  * 찍은 점의 연관 참조. 객체 스냅 종류를 알면 그 종류로(그 자리에 다른 객체의 스냅 점만 있으면 그 객체로),
  * 모르면 그 자리에 정확히 있는 스냅 점(끝점·교차점·중심·중간점·사분점·노드·삽입점)으로 찾는다.
  * 근처점·직교·접점은 근처점으로 둔다. 찾지 못하거나 스냅 없이 찍었으면 null.
- * 도면 공간에서 뷰포트 안 모형 객체에 잡은 점(snap.viewport)도 null — 공간을 넘는 연관은 아직 만들지 않는다(비연관 치수)
+ * 블록 참조 안의 객체와(771차) 배치에서 뷰포트 너머의 모형 객체에(dimacross.ts) 잡은 점은 스냅이 알린 객체에 잇는다. 여러 점을 재는 치수는
+ * 뷰포트 너머의 참조를 acrossView로 거른다
  */
 export function pointRef(app: App, r: PointResult): PointRef | null {
   if (!('point' in r) || !app.active) return null;
-  if (r.snap?.viewport) return null;
   const res = r as { point: Pt; snap?: SnapInfo | null };
   const p = res.point;
   const snap = snapOf(app, res);
   if (snap === null) return null;
   const doc = app.active.doc;
   const px = app.view.pixelSize();
+  if (snap?.viewport) {
+    const vx = viewportOn(app.active, snap.viewport.handle);
+    const on = snap.on ?? [snap.handle, snap.handle2].flatMap((h) => (h ? [[h]] : []));
+    return vx && through(vx, namedRef(doc, on, KIND_OSNAP[snap.kind], snap.viewport.model, (3 * px) / vx.k));
+  }
+  const inside = snap?.on && snap.on.some((x) => x.length > 1) ? snap.on : null;
   const exact = tolFor(p) * 10;
-  const loose = Math.max(exact, 3 * px);
+  // 블록 안의 객체에 잡은 점은 그 자리에 꼭 맞는 것이 없으면 그 객체에 잇는다(3픽셀 안의 다른 선에 잇지 않는다)
+  const loose = inside ? exact : Math.max(exact, 3 * px);
   const ents = nearby(app, p, Math.max(loose, 12 * px), [snap?.handle, snap?.handle2].filter((h): h is string => !!h));
   if (snap) {
     const k = KIND_OSNAP[snap.kind];
@@ -134,6 +152,8 @@ export function pointRef(app: App, r: PointResult): PointRef | null {
       const ref = findRefAt(doc, ents, p, { tol: exact, kinds: [k] });
       if (ref) return ref;
     }
+    const ref = inside && namedRef(doc, inside, k, p, 3 * px);
+    if (ref) return ref;
   }
   // 스냅이 치수 자신 등 형상이 아닌 것에 걸렸거나 모를 때: 그 자리에 스냅 점이 있는 객체
   return findRefAt(doc, ents, p, { tol: exact, kinds: DEFAULT_ORDER });
@@ -168,8 +188,48 @@ export function inheritedRef(app: App, from: DimensionEntity, key: DefKey): Poin
   if (!a) return null;
   const i = assocKeys(from).indexOf(key);
   const r = i >= 0 ? a.data.refs[i] : null;
-  if (!r || !followable(r) || ![...r.ids, ...(r.ids2 ?? [])].every((h) => st.doc.entityIndex.has(h))) return null;
-  return structuredClone(r);
+  if (!r) return null;
+  // 블록 안의 것과 뷰포트 너머의 것도(771차)
+  const across = viewOf(st.doc, r) !== undefined;
+  const x = across ? { ...r, ids: r.ids.slice(1), ...(r.ids2 ? { ids2: r.ids2.slice(1) } : {}) } : r;
+  if (!(followable(x) || nestedRef(x)) || ![...r.ids, ...(r.ids2 ?? [])].every((h) => st.doc.entityIndex.has(h))) return null;
+  if (!across) return structuredClone(r);
+  // 스냅 점(10)을 모형의 좌표로 적은 파일도 있으므로 정의점의 자리를 쓴다. 휠로 옮긴 뷰에 아직 맞추지 않은 치수(DIMREGEN 전)는 잇지 않는다
+  const p = from[key];
+  const now = (h: string) => st.doc.entityIndex.get(h);
+  const q = resolveRef({ doc: st.doc, get: now, before: now }, r, p);
+  return q && Math.hypot(q.x - p.x, q.y - p.y) <= tolFor(p) * 10 ? { ...structuredClone(r), point: { x: p.x, y: p.y, z: 0 } } : null;
+}
+
+/**
+ * 새 치수가 재는 점들의 연관과, 값을 모형의 길이로 맞출 뷰포트(acrossView). views = 점마다 그 점을 잡은 뷰포트.
+ * DIMASSOC 2가 아니면 잇지 않으므로 뷰포트도 없다(값은 전과 같이 paperProjection이 정한다)
+ */
+export function newRefs(app: App, refs: readonly (PointRef | null)[], views: readonly (string | undefined)[], angular = false): { refs: (PointRef | null)[]; vx: ViewportXf | null } {
+  const st = app.active;
+  if (!st || dimAssocMode(st.doc) !== 2) return { refs: [...refs], vx: null };
+  const x = acrossView(st, refs, views, angular);
+  return { refs: x.refs, vx: x.refs.some((r) => viewOf(st.doc, r)) ? x.vx : null };
+}
+
+/** 점을 잡은 뷰포트 */
+export const pickedView = (r: PointResult): string | undefined => ('point' in r ? r.snap?.viewport?.handle : undefined);
+
+/** 찍은 점들의 연관(newRefs) */
+export function snapRefs(app: App, rs: readonly PointResult[], angular = false): { refs: (PointRef | null)[]; vx: ViewportXf | null } {
+  return newRefs(app, rs.map((r) => pointRef(app, r)), rs.map(pickedView), angular);
+}
+
+/** 이어 붙일 치수(연속·기준선)가 앞 치수에서 받는 것: 정의점 key의 연관과 그 점을 잡은 뷰포트(그 점만 이어지지 않았으면 치수가 재는 뷰포트) */
+export interface Held {
+  ref: PointRef | null;
+  view: string | undefined;
+}
+export function heldRef(app: App, from: DimensionEntity, key: DefKey): Held {
+  const { doc } = app.active!;
+  const ref = inheritedRef(app, from, key);
+  if (dimAssocMode(doc) !== 2) return { ref, view: undefined };
+  return { ref, view: ref ? viewOf(doc, ref) : dimAssocOf(doc, from)?.data.refs[assocKeys(from).indexOf(key)] ? undefined : dimView(doc, from) };
 }
 
 // ---------------------------------------------------------------------------
@@ -390,7 +450,7 @@ function commitDim(st: DocState, ctx: CommandContext, before: DimensionEntity, a
   const { dim, changes } = setDimAssocChanges(st.doc, after, refs, { alloc: () => st.session.newHandle(), current: (h) => (h === before.handle ? after : st.doc.entityIndex.get(h)) });
   const ops: EditOp[] = [];
   const movedPts = (['defPoint', 'defPoint2', 'defPoint3', 'defPoint4', 'defPoint5'] as const).some((k) => before[k].x !== dim[k].x || before[k].y !== dim[k].y);
-  if (movedPts) {
+  if (movedPts || before.overrides?.[144] !== dim.overrides?.[144]) {
     try {
       ops.push(...dimensionBlockOps(st, dim, true));
     } catch {
@@ -503,6 +563,13 @@ export function registerDimAssocCommands(app: App): void {
   });
 }
 
+/** 고른 객체, 그 객체가 놓인 공간에서 고른 점, 뷰포트 너머의 모형 객체면 그 뷰포트 */
+interface Chosen {
+  e: Entity;
+  at: Pt;
+  vx: ViewportXf | null;
+}
+
 /** 치수 하나 재연관(종류별 프롬프트) */
 async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity): Promise<void> {
   const st = app.active!;
@@ -511,6 +578,10 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
   const refs = liveRefs(st, dim);
   const pts = new Map<DefKey, Pt>();
   let touched = false;
+  /** 정의점을 잡은 뷰포트. 배치에서는 점도 객체도 뷰포트 너머의 모형 객체에서 잡는다(771차) */
+  const views = new Map<DefKey, string | undefined>();
+  keys.forEach((k, i) => k && refs[i] && views.set(k, viewOf(doc, refs[i])));
+  const seen = dimView(doc, dim);
   const P = (k: DefKey): Pt => pts.get(k) ?? { x: dim[k].x, y: dim[k].y };
   const show = (only?: DefKey[]) => () => [
     markers(
@@ -530,27 +601,38 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
   /** 점 하나: Enter = 다음(그대로). 스냅이 없으면 그 점으로 옮기고 연관하지 않는다 */
   const askPoint = async (k: DefKey, prompt: string, kws: Keyword[] = []): Promise<'next' | 'done' | { keyword: string }> => {
     mark([k]);
-    const r = await ctx.getPoint(prompt, { keywords: kws, ghost: show([k]) });
+    const r = await ctx.getPoint(prompt, { keywords: kws, ghost: show([k]), viewportSnaps: true });
     if ('enter' in r) return 'next';
     if ('keyword' in r) return { keyword: r.keyword };
     if (!('point' in r)) return 'done';
     const ref = pointRef(app, r);
     const i = idx(k);
     pts.set(k, ref ? { x: ref.point.x, y: ref.point.y } : r.point);
+    views.set(k, r.snap?.viewport?.handle);
     if (i >= 0) refs[i] = ref;
     touched = true;
     return 'next';
   };
-  /** 객체 하나: ok는 고른 객체와 고른 점을 받는다(받지 않으면 다시 선택) */
-  const askEntity = async (prompt: string, ok: (e: Entity, at: Pt) => boolean): Promise<{ e: Entity; at: Pt } | null> => {
+  /** 객체 하나: ok는 고른 객체와 고른 점(그 객체가 놓인 공간의 점)을 받는다(받지 않으면 다시 선택). vx = 뷰포트 너머의 모형 객체면 그 뷰포트 */
+  const askEntity = async (prompt: string, ok: (e: Entity, at: Pt) => boolean): Promise<Chosen | null> => {
     mark();
     for (;;) {
-      const r = await ctx.getEntity(prompt);
+      const r = await ctx.getEntity(prompt, undefined, VP_PICK);
       if (!('handle' in r)) return null;
       const e = doc.entityIndex.get(r.handle);
-      if (e && ok(e, r.point)) return { e, at: r.point };
+      const vx = pickedViewport(app, r);
+      const at = vx && r.viewport ? r.viewport.model : r.point;
+      if (e && ok(e, at)) return { e, at, vx };
       ctx.print('객체를 다시 선택하십시오.', 'err');
     }
+  };
+  /** 고른 객체의 점 p(객체가 놓인 공간)에 정의점 k를 잇는다 */
+  const tie = (k: DefKey, { vx }: Chosen, p: Pt, ref: PointRef | null): void => {
+    const at = vx ? modelToPaperVp(vx, p) : { x: p.x, y: p.y };
+    refs[idx(k)] = through(vx, ref);
+    pts.set(k, at);
+    views.set(k, vx?.vp.handle);
+    touched = true;
   };
   const t = dim.dimType & 7;
   if (dim.subtype === 'ARC_DIMENSION') {
@@ -568,16 +650,9 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
       const a = { x: g.c.x + g.r * Math.cos(g.a0!), y: g.c.y + g.r * Math.sin(g.a0!) };
       const b = { x: g.c.x + g.r * Math.cos(g.a1!), y: g.c.y + g.r * Math.sin(g.a1!) };
       const cen = { x: g.c.x, y: g.c.y };
-      const r0 = objectRef(app, e, OSNAP.END, a);
-      const r1 = objectRef(app, e, OSNAP.END, b);
-      const rc = objectRef(app, e, OSNAP.CEN, cen);
-      refs[0] = r0;
-      refs[1] = r1;
-      refs[2] = rc;
-      pts.set('defPoint2', a);
-      pts.set('defPoint3', b);
-      pts.set('defPoint4', cen);
-      touched = true;
+      tie('defPoint2', sel, a, objectRef(app, e, OSNAP.END, a));
+      tie('defPoint3', sel, b, objectRef(app, e, OSNAP.END, b));
+      tie('defPoint4', sel, cen, objectRef(app, e, OSNAP.CEN, cen));
     } else if (sel) {
       const g = polyArcOf(sel.e, sel.at);
       const seg = g?.seg;
@@ -588,12 +663,10 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
           ['defPoint3', OSNAP.END, on(g.a1)],
           ['defPoint4', OSNAP.CEN, { x: g.c.x, y: g.c.y }],
         ];
-        want.forEach(([k, osnap, p], i) => {
+        for (const [k, osnap, p] of want) {
           const ref = segmentSnapRef(sel.e, osnap, seg, p, Math.max(tolFor(p) * 10, 1e-9));
-          refs[i] = ref;
-          pts.set(k, ref ? { x: ref.point.x, y: ref.point.y } : p);
-        });
-        touched = true;
+          tie(k, sel, ref ? ref.point : p, ref);
+        }
       }
     }
   } else if (t === 0 || t === 1) {
@@ -612,11 +685,8 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
       if (sel) {
         const ends = originsFromEntity(sel.e, sel.at);
         if (ends) {
-          refs[0] = objectRef(app, sel.e, OSNAP.END, ends[0]);
-          refs[1] = objectRef(app, sel.e, OSNAP.END, ends[1]);
-          pts.set('defPoint2', ends[0]);
-          pts.set('defPoint3', ends[1]);
-          touched = true;
+          tie('defPoint2', sel, ends[0], objectRef(app, sel.e, OSNAP.END, ends[0]));
+          tie('defPoint3', sel, ends[1], objectRef(app, sel.e, OSNAP.END, ends[1]));
         }
       }
     } else {
@@ -632,11 +702,8 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
       if (!sel || sel.e.type !== 'LINE') continue;
       const e = sel.e;
       const [ka, kb] = i === 0 ? (['defPoint2', 'defPoint3'] as const) : (['defPoint4', 'defPoint'] as const);
-      refs[idx(ka)] = objectRef(app, e, OSNAP.END, e.start);
-      refs[idx(kb)] = objectRef(app, e, OSNAP.END, e.end);
-      pts.set(ka, { x: e.start.x, y: e.start.y });
-      pts.set(kb, { x: e.end.x, y: e.end.y });
-      touched = true;
+      tie(ka, sel, e.start, objectRef(app, e, OSNAP.END, e.start));
+      tie(kb, sel, e.end, objectRef(app, e, OSNAP.END, e.end));
     }
   } else if (t === 5) {
     const r = await askPoint('defPoint4', '각도 정점 지정 또는 [호 또는 원 선택(S)] <다음>:', [{ key: 'S', label: '호 또는 원 선택' }]);
@@ -648,24 +715,17 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
         const e = sel.e as Extract<Entity, { type: 'ARC' | 'CIRCLE' }>;
         const g = circleOf(e)!;
         const cen = { x: g.c.x, y: g.c.y };
-        refs[2] = objectRef(app, e, OSNAP.CEN, cen);
-        pts.set('defPoint4', cen);
+        tie('defPoint4', sel, cen, objectRef(app, e, OSNAP.CEN, cen));
         if (e.type === 'ARC') {
           const a = { x: g.c.x + g.r * Math.cos(g.a0!), y: g.c.y + g.r * Math.sin(g.a0!) };
           const b = { x: g.c.x + g.r * Math.cos(g.a1!), y: g.c.y + g.r * Math.sin(g.a1!) };
-          refs[0] = objectRef(app, e, OSNAP.END, a);
-          refs[1] = objectRef(app, e, OSNAP.END, b);
-          pts.set('defPoint2', a);
-          pts.set('defPoint3', b);
+          tie('defPoint2', sel, a, objectRef(app, e, OSNAP.END, a));
+          tie('defPoint3', sel, b, objectRef(app, e, OSNAP.END, b));
         } else {
           const ref = curveRef(app, e, sel.at);
-          if (ref) {
-            refs[0] = ref;
-            pts.set('defPoint2', { x: ref.point.x, y: ref.point.y });
-          }
+          if (ref) tie('defPoint2', sel, ref.point, ref);
           await askPoint('defPoint3', '두 번째 각도 끝점 지정 <다음>:');
         }
-        touched = true;
       }
     } else {
       if ((await askPoint('defPoint2', '첫 번째 각도 끝점 지정 <다음>:')) === 'done') return;
@@ -680,27 +740,40 @@ async function reassociate(app: App, ctx: CommandContext, dim: DimensionEntity):
       const c = { x: g.c.x, y: g.c.y };
       const old = P('defPoint4');
       const oc = t === 4 ? P('defPoint') : { x: (P('defPoint').x + old.x) / 2, y: (P('defPoint').y + old.y) / 2 };
-      let a = Math.atan2(old.y - oc.y, old.x - oc.x);
+      // 현 위의 점은 치수가 있던 쪽(종이의 방향 — 돌린 뷰면 모형에서는 그만큼 돌아간 쪽)
+      let a = Math.atan2(old.y - oc.y, old.x - oc.x) + (sel.vx?.twist ?? 0);
       if (!Number.isFinite(a)) a = 0;
       const chord = { x: c.x + g.r * Math.cos(a), y: c.y + g.r * Math.sin(a) };
-      refs[0] = curveRef(app, e, chord);
-      pts.set('defPoint4', chord);
-      if (t === 4) {
-        refs[1] = objectRef(app, e, OSNAP.CEN, c);
-        pts.set('defPoint', c);
-      } else {
+      tie('defPoint4', sel, chord, curveRef(app, e, chord));
+      if (t === 4) tie('defPoint', sel, c, objectRef(app, e, OSNAP.CEN, c));
+      else {
         const far = { x: 2 * c.x - chord.x, y: 2 * c.y - chord.y };
-        refs[1] = curveRef(app, e, far);
-        pts.set('defPoint', far);
+        tie('defPoint', sel, far, curveRef(app, e, far));
       }
-      touched = true;
     }
   } else if (t === 6) {
     if ((await askPoint('defPoint2', '피쳐 위치 지정 <다음>:')) === 'done') return;
   }
   if (!touched) return;
-  const moved = pts.size ? (movedDimension(doc, dim, pts as Map<DefKey, Pt>) ?? dim) : dim;
-  if (moved !== dim && arcEndsSwapped(moved, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
+  // 배치: 모두 한 뷰포트 너머를 재면 값을 모형의 길이로(relinked). 묻지 않은 점(세로좌표의 원점, 꺾기의 점)과 각도의 이어지지 않은 점은 보지 않는다.
+  // 건너뛴 끊긴 점은 치수가 벌써 그 뷰포트의 축척으로 재고 있을 때만 그 뷰의 점으로 본다(정한 것)
+  const kind = dimKindName(dim);
+  const angular = kind === 'angular';
+  const [picked] = [...views.values()].filter((v) => v);
+  const was = viewportOn(st, seen);
+  const now = viewportOn(st, picked);
+  const f = lfacOf(doc, dim);
+  const scaled = seen === picked || (!!now && Math.abs((Math.abs(f.now) * now.k) / Math.abs(f.style) - 1) < 1e-6);
+  const each = keys.flatMap((k, i) => (k && (views.has(k) || (kind === 'linear' && !scaled)) ? [i] : []));
+  const link = picked ? acrossView(st, each.map((i) => refs[i] ?? null), each.map((i) => views.get(keys[i]!)), angular) : null;
+  if (link) {
+    if (each.some((i, n) => refs[i] && !link.refs[n])) ctx.print('재는 점이 모두 한 뷰포트에 보이는 모형 객체에 있을 때만 모형 객체에 연관합니다.', 'err');
+    each.forEach((i, n) => (refs[i] = link.refs[n]!));
+  }
+  // 입체 뷰처럼 뷰포트 너머의 참조가 남아 있는데 축척을 모르는 것은 그대로 둔다
+  const sized = angular || (!link?.vx && refs.some((r) => viewOf(doc, r))) ? dim : relinked(doc, dim, was?.k ?? null, link?.vx?.k ?? null);
+  const moved = pts.size ? (movedDimension(doc, sized, pts as Map<DefKey, Pt>) ?? sized) : sized;
+  if (moved !== sized && arcEndsSwapped(moved, pts)) [refs[0], refs[1]] = [refs[1] ?? null, refs[0] ?? null];
   commitDim(st, ctx, dim, moved, refs, 'DIMREASSOCIATE');
 }
 

@@ -250,7 +250,7 @@ describe('도면 공간: 뷰포트에 보이는 모형 원(진짜 App)', () => {
     };
   }
 
-  it('DIMLINEAR: 1:10 뷰포트의 모형 원(중심 (500, 300)·반지름 400 → 종이 (200, 150)·40)을 북쪽에서 고르면 종이 서·동 사분점의 수평 치수, 값 800(재지정 −10), 연관 없음', async () => {
+  it('DIMLINEAR: 1:10 뷰포트의 모형 원(중심 (500, 300)·반지름 400 → 종이 (200, 150)·40)을 북쪽에서 고르면 종이 서·동 사분점의 수평 치수, 값 800(재지정 −10), 그 원에 연관(771차)', async () => {
     const h = setup();
     h.viewport([50, 50, 350, 250], 0.1, P(500, 300));
     const c = h.add(circle3({ x: 500, y: 300, z: 0 }, 400));
@@ -269,7 +269,7 @@ describe('도면 공간: 뷰포트에 보이는 모형 원(진짜 App)', () => {
     expect(d!.rotation).toBeCloseTo(0, 12);
     expect(d!.overrides?.[144]).toBeCloseTo(-10, 12);
     expect(h.shown()).toEqual([expect.stringMatching(/^치수 문자 = 800([.,]0+)?$/)]);
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors ?? []).toEqual([]);
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(c.handle) as CircleEntity).reactors).toHaveLength(1);
   });
 });

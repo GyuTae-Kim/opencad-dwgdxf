@@ -148,6 +148,7 @@ export function viewportSnaps(
       const t: SnapPoint = { x: q.x, y: q.y, kind: s.kind, viewport: { handle: vx.vp.handle, model: { x: s.x, y: s.y } } };
       if (s.handle) t.handle = s.handle;
       if (s.handle2) t.handle2 = s.handle2;
+      if (s.on) t.on = s.on;
       out.push(t);
       scores.set(t, local.get(s) ?? Infinity);
     }

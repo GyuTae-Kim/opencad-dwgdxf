@@ -6,7 +6,7 @@ import { circleOf } from '../edit/geom/ocs';
 import { type MassProps, type RegionLoop, curveLoop, massPropsOfGroups, regionGroups, wiresToRings } from '../edit/geom/massprop';
 import { type Fill, plainFill } from '../edit/util/fill';
 import { baseName, download } from './export';
-import { formatAngle, formatLength, unitAbbr } from '../core/units';
+import { formatAngle, formatLength, parseLength, unitAbbr } from '../core/units';
 import type { App, CommandContext, PointResult } from './app';
 import { CancelError } from './app';
 import type { DocState } from './docstate';
@@ -224,7 +224,9 @@ export function registerCommands(app: App): void {
             return;
           }
           if (!('text' in t)) continue;
-          const f = parseZoomFactor(t.text);
+          // 높이는 안내의 기본값처럼 피트-인치로도 적는다(771차 — 전에는 건축 단위 도면에서 보인 값을 그대로 적어도 거절했다)
+          const len = parseLength(t.text) ?? 0;
+          const f = parseZoomFactor(t.text) ?? (len > 0 ? { n: len, unit: '' as const } : null);
           if (!f) {
             ctx.print('0보다 큰 값을 입력하십시오.', 'err');
             continue;
@@ -243,10 +245,13 @@ export function registerCommands(app: App): void {
           return;
         }
       } else if (k === 'S') {
-        const t = await ctx.getPoint('축척 비율 입력(nX 또는 nXP):', { allowText: true });
-        if ('text' in t) {
+        for (;;) {
+          const t = await ctx.getPoint('축척 비율 입력(nX 또는 nXP):', { allowText: true });
+          if (!('text' in t)) return;
           const f = parseZoomFactor(t.text);
-          if (f) zoomByFactor(app, ctx, f);
+          if (f) return zoomByFactor(app, ctx, f);
+          // 못 읽는 글은 중심(C)처럼 알리고 다시 묻는다(771차 — 전에는 말없이 끝났다)
+          ctx.print('0보다 큰 값을 입력하십시오.', 'err');
         }
       }
     },

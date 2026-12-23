@@ -2,7 +2,7 @@
  * 22차: 도면 공간의 선형·정렬 치수가 뷰포트 안 모형 점에 스냅하고, 두 원점이 같은 뷰포트 하나의 모형 스냅이면 측정값이 모형 공간 거리.
  * 도움말 "To Set Dimension Scale for Creating Dimensions in a Layout"(도면 공간에서 모형 공간 점에 객체 스냅으로 잡아 모형 공간 값의 치수),
  * "About Setting the Scale for Dimensions"(연관 치수는 뷰포트 축척 맞춤이 DIMLFAC와 합쳐진 스타일 재지정, 비연관 치수는 DIMLFAC를 뷰포트마다),
- * DIMLFAC(음수는 도면 공간에서만, 뷰포트 옵션은 모형 → 종이 축척의 음수). 공간을 넘는 연관은 아직 만들지 않는다(비연관).
+ * DIMLFAC(음수는 도면 공간에서만, 뷰포트 옵션은 모형 → 종이 축척의 음수). 771차부터 DIMASSOC 2면 뷰포트를 거쳐 모형 객체에 잇는다(newlink771).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DimensionEntity, Entity, LineEntity, Vec3, ViewportEntity } from '../../src/core/model';
@@ -88,7 +88,7 @@ function setup() {
 }
 
 describe('도면 공간 선형·정렬 치수의 뷰포트 안 모형 스냅(진짜 App)', () => {
-  it('DIMLINEAR: 1:10 뷰포트의 모형 선 두 끝점 → 도면 공간 치수, 값은 모형 거리 1000(DIMLFAC 재지정 −10), 연관 없음', async () => {
+  it('DIMLINEAR: 1:10 뷰포트의 모형 선 두 끝점 → 도면 공간 치수, 값은 모형 거리 1000(DIMLFAC 재지정 −10), 모형 선에 연관', async () => {
     const h = setup();
     h.viewport([50, 50, 350, 250], 0.1, P(500, 300));
     const ln = h.add(line3(V(0, 0), V(1000, 0)));
@@ -109,9 +109,9 @@ describe('도면 공간 선형·정렬 치수의 뷰포트 안 모형 스냅(진
     expect(dimDisplayText(h.doc, d!).value).toBeCloseTo(1000, 9);
     expect(dimDisplayText(h.doc, d!).formatted).toMatch(/^1000([.,]0+)?$/);
     expect(h.out().some((t) => /^치수 문자 = 1000([.,]0+)?$/.test(t))).toBe(true);
-    // 비연관: 확장 사전도, 모형 선의 반응자도 없다
-    expect(d!.xdict).toBeUndefined();
-    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors ?? []).toEqual([]);
+    // 771차: 뷰포트를 거쳐 모형 선에 이어진다(전에는 확장 사전도 반응자도 없었다)
+    expect(d!.xdict).toBeDefined();
+    expect((h.doc.entityIndex.get(ln.handle) as LineEntity).reactors).toHaveLength(1);
     expect(h.dims(MODEL_SPACE)).toEqual([]);
   });
 
