@@ -183,17 +183,25 @@ function run(k: number, persist: boolean) {
 function check({ objs, dl, dropped }: ReturnType<typeof run>): void {
   const sum: Want = { ...none };
   const boxes = new Map(dl.entities.map((e) => [e.handle, e]));
+  // 할당 순서마다 객체 1,110개를 보므로 단언은 어긋난 것을 모아 한 번만 만든다(전에는 이 파일이 expect를 50만 번 넘게 불렀다)
+  const bad: string[] = [];
   for (const o of objs) {
     const box = boxes.get(o.handle);
     if (dropped.has(o.handle)) {
-      expect(box, o.handle).toBeUndefined();
+      if (box) bad.push(`${o.handle} 빠진 객체가 있음`);
       continue;
     }
-    expect(box, o.handle).toBeDefined();
+    if (!box) {
+      bad.push(`${o.handle} 없음`);
+      continue;
+    }
     const w = o.want;
-    expect([box!.seg?.[1] ?? 0, box!.tseg?.[1] ?? 0, box!.tri?.[1] ?? 0, box!.ttri?.[1] ?? 0, box!.glyphs?.length ?? 0], o.handle).toEqual([w.segs, w.tsegs, w.tris, w.ttris, w.glyphs]);
+    const got = [box.seg?.[1] ?? 0, box.tseg?.[1] ?? 0, box.tri?.[1] ?? 0, box.ttri?.[1] ?? 0, box.glyphs?.length ?? 0].join();
+    const want = [w.segs, w.tsegs, w.tris, w.ttris, w.glyphs].join();
+    if (got !== want) bad.push(`${o.handle} ${want} → ${got}`);
     for (const k of Object.keys(sum) as (keyof Want)[]) sum[k] += w[k];
   }
+  expect(bad).toEqual([]);
   let nan = 0;
   const totals = [0, 0, 0, 0];
   for (const c of dl.chunks) {

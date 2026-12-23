@@ -4,6 +4,7 @@
  * 부호화할 객체가 문서의 다른 곳과 같은 객체를 함께 쓰면 부호화하지 않고 지금처럼 구조화 복제한다.
  * 130차: 부호화하는 기본 하한을 비도형 객체 1,000 → 4,000개로(그보다 적으면 구조화 복제).
  */
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { Decoder, Encoder, encodedTransfer } from '../../src/worker/codec';
 import { type DocAssembler, ownIndexes, receiveDocument, receiveObjects, sendDocument } from '../../src/worker/doctransfer';
@@ -41,6 +42,11 @@ function transfer(doc: CadDocument, opt: { minEntities?: number; batch?: number;
   if (!out) throw new Error('문서가 오지 않았습니다');
   if (asm) expect((asm as DocAssembler).complete).toBe(true);
   return { doc: out, encoded, kept };
+}
+
+/** 같은 문서인지: 객체 수천 개를 견주는 toStrictEqual은 한 번에 0.5초라, 같은 뜻의 isDeepStrictEqual로 먼저 보고 다를 때만 부른다(어디가 다른지 적는다) */
+function same(got: CadDocument, want: CadDocument): void {
+  if (!isDeepStrictEqual(got, want)) expect(got).toStrictEqual(want);
 }
 
 /** 구조화 복제로 받은 문서를 메인이 쓰는 모양으로(핸들 색인을 HandleIndex로) */
@@ -101,7 +107,7 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
       expect(r.encoded).toBe(true);
       // 껍데기에는 배치 객체만 남는다
       expect(r.kept).toEqual(Array(layouts).fill('LAYOUT'));
-      expect(r.doc).toStrictEqual(received(doc));
+      same(r.doc, received(doc));
       expect(r.doc.objects).toBeInstanceOf(HandleIndex);
       expect([...r.doc.objects.keys()]).toEqual([...doc.objects.keys()]);
       expect(r.doc.objects.get('ZZ')!.handle).toBe('ZZ1');
@@ -109,16 +115,17 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
       for (const lay of r.doc.layouts) expect((r.doc.objects.get(lay.handle) as LayoutObject).layout).toBe(lay);
       // 바이트 배열은 객체마다 제 버퍼
       let n = 0;
+      const bad: string[] = [];
       for (const o of r.doc.objects.values()) {
         const raw = o.dwgRaw;
         if (!raw) continue;
         for (const a of [raw.data, raw.handles, raw.strings, raw.graphics]) {
           if (a === undefined) continue;
-          expect(a).toBeInstanceOf(Uint8Array);
-          expect(ownBuffer(a)).toBe(true);
+          if (!(a instanceof Uint8Array) || !ownBuffer(a)) bad.push(o.handle);
           n++;
         }
       }
+      expect(bad).toEqual([]);
       expect(n).toBeGreaterThanOrEqual(MANY * 3);
     }
   });
@@ -137,7 +144,7 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
     (a.objects.get(h1!) as unknown as { extra: unknown }).extra = shared;
     let r = transfer(a);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(a));
+    same(r.doc, received(a));
     expect((r.doc.objects.get(h1!) as unknown as { extra: unknown }).extra).toBe((r.doc.layers.get(layer.name.toUpperCase()) as unknown as { extra: unknown }).extra);
     // 두 객체가 함께 쓰는 바이트 배열
     const b = dwgDoc();
@@ -145,7 +152,7 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
     b.objects.get(g2!)!.dwgRaw!.handles = b.objects.get(g1!)!.dwgRaw!.handles;
     r = transfer(b);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(b));
+    same(r.doc, received(b));
     expect(r.doc.objects.get(g2!)!.dwgRaw!.handles).toBe(r.doc.objects.get(g1!)!.dwgRaw!.handles);
     // 껍데기에 남기는 배치 객체(의 layout)와 함께 쓰는 값
     const c = dwgDoc();
@@ -154,7 +161,7 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
     (c.objects.get(h2!) as unknown as { plot: unknown }).plot = lay.plot;
     r = transfer(c);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(c));
+    same(r.doc, received(c));
     expect((r.doc.objects.get(h2!) as unknown as { plot: unknown }).plot).toBe(r.doc.layouts[0]!.plot);
   });
 
@@ -164,14 +171,14 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
     (a.objects.get(h!) as unknown as { at: unknown }).at = new Date(5);
     let r = transfer(a);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(a));
+    same(r.doc, received(a));
     // 객체가 기본 하한(130차 4,000개)보다 적다 — 3,999개는 구조화 복제, 4,000개는 부호화
     const small = dwgDoc();
     addObjects(small, 10);
     expect(small.objects.size).toBeLessThan(4000);
     r = transfer(small);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(small));
+    same(r.doc, received(small));
     for (const [size, encoded] of [
       [3999, false],
       [4000, true],
@@ -181,21 +188,21 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
       expect(d.objects.size).toBe(size);
       r = transfer(d);
       expect(r.encoded).toBe(encoded);
-      expect(r.doc).toStrictEqual(received(d));
+      same(r.doc, received(d));
     }
     // 하한을 낮추면 적어도 부호화한다(나머지가 작은 문서)
     const tiny = createDocument();
     addObjects(tiny, 10);
     r = transfer(tiny, { minObjects: 1 });
     expect(r.encoded).toBe(true);
-    expect(r.doc).toStrictEqual(received(tiny));
+    same(r.doc, received(tiny));
     // 껍데기 나머지가 객체 수의 8배를 넘는다
     const wide = dwgDoc();
     addObjects(wide, MANY);
     (wide as unknown as { note: unknown }).note = Array.from({ length: wide.objects.size * 10 }, (_, i) => ({ i }));
     r = transfer(wide);
     expect(r.encoded).toBe(false);
-    expect(r.doc).toStrictEqual(received(wide));
+    same(r.doc, received(wide));
     // 얼린 공유 객체(여러 객체가 함께 쓰는 값)는 막지 않는다
     const z = dwgDoc();
     const keys = addObjects(z, MANY);
@@ -203,7 +210,7 @@ describe('비도형 객체 부호화 보내기(129차)', () => {
     for (const k of keys.slice(0, 3)) (z.objects.get(k) as unknown as { normal: unknown }).normal = axis;
     r = transfer(z);
     expect(r.encoded).toBe(true);
-    expect(r.doc).toStrictEqual(received(z));
+    same(r.doc, received(z));
   });
 
   it('남긴 배치 객체가 껍데기에 없으면 받기가 실패한다(조용히 빠뜨리지 않는다)', () => {
