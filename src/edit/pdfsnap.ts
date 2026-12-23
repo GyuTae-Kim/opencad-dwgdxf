@@ -33,7 +33,7 @@ export interface PdfSnapGeo {
 }
 
 /** 묶음 하나의 상자 수 */
-const FAN = 16;
+export const FAN = 16;
 const TAU = Math.PI * 2;
 const INCH = 1 / 72;
 
@@ -101,7 +101,7 @@ export function pdfSnapGeo(page: PdfPageData): PdfSnapGeo {
   return { ...g, ...boxTree(kind.length, (i) => pieceBox(pieceAtIndex(g, i))) };
 }
 
-/** 상자들을 가까운 것끼리(Z 차례) 열여섯씩 묶은 나무. 블록 참조의 조각이 많을 때도 쓴다(772차 — app/snap-exact.ts) */
+/** 상자들을 가까운 것끼리(Z 차례) 열여섯씩 묶은 나무. 블록의 객체도 이 나무로 찾는다(773차 — app/snap-block.ts) */
 export type BoxTree = Pick<PdfSnapGeo, 'order' | 'boxes' | 'levels'>;
 export function boxTree(n: number, boxOf: (i: number) => { minX: number; minY: number; maxX: number; maxY: number }): BoxTree {
   const levels = [0];

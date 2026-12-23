@@ -94,6 +94,38 @@ describe('새로 잡히는 점으로 단 치수는', () => {
     expect(bad).toEqual([]);
   });
 
+  // 773차: 전에는 객체가 400개를 넘는 블록 안의 끝점 · 중간점 · 중심 · 교차점이 잡히지 않아 이을 수도 없었다
+  it.each([null, 'w'])('객체가 많은 블록의 점에도 이어지고, 참조를 옮기거나 블록 안을 고치거나 취소해도 따라간다(뷰포트 %s)', async (view) => {
+    const x = scene(view ? undefined : {});
+    if (!view) x.h.st.space = MODEL_SPACE;
+    const { session, doc } = x.h.st;
+    session.commit({
+      label: 'TEST',
+      ops: ['UNIT771', 'PIN771'].flatMap((block) => Array.from({ length: 410 }, (_, i) => ({ kind: 'add' as const, block, entity: { ...entityDefaults(), type: 'LINE', handle: session.newHandle(), owner: doc.blocks.get(block)!.recordHandle, start: { x: -400 + (i % 40), y: -300 + i / 40, z: 0 }, end: { x: -399.5 + (i % 40), y: -300 + i / 40, z: 0 } } as unknown as Entity }))),
+    });
+    const from = x.s.spots['폴리선 꼭짓점']!;
+    const names = ['블록 끝점', '블록 중간점', '블록 중심', '블록 교차점', '겹블록 끝점', '겹블록 중심', '늘인 겹블록 끝점', '다중 삽입 첫 칸'];
+    const bad: string[] = [];
+    const made: [string, string][] = [];
+    for (const name of names) {
+      const [d, ...more] = await x.run('DIMALIGNED', { spot: from, view }, { spot: x.s.spots[name]!, view }, '20,20');
+      if (!d || more.length) bad.push(`${name}: 치수 ${more.length + (d ? 1 : 0)}개`);
+      else made.push([name, d.handle]);
+    }
+    const look = (when: string): void => {
+      for (const [name, h] of made) bad.push(...verify(doc, x.s, doc.entityIndex.get(h) as never, { view, spots: [from, x.s.spots[name]!], value: gap }, `${when} ${name}`, 1e-5));
+    };
+    look('그린 뒤');
+    x.replace(...['i', 'u', 'g'].map((n) => { const e = x.get(n) as InsertEntity; return { ...e, insert: { ...e.insert, x: e.insert.x - 60, y: e.insert.y + 35 }, rotation: e.rotation + (n === 'g' ? 0 : 0.2) }; }));
+    look('참조를 옮긴 뒤');
+    const [l, n] = [x.get('l') as LineEntity, x.get('n') as LineEntity];
+    x.replace({ ...l, end: { ...l.end, y: l.end.y + 45 } }, { ...n, end: { ...n.end, x: n.end.x - 25 } });
+    look('블록 안을 고친 뒤');
+    x.h.st.session.undo();
+    look('취소한 뒤');
+    expect([made.length, bad]).toEqual([names.length, []]);
+  });
+
   it('다르게 늘인 원의 사분점은 그 원 위의 점으로, 다중 삽입의 다른 칸은 잇지 않는다', async () => {
     const x = scene({});
     x.h.st.space = MODEL_SPACE;

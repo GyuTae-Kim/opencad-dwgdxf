@@ -9,6 +9,7 @@ import { pushAll } from '../core/arrays';
 import { cloneData } from '../core/clone';
 import { tableKey, normalizeHandle } from '../core/model';
 import { HandleIndex } from '../core/handleindex';
+import { stampBlocks } from '../core/blockstamp';
 import { OwnerMemo } from './ownermemo';
 
 export type EditOp =
@@ -345,8 +346,14 @@ export function applyOps(doc: CadDocument, ops: readonly EditOp[], summary?: Cha
     }
     return s;
   };
+  let stamped = false;
   for (; at.i < ops.length; at.i++) {
     const op = ops[at.i]!;
+    // 블록에서 셈해 둔 것(객체 스냅의 상자 나무)을 버리게 한다
+    if (!stamped && (op.kind === 'blockDef' || ((op.kind === 'add' || op.kind === 'remove' || op.kind === 'modify') && !isLayoutBlock(op.block)))) {
+      stamped = true;
+      stampBlocks(doc);
+    }
     switch (op.kind) {
       case 'add': {
         const b = doc.blocks.get(op.block);

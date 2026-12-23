@@ -10,6 +10,7 @@ import { SNAP_EXPAND_LIMIT } from '../core/limits';
 import type { CadDocument, InsertEntity, UnderlayEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { type Piece, flattenPiece, pieceAt, pieceBox, pieceNearest, pieceSize } from '../edit/geom/curve';
+import { piecePeriodic } from '../edit/geom/tangent';
 import { END_START, END_STOP, type PdfSnapGeo, pdfPiecesIn, pieceAtIndex } from '../edit/pdfsnap';
 import { xclipShows } from '../edit/xclip';
 import { type Mat, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
@@ -18,6 +19,7 @@ import { pointInPolygon } from '../render/displaylist';
 import { type Cells, type Extent, type Shows, bothShow, eachNear, latticeOf, showsAt } from './minsert';
 import { type LayersNow, type PdfSnaps, type Picker, seenLayer } from './pick';
 import { type EntityPiece, affinePiece, seenOn } from './snap-app';
+import { blockMatrix, sheetsOf } from './snap-block';
 import { type NearPiece, gap } from './snap-exact';
 import type { Pt, SnapKind } from './view';
 
@@ -90,19 +92,26 @@ function chordsNear(pc: Piece, p: Pt, reach: number): [number, number][] {
   return out;
 }
 
-/** 조각의 보이는 자리 가운데 p에 가장 가까운 점(reach 안). 가장 가까운 점이 잘렸으면 보이는 토막의 끝까지 */
+/**
+ * 조각의 보이는 자리 가운데 p에 가장 가까운 점(reach 안). 가장 가까운 점이 잘렸으면 보이는 토막의 끝까지(773차 — 도면 객체의 근처점도 쓴다. 전에는
+ * 화면의 꺾은선에서 찾아, 잘린 곡선의 끝에서 조준창의 16%까지 어긋났다)
+ */
 export function nearestShown(A: Pick<EntityPiece, 'pc' | 'shows'>, p: Pt, reach: number): Pt | null {
   const { p: q, t: at } = pieceNearest(A.pc, p);
   if (seenOn(A, q)) return q;
   let best: Pt | null = null;
+  let bt = 0;
+  let step = 0;
   let bd = reach;
   const seen = (t: number): boolean => seenOn(A, pieceAt(A.pc, t));
-  const take = (t: number): void => {
+  const take = (t: number, w: number): void => {
     const c = pieceAt(A.pc, t);
     const d = Math.hypot(c.x - p.x, c.y - p.y);
     if (d <= bd) {
       bd = d;
       best = c;
+      bt = t;
+      step = w;
     }
   };
   for (const [from, to] of chordsNear(A.pc, p, reach)) {
@@ -114,19 +123,27 @@ export function nearestShown(A: Pick<EntityPiece, 'pc' | 'shows'>, p: Pt, reach:
       [a, b] = [A.pc.inf0 ? at - half : Math.max(0, at - half), A.pc.inf1 ? at + half : Math.min(1, at + half)];
     }
     const n = 32;
+    const w = (b - a) / n;
     for (let i = 0; i < n; i++) {
       let [u, v] = [a + ((b - a) * i) / n, a + ((b - a) * (i + 1)) / n];
       const [su, sv] = [seen(u), seen(v)];
-      if (su) take(u);
-      if (sv) take(v);
+      if (su) take(u, w);
+      if (sv) take(v, w);
       if (su === sv) continue;
       for (let k = 0; k < 50; k++) {
         const m = (u + v) / 2;
         if (seen(m) === su) u = m;
         else v = m;
       }
-      take(su ? u : v);
+      take(su ? u : v, w);
     }
+  }
+  // 토막의 가운데에서 가장 가까우면 표본 사이를 좁힌다
+  const { pc } = A;
+  const [lo, hi] = pc.k === 'line' ? [!pc.inf0, !pc.inf1] : [!piecePeriodic(pc), !piecePeriodic(pc)];
+  for (let k = 0; best && k < 40; k++) {
+    step /= 2;
+    for (const t of [bt - step, bt + step]) if (!(lo && t < 0) && !(hi && t > 1) && seen(t)) take(t, step);
   }
   return best;
 }
@@ -222,20 +239,21 @@ export function underlayPieces(doc: CadDocument, picker: Picker, handles: readon
 
   const block = (d: CadDocument, e: InsertEntity, m: Mat, depth: number, holder: string, layers: LayersNow, within: Shows | undefined, flat: boolean, into?: { items: Sheet[]; cells: Cells<Sheet>[] }): void => {
     const b = d.blocks.get(tableKey(e.block));
-    if (depth >= 3 || !b || b.entities.length > 400) return;
+    if (depth >= 3 || !b) return;
     let bm: Mat | null = null;
     let shows = within;
     const grid = latticeOf(e, withOcs(m, e.extrusion));
     // 다중 삽입 안의 것은 모아 두고 커서 둘레에 오는 칸만 본다(766차)
     const to = grid ? { items: [], cells: [] } : into;
-    for (const c of b.entities) {
+    // 밑그림에 이르는 것만 본다(773차 — 전에는 객체를 모두 훑었고, 400개를 넘는 블록의 밑그림에는 잡히지 않았다)
+    for (const i of sheetsOf(d, b)) {
+      const c = b.entities[i]!;
       if (--left < 0) return;
       if (c.type !== 'PDFUNDERLAY' && c.type !== 'INSERT') continue;
       const layer = seenLayer(c, holder, layers);
       if (layer === null) continue;
       if (!bm) {
-        const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
-        bm = multiply(withOcs(m, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
+        bm = blockMatrix(e, withOcs(m, e.extrusion), b);
         const own = xclipShows(d, e, m);
         shows = grid ? (own ?? undefined) : bothShow(within, own);
       }
