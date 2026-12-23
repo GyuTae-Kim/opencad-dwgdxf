@@ -46,6 +46,13 @@ export const isPaths = (e: Entity): e is Paths => e.type === 'HATCH' || e.type =
 /** 경계 객체를 가리키는 해치인지 */
 export const sourced = (e: Paths): boolean => e.paths.some((p) => !!p.sources?.length);
 
+/** 경로의 경계 핸들을 뗀 해치 */
+export const unlinked = (e: Paths): Paths => {
+  const out = { ...e, paths: e.paths.map(({ sources: _, ...p }) => p) } as Paths;
+  if (out.type === 'HATCH') out.associative = false;
+  return out;
+};
+
 /** 다른 객체와 연관될 수 있는 객체인지: 경계 핸들이 있는 해치, 반응자가 있는 객체(치수의 기록은 확장 사전에 있다). 잇기는 assoccopy.ts */
 export const hasLinks = (e: Entity): boolean => !!e.reactors?.length || (isPaths(e) && sourced(e));
 

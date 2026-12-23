@@ -57,6 +57,7 @@
   "tests/app/askword626.test.ts": 73,
   "tests/app/assocblock768.test.ts": 1500,
   "tests/app/assoccopy768.test.ts": 5200,
+  "tests/app/assocplace769.test.ts": 3500,
   "tests/app/attvalue759.test.ts": 600,
   "tests/app/basepoint560.test.ts": 217,
   "tests/app/bfcache387.test.ts": 725,

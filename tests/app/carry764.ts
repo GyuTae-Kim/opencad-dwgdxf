@@ -111,7 +111,7 @@ export const grid = () => [...[0, 7, 18, 31, 47].map((x) => line(x, 0, x, 40)), 
 /** 자르기: 뒤집히면 다른 그림이 되는 다섯모(그림의 한 구석) */
 export const CLIP = [{ x: 95, y: 55 }, { x: 140, y: 60 }, { x: 150, y: 80 }, { x: 120, y: 92 }, { x: 98, y: 75 }];
 
-export async function feed(h: RealApp, cmd: string, ...steps: (string | string[] | { handle: string })[]): Promise<void> {
+export async function feed(h: RealApp, cmd: string, ...steps: (string | string[] | { handle: string; point?: { x: number; y: number } })[]): Promise<void> {
   void h.app.run(cmd);
   await settle();
   for (const s of steps) {
@@ -120,7 +120,7 @@ export async function feed(h: RealApp, cmd: string, ...steps: (string | string[]
     else {
       const req = (h.app as unknown as { request: { kind: string; resolve(r: unknown): void } | null }).request;
       expect(req?.kind, `${cmd} 고르기: ${h.cmd.prompt}`).toBe(Array.isArray(s) ? 'select' : 'entity');
-      req!.resolve(Array.isArray(s) ? { handles: s } : { ...s, point: { x: 0, y: 0 } });
+      req!.resolve(Array.isArray(s) ? { handles: s } : { point: { x: 0, y: 0 }, ...s });
     }
     await settle();
   }
