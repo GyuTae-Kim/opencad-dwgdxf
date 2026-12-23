@@ -44,6 +44,8 @@ export interface OverlayGeom {
   segs: number[];
   /** 월드 좌표 삼각형 [x0, y0, x1, y1, x2, y2, …] (채움 강조) */
   tris?: number[];
+  /** segs에서 화면에 보이는 것의 끝 자리(없으면 전부). 그 뒤는 설정으로 숨긴 테두리: 고르기와 강조에만 쓰고 스냅에는 쓰지 않는다(766차) */
+  seen?: number;
 }
 
 export interface OverlayState {

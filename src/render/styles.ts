@@ -55,6 +55,8 @@ export const STYLE_FLAG_TEXT = 2;
 export const STYLE_FLAG_HIDDEN = 4;
 /** 필드 회색 배경(FIELDDISPLAY): 화면에서 켰을 때만, 출력에서는 늘 숨긴다 */
 export const STYLE_FLAG_FIELD = 8;
+/** 설정으로 숨긴 테두리(BuildOptions.hiddenFrames를 켠 고르기 형상에만 있다) */
+export const STYLE_FLAG_UNSEEN = 16;
 
 /** 화면 표시 설정(앱이 바꾼다). 바꾸면 styleData 캐시 열쇠도 달라진다 */
 export const displayFlags = { fieldBackground: true, /** 객체 투명도 표시(TRANSPARENCYDISPLAY). 끄면 화면에서 불투명하게 그린다(출력은 그대로) */ transparency: true };

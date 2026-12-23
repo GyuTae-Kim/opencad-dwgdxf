@@ -56,7 +56,7 @@ import {
 import { type CurveFocus, type FitWork, TAU, arcPoints, bulgeArc, bulgePoints, ccwSweep, fitPointsCurve, focusPoints, interpolateFitPoints, nurbsPoints } from '../geom/curves';
 import { type DashPattern, type DashWork, dashPolyline, patternChars, subPath } from './linetype';
 import { DisplayListBuilder, type DisplayList, type SnapshotView, type XrefBy, clipConvex } from './displaylist';
-import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
+import { ColorKind, type LayerState, type StyleSpec, STYLE_FLAG_FIELD, STYLE_FLAG_NO_PLOT, STYLE_FLAG_UNSEEN, StyleTable, WidthKind, hiddenStyleSpec, layerStates, plotStyleNames } from './styles';
 import { coverTriangles, ringsCross } from './hatchcover';
 import { HATCH_LINE_LIMIT, type LoopWork, clipLoopsToRect, hatchRings, islandLoops, patternSegments, spreadPattern, triangulateLoops, userPattern } from './hatch';
 import { builtinArrow } from './arrows';
@@ -87,6 +87,11 @@ export interface BuildOptions {
   ltFactor?: number;
   /** 파일이 연결된 PDF 페이지(pdfUnderlayKey → 페이지 폭·높이, 인치) */
   pdfPages?: ReadonlyMap<string, readonly [number, number]>;
+  /**
+   * 설정으로 숨긴 테두리(IMAGEFRAME · WIPEOUTFRAME · XCLIPFRAME · PDFFRAME 0)도 STYLE_FLAG_UNSEEN 스타일로 넣는다. 고르기 형상용이다: 숨긴 테두리도
+   * 눌러 고를 수 있고 고르면 보인다(766차, AutoCAD FRAMESELECTION의 처음 값)
+   */
+  hiddenFrames?: boolean;
   /** 숨긴 최상위 객체(HIDEOBJECTS·ISOLATEOBJECTS) */
   hidden?: ReadonlySet<string>;
   /** 곡선 정밀도(도면 단위). 없으면 도면 범위로 정한다 */
@@ -588,6 +593,19 @@ export class SceneBuilder {
     const spec = this.styles.specs[style]!;
     return this.styles.intern({ ...spec, flags: spec.flags | STYLE_FLAG_NO_PLOT });
   }
+
+  /** 테두리 하나. seen이 거짓이면 숨긴 테두리(고르기 형상에만 넣는다) */
+  private border(poly: number[], style: number, seen: boolean): void {
+    if (seen) this.out.polyline(poly, true, style);
+    else if (this.opt.hiddenFrames) {
+      const spec = this.styles.specs[style]!;
+      this.out.polyline(poly, true, this.styles.intern({ ...spec, flags: spec.flags | STYLE_FLAG_NO_PLOT | STYLE_FLAG_UNSEEN }));
+      this.unseen = true;
+    }
+  }
+
+  /** 숨긴 테두리를 넣은 적이 있다 */
+  unseen = false;
 
   private patternCache = new Map<string, DashPattern | null>();
 
@@ -2081,9 +2099,9 @@ export class SceneBuilder {
           this.out.popClip();
           // 자르기 경계 틀(XCLIPFRAME 1 보이고 출력, 2(기본) 화면에만)
           const xf = this.doc.header.get('$XCLIPFRAME');
-          if (clip.frame && (xf === undefined || xf === 1 || xf === 2)) {
+          if (clip.frame) {
             const style = this.resolve(e, ctx).style;
-            this.out.polyline(clip.poly, true, xf === 1 ? style : this.noPlotStyle(style));
+            this.border(clip.poly, xf === 1 ? style : this.noPlotStyle(style), xf === undefined || xf === 1 || xf === 2);
           }
         }
       }
@@ -2823,7 +2841,7 @@ export class SceneBuilder {
       this.out.triangles(tris, this.backgroundStyle(r));
       // 테두리: 0 숨김, 1 표시·출력, 2 표시만
       const frame = this.frame('wipeout');
-      if (frame === 1 || frame === 2) this.out.polyline(w, true, frame === 2 ? this.noPlotStyle(r.style) : r.style);
+      this.border(w, frame === 2 ? this.noPlotStyle(r.style) : r.style, frame === 1 || frame === 2);
       return;
     }
     const key = imageKey(this.doc, e);
@@ -2849,7 +2867,7 @@ export class SceneBuilder {
     }
     // 테두리: IMAGEFRAME 0이면 파일이 있을 때 숨기고, 2면 화면에만 보인다
     const frame = this.frame('image');
-    if (!have || frame !== 0) this.out.polyline(w, true, have && frame === 2 ? this.noPlotStyle(r.style) : r.style);
+    this.border(w, have && frame === 2 ? this.noPlotStyle(r.style) : r.style, !have || frame !== 0);
     // 파일이 없으면 대각선으로 자리를 표시한다
     if (!have && w.length >= 8) {
       this.out.segment(w[0]!, w[1]!, w[4]!, w[5]!, r.style);
@@ -2896,7 +2914,7 @@ export class SceneBuilder {
       this.out.image(key, out, r.style, { brightness: 50, contrast: 50, fade: Math.max(0, Math.min(80, e.fade || 0)), transparent: true, mono: (e.flags & 4) !== 0, adjust: (e.flags & 8) !== 0 });
     }
     // 테두리: $PDFFRAME 0이면 숨긴다(기본 1)
-    if (this.doc.header.get('$PDFFRAME') !== 0) this.out.polyline(this.xf(m, clipOn ? clip! : rect), true, r.style);
+    this.border(this.xf(m, clipOn ? clip! : rect), r.style, this.doc.header.get('$PDFFRAME') !== 0);
   }
 
   private mline(e: MLineEntity, ctx: Ctx): void {

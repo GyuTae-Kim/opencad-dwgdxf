@@ -439,6 +439,8 @@ function commitXbind(app: App, ctx: CommandContext, picks: Map<string, { kind: S
   // 조각은 틀 「결합됨: {0}.」의 {0} 자리 — 기호 종류 이름과 「{0} {1}개」를 화면 언어로 옮겨 끼운다(492차: 영어 「Bound: 블록 2개.」, designcenter 꼴)
   const parts = SYM_KINDS.filter((k) => counts.get(k)).map((k) => uiText(`${uiText(SYM_LABEL[k])} ${counts.get(k)}개`));
   ctx.print(parts.length ? `결합됨: ${parts.join(', ')}.` : failed ? '결합한 기호가 없습니다.' : '고른 기호가 없습니다.');
+  // 결합한 블록 안의 PDF 밑그림: 이은 파일이면 그 쪽을 그린다(766차)
+  if (counts.get('block')) void renderPdfPages(app);
 }
 
 function runXbindDialog(app: App, ctx: CommandContext): Promise<void> {

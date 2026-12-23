@@ -24,6 +24,7 @@ import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit
 import { apparentSnaps, curveSlack, seenOn } from './snap-app';
 import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { nearestShown, underlayPieces } from './snap-underlay';
+import { type Cells, bothShow, eachNear, latticeOf } from './minsert';
 import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
 import { entityZAt, intersectionZ } from './snapz';
 import { xclipShows } from '../edit/xclip';
@@ -129,8 +130,21 @@ function polySnaps(m: Mat, vs: { x: number; y: number; bulge: number }[], closed
   }
 }
 
-/** 객체의 정의 스냅점(월드 좌표). 블록 참조는 안쪽 객체까지(깊이 제한, 펼친 객체 수는 펼침 몫 안 — 몫을 넘는 참조는 삽입점만) */
-export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer)): void {
+/**
+ * 속성이 그려지는지(그리기 — render/build.ts text — 와 같은 규칙): ATTMODE 0은 모두, 1은 「보이지 않음」인 것을 숨기고 2는 모두 보인다.
+ * 블록 안의 속성 정의는 상수만 그린다
+ */
+function attShown(doc: CadDocument, a: { type: string; attFlags?: number }): boolean {
+  const mode = doc.header.get('$ATTMODE');
+  const flags = a.attFlags ?? 0;
+  return mode !== 0 && (!(flags & 1) || mode === 2) && (a.type === 'ATTRIB' || (flags & 2) !== 0);
+}
+
+/**
+ * 객체의 정의 스냅점(월드 좌표). 블록 참조는 안쪽 객체까지(깊이 제한, 펼친 객체 수는 펼침 몫 안 — 몫을 넘는 참조는 삽입점만).
+ * 다중 삽입의 점은 out이 아니라 cells에 첫 칸의 것만 담는다(칸은 부르는 쪽이 커서로 찾는다 — minsert.ts). cells를 주지 않으면 첫 칸만 out에
+ */
+export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer), cells?: Cells<SnapPoint>[]): void {
   switch (e.type) {
     case 'LINE': {
       const a = apply(m, e.start.x, e.start.y, e.start.z);
@@ -207,7 +221,7 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
     case 'INSERT': {
       const om = withOcs(m, e.extrusion);
       out.push({ ...apply(om, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
-      for (const a of e.attribs) if (seenLayer(a, holder, layers) !== null) entitySnaps(doc, a, m, out, depth + 1, budget);
+      for (const a of e.attribs) if (attShown(doc, a) && seenLayer(a, holder, layers) !== null) entitySnaps(doc, a, m, out, depth + 1, budget);
       if (depth >= 3) return;
       const b = doc.blocks.get(tableKey(e.block));
       if (!b || b.entities.length > 400 || !spendExpand(budget, b.entities.length)) return;
@@ -215,13 +229,19 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
       const bm = multiply(om, multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
       // 끄거나 동결한 도면층의 것과 숨긴 것(동적 블록의 가시성)은 화면에 없으므로 잡지 않는다(761차)
       const inner: SnapPoint[] = [];
+      const deep: Cells<SnapPoint>[] | undefined = cells && [];
       for (const c of b.entities) {
-        const layer = c.type === 'ATTDEF' ? null : seenLayer(c, holder, layers);
-        if (layer !== null) entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer);
+        const layer = c.type === 'ATTDEF' && !attShown(doc, c) ? null : seenLayer(c, holder, layers);
+        if (layer !== null) entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer, deep);
       }
       // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다). 761차: 블록 안의 자른 참조도
-      const shows = inner.length ? xclipShows(doc, e, m) : null;
-      for (const s of inner) if (!shows || shows(s.x, s.y)) out.push(s);
+      const shows = inner.length || deep?.length ? xclipShows(doc, e, m) : null;
+      const grid = cells && latticeOf(e, om);
+      const items: SnapPoint[] = grid ? [] : out;
+      for (const s of inner) if (!shows || shows(s.x, s.y)) items.push(s);
+      for (const d of deep ?? []) if (shows) d.shows = bothShow(d.shows, shows);
+      if (grid) cells.push({ grid, items, inner: deep! });
+      else for (const d of deep ?? []) cells!.push(d);
       return;
     }
     case 'DIMENSION':
@@ -261,6 +281,8 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
   }
 }
 
+
+const pointExtent = (s: SnapPoint) => ({ box: { minX: s.x, minY: s.y, maxX: s.x, maxY: s.y } });
 
 /** Tab으로 도는 스냅 후보의 최대 개수 */
 const MAX_CYCLE = 24;
@@ -771,13 +793,23 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const e = picker.entity(handle);
     if (!e) continue;
     const pts: SnapPoint[] = [];
-    entitySnaps(doc, e, m, pts, 0, budget, picker.layers);
+    const reach = aperture + slack;
+    /** 다중 삽입은 커서 둘레에 오는 칸의 점만 */
+    const gather = (d: CadDocument, o: Entity, at: Mat, to: SnapPoint[], depth: number, layers: LayersNow) => {
+      const cells: Cells<SnapPoint>[] = [];
+      entitySnaps(d, o, at, to, depth, budget, layers, undefined, cells);
+      if (cells.length)
+        eachNear(cells, p, reach, pointExtent, (s, by, shows) => {
+          const q = { ...s, x: s.x + by.x, y: s.y + by.y, ...(s.z !== undefined ? { z: s.z + by.z } : {}) };
+          if (!shows || shows(q.x, q.y)) to.push(q);
+        });
+    };
+    gather(doc, e, m, pts, 0, picker.layers);
     if (e.type === 'INSERT') {
       // 이은 외부 참조: 참조 도면의 객체에도 블록 안의 객체처럼(760차 — 전에는 삽입점뿐이었다)
-      const reach = aperture + slack;
       for (const x of picker.xrefs?.parts(handle, [p.x - reach, p.y - reach, p.x + reach, p.y + reach]) ?? []) {
         const own: SnapPoint[] = [];
-        entitySnaps(x.doc, x.e, x.m, own, 1, budget, x.layers);
+        gather(x.doc, x.e, x.m, own, 1, x.layers);
         for (const s of own) if (x.shows(s.x, s.y)) pts.push(x.flat ? { ...s, z: undefined } : s);
       }
     }

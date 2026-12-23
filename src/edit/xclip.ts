@@ -186,26 +186,20 @@ export function copyXclip(doc: CadDocument, e: InsertEntity, owner: string, newH
   return { xdict, ops: objects.map((after) => ({ kind: 'object', key: after.handle, before: null, after })) };
 }
 
-/** 지금의 자르기 경계(WCS). 블록 참조가 옮겨졌으면 따라간 자리 */
-export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity): Vec2[] | null {
+/** 지금의 자르기 경계(WCS). 블록 참조가 옮겨졌으면 따라간 자리. 블록 안의 참조는 담은 블록의 변환 m을 준다 */
+export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity, m?: Mat): Vec2[] | null {
   const f = xclipParts(doc, e).filter;
   if (!f) return null;
   const { pts } = filterBoundary(f);
   const ap = (M: number[], p: { x: number; y: number; z: number }) => (M.length >= 12 ? apply(M as unknown as Mat, p.x, p.y, p.z) : p);
   // 경계 → (클립 변환) → 블록 좌표 → 지금 블록 참조 변환
-  const bp = doc.blocks.get(tableKey(e.block))?.basePoint ?? { x: 0, y: 0, z: 0 };
-  const c = Math.cos(e.rotation);
-  const s = Math.sin(e.rotation);
   const plane = ocsMatrix(f.normal);
-  const o = ocsMatrix(e.extrusion);
+  const own = insertToWorld(doc, e);
+  const M = m ? multiply(m, own) : own;
   return pts.map((p) => {
     const q = plane ? apply(plane, p.x, p.y, 0) : { x: p.x, y: p.y, z: 0 };
     const b = ap(f.inverseBlockTransform, ap(f.clipTransform, { x: q.x + f.origin.x, y: q.y + f.origin.y, z: q.z + f.origin.z }));
-    const x = (b.x - bp.x) * (e.scale.x || 1);
-    const y = (b.y - bp.y) * (e.scale.y || 1);
-    const w = { x: e.insert.x + c * x - s * y, y: e.insert.y + s * x + c * y };
-    if (!o) return w;
-    const v = apply(o, w.x, w.y, e.insert.z + (b.z - bp.z) * (e.scale.z || 1));
+    const v = apply(M, b.x, b.y, b.z);
     return { x: v.x, y: v.y };
   });
 }
@@ -213,9 +207,9 @@ export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity): Vec2[] | 
 /** 블록 참조의 자르기 경계 안에 점이 보이는지 가리는 함수(자르기가 없거나 꺼져 있으면 null). 블록 안의 참조는 담은 블록의 변환 m을 준다 */
 export function xclipShows(doc: CadDocument, e: InsertEntity, m?: Mat): ((x: number, y: number) => boolean) | null {
   const f = e.xdict ? xclipParts(doc, e).filter : null;
-  const own = f?.displayBoundary ? xclipBoundaryWorld(doc, e) : null;
-  if (!own || own.length < 3) return null;
-  const poly = m ? own.map((p) => apply(m, p.x, p.y, 0)) : own;
+  // 766차: 높이까지 옮긴다(전에는 담은 블록의 변환에 높이를 0으로 주어, 기운 참조가 겹치면 경계가 그려진 자리에서 벗어났다)
+  const poly = f?.displayBoundary ? xclipBoundaryWorld(doc, e, m) : null;
+  if (!poly || poly.length < 3) return null;
   const { inverted } = filterBoundary(f!);
   return (x, y) => pointInPolygon(x, y, poly) !== inverted;
 }

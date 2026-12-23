@@ -16,6 +16,7 @@ import { cloneEntity, isLayoutBlock } from '../session';
 import { DefinitionCopier } from '../layertools/clone';
 import { bindMapper, isFixedName, type NameKind } from '../refedit/names';
 import { blockNamedElsewhere, insertsOf } from '../util/blockutil';
+import { pathThrough } from '../util/refpath';
 import { ft } from '../../app/filetext';
 
 export type SymKind = NameKind;
@@ -245,6 +246,8 @@ export function xbindOps(host: CadDocument, xname: string, items: readonly { kin
   const cp = new DefinitionCopier(src, host, newHandle, {
     rename: bindMapper(host, xname),
     layerFrom: (s) => host.layers.get(tableKey(`${xname}|${s}`)),
+    // 블록 안의 이미지 · 밑그림: 참조 파일의 폴더에서 푼 경로(766차)
+    path: (p) => pathThrough(host.blocks.get(tableKey(xname))?.xrefPath ?? '', p),
   });
   const res: XbindResult = { ops: [], bound: [], failed: [] };
   const want: { kind: SymKind; name: string }[] = [];

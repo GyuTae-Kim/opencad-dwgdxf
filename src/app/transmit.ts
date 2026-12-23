@@ -13,6 +13,7 @@ import { bindXrefOps, tablesCopy } from '../edit/refedit/bind';
 import { seedAllocator } from '../edit/refedit/workset';
 import { type PackagePlan, type TransmitFormat, type TransmitItem, type TransmitSettings, DEFAULT_SETTINGS, FORMAT_LABELS, baseNameOf, drawingName, kindLabel, planPackage, transmitReport } from '../edit/transmit/plan';
 import { type ZipEntry, buildZip } from '../edit/transmit/zip';
+import { pathThrough } from '../edit/util/refpath';
 import { uiFill, uiText } from './i18n-text';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
@@ -179,6 +180,33 @@ function pathOps(doc: CadDocument, sources: readonly Source[], rewrites: Readonl
   return ops;
 }
 
+/** 결합한 외부 참조 안에 있던 이미지 · PDF가 주 도면의 사본에서 쓰는 정의(결합이 만들거나 찾은 것 — 경로로 찾는다) */
+function boundFiles(sources: readonly Source[], plan: PackagePlan, doc: CadDocument): Source[] {
+  const byId = new Map(sources.map((s) => [s.item.id, s]));
+  const at = new Map<string, string[]>();
+  const keyOf = (type: string, file: string) => `${type}|${file.replace(/[\\/]+/g, '/').toUpperCase()}`;
+  for (const o of doc.objects.values()) {
+    if (o.type !== 'IMAGEDEF' && o.type !== 'PDFDEFINITION') continue;
+    const k = keyOf(o.type, (o as ImageDefObject | UnderlayDefObject).fileName);
+    const l = at.get(k);
+    if (l) l.push(o.handle);
+    else at.set(k, [o.handle]);
+  }
+  const out: Source[] = [];
+  for (const s of sources) {
+    const via = s.item.owner === null ? undefined : plan.through.get(s.item.owner);
+    const src = s.item.owner === null ? undefined : byId.get(s.item.owner)?.doc;
+    if (via === undefined || !src || !s.objects) continue;
+    const names = new Set<string>();
+    for (const h of s.objects) {
+      const o = src.objects.get(h);
+      if (o) names.add(keyOf(o.type, pathThrough(via, (o as ImageDefObject | UnderlayDefObject).fileName)));
+    }
+    out.push({ item: s.item, objects: [...names].flatMap((k) => at.get(k) ?? []) });
+  }
+  return out;
+}
+
 interface Built {
   blob: Blob;
   name: string;
@@ -198,10 +226,12 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
   const ownedBy = (owner: string) => sources.filter((s) => s.item.owner === owner);
   // 결합(지금 도면의 사본에만)
   const bindOps: EditOp[] = [];
+  let bound: CadDocument | null = null;
   if (settings.bind) {
     const alloc = seedAllocator(st.doc);
     // 앞의 참조를 결합한 표를 보며 다음 참조의 이름을 고른다(두 참조가 같은 참조를 품어도 겹치지 않게)
     const work = tablesCopy(st.doc);
+    bound = work;
     for (const s of ownedBy('root')) {
       if (s.item.kind !== 'xref' || !s.blockKey) continue;
       const file = xrefOfDoc(st.doc, s.blockKey);
@@ -230,7 +260,10 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
         const needCopy = settings.format !== 'keep' || !!rewrites?.size || f.item.id === 'root' || !s.original;
         if (needCopy && s.doc && s.docId !== undefined) {
           // 지금 도면: 참조 편집 중이면 작업 세트를 빼고, 결합·경로 바꾸기는 사본에만
-          const ops = [...(f.item.id === 'root' ? [...workingSetRemovalOps(st), ...bindOps] : []), ...pathOps(s.doc, ownedBy(f.item.id), rewrites)];
+          const ops =
+            f.item.id === 'root'
+              ? [...workingSetRemovalOps(st), ...bindOps, ...pathOps(bound ?? s.doc, bound ? [...ownedBy('root'), ...boundFiles(sources, plan, bound)] : ownedBy('root'), rewrites)]
+              : pathOps(s.doc, ownedBy(f.item.id), rewrites);
           const fmt = saveFormatFor(s.doc, settings.format);
           const tab = f.item.id === 'root' ? st.savedTab : undefined;
           data = ops.length ? (await saveDocCopy(app, s.doc, f.item.name, ops, fmt, tab)).data : (await app.engine.save(s.docId, fmt.format, fmt.version, fmt.binary, tab)).data;

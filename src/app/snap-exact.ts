@@ -17,12 +17,12 @@
  * (곡선 쌍마다 온 곡선을 견주면 커서 둘레에 타원 60개가 있을 때 한 번에 0.27초).
  */
 import type { CadDocument } from '../core/model';
-import { type LinePiece, type Piece, pieceAt, pieceBox, pieceD1, pieceNearest } from '../edit/geom/curve';
+import { type LinePiece, type Piece, pieceAt, pieceD1, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import type { Box } from '../edit/geom/math';
 import { piecePeriodic, pieceD2 } from '../edit/geom/tangent';
 import type { Picker } from './pick';
-import { type EntityPiece, pickPieces, seenOn } from './snap-app';
+import { type EntityPiece, type Pieces, cellPieces, extentOfPiece, pickPieces, seenOn } from './snap-app';
 import type { Pt } from './view';
 
 interface Boxed extends EntityPiece {
@@ -57,8 +57,8 @@ interface Shape {
   fuzz: number;
 }
 
-/** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다) */
-const cache = new WeakMap<object, Shape>();
+/** 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다). 다중 삽입이 든 것은 마지막으로 본 네모의 칸까지 담은 것도 */
+const cache = new WeakMap<object, Shape & { cells: Pieces['cells']; at?: string; near?: Boxed[] }>();
 
 /**
  * 화면 선분의 끝이 제자리에서 어긋날 수 있는 거리: 좌표를 객체 크기 2^n의 256배 칸의 가운데에서 잰 Float32로 두므로(render/displaylist.ts)
@@ -88,14 +88,24 @@ function shapeOf(doc: CadDocument, picker: Picker, handle: string, r: Rect): Sha
   let shape = cache.get(geo);
   if (!shape) {
     const e = picker.entity(handle);
-    const found: EntityPiece[] = [];
+    const found: Pieces = { items: [], cells: [] };
     if (e) pickPieces(doc, picker, e, r, found);
-    const list = found.map((f) => ({ ...f, box: f.pc.k === 'line' && (f.pc.inf0 || f.pc.inf1) ? { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity } : pieceBox(f.pc) }));
-    shape = { list, fuzz: fuzzOf(geo.segs) };
+    shape = { list: found.items.map(boxed), cells: found.cells, fuzz: fuzzOf(geo.segs) };
     cache.set(geo, shape);
   }
-  return shape;
+  if (!shape.cells.length) return shape;
+  // 766차: 다중 삽입은 그 네모에 오는 칸의 조각만(전에는 첫 칸의 조각뿐이라 다른 칸은 화면의 꺾은선으로 셈했다)
+  const key = r.join();
+  if (shape.at !== key) {
+    const near = shape.list.slice();
+    cellPieces(shape.cells, { x: (r[0] + r[2]) / 2, y: (r[1] + r[3]) / 2 }, (r[2] - r[0]) / 2, (x) => void near.push(boxed(x)));
+    shape.at = key;
+    shape.near = near;
+  }
+  return { list: shape.near!, fuzz: shape.fuzz };
 }
+
+const boxed = (f: EntityPiece): Boxed => ({ ...f, box: extentOfPiece(f.pc).box });
 
 /** 조각으로 셈하는 객체 */
 const SHAPED = new Set(['LINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT']);
@@ -122,9 +132,9 @@ export function farSegments(doc: CadDocument, picker: Picker, p: Pt, aperture: n
   const r = around(p, aperture + slack);
   for (const { handle } of picker.candidates(p.x, p.y, aperture + slack)) {
     if (!SHAPED.has(picker.entity(handle)?.type ?? '')) continue;
-    const s = picker.drawnNear(handle, r).segs;
+    const { segs: s, seen = s.length } = picker.drawnNear(handle, r);
     const far: [number, number][] = [];
-    for (let i = 0; i + 3 < s.length; i += 4) {
+    for (let i = 0; i + 3 < seen; i += 4) {
       const d = gap(p.x, p.y, s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);
       if (d > aperture && d <= aperture + slack) far.push([i, d]);
     }
@@ -149,10 +159,10 @@ export function curveDistance(doc: CadDocument, picker: Picker, handle: string, 
 
 /** 곡선 위의 점 q가 그려진 자리(가장 가까운 꺾은선 위). 꺾은선이 벗어날 수 있는 거리 안에 없으면 null */
 export function drawnAt(picker: Picker, handle: string, q: Pt, slack: number): Pt | null {
-  const s = picker.drawnNear(handle, around(q, slack)).segs;
+  const { segs: s, seen = s.length } = picker.drawnNear(handle, around(q, slack));
   let best: Pt | null = null;
   let bd = slack;
-  for (let i = 0; i + 3 < s.length; i += 4) {
+  for (let i = 0; i + 3 < seen; i += 4) {
     const dx = s[i + 2]! - s[i]!;
     const dy = s[i + 3]! - s[i + 1]!;
     const l2 = dx * dx + dy * dy;

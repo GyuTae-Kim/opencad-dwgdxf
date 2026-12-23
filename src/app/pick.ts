@@ -10,7 +10,7 @@ import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
 import type { Mat } from '../geom/matrix';
-import { type LayerState, resolveStyles } from '../render/styles';
+import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
 
 type Rect = readonly [number, number, number, number];
@@ -232,8 +232,10 @@ export class Picker {
      * 테두리를 눌러도 골라지지 않았고 $PDFFRAME 0으로 숨긴 경계에도 스냅이 걸렸다)
      */
     pdfPages?: ReadonlyMap<string, readonly [number, number]>,
+    /** 이은 이미지 파일의 열쇠(766차 — 전에는 몰라서, 파일이 없을 때 그리는 대각선 둘이 고르기와 스냅에 남았다) */
+    images?: ReadonlySet<string>,
   ) {
-    this.builder = new SceneBuilder(doc, { text, ...(pdfPages ? { pdfPages } : {}) });
+    this.builder = new SceneBuilder(doc, { text, hiddenFrames: true, ...(pdfPages ? { pdfPages } : {}), ...(images ? { images } : {}) });
     this.builder.prepare(space);
     this.boxes = boxes instanceof BoxList ? boxes : BoxList.from(boxes);
     this.buildGrid();
@@ -485,7 +487,18 @@ export class Picker {
     const g = this.ownGeometry(handle);
     const x = this.xrefs?.shape(handle, r);
     if (!x) return g;
-    return g.segs.length || g.tris?.length ? { segs: g.segs.concat(x.segs), tris: (g.tris ?? []).concat(x.tris ?? []) } : x;
+    if (!g.segs.length && !g.tris?.length) return x;
+    const tris = (g.tris ?? []).concat(x.tris ?? []);
+    return g.seen === undefined ? { segs: g.segs.concat(x.segs), tris } : { segs: g.segs.slice(0, g.seen).concat(x.segs, g.segs.slice(g.seen)), tris, seen: g.seen + x.segs.length };
+  }
+
+  /** 지은 그림을 편다. 설정으로 숨긴 테두리는 뒤로 모은다 */
+  private expand(list: DisplayList, shown?: (style: number) => boolean): OverlayGeom {
+    if (!this.builder.unseen) return expandDisplayList(list, undefined, shown);
+    const specs = this.builder.styles.specs;
+    const part = (unseen: boolean) => expandDisplayList(list, undefined, (s) => !!(specs[s]!.flags & STYLE_FLAG_UNSEEN) === unseen && (!shown || shown(s)));
+    const [g, hid] = [part(false), part(true)];
+    return hid.segs.length ? { segs: g.segs.concat(hid.segs), tris: g.tris!, seen: g.segs.length } : g;
   }
 
   /** 네모 둘레에 그림이 있는 상자만: 외부 참조는 상자 안이어도 그 자리에 아무것도 없을 수 있다(그림이 없는 객체는 상자로 고른다) */
@@ -503,7 +516,7 @@ export class Picker {
     if (!g) {
       const e = this.doc.entityIndex.get(handle);
       const list = e ? this.builder.buildEntities([e]) : null;
-      g = list ? expandDisplayList(list, undefined, e!.type === 'INSERT' ? this.visibleStyles() : undefined) : { segs: [], tris: [] };
+      g = list ? this.expand(list, e!.type === 'INSERT' ? this.visibleStyles() : undefined) : { segs: [], tris: [] };
       if (this.cache.size > 4000) this.cache.clear();
       this.cache.set(handle, g);
     }
@@ -513,7 +526,7 @@ export class Picker {
   /** 문서에 아직 없는 객체(미리보기)의 형상 */
   geometryOf(list: Entity[]): OverlayGeom {
     try {
-      return expandDisplayList(this.builder.buildEntities(list));
+      return this.expand(this.builder.buildEntities(list));
     } catch {
       return { segs: [], tris: [] };
     }
@@ -632,8 +645,8 @@ export class Picker {
   segmentsNear(x: number, y: number, tol: number, limit = 4000, owners?: string[]): number[] {
     const out: number[] = [];
     for (const b of this.candidates(x, y, tol)) {
-      const s = this.drawnNear(b.handle, around(x, y, tol)).segs;
-      for (let i = 0; i + 3 < s.length; i += 4) {
+      const { segs: s, seen = s.length } = this.drawnNear(b.handle, around(x, y, tol));
+      for (let i = 0; i + 3 < seen; i += 4) {
         if (distSeg(x, y, s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!) <= tol) {
           out.push(s[i]!, s[i + 1]!, s[i + 2]!, s[i + 3]!);
           owners?.push(b.handle);

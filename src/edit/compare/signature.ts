@@ -8,7 +8,8 @@
  * - 2D 폴리선(POLYLINE)은 곡선 맞춤이 없으면 경량 폴리선과 같은 서명(R12로 저장하면 이 꼴로 바뀐다), 조정점 없이 맞춤점만 있는
  *   스플라인은 저장할 때와 같은 셈으로 조정점을 채운다.
  * - 원·호·타원·무한선은 돌출 방향(0, 0, −1)이나 축의 부호만 뒤집어 적은 것도 같은 그림이면 같다(763차 — sameTurned). 두께가 있거나 점선이면
- *   뻗는 쪽과 무늬의 시작점이 달라지므로 적은 그대로 본다.
+ *   뻗는 쪽과 무늬의 시작점이 달라지므로 적은 그대로 본다. 폴리선도 같다(766차 — 점선이어도 무늬가 같은 정점에서 시작한다).
+ * - 무한선은 기준점이 선을 따라 옮겨진 것도 같다(766차 — sameLine). 점선은 무늬가 기준점에서 시작하므로 적은 그대로 본다.
  * - 핸들·소유자·반응자·확장 사전·원본 바이트처럼 파일마다 다른 값은 넣지 않는다.
  */
 import type { CadDocument, Entity, HatchEdge, HatchPath, SplineEntity, Vec2, Vec3 } from '../../core/model';
@@ -75,7 +76,7 @@ export interface Signature {
   fixed: boolean;
 }
 
-type Turn = 'circle' | 'arc' | 'ellipse' | 'ellipsearc' | 'xline';
+type Turn = 'circle' | 'arc' | 'ellipse' | 'ellipsearc' | 'xline' | 'poly';
 
 /** 문자 객체(COMPARETEXT가 0이면 비교하지 않는다) */
 export function isTextEntity(e: Entity): boolean {
@@ -169,15 +170,16 @@ class Builder {
     return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed };
   }
 
-  /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다) */
-  ring(closed: boolean, v: number[]): void {
+  /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다). down = 돌출이 아래라 X가 반대인 좌표 */
+  ring(closed: boolean, v: number[], down = false): void {
     this.loop = { closed, v };
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     for (let i = 0; i < v.length; i += LOOP_STRIDE) {
-      if (v[i]! < x0) x0 = v[i]!;
-      if (v[i]! > x1) x1 = v[i]!;
+      const x = down ? -v[i]! : v[i]!;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
       if (v[i + 1]! < y0) y0 = v[i + 1]!;
     }
     if (v.length) {
@@ -415,7 +417,8 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       const v: number[] = [];
       for (const q of lwVertices(e)) v.push(q.x, q.y, q.bulge ?? 0, q.startWidth || cw, q.endWidth || cw);
       s.k(e.closed, e.plinegen, v.length);
-      s.ring(e.closed, v);
+      s.ring(e.closed, v, downward(e.extrusion));
+      s.turn = 'poly';
       s.n(e.elevation ?? 0);
       break;
     }
@@ -427,7 +430,8 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
         const closed = (e.flags & 1) !== 0;
         s.parts[0] = 'LWPOLYLINE';
         s.k(closed, (e.flags & 128) !== 0, v.length);
-        s.ring(closed, v);
+        s.ring(closed, v, downward(e.extrusion));
+        s.turn = 'poly';
         s.n(e.elevation ?? 0);
         break;
       }
@@ -637,7 +641,8 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
   // 공통 특성: 보이기와 돌출 방향은 늘, 나머지는 COMPAREPROPS 비트대로
   s.k(e.invisible ? 1 : 0);
   s.p(e.extrusion ?? Z);
-  if (s.turn) s.fixed = !!e.thickness || dashed(e, doc);
+  // 폴리선은 뒤집어 적어도 정점의 차례가 그대로라 무늬가 같은 정점에서 시작한다
+  if (s.turn) s.fixed = !!e.thickness || (s.turn !== 'poly' && dashed(e, doc));
   const pr = opt.props;
   const L = pr && top ? doc?.layers.get(tableKey(e.layer)) : undefined;
   if (pr & PROP_COLOR) {
@@ -712,7 +717,44 @@ function sameTurned(a: Signature, b: Signature, tol: number): boolean {
     // [기준점 xyz, 방향 xyz, 돌출 xyz]
     case 'xline':
       return fits('+++---');
+    // [고도, 돌출 xyz]와 정점 줄: 정점의 X가 반대이니 볼록도 반대로 휜다. 폭은 그대로다(766차)
+    case 'poly':
+      return flat(1) && fits('----') && !!a.loop && !!b.loop && nearLoop(a.loop, mirrored(b.loop), tol);
   }
+}
+
+/** X를 뒤집은 정점 줄 */
+function mirrored(l: Loop): Loop {
+  return { closed: l.closed, v: l.v.map((x, i) => (i % LOOP_STRIDE === 0 || i % LOOP_STRIDE === 2 ? -x : x)) };
+}
+
+/** 무한선의 짝을 기준점과 상관없이 찾는 자리: 원점에서 내린 수선의 발과, 방향의 앞뒤가 달라도 같은 값. 점선은 무늬가 기준점에서 시작하므로 null */
+export function lineAnchor(s: Signature): { key: string; ax: number; ay: number; az: number } | null {
+  if (s.turn !== 'xline' || s.fixed) return null;
+  const [x, y, z, dx, dy, dz] = s.nums as [number, number, number, number, number, number];
+  const d2 = dx * dx + dy * dy + dz * dz;
+  if (!(d2 > 0) || !Number.isFinite(d2)) return null;
+  const t = (x * dx + y * dy + z * dz) / d2;
+  return { key: s.key, ax: x - t * dx, ay: y - t * dy, az: (2 * dx * dy) / d2 };
+}
+
+/** 기준점이 달라도 같은 무한선인지(766차): 방향이 나란하고, 서로의 기준점이 상대 선 위에 있다 */
+export function sameLine(a: Signature, b: Signature, tol: number): boolean {
+  const x = a.nums;
+  const y = b.nums;
+  if (x.length !== y.length) return false;
+  const dir = (sign: number) => [3, 4, 5].every((i) => near(x[i]!, sign * y[i]!, tol));
+  if (!dir(1) && !dir(-1)) return false;
+  for (let i = 6; i < x.length; i++) if (!near(x[i]!, y[i]!, tol)) return false;
+  const v = [0, 1, 2].map((i) => y[i]! - x[i]!);
+  const size = Math.max(...[...x.slice(0, 3), ...y.slice(0, 3)].map(Math.abs));
+  // 기준점의 좌표가 크면 그만큼 반올림도 크다
+  const slack = tol + 16 * Number.EPSILON * size;
+  return [x, y].every((s) => {
+    const [dx, dy, dz] = [s[3]!, s[4]!, s[5]!];
+    const cross = [v[1]! * dz - v[2]! * dy, v[2]! * dx - v[0]! * dz, v[0]! * dy - v[1]! * dx];
+    return Math.hypot(cross[0]!, cross[1]!, cross[2]!) <= slack * Math.hypot(dx, dy, dz);
+  });
 }
 
 /** 열쇠가 같은 두 서명의 숫자·각도·정점 줄·딸린 서명이 허용 오차 안에서 맞는지(블록 내용은 따로) */
