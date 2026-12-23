@@ -32,9 +32,9 @@ export interface XrefDiff {
   filtered: number;
 }
 
-/** 이전 버전(prev)과 지금 버전(cur)의 모형 공간을 비교해 나눈다 */
+/** 이전 버전(prev)과 지금 버전(cur)의 모형 공간을 비교해 나눈다. 끄거나 동결한 도면층은 opt.hiddenLayer를 줄 때만 뺀다(호스트 도면의 상태) */
 export function diffXrefVersions(prev: CadDocument, cur: CadDocument, opt: CompareOptions): XrefDiff {
-  const r = compareDrawings(cur, prev, opt);
+  const r = compareDrawings(cur, prev, { ...opt, hiddenLayer: opt.hiddenLayer ?? (() => false) });
   const newOnly = new Set(r.onlyCurrent);
   const modNew = new Set(r.modified.map((m) => m[0]));
   const modOld = new Set(r.modified.map((m) => m[1]));

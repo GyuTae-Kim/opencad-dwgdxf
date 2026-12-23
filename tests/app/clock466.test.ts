@@ -78,6 +78,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/view.ts': [0, 6, 0, '오른쪽 누름·끌기·길게 누름 — 단조'],
   'src/app/commandline.ts': [0, 1, 0, '기록 몰림 1초 — 단조(399·378차)'],
   'src/app/xcompare.ts': [0, 1, 0, '참조 비교 다시 만들기 0.3초 — 단조'],
+  'src/app/xreflt.ts': [0, 2, 0, '외부 참조의 배율 장면을 마지막으로 쓴 때(762차) — 단조'],
   'src/app/compare-session.ts': [0, 7, 0, '비교 걸린 시간·다시 비교 미룸 — 단조'],
   'src/render/build.ts': [0, 3, 0, '부분 그리기 간격 — 단조'],
   'src/edit/lisp/interp.ts': [0, 3, 0, 'LISP 시간 조각 — 단조'],
@@ -256,6 +257,7 @@ const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string
   'tests/table2/phonegrip30.test.ts': ['performance', '두 번 누름 — 단조 길'],
   'tests/table2/cellmenu29.test.ts': ['performance', '두 번 누름 — 단조 길'],
   'tests/table2/phonedbl267.test.ts': ['performance', '두 번 누름 — 단조 길'],
+  'tests/app/xreflt762.test.ts': ['performance', '외부 참조의 배율이 멈추기를 기다림(762차) — 단조 길'],
 };
 
 describe('466차 다) ⑤ 한쪽 시계만 가짜로 두는 시험', () => {

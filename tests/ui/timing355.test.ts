@@ -171,7 +171,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     });
   });
 
-  it('시간 미룸 setTimeout 57·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 58·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -215,6 +215,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/viewtools-vpmax.ts': 1,
       'src/app/viewtools.ts': 1,
       'src/app/xcompare.ts': 2,
+      // 762차: 외부 참조를 이 도면의 LTSCALE로 다시 짓기 전에 배율이 멈추기를 기다림(내용을 닫지 않음)
+      'src/app/xreflt.ts': 1,
       // DWG 버전 변환 쪽 내려받기 주소 풀기(export.ts와 같은 1초 — 내용을 닫지 않음)
       // 도구 쪽 공통 몸(DWG 버전 변환·PDF 변환 — 버전 변환 쪽 page.ts에서 옮김): 내려받기 주소 풀기
       'src/convert/tool.ts': 1,

@@ -7,7 +7,9 @@ import { Doc, circle, insert, line } from './make';
 
 // 613차: 스냅샷은 따로 셈한 계획(planImport — 지움) 대신 붙여넣기와 같은 정의 가져오기(app/pastedeps.ts copyDependencies)로 정의를 넣는다 — 같은 기대를 그 길로
 describe('비교 도면 객체 가져오기(스냅샷 — 붙여넣기와 같은 정의 가져오기)', () => {
-  it('없는 도면층·블록을 가져오고, 같은 이름 블록은 받는 도면의 것을 쓴다', () => {
+  // 762차: 같은 이름 블록의 내용이 다르면 받는 도면의 것을 쓰지 않고 `_$0$_이름`으로 들인다(AutoCAD LT 2021 도움말 「COMPAREIMPORT」 — chair → _$0$_chair).
+  // 전에는 비교 도면의 블록이 현재 도면의 모양으로 바뀌어 스냅샷에서 차이가 사라졌다
+  it('없는 도면층·블록을 가져오고, 내용이 다른 같은 이름 블록은 앞머리를 붙인다', () => {
     const dst = new Doc();
     const src = new Doc(0x900);
     src.doc.layers.set('NEW', { name: 'New', handle: 'AA0', flags: 0, color: { aci: 3 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 });
@@ -19,16 +21,16 @@ describe('비교 도면 객체 가져오기(스냅샷 — 붙여넣기와 같은
     const list = [src.add({ ...line(0, 0, 1, 1), layer: 'New' }), src.add(insert('PART', 0, 0)), src.add(insert('OWN', 0, 0)), src.add(insert('*D1', 0, 0))];
     const snap = buildSnapshot({ current: dst.doc, compare: src.doc, onlyCurrent: [], onlyCompare: list.map((e) => e.handle), clouds: [], colors: { current: '82', compare: '1', common: '253', cloud: 30 } }).doc;
     expect(snap.layers.get('NEW')?.name).toBe('New');
-    expect([...snap.blocks.keys()].filter((k) => !dst.doc.blocks.has(k)).sort()).toEqual(['*D2', 'OWN']);
+    expect([...snap.blocks.keys()].filter((k) => !dst.doc.blocks.has(k)).sort()).toEqual(['*D2', 'OWN', '_$0$_PART']);
     const ms = snap.blocks.get(MODEL_SPACE)!.entities;
-    expect(ms.map((e) => (e.type === 'INSERT' ? e.block : e.type))).toEqual(['LINE', 'PART', 'OWN', '*D2']);
+    expect(ms.map((e) => (e.type === 'INSERT' ? e.block : e.type))).toEqual(['LINE', '_$0$_PART', 'OWN', '*D2']);
     const endX = (k: string) => {
       const e = snap.blocks.get(k)!.entities[0]!;
       return e.type === 'LINE' ? e.end.x : NaN;
     };
-    // 같은 이름 블록은 받는 도면의 것(끝 1,0), 익명 블록은 원본 것(끝 2,0)을 새 이름으로
+    // 받는 도면의 블록은 그대로(끝 1,0), 비교 도면의 블록(끝 9,9)과 익명 블록(끝 2,0)은 새 이름으로
     expect(snap.blocks.get('PART')!.entities).toHaveLength(1);
-    expect([endX('PART'), endX('*D1'), endX('*D2')]).toEqual([1, 3, 2]);
+    expect([endX('PART'), endX('_$0$_PART'), endX('*D1'), endX('*D2')]).toEqual([1, 9, 3, 2]);
     // 새 핸들은 겹치지 않는다
     const hs = [...snap.blocks.values()].flatMap((b) => [b.handle, b.recordHandle, ...b.entities.map((e) => e.handle)]);
     expect(new Set(hs).size).toBe(hs.length);

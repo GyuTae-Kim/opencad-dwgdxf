@@ -139,12 +139,27 @@ export function changeSets(boxes: readonly (Box | null)[], extent: Box | null, m
     s.items.push(i);
   }
   const out = sets.filter((s): s is ChangeSet => !!s);
-  const tolY = h / N;
-  out.sort((a, b) => {
-    const dy = b.box.maxY - a.box.maxY;
-    if (Math.abs(dy) > tolY) return dy;
-    return a.box.minX - b.box.minX;
-  });
+  return readingOrder(out, h / N);
+}
+
+/**
+ * 보이는 차례: 위 끝이 높은 것부터 줄을 짓고(줄의 첫 세트와 위 끝이 tolY 안이면 같은 줄), 줄 안에서는 왼쪽부터.
+ * 이웃끼리만 견주는 정렬은 조금씩 내려가는 세트들에서 앞뒤가 맞지 않아 들어온 차례에 따라 달라졌다(762차).
+ */
+function readingOrder(sets: ChangeSet[], tolY: number): ChangeSet[] {
+  sets.sort((a, b) => b.box.maxY - a.box.maxY || a.box.minX - b.box.minX);
+  const out: ChangeSet[] = [];
+  let row: ChangeSet[] = [];
+  const flush = () => {
+    row.sort((a, b) => a.box.minX - b.box.minX);
+    for (const s of row) out.push(s);
+    row = [];
+  };
+  for (const s of sets) {
+    if (row.length && row[0]!.box.maxY - s.box.maxY > tolY) flush();
+    row.push(s);
+  }
+  flush();
   return out;
 }
 

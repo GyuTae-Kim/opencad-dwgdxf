@@ -4,6 +4,7 @@
  * 변환 쪽이 편집기 조각(명령·대화상자·화면)을 끌어오지 않는다.
  */
 import { ensureLayoutVariants, type VariantHost } from './psltscale';
+import { ensureXrefScenes } from './refs';
 import { MODEL_SPACE, type PlotSettings as PageSetup, tableKey } from '../core/model';
 import type { PlotStyle } from '../render/styles';
 import type { DocState } from './docstate';
@@ -263,6 +264,7 @@ function sheetSettings(st: DocState, key: string): PlotSettings | null {
 export async function layoutSheet(app: PlotHost, st: DocState, key: string, unitsPerMm: number, opt: PageOptions): Promise<Page | null> {
   await app.ensureScene(st, key);
   await ensureLayoutVariants(app, st, key);
+  await ensureXrefScenes(st, key);
   const space = tableKey(key);
   const s = sheetSettings(st, space);
   const view = s && layoutView(app, st, space, s, unitsPerMm);
@@ -290,6 +292,7 @@ export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, un
   }
   if (s.what === 'layout' && st.onLayout) {
     await ensureLayoutVariants(app, st, st.displaySpace);
+    await ensureXrefScenes(st, st.displaySpace);
     const p = layoutPage(st, st.displaySpace, unitsPerMm, opt, layoutView(app, st, st.displaySpace, s, unitsPerMm) ?? undefined);
     if (p) pages.push(p);
     await drew?.();
@@ -297,6 +300,7 @@ export async function drawPages(app: PlotHost, st: DocState, s: PlotSettings, un
   }
   // 모형 장면이 아직 없을 수 있다(PUBLISH가 열어만 둔 다른 도면의 모형 시트 등) — 범위·장면을 쓰기 전에 만든다
   await app.ensureScene(st, MODEL_SPACE);
+  await ensureXrefScenes(st, MODEL_SPACE);
   const p = modelPlotPage(app, st, s, unitsPerMm);
   if (p) pages.push(p);
   await drew?.();

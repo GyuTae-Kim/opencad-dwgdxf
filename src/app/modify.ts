@@ -71,6 +71,7 @@ import { gripCtrlCycle } from './settings';
 import { browserSysvar } from './sysvars';
 import { stretchSelection } from './editcmds2-stretch';
 import { pasteDependencies } from './pastedeps';
+import type { CopierNaming } from '../edit/layertools/clone';
 import { expandBudget } from '../core/limits';
 import { MSG } from '../edit/geom/types';
 import { relinkClonedColumns, relinkColumnCopies } from '../edit/util/mtextcols';
@@ -722,10 +723,11 @@ function extentsOf(app: App, hs: readonly string[]): [number, number, number, nu
 
 /**
  * 다른 도면에서 붙여 넣을 때 없는 도면층·선종류·스타일(문자·치수·다중 지시선·테이블·여러 줄)·블록을 함께 가져온다(pastedeps.ts).
- * 익명 블록(*D·*U·*T …)은 이 도면의 같은 이름과 겹치지 않게 새 번호로 옮긴다. list의 객체는 이 도면의 이름을 가리키게 바뀐다
+ * 익명 블록(*D·*U·*T …)은 이 도면의 같은 이름과 겹치지 않게 새 번호로 옮긴다. list의 객체는 이 도면의 이름을 가리키게 바뀐다.
+ * naming은 비교 가져오기(COMPAREIMPORT)만 준다
  */
-export function importDependencies(st: DocState, src: CadDocument, list: Entity[]): EditOp[] {
-  return pasteDependencies(st, src, list);
+export function importDependencies(st: DocState, src: CadDocument, list: Entity[], naming?: CopierNaming): EditOp[] {
+  return pasteDependencies(st, src, list, naming);
 }
 
 // ---------------------------------------------------------------------------

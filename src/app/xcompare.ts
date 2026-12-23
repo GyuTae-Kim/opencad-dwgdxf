@@ -16,6 +16,9 @@ import type { DocState } from './docstate';
 import type { CadDocument, Entity, InsertEntity, LwPolylineEntity, LwVertex } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { OverlayScene } from './scene';
+import { modelLt } from './psltscale';
+import { globalLt } from './xreflt';
+import { modelLtFactor } from '../edit/annoscale/vars';
 import type { GpuScene } from '../render/webgl';
 import { type LayerState, layerStates } from '../render/styles';
 import { CLOUD_ACI, CLOUD_CURRENT_ACI, compareRgb, recolorStyles } from './compare-session';
@@ -109,12 +112,12 @@ export class XCompareSession {
       return (d) => this.faded(d);
     };
     this.extras = (s) => (s === this.st && !this.closed ? this.extraScenes() : (this.prevExtras?.(s) ?? []));
-    this.placementsHook = (s, list, visible, vpFrozen) => {
-      const out = this.prevPlacements?.(s, list, visible, vpFrozen) ?? [];
+    this.placementsHook = (s, list, visible, vpFrozen, lt) => {
+      const out = this.prevPlacements?.(s, list, visible, vpFrozen, lt) ?? [];
       // 모형 탭에서는 비교하는 참조의 보통 그림을 빼고 비교 색으로 겹쳐 그린다
       if (this.closed || s !== this.st || !s.isModel || s.msVp || s.blockEdit) return out;
       const f = xrefOfDoc(s.doc, this.blockKey);
-      return f ? out.filter((p) => p.file !== f) : out;
+      return f ? out.filter((p) => p.file.docId !== f.docId) : out;
     };
     this.restore = () => {
       this.prevRestore?.();
@@ -132,7 +135,14 @@ export class XCompareSession {
 
   compare(): XrefDiff {
     this.settings = compareSettings(this.st.doc);
-    const d = diffXrefVersions(this.prev.doc, this.cur.doc, optionsOf(this.settings));
+    // 도면 비교처럼 끄거나 동결한 도면층은 뺀다 — 호스트의 `참조|도면층` 상태가 먼저다(762차)
+    const now = this.layerLookup(this.cur.doc);
+    const old = this.layerLookup(this.prev.doc);
+    const hiddenLayer = (name: string) => {
+      const l = now(tableKey(name)) ?? old(tableKey(name));
+      return !!l && (!l.on || l.frozen);
+    };
+    const d = diffXrefVersions(this.prev.doc, this.cur.doc, { ...optionsOf(this.settings), hiddenLayer });
     this.diff = d;
     this.result = { onlyCurrent: d.onlyNew, onlyCompare: d.onlyOld, common: d.commonNew.length };
     this.rebuild();
@@ -189,7 +199,13 @@ export class XCompareSession {
     });
     this.placements = inserts.map((ins) => placementMatrix(blk.basePoint, ins));
     this.layersNew = this.layerLookup(this.cur.doc);
-    this.layersOld = this.layerLookup(this.prev.doc);
+    // 이전 버전에서만 끈 도면층의 객체도 지금 보이는 도면층이면 보인다(비교가 그렇게 센다)
+    const old = this.layerLookup(this.prev.doc);
+    this.layersOld = (k) => {
+      const l = old(k);
+      const now = l && this.layersNew(k);
+      return now ? { ...l, on: now.on, frozen: now.frozen } : l;
+    };
     this.newScene = this.sceneOf(this.cur.doc, d.onlyNew, inserts, 'N');
     this.commonScene = this.sceneOf(this.cur.doc, d.commonNew, inserts, 'C');
     this.oldScene = this.sceneOf(this.prev.doc, d.onlyOld, inserts, 'O');
@@ -211,7 +227,9 @@ export class XCompareSession {
     if (!ents.length) return null;
     const host = this.st.doc.blocks.get(this.blockKey)!;
     const name = `XCOMPARE$${tag}`;
+    // 참조의 점선은 이 도면의 LTSCALE로(762차 — xreflt.ts와 같다)
     const vdoc: CadDocument = { ...doc, blocks: new Map(doc.blocks) };
+    vdoc.header = new Map(doc.header).set('$LTSCALE', (globalLt(this.st.doc) * modelLt(this.st)) / modelLtFactor(doc));
     vdoc.blocks.set(tableKey(name), { name, handle: '', recordHandle: '', basePoint: host.basePoint, flags: 0, entities: ents });
     const refs: Entity[] = inserts.map((ins, i) => ({ ...ins, block: name, attribs: [], columnCount: 1, rowCount: 1, handle: `XCMP${tag}${i}` }));
     try {

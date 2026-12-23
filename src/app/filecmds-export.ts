@@ -15,6 +15,7 @@ import { pickFiles, readDrawingFile } from './drawingfiles';
 import { type Page, baseName, download, layoutPage, modelPage, walk } from './export';
 import { presetPdfImportFile } from './pdfimport';
 import { ensureLayoutVariants } from './psltscale';
+import { ensureXrefScenes } from './refs';
 import { clipFrame, paperInfo } from './scene';
 import { ask } from './ui/dom';
 import { errText, ft } from './filetext';
@@ -24,6 +25,7 @@ import { uiText } from './i18n-text';
 async function screenPage(app: App, st: DocState): Promise<Page | null> {
   await app.edits.flush(st);
   const opt = { lineweights: app.view.lwDisplay };
+  await ensureXrefScenes(st, st.onLayout ? st.displaySpace : MODEL_SPACE);
   if (st.onLayout) {
     await ensureLayoutVariants(app, st, st.displaySpace);
     return layoutPage(st, st.displaySpace, 1, opt);

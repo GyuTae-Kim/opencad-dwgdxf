@@ -13,7 +13,9 @@ import { insertToWorld } from '../edit/xclip';
 import { pointInPolygon } from '../edit/geom/selpoly';
 import { pdfKeyHidden, pdfPageNumber, pdfUnderlayKey, spaceTolerance } from '../render/build';
 import type { LayerState } from '../render/styles';
-import { SpaceScene, affineStretch, clipFrame, mapPoints, sourceRect } from './scene';
+import { SpaceScene, affineStretch, clipFrame, layoutViewports, mapPoints, sourceRect, viewportXf } from './scene';
+import { ltFactor } from './psltscale';
+import { dropXrefLt, reuploadXrefLt, setXrefLtHost, xrefAtLt, xrefLtGen, xrefLtReady } from './xreflt';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { type MenuItem, dialog, h, showMenu, toast } from './ui/dom';
@@ -40,12 +42,16 @@ const pdfData = new Map<string, Uint8Array>();
 const pdfKeyOf = (u: UnderlayDefObject) => `pdf:${baseKey(u.fileName)}#${pdfPageNumber(u.name)}`;
 
 /** 연결한 외부 참조 파일(열쇠 = 파일 이름 소문자): 워커 문서와 모형 장면 */
-interface XrefFile {
+export interface XrefFile {
   name: string;
   docId: number;
   doc: CadDocument;
   scene: SpaceScene;
   layers: LayerState[];
+  /** 이 장면의 무늬 선에 걸린 배율(참조 도면의 LTSCALE에 곱한 값, 없으면 1) — xreflt.ts */
+  lt?: number;
+  /** 같은 이름의 파일을 다시 이어 더는 쓰지 않는다 */
+  gone?: boolean;
 }
 const xrefFiles = new Map<string, XrefFile>();
 
@@ -132,8 +138,9 @@ function isHost(st: DocState, key: string, file: XrefFile): boolean {
 /**
  * 표시 목록의 외부 참조 인스턴스를 펼친다. visible(스타일)이 거짓인 인스턴스(동결한 도면층 등)와 자르기 경계가 서로 겹치지 않는 것은 뺀다.
  * 중첩 참조는 덮어씌우기(블록 플래그 8)가 아닐 때만, 같은 파일이나 지금 도면이 다시 나오면 멈춘다.
+ * lt는 이 목록의 무늬 선에 걸린 배율(뷰포트 ltFactor, 종이 공간 1, 없으면 모형 탭의 것), ask가 거짓이면 그 배율의 장면을 새로 청하지 않는다(762차).
  */
-export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>): XrefPlacement[] {
+export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>, lt?: number, ask = true): XrefPlacement[] {
   const out: XrefPlacement[] = [];
   const vf = vpFrozen?.size ? [...vpFrozen].sort().join(',') : '';
   interface Outer {
@@ -161,7 +168,7 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
       const key = `xref|${st.docId}|${path}|${blk.name}|${st.layerVersion}|${vf}`;
       const layers = hostLayers(st, file, blk.name, x.layer === undefined ? undefined : layerOf(tableKey(x.layer)), vpFrozen);
       const handle = outer?.handle ?? x.handle;
-      out.push({ file, m, clips, handle, layers, key });
+      out.push({ file: xrefAtLt(st, file, lt, ask), m, clips, handle, layers, key });
       const files = [...(outer?.files ?? []), fk];
       if (files.length < MAX_NEST && file.scene.source.xrefs?.length) {
         const styles = file.scene.styleData(layers, `${key}|vis`, false, 0xffffff, false);
@@ -171,6 +178,21 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
   };
   walk(st.doc, list, null, visible, (k) => st.layers.get(k));
   return out;
+}
+
+/** 이 공간을 출력하기 앞서 외부 참조를 이 도면의 선종류 축척으로 마련한다(762차) */
+export async function ensureXrefScenes(st: DocState, space: string): Promise<void> {
+  const ask = (key: string, lt?: number) => {
+    const list = st.scenes.get(key)?.source;
+    if (list?.xrefs?.length) xrefPlacements(st, list, () => true, undefined, lt);
+  };
+  const key = tableKey(space);
+  const lay = key === MODEL_SPACE ? undefined : st.layoutFor(key);
+  if (lay) {
+    ask(key, 1);
+    for (const vp of layoutViewports(st.doc, lay)) ask(MODEL_SPACE, ltFactor(st, viewportXf(st.doc, vp)));
+  } else ask(MODEL_SPACE);
+  await xrefLtReady();
 }
 
 /** 열린 도면이 쓰는 참조 파일의 키(중첩 포함, 연결된 것을 따라간다) */
@@ -338,7 +360,7 @@ export function expandXrefBounds(app: App, st: DocState, space?: string): void {
     const { rest, own } = ownExtents(sc);
     // 파일을 잇지 않은 참조는 삽입점
     for (const x of list) if (!xrefOfDoc(st.doc, x.key)) own.set(x.handle, join(own.get(x.handle)!, pointsExtent(x.m.slice(4))));
-    for (const p of xrefPlacements(st, sc.source, () => true)) {
+    for (const p of xrefPlacements(st, sc.source, () => true, undefined, undefined, false)) {
       const b = placedExtent(p);
       if (b) own.set(p.handle!, join(own.get(p.handle!) ?? NOWHERE, b));
     }
@@ -371,6 +393,7 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
   }
   let from: DisplayList | null = null;
   let version = -1;
+  let ltGen = -1;
   let placed = new Map<string, Placed[]>();
   let whole = new Map<string, OverlayGeom>();
   let last: { key: string; g: OverlayGeom } | null = null;
@@ -381,14 +404,15 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
     const moved = ov?.source.xrefs?.some((x) => x.handle === handle) ? ov : null;
     const list = moved?.source ?? sc?.source;
     if (!sc || !list?.xrefs?.length) return undefined;
-    if (list !== from || version !== st.layerVersion) {
+    if (list !== from || version !== st.layerVersion || ltGen !== xrefLtGen()) {
       from = list;
       version = st.layerVersion;
+      ltGen = xrefLtGen();
       placed = new Map();
       whole = new Map();
       last = null;
       const own = moved ? moved.styleData((k) => st.layers.get(k), false, 0xffffff, false) : sc.styleData(st.sceneLayers(space), 'pick', false, 0xffffff, false);
-      for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0)) {
+      for (const p of xrefPlacements(st, list, (s) => own[s * 8 + 5]! > 0, undefined, tableKey(space) === MODEL_SPACE ? undefined : 1, false)) {
         const styles = p.file.scene.styleData(p.layers, `${p.key}|vis`, false, 0xffffff, false);
         const at = placed.get(p.handle!);
         const one = { p, shown: (s: number) => styles[s * 8 + 5]! > 0 };
@@ -444,7 +468,7 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
       const top = st.doc.entityIndex.get(handle);
       for (const { p, shown } of of(handle) ?? []) {
         const [a, b, c, d, e, f] = p.m;
-        const direct = top?.type === 'INSERT' && xrefOfDoc(st.doc, tableKey(top.block)) === p.file ? insertToWorld(st.doc, top) : null;
+        const direct = top?.type === 'INSERT' && xrefOfDoc(st.doc, tableKey(top.block))?.docId === p.file.docId ? insertToWorld(st.doc, top) : null;
         const m = new Float64Array([a, c, 0, e, b, d, 0, f, 0, 0, 1, 0]);
         if (direct) for (const i of [2, 6, 8, 9, 10, 11]) m[i] = direct[i]!;
         const polys = p.clips?.map((q) => Array.from({ length: q.length >> 1 }, (_, i) => ({ x: q[i * 2]!, y: q[i * 2 + 1]! })));
@@ -471,6 +495,7 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
 /** 고른 파일 중 외부 참조(DWG·DXF)를 연다. 연결한 파일 이름들. asKey면 그 참조 열쇠로(다른 이름의 파일로 다시 로드) */
 export async function linkXrefFiles(app: App, files: File[], asKey?: string): Promise<string[]> {
   const out: string[] = [];
+  setXrefLtHost(app);
   for (const f of files) {
     if (!/\.(dwg|dxf)$/i.test(f.name)) continue;
     const key = asKey ?? f.name.toLowerCase();
@@ -480,6 +505,8 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
       if (res.model.list.dashed && modelLtFactor(res.doc) !== 1) res.model = await app.engine.build(res.docId, MODEL_SPACE, 1);
       const old = xrefFiles.get(key);
       if (old) {
+        old.gone = true;
+        dropXrefLt(old, app.view.renderer);
         old.scene.dispose(app.view.renderer);
         app.engine.closeDoc(old.docId);
       }
@@ -766,8 +793,9 @@ export function registerRefCommands(app: App): void {
     prevRestore?.();
     reuploadImages(app);
     for (const x of xrefFiles.values()) x.scene.reupload(app.view.renderer);
+    reuploadXrefLt(app.view.renderer);
   };
-  app.view.xrefPlacements = (st, list, visible, vpFrozen) => xrefPlacements(st, list, visible, vpFrozen);
+  app.view.xrefPlacements = (st, list, visible, vpFrozen, lt) => xrefPlacements(st, list, visible, vpFrozen, lt);
   app.register({
     name: 'EXTERNALREFERENCES',
     aliases: ['XR', 'ER', 'XREF', 'IMAGE'],

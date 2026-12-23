@@ -7,7 +7,7 @@ import { toast } from './ui/dom';
  */
 import { type Ucs, currentUcs, isWorld, toUcs, toWcs } from './ucs';
 import type { XrefPlacement } from './refs';
-import type { ViewportModel } from './psltscale';
+import { type ViewportModel, ltFactor } from './psltscale';
 import { MODEL_SPACE, type ViewportEntity, tableKey } from '../core/model';
 import earcut from 'earcut';
 import { GLRenderer, type GpuScene, type ViewXf } from '../render/webgl';
@@ -318,21 +318,22 @@ export class CadView {
   /** 가운데 버튼 두 번 누르기의 전체 보기(앱이 넣는다 — 미뤄 둔 다시 그리기를 먼저 끝낸다). 없으면 바로 전체 보기 */
   onZoomExtents: (() => void) | null = null;
   /** 외부 참조 장면(앱이 연결한 참조 파일). 문서 번호·참조 블록 이름(대문자)으로 찾는다 */
-  xrefPlacements: ((st: DocState, list: DisplayList, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>) => XrefPlacement[]) | null = null;
+  xrefPlacements: ((st: DocState, list: DisplayList, visible: (style: number) => boolean, vpFrozen?: ReadonlySet<string>, lt?: number) => XrefPlacement[]) | null = null;
   /** 뷰포트에서 쓸 모형 장면(PSLTSCALE 변형 포함) */
   viewportModel: ((st: DocState, vx: ViewportXf) => ViewportModel | null) | null = null;
 
   /**
    * 표시 목록의 외부 참조 인스턴스를 그린다(참조 장면을 인스턴스 변환으로).
    * hostStyles는 호스트 장면의 스타일 표(블록 참조의 도면층이 동결되었으면 건너뛴다). at은 깊이 확대에 쓸 그린 자리와 보이는 네모(목록 좌표).
+   * lt는 이 목록의 무늬 선에 걸린 배율(xreflt.ts — 참조의 점선도 같은 배율로).
    * within은 이미 걸린 다각형 뷰포트의 경계(화면 삼각형 — XCLIP과 겹친 곳만 그린다, 760차)
    */
-  private drawXrefs(at: { key: string; vis: [number, number, number, number] } | null, list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], vpFrozen?: ReadonlySet<string>, within: number[] | null = null): boolean {
+  private drawXrefs(at: { key: string; vis: [number, number, number, number] } | null, list: DisplayList | undefined, xf: ViewXf, lwScale: number, dark: boolean, bg: number, hostStyles: Float32Array | null, toScreen: (x: number, y: number) => [number, number], lt?: number, vpFrozen?: ReadonlySet<string>, within: number[] | null = null): boolean {
     const s = this.state;
     if (!s || !list?.xrefs?.length || !this.xrefPlacements) return false;
     const r = this.renderer;
     let drew = false;
-    for (const p of this.xrefPlacements(s, list, hostStyles ? (st) => hostStyles[st * 8 + 5]! > 0 : () => true, vpFrozen)) {
+    for (const p of this.xrefPlacements(s, list, hostStyles ? (st) => hostStyles[st * 8 + 5]! > 0 : () => true, vpFrozen, lt)) {
       const [a, b, c, d, ex, fy] = p.m;
       const A = xf.A;
       const dx = ex - xf.refX;
@@ -1055,7 +1056,7 @@ export class CadView {
     if (scene) {
       const paperStyles = scene.styleData(s.sceneLayers(space), 'paper', false, 0xffffff, this.lwDisplay);
       // 종이 공간의 외부 참조(도곽 등)
-      this.drawXrefs({ key: 'paper', vis: this.visibleRect() }, scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number]);
+      this.drawXrefs({ key: 'paper', vis: this.visibleRect() }, scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number], 1);
       const d = this.layoutDetails.get('');
       if (d && detailShows(d, s, space, this.visibleRect())) {
         r.setStyles(d.scene.styleData((k) => s.layers.get(k), false, 0xffffff, this.lwDisplay));
@@ -1127,7 +1128,7 @@ export class CadView {
       const styles = model.styleData(vm.layers, vm.ovKey ? `vp|${vm.ovKey}` : 'vp', false, 0xffffff, this.lwDisplay, frozen.size ? frozen : undefined);
       const toS = (x: number, y: number): [number, number] => [A[0] * (x - xf.refX) + A[2] * (y - xf.refY) + xf.tx, A[1] * (x - xf.refX) + A[3] * (y - xf.refY) + xf.ty];
       const at = viewportVisible(vx, this.visibleRect());
-      if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, vx.frozen, within)) {
+      if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, ltFactor(this.state!, vx), vx.frozen, within)) {
         r.setStyles(styles);
       }
     }

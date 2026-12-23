@@ -4,14 +4,22 @@
  *
  * 같은 모양이면 읽은 형식(DXF·DWG)과 상관없이 같은 서명이 나오도록 다음을 맞춘다.
  * - 없는 돌출 방향은 (0, 0, 1), 없는 두께는 0, 이름은 대문자.
- * - 선(LINE)은 두 끝점의 순서를 정렬한다(거꾸로 그린 선도 같은 선).
+ * - 선(LINE)은 두 끝점을 어느 차례로든, 폴리선과 해치 경계 고리는 시작점과 방향이 달라도 맞춰 본다(762차 — loops.ts).
+ * - 2D 폴리선(POLYLINE)은 곡선 맞춤이 없으면 경량 폴리선과 같은 서명(R12로 저장하면 이 꼴로 바뀐다), 조정점 없이 맞춤점만 있는
+ *   스플라인은 저장할 때와 같은 셈으로 조정점을 채운다.
  * - 핸들·소유자·반응자·확장 사전·원본 바이트처럼 파일마다 다른 값은 넣지 않는다.
  */
-import type { CadDocument, Entity, HatchEdge, HatchPath, Vec2, Vec3 } from '../../core/model';
+import type { CadDocument, Entity, HatchEdge, HatchPath, SplineEntity, Vec2, Vec3 } from '../../core/model';
+import { tableKey } from '../../core/model';
 import { bulgeVertices, lwVertices } from '../../core/lwpoly';
 import { polyVertices } from '../../core/polyverts';
-import { firstEdge, hatchEdges } from '../../core/hatchedges';
+import { hatchEdges } from '../../core/hatchedges';
 import { leaderVertices, splineCtrl, splineFit } from '../../core/flat3';
+import { fillFitControl, splineKnotParam } from '../../io/dwg/splineflags';
+import { LOOP_STRIDE, type Loop, near, nearLoop } from './loops';
+import { pairUp } from './grid';
+
+export { near } from './loops';
 
 /** COMPAREPROPS 비트 */
 export const PROP_COLOR = 1;
@@ -31,6 +39,11 @@ export interface CompareOptions {
   hatch: boolean;
   /** 비교할 특성 비트(COMPAREPROPS) */
   props: number;
+  /**
+   * 비교에서 뺄 도면층(현재 도면에서 끄거나 동결한 것 — AutoCAD 도움말 「About Comparing Differences Between Drawings」).
+   * 주지 않으면 compareDrawings가 두 도면의 도면층 표에서 셈한다(외부 참조 비교는 호스트 도면의 상태로 준다)
+   */
+  hiddenLayer?: (layer: string) => boolean;
 }
 
 export const DEFAULT_OPTIONS: CompareOptions = { tolerance: 6, text: true, hatch: false, props: 0 };
@@ -44,9 +57,16 @@ export interface Signature {
   angs: number[];
   /** 블록 참조가 쓰는 블록 이름(대문자): 정의 내용도 같아야 같다 */
   block: string | null;
-  /** 공간 해시에 쓰는 대표점 */
+  /** 공간 해시에 쓰는 대표점(시작점·방향이 달라도 같은 자리)과 크기(반지름처럼 같은 자리의 객체를 가르는 값) */
   ax: number;
   ay: number;
+  az: number;
+  /** nums의 앞 여섯이 두 끝점이라 거꾸로 맞춰도 같다(LINE) */
+  flip: boolean;
+  /** 시작점과 방향이 달라도 같은 정점 줄·고리(폴리선, 해치 폴리선 경계) */
+  loop: Loop | null;
+  /** 차례가 달라도 같은 딸린 서명(해치 경계들) */
+  subs: Signature[] | null;
 }
 
 /** 문자 객체(COMPARETEXT가 0이면 비교하지 않는다) */
@@ -59,11 +79,16 @@ export function isHatchEntity(e: Entity): boolean {
   return e.type === 'HATCH' || e.type === 'MPOLYGON';
 }
 
+/** 끄거나 동결한 도면층이라 비교하지 않는 객체인지. 블록 안(nested)의 도면층 0은 블록 참조의 도면층을 따르므로 보지 않는다 */
+export function onHiddenLayer(e: Entity, opt: CompareOptions, nested = false): boolean {
+  return !!opt.hiddenLayer && !(nested && e.layer === '0') && opt.hiddenLayer(e.layer);
+}
+
 /** 비교 대상인지(필터로 뺀 객체는 차이 없음으로 둔다) */
-export function isCompared(e: Entity, opt: CompareOptions): boolean {
+export function isCompared(e: Entity, opt: CompareOptions, nested = false): boolean {
   if (!opt.text && isTextEntity(e)) return false;
   if (!opt.hatch && isHatchEntity(e)) return false;
-  return true;
+  return !onHiddenLayer(e, opt, nested);
 }
 
 const DEG = 180 / Math.PI;
@@ -83,6 +108,10 @@ class Builder {
   block: string | null = null;
   ax = NaN;
   ay = NaN;
+  az = 0;
+  flip = false;
+  loop: Loop | null = null;
+  subs: Signature[] | null = null;
 
   constructor(type: string) {
     this.parts = [type];
@@ -127,7 +156,24 @@ class Builder {
       this.ax = this.nums[0] ?? 0;
       this.ay = this.nums[1] ?? 0;
     }
-    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay };
+    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs };
+  }
+
+  /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다) */
+  ring(closed: boolean, v: number[]): void {
+    this.loop = { closed, v };
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    for (let i = 0; i < v.length; i += LOOP_STRIDE) {
+      if (v[i]! < x0) x0 = v[i]!;
+      if (v[i]! > x1) x1 = v[i]!;
+      if (v[i + 1]! < y0) y0 = v[i + 1]!;
+    }
+    if (v.length) {
+      this.anchor(x0, y0);
+      this.az = x1;
+    }
   }
 }
 
@@ -152,24 +198,31 @@ export function normText(t: string | undefined): string {
   return out;
 }
 
-/** 두 점을 정해진 순서로(x, 같으면 y, 같으면 z) */
-function ordered(a: Vec3, b: Vec3, tol: number): [Vec3, Vec3] {
-  const dx = a.x - b.x;
-  if (Math.abs(dx) > tol) return dx < 0 ? [a, b] : [b, a];
-  const dy = a.y - b.y;
-  if (Math.abs(dy) > tol) return dy < 0 ? [a, b] : [b, a];
-  return (a.z ?? 0) <= (b.z ?? 0) ? [a, b] : [b, a];
+/** 비교 가져오기(COMPAREIMPORT)가 같은 이름의 다른 블록에 붙이는 앞머리(`_$0$_이름`). 뗀 이름이 같고 내용이 같으면 같은 블록이다 */
+export function plainBlockName(name: string): string {
+  return name.replace(/^_\$\d+\$_(?=.)/, '');
 }
 
 /** 해치 경계 하나 */
-function hatchPath(s: Builder, p: HatchPath): void {
-  s.k('P', p.flags & ~0x100);
+function hatchPath(p: HatchPath): Signature {
+  const s = new Builder('P');
+  s.k(p.flags & ~0x100);
   if (p.polyline) {
-    const vs = bulgeVertices(p.polyline.verts);
-    s.k(p.polyline.closed, vs.length);
-    for (const v of vs) s.n(v.x, v.y, v.bulge ?? 0);
+    const v: number[] = [];
+    for (const q of bulgeVertices(p.polyline.verts)) v.push(q.x, q.y, q.bulge ?? 0, 0, 0);
+    s.k(p.polyline.closed, v.length);
+    s.ring(true, v);
   }
   for (const e of hatchEdges(p)) hatchEdge(s, e);
+  return s.finish();
+}
+
+/** 조정점 없이 맞춤점만 있는 스플라인(앱에서 그린 것, 다른 프로그램의 DXF)에 저장할 때와 같은 조정점·매듭을 채운 사본 */
+function withControl(e: SplineEntity): SplineEntity {
+  if (e.controlVerts.length || !e.fitVerts.length) return e;
+  const c = { ...e };
+  fillFitControl(c, splineKnotParam(e.flags));
+  return c;
 }
 
 function hatchEdge(s: Builder, e: HatchEdge): void {
@@ -288,7 +341,8 @@ function walk(s: Builder, v: unknown, key: string, opt: CompareOptions, depth: n
     const keys = Object.keys(v as object).sort();
     for (const k of keys) {
       if (depth === 0 && SKIP_KEYS.has(k)) continue;
-      if (/handle$/i.test(k)) continue;
+      // props = 다중 지시선 문자의 DXF 쓰기용 값(모델에 없는 그룹 코드): 거쳐 온 판에 따라 있고 없다
+      if (/handle$/i.test(k) || k === 'props') continue;
       const x = (v as Record<string, unknown>)[k];
       if (k === 'raw' && Array.isArray(x)) {
         // 원본 태그(ACIS 등): 핸들 코드는 빼고 값만
@@ -303,17 +357,18 @@ function walk(s: Builder, v: unknown, key: string, opt: CompareOptions, depth: n
 }
 
 /**
- * 객체의 서명. doc은 이미지 정의 같은 참조 객체의 이름을 찾는 데 쓴다.
- * tol은 선 끝점 정렬에만 쓴다(허용 오차 비교는 서명을 비교할 때).
+ * 객체의 서명. doc은 이미지 정의 같은 참조 객체의 이름과 도면층의 값을 찾는 데 쓴다.
+ * top은 블록 안이 아닌 객체: ByLayer 특성이면 그 도면층의 값도 넣는다(도움말은 「중첩 블록 안의 ByBlock·ByLayer 특성 바뀜은 찾지 못한다」고만 적는다).
  */
-export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocument, tol = 10 ** -opt.tolerance): Signature {
+export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocument, top = false): Signature {
   const s = new Builder(e.type);
   switch (e.type) {
     case 'LINE': {
-      const [a, b] = ordered(e.start, e.end, tol);
-      s.anchor(a.x, a.y);
-      s.p(a);
-      s.p(b);
+      // 어느 끝에서 그렸든 같은 선: 대표점은 가운데, 맞춰 볼 때 두 차례를 다 본다
+      s.anchor((e.start.x + e.end.x) / 2, (e.start.y + e.end.y) / 2);
+      s.flip = true;
+      s.p(e.start);
+      s.p(e.end);
       break;
     }
     case 'POINT':
@@ -323,11 +378,13 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       break;
     case 'CIRCLE':
       s.anchor(e.center.x, e.center.y);
+      s.az = e.radius;
       s.p(e.center);
       s.n(e.radius);
       break;
     case 'ARC':
       s.anchor(e.center.x, e.center.y);
+      s.az = e.radius;
       s.p(e.center);
       s.n(e.radius);
       s.a(e.startAngle, e.endAngle);
@@ -340,16 +397,27 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       s.a(e.startParam, e.endParam);
       break;
     case 'LWPOLYLINE': {
-      const vs = lwVertices(e);
-      const v0 = vs[0];
-      if (v0) s.anchor(v0.x, v0.y);
-      s.k(e.closed, e.plinegen, vs.length);
-      for (const v of vs) s.n(v.x, v.y, v.bulge ?? 0, v.startWidth ?? 0, v.endWidth ?? 0);
-      s.n(e.constantWidth ?? 0, e.elevation ?? 0);
+      // 폭은 그리는 값으로(정점 폭이 0이면 일정 폭)
+      const cw = e.constantWidth ?? 0;
+      const v: number[] = [];
+      for (const q of lwVertices(e)) v.push(q.x, q.y, q.bulge ?? 0, q.startWidth || cw, q.endWidth || cw);
+      s.k(e.closed, e.plinegen, v.length);
+      s.ring(e.closed, v);
+      s.n(e.elevation ?? 0);
       break;
     }
     case 'POLYLINE': {
       const ev = polyVertices(e);
+      if (e.kind === '2d' && !e.smoothType && !(e.flags & 6) && ev.every((q) => !(q.flags & 25))) {
+        const v: number[] = [];
+        for (const q of ev) v.push(q.location.x, q.location.y, q.bulge ?? 0, q.startWidth ?? 0, q.endWidth ?? 0);
+        const closed = (e.flags & 1) !== 0;
+        s.parts[0] = 'LWPOLYLINE';
+        s.k(closed, (e.flags & 128) !== 0, v.length);
+        s.ring(closed, v);
+        s.n(e.elevation ?? 0);
+        break;
+      }
       const v0 = ev[0];
       if (v0) s.anchor(v0.location.x, v0.location.y);
       s.k(e.kind, e.flags & 0xff, ev.length, e.mCount, e.nCount, e.smoothType);
@@ -362,13 +430,14 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       break;
     }
     case 'SPLINE': {
-      const ctrl = splineCtrl(e);
+      const knots = withControl(e);
+      const ctrl = splineCtrl(knots);
       const fit = splineFit(e);
       const p0 = ctrl[0] ?? fit[0];
       if (p0) s.anchor(p0.x, p0.y);
-      s.k(e.flags & 0x1f, e.degree, e.knots.length, ctrl.length, fit.length, !!e.weights, !!e.startTangent, !!e.endTangent);
+      s.k(e.flags & 0x1f, e.degree, knots.knots.length, ctrl.length, fit.length, !!e.weights, !!e.startTangent, !!e.endTangent);
       for (const c of ctrl) s.p(c);
-      s.nAll(e.knots);
+      s.nAll(knots.knots);
       if (e.weights) s.nAll(e.weights);
       for (const f of fit) s.p(f);
       if (e.startTangent) s.p(e.startTangent);
@@ -412,9 +481,9 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       break;
     }
     case 'INSERT': {
-      const name = up(e.block);
+      const name = tableKey(e.block);
       // 익명 블록(동적 블록 표현 *U 등)은 이름이 파일마다 달라 내용으로만 비교한다
-      s.k(name.startsWith('*') ? name.slice(0, 2) : name, e.columnCount, e.rowCount);
+      s.k(name.startsWith('*') ? name.slice(0, 2) : plainBlockName(name), e.columnCount, e.rowCount);
       s.block = name;
       s.anchor(e.insert.x, e.insert.y);
       s.p(e.insert);
@@ -437,11 +506,18 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
     case 'DIMENSION': {
       s.anchor(e.defPoint.x, e.defPoint.y);
       s.k(e.subtype, (e.dimType & 0x0f) | (e.dimType & 0x40), up(e.dimStyle), e.attachment, e.lineSpacingStyle);
-      if (opt.text) s.k(normText(e.text));
+      // 「<>」만 적은 글은 비워 둔 것과 같다(잰 값)
+      if (opt.text) s.k(e.text === '<>' ? '' : normText(e.text));
       if (e.overrides) {
         const ks = Object.keys(e.overrides).sort((a, b) => Number(a) - Number(b));
         // 핸들 재지정(화살표 블록 등 340번대)은 파일마다 달라 뺀다
-        for (const k of ks) if (!handleCode(Number(k))) s.k(`${k}=${e.overrides[Number(k)]}`);
+        for (const k of ks) {
+          if (handleCode(Number(k))) continue;
+          const v = e.overrides[Number(k)];
+          s.k(k);
+          if (typeof v === 'number') s.n(v);
+          else s.k(String(v));
+        }
       }
       s.p(e.defPoint);
       // 문자 위치는 사용자가 옮겼을 때(70 비트 128)만: 아니면 치수 스타일로 계산된 값이라 그리는 프로그램마다 조금 다르다
@@ -472,10 +548,16 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
     }
     case 'HATCH':
     case 'MPOLYGON': {
-      const p0 = e.paths[0];
-      const pv = p0?.polyline?.verts;
-      const q = (pv && pv.length >= 3 ? { x: pv[0]!, y: pv[1]! } : undefined) ?? (p0 && firstEdge(p0) ? edgeStart(firstEdge(p0)!) : undefined);
-      if (q) s.anchor(q.x, q.y);
+      // 경계의 차례가 달라도 같은 해치: 대표점은 경계 대표점들의 왼쪽 아래
+      const subs = e.paths.map(hatchPath);
+      let qx = Infinity;
+      let qy = Infinity;
+      for (const q of subs) {
+        qx = Math.min(qx, q.ax);
+        qy = Math.min(qy, q.ay);
+      }
+      if (subs.length) s.anchor(qx, qy);
+      s.subs = subs;
       s.k(up(e.patternName), e.solid, e.hatchStyle, e.patternType, e.patternDouble, e.paths.length);
       if (e.gradient?.enabled) {
         const g = e.gradient;
@@ -490,7 +572,6 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
         if (e.patternType === 2) s.k(e.patternLines.length);
       }
       s.n(e.elevation ?? 0);
-      for (const p of e.paths) hatchPath(s, p);
       break;
     }
     case 'SOLID':
@@ -543,33 +624,28 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
   s.k(e.invisible ? 1 : 0);
   s.p(e.extrusion ?? Z);
   const pr = opt.props;
-  if (pr & PROP_COLOR) s.k(colorKey(e.color));
-  if (pr & PROP_LAYER) s.k(up(e.layer));
-  if (pr & PROP_LINETYPE) s.k(up(e.linetype || 'BYLAYER'));
-  if (pr & PROP_LTSCALE) s.n(e.ltscale ?? 1);
-  if (pr & PROP_LINEWEIGHT) s.k(e.lineweight);
-  if (pr & PROP_THICKNESS) s.n(e.thickness ?? 0);
-  if (pr & PROP_TRANSPARENCY) s.k(e.transparency);
-  return s.finish();
-}
-
-function edgeStart(e: HatchEdge): Vec2 {
-  switch (e.type) {
-    case 'line':
-      return e.start;
-    case 'arc':
-    case 'ellipse':
-      return e.center;
-    case 'spline':
-      return e.controlPoints[0] ?? e.fitPoints?.[0] ?? { x: 0, y: 0 };
+  const L = pr && top ? doc?.layers.get(tableKey(e.layer)) : undefined;
+  if (pr & PROP_COLOR) {
+    s.k(colorKey(e.color));
+    if (L && e.color.aci === 256 && e.color.rgb === undefined) s.k(colorKey(L.color));
   }
-}
-
-/** 두 수가 허용 오차 안인지(부동소수점 반올림 몇 단계는 봐준다) */
-export function near(a: number, b: number, tol: number): boolean {
-  if (a === b) return true;
-  if (a !== a) return b !== b;
-  return Math.abs(a - b) <= tol + 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+  if (pr & PROP_LAYER) s.k(up(e.layer));
+  if (pr & PROP_LINETYPE) {
+    const lt = up(e.linetype || 'BYLAYER');
+    s.k(lt);
+    if (L && lt === 'BYLAYER') s.k(up(L.linetype));
+  }
+  if (pr & PROP_LTSCALE) s.n(e.ltscale ?? 1);
+  if (pr & PROP_LINEWEIGHT) {
+    s.k(e.lineweight);
+    if (L && e.lineweight === -1) s.k(L.lineweight);
+  }
+  if (pr & PROP_THICKNESS) s.n(e.thickness ?? 0);
+  if (pr & PROP_TRANSPARENCY) {
+    s.k(e.transparency);
+    if (L && e.transparency === -1) s.k(L.transparency);
+  }
+  return s.finish();
 }
 
 /** 두 각도(도)가 원 위에서 허용 오차 안인지 */
@@ -579,12 +655,30 @@ export function nearAngle(a: number, b: number, tol: number): boolean {
   return d <= tol + 1e-12;
 }
 
-/** 열쇠가 같은 두 서명의 숫자·각도가 허용 오차 안인지(블록 내용은 따로) */
+/** 열쇠가 같은 두 서명의 숫자·각도·정점 줄·딸린 서명이 허용 오차 안에서 맞는지(블록 내용은 따로) */
 export function nearSignature(a: Signature, b: Signature, tol: number): boolean {
-  const an = a.nums;
-  const bn = b.nums;
-  if (an.length !== bn.length || a.angs.length !== b.angs.length) return false;
-  for (let i = 0; i < an.length; i++) if (!near(an[i]!, bn[i]!, tol)) return false;
+  if (!nearNums(a, b, tol) || a.angs.length !== b.angs.length) return false;
   for (let i = 0; i < a.angs.length; i++) if (!nearAngle(a.angs[i]!, b.angs[i]!, tol)) return false;
+  if (a.loop || b.loop) if (!a.loop || !b.loop || !nearLoop(a.loop, b.loop, tol)) return false;
+  if (a.subs || b.subs) {
+    if (!a.subs || !b.subs || a.subs.length !== b.subs.length) return false;
+    const pair = pairUp(a.subs, b.subs, tol, (x, y) => nearSignature(x, y, tol));
+    for (const j of pair) if (j < 0) return false;
+  }
+  return true;
+}
+
+function nearNums(a: Signature, b: Signature, tol: number): boolean {
+  const x = a.nums;
+  const y = b.nums;
+  if (x.length !== y.length) return false;
+  let i = 0;
+  if (a.flip && b.flip) {
+    // 두 끝점(각 세 수)을 그대로 또는 바꿔서
+    const at = (o: number) => near(x[0]!, y[o]!, tol) && near(x[1]!, y[o + 1]!, tol) && near(x[2]!, y[o + 2]!, tol) && near(x[3]!, y[3 - o]!, tol) && near(x[4]!, y[4 - o]!, tol) && near(x[5]!, y[5 - o]!, tol);
+    if (!at(0) && !at(3)) return false;
+    i = 6;
+  }
+  for (; i < x.length; i++) if (!near(x[i]!, y[i]!, tol)) return false;
   return true;
 }

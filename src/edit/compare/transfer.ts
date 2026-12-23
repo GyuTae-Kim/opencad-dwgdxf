@@ -3,7 +3,8 @@
  *
  * 스냅샷 도면에 넣는 비교 도면 객체의 정의는 붙여넣기(PASTECLIP)와 같은 정의 가져오기(app/pastedeps.ts copyDependencies —
  * 정의 복사기)로 넣는다: 없는 도면층·선종류·문자/치수/다중 지시선/테이블/여러 줄 스타일·블록을 함께(같은 이름이면 받는 도면의 것),
- * 익명 블록(*U, *D, *T …)은 늘 새 번호로(치수 그림처럼 이름이 파일마다 우연히 같기 때문이다). 613차 — 전에는 따로 셈한 계획
+ * 익명 블록(*U, *D, *T …)은 늘 새 번호로(치수 그림처럼 이름이 파일마다 우연히 같기 때문이다). 이름이 같고 내용이 다른 블록은
+ * 앞에 `_$0$_`를 붙인 새 이름으로(importNaming, 762차 — 전에는 받는 도면의 정의를 써서 바뀐 모양이 오지 않았다). 613차 — 전에는 따로 셈한 계획
  * (planImport)으로 도면층·선종류·문자/치수 스타일·블록만 넣어 다중 지시선·여러 줄 스타일과 치수 스타일의 문자 스타일(DIMTXSTY)이
  * 스냅샷 도면 표에 없는 이름·핸들을 가리켰다.
  */
@@ -15,6 +16,9 @@ import { parseCompareColor } from './settings';
 import { packLw } from '../../core/lwpoly';
 import { applyOps } from '../session';
 import { copyDependencies } from '../../app/pastedeps';
+import { type CopierNaming, isArrowBlock } from '../layertools/clone';
+import { DrawingComparer, hiddenLayers } from './match';
+import { DEFAULT_OPTIONS } from './signature';
 
 /** 객체를 새로 넣을 수 있게: 핸들·확장 사전·반응자·원본 바이트를 지운다(속성 포함) */
 export function stripEntity<T extends Entity>(e: T): T {
@@ -73,6 +77,35 @@ export function handleAllocator(doc: CadDocument): { next: () => string; commit:
   };
 }
 
+/**
+ * 비교 도면(src)의 블록을 들일 때의 이름: 받는 도면(dst)에 같은 이름이 있고 내용이 다르면 `_$0$_이름`(AutoCAD 도움말
+ * 「COMPAREIMPORT」의 예 — chair가 _$0$_chair로), 그 이름도 다른 내용으로 있으면 번호를 올린다. 내용이 같거나 앞서 들인 것이 같으면
+ * 그 정의를 쓴다(정한 것 — 도움말은 내용이 같은 때를 적지 않는다). 내용은 해치와 특성까지 본다. renamed는 이름을 바꾼 블록.
+ */
+export function importNaming(src: CadDocument, dst: CadDocument, tolerance = DEFAULT_OPTIONS.tolerance): CopierNaming & { readonly renamed: Map<string, string> } {
+  const cmp = new DrawingComparer(src, dst, { tolerance, text: true, hatch: true, props: 127 });
+  const renamed = new Map<string, string>();
+  return {
+    renamed,
+    rename(kind, name) {
+      const key = tableKey(name);
+      const def = kind === 'block' ? src.blocks.get(key) : undefined;
+      if (!def || def.flags & 4 || isArrowBlock(name) || !dst.blocks.has(key)) return name;
+      const done = renamed.get(key);
+      if (done) return done;
+      if (cmp.blockEqual(key, key)) return name;
+      for (let n = 0; ; n++) {
+        const to = `_$${n}$_${def.name}`;
+        const k = tableKey(to);
+        // 비교 도면이 스스로 쓰는 이름은 비운다
+        if (dst.blocks.has(k) ? !cmp.blockEqual(key, k) : src.blocks.has(k)) continue;
+        renamed.set(key, to);
+        return to;
+      }
+    },
+  };
+}
+
 /** 비교 색상 글 → 도면층 색 */
 export function layerColor(text: string, fallbackAci: number): CadColor {
   const c = parseCompareColor(text);
@@ -103,7 +136,8 @@ export interface SnapshotInput {
 /**
  * 스냅샷 도면: 현재 도면의 사본에서 모형 공간 객체를 "현재 도면에서만"·"차이 없음" 도면층으로, 비교 도면에만 있는
  * 객체를 붙여넣기처럼 가져와 "비교 도면에서만" 도면층으로, 구름을 "구름형 리비전" 도면층으로 옮긴다.
- * 객체 색은 ByLayer(도면층 색 = 비교 색상). 블록 안 객체는 원래 색을 지킨다.
+ * 객체 색은 ByLayer(도면층 색 = 비교 색상). 블록 안 객체는 원래 색을 지킨다. 끄거나 동결한 도면층의 객체는 비교하지 않았으니
+ * 그 도면층에 그대로 둔다(보이지 않는 채로 — 762차).
  */
 export function buildSnapshot(inp: SnapshotInput): { doc: CadDocument; counts: { current: number; common: number; compare: number; clouds: number } } {
   const doc = structuredClone(inp.current);
@@ -132,8 +166,9 @@ export function buildSnapshot(inp: SnapshotInput): { doc: CadDocument; counts: {
     e.color = { aci: 256 };
     delete e.dwgRaw;
   };
+  const hidden = hiddenLayers(inp.current, inp.compare);
   for (const e of ms.entities) {
-    if (e.type === 'VIEWPORT') continue;
+    if (e.type === 'VIEWPORT' || hidden?.(e.layer)) continue;
     const cur = onlyCur.has(e.handle);
     byLayer(e, cur ? SNAPSHOT_LAYERS.current : SNAPSHOT_LAYERS.common);
     if (cur) counts.current++;
@@ -144,7 +179,7 @@ export function buildSnapshot(inp: SnapshotInput): { doc: CadDocument; counts: {
   const src = inp.compare.blocks.get(MODEL_SPACE)?.entities ?? [];
   const list = src.filter((e) => want.has(e.handle)).map((e) => stripEntity(structuredClone(e)));
   // 붙여넣기와 같은 정의 가져오기를 이 문서에 바로 넣는다(list는 이 도면의 이름·핸들을 가리키게 바뀐다 — 613차)
-  applyOps(doc, copyDependencies(inp.compare, doc, list, ms.recordHandle, alloc.next));
+  applyOps(doc, copyDependencies(inp.compare, doc, list, ms.recordHandle, alloc.next, importNaming(inp.compare, doc)));
   for (const e of list) {
     e.handle = alloc.next();
     e.owner = ms.recordHandle;

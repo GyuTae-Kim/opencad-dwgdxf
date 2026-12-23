@@ -29,8 +29,8 @@ export interface VariantHost {
 
 /** 문서 하나가 둘 수 있는 변형 장면 수 */
 const MAX_VARIANTS = 8;
-/** 이보다 객체가 많은 모형은 변형을 만들지 않는다(메모리) */
-const MAX_ENTITIES = 300_000;
+/** 이보다 객체가 많은 모형은 변형을 만들지 않는다(메모리). 외부 참조도 같다(xreflt.ts) */
+export const MAX_ENTITIES = 300_000;
 
 export interface LtVariant {
   scene: SpaceScene;
@@ -101,6 +101,9 @@ function infoOf(st: DocState): AnnoInfo {
   }
   return a;
 }
+
+/** 모형 탭의 무늬 선에 걸린 배율(MSLTSCALE × 주석 축척) */
+export const modelLt = (st: DocState): number => infoOf(st).lt;
 
 /** 변형의 선종류 배율을 워커 · 장면에 줄 값(모형 장면과 같으면 없음) */
 export function specLt(st: DocState, s: VariantSpec): number | undefined {
