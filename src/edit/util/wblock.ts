@@ -11,6 +11,7 @@ import { isLayoutBlock } from '../session';
 import { affTranslate } from '../geom/math';
 import { transformEntity } from '../geom/transform';
 import { boundsOf } from '../geom/query';
+import { drawOrder } from '../draworder';
 import { maxHandle } from './audit';
 import { groupDictionary } from './groups';
 import { ft } from '../../app/filetext';
@@ -47,7 +48,8 @@ export function buildWblockDocument(src: CadDocument, source: WblockSource, opt:
       const def = out.blocks.get(k);
       if (!def || isLayoutBlock(k)) throw new Error(`블록 "${ft(source.name)}"이(가) 없습니다.`);
       base = { ...def.basePoint };
-      list = def.entities;
+      // 블록의 그리기 순서 표는 블록과 함께 사라진다: 그리는 차례로(764차)
+      list = drawOrder(out, k, def.entities);
       out.blocks.delete(k);
       out.blockRecords.delete(k);
       if (opt.insUnits === undefined) opt = { ...opt, insUnits: src.blockRecords.get(k)?.insertUnits };

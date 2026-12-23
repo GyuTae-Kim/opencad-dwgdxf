@@ -26,6 +26,7 @@ import { sameTags } from '../assocnet/tags';
 import { type ArrayItem, type ArrayParams, type ArrayState, MAX_ITEMS, MAX_REMOVED, MAX_REPLACED } from './types';
 import { relinkClonedColumns } from '../util/mtextcols';
 import { noteLeaderCopy, relinkLeaderCopies } from '../util/leadercopy';
+import { noteCarry } from '../util/carry';
 
 export interface BuildEnv {
   doc: CadDocument;
@@ -89,6 +90,7 @@ export function blockCopies(env: BuildEnv, list: readonly Entity[], m: Affine): 
       sources.push(x.handle);
       // 지시선 주석(340 ↔ 주석 반응자): 새 핸들을 주기 전에 원본 핸들을 적어 둔다(161차)
       noteLeaderCopy(c);
+      noteCarry(c, e);
       c.handle = env.newHandle();
       delete c.xdict;
       delete c.reactors;
@@ -347,7 +349,11 @@ export function regenerateOps(env: BuildEnv, info: ArrayInfo, next: ArrayState, 
     const before = doc.blocks.get(key);
     if (!before) return { error: '원본 블록이 없습니다.' };
     const rec = doc.blockRecords.get(key);
-    const ents = c.entities.map((e) => ({ ...e, owner: rec?.handle ?? before.recordHandle }) as Entity);
+    const ents = c.entities.map((e) => {
+      const n = { ...e, owner: rec?.handle ?? before.recordHandle } as Entity;
+      noteCarry(n, e);
+      return n;
+    });
     ops.push({ kind: 'blockDef', key, before, after: { ...before, entities: ents } });
   }
   // 배열 블록: 같은 블록을 쓰는 다른 참조가 있으면
@@ -361,6 +367,7 @@ export function regenerateOps(env: BuildEnv, info: ArrayInfo, next: ArrayState, 
       dupName,
       info.def.entities.map((e) => {
         const c = cloneEntity(e);
+        noteCarry(c, e);
         c.handle = env.newHandle();
         delete c.reactors;
         delete c.xdict;

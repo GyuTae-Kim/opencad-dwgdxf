@@ -16,6 +16,8 @@ import { transformEntity } from '../geom/transform';
 import { type Affine, affInv, affMul, affRotate, affScale, affTranslate } from '../geom/math';
 import { allocBlockName } from '../geom/types';
 import { attribValues, buildAttribs } from '../util/blockutil';
+import { drawOrder, sortentsTable } from '../draworder';
+import { noteCarry } from '../util/carry';
 import { attribHeightK, spaceAnnoFactor } from '../annoscale/attrib';
 import { ScaleIndex } from '../annoscale/represent';
 import { BTAG_APP, ETAG_APP, readDefinition } from './definition';
@@ -373,8 +375,16 @@ function representation(doc: CadDocument, ref: DynRef, ev: DynEval, newHandle: (
   const recH = newHandle();
   const map = new Map<string, string>();
   const ents: Entity[] = [];
-  for (const it of [...ev.items, ...ev.copies]) {
+  const items = [...ev.items, ...ev.copies];
+  // 정의에 그리기 순서 표가 있으면 그 차례로(새 블록에는 표가 없다 — 764차)
+  if (sortentsTable(doc, ref.def.key)) {
+    const at = new Map(drawOrder(doc, ref.def.key).map((e, i) => [e.handle.toUpperCase(), i]));
+    const rank = (it: (typeof items)[number]) => (it.copy ? at.size : 0) + (at.get(it.entity.handle.toUpperCase()) ?? 0);
+    items.sort((a, b) => rank(a) - rank(b));
+  }
+  for (const it of items) {
     const e = cloneEntity(it.entity);
+    noteCarry(e, it.entity);
     const h = newHandle();
     if (!it.copy) map.set(it.entity.handle.toUpperCase(), h);
     e.handle = h;

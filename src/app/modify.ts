@@ -76,6 +76,10 @@ import { expandBudget } from '../core/limits';
 import { MSG } from '../edit/geom/types';
 import { relinkClonedColumns, relinkColumnCopies } from '../edit/util/mtextcols';
 import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
+import { copySourceOf } from '../edit/geom/query';
+import { handlesInDrawOrder } from '../edit/draworder';
+import { type ObjectSource, carryObjects, noteCarry } from '../edit/util/carry';
+import { installCarryHook } from './carry';
 import { columnGripEdit } from './mtextcols-grips';
 import { ft } from './filetext';
 import { ScaleIndex, explodeView } from '../edit/annoscale/represent';
@@ -206,6 +210,33 @@ function prepareNew(st: DocState, e: Entity, ownerHandle: string | undefined): v
       delete a.reactors;
       delete a.dwgRaw;
     }
+}
+
+/**
+ * 더할 객체들. 한 번에 복사한 묶음(같은 원본이 다시 나올 때까지) 안에서는 원본을 그리는 차례로 — 고른 차례대로 넣으면 뒤에 있던 가림막·해치의
+ * 사본이 글자의 사본을 덮었다(764차). 복사가 아닌 새 객체는 만든 차례 그대로
+ */
+function addsInDrawOrder(st: DocState, results: readonly EditResult[]): Entity[] {
+  const all = results.flatMap((r) => r.add ?? []);
+  const out: Entity[] = [];
+  let run = new Map<string, Entity>();
+  const flush = () => {
+    for (const h of handlesInDrawOrder(st.doc, st.space, [...run.keys()], (x) => st.session.ownerIndex(x))) out.push(run.get(h)!);
+    run = new Map();
+  };
+  for (const e of all) {
+    const h = copySourceOf(e)?.handle;
+    // 지금 공간에 있는 원본만(붙여넣기는 복사할 때 차례를 맞춰 둔다)
+    if (!h || st.session.ownerOf(h) !== st.space) {
+      flush();
+      out.push(e);
+      continue;
+    }
+    if (run.has(h)) flush();
+    run.set(h, e);
+  }
+  flush();
+  return out;
 }
 
 /** 결과의 블록 정의에 이 편집에서 쓸 이름을 정한다(번호 없는 익명 블록 이름이면 문서와 이 편집에 없는 번호를 붙인다) */
@@ -472,24 +503,24 @@ function planResults(app: App, ctx: CommandContext, results: EditResult[], label
   const paper = /^\*PAPER_SPACE/i.test(st.space) ? true : undefined;
   let addedMText: Entity[] | null = null;
   let addedLeader = false;
-  for (const r of results)
-    for (const e of r.add ?? []) {
-      fixBlock(e);
-      // 놓일 자리(소유 블록·도면 공간 표지)를 치수 그림보다 먼저: 그림 문자가 모형 공간 치수의 음수 DIMLFAC만 1로 쓴다
-      // (edit/dim/vars.ts measureVars — 전에는 자리 없이 그려 도면 공간 QDIM·DIMJOGGED·붙여 넣기도 1을 썼다)
-      if (block?.recordHandle) e.owner = block.recordHandle;
-      e.paperSpace = paper;
-      regen(e, undefined);
-      prepareNew(st, e, block?.recordHandle);
-      ops.push({ kind: 'add', block: st.space, entity: e });
-      out.added.push(e.handle);
-      if (e.type === 'MTEXT') (addedMText ??= []).push(e);
-      else if (e.type === 'LEADER') addedLeader = true;
-    }
+  const adds = addsInDrawOrder(st, results);
+  for (const e of adds) {
+    fixBlock(e);
+    // 놓일 자리(소유 블록·도면 공간 표지)를 치수 그림보다 먼저: 그림 문자가 모형 공간 치수의 음수 DIMLFAC만 1로 쓴다
+    // (edit/dim/vars.ts measureVars — 전에는 자리 없이 그려 도면 공간 QDIM·DIMJOGGED·붙여 넣기도 1을 썼다)
+    if (block?.recordHandle) e.owner = block.recordHandle;
+    e.paperSpace = paper;
+    regen(e, undefined);
+    prepareNew(st, e, block?.recordHandle);
+    ops.push({ kind: 'add', block: st.space, entity: e });
+    out.added.push(e.handle);
+    if (e.type === 'MTEXT') (addedMText ??= []).push(e);
+    else if (e.type === 'LEADER') addedLeader = true;
+  }
   // 여러 단 MTEXT를 묶음째 복사했으면 새 단끼리 잇는다(AutoCAD에서는 여러 단 문자가 객체 하나라 복사본도 한 묶음이다)
   if (addedMText) relinkColumnCopies(addedMText);
   // 지시선과 주석을 함께 복사했으면 복사본끼리 잇고, 지시선만 복사했으면 주석 연결을 뗀다(Autodesk "Leader Associativity" — 160차)
-  if (addedLeader) relinkLeaderCopies(results.flatMap((r) => r.add ?? []));
+  if (addedLeader) relinkLeaderCopies(adds);
   if (!opt.quiet) {
     const msgs = new Set(results.map((r) => r.message).filter((m): m is string => !!m));
     for (const m of msgs) ctx.print(m);
@@ -687,6 +718,8 @@ interface Clip {
   base: Pt;
   /** 객체마다 원본 도면의 주석 축척 표현(주석이 아니면 null — 다른 도면에 붙일 때 들여옴, 666차) */
   scales: (ClipScales | null)[];
+  /** 확장 사전 아래 객체(자르기·동적 블록 값·필드 — 복사한 때 것, 764차) */
+  objects: ObjectSource;
 }
 let clipboard: Clip | null = null;
 
@@ -724,10 +757,12 @@ function extentsOf(app: App, hs: readonly string[]): [number, number, number, nu
 /**
  * 다른 도면에서 붙여 넣을 때 없는 도면층·선종류·스타일(문자·치수·다중 지시선·테이블·여러 줄)·블록을 함께 가져온다(pastedeps.ts).
  * 익명 블록(*D·*U·*T …)은 이 도면의 같은 이름과 겹치지 않게 새 번호로 옮긴다. list의 객체는 이 도면의 이름을 가리키게 바뀐다.
- * naming은 비교 가져오기(COMPAREIMPORT)만 준다
+ * naming은 비교 가져오기(COMPAREIMPORT)만 준다. from = list의 원본(같은 차례)과 그 확장 사전 아래 객체 — 붙인 객체가 자르기 등을 받는다(764차)
  */
-export function importDependencies(st: DocState, src: CadDocument, list: Entity[], naming?: CopierNaming): EditOp[] {
-  return pasteDependencies(st, src, list, naming);
+export function importDependencies(st: DocState, src: CadDocument, list: Entity[], naming?: CopierNaming, from?: { readonly entities: readonly Entity[]; readonly objects: ObjectSource }): EditOp[] {
+  const ops = pasteDependencies(st, src, list, naming);
+  if (from) list.forEach((e, i) => noteCarry(e, from.entities[i]!, from.objects, src !== st.doc));
+  return ops;
 }
 
 // ---------------------------------------------------------------------------
@@ -745,6 +780,7 @@ function closeArc(e: Entity): EditResult | null {
 }
 
 export function registerModifyCommands(app: App): void {
+  installCarryHook(app);
   // ------------------------------------------------------------- MOVE
   app.register({
     name: 'MOVE',
@@ -2371,8 +2407,8 @@ export function registerModifyCommands(app: App): void {
       const ext = extentsOf(app, hs);
       base = ext ? { x: ext[0], y: ext[1] } : { x: 0, y: 0 };
     }
-    const src = hs.map((h) => st.doc.entityIndex.get(h)!);
-    clipboard = { doc: st.doc, base, entities: src.map((e) => cloneEntity(e)), scales: clipScalesOf(st.doc, src) };
+    const src = handlesInDrawOrder(st.doc, st.space, hs, (h) => st.session.ownerIndex(h)).map((h) => st.doc.entityIndex.get(h)!);
+    clipboard = { doc: st.doc, base, entities: src.map((e) => cloneEntity(e)), scales: clipScalesOf(st.doc, src), objects: carryObjects(st.doc.objects, src) };
     if (cut) {
       st.selection.clear();
       commitResults(app, ctx, [{ remove: hs }], 'CUTCLIP');
@@ -2402,7 +2438,7 @@ export function registerModifyCommands(app: App): void {
       const f = pasteUnits(st, clip, ctx);
       const d: Affine = [f, 0, 0, f, r.point.x - f * clip.base.x, r.point.y - f * clip.base.y];
       const list = clip.entities.map((e) => cloneEntity(e));
-      const deps = importDependencies(st, clip.doc, list);
+      const deps = importDependencies(st, clip.doc, list, undefined, clip);
       if (deps.length) st.session.commit({ label: 'PASTECLIP', ops: deps, group: ctx.group });
       const results: EditResult[] = list.map((e) => copyEntity(e, d, st.doc));
       st.selection.clear();
@@ -2429,7 +2465,7 @@ export function registerModifyCommands(app: App): void {
       // 원래 좌표도 실제 크기로: 단위가 다르면 원점에서 그 비율(미터 도면의 (3, 2)는 mm 도면의 (3000, 2000))
       const f = pasteUnits(st, clip, ctx);
       const list = clip.entities.map((e) => cloneEntity(e));
-      const deps = importDependencies(st, clip.doc, list);
+      const deps = importDependencies(st, clip.doc, list, undefined, clip);
       if (deps.length) st.session.commit({ label: 'PASTEORIG', ops: deps, group: ctx.group });
       st.selection.clear();
       const a = pasteWithScales(app, st, { doc: clip.doc, entities: list, scales: clip.scales }, 'PASTEORIG', ctx.group, () => commitResults(app, ctx, list.map((e) => copyEntity(e, [f, 0, 0, f, 0, 0], st.doc)), 'PASTEORIG'));
@@ -2453,7 +2489,7 @@ export function registerModifyCommands(app: App): void {
       const r = await ctx.getPoint('삽입점 지정:', { ghost: (p) => (pg ? pg.at(translate(p.x - clip.base.x, p.y - clip.base.y)) : []) });
       if (!('point' in r)) return;
       const list = clip.entities.map((e) => cloneEntity(e));
-      const deps = importDependencies(st, clip.doc, list);
+      const deps = importDependencies(st, clip.doc, list, undefined, clip);
       const name = pasteAsBlock(app, st, list, clip.base, r.point, { deps, group: ctx.group, clip, scale: pasteUnits(st, clip, ctx) });
       ctx.print(`블록 "${ft(name)}"(객체 ${list.length}개)으로 붙여 넣었습니다.`);
     },

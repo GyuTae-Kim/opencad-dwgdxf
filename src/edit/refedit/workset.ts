@@ -15,6 +15,8 @@ import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity, HeaderVal
 import { normalizeHandle, tableKey } from '../../core/model';
 import { maxHandle } from '../util/audit';
 import { blockReaches } from '../util/blockutil';
+import { drawOrder } from '../draworder';
+import { noteCarry } from '../util/carry';
 import type { EditOp } from '../session';
 import type { Importer } from './names';
 import { canCrossDocs } from './names';
@@ -127,7 +129,7 @@ export function openWorkingSet(target: RefTarget, opt: OpenOptions): OpenResult 
   let hiddenAttdefs = 0;
   const workOf = new Map<string, string>();
   const imp = opt.importer;
-  for (const e of def.entities) {
+  for (const e of drawOrder(target.doc, target.key, def.entities)) {
     if (e.type === 'ATTDEF' && !opt.attdefs) {
       hiddenAttdefs++;
       continue;
@@ -159,6 +161,7 @@ export function openWorkingSet(target: RefTarget, opt: OpenOptions): OpenResult 
         if ((c.type === 'DIMENSION' || c.type === 'ACAD_TABLE') && c.block === b.name) c.block = r.name;
       }
     }
+    if (!imp) noteCarry(c, e);
     own(c, opt.newHandle(), ownerHandle, opt.newHandle);
     delete c.paperSpace;
     copies.push(c);
@@ -172,11 +175,14 @@ export function openWorkingSet(target: RefTarget, opt: OpenOptions): OpenResult 
   // 연관 해치의 경계는 사본끼리 잇는다
   for (const c of copies) hatchSources(c, (h) => workOf.get(h));
   for (const c of copies) {
-    snapshot.set(c.handle, JSON.stringify(c));
+    snapshot.set(c.handle, looks(c));
     addOps.push({ kind: 'add', block: opt.space, entity: c });
   }
   return { ops: [...tableOps, ...addOps], copies, origin, snapshot, skipped, hiddenAttdefs, createdBlocks };
 }
+
+/** 바뀜을 견줄 모양. 확장 사전은 넣을 때 새것을 받으므로 뺀다(저장하면 원래 객체의 사전이 돌아온다) */
+const looks = (e: Entity): string => JSON.stringify({ ...e, xdict: undefined });
 
 export interface SaveInput {
   target: RefTarget;
@@ -240,7 +246,7 @@ export function planSave(inp: SaveInput): SavePlan {
   let changed = 0;
   let added = 0;
   for (const it of items) {
-    if (it.orig && inp.snapshot.get(it.work.handle) === JSON.stringify(it.work)) {
+    if (it.orig && inp.snapshot.get(it.work.handle) === looks(it.work)) {
       it.out = it.orig;
       defHandleOf.set(normalizeHandle(it.work.handle), it.orig.handle);
       kept++;

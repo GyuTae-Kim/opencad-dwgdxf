@@ -79,6 +79,8 @@
   "tests/app/concurrent436.test.ts": 1040,
   "tests/app/consistent432.test.ts": 2103,
   "tests/app/context427.test.ts": 10404,
+  "tests/app/copycarry764.test.ts": 2200,
+  "tests/app/copykeep764.test.ts": 3600,
   "tests/app/counttable750.test.ts": 700,
   "tests/app/dcvalues562.test.ts": 433,
   "tests/app/defpoints609.test.ts": 208,

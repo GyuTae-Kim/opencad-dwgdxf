@@ -14,6 +14,7 @@ import { type SsxFilter, type SsxKey, SSX_LABEL, getselSelect, ssxFilterLines, s
 import { type NestChain, nestedCopy, xdataApps, xdataLines, xlistRows } from '../edit/express/xlist';
 import { gatteChanges, knownTags, referenceName, referencesOf } from '../edit/express/gatte';
 import type { EditOp } from '../edit/session';
+import { noteCarry } from '../edit/util/carry';
 import type { App, Command, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { commitResults } from './modify';
@@ -349,9 +350,10 @@ async function runNcopy(app: App, ctx: CommandContext): Promise<void> {
   if (!copies.length) return;
   const moved = (dx: number, dy: number): Entity[] =>
     copies.map((c) => {
-      if (!dx && !dy) return structuredClone(c);
-      const r = transformEntity(c, affTranslate(dx, dy), doc);
-      return { ...(r.replace?.[0] ?? r.add?.[0] ?? c), handle: '' } as Entity;
+      const r = dx || dy ? transformEntity(c, affTranslate(dx, dy), doc) : null;
+      const n = r ? ({ ...(r.replace?.[0] ?? r.add?.[0] ?? c), handle: '' } as Entity) : structuredClone(c);
+      noteCarry(n, c);
+      return n;
     });
   // 이름(도면층·스타일 …)을 먼저 만든다
   const commitImports = () => {

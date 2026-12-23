@@ -7,6 +7,10 @@ import { MODEL_SPACE, entityDefaults, normalizeHandle, tableKey } from '../core/
 import type { EditOp } from '../edit/session';
 import { cloneEntity } from '../edit/session';
 import { relinkClip } from '../edit/geom/vpframe';
+import { layoutDrawOrder } from '../edit/draworder';
+import { noteCarry } from '../edit/util/carry';
+import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
+import { relinkClonedColumns } from '../edit/util/mtextcols';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { paperInfo } from './scene';
@@ -122,6 +126,9 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
     const to = new Map<string, string>();
     ents = entities.map((e) => {
       const c = cloneEntity(e);
+      // 지시선 주석·여러 단 MTEXT·딸린 것(자르기 등)은 블록 만들기처럼 사본끼리 잇고 새로 준다(764차)
+      noteLeaderCopy(c);
+      noteCarry(c, e);
       c.handle = s.newHandle();
       if (e.handle) to.set(normalizeHandle(e.handle), c.handle);
       c.owner = recordHandle;
@@ -130,9 +137,18 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
       delete (c as { dwgRaw?: unknown }).dwgRaw;
       // 이미지 반응자는 이미지마다 하나다(159차)
       if (c.type === 'IMAGE' || c.type === 'WIPEOUT') delete c.imageDefReactor;
-      if (c.type === 'INSERT') for (const a of c.attribs) a.handle = s.newHandle();
+      if (c.type === 'INSERT')
+        for (const a of c.attribs) {
+          a.handle = s.newHandle();
+          a.owner = c.handle;
+          delete a.xdict;
+          delete a.reactors;
+          delete (a as { dwgRaw?: unknown }).dwgRaw;
+        }
       return c;
     });
+    relinkClonedColumns(ents, entities.map((e) => e.handle));
+    relinkLeaderCopies(ents);
     // 다각형 뷰포트는 복사한 배치의 경계를 따른다(755차 — 전에는 원본 배치의 경계를 가리켜, 그것을 옮기거나 지우면 이 배치의 뷰포트도 바뀌었다)
     for (const c of ents) if (c.type === 'VIEWPORT') relinkClip(c, (h) => to.get(h));
   } else {
@@ -268,7 +284,7 @@ export function registerLayoutCommands(app: App): void {
             return;
           }
           const srcBlock = st.doc.blocks.get(tableKey(src.blockName));
-          const { ops } = createLayoutOps(app, st, name, structuredClone(src.plot), srcBlock?.entities ?? []);
+          const { ops } = createLayoutOps(app, st, name, structuredClone(src.plot), srcBlock ? layoutDrawOrder(st.doc, srcBlock) : []);
           st.session.commit({ label: 'LAYOUT', ops });
           ctx.print(`배치 "${ft(src.name)}"을(를) "${ft(name)}"(으)로 복사했습니다.`);
           return;
@@ -385,7 +401,7 @@ async function moveOrCopyLayout(app: App, ctx: CommandContext, arg?: string): Pr
     const name = copyLayoutName(st, src.name);
     const srcBlock = st.doc.blocks.get(srcKey);
     await app.edits.flush(st);
-    const { ops, layout } = createLayoutOps(app, st, name, structuredClone(src.plot), srcBlock?.entities ?? []);
+    const { ops, layout } = createLayoutOps(app, st, name, structuredClone(src.plot), srcBlock ? layoutDrawOrder(st.doc, srcBlock) : []);
     const newKey = tableKey(layout.blockName);
     const order = keys.slice();
     const at = beforeKey ? order.indexOf(beforeKey) : order.length;

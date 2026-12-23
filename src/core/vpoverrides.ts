@@ -4,7 +4,8 @@
  * {뷰포트 핸들 335, 값} 쌍으로 들어 있다(형식은 ezdxf 문서로 확인).
  * 색·선가중치·투명도는 그 뷰포트의 도면층 상태로 바꿔 그린다. 선종류 재지정은 장면을 다시 만들어야 해서 아직 쓰지 않는다.
  */
-import type { CadDocument, DictionaryObject, XRecordObject } from './model';
+import type { CadDocument, DictionaryObject, RawTag, XRecordObject } from './model';
+import { normalizeHandle } from './model';
 import { ACI_RGB } from './color';
 
 export interface LayerOverride {
@@ -27,6 +28,39 @@ const KEYS: [string, number, keyof LayerOverride][] = [
 ];
 
 type Table = Map<string, Map<string, LayerOverride>>;
+
+/**
+ * 복사한 뷰포트에 원본의 도면층 재지정을 준다(764차 — 배치나 뷰포트를 복사하면 그 뷰포트에서만 바꾼 색·선가중치가 도면층의 것으로 돌아갔다).
+ * copies = 원본 뷰포트 핸들 → 사본 핸들들. 고친 XRECORD마다 [열쇠, 옛것, 새것]
+ */
+export function copyViewportOverrides(doc: CadDocument, copies: ReadonlyMap<string, readonly string[]>): [string, XRecordObject, XRecordObject][] {
+  const out: [string, XRecordObject, XRecordObject][] = [];
+  for (const layer of doc.layers.values()) {
+    const xd = layer.xdict ? (doc.objects.get(layer.xdict) as DictionaryObject | undefined) : undefined;
+    if (!xd?.entries) continue;
+    for (const [name] of KEYS) {
+      const h = xd.entries.get(name);
+      const xr = h ? (doc.objects.get(h) as XRecordObject | undefined) : undefined;
+      if (!h || xr?.type !== 'XRECORD') continue;
+      const more: RawTag[] = [];
+      xr.data.forEach((t, i) => {
+        const to = t.code === 335 ? copies.get(normalizeHandle(t.value)) : undefined;
+        if (!to) return;
+        // 묶음({ADSK_LYR_…_OVERRIDE … })째로. 묶음 표지가 없으면 핸들과 값만
+        const open = xr.data[i - 1]?.code === 102;
+        let end = i + 1;
+        while (open && end < xr.data.length - 1 && xr.data[end]!.code !== 102) end++;
+        const part = xr.data.slice(open ? i - 1 : i, end + 1);
+        for (const v of to) for (const x of part) more.push(x === t ? { code: 335, value: v } : x);
+      });
+      if (!more.length) continue;
+      const after = { ...xr, data: xr.data.concat(more) };
+      delete after.dwgRaw;
+      out.push([h, xr, after]);
+    }
+  }
+  return out;
+}
 const cache = new WeakMap<CadDocument, { deps: unknown[]; table: Table }>();
 
 /**

@@ -12,6 +12,8 @@ import { cloneEntity } from '../edit/session';
 import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
 import { relinkClonedColumns } from '../edit/util/mtextcols';
 import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
+import { handlesInDrawOrder } from '../edit/draworder';
+import { noteCarry } from '../edit/util/carry';
 import type { App, CommandContext } from './app';
 import { currentProps } from './draw';
 import { unlockedOnly } from './layers';
@@ -99,7 +101,9 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
   const block = doc.blocks.get(space)!;
   if (tableKey(block.name) === key) return { error: `블록 "${ft(name)}"을(를) 편집하는 중에는 재정의할 수 없습니다.` };
   const order = new Map(block.entities.map((e, i) => [e.handle, i]));
-  const chosen = spec.handles.filter((x) => st.session.ownerOf(x) === space && order.has(x)).sort((a, b) => order.get(a)! - order.get(b)!);
+  let chosen = spec.handles.filter((x) => st.session.ownerOf(x) === space && order.has(x));
+  // 블록 안에는 공간의 그리기 순서 표가 없으므로 그리는 차례대로 넣는다(764차)
+  chosen = handlesInDrawOrder(doc, space, chosen, (x) => order.get(x)!);
   // 자기 참조(중첩 포함)
   for (const hd of chosen) {
     const e = doc.entityIndex.get(hd);
@@ -108,7 +112,7 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
   const oldRec = doc.blockRecords.get(key) ?? null;
   const recordHandle = oldRec?.handle ?? old?.recordHandle ?? st.session.newHandle();
   const ops: EditOp[] = [];
-  const removeOps: EditOp[] = [];
+  const removeOps: { kind: 'remove'; block: string; entity: Entity; index: number }[] = [];
   const ents: Entity[] = [];
   for (const hd of chosen) {
     const e = doc.entityIndex.get(hd)!;
@@ -119,6 +123,7 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
     } else {
       // 지시선 주석(340 ↔ 주석 반응자): 새 핸들을 주기 전에 원본 핸들을 적어 둔다(161차)
       noteLeaderCopy(c);
+      noteCarry(c, e);
       c.handle = st.session.newHandle();
       delete c.xdict;
       delete c.reactors;
@@ -143,7 +148,7 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
     relinkLeaderCopies(ents);
   }
   // 지우기는 뒤에서부터(앞 객체를 지워도 뒤 번호가 맞게)
-  pushAll(ops, removeOps.reverse());
+  pushAll(ops, removeOps.sort((a, b) => b.index - a.index));
   const hasAtt = ents.some((e) => e.type === 'ATTDEF');
   const units = spec.units ?? (Number(doc.header.get('$INSUNITS') ?? 0) || 0);
   const record: BlockRecord = oldRec

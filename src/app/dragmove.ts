@@ -9,6 +9,8 @@
  */
 import { copyEntity, transformEntity } from '../edit/geom';
 import { cloneEntity } from '../edit/session';
+import { handlesInDrawOrder } from '../edit/draworder';
+import { noteCarry } from '../edit/util/carry';
 import type { App, CommandContext } from './app';
 import { unlockedOnly } from './layers';
 import type { MenuItem } from './ui/dom';
@@ -112,7 +114,11 @@ export function dropMenuItems(act: (a: DropAction) => void): MenuItem[] {
 export async function pasteDragAsBlock(app: App, handles: readonly string[], base: Pt, at: Pt): Promise<string | null> {
   const st = app.active;
   if (!st) return null;
-  const list = handles.map((h) => st.doc.entityIndex.get(h)).filter((e) => !!e).map((e) => cloneEntity(e!));
+  const list = handlesInDrawOrder(st.doc, st.space, [...handles], (h) => st.session.ownerIndex(h)).map((h) => st.doc.entityIndex.get(h)).filter((e) => !!e).map((e) => {
+    const c = cloneEntity(e!);
+    noteCarry(c, e!);
+    return c;
+  });
   if (!list.length) return null;
   const { pasteAsBlock } = await import('./modify');
   if (app.active !== st) return null;

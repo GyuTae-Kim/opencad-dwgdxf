@@ -12,6 +12,7 @@ import { type ArrayInfo, arrayPath, expectedItems, looksLikeArray } from '../edi
 import { type ArrayKind, type ArrayParams, type ArrayState, KIND_LABEL, MAX_ITEMS, cloneState, parseKey } from '../edit/assocarray/types';
 import { type PathArraySpec, startTangentAngle } from '../edit/arraypath';
 import { boundsOf } from '../edit/geom/query';
+import { handlesInDrawOrder } from '../edit/draworder';
 import { type Path, pathStart } from '../edit/geom/curve';
 import { entityPath } from '../edit/geom/path';
 import { type Affine, affApply, affInv, affMul, affRotate, affTranslate } from '../edit/geom/math';
@@ -91,7 +92,7 @@ function extentsCenter(app: App, handles: readonly string[], list: readonly Enti
 export function createAssocArray(app: App, ctx: CommandContext, req: AssocRequest, label: string, opt: { quiet?: boolean } = {}): string | null {
   const st = app.active!;
   const doc = st.doc;
-  const sources = req.handles.map((h) => doc.entityIndex.get(h)).filter((e): e is Entity => !!e);
+  const sources = handlesInDrawOrder(doc, st.space, [...req.handles], (h) => st.session.ownerIndex(h)).map((h) => doc.entityIndex.get(h)).filter((e): e is Entity => !!e);
   if (!sources.length) return null;
   const c = (req.kind !== 'path' ? req.base : undefined) ?? extentsCenter(app, req.handles, sources) ?? { x: 0, y: 0 };
   const props = { ...currentProps(app), paperSpace: /^\*PAPER_SPACE/i.test(st.space) ? true : undefined };

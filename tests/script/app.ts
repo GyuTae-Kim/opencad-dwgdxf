@@ -8,6 +8,7 @@ import { createNewDocument } from '../../src/core/newdoc';
 import type { App, Command, CommandContext, Keyword, PointResult } from '../../src/app/app';
 import { CancelError } from '../../src/app/app';
 import { DocState } from '../../src/app/docstate';
+import { type CommitHook, bindCommitHooks } from '../../src/app/hooks';
 import { parsePointInput } from '../../src/app/commandline';
 import { EditSession } from '../../src/edit/session';
 import { entityPath } from '../../src/edit/geom/path';
@@ -320,6 +321,7 @@ export function makeScriptApp(setup?: (doc: CadDocument) => void): ScriptApp {
     lastCreated,
     lastSelection: [] as string[],
     imageKeys: new Set<string>(),
+    commitHooks: [] as CommitHook[],
     register(c: Command) {
       commands.set(c.name.toUpperCase(), c);
       for (const a of c.aliases ?? []) aliases.set(a.toUpperCase(), c.name.toUpperCase());
@@ -353,6 +355,8 @@ export function makeScriptApp(setup?: (doc: CadDocument) => void): ScriptApp {
     cancel,
   } as unknown as App;
   (app as unknown as { aliases: Map<string, string> }).aliases = aliases;
+  // 진짜 앱(App.addDocument)처럼 확정 고리를 잇는다
+  bindCommitHooks(app, st);
 
   const h: ScriptApp = {
     app,

@@ -7,6 +7,7 @@
 import type { BlockDef, CadDocument, Entity, InsertEntity, XData, XDataValue } from '../../core/model';
 import { colorText, lineweightText, typeLabel } from '../util/select';
 import { type Fill, plainFill } from '../util/fill';
+import { noteCarry } from '../util/carry';
 import { wcmatch } from '../util/wildcard';
 import { chainXf, xformEntity } from '../refedit/xform';
 import { freshEntity } from '../geom/path';
@@ -89,5 +90,6 @@ export function nestedCopy(e: Entity, chain: NestChain, doc: CadDocument): Entit
   if (!r) return '이 객체는 복사할 수 없습니다.';
   const out = freshEntity(structuredClone(r.entity), false);
   delete out.paperSpace;
+  noteCarry(out, e);
   return out;
 }
