@@ -26,14 +26,14 @@ export interface SelBox {
   maxY: number;
 }
 
-/** 점이 다각형(닫힌 꼭짓점 목록) 안에 있는가(경계는 안) */
-export function pointInPolygon(x: number, y: number, poly: readonly Pt[]): boolean {
+/** 점이 다각형(닫힌 꼭짓점 목록) 안에 있는가(경계는 안). slack: 경계로 칠 가장 작은 거리 */
+export function pointInPolygon(x: number, y: number, poly: readonly Pt[], slack = 0): boolean {
   let inside = false;
   const n = poly.length;
   for (let i = 0, j = n - 1; i < n; j = i++) {
     const a = poly[i]!;
     const b = poly[j]!;
-    if (onSeg(x, y, a.x, a.y, b.x, b.y)) return true;
+    if (onSeg(x, y, a.x, a.y, b.x, b.y, slack)) return true;
     if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
@@ -43,8 +43,8 @@ function cross(ax: number, ay: number, bx: number, by: number, cx: number, cy: n
   return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 }
 
-function onSeg(x: number, y: number, ax: number, ay: number, bx: number, by: number): boolean {
-  const eps = 1e-9 * Math.max(1, Math.abs(ax), Math.abs(ay), Math.abs(bx), Math.abs(by));
+function onSeg(x: number, y: number, ax: number, ay: number, bx: number, by: number, slack = 0): boolean {
+  const eps = Math.max(slack, 1e-9 * Math.max(1, Math.abs(ax), Math.abs(ay), Math.abs(bx), Math.abs(by)));
   if (Math.abs(cross(ax, ay, bx, by, x, y)) > eps * Math.max(1, Math.hypot(bx - ax, by - ay))) return false;
   return x >= Math.min(ax, bx) - eps && x <= Math.max(ax, bx) + eps && y >= Math.min(ay, by) - eps && y <= Math.max(ay, by) + eps;
 }

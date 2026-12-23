@@ -297,13 +297,15 @@ export function wants(laid: readonly Laid[], kind: SnapKind | 'tan지연', cur: 
     if (kind === 'end' || kind === 'mid' || kind === 'nod' || kind === 'ins') { for (const v of it[kind]) take(flat(m.p(v)), it.type); continue; }
     if (kind === 'cen') for (const v of it.cen) take(flat(m.p(v)), it.type);
     if (kind === 'qua' && !it.type.includes('폴리선')) for (const c of curves) for (const q of quads(c)) take(q, it.type);
-    if (kind === 'cen' ? it.type.includes('폴리선') || !it.cen.length : kind === 'gcen' ? !it.gcen : kind === 'qua') continue;
+    if (kind === 'cen' ? !it.cen.length : kind === 'gcen' ? !it.gcen : kind === 'qua') continue;
     for (const c of curves) {
       const n = nearest(c, cur);
       if (Math.abs(n.d - ap) < 0.01 * ap) vague = true;
       if (n.d > ap * 1.01) continue;
       if (kind === 'nea') take(n.p, it.type);
-      else if (kind === 'cen' || kind === 'gcen') take(flat(m.p(kind === 'cen' ? it.cen[0]! : it.gcen!)), it.type, ap / 2);
+      // 중심은 그 곡선의 것이다: 폴리선은 커서가 올라간 호 구간의(773차)
+      else if (kind === 'cen') { if (c.round) take(flat(c.round.c), it.type, ap / 2); }
+      else if (kind === 'gcen') take(flat(m.p(it.gcen!)), it.type, ap / 2);
       else if (kind === 'tan지연') { if (n.end && !c.line) vague = true; if (!c.line) take(n.p, it.type); }
       else if (kind === 'per' || (kind === 'tan' && !c.line)) {
         const g = (t: number): number => {

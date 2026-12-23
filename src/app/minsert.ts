@@ -171,6 +171,15 @@ export function cellsNear(g: Lattice, x: Extent, p: Pt, reach: number): Step[] {
   return stepsOf(g, list);
 }
 
+/** 첫 칸의 네모가 점 p에서 reach 안에 오는 칸이 있는지 */
+export const reaches = (g: Lattice, box: Box, p: Pt, reach: number): boolean => spansNear(g, { box }, p, reach).length > 0;
+
+/** 첫 칸의 네모가 점 p에서 reach 안에 오는 모든 칸의 걸음. LIMIT개를 넘으면 null */
+export function everyCell(g: Lattice, box: Box, p: Pt, reach: number): Step[] | null {
+  const list = spansNear(g, { box }, p, reach);
+  return count(list) > LIMIT ? null : stepsOf(g, list);
+}
+
 function join(b: Box, o: Box): void {
   b.minX = Math.min(b.minX, o.minX);
   b.minY = Math.min(b.minY, o.minY);

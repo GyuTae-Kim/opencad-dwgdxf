@@ -306,9 +306,7 @@ export async function run(start: number, scenes: number, cursors: number): Promi
         // 조준창 끝에 걸린 것과, 선의 끝이나 잘린 자리에 걸린 것은 뺀다
         if (Math.min(Math.abs(want - ap), Math.abs(d - ap)) < 1e-3) { count('끝에 걸림'); continue; }
         const [a, b] = [d <= ap ? d : null, want <= ap ? want : null];
-        // 자르기 경계에서 좌표 크기의 1e-9배(측량 좌표에서 0.004) 안은 경계 위로 친다(edit/geom/selpoly.ts): 그만큼 밖의 점도 맞다
-        const edge = !!got && !!frame && kind === 'nea' && least(frame.map((q) => gapTo(q, got))) <= 1e-9 * Math.max(1, Math.abs(cur.x), Math.abs(cur.y)) + tol && least(near.map((q) => far(got, on(q, foot(q, got))))) <= tol;
-        const ok = a === null || b === null ? a === b : Math.abs(a - b) <= tol || (a < b && edge);
+        const ok = a === null || b === null ? a === b : Math.abs(a - b) <= tol;
         count(`${place}${big ? ' 측량' : ''} ${kind} ${b === null ? '없음' : '있음'}`);
         if (!ok) report(kind, cur, ap, got ? [got.x, got.y, d] : null, want);
       }

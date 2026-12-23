@@ -240,5 +240,9 @@ export function xclipShows(doc: CadDocument, e: InsertEntity, m?: Mat): ((x: num
   const poly = f?.displayBoundary ? xclipBoundaryWorld(doc, e, m) : null;
   if (!poly || poly.length < 3) return null;
   const { inverted } = filterBoundary(f!);
-  return (x, y) => pointInPolygon(x, y, poly) !== inverted;
+  // 773차: 경계로 치는 거리는 좌표가 아니라 경계의 크기에서(전에는 측량 좌표에서 0.004 — 자르기에 잘린 곡선의 끝이 그만큼 벗어나 잡혔다). 좌표의 끝자리만큼은 봐준다
+  const { x: ox, y: oy } = poly[0]!;
+  const near = poly.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+  const slack = 2 ** -48 * Math.max(Math.abs(ox), Math.abs(oy));
+  return (x, y) => pointInPolygon(x - ox, y - oy, near, slack) !== inverted;
 }

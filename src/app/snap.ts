@@ -6,13 +6,13 @@
  * 지연된 접점은 명령이 받겠다고 한 점 요청에서만이고,
  * 원을 그리는 명령(CIRCLE 3P·Ttr·TTT)은 선·폴리선 직선 구간·구성선·광선에도 받는다(SnapContext.deferTanLines).
  * PDF 밑그림의 선에도 끝점·중간점·중심·사분점·교차점·수직·접점·근처점이 잡힌다(765차 — snap-underlay.ts).
- * 블록 참조(겹친 것·다중 삽입·외부 참조) 안의 객체에도 맨 위의 객체와 같은 점이 잡힌다(772차 — snap-inner.ts).
+ * 블록 참조(겹친 것·다중 삽입·외부 참조) 안의 객체에도 맨 위의 객체와 같은 점이 잡힌다(772차 — snap-inner.ts). 블록의 객체 수는 묻지 않는다(773차 — snap-block.ts).
  */
 import type { CadDocument, Entity, Vec3 } from '../core/model';
 import { type ExpandBudget, SNAP_EXPAND_LIMIT, expandBudget, spendExpand } from '../core/limits';
 import { tableKey } from '../core/model';
-import { type Mat, apply, applyDir, applyXY, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
-import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve } from '../geom/curves';
+import { type Mat, apply, applyDir, applyXY, identity, withOcs } from '../geom/matrix';
+import { bulgeArc, ccwSweep } from '../geom/curves';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt, SnapKind } from './view';
 import { lwVertices } from '../core/lwpoly';
@@ -23,11 +23,12 @@ import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNea
 import { intersectPieces } from '../edit/geom/intersect';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
 import { type Trail, apparentSnaps, curveSlack, seenOn, trailPath } from './snap-app';
-import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
+import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { nearestShown, underlayPieces } from './snap-underlay';
-import { centerOf, innerNear, placedAt } from './snap-inner';
+import { bulgeCenter, bulgeCenters, centerOf, innerNear, placedAt, rimBulges } from './snap-inner';
 import { type Cells, bothShow, eachNear, latticeOf } from './minsert';
-import { ctrlCount, fitCount, leaderVertices, splineCtrl, splineFit } from '../core/flat3';
+import { type Look, blockMatrix, kidsNear } from './snap-block';
+import { defPoints } from './snap-points';
 import { entityZAt, intersectionZ } from './snapz';
 import { xclipShows } from '../edit/xclip';
 
@@ -60,7 +61,7 @@ export interface SnapPoint {
 }
 
 /** 고르는 중의 스냅 점: trail은 블록 참조 안의 어느 객체의 것인지(findSnaps가 고른 점만 on으로 편다). null은 이을 수 없는 것. dim은 치수의 정의점 */
-type RawSnap = SnapPoint & { trail?: Trail | null; dim?: boolean };
+export type RawSnap = SnapPoint & { trail?: Trail | null; dim?: boolean };
 
 /** 뷰포트 안 모형 객체 스냅의 출처 */
 export interface ViewportSnap {
@@ -114,49 +115,6 @@ export interface SnapContext {
 }
 
 /**
- * 가운데에서 켤레 반지름 u · v를 지닌 타원의 사분점이 놓이는 첫 매개변수. 제 축이 그대로 축이면(3D에서 여전히 원이거나, 축을 따라서만 늘임) 0,
- * 돌아간 블록을 다르게 늘여 축이 옮겨졌으면 보이는 타원의 긴 축이나 짧은 축(772차 — 그 참조를 분해한 타원의 사분점과 같다)
- */
-function axisTurn(m: Mat, u: Vec3, v: Vec3): number {
-  const [a, b] = [applyDir(m, u.x, u.y, u.z), applyDir(m, v.x, v.y, v.z)];
-  const [aa, bb, ab] = [a.x * a.x + a.y * a.y + a.z * a.z, b.x * b.x + b.y * b.y + b.z * b.z, a.x * b.x + a.y * b.y + a.z * b.z];
-  return Math.abs(ab) <= 1e-9 * Math.sqrt(aa * bb) ? 0 : Math.atan2(2 * ab, aa - bb) / 2;
-}
-
-const X_AXIS: Vec3 = { x: 1, y: 0, z: 0 };
-const Y_AXIS: Vec3 = { x: 0, y: 1, z: 0 };
-
-function arcSnaps(m: Mat, cx: number, cy: number, z: number, r: number, a0: number, sweep: number, full: boolean, out: SnapPoint[]): void {
-  const P = (a: number) => apply(m, cx + r * Math.cos(a), cy + r * Math.sin(a), z);
-  const c = apply(m, cx, cy, z);
-  out.push({ ...c, kind: 'cen' });
-  const turn = axisTurn(m, X_AXIS, Y_AXIS);
-  for (let k = 0; k < 4; k++) {
-    const a = turn + (k * Math.PI) / 2;
-    if (full || ccwSweep(a0, a) <= sweep + 1e-9) out.push({ ...P(a), kind: 'qua' });
-  }
-  if (!full) {
-    out.push({ ...P(a0), kind: 'end' }, { ...P(a0 + sweep), kind: 'end' }, { ...P(a0 + sweep / 2), kind: 'mid' });
-  }
-}
-
-function polySnaps(m: Mat, vs: { x: number; y: number; bulge: number }[], closed: boolean, z: number, out: SnapPoint[]): void {
-  const n = vs.length;
-  for (const v of vs) out.push({ ...apply(m, v.x, v.y, z), kind: 'end' });
-  const segs = closed ? n : n - 1;
-  for (let i = 0; i < segs; i++) {
-    const a = vs[i]!;
-    const b = vs[(i + 1) % n]!;
-    const arc = bulgeArc(a.x, a.y, b.x, b.y, a.bulge);
-    if (arc) {
-      const am = arc.a0 + arc.sweep / 2;
-      out.push({ ...apply(m, arc.cx + arc.r * Math.cos(am), arc.cy + arc.r * Math.sin(am), z), kind: 'mid' });
-      out.push({ ...apply(m, arc.cx, arc.cy, z), kind: 'cen' });
-    } else out.push({ ...apply(m, (a.x + b.x) / 2, (a.y + b.y) / 2, z), kind: 'mid' });
-  }
-}
-
-/**
  * 속성이 그려지는지(그리기 — render/build.ts text — 와 같은 규칙): ATTMODE 0은 모두, 1은 「보이지 않음」인 것을 숨기고 2는 모두 보인다.
  * 블록 안의 속성 정의는 상수만 그린다
  */
@@ -168,160 +126,45 @@ function attShown(doc: CadDocument, a: { type: string; attFlags?: number }): boo
 
 /**
  * 객체의 정의 스냅점(월드 좌표). 블록 참조는 안쪽 객체까지(깊이 제한, 펼친 객체 수는 펼침 몫 안 — 몫을 넘는 참조는 삽입점만).
+ * look을 주면 그 둘레에 닿을 수 있는 안쪽 객체만 본다(773차 — snap-block.ts. 전에는 모두 펼쳤고, 객체가 400개를 넘는 블록은 삽입점만 내었다).
  * 다중 삽입의 점은 out이 아니라 cells에 첫 칸의 것만 담는다(칸은 부르는 쪽이 커서로 찾는다 — minsert.ts). cells를 주지 않으면 첫 칸만 out에
  */
-export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: RawSnap[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer), cells?: Cells<RawSnap>[], trail?: Trail): void {
-  switch (e.type) {
-    case 'LINE': {
-      const a = apply(m, e.start.x, e.start.y, e.start.z);
-      const b = apply(m, e.end.x, e.end.y, e.end.z);
-      out.push({ ...a, kind: 'end' }, { ...b, kind: 'end' }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, kind: 'mid' });
-      return;
-    }
-    case 'XLINE':
-    case 'RAY': {
-      // 구성선의 중간점은 기준점, 광선의 끝점은 시작점이다(767차). 화면에 수직이라 그려지지 않는 것은 잡지 않는다
-      const d = applyDir(m, e.direction.x, e.direction.y, e.direction.z);
-      if (Math.hypot(d.x, d.y) >= 1e-12) out.push({ ...apply(m, e.base.x, e.base.y, e.base.z), kind: e.type === 'XLINE' ? 'mid' : 'end' });
-      return;
-    }
-    case 'CIRCLE':
-      // 반지름 0·음수 원·호, 축비 0·음수·주축 0 타원은 그리지 않는다(522차) — 화면에 없는 중심·사분점·끝점을 잡지 않는다(527차)
-      if (!(e.radius > 0)) return;
-      arcSnaps(withOcs(m, e.extrusion), e.center.x, e.center.y, e.center.z, e.radius, 0, Math.PI * 2, true, out);
-      return;
-    case 'ARC':
-      if (!(e.radius > 0)) return;
-      arcSnaps(withOcs(m, e.extrusion), e.center.x, e.center.y, e.center.z, e.radius, e.startAngle, ccwSweep(e.startAngle, e.endAngle), false, out);
-      return;
-    case 'ELLIPSE': {
-      if (!(e.ratio > 0) || Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) < 1e-12) return;
-      const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
-      const M = e.majorAxis;
-      const mn = { x: (n.y * M.z - n.z * M.y) * e.ratio, y: (n.z * M.x - n.x * M.z) * e.ratio, z: (n.x * M.y - n.y * M.x) * e.ratio };
-      const P = (t: number) => apply(m, e.center.x + M.x * Math.cos(t) + mn.x * Math.sin(t), e.center.y + M.y * Math.cos(t) + mn.y * Math.sin(t), e.center.z + M.z * Math.cos(t) + mn.z * Math.sin(t));
-      out.push({ ...apply(m, e.center.x, e.center.y, e.center.z), kind: 'cen' });
-      const full = Math.abs(e.endParam - e.startParam - Math.PI * 2) < 1e-9 || Math.abs(e.endParam - e.startParam) < 1e-12;
-      const sweep = full ? Math.PI * 2 : ccwSweep(e.startParam, e.endParam);
-      const turn = axisTurn(m, M, mn);
-      for (let k = 0; k < 4; k++) {
-        const t = turn + (k * Math.PI) / 2;
-        if (full || ccwSweep(e.startParam, t) <= sweep + 1e-9) out.push({ ...P(t), kind: 'qua' });
-      }
-      if (!full) out.push({ ...P(e.startParam), kind: 'end' }, { ...P(e.startParam + sweep), kind: 'end' }, { ...P(e.startParam + sweep / 2), kind: 'mid' });
-      return;
-    }
-    case 'LWPOLYLINE':
-      polySnaps(withOcs(m, e.extrusion), lwVertices(e), e.closed, e.elevation, out);
-      return;
-    case 'POLYLINE': {
-      const vs = polyVertices(e).filter((v) => !(v.flags & 16) && !(v.faceIndices && !(v.flags & 64)));
-      if (e.kind === '2d') polySnaps(withOcs(m, e.extrusion), vs.map((v) => ({ x: v.location.x, y: v.location.y, bulge: e.flags & 2 ? 0 : v.bulge })), (e.flags & 1) !== 0, e.elevation, out);
-      else for (const v of vs) out.push({ ...apply(m, v.location.x, v.location.y, v.location.z), kind: 'end' });
-      return;
-    }
-    case 'SPLINE': {
-      const hasCtrl = ctrlCount(e) >= 2;
-      if (!hasCtrl && fitCount(e) < 2) return;
-      // 차수가 1보다 작은 스플라인은 그리지 않는다(523차) — 화면에 없는 끝점·맞춤점을 잡지 않는다(526차)
-      if (hasCtrl && !(e.degree >= 1)) return;
-      // 곡선은 끝점을 구할 때만 푼다. 닫힌 맞춤점 스플라인은 전역 보간이라 오래 걸린다
-      if (!(e.flags & 1)) {
-        let pts: number[];
-        if (hasCtrl) pts = nurbsPoints(e.degree, e.knots, splineCtrl(e), e.weights, 1e9);
-        else {
-          const s = sharedFitCurve(e);
-          pts = nurbsPoints(s.degree, s.knots, s.ctrl, undefined, 1e9);
-        }
-        out.push({ ...apply(m, pts[0]!, pts[1]!, pts[2]!), kind: 'end' });
-        out.push({ ...apply(m, pts[pts.length - 3]!, pts[pts.length - 2]!, pts[pts.length - 1]!), kind: 'end' });
-      }
-      for (const f of splineFit(e)) out.push({ ...apply(m, f.x, f.y, f.z), kind: 'nod' });
-      return;
-    }
-    case 'POINT':
-      out.push({ ...apply(m, e.position.x, e.position.y, e.position.z), kind: 'nod' });
-      return;
-    case 'TEXT':
-    case 'ATTRIB':
-    case 'ATTDEF': {
-      const p = e.alignPoint && (e.halign !== 0 || e.valign !== 0) && e.halign !== 3 && e.halign !== 5 ? e.alignPoint : e.insert;
-      out.push({ ...apply(withOcs(m, e.extrusion), p.x, p.y, p.z), kind: 'ins' });
-      return;
-    }
-    case 'MTEXT':
-      out.push({ ...apply(m, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
-      return;
-    case 'INSERT': {
-      const om = withOcs(m, e.extrusion);
-      out.push({ ...apply(om, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
-      const at = out.length;
-      for (const a of e.attribs) if (attShown(doc, a) && seenLayer(a, holder, layers) !== null) entitySnaps(doc, a, m, out, depth + 1, budget);
-      for (let i = at; i < out.length; i++) out[i]!.trail = null;
-      if (depth >= 3) return;
-      const b = doc.blocks.get(tableKey(e.block));
-      if (!b || b.entities.length > 400 || !spendExpand(budget, b.entities.length)) return;
-      const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
-      const bm = multiply(om, multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
-      // 끄거나 동결한 도면층의 것과 숨긴 것(동적 블록의 가시성)은 화면에 없으므로 잡지 않는다(761차)
-      const inner: RawSnap[] = [];
-      const deep: Cells<RawSnap>[] | undefined = cells && [];
-      for (const c of b.entities) {
-        const layer = c.type === 'ATTDEF' && !attShown(doc, c) ? null : seenLayer(c, holder, layers);
-        if (layer === null) continue;
-        const from = inner.length;
-        const own: Trail = { h: c.handle, up: trail };
-        entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer, deep, own);
-        // 더 안쪽 참조의 점은 벌써 제 객체를 안다(속성은 참조가 지닌 것이라 null)
-        for (let i = from; i < inner.length; i++) if (inner[i]!.trail === undefined) inner[i]!.trail = own;
-      }
-      // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다). 761차: 블록 안의 자른 참조도
-      const shows = inner.length || deep?.length ? xclipShows(doc, e, m) : null;
-      const grid = cells && latticeOf(e, om);
-      const items: RawSnap[] = grid ? [] : out;
-      for (const s of inner) if (!shows || shows(s.x, s.y)) items.push(s);
-      for (const d of deep ?? []) if (shows) d.shows = bothShow(d.shows, shows);
-      if (grid) cells.push({ grid, items, inner: deep! });
-      else for (const d of deep ?? []) cells!.push(d);
-      return;
-    }
-    case 'DIMENSION':
-      for (const p of [e.defPoint, e.defPoint2, e.defPoint3, e.defPoint4]) if (p.x || p.y || p.z) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'nod', dim: true });
-      return;
-    case 'SOLID':
-    case 'TRACE': {
-      const om = withOcs(m, e.extrusion);
-      for (const p of e.points) out.push({ ...apply(om, p.x, p.y, p.z), kind: 'end' });
-      return;
-    }
-    case '3DFACE':
-      for (const p of e.points) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'end' });
-      return;
-    case 'LEADER':
-      for (const p of leaderVertices(e)) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'end' });
-      return;
-    case 'MULTILEADER':
-      for (const l of e.context.leaders) {
-        for (const ln of l.lines) for (const p of ln.vertices) out.push({ ...apply(m, p.x, p.y, p.z), kind: 'end' });
-        if (l.lastLeaderPoint) out.push({ ...apply(m, l.lastLeaderPoint.x, l.lastLeaderPoint.y, l.lastLeaderPoint.z), kind: 'end' });
-      }
-      return;
-    case 'VIEWPORT': {
-      const c = e.center;
-      for (const [sx, sy] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ] as const)
-        out.push({ ...apply(m, c.x + (sx * e.width) / 2, c.y + (sy * e.height) / 2, c.z), kind: 'end' });
-      return;
-    }
-    default:
-      return;
+export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: RawSnap[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer), cells?: Cells<RawSnap>[], trail?: Trail, look?: Look): void {
+  if (e.type !== 'INSERT') return defPoints(e, m, out);
+  const om = withOcs(m, e.extrusion);
+  out.push({ ...apply(om, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
+  const at = out.length;
+  for (const a of e.attribs) if (attShown(doc, a) && seenLayer(a, holder, layers) !== null) defPoints(a, m, out);
+  for (let i = at; i < out.length; i++) out[i]!.trail = null;
+  if (depth >= 3) return;
+  const b = doc.blocks.get(tableKey(e.block));
+  if (!b) return;
+  const bm = blockMatrix(e, om, b);
+  const grid = cells ? latticeOf(e, om) : null;
+  const near = look && kidsNear(doc, b, bm, grid, look, budget.left);
+  const n = near ? near.ids.length : b.entities.length;
+  if (!spendExpand(budget, n)) return;
+  // 끄거나 동결한 도면층의 것과 숨긴 것(동적 블록의 가시성)은 화면에 없으므로 잡지 않는다(761차)
+  const inner: RawSnap[] = [];
+  const deep: Cells<RawSnap>[] | undefined = cells && [];
+  for (let k = 0; k < n; k++) {
+    const c = b.entities[near ? near.ids[k]! : k]!;
+    const layer = c.type === 'ATTDEF' && !attShown(doc, c) ? null : seenLayer(c, holder, layers);
+    if (layer === null) continue;
+    const from = inner.length;
+    const own: Trail = { h: c.handle, up: trail };
+    entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer, deep, own, near?.look);
+    // 더 안쪽 참조의 점은 벌써 제 객체를 안다(속성은 참조가 지닌 것이라 null)
+    for (let i = from; i < inner.length; i++) if (inner[i]!.trail === undefined) inner[i]!.trail = own;
   }
+  // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다). 761차: 블록 안의 자른 참조도
+  const shows = inner.length || deep?.length ? xclipShows(doc, e, m) : null;
+  const items: RawSnap[] = grid ? [] : out;
+  for (const s of inner) if (!shows || shows(s.x, s.y)) items.push(s);
+  for (const d of deep ?? []) if (shows) d.shows = bothShow(d.shows, shows);
+  if (grid) cells!.push({ grid, items, inner: deep! });
+  else for (const d of deep ?? []) cells!.push(d);
 }
-
 
 const pointExtent = (s: SnapPoint) => ({ box: { minX: s.x, minY: s.y, maxX: s.x, maxY: s.y } });
 
@@ -901,7 +744,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     /** 다중 삽입은 커서 둘레에 오는 칸의 점만 */
     const gather = (d: CadDocument, o: Entity, at: Mat, to: RawSnap[], depth: number, layers: LayersNow) => {
       const cells: Cells<RawSnap>[] = [];
-      entitySnaps(d, o, at, to, depth, budget, layers, undefined, cells);
+      entitySnaps(d, o, at, to, depth, budget, layers, undefined, cells, undefined, { at: [p], reach });
       if (cells.length)
         eachNear(cells, p, reach, pointExtent, (s, by, shows) => {
           const q: RawSnap = { ...s, x: s.x + by.x, y: s.y + by.y, ...(s.z !== undefined ? { z: s.z + by.z } : {}), ...(by.x || by.y ? { trail: null } : {}) };
@@ -925,6 +768,8 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
       const c = poly ? geometricCenter(e) : centerOf(e, m);
       if (c) considerAt({ ...c, kind: poly ? 'gcen' : 'cen', handle }, aperture * 0.5);
     }
+    // 폴리선의 호 구간도 호처럼(773차 — 전에는 중심 가까이에 두어야만 잡혔다)
+    if (poly && modes.has('cen') && onRim(handle)) for (const c of rimBulges(picker, e, p, aperture, slack, MAX_CYCLE)) considerAt({ ...c, kind: 'cen', handle }, aperture * 0.5);
     if (tan) {
       if (ctx?.deferTan) {
         // 지연된 접점: 커서에서 가장 가까운 원·호(폴리선 호 구간 포함, 원 그리기는 선도) 위 점 — 접점은 명령이 다음 점을 받은 뒤 구한다
@@ -938,6 +783,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     // 블록 참조 안의 객체에도 같은 차례로(772차 — 전에는 맨 위의 객체뿐)
     if (e.type !== 'INSERT' || !(tan || modes.has('cen') || modes.has('gcen'))) continue;
     let one: { of: object; by?: object; t: OnPiece | null } | null = null;
+    let bulges = 0;
     for (const x of innerNear(doc, picker, handle, p, aperture, slack)) {
       const { of, pc } = x;
       /** 테두리로 잡는 중심. 자르기로 보이지 않는 자리면 잡지 않는다 */
@@ -947,6 +793,11 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
       };
       if (modes.has('cen')) rim('cen', centerOf(of.e, of.m));
       if (modes.has('gcen')) rim('gcen', (of.gcen ??= geometricCenter(of.e, of.m)));
+      if (modes.has('cen') && pc.k !== 'line' && bulges < MAX_CYCLE) {
+        const c = bulgeCenter((of.bulges ??= bulgeCenters(of.e, of.m)), pc, x.by);
+        if (c) bulges++;
+        rim('cen', c);
+      }
       if (!tan) continue;
       if (!ctx?.deferTan) {
         if (pc.k !== 'line') for (const q of tangentFeet(pc, base!)) if (seenOn(x, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan', handle }, x));
@@ -996,7 +847,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const n = segs.length / 4;
     const own = (i: number) => (owners.length === n ? owners[i] : undefined);
     // 755차: 선분이 놓인 곡선 조각으로 셈한다(전에는 화면의 꺾은선 — 원과의 교차점이 현 위, 원에 내린 수선은 거의 잡히지 않았다). 조각이 없는 것은 선분 그대로
-    const { pieces, raw, eps } = nearShapes(doc, picker, segs, owners, p, aperture);
+    const { pieces, raw, eps } = nearShapes(doc, picker, segs, owners, p, aperture, slack);
     const lines = raw.map((i) => rawPiece(segs, i, own(i) ?? ''));
     const drawnOn = (handle: string, q: Pt) => (slack && handle ? drawnAt(picker, handle, q, slack) : null);
     // 밑그림의 현을 화면의 선분 뒤에 잇는다
@@ -1041,8 +892,8 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     if (modes.has('nea') && !found.length) {
       for (const A of pieces) {
         if (!A.handle) continue;
-        const q = nearestSeen(segs, A, p);
-        consider(onObj({ ...q, kind: 'nea' }, A), drawnOn(A.handle, q));
+        const q = nearestShown(A, p, aperture + slack);
+        if (q) consider(onObj({ ...q, kind: 'nea' }, A), drawnOn(A.handle, q));
       }
       for (const u of under) {
         const q = u.segs.length ? nearestShown(u, p, aperture) : null;

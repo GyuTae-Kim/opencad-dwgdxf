@@ -236,6 +236,21 @@ describe('외부 참조의 고르기와 스냅', () => {
     expect(at(200.2, 260.3, 'per', { x: 0, y: 260 })).toEqual([200, 260]);
   });
 
+  it('객체가 400개를 넘는 참조 도면과, 그 안의 객체가 많은 블록에서도 잡힌다(773차)', async () => {
+    const many = (y: number) => Array.from({ length: 410 }, (_, i) => line(1000 + (i % 40) * 3, y + Math.floor(i / 40) * 3, 1002 + (i % 40) * 3, y + Math.floor(i / 40) * 3));
+    const own = line(0, 60, 40, 60);
+    const d = xdoc([...many(500), line(0, 0, 100, 0), insertOf('BIG', 0, 100)]);
+    addBlock(d, 'BIG', [...many(900), own, circle(20, 90, 10)]);
+    files.set('b.dxf', d);
+    const h = setup();
+    await attach(h, 'b.dxf', '0,0', '', '');
+    const at = (x: number, y: number, k: SnapKind) => { const s = snapAt(h, x, y, k); return s && r5([s.x, s.y]); };
+    expect([at(100.3, 0.2, 'end'), at(40.2, 160.1, 'end'), at(20.1, 160.3, 'mid'), at(20.2, 190.1, 'cen'), at(27.2, 197.1, 'cen'), at(30.1, 190.2, 'qua')]).toEqual([[100, 0], [40, 160], [20, 160], [20, 190], [20, 190], [30, 190]]);
+    // 참조 도면을 고친 뒤(참조 편집이 저장하는 길)에는 새 자리에서만
+    applyOps(d, [{ kind: 'modify', block: 'BIG', before: own, after: { ...own, start: { x: 0, y: 75, z: 0 }, end: { x: 40, y: 75, z: 0 } } as Entity }]);
+    expect([at(40.2, 160.1, 'end'), at(40.2, 175.1, 'end')]).toEqual([null, [40, 175]]);
+  });
+
   it('끈 도면층의 객체와 자른 자리에는 잡히지 않는다', async () => {
     const d = xdoc([{ ...line(0, 0, 100, 0), layer: 'A' }, line(0, 10, 100, 10)]);
     d.layers.set('A', { ...d.layers.get('0')!, name: 'A', handle: H() });
