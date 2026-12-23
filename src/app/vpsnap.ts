@@ -192,9 +192,9 @@ export function geometryToPaper(vx: VpXf, g: OverlayGeom): OverlayGeom {
     return out;
   };
   const segs = map(g.segs);
+  const { center: c, width: w, height: h } = vx.vp;
   if (g.endless) {
     // 끝없는 선은 뷰포트 안만(767차)
-    const { center: c, width: w, height: h } = vx.vp;
     const o = modelToPaperVp(vx, { x: 0, y: 0 });
     const u = modelToPaperVp({ ...vx, vp: { ...vx.vp, center: { x: 0, y: 0, z: 0 } }, refX: 0, refY: 0 }, { x: 1, y: 0 });
     const on = moveEndless(g.endless, [u.x, u.y, -u.y, u.x, o.x, o.y]);
@@ -205,7 +205,8 @@ export function geometryToPaper(vx: VpXf, g: OverlayGeom): OverlayGeom {
     }
     for (const v of vx.clip ? clipShape({ segs: near }, [vx.clip]).segs : near) segs.push(v);
   }
-  return g.tris ? { segs, tris: map(g.tris) } : { segs };
+  const [x0, y0, x1, y1] = [c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2];
+  return { segs, ...(g.tris ? { tris: map(g.tris) } : {}), within: vx.clip ?? [x0, y0, x1, y0, x1, y1, x0, y1] };
 }
 
 /**

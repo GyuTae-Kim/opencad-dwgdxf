@@ -21,6 +21,7 @@ export const ICONS: Record<string, string> = {
   radius: S('<circle cx="12" cy="12" r="8"/><path d="M12 12l6-5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
   angle: S('<path d="M4 19h16M4 19L17 6"/><path d="M11 19a7 7 0 0 0-2-5"/>'),
   area: S('<path d="M4 18L7 5l10 2 3 11z" fill="currentColor" fill-opacity=".18"/>'),
+  volume: S('<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>'),
   quick: S('<path d="M3 12h18M12 3v18"/><path d="M8 12l-3-2v4zM16 12l3-2v4z" fill="currentColor"/>'),
   id: S('<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="2"/>'),
   more: S('<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>'),

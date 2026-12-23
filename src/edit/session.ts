@@ -349,8 +349,8 @@ export function applyOps(doc: CadDocument, ops: readonly EditOp[], summary?: Cha
   let stamped = false;
   for (; at.i < ops.length; at.i++) {
     const op = ops[at.i]!;
-    // 블록에서 셈해 둔 것(객체 스냅의 상자 나무)을 버리게 한다
-    if (!stamped && (op.kind === 'blockDef' || ((op.kind === 'add' || op.kind === 'remove' || op.kind === 'modify') && !isLayoutBlock(op.block)))) {
+    // 블록에서 셈해 둔 것(객체 스냅의 상자 나무, 블록 안의 참조에 걸린 자르기 테두리)을 버리게 한다
+    if (!stamped && (op.kind === 'blockDef' || ((op.kind === 'add' || op.kind === 'remove' || op.kind === 'modify') && !isLayoutBlock(op.block)) || (op.kind === 'object' && (op.after ?? op.before)?.type === 'SPATIAL_FILTER'))) {
       stamped = true;
       stampBlocks(doc);
     }

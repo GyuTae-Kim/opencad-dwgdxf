@@ -8,10 +8,11 @@ import type { DisplayList, EntityBox } from '../render/displaylist';
 import { BoxList, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/displaylist';
 import type { TextEngine } from '../text/layout';
 import type { OverlayGeom, Pt } from './view';
-import { fenceHits, polygonHits } from '../edit/geom/selpoly';
-import { type Mat, identity, withOcs } from '../geom/matrix';
-import { xclipBoundaryWorld, xclipParts } from '../edit/xclip';
-import { latticeOf } from './minsert';
+import { type SelShape, fenceHits, polygonHits } from '../edit/geom/selpoly';
+import type { Mat } from '../geom/matrix';
+import { blockStamp } from '../core/blockstamp';
+import { clipFrameBox } from './clipframes';
+import { type NearWork, nearOnly } from './neargeom';
 import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
 import { type EndlessLines, type Rect, cutEndless, endlessDistance, endlessIn, endlessOf } from './endless';
@@ -79,6 +80,17 @@ const around = (x: number, y: number, d: number): Rect => [x - d, y - d, x + d, 
 
 const NONE: [number, number] = [0, 0];
 
+/** 글리프 k가 든 묶음의 번호(묶음은 번호의 차례로 이어진다) */
+function runOf(runs: DisplayList['glyphs']['runs'], k: number): number {
+  let [lo, hi] = [0, runs.length - 1];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (runs[mid]!.start + runs[mid]!.count <= k) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만(끝없는 선은 빼고), shown을 주면 그 스타일이 보이는 것만 */
 export function expandDisplayList(dl: DisplayList, only?: EntityBox, shown?: (style: number) => boolean): OverlayGeom {
   const segs: number[] = [];
@@ -112,38 +124,37 @@ export function expandDisplayList(dl: DisplayList, only?: EntityBox, shown?: (st
   if (only && !only.glyphs?.length) return { segs, tris };
   const gs = dl.glyphs;
   const inst = new Float32Array(gs.instances);
-  const own = only ? new Set(only.glyphs) : null;
-  for (const r of gs.runs) {
-    const g = gs.glyphs[r.glyph]!;
-    for (let k = r.start; k < r.start + r.count; k++) {
-      if (own && !own.has(k)) continue;
-      const o = k * GLYPH_STRIDE;
-      if (shown && !shown(inst[o + 9]!)) continue;
-      const a = inst[o]!;
-      const b = inst[o + 1]!;
-      const c = inst[o + 2]!;
-      const d = inst[o + 3]!;
-      const e = inst[o + 4]! + inst[o + 5]!;
-      const f = inst[o + 6]! + inst[o + 7]!;
-      if (g.kind === 0) {
-        const v = gs.fillVerts;
-        for (let i = g.first; i < g.first + g.count; i++) {
-          const x = v[i * 2]!;
-          const y = v[i * 2 + 1]!;
-          tris.push(a * x + c * y + e, b * x + d * y + f);
-        }
-      } else {
-        const v = gs.strokeSegs;
-        for (let i = g.first; i < g.first + g.count; i++) {
-          const x0 = v[i * 4]!;
-          const y0 = v[i * 4 + 1]!;
-          const x1 = v[i * 4 + 2]!;
-          const y1 = v[i * 4 + 3]!;
-          segs.push(a * x0 + c * y0 + e, b * x0 + d * y0 + f, a * x1 + c * y1 + e, b * x1 + d * y1 + f);
-        }
+  const put = (glyph: number, k: number): void => {
+    const g = gs.glyphs[glyph]!;
+    const o = k * GLYPH_STRIDE;
+    if (shown && !shown(inst[o + 9]!)) return;
+    const a = inst[o]!;
+    const b = inst[o + 1]!;
+    const c = inst[o + 2]!;
+    const d = inst[o + 3]!;
+    const e = inst[o + 4]! + inst[o + 5]!;
+    const f = inst[o + 6]! + inst[o + 7]!;
+    if (g.kind === 0) {
+      const v = gs.fillVerts;
+      for (let i = g.first; i < g.first + g.count; i++) {
+        const x = v[i * 2]!;
+        const y = v[i * 2 + 1]!;
+        tris.push(a * x + c * y + e, b * x + d * y + f);
+      }
+    } else {
+      const v = gs.strokeSegs;
+      for (let i = g.first; i < g.first + g.count; i++) {
+        const x0 = v[i * 4]!;
+        const y0 = v[i * 4 + 1]!;
+        const x1 = v[i * 4 + 2]!;
+        const y1 = v[i * 4 + 3]!;
+        segs.push(a * x0 + c * y0 + e, b * x0 + d * y0 + f, a * x1 + c * y1 + e, b * x1 + d * y1 + f);
       }
     }
-  }
+  };
+  // 객체 하나면 제 글리프만 본다(775차 — 전에는 도면의 글자를 모두 훑으며 제 것을 골랐다)
+  if (only) for (const k of [...new Set(only.glyphs)].sort((a, b) => a - b)) put(gs.runs[runOf(gs.runs, k)]!.glyph, k);
+  else for (const r of gs.runs) for (let k = r.start; k < r.start + r.count; k++) put(r.glyph, k);
   const endless = only ? [] : endlessOf(dl, shown);
   return endless.length ? { segs, tris, endless } : { segs, tris };
 }
@@ -371,24 +382,25 @@ export class Picker {
     return out;
   }
 
-  /** 숨긴 자르기 테두리의 상자($XCLIPFRAME 0일 때 처음 물으면 찾고, 편집하면 다시 찾는다) */
-  private frames: EntityBox[] | null = null;
+  /** 숨긴 자르기 테두리의 상자($XCLIPFRAME 0일 때 처음 물으면 찾고, 편집하면 다시 찾는다)와 그때의 블록 판(core/blockstamp.ts) */
+  private frames: { stamp: number; list: EntityBox[] } | null = null;
 
   /**
    * 숨긴 자르기 테두리의 상자가 네모와 겹치는 블록 참조. 장면의 상자는 그려진 것만 두르므로 테두리가 그보다 넓으면 후보가 되지 않았다
-   * (772차 — 766차부터 숨긴 테두리도 골라지는데, 그림의 상자 밖에서는 눌러도 골라지지 않았다)
+   * (772차 — 766차부터 숨긴 테두리도 골라지는데, 그림의 상자 밖에서는 눌러도 골라지지 않았다. 775차 — 블록 안의 참조에 걸린 테두리는 그대로였다)
    */
   private framesIn(r: Rect): EntityBox[] {
     if (this.doc.header.get('$XCLIPFRAME') !== 0) return [];
-    this.frames ??= (this.doc.blocks.get(this.space)?.entities ?? []).flatMap((e): EntityBox[] => {
-      const pts = e.type === 'INSERT' && e.xdict && xclipParts(this.doc, e).filter?.displayBoundary ? xclipBoundaryWorld(this.doc, e) : null;
-      if (e.type !== 'INSERT' || !pts || pts.length < 3) return [];
-      const b = ptsBox(pts);
-      const g = latticeOf(e, withOcs(identity(), e.extrusion));
-      const [dx, dy] = (['x', 'y'] as const).map((k) => (g ? [0, (g.cols - 1) * g.col[k], (g.rows - 1) * g.row[k], (g.cols - 1) * g.col[k] + (g.rows - 1) * g.row[k]] : [0])) as [number[], number[]];
-      return b.every(Number.isFinite) ? [{ handle: e.handle, minX: b[0] + Math.min(...dx), minY: b[1] + Math.min(...dy), maxX: b[2] + Math.max(...dx), maxY: b[3] + Math.max(...dy) }] : [];
-    });
-    return this.frames.filter((b) => !(b.maxX < r[0] || b.minX > r[2] || b.maxY < r[1] || b.minY > r[3]) && (!this.exclude.has(b.handle) || this.extra.some((x) => x.handle === b.handle)));
+    const stamp = blockStamp(this.doc);
+    if (this.frames?.stamp !== stamp)
+      this.frames = {
+        stamp,
+        list: (this.doc.blocks.get(this.space)?.entities ?? []).flatMap((e): EntityBox[] => {
+          const b = e.type === 'INSERT' ? clipFrameBox(this.doc, e) : null;
+          return b ? [{ handle: e.handle, ...b }] : [];
+        }),
+      };
+    return this.frames.list.filter((b) => !(b.maxX < r[0] || b.minX > r[2] || b.maxY < r[1] || b.minY > r[3]) && (!this.exclude.has(b.handle) || this.extra.some((x) => x.handle === b.handle)));
   }
 
   /** 점 근처(tol 안)의 후보와 그리기 순서(편집으로 생긴 객체는 맨 위). frames = 숨긴 테두리만 가까운 것도(고르기 — 스냅은 숨긴 테두리에 걸리지 않는다) */
@@ -589,8 +601,7 @@ export class Picker {
     const e = this.doc.entityIndex.get(handle);
     if (!e || !this.hidden.has(tableKey(e.layer))) return true;
     if (e.type !== 'INSERT' || this.layers(tableKey(e.layer))?.frozen) return false;
-    const g = this.geometry(handle);
-    return g.segs.length > 0 || !!g.tris?.length || !!g.endless;
+    return [this.ownGeometry(handle), this.xrefs?.shape(handle)].some((g) => !!g && (g.segs.length > 0 || !!g.tris?.length || !!g.endless));
   }
 
   /**
@@ -618,7 +629,13 @@ export class Picker {
     const frames = this.framesIn(r);
     if (frames.length) {
       const have = new Set(out.map((b) => b.handle));
-      for (const b of frames) if (!have.has(b.handle)) out.push(b);
+      for (const b of frames) {
+        const g = have.has(b.handle) ? null : this.ownGeometry(b.handle);
+        if (!g || g.seen === undefined) continue;
+        // 네모 밖에 그려진 것이 있으면 테두리만 안에 들었다고 안에 든 것이 아니다(775차)
+        const o = this.box(b.handle);
+        out.push(o ? { handle: b.handle, minX: Math.min(o.minX, b.minX), minY: Math.min(o.minY, b.minY), maxX: Math.max(o.maxX, b.maxX), maxY: Math.max(o.maxY, b.maxY) } : b);
+      }
     }
     return this.hidden ? out.filter((b) => this.visible(b.handle)) : out;
   }
@@ -628,17 +645,32 @@ export class Picker {
     return this.withXref(handle);
   }
 
-  /** 객체의 그림 가운데 네모 둘레의 것: 외부 참조는 그 네모에 닿는 객체만 펴고, 다른 객체는 통째로 준다 */
+  /** 본 상자와 선분의 수를 적을 곳(시험이 본다) */
+  work: NearWork | undefined;
+
+  /**
+   * 객체의 그림 가운데 네모에 닿을 수 있는 선분과 삼각형(차례 그대로). 외부 참조는 그 네모에 닿는 객체만 편다. 775차 — 전에는 외부 참조가 아니면
+   * 통째로 주어, 큰 블록 위에서 커서를 움직일 때마다 블록의 선분을 모두 훑었다
+   */
   drawnNear(handle: string, r: Rect): OverlayGeom {
-    return this.withXref(handle, r);
+    return this.withXref(handle, r, true);
   }
 
-  private withXref(handle: string, r?: Rect): OverlayGeom {
-    let g = this.ownGeometry(handle);
-    if (r && g.endless) g = { ...join({ ...g, endless: undefined }, { segs: endlessIn(g.endless, r) }), finite: g };
+  private withXref(handle: string, r?: Rect, near = false): OverlayGeom {
+    const own = this.ownGeometry(handle);
     const x = this.xrefs?.shape(handle, r);
-    if (!x) return g;
-    return !g.segs.length && !g.tris?.length && !g.endless ? x : join(g, x);
+    let g = near && r ? nearOnly(own, r, this.work) : own;
+    const whole = [own];
+    if (r && own.endless) {
+      const cut = { segs: endlessIn(own.endless, r) };
+      g = join({ ...g, endless: undefined }, cut);
+      if (x) whole.push(cut);
+    }
+    if (x) {
+      g = !own.segs.length && !own.tris?.length && !own.endless ? { ...x } : join(g, x);
+      whole.push(x);
+    }
+    return g === own || !r ? g : { ...g, whole };
   }
 
   /** 지은 그림을 편다. 설정으로 숨긴 테두리는 뒤로 모은다 */
@@ -652,11 +684,25 @@ export class Picker {
 
   /** 네모 둘레에 그림이 있는 상자만: 외부 참조는 상자 안이어도 그 자리에 아무것도 없을 수 있다(그림이 없는 객체는 상자로 고른다) */
   private drawnIn(boxes: EntityBox[], r: Rect): EntityBox[] {
+    const any = (g: OverlayGeom) => g.segs.length > 0 || !!g.tris?.length || (!!g.endless && endlessIn(g.endless, r).length > 0);
     return boxes.filter((b) => {
-      if (!this.xrefs?.shape(b.handle, r)) return true;
-      const g = this.drawnNear(b.handle, r);
-      return g.segs.length > 0 || !!g.tris?.length;
+      const x = this.xrefs?.shape(b.handle, r);
+      return !x || any(x) || any(this.ownGeometry(b.handle));
     });
+  }
+
+  /** 다각형 · 울타리 선택의 형상: 만나는지는 네모 둘레의 것만 보고, 모두 안에 들었는지는 통째로 본다 */
+  private selShape(r: Rect): SelShape {
+    return {
+      whole: (h) => this.withXref(h, r),
+      near: (h) => {
+        const g = this.drawnNear(h, r);
+        if (g.segs.length || g.tris?.length) return g;
+        // 둘레에 아무것도 없는 것과 그림이 없는 객체(상자로 고른다)는 다르다
+        const all = this.withXref(h, r);
+        return all.segs.length || all.tris?.length ? null : all;
+      },
+    };
   }
 
   private ownGeometry(handle: string): OverlayGeom {
@@ -771,13 +817,13 @@ export class Picker {
   selectPolygon(poly: Pt[], crossing: boolean): string[] {
     // 다각형 안이거나 다각형과 만나는 상자는 다각형의 범위 상자와 겹친다
     const r = ptsBox(poly);
-    return polygonHits(this.drawnIn(this.seenIn(r), r), (h) => this.drawnNear(h, r), poly, crossing);
+    return polygonHits(this.drawnIn(this.seenIn(r), r), this.selShape(r), poly, crossing);
   }
 
   /** 울타리 선택(F): 꺾은선과 만나는 객체 */
   selectFence(pts: Pt[]): string[] {
     const r = ptsBox(pts);
-    return fenceHits(this.drawnIn(this.seenIn(r), r), (h) => this.drawnNear(h, r), pts);
+    return fenceHits(this.drawnIn(this.seenIn(r), r), this.selShape(r), pts);
   }
 
   entity(handle: string): Entity | undefined {

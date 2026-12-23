@@ -116,7 +116,7 @@ describe('휴대폰 보기 모드의 측정 결과 카드', () => {
       h.click(p);
       await settle();
     }
-    expect(text(h, '.mv-prompt')).toBe('다음 점 지정 <합계>:');
+    expect(text(h, '.mv-prompt')).toMatch(/^다음 점 지정 또는 .*<합계>:$/);
     (h.cmd as unknown as { type(t: string): void }).type('');
     await settle();
     expect(h.app.busyCommand).toBeNull();

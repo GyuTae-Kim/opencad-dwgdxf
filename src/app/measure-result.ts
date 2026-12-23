@@ -4,8 +4,8 @@
  * (번역된 문장을 다시 읽지 않는다). 값 글은 도면 단위 형식(LUNITS·AUNITS·정밀도) 그대로 만든다.
  */
 export interface MeasureResult {
-  kind: 'distance' | 'radius' | 'angle' | 'area' | 'point';
-  /** 값의 이름(작은 글씨, 번역된다): 거리·반지름·각도·면적·둘레·총 면적 */
+  kind: 'distance' | 'radius' | 'angle' | 'area' | 'volume' | 'point';
+  /** 값의 이름(작은 글씨, 번역된다): 거리·반지름·각도·면적·둘레·총 면적·부피·총 부피 */
   label: string;
   /** 큰 글씨 값(단위 포함, 번역하지 않는다) */
   value: string;
@@ -87,6 +87,12 @@ export function totalAreaResult(f: MeasureFormat, total: number, area: number | 
   if (area !== null) details.push({ k: '면적', v: f.area(area) + sq });
   if (perimeter !== null) details.push({ k: '둘레', v: f.length(perimeter) + f.unit });
   return { kind: 'area', label: '총 면적', value: f.area(total) + sq, details };
+}
+
+/** 부피(775차). last를 주면 부피 추가(A) · 빼기(S) 모드의 합계 v이고, last는 방금 잰 부피다(끝에 다시 알리는 합계면 null) */
+export function volumeResult(f: MeasureFormat, v: number, last?: number | null): MeasureResult {
+  const text = (n: number) => f.area(n) + areaUnitOf(f).replace('²', '³');
+  return { kind: 'volume', label: last === undefined ? '부피' : '총 부피', value: text(v), details: last ? [{ k: '부피', v: text(last) }] : [] };
 }
 
 /** 점 좌표(ID): 큰 값은 "X, Y", 보조 줄은 Z(0이 아닐 때) */

@@ -3,7 +3,7 @@
  * AutoCAD와 같은 구조: 블록 참조의 확장 사전 → ACAD_FILTER 사전 → SPATIAL 항목의 SPATIAL_FILTER.
  * 경계는 자를 때의 WCS 점(원점 0, 법선 Z, 클립 변환 = 단위)이고, 블록 참조 변환의 역행렬로 블록 좌표에 묶는다.
  */
-import type { CadDocument, DictionaryObject, InsertEntity, SpatialFilterObject, Vec2 } from '../core/model';
+import type { CadDocument, DictionaryObject, InsertEntity, SpatialFilterObject, Vec2, Vec3 } from '../core/model';
 import { tableKey } from '../core/model';
 import { type Mat, apply, multiply, ocsMatrix, rotationZ, scaling, translation } from '../geom/matrix';
 import { keyhole, keyholeInner } from './geom/keyhole';
@@ -217,6 +217,11 @@ export function syncXclip<T extends InsertEntity>(doc: CadDocument, e: T, src: C
 
 /** 지금의 자르기 경계(WCS). 블록 참조가 옮겨졌으면 따라간 자리. 블록 안의 참조는 담은 블록의 변환 m을 준다 */
 export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity, m?: Mat): Vec2[] | null {
+  return xclipBoundary3(doc, e, m)?.map(({ x, y }) => ({ x, y })) ?? null;
+}
+
+/** xclipBoundaryWorld를 높이까지 */
+export function xclipBoundary3(doc: CadDocument, e: InsertEntity, m?: Mat): Vec3[] | null {
   const f = xclipParts(doc, e).filter;
   if (!f) return null;
   const { pts } = filterBoundary(f);
@@ -228,8 +233,7 @@ export function xclipBoundaryWorld(doc: CadDocument, e: InsertEntity, m?: Mat): 
   return pts.map((p) => {
     const q = plane ? apply(plane, p.x, p.y, 0) : { x: p.x, y: p.y, z: 0 };
     const b = ap(f.inverseBlockTransform, ap(f.clipTransform, { x: q.x + f.origin.x, y: q.y + f.origin.y, z: q.z + f.origin.z }));
-    const v = apply(M, b.x, b.y, b.z);
-    return { x: v.x, y: v.y };
+    return apply(M, b.x, b.y, b.z);
   });
 }
 

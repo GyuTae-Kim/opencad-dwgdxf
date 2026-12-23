@@ -9,6 +9,7 @@ import { MODEL_SPACE, tableKey } from '../core/model';
 import { modelLtFactor } from '../edit/annoscale/vars';
 import { type DisplayList, type EntityBox, GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE, type XrefDraw, clipShape } from '../render/displaylist';
 import { ENDLESS, type Rect, cutEndless, endlessIn, endlessOf, moveEndless } from './endless';
+import { boxesNear } from './neargeom';
 import { type XrefPart, type XrefPicks, expandDisplayList } from './pick';
 import type { OverlayGeom } from './view';
 import { insertToWorld } from '../edit/xclip';
@@ -561,12 +562,7 @@ export function xrefPicks(st: DocState, space: string, frozen?: ReadonlySet<stri
   const boxesIn = function* (p: XrefPlacement, r: readonly number[]): Generator<EntityBox> {
     const q = sourceRect(p.m, r);
     if (!q) return;
-    const list = p.file.scene.entities;
-    const b = list.bounds;
-    for (let i = 0; i < list.length; i++) {
-      const o = i * 4;
-      if (!(b[o + 2]! < q[0] || b[o]! > q[2] || b[o + 3]! < q[1] || b[o + 1]! > q[3])) yield list.at(i);
-    }
+    for (const i of boxesNear(p.file.scene.entities, q)) yield p.file.scene.entities.at(i);
   };
   /** 끝없는 선이 네모를 지나는 참조 도면의 객체들 */
   const linedIn = (p: XrefPlacement, r: Rect, shown: (style: number) => boolean): Set<string> => {

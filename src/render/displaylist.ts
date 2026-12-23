@@ -1657,6 +1657,8 @@ export class BoxList implements Iterable<EntityBox> {
   readonly length: number;
   /** [minX, minY, maxX, maxY]×n */
   readonly bounds: Float64Array;
+  /** 상자를 바꾼 횟수(상자로 지은 나무가 낡았는지 — app/neargeom.ts) */
+  rev = 0;
   private readonly ranges: Int32Array;
   private readonly glyphIds: Int32Array;
   private readonly text: string;
@@ -1711,7 +1713,9 @@ export class BoxList implements Iterable<EntityBox> {
   /** 상자를 바꾼다(이은 외부 참조의 범위 — app/refs.ts) */
   setBounds(i: number, b: { minX: number; minY: number; maxX: number; maxY: number }): void {
     this.bounds.set([b.minX, b.minY, b.maxX, b.maxY], i * 4);
+    this.rev++;
   }
+
 
   /** 핸들의 상자 번호(없으면 -1) */
   indexOf(handle: string): number {

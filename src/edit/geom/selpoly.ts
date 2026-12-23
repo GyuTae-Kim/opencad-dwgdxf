@@ -15,6 +15,10 @@ export interface SelGeom {
   tris?: number[];
 }
 
+/** 객체의 형상을 주는 함수. 큰 객체는 고르는 네모 둘레의 것만 따로 줄 수 있다: near가 null이면 둘레에 아무것도 없다(775차) */
+export type SelShape = ((handle: string) => SelGeom) | { whole: (handle: string) => SelGeom; near: (handle: string) => SelGeom | null };
+const shapeOf = (s: SelShape) => (typeof s === 'function' ? { whole: s, near: s } : s);
+
 /** 다각형의 변이 서로 교차할 때 */
 export const SELF_CROSS = '잘못된 점입니다. 폴리곤의 변은 서로 교차할 수 없습니다.';
 
@@ -140,23 +144,24 @@ function segHitsPolygon(x0: number, y0: number, x1: number, y1: number, poly: re
  * 다각형 선택. crossing이면 걸침 폴리곤(안에 들거나 변과 만남), 아니면 윈도우 폴리곤(완전히 안).
  * 다각형은 저절로 닫는다(꼭짓점 3개 미만이면 빈 결과).
  */
-export function polygonHits(boxes: Iterable<SelBox>, geometry: (handle: string) => SelGeom, poly: readonly Pt[], crossing: boolean): string[] {
+export function polygonHits(boxes: Iterable<SelBox>, geometry: SelShape, poly: readonly Pt[], crossing: boolean): string[] {
   if (poly.length < 3) return [];
   const [px0, py0, px1, py1] = polyBox(poly);
+  const { whole, near } = shapeOf(geometry);
   const out: string[] = [];
   const seen = new Set<string>();
   for (const b of boxes) {
     if (seen.has(b.handle)) continue;
     if (b.maxX < px0 || b.minX > px1 || b.maxY < py0 || b.minY > py1) continue;
-    const g = geometry(b.handle);
     const boxInside = b.minX >= px0 && b.maxX <= px1 && b.minY >= py0 && b.maxY <= py1;
     // 모든 형상이 안에 있고 경계와 만나지 않으면 완전히 안(오목 다각형도)
     let inside = boxInside;
     if (inside) {
-      inside = !eachSeg(g, b, (x0, y0, x1, y1) => !pointInPolygon(x0, y0, poly) || !pointInPolygon(x1, y1, poly) || crossesInterior(x0, y0, x1, y1, poly));
+      inside = !eachSeg(whole(b.handle), b, (x0, y0, x1, y1) => !pointInPolygon(x0, y0, poly) || !pointInPolygon(x1, y1, poly) || crossesInterior(x0, y0, x1, y1, poly));
     }
     let hit = inside;
-    if (!hit && crossing) {
+    const g = !hit && crossing ? near(b.handle) : null;
+    if (g) {
       hit = eachSeg(g, b, (x0, y0, x1, y1) => pointInPolygon(x0, y0, poly) || pointInPolygon(x1, y1, poly) || segHitsPolygon(x0, y0, x1, y1, poly, true));
       // 다각형이 채운 영역 안에 통째로 들어간 경우
       const t = g.tris ?? [];
@@ -183,8 +188,9 @@ function crossesInterior(x0: number, y0: number, x1: number, y1: number, poly: r
 }
 
 /** 울타리 선택: 울타리 선(열린 꺾은선)과 만나는 객체(점 2개 미만이면 빈 결과) */
-export function fenceHits(boxes: Iterable<SelBox>, geometry: (handle: string) => SelGeom, fence: readonly Pt[]): string[] {
+export function fenceHits(boxes: Iterable<SelBox>, geometry: SelShape, fence: readonly Pt[]): string[] {
   if (fence.length < 2) return [];
+  const shape = shapeOf(geometry);
   const out: string[] = [];
   const seen = new Set<string>();
   for (const b of boxes) {
@@ -196,8 +202,8 @@ export function fenceHits(boxes: Iterable<SelBox>, geometry: (handle: string) =>
       near = !(Math.max(a.x, c.x) < b.minX || Math.min(a.x, c.x) > b.maxX || Math.max(a.y, c.y) < b.minY || Math.min(a.y, c.y) > b.maxY);
     }
     if (!near) continue;
-    const g = geometry(b.handle);
-    if (eachSeg(g, b, (x0, y0, x1, y1) => segHitsPolygon(x0, y0, x1, y1, fence, false))) {
+    const g = shape.near(b.handle);
+    if (g && eachSeg(g, b, (x0, y0, x1, y1) => segHitsPolygon(x0, y0, x1, y1, fence, false))) {
       seen.add(b.handle);
       out.push(b.handle);
     }

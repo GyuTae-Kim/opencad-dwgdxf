@@ -299,10 +299,10 @@ describe('잴 수 없는 까닭과 알림', () => {
   });
 
   it('MASSPROP은 블록 참조와 기운 객체를 뺀 까닭을 말한다', async () => {
-    const h = setup((d) => (define(d, 'B', [circle(0, 0, 5)]), put(d, MODEL_SPACE, insert('B', 0, 0), circle(50, 0, 5, { extrusion: V(0.6, 0, 0.8) }), circle(100, 0, 10))));
+    const h = setup((d) => (define(d, 'B', [circle(0, 0, 5)]), put(d, MODEL_SPACE, insert('B', 0, 0), circle(100, 0, 10), circle(50, 0, 5, { extrusion: V(0.6, 0, 0.8) }))));
     h.app.setSelection(h.doc.blocks.get(MODEL_SPACE)!.entities.map((e) => e.handle), 'replace');
     const out = await run(h, 'MASSPROP');
-    expect(out.slice(0, 2)).toEqual(['블록 참조 1개는 뺐습니다. 안쪽 객체의 면적과 둘레는 AREA의 객체(O)로 재고, 관성 모멘트는 분해한 뒤 재십시오.', '기운 평면에 놓인 1개는 뺐습니다. 면적과 둘레는 AREA의 객체(O)로 재십시오.']);
+    expect(out.slice(0, 2)).toEqual(['블록 참조 1개는 뺐습니다. 안쪽 객체의 면적과 둘레는 AREA의 객체(O)로 재고, 관성 모멘트는 분해한 뒤 재십시오.', '기운 평면에 놓인 1개는 뺐습니다. 기운 객체만 따로 골라 재십시오.']);
     expect(wrong([['면적', numbers(out.find((t) => t.startsWith('면적'))!), [100 * PI]]])).toEqual([]);
   });
 });

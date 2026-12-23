@@ -76,10 +76,11 @@ export const GROUPS: Readonly<Record<string, string>> = {
 
 /** 사전에 싣지 않는 등록 이름과 까닭 */
 export const HIDDEN: Readonly<Record<string, string>> = {
-  // 도움말(F1, src/editor.ts HELP)도 숨기는 앱 안 이름: 리본·보기 모드 단추가 부르는 한 걸음 확대·축소와 반지름 재기, 그립 메뉴가 부르는 그립 편집
+  // 도움말(F1, src/editor.ts HELP)도 숨기는 앱 안 이름: 리본·보기 모드 단추가 부르는 한 걸음 확대·축소와 반지름·부피 재기, 그립 메뉴가 부르는 그립 편집
   ZOOMIN: '앱 안 이름',
   ZOOMOUT: '앱 안 이름',
   MEASURERADIUS: '앱 안 이름',
+  MEASUREVOLUME: '앱 안 이름',
   GRIPEDIT: '앱 안 이름',
   // 제목이 「(이 웹 버전에는 없음)」 — 부르면 쓸 수 없다고만 알린다(src/app/xcompare.ts)
   XCOMPAREBAKPATH: '이 웹 버전에는 없음',
