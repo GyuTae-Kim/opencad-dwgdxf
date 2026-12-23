@@ -6323,6 +6323,7 @@
   "이전 속성 정의 아래에 정렬(A)": "Align below previous attribute definition (A)",
   "이전 화면": "Previous screen",
   "이전 화면이 없습니다.": "No previous screen exists.",
+  "고른 객체에 범위가 없어 화면을 그대로 둡니다. 끝없는 구성선과 광선은 범위에 들지 않습니다.": "The selected objects have no extents, so the view stays as it is. Infinite construction lines and rays are not part of the extents.",
   "배율 또는 높이 입력 <{0}>:": "Enter magnification or height <{0}>:",
   "이전(B)": "Back (B)",
   "이전(P)": "Previous (P)",

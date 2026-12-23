@@ -8,7 +8,7 @@
  * 여기서는 원본 사전 아래 객체를 새 핸들로 깊이 복제한다. 복제한 것끼리의 핸들과, 함께 복사한 객체를 가리키는 핸들만 새것으로 바꾼다.
  * 언제 부르는지는 app/carry.ts(편집 확정 고리).
  */
-import type { CadObject, DictionaryObject, Entity, FieldValue, GenericObject, RawTag, SpatialFilterObject, XData, XRecordObject } from '../../core/model';
+import type { CadObject, DictionaryObject, Entity, FieldValue, GenericObject, HatchEntity, RawTag, SpatialFilterObject, XData, XRecordObject } from '../../core/model';
 import { normalizeHandle } from '../../core/model';
 import type { EditOp } from '../session';
 
@@ -40,6 +40,14 @@ export const dropCarry = (e: Entity): void => void notes.delete(e);
 
 /** 확장 사전이 있는지(블록 참조는 속성도) */
 export const hasExtras = (e: Entity): boolean => !!e.xdict || (e.type === 'INSERT' && e.attribs.some((a) => !!a.xdict));
+
+export type Paths = Entity & Pick<HatchEntity, 'paths'>;
+export const isPaths = (e: Entity): e is Paths => e.type === 'HATCH' || e.type === 'MPOLYGON';
+/** 경계 객체를 가리키는 해치인지 */
+export const sourced = (e: Paths): boolean => e.paths.some((p) => !!p.sources?.length);
+
+/** 다른 객체와 연관될 수 있는 객체인지: 경계 핸들이 있는 해치, 반응자가 있는 객체(치수의 기록은 확장 사전에 있다). 잇기는 assoccopy.ts */
+export const hasLinks = (e: Entity): boolean => !!e.reactors?.length || (isPaths(e) && sourced(e));
 
 /** 깊이 복제할 수 있는 객체. 하나라도 다른 종류가 섞인 항목(치수 연관, 연관 망 등 자기 규칙이 있는 것)은 옮기지 않는다 */
 const CARRIED = new Set(['DICTIONARY', 'ACDBDICTIONARYWDFLT', 'XRECORD', 'SPATIAL_FILTER', 'FIELD', 'ACDB_BLOCKREPRESENTATION_DATA']);
@@ -128,6 +136,25 @@ function ownedBy(o: CadObject): string[] {
   const out = tags.filter((t) => t.code === 360).map((t) => String(t.value));
   for (const c of (o as GenericObject).field?.children ?? []) out.push(c);
   return out;
+}
+
+/**
+ * 지우는 객체들의 확장 사전과 그 아래(제 주인이 쥔 것만)를 함께 지우는 작업. 참조 편집의 작업 객체처럼 명령을 거치지 않고 지울 때 주인 없는
+ * 사전 · 치수 연관이 남지 않게 한다. kept = 다른 객체가 물려받은 사전의 핸들
+ */
+export function dropExtrasOps(objects: ObjectSource, gone: readonly Entity[], kept: ReadonlySet<string> = new Set()): EditOp[] {
+  const ops = new Map<string, EditOp>();
+  for (const e of gone)
+    for (const x of e.type === 'INSERT' ? [e, ...e.attribs] : [e]) {
+      const todo = x.xdict ? [{ h: normalizeHandle(x.xdict), owner: normalizeHandle(x.handle) }] : [];
+      for (const t of todo) {
+        const o = objects.get(t.h);
+        if (!o || ops.has(t.h) || kept.has(t.h) || normalizeHandle(o.owner ?? '') !== t.owner) continue;
+        ops.set(t.h, { kind: 'object', key: t.h, before: o, after: null });
+        for (const c of ownedBy(o)) todo.push({ h: normalizeHandle(c), owner: t.h });
+      }
+    }
+  return [...ops.values()];
 }
 
 /** 핸들을 담는 그룹 코드(XRECORD·원본 태그의 330~369·390~399·480·481, XDATA의 1005) */

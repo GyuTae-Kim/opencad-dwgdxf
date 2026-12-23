@@ -12,6 +12,7 @@ import { affTranslate } from '../geom/math';
 import { transformEntity } from '../geom/transform';
 import { boundsOf } from '../geom/query';
 import { drawOrder } from '../draworder';
+import { splitLinks } from './assoccopy';
 import { maxHandle } from './audit';
 import { groupDictionary } from './groups';
 import { ft } from '../../app/filetext';
@@ -98,7 +99,12 @@ export function buildWblockDocument(src: CadDocument, source: WblockSource, opt:
       if (r.type === 'INSERT') for (const a of r.attribs) a.owner = r.handle;
       moved.push(r);
     }
-    model.entities = moved;
+    // 함께 내보내지 않은 경계 · 형상을 가리키던 연관은 끊고, 치수 기록의 스냅 점도 함께 옮긴다(768차)
+    const cut = splitLinks(out, moved, newHandle, true);
+    model.entities = moved.map((e) => cut.entities.get(e.handle) ?? e);
+    for (const o of cut.objects)
+      if (o.after) out.objects.set(o.key, o.after);
+      else out.objects.delete(o.key);
     // 배치: 첫 종이 배치만 비워 둔다
     const papers = out.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).sort((a, b) => a.tabOrder - b.tabOrder);
     const keep = papers[0];

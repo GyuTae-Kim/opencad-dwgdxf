@@ -176,7 +176,8 @@ export function inheritedRef(app: App, from: DimensionEntity, key: DefKey): Poin
 // 새 치수에 연관 붙이기
 // ---------------------------------------------------------------------------
 
-function toOps(st: DocState, ch: AssocChanges, skip: ReadonlySet<string> = new Set()): EditOp[] {
+/** 연관 기록의 바뀐 것을 편집 작업으로(skip = 부르는 쪽이 따로 넣는 객체) */
+export function toOps(st: DocState, ch: AssocChanges, skip: ReadonlySet<string> = new Set()): EditOp[] {
   const ops: EditOp[] = [];
   for (const [h, after] of ch.entities) {
     if (skip.has(h)) continue;

@@ -13,8 +13,10 @@ import { annotativeFlag, withAnnotativeFlag } from '../edit/annoscale/xdata';
 import { relinkClonedColumns } from '../edit/util/mtextcols';
 import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
 import { handlesInDrawOrder } from '../edit/draworder';
+import { splitLinks } from '../edit/util/assoccopy';
 import { noteCarry } from '../edit/util/carry';
 import type { App, CommandContext } from './app';
+import { toOps } from './dimassoc';
 import { currentProps } from './draw';
 import { unlockedOnly } from './layers';
 import { listBlocks } from './dashcmds-insert';
@@ -113,7 +115,7 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
   const recordHandle = oldRec?.handle ?? old?.recordHandle ?? st.session.newHandle();
   const ops: EditOp[] = [];
   const removeOps: { kind: 'remove'; block: string; entity: Entity; index: number }[] = [];
-  const ents: Entity[] = [];
+  let ents: Entity[] = [];
   for (const hd of chosen) {
     const e = doc.entityIndex.get(hd)!;
     const c = cloneEntity(e);
@@ -146,6 +148,11 @@ export function defineBlockOps(app: App, spec: DefineBlockSpec, make?: AttribMak
   if (spec.mode === 'retain') {
     relinkClonedColumns(ents, chosen);
     relinkLeaderCopies(ents);
+  } else {
+    // 핸들을 지닌 채 옮긴다: 함께 가지 않은 경계 · 형상과의 연관은 끊는다(768차)
+    const cut = splitLinks(doc, ents, () => st.session.newHandle());
+    ents = ents.map((e) => cut.entities.get(e.handle) ?? e);
+    pushAll(ops, toOps(st, cut, new Set(chosen)));
   }
   // 지우기는 뒤에서부터(앞 객체를 지워도 뒤 번호가 맞게)
   pushAll(ops, removeOps.sort((a, b) => b.index - a.index));

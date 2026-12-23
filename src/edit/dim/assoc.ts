@@ -229,7 +229,7 @@ export function dimAssocRaw(data: DimAssocData): RawTag[] {
 }
 
 /** 치수의 DIMASSOC(확장 사전 → ACAD_DIMASSOC) */
-export function dimAssocOf(doc: CadDocument, dim: { xdict?: string }): { dict: DictionaryObject; obj: GenericObject; data: DimAssocData } | null {
+export function dimAssocOf(doc: { readonly objects: { get(h: string): CadObject | undefined } }, dim: { xdict?: string }): { dict: DictionaryObject; obj: GenericObject; data: DimAssocData } | null {
   if (!dim.xdict) return null;
   const dict = doc.objects.get(dim.xdict);
   if (!dict || (dict.type !== 'DICTIONARY' && dict.type !== 'ACDBDICTIONARYWDFLT')) return null;
@@ -352,13 +352,17 @@ function fullCurve(e: Entity): boolean {
 /** 객체의 스냅 점(종류 osnap). 시작점은 첫 끝점 */
 function candidates(e: Entity, osnap: number): Cand[] {
   const out: Cand[] = [];
+  // 이름마다 하나: 꼭짓점이 수만인 폴리선에서 목록을 다시 훑지 않게 표로 찾는다(768차 — 사본의 점마다 부른다)
+  const byId = new Map<string, Cand>();
   const push = (id: string, p: { x: number; y: number }, seg?: number) => {
-    const c = out.find((x) => x.id === id);
+    const c = byId.get(id);
     if (c) {
       if (seg !== undefined && !c.segs.includes(seg)) c.segs.push(seg);
       return;
     }
-    out.push({ id, p: xy(p), segs: seg === undefined ? [] : [seg] });
+    const made: Cand = { id, p: xy(p), segs: seg === undefined ? [] : [seg] };
+    byId.set(id, made);
+    out.push(made);
   };
   switch (osnap) {
     case OSNAP.END:

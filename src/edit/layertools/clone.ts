@@ -41,6 +41,8 @@ import { listMLineStyles, mlineStyleDictionary } from '../mline/style';
 import { cloneTableStyle, docVersionNumber, listTableStyles, tableStyleDictionary, tableStyleRaw } from '../table/style';
 import { mapTableTextStyles } from '../table/entity';
 import { drawOrder, layoutDrawOrder } from '../draworder';
+import { DIMASSOC_KEY, dimAssocOf } from '../dim/assoc';
+import { type Twin, linkCopies } from '../util/assoccopy';
 import { addLeaderReactors } from '../util/leadercopy';
 import { relinkClip } from '../geom/vpframe';
 import { copyXclip } from '../xclip';
@@ -597,14 +599,27 @@ export class DefinitionCopier {
   /** 객체 여러 개를 복사하고 서로 가리키는 연결(연관 해치 경계·지시선 주석)을 새 핸들로 맞춘다 */
   entities(list: readonly Entity[], owner: string, paperSpace: boolean): Entity[] {
     const out: Entity[] = [];
-    for (const e of list) {
-      const c = this.entity(e, owner);
-      if (!c) continue;
-      if (paperSpace) c.paperSpace = true;
-      else delete c.paperSpace;
-      out.push(c);
+    const twins: Twin[] = [];
+    for (const from of list) {
+      const e = this.entity(from, owner);
+      if (!e) continue;
+      if (paperSpace) e.paperSpace = true;
+      else delete e.paperSpace;
+      out.push(e);
+      twins.push({ e, from });
     }
     for (const c of out) this.relink(c);
+    // 연관 해치 · 연관 치수(768차 — 전에는 해치의 반응자와 치수의 기록이 빠졌다)
+    linkCopies(this.dst, twins, true, (from) => dimAssocOf(this.src, from)?.data ?? null, (dim, make) => {
+      if (dim.xdict) return null;
+      const [xh, h] = [this.newHandle(), this.newHandle()];
+      dim.xdict = xh;
+      this.ops.push(
+        { kind: 'object', key: xh, before: null, after: { type: 'DICTIONARY', handle: xh, owner: dim.handle, entries: new Map([[DIMASSOC_KEY, h]]), hardOwner: true, cloning: 1 } },
+        { kind: 'object', key: h, before: null, after: make(h, xh) },
+      );
+      return h;
+    });
     // 지시선 주석: relink가 340을 함께 복사한 주석으로 이었으면 그 주석의 반응자에도 지시선을 넣는다(common이 반응자를 지워 한쪽만 이어졌다 —
     // Autodesk "Leader Associativity": 함께 복사하면 복사본도 연관, 162차)
     addLeaderReactors(out);
@@ -823,20 +838,7 @@ export class DefinitionCopier {
 
   /** 함께 복사한 객체끼리의 연결을 새 핸들로(못 찾으면 연결을 끊는다) */
   private relink(c: Entity): void {
-    if (c.type === 'HATCH' || c.type === 'MPOLYGON') {
-      let lost = false;
-      for (const p of c.paths) {
-        if (!p.sources?.length) continue;
-        const next = p.sources.map((h) => this.handles.get(normalizeHandle(h))).filter((h): h is string => !!h);
-        if (next.length !== p.sources.length) lost = true;
-        if (next.length) p.sources = next;
-        else delete p.sources;
-      }
-      if (lost) {
-        c.associative = false;
-        for (const p of c.paths) delete p.sources;
-      }
-    } else if (c.type === 'LEADER' && c.annotation) {
+    if (c.type === 'LEADER' && c.annotation) {
       const h = this.handles.get(normalizeHandle(c.annotation));
       if (h) c.annotation = h;
       else delete c.annotation;

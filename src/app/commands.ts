@@ -211,7 +211,8 @@ export function registerCommands(app: App): void {
         app.view.zoomRect(a.x, a.y, b.x, b.y);
       } else if (k === 'O') {
         const hs = await app.selectedOrPick(ctx);
-        zoomToHandles(app, hs);
+        // 구성선과 광선은 범위에 들지 않는다(Autodesk "About Construction Lines and Rays"): 그것만 골랐으면 말없이 두지 않고 알린다(768차)
+        if (hs.length && !zoomToHandles(app, hs)) ctx.print('고른 객체에 범위가 없어 화면을 그대로 둡니다. 끝없는 구성선과 광선은 범위에 들지 않습니다.');
       } else if (k === 'C') {
         // 도움말 ZOOM 중심: 중심점과 배율 또는 높이(높이가 작을수록 크게). 배율은 축척과 같은 nX·nXP, Enter는 지금 높이
         const c = await needPoint(ctx, '중심점 지정:');
@@ -631,9 +632,10 @@ export function setLayer(app: App, name: string, change: { on?: boolean; frozen?
   patchLayers(app, 'LAYER', [[name, patch]], group);
 }
 
-export function zoomToHandles(app: App, hs: string[]): void {
+/** 객체들이 화면에 가득 차게 확대한다. 범위가 있는 객체가 없으면 그대로 두고 false */
+export function zoomToHandles(app: App, hs: string[]): boolean {
   const pk = app.picker();
-  if (!pk || !hs.length) return;
+  if (!pk || !hs.length) return false;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -646,9 +648,10 @@ export function zoomToHandles(app: App, hs: string[]): void {
     maxX = Math.max(maxX, b.maxX);
     maxY = Math.max(maxY, b.maxY);
   }
-  if (!(minX <= maxX)) return;
+  if (!(minX <= maxX)) return false;
   const pad = Math.max(maxX - minX, maxY - minY, 1e-6) * 0.15;
   app.view.zoomRect(minX - pad, minY - pad, maxX + pad, maxY + pad);
+  return true;
 }
 
 /**
