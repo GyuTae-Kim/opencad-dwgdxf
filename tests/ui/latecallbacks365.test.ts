@@ -246,6 +246,8 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   // 도구 쪽 공통 몸(DWG 버전 변환·PDF 변환 — page.ts에서 옮김): 내려받기 주소 풀기·숨은 링크 떼기
   'src/convert/tool.ts': [['setTimeout(() => {', '해 없음']],
   'src/editor.ts': [['setTimeout(() => {', '셈 밖']],
+  // 762차: 외부 참조를 이 도면의 LTSCALE로 다시 짓기 — 다시 이은 파일(gone)과 바뀐 장면은 올린 뒤 버린다
+  'src/app/xreflt.ts': [['timer = window.setTimeout(() => {', '살아 있음']],
 };
 const FRAMES: Record<string, [string, Verdict][]> = {
   'src/app/blkcmds-palette.ts': [
@@ -280,9 +282,9 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(SRC.has('src/app/app.ts') && SRC.has('src/editor.ts')).toBe(true);
   });
 
-  it('setTimeout 57줄(timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나, DWG 버전 변환 쪽 내려받기 주소 풀기 하나, 692차 문맥 할 일 안내 시계 하나, 749차 필드 객체 고르기 뒤의 click 기다림 둘) — 자리마다 줄 글과 판정이 표와 같다', () => {
+  it('setTimeout 58줄(762차 외부 참조의 선종류 축척 장면 하나 — timing355의 파일마다 셈과 같은 합 — 398차 뒤로 단추 Esc 표지 하나, 408차 문맥 되찾음 기다림 마감 하나, 484차 최근 문서 자정 시계 하나, DWG 버전 변환 쪽 내려받기 주소 풀기 하나, 692차 문맥 할 일 안내 시계 하나, 749차 필드 객체 고르기 뒤의 click 기다림 둘) — 자리마다 줄 글과 판정이 표와 같다', () => {
     expect(lines('setTimeout(')).toEqual(textOf(TIMEOUTS));
-    expect(Object.values(TIMEOUTS).flat()).toHaveLength(57);
+    expect(Object.values(TIMEOUTS).flat()).toHaveLength(58);
   });
 
   it('requestAnimationFrame 11줄(422차 글 편집기 둘 → 하나) — 자리마다 줄 글과 판정이 표와 같다', () => {
@@ -290,7 +292,7 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     expect(Object.values(FRAMES).flat()).toHaveLength(11);
   });
 
-  it('거두는 짝: clearTimeout 32(388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계, 408차 view.ts 하나 — 문맥을 되찾으면 기다림 마감, 484차 shell.ts 하나 — 최근 문서를 새로 그리면 자정 시계, 692차 view.ts 둘 — 잃을 때 새로 걸기 전·되찾을 때 할 일 안내 시계, 749차 fieldcmds.ts 하나 — click이 오면 마감)·cancelAnimationFrame 2 — 파일마다', () => {
+  it('거두는 짝: clearTimeout 34(762차 xreflt.ts 둘 — 다시 청할 때와 바로 지을 때, 388차 plot.ts 하나 — PLOT 인쇄 영역을 걷을 때 60초 대체 시계, 408차 view.ts 하나 — 문맥을 되찾으면 기다림 마감, 484차 shell.ts 하나 — 최근 문서를 새로 그리면 자정 시계, 692차 view.ts 둘 — 잃을 때 새로 걸기 전·되찾을 때 할 일 안내 시계, 749차 fieldcmds.ts 하나 — click이 오면 마감)·cancelAnimationFrame 2 — 파일마다', () => {
     expect(count('clearTimeout(')).toEqual({
       'src/app/app.ts': 12,
       'src/app/designcenter.ts': 1,
@@ -301,11 +303,12 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
       'src/app/ui/dom.ts': 1,
       'src/app/ui/shell.ts': 2,
       'src/app/view.ts': 10,
+      'src/app/xreflt.ts': 2,
     });
     expect(count('cancelAnimationFrame(')).toEqual({ 'src/app/textedit/editor.ts': 1, 'src/app/ui/shell.ts': 1 });
   });
 
-  it('판정 셈(표 1~3 — 68줄): 셈 밖 6·살아 있음 21·거둠 10·해 없음 29·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
+  it('판정 셈(표 1~3 — 69줄): 셈 밖 6·살아 있음 22·거둠 10·해 없음 29·둠 1·고침 1 — 건드리던 것은 고친 하나뿐', () => {
     // 366차: 둠 다섯 줄 가운데 넷(compare.ts nextFrame — 비교 시작·스냅샷, xcompare 시작, 놓은 자리 넣기 둘)을 살아 있음 보기로 고침(tests/ui/latecallbacks366.test.ts) — 남은 둠은 투명 CAL 답(util2-ui)
     // 388차: plot.ts PLOT 인쇄 60초 대체를 살아 있음 → 거둠(인쇄 영역을 걷는 길이 지운다)
     // 398차: 뒤로 단추 감시자의 Esc 표지 내리기 하나를 해 없음으로(ui/dom.ts)
@@ -315,7 +318,8 @@ describe('나) 소스 셈 — 늦게 도는 콜백 자리가 표(docs/CHANGELOG.
     // 692차: 문맥 할 일 안내 시계 하나(거둠 — 되찾으면 clearTimeout) — 거둠 8 → 9
     // 716차: 플롯 진행의 그릴 틈 하나 — 해 없음 28 → 29
     // 749차: 필드 객체 고르기 뒤의 click 기다림 둘 — 살아 있음 20 → 21·거둠 9 → 10
-    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 21, 거둠: 10, '해 없음': 29, 둠: 1, 고침: 1 });
+    // 762차: 외부 참조의 배율마다 장면 짓기 하나 — 살아 있음 21 → 22
+    expect(tally(TIMEOUTS, FRAMES)).toEqual({ '셈 밖': 6, '살아 있음': 22, 거둠: 10, '해 없음': 29, 둠: 1, 고침: 1 });
   });
 
   it('고친 자리와 지키는 줄 — 빠지면 표를 다시 본다', () => {

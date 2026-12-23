@@ -11,7 +11,7 @@ import type { DocState } from './docstate';
 import { openShare } from './engine';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
-import { buildSnapshot, stripEntity } from '../edit/compare';
+import { buildSnapshot, importNaming, stripEntity } from '../edit/compare';
 import { CLOUD_ACI, type CompareSource, CompareSession } from './compare-session';
 import { CompareToolbar, chooseDrawing, pickDrawingFile, showInfo } from './compare-ui';
 import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCommands, setCompareVars } from './compare-vars';
@@ -152,6 +152,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   const t = s.timing;
   ctx.print(`"${ft(st.name)}"과(와) "${ft(src.name)}"을(를) 비교했습니다(맞추기 ${Math.round(t.compare)}ms, 그리기 ${Math.round(t.scenes + t.sets)}ms${r.sameLineage ? ', 같은 계보 — 핸들로 맞춤' : ''}).`);
   ctx.print(summary(s), 'res');
+  if (r.hidden) ctx.print(`현재 도면에서 끄거나 동결한 도면층의 객체 ${r.hidden}개는 비교하지 않았습니다.`);
 }
 
 /** 열린 다른 도면 이름으로 찾기(확장자는 없어도 된다) */
@@ -214,6 +215,7 @@ function infoRows(s: CompareSession): ([string, string] | [string])[] {
   ];
   const f = r.filtered.current + r.filtered.compare;
   if (f) rows.push(['비교하지 않음(문자·해치 필터)', `${f}개`]);
+  if (r.hidden) rows.push(['비교하지 않음(끄거나 동결한 도면층)', `${r.hidden}개`]);
   return rows;
 }
 
@@ -275,7 +277,8 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   const boxes = s.compareBoxes();
-  if (!boxes.length) {
+  const only = s.result!.onlyCompare;
+  if (!only.length) {
     ctx.print('비교된 도면에만 있는 객체가 없습니다.', 'err');
     return;
   }
@@ -293,7 +296,8 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
       if ('enter' in r) break;
       const before = chosen.size;
       if ('keyword' in r) {
-        for (const b of boxes) chosen.add(b.handle);
+        // 범위가 없는 객체(구성선·광선)는 상자 목록에 없어도 가져온다(762차)
+        for (const h of only) chosen.add(h);
       } else if ('point' in r) {
         const tol = app.view.overlay.pickbox * app.view.pixelSize();
         const h = pk.pick(r.point.x, r.point.y, tol);
@@ -322,7 +326,8 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
   // 다중 지시선·여러 줄 스타일과 치수 스타일의 문자 스타일(DIMTXSTY)을 빠뜨려 이 도면 표에 없는 이름·핸들을 가리켰다
   const src = [...chosen].map((h) => s.src.doc.entityIndex.get(h)!).filter((e) => !!e);
   const list = src.map((e) => stripEntity(structuredClone(e)));
-  const deps = importDependencies(st, s.src.doc, list);
+  const naming = importNaming(s.src.doc, st.doc, s.settings.tolerance);
+  const deps = importDependencies(st, s.src.doc, list, naming);
   if (deps.length) st.session.commit({ label: 'COMPAREIMPORT', ops: deps, group: ctx.group });
   st.selection.clear();
   // 붙여넣기(PASTECLIP)처럼 복사 결과로 넣는다(제자리, 치수 그림 블록은 이 도면의 치수 스타일로 다시 만든다). 주석 객체는 다른 도면
@@ -331,6 +336,7 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
   const clip = { doc: s.src.doc, entities: list, scales: clipScalesOf(s.src.doc, src) };
   const a = pasteWithScales(app, st, clip, 'COMPAREIMPORT', ctx.group, () => commitResults(app, ctx, results, 'COMPAREIMPORT', { quiet: true }));
   ctx.print(`${a.added.length}개를 가져왔습니다.`);
+  if (naming.renamed.size) ctx.print(`이 도면의 같은 이름과 내용이 다른 블록 ${naming.renamed.size}개는 이름 앞에 _$0$_ 꼴의 글을 붙여 가져왔습니다.`);
   void s.recompare();
 }
 

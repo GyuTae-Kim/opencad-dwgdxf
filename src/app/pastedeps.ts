@@ -12,22 +12,23 @@
 import type { CadDocument, Entity } from '../core/model';
 import { normalizeHandle } from '../core/model';
 import type { EditOp } from '../edit/session';
-import { DefinitionCopier } from '../edit/layertools/clone';
+import { type CopierNaming, DefinitionCopier } from '../edit/layertools/clone';
 import { leaderAnnotations } from '../edit/util/leadercopy';
 import type { DocState } from './docstate';
 
 /** 의존 정의를 가져오는 작업. list의 객체는 이 도면의 정의를 가리키게 바뀐다(같은 배열 자리에 바꿔 넣는다) */
-export function pasteDependencies(st: DocState, src: CadDocument, list: Entity[]): EditOp[] {
-  return copyDependencies(src, st.doc, list, st.doc.blocks.get(st.space)?.recordHandle ?? '', () => st.session.newHandle());
+export function pasteDependencies(st: DocState, src: CadDocument, list: Entity[], naming?: CopierNaming): EditOp[] {
+  return copyDependencies(src, st.doc, list, st.doc.blocks.get(st.space)?.recordHandle ?? '', () => st.session.newHandle(), naming);
 }
 
 /**
  * pasteDependencies의 문서 단위 몸(편집 세션 없이): owner는 객체를 넣을 공간의 블록 기록 핸들, newHandle은 dst의 새 핸들.
  * 비교 스냅샷 도면(edit/compare/transfer.ts buildSnapshot)도 이 작업을 문서에 바로 넣는다(613차 — 같은 셈 한 곳).
+ * naming = 이름 규칙(비교 가져오기 — 같은 이름의 다른 블록에 `_$0$_`를 붙인다, 762차). 붙여넣기는 주지 않는다(이 도면의 것을 쓴다).
  */
-export function copyDependencies(src: CadDocument, dst: CadDocument, list: Entity[], owner: string, newHandle: () => string): EditOp[] {
+export function copyDependencies(src: CadDocument, dst: CadDocument, list: Entity[], owner: string, newHandle: () => string, naming?: CopierNaming): EditOp[] {
   if (src === dst) return [];
-  const copier = new DefinitionCopier(src, dst, newHandle);
+  const copier = new DefinitionCopier(src, dst, newHandle, naming);
   // 함께 붙여 넣는 지시선이 가리키는 주석(162차)
   const annotated = leaderAnnotations(list);
   for (let i = 0; i < list.length; i++) {

@@ -2,11 +2,11 @@
  * 내보내기: PNG(화면 그대로), SVG·PDF(벡터, 표시 목록에서).
  * PDF는 직접 쓴다(선·채움만, 문자는 모양 그대로 그린다).
  */
-import { ensureLayoutVariants, specLt, viewportModel, viewportSpec } from './psltscale';
+import { ensureLayoutVariants, ltFactor, specLt, viewportModel, viewportSpec } from './psltscale';
 import { pushAll } from '../core/arrays';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { trackExport, type ExportFormat } from 'opencad-site-kit/analytics';
-import { imageDataUrl, imagePixels, xrefPlacements } from './refs';
+import { ensureXrefScenes, imageDataUrl, imagePixels, xrefPlacements } from './refs';
 import type { CtbTable } from '../render/ctb';
 import type { DisplayList } from '../render/displaylist';
 import { GLYPH_STRIDE, SEG_STRIDE, TRI_STRIDE } from '../render/displaylist';
@@ -197,10 +197,10 @@ function edgeRoom(r: [number, number, number, number], styles: Float32Array, lwS
 
 /** 모형의 사각형(도면 좌표)을 용지에 놓는다. k = 출력 단위 / 도면 단위, 원점 = 용지 위 왼쪽 기준 출력 좌표 */
 /** 장면의 외부 참조 인스턴스를 출력 레이어로(호스트 레이어 L 아래에 그린다) */
-function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, vpFrozen?: ReadonlySet<string>): Page['layers'] {
+function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, lt?: number, vpFrozen?: ReadonlySet<string>): Page['layers'] {
   const out: Page['layers'] = [];
   const m = L.m;
-  for (const p of xrefPlacements(st, L.scene.source, (sty) => L.styles[sty * 8 + 5]! > 0, vpFrozen)) {
+  for (const p of xrefPlacements(st, L.scene.source, (sty) => L.styles[sty * 8 + 5]! > 0, vpFrozen, lt)) {
     const mm: Affine = [m[0] * p.m[0] + m[2] * p.m[1], m[1] * p.m[0] + m[3] * p.m[1], m[0] * p.m[2] + m[2] * p.m[3], m[1] * p.m[2] + m[3] * p.m[3], m[0] * p.m[4] + m[2] * p.m[5] + m[4], m[1] * p.m[4] + m[3] * p.m[5] + m[5]];
     const paint = (scene: SpaceScene, layers: LayerState[]) => ({
       styles: scene.styleData(layers, `${p.key}|${opt.plotStyle || opt.ctb ? 'plot' : 'export'}`, false, 0xffffff, opt.lineweights, undefined, opt.plotStyle, opt.ctb),
@@ -208,7 +208,7 @@ function xrefLayers(st: DocState, L: Page['layers'][number], opt: PageOptions, v
     });
     const { doc, docId, scene, layers: own } = p.file;
     const byKey = new Map(own.map((l, i) => [tableKey(l.name), p.layers[i]!]));
-    const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: 1, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
+    const source: LayerSource = { docId, space: MODEL_SPACE, ltFactor: p.file.lt ?? 1, error: sceneError(doc, MODEL_SPACE, scene.bounds), dress: (s, keys) => paint(s, layersFor(keys, (k) => byKey.get(k))) };
     const layer: Page['layers'][number] = { scene, m: mm, ...paint(scene, p.layers), clipPx: L.clipPx, clipPoly: L.clipPoly, source };
     // 760차: 전에는 XCLIP이 쪽·뷰포트의 자르기를 대신해, 경계가 뷰포트보다 크면 참조가 밖으로 나오고 다각형 뷰포트에서는 자르지 않았다
     if (p.clips) layer.clips = p.clips.map((c) => mapPoints(m, c));
@@ -326,7 +326,7 @@ export function layoutPage(st: DocState, space: string, unitsPerMm: number, opt:
           dress: (sc, keys) => paint(sc, layersFor(keys, (key) => vm.layers[idx.get(key) ?? -1] ?? st.layers.get(key)), (key) => keys.indexOf(key)),
         },
       };
-      vpLayers.push(...xrefLayers(st, vl, opt, vx.frozen), vl);
+      vpLayers.push(...xrefLayers(st, vl, opt, ltFactor(st, vx), vx.frozen), vl);
     }
   }
   const paperLayers: Page['layers'] = [];
@@ -342,7 +342,7 @@ export function layoutPage(st: DocState, space: string, unitsPerMm: number, opt:
       pl.clipPx = opt.wholeEdges ? edgeRoom(area, pl.styles, page.lwScale) : area;
       if (view) pl.clipWorld = [view.region[0], view.region[1], view.region[2], view.region[3]];
     }
-    paperLayers.push(...xrefLayers(st, pl, opt), pl);
+    paperLayers.push(...xrefLayers(st, pl, opt, 1), pl);
   }
   page.layers.push(...(opt.paperspaceLast ? [...vpLayers, ...paperLayers] : [...paperLayers, ...vpLayers]));
   return page;
@@ -404,6 +404,7 @@ export async function exportSvg(app: App): Promise<Blob | null> {
   const st = app.active;
   if (!st) return null;
   if (st.onLayout) await ensureLayoutVariants(app, st, st.displaySpace);
+  await ensureXrefScenes(st, st.onLayout ? st.displaySpace : MODEL_SPACE);
   const page = pageFor(app, 1);
   if (!page) return null;
   return exportPageSvg(st.onLayout ? await finePage(app.engine, page, 1) : page, !st.onLayout ? 'px' : 'mm');
@@ -538,6 +539,7 @@ export async function exportPdf(app: App): Promise<Blob | null> {
   const st = app.active;
   if (!st) return null;
   if (st.onLayout) await ensureLayoutVariants(app, st, st.displaySpace);
+  await ensureXrefScenes(st, st.onLayout ? st.displaySpace : MODEL_SPACE);
   // 모형: 지금 화면을 A3 가로(420 mm) 폭에 맞춘다
   const page = pageFor(app, PT_PER_MM, !st.onLayout ? 420 * PT_PER_MM : undefined);
   if (!page) return null;

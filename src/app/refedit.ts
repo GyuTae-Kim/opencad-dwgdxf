@@ -24,6 +24,7 @@ import type { OverlayGeom, Pt } from './view';
 import { Picker } from './pick';
 import { OverlayScene, SpaceScene } from './scene';
 import { expandXrefBounds, xrefOfDoc } from './refs';
+import { dropXrefLt } from './xreflt';
 import { download } from './export';
 import { SAVE_TYPES } from './save';
 import { ask, toast, visibleInterval } from './ui/dom';
@@ -335,8 +336,8 @@ function installHooks(app: App): void {
     return [...base, { gpu: ov.gpu, styles: (dark: boolean, bg: number, lw: boolean) => ov.styleData((k) => s.layers.get(k), dark, bg, lw) }];
   };
   const prevX = v.xrefPlacements;
-  v.xrefPlacements = (s, list, visible, vpFrozen) => {
-    const out = prevX ? prevX(s, list, visible, vpFrozen) : [];
+  v.xrefPlacements = (s, list, visible, vpFrozen, lt) => {
+    const out = prevX ? prevX(s, list, visible, vpFrozen, lt) : [];
     const sess = shownSession(s);
     const f = xfadectl() / 100;
     if (!sess || f <= 0) return out;
@@ -649,6 +650,7 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
       const old = file.scene;
       file.scene = new SpaceScene(app.view.renderer, msg, MODEL_SPACE);
       file.layers = msg.layers;
+      dropXrefLt(file, app.view.renderer);
       old.dispose(app.view.renderer);
       if (fmt.version !== xdoc.version && xdoc.format === 'dwg') ctx.print(`참고: ${xdoc.version} 형식은 쓸 수 없어 ${fmt.version} 형식으로 저장했습니다.`);
     } catch (e) {

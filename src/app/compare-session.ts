@@ -10,7 +10,7 @@
  * 비교 도면의 객체는 그리기만 한다(고르기·스냅·저장되지 않는다).
  */
 import type { CadDocument, Entity, LwPolylineEntity, LwVertex } from '../core/model';
-import { MODEL_SPACE, entityDefaults } from '../core/model';
+import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { aciToRgb } from '../core/color';
 import type { EntityBox } from '../render/displaylist';
 import { type LayerState, layerStates } from '../render/styles';
@@ -245,7 +245,7 @@ export class CompareSession {
       if (this.closed || serial !== this.cmpSerial) return;
       if (msg) {
         const scene = new SpaceScene(renderer, msg, MODEL_SPACE);
-        const layers: LayerState[] = msg.layers;
+        const layers = this.shownLayers(msg.layers);
         next = { gpu: scene.gpu, entities: scene.entities, styles: (dark, bg, lw) => scene.styleData(layers, 'compare', dark, bg, lw), dispose: () => scene.dispose(renderer) };
       }
     }
@@ -260,6 +260,17 @@ export class CompareSession {
     this.app.view.requestRender();
   }
 
+  /**
+   * 비교 도면의 도면층 상태에 현재 도면의 켜짐·동결을 얹는다: 비교 결과는 현재 도면의 상태로 고르므로(도움말), 비교 도면에서만
+   * 끈 도면층의 객체도 보여야 구름이 빈 자리를 두르지 않는다(762차). 현재 도면에 없는 도면층은 비교 도면의 상태 그대로다
+   */
+  private shownLayers(layers: LayerState[]): LayerState[] {
+    return layers.map((l) => {
+      const cur = this.st.doc.layers.get(tableKey(l.name));
+      return cur ? { ...l, on: !cur.off, frozen: cur.frozen } : l;
+    });
+  }
+
   /** 메인 스레드에서 만든 "비교 도면에서만" 장면(그 도면의 블록·도면층) */
   private mainThreadCmpScene(keep: Set<string>): CmpScene | null {
     const list = modelEntities(this.src.doc).filter((e) => keep.has(e.handle));
@@ -267,7 +278,8 @@ export class CompareSession {
     const renderer = this.app.view.renderer;
     const ov = new OverlayScene(renderer, this.src.doc, list, this.app.text, MODEL_SPACE);
     const ls = layerStates(this.src.doc);
-    const layers = new Map([...ls.indexOf].map(([k, i]) => [k, ls.states[i]!]));
+    const states = this.shownLayers(ls.states);
+    const layers = new Map([...ls.indexOf].map(([k, i]) => [k, states[i]!]));
     return { gpu: ov.gpu, entities: ov.entities, styles: (dark, bg, lw) => ov.styleData((k) => layers.get(k), dark, bg, lw), dispose: () => ov.dispose(renderer) };
   }
 
