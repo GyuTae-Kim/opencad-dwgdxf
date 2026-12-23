@@ -7,6 +7,8 @@
  * 블록 정의마다 객체의 상자를 나무로 한 번 묶어 두고(블록 좌표 — 여러 번 넣은 블록도 하나다), 참조의 변환으로 놓아 커서 둘레의 네모에 닿는 가지로만
  * 내려간다. 고른 객체의 점과 조각은 전과 같은 셈으로 구하므로 나무는 무엇을 볼지만 정한다: 상자는 그 객체의 스냅점과 곡선을 모두 덮고, 넉넉한 쪽이다.
  * 도면층 · 속성의 표시 · 자르기는 상자에 넣지 않는다(끄고 켜도 나무는 그대로다). 블록이 바뀌면 나무를 다시 짓는다(core/blockstamp.ts)
+ *
+ * 무엇을 나무에 넣을지는 Sort가 정한다: 객체 스냅의 점과 곡선, 재는 명령의 해치와 영역(measurepick.ts), 숨긴 자르기 테두리(pick.ts) — 775차
  */
 import { blockStamp } from '../core/blockstamp';
 import type { BlockDef, CadDocument, Entity, InsertEntity } from '../core/model';
@@ -31,7 +33,15 @@ export interface Look {
 }
 
 /** [x0, y0, z0, x1, y1, z1] */
-type Box3 = [number, number, number, number, number, number];
+export type Box3 = [number, number, number, number, number, number];
+
+/** 나무에 넣는 것: 블록 참조가 아닌 객체의 상자(블록 좌표). 넣지 않을 것은 undefined, 자리로 가릴 수 없는 것은 null */
+export interface Sort {
+  box(e: Entity): Box3 | null | undefined;
+  /** 블록 참조 자신의 것(삽입점과 속성, 자르기 경계)을 상자에 */
+  own?(b: Box3, doc: CadDocument, e: InsertEntity): void;
+  known: WeakMap<CadDocument, { stamp: number; blocks: Map<BlockDef, Kids | null> }>;
+}
 
 interface Kids {
   /** 셈할 때의 객체 목록과 그 길이 */
@@ -53,10 +63,8 @@ const DEEP = 16;
 /** 칸만큼 되돌린 자리가 이보다 많으면 안쪽 블록은 자리로 가리지 않는다 */
 const SPOTS = 64;
 
-const known = new WeakMap<CadDocument, { stamp: number; blocks: Map<BlockDef, Kids | null> }>();
-
-const none = (): Box3 => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-function grow(b: Box3, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): void {
+export const none = (): Box3 => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+export function grow(b: Box3, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): void {
   // 수가 아닌 좌표가 하나라도 있으면 상자가 수가 아니게 되어 늘 본다
   b[0] = Math.min(b[0], x - rx);
   b[1] = Math.min(b[1], y - ry);
@@ -72,15 +80,49 @@ export function blockMatrix(e: InsertEntity, om: Mat, b: BlockDef): Mat {
   return multiply(om, multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
 }
 
+/** 객체의 정의점을 상자에 */
+function growPoints(b: Box3, o: Entity): void {
+  const pts: RawSnap[] = [];
+  defPoints(o, identity(), pts);
+  for (const p of pts) grow(b, p.x, p.y, p.z!);
+}
+
+/** 상자가 비었으면 undefined, 수가 아니면 null */
+export const boxed = (b: Box3): Box3 | null | undefined => (b[0] === Infinity && b[3] === -Infinity ? undefined : b.every(Number.isFinite) ? b : null);
+
+/** 블록 참조(다중 삽입의 모든 칸)에 든 것을 모두 덮는 상자. 없으면 undefined, 자리로 가릴 수 없으면 null */
+export function insertBox(doc: CadDocument, e: InsertEntity, sort: Sort, depth = 0): Box3 | null | undefined {
+  const b = none();
+  const om = withOcs(identity(), e.extrusion);
+  sort.own?.(b, doc, e);
+  const def = doc.blocks.get(tableKey(e.block));
+  const kids = def && kidsOf(doc, def, depth + 1, sort);
+  if (kids === null || kids?.always.length) return null;
+  if (kids?.ids.length) {
+    const bm = blockMatrix(e, om, def!);
+    const [x0, y0, z0, x1, y1, z1] = kids.box;
+    for (const x of [x0, x1])
+      for (const y of [y0, y1])
+        for (const z of [z0, z1]) {
+          const p = apply(bm, x, y, z);
+          grow(b, p.x, p.y, p.z);
+        }
+  }
+  const g = latticeOf(e, om);
+  if (g)
+    for (const [n, { x, y, z }] of [[g.cols - 1, g.col], [g.rows - 1, g.row]] as const)
+      [x, y, z].forEach((v, i) => {
+        b[i]! += Math.min(0, n * v);
+        b[i + 3]! += Math.max(0, n * v);
+      });
+  return boxed(b);
+}
+
 /** 객체의 정의점과 곡선을 모두 덮는 상자. 없으면 undefined, 자리로 가릴 수 없으면 null */
-function boxOf(doc: CadDocument, e: Entity, depth: number): Box3 | null | undefined {
+function snapBox(e: Entity): Box3 | null | undefined {
   const b = none();
   const m = identity();
-  const points = (o: Entity): void => {
-    const pts: RawSnap[] = [];
-    defPoints(o, m, pts);
-    for (const p of pts) grow(b, p.x, p.y, p.z!);
-  };
+  const points = (o: Entity): void => growPoints(b, o);
   switch (e.type) {
     case 'XLINE':
     case 'RAY':
@@ -103,27 +145,6 @@ function boxOf(doc: CadDocument, e: Entity, depth: number): Box3 | null | undefi
       const r = Math.hypot(e.majorAxis.x, e.majorAxis.y, e.majorAxis.z) * Math.max(1, e.ratio * Math.hypot(e.extrusion?.x ?? 0, e.extrusion?.y ?? 0, e.extrusion?.z ?? 1));
       if (!(e.ratio > 0) || r < 1e-12) return undefined;
       grow(b, e.center.x, e.center.y, e.center.z, r, r, r);
-      break;
-    }
-    case 'INSERT': {
-      const om = withOcs(m, e.extrusion);
-      const at = apply(om, e.insert.x, e.insert.y, e.insert.z);
-      grow(b, at.x, at.y, at.z);
-      for (const a of e.attribs) points(a);
-      const def = doc.blocks.get(tableKey(e.block));
-      if (!def) break;
-      const kids = kidsOf(doc, def, depth + 1);
-      if (!kids || kids.always.length) return null;
-      if (!kids.ids.length) break;
-      const bm = blockMatrix(e, om, def);
-      const g = latticeOf(e, om);
-      const [x0, y0, z0, x1, y1, z1] = kids.box;
-      for (const x of [x0, x1])
-        for (const y of [y0, y1])
-          for (const z of [z0, z1]) {
-            const p = apply(bm, x, y, z);
-            for (const c of g ? [0, g.cols - 1] : [0]) for (const r of g ? [0, g.rows - 1] : [0]) grow(b, p.x + (g ? c * g.col.x + r * g.row.x : 0), p.y + (g ? c * g.col.y + r * g.row.y : 0), p.z + (g ? c * g.col.z + r * g.row.z : 0));
-          }
       break;
     }
     case 'LWPOLYLINE':
@@ -150,15 +171,25 @@ function boxOf(doc: CadDocument, e: Entity, depth: number): Box3 | null | undefi
     default:
       points(e);
   }
-  if (b[0] === Infinity && b[3] === -Infinity) return undefined;
-  return b.every(Number.isFinite) ? b : null;
+  return boxed(b);
 }
 
+/** 객체 스냅의 나무 */
+const SNAPS: Sort = {
+  box: snapBox,
+  own(b, _, e) {
+    const at = apply(withOcs(identity(), e.extrusion), e.insert.x, e.insert.y, e.insert.z);
+    grow(b, at.x, at.y, at.z);
+    for (const a of e.attribs) growPoints(b, a);
+  },
+  known: new WeakMap(),
+};
+
 /** 블록의 상자 나무. 셈하는 중이거나(자기 자신을 담은 블록) 너무 깊으면 null */
-function kidsOf(doc: CadDocument, b: BlockDef, depth: number): Kids | null {
+function kidsOf(doc: CadDocument, b: BlockDef, depth: number, sort: Sort): Kids | null {
   const stamp = blockStamp(doc);
-  let own = known.get(doc);
-  if (own?.stamp !== stamp) known.set(doc, (own = { stamp, blocks: new Map() }));
+  let own = sort.known.get(doc);
+  if (own?.stamp !== stamp) sort.known.set(doc, (own = { stamp, blocks: new Map() }));
   const old = own.blocks.get(b);
   if (old === null || (old && old.list === b.entities && old.length === b.entities.length)) return old;
   if (depth > DEEP) return null;
@@ -166,7 +197,7 @@ function kidsOf(doc: CadDocument, b: BlockDef, depth: number): Kids | null {
   const kids: Kids = { list: b.entities, length: b.entities.length, tree: boxTree(0, () => ENDLESS), ids: [], always: [], box: none(), sheets: [] };
   const flat: number[] = [];
   b.entities.forEach((e, i) => {
-    const x = boxOf(doc, e, depth);
+    const x = e.type === 'INSERT' ? insertBox(doc, e, sort, depth) : sort.box(e);
     if (x === null) kids.always.push(i);
     else if (x) {
       kids.ids.push(i);
@@ -177,7 +208,7 @@ function kidsOf(doc: CadDocument, b: BlockDef, depth: number): Kids | null {
     if (e.type === 'PDFUNDERLAY') kids.sheets.push(i);
     if (e.type !== 'INSERT') return;
     const def = doc.blocks.get(tableKey(e.block));
-    const inner = def && kidsOf(doc, def, depth + 1);
+    const inner = def && kidsOf(doc, def, depth + 1, sort);
     if (inner === null || inner?.sheets.length) kids.sheets.push(i);
   });
   kids.tree = boxTree(kids.ids.length, (i) => ({ minX: flat[i * 4]!, minY: flat[i * 4 + 1]!, maxX: flat[i * 4 + 2]!, maxY: flat[i * 4 + 3]! }));
@@ -186,7 +217,7 @@ function kidsOf(doc: CadDocument, b: BlockDef, depth: number): Kids | null {
 }
 
 /** 블록에서 밑그림에 이르는 객체의 번호 */
-export const sheetsOf = (doc: CadDocument, b: BlockDef): readonly number[] => kidsOf(doc, b, 0)?.sheets ?? [];
+export const sheetsOf = (doc: CadDocument, b: BlockDef): readonly number[] => kidsOf(doc, b, 0, SNAPS)?.sheets ?? [];
 
 /** 네모(블록 좌표 [x0, y0, x1, y1]과 높이 z0 ~ z1)를 변환 m으로 놓은 것을 덮는 도면의 네모 */
 function placedBox(m: Mat, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number): Box {
@@ -229,8 +260,8 @@ export function climb(tree: BoxTree, hit: (x0: number, y0: number, x1: number, y
  * 블록 b(변환 bm, 다중 삽입이면 칸 나눔 grid)의 객체 가운데 커서 둘레에 닿을 수 있는 것의 번호(그리는 차례)와, 그 안으로 들어갈 때의 커서 둘레.
  * limit개를 넘으면 둘레를 좁혀 커서에 가까운 것만 보고 cut을 켠다: 객체가 아무리 많아도 하나도 잡지 못하는 일이 없게
  */
-export function kidsNear(doc: CadDocument, b: BlockDef, bm: Mat, grid: Lattice | null, look: Look, limit: number): { ids: readonly number[]; look: Look; cut: boolean } {
-  const kids = kidsOf(doc, b, 0);
+export function kidsNear(doc: CadDocument, b: BlockDef, bm: Mat, grid: Lattice | null, look: Look, limit: number, sort = SNAPS): { ids: readonly number[]; look: Look; cut: boolean } {
+  const kids = kidsOf(doc, b, 0, sort);
   if (!kids) return { ids: b.entities.map((_, i) => i), look: { ...look, at: null }, cut: false };
   const { ids, always, tree, box } = kids;
   const place = (x0: number, y0: number, x1: number, y1: number): Box => placedBox(bm, x0, y0, x1, y1, box[2], box[5]);

@@ -5,7 +5,7 @@
  * 객체 스냅과 같은 길(snap-inner.ts)로 찾고, 스냅할 것이 없는 해치와 영역만 여기서 따로 찾는다. 값은 그 참조를 분해해 맨 위에 놓은 객체의 값이고,
  * 뷰포트로 본 것은 모형 공간의 값이다
  */
-import { type BlockDef, type CadDocument, type Entity, type HatchEntity, MODEL_SPACE, tableKey } from '../core/model';
+import { type CadDocument, type Entity, type HatchEntity, MODEL_SPACE, tableKey } from '../core/model';
 import { type ExpandBudget, spendExpand } from '../core/limits';
 import { type Piece, flattenPiece, pathNearest, pieceNearest, pieceSize } from '../edit/geom/curve';
 import { type Box, emptyBox, growBox } from '../edit/geom/math';
@@ -22,7 +22,7 @@ import { type Cells, type Shows, type Step, bothShow, eachNear, latticeOf, shows
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { ViewportXf } from './scene';
 import { curveSlack, seenOn } from './snap-app';
-import { blockMatrix } from './snap-block';
+import { type Look, type Sort, blockMatrix, boxed, grow, kidsNear, none } from './snap-block';
 import { innerNear } from './snap-inner';
 import type { Pt } from './view';
 import { throughViewport } from './vpsnap';
@@ -55,42 +55,54 @@ const isFace = (e: Entity): boolean => e.type === 'HATCH' || e.type === 'MPOLYGO
 /** 도면에서 본 고리: 해치는 경계, 영역은 모서리 선 */
 function loopsOf(e: Entity, m: Mat): number[][] {
   if (e.type === 'REGION') return (e.wires ?? []).map((w) => w.flatMap((p) => [apply(m, p.x, p.y, p.z)].flatMap((q) => [q.x, q.y])));
-  const h = e as HatchEntity;
-  const M = withOcs(m, h.extrusion);
-  const tol = 1e-6 + 0.0005 * Math.max(1, Math.abs(h.patternScale));
-  return h.paths.map((p) => {
-    const l = pathLoop(p, tol);
+  const { M, loops } = hatchLoops(e as HatchEntity, m);
+  return loops.map((l) => {
     const out: number[] = [];
     for (let i = 0; i + 1 < l.length; i += 2) {
-      const q = apply(M, l[i]!, l[i + 1]!, h.elevation);
+      const q = apply(M, l[i]!, l[i + 1]!, (e as HatchEntity).elevation);
       out.push(q.x, q.y);
     }
     return out;
   });
 }
 
-/** 안쪽 어디든 해치나 영역이 든 객체의 번호 */
-function faceKids(doc: CadDocument, b: BlockDef, known: Map<BlockDef, number[]>): number[] {
-  const old = known.get(b);
-  if (old) return old;
-  const out: number[] = [];
-  known.set(b, out);
-  b.entities.forEach((e, i) => {
-    const def = e.type === 'INSERT' ? doc.blocks.get(tableKey(e.block)) : undefined;
-    if (isFace(e) || (def && faceKids(doc, def, known).length)) out.push(i);
-  });
-  return out;
+/** 해치 경계의 고리(해치의 평면 좌표)와 그 평면을 놓는 변환 */
+function hatchLoops(h: HatchEntity, m: Mat): { M: Mat; loops: number[][] } {
+  const tol = 1e-6 + 0.0005 * Math.max(1, Math.abs(h.patternScale));
+  return { M: withOcs(m, h.extrusion), loops: h.paths.map((p) => pathLoop(p, tol)) };
 }
 
+/** 블록 안의 해치와 영역을 자리로 찾는 나무(775차 — 전에는 누를 때마다 블록의 해치를 모두 폈다) */
+const FACE: Sort = {
+  box(e) {
+    if (!isFace(e)) return undefined;
+    const b = none();
+    if (e.type === 'REGION') for (const w of e.wires ?? []) for (const p of w) grow(b, p.x, p.y, p.z);
+    else {
+      const { M, loops } = hatchLoops(e as HatchEntity, identity());
+      const r = emptyBox();
+      for (const l of loops) for (let i = 0; i + 1 < l.length; i += 2) growBox(r, l[i]!, l[i + 1]!);
+      if (r.minX <= r.maxX)
+        for (const x of [r.minX, r.maxX])
+          for (const y of [r.minY, r.maxY]) {
+            const p = apply(M, x, y, (e as HatchEntity).elevation);
+            grow(b, p.x, p.y, p.z);
+          }
+    }
+    return boxed(b);
+  },
+  known: new WeakMap(),
+};
+
 interface Within {
+  look: Look;
   layer: string;
   layers: LayersNow;
-  known: Map<BlockDef, number[]>;
   budget: ExpandBudget;
   shows?: Shows;
 }
 
-/** 블록 참조 안의 해치와 영역을 모은다(snap-app.ts collectPieces와 같은 깊이 · 도면층 · 자르기) */
+/** 블록 참조 안에서 누른 자리에 닿을 수 있는 해치와 영역을 모은다(snap-app.ts collectPieces와 같은 깊이 · 도면층 · 자르기) */
 function collectFaces(doc: CadDocument, e: Entity, m: Mat | null, depth: number, w: Within, out: Faces): void {
   if (e.type !== 'INSERT') {
     if (!m || !isFace(e)) return;
@@ -101,18 +113,19 @@ function collectFaces(doc: CadDocument, e: Entity, m: Mat | null, depth: number,
     return;
   }
   const blk = depth < 3 ? doc.blocks.get(tableKey(e.block)) : undefined;
-  const ids = blk ? faceKids(doc, blk, w.known) : [];
-  if (!blk || !ids.length || !spendExpand(w.budget, ids.length)) return;
+  if (!blk) return;
   const om = withOcs(m ?? identity(), e.extrusion);
   const bm = blockMatrix(e, om, blk);
   const grid = latticeOf(e, om);
+  const { ids, look } = kidsNear(doc, blk, bm, grid, w.look, w.budget.left, FACE);
+  if (!ids.length || !spendExpand(w.budget, ids.length)) return;
   const own = xclipShows(doc, e, m ?? undefined);
   const shows = grid ? (own ?? undefined) : bothShow(w.shows, own);
   const into: Faces = grid ? { items: [], cells: [] } : out;
   for (const i of ids) {
     const c = blk.entities[i]!;
     const layer = seenLayer(c, w.layer, w.layers);
-    if (layer !== null) collectFaces(doc, c, bm, depth + 1, { ...w, layer, shows }, into);
+    if (layer !== null) collectFaces(doc, c, bm, depth + 1, { ...w, look, layer, shows }, into);
   }
   if (grid) out.cells.push({ grid, items: into.items, inner: into.cells, ...(w.shows ? { shows: w.shows } : {}) });
 }
@@ -134,15 +147,16 @@ function gap(l: readonly number[], p: Pt, closed: boolean): number {
   return d;
 }
 
-/** 한도: 객체 하나 안에서 모으는 해치와 영역의 수 */
+/** 한도: 누른 자리 하나에서 모으는 해치와 영역의 수 */
 const FACES = 20_000;
 
 /** 블록 참조 top 안에서 누른 자리 p에 보이는 해치 · 영역 */
-function facesAt(doc: CadDocument, picker: Picker, top: Entity, p: Pt, tol: number): { t: Target; d: number }[] {
+export function facesAt(doc: CadDocument, picker: Picker, top: Entity, p: Pt, tol: number, work?: { boxes: number }): { t: Target; d: number }[] {
   const all: Faces = { items: [], cells: [] };
   const budget: ExpandBudget = { left: FACES, cut: false };
-  collectFaces(doc, top, null, 0, { layer: tableKey(top.layer), layers: picker.layers, known: new Map(), budget }, all);
-  for (const x of picker.xrefs?.parts(top.handle, [p.x - tol, p.y - tol, p.x + tol, p.y + tol]) ?? []) collectFaces(x.doc, x.e, x.m, 1, { layer: tableKey(x.e.layer), layers: x.layers, known: new Map(), budget, shows: x.shows }, all);
+  const near: Look = { at: [p], reach: tol, ...(work ? { work } : {}) };
+  collectFaces(doc, top, null, 0, { look: near, layer: tableKey(top.layer), layers: picker.layers, budget }, all);
+  for (const x of picker.xrefs?.parts(top.handle, [p.x - tol, p.y - tol, p.x + tol, p.y + tol]) ?? []) collectFaces(x.doc, x.e, x.m, 1, { look: near, layer: tableKey(x.e.layer), layers: x.layers, budget, shows: x.shows }, all);
   const out: { t: Target; d: number }[] = [];
   const look = (f: Face, by: Step | undefined, shows: Shows | undefined): void => {
     const at = by ? { x: p.x - by.x, y: p.y - by.y } : p;

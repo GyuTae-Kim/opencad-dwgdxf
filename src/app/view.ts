@@ -49,8 +49,10 @@ export interface OverlayGeom {
   seen?: number;
   /** 끝없는 선(구성선 · 광선 — app/endless.ts). 쓰는 쪽이 보는 네모로 자른다 */
   endless?: number[];
-  /** 끝없는 선을 네모로 잘라 segs에 이은 형상이면 잇기 전의 것(외운 조각의 열쇠 — app/snap-exact.ts) */
-  finite?: OverlayGeom;
+  /** 네모 둘레의 것만 골랐거나 이은 형상이면 그 전의 것들: 객체의 온 형상, 네모로 자른 끝없는 선, 외부 참조의 그림(app/snap-exact.ts가 크기를 본다) */
+  whole?: readonly OverlayGeom[];
+  /** 이 다각형 [x, y, …] 안만 보인다: 배치 뷰포트로 본 모형 객체의 강조가 그 뷰포트 밖으로 나가지 않게(775차) */
+  within?: readonly number[];
 }
 
 export interface OverlayState {
@@ -127,6 +129,10 @@ const LABEL_DESC = 3;
 
 const DARK_BG = 0x212830;
 const LAYOUT_BG = 0x3b414b;
+/** 화면의 네모 [왼쪽, 위, 너비, 높이] */
+type ScreenRect = [number, number, number, number];
+/** 강조 그림의 범위(그림은 지은 뒤 바뀌지 않는다) */
+const drawnBox = new WeakMap<OverlayGeom, [number, number, number, number]>();
 
 /** 그래픽 문맥을 잃은 동안의 안내(408차) */
 const CONTEXT_LOST_TEXT = '그래픽을 다시 준비하는 중…';
@@ -1271,14 +1277,13 @@ export class CadView {
     if (this.loadPreview) return;
     g.setTransform(d, 0, 0, d, 0, 0);
     const s = this.state;
-    const o = this.overlay;
-    const dark = s ? (s.isModel && !s.msVp ? isDark(this.modelBg) : true) : true;
     const W = (x: number, y: number) => this.worldToScreen(x, y);
     // 보기 위에 떠 있는 판(명령행·측정 띠 …)의 자리: 글을 그릴 때만 한 번 잰다
     let coverList: Box[] | null = null;
     const covers = (): Box[] => (coverList ??= this.covers?.() ?? []);
+    let sheet: ScreenRect | null = null;
     // 배치: 인쇄 가능 영역 점선, MSPACE의 활성 뷰포트 굵은 테두리
-    let vpRect: [number, number, number, number] | null = null;
+    let vpRect: ScreenRect | null = null;
     if (s && s.onLayout) {
       this.paperCam = true;
       const lay = s.layoutFor(s.displaySpace);
@@ -1296,6 +1301,8 @@ export class CadView {
       }
       if (lay) {
         const p: PaperInfo = paperInfo(lay, scene?.bounds ?? null);
+        const [tl, br] = [W(p.minX, p.maxY), W(p.maxX, p.minY)];
+        sheet = [tl.x, tl.y, br.x - tl.x, br.y - tl.y];
         if (p.printable) {
           const a = W(p.printable[0], p.printable[3]);
           const b = W(p.printable[2], p.printable[1]);
@@ -1309,8 +1316,44 @@ export class CadView {
       }
       this.paperCam = false;
     }
-    const drawGeom = (geom: OverlayGeom, color: string, width: number, dash: number[] | null, fill?: string) => {
+    if (!sheet) {
+      this.paintOverlay(g, s ? !s.isModel || !!s.msVp || isDark(this.modelBg) : true, null, vpRect, covers);
+      return;
+    }
+    // 배치의 바탕은 둘이다: 흰 종이와 그 둘레의 어두운 판. 강조 · 십자선 · 고무줄 · 측정 글을 바탕마다 보이는 색으로 그린다(775차 — 전에는 늘 어두운
+    // 바탕의 색이라, 종이에서 검게 보이는 객체에 커서를 올리면 흰 강조에 덮여 사라졌다)
+    const [x, y, w, h] = sheet;
+    for (const on of [true, false]) {
+      if (on ? x > this.w || y > this.h || x + w < 0 || y + h < 0 : x <= 0 && y <= 0 && x + w >= this.w && y + h >= this.h) continue;
       g.save();
+      g.beginPath();
+      if (!on) g.rect(0, 0, this.w, this.h);
+      g.rect(x, y, w, h);
+      g.clip('evenodd');
+      this.paintOverlay(g, !on, { sheet, on }, vpRect, covers);
+      g.restore();
+    }
+  }
+
+  /**
+   * 덧그림의 도면 위 것들. dark = 바탕이 어두운지, side = 배치에서 지금 그리는 쪽(종이 위인지 그 둘레인지 — 다른 쪽은 잘려 있다),
+   * vpRect = 들어가 있는 뷰포트의 자리
+   */
+  private paintOverlay(g: CanvasRenderingContext2D, dark: boolean, side: { sheet: ScreenRect; on: boolean } | null, vpRect: ScreenRect | null, covers: () => Box[]): void {
+    const s = this.state;
+    const o = this.overlay;
+    const W = (x: number, y: number) => this.worldToScreen(x, y);
+    const drawGeom = (geom: OverlayGeom, color: string, width: number, dash: number[] | null, fill?: string) => {
+      if (side && !this.onSide(geom, side)) return;
+      g.save();
+      if (geom.within) {
+        g.beginPath();
+        for (let i = 0; i + 1 < geom.within.length; i += 2) {
+          const q = W(geom.within[i]!, geom.within[i + 1]!);
+          g.lineTo(q.x, q.y);
+        }
+        g.clip();
+      }
       if (geom.tris && fill) {
         g.fillStyle = fill;
         g.beginPath();
@@ -1481,7 +1524,7 @@ export class CadView {
     for (const m of o.marks) {
       const q = W(m.p.x, m.p.y);
       g.save();
-      g.strokeStyle = '#ffd166';
+      g.strokeStyle = dark ? '#ffd166' : '#c27c00';
       g.beginPath();
       g.moveTo(q.x - 4, q.y - 4);
       g.lineTo(q.x + 4, q.y + 4);
@@ -1601,6 +1644,26 @@ export class CadView {
       g.restore();
     }
     if (tiles) g.restore();
+  }
+
+  /** 그림이 배치의 종이 위(on) 또는 그 둘레에 걸치는지: 한쪽에만 있는 큰 그림을 두 번 긋지 않게 */
+  private onSide(geom: OverlayGeom, { sheet: [x, y, w, h], on }: { sheet: ScreenRect; on: boolean }): boolean {
+    if (geom.endless) return true;
+    let b = drawnBox.get(geom);
+    if (!b) {
+      b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const l of [geom.segs, geom.tris ?? []])
+        for (let i = 0; i + 1 < l.length; i += 2) {
+          b[0] = Math.min(b[0], l[i]!);
+          b[1] = Math.min(b[1], l[i + 1]!);
+          b[2] = Math.max(b[2], l[i]!);
+          b[3] = Math.max(b[3], l[i + 1]!);
+        }
+      drawnBox.set(geom, b);
+    }
+    const at = [this.worldToScreen(b[0], b[1]), this.worldToScreen(b[2], b[1]), this.worldToScreen(b[2], b[3]), this.worldToScreen(b[0], b[3])];
+    // 선의 굵기만큼 넉넉히. 수가 아니면 그린다
+    return on ? !(at.every((q) => q.x < x - 4) || at.every((q) => q.x > x + w + 4) || at.every((q) => q.y < y - 4) || at.every((q) => q.y > y + h + 4)) : !at.every((q) => q.x > x + 4 && q.x < x + w - 4 && q.y > y + 4 && q.y < y + h - 4);
   }
 
   /** 동적 입력: 커서 옆 문구 아래에 칸 두 개(지금 칸 파란 테두리, 잠긴 칸 자물쇠) */

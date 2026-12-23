@@ -93,14 +93,14 @@ describe('MEASUREGEOM 반지름: 폴리선 호 세그먼트', () => {
     void h.app.run('MEASUREGEOM');
     await settle();
     await h.type('R');
-    expect(h.cmd.prompt).toBe('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:');
+    expect(h.cmd.prompt).toBe('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:');
     await h.at(P(15, -5));
     expect(radiusLines(h)).toHaveLength(1);
     expect(radiusLines(h)[0]).toMatch(R('5', '10'));
     expect(notArc(h)).toHaveLength(0);
     // 휴대폰 결과 카드 값도 원·호와 같은 꼴(radiusResult)
     expect(h.cmd.lines.find((l) => l.text.startsWith('반지름 = '))!.measure).toMatchObject({ kind: 'radius', label: '반지름' });
-    expect(h.cmd.prompt).toBe('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/종료(X)]:');
+    expect(h.cmd.prompt).toBe('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:');
     await h.type('X');
     expect(h.app.busyCommand).toBeFalsy();
   });

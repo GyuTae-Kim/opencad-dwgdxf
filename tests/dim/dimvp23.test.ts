@@ -166,8 +166,10 @@ describe('뷰포트 안 모형 객체 고르기와 종이 변환(순수 함수)'
 
   it('형상의 종이 변환(고를 때 강조): 선분·삼각형 점마다', () => {
     const vx: VpXf = { k: 0.1, twist: 0, refX: 500, refY: 300, vp: { handle: 'A', center: V(200, 150), width: 300, height: 200 } };
-    expect(geometryToPaper(vx, { segs: [500, 300, 1500, 300] })).toEqual({ segs: [200, 150, 300, 150] });
-    expect(geometryToPaper(vx, { segs: [], tris: [500, 300, 600, 300, 500, 400] })).toEqual({ segs: [], tris: [200, 150, 210, 150, 200, 160] });
+    // 775차: 강조는 뷰포트의 네모 안에서만 그린다
+    const within = [50, 50, 350, 50, 350, 250, 50, 250];
+    expect(geometryToPaper(vx, { segs: [500, 300, 1500, 300] })).toEqual({ segs: [200, 150, 300, 150], within });
+    expect(geometryToPaper(vx, { segs: [], tris: [500, 300, 600, 300, 500, 400] })).toEqual({ segs: [], tris: [200, 150, 210, 150, 200, 160], within });
   });
 });
 

@@ -8,6 +8,8 @@
  *   명령 취소는 마지막으로 더한 구간을 뺀다.
  * 도움말에 없어 이 앱이 정한 것: 선 구간은 두 점의 Z로 3D 거리(두 점 DIST와 같다), 호 구간은 앞 점 높이의 평면 호(폴리선처럼),
  * 도면 공간은 평면 거리. 호 옵션과 하위 프롬프트는 이 앱의 PLINE과 같다(폭·반폭은 없다).
+ * MEASUREGEOM 면적과 부피의 구석점도 이 입력이다(shape, 775차). 도움말: 호 · 길이 · 명령 취소는 폴리선을 그릴 때와 비슷한 옵션이고 점은 셋 이상이다.
+ * 정한 것: 합계(T)와 Enter는 넓이가 생긴 뒤부터(점 셋, 호가 있으면 둘) 끝내는 기본값이고, 구간마다 거리를 말하지 않는다.
  * 도면 공간 DIST의 투영 거리(도움말 DIST — vpsnap.ts): 지정한 점이 모두 같은 뷰포트 하나에 보이는 모형 객체의 스냅이면 누적 거리를
  * 그 점들의 모형 좌표로 잰다(호는 같은 볼록 — 뷰포트 변환은 닮음이라 호가 호로 간다). 길이·반지름을 쳐서 만든 구간이나 계산한 끝점이
  * 하나라도 있으면 도면 공간 거리(도움말에 없어 정한 것).
@@ -68,7 +70,12 @@ export interface MultiHost {
    * 투영되면 그 뷰포트의 축척(종이 단위 / 모형 단위)을, 아니면 null을 돌려준다
    */
   projection?(pts: readonly PaperPick[]): number | null;
+  /** 닫힌 도형을 두른다(면적 · 부피의 구석점) */
+  shape?: boolean;
 }
+
+/** 넓이를 두르는 경로인지: 점 셋, 호가 있으면 둘 */
+export const encloses = (vs: readonly PathVertex[]): boolean => vs.length > 2 || vs.some((v) => v.bulge !== 0);
 
 /** 누적 거리 결과 카드(휴대폰 보기 모드) */
 export function totalResult(value: string): MeasureResult {
@@ -80,9 +87,10 @@ const vpOf = (r: PointResult): ViewportSnap | null => ('point' in r ? (r.snap?.v
 
 /**
  * 첫 점 다음의 다중 점 입력. 구간을 더할 때마다 누적 거리를 명령행에 보이고, Enter로 끝낸다(닫기도 끝낸다).
- * 지정한 점들(마지막 점의 볼록은 0)과 누적 거리를 돌려준다. firstVp: 첫 점이 뷰포트 안 모형 스냅이면 그것(투영 거리)
+ * 지정한 점들(마지막 점의 볼록은 0)과 누적 거리, 잰 경로(투영되면 모형 좌표)와 그 축척 k(종이 단위 / 모형 단위, 아니면 1)를 돌려준다.
+ * firstVp: 첫 점이 뷰포트 안 모형 스냅이면 그것(투영 거리)
  */
-export async function measureMultiple(ctx: CommandContext, first: Pt3, host: MultiHost, firstVp: ViewportSnap | null = null): Promise<{ vs: PathVertex[]; total: number }> {
+export async function measureMultiple(ctx: CommandContext, first: Pt3, host: MultiHost, firstVp: ViewportSnap | null = null): Promise<{ vs: PathVertex[]; total: number; path: PathVertex[]; k: number }> {
   const vs: PathVertex[] = [{ x: first.x, y: first.y, z: first.z, bulge: 0 }];
   /** 점마다 뷰포트 안 모형 스냅(쳐서·계산해서 만든 점은 null) */
   const src: (ViewportSnap | null)[] = [firstVp];
@@ -99,7 +107,9 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
     const pr = projected();
     return pr ? pathLength(pr.path, true) : pathLength(vs, host.flat);
   };
+  const done = () => ({ vs, total: total(), path: vs, k: 1, ...projected() });
   const report = () => {
+    if (host.shape) return;
     const v = host.length(total()) + host.unit;
     ctx.print(`거리 = ${v}`, 'res', totalResult(v));
   };
@@ -129,7 +139,7 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
       tmp[tmp.length - 1]!.bulge = bulge;
       tmp.push({ x: q.x, y: q.y, bulge: 0 });
     }
-    return [{ pts: polyPreview(tmp, false) }];
+    return [host.shape ? { pts: polyPreview(tmp, true), closed: true, fill: true } : { pts: polyPreview(tmp, false) }];
   };
   /** 툴팁: 누적 거리 + 지금 고무줄 구간(평면. 투영 중이면 고무줄 구간도 그 축척으로 모형 단위) */
   const tip = (q: Pt, bulge = 0) => {
@@ -252,13 +262,14 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
     const lp = { x: a.x, y: a.y };
     let r: PointResult;
     if (!arcMode) {
-      const close = vs.length > 2;
-      r = await getPoint(close ? '다음 점 지정 또는 [호(A)/닫기(C)/길이(L)/명령 취소(U)]:' : '다음 점 지정 또는 [호(A)/길이(L)/명령 취소(U)]:', {
+      const sum = !!host.shape && encloses(vs);
+      const close = !host.shape && vs.length > 2;
+      r = await getPoint(sum ? '다음 점 지정 또는 [호(A)/길이(L)/명령 취소(U)/합계(T)] <합계>:' : close ? '다음 점 지정 또는 [호(A)/닫기(C)/길이(L)/명령 취소(U)]:' : '다음 점 지정 또는 [호(A)/길이(L)/명령 취소(U)]:', {
         base: host.base(a),
-        snapZ: true,
-        keywords: [{ key: 'A', label: '호' }, ...(close ? [{ key: 'C', label: '닫기' }] : []), { key: 'L', label: '길이' }, { key: 'U', label: '명령 취소' }],
+        snapZ: !host.shape,
+        keywords: [{ key: 'A', label: '호' }, ...(close ? [{ key: 'C', label: '닫기' }] : []), { key: 'L', label: '길이' }, { key: 'U', label: '명령 취소' }, ...(sum ? [{ key: 'T', label: '합계' }] : [])],
         rubber: (q) => rubber(q),
-        tip: (q) => tip(q),
+        ...(host.shape ? {} : { tip: (q: Pt) => tip(q) }),
       });
     } else {
       const close = vs.length > 1;
@@ -282,16 +293,21 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
             const b = bulgeFor(lp, q);
             return rubber(q, ctrlHeld() ? flipTangent(b) : b);
           },
-          tip: (q) => {
-            const b = bulgeFor(lp, q);
-            return tip(q, ctrlHeld() ? flipTangent(b) : b);
-          },
+          ...(host.shape
+            ? {}
+            : {
+                tip: (q: Pt) => {
+                  const b = bulgeFor(lp, q);
+                  return tip(q, ctrlHeld() ? flipTangent(b) : b);
+                },
+              }),
         },
       );
     }
-    if ('enter' in r) return { vs, total: total() };
+    if ('enter' in r) return done();
     if ('keyword' in r) {
       const k = r.keyword;
+      if (k === 'T') return done();
       if (k === 'A' && !arcMode) {
         arcMode = true;
         continue;
@@ -310,7 +326,7 @@ export async function measureMultiple(ctx: CommandContext, first: Pt3, host: Mul
       if (k === 'C' || k === 'CL') {
         const s = vs[0]!;
         add({ x: s.x, y: s.y, z: s.z }, arcMode ? bulgeFor(lp, s) : 0, src[0]);
-        return { vs, total: total() };
+        return done();
       }
       if (k === 'U') {
         if (vs.length > 1) {

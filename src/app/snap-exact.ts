@@ -65,14 +65,11 @@ interface Shape {
  * 객체의 조각(형상 캐시와 수명이 같다 — 편집으로 형상을 다시 지으면 조각도 다시 짓는다). 블록 참조는 마지막으로 본 네모에 닿는 것만 담는다(773차 —
  * 전에는 안쪽 객체를 모두 놓아 두어, 객체가 400개를 넘는 블록은 조각이 없는 것으로 쳤다)
  */
-const cache = new WeakMap<object, { fuzz: number; long: PlacedLong; at?: string; shape?: Shape }>();
+const cache = new WeakMap<OverlayGeom, { box: Box4; more: OverlayGeom; fuzz: number; long: PlacedLong; at?: string; shape?: Shape }>();
 
-/**
- * 화면 선분의 끝이 제자리에서 어긋날 수 있는 거리: 좌표를 객체 크기 2^n의 256배 칸의 가운데에서 잰 Float32로 두므로(render/displaylist.ts)
- * 축마다 2^(n − 17)까지 — 객체 크기의 1.5/100,000이다(756차 — 전에는 커서 좌표의 자릿수만 보아 크게 확대하면 조각을 찾지 못하고 현으로 셈했다.
- * 766차 — 그 뒤로도 커서 좌표의 250만분의 1을 함께 보아, 측량 좌표에서는 1만큼 떨어진 옆 선의 조각으로 셈했다). 크기에는 채운 면도 든다
- */
-function fuzzOf({ segs, tris = [] }: OverlayGeom): number {
+/** [minX, minY, maxX, maxY] */
+type Box4 = readonly [number, number, number, number];
+function sizeOf({ segs, tris = [] }: OverlayGeom): Box4 {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -84,6 +81,16 @@ function fuzzOf({ segs, tris = [] }: OverlayGeom): number {
       y0 = Math.min(y0, v[i + 1]!);
       y1 = Math.max(y1, v[i + 1]!);
     }
+  return [x0, y0, x1, y1];
+}
+
+/**
+ * 화면 선분의 끝이 제자리에서 어긋날 수 있는 거리: 좌표를 객체 크기 2^n의 256배 칸의 가운데에서 잰 Float32로 두므로(render/displaylist.ts)
+ * 축마다 2^(n − 17)까지 — 객체 크기의 1.5/100,000이다(756차 — 전에는 커서 좌표의 자릿수만 보아 크게 확대하면 조각을 찾지 못하고 현으로 셈했다.
+ * 766차 — 그 뒤로도 커서 좌표의 250만분의 1을 함께 보아, 측량 좌표에서는 1만큼 떨어진 옆 선의 조각으로 셈했다). 크기에는 채운 면도 든다
+ */
+function fuzzOf(boxes: readonly Box4[]): number {
+  const [x0, y0, x1, y1] = boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
   // 반올림으로 단계가 하나 낮아지지 않게 조금 크게
   const size = Math.max(x1 - x0, y1 - y0) * 1.0001;
   return size > 0 && Number.isFinite(size) ? Math.SQRT2 * 2 ** (Math.ceil(Math.log2(size)) - 17) : 0;
@@ -97,10 +104,16 @@ const around = (p: Pt, d: number): Rect => [p.x - d, p.y - d, p.x + d, p.y + d];
 function shapeOf(doc: CadDocument, picker: Picker, handle: string, p: Pt, reach: number, work?: { boxes: number }): Shape {
   const r = around(p, reach);
   const drawn = picker.drawnNear(handle, r);
-  // 끝없는 선을 네모로 자른 토막은 어긋남의 셈에 넣지 않는다(그림에서 멀리 있으면 크기가 커진다)
-  const geo = drawn.finite ?? drawn;
-  let known = cache.get(geo);
-  if (!known) cache.set(geo, (known = { fuzz: fuzzOf(geo), long: new PlacedLong() }));
+  // 어긋남은 둘레만 고르기 전의 크기에서 셈한다(끝없는 선을 네모로 자른 토막은 넣지 않는다: 그림에서 멀리 있으면 크기가 커진다). 객체의 온 형상은 외워 둔
+  // 것이라 한 번만 재고, 외부 참조의 그림은 네모마다 새것이라 그때마다 잰다
+  const [own, ...rest] = drawn.whole ?? [drawn];
+  const more = rest.at(-1) ?? own!;
+  let known = cache.get(own!);
+  if (known?.more !== more) {
+    const box = known?.box ?? sizeOf(own!);
+    known = { box, more, fuzz: fuzzOf([box, ...rest.map(sizeOf)]), long: known?.long ?? new PlacedLong() };
+    cache.set(own!, known);
+  }
   const e = picker.entity(handle);
   // 블록 참조가 아니면 네모와 상관없이 모두다
   const key = e?.type === 'INSERT' ? r.join() : '';

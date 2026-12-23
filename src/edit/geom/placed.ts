@@ -107,8 +107,8 @@ function basis(u: Vec3, v: Vec3): readonly [Pt, Pt] {
 
 const UNIT: Affine = [1, 0, 0, 1, 0, 0];
 
-/** 점들이 놓인 평면의 좌표로 옮기는 셈(점과 방향). 한 직선 위에 있으면 undefined, 한 평면에 놓이지 않았으면 null */
-function planeOf(pts: readonly Vec3[]): { p: (q: Vec3) => Vec3; d: (v: Vec3) => Vec3 } | null | undefined {
+/** 점들이 놓인 평면: 그 위의 점 o, 단위 법선 n, 평면의 좌표로 옮기는 셈(점 p와 방향 d). 한 직선 위에 있으면 undefined, 한 평면에 놓이지 않았으면 null */
+export function planeOf(pts: readonly Vec3[]): { o: Vec3; n: Vec3; p: (q: Vec3) => Vec3; d: (v: Vec3) => Vec3 } | null | undefined {
   const o = pts[0]!;
   const from = (p: Vec3): Vec3 => ({ x: p.x - o.x, y: p.y - o.y, z: p.z - o.z });
   const off = pts.map(from);
@@ -121,9 +121,10 @@ function planeOf(pts: readonly Vec3[]): { p: (q: Vec3) => Vec3; d: (v: Vec3) => 
   const near = 1e-6 * size + 1e-15 * (Math.abs(o.x) + Math.abs(o.y) + Math.abs(o.z));
   if (off.some((p) => Math.abs(dot3(p, n)) > near * area)) return null;
   const ax = { x: u.x / size, y: u.y / size, z: u.z / size };
-  const ay = cross3({ x: n.x / area, y: n.y / area, z: n.z / area }, ax);
+  const unit = { x: n.x / area, y: n.y / area, z: n.z / area };
+  const ay = cross3(unit, ax);
   const d = (v: Vec3): Vec3 => ({ x: dot3(v, ax), y: dot3(v, ay), z: 0 });
-  return { p: (q) => d(from(q)), d };
+  return { o, n: unit, p: (q) => d(from(q)), d };
 }
 /** 모두 같은 높이인지 */
 const level = (pts: readonly Vec3[]): boolean => pts.every((p) => p.z === pts[0]!.z);
@@ -192,19 +193,29 @@ export const shapeLength = (s: TrueShape): number => pathLength3(s);
 /** 참 넓이(열린 것은 끝과 처음을 곧게 이은 것). 넓이가 없으면 null */
 export const shapeArea = (s: TrueShape): number | null => s.face && Math.abs(pathSignedArea(s.face));
 
+type RegionEdges = Pick<AcisEntity, 'wires' | 'acisCurves' | 'acisLoops'>;
+
+/** 영역(REGION)의 모서리를 옮긴다(점과 방향) */
+const movedEdges = (e: RegionEdges, p: (q: Vec3) => Vec3, d: (v: Vec3) => Vec3): RegionEdges => ({
+  wires: e.wires?.map((l) => l.map(p)),
+  acisCurves: e.acisCurves?.map((k): AcisCurve | null => (!k ? k : k.k === 'line' ? { ...k, a: p(k.a), b: p(k.b) } : k.k === 'ell' ? { ...k, c: p(k.c), u: d(k.u), v: d(k.v) } : { ...k, ctrl: k.ctrl.map(p) })),
+  acisLoops: e.acisLoops,
+});
+
+/** 변환 m으로 놓은 영역(REGION)의 모서리 */
+export const placedRegion = (e: AcisEntity, m: Mat): RegionEdges =>
+  movedEdges(
+    e,
+    (p) => apply(m, p.x, p.y, p.z),
+    (v) => applyDir(m, v.x, v.y, v.z),
+  );
+
 /** 변환 m으로 놓은 영역(REGION)의 모서리를 그것이 놓인 평면에 눕힌 것. 고리의 넓이와 둘레가 참값이 된다 */
-export function laidRegion(e: AcisEntity, m: Mat = identity()): Pick<AcisEntity, 'wires' | 'acisCurves' | 'acisLoops'> {
-  const P = (p: Vec3): Vec3 => apply(m, p.x, p.y, p.z);
-  const D = (v: Vec3): Vec3 => applyDir(m, v.x, v.y, v.z);
-  const move = (p: (q: Vec3) => Vec3, d: (v: Vec3) => Vec3, w: Vec3[][] | undefined, c: (AcisCurve | null)[] | undefined) => ({
-    wires: w?.map((l) => l.map(p)),
-    acisCurves: c?.map((k): AcisCurve | null => (!k ? k : k.k === 'line' ? { ...k, a: p(k.a), b: p(k.b) } : k.k === 'ell' ? { ...k, c: p(k.c), u: d(k.u), v: d(k.v) } : { ...k, ctrl: k.ctrl.map(p) })),
-    acisLoops: e.acisLoops,
-  });
-  const at = move(P, D, e.wires, e.acisCurves);
+export function laidRegion(e: AcisEntity, m: Mat = identity()): RegionEdges {
+  const at = placedRegion(e, m);
   const pts = at.wires?.flat() ?? [];
   const on = pts.length && !level(pts) ? planeOf(pts) : null;
-  return on ? move(on.p, on.d, at.wires, at.acisCurves) : at;
+  return on ? movedEdges(at, on.p, on.d) : at;
 }
 
 /** 평면에 놓인 객체(해치)의 넓이가 변환 m으로 몇 배가 되는지 */

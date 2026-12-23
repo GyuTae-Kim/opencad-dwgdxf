@@ -290,7 +290,7 @@ export function startEditor(root: HTMLElement): EditorActions {
         ['터치', '한 손가락 = 이동, 두 손가락 = 확대·축소, 탭 = 선택, 길게 누르기 = 정밀 조준(보기 모드와 명령이 점·객체를 물을 때 — 그 밖에는 바로 가기 메뉴)'],
       ];
       const cmds = [...app.commands.values()]
-        .filter((c) => !['MEASURERADIUS', 'ZOOMIN', 'ZOOMOUT', 'GRIPEDIT'].includes(c.name))
+        .filter((c) => !['MEASURERADIUS', 'MEASUREVOLUME', 'ZOOMIN', 'ZOOMOUT', 'GRIPEDIT'].includes(c.name))
         .sort((a, b) => a.name.localeCompare(b.name));
       dialog(
         '도움말',
