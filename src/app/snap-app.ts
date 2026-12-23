@@ -83,10 +83,27 @@ function carrierDist(pc: Piece, q: Pt): number {
   }
 }
 
+/** 블록 참조 안의 객체: 안쪽 객체의 핸들과 그것을 담은 (맨 바깥이 아닌) 블록 참조 */
+export interface Trail {
+  h: string;
+  up?: Trail;
+}
+
+/** 맨 바깥 객체부터 안쪽 객체까지의 핸들. 이을 수 없는 것(외부 참조의 것, 다중 삽입의 첫 칸이 아닌 것 — trail이 null)과 객체를 모르는 것은 null */
+export function trailPath(handle: string | undefined, trail: Trail | null | undefined): string[] | null {
+  if (!handle || trail === null) return null;
+  const out: string[] = [];
+  for (let t = trail; t; t = t.up) out.push(t.h);
+  out.push(handle);
+  return out.reverse();
+}
+
 /** 객체의 조각 하나. 자른(XCLIP) 블록 · 참조의 것이면 shows가 보이는 자리를 가린다 */
 export interface EntityPiece {
   pc: Piece;
   handle: string;
+  /** 블록 참조 안의 어느 객체인지(없으면 handle 자신, null이면 이을 수 없는 것 — trailPath) */
+  trail?: Trail | null;
   shows?: Shows;
   extent?: Extent;
 }
@@ -97,6 +114,7 @@ interface Within {
   layer: string;
   layers: LayersNow;
   shows?: Shows;
+  trail?: Trail | null;
 }
 
 /** 모은 조각. 다중 삽입의 것은 첫 칸만 cells에 있다(minsert.ts) */
@@ -120,7 +138,7 @@ export function cellPieces(cells: readonly Cells<EntityPiece>[], p: Pt, reach: n
     (x) => (x.extent ??= extentOfPiece(x.pc)),
     (x, by, outer) => {
       const shows = showsAt(x.shows, by, outer);
-      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, ...(shows ? { shows } : {}) });
+      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(shows ? { shows } : {}) });
     },
   );
 }
@@ -143,7 +161,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const into: Pieces = grid ? { items: [], cells: [] } : out;
     for (const c of blk.entities) {
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
-      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, ...(shows ? { shows } : {}) }, into);
+      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { layer, layers: w.layers, trail: w.trail === null ? null : { h: c.handle, up: w.trail }, ...(shows ? { shows } : {}) }, into);
     }
     if (grid) out.cells.push({ grid, items: into.items, inner: into.cells, ...(w.shows ? { shows: w.shows } : {}) });
     return;
@@ -151,7 +169,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
   const path = entityPath(e);
   if (!path) return;
   const A = m ? planAffine(m, path.z) : null;
-  for (const pc of path.pieces) out.items.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.shows ? { shows: w.shows } : {}) });
+  for (const pc of path.pieces) out.items.push({ pc: A ? affinePiece(pc, A) : pc, handle, ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}) });
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
@@ -160,7 +178,7 @@ export const seenOn = (p: { shows?: Shows }, q: Pt): boolean => !p.shows || p.sh
 /** 고를 수 있는 객체의 조각: 이은 외부 참조는 네모 r에 닿는 참조 도면의 객체까지(760차) */
 export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, r: readonly [number, number, number, number], out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { layer: tableKey(e.layer), layers: picker.layers }, out);
-  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows }, out);
+  if (e.type === 'INSERT') for (const x of picker.xrefs?.parts(e.handle, r) ?? []) collectPieces(x.doc, x.e, x.m, e.handle, 1, { layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null }, out);
 }
 
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */

@@ -24,7 +24,7 @@
  *
  * 이 모듈은 문서를 바꾸지 않는다. 바뀔 객체(사전·DIMASSOC·반응자·치수)를 돌려주면 부르는 쪽이 편집 작업으로 적용한다.
  */
-import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, type RawTag, type Vec2, type Vec3, type ViewportEntity, isNormalHandle, tableKey } from '../../core/model';
+import { type CadDocument, type CadObject, type DictionaryObject, type DimensionEntity, type Entity, type GenericObject, MODEL_SPACE, type RawTag, type Vec2, type Vec3, type ViewportEntity, isNormalHandle, tableKey } from '../../core/model';
 import { type Piece, pieceAt, pieceNearest } from '../geom/curve';
 import { ocsToWcs, wcsToOcs } from '../geom/ocs';
 import { entityPath, segOf } from '../geom/path';
@@ -1534,9 +1534,11 @@ export function setDimAssocChanges(doc: CadDocument, dim: DimensionEntity, refs:
   /** 뷰포트 너머를 잰 점들이 거치는 뷰포트 */
   const through = (l: readonly (PointRef | null)[]) => new Set(l.flatMap((r) => (r && r.ids.length > 1 && (env.current(r.ids[0]!) ?? doc.entityIndex.get(r.ids[0]!))?.type === 'VIEWPORT' ? [r.ids[0]!] : [])));
   const views = through(want);
+  const had = through(oldData?.refs ?? []).size > 0;
   const data: DimAssocData = {
     dimension: d.handle,
-    transSpace: (keep?.transSpace ?? oldData?.transSpace ?? false) && (views.size > 0 || !through(oldData?.refs ?? []).size),
+    // 뷰포트 너머를 새로 이은 치수는 공간을 넘는다고 적는다(771차)
+    transSpace: views.size && !had && !keep ? true : (keep?.transSpace ?? oldData?.transSpace ?? false) && (views.size > 0 || !had),
     rotatedType: keep?.rotatedType ?? oldData?.rotatedType ?? 0,
     refs: want,
   };
@@ -1559,16 +1561,36 @@ export function setDimAssocChanges(doc: CadDocument, dim: DimensionEntity, refs:
   upsertObject(out, doc, ah!, obj);
   const newH = refHandles(data);
   for (const h of oldH) if (!newH.has(h)) setReactor(out, env, h, ah!, false);
-  // 블록 정의 안의 객체에는 새 반응자를 달지 않는다(모형의 치수를 고치는 것이 블록을 바꾸지 않게) — 바깥 참조만 있으면 따라간다
-  const inner = new Set(want.flatMap((r) => (r ? [...r.ids.slice(1), ...(r.ids2?.slice(1) ?? [])] : [])));
-  // 배치에서 모형을 잰 치수의 뷰포트도 새로 이을 때만(파일에 없던 반응자를 고칠 때마다 더하지 않는다)
-  for (const h of newH) if (!inner.has(h) && !(views.has(h) && oldH.has(h))) setReactor(out, env, h, ah!, true);
+  // 블록 정의 안의 객체에는 새 반응자를 달지 않는다(모형의 치수를 고치는 것이 블록을 바꾸지 않게) — 바깥 참조만 있으면 따라가고, 정의를 고치면 기록을 찾아본다
+  const top = new Set<string>();
+  // 배치에서 모형을 잰 치수의 뷰포트와 모형 객체도 새로 이을 때만(파일에 없던 반응자를 고칠 때마다 더하지 않는다)
+  const across = new Set<string>();
+  for (const r of want)
+    for (const ids of r ? [r.ids, r.ids2 ?? []] : []) {
+      if (!ids.length) continue;
+      if (!views.has(ids[0]!)) top.add(ids[0]!);
+      else for (const h of ids.slice(0, 2)) if (!oldH.has(h)) across.add(h);
+    }
+  for (const h of newH) if (top.has(h) || across.has(h)) setReactor(out, env, h, ah!, true);
   return { dim: d, changes: out };
 }
 
 // ---------------------------------------------------------------------------
 // 따라가기
 // ---------------------------------------------------------------------------
+
+/** 블록 정의 안에 있는 것(공간의 객체와 소유자를 모르는 것은 뺀다) */
+function insideBlocks(doc: CadDocument, handles: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  let spaces: Set<string> | null = null;
+  for (const h of handles) {
+    const owner = doc.entityIndex.get(h)?.owner;
+    if (!owner) continue;
+    spaces ??= new Set([MODEL_SPACE, ...doc.layouts.map((l) => tableKey(l.blockName))].map((k) => doc.blocks.get(k)?.recordHandle ?? ''));
+    if (!spaces.has(owner)) out.add(h);
+  }
+  return out;
+}
 
 export interface FollowResult extends AssocChanges {
   /** 정의점이 바뀐 치수(핸들 → 새 치수, 측정값·문자 중간점 갱신됨). 치수 블록은 부르는 쪽이 다시 만든다 */
@@ -1625,6 +1647,13 @@ export function followAssociations(
       if (!data?.refs.some((r) => r && shifted.has(r.ids[0]!))) continue;
       assocs.add(o.handle);
       parsed.set(o.handle, { obj: o, data });
+    }
+  // 블록 정의 안의 객체에는 반응자를 달지 않으므로(setDimAssocChanges) 정의를 고친 편집도 한 번 훑는다(771차)
+  const inside = insideBlocks(doc, changes.keys());
+  if (inside.size)
+    for (const o of doc.objects.values()) {
+      const raw = o.type === 'DIMASSOC' && !assocs.has(o.handle) ? (o as GenericObject).raw : undefined;
+      if (raw?.some((t) => (t.code === 331 || t.code === 332) && inside.has(hstr(t.value)))) assocs.add(o.handle);
     }
   for (const h of opt.skip ?? []) assocs.delete(h);
   if (!assocs.size) return res;

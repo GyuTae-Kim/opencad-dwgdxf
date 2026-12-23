@@ -97,6 +97,8 @@ export interface PointSnap {
   kind: SnapKind;
   handle?: string;
   handle2?: string;
+  /** 점이 놓인 객체의 경로(블록 참조부터 안쪽 객체까지, 교차점은 둘 — snap.ts SnapPoint.on). 치수를 그 객체에 잇는다(771차) */
+  on?: string[][];
   /** 지연된 접점(getPoint의 deferTan): point는 원·호 위 찍은 자리, 접점은 명령이 다음 점으로 구한다 */
   deferred?: boolean;
   /** 도면 공간에서 뷰포트에 보이는 모형 객체에 잡은 점(getPoint의 viewportSnaps — handle·handle2는 모형 객체): 그 뷰포트와 모형 좌표 */
@@ -119,7 +121,7 @@ interface PointRequest {
   keywords: Keyword[];
   /** 끌기 미리보기. snap은 지금 커서가 잡은 객체 스냅(지연된 접점 미리보기 등) */
   rubber?: (p: Pt, snap?: PointSnap | null) => { pts: number[]; closed?: boolean; fill?: boolean; dashed?: boolean }[];
-  ghost?: (p: Pt) => OverlayGeom[];
+  ghost?: (p: Pt, snap?: PointSnap | null) => OverlayGeom[];
   /** 커서 툴팁 글(DIST 다중 점의 누적 거리). 객체 스냅·추적 툴팁이 먼저다 */
   tip?: (p: Pt) => string | null;
   /** 접점(TAN)을 지연된 접점으로 받는다(명령이 다음 점을 받은 뒤 접점을 구한다 — LINE·PLINE·XLINE·CIRCLE) */
@@ -2341,7 +2343,7 @@ export class App {
         const scores = new Map<SnapPoint, number>();
         const own = pk ? findSnaps(st.doc, pk, w, aperture, modes, r.base, { ext: this.extAnchors, par: this.parDirs.map((d) => d.dir), deferTan: r.deferTan, deferTanLines: r.deferTanLines }, scores) : [];
         const vps = vpModel ? viewportSnaps(st.doc, layoutXfs(st.doc, st.layoutFor(st.displaySpace)), vpModel, st.layers, w, aperture, modes, r.base, scores) : [];
-        list = mergeSnaps(own, vps, scores, aperture);
+        list = mergeSnaps(own, vps, scores, aperture, (h) => st.doc.entityIndex.get(h)?.type === 'DIMENSION');
       }
       this.lastSnaps = list;
       const s = this.snapCycle ? list[this.snapCycle.i % list.length] : list[0];
@@ -2349,7 +2351,7 @@ export class App {
         const p = { x: s.x, y: s.y };
         // 연장선·평행은 정렬선을 함께 보인다
         const track = s.lines?.length ? { p, lines: s.lines, tip: SNAP_NAMES[s.kind] ?? '' } : undefined;
-        return { p, snap: { p, kind: s.kind, handle: s.handle, handle2: s.handle2, ...(s.deferred ? { deferred: true } : {}), ...(s.z !== undefined ? { z: s.z } : {}), ...(s.viewport ? { viewport: s.viewport } : {}) }, track };
+        return { p, snap: { p, kind: s.kind, handle: s.handle, handle2: s.handle2, ...(s.on ? { on: s.on } : {}), ...(s.deferred ? { deferred: true } : {}), ...(s.z !== undefined ? { z: s.z } : {}), ...(s.viewport ? { viewport: s.viewport } : {}) }, track };
       }
     }
     // 확장 지점: 객체 스냅이 없으면 고리가 추적·격자 스냅·직교를 대신할 수 있다(등각투영 제도)
@@ -2557,7 +2559,7 @@ export class App {
       // 끌기 미리보기(DRAGMODE)가 꺼져 있으면 명령의 미리보기 대신 기준점 고무줄만
       const drag = this.dragPreviewOn(r);
       o.rubber = r.rubber && drag ? r.rubber(p, snap) : r.base ? [{ pts: [r.base.x, r.base.y, p.x, p.y], dashed: false }] : [];
-      o.ghost = r.ghost && drag ? r.ghost(p) : [];
+      o.ghost = r.ghost && drag ? r.ghost(p, snap) : [];
       this.updateDynFields(p);
       // 툴팁: 객체 스냅 이름(AUTOSNAP 2), 추적 거리·각도(AUTOSNAP 32). 끄면 그 자리에 보통 문구
       const as = this.settings.autosnap;
@@ -2801,7 +2803,7 @@ export class App {
       // OSNAPZ 1이면 그 Z를 지금 고도로 바꾼다(Z 없이 — 명령이 고도를 쓴다). 그 밖의 점·요청은 Z 없이(고도)
       const z = r.snapZ && !this.osnapZ && snap?.z !== undefined ? snap.z : undefined;
       this.lastPoint = z === undefined ? p : { ...p, z };
-      this.finishPoint(r, { point: p, ...(z !== undefined ? { z } : {}), snap: snap ? { kind: snap.kind, handle: snap.handle, handle2: snap.handle2, ...(snap.deferred ? { deferred: true } : {}), ...(snap.viewport ? { viewport: snap.viewport } : {}) } : null, ...(ev.shiftKey ? { shift: true } : {}), ...(ev.ctrlKey || ev.metaKey ? { ctrl: true } : {}) });
+      this.finishPoint(r, { point: p, ...(z !== undefined ? { z } : {}), snap: snap ? { kind: snap.kind, handle: snap.handle, handle2: snap.handle2, ...(snap.on ? { on: snap.on } : {}), ...(snap.deferred ? { deferred: true } : {}), ...(snap.viewport ? { viewport: snap.viewport } : {}) } : null, ...(ev.shiftKey ? { shift: true } : {}), ...(ev.ctrlKey || ev.metaKey ? { ctrl: true } : {}) });
       return;
     }
     const pk = this.picker();

@@ -21,7 +21,7 @@ import { segmentShape } from '../edit/geom/gripops';
 import { type ArcPiece, type EllPiece, type LinePiece, type NurbsPiece, pieceNearest } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
 import { commonTangentCurves, tangentNearPick, tangentsFromPoint } from '../edit/geom/tangent';
-import { apparentSnaps, curveSlack, seenOn } from './snap-app';
+import { type Trail, apparentSnaps, curveSlack, seenOn, trailPath } from './snap-app';
 import { type NearPiece, crossings, curveDistance, drawnAt, drawnCrossings, farCurves, farSegments, nearShapes, nearestSeen, perpendicularFeet, rawPiece, selfCrossings } from './snap-exact';
 import { nearestShown, underlayPieces } from './snap-underlay';
 import { type Cells, bothShow, eachNear, latticeOf } from './minsert';
@@ -42,6 +42,11 @@ export interface SnapPoint {
   /** 스냅 점을 준 객체(교차점·근처점처럼 선분에서 구한 것은 없음) */
   handle?: string;
   handle2?: string;
+  /**
+   * 점이 놓인 객체의 경로(바깥 블록 참조부터 그 안의 객체까지의 핸들 — 교차점은 둘). 치수를 그 객체에 잇는다(771차). 정의점은 블록 안의 것만 단다
+   * (맨 위의 객체는 handle). 외부 참조와 밑그림의 것, 다중 삽입의 첫 칸이 아닌 것은 이을 수 없어 달지 않는다
+   */
+  on?: string[][];
   /** 연장선·평행 스냅의 정렬선(점선으로 보인다): 시작점과 단위 방향 */
   lines?: { from: Pt; dir: Pt }[];
   /** 지연된 접점: 기준점이 아직 없어 원·호 위 찍은 자리만 정했다(명령이 다음 점을 받은 뒤 접점을 구한다) */
@@ -49,6 +54,9 @@ export interface SnapPoint {
   /** 도면 공간에서 뷰포트에 보이는 모형 객체에 잡은 점(vpsnap.ts): 그 뷰포트와 모형 좌표. x·y는 종이 좌표다 */
   viewport?: ViewportSnap;
 }
+
+/** 고르는 중의 스냅 점: trail은 블록 참조 안의 어느 객체의 것인지(findSnaps가 고른 점만 on으로 편다). null은 이을 수 없는 것 */
+type RawSnap = SnapPoint & { trail?: Trail | null };
 
 /** 뷰포트 안 모형 객체 스냅의 출처 */
 export interface ViewportSnap {
@@ -144,7 +152,7 @@ function attShown(doc: CadDocument, a: { type: string; attFlags?: number }): boo
  * 객체의 정의 스냅점(월드 좌표). 블록 참조는 안쪽 객체까지(깊이 제한, 펼친 객체 수는 펼침 몫 안 — 몫을 넘는 참조는 삽입점만).
  * 다중 삽입의 점은 out이 아니라 cells에 첫 칸의 것만 담는다(칸은 부르는 쪽이 커서로 찾는다 — minsert.ts). cells를 주지 않으면 첫 칸만 out에
  */
-export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer), cells?: Cells<SnapPoint>[]): void {
+export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: RawSnap[], depth = 0, budget: ExpandBudget = expandBudget(0, SNAP_EXPAND_LIMIT), layers: LayersNow = () => undefined, holder = tableKey(e.layer), cells?: Cells<RawSnap>[], trail?: Trail): void {
   switch (e.type) {
     case 'LINE': {
       const a = apply(m, e.start.x, e.start.y, e.start.z);
@@ -228,23 +236,30 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
     case 'INSERT': {
       const om = withOcs(m, e.extrusion);
       out.push({ ...apply(om, e.insert.x, e.insert.y, e.insert.z), kind: 'ins' });
+      const at = out.length;
       for (const a of e.attribs) if (attShown(doc, a) && seenLayer(a, holder, layers) !== null) entitySnaps(doc, a, m, out, depth + 1, budget);
+      for (let i = at; i < out.length; i++) out[i]!.trail = null;
       if (depth >= 3) return;
       const b = doc.blocks.get(tableKey(e.block));
       if (!b || b.entities.length > 400 || !spendExpand(budget, b.entities.length)) return;
       const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
       const bm = multiply(om, multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
       // 끄거나 동결한 도면층의 것과 숨긴 것(동적 블록의 가시성)은 화면에 없으므로 잡지 않는다(761차)
-      const inner: SnapPoint[] = [];
-      const deep: Cells<SnapPoint>[] | undefined = cells && [];
+      const inner: RawSnap[] = [];
+      const deep: Cells<RawSnap>[] | undefined = cells && [];
       for (const c of b.entities) {
         const layer = c.type === 'ATTDEF' && !attShown(doc, c) ? null : seenLayer(c, holder, layers);
-        if (layer !== null) entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer, deep);
+        if (layer === null) continue;
+        const from = inner.length;
+        const own: Trail = { h: c.handle, up: trail };
+        entitySnaps(doc, c, bm, inner, depth + 1, budget, layers, layer, deep, own);
+        // 더 안쪽 참조의 점은 벌써 제 객체를 안다(속성은 참조가 지닌 것이라 null)
+        for (let i = from; i < inner.length; i++) if (inner[i]!.trail === undefined) inner[i]!.trail = own;
       }
       // 760차: XCLIP으로 잘려 보이지 않는 자리의 점은 잡지 않는다(삽입점과 속성은 자르지 않는다). 761차: 블록 안의 자른 참조도
       const shows = inner.length || deep?.length ? xclipShows(doc, e, m) : null;
       const grid = cells && latticeOf(e, om);
-      const items: SnapPoint[] = grid ? [] : out;
+      const items: RawSnap[] = grid ? [] : out;
       for (const s of inner) if (!shows || shows(s.x, s.y)) items.push(s);
       for (const d of deep ?? []) if (shows) d.shows = bothShow(d.shows, shows);
       if (grid) cells.push({ grid, items, inner: deep! });
@@ -746,14 +761,23 @@ export function findSnap(doc: CadDocument, picker: Picker, p: Pt, aperture: numb
 }
 
 /**
- * 커서 근처의 스냅점 후보 전부(알맞은 차례 — 거리와 종류 우선순위). 같은 자리의 후보는 하나만 둔다.
- * 겹친 후보는 스냅 표식 위에서 Tab으로 돈다(AutoCAD와 같다). 첫 후보가 findSnap의 결과다.
+ * 점수 차례로 온 후보를 담는다(같은 자리는 하나만). 치수의 정의점(노드)은 같은 자리의 형상에 자리를 내준다: 같은 점에서 치수를 하나 더 그리면 앞 치수가 아니라
+ * 그 형상을 잡아야 이어진다(771차). 담겼으면 물러난 것(없으면 s)을, 버렸으면 null을 돌려준다
  */
+function keepSnap(out: SnapPoint[], s: SnapPoint, eps: number, ofDim: (h: string) => boolean): SnapPoint | null {
+  const i = out.findIndex((o) => Math.abs(o.x - s.x) <= eps && Math.abs(o.y - s.y) <= eps);
+  if (i < 0) return out.push(s), s;
+  const o = out[i]!;
+  if (o.kind !== 'nod' || !o.handle || !ofDim(o.handle) || (s.handle && ofDim(s.handle))) return null;
+  out[i] = s;
+  return o;
+}
+
 /**
  * 두 스냅 목록(각 findSnaps 결과)을 점수 차례로 합친다(같은 자리는 하나만, 앞의 MAX_CYCLE개).
- * scores는 findSnaps가 채운 점수(커서까지 거리 / 조준창 + 종류 차례) — 조준창으로 나눈 값이라 축척이 다른 공간끼리 견줄 수 있다
+ * scores는 findSnaps가 채운 점수(커서까지 거리 / 조준창 + 종류 차례) — 조준창으로 나눈 값이라 축척이 다른 공간끼리 견줄 수 있다. ofDim = 치수의 핸들인지
  */
-export function mergeSnaps(a: readonly SnapPoint[], b: readonly SnapPoint[], scores: ReadonlyMap<SnapPoint, number>, aperture: number): SnapPoint[] {
+export function mergeSnaps(a: readonly SnapPoint[], b: readonly SnapPoint[], scores: ReadonlyMap<SnapPoint, number>, aperture: number, ofDim: (h: string) => boolean = () => false): SnapPoint[] {
   if (!b.length) return [...a];
   const all = [...a, ...b].map((s, i) => ({ s, i, score: scores.get(s) ?? Infinity }));
   all.sort((x, y) => x.score - y.score || x.i - y.i);
@@ -761,18 +785,22 @@ export function mergeSnaps(a: readonly SnapPoint[], b: readonly SnapPoint[], sco
   const eps = aperture * 1e-6;
   for (const { s } of all) {
     if (out.length >= MAX_CYCLE) break;
-    if (!out.some((o) => Math.abs(o.x - s.x) <= eps && Math.abs(o.y - s.y) <= eps)) out.push(s);
+    keepSnap(out, s, eps, ofDim);
   }
   return out;
 }
 
-/** scores를 주면 돌려준 점마다 그 점수를 담는다(mergeSnaps) */
+/**
+ * 커서 근처의 스냅점 후보 전부(알맞은 차례 — 거리와 종류 우선순위). 같은 자리의 후보는 하나만 둔다.
+ * 겹친 후보는 스냅 표식 위에서 Tab으로 돈다(AutoCAD와 같다). 첫 후보가 findSnap의 결과다.
+ * scores를 주면 돌려준 점마다 그 점수를 담는다(mergeSnaps)
+ */
 export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: number, modes: ReadonlySet<SnapKind>, base?: Pt | null, ctx?: SnapContext, scores?: Map<SnapPoint, number>): SnapPoint[] {
   if (!modes.size) return [];
   const cands = picker.candidates(p.x, p.y, aperture);
-  const found: { s: SnapPoint; score: number }[] = [];
+  const found: { s: RawSnap; score: number }[] = [];
   /** d: 커서까지의 거리(테두리로 잡는 중심은 조준창의 절반으로 친다) */
-  const considerAt = (s: SnapPoint, d: number) => {
+  const considerAt = (s: RawSnap, d: number) => {
     if (!modes.has(s.kind)) return;
     if (d > aperture) return;
     found.push({ s, score: d / aperture + (PRIORITY[s.kind] ?? 1) * 0.15 });
@@ -780,7 +808,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   // 크게 확대해 화면의 꺾은선이 곡선에서 조준창보다 멀리 벗어날 수 있으면 그 거리(보통은 0 — 756차, snap-exact.ts)
   const slack = curveSlack(picker, aperture);
   /** 곡선 위의 점은 그 점이나 그 점이 그려진 꺾은선 위의 자리 가운데 커서에 가까운 쪽으로 견준다 */
-  const consider = (s: SnapPoint, drawn?: Pt | null) => {
+  const consider = (s: RawSnap, drawn?: Pt | null) => {
     const d = Math.hypot(s.x - p.x, s.y - p.y);
     if (d > aperture && slack && d <= aperture + slack && drawn === undefined && s.handle && ON_CURVE.has(s.kind)) drawn = drawnAt(picker, s.handle, s, slack);
     considerAt(s, drawn ? Math.min(d, Math.hypot(drawn.x - p.x, drawn.y - p.y)) : d);
@@ -790,9 +818,10 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     const d = picker.distance(handle, p.x, p.y, aperture + slack);
     return d <= aperture || (slack > 0 && d <= aperture + slack && curveDistance(doc, picker, handle, p, aperture + slack) <= aperture);
   };
-  // 평면도에서 구한 점(교차점·근처점·수직·접점)이 놓인 객체: 후보를 고른 뒤 그 객체 위의 Z를 단다(snapz.ts)
-  const objs = new Map<SnapPoint, (string | NearPiece['z'])[]>();
-  const onObj = (s: SnapPoint, ...hs: (string | NearPiece['z'])[]): SnapPoint => {
+  // 평면도에서 구한 점(교차점·근처점·수직·접점)이 놓인 객체: 후보를 고른 뒤 그 객체 위의 Z를 달고(snapz.ts) 객체를 적는다(on)
+  type On = string | undefined | Pick<NearPiece, 'handle' | 'trail' | 'z'>;
+  const objs = new Map<RawSnap, On[]>();
+  const onObj = (s: SnapPoint, ...hs: On[]): SnapPoint => {
     objs.set(s, hs);
     return s;
   };
@@ -804,15 +833,15 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   for (const handle of near) {
     const e = picker.entity(handle);
     if (!e) continue;
-    const pts: SnapPoint[] = [];
+    const pts: RawSnap[] = [];
     const reach = aperture + slack;
     /** 다중 삽입은 커서 둘레에 오는 칸의 점만 */
-    const gather = (d: CadDocument, o: Entity, at: Mat, to: SnapPoint[], depth: number, layers: LayersNow) => {
-      const cells: Cells<SnapPoint>[] = [];
+    const gather = (d: CadDocument, o: Entity, at: Mat, to: RawSnap[], depth: number, layers: LayersNow) => {
+      const cells: Cells<RawSnap>[] = [];
       entitySnaps(d, o, at, to, depth, budget, layers, undefined, cells);
       if (cells.length)
         eachNear(cells, p, reach, pointExtent, (s, by, shows) => {
-          const q = { ...s, x: s.x + by.x, y: s.y + by.y, ...(s.z !== undefined ? { z: s.z + by.z } : {}) };
+          const q: RawSnap = { ...s, x: s.x + by.x, y: s.y + by.y, ...(s.z !== undefined ? { z: s.z + by.z } : {}), ...(by.x || by.y ? { trail: null } : {}) };
           if (!shows || shows(q.x, q.y)) to.push(q);
         });
     };
@@ -820,9 +849,9 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     if (e.type === 'INSERT') {
       // 이은 외부 참조: 참조 도면의 객체에도 블록 안의 객체처럼(760차 — 전에는 삽입점뿐이었다)
       for (const x of picker.xrefs?.parts(handle, [p.x - reach, p.y - reach, p.x + reach, p.y + reach]) ?? []) {
-        const own: SnapPoint[] = [];
+        const own: RawSnap[] = [];
         gather(x.doc, x.e, x.m, own, 1, x.layers);
-        for (const s of own) if (x.shows(s.x, s.y)) pts.push(x.flat ? { ...s, z: undefined } : s);
+        for (const s of own) if (x.shows(s.x, s.y)) pts.push({ ...s, trail: null, ...(x.flat ? { z: undefined } : {}) });
       }
     }
     for (const s of pts) consider({ ...s, handle });
@@ -868,7 +897,7 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     if (modes.has('tan') && base && !ctx?.deferTan && u.segs.length) {
       const pc = u.pc;
       const feet = pc.k === 'line' ? [] : pc.k === 'arc' ? tangentPoints(base, pc.c, pc.r).filter((q) => pieceNearest(pc, q).d <= 1e-9 * pc.r) : tangentsFromPoint(pc, base).map((s) => s.p);
-      for (const q of feet) if (seenOn(u, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan' }, u.z));
+      for (const q of feet) if (seenOn(u, q)) consider(onObj({ x: q.x, y: q.y, kind: 'tan' }, u));
     }
   }
   if (modes.has('ext') && ctx?.ext?.length) {
@@ -893,8 +922,6 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
     // 밑그림의 현을 화면의 선분 뒤에 잇는다
     for (const v of underSegs) segs.push(v);
     for (const u of under) if (u.segs.length) pieces.push({ ...u, segs: u.segs.map((i) => i + n) });
-    /** 조각이 놓인 객체(밑그림의 선이면 그 평면) */
-    const of = (A: NearPiece) => A.z ?? (A.handle || undefined);
     if (modes.has('int') && segs.length > 4) {
       const all = [...pieces, ...lines];
       for (let i = 0; i < pieces.length; i++) {
@@ -905,10 +932,10 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
           // 잘려 보이지 않는 교점은 그려진 자리를 가른 뒤에 뺀다(765차 — 먼저 빼면 그 자리가 멀리 있는 다른 교점의 것이 되었다)
           const drawn = slack && hits.length ? drawnCrossings(segs, A, B, hits) : [];
           hits.forEach((q, k) => {
-            if (seenOn(A, q) && seenOn(B, q)) consider(onObj({ ...q, kind: 'int' }, of(A), of(B)), drawn[k] ?? null);
+            if (seenOn(A, q) && seenOn(B, q)) consider(onObj({ ...q, kind: 'int' }, A, B), drawn[k] ?? null);
           });
         }
-        for (const q of selfCrossings(segs, A)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'int' }, of(A), of(A)));
+        for (const q of selfCrossings(segs, A)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'int' }, A, A));
       }
       for (let x = 0; x < raw.length; x++)
         for (let y = x + 1; y < raw.length; y++) {
@@ -928,20 +955,20 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
         }
     }
     if (modes.has('per') && base) {
-      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, of(A)), drawnOn(A.handle, q));
-      for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l.handle || undefined));
+      for (const A of pieces) for (const q of perpendicularFeet(A.pc, base, p)) if (seenOn(A, q)) consider(onObj({ ...q, kind: 'per' }, A), drawnOn(A.handle, q));
+      for (const l of lines) for (const q of perpendicularFeet(l.pc, base, p)) consider(onObj({ ...q, kind: 'per' }, l));
     }
     if (modes.has('nea') && !found.length) {
       for (const A of pieces) {
         if (!A.handle) continue;
         const q = nearestSeen(segs, A, p);
-        consider(onObj({ ...q, kind: 'nea' }, A.handle), drawnOn(A.handle, q));
+        consider(onObj({ ...q, kind: 'nea' }, A), drawnOn(A.handle, q));
       }
       for (const u of under) {
         const q = u.segs.length ? nearestShown(u, p, aperture) : null;
-        if (q) consider(onObj({ x: q.x, y: q.y, kind: 'nea' }, u.z));
+        if (q) consider(onObj({ x: q.x, y: q.y, kind: 'nea' }, u));
       }
-      for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l.handle || undefined));
+      for (const l of lines) consider(onObj({ ...pieceNearest(l.pc, p).p, kind: 'nea' }, l));
     }
   }
   if (modes.has('app')) {
@@ -950,21 +977,26 @@ export function findSnaps(doc: CadDocument, picker: Picker, p: Pt, aperture: num
   }
   // 알맞은 차례(점수가 같으면 먼저 찾은 것), 같은 자리는 하나만. Tab으로 돌 후보는 앞의 MAX_CYCLE개면 된다(촘촘한 해치 위에서도 가볍게)
   found.sort((a, b) => a.score - b.score);
-  const out: SnapPoint[] = [];
+  const out: RawSnap[] = [];
   const eps = aperture * 1e-6;
+  const ofDim = (h: string) => picker.entity(h)?.type === 'DIMENSION';
   for (const { s, score } of found) {
     if (out.length >= MAX_CYCLE) break;
-    if (!out.some((o) => Math.abs(o.x - s.x) <= eps && Math.abs(o.y - s.y) <= eps)) {
-      out.push(s);
-      scores?.set(s, score);
-    }
+    const was = keepSnap(out, s, eps, ofDim);
+    if (was) scores?.set(s, scores.get(was) ?? score);
   }
   for (const s of out) {
+    const { trail } = s;
+    if (trail) s.on = [trailPath(s.handle, trail)!];
+    delete s.trail;
     const hs = objs.get(s);
     if (!hs) continue;
-    const zs = hs.map((h) => {
-      if (typeof h === 'function') return h(s);
-      const e = h ? picker.entity(h) : undefined;
+    const of = hs.map((h) => (typeof h === 'object' ? h : { handle: h ?? '', trail: undefined, z: undefined }));
+    const on = of.map((h) => trailPath(h.handle, h.trail));
+    if (on.every((x): x is string[] => x !== null)) s.on = on;
+    const zs = of.map((h) => {
+      if (h.z) return h.z(s);
+      const e = h.handle ? picker.entity(h.handle) : undefined;
       return e ? entityZAt(e, s) : undefined;
     });
     // 교차점은 두 객체가 그 자리에서 같은 Z를 지날 때만(3D에서도 만날 때). 평면도에서만 겹치면 Z 없이(지금 고도 — 전과 같다)

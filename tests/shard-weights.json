@@ -449,6 +449,7 @@
   "tests/dim/dimvp24.test.ts": 295,
   "tests/dim/ezdxf.test.ts": 1,
   "tests/dim/format.test.ts": 23,
+  "tests/dim/newlink771.test.ts": 6432,
   "tests/dim/oracle.test.ts": 1,
   "tests/dim/qdim-ocs177.test.ts": 95,
   "tests/dim/robust.test.ts": 311,

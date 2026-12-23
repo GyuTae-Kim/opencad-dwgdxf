@@ -247,7 +247,7 @@ export function nearShapes(doc: CadDocument, picker: Picker, segs: readonly numb
     }
     let np = at.get(best);
     if (!np) {
-      np = { pc: best.pc, handle, segs: [], ts: [], sag: pad, ...(best.shows ? { shows: best.shows } : {}) };
+      np = { pc: best.pc, handle, segs: [], ts: [], sag: pad, ...(best.trail !== undefined ? { trail: best.trail } : {}), ...(best.shows ? { shows: best.shows } : {}) };
       at.set(best, np);
       out.pieces.push(np);
     }

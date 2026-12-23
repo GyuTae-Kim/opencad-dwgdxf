@@ -23,6 +23,7 @@ import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import type { Pt } from './view';
 import { askAngle, commitChanged, dimGhost } from './annot2-common';
+import { refOn } from './dimacross';
 import { VP_PICK, pickedViewport, polyArcOf, viewportScaled } from './dimcmds';
 import { circleOf } from '../edit/geom/ocs';
 import { turnUp } from '../edit/geom/math';
@@ -355,7 +356,7 @@ export function registerAnnot2Commands(app: App): void {
       const st = app.active!;
       const doc = st.doc;
       // 도면 공간이면 단일 뷰포트에 보이는 모형 호·원도 고른다(24차 — DIMRADIUS와 같다): 그 뷰포트로 본 종이 원·호에 치수를 두고
-      // 반지름 값은 뷰포트 축척 재지정(dimcmds.viewportScaled)으로 모형 공간 값, 공간을 넘는 연관은 만들지 않는다.
+      // 반지름 값은 뷰포트 축척 재지정(dimcmds.viewportScaled)으로 모형 공간 값, 연관은 뷰포트를 거쳐 그 객체에(771차).
       // 근거(AutoCAD 도움말, 우리말 요약): "To Set Dimension Scale for Creating Dimensions in a Layout" — 도면 공간에서 객체를 바로 골라
       // 모형 공간 값의 치수를 만든다. DIMLFAC — 반지름을 포함한 모든 선형 치수 거리에 곱한다
       const r = await ctx.getEntity('호 또는 원 선택:', undefined, VP_PICK);
@@ -424,11 +425,11 @@ export function registerAnnot2Commands(app: App): void {
       const j = await ctx.getPoint('꺾기 위치 지정:', { ghost: dimGhost(app, (q) => build(tp0, q)) });
       if (!('point' in j)) return;
       const a = commitResults(app, ctx, [{ add: [build(tp0, j.point)] }], 'DIMJOGGED', { quiet: true });
-      // 연관: [15 현 위 점, 10 중심] — 재지정 중심·꺾기 점은 중심을 따라 옮긴다(뷰포트 안 모형 원·호는 연관하지 않는다).
+      // 연관: [15 현 위 점, 10 중심] — 재지정 중심·꺾기 점은 중심을 따라 옮긴다.
       // 폴리선 호 세그먼트는 DIMRADIUS(182차)·스마트 치수 DIM처럼 연관을 붙이지 않는다(현 위 점 참조 circlePointRef가 원·호만)
       const h = a.added[0];
       const d = h ? doc.entityIndex.get(h) : undefined;
-      if (h && !vx && e && d?.type === 'DIMENSION') attachAssociation(app, ctx, h, [circlePointRef(e, d.defPoint4), objectRef(app, e, OSNAP.CEN, d.defPoint), null, null], 'DIMJOGGED');
+      if (h && e && d?.type === 'DIMENSION') attachAssociation(app, ctx, h, [refOn(vx, d.defPoint4, (q) => circlePointRef(e, q)), refOn(vx, d.defPoint, (q) => objectRef(app, e, OSNAP.CEN, q)), null, null], 'DIMJOGGED');
       if (h) finishNewDimension(app, ctx, h, 'DIMJOGGED');
     },
   });

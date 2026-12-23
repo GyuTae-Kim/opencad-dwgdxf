@@ -15,14 +15,17 @@ import { csvFileText, effectiveAlign, effectiveFill, effectiveText, matchCellAli
 import { isEditableTable, tableFromEntity } from '../edit/table/entity';
 import { cellName } from '../edit/table/model';
 import type { App, CommandContext, Keyword } from './app';
-import { objectRef, pointRef } from './dimassoc';
-import { type DimOpts, addDimension, originsFromEntity, preview, textOption } from './dimcmds';
+import { through } from './dimacross';
+import { objectRef } from './dimassoc';
+import { type DimOpts, VP_PICK, addDimension, originsFromEntity, pairRefs, pickedViewport, preview, textOption, viewportScaled } from './dimcmds';
 import { circleOf } from '../edit/geom/ocs';
 import { addEntities, currentProps } from './draw';
 import { baseName, download } from './export';
 import { commitTable, formatLockedIn, lockedLayer, pickCell } from './tablecmds';
 import { currentUcs } from './ucs';
+import type { ViewportXf } from './scene';
 import type { Pt } from './view';
+import { modelToPaperVp } from './vpsnap';
 import { ft } from './filetext';
 
 const v3 = (p: Pt): Vec3 => ({ x: p.x, y: p.y, z: 0 });
@@ -78,25 +81,28 @@ export function registerEditCmds2Dim(app: App): void {
     let p1: Pt;
     let p2: Pt;
     let refs: (PointRef | null)[] = [];
-    const r1 = await ctx.getPoint('첫 번째 치수보조선 원점 지정 또는 <객체 선택>:');
+    // 배치에서는 DIMLINEAR처럼 뷰포트 너머의 모형 객체에도 잡고 고른다(771차)
+    let vx: ViewportXf | null = null;
+    const r1 = await ctx.getPoint('첫 번째 치수보조선 원점 지정 또는 <객체 선택>:', { viewportSnaps: true });
     if ('enter' in r1) {
-      const pick = await ctx.getEntity('치수기입할 객체 선택:');
+      const pick = await ctx.getEntity('치수기입할 객체 선택:', undefined, VP_PICK);
       if (!('handle' in pick)) return;
       const picked = doc.entityIndex.get(pick.handle);
-      const o = originsFromEntity(picked, pick.point);
+      const pvx = pickedViewport(app, pick);
+      const o = originsFromEntity(picked, pvx && pick.viewport ? pick.viewport.model : pick.point);
       if (!o) {
         ctx.print('선, 호, 폴리선 세그먼트를 선택하십시오.', 'err');
         return;
       }
-      [p1, p2] = o;
-      refs = [objectRef(app, picked, OSNAP.END, p1), objectRef(app, picked, OSNAP.END, p2)];
+      vx = pvx;
+      [p1, p2] = pvx ? [modelToPaperVp(pvx, o[0]), modelToPaperVp(pvx, o[1])] : o;
+      refs = o.map((p) => through(pvx, objectRef(app, picked, OSNAP.END, p)));
     } else if ('point' in r1) {
       p1 = r1.point;
-      const ref1 = pointRef(app, r1);
-      const r2 = await ctx.getPoint('두 번째 치수보조선 원점 지정:', { base: p1 });
+      const r2 = await ctx.getPoint('두 번째 치수보조선 원점 지정:', { base: p1, viewportSnaps: true });
       if (!('point' in r2)) return;
       p2 = r2.point;
-      refs = [ref1, pointRef(app, r2)];
+      ({ refs, vx } = pairRefs(app, r1, r2));
     } else return;
     const o: DimOpts = {};
     const kws: Keyword[] = [
@@ -107,7 +113,8 @@ export function registerEditCmds2Dim(app: App): void {
       // 27차: 수평·수직은 지금 공간 UCS의 X·Y축, 51에 −UCS 각도(DIMLINEAR의 H·V와 같다)
       const make = (p: Pt): DimensionEntity => {
         const ua = currentUcs(st).angle;
-        return createLinearDimension(doc, v3(p1), v3(p2), v3(p), { text: o.text, rotation: ucsLinearRotation(rotation, ua), ucsAngle: ua });
+        const d = createLinearDimension(doc, v3(p1), v3(p2), v3(p), { text: o.text, rotation: ucsLinearRotation(rotation, ua), ucsAngle: ua });
+        return vx ? viewportScaled(doc, d, vx.k) : d;
       };
       const r = await ctx.getPoint('치수선의 위치 지정 또는 [여러 줄 문자(M)/문자(T)]:', { keywords: kws, ghost: preview(app, make) });
       if ('point' in r) {

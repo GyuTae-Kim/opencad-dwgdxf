@@ -35,9 +35,11 @@ import type { DimKindName } from '../edit/dim/format';
 import { angularSpan } from '../edit/dim/angular';
 import { linearFeetW } from '../edit/annot/dimedit';
 import { OSNAP, type PointRef, circlePointRef } from '../edit/dim/assoc';
+import { planView } from '../edit/dim/viewlink';
 import type { EditOp } from '../edit/session';
-import type { App, CommandContext, EntityPick, EntityResult, Keyword } from './app';
-import { finishNewDimension, inheritedRef, newDimensionAssocOps, objectRef, pointRef, segmentRef, snapNewDimension } from './dimassoc';
+import type { App, CommandContext, EntityPick, EntityResult, Keyword, PointResult, PointSnap } from './app';
+import { refOn, through, viewportOn } from './dimacross';
+import { type Held, dimAssocMode, finishNewDimension, heldRef, newDimensionAssocOps, newRefs, objectRef, pickedView, pointRef, segmentRef, snapNewDimension, snapRefs } from './dimassoc';
 import type { DocState } from './docstate';
 import { textDialog } from './draw';
 import { headerOverrides, overridesOf } from './dimstyle';
@@ -214,7 +216,8 @@ export function withStyleOverrides(doc: CadDocument, dim: DimensionEntity): void
  * 근거(AutoCAD 도움말, 우리말 요약): "To Set Dimension Scale for Creating Dimensions in a Layout" — 도면 공간에서 모형 공간의 점에
  * 객체 스냅으로 잡아 모형 공간 값의 치수를 만든다. "About Setting the Scale for Dimensions" — 연관 치수는 뷰포트 축척 맞춤이
  * 지금 DIMLFAC와 합쳐져 치수 스타일 재지정으로 남고, 비연관 치수는 DIMLFAC를 뷰포트마다 정해야 한다. DIMLFAC — 음수는 도면 공간에서만
- * 쓰고, 뷰포트(Viewport) 옵션은 모형 → 종이 축척의 음수를 넣는다. 이 앱은 아직 공간을 넘는 연관을 만들지 않으므로 비연관 치수에 그 값을 넣는다
+ * 쓰고, 뷰포트(Viewport) 옵션은 모형 → 종이 축척의 음수를 넣는다. DIMASSOC 2면 뷰포트 너머의 객체에 이은 치수가(771차 — dimacross.ts), 1이면 비연관 치수가
+ * 이 값을 지닌다
  */
 export function viewportScaled(doc: CadDocument, dim: DimensionEntity, k: number): DimensionEntity {
   if (!(k > 0) || !Number.isFinite(k)) return dim;
@@ -303,10 +306,10 @@ export function withDimOpts(d: DimensionEntity, o: DimOpts): DimensionEntity {
 }
 
 /** 미리보기 형상 */
-export function preview(app: App, make: (p: Pt) => DimensionEntity | null): (p: Pt) => OverlayGeom[] {
-  return (p) => {
+export function preview(app: App, make: (p: Pt, snap?: PointSnap | null) => DimensionEntity | null): (p: Pt, snap?: PointSnap | null) => OverlayGeom[] {
+  return (p, snap) => {
     const pk = app.picker();
-    const d = make(p);
+    const d = make(p, snap);
     if (!pk || !d) return [];
     // 놓일 공간에서 그리는 것과 같게(모형 공간 치수의 음수 DIMLFAC는 1)
     if (!d.owner && d.paperSpace === undefined) placeDimension(app.active!, d);
@@ -438,6 +441,30 @@ export function circleOrigins(c: { c: Pt; r: number }, pick: Pt, aligned: boolea
   return { o: [end(-sx, cx, -1), end(-sx, cx, 1)], rotation: Math.PI / 2 };
 }
 
+/**
+ * 길이 치수의 두 원점: 연관과 값을 모형의 길이로 맞출 뷰포트. 둘이 한 뷰포트 너머의 모형 객체에 이어지면 그 뷰포트(겹친 뷰포트 위에서도 스냅이 고른 것 —
+ * 771차), 잇지 않는 치수(DIMASSOC 1·0, 이을 수 없는 객체)는 전과 같이 단일 뷰포트의 스냅일 때만(paperProjection)
+ */
+export function pairRefs(app: App, r1: Extract<PointResult, { point: Pt }>, r2: Extract<PointResult, { point: Pt }>): { refs: (PointRef | null)[]; vx: ViewportXf | null } {
+  const { refs, vx } = snapRefs(app, [r1, r2]);
+  return { refs, vx: vx ?? paperProjection(app.active!, [r1, r2].map((r) => ({ p: r.point, viewport: r.snap?.viewport }))) };
+}
+
+/** 세로좌표의 피쳐 위치: 연관과 값의 축척(pairRefs와 같은 규칙) */
+export function featureRef(app: App, r: Extract<PointResult, { point: Pt }>): { ref: PointRef | null; vx: ViewportXf | null } {
+  const { refs, vx } = snapRefs(app, [r]);
+  return { ref: refs[0]!, vx: vx ?? (r.snap?.viewport ? paperProjection(app.active!, [{ p: r.point, viewport: r.snap.viewport }]) : null) };
+}
+
+/** 이어 붙이는 치수(연속·기준선)의 미리보기가 쓸 뷰포트: 새 점이 뷰포트 너머이고 앞 치수의 원점도 그 뷰포트의 것일 때. held가 null이면(세로좌표) 새 점만 본다 */
+export function chainView(app: App, held: string | undefined | null, snap: PointSnap | null | undefined): ViewportXf | null {
+  const st = app.active!;
+  const h = snap?.viewport?.handle;
+  if (!h || (held !== null && held !== h) || dimAssocMode(st.doc) !== 2) return null;
+  const vx = viewportOn(st, h);
+  return vx && planView(vx.vp) ? vx : null;
+}
+
 export function registerDimCommands(app: App): void {
   // ------------------------------------------------------------- DIMLINEAR·DIMALIGNED
   const linear = (aligned: boolean) => async (ctx: CommandContext) => {
@@ -467,32 +494,23 @@ export function registerDimCommands(app: App): void {
         [p1, p2] = co.o;
         if (!aligned) rotation = co.rotation;
         // 선형은 사분점(UCS가 돌아 사분점이 아니면 원 위 점), 정렬은 원 위 점에 연관한다(지름 치수와 같은 참조 — 원을 옮기거나 키우면 따라간다).
-        // 뷰포트 안 모형 원은 연관하지 않는다(공간을 넘는 연관은 아직 없다)
-        if (pvx) vx = pvx;
-        else refs = co.o.map((p) => (aligned ? null : objectRef(app, circ, OSNAP.QUAD, p)) ?? circlePointRef(circ, p));
+        // 뷰포트 안 모형 원이면 뷰포트를 거쳐 그 원에(771차)
+        vx = pvx;
+        refs = co.o.map((p) => refOn(pvx, p, (q) => (aligned ? null : objectRef(app, circ, OSNAP.QUAD, q)) ?? circlePointRef(circ, q)));
       } else if (!o) {
         ctx.print('선, 호, 폴리선 세그먼트를 선택하십시오.', 'err');
         return;
-      } else if (pvx) {
-        // 공간을 넘는 연관은 아직 만들지 않는다(비연관 — 원점 스냅과 같다)
-        p1 = modelToPaperVp(pvx, o[0]);
-        p2 = modelToPaperVp(pvx, o[1]);
-        vx = pvx;
       } else {
-        [p1, p2] = o;
-        refs = [objectRef(app, picked, OSNAP.END, p1), objectRef(app, picked, OSNAP.END, p2)];
+        [p1, p2] = pvx ? [modelToPaperVp(pvx, o[0]), modelToPaperVp(pvx, o[1])] : o;
+        refs = o.map((p) => through(pvx, objectRef(app, picked, OSNAP.END, p)));
+        vx = pvx;
       }
     } else if ('point' in r1) {
       p1 = r1.point;
-      const ref1 = pointRef(app, r1);
       const r2 = await ctx.getPoint('두 번째 치수보조선 원점 지정:', { base: p1, viewportSnaps: true });
       if (!('point' in r2)) return;
       p2 = r2.point;
-      refs = [ref1, pointRef(app, r2)];
-      vx = paperProjection(st, [
-        { p: p1, viewport: r1.snap?.viewport },
-        { p: p2, viewport: r2.snap?.viewport },
-      ]);
+      ({ refs, vx } = pairRefs(app, r1, r2));
     } else return;
     const o: DimOpts = {};
     const scaled = (d: DimensionEntity) => (vx ? viewportScaled(doc, d, vx.k) : d);
@@ -547,18 +565,16 @@ export function registerDimCommands(app: App): void {
       let bounds: number[] = [];
       const angTo = (c: { x: number; y: number }, q: { x: number; y: number }) => Math.atan2(q.y - c.y, q.x - c.x);
       // 도면 공간이면 단일 뷰포트에 보이는 모형 호·원·선도 고르고(그 뷰포트로 본 종이 형상으로 잰다 — 각도는 축척과 무관),
-      // 정점·끝점은 뷰포트에 보이는 모형 객체에도 스냅한다. 모형 객체 쪽은 연관하지 않는다(공간을 넘는 연관은 아직 없다)
+      // 정점·끝점은 뷰포트에 보이는 모형 객체에도 스냅한다. 재는 것이 모두 한 뷰포트 너머면 그 객체에 잇는다(771차 — newRefs)
       const r = await ctx.getEntity('호, 원, 선을 선택하거나 <정점 지정>:', undefined, VP_PICK);
       if ('enter' in r) {
         const v = await ctx.getPoint('각도 정점 지정:', { viewportSnaps: true });
         if (!('point' in v)) return;
-        const rv = pointRef(app, v);
         const a = await ctx.getPoint('첫 번째 각도 끝점 지정:', { base: v.point, viewportSnaps: true });
         if (!('point' in a)) return;
-        const ra = pointRef(app, a);
         const b = await ctx.getPoint('두 번째 각도 끝점 지정:', { base: v.point, viewportSnaps: true });
         if (!('point' in b)) return;
-        refs = [ra, pointRef(app, b), rv];
+        ({ refs } = snapRefs(app, [a, b, v], true));
         vertex = v.point;
         bounds = [angTo(v.point, a.point), angTo(v.point, b.point)];
         make = (p) => createAngularDimension(doc, v3(v.point), v3(a.point), v3(b.point), v3(p), { text: o.text });
@@ -585,8 +601,9 @@ export function registerDimCommands(app: App): void {
             return;
           }
           // LINE의 끝점에 연관한다. 폴리선 세그먼트는 182·183차 폴리선 호처럼 연관하지 않는다
-          const ref = (vx: ViewportXf | null, l: Entity | undefined, p: Vec3) => (vx || l?.type !== 'LINE' ? null : objectRef(app, l, OSNAP.END, p));
-          refs = [ref(vx1, e, line1[0]), ref(vx1, e, line1[1]), ref(vx2, e2, line2[0]), ref(vx2, e2, line2[1])];
+          const ref = (vx: ViewportXf | null, l: Entity | undefined, p: Vec3) => (l?.type !== 'LINE' ? null : through(vx, objectRef(app, l, OSNAP.END, p)));
+          const [h1, h2] = [vx1?.vp.handle, vx2?.vp.handle];
+          ({ refs } = newRefs(app, [ref(vx1, e, line1[0]), ref(vx1, e, line1[1]), ref(vx2, e2, line2[0]), ref(vx2, e2, line2[1])], [h1, h1, h2, h2]));
           const s1 = toPaper(vx1, line1[0]);
           const t1 = toPaper(vx1, line1[1]);
           const s2 = toPaper(vx2, line2[0]);
@@ -609,7 +626,7 @@ export function registerDimCommands(app: App): void {
           const cen = { x: g.c.x, y: g.c.y, z: g.z };
           const am = { x: g.c.x + g.r * Math.cos(g.a0!), y: g.c.y + g.r * Math.sin(g.a0!), z: 0 };
           const bm = { x: g.c.x + g.r * Math.cos(g.a1!), y: g.c.y + g.r * Math.sin(g.a1!), z: 0 };
-          refs = vx1 || e?.type !== 'ARC' ? [] : [objectRef(app, e, OSNAP.END, am), objectRef(app, e, OSNAP.END, bm), objectRef(app, e, OSNAP.CEN, cen)];
+          refs = e?.type !== 'ARC' ? [] : [objectRef(app, e, OSNAP.END, am), objectRef(app, e, OSNAP.END, bm), objectRef(app, e, OSNAP.CEN, cen)].map((r) => through(vx1, r));
           const c = toPaper(vx1, cen);
           const a = toPaper(vx1, am);
           const b = toPaper(vx1, bm);
@@ -625,7 +642,8 @@ export function registerDimCommands(app: App): void {
           const c = toPaper(vx1, cen);
           const b = await ctx.getPoint('각도의 두 번째 끝점 지정:', { base: c, ...(vx1 ? { viewportSnaps: true } : {}) });
           if (!('point' in b)) return;
-          refs = vx1 ? [] : [circlePointRef(e, first), pointRef(app, b), objectRef(app, e, OSNAP.CEN, cen)];
+          const h = vx1?.vp.handle;
+          ({ refs } = newRefs(app, [refOn(vx1, first, (q) => circlePointRef(e, q)), pointRef(app, b), through(vx1, objectRef(app, e, OSNAP.CEN, cen))], [h, pickedView(b), h], true));
           vertex = c;
           bounds = [angTo(c, first), angTo(c, b.point)];
           make = (p) => createAngularDimension(doc, c, v3(first), v3(b.point), v3(p), { text: o.text });
@@ -766,20 +784,21 @@ export function registerDimCommands(app: App): void {
       if ('point' in p) {
         const d = make(p.point);
         // 반지름 [15 현 위 점, 10 중심], 지름 [15, 10 반대쪽 현 위 점], 호 길이 [13 시작, 14 끝, 15 중심].
-        // 뷰포트 안 모형 객체는 연관하지 않는다(공간을 넘는 연관은 아직 없다)
+        // 뷰포트 안 모형 객체는 뷰포트를 거쳐 잇는다(771차)
         let refs: (PointRef | null)[] = [];
-        if (picked && !vx) {
-          if (kind === 'arc') refs = [objectRef(app, picked, OSNAP.END, d.defPoint2), objectRef(app, picked, OSNAP.END, d.defPoint3), objectRef(app, picked, OSNAP.CEN, d.defPoint4)];
-          else if (kind === 'radius') refs = [circlePointRef(picked, d.defPoint4), objectRef(app, picked, OSNAP.CEN, d.defPoint)];
-          else refs = [circlePointRef(picked, d.defPoint4), circlePointRef(picked, d.defPoint)];
-        } else if (kind === 'arc' && !vx && pa?.seg !== undefined) {
+        const snap = (osnap: number) => (q: Pt) => objectRef(app, picked, osnap, q);
+        if (picked) {
+          const chord = (q: Pt) => circlePointRef(picked, q);
+          if (kind === 'arc') refs = [refOn(vx, d.defPoint2, snap(OSNAP.END)), refOn(vx, d.defPoint3, snap(OSNAP.END)), refOn(vx, d.defPoint4, snap(OSNAP.CEN))];
+          else refs = [refOn(vx, d.defPoint4, chord), refOn(vx, d.defPoint, kind === 'radius' ? snap(OSNAP.CEN) : chord)];
+        } else if (kind === 'arc' && pa?.seg !== undefined) {
           // 폴리선 호 세그먼트의 호 길이 치수(193차): ARC와 같은 세 참조(시작·끝 끝점, 중심)를 고른 세그먼트 번호 표지로(192차 DIMREASSOCIATE와 같은
           // `segmentSnapRef` — 같은 자리 후보가 여럿인 도넛 꼴도 고른 세그먼트). Autodesk DIMASSOC 도움말: 2는 정의점이 형상 객체의 연관점에 묶여
           // 그 점이 움직이면 치수의 위치·방향·값이 바뀐다. 연관 치수 도움말이 받지 않는 객체(해치·이미지·언더레이·다중선·2D 솔리드)에 폴리선은 없고,
           // DIMARC 도움말은 호 또는 폴리선 호 세그먼트를 고른다. 전에는 DIMASSOC 2여도 붙이지 않아 폴리선을 옮겨도 치수가 남았다(182차).
           // 부분(P)의 안쪽 점처럼 세그먼트 끝이 아닌 점은 ARC처럼 비운다. DIMASSOC 0·1, 뷰포트 안 모형 폴리선은 ARC와 같은 규칙이다
-          const seg = pa.seg;
-          refs = [segmentRef(app, ent, OSNAP.END, seg, d.defPoint2), segmentRef(app, ent, OSNAP.END, seg, d.defPoint3), segmentRef(app, ent, OSNAP.CEN, seg, d.defPoint4)];
+          const at = (osnap: number) => (q: Pt) => segmentRef(app, ent, osnap, pa.seg!, q);
+          refs = [refOn(vx, d.defPoint2, at(OSNAP.END)), refOn(vx, d.defPoint3, at(OSNAP.END)), refOn(vx, d.defPoint4, at(OSNAP.CEN))];
         }
         addDimension(app, ctx, d, kind === 'radius' ? 'DIMRADIUS' : kind === 'diameter' ? 'DIMDIAMETER' : 'DIMARC', refs);
         return;
@@ -901,26 +920,29 @@ export function registerDimCommands(app: App): void {
         return createLinearDimension(doc, origin, v3(p), line, { rotation: rot, style: prev.dimStyle, ucsAngle: -(prev.horizontalDirection || 0) });
       };
       // 도면 공간이면 두 번째 원점(세로좌표는 피쳐 위치)도 뷰포트에 보이는 모형 객체에 스냅한다(24차 — 도움말 "To Set Dimension Scale for
-      // Creating Dimensions in a Layout"). 값은 이전과 같다: 도움말 DIMCONTINUE·DIMCONTINUEMODE는 앞 치수의 치수 스타일·도면층을 잇는다고만
-      // 하고, 앞 치수의 뷰포트 축척 재지정을 잇는지·앞 치수와 다른 뷰포트면 어떻게 하는지는 없다(README 남은 일)
+      // Creating Dimensions in a Layout"). 앞 치수가 뷰포트 너머의 객체에 이어져 있고 새 점도 그 뷰포트의 것이면 새 치수도 잇고 모형의 길이로 잰다
+      // (771차 — 도움말 "About Setting the Scale for Dimensions": 연관 치수의 값은 뷰포트마다 저절로 맞춰진다). 앞 치수가 이어져 있지 않거나 다른
+      // 뷰포트면 전과 같다: 도움말 DIMCONTINUE·DIMCONTINUEMODE는 앞 치수의 치수 스타일·도면층을 잇는다고만 한다
+      const pt = prev.dimType & 7;
+      const src = baseline ? base : prev;
+      // 각도 [13 시작 변, 14 새 점, 15 꼭짓점]: 세 점 치수면 변의 점·꼭짓점 연관을 이어받는다
+      const turned = pt === 2 || pt === 5;
+      const three = (src.dimType & 7) === 5 && !!angularSpan(src);
+      const none: Held = { ref: null, view: undefined };
+      const first = pt === 6 || (turned && !three) ? none : heldRef(app, src, baseline ? baseKey : 'defPoint3');
+      const corner = turned && three ? heldRef(app, src, 'defPoint4') : none;
+      const scaled = (d: DimensionEntity, vx: ViewportXf | null) => (vx && !turned ? viewportScaled(doc, d, vx.k) : d);
       const r = await ctx.getPoint('두 번째 치수보조선 원점 지정 또는 [선택(S)/명령 취소(U)] <선택>:', {
         keywords: [{ key: 'S', label: '선택' }, { key: 'U', label: '명령 취소' }],
-        ghost: preview(app, make),
+        ghost: preview(app, (p, snap) => scaled(make(p), chainView(app, pt === 6 ? null : first.view, snap))),
         viewportSnaps: true,
       });
       if ('point' in r) {
-        const d = make(r.point);
         // 연관: 원점은 기준 치수의 같은 점 연관을 이어받는다(세로좌표는 피쳐 위치만)
-        const pt = prev.dimType & 7;
-        let refs: (PointRef | null)[];
-        if (pt === 2 || pt === 5) {
-          // 각도 [13 시작 변, 14 새 점, 15 꼭짓점]: 세 점 치수면 변의 점·꼭짓점 연관을 이어받는다
-          const src = baseline ? base : prev;
-          const sp = angularSpan(src);
-          const three = (src.dimType & 7) === 5 && !!sp;
-          const first = three ? (baseline ? baseKey : 'defPoint3') : null;
-          refs = [first ? inheritedRef(app, src, first) : null, pointRef(app, r), three ? inheritedRef(app, src, 'defPoint4') : null];
-        } else refs = pt === 6 ? [null, pointRef(app, r)] : [baseline ? inheritedRef(app, base, baseKey) : inheritedRef(app, prev, 'defPoint3'), pointRef(app, r)];
+        const own = pointRef(app, r);
+        const at = pickedView(r);
+        const { refs, vx } = pt === 6 ? newRefs(app, [null, own], [at, at]) : turned ? newRefs(app, [first.ref, own, corner.ref], [first.view, at, corner.view]) : newRefs(app, [first.ref, own], [first.view, at]);
+        const d = scaled(make(r.point), vx);
         const label = baseline ? 'DIMBASELINE' : 'DIMCONTINUE';
         const n = addDimension(app, ctx, d, label, refs);
         steps.push({ n, prev, origin });
@@ -970,8 +992,7 @@ export function registerDimCommands(app: App): void {
       // 26차: X·Y 값과 지시선 축은 지금 공간 UCS의 방향(도움말 같은 곳 — UCS의 위치와 방향이 값을 정한다. DXF 51에 −UCS 각도)
       const f = await ctx.getPoint('피쳐 위치 지정:', { viewportSnaps: true });
       if (!('point' in f)) return;
-      const fr = pointRef(app, f);
-      const vx = f.snap?.viewport ? paperProjection(st, [{ p: f.point, viewport: f.snap.viewport }]) : null;
+      const { ref: fr, vx } = featureRef(app, f);
       const o: DimOpts = {};
       let xAxis: boolean | undefined;
       for (;;) {
