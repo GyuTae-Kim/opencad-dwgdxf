@@ -27,3 +27,6 @@ export function setDocVar(st: DocState, name: string, value: string, group?: num
   }
   return ops.length;
 }
+
+/** 측정(MEASUREGEOM)이 늘 빠른 측정으로 시작하는지(MEASUREMODE 1 — 776차). 처음 값 0은 마지막에 쓴 옵션으로 시작한다 */
+export const quickFirst = (doc: CadDocument): boolean => docVar(doc, 'MEASUREMODE')?.trim() === '1';

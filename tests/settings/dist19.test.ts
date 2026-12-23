@@ -174,7 +174,7 @@ describe('DIST·MEASUREGEOM 다중 점(진짜 App)', () => {
     expect(h.cmd.prompt).toBe('두 번째 점 지정 또는 [다중 점(M)]:');
     await h.type('M', '3,4', '3,10', '');
     expect(totals(h)).toEqual(['거리 = 5.0000 mm', '거리 = 11.0000 mm']);
-    expect(h.cmd.prompt).toMatch(/^첫 번째 점 지정 또는 \[거리\(D\)/);
+    expect(h.cmd.prompt).toMatch(/^첫 번째 점 지정 또는 \[빠른 측정\(Q\)\/거리\(D\)/);
     await h.type('X');
     expect(h.app.busyCommand).toBeFalsy();
   });

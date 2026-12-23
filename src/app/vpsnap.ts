@@ -101,12 +101,15 @@ export function paperProjection(
   return projectionViewport(layoutXfs(st.doc, st.layoutFor(st.displaySpace)), pts);
 }
 
-/** 뷰포트에 보이는 모형 객체인지(도면층이 꺼지거나 동결되지 않았고 그 뷰포트에서 동결되지 않은 것) */
+/**
+ * 뷰포트에 보이는 모형 객체인지(도면층이 꺼지거나 동결되지 않았고 그 뷰포트에서 동결되지 않은 것). 도면층을 끈 블록 참조는 안쪽에 보이는 것이 있으면
+ * 보이므로 고르기(Picker.visible)에 맡긴다(776차 — 전에는 뷰포트 너머로만 골라지지 않았다)
+ */
 function visibleIn(vx: Pick<ViewportXf, 'frozen'>, layers: ReadonlyMap<string, LayerState>): (e: Entity) => boolean {
   return (e) => {
     const k = tableKey(e.layer);
     const l = layers.get(k);
-    return (!l || (l.on && !l.frozen)) && !vx.frozen.has(k);
+    return (!l || ((l.on || e.type === 'INSERT') && !l.frozen)) && !vx.frozen.has(k);
   };
 }
 

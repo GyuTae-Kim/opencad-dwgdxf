@@ -12,7 +12,7 @@ import { type SelShape, fenceHits, polygonHits } from '../edit/geom/selpoly';
 import type { Mat } from '../geom/matrix';
 import { blockStamp } from '../core/blockstamp';
 import { clipFrameBox } from './clipframes';
-import { type NearWork, nearOnly } from './neargeom';
+import { type NearWork, boxesNear, nearOnly } from './neargeom';
 import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
 import { type EndlessLines, type Rect, cutEndless, endlessDistance, endlessIn, endlessOf } from './endless';
@@ -431,6 +431,25 @@ export class Picker {
   /** 점 근처(tol 안)의 보이는 후보 */
   candidates(x: number, y: number, tol: number): EntityBox[] {
     return this.hits(x, y, tol).map((h) => h.b);
+  }
+
+  /**
+   * 네모들 가운데 하나라도 상자가 닿는 보이는 객체(776차 — 빠른 측정이 커서에서 뻗는 반직선). 상자 나무로 찾는다: 커서를 움직일 때마다 도면의 상자를
+   * 모두 훑지 않는다
+   */
+  touching(rects: readonly Rect[], work = this.work): string[] {
+    this.sync();
+    const out = new Set<string>();
+    for (const r of rects) {
+      for (const i of boxesNear(this.boxes, r, work)) {
+        const h = this.boxes.handle(i);
+        if (!this.exclude.has(h)) out.add(h);
+      }
+      for (const b of this.extra) if (!(b.maxX < r[0] || b.minX > r[2] || b.maxY < r[1] || b.minY > r[3])) out.add(b.handle);
+      for (const h of this.linesIn(r).keys()) out.add(h);
+    }
+    const { keep } = this;
+    return [...out].filter((h) => this.visible(h) && (!keep || keep(h)));
   }
 
   /** 사각형과 겹치는 고를 수 있는 상자(편집으로 생긴 객체와 끝없는 선이 지나는 객체 포함) */

@@ -236,6 +236,20 @@ export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, p: Pt, r
   }
 }
 
+/**
+ * 객체의 조각 가운데 점들(look.at)에서 저마다 look.reach 안의 네모에 닿을 수 있는 것(776차 — 빠른 측정의 반직선과 닫힌 자리). r은 그 네모들을 모두 덮는
+ * 네모다(이은 외부 참조). 몫(budget)을 넘으면 budget.cut이 켜지고 점에 가까운 것만 남는다
+ */
+export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Look, r: readonly [number, number, number, number], budget: ExpandBudget, long: PlacedLong): Pieces {
+  const out: Pieces = { items: [], cells: [] };
+  if (e.type === 'INSERT') collectFrom(doc, picker, e, picker.xrefs?.parts(e.handle, r) ?? [], { look, budget, long }, out);
+  else for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle });
+  return out;
+}
+
+/** 맨 위에 놓인 객체의 변환 */
+const HERE = identity();
+
 function collectFrom(doc: CadDocument, picker: Picker, e: Entity, parts: readonly XrefPart[], look: Pick<Within, 'look' | 'budget' | 'long'>, out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { ...look, layer: tableKey(e.layer), layers: picker.layers }, out);
   for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);

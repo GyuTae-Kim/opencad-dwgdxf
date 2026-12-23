@@ -51,7 +51,7 @@ describe('휴대폰 보기 모드', () => {
       keywords: [{ key: 'O', label: '객체(O)' }],
       fallback: '객체(O)',
     });
-    expect(promptParts('호 또는 원 선택 [거리(D)/각도(A)/면적(AR)/부피(V)/종료(X)]:').keywords.map((k) => k.key)).toEqual(['D', 'A', 'AR', 'V', 'X']);
+    expect(promptParts('호 또는 원 선택 [빠른 측정(Q)/거리(D)/각도(A)/면적(AR)/부피(V)/모드(M)/종료(X)]:').keywords.map((k) => k.key)).toEqual(['Q', 'D', 'A', 'AR', 'V', 'M', 'X']);
     expect(promptParts('다음 점 지정 또는 [호(A)/길이(L)/명령 취소(U)/합계(T)] <합계>:').fallback).toBe('합계');
     expect(promptParts('호, 원, 선을 선택하거나 <정점 지정>:').fallback).toBe('정점 지정');
   });

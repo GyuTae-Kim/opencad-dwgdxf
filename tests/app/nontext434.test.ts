@@ -389,7 +389,8 @@ describe('글 아닌 내용에 대체 글이 있다(WCAG 1.1.1 — 434차)', () 
       'src/app/blkcmds-palette.ts': /const c = h\('canvas', \{ width: 74, height: 58 \}\)/,
     };
     /** document.createElement('canvas') 자리: 도면 GL·덧그림(다 — 위 DOM 시험)·화면 밖 그리기(DOM에 붙지 않음) */
-    const CREATED: Record<string, number> = { 'src/app/blkcmds-misc.ts': 1, 'src/app/export.ts': 1, 'src/app/pdfraster.ts': 1, 'src/app/refs.ts': 1, 'src/app/view.ts': 2 };
+    // 776차: view.ts 셋째는 큰 강조를 떠 두는 그림(화면에 붙지 않고 덧그림에 얹는다)
+    const CREATED: Record<string, number> = { 'src/app/blkcmds-misc.ts': 1, 'src/app/export.ts': 1, 'src/app/pdfraster.ts': 1, 'src/app/refs.ts': 1, 'src/app/view.ts': 3 };
     /** SVG 글 틀이 숨지 않아도 되는 자리: SVG 파일 내보내기(화면 밖) */
     const SVG_FILE = new Set(['src/app/export.ts']);
     const fails: string[] = [];

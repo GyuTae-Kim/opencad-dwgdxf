@@ -298,7 +298,10 @@ afterAll(async () => {
 // 가)·나)·다) 상태·폭마다 묶음 차례
 // ---------------------------------------------------------------------------
 
-/** 휴대폰 단추 줄·더 보기 항목 → 명령(같은 명령을 리본에서 찾는 열쇠) */
+/**
+ * 휴대폰 단추 줄·더 보기 항목 → 명령(같은 명령을 리본에서 찾는 열쇠). 776차 더 보기의 첫 항목 「빠른 측정」은 뺀다: 리본의 측정 메뉴에서는 도움말의
+ * 옵션 차례대로 거리보다 앞이지만, 단추 줄에는 자리가 없어 따로 여는 메뉴에 있다
+ */
 const MOBILE_CMD: Record<string, string> = {
   '전체 보기': 'ZOOMEXTENTS',
   거리: 'DIST',
@@ -468,7 +471,7 @@ describe('440차 일관된 차례 — 가)·나)·다) 상태·폭마다 같은 
     closeMenu();
     shell().mobile.setMode('edit');
     await setWidth(1280, 800, false);
-    if (more.length !== 7) fails.push(`더 보기 항목 ${more.length}개(7 — 시험 전제)`);
+    if (more.length !== 8) fails.push(`더 보기 항목 ${more.length}개(8 — 시험 전제)`);
     const mobile = [...bar, ...more].map((l) => MOBILE_CMD[l]).filter((c): c is string => !!c);
     let checked = 0;
     for (const p of panels) {

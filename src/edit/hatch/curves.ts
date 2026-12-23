@@ -10,6 +10,7 @@ import { bulgeArc, findSpan, sharedFitCurve } from '../../geom/curves';
 import { lwCount, lwVertices } from '../../core/lwpoly';
 import { polyVertices } from '../../core/polyverts';
 import { fitCount, splineCtrl } from '../../core/flat3';
+import type { Piece } from '../geom/curve';
 
 export const TAU = Math.PI * 2;
 
@@ -270,6 +271,18 @@ export function conicFromConjugate(src: string, c: Vec2, p: Vec2, q: Vec2, ta: n
     };
   }
   return { ...base(src, s0, s1, full, poly), kind: 'conic', c: { x: c.x, y: c.y }, u, ratio };
+}
+
+/** 끝이 있는 조각(edit/geom/curve.ts) → 곡선. 길이가 없으면 null(776차 — 빠른 측정) */
+export function pieceToCurve(pc: Piece): Curve | null {
+  if (pc.k === 'line') return lineCurve('', pc.a, pc.b);
+  if (pc.k === 'nurbs') {
+    const { degree, knots, ctrl, weights } = pc.n;
+    const [t0, t1] = [Math.min(pc.u0, pc.u1), Math.max(pc.u0, pc.u1)];
+    return t1 > t0 ? { ...base('', t0, t1, false), kind: 'spline', deg: degree, knots, ctrl, ...(weights ? { w: weights } : {}) } : null;
+  }
+  const [u, v, a, sw] = pc.k === 'arc' ? [{ x: pc.r, y: 0 }, { x: 0, y: pc.r }, pc.a0, pc.sw] : [pc.u, pc.v, pc.t0, pc.dt];
+  return sw ? conicFromConjugate('', pc.c, u, v, Math.min(a, a + sw), Math.max(a, a + sw), Math.abs(sw) >= TAU - 1e-9) : null;
 }
 
 // ---------------------------------------------------------------------------

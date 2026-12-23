@@ -280,7 +280,8 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
       'onCoarseChange(': { 'src/app/ui/mobileview.ts': 1, 'src/app/ui/shell.ts': 1 },
       // 사건마다 그 기기의 길(판정 아님): 손가락 커서·맴돌기·그립 맴돌기·창 끌기·오른쪽 끌기·고르기 거리, view.ts 손가락 몸짓
       // 749차 fieldcmds.ts 1: 필드의 객체를 고른 마지막 누름이 손가락일 때만 뒤따르는 click(늦어도 0.4초)을 기다려 상자를 다시 보인다 — 막는 입력 길 없음
-      pointerType: { 'src/app/app.ts': 15, 'src/app/fieldcmds.ts': 1, 'src/app/view.ts': 6 },
+      // 776차 app.ts 15 → 17: 빠른 측정의 커서와 누름 — 손가락이면 고르는 거리를 넓히고 이어 누르기로 더한다(시프트가 없다). 마우스 · 펜의 길은 그대로
+      pointerType: { 'src/app/app.ts': 17, 'src/app/fieldcmds.ts': 1, 'src/app/view.ts': 6 },
       // 목록 줄 고르기(도면층 도구·변환·디자인센터·도면층 상태)·끌기 켜기(도면층 필터)·초점 지키기(명령행 제안 둘·글 편집기) — 톡은 호환 마우스 사건으로 닿는다
       // 746차 명령행 2 → 3: 완료·Enter·취소 단추 묶음의 초점 지키기(기본 동작만 막는다 — 누르기는 click 그대로)
       "'mousedown'": {

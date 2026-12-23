@@ -112,9 +112,9 @@ export interface PointSnap {
  * 점 요청의 결과. 클릭으로 찍었으면 그때 누른 보조키(shift·ctrl, ⌘는 ctrl로)를 눌렀을 때만 true로 싣는다
  * (그립 복사의 Ctrl 간격 맞춤 등). 좌표 입력·스냅 재지정으로 만든 점에는 없다.
  * z: 좌표 입력(x,y,z·@ 상대 좌표·원통·구 좌표)·점 필터(.XY 등)가 정한 WCS Z. 없으면 Z를 주지 않은 점이다(3D 명령은 고도를 쓴다).
- * point는 늘 평면 좌표이고, 2D 명령은 z를 쓰지 않는다(평면 객체는 고도에 그린다)
+ * point는 늘 평면 좌표이고, 2D 명령은 z를 쓰지 않는다(평면 객체는 고도에 그린다). touch: free 요청에서 손가락으로 눌렀을 때만 true
  */
-export type PointResult = { point: Pt; z?: number; snap?: PointSnap | null; shift?: boolean; ctrl?: boolean } | { keyword: string } | { text: string } | { enter: true };
+export type PointResult = { point: Pt; z?: number; snap?: PointSnap | null; shift?: boolean; ctrl?: boolean; touch?: boolean } | { keyword: string } | { text: string } | { enter: true };
 
 interface PointRequest {
   kind: 'point';
@@ -127,6 +127,11 @@ interface PointRequest {
   ghost?: (p: Pt, snap?: PointSnap | null) => OverlayGeom[];
   /** 커서 툴팁 글(DIST 다중 점의 누적 거리). 객체 스냅·추적 툴팁이 먼저다 */
   tip?: (p: Pt) => string | null;
+  /**
+   * 누른 자리를 그대로 받는 요청(빠른 측정 — 776차): 객체 스냅 · 추적 · 직교 · 동적 입력 칸 · 도면 한계를 쓰지 않고, 고무줄 대신 커서가 움직일 때마다
+   * 이것을 부른다(시프트를 누르고 뗄 때도). 손가락은 정밀 조준 중일 때만
+   */
+  free?: (p: Pt, by: { shift: boolean; touch: boolean }) => void;
   /** 접점(TAN)을 지연된 접점으로 받는다(명령이 다음 점을 받은 뒤 접점을 구한다 — LINE·PLINE·XLINE·CIRCLE) */
   deferTan: boolean;
   /** 지연된 접점을 선에도 받는다(원을 그리는 명령) */
@@ -220,9 +225,12 @@ export interface PointOptions {
   base?: (Pt & { z?: number }) | null;
   keywords?: Keyword[];
   rubber?: PointRequest['rubber'];
+  /** 물을 때 먼저 그려 두는 고무줄: 손가락은 커서가 없어 rubber가 불리지 않는다(면적의 점을 찍는 동안 두른 모양 — 776차) */
+  drawn?: ReturnType<NonNullable<PointRequest['rubber']>>;
   ghost?: PointRequest['ghost'];
   /** 커서 툴팁 글(객체 스냅 이름·추적 툴팁이 없을 때) */
   tip?: PointRequest['tip'];
+  free?: PointRequest['free'];
   allowText?: boolean;
   /** allowText와 함께: 친 글은 좌표 꼴이어도 글 그대로(PointRequest.rawText — 538차) */
   rawText?: boolean;
@@ -858,6 +866,7 @@ export class App {
     o.rubber = [];
     o.ghost = [];
     o.marks = [];
+    o.quick = null;
     o.hotGrip = null;
     o.hotGrips = [];
     o.dynFields = null;
@@ -988,6 +997,7 @@ export class App {
         rubber: opt.rubber,
         ghost: opt.ghost,
         tip: opt.tip,
+        free: opt.free,
         deferTan: !!opt.deferTan,
         deferTanLines: !!opt.deferTanLines,
         snaps: opt.snaps?.length ? new Set(opt.snaps) : null,
@@ -1008,6 +1018,7 @@ export class App {
       };
       this.request = req;
       this.lastPointRequest = req;
+      if (opt.drawn && this.dragPreviewOn(req)) this.view.overlay.rubber = opt.drawn;
       this.dyn.sync(req);
       // 연장선·평행 획득점은 점을 찍을 때마다 새로(AutoCAD와 같다)
       this.extAnchors = [];
@@ -1341,7 +1352,7 @@ export class App {
         return;
       }
       // 객체 스냅 재지정(END·FROM·M2P·TT·.X …): 글을 받는 프롬프트에서는 글 그대로
-      const ov = r.freeText ? null : parseOverride(t);
+      const ov = r.freeText || r.free ? null : parseOverride(t);
       if (ov) {
         this.cmd.print(`${this.promptOf(r)} ${ft(t)}`);
         void this.applyOverride(r, ov);
@@ -2315,7 +2326,7 @@ export class App {
 
   /** 지금 점 요청에서 쓸 객체 스냅(재지정이 있으면 그것, 객체 스냅이 꺼져 있으면 null) */
   private snapModesFor(r: Request | null): ReadonlySet<SnapKind> | null {
-    if (r?.kind !== 'point') return null;
+    if (r?.kind !== 'point' || r.free) return null;
     if (this.snapOverride?.req === r) return this.snapOverride.modes;
     if (r.snaps) return r.snaps;
     return this.osnapOn ? this.snapModes : null;
@@ -2324,7 +2335,7 @@ export class App {
   /** 스냅·추적·직교를 적용한 점(동적 입력 칸을 잠갔으면 그 값에 묶는다) */
   private resolvePoint(w: Pt): ResolvedPoint {
     const r = this.request;
-    if (r?.kind !== 'point') return { p: w, snap: null };
+    if (r?.kind !== 'point' || r.free) return { p: w, snap: null };
     return this.dynLock(r, this.resolveRaw(r, w));
   }
 
@@ -2527,7 +2538,7 @@ export class App {
     const r = this.request;
     const st = this.active;
     const q = p ?? this.lastResolved ?? this.cursorWorld;
-    if (!st || !this.dynOn || r?.kind !== 'point' || r.allowText || !o.cursor || !q) {
+    if (!st || !this.dynOn || r?.kind !== 'point' || r.allowText || r.free || !o.cursor || !q) {
       o.dynFields = null;
       return;
     }
@@ -2558,7 +2569,10 @@ export class App {
     if (snap && o.cursor) o.cursor = magnetCursor(o.cursor, this.view.worldToScreen(snap.p.x, snap.p.y), this.settings.autosnap);
     o.tracks = track ? track.lines.map((l) => ({ from: l.from, dir: l.dir })) : [];
     this.updateAcquire(snap);
-    if (r?.kind === 'point') {
+    if (r?.kind === 'point' && r.free) {
+      o.tip = null;
+      if (o.cursor) r.free(w, { shift: this.shiftHeld, touch: ev.pointerType === 'touch' });
+    } else if (r?.kind === 'point') {
       // 끌기 미리보기(DRAGMODE)가 꺼져 있으면 명령의 미리보기 대신 기준점 고무줄만
       const drag = this.dragPreviewOn(r);
       o.rubber = r.rubber && drag ? r.rubber(p, snap) : r.base ? [{ pts: [r.base.x, r.base.y, p.x, p.y], dashed: false }] : [];
@@ -2806,6 +2820,10 @@ export class App {
       const ov = this.snapOverride?.req === r ? this.snapOverride.modes : r.snaps;
       if (ov?.size && !snap && !(this.dynOn && this.dyn.locked)) {
         this.cmd.print('객체 스냅 점을 찾지 못했습니다. 다시 지정하십시오.', 'err');
+        return;
+      }
+      if (r.free) {
+        this.finishPoint(r, { point: p, ...(ev.shiftKey ? { shift: true } : {}), ...(ev.pointerType === 'touch' ? { touch: true } : {}) });
         return;
       }
       if (this.outsideLimits(p)) return;

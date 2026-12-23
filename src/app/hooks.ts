@@ -27,6 +27,8 @@ export interface PendingInput {
   readonly kind: 'point' | 'entity' | 'select';
   readonly prompt: string;
   readonly remove?: boolean;
+  /** 누른 자리를 그대로 받는 점 요청(객체 스냅을 쓰지 않는다 — PointOptions.free) */
+  readonly free?: unknown;
 }
 
 /** 스냅·추적·직교를 적용한 점 */
