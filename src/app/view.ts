@@ -13,6 +13,7 @@ import earcut from 'earcut';
 import { GLRenderer, type GpuScene, type ViewXf } from '../render/webgl';
 import type { Camera, DocState, Tile } from './docstate';
 import type { LoadPreview } from './loadpreview';
+import { endlessIn } from './endless';
 import { type DetailScene, type ShownXref, detailShows, viewportVisible, xrefDetailShows, xrefKey, xrefVisible } from './detail';
 import { type PaperInfo, type ViewportXf, affineStretch, clipFrame, layoutViewports, paperInfo, viewportXf } from './scene';
 import type { DisplayList } from '../render/displaylist';
@@ -46,6 +47,10 @@ export interface OverlayGeom {
   tris?: number[];
   /** segs에서 화면에 보이는 것의 끝 자리(없으면 전부). 그 뒤는 설정으로 숨긴 테두리: 고르기와 강조에만 쓰고 스냅에는 쓰지 않는다(766차) */
   seen?: number;
+  /** 끝없는 선(구성선 · 광선 — app/endless.ts). 쓰는 쪽이 보는 네모로 자른다 */
+  endless?: number[];
+  /** 끝없는 선을 네모로 잘라 segs에 이은 형상이면 잇기 전의 것(외운 조각의 열쇠 — app/snap-exact.ts) */
+  finite?: OverlayGeom;
 }
 
 export interface OverlayState {
@@ -1325,7 +1330,8 @@ export class CadView {
       g.lineWidth = width;
       if (dash) g.setLineDash(dash);
       g.beginPath();
-      const sg = geom.segs;
+      // 끝없는 선은 보이는 만큼만(767차)
+      const sg = geom.endless ? geom.segs.concat(endlessIn(geom.endless, this.visibleWorld())) : geom.segs;
       for (let i = 0; i + 3 < sg.length; i += 4) {
         const p0 = W(sg[i]!, sg[i + 1]!);
         const p1 = W(sg[i + 2]!, sg[i + 3]!);

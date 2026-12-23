@@ -807,7 +807,9 @@ export class SceneBuilder {
         case 'xline': {
           const a = applyXY(top(), p.a[0], p.a[1], p.a[2]);
           const b = applyXY(top(), p.b[0], p.b[1], p.b[2]);
-          this.out.xline(a.x, a.y, b.x - a.x, b.y - a.y, p.ray, r.style);
+          // 방향의 길이는 1로(767차 — 전에는 두 점의 거리 그대로라 화면 범위로 자르는 셈이 어긋나, 첫 점에서 멀면 그려지지 않았다)
+          const l = Math.hypot(b.x - a.x, b.y - a.y);
+          if (l > 0) this.out.xline(a.x, a.y, (b.x - a.x) / l, (b.y - a.y) / l, p.ray, r.style);
           drew = true;
           break;
         }

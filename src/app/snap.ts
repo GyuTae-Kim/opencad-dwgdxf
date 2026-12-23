@@ -10,7 +10,7 @@
 import type { CadDocument, Entity } from '../core/model';
 import { type ExpandBudget, SNAP_EXPAND_LIMIT, expandBudget, spendExpand } from '../core/limits';
 import { tableKey } from '../core/model';
-import { type Mat, apply, applyXY, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
+import { type Mat, apply, applyDir, applyXY, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { bulgeArc, ccwSweep, nurbsPoints, sharedFitCurve } from '../geom/curves';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import type { Pt, SnapKind } from './view';
@@ -150,6 +150,13 @@ export function entitySnaps(doc: CadDocument, e: Entity, m: Mat, out: SnapPoint[
       const a = apply(m, e.start.x, e.start.y, e.start.z);
       const b = apply(m, e.end.x, e.end.y, e.end.z);
       out.push({ ...a, kind: 'end' }, { ...b, kind: 'end' }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, kind: 'mid' });
+      return;
+    }
+    case 'XLINE':
+    case 'RAY': {
+      // 구성선의 중간점은 기준점, 광선의 끝점은 시작점이다(767차). 화면에 수직이라 그려지지 않는 것은 잡지 않는다
+      const d = applyDir(m, e.direction.x, e.direction.y, e.direction.z);
+      if (Math.hypot(d.x, d.y) >= 1e-12) out.push({ ...apply(m, e.base.x, e.base.y, e.base.z), kind: e.type === 'XLINE' ? 'mid' : 'end' });
       return;
     }
     case 'CIRCLE':
@@ -329,9 +336,14 @@ function onArc(a: number, a0: number, sweep: number): boolean {
   return sweep >= Math.PI * 2 - 1e-12 || ccwSweep(a0, a) <= sweep + 1e-9 || Math.abs(ccwSweep(a0, a) - Math.PI * 2) < 1e-9;
 }
 
-/** 연장선 획득점이 될 수 있는 객체의 끝(선·호·열린 경량 폴리선·맞춤이 아닌 열린 2D POLYLINE) */
+/** 연장선 획득점이 될 수 있는 객체의 끝(선·호·열린 경량 폴리선·맞춤이 아닌 열린 2D POLYLINE·광선의 시작점) */
 export function extAnchorsOf(e: Entity): ExtAnchor[] {
   switch (e.type) {
+    case 'RAY': {
+      // 광선의 끝점은 시작점 하나다: 연장은 뒤쪽으로(767차)
+      const l = Math.hypot(e.direction.x, e.direction.y);
+      return l < 1e-12 ? [] : [{ p: { x: e.base.x, y: e.base.y }, dir: { x: -e.direction.x / l, y: -e.direction.y / l } }];
+    }
     case 'POLYLINE': {
       // 196차: Autodesk 객체 스냅 탭 도움말은 연장을 객체의 끝점 위에서 보이는 임시 연장선·호라고만 적고 폴리선 종류를 가르지 않는다.
       // 맞춤이 아닌 2D POLYLINE은 188차 `segmentShape`의 경량 꼴로 아래 경량 폴리선 갈래를 그대로 쓴다(닫힘도 그 갈래가 거른다).

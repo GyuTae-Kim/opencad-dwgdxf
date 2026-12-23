@@ -1974,8 +1974,8 @@ export class App {
     const box = d?.scene.boxOf(handle);
     if (!d || !box) return p.geometry(handle);
     // 숨긴 테두리는 장면에 없다
-    const { segs, seen } = p.geometry(handle);
-    const g = expandDisplayList(d.scene.source, box);
+    const { segs, seen, endless } = p.geometry(handle);
+    const g = { ...expandDisplayList(d.scene.source, box), ...(endless ? { endless } : {}) };
     return seen === undefined ? g : { ...g, segs: g.segs.concat(segs.slice(seen)) };
   }
 
@@ -2049,7 +2049,7 @@ export class App {
     const key = `${st.docId}:${space}`;
     let p = this.pickers.get(key);
     if (!p) {
-      p = new Picker(st.doc, scene.entities, this.text, space, this.pdfPages, this.imageKeys);
+      p = new Picker(st.doc, scene.entities, this.text, space, this.pdfPages, this.imageKeys, scene.source);
       p.xrefs = xrefPicks(st, space);
       p.underlays = pdfSnaps(this);
       p.live = { version: () => st.layerVersion, layers: st.layers, vpFrozen: () => (space === MODEL_SPACE && st.msVp ? st.vpFrozenNames : undefined) };
@@ -2058,6 +2058,7 @@ export class App {
       if (ed) {
         for (const h of ed.hidden) p.exclude.add(h);
         p.extra = ed.overlay ? [...ed.overlay.entities] : [];
+        p.extraLines = ed.overlay?.source ?? null;
       }
     }
     return p;
@@ -2071,6 +2072,7 @@ export class App {
     p.exclude.clear();
     for (const h of ed.hidden) p.exclude.add(h);
     p.extra = ed.overlay ? [...ed.overlay.entities] : [];
+    p.extraLines = ed.overlay?.source ?? null;
     p.invalidate(changed);
   }
 

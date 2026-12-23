@@ -21,10 +21,10 @@ import { insertsOf } from '../edit/util/blockutil';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import type { OverlayGeom, Pt } from './view';
+import { endlessDistance } from './endless';
 import { Picker } from './pick';
-import { OverlayScene, SpaceScene } from './scene';
-import { expandXrefBounds, xrefOfDoc } from './refs';
-import { dropXrefLt } from './xreflt';
+import { OverlayScene } from './scene';
+import { expandXrefBounds, redrawXref, xrefOfDoc } from './refs';
 import { download } from './export';
 import { SAVE_TYPES } from './save';
 import { ask, toast, visibleInterval } from './ui/dom';
@@ -111,6 +111,7 @@ const MAX_DEPTH = 8;
 export const refEditPath = (lv: { label: string; chain: readonly { def: { name: string } }[] }): string => [...lv.chain.slice(0, -1).map((c) => c.def.name), lv.label].join(' > ');
 
 function geomNear(g: OverlayGeom, q: { x: number; y: number }, tol: number): boolean {
+  if (g.endless && endlessDistance(g.endless, q.x, q.y) <= tol) return true;
   const s = g.segs;
   for (let i = 0; i + 3 < s.length; i += 4) {
     const ax = s[i]!;
@@ -648,12 +649,7 @@ async function saveSession(app: App, ctx: CommandContext, sess: RefEditSession):
       const blob = new Blob([saved.data as BlobPart], { type: fmt.format === 'dxf' ? 'application/dxf' : 'application/acad' });
       download(blob, file.name);
       rememberFile(file.name, blob);
-      const msg = await app.engine.build(file.docId, MODEL_SPACE, 1);
-      const old = file.scene;
-      file.scene = new SpaceScene(app.view.renderer, msg, MODEL_SPACE);
-      file.layers = msg.layers;
-      dropXrefLt(file, app.view.renderer);
-      old.dispose(app.view.renderer);
+      await redrawXref(app, file);
       if (fmt.version !== xdoc.version && xdoc.format === 'dwg') ctx.print(`참고: ${xdoc.version} 형식은 쓸 수 없어 ${fmt.version} 형식으로 저장했습니다.`);
     } catch (e) {
       ctx.print(`외부 참조 도면을 저장하지 못했습니다: ${errText(e)}`, 'err');

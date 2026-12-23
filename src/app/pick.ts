@@ -12,8 +12,7 @@ import { fenceHits, polygonHits } from '../edit/geom/selpoly';
 import type { Mat } from '../geom/matrix';
 import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
-
-type Rect = readonly [number, number, number, number];
+import { type EndlessLines, type Rect, cutEndless, endlessDistance, endlessIn, endlessOf } from './endless';
 
 /** 참조 도면의 객체 하나와 목록 좌표로 옮기는 변환 */
 export interface XrefPart {
@@ -68,13 +67,15 @@ export interface XrefPicks {
   parts(handle: string, r: Rect): XrefPart[];
   /** 참조의 꺾은선이 곡선에서 벗어날 수 있는 거리(목록 좌표) */
   curveTol(): number;
+  /** 참조 도면의 끝없는 선이 그 네모를 지나는 참조들. 네모를 주지 않으면 끝없는 선이 보이는 참조 모두(767차) */
+  endless?(r?: Rect): Iterable<string>;
 }
 
 const around = (x: number, y: number, d: number): Rect => [x - d, y - d, x + d, y + d];
 
 const NONE: [number, number] = [0, 0];
 
-/** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만, shown을 주면 그 스타일이 보이는 것만 */
+/** 표시 목록을 월드 좌표 선분 · 삼각형으로. only를 주면 그 객체의 것만(끝없는 선은 빼고), shown을 주면 그 스타일이 보이는 것만 */
 export function expandDisplayList(dl: DisplayList, only?: EntityBox, shown?: (style: number) => boolean): OverlayGeom {
   const segs: number[] = [];
   const tris: number[] = [];
@@ -139,8 +140,20 @@ export function expandDisplayList(dl: DisplayList, only?: EntityBox, shown?: (st
       }
     }
   }
-  return { segs, tris };
+  const endless = only ? [] : endlessOf(dl, shown);
+  return endless.length ? { segs, tris, endless } : { segs, tris };
 }
+
+/** 그림 둘을 잇는다. 숨긴 테두리는 늘 뒤에 */
+function join(g: OverlayGeom, x: OverlayGeom): OverlayGeom {
+  const tris = (g.tris ?? []).concat(x.tris ?? []);
+  const endless = (g.endless ?? []).concat(x.endless ?? []);
+  const more = endless.length ? { endless } : {};
+  return g.seen === undefined ? { segs: g.segs.concat(x.segs), tris, ...more } : { segs: g.segs.slice(0, g.seen).concat(x.segs, g.segs.slice(g.seen)), tris, seen: g.seen + x.segs.length, ...more };
+}
+
+/** 끝없는 선이 있는 객체의 상자: 창에 다 들어올 수 없고 어디서나 후보가 된다 */
+const UNBOUND = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
 
 /** 범위 상자 안을 눌러도 고르는 문자 종류 */
 const TEXT_PICK_BY_BOX = new Set(['TEXT', 'MTEXT', 'ATTDEF']);
@@ -209,6 +222,8 @@ export class Picker {
   readonly exclude = new Set<string>();
   /** 편집으로 새로 생기거나 바뀐 객체의 범위 */
   extra: EntityBox[] = [];
+  /** 편집으로 새로 생기거나 바뀐 객체의 끝없는 선 */
+  extraLines: EndlessLines | null = null;
   private cell = 1;
   /** 범위 격자: 칸 (gx0 + cx, gy0 + cy)의 번호 k = cy·gw + cx, 그 칸의 상자 번호는 items[start[k] .. start[k + 1]) */
   private gx0 = 0;
@@ -234,6 +249,11 @@ export class Picker {
     pdfPages?: ReadonlyMap<string, readonly [number, number]>,
     /** 이은 이미지 파일의 열쇠(766차 — 전에는 몰라서, 파일이 없을 때 그리는 대각선 둘이 고르기와 스냅에 남았다) */
     images?: ReadonlySet<string>,
+    /**
+     * 장면의 끝없는 선(구성선 · 광선). 도면의 범위에 들지 않아 상자가 없으므로 따로 본다(767차 — 전에는 화면에 보여도 고르기 · 스냅 · 자르기의
+     * 후보가 되지 않았다)
+     */
+    private readonly lines?: EndlessLines,
   ) {
     this.builder = new SceneBuilder(doc, { text, hiddenFrames: true, ...(pdfPages ? { pdfPages } : {}), ...(images ? { images } : {}) });
     this.builder.prepare(space);
@@ -318,6 +338,32 @@ export class Picker {
     return !(bb[o + 2]! < r[0] || bb[o]! > r[2] || bb[o + 3]! < r[1] || bb[o + 1]! > r[3]);
   }
 
+  /** 끝없는 선이 네모를 지나는 객체와 그 그리기 순서 */
+  private linesIn(r: Rect): Map<string, number> {
+    const out = new Map<string, number>();
+    const cx = (r[0] + r[2]) / 2;
+    const cy = (r[1] + r[3]) / 2;
+    const half = Math.hypot(r[2] - r[0], r[3] - r[1]) / 2;
+    const scan = (l: EndlessLines, extra: boolean) => {
+      const x = l.xlines;
+      for (let i = 0, k = 0; k < x.length; i++, k += 7) {
+        const d = (cx - x[k]!) * x[k + 3]! - (cy - x[k + 1]!) * x[k + 2]!;
+        // 방향의 길이는 1이다. 반올림으로 스친 선을 놓치지 않게 조금 넉넉히
+        if (Math.abs(d) > half * 1.001 + 1e-9 * (1 + Math.abs(cx) + Math.abs(cy))) continue;
+        const h = l.xlineHandles[i]!;
+        if (!h || (!extra && this.exclude.has(h)) || !cutEndless(x, k, r)) continue;
+        out.set(h, extra ? Number.MAX_SAFE_INTEGER : (l.xlineOrd?.[i] ?? this.boxes.length) - 0.5);
+      }
+    };
+    if (this.lines) scan(this.lines, false);
+    for (const h of this.xrefs?.endless?.(r) ?? []) {
+      if (this.extra.some((b) => b.handle === h)) out.set(h, Number.MAX_SAFE_INTEGER);
+      else if (!this.exclude.has(h)) out.set(h, this.boxes.indexOf(h));
+    }
+    if (this.extraLines) scan(this.extraLines, true);
+    return out;
+  }
+
   /** 점 근처(tol 안)의 후보와 그리기 순서(편집으로 생긴 객체는 맨 위) */
   private hits(x: number, y: number, tol: number): { b: EntityBox; ord: number }[] {
     this.sync();
@@ -326,21 +372,43 @@ export class Picker {
       if (!this.exclude.has(this.boxes.handle(i))) out.push({ b: this.boxes.at(i), ord: i });
     }
     for (const b of this.extra) if (b.minX - tol <= x && b.maxX + tol >= x && b.minY - tol <= y && b.maxY + tol >= y) out.push({ b, ord: Number.MAX_SAFE_INTEGER });
-    return this.hidden ? out.filter((q) => this.visible(q.b.handle)) : out;
+    const lines = this.linesIn(around(x, y, tol));
+    if (lines.size) {
+      for (const q of out) lines.delete(q.b.handle);
+      for (const [handle, ord] of lines) out.push({ b: { handle, ...UNBOUND }, ord });
+    }
+    const { keep } = this;
+    return this.hidden || keep ? out.filter((q) => this.visible(q.b.handle) && (!keep || keep(q.b.handle))) : out;
   }
+
+  /**
+   * 후보를 더 거르는 조건: 배치의 뷰포트로 본 모형에서 그 뷰포트가 동결한 도면층의 것을 뺀다(app/vpsnap.ts).
+   * 767차 — 전에는 candidates만 갈아 끼워, 뷰포트에서 동결해 보이지 않는 객체가 누르기에는 잡혔다
+   */
+  keep: ((handle: string) => boolean) | null = null;
 
   /** 점 근처(tol 안)의 보이는 후보 */
   candidates(x: number, y: number, tol: number): EntityBox[] {
     return this.hits(x, y, tol).map((h) => h.b);
   }
 
-  /** 사각형과 겹치는 고를 수 있는 상자(편집으로 생긴 객체 포함) */
+  /** 사각형과 겹치는 고를 수 있는 상자(편집으로 생긴 객체와 끝없는 선이 지나는 객체 포함) */
   private inRect(r: readonly [number, number, number, number]): EntityBox[] {
     const out: EntityBox[] = [];
     for (let i = 0; i < this.boxes.length; i++) {
       if (this.overlaps(i, r) && !this.exclude.has(this.boxes.handle(i))) out.push(this.boxes.at(i));
     }
     for (const b of this.extra) if (!(b.maxX < r[0] || b.minX > r[2] || b.maxY < r[1] || b.minY > r[3])) out.push(b);
+    const all = new Set([...(this.lines?.xlineHandles ?? []), ...(this.extraLines?.xlineHandles ?? []), ...(this.xrefs?.endless?.() ?? [])]);
+    if (!all.size) return out;
+    // 네모 안에 든 블록도 그 안의 끝없는 선은 밖으로 나간다. 숨은 도면층의 선은 세지 않는다
+    const lines = this.linesIn(r);
+    const shows = (h: string) => !!this.geometry(h).endless;
+    for (const [i, b] of out.entries()) {
+      lines.delete(b.handle);
+      if (all.has(b.handle) && shows(b.handle)) out[i] = { ...b, ...UNBOUND };
+    }
+    for (const handle of lines.keys()) if (shows(handle)) out.push({ handle, ...UNBOUND });
     return out;
   }
 
@@ -445,7 +513,7 @@ export class Picker {
     if (!e || !this.hidden.has(tableKey(e.layer))) return true;
     if (e.type !== 'INSERT' || this.layers(tableKey(e.layer))?.frozen) return false;
     const g = this.geometry(handle);
-    return g.segs.length > 0 || !!g.tris?.length;
+    return g.segs.length > 0 || !!g.tris?.length || !!g.endless;
   }
 
   /**
@@ -484,12 +552,11 @@ export class Picker {
   }
 
   private withXref(handle: string, r?: Rect): OverlayGeom {
-    const g = this.ownGeometry(handle);
+    let g = this.ownGeometry(handle);
+    if (r && g.endless) g = { ...join({ ...g, endless: undefined }, { segs: endlessIn(g.endless, r) }), finite: g };
     const x = this.xrefs?.shape(handle, r);
     if (!x) return g;
-    if (!g.segs.length && !g.tris?.length) return x;
-    const tris = (g.tris ?? []).concat(x.tris ?? []);
-    return g.seen === undefined ? { segs: g.segs.concat(x.segs), tris } : { segs: g.segs.slice(0, g.seen).concat(x.segs, g.segs.slice(g.seen)), tris, seen: g.seen + x.segs.length };
+    return !g.segs.length && !g.tris?.length && !g.endless ? x : join(g, x);
   }
 
   /** 지은 그림을 편다. 설정으로 숨긴 테두리는 뒤로 모은다 */
@@ -498,7 +565,7 @@ export class Picker {
     const specs = this.builder.styles.specs;
     const part = (unseen: boolean) => expandDisplayList(list, undefined, (s) => !!(specs[s]!.flags & STYLE_FLAG_UNSEEN) === unseen && (!shown || shown(s)));
     const [g, hid] = [part(false), part(true)];
-    return hid.segs.length ? { segs: g.segs.concat(hid.segs), tris: g.tris!, seen: g.segs.length } : g;
+    return hid.segs.length ? { ...g, segs: g.segs.concat(hid.segs), seen: g.segs.length } : g;
   }
 
   /** 네모 둘레에 그림이 있는 상자만: 외부 참조는 상자 안이어도 그 자리에 아무것도 없을 수 있다(그림이 없는 객체는 상자로 고른다) */
@@ -553,7 +620,7 @@ export class Picker {
     }
     const t = g.tris ?? [];
     for (let i = 0; i + 5 < t.length; i += 6) if (inTri(x, y, t, i)) return 0;
-    return best;
+    return g.endless ? Math.min(best, endlessDistance(g.endless, x, y)) : best;
   }
 
   /** 가장 가까운 객체 */
@@ -633,6 +700,7 @@ export class Picker {
     return this.doc.entityIndex.get(handle);
   }
 
+  /** 객체의 범위. 끝없는 선은 넣지 않는다(그것뿐인 객체는 없음) */
   box(handle: string): EntityBox | undefined {
     const x = this.extra.find((b) => b.handle === handle);
     if (x) return x;

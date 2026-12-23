@@ -9,6 +9,7 @@ import type { App } from './app';
 import type { DocState } from './docstate';
 import { type VariantSpec, specLt, viewportSpec } from './psltscale';
 import type { XrefPlacement } from './refs';
+import { cutEndless } from './endless';
 import { OverlayScene, type SpaceScene, type ViewportXf, layoutViewports, sceneError, sourceRect, viewportXf } from './scene';
 
 export type Region = [number, number, number, number];
@@ -190,6 +191,9 @@ function xrefDetailFor(app: App, st: DocState, { p, vis, scale }: ShownXref, old
     want.add(base.entities.handle(i));
     if (want.size > limit) return null;
   }
+  // 구성선 · 광선은 상자가 없다(767차 — 전에는 크게 확대하면 화면에서 사라졌다)
+  const { xlines, xlineHandles } = base.source;
+  xlineHandles.forEach((h, i) => void (cutEndless(xlines, i * 7, region) && want.add(h)));
   const list = block.entities.filter((e) => want.has(e.handle));
   const work = weigh(doc, list, limit);
   if (!work || work > limit) return null;

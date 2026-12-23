@@ -223,6 +223,8 @@ export interface DisplayList {
   xlines: number[];
   /** 무한선마다 객체 핸들 */
   xlineHandles: string[];
+  /** 무한선마다 그 객체보다 먼저 그린 상자의 수(무한선뿐인 객체는 상자가 없어, 고르기가 겹친 것의 차례를 이 수로 안다 — 767차) */
+  xlineOrd?: number[];
   /** 래스터 이미지(파일이 연결됐을 때만 그린다) */
   images?: ImageDraw[];
   /** 외부 참조 인스턴스(참조 파일을 연결했을 때 그 모형 장면을 이 변환으로 그린다) */
@@ -433,6 +435,7 @@ export class DisplayListBuilder {
   private boxN = 0;
   readonly xlines: number[] = [];
   readonly xlineHandles: string[] = [];
+  private readonly xlineOrd: number[] = [];
   // 객체 하나의 임시 그림(월드 좌표, double): 선분 [x0, y0, x1, y1, depth], 삼각형 [x, y, depth]×3
   private readonly tempSegs: TempPieces;
   private readonly tempTris: TempPieces;
@@ -865,18 +868,40 @@ export class DisplayListBuilder {
   }
 
   xline(x: number, y: number, dx: number, dy: number, ray: boolean, style: number): void {
-    if (this.clips.length) {
-      // 자르기 안의 구성선·광선: 경계 범위를 넉넉히 덮는 선분으로 바꿔 자른다
-      const bb = this.clips[0]!.bbox;
-      const L = Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) + Math.hypot(x - bb[0], y - bb[1]) + 1;
-      const n = Math.hypot(dx, dy) || 1;
-      const ux = dx / n;
-      const uy = dy / n;
-      this.segment(ray ? x : x - ux * L, ray ? y : y - uy * L, x + ux * L, y + uy * L, style);
-      return;
-    }
+    if (this.clips.length) return this.clippedXline(x, y, dx, dy, ray, style);
     this.idle++;
     this.xlines.push(x, y, dx, dy, ray ? 1 : 0, this.depth, style);
+  }
+
+  /**
+   * 자르기 안의 구성선·광선: 경계들의 상자를 넉넉히 덮는 선분으로 바꿔 자른다. 경계가 모두 반전한 것이면 마지막 경계 밖은 끝없이 보이므로 그쪽은
+   * 광선으로 남긴다(767차 — 전에는 반전한 경계에서도 선분으로 끊겨 멀리서는 보이지 않았다)
+   */
+  private clippedXline(x: number, y: number, dx: number, dy: number, ray: boolean, style: number): void {
+    let L = 0;
+    for (const { bbox: b } of this.clips) L = Math.max(L, Math.hypot(b[2] - b[0], b[3] - b[1]) + Math.hypot(x - b[0], y - b[1]) + 1);
+    const n = Math.hypot(dx, dy) || 1;
+    const ux = dx / n;
+    const uy = dy / n;
+    const from = ray ? 0 : -L;
+    const cut = (a: number, b: number) => this.segment(x + ux * a, y + uy * a, x + ux * b, y + uy * b, style);
+    if (this.clips.some((c) => !c.inverted)) return cut(from, L);
+    const ts: number[] = [];
+    for (const c of this.clips) segmentPolygonParams(x + ux * from, y + uy * from, x + ux * L, y + uy * L, c.poly, ts);
+    const at = (t: number) => from + (L - from) * t;
+    const out = (s: number, sign: number, half: boolean) => this.xlines.push(x + ux * s, y + uy * s, ux * sign, uy * sign, half ? 1 : 0, this.depth, style);
+    this.idle++;
+    if (!ts.length) return void out(0, 1, ray);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of ts) {
+      lo = Math.min(lo, at(t));
+      hi = Math.max(hi, at(t));
+    }
+    if (ray) cut(0, lo);
+    else out(lo, -1, true);
+    if (hi > lo) cut(lo, hi);
+    out(hi, 1, true);
   }
 
   /** 지금 객체의 글리프 인스턴스에 주인 상자(번호, 없으면 -1)를 정한다 */
@@ -1047,7 +1072,10 @@ export class DisplayListBuilder {
       for (const x of this.pendingXrefs) x.handle = handle;
       this.pendingXrefs = [];
     }
-    while (this.xlineHandles.length < this.xlines.length / 7) this.xlineHandles.push(handle);
+    while (this.xlineHandles.length < this.xlines.length / 7) {
+      this.xlineHandles.push(handle);
+      this.xlineOrd.push(this.boxN);
+    }
   }
 
   private countTransparent(s: Uint32Array, n: number): number {
@@ -1547,6 +1575,7 @@ export class DisplayListBuilder {
       maxY: this.totalMaxY,
       xlines: this.xlines,
       xlineHandles: this.xlineHandles,
+      xlineOrd: this.xlines.length ? this.xlineOrd : undefined,
       images: this.images.length ? this.images : undefined,
       xrefs: this.xrefs.length ? this.xrefs : undefined,
       dashed: this.dashed || undefined,

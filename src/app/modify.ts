@@ -4,6 +4,7 @@
  * 프롬프트와 옵션은 AutoCAD 2026 한국어판을 따른다. 기하 계산은 src/edit/geom.
  */
 import { setCellClip } from './cellclip';
+import { moveEndless } from './endless';
 import type { BlockDef, BlockRecord, CadDocument, Entity, HatchEntity } from '../core/model';
 import { pushAll } from '../core/arrays';
 import { entityDefaults, mleaderBlockRefs, tableKey } from '../core/model';
@@ -145,12 +146,14 @@ const angNum = parseAngleDegrees;
 export class Ghost {
   private segs: number[] = [];
   private tris: number[] = [];
+  private endless: number[] = [];
 
   /** 이미 있는 형상으로 */
   static of(g: OverlayGeom): Ghost {
     const x = new Ghost(null, []);
     x.segs = g.segs;
     x.tris = g.tris ?? [];
+    x.endless = g.endless ?? [];
     return x;
   }
 
@@ -163,6 +166,7 @@ export class Ghost {
       if (this.segs.length + g.segs.length > limit) break;
       for (const v of g.segs) this.segs.push(v);
       if (g.tris && this.tris.length < limit) for (const v of g.tris) this.tris.push(v);
+      if (g.endless && this.endless.length < limit) for (const v of g.endless) this.endless.push(v);
     }
   }
 
@@ -177,7 +181,7 @@ export class Ghost {
       }
       return out;
     };
-    return [{ segs: map(this.segs), tris: map(this.tris) }];
+    return [{ segs: map(this.segs), tris: map(this.tris), ...(this.endless.length ? { endless: moveEndless(this.endless, m) } : {}) }];
   }
 }
 

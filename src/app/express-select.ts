@@ -19,6 +19,7 @@ import type { App, Command, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { commitResults } from './modify';
 import { choose, previewOf, yesNo } from './modify2-util';
+import { endlessDistance } from './endless';
 import { Picker } from './pick';
 import { xrefOfDoc } from './refs';
 import { dialog, h } from './ui/dom';
@@ -43,7 +44,7 @@ export interface NestHit {
 }
 
 function geomDist(g: OverlayGeom, q: Pt): number {
-  let best = Infinity;
+  let best = g.endless ? endlessDistance(g.endless, q.x, q.y) : Infinity;
   const s = g.segs;
   for (let i = 0; i + 3 < s.length; i += 4) {
     const ax = s[i]!;
