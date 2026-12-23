@@ -11,6 +11,7 @@ import type { OverlayGeom, Pt } from './view';
 import { fenceHits, polygonHits } from '../edit/geom/selpoly';
 import type { Mat } from '../geom/matrix';
 import { type LayerState, resolveStyles } from '../render/styles';
+import type { PdfSnapGeo } from '../edit/pdfsnap';
 
 type Rect = readonly [number, number, number, number];
 
@@ -25,6 +26,14 @@ export interface XrefPart {
   flat: boolean;
   /** 참조 도면의 도면층의 지금 상태 */
   layers: LayersNow;
+  /** 이 객체의 그림(PDF 밑그림)이 화면에 있다 */
+  pictured: boolean;
+}
+
+/** PDF 밑그림 쪽의 객체 스냅 자료와 쪽의 크기(인치) */
+export interface PdfSnaps {
+  geo: PdfSnapGeo;
+  size: readonly [number, number];
 }
 
 /** 화면의 도면층 상태(app/docstate.ts) */
@@ -218,8 +227,13 @@ export class Picker {
     boxes: BoxList | readonly EntityBox[],
     text: TextEngine,
     space: string,
+    /**
+     * 이은 PDF 쪽(열쇠 → 폭 · 높이). 밑그림의 테두리를 화면과 같게 짓는다(765차 — 전에는 늘 자르기 경계뿐이라, 자르지 않은 밑그림은 보이는
+     * 테두리를 눌러도 골라지지 않았고 $PDFFRAME 0으로 숨긴 경계에도 스냅이 걸렸다)
+     */
+    pdfPages?: ReadonlyMap<string, readonly [number, number]>,
   ) {
-    this.builder = new SceneBuilder(doc, { text });
+    this.builder = new SceneBuilder(doc, { text, ...(pdfPages ? { pdfPages } : {}) });
     this.builder.prepare(space);
     this.boxes = boxes instanceof BoxList ? boxes : BoxList.from(boxes);
     this.buildGrid();
@@ -375,6 +389,12 @@ export class Picker {
 
   /** 이은 외부 참조의 그림(앱이 건다) */
   xrefs: XrefPicks | null = null;
+
+  /**
+   * PDF 밑그림의 객체 스냅 자료(앱이 건다 — 765차, app/pdfsnaps.ts). 부르면 그려진 쪽의 열쇠(pdfUnderlayKey)로 자료를 찾는 함수를 준다
+   * (아직 읽는 중이거나 잡을 것이 없는 쪽은 null). 그려진 쪽이 하나도 없거나 PDFOSNAP을 껐으면 null이라 밑그림을 찾아다니지 않는다
+   */
+  underlays: (() => ((key: string) => PdfSnaps | null) | null) | null = null;
 
   /** 화면의 도면층 상태(앱이 건다). 없으면 문서의 도면층 표를 보고, 맨 위 객체는 거르지 않는다 */
   live: LiveLayers | null = null;

@@ -662,7 +662,11 @@ export function clipChain(c: Chain, region: Region): Chain[] {
     const z = out[out.length - 1]!;
     const e = z.prims[z.prims.length - 1]!;
     if (a.x0 === c.x0 && a.y0 === c.y0 && Math.abs(e.x - c.x0) <= JOIN_TOL && Math.abs(e.y - c.y0) <= JOIN_TOL) {
-      for (const p of a.prims) z.prims.push(p);
+      const [f, ...rest] = a.prims;
+      // 원을 자른 것이면 두 토막은 한 호다. 원의 그리기 시작점은 도면에 있는 점이 아니다(765차)
+      if (e.k === 'A' && f!.k === 'A' && e.cx === f!.cx && e.cy === f!.cy && e.r === f!.r && e.sweep * f!.sweep > 0) z.prims[z.prims.length - 1] = { ...e, x: f!.x, y: f!.y, sweep: e.sweep + f!.sweep };
+      else z.prims.push(f!);
+      for (const p of rest) z.prims.push(p);
       out.shift();
     }
   }

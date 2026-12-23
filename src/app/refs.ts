@@ -586,7 +586,8 @@ export function xrefPicks(st: DocState, space: string): XrefPicks {
           if (out.length >= SNAP_PARTS) return out;
           const ent = p.file.doc.entityIndex.get(box.handle);
           const g = ent && expandDisplayList(p.file.scene.source, box, shown);
-          if (g && (g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct, layers });
+          const pictured = !!ent && !!p.file.scene.source.images?.some((i) => i.handle === box.handle && shown(i.style));
+          if (g && (pictured || g.segs.length || g.tris?.length)) out.push({ doc: p.file.doc, e: ent, m, shows, flat: !direct, layers, pictured });
         }
       }
       return out;

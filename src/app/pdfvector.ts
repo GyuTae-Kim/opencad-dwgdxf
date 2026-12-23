@@ -221,9 +221,21 @@ interface Run {
   layer?: string;
 }
 
+export interface PdfReadOptions {
+  /** 그은 선만 읽는다(밑그림의 객체 스냅 — 765차). 글 · 채움 · 무늬 · 그림은 뺀다 */
+  strokes?: boolean;
+  /** 끌 PDF 도면층. 있으면(빈 모음도) 나머지는 모두 켠다, 없으면 PDF 기본 표시 — 밑그림을 그리는 rasterPage와 같다 */
+  hidden?: ReadonlySet<string>;
+  /** 문서가 없는 워커에서 부를 때 앱의 주소 */
+  base?: string;
+}
+
+/** 선만 읽을 때 pdf.js에 주는 것: 글꼴을 화면에 올리지 않고 그림을 풀지 않는다 */
+const STROKES_ONLY = { disableFontFace: true, useSystemFonts: false, maxImageSize: 0, verbosity: 0 };
+
 /** PDF 파일의 한 쪽(1부터)을 뽑는다. 쪽 수도 돌려준다 */
-export async function extractPdfPage(data: Uint8Array, pageNo: number): Promise<{ page: PdfPageData; pages: number }> {
-  const { pdf, close } = await openPdf(data, { fontExtraProperties: true });
+export async function extractPdfPage(data: Uint8Array, pageNo: number, opt: PdfReadOptions = {}): Promise<{ page: PdfPageData; pages: number }> {
+  const { pdf, close } = await openPdf(data, opt.strokes ? { ...STROKES_ONLY, ...(opt.base ? { useWorkerFetch: true } : {}) } : { fontExtraProperties: true }, opt.base);
   try {
     const pages = pdf.numPages;
     const page = await pdf.getPage(Math.min(Math.max(1, pageNo), pages));
@@ -232,13 +244,14 @@ export async function extractPdfPage(data: Uint8Array, pageNo: number): Promise<
       // 주석(마크업)은 가져오지 않는다 — PDFIMPORT 도움말 "Markups are not imported."
       const ops = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
       const oc = await pdf.getOptionalContentConfig();
+      if (opt.hidden) for (const [id] of oc as Iterable<[string, unknown]>) oc.setVisibility(id, !opt.hidden.has(String(id)));
       const fonts = new Map<string, FontInfo>();
-      for (let k = 0; k < ops.fnArray.length; k++)
+      for (let k = 0; !opt.strokes && k < ops.fnArray.length; k++)
         if (ops.fnArray[k] === OPS.setFont) {
           const id = String((ops.argsArray[k] as unknown[])[0]);
           if (!fonts.has(id)) fonts.set(id, ((await new Promise((done) => page.commonObjs.get(id, done))) ?? {}) as FontInfo);
         }
-      return { page: readOps(ops, base, fonts, oc as unknown as OcConfig), pages };
+      return { page: readOps(ops, base, fonts, oc as unknown as OcConfig, opt.strokes), pages };
     } finally {
       page.cleanup();
     }
@@ -252,8 +265,8 @@ interface OcConfig {
   getGroup(id: string): { name?: string | null } | null;
 }
 
-/** 연산 목록 → 경로·글. 그래픽 상태를 쌓아 가며 쪽 좌표로 옮긴다 */
-function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, base: { m: M; width: number; height: number }, fonts: Map<string, FontInfo>, oc: OcConfig): PdfPageData {
+/** 연산 목록 → 경로·글. 그래픽 상태를 쌓아 가며 쪽 좌표로 옮긴다. strokes면 그은 선만 */
+function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, base: { m: M; width: number; height: number }, fonts: Map<string, FontInfo>, oc: OcConfig, strokes = false): PdfPageData {
   const shapes: PdfShape[] = [];
   const texts: PdfText[] = [];
   const skipped = noneSkipped();
@@ -543,7 +556,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
       case OPS.setFillColorN:
       case OPS.setFillTransparent:
         st.fillPattern = true;
-        st.tile = fn === OPS.setFillColorN ? readTile(args, st.home) : null;
+        st.tile = fn === OPS.setFillColorN && !strokes ? readTile(args, st.home) : null;
         break;
       case OPS.beginMarkedContentProps:
       case OPS.beginMarkedContent: {
@@ -636,7 +649,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
         ty = ly -= st.leading;
         break;
       case OPS.showText:
-        show((args[0] as (Glyph | number)[]) ?? []);
+        if (!strokes) show((args[0] as (Glyph | number)[]) ?? []);
         break;
     }
   }
@@ -644,7 +657,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
 
   function paint(op: number, subpaths: PdfSubpath[]): void {
     let stroke = STROKE.has(op);
-    let fill = FILL.has(op);
+    let fill = FILL.has(op) && !strokes;
     if ((!stroke && !fill) || !subpaths.length) return;
     const sa = st.strokeA * st.groupA;
     const fa = st.fillA * st.groupA;
@@ -655,7 +668,7 @@ function readOps(ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown
       skipped.off++;
       return;
     }
-    if ((fill && st.fillPattern) || (stroke && st.strokePattern)) {
+    if ((fill && st.fillPattern) || (stroke && st.strokePattern && !strokes)) {
       const drawn = fill && st.fillPattern && paintTile(op, subpaths, fa);
       if ((!drawn || (stroke && st.strokePattern)) && seen(subpaths.flatMap((p) => boxOf(p)))) skipped.patterns++;
       fill &&= !st.fillPattern;

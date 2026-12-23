@@ -75,6 +75,7 @@ import {
   usePickfirst,
   withTracking,
 } from './settings';
+import { pdfSnaps, warmPdfSnaps } from './pdfsnaps';
 import { browserSysvar, browserSysvarText, onSysvarChange, setBrowserSysvar } from './sysvars';
 import { COORDS_NOTE, coordsMode, coordsText, nextCoordsMode } from './coords';
 import { optionValue } from './options';
@@ -1011,7 +1012,19 @@ export class App {
       this.view.overlay.tip = prompt.replace(/\[.*$/, '').replace(/:\s*$/, '');
       signal.addEventListener('abort', () => this.dropRequest(req, reject), { once: true });
       this.view.requestOverlay();
+      // 화면에 보이는 PDF 밑그림의 선을 미리 읽는다(765차 — 휴대폰의 첫 누름에도 스냅이 걸리게)
+      const st = this.active;
+      if (st && this.snapModesFor(req)?.size) {
+        warmPdfSnaps(this, st, st.space, () => this.view.visibleWorld());
+        if (req.viewportSnaps && !st.isModel && !st.msVp) warmPdfSnaps(this, st, MODEL_SPACE);
+      }
     });
+  }
+
+  /** PDF 밑그림의 선을 다 읽었다(pdfsnaps.ts): 멈춰 있는 커서에도 스냅이 뜨게 다시 푼다 */
+  snapsReady(): void {
+    const m = this.lastMove;
+    if (m && this.request?.kind === 'point') this.onMove(m.w, m.s, m.ev, true);
   }
 
   private async requestSelection(prompt: string, opt: { keywords?: Keyword[]; noPickfirst?: boolean }, signal: AbortSignal): Promise<string[]> {
@@ -2032,8 +2045,9 @@ export class App {
     const key = `${st.docId}:${space}`;
     let p = this.pickers.get(key);
     if (!p) {
-      p = new Picker(st.doc, scene.entities, this.text, space);
+      p = new Picker(st.doc, scene.entities, this.text, space, this.pdfPages);
       p.xrefs = xrefPicks(st, space);
+      p.underlays = pdfSnaps(this);
       p.live = { version: () => st.layerVersion, layers: st.layers, vpFrozen: () => (space === MODEL_SPACE && st.msVp ? st.vpFrozenNames : undefined) };
       this.pickers.set(key, p);
       const ed = st.edits.get(space);

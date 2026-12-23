@@ -17,10 +17,10 @@ export interface PdfPageRaster {
   height: number;
 }
 
-/** PDF를 연다. 다 쓰면 close()로 워커 자원을 놓는다 */
-export async function openPdf(data: Uint8Array, opt: { fontExtraProperties?: boolean } = {}): Promise<{ pdf: PDFDocumentProxy; close: () => Promise<void> }> {
+/** PDF를 연다. 다 쓰면 close()로 워커 자원을 놓는다. 문서가 없는 워커에서는 앱의 주소(at)를 준다 */
+export async function openPdf(data: Uint8Array, opt: { fontExtraProperties?: boolean; disableFontFace?: boolean; useSystemFonts?: boolean; useWorkerFetch?: boolean; maxImageSize?: number; verbosity?: number } = {}, at?: string): Promise<{ pdf: PDFDocumentProxy; close: () => Promise<void> }> {
   // pdf.js가 버퍼를 넘겨받으므로 복사본을 준다
-  const base = new URL('pdfjs/', document.baseURI).href;
+  const base = new URL('pdfjs/', at ?? document.baseURI).href;
   const task = getDocument({
     data: data.slice(),
     standardFontDataUrl: base + 'standard_fonts/',

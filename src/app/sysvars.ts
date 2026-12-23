@@ -81,6 +81,9 @@ export const BROWSER_VARS: readonly BrowserVar[] = [
   { name: 'GRIPMULTIFUNCTIONAL', def: 3, min: 0, max: 3, desc: '다기능 그립 옵션(1 Ctrl 순환, 2 커서를 올리면 뜨는 메뉴)' },
   { name: 'CURSORSIZE', def: 5, min: 1, max: 100, desc: '십자선 크기(화면 크기의 %)' },
   { name: 'APERTURE', def: 10, min: 1, max: 50, desc: '객체 스냅 조준창 크기(픽셀)' },
+  // PDF 밑그림의 선에 거는 객체 스냅(765차 — pdfsnaps.ts). UOSNAP이 앞선다. UOSNAP과 어긋나게 PDFOSNAP을 바꾸면 UOSNAP이 2가 되어 그 값이 듣는다
+  { name: 'UOSNAP', def: 1, min: 0, max: 2, desc: '언더레이의 객체 스냅(0 모두 끔, 1 모두 켬, 2 PDFOSNAP을 따름)' },
+  { name: 'PDFOSNAP', def: 1, min: 0, max: 1, desc: 'PDF 언더레이의 선에 거는 객체 스냅(UOSNAP이 2일 때)' },
   // 8·16은 F10·F11의 켜기·끄기와 같은 상태(App.polarOn·otrackOn이 이 값을 읽고 쓴다)
   { name: 'AUTOSNAP', def: 63, min: 0, max: 63, desc: 'AutoSnap 표식기·툴팁·마그넷, 극좌표·객체 스냅 추적(F10·F11)과 그 툴팁(비트)' },
   // 극좌표 추적의 각도 측정·추적 방식(polar.ts). 켜기·끄기는 AUTOSNAP 8
@@ -153,7 +156,7 @@ export function setBrowserSysvar(name: string, value: number): string | null {
   } else if (!Number.isInteger(value) || value < v.min || value > v.max || (v.values && !v.values.includes(value))) return `${v.min}과(와) ${v.max} 사이의 정수가 필요합니다.`;
   prefSet(PREFIX + v.name, String(value));
   for (const f of listeners) f(v.name, value);
-  return null;
+  return v.name === 'PDFOSNAP' && browserSysvar('UOSNAP') === 1 - value ? setBrowserSysvar('UOSNAP', 2) : null;
 }
 
 /** 글 값인 이 브라우저 변수 바꾸기(맞지 않으면 문구). 저장하는 글은 고른 꼴(POLARADDANG "10;75"). 바꾸면 구독자에게 알린다 */

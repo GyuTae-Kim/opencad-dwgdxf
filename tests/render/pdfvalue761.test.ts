@@ -23,42 +23,12 @@ import { EditSession } from '../../src/edit/session';
 import { PT_PER_MM, modelPage, pdfDocument } from '../../src/app/export';
 import { arc, circle as circleEntity, line, lw, newDoc } from '../hatch/helpers';
 import { createHatch } from '../../src/edit/hatch/create';
+import { type Pdf, pdfCircle as circle, pdfFile } from './pdffile';
 
 vi.mock('pdfjs-dist', async () => await import('pdfjs-dist/legacy/build/pdf.mjs' as string));
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href }));
 
 const MM = 25.4 / 72;
-
-interface Pdf {
-  media?: string;
-  /** 쪽 사전에 더할 것(/Rotate 90 등) */
-  page?: string;
-  resources?: string;
-  /** 5번부터의 객체(흐름은 [사전, 내용]) */
-  objects?: (string | [string, string])[];
-  /** 카탈로그에 더할 것(/OCProperties …) */
-  catalog?: string;
-}
-
-/** 압축하지 않은 PDF: 1 카탈로그 · 2 쪽 목록 · 3 쪽 · 4 내용 · 5부터 넘겨받은 객체 */
-function pdfFile(content: string, o: Pdf = {}): Uint8Array {
-  const bodies: string[] = [
-    `<< /Type /Catalog /Pages 2 0 R ${o.catalog ?? ''} >>`,
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox ${o.media ?? '[0 0 400 300]'} ${o.page ?? ''} /Contents 4 0 R /Resources << ${o.resources ?? ''} >> >>`,
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    ...(o.objects ?? []).map((b) => (typeof b === 'string' ? b : `<< ${b[0]} /Length ${b[1].length} >>\nstream\n${b[1]}\nendstream`)),
-  ];
-  let out = '%PDF-1.7\n';
-  const at: number[] = [];
-  bodies.forEach((b, i) => {
-    at.push(out.length);
-    out += `${i + 1} 0 obj\n${b}\nendobj\n`;
-  });
-  const x = out.length;
-  out += `xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
-  return new Uint8Array(Buffer.from(out, 'latin1'));
-}
 
 const OPT: PdfImportOptions = { scale: MM, insert: { x: 0, y: 0 }, rotation: 0, geometry: true, fills: true, text: true, lineweights: true, pdfLayers: true, currentLayer: '0' };
 
@@ -89,9 +59,6 @@ const filled = (e: Entity): number => {
   for (let i = 0; i + 5 < t.length; i += 6) s += Math.abs((t[i + 2]! - t[i]!) * (t[i + 5]! - t[i + 1]!) - (t[i + 4]! - t[i]!) * (t[i + 3]! - t[i + 1]!)) / 2;
   return s / (MM * MM);
 };
-/** 원을 베지어 넷으로(kappa) */
-const circle = (cx: number, cy: number, rx: number, ry = rx, k = 0.5522847498) =>
-  `${cx + rx} ${cy} m ${cx + rx} ${cy + k * ry} ${cx + k * rx} ${cy + ry} ${cx} ${cy + ry} c ${cx - k * rx} ${cy + ry} ${cx - rx} ${cy + k * ry} ${cx - rx} ${cy} c ${cx - rx} ${cy - k * ry} ${cx - k * rx} ${cy - ry} ${cx} ${cy - ry} c ${cx + k * rx} ${cy - ry} ${cx + rx} ${cy - k * ry} ${cx + rx} ${cy} c h`;
 
 const FONT = '/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >>';
 
@@ -338,6 +305,13 @@ describe('761 PDFIMPORT: 채움과 자르기', () => {
     // 반지름이 같은 두 원이 (125, 100 ± 43.30)에서 만난다: 120°에서 240°까지
     expect([a.startAngle, a.endAngle].map((v) => (v * 180) / Math.PI).map((v) => Math.round(v * 10) / 10)).toEqual([120, 240]);
     expect(filled(r.entities[2]!)).toBeCloseTo((Math.PI * 2500) / 2, -1);
+  });
+  it('잘린 원은 그리기 시작점(0°)을 지나도 호 하나다(765차 — 전에는 꼭짓점 셋인 폴리선이었다)', async () => {
+    const r = await go(`q 110 20 200 200 re W n ${circle(100, 100, 50)} S Q`);
+    const a = only<ArcEntity>(r, 'ARC');
+    // x ≥ 110만 남는다: ± acos(10 / 50)
+    expect([a.startAngle, a.endAngle].map((v) => Math.round((v * 180) / Math.PI * 10) / 10)).toEqual([281.5, 78.5]);
+    expect([a.center.x, a.center.y, a.radius].map((v) => Math.round((v / MM) * 100) / 100)).toEqual([100, 100, 50]);
   });
   it('짝홀 규칙의 자르기(고리 모양)와 겹친 자르기', async () => {
     const r = await go('q 0 0 100 100 re 40 40 20 20 re W* n 20 0 60 200 re W n 0 50 m 200 50 l S 0 0 1 rg 0 0 100 100 re f Q', {}, { join: false });

@@ -37,6 +37,9 @@ export interface NearPiece extends EntityPiece {
   ts: number[];
   /** 선분이 곡선에서 벗어난 거리(가장 큰 것, 선이면 끝의 어긋남) */
   sag: number;
+  /** 핸들이 없는 것(PDF 밑그림의 선)이 놓인 평면의 Z */
+  z?: (q: Pt) => number | undefined;
+  box?: Box;
 }
 
 /** 커서 근처에 보이는 것 */
@@ -251,7 +254,7 @@ export function nearestSeen(segs: readonly number[], A: NearPiece, p: Pt): Pt {
 const isEnd = (pc: Piece, t: number): boolean => !piecePeriodic(pc) && (Math.abs(t) < 1e-9 || Math.abs(1 - t) < 1e-9);
 
 /** 점과 선분의 거리 */
-function gap(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
+export function gap(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const l2 = dx * dx + dy * dy;
@@ -338,6 +341,8 @@ export function drawnCrossings(segs: readonly number[], A: NearPiece, B: NearPie
 
 /** 두 조각의 교점(두 조각의 끝끼리 만나는 자리는 이어진 꼭짓점이라 뺀다). 화면의 선분이 닿은 자리만 */
 export function crossings(segs: readonly number[], A: NearPiece, B: NearPiece, eps: number): Pt[] {
+  const [a, b] = [A.box, B.box];
+  if (a && b && (a.minX > b.maxX + eps || b.minX > a.maxX + eps || a.minY > b.maxY + eps || b.minY > a.maxY + eps)) return [];
   const pad = eps + 1.5 * (A.sag + B.sag);
   const exact = closed(A.pc, B.pc);
   const out: Pt[] = [];
