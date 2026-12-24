@@ -82,6 +82,8 @@ export interface Region {
   /** 섬을 뺀 넓이와, 섬까지 더한 둘레 */
   a: number;
   per: number;
+  /** 뺀 섬들의 넓이 */
+  isles: number;
 }
 
 /** 놓은 조각을 외워 두는 곳. 도면을 고치면 비운다 */
@@ -450,13 +452,15 @@ export class QuickLook {
 }
 
 function regionOf(local: readonly Piece[][], p: Pt): Region {
-  let [a, per] = [0, 0];
+  let [outer, isles, per] = [0, 0, 0];
   local.forEach((pieces, i) => {
     const path = { pieces, closed: true, z: 0 };
-    a += (i ? -1 : 1) * Math.abs(pathSignedArea(path));
+    const a = Math.abs(pathSignedArea(path));
+    if (i) isles += a;
+    else outer = a;
     per += pathLength(path);
   });
-  return { loops: local.map((l) => l.map((pc) => affinePiece(pc, [1, 0, 0, 1, p.x, p.y]))), a, per };
+  return { loops: local.map((l) => l.map((pc) => affinePiece(pc, [1, 0, 0, 1, p.x, p.y]))), a: outer - isles, isles, per };
 }
 
 /** 고리를 그릴 꺾은선 */
@@ -464,15 +468,19 @@ export function ringOf(pieces: readonly Piece[], tol: number): Pt[] {
   return pieces.flatMap((pc) => flattenPiece(pc, Math.max(tol, pieceSize(pc) * 1e-5)).slice(0, -1));
 }
 
-/** 점이 닫힌 자리 안인지(섬 안은 밖이다) */
-export function within(r: Region, p: Pt, tol: number): boolean {
-  let on = false;
-  for (const l of r.loops) {
-    const ring = ringOf(l, tol);
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [a, b] = [ring[i]!, ring[j]!];
-      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
-    }
-  }
-  return on;
+/** 점이 닫힌 자리 안인지(섬 안은 밖이다)를 답하는 셈. 여러 점을 볼 때 고리를 한 번만 편다 */
+export function insideOf(r: Pick<Region, 'loops'>, tol: number): (p: Pt) => boolean {
+  const rings = r.loops.map((l) => ringOf(l, tol));
+  return (p) => {
+    let on = false;
+    for (const ring of rings)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [a, b] = [ring[i]!, ring[j]!];
+        if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
+      }
+    return on;
+  };
 }
+
+/** 점이 닫힌 자리 안인지 */
+export const within = (r: Region, p: Pt, tol: number): boolean => insideOf(r, tol)(p);

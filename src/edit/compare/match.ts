@@ -14,7 +14,7 @@
  */
 import type { CadDocument, Entity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
-import { type CompareOptions, type Signature, entitySignature, isCompared, lineAnchor, near, nearSignature, onHiddenLayer, sameLine } from './signature';
+import { type CompareOptions, type Signature, entitySignature, isCompared, lineAnchor, near, nearSignature, onGround, onHiddenLayer, sameLine } from './signature';
 import { pairUp } from './grid';
 import { sameXrefPath } from './xrefpath';
 
@@ -51,7 +51,20 @@ class Side {
   readonly sigs = new WeakMap<Entity, Signature>();
   /** 익명 블록 이름 → 내용 지문 */
   readonly digests = new Map<string, string>();
+  private readonly flats = new Map<string, boolean>();
   constructor(readonly doc: CadDocument) {}
+
+  /** 블록이 Z = 0 평면 위에만 그리는지. 블록마다 한 번만 센다 */
+  readonly flat = (block: string): boolean => {
+    const memo = this.flats.get(block);
+    if (memo !== undefined) return memo;
+    // 자기 참조면 아니라고 본다
+    this.flats.set(block, false);
+    const def = this.doc.blocks.get(block);
+    const r = !!def && !(def.flags & 4) && !def.basePoint.z && def.entities.every((e) => onGround(e, this.flat));
+    this.flats.set(block, r);
+    return r;
+  };
 }
 
 export class DrawingComparer {
@@ -77,6 +90,8 @@ export class DrawingComparer {
       s = entitySignature(e, this.opt, side.doc, top);
       // 익명 블록은 이름으로 가를 수 없으니 내용 지문을 열쇠에 넣는다: 한 점에 놓인 익명 블록이 많아도 서로 하나씩 견주지 않는다
       if (s.block?.startsWith('*')) s.key += `\u0001${this.digest(side, s.block)}`;
+      // 뒤집어 적은 블록 참조는 Z 배율도 반대지만, 평평한 블록이면 그림에 드러나지 않는다(777차)
+      if (s.block !== null && s.nums[5]! < 0 && side.flat(s.block)) s.nums[5] = -s.nums[5]!;
       side.sigs.set(e, s);
     }
     return s;

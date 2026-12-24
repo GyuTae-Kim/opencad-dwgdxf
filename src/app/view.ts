@@ -90,6 +90,8 @@ export interface OverlayState {
   marks: { p: Pt; text?: string }[];
   /** 빠른 측정의 그림(776차 — quickcmd.ts). 십자선 바로 아래에 그린다 */
   quick: ((q: QuickPaint) => void) | null;
+  /** 방 면적표에 든 방들(777차 — roompanel.ts). 명령이 끝나도 남는다 */
+  rooms: ((q: QuickPaint) => void) | null;
   /** 커서 옆 동적 입력 문구 */
   tip: string | null;
   /** 정밀 조준 중(터치 길게 누르기): 커서에 고리를 두르고 툴팁은 커서 위에(아래에는 손가락) */
@@ -1601,9 +1603,11 @@ export class CadView {
     }
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
-    if (o.quick) {
+    if (o.quick || o.rooms) {
       const ar = this.area();
-      o.quick({ g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...covers(), ...this.crossBoxes(o)], cursor: o.cursor });
+      const q: QuickPaint = { g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...covers(), ...this.crossBoxes(o)], cursor: o.cursor };
+      o.rooms?.(q);
+      o.quick?.(q);
     }
     // 십자선(길이는 CURSORSIZE)
     if (o.cursor && o.crosshair) {
@@ -2290,6 +2294,7 @@ export function emptyOverlay(): OverlayState {
     preview: [],
     marks: [],
     quick: null,
+    rooms: null,
     tip: null,
     aim: false,
   };

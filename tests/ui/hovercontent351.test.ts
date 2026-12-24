@@ -139,6 +139,8 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/gripmenu.ts': 1,
       'src/app/layertools-ui.ts': 1,
       'src/app/refedit-ui.ts': 1,
+      // 777차: 판의 사건 멈춤 배열(띄우는 내용 없음)
+      'src/app/roompanel.ts': 1,
       'src/app/ui/dom.ts': 6,
       'src/app/ui/shell.ts': 1,
       'src/app/view.ts': 1,

@@ -144,6 +144,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/mgr-ui.ts': 1,
   // 399차 팔레트의 도면층 수 알림 칸(화면 밖 1px — clip-path로 보이지 않아 아무것도 덮지 않는다)
   'src/app/ui/palettes.ts': 1,
+  // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)
+  'src/app/roompanel.ts': 1,
   // T5 참조 편집 막대(도면 캔버스 위)
   'src/app/refedit-ui.ts': 1,
   // T3 글 편집기 틀·도구 막대·손잡이(사용자가 엶 — Esc로 끝)

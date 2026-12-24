@@ -118,7 +118,7 @@ export interface SnapContext {
  * 속성이 그려지는지(그리기 — render/build.ts text — 와 같은 규칙): ATTMODE 0은 모두, 1은 「보이지 않음」인 것을 숨기고 2는 모두 보인다.
  * 블록 안의 속성 정의는 상수만 그린다
  */
-function attShown(doc: CadDocument, a: { type: string; attFlags?: number }): boolean {
+export function attShown(doc: CadDocument, a: { type: string; attFlags?: number }): boolean {
   const mode = doc.header.get('$ATTMODE');
   const flags = a.attFlags ?? 0;
   return mode !== 0 && (!(flags & 1) || mode === 2) && (a.type === 'ATTRIB' || (flags & 2) !== 0);

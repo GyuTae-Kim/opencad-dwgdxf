@@ -480,7 +480,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
   /** 파일마다 꼴 수(0 뺌) */
   const per = (re: RegExp) => Object.fromEntries(SRC.map(([f, t]) => [f, [...t.matchAll(re)].length] as const).filter(([, n]) => n > 0));
 
-  it('src 머리글 요소(h1 1·h2 2·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 5·h3 5·h4 27)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
+  it('src 머리글 요소(h1 1·h2 3·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 6·h3 5·h4 27; 777차 방 면적표 판의 제목 하나)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
     const levels = Object.fromEntries(
       SRC.map(([f, t]) => {
         const n = [1, 2, 3, 4, 5, 6].map((l) => [l, t.split(`h('h${l}'`).length - 1] as const).filter(([, c]) => c > 0);
@@ -493,6 +493,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
       'src/app/compare-ui.ts': 'h4 3',
       'src/app/dynblock.ts': 'h4 1',
       'src/app/refedit-ui.ts': 'h4 2',
+      'src/app/roompanel.ts': 'h2 1',
       'src/app/tablecell-palette.ts': 'h4 2',
       'src/app/tables.ts': 'h4 1',
       'src/app/textedit/palette.ts': 'h4 1',

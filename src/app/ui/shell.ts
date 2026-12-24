@@ -314,6 +314,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
               { label: '반지름', cmd: 'MEASURERADIUS', icon: 'radius' },
               { label: '각도', cmd: 'MEASUREANGLE', icon: 'angle' },
               { label: '면적', cmd: 'AREA', icon: 'area' },
+              { label: '방 면적표', cmd: 'ROOMAREAS', icon: 'table' },
               { label: '부피', cmd: 'MEASUREVOLUME', icon: 'volume' },
             ],
           },

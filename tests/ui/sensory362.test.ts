@@ -200,6 +200,11 @@ const ORDER: Record<string, string> = {
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-acts, .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
+  // 777차: 점을 찍는 동안의 카드는 낮은 화면에서 셋째 줄(객체 스냅 칩)이 카드 밖으로 잘렸다 — 옵션 단추와 칩을 한 줄에
+  '@media (max-height: 479.98px) » .mview-card.is-prompt > .mv-body | grid-column: 1 / 3':
+    `${PASS_SAME}(낮은 화면 물음 글 | 닫기 / 옵션 단추 | 스냅 칩 = DOM 물음 글·닫기·옵션 단추·스냅 칩 = 세로 화면의 차례)`,
+  '@media (max-height: 479.98px) » .mview-card.is-prompt:has(> .mv-snaps) > .mv-acts | grid-column: 1': '통과 — 위와 같음',
+  '@media (max-height: 479.98px) » .mview-card.is-prompt > .mv-snaps | grid-column: 2 / -1': '통과 — 위와 같음',
   // 745차: 표 스타일 수정(휴대폰)의 칸 이름 — 줄의 첫 칸이 그 줄 맨 위를 다 차지하고 데이터·머리글·제목 칸은 DOM 차례대로 아랫줄
   '@media (max-width: 480px) » .ts-grid tr > :first-child | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
   '.mv-acts | grid-column: 1 / -1': '통과 — 줄 전체 차지(자리 바꿈 없음)',
@@ -217,6 +222,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/designcenter.ts': { n: 1, why: '통과 — 사용자가 연 디자인센터 창(본문 끝), 열면 초점이 내용 칸' },
   'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
   'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
+  'src/app/roompanel.ts': { n: 2, why: '통과 — 도면 위 방 면적표 판(777차 — 참조 편집 막대와 같음), 줄의 둘째 글(도면 단위·둘레)은 DOM에서도 그 줄의 끝이고 다음 줄 전체' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
   // 444차: 특성 칸 도움 줄(span.prop-hint — 타원 반지름 비율)은 그 칸 바로 뒤 줄 전체(grid-column 1/-1). 치수 스타일 오류 글은 744차부터 차례 규칙 없이 줄을 바꿔(flex-wrap) 그 칸 바로 뒤 줄 전체
   'src/app/ui/palettes.ts': { n: 2, why: '통과 — 399차 도면층 수 알림 칸: 화면 밖 1px(보이지 않음)이고 DOM도 팔레트 끝(탭 몸 뒤)이라 읽는 차례 그대로, 444차 특성 칸 도움 줄은 그 칸 바로 뒤 줄 전체' },

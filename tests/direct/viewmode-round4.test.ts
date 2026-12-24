@@ -135,16 +135,16 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
   it('점 좌표(ID)는 큰 좌표 값 카드와 다시 재기', async () => {
     const h = setup();
     h.mv.apply(true);
-    const more = h.mv.bar.querySelector<HTMLButtonElement>('button[aria-label="더 보기: 빠른 측정·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동"]')!;
+    const more = h.mv.bar.querySelector<HTMLButtonElement>('button[aria-label="더 보기: 빠른 측정·방 면적표·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동"]')!;
     // 좁은 화면에서 다른 단추 이름이 줄지 않게 아이콘만, 마지막 자리
     expect(more.classList.contains('vb-more')).toBe(true);
     expect(more.querySelector('.vb-lbl')).toBeNull();
     expect(h.mv.bar.lastElementChild).toBe(more);
     more.click();
     const items = vi.mocked(showMenu).mock.calls.at(-1)![2] as { label: string; run: () => void }[];
-    // 426차: 끝에 한 손가락 길 셋(두 손가락 벌리기·오므리기·끌기 대신 — 리본 뷰 탭과 같은 명령). 440차: 리본 「탐색」 패널 차례(초점이동·확대·축소). 776차: 맨 앞에 빠른 측정
-    expect(items.map((i) => i.label)).toEqual(['빠른 측정', '점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '초점이동', '확대', '축소']);
-    items[1]!.run();
+    // 426차: 끝에 한 손가락 길 셋(두 손가락 벌리기·오므리기·끌기 대신 — 리본 뷰 탭과 같은 명령). 440차: 리본 「탐색」 패널 차례(초점이동·확대·축소). 776차: 맨 앞에 빠른 측정, 777차: 그다음 방 면적표
+    expect(items.map((i) => i.label)).toEqual(['빠른 측정', '방 면적표', '점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '초점이동', '확대', '축소']);
+    items[2]!.run();
     await settle();
     expect(h.mv.card.querySelector('.mv-prompt')?.textContent).toBe('점 지정:');
     h.click(P(12, 34));
@@ -158,8 +158,33 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
     expect(h.app.busyCommand).toBe('ID');
     h.app.cmd.escape();
     await settle();
-    items[2]!.run();
+    items[3]!.run();
     expect(h.opened).toContain('find');
+  });
+
+  it('방 면적표는 값을 카드가 아니라 목록 판에 남긴다: 끝나면 카드가 비고, 마지막이 오류면 까닭이 보인다(777차)', async () => {
+    const h = setup((d) => void d.blocks.get(MODEL_SPACE)!.entities.push({ ...entityDefaults(), type: 'LINE', handle: 'E1', start: { x: 0, y: 0, z: 0 }, end: { x: 9, y: 0, z: 0 } } as LineEntity));
+    (h.app.view as unknown as { el: HTMLElement }).el = document.createElement('div');
+    h.mv.apply(true);
+    h.mv.bar.querySelector<HTMLButtonElement>('.vb-more')!.click();
+    const items = vi.mocked(showMenu).mock.calls.at(-1)![2] as { label: string; run: () => void }[];
+    const seen: unknown[] = [];
+    const see = () => seen.push([h.app.busyCommand, h.mv.card.hidden, h.mv.card.querySelector('.mv-prompt')?.textContent ?? '', h.mv.card.textContent!.includes('닫힌 경계를 찾지 못했습니다')]);
+    for (const press of [false, true]) {
+      items[1]!.run();
+      await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy());
+      see();
+      if (press) {
+        h.click(P(12, 34));
+        await settle();
+        see();
+      }
+      h.app.cmd.escape();
+      await settle();
+      see();
+    }
+    const asks = ['ROOMAREAS', false, '방 안쪽 점 지정 또는 [CSV 저장(C)/되돌리기(U)/종료(X)]:', false];
+    expect(seen).toEqual([asks, [null, true, '', false], asks, [...asks.slice(0, 3), true], [null, false, '', true]]);
   });
 });
 

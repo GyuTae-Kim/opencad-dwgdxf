@@ -239,6 +239,9 @@ const TEXT: Record<string, Case[]> = {
 
 /** 글 없는 고정 높이 칸(아이콘·견본·캔버스·구분선·막대·자리 띄움·화면 밖 알림) */
 const NOTEXT: Record<string, string> = {
+  // 777차 방 면적표 판의 접기·닫기·줄 지우기
+  '.rm-head svg': '아이콘',
+  '.rm-row svg': '아이콘',
   '.icon-btn': '아이콘 단추',
   '.rbtn-lg .ic': '아이콘',
   '.rbtn-sm .ic': '아이콘',

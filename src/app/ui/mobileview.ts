@@ -238,10 +238,10 @@ const MEASURES: { name: string; ico: string; label: string; title: string }[] = 
 /** MEASURERADIUS와 빠른 측정은 MEASUREGEOM으로 돈다 */
 const RUNS_AS: Record<string, string> = { MEASURERADIUS: 'MEASUREGEOM', MEASUREQUICK: 'MEASUREGEOM' };
 /**
- * 보기 모드가 여는 명령(248차): 보기 단추 줄의 전체 보기·재기 넷, 반지름이 도는 MEASUREGEOM, 더 보기의 빠른 측정(776차)과 점 좌표(ID).
+ * 보기 모드가 여는 명령(248차): 보기 단추 줄의 전체 보기·재기 넷, 반지름이 도는 MEASUREGEOM, 더 보기의 빠른 측정(776차)과 방 면적표(777차)와 점 좌표(ID).
  * 보기 모드의 직전 명령 반복(Enter·Space — app.ts)은 이것만 다시 돌린다(편집 화면에서 쓴 편집 명령이 측정 띠로 돌지 않게)
  */
-export const VIEW_COMMANDS: ReadonlySet<string> = new Set(['ZOOMEXTENTS', ...MEASURES.map((m) => m.name), ...Object.keys(RUNS_AS), ...Object.values(RUNS_AS), 'ID']);
+export const VIEW_COMMANDS: ReadonlySet<string> = new Set(['ZOOMEXTENTS', ...MEASURES.map((m) => m.name), ...Object.keys(RUNS_AS), ...Object.values(RUNS_AS), 'ROOMAREAS', 'ID']);
 
 /**
  * 보기 단추 이름 글자 단계(styles.css): 기본 12px, .tight 11.5px, .tighter 10.5px, .tightest 10px에 단추 최소 폭 40px·옆 여백을 줄이고
@@ -320,13 +320,14 @@ export class MobileView {
     const layers = btn('layers', '도면층', '도면층 켜고 끄기', () => host.openPalette('layers'));
     // 이름은 짧게(영어 등에서도 한 줄에 들어가게), 자세한 뜻은 제목 풍선
     const dims = btn('dimlist', '치수', '치수 목록(표시 값과 실제 길이 비교)', () => host.openPalette('dims'));
-    // 더 보기: 빠른 측정, 점 좌표(ID), 문자 찾기, 빠진 참조 파일 고르기(외부 참조·이미지·PDF·SHX 글꼴), 보기 링크, 확대·축소·초점이동
+    // 더 보기: 빠른 측정, 방 면적표, 점 좌표(ID), 문자 찾기, 빠진 참조 파일 고르기(외부 참조·이미지·PDF·SHX 글꼴), 보기 링크, 확대·축소·초점이동
     // 이름 없이 아이콘만(좁은 화면에서 다른 단추 이름이 줄지 않게 — 접근 이름은 제목. 안의 항목을 일러 화면 낭독기 사용자가 확대·이동 길을 찾게 — 426차)
-    const more = btn('more', '', '더 보기: 빠른 측정·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동', () => {
+    const more = btn('more', '', '더 보기: 빠른 측정·방 면적표·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동', () => {
       const r = more.getBoundingClientRect();
       // 톡으로 연 메뉴도 첫 항목에 초점, 닫으면 이 단추로(262차 — iOS Safari는 톡한 단추가 초점을 받지 않아 opener로 넘긴다)
       showMenu(r.left, r.bottom + 2, [
         { label: '빠른 측정', icon: 'quick', run: () => this.startMeasure('MEASUREQUICK') },
+        { label: '방 면적표', icon: 'table', run: () => this.startMeasure('ROOMAREAS') },
         { label: '점 좌표 (ID)', icon: 'id', run: () => this.startMeasure('ID') },
         { label: '문자 찾기', icon: 'find', run: () => host.openPalette('find') },
         { label: '참조 파일 고르기(외부 참조·SHX 글꼴)', icon: 'folder', run: () => void this.pickRefFiles() },
@@ -449,7 +450,7 @@ export class MobileView {
       this.rawOpen = false;
       const name = m[1]!;
       if (name === 'MEASUREGEOM') this.lastMeasure = this.lastMeasure && RUNS_AS[this.lastMeasure] ? this.lastMeasure : 'MEASURERADIUS';
-      else if (name in RUNS_AS || name === 'ID' || MEASURES.some((x) => x.name === name)) this.lastMeasure = name;
+      else if (name in RUNS_AS || name === 'ID' || name === 'ROOMAREAS' || MEASURES.some((x) => x.name === name)) this.lastMeasure = name;
     } else if (cls === 'err' && !m && this.app.viewOnly && !this.app.busyCommand) {
       // 명령 밖의 오류(270차 — 비틀린 뷰포트에 들어가지 못함, 도면 없이 직전 명령 반복, Ctrl+누르기 하이퍼링크, 참조 파일 고르기 실패 등):
       // 보기 모드는 명령행이 숨어 있어 바로 읽히는 오류 알림(role="alert")으로 보이고, 카드(명령의 안내·결과 띠)에는 넣지 않는다.
@@ -501,7 +502,8 @@ export class MobileView {
       this.renderPrompt(prompt);
       return;
     }
-    if (!running && this.lines.length && !this.dismissed) {
+    // 방 면적표의 값은 목록 판에 남아 있다: 끝난 뒤에는 오류만 카드로 보인다
+    if (!running && this.lines.length && !this.dismissed && (this.lastMeasure !== 'ROOMAREAS' || this.lines.at(-1)!.cls === 'err')) {
       this.renderResult();
       return;
     }
@@ -635,7 +637,8 @@ export class MobileView {
     // 직전 결과(MEASUREGEOM처럼 이어서 재는 명령): 마지막 측정 값, 없으면 마지막 두 줄
     const blocks = latestResults(resultBlocks(this.lines));
     if (blocks.some((b) => 'measure' in b)) for (const b of blocks) body.append(this.resultEl(b));
-    else for (const l of this.lines.slice(-2)) body.append(showText(h('div', { class: `mv-res ${l.cls}` }), l.text));
+    // 방 면적표의 값은 목록 판에 있다: 되풀이하지 않고, 못 잰 까닭만 적는다
+    else for (const l of this.app.busyCommand === 'ROOMAREAS' ? this.lines.slice(-1).filter((q) => q.cls === 'err') : this.lines.slice(-2)) body.append(showText(h('div', { class: `mv-res ${l.cls}` }), l.text));
     body.append(h('div', { class: 'mv-prompt' }, parts.text));
     const acts = h('div', { class: 'mv-acts' });
     // <기본값>이 키워드와 같으면(<객체(O)>) 그 키워드 단추를 앞세우고 따로 두지 않는다

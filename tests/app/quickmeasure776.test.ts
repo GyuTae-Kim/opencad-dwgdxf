@@ -4,7 +4,7 @@
  * 앱은 화면 · 엔진만 가짜(tests/polish/fakes)이고 장면과 고르기는 진짜다
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CadDocument, Entity, InsertEntity, ViewportEntity } from '../../src/core/model';
+import type { CadDocument, Entity, InsertEntity, SpatialFilterObject, ViewportEntity } from '../../src/core/model';
 import { MODEL_SPACE, PAPER_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { packLw } from '../../src/core/lwpoly';
 import { pack3 } from '../../src/core/flat3';
@@ -22,6 +22,8 @@ import { createNewDocument } from '../../src/core/newdoc';
 import { expandXrefBounds, linkXrefFiles } from '../../src/app/refs';
 import type { Box } from '../../src/app/overlay-place';
 import { type RealApp, makeApp, settle } from '../polish/real-app';
+import { applyOps } from '../../src/edit/session';
+import { setXclipOps } from '../../src/edit/xclip';
 import { of, reseed } from './nestmodel';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -475,29 +477,96 @@ describe('배치와 외부 참조', () => {
     expect((await run([], [{}])).slice(0, 2)).toEqual([[], []]);
   });
 
+  /** 블록 P에 외부 참조로 잇는다 */
+  const linkP = async (h: RealApp, x: CadDocument) => {
+  const msgOf = (doc: CadDocument, sp = MODEL_SPACE) => {
+    const s = buildSpace(doc, sp, { text });
+    return { list: s.list, styles: s.styles.specs, layers: s.layers, layerIndex: [...s.layerIndex], warnings: s.warnings, ms: 0 };
+  };
+  const docs = new Map<number, CadDocument>([[1, h.doc]]);
+  Object.assign(h.app.engine, { open: async () => (docs.set(50, x), { docId: 50, doc: x, model: msgOf(x) }), build: async (d: number, sp: string) => msgOf(docs.get(d)!, sp) });
+  await linkXrefFiles(h.app, [{ name: 'p.dxf', arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File]);
+  h.st.addScene(renderer, msgOf(h.doc) as never, MODEL_SPACE);
+  expandXrefBounds(h.app, h.st);
+  h.app.resetPicker(h.st, MODEL_SPACE);
+  };
   it('외부 참조 안의 것은 참조 도면의 객체로 재고, 끈 참조 도면층의 것은 재지 않는다', async () => {
     const x = createNewDocument('metric');
     layered(x);
     put(x, MODEL_SPACE, ...room());
-    const msgOf = (doc: CadDocument, sp = MODEL_SPACE) => {
-      const s = buildSpace(doc, sp, { text });
-      return { list: s.list, styles: s.styles.specs, layers: s.layers, layerIndex: [...s.layerIndex], warnings: s.warnings, ms: 0 };
-    };
     const h = setup((d) => {
       for (const [i, name] of ['P|A', 'P|B'].entries()) d.layers.set(tableKey(name), { ...d.layers.get('0')!, name, handle: `EC${i}`, off: name === 'P|B' });
       define(d, 'P', []);
       Object.assign(d.blocks.get('P')!, { flags: 4, xrefPath: 'p.dxf' });
       put(d, MODEL_SPACE, insert('P', 100, 0, { scale: V(2, 2, 2) }));
     });
-    const docs = new Map<number, CadDocument>([[1, h.doc]]);
-    Object.assign(h.app.engine, { open: async () => (docs.set(50, x), { docId: 50, doc: x, model: msgOf(x) }), build: async (d: number, sp: string) => msgOf(docs.get(d)!, sp) });
-    await linkXrefFiles(h.app, [{ name: 'p.dxf', arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File]);
-    h.st.addScene(renderer, msgOf(h.doc) as never, MODEL_SPACE);
-    expandXrefBounds(h.app, h.st);
-    h.app.resetPicker(h.st, MODEL_SPACE);
+    await linkP(h, x);
     await start(h);
     // 방은 (860, -40)에서 한 변 80. 가운데 선(도면층 B)은 껐다
     expect([hover(h, { x: 880, y: 10 }).rows.sort(), numbers(await press(h, { x: 880, y: 10 })), hover(h, { x: 860, y: 15 }).rows]).toEqual([['80.000000 mm', '80.000000 mm'], [6400, 320], ['길이 = 80.000000 mm']]);
+  });
+
+  /** 방 [860, 940] × [−40, 40]과 가운데 벽 x = 900이 든 외부 참조를 자른다. where = 자르기를 단 곳 */
+  const clipped = async (where: '참조' | '참조 안의 블록', pts: Pt[], inverted: boolean, ...more: Entity[]) => {
+    let n = 0xf000;
+    const cut = (d: CadDocument, e: InsertEntity, by: Pt[]) => {
+      applyOps(d, setXclipOps(d, e, MODEL_SPACE, by, () => (n++).toString(16).toUpperCase()));
+      for (const o of d.objects.values()) if (o.type === 'SPATIAL_FILTER' && inverted) (o as SpatialFilterObject).inverted = true;
+    };
+    const x = createNewDocument('metric');
+    const inside = where !== '참조';
+    if (inside) {
+      define(x, 'IN', room());
+      const e = insert('IN', 0, 0);
+      put(x, MODEL_SPACE, e);
+      cut(x, e, pts.map((q) => ({ x: (q.x - 100) / 2, y: q.y / 2 })));
+    } else put(x, MODEL_SPACE, ...room());
+    layered(x);
+    const h = setup((d) => {
+      define(d, 'P', []);
+      Object.assign(d.blocks.get('P')!, { flags: 4, xrefPath: 'p.dxf' });
+      const e = insert('P', 100, 0, { scale: V(2, 2, 2) });
+      put(d, MODEL_SPACE, e, ...more);
+      if (!inside) cut(d, e, pts);
+    });
+    await linkP(h, x);
+    await start(h);
+    return h;
+  };
+  it('자른 외부 참조와 그 안의 자른 블록: 잘린 벽까지는 재지 않고, 잘린 자리는 닫히지 않으며, 다른 선이 막으면 닫힌다', async () => {
+    const rect = [{ x: 850, y: -50 }, { x: 920, y: 50 }];
+    const got = [];
+    for (const where of ['참조', '참조 안의 블록'] as const)
+      for (const inverted of [false, true]) {
+        const open = await clipped(where, rect, inverted);
+        const shut = await clipped(where, rect, inverted, line(inverted ? 925 : 915, -40, inverted ? 925 : 915, 40));
+        const right = { x: inverted ? 930 : 910, y: 10 };
+        got.push([hover(open, { x: 880, y: 10 }).rows.sort(), numbers(await press(open, { x: 880, y: 10 })), hover(open, right).rows, numbers(await press(open, right)), hover(open, { x: 940, y: 10 }).rows, hover(shut, right).rows.sort(), numbers(await press(shut, right))]);
+      }
+    const mm = (...v: number[]) => v.map((q) => `${q.toFixed(6)} mm`);
+    // 차례로: 왼쪽 방의 사이 거리와 넓이, 오른쪽 방(세로 벽이 하나뿐)의 사이 거리와 누른 값, 오른쪽 벽, 선으로 막은 뒤의 오른쪽 방
+    const kept = [mm(40, 80), [3200, 240], mm(80), [80], [], mm(15, 80), [1200, 190]];
+    const flipped = [[], [], mm(80), [80], ['길이 = 80.000000 mm'], mm(15, 80), [1200, 190]];
+    expect(got).toEqual([kept, flipped, kept, flipped]);
+  });
+
+  it('다각형으로 자른 뷰포트: 다 보이는 방만 넓이를 재고, 가려진 벽까지는 재지 않는다', async () => {
+    const run = async (pts: XY[]) => {
+      const rim = lw(pts.map(([x, y]): XY => [at(x, y).x, at(x, y).y]), true);
+      const h = paperApp((d) => {
+        layered(d);
+        put(d, MODEL_SPACE, ...room());
+        put(d, PAPER_SPACE, rim);
+        vps(d, { clipBoundary: rim.handle });
+      });
+      await start(h);
+      return [at(390, 10), at(410, 10)].map((p) => hover(h, p).rows.sort()).concat([numbers(await press(h, at(390, 10))).map(String), numbers(await press(h, at(410, 10))).map(String)]);
+    };
+    const mm = (...v: number[]) => v.map((q) => `${q.toFixed(6)} mm`);
+    // 왼쪽 방(20 × 40)만 모두 보이고 오른쪽 방은 x = 415에서 잘린다
+    expect(await run([[370, -30], [415, -30], [415, 30], [370, 30]])).toEqual([mm(20, 40), mm(40), ['800', '120'], ['40']]);
+    // 오른쪽 위로 비스듬히 자르면 오른쪽 방의 한 귀가 잘린다: (410, 10)에서 네 벽은 모두 보인다
+    expect(await run([[370, -30], [430, -30], [430, 5], [405, 30], [370, 30]])).toEqual([mm(20, 40), mm(20, 40), ['800', '120'], ['20', '40']]);
   });
 });
 
