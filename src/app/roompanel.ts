@@ -81,7 +81,7 @@ const STYLE = `
 .rm-acts button:disabled{opacity:.5;cursor:default}
 .rm-panel button:focus-visible,.rm-panel input:focus-visible,.rm-panel select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 @media (pointer:coarse){.rm-head button,.rm-row button{min-width:40px;min-height:40px}.rm-row .sub button{min-width:0;min-height:32px}.rm-row input,.rm-set select,.rm-past select,.rm-set input:not([type=checkbox]){min-height:36px}.rm-acts button,.rm-note button,.rm-set button,.rm-past button,.rm-rule,.rm-check{min-height:40px}}
-@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}.rm-panel.rm-adding.rm-whole.rm-ruled{height:clamp(216px,37%,258px)}.rm-panel.rm-adding.rm-whole:not(.rm-setting):has(.rm-past[data-mode=past]:not([hidden])){height:clamp(216px,44%,300px);max-height:none}.rm-panel.rm-setting,.rm-panel.rm-adding.rm-whole.rm-setting{height:auto;max-height:56%}}
+@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}.rm-panel.rm-adding.rm-whole.rm-ruled{height:clamp(216px,37%,258px)}.rm-panel.rm-adding.rm-whole:not(.rm-setting):has(.rm-past[data-mode=past]:not([hidden])){height:clamp(216px,44%,300px);max-height:none}.rm-panel.rm-setting,.rm-panel:not(.rm-adding):has(.rm-past[data-mode=past]:not([hidden])),.rm-panel.rm-adding.rm-whole.rm-setting{height:auto;max-height:56%}}
 @media (max-height:479.98px) and (min-width:600px){.rm-panel{top:4px;right:4px;width:280px;max-height:calc(100% - 8px)}.rm-panel.rm-adding.rm-whole{height:calc(100% - 8px)}
  div:has(> .drawing > .rm-panel:not([hidden])) .mview-card{right:292px}div:has(> .drawing > .rm-panel.rm-whole:not([hidden])) .cmdline{width:calc(100% - 288px)}}
 `;
@@ -98,6 +98,7 @@ function ensureStyle(): void {
  * 휴대폰에서 방을 이어 누르는 동안(rm-adding)은 판의 크기를 그대로 두고 단추를 감춘다: 줄이 쌓일 때마다 판이 자라면 다음 방을 누르던 손가락 밑에
  * 「모두 지우기」가 온다. 저장 · 되돌리기 · 종료는 아래의 카드에 있다. 목록이 빌 때만 나오는 「앞 목록 가져오기」와 「지운 목록 되살리기」(keep)는
  * 그때가 쓸 때이므로 남긴다(779차). 견주는 띠의 단추도 이때 감춰 달라진 방의 줄을 보이고, 쓸지 물을 때는 설명 글을 감춰 답할 단추를 보인다
+ * 세운 휴대폰에서 앞 목록과 견준 판은 조금 더 높다(782차): 견준 까닭의 글이 길어지면 그 아래의 방 줄이 하나도 보이지 않았다
  * 눕힌 휴대폰에서 명령이 끝나면 판이 통째로 굴러간다(782차): 합계와 단추가 낮은 판을 다 채워, 줄과 앞 목록의 띠가 높이 0으로 눌려 보이지 않았다
  */
 const SMALL = '@media (max-width:599.98px),(max-height:479.98px){.rm-panel.rm-adding .rm-acts:not(:has(.keep)),.rm-panel.rm-adding .rm-acts>:not(.keep),.rm-panel.rm-adding .rm-past[data-mode=past] .rm-btns,.rm-panel:has(.rm-past:is([data-mode=ask],[data-mode=pick]):not([hidden])) .rm-sum{display:none}.rm-panel.rm-adding .rm-scroll:has(.rm-row,.rm-past:not([hidden])){flex:1}}@media (max-height:479.98px){.rm-panel.rm-setting .rm-sum{display:none}.rm-panel:not(.rm-adding){overflow-y:auto;scroll-padding-top:50px}.rm-panel:not(.rm-adding)>*{flex-shrink:0}.rm-panel:not(.rm-adding) .rm-head{position:sticky;top:0;z-index:1;background:var(--bg-panel)}}';
