@@ -136,9 +136,9 @@ const RAY_DIRS = [0.1234, 1.9017, 3.7311, 5.1029, 0.7731, 2.6517, 4.3301, 5.8813
  * 점에서 반직선을 쏴 만나는 조각들(가까운 순). 점이 경계 위면 'on'.
  * 꼭짓점을 지나거나 스치면 다른 방향으로 다시 쏜다.
  */
-function castRay(g: Graph, x: number, y: number, eps: number, only?: readonly number[]): Hit[] | 'on' | null {
+function castRay(g: Graph, x: number, y: number, eps: number, only?: readonly number[], dirs: readonly number[] = RAY_DIRS): Hit[] | 'on' | null {
   const count = only ? only.length : g.pieces.length;
-  for (const a of RAY_DIRS) {
+  for (const a of dirs) {
     const dx = Math.cos(a);
     const dy = Math.sin(a);
     const hits: Hit[] = [];
@@ -278,15 +278,28 @@ function contourOf(g: Graph, info: CompInfo, eps: number): Loop[] {
   const b = info.box;
   const w = b.maxX - b.minX;
   const h = b.maxY - b.minY;
-  for (const f of [0.5137, 0.3711, 0.6829, 0.2203, 0.8117]) {
-    const x = b.minX - Math.max(w, h, eps * 1e3) * 0.25;
-    const y = b.minY + h * f;
-    const hits = castRay(g, x, y, eps, info.pieces);
-    if (!hits || hits === 'on' || !hits.length) continue;
+  const FROM = [0.5137, 0.3711, 0.6829, 0.2203, 0.8117];
+  const x = b.minX - Math.max(w, h, eps * 1e3) * 0.25;
+  /** 바깥의 점에서 쏘아 처음 만난 조각의 바깥 쪽 고리들 */
+  const outside = (f: number, dirs?: readonly number[]): Loop[] | null => {
+    const hits = castRay(g, x, b.minY + h * f, eps, info.pieces, dirs);
+    if (!hits || hits === 'on' || !hits.length) return null;
     const hit = hits[0]!;
     const walk = g.walk(hit.left ? hit.piece * 2 : hit.piece * 2 + 1);
-    if (!walk.length) continue;
-    return splitWalk(g, walk).filter((l) => l.area < 0);
+    return walk.length ? splitWalk(g, walk).filter((l) => l.area < 0) : null;
+  };
+  for (const f of FROM) {
+    const got = outside(f);
+    if (got) return got;
+  }
+  // 길고 납작한 것(폭이 높이의 30배쯤 되는 외딴 벽)은 정한 방향의 반직선이 모두 비켜 간다: 그 선 위의 점을 겨눈다(778차)
+  for (const i of info.pieces.slice(0, 8)) {
+    const { xs, ys } = g.pieces[i]!;
+    const k = (xs.length - 1) >> 1;
+    for (const f of FROM) {
+      const got = outside(f, [Math.atan2(ys[k]! + (ys[k + 1]! - ys[k]!) * f - (b.minY + h * f), xs[k]! + (xs[k + 1]! - xs[k]!) * f - x)]);
+      if (got) return got;
+    }
   }
   return [];
 }
