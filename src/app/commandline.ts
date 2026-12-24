@@ -221,8 +221,26 @@ export class CommandLine {
 
   toggleHistory(): void {
     this.hist.classList.toggle('expanded');
+    this.toEnd();
+  }
+
+  /** 기록 칸을 맨 아래로 굴렸을 때의 자리. 지금 자리가 이와 다르면 사용자가 지난 줄을 보는 중이다 */
+  private endTop = 0;
+  private settling = false;
+  private toEnd(): void {
     this.hist.scrollTop = this.hist.scrollHeight;
+    this.endTop = this.hist.scrollTop;
     this.measure();
+  }
+  /** 새 줄을 보이게 굴린다. 화면 번역(i18n.ts의 관찰자)은 붙인 줄의 글을 이 차례가 끝난 뒤에 바꾸므로, 길어진 끝 줄이 칸 밑으로 숨지 않게 그다음에 한 번 더(781차) */
+  private follow(): void {
+    this.toEnd();
+    if (this.settling) return;
+    this.settling = true;
+    queueMicrotask(() => {
+      this.settling = false;
+      if (this.hist.scrollTop === this.endTop) this.toEnd();
+    });
   }
 
   /** 기록 칸을 맨 아래로 굴렸을 때의 보이는 높이(404차 — keepEnd가 크기 바뀜 앞의 높이로 견준다) */
@@ -241,8 +259,8 @@ export class CommandLine {
   keepEnd(): void {
     const h = this.hist;
     const end = this.lastOnly || h.scrollTop + this.histClient >= h.scrollHeight - 2;
-    this.measure();
-    if (end) h.scrollTop = h.scrollHeight;
+    if (end) this.toEnd();
+    else this.measure();
   }
 
   /** 출력을 지켜보는 고리(스크립트 실행기가 오류 출력을 알아챈다). text는 표시를 뺀 글, shown은 표시를 둔 글(다시 찍을 때 — 107차) */
@@ -298,8 +316,7 @@ export class CommandLine {
     }
     this.hist.append(div);
     while (this.hist.childElementCount > 400) this.hist.firstElementChild?.remove();
-    this.hist.scrollTop = this.hist.scrollHeight;
-    this.measure();
+    this.follow();
     // 같은 틱에 같은 소식을 알림 줄로도 띄우는 곳(열기·받기 실패·LISP 알림 등)이 거듭 읽히지 않게 알린다(356차 — ui/dom.ts noteLogged)
     noteLogged(this.el);
   }

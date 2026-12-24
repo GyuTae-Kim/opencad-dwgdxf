@@ -453,10 +453,10 @@ export class RoomPanel {
     const btn = (label: string, onclick: () => void): HTMLElement => h('button', { type: 'button', onclick }, label);
     let kids: Node[];
     if (mode === 'ask') {
-      const { rec, why } = offer!;
+      const { rec, why, lost } = offer!;
       kids = [
         h('p', {}, h('b', {}, '앞 목록을 쓸까요?'), ' ', ...tag(rec), ' · ', `방 ${rec.rooms.length}곳`),
-        h('p', {}, ASK[why!]),
+        lost ? h('p', { class: 'why' }, LOST[lost]) : h('p', {}, ASK[why!]),
         h('div', { class: 'rm-btns' }, btn('이 목록 쓰기', () => void (l.offer === offer && rooms.adopt(l, offer!))), btn('쓰지 않기', () => ((l.offer = null), this.render(l)))),
       ];
     } else if (mode === 'pick') {
@@ -476,7 +476,10 @@ export class RoomPanel {
       kids = [
         h('p', {}, h('b', {}, '앞 목록'), ' ', ...tag(past!)),
         h('p', {}, ...counts),
+        // 눕힌 휴대폰의 낮은 판에는 셋째 줄까지만 보인다: 돌려 견준 것은 합계보다 먼저
+        ...(past!.to.r ? [h('p', {}, turnText(past!.to.r))] : []),
         ...(both.n ? [h('p', {}, '견준 방 합계', ' ', own(`${area(both.was)} → ${area(both.now)} (${diffText(both.was, both.now, u)})`))] : []),
+        ...(past!.lost ? [h('p', { class: 'why' }, LOST[past!.lost])] : []),
         ...(fit ? [h('p', fit === 'units' ? { class: 'why' } : {}, FIT[fit])] : []),
         ...(rooms.counts(l).has('rule') ? [h('p', {}, '앞에는 막히지 않은 벽 끝을 막지 않고 재어 벽 속까지 든 값이었습니다. 지금은 벽 속을 뺍니다.')] : []),
         ...(rooms.otherRule(l) ? [h('p', { class: 'why' }, '앞 값은 벽이나 막을 틈을 다르게 고르고 잰 것입니다.')] : []),
@@ -677,6 +680,17 @@ const FIT = {
   scaled: '도면의 크기가 바뀌어 맞춰 견줬습니다.',
   units: '그림의 크기와 도면의 단위가 어긋나게 바뀌었습니다. 도면의 단위를 확인하십시오.',
 };
+/** 돌아가거나 뒤집힌 듯한 판을 따라가지 않은 까닭 */
+const LOST = {
+  vague: '도면이 돌아간 것으로 보이지만, 같은 모양의 방이 되풀이되어 어느 방이 어느 방인지 알 수 없어 따라가지 않았습니다.',
+  flip: '도면이 거울처럼 뒤집힌 것으로 보입니다. 뒤집힌 판의 방은 따라가지 않습니다.',
+};
+/** 앞 판을 몇 도 돌려 견줬는지. 각은 소수 둘째 자리까지, 끝의 0은 적지 않는다 */
+export function turnText(r: number): string {
+  if (Math.abs(r) === 180) return '앞 판을 180° 돌려 견줬습니다.';
+  const text = decimalText(Math.abs(r), 2).replace(/[.,]?0+$/, '');
+  return r > 0 ? uiFill('앞 판을 시계 반대 방향으로 {0}° 돌려 견줬습니다.', text) : uiFill('앞 판을 시계 방향으로 {0}° 돌려 견줬습니다.', text);
+}
 /** 늘거나 준 넓이와 백분율. 적은 글이 아니라 셈한 값의 차이다 */
 function diffText(was: number, now: number, u: RoomUnits): string {
   const d = now - was;

@@ -17,6 +17,7 @@ import { blockStamp } from '../core/blockstamp';
 import { toCsv } from '../edit/extract';
 import { escapeMText } from '../edit/field/evaluate';
 import { pathLength } from '../edit/geom/curve';
+import { affinePiece } from '../edit/geom/placed';
 import type { Box } from '../edit/geom/math';
 import { emptyBox, growBox } from '../edit/geom/math';
 import type { EditOp } from '../edit/session';
@@ -40,8 +41,8 @@ import { Placed, QuickLook, type Region, insideOf, ringOf } from './quickmeasure
 import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
 import { type KeptList, type KeptRoom, type Past, STAY, dropList, keptLists, markOf, newUid, packList, putList, sameFile, sliced } from './roomkeep';
-import { RoomPanel } from './roompanel';
-import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf } from './roompast';
+import { RoomPanel, turnText } from './roompanel';
+import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
 import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
 import { type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
 import { type RoomRule, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf, shutsEnds } from './roomrule';
@@ -146,15 +147,22 @@ function movedBox(a: Box, b: Box, d: Pt): boolean {
   return [a.minX + d.x - b.minX, a.maxX + d.x - b.maxX, a.minY + d.y - b.minY, a.maxY + d.y - b.maxY].every((q) => Math.abs(q) <= slack);
 }
 
-const coverOf = ({ loops }: Region): Box => {
+/** 바깥 고리를 두른 네모. deg를 주면 -deg도 돌린 고리의 것 */
+const coverOf = ({ loops }: Region, deg = 0): Box => {
   const cover = emptyBox();
+  const [c, s] = turnOf(deg);
   for (const pc of loops[0]!) {
-    const { box: b } = extentOfPiece(pc);
+    const { box: b } = extentOfPiece(deg ? affinePiece(pc, [c, -s, s, c, 0, 0]) : pc);
     growBox(cover, b.minX, b.minY);
     growBox(cover, b.maxX, b.maxY);
   }
   return cover;
 };
+/** 한 도면의 방은 모두 같은 각으로 견주므로 마지막 각의 것만 남긴다 */
+function turnedOf(r: Region): (deg: number) => Box {
+  let last: [number, Box] | null = null;
+  return (deg) => (last?.[0] === deg ? last : (last = [deg, coverOf(r, deg)]))[1];
+}
 /** 줄마다 까닭을 따로 말하는 고르기 */
 const LOOSE = { isles: true, gap: 0, ends: 'sure' } as const;
 
@@ -162,6 +170,7 @@ export interface Measured {
   region: Region;
   box: Box;
   cover: Box;
+  turned: NowRoom['turned'];
   rings: Pt[][];
   inside: (p: Pt) => boolean;
   /** 벽 끝을 막지 않고 잰 모양. 막은 것이 없으면 null */
@@ -295,7 +304,7 @@ export class Rooms {
       const rough = emptyBox();
       for (const q of ringOf(region.loops[0]!, size / 4000)) growBox(rough, q.x, q.y);
       const { bare } = region;
-      return { region, bare: bare ? shapeOf(bare, coverOf(bare)) : null, box: rough, cover: coverOf(region), rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
+      return { region, bare: bare ? shapeOf(bare, coverOf(bare), turnedOf(bare)) : null, box: rough, cover: coverOf(region), turned: turnedOf(region), rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
     };
   }
 
@@ -310,7 +319,7 @@ export class Rooms {
 
   read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
     const { a, per, isles, loops, openings = [], jambs = [], doubts = [], vague } = m.region;
-    [r.box, r.cover, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
+    [r.box, r.cover, r.turned, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.turned, m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
     r.unitless = vague === 'unit';
     r.out = r.isle ?? l.rule.isles;
     const found = this.nameIn(l, m, picker, r.out, r.seed);
@@ -328,7 +337,7 @@ export class Rooms {
 
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -635,17 +644,17 @@ export class Rooms {
     if (!q || this.app.active !== l.st) return false;
     // 그 사이 명령이 이 도면의 목록을 찾아 폈거나 방을 눌렀다
     if (l.rooms.length) return true;
-    await this.adopt(l, { rec, to: q.to, space: q.space, own: ownList(l.st, rec, q), why: null });
+    await this.adopt(l, { rec, to: q.to, space: q.space, own: ownList(l.st, rec, q), why: null, ...(q.lost ? { lost: q.lost } : {}) });
     return true;
   }
 
-  /** 앞 도면을 어떻게 맞춰 견줬는지: 옮김 · 크기 맞춤 · 그림의 크기와 단위가 어긋남 */
+  /** 앞 도면을 어떻게 맞춰 견줬는지: 옮김 · 크기 맞춤 · 그림의 크기와 단위가 어긋남. 돌린 각과 따라가지 않은 까닭은 따로 적는다 */
   fit(l: RoomList): 'moved' | 'scaled' | 'units' | null {
     const { past } = l;
     if (!past) return null;
     const { s, x, y } = past.to;
     if (Math.abs(this.scale(l, past) / s - 1) > 1e-6) return 'units';
-    return Math.abs(s - 1) > 1e-6 ? 'scaled' : x || y ? 'moved' : null;
+    return Math.abs(s - 1) > 1e-6 ? 'scaled' : (x || y) && !past.to.r && !past.lost ? 'moved' : null;
   }
 
   /** 견주기를 끝낸다: 목록과 지금 값은 남고 앞 값만 지운다 */
@@ -706,6 +715,7 @@ export class Rooms {
     ctx.print(uiFill('{0}({1})에서 잰 방 {2}곳을 지금 도면으로 다시 쟀습니다.', ft(rec.name), recentTimeLabel(rec.time, Date.now()), String(rec.rooms.length)), 'res');
     if (l.sames) ctx.print('앞에 잰 값과 모두 같습니다.', 'res');
     if (!l.past) return;
+    if (l.past.to.r) ctx.print(turnText(l.past.to.r), 'res');
     // 이 파일에서 잰 값과는 같아도 판은 앞 판과 견준다: 무엇과 견준 수인지 이름을 붙인다
     const which = l.sames ? `${uiText('앞 목록')} ${ft(l.past.name)} · ` : '';
     ctx.print(which + [...this.counts(l)].map(([v, n]) => `${uiText(VERDICTS[v])} ${n}`).join(' · '), 'res');

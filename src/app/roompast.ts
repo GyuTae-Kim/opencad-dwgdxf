@@ -8,6 +8,8 @@
  *  - 달라짐: 이름이 같고 자리가 겹치는데 모양이 다르다. 양쪽에 이름이 없으면 네모가 절반 넘게 겹칠 때만
  *  - 재는 법이 달라짐: 앞에는 마구리 없는 벽 끝을 막지 않고 쟀고(779차까지), 지금도 막지 않고 재면 앞과 같다. 도면은 그대로인데 벽 속을 빼 넓이가 준 것이다
  *  - 다른 방으로 보임: 그 밖의 닫힌 자리. 앞 값과 지금 값을 견주지 않고 따로 적는다. 사용자가 같은 방이라고 하면 「달라짐」이 된다
+ *
+ * 돌린 판(781차)은 지금 방을 앞 도면의 축으로 돌려 놓고 네모를 견준다. 비스듬히 돌린 방의 네모는 앞 네모를 돌린 것과 다르기 때문이다
  */
 import type { ExtractResult } from '../edit/extract';
 import { type Box, emptyBox, growBox } from '../edit/geom/math';
@@ -15,8 +17,24 @@ import type { KeptRoom, Shift } from './roomkeep';
 import { type RoomUnits, exact, toM2 } from './rooms';
 import type { Pt } from './view';
 
-export const shiftPt = ({ s, x, y }: Shift, p: Pt): Pt => ({ x: p.x * s + x, y: p.y * s + y });
-export const shiftBox = ({ s, x, y }: Shift, b: Box): Box => ({ minX: b.minX * s + x, minY: b.minY * s + y, maxX: b.maxX * s + x, maxY: b.maxY * s + y });
+/** 도(반시계)의 cos과 sin. 90°의 배수는 꼭 맞는 수 */
+export const turnOf = (deg: number): readonly [number, number] => (deg % 90 ? [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)] : ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[(deg / 90) & 3]!);
+
+export function shiftPt({ s, x, y, r }: Shift, p: Pt): Pt {
+  if (!r) return { x: p.x * s + x, y: p.y * s + y };
+  const [c, n] = turnOf(r);
+  return { x: (p.x * c - p.y * n) * s + x, y: (p.x * n + p.y * c) * s + y };
+}
+/** 옮긴 네모. 돌렸으면 돌린 네모를 두른 네모 */
+export function shiftBox(t: Shift, b: Box): Box {
+  if (!t.r) return { minX: b.minX * t.s + t.x, minY: b.minY * t.s + t.y, maxX: b.maxX * t.s + t.x, maxY: b.maxY * t.s + t.y };
+  const out = emptyBox();
+  for (const [x, y] of [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]] as const) {
+    const q = shiftPt(t, { x, y });
+    growBox(out, q.x, q.y);
+  }
+  return out;
+}
 
 /** 견주는 이름: 전각과 반각 · 빈칸 · 대소문자를 가리지 않는다 */
 export const nameKey = (s: string): string => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
@@ -28,20 +46,33 @@ export interface NowRoom {
   full: number;
   /** 바깥 고리를 꼭 맞게 두른 네모 */
   cover: Box;
+  /** 바깥 고리를 -deg도 돌려 두른 네모: deg도 돌린 판에서 앞 도면의 축으로 본 것 */
+  turned: (deg: number) => Box;
   /** 도면에 적힌 이름 */
   drawn: string;
 }
 
-export const shapeOf = ({ a, loops, isles, per }: { a: number; per: number; isles: number; loops: readonly unknown[] }, cover: Box): Omit<NowRoom, 'drawn'> => ({ raw: a, isles: { n: loops.length - 1, a: isles }, full: per, cover });
+export const shapeOf = ({ a, loops, isles, per }: { a: number; per: number; isles: number; loops: readonly unknown[] }, cover: Box, turned: NowRoom['turned']): Omit<NowRoom, 'drawn'> => ({ raw: a, isles: { n: loops.length - 1, a: isles }, full: per, cover, turned });
+
+/** 앞 방의 네모와 지금 방의 네모를 한 축에 놓은 것: 돌린 판이면 앞 도면의 축 */
+export function facing(was: Box, now: Pick<NowRoom, 'cover' | 'turned'>, t: Shift): [Box, Box] {
+  if (!t.r) return [shiftBox(t, was), now.cover];
+  return [shiftBox({ s: t.s, ...shiftPt({ s: 1, x: 0, y: 0, r: -t.r }, t) }, was), now.turned(t.r)];
+}
 
 const near = (a: number, b: number, k: number): boolean => Math.abs(a - b) <= k * Math.max(Math.abs(a), Math.abs(b));
 const sideOf = (b: Box): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
 
+/** 놓인 자리와 방향은 보지 않고 넓이 · 둘레 · 안쪽 도형이 같은지. s = 앞 도면의 1이 지금 얼마인지 */
+export function sameSize(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, s: number): boolean {
+  const k = s * s;
+  return was.isles.n === now.isles.n && near(was.raw * k, now.raw, 1e-6) && near(was.full * s, now.full, 1e-6) && Math.abs(was.isles.a * k - now.isles.a) <= 1e-6 * now.raw;
+}
+
 /** 옮긴 자리에 같은 모양이 있는지. 네모는 크기의 1/4000까지(타원과 스플라인의 네모는 꺾은선으로 어림한 것이다) */
 export function sameShape(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, t: Shift): boolean {
-  const k = t.s * t.s;
-  if (was.isles.n !== now.isles.n || !near(was.raw * k, now.raw, 1e-6) || !near(was.full * t.s, now.full, 1e-6) || Math.abs(was.isles.a * k - now.isles.a) > 1e-6 * now.raw) return false;
-  const [b, c] = [shiftBox(t, was.box), now.cover];
+  if (!sameSize(was, now, t.s)) return false;
+  const [b, c] = facing(was.box, now, t);
   const slack = 2.5e-4 * sideOf(c) + 1e-11 * Math.max(Math.abs(c.maxX), Math.abs(c.maxY), Math.abs(c.minX), Math.abs(c.minY));
   return [b.minX - c.minX, b.minY - c.minY, b.maxX - c.maxX, b.maxY - c.maxY].every((d) => Math.abs(d) <= slack);
 }
@@ -84,7 +115,7 @@ export function judge(was: KeptRoom, now: NowRoom, t: Shift, scale: number, sure
     return named || !b ? 'same' : 'renamed';
   }
   if (sure) return 'changed';
-  const { union, small } = overlap(shiftBox(t, was.box), now.cover);
+  const { union, small } = overlap(...facing(was.box, now, t));
   if (!named) return 'other';
   return union >= 0.5 || (b !== '' && small >= 0.9) ? 'changed' : 'other';
 }

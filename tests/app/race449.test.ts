@@ -189,6 +189,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 그 하나는 여러 명령이 함께 기다리는 찾기: 그만두고 다시 부르면 이어 기다리고, 그사이 도면을 고쳤으면 새로 찾으며, 늦게 끝난 옛 찾기는 새 찾기의 자리를 비우지 않는다
   'src/app/roomcmd.ts': 7,
   'src/app/roompanel.ts': 1,
+  // 781차: 몇 도 돌아간 판인지 찾으며 방을 재다가 화면을 그릴 틈. 간직한 목록을 대어 보는 길(roomcmd.ts recall) 안이라 그사이 그만두었거나 도면을 고쳤으면 그쪽이 버린다
+  'src/app/roomturn.ts': 3,
   'src/app/save.ts': 2,
   // 공유용 HTML로 저장: 누를 때 공유 모듈 받기(받는 동안 도면을 바꾸거나 닫을 수 있다 — 대상 도면·이름은 그 앞에 정하고 상자 뒤 도면이 아직 있는지 본다, 아래 막는 꼴)
   'src/app/sharehtml.ts': 1,
@@ -244,7 +246,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 128(38파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 131(39파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -264,7 +266,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 128 || Object.keys(seen).length !== 38) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 128·38)`);
+    if (total !== 131 || Object.keys(seen).length !== 39) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 131·39)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

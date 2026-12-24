@@ -36,11 +36,13 @@ export function markOf(st: DocState): string {
 export const ROOMS_KEY = 'opencad.rooms.v1';
 export const KEEP_LIMIT = 2_000_000;
 
-/** 배율과 옮김: q = s · p + (x, y) */
+/** 배율과 돌림과 옮김: q = s · R(r) · p + (x, y) */
 export interface Shift {
   s: number;
   x: number;
   y: number;
+  /** 돌린 각(도, 반시계가 +, -180 ~ 180). 돌리지 않았으면 없다(781차) */
+  r?: number;
 }
 export const STAY: Shift = { s: 1, x: 0, y: 0 };
 
@@ -85,6 +87,8 @@ export interface Past {
   rooms: KeptRoom[];
   /** 앞 도면의 자리에서 지금 도면의 자리로 */
   to: Shift;
+  /** 돌아가거나 뒤집힌 판으로 보이지만 따라가지 않은 까닭. 간직하지 않는다 */
+  lost?: 'vague' | 'flip';
 }
 
 export interface KeptList extends Omit<Past, 'to'> {
@@ -160,7 +164,7 @@ export function packList(l: KeptList): Raw {
   const { past, table } = l;
   return {
     id: l.id, mark: l.mark, space: l.space, ...(l.layout ? { layout: l.layout } : {}), ...(l.bounds ? { bounds: packBox(l.bounds) } : {}), ...(table ? { table: [table.handle, table.pyeong, ...table.words] } : {}),
-    ...packPast(l), ...(past ? { past: { ...packPast(past), to: [past.to.s, past.to.x, past.to.y] } } : {}),
+    ...packPast(l), ...(past ? { past: { ...packPast(past), to: [past.to.s, past.to.x, past.to.y, ...(past.to.r ? [past.to.r] : [])] } } : {}),
   };
 }
 export function readList(v: unknown): KeptList | null {
@@ -168,11 +172,12 @@ export function readList(v: unknown): KeptList | null {
   const own = readPast(v);
   if (!own) return null;
   const { table: t, past } = v;
-  const was = isObj(past) && nums(past.to, 3) && past.to[0]! > 0 ? readPast(past) : null;
+  const to = isObj(past) && (nums(past.to, 3) || nums(past.to, 4)) ? past.to : null;
+  const was = to && to[0]! > 0 ? readPast(past as Raw) : null;
   return {
     ...own, id: text(v.id), mark: text(v.mark), space: text(v.space), layout: text(v.layout), bounds: nums(v.bounds, 4) ? box(v.bounds) : null,
     table: Array.isArray(t) && text(t[0]) ? { handle: text(t[0]), pyeong: t[1] === true, words: t.slice(2).map(text) } : null,
-    past: was && { ...was, to: { s: (past as { to: number[] }).to[0]!, x: (past as { to: number[] }).to[1]!, y: (past as { to: number[] }).to[2]! } },
+    past: was && { ...was, to: { s: to![0]!, x: to![1]!, y: to![2]!, ...(to![3] ? { r: to![3] } : {}) } },
   };
 }
 
