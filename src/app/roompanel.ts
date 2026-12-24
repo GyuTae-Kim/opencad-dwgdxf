@@ -2,15 +2,16 @@
  * 방 면적표의 목록 판과 도면 위의 그림(777차). 셈과 도면 고치기는 roomcmd.ts에 있다.
  * 판은 도면 칸 위에 떠 있고 명령이 끝나도 남는다(닫거나 목록을 비우면 닫힌다). 줄을 누르면 그 방이 보인다.
  * 키보드: Tab으로 줄의 번호 · 이름 · 지우기에 닿고 위아래 화살표는 같은 칸의 다음 줄로, 번호에서 Delete는 그 줄을 지운다. 이름에서 Enter는 다음 줄의 이름으로,
- * Esc는 고치던 이름을 되돌린다. 그 밖의 Esc는 도는 명령을 끝내고, 명령이 없으면 판을 닫는다
+ * Esc는 고치던 이름을 되돌린다. 펼친 설정(roomset.ts)에서 Esc는 설정을 접는다. 그 밖의 Esc는 도는 명령을 끝내고, 명령이 없으면 판을 닫는다
  */
 import { MODEL_SPACE } from '../core/model';
-import { INSUNITS_NAMES, unitAbbr } from '../core/units';
 import type { App } from './app';
 import { uiText } from './i18n-text';
 import { coverBoxes } from './overlay-place';
 import type { Room, RoomList, Rooms } from './roomcmd';
-import { UNIT_CHOICES, areaTexts, lengthTexts, totalOf } from './rooms';
+import { isPlain, ruleNames } from './roomrule';
+import { type RoomUnits, areaTexts, lengthOf, lengthTexts, totalOf } from './rooms';
+import { RoomSettings } from './roomset';
 import { type ViewportXf, viewportXf } from './scene';
 import { closeOnBack, h, toast } from './ui/dom';
 import { icon } from './ui/icons';
@@ -23,11 +24,27 @@ const STYLE = `
 .rm-panel[hidden],.rm-panel [hidden]{display:none}
 .rm-head{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-bottom:1px solid var(--border)}
 .rm-head h2{flex:1;min-width:0;margin:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rm-head select{min-width:0;max-width:128px;min-height:28px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;font:inherit}
 .rm-head button,.rm-row button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:30px;padding:0 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .rm-head button:hover,.rm-row button:hover{background:var(--bg-hover)}
 .rm-head svg,.rm-row svg{width:18px;height:18px}
-.rm-head button[aria-expanded=true] svg{transform:rotate(90deg)}
+.rm-head .fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.rm-head .set[aria-expanded=true]{background:var(--accent-soft)}
+.rm-rule{display:block;width:100%;min-height:28px;padding:4px 10px;border:0;border-bottom:1px solid var(--border);background:var(--accent-soft);color:var(--text);font:inherit;font-size:11.5px;line-height:1.4;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.rm-set{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 10px 10px;border-bottom:1px solid var(--border)}
+.rm-set p:empty{display:none}
+.rm-set p{margin:2px 0 6px;color:var(--text-dim);font-size:11.5px;line-height:1.4}
+.rm-set .rm-bad{color:var(--danger)}
+.rm-field{display:flex;align-items:center;gap:8px;margin:4px 0}
+.rm-field>span:first-child{flex:1;min-width:0}
+.rm-set select,.rm-set input:not([type=checkbox]){box-sizing:border-box;min-height:28px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;font:inherit}
+.rm-field select{min-width:0;max-width:62%;padding:0 4px}
+.rm-field input{width:96px;padding:0 6px;text-align:end}
+.rm-set input[type=search]{width:100%;margin-top:6px;padding:0 6px}
+.rm-check{display:flex;align-items:center;gap:8px;min-height:28px;overflow-wrap:anywhere;cursor:pointer}
+.rm-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.rm-check span{min-width:0}
+.rm-legend{margin:8px 0 4px;font-weight:600}
+.rm-btns{display:flex;flex-wrap:wrap;gap:4px}
 .rm-list{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .rm-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 4px;padding:3px 4px;border-bottom:1px solid var(--border);cursor:pointer}
 .rm-row.on{background:var(--accent-soft)}
@@ -36,6 +53,7 @@ const STYLE = `
 .rm-row input:hover{border-color:var(--border-soft)}
 .rm-row input:focus{background:var(--bg-input);border-color:var(--accent)}
 .rm-row .big,.rm-sum b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rm-row .sub button{min-width:0;min-height:24px;padding:0 2px;font-size:inherit;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .rm-row .sub{grid-column:2 / -1;padding:0 6px 3px;color:var(--text-dim);font-size:11.5px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rm-row.bad .big{color:var(--text-dim);text-decoration:line-through}
 .rm-row.bad .why{color:var(--danger)}
@@ -43,15 +61,14 @@ const STYLE = `
 .rm-sum span,.rm-note{color:var(--text-dim)}
 .rm-note{border-top:1px solid var(--border)}
 .rm-acts{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 8px}
-.rm-acts button,.rm-note button{min-height:30px;padding:2px 9px;border:1px solid var(--border-soft);border-radius:4px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
-.rm-acts button:hover,.rm-note button:hover{background:var(--bg-hover)}
+.rm-acts button,.rm-note button,.rm-set button{min-height:30px;padding:2px 9px;border:1px solid var(--border-soft);border-radius:4px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.rm-acts button:hover,.rm-note button:hover,.rm-set button:hover{background:var(--bg-hover)}
 .rm-acts button:disabled{opacity:.5;cursor:default}
 .rm-panel button:focus-visible,.rm-panel input:focus-visible,.rm-panel select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-@media (pointer:coarse){.rm-head button,.rm-row button{min-width:40px;min-height:40px}.rm-row input,.rm-head select{min-height:36px}.rm-acts button,.rm-note button{min-height:40px}}
-@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}}
+@media (pointer:coarse){.rm-head button,.rm-row button{min-width:40px;min-height:40px}.rm-row .sub button{min-width:0;min-height:32px}.rm-row input,.rm-set select,.rm-set input:not([type=checkbox]){min-height:36px}.rm-acts button,.rm-note button,.rm-set button,.rm-rule,.rm-check{min-height:40px}}
+@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}.rm-panel.rm-adding.rm-whole.rm-ruled{height:clamp(216px,37%,258px)}.rm-panel.rm-setting,.rm-panel.rm-adding.rm-whole.rm-setting{height:auto;max-height:56%}}
 @media (max-height:479.98px) and (min-width:600px){.rm-panel{top:4px;right:4px;width:280px;max-height:calc(100% - 8px)}.rm-panel.rm-adding.rm-whole{height:calc(100% - 8px)}
- div:has(> .drawing > .rm-panel:not([hidden])) .mview-card{right:292px}
- .rm-head select{max-width:92px}}
+ div:has(> .drawing > .rm-panel:not([hidden])) .mview-card{right:292px}}
 `;
 
 function ensureStyle(): void {
@@ -66,7 +83,7 @@ function ensureStyle(): void {
  * 휴대폰에서 방을 이어 누르는 동안(rm-adding)은 판의 크기를 그대로 두고 단추를 감춘다: 줄이 쌓일 때마다 판이 자라면 다음 방을 누르던 손가락 밑에
  * 「모두 지우기」가 온다. 저장 · 되돌리기 · 종료는 아래의 카드에 있다
  */
-const SMALL = '@media (max-width:599.98px),(max-height:479.98px){.rm-panel.rm-adding .rm-acts{display:none}.rm-panel.rm-adding .rm-list:not(:empty){flex:1}}';
+const SMALL = '@media (max-width:599.98px),(max-height:479.98px){.rm-panel.rm-adding .rm-acts{display:none}.rm-panel.rm-adding .rm-list:not(:empty){flex:1}}@media (max-height:479.98px){.rm-panel.rm-setting .rm-sum{display:none}}';
 
 /** 판의 입력이 도면 영역(그리기 · 확대)으로 새지 않게 */
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
@@ -93,8 +110,10 @@ export class RoomPanel {
   private sum!: HTMLElement;
   private note!: HTMLElement;
   private acts!: HTMLElement;
-  private unit!: HTMLSelectElement;
   private fold!: HTMLButtonElement;
+  private gear!: HTMLButtonElement;
+  private rule!: HTMLButtonElement;
+  private set!: RoomSettings;
 
   constructor(private readonly rooms: Rooms) {}
 
@@ -104,12 +123,13 @@ export class RoomPanel {
 
   private build(): HTMLElement {
     ensureStyle();
-    this.unit = h('select', { 'aria-label': '도면의 단위', title: '도면의 단위' });
-    this.unit.addEventListener('change', () => {
-      const l = this.rooms.current;
-      if (l) this.rooms.setUnit(l, this.unit.value === '' ? null : Number(this.unit.value));
+    this.set = new RoomSettings(this.rooms, () => {
+      this.setOpen(false);
+      void this.app.run('ROOMAREAS', 'W');
     });
-    this.fold = h('button', { type: 'button', title: '목록 접기', 'aria-label': '목록 접기', 'aria-expanded': 'true', html: icon('chevron'), onclick: () => this.setFold(!this.folded) });
+    this.gear = h('button', { type: 'button', class: 'set', title: '벽과 틈 설정', 'aria-label': '벽과 틈 설정', 'aria-expanded': 'false', html: icon('settings'), onclick: () => this.setOpen(!!this.set.el.hidden) });
+    this.rule = h('button', { type: 'button', class: 'rm-rule', title: '벽과 틈 설정', hidden: true, onclick: () => this.setOpen(true) });
+    this.fold = h('button', { type: 'button', class: 'fold', title: '목록 접기', 'aria-label': '목록 접기', 'aria-expanded': 'true', html: icon('chevron'), onclick: () => this.setFold(!this.folded) });
     this.listEl = h('div', { class: 'rm-list', role: 'list', 'aria-label': '방 목록' });
     this.sum = h('div', { class: 'rm-sum', role: 'status' });
     this.note = h('div', { class: 'rm-note', hidden: true });
@@ -118,7 +138,9 @@ export class RoomPanel {
     const el = h(
       'section',
       { class: 'rm-panel', 'aria-label': '방 면적표', hidden: true },
-      h('div', { class: 'rm-head' }, h('h2', {}, '방 면적표'), this.unit, this.fold, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
+      h('div', { class: 'rm-head' }, h('h2', {}, '방 면적표'), this.gear, this.fold, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
+      this.rule,
+      this.set.el,
       this.body,
       this.sum,
       this.note,
@@ -163,8 +185,20 @@ export class RoomPanel {
 
   private setFold(on: boolean): void {
     this.folded = on;
+    if (on) this.set.el.hidden = true;
     const l = this.rooms.current;
     if (l) this.render(l);
+  }
+
+  /** 설정을 펴고 접는다. 초점은 편 칸의 첫 자리로, 접으면 단추로 */
+  private setOpen(on: boolean): void {
+    const inside = this.set.el.contains(document.activeElement) || document.activeElement === this.rule;
+    this.set.el.hidden = !on;
+    if (on) this.folded = false;
+    const l = this.rooms.current;
+    if (l) this.render(l);
+    if (on) this.set.unit.focus();
+    else if (inside) this.gear.focus();
   }
 
   // --- 키 ---------------------------------------------------------------------
@@ -177,7 +211,8 @@ export class RoomPanel {
       ev.preventDefault();
       ev.stopPropagation();
       const was = l && line && this.rooms.find(l, line[0])?.name;
-      if (line && t === line[1].name && line[1].name.value !== was) line[1].name.value = was ?? '';
+      if (this.set.el.contains(t)) this.setOpen(false);
+      else if (line && t === line[1].name && line[1].name.value !== was) line[1].name.value = was ?? '';
       else if (this.app.busyCommand) this.app.cancel();
       else this.close();
       return;
@@ -249,7 +284,40 @@ export class RoomPanel {
 
   private why(l: RoomList, r: Room): string {
     if (r.state === 'same') return `${l.rooms.findIndex((k) => k.id === r.twin) + 1}번과 한 자리입니다`;
-    return r.state === 'cut' ? '둘레에 객체가 너무 많아 다시 재지 못했습니다' : r.state === 'open' ? '둘레가 닫혀 있지 않습니다' : '다시 재는 중입니다';
+    return r.state === 'cut' ? '둘레에 객체가 너무 많아 다시 재지 못했습니다' : r.state === 'open' ? (isPlain(l.rule) ? '둘레가 닫혀 있지 않습니다' : '지금 고른 벽으로는 둘레가 닫혀 있지 않습니다') : '다시 재는 중입니다';
+  }
+
+  /** 막은 자리와 안쪽 도형: 처음 값과 다른 것도, 줄마다 바꾸는 단추도 여기에 있다 */
+  private parts(l: RoomList, r: Room, u: RoomUnits): (Node | string)[] {
+    const out: (Node | string)[] = [];
+    if (r.openings.length) out.push(' · ', h('span', { class: 'shut' }, `열린 자리 ${r.openings.length}곳(${r.openings.map((o) => lengthTexts(lengthOf(o), u)[0]!).join(', ')})을 막음`));
+    if (r.isles.n) {
+      const area = areaTexts(r.isles.a, u)[0]!;
+      const flip = (ev: Event): void => {
+        ev.stopPropagation();
+        this.rooms.flipIsles(l, r.id);
+        this.lines.get(r.id)?.sub.querySelector('button')?.focus();
+      };
+      out.push(' · ', h('button', { type: 'button', title: '이 줄만 안쪽 도형을 빼거나 넣기', onclick: flip }, r.out ? `안쪽 도형 ${r.isles.n}개(${area})를 뺌` : `안쪽 도형 ${r.isles.n}개(${area})를 넣음`));
+    }
+    return out;
+  }
+
+  /** 처음 고르기와 다르면 머리 아래에 한 줄로 적는다 */
+  private drawRule(l: RoomList, u: RoomUnits): void {
+    const { rule } = l;
+    this.rule.hidden = isPlain(rule) || !this.set.el.hidden;
+    this.el!.classList.toggle('rm-ruled', !this.rule.hidden);
+    if (this.rule.hidden) return;
+    const names = ruleNames(rule, l.st.layers);
+    const list = names.length > 3 ? [own(names.slice(0, 2).join(', ')), ' ', `외 ${names.length - 2}개`] : [own(names.join(', '))];
+    const parts: (Node | string)[][] = [
+      ...(rule.layers.only ? [names.length ? ['벽으로 볼 도면층', ': ', ...list] : ['벽으로 볼 도면층이 없습니다.']] : names.length ? [['벽에서 뺀 도면층', ': ', ...list]] : []),
+      ...(rule.broken ? [] : [['끊긴 선은 벽이 아님']]),
+      ...(rule.gap ? [[`열린 자리 ${lengthTexts(rule.gap, u)[0]!}까지 막음`]] : []),
+      ...(rule.isles ? [] : [['안쪽 도형을 빼지 않음']]),
+    ];
+    this.rule.replaceChildren(...parts.flatMap((p, i) => (i ? [' · ', ...p] : p)));
   }
 
   /** wait = 아직 다 재지 못했다: 값을 보이지 않는다 */
@@ -258,14 +326,14 @@ export class RoomPanel {
     if (!this.el || !this.wanted(l)) return;
     this.el.hidden = false;
     const u = rooms.units(l);
-    const code = l.st.units.insunits;
-    const auto = code ? `${unitAbbr(code)} (도면 단위)` : '단위 없음';
-    const options = [h('option', { value: '' }, auto), ...UNIT_CHOICES.filter((c) => c !== code).map((c) => h('option', { value: c }, INSUNITS_NAMES[c]!.name))];
-    if (this.unit.dataset.of !== String(code)) this.unit.replaceChildren(...options);
-    this.unit.dataset.of = String(code);
-    this.unit.value = l.unit === null || l.unit === code ? '' : String(l.unit);
+    const setting = !this.set.el.hidden;
+    this.set.render(l);
+    this.drawRule(l, u);
     this.fold.setAttribute('aria-expanded', String(!this.folded));
-    this.listEl.hidden = this.acts.hidden = this.folded;
+    this.gear.setAttribute('aria-expanded', String(setting));
+    this.listEl.hidden = this.acts.hidden = this.folded || setting;
+    this.sum.hidden = setting && !l.rooms.length;
+    this.el.classList.toggle('rm-setting', setting);
     this.el.classList.toggle('rm-adding', app.busyCommand === 'ROOMAREAS');
     this.el.classList.toggle('rm-whole', !this.folded);
     const live = new Set(l.rooms.map((r) => r.id));
@@ -293,7 +361,7 @@ export class RoomPanel {
       const [big, ...rest] = areaTexts(r.a, u);
       const per = lengthTexts(r.per, u);
       q.big.textContent = wait ? '…' : big!;
-      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...(r.isles.n ? [' · ', `안쪽 도형 ${r.isles.n}개(${areaTexts(r.isles.a, u)[0]!})를 뺌`] : [])]));
+      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)]));
     });
     if (l.sel !== null) this.lines.get(l.sel)?.el.scrollIntoView?.({ block: 'nearest' });
     this.drawSum(l, wait);
@@ -312,7 +380,7 @@ export class RoomPanel {
     const { rooms, app } = this;
     const u = rooms.units(l);
     const rows = rooms.rows(l);
-    if (!l.rooms.length) this.tellSum(h('span', {}, ...(app.busyCommand ? ['방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.', ' ', '방 안의 닫힌 도형(기둥 · 가구)과 문이 도는 자리는 빼고 잽니다.'] : ['목록이 비어 있습니다.'])));
+    if (!l.rooms.length) this.tellSum(h('span', {}, ...(app.busyCommand ? ['방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.', ...(isPlain(l.rule) ? [' ', '방 안의 닫힌 도형(기둥 · 가구)과 문이 도는 자리는 빼고 잽니다.'] : [])] : ['목록이 비어 있습니다.'])));
     else if (wait) this.tellSum(h('span', {}, '다시 재는 중입니다'));
     else {
       const { a, per } = totalOf(rows);
@@ -320,14 +388,14 @@ export class RoomPanel {
       const left = l.rooms.length - rows.length;
       this.tellSum(
         `합계 ${rows.length}곳`, ' ', h('b', { translate: 'no' }, big!), ' ',
-        h('span', {}, ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(lengthTexts(per, u).join(' · ')), ...(left ? [' · ', h('span', { class: 'why' }, `뺀 줄 ${left}개`)] : [])),
+        h('span', {}, ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(lengthTexts(per, u).join(' · ')), ...(left ? [' · ', h('span', { class: 'why' }, `뺀 줄 ${left}개`)] : []), ...(rooms.doubled(l) ? [' · ', h('span', { class: 'why' }, '안쪽 도형을 빼지 않은 방 안에 다른 줄의 방이 있어 두 번 더했습니다')] : [])),
       );
     }
     const old = wait ? { table: false, notes: 0 } : rooms.outdated(l);
     const tell = (old.table || old.notes) && !app.viewOnly;
     this.note.hidden = !tell && !(u.mm === null && l.rooms.length);
     if (tell) this.note.replaceChildren(old.table ? '도면에 넣은 표가 지금 목록과 다릅니다.' : '도면에 넣은 글자가 지금 목록과 다릅니다.', ' ', h('button', { type: 'button', onclick: () => void app.run('ROOMAREAS', 'S') }, '지금 목록에 맞추기'));
-    else this.note.replaceChildren('도면에 단위가 없습니다. 단위를 고르면 m²로도 보입니다.');
+    else this.note.replaceChildren('도면에 단위가 없습니다. 단위를 고르면 m²로도 보입니다.', ' ', h('button', { type: 'button', onclick: () => this.setOpen(true) }, '단위 고르기'));
     const act = (label: string, run: () => void, off = false): HTMLButtonElement => h('button', { type: 'button', disabled: off, onclick: run }, label);
     const go = (arg?: string) => () => void app.run('ROOMAREAS', arg);
     const none = !l.rooms.length;
@@ -431,7 +499,7 @@ export class RoomPanel {
         const bad = r.state !== 'ok';
         const on = l.sel === r.id;
         g.beginPath();
-        for (const ring of r.rings) trace(ring.map(S));
+        for (const ring of r.out ? r.rings : r.rings.slice(0, 1)) trace(ring.map(S));
         if (!bad) {
           g.fillStyle = on ? (dark ? 'rgba(76,155,255,0.32)' : 'rgba(29,99,216,0.24)') : dark ? 'rgba(60,200,120,0.2)' : 'rgba(20,150,70,0.16)';
           g.fill('evenodd');
@@ -441,6 +509,7 @@ export class RoomPanel {
         g.setLineDash(bad ? [6, 4] : []);
         g.stroke();
         g.setLineDash([]);
+        if (!bad) for (const o of r.openings) closed(g, o.map(S), dark);
         badge(g, r, String(i + 1), S, g.strokeStyle);
       }
       g.restore();
@@ -449,6 +518,28 @@ export class RoomPanel {
 }
 
 const least = (v: readonly number[]): number => v.reduce((m, x) => Math.min(m, x), Infinity);
+
+/** 어림해 막은 자리(778차): 굵은 분홍 점선과 두 끝의 가로대. 도면의 선으로 보이지 않게 */
+function closed(g: CanvasRenderingContext2D, pts: readonly Pt[], dark: boolean): void {
+  const was = g.strokeStyle;
+  g.strokeStyle = dark ? '#ff6fb5' : '#c2166b';
+  g.lineWidth = 3;
+  g.setLineDash([5, 3]);
+  g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+  g.stroke();
+  g.setLineDash([]);
+  g.lineWidth = 2;
+  g.beginPath();
+  for (const [a, b] of [[pts[0]!, pts[1]!], [pts.at(-1)!, pts.at(-2)!]] as const) {
+    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const [x, y] = [(-(b.y - a.y) / d) * 5, ((b.x - a.x) / d) * 5];
+    g.moveTo(a.x - x, a.y - y);
+    g.lineTo(a.x + x, a.y + y);
+  }
+  g.stroke();
+  g.strokeStyle = was;
+}
 
 /** 번호표: 도면의 이름 글 왼쪽에, 없으면 방 한가운데에 고친 이름과 함께 */
 function badge(g: CanvasRenderingContext2D, r: Room, no: string, S: (p: Pt) => Pt, color: string | CanvasGradient | CanvasPattern): void {

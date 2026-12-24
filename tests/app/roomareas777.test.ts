@@ -344,7 +344,7 @@ describe('넣기와 저장', () => {
     unit.dispatchEvent(new Event('change'));
     await settle();
     values.push(big());
-    expect([values, h.doc.header.get('$INSUNITS'), h.st.session.depth]).toEqual([['24000000', '도면에 단위가 없습니다. 단위를 고르면 m²로도 보입니다.', '24.00 m²'], 0, 0]);
+    expect([values, h.doc.header.get('$INSUNITS'), h.st.session.depth]).toEqual([['24000000', '도면에 단위가 없습니다. 단위를 고르면 m²로도 보입니다. 단위 고르기', '24.00 m²'], 0, 0]);
   });
 });
 

@@ -28,6 +28,8 @@ export interface XrefPart {
   flat: boolean;
   /** 참조 도면의 도면층의 지금 상태 */
   layers: LayersNow;
+  /** 참조 도면의 도면층(표 열쇠)을 연 도면의 이름으로: `참조|도면층`, 도면층 0은 참조가 놓인 도면층(778차) */
+  named?: (key: string) => string;
   /** 이 객체의 그림(PDF 밑그림)이 화면에 있다 */
   pictured: boolean;
 }
@@ -66,8 +68,8 @@ export function seenLayer(e: Entity, holder: string, layers: LayersNow): string 
 export interface XrefPicks {
   /** 객체가 담은 외부 참조의 보이는 그림. r을 주면 그 네모에 닿는 객체의 것만. 이은 외부 참조가 없으면 null */
   shape(handle: string, r?: Rect): OverlayGeom | null;
-  /** 그 네모에 닿는 참조 도면의 객체들 */
-  parts(handle: string, r: Rect): XrefPart[];
+  /** 그 네모에 닿는 참조 도면의 객체들. 많아야 most개(주지 않으면 스냅의 몫) */
+  parts(handle: string, r: Rect, most?: number): XrefPart[];
   /** 참조의 꺾은선이 곡선에서 벗어날 수 있는 거리(목록 좌표) */
   curveTol(): number;
   /** 참조 도면의 끝없는 선이 그 네모를 지나는 참조들. 네모를 주지 않으면 끝없는 선이 보이는 참조 모두(767차) */

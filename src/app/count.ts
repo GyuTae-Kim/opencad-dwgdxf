@@ -15,7 +15,7 @@ import { currentElevation, currentProps } from './draw';
 import { drawnText } from './drawntext';
 import { uiText } from './i18n-text';
 import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
-import { cellMeasure, colWidths } from './tablefit';
+import { cellMeasure, cellText, colWidths } from './tablefit';
 import { dialog, h } from './ui/dom';
 
 /** 꺼지거나 동결된 도면층에 있어 뺀 객체 수를 말한다(749차 — COUNT·COUNTTABLE·DATAEXTRACTION) */
@@ -51,7 +51,7 @@ async function insertCountTable(app: App, ctx: CommandContext, rows: CountRow[])
   data = setText(data, 1, 0, word('항목'));
   data = setText(data, 1, 1, word('개수'));
   rows.forEach((r, i) => {
-    data = setText(data, 2 + i, 0, r.name);
+    data = setText(data, 2 + i, 0, cellText(r.name));
     data = setText(data, 2 + i, 1, String(r.count));
   });
   const w = tableWidth(data);

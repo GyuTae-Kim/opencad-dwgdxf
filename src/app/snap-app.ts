@@ -98,6 +98,15 @@ export interface EntityPiece {
   trail?: Trail | null;
   shows?: Shows;
   extent?: Extent;
+  /** 벽을 가려 모을 때(WallTest): 이 조각이 따르는 도면층 */
+  on?: string;
+}
+
+/** 방의 벽으로 볼 객체(778차 — roomrule.ts). 도면층은 이 도면의 이름(표 열쇠)이고, 이은 외부 참조의 것은 `참조|도면층`이다 */
+export interface WallTest {
+  layer(key: string): boolean;
+  /** 끊긴 선종류(중심선 · 숨은선)의 것도 벽으로 보는지 */
+  broken: boolean;
 }
 
 /** 조각이 이만큼 넘는 객체는 놓은 조각을 두고 쓴다: 꼭짓점이 만 개인 폴리선을 커서를 움직일 때마다 다시 놓지 않게 */
@@ -152,6 +161,26 @@ interface Within {
   shows?: Shows;
   trail?: Trail | null;
   flat?: boolean;
+  walls?: WallTest;
+  /** 벽을 가릴 때: 참조 도면의 도면층을 이 도면의 이름으로 */
+  named?: (key: string) => string;
+  /** 벽을 가릴 때: 연 도면 */
+  home?: CadDocument;
+  /** 벽을 가릴 때: 담은 참조의 선이 끊긴 것인지(ByBlock 객체가 따른다) */
+  dashed?: boolean;
+}
+
+/** 무늬에 빈틈이 있는 선종류인지 */
+const gapped = (doc: CadDocument, name: string | undefined): boolean => {
+  const lt = name ? doc.linetypes.get(tableKey(name)) : undefined;
+  return !!lt && lt.patternLength > 0 && lt.elements.some((x) => x.length < 0);
+};
+/** 도면층 layer에 놓인 객체의 선이 끊긴 것인지. 외부 참조의 도면층 0은 참조가 놓인 도면층을 따른다 */
+function brokenLine(doc: CadDocument, e: Entity, { layer, named, dashed, home }: Pick<Within, 'layer' | 'named' | 'dashed' | 'home'>): boolean {
+  const lt = tableKey(e.linetype || 'ByLayer');
+  if (lt === 'BYBLOCK') return !!dashed;
+  if (lt !== 'BYLAYER') return gapped(doc, lt);
+  return named && layer === '0' && home ? gapped(home, home.layers.get(named(layer))?.linetype) : gapped(doc, doc.layers.get(layer)?.linetype);
 }
 
 /** 모은 조각. 다중 삽입의 것은 첫 칸만 cells에 있다(minsert.ts) */
@@ -181,7 +210,7 @@ export function cellPieces(cells: readonly Cells<EntityPiece>[], p: Pt, reach: n
     (x) => (x.extent ??= extentOfPiece(x.pc)),
     (x, by, outer) => {
       const shows = showsAt(x.shows, by, outer);
-      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(x.of ? { of: x.of, by } : {}), ...(shows ? { shows } : {}) });
+      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(x.of ? { of: x.of, by } : {}), ...(shows ? { shows } : {}), ...(x.on ? { on: x.on } : {}) });
     },
   );
 }
@@ -204,16 +233,20 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const own = near.ids.length ? xclipShows(doc, e, m ?? undefined) : null;
     const shows = grid ? (own ?? undefined) : bothShow(w.shows, own);
     const into: Pieces = grid ? { items: [], cells: [] } : out;
+    const { walls, named, home } = w;
+    const wall = walls ? { walls, ...(named ? { named } : {}), ...(home ? { home } : {}), dashed: !walls.broken && brokenLine(doc, e, w) } : {};
     for (const i of near.ids) {
       const c = blk.entities[i]!;
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
-      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { look: near.look, budget: w.budget, long: w.long, layer, layers: w.layers, trail: w.trail === null ? null : { h: c.handle, up: w.trail }, ...(shows ? { shows } : {}), ...(w.flat ? { flat: true } : {}) }, into);
+      if (layer !== null) collectPieces(doc, c, bm, handle, depth + 1, { look: near.look, budget: w.budget, long: w.long, layer, layers: w.layers, trail: w.trail === null ? null : { h: c.handle, up: w.trail }, ...(shows ? { shows } : {}), ...(w.flat ? { flat: true } : {}), ...wall }, into);
     }
     if (grid) out.cells.push({ grid, items: into.items, inner: into.cells, ...(w.shows ? { shows: w.shows } : {}) });
     return;
   }
+  const on = w.walls && (w.named?.(w.layer) ?? w.layer);
+  if (w.walls && (!w.walls.layer(on!) || (!w.walls.broken && brokenLine(doc, e, w)))) return;
   const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
-  for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}) });
+  for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}), ...(on ? { on } : {}) });
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
@@ -238,21 +271,31 @@ export function pickPieces(doc: CadDocument, picker: Picker, e: Entity, p: Pt, r
 
 /**
  * 객체의 조각 가운데 점들(look.at)에서 저마다 look.reach 안의 네모에 닿을 수 있는 것(776차 — 빠른 측정의 반직선과 닫힌 자리). r은 그 네모들을 모두 덮는
- * 네모다(이은 외부 참조). 몫(budget)을 넘으면 budget.cut이 켜지고 점에 가까운 것만 남는다
+ * 네모다(이은 외부 참조). 몫(budget)을 넘으면 budget.cut이 켜지고 점에 가까운 것만 남는다. walls를 주면 벽으로 볼 것만 모으고 그 도면층을 싣는다(778차)
  */
-export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Look, r: readonly [number, number, number, number], budget: ExpandBudget, long: PlacedLong): Pieces {
+export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Look, r: readonly [number, number, number, number], budget: ExpandBudget, long: PlacedLong, walls?: WallTest): Pieces {
   const out: Pieces = { items: [], cells: [] };
-  if (e.type === 'INSERT') collectFrom(doc, picker, e, picker.xrefs?.parts(e.handle, r) ?? [], { look, budget, long }, out);
-  else for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle });
+  if (e.type === 'INSERT') {
+    // 스냅의 몫(200개)으로 자르면 큰 참조 도면의 벽이 말없이 빠진다(778차)
+    const most = Math.max(1, budget.left);
+    const parts = picker.xrefs?.parts(e.handle, r, most) ?? [];
+    if (parts.length >= most) budget.cut = true;
+    collectFrom(doc, picker, e, parts, { look, budget, long, ...(walls ? { walls, home: doc } : {}) }, out);
+    return out;
+  }
+  const layer = tableKey(e.layer);
+  if (walls && (!walls.layer(layer) || (!walls.broken && brokenLine(doc, e, { layer })))) return out;
+  for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle, ...(walls ? { on: layer } : {}) });
   return out;
 }
 
 /** 맨 위에 놓인 객체의 변환 */
 const HERE = identity();
 
-function collectFrom(doc: CadDocument, picker: Picker, e: Entity, parts: readonly XrefPart[], look: Pick<Within, 'look' | 'budget' | 'long'>, out: Pieces): void {
+function collectFrom(doc: CadDocument, picker: Picker, e: Entity, parts: readonly XrefPart[], look: Pick<Within, 'look' | 'budget' | 'long' | 'walls' | 'home'>, out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { ...look, layer: tableKey(e.layer), layers: picker.layers }, out);
-  for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
+  const dashed = !!look.walls && !look.walls.broken && brokenLine(doc, e, { layer: tableKey(e.layer) });
+  for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, ...(look.walls ? { dashed, ...(x.named ? { named: x.named } : {}) } : {}), layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
 }
 
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */
