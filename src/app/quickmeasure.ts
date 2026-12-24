@@ -17,15 +17,15 @@ import { intersectPieces } from '../edit/geom/intersect';
 import { TAU, emptyBox, growBox } from '../edit/geom/math';
 import { mapNurbs } from '../edit/geom/nurbs';
 import { affinePiece } from '../edit/geom/placed';
-import { regionAmong } from '../edit/hatch/boundary';
 import { type Curve, pieceToCurve } from '../edit/hatch/curves';
-import { type Opening, regionClosed } from '../edit/hatch/openings';
+import { type Jamb, jambsOf } from '../edit/hatch/jambs';
+import { type Enclosed, type Opening, enclosed } from '../edit/hatch/openings';
 import { type Mat, identity, planarScale, withOcs } from '../geom/matrix';
 import type { Rect } from './endless';
 import { sideAt } from './measurepick';
 import type { NearWork } from './neargeom';
 import type { Picker } from './pick';
-import { type EntityPiece, PlacedLong, type WallTest, cellPieces, coverOf, curveSlack, lookPieces, seenOn } from './snap-app';
+import { type EntityPiece, PlacedLong, type WallTest, cellPieces, coverOf, curveSlack, extentOfPiece, lookPieces, seenOn } from './snap-app';
 import { onPiece } from './snap-inner';
 import type { Pt } from './view';
 
@@ -49,6 +49,8 @@ export interface Scope {
   walls?: WallTest;
   /** 닫힌 자리를 찾을 때 벽 끝 사이의 열린 자리를 이 길이까지 막는다(openings.ts — 778차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽 */
   closing?: { limit: number; cap: number };
+  /** 마구리 없이 끝난 두 줄 벽의 끝을 막고 찾는다(jambs.ts — 780차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽, 단위를 모르면 null, all = 벽인지 확실하지 않은 끝도 막는다 */
+  jambs?: { cap: number | null; all: boolean };
   /** 본 상자와 조각의 수(시험이 본다) */
   work?: NearWork;
 }
@@ -91,6 +93,14 @@ export interface Region {
   isles: number;
   /** 둘레에서 막은 열린 자리들(막을 때만) */
   openings?: Opening[];
+  /** 둘레에서 막은 벽 끝들: 마구리가 없어 벽 속이 이 자리로 이어져 있었다 */
+  jambs?: Opening[];
+  /** 막지 않은 나란한 두 줄의 끝: 벽 속인지 알 수 없어 그 사이도 이 자리에 들었다 */
+  doubts?: Opening[];
+  /** 이 값을 믿을 수 없다. ends = 막은 벽 끝이 있는 자리에 알 수 없는 끝이 함께 있다, unit = 단위를 몰라 벽 끝처럼 보이는 것을 막지 않았다 */
+  vague?: 'ends' | 'unit';
+  /** 벽 끝을 막지 않고 찾은 자리(막았을 때만) */
+  bare?: Region;
 }
 
 /** 놓은 조각을 외워 두는 곳. 도면을 고치면 비운다 */
@@ -123,6 +133,24 @@ export class Placed {
 const PARTS = 20_000;
 /** 반직선의 첫 토막(픽셀) */
 const FIRST = 16;
+/** 마주 본 벽 끝을 찾을 거리: 가장 두꺼운 벽의 몇 배(400 mm면 6 m의 창까지) */
+const FACING = 15;
+/** 잰 자리의 둘레에서 벽 끝을 가르는 데 보는 거리: 가장 두꺼운 벽의 몇 배(jambs.ts가 옆벽을 보는 거리) */
+const AROUND = 3;
+/** 자리가 p에서 가로세로로 가장 멀리 뻗은 거리 */
+const reachOf = ({ loops }: Region, p: Pt): number =>
+  loops[0]!.reduce((m, pc) => ((b) => Math.max(m, b.maxX - p.x, p.x - b.minX, b.maxY - p.y, p.y - b.minY))(extentOfPiece(pc).box), 0);
+/** 단위를 모르는 도면의 벽 두께 한도: 방의 한 변이 4 m에 가장 가까운 단위(mm · cm · m · 인치 · 피트)로 본다 */
+const guessCap = (a: number): number => {
+  const far = (mm: number): number => Math.abs(Math.log((Math.sqrt(a) * mm) / 4000));
+  return 400 / [1, 10, 1000, 25.4, 304.8].reduce((m, u) => (far(u) < far(m) ? u : m));
+};
+/** 막을 선을 곡선으로 */
+const barsOf = ({ pts }: Jamb): Curve[] =>
+  pts.slice(1).flatMap((b, i) => {
+    const c = pieceToCurve({ k: 'line', a: pts[i]!, b });
+    return c ? [Object.assign(c, { bridge: true })] : [];
+  });
 /** 좌표의 끝자리: 적힌 점과 셈의 반올림이 이만큼 어긋난다 */
 const grain = (...q: readonly Pt[]): number => 2 ** -49 * q.reduce((m, p) => Math.max(m, Math.abs(p.x), Math.abs(p.y)), 0);
 const along = (p: Pt, u: Pt, d: number): Pt => ({ x: p.x + u.x * d, y: p.y + u.y * d });
@@ -378,7 +406,7 @@ export class QuickLook {
 
   /** 누른 자리를 둘러싼 닫힌 자리. 화면 안에 모두 보이는 것만. 열렸거나 다 보이지 않으면 null */
   region(p: Pt, onCut?: () => void): Region | null {
-    const { view, ax, doc, closing } = this.s;
+    const { view, ax, closing } = this.s;
     const whole = Math.max(view[2] - p.x, p.x - view[0], view[3] - p.y, p.y - view[1]);
     // 어느 한쪽이라도 화면 끝까지 막는 것이 없으면 열린 자리다. 열린 자리를 막으면 그쪽으로도 닫힐 수 있다
     let half = 0;
@@ -390,32 +418,88 @@ export class QuickLook {
     if (!half) half = whole / 64;
     // 막을 자리의 두 끝과, 그 끝을 늘인 길에 놓인 것까지
     const more = closing ? 2 * closing.limit : 0;
-    for (half *= 1.25; ; half *= 2) {
-      const budget = expandBudget(doc.entityIndex.size);
-      const curves: Curve[] = [];
-      for (const x of this.near([p], half + more, budget)) for (const pc of this.shownParts(x, p, half + more)) {
-        const c = pieceToCurve(pc);
-        if (c) curves.push(c);
-      }
-      if (budget.cut) {
+    const first = half * 1.25;
+    for (half = first; ; half *= 2) {
+      const curves = this.curvesNear(p, half + more);
+      if (!curves) {
         onCut?.();
         return null;
       }
-      const { found, openings } = closing ? regionClosed(curves, { x: 0, y: 0 }, { ...closing, reach: half + more }) : { found: regionAmong(curves, { x: 0, y: 0 }), openings: [] };
-      if (found === 'on') return null;
-      if (found) {
-        const local = found.paths.map(hatchPathPieces);
-        const box = emptyBox();
-        const rim: Pt[] = [];
-        for (const pc of local[0]!) for (const q of flattenPiece(pc, pieceSize(pc) * 1e-3)) {
-          growBox(box, q.x, q.y);
-          rim.push({ x: q.x + p.x, y: q.y + p.y });
-        }
-        // 네모 밖까지 뻗은 고리는 다시 찾는다: 밖의 선이 그 안을 가를 수 있다
-        if (Math.max(-box.minX, box.maxX, -box.minY, box.maxY) < half * (1 - 1e-9)) return this.shownRing(rim) ? regionOf(local, p, openings) : null;
-      }
-      if (half >= whole) return null;
+      const got = enclosed(curves, { x: 0, y: 0 }, closing && { ...closing, reach: half + more });
+      if (got.found === 'on') return null;
+      const plain = got.found && this.placed(got, p, half);
+      // 네모 밖까지 뻗은 고리는 다시 찾는다: 밖의 선이 그 안을 가를 수 있다
+      if (plain !== 'wide' && plain) return this.walled(p, first, plain === 'hidden' ? half : reachOf(plain, p), plain === 'hidden' ? null : plain);
+      if (half >= whole) return this.walled(p, first, half, null);
     }
+  }
+
+  /** p 둘레의 네모에 닿는 보이는 곡선들(p가 원점). 객체가 너무 많으면 null */
+  private curvesNear(p: Pt, half: number): Curve[] | null {
+    const budget = expandBudget(this.s.doc.entityIndex.size);
+    const curves: Curve[] = [];
+    for (const x of this.near([p], half, budget)) for (const pc of this.shownParts(x, p, half)) {
+      const c = pieceToCurve(pc);
+      if (c) curves.push(c);
+    }
+    return budget.cut ? null : curves;
+  }
+
+  /** 찾은 고리를 도면의 자리로. 네모 밖까지 뻗었으면 wide, 화면에 다 보이지 않으면 hidden */
+  private placed({ found, openings }: Enclosed, p: Pt, half: number): Region | 'wide' | 'hidden' {
+    if (!found || found === 'on') return 'hidden';
+    const local = found.paths.map(hatchPathPieces);
+    const box = emptyBox();
+    const rim: Pt[] = [];
+    for (const pc of local[0]!) for (const q of flattenPiece(pc, pieceSize(pc) * 1e-3)) {
+      growBox(box, q.x, q.y);
+      rim.push({ x: q.x + p.x, y: q.y + p.y });
+    }
+    if (Math.max(-box.minX, box.maxX, -box.minY, box.maxY) >= half * (1 - 1e-9)) return 'wide';
+    return this.shownRing(rim) ? regionOf(local, p, openings) : 'hidden';
+  }
+
+  /**
+   * 마구리 없이 끝난 벽 끝을 막고 다시 찾는다(780차). plain = 막지 않고 찾은 자리, half = 그 자리까지(없으면 화면 끝까지). 막은 끝이 둘레에 닿지 않으면 그대로 돌려준다.
+   * 벽 끝이 뚫린 도면에서는 막지 않은 자리가 온 층의 벽 속으로 이어진다: first에서 두 배씩 넓혀, 막고 찾은 자리가 그 안에서 닫히면 거기서 그친다.
+   * 막은 자리의 벽 끝과 그 건너편은 모두 그 자리에 닿아 있으므로 둘레의 조금 밖까지만 보면 된다. 일의 양: 걸음마다 곡선을 모아 벽 끝을 찾고 닫힌 자리를 한두 번 찾는다
+   */
+  private walled(p: Pt, first: number, half: number, plain: Region | null): Region | null {
+    const { closing, jambs } = this.s;
+    if (!jambs) return plain;
+    // 단위를 모르면 방의 크기로 어림해 벽 끝이 있는지만 본다
+    const cap = jambs.cap ?? (plain ? guessCap(plain.a) : 0);
+    if (!cap) return plain;
+    const more = Math.max(AROUND * cap, closing ? 2 * closing.limit : 0);
+    for (let at = Math.min(first, half); ; at = Math.min(at * 2, half)) {
+      const curves = this.curvesNear(p, at + more);
+      if (!curves) return plain;
+      const got = this.shut(p, curves, jambsOf(curves, cap, FACING * cap, at + more), at < half ? at : Infinity, at + more, plain);
+      if (got !== 'wide') return got;
+    }
+  }
+
+  /** 벽 끝들을 막고 찾은 자리. 네모(half) 안에서 닫히지 않으면 wide */
+  private shut(p: Pt, curves: Curve[], ends: readonly Jamb[], half: number, reach: number, plain: Region | null): Region | null | 'wide' {
+    const { closing } = this.s;
+    const jambs = this.s.jambs!;
+    const last = half === Infinity;
+    if (!ends.length) return last ? plain : 'wide';
+    const look = (list: readonly Jamb[]): { region: Region | null; met: Jamb[] } => {
+      const of = new Map(list.flatMap((j) => barsOf(j).map((c) => [c, j] as const)));
+      const got = enclosed([...curves, ...of.keys()], { x: 0, y: 0 }, closing && { ...closing, reach });
+      const region = got.found && got.found !== 'on' ? this.placed(got, p, half) : null;
+      return typeof region === 'string' || !region ? { region: null, met: [] } : { region, met: [...new Set([...got.rim].flatMap((c) => of.get(c) ?? []))] };
+    };
+    const at = (list: readonly Jamb[]): Opening[] => list.map((j) => j.pts.map((q) => ({ x: q.x + p.x, y: q.y + p.y })));
+    const sure = jambs.all ? ends : ends.filter((j) => j.sure);
+    const one = sure.length ? look(sure) : null;
+    if (!last && !one?.region) return 'wide';
+    if (jambs.cap === null) return plain && one?.met.length ? { ...plain, doubts: at(one.met), vague: 'unit' } : plain;
+    const region: Region | null = one?.region && (one.met.length || !plain) ? { ...one.region, ...(one.met.length ? { jambs: at(one.met), ...(plain ? { bare: plain } : {}) } : {}) } : plain;
+    if (!region || sure.length === ends.length) return region;
+    const doubts = at(look(ends).met.filter((j) => !sure.includes(j)));
+    return doubts.length ? { ...region, doubts, ...(region.jambs ? { vague: 'ends' as const } : {}) } : region;
   }
 
   /** 고리가 화면 안에 모두 보이는지 */

@@ -332,7 +332,7 @@ describe('넣기와 저장', () => {
         `2,"'=SUM(A1), ""서재""",${n(a)},${n(a / 1e6)},${n(a / 1e6 / 3.305785)},${n(per)},${n(per / 1e3)}\r\n` +
         `,합계,${n(a + 24e6)},${n(a / 1e6 + 24)},${n((a / 1e6 + 24) / 3.305785)},${n(per + 20000)},${n(per / 1e3 + 20)}\r\n`,
     ]);
-    expect(out.slice(1)).toEqual(['닫히지 않거나 겹친 줄 1개는 뺐습니다.', 'CSV 파일을 내려받았습니다.']);
+    expect(out.slice(1)).toEqual(['재지 못했거나 겹친 줄 1개는 뺐습니다.', 'CSV 파일을 내려받았습니다.']);
   });
   it('단위가 없는 도면은 단위 없이 적고, 고르면 ㎡로. 도면의 단위는 그대로다', async () => {
     const h = await open((d) => (drawHouse(d), d.header.set('$INSUNITS', 0 as never)));

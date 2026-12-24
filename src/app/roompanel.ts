@@ -70,6 +70,7 @@ const STYLE = `
 .rm-row .sub button{min-width:0;min-height:24px;padding:0 2px;font-size:inherit;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .rm-row .sub{grid-column:2 / -1;padding:0 6px 3px;color:var(--text-dim);font-size:11.5px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rm-row.bad .big{color:var(--text-dim);text-decoration:line-through}
+.rm-row.vague .big{color:var(--danger);text-decoration:none}
 .rm-row.bad .why{color:var(--danger)}
 .rm-sum,.rm-note{padding:6px 10px;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rm-sum span,.rm-note{color:var(--text-dim)}
@@ -306,13 +307,15 @@ export class RoomPanel {
 
   private why(l: RoomList, r: Room): string {
     if (r.state === 'same') return `${l.rooms.findIndex((k) => k.id === r.twin) + 1}번과 한 자리입니다`;
-    return r.state === 'cut' ? '둘레에 객체가 너무 많아 다시 재지 못했습니다' : r.state === 'open' ? (isPlain(l.rule) ? '둘레가 닫혀 있지 않습니다' : '지금 고른 벽으로는 둘레가 닫혀 있지 않습니다') : '다시 재는 중입니다';
+    return r.state === 'cut' ? '둘레에 객체가 너무 많아 다시 재지 못했습니다' : r.state === 'open' ? (isPlain(l.rule) ? '둘레가 닫혀 있지 않습니다' : '지금 고른 벽으로는 둘레가 닫혀 있지 않습니다') : r.state === 'vague' ? (r.unitless ? '단위를 몰라 벽 끝인지 알 수 없어 재지 않았습니다' : `벽인지 알 수 없는 끝 ${r.doubts.length}곳이 있어 재지 않았습니다`) : '다시 재는 중입니다';
   }
 
   /** 막은 자리와 안쪽 도형: 처음 값과 다른 것도, 줄마다 바꾸는 단추도 여기에 있다 */
   private parts(l: RoomList, r: Room, u: RoomUnits): (Node | string)[] {
     const out: (Node | string)[] = [];
     if (r.openings.length) out.push(' · ', h('span', { class: 'shut' }, `열린 자리 ${r.openings.length}곳(${r.openings.map((o) => lengthTexts(lengthOf(o), u)[0]!).join(', ')})을 막음`));
+    if (r.jambs.length) out.push(' · ', h('span', { class: 'shut' }, `벽 끝 ${r.jambs.length}곳을 막음`));
+    if (r.doubts.length) out.push(' · ', h('span', { class: 'why' }, `벽인지 알 수 없는 끝 ${r.doubts.length}곳은 막지 않음`));
     if (r.isles.n) {
       const area = areaTexts(r.isles.a, u)[0]!;
       const flip = (ev: Event): void => {
@@ -338,6 +341,7 @@ export class RoomPanel {
       ...(rule.layers.only ? [names.length ? ['벽으로 볼 도면층', ': ', ...list] : ['벽으로 볼 도면층이 없습니다.']] : names.length ? [['벽에서 뺀 도면층', ': ', ...list]] : []),
       ...(rule.broken ? [] : [['끊긴 선은 벽이 아님']]),
       ...(rule.gap ? [[`열린 자리 ${lengthTexts(rule.gap, u)[0]!}까지 막음`]] : []),
+      ...(rule.ends === 'sure' ? [] : [[rule.ends === 'all' ? '벽 끝을 모두 막음' : '벽 끝을 막지 않음']]),
       ...(rule.isles ? [] : [['안쪽 도형을 빼지 않음']]),
       ...(lost.length ? [[h('span', { class: 'why' }, '이 도면에 없는 도면층'), ': ', own(lost.join(', '))]] : []),
     ];
@@ -376,6 +380,7 @@ export class RoomPanel {
       const no = String(i + 1);
       q.el.classList.toggle('on', l.sel === r.id);
       q.el.classList.toggle('bad', bad && !wait);
+      q.el.classList.toggle('vague', r.state === 'vague' && !wait);
       q.no.textContent = no;
       q.no.setAttribute('aria-label', `${no}번 방 보기`);
       if (l.sel === r.id) q.no.setAttribute('aria-current', 'true');
@@ -387,8 +392,12 @@ export class RoomPanel {
       q.name.placeholder = uiText('이름 없음');
       const [big, ...rest] = areaTexts(r.a, u);
       const per = lengthTexts(r.per, u);
-      q.big.textContent = wait ? '…' : big!;
-      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...this.pastParts(l, r, u), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)]));
+      const vague = r.state === 'vague';
+      q.big.textContent = wait ? '…' : vague ? '?' : big!;
+      const past = wait ? [] : this.pastParts(l, r, u);
+      // 둘레가 이어지지 않으면 끝의 가운뎃점은 뺀다
+      if (vague) past.pop();
+      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ...(vague && !past.length ? [] : [' · '])] : []), ...past, ...(vague ? [] : [...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)])]));
     });
     this.drawPast(l, u, wait);
     if (l.sel !== null) this.lines.get(l.sel)?.el.scrollIntoView?.({ block: 'nearest' });
@@ -409,6 +418,7 @@ export class RoomPanel {
     const out: (Node | string)[] = [];
     const add = (cls: string, ...kids: (Node | string)[]): void => void out.push(h('span', { class: cls }, ...kids), ' · ');
     if (v === 'same') add('kept', VERDICTS.same);
+    else if (v === 'rule') add('diff', VERDICTS.rule, ': ', own(`${area(was!.a)} → ${area(r.a)} (${diffText(was!.a, r.a, u)})`));
     else if (v === 'changed') add('diff', VERDICTS.changed, ': ', ...(Math.abs(r.a - was!.a) <= 1e-6 * r.a ? ['넓이는 같고 둘레나 자리가 다릅니다'] : [own(`${area(was!.a)} → ${area(r.a)} (${diffText(was!.a, r.a, u)})`)]));
     else if (v === 'renamed') add('diff', VERDICTS.renamed, ': ', name ? own(name) : '이름 없음', ' → ', own(r.drawn));
     else if (v === 'other')
@@ -468,6 +478,7 @@ export class RoomPanel {
         h('p', {}, ...counts),
         ...(both.n ? [h('p', {}, '견준 방 합계', ' ', own(`${area(both.was)} → ${area(both.now)} (${diffText(both.was, both.now, u)})`))] : []),
         ...(fit ? [h('p', fit === 'units' ? { class: 'why' } : {}, FIT[fit])] : []),
+        ...(rooms.counts(l).has('rule') ? [h('p', {}, '앞에는 막히지 않은 벽 끝을 막지 않고 재어 벽 속까지 든 값이었습니다. 지금은 벽 속을 뺍니다.')] : []),
         ...(rooms.otherRule(l) ? [h('p', { class: 'why' }, '앞 값은 벽이나 막을 틈을 다르게 고르고 잰 것입니다.')] : []),
         h('div', { class: 'rm-btns' }, btn('견준 CSV 저장', () => void app.run('ROOMAREAS', 'D')), btn('앞 값 지우기', () => rooms.endPast(l))),
       ];
@@ -645,7 +656,8 @@ export class RoomPanel {
         g.setLineDash(bad ? [6, 4] : []);
         g.stroke();
         g.setLineDash([]);
-        if (!bad) for (const o of r.openings) closed(g, o.map(S), dark);
+        if (!bad) for (const o of [...r.openings, ...r.jambs]) closed(g, o.map(S), dark ? '#ff6fb5' : '#c2166b');
+        if (!bad || r.state === 'vague') for (const o of r.doubts) closed(g, o.map(S), dark ? '#ff6b6b' : '#d01c1c');
         badge(g, r, String(i + 1), S, g.strokeStyle);
       }
       g.restore();
@@ -675,10 +687,10 @@ function diffText(was: number, now: number, u: RoomUnits): string {
 
 const least = (v: readonly number[]): number => v.reduce((m, x) => Math.min(m, x), Infinity);
 
-/** 어림해 막은 자리(778차): 굵은 분홍 점선과 두 끝의 가로대. 도면의 선으로 보이지 않게 */
-function closed(g: CanvasRenderingContext2D, pts: readonly Pt[], dark: boolean): void {
+/** 어림해 막은 자리와 벽 끝(분홍), 벽인지 알 수 없는 끝(붉은색): 굵은 점선과 두 끝의 가로대. 도면의 선으로 보이지 않게 */
+function closed(g: CanvasRenderingContext2D, pts: readonly Pt[], color: string): void {
   const was = g.strokeStyle;
-  g.strokeStyle = dark ? '#ff6fb5' : '#c2166b';
+  g.strokeStyle = color;
   g.lineWidth = 3;
   g.setLineDash([5, 3]);
   g.beginPath();
