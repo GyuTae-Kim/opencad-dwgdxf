@@ -41,10 +41,10 @@ import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
 import { type KeptList, type KeptRoom, type Past, STAY, dropList, keptLists, markOf, newUid, packList, putList, sameFile, sliced } from './roomkeep';
 import { RoomPanel } from './roompanel';
-import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape } from './roompast';
+import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf } from './roompast';
 import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
 import { type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
-import { type RoomRule, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf } from './roomrule';
+import { type RoomRule, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf, shutsEnds } from './roomrule';
 import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
@@ -55,8 +55,8 @@ import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
 import type { Pt } from './view';
 import { throughViewport } from './vpsnap';
 
-/** open = 닫히지 않음, cut = 둘레에 객체가 너무 많음, same = 앞 줄과 한 자리, wait = 아직 재지 못함(공간의 그림을 기다린다) */
-export type RoomState = 'ok' | 'open' | 'cut' | 'same' | 'wait';
+/** open = 닫히지 않음, cut = 둘레에 객체가 너무 많음, vague = 닫혔지만 벽 끝인지 알 수 없는 곳이 있어 재지 않음, same = 앞 줄과 한 자리, wait = 아직 재지 못함(공간의 그림을 기다린다) */
+export type RoomState = 'ok' | 'open' | 'cut' | 'vague' | 'same' | 'wait';
 
 export interface Room extends NowRoom {
   id: number;
@@ -93,6 +93,13 @@ export interface Room extends NowRoom {
   rings: Pt[][];
   /** 막고 잰 열린 자리들(778차) */
   openings: Pt[][];
+  /** 막고 잰 벽 끝들과, 벽인지 알 수 없어 막지 않은 끝들(780차) */
+  jambs: Pt[][];
+  doubts: Pt[][];
+  /** 도면의 단위를 몰라 벽의 두께를 가늠할 수 없다 */
+  unitless: boolean;
+  /** 벽 끝을 막지 않고 잰 모양. 막은 것이 없으면 null */
+  bare: Omit<NowRoom, 'drawn'> | null;
   /** 누른 자리인지(안쪽 도형 안은 밖) */
   inside: (p: Pt) => boolean;
 }
@@ -139,12 +146,26 @@ function movedBox(a: Box, b: Box, d: Pt): boolean {
   return [a.minX + d.x - b.minX, a.maxX + d.x - b.maxX, a.minY + d.y - b.minY, a.maxY + d.y - b.maxY].every((q) => Math.abs(q) <= slack);
 }
 
+const coverOf = ({ loops }: Region): Box => {
+  const cover = emptyBox();
+  for (const pc of loops[0]!) {
+    const { box: b } = extentOfPiece(pc);
+    growBox(cover, b.minX, b.minY);
+    growBox(cover, b.maxX, b.maxY);
+  }
+  return cover;
+};
+/** 줄마다 까닭을 따로 말하는 고르기 */
+const LOOSE = { isles: true, gap: 0, ends: 'sure' } as const;
+
 export interface Measured {
   region: Region;
   box: Box;
   cover: Box;
   rings: Pt[][];
   inside: (p: Pt) => boolean;
+  /** 벽 끝을 막지 않고 잰 모양. 막은 것이 없으면 null */
+  bare: Omit<NowRoom, 'drawn'> | null;
 }
 export type Look = (p: Pt, view: Box) => Measured | 'open' | 'cut';
 /** 보는 네모를 넓히는 배수: 먼저 둘레까지, 닫힌 경계가 없으면 구석을 크게 보며 누른 넓은 방과 벽을 지워 이어진 옆방까지 */
@@ -199,7 +220,7 @@ export class Rooms {
   private noteOf(l: RoomList, r: Room, word: (ko: string) => string): string {
     const u = this.units(l);
     const gaps = r.openings.map((o) => lengthTexts(lengthOf(o), u)[0]!);
-    return [...ruleNotes(l.rule, ruleNames(l.rule, l.st.layers), word), ...(gaps.length ? [`${word('막은 자리')}: ${gaps.join(' + ')}`] : []), ...(r.out || !r.isles.n ? [] : [word('안쪽 도형 포함')])].join(' / ');
+    return [...ruleNotes(l.rule, ruleNames(l.rule, l.st.layers), word), ...(gaps.length ? [`${word('막은 자리')}: ${gaps.join(' + ')}`] : []), ...(r.jambs.length ? [`${word('막은 벽 끝')}: ${r.jambs.length}`] : []), ...(r.doubts.length ? [word('벽인지 모를 두 줄 사이 포함')] : []), ...(r.out || !r.isles.n ? [] : [word('안쪽 도형 포함')])].join(' / ');
   }
 
   // --- 고르기(778차) ----------------------------------------------------------
@@ -241,7 +262,7 @@ export class Rooms {
     const i = l.rooms.findIndex((r) => r.state === 'ok' && r.inside(aim.p));
     const r = l.rooms[i];
     if (!r || (region && Math.abs(region.a - r.a) <= 1e-6 * r.a)) return null;
-    const why = [...(isPlain({ ...l.rule, isles: true, gap: 0 }) ? [] : ['고른 벽만 봅니다.']), ...(r.openings.length ? ['열린 자리를 막았습니다.'] : []), ...(r.out || !r.isles.n ? [] : ['안쪽 도형을 빼지 않았습니다.'])];
+    const why = [...(isPlain({ ...l.rule, ...LOOSE }) ? [] : ['고른 벽만 봅니다.']), ...(r.openings.length ? ['열린 자리를 막았습니다.'] : []), ...(r.jambs.length ? ['막히지 않은 벽 끝을 막아 벽 속을 뺐습니다.'] : []), ...(r.out || !r.isles.n ? [] : ['안쪽 도형을 빼지 않았습니다.'])];
     return why.length ? [uiFill('방 면적표의 {0}번은 {1}입니다.', String(i + 1), areaTexts(r.a, this.units(l))[0]!), ...why.map(uiText)].join(' ') : null;
   }
 
@@ -273,13 +294,8 @@ export class Rooms {
       if (!region) return cut ? 'cut' : 'open';
       const rough = emptyBox();
       for (const q of ringOf(region.loops[0]!, size / 4000)) growBox(rough, q.x, q.y);
-      const cover = emptyBox();
-      for (const pc of region.loops[0]!) {
-        const { box: b } = extentOfPiece(pc);
-        growBox(cover, b.minX, b.minY);
-        growBox(cover, b.maxX, b.maxY);
-      }
-      return { region, box: rough, cover, rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
+      const { bare } = region;
+      return { region, bare: bare ? shapeOf(bare, coverOf(bare)) : null, box: rough, cover: coverOf(region), rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
     };
   }
 
@@ -293,22 +309,26 @@ export class Rooms {
   }
 
   read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
-    const { a, per, isles, loops, openings = [] } = m.region;
-    [r.raw, r.isles, r.box, r.cover, r.rings, r.inside, r.openings, r.state] = [a, { n: loops.length - 1, a: isles }, m.box, m.cover, m.rings, m.inside, openings, 'ok'];
-    [r.full, r.rim] = [per, loops.length > 1 ? pathLength({ pieces: loops[0]!, closed: true, z: 0 }) : per];
+    const { a, per, isles, loops, openings = [], jambs = [], doubts = [], vague } = m.region;
+    [r.box, r.cover, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
+    r.unitless = vague === 'unit';
     r.out = r.isle ?? l.rule.isles;
-    [r.a, r.per] = r.out ? [a, per] : [a + isles, r.rim];
     const found = this.nameIn(l, m, picker, r.out, r.seed);
     const e = found && l.st.doc.entityIndex.get(found.from.top);
     r.from = e ? { top: e.handle, spot: spotOf(l.st.doc, e) } : null;
     r.text = found && { corners: found.from.corners, h: found.from.h };
     r.drawn = found?.text ?? '';
     if (!r.typed) r.name = found?.text ?? '';
+    // 믿을 수 없는 넓이는 적지 않는다: 값은 마지막으로 잰 것이 남는다
+    if (vague) return;
+    [r.raw, r.isles, r.bare] = [a, { n: loops.length - 1, a: isles }, m.bare];
+    [r.full, r.rim] = [per, loops.length > 1 ? pathLength({ pieces: loops[0]!, closed: true, z: 0 }) : per];
+    [r.a, r.per] = r.out ? [a, per] : [a + isles, r.rim];
   }
 
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, rings: [], openings: [], inside: () => false };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -317,7 +337,7 @@ export class Rooms {
     if (!l.rooms.length) l.space = aim.space;
     if (l.space !== aim.space) return 'space';
     const vp = aim.vp ? { layout: st.displaySpace, handle: aim.vp } : null;
-    const has = l.rooms.find((r) => r.state === 'ok' && r.vp?.handle === vp?.handle && r.inside(aim.p));
+    const has = l.rooms.find((r) => (r.state === 'ok' || r.state === 'vague') && r.vp?.handle === vp?.handle && r.inside(aim.p));
     if (has) {
       l.sel = has.id;
       return { room: has, old: true };
@@ -342,7 +362,7 @@ export class Rooms {
     this.read(l, room, m, picker);
     // 다른 뷰포트로 눌렀어도 같은 방이면 한 줄이다
     const ok = l.rooms.filter((r) => r.state === 'ok');
-    const twin = ok[twinsOf(raws([...ok, room])).at(-1)!];
+    const twin = room.state === 'ok' ? ok[twinsOf(raws([...ok, room])).at(-1)!] : undefined;
     if (twin) {
       l.sel = twin.id;
       return { room: twin, old: true };
@@ -357,8 +377,8 @@ export class Rooms {
     const { st, space, rule } = l;
     const scene = st.scenes.get(space);
     const refs = [scene?.source, st.edits.get(space)?.overlay?.source].flatMap((s) => s?.xrefs ?? []).map((x) => xrefOfDoc(st.doc, x.key)?.docId ?? 0);
-    // 두 줄 벽의 두께가 단위를 따르므로 막을 때는 단위도 값을 가른다
-    return [st.gen, st.layerVersion, blockStamp(st.doc), scene ? sceneNo(scene) : 0, ...refs, isPlain(rule) ? '' : ruleKey(rule), rule.gap ? this.units(l).mm : ''].join(' ');
+    // 두 줄 벽의 두께가 단위를 따르므로 벽 끝이나 틈을 막을 때는 단위도 값을 가른다
+    return [st.gen, st.layerVersion, blockStamp(st.doc), scene ? sceneNo(scene) : 0, ...refs, isPlain(rule) ? '' : ruleKey(rule), rule.gap || shutsEnds(rule) ? this.units(l).mm : ''].join(' ');
   }
 
   /** 도면이 바뀌었는데 아직 다시 재지 않았는지 */
@@ -536,8 +556,14 @@ export class Rooms {
     if (!past) return null;
     const was = this.wasOf(l, r);
     if (!was) return 'fresh';
-    if (r.state !== 'ok') return r.state === 'same' ? 'merged' : 'gone';
-    return was.ok ? judge(was, r, past.to, this.scale(l, past), r.sure) : 'back';
+    if (r.state !== 'ok') return r.state === 'same' ? 'merged' : r.state === 'vague' ? 'vague' : 'gone';
+    if (!was.ok) return 'back';
+    const [scale, { drawn, bare }] = [this.scale(l, past), r];
+    const v = judge(was, r, past.to, scale, r.sure);
+    if (v === 'same' || v === 'renamed' || !bare || shutsEnds(past.rule)) return v;
+    // 도면은 그대로이고 벽 끝을 막아 넓이가 달라졌다
+    const old = judge(was, { ...bare, drawn }, past.to, scale, r.sure);
+    return old === 'same' ? 'rule' : old === 'renamed' ? old : v;
   }
 
   /** 앞 값: 지금 도면의 단위로 옮긴 넓이와 둘레. 안쪽 도형은 이 줄과 같은 방식으로 빼거나 넣는다 */
@@ -554,7 +580,9 @@ export class Rooms {
     const { past } = l;
     if (!past) return false;
     const gap = Number((past.rule.gap * past.to.s).toPrecision(9));
-    return ruleKey({ ...past.rule, isles: true, gap }) !== ruleKey({ ...l.rule, isles: true, gap: Number(l.rule.gap.toPrecision(9)) });
+    // 벽 끝을 고를 수 없던 때의 목록이면 그래서 달라진 줄에 적힌다
+    const ends = past.rule.ends === 'old' ? l.rule.ends : past.rule.ends;
+    return ruleKey({ ...past.rule, isles: true, gap, ends }) !== ruleKey({ ...l.rule, isles: true, gap: Number(l.rule.gap.toPrecision(9)) });
   }
 
   /** 고른 도면층 가운데 이 도면에 없는 것 */
@@ -576,7 +604,7 @@ export class Rooms {
       const was = this.before(l, r);
       const no = (id: number): string => String(l.rooms.findIndex((k) => k.id === id) + 1);
       const twin = verdicts.get(r.twin);
-      const joined = v === 'merged' && !!was && (twin === 'same' || twin === 'changed' || twin === 'renamed');
+      const joined = v === 'merged' && !!was && (twin === 'same' || twin === 'rule' || twin === 'changed' || twin === 'renamed');
       const notes = [
         ...(v === 'merged' ? [uiFill('{0}번과 한 자리', no(r.twin))] : []),
         ...(this.split(l, r) ? [word('앞 방의 자리에 다른 방이 더 있음')] : []),
@@ -1005,7 +1033,7 @@ export class Rooms {
 
 const pastRooms = new WeakMap<Past, Map<string, KeptRoom>>();
 /** 한 자리가 된 줄들 가운데 남길 차례 */
-const RANK: Record<Verdict, number> = { same: 0, renamed: 0, changed: 1, back: 2, fresh: 2, other: 3, gone: 4, merged: 4 };
+const RANK: Record<Verdict, number> = { same: 0, renamed: 0, rule: 0, changed: 1, back: 2, fresh: 2, other: 3, gone: 4, vague: 4, merged: 4 };
 /** 이 창에서 만들어 저장한 도면: 저장한 적 없는 새 도면의 목록은 간직하지 않는다 */
 const onFile = new WeakSet<DocState>();
 /** 간직하지 못했다고 이 창에서 한 번 알렸는지 */
@@ -1060,6 +1088,9 @@ insideNotes.add((app, aim, region) => made.get(app)?.aside(aim, region) ?? null)
 const WHY = {
   open: '이 자리를 둘러싼 닫힌 경계를 찾지 못했습니다. 문이나 벽이 열려 있으면 벽과 틈 설정에서 막을 틈을 정하거나 선으로 막은 뒤 누르십시오.',
   cut: '이 자리의 둘레에 객체가 너무 많아 닫힌 경계를 찾지 못했습니다.',
+  /** 재지 않고 줄만 남긴다: 고르기를 바꾸면 그 줄이 다시 재어진다 */
+  vague: '나란한 두 줄이 막히지 않고 끝난 곳이 벽인지 알 수 없어 재지 않았습니다. 도면에 붉은 점선으로 보입니다. 벽과 틈 설정의 「막히지 않은 벽 끝」에서 모두 막을지 막지 않을지 고르십시오.',
+  unit: '도면의 단위를 몰라 막히지 않고 끝난 두 줄이 벽인지 알 수 없습니다. 벽과 틈 설정에서 도면의 단위를 고르십시오.',
   /** 고르기를 바꾼 목록 */
   rule: '지금 고른 벽으로는 이 자리를 둘러싼 닫힌 경계를 찾지 못했습니다. 벽과 틈 설정을 고치십시오.',
 };
@@ -1120,7 +1151,7 @@ async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, w
     if (key === 'S') return rooms.update(l, ctx);
     if (key === 'D') return l.past ? rooms.saveCsv(l, ctx, true) : ctx.print('견줄 앞 목록이 없습니다.', 'err');
     if (!n) return ctx.print(l.rooms.length ? '넓이를 잰 방이 없습니다.' : '목록에 방이 없습니다. 먼저 방 안을 누르십시오.', 'err');
-    if (n < l.rooms.length) ctx.print(`닫히지 않거나 겹친 줄 ${l.rooms.length - n}개는 뺐습니다.`);
+    if (n < l.rooms.length) ctx.print(`재지 못했거나 겹친 줄 ${l.rooms.length - n}개는 뺐습니다.`);
     if (key === 'C') rooms.saveCsv(l, ctx);
     else if (key === 'L') rooms.insertNotes(l, ctx);
     else await rooms.insertTable(l, ctx);
@@ -1165,7 +1196,8 @@ async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, w
       const [u, no] = [rooms.units(l), l.rooms.indexOf(room) + 1];
       const [area, per] = [areaTexts(room.a, u).join(' · '), lengthTexts(room.per, u)[0]!];
       const name = room.name ? ` ${ft(room.name)}` : '';
-      ctx.print(old ? `${no}번${name}: 이미 목록에 있습니다.` : `${no}번${name}: 면적 = ${area}, 둘레 = ${per}`, 'res');
+      if (room.state === 'vague') ctx.print(WHY[room.unitless ? 'unit' : 'vague'], 'err');
+      else ctx.print(old ? `${no}번${name}: 이미 목록에 있습니다.` : `${no}번${name}: 면적 = ${area}, 둘레 = ${per}`, 'res');
       rooms.changed(l);
     }
   }

@@ -6,6 +6,7 @@
  *  - 같음: 모양이 같고 이름도 같다. 도면에서 이름 글만 없어졌으면 앞 이름을 두고 그렇다고 적는다
  *  - 이름이 달라짐: 모양은 같은데 도면의 이름이 다르다. 이름은 지금 도면의 것을 쓴다
  *  - 달라짐: 이름이 같고 자리가 겹치는데 모양이 다르다. 양쪽에 이름이 없으면 네모가 절반 넘게 겹칠 때만
+ *  - 재는 법이 달라짐: 앞에는 마구리 없는 벽 끝을 막지 않고 쟀고(779차까지), 지금도 막지 않고 재면 앞과 같다. 도면은 그대로인데 벽 속을 빼 넓이가 준 것이다
  *  - 다른 방으로 보임: 그 밖의 닫힌 자리. 앞 값과 지금 값을 견주지 않고 따로 적는다. 사용자가 같은 방이라고 하면 「달라짐」이 된다
  */
 import type { ExtractResult } from '../edit/extract';
@@ -30,6 +31,8 @@ export interface NowRoom {
   /** 도면에 적힌 이름 */
   drawn: string;
 }
+
+export const shapeOf = ({ a, loops, isles, per }: { a: number; per: number; isles: number; loops: readonly unknown[] }, cover: Box): Omit<NowRoom, 'drawn'> => ({ raw: a, isles: { n: loops.length - 1, a: isles }, full: per, cover });
 
 const near = (a: number, b: number, k: number): boolean => Math.abs(a - b) <= k * Math.max(Math.abs(a), Math.abs(b));
 const sideOf = (b: Box): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
@@ -63,12 +66,12 @@ export function overlap(a: Box, b: Box): { union: number; small: number } {
 }
 
 /**
- * same 같음, changed 달라짐, renamed 이름이 달라짐, other 다른 방으로 보임, gone 닫히지 않음, merged 다른 줄과 한 자리,
+ * same 같음, rule 재는 법이 달라짐, changed 달라짐, renamed 이름이 달라짐, other 다른 방으로 보임, gone 닫히지 않음, vague 벽 끝을 알 수 없어 재지 않음, merged 다른 줄과 한 자리,
  * back 앞에는 재지 못한 줄, fresh 앞 목록에 없던 줄
  */
-export type Verdict = 'same' | 'changed' | 'renamed' | 'other' | 'gone' | 'merged' | 'back' | 'fresh';
+export type Verdict = 'same' | 'rule' | 'changed' | 'renamed' | 'other' | 'gone' | 'vague' | 'merged' | 'back' | 'fresh';
 /** 화면과 CSV에 적는 말 */
-export const VERDICTS: Record<Verdict, string> = { same: '같음', changed: '달라짐', renamed: '이름이 달라짐', other: '다른 방으로 보임', gone: '닫히지 않음', merged: '다른 줄과 한 자리', back: '앞에는 재지 못함', fresh: '앞 목록에 없음' };
+export const VERDICTS: Record<Verdict, string> = { same: '같음', rule: '재는 법이 달라짐', changed: '달라짐', renamed: '이름이 달라짐', other: '다른 방으로 보임', gone: '닫히지 않음', vague: '벽 끝을 알 수 없음', merged: '다른 줄과 한 자리', back: '앞에는 재지 못함', fresh: '앞 목록에 없음' };
 
 /** 닫힌 자리 하나의 판정. scale = 앞 도면 단위 1이 지금 도면 단위로 얼마인지(두 도면의 단위에서) */
 export function judge(was: KeptRoom, now: NowRoom, t: Shift, scale: number, sure: boolean): 'same' | 'changed' | 'renamed' | 'other' {
@@ -99,7 +102,7 @@ export interface PastRow {
   note: string;
 }
 
-const COMPARED: ReadonlySet<Verdict> = new Set(['same', 'changed', 'renamed']);
+const COMPARED: ReadonlySet<Verdict> = new Set(['same', 'rule', 'changed', 'renamed']);
 const comparedRow = (r: PastRow): boolean => COMPARED.has(r.verdict) || r.joined;
 
 /** 견준 방들의 앞 합과 지금 합, 견주지 못한 방들의 앞 합과 지금 합. 적은 글이 아니라 셈한 값을 더한다 */

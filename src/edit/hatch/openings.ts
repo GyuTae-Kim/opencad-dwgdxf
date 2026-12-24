@@ -18,8 +18,9 @@
 import type { Vec2 } from '../../core/model';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type DetectResult, regionAmong, toleranceOf } from './boundary';
-import { type Curve, derivAt, pieceToCurve } from './curves';
+import { type Curve, pieceToCurve } from './curves';
 import { type Graph, arrange, signedArea } from './graph';
+import { COS15, cross, dot, minus, threadsOf, unit } from './jambs';
 
 export interface Closing {
   /** 이보다 긴 자리는 막지 않는다 */
@@ -61,17 +62,9 @@ interface Chord {
   of?: Chord;
 }
 
-const COS15 = Math.cos(Math.PI / 12);
 const COS30 = Math.cos(Math.PI / 6);
-const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
-const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
-const minus = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
 const along = (p: Vec2, u: Vec2, d: number): Vec2 => ({ x: p.x + u.x * d, y: p.y + u.y * d });
 const apart = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
-const unit = (v: Vec2): Vec2 | null => {
-  const l = Math.hypot(v.x, v.y);
-  return l > 0 ? { x: v.x / l, y: v.y / l } : null;
-};
 
 /** 점들의 나무와, 한 점에서 d 안의 네모에 드는 것 */
 function pointsNear(pts: readonly Vec2[]): (p: Vec2, d: number) => number[] {
@@ -88,30 +81,7 @@ const leafOf = ({ limit, cap }: Closing): number => Math.max(2 * limit, 3 * cap)
 function tipsOf(g: Graph, how: Closing): Tip[] {
   const { cap, reach } = how;
   const thin = thinOf(how);
-  const at = (v: number): Vec2 => ({ x: g.vx[v]!, y: g.vy[v]! });
-  const ends: number[][] = Array.from({ length: g.vx.length }, () => []);
-  g.pieces.forEach((p, i) => {
-    ends[p.va]!.push(i);
-    ends[p.vb]!.push(i);
-  });
-  const other = (i: number, v: number): number => (g.pieces[i]!.va === v ? g.pieces[i]!.vb : g.pieces[i]!.va);
-  // 짧게 삐져나온 꼬리는 없는 것으로
-  const tail = new Set<number>();
-  g.pieces.forEach((p, i) => {
-    if (p.len < thin && [[p.va, p.vb], [p.vb, p.va]].some(([a, b]) => ends[a!]!.length === 1 && ends[b!]!.length !== 2)) tail.add(i);
-  });
-  const of = (v: number): number[] => ends[v]!.filter((i) => !tail.has(i));
-  /** 조각 i를 따라 꼭짓점 v로 와서 지나쳐 나가는 방향 */
-  const past = (i: number, v: number): Vec2 | null => {
-    const p = g.pieces[i]!;
-    const d = derivAt(g.curves[p.curve]!, p.vb === v ? p.tb : p.ta);
-    return unit(p.vb === v ? d : { x: -d.x, y: -d.y });
-  };
-  /** v로 온 조각 i를 곧게 잇는 조각 */
-  const straight = (i: number, v: number): number | undefined => {
-    const u = past(i, v);
-    return u ? of(v).find((k) => k !== i && ((q) => !!q && -dot(q, u) > 1 - 1e-9)(past(k, v))) : undefined;
-  };
+  const { at, ends, tails: tail, other, of, past, straight } = threadsOf(g, thin);
   const seen = (v: number): boolean => Math.abs(g.vx[v]!) <= reach && Math.abs(g.vy[v]!) <= reach;
   const tips: Tip[] = [];
   /** 조각 i를 v에서 따라간 곧은 선: 나뉘어 그려진 것은 하나로 본다 */
@@ -413,9 +383,28 @@ function chordsOf(curves: Curve[], how: Closing): Chord[] {
   return out;
 }
 
-/** 점을 둘러싼 닫힌 영역을, 벽 끝 사이의 열린 자리를 한도까지 막고 찾는다. openings는 그 둘레에서 막은 자리들 */
-export function regionClosed(curves: Curve[], pick: Vec2, how: Closing): { found: DetectResult | 'on' | null; openings: Opening[] } {
-  if (!curves.length) return { found: null, openings: [] };
+/** 둘레에 놓인 곡선들 */
+const rimOf = (g: Graph, walks: readonly number[][]): Set<Curve> => new Set(walks.flatMap((w) => w.map((h) => g.curves[g.pieces[h >> 1]!.curve]!)));
+
+export interface Enclosed {
+  found: DetectResult | 'on' | null;
+  /** 둘레에서 막은 자리들 */
+  openings: Opening[];
+  /** 둘레에 놓인 곡선들 */
+  rim: ReadonlySet<Curve>;
+}
+
+/** 점을 둘러싼 닫힌 영역. how를 주면 벽 끝 사이의 열린 자리를 한도까지 막고 찾는다 */
+export function enclosed(curves: Curve[], pick: Vec2, how?: Closing): Enclosed {
+  if (how) return regionClosed(curves, pick, how);
+  let rim: ReadonlySet<Curve> = new Set();
+  const found = regionAmong(curves, pick, (g, walks) => ((rim = rimOf(g, walks)), null));
+  return { found, openings: [], rim };
+}
+
+function regionClosed(curves: Curve[], pick: Vec2, how: Closing): Enclosed {
+  let edge: ReadonlySet<Curve> = new Set();
+  if (!curves.length) return { found: null, openings: [], rim: edge };
   let chords = chordsOf(curves, how);
   let openings: Opening[] = [];
   const all = (): Curve[] => [...curves, ...chords.flatMap((c) => c.curves)];
@@ -548,7 +537,8 @@ export function regionClosed(curves: Curve[], pick: Vec2, how: Closing): { found
       return all();
     }
     openings = runs.map((r) => r.pts);
+    edge = rimOf(g, walks);
     return null;
   });
-  return { found, openings: found && found !== 'on' ? openings : [] };
+  return { found, openings: found && found !== 'on' ? openings : [], rim: edge };
 }

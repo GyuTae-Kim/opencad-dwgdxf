@@ -238,7 +238,7 @@ export interface RoomRow {
 export const totalOf = (rows: readonly Pick<RoomRow, 'a' | 'per'>[]): { a: number; per: number } => rows.reduce((s, r) => ({ a: s.a + r.a, per: s.per + r.per }), { a: 0, per: 0 });
 
 /** 옮기는 낱말들(표의 머리글). 도면에 넣을 때는 도면 글꼴로 그릴 수 있는 글로 */
-export const SHEET_WORDS = ['방 면적표', '순번', '이름', '면적', '둘레', '합계', '비고', '벽', '벽 아님', '끊긴 선 제외', '막은 자리', '안쪽 도형 포함'];
+export const SHEET_WORDS = ['방 면적표', '순번', '이름', '면적', '둘레', '합계', '비고', '벽', '벽 아님', '끊긴 선 제외', '막은 자리', '안쪽 도형 포함', '막은 벽 끝', '벽인지 모를 두 줄 사이 포함', '벽 끝 모두 막음', '벽 끝 막지 않음'];
 /** 비고의 열: 적을 것이 있는 줄이 하나라도 있을 때만 */
 const noteCells = (rows: readonly RoomRow[], word: (ko: string) => string): { head: string[]; of: (r?: RoomRow) => string[] } => (rows.some((r) => r.note) ? { head: [word('비고')], of: (r) => [r?.note ?? ''] } : { head: [], of: () => [] });
 

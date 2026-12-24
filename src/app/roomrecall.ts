@@ -12,11 +12,12 @@ import { INSUNITS_NAMES } from '../core/units';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
+import { uiText } from './i18n-text';
 import type { Measured, Room, RoomList, Rooms } from './roomcmd';
 import { type KeptList, type KeptRoom, STAY, type Shift, keptLists, kinFile, markOf, sameFile, sliced } from './roomkeep';
-import { type NowRoom, nameKey, overlap, planOf, sameShape, shiftBox, shiftPt } from './roompast';
+import { type NowRoom, nameKey, overlap, planOf, sameShape, shapeOf, shiftBox, shiftPt } from './roompast';
 import { SHEET_WORDS, deepPoints, pickName, twinsOf, within } from './rooms';
-import { isPlain } from './roomrule';
+import { isPlain, plainRule } from './roomrule';
 import { textsIn } from './roomtext';
 import type { Picker } from './pick';
 import type { Pt } from './view';
@@ -50,7 +51,7 @@ const PROBE = 5;
 /** 이름은 다르고 지문만 같은 목록 가운데 옮긴 자리까지 볼 수: 한 템플릿에서 나온 도면은 지문이 모두 같다 */
 const TRIES = 4;
 const spread = <T>(list: readonly T[], most: number): T[] => (list.length <= most ? [...list] : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)]!));
-const nowOf = (m: Measured): Omit<NowRoom, 'drawn'> => ({ raw: m.region.a, isles: { n: m.region.loops.length - 1, a: m.region.isles }, full: m.region.per, cover: m.cover });
+const nowOf = (m: Measured): Omit<NowRoom, 'drawn'> => shapeOf(m.region, m.cover);
 const mmOf = (code: number): number | null => INSUNITS_NAMES[code]?.mm ?? null;
 const nearTo = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
 
@@ -311,7 +312,8 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own }: 
   const mine = l.space === space ? l.rooms : [];
   l.space = space;
   l.unit ??= unitFor(st, rec);
-  if (isPlain(l.rule)) l.rule = ruleFor(rec, to);
+  // 벽 끝을 막을지 고를 수 없던 때의 목록은 지금의 처음 값으로 잰다. 그래서 달라진 방은 그렇다고 적는다(roompast.ts)
+  if (isPlain(l.rule)) l.rule = { ...ruleFor(rec, to), ...(rec.rule.ends === 'old' ? { ends: plainRule().ends } : {}) };
   const { name, time, ins, unit, rule } = rec;
   const past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to });
   if (own) l.kept = rec;
@@ -319,7 +321,7 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own }: 
   l.notes = new Map();
   const { table } = rec;
   if (table && !l.table) {
-    l.table = { handle: table.handle, pyeong: table.pyeong, word: (ko) => table.words[SHEET_WORDS.indexOf(ko)] || ko };
+    l.table = { handle: table.handle, pyeong: table.pyeong, word: (ko) => table.words[SHEET_WORDS.indexOf(ko)] || uiText(ko) };
     if (!rooms.ownTable(l)) l.table = null;
   }
   // 재는 사이 줄을 지우거나 이름을 고칠 수 있다: 줄과 앞 값의 짝은 이 배열로 지킨다
@@ -437,7 +439,7 @@ function fill(rooms: Rooms, l: RoomList, r: Room, was: KeptRoom, t: Shift, { bes
   if (asWas) name(rooms, l, r, was);
   // 앞 방의 자리에 남은 닫힌 자리: 방이 나뉘었다
   const whole = was.raw * t.s * t.s;
-  if (!was.ok || r.raw >= whole * (1 - 1e-6)) return;
+  if (!was.ok || r.state !== 'ok' || r.raw >= whole * (1 - 1e-6)) return;
   const at = shiftBox(t, was.box);
   const look = rooms.look(l, picker, true);
   for (const q of spots) {
@@ -461,6 +463,6 @@ function clearOf(m: Measured, p: Pt): Pt {
 /** 앞에서 고친 이름을 이어 쓸지: 그 방인 것이 분명하고 도면의 이름이 바뀌지 않았을 때만 */
 function name(rooms: Rooms, l: RoomList, r: Room, was: KeptRoom): void {
   const v = rooms.verdict(l, r);
-  const keep = v === 'same' || v === 'changed' ? was.typed || (!r.drawn && !!was.name) : v === 'renamed' ? was.typed && !was.drawn : v === 'back' && was.typed && !r.drawn;
+  const keep = v === 'same' || v === 'rule' || v === 'changed' ? was.typed || (!r.drawn && !!was.name) : v === 'renamed' ? was.typed && !was.drawn : v === 'back' && was.typed && !r.drawn;
   [r.typed, r.name] = keep && nameKey(was.name) !== nameKey(r.drawn) ? [true, was.name] : [false, r.drawn];
 }

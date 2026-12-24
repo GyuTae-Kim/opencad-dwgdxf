@@ -10,7 +10,7 @@
 import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
 import { prefGet, prefJson, prefSet, unknownFields, withUnknown } from './prefstore';
-import type { RoomRule } from './roomrule';
+import type { Ends, RoomRule } from './roomrule';
 import type { Pt } from './view';
 
 /** 이 조각을 다시 재는 데 이어서 쓰는 시간(밀리초) */
@@ -118,10 +118,11 @@ const packBox = (b: Box): number[] => [n(b.minX), n(b.minY), n(b.maxX), n(b.maxY
 const pt = ([x, y]: number[]): Pt => ({ x: x!, y: y! });
 const box = ([minX, minY, maxX, maxY]: number[]): Box => ({ minX: minX!, minY: minY!, maxX: maxX!, maxY: maxY! });
 
-const packRule = (r: RoomRule): Raw => ({ only: r.layers.only, names: [...r.layers.names], broken: r.broken, isles: r.isles, gap: n(r.gap) });
+const ENDS: readonly Ends[] = ['sure', 'all', 'no'];
+const packRule = (r: RoomRule): Raw => ({ only: r.layers.only, names: [...r.layers.names], broken: r.broken, isles: r.isles, gap: n(r.gap), ends: r.ends });
 function readRule(v: unknown): RoomRule | null {
   if (!isObj(v) || !Array.isArray(v.names) || !isNum(v.gap) || v.gap < 0) return null;
-  return { layers: { only: v.only === true, names: new Set(v.names.filter((x): x is string => typeof x === 'string')) }, broken: v.broken !== false, isles: v.isles !== false, gap: v.gap };
+  return { layers: { only: v.only === true, names: new Set(v.names.filter((x): x is string => typeof x === 'string')) }, broken: v.broken !== false, isles: v.isles !== false, gap: v.gap, ends: ENDS.find((x) => x === v.ends) ?? 'old' };
 }
 
 function packRoom(r: KeptRoom): Raw {

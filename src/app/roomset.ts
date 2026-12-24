@@ -5,12 +5,13 @@
 import { INSUNITS_NAMES, unitAbbr } from '../core/units';
 import { uiFill, uiText } from './i18n-text';
 import type { RoomList, Rooms } from './roomcmd';
-import { type RoomRule, type WallLayer, plainRule, wallLayers, withLayer } from './roomrule';
+import { type Ends, type RoomRule, type WallLayer, plainRule, wallLayers, withLayer } from './roomrule';
 import { UNIT_CHOICES } from './rooms';
 import { h, parseDecimal } from './ui/dom';
 
 /** 한 번에 보이는 도면층의 수 */
 const PAGE = 100;
+const ENDS: [Ends, string][] = [['sure', '확실한 곳만 막기'], ['all', '모두 막기'], ['no', '막지 않기']];
 
 export class RoomSettings {
   readonly el: HTMLElement;
@@ -18,6 +19,7 @@ export class RoomSettings {
   private readonly gap = h('input', { type: 'text', inputmode: 'decimal', 'aria-describedby': 'rm-gap-help' });
   private readonly bad = h('p', { class: 'rm-bad', role: 'alert', id: 'rm-gap-bad' });
   private readonly gapUnit = h('span', { translate: 'no' });
+  private readonly ends = h('select', { 'aria-describedby': 'rm-ends-help' }, ...ENDS.map(([value, text]) => h('option', { value }, text)));
   private readonly isles = h('input', { type: 'checkbox' });
   private readonly broken = h('input', { type: 'checkbox' });
   private readonly find = h('input', { type: 'search', 'aria-label': '도면층 찾기', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
@@ -35,6 +37,7 @@ export class RoomSettings {
     this.gap.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.isComposing) this.setGap();
     });
+    this.ends.addEventListener('change', () => this.change((r) => ({ ...r, ends: this.ends.value as Ends })));
     this.isles.addEventListener('change', () => this.change((r) => ({ ...r, isles: this.isles.checked })));
     this.broken.addEventListener('change', () => this.change((r) => ({ ...r, broken: this.broken.checked })));
     this.find.addEventListener('input', () => {
@@ -50,6 +53,8 @@ export class RoomSettings {
       h('label', { class: 'rm-field' }, h('span', {}, '막을 틈'), this.gap, this.gapUnit),
       this.bad,
       h('p', { id: 'rm-gap-help' }, '벽 끝 사이의 열린 자리를 이 길이까지 어림해 막고 잽니다. 막은 자리는 도면에 점선으로 보입니다.'),
+      h('label', { class: 'rm-field' }, h('span', {}, '막히지 않은 벽 끝'), this.ends),
+      h('p', { id: 'rm-ends-help' }, '문이나 창 자리에서 벽의 두 줄이 막히지 않고 끝나면 벽 속이 방에 붙습니다. 그 두 줄 사이를 막고 잽니다.'),
       check(this.isles, '안쪽 도형 빼기(기둥 · 가구)'),
       check(this.broken, '끊긴 선도 벽으로 보기(중심선 · 숨은선)'),
       h('div', { class: 'rm-legend' }, '벽으로 볼 도면층'),
@@ -98,6 +103,7 @@ export class RoomSettings {
     if (document.activeElement !== this.gap && !this.gap.hasAttribute('aria-invalid')) this.gap.value = this.gapText(l);
     this.gap.placeholder = uiText('막지 않음');
     this.gapUnit.textContent = unitAbbr(l.unit ?? code);
+    this.ends.value = l.rule.ends === 'old' ? 'no' : l.rule.ends;
     this.isles.checked = l.rule.isles;
     this.broken.checked = l.rule.broken;
     this.find.placeholder = uiText('도면층 찾기');

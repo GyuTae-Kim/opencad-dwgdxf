@@ -297,7 +297,7 @@ describe('단위와 고르기도 함께 간직한다', () => {
   it('벽 도면층과 막을 틈을 이어 쓴다. 도면층의 이름이 바뀌었으면 없는 도면층을 말하고 닫히지 않는다고 한다', async () => {
     const doors: Plan = { more: [line(7000, 0, 7000, 1500, 'A-ANNO')] };
     const a = await visit('평면도.dwg', doors);
-    a.rooms.setRule(listOf(a), { layers: { only: true, names: new Set(['A-WALL']) }, broken: true, isles: true, gap: 900 });
+    a.rooms.setRule(listOf(a), { layers: { only: true, names: new Set(['A-WALL']) }, broken: true, isles: true, gap: 900, ends: 'sure' });
     for (const q of SPOTS) await press(a, q);
     const h = await see('평면도_v2.dwg', doors);
     const { rule } = listOf(h);
