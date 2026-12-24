@@ -6,6 +6,7 @@
  * 아무 일 없이 오래 기다리는 시험을 알리고 막는다(tests/idle-wait.ts).
  * 화면 시험의 요소 찾기를 빠른 것으로 바꾼다(tests/fast-dom.ts, 781차 — 답은 같다).
  */
+import './compile-cache';
 import { afterAll, afterEach } from 'vitest';
 import { yieldToEventLoop } from './event-loop';
 import { installFileEndTimers } from './file-end-timers';
