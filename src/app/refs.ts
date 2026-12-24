@@ -114,6 +114,8 @@ export interface XrefPlacement {
   layers: LayerState[];
   /** 참조 도면의 모형에 바로 놓인 ByBlock 객체가 따르는, 부착한 객체의 특성(763차) */
   block?: BlockProps;
+  /** 참조 도면의 도면층(표 열쇠)을 연 도면의 이름으로: `참조|도면층`, 도면층 0은 삽입 도면층(778차) */
+  named?: (key: string) => string;
   /** 스타일 표 캐시 열쇠 */
   key: string;
 }
@@ -225,6 +227,7 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
     /** 바깥 참조들의 파일과 삽입 도면층(스타일 표 캐시 열쇠) */
     path: string;
     files: string[];
+    named: (key: string) => string;
   }
   const none = () => undefined;
   const walk = (doc: CadDocument, l: Pick<DisplayList, 'xrefs'>, outer: Outer | null, vis: (style: number) => boolean, layerOf: (key: string) => LayerState | undefined) => {
@@ -254,7 +257,10 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
       const path = `${at}#${Object.values(block).join()}${shown.dress && wear ? `~${wear.id}` : ''}`;
       const key = `xref|${st.docId}|${path}|${blk.name}|${st.layerVersion}|${vf}`;
       const handle = outer?.handle ?? x.handle;
-      const p: XrefPlacement = { file: shown, m, clips, handle, layers, block, key };
+      const zero = tableKey(x.layer ?? '0');
+      const onto = outer?.named(zero) ?? zero;
+      const named = (k: string): string => (k === '0' ? onto : k === 'DEFPOINTS' ? k : tableKey(`${blk.name}|${k}`));
+      const p: XrefPlacement = { file: shown, m, clips, handle, layers, block, named, key };
       if (holes) {
         const e = extentOf(file.scene);
         const around = e.minX <= e.maxX ? mapPoints(m, corners(e)) : [];
@@ -265,7 +271,7 @@ export function xrefPlacements(st: DocState, list: Pick<DisplayList, 'xrefs'>, v
       if (files.length < MAX_NEST && file.scene.source.xrefs?.length) {
         const styles = shown.scene.styleData(layers, `${key}|vis`, false, 0xffffff, false);
         const byName = new Map(shown.layers.map((l, i) => [tableKey(l.name), layers[i]]));
-        walk(shown.doc, shown.scene.source, { m, clips, holes, block, handle, path, files }, (sty) => styles[sty * 8 + 5]! > 0, (k) => byName.get(k));
+        walk(shown.doc, shown.scene.source, { m, clips, holes, block, handle, path, files, named }, (sty) => styles[sty * 8 + 5]! > 0, (k) => byName.get(k));
       }
     }
   };
@@ -611,7 +617,7 @@ export function xrefPicks(st: DocState, space: string, frozen?: ReadonlySet<stri
       else k.whole.set(handle, out);
       return out;
     },
-    parts(handle, r) {
+    parts(handle, r, most = SNAP_PARTS) {
       const out: XrefPart[] = [];
       const top = st.doc.entityIndex.get(handle);
       for (const { p, shown } of of(handle)?.placed.get(handle) ?? []) {
@@ -628,15 +634,15 @@ export function xrefPicks(st: DocState, space: string, frozen?: ReadonlySet<stri
         const add = (h: string, drawn: (h: string) => boolean) => {
           const e = p.file.doc.entityIndex.get(h);
           const pictured = !!e && !!src.images?.some((i) => i.handle === h && shown(i.style));
-          if (e && (pictured || drawn(h))) out.push({ doc: p.file.doc, e, m, shows, flat: !direct, layers, pictured });
+          if (e && (pictured || drawn(h))) out.push({ doc: p.file.doc, e, m, shows, flat: !direct, layers, ...(p.named ? { named: p.named } : {}), pictured });
         };
         for (const box of boxesIn(p, r)) {
-          if (out.length >= SNAP_PARTS) return out;
+          if (out.length >= most) return out;
           const g = expandDisplayList(src, box, shown);
           add(box.handle, (h) => lined.delete(h) || g.segs.length > 0 || !!g.tris?.length);
         }
         for (const h of lined) {
-          if (out.length >= SNAP_PARTS) return out;
+          if (out.length >= most) return out;
           add(h, () => true);
         }
       }

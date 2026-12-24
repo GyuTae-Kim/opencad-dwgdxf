@@ -183,7 +183,7 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
       await settle();
       see();
     }
-    const asks = ['ROOMAREAS', false, '방 안쪽 점 지정 또는 [CSV 저장(C)/되돌리기(U)/종료(X)]:', false];
+    const asks = ['ROOMAREAS', false, '방 안쪽 점 지정 또는 [CSV 저장(C)/벽 고르기(W)/되돌리기(U)/종료(X)]:', false];
     expect(seen).toEqual([asks, [null, true, '', false], asks, [...asks.slice(0, 3), true], [null, false, '', true]]);
   });
 });

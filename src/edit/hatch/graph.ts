@@ -266,6 +266,16 @@ export function pointInRing(x: number, y: number, xs: readonly number[], ys: rea
 // ---------------------------------------------------------------------------
 
 export function buildGraph(curves: Curve[], opt: GraphOptions): Graph {
+  const g = arrange(curves, opt);
+  if (!curves.length) return g;
+  prune(g);
+  orderOutgoing(g);
+  components(g);
+  return g;
+}
+
+/** 교점에서 쪼갠 조각과 꼭짓점만(매달린 조각도 남고, 도는 차례는 없다) — 벽 끝을 찾는 곳(openings.ts — 778차)이 바로 부른다 */
+export function arrange(curves: Curve[], opt: GraphOptions): Graph {
   // 전체 범위
   let minX = Infinity;
   let minY = Infinity;
@@ -300,9 +310,6 @@ export function buildGraph(curves: Curve[], opt: GraphOptions): Graph {
     if (added) pieces = makePieces(curves, splits, pool, eps);
   }
   g.pieces = dedupe(pieces, Math.max(eps * 50, opt.sampleTol * 2));
-  prune(g);
-  orderOutgoing(g);
-  components(g);
   return g;
 }
 

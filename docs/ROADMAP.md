@@ -1697,6 +1697,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 방 면적표의 벽 고르기와 열린 자리 막기, 테두리 안의 방 이름, 표 셀의 중괄호(778차 — 리드가 정함):
+  고르기의 셈은 `src/app/roomrule.ts`(벽으로 볼 도면층·끊긴 선·안쪽 도형·막을 틈), 설정 칸은 `src/app/roomset.ts`. 벽 거르기는 스냅이 조각을 모으는 자리(`src/app/snap-app.ts` `WallTest`)에서 하고, 도면층은 이 도면의 이름으로 봄(외부 참조는 `refs.ts` `named`).
+  열린 자리는 `src/edit/hatch/openings.ts`가 벽 끝을 찾아 곧게 늘여 막음(해치의 간격 공차와 다른 길). 닫힌 자리를 찾는 셈은 `boundary.ts` `regionAmong`과 `graph.ts` `arrange`를 함께 씀. 고르기를 건드리지 않으면 777차와 같은 길임.
+  빠른 측정과 넓이가 다르면 `quickcmd.ts` `insideNotes`가 까닭을 덧붙임. 표 셀에 넣는 글은 `src/app/tablefit.ts` `cellText` 한 곳(방 면적표·개수 표·데이터 추출).
+  되풀이는 `tests/openings778.test.ts`·`tests/app/roomrule778.test.ts`·`tests/app/tabletext778.test.ts`가 막음.
+  남은 것(다음 후보): 목록과 고르기를 파일에 남기기, 마구리 없는 두 줄 벽의 벽 속이 방에 붙는 것, 비교에서 돌출 −Z의 무늬 해치, 낮은 화면의 편집 화면에서 명령 창이 도면 아래쪽을 덮는 것, 반전한 자르기로 자른 참조 안의 구성선, 숨은 곡선에 바짝 붙은 글자 획의 근처점, 블록 안 교차점·근처점의 Z.
 - [x] 방마다의 면적표, 빠른 측정의 자른 참조와 뷰포트, 비교의 돌출 −Z 블록 참조(777차 — 리드가 정함):
   `ROOMAREAS`. 이름·단위·합계의 셈은 `src/app/rooms.ts`(화면과 앱을 모름), 목록·다시 재기·표와 글자 넣기는 `src/app/roomcmd.ts`, 판과 그림은 `src/app/roompanel.ts`, 방 안의 글자는 `src/app/roomtext.ts`(모두 늦게 받는 조각). 닫힌 자리는 빠른 측정의 `region`을 그대로 씀.
   다시 재기는 편집·되돌리기(`app.edited`)와 덧그림(`stale`)이 부르고, 오래 걸리면 화면에 틈을 줌. 비교는 블록 참조를 위로 돌려 서명하고(`edit/compare/signature.ts`), 평평한 블록이면 Z 배율의 부호를 보지 않음(`match.ts` `flat`).

@@ -17,12 +17,14 @@ import { tableKey } from '../core/model';
 import { pieceBox } from '../edit/geom/curve';
 import type { Box } from '../edit/geom/math';
 import { entityPath } from '../edit/geom/path';
-import { type BoxTree, FAN, boxTree } from '../edit/pdfsnap';
+import { type BoxTree, boxTree, climb } from '../edit/pdfsnap';
 import { type Mat, apply, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { ENDLESS, type Lattice, everyCell, latticeOf, reaches } from './minsert';
 import { defPoints } from './snap-points';
 import type { RawSnap } from './snap';
 import type { Pt } from './view';
+
+export { climb };
 
 /** 커서 둘레 */
 export interface Look {
@@ -236,26 +238,6 @@ function placedBox(m: Mat, x0: number, y0: number, x1: number, y1: number, z0: n
 
 /** 네모가 커서 둘레에 닿는지. 수가 아니면 닿는 것으로 본다 */
 const touches = (b: Box, at: readonly Pt[], reach: number): boolean => at.some((p) => !(b.minX > p.x + reach || b.maxX < p.x - reach || b.minY > p.y + reach || b.maxY < p.y - reach));
-
-/** 나무에서 hit인 가지로만 내려가 만난 것. limit개를 넘으면 null */
-export function climb(tree: BoxTree, hit: (x0: number, y0: number, x1: number, y1: number) => boolean, limit: number): number[] | null {
-  const { levels, boxes, order } = tree;
-  const top = levels.length - 2;
-  const out: number[] = [];
-  if (top < 0) return out;
-  const stack: [number, number][] = [[top, levels[top]!]];
-  for (let next = stack.pop(); next; next = stack.pop()) {
-    const [l, i] = next;
-    if (!hit(boxes[i * 4]!, boxes[i * 4 + 1]!, boxes[i * 4 + 2]!, boxes[i * 4 + 3]!)) continue;
-    if (!l) {
-      if (out.push(order[i]!) > limit) return null;
-      continue;
-    }
-    const from = levels[l - 1]! + (i - levels[l]!) * FAN;
-    for (let j = Math.min(from + FAN, levels[l]!) - 1; j >= from; j--) stack.push([l - 1, j]);
-  }
-  return out;
-}
 
 /**
  * 블록 b(변환 bm, 다중 삽입이면 칸 나눔 grid)의 객체 가운데 커서 둘레에 닿을 수 있는 것의 번호(그리는 차례)와, 그 안으로 들어갈 때의 커서 둘레.

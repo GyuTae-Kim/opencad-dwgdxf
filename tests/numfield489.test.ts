@@ -245,7 +245,7 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
         'src/app/dimstyle.ts Number(sel.value)',
         'src/app/fieldcmds.ts Number(which.value)',
         'src/app/layerstate-ui.ts Number(lwSel.value)',
-        'src/app/roompanel.ts Number(this.unit.value)',
+        'src/app/roomset.ts Number(this.unit.value)',
         'src/app/tablecell-palette.ts Number(align.value)',
         'src/app/textedit/styledlg.ts Number(fstyle.value)',
         'src/app/ui/palettes.ts Number(lw.value)',

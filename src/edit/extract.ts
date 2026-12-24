@@ -6,6 +6,7 @@ import type { CadDocument, Entity, InsertEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { withNested } from './nested';
 import { csvSafe } from './util/csv';
+import { mtextPlainLines } from '../io/mtextplain';
 
 export interface ExtractOptions {
   /** 블록 참조만(아니면 모든 객체를 종류별로) */
@@ -101,7 +102,8 @@ export function extractData(doc: CadDocument, entities: readonly Entity[], opt: 
     const name = ins ? blockDisplayName(doc, ins) : '';
     const vals = tags.map((t) => {
       const a = ins?.attribs.find((x) => x.tag?.toUpperCase() === t);
-      return a ? (a.mtext?.text ?? a.text ?? '') : '';
+      // 여러 줄 속성은 서식 코드를 뺀 글(778차 — 전에는 CSV에 「\P」와 「{\C1;…}」가 그대로 나왔다)
+      return a ? (a.mtext ? mtextPlainLines(a.mtext.text).join('\n') : (a.text ?? '')) : '';
     });
     const head = opt.blocksOnly ? [name] : [kindOf(e.type), name];
     return [...head, ...(opt.layer ? [e.layer] : []), ...vals];

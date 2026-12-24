@@ -89,7 +89,7 @@ const ROOT = process.cwd();
 // ---------------------------------------------------------------------------
 
 /**
- * 가리키는 자리 표(448차 셈 — 39자리·16파일): 「파일 속성 자리 수」. 주석 줄 밖에서 h() 속성(`'aria-…':`)·setAttribute·h('input')의 list 짧은 꼴을 센다
+ * 가리키는 자리 표(448차 셈 — 39자리·16파일, 그 뒤 더한 자리는 줄 끝 주석): 「파일 속성 자리 수」. 주석 줄 밖에서 h() 속성(`'aria-…':`)·setAttribute·h('input')의 list 짧은 꼴을 센다
  * (removeAttribute·getAttribute·hasAttribute는 셈 밖). 대상: 아래 줄 끝 주석(만드는 자리 — 번호 꼴·고정 글·임의 꼴)
  */
 const REF_TABLE = [
@@ -108,6 +108,7 @@ const REF_TABLE = [
   'src/app/polar-addlist.ts aria-activedescendant 1', // polar-add-N-i
   'src/app/refedit-ui.ts aria-controls 2', // re-page-N-k
   'src/app/refedit-ui.ts aria-labelledby 2', // re-tab-N-k
+  'src/app/roomset.ts aria-describedby 2', // rm-gap-help(막을 틈의 설명)·rm-gap-bad(틀린 수일 때만)
   'src/app/textedit/styledlg.ts aria-activedescendant 1', // tsd-opt-N(576차 — 문자 스타일 상자 스타일 목록 활성 항목 = 고른 줄, 이름마다 번호; 숨으면 removeAttribute)
   'src/app/ui/colorpick.ts aria-labelledby 1', // cp-picked
   'src/app/ui/dom.ts aria-describedby 3', // toast-text-N 둘·form-error-N

@@ -59,6 +59,8 @@ const OFF_SITES: Record<string, number> = {
   'app/mgr-ui.ts': 1,
   // 777차: 방의 이름(EPS·PD 같은 줄임말을 고치거나 첫 글자를 바꾸지 않게)
   'app/roompanel.ts': 1,
+  // 778차: 도면층 찾기(이름 그대로)
+  'app/roomset.ts': 1,
   'app/textedit/palette.ts': 2,
   'app/ui/dom.ts': 1,
   'app/ui/palettes.ts': 2,
@@ -76,6 +78,7 @@ const INPUTMODE: Record<string, string[]> = {
   'app/dimstyle.ts': ['decimal'],
   'app/layerstate-ui.ts': ['numeric'],
   'app/mgr-ui.ts': ['decimal'],
+  'app/roomset.ts': ['decimal'],
   'app/textedit/editor.ts': ['decimal', 'decimal'],
   'app/textedit/styledlg.ts': ['decimal', 'decimal'],
   'app/ui/colorpick.ts': ['numeric'],
@@ -331,7 +334,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
     expect(bad, report(bad)).toEqual([]);
   });
 
-  it('마) 소스 표 — 자판 칸 자리 54(777차 방 이름)·자판 없는 칸 56, 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
+  it('마) 소스 표 — 자판 칸 자리 56(777차 방 이름, 778차 막을 틈·도면층 찾기)·자판 없는 칸 59(778차 켜고 끄는 네모 셋), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
     const bad: string[] = [];
     const all = sources();
     // 눈멀지 않음: src/app을 읽었다(238파일 — 445차)
@@ -358,7 +361,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
         }
         if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
       }
-    if (keys !== 54 || none !== 56) bad.push(`자판 칸 ${keys}(54)·자판 없는 칸 ${none}(56) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    if (keys !== 56 || none !== 59) bad.push(`자판 칸 ${keys}(56)·자판 없는 칸 ${none}(59) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
     // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
     // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
     const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);

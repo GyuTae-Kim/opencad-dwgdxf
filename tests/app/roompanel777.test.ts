@@ -22,7 +22,7 @@ afterEach(() => document.body.replaceChildren());
 
 const key = (k: string, more: object = {}): boolean => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }));
 const at = (): string => document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent ?? '';
-const input = (i: number): HTMLInputElement => panel().querySelectorAll('input')[i]!;
+const input = (i: number): HTMLInputElement => panel().querySelectorAll<HTMLInputElement>('.rm-list input')[i]!;
 const number = (i: number): HTMLButtonElement => panel().querySelectorAll<HTMLButtonElement>('.no')[i]!;
 const names = (): string[] => listOf(h).rooms.map((r) => r.name);
 const buttons = (): string[] => [...panel().querySelectorAll('.rm-acts button')].map((b) => b.textContent!);
@@ -100,7 +100,7 @@ describe('목록과 화면', () => {
     expect([freeRect(area, []), freeRect(area, [low, right]), freeRect(area, [area])]).toEqual([area, { x0: 0, y0: 0, x1: 700, y1: 550 }, area]);
   });
   it('접으면 합계만 남고, 모두 지우면 비고, 빈 채로 명령을 끝내면 닫힌다', async () => {
-    const fold = panel().querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    const fold = panel().querySelector<HTMLButtonElement>('.fold')!;
     fold.click();
     const hidden = () => ['.rm-list', '.rm-acts', '.rm-sum'].map((s) => panel().querySelector<HTMLElement>(s)!.hidden);
     expect([hidden(), fold.getAttribute('aria-expanded')]).toEqual([[true, true, false], 'false']);
@@ -133,7 +133,7 @@ describe('목록과 화면', () => {
   it('방을 이어 누르는 동안과 접은 동안을 모양 규칙이 알게 한다(휴대폰에서는 그동안 판의 크기를 그대로 둔다)', async () => {
     const on = () => ['rm-adding', 'rm-whole'].map((c) => panel().classList.contains(c));
     const got = [on()];
-    const fold = panel().querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    const fold = panel().querySelector<HTMLButtonElement>('.fold')!;
     fold.click();
     got.push(on());
     fold.click();

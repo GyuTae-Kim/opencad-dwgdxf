@@ -148,6 +148,26 @@ export function boxTree(n: number, boxOf: (i: number) => { minX: number; minY: n
   return { order, boxes, levels: Uint32Array.from(levels) };
 }
 
+/** 나무에서 hit인 가지로만 내려가 만난 것. limit개를 넘으면 null */
+export function climb(tree: BoxTree, hit: (x0: number, y0: number, x1: number, y1: number) => boolean, limit: number): number[] | null {
+  const { levels, boxes, order } = tree;
+  const top = levels.length - 2;
+  const out: number[] = [];
+  if (top < 0) return out;
+  const stack: [number, number][] = [[top, levels[top]!]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [l, i] = next;
+    if (!hit(boxes[i * 4]!, boxes[i * 4 + 1]!, boxes[i * 4 + 2]!, boxes[i * 4 + 3]!)) continue;
+    if (!l) {
+      if (out.push(order[i]!) > limit) return null;
+      continue;
+    }
+    const from = levels[l - 1]! + (i - levels[l]!) * FAN;
+    for (let j = Math.min(from + FAN, levels[l]!) - 1; j >= from; j--) stack.push([l - 1, j]);
+  }
+  return out;
+}
+
 /** 한 번에 견주는 조각의 수: 긴 빗금이 쪽을 가득 덮어 상자로 거르지 못해도 커서가 멎지 않게 */
 const LEAF_WORK = 20_000;
 

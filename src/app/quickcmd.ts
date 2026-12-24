@@ -109,6 +109,9 @@ function beyond(vx: ViewportXf, picker: Picker, kept: Placed, base: Pick<Scope, 
   return { look: new QuickLook(scope, kept), p: paperToModelVp(vx, p), to: (q) => modelToPaperVp(vx, q), px: scope.px, space: MODEL_SPACE, vp: vx.vp.handle, view: scope.view };
 }
 
+/** 안쪽을 누른 자리에 덧붙일 말(778차): 방 면적표가 같은 자리를 다른 값으로 재 두었으면 그 까닭 */
+export const insideNotes = new Set<(app: App, aim: Aim, region: Region | null) => string | null>();
+
 export class QuickMeasure {
   private readonly kept = new Placed();
   private seen: Seen | null = null;
@@ -200,6 +203,7 @@ export class QuickMeasure {
         say({ text: [areaText(region, fmt)], card: total.card });
         say(total);
       }
+      this.also(aim, region, ctx);
       return;
     }
     if (!more) this.drop();
@@ -207,6 +211,14 @@ export class QuickMeasure {
     if (cut) ctx.print('이 자리의 둘레에 객체가 너무 많아 닫힌 경계를 찾지 못했습니다. 확대한 뒤 다시 누르십시오.', 'err');
     else if (!l) ctx.print('화면 안에 이 자리를 둘러싼 닫힌 경계나 이 자리를 사이에 둔 두 선이 없습니다.', 'err');
     if (l) say(l);
+    this.also(aim, null, ctx);
+  }
+
+  private also(aim: Aim, region: Region | null, ctx: CommandContext): void {
+    for (const f of insideNotes) {
+      const t = f(this.app, aim, region);
+      if (t) ctx.print(t);
+    }
   }
 }
 

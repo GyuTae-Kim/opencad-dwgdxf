@@ -19,12 +19,13 @@ import { mapNurbs } from '../edit/geom/nurbs';
 import { affinePiece } from '../edit/geom/placed';
 import { regionAmong } from '../edit/hatch/boundary';
 import { type Curve, pieceToCurve } from '../edit/hatch/curves';
+import { type Opening, regionClosed } from '../edit/hatch/openings';
 import { type Mat, identity, planarScale, withOcs } from '../geom/matrix';
 import type { Rect } from './endless';
 import { sideAt } from './measurepick';
 import type { NearWork } from './neargeom';
 import type { Picker } from './pick';
-import { type EntityPiece, PlacedLong, cellPieces, coverOf, curveSlack, lookPieces, seenOn } from './snap-app';
+import { type EntityPiece, PlacedLong, type WallTest, cellPieces, coverOf, curveSlack, lookPieces, seenOn } from './snap-app';
 import { onPiece } from './snap-inner';
 import type { Pt } from './view';
 
@@ -44,6 +45,10 @@ export interface Scope {
   ax: Pt;
   /** 뷰포트 너머로 보이는 자리인지(없으면 네모 안이 모두 보인다) */
   shows?: (q: Pt) => boolean;
+  /** 이것만 본다(방 면적표의 벽 — 778차). 없으면 보이는 것 모두 */
+  walls?: WallTest;
+  /** 닫힌 자리를 찾을 때 벽 끝 사이의 열린 자리를 이 길이까지 막는다(openings.ts — 778차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽 */
+  closing?: { limit: number; cap: number };
   /** 본 상자와 조각의 수(시험이 본다) */
   work?: NearWork;
 }
@@ -84,6 +89,8 @@ export interface Region {
   per: number;
   /** 뺀 섬들의 넓이 */
   isles: number;
+  /** 둘레에서 막은 열린 자리들(막을 때만) */
+  openings?: Opening[];
 }
 
 /** 놓은 조각을 외워 두는 곳. 도면을 고치면 비운다 */
@@ -180,7 +187,7 @@ export class QuickLook {
 
   /** 점들에서 저마다 reach 안의 네모에 닿는 보이는 객체의 조각 */
   private near(at: readonly Pt[], reach: number, budget: ExpandBudget): EntityPiece[] {
-    const { doc, picker, work } = this.s;
+    const { doc, picker, work, walls } = this.s;
     const r = reach + 4 * grain(...at);
     const rects = at.map((p): Rect => [p.x - r, p.y - r, p.x + r, p.y + r]);
     const hull: Rect = [Math.min(...rects.map((q) => q[0])), Math.min(...rects.map((q) => q[1])), Math.max(...rects.map((q) => q[2])), Math.max(...rects.map((q) => q[3]))];
@@ -193,7 +200,7 @@ export class QuickLook {
     for (const h of picker.touching(rects, work)) {
       const e = picker.entity(h);
       if (!e) continue;
-      const own = lookPieces(doc, picker, e, { at, reach: r, ...(work ? { work } : {}) }, hull, budget, this.long);
+      const own = lookPieces(doc, picker, e, { at, reach: r, ...(work ? { work } : {}) }, hull, budget, this.long, walls);
       own.items.forEach(take);
       if (own.cells.length) for (const p of at) cellPieces(own.cells, p, r, take);
     }
@@ -277,8 +284,8 @@ export class QuickLook {
     return null;
   }
 
-  /** 커서가 올라간 객체. 없으면 null */
-  held(p: Pt): Held | null {
+  /** 커서가 올라간 조각. 없으면 null */
+  under(p: Pt): EntityPiece | null {
     const { picker, tol } = this.s;
     const slack = curveSlack(picker, tol);
     let x: EntityPiece | null = null;
@@ -290,6 +297,12 @@ export class QuickLook {
       x = y;
       near = Math.min(at.d, near);
     }
+    return x;
+  }
+
+  /** 커서가 올라간 객체. 없으면 null */
+  held(p: Pt): Held | null {
+    const x = this.under(p);
     if (!x) return null;
     const { pc } = x;
     if (pc.k === 'line' && (pc.inf0 || pc.inf1)) return { pc, length: null, corners: [] };
@@ -365,19 +378,22 @@ export class QuickLook {
 
   /** 누른 자리를 둘러싼 닫힌 자리. 화면 안에 모두 보이는 것만. 열렸거나 다 보이지 않으면 null */
   region(p: Pt, onCut?: () => void): Region | null {
-    const { view, ax, doc } = this.s;
-    // 어느 한쪽이라도 화면 끝까지 막는 것이 없으면 열린 자리다
+    const { view, ax, doc, closing } = this.s;
+    const whole = Math.max(view[2] - p.x, p.x - view[0], view[3] - p.y, p.y - view[1]);
+    // 어느 한쪽이라도 화면 끝까지 막는 것이 없으면 열린 자리다. 열린 자리를 막으면 그쪽으로도 닫힐 수 있다
     let half = 0;
     for (const u of [ax, back(ax), turned(ax), back(turned(ax))]) {
       const stop = this.cast(p, u);
-      if (!stop) return null;
-      half = Math.max(half, stop.d);
+      if (!stop && !closing) return null;
+      half = Math.max(half, stop?.d ?? 0);
     }
-    const whole = Math.max(view[2] - p.x, p.x - view[0], view[3] - p.y, p.y - view[1]);
+    if (!half) half = whole / 64;
+    // 막을 자리의 두 끝과, 그 끝을 늘인 길에 놓인 것까지
+    const more = closing ? 2 * closing.limit : 0;
     for (half *= 1.25; ; half *= 2) {
       const budget = expandBudget(doc.entityIndex.size);
       const curves: Curve[] = [];
-      for (const x of this.near([p], half, budget)) for (const pc of this.shownParts(x, p, half)) {
+      for (const x of this.near([p], half + more, budget)) for (const pc of this.shownParts(x, p, half + more)) {
         const c = pieceToCurve(pc);
         if (c) curves.push(c);
       }
@@ -385,7 +401,7 @@ export class QuickLook {
         onCut?.();
         return null;
       }
-      const found = regionAmong(curves, { x: 0, y: 0 });
+      const { found, openings } = closing ? regionClosed(curves, { x: 0, y: 0 }, { ...closing, reach: half + more }) : { found: regionAmong(curves, { x: 0, y: 0 }), openings: [] };
       if (found === 'on') return null;
       if (found) {
         const local = found.paths.map(hatchPathPieces);
@@ -396,7 +412,7 @@ export class QuickLook {
           rim.push({ x: q.x + p.x, y: q.y + p.y });
         }
         // 네모 밖까지 뻗은 고리는 다시 찾는다: 밖의 선이 그 안을 가를 수 있다
-        if (Math.max(-box.minX, box.maxX, -box.minY, box.maxY) < half * (1 - 1e-9)) return this.shownRing(rim) ? regionOf(local, p) : null;
+        if (Math.max(-box.minX, box.maxX, -box.minY, box.maxY) < half * (1 - 1e-9)) return this.shownRing(rim) ? regionOf(local, p, openings) : null;
       }
       if (half >= whole) return null;
     }
@@ -451,7 +467,7 @@ export class QuickLook {
   }
 }
 
-function regionOf(local: readonly Piece[][], p: Pt): Region {
+function regionOf(local: readonly Piece[][], p: Pt, openings: readonly Opening[]): Region {
   let [outer, isles, per] = [0, 0, 0];
   local.forEach((pieces, i) => {
     const path = { pieces, closed: true, z: 0 };
@@ -460,7 +476,7 @@ function regionOf(local: readonly Piece[][], p: Pt): Region {
     else outer = a;
     per += pathLength(path);
   });
-  return { loops: local.map((l) => l.map((pc) => affinePiece(pc, [1, 0, 0, 1, p.x, p.y]))), a: outer - isles, isles, per };
+  return { loops: local.map((l) => l.map((pc) => affinePiece(pc, [1, 0, 0, 1, p.x, p.y]))), a: outer - isles, isles, per, ...(openings.length ? { openings: openings.map((o) => o.map((q) => ({ x: q.x + p.x, y: q.y + p.y }))) } : {}) };
 }
 
 /** 고리를 그릴 꺾은선 */

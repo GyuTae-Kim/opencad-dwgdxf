@@ -554,17 +554,29 @@ export function detectBoundary(doc: CadDocument, candidates: Entity[], pick: Vec
 
 /**
  * 이미 모은 곡선에서 점을 둘러싼 닫힌 영역(776차 — 빠른 측정: 보이는 조각만, 블록과 외부 참조 안과 뷰포트 너머까지). 섬은 바로 안쪽 것만.
- * 열린 영역이면 null, 점이 경계 위면 'on'
+ * 열린 영역이면 null, 점이 경계 위면 'on'. settle은 찾은 영역의 고리들(반모서리)을 보고, 다시 찾을 곡선이 있으면 그것을 준다(openings.ts — 778차)
  */
-export function regionAmong(curves: Curve[], pick: Vec2): DetectResult | 'on' | null {
-  if (!curves.length) return null;
+export function regionAmong(curves: Curve[], pick: Vec2, settle?: (g: Graph, walks: readonly number[][]) => Curve[] | null): DetectResult | 'on' | null {
+  for (let next: Curve[] | null = curves; next; ) {
+    if (!next.length) return null;
+    const prep = prepareAll(next, pick);
+    const found = findRegion(prep, pick, 'outer');
+    if (!found || found === 'on') return found;
+    next = settle?.(prep.g, [found.outer.walk, ...found.islands.map((i) => i.loop.walk)]) ?? null;
+    if (!next) return toResult(prep.g, found);
+  }
+  return null;
+}
+
+/** 곡선들의 크기와 허용 오차 */
+export function toleranceOf(curves: readonly Curve[], pick: Vec2): { box: Box; size: number; eps: number } {
   const box = unionBox(curves, pick);
   const size = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) || 1;
   const far = Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
-  const prep = graphOf({ curves, boxes: [], box, size, eps: Math.max(size * 1e-9, far * 1e-13, 1e-12) }, curves, 0);
-  const found = findRegion(prep, pick, 'outer');
-  return found && found !== 'on' ? toResult(prep.g, found) : found;
+  return { box, size, eps: Math.max(size * 1e-9, far * 1e-13, 1e-12) };
 }
+
+const prepareAll = (curves: Curve[], pick: Vec2): Prepared => graphOf({ curves, boxes: [], ...toleranceOf(curves, pick) }, curves, 0);
 
 /** 네 축 방향 중 어느 쪽으로든 곡선 상자에 막히지 않으면 열린 영역 */
 function escapes(col: Collected, p: Vec2, gap: number): boolean {
