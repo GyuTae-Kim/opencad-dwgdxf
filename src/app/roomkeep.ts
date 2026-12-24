@@ -26,6 +26,15 @@ export function sliced(show: () => void): () => Promise<boolean> {
     return true;
   };
 }
+/** 앞 목록의 그 줄을 어디로 옮겨 견주는지: 제 묶음의 옮김 */
+const partOf = new WeakMap<Past, ReadonlyMap<string, Shift>>();
+export function shiftOf(p: Past, uid: string): Shift {
+  if (!p.parts) return p.to;
+  let of = partOf.get(p);
+  if (!of) partOf.set(p, (of = new Map(p.parts.flatMap(({ to, uids }) => uids.map((u) => [u, to] as const)))));
+  return of.get(uid) ?? p.to;
+}
+
 export const newUid = (): string => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 /** 도면의 지문. 없으면 빈 글 */
 export function markOf(st: DocState): string {
@@ -43,6 +52,8 @@ export interface Shift {
   y: number;
   /** 돌린 각(도, 반시계가 +, -180 ~ 180). 돌리지 않았으면 없다(781차) */
   r?: number;
+  /** 90°의 배수가 아닌 각으로 돌린 판에서 벽이 이만큼 비켜도 같은 자리로 본다: 좌표를 반올림해 적으면 기울인 방마다 넓이가 조금씩 달라진다(782차) */
+  e?: number;
 }
 export const STAY: Shift = { s: 1, x: 0, y: 0 };
 
@@ -87,11 +98,13 @@ export interface Past {
   rooms: KeptRoom[];
   /** 앞 도면의 자리에서 지금 도면의 자리로 */
   to: Shift;
+  /** 평면이 저마다 움직였으면 to와 다르게 따라간 방들(uid)과 그 옮김(782차) */
+  parts?: { to: Shift; uids: string[] }[];
   /** 돌아가거나 뒤집힌 판으로 보이지만 따라가지 않은 까닭. 간직하지 않는다 */
   lost?: 'vague' | 'flip';
 }
 
-export interface KeptList extends Omit<Past, 'to'> {
+export interface KeptList extends Omit<Past, 'to' | 'parts'> {
   id: string;
   /** 도면의 지문($FINGERPRINTGUID). 없으면 빈 글 */
   mark: string;
@@ -151,8 +164,20 @@ function readRoom(v: unknown): KeptRoom | null {
   };
 }
 
-const packPast = (p: Omit<Past, 'to'>): Raw => ({ name: p.name, time: p.time, ins: p.ins, unit: p.unit, rule: packRule(p.rule), rooms: p.rooms.map(packRoom) });
-function readPast(v: Raw): Omit<Past, 'to'> | null {
+const packShift = (t: Shift): number[] => [t.s, t.x, t.y, ...(t.r ? [t.r, ...(t.e ? [t.e] : [])] : [])];
+function readShift(v: unknown): Shift | null {
+  if (!nums(v, 3) && !nums(v, 4) && !nums(v, 5)) return null;
+  const [s, x, y, r, e] = v as [number, number, number, number?, number?];
+  return s > 0 ? { s, x, y, ...(r ? { r } : {}), ...(e ? { e } : {}) } : null;
+}
+function readParts(v: unknown): Past['parts'] | null {
+  if (v === undefined) return undefined;
+  const all = Array.isArray(v) ? v.map((q) => (Array.isArray(q) ? { to: readShift(q[0]), uids: q.slice(1).map(text) } : { to: null, uids: [] })) : [];
+  return all.length && all.every((q) => q.to) ? (all as NonNullable<Past['parts']>) : null;
+}
+
+const packPast = (p: Omit<Past, 'to' | 'parts'>): Raw => ({ name: p.name, time: p.time, ins: p.ins, unit: p.unit, rule: packRule(p.rule), rooms: p.rooms.map(packRoom) });
+function readPast(v: Raw): Omit<Past, 'to' | 'parts'> | null {
   const rule = readRule(v.rule);
   if (!rule || !text(v.name) || !isNum(v.time) || !Array.isArray(v.rooms)) return null;
   const rooms = v.rooms.map(readRoom);
@@ -164,7 +189,7 @@ export function packList(l: KeptList): Raw {
   const { past, table } = l;
   return {
     id: l.id, mark: l.mark, space: l.space, ...(l.layout ? { layout: l.layout } : {}), ...(l.bounds ? { bounds: packBox(l.bounds) } : {}), ...(table ? { table: [table.handle, table.pyeong, ...table.words] } : {}),
-    ...packPast(l), ...(past ? { past: { ...packPast(past), to: [past.to.s, past.to.x, past.to.y, ...(past.to.r ? [past.to.r] : [])] } } : {}),
+    ...packPast(l), ...(past ? { past: { ...packPast(past), to: packShift(past.to), ...(past.parts ? { parts: past.parts.map((q) => [packShift(q.to), ...q.uids]) } : {}) } } : {}),
   };
 }
 export function readList(v: unknown): KeptList | null {
@@ -172,12 +197,14 @@ export function readList(v: unknown): KeptList | null {
   const own = readPast(v);
   if (!own) return null;
   const { table: t, past } = v;
-  const to = isObj(past) && (nums(past.to, 3) || nums(past.to, 4)) ? past.to : null;
-  const was = to && to[0]! > 0 ? readPast(past as Raw) : null;
+  const to = isObj(past) ? readShift(past.to) : null;
+  const parts = to && readParts((past as Raw).parts);
+  // 묶음을 읽지 못하면 새 판의 앱이 적은 것이다: 모두 한 자리에서 견주면 틀린 말이 된다
+  const was = to && parts !== null ? readPast(past as Raw) : null;
   return {
     ...own, id: text(v.id), mark: text(v.mark), space: text(v.space), layout: text(v.layout), bounds: nums(v.bounds, 4) ? box(v.bounds) : null,
     table: Array.isArray(t) && text(t[0]) ? { handle: text(t[0]), pyeong: t[1] === true, words: t.slice(2).map(text) } : null,
-    past: was && { ...was, to: { s: to![0]!, x: to![1]!, y: to![2]!, ...(to![3] ? { r: to![3] } : {}) } },
+    past: was && { ...was, to: to!, ...(parts ? { parts } : {}) },
   };
 }
 

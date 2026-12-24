@@ -39,6 +39,7 @@ const DATA = [/^site\/metadata\.json$/, /^site\/content-history\.json$/, /^site\
 /** 설정이 가져오지만 산출물에 들지 않는 것 */
 const TEST_ONLY = new Map([
   ['tests/weighted-sequencer', 'vitest 시험 조각 차례(test.sequence)만 — 빌드 산출물 밖'],
+  ['tests/shared-files', '불러온 모듈을 나눠 쓸 시험 파일 고르기(test.projects)만 — 빌드 산출물 밖'],
   ['tests/local-workers', '개발 컴퓨터의 vitest 일꾼 수(test.maxWorkers)만 — 빌드 산출물 밖(767차)'],
 ]);
 

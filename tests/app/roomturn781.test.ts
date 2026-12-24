@@ -1,106 +1,11 @@
 // @vitest-environment jsdom
 /**
- * 781차: 통째로 돌아간 새 판에서 앞 목록의 방을 따라가는 규칙(roomturn.ts). 답은 칸으로 지은 평면도의 치수에서 바로 내고, 새 판은 시험이 손수 돌려 그린다.
- * 앱은 고르기와 장면의 범위만 있는 가짜다. 판에 적히는 글까지 이은 시험은 roompast779.test.ts
+ * 781차: 통째로 돌아간 새 판에서 앞 목록의 방을 따라가는 규칙(roomturn.ts). 답은 칸으로 지은 평면도의 치수에서 바로 내고, 새 판은 시험이 손수 돌려 그린다(roomdesk.ts).
+ * 판에 적히는 글까지 이은 시험은 roompast779.test.ts
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { type CadDocument, type Entity, MODEL_SPACE, entityDefaults } from '../../src/core/model';
-import { createNewDocument } from '../../src/core/newdoc';
-import { unitSettings } from '../../src/core/units';
-import { type RoomList, Rooms } from '../../src/app/roomcmd';
-import { ROOMS_KEY, keptLists } from '../../src/app/roomkeep';
-import { type Offer, findKept } from '../../src/app/roomrecall';
-import { H, pickerOf, put } from './nestmodel';
-
-beforeEach(() => localStorage.clear());
-
-type P = { x: number; y: number };
-/** 앞 도면의 점을 새 판의 자리로: 거울(x를 뒤집음) → 돌림(도) → 크기 → 옮김 */
-interface Way {
-  deg?: number;
-  flip?: boolean;
-  s?: number;
-  x?: number;
-  y?: number;
-  /** 이름 글은 돌리지 않고 바로 세워 둔다(글의 왼쪽 아래가 따라간다) */
-  up?: boolean;
-  units?: number;
-}
-const RIGHT: Record<number, [number, number]> = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], [-90]: [0, -1] };
-const go = ({ deg = 0, flip = false, s = 1, x = 0, y = 0 }: Way) => {
-  const [c, n] = RIGHT[deg] ?? [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
-  return (p: P): P => ((u) => ({ x: (u * c - p.y * n) * s + x, y: (u * n + p.y * c) * s + y }))(flip ? -p.x : p.x);
-};
-/** 방: 왼쪽 아래와 오른쪽 위, 이름. 이웃한 방은 벽을 겹쳐 그린다. 꺾인 방은 점을 이어 적는다 */
-type Cell = readonly [name: string, ...at: number[]];
-const base = (type: string) => ({ ...entityDefaults(), type, layer: '0', handle: H() });
-function draw(cells: readonly Cell[], way: Way = {}, doc = createNewDocument('metric')): CadDocument {
-  const at = go(way);
-  for (const [name, ...v] of cells) {
-    const pts: P[] = v.length === 4 ? [[v[0], v[1]], [v[2], v[1]], [v[2], v[3]], [v[0], v[3]]].map(([x, y]) => ({ x: x!, y: y! })) : Array.from({ length: v.length / 2 }, (_, i) => ({ x: v[2 * i]!, y: v[2 * i + 1]! }));
-    pts.forEach((a, i) => put(doc, { ...base('LINE'), start: { ...at(a), z: 0 }, end: { ...at(pts[(i + 1) % pts.length]!), z: 0 } } as unknown as Entity));
-    const mid = { x: v[0]! + 300, y: v[1]! + 300 };
-    if (name) put(doc, { ...base('TEXT'), text: name, insert: { ...at(mid), z: 0 }, height: 200 * (way.s ?? 1), rotation: way.up ? 0 : ((way.deg ?? 0) * Math.PI) / 180, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 0, valign: 0 } as unknown as Entity);
-  }
-  return doc;
-}
-/** 도면 하나의 목록. 앞서 연 것과는 이 브라우저의 기록으로만 이어진다 */
-function desk(doc: CadDocument, saveName: string, insunits = 4): { rooms: Rooms; l: RoomList; looks: () => number } {
-  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  for (const e of doc.blocks.get(MODEL_SPACE)!.entities as unknown as { type: string; start: P; end: P }[])
-    for (const q of e.type === 'LINE' ? [e.start, e.end] : []) Object.assign(b, { minX: Math.min(b.minX, q.x), minY: Math.min(b.minY, q.y), maxX: Math.max(b.maxX, q.x), maxY: Math.max(b.maxY, q.y) });
-  Object.assign(doc, { format: 'dwg' });
-  const st = { doc, saveName, docId: 1, gen: 0, layerVersion: 0, units: { ...unitSettings(doc), insunits }, space: MODEL_SPACE, displaySpace: MODEL_SPACE, scenes: new Map([[MODEL_SPACE, { bounds: b, source: {} }]]), edits: new Map(), layers: new Map(), session: { dirty: false, depth: 0 }, layoutFor: () => undefined };
-  const pk = pickerOf(doc);
-  const rooms = new Rooms({ active: st, edited: new Set(), activated: new Set(), docs: [], view: { requestOverlay() {} }, pickerFor: () => pk, ensureScene: async () => {} } as never);
-  const l = rooms.list(st as never);
-  l.looked = true;
-  let n = 0;
-  const { look } = rooms;
-  rooms.look = (...a) => ((f) => (p, v) => (n++, f(p, v)))(look.apply(rooms, a));
-  return { rooms, l, looks: () => n };
-}
-const m2 = (a: number): string => (a / 1e6).toFixed(4);
-/** 방마다 이름 곁을 눌러 재고 간직한다 */
-async function measure(cells: readonly Cell[]): Promise<void> {
-  const { rooms, l } = desk(draw(cells), '평면도.dwg');
-  for (const [, x, y] of cells) {
-    const p = { x: x! + 200, y: y! + 700 };
-    rooms.add(l, { space: MODEL_SPACE, vp: '', p, px: 20, view: [p.x - 9000, p.y - 7000, p.x + 9000, p.y + 7000], to: (q: P) => q } as never);
-  }
-  await rooms.fresh(l);
-  rooms.keep(l);
-  expect(keptLists()[0]!.rooms.length).toBe(cells.length);
-}
-interface Next {
-  found: Offer;
-  rooms: Rooms;
-  l: RoomList;
-  /** 이름 · 판정 · 앞 넓이 · 지금 넓이 */
-  rows: string[];
-  /** 찾는 동안 잰 횟수 */
-  looks: number;
-}
-/** 새 판을 열어 앞 목록을 찾고, 물으면 쓴다고 한다. keep이 아니면 이 브라우저의 기록은 앞 판의 것만 둔다. also = 다르게 옮겨 함께 그릴 방들 */
-async function next(cells: readonly Cell[], way: Way, keep = false, also?: [readonly Cell[], Way]): Promise<Next> {
-  const kept = localStorage.getItem(ROOMS_KEY)!;
-  const { rooms, l, looks } = desk(also ? draw(...also, draw(cells, way)) : draw(cells, way), '평면도_v2.dwg', way.units);
-  const found = (await findKept(rooms, l))!;
-  const n = looks();
-  await rooms.adopt(l, found);
-  if (!keep) localStorage.setItem(ROOMS_KEY, kept);
-  const k = (way.s ?? 1) ** 2;
-  return { found, rooms, l, looks: n, rows: rooms.pastRows(l).map((r) => [r.name, r.verdict, r.was === null ? '-' : m2(r.was / k), r.now === null ? '-' : m2(r.now / k)].join('|')) };
-}
-/** 돌린 각과 묻는 까닭, 따라가지 않은 까닭 */
-const how = ({ found: { to, why, lost } }: Next): unknown[] => [to.r === undefined ? null : Number(to.r.toFixed(6)), why, lost ?? null];
-const same = (cells: readonly Cell[], area: (c: Cell) => number): string[] => cells.map((c) => `${c[0]}|same|${m2(area(c))}|${m2(area(c))}`);
-const box = ([, a, b, c, d]: Cell): number => (c! - a!) * (d! - b!);
-
-/** 이름도 크기도 다른 집 */
-const HOUSE: Cell[] = [['거실', 0, 0, 6000, 4000], ['침실', 6000, 0, 10000, 4000], ['주방', 0, 4000, 5000, 7000], ['욕실', 5000, 4000, 7000, 7000], ['드레스룸', 7000, 4000, 10000, 7000]];
-/** 복도를 사이에 둔 같은 병실 n쌍. 가운데에 두고 180° 돌리면 저와 겹친다 */
-const ward = (n: number, name = (i: number, up: boolean): string => (i < 0 && !up ? '' : '병실')): Cell[] => Array.from({ length: n }, (_, i): Cell[] => [[name(i, false), i * 4000, 0, i * 4000 + 4000, 6000], [name(i, true), i * 4000, 8400, i * 4000 + 4000, 14400]]).flat();
+import { describe, expect, it } from 'vitest';
+import { ROOMS_KEY } from '../../src/app/roomkeep';
+import { type Cell, HOUSE, type Way, box, go, how, measure, next, same, ward } from './roomdesk';
 
 describe('통째로 돌아간 새 판', () => {
   const WAYS: Record<string, Way> = {
@@ -244,10 +149,11 @@ describe('돌아간 판이 아닌 것', () => {
     await measure(more(0));
     expect(how(await next(more(400), { deg: 90 }))).toEqual([null, 'name', null]);
   });
-  it('한 동은 그대로이고 옆 동만 돌려 놓은 배치는 전처럼 묻는다: 그대로인 동까지 돌려 견주지 않는다', async () => {
+  it('한 동은 그대로이고 옆 동만 돌려 놓은 배치는 동마다 따라간다: 그대로인 동까지 돌려 견주지 않는다(782차)', async () => {
     const wing: Cell[] = [['가', 40000, 0, 43000, 4000], ['나', 43000, 0, 47000, 4000], ['다', 40000, 4000, 45000, 7000], ['라', 45000, 4000, 47000, 7000]];
     await measure([...HOUSE.slice(0, 3), ...wing]);
-    expect(how(await next(HOUSE.slice(0, 3), {}, false, [wing, { deg: 90, x: 50000, y: -20000 }]))).toEqual([null, 'name', null]);
+    const s = await next(HOUSE.slice(0, 3), {}, false, [wing, { deg: 90, x: 50000, y: -20000 }]);
+    expect([how(s), s.rows, s.l.past!.parts!.map((q) => [q.to.r, q.uids.length])]).toEqual([[90, null, null], same([...HOUSE.slice(0, 3), ...wing], box), [[undefined, 3]]]);
   });
   it('돌리지 않은 판에서 방의 절반이 그대로면 돌아갔는지 보지 않는다', async () => {
     await measure(ward(4));

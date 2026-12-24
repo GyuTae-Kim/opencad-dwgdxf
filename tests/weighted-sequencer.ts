@@ -23,6 +23,11 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
  * 74.7초였지만 내리기라 두었다. 러너 CPU 몫(위 410차)으로 바꿔 보면 92.1 → 90.1초 — 조각 시간 폭(한 실행 안 52~87초)은 러너 세대 몫이 더 크다
  */
 const PER_FILE_MS = 600;
+/**
+ * 불러온 모듈을 나눠 쓰는 파일(tests/shared-files.ts)을 여는 비용. 앞 파일이 불러온 것을 쓰므로 거의 들지 않는다. 대신 그 파일들이 여러 조각에 흩어지면 조각마다 일꾼 넷이 앱을 다시 불러와
+ * 나눠 쓰는 뜻이 없다(2026-12-25: 일곱 조각에 흩었더니 CI의 일이 6%만 줄었다) — 앞 조각부터 채워 되도록 적은 조각에 몬다.
+ */
+const PER_SHARED_MS = 60;
 
 export class WeightedSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
@@ -30,7 +35,17 @@ export class WeightedSequencer extends BaseSequencer {
     if (!shard) return files;
     const load = new Array<number>(shard.count).fill(0);
     const out: TestSpecification[] = [];
-    for (const item of this.heavyFirst(files)) {
+    const items = this.heavyFirst(files);
+    const full = items.reduce((s, x) => s + x.w, 0) / load.length;
+    let at = 0;
+    for (const item of items) {
+      if (!item.shared) continue;
+      while (at < load.length - 1 && load[at]! + item.w > full) at++;
+      load[at] = load[at]! + item.w;
+      if (at === shard.index - 1) out.push(item.spec);
+    }
+    for (const item of items) {
+      if (item.shared) continue;
       let k = 0;
       for (let i = 1; i < load.length; i++) if (load[i]! < load[k]!) k = i;
       load[k] = load[k]! + item.w;
@@ -53,7 +68,7 @@ export class WeightedSequencer extends BaseSequencer {
   }
 
   /** 파일마다 무게(표 값 — 표에 없으면 표의 가운데 값) + PER_FILE_MS, 무거운 것부터(같으면 경로 사전 차례) */
-  private heavyFirst(files: TestSpecification[]): { spec: TestSpecification; key: string; w: number }[] {
+  private heavyFirst(files: TestSpecification[]): { spec: TestSpecification; key: string; w: number; shared: boolean }[] {
     const root = this.ctx.config.root;
     const weights = JSON.parse(readFileSync(join(root, 'tests', 'shard-weights.json'), 'utf8')) as Record<string, number>;
     const known = Object.values(weights).sort((a, b) => a - b);
@@ -61,7 +76,8 @@ export class WeightedSequencer extends BaseSequencer {
     return files
       .map((spec) => {
         const key = relative(root, spec.moduleId).split('\\').join('/');
-        return { spec, key, w: (weights[key] ?? fallback) + PER_FILE_MS };
+        const shared = spec.project?.name === 'shared';
+        return { spec, key, w: (weights[key] ?? fallback) + (shared ? PER_SHARED_MS : PER_FILE_MS), shared };
       })
       .sort((a, b) => b.w - a.w || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }

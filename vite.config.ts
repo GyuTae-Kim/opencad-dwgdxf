@@ -9,6 +9,7 @@ import { offline, site } from './tools/site.mjs';
 import { commandPage } from './tools/commands-page.mjs';
 import commands from './site/commands/commands.json';
 import { localWorkers } from './tests/local-workers';
+import { sharedFiles } from './tests/shared-files';
 import { WeightedSequencer } from './tests/weighted-sequencer';
 
 /**
@@ -45,6 +46,8 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+const shared = sharedFiles();
+
 export default defineConfig({
   // GitHub Pages 프로젝트 사이트 경로(https://gyutae-kim.github.io/opencad-dwgdxf/)
   base: './',
@@ -63,7 +66,11 @@ export default defineConfig({
     format: 'es',
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    // 불러온 모듈을 나눠 쓰는 묶음과 파일마다 새 환경인 묶음(tests/shared-files.ts)
+    projects: [
+      { extends: true, test: { name: 'shared', include: shared.length ? shared : ['tests/none'], isolate: false } },
+      { extends: true, test: { name: 'own', include: ['tests/**/*.test.ts'], exclude: shared } },
+    ],
     setupFiles: ['tests/setup.ts'],
     testTimeout: 120_000,
     // 767차: CI가 아니면 일꾼 하나만(tests/local-workers.ts)

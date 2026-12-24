@@ -34,6 +34,8 @@ export interface Asked {
   was: Box | null;
   now: Box | null;
   look: (k: KeptRoom, p: Pt, t: Shift) => Seen | null;
+  /** 기울인 판에서 벽이 이만큼 비켜도 같은 자리로 본다(좌표를 반올림해 적은 만큼 — 782차) */
+  e: number;
   /** 돌리지 않은 자리에서 모양과 이름이 그대로인 방의 수(some 가운데) */
   flat: number;
   pause: () => Promise<unknown>;
@@ -51,17 +53,17 @@ const PAIRS = 200_000;
 
 /** 목록의 곳곳에서 고른 most개 */
 export const spread = <T>(list: readonly T[], most: number): T[] => (list.length <= most ? [...list] : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)]!));
-const middle = (b: Box): Pt => ({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 });
+export const middle = (b: Box): Pt => ({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 });
 const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const gap = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
+export const gap = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
 /** -180 초과 180 이하의 도 */
-const round = (deg: number): number => deg - 360 * Math.ceil((deg - 180) / 360);
+export const round = (deg: number): number => deg - 360 * Math.ceil((deg - 180) / 360);
 /** 선 ab를 선 pq로 돌리는 각(도) */
-const turnTo = (a: Pt, b: Pt, p: Pt, q: Pt): number => round((Math.atan2(q.y - p.y, q.x - p.x) - Math.atan2(b.y - a.y, b.x - a.x)) * DEG);
-/** 점 o를 점 c로 보내는 돌림 */
-function turnAt(s: number, r: number, o: Pt, c: Pt): Shift {
+export const turnTo = (a: Pt, b: Pt, p: Pt, q: Pt): number => round((Math.atan2(q.y - p.y, q.x - p.x) - Math.atan2(b.y - a.y, b.x - a.x)) * DEG);
+/** 점 o를 점 c로 보내는 돌림. 기울었으면 여유 e를 싣는다 */
+function turnAt(s: number, r: number, o: Pt, c: Pt, e: number): Shift {
   const q = shiftPt({ s, x: 0, y: 0, r }, o);
-  return { s, x: c.x - q.x, y: c.y - q.y, r };
+  return { s, x: c.x - q.x, y: c.y - q.y, ...(r ? { r } : {}), ...(e && r % 90 ? { e } : {}) };
 }
 
 interface Row {
@@ -124,7 +126,7 @@ async function guess(q: Asked, flip: boolean): Promise<Guess[]> {
           if (Math.abs(gap(p, z) - s * long) > s * slack) continue;
           const r = turnTo(a.c, b.c, p, z);
           if (!flip && Math.abs(r) < LEAST) continue;
-          const t = turnAt(s, r, mid(a.c, b.c), mid(p, z));
+          const t = turnAt(s, r, mid(a.c, b.c), mid(p, z), q.e);
           const cell = 4 * s * slack;
           const key = [no, s, Math.round(r / 2), Math.round((p.x + z.x) / cell), Math.round((p.y + z.y) / cell)].join(' ');
           if (seen.has(key)) continue;
@@ -142,17 +144,17 @@ async function guess(q: Asked, flip: boolean): Promise<Guess[]> {
 }
 
 /** 도면 범위로 어림한 돌림: 가로 · 세로가 맞는 90°의 배수만 */
-function byBounds({ was, now, scales }: Asked): Shift[] {
+function byBounds({ was, now, scales, e }: Asked): Shift[] {
   if (!was || !now) return [];
   const [w, h, W, H] = [was.maxX - was.minX, was.maxY - was.minY, now.maxX - now.minX, now.maxY - now.minY];
   const out: Shift[] = [];
   for (const [r, x, y] of [[90, h, w], [-90, h, w], [180, w, h]] as const)
-    for (const s of scales) if (Math.abs(s * x - W) <= 1e-4 * W && Math.abs(s * y - H) <= 1e-4 * H) out.push(turnAt(s, r, middle(was), middle(now)));
+    for (const s of scales) if (Math.abs(s * x - W) <= 1e-4 * W && Math.abs(s * y - H) <= 1e-4 * H) out.push(turnAt(s, r, middle(was), middle(now), e));
   return out;
 }
 
 /** 어림한 자리에서 찾은 앞 방과 같은 크기의 방 */
-interface Met {
+export interface Met {
   k: KeptRoom;
   m: Seen;
 }
@@ -161,9 +163,9 @@ interface Met {
 const coreOf = (m: Seen, r: number): Pt => shiftPt({ s: 1, x: 0, y: 0, r }, middle(m.turned(r)));
 
 /** 두 방의 가운데로 각과 옮김을 꼭 맞춘다. 네모의 가운데가 각에 따라 조금 달라지므로 되풀이한다 */
-function aim(a: Met, b: Met, { s, r: from }: Shift): Shift {
+export function aim(a: Met, b: Met, { s, r: from = 0 }: Shift, e: number): Shift {
   const [p, q] = [middle(a.k.box), middle(b.k.box)];
-  let r = from!;
+  let r = from;
   for (let i = 0; i < 30; i++) {
     const next = turnTo(p, q, coreOf(a.m, r), coreOf(b.m, r));
     const d = Math.abs(round(next - r));
@@ -172,7 +174,7 @@ function aim(a: Met, b: Met, { s, r: from }: Shift): Shift {
   }
   const right = 90 * Math.round(r / 90);
   if (Math.abs(r - right) < 6e-5) r = round(right);
-  return turnAt(s, r, mid(p, q), mid(coreOf(a.m, r), coreOf(b.m, r)));
+  return turnAt(s, r, mid(p, q), mid(coreOf(a.m, r), coreOf(b.m, r)), e);
 }
 
 interface Rated {
@@ -184,13 +186,27 @@ interface Rated {
 }
 
 /** 점들이 한 줄에 놓였는지 */
-function inLine(pts: readonly Pt[]): boolean {
+export function inLine(pts: readonly Pt[]): boolean {
   const far = (p: Pt): Pt => pts.reduce((m, q) => (gap(p, q) > gap(p, m) ? q : m), p);
   if (!pts.length) return true;
   const a = far(pts[0]!);
   const b = far(a);
   const d = gap(a, b);
   return pts.every((p) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) <= 1e-3 * d * d);
+}
+
+/** 이름 글이 도면과 함께 움직였는지: 앞 글이 옮겨 갈 자리에 같은 이름이 그 각으로 놓인 방이 둘 이상이고 절반을 넘는다. 앞 글은 바로 서 있었다고 본다 */
+export function alongWith(some: readonly KeptRoom[], names: Names, t: Shift): boolean {
+  let [all, n] = [0, 0];
+  for (const k of some) {
+    const at = k.text && k.drawn ? names.get(nameKey(k.drawn)) : undefined;
+    if (!at) continue;
+    all++;
+    const c = shiftPt(t, k.text!.c);
+    const near = at.filter((x) => gap(x.c, c) <= k.text!.h * t.s);
+    if (near.some(({ corners: [a, b] }) => Math.abs(round(turnTo({ x: 0, y: 0 }, { x: 1, y: 0 }, a!, b!) - (t.r ?? 0))) < 1)) n++;
+  }
+  return n > 1 && 2 * n > all;
 }
 
 class Finder {
@@ -227,37 +243,24 @@ class Finder {
       if (!k.ok) continue;
       await pause();
       const m = this.look(k, shiftPt(t, k.seed), t);
-      if (m && sameSize(k, m, t.s)) met.push({ k, m });
+      if (m && sameSize(k, m, t.s, t.e)) met.push({ k, m });
     }
     const pairs = met.flatMap((a, i) => met.slice(i + 1).map((b) => ({ a, b, d: gap(middle(a.k.box), middle(b.k.box)) })));
     let best: { t: Shift; n: number } | null = null;
     for (const { a, b } of pairs.filter((x) => x.d > 0).sort((x, y) => y.d - x.d).slice(0, 6)) {
-      const to = aim(a, b, t);
+      const to = aim(a, b, t, this.q.e);
       const n = met.filter(({ k, m }) => sameShape(k, m, to)).length;
       if (n > (best?.n ?? 1)) best = { t: to, n };
       if (n === met.length) break;
     }
     // 돌지 않은 자리는 돌리지 않은 판의 길이 이미 보았다
-    if (!best || Math.abs(best.t.r!) < LEAST / 10) return null;
+    if (!best || Math.abs(best.t.r ?? 0) < LEAST / 10) return null;
     const fit: Pt[] = [];
     for (const k of some) if (k.ok && (await this.fits(k, best.t))) fit.push(middle(k.box));
     return { t: best.t, n: fit.length, line: inLine(fit) };
   }
 
-  /** 이름 글이 도면과 함께 돌았는지: 앞 글이 옮겨 갈 자리에 같은 이름이 그 각으로 놓인 방이 둘 이상이고 절반을 넘는다. 앞 글은 바로 서 있었다고 본다 */
-  along(t: Shift): boolean {
-    const { some, names } = this.q;
-    let [all, n] = [0, 0];
-    for (const k of some) {
-      const at = k.text && k.drawn ? names.get(nameKey(k.drawn)) : undefined;
-      if (!at) continue;
-      all++;
-      const c = shiftPt(t, k.text!.c);
-      const near = at.filter((x) => gap(x.c, c) <= k.text!.h * t.s);
-      if (near.some(({ corners: [a, b] }) => Math.abs(round(turnTo({ x: 0, y: 0 }, { x: 1, y: 0 }, a!, b!) - t.r!)) < 1)) n++;
-    }
-    return n > 1 && 2 * n > all;
-  }
+  along = (t: Shift): boolean => alongWith(this.q.some, this.q.names, t);
 
   /** 잰 방이 빠짐없이 그대로인지 */
   async whole(t: Shift): Promise<boolean> {
@@ -293,7 +296,7 @@ export async function findTurn(q: Asked): Promise<Turned> {
     // 평면이 대칭이면 더 돌려도 맞는다. 이름 글의 자리로는 그 각이 나오지 않으므로 따로 본다
     for (const o of [middle(planOf(q.rooms)), ...(q.was ? [middle(q.was)] : [])])
       for (const d of [90, -90, 180]) {
-        const got = await finder.settle(turnAt(first.t.s, round(first.t.r! + d), o, shiftPt(first.t, o)));
+        const got = await finder.settle(turnAt(first.t.s, round(first.t.r! + d), o, shiftPt(first.t, o), q.e));
         if (got && !rated.some((x) => alike(x.t, got.t))) rated.push(got);
       }
     const top = best()!;
@@ -319,7 +322,7 @@ async function flipped(q: Asked, n: number, enough: number): Promise<boolean> {
     await q.pause();
     const { minX, minY, maxX, maxY } = k.box;
     const m = q.look({ ...k, box: { minX: -maxX, minY, maxX: -minX, maxY } }, shiftPt(best.t, { x: -k.seed.x, y: k.seed.y }), best.t);
-    if (m && sameSize(k, m, best.t.s)) same++;
+    if (m && sameSize(k, m, best.t.s, best.t.e)) same++;
   }
   return same >= enough;
 }
