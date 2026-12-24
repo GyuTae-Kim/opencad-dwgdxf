@@ -1699,7 +1699,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
 - [x] 도면층마다의 물량(선 길이 · 해치 넓이 · 블록 개수), 한 층만 거울로 뒤집힌 판이라고 말하기(783차 — 리드가 정함):
   `LAYERQTY`. 셈은 `src/edit/quantity.ts`(화면과 앱을 모름), 범위 · 다시 세기 · 글 · CSV는 `src/app/layerqty.ts`, 판은 `src/app/layerqty-panel.ts`(모두 늦게 받는 조각). 블록은 정의마다 늘어난 정도(변환의 3 × 3 부분 C의 CᵀC)마다 한 번 셈하고, 도면층 0과 ByBlock은 비워 두었다가 놓을 때 채움. 새 특성으로 가르려면 `Part`의 열쇠와 `dress`를 함께 고칠 것.
-  겹친 것은 `markOf`의 표식(차례와 방향이 달라도 같음)으로 찾음. 외부 참조는 `XrefPicks.whole`이 놓인 자리와 도면층의 모습을 줌. 숨긴 객체와 이은 참조가 바뀐 것은 `DocState.hiddenVersion`과 `refs.ts` `xrefStamp`로 앎(둘 다 `app.edited`를 부름).
+  겹친 것은 `src/edit/twins.ts`가 찾음: 점들의 가운데와 퍼진 정도로 짝을 고르고 점 사이의 거리로 정함. 새 종류를 더하려면 `traceOf`에 그 점들을 적을 것. 외부 참조는 `XrefPicks.whole`이 놓인 자리와 도면층의 모습을 줌. 숨긴 객체와 이은 참조가 바뀐 것은 `DocState.hiddenVersion`과 `refs.ts` `xrefStamp`로 앎(둘 다 `app.edited`를 부름).
   판이 가리지 않은 자리에 보이는 셈은 방 면적표와 함께 쓰려고 `src/app/freerect.ts`로 옮김.
   거울에 비친 층은 `roomparts.ts` `mirroredOf`가 찾고 `Past.mirror`에 둠(간직하지 않음). 따라가지는 않음.
   되풀이는 `tests/edit/quantity783.test.ts`(견줌 도면과 답은 `tests/edit/qtyplan.ts`) · `tests/app/layerqty783.test.ts` · `tests/app/roomparts782.test.ts`가 막음.

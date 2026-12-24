@@ -5,18 +5,17 @@
  *  - 블록은 펼치지 않는다. 길이와 넓이는 놓인 자리가 아니라 늘어난 정도(변환의 3 × 3 부분 C의 CᵀC)만 따르므로, 정의마다 늘어난 정도마다 한 번 셈해
  *    놓인 수를 곱한다. 겹겹이 든 블록도 정의의 수만큼만 훑는다. 배율이 고르면 한 번 셈한 값에 배율(넓이는 그 제곱)을 곱하고, 다르면 놓인 꼴로 잰다
  *  - 블록 안의 도면층 0은 참조가 놓인 도면층, ByBlock은 참조의 색 · 선종류를 따른다. 정의에서는 그 자리를 비워 두었다가(도면층 '', 색 'B') 놓을 때 채운다
- *  - 겹친 것은 자리를 보아야 하므로 펼쳐서 찾는다. 펼칠 객체가 TWINS_MAX를 넘으면 맨 위의 객체끼리만 본다
+ *  - 겹친 것은 자리를 보아야 하므로 펼쳐서 찾는다(twins.ts). 펼칠 객체가 TWINS_MAX를 넘으면 맨 위의 객체끼리만 본다
  */
 import { minsertCells, minsertGrid } from '../core/limits';
-import { type BlockDef, type CadColor, type CadDocument, type Entity, type HatchEntity, type InsertEntity, type MLineEntity, isPaperView, tableKey } from '../core/model';
+import { type BlockDef, type CadColor, type CadDocument, type Entity, type HatchEntity, type InsertEntity, type MLineEntity, type Vec3, isPaperView, tableKey } from '../core/model';
 import { hatchArea } from '../app/inquiry';
-import { type Mat, apply, applyDir, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
-import { pathLoop } from '../render/hatch';
+import { type Mat, applyDir, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 import { colorKey } from './express/cdorder';
 import { blockDisplayName } from './extract';
-import { type Piece, pieceAt } from './geom/curve';
 import { planeScale, shapeLength, trueShape } from './geom/placed';
 import { elementCount, runsOf, segmentCount, segmentFrame } from './mline/geom';
+import { Twins } from './twins';
 import { xclipParts } from './xclip';
 
 /** 도면 하나를 보는 법: 도면층(표 열쇠)의 지금 상태와 색 · 선종류 */
@@ -147,6 +146,10 @@ function matOf([xx, xy, xz, yy, yz, zz]: Stretch): Mat {
   [m[0], m[1], m[2], m[5], m[6], m[10]] = [a, b, c, d, e, Math.sqrt(Math.max(0, zz - c * c - e * e))];
   return m;
 }
+
+const sizeOf = (p: Vec3): number => Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z);
+/** 변환이 길이를 많아야 몇 배로 늘리는지(어림) */
+const stretchOf = (m: Mat): number => Math.sqrt([0, 1, 2, 4, 5, 6, 8, 9, 10].reduce((s, i) => s + m[i]! * m[i]!, 0));
 
 /** 담은 좌표에 놓은 참조의 변환(app/snap-block.ts blockMatrix와 같다) */
 function placeOf(e: InsertEntity, b: BlockDef, m: Mat): Mat {
@@ -410,127 +413,6 @@ class Counter {
 }
 
 // ---------------------------------------------------------------------------
-// 겹친 것
-// ---------------------------------------------------------------------------
-
-type Spot = { x: number; y: number; z: number };
-/** 표식 하나: 32비트 둘 */
-type Mark = [number, number];
-/** 마디 하나. 끝과 처음을 바꿔도 같게, 점들은 차례 없이 더한다 */
-interface Bit {
-  ends: Spot[];
-  mids: Spot[];
-}
-
-function stir(h: Mark, v: number): void {
-  const [lo, hi] = [v >>> 0, Math.floor(v / 4294967296)];
-  h[0] = Math.imul(h[0] ^ lo, 0x85ebca6b);
-  h[0] = Math.imul(h[0] ^ (h[0] >>> 13) ^ hi, 0xc2b2ae35);
-  h[0] ^= h[0] >>> 16;
-  h[1] = Math.imul(h[1] ^ lo, 0x27d4eb2f);
-  h[1] = Math.imul(h[1] ^ (h[1] >>> 15) ^ hi, 0x165667b1);
-  h[1] ^= h[1] >>> 14;
-}
-
-/** 마디들의 표식: 좌표를 그 크기의 100억분의 1쯤에서 반올림한다. half면 반 칸 어긋난 눈금(반올림의 문턱에 걸린 것을 다른 쪽에서 잡는다) */
-function markOf(seed: string, bits: readonly Bit[], half: boolean): number {
-  let far = 0;
-  for (const b of bits) for (const l of [b.ends, b.mids]) for (const p of l) far = Math.max(far, Math.abs(p.x), Math.abs(p.y), Math.abs(p.z));
-  const step = 2 ** (Math.ceil(Math.log2(far || 1) + (half ? 0.5 : 0)) - 33);
-  const shift = half ? 0.5 : 0;
-  const point = (p: Spot, salt: number): Mark => {
-    const h: Mark = [salt, ~salt];
-    for (const v of [p.x, p.y, p.z]) stir(h, Math.round(v / step + shift) + 0);
-    return h;
-  };
-  const sum: Mark = [0, 0];
-  for (const { ends, mids } of bits) {
-    const s: Mark = [ends.length, mids.length];
-    for (const [l, salt] of [[ends, 1], [mids, 2]] as const)
-      for (const p of l) {
-        const h = point(p, salt);
-        s[0] = (s[0] + h[0]) | 0;
-        s[1] = (s[1] + h[1]) | 0;
-      }
-    const h: Mark = [7, 11];
-    stir(h, s[0] >>> 0);
-    stir(h, s[1] >>> 0);
-    sum[0] = (sum[0] + h[0]) | 0;
-    sum[1] = (sum[1] + h[1]) | 0;
-  }
-  const out: Mark = [bits.length, 3];
-  for (let i = 0; i < seed.length; i++) stir(out, seed.charCodeAt(i));
-  stir(out, sum[0] >>> 0);
-  stir(out, sum[1] >>> 0);
-  return (out[0] >>> 0) * 2097152 + ((out[1] >>> 0) & 2097151);
-}
-
-/** 조각의 표식이 될 점들. 온 원과 타원은 시작점이 달라도 같게 가운데와 꼴로 */
-function bitOf(p: Piece, z: number): Bit {
-  const at = (t: number): Spot => {
-    const q = pieceAt(p, t);
-    return { x: q.x, y: q.y, z: p.k === 'line' ? (t ? (p.zb ?? p.za ?? z) : (p.za ?? z)) : z };
-  };
-  if (p.k === 'line') return { ends: [at(0), at(1)], mids: [] };
-  const full = Math.abs(p.k === 'arc' ? p.sw : p.k === 'ell' ? p.dt : 0) >= 2 * Math.PI - 1e-9;
-  if (full && p.k !== 'nurbs') {
-    const [u, v] = p.k === 'arc' ? [{ x: p.r, y: 0 }, { x: 0, y: p.r }] : [p.u, p.v];
-    const r = Math.max(Math.hypot(u.x, u.y), Math.hypot(v.x, v.y)) || 1;
-    return { ends: [{ x: p.c.x, y: p.c.y, z }], mids: [{ x: (u.x * u.x + v.x * v.x) / r, y: (u.x * u.y + v.x * v.y) / r, z: (u.y * u.y + v.y * v.y) / r }] };
-  }
-  return { ends: [at(0), at(1)], mids: p.k === 'nurbs' ? [at(0.25), at(0.5), at(0.75)] : [at(0.5)] };
-}
-
-function bitsOfCurve(e: Entity, m: Mat): { bits: Bit[]; len: number } | null {
-  if (e.type === 'MLINE') {
-    const pts = e.vertices.map(({ position: p }) => apply(m, p.x, p.y, p.z));
-    const bits = pts.slice(0, segmentCount(e)).map((p, i): Bit => ({ ends: [p, pts[(i + 1) % pts.length]!], mids: [] }));
-    // 폭이 다른 여러 줄은 다른 것이다
-    if (bits.length) bits.push({ ends: [], mids: [{ x: e.scale, y: e.justification, z: elementCount(e) }] });
-    return bits.length ? { bits, len: mlineLength(e, m) } : null;
-  }
-  const s = trueShape(e, m);
-  if (!s) return null;
-  const { z } = e.type === 'LINE' || e.type === 'SPLINE' || e.type === 'ELLIPSE' ? s : apply(withOcs(m, e.extrusion), 0, 0, s.z);
-  const height = e.type === 'ELLIPSE' ? apply(m, e.center.x, e.center.y, e.center.z).z : z;
-  return { bits: s.plan.map((p) => bitOf(p, height)), len: shapeLength(s) };
-}
-
-const rims = new WeakMap<HatchEntity, number[]>();
-function bitsOfHatch(e: HatchEntity, m: Mat): Bit[] {
-  let rim = rims.get(e);
-  if (!rim) {
-    // 펴는 정도는 경계의 크기로 정한다: 무늬 축척이 달라도 같은 경계는 같은 점이 된다
-    const rough = e.paths.map((p) => pathLoop(p, 1e-6 + 5e-4 * Math.max(1, Math.abs(e.patternScale))));
-    const size = rough.reduce((n, l) => l.reduce((q, v, i) => Math.max(q, Math.abs(v - l[i % 2]!)), n), 0);
-    rims.set(e, (rim = e.paths.flatMap((p) => pathLoop(p, size * 1e-3 || 1))));
-  }
-  const at = withOcs(m, e.extrusion);
-  const ends: Spot[] = [];
-  for (let i = 0; i + 1 < rim.length; i += 2) ends.push(apply(at, rim[i]!, rim[i + 1]!, e.elevation));
-  return ends.length ? [{ ends, mids: [] }] : [];
-}
-
-/** 놓인 블록 참조: 이름과 원점 · 두 축의 끝 */
-function bitsOfInsert(m: Mat): Bit[] {
-  const s = Math.max(1, Math.max(Math.abs(m[3]!), Math.abs(m[7]!)) * 1e-3);
-  return [{ ends: [apply(m, 0, 0, 0)], mids: [apply(m, s, 0, 0)] }, { ends: [], mids: [apply(m, 0, s, 0)] }];
-}
-
-class Marks {
-  private readonly a = new Set<number>();
-  private readonly b = new Set<number>();
-  /** 앞에 같은 것이 있었는지. 처음이면 적어 둔다 */
-  had(seed: string, bits: readonly Bit[]): boolean {
-    const [p, q] = [markOf(seed, bits, false), markOf(seed, bits, true)];
-    if (this.a.has(p) || this.b.has(q)) return true;
-    this.a.add(p);
-    this.b.add(q);
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // 모두
 // ---------------------------------------------------------------------------
 
@@ -656,8 +538,10 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
 
   // --- 겹친 것 ---
   out.deep = total <= (input.twinsMax ?? TWINS_MAX);
-  const marks = new Marks();
-  const walk = async (s: Sheet, l: readonly Entity[], m: Mat, holder: string | null, depth: number, handle: string | null, chain: readonly string[]): Promise<void> => {
+  const twins = new Twins();
+  const still = identity();
+  /** 변환 m(번호 id)으로 놓은 것들. far = 거기까지 오며 더한 옮김의 크기: 셈의 끝자리가 이만큼 커진다 */
+  const walk = async (s: Sheet, l: readonly Entity[], m: Mat, id: number, far: number, holder: string | null, depth: number, handle: string | null, chain: readonly string[]): Promise<void> => {
     for (const e of l) {
       if (!(++ticks & 63)) await rest();
       if (e.invisible) continue;
@@ -671,6 +555,8 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
         const def = s.doc.blocks.get(key);
         if (!def || def.flags & 4 || st?.frozen || depth >= DEEP || chain.includes(key)) continue;
         const bm = placeOf(e, def, m);
+        const [{ insert: i, scale: k }, b] = [e, def.basePoint];
+        const wide = far + stretchOf(m) * (sizeOf(i) + sizeOf(b) * Math.max(Math.abs(k.x), Math.abs(k.y), Math.abs(k.z), 1));
         const name = blockDisplayName(s.doc, e);
         const { rows, cols } = minsertGrid(e);
         // 칸을 펼치지 않으면 칸의 나눔까지 같아야 같은 것이다
@@ -690,31 +576,33 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
         for (let r = 0; r < (out.deep ? rows : 1); r++)
           for (let c = 0; c < (out.deep ? cols : 1); c++) {
             const at = cell(c, r);
-            if (t && !marks.had(seed, bitsOfInsert(at))) same = false;
+            const no = twins.keep(at);
+            const reach = wide + sizeOf({ x: at[3]! - bm[3]!, y: at[7]! - bm[7]!, z: at[11]! - bm[11]! });
+            if (t && !twins.had(seed, e, at, no, reach)) same = false;
             else if (t && isNamed(name)) t.bn += out.deep ? 1 : minsertCells(e);
-            if (out.deep) await walk(s, def.entities, at, layer, depth + 1, null, [...chain, key]);
+            if (out.deep) await walk(s, def.entities, at, no, reach, layer, depth + 1, null, [...chain, key]);
           }
         if (same && handle !== null) t!.handles.push(e.handle);
         continue;
       }
       if (!t) continue;
       if (isCurve(e)) {
-        const c = bitsOfCurve(e, m);
-        if (!c?.bits.length || !marks.had(`C${s.named(layer)}`, c.bits)) continue;
+        // 여러 줄은 여러 줄끼리
+        if (!twins.had(`${e.type === 'MLINE' ? 'M' : 'C'}${s.named(layer)}`, e, m, id, far)) continue;
         t.n++;
-        t.len += c.len;
+        t.len += curveLength(e, m);
       } else if (isHatch(e)) {
-        const bits = bitsOfHatch(e, m);
-        if (!bits.length || !marks.had(`H${s.named(layer)}`, bits)) continue;
+        if (!twins.had(`H${s.named(layer)}`, e, m, id, far)) continue;
         t.hn++;
         t.area += areaIn(e) * planeScale(e, m);
       } else continue;
       if (handle !== null) t.handles.push(e.handle);
     }
   };
+  const here = twins.keep(still);
   for (const e of list) {
-    await walk(top, [e], identity(), null, 0, e.handle, []);
-    if (out.deep && e.type === 'INSERT') for (const p of placed?.(e.handle) ?? []) await walk(p.sheet, p.entities, p.m, '0', 0, null, []);
+    await walk(top, [e], still, here, 0, null, 0, e.handle, []);
+    if (out.deep && e.type === 'INSERT') for (const p of placed?.(e.handle) ?? []) await walk(p.sheet, p.entities, p.m, twins.keep(p.m), sizeOf({ x: p.m[3]!, y: p.m[7]!, z: p.m[11]! }), '0', 0, null, []);
   }
 
   const order = new Intl.Collator('ko', { numeric: true });

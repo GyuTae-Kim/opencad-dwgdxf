@@ -135,7 +135,7 @@ export const sheetOf = (doc: CadDocument): Sheet => ({
 
 /** 표의 한 줄: 도면층 · 색 · 선종류 → [선, 길이, 해치, 넓이, 블록 안의 선, 그 길이] */
 export type Rows = Map<string, [number, number, number, number, number, number]>;
-export interface Answer { rows: Rows; blocks: Map<string, number>; off: Map<string, number>; skipped: number; twins: Map<string, [number, number, number, number, number]>; seen: number }
+export interface Answer { rows: Rows; blocks: Map<string, number>; off: Map<string, number>; skipped: number; twins: Map<string, [number, number, number, number, number]>; seen: number; /** 같은지 다른지 가릴 수 없게 지은 짝과, 겹치지 않았지만 1 안쪽으로 가까운 짝 */ vague: number; close: number }
 
 /** 곡선을 나누는 수의 배수(견줌이 답의 어림을 의심할 때 올린다) */
 export const fine = { k: 1 };
@@ -154,16 +154,53 @@ const chord = ({ f, n: n0 }: Curve, m: M4): number => {
   return n === 1 ? of(1) : (4 * of(2 * n) - of(n)) / 3;
 };
 
+/** 겹친 것을 가리는 자: 펼친 것 하나의 마디들. 반올림하지 않고 점 사이의 거리로 견준다 */
+interface Trace { segs: { open: boolean; q: V3[] }[] }
+const gapOf = (a: V3, b: V3): number => len(add(a, mul(b, -1)));
+/** 두 마디의 가장 먼 점 사이. 열린 마디는 끝과 처음을 바꿔도 같다 */
+const segGap = (a: Trace['segs'][number], b: Trace['segs'][number]): number => {
+  if (a.open !== b.open || a.q.length !== b.q.length) return Infinity;
+  const n = a.q.length;
+  const by = (at: (i: number) => number): number => a.q.reduce((w, p, i) => Math.max(w, gapOf(p, b.q[at(i)]!)), 0);
+  return a.open ? Math.min(by((i) => i), by((i) => n - 1 - i)) : by((i) => i);
+};
+/** 두 모양이 얼마나 비켰는지: 마디마다 가장 가까운 남은 짝. 1보다 멀면 더 보지 않는다 */
+function traceGap(a: Trace, b: Trace): number {
+  if (a.segs.length !== b.segs.length) return Infinity;
+  const left = [...b.segs];
+  let worst = 0;
+  for (const s of a.segs) {
+    let [best, at] = [Infinity, -1];
+    left.forEach((t, i) => {
+      const g = segGap(s, t);
+      if (g < best) [best, at] = [g, i];
+    });
+    worst = Math.max(worst, best);
+    if (worst > 1) return Infinity;
+    left.splice(at, 1);
+  }
+  return worst;
+}
+/** 이보다 가까우면 같은 자리, 그 열 배보다 멀면 다른 자리로 지은 것이다. 그 사이의 짝은 센 다음 견줌이 실패하게 한다 */
+export const NEAR = 3e-6;
+
 /** 손셈: 하나하나 펼친다 */
 export function answer(p: Plan): Answer {
-  const out: Answer = { rows: new Map(), blocks: new Map(), off: new Map(), skipped: 0, twins: new Map(), seen: 0 };
+  const out: Answer = { rows: new Map(), blocks: new Map(), off: new Map(), skipped: 0, twins: new Map(), seen: 0, vague: 0, close: 0 };
   const bump = (m: Map<string, number>, k: string, n = 1) => void m.set(k, (m.get(k) ?? 0) + n);
-  const spots = new Set<string>();
-  const again = (kind: string, layer: string, pts: string[]): boolean => {
-    const k = `${kind}|${layer}|${pts.sort().join(';')}`;
-    return spots.has(k) || (spots.add(k), false);
+  const firsts = new Map<string, Trace[]>();
+  /** 앞에 같은 것이 있었는지. 일의 양: 도면층마다 다른 것의 수의 제곱 */
+  const again = (kind: string, layer: string, segs: Trace['segs']): boolean => {
+    const k = `${kind}|${layer}`;
+    const list = firsts.get(k) ?? (firsts.set(k, []), firsts.get(k)!);
+    const mine: Trace = { segs };
+    const best = list.reduce((g, o) => Math.min(g, traceGap(mine, o)), Infinity);
+    if (best < NEAR) return true;
+    if (best < 10 * NEAR) out.vague++;
+    else if (best < 1) out.close++;
+    list.push(mine);
+    return false;
   };
-  const say = (q: V3): string => q.map((v) => (Math.round(v * 1e4) / 1e4 + 0).toFixed(4)).join(',');
   const twin = (layer: string) => out.twins.get(layer) ?? (out.twins.set(layer, [0, 0, 0, 0, 0]), out.twins.get(layer)!);
   type Ctx = { layer: string; color: CadColor; ltype: string; inside: boolean };
   const lay = (k: string) => p.layers[Object.keys(p.layers).find((n) => tableKey(n) === k) ?? ''];
@@ -194,7 +231,7 @@ export function answer(p: Plan): Answer {
             const at = compose(compose(m, compose(o, place)), [[1, 0, 0], [0, 1, 0], [0, 0, 1], mul(b, -1)]);
             if (!dark && named) {
               bump(out.blocks, `${layer}|${e.block}`);
-              all.push(again('B', layer, [e.block, say(put(at, [0, 0, 0])), `x${say(put(at, [1, 0, 0]))}`, `y${say(put(at, [0, 1, 0]))}`]));
+              all.push(again(`B${e.block}`, layer, [{ open: false, q: [put(at, [0, 0, 0]), put(at, [1, 0, 0]), put(at, [0, 1, 0])] }]));
               if (all.at(-1)) twin(layer)[4]++;
             }
             walk(def.items, at, { layer, color, ltype, inside: named || !!up?.inside });
@@ -221,15 +258,16 @@ export function answer(p: Plan): Answer {
           row[5] += v;
         }
         const closed = it.e.type === 'CIRCLE' || (it.e.type === 'ELLIPSE' && it.curves[0]!.n > 1 && len(add(it.curves[0]!.f(0), mul(it.curves[0]!.f(1), -1))) < 1e-9);
-        // 온 원은 시작점이 달라도 같다: 가운데와 네 구석
-        const pts = closed
-          ? ((f) => {
-              const q = Array.from({ length: 720 }, (_, i) => put(m, f(i / 720)));
-              const box = [0, 1, 2].map((i) => [q.reduce((a, b) => Math.min(a, b[i]!), Infinity), q.reduce((a, b) => Math.max(a, b[i]!), -Infinity)]);
-              return ['o', ...box.map(([a, b], i) => `${i}:${a!.toFixed(2)}:${b!.toFixed(2)}`)];
-            })(it.curves[0]!.f)
-          : it.curves.map(({ f, n }) => [...[f(0), f(1)].map((q) => say(put(m, q))).sort(), n === 1 ? '' : say(put(m, f(0.5)))].join('~'));
-        if (again('C', layer, [...pts, it.e.type === 'MLINE' ? 'M' : ''])) {
+        // 온 원과 타원은 시작점과 도는 쪽이 달라도 같다: 가운데와, 두 반지름 벡터의 곱의 합
+        const round3 = (f: Curve['f']): V3[] => {
+          const c = mul(add(put(m, f(0)), put(m, f(0.5))), 0.5);
+          const [u, w] = [add(put(m, f(0)), mul(c, -1)), add(put(m, f(0.25)), mul(c, -1))];
+          const r = Math.sqrt(len(u) ** 2 + len(w) ** 2) || 1;
+          const g = (i: number, j: number): number => (u[i]! * u[j]! + w[i]! * w[j]!) / r;
+          return [c, [g(0, 0), g(1, 1), g(2, 2)], [g(0, 1), g(0, 2), g(1, 2)]];
+        };
+        const segs = closed ? [{ open: false, q: round3(it.curves[0]!.f) }] : it.curves.map(({ f, n }) => ({ open: true, q: (n === 1 ? [0, 1] : [0, 0.25, 0.5, 0.75, 1]).map((t) => put(m, f(t))) }));
+        if (again(it.e.type === 'MLINE' ? 'M' : 'C', layer, segs)) {
           twin(layer)[0]++;
           twin(layer)[1] += v;
         }
@@ -237,7 +275,7 @@ export function answer(p: Plan): Answer {
         const v = it.area.a * len(cross(dir(m, it.area.x), dir(m, it.area.y)));
         row[2]++;
         row[3] += v;
-        if (again('H', layer, it.area.rim.map((q) => say(put(m, q))))) {
+        if (again('H', layer, it.area.rim.map((q) => ({ open: false, q: [put(m, q)] })))) {
           twin(layer)[2]++;
           twin(layer)[3] += v;
         }
@@ -249,8 +287,9 @@ export function answer(p: Plan): Answer {
 }
 
 /** 앱의 답을 같은 꼴로 */
-export function told(q: Quantities): Omit<Answer, 'seen'> {
-  const out: Omit<Answer, 'seen'> = { rows: new Map(), blocks: new Map(), off: q.off, skipped: [...q.skipped.values()].reduce((a, b) => a + b, 0), twins: new Map() };
+type Told = Omit<Answer, 'seen' | 'vague' | 'close'>;
+export function told(q: Quantities): Told {
+  const out: Told = { rows: new Map(), blocks: new Map(), off: q.off, skipped: [...q.skipped.values()].reduce((a, b) => a + b, 0), twins: new Map() };
   for (const l of q.layers) {
     for (const g of l.groups) out.rows.set(`${l.key}|${g.color}|${g.ltype}`, [g.n, g.len, g.hn, g.area, g.inN, g.inLen]);
     for (const b of l.blocks) out.blocks.set(`${l.key}|${b.name}`, b.n);
@@ -261,7 +300,7 @@ export function told(q: Quantities): Omit<Answer, 'seen'> {
 }
 
 /** 다른 것들을 글로. 비었으면 모두 같다 */
-export function differ(a: Omit<Answer, 'seen'>, b: Omit<Answer, 'seen'>, tol = 1e-9): string[] {
+export function differ(a: Told, b: Told, tol = 1e-9): string[] {
   const out: string[] = [];
   const maps = [['rows', a.rows, b.rows], ['twins', a.twins, b.twins]] as const;
   for (const [name, p, q] of maps)
@@ -370,4 +409,88 @@ export function randomPlan(seed: number, ways: Map<string, number>): Plan {
     }
   }
   return { layers, blocks, items };
+}
+
+/**
+ * 겹친 것을 넉넉히 넣은 무작위 도면(783차 검토): 같은 자리에 다른 길로 온 것(분해한 사본, 되돌려 놓은 겹친 블록, 원점에서 먼 데에 그린 블록)과, 아주 가까이 비켜 그린 것.
+ * 자리는 원점 곁 · 500만 · 2억 언저리의 셋이다
+ */
+export function twinPlan(seed: number, ways: Map<string, number>): Plan {
+  const r = rng(seed);
+  const way = (w: string) => void ways.set(w, (ways.get(w) ?? 0) + 1);
+  const pick = <T>(l: readonly T[]): T => l[Math.floor(r() * l.length)]!;
+  const far = pick([0, 0, 5e6, 215_431_207.25]);
+  way(`자리 ${far ? far.toExponential(0) : '원점 곁'}`);
+  const num = (k = 100): number => (pick([true, false]) ? Math.round((r() - 0.5) * 2 * k * 1000) / 1000 : (r() - 0.5) * 2 * k);
+  const on = { layer: '배관' };
+  /** 놓을 꼴: 식이 아니라 점으로 적어, 다른 길로 옮겨 적을 수 있다 */
+  type Raw = { k: '선' | '폴리선' | '3D 폴리선' | '원' | '호' | '해치'; v: V3[] };
+  const raw = (): Raw => {
+    const k = pick(['선', '폴리선', '폴리선', '폴리선', '3D 폴리선', '원', '호', '해치'] as const);
+    if (k === '원') return { k, v: [[num(), num(), 0], [1 + r() * 40, 0, 0]] };
+    if (k === '호') return { k, v: [[num(), num(), 0], [1 + r() * 40, r() * 6, r() * 6]] };
+    if (k === '해치') return { k, v: ((x, y, w, h): V3[] => [[x, y, 0], [x + w, y, 0], [x + w, y + h, 0], [x, y + h, 0]])(num(), num(), 1 + r() * 30, 1 + r() * 30) };
+    return { k, v: Array.from({ length: k === '선' ? 2 : 3 + Math.floor(r() * (r() < 0.2 ? 60 : 8)) }, (): V3 => [num(), num(), k === '폴리선' && r() < 0.4 ? Math.round(num(1.2) * 100) / 100 : k === '3D 폴리선' ? num(9) : 0]) };
+  };
+  const make = ({ k, v }: Raw, l: Look = on): Made => {
+    // 한 점만 비킨 네모도 있으므로 두 대각선의 외적의 절반
+    const area = (): number => Math.abs((v[2]![0] - v[0]![0]) * (v[3]![1] - v[1]![1]) - (v[2]![1] - v[0]![1]) * (v[3]![0] - v[1]![0])) / 2;
+    return k === '선' ? line(v[0]!, v[1]!, l) : k === '폴리선' ? poly(v, true, l) : k === '3D 폴리선' ? poly3(v, false, l) : k === '원' ? circle(v[0]!, v[1]![0], l) : k === '호' ? arc(v[0]!, v[1]![0], v[1]![1], v[1]![2], l) : hatch([v], area(), l);
+  };
+  /** 배율 s · 각 a · 거울 · 옮김을 점마다 옮겨 적는다 */
+  interface Move { s: number; a: number; flip: boolean; at: V3 }
+  const shift = ({ s, a, flip, at }: Move, x: number, y: number): [number, number] => ((u) => [at[0] + s * (u * Math.cos(a) - y * Math.sin(a)), at[1] + s * (u * Math.sin(a) + y * Math.cos(a))])(flip ? -x : x);
+  const moved = ({ k, v }: Raw, m: Move): Raw => {
+    if (k === '원' || k === '호') {
+      const [c, q] = [v[0]!, v[1]!];
+      return { k, v: [[...shift(m, c[0], c[1]), 0], [q[0] * m.s, ...(m.flip ? [Math.PI - q[2] + m.a, Math.PI - q[1] + m.a] : [q[1] + m.a, q[2] + m.a])] as V3] };
+    }
+    return { k, v: v.map(([x, y, z]): V3 => [...shift(m, x, y), k === '폴리선' ? (m.flip ? -z : z) : z * m.s]) };
+  };
+  const blocks: Plan['blocks'] = {};
+  const items: Made[] = [];
+  /** 블록으로 놓은 것과 같은 자리: 여러 길 */
+  for (let i = 0; i < 6; i++) {
+    const [x, m]: [Raw, Move] = [raw(), { s: pick([1, 1, 2, 0.5, 25.4, 0.1]), a: pick([0, 0, r() * 6, Math.PI / 2]), flip: r() < 0.3, at: [far + num(), far ? 451_882.5 + num() : num(), 0] }];
+    const base: V3 = pick([[0, 0, 0], [0, 0, 0], [num(), num(), 0], [far + 7, 3, 0]]);
+    const name = `B${i}`;
+    // 원점에서 먼 데에 그리고 삽입 기준점을 거기에 둔 블록
+    const drawn = moved(x, { s: 1, a: 0, flip: false, at: base });
+    blocks[name] = { base, items: [make(drawn, {})] };
+    const scale: V3 = [m.flip ? -m.s : m.s, m.s, m.s];
+    const placed = insert(name, { at: m.at, scale, rot: m.a }, on);
+    items.push(placed);
+    const how = pick(['분해한 사본', '분해한 사본', '되돌려 놓은 겹친 블록', '한 바퀴 더 돌린 참조', '다른 블록으로 다시 그림', '거꾸로 분해한 사본']);
+    if (base[0] > 1e6) way('기준점이 먼 블록');
+    way(`${how}: ${x.k}`);
+    if (how === '분해한 사본') items.push(make(moved(x, m)));
+    else if (how === '거꾸로 분해한 사본') {
+      const t = moved(x, m);
+      // 폴리선은 다른 꼭짓점에서 시작해 거꾸로 돌면 볼록도가 한 칸 밀리고 부호가 바뀐다
+      const n = t.v.length;
+      const back = t.k === '폴리선' ? t.v.map((_, j): V3 => ((p, q) => [p[0], p[1], -q[2]])(t.v[(n - 1 - j + 2) % n]!, t.v[(n - 2 - j + 2) % n]!)) : t.k === '선' || t.k === '3D 폴리선' || t.k === '해치' ? [...t.v].reverse() : t.v;
+      items.push(make({ k: t.k, v: back }));
+    } else if (how === '한 바퀴 더 돌린 참조') items.push(insert(name, { at: m.at, scale, rot: m.a + 2 * Math.PI }, on));
+    else if (how === '다른 블록으로 다시 그림') {
+      blocks[`${name}X`] = { items: [make(moved(x, { ...m, at: [m.at[0] - far, m.at[1], 0] }), {})] };
+      items.push(insert(`${name}X`, { at: [far, 0, 0] }, on));
+    } else {
+      // 안에서 k배로 돌려 놓은 것을 밖에서 되돌린다
+      const [k, b] = [pick([2, 3, 0.7]), r() * 6];
+      blocks[`${name}N`] = { items: [insert(name, { at: [0, 0, 0], scale: [k, k, k], rot: b })] };
+      const inv: V3 = [scale[0] / k, scale[1] / k, scale[2] / k];
+      items.push(insert(`${name}N`, { at: m.at, scale: inv, rot: m.flip ? m.a + b : m.a - b }, on));
+    }
+    // 아주 가까이 비켜 그린 것: 겹치지 않는다
+    if (r() < 0.7) {
+      const by = pick([1e-4, 1e-3, 0.01, 0.3]);
+      const t = moved(x, m);
+      const what = pick(['통째로', '한 점만', '참조를', '돌려서']);
+      way(`비킴 ${by} ${what}`);
+      if (what === '참조를') items.push(insert(name, { at: [m.at[0], m.at[1] + by, 0], scale, rot: m.a }, on));
+      else if (what === '돌려서') items.push(make(moved(x, { ...m, a: m.a + (by * 10) / m.s })));
+      else items.push(make({ k: t.k, v: t.v.map((q, j): V3 => (what === '한 점만' ? j === 0 : j === 0 || (t.k !== '원' && t.k !== '호')) ? [q[0], q[1] + by, q[2]] : q) }));
+    }
+  }
+  return { layers: { '0': {}, 배관: {} }, blocks, items };
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadDocument, Entity, MLineEntity } from '../../src/core/model';
 import { MODEL_SPACE } from '../../src/core/model';
 import { type Quantities, quantities } from '../../src/edit/quantity';
-import { type Made, type Plan, type V3, answer, arc, circle, differ, docOf, ellipse, hatch, insert, line, mline, poly, poly3, randomPlan, sheetOf, spline, told, word } from './qtyplan';
+import { type Made, type Plan, type V3, answer, arc, circle, differ, docOf, ellipse, hatch, insert, line, mline, poly, poly3, randomPlan, sheetOf, spline, told, twinPlan, word } from './qtyplan';
 
 const PI = Math.PI;
 const count = (d: CadDocument, twinsMax?: number): Promise<Quantities> => quantities({ sheet: sheetOf(d), entities: d.blocks.get(MODEL_SPACE)!.entities, ...(twinsMax === undefined ? {} : { twinsMax }) });
@@ -119,6 +119,30 @@ describe('겹친 것', () => {
     const items = [insert('B', { at: [100, 7, 0], rot: 0.3, scale: [2, 2, 2] }, P), insert('B', { at: [100, 7, 0], rot: 0.3, scale: [2, 2, 2] }, P), line([100, 7, 0], [100 + 10 * Math.cos(0.3), 7 + 10 * Math.sin(0.3), 0], P)];
     expect([await twins(items, B), await twins(items, B, 2)]).toEqual([[['배관', 2, 20, 1, 48, 1, 2]], [['배관', 0, 0, 0, 0, 1, 1]]]);
   });
+  it('다른 길로 같은 자리에 온 것도 찾는다: 원점에서 먼 데에 그린 블록, 안에서 돌려 늘리고 밖에서 되돌린 블록, 꼭짓점이 많은 폴리선', async () => {
+    const wave = Array.from({ length: 40 }, (_, i): V3 => [i * 1.37, 9 * Math.sin(i), i % 3 ? 0 : 0.2]);
+    const [c, s] = [Math.cos(0.7), Math.sin(0.7)];
+    const FAR: V3 = [5e6, 3e6, 0];
+    const there = wave.map(([x, y, b]): V3 => [40 + 25.4 * (x * c - y * s), 60 + 25.4 * (x * s + y * c), b]);
+    const blocks: Plan['blocks'] = { W: { items: [poly(wave, true)] }, M: { base: FAR, items: [poly(wave.map(([x, y, b]): V3 => [x + FAR[0], y + FAR[1], b]), true)] }, N: { items: [insert('W', { scale: [3, 3, 3], rot: 2 })] } };
+    const at: V3 = [40, 60, 0];
+    const out = await twins([poly(there, true, P), insert('W', { at, rot: 0.7, scale: [25.4, 25.4, 25.4] }, P), insert('M', { at, rot: 0.7, scale: [25.4, 25.4, 25.4] }, P), insert('N', { at, rot: 0.7 - 2, scale: [25.4 / 3, 25.4 / 3, 25.4 / 3] }, P)], blocks);
+    // 겹친 블록은 W 하나(N 안의 것)
+    expect(out.map(([k, n, , , , b]) => [k, n, b])).toEqual([['배관', 3, 1]]);
+  });
+  it('원점에서 먼 데서도 0.001 비킨 것, 엇갈려 기운 원, 끝과 가운데만 같은 타원호, 폭이 다른 여러 줄은 겹친 것이 아니다', async () => {
+    const [x, y] = [215_431_207.25, 451_882_013.5];
+    const line2 = (dy: number): Made => line([x, y + dy, 0], [x + 900, y + dy + 40, 0], P);
+    expect(await twins([line2(0), line2(0.001), insert('B', { at: [x, y, 0] }, P), insert('B', { at: [x + 0.001, y, 0] }, P)], { B: { items: [line([0, 0, 0], [5, 0, 0]), hatch([box], 12)] } })).toEqual([]);
+    expect(await twins([circle([0, 0, 0], 5, { ...P, up: [0, 0.6, 0.8] }), circle([0, 0, 0], 5, { ...P, up: [0, -0.6, 0.8] })])).toEqual([]);
+    // 반지름 5인 반원과 같은 끝 · 같은 꼭대기를 지나는, 폭이 다른 타원의 호
+    const wide = Math.acos(0.5);
+    const [a, b] = [5 / Math.sin(wide), 5 / (1 - Math.cos(wide))];
+    expect(await twins([arc([0, 0, 0], 5, 0, PI, P), ellipse([0, 5 - b, 0], [0, b, 0], a / b, 2 * PI - wide, wide, P)])).toEqual([]);
+    expect(await twins([mline([[0, 0, 0], [40, 0, 0]], 2, P), mline([[0, 0, 0], [40, 0, 0]], 3, P)])).toEqual([]);
+    // 원으로 적은 타원의 호는 그 호와 같다
+    expect(await twins([arc([0, 0, 0], 5, 0.3, 2, P), ellipse([0, 0, 0], [5, 0, 0], 1, 0.3, 2, P)])).toEqual([['배관', 1, 8.5, 0, 0, 0, 1]]);
+  });
   it('측량 좌표의 돌려 놓은 블록에서도 찾고, 이웃한 것은 가린다', async () => {
     const at: V3 = [215_431_207.25, 451_882_013.5, 0];
     const B = { B: { base: [3, 1, 0] as V3, items: [poly([[0, 0, 0.3], [700, 10, 0], [650, 400, -0.2]], true)] } };
@@ -138,6 +162,22 @@ it('무작위 도면: 펼쳐 잰 답과 줄마다 같고, 정의를 한 번만 �
   }
   expect(bad).toEqual([]);
   expect([seen > 200, ways.size > 25]).toEqual([true, true]);
+});
+
+it('무작위로 겹친 것: 분해한 사본 · 되돌려 놓은 블록은 모두 찾고, 0.0001만 비킨 것은 하나도 겹쳤다고 하지 않는다', async () => {
+  const bad: string[] = [];
+  let [found, close, vague] = [0, 0, 0];
+  for (const seed of [80005, 80028, 80033, 80049, 80070, 80082, 80148, 80267]) {
+    const p = twinPlan(seed, new Map());
+    const a = answer(p);
+    found += [...a.twins.values()].reduce((n, t) => n + t[0] + t[2], 0);
+    close += a.close;
+    vague += a.vague;
+    for (const d of differ(a, told(await count(docOf(p))))) bad.push(`${seed}: ${d}`);
+  }
+  expect(bad).toEqual([]);
+  // 가까이 비킨 짝도 넉넉히 보았고, 자가 가릴 수 없는 짝은 없다
+  expect([found > 40, close > 20, vague]).toEqual([true, true, 0]);
 });
 
 it('쉬는 자리에서 던지면 그만두고, 객체를 고치지 않는다', async () => {
