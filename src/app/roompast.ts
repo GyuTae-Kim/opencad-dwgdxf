@@ -1,0 +1,126 @@
+/**
+ * 방 면적표의 앞 목록과 지금 목록을 견주는 셈(779차): 앞 도면의 자리를 지금 도면의 자리로 옮기기, 줄마다의 판정, 앞뒤 넓이의 CSV. 화면과 앱을 모른다.
+ * AutoCAD에 같은 기능이 없어 규칙은 모두 정한 것이다.
+ *
+ * 줄마다의 판정은 자리의 모양(넓이 · 둘레 · 안쪽 도형 · 놓인 네모)과 도면에 적힌 이름으로 한다.
+ *  - 같음: 모양이 같고 이름도 같다. 도면에서 이름 글만 없어졌으면 앞 이름을 두고 그렇다고 적는다
+ *  - 이름이 달라짐: 모양은 같은데 도면의 이름이 다르다. 이름은 지금 도면의 것을 쓴다
+ *  - 달라짐: 이름이 같고 자리가 겹치는데 모양이 다르다. 양쪽에 이름이 없으면 네모가 절반 넘게 겹칠 때만
+ *  - 다른 방으로 보임: 그 밖의 닫힌 자리. 앞 값과 지금 값을 견주지 않고 따로 적는다. 사용자가 같은 방이라고 하면 「달라짐」이 된다
+ */
+import type { ExtractResult } from '../edit/extract';
+import { type Box, emptyBox, growBox } from '../edit/geom/math';
+import type { KeptRoom, Shift } from './roomkeep';
+import { type RoomUnits, exact, toM2 } from './rooms';
+import type { Pt } from './view';
+
+export const shiftPt = ({ s, x, y }: Shift, p: Pt): Pt => ({ x: p.x * s + x, y: p.y * s + y });
+export const shiftBox = ({ s, x, y }: Shift, b: Box): Box => ({ minX: b.minX * s + x, minY: b.minY * s + y, maxX: b.maxX * s + x, maxY: b.maxY * s + y });
+
+/** 견주는 이름: 전각과 반각 · 빈칸 · 대소문자를 가리지 않는다 */
+export const nameKey = (s: string): string => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
+/** 지금 재어 본 자리 */
+export interface NowRoom {
+  raw: number;
+  isles: { n: number; a: number };
+  full: number;
+  /** 바깥 고리를 꼭 맞게 두른 네모 */
+  cover: Box;
+  /** 도면에 적힌 이름 */
+  drawn: string;
+}
+
+const near = (a: number, b: number, k: number): boolean => Math.abs(a - b) <= k * Math.max(Math.abs(a), Math.abs(b));
+const sideOf = (b: Box): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
+
+/** 옮긴 자리에 같은 모양이 있는지. 네모는 크기의 1/4000까지(타원과 스플라인의 네모는 꺾은선으로 어림한 것이다) */
+export function sameShape(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, t: Shift): boolean {
+  const k = t.s * t.s;
+  if (was.isles.n !== now.isles.n || !near(was.raw * k, now.raw, 1e-6) || !near(was.full * t.s, now.full, 1e-6) || Math.abs(was.isles.a * k - now.isles.a) > 1e-6 * now.raw) return false;
+  const [b, c] = [shiftBox(t, was.box), now.cover];
+  const slack = 2.5e-4 * sideOf(c) + 1e-11 * Math.max(Math.abs(c.maxX), Math.abs(c.maxY), Math.abs(c.minX), Math.abs(c.minY));
+  return [b.minX - c.minX, b.minY - c.minY, b.maxX - c.maxX, b.maxY - c.maxY].every((d) => Math.abs(d) <= slack);
+}
+
+/** 목록의 방들이 든 네모 */
+export function planOf(rooms: readonly { box: Box }[]): Box {
+  const b = emptyBox();
+  for (const { box: q } of rooms) {
+    growBox(b, q.minX, q.minY);
+    growBox(b, q.maxX, q.maxY);
+  }
+  return b;
+}
+
+/** 두 네모가 겹친 만큼: 합친 넓이에 견줘, 그리고 작은 쪽에 견줘 */
+export function overlap(a: Box, b: Box): { union: number; small: number } {
+  const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+  const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+  if (!(w > 0 && h > 0)) return { union: 0, small: 0 };
+  const [p, q] = [a, b].map((r) => (r.maxX - r.minX) * (r.maxY - r.minY)) as [number, number];
+  return { union: (w * h) / (p + q - w * h), small: (w * h) / Math.min(p, q) };
+}
+
+/**
+ * same 같음, changed 달라짐, renamed 이름이 달라짐, other 다른 방으로 보임, gone 닫히지 않음, merged 다른 줄과 한 자리,
+ * back 앞에는 재지 못한 줄, fresh 앞 목록에 없던 줄
+ */
+export type Verdict = 'same' | 'changed' | 'renamed' | 'other' | 'gone' | 'merged' | 'back' | 'fresh';
+/** 화면과 CSV에 적는 말 */
+export const VERDICTS: Record<Verdict, string> = { same: '같음', changed: '달라짐', renamed: '이름이 달라짐', other: '다른 방으로 보임', gone: '닫히지 않음', merged: '다른 줄과 한 자리', back: '앞에는 재지 못함', fresh: '앞 목록에 없음' };
+
+/** 닫힌 자리 하나의 판정. scale = 앞 도면 단위 1이 지금 도면 단위로 얼마인지(두 도면의 단위에서) */
+export function judge(was: KeptRoom, now: NowRoom, t: Shift, scale: number, sure: boolean): 'same' | 'changed' | 'renamed' | 'other' {
+  const [a, b] = [nameKey(was.drawn), nameKey(now.drawn)];
+  // 고친 이름이 도면에 적혔어도 같은 이름이다
+  const named = a === b || (was.typed && nameKey(was.name) === b);
+  if (sameShape(was, now, t)) {
+    // 그림의 크기와 단위가 어긋나게 바뀌었으면 방의 크기가 달라진 것이다
+    if (!near(scale, t.s, 1e-6)) return named || !b || sure ? 'changed' : 'other';
+    return named || !b ? 'same' : 'renamed';
+  }
+  if (sure) return 'changed';
+  const { union, small } = overlap(shiftBox(t, was.box), now.cover);
+  if (!named) return 'other';
+  return union >= 0.5 || (b !== '' && small >= 0.9) ? 'changed' : 'other';
+}
+
+/** 견준 표의 한 줄. was · now는 도면의 지금 단위로 옮긴 넓이. 견줄 값이 없으면 null */
+export interface PastRow {
+  no: number;
+  name: string;
+  wasName: string;
+  verdict: Verdict;
+  was: number | null;
+  now: number | null;
+  /** 다른 줄과 한 자리인데 그 줄이 견준 줄이다: 앞 값을 합계에 넣는다 */
+  joined: boolean;
+  note: string;
+}
+
+const COMPARED: ReadonlySet<Verdict> = new Set(['same', 'changed', 'renamed']);
+const comparedRow = (r: PastRow): boolean => COMPARED.has(r.verdict) || r.joined;
+
+/** 견준 방들의 앞 합과 지금 합, 견주지 못한 방들의 앞 합과 지금 합. 적은 글이 아니라 셈한 값을 더한다 */
+export function pastTotals(rows: readonly PastRow[]): Record<'both' | 'rest', { n: number; was: number; now: number }> {
+  const sum = (list: readonly PastRow[]) => list.reduce((s, r) => ({ n: s.n + 1, was: s.was + (r.was ?? 0), now: s.now + (r.now ?? 0) }), { n: 0, was: 0, now: 0 });
+  return { both: sum(rows.filter(comparedRow)), rest: sum(rows.filter((r) => !comparedRow(r))) };
+}
+
+/** 앞뒤 넓이의 CSV: 순번 · 이름 · 앞 이름 · 앞 면적 · 지금 면적 · 차이 · 차이(%) · 판정 · 비고. 끝은 합계, 견주지 않은 방이 있으면 따로 한 줄 */
+export function pastSheet(rows: readonly PastRow[], u: RoomUnits, word: (ko: string) => string): ExtractResult {
+  const unit = u.mm === null ? u.abbr && `${u.abbr}²` : 'm²';
+  const head = (ko: string): string => word(ko) + (unit ? ` (${unit})` : '');
+  const area = (a: number | null): string => (a === null ? '' : exact(toM2(a, u) ?? a));
+  const diff = (was: number | null, now: number | null): string[] => (was === null || now === null ? ['', ''] : [area(now - was), was > 0 ? exact(((now - was) / was) * 100) : '']);
+  const { both, rest } = pastTotals(rows);
+  return {
+    columns: [word('순번'), word('이름'), word('앞 이름'), head('앞 면적'), head('지금 면적'), head('차이'), `${word('차이')} (%)`, word('판정'), word('비고')],
+    rows: [
+      ...rows.map((r) => [String(r.no), r.name, r.wasName, area(r.was), area(r.now), ...(COMPARED.has(r.verdict) ? diff(r.was, r.now) : ['', '']), word(VERDICTS[r.verdict]), r.note]),
+      ['', word('합계'), '', area(both.was), area(both.now), ...diff(both.was, both.now), '', ''],
+      ...(rest.n ? [['', word('견주지 않은 방'), '', area(rest.was), area(rest.now), '', '', '', '']] : []),
+    ],
+  };
+}

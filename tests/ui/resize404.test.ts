@@ -551,8 +551,8 @@ describe('라) 크기 바뀜 뒤 보이는 것이 새 크기에 맞는다', () =
     const bad: string[] = [];
     await rotateAndSettle(1300, 800);
     const hist = (app.cmd as unknown as { hist: HTMLElement }).hist;
-    // styles.css .cmd-history: 기본 64px, 좁은 화면 50px, 낮은 화면(480 밑) 34px. 글 높이 600px
-    const clientH = () => (win.innerHeight < 480 ? 34 : win.innerWidth < 760 ? 50 : 64);
+    // styles.css .cmd-history: 기본 64px, 좁은 화면 50px, 낮은 화면(480 밑) 37px(779차 — 전에는 34px). 글 높이 600px
+    const clientH = () => (win.innerHeight < 480 ? 37 : win.innerWidth < 760 ? 50 : 64);
     let top = 0;
     Object.defineProperty(hist, 'scrollHeight', { configurable: true, get: () => 600 });
     Object.defineProperty(hist, 'clientHeight', { configurable: true, get: clientH });
@@ -560,7 +560,7 @@ describe('라) 크기 바뀜 뒤 보이는 것이 새 크기에 맞는다', () =
     const end = () => hist.scrollTop + hist.clientHeight >= hist.scrollHeight - 1;
     app.cmd.print('시험 줄(404차)');
     if (!end()) bad.push('(시험 세우기) 찍은 뒤 맨 아래가 아님');
-    // 가로로 눕힘(800×400 — 34px)
+    // 가로로 눕힘(800×400 — 37px)
     await rotateAndSettle(800, 400);
     if (!end()) bad.push(`낮아진 기록 칸이 마지막 줄을 가림(scrollTop ${hist.scrollTop} + ${hist.clientHeight} < ${hist.scrollHeight})`);
     await rotateAndSettle(1300, 800);

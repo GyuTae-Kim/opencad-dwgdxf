@@ -297,6 +297,8 @@ const NOTEXT: Record<string, string> = {
   'canvas @ src/app/textedit/styledlg.ts': '미리보기 캔버스',
   'div @ src/app/ui/palettes.ts': '화면 밖 알림 칸(1px — 화면 낭독기 몫)',
   'span.swatch @ src/app/ui/colorpick.ts': '색 견본',
+  // 779차: 낮은 화면의 지난 기록 줄 — 화면 낭독기 몫의 1px. 보이는 글은 기록을 펴면(누르기·F2) 흐름 안의 제 높이
+  '.cmd-history:not(.expanded) > :not(:last-child)': '화면 밖 기록 줄(1px — 화면 낭독기 몫)',
 };
 
 /** 굴려 보는 칸(max-height·height + overflow auto/scroll — 넘친 글은 굴려 본다): 값은 넘침을 정한 선택자(같은 것이면 '') */

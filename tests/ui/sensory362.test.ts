@@ -200,6 +200,11 @@ const ORDER: Record<string, string> = {
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-acts, .mview-card.is-result > .mv-acts | grid-row: 1': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-column: 2': '통과 — 위와 같음',
   '@media (max-height: 479.98px) » .mview-card.is-notice > .mv-close, .mview-card.is-result > .mv-close | grid-row: 1': '통과 — 위와 같음',
+  // 779차: 낮은 화면의 명령행 — 기록·물음·입력이 왼쪽 두 줄, 완료·취소 단추가 오른쪽(DOM도 기록·물음·입력·단추)
+  '@media (max-height: 479.98px) » .cmd-history | grid-column: 1 / 3': `${PASS_SAME}(기록 / 물음 | 입력, 오른쪽에 단추)`,
+  '@media (max-height: 479.98px) » .cmd-history:not(.expanded) > :not(:last-child) | position: absolute': `${PASS_SAME}(지난 기록 줄은 보이지 않는 1px, 읽는 차례는 DOM 그대로)`,
+  '@media (max-height: 479.98px) » .cmd-prompt[hidden] + .cmd-input | grid-area: 1 / 3': `${PASS_SAME}(물음이 없으면 기록 | 입력 한 줄, 단추도 숨음)`,
+  '@media (max-height: 479.98px) » .cmd-keys | grid-area: 1 / 3 / 3': `${PASS_SAME}(단추는 DOM에서도 끝)`,
   // 777차: 점을 찍는 동안의 카드는 낮은 화면에서 셋째 줄(객체 스냅 칩)이 카드 밖으로 잘렸다 — 옵션 단추와 칩을 한 줄에
   '@media (max-height: 479.98px) » .mview-card.is-prompt > .mv-body | grid-column: 1 / 3':
     `${PASS_SAME}(낮은 화면 물음 글 | 닫기 / 옵션 단추 | 스냅 칩 = DOM 물음 글·닫기·옵션 단추·스냅 칩 = 세로 화면의 차례)`,

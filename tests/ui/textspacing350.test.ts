@@ -212,6 +212,19 @@ const CLIP: Record<string, Entry> = {
     text: '진행 막대',
     verdict: { v: 'notext' },
   },
+  // 779차: 낮은 화면(480 밑)은 명령행 기록의 마지막 줄만 보이고, 지난 줄은 1px로 접어 화면 낭독기에만 남긴다
+  '.cmd-history:not(.expanded) > :not(:last-child)': {
+    kinds: ['clipbox'],
+    text: '낮은 화면의 지난 명령행 기록 줄',
+    verdict: {
+      v: 'other',
+      why: '기록을 누르거나 F2로 펴면(.expanded) 규칙이 걸리지 않아 모두 제 높이로 보인다',
+      evidence: [
+        { file: 'src/app/commandline.ts', re: /if \(isLow\(\) && ev\.detail < 2 && !this\.selectedText\(\)\) this\.toggleHistory\(\);/ },
+        { file: 'src/app/app.ts', re: /case 'F2':\s*ev\.preventDefault\(\);\s*this\.cmd\.toggleHistory\(\);/ },
+      ],
+    },
+  },
 };
 
 /** 350차가 줄바꿈을 허용해 고친 칸 — 이제 (가)(나)(다)에 걸리지 않고, 줄을 바꿔 온 글을 보인다 */
