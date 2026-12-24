@@ -4,12 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { expandDisplayList } from '../../src/app/pick';
-import type { CadDocument, Entity, HatchEdge } from '../../src/core/model';
+import type { CadDocument, Entity, HatchEdge, HatchPatternLine } from '../../src/core/model';
 import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { packEdges } from '../../src/core/hatchedges';
 import { packBulge } from '../../src/core/lwpoly';
 import { compareDrawings } from '../../src/edit/compare/match';
 import { type CompareOptions, DEFAULT_OPTIONS, PROP_THICKNESS } from '../../src/edit/compare/signature';
+import { findPattern, patternLines } from '../../src/edit/hatch';
 import { readDwg, writeDwg } from '../../src/io/dwg';
 import { readDxf } from '../../src/io/dxf/reader';
 import { writeDxf } from '../../src/io/dxf/writer';
@@ -123,11 +124,51 @@ describe('돌출 방향 (0, 0, −1)로 적은 면', () => {
     expect(bad).toEqual([]);
   });
 
-  it('무늬와 그라데이션은 거울에 비친 꼴이라 적은 그대로 본다', () => {
+  it('줄이 적히지 않은 무늬와 그라데이션은 거울에 비친 꼴이라 적은 그대로 본다', () => {
     const [a, b] = [ring([[0, 0], [10, 0], [8, 7]]), ring([[0, 0], [-10, 0], [-8, 7]])];
     const lines = { patternName: 'ANSI31', solid: false };
     const fade = { gradient: { enabled: true, name: 'LINEAR', angle: 0.5, shift: 0, tint: 0, singleColor: false, color1: { aci: 1 }, color2: { aci: 5 } } };
     for (const over of [lines, fade]) expect([same(hatch([a], over), hatch([b], { ...over, extrusion: DOWN })), same(hatch([b], { ...over, extrusion: DOWN }), hatch([b], { ...over, extrusion: DOWN }))]).toEqual([false, true]);
+  });
+
+  it('무늬 해치는 도면에 긋는 줄이 같을 때만 같다: 줄을 하나씩 틀리게 적어 그린 것과 견준다(782차)', () => {
+    const [a, b] = [ring([[3, 2], [47, 5], [40, 38], [9, 31]]), ring([[-3, 2], [-47, 5], [-40, 38], [-9, 31]])];
+    const drawn = (e: Entity): string => {
+      const g = expandDisplayList(buildSpace(docOf([e]), MODEL_SPACE, { text: te }).list);
+      const at = (i: number) => `${Math.round(g.segs[i]! * 100) / 100 + 0},${Math.round(g.segs[i + 1]! * 100) / 100 + 0}`;
+      return [...new Set(Array.from({ length: g.segs.length / 4 }, (_, i) => [at(i * 4), at(i * 4 + 2)].sort().join(' ')))].sort().join(';');
+    };
+    const flip = (l: HatchPatternLine): HatchPatternLine => ({ angle: PI - l.angle, base: { x: -l.base.x, y: l.base.y }, offset: { x: -l.offset.x, y: l.offset.y }, dashes: l.dashes });
+    const WAYS: Record<string, (l: HatchPatternLine) => HatchPatternLine> = {
+      뒤집음: flip,
+      '옮김을 거꾸로': (l) => ((f) => ({ ...f, offset: { x: -f.offset.x, y: -f.offset.y } }))(flip(l)),
+      '세 줄 옆에서 시작': (l) => ((f) => ({ ...f, base: { x: f.base.x + 3 * f.offset.x, y: f.base.y + 3 * f.offset.y } }))(flip(l)),
+      // 토막을 끝에서부터 거꾸로 적는다. 빈틈으로 시작하면 다음 토막이 맨 앞에 오게 돌린다
+      '반대쪽으로 그음': (l) => {
+        const f = flip(l);
+        const r = [...f.dashes].reverse();
+        const k = Math.max(0, r.findIndex((d) => d >= 0));
+        const far = r.slice(k).reduce((n, d) => n + Math.abs(d), 0);
+        return { ...f, angle: f.angle + PI, base: { x: f.base.x + Math.cos(f.angle) * far, y: f.base.y + Math.sin(f.angle) * far }, dashes: [...r.slice(k), ...r.slice(0, k)] };
+      },
+      '적은 그대로': (l) => l,
+      '줄을 따라 비킴': (l) => ((f) => ({ ...f, base: { x: f.base.x + Math.cos(f.angle) * 0.9, y: f.base.y + Math.sin(f.angle) * 0.9 } }))(flip(l)),
+      '시작점을 비킴': (l) => ((f) => ({ ...f, base: { x: f.base.x + 0.31, y: f.base.y + 0.17 } }))(flip(l)),
+      '간격이 다름': (l) => ((f) => ({ ...f, offset: { x: f.offset.x * 1.02, y: f.offset.y * 1.02 } }))(flip(l)),
+    };
+    const got: string[] = [];
+    for (const name of ['ANSI31', 'ANSI33', 'AR-CONC', 'HONEY']) {
+      const lines = patternLines(findPattern(name)!, 3, 0.6, false, { origin: { x: 1.7, y: -2.9 } });
+      const over = { patternName: name, solid: false, patternAngle: 0.6, patternScale: 3 };
+      const x = hatch([a], { ...over, patternLines: lines });
+      for (const [how, make] of Object.entries(WAYS)) {
+        const y = hatch([b], { ...over, patternLines: lines.map(make), extrusion: DOWN });
+        const want = drawn(x) === drawn(y);
+        got.push(`${how} ${want}${same(x, y) === want ? '' : ' 어긋남'}`);
+        if (how === '뒤집음') expect([same(y, y), same(x, hatch([b], { ...over, patternLines: lines.map(make).slice(1), extrusion: DOWN }))]).toEqual([true, false]);
+      }
+    }
+    expect([...new Set(got)]).toEqual(['뒤집음 true', '옮김을 거꾸로 true', '세 줄 옆에서 시작 true', '반대쪽으로 그음 true', '적은 그대로 false', '줄을 따라 비킴 true', '시작점을 비킴 false', '간격이 다름 false', '줄을 따라 비킴 false']);
   });
 
   it('한 바퀴를 도는 경계는 시작하는 자리와 도는 방향이 달라도 같고, 다 돌지 않으면 다르다', () => {

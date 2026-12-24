@@ -48,11 +48,13 @@ export interface NowRoom {
   cover: Box;
   /** 바깥 고리를 -deg도 돌려 두른 네모: deg도 돌린 판에서 앞 도면의 축으로 본 것 */
   turned: (deg: number) => Box;
+  /** 경계의 조각 수: 좌표를 반올림한 판에서 둘레가 어긋날 수 있는 만큼을 잰다 */
+  bends: number;
   /** 도면에 적힌 이름 */
   drawn: string;
 }
 
-export const shapeOf = ({ a, loops, isles, per }: { a: number; per: number; isles: number; loops: readonly unknown[] }, cover: Box, turned: NowRoom['turned']): Omit<NowRoom, 'drawn'> => ({ raw: a, isles: { n: loops.length - 1, a: isles }, full: per, cover, turned });
+export const shapeOf = ({ a, loops, isles, per }: { a: number; per: number; isles: number; loops: readonly (readonly unknown[])[] }, cover: Box, turned: NowRoom['turned']): Omit<NowRoom, 'drawn'> => ({ raw: a, isles: { n: loops.length - 1, a: isles }, full: per, cover, turned, bends: loops.reduce((n, l) => n + l.length, 0) });
 
 /** 앞 방의 네모와 지금 방의 네모를 한 축에 놓은 것: 돌린 판이면 앞 도면의 축 */
 export function facing(was: Box, now: Pick<NowRoom, 'cover' | 'turned'>, t: Shift): [Box, Box] {
@@ -60,20 +62,30 @@ export function facing(was: Box, now: Pick<NowRoom, 'cover' | 'turned'>, t: Shif
   return [shiftBox({ s: t.s, ...shiftPt({ s: 1, x: 0, y: 0, r: -t.r }, t) }, was), now.turned(t.r)];
 }
 
-const near = (a: number, b: number, k: number): boolean => Math.abs(a - b) <= k * Math.max(Math.abs(a), Math.abs(b));
+const near = (a: number, b: number, k: number, more = 0): boolean => Math.abs(a - b) <= k * Math.max(Math.abs(a), Math.abs(b)) + more;
 const sideOf = (b: Box): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
 
-/** 놓인 자리와 방향은 보지 않고 넓이 · 둘레 · 안쪽 도형이 같은지. s = 앞 도면의 1이 지금 얼마인지 */
-export function sameSize(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, s: number): boolean {
+/** 좌표를 눈금 e로 반올림해 적은 판의 여유. 방의 크기에 견주어 하찮은 만큼까지만 믿는다 */
+const looseOf = (e: number, raw: number): number => Math.min(e, 2.5e-4 * Math.sqrt(raw));
+
+/** 놓인 자리와 방향은 보지 않고 넓이 · 둘레 · 안쪽 도형이 같은지. s = 앞 도면의 1이 지금 얼마인지, e = 기울인 판의 여유(Shift) */
+export function sameSize(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, s: number, e = 0): boolean {
   const k = s * s;
-  return was.isles.n === now.isles.n && near(was.raw * k, now.raw, 1e-6) && near(was.full * s, now.full, 1e-6) && Math.abs(was.isles.a * k - now.isles.a) <= 1e-6 * now.raw;
+  const d = looseOf(e, now.raw);
+  return (
+    was.isles.n === now.isles.n &&
+    // 점마다 눈금의 반까지 비킨다: 넓이는 둘레를 따라, 둘레는 변의 수를 따라 서로 지우며 쌓인다
+    near(was.raw * k, now.raw, 1e-6, 0.5 * d * now.full) &&
+    near(was.full * s, now.full, 1e-6, 1.5 * d * Math.sqrt(now.bends)) &&
+    Math.abs(was.isles.a * k - now.isles.a) <= 1e-6 * now.raw + 0.5 * d * now.full
+  );
 }
 
 /** 옮긴 자리에 같은 모양이 있는지. 네모는 크기의 1/4000까지(타원과 스플라인의 네모는 꺾은선으로 어림한 것이다) */
 export function sameShape(was: KeptRoom, now: Omit<NowRoom, 'drawn'>, t: Shift): boolean {
-  if (!sameSize(was, now, t.s)) return false;
+  if (!sameSize(was, now, t.s, t.e)) return false;
   const [b, c] = facing(was.box, now, t);
-  const slack = 2.5e-4 * sideOf(c) + 1e-11 * Math.max(Math.abs(c.maxX), Math.abs(c.maxY), Math.abs(c.minX), Math.abs(c.minY));
+  const slack = 2.5e-4 * sideOf(c) + 1e-11 * Math.max(Math.abs(c.maxX), Math.abs(c.maxY), Math.abs(c.minX), Math.abs(c.minY)) + 2 * looseOf(t.e ?? 0, now.raw);
   return [b.minX - c.minX, b.minY - c.minY, b.maxX - c.maxX, b.maxY - c.maxY].every((d) => Math.abs(d) <= slack);
 }
 

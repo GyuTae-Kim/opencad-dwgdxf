@@ -231,6 +231,22 @@ describe('어느 목록을 쓸지', () => {
     // -0.2 rad = -11.459°. 견주는 앞 목록은 바로 앞에 잰 90° 판이다
     expect([rows(tilted), band().includes('앞 판을 시계 방향으로 101.46° 돌려 견줬습니다.')]).toEqual([V2['그대로']!.want, true]);
   });
+  it('한 층만 옮긴 새 판은 묻지 않고 층마다 따라가고, 몇 번 줄을 어떻게 견줬는지 판과 명령행에 적는다(782차)', async () => {
+    /** 1층과, dx · dy만큼 옮겨 그린 똑같은 2층 */
+    const floors = (name: string, dx: number, dy: number): Promise<Home> => {
+      document.body.replaceChildren();
+      return open((d) => {
+        draw()(d);
+        put(d, MODEL_SPACE, ...entities({}).map((e) => ({ ...moved(e, 1, dx, dy), handle: `F${e.handle}` }) as Entity));
+      }, { mid: { x: 25000, y: 13000 }, half: 40000 }).then(async (h) => ((h.st.saveName = name), await start(h), h));
+    };
+    const h = await floors('평면도.dwg', 40000, 0);
+    for (const q of [...SPOTS, ...SPOTS.map((p) => ({ x: p.x + 40000, y: p.y }))]) await press(h, q);
+    home = await floors('평면도_v2.dwg', 40000, 20000);
+    expect(rows(home)).toEqual([...V2['그대로']!.want, ...V2['그대로']!.want]);
+    for (const told of ['1–4번은 제자리에서 견줬습니다.', '5–8번은 옮겨진 자리에서 견줬습니다.']) expect([band().includes(told), home.out().includes(told)]).toEqual([true, true]);
+    expect(band()).not.toContain('도면이 옮겨져');
+  });
   it('거울로 뒤집힌 새 판은 묻는 자리와, 쓴다고 한 뒤의 띠에 따라가지 않은 까닭을 적는다(781차)', async () => {
     await first();
     const h = await remade((x, y) => [-x, y], 0);
@@ -296,6 +312,13 @@ describe('띠의 단추', () => {
     expect(phone()).toEqual(['이 목록 쓰기', '쓰지 않기']);
     await tap('이 목록 쓰기');
     expect([band().includes('견준 CSV 저장'), phone()]).toEqual([true, ['합계']]);
+  });
+  it('눕힌 휴대폰에서 명령이 끝난 판은 통째로 굴러간다: 합계와 단추가 줄과 앞 목록의 띠를 높이 0으로 누르지 않는다(782차)', async () => {
+    await first();
+    const css = document.getElementById('rm-style')!.textContent!;
+    const low = css.slice(css.lastIndexOf('@media (max-height:479.98px){'));
+    // jsdom은 높이를 재지 않으므로 규칙을 본다. 재는 동안(rm-adding)에는 판의 크기를 그대로 두므로 들지 않는다
+    for (const rule of ['.rm-panel:not(.rm-adding){overflow-y:auto;scroll-padding-top:50px}', '.rm-panel:not(.rm-adding)>*{flex-shrink:0}', '.rm-panel:not(.rm-adding) .rm-head{position:sticky;top:0;']) expect(low).toContain(rule);
   });
   it('띠가 바뀌어도 초점이 판에 남는다: 같은 차례의 단추로, 단추가 없으면 설정 단추로', async () => {
     await first();

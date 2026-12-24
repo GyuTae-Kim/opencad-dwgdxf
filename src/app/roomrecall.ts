@@ -7,21 +7,25 @@
  *
  * 어디에서 잴지: 제자리에서 맞지 않으면 도면이 옮겨졌거나 단위가 바뀐 것인지 본다. 이름 글들이 함께 옮겨진 만큼과 도면 범위의 구석을 맞춘 만큼을 후보로 삼아
  * 표본의 방을 재어 보고 가장 많이 맞는 것을 고른다. 도면 전체가 함께 옮겨진 것이 아니거나 같은 모양의 평면이 여럿이면 묻는다.
- * 그렇게도 맞지 않으면 도면이 돌아간 것인지 본다(roomturn.ts — 781차). 돌아간 듯한데 어느 각인지 알 수 없으면 따라가지 않고 그렇다고 말한다
+ * 그렇게도 맞지 않으면 도면이 돌아간 것인지 본다(roomturn.ts — 781차). 돌아간 듯한데 어느 각인지 알 수 없으면 따라가지 않고 그렇다고 말한다.
+ * 한 움직임으로 방의 절반이 설명되지 않으면 평면이 저마다 움직였는지 본다(roomparts.ts — 782차). 한 자리에서 견준 뒤에도 그 자리에 없는 방들이 모여 있으면 다시 본다
  */
 import { INSUNITS_NAMES } from '../core/units';
+import { expandBudget } from '../core/limits';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
 import { uiText } from './i18n-text';
 import type { Measured, Room, RoomList, Rooms } from './roomcmd';
-import { type KeptList, type KeptRoom, STAY, type Shift, keptLists, kinFile, markOf, sameFile, sliced } from './roomkeep';
-import { type NowRoom, facing, nameKey, overlap, planOf, sameShape, shapeOf, shiftBox, shiftPt } from './roompast';
-import { SHEET_WORDS, deepPoints, pickName, twinsOf, within } from './rooms';
-import { isPlain, plainRule } from './roomrule';
+import { type KeptList, type KeptRoom, type Past, STAY, type Shift, keptLists, kinFile, markOf, sameFile, sliced } from './roomkeep';
+import { type Field, Ground, type Group, groupsOf, loneOf, partsOf, sameName } from './roomparts';
+import { type NowRoom, facing, judge, nameKey, overlap, planOf, sameShape, sameSize, shapeOf, shiftBox, shiftPt } from './roompast';
+import { SHEET_WORDS, deepPoints, pickName, twinsOf, unitsOf, within } from './rooms';
+import { type RoomRule, isPlain, plainRule, ruleKey, scopeOf } from './roomrule';
 import { type PlacedText, textsIn } from './roomtext';
-import { type Asked, type Seen, type Turned, findTurn, spread } from './roomturn';
+import { type Seen, type Turned, findTurn, spread } from './roomturn';
 import type { Picker } from './pick';
+import { PlacedLong, lookPieces } from './snap-app';
 import type { Pt } from './view';
 
 /** 묻는 까닭: 이름만 맞음, 내용만 맞음, 도면의 일부만 옮겨짐, 같은 평면이 여럿 */
@@ -36,6 +40,8 @@ export interface Offer {
   why: Why | null;
   /** 돌아가거나 뒤집힌 판으로 보이지만 따라가지 않은 까닭 */
   lost?: Lost;
+  /** 평면이 저마다 움직였으면 함께 움직인 방들의 묶음. 첫 묶음의 옮김이 to다 */
+  groups?: readonly Group[];
 }
 export type Lost = 'vague' | 'flip';
 interface Trial {
@@ -48,6 +54,7 @@ interface Trial {
   /** 제자리에서 모두 그대로다 */
   all?: true;
   lost?: Lost;
+  groups?: readonly Group[];
 }
 
 /** 견주어 볼 방의 수 */
@@ -105,6 +112,87 @@ function namesOf(st: DocState, picker: Picker, now: Box): Names {
   }
   return out;
 }
+
+/**
+ * 기울어 놓인 벽의 좌표를 어느 눈금으로 반올림해 적었는지: 기운 선과 폴리선의 좌표 열에 아홉이 배수인 가장 거친 눈금(1 ~ 0.000001). 끝까지 적었으면 0.
+ * 가로 · 세로로 놓인 것은 보지 않는다: 치수가 정수인 다른 층이 많으면 1 mm까지 비켜도 같다고 하게 된다
+ */
+function grainOf(st: DocState, handles: readonly string[]): number {
+  const all: number[] = [];
+  const add = (a: number, b: number, c: number, d: number): void => {
+    if (Math.min(Math.abs(c - a), Math.abs(d - b)) > 1e-6 * Math.hypot(c - a, d - b)) all.push(a, b, c, d);
+  };
+  for (const h of handles) {
+    const e = st.doc.entityIndex.get(h);
+    if (e?.type === 'LINE') add(e.start.x, e.start.y, e.end.x, e.end.y);
+    else if (e?.type === 'LWPOLYLINE') for (let i = 0; i + 4 < Math.min(e.verts.length, 30); i += 3) add(e.verts[i]!, e.verts[i + 1]!, e.verts[i + 3]!, e.verts[i + 4]!);
+  }
+  const some = spread(all, 2000);
+  if (!some.length) return 0;
+  for (let d = 0; d < 7; d++) if (some.filter((v) => Math.abs(v * 10 ** d - Math.round(v * 10 ** d)) < 1e-4).length >= 0.9 * some.length) return 10 ** -d;
+  return 0;
+}
+
+/** 이 도면에서 방을 찾아볼 때 함께 쓰는 것들. 여러 목록이 나눠 쓴다 */
+interface Around {
+  names: Map<string, Names>;
+  grounds: Map<string, Ground>;
+  grains: Map<string, number>;
+}
+const around = (): Around => ({ names: new Map(), grounds: new Map(), grains: new Map() });
+function once<T>(memo: Map<string, T>, key: string, make: () => T): T {
+  if (!memo.has(key)) memo.set(key, make());
+  return memo.get(key)!;
+}
+
+/** 지금 도면에서 앞 목록의 방을 찾아보는 길. rule = 앞 도면에서 고른 것을 그만큼 옮긴 것, isles = 안쪽 도형을 빼는지 */
+function fieldOf(rooms: Rooms, l: RoomList, space: string, base: Picker, ins: number, unit: number | null, isles: boolean, rule: (t: Shift) => RoomRule, memo: Around, pause: Field['pause']): Field {
+  const { st } = l;
+  const now = st.scenes.get(space)?.bounds ?? null;
+  const [a, b] = [mmOf(ins), mmOf(st.units.insunits)];
+  const pickerOf = (k: KeptRoom): Picker => rooms.picker(st, space, vpOf(st, k.vp)) ?? base;
+  const handles = (): string[] => (now ? base.touching([[now.minX, now.minY, now.maxX, now.maxY]]) : []);
+  return {
+    pause,
+    get names() {
+      return once(memo.names, space, () => (now ? namesOf(st, base, now) : new Map()));
+    },
+    scales: [...new Set([1, a !== null && b !== null ? a / b : 1])],
+    // 적어도 0.01 mm까지는 비켜도 된다: 앞 도면이 기울고 반올림해 적은 것일 수도 있다
+    e: Math.max(b ? 0.01 / b : 0, once(memo.grains, space, () => grainOf(st, spread(handles(), 4000)))),
+    look: (k, p, t) => {
+      const picker = pickerOf(k);
+      const m = rooms.look({ st, rule: rule(t), unit }, picker)(p, shiftBox(t, k.box));
+      return typeof m === 'string' ? null : ({ ...nowOf(m), drawn: rooms.nameIn(l, m, picker, k.isle ?? isles, p)?.text ?? '', inside: m.inside } satisfies Seen);
+    },
+    walls: async ([least, most], off) => {
+      if (!now) return [];
+      const out: { p: Pt; u: Pt }[] = [];
+      const c = { x: (now.minX + now.maxX) / 2, y: (now.minY + now.maxY) / 2 };
+      const look = { at: [c], reach: sizeOf(now) / 2 };
+      const budget = expandBudget(st.doc.entityIndex.size);
+      const long = new PlacedLong();
+      const { walls } = scopeOf(rule(STAY), unitsOf(st.units, unit, false).mm);
+      for (const h of handles()) {
+        await pause();
+        const e = base.entity(h);
+        if (!e) continue;
+        for (const { pc } of lookPieces(st.doc, base, e, look, [now.minX, now.minY, now.maxX, now.maxY], budget, long, walls).items) {
+          if (pc.k !== 'line' || pc.inf0 || pc.inf1) continue;
+          const [x, y] = [pc.b.x - pc.a.x, pc.b.y - pc.a.y];
+          const d = Math.hypot(x, y);
+          if (d >= least && d <= most) out.push({ p: { x: (pc.a.x + pc.b.x) / 2, y: (pc.a.y + pc.b.y) / 2 }, u: { x: (-y / d) * off, y: (x / d) * off } });
+        }
+      }
+      // 도면에 적힌 차례로 보면 한 방의 벽이 이어지므로 곳곳에서 고른다(황금비 걸음)
+      return out
+        .map((q, i) => ({ q, at: (i * 0.6180339887498949) % 1 }))
+        .sort((p, q) => p.at - q.at)
+        .flatMap(({ q: { p, u } }) => [{ x: p.x + u.x, y: p.y + u.y }, { x: p.x - u.x, y: p.y - u.y }]);
+    },
+  };
+}
+const groundOf = (memo: Around, space: string, rule: RoomRule, unit: number | null): Ground => once(memo.grounds, [space, ruleKey(rule), unit ?? ''].join(' '), () => new Ground());
 
 /** 옮긴 만큼의 후보: 단위의 비, 범위의 구석, 함께 옮겨진 이름 글들 */
 function shifts(st: DocState, rec: KeptList, now: Box | null, names: () => Names): Shift[] {
@@ -166,6 +254,8 @@ interface Rated {
   kept: boolean;
   /** 모양과 이름이 모두 그대로인 방의 수 */
   both: number;
+  /** 그 자리에 있는 것으로 보이는 방의 수: 모양이나 이름이 그대로거나 네모가 절반 넘게 겹친다 */
+  here: number;
   /** 조금 비켜난 후보를 바로잡은 자리 */
   near: Shift | null;
 }
@@ -174,7 +264,7 @@ interface Rated {
 export const tryKept = async (rooms: Rooms, l: RoomList, rec: KeptList): Promise<Trial | null> => (await tryStay(rooms, l, rec))?.settle() ?? null;
 
 /** 먼저 제자리에만 대어 본다. settle은 옮긴 자리까지 보고 어디에서 잴지 정한다 */
-async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = new Map<string, Names>()): Promise<{ rec: KeptList; space: string; stay: Rated; settle: () => Promise<Trial> } | null> {
+async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = around()): Promise<{ rec: KeptList; space: string; stay: Rated; settle: () => Promise<Trial> } | null> {
   const { st } = l;
   const space = spaceOf(st, rec);
   // 그 배치가 없거나, 찾는 사이 도면을 닫았다
@@ -192,13 +282,9 @@ async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = new Map<
   const first = spread(rec.rooms, PROBE);
   const some = [...first, ...spread(rec.rooms, SAMPLE).filter((k) => !first.includes(k))];
   const pause = sliced(() => {});
-  const names = (): Names => {
-    let out = memo.get(space);
-    if (!out) memo.set(space, (out = now ? namesOf(st, base, now) : new Map()));
-    return out;
-  };
+  const names = (): Names => once(memo.names, space, () => (now ? namesOf(st, base, now) : new Map()));
   const rate = async (t: Shift): Promise<Rated> => {
-    let [score, found, shapes, both, all] = [0, 0, 0, 0, true];
+    let [score, found, shapes, both, here, all] = [0, 0, 0, 0, 0, true];
     let near: Shift | null = null;
     for (const [i, k] of some.entries()) {
       // 하나도 맞지 않는 자리는 끝까지 재지 않는다
@@ -218,26 +304,46 @@ async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = new Map<
       score += (shape ? 31 : 0) + (named ? 10 : 0);
       if (shape) shapes++;
       if (shape && named !== false) both++;
+      if (shape || named || (typeof m !== 'string' && overlap(...facing(k.box, m, t)).union >= 0.5)) here++;
       if (named || (shape && named === null)) found++;
       if ((k.ok && !shape) || named === false) all = false;
     }
-    return { t, score, found: found / some.length, all, kept: 2 * shapes >= some.filter((k) => k.ok).length, both, near };
+    return { t, score, found: found / some.length, all, kept: 2 * shapes >= some.filter((k) => k.ok).length, both, here, near };
   };
   const stay = await rate(STAY);
-  const turn = (flat: number): Promise<Turned> => {
-    const [a, b] = [mmOf(rec.ins), mmOf(st.units.insunits)];
-    const look: Asked['look'] = (k, p, t) => {
-      const picker = rooms.picker(st, space, vpOf(st, k.vp)) ?? base;
-      const m = rooms.look({ st, rule: ruleFor(rec, t), unit: unitFor(st, rec) }, picker)(p, shiftBox(t, k.box));
-      return typeof m === 'string' ? null : ({ ...nowOf(m), drawn: rooms.nameIn(l, m, picker, k.isle ?? rec.rule.isles, p)?.text ?? '', inside: m.inside } satisfies Seen);
-    };
-    return findTurn({ rooms: rec.rooms, some, names: names(), scales: [...new Set([1, a !== null && b !== null ? a / b : 1])], was: rec.bounds, now, look, flat, pause });
+  const field = (): Field => fieldOf(rooms, l, space, base, rec.ins, unitFor(st, rec), rec.rule.isles, (t) => ruleFor(rec, t), memo, pause);
+  const turn = (flat: number): Promise<Turned> => findTurn({ ...field(), rooms: rec.rooms, some, was: rec.bounds, now, flat });
+  const split = async (): Promise<Split> => {
+    const f = field();
+    const ground = groundOf(memo, space, rec.rule, unitFor(st, rec));
+    const ok = rec.rooms.filter((k) => k.ok);
+    const [still, bent, left]: KeptRoom[][] = [[], [], []];
+    // 먼저 본 방 가운데 제자리에 있는 것이 하나도 없으면 모든 방을 제자리에서 재어 보지 않는다
+    for (const k of ok) {
+      await pause();
+      const m = stay.here ? ground.at(f.look, k, k.seed, STAY) : null;
+      (m && sameShape(k, m, STAY) && sameName(k, m, f.names) ? still : m && bentAt(k, m, STAY, f.e) ? bent : left)!.push(k);
+    }
+    const lone = loneOf(left!, [...still!, ...bent!]);
+    const { groups, vague } = await groupsOf(still!.length ? { ...f, scales: [1] } : f, ground, lone, [...left!.filter((k) => !lone.has(k)), ...bent!], still!, still!.map((k) => k.seed));
+    const all = [...(still!.length ? [{ to: STAY, rooms: still! }] : []), ...groups].sort((a, b) => b.rooms.length - a.rooms.length);
+    return { all, vague, found: all.reduce((n, g) => n + g.rooms.length, 0) / Math.max(1, ok.length) };
   };
-  return { rec, space, stay, settle: () => settle(rec, space, now, stay, () => shifts(st, rec, now, names).slice(1), rate, turn) };
+  return { rec, space, stay, settle: () => settle(rec, space, now, stay, () => shifts(st, rec, now, names).slice(1), rate, turn, split) };
+}
+
+/** 그 자리에 있지만 벽이 바뀐 방인지. 크기가 그대로인데 비켜 있는 것은 옮겨진 것일 수 있다 */
+const bentAt = (k: KeptRoom, m: NowRoom, t: Shift, e: number): boolean => judge(k, m, t, t.s, false) === 'changed' && !sameSize(k, m, t.s, e);
+
+/** 저마다 움직인 묶음들(많은 것부터)과, 그 묶음에 든 방의 비율 */
+interface Split {
+  all: readonly Group[];
+  vague: boolean;
+  found: number;
 }
 
 /** 제자리와 옮긴 자리들 가운데 어디에서 잴지. 어느 자리에서도 방의 절반이 그대로가 아니면 돌아간 자리를 본다 */
-async function settle(rec: KeptList, space: string, now: Box | null, stay: Rated, moves: () => Shift[], rate: (t: Shift) => Promise<Rated>, turn: (flat: number) => Promise<Turned>): Promise<Trial> {
+async function settle(rec: KeptList, space: string, now: Box | null, stay: Rated, moves: () => Shift[], rate: (t: Shift) => Promise<Rated>, turn: (flat: number) => Promise<Turned>, split: () => Promise<Split>): Promise<Trial> {
   if (stay.all) return { to: STAY, space, found: stay.found, doubt: null, all: true };
   const seen = [stay];
   const flat = await settleFlat(rec, space, now, stay, moves, async (t) => {
@@ -245,9 +351,20 @@ async function settle(rec: KeptList, space: string, now: Box | null, stay: Rated
     seen.push(r);
     return r;
   });
-  if (seen.some((r) => r.kept && r.found >= 0.5)) return flat;
-  const got = await turn(seen.reduce((m, r) => Math.max(m, r.both), 0));
-  return got === null ? flat : typeof got === 'string' ? { ...flat, lost: got } : { ...got, space, doubt: null };
+  const held = seen.some((r) => r.kept && r.found >= 0.5);
+  // 제자리에 있는 방이 있는데 다른 자리가 더 맞으면, 그 평면은 그대로이고 똑같은 옆 평면으로 옮겨 간 듯이 보인 것일 수 있다
+  if (held && (!flat.doubt || !stay.both)) return flat;
+  const got = held ? null : await turn(seen.reduce((m, r) => Math.max(m, r.both), 0));
+  if (got && typeof got !== 'string') return { ...got, space, doubt: null };
+  if (!got) {
+    const { all, vague, found } = await split();
+    const [first] = all;
+    if (first && found >= 0.5 && (held ? all.length > 1 && found > flat.found : all.length > 1 || first.to !== STAY))
+      // 하나뿐인 평면이 돌지 않고 옮겨지기만 했으면 같은 평면인 다른 층과 가릴 수 없어 묻는다
+      return { to: first.to, space, found, doubt: all.length > 1 || first.to.r ? null : 'part', ...(all.length > 1 ? { groups: all } : {}) };
+    return vague && !held ? { ...flat, lost: 'vague' } : flat;
+  }
+  return { ...flat, lost: got };
 }
 
 /** 돌리지 않은 자리들 가운데 */
@@ -285,7 +402,7 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
   const same = full.filter((r) => exact.includes(r));
   const kin = full.filter((r) => !exact.includes(r) && kinFile(r.name, st.saveName));
   const rest = full.filter((r) => marked(r) && !same.includes(r) && !kin.includes(r));
-  const memo = new Map<string, Names>();
+  const memo = around();
   // 이 도면의 목록을 모두 지웠다: 앞 판의 것을 다시 꺼내지 않는다. 다만 이름이 같은 다른 도면에서 지운 것일 수도 있으니, 모두 그대로인 목록이 있으면 그것이 이 도면의 것이다
   const last = exact.find(marked) ?? exact[0];
   if (last && !last.rooms.length && (marked(last) || !mark || !last.mark)) {
@@ -301,7 +418,7 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
   const weigh = async ({ rec, settle }: Try, near: boolean): Promise<Offer | null> => {
     const q = await settle();
     const hit = q.found >= 0.5;
-    const offer = { rec, to: q.to, space: q.space, own: ownList(st, rec, q), ...(q.lost ? { lost: q.lost } : {}) };
+    const offer = { rec, to: q.to, space: q.space, own: ownList(st, rec, q), ...(q.lost ? { lost: q.lost } : {}), ...(q.groups ? { groups: q.groups } : {}) };
     if (hit && near && !q.doubt) return { ...offer, why: null };
     if (hit || near) doubts.push({ ...offer, why: !hit ? 'name' : near ? q.doubt : 'mark' });
     return null;
@@ -336,7 +453,7 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
 }
 
 /** 간직한 목록의 방들을 지금 도면으로 다시 잰다. 제자리에서 모두 같으면 true */
-export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lost }: Offer): Promise<boolean> {
+export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lost, groups }: Offer): Promise<boolean> {
   const { st } = l;
   /** 묻는 동안 누른 방 */
   const mine = l.space === space ? l.rooms : [];
@@ -345,7 +462,9 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
   // 벽 끝을 막을지 고를 수 없던 때의 목록은 지금의 처음 값으로 잰다. 그래서 달라진 방은 그렇다고 적는다(roompast.ts)
   if (isPlain(l.rule)) l.rule = { ...ruleFor(rec, to), ...(rec.rule.ends === 'old' ? { ends: plainRule().ends } : {}) };
   const { name, time, ins, unit, rule } = rec;
-  const past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to, ...(lost ? { lost } : {}) });
+  const past: Past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to, ...(lost ? { lost } : {}) });
+  let ways = new Map(rec.rooms.map((k) => [k, to]));
+  if (groups) ways = follow(past, groups);
   if (own) l.kept = rec;
   l.sel = l.cleared = null;
   l.notes = new Map();
@@ -355,9 +474,9 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
     if (!rooms.ownTable(l)) l.table = null;
   }
   // 재는 사이 줄을 지우거나 이름을 고칠 수 있다: 줄과 앞 값의 짝은 이 배열로 지킨다
+  const s2 = to.s * to.s;
   const rows = rec.rooms.map((k) => {
-    const s2 = to.s * to.s;
-    const r = rooms.blank(k.uid, shiftPt(to, k.seed), shiftBox(to, k.box));
+    const r = rooms.blank(k.uid, shiftPt(ways.get(k)!, k.seed), shiftBox(ways.get(k)!, k.box));
     const out = k.isle ?? l.rule.isles;
     Object.assign(r, { name: k.name, typed: k.typed, isle: k.isle, vp: vpOf(st, k.vp), drawn: k.drawn, out, raw: k.raw * s2, isles: { n: k.isles.n, a: k.isles.a * s2 }, full: k.full * to.s, rim: k.rim * to.s });
     [r.a, r.per] = out ? [r.raw, r.full] : [r.raw + r.isles.a, r.rim];
@@ -376,16 +495,32 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
     await pause();
     // 그 사이 모두 지웠거나 장면을 버렸다
     if (l.past !== past || !st.scenes.get(space)) return false;
-    hits.push(locate(rooms, l, r, rec.rooms[i]!, to));
+    hits.push(locate(rooms, l, r, rec.rooms[i]!, ways.get(rec.rooms[i]!)!));
+  }
+  // 견준 자리에 없는 방들이 모여 있으면 그 평면만 따로 움직였는지 본다
+  const apart = lost ? null : await strays(rooms, l, past, rec, ways, hits, groups ?? [], pause);
+  if (l.past !== past || !st.scenes.get(space)) return false;
+  if (apart) {
+    const next = follow(past, apart);
+    for (const [i, k] of rec.rooms.entries()) {
+      const t = next.get(k)!;
+      if (t === ways.get(k)) continue;
+      await pause();
+      if (l.past !== past || !st.scenes.get(space)) return false;
+      const box = shiftBox(t, k.box);
+      Object.assign(rows[i]!, { seed: shiftPt(t, k.seed), box, cover: box });
+      hits[i] = locate(rooms, l, rows[i]!, k, t);
+    }
+    ways = next;
   }
   // 점들의 절반이 열린 자리에 있는 줄이 다른 줄의 방에 닿았으면 벽이 옮겨져 옆방에 걸친 것이다. 제 방은 닫히지 않았다
   const order = [...hits.filter((q) => q.best && !q.half), ...hits.filter((q) => q.best && q.half)];
   twinsOf(order.map(({ best }) => ({ a: best!.m.region.a, box: best!.m.box }))).forEach((t, i) => {
     if (t >= 0 && order[i]!.half) order[i]!.best = null;
   });
-  for (const [i, r] of rows.entries()) fill(rooms, l, r, rec.rooms[i]!, to, hits[i]!);
+  for (const [i, r] of rows.entries()) fill(rooms, l, r, rec.rooms[i]!, ways.get(rec.rooms[i]!)!, hits[i]!);
   rooms.pair(l);
-  const steady = to === STAY && rooms.steady(l);
+  const steady = to === STAY && !past.parts && rooms.steady(l);
   l.sames = steady ? { name, time } : null;
   if (own && steady) {
     l.past = rec.past;
@@ -396,6 +531,46 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
   l.rooms.push(...more);
   l.key = more.length ? '' : key;
   return steady;
+}
+
+/** 묶음마다 다르게 따라가게 앞 목록에 적고, 방마다의 옮김을 돌려준다 */
+function follow(past: Past, groups: readonly Group[]): Map<KeptRoom, Shift> {
+  const of = partsOf(past.rooms, groups);
+  const parts = groups.flatMap((g) => {
+    const uids = g.to === past.to ? [] : past.rooms.filter((k) => of.get(k) === g).map((k) => k.uid);
+    return uids.length ? [{ to: g.to, uids }] : [];
+  });
+  if (parts.length) past.parts = parts;
+  return new Map(past.rooms.map((k) => [k, of.get(k)!.to]));
+}
+
+/** 견준 자리에 없는 방들 가운데 함께 움직인 묶음을 더 찾는다. 모두 제자리에 있거나 찾지 못하면 null */
+async function strays(rooms: Rooms, l: RoomList, past: Past, rec: KeptList, ways: ReadonlyMap<KeptRoom, Shift>, hits: readonly Hit[], groups: readonly Group[], pause: () => Promise<unknown>): Promise<Group[] | null> {
+  const { st, space } = l;
+  const base = rooms.picker(st, space, null);
+  if (!base) return null;
+  let field: Field | null = null;
+  const all = around();
+  const ask = (): Field => (field ??= fieldOf(rooms, l, space, base, rec.ins, l.unit, l.rule.isles, () => l.rule, all, pause));
+  const [stays, bent, left]: KeptRoom[][] = [[], [], []];
+  const taken: Pt[] = [];
+  for (const [i, k] of rec.rooms.entries()) {
+    if (!k.ok) continue;
+    const { best } = hits[i]!;
+    const t = ways.get(k)!;
+    const m = best && { ...nowOf(best.m), drawn: best.drawn };
+    if (m && sameShape(k, m, t)) (stays!.push(k), taken.push(best.p));
+    else (m && bentAt(k, m, t, ask().e) ? bent : left)!.push(k);
+  }
+  const lone = loneOf(left!, [...stays!, ...bent!]);
+  if (lone.size < 2) return null;
+  const more = await groupsOf({ ...ask(), scales: [past.to.s] }, new Ground(), lone, [...left!.filter((k) => !lone.has(k)), ...bent!], stays!, taken);
+  if (!more.groups.length) return null;
+  const moved = new Set(more.groups.flatMap((g) => g.rooms));
+  const old = groups.length ? groups : [{ to: past.to, rooms: [] }];
+  // 제자리에 있거나 벽이 바뀐 방은 견주던 자리에 둔다
+  const here = [...stays!, ...bent!].filter((k) => !moved.has(k));
+  return [...old.map((g) => ({ to: g.to, rooms: here.filter((k) => ways.get(k) === g.to) })), ...more.groups];
 }
 
 interface Spot {

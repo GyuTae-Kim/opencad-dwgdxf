@@ -40,8 +40,8 @@ import { NOT_KEPT } from './prefstore';
 import { Placed, QuickLook, type Region, insideOf, ringOf } from './quickmeasure';
 import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
-import { type KeptList, type KeptRoom, type Past, STAY, dropList, keptLists, markOf, newUid, packList, putList, sameFile, sliced } from './roomkeep';
-import { RoomPanel, turnText } from './roompanel';
+import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, keptLists, markOf, newUid, packList, putList, sameFile, shiftOf, sliced } from './roomkeep';
+import { RoomPanel, wayNote, wayTexts } from './roompanel';
 import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
 import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
 import { type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
@@ -319,7 +319,7 @@ export class Rooms {
 
   read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
     const { a, per, isles, loops, openings = [], jambs = [], doubts = [], vague } = m.region;
-    [r.box, r.cover, r.turned, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.turned, m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
+    [r.box, r.cover, r.turned, r.bends, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.turned, loops.reduce((n, q) => n + q.length, 0), m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
     r.unitless = vague === 'unit';
     r.out = r.isle ?? l.rule.isles;
     const found = this.nameIn(l, m, picker, r.out, r.seed);
@@ -337,7 +337,7 @@ export class Rooms {
 
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -568,10 +568,11 @@ export class Rooms {
     if (r.state !== 'ok') return r.state === 'same' ? 'merged' : r.state === 'vague' ? 'vague' : 'gone';
     if (!was.ok) return 'back';
     const [scale, { drawn, bare }] = [this.scale(l, past), r];
-    const v = judge(was, r, past.to, scale, r.sure);
+    const to = shiftOf(past, r.uid);
+    const v = judge(was, r, to, scale, r.sure);
     if (v === 'same' || v === 'renamed' || !bare || shutsEnds(past.rule)) return v;
     // 도면은 그대로이고 벽 끝을 막아 넓이가 달라졌다
-    const old = judge(was, { ...bare, drawn }, past.to, scale, r.sure);
+    const old = judge(was, { ...bare, drawn }, to, scale, r.sure);
     return old === 'same' ? 'rule' : old === 'renamed' ? old : v;
   }
 
@@ -619,6 +620,7 @@ export class Rooms {
         ...(this.split(l, r) ? [word('앞 방의 자리에 다른 방이 더 있음')] : []),
         ...(this.borrowed(l, r) ? [word('도면에 이름 글이 없어 앞 이름을 씀')] : []),
         ...(was?.room.loose ? [word('앞 값은 저장하지 않은 도면에서 잰 것')] : []),
+        ...(l.past?.parts && was ? [wayNote(shiftOf(l.past, r.uid), word)] : []),
         ...(r.state === 'ok' ? [this.noteOf(l, r, word)] : []),
       ];
       return { no: i + 1, name: r.name, wasName: this.wasOf(l, r)?.name ?? '', verdict: v, was: was?.a ?? null, now: r.state === 'ok' ? r.a : null, joined, note: notes.filter(Boolean).join(' / ') };
@@ -644,7 +646,7 @@ export class Rooms {
     if (!q || this.app.active !== l.st) return false;
     // 그 사이 명령이 이 도면의 목록을 찾아 폈거나 방을 눌렀다
     if (l.rooms.length) return true;
-    await this.adopt(l, { rec, to: q.to, space: q.space, own: ownList(l.st, rec, q), why: null, ...(q.lost ? { lost: q.lost } : {}) });
+    await this.adopt(l, { rec, to: q.to, space: q.space, own: ownList(l.st, rec, q), why: null, ...(q.lost ? { lost: q.lost } : {}), ...(q.groups ? { groups: q.groups } : {}) });
     return true;
   }
 
@@ -654,7 +656,16 @@ export class Rooms {
     if (!past) return null;
     const { s, x, y } = past.to;
     if (Math.abs(this.scale(l, past) / s - 1) > 1e-6) return 'units';
-    return Math.abs(s - 1) > 1e-6 ? 'scaled' : (x || y) && !past.to.r && !past.lost ? 'moved' : null;
+    return Math.abs(s - 1) > 1e-6 ? 'scaled' : (x || y) && !past.to.r && !past.lost && !past.parts ? 'moved' : null;
+  }
+
+  /** 평면이 저마다 움직여 나눠 견줬으면 묶음마다의 옮김과 그 줄의 번호들. 한 묶음이면 비었다 */
+  parts(l: RoomList): { to: Shift; nos: number[] }[] {
+    const { past } = l;
+    if (!past?.parts) return [];
+    const out = new Map<Shift, number[]>([past.to, ...past.parts.map((q) => q.to)].map((t) => [t, []]));
+    for (const [i, r] of l.rooms.entries()) if (this.wasOf(l, r)) out.get(shiftOf(past, r.uid))!.push(i + 1);
+    return [...out].flatMap(([to, nos]) => (nos.length ? [{ to, nos }] : [])).sort((a, b) => a.nos[0]! - b.nos[0]!);
   }
 
   /** 견주기를 끝낸다: 목록과 지금 값은 남고 앞 값만 지운다 */
@@ -715,7 +726,7 @@ export class Rooms {
     ctx.print(uiFill('{0}({1})에서 잰 방 {2}곳을 지금 도면으로 다시 쟀습니다.', ft(rec.name), recentTimeLabel(rec.time, Date.now()), String(rec.rooms.length)), 'res');
     if (l.sames) ctx.print('앞에 잰 값과 모두 같습니다.', 'res');
     if (!l.past) return;
-    if (l.past.to.r) ctx.print(turnText(l.past.to.r), 'res');
+    for (const t of wayTexts(this, l)) ctx.print(t, 'res');
     // 이 파일에서 잰 값과는 같아도 판은 앞 판과 견준다: 무엇과 견준 수인지 이름을 붙인다
     const which = l.sames ? `${uiText('앞 목록')} ${ft(l.past.name)} · ` : '';
     ctx.print(which + [...this.counts(l)].map(([v, n]) => `${uiText(VERDICTS[v])} ${n}`).join(' · '), 'res');

@@ -20,6 +20,7 @@ import { bulgeVertices, lwVertices } from '../../core/lwpoly';
 import { ccwSweep } from '../../geom/curves';
 import { polyVertices } from '../../core/polyverts';
 import { hatchEdges } from '../../core/hatchedges';
+import { type Rows, sameRows } from './hatchrows';
 import { leaderVertices, splineCtrl, splineFit } from '../../core/flat3';
 import { fillFitControl, splineKnotParam } from '../../io/dwg/splineflags';
 import { LOOP_STRIDE, type Loop, near, nearLoop } from './loops';
@@ -79,6 +80,8 @@ export interface Signature {
   fixed: boolean;
   /** 아래로 적은 것을 위로 돌려 서명했다(turnsUp) */
   down: boolean;
+  /** 무늬 해치의 줄들: 한쪽만 아래로 적은 것이면 각도 대신 이것을 견준다(782차) */
+  rows: Rows | null;
 }
 
 type Turn = 'circle' | 'arc' | 'ellipse' | 'ellipsearc' | 'xline' | 'poly';
@@ -129,6 +132,7 @@ class Builder {
   turn: Turn | null = null;
   fixed = false;
   down = false;
+  rows: Rows | null = null;
 
   constructor(type: string) {
     this.parts = [type];
@@ -173,7 +177,7 @@ class Builder {
       this.ax = this.nums[0] ?? 0;
       this.ay = this.nums[1] ?? 0;
     }
-    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed, down: this.down };
+    return { key: this.parts.join(SEP), nums: this.nums, angs: this.angs, block: this.block, ax: this.ax, ay: this.ay, az: this.az, flip: this.flip, loop: this.loop, subs: this.subs, turn: this.turn, fixed: this.fixed, down: this.down, rows: this.rows };
   }
 
   /** 정점 줄·고리: 대표점은 상자의 왼쪽 아래(시작점과 방향이 달라도 같다). down = 돌출이 아래라 X가 반대인 좌표 */
@@ -617,6 +621,7 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
         s.n(e.patternScale);
         s.a(e.patternAngle);
         if (e.patternType === 2) s.k(e.patternLines.length);
+        if (!e.gradient?.enabled && e.patternLines.length) s.rows = { lines: e.patternLines, sx };
       }
       s.n(sx * (e.elevation ?? 0));
       break;
@@ -715,8 +720,8 @@ function downward(v: Vec3 | undefined): boolean {
 const STANDING = new Set<Entity['type']>(['TEXT', 'ATTRIB', 'ATTDEF', 'SOLID', 'TRACE', 'HATCH', 'MPOLYGON']);
 
 /**
- * 돌출 방향이 아래인 것을 위로 돌려 적어도 같은 그림인지(776차): 돌출 방향과 객체 좌표의 X·Z가 반대가 되고 글은 거꾸로 쓴 글이 된다. 무늬나 그라데이션이
- * 있는 해치는 무늬가 거울에 비친 꼴이라, 세로 글꼴은 거꾸로 쓸 수 없어 적은 그대로 본다. 두 점 사이에 맞춘 글은 시작하는 점이 회전에 달려(alignedRun) 바뀌지
+ * 돌출 방향이 아래인 것을 위로 돌려 적어도 같은 그림인지(776차): 돌출 방향과 객체 좌표의 X·Z가 반대가 되고 글은 거꾸로 쓴 글이 된다. 무늬 해치는 무늬가
+ * 거울에 비친 꼴이라 줄까지 견준다(782차 — hatchrows.ts). 줄이 적히지 않은 무늬와 그라데이션은 적은 그대로, 세로 글꼴도 거꾸로 쓸 수 없어 적은 그대로 본다. 두 점 사이에 맞춘 글은 시작하는 점이 회전에 달려(alignedRun) 바뀌지
  * 않을 때만 돌린다
  */
 function turnsUp(e: Entity, doc: CadDocument | undefined): boolean {
@@ -728,7 +733,7 @@ function turnsUp(e: Entity, doc: CadDocument | undefined): boolean {
       return true;
     case 'HATCH':
     case 'MPOLYGON':
-      return e.solid && !e.gradient?.enabled;
+      return (e.solid || e.patternLines.length > 0) && !e.gradient?.enabled;
     case 'TEXT':
     case 'ATTRIB':
     case 'ATTDEF':
@@ -868,7 +873,9 @@ function nearAsIs(a: Signature, b: Signature, tol: number): boolean {
   // 두께가 있으면 위와 아래로 적은 것이 서로 다른 쪽으로 뻗는다
   if (a.down !== b.down && a.fixed && b.fixed) return false;
   if (!nearNums(a, b, tol) || a.angs.length !== b.angs.length) return false;
-  for (let i = 0; i < a.angs.length; i++) if (!nearAngle(a.angs[i]!, b.angs[i]!, tol)) return false;
+  if (a.down !== b.down && a.rows && b.rows) {
+    if (!sameRows(a.rows, b.rows, tol)) return false;
+  } else for (let i = 0; i < a.angs.length; i++) if (!nearAngle(a.angs[i]!, b.angs[i]!, tol)) return false;
   if (a.loop || b.loop) if (!a.loop || !b.loop || !nearLoop(a.loop, b.loop, tol)) return false;
   if (a.subs || b.subs) {
     if (!a.subs || !b.subs || a.subs.length !== b.subs.length) return false;
