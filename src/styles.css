@@ -798,7 +798,7 @@ table.grid th {
 /* 머리 줄(th)이 붙박이(sticky)인 표: 줄과 줄 안 초점 칸을 머리 줄(한 줄 24px 안팎 — 넓힌 줄 높이로 26px)보다 넉넉히 띄워 굴린다(352차 — WCAG 2.4.11).
    브라우저는 굴림 칸 안이면 머리 줄 밑에 든 칸도 보이는 자리로 셈해 굴리지 않아, Shift+Tab·고른 줄 보이기(scrollIntoView nearest)로 받은 칸이
    머리 줄에 통째로 가렸다(도면층 필터 정의 표의 22px 입력 칸·관리자 목록의 고른 줄). 같은 꼴 .ts 표(창마다 붙이는 CSS)도 여기서 함께 */
-:is(table.grid, .ltx-table, .u2-table, .mgr-list table, .lf-def table) tbody :is(tr, button, input, select, textarea, a[href], [tabindex]) {
+:is(table.grid, .ltx-table, .u2-table, .mgr-list table, .lf-def table, .lq-table) tbody :is(tr, button, input, select, textarea, a[href], [tabindex]) {
   scroll-margin-top: 32px;
 }
 table.grid td {

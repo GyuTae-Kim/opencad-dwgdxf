@@ -3,7 +3,7 @@
  * 777차: 방 면적표의 목록 판 — 키보드로 줄에 닿고 고치고 지우기, 줄을 누르면 그 방이 가리지 않은 자리에 보이기, 도면을 바꿀 때, 보기 모드
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { freeRect } from '../../src/app/roompanel';
+import { freeRect } from '../../src/app/freerect';
 import { settle } from '../polish/real-app';
 import { HOUSE, type Home, drawHouse, listOf, open, panel, press, start } from './roomplan';
 

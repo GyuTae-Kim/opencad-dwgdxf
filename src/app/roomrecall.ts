@@ -18,7 +18,7 @@ import type { DocState } from './docstate';
 import { uiText } from './i18n-text';
 import type { Measured, Room, RoomList, Rooms } from './roomcmd';
 import { type KeptList, type KeptRoom, type Past, STAY, type Shift, keptLists, kinFile, markOf, sameFile, sliced } from './roomkeep';
-import { type Field, Ground, type Group, groupsOf, loneOf, partsOf, sameName } from './roomparts';
+import { type Field, Ground, type Group, groupsOf, loneOf, mirroredOf, partsOf, sameName } from './roomparts';
 import { type NowRoom, facing, judge, nameKey, overlap, planOf, sameShape, sameSize, shapeOf, shiftBox, shiftPt } from './roompast';
 import { SHEET_WORDS, deepPoints, pickName, twinsOf, unitsOf, within } from './rooms';
 import { type RoomRule, isPlain, plainRule, ruleKey, scopeOf } from './roomrule';
@@ -513,6 +513,12 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
     }
     ways = next;
   }
+  // 한 층만 거울로 뒤집힌 판: 따라가지 않지만 몇 번 방이 그런지 말한다(통째로 뒤집힌 판은 lost가 말한다)
+  if (!lost) {
+    const mirror = await flips(rooms, l, rec, to.s, ways, hits, pause);
+    if (l.past !== past || !st.scenes.get(space)) return false;
+    if (mirror.length) past.mirror = mirror.map((k) => k.uid);
+  }
   // 점들의 절반이 열린 자리에 있는 줄이 다른 줄의 방에 닿았으면 벽이 옮겨져 옆방에 걸친 것이다. 제 방은 닫히지 않았다
   const order = [...hits.filter((q) => q.best && !q.half), ...hits.filter((q) => q.best && q.half)];
   twinsOf(order.map(({ best }) => ({ a: best!.m.region.a, box: best!.m.box }))).forEach((t, i) => {
@@ -571,6 +577,28 @@ async function strays(rooms: Rooms, l: RoomList, past: Past, rec: KeptList, ways
   // 제자리에 있거나 벽이 바뀐 방은 견주던 자리에 둔다
   const here = [...stays!, ...bent!].filter((k) => !moved.has(k));
   return [...old.map((g) => ({ to: g.to, rooms: here.filter((k) => ways.get(k) === g.to) })), ...more.groups];
+}
+
+/** 견준 자리에 없는 방들 가운데 평면째로 거울에 비친 듯한 방들 */
+async function flips(rooms: Rooms, l: RoomList, rec: KeptList, s: number, ways: ReadonlyMap<KeptRoom, Shift>, hits: readonly Hit[], pause: () => Promise<unknown>): Promise<KeptRoom[]> {
+  const base = rooms.picker(l.st, l.space, null);
+  if (!base) return [];
+  const [stays, left, taken]: [KeptRoom[], KeptRoom[], Pt[]] = [[], [], []];
+  // 제자리에서 벽만 바뀐 방은 뒤집힌 평면의 방일 수도 있다(가운데 복도). 그런 방뿐이면 찾아보지 않는다
+  let gone = 0;
+  for (const [i, k] of rec.rooms.entries()) {
+    if (!k.ok) continue;
+    const { best } = hits[i]!;
+    const [m, t] = [best && { ...nowOf(best.m), drawn: best.drawn }, ways.get(k)!];
+    if (m && sameShape(k, m, t)) (stays.push(k), taken.push(best!.p));
+    else {
+      left.push(k);
+      if (!m || !bentAt(k, m, t, t.e ?? 0)) gone++;
+    }
+  }
+  if (gone < 3) return [];
+  const field = fieldOf(rooms, l, l.space, base, rec.ins, l.unit, l.rule.isles, () => l.rule, around(), pause);
+  return mirroredOf({ ...field, scales: [s] }, left, stays, taken);
 }
 
 interface Spot {

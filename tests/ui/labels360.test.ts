@@ -224,6 +224,8 @@ const FIELDS: Record<string, number> = {
   'app/filecmds-layout.ts': 4,
   'app/i18n.ts': 3,
   'app/layerfilter-ui.ts': 9,
+  // 783차: 범위와 단위 고르기(aria-label)
+  'app/layerqty-panel.ts': 2,
   'app/layerstate-ui.ts': 5,
   'app/laytrans.ts': 1,
   'app/laywalk.ts': 2,
@@ -299,12 +301,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(179줄·54파일)와 placeholder 자리(27줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(181줄·55파일)와 placeholder 자리(27줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(179);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(181);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(27);

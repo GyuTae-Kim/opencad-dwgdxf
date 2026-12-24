@@ -345,6 +345,7 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/dimstyle.ts': 1, // 탭 화살표 1(다시 그린 탭은 570차가 preventScroll로)
       'src/app/fieldcmds.ts': 1, // 도면에서 객체를 고르고 온 뒤 다음 칸(특성)으로 옮김 — 넘치는 상자에서 그 칸이 보여야 한다(749차)
       'src/app/layerfilter-ui.ts': 5, // 트리 화살표 2·여는 자리 3
+      'src/app/layerqty-panel.ts': 2, // 화살표로 이웃한 줄(굴리는 표 안 — 그 줄이 보여야 한다)·다시 센 표의 같은 차례 단추(없으면 머리의 접기 단추)(783차)
       'src/app/mgr-ui.ts': 2, // 화살표 1·여는 자리 1
       'src/app/polar-addlist.ts': 8, // 목록 안 고치기 칸 열고 닫기(굴리는 목록 안)
       'src/app/refedit-ui.ts': 1, // 탭 화살표

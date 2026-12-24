@@ -70,6 +70,9 @@ export interface XrefFile {
   gone?: boolean;
 }
 const xrefFiles = new Map<string, XrefFile>();
+let xrefSerial = 0;
+/** 외부 참조를 이을 때마다 오르는 수(783차) */
+export const xrefStamp = (): number => xrefSerial;
 
 /** 다른 모듈이 거는 고리(외부 참조 비교 XCOMPARE) */
 export const refHooks: {
@@ -648,6 +651,12 @@ export function xrefPicks(st: DocState, space: string, frozen?: ReadonlySet<stri
       }
       return out;
     },
+    whole: (handle) =>
+      (of(handle)?.placed.get(handle) ?? []).map(({ p }) => {
+        const [a, b, c, d, e, f] = p.m;
+        const at = new Map(p.file.layers.map((l, i) => [tableKey(l.name), p.layers[i]!]));
+        return { doc: p.file.doc, m: new Float64Array([a, c, 0, e, b, d, 0, f, 0, 0, affineStretch(p.m), 0]), clipped: !!p.clips?.length, layers: at, block: p.block ?? PLAIN, named: p.named ?? ((k: string) => k) };
+      }),
     curveTol() {
       let t = 0;
       for (const k of [kept.scene, kept.moved]) for (const l of k?.placed.values() ?? []) for (const { p } of l) t = Math.max(t, spaceTolerance(p.file.doc, MODEL_SPACE) * affineStretch(p.m));
@@ -715,6 +724,7 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
       }
       const file: XrefFile = { name: f.name, docId: res.docId, doc: res.doc, scene: new SpaceScene(app.view.renderer, res.model, '*MODEL_SPACE'), layers: res.model.layers };
       xrefFiles.set(key, file);
+      xrefSerial++;
       out.push(f.name);
       fresh.push(file);
       // 여는 사이에 이은 그림
@@ -744,6 +754,7 @@ export async function linkXrefFiles(app: App, files: File[], asKey?: string): Pr
       await linkPdfFiles(app, [...next]);
     }
     if (pdfData.size) await renderPdfPages(app);
+    for (const f of app.edited) f();
   }
   return out;
 }

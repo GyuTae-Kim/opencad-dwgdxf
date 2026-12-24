@@ -1204,7 +1204,7 @@ export class App {
   onOpened: ((st: DocState) => void) | null = null;
   /** 지금 도면이 바뀐 뒤(열기·탭 바꾸기·닫기 — activate 한 곳). 692차: 주소 줄의 파일 인자를 지금 도면에 맞춘다(viewlink-app이 단다) */
   onActivated: ((st: DocState | null) => void) | null = null;
-  /** 지금 도면이 바뀐 뒤와, 도면을 고치거나 되돌린 뒤에 부르는 것들(777차 — 방 면적표가 묵은 값을 다시 잰다) */
+  /** 지금 도면이 바뀐 뒤와, 도면을 고치거나 되돌리거나 객체를 숨기거나 참조를 이은 뒤에 부르는 것들(777차 — 방 면적표가 묵은 값을 다시 잰다. 783차 — 도면층 물량표도) */
   readonly activated = new Set<() => void>();
   readonly edited = new Set<() => void>();
   /** 뷰포트 표(타일 뷰포트 구성)가 편집으로 바뀌었을 때(VPORTS가 연결한다) */
@@ -2004,12 +2004,14 @@ export class App {
   setHiddenObjects(st: DocState, handles: Iterable<string>): void {
     st.hiddenObjects.clear();
     for (const h of handles) st.hiddenObjects.add(h);
+    st.hiddenVersion++;
     for (const h of st.hiddenObjects) st.selection.delete(h);
     this.engine.hide(st.docId, [...st.hiddenObjects]);
     dropDetails(this);
     this.edits.rebuildEverything(st);
     this.ui.refreshStatus();
     this.refreshSelectionOverlay();
+    for (const f of this.edited) f();
   }
 
   /** 블록 편집기 열기: 블록 정의를 공간처럼 열어 그리기·수정 명령으로 고친다 */

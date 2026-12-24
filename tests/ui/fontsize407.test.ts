@@ -244,6 +244,11 @@ const NOTEXT: Record<string, string> = {
   // 777차 방 면적표 판의 접기·닫기·줄 지우기
   '.rm-head svg': '아이콘',
   '.rm-row svg': '아이콘',
+  // 783차 도면층 물량표 판의 접기·닫기·다시 세기·줄 펴기와 색 견본
+  '.lq-head svg': '아이콘',
+  '.lq-set svg': '아이콘',
+  '.lq-open svg': '아이콘',
+  '.lq-table .sw': '색 견본',
   '.icon-btn': '아이콘 단추',
   '.rbtn-lg .ic': '아이콘',
   '.rbtn-sm .ic': '아이콘',

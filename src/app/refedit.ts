@@ -480,6 +480,7 @@ function endSession(app: App, s: RefEditSession): void {
     if (app.active === st) app.setHiddenObjects(st, rest);
     else {
       st.hiddenObjects.delete(s.hid);
+      st.hiddenVersion++;
       app.engine.hide(st.docId, rest);
       app.edits.rebuildEverything(st);
     }

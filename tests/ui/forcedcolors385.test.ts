@@ -316,6 +316,7 @@ const SWATCH_SITES: Record<string, { n: number; sel: string[] }> = {
   'src/app/compare-ui.ts': { n: 1, sel: ['.cmp-bar .chip i'] },
   'src/app/designcenter.ts': { n: 1, sel: ['.sw'] },
   'src/app/layerfilter-ui.ts': { n: 2, sel: ['.sw'] },
+  'src/app/layerqty-panel.ts': { n: 1, sel: ['.sw'] },
   'src/app/layerstate-ui.ts': { n: 1, sel: ['.lst-sw'] },
   'src/app/layertools-ui.ts': { n: 1, sel: ['.sw'] },
   'src/app/ui/colorpick.ts': { n: 2, sel: ['button.aci', '.swatch'] },
