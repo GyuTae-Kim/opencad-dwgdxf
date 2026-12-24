@@ -103,6 +103,7 @@ const REF_TABLE = [
   'src/app/filecmds-layout.ts aria-labelledby 1', // wz-<묶음>-t
   'src/app/layerfilter-ui.ts aria-labelledby 2', // lf-prev-t·lf-def-t
   'src/app/layerfilter-ui.ts list 1', // lf-dl-lt·lf-dl-ps·lf-dl-name(숨은 묶음)
+  'src/app/layerqty-panel.ts aria-labelledby 1', // lq-open-N lq-name-N(783차 — 펴는 단추의 이름 뒤에 그 줄의 도면층 이름)
   'src/app/layertools-ui.ts aria-activedescendant 1', // ltx-opt-<목록 번호>-N(575차 — 도면층 도구 목록 PickList 활성 항목, 열쇠마다 번호; 없으면 removeAttribute)
   'src/app/mgr-ui.ts list 1', // BLOCK 상자 mgr-blocknames-<임의>
   'src/app/polar-addlist.ts aria-activedescendant 1', // polar-add-N-i

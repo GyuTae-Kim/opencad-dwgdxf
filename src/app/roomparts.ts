@@ -355,6 +355,31 @@ export async function groupsOf(q: Field, ground: Ground, lone: ReadonlySet<KeptR
   return { groups: s.out, vague: s.vague };
 }
 
+/** 앞 방을 거울에 비친 것(x를 뒤집음) */
+const mirror = (k: KeptRoom): KeptRoom => {
+  const flip = (p: Pt): Pt => ({ x: -p.x, y: p.y });
+  const { minX, minY, maxX, maxY } = k.box;
+  return { ...k, seed: flip(k.seed), box: { minX: -maxX, minY, maxX: -minX, maxY }, spots: k.spots.map(flip), text: k.text && { ...k.text, c: flip(k.text.c) } };
+};
+/**
+ * 제자리에도, 함께 움직인 묶음에도 없는 방들 가운데 평면째로 거울에 비친 방들(783차): 거울에 비춘 방들로 묶음을 찾는다. 뒤집힌 판은 따라가지 않으므로 그렇다고 말할 때만 쓴다.
+ * 돌리거나 옮긴 것으로 맞으면 앞서 묶음이 되었으므로 여기서 맞는 것은 뒤집어야만 맞는 것이다. 둘뿐이면 우연히 맞을 수 있어 말하지 않는다
+ */
+export async function mirroredOf(q: Field, left: readonly KeptRoom[], stays: readonly KeptRoom[], taken: readonly Pt[]): Promise<KeptRoom[]> {
+  const lone = loneOf(left, stays);
+  if (lone.size < 3) return [];
+  const back = new Map(left.map((k) => [mirror(k), k] as const));
+  const [some, more]: [Set<KeptRoom>, KeptRoom[]] = [new Set(), []];
+  for (const [m, k] of back) if (lone.has(k)) some.add(m);
+    else more.push(m);
+  const ground = new Ground();
+  // 거울에 비추지 않고도 맞는 자리가 있으면(여럿이라 고르지 못한 것까지) 뒤집힌 것이 아니라 똑같은 다른 평면일 수 있다
+  const plain = await groupsOf(q, ground, lone, left.filter((k) => !lone.has(k)), stays, taken);
+  if (plain.vague || plain.groups.length) return [];
+  const { groups } = await groupsOf(q, new Ground(), some, more, stays.map(mirror), taken);
+  return groups.flatMap((g) => (g.rooms.length > 2 ? g.rooms.map((m) => back.get(m)!) : []));
+}
+
 /** 방마다 어느 묶음을 따라 견줄지: 제 묶음, 묶음에 들지 않은 방(벽이 바뀐 방)은 가장 가까운 방의 묶음. 그 평면의 크기보다 먼 방은 첫 묶음 */
 export function partsOf(rooms: readonly KeptRoom[], groups: readonly Group[]): Map<KeptRoom, Group> {
   const own = new Map(groups.flatMap((g) => g.rooms.map((k) => [k, g] as const)));

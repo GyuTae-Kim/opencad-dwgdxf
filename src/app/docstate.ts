@@ -66,6 +66,8 @@ export class DocState {
   snap: { x: number; y: number; baseX: number; baseY: number };
   /** 숨긴 최상위 객체(HIDEOBJECTS·ISOLATEOBJECTS, 저장하지 않는다) */
   readonly hiddenObjects = new Set<string>();
+  /** 숨긴 객체가 바뀔 때마다 오르는 수 */
+  hiddenVersion = 0;
   /** PSLTSCALE: 뷰포트 축척별 모형 장면(선종류 배율 → 장면). 편집하면 버린다 */
   readonly ltVariants = new Map<string, LtVariant>();
   readonly ltPending = new Map<string, Promise<SpaceScene | null>>();

@@ -170,6 +170,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/quickcmd.ts': 1,
   // 777차: 방 면적표 — 조각을 받거나 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 표·글자·CSV를 만들지 않는다
   'src/app/roomcmd.ts': 1,
+  // 783차: 도면층 물량표 — 조각을 받거나 그림을 기다리거나 세는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 글·CSV를 남기지 않는다(세는 일은 판이 이어서 마친다)
+  'src/app/layerqty.ts': 2,
   'src/app/transmit.ts': 1,
   'src/app/util2-blocks.ts': 1,
   'src/app/wblockcmd.ts': 1,
@@ -180,7 +182,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 describe('457차 가) 멈추는 길 표(정적)', () => {
   // 745차 20 → 21: app.ts 명령 끝의 고른 것 풀기(deselect)가 다른 명령에 끊겼는지 봄 — 멈추는 길이 아니라 끝난 뒤 판정
   // 765차 21 → 22: app/pdfsnaps.ts 쪽 하나를 다 읽은 워커를 끄는 줄 — 멈추는 길이 아니라 끝난 뒤 정리(읽는 동안 화면을 막지 않고, 결과는 파일에 매달려 다른 도면도 쓴다)
-  it('끊는 꼴 22줄·src/app Esc 30줄(리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 22줄·src/app Esc 31줄(리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -204,7 +206,8 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
     if (prims !== 22) fails.push(`끊는 꼴 ${prims}줄(표 22) — 새 긴 일·멈추는 길이면 판정해 표에`);
     // 459차 +1: keys.ts browserKey의 Shift+Esc 판정 줄 — 브라우저 작업 관리자로 넘기는 것(멈추는 길 아님)
     // 777차 +1: roompanel.ts — 고치던 이름을 되돌리고, 그다음은 도는 명령을 app.cancel()로 끝낸다(명령이 없으면 판을 닫음)
-    if (esc !== 30) fails.push(`src/app Esc ${esc}줄(표 30) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    // 783차 +1: layerqty-panel.ts — 판을 닫는다(긴 일을 멈추지 않는다: 세는 일은 나눠 돌고 판이 닫혀 있으면 보이지 않는다)
+    if (esc !== 31) fails.push(`src/app Esc ${esc}줄(표 31) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
     for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);

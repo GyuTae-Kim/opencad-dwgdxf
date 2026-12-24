@@ -102,9 +102,11 @@ export interface Past {
   parts?: { to: Shift; uids: string[] }[];
   /** 돌아가거나 뒤집힌 판으로 보이지만 따라가지 않은 까닭. 간직하지 않는다 */
   lost?: 'vague' | 'flip';
+  /** 평면째로 거울에 비친 듯해 따라가지 않은 방들(uid). 간직하지 않는다(783차) */
+  mirror?: readonly string[];
 }
 
-export interface KeptList extends Omit<Past, 'to' | 'parts'> {
+export interface KeptList extends Omit<Past, 'to' | 'parts' | 'mirror'> {
   id: string;
   /** 도면의 지문($FINGERPRINTGUID). 없으면 빈 글 */
   mark: string;

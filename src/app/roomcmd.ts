@@ -620,7 +620,7 @@ export class Rooms {
         ...(this.split(l, r) ? [word('앞 방의 자리에 다른 방이 더 있음')] : []),
         ...(this.borrowed(l, r) ? [word('도면에 이름 글이 없어 앞 이름을 씀')] : []),
         ...(was?.room.loose ? [word('앞 값은 저장하지 않은 도면에서 잰 것')] : []),
-        ...(l.past?.parts && was ? [wayNote(shiftOf(l.past, r.uid), word)] : []),
+        ...(l.past?.mirror?.includes(r.uid) && this.isBack(l, r) ? [word('평면이 거울처럼 뒤집힌 듯함')] : l.past?.parts && was ? [wayNote(shiftOf(l.past, r.uid), word)] : []),
         ...(r.state === 'ok' ? [this.noteOf(l, r, word)] : []),
       ];
       return { no: i + 1, name: r.name, wasName: this.wasOf(l, r)?.name ?? '', verdict: v, was: was?.a ?? null, now: r.state === 'ok' ? r.a : null, joined, note: notes.filter(Boolean).join(' / ') };
@@ -666,6 +666,16 @@ export class Rooms {
     const out = new Map<Shift, number[]>([past.to, ...past.parts.map((q) => q.to)].map((t) => [t, []]));
     for (const [i, r] of l.rooms.entries()) if (this.wasOf(l, r)) out.get(shiftOf(past, r.uid))!.push(i + 1);
     return [...out].flatMap(([to, nos]) => (nos.length ? [{ to, nos }] : [])).sort((a, b) => a.nos[0]! - b.nos[0]!);
+  }
+
+  /** 평면이 거울처럼 뒤집힌 듯해 따라가지 않은 줄의 번호들(783차). 그 뒤에 찾았거나 사용자가 그 방이라고 한 줄은 뺀다 */
+  mirrored(l: RoomList): number[] {
+    const { mirror } = l.past ?? {};
+    return mirror ? l.rooms.flatMap((r, i) => (mirror.includes(r.uid) && this.isBack(l, r) ? [i + 1] : [])) : [];
+  }
+  private isBack(l: RoomList, r: Room): boolean {
+    const v = this.verdict(l, r);
+    return !r.sure && v !== 'same' && v !== 'rule' && v !== 'renamed';
   }
 
   /** 견주기를 끝낸다: 목록과 지금 값은 남고 앞 값만 지운다 */

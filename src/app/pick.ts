@@ -13,7 +13,7 @@ import type { Mat } from '../geom/matrix';
 import { blockStamp } from '../core/blockstamp';
 import { clipFrameBox } from './clipframes';
 import { type NearWork, boxesNear, nearOnly } from './neargeom';
-import { type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
+import { type BlockProps, type LayerState, STYLE_FLAG_UNSEEN, resolveStyles } from '../render/styles';
 import type { PdfSnapGeo } from '../edit/pdfsnap';
 import { type EndlessLines, type Rect, cutEndless, endlessDistance, endlessIn, endlessOf } from './endless';
 
@@ -64,12 +64,26 @@ export function seenLayer(e: Entity, holder: string, layers: LayersNow): string 
   return s && (s.frozen || (!s.on && e.type !== 'INSERT')) ? null : key;
 }
 
+/** 놓인 외부 참조 하나: 참조 도면의 모형 → 목록 좌표 */
+export interface XrefWhole {
+  doc: CadDocument;
+  m: Mat;
+  clipped: boolean;
+  /** 참조 도면의 도면층(표 열쇠)의 지금 모습. 도면층 0은 참조가 놓인 도면층의 것 */
+  layers: ReadonlyMap<string, LayerState>;
+  /** ByBlock 객체가 따르는 것 */
+  block: BlockProps;
+  named: (key: string) => string;
+}
+
 /** 이은 외부 참조의 그림(app/refs.ts xrefPicks). 참조의 그림은 제 도면의 장면에 있어 이 고르기가 짓는 형상에는 없다 */
 export interface XrefPicks {
   /** 객체가 담은 외부 참조의 보이는 그림. r을 주면 그 네모에 닿는 객체의 것만. 이은 외부 참조가 없으면 null */
   shape(handle: string, r?: Rect): OverlayGeom | null;
   /** 그 네모에 닿는 참조 도면의 객체들. 많아야 most개(주지 않으면 스냅의 몫) */
   parts(handle: string, r: Rect, most?: number): XrefPart[];
+  /** 객체가 담은 이은 외부 참조들이 통째로 놓인 자리와 도면층의 지금 모습(783차 — 도면층 물량표). 겹친 참조도 하나씩 */
+  whole?(handle: string): XrefWhole[];
   /** 참조의 꺾은선이 곡선에서 벗어날 수 있는 거리(목록 좌표) */
   curveTol(): number;
   /** 참조 도면의 끝없는 선이 그 네모를 지나는 참조들. 네모를 주지 않으면 끝없는 선이 보이는 참조 모두(767차) */

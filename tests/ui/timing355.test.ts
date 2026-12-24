@@ -131,7 +131,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     expect(dom.match(/\bcloseAfter\(/g)).toHaveLength(3);
   });
 
-  it('알림을 띄우는 자리 50(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
+  it('알림을 띄우는 자리 54(ui/dom.ts는 정의와 되돌리기 알림 — 425차) — 모두 위 도우미를 지난다', () => {
     // 공유용 HTML 하나(오류 — 올림·초점 멈춤, 9초): 만들지 못한 까닭(빈 파일·200 MB 넘음)·저장 실패 글(sharehtml.ts — 메뉴에서 부르는 일이라 명령행 기록이 없다)
     // 파일 주소로 열기 하나(올림·초점 멈춤 — 안내, 보기 링크 복사와 같은 갈래): 「링크 복사」의 「이 파일을 여는 링크를 복사했습니다.」(openurl.ts copyOpenLink — 링크는 클립보드에 남음).
     // 다른 사이트 받기 실패는 app.ts reportFetchError의 같은 자리(단추 「원래 주소 열기」가 든 알림 — 누르거나 닫을 때까지)
@@ -153,6 +153,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/ctxmenu.ts': 4,
       'src/app/dimstyle.ts': 2,
       'src/app/hyperlink.ts': 1,
+      // 783차 넷(올림·초점 멈춤 — 안내): 고른 객체가 없음, 「CSV 파일을 내려받았습니다.」(판의 단추 — 명령 밖), 도는 명령이 있어 고르지 못함, 뷰포트 안에서는 화면을 옮기지 않음
+      'src/app/layerqty-panel.ts': 4,
       'src/app/lisp-host.ts': 1,
       'src/app/openurl.ts': 1,
       'src/app/pwa-app.ts': 4,

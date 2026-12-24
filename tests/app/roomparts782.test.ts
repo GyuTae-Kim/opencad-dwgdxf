@@ -124,6 +124,26 @@ describe('똑같은 평면이 여럿인 도면', () => {
     const s = await reopen(sheet([HOUSE], [plan.map(([name, a, b, c, d]): Cell => [name, 60000 - c!, b!, 60000 - a!, d!])]));
     expect([verdicts(s).split(' ').slice(5).includes('same'), s.l.past!.parts]).toEqual([false, undefined]);
   });
+  it('한 층만 거울로 뒤집힌 판이면 몇 번 방이 그런지 판과 비고에 적는다. 바로 놓인 층과 벽만 바뀐 층에는 적지 않는다(783차)', async () => {
+    const line = (nos: string): string => `${nos}번은 평면이 거울처럼 뒤집힌 것으로 보여 따라가지 않았습니다.`;
+    const note = '평면이 거울처럼 뒤집힌 듯함';
+    const seen: unknown[] = [];
+    const see = async (doc: ReturnType<typeof sheet>): Promise<void> => {
+      const s = await reopen(doc);
+      seen.push([wayTexts(s.rooms, s.l), verdicts(s).split(' ').includes('same') && s.rooms.pastRows(s.l).map((r) => (r.note.includes(note) ? 1 : 0)).join('')]);
+    };
+    await measure([...HOUSE, ...UPPER, ...THIRD], sheet([[...HOUSE, ...UPPER, ...THIRD]]));
+    // 제 가운데에서 뒤집은 2층 · 다른 데로 옮겨 뒤집은 2층 · 둘을 따로 뒤집은 것 · 2층은 뒤집고 3층은 돌린 것 · 벽만 바뀐 2층 · 2층이 없어진 것 · 그대로
+    await see(sheet([HOUSE], [UPPER, { flip: true, x: 47200 }], [THIRD]));
+    await see(sheet([HOUSE], [UPPER, { flip: true, x: 47700, y: 25000 }], [THIRD]));
+    await see(sheet([HOUSE], [UPPER, { flip: true, x: 47200 }], [THIRD, { flip: true, x: 95000 }]));
+    await see(sheet([HOUSE], [UPPER, { flip: true, x: 47200 }], [THIRD, { deg: 90, x: 60000, y: 10000 }]));
+    await see(sheet([HOUSE], [UPPER.map(([n, a, b, c, d]): Cell => [n, a!, b!, c! - 300, d!])], [THIRD]));
+    await see(sheet([HOUSE], [THIRD]));
+    await see(sheet([HOUSE], [UPPER], [THIRD]));
+    const [none, second] = ['000000000000', '000001111000'];
+    expect(seen).toEqual([[[line('6–9')], second], [[line('6–9')], second], [[line('6–12')], '000001111111'], [['1–9번은 제자리에서 견줬습니다.', '10–12번은 시계 반대 방향으로 90° 돌려 견줬습니다.', line('6–9')], second], [[], none], [[], none], [[], none]]);
+  });
   it('이름 없는 똑같은 방 여섯이 두 줄로 놓인 층을 90° 돌리면 어느 쪽으로 돌았는지 알 수 없어 따라가지 않고, 옮기기만 했으면 따라간다', async () => {
     const plan = Array.from({ length: 6 }, (_, k): Cell => ((i, j) => ['', 20000 + i * 3600, j * 5000, 23600 + i * 3600, j * 5000 + 5000])(k % 3, Math.floor(k / 3)));
     await measure([...HOUSE, ...plan], sheet([[...HOUSE, ...plan]]));

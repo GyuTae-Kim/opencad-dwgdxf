@@ -499,6 +499,12 @@ export function registerCommands(app: App): void {
     title: '방 면적표',
     run: async (ctx, arg) => (await import('./roomcmd')).roomAreas(app, ctx, arg),
   });
+  // 도면층마다의 물량표(783차). AutoCAD에 없는 명령이다
+  app.register({
+    name: 'LAYERQTY',
+    title: '도면층 물량표',
+    run: async (ctx, arg) => (await import('./layerqty')).layerQty(app, ctx, arg),
+  });
   app.register({
     name: 'MEASUREMODE',
     title: '측정의 기본 옵션',

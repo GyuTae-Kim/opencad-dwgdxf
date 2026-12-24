@@ -349,6 +349,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/i18n.ts': 4,
   'app/laytrans.ts': 1,
   'app/layerfilter-ui.ts': 16,
+  // 783차: 판·범위·단위·다시 세기·접기·닫기와, 줄 펴기(aria-labelledby로 도면층 이름을 잇는다)
+  'app/layerqty-panel.ts': 7,
   'app/layerstate-ui.ts': 4,
   'app/layertools-ui.ts': 1,
   'app/laywalk.ts': 2,
@@ -386,6 +388,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(235);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(242);
   });
 });
