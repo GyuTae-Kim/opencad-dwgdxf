@@ -293,7 +293,7 @@ export class RoomPanel {
       const [big, ...rest] = areaTexts(r.a, u);
       const per = lengthTexts(r.per, u);
       q.big.textContent = wait ? '…' : big!;
-      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · '))]));
+      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...(r.isles.n ? [' · ', `안쪽 도형 ${r.isles.n}개(${areaTexts(r.isles.a, u)[0]!})를 뺌`] : [])]));
     });
     if (l.sel !== null) this.lines.get(l.sel)?.el.scrollIntoView?.({ block: 'nearest' });
     this.drawSum(l, wait);
@@ -312,7 +312,7 @@ export class RoomPanel {
     const { rooms, app } = this;
     const u = rooms.units(l);
     const rows = rooms.rows(l);
-    if (!l.rooms.length) this.tellSum(h('span', {}, app.busyCommand ? '방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.' : '목록이 비어 있습니다.'));
+    if (!l.rooms.length) this.tellSum(h('span', {}, ...(app.busyCommand ? ['방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.', ' ', '방 안의 닫힌 도형(기둥 · 가구)과 문이 도는 자리는 빼고 잽니다.'] : ['목록이 비어 있습니다.'])));
     else if (wait) this.tellSum(h('span', {}, '다시 재는 중입니다'));
     else {
       const { a, per } = totalOf(rows);

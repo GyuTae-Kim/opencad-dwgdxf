@@ -56,6 +56,18 @@ describe('방 안을 이어 누르면', () => {
     await pickAll(h, [HOUSE.거실, HOUSE.침실].map((r) => ({ ...r, at: { x: r === HOUSE.거실 ? 5000 : 6300, y: 3500 } })));
     expect(seen(h)).toEqual(want([HOUSE.거실, HOUSE.침실]));
   });
+  it('방 안의 기둥 · 가구를 빼면 몇 개를 얼마나 뺐는지 그 줄에 적는다. 도면에 넣은 표는 빼지 않는다', async () => {
+    const h = await open((d) => {
+      define(d, 'SOFA', [box(0, 0, 2000, 800), line(1000, 0, 1000, 800)]);
+      put(d, MODEL_SPACE, box(0, 0, 20000, 10000), insert('SOFA', 3000, 4000), box(15000, 2000, 600, 600), box(30000, 0, 5000, 5000));
+    });
+    await pickAll(h, [HOUSE.거실, HOUSE.홀].map((r, i) => ({ ...r, at: { x: i ? 33000 : 10000, y: 3000 } })));
+    await start(h, 'T');
+    await press(h, { x: 8000, y: 9000 });
+    await fresh(h);
+    expect(seen(h)).toEqual(['|198.0400|68.0000|ok', '|25.0000|20.0000|ok']);
+    expect([...panel().querySelectorAll('.sub')].map((e) => e.textContent!.split(' · ').slice(3))).toEqual([['68000 mm', '안쪽 도형 2개(1.96 m²)를 뺌'], ['20000 mm']]);
+  });
   it('측량 좌표에서도 같다', async () => {
     const [X, Y] = [4_123_456_780, 412_345_670];
     const h = await open((d) => (define(d, 'PLAN', house()), define(d, 'TAG', []), put(d, MODEL_SPACE, insert('PLAN', X, Y))), { mid: { x: X + 12000, y: Y + 4000 } });

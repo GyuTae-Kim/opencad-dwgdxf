@@ -66,6 +66,8 @@ export interface Room {
   /** 마지막으로 잰 값 */
   a: number;
   per: number;
+  /** 넓이에서 뺀 안쪽 도형(기둥 · 가구)의 수와 넓이 */
+  isles: { n: number; a: number };
   box: Box;
   rings: Pt[][];
   inside: (p: Pt) => boolean;
@@ -175,7 +177,7 @@ export class Rooms {
   }
 
   private read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
-    [r.a, r.per, r.box, r.rings, r.inside, r.state] = [m.region.a, m.region.per, m.box, m.rings, m.inside, 'ok'];
+    [r.a, r.per, r.isles, r.box, r.rings, r.inside, r.state] = [m.region.a, m.region.per, { n: m.region.loops.length - 1, a: m.region.isles }, m.box, m.rings, m.inside, 'ok'];
     const own = new Set([...l.notes.values()].map((n) => n.handle));
     const found = pickName(textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top) && m.inside(t.c)), r.seed);
     const e = found && l.st.doc.entityIndex.get(found.from.top);
@@ -211,7 +213,7 @@ export class Rooms {
       [seed, m] = [p, n];
       break;
     }
-    const room: Room = { id: ++this.serial, seed, vp, name: '', typed: false, from: null, text: null, state: 'ok', twin: 0, a: 0, per: 0, box: m.box, rings: [], inside: m.inside };
+    const room: Room = { id: ++this.serial, seed, vp, name: '', typed: false, from: null, text: null, state: 'ok', twin: 0, a: 0, per: 0, isles: { n: 0, a: 0 }, box: m.box, rings: [], inside: m.inside };
     this.read(l, room, m, picker);
     // 다른 뷰포트로 눌렀어도 같은 방이면 한 줄이다
     const ok = l.rooms.filter((r) => r.state === 'ok');

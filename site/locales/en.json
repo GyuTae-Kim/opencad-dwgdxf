@@ -9968,6 +9968,8 @@
   "둘레에 객체가 너무 많아 다시 재지 못했습니다": "Too many objects around it to measure again",
   "다시 재는 중입니다": "Measuring again",
   "방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.": "Click inside a room to add a row with its number, name, area and perimeter.",
+  "방 안의 닫힌 도형(기둥 · 가구)과 문이 도는 자리는 빼고 잽니다.": "Closed shapes inside the room (columns, furniture) and door swings are left out.",
+  "안쪽 도형 {0}개({1})를 뺌": "{0} inner shape(s) ({1}) left out",
   "목록이 비어 있습니다.": "The list is empty.",
   "합계 {0}곳": "Total of {0} room(s)",
   "뺀 줄 {0}개": "{0} row(s) left out",

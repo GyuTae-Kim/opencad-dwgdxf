@@ -9968,6 +9968,8 @@
   "둘레에 객체가 너무 많아 다시 재지 못했습니다": "Zu viele Objekte ringsum, konnte nicht neu gemessen werden",
   "다시 재는 중입니다": "Wird neu gemessen",
   "방 안을 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓입니다.": "Klicken Sie in einen Raum, um eine Zeile mit Nummer, Name, Fläche und Umfang hinzuzufügen.",
+  "방 안의 닫힌 도형(기둥 · 가구)과 문이 도는 자리는 빼고 잽니다.": "Geschlossene Formen im Raum (Stützen, Möbel) und Türschwenkbereiche werden abgezogen.",
+  "안쪽 도형 {0}개({1})를 뺌": "{0} innere Form(en) ({1}) abgezogen",
   "목록이 비어 있습니다.": "Die Liste ist leer.",
   "합계 {0}곳": "Gesamt, {0} Raum/Räume",
   "뺀 줄 {0}개": "{0} Zeile(n) ausgelassen",
