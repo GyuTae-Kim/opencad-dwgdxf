@@ -258,7 +258,7 @@ export function tableSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: st
   };
 }
 
-const exact = (v: number): string => String(Number(v.toPrecision(12)));
+export const exact = (v: number): string => String(Number(v.toPrecision(12)));
 
 /** CSV의 줄: 도면 단위의 값과 미터의 값을 함께, 자르지 않은 수로 */
 export function csvSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: string) => string): ExtractResult {

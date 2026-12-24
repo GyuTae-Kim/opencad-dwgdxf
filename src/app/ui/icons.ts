@@ -55,7 +55,8 @@ export const ICONS: Record<string, string> = {
   exportPdf: S('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M8.5 17v-5h2a1.5 1.5 0 0 1 0 3h-2"/>'),
   fullscreen: S('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   help: S('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>'),
-  settings: S('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  // 이가 이어진 톱니(779차): 전에는 끊어진 살 여덟 개라 밝은 화면 단추의 해(sun)와 닮아 보였다
+  settings: S('<circle cx="12" cy="12" r="3"/><path d="M10.3 5L10.5 2.1L13.5 2.1L13.7 5L15.7 5.8L17.9 4L20 6.1L18.2 8.3L19 10.3L21.9 10.5L21.9 13.5L19 13.7L18.2 15.7L20 17.9L17.9 20L15.7 18.2L13.7 19L13.5 21.9L10.5 21.9L10.3 19L8.3 18.2L6.1 20L4 17.9L5.8 15.7L5 13.7L2.1 13.5L2.1 10.5L5 10.3L5.8 8.3L4 6.1L6.1 4L8.3 5.8z"/>'),
   selectAll: S('<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><path d="M8 12l3 3 5-6"/>'),
   info: S('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/>'),
   blocks: S('<rect x="3" y="3" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/><path d="M11 7h6v6"/>'),

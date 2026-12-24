@@ -62,6 +62,9 @@ let promptSerial = 0;
  */
 const LOG_BURST = 10;
 
+/** 낮은 화면(styles.css의 max-height: 479.98px — 가로로 눕힌 휴대폰)인지. 창의 크기가 없는 곳에서는 아니다 */
+const isLow = (): boolean => globalThis.innerHeight < 480;
+
 export class CommandLine {
   readonly el: HTMLDivElement;
   private readonly hist: HTMLDivElement;
@@ -145,7 +148,11 @@ export class CommandLine {
       this.input.setSelectionRange(a + one.length, a + one.length);
       this.updateSuggest();
     });
-    this.hist.addEventListener('dblclick', () => this.hist.classList.toggle('expanded'));
+    this.hist.addEventListener('dblclick', () => isLow() || this.hist.classList.toggle('expanded'));
+    // 낮은 화면은 마지막 줄만 보인다(779차): 한 번 눌러 펴고 접는다. 두 번 누름의 둘째 누름은 세지 않고, 끌어 고른 글이 있으면 그대로 둔다
+    this.hist.addEventListener('click', (ev) => {
+      if (isLow() && ev.detail < 2 && !this.selectedText()) this.toggleHistory();
+    });
     this.el.addEventListener('contextmenu', (ev) => {
       if (ev.target === this.input || !this.onContext) return;
       ev.preventDefault();
@@ -215,20 +222,26 @@ export class CommandLine {
   toggleHistory(): void {
     this.hist.classList.toggle('expanded');
     this.hist.scrollTop = this.hist.scrollHeight;
-    this.histClient = this.hist.clientHeight;
+    this.measure();
   }
 
   /** 기록 칸을 맨 아래로 굴렸을 때의 보이는 높이(404차 — keepEnd가 크기 바뀜 앞의 높이로 견준다) */
   private histClient = 0;
+  /** 낮은 화면이라 마지막 줄만 보였는지(779차 — 지난 줄이 흐름에서 빠져 굴린 자리가 0이 된다) */
+  private lastOnly = false;
+  private measure(): void {
+    this.histClient = this.hist.clientHeight;
+    this.lastOnly = isLow() && !this.hist.classList.contains('expanded');
+  }
 
   /**
-   * 기록 칸 높이가 바뀐 뒤(404차 — 휴대폰을 돌리거나 창이 낮아지면 CSS가 기록 칸을 64 → 50 → 34px로 줄이는데 scrollTop은 그대로라 마지막 줄이
+   * 기록 칸 높이가 바뀐 뒤(404차 — 휴대폰을 돌리거나 창이 낮아지면 CSS가 기록 칸을 64 → 50 → 37px로 줄이는데 scrollTop은 그대로라 마지막 줄이
    * 가려졌다) 맨 아래를 보던 칸은 맨 아래로 다시 굴린다. 위로 굴려 지난 줄을 보던 칸은 그대로. 셸의 창 크기 처리기(150ms 뒤 한 번)가 부른다
    */
   keepEnd(): void {
     const h = this.hist;
-    const end = h.scrollTop + this.histClient >= h.scrollHeight - 2;
-    this.histClient = h.clientHeight;
+    const end = this.lastOnly || h.scrollTop + this.histClient >= h.scrollHeight - 2;
+    this.measure();
     if (end) h.scrollTop = h.scrollHeight;
   }
 
@@ -286,7 +299,7 @@ export class CommandLine {
     this.hist.append(div);
     while (this.hist.childElementCount > 400) this.hist.firstElementChild?.remove();
     this.hist.scrollTop = this.hist.scrollHeight;
-    this.histClient = this.hist.clientHeight;
+    this.measure();
     // 같은 틱에 같은 소식을 알림 줄로도 띄우는 곳(열기·받기 실패·LISP 알림 등)이 거듭 읽히지 않게 알린다(356차 — ui/dom.ts noteLogged)
     noteLogged(this.el);
   }

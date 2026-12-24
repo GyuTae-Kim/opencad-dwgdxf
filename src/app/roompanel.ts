@@ -6,9 +6,15 @@
  */
 import { MODEL_SPACE } from '../core/model';
 import type { App } from './app';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
+import { resultDialog } from './mgr-ui';
+import { decimalText } from './datetext';
 import { coverBoxes } from './overlay-place';
+import { recentTimeLabel } from './recent';
 import type { Room, RoomList, Rooms } from './roomcmd';
+import { type KeptList, dropList } from './roomkeep';
+import { VERDICTS, pastTotals } from './roompast';
+import type { Why } from './roomrecall';
 import { isPlain, ruleNames } from './roomrule';
 import { type RoomUnits, areaTexts, lengthOf, lengthTexts, totalOf } from './rooms';
 import { RoomSettings } from './roomset';
@@ -29,6 +35,7 @@ const STYLE = `
 .rm-head svg,.rm-row svg{width:18px;height:18px}
 .rm-head .fold[aria-expanded=true] svg{transform:rotate(90deg)}
 .rm-head .set[aria-expanded=true]{background:var(--accent-soft)}
+.rm-rule .why{color:var(--danger)}
 .rm-rule{display:block;width:100%;min-height:28px;padding:4px 10px;border:0;border-bottom:1px solid var(--border);background:var(--accent-soft);color:var(--text);font:inherit;font-size:11.5px;line-height:1.4;text-align:start;overflow-wrap:anywhere;cursor:pointer}
 .rm-set{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 10px 10px;border-bottom:1px solid var(--border)}
 .rm-set p:empty{display:none}
@@ -45,7 +52,13 @@ const STYLE = `
 .rm-check span{min-width:0}
 .rm-legend{margin:8px 0 4px;font-weight:600}
 .rm-btns{display:flex;flex-wrap:wrap;gap:4px}
-.rm-list{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.rm-scroll{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.rm-past{padding:6px 10px 8px;border-bottom:1px solid var(--border);font-size:11.5px;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rm-past p{margin:0 0 2px;color:var(--text-dim)}
+.rm-past p:first-child{color:var(--text)}
+.rm-past .why{color:var(--danger)}
+.rm-past .rm-btns{margin-top:6px}
+.rm-past select{box-sizing:border-box;width:100%;min-height:28px;margin-top:2px;padding:0 4px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;font:inherit}
 .rm-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 4px;padding:3px 4px;border-bottom:1px solid var(--border);cursor:pointer}
 .rm-row.on{background:var(--accent-soft)}
 .rm-row .no{font-weight:700;font-variant-numeric:tabular-nums}
@@ -53,6 +66,7 @@ const STYLE = `
 .rm-row input:hover{border-color:var(--border-soft)}
 .rm-row input:focus{background:var(--bg-input);border-color:var(--accent)}
 .rm-row .big,.rm-sum b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rm-row .diff{color:var(--text)}
 .rm-row .sub button{min-width:0;min-height:24px;padding:0 2px;font-size:inherit;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .rm-row .sub{grid-column:2 / -1;padding:0 6px 3px;color:var(--text-dim);font-size:11.5px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rm-row.bad .big{color:var(--text-dim);text-decoration:line-through}
@@ -61,14 +75,14 @@ const STYLE = `
 .rm-sum span,.rm-note{color:var(--text-dim)}
 .rm-note{border-top:1px solid var(--border)}
 .rm-acts{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 8px}
-.rm-acts button,.rm-note button,.rm-set button{min-height:30px;padding:2px 9px;border:1px solid var(--border-soft);border-radius:4px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
-.rm-acts button:hover,.rm-note button:hover,.rm-set button:hover{background:var(--bg-hover)}
+.rm-acts button,.rm-note button,.rm-set button,.rm-past button{min-height:30px;padding:2px 9px;border:1px solid var(--border-soft);border-radius:4px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.rm-acts button:hover,.rm-note button:hover,.rm-set button:hover,.rm-past button:hover{background:var(--bg-hover)}
 .rm-acts button:disabled{opacity:.5;cursor:default}
 .rm-panel button:focus-visible,.rm-panel input:focus-visible,.rm-panel select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-@media (pointer:coarse){.rm-head button,.rm-row button{min-width:40px;min-height:40px}.rm-row .sub button{min-width:0;min-height:32px}.rm-row input,.rm-set select,.rm-set input:not([type=checkbox]){min-height:36px}.rm-acts button,.rm-note button,.rm-set button,.rm-rule,.rm-check{min-height:40px}}
-@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}.rm-panel.rm-adding.rm-whole.rm-ruled{height:clamp(216px,37%,258px)}.rm-panel.rm-setting,.rm-panel.rm-adding.rm-whole.rm-setting{height:auto;max-height:56%}}
+@media (pointer:coarse){.rm-head button,.rm-row button{min-width:40px;min-height:40px}.rm-row .sub button{min-width:0;min-height:32px}.rm-row input,.rm-set select,.rm-past select,.rm-set input:not([type=checkbox]){min-height:36px}.rm-acts button,.rm-note button,.rm-set button,.rm-past button,.rm-rule,.rm-check{min-height:40px}}
+@media (max-width:599.98px){.rm-panel{top:6px;left:8px;right:8px;width:auto;max-height:40%}.rm-panel.rm-adding.rm-whole{height:clamp(168px,30%,210px)}.rm-panel.rm-adding.rm-whole.rm-ruled{height:clamp(216px,37%,258px)}.rm-panel.rm-adding.rm-whole:not(.rm-setting):has(.rm-past[data-mode=past]:not([hidden])){height:clamp(216px,44%,300px);max-height:none}.rm-panel.rm-setting,.rm-panel.rm-adding.rm-whole.rm-setting{height:auto;max-height:56%}}
 @media (max-height:479.98px) and (min-width:600px){.rm-panel{top:4px;right:4px;width:280px;max-height:calc(100% - 8px)}.rm-panel.rm-adding.rm-whole{height:calc(100% - 8px)}
- div:has(> .drawing > .rm-panel:not([hidden])) .mview-card{right:292px}}
+ div:has(> .drawing > .rm-panel:not([hidden])) .mview-card{right:292px}div:has(> .drawing > .rm-panel.rm-whole:not([hidden])) .cmdline{width:calc(100% - 288px)}}
 `;
 
 function ensureStyle(): void {
@@ -81,9 +95,10 @@ function ensureStyle(): void {
 
 /**
  * 휴대폰에서 방을 이어 누르는 동안(rm-adding)은 판의 크기를 그대로 두고 단추를 감춘다: 줄이 쌓일 때마다 판이 자라면 다음 방을 누르던 손가락 밑에
- * 「모두 지우기」가 온다. 저장 · 되돌리기 · 종료는 아래의 카드에 있다
+ * 「모두 지우기」가 온다. 저장 · 되돌리기 · 종료는 아래의 카드에 있다. 목록이 빌 때만 나오는 「앞 목록 가져오기」와 「지운 목록 되살리기」(keep)는
+ * 그때가 쓸 때이므로 남긴다(779차). 견주는 띠의 단추도 이때 감춰 달라진 방의 줄을 보이고, 쓸지 물을 때는 설명 글을 감춰 답할 단추를 보인다
  */
-const SMALL = '@media (max-width:599.98px),(max-height:479.98px){.rm-panel.rm-adding .rm-acts{display:none}.rm-panel.rm-adding .rm-list:not(:empty){flex:1}}@media (max-height:479.98px){.rm-panel.rm-setting .rm-sum{display:none}}';
+const SMALL = '@media (max-width:599.98px),(max-height:479.98px){.rm-panel.rm-adding .rm-acts:not(:has(.keep)),.rm-panel.rm-adding .rm-acts>:not(.keep),.rm-panel.rm-adding .rm-past[data-mode=past] .rm-btns,.rm-panel:has(.rm-past:is([data-mode=ask],[data-mode=pick]):not([hidden])) .rm-sum{display:none}.rm-panel.rm-adding .rm-scroll:has(.rm-row,.rm-past:not([hidden])){flex:1}}@media (max-height:479.98px){.rm-panel.rm-setting .rm-sum{display:none}}';
 
 /** 판의 입력이 도면 영역(그리기 · 확대)으로 새지 않게 */
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
@@ -106,6 +121,12 @@ export class RoomPanel {
   private offBack: () => void = () => {};
   private readonly lines = new Map<number, Line>();
   private body!: HTMLElement;
+  private past!: HTMLElement;
+  /** 띠에 적은 것. 같으면 다시 만들지 않는다: 초점과 고르던 것이 남는다 */
+  private pastKey = '';
+  /** 직접 고르는 목록을 폈는지 */
+  private choosing = false;
+  private asked: object | null = null;
   private listEl!: HTMLElement;
   private sum!: HTMLElement;
   private note!: HTMLElement;
@@ -134,7 +155,8 @@ export class RoomPanel {
     this.sum = h('div', { class: 'rm-sum', role: 'status' });
     this.note = h('div', { class: 'rm-note', hidden: true });
     this.acts = h('div', { class: 'rm-acts' });
-    this.body = h('div', { style: 'display:contents' }, this.listEl);
+    this.past = h('div', { class: 'rm-past', role: 'group', 'aria-label': '앞 목록', hidden: true });
+    this.body = h('div', { class: 'rm-scroll' }, this.past, this.listEl);
     const el = h(
       'section',
       { class: 'rm-panel', 'aria-label': '방 면적표', hidden: true },
@@ -306,6 +328,7 @@ export class RoomPanel {
   /** 처음 고르기와 다르면 머리 아래에 한 줄로 적는다 */
   private drawRule(l: RoomList, u: RoomUnits): void {
     const { rule } = l;
+    const lost = this.rooms.lostLayers(l);
     this.rule.hidden = isPlain(rule) || !this.set.el.hidden;
     this.el!.classList.toggle('rm-ruled', !this.rule.hidden);
     if (this.rule.hidden) return;
@@ -316,6 +339,7 @@ export class RoomPanel {
       ...(rule.broken ? [] : [['끊긴 선은 벽이 아님']]),
       ...(rule.gap ? [[`열린 자리 ${lengthTexts(rule.gap, u)[0]!}까지 막음`]] : []),
       ...(rule.isles ? [] : [['안쪽 도형을 빼지 않음']]),
+      ...(lost.length ? [[h('span', { class: 'why' }, '이 도면에 없는 도면층'), ': ', own(lost.join(', '))]] : []),
     ];
     this.rule.replaceChildren(...parts.flatMap((p, i) => (i ? [' · ', ...p] : p)));
   }
@@ -325,13 +349,16 @@ export class RoomPanel {
     const { app, rooms } = this;
     if (!this.el || !this.wanted(l)) return;
     this.el.hidden = false;
+    // 물음은 접은 판에서도 보이게 편다
+    if (l.offer && l.offer !== this.asked) this.folded = false;
+    this.asked = l.offer;
     const u = rooms.units(l);
     const setting = !this.set.el.hidden;
     this.set.render(l);
     this.drawRule(l, u);
     this.fold.setAttribute('aria-expanded', String(!this.folded));
     this.gear.setAttribute('aria-expanded', String(setting));
-    this.listEl.hidden = this.acts.hidden = this.folded || setting;
+    this.body.hidden = this.listEl.hidden = this.acts.hidden = this.folded || setting;
     this.sum.hidden = setting && !l.rooms.length;
     this.el.classList.toggle('rm-setting', setting);
     this.el.classList.toggle('rm-adding', app.busyCommand === 'ROOMAREAS');
@@ -361,13 +388,119 @@ export class RoomPanel {
       const [big, ...rest] = areaTexts(r.a, u);
       const per = lengthTexts(r.per, u);
       q.big.textContent = wait ? '…' : big!;
-      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)]));
+      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ' · '] : []), ...this.pastParts(l, r, u), ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)]));
     });
+    this.drawPast(l, u, wait);
     if (l.sel !== null) this.lines.get(l.sel)?.el.scrollIntoView?.({ block: 'nearest' });
     this.drawSum(l, wait);
     const o = app.view.overlay;
     o.rooms = l.rooms.length ? (q) => this.paint(q, l) : null;
     app.view.requestOverlay();
+  }
+
+  /** 이 줄을 앞 목록과 견준 것. 줄의 첫머리에 적는다 */
+  private pastParts(l: RoomList, r: Room, u: RoomUnits): (Node | string)[] {
+    const { rooms } = this;
+    const v = rooms.verdict(l, r);
+    if (!v) return [];
+    const was = rooms.before(l, r);
+    const area = (a: number): string => areaTexts(a, u)[0]!;
+    const name = rooms.wasOf(l, r)?.name ?? '';
+    const out: (Node | string)[] = [];
+    const add = (cls: string, ...kids: (Node | string)[]): void => void out.push(h('span', { class: cls }, ...kids), ' · ');
+    if (v === 'same') add('kept', VERDICTS.same);
+    else if (v === 'changed') add('diff', VERDICTS.changed, ': ', ...(Math.abs(r.a - was!.a) <= 1e-6 * r.a ? ['넓이는 같고 둘레나 자리가 다릅니다'] : [own(`${area(was!.a)} → ${area(r.a)} (${diffText(was!.a, r.a, u)})`)]));
+    else if (v === 'renamed') add('diff', VERDICTS.renamed, ': ', name ? own(name) : '이름 없음', ' → ', own(r.drawn));
+    else if (v === 'other')
+      add('why', VERDICTS.other, ' · ', '앞 값', ': ', own([name, area(was!.a)].filter(Boolean).join(' ')), ' ', h('button', { type: 'button', title: '앞 값과 견주고 앞에서 고친 이름을 돌려받습니다', onclick: (ev: Event) => (ev.stopPropagation(), rooms.confirm(l, r.id), this.lines.get(r.id)?.no.focus()) }, '같은 방으로 보기'));
+    else if (v === 'back' || v === 'fresh') add('kept', VERDICTS[v]);
+    else if (was) add('kept', '앞 값', ': ', own(area(was.a)));
+    if (rooms.split(l, r)) add('why', '앞 방의 자리에 다른 방이 더 있습니다. 그 자리도 누르십시오');
+    if (rooms.borrowed(l, r)) add('kept', '도면에 이름 글이 없어 앞 이름을 씀');
+    return out;
+  }
+
+  /** 앞 목록의 띠: 무엇과 견주는지와 판정마다의 수, 쓸지 묻는 목록, 직접 고르는 목록. 화면 낭독기에는 명령행의 글과 합계가 알린다 */
+  private drawPast(l: RoomList, u: RoomUnits, wait: boolean): void {
+    const { rooms, app } = this;
+    const { offer, past, sames } = l;
+    const many = l.rooms.length || offer ? [] : this.choosing ? rooms.others(l) : [];
+    if (!many.length) this.choosing = false;
+    const mode = offer ? 'ask' : many.length ? 'pick' : wait ? '' : past ? 'past' : sames && l.rooms.length ? 'same' : '';
+    // 재는 동안에는 띠를 비우지 않고 둔다: 판의 크기가 들썩이지 않게
+    if (!mode && wait && !this.past.hidden) return;
+    const at = this.pastKeys().indexOf(document.activeElement);
+    this.past.hidden = !mode;
+    this.past.dataset.mode = mode;
+    if (!mode) {
+      this.pastKey = '';
+      this.past.replaceChildren();
+      this.backTo(at);
+      return;
+    }
+    const when = (t: number): string => recentTimeLabel(t, Date.now());
+    const tag = (k: { name: string; time: number }): (Node | string)[] => [own(k.name), ' · ', own(when(k.time))];
+    const btn = (label: string, onclick: () => void): HTMLElement => h('button', { type: 'button', onclick }, label);
+    let kids: Node[];
+    if (mode === 'ask') {
+      const { rec, why } = offer!;
+      kids = [
+        h('p', {}, h('b', {}, '앞 목록을 쓸까요?'), ' ', ...tag(rec), ' · ', `방 ${rec.rooms.length}곳`),
+        h('p', {}, ASK[why!]),
+        h('div', { class: 'rm-btns' }, btn('이 목록 쓰기', () => void (l.offer === offer && rooms.adopt(l, offer!))), btn('쓰지 않기', () => ((l.offer = null), this.render(l)))),
+      ];
+    } else if (mode === 'pick') {
+      const sel = h('select', { 'aria-label': '앞 목록', translate: 'no' }, ...many.map((k) => h('option', { value: k.id }, `${k.name} · ${when(k.time)} · ${uiFill('방 {0}곳', String(k.rooms.length))}`)));
+      const chosen = (): KeptList => many.find((k) => k.id === sel.value)!;
+      kids = [
+        h('p', {}, '이 브라우저에서 잰 목록을 지금 도면으로 다시 잽니다.'),
+        sel,
+        h('div', { class: 'rm-btns' }, btn('이 목록 쓰기', () => void this.take(l, chosen())), btn('이 기록 지우기', () => void this.dropKept(l, chosen())), btn('취소', () => ((this.choosing = false), this.render(l)))),
+      ];
+    } else if (mode === 'same') kids = [h('p', {}, '앞에 잰 값과 모두 같습니다.', ' ', ...tag(sames!))];
+    else {
+      const { both } = pastTotals(rooms.pastRows(l));
+      const counts = [...rooms.counts(l)].flatMap(([v, n], i) => [...(i ? [' · '] : []), h('span', v === 'same' ? {} : { class: 'diff' }, VERDICTS[v]), ' ', own(String(n))]);
+      const fit = rooms.fit(l);
+      const area = (a: number): string => areaTexts(a, u)[0]!;
+      kids = [
+        h('p', {}, h('b', {}, '앞 목록'), ' ', ...tag(past!)),
+        h('p', {}, ...counts),
+        ...(both.n ? [h('p', {}, '견준 방 합계', ' ', own(`${area(both.was)} → ${area(both.now)} (${diffText(both.was, both.now, u)})`))] : []),
+        ...(fit ? [h('p', fit === 'units' ? { class: 'why' } : {}, FIT[fit])] : []),
+        ...(rooms.otherRule(l) ? [h('p', { class: 'why' }, '앞 값은 벽이나 막을 틈을 다르게 고르고 잰 것입니다.')] : []),
+        h('div', { class: 'rm-btns' }, btn('견준 CSV 저장', () => void app.run('ROOMAREAS', 'D')), btn('앞 값 지우기', () => rooms.endPast(l))),
+      ];
+    }
+    const next = h('div', {}, ...kids);
+    const key = `${l.st.docId} ${mode} ${offer?.rec.id ?? ''} ${many.map((k) => k.id).join()} ${next.textContent}`;
+    if (key === this.pastKey) return;
+    this.pastKey = key;
+    this.past.replaceChildren(...next.childNodes);
+    this.backTo(at);
+  }
+
+  private readonly pastKeys = (): (Element | null)[] => [...this.past.querySelectorAll('button,select')];
+  /** 띠를 다시 만들어 초점이 있던 단추가 없어졌으면 같은 차례의 단추로, 띠에 단추가 없으면 설정 단추로 */
+  private backTo(at: number): void {
+    if (at < 0) return;
+    const now = this.pastKeys() as HTMLElement[];
+    (now[Math.min(at, now.length - 1)] ?? this.gear).focus();
+  }
+
+  /** 고른 목록을 쓴다 */
+  private async take(l: RoomList, rec: KeptList): Promise<void> {
+    // 두 번 눌러도 한 번만 쓴다
+    if (!this.choosing) return;
+    this.choosing = false;
+    if (!(await this.rooms.take(l, rec)) && this.app.active === l.st) toast('이 도면에 그 목록을 잰 배치가 없습니다.');
+  }
+
+  private async dropKept(l: RoomList, rec: KeptList): Promise<void> {
+    const ok = await resultDialog('간직한 목록 지우기', h('div', {}, h('p', { translate: 'no' }, rec.name), h('p', {}, '이 브라우저에 간직한 방의 이름과 값을 지웁니다. 되돌릴 수 없습니다.')), { ok: '지우기', width: 420, submit: () => true });
+    if (ok !== true) return;
+    dropList(rec.id);
+    this.render(l);
   }
 
   /** 합계 줄은 화면 낭독기가 읽는다: 글이 달라졌을 때만 바꿔 같은 말을 되풀이하지 않게 */
@@ -396,7 +529,7 @@ export class RoomPanel {
     this.note.hidden = !tell && !(u.mm === null && l.rooms.length);
     if (tell) this.note.replaceChildren(old.table ? '도면에 넣은 표가 지금 목록과 다릅니다.' : '도면에 넣은 글자가 지금 목록과 다릅니다.', ' ', h('button', { type: 'button', onclick: () => void app.run('ROOMAREAS', 'S') }, '지금 목록에 맞추기'));
     else this.note.replaceChildren('도면에 단위가 없습니다. 단위를 고르면 m²로도 보입니다.', ' ', h('button', { type: 'button', onclick: () => this.setOpen(true) }, '단위 고르기'));
-    const act = (label: string, run: () => void, off = false): HTMLButtonElement => h('button', { type: 'button', disabled: off, onclick: run }, label);
+    const act = (label: string, run: () => void, off = false, keep = false): HTMLButtonElement => h('button', { type: 'button', class: keep ? 'keep' : '', disabled: off, onclick: run }, label);
     const go = (arg?: string) => () => void app.run('ROOMAREAS', arg);
     const none = !l.rooms.length;
     const at = [...this.acts.children].indexOf(document.activeElement as Element);
@@ -404,7 +537,8 @@ export class RoomPanel {
       ...(app.busyCommand === 'ROOMAREAS' ? [] : [act('방 더하기', go())]),
       ...(app.viewOnly ? [] : [act('표 넣기', go('T'), none), act('글자 넣기', go('L'), none)]),
       act('CSV 저장', go('C'), none),
-      none && l.cleared ? act('지운 목록 되살리기', () => rooms.restore(l)) : act('모두 지우기', () => rooms.clear(l), none),
+      ...(none && !l.offer && !this.choosing && rooms.others(l).length ? [act('앞 목록 가져오기', () => ((this.choosing = true), this.render(l), this.past.querySelector('select')?.focus()), false, true)] : []),
+      none && l.cleared ? act('지운 목록 되살리기', () => rooms.restore(l), false, true) : act('모두 지우기', () => rooms.clear(l), none),
     );
     if (at >= 0) (this.acts.children[Math.min(at, this.acts.children.length - 1)] as HTMLElement).focus();
   }
@@ -417,7 +551,9 @@ export class RoomPanel {
     if (!r || app.active !== st) return;
     l.sel = id;
     this.render(l);
-    const pts = r.rings.flat();
+    const { minX, minY, maxX, maxY } = r.box;
+    // 앞 목록에서 온 닫히지 않는 방은 둘레를 모른다
+    const pts = r.rings.length ? r.rings.flat() : [{ x: minX, y: minY }, { x: maxX, y: maxY }];
     let to: ((q: Pt) => Pt) | null = st.space === l.space ? (q) => q : null;
     if (!to && l.space === MODEL_SPACE && !st.msVp) {
       const vxs = layoutXfs(st.doc, st.layoutFor(st.displaySpace)).filter((v) => v.k > 0);
@@ -515,6 +651,26 @@ export class RoomPanel {
       g.restore();
     }
   }
+}
+
+/** 묻는 까닭 */
+const ASK: Record<Why, string> = {
+  name: '파일 이름은 맞지만 목록의 방이 이 도면의 제자리에 없습니다. 다른 도면일 수 있습니다.',
+  mark: '파일 이름은 다르지만 같은 도면에서 나온 것으로 보입니다.',
+  part: '목록의 방들을 옮겨진 자리에서 찾았습니다. 도면 전체가 옮겨진 것은 아닙니다.',
+  twin: '목록의 방들이 제자리에 없고, 같은 모양의 평면이 여러 곳에 있습니다.',
+};
+const FIT = {
+  moved: '도면이 옮겨져 그만큼 따라가 쟀습니다.',
+  scaled: '도면의 크기가 바뀌어 맞춰 견줬습니다.',
+  units: '그림의 크기와 도면의 단위가 어긋나게 바뀌었습니다. 도면의 단위를 확인하십시오.',
+};
+/** 늘거나 준 넓이와 백분율. 적은 글이 아니라 셈한 값의 차이다 */
+function diffText(was: number, now: number, u: RoomUnits): string {
+  const d = now - was;
+  if (Math.abs(d) <= 1e-9 * Math.abs(was)) return '±0';
+  const sign = d > 0 ? '+' : '−';
+  return `${sign}${areaTexts(Math.abs(d), u)[0]!}${was > 0 ? `, ${sign}${decimalText((Math.abs(d) / was) * 100, 1)}%` : ''}`;
 }
 
 const least = (v: readonly number[]): number => v.reduce((m, x) => Math.min(m, x), Infinity);

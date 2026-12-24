@@ -203,10 +203,9 @@ const TIMEOUTS: Record<string, [string, Verdict][]> = {
   'src/app/psltscale.ts': [['window.setTimeout(() => {', '살아 있음']],
   'src/app/pwa-app.ts': [['else setTimeout(fn, 1500);', '셈 밖']],
   // 777차: 방을 다시 재다가 화면을 그릴 틈(그사이 도면이 바뀌면 처음부터), 명령이 끝난 다음 판의 단추를 맞춤(닫은 도면이면 아무것도 하지 않음)
-  'src/app/roomcmd.ts': [
-    ['await new Promise((ok) => setTimeout(ok));', '살아 있음'],
-    ['setTimeout(() => rooms.ended(l));', '살아 있음'],
-  ],
+  // 779차: 그 틈을 앞 목록을 다시 재는 길도 함께 쓰려 roomkeep.ts로 옮김(그사이 모두 지웠거나 장면을 버렸으면 그만둠)
+  'src/app/roomcmd.ts': [['setTimeout(() => rooms.ended(l));', '살아 있음']],
+  'src/app/roomkeep.ts': [['await new Promise((ok) => setTimeout(ok));', '살아 있음']],
   'src/app/script.ts': [
     ['wait: (ms) => new Promise((r) => setTimeout(r, ms)),', '살아 있음'],
     ['while (performance.now() < end && app.busyCommand === me) await new Promise((r) => setTimeout(r, Math.min(50, end - performance.now())));', '살아 있음'],

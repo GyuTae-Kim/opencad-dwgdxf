@@ -120,6 +120,8 @@ const FLOAT: Record<string, string> = {
   '.language-list': '예외 — 언어 목록: 누르기로 엶',
   '.mview-card': '고침 — 높게 끈 시트 위로 올라간 측정 띠가 시트 머리를 통째로 → 초점이 든 팔레트를 위로',
   '.mv-snap::before': '없음 — 알약 그림',
+  // 779차: 낮은 화면의 지난 기록 줄 — 1px로 접어 화면 낭독기에만 남김(기록을 누르거나 F2로 펴면 흐름 안)
+  '@media (max-height: 479.98px) .cmd-history:not(.expanded) > :not(:last-child)': '없음 — 보이지 않는 1px, 초점 칸 아님',
   '.cmdline:focus-within': '고침 자신(352차) — 초점이 든 동안만 시작 화면·시트·띠 위',
   '.palette:focus-within': '고침 자신(352차) — 같음',
   // 431차: 초점이 갈 때만 보이는 링크(그 밖에는 clip-path로 접힘) — 앱 판 위·알림·메뉴·대화 상자 밑(z 순서는 tests/app/bypass431)

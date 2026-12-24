@@ -388,6 +388,10 @@ describe('재발 막기 — 벽시계(Date.now)를 쓰는 코드 줄 표', () =>
       'src/app/lisp-host.ts': 3,
       'src/app/openmarker.ts': 1,
       'src/app/recent.ts': 1,
+      // 779차: 방 면적표의 간직한 목록 — 간직한 때와 그 때 글의 지금(최근 문서와 같음), 방의 번호 도장, 판의 때 글의 지금
+      'src/app/roomcmd.ts': 2,
+      'src/app/roomkeep.ts': 1,
+      'src/app/roompanel.ts': 1,
       'src/app/save.ts': 1,
       // 484차 하나 더: 켜 둔 채 자정을 넘긴 때 글 다시 쓰기의 지금(다음 날 0시는 달력 경계 — 벽시계; 차이는 다음 자정까지 한 번 기다림만)
       'src/app/ui/shell.ts': 2,

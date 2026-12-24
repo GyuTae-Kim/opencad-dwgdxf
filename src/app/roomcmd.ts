@@ -2,7 +2,8 @@
  * 방마다의 면적표(ROOMAREAS — 777차): 방 안을 이어 누르면 번호 · 이름 · 넓이 · 둘레가 한 줄씩 쌓이고, 도면에 표나 글자로 넣거나 CSV로 저장한다.
  * AutoCAD에 같은 명령이 없어 모두 정한 것이다. 이름과 단위와 합계의 셈은 rooms.ts, 목록 판과 화면의 그림은 roompanel.ts, 닫힌 자리는 빠른 측정(quickmeasure.ts)
  *
- *  - 목록은 도면마다 하나이고 저장하지 않는다. 한 공간의 자리만 담는다(배치의 자리와 모형의 방은 섞지 않는다). 배치에서 누르면 빠른 측정처럼
+ *  - 목록은 도면마다 하나이고 도면 파일이 아니라 이 브라우저에 간직한다(roomkeep.ts — 779차). 명령을 다시 부르면 간직한 방들을 지금 도면으로 다시 재어
+ *    앞 값과 견준다(roomrecall.ts · roompast.ts). 한 공간의 자리만 담는다(배치의 자리와 모형의 방은 섞지 않는다). 배치에서 누르면 빠른 측정처럼
  *    뷰포트 하나로 보이는 모형의 방을 모형의 값으로 잰다. 방이 화면이나 뷰포트에 일부만 보여도 방 전체를 잰다(빠른 측정은 다 보이는 것만)
  *  - 목록의 값은 늘 지금 보이는 도면을 잰 것이다: 도면을 고치거나 되돌리거나 도면층을 끄거나 참조를 이으면 모든 줄을 다시 잰다. 닫히지 않게 된 줄은
  *    마지막 값을 까닭과 함께 남기고 합계 · 표 · CSV에서 뺀다. 되돌려 다시 닫히면 돌아온다. 두 줄이 한 자리가 되면 뒤의 줄을 뺀다
@@ -34,13 +35,20 @@ import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import type { Picker } from './pick';
 import { type Aim, aimsAt, insideNotes } from './quickcmd';
+import { NOT_KEPT } from './prefstore';
 import { Placed, QuickLook, type Region, insideOf, ringOf } from './quickmeasure';
+import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
+import { type KeptList, type KeptRoom, type Past, STAY, dropList, keptLists, markOf, newUid, packList, putList, sameFile, sliced } from './roomkeep';
 import { RoomPanel } from './roompanel';
+import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape } from './roompast';
+import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
 import { type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
 import { type RoomRule, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf } from './roomrule';
 import { type PlacedText, spotOf, textsIn } from './roomtext';
+import { savedListeners } from './save';
 import { viewportXf } from './scene';
+import { extentOfPiece } from './snap-app';
 import { cellMeasure, cellText, colWidths } from './tablefit';
 import { toast } from './ui/dom';
 import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
@@ -50,8 +58,14 @@ import { throughViewport } from './vpsnap';
 /** open = 닫히지 않음, cut = 둘레에 객체가 너무 많음, same = 앞 줄과 한 자리, wait = 아직 재지 못함(공간의 그림을 기다린다) */
 export type RoomState = 'ok' | 'open' | 'cut' | 'same' | 'wait';
 
-export interface Room {
+export interface Room extends NowRoom {
   id: number;
+  /** 간직한 줄의 이름표: 다시 열어도, 새 판에서도 같다 */
+  uid: string;
+  /** 사용자가 앞 목록의 그 방이라고 했다 */
+  sure: boolean;
+  /** 앞 방의 자리에서 지금 방의 밖에 남은 닫힌 자리: 방이 나뉜 듯하다 */
+  rest: Pt | null;
   /** 이 줄만 안쪽 도형을 빼거나(true) 넣는다(false). null이면 목록의 고르기 */
   isle: boolean | null;
   /** 지금 값이 안쪽 도형을 뺀 것인지 */
@@ -73,10 +87,8 @@ export interface Room {
   /** 마지막으로 잰 값 */
   a: number;
   per: number;
-  /** 안쪽 도형을 뺀 넓이: 같은 방인지 볼 때 쓴다 */
-  raw: number;
-  /** 안쪽 도형(기둥 · 가구)의 수와 넓이 */
-  isles: { n: number; a: number };
+  /** 바깥 고리의 둘레(full은 안쪽 도형의 둘레까지) */
+  rim: number;
   box: Box;
   rings: Pt[][];
   /** 막고 잰 열린 자리들(778차) */
@@ -98,16 +110,26 @@ export interface RoomList {
   sel: number | null;
   /** 잰 도면의 상태 */
   key: string;
-  job: Promise<void> | null;
+  job: Promise<unknown> | null;
   /** 도면에 넣은 표와 글자 */
   table: { handle: string; word: (ko: string) => string; pyeong: boolean } | null;
   notes: Map<number, { handle: string; named: boolean }>;
   /** 모두 지운 목록: 다시 방을 더하기 전까지 되살릴 수 있다 */
-  cleared: Pick<RoomList, 'rooms' | 'space' | 'table' | 'notes'> | null;
+  cleared: Pick<RoomList, 'rooms' | 'space' | 'table' | 'notes' | 'past'> | null;
+  /** 간직한 목록을 찾아보았는지: 찾은 것을 명령이 받았거나, 판에서 직접 골랐거나, 이미 방이 있다 */
+  looked: boolean;
+  /** 찾는 중인 것과 그때 도면의 상태 */
+  seeking: { key: string; job: Promise<Offer | null> } | null;
+  /** 이 브라우저에 간직한 이 도면의 기록(마지막으로 읽거나 쓴 것) */
+  kept: KeptList | null;
+  /** 견주는 앞 목록 */
+  past: Past | null;
+  /** 쓸지 묻는 앞 목록 */
+  offer: Offer | null;
+  /** 다시 연 목록의 값이 모두 그대로면 그 목록의 이름과 때 */
+  sames: { name: string; time: number } | null;
 }
 
-/** 이 조각을 다시 재는 데 이어서 쓰는 시간(밀리초) */
-const SLICE = 12;
 const korean = (): boolean => currentLanguage(typeof location === 'undefined' ? '/' : location.href) === 'ko';
 const ringsOf = (r: Region, box: Box): Pt[][] => r.loops.map((l) => ringOf(l, Math.max(box.maxX - box.minX, box.maxY - box.minY) / 4000));
 const middle = (v: number[]): number => v.sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
@@ -117,15 +139,18 @@ function movedBox(a: Box, b: Box, d: Pt): boolean {
   return [a.minX + d.x - b.minX, a.maxX + d.x - b.maxX, a.minY + d.y - b.minY, a.maxY + d.y - b.maxY].every((q) => Math.abs(q) <= slack);
 }
 
-interface Measured {
+export interface Measured {
   region: Region;
   box: Box;
+  cover: Box;
   rings: Pt[][];
   inside: (p: Pt) => boolean;
 }
-type Look = (p: Pt, view: Box) => Measured | 'open' | 'cut';
+export type Look = (p: Pt, view: Box) => Measured | 'open' | 'cut';
 /** 보는 네모를 넓히는 배수: 먼저 둘레까지, 닫힌 경계가 없으면 구석을 크게 보며 누른 넓은 방과 벽을 지워 이어진 옆방까지 */
 const REACH = [1.5, 12];
+/** 목록에 있던 방은 더 멀리까지: 욕실 문을 열어 이어진 긴 복도도 닫힌 자리다(779차) */
+const FAR = [...REACH, 40];
 
 export class Rooms {
   private readonly kept = new Placed();
@@ -137,12 +162,18 @@ export class Rooms {
     this.panel = new RoomPanel(this);
     app.edited.add(() => this.touch());
     app.activated.add(() => this.touch());
+    // 저장했으면 지금 값이 그 파일의 값이다. 다른 이름으로 저장했으면 새 기록이 된다
+    savedListeners.add((st) => {
+      onFile.add(st);
+      const l = this.lists.get(st);
+      if (l) void this.fresh(l).then(() => this.keep(l));
+    });
   }
 
   /** 지금 도면의 목록(없으면 만든다) */
   list(st: DocState): RoomList {
     let l = this.lists.get(st);
-    if (!l) this.lists.set(st, (l = { st, space: st.space, rooms: [], rule: plainRule(), unit: null, sel: null, key: '', job: null, table: null, notes: new Map(), cleared: null }));
+    if (!l) this.lists.set(st, (l = { st, space: st.space, rooms: [], rule: plainRule(), unit: null, sel: null, key: '', job: null, table: null, notes: new Map(), cleared: null, looked: false, seeking: null, kept: null, past: null, offer: null, sames: null }));
     return l;
   }
 
@@ -217,7 +248,7 @@ export class Rooms {
   // --- 재기 -----------------------------------------------------------------
 
   /** 이 공간(뷰포트 너머면 그 뷰포트로 본)의 고르기. 아직 그리지 않은 공간이면 null */
-  private picker(st: DocState, space: string, vp: Room['vp']): Picker | null {
+  picker(st: DocState, space: string, vp: Room['vp']): Picker | null {
     const own = this.app.pickerFor(st, space);
     if (!own || space !== MODEL_SPACE) return own;
     const e = vp && st.doc.blocks.get(tableKey(vp.layout))?.entities.find((x) => x.handle === vp.handle);
@@ -226,14 +257,14 @@ export class Rooms {
   }
 
   /** 자리를 재는 함수: 화면에 일부만 보이는 방도, 벽을 옮기거나 지워 넓어진 방도 전체를 잰다 */
-  private look(l: RoomList, picker: Picker): Look {
+  look(l: Pick<RoomList, 'st' | 'rule' | 'unit'>, picker: Picker, far = false): Look {
     const { doc, gen } = l.st;
-    const scope = scopeOf(l.rule, this.units(l).mm);
+    const scope = scopeOf(l.rule, unitsOf(l.st.units, l.unit, false).mm);
     return (p, v) => {
       const size = Math.max(v.maxX - v.minX, v.maxY - v.minY);
       let cut = false;
       let region: Region | null = null;
-      for (const wide of REACH) {
+      for (const wide of far ? FAR : REACH) {
         if (region || cut) break;
         const pad = size * wide;
         const view: [number, number, number, number] = [Math.min(v.minX, p.x) - pad, Math.min(v.minY, p.y) - pad, Math.max(v.maxX, p.x) + pad, Math.max(v.maxY, p.y) + pad];
@@ -242,24 +273,42 @@ export class Rooms {
       if (!region) return cut ? 'cut' : 'open';
       const rough = emptyBox();
       for (const q of ringOf(region.loops[0]!, size / 4000)) growBox(rough, q.x, q.y);
-      return { region, box: rough, rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
+      const cover = emptyBox();
+      for (const pc of region.loops[0]!) {
+        const { box: b } = extentOfPiece(pc);
+        growBox(cover, b.minX, b.minY);
+        growBox(cover, b.maxX, b.maxY);
+      }
+      return { region, box: rough, cover, rings: ringsOf(region, rough), inside: insideOf(region, Math.max(rough.maxX - rough.minX, rough.maxY - rough.minY) / 4000) };
     };
   }
 
-  private read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
-    const { a, per, isles, loops, openings = [] } = m.region;
-    [r.raw, r.isles, r.box, r.rings, r.inside, r.openings, r.state] = [a, { n: loops.length - 1, a: isles }, m.box, m.rings, m.inside, openings, 'ok'];
-    r.out = r.isle ?? l.rule.isles;
-    [r.a, r.per] = r.out ? [a, per] : [a + isles, pathLength({ pieces: loops[0]!, closed: true, z: 0 })];
+  /** 잰 자리에 적힌 이름. mid = 같은 글이 여럿이면 가까운 것을 고를 자리 */
+  nameIn(l: RoomList, m: Measured, picker: Picker, out: boolean, mid: Pt): { text: string; from: PlacedText } | null {
     const own = new Set([...l.notes.values()].map((n) => n.handle));
     const texts = textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top));
     // 방의 글에 이름이 없으면 이름표의 테두리 안을 본다. 안쪽 도형을 빼지 않으면 그 안의 글도 이 방의 것이다
-    const rest = (): PlacedText[] => (r.out ? framedTexts(texts, m.rings.slice(1)) : texts.filter((t) => within(m.rings[0]!, t.c)));
-    const found = pickName(texts.filter((t) => m.inside(t.c)), r.seed) ?? (m.rings.length > 1 ? pickName(rest(), r.seed) : null);
+    const rest = (): PlacedText[] => (out ? framedTexts(texts, m.rings.slice(1)) : texts.filter((t) => within(m.rings[0]!, t.c)));
+    return pickName(texts.filter((t) => m.inside(t.c)), mid) ?? (m.rings.length > 1 ? pickName(rest(), mid) : null);
+  }
+
+  read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
+    const { a, per, isles, loops, openings = [] } = m.region;
+    [r.raw, r.isles, r.box, r.cover, r.rings, r.inside, r.openings, r.state] = [a, { n: loops.length - 1, a: isles }, m.box, m.cover, m.rings, m.inside, openings, 'ok'];
+    [r.full, r.rim] = [per, loops.length > 1 ? pathLength({ pieces: loops[0]!, closed: true, z: 0 }) : per];
+    r.out = r.isle ?? l.rule.isles;
+    [r.a, r.per] = r.out ? [a, per] : [a + isles, r.rim];
+    const found = this.nameIn(l, m, picker, r.out, r.seed);
     const e = found && l.st.doc.entityIndex.get(found.from.top);
     r.from = e ? { top: e.handle, spot: spotOf(l.st.doc, e) } : null;
     r.text = found && { corners: found.from.corners, h: found.from.h };
+    r.drawn = found?.text ?? '';
     if (!r.typed) r.name = found?.text ?? '';
+  }
+
+  /** 아직 재지 않은 줄 */
+  blank(uid: string, seed: Pt, box: Box): Room {
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, rings: [], openings: [], inside: () => false };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -289,7 +338,7 @@ export class Rooms {
       [seed, m] = [p, n];
       break;
     }
-    const room: Room = { id: ++this.serial, isle: null, out: true, seed, vp, name: '', typed: false, from: null, text: null, state: 'ok', twin: 0, a: 0, per: 0, raw: 0, isles: { n: 0, a: 0 }, box: m.box, rings: [], openings: [], inside: m.inside };
+    const room: Room = { ...this.blank(newUid(), seed, m.box), vp };
     this.read(l, room, m, picker);
     // 다른 뷰포트로 눌렀어도 같은 방이면 한 줄이다
     const ok = l.rooms.filter((r) => r.state === 'ok');
@@ -304,7 +353,7 @@ export class Rooms {
   }
 
   /** 목록의 값을 가르는 도면의 상태 */
-  private keyOf(l: RoomList): string {
+  keyOf(l: RoomList): string {
     const { st, space, rule } = l;
     const scene = st.scenes.get(space);
     const refs = [scene?.source, st.edits.get(space)?.overlay?.source].flatMap((s) => s?.xrefs ?? []).map((x) => xrefOfDoc(st.doc, x.key)?.docId ?? 0);
@@ -319,7 +368,12 @@ export class Rooms {
 
   /** 도면이 바뀌었으면 모두 다시 잰다. 이미 재고 있으면 그것이 끝나기를 기다린다 */
   async fresh(l: RoomList): Promise<void> {
-    while (l.key !== this.keyOf(l)) await (l.job ??= this.measure(l).finally(() => (l.job = null)));
+    let did = false;
+    while (l.key !== this.keyOf(l)) {
+      did = true;
+      await (l.job ??= this.measure(l).finally(() => (l.job = null)));
+    }
+    if (did) this.keep(l);
   }
 
   private async measure(l: RoomList): Promise<void> {
@@ -333,23 +387,29 @@ export class Rooms {
       const d = { x: now.x - from.spot!.x, y: now.y - from.spot!.y };
       if (Math.hypot(d.x, d.y) > 0 && !shifts.some((s) => Math.hypot(s.x - d.x, s.y - d.y) <= 1e-9 * Math.hypot(d.x, d.y))) shifts.push(d);
     }
-    let until = performance.now() + SLICE;
+    // 재는 동안 이 줄들은 재는 중으로 보인다
+    const pause = sliced(() => this.panel.render(l, true));
     for (const r of l.rooms) {
-      if (performance.now() > until) {
-        // 오래 걸리면 화면을 그릴 틈을 준다. 그동안 이 줄들은 재는 중으로 보인다
-        this.panel.render(l, true);
-        await new Promise((ok) => setTimeout(ok));
-        if (this.keyOf(l) !== key) return;
-        until = performance.now() + SLICE;
-      }
+      if ((await pause()) && this.keyOf(l) !== key) return;
       this.again(l, r, shifts);
     }
+    this.pair(l);
+    l.key = key;
+    // 고친 도면이면 다시 연 때의 말은 지난 말이다
+    if (l.sames && !this.asKept(l)) l.sames = null;
+    this.panel.render(l);
+  }
+
+  /** 한 자리가 된 줄은 하나만 남긴다: 앞의 줄, 앞 목록이 있으면 그 방인 것이 분명한 줄 */
+  pair(l: RoomList): void {
     const ok = l.rooms.filter((r) => r.state === 'ok');
+    if (l.past) {
+      const rank = new Map(ok.map((r) => [r, RANK[this.verdict(l, r)!]]));
+      ok.sort((a, b) => rank.get(a)! - rank.get(b)!);
+    }
     twinsOf(raws(ok)).forEach((t, i) => {
       if (t >= 0) [ok[i]!.state, ok[i]!.twin] = ['same', ok[t]!.id];
     });
-    l.key = key;
-    this.panel.render(l);
   }
 
   private again(l: RoomList, r: Room, shifts: readonly Pt[]): void {
@@ -358,7 +418,7 @@ export class Rooms {
       r.state = 'wait';
       return;
     }
-    const look = this.look(l, picker);
+    const look = this.look(l, picker, true);
     let m = look(r.seed, r.box);
     // 평면도를 통째로 옮겼으면 방도 따라간다: 이름 글이 옮겨진 만큼 비킨 자리에 같은 모양이 있을 때만
     if (typeof m === 'string' || !movedBox(r.box, m.box, { x: 0, y: 0 }) || Math.abs(m.region.a - r.raw) > 1e-6 * r.raw)
@@ -407,9 +467,9 @@ export class Rooms {
   }
 
   clear(l: RoomList): void {
-    const { rooms, space, table, notes } = l;
-    l.cleared = { rooms, space, table, notes };
-    [l.rooms, l.sel, l.table, l.notes] = [[], null, null, new Map()];
+    const { rooms, space, table, notes, past } = l;
+    l.cleared = { rooms, space, table, notes, past };
+    [l.rooms, l.sel, l.table, l.notes, l.past] = [[], null, null, new Map(), null];
     this.changed(l);
   }
 
@@ -440,8 +500,277 @@ export class Rooms {
   changed(l: RoomList): void {
     if (l.rooms.some((r) => r.state === 'same')) l.key = '';
     this.panel.render(l);
-    void this.fresh(l);
+    void this.fresh(l).then(() => this.keep(l));
     this.app.view.requestOverlay();
+  }
+
+  // --- 간직한 목록과 앞 값(779차) ------------------------------------------------
+
+  /** 앞 도면의 길이 1이 지금 도면의 단위로 얼마인지. 한쪽이라도 단위를 모르거나 둘 다 단위가 없으면 그림의 크기를 따른다 */
+  private scale(l: RoomList, p: Past): number {
+    const mm = (ins: number, unit: number | null): number | null => unitsOf({ insunits: ins, lunits: 2, luprec: 4 }, unit, false).mm;
+    const { insunits } = l.st.units;
+    if (mm(insunits, null) !== null && p.ins === insunits) return 1;
+    const [was, now] = [mm(p.ins, p.unit), mm(insunits, l.unit)];
+    return was === null || now === null || p.ins === insunits ? p.to.s : was / now;
+  }
+
+  /** 앞 목록의 그 줄 */
+  wasOf(l: RoomList, r: Room): KeptRoom | null {
+    if (!l.past) return null;
+    let byUid = pastRooms.get(l.past);
+    if (!byUid) pastRooms.set(l.past, (byUid = new Map(l.past.rooms.map((k) => [k.uid, k]))));
+    return byUid.get(r.uid) ?? null;
+  }
+
+  /** 견주는 목록과 모두 같은지. 그때 재지 못한 줄은 지금도 재지 못하면 같다 */
+  steady = (l: RoomList): boolean =>
+    l.rooms.every((r) => {
+      const was = this.wasOf(l, r);
+      return !!was && (was.ok ? this.verdict(l, r) === 'same' : r.state !== 'ok');
+    });
+
+  /** 이 줄을 앞 목록과 견준 판정. 견주는 목록이 없으면 null */
+  verdict(l: RoomList, r: Room): Verdict | null {
+    const { past } = l;
+    if (!past) return null;
+    const was = this.wasOf(l, r);
+    if (!was) return 'fresh';
+    if (r.state !== 'ok') return r.state === 'same' ? 'merged' : 'gone';
+    return was.ok ? judge(was, r, past.to, this.scale(l, past), r.sure) : 'back';
+  }
+
+  /** 앞 값: 지금 도면의 단위로 옮긴 넓이와 둘레. 안쪽 도형은 이 줄과 같은 방식으로 빼거나 넣는다 */
+  before(l: RoomList, r: Room): { a: number; per: number; room: KeptRoom } | null {
+    const room = this.wasOf(l, r);
+    if (!room?.ok) return null;
+    const k = this.scale(l, l.past!);
+    const out = r.isle ?? l.rule.isles;
+    return { a: (out ? room.raw : room.raw + room.isles.a) * k * k, per: (out ? room.full : room.rim) * k, room };
+  }
+
+  /** 앞 값을 잰 고르기가 지금과 다른지. 안쪽 도형을 빼는 것은 앞 값도 지금처럼 다시 셈한다 */
+  otherRule(l: RoomList): boolean {
+    const { past } = l;
+    if (!past) return false;
+    const gap = Number((past.rule.gap * past.to.s).toPrecision(9));
+    return ruleKey({ ...past.rule, isles: true, gap }) !== ruleKey({ ...l.rule, isles: true, gap: Number(l.rule.gap.toPrecision(9)) });
+  }
+
+  /** 고른 도면층 가운데 이 도면에 없는 것 */
+  lostLayers = (l: RoomList): string[] => [...l.rule.layers.names].filter((k) => !l.st.layers.has(k));
+
+  /** 도면에서 이름 글이 없어져 앞 이름을 이어 쓰는 줄인지 */
+  borrowed(l: RoomList, r: Room): boolean {
+    const was = this.wasOf(l, r);
+    return !!was?.drawn && r.state === 'ok' && !r.drawn && r.typed && r.name === was.name;
+  }
+
+  /** 앞 방의 자리에 남은 닫힌 자리가 아직 목록에 없는지 */
+  split = (l: RoomList, r: Room): boolean => !!r.rest && r.state === 'ok' && !l.rooms.some((o) => o.state === 'ok' && o.inside(r.rest!));
+
+  pastRows(l: RoomList, word: (ko: string) => string = uiText): PastRow[] {
+    const verdicts = new Map(l.rooms.map((r) => [r.id, this.verdict(l, r)!]));
+    return l.rooms.map((r, i) => {
+      const v = verdicts.get(r.id)!;
+      const was = this.before(l, r);
+      const no = (id: number): string => String(l.rooms.findIndex((k) => k.id === id) + 1);
+      const twin = verdicts.get(r.twin);
+      const joined = v === 'merged' && !!was && (twin === 'same' || twin === 'changed' || twin === 'renamed');
+      const notes = [
+        ...(v === 'merged' ? [uiFill('{0}번과 한 자리', no(r.twin))] : []),
+        ...(this.split(l, r) ? [word('앞 방의 자리에 다른 방이 더 있음')] : []),
+        ...(this.borrowed(l, r) ? [word('도면에 이름 글이 없어 앞 이름을 씀')] : []),
+        ...(was?.room.loose ? [word('앞 값은 저장하지 않은 도면에서 잰 것')] : []),
+        ...(r.state === 'ok' ? [this.noteOf(l, r, word)] : []),
+      ];
+      return { no: i + 1, name: r.name, wasName: this.wasOf(l, r)?.name ?? '', verdict: v, was: was?.a ?? null, now: r.state === 'ok' ? r.a : null, joined, note: notes.filter(Boolean).join(' / ') };
+    });
+  }
+
+  /** 앞 목록의 그 방이 맞다고 한다: 앞 값과 견주고, 도면에 이름이 없으면 고친 이름도 돌려준다 */
+  confirm(l: RoomList, id: number): void {
+    const r = this.find(l, id);
+    const was = r && this.wasOf(l, r);
+    if (!r || !was) return;
+    r.sure = true;
+    if (!r.drawn && !r.typed && was.name) [r.typed, r.name] = [true, was.name];
+    this.changed(l);
+  }
+
+  /** 직접 고를 수 있는 간직한 목록들: 이 도면의 기록은 뺀다 */
+  others = (l: RoomList): KeptList[] => keptLists().filter((k) => k.rooms.length && k.id !== l.kept?.id);
+
+  /** 고른 목록을 이 도면에 쓴다. 그 배치가 이 도면에 없으면 false */
+  async take(l: RoomList, rec: KeptList): Promise<boolean> {
+    const q = await tryKept(this, l, rec);
+    if (!q || this.app.active !== l.st) return false;
+    // 그 사이 명령이 이 도면의 목록을 찾아 폈거나 방을 눌렀다
+    if (l.rooms.length) return true;
+    await this.adopt(l, { rec, to: q.to, space: q.space, own: ownList(l.st, rec, q), why: null });
+    return true;
+  }
+
+  /** 앞 도면을 어떻게 맞춰 견줬는지: 옮김 · 크기 맞춤 · 그림의 크기와 단위가 어긋남 */
+  fit(l: RoomList): 'moved' | 'scaled' | 'units' | null {
+    const { past } = l;
+    if (!past) return null;
+    const { s, x, y } = past.to;
+    if (Math.abs(this.scale(l, past) / s - 1) > 1e-6) return 'units';
+    return Math.abs(s - 1) > 1e-6 ? 'scaled' : x || y ? 'moved' : null;
+  }
+
+  /** 견주기를 끝낸다: 목록과 지금 값은 남고 앞 값만 지운다 */
+  endPast(l: RoomList): void {
+    l.past = null;
+    for (const r of l.rooms) [r.sure, r.rest] = [false, null];
+    this.changed(l);
+  }
+
+  /** 명령을 부르면 한 번 간직한 목록을 찾아 다시 잰다. 확실하지 않으면 판에서 묻는다 */
+  async recall(l: RoomList, ctx: CommandContext): Promise<void> {
+    if (l.looked) return;
+    const found = l.rooms.length ? null : await this.seek(l);
+    // 그만둔 찾기는 찾아본 것이 아니다: 다음에 부르면 다시 찾는다. 찾는 사이 판에서 직접 고른 목록이 먼저다
+    if (l.looked || this.gone(l, ctx)) return;
+    l.looked = true;
+    if (!found || l.rooms.length) return;
+    if (found.why) {
+      l.offer = found;
+      this.panel.render(l);
+      ctx.print('이 도면에 쓸 만한 앞 목록이 있습니다. 판에서 쓸지 고르십시오.');
+    } else if (found.rec.rooms.length) {
+      await this.adopt(l, found);
+      if (!this.gone(l, ctx)) this.told(l, found, ctx);
+    } else l.kept = found.rec;
+  }
+
+  /** 간직한 목록을 찾는다. 찾는 사이 명령을 그만두고 다시 불렀으면 하던 것을 이어 기다리고, 그 사이 도면을 고쳤으면 새로 찾는다 */
+  private seek(l: RoomList): Promise<Offer | null> {
+    const key = this.keyOf(l);
+    if (l.seeking?.key === key) return l.seeking.job;
+    const mine: NonNullable<RoomList['seeking']> = {
+      key,
+      job: findKept(this, l).finally(() => {
+        if (l.seeking === mine) l.seeking = null;
+      }),
+    };
+    l.seeking = mine;
+    return mine.job;
+  }
+
+  /** 찾은 목록의 방들을 지금 도면으로 다시 잰다. 재는 사이 명령을 그만두어도 끝까지 재어 목록에 남긴다 */
+  async adopt(l: RoomList, found: Offer): Promise<void> {
+    l.offer = null;
+    l.looked = true;
+    // 누른 방 때문에 이미 만든 기록이 있으면 하나로 모은다
+    const mine = l.kept;
+    while (l.job) await l.job;
+    await (l.job = bring(this, l, found).finally(() => (l.job = null)));
+    if (mine && l.kept === found.rec && mine.id !== found.rec.id) dropList(mine.id);
+    await this.fresh(l);
+    this.panel.render(l);
+    this.keep(l);
+    this.app.view.requestOverlay();
+  }
+
+  private told(l: RoomList, { rec }: Offer, ctx: CommandContext): void {
+    ctx.print(uiFill('{0}({1})에서 잰 방 {2}곳을 지금 도면으로 다시 쟀습니다.', ft(rec.name), recentTimeLabel(rec.time, Date.now()), String(rec.rooms.length)), 'res');
+    if (l.sames) ctx.print('앞에 잰 값과 모두 같습니다.', 'res');
+    if (!l.past) return;
+    // 이 파일에서 잰 값과는 같아도 판은 앞 판과 견준다: 무엇과 견준 수인지 이름을 붙인다
+    const which = l.sames ? `${uiText('앞 목록')} ${ft(l.past.name)} · ` : '';
+    ctx.print(which + [...this.counts(l)].map(([v, n]) => `${uiText(VERDICTS[v])} ${n}`).join(' · '), 'res');
+  }
+
+  /** 판정마다의 줄 수 */
+  counts(l: RoomList): Map<Verdict, number> {
+    const out = new Map<Verdict, number>();
+    const all = l.rooms.map((r) => this.verdict(l, r));
+    for (const v of Object.keys(VERDICTS) as Verdict[]) {
+      const n = all.filter((x) => x === v).length;
+      if (n) out.set(v, n);
+    }
+    return out;
+  }
+
+  /** 간직한 줄이 지금 잰 것과 같은지: 같으면 다시 적지 않는다 */
+  private still(l: RoomList, old: KeptRoom, r: Room): boolean {
+    if (old.loose || old.ok !== (r.state === 'ok') || old.vp?.handle !== r.vp?.handle) return false;
+    const note = l.notes.get(r.id);
+    const e = note && l.st.doc.entityIndex.get(note.handle);
+    return old.drawn === r.drawn && old.note?.handle === note?.handle && (!e || (e as { text?: string }).text === old.note?.text) && (!old.ok || sameShape(old, r, STAY));
+  }
+
+  private asKept(l: RoomList): boolean {
+    const had = new Map(l.kept?.rooms.map((k) => [k.uid, k]));
+    return l.rooms.every((r) => {
+      const old = had.get(r.uid);
+      return !!old && this.still(l, old, r);
+    });
+  }
+
+  /** 간직할 줄 하나 */
+  private keptRoom(l: RoomList, r: Room, loose: boolean): KeptRoom {
+    const note = l.notes.get(r.id);
+    const e = note && l.st.doc.entityIndex.get(note.handle);
+    return {
+      uid: r.uid, name: r.name, typed: r.typed, isle: r.isle, sure: r.sure, loose, vp: r.vp, drawn: r.drawn,
+      text: r.text && { c: { x: (r.text.corners[0]!.x + r.text.corners[2]!.x) / 2, y: (r.text.corners[0]!.y + r.text.corners[2]!.y) / 2 }, h: r.text.h },
+      seed: r.seed, spots: spotsOf(r), ok: r.state === 'ok', raw: r.raw, isles: r.isles, full: r.full, rim: r.rim, box: r.cover,
+      note: note && e?.type === 'MTEXT' ? { ...note, text: (e as MTextEntity).text } : null,
+    };
+  }
+
+  /**
+   * 지금 목록을 이 브라우저에 간직한다. 저장하지 않은 고침이 있으면 전에 간직한 값은 그대로 두고 새 줄만 더한다: 그 고침을 버리면 파일의 값이 아니다.
+   * 달라진 것이 없으면 적지 않는다(열어 보기만 한 옛 도면이 가장 새 기록이 되지 않게)
+   */
+  keep(l: RoomList): void {
+    const { st } = l;
+    if (!l.looked || l.job || this.stale(l) || l.rooms.some((r) => r.state === 'wait') || (st.doc.format === 'new' && !onFile.has(st))) return;
+    const { dirty } = st.session;
+    if (l.kept && !sameFile(l.kept.name, st.saveName)) {
+      if (dirty) return;
+      // 다른 이름으로 저장했다: 앞 파일의 기록은 두고 새 기록을 만든다. 그 사이 달라진 방이 있으면 앞 파일의 값이 앞 값이다
+      const { name, time, ins, unit, rule, rooms } = l.kept;
+      const was: Past = { name, time, ins, unit, rule, rooms, to: STAY };
+      const old = l.past;
+      l.past = was;
+      if (this.steady(l)) l.past = old;
+      l.kept = null;
+      this.panel.render(l);
+    }
+    if (!l.rooms.length && !l.kept) return;
+    const had = new Map(l.kept?.rooms.map((r) => [r.uid, r]));
+    const rooms = l.rooms.map((r) => {
+      const old = had.get(r.uid);
+      if (!old || (!dirty && !this.still(l, old, r))) return this.keptRoom(l, r, dirty);
+      return { ...old, isle: r.isle, sure: r.sure, typed: r.typed, name: r.typed ? r.name : old.typed ? old.drawn : old.name };
+    });
+    const scene = st.scenes.get(l.space);
+    const { table } = l;
+    const next: KeptList = {
+      id: l.kept?.id ?? newUid(), name: st.saveName, mark: markOf(st), time: l.kept?.time ?? 0, space: l.space, layout: l.space === MODEL_SPACE ? '' : (st.layoutFor(l.space)?.name ?? ''),
+      ins: st.units.insunits, unit: l.unit, rule: l.rule, rooms, past: l.past,
+      // 고친 도면의 범위는 아직 모른다
+      bounds: st.session.depth ? (l.kept?.bounds ?? null) : (scene?.bounds ?? null),
+      table: table && { handle: table.handle, pyeong: table.pyeong, words: SHEET_WORDS.map(table.word) },
+    };
+    if (l.kept && JSON.stringify(packList(next)) === JSON.stringify(packList(l.kept))) return;
+    next.time = Date.now();
+    const { kept } = putList(next, new Set(had.keys()));
+    l.kept = next;
+    if (!kept && !told) {
+      told = true;
+      toast(NOT_KEPT);
+    }
+  }
+
+  /** 이어 둔 표가 이 목록에서 넣은 그 표인지: 제목 칸의 글을 본다 */
+  ownTable(l: RoomList): boolean {
+    const t = this.placedTable(l);
+    return !!t && readTable(t.e, l.st.doc)?.data.cells[0]?.text === cellText(l.table!.word('방 면적표'));
   }
 
   // --- 넣은 표와 글자 ----------------------------------------------------------
@@ -664,12 +993,39 @@ export class Rooms {
     [e.insert, e.height] = [{ ...r.seed, z: 0 }, e.height / 2];
   }
 
-  saveCsv(l: RoomList, ctx: CommandContext): void {
-    download(new Blob([toCsv(csvSheet(this.rows(l), this.units(l), uiText))], { type: 'text/csv;charset=utf-8' }), uiFill('{0}_방면적표.csv', baseName(l.st.saveName)));
+  saveCsv(l: RoomList, ctx: CommandContext, past = false): void {
+    const u = this.units(l);
+    const file = baseName(l.st.saveName);
+    download(new Blob([toCsv(past ? pastSheet(this.pastRows(l), u, uiText) : csvSheet(this.rows(l), u, uiText))], { type: 'text/csv;charset=utf-8' }), past ? uiFill('{0}_방면적비교.csv', file) : uiFill('{0}_방면적표.csv', file));
     // 보기 모드는 명령행이 숨어 있다
     if (this.app.viewOnly) toast('CSV 파일을 내려받았습니다.');
     else ctx.print('CSV 파일을 내려받았습니다.');
   }
+}
+
+const pastRooms = new WeakMap<Past, Map<string, KeptRoom>>();
+/** 한 자리가 된 줄들 가운데 남길 차례 */
+const RANK: Record<Verdict, number> = { same: 0, renamed: 0, changed: 1, back: 2, fresh: 2, other: 3, gone: 4, merged: 4 };
+/** 이 창에서 만들어 저장한 도면: 저장한 적 없는 새 도면의 목록은 간직하지 않는다 */
+const onFile = new WeakSet<DocState>();
+/** 간직하지 못했다고 이 창에서 한 번 알렸는지 */
+let told = false;
+const spots = new WeakMap<Pt[][], Pt[]>();
+/** 방 안에 흩어진 점들: 가운데에 가구나 벽이 들어서도 그 방을 찾게 깊은 점들에서 서로 먼 것 다섯 */
+function spotsOf({ rings, box, inside }: Room): Pt[] {
+  const had = spots.get(rings);
+  if (had) return had;
+  const deep = rings.length ? deepPoints(rings, box, inside) : [];
+  const list = deep.filter((q) => q.d >= 0.3 * deep[0]!.d).map((q) => q.p);
+  const out = list.slice(0, 1);
+  while (out.length && out.length < 5) {
+    const far = (p: Pt): number => out.reduce((m, q) => Math.min(m, Math.hypot(p.x - q.x, p.y - q.y)), Infinity);
+    const next = list.reduce((m, p) => (far(p) > far(m) ? p : m));
+    if (!(far(next) > 0)) break;
+    out.push(next);
+  }
+  spots.set(rings, out);
+  return out;
 }
 
 const raws = (list: readonly Room[]): { a: number; box: Box }[] => list.map(({ raw: a, box }) => ({ a, box }));
@@ -731,7 +1087,7 @@ async function pressWalls(app: App, ctx: CommandContext, rooms: Rooms, l: RoomLi
   }
 }
 
-/** ROOMAREAS: 방 안을 이어 누른다. arg는 바로 할 일 하나(판의 단추가 부른다): T 표, L 글자, C CSV, S 넣은 것 맞추기, W 벽을 눌러 고르기 */
+/** ROOMAREAS: 방 안을 이어 누른다. arg는 바로 할 일 하나(판의 단추가 부른다): T 표, L 글자, C CSV, D 앞 값과 견준 CSV, S 넣은 것 맞추기, W 벽을 눌러 고르기 */
 export async function roomAreas(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   // 조각을 받는 사이 도면을 닫았다
@@ -753,6 +1109,8 @@ export async function roomAreas(app: App, ctx: CommandContext, arg?: string): Pr
 }
 
 async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, want: string): Promise<void> {
+  await rooms.recall(l, ctx);
+  if (rooms.gone(l, ctx)) return;
   await rooms.fresh(l);
   /** 넣거나 저장한다. 다시 잰 값으로만 */
   const send = async (key: string): Promise<void> => {
@@ -760,13 +1118,14 @@ async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, w
     if (rooms.gone(l, ctx)) return;
     const n = rooms.rows(l).length;
     if (key === 'S') return rooms.update(l, ctx);
+    if (key === 'D') return l.past ? rooms.saveCsv(l, ctx, true) : ctx.print('견줄 앞 목록이 없습니다.', 'err');
     if (!n) return ctx.print(l.rooms.length ? '넓이를 잰 방이 없습니다.' : '목록에 방이 없습니다. 먼저 방 안을 누르십시오.', 'err');
     if (n < l.rooms.length) ctx.print(`닫히지 않거나 겹친 줄 ${l.rooms.length - n}개는 뺐습니다.`);
     if (key === 'C') rooms.saveCsv(l, ctx);
     else if (key === 'L') rooms.insertNotes(l, ctx);
     else await rooms.insertTable(l, ctx);
   };
-  if (want === 'C' || (/^[TLS]$/.test(want) && !app.viewOnly)) return send(want);
+  if (/^[CD]$/.test(want) || (/^[TLS]$/.test(want) && !app.viewOnly)) return send(want);
   const kept = new Placed();
   if (want === 'W') await pressWalls(app, ctx, rooms, l, kept);
   for (;;) {
