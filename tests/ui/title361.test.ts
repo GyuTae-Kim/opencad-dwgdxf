@@ -58,7 +58,7 @@ async function switchTo(root: HTMLElement, l: string): Promise<void> {
 /** 진짜 App.activate(제목을 쓰는 곳)를 화면 없이 부른다 — 셸·보기 갱신은 빈 함수 */
 function fakeApp(): App {
   const ui = { showStart() {}, refreshTabs() {}, refreshLayouts() {}, refreshStatus() {}, refreshPalette() {} };
-  return { active: null, hoverHandle: null, cancel() {}, view: { setState() {} }, ui, refreshSelectionOverlay() {} } as unknown as App;
+  return { active: null, hoverHandle: null, activated: new Set(), cancel() {}, view: { setState() {} }, ui, refreshSelectionOverlay() {} } as unknown as App;
 }
 const activate = (app: App, st: unknown) => App.prototype.activate.call(app, st as never);
 
