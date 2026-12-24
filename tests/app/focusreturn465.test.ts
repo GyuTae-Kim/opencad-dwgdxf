@@ -348,6 +348,7 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/mgr-ui.ts': 2, // 화살표 1·여는 자리 1
       'src/app/polar-addlist.ts': 8, // 목록 안 고치기 칸 열고 닫기(굴리는 목록 안)
       'src/app/refedit-ui.ts': 1, // 탭 화살표
+      'src/app/roompanel.ts': 5, // 화살표·지운 뒤 다음 줄(굴리는 목록 안 — 그 줄이 보여야 한다)·빈 목록의 첫 단추, 단추를 감춘 작은 화면이면 접기 단추(머리 줄 — 늘 보인다)·다시 만든 단추 줄(777차)
       'src/app/sysvars.ts': 1, // 고치기 칸 열기
       'src/app/tablecmds.ts': 3, // 셀 다음 칸 2·여는 자리 1
       'src/app/textedit/editor.ts': 8, // 여는 자리 1·도구 모음 → 글 상자 7(편집기 안 옮김)

@@ -493,6 +493,12 @@ export function registerCommands(app: App): void {
       await app.run('MEASUREGEOM', 'Q');
     },
   });
+  // 방마다의 면적표(777차). AutoCAD에 없는 명령이다
+  app.register({
+    name: 'ROOMAREAS',
+    title: '방 면적표',
+    run: async (ctx, arg) => (await import('./roomcmd')).roomAreas(app, ctx, arg),
+  });
   app.register({
     name: 'MEASUREMODE',
     title: '측정의 기본 옵션',

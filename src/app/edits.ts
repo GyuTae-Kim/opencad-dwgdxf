@@ -110,6 +110,7 @@ export class EditManager {
     app.ui.refreshPalette();
     app.ui.refreshStatus();
     app.ui.refreshTabs();
+    for (const f of app.edited) f();
   }
 
   /** 문서의 도면층 표를 화면 상태(켜기·색)와 맞춘다 */

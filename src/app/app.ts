@@ -1204,6 +1204,9 @@ export class App {
   onOpened: ((st: DocState) => void) | null = null;
   /** 지금 도면이 바뀐 뒤(열기·탭 바꾸기·닫기 — activate 한 곳). 692차: 주소 줄의 파일 인자를 지금 도면에 맞춘다(viewlink-app이 단다) */
   onActivated: ((st: DocState | null) => void) | null = null;
+  /** 지금 도면이 바뀐 뒤와, 도면을 고치거나 되돌린 뒤에 부르는 것들(777차 — 방 면적표가 묵은 값을 다시 잰다) */
+  readonly activated = new Set<() => void>();
+  readonly edited = new Set<() => void>();
   /** 뷰포트 표(타일 뷰포트 구성)가 편집으로 바뀌었을 때(VPORTS가 연결한다) */
   onVportsChanged: ((st: DocState) => void) | null = null;
 
@@ -1739,6 +1742,7 @@ export class App {
     document.title = st ? docTitle(st.saveName)
       : document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content ?? 'OpenCAD DWG·DXF';
     this.onActivated?.(st);
+    for (const f of this.activated) f();
   }
 
   /** 문서 닫기(저장하지 않은 변경이 있으면 먼저 묻는다) */

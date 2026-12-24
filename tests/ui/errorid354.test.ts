@@ -231,6 +231,8 @@ const SITES: Record<string, number> = {
   'app/mgr-ui.ts': 3,
   'app/mlinecmds.ts': 2,
   'app/polar-addlist.ts': 1,
+  // 777차: 방 이름 — 어떤 글도 받아 틀린 값이 없다(비우면 도면의 글로)
+  'app/roompanel.ts': 1,
   'app/tablecell-palette.ts': 1,
   'app/tablecmds.ts': 2,
   'app/tables.ts': 2,
@@ -254,7 +256,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(52);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(53);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

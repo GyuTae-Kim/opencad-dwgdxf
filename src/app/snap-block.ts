@@ -8,7 +8,8 @@
  * 내려간다. 고른 객체의 점과 조각은 전과 같은 셈으로 구하므로 나무는 무엇을 볼지만 정한다: 상자는 그 객체의 스냅점과 곡선을 모두 덮고, 넉넉한 쪽이다.
  * 도면층 · 속성의 표시 · 자르기는 상자에 넣지 않는다(끄고 켜도 나무는 그대로다). 블록이 바뀌면 나무를 다시 짓는다(core/blockstamp.ts)
  *
- * 무엇을 나무에 넣을지는 Sort가 정한다: 객체 스냅의 점과 곡선, 재는 명령의 해치와 영역(measurepick.ts), 숨긴 자르기 테두리(pick.ts) — 775차
+ * 무엇을 나무에 넣을지는 Sort가 정한다: 객체 스냅의 점과 곡선, 재는 명령의 해치와 영역(measurepick.ts), 숨긴 자르기 테두리(pick.ts) — 775차,
+ * 방 이름을 찾는 글자(roomtext.ts) — 777차
  */
 import { blockStamp } from '../core/blockstamp';
 import type { BlockDef, CadDocument, Entity, InsertEntity } from '../core/model';
@@ -37,7 +38,7 @@ export type Box3 = [number, number, number, number, number, number];
 
 /** 나무에 넣는 것: 블록 참조가 아닌 객체의 상자(블록 좌표). 넣지 않을 것은 undefined, 자리로 가릴 수 없는 것은 null */
 export interface Sort {
-  box(e: Entity): Box3 | null | undefined;
+  box(e: Entity, doc: CadDocument): Box3 | null | undefined;
   /** 블록 참조 자신의 것(삽입점과 속성, 자르기 경계)을 상자에 */
   own?(b: Box3, doc: CadDocument, e: InsertEntity): void;
   known: WeakMap<CadDocument, { stamp: number; blocks: Map<BlockDef, Kids | null> }>;
@@ -197,7 +198,7 @@ function kidsOf(doc: CadDocument, b: BlockDef, depth: number, sort: Sort): Kids 
   const kids: Kids = { list: b.entities, length: b.entities.length, tree: boxTree(0, () => ENDLESS), ids: [], always: [], box: none(), sheets: [] };
   const flat: number[] = [];
   b.entities.forEach((e, i) => {
-    const x = e.type === 'INSERT' ? insertBox(doc, e, sort, depth) : sort.box(e);
+    const x = e.type === 'INSERT' ? insertBox(doc, e, sort, depth) : sort.box(e, doc);
     if (x === null) kids.always.push(i);
     else if (x) {
       kids.ids.push(i);

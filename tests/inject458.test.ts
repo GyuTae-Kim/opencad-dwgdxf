@@ -73,10 +73,10 @@ afterAll(() => {
 // 가) 정적 표
 // ---------------------------------------------------------------------------
 
-/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 33·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 71 */
+/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 36(777차 방 면적표의 접기·닫기·줄 지우기 셋)·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 74 */
 const HTML_KINDS: readonly [string, RegExp, number][] = [
   ['비우기', /\.innerHTML = '';$/, 32],
-  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 33],
+  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 36],
   ['아이콘 + 고정 원문', /html: `\$\{icon\('[A-Za-z0-9]+'\)\}<span>[^<$`]+<\/span>`/, 2],
   ['고정 원문 HTML', /html: '[^'$`]*'|\.innerHTML = `<span translate="no"><\/span><small><\/small>`;/, 2],
   ['h() 구현', /else if \(k === 'html'\) el\.innerHTML = String\(v\);/, 1],
@@ -110,7 +110,7 @@ const NULL_TABLES: readonly [string, string][] = [
 ];
 
 describe('458차 가) 정적 표', () => {
-  it('HTML 자리 71줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
+  it('HTML 자리 74줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
     const fails: string[] = [];
     const got = new Map<string, number>();
     let total = 0;
@@ -133,7 +133,7 @@ describe('458차 가) 정적 표', () => {
         if (f !== 'src/editor.ts') fails.push(`${f}: dialog 글 몸 부름(표는 editor.ts 정보 상자 하나)`);
       }
     }
-    if (total !== 71) fails.push(`HTML 자리 ${total}줄(표 71)`);
+    if (total !== 74) fails.push(`HTML 자리 ${total}줄(표 74)`);
     for (const [name, , n] of HTML_KINDS) if ((got.get(name) ?? 0) !== n) fails.push(`${name} ${got.get(name) ?? 0}줄(표 ${n})`);
     if (got.get('dialog 글 몸 부름') !== 1) fails.push(`dialog 글 몸 부름 ${got.get('dialog 글 몸 부름') ?? 0}(표 1)`);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);

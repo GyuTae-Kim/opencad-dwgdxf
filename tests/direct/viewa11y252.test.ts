@@ -48,7 +48,7 @@ const LABELLED: [label: string, tip: string][] = [
   ['치수', '치수 목록(표시 값과 실제 길이 비교)'],
 ];
 /** 더 보기(아이콘만 — 보이는 이름 없음). 426차: 안에 더한 한 손가락 길(확대·축소·초점이동)도 이른다 */
-const MORE = '더 보기: 빠른 측정·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동';
+const MORE = '더 보기: 빠른 측정·방 면적표·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동';
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 /** 접근 이름(이 단추 꼴만 셈): aria-label, 없으면 aria-hidden이 아닌 글(아이콘 SVG는 aria-hidden), 그것도 없으면 title */

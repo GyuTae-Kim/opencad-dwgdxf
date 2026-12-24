@@ -2663,6 +2663,23 @@ html:lang(zh-CN) { --font: -apple-system, "PingFang SC", "Microsoft YaHei", sans
     grid-column: 2;
     grid-row: 1;
   }
+  /* 점을 찍는 동안: 옵션 단추와 객체 스냅 칩을 한 줄에(777차 — 전에는 셋째 줄의 칩이 카드 밖으로 잘렸다). 차례는 DOM · Tab 그대로 */
+  .mview-card.is-prompt {
+    grid-template-columns: minmax(0, max-content) minmax(150px, 1fr) auto;
+    gap: 2px 8px;
+    padding-block: 4px;
+  }
+  .mview-card.is-prompt > .mv-body {
+    grid-column: 1 / 3;
+  }
+  .mview-card.is-prompt:has(> .mv-snaps) > .mv-acts {
+    grid-column: 1;
+    align-self: center;
+    justify-content: flex-start;
+  }
+  .mview-card.is-prompt > .mv-snaps {
+    grid-column: 2 / -1;
+  }
 }
 .mv-title {
   display: flex;

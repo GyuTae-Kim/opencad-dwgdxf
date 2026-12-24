@@ -110,7 +110,7 @@ describe('손가락·마우스로 연 메뉴도 초점을 메뉴 안으로 옮�
     document.body.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
     got.push(menu() === null, where(more));
 
-    expect(got).toEqual(['body', 'menu:빠른 측정', 'true', true, 'opener', 'false', 'menu:점 좌표 (ID)', true, 'opener', ['find'], true, 'body']);
+    expect(got).toEqual(['body', 'menu:빠른 측정', 'true', true, 'opener', 'false', 'menu:방 면적표', true, 'opener', ['find'], true, 'body']);
     h.app.cmd.watchers.clear();
   });
 

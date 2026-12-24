@@ -9,7 +9,8 @@
  *   스플라인은 저장할 때와 같은 셈으로 조정점을 채운다.
  * - 원·호·타원·무한선은 돌출 방향(0, 0, −1)이나 축의 부호만 뒤집어 적은 것도 같은 그림이면 같다(763차 — sameTurned). 두께가 있거나 점선이면
  *   뻗는 쪽과 무늬의 시작점이 달라지므로 적은 그대로 본다. 폴리선도 같다(766차 — 점선이어도 무늬가 같은 정점에서 시작한다).
- * - 글자·솔리드·꽉 찬 해치의 돌출 방향이 아래면 위로 돌려 적은 값으로 서명한다(776차 — turnsUp).
+ * - 글자·솔리드·꽉 찬 해치의 돌출 방향이 아래면 위로 돌려 적은 값으로 서명한다(776차 — turnsUp). 블록 참조도 같다(777차): 돌려 적으면 X 배율이
+ *   반대 부호가 되고, X·Y 배율이 모두 음수인 것은 반 바퀴 돌린 것과 같은 그림이라 Y 배율이 늘 양수가 되게 맞춘다.
  * - 무한선은 기준점이 선을 따라 옮겨진 것도 같다(766차 — sameLine). 점선은 무늬가 기준점에서 시작하므로 적은 그대로 본다.
  * - 핸들·소유자·반응자·확장 사전·원본 바이트처럼 파일마다 다른 값은 넣지 않는다.
  */
@@ -525,20 +526,26 @@ export function entitySignature(e: Entity, opt: CompareOptions, doc?: CadDocumen
       // 익명 블록(동적 블록 표현 *U 등)은 이름이 파일마다 달라 내용으로만 비교한다
       s.k(name.startsWith('*') ? name.slice(0, 2) : plainBlockName(name), e.columnCount, e.rowCount);
       s.block = name;
-      s.anchor(e.insert.x, e.insert.y);
-      s.p(e.insert);
-      s.p(e.scale);
-      s.a(e.rotation);
-      if (e.columnCount > 1) s.n(e.columnSpacing);
-      if (e.rowCount > 1) s.n(e.rowSpacing);
+      s.anchor(sx * e.insert.x, e.insert.y);
+      at(e.insert);
+      // 배율은 여섯 수 가운데 뒤 셋이다(match.ts가 Z 배율의 부호를 본다)
+      const half = e.scale.y < 0 ? -1 : 1;
+      s.n(half * sx * e.scale.x, half * e.scale.y, sx * e.scale.z);
+      s.a(sx * e.rotation + (half < 0 ? Math.PI : 0));
+      // 줄과 칸의 간격은 배율과 상관없이 돌리기만 한다
+      if (e.columnCount > 1) s.n(half * sx * e.columnSpacing);
+      if (e.rowCount > 1) s.n(half * e.rowSpacing);
       if (opt.text) {
         s.k(e.attribs.length);
         for (const a of e.attribs) {
-          s.k(up(a.tag), normText(a.text), a.attFlags & 1, up(a.style), a.halign, a.valign, normText(a.mtext?.text));
+          // 속성은 제 돌출 방향을 따른다. 아래로 적은 글은 거꾸로 쓴 글이다
+          const down = turnsUp(a, doc);
+          const ax = down ? -1 : 1;
+          s.k(up(a.tag), normText(a.text), a.attFlags & 1, up(a.style), a.halign, a.valign, normText(a.mtext?.text), (down ? a.generation ^ 2 : a.generation) & 2);
           const pos = (a.halign === 0 && a.valign === 0) || !a.alignPoint ? a.insert : a.alignPoint;
-          s.p(pos);
+          s.n(ax * pos.x, pos.y, ax * (pos.z ?? 0));
           s.n(a.height, a.widthFactor);
-          s.a(a.rotation);
+          s.a(ax * a.rotation);
         }
       }
       break;
@@ -717,6 +724,7 @@ function turnsUp(e: Entity, doc: CadDocument | undefined): boolean {
   switch (e.type) {
     case 'SOLID':
     case 'TRACE':
+    case 'INSERT':
       return true;
     case 'HATCH':
     case 'MPOLYGON':
@@ -727,6 +735,48 @@ function turnsUp(e: Entity, doc: CadDocument | undefined): boolean {
       if ((doc?.textStyles.get(tableKey(e.style))?.flags ?? 0) & 4 || ('mtext' in e && e.mtext)) return false;
       if (e.halign !== 3 && e.halign !== 5) return true;
       return Math.cos(Math.atan2((e.alignPoint ?? e.insert).y - e.insert.y, (e.alignPoint ?? e.insert).x - e.insert.x) - e.rotation) < 0 === !!(e.generation & 2);
+    default:
+      return false;
+  }
+}
+
+/**
+ * 도면 좌표의 Z = 0 평면 위에만 그리는 객체인지(777차). 이런 것만 든 블록은 Z 배율의 부호가 그림에 드러나지 않는다. 모르는 종류는 아니라고 본다.
+ * nested는 안쪽 블록 참조의 블록도 그런지 답한다
+ */
+export function onGround(e: Entity, nested: (block: string) => boolean): boolean {
+  const zero = (...l: (Vec3 | undefined)[]) => l.every((v) => !v?.z);
+  if (e.thickness || (e.extrusion && (e.extrusion.x || e.extrusion.y))) return false;
+  switch (e.type) {
+    case 'LINE':
+      return zero(e.start, e.end);
+    case 'POINT':
+      return zero(e.position);
+    case 'CIRCLE':
+    case 'ARC':
+      return zero(e.center);
+    case 'ELLIPSE':
+      return zero(e.center, e.majorAxis);
+    case 'LWPOLYLINE':
+      return !e.elevation;
+    case 'POLYLINE':
+      return !e.elevation && polyVertices(e).every((q) => !q.location.z);
+    case 'SPLINE':
+      return splineCtrl(e).every((q) => !q.z) && splineFit(e).every((q) => !q.z) && zero(e.startTangent, e.endTangent);
+    case 'TEXT':
+    case 'ATTDEF':
+    case 'ATTRIB':
+    case 'MTEXT':
+      return zero(e.insert);
+    case 'SOLID':
+    case 'TRACE':
+    case '3DFACE':
+      return zero(...e.points);
+    case 'HATCH':
+    case 'MPOLYGON':
+      return !e.elevation;
+    case 'INSERT':
+      return zero(e.insert) && e.attribs.every((a) => onGround(a, nested)) && nested(tableKey(e.block));
     default:
       return false;
   }

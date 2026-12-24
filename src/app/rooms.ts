@@ -1,0 +1,292 @@
+/**
+ * 방마다의 면적표(ROOMAREAS — 777차)의 셈: 이름 고르기, 단위, 합계, 표와 CSV의 줄. 화면과 앱을 모른다.
+ * AutoCAD에 같은 명령이 없다. 아래 규칙은 모두 정한 것이다.
+ *
+ * 이름은 자리 안에 보이는 글자에서 고른다.
+ *  - 쓰지 않는 글: 글자가 없는 글(번호 · 치수 · 높이), 값에 단위나 이름표가 붙은 글(12.5㎡ · CH=2400 · 축척 1:50 · W900×H2100), 계단의 UP · DN.
+ *    이름 뒤에 적힌 넓이는 떼고 쓴다(「거실 25.3㎡」 → 「거실」)
+ *  - 차례: ① 이름을 담는 속성(NAME · ROOM_NAME · 실명 …) ② 여느 글 ③ 부호 꼴(B101 · WD1 · 101호 · 2F · 글자 하나) ④ 번호나 면적을 담는 속성.
+ *    같은 차례면 글자가 큰 것, 크기도 같으면 자리 가운데에 가까운 것, 같은 크기의 글이 바로 위에 쌓여 있으면 맨 윗줄
+ */
+import { INSUNITS_NAMES, type UnitSettings, formatLength, unitAbbr } from '../core/units';
+import type { ExtractResult } from '../edit/extract';
+import type { Box } from '../edit/geom/math';
+import type { Pt } from './view';
+
+/** 1평(㎡) */
+export const PYEONG = 3.305785;
+
+// ---------------------------------------------------------------------------
+// 이름
+// ---------------------------------------------------------------------------
+
+/** 이름을 고르는 데 쓰는 글자(roomtext.ts PlacedText) */
+export interface NameText {
+  lines: readonly string[];
+  c: Pt;
+  /** 글자 상자의 네 구석(왼쪽 아래부터 반시계) */
+  corners: readonly Pt[];
+  h: number;
+  tag: string;
+}
+
+/** 수와 그 뒤의 단위. 수 뒤에 다른 글자가 붙으면(3F · 101호) 단위가 아니다 */
+const VALUE = /\d+(?:[.,]\d+)*\s*(?:(?:[mck]?m[23]|ft2|in2|yd2|[mck]?m|ft|in|yd|sqm|sqft|sf|ha|평형|평|py|坪|kg|kn|ton|t|deg)(?!\p{L}))?/giu;
+/** 값의 이름표: 이것과 값뿐인 글은 방 이름이 아니다 */
+const LABEL = /^(?:CH|FL|SL|EL|GL|FFL|SSL|FH|TH|THK|SCALE|AREA|PERIMETER|천장고|천정고|반자높이|층고|높이|폭|너비|두께|면적|전용면적|바닥면적|둘레|축척|레벨|구배|면적표)$/iu;
+const STAIR = /^(?:UP|DN|DOWN)$/i;
+/** 이름 한 글자는 값의 이름표일 때가 있다(H=2400 · R50) */
+const SHORT = /^[HWDLTRAS]$/i;
+/** 부호와 호수 · 층(B101 · 101호 · 2층) */
+const CODE = /^(?:[A-Z]{0,4}[-.]?\d+(?:[A-Z]|호실?|실|층|[号號]室?|室|[楼樓层層階])?|[A-Z])$/iu;
+/** 이름 뒤에 적힌 넓이 */
+const AREA_TAIL = /\s*[([]?\s*(?:(?:AREA|면적)\s*[:=]?|A\s*[:=])?\s*\d+(?:[.,]\d+)*\s*(?:㎡|m²|m2|평|py|坪|sq\.?\s?(?:m|ft)|sf)\s*[)\]]?\s*$/iu;
+
+const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** 방 이름으로 쓸 수 있는 글인지 */
+export function isRoomName(line: string): boolean {
+  const t = tidy(line.normalize('NFKC'));
+  if (!/\p{L}/u.test(t)) return false;
+  // 지름(Ø25)과 철근의 간격(HD13@200)
+  if (/^[Øøφϕ]\s*\d/iu.test(t) || /\d\s*@\s*\d/.test(t)) return false;
+  // 점을 찍은 이름표(C.H)와 수 사이의 곱하기(3600x2400 · W900×H2100)
+  const plain = t.replace(/\b([A-Z])\.\s?(?=[A-Z]\b)/gi, '$1').replace(/(\d)\s*[x×*]\s*(?=[\d\p{L}])/giu, '$1 ');
+  const values = plain.match(VALUE) ?? [];
+  const words = plain.replace(VALUE, ' ').split(/[^\p{L}]+/u).filter(Boolean);
+  if (!words.length) return false;
+  if (words.every((w) => STAIR.test(w))) return false;
+  if (words.every((w) => LABEL.test(w))) return false;
+  if (values.length && words.every((w) => LABEL.test(w) || SHORT.test(w))) {
+    // 한 글자뿐이면 등호나 쌍점이 있거나, 수가 여럿이거나, 부호로 보기에 큰 수일 때만 값이다(A101은 부호다)
+    if (words.some((w) => LABEL.test(w)) || values.length > 1 || /[=:]/.test(t)) return false;
+    return !(/^[HWDTLR]/i.test(t) && Number(values[0]!.replace(/[^\d.]/g, '')) >= 1000);
+  }
+  return true;
+}
+
+const NAME_TAG = /^(?:(?:ROOM|RM|SPACE)?[-_ ]?NAME|ROOM|실명|실이름|방이름|이름|명칭|공간명)$/i;
+const OTHER_TAG = /(?:^|[-_ ])(?:NO|NUM|NUMBER|ID|CODE|AREA|HEIGHT|CH|CEILING|LEVEL|SCALE|PERIMETER)$|번호|면적|높이|천장|층고|레벨|둘레/i;
+
+const rankOf = (line: string, tag: string): number => {
+  if (NAME_TAG.test(tag)) return 0;
+  if (OTHER_TAG.test(tag)) return 3;
+  return CODE.test(line.normalize('NFKC').replace(/\s/g, '')) ? 2 : 1;
+};
+
+interface Candidate<T> {
+  t: T;
+  text: string;
+  rank: number;
+}
+
+/** 두 글이 같은 크기인지(1% 안) */
+const level = (a: number, b: number): boolean => Math.abs(a - b) <= 0.01 * Math.max(a, b);
+
+/** 글의 바로 위에 쌓인 글인지: 너비가 겹치고 줄 사이가 글자 높이의 1.5배 안 */
+function stacked(up: NameText, on: NameText): boolean {
+  const [o, x, , y] = on.corners as [Pt, Pt, Pt, Pt];
+  const [w, h] = [Math.hypot(x.x - o.x, x.y - o.y), Math.hypot(y.x - o.x, y.y - o.y)];
+  if (!(w > 0 && h > 0)) return false;
+  const at = (q: Pt): Pt => ({ x: ((q.x - o.x) * (x.x - o.x) + (q.y - o.y) * (x.y - o.y)) / w, y: ((q.x - o.x) * (y.x - o.x) + (q.y - o.y) * (y.y - o.y)) / h });
+  const own = up.corners.map(at);
+  const lo = Math.min(...own.map((q) => q.y));
+  return Math.min(...own.map((q) => q.x)) < w && Math.max(...own.map((q) => q.x)) > 0 && lo > h / 2 && lo < h + 1.5 * on.h;
+}
+
+/** 자리 안의 글자들에서 고른 이름. 없으면 null. mid = 자리 가운데 */
+export function pickName<T extends NameText>(texts: readonly T[], mid: Pt): { text: string; from: T } | null {
+  const list: Candidate<T>[] = [];
+  for (const t of texts) {
+    let best: Candidate<T> | null = null;
+    for (const raw of t.lines) {
+      if (!isRoomName(raw)) continue;
+      const short = tidy(raw.replace(AREA_TAIL, ''));
+      const text = isRoomName(short) ? short : tidy(raw);
+      const rank = rankOf(text, t.tag);
+      if (!best || rank < best.rank) best = { t, text, rank };
+    }
+    if (best) list.push(best);
+  }
+  const rank = list.reduce((m, c) => Math.min(m, c.rank), Infinity);
+  const first = list.filter((c) => c.rank === rank);
+  const tall = first.reduce((m, c) => Math.max(m, c.t.h), 0);
+  const same = first.filter((c) => level(c.t.h, tall));
+  const far = (c: Candidate<T>): number => Math.hypot(c.t.c.x - mid.x, c.t.c.y - mid.y);
+  let best = same.reduce<Candidate<T> | null>((m, c) => (!m || far(c) < far(m) ? c : m), null);
+  // 위로 쌓인 글이 있으면 올라간다. 한 번 고른 것은 다시 보지 않는다
+  const left = new Set(same);
+  for (let up = best; up; ) {
+    best = up;
+    left.delete(up);
+    const on = up.t;
+    up = [...left].find((c) => stacked(c.t, on)) ?? null;
+  }
+  return best && { text: best.text, from: best.t };
+}
+
+// ---------------------------------------------------------------------------
+// 단위와 값
+// ---------------------------------------------------------------------------
+
+/** 재는 단위: 도면의 $INSUNITS이거나 사용자가 고른 것 */
+export interface RoomUnits {
+  /** 1 도면 단위의 밀리미터. 단위를 모르면 null */
+  mm: number | null;
+  abbr: string;
+  /** 도면 단위로 적는 글의 꼴 */
+  draw: Pick<UnitSettings, 'lunits' | 'luprec'>;
+  /** 한국어 화면이면 평을 덧붙인다 */
+  pyeong: boolean;
+}
+
+/** 고를 수 있는 단위(코드). 도면의 단위가 이 밖이면 그것도 보인다 */
+export const UNIT_CHOICES = [4, 5, 6, 1, 2] as const;
+
+export const unitsOf = (u: Pick<UnitSettings, 'insunits' | 'lunits' | 'luprec'>, chosen: number | null, pyeong: boolean): RoomUnits => {
+  const code = chosen ?? u.insunits;
+  return { mm: INSUNITS_NAMES[code]?.mm ?? null, abbr: unitAbbr(code), draw: { lunits: u.lunits, luprec: u.luprec }, pyeong };
+};
+
+export const toM2 = (a: number, { mm }: RoomUnits): number | null => (mm === null ? null : (a * (mm / 1000)) * (mm / 1000));
+export const toM = (l: number, { mm }: RoomUnits): number | null => (mm === null ? null : l * (mm / 1000));
+
+/** 소수 둘째 자리까지. 0.1보다 작은 값은 유효 숫자 셋이 남게 */
+export function rounded(v: number): string {
+  const prec = v >= 0.1 || !(v > 0) ? 2 : Math.min(12, 2 - Math.floor(Math.log10(v)));
+  return formatLength(v, { lunits: 2, luprec: prec });
+}
+
+/** 면적은 건축 · 공학 단위의 도면에서도 소수로 적는다(AREA와 같다) */
+const drawnArea = (a: number, { draw }: RoomUnits): string => formatLength(a, { lunits: draw.lunits === 1 ? 1 : 2, luprec: draw.luprec });
+const drawnLength = (l: number, { draw, abbr }: RoomUnits): string => formatLength(l, draw) + (abbr && draw.lunits !== 3 && draw.lunits !== 4 ? ` ${abbr}` : '');
+
+/** 화면의 도면 단위 값: 소수의 끝에 붙은 0을 뗀다(목록의 한 줄이 짧아진다) */
+const bare = (s: string): string => s.replace(/(\.\d*[1-9])0+(?=$| )|\.0+(?=$| )/, '$1');
+
+/** 화면에 보이는 면적: 첫째가 큰 글, 나머지는 덧붙이는 글. 도면 단위 그대로의 값이 늘 함께 있다 */
+export function areaTexts(a: number, u: RoomUnits): string[] {
+  const m2 = toM2(a, u);
+  const own = bare(drawnArea(a, u) + (u.abbr ? ` ${u.abbr}²` : ''));
+  if (m2 === null) return [own];
+  return [`${rounded(m2)} m²`, ...(u.pyeong ? [`${rounded(m2 / PYEONG)}평`] : []), ...(u.mm === 1000 ? [] : [own])];
+}
+
+/** 화면에 보이는 둘레 */
+export function lengthTexts(l: number, u: RoomUnits): string[] {
+  const m = toM(l, u);
+  const own = bare(drawnLength(l, u));
+  if (m === null) return [own];
+  return [`${rounded(m)} m`, ...(u.mm === 1000 ? [] : [own])];
+}
+
+/** 도면에 글자로 넣는 면적: ㎡, 단위를 모르면 도면 단위 그대로 */
+export function labelArea(a: number, u: RoomUnits): string {
+  const m2 = toM2(a, u);
+  return m2 === null ? drawnArea(a, u) + (u.abbr ? ` ${u.abbr}²` : '') : `${rounded(m2)} m²`;
+}
+
+// ---------------------------------------------------------------------------
+// 줄과 합계
+// ---------------------------------------------------------------------------
+
+export interface RoomRow {
+  no: number;
+  name: string;
+  a: number;
+  per: number;
+}
+
+/** 합계: 적은 글이 아니라 셈한 값을 더한다 */
+export const totalOf = (rows: readonly Pick<RoomRow, 'a' | 'per'>[]): { a: number; per: number } => rows.reduce((s, r) => ({ a: s.a + r.a, per: s.per + r.per }), { a: 0, per: 0 });
+
+/** 옮기는 낱말들(표의 머리글). 도면에 넣을 때는 도면 글꼴로 그릴 수 있는 글로 */
+export const SHEET_WORDS = ['방 면적표', '순번', '이름', '면적', '둘레', '합계'];
+
+/** 도면에 넣는 표의 줄: 순번 · 이름 · 면적 · (평) · 둘레, 끝은 합계 */
+export function tableSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: string) => string): ExtractResult {
+  const [sq, len] = u.mm === null ? [u.abbr && `${u.abbr}²`, u.abbr] : ['m²', 'm'];
+  const head = (ko: string, unit: string): string => word(ko) + (unit ? ` (${unit})` : '');
+  const cells = (a: number, per: number): string[] => {
+    const [m2, m] = [toM2(a, u), toM(per, u)];
+    return [m2 === null ? drawnArea(a, u) : rounded(m2), ...(m2 !== null && u.pyeong ? [rounded(m2 / PYEONG)] : []), m === null ? formatLength(per, u.draw) : rounded(m)];
+  };
+  const { a, per } = totalOf(rows);
+  return {
+    columns: [word('순번'), word('이름'), head('면적', sq), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', len)],
+    rows: [...rows.map((r) => [String(r.no), r.name, ...cells(r.a, r.per)]), ['', word('합계'), ...cells(a, per)]],
+  };
+}
+
+const exact = (v: number): string => String(Number(v.toPrecision(12)));
+
+/** CSV의 줄: 도면 단위의 값과 미터의 값을 함께, 자르지 않은 수로 */
+export function csvSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: string) => string): ExtractResult {
+  const metric = u.mm !== null && u.mm !== 1000;
+  const own = u.mm === 1000 ? 'm' : u.abbr;
+  const head = (ko: string, unit: string): string => word(ko) + (unit ? ` (${unit})` : '');
+  const cells = (a: number, per: number): string[] => {
+    const m2 = toM2(a, u);
+    return [exact(a), ...(metric ? [exact(m2!)] : []), ...(m2 !== null && u.pyeong ? [exact(m2 / PYEONG)] : []), exact(per), ...(metric ? [exact(toM(per, u)!)] : [])];
+  };
+  const { a, per } = totalOf(rows);
+  return {
+    columns: [word('순번'), word('이름'), head('면적', own && `${own}²`), ...(metric ? [head('면적', 'm²')] : []), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', own), ...(metric ? [head('둘레', 'm')] : [])],
+    rows: [...rows.map((r) => [String(r.no), r.name, ...cells(r.a, r.per)]), ['', word('합계'), ...cells(a, per)]],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 자리
+// ---------------------------------------------------------------------------
+
+/**
+ * 자리의 깊은 안쪽 점들(깊은 것부터). 벽을 조금 옮겨도 그 방 안에 남는 점으로 다시 재고, 글자도 거기에 놓는다.
+ * 상자를 11 × 11로 나눈 칸의 가운데를 본다(네모난 방이면 한가운데가 든다)
+ */
+export function deepPoints(rings: readonly (readonly Pt[])[], box: Box, inside: (p: Pt) => boolean): { p: Pt; d: number }[] {
+  const N = 11;
+  const [w, h] = [box.maxX - box.minX, box.maxY - box.minY];
+  const out: { p: Pt; d: number }[] = [];
+  for (let i = 0; i < N * N; i++) {
+    const p = { x: box.minX + (w * ((i % N) + 0.5)) / N, y: box.minY + (h * (Math.floor(i / N) + 0.5)) / N };
+    if (!inside(p)) continue;
+    let d = Infinity;
+    for (const ring of rings)
+      for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) {
+        const [a, b] = [ring[j]!, ring[k]!];
+        const [vx, vy, ux, uy] = [b.x - a.x, b.y - a.y, p.x - a.x, p.y - a.y];
+        const l2 = vx * vx + vy * vy;
+        const t = l2 > 0 ? Math.min(1, Math.max(0, (ux * vx + uy * vy) / l2)) : 0;
+        d = Math.min(d, Math.hypot(ux - vx * t, uy - vy * t));
+      }
+    out.push({ p, d });
+  }
+  return out.sort((q, r) => r.d - q.d);
+}
+
+/** 앞 줄과 같은 자리를 재는 줄: 앞 줄의 차례, 없으면 -1. 상자의 구석을 반 칸 어긋난 두 격자에 담아 이웃만 견준다 */
+export function twinsOf(list: readonly (Pick<RoomRow, 'a'> & { box: Box })[]): number[] {
+  const size = list.reduce((m, { box: b }) => Math.max(m, b.maxX - b.minX, b.maxY - b.minY, Math.abs(b.minX) * 1e-4, Math.abs(b.minY) * 1e-4), 0);
+  const cell = size * 1e-5 || 1;
+  const near = (p: number, q: number): boolean => Math.abs(p - q) <= cell / 100;
+  const bins = new Map<string, number[]>();
+  return list.map(({ a, box: b }, i) => {
+    let twin = -1;
+    for (const [sx, sy] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]] as const) {
+      const key = `${sx} ${sy} ${Math.floor(b.minX / cell + sx)} ${Math.floor(b.minY / cell + sy)}`;
+      const bin = bins.get(key);
+      if (!bin) {
+        bins.set(key, [i]);
+        continue;
+      }
+      const j = bin.find((k) => {
+        const o = list[k]!;
+        return near(o.box.minX, b.minX) && near(o.box.minY, b.minY) && near(o.box.maxX, b.maxX) && near(o.box.maxY, b.maxY) && Math.abs(o.a - a) <= 1e-9 * a;
+      });
+      if (j === undefined) bin.push(i);
+      else if (twin < 0 || j < twin) twin = j;
+    }
+    return twin;
+  });
+}

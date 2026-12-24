@@ -77,6 +77,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/script.ts': [0, 3, 0, '스크립트 지금·DELAY 마감 — 단조'],
   'src/app/view.ts': [0, 6, 0, '오른쪽 누름·끌기·길게 누름 — 단조'],
   'src/app/commandline.ts': [0, 1, 0, '기록 몰림 1초 — 단조(399·378차)'],
+  'src/app/roomcmd.ts': [0, 3, 0, '방 면적표가 이어서 재는 조각 12 ms — 단조'],
   'src/app/xcompare.ts': [0, 1, 0, '참조 비교 다시 만들기 0.3초 — 단조'],
   'src/app/xreflt.ts': [0, 2, 0, '외부 참조의 배율 장면을 마지막으로 쓴 때(762차) — 단조'],
   'src/app/compare-session.ts': [0, 7, 0, '비교 걸린 시간·다시 비교 미룸 — 단조'],

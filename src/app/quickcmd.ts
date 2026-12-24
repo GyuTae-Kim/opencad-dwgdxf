@@ -11,11 +11,11 @@ import { MODEL_SPACE } from '../core/model';
 import type { Piece } from '../edit/geom/curve';
 import { flattenPiece, pieceSize } from '../edit/geom/curve';
 import type { App, CommandContext, PointResult } from './app';
-import type { DocState } from './docstate';
 import { uiText } from './i18n-text';
 import { type MeasureFormat, type MeasureResult, areaResult, totalAreaResult } from './measure-result';
 import type { Box } from './overlay-place';
 import type { NearWork } from './neargeom';
+import type { Picker } from './pick';
 import { type Corner, type Gap, type Held, Placed, QuickLook, type Region, type Scope, ringOf, within } from './quickmeasure';
 import { type ViewportXf, viewportXf } from './scene';
 import { currentUcs } from './ucs';
@@ -45,16 +45,69 @@ interface Picked {
 }
 
 /** 자리 하나를 재는 데 드는 것 */
-interface Aim {
+export interface Aim {
   look: QuickLook;
+  /** 잴 도면에서 누른 자리 */
   p: Pt;
   to: (q: Pt) => Pt;
   px: number;
-  /** 어느 도면을 보는지(뷰포트가 다르면 넓이를 더하지 않는다) */
-  key: string;
+  /** 잴 도면의 공간과, 너머로 보거나 들어가 있는 뷰포트의 핸들(없으면 빈 글) */
+  space: string;
+  vp: string;
+  /** 잴 도면에서 화면에 보이는 네모 */
+  view: Scope['view'];
 }
 
 const same = (q: Pt): Pt => q;
+
+/** 커서 자리에서 재는 도면들. 배치의 종이 공간이면 종이의 것이 먼저, 그다음 뷰포트 하나로 보이는 모형. far = 화면 밖의 자리(좌표로 적은 점)도 */
+export function aimsAt(app: App, kept: Placed, p: Pt, touch: boolean, work?: NearWork, far = false): Aim[] {
+  const st = app.active;
+  if (!st) return [];
+  const { view } = app;
+  const px = view.pixelSize();
+  const tol = view.overlay.pickbox * px * (touch ? 3 : 1);
+  const [x0, y0, x1, y1] = view.visibleWorld();
+  if (!far && !(p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)) return [];
+  const turn = currentUcs(st).angle;
+  const base = { doc: st.doc, gen: st.gen, ...(work ? { work } : {}) };
+  const flat: Pick<Scope, 'view' | 'px' | 'tol' | 'ax'> = { view: [x0, y0, x1, y1], px, tol, ax: { x: Math.cos(turn), y: Math.sin(turn) } };
+  const out: Aim[] = [];
+  const own = app.picker();
+  if (own) {
+    const vp = st.msViewportEntity;
+    const inside = vp && viewportXf(st.doc, vp);
+    out.push({ look: new QuickLook({ ...base, ...flat, picker: own, ...(inside ? { shows: (q) => viewportCovers(inside, modelToPaperVp(inside, q)) } : {}) }, kept), p, to: same, px, space: st.space, vp: st.msVp?.handle ?? '', view: flat.view });
+  }
+  if (st.isModel || st.msVp) return out;
+  const vxs = layoutXfs(st.doc, st.layoutFor(st.displaySpace)).filter((v) => v.k > 0 && viewportCovers(v, p));
+  const model = vxs.length === 1 ? app.pickerFor(st, MODEL_SPACE) : null;
+  if (model) out.push(beyond(vxs[0]!, throughViewport(vxs[0]!, model, st.layers), kept, base, flat, p));
+  return out;
+}
+
+/** 뷰포트 너머의 모형 */
+function beyond(vx: ViewportXf, picker: Picker, kept: Placed, base: Pick<Scope, 'doc' | 'gen' | 'work'>, flat: Pick<Scope, 'view' | 'px' | 'tol' | 'ax'>, p: Pt): Aim {
+  const [x0, y0, x1, y1] = flat.view;
+  const { center: c, width: w, height: h } = vx.vp;
+  const [a0, b0, a1, b1] = [Math.max(x0, c.x - w / 2), Math.max(y0, c.y - h / 2), Math.min(x1, c.x + w / 2), Math.min(y1, c.y + h / 2)];
+  const at = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([x, y]) => paperToModelVp(vx, { x: x!, y: y! }));
+  const [xs, ys] = [at.map((q) => q.x), at.map((q) => q.y)];
+  const [cos, sin] = [Math.cos(vx.twist), Math.sin(vx.twist)];
+  const scope: Scope = {
+    ...base,
+    picker,
+    view: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    px: flat.px / vx.k,
+    tol: flat.tol / vx.k,
+    ax: { x: cos * flat.ax.x - sin * flat.ax.y, y: sin * flat.ax.x + cos * flat.ax.y },
+    shows: (q) => {
+      const s = modelToPaperVp(vx, q);
+      return s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1 && viewportCovers(vx, s);
+    },
+  };
+  return { look: new QuickLook(scope, kept), p: paperToModelVp(vx, p), to: (q) => modelToPaperVp(vx, q), px: scope.px, space: MODEL_SPACE, vp: vx.vp.handle, view: scope.view };
+}
 
 export class QuickMeasure {
   private readonly kept = new Placed();
@@ -71,56 +124,6 @@ export class QuickMeasure {
     private readonly app: App,
     private readonly fmt: () => MeasureFormat,
   ) {}
-
-  /** 커서 자리에서 재는 도면. 배치의 종이 공간이면 종이의 것이 먼저, 그다음 뷰포트 하나로 보이는 모형 */
-  private aims(p: Pt, touch: boolean): Aim[] {
-    const { app } = this;
-    const st = app.active;
-    if (!st) return [];
-    const { view } = app;
-    const px = view.pixelSize();
-    const tol = view.overlay.pickbox * px * (touch ? 3 : 1);
-    const [x0, y0, x1, y1] = view.visibleWorld();
-    if (!(p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)) return [];
-    const turn = currentUcs(st).angle;
-    const base = { doc: st.doc, gen: st.gen, work: this.work };
-    const flat: Pick<Scope, 'view' | 'px' | 'tol' | 'ax'> = { view: [x0, y0, x1, y1], px, tol, ax: { x: Math.cos(turn), y: Math.sin(turn) } };
-    const out: Aim[] = [];
-    const own = app.picker();
-    if (own) {
-      const vp = st.msViewportEntity;
-      const inside = vp && viewportXf(st.doc, vp);
-      out.push({ look: new QuickLook({ ...base, ...flat, picker: own, ...(inside ? { shows: (q) => viewportCovers(inside, modelToPaperVp(inside, q)) } : {}) }, this.kept), p, to: same, px, key: `${st.docId} ${st.space} ${st.msVp?.handle ?? ''}` });
-    }
-    if (st.isModel || st.msVp) return out;
-    const vxs = layoutXfs(st.doc, st.layoutFor(st.displaySpace)).filter((v) => v.k > 0 && viewportCovers(v, p));
-    const model = vxs.length === 1 ? app.pickerFor(st, MODEL_SPACE) : null;
-    if (model) out.push(this.beyond(st, vxs[0]!, throughViewport(vxs[0]!, model, st.layers), base, flat, p));
-    return out;
-  }
-
-  /** 뷰포트 너머의 모형 */
-  private beyond(st: DocState, vx: ViewportXf, picker: Scope['picker'], base: Pick<Scope, 'doc' | 'gen' | 'work'>, flat: Pick<Scope, 'view' | 'px' | 'tol' | 'ax'>, p: Pt): Aim {
-    const [x0, y0, x1, y1] = flat.view;
-    const { center: c, width: w, height: h } = vx.vp;
-    const [a0, b0, a1, b1] = [Math.max(x0, c.x - w / 2), Math.max(y0, c.y - h / 2), Math.min(x1, c.x + w / 2), Math.min(y1, c.y + h / 2)];
-    const at = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([x, y]) => paperToModelVp(vx, { x: x!, y: y! }));
-    const [xs, ys] = [at.map((q) => q.x), at.map((q) => q.y)];
-    const [cos, sin] = [Math.cos(vx.twist), Math.sin(vx.twist)];
-    const scope: Scope = {
-      ...base,
-      picker,
-      view: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-      px: flat.px / vx.k,
-      tol: flat.tol / vx.k,
-      ax: { x: cos * flat.ax.x - sin * flat.ax.y, y: sin * flat.ax.x + cos * flat.ax.y },
-      shows: (q) => {
-        const s = modelToPaperVp(vx, q);
-        return s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1 && viewportCovers(vx, s);
-      },
-    };
-    return { look: new QuickLook(scope, this.kept), p: paperToModelVp(vx, p), to: (q) => modelToPaperVp(vx, q), px: scope.px, key: `${st.docId} ${vx.vp.handle}` };
-  }
 
   /** 커서 자리에서 잰다 */
   private measure(aims: readonly Aim[]): Seen | null {
@@ -141,7 +144,7 @@ export class QuickMeasure {
   move(p: Pt, { shift, touch }: { shift: boolean; touch: boolean }): void {
     this.work.boxes = this.work.pieces = 0;
     this.stay = false;
-    this.seen = this.measure(this.aims(p, touch));
+    this.seen = this.measure(aimsAt(this.app, this.kept, p, touch, this.work));
     // 도움말: 고른 자리는 커서를 조금 움직이면 지워진다. 더 고르는 동안(시프트)과 손가락으로 겨누는 동안에는 둔다
     if (this.at && !shift && !touch && Math.hypot(p.x - this.at.x, p.y - this.at.y) > AWAY * this.app.view.pixelSize()) this.drop();
     this.show();
@@ -154,7 +157,7 @@ export class QuickMeasure {
 
   press(r: Extract<PointResult, { point: Pt }>, ctx: CommandContext): void {
     const { point: p, touch = false } = r;
-    const aims = this.aims(p, touch);
+    const aims = aimsAt(this.app, this.kept, p, touch, this.work);
     this.seen = this.measure(aims);
     this.stay = touch;
     const more = touch || !!r.shift;
@@ -173,8 +176,10 @@ export class QuickMeasure {
 
   private pressInside(aim: Aim, p: Pt, more: boolean, say: (l: Line) => void, ctx: CommandContext): void {
     const fmt = this.fmt();
-    if (!more || aim.key !== this.key) this.drop();
-    this.key = aim.key;
+    // 뷰포트나 도면이 다르면 넓이를 더하지 않는다
+    const key = `${this.app.active!.docId} ${aim.space} ${aim.vp}`;
+    if (!more || key !== this.key) this.drop();
+    this.key = key;
     const was = this.picked.findIndex((k) => within(k.region, aim.p, aim.px / 4));
     if (was >= 0) {
       this.picked.splice(was, 1);

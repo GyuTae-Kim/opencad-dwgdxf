@@ -160,7 +160,8 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/autosave.ts': 3,
   'src/app/blkcmds-xref.ts': 1,
   // 776차 하나(MEASUREGEOM의 빠른 측정 조각): 받는 사이 그만두면 첫 물음이 바로 취소로 끝나고, 뒤에 시작한 명령의 덧그림은 그대로 둔다
-  'src/app/commands.ts': 3,
+  // 777차 하나(ROOMAREAS의 조각): 받는 사이 그만두거나 도면을 닫거나 바꿨으면 판을 열지 않는다(아래 막는 꼴)
+  'src/app/commands.ts': 4,
   'src/app/ctxmenu.ts': 1,
   'src/app/dragmove.ts': 2,
   'src/app/editcmds2-image.ts': 1,
@@ -182,6 +183,8 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/pwa-app.ts': 5,
   'src/app/recent.ts': 8,
   'src/app/refs.ts': 1,
+  // 777차: 방을 다시 재다가 화면을 그릴 틈(12 ms마다). 그사이 도면이 또 바뀌면 처음부터 다시 재고, 그만두었거나 다른 도면으로 갔으면 아무것도 만들지 않는다(아래 막는 꼴)
+  'src/app/roomcmd.ts': 1,
   'src/app/save.ts': 2,
   // 공유용 HTML로 저장: 누를 때 공유 모듈 받기(받는 동안 도면을 바꾸거나 닫을 수 있다 — 대상 도면·이름은 그 앞에 정하고 상자 뒤 도면이 아직 있는지 본다, 아래 막는 꼴)
   'src/app/sharehtml.ts': 1,
@@ -213,6 +216,8 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/pdfimport.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFIMPORT — 그만둔 뒤 상자 없음(449)'],
   ['src/app/blkcmds-xref.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFATTACH — 그만둔 뒤 상자 없음(449)'],
   ['src/app/editcmds2-image.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFLAYERS — 그만둔 뒤 상자 없음(449)'],
+  ['src/app/roomcmd.ts', /return !!ctx\.signal\?\.aborted \|\| this\.app\.active !== l\.st;/, '방 면적표 — 그만두었거나 다른 도면이면 만들지 않음(777)'],
+  ['src/app/roomcmd.ts', /if \(this\.keyOf\(l\) !== key\) return;/, '방 면적표 — 재는 사이 바뀐 도면은 다시 잼(777)'],
   ['src/app/pdfsnaps.ts', /j\.into\.set\(j\.key, geo\);/, 'PDF 밑그림의 스냅 — 결과는 읽힌 파일의 바이트에 매단 자리에만(765)'],
   ['src/app/ui/shell.ts', /if \(this\.sampleJob === job\) this\.sampleJob = null;/, '예제 도면 함께 기다림(372)'],
   ['src/app/ui/shell.ts', /if \(seq !== this\.recentSeq\) return;/, '최근 목록 차례 번호(372)'],
@@ -230,7 +235,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 119(36파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 121(37파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -250,7 +255,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 119 || Object.keys(seen).length !== 36) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 119·36)`);
+    if (total !== 121 || Object.keys(seen).length !== 37) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 121·37)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

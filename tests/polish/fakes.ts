@@ -28,6 +28,7 @@ export function overlayState() {
     dynInput: null as string | null,
     marks: [] as unknown[],
     quick: null as ((q: unknown) => void) | null,
+    rooms: null as ((q: unknown) => void) | null,
     tip: null as string | null,
   };
 }

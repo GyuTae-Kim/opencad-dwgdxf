@@ -464,15 +464,19 @@ export function ringOf(pieces: readonly Piece[], tol: number): Pt[] {
   return pieces.flatMap((pc) => flattenPiece(pc, Math.max(tol, pieceSize(pc) * 1e-5)).slice(0, -1));
 }
 
-/** 점이 닫힌 자리 안인지(섬 안은 밖이다) */
-export function within(r: Region, p: Pt, tol: number): boolean {
-  let on = false;
-  for (const l of r.loops) {
-    const ring = ringOf(l, tol);
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [a, b] = [ring[i]!, ring[j]!];
-      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
-    }
-  }
-  return on;
+/** 점이 닫힌 자리 안인지(섬 안은 밖이다)를 답하는 셈. 여러 점을 볼 때 고리를 한 번만 편다 */
+export function insideOf(r: Pick<Region, 'loops'>, tol: number): (p: Pt) => boolean {
+  const rings = r.loops.map((l) => ringOf(l, tol));
+  return (p) => {
+    let on = false;
+    for (const ring of rings)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [a, b] = [ring[i]!, ring[j]!];
+        if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
+      }
+    return on;
+  };
 }
+
+/** 점이 닫힌 자리 안인지 */
+export const within = (r: Region, p: Pt, tol: number): boolean => insideOf(r, tol)(p);
