@@ -3,7 +3,7 @@
  * 문이나 창 자리에서 벽의 두 줄이 짧은 선으로 막히지 않고 끝난 평면도에서는 벽 속이 그 자리로 이어져, 방의 넓이에 벽 속이 말없이 든다.
  * 여기서는 그런 벽 끝을 찾아 막을 선을 답한다. 방과 방 사이를 막는 것이 아니라 벽의 두 줄 사이만 막는다(열린 자리를 막는 것은 openings.ts)
  *
- *  - 벽 끝: 나란한 줄들이 한자리에서 같은 쪽을 보고 끝난 것. 가장 먼 두 줄의 사이가 cap까지. 한 줄만 끝나고 다른 줄은 창의 바깥 줄처럼 그 자리를 지나가도 된다
+ *  - 벽 끝: 나란한 줄들이 한자리에서 같은 쪽을 보고 끝난 것. 두 줄이 다 건너편에서 다시 시작하면 끝이 벽 두께까지 어긋나도 된다. 가장 먼 두 줄의 사이가 cap까지. 한 줄만 끝나고 다른 줄은 창의 바깥 줄처럼 그 자리를 지나가도 된다
  *  - 확실한 것(sure): 벽이 끝났다는 다른 표시가 있다 — 건너편에서 같은 줄이 다시 시작한다, 유리나 문턱의 줄이 건너편에서 와 그 사이에 닿는다,
  *    문짝이나 문이 도는 호가 달렸다, 얇은 벽(cap의 0.6배까지)이 문의 폭 안에서 옆벽을 마주 본다
  *  - 표시가 없으면 벽인지 알 수 없다: 두 단의 디딤판, 홑줄로 그린 벽감, 관의 두 줄도 그림이 같다. 양쪽이 다 떠 있는 두 줄은 답하지 않는다
@@ -77,21 +77,23 @@ interface End {
 const pairs = (a: Curve, b: Curve, tol: number): boolean =>
   a.kind === b.kind && (a.kind !== 'conic' || b.kind !== 'conic' || Math.hypot(a.c.x - b.c.x, a.c.y - b.c.y) <= tol);
 
-/** 곡선들에서 막히지 않은 벽 끝들. far = 건너편에서 다시 시작하는 줄을 찾을 거리. cap보다 두꺼운(두 배까지) 벽처럼 보이는 것은 확실하지 않은 것으로 답한다 */
-export function jambsOf(curves: Curve[], cap: number, far: number): Jamb[] {
+/** 곡선들에서 막히지 않은 벽 끝들. far = 건너편에서 다시 시작하는 줄을 찾을 거리, seen = 원점에서 가로세로로 이만큼까지의 곡선만 받았다(그 밖의 끝은 떠 있는지 모른다). cap보다 두꺼운(두 배까지) 벽처럼 보이는 것은 확실하지 않은 것으로 답한다 */
+export function jambsOf(curves: Curve[], cap: number, far: number, seen = Infinity): Jamb[] {
   if (!curves.length) return [];
   const { size, eps } = toleranceOf(curves, { x: 0, y: 0 });
   const g = arrange(curves, { mergeTol: eps, sampleTol: size * 1e-4, gapTol: 0 });
   const long = ({ pts }: Jamb): boolean => Math.hypot(pts.at(-1)!.x - pts[0]!.x, pts.at(-1)!.y - pts[0]!.y) > cap * (1 + 1e-9);
-  return [...jambsIn(g, eps, cap, far), ...jambsIn(g, eps, 2 * cap, far).flatMap((j) => (j.sure && long(j) ? [{ ...j, sure: false }] : []))];
+  return [...jambsIn(g, eps, cap, far, seen), ...jambsIn(g, eps, 2 * cap, far, seen).flatMap((j) => (j.sure && long(j) ? [{ ...j, sure: false }] : []))];
 }
 
-function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
+function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number): Jamb[] {
   const thin = cap / 8;
   /** 한자리로 보는 어긋남 */
   const slack = cap / 40;
   const { at, ends: touch, other, of, past, straight } = threadsOf(g, slack);
   const curveOf = (i: number): Curve => g.curves[g.pieces[i]!.curve]!;
+  /** 아무것도 닿지 않고 떠 있는 끝 */
+  const alone = (v: number): boolean => of(v).length === 1 && Math.abs(g.vx[v]!) <= seen && Math.abs(g.vy[v]!) <= seen;
   const arcAt = (i: number): { c: Vec2; r: number } | null => ((c) => (c.kind === 'conic' && c.ratio > 0.999 ? { c: c.c, r: Math.hypot(c.u.x, c.u.y) } : null))(curveOf(i));
   /** u 쪽으로 가 닿은 끝 v가 열린 문짝의 끝이면 그 경첩: 거기서 시작하는 호가 지나온 쪽을 중심으로 돈다 */
   const hingeOf = (v: number, u: Vec2): Vec2 | undefined => {
@@ -128,59 +130,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
   const near = (p: Vec2, u: Vec2, d: number, w: number): number[] => climb(spots, strip(p, u, d, w), Infinity)!;
   const endsIn = (p: Vec2, u: Vec2, d: number, w: number): End[] => near(p, u, d, w).flatMap((k) => list[k] ?? []);
 
-  // --- 한자리에서 같은 쪽을 보고 끝난 줄들 -----------------------------------------
-  /** 왼쪽(u에서 반시계)으로 가장 가까운 나란한 끝 */
-  const next = new Map<End, { to: End; d: number }>();
-  const led = new Set<End>();
-  for (const a of list) {
-    const n = { x: -a.u.y, y: a.u.x };
-    let best: { to: End; d: number } | null = null;
-    for (const b of endsIn(a.p, n, cap, slack)) {
-      const e = minus(b.p, a.p);
-      const d = dot(e, n);
-      if (b.v === a.v || !(d > slack / 10) || d > cap * (1 + 1e-9) || Math.abs(dot(e, a.u)) > slack || dot(a.u, b.u) < COS15 || (best && d >= best.d) || !pairs(a.c, b.c, slack)) continue;
-      best = { to: b, d };
-    }
-    if (best) {
-      next.set(a, best);
-      led.add(best.to);
-    }
-  }
-  const rows: { ends: End[]; gaps: number[] }[] = [];
-  for (const a of list) {
-    if (led.has(a)) continue;
-    const row = { ends: [a], gaps: [] as number[] };
-    for (let q = next.get(a); q && row.ends.length <= list.length; q = next.get(q.to)) {
-      row.ends.push(q.to);
-      row.gaps.push(q.d);
-    }
-    rows.push(row);
-  }
-  const groups: End[][] = [];
-  const cutUp = ({ ends, gaps }: { ends: End[]; gaps: number[] }): void => {
-    if (!ends.length) return;
-    if (gaps.reduce((s, d) => s + d, 0) <= cap * (1 + 1e-9)) {
-      groups.push(ends);
-      return;
-    }
-    const part = (from: number, to: number): void => cutUp({ ends: ends.slice(from, to), gaps: gaps.slice(from, Math.max(from, to - 1)) });
-    // 디딤판처럼 같은 간격으로 늘어선 줄은 버리고 그 양쪽만 본다
-    for (let i = 0; i + 1 < gaps.length; i++) {
-      let [j, sum] = [i, gaps[i]!];
-      while (j + 1 < gaps.length && Math.abs(gaps[j + 1]! - gaps[i]!) <= 0.1 * gaps[i]!) sum += gaps[++j]!;
-      if (j === i || sum <= cap) continue;
-      part(0, i);
-      part(j + 2, ends.length);
-      return;
-    }
-    // 두 벽이 나란히 끝났다: 가장 넓은 사이에서 가른다
-    const k = gaps.indexOf(gaps.reduce((m, d) => Math.max(m, d), 0));
-    part(0, k + 1);
-    part(k + 1, ends.length);
-  };
-  rows.forEach(cutUp);
-
-  // --- 벽이 끝났다는 표시 -----------------------------------------------------------
+  // --- 줄을 따라가기와 건너편 보기 --------------------------------------------------
   const apart = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
   /** v에서 조각 k를 따라 곧게 간 끝 */
   const follow = (k: number, v: number): number => {
@@ -230,12 +180,71 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
     }
     return best < Infinity && !curved && cast(e.p, e.u, best - slack, (w) => Math.abs(dot(w, e.u)) < COS15) ? Infinity : best;
   };
+
+  // --- 한자리에서 같은 쪽을 보고 끝난 줄들 -----------------------------------------
+  /** 꺾이거나 가지를 치지 않고 끝났고, 건너편에서 같은 줄이 다시 시작한다 */
+  const resumed = (e: End): boolean => of(e.v).length === 1 && facing(e) < Infinity;
+  /** 왼쪽(u에서 반시계)으로 가장 가까운 나란한 끝. 끝이 어긋난 것은 다른 짝이 없고, 어긋난 길이가 두 줄의 사이를 넘지 않고, 둘 다 건너편에서 다시 시작할 때만 */
+  const next = new Map<End, { to: End; d: number }>();
+  const led = new Set<End>();
+  for (const a of list) {
+    const n = { x: -a.u.y, y: a.u.x };
+    let best: { to: End; d: number } | null = null;
+    for (const far of [slack, cap]) {
+      if (best || (far > slack && !(a.c.kind === 'line' && resumed(a)))) break;
+      for (const b of endsIn(a.p, n, cap, far)) {
+        const e = minus(b.p, a.p);
+        const d = dot(e, n);
+        if (b.v === a.v || !(d > slack / 10) || d > cap * (1 + 1e-9) || Math.abs(dot(e, a.u)) > Math.max(slack, Math.min(far, d)) || dot(a.u, b.u) < COS15 || (best && d >= best.d) || !pairs(a.c, b.c, slack) || (far > slack && !resumed(b))) continue;
+        best = { to: b, d };
+      }
+    }
+    if (best) {
+      next.set(a, best);
+      led.add(best.to);
+    }
+  }
+  const rows: { ends: End[]; gaps: number[] }[] = [];
+  for (const a of list) {
+    if (led.has(a)) continue;
+    const row = { ends: [a], gaps: [] as number[] };
+    for (let q = next.get(a); q && row.ends.length <= list.length; q = next.get(q.to)) {
+      row.ends.push(q.to);
+      row.gaps.push(q.d);
+    }
+    rows.push(row);
+  }
+  const groups: End[][] = [];
+  const cutUp = ({ ends, gaps }: { ends: End[]; gaps: number[] }): void => {
+    if (!ends.length) return;
+    if (gaps.reduce((s, d) => s + d, 0) <= cap * (1 + 1e-9)) {
+      groups.push(ends);
+      return;
+    }
+    const part = (from: number, to: number): void => cutUp({ ends: ends.slice(from, to), gaps: gaps.slice(from, Math.max(from, to - 1)) });
+    // 디딤판처럼 같은 간격으로 늘어선 줄은 버리고 그 양쪽만 본다
+    for (let i = 0; i + 1 < gaps.length; i++) {
+      let [j, sum] = [i, gaps[i]!];
+      while (j + 1 < gaps.length && Math.abs(gaps[j + 1]! - gaps[i]!) <= 0.1 * gaps[i]!) sum += gaps[++j]!;
+      if (j === i || sum <= cap) continue;
+      part(0, i);
+      part(j + 2, ends.length);
+      return;
+    }
+    // 두 벽이 나란히 끝났다: 가장 넓은 사이에서 가른다
+    const k = gaps.indexOf(gaps.reduce((m, d) => Math.max(m, d), 0));
+    part(0, k + 1);
+    part(k + 1, ends.length);
+  };
+  rows.forEach(cutUp);
+
+  // --- 벽이 끝났다는 표시 -----------------------------------------------------------
   /** v에 달린 조각 k가 열린 문짝인지. 호가 없으면 다른 끝이 떠 있는 것만: 건너편에서 다시 시작하거나 나란한 짝이 있으면 벽의 줄이다 */
   const leaf = (k: number, v: number, free: boolean): boolean => {
     const z = follow(k, v);
     if (z === v) return false;
     if (of(z).some((q) => ((c) => !!c && apart(c.c, at(v)) <= thin)(arcAt(q)))) return true;
-    const tip = free && of(z).length === 1 ? byVertex.get(z) : undefined;
+    const tip = free && alone(z) ? byVertex.get(z) : undefined;
     return !!tip && !next.has(tip) && !led.has(tip) && facing(tip) === Infinity;
   };
   /** 문의 표시: 문짝이 달렸거나, 건너편 경첩을 중심으로 도는 호가 와 닿았다 */
@@ -265,7 +274,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
   };
 
   /** 다른 끝이 떠 있는 줄 */
-  const floats = (e: End): boolean => of(follow(e.i, e.v)).length === 1;
+  const floats = (e: End): boolean => alone(follow(e.i, e.v));
   /** 창짝처럼 벽의 줄이 아닌 것: 다른 끝이 떠 있거나, 벽 두께만 한 짧은 줄의 가운데에 닿았고 나란한 줄은 뒤로 더 뻗어 있다(behind까지) */
   const sash = (e: End, behind: number): boolean => {
     if (floats(e)) return true;
@@ -295,11 +304,14 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
     /** 막을 자리의 바깥으로 꺾여 나가는, 문짝이 아닌 줄 */
     const turns = (e: End, w: Vec2): boolean => leaving(e.v, w, COS30).some((k) => !leaf(k, e.v, true));
     const two = wide >= thin * (1 - 1e-6);
-    const face = ends.map(facing);
-    // 두 줄이면 둘 다 같은 자리에서 다시 시작해야 한다: 한 줄은 남의 줄과 우연히 맞을 수 있다. 휜 벽은 바깥 줄이 그만큼 더 간다
-    const even = slack + (a.c.kind === 'line' ? 0 : BEND * wide);
-    const across = Math.min(...(two ? face.filter((d, k) => face.some((x, j) => j !== k && Math.abs(x - d) <= even)) : face));
-    const hung = ends.some((e) => hinged(e, two));
+    // 두 줄이면 둘 다 비슷한 자리에서 다시 시작해야 한다: 한 줄은 남의 줄과 우연히 맞을 수 있다. 두 줄의 끝은 벽 두께까지 어긋날 수 있고, 휜 벽은 바깥 줄이 그만큼 더 간다
+    const even = slack + (a.c.kind === 'line' ? 1 : BEND) * wide;
+    let gap: number | undefined;
+    /** 건너편에서 다시 시작하는 자리까지. 도면의 모서리마다 묻게 되므로 쓸 때만 찾는다 */
+    const across = (): number => {
+      const face = gap === undefined ? ends.map(facing) : [];
+      return (gap ??= Math.min(...(two ? face.filter((d, k) => face.some((x, j) => j !== k && Math.abs(x - d) <= even)) : face)));
+    };
     /** 두 줄만으로 벽 끝이다 */
     let firm = false;
     if (two) {
@@ -312,7 +324,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
         while (j + 1 < ends.length && !drawn(ends[j]!, ends[j + 1]!.p)) j++;
         const [p, q] = [ends[i]!, ends[j]!];
         const glass = glazed(p.p, q.p, p, slack);
-        const sure = glass || across < Infinity || beside || hung;
+        const sure = glass || beside || across() < Infinity || ends.some((e) => hinged(e, two));
         if (!(turns(p, back(n)) && turns(q, n)) && (sure || !ends.every(floats))) {
           firm ||= sure;
           add(ends.slice(i, j + 1).map((e) => e.p), sure, ends.slice(i, j + 1));
@@ -337,7 +349,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
       /** 지나가는 줄이 열린 문짝 자신인지: 그 끝의 경첩이 이 자리보다 뒤에 있다 */
       const leaves = e.c.kind === 'line' && ([[on.v, u], [off.v, back(u)]] as const).some(([v, t]) => ((c) => !!c && dot(minus(c, q), t) <= slack)(hingeOf(v, t)));
       /** 두 끝이 다 떠 있는 줄(난간)은 벽의 면이 아니다 */
-      const rail = [on, off].every(({ v }) => ((x) => of(v).length === 1 && !!x && !next.has(x) && !led.has(x) && facing(x) === Infinity)(byVertex.get(v)));
+      const rail = [on, off].every(({ v }) => ((x) => alone(v) && !!x && !next.has(x) && !led.has(x) && facing(x) === Infinity)(byVertex.get(v)));
       if (drawn(e, q) || leaves || rail) continue;
       const glass = glazed(e.p, q, e, -slack);
       if (glass || !turns(e, back(w))) strips.push({ e, q, d: hit.d, ahead: on.d, glass, loose: (two ? [e] : ends).every((x) => sash(x, off.d)) });
@@ -347,7 +359,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number): Jamb[] {
     for (const { e, q, d, ahead, glass, loose } of !two && lit.length === 1 ? lit : strips) {
       // 바짝 붙은 줄들(마감선)은 함께 막는다
       const pts = two ? [e.p, q] : [...(e === a ? [...ends].reverse() : ends).map((x) => x.p), q];
-      const signs = ahead >= across - slack || firm;
+      const signs = firm || ahead >= across() - slack;
       const sure = (glass && !loose) || (signs && (two ? d <= cap / 4 : strips.length === 1 || lit.length === 1));
       if (!sure && glass && loose) later.push({ pts, z: follow(e.i, e.v), signs });
       else if (sure || signs || (!two && !loose && ahead >= wallAhead(e) - slack)) add(pts, sure, [e]);

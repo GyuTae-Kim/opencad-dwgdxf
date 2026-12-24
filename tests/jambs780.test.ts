@@ -74,6 +74,9 @@ const halfDisc = (r: number): number => (Math.PI * r * r) / 2;
 
 const WALLS: Row[] = [
   ['건너편에서 다시 시작하는 두 줄', DOOR, [1000, 1000], '46.640', `${BOTH} 막음2 전46.640`],
+  // 한 줄이 50 짧으면 막은 선이 비스듬해 0.05 × 0.2 ÷ 2가 방에 든다
+  ['두 줄의 끝이 50 어긋났다', [OUT, run([6000, 950], [6000, 0], [0, 0], [0, 4000], [6000, 4000], [6000, 1900]), RIGHT], [1000, 1000], '46.640', '40.185 막음2 전46.640'],
+  ['양쪽 벽 끝이 다 50 어긋났다', [OUT, run([6000, 950], [6000, 0], [0, 0], [0, 4000], [6000, 4000], [6000, 1950]), RIGHT], [1000, 1000], '46.640', '40.190 막음2 전46.640'],
   ['같은 문을 오른쪽 방에서', DOOR, [9000, 1000], '46.640', `${BOTH} 막음2 전46.640`],
   ['유리 한 줄', [CUT, IN, pane(-100)], [1000, 1000], '열림', '24.120 막음2'],
   ['유리 두 줄', [CUT, IN, pane(-80), pane(-120)], [1000, 1000], '열림', '24.096 막음2'],
@@ -151,6 +154,33 @@ describe('마구리 없이 끝난 두 줄 벽(780차)', () => {
   });
   it('측량 좌표(4,000,000쯤)에서도 같은 답이다', () => {
     expect(wrong([...WALLS, ...OTHERS, ...DOUBTS], [4_123_456.7, 2_345_678.9])).toEqual([]);
+  });
+  it('방이 많은 층에서도 그 방의 둘레만 본다(780차 검토)', () => {
+    // 4 × 3.5 m의 방 8 × 8개, 두께 200. 방마다 아랫벽에 폭 1200의 창 자리와 유리 한 줄, 가구 네모 넷
+    const parts: Part[] = [];
+    const caps: Part[] = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      const [x, y] = [i * 4200, j * 3700];
+      parts.push(run([x + 1000, y], [x, y], [x, y + 3500], [x + 1000, y + 3500]), run([x + 2200, y], [x + 4000, y], [x + 4000, y + 3500], [x + 2200, y + 3500]), pane(y - 100, x + 1000, x + 2200));
+      for (let k = 0; k < 4; k++) parts.push(box(x + 500 + 700 * k, y + 1500, x + 900 + 700 * k, y + 1900));
+      caps.push(run([x + 1000, y], [x + 1000, y - 200]), run([x + 2200, y], [x + 2200, y - 200]));
+    }
+    // 맨 아래 방들의 창 바깥과 맨 위 방들의 윗벽
+    parts.push(run([-200, -200], [33600, -200], [33600, 29600], [-200, 29600], [-200, -200]));
+    const look = (list: Part[], jambs: boolean): { a: string; pieces: number } => {
+      const doc = createNewDocument('metric');
+      put(doc, ...list.flatMap((f) => f(0, 0)));
+      const work = { boxes: 0, pieces: 0 };
+      const r = new QuickLook({ doc, gen: 0, picker: pickerOf(doc), view: [-3000, -3000, 36000, 32000], px: 5, tol: 0, ax: { x: 1, y: 0 }, work, ...(jambs ? { jambs: { cap: 400, all: false } } : {}) }, new Placed()).region({ x: 12600 + 200, y: 11100 + 500 });
+      return { a: r ? (r.a / 1e6).toFixed(3) : '열림', pieces: work.pieces };
+    };
+    const [shut, plain] = [look([...parts, ...caps], true), look([...parts, ...caps], false)];
+    // 14 + 창 자리의 절반 둘(1.2 × 0.1씩) − 가구 0.4 × 0.4 넷
+    expect([shut.a, plain.a]).toEqual(['13.600', '13.600']);
+    expect(shut.pieces).toBeLessThan(plain.pieces * 4);
+    const [open, bare] = [look(parts, true), look(parts, false)];
+    expect(open.a).toBe('13.600');
+    expect(open.pieces).toBeLessThan(bare.pieces * 1.2);
   });
   it('막을 틈과 함께: 문을 막으면 벽 끝은 둘레에 닿지 않는다', () => {
     expect([measure(DOOR, [1000, 1000], { gap: 900 }), measure(DOOR, [9000, 1000], { gap: 900 }), measure(DOOR, [1000, 1000], { gap: 800 })]).toEqual(['24.000 틈1', '16.000 틈1', `${BOTH} 막음2 전46.640`]);
