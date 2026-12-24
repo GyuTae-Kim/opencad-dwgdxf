@@ -5,6 +5,7 @@
  * 그 파일 자신의 afterAll 고리들 뒤에 돈다. node 환경 파일은 건드리지 않는다.
  * 아무 일 없이 오래 기다리는 시험을 알리고 막는다(tests/idle-wait.ts).
  */
+import './fast-dom';
 import { afterAll, afterEach } from 'vitest';
 import { yieldToEventLoop } from './event-loop';
 import { installFileEndTimers } from './file-end-timers';
