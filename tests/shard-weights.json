@@ -275,6 +275,7 @@
   "tests/app/roompast779.test.ts": 5400,
   "tests/app/roomrule778.test.ts": 3650,
   "tests/app/rooms777.test.ts": 1350,
+  "tests/app/roomturn781.test.ts": 9850,
   "tests/app/roundtrip620.test.ts": 437,
   "tests/app/roundtrip621.test.ts": 666,
   "tests/app/samevalue714.test.ts": 1455,

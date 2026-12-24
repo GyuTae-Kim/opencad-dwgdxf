@@ -56,10 +56,12 @@ describe('낮은 화면의 명령행 — 자리', () => {
     expect(r.get('.cmdline')?.get('display')).toBe('grid');
     expect([r.get('.cmdline')?.get('bottom'), r.get('.cmdline')?.get('left'), r.get('.cmdline')?.get('width'), r.get('.cmdline')?.get('transform')]).toEqual(['0', '0', '100%', 'none']);
     expect(r.get('.cmd-row')?.get('display')).toBe('contents');
-    expect(r.get('.cmd-history')?.get('grid-column')).toBe('1 / 3');
+    // 기록은 자리를 적지 않아 첫 칸이고, 그 오른쪽이 입력 칸이다(781차)
+    expect([r.get('.cmd-history')?.get('grid-column'), r.get('.cmd-input')?.get('grid-area')]).toEqual([undefined, '1 / 2']);
     expect(r.get('.cmd-keys')?.get('grid-area')).toBe('1 / 3 / 3');
-    // 물음이 없으면 기록과 입력 칸이 한 줄
-    expect(r.get('.cmd-prompt[hidden] + .cmd-input')?.get('grid-area')).toBe('1 / 3');
+    // 기록과 입력 칸이 한 줄. 물음이 없으면 입력 칸을 넓힌다
+    const width = (k: string): number => Number.parseInt(r.get(k)!.get('width')!, 10);
+    expect(width('.cmd-prompt[hidden] + .cmd-input')).toBeGreaterThan(width('.cmd-input'));
     // 그때 입력 칸은 오른쪽이고 후보 목록도 그 위에 뜬다(목록은 .cmd-row 바로 뒤)
     const sugg = r.get('.cmd-row:has(> .cmd-prompt[hidden]) + .cmd-suggest');
     expect([sugg?.get('right'), sugg?.get('left')]).toEqual(['0', 'auto']);
@@ -71,8 +73,9 @@ describe('낮은 화면의 명령행 — 자리', () => {
     const p = r.get('.cmd-prompt');
     expect(p?.get('max-width')).toBe('none');
     for (const k of ['overflow', 'text-overflow', 'max-height', 'height', 'white-space', 'display']) expect(p?.get(k), k).toBeUndefined();
-    // 186 = 입력 60 + 칸 틈 6·6 + 단추 묶음 112(Enter 58·틈 4·✕ 44·오른쪽 여백 6 — 잰 값) + 2
-    expect(r.get('.cmdline')?.get('grid-template-columns')).toBe('fit-content(calc(100% - 186px)) minmax(60px, 1fr) auto');
+    // 781차: 입력 칸은 기록의 오른쪽이고, 물음은 단추의 왼쪽을 모두 쓴다
+    expect(r.get('.cmdline')?.get('grid-template-columns')).toBe('minmax(0, 1fr) auto auto');
+    expect([r.get('.cmd-input')?.get('grid-area'), p?.get('grid-area'), r.get('.cmd-keys')?.get('grid-area')]).toEqual(['1 / 2', '2 / 1 / 3 / 3', '1 / 3 / 3']);
   });
 
   it('지난 기록 줄은 display:none이 아니라 1px로 접어 화면 낭독기의 기록에 남고, 펴면 규칙이 걸리지 않는다', () => {
@@ -147,5 +150,29 @@ describe('낮은 화면의 명령행 — 기록 펴기', () => {
     window.innerHeight = 844;
     cmd.keepEnd();
     expect(hist.scrollTop).toBe(507);
+  });
+
+  it('붙인 끝 줄의 글이 번역되어 길어져도 맨 아래를 보인다(781차)', async () => {
+    const { cmd, hist } = line();
+    // 줄 하나가 글 20자마다 17px. 칸은 50px
+    let top = 0;
+    const full = () => [...hist.children].reduce((n, e) => n + 17 * Math.ceil(e.textContent!.length / 20), 0);
+    Object.defineProperty(hist, 'clientHeight', { get: () => 50 });
+    Object.defineProperty(hist, 'scrollHeight', { get: () => Math.max(50, full()) });
+    Object.defineProperty(hist, 'scrollTop', { get: () => top, set: (n: number) => (top = Math.max(0, Math.min(n, Math.max(50, full()) - 50))) });
+    // 화면 번역처럼 붙은 줄의 글을 나중에 바꾼다
+    let text = '짧은 줄';
+    const ob = new MutationObserver(() => hist.lastElementChild!.textContent !== text && (hist.lastElementChild!.textContent = text));
+    ob.observe(hist, { childList: true });
+    const print = async (as: string): Promise<number> => {
+      text = as;
+      cmd.print('짧은 줄');
+      await Promise.resolve();
+      await Promise.resolve();
+      return top;
+    };
+    for (let i = 0; i < 3; i++) await print('짧은 줄');
+    expect([top, await print('a line that became much longer once translated')]).toEqual([1, 52]);
+    ob.disconnect();
   });
 });

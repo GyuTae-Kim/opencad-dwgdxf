@@ -197,7 +197,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/filecmds-export.ts': 1,
       // 779차: 방 면적표가 앞 목록을 찾았다는 명령행 줄(찍은 때 그대로) · 판의 앞 목록 띠의 때와 늘고 준 백분율(판이 languagechange에서 다시 그린다)
       'app/roomcmd.ts': 1,
-      'app/roompanel.ts': 2,
+      // + 781차: 앞 판을 몇 도 돌려 견줬는지(같은 띠라 함께 다시 그린다. 명령행 줄은 찍은 때 그대로)
+      'app/roompanel.ts': 3,
       // 큰 파일 알림(relangToasts)·탭 풀이 글·최근 문서(relang)·열기 안내 상자 이름 줄(relang)·도면 정보(대화 상자)
       // + 484차: 켜 둔 채 자정을 넘긴 최근 문서 때 글 다시 쓰기(relang이 부르는 refreshRecent가 줄을 새로 그리고 그 시계를 다시 건다 — 새 언어 꼴로)
       'app/ui/shell.ts': 6,

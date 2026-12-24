@@ -205,6 +205,41 @@ describe('어느 목록을 쓸지', () => {
     await start(h);
     expect(band()).toContain('같은 모양의 평면이 여러 곳에 있습니다');
   });
+  /** 점마다 옮긴 새 판을 연다. deg = 이름 글의 각 */
+  async function remade(at: (x: number, y: number) => [number, number], deg: number): Promise<Home> {
+    document.body.replaceChildren();
+    const h = await open((d) => {
+      draw()(d);
+      for (const e of d.blocks.get(MODEL_SPACE)!.entities as unknown as (Record<string, { x: number; y: number } | undefined> & { type: string; verts: Float64Array; rotation: number })[]) {
+        for (const p of [e.start, e.end, e.insert]) if (p) [p.x, p.y] = at(p.x, p.y);
+        if (e.type === 'LWPOLYLINE') for (let i = 0; i < e.verts.length; i += 3) [e.verts[i], e.verts[i + 1]] = at(e.verts[i]!, e.verts[i + 1]!);
+        if (e.type === 'TEXT') e.rotation = (deg * Math.PI) / 180;
+      }
+    }, VIEW);
+    h.st.saveName = '평면도_v2.dwg';
+    home = h;
+    await start(h);
+    return h;
+  }
+  it('돌아간 새 판은 묻지 않고 돌려 견주고, 몇 도 돌렸는지 판과 명령행에 적는다(781차)', async () => {
+    await first();
+    const h = await remade((x, y) => [-y, x], 90);
+    const told = '앞 판을 시계 반대 방향으로 90° 돌려 견줬습니다.';
+    expect([rows(h), band().includes(told), band().includes('도면이 옮겨져'), h.out().includes(told)]).toEqual([V2['그대로']!.want, true, false, true]);
+    const [c, n] = [Math.cos(-0.2), Math.sin(-0.2)];
+    const tilted = await remade((x, y) => [x * c - y * n + 7000, x * n + y * c], (-0.2 * 180) / Math.PI);
+    // -0.2 rad = -11.459°. 견주는 앞 목록은 바로 앞에 잰 90° 판이다
+    expect([rows(tilted), band().includes('앞 판을 시계 방향으로 101.46° 돌려 견줬습니다.')]).toEqual([V2['그대로']!.want, true]);
+  });
+  it('거울로 뒤집힌 새 판은 묻는 자리와, 쓴다고 한 뒤의 띠에 따라가지 않은 까닭을 적는다(781차)', async () => {
+    await first();
+    const h = await remade((x, y) => [-x, y], 0);
+    const why = '도면이 거울처럼 뒤집힌 것으로 보입니다. 뒤집힌 판의 방은 따라가지 않습니다.';
+    expect([listOf(h).rooms.length, band().includes(why), band().includes('다른 도면일 수 있습니다')]).toEqual([0, true, false]);
+    await tap('이 목록 쓰기');
+    // 맞는 방 하나를 따라 옮긴 자리에서 쟀어도, 따라가지 않았다면서 따라갔다고 하지 않는다
+    expect([listOf(h).rooms.length, band().includes(why), listOf(h).past!.to.x !== 0, band().includes('도면이 옮겨져')]).toEqual([4, true, true, false]);
+  });
   it('이름도 지문도 다르면 직접 골라 쓰고, 기록을 지울 수 있다', async () => {
     await first();
     const h = await see('전혀 다른 이름.dwg');

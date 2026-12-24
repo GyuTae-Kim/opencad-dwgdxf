@@ -6,7 +6,8 @@
  * 바로 쓴다. 이름이 똑같으면 이 도면의 기록이고, 아니면 앞 판이다. 하나만 맞으면 까닭을 적어 묻는다. 도면의 지문만 같고 내용이 다르면(한 템플릿에서 나온 도면) 묻지 않는다.
  *
  * 어디에서 잴지: 제자리에서 맞지 않으면 도면이 옮겨졌거나 단위가 바뀐 것인지 본다. 이름 글들이 함께 옮겨진 만큼과 도면 범위의 구석을 맞춘 만큼을 후보로 삼아
- * 표본의 방을 재어 보고 가장 많이 맞는 것을 고른다. 도면 전체가 함께 옮겨진 것이 아니거나 같은 모양의 평면이 여럿이면 묻는다. 돌린 도면은 따라가지 않는다
+ * 표본의 방을 재어 보고 가장 많이 맞는 것을 고른다. 도면 전체가 함께 옮겨진 것이 아니거나 같은 모양의 평면이 여럿이면 묻는다.
+ * 그렇게도 맞지 않으면 도면이 돌아간 것인지 본다(roomturn.ts — 781차). 돌아간 듯한데 어느 각인지 알 수 없으면 따라가지 않고 그렇다고 말한다
  */
 import { INSUNITS_NAMES } from '../core/units';
 import { MODEL_SPACE, tableKey } from '../core/model';
@@ -15,10 +16,11 @@ import type { DocState } from './docstate';
 import { uiText } from './i18n-text';
 import type { Measured, Room, RoomList, Rooms } from './roomcmd';
 import { type KeptList, type KeptRoom, STAY, type Shift, keptLists, kinFile, markOf, sameFile, sliced } from './roomkeep';
-import { type NowRoom, nameKey, overlap, planOf, sameShape, shapeOf, shiftBox, shiftPt } from './roompast';
+import { type NowRoom, facing, nameKey, overlap, planOf, sameShape, shapeOf, shiftBox, shiftPt } from './roompast';
 import { SHEET_WORDS, deepPoints, pickName, twinsOf, within } from './rooms';
 import { isPlain, plainRule } from './roomrule';
-import { textsIn } from './roomtext';
+import { type PlacedText, textsIn } from './roomtext';
+import { type Asked, type Seen, type Turned, findTurn, spread } from './roomturn';
 import type { Picker } from './pick';
 import type { Pt } from './view';
 
@@ -32,7 +34,10 @@ export interface Offer {
   /** 이 도면의 기록인지. 아니면 앞 판이나 다른 도면의 것 */
   own: boolean;
   why: Why | null;
+  /** 돌아가거나 뒤집힌 판으로 보이지만 따라가지 않은 까닭 */
+  lost?: Lost;
 }
+export type Lost = 'vague' | 'flip';
 interface Trial {
   to: Shift;
   space: string;
@@ -42,6 +47,7 @@ interface Trial {
   doubt: 'part' | 'twin' | null;
   /** 제자리에서 모두 그대로다 */
   all?: true;
+  lost?: Lost;
 }
 
 /** 견주어 볼 방의 수 */
@@ -50,8 +56,7 @@ const SAMPLE = 16;
 const PROBE = 5;
 /** 이름은 다르고 지문만 같은 목록 가운데 옮긴 자리까지 볼 수: 한 템플릿에서 나온 도면은 지문이 모두 같다 */
 const TRIES = 4;
-const spread = <T>(list: readonly T[], most: number): T[] => (list.length <= most ? [...list] : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)]!));
-const nowOf = (m: Measured): Omit<NowRoom, 'drawn'> => shapeOf(m.region, m.cover);
+const nowOf = (m: Measured): Omit<NowRoom, 'drawn'> => shapeOf(m.region, m.cover, m.turned);
 const mmOf = (code: number): number | null => INSUNITS_NAMES[code]?.mm ?? null;
 const nearTo = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
 
@@ -89,7 +94,7 @@ function wholeMoved(t: Shift, was: Box | null, now: Box | null): boolean {
 }
 
 /** 도면에 적힌 이름 글의 자리들. 한 번 찾는 동안 여러 목록이 함께 쓴다(공간마다 하나) */
-type Names = Map<string, { c: Pt; h: number }[]>;
+type Names = Map<string, PlacedText[]>;
 function namesOf(st: DocState, picker: Picker, now: Box): Names {
   const out: Names = new Map();
   for (const x of textsIn(st.doc, picker, now)) {
@@ -159,6 +164,8 @@ interface Rated {
   all: boolean;
   /** 모양 그대로인 방이 절반은 되는지 */
   kept: boolean;
+  /** 모양과 이름이 모두 그대로인 방의 수 */
+  both: number;
   /** 조금 비켜난 후보를 바로잡은 자리 */
   near: Shift | null;
 }
@@ -191,7 +198,7 @@ async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = new Map<
     return out;
   };
   const rate = async (t: Shift): Promise<Rated> => {
-    let [score, found, shapes, all] = [0, 0, 0, true];
+    let [score, found, shapes, both, all] = [0, 0, 0, 0, true];
     let near: Shift | null = null;
     for (const [i, k] of some.entries()) {
       // 하나도 맞지 않는 자리는 끝까지 재지 않는다
@@ -210,18 +217,41 @@ async function tryStay(rooms: Rooms, l: RoomList, rec: KeptList, memo = new Map<
       // 꼭 맞는 모양 하나가 이름 셋보다 조금 무겁다: 이름 글은 벽을 따라 함께 옮겨 다닌다
       score += (shape ? 31 : 0) + (named ? 10 : 0);
       if (shape) shapes++;
+      if (shape && named !== false) both++;
       if (named || (shape && named === null)) found++;
       if ((k.ok && !shape) || named === false) all = false;
     }
-    return { t, score, found: found / some.length, all, kept: 2 * shapes >= some.filter((k) => k.ok).length, near };
+    return { t, score, found: found / some.length, all, kept: 2 * shapes >= some.filter((k) => k.ok).length, both, near };
   };
   const stay = await rate(STAY);
-  return { rec, space, stay, settle: () => settle(rec, space, now, stay, () => shifts(st, rec, now, names).slice(1), rate) };
+  const turn = (flat: number): Promise<Turned> => {
+    const [a, b] = [mmOf(rec.ins), mmOf(st.units.insunits)];
+    const look: Asked['look'] = (k, p, t) => {
+      const picker = rooms.picker(st, space, vpOf(st, k.vp)) ?? base;
+      const m = rooms.look({ st, rule: ruleFor(rec, t), unit: unitFor(st, rec) }, picker)(p, shiftBox(t, k.box));
+      return typeof m === 'string' ? null : ({ ...nowOf(m), drawn: rooms.nameIn(l, m, picker, k.isle ?? rec.rule.isles, p)?.text ?? '', inside: m.inside } satisfies Seen);
+    };
+    return findTurn({ rooms: rec.rooms, some, names: names(), scales: [...new Set([1, a !== null && b !== null ? a / b : 1])], was: rec.bounds, now, look, flat, pause });
+  };
+  return { rec, space, stay, settle: () => settle(rec, space, now, stay, () => shifts(st, rec, now, names).slice(1), rate, turn) };
 }
 
-/** 제자리와 옮긴 자리들 가운데 어디에서 잴지 */
-async function settle(rec: KeptList, space: string, now: Box | null, stay: Rated, moves: () => Shift[], rate: (t: Shift) => Promise<Rated>): Promise<Trial> {
+/** 제자리와 옮긴 자리들 가운데 어디에서 잴지. 어느 자리에서도 방의 절반이 그대로가 아니면 돌아간 자리를 본다 */
+async function settle(rec: KeptList, space: string, now: Box | null, stay: Rated, moves: () => Shift[], rate: (t: Shift) => Promise<Rated>, turn: (flat: number) => Promise<Turned>): Promise<Trial> {
   if (stay.all) return { to: STAY, space, found: stay.found, doubt: null, all: true };
+  const seen = [stay];
+  const flat = await settleFlat(rec, space, now, stay, moves, async (t) => {
+    const r = await rate(t);
+    seen.push(r);
+    return r;
+  });
+  if (seen.some((r) => r.kept && r.found >= 0.5)) return flat;
+  const got = await turn(seen.reduce((m, r) => Math.max(m, r.both), 0));
+  return got === null ? flat : typeof got === 'string' ? { ...flat, lost: got } : { ...got, space, doubt: null };
+}
+
+/** 돌리지 않은 자리들 가운데 */
+async function settleFlat(rec: KeptList, space: string, now: Box | null, stay: Rated, moves: () => Shift[], rate: (t: Shift) => Promise<Rated>): Promise<Trial> {
   const tries = moves();
   const others = [];
   for (const t of tries) others.push(await rate(t));
@@ -271,7 +301,7 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
   const weigh = async ({ rec, settle }: Try, near: boolean): Promise<Offer | null> => {
     const q = await settle();
     const hit = q.found >= 0.5;
-    const offer = { rec, to: q.to, space: q.space, own: ownList(st, rec, q) };
+    const offer = { rec, to: q.to, space: q.space, own: ownList(st, rec, q), ...(q.lost ? { lost: q.lost } : {}) };
     if (hit && near && !q.doubt) return { ...offer, why: null };
     if (hit || near) doubts.push({ ...offer, why: !hit ? 'name' : near ? q.doubt : 'mark' });
     return null;
@@ -306,7 +336,7 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
 }
 
 /** 간직한 목록의 방들을 지금 도면으로 다시 잰다. 제자리에서 모두 같으면 true */
-export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own }: Offer): Promise<boolean> {
+export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lost }: Offer): Promise<boolean> {
   const { st } = l;
   /** 묻는 동안 누른 방 */
   const mine = l.space === space ? l.rooms : [];
@@ -315,7 +345,7 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own }: 
   // 벽 끝을 막을지 고를 수 없던 때의 목록은 지금의 처음 값으로 잰다. 그래서 달라진 방은 그렇다고 적는다(roompast.ts)
   if (isPlain(l.rule)) l.rule = { ...ruleFor(rec, to), ...(rec.rule.ends === 'old' ? { ends: plainRule().ends } : {}) };
   const { name, time, ins, unit, rule } = rec;
-  const past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to });
+  const past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to, ...(lost ? { lost } : {}) });
   if (own) l.kept = rec;
   l.sel = l.cleared = null;
   l.notes = new Map();
@@ -404,7 +434,7 @@ function locate(rooms: Rooms, l: RoomList, r: Room, was: KeptRoom, t: Shift): Hi
       continue;
     }
     const drawn = nameAt(rooms, l, r, picker, m, p);
-    const [shape, { union, small }] = [sameShape(was, nowOf(m), t), overlap(at, m.cover)];
+    const [shape, { union, small }] = [sameShape(was, nowOf(m), t), overlap(...facing(was.box, m, t))];
     const named = want !== '' && drawn === want;
     // 이름은 앞 방의 자리와 절반 넘게 겹칠 때 가장 무겁다: 「객실」이 이어진 곳에서는 벽이 옮겨져 걸친 옆방의 이름도 같다
     const near = small > 0.5;
@@ -446,7 +476,7 @@ function fill(rooms: Rooms, l: RoomList, r: Room, was: KeptRoom, t: Shift, { bes
     // 방 안의 기둥이나 가구는 나뉜 방이 아니다
     if (m.inside(q) || m.rings.slice(1).some((ring) => within(ring, q))) continue;
     const n = look(q, at);
-    if (typeof n === 'string' || n.region.a > whole || overlap(at, n.cover).small < 0.9) continue;
+    if (typeof n === 'string' || n.region.a > whole || overlap(...facing(was.box, n, t)).small < 0.9) continue;
     r.rest = clearOf(n, q);
     return;
   }
