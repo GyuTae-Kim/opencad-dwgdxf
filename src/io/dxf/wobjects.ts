@@ -93,7 +93,7 @@ function layout(w: TagOut, pl: PlannedLayout): void {
   w.p3(13, l.ucsOrigin);
   w.p3(16, l.ucsXAxis);
   w.p3(17, l.ucsYAxis);
-  w.t(76, 0);
+  w.t(76, l.ucsOrtho ?? 0);
   w.t(330, pl.block.recH);
   w.h(331, l.viewport);
   writeXData(w, pl.obj?.xdata);

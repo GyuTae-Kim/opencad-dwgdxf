@@ -17,7 +17,7 @@ import { DIM_VAR_CODES } from '../../core/dimvars';
 import { ucsElevationOf, viewProjectionRead, viewRenderModeOf } from '../../core/finalize';
 import type { DxfRecord } from './records';
 import { readLayerXData, readStyleXData } from '../recxdata';
-import { DEG, Tags, handle, int, name, num, parseXData, plain, str } from './tagutil';
+import { DEG, Tags, handle, int, name, num, parseXData, plain, readLighting, str } from './tagutil';
 
 /** 표 레코드의 공통 부분과 나머지 태그 */
 function split(rec: DxfRecord): { base: TableRecordBase; tags: Tags } {
@@ -108,6 +108,7 @@ function layer(rec: DxfRecord): Layer {
     transparency: 255,
   };
   if (t.has(390)) l.plotStyle = handle(t.str(390));
+  if (t.has(347)) l.material = handle(t.str(347));
   readLayerXData(l);
   return l;
 }
@@ -197,6 +198,7 @@ function dimStyle(rec: DxfRecord, handles: Map<number, string>): DimStyle {
 
 function vport(rec: DxfRecord): VPortRecord {
   const { base, tags: t } = split(rec);
+  const lighting = readLighting(t);
   const p = (c: number, dx = 0, dy = 0) => {
     const q = t.point(c, { x: dx, y: dy, z: 0 });
     return { x: q.x, y: q.y };
@@ -220,6 +222,7 @@ function vport(rec: DxfRecord): VPortRecord {
     ...(t.int(77) ? { snapStyle: t.int(77) } : {}),
     ...(t.int(78) ? { snapIsoPair: t.int(78) } : {}),
     ...(t.num(50) ? { snapAngle: t.num(50) * DEG } : {}),
+    ...(lighting ? { lighting } : {}),
   };
 }
 

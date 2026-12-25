@@ -1697,6 +1697,14 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 여러 도면을 내보내기 전에 한꺼번에 점검하기(CHECKSET, 793차 — 리드가 정함):
+  도면 하나에서 읽기는 `src/edit/check/facts.ts`(워커의 `check`), 손으로 적은 치수의 글은 `dimtext.ts`의 `judge`(글과 수만 봄), 뷰포트가 비었는지는 `viewed.ts`, 그림은 `sheet.ts`(구름과 번호를 놓는 셈은 791차의 `compare/diffsheet.ts`에서 나눈 `markSheet`).
+  다른 도면과 견주어야 아는 것(번호 · 빈 칸 · 다른 값 · 축척 · 참조 · 글꼴 · 표준)은 `src/app/checkset.ts`의 `gather`: 갈래나 칸을 바꾸면 다시 읽지 않고 이것만 다시 함. 창은 `checkset-ui.ts`, PDF는 `checksetpdf.ts`(비교 PDF와 함께 쓰는 것은 `setpdf.ts`). 용지와 뷰포트의 셈은 `paperinfo.ts`로 나눠 화면과 워커가 함께 씀.
+  `judge`를 고치면 견줄 값의 첫째(실제 값)와 나머지(맞는 것으로 봐 줄 값)를 섞지 말 것: 범위와 이상 · 이하를 나머지 값으로 보면 틀린 글을 맞다고 함(이번에 그랬음).
+  되풀이는 `tests/checkset793.test.ts` · `tests/app/checkset793.test.ts`가 막음.
+  남은 것(다음 후보): 점검할 갈래와 표준 도면을 저장해 다시 쓰기, 글로 적은 표제란 읽기, 배치에서 바뀐 것을 구름으로 · 해치와 특성까지 비교할지 고르기 · 글과 자리가 함께 바뀐 문자를 한 줄로(791차에서 넘어옴).
+- [x] 저장하면 뷰포트의 기본 조명 · 배치의 UCS 직교 유형 · 도면층의 재질이 바뀌던 것(793차 — 리드가 찾음): 읽은 값을 `core/model.ts`의 `lighting` · `ucsOrtho` · `material`에 두고 그대로 적음. 되풀이는 `tests/dwg/keep793.test.ts`가 막음.
+  남은 것: 뷰포트의 주 격자 간격(61) · UCS 유형(79) · 고도(146)는 읽지 않고 상수로 적음. 재질 객체는 DXF와 DWG 사이를 옮기지 않음.
 - [x] 여러 도면의 표제란을 한 표에서 고치기(TITLESET, 792차 — 리드가 정함):
   읽기는 `src/edit/batch/titles.ts`(표제란 짐작은 `guessTitles`), 넣기는 790차의 `apply.ts`에 칸마다의 값(`cells`)과 고른 자리(`only`)를 더한 것, 다시 읽어 확인하기는 `check.ts`(791차의 `compareSpaces`). 글 자리는 `job.ts`의 `placeKey`(핸들과 몇째 속성인지)로 가리킴. 모두 워커의 `titles` · `batch`(`sure`)에서 돎.
   표 · CSV · 차례는 `src/app/titleset.ts`, 창은 `titleset-ui.ts`. 글이 바뀌면 다시 짓는 객체를 더하면 `check.ts`의 `rebuilt`에도 더할 것: 빠지면 멀쩡한 도면을 내지 않음(이번에 치수와 표가 그랬음).

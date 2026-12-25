@@ -6,6 +6,7 @@
 import type {
   AcisEntity,
   AttribEntity,
+  DefaultLighting,
   DimensionEntity,
   Entity,
   EntityBase,
@@ -32,7 +33,7 @@ import type {
 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { ACI_RGB, cadColorToRaw, nearestAci } from '../../core/color';
-import { viewportShadePlotOf } from '../../core/finalize';
+import { PLAIN_LIGHTING, viewportShadePlotOf } from '../../core/finalize';
 import { lwCount, lwHasWidths, vertCount } from '../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyIsFaceRecord, polyLoc, polyStartWidth, polyTangent, polyX, polyY, polyZ } from '../../core/polyverts';
 import { clampedKnots } from '../../geom/curves';
@@ -1248,12 +1249,7 @@ function writeViewport(w: TagOut, e: ViewportEntity): void {
   if (ver >= 1018) w.t(170, viewportShadePlotOf(e.shadePlotMode));
   if (ver >= 1021) {
     w.t(61, 5);
-    w.t(292, 1);
-    w.t(282, 1);
-    w.t(141, 0);
-    w.t(142, 0);
-    w.t(63, 250);
-    w.t(421, 3355443);
+    writeLighting(w, e.lighting);
   }
 }
 
@@ -1654,4 +1650,15 @@ function oleRaw(raw: RawTag[], a: Vec3, b: Vec3): RawTag[] {
     const p = t.code % 10 === 0 ? a : b;
     return { code: t.code, value: axis === 0 ? p.x : axis === 1 ? p.y : p.z };
   });
+}
+
+/** VIEWPORT·VPORT의 기본 조명(R2007+ — 793차): 읽은 값, 없으면 새 뷰포트의 값 */
+export function writeLighting(w: TagOut, l: DefaultLighting = PLAIN_LIGHTING): void {
+  w.t(292, l.on ? 1 : 0);
+  w.t(282, l.type);
+  w.t(141, l.brightness);
+  w.t(142, l.contrast);
+  w.t(63, l.ambient.aci);
+  if (l.ambient.rgb !== undefined) w.t(421, l.ambient.rgb & 0xffffff);
+  if (l.ambient.name) w.t(431, l.ambient.name);
 }

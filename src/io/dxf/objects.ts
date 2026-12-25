@@ -166,6 +166,9 @@ function layout(rec: DxfRecord): LayoutObject {
   l.ucsOrigin = t.point(13, undefined, s);
   l.ucsXAxis = t.point(16, { x: 1, y: 0, z: 0 }, s);
   l.ucsYAxis = t.point(17, { x: 0, y: 1, z: 0 }, s);
+  // UCS 직교 유형(793차): 플롯 설정의 76(음영 플롯)과 다른 칸이다
+  const ortho = t.int(76, 0, s);
+  if (ortho >= 1 && ortho <= 6) l.ucsOrtho = ortho;
   l.blockRecord = handle(t.str(330, '', s));
   if (t.find(331, s) >= 0) l.viewport = handle(t.str(331, '', s));
   l.plot = plotSettings(t);

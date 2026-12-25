@@ -54,7 +54,7 @@ import { ACI_RGB, nearestAci, rawColorToCad } from '../../core/color';
 import { viewportShadePlotOf } from '../../core/finalize';
 import { decodeCadEscapes } from '../../core/codepage';
 import type { DxfRecord, TagValue } from './records';
-import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, str } from './tagutil';
+import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, readLighting, str } from './tagutil';
 import { parseArcAlignedText } from './arctext';
 import { applyMviewXData } from '../mview';
 import { applyMTextSaveXData } from '../dwg/xdata';
@@ -1608,6 +1608,8 @@ function viewport(c: Common): ViewportEntity {
   // 음영 플롯 방식 170(228차): 1~3만 둔다(0·범위 밖은 쓰기가 0으로 써서 칸이 없어도 같다)
   const shade = viewportShadePlotOf(t.int(170));
   if (shade) e.shadePlotMode = shade;
+  const lighting = readLighting(t);
+  if (lighting) e.lighting = lighting;
   // R12는 보기 정보(12·45 등)를 쓰지 않고 ACAD 확장 자료 "MVIEW"에 둔다. 동결 도면층은 이름이다
   if (!t.has(12) && !t.has(45)) applyMviewXData(e, (v) => v);
   return e;

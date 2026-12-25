@@ -1,8 +1,9 @@
 /** 쓰기 공용: 확장 자료(EED)와 색 */
-import type { CadColor, XData, XDataItem } from '../../../core/model';
+import type { CadColor, DefaultLighting, XData, XDataItem } from '../../../core/model';
 import { tableKey } from '../../../core/model';
 import { R2004, R2007 } from '../version';
-import type { WColor } from './bitwriter';
+import { PLAIN_LIGHTING } from '../../../core/finalize';
+import type { BitWriter, WColor } from './bitwriter';
 import { nearestAci } from '../color';
 import type { WCtx } from './context';
 import type { EedOut } from './objwriter';
@@ -58,4 +59,13 @@ export function wcolor(ctx: WCtx, c: CadColor | undefined, transparency?: number
   }
   if (transparency !== undefined && transparency !== -1) out.transparency = transparency;
   return out;
+}
+
+/** VIEWPORT·VPORT의 기본 조명(R2007+ — 793차): 읽은 값, 없으면 새 뷰포트의 값 */
+export function writeLighting(d: BitWriter, ctx: WCtx, l: DefaultLighting | undefined): void {
+  d.B(l ? l.on : 1);
+  d.RC(l?.type ?? 1);
+  d.BD(l?.brightness ?? 0);
+  d.BD(l?.contrast ?? 0);
+  d.CMC(l && l.ambient !== PLAIN_LIGHTING.ambient ? wcolor(ctx, l.ambient, undefined, true) : { index: 0, rgb: 0x333333 });
 }

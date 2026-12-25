@@ -26,7 +26,7 @@ import { SPLINE_FIT_METHOD, dwgSplinePlan } from '../splineflags';
 import { annoDimWriteXData, ctxRecordsOf } from '../../annoscale';
 import type { PBlock, PEnt, WCtx } from './context';
 import { HARD_OWNER, HARD_PTR, SOFT_PTR, type EntCommonOut, type ObjWriter } from './objwriter';
-import { eedOf, wcolor } from './common';
+import { eedOf, wcolor, writeLighting } from './common';
 import { mtextSaveXDataForR2000, roundTripColorApplied, roundTripXDataForR2000, withoutRoundTripXData } from '../xdata';
 import { viewportFlagsR2000, withoutMviewXData } from '../../mview';
 import { lwIndex } from './util';
@@ -1542,13 +1542,7 @@ export class EntityWriter {
     d.BS(0);
     // 음영 플롯 방식(DXF 170 — 228차, 없거나 참조서 범위 밖이면 전처럼 0)
     if (ver >= R2004) d.BS(viewportShadePlotOf(e.shadePlotMode));
-    if (ver >= R2007) {
-      d.B(1);
-      d.RC(1);
-      d.BD(0);
-      d.BD(0);
-      d.CMC({ index: 0, rgb: 0x333333 });
-    }
+    if (ver >= R2007) writeLighting(d, ctx, e.lighting);
     for (const f of frozen) hd.H(ver >= R2004 ? SOFT_PTR : HARD_PTR, f);
     hd.H(SOFT_PTR, ctx.ref(e.clipBoundary));
     if (ver === R2000) hd.H(HARD_PTR, 0);

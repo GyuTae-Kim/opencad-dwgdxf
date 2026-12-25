@@ -340,6 +340,8 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       'src/app/batch-ui.ts': 1,
       // 791차: 여러 도면 비교의 끝낸 몫 — 위와 같다
       'src/app/compareset-ui.ts': 1,
+      // 793차: 여러 도면 점검의 끝낸 몫 — 위와 같다
+      'src/app/checkset-ui.ts': 1,
       // 792차: 표제란 고치기의 끝낸 몫 — 위와 같다
       'src/app/titleset-ui.ts': 1,
     });

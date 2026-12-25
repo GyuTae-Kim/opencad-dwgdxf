@@ -25,8 +25,9 @@ export interface BatchFile {
 
 export interface Gathered {
   files: BatchFile[];
-  /** 도면이 아니라 뺀 파일의 수 */
+  /** 도면이 아니라 뺀 파일의 수와 이름 */
   other: number;
+  rest: string[];
   /** 읽지 못한 ZIP의 이름 */
   bad: string[];
 }
@@ -37,13 +38,16 @@ const split = (path: string): { folder: string; name: string } => ((i) => ({ fol
 
 /** 고르거나 끌어 놓은 것에서 도면을 모은다. path = 폴더째 고른 파일의 폴더부터의 경로 */
 export async function gather(list: readonly { file: File; path: string }[]): Promise<Gathered> {
-  const out: Gathered = { files: [], other: 0, bad: [] };
+  const out: Gathered = { files: [], other: 0, rest: [], bad: [] };
   const take = (path: string, size: number, arrayBuffer: () => Promise<ArrayBuffer>): void => {
     const { folder, name } = split(path);
     // macOS가 묶음에 함께 넣는 숨은 파일
     if (name.startsWith('.') || /(?:^|\/)__MACOSX(?:\/|$)/.test(folder)) return;
     if (DRAWING.test(name)) out.files.push({ name, folder, size, arrayBuffer });
-    else out.other++;
+    else {
+      out.other++;
+      out.rest.push(name);
+    }
   };
   for (const { file, path } of list) {
     if (!/\.zip$/i.test(file.name)) {

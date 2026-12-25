@@ -346,6 +346,7 @@ const MAIN: Readonly<Record<string, number>> = {
   'save:없음': 1, // 요청 — 결과는 워커가 옮김
   'build:없음': 1, // 요청 — 장면은 워커가 옮김
   'batch:옮김': 1, // 파일 바이트(여러 도면 바꾸기 — 도면마다 새로 읽은 버퍼, 790차)
+  'check:옮김': 2, // 파일 바이트(여러 도면 점검 — 도면마다 새로 읽은 버퍼: 셈과 그림, 793차)
   'titles:옮김': 1, // 파일 바이트(표제란 읽기 — 도면마다 새로 읽은 버퍼, 792차)
   'diff:옮김': 2, // 두 파일의 바이트(여러 도면 비교 — 짝마다 새로 읽은 버퍼: 셈과 그림, 791차)
   'paper:없음': 1, // 표의 글 — 버퍼 없음
@@ -353,7 +354,9 @@ const MAIN: Readonly<Record<string, number>> = {
 };
 /** 워커 → 메인 보내기 자리(engine.worker.ts post) — 462차 표 */
 const WORKER: Readonly<Record<string, number>> = {
-  'progress:없음': 13, // 단계·몫(⑤) + 변환 읽기 몫·쓰기 시작 + 여러 도면 바꾸기의 같은 둘(790차) + 두 파일 읽기 몫·견주기 시작(791차) + 표제란 읽기 몫·다시 읽어 확인하는 몫(792차)
+  'progress:없음': 14, // 단계·몫(⑤) + 변환 읽기 몫·쓰기 시작 + 여러 도면 바꾸기의 같은 둘(790차) + 두 파일 읽기 몫·견주기 시작(791차) + 표제란 읽기 몫·다시 읽어 확인하는 몫(792차) + 점검할 도면 읽기 몫(793차)
+  'checked:없음': 1, // 점검한 것들 — 글과 상자의 수(버퍼 없음, 793차)
+  'marked:옮김': 1, // 구름과 번호를 놓은 그림들의 표시 목록·묶은 상자(793차)
   'titled:없음': 1, // 표제란의 줄들 — 글(버퍼 없음, 792차)
   'diffed:없음': 2, // 견준 결과 — 줄마다의 글과 수(버퍼 없음)
   'sheets:옮김': 1, // 종이에 놓을 그림들의 표시 목록·묶은 상자
@@ -379,7 +382,7 @@ const POST_LINES: Readonly<Record<string, number>> = {
 };
 
 describe('462차 (A) 사) 보내기 자리 정적 표', () => {
-  it('src postMessage( 6줄·new Worker 2파일, 메인 18·워커 36자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
+  it('src postMessage( 6줄·new Worker 2파일, 메인 20·워커 39자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {

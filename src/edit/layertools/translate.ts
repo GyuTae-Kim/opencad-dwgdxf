@@ -122,6 +122,7 @@ export function translateLayersOps(
       delete after.xdict;
       delete after.xdata;
       delete after.plotStyle;
+      delete after.material;
       tableOps.push({ kind: 'layer', key: tk, before: null, after });
       res.created.push(after.name);
     }
@@ -301,6 +302,7 @@ export function layTransMappingDocument(items: readonly LayTransSaveItem[], base
     const after: Layer = { ...structuredClone(it.layer), handle: have?.handle ?? nh(), flags: it.layer.flags & ~(16 | 32 | 64), linetype: lt, xdata };
     delete after.xdict;
     delete after.plotStyle;
+    delete after.material;
     layerOps.push({ kind: 'layer', key, before: have ?? null, after });
   }
   applyOps(doc, [...[...copiers.values()].flatMap((c) => c.finish()), ...layerOps]);

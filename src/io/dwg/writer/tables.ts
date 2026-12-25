@@ -1,10 +1,10 @@
 /** 표 제어 객체와 표 레코드 쓰기(사양 20.4.51~20.4.70, objects/tables.ts의 짝) */
 import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord, XData } from '../../../core/model';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
-import { ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../../core/finalize';
+import { layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../../core/finalize';
 import { R2000, R2004, R2007, R2010 } from '../version';
 import type { PBlock, PRec, TableName, WCtx } from './context';
-import { eedOf, wcolor } from './common';
+import { eedOf, wcolor, writeLighting } from './common';
 import { HARD_OWNER, HARD_PTR, SOFT_OWNER, SOFT_PTR, type ObjWriter } from './objwriter';
 import { lwIndex } from './util';
 import { layerXData, styleXData } from '../../recxdata';
@@ -200,7 +200,7 @@ export class TableWriter {
     const hd = this.ow.hdl;
     hd.H(HARD_PTR, 0);
     if (this.ver >= R2000) hd.H(HARD_PTR, ctx.ref(l.plotStyle) || ctx.plotStyleNormal);
-    if (this.ver >= R2007) hd.H(HARD_PTR, 0);
+    if (this.ver >= R2007) hd.H(HARD_PTR, ctx.ref(layerMaterial(ctx.doc, l.material)));
     hd.H(HARD_PTR, ctx.ltypeHandle(l.linetype) || ctx.ltContinuous);
     hd.H(HARD_PTR, 0);
     this.finish(r.h);
@@ -325,13 +325,7 @@ export class TableWriter {
     d.BD(0);
     viewMode(d, 0);
     if (ver >= R2000) d.RC(0);
-    if (ver >= R2007) {
-      d.B(1);
-      d.RC(1);
-      d.BD(0);
-      d.BD(0);
-      d.CMC({ index: 0, rgb: 0x333333 });
-    }
+    if (ver >= R2007) writeLighting(d, this.ctx, v.lighting);
     d.RD2(v.lowerLeft);
     d.RD2(v.upperRight);
     d.B(0);

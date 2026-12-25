@@ -18,7 +18,7 @@ import { type SpaceChanges, type Whole, compareSpaces } from './diff';
 import { type Figure, figureOf } from './figures';
 import { isChangeMark } from './marks';
 import { type RowFacts, factsOf, groupChanges } from './rows';
-import { type Box, boxValid, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from './sets';
+import { type Box, type ChangeSet, boxValid, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from './sets';
 import type { CompareOptions } from './signature';
 
 export interface SheetOptions extends CompareOptions {
@@ -66,14 +66,14 @@ function moveBox(b: Box, m: Affine | null): Box {
   return unionBox(at.map(({ x, y }) => ({ minX: x, minY: y, maxX: x, maxY: y })))!;
 }
 
-interface Drawn {
+export interface Drawn {
   scene: SceneMessage;
   boxes: BoxList;
   /** 넣은 번호와 표를 뺀 범위 */
   bounds: Box | null;
 }
 
-function drawn(doc: CadDocument, key: string, draw: Draw): Drawn {
+export function drawn(doc: CadDocument, key: string, draw: Draw): Drawn {
   const scene = draw(doc, key);
   const boxes = scene.boxes ? new BoxList(scene.boxes) : BoxList.from(scene.list.entities);
   const own = new Set((doc.blocks.get(key)?.entities ?? []).flatMap((e) => (isChangeMark(e) ? [e.handle] : [])));
@@ -139,6 +139,42 @@ function sheetOf(before: CadDocument, after: CadDocument, s: SpaceChanges, o: Sh
     if (had) had.figs.push(fig);
     else spots.set(`${no} ${setOf[i]}`, { no, figs: [fig] });
   });
+  // 종이는 확대할 수 없으므로 바뀌지 않은 글도 비킨다
+  const moved = new Set(sides.map((x) => x.e.handle));
+  const marks = markSheet({ sets, boxes, extent, spots: [...spots.values()], words: wordBoxes(now, after, s.key.after, moved) }, o);
+  sheet.aside = marks.aside;
+  sheet.rect = marks.rect;
+
+  const only = (doc: CadDocument, key: string, side: 0 | 1): SheetLayer[] => {
+    const keep = new Set(sides.flatMap((x) => (x.side === side ? [x.e.handle] : [])));
+    if (!keep.size) return [];
+    const hide = new Set((doc.blocks.get(key)?.entities ?? []).flatMap((e) => (keep.has(e.handle) ? [] : [e.handle])));
+    return [{ role: side ? 'before' : 'after', scene: draw(doc, key, hide), ...(side && m ? { m } : {}) }];
+  };
+  sheet.layers = [{ role: 'base', scene: now.scene }, ...only(before, s.key.before, 1), ...only(after, s.key.after, 0), { role: 'mark', scene: draw(marks.doc, MODEL_SPACE) }];
+  return sheet;
+}
+
+/** 번호가 비킬 글들의 상자. but에 든 객체는 뺀다 */
+export const wordBoxes = (d: Drawn, doc: CadDocument, key: string, but: ReadonlySet<string>): Box[] => {
+  const words = new Set((doc.blocks.get(key)?.entities ?? []).flatMap((e) => (/TEXT|LEADER|TOLERANCE/.test(e.type) && !but.has(e.handle) ? [e.handle] : [])));
+  return words.size ? [...d.boxes].filter((b) => words.has(b.handle) && boxValid(b)) : [];
+};
+
+export interface Marks {
+  sets: readonly ChangeSet[];
+  boxes: readonly (Box | null)[];
+  extent: Box;
+  /** 번호마다 가리킬 것들 */
+  spots: readonly { no: number; figs: Figure[] }[];
+  /** 비킬 글들 */
+  words: readonly Box[];
+}
+
+/** 구름을 두르고 번호를 놓아, 그것만 든 도면과 그릴 자리를 짓는다. 여러 도면 점검의 PDF(edit/check/sheet.ts)도 쓴다 */
+export function markSheet({ sets, boxes, extent, spots, words }: Marks, o: Pick<SheetOptions, 'rcMargin' | 'rcShape' | 'area' | 'tag'>): { rect: NonNullable<DiffSheet['rect']>; aside: number; doc: CadDocument } {
+  const diag = diagonal(extent);
+  const margin = compareMargin(diag, o.rcMargin);
   const arc = cloudArc(diag, margin);
   const clouds = sets.flatMap((x) => setOutlines(x, boxes, margin, o.rcShape).map((l) => cloudOf(l, arc))).filter((v) => v.length > 1);
   // 구름의 호는 여백 밖으로 불룩하다. 도면의 바깥에도 번호를 놓을 자리를 둔다
@@ -147,29 +183,17 @@ function sheetOf(before: CadDocument, after: CadDocument, s: SpaceChanges, o: Sh
   const unit = Math.max((room.maxX - room.minX) / (o.area.w - 2 * pad), (room.maxY - room.minY) / (o.area.h - 2 * pad)) || 1;
   const [cx, cy] = [(room.minX + room.maxX) / 2, (room.minY + room.maxY) / 2];
   const [x0, y1] = [cx - (o.area.w / 2) * unit, cy + (o.area.h / 2) * unit];
-  sheet.rect = [x0, y1 - o.area.h * unit, x0 + o.area.w * unit, y1];
   // 종이의 칸(y는 아래로)에서 번호를 놓고 도면 좌표로 되돌린다
   const k = PX / unit;
   const flat = (b: Box): Box => ({ minX: (b.minX - x0) * k, minY: (y1 - b.maxY) * k, maxX: (b.maxX - x0) * k, maxY: (y1 - b.minY) * k });
-  const items = [...spots.values()].sort((x, y) => x.no - y.no).map(({ no, figs }): Item => ({ no, figs: figs.map((f) => ({ box: flat(f.box), line: f.line && f.line.map((v, i) => (i % 2 ? y1 - v : v - x0) * k) })) }));
+  const items = [...spots].sort((x, y) => x.no - y.no).map(({ no, figs }): Item => ({ no, figs: figs.map((f) => ({ box: flat(f.box), line: f.line && f.line.map((v, i) => (i % 2 ? y1 - v : v - x0) * k) })) }));
   const h = o.tag * PX;
   const lay = (keep: readonly Box[]): Layout => layoutCallouts(items, { minX: 0, minY: 0, maxX: o.area.w * PX, maxY: o.area.h * PX }, [], (t) => ({ w: Math.ceil((t.length * 0.8 + 1) * h), h: Math.ceil(1.9 * h) }), undefined, keep);
-  // 종이는 확대할 수 없으므로 바뀌지 않은 글도 비킨다. 그러느라 번호를 더 묶거나 빠뜨리면 바뀐 것만 비킨다
-  const moved = new Set(sides.map((x) => x.e.handle));
-  const words = new Set((after.blocks.get(s.key.after)?.entities ?? []).flatMap((e) => (/TEXT|LEADER|TOLERANCE/.test(e.type) && !moved.has(e.handle) ? [e.handle] : [])));
-  const [shy, bold] = [words.size ? lay([...now.boxes].filter((b) => words.has(b.handle) && boxValid(b)).map(flat)) : null, lay([])];
+  // 글을 비키느라 번호를 더 묶거나 빠뜨리면 가리킬 것만 비킨다
+  const [shy, bold] = [words.length ? lay(words.map(flat)) : null, lay([])];
   const laid = shy && shy.aside.length <= bold.aside.length && shy.list.length >= bold.list.length ? shy : bold;
-  sheet.aside = laid.aside.length;
   const back = (x: number, y: number): { x: number; y: number } => ({ x: x0 + x / k, y: y1 - y / k });
-
-  const only = (doc: CadDocument, key: string, side: 0 | 1): SheetLayer[] => {
-    const keep = new Set(sides.flatMap((x) => (x.side === side ? [x.e.handle] : [])));
-    if (!keep.size) return [];
-    const hide = new Set((doc.blocks.get(key)?.entities ?? []).flatMap((e) => (keep.has(e.handle) ? [] : [e.handle])));
-    return [{ role: side ? 'before' : 'after', scene: draw(doc, key, hide), ...(side && m ? { m } : {}) }];
-  };
-  sheet.layers = [{ role: 'base', scene: now.scene }, ...only(before, s.key.before, 1), ...only(after, s.key.after, 0), { role: 'mark', scene: draw(markDrawing(clouds, laid.list, back, h / k), MODEL_SPACE) }];
-  return sheet;
+  return { rect: [x0, y1 - o.area.h * unit, x0 + o.area.w * unit, y1], aside: laid.aside.length, doc: markDrawing(clouds, laid.list, back, h / k) };
 }
 
 /** 구름과 번호만 든 도면. back = 종이의 칸에서 도면 좌표로, h = 번호 글자의 높이(도면 단위) */

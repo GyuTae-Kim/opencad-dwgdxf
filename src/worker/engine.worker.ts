@@ -356,6 +356,21 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'sheets', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
         break;
       }
+      case 'check': {
+        const { id, marks, sheet } = msg;
+        const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        if (marks && sheet) {
+          const { checkSheets } = await import('../edit/check/sheet');
+          await drawingFonts(doc, '0123456789~ ');
+          const sheets = checkSheets(doc, marks, sheet, drawSpace);
+          post({ type: 'marked', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
+          break;
+        }
+        const { needsFonts, readFacts } = await import('../edit/check/facts');
+        if (needsFonts(doc)) await drawingFonts(doc);
+        post({ type: 'checked', id, facts: readFacts(doc, drawSpace) });
+        break;
+      }
       case 'paper': {
         const { layPaper, paperWords } = await import('../edit/util/papertable');
         await drawingFonts(paperWords(msg.table));

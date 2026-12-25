@@ -452,6 +452,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       transparency: l.transparency,
     };
     if (l.plotStyle) layer.plotStyle = hex(l.plotStyle);
+    if (l.material) layer.material = hex(l.material);
     applyRecordExtras(layer, l, names);
     readLayerXData(layer);
     doc.layers.set(tableKey(l.name), layer);
@@ -522,6 +523,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       ...(v.snapStyle ? { snapStyle: v.snapStyle } : {}),
       ...(v.snapIsoPair ? { snapIsoPair: v.snapIsoPair } : {}),
       ...(v.snapAngle ? { snapAngle: v.snapAngle } : {}),
+      ...(v.lighting ? { lighting: v.lighting } : {}),
     };
     applyRecordExtras(rec, v, names);
     doc.vports.push(rec);
@@ -839,6 +841,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       ucsYAxis: lr.ucsYAxis,
       plot: lr.plot,
     };
+    if (lr.ucsOrtho >= 1 && lr.ucsOrtho <= 6) lay.ucsOrtho = lr.ucsOrtho;
     if (lr.viewport) lay.viewport = hex(lr.viewport);
     if (lr.plotView) plotViews.push([lay.plot, lr.plotView]);
     doc.layouts.push(lay);

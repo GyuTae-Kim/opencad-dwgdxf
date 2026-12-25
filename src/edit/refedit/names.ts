@@ -216,7 +216,7 @@ export function createImporter(src: CadDocument, dst: CadDocument, map: NameMapp
     const s = opt.layerFrom?.(srcName) ?? own;
     made.add(`layer:${tableKey(dstName)}`);
     const l: Layer = s
-      ? { ...structuredClone(s), name: dstName, handle: newHandle(), flags: s.flags & ~DEP, plotStyle: undefined, xdict: undefined, xdata: keepXdata(s.xdata) }
+      ? { ...structuredClone(s), name: dstName, handle: newHandle(), flags: s.flags & ~DEP, plotStyle: undefined, material: undefined, xdict: undefined, xdata: keepXdata(s.xdata) }
       : { name: dstName, handle: newHandle(), flags: 0, color: { aci: 7 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 };
     // 선종류는 보내는 도면의 이름으로 맞춘다(재지정 상태를 받아도)
     l.linetype = name('linetype', own?.linetype ?? 'Continuous') ?? 'Continuous';

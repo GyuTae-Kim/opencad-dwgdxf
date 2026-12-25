@@ -8,9 +8,10 @@
  *  - 겹친 것은 자리를 보아야 하므로 펼쳐서 찾는다(twins.ts). 펼칠 객체가 TWINS_MAX를 넘으면 맨 위의 객체끼리만 본다
  */
 import { minsertCells, minsertGrid } from '../core/limits';
-import { type BlockDef, type CadColor, type CadDocument, type Entity, type HatchEntity, type InsertEntity, type MLineEntity, type Vec3, isPaperView, tableKey } from '../core/model';
+import { type CadColor, type CadDocument, type Entity, type HatchEntity, type InsertEntity, type MLineEntity, type Vec3, isPaperView, tableKey } from '../core/model';
 import { hatchArea } from '../app/inquiry';
-import { type Mat, applyDir, identity, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
+import { type Mat, applyDir, identity, withOcs } from '../geom/matrix';
+import { placeOf } from './nested';
 import { colorKey } from './express/cdorder';
 import { blockDisplayName } from './extract';
 import { planeScale, shapeLength, trueShape } from './geom/placed';
@@ -156,12 +157,6 @@ function matOf([xx, xy, xz, yy, yz, zz]: Stretch): Mat {
 const sizeOf = (p: Vec3): number => Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z);
 /** 변환이 길이를 많아야 몇 배로 늘리는지(어림) */
 const stretchOf = (m: Mat): number => Math.sqrt([0, 1, 2, 4, 5, 6, 8, 9, 10].reduce((s, i) => s + m[i]! * m[i]!, 0));
-
-/** 담은 좌표에 놓은 참조의 변환(app/snap-block.ts blockMatrix와 같다) */
-function placeOf(e: InsertEntity, b: BlockDef, m: Mat): Mat {
-  const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
-  return multiply(withOcs(m, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
-}
 
 // ---------------------------------------------------------------------------
 // 객체 하나

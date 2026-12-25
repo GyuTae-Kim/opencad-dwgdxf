@@ -44,6 +44,7 @@ export interface LayoutRaw {
   ucsOrigin: Vec3;
   ucsXAxis: Vec3;
   ucsYAxis: Vec3;
+  ucsOrtho: number;
   plot: PlotSettings;
   /** R2004+ 플롯 뷰(VIEW 레코드) 핸들 — build가 VIEW 표로 이름을 푼다(229차), 없으면 0 */
   plotView: number;
@@ -145,7 +146,7 @@ export function readLayout(or: ObjectReader): LayoutRaw {
   const ucsXAxis = r.BD3();
   const ucsYAxis = r.BD3();
   const elevation = r.BD();
-  r.BS();
+  const ucsOrtho = r.BS(); // UCS 직교 유형(DXF 76 — 793차)
   const extMin = r.BD3();
   const extMax = r.BD3();
   if (ver >= R2004) r.BL(); // 뷰포트 수(사양은 RL, 실제는 BL)
@@ -169,6 +170,7 @@ export function readLayout(or: ObjectReader): LayoutRaw {
     ucsOrigin,
     ucsXAxis,
     ucsYAxis,
+    ucsOrtho,
     plot,
     plotView,
     blockRecord,

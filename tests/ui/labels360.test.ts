@@ -210,6 +210,8 @@ const FIELDS: Record<string, number> = {
   'app/batch-ui.ts': 5,
   // 791차 셋: 파일 고르기(숨김 — 단추가 연다), 거르기 · 차례 고르기와 짝 고르기(aria-label)
   'app/compareset-ui.ts': 3,
+  // 793차 셋: 파일 고르기(숨김 — 단추가 연다), 점검할 갈래의 네모와 고르기(보이는 label이 감쌈)
+  'app/checkset-ui.ts': 3,
   // 792차 열: 파일 고르기 둘(숨김 — 단추가 연다), 줄 고르기 둘(이름 = 파일 · 배치 이름), 표의 칸(aria-label = 태그), 블록 · 바꿀 곳 · 켜고 끄는 네모와 채울 속성 · 값(보이는 label이 감쌈)
   'app/titleset-ui.ts': 10,
   'app/blkcmds-palette.ts': 3,
@@ -312,12 +314,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(201줄·60파일)와 placeholder 자리(28줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(204줄·61파일)와 placeholder 자리(28줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(201);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(204);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(28);
