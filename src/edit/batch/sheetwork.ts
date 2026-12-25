@@ -11,7 +11,7 @@ import { BoxList } from '../../render/displaylist';
 import type { TextEngine } from '../../text/layout';
 import type { SceneMessage, WriteWarning } from '../../worker/protocol';
 import type { TitleMap } from './drawntitle';
-import { type ModelSheet, type ModelSheets, findSheets } from './modelsheets';
+import { type HandFrame, type ModelSheet, type ModelSheets, findSheets, likeFrames } from './modelsheets';
 import { type PackRefs, packDrawing } from './pack';
 import { type Cut, type Pieces, checkCut, cutSheet, piecesOf } from './sheetcut';
 
@@ -30,14 +30,20 @@ export class SheetWork {
     private readonly text: TextEngine,
     private readonly draw: DrawModel,
     refs: PackRefs | null = null,
-    maps: readonly TitleMap[] = [],
+    private readonly maps: readonly TitleMap[] = [],
+    hand: readonly HandFrame[] = [],
   ) {
     this.view = doc;
     if (refs?.links.length) {
       this.view = structuredClone(doc);
       packDrawing(this.view, refs, { bind: true, purge: false, paths: [] });
     }
-    this.found = findSheets(this.view, maps);
+    this.found = findSheets(this.view, maps, undefined, hand);
+  }
+
+  /** 집은 테두리와 같은 틀이 놓인, 아직 도면이 아닌 자리들 */
+  like(frame: HandFrame): HandFrame[] {
+    return likeFrames(this.view, this.maps, frame, this.found.sheets.map((s) => s.corners));
   }
 
   private look(sheets: readonly ModelSheet[]): NonNullable<SheetWork['seen']> {
@@ -60,9 +66,9 @@ export class SheetWork {
     return this.made.pieces;
   }
 
-  /** 고른 도면들 가운데 i번째를 새 도면으로 */
-  cut(sheets: readonly ModelSheet[], i: number): Cut {
-    return cutSheet(this.doc, sheets[i]!, this.pieces(sheets).own[i]!);
+  /** 고른 도면들 가운데 i번째를 새 도면으로. to = 고른 용지와 축척에 놓은 것 */
+  cut(sheets: readonly ModelSheet[], i: number, to: ModelSheet = sheets[i]!): Cut {
+    return cutSheet(this.doc, to, this.pieces(sheets).own[i]!);
   }
 
   /** 새 도면을 쓴 파일을 다시 읽은 것이 처음의 그 자리와 같은지. picture = 그림이 다른 도면층과 색의 수 */

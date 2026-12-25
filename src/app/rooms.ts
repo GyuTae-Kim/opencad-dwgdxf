@@ -190,7 +190,8 @@ export const toM = (l: number, { mm }: RoomUnits): number | null => (mm === null
 /** 소수 둘째 자리까지. 0.1보다 작은 값은 유효 숫자 셋이 남게 */
 export function rounded(v: number): string {
   const prec = v >= 0.1 || !(v > 0) ? 2 : Math.min(12, 2 - Math.floor(Math.log10(v)));
-  return formatLength(v, { lunits: 2, luprec: prec });
+  // 10.395가 이진수로 10.39499…라 10.39로 내려 적히지 않게(798차): 면적 산출 근거의 소계와 끝자리가 달랐다
+  return formatLength(v * (1 + 1e-12), { lunits: 2, luprec: prec });
 }
 
 /** 면적은 건축 · 공학 단위의 도면에서도 소수로 적는다(AREA와 같다) */

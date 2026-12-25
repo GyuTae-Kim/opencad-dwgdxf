@@ -499,6 +499,12 @@ export function registerCommands(app: App): void {
     title: '방 면적표',
     run: async (ctx, arg) => (await import('./roomcmd')).roomAreas(app, ctx, arg),
   });
+  // 방을 네모와 세모로 나눈 면적 산출 근거(798차). AutoCAD에 없는 명령이다
+  app.register({
+    name: 'AREABASIS',
+    title: '면적 산출 근거',
+    run: async (ctx, arg) => (await import('./basis-ui')).areaBasis(app, ctx, arg),
+  });
   // 도면층마다의 물량표(783차). AutoCAD에 없는 명령이다
   app.register({
     name: 'LAYERQTY',

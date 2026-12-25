@@ -593,6 +593,7 @@ export class RoomPanel {
       ...(app.viewOnly ? [] : [act('표 넣기', go('T'), none), act('글자 넣기', go('L'), none)]),
       act('CSV 저장', go('C'), none),
       this.finishButton(l, none),
+      act('산출 근거', () => void app.run('AREABASIS', 'R'), none),
       ...(none && !l.offer && !this.choosing && rooms.others(l).length ? [act('앞 목록 가져오기', () => ((this.choosing = true), this.render(l), this.past.querySelector('select')?.focus()), false, true)] : []),
       none && l.cleared ? act('지운 목록 되살리기', () => rooms.restore(l), false, true) : act('모두 지우기', () => rooms.clear(l), none),
     );

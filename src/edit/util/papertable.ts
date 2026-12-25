@@ -8,6 +8,14 @@ import { createNewDocument } from '../../core/newdoc';
 import type { TextEngine } from '../../text/layout';
 import { LINE_STEP } from '../../text/linestep';
 
+/** 종이에 그릴 그림(798차 — 면적 산출 근거). 자리와 크기는 첫 쪽의 mm */
+export interface PaperPicture {
+  /** x, y가 이어진 꺾은선. weight = 선의 굵기(0.01 mm) */
+  lines: { pts: number[]; weight: number; aci: number }[];
+  /** 가운데를 기준으로 놓는 글. rot = 라디안 */
+  texts: { text: string; x: number; y: number; h: number; rot: number; aci: number }[];
+}
+
 /** 표가 들 자리 하나: 왼쪽 x와 위아래 y. y는 종이 아래에서 잰다 */
 export interface PaperSlot {
   x: number;
@@ -21,6 +29,8 @@ export interface PaperTable {
   head: string[];
   /** 첫 쪽의 색 풀이: 색 막대와 글을 한 줄로 */
   legend?: { x: number; y: number; items: { rgb: number; text: string }[] };
+  /** 첫 쪽의 그림 */
+  picture?: PaperPicture;
   columns: { title: string; w: number; right?: boolean }[];
   rows: string[][];
   /** 첫 쪽과 그다음 쪽들에서 표가 들 자리(단) */
@@ -37,9 +47,9 @@ const PAD = 1;
 const escaped = (t: string): string => t.replace(/\\/g, '\\\\').replace(/[{}]/g, (c) => `\\${c}`).replace(/\n/g, '\\P');
 
 /** 표에 든 글을 모두 담은 도면. 글꼴 조각을 먼저 받는 데 쓴다 */
-export function paperWords({ head, legend, columns, rows }: PaperTable): CadDocument {
+export function paperWords({ head, legend, columns, rows, picture }: PaperTable): CadDocument {
   const doc = createNewDocument('metric');
-  doc.blocks.get(MODEL_SPACE)!.entities.push(note([...head, ...(legend?.items.map((g) => g.text) ?? []), ...columns.map((c) => c.title), ...rows.flat()].join('\n'), 0, 0, 0, 1, 'W'));
+  doc.blocks.get(MODEL_SPACE)!.entities.push(note([...head, ...(legend?.items.map((g) => g.text) ?? []), ...columns.map((c) => c.title), ...rows.flat(), ...(picture?.texts.map((t) => t.text) ?? [])].join('\n'), 0, 0, 0, 1, 'W'));
   return doc;
 }
 
@@ -79,6 +89,9 @@ export function layPaper(t: PaperTable, engine: TextEngine): { doc: CadDocument;
     return height + Math.max(0, Math.round((l.maxY - l.minY - height) / (height * LINE_STEP))) * height * LINE_STEP;
   };
   const line = (x0: number, x1: number, y: number, color: { aci: number; rgb?: number }, lineweight = 9): void => void list.push({ ...entityDefaults(), layer: '0', color, lineweight, handle: id(), type: 'LINE', start: { x: x0, y, z: 0 }, end: { x: x1, y, z: 0 } } as LineEntity);
+
+  for (const { pts, weight, aci } of t.picture?.lines ?? []) for (let i = 0; i + 3 < pts.length; i += 2) list.push({ ...entityDefaults(), layer: '0', color: { aci }, lineweight: weight, handle: id(), type: 'LINE', start: { x: pts[i]!, y: pts[i + 1]!, z: 0 }, end: { x: pts[i + 2]!, y: pts[i + 3]!, z: 0 } } as LineEntity);
+  for (const { text, x, y, h, rot, aci } of t.picture?.texts ?? []) list.push({ ...note(text, x, y, 0, h, id(), aci), attachment: 5, rotation: rot });
 
   const { size, columns, legend } = t;
   let mark = legend?.x ?? 0;

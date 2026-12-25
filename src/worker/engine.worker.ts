@@ -452,10 +452,16 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         if (!doc) throw new Error('문서가 없습니다');
         await newFonts(doc);
         const { SheetWork } = await import('../edit/batch/sheetwork');
-        const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance), linked(msg.refs), msg.maps);
+        const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance), linked(msg.refs), msg.maps, msg.hand);
         // 찾는 사이 고쳤으면 두지 않는다(워커는 한 번에 하나씩 하지만 글꼴을 기다리는 동안 다른 것이 들어온다)
         if (docs.get(msg.docId) === doc) sheetWorks.set(msg.docId, work);
         post({ type: 'modelsheets', id: msg.id, found: work.found });
+        break;
+      }
+      case 'sheetlike': {
+        const work = sheetWorks.get(msg.docId);
+        if (work) post({ type: 'sheetlike', id: msg.id, frames: work.like(msg.frame) });
+        else post({ type: 'error', id: msg.id, code: 'stale', message: '' });
         break;
       }
       case 'sheetparts': {
@@ -488,16 +494,16 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
             return writeFile(d, to.format, to.version, to.binary);
           };
           const read = (data: ArrayBuffer): CadDocument => readCadFile(new Uint8Array(data), `a.${to.format}`);
+          const { fitted } = await import('../edit/batch/sheetpaper');
           if (msg.type === 'sheetcut') {
-            const cut = work.cut(sheets, msg.n);
+            const cut = work.cut(sheets, msg.n, fitted(sheets[msg.n]!, msg.fit));
             out = await write(cut.doc);
             const r = await work.check(cut, read(out.data), out.warnings, sheets[msg.n]!);
-            report = { source, wrote: to, warnings: out.warnings, skipped: cut.skipped, ...(r.extra.length || r.other || r.picture ? { refused: { why: 'differs', ...r } } : {}) };
+            report = { source, wrote: to, warnings: out.warnings, skipped: cut.skipped, setup: r.setup, ...(r.extra.length || r.other || r.picture ? { refused: { why: 'differs', ...r } } : {}) };
           } else {
             const { addSheetLayouts, checkLayouts } = await import('../edit/batch/sheetcut');
-            const { onPaper } = await import('../edit/batch/sheetpaper');
             const all = structuredClone(doc);
-            const placed = sheets.map((s) => onPaper(s, msg.paper));
+            const placed = sheets.map((s, i) => fitted(s, msg.fits[i]!));
             const { names, dashes } = addSheetLayouts(all, placed, msg.names);
             out = await write(all);
             const r = await checkLayouts(doc, read(out.data), placed, names, out.warnings);

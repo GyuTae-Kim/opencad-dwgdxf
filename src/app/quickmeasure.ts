@@ -10,7 +10,7 @@
  */
 import { blockStamp } from '../core/blockstamp';
 import { type ExpandBudget, expandBudget } from '../core/limits';
-import type { CadDocument } from '../core/model';
+import type { CadDocument, Entity } from '../core/model';
 import { hatchPathPieces } from '../edit/geom/bpoly';
 import { type Piece, flattenPiece, pathLength, pathSignedArea, pieceAt, pieceLength3, pieceNearest, pieceSize, pieceTangent, subPiece } from '../edit/geom/curve';
 import { intersectPieces } from '../edit/geom/intersect';
@@ -47,6 +47,8 @@ export interface Scope {
   shows?: (q: Pt) => boolean;
   /** 이것만 본다(방 면적표의 벽 — 778차). 없으면 보이는 것 모두 */
   walls?: WallTest;
+  /** 보지 않을 맨 위 객체(방을 잴 때 근거의 나눈 선 — 798차) */
+  skip?: (e: Entity) => boolean;
   /** 닫힌 자리를 찾을 때 벽 끝 사이의 열린 자리를 이 길이까지 막는다(openings.ts — 778차). near = 이 길이까지는 어림하고 더 긴 자리는 벽 끝이 확실할 때만(789차), cap = 두 줄 벽으로 보는 가장 두꺼운 벽 */
   closing?: { limit: number; near?: number; cap: number };
   /** 마구리 없이 끝난 두 줄 벽의 끝을 막고 찾는다(jambs.ts — 780차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽, 단위를 모르면 null, all = 벽인지 확실하지 않은 끝도 막는다 */
@@ -215,7 +217,7 @@ export class QuickLook {
 
   /** 점들에서 저마다 reach 안의 네모에 닿는 보이는 객체의 조각 */
   private near(at: readonly Pt[], reach: number, budget: ExpandBudget): EntityPiece[] {
-    const { doc, picker, work, walls } = this.s;
+    const { doc, picker, work, walls, skip } = this.s;
     const r = reach + 4 * grain(...at);
     const rects = at.map((p): Rect => [p.x - r, p.y - r, p.x + r, p.y + r]);
     const hull: Rect = [Math.min(...rects.map((q) => q[0])), Math.min(...rects.map((q) => q[1])), Math.max(...rects.map((q) => q[2])), Math.max(...rects.map((q) => q[3]))];
@@ -227,7 +229,7 @@ export class QuickLook {
     };
     for (const h of picker.touching(rects, work)) {
       const e = picker.entity(h);
-      if (!e) continue;
+      if (!e || skip?.(e)) continue;
       const own = lookPieces(doc, picker, e, { at, reach: r, ...(work ? { work } : {}) }, hull, budget, this.long, walls);
       own.items.forEach(take);
       if (own.cells.length) for (const p of at) cellPieces(own.cells, p, r, take);

@@ -94,6 +94,7 @@ const ROOT = process.cwd();
  */
 const REF_TABLE = [
   'src/app/aliasedit.ts list 1', // mgr-cmds-<임의>
+  'src/app/basis-ui.ts list 2', // ab-uses · ab-floors · ab-layers(798차 — 창 하나에 하나씩, 창과 함께 만든다)
   'src/app/compareset-ui.ts aria-controls 1', // cs-detail-N(791차 — 줄마다 번호, 줄과 함께 만든다)
   'src/app/compareset-ui.ts aria-describedby 2', // cs-name-N(「자세히」가 어느 도면의 것인지)과 cs-state-N(줄 단추의 결과)
   'src/app/compareset-ui.ts aria-labelledby 1', // cs-before · cs-after(두 칸의 제목)

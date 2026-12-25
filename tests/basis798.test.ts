@@ -1,0 +1,83 @@
+/** 798차: 면적 산출 근거의 셈 — 네모와 세모로 나누기(수 · 덮기 · 사람이 고른 선), 적은 수로 다시 셈해도 맞는 반올림, 살필 것. 답은 손으로 셈했다 */
+import { expect, it } from 'vitest';
+import { Placed, QuickLook } from '../src/app/quickmeasure';
+import { plainRule, scopeOf } from '../src/app/roomrule';
+import { rounded } from '../src/app/rooms';
+import { finalizeDocument } from '../src/core/finalize';
+import type { Piece } from '../src/edit/geom/curve';
+import { type Part, type Plan, type Split, partArea, partSize, plainPlan, splitRegion } from '../src/edit/basis/split';
+import { pickerOf } from './app/nestmodel';
+import { SheetDoc } from './titlesheet';
+import { type Digits, basisOf, basisSheet, mixedWalls, told, wallGaps } from '../src/edit/basis/sums';
+
+type XY = [number, number];
+const ring = (...p: XY[]): Piece[] => p.map(([x, y], i) => ({ k: 'line', a: { x, y }, b: ((q) => ({ x: q[0], y: q[1] }))(p[(i + 1) % p.length]!) }));
+const brief = (s: Split): string => s.parts.map((p: Part) => `${p.sign < 0 ? '−' : ''}${{ rect: '네모', tri: '세모', seg: '활꼴', disc: '원' }[p.kind]} ${partSize(p).map((v) => +v.toFixed(3)).join('×')}`).join(' · ');
+const cut = (loops: Piece[][], plan: Partial<Plan> = {}): Split => splitRegion(loops, { ...plainPlan(), ...plan }, 1);
+const D: Digits = { len: 2, area: 2, cutLen: 'round', cutArea: 'round' };
+
+it('벽에 나란한 네모부터 적은 수로 나누고, 섬은 따로 빼고, 둥근 벽은 활꼴로 가른다', () => {
+  const L = ring([0, 0], [6000, 0], [6000, 4000], [2000, 4000], [2000, 1500], [0, 1500]);
+  expect([
+    brief(cut([L])),
+    brief(cut([ring([0, 0], [5000, 0], [5000, 4000], [0, 3000])])),
+    brief(cut([ring([0, 0], [4000, 0], [4000, 3000], [0, 3000]), ring([500, 500], [500, 900], [1100, 900], [1100, 500])])),
+    // 반원 벽과 둥근 기둥
+    brief(cut([[{ k: 'line', a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }, { k: 'arc', c: { x: 4000, y: 1000 }, r: 1000, a0: -Math.PI / 2, sw: Math.PI }, { k: 'line', a: { x: 4000, y: 2000 }, b: { x: 0, y: 2000 } }, { k: 'line', a: { x: 0, y: 2000 }, b: { x: 0, y: 0 } }], [{ k: 'arc', c: { x: 1000, y: 1000 }, r: 300, a0: 0, sw: 2 * Math.PI }]])),
+  ]).toEqual(['네모 4000×4000 · 네모 2000×1500', '세모 5000×1000 · 네모 5000×3000', '네모 4000×3000 · −네모 600×400', '네모 4000×2000 · 활꼴 1000×3.142 · −원 300×6.283']);
+  // 모서리 넷을 깎은 방: 여섯 세모보다 적은 다섯
+  expect(cut([ring([500, 0], [3500, 0], [4000, 500], [4000, 2500], [3500, 3000], [500, 3000], [0, 2500], [0, 500])]).parts).toHaveLength(5);
+});
+
+it('사람이 고른 쪽 · 그은 선 · 지운 선을 따르고, 방을 옮겨도 그은 선은 방을 따라간다', () => {
+  const at = (x: number, y: number) => ring([x, y], [x + 6000, y], [x + 6000, y + 4000], [x + 2000, y + 4000], [x + 2000, y + 1500], [x, y + 1500]);
+  const both = [brief(cut([at(0, 0)], { way: 'v' })), brief(cut([at(0, 0)], { bans: [[2000, 1500, 6000, 1500]] }))];
+  expect(both).toEqual(['네모 4000×4000 · 네모 2000×1500', '네모 4000×4000 · 네모 2000×1500']);
+  const own = cut([at(1e6, 2e6)], { cuts: [[3000, 0, 3000, 4000]] });
+  expect([brief(own), own.cuts[0]!.kind, own.cuts[0]!.a.x, cut([at(0, 0)], { cuts: [[9000, 0, 9000, 4000]] }).unused]).toEqual(['네모 1000×2500 · 네모 3000×4000 · 네모 3000×1500', 'own', 1003000, 1]);
+});
+
+it('얇은 조각에서 끝없이 나누지 않고, 토막으로 이은 둥근 벽은 호로 본다. 합은 늘 방의 넓이다', () => {
+  const p: XY[] = [[4900, 9800], [4900, 7000], [6900, 7000], [6900, 3700], [8700, 3700], [8700, 4100], [9000, 4100], [9000, 7000], [10200, 7000], [10200, 10300], [9000, 10300], [9000, 9800]];
+  const s = cut([ring(...p)], { cuts: [[233.469118620269, 5648.3941418118775, 2743.912816909142, 787.9228753969073]] });
+  expect([s.ok, Math.round(s.parts.reduce((n, x) => n + partArea(x), 0) / 1000)]).toEqual([true, 22250]);
+  const bow = Array.from({ length: 201 }, (_, i): XY => [3000 + 3000 * Math.cos((Math.PI * i) / 200), 4000 + 3000 * Math.sin((Math.PI * i) / 200)]);
+  const round = cut([ring([0, 0], [6000, 0], ...bow)]);
+  expect([round.coarse, round.parts.map((x) => x.kind)]).toEqual([true, ['rect', 'seg']]);
+});
+
+it('적은 수로만 셈한다: 끝자리가 다섯인 길이도 어긋나지 않고, 반올림과 버림이 저마다 맞고, 잰 넓이와의 차이를 말한다', () => {
+  // 3.605 × 2.415 = 8.706075, 세모 3.605 × 0.415 ÷ 2
+  const s = cut([ring([0, 0], [3605, 0], [3605, 2830], [0, 2415])]);
+  const real = 3605 * 2415 + (3605 * 415) / 2;
+  const line = (d: Partial<Digits>): string => ((b) => `${b.lines.map((l) => `${l.text} = ${told(l.area, 2)}`).join(', ')} | ${told(b.sum, 2)} ${told(b.real, 2)}`)(basisOf(s, real, 0.001, { ...D, ...d }, 'parts'));
+  expect([line({ len: 3 }), line({}), line({ cutLen: 'floor', cutArea: 'floor' })]).toEqual([
+    '3.605 × 0.415 ÷ 2 = 0.75, 3.605 × 2.415 = 8.71 | 9.46 9.45',
+    '3.61 × 0.42 ÷ 2 = 0.76, 3.61 × 2.42 = 8.74 | 9.50 9.45',
+    '3.60 × 0.41 ÷ 2 = 0.73, 3.60 × 2.41 = 8.67 | 9.40 9.45',
+  ]);
+  const t = basisSheet([{ no: 1, name: '방', use: '', floor: '', basis: basisOf(s, real, 0.001, D, 'parts'), notes: [] }], D, 'm', (x) => x);
+  expect(t.rows.at(-2)).toEqual(['1', '방 소계', '', '9.50', '잰 넓이 9.45, 차이 +0.05']);
+  // 방 면적표의 값도 끝자리가 꼭 반이면 올려 적는다: 전에는 근거의 소계 10.40과 달리 10.39였다
+  expect([rounded(10.395), rounded(10.3949), told(basisOf(s, 10.395e6, 0.001, D, 'parts').real, 2)]).toEqual(['10.40', '10.39', '10.40']);
+});
+
+it('살필 것: 나눠 적은 치수의 합이 벽과 다른 데, 벽 가운데와 안쪽을 섞어 잰 방', () => {
+  // 벽 5.005 + 3.005 = 8.010을 5.01 + 3.01로 적는다
+  const s = cut([ring([0, 0], [8010, 0], [8010, 3000], [5005, 3000], [5005, 2000], [0, 2000])], { way: 'v' });
+  expect([wallGaps(s, 0.001, D), wallGaps(s, 0.001, { ...D, len: 3 })]).toEqual([[{ wall: '8.01', parts: ['5.01', '3.01'] }], []]);
+  const room = (x: number, w: number) => [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 3000 }, { x, y: 3000 }];
+  // 첫째와 둘째는 200 벽을 사이에 두고, 둘째와 셋째는 같은 선을 쓴다
+  expect([mixedWalls([room(0, 4000), room(4200, 3000), room(7200, 2000)], 400), mixedWalls([room(0, 4000), room(4200, 3000)], 400)]).toEqual([[1, 2], []]);
+});
+
+it('문 자리를 막고 재는 방에 둥근 기둥이 있어도 재기가 끝나고, 그 고리를 그대로 나눈다', () => {
+  // 고치기 전에는 원의 조각들을 끝없이 따라가 화면이 멎었다
+  const d = new SheetDoc();
+  for (const [a, b, c, e] of [[0, 0, 2000, 0], [2900, 0, 6000, 0], [6000, 0, 6000, 4000], [6000, 4000, 0, 4000], [0, 4000, 0, 0]] as const) d.line(a, b, c, e);
+  d.add({ type: 'CIRCLE', center: { x: 4000, y: 2000, z: 0 }, radius: 300 });
+  finalizeDocument(d.doc);
+  const look = new QuickLook({ doc: d.doc, gen: 0, picker: pickerOf(d.doc), view: [-2000, -2000, 8000, 6000], px: 20, tol: 0, ax: { x: 1, y: 0 }, ...scopeOf({ ...plainRule(), gap: 1000 }, 1) }, new Placed());
+  const r = look.region({ x: 1000, y: 1000 })!;
+  expect([Math.round(r.a), r.openings?.length, brief(cut(r.loops as Piece[][]))]).toEqual([Math.round(24e6 - Math.PI * 9e4), 1, '네모 6000×4000 · −원 300×6.283']);
+});

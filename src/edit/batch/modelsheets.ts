@@ -7,6 +7,7 @@
  *  - 표제란이 저마다 든 네모가 둘 넘게 든 네모는 묶음을 두른 것이다. 테두리 안의 네모는 표나 상세다
  *  - 표제란이 없는 네모는 표제란이 있는 테두리와 크기가 같거나, 규격 용지에 딱 맞는 겹 네모일 때만 테두리로 본다. 용지에 맞기만 하거나 한 변만 같으면 모르는 것으로 두고 묻는다. 크기의 비만
  *    비슷한 것은 버린다
+ *  - 사람이 집은 테두리(798차)는 그대로 도면이고, 그것과 겹치는 찾은 테두리는 뺀다
  *  - 일의 양: 객체를 몇 번 훑고, 네모를 찾는 데 곧은 선의 수와 글자 크기의 갈래 수의 곱, 네모끼리 견주는 데 용지와 비가 비슷한 네모의 수의 제곱
  */
 import type { CadDocument, Vec2 } from '../../core/model';
@@ -17,7 +18,14 @@ import { type Rect, type Word, Plane, SheetInk, areaOf, holds, inRect } from './
 import { NAMES, NUMBERS, SCALES, bareTag, scalesIn } from './titletags';
 import { type TitleRow, readTitles } from './titles';
 
-export type SheetWhy = 'title' | 'paper' | 'border' | 'twin';
+export type SheetWhy = 'title' | 'paper' | 'border' | 'twin' | 'hand';
+
+/** 사람이 집은 테두리(798차). 귀는 왼쪽 아래부터 반시계 */
+export interface HandFrame {
+  corners: [Vec2, Vec2, Vec2, Vec2];
+  /** 세 귀로 집어 글이 서는 방향까지 정했다. 아니면 안의 글을 따른다 */
+  turned: boolean;
+}
 
 export interface SheetPaper {
   /** 용지 목록의 열쇠(A1). 규격이 아니면 빈 글 */
@@ -49,6 +57,8 @@ export interface ModelSheet {
   name: string;
   /** 표제란의 줄(readTitles의 handle) */
   title: string | null;
+  /** 집은 것이면 집은 차례 */
+  hand?: number;
 }
 
 export interface ModelSheets {
@@ -288,8 +298,8 @@ function cornersOf(plane: Plane, r: Rect, q: number): ModelSheet['corners'] {
 }
 const inCorners = (c: readonly Vec2[], p: Vec2): boolean => c.every((a, i) => ((b) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0)(c[(i + 1) % 4]!));
 
-/** 모형의 도면들. 위에서 아래로, 왼쪽에서 오른쪽으로 */
-export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], rows: readonly TitleRow[] = readTitles(doc, maps).rows): ModelSheets {
+/** 모형의 도면들. 위에서 아래로, 왼쪽에서 오른쪽으로. hand = 사람이 집은 테두리들: 그것과 겹치는, 찾은 테두리는 뺀다 */
+export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], rows: readonly TitleRow[] = readTitles(doc, maps).rows, hand: readonly HandFrame[] = []): ModelSheets {
   const ink = new SheetInk(doc, MODEL_SPACE, new Map());
   const us = units(doc);
   const titles = titlesIn(rows, ink);
@@ -381,12 +391,128 @@ export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], row
       title: t?.row.handle ?? null,
     };
   });
+  const hands = hand.map((f, i) => handSheet(f, i, titles, ink.words, us, text));
+  const held = new Set(hands.flatMap((h) => h.own));
+  const free = sheets.filter((s) => !hands.some(({ sheet: h, own }) => own.some((t) => t.row.handle === s.title) || inCorners(h.corners, middleOf(s.corners)) || inCorners(s.corners, middleOf(h.corners))));
   const placed = new Set((doc.blocks.get(MODEL_SPACE)?.entities ?? []).flatMap((e) => (e.type === 'INSERT' ? [tableKey(e.block)] : [])));
   return {
-    sheets: inOrder(sheets),
-    bare: bare.map((t) => ({ number: t.number, name: t.name, at: { x: t.words[0]!.x, y: t.words[0]!.y } })),
+    sheets: inOrder([...free, ...hands.map((h) => h.sheet)]),
+    bare: bare.filter((t) => !held.has(t)).map((t) => ({ number: t.number, name: t.name, at: { x: t.words[0]!.x, y: t.words[0]!.y } })),
     unseen: [...doc.blocks].flatMap(([k, b]) => (b.flags & 4 && placed.has(k) ? [b.name] : [])),
   };
+}
+
+// --- 집은 테두리(798차) -----------------------------------------------------------------
+
+const middleOf = (c: readonly Vec2[]): Vec2 => ({ x: (c[0]!.x + c[2]!.x) / 2, y: (c[0]!.y + c[2]!.y) / 2 });
+const angle = (a: Vec2, b: Vec2): number => Math.atan2(b.y - a.y, b.x - a.x);
+const insideOf = (c: readonly Vec2[], t: Title): boolean => inCorners(c, middleOfWords(t));
+const middleOfWords = (t: Title): Vec2 => ({ x: t.words.reduce((s, w) => s + w.x, 0) / t.words.length, y: t.words.reduce((s, w) => s + w.y, 0) / t.words.length });
+
+/** 집은 네모를 도면 한 장으로: 용지 · 축척 · 번호는 찾은 것과 같은 셈으로 안의 글에서 짐작한다 */
+function handSheet(f: HandFrame, i: number, titles: readonly Title[], words: readonly Word[], us: readonly number[], text: number): { sheet: ModelSheet; own: Title[] } {
+  const own = titles.filter((t) => insideOf(f.corners, t));
+  const inside = words.filter((w) => inCorners(f.corners, w));
+  const base = angle(f.corners[0], f.corners[1]);
+  const quarter = (dir: number): number => ((k) => (Math.abs(k - Math.round(k)) < 0.03 ? Math.round(k) & 3 : -1))((dir - base) / HALF);
+  const n = [0, 0, 0, 0];
+  for (const w of inside) if (quarter(w.dir) >= 0) n[quarter(w.dir)]!++;
+  const q = f.turned ? 0 : own.length ? Math.max(0, quarter(own[0]!.dir)) : n.reduce((m, v, k) => (v > n[m]! ? k : m), 0);
+  const corners = [0, 1, 2, 3].map((k) => f.corners[(k + q) % 4]!) as ModelSheet['corners'];
+  const [w, h] = [Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y), Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y)];
+  const fit = paperOfFrame(w, h, us, own.flatMap((t) => t.scales), median(inside.map((x) => x.h)) || text);
+  const t = own.find((x) => x.number) ?? own[0];
+  return { sheet: { corners, turn: angle(corners[0], corners[1]), w, h, paper: fit.paper, per: fit.per, denom: fit.denom, why: ['hand', ...(own.length ? ['title' as const] : []), ...(fitsExactly(w, h, us) ? ['paper' as const] : [])], sure: true, number: t?.number ?? '', name: t?.name ?? '', title: t?.row.handle ?? null, hand: i }, own };
+}
+
+/**
+ * 집은 테두리와 같은 틀이 놓인 다른 자리들. known = 이미 있는 테두리들.
+ *  - 변에 놓인 선이 두 변 넘게 있으면 그 선들의 길이와 놓인 꼴이 같은 데를 찾는다(옮기고 돌린 것까지. 크기는 같아야 한다)
+ *  - 변에 선이 없거나 그렇게 찾은 것이 없으면, 안에 든 것과 같은 표제란에서 같은 만큼 떨어진 자리다(글자 크기의 비만큼 키운 것까지)
+ *  - 일의 양: 선을 열 번쯤 훑고, 드문 길이의 선과 길이가 같은 선마다 변의 선 예순넷까지
+ */
+export function likeFrames(doc: CadDocument, maps: readonly TitleMap[], frame: HandFrame, known: readonly (readonly Vec2[])[]): HandFrame[] {
+  const ink = new SheetInk(doc, MODEL_SPACE, new Map());
+  const c = frame.corners;
+  const size = Math.max(Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y), Math.hypot(c[3].x - c[0].x, c[3].y - c[0].y));
+  const tol = 0.002 * size;
+  const out: HandFrame[] = [];
+  /** r = 얼마나 돌렸나: 돌린 틀은 180도 뒤집어도 같은 꼴일 수 있어, 서는 방향은 안의 글을 따른다 */
+  const add = (to: (p: Vec2) => Vec2, r: number): void => {
+    const corners = c.map(to) as unknown as HandFrame['corners'];
+    const mid = middleOf(corners);
+    if (![c, ...known, ...out.map((o) => o.corners)].some((o) => inCorners(o, mid) || inCorners(corners, middleOf(o)))) out.push({ corners, turned: frame.turned && Math.abs(r) < 1e-6 });
+  };
+  const segs = ink.segments();
+  interface Seg { x: number; y: number; l: number; a: number }
+  const seg = (i: number): Seg => ({ x: (segs[i]! + segs[i + 2]!) / 2, y: (segs[i + 1]! + segs[i + 3]!) / 2, l: Math.hypot(segs[i + 2]! - segs[i]!, segs[i + 3]! - segs[i + 1]!), a: Math.atan2(segs[i + 3]! - segs[i + 1]!, segs[i + 2]! - segs[i]!) });
+  const own: { s: Seg; edge: number }[] = [];
+  const cells = new Map<string, Seg[]>();
+  const all: Seg[] = [];
+  for (let i = 0; i < segs.length; i += 4) {
+    const s = seg(i);
+    if (!(s.l > 0.004 * size)) continue;
+    all.push(s);
+    const key = `${Math.round(s.x / tol)} ${Math.round(s.y / tol)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(s);
+    else cells.set(key, [s]);
+    const edge = c.findIndex((a, k) => {
+      const b = c[(k + 1) % 4]!;
+      const [ux, uy, l] = ((d) => [(b.x - a.x) / d, (b.y - a.y) / d, d] as const)(Math.hypot(b.x - a.x, b.y - a.y));
+      return [0, 2].every((o) => ((dx, dy) => Math.abs(dx * uy - dy * ux) <= tol && ((t) => t >= -tol && t <= l + tol)(dx * ux + dy * uy))(segs[i + o]! - a.x, segs[i + o + 1]! - a.y));
+    });
+    if (edge >= 0) own.push({ s, edge });
+  }
+  own.sort((a, b) => b.s.l - a.s.l);
+  if (new Set(own.map((o) => o.edge)).size > 1) {
+    // 견줄 선은 예순넷까지 고루. 맞춰 볼 자리가 가장 적은, 길이가 드문 선에서 시작한다
+    const step = Math.ceil(own.length / 64);
+    const marks = own.filter((_, i) => i % step === 0).map((o) => o.s);
+    const rare = (m: Seg): number => all.reduce((k, s) => k + +(Math.abs(s.l - m.l) <= 0.002 * m.l), 0);
+    const f = marks.slice(0, 8).map((m) => ({ m, k: rare(m) })).reduce((a, b) => (b.k < a.k ? b : a)).m;
+    const same = (a: number, b: number): boolean => Math.abs(Math.sin(a - b)) < 0.002;
+    const has = (x: number, y: number, l: number, a: number): boolean => {
+      const [i, j] = [Math.round(x / tol), Math.round(y / tol)];
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (cells.get(`${i + di} ${j + dj}`)?.some((s) => Math.abs(s.l - l) <= tol && same(s.a, a) && Math.hypot(s.x - x, s.y - y) <= tol)) return true;
+      return false;
+    };
+    const turns = all.flatMap((s) => (Math.abs(s.l - f.l) <= Math.min(tol, 0.002 * f.l) ? [0, Math.PI].map((half) => ({ s, r: ((d) => d - 2 * Math.PI * Math.round(d / (2 * Math.PI)))(s.a - f.a + half) })) : []));
+    const fits = turns.map(({ s, r }) => {
+      const [k, n] = [Math.cos(r), Math.sin(r)];
+      const to = (p: Vec2): Vec2 => ({ x: s.x + k * (p.x - f.x) - n * (p.y - f.y), y: s.y + n * (p.x - f.x) + k * (p.y - f.y) });
+      return { to, r, n: marks.filter((m) => ((p) => has(p.x, p.y, m.l, m.a + r))(to(m))).length };
+    });
+    // 토막이 되풀이되는 변은 한 토막 비켜서도 거의 맞는다: 많이 맞는 것부터. 뒤집어 보아도 같은 틀이면 덜 돌린 쪽이다
+    // 선만으로 가를 수 없는 두 방향(90도와 −90도)은 안의 글이 함께 돌아간 쪽이다
+    const inner = ink.words.filter((w) => inCorners(c, w)).map((w) => w.dir);
+    const lean = (to: (p: Vec2) => Vec2, r: number): number => {
+      const q = c.map(to);
+      return ink.words.reduce((k, w) => k + +(inCorners(q, w) && inner.some((d) => Math.cos(w.dir - d - r) > 0.999)), 0);
+    };
+    const near = fits.filter((x) => x.n >= 0.9 * marks.length).sort((a, b) => b.n - a.n || Math.abs(a.r) - Math.abs(b.r));
+    const level = (a: (typeof near)[number], b: (typeof near)[number]): boolean => a.n === b.n && Math.abs(Math.abs(a.r) - Math.abs(b.r)) < 1e-6;
+    for (let i = 0; i < near.length; ) {
+      const j = near.findIndex((x, k) => k > i && !level(near[i]!, x));
+      const tie = near.slice(i, j < 0 ? near.length : j);
+      i += tie.length;
+      if (tie.some((x) => x.r * tie[0]!.r < 0)) tie.sort((a, b) => lean(b.to, b.r) - lean(a.to, a.r));
+      for (const { to, r } of tie) add(to, r);
+    }
+  }
+  if (out.length) return out;
+  const titles = titlesIn(readTitles(doc, maps).rows, ink);
+  const mine = titles.find((t) => insideOf(c, t));
+  const kind = (t: Title): string => [t.row.drawn ? '' : t.row.block, ...t.row.cells.map((x) => x.tag)].join('\n').toUpperCase();
+  const a = mine?.words[0];
+  for (const t of mine ? titles : []) {
+    const b = t.words[0]!;
+    if (t === mine || kind(t) !== kind(mine!)) continue;
+    const [z, r] = [b.h / a!.h, b.dir - a!.dir];
+    const [k, n] = [z * Math.cos(r), z * Math.sin(r)];
+    add((p) => ({ x: b.x + k * (p.x - a!.x) - n * (p.y - a!.y), y: b.y + n * (p.x - a!.x) + k * (p.y - a!.y) }), 0);
+  }
+  return out;
 }
 
 /** 위에서 아래로, 같은 줄에서는 왼쪽부터. 줄은 첫 장과 높이의 반이 겹치는 것들이다 */

@@ -346,6 +346,8 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       'src/app/sendset-ui.ts': 1,
       // 797차: 모형에 든 도면의 끝낸 몫 — 위와 같다
       'src/app/modelsheets-ui.ts': 1,
+      // 798차: 근거 PDF의 끝낸 몫 — 위와 같다
+      'src/app/basis-ui.ts': 1,
       // 794차: 여러 도면 수량의 끝낸 몫 — 위와 같다
       'src/app/qtyset-ui.ts': 1,
       // 792차: 표제란 고치기의 끝낸 몫 — 위와 같다

@@ -174,6 +174,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/sendset-ui.ts': 3,
       // 797차: 모형에 든 도면 창의 상태와 오류
       'src/app/modelsheets-ui.ts': 2,
+      // 798차: 면적 산출 근거 창의 상태와 오류
+      'src/app/basis-ui.ts': 2,
       // 794차: 여러 도면 수량 창의 상태와 오류
       'src/app/qtyset-ui.ts': 2,
       // 792차: 표제란 고치기 창의 상태와 오류

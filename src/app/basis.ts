@@ -1,0 +1,413 @@
+/**
+ * 면적 산출 근거(AREABASIS — 798차)의 목록과 도면에 넣기: 방 면적표(roomcmd.ts)의 방이나 고른 닫힌 도형을 네모와 세모로 나누고(edit/basis/split.ts), 적은 수로 셈해(sums.ts), 그림과 표를
+ * 도면에 넣는다. 창은 basis-ui.ts, PDF는 basispdf.ts. AutoCAD에서 찾지 못한 기능이라 모두 정한 것이다.
+ *  - 방은 방 면적표가 잰 그대로다: 막을 틈 · 벽 끝 · 안쪽 도형의 고르기를 따른다. 재지 못한 줄은 넣지 않는다
+ *  - 도면에 넣은 것에는 확장 자료로 어느 방의 것인지와 그때 방의 모양을 적는다. 도면을 고치면 달라진 방을 말하고 그 방만 다시 그린다. 저장하고 다시 열어도 알아본다
+ *  - 용도 · 층 · 나누는 선 · 자릿수는 이 브라우저에 그 파일의 것으로 남는다(filekeep.ts). 도면에는 넣은 그림과 표만 남는다
+ */
+import type { CadDocument, Entity, Layer, LineEntity, MTextEntity, XData } from '../core/model';
+import { entityDefaults, tableKey } from '../core/model';
+import { type Digits, type Entry, type Sheet, BASIS_WORDS, basisCsv, basisOf, basisSheet, digitsFor, mixedWalls, told, wallGaps } from '../edit/basis/sums';
+import { type Plan, type Pt, type Seg4, type Split, insideOf, isPlainPlan, partSize, plainPlan, splitRegion } from '../edit/basis/split';
+import { type Figure, figureOf } from '../edit/basis/figure';
+import { BASIS_APP, isBasisMark } from '../edit/basis/mark';
+import { dimensionBlockOps } from '../edit/dim/blockops';
+import { createAlignedDimension } from '../edit/dim/create';
+import { missingAppOps } from '../edit/editcmds2/appid';
+import { type Piece, pathSignedArea, pieceAt } from '../edit/geom/curve';
+import { entityPath } from '../edit/geom/path';
+import type { ExtractResult } from '../edit/extract';
+import type { EditOp } from '../edit/session';
+import type { App, CommandContext } from './app';
+import type { DocState } from './docstate';
+import { sheetWord } from './drawntext';
+import { fileGet, filePut } from './filekeep';
+import { uiFill, uiText } from './i18n-text';
+import { unlockedOnly, validLayerName } from './layers';
+import type { RoomList, Rooms } from './roomcmd';
+import { THICK } from './roomrule';
+import { lengthOf, unitsOf } from './rooms';
+import { textsIn } from './roomtext';
+import { placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+
+const KEY = 'opencad.areabasis.v1';
+/** 표의 열이 넘지 않을 폭(글자 높이의 배) */
+const WIDE = 44;
+
+export interface BasisSet {
+  digits: Digits;
+  method: 'parts' | 'xy';
+  layer: string;
+}
+interface Own {
+  use: string;
+  floor: string;
+  plan: Plan;
+}
+/** 근거를 낼 자리 하나 */
+export interface Item extends Own {
+  /** 방의 이름표(r:…)나 도형의 핸들(h:…) */
+  key: string;
+  no: number;
+  name: string;
+  loops: readonly (readonly Piece[])[];
+  /** 잰 넓이(도면 단위의 제곱) */
+  area: number;
+  /** 바깥 고리를 두른 상자의 왼쪽 아래: 나누는 선은 여기서 잰다 */
+  at: Pt;
+  split: Split;
+  entry: Entry;
+  /** 막고 잰 자리들의 길이(도면 단위) */
+  shut: number[];
+  /** 도면에 넣은 그림과 견준 것. set = 방은 그대로이고 나누기나 자릿수가 다르다 */
+  put: 'none' | 'same' | 'moved' | 'set';
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const text = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 80) : '');
+const segs = (v: unknown): Seg4[] => (Array.isArray(v) ? v.filter((q): q is Seg4 => Array.isArray(q) && q.length === 4 && q.every(isNum)) : []);
+function readOwn(v: unknown): Own {
+  const o = (typeof v === 'object' && v ? v : {}) as Record<string, unknown>;
+  return { use: text(o.use), floor: text(o.floor), plan: { way: o.way === 'h' || o.way === 'v' ? o.way : 'auto', angle: isNum(o.angle) ? o.angle : null, cuts: segs(o.cuts), bans: segs(o.bans) } };
+}
+const packOwn = ({ use, floor, plan: p }: Own): object => ({ ...(use ? { use } : {}), ...(floor ? { floor } : {}), ...(p.way === 'auto' ? {} : { way: p.way }), ...(p.angle === null ? {} : { angle: p.angle }), ...(p.cuts.length ? { cuts: p.cuts } : {}), ...(p.bans.length ? { bans: p.bans } : {}) });
+const pick = <T>(v: unknown, of: readonly T[], or: T): T => of.find((x) => x === v) ?? or;
+
+// --- 도면에 넣은 것 -----------------------------------------------------------------------
+
+/** 도형의 모양을 견줄 열 수: 상자 · 넓이 · 귀의 수와, 귀와 원의 자리의 합들. 벽의 이은 점이 늘거나 고리의 첫 점이 달라져도 같다 */
+export function shapeOf(split: Split, area: number): number[] {
+  const pts = [...split.rings.flatMap((r) => r.pts), ...split.parts.flatMap((p) => ('c' in p ? [p.c, { x: p.c.x + p.r, y: p.c.y }] : []))];
+  const box = pts.reduce((b, p) => [Math.min(b[0]!, p.x), Math.min(b[1]!, p.y), Math.max(b[2]!, p.x), Math.max(b[3]!, p.y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const sum = (f: (x: number, y: number) => number): number => pts.reduce((s, p) => s + f(p.x - box[0]!, p.y - box[1]!), 0);
+  return [...box, area, pts.length, sum((x) => x), sum((_, y) => y), sum((x, y) => x * x + y * y), sum((x, y) => x * y)];
+}
+function sameShape(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  const size = Math.max(b[2]! - b[0]!, b[3]! - b[1]!);
+  const far = 1e-6 * size + 1e-11 * Math.max(Math.abs(b[0]!), Math.abs(b[1]!));
+  const n = Math.max(1, b[5]!);
+  return [far, far, far, far, 2 * far * size, 0, n * far, n * far, 2 * n * far * size, 2 * n * far * size].every((tol, i) => Math.abs(a[i]! - b[i]!) <= tol);
+}
+/** 짧은 지문 */
+function printOf(s: string): string {
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.codePointAt(0)!, 16777619) >>> 0;
+  return h.toString(36);
+}
+interface Mark {
+  kind: 'piece' | 'table';
+  key: string;
+  look: string;
+  shape: number[];
+}
+const markData = ({ kind, key, look, shape }: Mark): XData => ({ app: BASIS_APP, items: [...[kind, key, look].map((value) => ({ code: 1000, value })), ...shape.map((value) => ({ code: 1040, value }))] });
+function readMark(e: Entity): Mark | null {
+  const x = e.xdata?.find((d) => d.app === BASIS_APP);
+  if (!x) return null;
+  const [kind, key = '', look = ''] = x.items.filter((i) => i.code === 1000).map((i) => String(i.value));
+  return kind === 'piece' || kind === 'table' ? { kind, key, look, shape: x.items.flatMap((i) => (i.code === 1040 && typeof i.value === 'number' ? [i.value] : [])) } : null;
+}
+
+export class AreaBasis {
+  items: Item[] = [];
+  set: BasisSet;
+  /** 고른 도형 가운데 닫히지 않아 뺀 것과, 목록에서 재지 못해 뺀 줄 */
+  skipped = 0;
+  /** 적는 길이로 1 도면 단위가 얼마인지와 그 단위 */
+  k = 1;
+  unit = '';
+  private readonly kept: Record<string, unknown>;
+
+  constructor(
+    readonly app: App,
+    readonly st: DocState,
+    private readonly rooms: Rooms,
+    readonly l: RoomList,
+    /** 고른 닫힌 도형들. 비면 방 면적표의 방 */
+    readonly shapes: readonly string[],
+  ) {
+    const v = (fileGet(KEY, st) ?? {}) as { set?: Record<string, unknown>; items?: Record<string, unknown> };
+    this.kept = typeof v.items === 'object' && v.items ? { ...v.items } : {};
+    const s = typeof v.set === 'object' && v.set ? v.set : {};
+    this.set = { digits: { len: pick(s.len, [1, 2, 3], 0), area: pick(s.area, [1, 2, 3, 4], 2), cutLen: pick(s.cutLen, ['round', 'floor'] as const, 'round'), cutArea: pick(s.cutArea, ['round', 'floor'] as const, 'round') }, method: pick(s.method, ['parts', 'xy'] as const, 'parts'), layer: text(s.layer) || uiText('면적산출') };
+  }
+
+  get space(): string {
+    return this.shapes.length ? this.st.space : this.l.space;
+  }
+
+  /** 자리들을 모아 다시 나누고 셈한다 */
+  async load(): Promise<void> {
+    const { st, l } = this;
+    if (!this.shapes.length) await this.rooms.fresh(l);
+    const u = this.shapes.length ? unitsOf(st.units, l.unit, false) : this.rooms.units(l);
+    [this.k, this.unit] = u.mm === null ? [1, u.abbr] : [u.mm / 1000, 'm'];
+    const raw = this.shapes.length ? this.fromShapes() : this.fromRooms();
+    // 길이가 모두 떨어지는 가장 적은 자릿수에서 시작한다
+    if (!this.set.digits.len) this.set.digits.len = digitsFor(raw.flatMap(({ loops }) => splitRegion(loops, plainPlan(), 0.001 / this.k).parts.filter((p) => 'pts' in p).flatMap(partSize)).map((v) => v * this.k));
+    const marks = this.marks();
+    this.items = raw.map((r) => this.made(r, marks));
+  }
+
+  private fromRooms(): (Pick<Item, 'key' | 'no' | 'name' | 'loops' | 'area' | 'shut'> )[] {
+    const ok = this.l.rooms.map((r, i) => ({ r, no: i + 1 })).filter(({ r }) => r.state === 'ok');
+    this.skipped = this.l.rooms.length - ok.length;
+    return ok.map(({ r, no }) => ({ key: `r:${r.uid}`, no, name: r.name, loops: r.out ? r.loops : r.loops.slice(0, 1), area: r.a, shut: [...r.openings, ...r.jambs].map(lengthOf) }));
+  }
+  /** 고른 도형: 다른 도형 안에 든 것은 그 도형에서 빼는 섬이다. 섬 안의 것은 다시 자리 하나다 */
+  private fromShapes(): ReturnType<AreaBasis['fromRooms']> {
+    const { doc } = this.st;
+    const all = this.shapes.flatMap((h) => {
+      const e = doc.entityIndex.get(h);
+      const p = e && entityPath(e);
+      if (!p?.pieces.length) return [];
+      const [a, b] = [pieceAt(p.pieces[0]!, 0), pieceAt(p.pieces.at(-1)!, 1)];
+      const ring = p.pieces.flatMap((q) => (q.k === 'line' ? [q.a] : [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875].map((t) => pieceAt(q, t))));
+      const area = Math.abs(pathSignedArea(p));
+      return (p.closed || Math.hypot(a.x - b.x, a.y - b.y) <= 1e-6 * Math.sqrt(area)) && area > 0 ? [{ h, loop: p.pieces, ring, area }] : [];
+    });
+    this.skipped = this.shapes.length - all.length;
+    const over = all.map((s) => all.filter((o) => o !== s && o.area > s.area && s.ring.every((p) => insideOf(o.ring, p))));
+    return all.flatMap((s, i) => {
+      if (over[i]!.length % 2) return [];
+      const isles = all.filter((_, k) => over[k]!.length === over[i]!.length + 1 && over[k]!.includes(s));
+      return [{ s, isles }];
+    }).map(({ s, isles }, i) => ({ key: `h:${s.h}`, no: i + 1, name: '', loops: [s.loop, ...isles.map((o) => o.loop)], area: isles.reduce((n, o) => n - o.area, s.area), shut: [] }));
+  }
+
+  private made(r: ReturnType<AreaBasis['fromRooms']>[number], marks: ReadonlyMap<string, { mark: Mark }>): Item {
+    const { digits, method } = this.set;
+    const own = readOwn(this.kept[r.key]);
+    const at = r.loops[0]!.reduce((b, p) => [0, 0.25, 0.5, 0.75, 1].reduce((c, t) => ((q) => ({ x: Math.min(c.x, q.x), y: Math.min(c.y, q.y) }))(pieceAt(p, t)), b), { x: Infinity, y: Infinity });
+    const split = splitRegion(r.loops, own.plan, 10 ** -digits.len / this.k);
+    const basis = basisOf(split, r.area, this.k, digits, method);
+    const notes = [
+      ...(split.ok || method === 'xy' ? [] : [uiText('네모와 세모로 나눌 수 없어 좌표로 셈함')]),
+      ...(basis.thin.n ? [uiFill('적으면 0이 되는 얇은 조각 {0}개를 뺌', String(basis.thin.n))] : []),
+      ...(split.coarse ? [uiText('둥근 벽을 호로 어림함')] : []),
+      ...(r.shut.length ? [`${uiText('막은 자리')}: ${r.shut.map((v) => `${told(BigInt(Math.round(v * this.k * 10 ** digits.len)), digits.len)}${this.unit && ` ${this.unit}`}`).join(' + ')}`] : []),
+    ];
+    const item: Item = { ...r, ...own, at, split, entry: { no: r.no, name: r.name, use: own.use, floor: own.floor, basis, notes }, put: 'none' };
+    const was = marks.get(r.key)?.mark;
+    if (was) item.put = !sameShape(was.shape, shapeOf(split, r.area)) ? 'moved' : was.look === this.look(item) ? 'same' : 'set';
+    return item;
+  }
+  /** 방의 모양 말고 그림을 가르는 것 */
+  private look = ({ no, plan, entry: { basis } }: Item): string => printOf(JSON.stringify([no, this.set.method, this.set.digits, isPlainPlan(plan) ? 0 : plan, basis.lines.length, String(basis.sum)]));
+
+  // --- 고르기 -----------------------------------------------------------------------------
+
+  private redo(only?: Item): void {
+    const marks = this.marks();
+    this.items = this.items.map((x) => (only && only.key !== x.key ? x : this.made(x, marks)));
+  }
+  /** 용도 · 층 · 나누는 법을 바꾼다 */
+  change(x: Item, to: Partial<Own>): void {
+    this.kept[x.key] = packOwn({ use: x.use, floor: x.floor, plan: x.plan, ...to });
+    this.redo(x);
+    this.keep();
+  }
+  setAll(to: Partial<Omit<BasisSet, 'digits'>> & { digits?: Partial<Digits> }): void {
+    this.set = { ...this.set, ...to, digits: { ...this.set.digits, ...to.digits } };
+    this.redo();
+    this.keep();
+  }
+  private keep(): void {
+    const { digits, method, layer } = this.set;
+    filePut(KEY, this.st, { set: { ...digits, method, layer }, items: Object.fromEntries(Object.entries(this.kept).filter(([, v]) => Object.keys(v as object).length)) });
+  }
+
+  /** 줄을 옮긴다: 그 선 대신 p를 지나는 나란한 선으로 */
+  moveCut(x: Item, i: number, p: Pt): void {
+    const c = x.split.cuts[i]!;
+    const [dx, dy] = [c.b.x - c.a.x, c.b.y - c.a.y];
+    const t = ((p.x - c.a.x) * -dy + (p.y - c.a.y) * dx) / (dx * dx + dy * dy);
+    const by = { x: -dy * t, y: dx * t };
+    const plan = this.without(x, i);
+    this.change(x, { plan: { ...plan, cuts: [...plan.cuts, this.seg(x, { x: c.a.x + by.x, y: c.a.y + by.y }, { x: c.b.x + by.x, y: c.b.y + by.y })] } });
+  }
+  /** 두 점을 이은 선으로 먼저 가른다 */
+  addCut(x: Item, a: Pt, b: Pt): void {
+    this.change(x, { plan: { ...x.plan, cuts: [...x.plan.cuts, this.seg(x, a, b)] } });
+  }
+  /** 그 선을 쓰지 않고 다시 나눈다: 양쪽이 한 조각이 될 수 있으면 합쳐진다 */
+  dropCut(x: Item, i: number): void {
+    this.change(x, { plan: this.without(x, i) });
+  }
+  private seg = (x: Item, a: Pt, b: Pt): Seg4 => [a.x - x.at.x, a.y - x.at.y, b.x - x.at.x, b.y - x.at.y];
+  private without(x: Item, i: number): Plan {
+    const c = x.split.cuts[i]!;
+    if (c.kind !== 'own') return { ...x.plan, bans: [...x.plan.bans, this.seg(x, c.a, c.b)] };
+    // 사람이 그은 선은 그은 차례대로 있고, 방을 가르지 못한 것은 cuts에 없다: 같은 줄에 놓인 것을 찾는다
+    const s = this.seg(x, c.a, c.b);
+    const l = Math.hypot(s[2] - s[0], s[3] - s[1]);
+    const off = ([x0, y0, x1, y1]: Seg4): number => Math.max(...[[x0, y0], [x1, y1]].map(([px, py]) => Math.abs((s[2] - s[0]) * (py! - s[1]) - (s[3] - s[1]) * (px! - s[0])) / l));
+    const best = x.plan.cuts.reduce((m, q, k) => (off(q) < off(x.plan.cuts[m]!) ? k : m), 0);
+    return { ...x.plan, cuts: x.plan.cuts.filter((_, k) => k !== best) };
+  }
+
+  // --- 표와 그림 ---------------------------------------------------------------------------
+
+  sheet = (word: (ko: string) => string, items: readonly Item[] = this.items): Sheet => basisSheet(items.map((x) => x.entry), this.set.digits, this.unit, word);
+  csv = (): ExtractResult => basisCsv(this.items.map((x) => x.entry), this.set.digits, this.unit, uiText);
+  figure = (x: Item, h: number, taken?: Pt[][]): Figure => figureOf(x.split, x.entry.basis, x.no, this.set.digits.len, h, taken);
+  /** 도면에서 그 방에 놓인 글의 자리들. 번호가 이름을 덮지 않게 비킨다 */
+  private textsAt(x: Item): Pt[][] {
+    const picker = this.rooms.picker(this.st, this.space, null);
+    const pts = x.split.rings.flatMap((r) => r.pts);
+    if (!picker || !pts.length) return [];
+    const box = pts.reduce((b, p) => ({ minX: Math.min(b.minX, p.x), minY: Math.min(b.minY, p.y), maxX: Math.max(b.maxX, p.x), maxY: Math.max(b.maxY, p.y) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+    return textsIn(this.st.doc, picker, box).flatMap((t) => (isBasisMark(this.st.doc.entityIndex.get(t.top)) ? [] : [[...t.corners]]));
+  }
+  get height(): number {
+    const own = this.items.map((x) => Math.sqrt(x.area)).sort((a, b) => a - b);
+    return (this.shapes.length ? (own[own.length >> 1] ?? 1) / 18 : this.rooms.textHeight(this.l)) * 0.8;
+  }
+
+  private said: { of: readonly Item[]; list: string[] } | null = null;
+  /** 살필 것들. 목록이 그대로면 다시 셈하지 않는다 */
+  notes(): string[] {
+    if (this.said?.of !== this.items) this.said = { of: this.items, list: this.checks() };
+    return this.said.list;
+  }
+  private checks(): string[] {
+    const { digits } = this.set;
+    const xy = this.set.method === 'xy';
+    const gaps = xy ? [] : this.items.flatMap((x) => (x.split.ok ? wallGaps(x.split, this.k, digits).map((g) => ({ x, g })) : []));
+    const mixed = mixedWalls(this.items.map((x) => x.split.rings.find((r) => r.sign > 0)?.pts ?? []), this.unit === 'm' ? THICK / 1000 / this.k : 0);
+    const inside = this.items.filter((x) => this.items.some((o) => o !== x && ((r) => !!r && x.split.parts.some((p) => 'pts' in p && p.sign > 0 && insideOf(r, { x: (p.pts[0].x + p.pts[2].x) / 2, y: (p.pts[0].y + p.pts[2].y) / 2 })))(o.split.rings.find((r) => r.sign > 0)?.pts) && !o.split.rings.some((r) => r.sign < 0 && insideOf(r.pts, mid(x)))));
+    const unused = this.items.filter((x) => x.split.unused);
+    const nos = (l: readonly Item[]): string => l.map((x) => x.no).join(', ');
+    const first = gaps[0];
+    return [
+      ...(this.skipped ? [uiFill(this.shapes.length ? '닫힌 도형이 아닌 것 {0}개는 뺐습니다.' : '재지 못했거나 겹친 줄 {0}개는 뺐습니다.', String(this.skipped))] : []),
+      ...(first ? [uiFill('벽 하나를 나눠 적은 치수의 합이 벽 길이와 다른 데가 {0}곳 있습니다({1}번: {2}). 길이의 자릿수를 늘리면 줄어듭니다.', String(gaps.length), String(first.x.no), `${first.g.parts.join(' + ')} ≠ ${first.g.wall}`)] : []),
+      ...(mixed.length ? [uiFill('벽을 사이에 두고 잰 방과 같은 선을 함께 쓰는 방이 섞여 있습니다. 벽 안쪽과 벽 가운데를 섞어 재지 않았는지 보십시오: {0}번', nos(mixed.map((i) => this.items[i]!)))] : []),
+      ...(inside.length ? [uiFill('다른 자리와 겹쳐 두 번 더해지는 방이 있습니다: {0}번', nos(inside))] : []),
+      ...(unused.length ? [uiFill('그은 선이 방을 지나지 않아 쓰지 못했습니다: {0}번', nos(unused))] : []),
+      ...(this.unit === '' ? [uiText('도면에 단위가 없어 도면 단위 그대로 적습니다. 방 면적표의 벽과 틈 설정에서 단위를 고를 수 있습니다.')] : []),
+    ];
+  }
+
+  // --- 도면에 넣기 --------------------------------------------------------------------------
+
+  /** 이 목록의 표: 방 면적표의 표와 고른 도형들의 표는 서로 다른 표다 */
+  private get tableKey(): string {
+    return `표 ${this.shapes.length ? printOf([...this.shapes].sort().join()) : '방'}`;
+  }
+  /** 도면에 남은, 이 목록에 없는 방의 그림들. 도형은 그때그때 고르는 것이라 고르지 않은 도형의 그림은 남은 것이 아니다 */
+  private lost(marks: ReadonlyMap<string, unknown>): string[] {
+    const own = new Set(this.items.map((x) => x.key));
+    return this.shapes.length ? [] : [...marks.keys()].filter((k) => k.startsWith('r:') && !own.has(k));
+  }
+  /** 도면에 넣은 그림들: 방마다 표지와 객체들 */
+  private marks(): Map<string, { mark: Mark; list: Entity[] }> {
+    const out = new Map<string, { mark: Mark; list: Entity[] }>();
+    for (const e of this.st.doc.blocks.get(tableKey(this.space))?.entities ?? []) {
+      const mark = e.xdata && readMark(e);
+      if (!mark) continue;
+      const key = mark.kind === 'table' ? `표 ${mark.key}` : mark.key;
+      const own = out.get(key);
+      if (own) own.list.push(e);
+      else out.set(key, { mark, list: [e] });
+    }
+    return out;
+  }
+  private get table(): ReturnType<typeof placedTable> {
+    return placedTable(this.st.doc, this.marks().get(this.tableKey)?.list.at(-1)?.handle);
+  }
+  /** 넣은 그림과 표가 지금과 다른지, 목록에 없는 방의 그림이 남았는지 */
+  async late(): Promise<{ rooms: Item[]; lost: number; table: boolean }> {
+    const { table } = this;
+    const word = table ? await this.words() : uiText;
+    return { rooms: this.items.filter((x) => x.put === 'moved' || x.put === 'set'), lost: this.lost(this.marks()).length, table: tableDiffers(this.st.doc, table, () => this.texts(word)) };
+  }
+  private words = (): Promise<(ko: string) => string> => sheetWord(this.app, (w) => (BASIS_WORDS.forEach(w), this.sheet(w)));
+  private texts(word: (ko: string) => string): string[][] {
+    const { columns, rows } = this.sheet(word);
+    return [columns.map((_, i) => (i ? '' : word('면적 산출 근거'))), columns, ...rows];
+  }
+
+  /**
+   * 고른 방들의 그림을 도면에 넣고, 앞서 넣은 것은 지운다. 넣은 표가 다르면 함께 맞춘다. 한 번에 되돌려진다.
+   * all이면 목록에 없는 방의 그림도 지운다. 잠긴 도면층의 그림은 지우지 못해 그 방은 그대로 둔다
+   */
+  async draw(list: readonly Item[], all: boolean): Promise<{ n: number; held: number; hidden: boolean }> {
+    const { app, st, space, set } = this;
+    const { doc, session } = st;
+    const word = this.table ? await this.words() : uiText;
+    // 표의 말을 정하는 사이 도면을 닫거나 바꿨다
+    if (app.active !== st) return { n: 0, held: 0, hidden: false };
+    const marks = this.marks();
+    const going = new Set([...list.map((x) => x.key), ...(all ? this.lost(marks) : [])]);
+    const old = [...marks].filter(([k]) => going.has(k));
+    const free = new Set(unlockedOnly(app, old.flatMap(([, m]) => m.list.map((e) => e.handle))));
+    const held = new Set(old.filter(([, m]) => m.list.some((e) => !free.has(e.handle))).map(([k]) => k));
+    const out = new Set(old.filter(([k]) => !held.has(k)).flatMap(([, m]) => m.list.map((e) => e.handle)));
+    const ops: EditOp[] = [...missingAppOps(doc, [BASIS_APP], () => session.newHandle())];
+    const layer = validLayerName(set.layer) === null ? set.layer.trim() : uiText('면적산출');
+    const had = doc.layers.get(tableKey(layer));
+    if (!had) ops.push({ kind: 'layer', key: tableKey(layer), before: null, after: { name: layer, handle: session.newHandle(), flags: 0, color: { aci: 30 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 } as Layer });
+    const own = doc.blocks.get(tableKey(space))!;
+    for (let index = own.entities.length - 1; index >= 0; index--) if (out.has(own.entities[index]!.handle)) ops.push({ kind: 'remove', block: tableKey(space), entity: own.entities[index]!, index });
+    const drawn = list.filter((x) => !held.has(x.key));
+    const names = new Set<string>();
+    const h = this.height;
+    for (const x of drawn) {
+      const mark = markData({ kind: 'piece', key: x.key, look: this.look(x), shape: shapeOf(x.split, x.area) });
+      const base = { ...entityDefaults(), layer: had?.name ?? layer, ...(own.recordHandle ? { owner: own.recordHandle } : {}), ...(/^\*PAPER/i.test(space) ? { paperSpace: true } : {}), xdata: [mark] };
+      for (const e of entitiesOf(doc, this.figure(x, h, this.textsAt(x)), base)) {
+        if (e.type === 'DIMENSION') ops.push(...dimensionBlockOps(st, e, false, names));
+        e.handle = session.newHandle();
+        ops.push({ kind: 'add', block: tableKey(space), entity: e });
+      }
+    }
+    const { table } = this;
+    if (table && tableDiffers(doc, table, () => this.texts(word))) ops.push(...refitOps(app, st, table, this.texts(word), WIDE));
+    if (ops.some((o) => o.kind !== 'layer' && o.kind !== 'appId')) session.commit({ label: 'AREABASIS', ops });
+    this.redo();
+    return { n: drawn.length, held: held.size, hidden: !!had && (had.off || had.frozen) };
+  }
+
+  /** 이 목록의 넣은 그림을 모두 지운다. 표는 둔다 */
+  erase(): number {
+    const { st, space } = this;
+    const marks = this.marks();
+    const going = new Set([...this.items.map((x) => x.key), ...this.lost(marks)]);
+    const all = [...marks].filter(([k]) => going.has(k)).flatMap(([, m]) => m.list.map((e) => e.handle));
+    const free = new Set(unlockedOnly(this.app, all));
+    const own = st.doc.blocks.get(tableKey(space))!.entities;
+    const ops: EditOp[] = [];
+    for (let index = own.length - 1; index >= 0; index--) if (free.has(own[index]!.handle)) ops.push({ kind: 'remove', block: tableKey(space), entity: own[index]!, index });
+    if (ops.length) st.session.commit({ label: 'AREABASIS', ops });
+    this.redo();
+    return ops.length;
+  }
+
+  async insertTable(ctx: CommandContext): Promise<void> {
+    const word = await this.words();
+    const handle = await placeTable(this.app, this.st, ctx, 'AREABASIS', this.height / 0.8, async (picked) => {
+      // 묻는 동안 도면이 바뀌었을 수 있다
+      if (picked) await this.load();
+      return this.app.active === this.st && !ctx.signal?.aborted && this.items.length ? this.texts(word) : null;
+    }, { wide: WIDE, xdata: [markData({ kind: 'table', key: this.tableKey.slice(2), look: '', shape: [] })] });
+    if (handle) ctx.print(`방 ${this.items.length}곳의 면적 산출 근거 표를 넣었습니다.`);
+  }
+}
+const mid = (x: Item): Pt => ((p) => (p && 'pts' in p ? { x: (p.pts[0].x + p.pts[2].x) / 2, y: (p.pts[0].y + p.pts[2].y) / 2 } : x.at))(x.split.parts.find((p) => 'pts' in p && p.sign > 0));
+
+/** 그림을 도면의 객체로: 나눈 선은 선, 치수는 적은 글을 단 정렬 치수, 번호는 글 */
+function entitiesOf(doc: CadDocument, f: Figure, base: object): (LineEntity | MTextEntity | ReturnType<typeof createAlignedDimension>)[] {
+  const v = (p: Pt) => ({ x: p.x, y: p.y, z: 0 });
+  const style = ((s) => (typeof s === 'string' && doc.textStyles.has(tableKey(s)) ? s : 'Standard'))(doc.header.get('$TEXTSTYLE'));
+  return [
+    ...f.lines.map(({ a, b }) => ({ ...base, type: 'LINE', start: v(a), end: v(b) }) as LineEntity),
+    ...f.dims.map(({ a, b, text: t, h, below }) => {
+      const d = createAlignedDimension(doc, v(a), v(b), v(b), { text: t });
+      // 치수보조선 없이 변 위에, 글은 선을 따라 그 위나 아래에. 크기는 도면의 치수 스타일이 아니라 이 그림의 것이다
+      return { ...d, ...base, overrides: { 40: 1, 41: 0.5 * h, 73: 0, 74: 0, 75: 1, 76: 1, 77: below ? 4 : 1, 140: h, 147: 0.35 * h, 174: 1, 172: 1, 279: 2 } } as typeof d;
+    }),
+    ...f.notes.map(({ p, text: t, h, rot, tag }) => ({ ...base, type: 'MTEXT', insert: v(p), height: h, width: 0, attachment: 5, drawingDirection: 1, text: tag ? `\\L${t}\\l` : t, style, rotation: rot, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 }) as MTextEntity),
+  ];
+}

@@ -5,6 +5,7 @@
  *  - 이웃한 도면이 변을 함께 쓰면 그 선은 두 도면에 다 넣는다. 제 변이 따로 있으면 이웃의 테두리는 넣지 않는다
  *  - 어느 테두리에도 들지 않는 것은 어느 도면에도 넣지 않고 몇 개인지 말한다
  *  - 새 도면의 좌표는 처음 그대로다. 쓰는 블록 · 도면층 · 스타일만 따라간다(WBLOCK과 같은 셈 — util/wblock.ts)
+ *  - 새 도면의 모형 페이지 설정은 그 테두리를 창으로, 그 용지와 축척이다(798차): 열어서 바로 뽑을 수 있다. 돌려 놓은 도면에는 적지 않는다: 창은 화면의 가로세로에 나란한 네모뿐이다
  *  - 낸 파일은 다시 읽어 두 가지로 견준다: 담은 객체들이 처음과 같은지(packcheck.ts), 테두리 안의 그림이 처음 도면의 그 자리와 같은지(가리는 셈과 따로 셈한다)
  */
 import type { BlockDef, BlockRecord, CadDocument, Entity, Layer, Layout, LayoutObject, SortEntsTableObject, Vec2, ViewportEntity } from '../../core/model';
@@ -160,6 +161,8 @@ function put(at: Map<string, Entity>, e: Entity): void {
 }
 
 export interface Cut {
+  /** 모형의 페이지 설정에 용지와 축척을 적었다 */
+  setup: boolean;
   doc: CadDocument;
   /** 견줄 처음 도면: 담은 객체들만 든 것 */
   first: CadDocument;
@@ -170,7 +173,7 @@ export interface Cut {
 }
 
 /** 도면 한 장을 새 도면으로 */
-export function cutSheet(doc: CadDocument, sheet: Pick<ModelSheet, 'corners' | 'w' | 'h'>, keep: ReadonlySet<string>): Cut {
+export function cutSheet(doc: CadDocument, sheet: Pick<ModelSheet, 'corners' | 'w' | 'h' | 'turn' | 'paper' | 'per'>, keep: ReadonlySet<string>): Cut {
   const first = lightened(doc, keep);
   const { doc: out, entities, skipped } = buildWblockDocument(first, { kind: 'objects', handles: [...keep], base: { x: 0, y: 0 } });
   purgeAll(out);
@@ -183,20 +186,34 @@ export function cutSheet(doc: CadDocument, sheet: Pick<ModelSheet, 'corners' | '
     const height = 1.06 * Math.max(bh, bw / (active.aspect > 0 ? active.aspect : 1.6));
     out.vports = [...out.vports.filter((v) => v.name.toUpperCase() !== '*ACTIVE'), { ...active, center: mid, height, lowerLeft: { x: 0, y: 0 }, upperRight: { x: 1, y: 1 } }];
   }
+  const setup = Math.abs(Math.sin(sheet.turn / 2)) < 1e-6;
+  if (setup) out.layouts = out.layouts.map((l) => (tableKey(l.blockName) === MODEL_SPACE ? { ...l, plot: plotOf(sheet, l.plot) } : l));
   // 견줄 처음 도면에도 비운 첫 배치만 둔다
   const kept = new Set(out.layouts.map((l) => tableKey(l.blockName)));
   const base = { ...first, layouts: first.layouts.filter((l) => kept.has(tableKey(l.blockName))), blocks: new Map([...first.blocks].filter(([k, b]) => kept.has(k) || !/^\*(?:MODEL|PAPER)_SPACE/i.test(b.name))) };
   const names = <T extends { name: string }>(was: ReadonlyMap<string, T>, now: ReadonlyMap<string, T>): string[] => [...was].flatMap(([k, r]) => (now.has(k) ? [] : [r.name]));
   const purged = { layers: names(base.layers, out.layers), blocks: names(base.blocks, out.blocks), linetypes: names(base.linetypes, out.linetypes), textStyles: names(base.textStyles, out.textStyles), dimStyles: names(base.dimStyles, out.dimStyles) };
-  return { doc: out, first: base, purged, n: entities, skipped };
+  return { setup, doc: out, first: base, purged, n: entities, skipped };
+}
+/** 테두리를 창으로, 그 용지의 가운데에 그 축척으로. 플롯 스타일과 선가중치의 고르기는 처음 도면의 것이다 */
+function plotOf({ corners: [a, , c], paper: { key, w, h }, per }: Pick<ModelSheet, 'corners' | 'paper' | 'per'>, was: Layout['plot']): Layout['plot'] {
+  return { ...was, pageSetupName: '', printerName: 'DWG To PDF.pc3', paperName: mediaName(key || `USER_${w}x${h}`, w, h), paperWidth: w, paperHeight: h, margins: [0, 0, 0, 0], plotOrigin: { x: 0, y: 0 }, windowMin: { x: a.x, y: a.y }, windowMax: { x: c.x, y: c.y }, plotType: 4, scaleNumerator: 1, scaleDenominator: per, paperUnits: 1, rotation: 0, standardScaleType: 16, flags: (was.flags & ~16) | 1024 | 4 };
+}
+/** 다시 읽은 파일의 모형 페이지 설정이 적은 것과 다른지. 페이지 설정을 담지 않는 옛 판이면 null */
+function plotGap(cut: Cut, made: CadDocument): boolean | null {
+  const [a, b] = [cut.doc, made].map((d) => d.layouts.find((l) => tableKey(l.blockName) === MODEL_SPACE)?.plot);
+  if (!cut.setup || !a || !b || b.plotType !== 4) return null;
+  const far = (p: number, q: number): boolean => Math.abs(p - q) > 1e-6 * (1 + Math.abs(p));
+  return far(a.windowMin.x, b.windowMin.x) || far(a.windowMin.y, b.windowMin.y) || far(a.windowMax.x, b.windowMax.x) || far(a.windowMax.y, b.windowMax.y) || far(a.paperWidth, b.paperWidth) || far(a.paperHeight, b.paperHeight) || far(a.scaleDenominator / a.scaleNumerator, b.scaleDenominator / b.scaleNumerator) || a.paperName !== b.paperName;
 }
 
 /** 낸 파일을 다시 읽은 것(made)이 담은 객체들과 같은지, 테두리 안의 그림이 처음 도면의 그 자리와 같은지. draw = 두 도면을 같은 정밀도로 그리는 것 */
-export async function checkCut(cut: Cut, made: CadDocument, warnings: readonly WriteWarning[], sheet: Pick<ModelSheet, 'corners' | 'w' | 'h'>, was: SceneMessage, draw: (doc: CadDocument) => SceneMessage): Promise<CheckResult & { picture: number }> {
+export async function checkCut(cut: Cut, made: CadDocument, warnings: readonly WriteWarning[], sheet: Pick<ModelSheet, 'corners' | 'w' | 'h'>, was: SceneMessage, draw: (doc: CadDocument) => SceneMessage): Promise<CheckResult & { picture: number; setup: boolean }> {
   const r = await checkPacked(cut.first, { docs: [], links: [] }, made, { bind: false, purge: true, paths: [] }, warnings, cut.purged);
   // 낮은 판으로 바꿔 쓴 종류가 있으면 그림도 달라진다
   const picture = saveLosses(warnings).length ? 0 : pictureGap(was, draw(made), sheet);
-  return { ...r, picture };
+  const plot = plotGap(cut, made);
+  return { ...r, other: r.other + +!!plot, picture, setup: plot === false };
 }
 
 // --- 그림 견주기 ----------------------------------------------------------------------
