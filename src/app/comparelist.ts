@@ -7,12 +7,14 @@
  *  - 목록은 열었을 때만 셈하고, 셈하는 동안 화면을 그릴 틈을 준다
  *  - 외부 참조 비교(XCOMPARE)의 목록도 같다(786차). 거리 · 방향 · 자리는 참조 도면의 좌표와 단위로 적는다: 참조가 놓인 자리가 여럿이어도 답이 하나이고, 그 도면을
  *    바로 열어 비교한 것과 같다. 누르면 이 도면에 놓인 자리로 간다
+ *  - 목록이 열린 동안 바뀐 자리의 번호를 화면에 띄운다(788차 — comparenumbers.ts)
  *  - 줄마다 번호가 있다(786차). 거르거나 펴도 바뀌지 않아 CSV · 도면에 넣은 표와 번호(comparemarks.ts)가 같은 번호로 짝을 이룬다
  */
 import type { CadDocument, Entity } from '../core/model';
 import { type UnitSettings, dirDegText, formatLength, unitSettings } from '../core/units';
 import { type Box, unionBox } from '../edit/compare';
 import type { Spot } from '../edit/compare/tags';
+import type { Affine } from '../edit/viewtools/xcompare';
 import { type Change, listChanges } from '../edit/compare/changes';
 import type { ChangeKind, Detail, Motion, Value } from '../edit/compare/relate';
 import { isShift } from '../edit/compare/relate';
@@ -22,6 +24,7 @@ import { type Fill, plainFill } from '../edit/util/fill';
 import type { Compared, ListedCompare } from './compare-session';
 import { CompareListPanel } from './comparelist-panel';
 import { CompareMarks } from './comparemarks';
+import { CompareNumbers } from './comparenumbers';
 import { baseName, download } from './export';
 import { uiFill, uiText } from './i18n-text';
 import { TYPE_NAMES, colorText, dimDisplayText, lineweightText, plainText, transparencyText } from './inquiry';
@@ -65,6 +68,15 @@ class Moved extends Error {}
 export type Word = (ko: string) => string;
 /** 바뀐 것 하나가 놓인 자리: 도면의 쪽마다의 상자와 든 변경 세트 */
 type Place = Record<'cur' | 'cmp', { box: Box | null; set: number } | null>;
+/** 바뀐 객체 하나가 놓인 자리 하나: 상자와, 객체의 좌표를 그 자리로 옮기는 것 */
+export interface Part {
+  box: Box;
+  e: Entity;
+  to?: Affine;
+}
+export interface PartedSpot extends Spot {
+  parts: Part[];
+}
 
 export class CompareList {
   /** 도면에 놓인 차례의 바뀐 것들. 아직 셈하지 않았으면 null */
@@ -82,6 +94,10 @@ export class CompareList {
 
   /** 도면에 넣는 표와 번호 */
   readonly marks: CompareMarks;
+  /** 화면에 띄우는 번호 */
+  readonly callouts: CompareNumbers;
+  /** 고른 줄의 번호 */
+  picked: number | null = null;
   private readonly units: UnitSettings;
   /** 화면의 글이면 화면 언어로, 도면에 넣는 글이면 도면 글꼴로 그릴 수 있는 말로 */
   private word: Word = uiText;
@@ -97,6 +113,7 @@ export class CompareList {
     this.flip = !(cur.doc === s.st.doc && s.st.session.dirty) && savedAt(cmp.doc) > savedAt(cur.doc);
     this.units = s.placed ? unitSettings(cur.doc) : s.st.units;
     this.marks = new CompareMarks(this);
+    this.callouts = new CompareNumbers(this);
     this.panel = new CompareListPanel(this);
   }
 
@@ -119,7 +136,7 @@ export class CompareList {
   swap(): void {
     this.flip = !this.flip;
     this.made = null;
-    this.s.mark([], this.flip, -1);
+    this.unmark();
     void this.fresh();
   }
 
@@ -195,6 +212,7 @@ export class CompareList {
 
   /** 그 줄의 자리들을 두르고, 갈 자리의 상자를 준다. 상자가 없는 것(구성선)이면 null. turn = 참조가 여러 곳에 놓였으면 몇째 자리로 갈지 */
   mark(row: Row, turn = 0): Box | null {
+    this.picked = row.no;
     const all = row.of.map((c) => this.places(c));
     const n = all.reduce((m, l) => Math.max(m, l.length), 0);
     const whole = Array.from({ length: n }, (_, i) => ({ cur: unionBox(all.map((l) => l[i]?.cur?.box)), cmp: unionBox(all.map((l) => l[i]?.cmp?.box)) }));
@@ -202,6 +220,16 @@ export class CompareList {
     this.s.mark(all.length * n > 200 ? whole : all.flat().map(({ cur, cmp }) => ({ cur: cur?.box ?? null, cmp: cmp?.box ?? null })), this.flip, n ? this.setAt(row.of[0]!, turn % n) : -1);
     const to = whole[n && turn % n];
     return to ? unionBox([to.cur, to.cmp]) : null;
+  }
+  unmark(): void {
+    this.picked = null;
+    this.s.mark([], this.flip, -1);
+  }
+  /** 누르고 있는 동안 앞 도면의 것만 보인다 */
+  peek(on: boolean): void {
+    this.callouts.hidden = on;
+    this.s.peek(on ? (this.flip ? 'cur' : 'cmp') : null);
+    this.app.view.requestOverlay();
   }
   private setAt(c: Change, i: number): number {
     const p = this.places(c)[i];
@@ -212,23 +240,39 @@ export class CompareList {
    * 번호를 붙일 자리: 줄마다, 그 줄의 것이 든 구름마다 하나. 묶음이 여러 구름에 흩어져 있으면 구름마다 같은 번호가, 옮겨진 것이 다른 구름에서 왔으면 있던 자리에도
    * 같은 번호가 붙는다. 그래서 번호가 없는 구름은 없다. lost = 상자를 셈할 수 없어 자리가 없는 줄의 수
    */
-  spots(only: ChangeKind | ''): { list: Spot[]; sets: Set<number>; lost: number } {
-    const list: Spot[] = [];
+  spots(only: ChangeKind | ''): { list: PartedSpot[]; sets: Set<number>; lost: number } {
+    const key = [this.changes, this.s.diffBoxes, only];
+    if (!this.spotted || key.some((k, i) => k !== this.spotted!.key[i])) this.spotted = { key, ...this.spotsOf(only) };
+    return this.spotted;
+  }
+  private spotted: { key: unknown[]; list: PartedSpot[]; sets: Set<number>; lost: number } | null = null;
+  private spotsOf(only: ChangeKind | ''): { list: PartedSpot[]; sets: Set<number>; lost: number } {
+    const list: PartedSpot[] = [];
+    const { spread } = this.s;
     const sets = new Set<number>();
     let lost = 0;
     for (const row of this.rows(only, true)) {
       // 이 도면에 있는 쪽의 자리를 먼저 본다
       const at = { cur: new Map<number, Box>(), cmp: new Map<number, Box>() };
-      for (const c of row.of)
-        for (const p of this.places(c))
+      const parts = new Map<number, Part[]>();
+      for (const c of row.of) {
+        const own = this.flip ? { cur: c.before, cmp: c.after } : { cur: c.after, cmp: c.before };
+        for (const [i, p] of this.places(c).entries())
           for (const k of ['cur', 'cmp'] as const) {
             const q = p[k];
-            if (q?.box && q.set >= 0) at[k].set(q.set, unionBox([at[k].get(q.set), q.box])!);
+            if (!q?.box || q.set < 0) continue;
+            at[k].set(q.set, unionBox([at[k].get(q.set), q.box])!);
+            const to = spread?.[i];
+            const part: Part = { box: q.box, e: own[k]!, ...(to ? { to } : {}) };
+            const had = parts.get(q.set);
+            if (had) had.push(part);
+            else parts.set(q.set, [part]);
           }
+      }
       const all = new Map([...at.cmp, ...at.cur]);
       if (!all.size) lost++;
       for (const [set, box] of all) {
-        list.push({ no: row.no, box });
+        list.push({ no: row.no, box, parts: parts.get(set)! });
         sets.add(set);
       }
     }
@@ -384,7 +428,7 @@ export class CompareList {
   notes(): string[] {
     const { text, hatch, props } = this.s.settings;
     const off = [...(text ? [] : [uiText('문자')]), ...(hatch ? [] : [uiText('해치')]), ...(props === 127 ? [] : [uiText('특성(도면층 · 색상 등)')])];
-    return [`${uiText('앞 도면')}: ${this.nameOf(this.before)}`, `${uiText('뒤 도면')}: ${this.nameOf(this.after)}`, ...(off.length ? [uiFill('비교 설정에서 꺼 둔 것은 견주지 않았습니다: {0}', off.join(', '))] : []), uiText('똑같은 것이 여럿이라 어느 것이 옮겨졌는지 정할 수 없으면 새로 생김과 지워짐으로 적습니다.'), ...(this.s.result?.marks ? [uiFill('도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.', String(this.s.result.marks))] : []), ...(this.s.placed ? [uiText('길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.')] : []), ...(this.s.placed && this.s.placed.n > 1 ? [uiFill('참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.', String(this.s.placed.n))] : [])];
+    return [`${uiText('앞 도면')}: ${this.nameOf(this.before)}`, `${uiText('뒤 도면')}: ${this.nameOf(this.after)}`, ...(off.length ? [uiFill('비교 설정에서 꺼 둔 것은 견주지 않았습니다: {0}', off.join(', '))] : []), uiText('똑같은 것이 여럿이라 어느 것이 옮겨졌는지 정할 수 없으면 새로 생김과 지워짐으로 적습니다.'), uiText('화면의 「12 ~ 17」은 가까이 있는 것을 묶은 것이고 확대하면 갈라집니다. 놓을 자리가 없는 번호는 적지 않습니다.'), ...(this.s.result?.marks ? [uiFill('도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.', String(this.s.result.marks))] : []), ...(this.s.placed ? [uiText('길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.')] : []), ...(this.s.placed && this.s.placed.n > 1 ? [uiFill('참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.', String(this.s.placed.n))] : [])];
   }
 
   // --- 내보내기 -------------------------------------------------------------------

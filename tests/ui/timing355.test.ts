@@ -179,7 +179,7 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
     });
   });
 
-  it('시간 미룸 setTimeout 60·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
+  it('시간 미룸 setTimeout 61·setInterval 2 —내용을 시간으로 닫는 것은 알림 줄과 DIST 여러 점 결과 표시뿐', () => {
     // 시간으로 닫는 내용: ui/dom.ts 알림 줄(위), commands.ts persistMarks(DIST·MEASUREGEOM 여러 점의 경로·누적 거리 표시 6초 — 같은 글 「거리 = …」가
     // 명령행 기록에 남음). 셈 밖: plot.ts 인쇄 전용 칸 정리(화면에 보이지 않음 — 60초 뒤 afterprint 대신), export.ts 내려받기 주소 풀기,
     // 그 밖은 초점 옮기기·다음 틀 미루기·머묾 판정(351차 표)·고침 묶기·명령 기다리기(DELAY)·둘러보기(setInterval — 창·비교·참조 편집 갱신, 자동 저장).
@@ -193,6 +193,8 @@ describe('나) 시간으로 닫는 자리 표(src 소스 훑기)', () => {
       'src/app/commands.ts': 2,
       'src/app/compare-session.ts': 1,
       'src/app/compare.ts': 1,
+      // 788차: 움직임이 멈춘 뒤 비교 화면의 번호를 다시 놓게 청함(내용을 닫지 않음)
+      'src/app/comparenumbers.ts': 1,
       'src/app/copytolayer.ts': 1,
       'src/app/designcenter.ts': 1,
       'src/app/dimstyle.ts': 1,

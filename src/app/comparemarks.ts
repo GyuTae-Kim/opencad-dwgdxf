@@ -3,7 +3,7 @@
  *
  *  - 표: 지금 공간에 넣는다(배치의 종이에도). 판에서 갈래를 거르고 있으면 그 갈래만 넣고 제목에 적는다
  *  - 번호: 바뀐 자리 곁에 세모 안의 번호를 블록 참조로, 화면에 구름을 보이고 있으면 그 구름도 함께 모형에 넣는다. 처음에는 넣지 않고, 같은 단추로 지운다.
- *    곁에 놓을 자리가 없으면 줄을 이어 제 것을 가리킨다. 제 도면층에 있어 도면층만 꺼도 된다
+ *    바뀐 것은 가리지 않고(788차), 제 것에서 떨어져 놓였으면 줄을 이어 가리킨다. 외부 참조 비교에서는 참조 안의 빈 곳을 찾는다. 제 도면층에 있어 도면층만 꺼도 된다
  *  - 넣은 것은 저절로 바뀌지 않는다. 다시 비교해 달라지면 판이 알리고, 한 번에 맞춘다. 표지(edit/compare/marks.ts)로 찾으므로 저장하고 다시 열어도 알아본다
  *  - 비교는 넣은 것을 견주지 않는다
  */
@@ -14,7 +14,8 @@ import { packLw } from '../core/lwpoly';
 import { SNAPSHOT_LAYERS } from '../edit/compare';
 import { type ChangeMark, MARK_APP, type PutMark, markData, putMarks } from '../edit/compare/marks';
 import type { ChangeKind } from '../edit/compare/relate';
-import { TRIANGLE, type Tag, digitScale, placeTags } from '../edit/compare/tags';
+import { figureOf } from '../edit/compare/figures';
+import { TRIANGLE, type Tag, digitScale, placeTags, takenBy } from '../edit/compare/tags';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import type { EditOp } from '../edit/session';
 import type { CommandContext } from './app';
@@ -202,14 +203,20 @@ export class CompareMarks {
     const { app, s } = this.l;
     const { st } = s;
     const { doc } = st;
-    const { list, sets, lost } = this.l.spots(only);
+    const { list: at, sets, lost } = this.l.spots(only);
+    // 거르고 있어도 다른 바뀐 것까지 비킨다
+    const figs = new Map([...at, ...(only ? this.l.spots('').list : [])].map((q) => [q, q.parts.map((p) => figureOf(p.e, p.box, p.to))]));
+    const taken = takenBy([...figs.values()].flat());
+    const list = at.map((q) => ({ no: q.no, box: q.box, figs: figs.get(q)! }));
+    const crowd = s.crowd?.();
     const h = this.textHeight(MODEL_SPACE);
     const angle = currentUcs(st).angle;
     const picker = app.pickerFor(st, MODEL_SPACE);
     const own = new Set(this.tags.map((m) => m.e.handle));
-    const busy = (b: { minX: number; minY: number; maxX: number; maxY: number }): number => picker?.touching([[b.minX, b.minY, b.maxX, b.maxY]]).filter((x) => !own.has(x)).length ?? 0;
+    const near = (b: { minX: number; minY: number; maxX: number; maxY: number }): number => picker?.touching([[b.minX, b.minY, b.maxX, b.maxY]]).filter((x) => !own.has(x) && !crowd?.own.has(x)).length ?? 0;
+    const busy = (b: { minX: number; minY: number; maxX: number; maxY: number }): number => near(b) + (crowd?.count(b) ?? 0);
     const { gen } = st;
-    const tags = await placeTags(list, h, angle, busy, sliced(() => {}));
+    const tags = await placeTags(list, h, angle, busy, sliced(() => {}), taken);
     // 자리를 찾는 사이 도면이 바뀌었으면 처음부터
     if (st.gen !== gen && !s.closed) return this.numberOps(only);
     if (!tags.length) return { ops: [], n: 0, lost };

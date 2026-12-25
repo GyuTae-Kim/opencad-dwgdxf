@@ -19,6 +19,7 @@ import type { SceneMessage } from '../worker/protocol';
 import { entityBounds } from '../edit/geom';
 import { type Box, type ChangeSet, type CompareResult, type CompareSettings, boxValid, changeSets, cloudArc, cloudOf, compareDrawings, compareMargin, diagonal, hiddenLayers, parseCompareColor, setOutlines, unionBox } from '../edit/compare';
 import { isChangeMark, markKey } from '../edit/compare/marks';
+import type { Affine } from '../edit/viewtools/xcompare';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import type { EndlessLines } from './endless';
@@ -101,12 +102,21 @@ export interface ListedCompare {
   ownBox(side: 'cur' | 'cmp', handle: string): Box | null;
   mark(list: Mark[], flip: boolean, set: number): void;
   geometry(): { diag: number; margin: number };
+  /** 누르고 있는 동안 한쪽 도면의 것만 보인다(788차). 화살표도 감추고 구름은 둔다. null이면 도로 둘 다 */
+  peek(side: 'cur' | 'cmp' | null): void;
+  /** 외부 참조가 놓인 자리마다의 옮김. 도면 비교면 없다 */
+  readonly spread?: readonly Affine[];
+  /** 참조 안에서 바뀌지 않은 것들: 네모에 닿는 수와, 그 참조를 넣은 객체(통째로 한 상자라 세지 않는다). 도면 비교면 없다 */
+  crowd?(): { own: ReadonlySet<string>; count(b: Box): number };
   /** 견주지 않는 것(표와 번호)만 더했으니 다시 비교하지 않는다. gen0 = 넣기 전의 도면 gen */
   settle?(gen0: number): void;
 }
 
 type Override = (s: DocState) => ((data: Float32Array) => Float32Array) | null;
 type Extras = (s: DocState) => Extra[];
+
+/** 한쪽만 보는 동안의 설정 */
+export const peeked = (s: CompareSettings, only: 'cur' | 'cmp' | null): CompareSettings => (only ? { ...s, show1: only === 'cur', show2: only === 'cmp' } : s);
 
 /** 비교 색상 글 → RGB(ACI 7은 배경에 따라) */
 export function compareRgb(text: string, dark: boolean, fallbackAci: number): number {
@@ -623,14 +633,24 @@ export class CompareSession implements ListedCompare {
     return out;
   }
 
+  peek(side: 'cur' | 'cmp' | null): void {
+    this.only = side;
+    this.app.view.requestRender();
+  }
+  private only: 'cur' | 'cmp' | null = null;
+  /** 지금 보일 쪽 */
+  private get look(): CompareSettings {
+    return peeked(this.settings, this.only);
+  }
+
   private recolorBase(data: Float32Array): Float32Array {
-    const s = this.settings;
+    const s = this.look;
     const dark = isDark(this.app.view.modelBg);
     return this.inverted ? this.recolored(data, compareRgb(s.color1, dark, 82), !s.show1) : this.recolored(data, compareRgb(s.colorCommon, dark, 253), !s.showCommon);
   }
 
   private extraScenes(): Extra[] {
-    const s = this.settings;
+    const s = this.look;
     const st = this.st;
     const layerOf = (k: string) => st.layers.get(k);
     const out: Extra[] = [];
@@ -659,7 +679,7 @@ export class CompareSession implements ListedCompare {
     const cl = this.cloudScene;
     if (cl && s.showRc) out.push({ gpu: cl.gpu, styles: (dark, bg, lw) => forceVisible(cl.styleData(layerOf, dark, bg, lw)) });
     const mk = this.markScene;
-    if (mk) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData(layerOf, dark, bg, lw)) });
+    if (mk && !this.only) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData(layerOf, dark, bg, lw)) });
     return out;
   }
 

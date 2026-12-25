@@ -390,6 +390,7 @@
   "tests/commands/data.test.ts": 311,
   "tests/commands/page.test.ts": 2605,
   "tests/commands/trycmd.test.ts": 3326,
+  "tests/compare/callouts788.test.ts": 250,
   "tests/compare/changes785.test.ts": 900,
   "tests/compare/draw.test.ts": 10,
   "tests/compare/match.test.ts": 31,

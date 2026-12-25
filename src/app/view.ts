@@ -92,6 +92,8 @@ export interface OverlayState {
   quick: ((q: QuickPaint) => void) | null;
   /** 방 면적표에 든 방들(777차 — roompanel.ts). 명령이 끝나도 남는다 */
   rooms: ((q: QuickPaint) => void) | null;
+  /** 비교에서 바뀐 것의 번호(788차 — comparenumbers.ts). 목록이 열린 동안 남는다 */
+  changes: ((q: QuickPaint) => void) | null;
   /** 커서 옆 동적 입력 문구 */
   tip: string | null;
   /** 정밀 조준 중(터치 길게 누르기): 커서에 고리를 두르고 툴팁은 커서 위에(아래에는 손가락) */
@@ -1603,10 +1605,11 @@ export class CadView {
     }
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
-    if (o.quick || o.rooms) {
+    if (o.quick || o.rooms || o.changes) {
       const ar = this.area();
       const q: QuickPaint = { g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...covers(), ...this.crossBoxes(o)], cursor: o.cursor };
       o.rooms?.(q);
+      o.changes?.(q);
       o.quick?.(q);
     }
     // 십자선(길이는 CURSORSIZE)
@@ -2295,6 +2298,7 @@ export function emptyOverlay(): OverlayState {
     marks: [],
     quick: null,
     rooms: null,
+    changes: null,
     tip: null,
     aim: false,
   };

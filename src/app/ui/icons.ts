@@ -125,6 +125,7 @@ export const ICONS: Record<string, string> = {
   leader: S('<path d="M4 20l9-9h7"/><path d="M4 20l1.5-4.5 3 3z" fill="currentColor"/>'),
   block: S('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
   insert: S('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8M8 12h8"/>'),
+  callout: S('<path d="M4 20.5l6.5-6.5"/><circle cx="4" cy="20.5" r="1.2"/><rect x="8.5" y="4" width="13" height="10" rx="2.5"/>'),
   changeNo: S('<path d="M12 2.5L22.5 20.5h-21z"/><path d="M10.2 12.6a1.8 1.8 0 0 1 3.6.2c0 1.6-3.6 2.6-3.6 4.4h3.8"/>'),
   table: S('<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/>'),
 };

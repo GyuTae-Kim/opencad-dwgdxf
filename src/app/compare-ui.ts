@@ -152,6 +152,8 @@ export class CompareToolbar {
     );
     isolate(this.el);
     app.view.el.append(this.el);
+    // 화면의 번호와 측정 글이 막대 밑에 들지 않게(788차)
+    app.coverEls.push(this.el);
     this.update();
   }
 
@@ -300,6 +302,8 @@ export class CompareToolbar {
 
   dispose(): void {
     this.closeSettings();
+    const { coverEls } = this.app;
+    if (coverEls.includes(this.el)) coverEls.splice(coverEls.indexOf(this.el), 1);
     this.el.remove();
   }
 }
