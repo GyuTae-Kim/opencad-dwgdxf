@@ -15,6 +15,7 @@ import { colorKey } from './express/cdorder';
 import { blockDisplayName } from './extract';
 import { planeScale, shapeLength, trueShape } from './geom/placed';
 import { elementCount, runsOf, segmentCount, segmentFrame } from './mline/geom';
+import { Overlaps } from './overlaps';
 import { Twins } from './twins';
 import { xclipParts } from './xclip';
 
@@ -66,6 +67,8 @@ export interface LayerQty {
   blocks: { name: string; n: number; handles: string[] }[];
   /** 같은 도면층의 앞엣것과 꼭 같은 자리에 있는 것 */
   twins: { n: number; len: number; hn: number; area: number; bn: number; handles: string[] };
+  /** 같은 도면층의 다른 선과 한 줄 위에서 일부만 겹친 자리: 곳의 수, 두 번 든 길이, 겹친 것을 담은 맨 위 객체들. twins에 든 것은 뺀다 */
+  parts: { n: number; len: number; handles: string[] };
 }
 
 export interface Quantities {
@@ -83,6 +86,8 @@ export interface Quantities {
   xrefs: { doc: CadDocument; key: string }[];
   /** 겹친 것을 블록 안까지 보았는지 */
   deep: boolean;
+  /** 메모리가 모자라 일부만 겹친 선을 찾지 못했다 */
+  lean: boolean;
 }
 
 export interface QtyInput {
@@ -420,10 +425,10 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
   const { sheet: top, entities, hides, placed } = input;
   const rest = input.rest ?? (() => Promise.resolve());
   const layers = new Map<string, LayerQty & { byKey: Map<string, Group>; byName: Map<string, LayerQty['blocks'][number]> }>();
-  const out: Quantities = { layers: [], off: new Map(), hidden: 0, skipped: new Map(), clipped: 0, mlines: 0, xrefs: [], deep: true };
+  const out: Quantities = { layers: [], off: new Map(), hidden: 0, skipped: new Map(), clipped: 0, mlines: 0, xrefs: [], deep: true, lean: false };
   const layerOf = (key: string) => {
     let l = layers.get(key);
-    if (!l) layers.set(key, (l = { key, groups: [], blocks: [], twins: { n: 0, len: 0, hn: 0, area: 0, bn: 0, handles: [] }, byKey: new Map(), byName: new Map() }));
+    if (!l) layers.set(key, (l = { key, groups: [], blocks: [], twins: { n: 0, len: 0, hn: 0, area: 0, bn: 0, handles: [] }, parts: { n: 0, len: 0, handles: [] }, byKey: new Map(), byName: new Map() }));
     return l;
   };
   const mine = (handles: string[], h: string): void => {
@@ -539,6 +544,14 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
   // --- 겹친 것 ---
   out.deep = total <= (input.twinsMax ?? TWINS_MAX);
   const twins = new Twins();
+  /** 꼭 같은 것을 뺀 나머지에서 일부만 겹친 선을 찾는다 */
+  let overlaps: Overlaps | null = new Overlaps();
+  const spare = (e: unknown): void => {
+    if (!(e instanceof RangeError)) throw e;
+    [overlaps, out.lean] = [null, true];
+  };
+  /** 보고 있는 맨 위 객체의 번호 */
+  let root = 0;
   const still = identity();
   /** 변환 m(번호 id)으로 놓은 것들. far = 거기까지 오며 더한 옮김의 크기: 셈의 끝자리가 이만큼 커진다 */
   const walk = async (s: Sheet, l: readonly Entity[], m: Mat, id: number, far: number, holder: string | null, depth: number, handle: string | null, chain: readonly string[]): Promise<void> => {
@@ -588,7 +601,14 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
       if (!t) continue;
       if (isCurve(e)) {
         // 여러 줄은 여러 줄끼리
-        if (!twins.had(`${e.type === 'MLINE' ? 'M' : 'C'}${s.named(layer)}`, e, m, id, far)) continue;
+        const had = twins.had(`${e.type === 'MLINE' ? 'M' : 'C'}${s.named(layer)}`, e, m, id, far);
+        if (had === false && e.type !== 'MLINE' && e.type !== 'SPLINE')
+          try {
+            overlaps?.add(s.named(layer), twins.last!.t, twins.last!.tol, root);
+          } catch (x) {
+            spare(x);
+          }
+        if (!had) continue;
         t.n++;
         t.len += curveLength(e, m);
       } else if (isHatch(e)) {
@@ -600,9 +620,16 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
     }
   };
   const here = twins.keep(still);
-  for (const e of list) {
+  for (const [i, e] of list.entries()) {
+    root = i;
     await walk(top, [e], still, here, 0, null, 0, e.handle, []);
     if (out.deep && e.type === 'INSERT') for (const p of placed?.(e.handle) ?? []) await walk(p.sheet, p.entities, p.m, twins.keep(p.m), sizeOf({ x: p.m[3]!, y: p.m[7]!, z: p.m[11]! }), '0', 0, null, []);
+  }
+
+  try {
+    for await (const [key, { n, len, owners }] of overlaps?.shared(rest) ?? []) layers.get(key)!.parts = { n, len, handles: [...owners].sort((a, b) => a - b).map((i) => list[i]!.handle) };
+  } catch (x) {
+    spare(x);
   }
 
   const order = new Intl.Collator('ko', { numeric: true });

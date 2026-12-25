@@ -1,5 +1,5 @@
 /** 도면에 쓰인 문자(글꼴 조각을 미리 받기 위해)와 트루타입 글꼴 사용 여부 */
-import type { CadDocument } from '../core/model';
+import type { BlockDef, CadDocument } from '../core/model';
 import { collectCodePoints } from './mtext';
 import { isShxFont } from './layout';
 import { type LatinFamily, latinFamilyOf } from './fonts';
@@ -12,7 +12,8 @@ export interface TextUsage {
   latin: Set<LatinFamily>;
 }
 
-export function collectTextUsage(doc: CadDocument): TextUsage {
+/** 도면 전체나, 그 일부의 객체들(편집한 것)의 문자 */
+export function collectTextUsage(doc: Pick<CadDocument, 'textStyles' | 'linetypes'> & { blocks: ReadonlyMap<string, Pick<BlockDef, 'entities'>> }): TextUsage {
   const codes = new Set<number>();
   const latin = new Set<LatinFamily>();
   let ttf = false;

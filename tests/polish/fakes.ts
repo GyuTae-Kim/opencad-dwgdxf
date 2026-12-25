@@ -157,6 +157,9 @@ export class FakeFonts {
   }
   async require(): Promise<void> {}
   async requireLatin(): Promise<void> {}
+  ready(): boolean {
+    return true;
+  }
 }
 
 /** 브라우저 전역(App 생성자가 쓰는 것만) */

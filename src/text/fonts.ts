@@ -466,6 +466,17 @@ export class OutlineLibrary {
     return f ? (this.fonts.get(f) ?? null) : null;
   }
 
+  /** 이 문자들과 라틴 계열의 조각이 모두 있어 더 받을 것이 없는지 */
+  ready(codes: Iterable<number>, latin: Iterable<LatinFamily>): boolean {
+    if (!this.manifest || !this.fonts.has('base.ttf')) return false;
+    for (const c of codes) {
+      const f = this.chunkOf(c);
+      if (f && !this.fonts.has(f)) return false;
+    }
+    for (const fam of latin) if (!this.latin.has(fam)) return false;
+    return true;
+  }
+
   /** 문자들이 든 조각을 받아 둔다. */
   async require(codes: Iterable<number>): Promise<void> {
     await this.loadManifest();

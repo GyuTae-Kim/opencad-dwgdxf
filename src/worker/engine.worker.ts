@@ -105,6 +105,13 @@ function postDocument(id: number, docId: number, doc: CadDocument, readMs: numbe
   );
 }
 
+/** 연 뒤에 새로 쓴 글자의 글꼴 조각을 받는다(784차 — 전에는 열 때 있던 글자의 조각만 받아, 한글이 없던 도면에 쓴 한글이 「?」로 그려졌다). 받지 못하면 대체 글꼴로 그린다 */
+async function newFonts(doc: CadDocument): Promise<void> {
+  const { needsOutline, codes, latin } = collectTextUsage(doc);
+  if (!lib || !needsOutline || lib.ready(codes, latin)) return;
+  await Promise.all([lib.require(codes), lib.requireLatin(latin)]).catch(() => undefined);
+}
+
 /** 장면 메시지에서 옮길 버퍼(표시 목록 + 묶은 상자) */
 function sceneTransfer(scene: SceneMessage): Transferable[] {
   const t: Transferable[] = transferables(scene.list);
@@ -286,6 +293,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         break;
       }
       case 'build': {
+        if (docs.has(msg.docId)) await newFonts(docs.get(msg.docId)!);
         const doc = docs.get(msg.docId);
         if (!doc) throw new Error('문서가 없습니다');
         const scene = makeScene(doc, msg.space, msg.ltFactor, msg.docId, { annoScale: msg.annoScale, annoAllVisible: msg.annoAllVisible }, undefined, undefined, msg.fine, msg.dress);

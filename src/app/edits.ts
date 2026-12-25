@@ -11,6 +11,7 @@ import { type ChangeSummary, EditSession, type Transaction } from '../edit/sessi
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { OverlayScene } from './scene';
+import { collectTextUsage } from '../text/collect';
 import { expandXrefBounds } from './refs';
 
 const REBUILD_DELAY = 1200;
@@ -77,6 +78,7 @@ export class EditManager {
       }
       this.rebuildOverlay(st, space, [...ch.removed, ...ch.changed.map((e) => e.handle)]);
     }
+    this.newFonts(st, tx);
     if (sum.tablesChanged || sum.layersChanged) this.syncLayers(st);
     // 타일 뷰포트 구성(VPORTS, 명령 취소 포함)
     if (tx.ops.some((o) => o.kind === 'vports')) app.onVportsChanged?.(st);
@@ -111,6 +113,28 @@ export class EditManager {
     app.ui.refreshStatus();
     app.ui.refreshTabs();
     for (const f of app.edited) f();
+  }
+
+  /** 새로 쓴 글자의 글꼴 조각을 받고, 받으면 덧그림을 다시 짓는다(784차 — 워커도 제 조각을 받는다: engine.worker.ts newFonts) */
+  private newFonts(st: DocState, tx: Transaction): void {
+    const { app } = this;
+    const entities: Entity[] = [];
+    for (const o of tx.ops) {
+      if (o.kind === 'add') entities.push(o.entity);
+      else if (o.kind === 'modify') entities.push(o.after);
+      else if (o.kind === 'blockDef' && o.after) for (const e of o.after.entities) entities.push(e);
+    }
+    const { needsOutline, codes, latin } = collectTextUsage({ textStyles: st.doc.textStyles, linetypes: new Map(), blocks: new Map([['', { entities }]]) });
+    if (!needsOutline || app.fontLib.ready(codes, latin)) return;
+    void Promise.all([app.fontLib.require(codes), app.fontLib.requireLatin(latin)])
+      .then(() => {
+        if (!app.docs.includes(st)) return;
+        for (const [space, ed] of st.edits) if (ed.live.size && st.scenes.has(space)) this.rebuildOverlay(st, space, [...ed.live.keys()]);
+        app.view.requestRender();
+        app.refreshSelectionOverlay();
+      })
+      // 받지 못했으면(오프라인) 대체 글꼴로 둔다
+      .catch(() => undefined);
   }
 
   /** 문서의 도면층 표를 화면 상태(켜기·색)와 맞춘다 */

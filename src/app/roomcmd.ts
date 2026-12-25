@@ -11,7 +11,7 @@
  *  - 도면에 넣은 표와 글자는 저절로 바뀌지 않는다. 지금 목록과 다르면 판이 알리고 한 번에 맞춘다
  *  - 무엇을 벽으로 볼지, 안쪽 도형을 뺄지, 열린 자리를 얼마까지 막을지는 목록마다 고른다(roomrule.ts — 778차). 바꾸면 모든 줄을 다시 잰다
  */
-import type { CadDocument, InsertEntity, MTextEntity, TableEntity, ViewportEntity } from '../core/model';
+import type { CadDocument, MTextEntity, ViewportEntity } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { blockStamp } from '../core/blockstamp';
 import { toCsv } from '../edit/extract';
@@ -21,14 +21,10 @@ import { affinePiece } from '../edit/geom/placed';
 import type { Box } from '../edit/geom/math';
 import { emptyBox, growBox } from '../edit/geom/math';
 import type { EditOp } from '../edit/session';
-import { type TableData, createTable, tableHeight, tableWidth } from '../edit/table/model';
-import { addTableOps, updateTableOps } from '../edit/table/ops';
-import { readTable } from '../edit/table/read';
-import { type TableStyle, currentTableStyle, defaultTableStyle, isMetric } from '../edit/table/style';
 import { currentLanguage } from '../../site/i18n-core.mjs';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
-import { currentElevation, currentProps } from './draw';
+import { currentProps } from './draw';
 import { drawnText } from './drawntext';
 import { baseName, download } from './export';
 import { ft } from './filetext';
@@ -50,9 +46,10 @@ import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
 import { extentOfPiece } from './snap-app';
-import { cellMeasure, cellText, colWidths } from './tablefit';
+import { placeTable, placedTable, refitOps, tableDiffers, titleOf } from './sheettable';
+import { cellText } from './tablefit';
 import { toast } from './ui/dom';
-import { currentUcs, toUcs, toWcs, ucsBox } from './ucs';
+import { currentUcs } from './ucs';
 import type { Pt } from './view';
 import { throughViewport } from './vpsnap';
 
@@ -828,8 +825,8 @@ export class Rooms {
 
   /** 이어 둔 표가 이 목록에서 넣은 그 표인지: 제목 칸의 글을 본다 */
   ownTable(l: RoomList): boolean {
-    const t = this.placedTable(l);
-    return !!t && readTable(t.e, l.st.doc)?.data.cells[0]?.text === cellText(l.table!.word('방 면적표'));
+    const t = placedTable(l.st.doc, l.table?.handle);
+    return !!t && titleOf(l.st.doc, t) === cellText(l.table!.word('방 면적표'));
   }
 
   // --- 넣은 표와 글자 ----------------------------------------------------------
@@ -838,13 +835,6 @@ export class Rooms {
   noteText(l: RoomList, r: Room, named: boolean): string {
     const area = escapeMText(labelArea(r.a, this.units(l)));
     return named && r.name ? `${escapeMText(r.name)}\\P${area}` : area;
-  }
-
-  private placedTable(l: RoomList): { e: TableEntity | InsertEntity; space: string } | null {
-    const e = l.table && l.st.doc.entityIndex.get(l.table.handle);
-    if (!e || (e.type !== 'ACAD_TABLE' && e.type !== 'INSERT')) return null;
-    for (const [space, b] of l.st.doc.blocks) if (/^\*(MODEL|PAPER)_SPACE/i.test(space) && b.entities.some((x) => x.handle === e.handle)) return { e, space };
-    return null;
   }
 
   private placedNotes(l: RoomList): { r: Room; e: MTextEntity; named: boolean }[] {
@@ -862,11 +852,7 @@ export class Rooms {
 
   /** 도면에 넣은 표와 글자 가운데 지금 목록과 다른 것 */
   outdated(l: RoomList): { table: boolean; notes: number } {
-    const t = this.placedTable(l);
-    const data = t && readTable(t.e, l.st.doc)?.data;
-    const want = data && this.tableTexts(l, l.table!.word, l.table!.pyeong);
-    const cols = want?.[0]?.length ?? 0;
-    const table = !!data && (data.cols !== cols || data.rows !== want!.length || want!.some((row, i) => row.some((s, k) => (data.cells[i * cols + k]?.text ?? '') !== cellText(s))));
+    const table = tableDiffers(l.st.doc, placedTable(l.st.doc, l.table?.handle), () => this.tableTexts(l, l.table!.word, l.table!.pyeong));
     return { table, notes: this.placedNotes(l).filter(({ r, e, named }) => r.state !== 'ok' || e.text !== this.noteText(l, r, named)).length };
   }
 
@@ -880,41 +866,11 @@ export class Rooms {
       if (r.state !== 'ok') left++;
       else if (e.text !== text && unlockedOnly(this.app, [e.handle]).length) ops.push({ kind: 'modify', block: l.space, before: e, after: { ...e, text } });
     }
-    const t = this.outdated(l).table ? this.placedTable(l) : null;
-    const rt = t && unlockedOnly(this.app, [t.e.handle]).length ? readTable(t.e, st.doc) : null;
-    if (t && rt) {
-      const texts = this.tableTexts(l, l.table!.word, l.table!.pyeong);
-      const { data } = rt;
-      // 줄 수가 같으면 사용자가 고친 서식을 남기고 글만 바꾼다
-      const same = data.rows === texts.length && data.cols === texts[0]!.length;
-      const next = same ? { ...data, cells: data.cells.map((c, i) => ({ ...c, text: cellText(texts[Math.floor(i / data.cols)]![i % data.cols]!) })) } : this.tableData(texts, rt.style, (data.cells[data.cols]?.height ?? rt.style.cells.header.height) / rt.style.cells.header.height);
-      ops.push(...updateTableOps(st.doc, () => st.session.newHandle(), t.e, t.space, next, rt.style, rt.styleEntry?.handle).ops);
-    }
+    const t = this.outdated(l).table ? placedTable(st.doc, l.table!.handle) : null;
+    if (t) ops.push(...refitOps(this.app, st, t, this.tableTexts(l, l.table!.word, l.table!.pyeong)));
     if (ops.length) st.session.commit({ label: 'ROOMAREAS', ops, group: ctx.group });
     ctx.print(ops.length ? '넣은 표와 글자를 지금 목록에 맞췄습니다.' : '고칠 것이 없습니다.');
     if (left) ctx.print(`닫히지 않는 방의 글자 ${left}개는 그대로 두었습니다.`);
-  }
-
-  /** 표의 글을 칸에 넣는다. k = 표 유형의 문자 높이에 곱할 배율 */
-  private tableData(texts: readonly string[][], style: TableStyle, k: number): TableData {
-    const [, columns, ...rows] = texts as [string[], string[], ...string[][]];
-    const measure = cellMeasure(this.app, this.app.active!.doc, style);
-    const data = createTable({ cols: columns.length, colWidth: 10, dataRows: rows.length, rowLines: 1, first: 'title', second: 'header' }, style);
-    data.colWidths = colWidths({ columns, rows }, style.cells.data.height * k, style.hMargin * k, (t, head) => measure(t, head) * k);
-    data.rowHeights = data.rowHeights.map((h) => h * k);
-    data.baseRowHeights = [...data.rowHeights];
-    texts.forEach((row, r) =>
-      row.forEach((s, c) => {
-        const cell = data.cells[r * data.cols + c]!;
-        cell.text = cellText(s);
-        if (Math.abs(k - 1) < 1e-9) return;
-        // 여백은 표 유형의 것이라 키운 칸에서는 글을 위아래 가운데에 둔다
-        const own = style.cells[data.rowKinds[r]!];
-        cell.height = own.height * k;
-        cell.align = ((own.align - 1) % 3) + 4;
-      }),
-    );
-    return data;
   }
 
   /** 도면의 크기에 맞는 글자 높이: 방 이름들의 가운뎃값, 없으면 방 크기에서 */
@@ -924,35 +880,15 @@ export class Rooms {
   }
 
   async insertTable(l: RoomList, ctx: CommandContext): Promise<void> {
-    const { app } = this;
-    const { st } = l;
-    const { doc } = st;
-    const word = await drawnText(app, SHEET_WORDS);
+    const word = await drawnText(this.app, SHEET_WORDS);
     const pyeong = korean();
-    const entry = currentTableStyle(doc);
-    const style = entry?.style ?? defaultTableStyle(isMetric(doc));
-    // 모형에는 방 이름의 크기로, 종이에는 표 유형 그대로. 표 유형이 그 도면의 크기에 맞으면(3배 안) 그것을 따른다
-    const own = style.cells.data.height;
-    const h = this.textHeight(l);
-    const k = st.space === MODEL_SPACE && h > 0 && (h > own * 3 || h < own / 3) ? h / own : 1;
-    const make = (): TableData => this.tableData(this.tableTexts(l, word, pyeong), style, k);
-    const shape = make();
-    const [w, tall] = [tableWidth(shape), tableHeight(shape)];
-    const u = currentUcs(st);
-    const p = await ctx.getPoint('테이블 삽입점 지정:', {
-      rubber: (q) => {
-        const o = toUcs(u, q);
-        return [{ pts: ucsBox(u, q, toWcs(u, { x: o.x + w, y: style.flow === 1 ? o.y + tall : o.y - tall })), closed: true, dashed: true }];
-      },
+    const handle = await placeTable(this.app, l.st, ctx, 'ROOMAREAS', this.textHeight(l), async (picked) => {
+      // 묻는 동안 판에서 이름을 고쳤을 수 있다
+      if (picked) await this.fresh(l);
+      return picked && this.gone(l, ctx) ? null : this.tableTexts(l, word, pyeong);
     });
-    if (!('point' in p)) return;
-    // 묻는 동안 판에서 이름을 고쳤을 수 있다
-    await this.fresh(l);
-    if (this.gone(l, ctx)) return;
-    const r = addTableOps(doc, () => st.session.newHandle(), { space: st.space, data: make(), style, styleHandle: entry?.handle, insert: { x: p.point.x, y: p.point.y, z: currentElevation(app) }, rotation: u.angle, props: currentProps(app) });
-    st.session.commit({ label: 'ROOMAREAS', ops: r.ops, group: ctx.group });
-    app.lastCreated = [r.table.handle];
-    l.table = { handle: r.table.handle, word, pyeong };
+    if (!handle) return;
+    l.table = { handle, word, pyeong };
     this.panel.render(l);
     ctx.print(`방 ${this.rows(l).length}곳의 면적표를 넣었습니다.`);
   }

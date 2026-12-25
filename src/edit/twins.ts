@@ -17,13 +17,16 @@ import { entityPath } from './geom/path';
 import { elementCount, elementPoint, outerElements, segmentCount } from './mline/geom';
 
 /** 모양 하나. 마디마다: 곧은 것은 두 끝, 굽은 것은 두 끝과 그 사이의 셋, 온 원과 타원은 가운데와 퍼진 꼴, 블록은 원점과 두 축의 끝 */
-interface Trace {
+export interface Trace {
   kinds: number[];
   /** 마디의 수들이 시작하는 자리 */
   at: number[];
   v: number[];
+  /** 원과 원호마다 가운데 · 서로 수직인 두 반지름 · 시작 각 · 도는 각의 열한 수(overlaps.ts가 본다) */
+  rings: number[];
 }
-const [STRAIGHT, CURVED, ROUND, PLACED] = [0, 1, 2, 3];
+export const STRAIGHT = 0;
+const [CURVED, ROUND, PLACED] = [1, 2, 3];
 /** 놓인 블록의 축을 재는 길이: 배율과 각이 10억분의 1까지 같아야 같은 자리다 */
 const AXIS = 1000;
 
@@ -49,13 +52,22 @@ function round(t: Trace, c: Vec3, u: Vec3, v: Vec3): void {
   const r = Math.sqrt(u.x * u.x + u.y * u.y + u.z * u.z + v.x * v.x + v.y * v.y + v.z * v.z) || 1;
   t.v.push((u.x * u.x + v.x * v.x) / r, (u.y * u.y + v.y * v.y) / r, (u.z * u.z + v.z * v.z) / r, (u.x * u.y + v.x * v.y) / r, (u.x * u.z + v.x * v.z) / r, (u.y * u.z + v.y * v.z) / r);
 }
+/** 놓고도 원인 것만 적는다 */
+function ring(t: Trace, c: Vec3, u: Vec3, v: Vec3, from: number, sweep: number): void {
+  const [uu, vv, uv] = [u.x * u.x + u.y * u.y + u.z * u.z, v.x * v.x + v.y * v.y + v.z * v.z, u.x * v.x + u.y * v.y + u.z * v.z];
+  if (Math.abs(uu - vv) <= 1e-9 * uu && Math.abs(uv) <= 1e-9 * uu) t.rings.push(c.x, c.y, c.z, u.x, u.y, u.z, v.x, v.y, v.z, from, sweep);
+}
 const isFull = (sweep: number): boolean => Math.abs(sweep) >= 2 * Math.PI - 1e-9;
 
 /** 한 평면에 놓인 조각들(그 평면의 좌표, 높이 z) */
 function flat(t: Trace, pieces: readonly Piece[], m: Mat, z: number): void {
   for (const p of pieces) {
-    if (p.k === 'line') straight(t, apply(m, p.a.x, p.a.y, z), apply(m, p.b.x, p.b.y, z));
-    else if (p.k === 'arc' && isFull(p.sw)) round(t, apply(m, p.c.x, p.c.y, z), applyDir(m, p.r, 0), applyDir(m, 0, p.r));
+    if (p.k === 'line') {
+      straight(t, apply(m, p.a.x, p.a.y, z), apply(m, p.b.x, p.b.y, z));
+      continue;
+    }
+    if (p.k === 'arc') ring(t, apply(m, p.c.x, p.c.y, z), applyDir(m, p.r, 0), applyDir(m, 0, p.r), p.a0, p.sw);
+    if (p.k === 'arc' && isFull(p.sw)) round(t, apply(m, p.c.x, p.c.y, z), applyDir(m, p.r, 0), applyDir(m, 0, p.r));
     else if (p.k === 'ell' && isFull(p.dt)) round(t, apply(m, p.c.x, p.c.y, z), applyDir(m, p.u.x, p.u.y), applyDir(m, p.v.x, p.v.y));
     else
       curved(t, (k) => {
@@ -69,7 +81,7 @@ const rims = new WeakMap<HatchEntity, Piece[]>();
 
 /** 변환 m으로 놓은 객체의 모양. 그려지지 않으면 비었다 */
 function traceOf(e: Entity, m: Mat): Trace {
-  const t: Trace = { kinds: [], at: [], v: [] };
+  const t: Trace = { kinds: [], at: [], v: [], rings: [] };
   switch (e.type) {
     case 'INSERT':
       start(t, PLACED);
@@ -107,6 +119,7 @@ function traceOf(e: Entity, m: Mat): Trace {
       const n = e.extrusion ?? { x: 0, y: 0, z: 1 };
       const { x, y, z } = e.majorAxis;
       const [c, u, v] = [apply(m, e.center.x, e.center.y, e.center.z), applyDir(m, x, y, z), applyDir(m, (n.y * z - n.z * y) * e.ratio, (n.z * x - n.x * z) * e.ratio, (n.x * y - n.y * x) * e.ratio)];
+      ring(t, c, u, v, pc.t0, pc.dt);
       if (isFull(pc.dt)) round(t, c, u, v);
       else
         curved(t, (k) => {
@@ -246,6 +259,8 @@ export class Twins {
   private readonly names = new Map<string, number>();
   /** 앞엣것들의 끝자리가 칸에 대해 가장 컸던 비율 */
   private edge = EDGE;
+  /** 마지막에 물은 것의 모양과 공차 */
+  last: { t: Trace; tol: number } | null = null;
 
   /** 변환을 적어 두고 번호를 돌려준다 */
   keep(m: Mat): number {
@@ -268,6 +283,7 @@ export class Twins {
     const { f, size } = shapeOf(t);
     const noise = ULPS * (far + size);
     const level = Math.ceil(Math.log2(size || 1));
+    this.last = { t, tol: Math.max(slackOf(level), noise) };
     this.edge = Math.min(0.5, Math.max(this.edge, (8 * noise) / (CELL * slackOf(level))));
     const seen = (k: number): boolean => this.look(no, f, k, (i) => sameTrace(t, traceOf(this.ents[i]!, this.mat(this.mats[i]!)), Math.max(slackOf(k), noise, this.noise[i]!)));
     if (seen(level)) return true;

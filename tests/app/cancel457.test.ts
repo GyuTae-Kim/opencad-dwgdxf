@@ -171,7 +171,10 @@ const SIGNAL_TABLE: Record<string, number> = {
   // 777차: 방 면적표 — 조각을 받거나 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 표·글자·CSV를 만들지 않는다
   'src/app/roomcmd.ts': 1,
   // 783차: 도면층 물량표 — 조각을 받거나 그림을 기다리거나 세는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 글·CSV를 남기지 않는다(세는 일은 판이 이어서 마친다)
-  'src/app/layerqty.ts': 2,
+  // 784차 +1: 표를 넣을 자리를 묻거나 도면 글꼴을 받는 사이에도 같다. 표를 만들지 않는다
+  'src/app/layerqty.ts': 3,
+  // 784차: 표를 넣기 전에 글꼴 조각을 받는 사이 — 그만두었거나 다른 도면으로 갔으면 자리를 묻지 않는다(방 면적표와 물량표)
+  'src/app/sheettable.ts': 1,
   'src/app/transmit.ts': 1,
   'src/app/util2-blocks.ts': 1,
   'src/app/wblockcmd.ts': 1,
