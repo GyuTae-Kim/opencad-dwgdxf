@@ -47,8 +47,8 @@ export interface Scope {
   shows?: (q: Pt) => boolean;
   /** 이것만 본다(방 면적표의 벽 — 778차). 없으면 보이는 것 모두 */
   walls?: WallTest;
-  /** 닫힌 자리를 찾을 때 벽 끝 사이의 열린 자리를 이 길이까지 막는다(openings.ts — 778차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽 */
-  closing?: { limit: number; cap: number };
+  /** 닫힌 자리를 찾을 때 벽 끝 사이의 열린 자리를 이 길이까지 막는다(openings.ts — 778차). near = 이 길이까지는 어림하고 더 긴 자리는 벽 끝이 확실할 때만(789차), cap = 두 줄 벽으로 보는 가장 두꺼운 벽 */
+  closing?: { limit: number; near?: number; cap: number };
   /** 마구리 없이 끝난 두 줄 벽의 끝을 막고 찾는다(jambs.ts — 780차). cap = 두 줄 벽으로 보는 가장 두꺼운 벽, 단위를 모르면 null, all = 벽인지 확실하지 않은 끝도 막는다 */
   jambs?: { cap: number | null; all: boolean };
   /** 본 상자와 조각의 수(시험이 본다) */

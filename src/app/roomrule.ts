@@ -37,15 +37,20 @@ export const isPlain = (r: RoomRule): boolean => allLayers(r) && r.broken && r.i
 /** 값을 가르는 글: 이것이 같으면 다시 재지 않는다 */
 export const ruleKey = (r: RoomRule): string => [r.layers.only ? 'only' : 'but', ...[...r.layers.names].sort(), r.broken, r.isles, r.gap, r.ends].join('\n');
 
-/** 두 줄 벽으로 보는 가장 두꺼운 벽: 400 mm. 단위를 모르거나 막을 자리가 훨씬 넓으면 그 자리의 0.4배 */
+/** 두 줄 벽으로 보는 가장 두꺼운 벽: 400 mm. 단위를 모르거나 막을 자리가 1 m보다 넓으면 그 자리(NEAR까지)의 0.4배 */
 export const THICK = 400;
+/** 벽 끝을 어림해 막는 한도: 1300 mm. 막을 틈이 이보다 넓으면 더 긴 자리는 벽 끝이 확실할 때만 막는다(789차 — openings.ts) */
+export const NEAR = 1300;
 
 /** 닫힌 자리를 찾는 셈에 넘길 것 */
-export function scopeOf(r: RoomRule, mm: number | null): { walls?: WallTest; closing?: Pick<Closing, 'limit' | 'cap'>; jambs?: { cap: number | null; all: boolean } } {
+export function scopeOf(r: RoomRule, mm: number | null): { walls?: WallTest; closing?: Pick<Closing, 'limit' | 'near' | 'cap'>; jambs?: { cap: number | null; all: boolean } } {
   const { only, names } = r.layers;
+  // 단위를 몰라도 1000이 넘는 틈은 밀리미터로 적은 것이다(다른 단위면 10 m가 넘는다)
+  const one = mm ?? (r.gap > 1000 ? 1 : null);
+  const near = one ? Math.min(r.gap, NEAR / one) : r.gap;
   return {
     ...(allLayers(r) && r.broken ? {} : { walls: { layer: (k: string) => names.has(k) === only, broken: r.broken } }),
-    ...(r.gap > 0 ? { closing: { limit: r.gap, cap: Math.max(0.4 * r.gap, mm ? THICK / mm : 0) } } : {}),
+    ...(r.gap > 0 ? { closing: { limit: r.gap, near, cap: Math.max(0.4 * near, one ? THICK / one : 0) } } : {}),
     ...(shutsEnds(r) ? { jambs: { cap: mm ? THICK / mm : null, all: r.ends === 'all' } } : {}),
   };
 }

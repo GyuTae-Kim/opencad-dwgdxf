@@ -7,7 +7,7 @@
  *  - 목록은 열었을 때만 셈하고, 셈하는 동안 화면을 그릴 틈을 준다
  *  - 외부 참조 비교(XCOMPARE)의 목록도 같다(786차). 거리 · 방향 · 자리는 참조 도면의 좌표와 단위로 적는다: 참조가 놓인 자리가 여럿이어도 답이 하나이고, 그 도면을
  *    바로 열어 비교한 것과 같다. 누르면 이 도면에 놓인 자리로 간다
- *  - 목록이 열린 동안 바뀐 자리의 번호를 화면에 띄운다(788차 — comparenumbers.ts)
+ *  - 목록이 열린 동안 바뀐 자리의 번호를 화면에 띄우고, 번호를 누르면 그 줄로 온다(788 · 789차 — comparenumbers.ts)
  *  - 줄마다 번호가 있다(786차). 거르거나 펴도 바뀌지 않아 CSV · 도면에 넣은 표와 번호(comparemarks.ts)가 같은 번호로 짝을 이룬다
  */
 import type { CadDocument, Entity } from '../core/model';
@@ -428,7 +428,7 @@ export class CompareList {
   notes(): string[] {
     const { text, hatch, props } = this.s.settings;
     const off = [...(text ? [] : [uiText('문자')]), ...(hatch ? [] : [uiText('해치')]), ...(props === 127 ? [] : [uiText('특성(도면층 · 색상 등)')])];
-    return [`${uiText('앞 도면')}: ${this.nameOf(this.before)}`, `${uiText('뒤 도면')}: ${this.nameOf(this.after)}`, ...(off.length ? [uiFill('비교 설정에서 꺼 둔 것은 견주지 않았습니다: {0}', off.join(', '))] : []), uiText('똑같은 것이 여럿이라 어느 것이 옮겨졌는지 정할 수 없으면 새로 생김과 지워짐으로 적습니다.'), uiText('화면의 「12 ~ 17」은 가까이 있는 것을 묶은 것이고 확대하면 갈라집니다. 놓을 자리가 없는 번호는 적지 않습니다.'), ...(this.s.result?.marks ? [uiFill('도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.', String(this.s.result.marks))] : []), ...(this.s.placed ? [uiText('길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.')] : []), ...(this.s.placed && this.s.placed.n > 1 ? [uiFill('참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.', String(this.s.placed.n))] : [])];
+    return [`${uiText('앞 도면')}: ${this.nameOf(this.before)}`, `${uiText('뒤 도면')}: ${this.nameOf(this.after)}`, ...(off.length ? [uiFill('비교 설정에서 꺼 둔 것은 견주지 않았습니다: {0}', off.join(', '))] : []), uiText('똑같은 것이 여럿이라 어느 것이 옮겨졌는지 정할 수 없으면 새로 생김과 지워짐으로 적습니다.'), uiText('화면의 「12 ~ 17」은 가까이 있는 것을 묶은 것이고 확대하면 갈라집니다. 놓을 자리가 없는 번호는 적지 않습니다.'), uiText('화면의 번호를 누르면 목록의 그 줄로 갑니다. 묶은 번호는 누를 때마다 다음 줄로 갑니다.'), ...(this.s.result?.marks ? [uiFill('도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.', String(this.s.result.marks))] : []), ...(this.s.placed ? [uiText('길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.')] : []), ...(this.s.placed && this.s.placed.n > 1 ? [uiFill('참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.', String(this.s.placed.n))] : [])];
   }
 
   // --- 내보내기 -------------------------------------------------------------------

@@ -6,7 +6,10 @@
  *  - 벽 끝: 매달린 선의 끝과, 나란한 두 줄이 짧은 마구리로 끝난 자리의 두 구석(마구리의 길이 ≤ cap). 끝을 지나 곧게 이어지는 것이 있으면 끝이 아니다
  *  - 막는 차례: ① 마주 본 두 끝(저마다 곧게 늘인 방향에서 15° 안)을 짧은 것부터 하나씩 짝짓고, 두 줄 벽이면 다른 줄도 잇는다
  *    ② 남은 끝은 늘여서 처음 만나는 것까지, 늘인 두 끝이 모서리에서 만나면 그 모서리까지. 길이가 모두 한도 안일 때만
+ *    ③ 어림하는 한도(near, 1.3 m)보다 긴 자리는 벽 끝이 확실할 때만(789차): 두 벽 끝이 한 줄에서 마주 보거나, 벽의 끝을 늘여 옆벽을 만날 때.
+ *    가구 · 창의 네모 · 기둥도 벽 끝과 그림이 같아, 틈을 넓게 넣으면 거기서 건너편 벽까지 방을 가로질러 막았다. 아래에서 말하는 한도는 모두 near까지다
  *  - 열린 문짝은 벽 끝이 아니다: 두 줄 벽의 끝에 달렸거나, 막을 자리에 붙어 그 자리보다 길지 않고(1.15배) 다른 쪽을 보는 것은 늘이지 않는다.
+ *    문이 도는 호와 그 호가 닿은 문짝의 끝도 늘이지 않는다(789차).
  *    짧게 삐져나온 꼬리(한도의 1/20)도 벽 끝으로 보지 않는다. 한도의 두 배와 cap의 세 배보다 긴 것은 문짝이 아니라 벽이다.
  *    마구리 없이 나란히 끝난 두 줄은 짧아도 벽이고, 앞의 자리의 반만 한 것은 건너편에 다른 짝이나 벽 끝이 있을 때만 문짝(두 짝 문)이다
  *  - 방을 가르지 않는 것은 막지 않는다: 막은 자리의 건너편이 좁고(한도의 제곱보다 작거나, 두 배까지는 둘레의 많은 몫이 막음이다) 다시 이 방으로
@@ -25,6 +28,8 @@ import { COS15, cross, dot, minus, threadsOf, unit } from './jambs';
 export interface Closing {
   /** 이보다 긴 자리는 막지 않는다 */
   limit: number;
+  /** 이 길이까지는 어림해 막고, 더 긴 자리는 벽 끝이 확실할 때만 막는다. 없으면 limit까지 어림한다 */
+  near?: number;
   /** 두 줄 벽으로 보는 가장 두꺼운 벽 */
   cap: number;
   /** 곡선을 모두 모은 네모의 반: 그 밖의 끝은 이어진 것을 모른다 */
@@ -52,8 +57,22 @@ interface Tip {
   leaf: number;
   /** 마구리 없이 끝난 두 줄 벽의 한 줄: 짧아도 문짝이 아니다 */
   bare: boolean;
+  /** 벽 끝인지 얼마나 아는지. no는 벽 끝에 넣지 않고, 나머지는 긴 자리를 막을 때만 가른다 */
+  is: Sort;
+  /** 이 끝이 든 벽 토막의 건너편 끝(토막이 거기서도 끊겼을 때) */
+  back: Vec2 | null;
+  /** 네모면 벽의 면이나 건너편 끝까지의 길이 */
+  deep: number;
   used: boolean;
 }
+
+/**
+ * wall = 벽이 끝난 자리. 두 줄이 다른 벽으로 이어진다
+ * pier = 양쪽이 다 끊긴 토막: 두 자리 사이의 벽이거나 따로 선 기둥 · 가구다
+ * stub = 벽의 면에서 네모로 나온 것: 벽의 면을 끊지 않고 붙여 그은 벽이거나 붙박이 가구다. 두께보다 짧게 나온 덧기둥과 한 줄로 휜 것도 그렇다
+ * no = 문이 도는 호이거나, 그 호가 닿은 문짝의 끝이다
+ */
+type Sort = 'wall' | 'pier' | 'stub' | 'no';
 
 interface Chord {
   pts: Opening;
@@ -73,9 +92,12 @@ function pointsNear(pts: readonly Vec2[]): (p: Vec2, d: number) => number[] {
 }
 
 /** 이보다 얇은 것은 벽이 아니라 문짝이나 문틀이고, 이보다 짧은 것은 삐져나온 꼬리다 */
-const thinOf = ({ limit, cap }: Closing): number => Math.max(limit / 20, cap / 8);
+const thinOf = ({ limit, cap }: Pick<Closing, 'limit' | 'cap'>): number => Math.max(limit / 20, cap / 8);
 /** 이보다 긴 것은 문짝이 아니다 */
-const leafOf = ({ limit, cap }: Closing): number => Math.max(2 * limit, 3 * cap);
+const leafOf = ({ limit, cap }: Pick<Closing, 'limit' | 'cap'>): number => Math.max(2 * limit, 3 * cap);
+
+/** 어림하는 한도로 좁힌 것: 문짝 · 문틀 · 벽 두께를 가르는 자는 막을 틈을 넓게 넣어도 커지지 않는다 */
+const tighter = (how: Closing): Closing => ({ ...how, limit: Math.min(how.limit, how.near ?? how.limit) });
 
 /** 배치에서 벽 끝들 */
 function tipsOf(g: Graph, how: Closing): Tip[] {
@@ -104,7 +126,14 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
   const hangs = (i: number, v: number): boolean => {
     const { end, last } = whole(i, v, true);
     const at = of(end);
-    return at.length === 1 || (at.length === 2 && at.some((k) => k !== last && slim(k, end)));
+    if (at.length !== 2) return at.length === 1;
+    const k = at[at[0] === last ? 1 : 0]!;
+    if (!slim(k, end)) return false;
+    // 얇은 네모면 두께만큼 가서 되돌아온다. 그대로 나아가면 구석 가까이에서 끊긴 벽이다
+    const { end: far, last: side } = whole(k, end);
+    const u = past(last, end);
+    const next = of(far).filter((r) => r !== side);
+    return !u || !next.length || next.some((r) => ((q) => !!q && dot(q, u) > COS15)(past(r, far)));
   };
   const bare = bareEnds();
   const loose = (i: number, v: number): boolean => !bare.has(whole(i, v, true).end) && hangs(i, v);
@@ -133,10 +162,25 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
       });
     return new Map(list.filter(twin).map((q) => [q.v, q.i]));
   }
+  const bent = (i: number): boolean => g.curves[g.pieces[i]!.curve]!.kind === 'conic';
+  /** 조각 i가 v에서 다른 줄에 닿은 호이거나, 뿌리 쪽을 중심으로 도는 호를 만나는 문짝인지. 벽 끝에 닿은 문의 호는 앞의 자리 쪽을 중심으로 돈다 */
+  const swings = (i: number, v: number, u: Vec2, leaf: number): boolean =>
+    (leaf > 0 && bent(i)) ||
+    of(v).some((k) => {
+      const c = g.curves[g.pieces[k]!.curve]!;
+      const w = k !== i && c.kind === 'conic' ? unit(minus(c.c, at(v))) : null;
+      return !!w && dot(w, u) < -COS15;
+    });
+  /** 조각 i가 v에 경첩이 있는 문짝인지: 다른 끝에 닿은 호가 v를 중심으로 돈다 */
+  const hinged = (i: number, v: number): boolean =>
+    of(whole(i, v, true).end).some((k) => {
+      const c = g.curves[g.pieces[k]!.curve]!;
+      return k !== i && c.kind === 'conic' && apart(c.c, at(v)) <= thin;
+    });
   const make = (i: number, v: number, u: Vec2, leaf: number): Tip => {
     const { len, end, on } = whole(i, v);
     const all = whole(i, v, true);
-    return { p: tipAt(v, u), base: at(v), u, mate: null, len, root: at(end), foot: at(all.end), span: all.len, on, leaf, bare: bare.get(v) === i, used: false };
+    return { p: tipAt(v, u), base: at(v), u, mate: null, len, root: at(end), foot: at(all.end), span: all.len, on, leaf, bare: bare.get(v) === i, is: swings(i, v, u, leaf) ? 'no' : bent(i) ? 'stub' : 'wall', back: of(all.end).length === 1 ? at(all.end) : null, deep: all.len, used: false };
   };
   for (let v = 0; v < ends.length; v++) {
     if (!seen(v)) continue;
@@ -154,6 +198,41 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
         if (u && w && Math.abs(dot(u, w)) < COS15 && (all.length > 2 || (whole(q, v, true).end !== v && loose(q, v) && (!slim(i, v) || of(whole(q, v, true).end).length === 1)))) put(i, whole(q, v, true).len);
       }
   }
+  /** 한 벽의 두 줄일 수 있는지: 직선끼리이거나, 같은 중심을 도는 호끼리. 문이 도는 호는 그 곁의 줄과 짝이 되지 않는다 */
+  const alike = (a: number, b: number): boolean => {
+    const [p, q] = [g.curves[g.pieces[a]!.curve]!, g.curves[g.pieces[b]!.curve]!];
+    return p.kind === q.kind && (p.kind !== 'conic' || q.kind !== 'conic' || apart(p.c, q.c) <= thin);
+  };
+  /** 이보다 길게 뻗은 두 줄은 가구가 아니라 벽이다(6 m쯤). 긴 벽을 끝까지 따라가지 않는다 */
+  const long = 12 * cap;
+  /** 두 줄이 건너편에서도 가로지르는 선으로 막혔으면 네모다. 그 선이 두 줄 밖으로 양쪽 다 뻗으면 벽의 면이다(한쪽만이면 거기 달린 문짝일 수 있다) */
+  function boxed(a: number, A: number, b: number, B: number): { is: Sort; a: number; b: number; d: number } | null {
+    const chain = (i: number, v: number): { v: number; d: number }[] => {
+      const out: { v: number; d: number }[] = [];
+      for (let [k, p, d] = [i as number | undefined, v, 0]; k !== undefined && d <= long; k = straight(k, p)) {
+        d += g.pieces[k]!.len;
+        p = other(k, p);
+        out.push({ v: p, d });
+      }
+      return out;
+    };
+    /** p에서 곧게 가서 q에 닿는 길. 끝이 조금 못 미친 것도 닿은 것이다 */
+    const across = (p: number, q: number): Sort | null => {
+      for (const k of of(p)) {
+        let [i, v, len] = [k, other(k, p), g.pieces[k]!.len];
+        for (let next = straight(i, v); v !== q && next !== undefined && len <= cap; next = straight(i, v)) [i, v, len] = [next, other(next, v), len + g.pieces[next]!.len];
+        if (v === q || (straight(i, v) === undefined && apart(at(v), at(q)) <= thin)) return straight(k, p) === undefined || straight(i, v) === undefined ? 'pier' : 'stub';
+      }
+      return null;
+    };
+    const far = chain(b, B);
+    for (const p of chain(a, A))
+      for (const q of far) {
+        const is = Math.abs(p.d - q.d) > thin ? null : (across(p.v, q.v) ?? across(q.v, p.v));
+        if (is) return { is, a: p.v, b: q.v, d: p.d };
+      }
+    return null;
+  }
   /** A에서 B까지 곧은 마구리로 끝난 두 줄 */
   const capped = (A: number, B: number, w: Vec2, from: number, to: number, mid: readonly number[]): void => {
     const [as, bs] = [of(A).filter((i) => i !== from), of(B).filter((i) => i !== to)];
@@ -164,7 +243,7 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
     for (const a of as)
       for (const b of bs) {
         const [ua, ub] = [past(a, A), past(b, B)];
-        if (a === b || !ua || !ub || dot(ua, ub) < COS15 || Math.abs(dot(ua, w)) > 0.5) continue;
+        if (a === b || !ua || !ub || dot(ua, ub) < COS15 || Math.abs(dot(ua, w)) > 0.5 || !alike(a, b)) continue;
         const u = unit({ x: ua.x + ub.x, y: ua.y + ub.y })!;
         // 그 벽이 끝을 지나 이어진다. 문틀이나 문짝의 두께는 이어진 것이 아니다
         const goes = (list: readonly number[], v: number): boolean => list.some((i) => !slim(i, v) && ((q) => !!q && -dot(q, u) > COS30)(past(i, v)));
@@ -176,6 +255,12 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
         const door = la && lb ? short : la ? ta : lb ? tb : null;
         if (door && door.len > thin && short.len < 0.9 * long.len && door.len <= leafOf(how)) continue;
         [ta.mate, tb.mate] = [tb, ta];
+        const box = boxed(a, A, b, B);
+        // 짧은 벽의 양쪽에 단 두 문짝은 그 벽을 마구리로 둔 두꺼운 벽처럼 보인다
+        const leaves = apart(at(A), at(B)) > thin && (hinged(a, A) || hinged(b, B));
+        ta.is = tb.is = leaves ? 'no' : box ? box.is : Math.max(ta.span, tb.span) < apart(at(A), at(B)) || Math.min(ta.span, tb.span) <= thin ? 'stub' : 'wall';
+        if (box) ta.deep = tb.deep = box.d;
+        [ta.back, tb.back] = box?.is === 'pier' ? [at(box.a), at(box.b)] : [null, null];
         tips.push(ta, tb);
         return;
       }
@@ -207,7 +292,7 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
     kept.set(t, first === undefined ? t : kept.get(tips[first]!)!);
   });
   for (const t of tips) if (t.mate) t.mate = kept.get(t.mate)!;
-  return tips.filter((t) => kept.get(t) === t);
+  return tips.filter((t) => kept.get(t) === t && t.is !== 'no');
 }
 
 /** 벽 끝에서 곧게 늘여 처음 만나는 것까지의 거리를 답하는 셈. limit 안에 없으면 Infinity */
@@ -241,11 +326,12 @@ function rays(g: Graph, limit: number, eps: number): (t: Pick<Tip, 'p' | 'u'>) =
 }
 
 /** 열린 자리를 막을 선들 */
-function chordsOf(curves: Curve[], how: Closing): Chord[] {
+function chordsOf(curves: Curve[], wide: Closing): Chord[] {
+  const how = tighter(wide);
   const { limit } = how;
   const { size, eps } = toleranceOf(curves, { x: 0, y: 0 });
   const g = arrange(curves, { mergeTol: eps, sampleTol: size * 1e-4, gapTol: 0 });
-  const tips = tipsOf(g, { ...how, reach: how.reach - limit });
+  const tips = tipsOf(g, { ...how, reach: how.reach - wide.limit });
   const out: Chord[] = [];
   // 휜 것에 닿는 자리는 꺾은선의 오차만큼 넘겨 그어야 곡선과 만난다. 남는 꼬리는 배치가 지운다
   const over = size * 2e-4;
@@ -262,8 +348,7 @@ function chordsOf(curves: Curve[], how: Closing): Chord[] {
   // 한 줄 벽의 끝에 달린 선이 그 앞의 열린 자리만 하면(두 짝이면 반), 그 자리가 한도보다 넓어 막지 않아도 문짝이다
   const longest = leafOf(how);
   const thin = thinOf(how);
-  const wide = 2.5 * longest;
-  const ahead = rays(g, wide, eps);
+  const ahead = rays(g, 2.5 * longest, eps);
   /** 달린 선이 앞의 자리와 맞지 않는 정도 */
   const off = new Map<Tip, number>();
   const bases = pointsNear(tips.map((t) => t.base));
@@ -320,16 +405,29 @@ function chordsOf(curves: Curve[], how: Closing): Chord[] {
     }
   });
   pairs.sort((x, y) => x.cost - y.cost);
-  const join = (a: Tip, b: Tip): void => {
+  const joined: [Tip, Tip][] = [];
+  const join = (a: Tip, b: Tip, pts = [a.p, b.p]): void => {
     [a.used, b.used] = [true, true];
-    put([a.p, b.p]);
+    joined.push([a, b]);
+    put(pts);
+  };
+  /**
+   * a와 b를 이은 두 줄 벽의 다른 줄. 두께가 다르면(구석에 남은 토막도 그렇다) 얇은 벽의 줄을 곧게 늘여 두꺼운 벽의 마구리에 닿게 한다(789차): 비스듬히 이으면
+   * 방의 귀가 잘린다
+   */
+  const other = (a: Tip, b: Tip, most = Infinity): void => {
+    const [c, d] = [a.mate, b.mate];
+    if (!c || !d || c.used || d.used || apart(c.p, d.p) > most) return;
+    const [v, w] = [minus(c.p, a.p), minus(d.p, b.p)];
+    const [thinner, base, o] = apart(a.p, c.p) <= apart(b.p, d.p) ? [c, a, b] : [d, b, a];
+    const flat = Math.abs(cross(base.u, minus(o.p, base.p))) <= thin / 5 && dot(v, w) > 0 && Math.abs(Math.hypot(v.x, v.y) - Math.hypot(w.x, w.y)) > thin / 5;
+    const to = along(thinner.p, base.u, dot(minus(o.p, thinner.p), base.u));
+    join(c, d, flat ? [thinner.p, to] : [c.p, d.p]);
   };
   for (const { a, b } of pairs) {
     if (a.used || b.used) continue;
     join(a, b);
-    // 두께가 다른 두 벽은 다른 줄이 비스듬히 마주 본다
-    const [c, d] = [a.mate, b.mate];
-    if (c && d && !c.used && !d.used && apart(c.p, d.p) <= 1.5 * limit) join(c, d);
+    other(a, b, 1.5 * limit);
   }
 
   // ② 곧게 늘인 끝
@@ -380,7 +478,73 @@ function chordsOf(curves: Curve[], how: Closing): Chord[] {
     for (const t of w.tips) t.used = true;
     for (const pts of w.pts) put(pts, pts.length === 2 ? over : 0);
   }
+  if (wide.limit > limit * (1 + 1e-9)) farther();
   return out;
+
+  /**
+   * ③ 어림하는 한도보다 긴 자리(789차): 벽 끝이 확실할 때만 막는다. 길어질수록 창의 귀 · 문짝 · 가구의 변에서도 건너편에 무엇인가가 있어, 방을 가로질러 막게 된다
+   *  - 두 벽 끝이 한 줄에서 마주 본다. 두 줄 벽이면 두 줄이 다 맞아야 하고, 둘 다 확실한 벽 끝이면 한 줄만 맞아도 된다
+   *  - 확실한 벽 끝을 늘여 옆벽을 만난다. 토막은 건너편에서 벽과 이어졌을 때만 벽이다
+   */
+  function farther(): void {
+    const most = wide.limit * (1 + 1e-9);
+    const free = tips.filter((t) => !t.used && !slim(t) && !leaf(t));
+    const near = pointsNear(free.map((t) => t.p));
+    const line = (a: Tip, b: Tip): boolean => dot(a.u, b.u) < -COS15 && Math.abs(cross(a.u, minus(b.p, a.p))) <= thin && Math.abs(cross(b.u, minus(b.p, a.p))) <= thin;
+    const pairs: { a: Tip; b: Tip; d: number }[] = [];
+    free.forEach((a, i) => {
+      for (const j of near(a.p, wide.limit)) {
+        const b = free[j]!;
+        const d = apart(a.p, b.p);
+        if (j <= i || a.mate === b || d > most || dot(minus(b.p, a.p), a.u) <= 0 || !line(a, b) || !fits(a, d) || !fits(b, d)) continue;
+        if (!!a.mate !== !!b.mate && !a.bare && !b.bare) continue;
+        const both = !a.mate || !b.mate || line(a.mate, b.mate);
+        const sure = a.is === 'wall' && b.is === 'wall';
+        const thick = a.mate ? apart(a.p, a.mate.p) : 0;
+        if (both ? a.is === 'stub' && b.is === 'stub' && thick > how.cap / 2 && Math.max(a.deep, b.deep) < 1.5 * thick : !sure) continue;
+        pairs.push({ a, b, d });
+      }
+    });
+    for (const { a, b } of pairs.sort((x, y) => x.d - y.d)) {
+      if (a.used || b.used) continue;
+      join(a, b);
+      other(a, b);
+    }
+    // 확실한 벽 끝에서 짝지은 자리를 건너 이어진 토막은 벽이다
+    const ends = pointsNear(tips.map((t) => t.base));
+    const met = new Map<Tip, Tip[]>();
+    for (const [a, b] of joined) {
+      met.set(a, [...(met.get(a) ?? []), b]);
+      met.set(b, [...(met.get(b) ?? []), a]);
+    }
+    const walls = new Set(tips.filter((t) => t.is === 'wall' && !t.back));
+    for (const t of walls)
+      for (const q of met.get(t) ?? []) {
+        walls.add(q);
+        if (q.back) for (const k of ends(q.back, thin)) if (dot(tips[k]!.u, q.u) < -COS15) walls.add(tips[k]!);
+      }
+    const hit = rays(g, wide.limit + how.cap, eps);
+    const rest = free.filter((t) => !t.used && !t.leaf && (walls.has(t) || t.mate)).map((t) => ({ t, d: hit(t) }));
+    const far = new Map(rest.map(({ t, d }) => [t, d]));
+    // 벽인지 모르는 토막도 만난 벽의 건너편에서 두 줄이 그대로 이어지면 벽이다
+    const { at: spot, of, past } = threadsOf(g, 0);
+    const spots = pointsNear(Array.from(g.vx, (_, v) => spot(v)));
+    const onward = (v: number, u: Vec2): boolean => of(v).some((k) => ((q) => !!q && -dot(q, u) > COS15)(past(k, v)));
+    const goesOn = (t: Tip): boolean => {
+      const d = far.get(t) ?? Infinity;
+      const q = along(t.p, t.u, d + how.cap / 2);
+      return d <= most && spots(q, how.cap / 2 + thin).some((v) => ((e) => Math.abs(cross(e, t.u)) <= thin / 5 && dot(e, t.u) > d + thin && dot(e, t.u) <= d + how.cap)(minus(spot(v), t.p)) && onward(v, t.u));
+    };
+    for (const { t, d } of rest.sort((x, y) => x.d - y.d)) {
+      if (t.used) continue;
+      const pair = t.mate && !t.mate.used ? [t, t.mate] : [t];
+      if (d > most || !fits(t, d) || pair.some((q) => !((far.get(q) ?? Infinity) <= d + how.cap)) || !(walls.has(t) || (pair.length > 1 && pair.every(goesOn)))) continue;
+      for (const q of pair) {
+        q.used = true;
+        put([q.p, along(q.p, q.u, far.get(q)!)], over);
+      }
+    }
+  }
 }
 
 /** 둘레에 놓인 곡선들 */
@@ -408,9 +572,10 @@ function regionClosed(curves: Curve[], pick: Vec2, how: Closing): Enclosed {
   let chords = chordsOf(curves, how);
   let openings: Opening[] = [];
   const all = (): Curve[] => [...curves, ...chords.flatMap((c) => c.curves)];
-  const small = 2 * how.limit * Math.max(how.limit, how.cap);
-  const nook = how.limit * how.cap;
-  const thin = thinOf(how);
+  const { limit, cap } = tighter(how);
+  const small = 2 * limit * Math.max(limit, cap);
+  const nook = limit * cap;
+  const thin = thinOf({ limit, cap });
   const found = regionAmong(all(), pick, (g, walks) => {
     const of = new Map(chords.flatMap((c) => c.curves.map((q) => [q, c] as const)));
     const chord = (h: number): Chord | undefined => of.get(g.curves[g.pieces[h >> 1]!.curve]!);

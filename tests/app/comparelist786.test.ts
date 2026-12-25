@@ -9,7 +9,9 @@ import { activeCompare, closeCompare, registerCompareCommands } from '../../src/
 import { DocState } from '../../src/app/docstate';
 import { bindCommitHooks } from '../../src/app/hooks';
 import { linkXrefFiles } from '../../src/app/refs';
+import { CompareNumbers } from '../../src/app/comparenumbers';
 import { activeXCompare, closeXCompare, registerXCompareCommands } from '../../src/app/xcompare';
+import type { Callout } from '../../src/edit/compare/callouts';
 import { MARK_APP } from '../../src/edit/compare/marks';
 import { EditSession } from '../../src/edit/session';
 import { readTable } from '../../src/edit/table/read';
@@ -85,15 +87,19 @@ const PUT = '바뀐 자리에 번호와 구름 넣기';
 /** 화면에 띄운 번호의 글(788차). 도면의 1000이 k픽셀이다 */
 /** 번호를 놓는 데 걸린 시간은 시험이 정한다: 시계를 볼 때마다 step만큼 간다. 진짜 시계로는 느린 기계에서 번호가 감춰진다 */
 const clock = { now: 0, step: 0 };
-const onScreen = (k = 20, at = { x: 0, y: 0 }): string[] => {
+type P = { x: number; y: number };
+/** 마지막으로 그린 번호들의 가운데(화면) */
+const spots = new Map<string, P>();
+const onScreen = (k = 20, at = { x: 0, y: 0 }, { cursor = null, y0 = 0, y1 = 800 }: { cursor?: P | null; y0?: number; y1?: number } = {}): string[] => {
   const said: string[] = [];
-  const g = new Proxy({ measureText: (t: string) => ({ width: t.length * 6 }), fillText: (t: string) => void said.push(t) } as Record<string, unknown>, { get: (o, key) => o[key as string] ?? (() => {}), set: () => true });
+  spots.clear();
+  const g = new Proxy({ measureText: (t: string) => ({ width: t.length * 6 }), fillText: (t: string, x: number, y: number) => void (said.push(t), spots.set(t, { x, y })) } as Record<string, unknown>, { get: (o, key) => o[key as string] ?? (() => {}), set: () => true });
   const view = h.app.view;
   const half = { x: (600 / k) * 1000, y: (400 / k) * 1000 };
   vi.spyOn(view, 'visibleWorld').mockReturnValue([at.x - half.x, at.y - half.y, at.x + half.x, at.y + half.y]);
   vi.spyOn(view, 'pixelSize').mockReturnValue(1000 / k);
   const time = vi.spyOn(performance, 'now').mockImplementation(() => (clock.now += clock.step));
-  view.overlay.changes?.({ g: g as unknown as CanvasRenderingContext2D, W: (x, y) => ({ x: 600 + ((x - at.x) * k) / 1000, y: 400 - ((y - at.y) * k) / 1000 }), dark: true, area: { x0: 0, y0: 0, x1: 1200, y1: 800 }, avoid: [], cursor: null });
+  view.overlay.changes?.({ g: g as unknown as CanvasRenderingContext2D, W: (x, y) => ({ x: 600 + ((x - at.x) * k) / 1000, y: 400 - ((y - at.y) * k) / 1000 }), dark: true, area: { x0: 0, y0, x1: 1200, y1 }, avoid: cursor ? [{ x0: cursor.x - 60, y0: cursor.y - 2, x1: cursor.x + 60, y1: cursor.y + 2 }] : [], covers: [], cursor });
   time.mockRestore();
   return said.sort();
 };
@@ -260,6 +266,58 @@ describe('788차: 비교 화면에 띄우는 번호', () => {
     expect(onScreen().length).toBe(5);
     button('닫기').click();
     expect([onScreen(), h.app.view.overlay.changes]).toEqual([[], null]);
+  });
+  it('자리가 없어 적지 않은 번호가 몇인지 목록 위에 말하고, 한 번 나온 줄은 번호를 감출 때까지 남는다(789차)', () => {
+    const aside = panel().querySelector<HTMLElement>('.cl-aside')!;
+    const said = (y0?: number, y1?: number): string | null => (onScreen(20, undefined, { y0, y1 }), aside.hidden ? null : aside.textContent);
+    // 옮겨진 것이 있던 자리와 지워진 선(화면의 y 400)만 드는 높이 10픽셀의 틈에는 번호(18픽셀)가 들지 않는다
+    const all = [said(), said(395, 405), said()];
+    button('화면에 번호 보이기').click();
+    expect([...all, said()]).toEqual([null, '번호 2개는 자리가 없어 숨김 — 확대하면 나옵니다', '화면에 보이는 번호를 모두 적었습니다.', null]);
+  });
+  it('번호를 누르면 목록의 그 줄을 고르고 화면은 그대로다. 십자선을 비켜 달아나지 않고, 명령이 점을 묻는 동안에는 그 점이다(789차)', async () => {
+    const zoom = vi.spyOn(h.app.view, 'zoomRect');
+    const tap = (s: P, more = {}): void => h.view.events.click!({ x: 0, y: 1200 }, s, { pointerType: 'mouse', shiftKey: false, ctrlKey: false, metaKey: false, ...more });
+    const chosen = (): (string | null)[] => [...panel().querySelectorAll('.cl-row.on .cl-no')].map((r) => r.textContent);
+    onScreen();
+    const at = new Map(spots);
+    const no = numbers()[rows().findIndex((r) => r.startsWith('글이'))]!;
+    const [p, other] = [at.get(no)!, [...at.keys()].find((k) => k !== no)!];
+    onScreen(20, undefined, { cursor: p });
+    expect(spots).toEqual(at);
+    tap(p);
+    expect([chosen(), document.activeElement?.className, h.st.selection.size, zoom.mock.calls.length]).toEqual([[no], 'cl-list', 0, 0]);
+    // 두 번 누른 것은 한 번 누른 것과 같다
+    tap(p);
+    h.view.events.dblclick!({ x: 0, y: 1200 }, p);
+    expect([chosen(), h.st.selection.size, h.app.busyCommand]).toEqual([[no], 0, null]);
+    // 손가락은 13픽셀 떨어져도 닿는다. 번호 바깥은 도면이다(0, 1200에 옮겨진 선이 있다)
+    onScreen();
+    const q = spots.get(other)!;
+    tap({ x: q.x, y: q.y - 20 }, { pointerType: 'touch' });
+    expect([chosen(), h.st.selection.size]).toEqual([[other], 0]);
+    tap({ x: 5, y: 5 });
+    expect(h.st.selection.size).toBe(1);
+    // 이어서 그 줄을 누르면 그 자리로 간다
+    panel().querySelector<HTMLElement>('.cl-row.on')!.click();
+    await vi.waitFor(() => expect(zoom).toHaveBeenCalledTimes(1));
+    button('표 넣기').click();
+    await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy());
+    onScreen();
+    tap(spots.get(no)!);
+    await idle();
+    expect([chosen(), tables().length]).toEqual([[other], 1]);
+  });
+  it('묶은 번호를 이어 누르면 고른 번호의 다음 줄로 가고, 끝이면 처음으로 돌아온다(789차)', () => {
+    // 고른 번호는 묶음에서 빠져 따로 보인다
+    const l = { app: h.app, s: activeCompare(), changes: [1], marks: {}, picked: null as number | null, panel: { goTo: (n: number) => (l.picked = n) } };
+    const c = new CompareNumbers(l as never);
+    const went = [[12, 13, 14], [13, 14], [12, 14], [12, 13]].map((nos, i) => {
+      vi.spyOn(performance, 'now').mockReturnValue(1000 * i);
+      c.last = { list: [{ nos, box: { minX: 0, minY: 0, maxX: 50, maxY: 18 } } as Callout], aside: [] };
+      return c.hit({ x: 9, y: 9 }, false, true) && l.picked;
+    });
+    expect(went).toEqual([12, 13, 14, 12]);
   });
   it('놓는 데 오래 걸리는 도면은 움직이는 동안 감추고, 멈춘 뒤에 다시 그려 놓는다', () => {
     const later: [() => void, number][] = [];
