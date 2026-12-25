@@ -10,6 +10,17 @@ import type { App } from './app';
 import { loadLanguage } from './i18n';
 import { uiText } from './i18n-text';
 
+/** 표 하나에 적을 말. lay가 표를 한 번 지어 쓰는 낱말을 알린다. 몇 낱말만 영어로 바뀌면 한 표에 두 말이 섞인다: 하나라도 그릴 수 없으면 모두 영어로 적는다(786차) */
+export async function sheetWord(app: App, lay: (word: (ko: string) => string) => unknown): Promise<(ko: string) => string> {
+  const used = new Set<string>();
+  lay((ko) => {
+    used.add(ko);
+    return ko;
+  });
+  const own = await drawnText(app, [...used]);
+  return [...used].some((ko) => own(ko) !== uiText(ko)) ? (ko) => translate(ko, 'en') : own;
+}
+
 /** 이 낱말들(한국어 원문)을 그릴 글로 옮기는 함수. 모두 그릴 수 있으면(한국어·영어·독일어 화면) uiText 그대로 */
 export async function drawnText(app: App, words: readonly string[]): Promise<(ko: string) => string> {
   const need = new Set<number>();

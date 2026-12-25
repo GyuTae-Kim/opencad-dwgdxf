@@ -21,7 +21,8 @@ import { saveLossParts } from './saveloss';
 import { FIND_KINDS } from './textedit/findreplace';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
-const STYLE = `
+/** 여러 도면을 다루는 창들의 모양. 여러 도면 비교(compareset-ui.ts)도 쓴다 */
+export const BATCH_STYLE = `
 .bt{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:12.5px;word-break:keep-all;overflow-wrap:anywhere}
 .bt-cols{display:flex;gap:14px;align-items:stretch;min-width:0}
 .bt-files{flex:1.35;min-width:0;display:flex;flex-direction:column;gap:6px}
@@ -202,7 +203,7 @@ export function openBatch(app: App): void {
   if (open) return open.focus({ preventScroll: true });
   const d = deskOf(app);
   const { run } = d;
-  if (!document.getElementById('bt-style')) document.head.append(h('style', { id: 'bt-style' }, STYLE));
+  if (!document.getElementById('bt-style')) document.head.append(h('style', { id: 'bt-style' }, BATCH_STYLE));
 
   // --- 파일 -------------------------------------------------------------------
   const list = h('ul', { class: 'bt-list', 'aria-label': '바꿀 도면' }) as HTMLUListElement;

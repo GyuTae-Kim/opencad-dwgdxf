@@ -1,7 +1,10 @@
 /** 엔진 워커 클라이언트 */
 import type { CadDocument } from '../core/model';
 import type { DrawingEdits } from '../edit/batch/job';
-import type { BatchReport, BatchTarget, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
+import type { DrawingDiff } from '../edit/compare/diff';
+import type { DiffSheet } from '../edit/compare/diffsheet';
+import type { PaperTable } from '../edit/util/papertable';
+import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
@@ -249,6 +252,18 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve({ data: m.data && new Uint8Array(m.data), report: m.report } satisfies BatchResult);
         break;
+      case 'diffed':
+        this.pending.delete(m.id);
+        p.resolve(m.diff);
+        break;
+      case 'sheets':
+        this.pending.delete(m.id);
+        p.resolve(m.sheets);
+        break;
+      case 'paper':
+        this.pending.delete(m.id);
+        p.resolve({ scene: m.scene, pages: m.pages });
+        break;
       case 'error':
         // 워커가 잡은 메모리 실패(「Array buffer allocation failed」 등)는 영어 원문 대신 이미 있는 안내 글로(381차 — 저장·그리기·비교 열기·외부 참조 열기가 그 글을 보인다).
         // 변환의 쓰기 실패('write')도 같다
@@ -356,6 +371,25 @@ export class EngineClient {
   batch(name: string, data: ArrayBuffer, edits: DrawingEdits | null, target: BatchTarget | null, onProgress?: (stage: string, f: number) => void): Promise<BatchResult> {
     const id = this.nextId++;
     return this.request(id, { onProgress }, { type: 'batch', id, name, data, edits, target }, [data]);
+  }
+
+  /** 두 파일을 견준다(791차 — protocol.ts diff). 바이트는 워커로 옮긴다. onProgress의 단계: before · after(읽기) · compare */
+  diff(before: DrawingFile, after: DrawingFile, props: number, onProgress?: (stage: string, f: number) => void): Promise<DrawingDiff> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'diff', id, before, after, props }, [before.data, after.data]);
+  }
+
+  /** 두 파일을 견주어 바뀐 공간마다 종이에 놓을 그림을 받는다. 두 파일이 똑같으면 빈 목록 */
+  diffSheets(before: DrawingFile, after: DrawingFile, props: number, sheet: SheetSpec, onProgress?: (stage: string, f: number) => void): Promise<DiffSheet[]> {
+    const id = this.nextId++;
+    const answer: Promise<DiffSheet[] | DrawingDiff> = this.request(id, { onProgress }, { type: 'diff', id, before, after, props, sheet }, [before.data, after.data]);
+    return answer.then((got) => (Array.isArray(got) ? got : []));
+  }
+
+  /** 글로 된 표를 종이 쪽들에 놓은 장면(edit/util/papertable.ts) */
+  paper(table: PaperTable): Promise<{ scene: SceneMessage; pages: number }> {
+    const id = this.nextId++;
+    return this.request(id, {}, { type: 'paper', id, table });
   }
 
   /**

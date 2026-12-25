@@ -100,10 +100,12 @@ describe('화면에 보이는 날짜·시각 글은 화면 언어 꼴(345차)', 
       ['app/propcmds.ts', "drawingTimeText(hd, '$TDCREATE')"],
       ['app/propcmds.ts', '${dateTimeText(new Date())}'],
       ['app/recent.ts', 'return dateTimeText(t, opts, locale);'],
+      // 791차: 바뀐 도면만의 PDF 첫 쪽에 적는, 견준 때
+      ['app/comparesetpdf.ts', 'const when = dateTimeText(new Date(), {'],
       ['app/ui/shell.ts', 'recentTimeLabel(r.time, now)'],
     ])
       expect(src(f!), `${f} ${s}`).toContain(s);
-    expect(LINES.filter((x) => /\bdateTimeText\(/.test(x.s) && !/export function/.test(x.s))).toHaveLength(3);
+    expect(LINES.filter((x) => /\bdateTimeText\(/.test(x.s) && !/export function/.test(x.s))).toHaveLength(4);
   });
 
   it('(나) 다섯 언어 화면의 DWGPROPS 통계 「작성」「수정」「총 편집 시간」·TIME 결과 줄 — 날짜·시각은 그 화면 언어 꼴, 한국어 화면 밖 한글 0', async () => {

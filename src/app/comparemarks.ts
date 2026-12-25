@@ -7,7 +7,6 @@
  *  - 넣은 것은 저절로 바뀌지 않는다. 다시 비교해 달라지면 판이 알리고, 한 번에 맞춘다. 표지(edit/compare/marks.ts)로 찾으므로 저장하고 다시 열어도 알아본다
  *  - 비교는 넣은 것을 견주지 않는다
  */
-import { translate } from '../../site/i18n-core.mjs';
 import type { AttribEntity, BlockDef, Entity, InsertEntity, Layer, LineEntity, LwPolylineEntity } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { packLw } from '../core/lwpoly';
@@ -19,9 +18,10 @@ import { TRIANGLE, type Tag, digitScale, placeTags, takenBy } from '../edit/comp
 import { missingAppOps } from '../edit/editcmds2/appid';
 import type { EditOp } from '../edit/session';
 import type { CommandContext } from './app';
-import type { CompareList, Word } from './comparelist';
+import type { Word } from './changewords';
+import type { CompareList } from './comparelist';
 import { CLOUD_ACI } from './compare-session';
-import { drawnText } from './drawntext';
+import { sheetWord } from './drawntext';
 import { uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { sliced } from './roomkeep';
@@ -70,15 +70,7 @@ export class CompareMarks {
     if (!this.word && this.tables.length) await this.words();
   }
   private async words(): Promise<Word> {
-    // 이 목록이 쓰는 말을 모두 모아, 도면 글꼴로 그릴 수 있는 말로 옮긴다
-    const used = new Set<string>();
-    this.l.sheet('', (ko) => {
-      used.add(ko);
-      return ko;
-    });
-    const own = await drawnText(this.l.app, [...used]);
-    // 몇 낱말만 영어로 바뀌면 한 표에 두 말이 섞인다: 하나라도 그릴 수 없으면 모두 영어로 적는다
-    return (this.word = [...used].some((ko) => own(ko) !== uiText(ko)) ? (ko) => translate(ko, 'en') : own);
+    return (this.word = await sheetWord(this.l.app, (word) => this.l.sheet('', word)));
   }
 
   /** 넣은 표와 번호가 지금 목록과 다른지 */

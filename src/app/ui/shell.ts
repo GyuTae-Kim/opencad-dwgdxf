@@ -829,6 +829,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
         title: '비교',
         large: [
           { cmd: 'COMPARE', label: '도면 비교', icon: 'layers', tip: '두 도면의 차이를 색과 구름형 리비전으로 (COMPARE)' },
+          { cmd: 'COMPARESET', label: '여러 도면 비교', icon: 'layers', tip: '앞 판과 새 판의 도면 여럿을 한꺼번에 비교 (COMPARESET)' },
           { cmd: 'COMPARELIST', label: '바뀐 것 목록', icon: 'list', tip: '비교한 두 도면에서 무엇이 어떻게 바뀌었는지 한 줄씩 (COMPARELIST)' },
         ],
         cols: [
@@ -1324,6 +1325,7 @@ export class Shell implements UiHooks {
         { label: '플롯(PDF)…', icon: 'print', kbd: 'Ctrl+P', disabled: !app.active, run: () => void app.run('PLOT') },
         { label: '게시(배치를 PDF로)…', icon: 'exportPdf', disabled: !app.active, run: () => void app.run('PUBLISH') },
         { label: '여러 도면 바꾸기…', icon: 'copy', run: () => void app.run('DWGCONVERT') },
+        { label: '여러 도면 비교…', icon: 'layers', run: () => void app.run('COMPARESET') },
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },
         { label: '도면 정보', icon: 'info', disabled: !app.active, run: () => void app.run('DWGINFO') },

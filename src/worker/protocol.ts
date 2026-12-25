@@ -9,6 +9,9 @@ import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { SavedTab } from '../io/savedtab';
 import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
+import type { DrawingDiff } from '../edit/compare/diff';
+import type { DiffSheet } from '../edit/compare/diffsheet';
+import type { PaperTable } from '../edit/util/papertable';
 
 /** 정밀하게 다시 그리기: 곡선 정밀도(도면 단위)와 그 자리 [x0, y0, x1, y1] */
 export interface FineBuild {
@@ -52,7 +55,24 @@ export type ToWorker =
    * 여러 도면을 한꺼번에 바꾸기(790차): 파일을 읽어 글을 바꾸고 쓴다. target이 null이면 쓰지 않고 바뀔 글만 답하고, 'same'이면 읽은 형식으로 쓴다.
    * 'same'인데 바뀐 글이 없으면 쓰지 않는다. 문서는 워커에 남기지 않는다. 결과는 batched, 실패는 convert와 같다
    */
-  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null };
+  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null }
+  /**
+   * 두 파일을 견준다(여러 도면 비교 — 791차). 비교 설정은 뒤 도면의 것이고 props만 이 브라우저의 COMPAREPROPS다. sheet를 주면 바뀐 공간마다 종이에 놓을 그림을
+   * 지어 sheets로, 아니면 바뀐 것만 셈해 diffed로 답한다. 문서는 워커에 남기지 않는다. 실패는 error이고, 앞서 온 progress의 단계(before · after)가 어느 파일인지 말한다
+   */
+  | { type: 'diff'; id: number; before: DrawingFile; after: DrawingFile; props: number; sheet?: SheetSpec }
+  /** 글로 된 표를 종이 쪽들에 놓은 장면(paper)을 그린다 */
+  | { type: 'paper'; id: number; table: PaperTable };
+
+export interface DrawingFile {
+  name: string;
+  data: ArrayBuffer;
+}
+/** 그림을 놓을 자리(mm)와 번호 글자의 높이(mm) */
+export interface SheetSpec {
+  area: { w: number; h: number };
+  tag: number;
+}
 
 export type BatchTarget = 'same' | { format: SaveFormat; version: string; binary?: boolean };
 
@@ -98,7 +118,7 @@ export interface SceneMessage {
 }
 
 export type FromWorker =
-  | { type: 'progress'; id: number; stage: 'read' | 'fonts' | 'build' | 'document' | 'write'; fraction: number }
+  | { type: 'progress'; id: number; stage: 'read' | 'fonts' | 'build' | 'document' | 'write' | 'before' | 'after' | 'compare'; fraction: number }
   /**
    * 문서(장면 뒤에 온다). streamed가 있으면 doc은 그 블록들의 객체를 뺀 껍데기이고, 뒤따르는 docpart로 채운다([블록 열쇠, 객체 수]).
    * objects가 있으면 비도형 객체를 부호화한 것이고 doc.objects에는 남긴 배치 객체만 든다(doctransfer.ts receiveDocument가 합친다 — 129차)
@@ -113,6 +133,9 @@ export type FromWorker =
   | { type: 'converted'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number; source: { format: SaveFormat; version: string; binary: boolean } }
   /** 여러 도면 바꾸기의 결과. data는 쓴 바이트(쓰지 않았으면 null) */
   | { type: 'batched'; id: number; data: ArrayBuffer | null; report: BatchReport }
+  | { type: 'diffed'; id: number; diff: DrawingDiff }
+  | { type: 'sheets'; id: number; sheets: DiffSheet[] }
+  | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */
   | { type: 'editFailed'; docId: number; message: string };

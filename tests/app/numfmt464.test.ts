@@ -295,7 +295,8 @@ describe('MASSPROP — 측량 좌표와 UCS(737차)', () => {
  * 아래는 그 밖 — 파일 글·CSS·SVG·캐시 열쇠(화면 글 아님)·입력 칸 값·AutoCAD 꼴 물음 기본값·단위 없는 비율(417차 판단)·바이트 KB·선가중치 mm·다음 차수 후보
  */
 const TO_FIXED: Record<string, number> = {
-  'comparelist.ts': 4, // 비율·배율·도는 각의 글과 CSV의 날 수(785차)
+  'changewords.ts': 3, // 비율·배율·도는 각의 글(785차 — 791차에 comparelist.ts에서 옮김)
+  'comparelist.ts': 1, // CSV의 날 수(785차)
   'export.ts': 70, // 파일 글(SVG·PDF 내보내기 원문)
   'tablecmds.ts': 11, // 표 미리보기 SVG·표 정보 줄·물음 기본값
   'textedit/editor.ts': 8, // CSS px·입력 칸 값·기본값(505차 — 열 설정 상자의 저장된 열 폭·거터 칸 반올림 둘을 뺌)

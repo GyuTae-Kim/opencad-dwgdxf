@@ -14,7 +14,7 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { BatchReport, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
+import type { BatchReport, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
 import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
 import { sameFormatAs } from '../io/sameformat';
 import { applyOps } from '../edit/session';
@@ -79,6 +79,17 @@ function makeScene(
     // 촘촘해서 성기게 그린 해치도 그 자리에서는 원래 간격으로(깊이 확대와 같다)
     ...(fine && { ...fine, hatchRegion: fine.focus }),
   });
+  return packed(s, t0);
+}
+
+/** 워커에 남기지 않는 도면의 장면(견준 도면을 종이에 놓을 때 — 791차) */
+function drawSpace(doc: CadDocument, space: string, hidden?: ReadonlySet<string>): SceneMessage {
+  const t0 = performance.now();
+  return packed(buildSpace(doc, space, { text, hidden, packBoxes: true }), t0);
+}
+
+/** 그린 장면을 보낼 꼴로 */
+function packed(s: ReturnType<typeof buildSpace>, t0: number): SceneMessage {
   // 객체 상자는 형식 배열로 만들어 옮긴다(상자 객체를 만들지 않는다 — 메인에서 engine.ts가 푼다)
   const boxes = s.list.packed ?? packBoxes(s.list.entities);
   s.list.packed = undefined;
@@ -310,6 +321,38 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         }
         break;
       }
+      case 'diff': {
+        const { id, before, after, props, sheet } = msg;
+        if (sameBytes(before.data, after.data)) {
+          post({ type: 'diffed', id, diff: { same: true, spaces: [], added: [], removed: [], unseen: false, hidden: 0, units: null } });
+          break;
+        }
+        const old = readSide(id, 'before', before);
+        const now = readSide(id, 'after', after);
+        post({ type: 'progress', id, stage: 'compare', fraction: 0 });
+        const { settingsFrom, compareVar, normalizeStored } = await import('../edit/compare/settings');
+        const { docVar } = await import('../app/docvars');
+        // 비교 설정은 하나씩 열어 견줄 때와 같다: 뒤 도면의 도면 변수, 특성만 이 브라우저의 것
+        const s = settingsFrom((name) => normalizeStored(compareVar(name)!, docVar(now, name) ?? (name === 'COMPAREPROPS' ? String(props) : null)));
+        if (!sheet) {
+          const { diffDrawings } = await import('../edit/compare/diff');
+          post({ type: 'diffed', id, diff: await diffDrawings(old, now, s) });
+          break;
+        }
+        const { diffSheets } = await import('../edit/compare/diffsheet');
+        for (const doc of [old, now]) await drawingFonts(doc, '0123456789');
+        const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace);
+        post({ type: 'sheets', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
+        break;
+      }
+      case 'paper': {
+        const { layPaper, paperWords } = await import('../edit/util/papertable');
+        await drawingFonts(paperWords(msg.table));
+        const { doc, pages } = layPaper(msg.table, text);
+        const scene = drawSpace(doc, '*Model_Space');
+        post({ type: 'paper', id: msg.id, scene, pages }, sceneTransfer(scene));
+        break;
+      }
       case 'build': {
         if (docs.has(msg.docId)) await newFonts(docs.get(msg.docId)!);
         const doc = docs.get(msg.docId);
@@ -351,6 +394,21 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
 }
 
 const plainWarnings = (list: readonly { code: string; message: string; count?: number; detail?: unknown }[]): WriteWarning[] => list.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail(w.detail) }));
+
+function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  const [x, y] = [new Uint8Array(a), new Uint8Array(b)];
+  return x.every((v, i) => v === y[i]);
+}
+
+/** 견줄 도면 하나를 읽는다. 읽지 못하면 앞서 보낸 단계가 어느 쪽인지 말한다 */
+function readSide(id: number, stage: 'before' | 'after', file: DrawingFile): CadDocument {
+  const at = (fraction: number): void => post({ type: 'progress', id, stage, fraction });
+  at(0);
+  const bytes = new Uint8Array(file.data);
+  (file as { data: ArrayBuffer | null }).data = null;
+  return readCadFile(bytes, file.name, { onProgress: at });
+}
 
 /** 도면에 쓴 글자(와 새로 쓸 글자)의 글꼴을 받는다. 받지 못하면 대체 글꼴로 잰다(열기와 같다) */
 async function drawingFonts(doc: CadDocument, more = ''): Promise<void> {

@@ -284,6 +284,8 @@ describe('439차 끼어듦 — 가) 알림 자리 표', () => {
     'src/app/annot2-leader.ts': 1,
     // 790차: 여러 도면 바꾸기의 상태 — 파일을 넣은 뒤와 일의 시작 · 끝에만 바꾼다(파일마다 알리지 않는다)
     'src/app/batch-ui.ts': 1,
+    // 791차: 여러 도면 비교의 상태 — 파일을 넣은 뒤와 일의 시작 · 끝에만 바꾼다(도면마다 알리지 않는다)
+    'src/app/compareset-ui.ts': 1,
     'src/app/layerfilter-ui.ts': 1,
     'src/app/polar-addlist.ts': 1,
     // 777차: 방 면적표의 합계 — 사용자가 방을 더하거나 도면을 고친 뒤, 글이 달라졌을 때만 바꾼다

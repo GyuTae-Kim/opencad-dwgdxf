@@ -8,7 +8,9 @@ import type { CadDocument, Entity, TextEntity } from '../../src/core/model';
 import { MODEL_SPACE } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
 import { DocState } from '../../src/app/docstate';
-import { activeCompare, closeCompare, registerCompareCommands } from '../../src/app/compare';
+import { activeCompare, closeCompare, compareWith, registerCompareCommands } from '../../src/app/compare';
+import { wordsFor } from '../../src/app/compareset';
+import { diffDrawings } from '../../src/edit/compare/diff';
 import { CompareSession } from '../../src/app/compare-session';
 import { bindCommitHooks } from '../../src/app/hooks';
 import * as exporter from '../../src/app/export';
@@ -161,6 +163,33 @@ describe('785차: 비교의 차이를 한 줄씩', () => {
     expect([...rows()].sort()).toEqual([...ALL.slice(1)].sort());
     const { result } = activeCompare()!;
     expect([result!.onlyCurrent.length, result!.onlyCompare.length]).toEqual([3, 3]);
+  });
+
+  it('여러 도면 비교에서 열면 넣은 묶음대로 앞뒤를 정하고, 목록의 줄이 그 표와 같다. 함께 옮겨지며 글이 바뀐 것은 제 줄로 선다(791차)', async () => {
+    const h = makeApp((doc) => fill(doc, true));
+    registerCompareCommands(h.app);
+    const el = document.createElement('div');
+    document.body.append(el);
+    const zoom = vi.fn();
+    Object.assign(h.app.view, { el, worldToScreen: (x: number, y: number) => ({ x, y: -y }), zoomRect: zoom });
+    const st = h.app.docs[0]!;
+    const old = createNewDocument('metric');
+    fill(old, false);
+    const moved = [...st.doc.blocks.get(MODEL_SPACE)!.entities].find((e) => e.handle === '5003') as TextEntity;
+    st.session.commit({ label: 'EDIT791', ops: [{ kind: 'modify', block: MODEL_SPACE, before: moved, after: { ...moved, insert: { ...moved.insert, y: moved.insert.y + 1200 } } }] });
+    // 앞 묶음의 파일이 더 나중에 저장되었다
+    old.header.set('$TDUUPDATE', 2461001);
+    st.doc.header.set('$TDUUPDATE', 2461000);
+    const list = { minX: 0, minY: 0, maxX: 7000, maxY: 8000, entities: [] };
+    Object.assign(h.app.engine, { open: async () => ({ docId: 9, doc: old, readMs: 0, model: { list } }), closeDoc: () => {} });
+    await compareWith(h.app, st, { name: 'old.dwg', size: 1, arrayBuffer: async () => new ArrayBuffer(1) });
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(3));
+    expect(panel().querySelector('.cl-way')!.textContent).toContain('앞 도면 old.dwg → 뒤 도면');
+    expect([...rows()].sort()).toEqual(['글이 바뀜 문자 | ↑ 1200 (Y 1200) · 글 안방 → =서재', ...ALL.slice(1)].sort());
+    expect(zoom).toHaveBeenCalledTimes(1);
+    const d = await diffDrawings(old, st.doc, { tolerance: 6, text: true, hatch: false, props: 0 });
+    const w = wordsFor(d);
+    expect(d.spaces[0]!.rows.map((r) => `${Object.values(w.title(r)).join(' ')} | ${w.about(r)}`).sort()).toEqual([...rows()].sort());
   });
 
   it('줄이 많아도 보이는 만큼만 그리고 끝까지 간다', async () => {

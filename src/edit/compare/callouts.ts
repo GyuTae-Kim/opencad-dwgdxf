@@ -96,9 +96,9 @@ function inside(ax: number, ay: number, bx: number, by: number, b: Box): [number
 
 /**
  * items = 화면 좌표의 바뀐 것들, area = 그릴 수 있는 네모, avoid = 떠 있는 판들, size = 글이 차지할 너비와 높이.
- * grid = 묶는 칸의 원점(도면의 한 점이 놓인 화면 자리): 옮기는 동안 묶음이 바뀌지 않는다
+ * grid = 묶는 칸의 원점(도면의 한 점이 놓인 화면 자리): 옮기는 동안 묶음이 바뀌지 않는다. keep = 그 밖에 비킬 것(종이에서는 바뀌지 않은 글 — 791차)
  */
-export function layoutCallouts(items: readonly Item[], area: Box, avoid: readonly Box[], size: (text: string) => { w: number; h: number }, grid: { x: number; y: number } = { x: 0, y: 0 }): Layout {
+export function layoutCallouts(items: readonly Item[], area: Box, avoid: readonly Box[], size: (text: string) => { w: number; h: number }, grid: { x: number; y: number } = { x: 0, y: 0 }, keep: readonly Box[] = []): Layout {
   const [W, H] = [Math.max(1, Math.ceil((area.maxX - area.minX) / CELL)), Math.max(1, Math.ceil((area.maxY - area.minY) / CELL))];
   const full = (area.maxX - area.minX) * (area.maxY - area.minY);
   const cells = new Uint8Array(W * H);
@@ -164,6 +164,7 @@ export function layoutCallouts(items: readonly Item[], area: Box, avoid: readonl
     if (round) seen.push({ no, on, figs: mine, from: from.sort((a, b) => b.long - a.long).slice(0, 3), box: round });
   }
   for (const b of avoid) fillBox(cells, b);
+  for (const b of keep) fillBox(cells, b);
   // 네모 하나에 든 칸의 수를 네 번 읽어 안다
   const sum = new Int32Array((W + 1) * (H + 1));
   for (let j = 0; j < H; j++) for (let i = 0, run = 0; i < W; i++) sum[(j + 1) * (W + 1) + i + 1] = sum[j * (W + 1) + i + 1]! + (run += cells[j * W + i]!);

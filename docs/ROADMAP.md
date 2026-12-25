@@ -88,7 +88,7 @@
   해치 레코드의 패턴 선이 기본 레코드와 같은 것(축척 배율 비와 맞지 않는 것)이 새로 읽은 비기본 레코드 36개 중 34개, 전부터 읽던 48개 중 12개다. 이 앱은 레코드 선을 그대로 그린다 —
   AutoCAD 뷰 레코드(HATCHVIEW)도 그 뷰포트 축척과 같은 것 120개 중 116개가 같은 축척 레코드 선이지만, AutoCAD가 그 축척으로 볼 때 다시 계산하는지는 AutoCAD에서 열어 봐야 안다.
   HATCHVIEW 모음: 실물은 뷰가 축척 레코드보다 많은 해치가 67개 중 59개, 뷰 239개 중 141개가 뷰포트 핸들(330)을 가리키는데, 이 앱은 편집 뒤 축척 레코드마다 하나(330 = 0)로 다시 만든다)
-- [x] 도면 비교(COMPARE: 색·구름형 리비전·가져오기·스냅샷 내보내기) — 시작점·방향, 끄거나 동결한 도면층, 같은 이름의 다른 블록은 762차, 바뀐 것 목록(COMPARELIST)은 785차, 도면에 넣는 표와 번호는 786차, 화면의 번호와 앞 도면만 보기는 788차, 번호를 눌러 그 줄로 가기는 789차
+- [x] 도면 비교(COMPARE: 색·구름형 리비전·가져오기·스냅샷 내보내기) — 시작점·방향, 끄거나 동결한 도면층, 같은 이름의 다른 블록은 762차, 바뀐 것 목록(COMPARELIST)은 785차, 도면에 넣는 표와 번호는 786차, 화면의 번호와 앞 도면만 보기는 788차, 번호를 눌러 그 줄로 가기는 789차, 여러 도면을 한꺼번에(COMPARESET)는 791차
 - [x] 외부 참조 비교(XCOMPARE: 다시 불러온 외부 참조의 이전·지금 버전, 모형 공간 최상위 참조) — 바뀐 것 목록 · 표 · 번호는 786차, 참조 안의 것을 가리지 않는 번호는 788차
 - [x] 참조 제자리 편집(REFEDIT·REFSET·REFCLOSE), 전자 전송(ETRANSMIT)
 - [x] 도면층 탐색·복사·변환(LAYWALK·COPYTOLAYER·LAYTRANS), CAD 표준(STANDARDS·CHECKSTANDARDS), 디자인센터(ADCENTER)
@@ -1697,6 +1697,13 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 도면 여러 장을 앞 판과 한꺼번에 비교하기(COMPARESET, 791차 — 리드가 정함):
+  짝 짓기는 `src/edit/compare/pairs.ts`(판 표시를 떼는 `stem`은 `src/edit/util/filestem.ts`로 옮겨 방 면적표와 함께 씀), 도면 한 짝의 셈은 `src/edit/compare/diff.ts`(모형은 `match.ts`와 `changes.ts` 그대로, 배치는 종이를 모형 자리에 놓고 같은 셈, 뷰포트는 따로), 종이에 놓을 그림은 `diffsheet.ts`, 글로 된 표를 쪽에 나눠 놓기는 `src/edit/util/papertable.ts`. 모두 워커의 `diff` · `paper`에서 돎.
+  차례와 표는 `src/app/compareset.ts`, 창은 `compareset-ui.ts`, PDF는 `comparesetpdf.ts`(쪽을 하나씩 적는 `PdfWriter`는 `export.ts`). 줄로 묶기는 `src/edit/compare/rows.ts`, 글로 적기는 `src/app/changewords.ts`: 바뀐 것 목록과 함께 쓰므로 하나를 고치면 목록 · 도면에 넣는 표 · CSV · PDF가 함께 바뀜.
+  통째로 옮겨진 도면은 `diff.ts`의 `mainBunch`(가장 큰 묶음) → `fitted`(모든 짝에서 옮김을 꼭 맞춤) → `settled`(앞 도면을 옮겨 놓고 나머지를 다시 견줌). 고치면 옮긴 만큼이 똑같은 것의 사이 거리인 도면과, 하나가 제자리에 남은 도면, 측량 좌표를 꼭 함께 볼 것.
+  자를 지을 때 새 도면의 배치에는 뷰포트가 없음: 넣지 않으면 뷰포트의 고침이 한 번도 일어나지 않음(이번에 그랬음).
+  되풀이는 `tests/compare/diff791.test.ts` · `tests/app/compareset791.test.ts` · `tests/app/comparelist785.test.ts` · `tests/batch790.test.ts`가 막음.
+  남은 것(다음 후보): 해치와 특성까지 견주기를 창에서 고르기, 바뀐 곳을 크게 보인 쪽, 배치에서 바뀐 것을 열어 견주기, 확실하지 않은 방에서 문과 창을 손으로 짚어 넣기, 여러 도면 바꾸기의 규칙 저장, 반전한 자르기로 자른 참조 안의 구성선, 블록 안 교차점 · 근처점의 Z.
 - [x] 여러 도면 바꾸기(DWGCONVERT)와, 좁은 틈에서도 틀리던 방(790차 — 리드가 정함):
   도면 하나를 바꾸는 셈은 `src/edit/batch/apply.ts`(화면과 앱을 모름. 워커가 읽은 문서에 바로 함), 할 일과 결과의 꼴은 `src/edit/batch/job.ts`, 워커의 길은 `batch`(보기 · 바꾸기)와 `open`의 `edits`(PDF), 차례와 결과 묶기는 `src/app/batchrun.ts`, 창은 `src/app/batch-ui.ts`. 도면 하나의 결과는 보기와 바꾸기가 같은 함수에서 나옴.
   문자가 든 자리를 새로 알게 되면(다중 지시선이 품은 블록의 속성 따위) `src/edit/annot/textslots.ts`에만 더할 것: FIND와 여러 도면 바꾸기가 함께 씀.

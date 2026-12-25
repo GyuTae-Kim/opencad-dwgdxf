@@ -5,7 +5,8 @@
  */
 import { MODEL_SPACE } from '../core/model';
 import type { ChangeKind } from '../edit/compare/relate';
-import { type CompareList, KINDS, type Row } from './comparelist';
+import { KINDS } from './changewords';
+import type { CompareList, Row } from './comparelist';
 import { lateTexts } from './comparemarks';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
