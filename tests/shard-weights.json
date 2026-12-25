@@ -274,6 +274,8 @@
   "tests/app/resize375.test.ts": 1521,
   "tests/app/response463.test.ts": 274,
   "tests/app/roomareas777.test.ts": 5750,
+  "tests/app/roomfinish787.test.ts": 1000,
+  "tests/app/roomfinpanel787.test.ts": 1250,
   "tests/app/roomjambs780.test.ts": 6100,
   "tests/app/roomkeep779.test.ts": 8050,
   "tests/app/roompanel777.test.ts": 1600,

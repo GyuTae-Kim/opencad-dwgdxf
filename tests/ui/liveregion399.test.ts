@@ -536,6 +536,7 @@ describe('399차 화면 낭독기 알림 홍수·누락', () => {
       'src/app/mgr-ui.ts': [1, '관리자 상자 거절'],
       'src/app/mlinecmds.ts': [1, '여러 줄 스타일 값 오류'],
       'src/app/refedit-ui.ts': [1, '편집할 수 없는 참조'],
+      'src/app/roomfin-ui.ts': [1, '방 면적표의 높이 값 오류(787차)'],
       'src/app/roomset.ts': [1, '방 면적표의 막을 틈 값 오류(778차)'],
       'src/app/tablecmds.ts': [1, '표 스타일 값 오류'],
       'src/app/textedit/styledlg.ts': [1, '문자 스타일 값·거절'],

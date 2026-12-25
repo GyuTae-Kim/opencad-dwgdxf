@@ -10,6 +10,7 @@
 import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
 import { prefGet, prefJson, prefSet, unknownFields, withUnknown } from './prefstore';
+import { type Choice, type Finish, type Settled, noFinish } from './roomfinish';
 import type { Ends, RoomRule } from './roomrule';
 import type { Pt } from './view';
 
@@ -85,6 +86,10 @@ export interface KeptRoom {
   box: Box;
   /** 도면에 넣은 글자 */
   note: { handle: string; named: boolean; text: string } | null;
+  /** 이 방만의 천장 높이(도면 단위 — 787차). 넣지 않았으면 null */
+  tall: number | null;
+  /** 문인지 창인지 모르는 자리를 사용자가 정한 것들 */
+  said: Settled[];
 }
 
 /** 견주는 앞 목록 */
@@ -117,6 +122,8 @@ export interface KeptList extends Omit<Past, 'to' | 'parts' | 'mirror'> {
   bounds: Box | null;
   table: { handle: string; words: string[]; pyeong: boolean } | null;
   past: Past | null;
+  /** 마감 물량을 적는지와 넣은 높이들(787차) */
+  finish: Finish;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,12 +151,23 @@ function readRule(v: unknown): RoomRule | null {
   return { layers: { only: v.only === true, names: new Set(v.names.filter((x): x is string => typeof x === 'string')) }, broken: v.broken !== false, isles: v.isles !== false, gap: v.gap, ends: ENDS.find((x) => x === v.ends) ?? 'old' };
 }
 
+const height = (v: unknown): number | null => (isNum(v) && v > 0 ? v : null);
+const packFinish = ({ on, tall, door, window }: Finish): Raw => ({ ...(on ? { on } : {}), ...(tall === null ? {} : { tall: n(tall) }), ...(door === null ? {} : { door: n(door) }), ...(window === null ? {} : { window: n(window) }) });
+const readFinish = (v: unknown): Finish => (isObj(v) ? { on: v.on === true, tall: height(v.tall), door: height(v.door), window: height(v.window) } : noFinish());
+
+const AS: readonly Choice[] = ['door', 'window', 'open', 'wall'];
+function readSaid(v: unknown): Settled | null {
+  if (!Array.isArray(v)) return null;
+  const [at, as, ink] = [v.slice(0, 4), AS.find((x) => x === v[4]), v.slice(5)];
+  return as && nums(at, 4) && ink.every(isNum) ? { a: pt(at.slice(0, 2)), b: pt(at.slice(2)), as, ink } : null;
+}
+
 function packRoom(r: KeptRoom): Raw {
   return {
     uid: r.uid, name: r.name, at: packPt(r.seed), spots: r.spots.map(packPt), v: [r.raw, r.isles.n, r.isles.a, r.full, r.rim].map(n), box: packBox(r.box),
     ...(r.typed ? { typed: true } : {}), ...(r.isle === null ? {} : { isle: r.isle }), ...(r.sure ? { sure: true } : {}), ...(r.loose ? { loose: true } : {}), ...(r.ok ? {} : { bad: true }),
     ...(r.drawn === r.name ? {} : { drawn: r.drawn }), ...(r.text ? { text: [...packPt(r.text.c), n(r.text.h)] } : {}), ...(r.vp ? { vp: [r.vp.layout, r.vp.handle] } : {}),
-    ...(r.note ? { note: [r.note.handle, r.note.text, r.note.named] } : {}),
+    ...(r.note ? { note: [r.note.handle, r.note.text, r.note.named] } : {}), ...(r.tall === null ? {} : { tall: n(r.tall) }), ...(r.said.length ? { said: r.said.map((q) => [...packPt(q.a), ...packPt(q.b), q.as, ...q.ink.map(n)]) } : {}),
   };
 }
 function readRoom(v: unknown): KeptRoom | null {
@@ -163,6 +181,7 @@ function readRoom(v: unknown): KeptRoom | null {
     seed: pt(v.at), spots: Array.isArray(v.spots) ? v.spots.filter((q) => nums(q, 2)).map(pt) : [],
     ok: v.bad !== true, raw, isles: { n: count, a }, full, rim, box: box(v.box),
     note: Array.isArray(note) && text(note[0]) ? { handle: text(note[0]), text: text(note[1]), named: note[2] === true } : null,
+    tall: height(v.tall), said: Array.isArray(v.said) ? v.said.flatMap((q) => readSaid(q) ?? []) : [],
   };
 }
 
@@ -189,7 +208,9 @@ function readPast(v: Raw): Omit<Past, 'to' | 'parts'> | null {
 
 export function packList(l: KeptList): Raw {
   const { past, table } = l;
+  const finish = packFinish(l.finish);
   return {
+    ...(Object.keys(finish).length ? { finish } : {}),
     id: l.id, mark: l.mark, space: l.space, ...(l.layout ? { layout: l.layout } : {}), ...(l.bounds ? { bounds: packBox(l.bounds) } : {}), ...(table ? { table: [table.handle, table.pyeong, ...table.words] } : {}),
     ...packPast(l), ...(past ? { past: { ...packPast(past), to: packShift(past.to), ...(past.parts ? { parts: past.parts.map((q) => [packShift(q.to), ...q.uids]) } : {}) } } : {}),
   };
@@ -206,7 +227,7 @@ export function readList(v: unknown): KeptList | null {
   return {
     ...own, id: text(v.id), mark: text(v.mark), space: text(v.space), layout: text(v.layout), bounds: nums(v.bounds, 4) ? box(v.bounds) : null,
     table: Array.isArray(t) && text(t[0]) ? { handle: text(t[0]), pyeong: t[1] === true, words: t.slice(2).map(text) } : null,
-    past: was && { ...was, to: to!, ...(parts ? { parts } : {}) },
+    past: was && { ...was, to: to!, ...(parts ? { parts } : {}) }, finish: readFinish(v.finish),
   };
 }
 

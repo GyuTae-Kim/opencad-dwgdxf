@@ -38,7 +38,7 @@ export const isPlain = (r: RoomRule): boolean => allLayers(r) && r.broken && r.i
 export const ruleKey = (r: RoomRule): string => [r.layers.only ? 'only' : 'but', ...[...r.layers.names].sort(), r.broken, r.isles, r.gap, r.ends].join('\n');
 
 /** 두 줄 벽으로 보는 가장 두꺼운 벽: 400 mm. 단위를 모르거나 막을 자리가 훨씬 넓으면 그 자리의 0.4배 */
-const THICK = 400;
+export const THICK = 400;
 
 /** 닫힌 자리를 찾는 셈에 넘길 것 */
 export function scopeOf(r: RoomRule, mm: number | null): { walls?: WallTest; closing?: Pick<Closing, 'limit' | 'cap'>; jambs?: { cap: number | null; all: boolean } } {

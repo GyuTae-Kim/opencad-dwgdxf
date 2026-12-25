@@ -107,6 +107,8 @@ export interface WallTest {
   layer(key: string): boolean;
   /** 끊긴 선종류(중심선 · 숨은선)의 것도 벽으로 보는지 */
   broken: boolean;
+  /** 끊긴 선종류를 빼더라도 호는 모은다: 문이 도는 자리는 숨은선으로도 그린다(787차) */
+  arcs?: boolean;
 }
 
 /** 조각이 이만큼 넘는 객체는 놓은 조각을 두고 쓴다: 꼭짓점이 만 개인 폴리선을 커서를 움직일 때마다 다시 놓지 않게 */
@@ -244,7 +246,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     return;
   }
   const on = w.walls && (w.named?.(w.layer) ?? w.layer);
-  if (w.walls && (!w.walls.layer(on!) || (!w.walls.broken && brokenLine(doc, e, w)))) return;
+  if (w.walls && (!w.walls.layer(on!) || (!w.walls.broken && !(w.walls.arcs && e.type === 'ARC') && brokenLine(doc, e, w)))) return;
   const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
   for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}), ...(on ? { on } : {}) });
 }
@@ -284,7 +286,7 @@ export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Lo
     return out;
   }
   const layer = tableKey(e.layer);
-  if (walls && (!walls.layer(layer) || (!walls.broken && brokenLine(doc, e, { layer })))) return out;
+  if (walls && (!walls.layer(layer) || (!walls.broken && !(walls.arcs && e.type === 'ARC') && brokenLine(doc, e, { layer })))) return out;
   for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle, ...(walls ? { on: layer } : {}) });
   return out;
 }

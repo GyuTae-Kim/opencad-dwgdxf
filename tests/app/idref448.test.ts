@@ -110,6 +110,7 @@ const REF_TABLE = [
   'src/app/polar-addlist.ts aria-activedescendant 1', // polar-add-N-i
   'src/app/refedit-ui.ts aria-controls 2', // re-page-N-k
   'src/app/refedit-ui.ts aria-labelledby 2', // re-tab-N-k
+  'src/app/roomfin-ui.ts aria-describedby 1', // rm-high-bad · rm-tall-bad-<줄>(787차 — 틀린 높이일 때만, 까닭 글은 칸과 함께 만든다)
   'src/app/roomset.ts aria-describedby 3', // rm-ends-help(막히지 않은 벽 끝의 설명)·rm-gap-help(막을 틈의 설명)·rm-gap-bad(틀린 수일 때만)
   'src/app/textedit/styledlg.ts aria-activedescendant 1', // tsd-opt-N(576차 — 문자 스타일 상자 스타일 목록 활성 항목 = 고른 줄, 이름마다 번호; 숨으면 removeAttribute)
   'src/app/ui/colorpick.ts aria-labelledby 1', // cp-picked

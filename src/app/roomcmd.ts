@@ -16,12 +16,12 @@ import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { blockStamp } from '../core/blockstamp';
 import { toCsv } from '../edit/extract';
 import { escapeMText } from '../edit/field/evaluate';
-import { pathLength } from '../edit/geom/curve';
+import { pathLength, pieceNearest } from '../edit/geom/curve';
 import { affinePiece } from '../edit/geom/placed';
 import type { Box } from '../edit/geom/math';
 import { emptyBox, growBox } from '../edit/geom/math';
 import type { EditOp } from '../edit/session';
-import { currentLanguage } from '../../site/i18n-core.mjs';
+import { currentLanguage, translate } from '../../site/i18n-core.mjs';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { currentProps } from './draw';
@@ -33,15 +33,17 @@ import { unlockedOnly } from './layers';
 import type { Picker } from './pick';
 import { type Aim, aimsAt, insideNotes } from './quickcmd';
 import { NOT_KEPT } from './prefstore';
-import { Placed, QuickLook, type Region, insideOf, ringOf } from './quickmeasure';
+import { Placed, QuickLook, type Region, guessCap, insideOf, ringOf } from './quickmeasure';
 import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
+import type { Way, WayKind } from '../edit/hatch/doorways';
+import { type Choice, type Finish, type Quantity, type Settled, type Walls, noFinish, quantityOf, saidIn, sameSpot, settle, spotsIn, wallsOf, waysIn } from './roomfinish';
 import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, keptLists, markOf, newUid, packList, putList, sameFile, shiftOf, sliced } from './roomkeep';
 import { RoomPanel, wayNote, wayTexts } from './roompanel';
 import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
 import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
-import { type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
-import { type RoomRule, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf, shutsEnds } from './roomrule';
+import { type RoomFinish, type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
+import { type RoomRule, THICK, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf, shutsEnds } from './roomrule';
 import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
@@ -100,6 +102,12 @@ export interface Room extends NowRoom {
   bare: Omit<NowRoom, 'drawn'> | null;
   /** 누른 자리인지(안쪽 도형 안은 밖) */
   inside: (p: Pt) => boolean;
+  /** 이 방만의 천장 높이(도면 단위 — 787차). null이면 목록의 높이 */
+  tall: number | null;
+  /** 문인지 창인지 모르는 자리를 사용자가 정한 것들 */
+  said: Settled[];
+  /** 벽에서 찾은 문과 창. 마감 물량을 적을 때만 찾고, 둘레에 객체가 너무 많으면 null */
+  walls: Walls | null;
 }
 
 export interface RoomList {
@@ -111,6 +119,8 @@ export interface RoomList {
   rule: RoomRule;
   /** 고른 단위(코드). null이면 도면의 단위 */
   unit: number | null;
+  /** 마감 물량을 적는지와 넣은 높이들(787차) */
+  finish: Finish;
   /** 강조할 줄 */
   sel: number | null;
   /** 잰 도면의 상태 */
@@ -160,6 +170,8 @@ function turnedOf(r: Region): (deg: number) => Box {
   let last: [number, Box] | null = null;
   return (deg) => (last?.[0] === deg ? last : (last = [deg, coverOf(r, deg)]))[1];
 }
+/** 마감 물량을 켠 표는 비고에 문과 창의 폭이 늘어선다: 글자 높이의 이만큼에서 줄을 바꾼다 */
+const wideOf = (l: RoomList): number => (l.finish.on ? 30 : Infinity);
 /** 줄마다 까닭을 따로 말하는 고르기 */
 const LOOSE = { isles: true, gap: 0, ends: 'sure' } as const;
 
@@ -200,7 +212,7 @@ export class Rooms {
   /** 지금 도면의 목록(없으면 만든다) */
   list(st: DocState): RoomList {
     let l = this.lists.get(st);
-    if (!l) this.lists.set(st, (l = { st, space: st.space, rooms: [], rule: plainRule(), unit: null, sel: null, key: '', job: null, table: null, notes: new Map(), cleared: null, looked: false, seeking: null, kept: null, past: null, offer: null, sames: null }));
+    if (!l) this.lists.set(st, (l = { st, space: st.space, rooms: [], rule: plainRule(), unit: null, finish: noFinish(), sel: null, key: '', job: null, table: null, notes: new Map(), cleared: null, looked: false, seeking: null, kept: null, past: null, offer: null, sames: null }));
     return l;
   }
 
@@ -218,7 +230,8 @@ export class Rooms {
     return l.rooms.flatMap((r, i) => {
       if (r.state !== 'ok') return [];
       const note = this.noteOf(l, r, word);
-      return [{ no: i + 1, name: r.name, a: r.a, per: r.per, ...(note ? { note } : {}) }];
+      const fin = this.finishOf(l, r);
+      return [{ no: i + 1, name: r.name, a: r.a, per: r.per, ...(note ? { note } : {}), ...(fin ? { fin } : {}) }];
     });
   }
 
@@ -327,14 +340,79 @@ export class Rooms {
     if (!r.typed) r.name = found?.text ?? '';
     // 믿을 수 없는 넓이는 적지 않는다: 값은 마지막으로 잰 것이 남는다
     if (vague) return;
+    r.walls = l.finish.on ? this.wallsAt(l, m, picker, r.said) : null;
     [r.raw, r.isles, r.bare] = [a, { n: loops.length - 1, a: isles }, m.bare];
     [r.full, r.rim] = [per, loops.length > 1 ? pathLength({ pieces: loops[0]!, closed: true, z: 0 }) : per];
     [r.a, r.per] = r.out ? [a, per] : [a + isles, r.rim];
   }
 
+  /** 잰 자리의 벽에서 문과 창을 찾는다. 벽으로 고르지 않은 도면층의 문짝과 유리도 보고, 끊긴 선은 문이 도는 호만 본다. 객체가 너무 많으면 null */
+  private wallsAt(l: RoomList, { region, box: b }: Measured, picker: Picker, said: readonly Settled[]): Walls | null {
+    const { doc, gen } = l.st;
+    const { mm } = unitsOf(l.st.units, l.unit, false);
+    const cap = mm ? THICK / mm : guessCap(region.a);
+    const [w, tall] = [b.maxX - b.minX, b.maxY - b.minY];
+    const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
+    // 옆방으로 열린 문짝의 끝까지 보아야 그 문이 어느 벽의 것인지 안다
+    const near = look.beside({ x: b.minX + w / 2, y: b.minY + tall / 2 }, Math.max(w, tall) / 2 + 5 * cap);
+    return near && settle(wallsOf(doc, region, near, cap), said);
+  }
+
+  /** 이 줄의 천장 높이와 마감 물량. 적지 않거나 문과 창을 찾지 못했으면 null */
+  quantity(l: RoomList, r: Room): Quantity | null {
+    return l.finish.on && r.state === 'ok' && r.walls ? quantityOf(r.walls, r.tall ?? l.finish.tall, l.finish) : null;
+  }
+
+  /** 표와 CSV에 적을 마감 물량 */
+  private finishOf(l: RoomList, r: Room): RoomFinish | null {
+    const q = this.quantity(l, r);
+    const widths = (k: WayKind): number[] => waysIn(r.walls!, k).map((x) => x.w);
+    return q && { skirt: q.skirt, wall: q.wall, tall: r.tall ?? l.finish.tall, door: widths('door'), open: widths('open'), window: widths('window'), unsure: widths('unsure'), loose: r.walls!.loose.n, said: saidIn(r.walls!).map((x) => ({ as: x.kind as Choice, w: x.w })), odd: r.walls!.odd.length > 0 };
+  }
+
+  /** 마감 물량을 켜고 끄거나 높이를 넣는다. 켜면 벽을 다시 본다 */
+  setFinish(l: RoomList, to: Partial<Finish>): void {
+    l.finish = { ...l.finish, ...to };
+    this.changed(l);
+  }
+
+  /** 이 방만의 천장 높이. null이면 목록의 높이를 따른다 */
+  setTall(l: RoomList, id: number, tall: number | null): void {
+    const r = this.find(l, id);
+    if (!r || r.tall === tall) return;
+    r.tall = tall;
+    this.changed(l);
+  }
+
+  /** 문인지 창인지 모르는 자리를 정한다. null이면 다시 모르는 자리로 */
+  settle(l: RoomList, id: number, { a, b, ink }: Way, as: Choice | null): void {
+    const r = this.find(l, id);
+    if (!r?.walls || !ink) return;
+    const { slop } = r.walls;
+    r.said = [...r.said.filter((q) => !sameSpot(q, { a, b }, slop)), ...(as ? [{ a, b, as, ink }] : [])];
+    r.walls = settle(r.walls, r.said);
+    this.changed(l);
+  }
+
+  /** 누른 자리에 보이는 모르거나 정한 자리. 작은 방에서는 방 안을 누른 것이 먼저다 */
+  spotAt(l: RoomList, { p, px, space }: Aim, touch: boolean): { room: Room; way: Way } | null {
+    if (!l.finish.on || l.space !== space) return null;
+    let best: { room: Room; way: Way; d: number } | null = null;
+    for (const room of l.rooms) {
+      if (room.state !== 'ok' || !room.walls) continue;
+      const { minX, minY, maxX, maxY } = room.box;
+      const reach = Math.min((touch ? 22 : 10) * px, 0.2 * Math.min(maxX - minX, maxY - minY));
+      for (const way of spotsIn(room.walls)) {
+        const d = pieceNearest({ k: 'line', a: way.a, b: way.b }, p).d;
+        if (d <= reach && d < (best?.d ?? Infinity)) best = { room, way, d };
+      }
+    }
+    return best;
+  }
+
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false, tall: null, said: [], walls: null };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -384,7 +462,7 @@ export class Rooms {
     const scene = st.scenes.get(space);
     const refs = [scene?.source, st.edits.get(space)?.overlay?.source].flatMap((s) => s?.xrefs ?? []).map((x) => xrefOfDoc(st.doc, x.key)?.docId ?? 0);
     // 두 줄 벽의 두께가 단위를 따르므로 벽 끝이나 틈을 막을 때는 단위도 값을 가른다
-    return [st.gen, st.layerVersion, blockStamp(st.doc), scene ? sceneNo(scene) : 0, ...refs, isPlain(rule) ? '' : ruleKey(rule), rule.gap || shutsEnds(rule) ? this.units(l).mm : ''].join(' ');
+    return [st.gen, st.layerVersion, blockStamp(st.doc), scene ? sceneNo(scene) : 0, ...refs, isPlain(rule) ? '' : ruleKey(rule), rule.gap || shutsEnds(rule) || l.finish.on ? this.units(l).mm : '', l.finish.on].join(' ');
   }
 
   /** 도면이 바뀌었는데 아직 다시 재지 않았는지 */
@@ -453,6 +531,8 @@ export class Rooms {
         const n = look(seed, { minX: r.box.minX + d.x, minY: r.box.minY + d.y, maxX: r.box.maxX + d.x, maxY: r.box.maxY + d.y });
         if (typeof n === 'string' || !movedBox(r.box, n.box, d) || Math.abs(n.region.a - r.raw) > 1e-6 * r.raw) continue;
         [r.seed, m] = [seed, n];
+        const by = (q: Pt): Pt => ({ x: q.x + d.x, y: q.y + d.y });
+        r.said = r.said.map((q) => ({ ...q, a: by(q.a), b: by(q.b) }));
         break;
       }
     if (typeof m === 'string') r.state = m;
@@ -774,7 +854,7 @@ export class Rooms {
       uid: r.uid, name: r.name, typed: r.typed, isle: r.isle, sure: r.sure, loose, vp: r.vp, drawn: r.drawn,
       text: r.text && { c: { x: (r.text.corners[0]!.x + r.text.corners[2]!.x) / 2, y: (r.text.corners[0]!.y + r.text.corners[2]!.y) / 2 }, h: r.text.h },
       seed: r.seed, spots: spotsOf(r), ok: r.state === 'ok', raw: r.raw, isles: r.isles, full: r.full, rim: r.rim, box: r.cover,
-      note: note && e?.type === 'MTEXT' ? { ...note, text: (e as MTextEntity).text } : null,
+      note: note && e?.type === 'MTEXT' ? { ...note, text: (e as MTextEntity).text } : null, tall: r.tall, said: r.said,
     };
   }
 
@@ -802,13 +882,13 @@ export class Rooms {
     const rooms = l.rooms.map((r) => {
       const old = had.get(r.uid);
       if (!old || (!dirty && !this.still(l, old, r))) return this.keptRoom(l, r, dirty);
-      return { ...old, isle: r.isle, sure: r.sure, typed: r.typed, name: r.typed ? r.name : old.typed ? old.drawn : old.name };
+      return { ...old, isle: r.isle, sure: r.sure, tall: r.tall, said: r.said, typed: r.typed, name: r.typed ? r.name : old.typed ? old.drawn : old.name };
     });
     const scene = st.scenes.get(l.space);
     const { table } = l;
     const next: KeptList = {
       id: l.kept?.id ?? newUid(), name: st.saveName, mark: markOf(st), time: l.kept?.time ?? 0, space: l.space, layout: l.space === MODEL_SPACE ? '' : (st.layoutFor(l.space)?.name ?? ''),
-      ins: st.units.insunits, unit: l.unit, rule: l.rule, rooms, past: l.past,
+      ins: st.units.insunits, unit: l.unit, rule: l.rule, rooms, past: l.past, finish: l.finish,
       // 고친 도면의 범위는 아직 모른다
       bounds: st.session.depth ? (l.kept?.bounds ?? null) : (scene?.bounds ?? null),
       table: table && { handle: table.handle, pyeong: table.pyeong, words: SHEET_WORDS.map(table.word) },
@@ -846,7 +926,7 @@ export class Rooms {
   }
 
   private tableTexts(l: RoomList, word: (ko: string) => string, pyeong: boolean): string[][] {
-    const { columns, rows } = tableSheet(this.rows(l, word), { ...this.units(l), pyeong }, word);
+    const { columns, rows } = tableSheet(this.rows(l, word), { ...this.units(l), pyeong }, word, l.finish.on ? l.finish : undefined);
     return [columns.map((_, i) => (i ? '' : word('방 면적표'))), columns, ...rows];
   }
 
@@ -867,7 +947,7 @@ export class Rooms {
       else if (e.text !== text && unlockedOnly(this.app, [e.handle]).length) ops.push({ kind: 'modify', block: l.space, before: e, after: { ...e, text } });
     }
     const t = this.outdated(l).table ? placedTable(st.doc, l.table!.handle) : null;
-    if (t) ops.push(...refitOps(this.app, st, t, this.tableTexts(l, l.table!.word, l.table!.pyeong)));
+    if (t) ops.push(...refitOps(this.app, st, t, this.tableTexts(l, l.table!.word, l.table!.pyeong), wideOf(l)));
     if (ops.length) st.session.commit({ label: 'ROOMAREAS', ops, group: ctx.group });
     ctx.print(ops.length ? '넣은 표와 글자를 지금 목록에 맞췄습니다.' : '고칠 것이 없습니다.');
     if (left) ctx.print(`닫히지 않는 방의 글자 ${left}개는 그대로 두었습니다.`);
@@ -880,13 +960,17 @@ export class Rooms {
   }
 
   async insertTable(l: RoomList, ctx: CommandContext): Promise<void> {
-    const word = await drawnText(this.app, SHEET_WORDS);
     const pyeong = korean();
+    const used = new Set<string>();
+    this.tableTexts(l, (ko) => (used.add(ko), ko), pyeong);
+    const own = await drawnText(this.app, SHEET_WORDS);
+    // 도면 글꼴로 그릴 수 없는 낱말이 하나라도 있으면 표를 모두 영어로: 한 표에 두 말이 섞이지 않게(786차의 바뀐 것 표와 같다)
+    const word = [...used].some((ko) => own(ko) !== uiText(ko)) ? (ko: string): string => translate(ko, 'en') : own;
     const handle = await placeTable(this.app, l.st, ctx, 'ROOMAREAS', this.textHeight(l), async (picked) => {
       // 묻는 동안 판에서 이름을 고쳤을 수 있다
       if (picked) await this.fresh(l);
       return picked && this.gone(l, ctx) ? null : this.tableTexts(l, word, pyeong);
-    });
+    }, { wide: wideOf(l) });
     if (!handle) return;
     l.table = { handle, word, pyeong };
     this.panel.render(l);
@@ -991,7 +1075,7 @@ export class Rooms {
   saveCsv(l: RoomList, ctx: CommandContext, past = false): void {
     const u = this.units(l);
     const file = baseName(l.st.saveName);
-    download(new Blob([toCsv(past ? pastSheet(this.pastRows(l), u, uiText) : csvSheet(this.rows(l), u, uiText))], { type: 'text/csv;charset=utf-8' }), past ? uiFill('{0}_방면적비교.csv', file) : uiFill('{0}_방면적표.csv', file));
+    download(new Blob([toCsv(past ? pastSheet(this.pastRows(l), u, uiText) : csvSheet(this.rows(l), u, uiText, l.finish.on ? l.finish : undefined))], { type: 'text/csv;charset=utf-8' }), past ? uiFill('{0}_방면적비교.csv', file) : uiFill('{0}_방면적표.csv', file));
     // 보기 모드는 명령행이 숨어 있다
     if (this.app.viewOnly) toast('CSV 파일을 내려받았습니다.');
     else ctx.print('CSV 파일을 내려받았습니다.');
@@ -1155,6 +1239,13 @@ async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, w
     await rooms.fresh(l);
     if (rooms.gone(l, ctx)) return;
     const aim = aimsAt(app, kept, r.point, !!r.touch, undefined, true).at(-1);
+    // 모르는 자리의 붉은 점선을 눌렀으면 방을 더하지 않고 무엇인지 묻는다
+    const spot = aim && rooms.spotAt(l, aim, !!r.touch);
+    if (spot) {
+      rooms.panel.ask(l, spot.room.id, spot.way, true);
+      ctx.print(`${l.rooms.indexOf(spot.room) + 1}번 방의 모르는 자리입니다. 판에서 문 · 창 · 트인 데 · 벽 가운데 하나로 정하십시오.`);
+      continue;
+    }
     const got = aim ? rooms.add(l, aim) : 'open';
     if (got === 'space') ctx.print('목록에는 한 공간의 방만 담습니다. 다른 공간을 재려면 목록을 모두 지우십시오.', 'err');
     else if (typeof got === 'string') ctx.print(WHY[got === 'open' && !isPlain(l.rule) ? 'rule' : got], 'err');

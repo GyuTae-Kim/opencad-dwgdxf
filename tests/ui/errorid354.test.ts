@@ -233,6 +233,8 @@ const SITES: Record<string, number> = {
   'app/polar-addlist.ts': 1,
   // 777차: 방 이름 — 어떤 글도 받아 틀린 값이 없다(비우면 도면의 글로)
   'app/roompanel.ts': 1,
+  // 787차: 높이 칸(틀린 값이면 aria-invalid와 까닭 글을 잇는다)
+  'app/roomfin-ui.ts': 1,
   // 778차: 막을 틈(틀린 수면 칸 아래 글과 aria-invalid)·도면층 찾기(어떤 글도 받음)
   'app/roomset.ts': 2,
   'app/tablecell-palette.ts': 1,
@@ -258,7 +260,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(55);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(56);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

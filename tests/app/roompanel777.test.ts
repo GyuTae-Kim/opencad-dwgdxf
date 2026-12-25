@@ -22,7 +22,7 @@ afterEach(() => document.body.replaceChildren());
 
 const key = (k: string, more: object = {}): boolean => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }));
 const at = (): string => document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent ?? '';
-const input = (i: number): HTMLInputElement => panel().querySelectorAll<HTMLInputElement>('.rm-list input')[i]!;
+const input = (i: number): HTMLInputElement => panel().querySelectorAll<HTMLInputElement>('.rm-row > input')[i]!;
 const number = (i: number): HTMLButtonElement => panel().querySelectorAll<HTMLButtonElement>('.no')[i]!;
 const names = (): string[] => listOf(h).rooms.map((r) => r.name);
 const buttons = (): string[] => [...panel().querySelectorAll('.rm-acts button')].map((b) => b.textContent!);
@@ -72,7 +72,7 @@ describe('키보드', () => {
     key('Escape');
     expect([panel().hidden, h.view.overlay.rooms]).toEqual([true, null]);
     await start(h);
-    expect([panel().hidden, names(), buttons()]).toEqual([false, ['거실', '침실 1', '홀'], ['표 넣기', '글자 넣기', 'CSV 저장', '모두 지우기']]);
+    expect([panel().hidden, names(), buttons()]).toEqual([false, ['거실', '침실 1', '홀'], ['표 넣기', '글자 넣기', 'CSV 저장', '마감 물량', '모두 지우기']]);
   });
 });
 
@@ -163,7 +163,7 @@ describe('목록과 화면', () => {
     h.app.submitInput('T');
     h.app.submitInput('L');
     await settle();
-    expect([seen, h.st.session.depth, h.app.busyCommand]).toEqual([[['CSV 저장', '모두 지우기']], 0, 'ROOMAREAS']);
+    expect([seen, h.st.session.depth, h.app.busyCommand]).toEqual([[['CSV 저장', '마감 물량', '모두 지우기']], 0, 'ROOMAREAS']);
     // CSV는 저장할 수 있다
     h.app.submitInput('C');
     await settle();
