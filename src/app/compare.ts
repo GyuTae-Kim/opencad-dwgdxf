@@ -12,7 +12,7 @@ import { openShare } from './engine';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { buildSnapshot, importNaming, layoutEntityCount, stripEntity } from '../edit/compare';
-import { CLOUD_ACI, type CompareSource, CompareSession, type ListedCompare } from './compare-session';
+import { CLOUD_ACI, type ComparedSpace, type CompareSource, CompareSession, type ListedCompare } from './compare-session';
 import { CompareToolbar, chooseDrawing, pickDrawingFile, showInfo } from './compare-ui';
 import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCommands, setCompareVars } from './compare-vars';
 import { drawingTimeText } from './datetext';
@@ -149,11 +149,12 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
     ctx.print('블록 편집기에서는 도면을 비교할 수 없습니다.', 'err');
     return;
   }
-  if (st.space !== MODEL_SPACE || st.msVp) await app.setSpace(MODEL_SPACE);
   const s = new CompareSession(app, st, src);
+  if (st.space !== s.home || st.msVp) await app.setSpace(s.home);
   app.ui.setBusy('도면 비교 중…', -1);
   await nextFrame();
   try {
+    await s.ready();
     // 그 틈에 명령이 끝났으면(Esc·탭 바꿈·도면 닫기) 비교를 설치하지 않는다 — 세션만 닫는다(파일에서 읽은 비교 도면의 워커 문서도, 366차)
     if (ctx.signal?.aborted) {
       s.close();
@@ -165,6 +166,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   }
   s.install();
   session = s;
+  const { spaces } = src;
   const tb = new CompareToolbar(app, s, {
     prev: () => void app.run('-COMPARE', 'P'),
     next: () => void app.run('-COMPARE', 'N'),
@@ -173,7 +175,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
     exportSnapshot: () => void app.run('COMPAREEXPORT'),
     info: () => void app.run('COMPAREINFO'),
     close: () => void app.run('COMPARECLOSE'),
-  });
+  }, spaces && spaces.length > 1 ? { spaces: { names: spaces.map((x) => `${spaceName(x)} · ${uiText(`바뀐 곳 ${x.places}`)}`), pick: (i) => void turn(app, s, spaces[i]!) } } : {});
   toolbar = tb;
   s.onUpdate = () => {
     // 비교한 도면을 닫으면 세션이 스스로 끝난다: 도구막대도 치운다
@@ -198,7 +200,27 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   if (r.marks) ctx.print(`도면에 넣은 바뀐 것 표 · 번호 · 구름 ${r.marks}개는 견주지 않았습니다.`);
   if (r.hidden) ctx.print(`현재 도면에서 끄거나 동결한 도면층의 객체 ${r.hidden}개는 비교하지 않았습니다.`);
   const onLayouts = layoutEntityCount(st.doc) + layoutEntityCount(src.doc);
-  if (onLayouts) ctx.print(`모형 공간만 비교합니다. 배치에 있는 객체 ${onLayouts}개는 비교하지 않았습니다.`);
+  if (onLayouts && !spaces) ctx.print(`모형 공간만 비교합니다. 배치에 있는 객체 ${onLayouts}개는 비교하지 않았습니다.`);
+}
+
+const spaceName = (x: ComparedSpace): string => (x.name ? `${uiText('배치')} ${x.name}` : uiText('모형'));
+
+/** 막대에서 고른 공간을 견준다 */
+async function turn(app: App, s: CompareSession, to: ComparedSpace): Promise<void> {
+  try {
+    await s.turnTo(to);
+    if (s.closed) return;
+    show(app, s);
+    app.cmd.print(summary(s), 'res');
+  } catch (e) {
+    app.cmd.print(`비교하지 못했습니다: ${errText(e)}`, 'err');
+  }
+}
+
+/** 저장된 화면은 바뀐 데와 먼 곳일 수 있다: 두 도면이 다 보이게 한다 */
+function show(app: App, s: CompareSession): void {
+  const { extent: b } = s.geometry();
+  if (b) app.view.zoomRect(b.minX, b.minY, b.maxX, b.maxY, true, 0.08);
 }
 
 /** 열린 다른 도면 이름으로 찾기(확장자는 없어도 된다) */
@@ -254,6 +276,7 @@ function infoRows(s: CompareSession): ([string, string] | [string])[] {
     ...doc('현재 도면', s.st.name, s.st.doc),
     ...doc('비교 도면', s.src.name, s.src.doc),
     ['비교 결과'],
+    ...(s.space.name ? [['배치', s.space.name] as [string, string]] : []),
     ['현재 도면에서만', `${r.onlyCurrent.length}개`],
     ['비교 도면에서만', `${r.onlyCompare.length}개`],
     ['차이 없음', `${r.common}개`],
@@ -264,7 +287,7 @@ function infoRows(s: CompareSession): ([string, string] | [string])[] {
   if (r.hidden) rows.push(['비교하지 않음(끄거나 동결한 도면층)', `${r.hidden}개`]);
   if (r.marks) rows.push(['비교하지 않음(넣은 바뀐 것 표와 번호)', `${r.marks}개`]);
   const onLayouts = layoutEntityCount(s.st.doc) + layoutEntityCount(s.src.doc);
-  if (onLayouts) rows.push(['비교하지 않음(배치)', `${onLayouts}개`]);
+  if (onLayouts && !s.src.spaces) rows.push(['비교하지 않음(배치)', `${onLayouts}개`]);
   return rows;
 }
 
@@ -277,7 +300,7 @@ async function compareInfo(app: App, ctx: CommandContext): Promise<void> {
   const rows = infoRows(s);
   // 클립보드·도면에 넣는 글은 번역층이 닿지 않는다(739차 — 다른 언어에서도 한국어 줄이 갔다): 상자에 보이는 글과 같이 앱 낱말을 화면 언어로.
   // 도면 글 칸(이름·저장한 사람 — 상자의 translate="no" 칸)은 그대로
-  const lines = [uiText('도면 비교 정보'), ...rows.map((r) => (r.length === 1 ? `[${uiText(r[0])}]` : `${uiText(r[0])}: ${r[0] === '이름' || r[0] === '저장한 사람' ? r[1] : uiText(r[1])}`))];
+  const lines = [uiText('도면 비교 정보'), ...rows.map((r) => (r.length === 1 ? `[${uiText(r[0])}]` : `${uiText(r[0])}: ${r[0] === '이름' || r[0] === '저장한 사람' || r[0] === '배치' ? r[1] : uiText(r[1])}`))];
   const choice = await showInfo(rows);
   if (choice === 'copy') {
     try {
@@ -317,9 +340,16 @@ async function compareInfo(app: App, ctx: CommandContext): Promise<void> {
   ctx.print('도면 비교 정보를 도면에 넣었습니다.');
 }
 
+/** 가져오기와 스냅샷은 모형의 것만 한다 */
+function onModel(ctx: CommandContext, s: CompareSession): boolean {
+  if (s.home === MODEL_SPACE) return true;
+  ctx.print('배치를 비교하는 동안에는 쓸 수 없습니다. 막대에서 모형을 고르십시오.', 'err');
+  return false;
+}
+
 async function compareImport(app: App, ctx: CommandContext): Promise<void> {
   const s = need(app, ctx);
-  if (!s) return;
+  if (!s || !onModel(ctx, s)) return;
   const st = app.active!;
   if (st.space !== MODEL_SPACE || st.msVp || st.blockEdit) {
     ctx.print('모형 공간에서 실행하십시오.', 'err');
@@ -391,7 +421,7 @@ async function compareImport(app: App, ctx: CommandContext): Promise<void> {
 
 async function compareExport(app: App, ctx: CommandContext): Promise<void> {
   const s = need(app, ctx);
-  if (!s) return;
+  if (!s || !onModel(ctx, s)) return;
   const r = s.result!;
   const set = s.settings;
   app.ui.setBusy('스냅샷 만드는 중…', -1);
@@ -437,7 +467,7 @@ async function step(app: App, ctx: CommandContext, s: CompareSession, d: number)
     ctx.print('변경 세트가 없습니다.');
     return;
   }
-  if (s.st.space !== MODEL_SPACE || s.st.msVp) await app.setSpace(MODEL_SPACE);
+  if (s.st.space !== s.home || s.st.msVp) await app.setSpace(s.home);
   s.step(d);
   ctx.print(`변경 세트 ${s.current + 1}/${s.sets.length}`);
 }
@@ -500,18 +530,31 @@ async function settingsPrompt(ctx: CommandContext): Promise<void> {
 }
 
 /** 여러 도면 비교가 고른 앞 도면. COMPARE가 바로 이어 받는다 */
-let given: { st: DocState; before: Pick<File, 'name' | 'size' | 'arrayBuffer'>; hatch: boolean } | null = null;
+let given: { st: DocState; before: Pick<File, 'name' | 'size' | 'arrayBuffer'>; hatch: boolean; found: Found } | null = null;
+/** 그 창에서 본 것: 바뀐 데가 있는 공간의 이름(모형이면 빈 글)과 곳의 수, 모형이 통째로 옮겨진 만큼 */
+export interface Found {
+  spaces: readonly { name: string; places: number }[];
+  whole: CompareSource['whole'];
+}
 
-/** 열린 도면을 그 앞 판과 견주고 바뀐 것 목록까지 연다(여러 도면 비교 — 791차) */
-export async function compareWith(app: App, st: DocState, before: Pick<File, 'name' | 'size' | 'arrayBuffer'>, hatch = false): Promise<void> {
-  given = { st, before, hatch };
+/** 이름이 같은 배치의 블록 열쇠를 두 도면에서 찾는다. 바뀐 데가 모형뿐이면 견줄 것을 고르지 않는다 */
+function spacesIn(cur: CadDocument, cmp: CadDocument, { spaces }: Found): ComparedSpace[] | undefined {
+  const at = (doc: CadDocument, name: string): string | undefined => ((l) => l && tableKey(l.blockName))(name ? doc.layouts.find((l) => tableKey(l.name) === tableKey(name) && tableKey(l.blockName) !== MODEL_SPACE) : { blockName: MODEL_SPACE });
+  const list = spaces.flatMap(({ name, places }): ComparedSpace[] => {
+    const [a, b] = [at(cur, name), at(cmp, name)];
+    return a && b ? [{ cur: a, cmp: b, name, places }] : [];
+  });
+  return list.some((x) => x.name) ? list : undefined;
+}
+
+/** 열린 도면을 그 앞 판과 견주고 바뀐 것 목록까지 연다(여러 도면 비교 — 791차). 배치에서만 바뀌었으면 그 배치를 견준다(797차) */
+export async function compareWith(app: App, st: DocState, before: Pick<File, 'name' | 'size' | 'arrayBuffer'>, hatch = false, found: Found = { spaces: [], whole: null }): Promise<void> {
+  given = { st, before, hatch, found };
   await app.run('COMPARE');
   given = null;
   const s = activeCompare();
   if (s?.st !== st) return;
-  // 저장된 화면은 바뀐 데와 먼 곳일 수 있다: 두 도면이 다 보이게 한다
-  const { extent: b } = s.geometry();
-  if (b) app.view.zoomRect(b.minX, b.minY, b.maxX, b.maxY, true, 0.08);
+  show(app, s);
   await app.run('COMPARELIST');
 }
 
@@ -525,9 +568,10 @@ export function registerCompareCommands(app: App): void {
     async run(ctx) {
       const st = app.active!;
       if (given?.st === st) {
-        const { before, hatch } = given;
+        const { before, hatch, found } = given;
         const old = await sourceFromFile(app, ctx, before);
-        if (old) await startCompare(app, ctx, st, { ...old, before: true, hatch });
+        const spaces = old && spacesIn(st.doc, old.doc, found);
+        if (old) await startCompare(app, ctx, st, { ...old, before: true, hatch, whole: found.whole, ...(spaces ? { spaces } : {}) });
         return;
       }
       const others = app.docs.filter((d) => d !== st);

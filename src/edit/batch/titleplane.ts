@@ -4,7 +4,7 @@
  *  - 칸 = 글에서 네 쪽으로 가장 가까운 선 넷. 한 쪽을 다 덮지 않는 선(밑줄 · 옆 칸의 짧은 선)은 지나친다
  *  - 일의 양: 펼친 객체의 수(선은 이름이 있는 도면에서만 모은다) + 칸 하나를 찾을 때마다 그 줄에 걸친 선의 수. 선은 256줄로 나눠 둔다
  */
-import type { CadDocument, Entity, MTextEntity, TextEntity } from '../../core/model';
+import type { CadDocument, Entity, MTextEntity, TextEntity, Vec2 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { type Affine, type Box, affApply, affIdentity, affLin, affMul, growBox } from '../geom/math';
 import { mtextDir } from '../geom/xtext';
@@ -72,9 +72,9 @@ export class SheetInk {
     this.walk((e, m, top, home, inner) => this.word(e, m, top, home, inner), (key) => void uses.set(key, (uses.get(key) ?? 0) + 1));
   }
 
-  /** 곧은 선들: x0, y0, x1, y1이 이어진다 */
-  segments(): Float64Array {
-    if (this.lines) return this.lines;
+  /** 곧은 선들: x0, y0, x1, y1이 이어진다. only를 주면 그 맨 위 객체들의 것만 */
+  segments(only?: ReadonlySet<string>, see?: (top: string, from: number) => void): Float64Array {
+    if (this.lines && !only) return this.lines;
     let [out, n] = [new Float64Array(4096), 0];
     const put = (m: Affine, x0: number, y0: number, x1: number, y1: number): void => {
       if (n + 4 > out.length) {
@@ -85,7 +85,9 @@ export class SheetInk {
       const [a, b] = [affApply(m, { x: x0, y: y0 }), affApply(m, { x: x1, y: y1 })];
       if ([a.x, a.y, b.x, b.y].every(Number.isFinite)) out.set([a.x, a.y, b.x, b.y], (n += 4) - 4);
     };
-    this.walk((e, m) => {
+    this.walk((e, m, top) => {
+      if (only && !only.has(top)) return;
+      see?.(top, n);
       if (e.type === 'LINE') put(m, e.start.x, e.start.y, e.end.x, e.end.y);
       else if (e.type === 'LWPOLYLINE') {
         const p = affMul(m, planProj(e.extrusion, e.elevation));
@@ -109,7 +111,20 @@ export class SheetInk {
           put(q, x0, y1, x0, y0);
         });
     });
-    return (this.lines = out.slice(0, n));
+    const made = out.slice(0, n);
+    return only ? made : (this.lines = made);
+  }
+  /** 맨 위 객체마다 그 곧은 선들의 점 */
+  pointsOf(tops: ReadonlySet<string>): Map<string, Vec2[]> {
+    const marks: { top: string; from: number }[] = [];
+    const segs = this.segments(tops, (top, from) => void (marks.at(-1)?.top !== top && marks.push({ top, from })));
+    const out = new Map<string, Vec2[]>();
+    marks.forEach(({ top, from }, i) => {
+      const own = out.get(top) ?? [];
+      out.set(top, own);
+      for (let k = from; k < (marks[i + 1]?.from ?? segs.length); k += 2) own.push({ x: segs[k]!, y: segs[k + 1]! });
+    });
+    return out;
   }
 
   /** 보이는 객체를 블록 안까지 하나씩. 다중 삽입은 첫 칸만 본다(표제란을 늘어놓지 않는다) */
@@ -241,16 +256,21 @@ class Rails {
     return out.sort((x, y) => (up ? x - y : y - x));
   }
 
-  /** 자리가 c인 선들이 s ~ e를 덮는 몫 */
-  covers(c: number, s: number, e: number, tol: number): number {
-    const got: [number, number][] = [];
+  /** 자리가 v보다 작지 않은 첫 선(order의 차례) */
+  private from(v: number): number {
     let [l, r] = [0, this.order.length];
     while (l < r) {
       const k = (l + r) >> 1;
-      if (this.at[this.order[k]!]! < c - tol) l = k + 1;
+      if (this.at[this.order[k]!]! < v) l = k + 1;
       else r = k;
     }
-    for (; l < this.order.length && this.at[this.order[l]!]! <= c + tol; l++) {
+    return l;
+  }
+
+  /** 자리가 c인 선들이 s ~ e를 덮는 몫 */
+  covers(c: number, s: number, e: number, tol: number): number {
+    const got: [number, number][] = [];
+    for (let l = this.from(c - tol); l < this.order.length && this.at[this.order[l]!]! <= c + tol; l++) {
       const i = this.order[l]!;
       if (this.b[i]! > s && this.a[i]! < e) got.push([Math.max(s, this.a[i]!), Math.min(e, this.b[i]!)]);
     }
@@ -260,6 +280,23 @@ class Rails {
     return sum / (e - s || 1);
   }
 
+  /** 자리가 c에서 tol 안인 선 가운데 s ~ e에 가장 길게 걸친 것의 자리. 없으면 c */
+  snap(c: number, s: number, e: number, tol: number): number {
+    let [best, top] = [c, 0];
+    for (let l = this.from(c - tol); l < this.order.length && this.at[this.order[l]!]! <= c + tol; l++) {
+      const i = this.order[l]!;
+      const over = Math.min(e, this.b[i]!) - Math.max(s, this.a[i]!);
+      if (over > top) [best, top] = [this.at[i]!, over];
+    }
+    return best;
+  }
+
+  /** len보다 긴 조각들을 그대로 */
+  over(len: number): Rails {
+    const own = this.at.map((_, i) => i).filter((i) => this.b[i]! - this.a[i]! >= len);
+    return new Rails(own.map((i) => this.at[i]!), own.map((i) => this.a[i]!), own.map((i) => this.b[i]!));
+  }
+
   /** 한 자리에 이어진 조각들을 하나로. len보다 긴 것만 */
   long(len: number, tol: number): Rails {
     const [at, a, b]: number[][] = [[], [], []];
@@ -267,15 +304,17 @@ class Rails {
       const list: number[] = [this.order[i]!];
       while (++i < this.order.length && this.at[this.order[i]!]! - this.at[list[0]!]! <= tol) list.push(this.order[i]!);
       list.sort((x, y) => this.a[x]! - this.a[y]!);
-      let [s, e] = [NaN, NaN];
+      // 이은 것의 자리는 그 가운데 가장 긴 조각의 것이다: 옆 도면의 조금 어긋난 선의 자리를 받지 않게(797차)
+      let [s, e, top] = [NaN, NaN, -1];
+      const size = (k: number): number => this.b[k]! - this.a[k]!;
       const flush = (): void => {
-        if (e - s >= len) [at!.push(this.at[list[0]!]!), a!.push(s), b!.push(e)];
+        if (e - s >= len) [at!.push(this.at[top]!), a!.push(s), b!.push(e)];
       };
       for (const k of list) {
-        if (this.a[k]! <= e + tol) e = Math.max(e, this.b[k]!);
+        if (this.a[k]! <= e + tol) [e, top] = [Math.max(e, this.b[k]!), size(k) > size(top) ? k : top];
         else {
           flush();
-          [s, e] = [this.a[k]!, this.b[k]!];
+          [s, e, top] = [this.a[k]!, this.b[k]!, k];
         }
       }
       flush();
@@ -381,8 +420,11 @@ export class Plane {
     return null;
   }
 
-  /** 네 변이 다 있는 큰 네모들. len = 짧은 변의 가장 작은 길이, tol = 어긋나도 되는 만큼. keep이 받는 것만 */
-  frames(len: number, tol: number, keep: (r: Rect) => boolean = () => true): Rect[] {
+  /**
+   * 네 변이 다 있는 큰 네모들. len = 짧은 변의 가장 작은 길이, tol = 어긋나도 되는 만큼. keep이 받는 것만. apart면 잇지 않은 선으로도 찾는다(797차): 귀나 변이 닿은 이웃 도면의
+   * 선까지 한 줄로 이으면 저마다의 네모가 보이지 않는다
+   */
+  frames(len: number, tol: number, keep: (r: Rect) => boolean = () => true, apart = false): Rect[] {
     const [v, h] = [this.v.long(len, tol / 2), this.h.long(len, tol / 2)];
     const out: Rect[] = [];
     const put = (r: Rect): void => {
@@ -407,8 +449,9 @@ export class Plane {
       for (const g of groups) {
         if (g.length < 2) continue;
         g.sort((p, q) => one.at[p]! - one.at[q]!);
-        const [a, b] = [one.a[g[0]!]!, one.b[g[0]!]!];
         const box = (p: number, q: number): void => {
+          // 끝의 자리는 그 둘의 것: 조금 어긋난 다른 도면의 선과 한 묶음일 수 있다(797차)
+          const [a, b] = [one.a[g[p]!]!, one.b[g[p]!]!];
           const [s, e] = [one.at[g[p]!]!, one.at[g[q]!]!];
           if (e - s < len || other.covers(a, s, e, tol) < 0.98 || other.covers(b, s, e, tol) < 0.98) return;
           put(flip ? [s, a, e, b] : [a, s, b, e]);
@@ -416,13 +459,47 @@ export class Plane {
         for (let i = 1; i < g.length; i++) box(i - 1, i);
         // 사이가 끊긴 데마다 양 끝의 둘
         for (let i = 0, j = 0; i < g.length; i = j + 1) {
-          for (j = i; j + 1 < g.length && other.covers(a, one.at[g[j]!]!, one.at[g[j + 1]!]!, tol) >= 0.98; ) j++;
+          for (j = i; j + 1 < g.length && other.covers(one.a[g[i]!]!, one.at[g[j]!]!, one.at[g[j + 1]!]!, tol) >= 0.98; ) j++;
           if (j > i + 1) box(i, j);
         }
       }
     };
     pairs(h, v, false);
     pairs(v, h, true);
+    if (apart) {
+      pairs(this.h.over(len), v, false);
+      pairs(this.v.over(len), h, true);
+    }
+    return out.sort((a, b) => areaOf(b) - areaOf(a));
+  }
+
+  /** 네모의 네 변을 거기에 그린 선의 자리로: 찾은 네모의 끝은 옆 변의 끝이라 조금 넘거나 모자랄 수 있다(797차) */
+  snapped(r: Rect, tol: number): Rect {
+    return [this.v.snap(r[0], r[1], r[3], tol), this.h.snap(r[1], r[0], r[2], tol), this.v.snap(r[2], r[1], r[3], tol), this.h.snap(r[3], r[0], r[2], tol)];
+  }
+
+  /** 네모들과, 그것을 끝에서 끝까지 가르는 선으로 나눈 네모들(797차): 행과 열로 맞붙은 도면은 변이 이어져 한 줄이나 한 열만 네모로 보인다. 일의 양: 네모의 수와 긴 선의 수의 곱 */
+  divided(rects: readonly Rect[], len: number, tol: number, keep: (r: Rect) => boolean): Rect[] {
+    const [v, h] = [this.v.long(len, tol / 2), this.h.long(len, tol / 2)];
+    const out = [...rects];
+    const near = new Set(rects.map((r) => r.map((x) => Math.round(x / tol)).join()));
+    for (const r of rects) {
+      const cut = (rails: Rails, i: 0 | 1): number[] => {
+        const [lo, hi, s, e] = [r[i], r[i + 2]!, r[1 - i]!, r[3 - i]!];
+        const at = rails.at.filter((c, k) => c > lo + len && c < hi - len && rails.a[k]! <= s + tol && rails.b[k]! >= e - tol).sort((a, b) => a - b);
+        return [lo, ...at.filter((c, k) => !k || c - at[k - 1]! > tol), hi];
+      };
+      const [xs, ys] = [cut(v, 0), cut(h, 1)];
+      if (xs.length < 3 && ys.length < 3) continue;
+      for (let i = 1; i < xs.length; i++)
+        for (let j = 1; j < ys.length; j++) {
+          const c: Rect = [xs[i - 1]!, ys[j - 1]!, xs[i]!, ys[j]!];
+          const key = c.map((x) => Math.round(x / tol)).join();
+          if (near.has(key) || !keep(c) || out.some((o) => o.every((k, n) => Math.abs(k - c[n]!) <= tol))) continue;
+          near.add(key);
+          out.push(c);
+        }
+    }
     return out.sort((a, b) => areaOf(b) - areaOf(a));
   }
 

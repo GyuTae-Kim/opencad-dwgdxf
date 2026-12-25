@@ -1064,6 +1064,8 @@ export class CadView {
   modelStyleOverride: ((s: DocState) => ((data: Float32Array) => Float32Array) | null) | null = null;
   /** 모형 공간 위에 덧그릴 장면들(도면 비교의 "비교 도면에서만" 객체 등) */
   modelExtras: ((s: DocState) => { gpu: GpuScene; styles: (dark: boolean, bg: number, lwDisplay: boolean) => Float32Array }[]) | null = null;
+  /** 배치를 견주는 동안의 그림(797차): 종이에 그린 것과 뷰포트 너머 모형의 색, 그 위에 덧그릴 장면들. 다른 배치를 보고 있으면 null */
+  paperLook: ((s: DocState) => { paper: (data: Float32Array) => Float32Array; model: (data: Float32Array) => Float32Array; extras: { gpu: GpuScene; styles: (dark: boolean, bg: number, lwDisplay: boolean) => Float32Array }[] } | null) | null = null;
   /** 선택·그립 위에 덧그릴 화면 표식(파라메트릭 구속 막대·치수 구속 등) */
   extraOverlay: ((g: CanvasRenderingContext2D, W: (x: number, y: number) => Pt, dark: boolean) => void) | null = null;
 
@@ -1087,11 +1089,12 @@ export class CadView {
     r.screenFill(quad(ax + sh, ay + sh, bx + sh, by + sh), [0, 0, 0, 0.45]);
     r.screenFill(quad(ax, ay, bx, by), [1, 1, 1, 1]);
     const lwScale = (this.camera().scale * this.dpr) / paper.mmPerUnit;
+    const look = this.paperLook?.(s) ?? null;
     if (s.scenes.has(MODEL_SPACE)) {
       for (const vp of layoutViewports(s.doc, lay)) {
         const vx = viewportXf(s.doc, vp);
         const vm = this.viewportModel ? this.viewportModel(s, vx) : null;
-        if (vm) this.drawViewport(vx, vm, lwScale);
+        if (vm) this.drawViewport(vx, vm, lwScale, look?.model);
       }
     }
     r.scissor(null);
@@ -1102,14 +1105,20 @@ export class CadView {
       this.drawXrefs({ key: 'paper', vis: this.visibleRect() }, scene.source, this.viewXf(), lwScale, false, 0xffffff, paperStyles, (x, y) => [...toPx(x, y)] as [number, number], 1);
       const d = this.layoutDetails.get('');
       if (d && detailShows(d, s, space, this.visibleRect())) {
-        r.setStyles(d.scene.styleData((k) => s.layers.get(k), false, 0xffffff, this.lwDisplay));
+        const sd = d.scene.styleData((k) => s.layers.get(k), false, 0xffffff, this.lwDisplay);
+        r.setStyles(look ? look.paper(sd) : sd);
         r.draw(d.scene.gpu, this.viewXf(), { lwScale, visible: this.visibleRect() });
       } else {
-        r.setStyles(paperStyles);
+        r.setStyles(look ? look.paper(paperStyles) : paperStyles);
         r.draw(scene.gpu, this.viewXf(), { lwScale, visible: this.visibleRect() });
       }
     }
     this.drawOverlayScene(space, this.viewXf(), lwScale, false, 0xffffff);
+    for (const x of look?.extras ?? []) {
+      r.clearDepth();
+      r.setStyles(x.styles(false, 0xffffff, this.lwDisplay));
+      r.draw(x.gpu, this.viewXf(), { lwScale, visible: this.visibleRect(), bg: rgbF(0xffffff) });
+    }
   }
 
   /** 편집 덧그림(기본 장면 위) */
@@ -1123,7 +1132,7 @@ export class CadView {
     r.draw(ov.gpu, xf, { lwScale, visible: visible ?? undefined });
   }
 
-  private drawViewport(vx: ViewportXf, vm: ViewportModel, lwScale: number): void {
+  private drawViewport(vx: ViewportXf, vm: ViewportModel, lwScale: number, tint: (data: Float32Array) => Float32Array = (d) => d): void {
     const model = vm.scene;
     const layerIdx = vm.index;
     const r = this.renderer;
@@ -1153,7 +1162,7 @@ export class CadView {
       const i = layerIdx.get(n);
       if (i !== undefined) frozen.add(i);
     }
-    r.setStyles(model.styleData(vm.layers, vm.ovKey ? `vp|${vm.ovKey}` : 'vp', false, 0xffffff, this.lwDisplay, frozen.size ? frozen : undefined));
+    r.setStyles(tint(model.styleData(vm.layers, vm.ovKey ? `vp|${vm.ovKey}` : 'vp', false, 0xffffff, this.lwDisplay, frozen.size ? frozen : undefined)));
     const cam = this.camera();
     const ps = cam.scale * this.dpr; // 종이 단위 → 장치 픽셀
     const k = ps * vx.k;
@@ -1172,14 +1181,14 @@ export class CadView {
       const toS = (x: number, y: number): [number, number] => [A[0] * (x - xf.refX) + A[2] * (y - xf.refY) + xf.tx, A[1] * (x - xf.refX) + A[3] * (y - xf.refY) + xf.ty];
       const at = viewportVisible(vx, this.visibleRect());
       if (this.drawXrefs(at && { key: vp.handle, vis: at }, model.source, xf, lwScale, false, 0xffffff, styles, toS, ltFactor(this.state!, vx), vx.frozen, within)) {
-        r.setStyles(styles);
+        r.setStyles(tint(styles));
       }
     }
     const d = this.layoutDetails.get(vp.handle);
     const seen = d ? viewportVisible(vx, this.visibleRect()) : null;
     if (d && seen && detailShows(d, this.state!, MODEL_SPACE, seen)) {
       const layerOf = (k: string) => vm.layers[layerIdx.get(k) ?? -1] ?? this.state!.layers.get(k);
-      r.setStyles(d.scene.styleData(layerOf, false, 0xffffff, this.lwDisplay, vx.frozen.size ? vx.frozen : undefined));
+      r.setStyles(tint(d.scene.styleData(layerOf, false, 0xffffff, this.lwDisplay, vx.frozen.size ? vx.frozen : undefined)));
       r.draw(d.scene.gpu, xf, { lwScale, visible: vis });
     } else r.draw(model.gpu, xf, { lwScale, visible: vis });
     this.drawOverlayScene(MODEL_SPACE, xf, lwScale, false, 0xffffff, vx.frozen, vis);

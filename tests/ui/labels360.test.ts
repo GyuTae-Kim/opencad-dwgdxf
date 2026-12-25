@@ -214,6 +214,8 @@ const FIELDS: Record<string, number> = {
   'app/checkset-ui.ts': 3,
   // 795차 여섯: 파일 고르기(숨김 — 단추가 연다), 보낼 도면 고르기(이름 = 파일 이름), 새 이름과 규칙(aria-label), 켜고 끄는 네모(보이는 label이 감쌈) · 고르기(aria-label)
   'app/sendset-ui.ts': 6,
+  // 797차 둘: 도면 고르기(보이는 label이 감쌈 — 번호와 이름), 용지 · 색 · 파일 형식(보이는 label이 감싸고 aria-label도 같은 글)
+  'app/modelsheets-ui.ts': 2,
   // 794차 일곱: 파일 고르기(숨김 — 단추가 연다), 도면 고르기(이름 = 파일 이름), 단위와 배율(aria-label), 켜고 끄는 네모 · 고르기 · 글 칸(보이는 label이 감쌈)
   'app/qtyset-ui.ts': 7,
   // 792차 열: 파일 고르기 둘(숨김 — 단추가 연다), 줄 고르기 둘(이름 = 파일 · 배치 이름), 표의 칸(aria-label = 태그), 블록 · 바꿀 곳 · 켜고 끄는 네모와 채울 속성 · 값(보이는 label이 감쌈)
@@ -225,7 +227,8 @@ const FIELDS: Record<string, number> = {
   'app/blkcmds-xref.ts': 1,
   'app/cadstandards.ts': 2,
   'app/commandline.ts': 1,
-  'app/compare-ui.ts': 9,
+  // 797차 하나: 비교할 공간(aria-label)
+  'app/compare-ui.ts': 10,
   'app/comparelist-panel.ts': 1,
   'app/constraints.ts': 3,
   'app/copytolayer.ts': 1,
@@ -321,12 +324,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(222줄·64파일)와 placeholder 자리(28줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(225줄·65파일)와 placeholder 자리(28줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(222);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(225);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(28);

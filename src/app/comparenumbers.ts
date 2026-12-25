@@ -47,7 +47,7 @@ export class CompareNumbers {
   get live(): boolean {
     const { l } = this;
     const { app, s } = l;
-    return this.shown && !this.hidden && !s.closed && app.active === s.st && s.st.space === MODEL_SPACE && s.st.isModel && !s.st.blockEdit && !!l.changes?.length && !l.marks.numbered;
+    return this.shown && !this.hidden && !s.closed && app.active === s.st && s.st.space === (s.home ?? MODEL_SPACE) && !s.st.msVp && !s.st.blockEdit && !!l.changes?.length && !l.marks.numbered;
   }
 
   /** 그 자리의 번호. 손가락이면 가까운 것 */

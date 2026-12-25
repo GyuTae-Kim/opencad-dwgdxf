@@ -14,7 +14,7 @@ import { type Affine, affApply } from '../geom/math';
 import { entityBounds } from '../geom/query';
 import { type Item, type Layout, layoutCallouts } from './callouts';
 import type { Change } from './changes';
-import { type SpaceChanges, type Whole, compareSpaces } from './diff';
+import { type SheetName, type SheetSides, type SpaceChanges, type Whole, compareSpaces } from './diff';
 import { type Figure, figureOf } from './figures';
 import { isChangeMark } from './marks';
 import { type RowFacts, factsOf, groupChanges } from './rows';
@@ -43,6 +43,8 @@ export interface SheetLayer {
 export interface DiffSheet {
   /** 배치 이름. 모형이면 빈 글 */
   name: string;
+  /** 모형에 든 도면 한 장(797차) */
+  sheet?: SheetName;
   rows: NumberedRow[];
   whole: Whole | null;
   /** 자리가 없어 그림에 적지 않은 번호의 수 */
@@ -95,10 +97,10 @@ function boxOf(e: Entity, d: Drawn, doc: CadDocument, m: Affine | null = null): 
 }
 
 /** 바뀐 공간마다 그림 하나 */
-export async function diffSheets(before: CadDocument, after: CadDocument, options: SheetOptions, draw: Draw): Promise<DiffSheet[]> {
-  const { spaces } = await compareSpaces(before, after, options);
+export async function diffSheets(before: CadDocument, after: CadDocument, options: SheetOptions, draw: Draw, sides?: SheetSides | null): Promise<DiffSheet[]> {
+  const { spaces } = await compareSpaces(before, after, options, sides);
   const out: DiffSheet[] = [];
-  for (const s of spaces) if (s.list.length) out.push(sheetOf(before, after, s, options, draw));
+  for (const s of spaces) if (s.list.length) out.push(sheetOf(s.docs?.before ?? before, s.docs?.after ?? after, s, options, draw));
   return out;
 }
 
@@ -125,7 +127,7 @@ function sheetOf(before: CadDocument, after: CadDocument, s: SpaceChanges, o: Sh
   const list = s.list.map((c, i) => ({ c, i })).sort((x, y) => ((p, q) => (p === q ? x.i - y.i : p - q))(place.get(x.c) ?? sets.length, place.get(y.c) ?? sets.length)).map(({ c }) => c);
   const groups = groupChanges(list);
   const rows = groups.map((of, i): NumberedRow => ({ ...factsOf(of, before, after), no: i + 1 }));
-  const sheet: DiffSheet = { name: s.name, rows, whole: s.whole, aside: 0, rect: null, layers: [] };
+  const sheet: DiffSheet = { name: s.name, ...(s.sheet ? { sheet: s.sheet } : {}), rows, whole: s.whole, aside: 0, rect: null, layers: [] };
   if (!extent) return sheet;
 
   const at = new Map<Change, number>();

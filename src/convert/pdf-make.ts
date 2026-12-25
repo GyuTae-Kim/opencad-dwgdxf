@@ -11,12 +11,14 @@
  */
 import { DocState } from '../app/docstate';
 import { type EngineClient, EngineError, type OpenResult } from '../app/engine';
-import { type Page, PT_PER_MM, type PdfWriter, pdfDocument } from '../app/export';
-import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
+import { type Page, PT_PER_MM, PdfWriter, pdfDocument } from '../app/export';
+import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings, sheetPages } from '../app/plotpages';
+import { nameOrder } from '../app/nameorder';
+import { byNumber } from '../edit/batch/sheetpaper';
 import { NO_RENDERER, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
 import type { DrawingEdits } from '../edit/batch/job';
-import { type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
+import { NOTE_ASK, NOTE_BARE, NOTE_NO_FRAME, type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
 import { outputName } from './rules';
 import { StoredShx } from './fonts';
 
@@ -26,7 +28,7 @@ export function drawnLayouts(doc: CadDocument, modelDrawn: boolean): Layout[] {
 }
 
 /** 엔진 중 PDF 만들기에 쓰는 것(app/engine.ts EngineClient) */
-export type PdfEngine = Pick<EngineClient, 'open' | 'build' | 'closeDoc' | 'shx' | 'cancel'>;
+export type PdfEngine = Pick<EngineClient, 'open' | 'build' | 'closeDoc' | 'shx' | 'cancel'> & Partial<Pick<EngineClient, 'modelSheets'>>;
 
 export interface PdfResult {
   blob: Blob;
@@ -108,13 +110,14 @@ export class PdfMaker {
     try {
       st.addScene(NO_RENDERER, opened.model, MODEL_SPACE);
       // 배치마다 0.8~0.94, PDF 쓰기는 모름(끝 1은 차례가 매긴다)
-      const { pages, range } = await this.draw(host, st, target, progress);
+      const { pages, range, names, said } = await this.draw(host, st, target, progress);
       if (!pages.length) throw new PdfError('pdf.empty', '', true);
       progress(-1);
-      if (into) for (const p of pages) await into.add(p);
-      const blob = into ? new Blob([]) : await pdfDocument(pages, file.name, undefined, this.engine);
+      const own = into ?? (names ? new PdfWriter(this.engine) : null);
+      if (own) for (const [i, p] of pages.entries()) await own.add(p, undefined, names?.[i]);
+      const blob = into ? new Blob([]) : own ? await own.finish(file.name) : await pdfDocument(pages, file.name, undefined, this.engine);
       const fallback = target.range === 'layouts' && range === 'model';
-      return { blob, name: outputName(file.name, 'pdf'), pages: pages.length, range, notes: pdfNotes(fallback, st.warnings, usesOutsideFiles(st.doc)) };
+      return { blob, name: outputName(file.name, 'pdf'), pages: pages.length, range, notes: [...(said ?? []), ...pdfNotes(fallback, st.warnings, usesOutsideFiles(st.doc))] };
     } catch (e) {
       if (e instanceof PdfError) throw e;
       throw new PdfError(e instanceof EngineError ? e.code : 'pdf', e instanceof Error ? e.message : String(e), true);
@@ -126,9 +129,24 @@ export class PdfMaker {
     }
   }
 
+  /** 모형에 든 도면의 테두리마다 한 쪽, 번호의 차례로. 테두리로 볼 것이 없으면 쪽이 없다 */
+  private async sheets(host: PdfHost, st: DocState, mono: boolean): Promise<{ pages: Page[]; names: string[]; said: string[] }> {
+    const { sheets, bare } = (await this.engine.modelSheets?.(st.docId)) ?? { sheets: [], bare: [] };
+    const sure = sheets.filter((s) => s.sure);
+    const list = byNumber(sure, nameOrder).map((i) => sure[i]!);
+    const pages = await sheetPages(host, st, list, PT_PER_MM, setupPageOptions(st.layoutFor(MODEL_SPACE)?.plot, mono));
+    return { pages, names: list.map((s) => [s.number, s.name].filter(Boolean).join(' ')), said: pages.length ? [...(sure.length < sheets.length ? [NOTE_ASK] : []), ...(bare.length ? [NOTE_BARE] : [])] : [NOTE_NO_FRAME] };
+  }
+
   /** 쪽 그리기: 「배치 모두」는 그림이 있는 배치마다 그 페이지 설정대로, 없거나 「모형 범위」면 모형 범위를 용지에 맞춰 한 쪽 */
-  private async draw(host: PdfHost, st: DocState, target: PdfTarget, progress: (f: number) => void): Promise<{ pages: Page[]; range: PdfRange }> {
+  private async draw(host: PdfHost, st: DocState, target: PdfTarget, progress: (f: number) => void): Promise<{ pages: Page[]; range: PdfRange; names?: string[]; said?: string[] }> {
     const mono = target.color === 'mono';
+    let said: string[] = [];
+    if (target.range === 'sheets') {
+      const got = await this.sheets(host, st, mono);
+      if (got.pages.length) return { ...got, range: 'sheets' };
+      said = got.said;
+    }
     const model = st.scenes.get(MODEL_SPACE);
     const layouts = target.range === 'layouts' ? drawnLayouts(st.doc, !!model?.bounds) : [];
     if (layouts.length) {
@@ -144,6 +162,6 @@ export class PdfMaker {
     const setup = st.layoutFor(MODEL_SPACE)?.plot;
     const { paper, landscape } = modelPaper(!!st.units.measurement, model?.bounds ?? null);
     const pages = await drawPages(host, st, { what: 'extents', scale: 'fit', paper, landscape, margin: 5, format: 'pdf', ...setupPlotSettings(setup, mono) }, PT_PER_MM);
-    return { pages, range: 'model' };
+    return { pages, range: 'model', said };
   }
 }

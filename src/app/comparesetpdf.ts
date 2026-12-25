@@ -11,7 +11,7 @@ import type { App } from './app';
 import { compareRgb } from './compare-session';
 import { compareSettings } from './compare-vars';
 import { type ChangeWords, KINDS, type Word } from './changewords';
-import { type PairRow, OUTCOMES, byChanges, howText, kindCounts, notesOf, outcomeOf, pathOf, placesIn, wordsFor } from './compareset';
+import { type PairRow, OUTCOMES, byChanges, howText, kindCounts, notesOf, outcomeOf, pathOf, placesIn, spaceText, wordsFor } from './compareset';
 import { dateTimeText } from './datetext';
 import { sheetWord } from './drawntext';
 import type { EngineClient } from './engine';
@@ -53,7 +53,7 @@ function listing(r: PairRow, no: number, s: DiffSheet, w: ChangeWords, props: Lo
   return {
     w: W,
     h: H,
-    head: [`${no}. ${pathOf(r.after)} — ${s.name ? `${word('배치')} ${s.name}` : word('모형')}`, `${word('앞 도면')}: ${pathOf(r.before)}${r.how ? ` (${word(howText(r))})` : ''}`, [`${word('바뀐 곳 수')} ${s.rows.length}`, ...(s.aside ? [w.fill('자리가 없어 그림에 적지 않은 번호 {0}개', String(s.aside))] : []), ...notes].join(' · ')],
+    head: [`${no}. ${pathOf(r.after)} — ${spaceText(s, word)}`, `${word('앞 도면')}: ${pathOf(r.before)}${r.how ? ` (${word(howText(r))})` : ''}`, [`${word('바뀐 곳 수')} ${s.rows.length}`, ...(s.aside ? [w.fill('자리가 없어 그림에 적지 않은 번호 {0}개', String(s.aside))] : []), ...notes].join(' · ')],
     legend: { x: 302, y: TOP + 6, items: [{ rgb: compareRgb(props.color1, false, 82), text: word('뒤 도면') }, { rgb: compareRgb(props.color2, false, 1), text: word('앞 도면') }, { rgb: compareRgb(props.colorCommon, false, 253), text: word('차이 없음') }] },
     columns: LIST,
     rows: s.rows.map((x) => [String(x.no), lineOf(w, x)]),

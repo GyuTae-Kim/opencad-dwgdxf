@@ -162,6 +162,7 @@ export class CompareList {
         options: { tolerance, text, hatch, props, hiddenLayer: s.hiddenLayer ?? (() => false) },
         rest,
       });
+      list.push(...(s.views?.(flip) ?? []));
       if (s.closed || s.result !== r || this.flip !== flip) return;
       // 구름의 차례(위에서 아래, 왼쪽에서 오른쪽)로 놓는다
       const place = new Map(list.map((c) => [c, this.setOf(c)]));

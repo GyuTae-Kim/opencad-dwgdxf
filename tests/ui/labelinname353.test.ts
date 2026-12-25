@@ -336,6 +336,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/checkset-ui.ts': 2,
   // 795차, 모두 셈 밖: 도면 목록, 새 이름의 칸(보이는 글은 화살표뿐), 이름의 규칙, 고르기들(묶음의 제목과 같은 글), 진행 막대
   'app/sendset-ui.ts': 5,
+  // 797차 다섯, 모두 셈 밖: 도면 목록, 진행 막대, 그림을 굴리는 칸, 줄이고 키우는 기호 단추, 고르기들(앞의 보이는 글과 같다)
+  'app/modelsheets-ui.ts': 5,
   // 794차 여덟, 모두 셈 밖: 도면 목록 · 묶음 셋(셀 것 · 넣을 것 · 나눌 속성) · 표의 이름, 단위와 배율(옆의 보이는 글과 같다), 진행 막대
   'app/qtyset-ui.ts': 8,
   // 792차 여섯, 모두 셈 밖: 도면 목록 · 표 · 바꿀 곳의 이름, 표의 칸(이름 = 열의 태그), 규칙을 지우는 기호 단추, 진행 막대
@@ -350,7 +352,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/blockinsert.ts': 1,
   'app/cadstandards.ts': 4,
   'app/commandline.ts': 1,
-  'app/compare-ui.ts': 11,
+  // 797차 하나, 셈 밖: 비교할 공간 고르기(보이는 글은 고른 값 — aria-label이 무엇을 고르는지 말한다)
+  'app/compare-ui.ts': 12,
   'app/comparelist-panel.ts': 9,
   'app/constraints.ts': 3,
   'app/copytolayer.ts': 1,
@@ -405,6 +408,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(288);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(294);
   });
 });

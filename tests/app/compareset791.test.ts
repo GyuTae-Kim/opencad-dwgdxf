@@ -13,6 +13,8 @@ const asked = vi.hoisted(() => [] as string[]);
 const gate = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
 const sets = vi.hoisted(() => [] as unknown[]);
 const visited = vi.hoisted(() => [] as string[]);
+/** 표제란에 적힌 번호 */
+const titled = vi.hoisted(() => ({}) as Record<string, string[]>);
 const row = (kind: string, more: object = {}): RowFacts => ({ kinds: [kind], details: [], motion: null, n: 1, types: [['TEXT', 1]], own: '', layer: '0', ...more }) as RowFacts;
 const diffOf = (rows: RowFacts[], more: Partial<DrawingDiff> = {}): DrawingDiff => ({ same: false, spaces: [{ name: '', rows, whole: null, common: 5 }], added: [], removed: [], unseen: false, hidden: 0, units: null, ...more });
 vi.mock('../../src/app/compare', async (orig) => ({ ...(await orig<object>()), compareWith: async (_: unknown, st: { name: string }, before: { name: string }) => void visited.push(`${st.name} ← ${before.name}`) }));
@@ -25,6 +27,11 @@ vi.mock('../../src/app/engine', async (orig) => ({
   EngineClient: class {
     cancel(): boolean {
       return true;
+    }
+    async titles(name: string): Promise<unknown> {
+      const no = titled[name];
+      if (!no) throw new EngineError('dwg.encrypted', '');
+      return { rows: no.map((value) => ({ place: '', inBlock: false, block: 'TB', handle: value, locked: false, cells: [{ at: value, tag: 'DWG_NO', value }, { at: `${value}n`, tag: 'TITLE', value: '평면도' }] })) };
     }
     async diff(before: { name: string }, after: { name: string }, _: number, on: (stage: string, f: number) => void): Promise<DrawingDiff> {
       asked.push(`${after.name} ← ${before.name}`);
@@ -121,5 +128,23 @@ describe('여러 도면 비교 창', () => {
     box().querySelector<HTMLButtonElement>('.bt-row .cs-name')!.click();
     await vi.waitFor(() => expect(visited).toEqual(['평면_R2.dwg ← 입면_R1.dwg']));
     expect([document.querySelector('.cs'), app.openFile.mock.calls.length]).toEqual([null, 1]);
+  });
+
+  it('이름이 다르면 표제란의 도면 번호로 짝짓는다. 번호가 겹쳐 어느 것인지 모르거나 읽지 못하면 두지 않는다', async () => {
+    Object.assign(titled, { '1층.dwg': ['A-101'], '2층.dwg': ['A-102'], '복도.dwg': ['A-103'], '현관.dwg': ['A-104'], 'x1.dwg': ['a - 102'], 'x2.dwg': ['A-101'], 'x3.dwg': ['A-103'], 'x4.dwg': ['A-103'] });
+    openCompareSet({ docs: [], active: null, cmd: { print: vi.fn() } } as never);
+    button('비우기', box().querySelector('[data-side=before]')!).click();
+    button('비우기', box().querySelector('[data-side=after]')!).click();
+    put('before', ['1층.dwg', '2층.dwg', '복도.dwg', '현관.dwg']);
+    await vi.waitFor(() => expect(lines()).toHaveLength(4));
+    // 한쪽만 있으면 번호를 읽어도 짝이 없다
+    expect(button('비교 시작').disabled).toBe(true);
+    put('after', ['x1.dwg', 'x2.dwg', 'x3.dwg', 'x4.dwg', 'x5.dwg']);
+    await vi.waitFor(() => expect([lines().length, button('비교 시작').disabled]).toEqual([9, false]));
+    button('비교 시작').click();
+    await vi.waitFor(() => expect(status()).toBe('도면 2쌍을 비교했습니다. 바뀜 0 · 바뀜 없음 2 · 새로 생긴 도면 3 · 지워진 도면 2'));
+    expect(lines().filter((l) => l.includes('←')).sort()).toEqual(['x1.dwg← 2층.dwg | 바뀜 없음, 짐작한 짝', 'x2.dwg← 1층.dwg | 바뀜 없음, 짐작한 짝']);
+    const set = sets.at(-1) as CompareSet;
+    expect([pairSheet(set.rows, (x) => x).rows.find((r) => r[0] === 'x1.dwg')!.slice(1, 3), button('비교 시작').disabled]).toEqual([['2층.dwg', '이름은 다르지만 표제란의 도면 번호가 같아 짐작함'], true]);
   });
 });

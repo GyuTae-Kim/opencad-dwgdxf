@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CadDocument, Entity, TextEntity } from '../../src/core/model';
-import { MODEL_SPACE } from '../../src/core/model';
+import { MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
 import { DocState } from '../../src/app/docstate';
 import { activeCompare, closeCompare, compareWith, registerCompareCommands } from '../../src/app/compare';
@@ -190,6 +190,46 @@ describe('785차: 비교의 차이를 한 줄씩', () => {
     const d = await diffDrawings(old, st.doc, { tolerance: 6, text: true, hatch: false, props: 0 });
     const w = wordsFor(d);
     expect(d.spaces[0]!.rows.map((r) => `${Object.values(w.title(r)).join(' ')} | ${w.about(r)}`).sort()).toEqual([...rows()].sort());
+  });
+
+  it('여러 도면 비교에서 배치만 바뀐 도면을 열면 그 배치를 견주고, 막대에서 모형으로 바꾼다', async () => {
+    const paper = (doc: CadDocument, now: boolean): string => {
+      const l = doc.layouts.find((x) => tableKey(x.blockName) !== MODEL_SPACE)!;
+      l.name = 'A1 배치';
+      const block = tableKey(l.blockName);
+      const view = (at: number, height: number, viewHeight: number) => ({ ...entityDefaults(), type: 'VIEWPORT', status: 2, flags: 0, center: { x: at, y: 100, z: 0 }, width: 200, height, viewHeight, viewCenter: { x: 3000, y: 2000 }, snapBase: { x: 0, y: 0 }, snapSpacing: { x: 10, y: 10 }, gridSpacing: { x: 10, y: 10 }, viewDirection: { x: 0, y: 0, z: 1 }, viewTarget: { x: 0, y: 0, z: 0 }, lensLength: 50, frontClip: 0, backClip: 0, snapAngle: 0, twistAngle: 0, circleSides: 100, frozenLayers: [], renderMode: 0, ucsPerViewport: false });
+      const list = [{ ...view(0, 200, 200), id: 1, handle: '7001' }, { ...view(120, 160, now ? 8000 : 16000), id: 2, handle: '7002' }, { ...text(300, 20, now ? 'REV B' : 'REV A'), handle: '7003' }, { ...line(280, 10, 400, 10), handle: '7004' }] as unknown as Entity[];
+      new EditSession(doc, () => {}).commit({ label: 'P797', ops: list.map((entity) => ({ kind: 'add' as const, block, entity: { ...entity, owner: doc.blocks.get(block)!.recordHandle } as Entity })) });
+      return block;
+    };
+    vi.spyOn(CompareSession.prototype as never as { buildNoteScene(): void }, 'buildNoteScene').mockImplementation(() => {});
+    const h = makeApp((doc) => (fill(doc, false), void paper(doc, true)));
+    registerCompareCommands(h.app);
+    const el = document.createElement('div');
+    document.body.append(el);
+    Object.assign(h.app.view, { el, worldToScreen: (x: number, y: number) => ({ x, y: -y }), zoomRect: () => {} });
+    const old = createNewDocument('metric');
+    fill(old, false);
+    const block = paper(old, false);
+    const list = { minX: 0, minY: 0, maxX: 420, maxY: 297, entities: [] };
+    const built: string[] = [];
+    Object.assign(h.app.engine, { open: async () => ({ docId: 9, doc: old, readMs: 0, model: { list } }), closeDoc: () => {}, build: async (_: number, space: string) => (built.push(space), { list, layers: [], layerIndex: [] }) });
+    // 바뀐 것이 구름을 두른 자리: 글과, 틀은 그대로이고 축척만 바뀐 뷰포트
+    vi.spyOn(h.app, 'ensureScene').mockResolvedValue(undefined);
+    await compareWith(h.app, h.st, { name: 'old.dwg', size: 1, arrayBuffer: async () => new ArrayBuffer(1) }, false, { spaces: [{ name: 'A1 배치', places: 2 }, { name: '', places: 3 }], whole: null });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const s = activeCompare()!;
+    expect([h.st.space, built.includes(block), [...rows()].sort(), s.sets.length, s.clouds.length]).toEqual([block, true, ['글이 바뀜 문자 | 글 REV A → REV B', '특성이 바뀜 뷰포트 | 축척 1:100 → 1:50'], 2, 2]);
+    // 가져오기는 모형을 견줄 때만 한다. 번호와 표는 견주는 배치에 넣는다
+    await h.app.run('COMPAREIMPORT');
+    expect(h.out().at(-1)).toBe('배치를 비교하는 동안에는 쓸 수 없습니다. 막대에서 모형을 고르십시오.');
+    await h.app.run('COMPARELIST', 'N');
+    expect(h.st.doc.blocks.get(block)!.entities.filter((e) => e.type === 'INSERT')).toHaveLength(2);
+    const spaces = document.querySelector<HTMLSelectElement>('.cmp-bar select')!;
+    expect([...spaces.options].map((o) => o.textContent)).toEqual(['배치 A1 배치 · 바뀐 곳 2', '모형 · 바뀐 곳 3']);
+    spaces.selectedIndex = 1;
+    spaces.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect([h.st.space, s.busy, s.result!.onlyCurrent]).toEqual([MODEL_SPACE, false, []]));
   });
 
   it('줄이 많아도 보이는 만큼만 그리고 끝까지 간다', async () => {

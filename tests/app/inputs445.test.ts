@@ -375,7 +375,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
         }
         if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
       }
-    if (keys !== 65 || none !== 81) bad.push(`자판 칸 ${keys}(65)·자판 없는 칸 ${none}(81) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    if (keys !== 65 || none !== 82) bad.push(`자판 칸 ${keys}(65)·자판 없는 칸 ${none}(82) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
     // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
     // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
     const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);

@@ -6,7 +6,8 @@ import { tableKey } from '../core/model';
 import type { TitleRow } from '../edit/batch/titles';
 import type { ExtractResult } from '../edit/extract';
 import type { Word } from './changewords';
-import { NUMBERS, SCALES, cellFor, guess, guessed, roleTag } from './checkset';
+import { NAMES, NUMBERS, SCALES, guess } from '../edit/batch/titletags';
+import { cellFor, guessed, roleTag } from './checkset';
 import { DRAWN } from '../edit/batch/job';
 import { nameOrder } from './nameorder';
 import { type QtyFile, type QtySet, pathOf } from './qtyset';
@@ -21,7 +22,7 @@ export const ROLE_ORDER = Object.keys(ROLES) as Role[];
 /** 칸을 짐작하는 태그. 앞의 것이 먼저다. 빈칸 · 밑줄 · 점을 뺀 대문자로 본다 */
 const TAGS: Record<Role, readonly RegExp[]> = {
   number: NUMBERS,
-  name: [/^(?:도면명|도면이름|도명|시트명|도면제목)$|^(?:DWG|DRAWING|SHEET|DRG)(?:NAME|TITLE)$|^図面名称?$|^図名$|^[图圖]名$|^[图圖][纸紙]名[称稱]$|^(?:ZEICHNUNGS|PLAN|BLATT)(?:NAME|TITEL|INHALT|BEZEICHNUNG)$/, /^(?:TITLE\d?|제목|명칭|NAME|標題|标题|TITEL|INHALT|BENENNUNG)$/],
+  name: NAMES,
   rev: [/^(?:개정|개정번호|판|판번호|변경번호)$|^(?:DWG|SHEET)?REV(?:ISION)?(?:NO|NUM|NUMBER)?$|^版(?:本|次)?$|^(?:改訂|修订|修訂)(?:番号|号|號|版本|版次)?$|^INDEX$|^ÄNDERUNG$/],
   date: [/^(?:날짜|일자|작성일|도면일자|작성일자|발행일)$|^(?:DWG|DRAWING|SHEET|ISSUE|PLOT)?DATE$|^(?:日付|作成日|日期|出图日期|出圖日期)$|^(?:DATUM|ZEICHNUNGSDATUM)$/, /^(?:DRAWN|REV|REVISION|CHECKED)DATE$|^개정일자?$/],
   scale: SCALES,

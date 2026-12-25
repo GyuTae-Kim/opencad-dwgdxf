@@ -15,6 +15,8 @@ import { slotLines, textSlots } from '../annot/textslots';
 import { blockDisplayName } from '../extract';
 import { isLayoutBlock } from '../session';
 import { constantOf, skipped } from './apply';
+import { findSheets } from './modelsheets';
+import { NUMBERS, bareTag } from './titletags';
 import { type DrawnPlace, type DrawnSheet, type TitleMap, readDrawn } from './drawntitle';
 import { DRAWN, placeKey } from './job';
 import type { TitleRole } from './titlewords';
@@ -47,6 +49,8 @@ export interface TitleRow {
   /** 잠긴 도면층에 놓였다 */
   locked: boolean;
   cells: TitleCell[];
+  /** 모형에 도면이 여럿이면 몇째 테두리의 표제란인지(modelsheets.ts — 797차). 같은 블록이 테두리마다 하나씩이면 이름표가 아니다 */
+  sheet?: number;
   /** 속성이 아니라 선과 글로 그린 표제란에서 짐작한 것(drawntitle.ts — 796차). 블록 이름은 DRAWN이다 */
   drawn?: DrawnPlace;
 }
@@ -118,6 +122,9 @@ export function readTitles(doc: CadDocument, maps: readonly TitleMap[] = [], loo
       rows.push({ place, inBlock, block: blockDisplayName(doc, e), handle: e.handle, locked: !!doc.layers.get(tableKey(e.layer))?.locked, cells });
     }
   }
+  // 번호의 속성이 든 블록이 모형에 여럿이면 테두리마다 하나인지 본다
+  const many = rows.filter((r) => !r.place && !r.inBlock && r.cells.some((c) => NUMBERS.some((x) => x.test(bareTag(c.tag)))));
+  if (many.length > 1) findSheets(doc, maps, rows).sheets.forEach((s, i) => ((r) => r && (r.sheet = i))(many.find((r) => r.handle === s.title)));
   const drawn = readDrawn(doc, maps, look);
   for (const r of drawn.rows) rows.push(r);
   return { ...(look ? { sheets: drawn.sheets } : {}), rows, xrefs: [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name) };
@@ -138,7 +145,7 @@ export function guessTitles(all: readonly (readonly TitleRow[])[]): Set<string> 
   const by = new Map<string, Seen>();
   sheets.forEach((rows, i) => {
     const count = new Map<string, number>();
-    const at = (r: TitleRow): string => `${tableKey(r.block)}\u0000${r.place}\u0000${r.inBlock}`;
+    const at = (r: TitleRow): string => `${tableKey(r.block)}\u0000${r.place}\u0000${r.inBlock}\u0000${r.sheet ?? ''}`;
     for (const r of rows) count.set(at(r), (count.get(at(r)) ?? 0) + 1);
     for (const r of rows) {
       const k = tableKey(r.block);

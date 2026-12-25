@@ -6,14 +6,16 @@
  *  - 거의 모두가 한 번에 같은 만큼 옮겨지거나 돌았으면 「통째로 옮겨짐」이라고 하고, 바뀐 것은 옮긴 뒤의 도면에 견주어 말한다
  *  - 비교 설정이 견주지 않는 것(해치 · 특성)만 다르면 그렇다고 말한다
  */
-import type { CadDocument, Entity, Layout, ViewportEntity } from '../../core/model';
+import type { CadDocument, Entity, Layout } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { type UnitSettings, unitSettings } from '../../core/units';
 import { type Change, listChanges } from './changes';
 import { type CompareResult, compareDrawings, hiddenLayers } from './match';
-import { type Detail, type Motion, frameOf, isShift, movedBy } from './relate';
+import { type Motion, frameOf, isShift, movedBy } from './relate';
+import { numberKey } from './pairs';
 import { type RowFacts, factsOf, groupChanges } from './rows';
 import type { CompareOptions } from './signature';
+import { spaceAsModel, viewChanges } from './viewdiff';
 
 /** 통째로 옮겨진 만큼 */
 export interface Whole {
@@ -31,6 +33,31 @@ export interface SpaceDiff {
   whole: Whole | null;
   /** 차이 없는 객체의 수 */
   common: number;
+  /** 모형에 든 도면 한 장(797차). 테두리 밖의 것이면 빈 글들이다 */
+  sheet?: SheetName;
+}
+
+export interface SheetName {
+  number: string;
+  name: string;
+}
+/** 모형에 도면이 여럿인 두 도면을 테두리마다 견준 것 */
+export interface SheetTally {
+  /** 짝지은 도면의 수 */
+  pairs: number;
+  /** 새 도면과 지워진 도면 */
+  added: SheetName[];
+  removed: SheetName[];
+}
+/** 한 도면의 모형에 든 도면들과 저마다에 드는 객체들. 테두리는 edit/batch/modelsheets.ts가 찾는다 */
+export interface SheetSide {
+  list: (SheetName & { /** 놓인 자리(네 귀) */ corners: readonly { x: number; y: number }[]; keep: ReadonlySet<string> })[];
+  /** 어느 테두리에도 들지 않은 것 */
+  rest: ReadonlySet<string>;
+}
+export interface SheetSides {
+  before: SheetSide;
+  after: SheetSide;
 }
 
 /** 도면 한 짝의 견준 결과 */
@@ -48,6 +75,8 @@ export interface DrawingDiff {
   hidden: number;
   /** 뒤 도면의 단위 */
   units: UnitSettings | null;
+  /** 모형을 테두리마다 견주었으면 */
+  sheets?: SheetTally;
 }
 
 /** 셈한 그대로의 결과. 줄마다 담은 객체를 들고 있어 그림을 짓는 데 쓴다(diffsheet.ts) */
@@ -59,10 +88,10 @@ export interface SpaceChanges {
   list: Change[];
   whole: Whole | null;
   result: CompareResult;
+  /** 모형에 든 도면 한 장이면 그 이름과, 거기에 드는 것만 든 두 도면 */
+  sheet?: SheetName;
+  docs?: { before: CadDocument; after: CadDocument };
 }
-
-/** 그 배치의 종이를 모형 자리에 놓은 도면. 견주는 셈은 모형만 본다 */
-export const spaceAsModel = (doc: CadDocument, key: string): CadDocument => (key === MODEL_SPACE ? doc : { ...doc, blocks: new Map(doc.blocks).set(MODEL_SPACE, doc.blocks.get(key)!) });
 
 const papers = (doc: CadDocument): Layout[] => doc.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE && doc.blocks.has(tableKey(l.blockName))).sort((a, b) => a.tabOrder - b.tabOrder);
 
@@ -190,12 +219,55 @@ async function settled(list: readonly Change[], main: readonly Change[], before:
   return { list: [...out, ...again], whole };
 }
 
-/** 모형과, 이름이 같은 배치들을 견준다 */
-export async function compareSpaces(before: CadDocument, after: CadDocument, options: CompareOptions): Promise<{ spaces: SpaceChanges[]; added: string[]; removed: string[] }> {
+/** 모형에 든 도면의 짝: 번호가 같은 것, 없으면 이름이 같은 것, 그것도 없으면 같은 자리의 것. 번호나 이름이 겹치면 자리가 가장 가까운 것끼리 */
+export function pairSheets(before: SheetSide['list'], after: SheetSide['list']): [number, number][] {
+  const out: [number, number][] = [];
+  const [olds, news] = [new Set(before.keys()), new Set(after.keys())];
+  const far = (b: number, a: number): number => ((p, q) => Math.hypot(p.x - q.x, p.y - q.y))(before[b]!.corners[0]!, after[a]!.corners[0]!);
+  const size = (s: SheetSide['list'][number]): number => ((p, q) => Math.hypot(p.x - q.x, p.y - q.y))(s.corners[0]!, s.corners[2]!);
+  const rules = [(b: number, a: number) => !!before[b]!.number && numberKey(before[b]!.number) === numberKey(after[a]!.number), (b: number, a: number) => !(before[b]!.number && after[a]!.number) && !!before[b]!.name && numberKey(before[b]!.name) === numberKey(after[a]!.name), (b: number, a: number) => !(before[b]!.number && after[a]!.number) && far(b, a) < 0.01 * size(after[a]!)];
+  for (const same of rules) {
+    const list = [...news].flatMap((a) => [...olds].flatMap((b) => (same(b, a) ? [{ a, b, d: far(b, a) }] : []))).sort((x, y) => x.d - y.d);
+    for (const { a, b } of list)
+      if (news.has(a) && olds.has(b)) {
+        out.push([b, a]);
+        news.delete(a);
+        olds.delete(b);
+      }
+  }
+  return out.sort((x, y) => x[1] - y[1]);
+}
+
+/** 모형을 테두리마다 견준다. 끝에 테두리 밖의 것 */
+async function compareSheets(before: CadDocument, after: CadDocument, options: CompareOptions, s: SheetSides): Promise<{ spaces: SpaceChanges[]; tally: SheetTally }> {
+  const part = (doc: CadDocument, keep: ReadonlySet<string>): CadDocument => onlyWith(doc, doc.blocks.get(MODEL_SPACE)!.entities.filter((e) => keep.has(e.handle)));
+  const one = async (sheet: SheetName, b: ReadonlySet<string>, a: ReadonlySet<string>): Promise<SpaceChanges> => {
+    const docs = { before: part(before, b), after: part(after, a) };
+    return { ...(await compareSpace(docs.before, docs.after, options, '', { before: MODEL_SPACE, after: MODEL_SPACE })), sheet, docs };
+  };
+  const nameOf = ({ number, name }: SheetName): SheetName => ({ number, name });
+  const pairs = pairSheets(s.before.list, s.after.list);
+  const spaces: SpaceChanges[] = [];
+  for (const [b, a] of pairs) spaces.push(await one(nameOf(s.after.list[a]!), s.before.list[b]!.keep, s.after.list[a]!.keep));
+  spaces.push(await one({ number: '', name: '' }, s.before.rest, s.after.rest));
+  const lone = (list: SheetSide['list'], i: 0 | 1): SheetName[] => list.flatMap((x, k) => (pairs.some((p) => p[i] === k) ? [] : [nameOf(x)]));
+  return { spaces, tally: { pairs: pairs.length, added: lone(s.after.list, 1), removed: lone(s.before.list, 0) } };
+}
+
+/** 도면 전체의 도면이 옮겨진 만큼: 테두리마다 견주었으면 모두가 같은 만큼 옮겨졌을 때만 */
+function wholeOf(spaces: readonly SpaceChanges[]): Whole | null {
+  const [first, ...more] = spaces.filter((s) => s.result.common + s.list.length > 0 || s.whole);
+  const same = (a: Whole, b: Whole | null): boolean => !!b && a.motion.m.every((v, i) => Math.abs(v - b.motion.m[i]!) <= 1e-6 * (1 + Math.abs(v)));
+  return first?.whole && more.every((s) => same(first.whole!, s.whole)) ? first.whole : null;
+}
+
+/** 모형과, 이름이 같은 배치들을 견준다. sheets를 주면 모형은 테두리마다 견준다(797차) */
+export async function compareSpaces(before: CadDocument, after: CadDocument, options: CompareOptions, sheets?: SheetSides | null): Promise<{ spaces: SpaceChanges[]; added: string[]; removed: string[]; sheets?: SheetTally }> {
   const old = new Map(papers(before).map((l) => [tableKey(l.name), l]));
   const now = papers(after);
-  const model = await compareSpace(before, after, options, '', { before: MODEL_SPACE, after: MODEL_SPACE });
-  const spaces = [model];
+  const split = sheets ? await compareSheets(before, after, options, sheets) : null;
+  const spaces = split?.spaces ?? [await compareSpace(before, after, options, '', { before: MODEL_SPACE, after: MODEL_SPACE })];
+  const whole = wholeOf(spaces);
   const added: string[] = [];
   for (const l of now) {
     const was = old.get(tableKey(l.name));
@@ -205,95 +277,36 @@ export async function compareSpaces(before: CadDocument, after: CadDocument, opt
     }
     old.delete(tableKey(l.name));
     const s = await compareSpace(before, after, options, l.name, { before: tableKey(was.blockName), after: tableKey(l.blockName) });
-    s.list.push(...viewChanges(before, was, after, l, 10 ** -options.tolerance, model.whole));
+    s.list.push(...viewChanges(before, was, after, l, 10 ** -options.tolerance, whole));
     spaces.push(s);
   }
-  return { spaces, added, removed: [...old.values()].map((l) => l.name) };
+  return { spaces, added, removed: [...old.values()].map((l) => l.name), ...(split ? { sheets: split.tally } : {}) };
 }
 
-export async function diffDrawings(before: CadDocument, after: CadDocument, options: CompareOptions): Promise<DrawingDiff> {
-  const { spaces, added, removed } = await compareSpaces(before, after, options);
+/** 모형에서 놓인 자리만 달라진 도면은 바뀐 것이 아니다 */
+const told = (s: SpaceChanges): Whole | null => (s.sheet && s.whole && isShift(s.whole.motion) ? null : s.whole);
+
+export async function diffDrawings(before: CadDocument, after: CadDocument, options: CompareOptions, sides?: SheetSides | null): Promise<DrawingDiff> {
+  const { spaces, added, removed, sheets } = await compareSpaces(before, after, options, sides);
   const full = options.text && options.hatch && options.props === 127;
   const all = { ...options, text: true, hatch: true, props: 127 };
   const unseen =
     !full &&
-    spaces.some(({ key, whole, result }) => {
+    spaces.some(({ key, whole, result, docs }) => {
       // 통째로 옮겨진 공간은 모두 달라 가를 수 없다
       if (whole) return false;
-      const r = compareDrawings(spaceAsModel(after, key.after), spaceAsModel(before, key.before), all);
+      const r = compareDrawings(docs?.after ?? spaceAsModel(after, key.after), docs?.before ?? spaceAsModel(before, key.before), all);
       return r.onlyCurrent.length !== result.onlyCurrent.length || r.onlyCompare.length !== result.onlyCompare.length;
     });
   return {
     same: false,
-    spaces: spaces.map(({ name, list, whole, result }) => ({ name, rows: groupChanges(list).map((of) => factsOf(of, before, after)), whole, common: result.common })),
+    // 테두리 밖에 아무것도 없으면 적지 않는다
+    spaces: spaces.filter((s) => !s.sheet || s.sheet.number || s.sheet.name || s.list.length || s.result.common).map((s) => ({ name: s.name, rows: groupChanges(s.list).map((of) => factsOf(of, before, after)), whole: told(s), common: s.result.common, ...(s.sheet ? { sheet: s.sheet } : {}) })),
     added,
     removed,
     unseen,
     hidden: spaces.reduce((n, s) => n + s.result.hidden, 0),
     units: unitSettings(after),
+    ...(sheets ? { sheets } : {}),
   };
-}
-
-// --- 뷰포트 ---------------------------------------------------------------------
-
-function viewports(doc: CadDocument, l: Layout): ViewportEntity[] {
-  const all = (doc.blocks.get(tableKey(l.blockName))?.entities ?? []).filter((e: Entity): e is ViewportEntity => e.type === 'VIEWPORT');
-  // 종이 전체를 뜻하는 것은 뷰포트가 아니다(scene.ts layoutViewports와 같은 판정)
-  const sheet = all.find((v) => v.id === 1) ?? all.find((v) => v.handle === l.viewport) ?? all[0];
-  return all.filter((v) => v !== sheet);
-}
-
-/** 뷰포트 가운데에 보이는 모형의 점 */
-function seen(v: ViewportEntity): { x: number; y: number } {
-  const [c, s] = [Math.cos(-v.twistAngle), Math.sin(-v.twistAngle)];
-  return { x: v.viewTarget.x + c * v.viewCenter.x - s * v.viewCenter.y, y: v.viewTarget.y + s * v.viewCenter.x + c * v.viewCenter.y };
-}
-
-const ratio = (v: ViewportEntity): string => {
-  const k = v.height / v.viewHeight;
-  const n = (x: number): string => String(+x.toPrecision(5));
-  return !(k > 0) || !Number.isFinite(k) ? '' : k >= 1 ? `${n(k)}:1` : `1:${n(1 / k)}`;
-};
-
-/** 두 배치의 뷰포트를 견준다. 번호(핸들)가 같은 것끼리, 남은 것은 같은 자리의 것끼리 */
-function viewChanges(before: CadDocument, was: Layout, after: CadDocument, now: Layout, tol: number, whole: Whole | null): Change[] {
-  const [old, list] = [viewports(before, was), viewports(after, now)];
-  const near = (x: number, y: number, size = 0): boolean => Math.abs(x - y) <= tol + 1e-9 * size;
-  const spot = (x: ViewportEntity, y: ViewportEntity): boolean => near(x.center.x, y.center.x) && near(x.center.y, y.center.y) && near(x.width, y.width) && near(x.height, y.height);
-  const mates = new Map<ViewportEntity, ViewportEntity>();
-  const free = new Set(old);
-  const firm = !before.handlesMade && !after.handlesMade;
-  for (const same of [(x: ViewportEntity, y: ViewportEntity) => firm && x.handle === y.handle, spot])
-    for (const v of list) {
-      if (mates.has(v)) continue;
-      const m = [...free].find((x) => same(x, v));
-      if (!m) continue;
-      mates.set(v, m);
-      free.delete(m);
-    }
-  const out = list.flatMap((v): Change[] => {
-    const m = mates.get(v);
-    if (!m) return [{ kinds: ['add'], details: [], before: null, after: v, motion: null, bunch: -1 }];
-    const details: Detail[] = [];
-    const [dx, dy] = [v.center.x - m.center.x, v.center.y - m.center.y];
-    const shifted = !near(dx, 0) || !near(dy, 0);
-    if (shifted) details.push({ kind: 'move', label: '' });
-    if (!near(v.width, m.width)) details.push({ kind: 'shape', label: '폭', from: { len: m.width }, to: { len: v.width } });
-    if (!near(v.height, m.height)) details.push({ kind: 'shape', label: '높이', from: { len: m.height }, to: { len: v.height } });
-    if ((v.status !== 0) !== (m.status !== 0)) details.push({ kind: 'prop', label: v.status ? '켜짐' : '꺼짐' });
-    if (ratio(v) !== ratio(m)) details.push({ kind: 'prop', label: '축척', from: ratio(m), to: ratio(v) });
-    // 도면을 통째로 옮기고 뷰포트도 따라 옮겼으면 같은 데를 본다
-    const at = seen(m);
-    const to = seen(v);
-    const [px, py] = whole ? [whole.motion.m[0] * at.x + whole.motion.m[2] * at.y + whole.motion.m[4], whole.motion.m[1] * at.x + whole.motion.m[3] * at.y + whole.motion.m[5]] : [at.x, at.y];
-    const size = Math.abs(to.x) + Math.abs(to.y);
-    const turned = Math.abs(Math.sin((v.twistAngle - m.twistAngle) / 2)) > 1e-9 && !(whole && Math.abs(Math.abs(Math.sin((v.twistAngle - m.twistAngle) / 2)) - Math.abs(Math.sin(whole.motion.angle / 2))) < 1e-9);
-    if (turned || !near(px, to.x, size) || !near(py, to.y, size)) details.push({ kind: 'prop', label: '보는 자리' });
-    const frozen = (x: ViewportEntity): string => [...new Set(x.frozenLayers.map(tableKey))].sort().join(', ');
-    if (frozen(v) !== frozen(m)) details.push({ kind: 'prop', label: '동결한 도면층', from: frozen(m) || null, to: frozen(v) || null });
-    const kinds = (['shape', 'move', 'prop'] as const).filter((k) => details.some((d) => d.kind === k));
-    const motion: Motion | null = shifted ? { m: [1, 0, 0, 1, dx, dy], dx, dy, dz: 0, angle: 0, scale: 1, mirror: false } : null;
-    return details.length ? [{ kinds, details, before: m, after: v, motion, bunch: -1 }] : [];
-  });
-  return [...out, ...[...free].map((v): Change => ({ kinds: ['del'], details: [], before: v, after: null, motion: null, bunch: -1 }))];
 }

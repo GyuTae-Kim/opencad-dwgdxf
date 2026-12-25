@@ -12,12 +12,15 @@
 import type { CadDocument, Entity, LwPolylineEntity, LwVertex } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { aciToRgb } from '../core/color';
-import type { EntityBox } from '../render/displaylist';
+import { BoxList, type EntityBox } from '../render/displaylist';
 import { type LayerState, layerStates } from '../render/styles';
 import type { GpuScene } from '../render/webgl';
 import type { SceneMessage } from '../worker/protocol';
 import { entityBounds } from '../edit/geom';
 import { type Box, type ChangeSet, type CompareResult, type CompareSettings, boxValid, changeSets, cloudArc, cloudOf, compareDrawings, compareMargin, diagonal, hiddenLayers, parseCompareColor, setOutlines, unionBox } from '../edit/compare';
+import type { Change } from '../edit/compare/changes';
+import type { Whole } from '../edit/compare/diff';
+import { spaceAsModel, viewChanges } from '../edit/compare/viewdiff';
 import { isChangeMark, markKey } from '../edit/compare/marks';
 import type { Affine } from '../edit/viewtools/xcompare';
 import type { App } from './app';
@@ -48,11 +51,26 @@ export interface CompareSource {
   before?: boolean;
   /** 그 창에서 해치까지 보았다(796차) */
   hatch?: boolean;
+  /** 그 창에서 바뀐 데가 있던 공간들(797차). 첫째부터 견주고, 둘 넘게 있으면 막대에서 고른다 */
+  spaces?: readonly ComparedSpace[];
+  /** 모형이 통째로 옮겨졌으면 그 만큼: 배치의 뷰포트도 그만큼 옮긴 데를 본다 */
+  whole?: Whole | null;
 }
+
+/** 견줄 공간: 두 도면에서의 블록 열쇠와 배치 이름(모형이면 빈 글), 바뀐 곳의 수 */
+export interface ComparedSpace {
+  cur: string;
+  cmp: string;
+  name: string;
+  places: number;
+}
+const MODEL: ComparedSpace = { cur: MODEL_SPACE, cmp: MODEL_SPACE, name: '', places: 0 };
 
 /** 구름 색(ACI): 다른 세트 주황, 현재 세트 노랑 */
 export const CLOUD_ACI = 30;
 export const CLOUD_CURRENT_ACI = 2;
+/** 흰 종이에서는 노랑이 보이지 않아 자홍으로(797차) */
+const CLOUD_ON_PAPER = 6;
 /** 편집 뒤 다시 비교하기까지(ms) */
 export const RECOMPARE_DELAY = 1500;
 /** 편집할 때마다 다시 만들 덧그림의 크기 한도 */
@@ -110,6 +128,10 @@ export interface ListedCompare {
   geometry(): { diag: number; margin: number };
   /** 누르고 있는 동안 한쪽 도면의 것만 보인다(788차). 화살표도 감추고 구름은 둔다. null이면 도로 둘 다 */
   peek(side: 'cur' | 'cmp' | null): void;
+  /** 견주는 공간의 블록 열쇠(현재 도면에서). 없으면 모형 */
+  readonly home?: string;
+  /** 배치를 견줄 때 뷰포트에서 바뀐 것들. flip = 현재 도면이 앞이다 */
+  views?(flip: boolean): Change[];
   /** 외부 참조가 놓인 자리마다의 옮김. 도면 비교면 없다 */
   readonly spread?: readonly Affine[];
   /** 참조 안에서 바뀌지 않은 것들: 네모에 닿는 수와, 그 참조를 넣은 객체(통째로 한 상자라 세지 않는다). 도면 비교면 없다 */
@@ -147,8 +169,8 @@ export function recolorStyles(data: Float32Array, rgb: number, hide = false): Fl
 }
 
 /** 도면의 범위에서 바뀐 것 목록이 넣은 표와 번호를 뺀 것(786차) */
-function plainBounds(doc: CadDocument, whole: Box | null, boxes: Iterable<EntityBox | readonly [string, Box]>): Box | null {
-  const skip = new Set(modelEntities(doc).flatMap((e) => (isChangeMark(e) ? [e.handle] : [])));
+function plainBounds(doc: CadDocument, space: string, whole: Box | null, boxes: Iterable<EntityBox | readonly [string, Box]>): Box | null {
+  const skip = new Set(entitiesIn(doc, space).flatMap((e) => (isChangeMark(e) ? [e.handle] : [])));
   if (!skip.size) return whole;
   let out: Box | null = null;
   for (const x of boxes) {
@@ -164,7 +186,7 @@ function plainBounds(doc: CadDocument, whole: Box | null, boxes: Iterable<Entity
 }
 
 /** 고른 줄의 상자들과, 앞에서 뒤로 긋는 화살표. flip = 현재 도면이 앞이다 */
-export function markShapes(list: readonly Mark[], flip: boolean, pad: number, settings: CompareSettings): LwPolylineEntity[] {
+export function markShapes(list: readonly Mark[], flip: boolean, pad: number, settings: CompareSettings, aci = CLOUD_CURRENT_ACI): LwPolylineEntity[] {
   const shapes: LwPolylineEntity[] = [];
   const add = (pts: [number, number][], closed: boolean, color: LwPolylineEntity['color']): void => {
     const verts = pts.map(([x, y]) => ({ x, y, bulge: 0, startWidth: 0, endWidth: 0 }));
@@ -172,7 +194,7 @@ export function markShapes(list: readonly Mark[], flip: boolean, pad: number, se
   };
   const paint = (text: string): LwPolylineEntity['color'] => {
     const c = parseCompareColor(text);
-    return !c ? { aci: CLOUD_CURRENT_ACI } : 'aci' in c ? { aci: c.aci } : { aci: 7, rgb: c.rgb };
+    return !c ? { aci } : 'aci' in c ? { aci: c.aci } : { aci: 7, rgb: c.rgb };
   };
   for (const m of list) {
     for (const [b, color] of [[m.cmp, settings.color2], [m.cur, settings.color1]] as const)
@@ -184,14 +206,14 @@ export function markShapes(list: readonly Mark[], flip: boolean, pad: number, se
     if (d <= pad) continue;
     const [ux, uy] = [(x1 - x0) / d, (y1 - y0) / d];
     const h = Math.min(d / 3, pad * 3);
-    add([[x0, y0], [x1, y1], [x1 - h * (ux - uy * 0.5), y1 - h * (uy + ux * 0.5)], [x1 - h * (ux + uy * 0.5), y1 - h * (uy - ux * 0.5)], [x1, y1]], false, { aci: CLOUD_CURRENT_ACI });
+    add([[x0, y0], [x1, y1], [x1 - h * (ux - uy * 0.5), y1 - h * (uy + ux * 0.5)], [x1 - h * (ux + uy * 0.5), y1 - h * (uy - ux * 0.5)], [x1, y1]], false, { aci });
   }
   return shapes;
 }
 
-/** 모형 공간 최상위 객체 */
-function modelEntities(doc: CadDocument): Entity[] {
-  return doc.blocks.get(MODEL_SPACE)?.entities ?? [];
+/** 공간의 최상위 객체 */
+function entitiesIn(doc: CadDocument, space: string): Entity[] {
+  return doc.blocks.get(space)?.entities ?? [];
 }
 
 export class CompareSession implements ListedCompare {
@@ -249,6 +271,14 @@ export class CompareSession implements ListedCompare {
   private readonly restore: () => void;
   private recolorCache = new WeakMap<Float32Array, { key: string; out: Float32Array }>();
   private ver = 0;
+  /** 견주는 공간 */
+  space: ComparedSpace;
+  /** 견주는 공간을 모형 자리에 놓은 두 도면. 견주는 셈은 모형만 본다 */
+  private laid: { cur: CadDocument; cmp: CadDocument };
+  /** 비교 도면의 배치마다의 장면에서 온 상자와 범위 */
+  private readonly papers = new Map<string, { boxes: Map<string, Box>; bounds: Box | null }>();
+  /** 뷰포트에서 바뀐 것들(뒤 도면이 현재 도면일 때의 꼴) */
+  private viewed: Change[] = [];
   /** 이 비교에서만 해치까지 본다: 도면 변수를 바꾸면 보기만 한 도면이 고친 것이 된다 */
   withHatch: boolean;
 
@@ -259,9 +289,11 @@ export class CompareSession implements ListedCompare {
   ) {
     // 비교 설정의 도면 변수는 이 도면 것(641차 — 활성 도면이 아니어도)
     this.withHatch = !!src.hatch;
+    this.space = src.spaces?.[0] ?? MODEL;
+    this.laid = this.lay();
     this.settings = this.readSettings();
-    this.override = (s) => (s === this.st && !this.closed ? (d) => this.recolorBase(d) : (this.prevOverride?.(s) ?? null));
-    this.extras = (s) => (s === this.st && !this.closed ? this.extraScenes() : (this.prevExtras?.(s) ?? []));
+    this.override = (s) => (s === this.st && !this.closed && this.home === MODEL_SPACE ? (d) => this.recolorBase(d) : (this.prevOverride?.(s) ?? null));
+    this.extras = (s) => (s === this.st && !this.closed && this.home === MODEL_SPACE ? this.extraScenes() : (this.prevExtras?.(s) ?? []));
     this.restore = () => {
       this.prevRestore?.();
       if (!this.closed) this.rebuildScenes();
@@ -283,16 +315,72 @@ export class CompareSession implements ListedCompare {
     void this.recompare();
   }
 
+  private lay(): { cur: CadDocument; cmp: CadDocument } {
+    return { cur: spaceAsModel(this.st.doc, this.space.cur), cmp: spaceAsModel(this.src.doc, this.space.cmp) };
+  }
+  /** 비교 도면의 배치를 그려 상자를 받는다. 모형의 것은 읽을 때 왔다 */
+  async ready(): Promise<void> {
+    const { cmp } = this.space;
+    if (cmp === MODEL_SPACE || this.papers.has(cmp)) return;
+    const { list, boxes } = await this.app.engine.build(this.src.workerDocId, cmp);
+    const at = new Map<string, Box>();
+    for (const b of boxes ? new BoxList(boxes) : list.entities) at.set(b.handle, b);
+    const bounds = Number.isFinite(list.minX) && list.minX <= list.maxX ? { minX: list.minX, minY: list.minY, maxX: list.maxX, maxY: list.maxY } : null;
+    this.papers.set(cmp, { boxes: at, bounds });
+  }
+  /** 다른 공간을 견준다 */
+  async turnTo(space: ComparedSpace): Promise<void> {
+    if (this.closed || this.busy || space === this.space) return;
+    this.busy = true;
+    this.onUpdate?.();
+    const was = this.space;
+    try {
+      this.space = space;
+      await this.ready();
+      if (!this.closed && this.app.active === this.st) await this.app.setSpace(space.cur);
+      if (this.closed) return;
+      [this.current, this.srcBounds, this.extentOf] = [-1, undefined, null];
+      this.compare();
+    } catch (e) {
+      this.space = was;
+      throw e;
+    } finally {
+      this.busy = false;
+      this.onUpdate?.();
+    }
+  }
+  get home(): string {
+    return this.space.cur;
+  }
+  /** 고른 것의 색 */
+  private get lit(): number {
+    return this.home === MODEL_SPACE ? CLOUD_CURRENT_ACI : CLOUD_ON_PAPER;
+  }
+  views(flip: boolean): Change[] {
+    return flip ? this.viewsOf(true) : this.viewed;
+  }
+  private viewsOf(flip: boolean): Change[] {
+    const { cur, cmp } = this.space;
+    if (cur === MODEL_SPACE) return [];
+    const [a, b] = [this.st.doc.layouts.find((l) => tableKey(l.blockName) === cur), this.src.doc.layouts.find((l) => tableKey(l.blockName) === cmp)];
+    if (!a || !b) return [];
+    const tol = 10 ** -this.settings.tolerance;
+    // 앞뒤를 바꿔 볼 때는 모형이 옮겨진 만큼을 모르는 것으로 둔다
+    return flip ? viewChanges(this.st.doc, a, this.src.doc, b, tol, null) : viewChanges(this.src.doc, b, this.st.doc, a, tol, this.src.whole ?? null);
+  }
+
   /** 비교한다. 이 도면 쪽 그림과 변경 세트는 바로, 비교 도면 쪽 장면은 워커가 그려 오면 바꾼다 */
   compare(): CompareResult {
     const st = this.st;
     const s = (this.settings = this.readSettings());
     const t0 = performance.now();
-    const r = compareDrawings(st.doc, this.src.doc, { tolerance: s.tolerance, text: s.text, hatch: s.hatch, props: s.props });
+    this.laid = this.lay();
+    this.viewed = this.viewsOf(false);
+    const r = compareDrawings(this.laid.cur, this.laid.cmp, { tolerance: s.tolerance, text: s.text, hatch: s.hatch, props: s.props });
     this.result = r;
     this.gen = this.seenGen = st.gen;
     this.snap = new Map();
-    for (const e of modelEntities(st.doc)) if (e.handle) this.snap.set(e.handle, e);
+    for (const e of entitiesIn(st.doc, this.home)) if (e.handle) this.snap.set(e.handle, e);
     const t1 = performance.now();
     this.disposeEdited();
     this.buildCurScene();
@@ -329,7 +417,7 @@ export class CompareSession implements ListedCompare {
   private overlayOf(list: Entity[]): OverlayScene | null {
     if (!list.length) return null;
     const app = this.app;
-    return new OverlayScene(app.view.renderer, this.st.doc, list, app.text, MODEL_SPACE, undefined, app.imageKeys, app.pdfPages);
+    return new OverlayScene(app.view.renderer, this.st.doc, list, app.text, this.home, undefined, app.imageKeys, app.pdfPages);
   }
 
   /** 이 도면 쪽 덧그림(차이와 공통 중 작은 쪽) */
@@ -338,7 +426,7 @@ export class CompareSession implements ListedCompare {
     this.curScene?.dispose(this.app.view.renderer);
     const only = new Set(r.onlyCurrent);
     this.inverted = r.onlyCurrent.length > r.common;
-    const list = modelEntities(this.st.doc).filter((e) => e.type !== 'VIEWPORT' && only.has(e.handle) !== this.inverted);
+    const list = entitiesIn(this.st.doc, this.home).filter((e) => e.type !== 'VIEWPORT' && only.has(e.handle) !== this.inverted);
     this.curScene = this.overlayOf(list);
   }
 
@@ -357,12 +445,13 @@ export class CompareSession implements ListedCompare {
     let next: CmpScene | null = null;
     const workerAlive = !this.src.open || this.app.docs.includes(this.src.open);
     if (keep.size && workerAlive) {
-      const hide = modelEntities(this.src.doc)
+      const { cmp } = this.space;
+      const hide = entitiesIn(this.src.doc, cmp)
         .map((e) => e.handle)
         .filter((h) => h && !keep.has(h));
       // 숨기기·그리기·되돌리기를 잇달아 보낸다(워커는 차례로, 그리기는 기다림 없이 처리한다)
       engine.hide(id, hide);
-      const p = engine.build(id, MODEL_SPACE);
+      const p = engine.build(id, cmp);
       engine.hide(id, this.src.open ? [...this.src.open.hiddenObjects] : []);
       let msg: SceneMessage | null = null;
       try {
@@ -372,7 +461,7 @@ export class CompareSession implements ListedCompare {
       }
       if (this.closed || serial !== this.cmpSerial) return;
       if (msg) {
-        const scene = new SpaceScene(renderer, msg, MODEL_SPACE);
+        const scene = new SpaceScene(renderer, msg, cmp);
         const layers = this.shownLayers(msg.layers);
         next = { gpu: scene.gpu, entities: scene.entities, lines: scene.source, styles: (dark, bg, lw) => scene.styleData(layers, 'compare', dark, bg, lw), dispose: () => scene.dispose(renderer) };
       }
@@ -401,10 +490,10 @@ export class CompareSession implements ListedCompare {
 
   /** 메인 스레드에서 만든 "비교 도면에서만" 장면(그 도면의 블록·도면층) */
   private mainThreadCmpScene(keep: Set<string>): CmpScene | null {
-    const list = modelEntities(this.src.doc).filter((e) => keep.has(e.handle));
+    const list = entitiesIn(this.src.doc, this.space.cmp).filter((e) => keep.has(e.handle));
     if (!list.length) return null;
     const renderer = this.app.view.renderer;
-    const ov = new OverlayScene(renderer, this.src.doc, list, this.app.text, MODEL_SPACE);
+    const ov = new OverlayScene(renderer, this.src.doc, list, this.app.text, this.space.cmp);
     const ls = layerStates(this.src.doc);
     const states = this.shownLayers(ls.states);
     const layers = new Map([...ls.indexOf].map(([k, i]) => [k, states[i]!]));
@@ -416,12 +505,15 @@ export class CompareSession implements ListedCompare {
     const doc = side === 'cur' ? this.st.doc : this.src.doc;
     let get: (h: string) => Box | undefined;
     if (side === 'cur') {
-      const base = this.st.scenes.get(MODEL_SPACE);
-      const ed = this.st.edits.get(MODEL_SPACE);
+      const base = this.st.scenes.get(this.home);
+      const ed = this.st.edits.get(this.home);
       const live = new Map<string, EntityBox>();
       for (const b of ed?.overlay?.entities ?? []) live.set(b.handle, b);
       get = (h) => (ed?.live.has(h) ? live.get(h) : ed?.hidden.has(h) ? undefined : base?.boxOf(h));
-    } else get = (h) => this.src.boxes.get(h);
+    } else {
+      const { boxes } = this.papers.get(this.space.cmp) ?? this.src;
+      get = (h) => boxes.get(h);
+    }
     return handles.map((h) => {
       const b = get(h);
       if (boxValid(b)) return { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
@@ -440,9 +532,9 @@ export class CompareSession implements ListedCompare {
    * 목록의 번호가 넣은 번호와 어긋난다
    */
   private sceneBounds(): Box | null {
-    const scene = this.st.scenes.get(MODEL_SPACE);
+    const scene = this.st.scenes.get(this.home);
     if (!scene) return null;
-    if (this.extentOf?.scene !== scene) this.extentOf = { scene, box: plainBounds(this.st.doc, scene.bounds, scene.entities) };
+    if (this.extentOf?.scene !== scene) this.extentOf = { scene, box: plainBounds(this.st.doc, this.home, scene.bounds, scene.entities) };
     return this.extentOf.box;
   }
   private srcBounds?: Box | null;
@@ -450,7 +542,8 @@ export class CompareSession implements ListedCompare {
 
   /** 두 도면 범위와 대각선·여백·호 길이 */
   geometry(): { extent: Box | null; diag: number; margin: number; arc: number } {
-    const extent = unionBox([this.sceneBounds(), (this.srcBounds ??= plainBounds(this.src.doc, this.src.bounds, this.src.boxes.entries())), ...this.diffBoxes]);
+    const own = this.papers.get(this.space.cmp) ?? this.src;
+    const extent = unionBox([this.sceneBounds(), (this.srcBounds ??= plainBounds(this.src.doc, this.space.cmp, own.bounds, own.boxes.entries())), ...this.diffBoxes]);
     const diag = diagonal(extent);
     const margin = compareMargin(diag, this.settings.rcMargin);
     return { extent, diag, margin, arc: cloudArc(diag, margin) };
@@ -460,8 +553,10 @@ export class CompareSession implements ListedCompare {
   computeSets(): void {
     const r = this.result;
     if (!r) return;
-    this.diff = [...r.onlyCurrent.map((h) => ({ side: 'cur' as const, handle: h })), ...r.onlyCompare.map((h) => ({ side: 'cmp' as const, handle: h }))];
-    this.diffBoxes = [...this.boxesOf('cur', r.onlyCurrent), ...this.boxesOf('cmp', r.onlyCompare)];
+    // 뷰포트는 틀이 그대로이고 축척만 바뀌었어도 구름을 두른다
+    const [cur, cmp] = [[...r.onlyCurrent, ...this.viewed.flatMap((c) => c.after?.handle ?? [])], [...r.onlyCompare, ...this.viewed.flatMap((c) => c.before?.handle ?? [])]];
+    this.diff = [...cur.map((h) => ({ side: 'cur' as const, handle: h })), ...cmp.map((h) => ({ side: 'cmp' as const, handle: h }))];
+    this.diffBoxes = [...this.boxesOf('cur', cur), ...this.boxesOf('cmp', cmp)];
     const g = this.geometry();
     this.sets = changeSets(this.diffBoxes, g.extent, g.margin);
     this.clouds = [];
@@ -483,7 +578,7 @@ export class CompareSession implements ListedCompare {
       ...entityDefaults(),
       handle: `CMPRC${i + 1}`,
       layer: '0',
-      color: { aci: c.set === this.current ? CLOUD_CURRENT_ACI : CLOUD_ACI },
+      color: { aci: c.set === this.current ? this.lit : CLOUD_ACI },
       lineweight: 0,
       ...packLw(c.verts),
       closed: true,
@@ -497,8 +592,8 @@ export class CompareSession implements ListedCompare {
   // --- 바뀐 것 목록(ListedCompare) ---------------------------------------------
 
   get pair(): ListedCompare['pair'] {
-    const { st, src } = this;
-    return { cur: { doc: st.doc, name: st.name }, cmp: { doc: src.doc, name: src.name } };
+    const { st, src, laid } = this;
+    return { cur: { doc: this.home === MODEL_SPACE ? st.doc : laid.cur, name: st.name }, cmp: { doc: laid.cmp, name: src.name } };
   }
   get hiddenLayer(): ListedCompare['hiddenLayer'] {
     return hiddenLayers(this.st.doc, this.src.doc);
@@ -507,7 +602,7 @@ export class CompareSession implements ListedCompare {
     return !!this.src.before;
   }
   get markKey(): string {
-    return markKey(`D|${this.src.name}`);
+    return markKey(`D|${this.src.name}${this.space.name && `|${this.space.name}`}`);
   }
   ownBox(side: 'cur' | 'cmp', handle: string): Box | null {
     return this.placesOf(side, handle)[0]?.box ?? null;
@@ -520,7 +615,7 @@ export class CompareSession implements ListedCompare {
   }
   private buildNoteScene(): void {
     this.noteScene?.dispose(this.app.view.renderer);
-    this.noteScene = this.overlayOf(modelEntities(this.st.doc).filter(isChangeMark));
+    this.noteScene = this.overlayOf(entitiesIn(this.st.doc, this.home).filter(isChangeMark));
   }
 
   /** 차이 객체의 상자와 든 변경 세트(785차) */
@@ -552,7 +647,7 @@ export class CompareSession implements ListedCompare {
     this.markScene = null;
     if (!this.marks || !this.result) return;
     const { list, flip } = this.marks;
-    this.markScene = this.overlayOf(markShapes(list, flip, this.geometry().margin / 2, this.settings));
+    this.markScene = this.overlayOf(markShapes(list, flip, this.geometry().margin / 2, this.settings, this.lit));
   }
 
   /** 그래픽 문맥을 되찾은 뒤(GPU 자원이 사라졌다) */
@@ -619,6 +714,7 @@ export class CompareSession implements ListedCompare {
     this.prevRestore = v.onRestore;
     v.modelStyleOverride = this.override;
     v.modelExtras = this.extras;
+    v.paperLook = this.paper;
     v.onRestore = this.restore;
     this.stopTick = visibleInterval(() => this.tick(), 250);
     v.requestRender();
@@ -631,6 +727,7 @@ export class CompareSession implements ListedCompare {
     const v = this.app.view;
     if (v.modelStyleOverride === this.override) v.modelStyleOverride = this.prevOverride;
     if (v.modelExtras === this.extras) v.modelExtras = this.prevExtras;
+    if (v.paperLook === this.paper) v.paperLook = null;
     if (v.onRestore === this.restore) v.onRestore = this.prevRestore;
     const renderer = v.renderer;
     this.curScene?.dispose(renderer);
@@ -667,9 +764,14 @@ export class CompareSession implements ListedCompare {
     return peeked(this.settings, this.only);
   }
 
-  private recolorBase(data: Float32Array): Float32Array {
+  /** 배치를 견주면 종이의 그림. 뷰포트 너머의 모형은 견주지 않은 것이라 「차이 없음」의 색이다 */
+  private readonly paper: NonNullable<App['view']['paperLook']> = (s) => {
+    if (s !== this.st || this.closed || this.home === MODEL_SPACE || s.displaySpace !== this.home) return null;
+    return { paper: (d) => this.recolorBase(d, false), model: (d) => this.recolored(d, compareRgb(this.look.colorCommon, false, 253), !this.look.showCommon), extras: this.extraScenes() };
+  };
+
+  private recolorBase(data: Float32Array, dark = isDark(this.app.view.modelBg)): Float32Array {
     const s = this.look;
-    const dark = isDark(this.app.view.modelBg);
     return this.inverted ? this.recolored(data, compareRgb(s.color1, dark, 82), !s.show1) : this.recolored(data, compareRgb(s.colorCommon, dark, 253), !s.showCommon);
   }
 
@@ -743,7 +845,7 @@ export class CompareSession implements ListedCompare {
     const only = new Set(r.onlyCurrent);
     const edited: Entity[] = [];
     const still: Entity[] = [];
-    for (const e of modelEntities(st.doc)) {
+    for (const e of entitiesIn(st.doc, this.home)) {
       if (e.type === 'VIEWPORT' || isChangeMark(e)) continue;
       if (this.snap.get(e.handle) !== e) edited.push(e);
       else if (only.has(e.handle) !== this.inverted) still.push(e);
