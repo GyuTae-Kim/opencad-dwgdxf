@@ -13,8 +13,8 @@ import type { ExtractResult } from '../edit/extract';
 import { relativePath } from '../edit/transmit/plan';
 import { pathThrough } from '../edit/util/refpath';
 import type { BatchTarget, PackFiles } from '../worker/protocol';
-import { type PdfTarget, NOTE_IMAGE, NOTE_XREF, pdfFailure } from '../convert/pdf-rules';
-import { type Failure, convertFailure, lossSummary, sourceLabel } from '../convert/rules';
+import { type PdfTarget, NOTE_IMAGE, NOTE_XREF, pdfFailure, pdfTarget } from '../convert/pdf-rules';
+import { type Failure, convertFailure, lossSummary, sourceLabel, targetOf } from '../convert/rules';
 import { StoredShx } from '../convert/fonts';
 import { type BatchFile, unread } from './batchrun';
 import type { Word } from './changewords';
@@ -22,6 +22,7 @@ import { ASSUMED, BUNDLED } from './checkset';
 import { type EngineClient, EngineError } from './engine';
 import type { PdfWriter } from './export';
 import { nameOrder } from './nameorder';
+import { prefFields } from './prefstore';
 import type { QtyFile } from './qtyset';
 import { type Role, SheetList } from './sheetlist';
 
@@ -84,6 +85,8 @@ export interface SendRow {
   /** needs.refs와 needs.files의 차례대로 찾은 파일. 없으면 null */
   refs: (SendFile | null)[];
   files: (BatchFile | null)[];
+  /** 새 이름을 글로 적은 표제란에서 짐작했다 */
+  drawn?: true;
   /** 같은 이름의 다른 파일이 있어 짐작한 참조의 이름 */
   guessed: string[];
 }
@@ -168,6 +171,19 @@ export class SendSet {
     this.onChange?.(null);
   }
 
+  /** 다시 쓸 설정(796차): 할 일 모두. 표제란의 칸을 고른 것은 그 도면들의 것이라 두지 않는다 */
+  setup(): object {
+    return { ...this.options };
+  }
+  /** 보관한 설정을 따른다. 모르는 값의 칸은 처음 설정 그대로다 */
+  use(raw: unknown): void {
+    const v = prefFields(raw, { ...FIRST, target: '' }, (k, x) => (k !== 'refs' || ['with', 'bind', 'leave'].includes(x as string)) && (k !== 'pdf' || ['none', 'each', 'one'].includes(x as string)));
+    const t = (raw as Partial<SendOptions> | null | undefined)?.target;
+    // R12 DXF는 이 창에 없다
+    const to = t && t !== 'same' && t.version !== 'AC1009' ? targetOf(`${t.format}-${t.version}`) : null;
+    this.options = { ...v, target: to ? { format: to.format, version: to.version } : 'same', paper: pdfTarget(v.paper?.range, v.paper?.color) };
+  }
+
   clear(): void {
     this.stop();
     [this.files, this.others, this.book] = [[], [], null];
@@ -231,7 +247,9 @@ export class SendSet {
     const found = new Map(read.map((f) => [f, f.needs!.refs.map((r) => this.find(f.file, r.path, there, (x) => x.file))]));
     const used = new Set([...found].flatMap(([f, l]) => l.flatMap(({ hit }) => (hit && hit !== f ? [hit] : []))));
     const titles = new Map<number, Record<Role, string>[]>();
+    const drawn = new Set<number>();
     for (const r of this.list().rows()) {
+      if (r.title.drawn) drawn.add(r.file.id);
       const l = titles.get(r.file.id);
       if (l) l.push(r.values);
       else titles.set(r.file.id, [r.values]);
@@ -243,6 +261,7 @@ export class SendSet {
       const send = f.on ?? (!used.has(f) || mode === 'with' || own.length > 0);
       let name = stem(f.file.name);
       let why: SendRow['why'];
+      let guess = false;
       if (f.typed !== undefined) name = safeName(f.typed) || name;
       else if (rule) {
         const v = own[0];
@@ -253,6 +272,7 @@ export class SendSet {
         else if (!made || (keys.length && !v![keys[0]!])) why = 'blank';
         else {
           name = made;
+          guess = drawn.has(f.id) && keys.length > 0;
           if (new Set(own.map((x) => keys.map((k) => x[k]).join('\n'))).size > 1) why = 'many';
         }
       }
@@ -264,6 +284,7 @@ export class SendSet {
         send,
         path: [flat ? '' : f.file.folder, name + ext].filter(Boolean).join('/'),
         ...(why ? { why } : {}),
+        ...(guess ? { drawn: true as const } : {}),
         refs: links.map((l) => l.hit),
         files: (f.needs?.files ?? []).map((x) => this.find(f.file, x.path, this.others, (o) => o).hit),
         guessed: links.flatMap((l, i) => (l.guess ? [f.needs!.refs[i]!.name] : [])),
@@ -574,6 +595,7 @@ export class SendSet {
     const { report } = r.f;
     return [
       ...(r.why && r.send && r.f.needs ? [tr(WHY[r.why])] : []),
+      ...(r.drawn && r.send ? [tr(DRAWN_NAME)] : []),
       ...(r.guessed.length ? [`${tr('이름이 같은 파일이 여럿이라 폴더로 짐작한 참조')}: ${r.guessed.join(', ')}`] : []),
       ...(report?.nested ? [`${tr('파일이 없거나 서로 참조해, 결합한 블록에 넣지 못한 참조 안의 참조')} ${report.nested}`] : []),
       ...(report?.columns ? [`${tr('여러 단 문자를 단마다 하나로 나눔')} ${report.columns}`] : []),
@@ -582,6 +604,8 @@ export class SendSet {
   }
 }
 
+/** 글로 적은 표제란에서 짐작한 이름 */
+export const DRAWN_NAME = '글로 적은 표제란에서 짐작한 값으로 이름을 지음';
 export const WHY = { title: '표제란을 찾지 못해 처음 이름을 그대로 씀', blank: '표제란의 칸이 비어 처음 이름을 그대로 씀', many: '표제란이 여럿이라 첫 번째 것으로 이름을 지음' } as const;
 
 class Clash extends Error {}

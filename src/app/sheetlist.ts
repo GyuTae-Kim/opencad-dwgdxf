@@ -6,9 +6,13 @@ import { tableKey } from '../core/model';
 import type { TitleRow } from '../edit/batch/titles';
 import type { ExtractResult } from '../edit/extract';
 import type { Word } from './changewords';
-import { NUMBERS, SCALES, guess, guessed } from './checkset';
+import { NUMBERS, SCALES, cellFor, guess, guessed, roleTag } from './checkset';
+import { DRAWN } from '../edit/batch/job';
 import { nameOrder } from './nameorder';
 import { type QtyFile, type QtySet, pathOf } from './qtyset';
+
+/** 표제란을 읽는 창들이 함께 하는 말 */
+export const GUESSED = '글로 적은 표제란 {0}개는 칸의 이름과 선으로 짐작해 읽었습니다. 다르면 「여러 도면 표제란 고치기」에서 칸을 찍으십시오.';
 
 export const ROLES = { number: '도면 번호', name: '도면 이름', rev: '개정', date: '날짜', scale: '축척' } as const;
 export type Role = keyof typeof ROLES;
@@ -58,16 +62,20 @@ export class SheetList {
     const tags = this.tags();
     const of = (r: Role): string => {
       const own = this.picked.get(r);
-      return own === '' || (own && tags.includes(own)) ? own : guess(tags, TAGS[r]);
+      return own === '' || (own && tags.includes(own)) ? own : guess(tags, TAGS[r]) || roleTag(this.titles().map((l) => l.title), r);
     };
     return { number: of('number'), name: of('name'), rev: of('rev'), date: of('date'), scale: of('scale') };
   }
   rows(): SheetRow[] {
     const roles = this.roles();
-    const value = (t: TitleRow, tag: string): string => (tag ? (t.cells.find((c) => c.tag === tag)?.value ?? '') : '').replace(/\s*\n\s*/g, ' ').trim();
-    const rows = this.titles().map(({ file, title }): SheetRow => ({ file, title, values: { number: value(title, roles.number), name: value(title, roles.name), rev: value(title, roles.rev), date: value(title, roles.date), scale: value(title, roles.scale) } }));
+    const value = (t: TitleRow, r: Role): string => (roles[r] ? (cellFor(t, roles[r], r)?.value ?? '') : '').replace(/\s*\n\s*/g, ' ').trim();
+    const rows = this.titles().map(({ file, title }): SheetRow => ({ file, title, values: { number: value(title, 'number'), name: value(title, 'name'), rev: value(title, 'rev'), date: value(title, 'date'), scale: value(title, 'scale') } }));
     // 번호가 없는 것은 뒤로. 같으면 넣은 차례다
     return rows.map((r, i) => ({ r, i })).sort((a, b) => +!a.r.values.number - +!b.r.values.number || nameOrder(a.r.values.number, b.r.values.number) || a.i - b.i).map(({ r }) => r);
+  }
+  /** 글로 적은 표제란에서 짐작한 줄의 수 */
+  drawn(): number {
+    return this.titles().filter((l) => l.title.block === DRAWN).length;
   }
   /** 표제란을 찾지 못한 도면 */
   bare(): QtyFile[] {

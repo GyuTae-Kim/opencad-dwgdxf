@@ -46,6 +46,8 @@ export interface CompareSource {
   open?: DocState;
   /** 이 도면이 앞이라고 사용자가 정했다(여러 도면 비교 — 791차). 저장한 때로 가리지 않는다 */
   before?: boolean;
+  /** 그 창에서 해치까지 보았다(796차) */
+  hatch?: boolean;
 }
 
 /** 구름 색(ACI): 다른 세트 주황, 현재 세트 노랑 */
@@ -247,6 +249,8 @@ export class CompareSession implements ListedCompare {
   private readonly restore: () => void;
   private recolorCache = new WeakMap<Float32Array, { key: string; out: Float32Array }>();
   private ver = 0;
+  /** 이 비교에서만 해치까지 본다: 도면 변수를 바꾸면 보기만 한 도면이 고친 것이 된다 */
+  withHatch: boolean;
 
   constructor(
     readonly app: App,
@@ -254,7 +258,8 @@ export class CompareSession implements ListedCompare {
     readonly src: CompareSource,
   ) {
     // 비교 설정의 도면 변수는 이 도면 것(641차 — 활성 도면이 아니어도)
-    this.settings = compareSettings(st.doc);
+    this.withHatch = !!src.hatch;
+    this.settings = this.readSettings();
     this.override = (s) => (s === this.st && !this.closed ? (d) => this.recolorBase(d) : (this.prevOverride?.(s) ?? null));
     this.extras = (s) => (s === this.st && !this.closed ? this.extraScenes() : (this.prevExtras?.(s) ?? []));
     this.restore = () => {
@@ -267,10 +272,21 @@ export class CompareSession implements ListedCompare {
   // 비교
   // -------------------------------------------------------------------------
 
+  /** 비교 설정. 여러 도면 비교에서 해치까지 본 짝을 열었으면 해치도 본다 */
+  private readSettings(): CompareSettings {
+    const s = compareSettings(this.st.doc);
+    return this.withHatch ? { ...s, hatch: true } : s;
+  }
+  /** 도면 변수는 그대로 두고 해치를 뺀다 */
+  leaveHatch(): void {
+    this.withHatch = false;
+    void this.recompare();
+  }
+
   /** 비교한다. 이 도면 쪽 그림과 변경 세트는 바로, 비교 도면 쪽 장면은 워커가 그려 오면 바꾼다 */
   compare(): CompareResult {
     const st = this.st;
-    const s = (this.settings = compareSettings(st.doc));
+    const s = (this.settings = this.readSettings());
     const t0 = performance.now();
     const r = compareDrawings(st.doc, this.src.doc, { tolerance: s.tolerance, text: s.text, hatch: s.hatch, props: s.props });
     this.result = r;
@@ -558,7 +574,8 @@ export class CompareSession implements ListedCompare {
   applySettings(names: string[], gen0?: number): void {
     if (this.closed) return;
     const prev = this.settings;
-    this.settings = compareSettings(this.st.doc);
+    if (names.includes('COMPAREHATCH')) this.withHatch = false;
+    this.settings = this.readSettings();
     this.ver++;
     if (names.some((n) => /^COMPARE(TEXT|HATCH|PROPS|TOLERANCE)$/.test(n))) {
       void this.recompare();

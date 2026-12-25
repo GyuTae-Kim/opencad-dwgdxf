@@ -3,10 +3,11 @@
  * CSV로 내보내 고친 뒤 다시 들인다. 글 찾아 바꾸기는 바꿀 곳을 모두 보이고 고른 것만 바꾼다. 셈과 차례는 titleset.ts.
  * 창을 닫아도 일은 이어지고, 표와 고친 값은 이 탭에만 있다
  */
-import { type DrawingChange, type Refusal, changedCount } from '../edit/batch/job';
+import { type DrawingChange, type Refusal, blockText, changedCount } from '../edit/batch/job';
 import type { BatchReport, WriteWarning } from '../worker/protocol';
 import type { TitleCell } from '../edit/batch/titles';
 import type { FindKind } from '../edit/annot/textslots';
+import { tableKey } from '../core/model';
 import { toCsv } from '../edit/extract';
 import { decodeScript } from '../edit/script/reader';
 import { zipBlobs } from '../edit/transmit/zip';
@@ -21,9 +22,12 @@ import { download } from './export';
 import { errText } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
+import { NOT_KEPT } from './prefstore';
 import { saveLossLines, saveLosses } from './saveloss';
 import { FIND_KINDS } from './textedit/findreplace';
 import { type GridRow, type TitleFile, TitleSet, pathOf, placeText, refusedOf, takeCsv, titleCsv, titleResults } from './titleset';
+import { keepMaps, keptMaps, packMaps, readMaps, withMap } from './titlemaps';
+import { openTitlePick } from './titlepick-ui';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -92,7 +96,7 @@ function deskOf(app: App): Desk {
   return d;
 }
 
-const HOLD = { field: '필드가 정하는 값', constant: '블록에 정해 둔 값', locked: '잠긴 도면층' } as const;
+const HOLD = { field: '필드가 정하는 값', constant: '블록에 정해 둔 값', shared: '여러 곳에 놓인 블록 안의 문자', blank: '문자가 없는 칸', locked: '잠긴 도면층' } as const;
 
 /** 내지 못했거나 내지 않은 까닭들(화면 언어) */
 export function whyOf(f: TitleFile): string[] {
@@ -188,7 +192,8 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     if (refusedOf(f)) return ['내지 않음'];
     if (f.state === 'done' && set.fresh(f)) return [`바꾼 문자 ${changedCount(f.report!.changes)}곳`, '완료'];
     const [cells, finds] = [set.cellsOf(f).length, set.chosenOf(f).reduce((n, c) => n + c.n, 0)];
-    return [`속성 블록 ${f.titles.rows.length}개`, ...(cells ? [`고친 칸 ${cells}개`] : []), ...(finds ? [`바뀔 문자 ${finds}곳`] : [])];
+    const drawn = f.titles.rows.filter((r) => r.drawn).length;
+    return [...(drawn < f.titles.rows.length || !drawn ? [`속성 블록 ${f.titles.rows.length - drawn}개`] : []), ...(drawn ? [`글로 적은 표제란 ${drawn}개`] : []), ...(cells ? [`고친 칸 ${cells}개`] : []), ...(finds ? [`바뀔 문자 ${finds}곳`] : [])];
   };
   const detailOf = (f: TitleFile): HTMLElement[] => {
     const out = whyOf(f).map((t) => h('p', { translate: 'no' }, t));
@@ -270,6 +275,8 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     td.append(input, first, ...small);
     return td;
   };
+  /** 글로 적은 표제란의 줄에 덧붙이는 말 */
+  const drawnNote = ({ row: { drawn } }: GridRow): HTMLElement[] => (drawn ? [h('small', {}, [uiText(drawn.mapped ? '찍어 둔 자리에서 읽음' : '글에서 짐작함'), ...(drawn.unsure.length ? [uiFill('읽지 못한 칸: {0}', drawn.unsure.join(', '))] : [])].join(' · '))] : []);
   function addRows(): void {
     for (const r of rows.slice(shown, shown + PAGE)) {
       const by = new Map(r.row.cells.map((c) => [c.tag, c]));
@@ -278,7 +285,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
       const key = TitleSet.rowKey(r);
       box.checked = !set.out.has(key);
       box.addEventListener('change', () => void (box.checked ? set.out.delete(key) : set.out.add(key)));
-      const head = h('th', { scope: 'row', class: 'ts-row' }, h('label', {}, box, h('span', { id: nameId, translate: 'no' }, pathOf(r.file), h('small', {}, [placeText(r.row, uiText), ...(set.picked.size > 1 ? [r.row.block] : [])].join(' · ')))));
+      const head = h('th', { scope: 'row', class: 'ts-row' }, h('label', {}, box, h('span', { id: nameId, translate: 'no' }, pathOf(r.file), h('small', {}, [placeText(r.row, uiText), ...(set.picked.size > 1 ? [blockText(r.row.block, uiText)] : [])].join(' · ')), ...drawnNote(r))));
       body!.append(h('tr', {}, head, ...tags.map((t) => cellOf(r, by.get(t), t, nameId))));
     }
     shown = Math.min(rows.length, shown + PAGE);
@@ -306,7 +313,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
           set.pick(b.key, input.checked);
           [...blocks.querySelectorAll('input')].find((x) => x.dataset.key === b.key)?.focus({ preventScroll: true });
         });
-        return h('label', { class: 'bt-check' }, input, h('span', { translate: 'no' }, `${b.name} (${b.n})`));
+        return h('label', { class: 'bt-check' }, input, h('span', { translate: 'no' }, `${blockText(b.name, uiText)} (${b.n})`));
       }),
     );
     column.replaceChildren(...tags.map((t) => h('option', { value: t, translate: 'no' }, t)));
@@ -316,6 +323,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     scroll.hidden = !rows.length;
     empty.textContent = rows.length ? '표시한 줄에만 채우거나 번호를 매깁니다. 고친 칸에는 처음 값을 함께 적습니다.' : '표에 볼 블록을 고르십시오.';
     noBlocks.hidden = !!all.length || !set.files.some((f) => f.titles);
+    paintDrawn();
   };
   const said = (n: number, text: string): void => {
     alert.textContent = n < 0 ? '번호를 매기려면 숫자가 든 값을 넣으십시오(예: A-101).' : '';
@@ -374,7 +382,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     set.forget();
     paintAll();
   });
-  const noBlocks = h('p', { class: 'bt-hint', hidden: true }, '속성이 든 블록이 없습니다. 글로 적은 표제란은 「문자 찾아 바꾸기」로 고치십시오.');
+  const noBlocks = h('p', { class: 'bt-hint', hidden: true }, '속성이 든 블록도, 이름을 알아볼 수 있는 글로 적은 표제란도 없습니다. 칸을 찍거나 「문자 찾아 바꾸기」로 고치십시오.');
   const grid = h(
     'fieldset',
     {},
@@ -387,6 +395,87 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     h('div', { class: 'bt-bar' }, csvOut, csvIn, revert, csvInput),
   );
 
+  // --- 글로 적은 표제란 ----------------------------------------------------------
+  /** 칸을 찍을 수 있는 도면들: 글로 적은 표제란을 읽은 것과, 표제란을 하나도 찾지 못한 것 */
+  const sheets = (): { f: TitleFile; n: number; label: string; ok: boolean }[] =>
+    set.files.flatMap((f) => {
+      const list = f.titles?.refused ? [] : (f.titles?.sheets ?? []);
+      const byBlock = f.titles?.rows.some((r) => !r.drawn && set.picked.has(tableKey(r.block)));
+      return list.flatMap((s, n) => {
+        const row = f.titles!.rows.find((r) => r.drawn?.sheet === n);
+        if (!row && byBlock) return [];
+        const twins = list.filter((x) => x.place === s.place);
+        const no = row?.cells.find((c) => c.role === 'number')?.value;
+        const where = [pathOf(f), s.place || uiText('모형'), ...(no ? [no] : twins.length > 1 ? [String(twins.indexOf(s) + 1)] : [])].join(' · ');
+        return [{ f, n, label: row ? where : `${where} — ${uiText('찾지 못함')}`, ok: !!row && !row.drawn!.unsure.length }];
+      });
+    });
+  const which = h('select', {}) as HTMLSelectElement;
+  const drawnHint = h('p', { class: 'bt-hint' });
+  const pickCells = button('칸 찍기…', () => void pickOn());
+  const mapsOut = button('자리표 내보내기', () => download(new Blob([packMaps(keptMaps())], { type: 'application/json' }), uiText('표제란자리.json')));
+  const mapsInput = h('input', { type: 'file', hidden: true, accept: '.json,application/json' }) as HTMLInputElement;
+  const mapsIn = button('자리표 가져오기…', () => mapsInput.click());
+  const mapsOff = button('자리표 지우기', () => void useMaps([], '자리표를 지웠습니다.'));
+  /** 자리표를 이 브라우저에 두고 다시 읽는다 */
+  const useMaps = async (maps: ReturnType<typeof keptMaps>, said: string): Promise<void> => {
+    const kept = keepMaps(maps);
+    note = [said];
+    await set.reread();
+    alert.textContent = kept ? '' : NOT_KEPT;
+  };
+  mapsInput.addEventListener('change', () => {
+    const file = mapsInput.files?.[0];
+    mapsInput.value = '';
+    if (!file) return;
+    void (async () => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await file.text());
+      } catch {
+        // 읽지 못하거나 JSON이 아닌 것은 아래에서 함께 말한다
+      }
+      const maps = readMaps(raw);
+      if (!maps) return void (alert.textContent = '표제란의 자리표 파일이 아닙니다.');
+      await useMaps(maps.reduceRight((all, m) => withMap(all, m), keptMaps()), '자리표를 가져왔습니다.');
+    })();
+  });
+  const pickOn = async (): Promise<void> => {
+    const s = sheets()[which.selectedIndex];
+    if (!s || busy()) return;
+    alert.textContent = '';
+    status.textContent = '도면을 펼치는 중…';
+    try {
+      const view = await set.engine.titleSheet(s.f.file.name, await s.f.file.arrayBuffer(), s.n);
+      status.textContent = '';
+      if (!view) return;
+      openTitlePick(view, s.label, (m) => void useMaps(withMap(keptMaps(), m), '찍은 자리를 기억하고, 테두리가 같은 도면도 그 자리에서 읽었습니다.'));
+    } catch (e) {
+      status.textContent = '';
+      alert.textContent = `파일을 읽지 못했습니다: ${errText(e)}`;
+    }
+  };
+  const drawnBox = h(
+    'fieldset',
+    { hidden: true },
+    h('legend', {}, '글로 적은 표제란'),
+    drawnHint,
+    h('div', { class: 'ts-tools' }, h('label', { class: 'bt-cell' }, h('span', {}, '칸을 찍을 도면'), which), pickCells),
+    h('div', { class: 'bt-bar' }, mapsOut, mapsIn, mapsOff, mapsInput),
+  );
+  function paintDrawn(): void {
+    const list = sheets();
+    const keep = which.selectedOptions[0]?.textContent;
+    which.replaceChildren(...list.map((s, i) => h('option', { value: String(i), translate: 'no' }, s.label)));
+    const same = list.findIndex((s) => s.label === keep);
+    which.selectedIndex = same >= 0 ? same : Math.max(0, list.findIndex((s) => !s.ok));
+    const [n, maps] = [set.files.reduce((k, f) => k + (f.titles?.rows.filter((r) => r.drawn && !r.drawn.mapped).length ?? 0), 0), keptMaps().length];
+    drawnBox.hidden = !list.length && !maps;
+    drawnHint.textContent = n ? `글로 적은 표제란 ${n}개를 칸의 이름과 선으로 짐작해 읽었습니다. 값이 다르거나 빠졌으면 그 도면의 칸을 찍으십시오.` : '속성이 든 표제란 블록을 찾지 못한 도면은 번호와 이름이 적힌 칸을 찍어 읽을 수 있습니다.';
+    pickCells.disabled = !list.length;
+    mapsOut.disabled = mapsOff.disabled = !maps;
+  }
+
   // --- 찾아 바꾸기 --------------------------------------------------------------
   const found = h('div', { class: 'ts-found', tabindex: '0', role: 'group', 'aria-label': '바꿀 곳', hidden: true });
   const moreFound = h('button', { type: 'button', class: 'bt-more', hidden: true, onclick: () => addFound() });
@@ -398,7 +487,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     for (const { f, c } of hits.slice(laid, laid + PAGE)) {
       if (f !== last) ul.append(h('li', { class: 'file', translate: 'no' }, pathOf((last = f))));
       const { place, what, why } = wordsOf(c);
-      const off = f.cells.has(c.at);
+      const off = set.typed(f, c.at);
       const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
       box.checked = !c.why && !off && !f.off.has(c.at);
       box.disabled = !!c.why || off;
@@ -540,7 +629,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     const stale = set.files.some((f) => f.out.length && !set.fresh(f));
     addFiles.disabled = addFolder.disabled = on;
     clear.disabled = saving || !set.files.length;
-    grid.inert = search.inert = locks.inert = on;
+    grid.inert = search.inert = locks.inert = drawnBox.inert = on;
     fill.disabled = number.disabled = !d.column;
     csvOut.disabled = csvIn.disabled = !rows.length;
     revert.disabled = !set.files.some((f) => f.cells.size);
@@ -589,6 +678,7 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     list,
     locks,
     noBlocks,
+    drawnBox,
     grid,
     search,
     h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, stop, zip, into, sheet, words)),
@@ -620,7 +710,11 @@ export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
     const failed = n((f) => f.on && (f.state === 'failed' || refusedOf(f)));
     const told: string[] = [];
     if (stopped) told.push('멈췄습니다. 그때까지 낸 파일은 저장할 수 있습니다.');
-    else if (what === 'read') told.push(...note, `속성 블록 ${set.files.reduce((k, f) => k + (f.titles?.rows.length ?? 0), 0)}개를 읽었습니다.`);
+    else if (what === 'read') {
+      const rows = set.files.flatMap((f) => f.titles?.rows ?? []);
+      const [byText, drawn] = [rows.filter((r) => r.drawn).length, rows.filter((r) => r.drawn && !r.drawn.mapped).length];
+      told.push(...note, ...(byText < rows.length || !byText ? [`속성 블록 ${rows.length - byText}개를 읽었습니다.`] : []), ...(drawn ? [`글로 적은 표제란 ${drawn}개를 짐작해 읽었습니다.`] : []));
+    }
     else if (what === 'find') told.push(`바꿀 곳 ${set.files.reduce((k, f) => k + changedCount(f.found), 0)}곳을 찾았습니다.`);
     else told.push(`도면 ${n((f) => f.out.length)}개를 새 파일로 냈습니다.`);
     if (failed && !stopped) told.push(`${failed}개는 낼 수 없습니다. 까닭은 목록에 있습니다.`);

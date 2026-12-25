@@ -35,10 +35,31 @@ export interface DrawingEdits {
   only?: string[];
 }
 
+/** 글로 적은 표제란(drawntitle.ts — 796차)의 블록 이름. 블록의 이름에 쓸 수 없는 글자라 실제 블록과 겹치지 않는다. 화면에는 blockText로 보인다 */
+export const DRAWN = '*TITLE*';
+export const blockText = (name: string, tr: (s: string) => string): string => (name === DRAWN ? tr('글로 적은 표제란') : name);
+
 /** 속성 하나에 넣을 값. 여러 줄 속성의 줄바꿈은 \n이다 */
 export interface CellEdit {
   at: string;
   value: string;
+}
+
+/**
+ * 글로 적은 표제란의 칸(drawntitle.ts — 796차)에 넣을 값을 글 자리마다로 푼다. 칸의 자리는 줄을 /로, 한 줄에 나란한 글을 &로, 똑같이 겹친 글을 =로 잇고, 글 하나에 줄이 여럿이면 *줄 수,
+ * 값이 글의 일부면 뒤에 #처음-끝을 붙인 것이다. 나란한 글은 첫 글에 다 적고 나머지를 비운다. 줄이 남으면 마지막 글에 잇는다
+ */
+export function expandCell({ at, value }: CellEdit): (CellEdit & { range?: [number, number] })[] {
+  const [places, range] = at.split('#') as [string, string?];
+  if (range) return [{ at: places, value, range: range.split('-').map(Number) as [number, number] }];
+  const lines = value.split('\n');
+  const rows = places.split('/');
+  return rows.flatMap((row, i) => {
+    const groups = row.split('&').map((g) => g.split('*'));
+    const n = groups.length > 1 ? 1 : Number(groups[0]![1] ?? 1);
+    const text = lines.splice(0, i === rows.length - 1 ? lines.length : n).join('\n');
+    return groups.flatMap(([twins], k) => twins!.split('=').map((t) => ({ at: t, value: k ? '' : text })));
+  });
 }
 
 /** 도면 안의 글 자리 하나: 객체의 핸들과, 그 안의 몇째 속성이나 셀인지. 같은 파일을 다시 읽으면 같다 */

@@ -17,9 +17,10 @@ import { errText } from './filetext';
 import { loadFonts } from './fontstore';
 import { uiFill, uiText } from './i18n-text';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
+import { prefJson, prefSet } from './prefstore';
 import { saveLossParts } from './saveloss';
 import { type RefMode, type SendFile, type SendOptions, type SendPlan, type SendRow, SendSet, jobsOf, pathOf, purgedText, rolesIn } from './sendset';
-import type { Role } from './sheetlist';
+import { GUESSED, type Role } from './sheetlist';
 import { refusalText } from './titleset-ui';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
@@ -39,11 +40,14 @@ const STYLE = `
 /** 고를 규칙들. 화면이 한국어가 아니면 자리의 이름이 영어다 */
 const rules = (): string[] => (screenLocale() === 'ko' ? ['{번호}_{이름}', '{번호}_{이름}_{판}', '{번호}'] : ['{number}_{name}', '{number}_{name}_{rev}', '{number}']);
 const desks = new WeakMap<App, { set: SendSet; own: boolean; relang?: () => void }>();
+/** 외부 참조 · 형식 · 이름의 규칙 · PDF(796차). 다음에 열어도 같은 설정으로 만든다 */
+const KEPT = 'opencad.sendset';
 
 function deskOf(app: App): { set: SendSet; own: boolean; relang?: () => void } {
   let d = desks.get(app);
   if (!d) {
     d = { set: new SendSet(new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href)), own: false };
+    d.set.use(prefJson(KEPT));
     desks.set(app, d);
     const desk = d;
     void loadFonts().then((l) => desk.set.keep(l), () => undefined);
@@ -122,7 +126,7 @@ export function openSendSet(app: App): void {
     const lost = set.missing(r, by()).length;
     const short = lost ? [`찾지 못함 ${lost}개`] : [];
     if (f.state === 'done' && set.fresh(r, plan)) return [...short, ...(f.pages ? [`PDF ${f.pages}쪽`] : []), '완료'];
-    return [...(r.refs.length ? [`외부 참조 ${r.refs.length}개`] : []), ...short, ...(r.used ? ['다른 도면이 참조함'] : []), ...(r.why ? ['처음 이름 그대로'] : [])];
+    return [...(r.refs.length ? [`외부 참조 ${r.refs.length}개`] : []), ...short, ...(r.used ? ['다른 도면이 참조함'] : []), ...(r.why && r.why !== 'many' ? ['처음 이름 그대로'] : [])];
   };
   const names = (label: string, l: readonly string[]): HTMLElement[] => (l.length ? [h('p', {}, h('span', {}, `${uiText(label)}: `), h('span', { translate: 'no' }, l.join(', ')))] : []);
   const detailOf = (r: SendRow): HTMLElement[] => {
@@ -195,6 +199,7 @@ export function openSendSet(app: App): void {
   // --- 할 일 ------------------------------------------------------------------
   const change = <K extends keyof SendOptions>(k: K, v: SendOptions[K]): void => {
     set.options[k] = v;
+    prefSet(KEPT, JSON.stringify(set.setup()));
     paintAll();
   };
   const check = (label: string, on: boolean, run: (v: boolean) => void): HTMLElement => {
@@ -220,6 +225,7 @@ export function openSendSet(app: App): void {
   });
   const tags = h('div', { class: 'sd-tags' });
   const tagHint = h('p', { class: 'bt-hint' }, '{번호} · {이름} · {판} · {날짜} · {축척}은 표제란에서, {파일}은 처음 이름에서 읽습니다. 목록에서 하나씩 고칠 수도 있습니다.');
+  const guess = h('p', { class: 'bt-hint', translate: 'no', hidden: true });
   const label: Partial<Record<Role, string>> = { number: '번호의 태그', name: '이름의 태그', rev: '판의 태그' };
   const paintTags = (): void => {
     rule.hidden = !d.own;
@@ -229,6 +235,9 @@ export function openSendSet(app: App): void {
     const used = [...new Set(rolesIn(o.rule))].filter((r) => r in label);
     tags.hidden = !used.length || !all.length;
     tagHint.hidden = !o.rule && !d.own;
+    const drawn = names.drawn();
+    guess.hidden = !used.length || !drawn;
+    guess.textContent = uiFill(GUESSED, String(drawn));
     const key = JSON.stringify([used, all, roles]);
     if (tags.dataset.key === key) return;
     tags.dataset.key = key;
@@ -265,7 +274,7 @@ export function openSendSet(app: App): void {
       }),
       check('쓰지 않는 도면층 · 블록 · 스타일 지우기', o.purge, (v) => change('purge', v)),
     ),
-    h('fieldset', {}, h('legend', {}, '파일 이름'), preset, rule, tags, tagHint, check('모든 파일을 한 폴더에 넣기', o.flat, (v) => change('flat', v))),
+    h('fieldset', {}, h('legend', {}, '파일 이름'), preset, rule, tags, tagHint, guess, check('모든 파일을 한 폴더에 넣기', o.flat, (v) => change('flat', v))),
     h('fieldset', {}, h('legend', {}, 'PDF'), select('PDF', o.pdf, [['none', 'PDF는 내지 않음'], ['each', '도면마다 하나씩'], ['one', '모두 한 파일로']], (v) => change('pdf', v as SendOptions['pdf'])), pdfMore),
   );
 

@@ -13,6 +13,7 @@ import { type Purged, purgeAll } from '../purge';
 import { bindXrefOps } from '../refedit/bind';
 import { seedAllocator } from '../refedit/workset';
 import { applyOps, isLayoutBlock } from '../session';
+import type { TitleMap } from './drawntitle';
 import type { Refusal } from './job';
 import { type TitleRow, readTitles } from './titles';
 
@@ -52,7 +53,7 @@ const FILE_KIND = { IMAGEDEF: 'image', PDFDEFINITION: 'pdf', DWFDEFINITION: 'oth
 type FileDef = ImageDefObject | UnderlayDefObject;
 export const isFileDef = (o: { type: string }): o is FileDef => o.type in FILE_KIND;
 
-export function readNeeds(doc: CadDocument, source: PackNeeds['source'], refused?: Refusal): PackNeeds {
+export function readNeeds(doc: CadDocument, source: PackNeeds['source'], refused?: Refusal, maps?: readonly TitleMap[]): PackNeeds {
   const placed = new Set<string>();
   for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === 'INSERT') placed.add(tableKey(e.block));
   const files = [...doc.objects.values()].filter(isFileDef).filter((o) => o.fileName);
@@ -69,7 +70,7 @@ export function readNeeds(doc: CadDocument, source: PackNeeds['source'], refused
     shx: [...shx].sort(),
     ttf: [...ttf].sort(),
     sheets: [...new Set(doc.layouts.map((l) => l.plot.styleSheet).filter(Boolean))].sort(),
-    titles: readTitles(doc).rows,
+    titles: readTitles(doc, maps).rows,
     ...(refused ? { refused } : {}),
   };
 }

@@ -8,7 +8,8 @@
  */
 import type { DrawingFacts, Spot, TitleFact } from '../edit/check/facts';
 import type { ExtractResult } from '../edit/extract';
-import { type TitleRow, guessTitles } from '../edit/batch/titles';
+import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
+import { DRAWN } from '../edit/batch/job';
 import { tableKey } from '../core/model';
 import { type Failure, convertFailure } from '../convert/rules';
 import { type BatchFile, unread } from './batchrun';
@@ -97,6 +98,11 @@ export const NUMBERS = [/^(?:도면|시트)번호$|^도번$|^(?:DWG|DRAWING|SHEE
 export const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
 export const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bare(t))))[0] ?? '';
 
+/** 글로 적은 표제란에서 그 뜻의 칸의 이름. 태그의 규칙에 없는 말일 수 있다 */
+export const roleTag = (rows: readonly TitleRow[], role: NonNullable<TitleCell['role']>): string => rows.flatMap((r) => (r.drawn ? r.cells.filter((c) => c.role === role) : []))[0]?.tag ?? '';
+/** 그 태그의 칸. 글로 적은 표제란은 도면마다 이름의 말이 다를 수 있어, 없으면 뜻이 같은 칸이다 */
+export const cellFor = (row: TitleRow, tag: string, role: NonNullable<TitleCell['role']>): TitleCell | undefined => row.cells.find((c) => c.tag === tag) ?? (row.drawn ? row.cells.find((c) => c.role === role) : undefined);
+
 /** 칸의 글에서 축척의 분모들. 1/100 · 1:100 · A1 1/100 A3 1/200 · 1/4"=1'-0". 수가 없으면 빈 목록 */
 export function scalesIn(text: string): number[] {
   const out: number[] = [];
@@ -160,6 +166,7 @@ export function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
   const tags = new Map<string, Set<string>>();
   sheets.forEach((rows, i) => {
     for (const r of rows) {
+      if (r.drawn) continue;
       const k = tableKey(r.block);
       if (!at.has(k)) {
         at.set(k, new Map());
@@ -172,6 +179,8 @@ export function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
   });
   return new Set(
     [...picked].filter((k) => {
+      // 글로 적은 표제란은 칸의 이름으로 찾은 것이고, 모형 하나에 여럿일 수 있다
+      if (k === DRAWN) return true;
       const [places, own] = [[...at.get(k)!.values()], [...tags.get(k)!]];
       return places.filter((n) => n === 1).length * 2 > places.length && (own.length > 1 || !!guess(own, NUMBERS) || !!guess(own, SCALES));
     }),
@@ -319,7 +328,8 @@ export class CheckSet {
   /** 지금 쓰는 칸: 고른 것, 아니면 짐작한 것 */
   roles(): { number: string; scale: string } {
     const tags = this.tags();
-    return { number: tags.includes(this.numberTag) ? this.numberTag : guess(tags, NUMBERS), scale: tags.includes(this.scaleTag) ? this.scaleTag : guess(tags, SCALES) };
+    const rows = this.lines.map((l) => l.title.row);
+    return { number: tags.includes(this.numberTag) ? this.numberTag : guess(tags, NUMBERS) || roleTag(rows, 'number'), scale: tags.includes(this.scaleTag) ? this.scaleTag : guess(tags, SCALES) || roleTag(rows, 'scale') };
   }
 
   /** 읽은 것에서 찾은 것을 모은다 */
@@ -381,7 +391,9 @@ export class CheckSet {
     for (const l of lines) many.set(l.file, (many.get(l.file) ?? 0) + 1);
     const label = (l: TitleLine): string => pathOf(l.file) + (many.get(l.file)! > 1 ? ` (${l.title.row.place || 'Model'})` : '');
     /** 그 태그의 칸들. 숨긴 속성은 도면에 나오지 않으니 뺀다 */
-    const cells = (tag: string) => lines.flatMap((l) => l.title.row.cells.flatMap((c, i) => (c.tag === tag && !c.hidden ? [{ l, c, v: same(c.value), spot: { ...l.title.spot, boxes: l.title.at[i] ? [l.title.at[i]!] : l.title.spot.boxes } as Spot }] : [])));
+    const cells = (tag: string) => lines.flatMap((l) => l.title.row.cells.flatMap((c, i) => (asTag(l.title.row, c) === tag && !c.hidden ? [{ l, c, v: same(c.value), spot: { ...l.title.spot, boxes: l.title.at[i] ? [l.title.at[i]!] : l.title.spot.boxes } as Spot }] : [])));
+    // 도면마다 말이 다른 글로 적은 칸(도면번호 · DWG NO)도 같은 뜻이면 한 칸으로 본다
+    const asTag = (row: TitleRow, c: TitleCell): string => (row.drawn && c.role === 'number' && number && cellFor(row, number, 'number') === c ? number : row.drawn && c.role === 'scale' && scale && cellFor(row, scale, 'scale') === c ? scale : c.tag);
     this.sparse = [];
     for (const tag of this.tags()) {
       const list = cells(tag);

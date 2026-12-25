@@ -98,7 +98,7 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   // 793차: PDF를 저장하지 못한 까닭
   'src/app/checkset-ui.ts': [1, 0, 0],
   // 792차: CSV를 읽지 못한 까닭, 낸 파일을 저장하지 못한 까닭
-  'src/app/titleset-ui.ts': [2, 0, 0],
+  'src/app/titleset-ui.ts': [3, 0, 0],
   'src/app/refedit.ts': [2, 0, 0],
   'src/app/wblockcmd.ts': [1, 0, 0],
   'src/app/lisp.ts': [1, 0, 0],

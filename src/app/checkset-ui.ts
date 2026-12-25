@@ -16,7 +16,9 @@ import { DRAWING_ACCEPT } from './drawingfiles';
 import { EngineClient } from './engine';
 import { download } from './export';
 import { errText } from './filetext';
+import { blockText } from '../edit/batch/job';
 import { uiFill, uiText } from './i18n-text';
+import { GUESSED } from './sheetlist';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { NOT_KEPT, prefJson, prefSet } from './prefstore';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
@@ -236,6 +238,7 @@ export function openCheckSet(app: App): void {
     again();
   });
   const titles = h('div', { class: 'ck-tools' }, block.el, number.el, scale.el);
+  const guess = h('p', { class: 'bt-hint', translate: 'no', hidden: true });
 
   // --- 목록 --------------------------------------------------------------------
   const list = h('ul', { class: 'bt-list ck-list', 'aria-label': '점검한 도면' });
@@ -413,7 +416,10 @@ export function openCheckSet(app: App): void {
     fillSelect(show.box, [['', '모든 갈래'], ...CHECK_ORDER.filter((k) => set.on.has(k)).map((k): [string, string] => [k, CHECKS[k]])], set.on.has(d.show as CheckKind) ? d.show : (d.show = ''));
     const { number: n, scale: s } = set.roles();
     const tags = set.tags().map((t): [string, string, boolean] => [t, t, true]);
-    fillSelect(block.box, [['', '짐작한 것'], ...set.blocks().map((b): [string, string, boolean] => [tableKey(b), b, true])], set.block);
+    fillSelect(block.box, [['', '짐작한 것'], ...set.blocks().map((b): [string, string, boolean] => [tableKey(b), blockText(b, uiText), true])], set.block);
+    const drawn = set.lines.filter((l) => l.title.row.drawn).length;
+    guess.hidden = !drawn;
+    guess.textContent = uiFill(GUESSED, String(drawn));
     fillSelect(number.box, [...(n ? [] : [['', '없음'] as [string, string]]), ...tags], n);
     fillSelect(scale.box, [...(s ? [] : [['', '없음'] as [string, string]]), ...tags], s);
     titles.hidden = !set.blocks().length;
@@ -459,6 +465,7 @@ export function openCheckSet(app: App): void {
     what,
     h('div', { class: 'ck-tools' }, by.el, show.el),
     titles,
+    guess,
     list,
     h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, stop, pdf, csv, hand)),
   );

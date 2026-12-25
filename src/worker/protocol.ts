@@ -10,6 +10,7 @@ import type { XrefDress } from '../render/xrefdress';
 import type { SavedTab } from '../io/savedtab';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import type { TitleSheet } from '../edit/batch/titles';
+import type { SheetView, TitleMap } from '../edit/batch/drawntitle';
 import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
@@ -28,7 +29,7 @@ export type ToWorker =
   | { type: 'init'; fontBase: string }
   /** view: 그림 영역 크기(CSS 픽셀) — 점진 빌드의 첫 화면을 정한다 */
   /** edits: 읽은 문서의 글을 바꾼 뒤 장면을 만든다(여러 도면을 바꾸며 PDF도 만들 때 — 790차) */
-  | { type: 'open'; id: number; name: string; data: ArrayBuffer; view?: { width: number; height: number }; edits?: DrawingEdits }
+  | ({ type: 'open'; id: number; name: string; data: ArrayBuffer; view?: { width: number; height: number }; edits?: DrawingEdits } & Maps)
   /**
    * ltFactor: 선종류 배율(PSLTSCALE), annoScale·annoAllVisible: 주석 축척 표현(배치 뷰포트의 모형 장면).
    * fine: 출력 쪽에 나오는 자리(focus)만 tolerance까지 나눠 그린다(758차 — app/finepage.ts).
@@ -61,23 +62,26 @@ export type ToWorker =
    * 'same'인데 바뀐 글이 없으면 쓰지 않는다. 문서는 워커에 남기지 않는다. 결과는 batched, 실패는 convert와 같다.
    * sure(792차)면 쓴 파일을 다시 읽어 고친 것 말고는 처음 파일과 같을 때만 낸다. 아니면 data 없이 까닭(refused)을 답한다. target은 'same'이거나 null이다
    */
-  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null; sure?: boolean }
-  /** 파일 하나에서 속성이 든 블록 참조를 줄로 읽는다(여러 도면 표제란 고치기 — 792차). 결과는 titled */
-  | { type: 'titles'; id: number; name: string; data: ArrayBuffer }
+  | ({ type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null; sure?: boolean } & Maps)
+  /**
+   * 파일 하나에서 속성이 든 블록 참조와 글로 적은 표제란을 줄로 읽는다(여러 도면 표제란 고치기 — 792차 · 796차). 결과는 titled. view를 주면 그 차례(TitleSheet.sheets)의 도면을
+   * 칸을 찍을 수 있게 펼쳐 답한다. maps는 사람이 칸을 찍어 둔 자리표들이고, 표제란을 읽는 다른 요청도 같다
+   */
+  | ({ type: 'titles'; id: number; name: string; data: ArrayBuffer; view?: number } & Maps)
   /**
    * 두 파일을 견준다(여러 도면 비교 — 791차). 비교 설정은 뒤 도면의 것이고 props만 이 브라우저의 COMPAREPROPS다. sheet를 주면 바뀐 공간마다 종이에 놓을 그림을
    * 지어 sheets로, 아니면 바뀐 것만 셈해 diffed로 답한다. 문서는 워커에 남기지 않는다. 실패는 error이고, 앞서 온 progress의 단계(before · after)가 어느 파일인지 말한다
    */
-  | { type: 'diff'; id: number; before: DrawingFile; after: DrawingFile; props: number; sheet?: SheetSpec }
+  | ({ type: 'diff'; id: number; before: DrawingFile; after: DrawingFile; sheet?: SheetSpec } & DiffWhat)
   /**
    * 파일 하나에서 내보내기 전에 볼 것들을 읽는다(여러 도면 점검 — 793차). 결과는 checked. marks를 주면 그 공간들에 구름과 번호를 놓은 그림을 지어 marked로 답한다.
    * 문서는 워커에 남기지 않는다
    */
-  | { type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec }
+  | ({ type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec } & Maps)
   /** 파일 하나에 든 것의 수량을 읽는다(여러 도면 수량 — 794차). 결과는 tallied. 문서는 워커에 남기지 않는다 */
-  | { type: 'takeoff'; id: number; name: string; data: ArrayBuffer }
+  | ({ type: 'takeoff'; id: number; name: string; data: ArrayBuffer } & Maps)
   /** 파일 하나를 보낼 때 드는 것(참조 · 그림 · 글꼴 · 표제란)을 읽는다(보낼 묶음 만들기 — 795차). 결과는 needed */
-  | { type: 'needs'; id: number; name: string; data: ArrayBuffer }
+  | ({ type: 'needs'; id: number; name: string; data: ArrayBuffer } & Maps)
   /**
    * 보낼 도면 하나를 만든다(795차): 참조를 묶고 · 쓰지 않는 것을 지우고 · 경로를 바꾸어 쓴 뒤, 다시 읽어 처음 도면과 참조 파일들에 견준다. 다르면 data 없이 까닭을 답한다.
    * flat을 주면 PDF로 그릴 사본(참조를 모두 묶고 그림의 경로를 바꾼 R2018)도 함께 준다. target이 null이면 그 사본만 만든다. 결과는 packed
@@ -95,6 +99,16 @@ export interface PackFiles {
 export interface DrawingFile {
   name: string;
   data: ArrayBuffer;
+}
+/** 글로 적은 표제란의 자리표들 */
+export interface Maps {
+  maps?: readonly TitleMap[];
+}
+export interface DiffWhat {
+  /** 견줄 특성(COMPAREPROPS) */
+  props: number;
+  /** 도면에 정한 것(COMPAREHATCH)과 상관없이 해치도 본다 */
+  hatch?: boolean;
 }
 /** 그림을 놓을 자리(mm)와 번호 글자의 높이(mm) */
 export interface SheetSpec {
@@ -169,7 +183,7 @@ export type FromWorker =
   | { type: 'converted'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number; source: { format: SaveFormat; version: string; binary: boolean } }
   /** 여러 도면 바꾸기의 결과. data는 쓴 바이트(쓰지 않았으면 null) */
   | { type: 'batched'; id: number; data: ArrayBuffer | null; report: BatchReport }
-  | { type: 'titled'; id: number; titles: TitleReport }
+  | { type: 'titled'; id: number; titles: TitleReport | SheetView | null }
   | { type: 'diffed'; id: number; diff: DrawingDiff }
   | { type: 'sheets'; id: number; sheets: DiffSheet[] }
   | { type: 'checked'; id: number; facts: DrawingFacts }
