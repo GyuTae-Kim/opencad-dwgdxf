@@ -260,6 +260,25 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
     return is;
   };
 
+  /**
+   * 호 없이 옆벽과 나란히 열린 문짝의 끝인지(790차): 떠 있는 줄이 벽 끝에서 나왔고, 거기서 옆벽 쪽으로는 벽의 면이 이어지고 반대쪽은 그 길이만큼(두 짝이면 두 배) 열렸다가 같은 줄로 다시 시작한다.
+   * 문짝과 옆벽의 두 줄은 벽과 그림이 같다. 벽의 면이 끊긴 자리의 폭이 문짝과 맞는 것으로만 가르고, 가장 두꺼운 벽보다 짧은 것은 구석의 벽 토막이다
+   */
+  const ajar = (e: End): boolean => {
+    if (e.c.kind !== 'line' || !alone(e.v)) return false;
+    const n = { x: -e.u.y, y: e.u.x };
+    for (let [i, z, l, k] = [e.i, other(e.i, e.v), g.pieces[e.i]!.len, 0] as [number | undefined, number, number, number]; i !== undefined && l <= far && k < g.pieces.length; k++) {
+      for (const w of [n, back(n)]) {
+        if (l <= cap || !leaving(z, w, 1 - 1e-6).length || leaving(z, back(w), COS15).length) continue;
+        const open = facing({ v: z, i, p: at(z), u: back(w), c: e.c });
+        if ([1, 2].some((m) => Math.abs(Math.log((m * l) / open)) <= Math.log(1.15))) return true;
+      }
+      i = straight(i, z);
+      if (i !== undefined) [l, z] = [l + g.pieces[i]!.len, other(i, z)];
+    }
+    return false;
+  };
+
   // --- 한자리에서 같은 쪽을 보고 끝난 줄들 -----------------------------------------
   /** 꺾이거나 가지를 치지 않고 끝났고, 건너편에서 같은 줄이 다시 시작한다 */
   const resumed = (e: End): boolean => of(e.v).length === 1 && facing(e) < Infinity;
@@ -417,7 +436,7 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
       const to = (d: number): Vec2 => ({ x: e.p.x + w.x * d, y: e.p.y + w.y * d });
       // 유리나 마감선처럼 여기서 끝나는 줄은 지나가는 줄이 아니다: 앞뒤로 다 뻗어 있어야 한다
       const hit = cast(e.p, w, cap - wide, (dir, k, d) => Math.abs(dot(dir, u)) > COS15 && pairs(curveOf(k), e.c, slack) && [u, back(u)].every((t) => goes(k, to(d), t).d > slack) && furniture(k, e, w) !== true);
-      if (!hit || (ends.length < 2 && corner(e))) continue;
+      if (!hit || (ends.length < 2 && (corner(e) || ajar(e)))) continue;
       if (hit.d + wide < thin * (1 - 1e-6)) {
         // 바짝 붙어 지나가는 짝이 있는 줄은 겹쳐 닫는 창짝이다
         strips.length = 0;

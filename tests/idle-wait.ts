@@ -9,7 +9,9 @@ import { afterEach, beforeEach, vi } from 'vitest';
 
 export const IDLE_MAX = 8_000;
 /** 정말 기다려야 하는 시험(자식 프로세스를 돌림) — 파일마다 까닭과 함께 */
-export const WAITS: Readonly<Record<string, string>> = {};
+export const WAITS: Readonly<Record<string, string>> = {
+  'tests/sweep/sweep.test.ts': '훑기 도구를 자식 프로세스 둘(vite-node)로 끝까지 돌린다: 느린 기계에서 8초를 넘는다',
+};
 
 /** 논 시간(ms)이 알릴 만하면 그 글, 아니면 null */
 export function idleNote(file: string, name: string, idle: number): string | null {

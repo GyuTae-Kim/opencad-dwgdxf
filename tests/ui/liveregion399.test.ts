@@ -527,6 +527,7 @@ describe('399차 화면 낭독기 알림 홍수·누락', () => {
     // 판정(docs/CHANGELOG.md 399차 표): 모두 입력 오류·거절·실패 글
     const ALERT: Record<string, [number, string]> = {
       'src/app/arctext.ts': [1, '호 문자 값 오류'],
+      'src/app/batch-ui.ts': [1, '여러 도면 바꾸기의 ZIP을 읽지 못함·저장하지 못함(790차)'],
       'src/app/constraints.ts': [1, '매개변수 식 오류'],
       'src/app/copytolayer.ts': [1, '도면층 이름 오류'],
       'src/app/dimstyle.ts': [1, '치수 스타일 수 칸 오류'],

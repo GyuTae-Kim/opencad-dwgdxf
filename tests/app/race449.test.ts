@@ -175,6 +175,10 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/editcmds2-image.ts': 1,
   // 784차 +1: 새로 쓴 글자의 글꼴 조각을 받는 동안. 그사이 고친 것까지 지금의 덧그림을 다시 짓고, 도면을 닫았으면 그만둔다(아래 막는 꼴)
   'src/app/edits.ts': 2,
+  // 790차: 명령이 창을 받는 동안 하나 — 창은 도면과 상관없어 그사이 무엇을 해도 된다. 여섯은 파일을 차례로 읽고 바꾸는 길 — 멈추거나 목록을 비우면 횟수(stops)가 달라져
+  // 늦은 결과를 버린다(아래 막는 꼴, tests/batch790). 열린 도면은 보지도 고치지도 않는다
+  'src/app/batch.ts': 1,
+  'src/app/batchrun.ts': 6,
   'src/app/engine.ts': 5,
   'src/app/express-draw.ts': 1,
   'src/app/filecmds.ts': 1,
@@ -238,6 +242,7 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/editcmds2-image.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFLAYERS — 그만둔 뒤 상자 없음(449)'],
   ['src/app/roomcmd.ts', /return !!ctx\.signal\?\.aborted \|\| this\.app\.active !== l\.st;/, '방 면적표 — 그만두었거나 다른 도면이면 만들지 않음(777)'],
   ['src/app/roomcmd.ts', /if \(\(await pause\(\)\) && this\.keyOf\(l\) !== key\) return;/, '방 면적표 — 재는 사이 바뀐 도면은 다시 잼(777)'],
+  ['src/app/batchrun.ts', /const live = \(\): boolean => mine === this\.stops;/, '여러 도면 바꾸기 — 멈춘 뒤에 온 결과는 줄에 적지 않음(790)'],
   ['src/app/layerqty.ts', /if \(\(await pause\(\)\) && \(this\.keyOf\(t\) !== key \|\| t\.space !== space \|\| !app\.docs\.includes\(st\)\)\) throw new Moved\(\);/, '도면층 물량표 — 세는 사이 바뀐 도면은 다시 셈, 닫았으면 그만둠(783)'],
   ['src/app/layerqty.ts', /if \(ctx\.signal\?\.aborted \|\| app\.active !== st\) return;/, '도면층 물량표 — 기다리는 사이 그만두었거나 다른 도면이면 판을 열지 않음(783)'],
   ['src/app/layerqty.ts', /return app\.active === st && !ctx\.signal\?\.aborted && t\.sums\?\.layers\.length \? this\.sheet\(t, word\) : null;/, '도면층 물량표 — 자리를 묻는 사이 그만두었거나 다른 도면이면 표를 만들지 않음(784)'],
@@ -268,7 +273,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 155(44파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 162(46파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -288,7 +293,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 155 || Object.keys(seen).length !== 44) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 155·44)`);
+    if (total !== 162 || Object.keys(seen).length !== 46) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 162·46)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

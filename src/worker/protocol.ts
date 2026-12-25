@@ -8,6 +8,7 @@ import type { Encoded } from './codec';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { SavedTab } from '../io/savedtab';
+import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
 
 /** 정밀하게 다시 그리기: 곡선 정밀도(도면 단위)와 그 자리 [x0, y0, x1, y1] */
 export interface FineBuild {
@@ -18,7 +19,8 @@ export interface FineBuild {
 export type ToWorker =
   | { type: 'init'; fontBase: string }
   /** view: 그림 영역 크기(CSS 픽셀) — 점진 빌드의 첫 화면을 정한다 */
-  | { type: 'open'; id: number; name: string; data: ArrayBuffer; view?: { width: number; height: number } }
+  /** edits: 읽은 문서의 글을 바꾼 뒤 장면을 만든다(여러 도면을 바꾸며 PDF도 만들 때 — 790차) */
+  | { type: 'open'; id: number; name: string; data: ArrayBuffer; view?: { width: number; height: number }; edits?: DrawingEdits }
   /**
    * ltFactor: 선종류 배율(PSLTSCALE), annoScale·annoAllVisible: 주석 축척 표현(배치 뷰포트의 모형 장면).
    * fine: 출력 쪽에 나오는 자리(focus)만 tolerance까지 나눠 그린다(758차 — app/finepage.ts).
@@ -45,7 +47,27 @@ export type ToWorker =
    * 파일을 읽어 바로 다른 형식·버전으로 쓴다(DWG 버전 변환 쪽 — src/convert). 장면을 만들지 않고 문서를 메인에 보내거나 워커에 남기지 않는다
    * (열기는 장면·문서 보내기에 읽기보다 큰 시간·메모리를 쓴다). 결과는 converted, 실패는 error(읽기는 엔진 오류 코드, 쓰기는 'write')
    */
-  | { type: 'convert'; id: number; name: string; data: ArrayBuffer; format: SaveFormat; version: string; binary?: boolean };
+  | { type: 'convert'; id: number; name: string; data: ArrayBuffer; format: SaveFormat; version: string; binary?: boolean }
+  /**
+   * 여러 도면을 한꺼번에 바꾸기(790차): 파일을 읽어 글을 바꾸고 쓴다. target이 null이면 쓰지 않고 바뀔 글만 답하고, 'same'이면 읽은 형식으로 쓴다.
+   * 'same'인데 바뀐 글이 없으면 쓰지 않는다. 문서는 워커에 남기지 않는다. 결과는 batched, 실패는 convert와 같다
+   */
+  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null };
+
+export type BatchTarget = 'same' | { format: SaveFormat; version: string; binary?: boolean };
+
+/** 도면 하나를 바꾼 결과 */
+export interface BatchReport {
+  source: { format: SaveFormat; version: string; binary: boolean };
+  /** 쓴 형식. 쓰지 않았으면 null */
+  wrote: { format: SaveFormat; version: string; binary?: boolean } | null;
+  changes: DrawingChange[];
+  /** 부착된 외부 참조의 이름. 그 안의 글은 바꾸지 않는다 */
+  xrefs: string[];
+  /** 읽으며 난 경고 */
+  read: WriteWarning[];
+  warnings: WriteWarning[];
+}
 
 export type SaveFormat = 'dxf' | 'dwg';
 
@@ -89,6 +111,8 @@ export type FromWorker =
   | { type: 'saved'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number }
   /** 변환 결과: 쓴 바이트·쓰기 경고·읽고 쓴 시간과 읽은 파일의 형식·버전 */
   | { type: 'converted'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number; source: { format: SaveFormat; version: string; binary: boolean } }
+  /** 여러 도면 바꾸기의 결과. data는 쓴 바이트(쓰지 않았으면 null) */
+  | { type: 'batched'; id: number; data: ArrayBuffer | null; report: BatchReport }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */
   | { type: 'editFailed'; docId: number; message: string };

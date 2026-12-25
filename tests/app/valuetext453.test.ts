@@ -335,7 +335,10 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
     expect(SRC.length, 'src/app을 읽었다').toBeGreaterThan(200);
     expect(count(/type: 'range'/g), 'range 막대').toEqual({ 'src/app/compare-ui.ts': 1 });
     expect(count(/h\('input', \{ type: 'number'/g), 'number 칸').toEqual({ 'src/app/compare-ui.ts': 1 });
-    expect(count(/role: '(?:slider|spinbutton|progressbar|meter)'|aria-valuenow|h\('(?:progress|meter)'/g), '값 역할·<progress>·<meter>').toEqual({});
+    expect(count(/role: '(?:slider|spinbutton|progressbar|meter)'|aria-valuenow|h\('(?:progress|meter)'/g), '값 역할·<progress>·<meter>').toEqual({
+      // 790차: 여러 도면 바꾸기의 끝낸 몫 — 이름 「진행」이 있고, 백분율은 브라우저가 읽는다
+      'src/app/batch-ui.ts': 1,
+    });
     expect(count(/'aria-valuetext'/g), '값 글').toEqual({ 'src/app/compare-ui.ts': 2 });
     expect(read('src/app/ui/dom.ts'), '대화 상자 숫자 칸은 글 칸(inputmode decimal)').toContain("type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined");
   });

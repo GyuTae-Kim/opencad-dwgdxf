@@ -15,6 +15,7 @@ import { type Page, PT_PER_MM, pdfDocument } from '../app/export';
 import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
 import { NO_RENDERER, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
+import type { DrawingEdits } from '../edit/batch/job';
 import { type PdfRange, type PdfTarget, PdfError, modelPaper, pdfNotes, usesOutsideFiles } from './pdf-rules';
 import { outputName } from './rules';
 import { StoredShx } from './fonts';
@@ -69,14 +70,14 @@ function openShare(stage: string, f: number): number {
 }
 
 export class PdfMaker {
-  /** 보관한 SHX 글꼴 넣기(처음 만들 때 한 번 — 732차 버전 변환과 같은 fonts.ts) */
-  private readonly fonts: StoredShx;
   /** 끊은 횟수 — 만들기는 시작 때 쥔 값이 글꼴 읽기 뒤 달라졌으면 끊긴 것(679차) */
   private cancels = 0;
 
-  constructor(private readonly engine: PdfEngine) {
-    this.fonts = new StoredShx(engine);
-  }
+  /** fonts: 보관한 SHX 글꼴 넣기(처음 만들 때 한 번 — 732차 버전 변환과 같은 fonts.ts) */
+  constructor(
+    private readonly engine: PdfEngine,
+    private readonly fonts = new StoredShx(engine),
+  ) {}
 
   /**
    * 돌던 만들기를 멈춘다(674차 — 비우기·다시 처리): 엔진이 워커를 껐으면 다음 파일에 글꼴을 새 워커에 다시 넣는다.
@@ -87,14 +88,14 @@ export class PdfMaker {
     if (this.engine.cancel()) this.fonts.lost();
   }
 
-  /** 파일 하나를 PDF로. data는 워커로 옮긴다. 실패는 PdfError(읽기 실패는 opened 거짓) */
-  async make(file: File, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void): Promise<PdfResult> {
+  /** 파일 하나를 PDF로. data는 워커로 옮긴다. edits는 글을 바꾼 뒤 만든다(790차). 실패는 PdfError(읽기 실패는 opened 거짓) */
+  async make(file: Pick<File, 'name' | 'size'>, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void, edits?: DrawingEdits): Promise<PdfResult> {
     const mine = this.cancels;
     await this.fonts.ready();
     if (mine !== this.cancels) throw new PdfError('worker', '', false);
     let opened: OpenResult;
     try {
-      opened = await this.engine.open(file.name, data, (stage, f) => progress(openShare(stage, f)));
+      opened = await this.engine.open(file.name, data, (stage, f) => progress(openShare(stage, f)), undefined, undefined, edits);
     } catch (e) {
       throw new PdfError(e instanceof EngineError ? e.code : 'internal', e instanceof Error ? e.message : String(e), false);
     }

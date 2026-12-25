@@ -183,6 +183,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
     expect(seen).toEqual({
       // 열기 중단 이름 「이름 (크기)」 — 명령행 기록 줄·알림(알림은 relangToasts)
       'app/app.ts': 1,
+      // 790차: 여러 도면 바꾸기 창의 파일 크기(창이 languagechange에서 목록을 다시 그린다)
+      'app/batch-ui.ts': 1,
       // 도면 비교 정보·DWGPROPS — 대화 상자(열린 동안 언어를 바꿀 수 없음)
       'app/compare.ts': 1,
       'app/dwgprops.ts': 2,

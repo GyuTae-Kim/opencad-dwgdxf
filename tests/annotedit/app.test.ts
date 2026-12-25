@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DimensionEntity, Entity, LeaderEntity, MLeaderEntity, MTextEntity, TextEntity } from '../../src/core/model';
 import { entityDefaults } from '../../src/core/model';
+import { editDrawing } from '../../src/edit/batch/apply';
 import { createLinearDimension } from '../../src/edit/dim';
 import { registerEditCommands } from '../../src/app/editcmds';
 import { registerTextCommands } from '../../src/app/textedit/commands';
@@ -310,5 +311,22 @@ describe('특성 팔레트·찾기 및 대치', () => {
     expect((h.doc.entityIndex.get(a.handle) as TextEntity).text).toBe('Bolt nut');
     expect((h.doc.entityIndex.get(b.handle) as TextEntity).text).toBe('bolt');
     expect(h.out().some((l) => l.includes('필드가 있는 문자 1개'))).toBe(true);
+  });
+  it('790차: 여러 도면 바꾸기로 바꾼 도면은 열어서 모두 바꾸기를 한 것과 같다(문자 · 속성 · 치수의 그림)', () => {
+    const h = setup();
+    add(h, text('ABC %%c12 ABC'));
+    add(h, mtext('{\\C1;AB}{\\H2x;C} 도면\\PABC'));
+    const attrib = { ...text('ABC'), type: 'ATTRIB', tag: 'CO', attFlags: 0, handle: h.st.session.newHandle() };
+    add(h, { ...entityDefaults(), type: 'INSERT', handle: '', block: 'B', insert: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, columns: 1, rows: 1, columnSpacing: 0, rowSpacing: 0, attribs: [attrib] } as unknown as Entity);
+    const d = createLinearDimension(h.doc, { x: 0, y: 0, z: 0 }, { x: 40, y: 0, z: 0 }, { x: 20, y: 10, z: 0 });
+    d.text = '<> ABC';
+    const drawn = dimensionBlockOps(h.st, d, false);
+    d.handle = h.st.session.newHandle();
+    h.st.session.commit({ label: 'DIM', ops: [...drawn, { kind: 'add', block: h.st.space, entity: d }] });
+    const copy = structuredClone(h.doc);
+    const q = { query: 'ABC', scope: 'all' as const, kinds: new Set(['text', 'attrib', 'dim'] as const), matchCase: true, wholeWord: false };
+    expect(replaceTargets(h.app, findTargets(h.app, q), q, 'XY').replaced).toBe(6);
+    editDrawing(copy, { attribs: [], finds: [{ find: 'ABC', to: 'XY', matchCase: true, wholeWord: false }], kinds: ['text', 'attrib', 'dim'], blocks: false, locked: false }, h.app.text);
+    expect([...copy.blocks]).toEqual([...h.doc.blocks]);
   });
 });
