@@ -15,7 +15,7 @@ import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
 import type { BatchReport, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
-import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
+import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import { sameFormatAs } from '../io/sameformat';
 import { applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
@@ -301,13 +301,14 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         (msg as { data: ArrayBuffer | null }).data = null;
         const { id } = msg;
         const doc = readCadFile(bytes, msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
-        const source = { format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary } as const;
+        const source = sourceOf(doc);
         const read = plainWarnings(doc.warnings);
+        const sure = msg.sure ? await sureOf(doc) : null;
         const changes = msg.edits ? await editTexts(doc, msg.edits, !msg.target) : [];
         const xrefs = [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name);
-        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[]): BatchReport => ({ source, wrote, changes, xrefs, read, warnings });
-        if (!msg.target || (msg.target === 'same' && !changes.some((c) => !c.why))) {
-          post({ type: 'batched', id, data: null, report: report(null, []) });
+        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}) });
+        if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why))) {
+          post({ type: 'batched', id, data: null, report: report(null, [], sure?.refused) });
           break;
         }
         const to = msg.target === 'same' ? sameFormatAs(source)! : msg.target;
@@ -315,10 +316,20 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'progress', id, stage: 'write', fraction: 0 });
         try {
           const r = await writeFile(doc, to.format, to.version, to.binary);
-          post({ type: 'batched', id, data: r.data, report: report(to, r.warnings) }, [r.data]);
+          const refused = sure && (await sure.check(bytes, r, msg.name, changes, id));
+          if (refused) post({ type: 'batched', id, data: null, report: report(null, r.warnings, refused) });
+          else post({ type: 'batched', id, data: r.data, report: report(to, r.warnings) }, [r.data]);
         } catch (e) {
           post({ type: 'error', id, code: 'write', message: e instanceof Error ? e.message : String(e) });
         }
+        break;
+      }
+      case 'titles': {
+        const { id } = msg;
+        const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        const { readTitles } = await import('../edit/batch/titles');
+        const { refused } = await sureOf(doc);
+        post({ type: 'titled', id, titles: { source: sourceOf(doc), ...readTitles(doc), ...(refused ? { refused } : {}) } });
         break;
       }
       case 'diff': {
@@ -391,6 +402,27 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
   }
   const data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) as ArrayBuffer;
   return { data, warnings: plainWarnings(r.warnings) };
+}
+
+const sourceOf = (doc: CadDocument) => ({ format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary }) as const;
+
+/** 고친 것 말고는 처음 파일과 같게 낼 수 있는지(792차). 읽은 것만으로 알 수 있는 까닭과, 쓴 파일을 다시 읽어 보는 셈 */
+async function sureOf(doc: CadDocument): Promise<{ refused?: Refusal; check: (first: Uint8Array, wrote: { data: ArrayBuffer; warnings: WriteWarning[] }, name: string, changes: readonly DrawingChange[], id: number) => Promise<Refusal | null> }> {
+  const { lostReading, samePlace } = await import('../edit/batch/titles');
+  const lost = lostReading(doc);
+  return {
+    ...(lost.length ? { refused: { why: 'lost', lost: plainWarnings(lost) } } : samePlace(doc) ? {} : { refused: { why: 'version' } }),
+    async check(first, wrote, name, changes, id) {
+      const { saveLosses } = await import('../app/saveloss');
+      // 모양을 바꿔 쓴 것(R2000의 표를 그림 블록으로)은 처음 파일에서도 그랬을 수 있어, 아래에서 다시 읽어 가린다
+      if (saveLosses(wrote.warnings).some((l) => !l.converted)) return { why: 'loss' };
+      const { checkEdited } = await import('../edit/batch/check');
+      const at = (fraction: number): void => post({ type: 'progress', id, stage: 'compare', fraction });
+      const [before, after] = [readCadFile(first, name, { onProgress: (f) => at(f / 2) }), readCadFile(new Uint8Array(wrote.data), name, { onProgress: (f) => at(0.5 + f / 2) })];
+      const r = await checkEdited(before, after, changes);
+      return r.extra.length || r.other || r.missed.length ? { why: 'differs', ...r } : null;
+    },
+  };
 }
 
 const plainWarnings = (list: readonly { code: string; message: string; count?: number; detail?: unknown }[]): WriteWarning[] => list.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail(w.detail) }));

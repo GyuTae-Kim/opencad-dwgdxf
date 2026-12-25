@@ -1,0 +1,130 @@
+/**
+ * 고쳐서 쓴 도면을 다시 읽어, 고친 것 말고는 처음 도면과 같은지 확인한다(TITLESET — 792차). 워커에서 돈다.
+ *  - 고친 자리마다 다시 읽은 글이 넣은 글과 같은지 본다
+ *  - 모형과 배치를 여러 도면 비교(edit/compare/diff.ts)와 같은 셈으로 견준다. 해치 · 특성 · 끄거나 동결한 도면층까지 모두 본다. 고친 객체에서는 글만 달라도 된다
+ *  - 견줌이 보지 않는 것(블록 · 배치 · 도면층 · 스타일의 이름, 블록마다 객체의 종류와 수)은 따로 센다. 그리지 않는 값(도면 변수 · 페이지 설정)은 견주지 않는다
+ */
+import type { BlockDef, CadDocument, Entity } from '../../core/model';
+import { tableKey } from '../../core/model';
+import { type TextSlot, slotText, textSlots } from '../annot/textslots';
+import type { Change } from '../compare/changes';
+import { compareSpaces } from '../compare/diff';
+import { type ChangeKind, type Detail, REST } from '../compare/relate';
+import { type RowFacts, factsOf, groupChanges } from '../compare/rows';
+import { constantOf } from './apply';
+import { type DrawingChange, placeKey } from './job';
+
+export interface CheckResult {
+  /** 고친 것 말고 바뀐 곳들 */
+  extra: { space: string; row: RowFacts }[];
+  /** 견줌이 보지 않는 것 가운데 달라진 것의 수 */
+  other: number;
+  /** 넣은 글이 다시 읽은 도면에 그대로 있지 않은 것들 */
+  missed: DrawingChange[];
+}
+
+const KINDS = new Set(['text', 'attrib', 'dim', 'table', 'mleader'] as const);
+/** 다시 짓는 그림 블록 */
+const drawn = (name: string): boolean => /^\*[DTEX]\d*$/i.test(name);
+/** 글을 고친 객체에서 달라져도 되는 갈래 */
+const WORDS: ReadonlySet<ChangeKind> = new Set(['text', 'dim', 'attr', 'block']);
+/** 글을 고치면 다시 짓는 치수와 표에서는 글에 따라 달라지는 값(문자의 가운데 · 행 높이)도 다르다. 이름 붙은 값(축척 · 스타일 · 도면층 …)은 그대로여야 한다 */
+const rebuilt = (e: Entity, d: Detail): boolean =>
+  // R2000까지의 표는 그림 블록(*T)의 참조로 적혀 있다
+  (e.type === 'DIMENSION' || e.type === 'ACAD_TABLE' || (e.type === 'INSERT' && drawn(e.block))) && ((d.kind === 'prop' && d.label === REST) || d.kind === 'shape');
+
+/** 모든 도면층이 보이는 도면 */
+const allShown = (doc: CadDocument): CadDocument => ({ ...doc, layers: new Map([...doc.layers].map(([k, l]) => [k, l.off || l.frozen ? { ...l, off: false, frozen: false } : l])) });
+
+/** 블록 안의 객체를 종류마다 센 것 */
+function census(b: BlockDef): string {
+  const n = new Map<string, number>();
+  for (const e of b.entities) n.set(e.type, (n.get(e.type) ?? 0) + 1);
+  return [...n].sort(([x], [y]) => (x < y ? -1 : 1)).join();
+}
+
+function outline(doc: CadDocument): Set<string> {
+  const out = new Set<string>();
+  for (const [k, b] of doc.blocks) if (!drawn(b.name)) out.add(`b ${k} ${census(b)}`);
+  for (const [n, table] of [['l', doc.layers], ['t', doc.textStyles], ['d', doc.dimStyles], ['n', doc.linetypes]] as const) for (const k of table.keys()) out.add(`${n} ${k}`);
+  for (const l of doc.layouts) out.add(`p ${l.name} ${l.tabOrder}`);
+  return out;
+}
+
+/** 객체의 핸들로 그 객체를 찾는다. 핸들이 없던 도면(R12 DXF)은 다시 읽으면 번호가 달라질 수 있어 놓인 차례로 찾는다 */
+function finder(before: CadDocument, after: CadDocument): (handle: string) => Entity | undefined {
+  if (!before.handlesMade && !after.handlesMade) return (h) => after.entityIndex.get(h);
+  const at = new Map<string, [string, number]>();
+  for (const [k, b] of before.blocks) b.entities.forEach((e, i) => at.set(e.handle, [k, i]));
+  return (h) => {
+    const spot = at.get(h);
+    return spot && after.blocks.get(spot[0])?.entities[spot[1]];
+  };
+}
+
+/** 객체에 든 글을 자리마다 */
+function wordsAt(e: Entity | undefined, doc: CadDocument, handle: string): Map<string, string> {
+  if (!e) return new Map();
+  const fixed = constantOf(e);
+  const slots: TextSlot[] = fixed ? [{ kind: 'attrib', mode: fixed.mtext ? 'mtext' : 'text', src: fixed.mtext ? fixed.mtext.text : fixed.text }] : textSlots(e, doc, KINDS);
+  return new Map(slots.map((s) => [placeKey(handle, s), slotText(s.src, s.mode)]));
+}
+
+export async function checkEdited(before: CadDocument, after: CadDocument, changes: readonly DrawingChange[]): Promise<CheckResult> {
+  const find = finder(before, after);
+  const done = changes.filter((c) => !c.why);
+  const missed: DrawingChange[] = [];
+  /** 고친 객체의 핸들과, 다시 읽은 도면에서의 핸들 */
+  const [touched, now] = [new Set<string>(), new Set<string>()];
+  const by = new Map<string, DrawingChange[]>();
+  for (const c of done) {
+    const h = c.at.split(':')[0]!;
+    const had = by.get(h);
+    if (had) had.push(c);
+    else by.set(h, [c]);
+  }
+  let other = 0;
+  for (const [h, list] of by) {
+    touched.add(h);
+    const e = find(h);
+    if (e) now.add(e.handle);
+    const got = wordsAt(e, after, h);
+    const own = new Map(list.map((c) => [c.at, c]));
+    for (const c of list) if (got.get(c.at) !== c.after) missed.push(c);
+    // 같은 객체의 고치지 않은 글(다른 속성 · 다른 셀)
+    for (const [at, t] of wordsAt(before.entityIndex.get(h), before, h)) if (!own.has(at) && got.get(at) !== t) other++;
+  }
+  // 정의 안의 글을 고친 블록과, 그것을 담은 블록들
+  const blocks = new Set<string>();
+  for (const [k, b] of before.blocks) if (b.entities.some((e) => touched.has(e.handle))) blocks.add(k);
+  for (let more = blocks.size > 0; more; ) {
+    more = false;
+    for (const [k, b] of before.blocks)
+      if (!blocks.has(k) && b.entities.some((e) => e.type === 'INSERT' && blocks.has(tableKey(e.block)))) {
+        blocks.add(k);
+        more = true;
+      }
+  }
+  const expected = (c: Change): boolean => {
+    const { before: b, after: a, kinds, details } = c;
+    if (!b || !a) {
+      // 번호를 믿을 수 없는 도면에서 글이 통째로 바뀌면 짝을 찾지 못한다. 고친 객체의 앞뒤이면 넣은 글은 위에서 보았다
+      const e = (b ?? a)!;
+      const mate = b ? find(b.handle) : undefined;
+      return b ? touched.has(e.handle) && mate?.type === e.type : now.has(e.handle);
+    }
+    if (touched.has(b.handle) && details.every((d) => WORDS.has(d.kind) || rebuilt(b, d))) return true;
+    return b.type === 'INSERT' && blocks.has(tableKey(b.block)) && kinds.every((k) => k === 'block');
+  };
+  const [b, a] = [allShown(before), allShown(after)];
+  const { spaces, added, removed } = await compareSpaces(b, a, { tolerance: 6, text: true, hatch: true, props: 127 });
+  const extra: CheckResult['extra'] = [];
+  for (const s of spaces) {
+    if (s.whole) other++;
+    for (const of of groupChanges(s.list.filter((c) => !expected(c)))) extra.push({ space: s.name, row: factsOf(of, b, a) });
+  }
+  const [x, y] = [outline(before), outline(after)];
+  for (const k of x) if (!y.has(k)) other++;
+  for (const k of y) if (!x.has(k)) other++;
+  return { extra, other: other + added.length + removed.length, missed };
+}

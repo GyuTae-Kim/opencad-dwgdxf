@@ -60,23 +60,30 @@ function planOf(selectors: string): Plan {
   return { tag, cls, attr, rest: rest.join(', ') };
 }
 
+const hit = (el: Element, p: Plan): boolean => {
+  const t = p.tag.get(el.localName.toLowerCase());
+  if (t && el.matches(t)) return true;
+  for (const name of el.getAttributeNames()) {
+    const a = p.attr.get(name.toLowerCase());
+    if (a && el.matches(a)) return true;
+    if (name !== 'class' || !p.cls.size) continue;
+    for (const c of el.getAttribute('class')!.split(/[\t\n\f\r ]+/)) {
+      const s = p.cls.get(c.toLowerCase());
+      if (s && el.matches(s)) return true;
+    }
+  }
+  return !!p.rest && el.matches(p.rest);
+};
+
+/** el.matches(selectors)와 같은 답(792차). 선택자는 한 번만 푼다 */
+export function fastMatch(selectors: string): (el: Element) => boolean {
+  const p = planOf(selectors);
+  return (el) => hit(el, p);
+}
+
 export function fastClosest(proto: Pick<Element, 'closest'>): () => void {
   const orig = proto.closest;
   const plans = new Map<string, Plan>();
-  const hit = (el: Element, p: Plan): boolean => {
-    const t = p.tag.get(el.localName.toLowerCase());
-    if (t && el.matches(t)) return true;
-    for (const name of el.getAttributeNames()) {
-      const a = p.attr.get(name.toLowerCase());
-      if (a && el.matches(a)) return true;
-      if (name !== 'class' || !p.cls.size) continue;
-      for (const c of el.getAttribute('class')!.split(/[\t\n\f\r ]+/)) {
-        const s = p.cls.get(c.toLowerCase());
-        if (s && el.matches(s)) return true;
-      }
-    }
-    return !!p.rest && el.matches(p.rest);
-  };
   proto.closest = function closest(this: Element, selectors: string): Element | null {
     let p = plans.get(selectors);
     if (!p) {

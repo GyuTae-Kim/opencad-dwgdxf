@@ -283,7 +283,7 @@ export class BatchRun {
 }
 
 /** 낸 파일들의 경로. 같은 경로(대소문자 무시)는 둘째부터 「이름(2).확장자」 */
-export function outputPaths(rows: readonly BatchRow[]): { name: string; blob: Blob }[] {
+export function outputPaths(rows: readonly Pick<BatchRow, 'file' | 'out'>[]): { name: string; blob: Blob }[] {
   const taken = new Set<string>();
   return rows.flatMap((r) =>
     r.out.map(({ name, blob }) => {
@@ -337,7 +337,7 @@ export function outcomeOf(r: BatchRow): string {
 }
 
 /** 바뀐(또는 바뀔) 글의 표: 글마다 한 줄 */
-export function changeSheet(rows: readonly BatchRow[], tr: (s: string) => string, words: (c: BatchReport['changes'][number]) => { place: string; what: string; why: string }): ExtractResult {
+export function changeSheet(rows: readonly Pick<BatchRow, 'file' | 'report' | 'seen'>[], tr: (s: string) => string, words: (c: BatchReport['changes'][number]) => { place: string; what: string; why: string }): ExtractResult {
   return {
     columns: ['파일', '공간이나 블록', '종류', '앞의 문자', '바꾼 문자', '바뀐 곳 수', '바꾸지 않은 까닭'].map(tr),
     rows: rows.flatMap((r) =>

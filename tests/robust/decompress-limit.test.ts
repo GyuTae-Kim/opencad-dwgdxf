@@ -85,16 +85,17 @@ describe('합법 DWG를 다시 연다', () => {
     expect(doc.warnings).toEqual([]);
   });
 
-  it('정점 300개 꺾은선 6만 개(AC1032, 7.9MB)', () => {
-    const { data } = writeDwg(polylines(60000, 300), { version: 'AC1032' });
-    expect(data.length).toBeLessThan(8.5 * MiB);
+  // 792차(시험 시간): 6만 개(7.9MB)이던 것을 줄임. 비율(33:1)은 객체 수와 상관없고, 고치기 전의 한도를 넘는 것은 아래에서 본다
+  it('정점 300개 꺾은선 1만 2천 개(AC1032, 1.6MB)', () => {
+    const { data } = writeDwg(polylines(12_000, 300), { version: 'AC1032' });
+    expect(data.length).toBeLessThan(1.7 * MiB);
     const sec = readR2004Container(data.slice(), R2018);
     expect(sec.objects.length).toBeGreaterThan(oldLimit(data.length));
     const doc = readCadFile(data, 'x.dwg');
     const es = modelOf(doc) as LwPolylineEntity[];
-    expect(es.length).toBe(60000);
+    expect(es.length).toBe(12_000);
     expect(es.every((e) => e.type === 'LWPOLYLINE' && e.verts.length === 900)).toBe(true);
-    expect([...es[59999]!.verts.slice(-3)]).toEqual([299, 1, 0]);
+    expect([...es[11_999]!.verts.slice(-3)]).toEqual([299, 1, 0]);
     expect(doc.warnings).toEqual([]);
   });
 

@@ -1,8 +1,10 @@
 /**
- * 여러 도면을 한꺼번에 바꾸는 일(DWGCONVERT — 790차)의 할 일과 결과. 화면과 워커가 함께 쓰는 꼴만 둔다.
+ * 여러 도면을 한꺼번에 바꾸는 일(DWGCONVERT — 790차 · TITLESET — 792차)의 할 일과 결과. 화면과 워커가 함께 쓰는 꼴만 둔다.
  * 파일 하나마다 읽기 → 속성 값 바꾸기 → 글 찾아 바꾸기(적은 차례대로) → 쓰기로 한다. 앞 규칙이 바꾼 글을 다음 규칙이 본다
  */
+import type { WriteWarning } from '../../worker/protocol';
 import type { FindKind } from '../annot/textslots';
+import type { RowFacts } from '../compare/rows';
 
 export interface FindRule {
   find: string;
@@ -27,7 +29,20 @@ export interface DrawingEdits {
   blocks: boolean;
   /** 잠긴 도면층의 글까지 */
   locked: boolean;
+  /** 속성 하나하나의 새 값(표제란 표에서 고친 칸 — 792차). 여기에 든 속성은 다른 규칙이 보지 않는다 */
+  cells?: CellEdit[];
+  /** 고른 자리만 찾아 바꾼다(792차). 없으면 모두, 빈 목록이면 하나도 바꾸지 않는다 */
+  only?: string[];
 }
+
+/** 속성 하나에 넣을 값. 여러 줄 속성의 줄바꿈은 \n이다 */
+export interface CellEdit {
+  at: string;
+  value: string;
+}
+
+/** 도면 안의 글 자리 하나: 객체의 핸들과, 그 안의 몇째 속성이나 셀인지. 같은 파일을 다시 읽으면 같다 */
+export const placeKey = (handle: string, s: { attrib?: number; cell?: { r: number; c: number } }): string => (s.cell ? `${handle}:${s.cell.r},${s.cell.c}` : s.attrib === undefined ? handle : `${handle}:${s.attrib}`);
 
 /** 바뀌는 글 하나. 블록 정의 안의 글은 놓인 수와 상관없이 하나다 */
 export interface DrawingChange {
@@ -42,6 +57,8 @@ export interface DrawingChange {
   block?: string;
   tag?: string;
   cell?: { r: number; c: number };
+  /** 글 자리(placeKey) */
+  at: string;
   /** 서식 코드를 뺀 앞뒤 글. 바꾸지 않는 것(why)은 바꿨을 때의 글이다 */
   before: string;
   after: string;
@@ -51,9 +68,20 @@ export interface DrawingChange {
   why?: 'field' | 'locked' | 'cell';
 }
 
-/** 할 일이 없는지: 찾을 글도 태그도 없다 */
-export const nothingToEdit = (e: DrawingEdits): boolean => !e.attribs.some((r) => r.tag.trim()) && !e.finds.some((r) => r.find);
+/** 할 일이 없는지: 고친 칸도 찾을 글도 태그도 없다 */
+export const nothingToEdit = (e: DrawingEdits): boolean => !e.cells?.length && !e.attribs.some((r) => r.tag.trim()) && !e.finds.some((r) => r.find);
 /** 바꾼 자리의 수 */
 export const changedCount = (list: readonly DrawingChange[]): number => list.reduce((n, c) => n + (c.why ? 0 : c.n), 0);
 /** 바꾸지 않고 둔 자리의 수 */
 export const leftCount = (list: readonly DrawingChange[]): number => list.reduce((n, c) => n + (c.why ? c.n : 0), 0);
+
+/** 내지 않은 까닭(TITLESET — 고친 것 말고는 그대로인 파일만 낸다) */
+export type Refusal =
+  /** 읽다가 잃은 것이 있다 */
+  | { why: 'lost'; lost: WriteWarning[] }
+  /** 같은 판으로 쓸 수 없는 형식이다 */
+  | { why: 'version' }
+  /** 쓰면 빠지는 것이 있다(결과의 warnings) */
+  | { why: 'loss' }
+  /** 다시 읽어 견주니 다르다: 고친 것 말고 바뀐 곳들과, 고친 글이 제대로 들지 않은 자리들 */
+  | { why: 'differs'; extra: { space: string; row: RowFacts }[]; other: number; missed: DrawingChange[] };

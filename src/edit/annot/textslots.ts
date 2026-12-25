@@ -3,6 +3,7 @@
  * (edit/batch/apply.ts)이 같은 자리를 읽고 쓴다(790차에 FIND에서 나눴다)
  */
 import type { CadDocument, Entity } from '../../core/model';
+import { hasAcadField } from '../../io/fields';
 import { parseRich, plainText } from '../../text/mtextedit';
 import { fieldTemplate } from '../field/store';
 import { isEditableTable } from '../table/entity';
@@ -29,21 +30,24 @@ export interface TextSlot {
   shut?: boolean;
 }
 
-/** 서식 코드를 뺀 보이는 글. 치수의 측정값 자리는 <> */
-export function slotText(src: string, mode: TextMode): string {
-  return plainText(parseRich(src, { mode: mode === 'text' ? 'text' : 'mtext', measure: mode === 'dim' }), () => '', '<>').replace(/\n/g, ' ');
-}
+/** 서식 코드를 뺀 보이는 글. 줄바꿈은 \n, 치수의 측정값 자리는 <> */
+export const slotLines = (src: string, mode: TextMode): string => plainText(parseRich(src, { mode: mode === 'text' ? 'text' : 'mtext', measure: mode === 'dim' }), () => '', '<>');
+/** 보이는 글을 한 줄로 */
+export const slotText = (src: string, mode: TextMode): string => slotLines(src, mode).replace(/\n/g, ' ');
+
+/** 필드가 정하는 글: 이 앱의 기록이나, AutoCAD가 확장 사전에 둔 필드(792차 — 전에는 보통 글로 보고 바꿔, AutoCAD가 도면을 다시 그리면 앞의 값으로 되돌아갔다) */
+const fielded = (e: { xdata?: Entity['xdata']; xdict?: string }, doc: CadDocument): boolean => fieldTemplate(e) !== null || hasAcadField(doc, e);
 
 /** 객체에 든 글들. 표는 셀마다 하나 */
 export function textSlots(e: Entity, doc: CadDocument, kinds: ReadonlySet<FindKind>): TextSlot[] {
   switch (e.type) {
     case 'TEXT':
     case 'MTEXT':
-      return kinds.has('text') ? [{ kind: 'text', mode: e.type === 'TEXT' ? 'text' : 'mtext', src: e.text, field: fieldTemplate(e) !== null }] : [];
+      return kinds.has('text') ? [{ kind: 'text', mode: e.type === 'TEXT' ? 'text' : 'mtext', src: e.text, field: fielded(e, doc) }] : [];
     case 'INSERT':
       return [
         ...(kinds.has('attrib')
-          ? e.attribs.map((a, i): TextSlot => ({ kind: 'attrib', mode: a.mtext ? 'mtext' : 'text', src: a.mtext ? a.mtext.text : a.text, attrib: i, tag: a.tag, hidden: !!(a.attFlags & 1), field: fieldTemplate(a) !== null }))
+          ? e.attribs.map((a, i): TextSlot => ({ kind: 'attrib', mode: a.mtext ? 'mtext' : 'text', src: a.mtext ? a.mtext.text : a.text, attrib: i, tag: a.tag, hidden: !!(a.attFlags & 1), field: fielded(a, doc) }))
           : []),
         ...(kinds.has('table') ? tableSlots(e, doc) : []),
       ];

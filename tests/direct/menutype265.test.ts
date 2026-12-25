@@ -197,8 +197,8 @@ describe('메뉴가 열린 동안 친 글자로 그 글자로 시작하는 항�
     }
 
     expect(got).toEqual([
-      // 도면이 열려 있어 「공유용 HTML로 저장…」(Save as Share HTML…)이 든다 — s로 시작하는 줄이 하나 늘어 s를 한 번 더 눌러 처음으로 돈다. 790차에 「여러 도면 바꾸기…」가, 791차에 「여러 도면 비교…」가 들어 24줄이다
-      24,
+      // 도면이 열려 있어 「공유용 HTML로 저장…」(Save as Share HTML…)이 든다 — s로 시작하는 줄이 하나 늘어 s를 한 번 더 눌러 처음으로 돈다. 790차에 「여러 도면 바꾸기…」가, 791차에 「여러 도면 비교…」가, 792차에 「여러 도면 표제란 고치기…」(Edit … — e로 시작)가 들어 25줄이다
+      25,
       'New',
       'Save',
       'Save As…',
@@ -211,8 +211,8 @@ describe('메뉴가 열린 동안 친 글자로 그 글자로 시작하는 항�
       'Plot (PDF)…',
       'Publish (layouts to PDF)…',
       'Plot (PDF)…',
+      'Edit title blocks of multiple drawings…',
       'Export as PNG',
-      'Export to SVG',
       'About OpenCAD',
       'Drawing Recovery Manager…',
     ]);

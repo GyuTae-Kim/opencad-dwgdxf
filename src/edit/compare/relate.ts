@@ -188,7 +188,7 @@ export const isShift = (t: Motion): boolean => !t.mirror && t.scale === 1 && t.a
 
 /** 자리와 상관없는 칸: 이름과 값의 꼴. 이름이 없는 것은 「그 밖의 값」이다 */
 type Field = readonly [key: string, label?: string, how?: 'len' | 'ang' | 'num' | 'name' | 'size'];
-const REST = '그 밖의 값';
+export const REST = '그 밖의 값';
 const TEXTS: readonly Field[] = [['height', '문자 높이', 'len'], ['style', '문자 스타일', 'name'], ['widthFactor', '폭 비율', 'num'], ['oblique', '기울기 각도', 'ang'], ['generation']];
 const HATCHES: readonly Field[] = [['patternName', '무늬', 'name'], ['patternScale', '무늬 축척', 'num'], ['patternAngle', '무늬 각도', 'ang'], ['patternLines'], ['solid'], ['patternType'], ['patternDouble'], ['hatchStyle'], ['gradient'], ['fillColor']];
 const PICTURES: readonly Field[] = [['clipping'], ['clipBoundaryType'], ['clipInverted'], ['displayFlags'], ['brightness', '밝기', 'num'], ['contrast', '대비', 'num'], ['fade', '흐리기', 'num'], ['clipBoundary']];

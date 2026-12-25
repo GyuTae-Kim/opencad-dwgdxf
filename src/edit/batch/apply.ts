@@ -10,7 +10,7 @@ import { MODEL_SPACE, tableKey } from '../../core/model';
 import type { TextEngine } from '../../text/layout';
 import { docLength, fmtAt, insertText, parseRich, serializeRich, deleteRange } from '../../text/mtextedit';
 import { type TextMode, replaceMatches } from '../annot/findreplace';
-import { type FindKind, type TextSlot, slotText, textSlots, writeSlot } from '../annot/textslots';
+import { type FindKind, type TextSlot, slotLines, slotText, textSlots, writeSlot } from '../annot/textslots';
 import { dimensionBlockOps } from '../dim/blockops';
 import { withDimVarsCache } from '../dim/vars';
 import { blockDisplayName } from '../extract';
@@ -23,13 +23,13 @@ import { updateTableOps } from '../table/ops';
 import { readTable } from '../table/read';
 import { recalcTable } from '../table/recalc';
 import { wcmatch } from '../util/wildcard';
-import type { AttribRule, DrawingChange, DrawingEdits } from './job';
+import { type AttribRule, type DrawingChange, type DrawingEdits, placeKey } from './job';
 
 /** 외부 참조(4) · 겹침(8)과 거기서 온 블록(16 · 이름의 |), 다시 짓는 그림 블록 */
-const skipped = (b: BlockDef): boolean => !!(b.flags & 0x1c) || b.name.includes('|') || /^\*[DTEX]\d*$/i.test(b.name);
+export const skipped = (b: BlockDef): boolean => !!(b.flags & 0x1c) || b.name.includes('|') || /^\*[DTEX]\d*$/i.test(b.name);
 
 /** 블록 정의의 상수 속성(2). 참조에는 값이 없고 정의의 글 그대로 보인다. 숨긴 것(1)은 아니다 */
-const constantOf = (e: Entity): AttribEntity | null => (e.type === 'ATTDEF' && 'tag' in e && (e.attFlags & 3) === 2 ? e : null);
+export const constantOf = (e: Entity): AttribEntity | null => (e.type === 'ATTDEF' && 'tag' in e && (e.attFlags & 3) === 2 ? e : null);
 
 /** 보이는 글을 통째로 바꾼 서식 문자열. 첫 글자의 서식을 받는다 */
 function withValue(src: string, mode: TextMode, value: string): string {
@@ -41,8 +41,13 @@ function withValue(src: string, mode: TextMode, value: string): string {
 }
 
 /** 규칙들을 차례로 지난 글과 바꾼 자리의 수. 바뀌지 않으면 null */
-function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: ReadonlySet<FindKind>, rules: readonly AttribRule[]): { text: string; n: number } | null {
+function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: ReadonlySet<FindKind>, rules: readonly AttribRule[], own: string | undefined): { text: string; n: number } | null {
   let [text, n] = [s.src, 0];
+  if (own !== undefined) {
+    // 한 줄 속성에는 줄바꿈을 넣을 수 없다
+    text = withValue(text, s.mode, s.mode === 'text' ? own.replace(/\s*[\r\n]+\s*/g, ' ') : own);
+    return slotLines(text, s.mode) === slotLines(s.src, s.mode) ? null : { text, n: 1 };
+  }
   if (s.kind === 'attrib')
     for (const r of rules) {
       if (tableKey(r.tag.trim()) !== tableKey(s.tag ?? '') || (r.block.trim() && !wcmatch(block, r.block.trim()))) continue;
@@ -66,8 +71,10 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
   const out: DrawingChange[] = [];
   const kinds = new Set(edits.kinds);
   const rules = edits.attribs.filter((r) => r.tag.trim());
+  const cells = new Map(edits.cells?.map((c) => [c.at, c.value]));
+  const only = edits.only && new Set(edits.only);
   // 속성 값 바꾸기는 갈래를 고르지 않아도 한다
-  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length ? (['attrib'] as const) : [])]);
+  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : [])]);
   if (!looked.size) return out;
   const layoutOf = new Map(doc.layouts.map((l) => [tableKey(l.blockName), l.name]));
   const session = new EditSession(doc, () => {});
@@ -77,7 +84,7 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
 
   for (const [key, b] of doc.blocks) {
     const inBlock = !isLayoutBlock(key);
-    if (inBlock && (!edits.blocks || skipped(b))) continue;
+    if (inBlock && ((!edits.blocks && !cells.size) || skipped(b))) continue;
     const place = inBlock ? b.name : key === MODEL_SPACE ? '' : (layoutOf.get(key) ?? b.name);
     b.entities.forEach((e, index) => {
       const fixed = inBlock ? constantOf(e) : null;
@@ -86,9 +93,13 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
       const block = fixed ? b.name : e.type === 'INSERT' ? blockDisplayName(doc, e) : '';
       const locked = !edits.locked && !!doc.layers.get(tableKey(e.layer))?.locked;
       let after: Entity | null = null;
-      const cells: { r: number; c: number; text: string }[] = [];
+      const boxes: { r: number; c: number; text: string }[] = [];
       for (const s of slots) {
-        const r = rewrite(s, edits, block, kinds, rules);
+        const at = placeKey(e.handle, s);
+        const own = cells.get(at);
+        // 표에서 고친 칸은 고른 것과 상관없이 넣는다
+        if (own === undefined && ((only && !only.has(at)) || (inBlock && !edits.blocks))) continue;
+        const r = rewrite(s, edits, block, kinds, rules, own);
         if (!r) continue;
         const why = s.field ? 'field' : locked ? 'locked' : s.shut ? 'cell' : undefined;
         out.push({
@@ -98,13 +109,14 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
           inBlock,
           ...(s.kind === 'attrib' ? { block, tag: s.tag ?? '' } : {}),
           ...(s.cell ? { cell: s.cell } : {}),
+          at,
           before: slotText(s.src, s.mode),
           after: slotText(r.text, s.mode),
           n: r.n,
           ...(why ? { why } : {}),
         });
         if (why || dry) continue;
-        if (s.cell) cells.push({ ...s.cell, text: r.text });
+        if (s.cell) boxes.push({ ...s.cell, text: r.text });
         else {
           after ??= cloneEntity(e);
           const own = fixed && constantOf(after);
@@ -114,7 +126,7 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
           } else writeSlot(after, s, r.text);
         }
       }
-      if (cells.length) tables.push({ space: key, handle: e.handle, texts: cells });
+      if (boxes.length) tables.push({ space: key, handle: e.handle, texts: boxes });
       if (after?.type === 'DIMENSION') dims.push({ block: key, before: e, after, index });
       else if (after) ops.push({ kind: 'modify', block: key, before: e, after, index });
     });
@@ -148,4 +160,4 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
 }
 
 /** 바꾼 글이 새로 쓰는 글자들: 표의 행 높이를 재기 전에 글꼴을 받는다 */
-export const newLetters = (edits: DrawingEdits): string => [...edits.finds.map((r) => r.to), ...edits.attribs.map((r) => r.value)].join('');
+export const newLetters = (edits: DrawingEdits): string => [...edits.finds.map((r) => r.to), ...edits.attribs.map((r) => r.value), ...(edits.cells ?? []).map((c) => c.value)].join('');

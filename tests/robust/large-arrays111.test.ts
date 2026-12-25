@@ -5,7 +5,7 @@
  * 고치기 전 꼴(push(...)·unshift(...)·Math.max(...)·String.fromCharCode(...))이면 인자가 Node 한도(약 15만 개)를 넘어 모두 RangeError로 죽는다.
  * 실제 길로 닿으면 실제 길로 재고, 앞 단계가 값비싼 곳(연관 치수 20만 개를 푸는 생성기)만 그 앞 함수를 가짜로 바꾼다.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const { fake, formAnswers } = vi.hoisted(() => ({
   formAnswers: [] as (Record<string, boolean> | null)[],
@@ -148,8 +148,14 @@ describe('연관 치수(111차)', () => {
     return h;
   }
 
+  // 792차(시험 시간): 도면을 짓는 데 가장 오래 걸려 둘이 하나를 나눠 쓴다. followOps는 도면을 고치지 않고 답만 낸다
+  let shared: ReturnType<typeof assocDoc>;
+  beforeAll(() => {
+    shared = assocDoc(N);
+  });
+
   it('followOps: 지운 연관 치수 10만 개의 사전·기록 변경 20만 개', () => {
-    const h = assocDoc(N / 2);
+    const h = shared;
     const changes = new Map<string, Entity | null>();
     for (let i = 0; i < N / 2; i++) changes.set(hx(0x100000 + i), null);
     const { ops } = followOps(h.st, changes);
@@ -157,7 +163,7 @@ describe('연관 치수(111차)', () => {
   });
 
   it('DIMREGEN: 기록만 고칠 연관 치수 20만 개', async () => {
-    const h = assocDoc(N);
+    const h = shared;
     await h.run('DIMREGEN', []);
     const a = h.doc.objects.get(hx(0x300000)) as GenericObject;
     expect((a.raw as RawTag[]).some((t) => t.code === 10 && t.value === 9)).toBe(false);

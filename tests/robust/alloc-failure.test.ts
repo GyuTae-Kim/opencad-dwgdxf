@@ -38,10 +38,16 @@ const CLEAR = 3;
 const glyphKey = { ch: 'A', advance: 1 };
 const glyphData = new Float32Array([0, 0, 1, 0, 0, 1]);
 const UNIT = [1, 0, 0, 1, 0, 0];
+/** 쪽(2^20) 경계를 넘고 묶음을 채우는 선분 수 */
 const BIG = (1 << 20) + 50_000;
+/**
+ * 임시 그림이 쥐고 있을 크기(2^16)를 넘는 선분 수. 버퍼를 두 배로 늘리기 · 마치고 작은 버퍼로 돌아가기 · 묶음 늘리기는 여기서 모두 나온다. 쪽 넘기기와 묶음 갈아 끼우기만 BIG에서 나온다.
+ * 792차(시험 시간): 할당 순서마다 선분 110만 개를 다시 그리던 것을, 이 크기로 모든 순서를 보고 BIG은 여기에 없는 크기의 할당과 그 바로 뒤의 할당에서만 본다
+ */
+const MID = (1 << 16) + 5_000;
 
 /** 임시 그림·쪽·묶음 갈아 끼우기·상자·글리프·스타일 표가 모두 늘어나는 객체들 */
-function objects(): Obj[] {
+function objects(big: number): Obj[] {
   const out: Obj[] = [];
   out.push({ handle: 'FIRST', want: { ...none, segs: 1 }, draw: (b) => b.segment(0, 0, 1, 1, OPAQUE) });
   out.push({
@@ -61,9 +67,9 @@ function objects(): Obj[] {
   // 쪽 경계를 넘고 묶음을 채운다(같은 크기 단계의 다음 객체가 묶음을 갈아 끼운다)
   out.push({
     handle: 'BIG',
-    want: { ...none, segs: BIG, tris: 70 },
+    want: { ...none, segs: big, tris: 70 },
     draw(b) {
-      for (let i = 0; i < BIG; i++) b.segment(0, 0, 1, 1, OPAQUE);
+      for (let i = 0; i < big; i++) b.segment(0, 0, 1, 1, OPAQUE);
       for (let i = 0; i < 70; i++) b.triangle(0, 0, 1, 0, 0, 1, OPAQUE);
     },
   });
@@ -117,16 +123,21 @@ interface Fault {
   /** 실패시킨 수 */
   thrown: number;
   armed: boolean;
+  /** 그리고 있는 객체 */
+  at: string;
+  /** 할당마다의 자리(객체 · 만든 것의 이름 · 요소 수) */
+  sizes: string[];
 }
 
 const proto = ArrayBuffer.prototype as unknown as { transfer(n?: number): ArrayBuffer };
 
 /** 형식 배열·ArrayBuffer 만들기와 transfer를 하나씩 세어 k번째부터(persist면 계속, 아니면 그 한 번만) 실패시킨다 */
 function injectFaults(k: number, persist: boolean): Fault {
-  const f: Fault = { count: 0, thrown: 0, armed: false };
-  const tick = () => {
+  const f: Fault = { count: 0, thrown: 0, armed: false, at: '', sizes: [] };
+  const tick = (size: string) => {
     if (!f.armed) return;
     f.count++;
+    f.sizes.push(`${f.at} ${size}`);
     if (f.count === k || (persist && f.count > k)) {
       f.thrown++;
       throw new RangeError('Array buffer allocation failed');
@@ -134,7 +145,7 @@ function injectFaults(k: number, persist: boolean): Fault {
   };
   const realTransfer = proto.transfer;
   vi.spyOn(proto, 'transfer').mockImplementation(function (this: ArrayBuffer, n?: number) {
-    tick();
+    tick(`transfer ${n}`);
     return realTransfer.call(this, n);
   });
   for (const name of ['ArrayBuffer', 'Float64Array', 'Float32Array', 'Int32Array', 'Uint32Array', 'Uint8Array'] as const) {
@@ -144,7 +155,7 @@ function injectFaults(k: number, persist: boolean): Fault {
       new Proxy(Real, {
         construct(t, a, nt) {
           // 있는 버퍼 위에 만드는 뷰와 길이 0은 메모리를 잡지 않는다
-          if (typeof a[0] === 'number' && a[0] > 0) tick();
+          if (typeof a[0] === 'number' && a[0] > 0) tick(`${name} ${a[0]}`);
           return Reflect.construct(t, a, nt);
         },
       }),
@@ -158,8 +169,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function run(k: number, persist: boolean) {
-  const objs = objects();
+/** 큰 쪽에서만 볼 할당의 번호(1부터): 작은 쪽에 없던 자리와 그 바로 뒤 */
+const onlyBig = (small: Fault, big: Fault): number[] => {
+  const seen = new Set(small.sizes);
+  const out = new Set(big.sizes.flatMap((s, i) => (seen.has(s) ? [] : [i + 1, i + 2])));
+  return [...out].filter((k) => k <= big.count);
+};
+
+function run(k: number, persist: boolean, big = MID) {
+  const objs = objects(big);
   const f = injectFaults(k, persist);
   const b = new DisplayListBuilder(transparent);
   const dropped = new Set<string>();
@@ -168,6 +186,7 @@ function run(k: number, persist: boolean) {
   f.armed = true;
   for (const o of objs) {
     const before = f.thrown;
+    f.at = o.handle;
     o.draw(b);
     if (!b.endEntity(o.handle)) dropped.add(o.handle);
     worst = Math.max(worst, f.thrown - before);
@@ -233,32 +252,40 @@ function check({ objs, dl, dropped }: ReturnType<typeof run>): void {
 
 describe('할당 순서마다 실패', () => {
   // 세 보는 실행은 k가 어떤 할당에도 닿지 않는다
-  const total = run(Number.MAX_SAFE_INTEGER, false).f.count;
+  const small = run(Number.MAX_SAFE_INTEGER, false).f;
+  const whole = run(Number.MAX_SAFE_INTEGER, false, BIG);
+  const total = small.count;
+  const big = onlyBig(small, whole.f);
+  /** 볼 순서: 작은 쪽은 모두, 큰 쪽은 거기에만 있는 것 */
+  const all: [number, number][] = [...Array.from({ length: total }, (_, i): [number, number] => [i + 1, MID]), ...big.map((k): [number, number] => [k, BIG])];
 
   it('실패 없이는 모든 객체가 들어간다', () => {
-    const r = run(Number.MAX_SAFE_INTEGER, false);
+    const r = whole;
     expect(r.dropped.size).toBe(0);
     check(r);
+    // 쪽 하나(2^20)를 통째로 잡는 자리와, 묶음을 한도까지 늘리는 자리가 큰 쪽에만 있다
+    expect(big.map((k) => r.f.sizes[k - 1])).toEqual(expect.arrayContaining([`BIG Uint32Array ${1 << 20}`, `BIG Float64Array ${5 << 20}`, expect.stringMatching(/^NEXTCHUNK /)]));
+    expect(big.length).toBeLessThan(total / 2);
     // 할당 자리: 임시 그림 두 벌 + 쪽 + 묶음 + 상자 + 글리프 + 스타일 표
     expect(total).toBeGreaterThan(60);
   });
 
   it('어느 할당이 실패해도 그 객체만 빠진다', () => {
     let droppedSomething = 0;
-    for (let k = 1; k <= total; k++) {
-      const r = run(k, false);
+    for (const [k, size] of all) {
+      const r = run(k, false, size);
       expect(r.f.thrown, `할당 ${k}`).toBe(1);
       // 스타일 표는 값을 못 기억할 뿐이고 객체를 비울 작은 버퍼는 다시 쓰면 그만이라 객체가 빠지지 않아도 된다
       expect(r.dropped.size, `할당 ${k}`).toBeLessThanOrEqual(1);
       droppedSomething += r.dropped.size;
       check(r);
     }
-    expect(droppedSomething).toBeGreaterThan(total * 0.8);
+    expect(droppedSomething).toBeGreaterThan(all.length * 0.8);
   });
 
   it('메모리가 계속 모자라도 끝까지 간다: 같은 객체에서 다시 잡으려 하지 않는다', () => {
-    for (let k = 1; k <= total; k += 3) {
-      const r = run(k, true);
+    for (const [k, size] of all.filter((_, i) => i % 3 === 0)) {
+      const r = run(k, true, size);
       expect(r.worst, `할당 ${k}`).toBeLessThanOrEqual(6);
       check(r);
     }
@@ -267,8 +294,8 @@ describe('할당 순서마다 실패', () => {
 
 describe('마감에서 실패', () => {
   /** 객체를 모두 넣은 뒤 마감하는 동안만 k번째 할당부터 실패시킨다 */
-  function finishWith(k: number, persist: boolean) {
-    const objs = objects();
+  function finishWith(k: number, persist: boolean, big = MID) {
+    const objs = objects(big);
     const f = injectFaults(k, persist);
     const b = new DisplayListBuilder(transparent);
     for (const o of objs) {
@@ -285,19 +312,21 @@ describe('마감에서 실패', () => {
     const want = lost ? objs.map((o) => ({ ...o, want: { ...o.want, glyphs: 0 } })) : objs;
     return { objs: want, dl, dropped: new Set<string>(), worst: 0, f, lost };
   }
-  const total = finishWith(Number.MAX_SAFE_INTEGER, false).f.count;
+  const small = finishWith(Number.MAX_SAFE_INTEGER, false).f;
+  const whole = finishWith(Number.MAX_SAFE_INTEGER, false, BIG).f;
+  const all: [number, number][] = [...Array.from({ length: small.count }, (_, i): [number, number] => [i + 1, MID]), ...onlyBig(small, whole).map((k): [number, number] => [k, BIG])];
 
   it('어느 할당이 실패해도 장면을 잃지 않는다', () => {
     let lost = 0;
-    for (let k = 1; k <= total; k++) {
-      const r = finishWith(k, false);
+    for (const [k, size] of all) {
+      const r = finishWith(k, false, size);
       expect(r.f.thrown, `할당 ${k}`).toBe(1);
       check(r);
       if (r.lost) lost++;
     }
     // 버퍼 줄이기 실패는 아무것도 빼지 않고, 글리프를 묶는 할당의 실패는 글리프만 뺀다
     expect(lost).toBeGreaterThan(0);
-    expect(lost).toBeLessThan(total);
+    expect(lost).toBeLessThan(all.length);
   });
 
   it('마감의 모든 할당이 실패해도 글리프만 빠진다', () => {
@@ -307,7 +336,7 @@ describe('마감에서 실패', () => {
   });
 
   it('글리프가 빠지면 묶은 상자 표에도 글리프가 남지 않는다', () => {
-    const objs = objects();
+    const objs = objects(MID);
     const b = new DisplayListBuilder(transparent);
     for (const o of objs) {
       o.draw(b);

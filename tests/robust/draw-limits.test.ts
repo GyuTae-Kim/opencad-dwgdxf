@@ -3,7 +3,7 @@
  * 고치기 전에는 블록 중첩·다중 삽입·먼 해치 무늬가 30초 안에 끝나지 않았고, 짧은 대시 선 2만 개는 12GB를 썼다.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { BLOCK_WORK_MAX, DASH_STEP_LIMIT, DASH_TEXT_LIMIT, FIT_INTERPOLATE_LIMIT, LINETYPE_ELEMENTS, MINSERT_LIMIT, PEAK_BYTES_BASE, PEAK_BYTES_PER_WORK, SCENE_BLOCK_TAIL, SCENE_PIECE_LIMIT, SCENE_WORK_PER_ENTITY, SPLINE_MAX_DEGREE, blockWorkLimit, fitSolveWork, minsertGrid, sceneWorkLimit } from '../../src/core/limits';
+import { BLOCK_WORK_BASE, BLOCK_WORK_MAX, BLOCK_WORK_PER_ENTITY, DASH_STEP_LIMIT, DASH_TEXT_LIMIT, FIT_INTERPOLATE_LIMIT, LINETYPE_ELEMENTS, MINSERT_LIMIT, PEAK_BYTES_BASE, PEAK_BYTES_PER_WORK, SCENE_BLOCK_TAIL, SCENE_PIECE_LIMIT, SCENE_WORK_PER_ENTITY, SPLINE_MAX_DEGREE, blockWorkLimit, fitSolveWork, minsertGrid, sceneWorkLimit } from '../../src/core/limits';
 import { MODEL_SPACE, entityDefaults, type CadDocument, type DictionaryObject, type InsertEntity, type SplineEntity } from '../../src/core/model';
 import { countRows } from '../../src/edit/count';
 import { edgeBox } from '../../src/edit/geom/edges';
@@ -21,7 +21,10 @@ import { type LoopWork, patternSegments, triangulateLoops } from '../../src/rend
 import { type DashPattern, type DashWork, dashInterval, dashPolyline } from '../../src/render/linetype';
 import { TextEngine } from '../../src/text/layout';
 import { BLOCK_B, bytesOf, dashedLine, dxfText, hatch, insertOf, ltypeTable, minsert, nestedBlocks, spline } from './corrupt35';
-import { beforeHang, beforeHangAtDefaultLimit, within2s } from './timed';
+import { beforeHang, within2s } from './timed';
+
+// 기본 한도를 정하는 셈(blockWorkLimit)을 부르는지 본다. 값은 그대로다
+vi.mock('../../src/core/limits', async (orig) => ((m) => ({ ...m, blockWorkLimit: vi.fn(m.blockWorkLimit) }))(await orig<typeof import('../../src/core/limits')>()));
 
 const load = (ents: string[][], blocks: string[][] = [], tables: string[] = []): CadDocument => readDxf(bytesOf(dxfText(ents, blocks, tables)));
 const scene = (doc: CadDocument, opt: Partial<BuildOptions> = {}) => buildSpace(doc, MODEL_SPACE, { text: new TextEngine(null), ...opt });
@@ -47,11 +50,16 @@ describe('블록 펼침', () => {
     expect(segs(s)).toBeGreaterThan(100000);
   });
 
-  it('기본 한도에서도 끝나고 경고한다', () => {
+  it('한도를 주지 않으면 객체 수로 정한 기본 한도에서 멈춘다', () => {
     const doc = load([insertOf('N0')], nestedBlocks(9, 10));
-    const s = beforeHangAtDefaultLimit(() => scene(doc));
     const entities = [...doc.blocks.values()].reduce((a, b) => a + b.entities.length, 0);
-    bounded(s, blockWorkLimit(entities));
+    expect(blockWorkLimit(entities)).toBe(BLOCK_WORK_BASE + BLOCK_WORK_PER_ENTITY * entities);
+    // 792차(시험 시간): 기본값 2,400만을 다 그리지 않고 그 셈이 낸 답을 줄여, 답을 한도로 쓰는지 본다. 2,400만을 다 쓰는 것은 아래 「기본 장면 한도는 …」이 본다
+    vi.mocked(blockWorkLimit).mockClear().mockImplementationOnce((n) => 10_000 * n);
+    const s = beforeHang(() => scene(doc));
+    expect(vi.mocked(blockWorkLimit).mock.calls).toEqual([[entities]]);
+    bounded(s, 10_000 * entities);
+    expect(s.stats.blockWork).toBeGreaterThan(9_000 * entities);
   });
 
   it('작은 입력: 한도가 작으면 그만큼에서 멈춘다', () => {

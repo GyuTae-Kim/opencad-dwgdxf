@@ -8,7 +8,8 @@ import type { Encoded } from './codec';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { SavedTab } from '../io/savedtab';
-import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
+import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
+import type { TitleSheet } from '../edit/batch/titles';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
@@ -53,9 +54,12 @@ export type ToWorker =
   | { type: 'convert'; id: number; name: string; data: ArrayBuffer; format: SaveFormat; version: string; binary?: boolean }
   /**
    * 여러 도면을 한꺼번에 바꾸기(790차): 파일을 읽어 글을 바꾸고 쓴다. target이 null이면 쓰지 않고 바뀔 글만 답하고, 'same'이면 읽은 형식으로 쓴다.
-   * 'same'인데 바뀐 글이 없으면 쓰지 않는다. 문서는 워커에 남기지 않는다. 결과는 batched, 실패는 convert와 같다
+   * 'same'인데 바뀐 글이 없으면 쓰지 않는다. 문서는 워커에 남기지 않는다. 결과는 batched, 실패는 convert와 같다.
+   * sure(792차)면 쓴 파일을 다시 읽어 고친 것 말고는 처음 파일과 같을 때만 낸다. 아니면 data 없이 까닭(refused)을 답한다. target은 'same'이거나 null이다
    */
-  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null }
+  | { type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null; sure?: boolean }
+  /** 파일 하나에서 속성이 든 블록 참조를 줄로 읽는다(여러 도면 표제란 고치기 — 792차). 결과는 titled */
+  | { type: 'titles'; id: number; name: string; data: ArrayBuffer }
   /**
    * 두 파일을 견준다(여러 도면 비교 — 791차). 비교 설정은 뒤 도면의 것이고 props만 이 브라우저의 COMPAREPROPS다. sheet를 주면 바뀐 공간마다 종이에 놓을 그림을
    * 지어 sheets로, 아니면 바뀐 것만 셈해 diffed로 답한다. 문서는 워커에 남기지 않는다. 실패는 error이고, 앞서 온 progress의 단계(before · after)가 어느 파일인지 말한다
@@ -87,6 +91,14 @@ export interface BatchReport {
   /** 읽으며 난 경고 */
   read: WriteWarning[];
   warnings: WriteWarning[];
+  /** 내지 않은 까닭(sure일 때) */
+  refused?: Refusal;
+}
+
+/** 도면 하나에서 읽은 표제란. refused = 고쳐도 낼 수 없는 도면 */
+export interface TitleReport extends TitleSheet {
+  source: BatchReport['source'];
+  refused?: Refusal;
 }
 
 export type SaveFormat = 'dxf' | 'dwg';
@@ -133,6 +145,7 @@ export type FromWorker =
   | { type: 'converted'; id: number; data: ArrayBuffer; warnings: WriteWarning[]; ms: number; source: { format: SaveFormat; version: string; binary: boolean } }
   /** 여러 도면 바꾸기의 결과. data는 쓴 바이트(쓰지 않았으면 null) */
   | { type: 'batched'; id: number; data: ArrayBuffer | null; report: BatchReport }
+  | { type: 'titled'; id: number; titles: TitleReport }
   | { type: 'diffed'; id: number; diff: DrawingDiff }
   | { type: 'sheets'; id: number; sheets: DiffSheet[] }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
