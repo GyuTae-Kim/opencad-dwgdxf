@@ -8,7 +8,7 @@
 import type { AttribEntity, BlockDef, CadDocument, Entity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import type { TextEngine } from '../../text/layout';
-import { docLength, fmtAt, insertText, parseRich, serializeRich, deleteRange } from '../../text/mtextedit';
+import { type RichDoc, decodeStack, deleteRange, docLength, fmtAt, insertText, parseRich, serializeRich } from '../../text/mtextedit';
 import { type TextMode, replaceMatches } from '../annot/findreplace';
 import { type FindKind, type TextSlot, slotLines, slotText, textSlots, writeSlot } from '../annot/textslots';
 import { dimensionBlockOps } from '../dim/blockops';
@@ -23,7 +23,7 @@ import { updateTableOps } from '../table/ops';
 import { readTable } from '../table/read';
 import { recalcTable } from '../table/recalc';
 import { wcmatch } from '../util/wildcard';
-import { type AttribRule, type DrawingChange, type DrawingEdits, placeKey } from './job';
+import { type AttribRule, type DrawingChange, type DrawingEdits, expandCell, placeKey } from './job';
 
 /** 외부 참조(4) · 겹침(8)과 거기서 온 블록(16 · 이름의 |), 다시 짓는 그림 블록 */
 export const skipped = (b: BlockDef): boolean => !!(b.flags & 0x1c) || b.name.includes('|') || /^\*[DTEX]\d*$/i.test(b.name);
@@ -31,21 +31,45 @@ export const skipped = (b: BlockDef): boolean => !!(b.flags & 0x1c) || b.name.in
 /** 블록 정의의 상수 속성(2). 참조에는 값이 없고 정의의 글 그대로 보인다. 숨긴 것(1)은 아니다 */
 export const constantOf = (e: Entity): AttribEntity | null => (e.type === 'ATTDEF' && 'tag' in e && (e.attFlags & 3) === 2 ? e : null);
 
-/** 보이는 글을 통째로 바꾼 서식 문자열. 첫 글자의 서식을 받는다 */
-function withValue(src: string, mode: TextMode, value: string): string {
+/** 보이는 글의 n번째 글자가 문서의 몇째 조각인지 */
+function offsetOf(doc: RichDoc, n: number): number {
+  let [off, seen] = [0, 0];
+  for (const p of doc.paras) {
+    for (const it of p.items) {
+      if (seen >= n) return off;
+      seen += it.k === 'ch' ? it.c.length : it.k === 'tab' ? 1 : it.k === 'stack' ? decodeStack(it.top).length + decodeStack(it.bot).length + 1 : 0;
+      off++;
+    }
+    if (seen >= n) return off;
+    [off, seen] = [off + 1, seen + 1];
+  }
+  return docLength(doc);
+}
+
+/** 보이는 글을 통째로(range를 주면 그 글자들만) 바꾼 서식 문자열. 첫 글자의 서식을 받는다 */
+function withValue(src: string, mode: TextMode, value: string, range?: readonly [number, number]): string {
   const doc = parseRich(src, { mode: mode === 'text' ? 'text' : 'mtext' });
-  const f = fmtAt(doc, 0);
-  deleteRange(doc, 0, docLength(doc));
-  insertText(doc, 0, value, f);
+  const [from, to] = range ? [offsetOf(doc, range[0]), offsetOf(doc, range[1])] : [0, docLength(doc)];
+  const f = fmtAt(doc, range ? from + 1 : 0);
+  deleteRange(doc, from, to);
+  insertText(doc, from, value, f);
   return serializeRich(doc, { mode: mode === 'text' ? 'text' : 'mtext' });
 }
 
+/** 글 하나에 넣을 값: 통째로이거나 그 일부들 */
+interface Own {
+  value?: string;
+  parts: { value: string; range: [number, number] }[];
+}
 /** 규칙들을 차례로 지난 글과 바꾼 자리의 수. 바뀌지 않으면 null */
-function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: ReadonlySet<FindKind>, rules: readonly AttribRule[], own: string | undefined): { text: string; n: number } | null {
+function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: ReadonlySet<FindKind>, rules: readonly AttribRule[], own: Own | undefined): { text: string; n: number } | null {
   let [text, n] = [s.src, 0];
   if (own !== undefined) {
     // 한 줄 속성에는 줄바꿈을 넣을 수 없다
-    text = withValue(text, s.mode, s.mode === 'text' ? own.replace(/\s*[\r\n]+\s*/g, ' ') : own);
+    const line = (v: string): string => (s.mode === 'text' ? v.replace(/\s*[\r\n]+\s*/g, ' ') : v);
+    if (own.value !== undefined) text = withValue(text, s.mode, line(own.value));
+    // 뒤의 것부터: 앞의 자리가 밀리지 않는다
+    else for (const p of [...own.parts].sort((a, b) => b.range[0] - a.range[0])) text = withValue(text, s.mode, line(p.value), p.range);
     return slotLines(text, s.mode) === slotLines(s.src, s.mode) ? null : { text, n: 1 };
   }
   if (s.kind === 'attrib')
@@ -71,10 +95,16 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
   const out: DrawingChange[] = [];
   const kinds = new Set(edits.kinds);
   const rules = edits.attribs.filter((r) => r.tag.trim());
-  const cells = new Map(edits.cells?.map((c) => [c.at, c.value]));
+  const cells = new Map<string, Own>();
+  for (const { at, value, range } of (edits.cells ?? []).flatMap(expandCell)) {
+    const had = cells.get(at) ?? { parts: [] };
+    if (range) had.parts.push({ value, range });
+    else had.value = value;
+    cells.set(at, had);
+  }
   const only = edits.only && new Set(edits.only);
   // 속성 값 바꾸기는 갈래를 고르지 않아도 한다
-  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : [])]);
+  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : []), ...[...cells.keys()].flatMap((at): FindKind[] => (at.includes(',') ? ['table'] : at.includes(':') ? [] : ['text']))]);
   if (!looked.size) return out;
   const layoutOf = new Map(doc.layouts.map((l) => [tableKey(l.blockName), l.name]));
   const session = new EditSession(doc, () => {});

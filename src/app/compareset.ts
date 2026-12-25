@@ -9,6 +9,7 @@ import { type Guess, pairFiles } from '../edit/compare/pairs';
 import type { ChangeKind } from '../edit/compare/relate';
 import type { RowFacts } from '../edit/compare/rows';
 import type { ExtractResult } from '../edit/extract';
+import type { DiffWhat } from '../worker/protocol';
 import { type Failure, convertFailure } from '../convert/rules';
 import { type BatchFile, unread } from './batchrun';
 import { ChangeWords, KINDS, type Word } from './changewords';
@@ -83,7 +84,8 @@ export class CompareSet {
   private stops = 0;
   /** 손으로 고른 짝: 뒤 도면 → 앞 도면(없으면 null) */
   private readonly hand = new Map<BatchFile, BatchFile | null>();
-  private props = 0;
+  /** 결과를 낸 설정 */
+  what: DiffWhat = { props: 0 };
 
   constructor(readonly engine: CompareEngine) {}
 
@@ -141,11 +143,14 @@ export class CompareSet {
     this.onEnd?.(true);
   }
 
-  /** 견준다. props = 이 브라우저의 COMPAREPROPS. 같은 설정으로 이어 하면 끝낸 것은 두고, 못 읽은 것은 다시 해 본다 */
-  async run(props: number): Promise<void> {
+  /** 다른 설정으로 낸 결과가 있는지 */
+  stale = (what: DiffWhat): boolean => (what.props !== this.what.props || !!what.hatch !== !!this.what.hatch) && this.rows.some((r) => r.state === 'done');
+
+  /** 견준다. what = 이 브라우저의 COMPAREPROPS와 해치. 같은 설정으로 이어 하면 끝낸 것은 두고, 못 읽은 것은 다시 해 본다 */
+  async run(what: DiffWhat): Promise<void> {
     if (this.running) return;
-    if (props !== this.props) for (const r of this.rows) [r.state, r.diff, r.failure] = ['new', undefined, undefined];
-    this.props = props;
+    if (this.stale(what)) for (const r of this.rows) [r.state, r.diff, r.failure] = ['new', undefined, undefined];
+    this.what = what;
     const rows = this.rows.filter((r) => r.before && r.after && r.state !== 'done');
     if (!rows.length) return;
     const mine = this.stops;
@@ -162,7 +167,7 @@ export class CompareSet {
         const now = await r.after!.arrayBuffer();
         if (!live()) return;
         side = undefined;
-        const diff = await this.engine.diff({ name: r.before!.name, data: old }, { name: r.after!.name, data: now }, props, (stage, f) => {
+        const diff = await this.engine.diff({ name: r.before!.name, data: old }, { name: r.after!.name, data: now }, what, (stage, f) => {
           if (!live()) return;
           side = stage === 'before' || stage === 'after' ? stage : undefined;
           r.progress = stage === 'before' ? f * 0.45 : stage === 'after' ? 0.45 + f * 0.45 : -1;

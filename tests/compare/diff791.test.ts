@@ -203,7 +203,7 @@ describe('종이에 놓기', () => {
         const { doc, pages } = layPaper(t, engine);
         return { scene: draw(doc, MODEL_SPACE), pages };
       },
-    }, rows, { onDone: () => {}, live: () => true });
+    }, rows, { what: { props: 0 }, onDone: () => {}, live: () => true });
     vi.restoreAllMocks();
     expect([made!.pages, made!.failed.map((r) => r.id)]).toEqual([3, [2]]);
     expect(new TextDecoder('latin1').decode(await made!.blob.arrayBuffer())).toContain('/Count 3 ');

@@ -16,11 +16,12 @@ import { sheetWord } from './drawntext';
 import { EngineClient } from './engine';
 import { baseName, download } from './export';
 import { ft } from './filetext';
+import { blockText } from '../edit/batch/job';
 import { uiFill, uiText } from './i18n-text';
 import { type QtyFile, type QtyRow, QtySet, RULES, RULE_ORDER, WHATS, WHAT_ORDER, cellText, droppedText, formText, noteText, pathOf, qtySheet, qtyTable, rowName, unitOf } from './qtyset';
 import { UNIT_CHOICES } from './rooms';
 import { quickSave } from './save';
-import { ROLES, ROLE_ORDER, type Role, SheetList } from './sheetlist';
+import { GUESSED, ROLES, ROLE_ORDER, type Role, SheetList } from './sheetlist';
 import { middleTextHeight, placeTable } from './sheettable';
 import { dialog, formatBytes, guardKeys, h, parseDecimal } from './ui/dom';
 
@@ -381,7 +382,8 @@ export function openQtySet(app: App): void {
     }, uiText('도면 열기'))), ...cols.slice(1).map((c) => h('td', { translate: 'no' }, r.values[c])), h('td', { translate: 'no' }, [pathOf(r.file), r.title.place].filter(Boolean).join(' · '))));
     draw(cols.length ? ROLES[cols[0]!] : '파일', [...cols.slice(1).map((c) => h('th', { scope: 'col' }, ROLES[c])), h('th', { scope: 'col' }, '파일')], rows.length > 0);
     const bare = list.bare();
-    notes.replaceChildren(...(bare.length ? [h('li', { 'data-warn': '', translate: 'no' }, `${uiText('표제란을 찾지 못한 도면')}: ${bare.map(pathOf).join(', ')}`)] : []));
+    const drawn = list.drawn();
+    notes.replaceChildren(...(drawn ? [h('li', { translate: 'no' }, uiFill(GUESSED, String(drawn)))] : []), ...(bare.length ? [h('li', { 'data-warn': '', translate: 'no' }, `${uiText('표제란을 찾지 못한 도면')}: ${bare.map(pathOf).join(', ')}`)] : []));
   };
 
   // --- 하기와 내기 --------------------------------------------------------------
@@ -448,7 +450,7 @@ export function openQtySet(app: App): void {
     tags.replaceChildren(...own.map(({ tag, values }) => ((c) => (c.paint(), c.el))(check(`${tag} (${values})`, () => set.split.has(tag), (on) => toggle(set.split, tag, on), true))));
     const picked = list.roles();
     const all = list.tags().map((t): [string, string, boolean] => [t, t, true]);
-    fillSelect(block.box, [['', '짐작한 것'], ...list.blocks().map((b): [string, string, boolean] => [tableKey(b), b, true])], list.block);
+    fillSelect(block.box, [['', '짐작한 것'], ...list.blocks().map((b): [string, string, boolean] => [tableKey(b), blockText(b, uiText), true])], list.block);
     for (const { r, box } of roles) fillSelect(box, [['', '없음'], ...all], picked[r as Role]);
     if (qty) paintQty();
     else paintSheets();

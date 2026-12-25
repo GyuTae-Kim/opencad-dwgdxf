@@ -500,11 +500,11 @@ async function settingsPrompt(ctx: CommandContext): Promise<void> {
 }
 
 /** 여러 도면 비교가 고른 앞 도면. COMPARE가 바로 이어 받는다 */
-let given: { st: DocState; before: Pick<File, 'name' | 'size' | 'arrayBuffer'> } | null = null;
+let given: { st: DocState; before: Pick<File, 'name' | 'size' | 'arrayBuffer'>; hatch: boolean } | null = null;
 
 /** 열린 도면을 그 앞 판과 견주고 바뀐 것 목록까지 연다(여러 도면 비교 — 791차) */
-export async function compareWith(app: App, st: DocState, before: Pick<File, 'name' | 'size' | 'arrayBuffer'>): Promise<void> {
-  given = { st, before };
+export async function compareWith(app: App, st: DocState, before: Pick<File, 'name' | 'size' | 'arrayBuffer'>, hatch = false): Promise<void> {
+  given = { st, before, hatch };
   await app.run('COMPARE');
   given = null;
   const s = activeCompare();
@@ -525,8 +525,9 @@ export function registerCompareCommands(app: App): void {
     async run(ctx) {
       const st = app.active!;
       if (given?.st === st) {
-        const old = await sourceFromFile(app, ctx, given.before);
-        if (old) await startCompare(app, ctx, st, { ...old, before: true });
+        const { before, hatch } = given;
+        const old = await sourceFromFile(app, ctx, before);
+        if (old) await startCompare(app, ctx, st, { ...old, before: true, hatch });
         return;
       }
       const others = app.docs.filter((d) => d !== st);

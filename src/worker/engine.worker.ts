@@ -14,7 +14,8 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { BatchReport, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
+import type { BatchReport, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, TitleReport, ToWorker, WriteWarning } from './protocol';
+import type { TitleMap } from '../edit/batch/drawntitle';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import { sameFormatAs } from '../io/sameformat';
 import { applyOps } from '../edit/session';
@@ -162,7 +163,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         });
         bytes = null;
         const readMs = performance.now() - t0;
-        if (msg.edits) await editTexts(doc, msg.edits);
+        if (msg.edits) await editTexts(doc, msg.edits, false, msg.maps);
         const docId = nextDoc++;
         docs.set(docId, doc);
         made = docId;
@@ -304,7 +305,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const source = sourceOf(doc);
         const read = plainWarnings(doc.warnings);
         const sure = msg.sure ? await sureOf(doc) : null;
-        const changes = msg.edits ? await editTexts(doc, msg.edits, !msg.target) : [];
+        const changes = msg.edits ? await editTexts(doc, msg.edits, !msg.target, msg.maps) : [];
         const xrefs = [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name);
         const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}) });
         if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why))) {
@@ -328,12 +329,14 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const { id } = msg;
         const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
         const { readTitles } = await import('../edit/batch/titles');
+        const { readDrawn } = await import('../edit/batch/drawntitle');
         const { refused } = await sureOf(doc);
-        post({ type: 'titled', id, titles: { source: sourceOf(doc), ...readTitles(doc), ...(refused ? { refused } : {}) } });
+        const report = (): TitleReport => ({ source: sourceOf(doc), ...readTitles(doc, msg.maps, true), ...(refused ? { refused } : {}) });
+        post({ type: 'titled', id, titles: msg.view === undefined ? report() : readDrawn(doc, msg.maps, true).view(msg.view) });
         break;
       }
       case 'diff': {
-        const { id, before, after, props, sheet } = msg;
+        const { id, before, after, props, hatch, sheet } = msg;
         if (sameBytes(before.data, after.data)) {
           post({ type: 'diffed', id, diff: { same: true, spaces: [], added: [], removed: [], unseen: false, hidden: 0, units: null } });
           break;
@@ -343,8 +346,8 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'progress', id, stage: 'compare', fraction: 0 });
         const { settingsFrom, compareVar, normalizeStored } = await import('../edit/compare/settings');
         const { docVar } = await import('../app/docvars');
-        // 비교 설정은 하나씩 열어 견줄 때와 같다: 뒤 도면의 도면 변수, 특성만 이 브라우저의 것
-        const s = settingsFrom((name) => normalizeStored(compareVar(name)!, docVar(now, name) ?? (name === 'COMPAREPROPS' ? String(props) : null)));
+        // 비교 설정은 하나씩 열어 견줄 때와 같다: 뒤 도면의 도면 변수, 특성만 이 브라우저의 것. 해치는 고르면 모든 도면에서 본다(796차)
+        const s = settingsFrom((name) => normalizeStored(compareVar(name)!, (hatch && name === 'COMPAREHATCH' ? '1' : docVar(now, name)) ?? (name === 'COMPAREPROPS' ? String(props) : null)));
         if (!sheet) {
           const { diffDrawings } = await import('../edit/compare/diff');
           post({ type: 'diffed', id, diff: await diffDrawings(old, now, s) });
@@ -368,14 +371,14 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         }
         const { needsFonts, readFacts } = await import('../edit/check/facts');
         if (needsFonts(doc)) await drawingFonts(doc);
-        post({ type: 'checked', id, facts: readFacts(doc, drawSpace) });
+        post({ type: 'checked', id, facts: readFacts(doc, drawSpace, msg.maps) });
         break;
       }
       case 'takeoff': {
         const { id } = msg;
         const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
         const { readTakeoff } = await import('../edit/takeoff');
-        post({ type: 'tallied', id, facts: await readTakeoff(doc) });
+        post({ type: 'tallied', id, facts: await readTakeoff(doc, msg.maps) });
         break;
       }
       case 'needs': {
@@ -384,7 +387,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const { readNeeds } = await import('../edit/batch/pack');
         const { lostReading } = await import('../edit/batch/titles');
         const lost = lostReading(doc);
-        post({ type: 'needed', id, needs: readNeeds(doc, sourceOf(doc), lost.length ? { why: 'lost', lost: plainWarnings(lost) } : undefined) });
+        post({ type: 'needed', id, needs: readNeeds(doc, sourceOf(doc), lost.length ? { why: 'lost', lost: plainWarnings(lost) } : undefined, msg.maps) });
         break;
       }
       case 'pack': {
@@ -531,9 +534,11 @@ async function columnFonts(doc: CadDocument, version: string): Promise<void> {
 }
 
 /** 문서의 글을 규칙대로 바꾼다(790차). 표의 행 높이를 글꼴로 재므로 표의 글을 바꾸면 글꼴을 먼저 받는다 */
-async function editTexts(doc: CadDocument, edits: DrawingEdits, dry = false): Promise<DrawingChange[]> {
+async function editTexts(doc: CadDocument, own: DrawingEdits, dry = false, maps?: readonly TitleMap[]): Promise<DrawingChange[]> {
   const { editDrawing, newLetters } = await import('../edit/batch/apply');
-  if (!dry && edits.kinds.includes('table')) await drawingFonts(doc, newLetters(edits));
+  // 속성 값 바꾸기의 태그는 글로 적은 표제란의 칸 이름도 가리킨다(796차)
+  const edits = own.attribs.length ? (await import('../edit/batch/drawntitle')).withDrawn(doc, own, maps) : own;
+  if (!dry && (edits.kinds.includes('table') || edits.cells?.some((c) => c.at.includes(',')))) await drawingFonts(doc, newLetters(edits));
   return editDrawing(doc, edits, text, dry);
 }
 

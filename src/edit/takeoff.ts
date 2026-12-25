@@ -14,6 +14,7 @@ import { unitSettings } from '../core/units';
 import { identity } from '../geom/matrix';
 import { type FindKind, slotLines, textSlots } from './annot/textslots';
 import { constantOf } from './batch/apply';
+import type { TitleMap } from './batch/drawntitle';
 import { type TitleRow, readTitles } from './batch/titles';
 import { blockDisplayName } from './extract';
 import { planeScale, shapeArea, trueShape } from './geom/placed';
@@ -388,9 +389,9 @@ function spacesOf(doc: CadDocument): { key: string; place: string }[] {
 
 const fileOf = (path: string): string => ((f) => (/\.[a-z]{3}$/.test(f) ? f : `${f}.dwg`))(path.replace(/^.*[\\/]/, '').trim().toLowerCase());
 
-export async function readTakeoff(doc: CadDocument): Promise<QtyFacts> {
+export async function readTakeoff(doc: CadDocument, maps?: readonly TitleMap[]): Promise<QtyFacts> {
   const reader = new Reader(doc, true);
-  const facts: QtyFacts = { insunits: unitSettings(doc).insunits, spaces: spacesOf(doc).map((s) => s.place), slots: [], blocks: [], lines: [], hatches: [], closed: [], texts: [], refs: [], unmeasured: [], layers: [], files: [], shapes: [], titles: readTitles(doc).rows, twins: { blocks: 0, lines: 0, len: 0, hatches: 0 }, clipped: 0, legends: { framed: 0, loose: 0 } };
+  const facts: QtyFacts = { insunits: unitSettings(doc).insunits, spaces: spacesOf(doc).map((s) => s.place), slots: [], blocks: [], lines: [], hatches: [], closed: [], texts: [], refs: [], unmeasured: [], layers: [], files: [], shapes: [], titles: readTitles(doc, maps).rows, twins: { blocks: 0, lines: 0, len: 0, hatches: 0 }, clipped: 0, legends: { framed: 0, loose: 0 } };
   const at = new Map<string, number>();
   const slotOf = (space: string, i: Item, legend: boolean): number => {
     const key = `${space}\u0000${i.layer}\u0000${i.via.join('\u0001')}\u0000${+i.inside}${+i.array}${+i.invisible}${+legend}`;

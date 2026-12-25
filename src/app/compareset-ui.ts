@@ -3,11 +3,12 @@
  * 비교와 바뀐 것 목록으로 간다. 셈과 차례는 compareset.ts, PDF는 comparesetpdf.ts. 창을 닫아도 일은 이어지고, 목록과 결과는 이 탭에만 있다
  */
 import { toCsv } from '../edit/extract';
+import type { DiffWhat } from '../worker/protocol';
 import type { App } from './app';
 import { BATCH_STYLE } from './batch-ui';
 import { type BatchFile, dropped, gather, unread } from './batchrun';
 import { compareWith } from './compare';
-import { getCompareVar } from './compare-vars';
+import { getCompareVar, setCompareVars } from './compare-vars';
 import { KINDS } from './changewords';
 import { CompareSet, OUTCOMES, type Outcome, type PairRow, type PairSide, byChanges, byName, howText, kindCounts, notesOf, outcomeOf, pairSheet, pathOf, placeSheet, placesIn, wordsFor } from './compareset';
 import type { DocState } from './docstate';
@@ -17,6 +18,7 @@ import { download } from './export';
 import { errText } from './filetext';
 import { uiText } from './i18n-text';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
+import { prefGet, prefSet } from './prefstore';
 import { dialog, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -36,9 +38,10 @@ button.cs-name:hover{background:var(--bg-hover)}
 .bt-row[data-outcome=failed] .bt-state{color:var(--danger)}
 .cs-pick{display:flex;align-items:center;gap:6px;margin:4px 0}
 .cs-pick select{flex:1}
+.cs-what{display:flex;align-items:center;gap:0 12px;flex-wrap:wrap}
 .cs-show{flex:1;min-width:0;display:flex;justify-content:flex-end;align-items:center;gap:6px}
 .bt .cs-show select{flex:0 1 190px;width:auto;min-width:0;text-overflow:ellipsis}
-@media (max-width:760px){.cs-sides{flex-direction:column}.bt .cs-list{max-height:none}}
+@media (max-width:760px){.cs-what{flex:1 0 100%}.cs-sides{flex-direction:column}.bt .cs-list{max-height:none}}
 @media (pointer:coarse){.cs-name{min-height:44px;justify-content:center}}
 `;
 
@@ -58,6 +61,8 @@ interface Desk {
   relang?: () => void;
 }
 const desks = new WeakMap<App, Desk>();
+/** 해치까지 비교할지(796차). 특성은 도면 비교의 COMPAREPROPS를 함께 쓴다 */
+const HATCH = 'opencad.compareset.hatch';
 
 function deskOf(app: App): Desk {
   let d = desks.get(app);
@@ -162,7 +167,7 @@ export function openCompareSet(app: App): void {
     if (!st) return;
     d.opened.set(file, st);
     if (app.active !== st) app.activate(st);
-    if (before && after) await compareWith(app, st, before);
+    if (before && after) await compareWith(app, st, before, !!set.what.hatch);
   };
 
   /** 줄의 자세한 내용: 까닭, 짝 고르기, 바뀐 곳들 */
@@ -259,10 +264,24 @@ export function openCompareSet(app: App): void {
 
   // --- 하기와 내기 --------------------------------------------------------------
   const bar = h('progress', { max: '1', value: '0', 'aria-label': '진행', hidden: true }) as HTMLProgressElement;
+  const what = (): DiffWhat => ({ props: Number(getCompareVar('COMPAREPROPS', null)), hatch: prefGet(HATCH) === '1' });
   const start = button('비교 시작', () => {
     alert.textContent = '';
-    void set.run(Number(getCompareVar('COMPAREPROPS', null)));
+    void set.run(what());
   }, true);
+  const check = (label: string, title: string, on: boolean, change: (v: boolean) => void): { el: HTMLElement; box: HTMLInputElement } => {
+    const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    box.checked = on;
+    box.addEventListener('change', () => {
+      change(box.checked);
+      if (set.stale(what())) status.textContent = '비교할 것을 바꿨습니다. 「비교 시작」을 누르면 다시 비교합니다.';
+      paintBar();
+    });
+    return { el: h('label', { class: 'bt-check', title }, box, h('span', {}, label)), box };
+  };
+  const hatch = check('해치', '해치의 자리와 무늬까지 비교', !!what().hatch, (v) => prefSet(HATCH, v ? '1' : null));
+  const props = check('특성', '색상 · 도면층 · 선종류 · 선가중치 · 투명도까지 비교(COMPAREPROPS)', what().props === 127, (v) => setCompareVars({ COMPAREPROPS: v ? 127 : 0 }));
+  props.box.indeterminate = what().props > 0 && what().props < 127;
   const stop = button('멈추기', () => {
     if (d.stopPdf) d.stopPdf();
     else set.stop();
@@ -287,7 +306,7 @@ export function openCompareSet(app: App): void {
     paintBar();
     try {
       const { comparePdf } = await import('./comparesetpdf');
-      const made = await comparePdf(app, set.engine as EngineClient, set.rows, { live: () => on, onDone: (n, all) => (bar.value = all ? n / all : 0) });
+      const made = await comparePdf(app, set.engine as EngineClient, set.rows, { what: set.what, live: () => on, onDone: (n, all) => (bar.value = all ? n / all : 0) });
       if (!made || !on) return;
       download(made.blob, uiText('바뀐도면.pdf'));
       status.replaceChildren(...spans([`PDF를 저장했습니다(모두 ${made.pages}쪽).`, ...(made.failed.length ? [`도면 ${made.failed.length}개는 그리지 못했습니다.`] : [])], ' '));
@@ -311,7 +330,8 @@ export function openCompareSet(app: App): void {
       s.clear.disabled = busy || !n;
     }
     const pairs = set.rows.filter((r) => r.before && r.after);
-    start.disabled = !pairs.some((r) => r.state !== 'done');
+    start.disabled = !pairs.some((r) => r.state !== 'done') && !set.stale(what());
+    hatch.box.disabled = props.box.disabled = busy;
     start.hidden = busy;
     stop.hidden = !busy;
     const done = pairs.some((r) => r.state === 'done' || r.state === 'failed');
@@ -335,7 +355,7 @@ export function openCompareSet(app: App): void {
     'div',
     { class: 'bt cs' },
     h('div', { class: 'cs-sides' }, sides.before.el, sides.after.el),
-    h('div', { class: 'bt-bar' }, h('div', { class: 'cs-show' }, show, sort)),
+    h('div', { class: 'bt-bar' }, h('div', { class: 'cs-what', role: 'group', 'aria-label': '함께 비교할 것' }, h('span', {}, '함께 비교할 것'), hatch.el, props.el), h('div', { class: 'cs-show' }, show, sort)),
     list,
     h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, stop, pdf, sheet, places)),
   );

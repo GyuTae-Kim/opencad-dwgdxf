@@ -15,6 +15,7 @@ import { identity } from '../../geom/matrix';
 import { isShxFont } from '../../text/layout';
 import { replaceStacks } from '../../text/stack';
 import { slotLines } from '../annot/textslots';
+import type { TitleMap } from '../batch/drawntitle';
 import { type TitleRow, readTitles } from '../batch/titles';
 import { type Draw, drawn } from '../compare/diffsheet';
 import { type Box, boxValid } from '../compare/sets';
@@ -120,7 +121,7 @@ const onPaper = (l: Layout): boolean => l.plot.plotType === 5 && l.plot.paperWid
 export const needsFonts = (doc: CadDocument): boolean => doc.layouts.some((l) => tableKey(l.blockName) !== MODEL_SPACE && onPaper(l));
 
 /** draw = 화면과 같은 글꼴로 그리는 것. 용지 밖으로 나간 것은 그린 상자로 잰다 */
-export function readFacts(doc: CadDocument, draw?: Draw): DrawingFacts {
+export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMap[]): DrawingFacts {
   const tabs = [...doc.layouts].sort((a, b) => a.tabOrder - b.tabOrder);
   const spaces = [...new Set([MODEL_SPACE, ...tabs.map((l) => tableKey(l.blockName))])].filter((k) => doc.blocks.has(k));
   const layouts = new Map(tabs.map((l) => [tableKey(l.blockName), l]));
@@ -195,7 +196,12 @@ export function readFacts(doc: CadDocument, draw?: Draw): DrawingFacts {
   const seat = (a: AttribEntity): Box => (a.text.trim() ? boxOf(a) : null) ?? { minX: a.insert.x, minY: a.insert.y, maxX: a.insert.x + 3 * (a.height || 2.5), maxY: a.insert.y + (a.height || 2.5) };
   const tops = new Map<string, [string, InsertEntity]>();
   for (const space of spaces) for (const e of shown.get(space)!) if (e.type === 'INSERT') tops.set(e.handle, [space, e]);
-  for (const row of readTitles(doc).rows) {
+  for (const row of readTitles(doc, maps).rows) {
+    if (row.drawn) {
+      const { space, handles, box, boxes } = row.drawn;
+      facts.titles.push({ row, spot: { space, place: row.place, handles, boxes: [box] }, at: boxes });
+      continue;
+    }
     const top = tops.get(row.handle);
     if (top) {
       facts.titles.push({ row, spot: spotOf(top[0], [top[1]]), at: top[1].attribs.map(seat) });

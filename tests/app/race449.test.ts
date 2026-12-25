@@ -191,7 +191,8 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/qtyset.ts': 1,
   'src/app/checkset.ts': 2,
   'src/app/checkset-ui.ts': 2,
-  'src/app/titleset.ts': 4,
+  // 796차 하나: 자리표가 바뀌어 다시 읽은 뒤 없어진 칸의 고침만 버린다 — 읽는 동안 고칠 수 없고(칸이 잠김), 멈추면 읽은 도면의 것만 본다
+  'src/app/titleset.ts': 5,
   'src/app/compareset.ts': 1,
   'src/app/compareset-ui.ts': 1,
   'src/app/batchrun.ts': 6,
@@ -298,7 +299,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 190(55파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 191(55파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -318,7 +319,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 190 || Object.keys(seen).length !== 55) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 190·55)`);
+    if (total !== 191 || Object.keys(seen).length !== 55) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 191·55)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

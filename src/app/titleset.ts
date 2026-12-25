@@ -5,7 +5,7 @@
  *  - 한 번에 한 도면만 읽는다. 하나가 실패해도 나머지를 하고, 멈추면 그때까지 낸 것이 남는다
  */
 import type { BatchReport, TitleReport } from '../worker/protocol';
-import { type DrawingChange, type DrawingEdits, type FindRule, type Refusal, changedCount } from '../edit/batch/job';
+import { type DrawingChange, type DrawingEdits, type FindRule, type Refusal, blockText, changedCount, expandCell } from '../edit/batch/job';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import type { FindKind } from '../edit/annot/textslots';
 import type { ExtractResult } from '../edit/extract';
@@ -53,7 +53,7 @@ export interface FindJob {
   blocks: boolean;
 }
 
-export type TitleEngine = Pick<EngineClient, 'titles' | 'batch' | 'cancel' | 'shx'>;
+export type TitleEngine = Pick<EngineClient, 'titles' | 'titleSheet' | 'batch' | 'cancel' | 'shx'>;
 
 export const pathOf = (f: TitleFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
 /** 까닭이 있어 낼 수 없는 도면 */
@@ -80,7 +80,7 @@ export class TitleSet {
   private chosen = false;
   private readonly fonts: StoredShx;
 
-  constructor(private readonly engine: TitleEngine) {
+  constructor(readonly engine: TitleEngine) {
     this.fonts = new StoredShx(engine);
   }
 
@@ -197,9 +197,14 @@ export class TitleSet {
     return (f.titles?.rows ?? []).flatMap((r) => r.cells.flatMap((c) => (f.cells.has(c.at) && !this.held(r, c) ? [{ at: c.at, value: f.cells.get(c.at)! }] : [])));
   }
 
+  /** 표에서 고친 칸의 글인지 */
+  typed(f: TitleFile, at: string): boolean {
+    return f.cells.has(at) || [...f.cells.keys()].some((k) => /[/&=#*]/.test(k) && expandCell({ at: k, value: '' }).some((c) => c.at === at));
+  }
+
   /** 바꿀 곳으로 고른 것들 */
   chosenOf(f: TitleFile): DrawingChange[] {
-    return f.found.filter((c) => !c.why && !f.off.has(c.at) && !f.cells.has(c.at));
+    return f.found.filter((c) => !c.why && !f.off.has(c.at) && !this.typed(f, c.at));
   }
 
   /** 도면 하나에 할 일. 없으면 null */
@@ -223,6 +228,19 @@ export class TitleSet {
       const titles = await this.engine.titles(f.file.name, data, (_, p) => live() && this.at(f, p));
       if (live()) [f.titles, f.state] = [titles, 'read'];
     });
+  }
+
+  /** 자리표가 바뀌었다: 글로 적은 표제란을 다시 읽는다. 고친 칸은 그대로 두되, 없어진 칸의 것은 버린다 */
+  async reread(): Promise<void> {
+    if (this.doing) return;
+    for (const f of this.files) if (f.titles) [f.titles, f.state] = [undefined, 'new'];
+    await this.read();
+    for (const f of this.files) {
+      if (!f.titles) continue;
+      const now = new Set(f.titles.rows.flatMap((r) => r.cells.map((c) => c.at)));
+      for (const at of [...f.cells.keys()]) if (!now.has(at)) f.cells.delete(at);
+    }
+    this.onChange?.(null);
   }
 
   /** 바꿀 곳을 찾는다. 뺀 도면도 찾아 둔다: 나중에 다시 넣어도 빠지지 않게. 파일은 쓰지 않는다 */
@@ -314,7 +332,7 @@ export function titleCsv(rows: readonly GridRow[], tr: (s: string) => string): E
     columns: [...['파일', '배치', '블록', '핸들'].map(tr), ...tags],
     rows: rows.map((r) => {
       const by = new Map(r.row.cells.map((c) => [c.tag, TitleSet.value(r, c)]));
-      return [pathOf(r.file), placeText(r.row, tr), r.row.block, `'${r.row.handle}`, ...tags.map((t) => by.get(t) ?? NONE)];
+      return [pathOf(r.file), placeText(r.row, tr), blockText(r.row.block, tr), `'${r.row.handle}`, ...tags.map((t) => by.get(t) ?? NONE)];
     }),
   };
 }

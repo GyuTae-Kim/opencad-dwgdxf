@@ -6,6 +6,7 @@
  *  - 배치마다 탭의 차례로, 그 안에서는 놓인 차례로. 블록 정의 안에 든 참조(도곽 안의 표제란)는 화면에 나오는 것만, 정의마다 한 줄
  *  - 외부 참조 안의 속성은 읽지 않는다. 그 파일을 넣어야 고칠 수 있다
  *  - 상수 속성 · 필드가 정하는 속성은 보이되 칸에서 고칠 수 없다
+ *  - 속성이 아니라 선과 글로 그린 표제란은 drawntitle.ts가 짐작해 뒤에 붙인다(796차)
  */
 import type { AttribEntity, CadDocument, InsertEntity, ReadWarning } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
@@ -14,7 +15,9 @@ import { slotLines, textSlots } from '../annot/textslots';
 import { blockDisplayName } from '../extract';
 import { isLayoutBlock } from '../session';
 import { constantOf, skipped } from './apply';
-import { placeKey } from './job';
+import { type DrawnPlace, type DrawnSheet, type TitleMap, readDrawn } from './drawntitle';
+import { DRAWN, placeKey } from './job';
+import type { TitleRole } from './titlewords';
 
 export interface TitleCell {
   /** 글 자리(job.ts placeKey) */
@@ -27,8 +30,10 @@ export interface TitleCell {
   many?: true;
   /** 도면에 보이지 않는 속성 */
   hidden?: true;
-  /** 칸에서 고칠 수 없는 까닭: 필드가 정하는 값, 블록 정의의 상수 */
-  hold?: 'field' | 'constant';
+  /** 칸에서 고칠 수 없는 까닭: 필드가 정하는 값, 블록 정의의 상수, 여러 곳에 놓인 블록 안의 글, 글이 없는 칸 */
+  hold?: 'field' | 'constant' | 'shared' | 'blank';
+  /** 글로 적은 표제란의 칸이 무엇인지 */
+  role?: TitleRole;
 }
 
 /** 속성이 든 블록 참조 하나 */
@@ -42,6 +47,8 @@ export interface TitleRow {
   /** 잠긴 도면층에 놓였다 */
   locked: boolean;
   cells: TitleCell[];
+  /** 속성이 아니라 선과 글로 그린 표제란에서 짐작한 것(drawntitle.ts — 796차). 블록 이름은 DRAWN이다 */
+  drawn?: DrawnPlace;
 }
 
 /** 도면 하나에서 읽은 것 */
@@ -49,6 +56,8 @@ export interface TitleSheet {
   rows: TitleRow[];
   /** 부착된 외부 참조의 이름 */
   xrefs: string[];
+  /** 글로 적은 표제란의 칸을 찍을 수 있는 도면들(look일 때) */
+  sheets?: DrawnSheet[];
 }
 
 /** 읽다가 잃은 것이 있다는 경고: 이런 도면을 다시 쓰면 잃은 것이 파일에서도 없어진다. CRC가 다르거나 모르는 종류(그대로 되쓴다)는 아니다 */
@@ -78,8 +87,8 @@ function constants(doc: CadDocument, e: InsertEntity, memo: Map<string, AttribEn
   return had;
 }
 
-/** 일의 양: 모든 객체를 두 번 본다 */
-export function readTitles(doc: CadDocument): TitleSheet {
+/** 일의 양: 모든 객체를 두 번 보고, 글로 적은 표제란을 찾느라 블록 안까지 한 번 더 본다. maps = 사람이 칸을 찍어 둔 자리표 */
+export function readTitles(doc: CadDocument, maps: readonly TitleMap[] = [], look = false): TitleSheet {
   const shown = shownBlocks(doc);
   const memo = new Map<string, AttribEntity[]>();
   const kinds = new Set(['attrib'] as const);
@@ -109,11 +118,15 @@ export function readTitles(doc: CadDocument): TitleSheet {
       rows.push({ place, inBlock, block: blockDisplayName(doc, e), handle: e.handle, locked: !!doc.layers.get(tableKey(e.layer))?.locked, cells });
     }
   }
-  return { rows, xrefs: [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name) };
+  const drawn = readDrawn(doc, maps, look);
+  for (const r of drawn.rows) rows.push(r);
+  return { ...(look ? { sheets: drawn.sheets } : {}), rows, xrefs: [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name) };
 }
 
 /** 표제란으로 볼 만한 블록들(이름의 대문자). sheets = 도면마다의 줄. 짐작이고 사람이 고친다 */
-export function guessTitles(sheets: readonly (readonly TitleRow[])[]): Set<string> {
+export function guessTitles(all: readonly (readonly TitleRow[])[]): Set<string> {
+  const drawn = all.some((rows) => rows.some((r) => r.drawn));
+  const sheets = drawn ? all.map((rows) => rows.filter((r) => !r.drawn)) : all;
   interface Seen {
     /** 이 블록이 있는 도면 */
     in: Set<number>;
@@ -151,6 +164,11 @@ export function guessTitles(sheets: readonly (readonly TitleRow[])[]): Set<strin
     out.add(best[0]);
     for (const t of best[1].tags) tags.add(t);
     for (const i of best[1].in) left.delete(i);
+  }
+  // 글로 적은 표제란은 칸의 이름으로 찾은 것이라 늘 넣는다. 그때 속성이 하나뿐인 블록(문의 이름표)은 표제란이 없어 고른 것이다
+  if (drawn) {
+    for (const k of out) if (by.get(k)!.tags.size < 2) out.delete(k);
+    out.add(DRAWN);
   }
   return out;
 }

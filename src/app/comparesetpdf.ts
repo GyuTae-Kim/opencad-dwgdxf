@@ -6,6 +6,7 @@
  */
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
+import type { DiffWhat } from '../worker/protocol';
 import type { App } from './app';
 import { compareRgb } from './compare-session';
 import { compareSettings } from './compare-vars';
@@ -63,6 +64,8 @@ function listing(r: PairRow, no: number, s: DiffSheet, w: ChangeWords, props: Lo
 }
 
 export interface PdfHooks {
+  /** 결과를 낸 설정 */
+  what: DiffWhat;
   /** 끝낸 도면의 수 */
   onDone(n: number, all: number): void;
   live(): boolean;
@@ -76,7 +79,7 @@ export interface SetPdf {
 }
 
 /** 멈추면 null */
-export async function comparePdf(app: App, engine: Engine, all: readonly PairRow[], { onDone, live }: PdfHooks): Promise<SetPdf | null> {
+export async function comparePdf(app: App, engine: Engine, all: readonly PairRow[], { what, onDone, live }: PdfHooks): Promise<SetPdf | null> {
   const rows = [...all].sort(byChanges);
   const changed = rows.filter((r) => outcomeOf(r) === 'changed');
   const props = compareSettings(null);
@@ -94,7 +97,7 @@ export async function comparePdf(app: App, engine: Engine, all: readonly PairRow
     try {
       const [before, after] = [{ name: r.before!.name, data: await r.before!.arrayBuffer() }, { name: r.after!.name, data: await r.after!.arrayBuffer() }];
       if (!live()) return null;
-      const sheets = await engine.diffSheets(before, after, props.props, PICTURE);
+      const sheets = await engine.diffSheets(before, after, what, PICTURE);
       const w = wordsFor(r.diff!, word);
       const start = pdf.pages;
       for (const s of sheets) {

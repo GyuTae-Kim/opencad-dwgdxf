@@ -374,7 +374,7 @@ export function openBatch(app: App): void {
         () => ({ block: '', tag: '', value: '' }),
         (r) => [field('블록 이름', r.block, (v) => (r.block = v), { list: 'bt-blocks' }), field('태그', r.tag, (v) => (r.tag = v), { list: 'bt-tags' }), field('새 값', r.value, (v) => (r.value = v))],
       ),
-      h('p', { class: 'bt-hint' }, '블록 이름을 비우면 모든 블록에서 그 태그를 바꿉니다. 문자 찾아 바꾸기보다 먼저 합니다.'),
+      h('p', { class: 'bt-hint' }, '블록 이름을 비우면 모든 블록에서 그 태그를 바꿉니다. 글로 적은 표제란에서는 칸의 이름을 태그로 봅니다(짐작 — 「바뀔 문자 보기」로 확인하십시오). 문자 찾아 바꾸기보다 먼저 합니다.'),
       hints('bt-blocks', defs.map((x) => x.block)),
       hints('bt-tags', defs.map((x) => x.tag)),
     ),

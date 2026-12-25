@@ -83,6 +83,9 @@ export interface CompareBarSession {
   readonly settings: CompareSettings;
   /** 비교하는 도면(설정 창의 도면 변수를 이 도면에 — 641차; 없으면 활성 도면) */
   readonly st?: DocState;
+  /** 도면 변수와 상관없이 해치를 보는 중(여러 도면 비교에서 열었다)과, 그것을 그만두는 것 */
+  readonly withHatch?: boolean;
+  leaveHatch?(): void;
 }
 
 /** 도구막대 문구·추가 설정(외부 참조 비교) */
@@ -260,8 +263,8 @@ export class CompareToolbar {
     textCb.checked = s.text;
     textCb.addEventListener('change', () => set({ COMPARETEXT: textCb.checked ? 1 : 0 }));
     const hatchCb = h('input', { type: 'checkbox', 'aria-label': '해치' }) as HTMLInputElement;
-    hatchCb.checked = s.hatch;
-    hatchCb.addEventListener('change', () => set({ COMPAREHATCH: hatchCb.checked ? 1 : 0 }));
+    hatchCb.checked = s.hatch || !!this.session.withHatch;
+    hatchCb.addEventListener('change', () => (!hatchCb.checked && !s.hatch ? this.session.leaveHatch?.() : set({ COMPAREHATCH: hatchCb.checked ? 1 : 0 })));
     // 값이 바뀌면 창을 통째로 다시 채운다 — 초점이 창 안 칸에 있었으면 같은 자리 새 칸으로 잇는다(453차: 전에는 여백 막대·허용 오차를 키로 한 걸음
     // 옮기면 초점이 문서로 빠져 다음 화살표·PageUp·Home이 듣지 않았다). 초점이 창 밖이면(◀▶·명령으로 바뀜) 그대로
     const ctls = () => [...pop.querySelectorAll<HTMLElement>('input,button')];
