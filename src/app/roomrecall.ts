@@ -21,7 +21,7 @@ import { type KeptList, type KeptRoom, type Past, STAY, type Shift, keptLists, k
 import { type Field, Ground, type Group, groupsOf, loneOf, mirroredOf, partsOf, sameName } from './roomparts';
 import { type NowRoom, facing, judge, nameKey, overlap, planOf, sameShape, sameSize, shapeOf, shiftBox, shiftPt } from './roompast';
 import { SHEET_WORDS, deepPoints, pickName, twinsOf, unitsOf, within } from './rooms';
-import { isNoFinish, scaled, scaledFinish } from './roomfinish';
+import { type Settled, isNoFinish, scaled, scaledFinish } from './roomfinish';
 import { type RoomRule, isPlain, plainRule, ruleKey, scopeOf } from './roomrule';
 import { type PlacedText, textsIn } from './roomtext';
 import { type Seen, type Turned, findTurn, spread } from './roomturn';
@@ -454,6 +454,9 @@ export async function findKept(rooms: Rooms, l: RoomList): Promise<Offer | null>
 }
 
 /** 간직한 목록의 방들을 지금 도면으로 다시 잰다. 제자리에서 모두 같으면 true */
+/** 사용자가 정한 자리들을 지금 도면의 자리로. 그 자리가 달라졌으면 재면서 버린다(roomfinish.ts의 settle) */
+const carried = ({ said }: KeptRoom, t: Shift): Settled[] => said.map((q) => ({ ...q, a: shiftPt(t, q.a), b: shiftPt(t, q.b) }));
+
 export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lost, groups }: Offer): Promise<boolean> {
   const { st } = l;
   /** 묻는 동안 누른 방 */
@@ -481,7 +484,7 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
   const rows = rec.rooms.map((k) => {
     const r = rooms.blank(k.uid, shiftPt(ways.get(k)!, k.seed), shiftBox(ways.get(k)!, k.box));
     const out = k.isle ?? l.rule.isles;
-    Object.assign(r, { name: k.name, typed: k.typed, isle: k.isle, vp: vpOf(st, k.vp), drawn: k.drawn, out, raw: k.raw * s2, isles: { n: k.isles.n, a: k.isles.a * s2 }, full: k.full * to.s, rim: k.rim * to.s, tall: scaled(k.tall, to.s) });
+    Object.assign(r, { name: k.name, typed: k.typed, isle: k.isle, vp: vpOf(st, k.vp), drawn: k.drawn, out, raw: k.raw * s2, isles: { n: k.isles.n, a: k.isles.a * s2 }, full: k.full * to.s, rim: k.rim * to.s, tall: scaled(k.tall, to.s), said: carried(k, ways.get(k)!) });
     [r.a, r.per] = out ? [r.raw, r.full] : [r.raw + r.isles.a, r.rim];
     const e = k.note && st.doc.entityIndex.get(k.note.handle);
     if (e?.type === 'MTEXT' && (e as { text?: string }).text === k.note!.text) l.notes.set(r.id, { handle: e.handle, named: k.note!.named });
@@ -511,7 +514,7 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
       await pause();
       if (l.past !== past || !st.scenes.get(space)) return false;
       const box = shiftBox(t, k.box);
-      Object.assign(rows[i]!, { seed: shiftPt(t, k.seed), box, cover: box });
+      Object.assign(rows[i]!, { seed: shiftPt(t, k.seed), box, cover: box, said: carried(k, t) });
       hits[i] = locate(rooms, l, rows[i]!, k, t);
     }
     ways = next;

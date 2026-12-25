@@ -10,7 +10,8 @@ import { readHeight } from '../../src/app/roomfin-ui';
 import { keptLists } from '../../src/app/roomkeep';
 import { settle } from '../polish/real-app';
 import { type Cell, HOUSE as ROOMS, desk, draw, reopen } from './roomdesk';
-import { HOUSE, type Home, bytesOf, drawHouse, listOf, open, panel, press, run, start } from './roomplan';
+import { MODEL_SPACE } from '../../src/core/model';
+import { HOUSE, type Home, bytesOf, drawHouse, line, listOf, open, panel, press, put as add, run, start } from './roomplan';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
 vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
@@ -88,11 +89,71 @@ describe('판', () => {
     await run(h, 'ROOMAREAS', 'C');
     const [head, first, second, last] = new TextDecoder().decode(await bytesOf(h.files[0]!.blob)).split('\r\n').map((s) => s.split(',').slice(7).join());
     expect([head, first, second, last]).toEqual([
-      '걸레받이 (mm),걸레받이 (m),문 폭 (개수),문 폭 (mm),트인 데 폭 (개수),트인 데 폭 (mm),창 폭 (개수),창 폭 (mm),모르는 자리 폭(빼지 않음) (개수),모르는 자리 폭(빼지 않음) (mm),"천장 높이 (넣은 값, mm)","문 높이 (넣은 값, mm)","창 높이 (넣은 값, mm)",벽면적 (mm²),벽면적 (m²),넣지 않은 안쪽 도형',
-      '20000,20,0,0,0,0,0,0,0,0,2400,2100,,48000000,48,0',
-      '11100,11.1,1,900,0,0,0,0,0,0,2400,2100,,26910000,26.91,0',
-      '31100,31.1,1,900,0,0,0,0,0,0,,2100,,74910000,74.91,0',
+      '걸레받이 (mm),걸레받이 (m),문 폭 (개수),문 폭 (mm),트인 데 폭 (개수),트인 데 폭 (mm),창 폭 (개수),창 폭 (mm),모르는 자리 폭(빼지 않음) (개수),모르는 자리 폭(빼지 않음) (mm),"천장 높이 (넣은 값, mm)","문 높이 (넣은 값, mm)","창 높이 (넣은 값, mm)",벽면적 (mm²),벽면적 (m²),넣지 않은 안쪽 도형,정한 값 (mm),확실하지 않음',
+      '20000,20,0,0,0,0,0,0,0,0,2400,2100,,48000000,48,0,,',
+      '11100,11.1,1,900,0,0,0,0,0,0,2400,2100,,26910000,26.91,0,,',
+      '31100,31.1,1,900,0,0,0,0,0,0,,2100,,74910000,74.91,0,,',
     ]);
+  });
+});
+
+describe('모르는 자리를 눌러 정하기', () => {
+  let h: Home;
+  beforeEach(async () => {
+    // 두 줄 벽의 방 6000 × 4000(둘레 20000): 아래 벽의 1000 ~ 2800과 3600 ~ 4500이 안쪽 줄 하나로 막혔다
+    h = await open((d) => {
+      const [holes, cut] = [[1000, 2800, 3600, 4500], (y: number, a: number, b: number) => [[a, 1000], [2800, 3600], [4500, b]].map(([p, q]) => line(p!, y, q!, y))];
+      add(d, MODEL_SPACE, line(0, 0, 0, 4000), line(0, 4000, 6000, 4000), line(6000, 4000, 6000, 0), line(-200, -200, -200, 4200), line(-200, 4200, 6200, 4200), line(6200, 4200, 6200, -200));
+      add(d, MODEL_SPACE, ...cut(0, 0, 6000), ...cut(-200, -200, 6200), ...holes.map((x) => line(x, 0, x, -200)), line(1000, 0, 2800, 0), line(3600, 0, 4500, 0));
+    });
+    await start(h);
+    await press(h, { x: 3000, y: 2000 });
+    h.rooms.setFinish(listOf(h), { on: true, tall: 2400, door: 2100, window: 1200 });
+    await h.rooms.fresh(listOf(h));
+  });
+  afterEach(() => document.body.replaceChildren());
+  const line1 = (): string => $('.rm-row .fin')[0]!.firstElementChild!.textContent!;
+  const ask = (): string => $('.rm-ask')[0]?.textContent ?? '';
+  const pick = (label: string): void => $('.rm-ask button').find((b) => b.textContent === label)!.click();
+
+  it('줄의 글을 누르면 한 자리씩 묻고, 정하면 다음 자리로 넘어간다. 표와 CSV에는 정한 값이라고 적는다', async () => {
+    h.app.cancel();
+    await settle();
+    const seen = [line1(), ask()];
+    $('.rm-row .fin .set')[0]!.click();
+    seen.push(ask(), String(document.activeElement === $('.rm-ask button')[0]));
+    pick('창문');
+    seen.push(line1(), ask());
+    pick('문');
+    // 다 정했으면 닫고 초점은 그 줄에 남는다
+    seen.push(line1(), ask(), document.activeElement!.textContent!);
+    expect(seen).toEqual([
+      '걸레받이 20.00 m · 벽면적 48.00 m² · 문인지 창인지 모를 2곳(1.80 m, 0.90 m)은 빼지 않음', '',
+      '모르는 자리 1/2 · 폭 1.80 m문창문트인 데벽(빼지 않음)다음 자리닫기', 'true',
+      '걸레받이 20.00 m · 벽면적 45.84 m² · 창 1곳(1.80 m) · 문인지 창인지 모를 1곳(0.90 m)은 빼지 않음 · 정한 값 1곳(창문 1.80 m)',
+      '모르는 자리 2/2 · 폭 0.90 m문창문트인 데벽(빼지 않음)다음 자리닫기',
+      '걸레받이 19.10 m · 벽면적 43.95 m² · 문 1곳(0.90 m)을 뺌 · 창 1곳(1.80 m) · 정한 값 2곳(창문 1.80 m, 문 0.90 m)', '', '정한 값 2곳(창문 1.80 m, 문 0.90 m)',
+    ]);
+    await run(h, 'ROOMAREAS', 'C');
+    const last = new TextDecoder().decode(await bytesOf(h.files[0]!.blob)).split('\r\n')[1]!;
+    await start(h, 'T');
+    await press(h, { x: 0, y: -4000 });
+    const { data } = readTable(h.doc.entityIndex.get(listOf(h).table!.handle) as TableEntity, h.doc)!;
+    expect([last.split(',').at(-2), data.cells[2 * data.cols + data.cols - 1]!.text.replace(/\s+/g, ' ')]).toEqual(['창문 1800 + 문 900', '문 폭: 0.90 m / 창 폭: 1.80 m / 정한 값: 창문 1.80 m, 문 0.90 m']);
+    // 고쳐서 다시 모르는 자리로
+    $('.rm-row .fin .set')[0]!.click();
+    pick('다시 모름으로');
+    expect(line1()).toContain('문인지 창인지 모를 1곳(1.80 m)은 빼지 않음 · 정한 값 1곳(문 0.90 m)');
+  });
+  it('방을 누르는 동안에는 도면의 붉은 점선을 눌러도 묻는다. 손가락은 더 멀어도 닿고, Esc는 묻는 칸만 닫는다', async () => {
+    // 화면의 한 점은 50 mm다
+    const at = async (y: number, more: object = {}): Promise<unknown[]> => {
+      const out = await press(h, { x: 4000, y }, more);
+      return [ask().split('문')[0], out.some((s) => s.includes('모르는 자리입니다')), listOf(h).rooms.length];
+    };
+    const [far, touch] = [await at(700), await at(700, { pointerType: 'touch' })];
+    $('.rm-ask button')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect([far, touch, ask(), $('.rm-panel').length, !!h.app.busyCommand, await at(300)]).toEqual([['', false, 1], ['모르는 자리 2/2 · 폭 0.90 m', true, 1], '', 0, true, ['모르는 자리 2/2 · 폭 0.90 m', true, 1]]);
   });
 });
 

@@ -32,7 +32,7 @@ describe('파일 이름의 판 표시', () => {
 
 const kept = (id: string, time: number, name = `${id}.dwg`, fill = 0): KeptList => ({
   id, name, time, mark: '', space: MODEL_SPACE, layout: '', ins: 4, unit: null, rule: plainRule(), bounds: null, table: null, past: null, finish: noFinish(),
-  rooms: [{ uid: `${id}-1`, name: '가'.repeat(fill), typed: true, isle: null, sure: false, loose: false, vp: null, drawn: '', text: null, seed: { x: 1, y: 2 }, spots: [], ok: true, raw: 5, isles: { n: 0, a: 0 }, full: 9, rim: 9, box: { minX: 0, minY: 0, maxX: 2, maxY: 2.5 }, note: null, tall: null }],
+  rooms: [{ uid: `${id}-1`, name: '가'.repeat(fill), typed: true, isle: null, sure: false, loose: false, vp: null, drawn: '', text: null, seed: { x: 1, y: 2 }, spots: [], ok: true, raw: 5, isles: { n: 0, a: 0 }, full: 9, rim: 9, box: { minX: 0, minY: 0, maxX: 2, maxY: 2.5 }, note: null, tall: null, said: [] }],
 });
 const stored = (): { lists: Record<string, unknown>[] } => JSON.parse(localStorage.getItem(ROOMS_KEY)!) as never;
 

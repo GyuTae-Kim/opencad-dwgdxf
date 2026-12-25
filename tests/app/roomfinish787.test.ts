@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest';
 import { type CadDocument, type Entity, MODEL_SPACE, entityDefaults, tableKey } from '../../src/core/model';
 import { packLw } from '../../src/core/lwpoly';
 import { createNewDocument } from '../../src/core/newdoc';
-import { isWallName, saysOf } from '../../src/edit/hatch/doorways';
+import { isWallName, saysOf, waysOf } from '../../src/edit/hatch/doorways';
 import type { RoomRule } from '../../src/app/roomrule';
 import { H, define, insertOf, put } from './nestmodel';
-import { desk } from './roomdesk';
+import { type Choice, spotsIn } from '../../src/app/roomfinish';
+import { desk, reopen } from './roomdesk';
 
 type XY = readonly [number, number];
 type Draw = Entity[];
@@ -47,6 +48,8 @@ interface Seen {
   window: number[];
   unsure: number[];
   loose: number;
+  /** 둘레가 문짝이나 벽 속을 따라가 확실하지 않다고 하는지 */
+  odd: boolean;
 }
 /** 방 한가운데 위쪽을 눌러 찾은 것 */
 function look(ents: Draw, { rule = {}, prep = () => {}, k = 1, ins = 4, p = [3000, 2500] }: { rule?: Partial<RoomRule>; prep?: (d: CadDocument) => void; k?: number; ins?: number; p?: XY } = {}) {
@@ -65,9 +68,9 @@ function find(ents: Draw, how: Parameters<typeof look>[1] = {}): Seen {
   const { rooms, l, r } = look(ents, how);
   const mm = (v: number): number => Math.round(v / (how?.k ?? 1));
   const of = (kind: string): number[] => r.walls!.ways.filter((w) => w.kind === kind).map((w) => mm(w.w)).sort((a, b) => a - b);
-  return { skirt: mm(rooms.quantity(l, r)!.skirt), door: of('door'), open: of('open'), window: of('window'), unsure: of('unsure'), loose: r.walls!.loose.n };
+  return { skirt: mm(rooms.quantity(l, r)!.skirt), door: of('door'), open: of('open'), window: of('window'), unsure: of('unsure'), loose: r.walls!.loose.n, odd: ((r.walls as { odd?: unknown[] }).odd ?? []).length > 0 };
 }
-const none: Seen = { skirt: 14000, door: [], open: [], window: [], unsure: [], loose: 0 };
+const none: Seen = { skirt: 14000, door: [], open: [], window: [], unsure: [], loose: 0, odd: false };
 /** 어긋난 것만 모아 한 번에 본다 */
 function same(table: Record<string, [Draw, Partial<Seen>, Parameters<typeof look>[1]?]>): void {
   const wrong = Object.entries(table).flatMap(([name, [ents, want, how]]) => {
@@ -143,7 +146,47 @@ describe('창은 걸레받이에 남고, 모르는 것은 빼지 않고 말한�
   });
 });
 
+describe('구석에 붙은 것과 가려진 것', () => {
+  it('구석까지 벽이 거의 남지 않은 창도, 벽 하나를 다 차지한 창도 말한다', () => {
+    const [near, touch]: XY[] = [[50, 1850], [0, 1800]];
+    same({
+      '50 떨어진 안쪽 줄': [[...room([near]), ...rows(...near, [0])], { unsure: [1800] }],
+      '구석에 닿은 두 면과 유리': [[...room([touch], { capped: false }), ...rows(...touch, [0, -100, -200])], { window: [1800] }],
+      '50 떨어진 두 면과 유리': [[...room([near]), ...rows(...near, [0, -100, -200])], { window: [1800] }],
+      // 벽 전체에 유리의 줄이 있으면 마감선일 수도 있다
+      '벽 하나를 다 차지한 창': [[...room([[0, 4000]]), ...rows(0, 4000, [0, -100, -200])], { unsure: [4000] }],
+    });
+  });
+  it('구석에 달아 옆벽에 붙여 연 두꺼운 문짝도 문이다. 그 문짝이 옆벽의 창을 가렸으면 확실하지 않다', () => {
+    const door: Draw = [box(0, 0, 40, 900), arc([0, 0], 900, 0, 90)];
+    const side = (...left: XY[]): Draw => [...rows(900, 4000, [0]), path([[4000, 0], [4000, 3000], [0, 3000]], '0', false), ...left.map(([a, b]) => L([0, a], [0, b]))];
+    same({
+      '두꺼운 문짝': [[...side([0, 3000]), ...door], { skirt: 13100, door: [900] }],
+      // 옆벽의 네모난 창 600 ~ 1500이 문짝 뒤에서 시작한다
+      '가려진 창': [[...side([0, 600], [1500, 3000]), box(-50, 600, 50, 1500), ...door], { ...find([...side([0, 600], [1500, 3000]), box(-50, 600, 50, 1500), ...door]), odd: true }],
+    });
+  });
+  it('옆벽과 나란히 열린 문짝을 벽 끝으로 보고 막은 방과, 벽 속까지 붙은 둘레는 확실하지 않다', () => {
+    const through = (...all: XY[]) => all.map(([x, y], i) => ({ k: 'line' as const, a: { x, y }, b: { x: all[(i + 1) % all.length]![0], y: all[(i + 1) % all.length]![1] } }));
+    const ring = (a: number, b: number, c: number, d: number) => through([a, b], [c, b], [c, d], [a, d]);
+    const [inner, outer] = [ring(0, 0, 4000, 3000), ring(-200, -200, 4200, 3200)];
+    const odd = (loop: typeof inner, ink: typeof inner, bars: { x: number; y: number }[][] = []): boolean => waysOf(loop, ink.map((pc) => ({ pc, says: null })), { bars }, 400).odd.length > 0;
+    // 한 줄 벽의 문 300 ~ 1300에서 왼쪽 경첩의 문짝이 왼쪽 벽과 나란히 열렸다
+    const leaf = through([300, 0], [1300, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 1000], [300, 1000]);
+    expect([odd(leaf, [...leaf, ...through([0, 0], [0, 1000]), ...through([0, 0], [300, 0])], [[{ x: 0, y: 1000 }, { x: 300, y: 1000 }]]), odd(inner, [...inner, ...outer]), odd(outer, [...inner, ...outer])]).toEqual([true, false, true]);
+  });
+});
+
 describe('문이 아닌 것은 벽 그대로다', () => {
+  it('구석의 기둥과 가구 곁의 벽, 벽 뒤에 붙은 옆방의 가구는 들어간 자리가 아니다', () => {
+    same({
+      '구석의 기둥': [[...room(), box(0, 0, 400, 400)], {}],
+      '한 줄 벽의 기둥': [[...room([], { thick: 0 }), box(0, 0, 400, 400)], {}],
+      '구석의 가구와 문': [[...room([HOLE]), ...outward(1000, 900), box(3400, 0, 4000, 300)], { skirt: 13100, door: [900] }],
+      '옆방의 가구': [[...room(), box(3700, -500, 4000, -200)], {}],
+      '한 줄 벽 너머의 가구': [[...room([], { thick: 0 }), box(3700, -300, 4000, 0)], {}],
+    });
+  });
   it('덧기둥 · 벽감 · 붙박이 가구 · 둥근 구석 · 부채꼴 · 벽 속의 마감선 · 옆방의 가구', () => {
     same({
       // 벽에서 300 나온 기둥: 양옆이 더 든다
@@ -205,4 +248,55 @@ it('이름은 낱말로 떼어 읽는다', () => {
   expect(says).toEqual({ 'A-DOOR': 'door', D900: null, 문: 'door', 현관문: 'door', 창문: 'window', 창: 'window', 'A-WIN-FRAME': 'window', GLAZING: 'window', 창호: 'either', DOOR_WINDOW: 'either', 문자: null, 창고: null, 방문자: null, WINDING: null, 'XREF|DOOR': 'door', 门: 'door', 窗: 'window', ドア: 'door' });
   expect(['WALL', 'A-COLS', '기둥', '벽체', 'COL', 'COLOR', '벽지', '가구'].map(isWallName)).toEqual([true, true, true, true, true, false, false, false]);
   expect(tableKey('door')).toBe('DOOR');
+});
+
+describe('모르는 자리를 정한다', () => {
+  /** 방 하나를 LINE으로: 아래 벽의 1000 ~ 2800이 줄 하나로 막혔다. s = 크기, x = 옮긴 거리, from = 그 자리의 왼쪽 끝, more = 더 그은 줄의 깊이 */
+  const plan = (s = 1, x = 0, from = 1000, more: number[] = []): CadDocument => {
+    const doc = createNewDocument('metric');
+    const at = ([a, b]: XY): XY => [(a + x) * s, b * s];
+    const all: [XY, XY][] = [
+      [[0, 0], [0, 3000]], [[0, 3000], [4000, 3000]], [[4000, 3000], [4000, 0]], [[-200, -200], [-200, 3200]], [[-200, 3200], [4200, 3200]], [[4200, 3200], [4200, -200]],
+      ...[0, -200].flatMap((y): [XY, XY][] => [[[y, y], [from, y]], [[2800, y], [4000 - y, y]]]), [[from, 0], [from, -200]], [[2800, 0], [2800, -200]], ...[0, ...more].map((y): [XY, XY] => [[from, y], [2800, y]]),
+    ];
+    put(doc, ...all.map(([a, b]) => L(at(a), at(b))));
+    return doc;
+  };
+  const press = async (doc: CadDocument) => {
+    const { rooms, l } = desk(doc, '평면도.dwg');
+    l.finish = { on: true, tall: 2400, door: 2100, window: 1200 };
+    const got = rooms.add(l, { space: MODEL_SPACE, vp: '', p: { x: 2000, y: 1500 }, px: 20, view: [-6000, -4500, 12000, 9500], to: (v: unknown) => v } as never) as { room: { id: number } };
+    await rooms.fresh(l);
+    return { rooms, l, id: got.room.id };
+  };
+  it('문 · 창 · 트인 데 · 벽으로 정하면 그대로 셈하고, 되돌리면 다시 모르는 자리다', async () => {
+    const { rooms, l, id } = await press(plan());
+    const r = rooms.find(l, id)!;
+    const told = (as: Choice | null): unknown[] => {
+      rooms.settle(l, id, spotsIn(r.walls!)[0]!, as);
+      const [row] = rooms.rows(l);
+      const q = rooms.quantity(l, r)!;
+      return [as, Math.round(q.skirt), Math.round(q.wall! / 1e3), row!.fin!.unsure.length, row!.fin!.said.map((s) => `${s.as} ${Math.round(s.w)}`).join()];
+    };
+    expect((['door', 'window', 'open', 'wall', null] as const).map(told)).toEqual([
+      // 둘레 14000, 높이 2400, 문은 1800 × 2100, 창은 1800 × 1200
+      ['door', 12200, 29820, 0, 'door 1800'], ['window', 14000, 31440, 0, 'window 1800'], ['open', 12200, 29820, 0, 'open 1800'], ['wall', 14000, 33600, 0, 'wall 1800'], [null, 14000, 33600, 1, ''],
+    ]);
+  });
+  it('간직한 목록에 남고, 새 판의 그 자리가 그대로면 따라가고 달라졌으면 다시 묻는다', async () => {
+    const { rooms, l, id } = await press(plan());
+    rooms.settle(l, id, spotsIn(rooms.find(l, id)!.walls!)[0]!, 'window');
+    await rooms.fresh(l);
+    rooms.keep(l);
+    const after = async (doc: CadDocument, way = {}): Promise<string> => {
+      const now = await reopen(doc, way);
+      await now.rooms.fresh(now.l);
+      return now.l.rooms.flatMap((r) => spotsIn(r.walls!).map((w) => w.kind)).join();
+    };
+    expect([
+      await after(plan()), await after(plan(1, 7000)), await after(plan(0.001), { s: 0.001, units: 6 }),
+      // 창의 폭이 달라졌다 / 폭은 같고 줄이 하나 늘었다
+      await after(plan(1, 0, 1300)), await after(plan(1, 0, 1000, [-60])),
+    ]).toEqual(['window', 'window', 'window', 'unsure', 'unsure']);
+  });
 });

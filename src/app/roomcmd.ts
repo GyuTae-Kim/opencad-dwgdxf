@@ -16,7 +16,7 @@ import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { blockStamp } from '../core/blockstamp';
 import { toCsv } from '../edit/extract';
 import { escapeMText } from '../edit/field/evaluate';
-import { pathLength } from '../edit/geom/curve';
+import { pathLength, pieceNearest } from '../edit/geom/curve';
 import { affinePiece } from '../edit/geom/placed';
 import type { Box } from '../edit/geom/math';
 import { emptyBox, growBox } from '../edit/geom/math';
@@ -36,8 +36,8 @@ import { NOT_KEPT } from './prefstore';
 import { Placed, QuickLook, type Region, guessCap, insideOf, ringOf } from './quickmeasure';
 import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
-import type { WayKind } from '../edit/hatch/doorways';
-import { type Finish, type Quantity, type Walls, noFinish, quantityOf, wallsOf, waysIn } from './roomfinish';
+import type { Way, WayKind } from '../edit/hatch/doorways';
+import { type Choice, type Finish, type Quantity, type Settled, type Walls, noFinish, quantityOf, saidIn, sameSpot, settle, spotsIn, wallsOf, waysIn } from './roomfinish';
 import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, keptLists, markOf, newUid, packList, putList, sameFile, shiftOf, sliced } from './roomkeep';
 import { RoomPanel, wayNote, wayTexts } from './roompanel';
 import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
@@ -104,6 +104,8 @@ export interface Room extends NowRoom {
   inside: (p: Pt) => boolean;
   /** 이 방만의 천장 높이(도면 단위 — 787차). null이면 목록의 높이 */
   tall: number | null;
+  /** 문인지 창인지 모르는 자리를 사용자가 정한 것들 */
+  said: Settled[];
   /** 벽에서 찾은 문과 창. 마감 물량을 적을 때만 찾고, 둘레에 객체가 너무 많으면 null */
   walls: Walls | null;
 }
@@ -338,21 +340,22 @@ export class Rooms {
     if (!r.typed) r.name = found?.text ?? '';
     // 믿을 수 없는 넓이는 적지 않는다: 값은 마지막으로 잰 것이 남는다
     if (vague) return;
-    r.walls = l.finish.on ? this.wallsAt(l, m, picker) : null;
+    r.walls = l.finish.on ? this.wallsAt(l, m, picker, r.said) : null;
     [r.raw, r.isles, r.bare] = [a, { n: loops.length - 1, a: isles }, m.bare];
     [r.full, r.rim] = [per, loops.length > 1 ? pathLength({ pieces: loops[0]!, closed: true, z: 0 }) : per];
     [r.a, r.per] = r.out ? [a, per] : [a + isles, r.rim];
   }
 
   /** 잰 자리의 벽에서 문과 창을 찾는다. 벽으로 고르지 않은 도면층의 문짝과 유리도 보고, 끊긴 선은 문이 도는 호만 본다. 객체가 너무 많으면 null */
-  private wallsAt(l: RoomList, { region, box: b }: Measured, picker: Picker): Walls | null {
+  private wallsAt(l: RoomList, { region, box: b }: Measured, picker: Picker, said: readonly Settled[]): Walls | null {
     const { doc, gen } = l.st;
     const { mm } = unitsOf(l.st.units, l.unit, false);
     const cap = mm ? THICK / mm : guessCap(region.a);
     const [w, tall] = [b.maxX - b.minX, b.maxY - b.minY];
     const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
-    const near = look.beside({ x: b.minX + w / 2, y: b.minY + tall / 2 }, Math.max(w, tall) / 2 + 2 * cap);
-    return near && wallsOf(doc, region, near, cap);
+    // 옆방으로 열린 문짝의 끝까지 보아야 그 문이 어느 벽의 것인지 안다
+    const near = look.beside({ x: b.minX + w / 2, y: b.minY + tall / 2 }, Math.max(w, tall) / 2 + 5 * cap);
+    return near && settle(wallsOf(doc, region, near, cap), said);
   }
 
   /** 이 줄의 천장 높이와 마감 물량. 적지 않거나 문과 창을 찾지 못했으면 null */
@@ -364,7 +367,7 @@ export class Rooms {
   private finishOf(l: RoomList, r: Room): RoomFinish | null {
     const q = this.quantity(l, r);
     const widths = (k: WayKind): number[] => waysIn(r.walls!, k).map((x) => x.w);
-    return q && { skirt: q.skirt, wall: q.wall, tall: r.tall ?? l.finish.tall, door: widths('door'), open: widths('open'), window: widths('window'), unsure: widths('unsure'), loose: r.walls!.loose.n };
+    return q && { skirt: q.skirt, wall: q.wall, tall: r.tall ?? l.finish.tall, door: widths('door'), open: widths('open'), window: widths('window'), unsure: widths('unsure'), loose: r.walls!.loose.n, said: saidIn(r.walls!).map((x) => ({ as: x.kind as Choice, w: x.w })), odd: r.walls!.odd.length > 0 };
   }
 
   /** 마감 물량을 켜고 끄거나 높이를 넣는다. 켜면 벽을 다시 본다 */
@@ -381,9 +384,35 @@ export class Rooms {
     this.changed(l);
   }
 
+  /** 문인지 창인지 모르는 자리를 정한다. null이면 다시 모르는 자리로 */
+  settle(l: RoomList, id: number, { a, b, ink }: Way, as: Choice | null): void {
+    const r = this.find(l, id);
+    if (!r?.walls || !ink) return;
+    const { slop } = r.walls;
+    r.said = [...r.said.filter((q) => !sameSpot(q, { a, b }, slop)), ...(as ? [{ a, b, as, ink }] : [])];
+    r.walls = settle(r.walls, r.said);
+    this.changed(l);
+  }
+
+  /** 누른 자리에 보이는 모르거나 정한 자리. 작은 방에서는 방 안을 누른 것이 먼저다 */
+  spotAt(l: RoomList, { p, px, space }: Aim, touch: boolean): { room: Room; way: Way } | null {
+    if (!l.finish.on || l.space !== space) return null;
+    let best: { room: Room; way: Way; d: number } | null = null;
+    for (const room of l.rooms) {
+      if (room.state !== 'ok' || !room.walls) continue;
+      const { minX, minY, maxX, maxY } = room.box;
+      const reach = Math.min((touch ? 22 : 10) * px, 0.2 * Math.min(maxX - minX, maxY - minY));
+      for (const way of spotsIn(room.walls)) {
+        const d = pieceNearest({ k: 'line', a: way.a, b: way.b }, p).d;
+        if (d <= reach && d < (best?.d ?? Infinity)) best = { room, way, d };
+      }
+    }
+    return best;
+  }
+
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false, tall: null, walls: null };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false, tall: null, said: [], walls: null };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -502,6 +531,8 @@ export class Rooms {
         const n = look(seed, { minX: r.box.minX + d.x, minY: r.box.minY + d.y, maxX: r.box.maxX + d.x, maxY: r.box.maxY + d.y });
         if (typeof n === 'string' || !movedBox(r.box, n.box, d) || Math.abs(n.region.a - r.raw) > 1e-6 * r.raw) continue;
         [r.seed, m] = [seed, n];
+        const by = (q: Pt): Pt => ({ x: q.x + d.x, y: q.y + d.y });
+        r.said = r.said.map((q) => ({ ...q, a: by(q.a), b: by(q.b) }));
         break;
       }
     if (typeof m === 'string') r.state = m;
@@ -823,7 +854,7 @@ export class Rooms {
       uid: r.uid, name: r.name, typed: r.typed, isle: r.isle, sure: r.sure, loose, vp: r.vp, drawn: r.drawn,
       text: r.text && { c: { x: (r.text.corners[0]!.x + r.text.corners[2]!.x) / 2, y: (r.text.corners[0]!.y + r.text.corners[2]!.y) / 2 }, h: r.text.h },
       seed: r.seed, spots: spotsOf(r), ok: r.state === 'ok', raw: r.raw, isles: r.isles, full: r.full, rim: r.rim, box: r.cover,
-      note: note && e?.type === 'MTEXT' ? { ...note, text: (e as MTextEntity).text } : null, tall: r.tall,
+      note: note && e?.type === 'MTEXT' ? { ...note, text: (e as MTextEntity).text } : null, tall: r.tall, said: r.said,
     };
   }
 
@@ -851,7 +882,7 @@ export class Rooms {
     const rooms = l.rooms.map((r) => {
       const old = had.get(r.uid);
       if (!old || (!dirty && !this.still(l, old, r))) return this.keptRoom(l, r, dirty);
-      return { ...old, isle: r.isle, sure: r.sure, tall: r.tall, typed: r.typed, name: r.typed ? r.name : old.typed ? old.drawn : old.name };
+      return { ...old, isle: r.isle, sure: r.sure, tall: r.tall, said: r.said, typed: r.typed, name: r.typed ? r.name : old.typed ? old.drawn : old.name };
     });
     const scene = st.scenes.get(l.space);
     const { table } = l;
@@ -1208,6 +1239,13 @@ async function steps(app: App, ctx: CommandContext, rooms: Rooms, l: RoomList, w
     await rooms.fresh(l);
     if (rooms.gone(l, ctx)) return;
     const aim = aimsAt(app, kept, r.point, !!r.touch, undefined, true).at(-1);
+    // 모르는 자리의 붉은 점선을 눌렀으면 방을 더하지 않고 무엇인지 묻는다
+    const spot = aim && rooms.spotAt(l, aim, !!r.touch);
+    if (spot) {
+      rooms.panel.ask(l, spot.room.id, spot.way, true);
+      ctx.print(`${l.rooms.indexOf(spot.room) + 1}번 방의 모르는 자리입니다. 판에서 문 · 창 · 트인 데 · 벽 가운데 하나로 정하십시오.`);
+      continue;
+    }
     const got = aim ? rooms.add(l, aim) : 'open';
     if (got === 'space') ctx.print('목록에는 한 공간의 방만 담습니다. 다른 공간을 재려면 목록을 모두 지우십시오.', 'err');
     else if (typeof got === 'string') ctx.print(WHY[got === 'open' && !isPlain(l.rule) ? 'rule' : got], 'err');

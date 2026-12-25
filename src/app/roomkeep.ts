@@ -10,7 +10,7 @@
 import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
 import { prefGet, prefJson, prefSet, unknownFields, withUnknown } from './prefstore';
-import { type Finish, noFinish } from './roomfinish';
+import { type Choice, type Finish, type Settled, noFinish } from './roomfinish';
 import type { Ends, RoomRule } from './roomrule';
 import type { Pt } from './view';
 
@@ -88,6 +88,8 @@ export interface KeptRoom {
   note: { handle: string; named: boolean; text: string } | null;
   /** 이 방만의 천장 높이(도면 단위 — 787차). 넣지 않았으면 null */
   tall: number | null;
+  /** 문인지 창인지 모르는 자리를 사용자가 정한 것들 */
+  said: Settled[];
 }
 
 /** 견주는 앞 목록 */
@@ -153,12 +155,19 @@ const height = (v: unknown): number | null => (isNum(v) && v > 0 ? v : null);
 const packFinish = ({ on, tall, door, window }: Finish): Raw => ({ ...(on ? { on } : {}), ...(tall === null ? {} : { tall: n(tall) }), ...(door === null ? {} : { door: n(door) }), ...(window === null ? {} : { window: n(window) }) });
 const readFinish = (v: unknown): Finish => (isObj(v) ? { on: v.on === true, tall: height(v.tall), door: height(v.door), window: height(v.window) } : noFinish());
 
+const AS: readonly Choice[] = ['door', 'window', 'open', 'wall'];
+function readSaid(v: unknown): Settled | null {
+  if (!Array.isArray(v)) return null;
+  const [at, as, ink] = [v.slice(0, 4), AS.find((x) => x === v[4]), v.slice(5)];
+  return as && nums(at, 4) && ink.every(isNum) ? { a: pt(at.slice(0, 2)), b: pt(at.slice(2)), as, ink } : null;
+}
+
 function packRoom(r: KeptRoom): Raw {
   return {
     uid: r.uid, name: r.name, at: packPt(r.seed), spots: r.spots.map(packPt), v: [r.raw, r.isles.n, r.isles.a, r.full, r.rim].map(n), box: packBox(r.box),
     ...(r.typed ? { typed: true } : {}), ...(r.isle === null ? {} : { isle: r.isle }), ...(r.sure ? { sure: true } : {}), ...(r.loose ? { loose: true } : {}), ...(r.ok ? {} : { bad: true }),
     ...(r.drawn === r.name ? {} : { drawn: r.drawn }), ...(r.text ? { text: [...packPt(r.text.c), n(r.text.h)] } : {}), ...(r.vp ? { vp: [r.vp.layout, r.vp.handle] } : {}),
-    ...(r.note ? { note: [r.note.handle, r.note.text, r.note.named] } : {}), ...(r.tall === null ? {} : { tall: n(r.tall) }),
+    ...(r.note ? { note: [r.note.handle, r.note.text, r.note.named] } : {}), ...(r.tall === null ? {} : { tall: n(r.tall) }), ...(r.said.length ? { said: r.said.map((q) => [...packPt(q.a), ...packPt(q.b), q.as, ...q.ink.map(n)]) } : {}),
   };
 }
 function readRoom(v: unknown): KeptRoom | null {
@@ -172,7 +181,7 @@ function readRoom(v: unknown): KeptRoom | null {
     seed: pt(v.at), spots: Array.isArray(v.spots) ? v.spots.filter((q) => nums(q, 2)).map(pt) : [],
     ok: v.bad !== true, raw, isles: { n: count, a }, full, rim, box: box(v.box),
     note: Array.isArray(note) && text(note[0]) ? { handle: text(note[0]), text: text(note[1]), named: note[2] === true } : null,
-    tall: height(v.tall),
+    tall: height(v.tall), said: Array.isArray(v.said) ? v.said.flatMap((q) => readSaid(q) ?? []) : [],
   };
 }
 

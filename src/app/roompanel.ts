@@ -12,7 +12,8 @@ import { decimalText } from './datetext';
 import { showFree } from './freerect';
 import { recentTimeLabel } from './recent';
 import type { Room, RoomList, Rooms } from './roomcmd';
-import { FINISH_STYLE, FinishBox, type FinishLine, finishLine, finishMarks, finishSum, renderFinishLine } from './roomfin-ui';
+import type { Way } from '../edit/hatch/doorways';
+import { FINISH_STYLE, FinishBox, type FinishLine, SpotAsk, finishLine, finishMarks, finishSum, renderFinishLine } from './roomfin-ui';
 import { type KeptList, type Shift, dropList } from './roomkeep';
 import { VERDICTS, pastTotals } from './roompast';
 import type { Why } from './roomrecall';
@@ -119,6 +120,8 @@ interface Line {
 }
 
 const own = (text: string, cls?: string): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
+/** 앞의 값을 다른 단위로 적은 것과 그 가운뎃점(after면 앞에): 휴대폰에서 마감 물량을 켜면 감춘다 */
+const raw = (text: string, after: unknown): HTMLElement => h('span', { translate: 'no', class: 'raw' }, after === true ? ` · ${text}` : `${text} · `);
 
 export class RoomPanel {
   private el: HTMLElement | null = null;
@@ -142,6 +145,7 @@ export class RoomPanel {
   private rule!: HTMLButtonElement;
   private set!: RoomSettings;
   private finish!: FinishBox;
+  private spot!: SpotAsk;
 
   constructor(private readonly rooms: Rooms) {}
 
@@ -164,7 +168,10 @@ export class RoomPanel {
     this.acts = h('div', { class: 'rm-acts' });
     this.past = h('div', { class: 'rm-past', role: 'group', 'aria-label': '앞 목록', hidden: true });
     this.finish = new FinishBox(this.rooms);
-    this.body = h('div', { class: 'rm-scroll' }, this.past, this.finish.el, this.listEl);
+    this.spot = new SpotAsk(this.rooms);
+    // 휴대폰에서 방을 보이는 동안에는 판을 낮추고, 줄을 다시 굴리면 도로 편다
+    const wide = (): void => this.el?.classList.remove('rm-looking');
+    this.body = h('div', { class: 'rm-scroll', ontouchmove: wide, onwheel: wide }, this.past, this.finish.el, this.listEl, this.finish.help);
     const el = h(
       'section',
       { class: 'rm-panel', 'aria-label': '방 면적표', hidden: true },
@@ -213,6 +220,19 @@ export class RoomPanel {
     if (inside) (document.activeElement as HTMLElement | null)?.blur();
   }
 
+  /** 문인지 창인지 모르는 자리 하나를 묻는다. 묻는 칸을 그 줄에 편다. here = 도면에서 눌렀다: 이미 보이는 자리라 화면을 옮기지 않는다 */
+  ask(l: RoomList, id: number, way: Way, here = false): void {
+    this.el ??= this.build();
+    this.folded = false;
+    this.set.el.hidden = true;
+    this.spot.open(id, way);
+    if (here) {
+      l.sel = id;
+      this.render(l);
+    } else void this.reveal(l, id);
+    this.spot.begin();
+  }
+
   private setFold(on: boolean): void {
     this.folded = on;
     if (on) this.set.el.hidden = true;
@@ -242,6 +262,7 @@ export class RoomPanel {
       ev.stopPropagation();
       const was = l && line && this.rooms.find(l, line[0])?.name;
       if (this.set.el.contains(t)) this.setOpen(false);
+      else if (l && this.spot.el.contains(t)) this.spot.close(l);
       else if (line && t === line[1].name && line[1].name.value !== was) line[1].name.value = was ?? '';
       else if (this.app.busyCommand) this.app.cancel();
       else this.close();
@@ -256,6 +277,11 @@ export class RoomPanel {
       const to = next && this.lines.get(next.id);
       if (!to) return false;
       const el = [to.no, to.name, to.del, to.fin.el.hidden ? to.no : to.fin.tall][Math.max(col, 0)]!;
+      // 휴대폰에서는 고른 줄의 천장 높이 칸만 보인다
+      if (el === to.fin.tall) {
+        l.sel = next.id;
+        this.render(l);
+      }
       el.focus();
       if (el === to.name || el === to.fin.tall) (el as HTMLInputElement).select();
       return true;
@@ -407,12 +433,14 @@ export class RoomPanel {
       const past = wait ? [] : this.pastParts(l, r, u);
       // 둘레가 이어지지 않으면 끝의 가운뎃점은 뺀다
       if (vague) past.pop();
-      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ...(vague && !past.length ? [] : [' · '])] : []), ...past, ...(vague ? [] : [...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(per.join(' · ')), ...this.parts(l, r, u)])]));
+      q.sub.replaceChildren(...(wait ? ['다시 재는 중입니다'] : [...(bad ? [h('span', { class: 'why' }, this.why(l, r)), ...(vague && !past.length ? [] : [' · '])] : []), ...past, ...(vague ? [] : [...rest.map(raw), '둘레', ' ', own(per[0]!), ...per.slice(1).map((t) => raw(t, true)), ...this.parts(l, r, u)])]));
       renderFinishLine(q.fin, rooms, l, r, u, no, wait);
     });
+    this.spot.render(l, u, (id) => this.lines.get(id)?.fin.el);
+    this.el.classList.toggle('rm-asking', !!this.spot.el.parentElement);
     this.drawPast(l, u, wait);
     // 높이나 이름을 넣는 중이면 그 칸이 보이는 채로 둔다
-    const typing = document.activeElement?.tagName === 'INPUT' && this.body.contains(document.activeElement);
+    const typing = (document.activeElement?.tagName === 'INPUT' && this.body.contains(document.activeElement)) || !!this.spot.el.parentElement;
     if (l.sel !== null && !typing) this.lines.get(l.sel)?.el.scrollIntoView?.({ block: 'nearest' });
     this.drawSum(l, wait);
     const o = app.view.overlay;
@@ -548,7 +576,7 @@ export class RoomPanel {
       const left = l.rooms.length - rows.length;
       this.tellSum(
         `합계 ${rows.length}곳`, ' ', h('b', { translate: 'no' }, big!), ' ',
-        h('span', {}, ...rest.flatMap((t) => [own(t), ' · ']), '둘레', ' ', own(lengthTexts(per, u).join(' · ')), ...(left ? [' · ', h('span', { class: 'why' }, `뺀 줄 ${left}개`)] : []), ...(rooms.doubled(l) ? [' · ', h('span', { class: 'why' }, '안쪽 도형을 빼지 않은 방 안에 다른 줄의 방이 있어 두 번 더했습니다')] : []), ...finishSum(rooms, l, u)),
+        h('span', {}, ...rest.map(raw), h('span', { class: l.finish.on ? 'raw' : '' }, '둘레', ' ', own(lengthTexts(per, u).join(' · '))), ...(left ? [' · ', h('span', { class: 'why' }, `뺀 줄 ${left}개`)] : []), ...(rooms.doubled(l) ? [' · ', h('span', { class: 'why' }, '안쪽 도형을 빼지 않은 방 안에 다른 줄의 방이 있어 두 번 더했습니다')] : []), ...finishSum(rooms, l, u)),
       );
     }
     const old = wait ? { table: false, notes: 0 } : rooms.outdated(l);
@@ -588,6 +616,7 @@ export class RoomPanel {
     const r = this.rooms.find(l, id);
     if (!r || app.active !== st) return;
     l.sel = id;
+    this.el?.classList.add('rm-looking');
     this.render(l);
     const { minX, minY, maxX, maxY } = r.box;
     // 앞 목록에서 온 닫히지 않는 방은 둘레를 모른다
@@ -633,6 +662,7 @@ export class RoomPanel {
       const vx = vp && viewportXf(st.doc, vp);
       shown.push({ to: (p) => p, clip: vx ? outline(vx).map((p) => paperToModelVp(vx, p)) : null });
     } else if (l.space === MODEL_SPACE && !st.isModel) for (const v of layoutXfs(st.doc, st.layoutFor(st.displaySpace))) if (v.k > 0) shown.push({ to: (p) => modelToPaperVp(v, p), clip: outline(v) });
+    const asked = this.spot.now(l)?.way ?? null;
     const trace = (ring: readonly Pt[]): void => {
       for (const [i, p] of ring.entries()) {
         if (i) g.lineTo(p.x, p.y);
@@ -667,7 +697,7 @@ export class RoomPanel {
         g.stroke();
         g.setLineDash([]);
         if (!bad) for (const o of [...r.openings, ...r.jambs]) closed(g, o.map(S), dark ? '#ff6fb5' : '#c2166b');
-        for (const { pts, color } of finishMarks(l, r, dark)) closed(g, pts.map(S), color);
+        for (const { pts, color, wide } of finishMarks(l, r, dark, asked)) closed(g, pts.map(S), color, wide);
         if (!bad || r.state === 'vague') for (const o of r.doubts) closed(g, o.map(S), dark ? '#ff6b6b' : '#d01c1c');
         badge(g, r, String(i + 1), S, g.strokeStyle);
       }
@@ -741,10 +771,10 @@ function diffText(was: number, now: number, u: RoomUnits): string {
 const least = (v: readonly number[]): number => v.reduce((m, x) => Math.min(m, x), Infinity);
 
 /** 어림해 막은 자리와 벽 끝(분홍), 벽인지 알 수 없는 끝(붉은색): 굵은 점선과 두 끝의 가로대. 도면의 선으로 보이지 않게 */
-function closed(g: CanvasRenderingContext2D, pts: readonly Pt[], color: string): void {
+function closed(g: CanvasRenderingContext2D, pts: readonly Pt[], color: string, wide = 3): void {
   const was = g.strokeStyle;
   g.strokeStyle = color;
-  g.lineWidth = 3;
+  g.lineWidth = wide;
   g.setLineDash([5, 3]);
   g.beginPath();
   pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));

@@ -363,8 +363,8 @@ const ARIA_SITES: Record<string, number> = {
   // 777차: 판·목록·설정(778차, 단위 칸이 옮겨 간 자리)·접기·닫기의 이름과 줄마다 번호를 든 이름 셋(「1」 ↔ 「1번 방 보기」 — 보이는 번호가 이름에 든다)
   // 779차 둘 더: 앞 목록의 띠와 고르는 칸(둘 다 「앞 목록」 — 칸에 보이는 글은 고른 값)
   'app/roompanel.ts': 10,
-  // 787차: 마감 물량 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
-  'app/roomfin-ui.ts': 2,
+  // 787차: 마감 물량 묶음과 모르는 자리를 묻는 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
+  'app/roomfin-ui.ts': 3,
   // 778차: 설정 묶음의 이름·도면층 찾기(나머지 칸은 감싼 label이 이름)
   'app/roomset.ts': 2,
   'app/tablecell-palette.ts': 5,
@@ -391,6 +391,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(252);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(253);
   });
 });
