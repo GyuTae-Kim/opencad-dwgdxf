@@ -155,6 +155,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/titleset-ui.ts': 2,
   // 793차 여러 도면 점검: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(위와 같다 — scroll-padding-bottom 110px)
   'src/app/checkset-ui.ts': 1,
+  // 794차 여러 도면 수량: 표의 머리 줄과 줄 이름 열(sticky — scroll-margin-top과 굴리는 칸의 scroll-padding), 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(scroll-padding-bottom 120px)
+  'src/app/qtyset-ui.ts': 2,
   // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)
   // 782차 하나 더: 눕힌 휴대폰에서 통째로 굴러가는 판의 제목 줄(sticky). 그 밑의 칸으로 초점이 가면 제목 줄만큼 비켜 굴린다(scroll-padding-top 50px)
   'src/app/roompanel.ts': 2,
@@ -181,6 +183,8 @@ const STICKY_HEAD: Record<string, { table: string; head: number }> = {
   'thead th': { table: '.lq-table', head: 24.25 },
   // 792차 표제란 표(.ts-table — 줄 이름도 th라 top을 되돌림): 12.5px × 1.5 + 3·3 + 아래 테두리 1
   '.ts-table th': { table: '.ts-table', head: 25.75 },
+  // 794차 여러 도면 수량의 표(.qs-table — 위와 같은 꼴): 한 줄이면 12.5px × 1.5 + 2·2 + 아래 테두리 1. 단위와 긴 이름으로 두세 줄이 되면 굴리는 칸의 scroll-padding 62px가 더 비킨다
+  '.qs-table th': { table: '.qs-table', head: 23.75 },
 };
 
 describe('가) 떠 있는 칸 표(styles.css·.ts 안 CSS)', () => {

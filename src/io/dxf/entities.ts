@@ -51,7 +51,7 @@ import type { PolyAccum } from '../../core/polyverts';
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../core/hatchedges';
 import { EMPTY_F64, f64Of } from '../../core/f64pool';
 import { ACI_RGB, nearestAci, rawColorToCad } from '../../core/color';
-import { viewportShadePlotOf } from '../../core/finalize';
+import { gridMajorRead, ucsElevationOf, ucsOrthoRead, viewportShadePlotOf } from '../../core/finalize';
 import { decodeCadEscapes } from '../../core/codepage';
 import type { DxfRecord, TagValue } from './records';
 import { DEG, Tags, handle, hexToBytes, int, name, num, parseColor, parseDimOverrides, parseXData, plain, readLighting, str } from './tagutil';
@@ -1610,6 +1610,12 @@ function viewport(c: Common): ViewportEntity {
   if (shade) e.shadePlotMode = shade;
   const lighting = readLighting(t);
   if (lighting) e.lighting = lighting;
+  const major = t.has(61) ? gridMajorRead(t.int(61)) : undefined;
+  if (major) e.gridMajor = major;
+  const ortho = ucsOrthoRead(t.int(79));
+  if (ortho) e.ucsOrtho = ortho;
+  const elevation = ucsElevationOf(t.num(146));
+  if (elevation) e.ucsElevation = elevation;
   // R12는 보기 정보(12·45 등)를 쓰지 않고 ACAD 확장 자료 "MVIEW"에 둔다. 동결 도면층은 이름이다
   if (!t.has(12) && !t.has(45)) applyMviewXData(e, (v) => v);
   return e;

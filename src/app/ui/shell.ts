@@ -793,6 +793,8 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           { cmd: 'DWGCONVERT', label: '여러 도면 바꾸기', icon: 'copy', tip: '도면 여럿의 버전 · 문자 · 속성을 한꺼번에 바꾸거나 PDF로 (DWGCONVERT)' },
           { cmd: 'TITLESET', label: '여러 도면 표제란 고치기', icon: 'list', tip: '도면 여럿의 표제란 속성과 문자를 한 표에서 고쳐 새 파일로 (TITLESET)' },
           { cmd: 'CHECKSET', label: '여러 도면 점검', icon: 'find', tip: '내보내기 전에 도면 여럿의 치수 · 표제란 · 축척 · 참조 · 뷰포트를 한꺼번에 점검 (CHECKSET)' },
+          { cmd: 'QTYSET', label: '여러 도면 수량', icon: 'table', tip: '도면 여럿의 블록 · 길이 · 넓이 · 문자를 한 표로 세기 (QTYSET)' },
+          { cmd: 'SHEETLIST', label: '도면 목록표', icon: 'list', tip: '도면 여럿의 표제란에서 번호 · 이름 · 개정 · 축척을 모아 목록표로 (SHEETLIST)' },
         ],
         cols: [
           [
@@ -1329,6 +1331,8 @@ export class Shell implements UiHooks {
         { label: '여러 도면 바꾸기…', icon: 'copy', run: () => void app.run('DWGCONVERT') },
         { label: '여러 도면 표제란 고치기…', icon: 'list', run: () => void app.run('TITLESET') },
         { label: '여러 도면 점검…', icon: 'find', run: () => void app.run('CHECKSET') },
+        { label: '여러 도면 수량…', icon: 'table', run: () => void app.run('QTYSET') },
+        { label: '도면 목록표…', icon: 'list', run: () => void app.run('SHEETLIST') },
         { label: '여러 도면 비교…', icon: 'layers', run: () => void app.run('COMPARESET') },
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },

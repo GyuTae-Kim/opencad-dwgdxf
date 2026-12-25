@@ -54,6 +54,7 @@ const ALLOWED: readonly (readonly [string, string, number, string])[] = [
   ['src/app/app.ts', "openErrorInfo(e instanceof EngineError ? e.code : 'internal', e instanceof Error ? e.message : String(e))", 1, '열기 오류 안내로 넘김 — openErrorInfo가 rawMark로 감쌈'],
   ['src/app/compareset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 비교의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(791차)'],
   ['src/app/checkset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 점검의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(793차)'],
+  ['src/app/qtyset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 수량의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(794차)'],
   ['src/app/titleset.ts', 'convertFailure(e.code, e.message)', 1, '표제란 고치기의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(792차)'],
   ['src/app/batchrun.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 바꾸기의 파일마다 난 까닭 — 변환 쪽과 같이 안내 문장과 따로 lang=en 칸에(790차)'],
   ['src/app/openerror.ts', 'MEMORY.test(e instanceof Error', 1, '메모리 실패 판정(글을 내지 않음)'],

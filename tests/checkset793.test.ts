@@ -1,6 +1,6 @@
 /** 793차: 여러 도면 점검(CHECKSET)의 셈 — 손으로 적은 치수, 도면 하나에서 읽는 것, 묶음으로 견주는 것, 그림에 놓는 번호 */
 import { describe, expect, it } from 'vitest';
-import { CheckSet, type Finding, findingSheet, findingText, missingNumbers, scaleText, scalesIn } from '../src/app/checkset';
+import { CheckSet, type Finding, findingSheet, findingText, missingNumbers, notesOf, scaleText, scalesIn } from '../src/app/checkset';
 import { fillWith } from '../src/app/checksetpdf';
 import { type CadDocument, type Entity, MODEL_SPACE, PAPER_SPACE, entityDefaults, tableKey } from '../src/core/model';
 import { createNewDocument } from '../src/core/newdoc';
@@ -182,9 +182,14 @@ describe('묶음으로 견주는 것(793차)', () => {
     const one = sheet(base);
     const two = await checked({ 'z.dwg': { ...one, titles: [...one.titles, { ...one.titles[0]!, row: { ...one.titles[0]!.row, place: '배치2' }, spot: { ...spot('배치2', 'U'), space: '*PAPER_SPACE0' } }] } });
     expect(told(two, ['number'])).toEqual(['z.dwg number A-101 번호가 z.dwg (배치2)에도 있음', 'z.dwg number A-101 번호가 z.dwg (배치1)에도 있음']);
-    set.on.delete('number');
-    set.standard = { name: '표준.dws', layers: new Set(['벽체']) };
-    set.gather();
+    // 함께 든 것으로 짐작한 글꼴은 찾지 못했다고 하지 않되 짐작이라고 적는다(794차)
+    expect(notesOf(set.files[0]!, (s) => s, fillWith((s) => s))).toContain('찾지 못했지만 AutoCAD에 함께 든 것으로 짐작한 글꼴(확인하지 않음): romans.shx');
+    // 점검 설정을 파일의 글로 주고받는다(794차). 이 앱이 낸 것이 아니면 따르지 않는다
+    const setup = JSON.parse(JSON.stringify({ type: 'opencad-checkset', version: 1, off: ['number', '뒤에 생긴 갈래'], standard: { name: '표준.dws', layers: ['벽체'] } }));
+    expect([null, 3, [], {}, { ...setup, type: 'x' }, { ...setup, off: 1 }, { ...setup, standard: { name: 1 } }].map((v) => set.use(v))).toEqual(Array(7).fill(false));
+    expect([set.on.size, set.standard]).toEqual([13, null]);
+    expect(set.use(setup)).toBe(true);
+    expect(set.setup()).toEqual({ ...setup, off: ['number'] });
     expect(told(set, ['number', 'layer'])).toEqual(['a.dwg layer 도면층 임시 · 객체 2개']);
     // 번호는 켠 것만으로 다시 매긴다
     expect(set.of(set.files[0]!).map((f) => f.no)).toEqual([1, 2, 3, 4]);

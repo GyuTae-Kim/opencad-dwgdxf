@@ -744,6 +744,12 @@ export interface ViewportEntity extends EntityBase {
   shadePlotMode?: number;
   /** 기본 조명(R2007+). 이 앱이 만든 뷰포트와 같으면 없음(793차) */
   lighting?: DefaultLighting;
+  /** 주 격자선 사이의 보조 격자 칸 수(R2007+ DXF 61 — 794차). 5(새 뷰포트의 값)면 없음. 이 앱 화면은 쓰지 않고 저장에서만 지킨다 */
+  gridMajor?: number;
+  /** UCS 직교 유형(DXF 79 — 794차): 1 위·2 아래·3 앞·4 뒤·5 왼쪽·6 오른쪽. 0이면 없음 */
+  ucsOrtho?: number;
+  /** UCS 고도(DXF 146 — 794차). 0이면 없음 */
+  ucsElevation?: number;
 }
 
 /**
@@ -1083,6 +1089,8 @@ export interface VPortRecord extends TableRecordBase {
   snapAngle?: number;
   /** 기본 조명(R2007+). 이 앱이 만든 뷰포트와 같으면 없음(793차) */
   lighting?: DefaultLighting;
+  /** 주 격자선 사이의 보조 격자 칸 수(R2007+ DXF 61 — 794차). 5면 없음 */
+  gridMajor?: number;
 }
 
 export interface ViewRecord extends TableRecordBase {

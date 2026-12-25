@@ -14,7 +14,7 @@ import type {
 } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES } from '../../core/dimvars';
-import { ucsElevationOf, viewProjectionRead, viewRenderModeOf } from '../../core/finalize';
+import { gridMajorRead, ucsElevationOf, viewProjectionRead, viewRenderModeOf } from '../../core/finalize';
 import type { DxfRecord } from './records';
 import { readLayerXData, readStyleXData } from '../recxdata';
 import { DEG, Tags, handle, int, name, num, parseXData, plain, readLighting, str } from './tagutil';
@@ -199,6 +199,7 @@ function dimStyle(rec: DxfRecord, handles: Map<number, string>): DimStyle {
 function vport(rec: DxfRecord): VPortRecord {
   const { base, tags: t } = split(rec);
   const lighting = readLighting(t);
+  const gridMajor = t.has(61) ? gridMajorRead(t.int(61)) : undefined;
   const p = (c: number, dx = 0, dy = 0) => {
     const q = t.point(c, { x: dx, y: dy, z: 0 });
     return { x: q.x, y: q.y };
@@ -223,6 +224,7 @@ function vport(rec: DxfRecord): VPortRecord {
     ...(t.int(78) ? { snapIsoPair: t.int(78) } : {}),
     ...(t.num(50) ? { snapAngle: t.num(50) * DEG } : {}),
     ...(lighting ? { lighting } : {}),
+    ...(gridMajor ? { gridMajor } : {}),
   };
 }
 

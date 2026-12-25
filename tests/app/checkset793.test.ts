@@ -109,6 +109,43 @@ describe('여러 도면 점검 창', () => {
     await vi.waitFor(() => expect(given).toEqual([['입면.dwg', '평면.dwg']]));
   });
 
+  it('끈 갈래와 표준 도면층은 다음에도 남고, 파일로 내고 들인다(794차)', async () => {
+    const start = (): void => {
+      document.body.replaceChildren();
+      openCheckSet({ docs: [], active: null, cmd: { print: vi.fn() }, text: {} } as never);
+    };
+    const kinds = (): string[] => [...box().querySelectorAll<HTMLInputElement>('[data-kind]')].filter((i) => !i.checked).map((i) => i.dataset.kind!);
+    const saved = vi.spyOn(URL, 'createObjectURL');
+    start();
+    const off = box().querySelector<HTMLInputElement>('[data-kind=zero]')!;
+    off.checked = false;
+    off.dispatchEvent(new Event('change'));
+    put(box().querySelector<HTMLInputElement>('.ck-std input')!, ['표준.dws']);
+    await vi.waitFor(() => expect(box().textContent).toContain('표준.dws'));
+    // 새로 연 앱에서도 같다
+    start();
+    expect([kinds(), box().textContent!.includes('표준.dws')]).toEqual([['zero'], true]);
+    button('설정 내보내기').click();
+    const text = await new Promise<string>((ok) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.readAsText(saved.mock.calls[0]![0] as Blob);
+    });
+    expect(JSON.parse(text)).toEqual({ type: 'opencad-checkset', version: 1, off: ['zero'], standard: { name: '표준.dws', layers: ['벽체'] } });
+    const give = (body: string): void => {
+      const input = box().querySelector<HTMLInputElement>('input[accept*=json]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [Object.assign(new File([body], 'a.json'), { text: async () => body })] });
+      input.dispatchEvent(new Event('change'));
+    };
+    give('{');
+    await vi.waitFor(() => expect(box().querySelector('[role=alert]')!.textContent).toBe('점검 설정 파일이 아닙니다.'));
+    give(JSON.stringify({ type: 'opencad-checkset', version: 1, off: ['dim', 'lock'], standard: null }));
+    await vi.waitFor(() => expect(kinds()).toEqual(['dim', 'lock']));
+    expect([box().querySelector('[role=alert]')!.textContent, box().textContent!.includes('표준.dws')]).toEqual(['', false]);
+    localStorage.clear();
+    saved.mockRestore();
+  });
+
   it('도중에 멈추면 그때까지의 결과가 남고, 이으면 남은 것만 한다', async () => {
     const app = { docs: [], active: null, cmd: { print: vi.fn() }, text: {} };
     openCheckSet(app as never);

@@ -48,7 +48,7 @@ import type {
 import { EDGE_ARC, EDGE_ELLIPSE, EDGE_LINE, packEdge } from '../../../core/hatchedges';
 import { TABLE_CELL_LIMIT, TABLE_EMPTY_CELLS } from '../../../core/limits';
 import { emptyList, shareColor, shareEmpty, shareOrigin, shareUnitScale, shareXDirection, shareZAxis } from '../../../core/model';
-import { viewportShadePlotOf } from '../../../core/finalize';
+import { gridMajorRead, ucsElevationOf, ucsOrthoRead, viewportShadePlotOf } from '../../../core/finalize';
 import { tidyWidths } from '../../../core/lwpoly';
 import { EMPTY_F64, f64Of, newF64 } from '../../../core/f64pool';
 import { unpack3 } from '../../../core/flat3';
@@ -1504,7 +1504,8 @@ function readViewport(or: ObjectReader, b: Omit<EntityBase, 'type'>, names: Name
   e.snapSpacing = r.RD2();
   e.gridSpacing = r.RD2();
   e.circleSides = r.BS();
-  if (ver >= R2007) r.BS();
+  const major = ver >= R2007 ? gridMajorRead(r.BS()) : undefined;
+  if (major) e.gridMajor = major;
   const nfrozen = r.checkCount(r.BL(), 0);
   e.flags = r.BL();
   e.styleSheet = r.TV();
@@ -1514,8 +1515,11 @@ function readViewport(or: ObjectReader, b: Omit<EntityBase, 'type'>, names: Name
   e.ucsOrigin = r.BD3();
   e.ucsXAxis = r.BD3();
   e.ucsYAxis = r.BD3();
-  r.BD();
-  r.BS();
+  // UCS 고도와 직교 유형(DXF 146·79 — 794차)
+  const elevation = ucsElevationOf(r.BD());
+  if (elevation) e.ucsElevation = elevation;
+  const ortho = ucsOrthoRead(r.BS());
+  if (ortho) e.ucsOrtho = ortho;
   if (ver >= R2004) {
     // 음영 플롯 방식(DXF 170 — 228차): 1~3만 둔다(0·범위 밖은 쓰기가 0으로 써서 칸이 없어도 같다)
     const shade = viewportShadePlotOf(r.BS());

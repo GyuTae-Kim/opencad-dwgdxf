@@ -4,6 +4,7 @@ import type { BitReader, DwgColor } from '../bitstream';
 import { cmcToCad, readLighting } from '../color';
 import { lineweightFromIndex } from '../lineweight';
 import { R14, R2000, R2004, R2007, R2010 } from '../version';
+import { gridMajorRead } from '../../../core/finalize';
 import type { ObjectReader } from './reader';
 
 export interface ControlObject {
@@ -101,6 +102,7 @@ export interface VportRec extends RecordCommon {
   /** 스냅 회전 각도(라디안 — 749차) */
   snapAngle: number;
   lighting?: DefaultLighting;
+  gridMajor?: number;
 }
 
 export interface ViewRec extends RecordCommon {
@@ -425,6 +427,22 @@ export function readVport(or: ObjectReader): VportRec {
   const snapAngle = r.BD();
   const snapBase = r.RD2();
   const snapSpacing = r.RD2();
+  // UCS(이 앱은 표준 좌표계로 쓴다)를 지나 격자 표시 비트와 주 격자선 사이의 칸 수(DXF 61 — 794차)
+  let gridMajor: number | undefined;
+  if (ver >= R2007) {
+    try {
+      r.B();
+      r.B();
+      for (let i = 0; i < 3; i++) r.BD3();
+      r.BD();
+      r.BS();
+      r.BS();
+      const n = r.BS();
+      if (!r.overflowed()) gridMajor = gridMajorRead(n);
+    } catch {
+      /* 본문이 짧으면 처음 값으로 둔다(readUcs와 같다) */
+    }
+  }
   return {
     ...rc,
     height,
@@ -443,6 +461,7 @@ export function readVport(or: ObjectReader): VportRec {
     snapIsoPair,
     snapAngle,
     lighting,
+    gridMajor,
   };
 }
 

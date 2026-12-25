@@ -524,6 +524,7 @@ export function buildDocument(sec: DwgSections, opts: BuildOptions = {}): CadDoc
       ...(v.snapIsoPair ? { snapIsoPair: v.snapIsoPair } : {}),
       ...(v.snapAngle ? { snapAngle: v.snapAngle } : {}),
       ...(v.lighting ? { lighting: v.lighting } : {}),
+      ...(v.gridMajor ? { gridMajor: v.gridMajor } : {}),
     };
     applyRecordExtras(rec, v, names);
     doc.vports.push(rec);

@@ -3,7 +3,7 @@
  * 458차 (A) 파일 글 주입 감사(NC 336·STEP 347·SKP 350차와 같은 주제 — 공통 기준 topic-nc336). 표는 docs/CHANGELOG.md 458차 절.
  * 사용자가 연 DWG·DXF·스크립트(SCR·LSP)의 글(이름·값·확장 자료·판 글)이 마크업·코드·객체 열쇠로 풀리지 않는지 본다.
  *  가) 정적: src HTML 자리(innerHTML·insertAdjacentHTML·html:) 71줄의 값은 표의 갈래뿐(비우기·고정 아이콘·고정 원문·h() 구현·dialog 글 몸 —
- *      파일 글 0, 376차 filetext376이 화면 자리를 이미 고정), dialog()를 글 몸으로 부르는 곳은 고정 원문뿐, new RegExp( 14(613차 — 전 15)·new Function 2 자리가 표와 같다,
+ *      파일 글 0, 376차 filetext376이 화면 자리를 이미 고정), dialog()를 글 몸으로 부르는 곳은 고정 원문뿐, new RegExp( 15(613차에 14, 794차에 여러 도면 수량의 찾는 글 하나)·new Function 2 자리가 표와 같다,
  *      파일·스크립트 글로 찾는 이름 표는 Object.create(null)(458차가 일곱을 바꿈)
  *  나) 이름 표: constructor·toString·valueOf·hasOwnProperty·__proto__·isPrototypeOf가 함수·Object.prototype을 돌려주지 않는다(458차가 고침 — 전에는
  *      색 값이 함수, -LAYERSTATE 옵션이 함수, MTEXT 단 확장 자료 뒤를 모두 버림). 그런 도면층 이름의 DXF도 던지지 않고 이름 그대로 읽는다
@@ -92,6 +92,8 @@ const REGEXPS: Readonly<Record<string, number>> = {
   'src/app/commandline.ts': 4,
   'src/app/dashcmds-plot.ts': 1,
   'src/app/vports.ts': 1,
+  // 794차: 여러 도면 수량에서 찾는 글과 이름 거르기 — 사용자가 친 글만 들고(파일의 글은 견줄 쪽이다), 특수 글자는 이스케이프, 이어진 *는 하나로 모은다
+  'src/app/qtyset.ts': 1,
   'src/edit/geom/types.ts': 1,
   'src/edit/lisp/text.ts': 1,
   'src/edit/script/reader.ts': 2,
@@ -139,7 +141,7 @@ describe('458차 가) 정적 표', () => {
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 
-  it('new RegExp( 14자리·new Function 2자리(전송 코덱 — 열쇠는 JSON 글 리터럴)·eval 0, 이름 표 일곱은 Object.create(null)', () => {
+  it('new RegExp( 15자리·new Function 2자리(전송 코덱 — 열쇠는 JSON 글 리터럴)·eval 0, 이름 표 일곱은 Object.create(null)', () => {
     const fails: string[] = [];
     const seen: Record<string, number> = {};
     const fn: string[] = [];

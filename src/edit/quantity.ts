@@ -111,10 +111,10 @@ export const TWINS_MAX = 1_000_000;
 const DEEP = 16;
 
 const CURVES = new Set(['LINE', 'LWPOLYLINE', 'POLYLINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'MLINE']);
-const isCurve = (e: Entity): boolean => CURVES.has(e.type) && (e.type !== 'POLYLINE' || e.kind === '2d' || e.kind === '3d');
-const isHatch = (e: Entity): e is HatchEntity => e.type === 'HATCH' || e.type === 'MPOLYGON';
+export const isCurve = (e: Entity): boolean => CURVES.has(e.type) && (e.type !== 'POLYLINE' || e.kind === '2d' || e.kind === '3d');
+export const isHatch = (e: Entity): e is HatchEntity => e.type === 'HATCH' || e.type === 'MPOLYGON';
 /** 세지 않는 종류의 이름 */
-const kindOf = (e: Entity): string => (e.type === 'UNKNOWN' ? e.originalType || e.type : e.type);
+export const kindOf = (e: Entity): string => (e.type === 'UNKNOWN' ? e.originalType || e.type : e.type);
 /** 이름 없는 블록(배열 · 무명 묶음)에 든 것은 블록 안으로 치지 않는다: 배열로 늘어놓은 선은 그냥 선이다 */
 const isNamed = (name: string): boolean => !name.startsWith('*');
 
@@ -123,11 +123,11 @@ const isNamed = (name: string): boolean => !name.startsWith('*');
 // ---------------------------------------------------------------------------
 
 /** 변환의 3 × 3 부분 C의 CᵀC(xx xy xz yy yz zz) */
-type Stretch = readonly [number, number, number, number, number, number];
-const SAME: Stretch = [1, 0, 0, 1, 0, 1];
+export type Stretch = readonly [number, number, number, number, number, number];
+export const SAME: Stretch = [1, 0, 0, 1, 0, 1];
 
 /** 늘어난 정도 g인 자리에 변환 m으로 놓은 것의 늘어난 정도 */
-function stretched(g: Stretch, m: Mat): Stretch {
+export function stretched(g: Stretch, m: Mat): Stretch {
   const [xx, xy, xz, yy, yz, zz] = g;
   const of = (i: number, j: number): number => {
     const [a, b, c, d, e, f] = [m[i]!, m[i + 4]!, m[i + 8]!, m[j]!, m[j + 4]!, m[j + 8]!];
@@ -137,14 +137,14 @@ function stretched(g: Stretch, m: Mat): Stretch {
 }
 
 /** 배율 k를 떼어 낸 나머지. 돌리거나 뒤집거나 고르게 늘리기만 했으면 SAME과 같은 수가 된다 */
-function shrunk(g: Stretch): { k: number; g: Stretch } {
+export function shrunk(g: Stretch): { k: number; g: Stretch } {
   const k2 = g[0];
   if (!(k2 > 0) || !Number.isFinite(k2)) return { k: 0, g: SAME };
   return { k: Math.sqrt(k2), g: g.map((v) => Math.round((v / k2) * 1e12) / 1e12 + 0) as unknown as Stretch };
 }
 
 /** 늘어난 정도가 g인 변환 하나(길이와 넓이는 돌리고 뒤집어도 같다) */
-function matOf([xx, xy, xz, yy, yz, zz]: Stretch): Mat {
+export function matOf([xx, xy, xz, yy, yz, zz]: Stretch): Mat {
   const a = Math.sqrt(xx);
   const [b, c] = [xy / a, xz / a];
   const d = Math.sqrt(Math.max(0, yy - b * b));
@@ -164,7 +164,7 @@ const stretchOf = (m: Mat): number => Math.sqrt([0, 1, 2, 4, 5, 6, 8, 9, 10].red
 
 const areas = new WeakMap<HatchEntity, number>();
 /** 해치의 제 평면의 넓이. 객체는 고치면 새것이 되므로 한 번만 잰다 */
-function areaIn(e: HatchEntity): number {
+export function areaIn(e: HatchEntity): number {
   let a = areas.get(e);
   if (a === undefined) areas.set(e, (a = hatchArea(e)));
   return a;
@@ -202,7 +202,7 @@ function mlineLength(e: MLineEntity, m: Mat): number {
 }
 
 /** 변환 m으로 놓은 선의 길이. 그려지지 않는 곡선(반지름 0)은 0 */
-function curveLength(e: Entity, m: Mat): number {
+export function curveLength(e: Entity, m: Mat): number {
   if (e.type === 'MLINE') return mlineLength(e, m);
   const s = trueShape(e, m);
   return s ? shapeLength(s) : 0;

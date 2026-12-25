@@ -1,7 +1,7 @@
 /** 표 제어 객체와 표 레코드 쓰기(사양 20.4.51~20.4.70, objects/tables.ts의 짝) */
 import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord, XData } from '../../../core/model';
 import { DIM_VAR_DEFAULTS } from '../../../core/dimvars';
-import { layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../../core/finalize';
+import { gridMajorOf, layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../../core/finalize';
 import { R2000, R2004, R2007, R2010 } from '../version';
 import type { PBlock, PRec, TableName, WCtx } from './context';
 import { eedOf, wcolor, writeLighting } from './common';
@@ -354,7 +354,7 @@ export class TableWriter {
     }
     if (ver >= R2007) {
       d.BS(3);
-      d.BS(5);
+      d.BS(gridMajorOf(v.gridMajor));
     }
     const hd = this.ow.hdl;
     hd.H(HARD_PTR, 0);

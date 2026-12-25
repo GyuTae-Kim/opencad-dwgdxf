@@ -371,6 +371,13 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'checked', id, facts: readFacts(doc, drawSpace) });
         break;
       }
+      case 'takeoff': {
+        const { id } = msg;
+        const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        const { readTakeoff } = await import('../edit/takeoff');
+        post({ type: 'tallied', id, facts: await readTakeoff(doc) });
+        break;
+      }
       case 'paper': {
         const { layPaper, paperWords } = await import('../edit/util/papertable');
         await drawingFonts(paperWords(msg.table));
