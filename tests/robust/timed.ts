@@ -21,6 +21,3 @@ export const within2s = <T>(f: () => T): T => timed(f, 2000);
  * 고친 뒤는 전체 시험 부하에서 로컬 1.2초 안쪽이고 CI 배율로 4.4초라 20초에 4.5배 여유가 있다. 시간이 아니라 함께 보는 일·호출 수가 보장이다
  */
 export const beforeHang = <T>(f: () => T): T => timed(f, 20000);
-
-/** 기본 한도의 블록 폭탄: 전체 시험 부하에서 로컬 5.7초, CI 배율로 21초라 90초에 4배 여유가 있다. 보장은 함께 보는 일·조각·할당이다 */
-export const beforeHangAtDefaultLimit = <T>(f: () => T): T => timed(f, 90000);

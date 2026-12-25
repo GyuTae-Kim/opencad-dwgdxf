@@ -330,6 +330,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/batch-ui.ts': 4,
   // 791차 넷, 모두 셈 밖: 도면 목록의 이름, 거르기와 차례 고르기, 짝 고르기(옆의 보이는 글과 같다), 진행 막대
   'app/compareset-ui.ts': 4,
+  // 792차 여섯, 모두 셈 밖: 도면 목록 · 표 · 바꿀 곳의 이름, 표의 칸(이름 = 열의 태그), 규칙을 지우는 기호 단추, 진행 막대
+  'app/titleset-ui.ts': 6,
   'app/annot2-leader.ts': 1,
   'app/annot2-misc.ts': 3,
   'app/annoscale-palette.ts': 3,
@@ -395,6 +397,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(263);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(269);
   });
 });

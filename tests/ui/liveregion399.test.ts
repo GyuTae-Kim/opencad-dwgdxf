@@ -528,6 +528,7 @@ describe('399차 화면 낭독기 알림 홍수·누락', () => {
     const ALERT: Record<string, [number, string]> = {
       'src/app/arctext.ts': [1, '호 문자 값 오류'],
       'src/app/compareset-ui.ts': [1, '여러 도면 비교의 ZIP을 읽지 못함·칸 밖에 놓음·PDF를 저장하지 못함(791차)'],
+      'src/app/titleset-ui.ts': [1, '표제란 고치기의 ZIP이나 CSV를 읽지 못함·숫자가 없는 첫 번호·저장하지 못함(792차)'],
       'src/app/batch-ui.ts': [1, '여러 도면 바꾸기의 ZIP을 읽지 못함·저장하지 못함(790차)'],
       'src/app/constraints.ts': [1, '매개변수 식 오류'],
       'src/app/copytolayer.ts': [1, '도면층 이름 오류'],

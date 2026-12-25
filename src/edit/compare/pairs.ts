@@ -4,7 +4,7 @@
  *  2. 남은 것은 판 번호 · 날짜 · 사본 표시를 뗀 이름이 같은 것(edit/util/filestem.ts). 짐작이다. 여럿이면 저마다 가장 나중 판끼리 짝짓는다
  * 짝이 없는 것은 새로 생긴 도면이거나 지워진 도면이다. 짐작한 짝은 그렇다고 말하고 사람이 바꾼다
  */
-import { stem } from '../util/filestem';
+import { stemsOf } from '../util/filestem';
 
 export interface Named {
   name: string;
@@ -67,6 +67,8 @@ export function pairFiles(before: readonly Named[], after: readonly Named[]): Pa
       join(b, a, torn ? 'place' : undefined);
     }
   }
+  // 날짜처럼 생긴 도면 번호는 함께 온 이름들로 가린다(짝을 찾은 것도 함께 본다)
+  const stem = stemsOf([before.map((n) => n.name), after.map((n) => n.name)]);
   const stems = bucket(left.before.filter((i) => !used.has(i) && stem(before[i]!.name)), (i) => stem(before[i]!.name));
   for (const [k, as] of bucket(left.after.filter((i) => !mate.has(i) && stem(after[i]!.name)), (i) => stem(after[i]!.name))) {
     const bs = stems.get(k) ?? [];

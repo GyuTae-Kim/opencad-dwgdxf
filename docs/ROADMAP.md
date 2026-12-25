@@ -1697,6 +1697,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 여러 도면의 표제란을 한 표에서 고치기(TITLESET, 792차 — 리드가 정함):
+  읽기는 `src/edit/batch/titles.ts`(표제란 짐작은 `guessTitles`), 넣기는 790차의 `apply.ts`에 칸마다의 값(`cells`)과 고른 자리(`only`)를 더한 것, 다시 읽어 확인하기는 `check.ts`(791차의 `compareSpaces`). 글 자리는 `job.ts`의 `placeKey`(핸들과 몇째 속성인지)로 가리킴. 모두 워커의 `titles` · `batch`(`sure`)에서 돎.
+  표 · CSV · 차례는 `src/app/titleset.ts`, 창은 `titleset-ui.ts`. 글이 바뀌면 다시 짓는 객체를 더하면 `check.ts`의 `rebuilt`에도 더할 것: 빠지면 멀쩡한 도면을 내지 않음(이번에 치수와 표가 그랬음).
+  필드가 정하는 글인지는 `textslots.ts`의 `fielded` 한 곳(이 앱의 기록과 AutoCAD의 `ACAD_FIELD`).
+  되풀이는 `tests/titleset792.test.ts` · `tests/app/titleset792.test.ts`가 막음.
+  남은 것(다음 후보): 실제 도면에서 내지 않는 것이 얼마나 되는지 세기, 확인이 도면 변수와 페이지 설정까지 보기, 고친 규칙과 표를 저장해 다시 쓰기.
 - [x] 도면 여러 장을 앞 판과 한꺼번에 비교하기(COMPARESET, 791차 — 리드가 정함):
   짝 짓기는 `src/edit/compare/pairs.ts`(판 표시를 떼는 `stem`은 `src/edit/util/filestem.ts`로 옮겨 방 면적표와 함께 씀), 도면 한 짝의 셈은 `src/edit/compare/diff.ts`(모형은 `match.ts`와 `changes.ts` 그대로, 배치는 종이를 모형 자리에 놓고 같은 셈, 뷰포트는 따로), 종이에 놓을 그림은 `diffsheet.ts`, 글로 된 표를 쪽에 나눠 놓기는 `src/edit/util/papertable.ts`. 모두 워커의 `diff` · `paper`에서 돎.
   차례와 표는 `src/app/compareset.ts`, 창은 `compareset-ui.ts`, PDF는 `comparesetpdf.ts`(쪽을 하나씩 적는 `PdfWriter`는 `export.ts`). 줄로 묶기는 `src/edit/compare/rows.ts`, 글로 적기는 `src/app/changewords.ts`: 바뀐 것 목록과 함께 쓰므로 하나를 고치면 목록 · 도면에 넣는 표 · CSV · PDF가 함께 바뀜.

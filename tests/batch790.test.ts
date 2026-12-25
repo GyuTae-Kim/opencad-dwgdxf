@@ -212,7 +212,7 @@ describe('ZIP', () => {
 
 describe('차례로 돌리기', () => {
   const file = (name: string, folder = ''): BatchFile => ({ name, folder, size: 3, arrayBuffer: async () => enc(name).buffer as ArrayBuffer });
-  const answer = (name: string, wrote = true): BatchResult => ({ data: wrote ? enc(`새 ${name}`) : null, report: { source: { format: 'dwg', version: 'AC1032', binary: false }, wrote: wrote ? { format: 'dwg', version: 'AC1018' } : null, changes: [{ kind: 'text', place: '', inBlock: false, before: '가', after: '나', n: 2 }], xrefs: [], read: [], warnings: [{ code: 'entity.unknown_dropped', message: '모르는 객체를 뺐습니다.', count: 3 }] } });
+  const answer = (name: string, wrote = true): BatchResult => ({ data: wrote ? enc(`새 ${name}`) : null, report: { source: { format: 'dwg', version: 'AC1032', binary: false }, wrote: wrote ? { format: 'dwg', version: 'AC1018' } : null, changes: [{ kind: 'text', place: '', inBlock: false, at: '1', before: '가', after: '나', n: 2 }], xrefs: [], read: [], warnings: [{ code: 'entity.unknown_dropped', message: '모르는 객체를 뺐습니다.', count: 3 }] } });
   const plan = { edits: job({ finds: [rule('가', '나')] }), target: { format: 'dwg' as const, version: 'AC1018' }, pdf: null };
   it('하나가 실패해도 나머지를 하고, 멈추면 그때까지 낸 것이 남고, 이어서 하면 남은 것만 한다', async () => {
     const asked: string[] = [];

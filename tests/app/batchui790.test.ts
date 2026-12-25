@@ -16,7 +16,7 @@ vi.mock('../../src/app/engine', async (orig) => ({
     async batch(name: string, _: ArrayBuffer, edits: DrawingEdits | null, target: unknown): Promise<BatchResult> {
       asked.push({ name, edits, target });
       const n = name === 'a.dwg' ? 130 : 0;
-      const changes = Array.from({ length: n }, (_, i) => ({ kind: 'text' as const, place: i ? 'A3' : '', inBlock: i > 0, before: `앞 ${i}`, after: `뒤 ${i}`, n: 1, ...(i === 129 ? { why: 'locked' as const } : {}) }));
+      const changes = Array.from({ length: n }, (_, i) => ({ kind: 'text' as const, place: i ? 'A3' : '', inBlock: i > 0, at: String(i), before: `앞 ${i}`, after: `뒤 ${i}`, n: 1, ...(i === 129 ? { why: 'locked' as const } : {}) }));
       return { data: target && n ? new Uint8Array(4) : null, report: { source: { format: 'dwg', version: 'AC1032', binary: false }, wrote: target && n ? { format: 'dwg', version: 'AC1032' } : null, changes, xrefs: [], read: [], warnings: [] } };
     }
   },

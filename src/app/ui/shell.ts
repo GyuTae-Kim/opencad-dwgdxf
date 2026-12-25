@@ -791,6 +791,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           { cmd: 'PUBLISH', label: '게시', icon: 'exportPdf', tip: '열린 도면의 배치를 PDF 하나로 (PUBLISH)' },
           { cmd: 'ETRANSMIT', label: '전자 전송', icon: 'folder', tip: '도면과 참조 파일을 zip 하나로' },
           { cmd: 'DWGCONVERT', label: '여러 도면 바꾸기', icon: 'copy', tip: '도면 여럿의 버전 · 문자 · 속성을 한꺼번에 바꾸거나 PDF로 (DWGCONVERT)' },
+          { cmd: 'TITLESET', label: '여러 도면 표제란 고치기', icon: 'list', tip: '도면 여럿의 표제란 속성과 문자를 한 표에서 고쳐 새 파일로 (TITLESET)' },
         ],
         cols: [
           [
@@ -1325,6 +1326,7 @@ export class Shell implements UiHooks {
         { label: '플롯(PDF)…', icon: 'print', kbd: 'Ctrl+P', disabled: !app.active, run: () => void app.run('PLOT') },
         { label: '게시(배치를 PDF로)…', icon: 'exportPdf', disabled: !app.active, run: () => void app.run('PUBLISH') },
         { label: '여러 도면 바꾸기…', icon: 'copy', run: () => void app.run('DWGCONVERT') },
+        { label: '여러 도면 표제란 고치기…', icon: 'list', run: () => void app.run('TITLESET') },
         { label: '여러 도면 비교…', icon: 'layers', run: () => void app.run('COMPARESET') },
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },

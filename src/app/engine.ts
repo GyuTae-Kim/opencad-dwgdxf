@@ -4,7 +4,7 @@ import type { DrawingEdits } from '../edit/batch/job';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
-import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, ToWorker } from '../worker/protocol';
+import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
@@ -252,6 +252,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve({ data: m.data && new Uint8Array(m.data), report: m.report } satisfies BatchResult);
         break;
+      case 'titled':
+        this.pending.delete(m.id);
+        p.resolve(m.titles);
+        break;
       case 'diffed':
         this.pending.delete(m.id);
         p.resolve(m.diff);
@@ -367,10 +371,19 @@ export class EngineClient {
     return this.request(id, { onProgress }, { type: 'convert', id, name, data, format: target.format, version: target.version, binary: target.binary }, [data]);
   }
 
-  /** 파일 하나의 글을 바꿔 쓴다. target이 null이면 바뀔 글만 본다(790차 — protocol.ts batch). data는 워커로 옮긴다 */
-  batch(name: string, data: ArrayBuffer, edits: DrawingEdits | null, target: BatchTarget | null, onProgress?: (stage: string, f: number) => void): Promise<BatchResult> {
+  /**
+   * 파일 하나의 글을 바꿔 쓴다. target이 null이면 바뀔 글만 본다(790차 — protocol.ts batch). data는 워커로 옮긴다.
+   * sure면 쓴 것을 다시 읽어 고친 것 말고는 처음 파일과 같을 때만 낸다(792차)
+   */
+  batch(name: string, data: ArrayBuffer, edits: DrawingEdits | null, target: BatchTarget | null, onProgress?: (stage: string, f: number) => void, sure = false): Promise<BatchResult> {
     const id = this.nextId++;
-    return this.request(id, { onProgress }, { type: 'batch', id, name, data, edits, target }, [data]);
+    return this.request(id, { onProgress }, { type: 'batch', id, name, data, edits, target, ...(sure ? { sure } : {}) }, [data]);
+  }
+
+  /** 파일 하나의 표제란(속성이 든 블록 참조)을 읽는다(792차). data는 워커로 옮긴다 */
+  titles(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<TitleReport> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'titles', id, name, data }, [data]);
   }
 
   /** 두 파일을 견준다(791차 — protocol.ts diff). 바이트는 워커로 옮긴다. onProgress의 단계: before · after(읽기) · compare */

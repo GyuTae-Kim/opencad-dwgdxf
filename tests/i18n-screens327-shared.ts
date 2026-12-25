@@ -43,7 +43,7 @@ import type { Shell } from '../src/app/ui/shell';
 import { closeMenu } from '../src/app/ui/dom';
 import { activeEditor } from '../src/app/textedit';
 import { startEditor } from '../src/editor';
-import { fastClosest } from './fast-closest';
+import { fastClosest, fastMatch } from './fast-closest';
 import { settle } from './polish/real-app';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 
@@ -61,6 +61,8 @@ export const HANGUL = /[ㄱ-ㆎ가-힣]/;
 const RUN = /[ㄱ-ㆎ가-힣]+(?:[\s·,.:()/]+[ㄱ-ㆎ가-힣]+)*/g;
 /** 번역층이 옮기지 않는 칸(src/app/i18n.ts의 SKIP 그대로 읽는다 — 규칙이 바뀌면 시험도 따라간다) */
 const SKIP = readFileSync(new URL('../src/app/i18n.ts', import.meta.url), 'utf8').match(/const SKIP = '([^']+)'/)![1]!;
+const KEPT = '[translate="no"], [data-i18n-skip]';
+const [isSkip, isKept] = [fastMatch(SKIP), fastMatch(KEPT)];
 /** 합성 도면의 글(도면층 이름·문자 내용) — 번역하지 않는 도면 글이라 세기 전에 지운다 */
 const FILE_TEXT = ['한빛벽체', '두레설비', '한빛 주택 평면도', '두레 메모 글'];
 
@@ -156,27 +158,28 @@ function hangulLeft(): string[] {
     const runs = strip(raw).match(RUN);
     if (runs) out.add(`${kind}: ${runs.join(' … ')}`);
   };
-  const walk = (node: Node) => {
+  // 792차(시험 시간): 글 마디와 요소마다 조상을 다시 훑던 것(closest)을, 내려가며 「옮기지 않는 칸 안인지」를 물려주는 것으로 바꿨다. 답은 같다
+  const walk = (node: Element, skipped: boolean, kept: boolean) => {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === 3) {
-        const p = child.parentElement;
-        if (p && !p.closest(SKIP)) add('글', child.nodeValue ?? '');
+        if (!skipped) add('글', child.nodeValue ?? '');
         // 739차: 번역층이 옮기지 않는 칸의 글. 언어 메뉴(opencad-site-kit — .language-list)의 언어 이름은 제 글자로 쓰는 것이 맞아 뺀다
-        else if (p && !p.closest('script, style, .language-list')) add('옮기지 않는 칸 글', child.nodeValue ?? '');
+        else if (!node.closest('script, style, .language-list')) add('옮기지 않는 칸 글', child.nodeValue ?? '');
       } else if (child.nodeType === 1) {
         const el = child as Element;
+        const own = isSkip(el);
+        const keep = kept || isKept(el);
         // i18n.ts update·element와 같은 거르기: SKIP 안쪽은 건너뛰고, SKIP인 입력 칸·캔버스는 속성만 옮긴다
-        const skipAttrs =
-          !!el.parentElement?.closest(SKIP) || (el.matches(SKIP) && !el.matches('input, textarea, canvas, [contenteditable]')) || !!el.closest('[translate="no"], [data-i18n-skip]');
+        const skipAttrs = skipped || (own && !el.matches('input, textarea, canvas, [contenteditable]')) || keep;
         if (!skipAttrs) for (const a of ['title', 'aria-label']) if (el.hasAttribute(a)) add(a, el.getAttribute(a)!);
         // 739차: 글 입력 칸 값(번역층은 값을 옮기지 않는다 — 앱이 넣은 기본값이 한국어면 그대로 보인다). 명령행 입력 칸은 친 글이라 뺀다
         if ((el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(?:text|search|)$/.test(el.getAttribute('type') ?? ''))) && !el.closest('.cmd-input'))
           add('입력 칸 값', (el as HTMLInputElement).value);
-        walk(el);
+        walk(el, skipped || own, keep);
       }
     }
   };
-  walk(document.body);
+  walk(document.body, !!document.body.closest(SKIP), !!document.body.closest(KEPT));
   return [...out];
 }
 

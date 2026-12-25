@@ -340,6 +340,8 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       'src/app/batch-ui.ts': 1,
       // 791차: 여러 도면 비교의 끝낸 몫 — 위와 같다
       'src/app/compareset-ui.ts': 1,
+      // 792차: 표제란 고치기의 끝낸 몫 — 위와 같다
+      'src/app/titleset-ui.ts': 1,
     });
     expect(count(/'aria-valuetext'/g), '값 글').toEqual({ 'src/app/compare-ui.ts': 2 });
     expect(read('src/app/ui/dom.ts'), '대화 상자 숫자 칸은 글 칸(inputmode decimal)').toContain("type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined");

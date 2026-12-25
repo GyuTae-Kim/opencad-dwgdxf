@@ -21,7 +21,7 @@ import { saveLossParts } from './saveloss';
 import { FIND_KINDS } from './textedit/findreplace';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
-/** 여러 도면을 다루는 창들의 모양. 여러 도면 비교(compareset-ui.ts)도 쓴다 */
+/** 여러 도면을 다루는 창들의 모양. 여러 도면 비교(compareset-ui.ts)와 표제란 고치기(titleset-ui.ts)도 쓴다 */
 export const BATCH_STYLE = `
 .bt{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:12.5px;word-break:keep-all;overflow-wrap:anywhere}
 .bt-cols{display:flex;gap:14px;align-items:stretch;min-width:0}
@@ -127,8 +127,8 @@ export function planOf(d: Omit<Desk, 'run' | 'relang'>): BatchPlan {
   return { edits: editsOf(d), target: d.format === 'none' ? null : to ? { format: to.format, version: to.version } : 'same', pdf };
 }
 
-/** 바뀐 글이 어디의 무엇인지 */
-function wordsOf(c: DrawingChange): { place: string; what: string; why: string } {
+/** 바뀐 글이 어디의 무엇인지. 여러 도면 표제란 고치기(titleset-ui.ts)도 쓴다 */
+export function wordsOf(c: DrawingChange): { place: string; what: string; why: string } {
   const place = c.inBlock ? uiFill('블록 {0}', c.place) : c.place || uiText('모형');
   const kind = c.kind === 'text' ? (c.form === 'mtext' ? '여러 줄 문자' : '문자') : c.kind === 'dim' ? '치수' : c.kind === 'mleader' ? '다중 지시선' : '';
   const what = c.kind === 'attrib' ? uiFill(c.form === 'constant' ? '상수 속성 {0}' : '속성 {0}', c.tag ?? '') + (c.block && !c.inBlock ? ` (${c.block})` : '') : c.cell ? uiFill('표 {0}', `${columnName(c.cell.c)}${c.cell.r + 1}`) : uiText(kind);
@@ -195,7 +195,7 @@ function detailOf(r: BatchRow): HTMLElement[] {
   return out;
 }
 
-type Picker = (o: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+export type Picker = (o: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
 
 export function openBatch(app: App): void {
   // 이미 열려 있으면 겹쳐 열지 않는다

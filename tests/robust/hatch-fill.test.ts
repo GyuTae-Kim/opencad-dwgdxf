@@ -1101,12 +1101,12 @@ const hatchOf = (paths: number[][], lines: string[][] | null): string[] => [
 
 describe('최상위 해치 그리기', () => {
   it('채우기 일이 한도를 넘은 해치는 경계만 그리고 알린다', () => {
-    // 동심 고리 4,000개(DXF 3MB): 고치기 전에는 1.4초 걸려 채웠다
-    const rings = Array.from({ length: 4000 }, (_, i) => circle(32, 10 + i).map((v) => Math.round(v * 1000) / 1000));
+    // 동심 고리 4,000개(DXF 3MB): 고치기 전에는 1.4초 걸려 채웠다. 792차(시험 시간): 한도를 넘는 가장 작은 쪽(2,300개)으로 줄임
+    const rings = Array.from({ length: 2300 }, (_, i) => circle(32, 10 + i).map((v) => Math.round(v * 1000) / 1000));
     const s = beforeHang(() => scene(readDxf(bytesOf(dxfText([hatchOf(rings, null)])))));
     expect(codes(s)).toContain('hatch.fill_limited');
     expect(tris(s)).toBe(0);
-    expect(segs(s)).toBe(4000 * 32);
+    expect(segs(s)).toBe(2300 * 32);
     // 고리가 적으면 채운다
     const ok = scene(readDxf(bytesOf(dxfText([hatchOf(rings.slice(0, 100), null)]))));
     expect(codes(ok)).not.toContain('hatch.fill_limited');

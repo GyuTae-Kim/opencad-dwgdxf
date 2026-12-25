@@ -55,6 +55,8 @@ const NO_KEYBOARD = new Set(['checkbox', 'radio', 'file', 'color', 'range']);
 const OFF_SITES: Record<string, number> = {
   // 790차: 여러 도면 바꾸기의 찾을 문자 · 블록 이름 · 태그 · 새 값(도면에 친 그대로)
   'app/batch-ui.ts': 1,
+  // 792차: 표제란 고치기의 표의 칸, 채울 값과 찾을 문자(도면에 친 그대로)
+  'app/titleset-ui.ts': 2,
   'app/commandline.ts': 1,
   'app/dimstyle.ts': 1,
   'app/fieldcmds.ts': 1,
@@ -338,7 +340,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
     expect(bad, report(bad)).toEqual([]);
   });
 
-  it('마) 소스 표 — 자판 칸 자리 58(777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙)·자판 없는 칸 63(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
+  it('마) 소스 표 — 자판 칸 자리 61(777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙, 792차 표제란 표의 칸 둘과 채울 값 · 찾을 문자)·자판 없는 칸 70(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기, 792차 표제란 고치기의 파일 고르기 둘과 고르는 네모 다섯), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
     const bad: string[] = [];
     const all = sources();
     // 눈멀지 않음: src/app을 읽었다(238파일 — 445차)
@@ -365,7 +367,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
         }
         if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
       }
-    if (keys !== 58 || none !== 63) bad.push(`자판 칸 ${keys}(58)·자판 없는 칸 ${none}(63) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    if (keys !== 61 || none !== 70) bad.push(`자판 칸 ${keys}(61)·자판 없는 칸 ${none}(70) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
     // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
     // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
     const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);

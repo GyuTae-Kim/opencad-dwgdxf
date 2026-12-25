@@ -331,6 +331,9 @@ function topFieldHandle(doc: CadDocument, xdict: string | undefined): string | n
   return null;
 }
 
+/** AutoCAD 필드가 붙은 객체인지 */
+export const hasAcadField = (doc: CadDocument, e: { xdict?: string }): boolean => topFieldHandle(doc, e.xdict) !== null;
+
 /**
  * 객체(TEXT·MTEXT·ATTRIB·ATTDEF, 확장 사전이 있는 어떤 객체든)의 AutoCAD 필드 코드.
  * 필드가 없으면 null. template은 필드 코드가 제자리에 든 문자다(앱의 OPENCAD_FIELD 템플릿과 같은 표기).

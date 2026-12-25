@@ -355,6 +355,7 @@ describe('465차 (A) 라) 정적 표 — preventScroll 없이 쓰는 focus·돌�
       'src/app/sysvars.ts': 1, // 고치기 칸 열기
       'src/app/tablecmds.ts': 3, // 셀 다음 칸 2·여는 자리 1
       'src/app/textedit/editor.ts': 8, // 여는 자리 1·도구 모음 → 글 상자 7(편집기 안 옮김)
+      'src/app/titleset-ui.ts': 1, // Enter로 아래 줄의 같은 칸(굴리는 표 안 — 그 칸이 보여야 한다)(792차)
       'src/app/ui/dom.ts': 9, // 메뉴 화살표·여는 자리 2·대화 상자 Tab 가두기 3·여는 자리·오류 칸·폼 여는 자리
       'src/app/ui/palettes.ts': 3, // 찾기 여는 자리·탭 화살표·여는 자리(다시 그린 특성 칸은 570차가 preventScroll로)
       'src/app/ui/shell.ts': 6, // Tab 차례 잇기(focusAfter)·건너뛰기·탭 화살표 3·최근 목록 되살린 줄(알림 → 목록 다른 자리 — 스크롤이 맞음, 570차 셈)
