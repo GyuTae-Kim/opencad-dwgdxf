@@ -57,6 +57,8 @@ const OFF_SITES: Record<string, number> = {
   'app/batch-ui.ts': 1,
   // 792차: 표제란 고치기의 표의 칸, 채울 값과 찾을 문자(도면에 친 그대로)
   'app/titleset-ui.ts': 2,
+  // 794차: 여러 도면 수량의 찾을 문자와 이름 거르기(도면에 적힌 그대로)
+  'app/qtyset-ui.ts': 1,
   'app/commandline.ts': 1,
   'app/dimstyle.ts': 1,
   'app/fieldcmds.ts': 1,
@@ -75,6 +77,8 @@ const AUTOCOMPLETE: Record<string, string[]> = {
   'app/commandline.ts': ['off'],
   'app/filecmds-stamp.ts': ['username'],
   'app/polar-addlist.ts': ['off'],
+  // 794차: 여러 도면 수량의 배율과 글 칸(도면마다 다른 값)
+  'app/qtyset-ui.ts': ['off', 'off'],
 };
 /** inputmode 토큰(파일마다 — 288차 꼴: 양수 decimal, 정수 numeric, 음수 칸은 두지 않음) */
 const INPUTMODE: Record<string, string[]> = {
@@ -82,6 +86,8 @@ const INPUTMODE: Record<string, string[]> = {
   'app/dimstyle.ts': ['decimal'],
   'app/layerstate-ui.ts': ['numeric'],
   'app/mgr-ui.ts': ['decimal'],
+  // 794차: 도면의 배율(양수)
+  'app/qtyset-ui.ts': ['decimal'],
   // 787차: 천장 · 문 · 창의 높이(양수)
   'app/roomfin-ui.ts': ['decimal'],
   'app/roomset.ts': ['decimal'],
@@ -340,7 +346,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
     expect(bad, report(bad)).toEqual([]);
   });
 
-  it('마) 소스 표 — 자판 칸 자리 61(777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙, 792차 표제란 표의 칸 둘과 채울 값 · 찾을 문자)·자판 없는 칸 72(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기, 792차 표제란 고치기의 파일 고르기 둘과 고르는 네모 다섯, 793차 여러 도면 점검의 파일 고르기와 갈래의 네모), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
+  it('마) 소스 표 — 자판 칸 자리 63(777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙, 792차 표제란 표의 칸 둘과 채울 값 · 찾을 문자, 794차 여러 도면 수량의 배율과 글 칸)·자판 없는 칸 75(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기, 792차 표제란 고치기의 파일 고르기 둘과 고르는 네모 다섯, 793차 여러 도면 점검의 파일 고르기와 갈래의 네모, 794차 여러 도면 수량의 파일 고르기 · 도면 고르기 · 켜고 끄는 네모), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
     const bad: string[] = [];
     const all = sources();
     // 눈멀지 않음: src/app을 읽었다(238파일 — 445차)
@@ -367,7 +373,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
         }
         if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
       }
-    if (keys !== 61 || none !== 72) bad.push(`자판 칸 ${keys}(61)·자판 없는 칸 ${none}(72) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    if (keys !== 63 || none !== 75) bad.push(`자판 칸 ${keys}(63)·자판 없는 칸 ${none}(75) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
     // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
     // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
     const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);

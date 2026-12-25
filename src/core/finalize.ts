@@ -93,6 +93,15 @@ export function lightingOf(l: Partial<DefaultLighting>): DefaultLighting | undef
   return out;
 }
 
+/** 이 앱이 만든 뷰포트의 주 격자선 사이 칸 수(GRIDMAJOR의 처음 값) */
+const GRID_MAJOR = 5;
+/** 읽은 GRIDMAJOR(DXF 61 — 794차). 도움말의 범위 1~100 밖이거나 처음 값이면 칸을 두지 않는다 */
+export const gridMajorRead = (n: number | undefined): number | undefined => (n !== undefined && Number.isInteger(n) && n >= 1 && n <= 100 && n !== GRID_MAJOR ? n : undefined);
+/** 쓸 GRIDMAJOR */
+export const gridMajorOf = (n: number | undefined): number => gridMajorRead(n) ?? GRID_MAJOR;
+/** 읽은 UCS 직교 유형: 참조서의 1~6만. 0(직교가 아님)과 범위 밖은 칸을 두지 않는다 */
+export const ucsOrthoRead = (n: number): number | undefined => (n >= 1 && n <= 6 ? n : undefined);
+
 /** 도면층의 재질 핸들. 이 도면의 MATERIAL 객체를 가리킬 때만(다른 도면에서 온 핸들이 엉뚱한 객체를 가리키지 않게 — 793차) */
 export function layerMaterial(doc: CadDocument, handle: string | undefined): string | undefined {
   return handle && doc.objects.get(handle)?.type === 'MATERIAL' ? handle : undefined;

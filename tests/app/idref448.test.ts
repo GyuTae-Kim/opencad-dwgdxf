@@ -99,6 +99,7 @@ const REF_TABLE = [
   'src/app/compareset-ui.ts aria-labelledby 1', // cs-before · cs-after(두 칸의 제목)
   'src/app/checkset-ui.ts aria-controls 1', // ck-detail-N(793차 — 줄마다 열쇠, 줄과 함께 만든다)
   'src/app/checkset-ui.ts aria-describedby 2', // ck-name-N(「자세히」가 어느 도면이나 갈래의 것인지)과 ck-state-N(줄 단추의 결과)
+  'src/app/qtyset-ui.ts aria-describedby 2', // qs-name-N(단위와 배율의 칸이 어느 도면의 것인지 — 줄과 함께 만든다, 794차)
   'src/app/titleset-ui.ts aria-controls 1', // ts-detail-N(792차 — 줄마다 번호, 줄과 함께 만든다)
   'src/app/titleset-ui.ts aria-describedby 2', // ts-name-N(「자세히」가 어느 도면의 것인지)과 ts-row-N-핸들(표의 칸이 어느 줄의 것인지 — 줄과 함께 만든다)
   'src/app/titleset-ui.ts aria-labelledby 2', // ts-name-N(낼 도면을 고르는 네모의 이름)과 ts-row-N-핸들(채울 줄을 고르는 네모의 이름)

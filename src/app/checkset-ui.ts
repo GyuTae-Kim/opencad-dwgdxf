@@ -18,6 +18,7 @@ import { download } from './export';
 import { errText } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
+import { NOT_KEPT, prefJson, prefSet } from './prefstore';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -62,11 +63,14 @@ interface Desk {
   relang?: () => void;
 }
 const desks = new WeakMap<App, Desk>();
+/** 끈 갈래와 표준 도면층(794차). 다음에 열어도 같은 것으로 점검한다 */
+const KEPT = 'opencad.checkset';
 
 function deskOf(app: App): Desk {
   let d = desks.get(app);
   if (!d) {
     d = { set: new CheckSet(new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href), (n) => !!app.text.shx?.has(n)), by: 'file', show: '', wide: new Set(), top: 0, opened: new WeakMap(), stopPdf: null };
+    d.set.use(prefJson(KEPT));
     desks.set(app, d);
     const desk = d;
     document.getElementById('app')?.addEventListener('languagechange', () => desk.relang?.());
@@ -110,6 +114,9 @@ export function openCheckSet(app: App): void {
     set.gather();
     if (!busy() && set.files.some((f) => f.facts)) status.textContent = `찾은 것 ${set.findings.length}개`;
   };
+  const keep = (): void => {
+    if (!prefSet(KEPT, JSON.stringify(set.setup()))) alert.textContent = NOT_KEPT;
+  };
 
   // --- 도면 -------------------------------------------------------------------
   const take = async (picked: Promise<{ file: File; path: string }[]> | { file: File; path: string }[]): Promise<void> => {
@@ -143,16 +150,17 @@ export function openCheckSet(app: App): void {
   });
 
   // --- 점검할 것 ---------------------------------------------------------------
-  const checks = CHECK_ORDER.map((k) => {
+  const boxes = CHECK_ORDER.map((k) => {
     const input = h('input', { type: 'checkbox' }) as HTMLInputElement;
     input.checked = set.on.has(k);
     input.dataset.kind = k;
     input.addEventListener('change', () => {
       if (input.checked) set.on.add(k);
       else set.on.delete(k);
+      keep();
       again();
     });
-    return h('label', { class: 'bt-check' }, input, h('span', {}, CHECKS[k]));
+    return { input, el: h('label', { class: 'bt-check' }, input, h('span', {}, CHECKS[k])) };
   });
   const std = h('span', {});
   const pickStd = chooser(DRAWING_ACCEPT, false, ([f]) => {
@@ -161,6 +169,7 @@ export function openCheckSet(app: App): void {
       try {
         await set.setStandard({ name: file.name, folder: '', size: file.size, arrayBuffer: () => file.arrayBuffer() });
         alert.textContent = '';
+        keep();
         again();
       } catch (e) {
         alert.replaceChildren(h('span', { translate: 'no' }, file.name), ' ', h('span', {}, unread(e, file.size).info.message));
@@ -171,10 +180,30 @@ export function openCheckSet(app: App): void {
   const stdPick = button('표준 도면 고르기…', () => pickStd.click());
   const stdOff = button('표준 도면 빼기', () => {
     void set.setStandard(null);
+    keep();
     again();
     stdPick.focus({ preventScroll: true });
   });
-  const what = h('details', { class: 'ck-what' }, h('summary', {}, '점검할 것'), h('div', { class: 'bt-checks ck-checks' }, ...checks), h('div', { class: 'ck-std' }, stdPick, stdOff, std, pickStd));
+  const pickSetup = chooser('.json,application/json', false, ([f]) => {
+    void (async () => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await f!.file.text());
+      } catch {
+        // 읽지 못하거나 JSON이 아닌 것은 아래에서 함께 말한다
+      }
+      const used = !busy() && set.use(raw);
+      alert.textContent = used ? '' : '점검 설정 파일이 아닙니다.';
+      if (!used) return;
+      for (const { input } of boxes) input.checked = set.on.has(input.dataset.kind as CheckKind);
+      keep();
+      again();
+      if (!set.files.some((x) => x.facts)) status.textContent = '점검 설정을 가져왔습니다.';
+    })();
+  });
+  const setupIn = button('설정 가져오기…', () => pickSetup.click());
+  const setupOut = button('설정 내보내기', () => download(new Blob([JSON.stringify(set.setup(), null, 2)], { type: 'application/json' }), uiText('점검설정.json')));
+  const what = h('details', { class: 'ck-what' }, h('summary', {}, '점검할 것'), h('div', { class: 'bt-checks ck-checks' }, ...boxes.map((b) => b.el)), h('div', { class: 'ck-std' }, stdPick, stdOff, std, pickStd), h('div', { class: 'ck-std' }, setupOut, setupIn, pickSetup, h('span', {}, '끈 갈래와 표준 도면층은 이 브라우저에 남습니다.')));
 
   // --- 고르기 -------------------------------------------------------------------
   const select = (label: string, change: (v: string) => void): { el: HTMLElement; box: HTMLSelectElement } => {
@@ -398,7 +427,7 @@ export function openCheckSet(app: App): void {
   function paintBar(): void {
     const on = busy();
     const { files } = set;
-    addFiles.disabled = addFolder.disabled = stdPick.disabled = stdOff.disabled = on;
+    addFiles.disabled = addFolder.disabled = stdPick.disabled = stdOff.disabled = setupIn.disabled = on;
     clear.disabled = on || !files.length;
     for (const { box } of [block, number, scale]) box.disabled = on;
     start.disabled = !files.some((f) => f.state !== 'done');

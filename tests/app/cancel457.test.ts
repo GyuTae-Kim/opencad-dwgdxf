@@ -161,6 +161,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/compare.ts': 5,
   'src/app/dashcmds-plot.ts': 2,
   'src/app/editcmds2-image.ts': 1,
+  // 794차: 여러 도면 수량의 표를 넣는 길 — 도면 글꼴로 그릴 수 있는 말을 고르는 사이와 자리를 묻는 사이
+  'src/app/qtyset-ui.ts': 2,
   'src/app/filecmds-export.ts': 2,
   'src/app/layerstate-cmd.ts': 1,
   'src/app/layoutcmds-file.ts': 2,

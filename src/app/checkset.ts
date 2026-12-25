@@ -47,6 +47,8 @@ export interface CheckFile {
   progress: number;
   facts?: DrawingFacts;
   failure?: Failure;
+  /** 찾지 못했지만 AutoCAD에 함께 든 것으로 짐작해 말하지 않은 글꼴 */
+  assumed?: string[];
 }
 
 export interface Finding {
@@ -69,11 +71,16 @@ export interface Finding {
 
 export type CheckEngine = Pick<EngineClient, 'check' | 'cancel'>;
 
-/** AutoCAD에 함께 들어 있는 것으로 아는 SHX 글꼴. 받는 쪽에도 있으므로 찾지 못했다고 하지 않는다 */
-const BUNDLED = new Set(
-  'txt monotxt simplex complex italic romans romand romanc romant italicc italict scripts scriptc greeks greekc gothice gothicg gothici cyrillic cyriltlc syastro symap symath symeteo symusic isocp isocp2 isocp3 isoct isoct2 isoct3 gdt amgdt bigfont extfont extfont2 @extfont2 chineset gbcbig gbenor gbeitc whgtxt whgdtxt whtgtxt whtmtxt special ltypeshp'
-    .split(' ')
-    .map((n) => `${n}.shx`),
+/**
+ * AutoCAD에 함께 든 SHX 글꼴. 받는 쪽에도 있으므로 찾지 못했다고 하지 않는다(794차에 근거를 확인).
+ * 큰 글꼴 열 개는 도움말 「About Using Asian Big Font SHX Files」(2018)의 「제품에 든 아시아 말 큰 글꼴」 표, txt와 simplex는 「About Substitute Fonts」(2027)가
+ * 글꼴이 없을 때 처음 설정으로 쓴다고 적은 것이다
+ */
+const shxNames = (list: string): Set<string> => new Set(list.split(' ').map((n) => `${n}.shx`));
+const BUNDLED = shxNames('@extfont2 bigfont chineset extfont extfont2 gbcbig whgdtxt whgtxt whtgtxt whtmtxt txt simplex');
+/** 함께 든 것으로 알려져 있으나 도움말에서 목록을 찾지 못한 것. 찾지 못했다고 하지는 않되, 짐작이라고 도면마다 적는다 */
+const ASSUMED = shxNames(
+  'monotxt complex italic romans romand romanc romant italicc italict scripts scriptc greeks greekc gothice gothicg gothici cyrillic cyriltlc syastro symap symath symeteo symusic isocp isocp2 isocp3 isoct isoct2 isoct3 gdt amgdt gbenor gbeitc special ltypeshp',
 );
 
 export const pathOf = (f: CheckFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
@@ -86,9 +93,9 @@ export interface TitleLine {
 
 const bare = (tag: string): string => tag.replace(/[\s_.\-]/g, '').toUpperCase();
 /** 도면 번호로 볼 태그: 앞의 것이 먼저다. 개정 번호 · 공사 번호는 아니다 */
-const NUMBERS = [/^(?:도면|시트)번호$|^도번$|^(?:DWG|DRAWING|SHEET|DRG)(?:NO|NUM|NUMBER)$|^(?:図面|図)番号?$|^[图圖]号?$|^[图圖][号號]$|^(?:ZEICHNUNGS?|PLAN|BLATT)(?:NR|NUMMER)$/, /^(?:NO|NR|NUMBER|번호|番号|编号|編號|SHEET|BLATT)$/];
-const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
-const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bare(t))))[0] ?? '';
+export const NUMBERS = [/^(?:도면|시트)번호$|^도번$|^(?:DWG|DRAWING|SHEET|DRG)(?:NO|NUM|NUMBER)$|^(?:図面|図)番号?$|^[图圖]号?$|^[图圖][号號]$|^(?:ZEICHNUNGS?|PLAN|BLATT)(?:NR|NUMMER)$/, /^(?:NO|NR|NUMBER|번호|番号|编号|編號|SHEET|BLATT)$/];
+export const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
+export const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bare(t))))[0] ?? '';
 
 /** 칸의 글에서 축척의 분모들. 1/100 · 1:100 · A1 1/100 A3 1/200 · 1/4"=1'-0". 수가 없으면 빈 목록 */
 export function scalesIn(text: string): number[] {
@@ -147,7 +154,7 @@ export function missingNumbers(values: readonly string[]): { no: string; from: s
  * 표제란으로 짐작한 블록(titles.ts guessTitles) 가운데, 문이나 볼트의 이름표를 뺀 것. 속성이 든 블록이 이름표뿐인 묶음에서도 짐작은 하나를 고르는데, 그 빈 칸을 표제란의
  * 빈 칸이라고 하면 안 된다: 놓인 데의 반 넘게에서 혼자이고, 속성이 둘 넘거나 번호 · 축척의 칸이 있어야 한다
  */
-function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
+export function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
   const picked = guessTitles(sheets);
   const at = new Map<string, Map<string, number>>();
   const tags = new Map<string, Set<string>>();
@@ -171,6 +178,16 @@ function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
   );
 }
 
+/** 파일로 주고받고 이 브라우저에 두는 점검 설정 */
+export interface CheckSetup {
+  type: typeof SETUP;
+  version: 1;
+  off: CheckKind[];
+  standard: { name: string; layers: string[] } | null;
+}
+const SETUP = 'opencad-checkset';
+const standardOf = (name: string, names: string[]): NonNullable<CheckSet['standard']> => ({ name, names, layers: new Set(names.map(tableKey)) });
+
 export class CheckSet {
   files: CheckFile[] = [];
   /** 넣은 것 가운데 도면이 아닌 파일의 이름(소문자): 참조와 글꼴을 찾을 때 본다 */
@@ -180,8 +197,8 @@ export class CheckSet {
   block = '';
   numberTag = '';
   scaleTag = '';
-  /** 표준 도면의 도면층(이름의 대문자) */
-  standard: { name: string; layers: Set<string> } | null = null;
+  /** 표준 도면의 도면층(layers는 이름의 대문자) */
+  standard: { name: string; names: string[]; layers: Set<string> } | null = null;
   running = false;
   todo = 0;
   finished = 0;
@@ -267,9 +284,28 @@ export class CheckSet {
   async setStandard(file: BatchFile | null): Promise<void> {
     if (file) {
       const facts = await this.engine.check(file.name, await file.arrayBuffer());
-      this.standard = { name: file.name, layers: new Set(facts.layers.map((l) => tableKey(l.name))) };
+      this.standard = standardOf(file.name, facts.layers.map((l) => l.name));
     } else this.standard = null;
     this.gather();
+  }
+
+  /** 다시 쓸 점검 설정: 끈 갈래와 표준 도면층(794차). 켠 것이 아니라 끈 것을 적어, 뒤에 생긴 갈래는 켜져 있다 */
+  setup(): CheckSetup {
+    return { type: SETUP, version: 1, off: CHECK_ORDER.filter((k) => !this.on.has(k)), standard: this.standard && { name: this.standard.name, layers: this.standard.names } };
+  }
+
+  /** 점검 설정을 따른다. 이 앱이 낸 것이 아니면 거짓. 모르는 갈래의 이름은 지나친다 */
+  use(raw: unknown): boolean {
+    const v = raw as Partial<CheckSetup> | null;
+    if (typeof v !== 'object' || v?.type !== SETUP || !Array.isArray(v.off)) return false;
+    const s = v.standard;
+    if (s && (typeof s.name !== 'string' || !Array.isArray(s.layers))) return false;
+    for (const k of CHECK_ORDER)
+      if (v.off.includes(k)) this.on.delete(k);
+      else this.on.add(k);
+    this.standard = s ? standardOf(s.name, s.layers.filter((l) => typeof l === 'string')) : null;
+    this.gather();
+    return true;
   }
 
   /** 속성이 든 블록들의 이름 */
@@ -300,7 +336,9 @@ export class CheckSet {
       const x = file.facts!;
       for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '' });
       for (const r of x.refs) if (!have.has(r.file)) put('ref', file, r, { name: r.path, mine: r.kind });
-      for (const n of x.fonts) if (!have.has(n) && !BUNDLED.has(n) && !this.hasFont(n)) put('font', file, null, { name: n });
+      const lost = x.fonts.filter((n) => !have.has(n) && !BUNDLED.has(n) && !this.hasFont(n));
+      file.assumed = lost.filter((n) => ASSUMED.has(n));
+      for (const n of lost) if (!ASSUMED.has(n)) put('font', file, null, { name: n });
       for (const v of x.views) {
         const scale = v.scales.length ? scaleText(v.scales[0]!) : '';
         if (v.empty) put('view', file, v, { name: scale });
@@ -434,6 +472,7 @@ export function notesOf(f: CheckFile, word: Word, fill: Fill): string[] {
     ...(x.hidden ? [fill('끄거나 동결한 도면층의 객체 {0}개는 보지 않음', String(x.hidden))] : []),
     ...(xrefs ? [word('외부 참조 안은 그 파일을 넣어야 봄')] : []),
     ...(blind ? [fill('비었는지 알 수 없는 뷰포트 {0}개', String(blind))] : []),
+    ...(f.assumed?.length ? [`${word('찾지 못했지만 AutoCAD에 함께 든 것으로 짐작한 글꼴(확인하지 않음)')}: ${f.assumed.join(', ')}`] : []),
     ...(x.loose.length ? [`${word('플롯 영역이 「배치」가 아니라 용지 밖을 보지 않은 배치')}: ${x.loose.join(', ')}`] : []),
   ];
 }

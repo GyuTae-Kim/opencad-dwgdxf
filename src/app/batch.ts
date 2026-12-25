@@ -1,7 +1,7 @@
 /**
  * DWGCONVERT(여러 도면 바꾸기 — 790차) · COMPARESET(여러 도면을 앞 판과 견주기 — 791차) · TITLESET(여러 도면 표제란 고치기 — 792차) ·
- * CHECKSET(여러 도면 점검 — 793차)의 명령 등록. 창과 셈은 부를 때 받는다
- * (batch-ui.ts · compareset-ui.ts · titleset-ui.ts · checkset-ui.ts).
+ * CHECKSET(여러 도면 점검 — 793차) · QTYSET(여러 도면 수량 — 794차) · SHEETLIST(도면 목록표 — 794차)의 명령 등록. 창과 셈은 부를 때 받는다
+ * (batch-ui.ts · compareset-ui.ts · titleset-ui.ts · checkset-ui.ts · qtyset-ui.ts).
  *
  * 근거(AutoCAD 도움말을 읽음 — 「DWG Convert Dialog Box」 · 「Modify Conversion Setup Dialog Box」): 파일을 목록에 모아 한 형식으로 바꾸고 제자리 · 폴더 · ZIP으로 낸다.
  * 정한 것: 제자리 덮어쓰기는 두지 않는다(원본은 그대로 둔다). 글 찾아 바꾸기 · 속성 값 바꾸기 · PDF · 바꾸기 전에 보기 · 결과 표는 AutoCAD의 이 명령에 없다
@@ -16,4 +16,7 @@ export function registerBatchCommands(app: App): void {
   app.register({ name: 'TITLESET', title: '여러 도면 표제란 고치기', noDoc: true, run: async () => (await import('./titleset-ui')).openTitleSet(app) });
   // AutoCAD의 Batch Standards Checker는 따로 있는 프로그램이고 이름 있는 객체를 표준과 견줄 뿐이다. 이 명령과 그 이름은 정한 것이다(793차)
   app.register({ name: 'CHECKSET', title: '여러 도면 점검', noDoc: true, run: async () => (await import('./checkset-ui')).openCheckSet(app) });
+  // AutoCAD의 데이터 추출은 도면 여럿을 고를 수 있으나 두 번 세는 것을 가리지 않고, 도면 목록표는 시트 세트에서만 만든다. 이 명령들과 그 이름은 정한 것이다(794차)
+  app.register({ name: 'QTYSET', title: '여러 도면 수량', noDoc: true, run: async (ctx, arg) => (await import('./qtyset-ui')).qtySet(app, ctx, 'qty', arg) });
+  app.register({ name: 'SHEETLIST', title: '도면 목록표', noDoc: true, run: async (ctx, arg) => (await import('./qtyset-ui')).qtySet(app, ctx, 'list', arg) });
 }

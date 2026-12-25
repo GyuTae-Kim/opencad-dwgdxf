@@ -31,7 +31,7 @@ import { mtextSaveXDataForR2000, roundTripColorApplied, roundTripXDataForR2000, 
 import { viewportFlagsR2000, withoutMviewXData } from '../../mview';
 import { lwIndex } from './util';
 import { tableKey } from '../../../core/model';
-import { viewportShadePlotOf } from '../../../core/finalize';
+import { gridMajorOf, ucsElevationOf, viewportShadePlotOf } from '../../../core/finalize';
 import { lwCount, lwHasBulge, vertCount } from '../../../core/lwpoly';
 import { polyBulge, polyCount, polyEndWidth, polyFace, polyFlags, polyLoc, polyStartWidth, polyTangent } from '../../../core/polyverts';
 import { tableCellsOut } from '../../tablecells';
@@ -1522,7 +1522,7 @@ export class EntityWriter {
     d.RD2(e.snapSpacing);
     d.RD2(e.gridSpacing);
     d.BS(e.circleSides);
-    if (ver >= R2007) d.BS(5);
+    if (ver >= R2007) d.BS(gridMajorOf(e.gridMajor));
     const frozen: number[] = [];
     for (const n of e.frozenLayers) {
       const lh = ctx.layerH.get(n.toUpperCase());
@@ -1538,8 +1538,8 @@ export class EntityWriter {
     d.BD3(e.ucsOrigin ?? ORIGIN);
     d.BD3(e.ucsXAxis ?? { x: 1, y: 0, z: 0 });
     d.BD3(e.ucsYAxis ?? { x: 0, y: 1, z: 0 });
-    d.BD(0);
-    d.BS(0);
+    d.BD(ucsElevationOf(e.ucsElevation));
+    d.BS(e.ucsOrtho ?? 0);
     // 음영 플롯 방식(DXF 170 — 228차, 없거나 참조서 범위 밖이면 전처럼 0)
     if (ver >= R2004) d.BS(viewportShadePlotOf(e.shadePlotMode));
     if (ver >= R2007) writeLighting(d, ctx, e.lighting);

@@ -2,7 +2,7 @@
 import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES, dimCodeMinVersion } from '../../core/dimvars';
-import { layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
+import { gridMajorOf, layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
 import type { TagSink } from './tagwriter';
 import { kindOf } from './tagwriter';
 import type { PlannedRecord, TableName, WriteContext } from './wcontext';
@@ -93,7 +93,7 @@ function vport(w: TagOut, p: PlannedRecord<VPortRecord>): void {
   }
   if (ver >= 1021) {
     w.t(60, 3);
-    w.t(61, 5);
+    w.t(61, gridMajorOf(v.gridMajor));
     writeLighting(w, v.lighting);
   }
   writeXData(w, v.xdata);

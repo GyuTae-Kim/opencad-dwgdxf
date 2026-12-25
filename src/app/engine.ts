@@ -5,6 +5,7 @@ import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { DrawingFacts } from '../edit/check/facts';
 import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
+import type { QtyFacts } from '../edit/takeoff';
 import type { PaperTable } from '../edit/util/papertable';
 import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
@@ -274,6 +275,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve(m.sheets);
         break;
+      case 'tallied':
+        this.pending.delete(m.id);
+        p.resolve(m.facts);
+        break;
       case 'paper':
         this.pending.delete(m.id);
         p.resolve({ scene: m.scene, pages: m.pages });
@@ -419,6 +424,12 @@ export class EngineClient {
   checkSheets(name: string, data: ArrayBuffer, marks: SheetMarks[], sheet: SheetSpec): Promise<CheckSheet[]> {
     const id = this.nextId++;
     return this.request(id, {}, { type: 'check', id, name, data, marks, sheet }, [data]);
+  }
+
+  /** 파일 하나에 든 것의 수량을 읽는다(794차 — protocol.ts takeoff). data는 워커로 옮긴다 */
+  takeoff(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<QtyFacts> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'takeoff', id, name, data }, [data]);
   }
 
   /** 글로 된 표를 종이 쪽들에 놓은 장면(edit/util/papertable.ts) */

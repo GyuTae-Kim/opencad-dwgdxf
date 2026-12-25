@@ -15,6 +15,7 @@ import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
 import type { DrawingFacts } from '../edit/check/facts';
 import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
+import type { QtyFacts } from '../edit/takeoff';
 
 /** 정밀하게 다시 그리기: 곡선 정밀도(도면 단위)와 그 자리 [x0, y0, x1, y1] */
 export interface FineBuild {
@@ -72,6 +73,8 @@ export type ToWorker =
    * 문서는 워커에 남기지 않는다
    */
   | { type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec }
+  /** 파일 하나에 든 것의 수량을 읽는다(여러 도면 수량 — 794차). 결과는 tallied. 문서는 워커에 남기지 않는다 */
+  | { type: 'takeoff'; id: number; name: string; data: ArrayBuffer }
   /** 글로 된 표를 종이 쪽들에 놓은 장면(paper)을 그린다 */
   | { type: 'paper'; id: number; table: PaperTable };
 
@@ -157,6 +160,7 @@ export type FromWorker =
   | { type: 'sheets'; id: number; sheets: DiffSheet[] }
   | { type: 'checked'; id: number; facts: DrawingFacts }
   | { type: 'marked'; id: number; sheets: CheckSheet[] }
+  | { type: 'tallied'; id: number; facts: QtyFacts }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */
