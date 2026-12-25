@@ -83,6 +83,8 @@ export class CompareListPanel {
   private csv!: HTMLButtonElement;
   private table!: HTMLButtonElement;
   private number!: HTMLButtonElement;
+  private shows!: HTMLButtonElement;
+  private peek!: HTMLButtonElement;
   private late!: HTMLElement;
   private lateText!: HTMLElement;
   private turned!: HTMLElement;
@@ -117,6 +119,9 @@ export class CompareListPanel {
     this.sum = h('div', { class: 'cl-sum', role: 'status' });
     this.table = h('button', { type: 'button', title: '표 넣기', 'aria-label': '표 넣기', html: icon('table'), onclick: () => void app.run('COMPARELIST', 'T') });
     this.number = h('button', { type: 'button', html: icon('changeNo'), onclick: () => void app.run('COMPARELIST', 'N') });
+    this.shows = h('button', { type: 'button', title: '화면에 번호 보이기', 'aria-label': '화면에 번호 보이기', html: icon('callout'), onclick: () => this.flipNumbers() });
+    this.peek = h('button', { type: 'button', title: '누르고 있는 동안 앞 도면만 보기', 'aria-label': '누르고 있는 동안 앞 도면만 보기', 'aria-pressed': 'false', html: icon('eye') });
+    this.hold(this.peek);
     this.lateText = h('span', { translate: 'no' });
     this.late = h('div', { class: 'cl-late', hidden: true }, this.lateText, ' ', h('button', { type: 'button', onclick: () => void app.run('COMPARELIST', 'S') }, '지금 목록에 맞추기'));
     this.turned = h('div', { class: 'cl-turned', hidden: true }, '길이와 방향은 참조 도면의 것');
@@ -129,7 +134,7 @@ export class CompareListPanel {
       'section',
       { class: 'cl-panel', 'aria-label': '바뀐 것 목록', hidden: true },
       h('div', { class: 'cl-head' }, h('div', { class: 'cl-name' }, h('h2', {}, '바뀐 것 목록'), this.way), h('button', { type: 'button', title: '앞뒤 바꾸기', 'aria-label': '앞뒤 바꾸기', onclick: () => this.all.swap() }, '⇄'), this.csv, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
-      h('div', { class: 'cl-set' }, this.pick, this.sum, this.table, this.number),
+      h('div', { class: 'cl-set' }, this.pick, this.sum, this.peek, this.shows, this.table, this.number),
       this.late,
       this.turned,
       this.none,
@@ -152,14 +157,18 @@ export class CompareListPanel {
     if (!this.isOpen) this.offBack = closeOnBack(() => this.close());
     this.isOpen = true;
     this.el.hidden = false;
+    this.paints(true);
     this.onToggle?.(true);
     this.render();
   }
 
   /** 다른 도면을 보는 동안 숨긴다 */
   setVisible(on: boolean): void {
+    // 탭을 바꾸면 덧그림이 새것이 된다
+    if (on && this.isOpen && this.el && !this.el.hidden && !this.all.app.view.overlay.changes) this.paints(true);
     if (this.el && this.el.hidden === (on && this.isOpen)) {
       this.el.hidden = !(on && this.isOpen);
+      this.paints(!this.el.hidden);
       if (!this.el.hidden) this.draw();
     }
   }
@@ -170,7 +179,8 @@ export class CompareListPanel {
     this.offBack();
     const inside = !!this.el?.contains(document.activeElement);
     if (this.el) this.el.hidden = true;
-    this.all.s.mark([], this.all.flip, -1);
+    this.paints(false);
+    this.all.unmark();
     this.chosen = '';
     if (inside) (document.activeElement as HTMLElement | null)?.blur();
     this.onToggle?.(false);
@@ -182,6 +192,45 @@ export class CompareListPanel {
     if (this.el && coverEls.includes(this.el)) coverEls.splice(coverEls.indexOf(this.el), 1);
     this.el?.remove();
     this.el = null;
+  }
+
+  /** 화면의 번호를 띄우고 거둔다 */
+  private paints(on: boolean): void {
+    const { app, callouts } = this.all;
+    const { overlay } = app.view;
+    if (on) overlay.changes = (q) => callouts.paint(q);
+    else {
+      this.all.peek(false);
+      overlay.changes = null;
+    }
+    app.view.requestOverlay();
+  }
+  private flipNumbers(): void {
+    this.all.callouts.shown = !this.all.callouts.shown;
+    this.all.app.view.requestOverlay();
+    this.render();
+  }
+  /** 누르고 있는 동안만 앞 도면을 보인다: 손가락 · 마우스 · Space와 Enter */
+  private hold(b: HTMLButtonElement): void {
+    const set = (on: boolean): void => {
+      if ((b.getAttribute('aria-pressed') === 'true') === on) return;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('on', on);
+      this.all.peek(on);
+    };
+    b.addEventListener('pointerdown', (ev) => {
+      if (ev.button) return;
+      b.setPointerCapture?.(ev.pointerId);
+      set(true);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(t, () => set(false));
+    b.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    for (const [t, on] of [['keydown', true], ['keyup', false]] as const)
+      b.addEventListener(t, (ev) => {
+        if (ev.key !== ' ' && ev.key !== 'Enter') return;
+        ev.preventDefault();
+        set(on);
+      });
   }
 
   private filter(kind: ChangeKind | ''): void {
@@ -211,6 +260,12 @@ export class CompareListPanel {
     this.table.disabled = !total || wait;
     this.number.disabled = (!total && !numbered) || wait;
     this.number.classList.toggle('on', numbered);
+    // 도면에 넣은 번호가 보이는 동안 화면의 것은 없다
+    const { shown } = all.callouts;
+    this.shows.disabled = !total || wait || numbered;
+    this.peek.disabled = !total || wait;
+    this.shows.classList.toggle('on', shown && !numbered);
+    this.shows.setAttribute('aria-pressed', String(shown));
     const label = numbered ? '바뀐 자리의 번호와 구름 지우기' : '바뀐 자리에 번호와 구름 넣기';
     for (const k of ['title', 'aria-label']) if (this.number.getAttribute(k) !== label) this.number.setAttribute(k, label);
     const late = wait || viewOnly ? '' : lateTexts(all.marks.late());

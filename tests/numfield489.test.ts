@@ -77,7 +77,7 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
     const { st } = makeHarness();
     setCompareVars({ COMPARETOLERANCE: 6 }, st);
     const el = document.body.appendChild(document.createElement('div'));
-    const app = { view: { el } } as unknown as App;
+    const app = { view: { el }, coverEls: [] } as unknown as App;
     const bar = new CompareToolbar(app, { sets: [], current: -1, busy: false, result: null, settings: compareSettings(st.doc), st }, { prev() {}, next() {}, close() {} });
     bar.openSettings();
     const bad: string[] = [];

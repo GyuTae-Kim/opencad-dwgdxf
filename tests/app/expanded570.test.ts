@@ -187,7 +187,7 @@ describe('570차 나) 다시 그린 뒤 같은 자리로 돌려주는 초점은 
 describe('738차 다) 도면 비교 「⚙ 설정」 단추의 aria-expanded', () => {
   it('처음 false · 누르면 true(창 열림) · 다시 누르면 false · 창 안 Esc 뒤 false · 막대를 숨기면 false', async () => {
     const host = document.body.appendChild(document.createElement('div'));
-    const bar = new CompareToolbar({ view: { el: host } } as unknown as App, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
+    const bar = new CompareToolbar({ view: { el: host }, coverEls: [] } as unknown as App, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
     const btn = [...host.querySelectorAll<HTMLButtonElement>('.cmp-bar button')].find((b) => b.title === '비교 설정');
     const seen: string[] = [];
     if (btn) {

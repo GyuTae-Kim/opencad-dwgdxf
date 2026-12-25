@@ -359,7 +359,7 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
         // 둘레의 변이면서 끝에서 문짝의 두께만큼 꺾이지 않으면 이 방의 벽이다
         if (onRim(spot(f, hu, hv), tip)) return [];
         // 이미 찾은 자리에 달린 문짝은 이 자리의 것이 아니다
-        if (ways.some((w) => Math.abs(l - w.w) <= 2 * jamb && [w.a, w.b].some((p) => apart(p, spot(f, hu, hv)) <= jamb) && Math.abs(dot(minus(w.b, w.a), f.d)) < 0.98 * apart(w.a, w.b))) return [];
+        if (ways.some((w) => Math.abs(l - w.w) <= 2 * jamb && [w.a, w.b].some((p) => apart(p, spot(f, hu, hv)) <= jamb) && Math.abs(dot(minus(w.b, w.a), f.d)) < 0.98 * apart(w.a, w.b) && !swung(w))) return [];
         // 막고 잰 열린 자리에서 끝난 것은 벽이다
         if (cuts.some((c) => apart(c[0]!, tip) <= tol || apart(c.at(-1)!, tip) <= tol)) return [];
         // 떠 있는 끝: 문짝의 두께 말고는 닿은 것이 없다
@@ -540,6 +540,8 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       const ends = [l.u0, l.u1].map((u) => along(p, e, u));
       return sides.some((q) => q.cut >= 0 && q.cut !== own && q.len >= least && Math.min(Math.abs(long - q.len), 2 * Math.abs(long - q.len / 2)) <= 2 * jamb && Math.abs(dot(e, q.u!)) < 0.98 && [q.a, q.b].some((h) => ends.some((x) => apart(x, h) <= jamb)));
     });
+  /** 막은 선으로 찾은 트인 데와 모르는 자리(at), 문보다 좁은 틈(-1): 그 선이 정말 벽의 줄 위에 놓였는지 끝에서 다시 본다 */
+  const spanned: { at: number; i: number }[] = [];
   sides.forEach((s, i) => {
     if (s.cut < 0 || s.used) return;
     if (cuts[s.cut]!.length > 2) {
@@ -547,6 +549,8 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       const w = all.reduce((m, k) => m + at(k).len, 0);
       const path = cuts[s.cut]!;
       if (w >= least) put('unsure', path[0]!, path.at(-1)!, w, w, all);
+      // 모서리를 돌아 길게 막았으면 두 벽에 난 자리가 여럿일 수 있다
+      if (w > 6 * cap) odd.push(path.slice());
       return;
     }
     if (!s.u) return;
@@ -563,6 +567,7 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       s.used = true;
       // 덜 닿은 벽을 이은 것은 문이 아니다. 문짝에서 벽까지 이은 것이면 그 너머의 벽을 보지 못했다
       if (!whole && s.len > 2 * tol) odd.push([s.a, s.b]);
+      else if (s.len > 2 * tol) spanned.push({ at: -1, i });
       return;
     }
     const t = thickOf(f);
@@ -575,13 +580,18 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       // 어느 쪽도 벽의 줄로 이어지지 않거나 비스듬히 만나면 벽의 어디를 막았는지 모른다
       const slant = [-1, 1].some((k, j) => ends[j] === 1 && at(i + k).cut < 0 && Math.abs(dot(go(i + k, k).e!, s.u!)) >= 0.02);
       if (!(ends[0] && ends[1]) || ends[0] + ends[1] < 3 || slant) odd.push([s.a, s.b]);
+      else if (!swing) spanned.push({ at: ways.length - 1, i });
       return;
     }
     const kind = broken(f, t) ?? 'open';
     // 문틀과 네모난 문짝의 두께까지가 벽이 끊긴 폭이다
     const [a, b] = [feetOf(i - 1, -1, s.a, back(s.u)), feetOf(i + 1, 1, s.b, s.u)].map((x) => (x[0]!.wall || x[0]!.loose ? 0 : x[0]!.run)) as [number, number];
     const [lo, hi] = [Math.max(-jamb, Math.min(-a, kind === 'door' && swing ? swing.lo : 0)), Math.min(s.len + jamb, Math.max(s.len + b, kind === 'door' && swing ? swing.hi : 0))];
-    put(kind, spot(f, lo, 0), spot(f, hi, 0), hi - lo, hi - lo);
+    // 막은 선이 벽의 바깥 면에 놓였으면 양쪽 문간의 옆면도 둘레가 지나갔다
+    const sills = t === null ? [feetOf(i - 1, -1, s.a, back(s.u)), feetOf(i + 1, 1, s.b, s.u)].map((x) => ((q) => (q && !q.wall && !q.loose ? dot(minus(q.at, s.a), back(f.n)) : 0))(x.find((y) => y.run > a + b + thin))) : [0, 0];
+    const deep = Math.abs(sills[0]! - sills[1]!) <= 2 * tol && sills[0]! > thin && sills[0]! <= 1.05 * cap ? sills[0]! + sills[1]! : 0;
+    put(kind, spot(f, lo, 0), spot(f, hi, 0), hi - lo, hi - lo + deep);
+    if (kind === 'open' || (kind === 'unsure' && !swing)) spanned.push({ at: ways.length - 1, i });
   });
 
   // --- 둘레가 문짝과 호를 따라간 자리 ---------------------------------------------------
@@ -696,8 +706,8 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       const swing = known ? swings(f, thickOf(f) ?? 0.5 * cap) : null;
       const [lo, hi] = swing ? [Math.max(-jamb, Math.min(0, swing.lo)), Math.min(w + jamb, Math.max(w, swing.hi))] : [0, w];
       put(known ? 'door' : 'unsure', swing ? spot(f, lo, 0) : a.at, swing ? spot(f, hi, 0) : b.at, hi - lo, run + a.run + b.run + hi - lo - w, [...used, ...a.used, ...b.used]);
-      // 문짝을 어느 벽에 붙여 연 것인지 모르면 그 뒤에 가려진 것도 모른다
-      if (!way) odd.push([a.at, b.at]);
+      // 문짝을 어느 벽에 붙여 연 것인지 모르면 그 뒤에 가려진 것도 모른다. 막은 선을 마구리로 지나왔으면 그 너머의 벽을 보지 못했다
+      if (!way || [...a.used, ...b.used].some((j) => at(j).cut >= 0 && at(j).len >= least)) odd.push([a.at, b.at]);
       if (leaf.flush) unhide(leaf.next, step, s.c);
       if (mate?.flush) unhide(mate.next, -step, next.c!);
       return;
@@ -832,10 +842,10 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
     });
 
   /** 찾은 자리에 문이 도는 호가 달렸는지 */
-  const swung = ({ a, b, w }: Way): boolean => {
+  function swung({ a, b, w }: Way): boolean {
     const d = unit(minus(b, a));
     return !!d && [wallward(d), back(wallward(d))].some((m) => swings({ o: a, d, n: m, w }, 0.5 * cap) !== null);
-  };
+  }
 
   /** 문턱 a ~ b의 한 끝에서 나온 길이가 같은 줄이 옆벽의 줄 위에 겹쳐 있으면, 옆벽에 붙여 연 문짝이다(구석에 단 문). 옆벽이 창에서 끊겨 문짝이 그 너머까지 간다 */
   const laid = (a: Vec2, b: Vec2): { hinge: Vec2; tip: Vec2 } | null => {
@@ -1020,7 +1030,57 @@ export function waysOf(loop: readonly Piece[], marks: readonly Mark[], { cuts = 
       }),
     );
 
+  // --- 막은 선이 방을 가로질렀는지 ------------------------------------------------------
+  /**
+   * 막은 선의 step 쪽 끝에서 벽이 그 줄로 이어지는지. 이어진 것이 벽이 아니면 막은 선이 벽의 줄 위에 놓였다고 할 수 없다. 벽이 아닌 것:
+   *  - 열린 문짝: 문이 도는 호가 달렸거나, 그 줄이 닿은 벽이 거기서 바깥쪽으로 꼭 그 길이만큼 끊겨 있다
+   *  - 가구나 네모난 창의 변: 막은 선의 끝에서 바깥으로 곧게 선 줄과 그 줄의 끝에서 되돌아오는 줄이 네모를 이룬다. 두 줄로 그린 벽의 끝도 그렇게 보이므로, 그때는 2 m보다 짧고 이 방의 어느 벽보다 두꺼울 때만
+   *  - 벽 두께보다 짧은 마구리나 미닫이 짝의 옆면: 이미 찾은 문이나 창에 든 변이거나, 다른 쪽을 보는 문이나 창이 막은 선의 끝에서 시작하거나, 바깥으로 선 줄이 벽 두께보다 길다.
+   *    두 자리 사이의 좁은 벽이면 그 토막이 더 긴 쪽이 벽이 뻗은 쪽이다. 건너편 자리가 막은 선과 한 줄이면 벽이 맞다
+   */
+  const onWallLine = (i: number, step: number, own: number): boolean => {
+    const s = at(i);
+    const [q, next] = [go(i + step, step), go(i + 2 * step, step)];
+    if (!q.e || at(i + step).cut >= 0 || dot(q.e, step > 0 ? s.u! : back(s.u!)) < 0.9999 || Math.abs(cross(q.e, s.u!)) > 2e-3) return false;
+    const out = wallward(s.u!);
+    /** 바깥으로 곧게 선 줄의 길이와, 거기서 그 토막만큼 되돌아오는 줄이 있는지 */
+    const f = { o: q.from, d: q.e, n: out, w: q.len };
+    const across = seen(f, [-tol, tol], [tol, leafMax]).filter((x) => Math.abs(x.u1 - x.u0) <= tol / 2);
+    const deep = spans(across.map((x) => [Math.min(x.v0, x.v1), Math.max(x.v0, x.v1)] as const), tol).find(([lo]) => lo <= tol)?.[1] ?? 0;
+    const box = deep > thin && rowsIn(f, deep - tol, deep + tol).some((x) => x.from <= tol && x.to >= q.len - tol);
+    // 벽 뒤에 붙은 옆방의 가구를 잰 것도 섞여 있다: 막은 선의 건너편 끝에서 쟀거나 두 번 넘게 나온 두께만 믿는다
+    const others = wallDepths.filter(({ k }) => k !== turned(i + step));
+    const most = others.reduce((m, { k, d }) => (k === turned(i - step) || others.filter((x) => Math.abs(x.d - d) <= tol).length > 1 ? Math.max(m, d) : m), 0);
+    if (box && (!double || deep > 1.05 * cap || (deep > 0.6 * cap && q.len <= 5 * cap && most > 0 && deep > 1.1 * most))) return false;
+    if (q.len > 1.05 * cap) {
+      const wall = seen({ o: q.to, d: out, n: wallward(out), w: q.len }, [tol, q.len + 2 * jamb], [-tol, tol]).filter((x) => Math.abs(x.v1 - x.v0) <= tol / 2);
+      const gap = wall.reduce((m, x) => Math.min(m, x.u0, x.u1), Infinity);
+      return !onLeaf(along(q.from, q.e, cap / 2)) && !(q.len <= leafMax && Math.abs(gap - q.len) <= 2 * jamb);
+    }
+    /** 그 점에서 시작하는 찾은 자리가 막은 선과 한 줄인지(1), 다른 쪽을 보는지(-1) */
+    const meets = (p: Vec2): number =>
+      ways.reduce((m, w, k) => {
+        const d = k !== own && Math.min(apart(w.a, p), apart(w.b, p)) <= tol ? unit(minus(w.b, w.a)) : null;
+        return d ? (Math.abs(dot(d, s.u!)) > 0.9999 ? 1 : m || -1) : m;
+      }, 0);
+    if (meets(q.to) > 0) return true;
+    if (at(i + step).used || meets(q.from) < 0) return false;
+    /** 그 토막의 다른 끝에서 둘레가 방 쪽이 아니라 바깥쪽으로 꺾인다 */
+    const juts = !!next.e && dot(next.e, out) > 0.5;
+    return deep <= (double ? 1.05 : 0.6) * cap && !(juts && q.len <= deep + tol);
+  };
+  for (const { at: k, i } of spanned) {
+    const s = at(i);
+    // 두 자리와 그 사이의 좁은 벽을 하나로 이었으면 그 벽의 줄이 막은 선 위에 있다
+    const pier = rowsIn({ o: s.a, d: s.u!, n: wallward(s.u!), w: s.len }, -tol, tol).some((x) => !x.full && x.on.some(([p, q]) => q - p > thin && p > jamb && q < s.len - jamb));
+    if (!pier && (onWallLine(i, -1, k) || onWallLine(i, 1, k))) continue;
+    if (k >= 0) ways[k] = { ...ways[k]!, kind: 'unsure' };
+    odd.push([s.a, s.b]);
+  }
+
   // --- 풀지 못한 것 ------------------------------------------------------------------
+  // 문이 도는 호에 닿아 미뤄 둔 막은 선을 그 문이 쓰지 않았다
+  for (const s of sides) if (s.cut >= 0 && !s.used && s.len >= least) odd.push([s.a, s.b]);
   // 막은 벽 끝이 어느 자리의 마구리도 아니면 둘레가 벽 속이나 옆방으로 들어갔다
   for (const s of sides) if (s.bar && (!s.used || [s.a, s.b].some(isTip))) odd.push([s.a, s.b]);
   // 방 안쪽으로 벽 두께 안에 둘레와 나란한 줄이 길게 떠 있다: 둘레가 벽의 바깥 면이고 벽 속이 방에 붙었다

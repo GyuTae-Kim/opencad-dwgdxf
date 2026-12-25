@@ -243,6 +243,44 @@ describe('높이와 벽면적', () => {
   });
 });
 
+describe('788차: 막을 틈을 넓게 넣어 막은 선이 방을 가로질렀으면 확실하지 않다고 한다', () => {
+  /** 어긋난 자리를 막은 선이 있는 방. 그 선은 트인 데로 세지 않는다 */
+  const lost = (table: Record<string, [Draw, number]>): string[] =>
+    Object.entries(table).flatMap(([name, [ents, gap]]) => {
+      const q = find(ents, { rule: { gap } });
+      return q.odd && !q.open.some((w) => w > 2000) ? [] : [`${name}: ${JSON.stringify(q)}`];
+    });
+  it('네모난 창의 귀, 미닫이 짝의 끝, 붙박이 가구의 변에서 건너편 벽까지 그은 선', () => {
+    const wide: XY = [1000, 2800];
+    expect(
+      lost({
+        '네모난 창': [[...room([HOLE], { thick: 0 }), box(1000, -60, 1900, 60)], 3000],
+        '미닫이 짝': [[...room([HOLE], { thick: 0 }), box(1000, -40, 1495, 0), box(1405, 0, 1900, 40), L([1000, 0], [1900, 0])], 3000],
+        '두 줄 벽의 창': [[...room([wide, [3200, 3900]]), ...rows(...wide, [-80, -120])], 3300],
+        '가구의 변': [[...room([[3000, 3900]], { thick: 0 }), box(1200, 0, 1600, 700)], 2700],
+        '두 자리 사이의 좁은 벽': [[...room([[400, 1600], [1800, 3000]]), path([[1600, 0], [1600, -200], [1800, -200], [1800, 0]], '0', false)], 3300],
+      }),
+    ).toEqual([]);
+  });
+  it('벽의 바깥 면에서 막은 두 짝 문의 문간 옆면은 걸레받이가 아니고, 구석에서 다른 문과 만난 호 없는 문짝도 문이다', () => {
+    const pair = [box(1000, -1100, 1040, -200), arc([1000, -200], 900, 270, 360), box(2760, -1100, 2800, -200), arc([2800, -200], 900, 180, 270)];
+    const corner = [path([[0, 800], [0, 3000], [4000, 3000], [4000, 0], [900, 0]], '0', false), L([0, 0], [0, 800]), L([0, 0], [-400, 692.82]), L([900, 0], [900, -900]), arc([900, 0], 900, 180, 270)];
+    same({
+      '바깥 면의 두 짝': [[...room([[1000, 2800]]), ...pair], { skirt: 12200, door: [1800] }, { rule: { gap: 2500 } }],
+      '바깥 면의 두 짝, 넓은 틈': [[...room([[1000, 2800]]), ...pair], { skirt: 12200, door: [1800] }, { rule: { gap: 4000 } }],
+      '구석의 두 문': [corner, { skirt: 12300, door: [800, 900] }],
+    });
+  });
+  it('벽의 줄 위에 놓인 넓은 자리는 그대로 트인 데다', () => {
+    const gap = { rule: { gap: 3000 } };
+    same({
+      '두 줄 벽, 좁게 남은 벽': [room([[100, 2500]]), { skirt: 11600, open: [2400] }, gap],
+      '한 줄 벽의 두 자리': [room([[600, 2400], [2600, 3500]], { thick: 0 }), { skirt: 11300, open: [900, 1800] }, { rule: { gap: 2000 } }],
+      '문과 나란한 자리': [[...room([[300, 1200], [1400, 3400]]), ...inward(300, 900)], { skirt: 11100, door: [900], open: [2000] }, { rule: { gap: 2200 } }],
+    });
+  });
+});
+
 it('이름은 낱말로 떼어 읽는다', () => {
   const says = Object.fromEntries(['A-DOOR', 'D900', '문', '현관문', '창문', '창', 'A-WIN-FRAME', 'GLAZING', '창호', 'DOOR_WINDOW', '문자', '창고', '방문자', 'WINDING', 'XREF|DOOR', '门', '窗', 'ドア'].map((k) => [k, saysOf(k)]));
   expect(says).toEqual({ 'A-DOOR': 'door', D900: null, 문: 'door', 현관문: 'door', 창문: 'window', 창: 'window', 'A-WIN-FRAME': 'window', GLAZING: 'window', 창호: 'either', DOOR_WINDOW: 'either', 문자: null, 창고: null, 방문자: null, WINDING: null, 'XREF|DOOR': 'door', 门: 'door', 窗: 'window', ドア: 'door' });

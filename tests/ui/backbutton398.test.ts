@@ -417,7 +417,7 @@ describe('398차 휴대폰 뒤로 가기(뒤로 단추·뒤로 몸짓)', () => {
     // 도면 비교 설정 창(⚙ 설정 — 도면 비교·참조 비교가 함께 쓰는 막대)
     {
       const host = document.body.appendChild(document.createElement('div'));
-      const bar = new CompareToolbar({ view: { el: host } } as unknown as App, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
+      const bar = new CompareToolbar({ view: { el: host }, coverEls: [] } as unknown as App, { sets: [], current: -1, busy: false, result: null, settings: compareSettings() }, { prev() {}, next() {}, close() {} });
       bar.toggleSettings();
       if (!host.querySelector('.cmp-pop')) fails.push('비교 설정 창이 열리지 않음(시험 전제)');
       if (back() === 'leave') fails.push('비교 설정 창: 뒤로 단추가 쪽을 떠남');

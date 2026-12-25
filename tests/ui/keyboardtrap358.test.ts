@@ -125,9 +125,10 @@ describe('다) 소스 셈 — Tab 처리·초점을 잃을 때 듣는 자리·�
     expect(count(/"Tab"|keyCode === 9|\.which === 9/g)).toEqual({});
   });
 
-  it('초점을 잃을 때 듣는 자리 8(7파일 — 표 B1~B7, 384차 B8)·모달 가두기 1(T9 대화 상자)', () => {
+  it('초점을 잃을 때 듣는 자리 9(8파일 — 표 B1~B7, 384차 B8, 788차 앞 도면만 보기의 단추는 초점을 잃으면 되돌림뿐)·모달 가두기 1(T9 대화 상자)', () => {
     expect(count(/'(?:blur|focusout)'/g)).toEqual({
       'src/app/app.ts': 1,
+      'src/app/comparelist-panel.ts': 1,
       'src/app/gripmenu.ts': 1,
       'src/app/layerfilter-ui.ts': 1,
       'src/app/textedit/editor.ts': 1,

@@ -34,6 +34,8 @@ const plan = (now: boolean) => (d: CadDocument): void => {
     ['5002', insert('DOOR', 500, by)],
     ['5003', word(now ? '서재' : '안방', 100, 9000, 300)],
     ['5004', line(0, 16000, 900, 16000)],
+    // 바뀌지 않은 선: 이름의 오른쪽 위를 지난다(788차)
+    ['5007', line(600, 9700, 2600, 9700)],
     now ? ['5006', line(20000, 0, 20000, 777)] : ['5005', line(12000, 0, 12500, 40)],
   ];
   put(d, MODEL_SPACE, ...list.map(([handle, e]) => Object.assign(e, { handle })));
@@ -80,6 +82,17 @@ const click = async (label: string): Promise<void> => {
   await idle();
 };
 const PUT = '바뀐 자리에 번호와 구름 넣기';
+/** 화면에 띄운 번호의 글(788차). 도면의 1000이 k픽셀이다 */
+const onScreen = (k = 20, at = { x: 0, y: 0 }): string[] => {
+  const said: string[] = [];
+  const g = new Proxy({ measureText: (t: string) => ({ width: t.length * 6 }), fillText: (t: string) => void said.push(t) } as Record<string, unknown>, { get: (o, key) => o[key as string] ?? (() => {}), set: () => true });
+  const view = h.app.view;
+  const half = { x: (600 / k) * 1000, y: (400 / k) * 1000 };
+  vi.spyOn(view, 'visibleWorld').mockReturnValue([at.x - half.x, at.y - half.y, at.x + half.x, at.y + half.y]);
+  vi.spyOn(view, 'pixelSize').mockReturnValue(1000 / k);
+  view.overlay.changes?.({ g: g as unknown as CanvasRenderingContext2D, W: (x, y) => ({ x: 600 + ((x - at.x) * k) / 1000, y: 400 - ((y - at.y) * k) / 1000 }), dark: true, area: { x0: 0, y0: 0, x1: 1200, y1: 800 }, avoid: [], cursor: null });
+  return said.sort();
+};
 const DROP = '바뀐 자리의 번호와 구름 지우기';
 
 describe('786차: 도면 비교의 목록을 도면에 남긴다', () => {
@@ -202,6 +215,50 @@ describe('786차: 도면 비교의 목록을 도면에 남긴다', () => {
   });
 });
 
+describe('788차: 비교 화면에 띄우는 번호', () => {
+  beforeEach(async () => {
+    h = await open(plan(true));
+    registerCompareCommands(h.app);
+    const other = newDoc(plan(false));
+    const st = new DocState(2, other, 'old.dwg', 0, 0);
+    st.session = new EditSession(other, () => {});
+    bindCommitHooks(h.app, st);
+    h.app.docs.push(st);
+    await run(h, '-COMPARE', 'old.dwg');
+    button('목록').click();
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(3));
+    await idle();
+  });
+  it('목록이 열린 동안 줄마다 보이고 도면은 그대로다. 거르면 그 갈래만, 도면에 번호를 넣거나 판을 닫으면 없다', async () => {
+    const moved = numbers()[rows().findIndex((r) => r.includes('함께'))]!;
+    const count = model().length;
+    // 옮겨진 것이 있던 자리는 다른 구름이라 거기에도 붙는다
+    expect([[...new Set(onScreen())], onScreen().filter((t) => t === moved).length, model().length]).toEqual([['1', '2', '3', '4'], 2, count]);
+    // 빈 자리를 보면 없다
+    expect(onScreen(20, { x: 900000, y: 0 })).toEqual([]);
+    const pick = panel().querySelector('select')!;
+    pick.value = 'move';
+    pick.dispatchEvent(new Event('change'));
+    expect(onScreen()).toEqual([moved, moved]);
+    pick.value = '';
+    pick.dispatchEvent(new Event('change'));
+    button('화면에 번호 보이기').click();
+    const off = onScreen();
+    button('화면에 번호 보이기').click();
+    expect([off, onScreen().length]).toEqual([[], 5]);
+    // 탭을 바꿨다 돌아오면 덧그림이 새것이다
+    h.app.view.overlay.changes = null;
+    activeCompare()!.onTick!();
+    expect(onScreen().length).toBe(5);
+    await click(PUT);
+    expect([onScreen(), button('화면에 번호 보이기').disabled]).toEqual([[], true]);
+    await click(DROP);
+    expect(onScreen().length).toBe(5);
+    button('닫기').click();
+    expect([onScreen(), h.app.view.overlay.changes]).toEqual([[], null]);
+  });
+});
+
 describe('786차: 외부 참조 비교의 목록', () => {
   const S = (x: number, y: number, more: Partial<InsertEntity>) => insert('P', x, y, more);
   beforeEach(async () => {
@@ -243,6 +300,34 @@ describe('786차: 외부 참조 비교의 목록', () => {
     expect([first, went()]).toEqual([[100000, 20000], [240000, 0]]);
     closeXCompare();
     expect(document.querySelector('.cl-panel')).toBeNull();
+  });
+
+  it('누르고 있는 동안 앞 도면의 것만 보이고, 떼면 도로 둘 다 보인다. 앞뒤를 바꾸면 다른 쪽이다(788차)', async () => {
+    const shown = (): unknown[] => h.app.view.modelExtras!(h.st).map((x) => (x as { gpu: unknown }).gpu);
+    const eye = button('누르고 있는 동안 앞 도면만 보기');
+    const both = shown();
+    const press2 = (t: string, more = {}): boolean => eye.dispatchEvent(Object.assign(new Event(t, { bubbles: true }), { button: 0, pointerId: 1, ...more }));
+    press2('pointerdown');
+    const [old, none] = [shown(), onScreen()];
+    press2('pointerup');
+    expect([both.length - old.length, old.every((x) => both.includes(x)), none, eye.getAttribute('aria-pressed'), shown()]).toEqual([1, true, [], 'false', both]);
+    button('⇄').click();
+    await vi.waitFor(() => expect(panel().querySelector('.cl-sum')!.textContent).toBe(''));
+    eye.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    const now = shown();
+    eye.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    expect([now.length, both.filter((x) => !old.includes(x) || !now.includes(x)).length, shown()]).toEqual([old.length, 2, both]);
+  });
+
+  it('넣은 번호는 참조 안의 빈 곳에 놓여 바뀌지 않은 선도, 다른 바뀐 것도 가리지 않는다(788차)', async () => {
+    await click(PUT);
+    const no = numbers()[rows().findIndex((r) => r.startsWith('글이'))]!;
+    // 바뀌지 않은 선(600 ~ 2600, 9700)은 90° 돌면 x 90300에서 y 600 ~ 2600, 두 배면 y 19400에서 x 201200 ~ 205200이다
+    const over = tags().filter((t) => t.attribs[0]!.text === no).filter(({ insert: { x, y }, scale: { x: k } }) => {
+      const [x0, x1, y0, y1] = [x - 1.55 * k, x + 1.55 * k, y - 0.8 * k, y + 1.885 * k];
+      return (x0 < 90300 && x1 > 90300 && y0 < 2600 && y1 > 600) || (y0 < 19400 && y1 > 19400 && x0 < 205200 && x1 > 201200);
+    });
+    expect([tags().filter((t) => t.attribs[0]!.text === no).length, over.length]).toEqual([2, 0]);
   });
 
   it('표와 번호는 참조를 넣은 도면에 들어간다. 참조를 옮기면 번호가 어긋났다고 알리고 맞춘다', async () => {

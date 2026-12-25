@@ -21,7 +21,7 @@ import { globalLt } from './xreflt';
 import { modelLtFactor } from '../edit/annoscale/vars';
 import type { GpuScene } from '../render/webgl';
 import { type LayerState, layerStates } from '../render/styles';
-import { CLOUD_ACI, CLOUD_CURRENT_ACI, type ListedCompare, type Mark, compareRgb, markShapes, recolorStyles } from './compare-session';
+import { CLOUD_ACI, CLOUD_CURRENT_ACI, type ListedCompare, type Mark, compareRgb, markShapes, peeked, recolorStyles } from './compare-session';
 import { CompareToolbar, pickDrawingFile } from './compare-ui';
 import { compareSettings, getCompareVar, onCompareVarsChange, setCompareVars } from './compare-vars';
 import { ListSlot, beforeCompare, closeCompare, otherLists } from './compare';
@@ -29,6 +29,7 @@ import { givenLinetypes, linkXrefFiles, refHooks, xrefFileKey, xrefOfDoc } from 
 import { type Box, type ChangeSet, type CompareOptions, type CompareSettings, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from '../edit/compare';
 import { isChangeMark, markKey } from '../edit/compare/marks';
 import { type Affine, type XrefDiff, diffXrefVersions, entityBox, fadeStyles, placeBox, placedDiffBoxes, placementMatrix, xcompareSummary, xrefBlockKeys, xrefChanged, xrefInserts } from '../edit/viewtools/xcompare';
+import { type BoxTree, boxTree, climb } from '../edit/pdfsnap';
 import { h, toast, visibleInterval } from './ui/dom';
 import { packLw } from '../core/lwpoly';
 import { DressMaker, dressed, patternOf, samePattern } from '../render/xrefdress';
@@ -446,8 +447,33 @@ export class XCompareSession implements ListedCompare {
     return out;
   }
 
+  peek(side: 'cur' | 'cmp' | null): void {
+    this.only = side;
+    this.app.view.requestRender();
+  }
+  private only: 'cur' | 'cmp' | null = null;
+
+  get spread(): readonly Affine[] {
+    return this.placements;
+  }
+  /** 바뀌지 않은 것의 상자들. 번호를 넣을 때만 셈한다 */
+  crowd(): { own: ReadonlySet<string>; count(b: Box): number } {
+    if (this.crowded?.of !== this.diffBoxes) {
+      const { doc } = this.cur;
+      const list = (this.diff?.commonNew ?? []).flatMap((h) => {
+        const e = doc.entityIndex.get(h);
+        const b = e && entityBox(e, doc);
+        return b ? this.placements.map((m) => placeBox(b, m)) : [];
+      });
+      this.crowded = { of: this.diffBoxes, tree: boxTree(list.length, (i) => list[i]!), own: new Set(xrefInserts(this.st.doc, this.blockKey).map((e) => e.handle)) };
+    }
+    const { tree, own } = this.crowded;
+    return { own, count: (b) => climb(tree, (x0, y0, x1, y1) => x0 <= b.maxX && x1 >= b.minX && y0 <= b.maxY && y1 >= b.minY, Infinity)!.length };
+  }
+  private crowded: { of: unknown; tree: BoxTree; own: Set<string> } | null = null;
+
   private extraScenes(): Extra[] {
-    const s = this.settings;
+    const s = peeked(this.settings, this.only);
     const item = (sc: OverlayScene | null, lo: (k: string) => LayerState | undefined, color: string, fallback: number, show: boolean): Extra | null =>
       sc && show ? { gpu: sc.gpu, styles: (dark, bg, lw) => recolorStyles(sc.styleData(lo, dark, bg, lw), compareRgb(color, dark, fallback)) } : null;
     const common = item(this.commonScene, this.layersNew, s.colorCommon, 253, s.showCommon);
@@ -462,7 +488,7 @@ export class XCompareSession implements ListedCompare {
     const cl = this.cloudScene;
     if (cl && s.showRc) out.push({ gpu: cl.gpu, styles: (dark, bg, lw) => forceVisible(cl.styleData((k) => this.st.layers.get(k), dark, bg, lw)) });
     const mk = this.markScene;
-    if (mk) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData((k) => this.st.layers.get(k), dark, bg, lw)) });
+    if (mk && !this.only) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData((k) => this.st.layers.get(k), dark, bg, lw)) });
     return out;
   }
 
