@@ -5,13 +5,15 @@
  *  - 목록 · 표 · CSV와 같은 번호다. 판에서 갈래를 거르면 그 갈래만 보인다
  *  - 글의 크기는 확대해도 그대로이고, 보기가 바뀔 때마다 다시 놓는다. 한 번 놓는 데 오래 걸리는 도면이면 움직이는 동안은 감추고 멈춘 뒤에 놓는다
  *  - 도면에 번호를 넣었으면 그것이 보이므로 화면의 것은 감춘다. 앞 도면만 보는 동안에도 감춘다
+ *  - 누르면 목록의 그 줄을 고른다(789차). 화면은 옮기지 않는다. 묶은 번호는 고른 번호의 다음 것이라, 이어 누르면 차례로 넘어간다
+ *  - 자리가 없어 적지 않은 번호가 몇 개인지 판에 알린다(789차)
  */
 import { MODEL_SPACE } from '../core/model';
 import { type Callout, type Item, type Layout, layoutCallouts } from '../edit/compare/callouts';
 import { type Figure, figureOf } from '../edit/compare/figures';
 import type { Box } from '../edit/compare/sets';
 import type { CompareList } from './comparelist';
-import { type QuickPaint, canvasUiFont } from './view';
+import { type Pt, type QuickPaint, canvasUiFont } from './view';
 
 /** 이보다 작게 보이는 것은 상자로 본다(px) */
 const SMALL = 6;
@@ -20,6 +22,10 @@ const STEP = 3000;
 /** 놓는 데 이보다 오래 걸렸으면(ms) 움직이는 동안 감춘다 */
 const SLOW = 14;
 const SETTLE = 160;
+/** 번호의 둘레에서 이만큼 떨어져 눌러도 그 번호다(px): 마우스, 손가락(18픽셀 높이가 44가 되게) */
+const NEAR = [1, 13] as const;
+/** 두 번 누르기의 두 번째 누르기로 볼 사이(ms)와 거리(px) */
+const TWICE = [450, 24] as const;
 
 export class CompareNumbers {
   /** 화면에 번호를 보인다 */
@@ -33,6 +39,7 @@ export class CompareNumbers {
   private cost = 0;
   private moved = -Infinity;
   private figs = new WeakMap<object, Figure>();
+  private pressed: { time: number; s: Pt } | null = null;
 
   constructor(private readonly l: CompareList) {}
 
@@ -43,17 +50,38 @@ export class CompareNumbers {
     return this.shown && !this.hidden && !s.closed && app.active === s.st && s.st.space === MODEL_SPACE && s.st.isModel && !s.st.blockEdit && !!l.changes?.length && !l.marks.numbered;
   }
 
+  /** 그 자리의 번호. 손가락이면 가까운 것 */
+  private at({ x, y }: Pt, touch: boolean): Callout | null {
+    const off = ({ box: b }: Callout): number => Math.max(b.minX - x, x - b.maxX, b.minY - y, y - b.maxY, 0);
+    const near = this.last.list.filter((c) => off(c) <= NEAR[+touch]!).sort((a, b) => off(a) - off(b));
+    return near[0] ?? null;
+  }
+  /** 그 자리에 번호가 있는지. press면 목록의 그 줄로 간다 */
+  hit(s: Pt, touch: boolean, press: boolean): boolean {
+    const now = performance.now();
+    // 고르면 묶음에서 빠져 번호가 자리를 옮긴다: 두 번 누르기의 두 번째가 그 아래의 객체에 닿지 않게
+    if (press && this.pressed && now - this.pressed.time < TWICE[0] && Math.hypot(s.x - this.pressed.s.x, s.y - this.pressed.s.y) <= TWICE[1]) return true;
+    const c = this.live ? this.at(s, touch) : null;
+    if (c && press) {
+      this.pressed = { time: now, s };
+      const { picked } = this.l;
+      this.l.panel.goTo(c.nos.find((n) => picked !== null && n > picked) ?? c.nos[0]!);
+    }
+    return !!c;
+  }
+
   paint(q: QuickPaint): void {
     if (!this.live) {
       this.last = { list: [], aside: [] };
       this.of = [];
+      this.l.panel.tellAside(null);
       return;
     }
     const { app, s } = this.l;
     const { view } = app;
     const world = view.visibleWorld();
     const { list } = this.l.spots(this.l.kind);
-    const key = [...world, view.pixelSize(), q.area.x1, q.area.y1, ...q.avoid.flatMap((b) => [b.x0, b.y0, b.x1, b.y1]), document.documentElement.lang].join();
+    const key = [...world, view.pixelSize(), q.area.x1, q.area.y1, ...q.covers.flatMap((b) => [b.x0, b.y0, b.x1, b.y1]), document.documentElement.lang].join();
     const of = [list, this.l.picked, s.diffBoxes];
     if (key !== this.key || of.some((x, i) => x !== this.of[i])) {
       const now = performance.now();
@@ -70,16 +98,18 @@ export class CompareNumbers {
       [this.key, this.of] = [key, of];
       const more = this.place(q, world, list);
       this.cost = performance.now() - now;
+      this.l.panel.tellAside(this.last.aside.length);
       if (more) {
         this.of = [];
         view.requestOverlay();
       }
     }
-    for (const c of this.last.list) draw(q, c);
+    const over = q.cursor && this.l.app.idle ? this.at(q.cursor, false) : null;
+    for (const c of this.last.list) draw(q, c, c === over);
   }
 
   /** 자리를 정한다. 아직 상자로만 본 것이 남았으면 true */
-  private place({ g, W, area, avoid }: QuickPaint, [x0, y0, x1, y1]: readonly number[], list: ReturnType<CompareList['spots']>['list']): boolean {
+  private place({ g, W, area, covers }: QuickPaint, [x0, y0, x1, y1]: readonly number[], list: ReturnType<CompareList['spots']>['list']): boolean {
     let left = STEP;
     const px = this.l.app.view.pixelSize();
     const flat = (b: Box): Box => {
@@ -105,7 +135,7 @@ export class CompareNumbers {
     g.save();
     g.font = canvasUiFont(11.5);
     const size = (t: string): { w: number; h: number } => ({ w: Math.ceil(g.measureText(t).width) + 10, h: 18 });
-    this.last = layoutCallouts(items, boxOf(area), avoid.map(boxOf), size, W(0, 0));
+    this.last = layoutCallouts(items, boxOf(area), covers.map(boxOf), size, W(0, 0));
     g.restore();
     return left <= 0;
   }
@@ -113,12 +143,12 @@ export class CompareNumbers {
 
 const boxOf = (b: { x0: number; y0: number; x1: number; y1: number }): Box => ({ minX: b.x0, minY: b.y0, maxX: b.x1, maxY: b.y1 });
 
-/** 번호 하나: 묶은 것을 두르는 점선, 제 것까지의 줄, 글 */
-function draw({ g, dark }: QuickPaint, { text, box, link: [a, b], round, on }: Callout): void {
+/** 번호 하나: 묶은 것을 두르는 점선, 제 것까지의 줄, 글. over = 커서가 그 위에 있다 */
+function draw({ g, dark }: QuickPaint, { text, box, link: [a, b], round, on }: Callout, over: boolean): void {
   const ink = on ? (dark ? '#ffe14d' : '#8a6500') : dark ? '#ffa04d' : '#b34700';
   g.save();
   g.strokeStyle = g.fillStyle = ink;
-  g.lineWidth = on ? 1.8 : 1.2;
+  g.lineWidth = on || over ? 2 : 1.2;
   if (round) {
     g.save();
     g.lineWidth = 1;

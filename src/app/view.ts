@@ -94,19 +94,22 @@ export interface OverlayState {
   rooms: ((q: QuickPaint) => void) | null;
   /** 비교에서 바뀐 것의 번호(788차 — comparenumbers.ts). 목록이 열린 동안 남는다 */
   changes: ((q: QuickPaint) => void) | null;
+  /** 덧그림에서 누를 수 있는 것(화면의 번호 — 789차)이 그 자리에 있는지. press면 누른다. 명령이 없을 때만 묻는다 */
+  hit: ((s: Pt, touch: boolean, press: boolean) => boolean) | null;
   /** 커서 옆 동적 입력 문구 */
   tip: string | null;
   /** 정밀 조준 중(터치 길게 누르기): 커서에 고리를 두르고 툴팁은 커서 위에(아래에는 손가락) */
   aim: boolean;
 }
 
-/** 빠른 측정이 그리는 데 쓰는 것. W = 도면 좌표를 화면으로, dark = 바탕이 어두운지, area = 그릴 수 있는 네모, avoid = 글이 피할 자리(떠 있는 판과 십자선) */
+/** 빠른 측정이 그리는 데 쓰는 것. W = 도면 좌표를 화면으로, dark = 바탕이 어두운지, area = 그릴 수 있는 네모, avoid = 글이 피할 자리(떠 있는 판과 십자선), covers = 떠 있는 판만 */
 export interface QuickPaint {
   g: CanvasRenderingContext2D;
   W(x: number, y: number): Pt;
   dark: boolean;
   area: Box;
   avoid: Box[];
+  covers: Box[];
   cursor: Pt | null;
 }
 
@@ -1607,7 +1610,8 @@ export class CadView {
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
     if (o.quick || o.rooms || o.changes) {
       const ar = this.area();
-      const q: QuickPaint = { g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...covers(), ...this.crossBoxes(o)], cursor: o.cursor };
+      const over = covers();
+      const q: QuickPaint = { g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...over, ...this.crossBoxes(o)], covers: over, cursor: o.cursor };
       o.rooms?.(q);
       o.changes?.(q);
       o.quick?.(q);
@@ -2299,6 +2303,7 @@ export function emptyOverlay(): OverlayState {
     quick: null,
     rooms: null,
     changes: null,
+    hit: null,
     tip: null,
     aim: false,
   };

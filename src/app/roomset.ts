@@ -52,7 +52,7 @@ export class RoomSettings {
       h('label', { class: 'rm-field' }, h('span', {}, '도면의 단위'), this.unit),
       h('label', { class: 'rm-field' }, h('span', {}, '막을 틈'), this.gap, this.gapUnit),
       this.bad,
-      h('p', { id: 'rm-gap-help' }, '벽 끝 사이의 열린 자리를 이 길이까지 어림해 막고 잽니다. 막은 자리는 도면에 점선으로 보입니다.'),
+      h('p', { id: 'rm-gap-help' }, '벽 끝 사이의 열린 자리를 이 길이까지 어림해 막고 잽니다. 막은 자리는 도면에 점선으로 보입니다.', ' ', '1.3 m보다 넓은 자리는 벽 끝이 확실할 때만 막습니다.'),
       h('label', { class: 'rm-field' }, h('span', {}, '막히지 않은 벽 끝'), this.ends),
       h('p', { id: 'rm-ends-help' }, '문이나 창 자리에서 벽의 두 줄이 막히지 않고 끝나면 벽 속이 방에 붙습니다. 그 두 줄 사이를 막고 잽니다.'),
       check(this.isles, '안쪽 도형 빼기(기둥 · 가구)'),

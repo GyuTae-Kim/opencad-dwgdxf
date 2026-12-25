@@ -8,7 +8,7 @@ import type { ChangeKind } from '../edit/compare/relate';
 import { type CompareList, KINDS, type Row } from './comparelist';
 import { lateTexts } from './comparemarks';
 import { showFree } from './freerect';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 import { closeOnBack, h, toast } from './ui/dom';
 import { icon } from './ui/icons';
 
@@ -33,9 +33,9 @@ const STYLE = `
 .cl-set{display:flex;gap:6px;align-items:center;padding:0 8px 6px 10px;border-bottom:1px solid var(--border)}
 .cl-set select{flex:1 1 0;min-width:0;min-height:28px;box-sizing:border-box;padding:0 4px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;font:inherit}
 .cl-set button.on{background:var(--accent-soft)}
-.cl-late,.cl-turned{flex:none;padding:4px 10px;line-height:1.4;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.cl-late,.cl-turned,.cl-aside{flex:none;padding:4px 10px;line-height:1.4;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 .cl-late{color:var(--danger)}
-.cl-turned{color:var(--text-dim);font-size:11.5px}
+.cl-turned,.cl-aside{color:var(--text-dim);font-size:11.5px}
 .cl-panel .cl-late button{min-width:0;min-height:24px;padding:0 2px;color:var(--text);text-decoration:underline;text-underline-offset:2px}
 .cl-list{flex:1 1 0;min-height:44px;overflow-y:auto;overscroll-behavior:contain;outline:none}
 .cl-fill{position:relative}
@@ -88,6 +88,9 @@ export class CompareListPanel {
   private late!: HTMLElement;
   private lateText!: HTMLElement;
   private turned!: HTMLElement;
+  private aside!: HTMLElement;
+  /** 자리가 없어 화면에 적지 않은 번호의 수. 화면의 번호가 없으면 null */
+  private hid: number | null = null;
   /** 같은 줄을 다시 누른 수(참조가 놓인 자리를 차례로 간다) */
   private turn = 0;
   private rows: Row[] = [];
@@ -125,6 +128,7 @@ export class CompareListPanel {
     this.lateText = h('span', { translate: 'no' });
     this.late = h('div', { class: 'cl-late', hidden: true }, this.lateText, ' ', h('button', { type: 'button', onclick: () => void app.run('COMPARELIST', 'S') }, '지금 목록에 맞추기'));
     this.turned = h('div', { class: 'cl-turned', hidden: true }, '길이와 방향은 참조 도면의 것');
+    this.aside = h('div', { class: 'cl-aside', translate: 'no', hidden: true });
     this.fill = h('div', { class: 'cl-fill', role: 'presentation' });
     this.list = h('div', { class: 'cl-list', role: 'tree', tabindex: 0, 'aria-label': '바뀐 것', translate: 'no', onscroll: () => this.draw() }, this.fill);
     this.none = h('div', { class: 'cl-none', hidden: true });
@@ -137,6 +141,7 @@ export class CompareListPanel {
       h('div', { class: 'cl-set' }, this.pick, this.sum, this.peek, this.shows, this.table, this.number),
       this.late,
       this.turned,
+      this.aside,
       this.none,
       this.list,
       this.more,
@@ -148,7 +153,12 @@ export class CompareListPanel {
     app.view.el.append(el);
     app.coverEls.push(el);
     // 줄의 글은 화면 언어로 지은 것이라 다시 짓는다. 사건은 앱 뿌리에서 난다
-    el.closest('#app')?.addEventListener('languagechange', () => this.render());
+    el.closest('#app')?.addEventListener('languagechange', () => {
+      this.render();
+      const n = this.hid;
+      this.hid = null;
+      this.tellAside(n);
+    });
     return el;
   }
 
@@ -198,10 +208,13 @@ export class CompareListPanel {
   private paints(on: boolean): void {
     const { app, callouts } = this.all;
     const { overlay } = app.view;
-    if (on) overlay.changes = (q) => callouts.paint(q);
-    else {
+    if (on) {
+      overlay.changes = (q) => callouts.paint(q);
+      overlay.hit = (s, touch, press) => callouts.hit(s, touch, press);
+    } else {
       this.all.peek(false);
-      overlay.changes = null;
+      overlay.changes = overlay.hit = null;
+      this.tellAside(null);
     }
     app.view.requestOverlay();
   }
@@ -231,6 +244,37 @@ export class CompareListPanel {
         ev.preventDefault();
         set(on);
       });
+  }
+
+  /**
+   * 화면의 번호를 놓을 때마다: 자리가 없어 적지 않은 것이 몇인지 목록 위에 말한다(789차). 한 번 나온 줄은 번호를 감출 때까지 남는다: 보기를 옮길 때마다
+   * 나타났다 사라지면 누르려던 줄이 손 밑에서 밀린다
+   */
+  tellAside(n: number | null): void {
+    if (n === this.hid) return;
+    this.hid = n;
+    const { aside, list } = this;
+    if (!this.el || (n === 0 && aside.hidden)) return;
+    const fresh = aside.hidden && n !== null;
+    aside.hidden = n === null;
+    aside.textContent = n === null ? '' : n ? uiFill('번호 {0}개는 자리가 없어 숨김 — 확대하면 나옵니다', String(n)) : uiText('화면에 보이는 번호를 모두 적었습니다.');
+    // 맨 위를 보고 있고 고른 줄도 없으면 첫 줄이 잘리지 않게 둔다
+    if (fresh && (list.scrollTop || this.chosen)) list.scrollTop += aside.offsetHeight;
+  }
+
+  /** 화면의 번호를 눌렀다(789차): 그 줄을 고르고 목록에서 보인다. 화면은 옮기지 않는다 */
+  goTo(no: number): void {
+    const i = this.rows.findIndex((r) => r.no === no);
+    const r = this.rows[i];
+    if (!r) return;
+    this.at = i;
+    this.chosen = r.id;
+    // 이어서 그 줄을 누르면 첫 자리로 간다
+    this.turn = -1;
+    this.all.mark(r);
+    this.reveal();
+    this.tell(r);
+    this.list.focus({ preventScroll: true });
   }
 
   private filter(kind: ChangeKind | ''): void {
@@ -282,7 +326,7 @@ export class CompareListPanel {
     if (keep >= 0) this.at = keep;
     else if (this.chosen && !wait) this.chosen = '';
     this.at = Math.max(0, Math.min(this.at, this.rows.length - 1));
-    if (keep >= 0 && !wait) all.mark(this.rows[keep]!, this.turn);
+    if (keep >= 0 && !wait) all.mark(this.rows[keep]!, Math.max(0, this.turn));
     this.fill.style.height = `${Math.min(TALL, this.rows.length * this.tall)}px`;
     this.draw();
     this.tell(keep >= 0 ? this.rows[keep]! : null);

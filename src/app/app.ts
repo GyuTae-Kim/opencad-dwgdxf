@@ -881,6 +881,10 @@ export class App {
   get busyCommand(): string | null {
     return this.running?.name ?? null;
   }
+  /** 명령도 물음도 없다 */
+  get idle(): boolean {
+    return !this.request && !this.running;
+  }
 
   /** 직전 명령(Enter·오른쪽 클릭 반복) */
   get lastCommandName(): string | null {
@@ -2720,7 +2724,8 @@ export class App {
     const pk = this.picker();
     if (!pk) return;
     const tol = this.view.overlay.pickbox * this.view.pixelSize();
-    const h = pk.pick(w.x, w.y, tol);
+    // 화면의 번호 위에서는 누르면 그 번호다(789차): 아래의 객체를 강조하지 않는다
+    const h = this.idle && this.lastMove && this.view.overlay.hit?.(this.lastMove.s, false, false) ? null : pk.pick(w.x, w.y, tol);
     // 객체 요청(viewportPick)에서 배치 객체가 없으면 뷰포트에 보이는 모형 객체를 종이 위치에 강조한다
     const r = this.request;
     const vp = !h && r?.kind === 'entity' ? this.viewportPickAt(r, w, tol) : null;
@@ -2812,6 +2817,11 @@ export class App {
       }
     }
     const r = this.request;
+    // 화면에 띄운 번호(789차)가 그 아래의 객체보다 먼저다. 명령이 도는 동안과 창으로 고르는 동안은 아니다
+    if (this.idle && !this.windowStart && this.view.overlay.hit?.(s, this.lastClickTouch, true)) {
+      this.clearHover();
+      return;
+    }
     if (r?.kind === 'point') {
       this.shiftHeld = ev.shiftKey;
       this.blindTouch = ev.pointerType === 'touch' && !this.view.aiming;
@@ -3309,6 +3319,8 @@ export class App {
   private onDblClick(w: Pt, sp: Pt): void {
     const st = this.active;
     if (!st || this.request) return;
+    // 화면의 번호를 두 번 누른 것은 한 번 누른 것과 같다(789차): 그 아래의 객체를 고치지 않는다
+    if (this.idle && this.view.overlay.hit?.(sp, this.lastClickTouch, true)) return;
     // 객체를 고르는 거리는 바로 앞 누르기와 같다(268차 — 손가락 두 번 톡은 톡 고르기의 PICKBOX × 3: 톡 한 번으로 고르는 객체를 두 번 톡 하면 그 편집.
     // 전에는 × 1이라 5~15px 떨어진 두 번 톡이 편집을 열지 않고 표 빈 셀 찾기로 빠졌다). 보기 모드는 아래에서 객체를 고르지 않는다(269차)
     const tol = this.pickTolerance(this.lastClickTouch);

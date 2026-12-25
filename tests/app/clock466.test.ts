@@ -80,7 +80,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/roomkeep.ts': [1, 3, 0, '간직한 방의 번호 도장 — 벽시계(이름만) · 방 면적표가 이어서 재는 조각 12 ms — 단조(777차 roomcmd.ts에서 옮김)'],
   'src/app/roomcmd.ts': [2, 0, 0, '간직한 목록의 때(차례 — 다른 창과 같은 저장소) · 그때 글의 지금 — 벽시계(최근 문서와 같음, 779차)'],
   'src/app/layerqty.ts': [0, 2, 0, '도면층 물량표를 세는 데 걸린 시간 — 단조(오래 걸리는 도면은 고칠 때마다 저절로 세지 않는다, 783차)'],
-  'src/app/comparenumbers.ts': [0, 2, 0, '비교 화면의 번호를 놓는 데 걸린 시간과 움직이다 멈춘 뒤 0.16초 — 단조(788차)'],
+  'src/app/comparenumbers.ts': [0, 3, 0, '비교 화면의 번호를 놓는 데 걸린 시간과 움직이다 멈춘 뒤 0.16초(788차), 번호를 두 번 누른 사이 0.45초(789차) — 단조'],
   'src/app/roompanel.ts': [1, 0, 0, '앞 목록의 때 글의 지금 — 벽시계(앞날 때는 지금으로 — 378차의 recentTimeLabel)'],
   'src/app/xcompare.ts': [0, 1, 0, '참조 비교 다시 만들기 0.3초 — 단조'],
   'src/app/xreflt.ts': [0, 2, 0, '외부 참조의 배율 장면을 마지막으로 쓴 때(762차) — 단조'],

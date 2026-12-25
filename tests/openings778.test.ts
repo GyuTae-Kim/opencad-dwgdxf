@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Placed, QuickLook } from '../src/app/quickmeasure';
 import { type Entity, entityDefaults } from '../src/core/model';
 import { createNewDocument } from '../src/core/newdoc';
+import { plainRule, scopeOf } from '../src/app/roomrule';
 import { pickerOf, put } from './app/nestmodel';
 
 type XY = readonly [number, number];
@@ -18,11 +19,11 @@ const arc = (x: number, y: number, r: number, from: number, to: number) => (dx: 
 type Part = (dx: number, dy: number) => Entity[];
 
 /** at에서 누르고 잰 넓이(안쪽 도형을 뺀 것, m²)와 막은 자리의 길이들(mm). 닫히지 않으면 '열림' */
-function measure(parts: readonly Part[], at: XY, limit: number, off: XY = [0, 0]): string {
+function measure(parts: readonly Part[], at: XY, limit: number, off: XY = [0, 0], closing: object = { limit, cap: Math.max(400, 0.4 * limit) }): string {
   const doc = createNewDocument('metric');
   put(doc, ...parts.flatMap((f) => f(...off)));
   const [x, y] = [at[0] + off[0], at[1] + off[1]];
-  const look = new QuickLook({ doc, gen: 0, picker: pickerOf(doc), view: [x - 30000, y - 30000, x + 30000, y + 30000], px: 5, tol: 0, ax: { x: 1, y: 0 }, ...(limit ? { closing: { limit, cap: Math.max(400, 0.4 * limit) } } : {}) }, new Placed());
+  const look = new QuickLook({ doc, gen: 0, picker: pickerOf(doc), view: [x - 30000, y - 30000, x + 30000, y + 30000], px: 5, tol: 0, ax: { x: 1, y: 0 }, ...(limit ? { closing: closing as { limit: number; cap: number } } : {}) }, new Placed());
   const r = look.region({ x, y });
   if (!r) return '열림';
   const sizes = (r.openings ?? []).map((o) => Math.round(o.reduce((s, p, i) => (i ? s + Math.hypot(p.x - o[i - 1]!.x, p.y - o[i - 1]!.y) : 0), 0))).sort((a, b) => a - b);
@@ -30,8 +31,8 @@ function measure(parts: readonly Part[], at: XY, limit: number, off: XY = [0, 0]
 }
 /** [이름, 도형, 누른 자리, 한도, 답] */
 type Row = [string, Part[], XY, number, string];
-const wrong = (rows: Row[], off?: XY): string[] => rows.flatMap(([name, parts, at, limit, want]) => {
-  const got = measure(parts, at, limit, off);
+const wrong = (rows: Row[], off?: XY, closing?: (limit: number) => object): string[] => rows.flatMap(([name, parts, at, limit, want]) => {
+  const got = measure(parts, at, limit, off, closing?.(limit));
   return got === want ? [] : [`${name}: ${got} (답 ${want})`];
 });
 
@@ -140,5 +141,72 @@ describe('벽 끝 사이의 열린 자리(778차)', () => {
     const got = measure(CURVED, [1000, 1000], 1200).split(' ');
     expect(got).toHaveLength(2);
     expect(Math.abs(Number(got[0]) - (20 + 2 * Math.PI))).toBeLessThan(0.5);
+  });
+});
+
+describe('789차: 막을 틈을 넓게 넣어도 방을 가로질러 막지 않는다', () => {
+  /** 방 면적표가 넘기는 값 그대로 */
+  const wide = (rows: Row[]): string[] => wrong(rows, undefined, (gap) => scopeOf({ ...plainRule(), gap }, 1).closing!);
+  const ROOM = box(0, 0, 5000, 4000);
+  it('붙박이장 · 마주 본 덧기둥 · 따로 선 기둥 · 문짝의 끝에서는 막지 않는다', () => {
+    const quarter = Math.PI / 4;
+    expect(
+      wide([
+        ['벽에 붙은 장', [ROOM, box(4400, 1500, 5000, 1800)], [1000, 1000], 4000, '19.820'],
+        ['폭 900인 장', [ROOM, box(2000, 0, 2900, 600)], [1000, 1000], 4000, '19.460'],
+        ['마주 본 덧기둥', [run([0, 0], [2000, 0], [2000, 200], [2400, 200], [2400, 0], [5000, 0], [5000, 4000], [2400, 4000], [2400, 3800], [2000, 3800], [2000, 4000], [0, 4000], [0, 0])], [1000, 1000], 4000, '19.840'],
+        ['마주 본 기둥을 벽에 붙여 그림', [ROOM, box(0, 1800, 300, 2200), box(4700, 1800, 5000, 2200)], [1000, 1000], 4500, '19.760'],
+        ['따로 선 기둥', [ROOM, box(2000, 1800, 2400, 2200)], [1000, 1000], 4000, '19.840'],
+        ['문짝과 호', [run([900, 0], [0, 0], [0, 4000], [5000, 4000], [5000, 0], [1800, 0]), run([900, 0], [900, 900]), arc(900, 0, 900, 0, 90)], [3000, 2500], 4000, (20 - 0.81 * quarter).toFixed(3)],
+        ['네모난 창', [ROOM, box(1000, -100, 2200, 100), box(4900, 600, 5100, 1200)], [1000, 2000], 4000, '19.820'],
+        ['아래 두 호의 끝에서 옆벽까지(좁은 틈)', [run([650, 0], [0, 0], [0, 3000], [2500, 3000], [2500, 0], [1850, 0]), run([650, 0], [650, 600]), run([1850, 0], [1850, 600]), arc(650, 0, 600, 0, 90), arc(1850, 0, 600, 90, 180)], [1250, 2000], 1300, (7.5 - 0.72 * quarter).toFixed(3)],
+      ]),
+    ).toEqual([]);
+  });
+  it('벽이 그 줄로 이어지거나 두 벽 끝이 마주 보면 1.3 m보다 넓은 자리도 막는다', () => {
+    // 왼 방 6 × 4 m, 오른 방 4 × 4 m, 두께 200의 사이 벽에 2400의 자리
+    const outer = box(-200, -200, 10400, 4200);
+    const middle = [outer, run([6000, 800], [6000, 0], [0, 0], [0, 4000], [6000, 4000], [6000, 3200], [6200, 3200], [6200, 4000], [10200, 4000], [10200, 0], [6200, 0], [6200, 800], [6000, 800])];
+    const flush = [outer, run([0, 0], [10200, 0], [10200, 4000], [6200, 4000], [6200, 2400], [6000, 2400], [6000, 4000], [0, 4000], [0, 0])];
+    // 벽의 면을 끊지 않고 네모로 붙여 그은 벽
+    const boxes = [box(0, 0, 10200, 4000), box(6000, 0, 6200, 800), box(6000, 3200, 6200, 4000)];
+    // 문(900), 짧은 벽(300), 옆벽까지 2000: 짧은 벽은 문 건너의 벽과 이어진다
+    const pier = [outer, run([6000, 800], [6000, 0], [0, 0], [0, 4000], [10200, 4000], [10200, 0], [6200, 0], [6200, 800], [6000, 800]), box(6000, 1700, 6200, 2000)];
+    expect(
+      wide([
+        ['마주 본 두 벽 끝', middle, [1000, 1000], 2500, '24.000 2400'],
+        ['그 옆 방', middle, [9000, 1000], 4000, '16.000 2400'],
+        ['한도보다 넓으면 두 방이 하나로', middle, [1000, 1000], 2300, '40.480'],
+        ['옆벽까지', flush, [1000, 1000], 2500, '24.000 2400'],
+        ['네모로 붙여 그은 벽', boxes, [1000, 1000], 2500, '24.000 2400'],
+        ['두 자리 사이의 짧은 벽', pier, [1000, 1000], 2500, '24.000 900+2000'],
+        ['한 줄 벽', [run([5000, 700], [5000, 0], [0, 0], [0, 4000], [5000, 4000], [5000, 2500]), run([5000, 0], [9000, 0], [9000, 4000], [5000, 4000])], [1000, 1000], 2000, '20.000 1800'],
+      ]),
+    ).toEqual([]);
+  });
+  it('두께가 다른 두 벽 끝은 얇은 벽의 줄을 곧게 늘여 잇는다: 비스듬히 이으면 방의 귀가 잘린다', () => {
+    const outer = box(-200, -200, 10400, 4200);
+    // 사이 벽의 아래는 두께 200(6000 ~ 6200), 위는 100(6000 ~ 6100)이고 그 사이가 900이다
+    const uneven = [outer, run([6000, 1000], [6000, 0], [0, 0], [0, 4000], [6000, 4000], [6000, 1900], [6100, 1900], [6100, 4000], [10200, 4000], [10200, 0], [6200, 0], [6200, 1000], [6000, 1000])];
+    // 방의 구석에 250 × 150 토막만 남고 남쪽은 700, 서쪽은 구석까지 900이 열렸다
+    const post = [box(-150, -150, 100, 0), run([800, -150], [800, 0], [5000, 0], [5000, 4000], [0, 4000], [0, 900], [-150, 900], [-150, 4150], [5150, 4150], [5150, -150], [800, -150])];
+    expect(
+      wide([
+        ['얇은 쪽 벽면에서', uneven, [9000, 500], 1000, '16.300 900'],
+        ['반대쪽', uneven, [1000, 500], 1000, '24.000 900'],
+        ['구석에 남은 토막', post, [2500, 2000], 1000, '20.000 700+900'],
+      ]),
+    ).toEqual([]);
+  });
+  it('어림하는 한도와 벽 두께는 1.3 m에서 그친다. 단위를 몰라도 1000이 넘는 틈은 밀리미터다', () => {
+    const of = (gap: number, mm: number | null) => scopeOf({ ...plainRule(), gap }, mm).closing;
+    expect([of(900, 1), of(1300, 1), of(4000, 1), of(4, 1000), of(2500, null), of(2.5, null)]).toEqual([
+      { limit: 900, near: 900, cap: 400 },
+      { limit: 1300, near: 1300, cap: 520 },
+      { limit: 4000, near: 1300, cap: 520 },
+      { limit: 4, near: 1.3, cap: 0.52 },
+      { limit: 2500, near: 1300, cap: 520 },
+      { limit: 2.5, near: 2.5, cap: 1 },
+    ]);
   });
 });
