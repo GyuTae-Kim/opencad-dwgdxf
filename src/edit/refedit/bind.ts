@@ -10,7 +10,7 @@
  * 766차: 참조 도면의 이미지와 PDF · DWF · DGN 밑그림도 정의와 함께 들인다. 상대 경로는 참조 파일의 폴더에서 푼 것으로 고쳐 적는다.
  * 한계: 연결하지 않은 중첩 참조는 결합 블록에 넣지 않는다.
  */
-import type { BlockDef, CadDocument, Entity } from '../../core/model';
+import type { BlockDef, CadDocument, Entity, Layer } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { type EditOp, applyOps } from '../session';
 import { DefinitionCopier } from '../layertools/clone';
@@ -33,6 +33,10 @@ export interface BindResult {
 export interface BindOptions {
   /** 참조 블록 → 연결한 참조 도면(중첩 참조도 함께 결합한다). 없거나 연결하지 않았으면 null */
   nested?: (def: BlockDef) => CadDocument | null;
+  /**
+   * 묶기 전 이 도면의 도면층(795차). 여럿을 차례로 묶을 때 준다: 앞의 것을 묶으며 `배경|벽`이 없어져, 다른 참조 안에 또 든 같은 배경이 이 도면에서 바꾼 색과 켜고 끔을 잃었다
+   */
+  layers?: ReadonlyMap<string, Layer>;
   /** BINDTYPE 1: INSERT처럼 앞머리 없이 들인다. 같은 이름은 이 도면의 것 */
   plain?: boolean;
 }
@@ -95,7 +99,7 @@ export function bindXrefOps(host: CadDocument, blockKey: string, xdoc: CadDocume
     const cp = new DefinitionCopier(src, work, newHandle, {
       // 앞머리 없이 들일 때도 외부 참조와 같은 이름의 블록은 그 참조가 될 수 없다
       rename: opt.plain ? (kind, name) => (kind === 'block' && isXref(work.blocks.get(tableKey(name))) ? bound(kind, name) : name) : bound,
-      layerFrom: (s) => host.layers.get(tableKey(`${prefix}|${s}`)) ?? outer?.layers.get(tableKey(`${prefix}|${s}`)),
+      layerFrom: (s) => (opt.layers ?? host.layers).get(tableKey(`${prefix}|${s}`)) ?? (outer && outer.header.get('$VISRETAIN') !== 0 ? outer.layers.get(tableKey(`${prefix}|${s}`)) : undefined),
       xref: (b) => inside.get(tableKey(b.name)) ?? null,
       path: (p) => pathThrough(via, p),
     });

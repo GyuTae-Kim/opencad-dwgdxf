@@ -378,6 +378,58 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'tallied', id, facts: await readTakeoff(doc) });
         break;
       }
+      case 'needs': {
+        const { id } = msg;
+        const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        const { readNeeds } = await import('../edit/batch/pack');
+        const { lostReading } = await import('../edit/batch/titles');
+        const lost = lostReading(doc);
+        post({ type: 'needed', id, needs: readNeeds(doc, sourceOf(doc), lost.length ? { why: 'lost', lost: plainWarnings(lost) } : undefined) });
+        break;
+      }
+      case 'pack': {
+        const { id, name, refs, job, target, flat } = msg;
+        const { hasColumns, packDrawing } = await import('../edit/batch/pack');
+        const at = (stage: 'read' | 'write' | 'compare', fraction: number): void => post({ type: 'progress', id, stage, fraction });
+        const bytes = new Uint8Array(msg.data);
+        (msg as { data: ArrayBuffer | null }).data = null;
+        const files = { docs: refs.files.map((f) => readCadFile(new Uint8Array(f.data), f.name)), links: refs.links };
+        const read = (): CadDocument => readCadFile(bytes, name, { onProgress: (f) => at('read', f) });
+        const doc = read();
+        const source = sourceOf(doc);
+        const to = target === 'same' ? sameFormatAs(source)! : target;
+        let done = { bound: [] as string[], skipped: 0, nested: 0, purged: {} };
+        let made: { data: ArrayBuffer; warnings: WriteWarning[] } | null = null;
+        let refused: Refusal | undefined;
+        try {
+          if (to) {
+            done = packDrawing(doc, files, job);
+            await columnFonts(doc, to.version);
+            at('write', 0);
+            made = await writeFile(doc, to.format, to.version, to.binary);
+            const { saveLosses } = await import('../app/saveloss');
+            const { checkPacked } = await import('../edit/batch/packcheck');
+            at('compare', 0);
+            // 빠지는 것이 있어도 낸다: 낮은 판을 고른 것이고, 무엇이 빠지는지 목록에 적는다. 말하지 않은 것이 달라졌으면 내지 않는다
+            const r = await checkPacked(read(), files, readCadFile(new Uint8Array(made.data), `a.${to.format}`), job, made.warnings, done.purged);
+            if (r.extra.length || r.other) refused = { why: 'differs', ...r };
+            else if (target === 'same' && saveLosses(made.warnings).some((l) => !l.converted)) refused = { why: 'loss' };
+          }
+          let picture: ArrayBuffer | null = null;
+          if (flat && !refused) {
+            const all = read();
+            packDrawing(all, files, flat);
+            picture = (await writeFile(all, 'dwg', 'AC1032')).data;
+          }
+          const columns = to && to.version !== 'AC1032' ? [...doc.blocks.values()].reduce((n, b) => n + b.entities.filter(hasColumns).length, 0) : 0;
+          const report = { ...done, columns, source, wrote: refused ? null : to, warnings: made?.warnings ?? [], ...(refused ? { refused } : {}) };
+          const data = refused ? null : (made?.data ?? null);
+          post({ type: 'packed', id, data, flat: picture, report }, [data, picture].filter((x) => x !== null));
+        } catch (e) {
+          post({ type: 'error', id, code: 'write', message: e instanceof Error ? e.message : String(e) });
+        }
+        break;
+      }
       case 'paper': {
         const { layPaper, paperWords } = await import('../edit/util/papertable');
         await drawingFonts(paperWords(msg.table));

@@ -55,6 +55,8 @@ const ALLOWED: readonly (readonly [string, string, number, string])[] = [
   ['src/app/compareset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 비교의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(791차)'],
   ['src/app/checkset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 점검의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(793차)'],
   ['src/app/qtyset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 수량의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(794차)'],
+  ['src/app/sendset.ts', 'convertFailure(e.code, e.message)', 1, '보낼 묶음의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(795차)'],
+  ['src/app/sendset.ts', 'detail: e.message', 1, '결합하면 겹치는 그림의 경로 — 도면에 적힌 글이라 까닭 뒤에 그대로 붙이고, 창은 옮기지 않는 칸(translate=no)에 적는다(795차)'],
   ['src/app/titleset.ts', 'convertFailure(e.code, e.message)', 1, '표제란 고치기의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(792차)'],
   ['src/app/batchrun.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 바꾸기의 파일마다 난 까닭 — 변환 쪽과 같이 안내 문장과 따로 lang=en 칸에(790차)'],
   ['src/app/openerror.ts', 'MEMORY.test(e instanceof Error', 1, '메모리 실패 판정(글을 내지 않음)'],
@@ -91,6 +93,8 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/batch-ui.ts': [1, 0, 0],
   // 791차: PDF를 저장하지 못한 까닭
   'src/app/compareset-ui.ts': [1, 0, 0],
+  // 795차: 묶음을 저장하지 못한 까닭
+  'src/app/sendset-ui.ts': [1, 0, 0],
   // 793차: PDF를 저장하지 못한 까닭
   'src/app/checkset-ui.ts': [1, 0, 0],
   // 792차: CSV를 읽지 못한 까닭, 낸 파일을 저장하지 못한 까닭

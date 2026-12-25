@@ -77,9 +77,9 @@ export type CheckEngine = Pick<EngineClient, 'check' | 'cancel'>;
  * 글꼴이 없을 때 처음 설정으로 쓴다고 적은 것이다
  */
 const shxNames = (list: string): Set<string> => new Set(list.split(' ').map((n) => `${n}.shx`));
-const BUNDLED = shxNames('@extfont2 bigfont chineset extfont extfont2 gbcbig whgdtxt whgtxt whtgtxt whtmtxt txt simplex');
+export const BUNDLED = shxNames('@extfont2 bigfont chineset extfont extfont2 gbcbig whgdtxt whgtxt whtgtxt whtmtxt txt simplex');
 /** 함께 든 것으로 알려져 있으나 도움말에서 목록을 찾지 못한 것. 찾지 못했다고 하지는 않되, 짐작이라고 도면마다 적는다 */
-const ASSUMED = shxNames(
+export const ASSUMED = shxNames(
   'monotxt complex italic romans romand romanc romant italicc italict scripts scriptc greeks greekc gothice gothicg gothici cyrillic cyriltlc syastro symap symath symeteo symusic isocp isocp2 isocp3 isoct isoct2 isoct3 gdt amgdt gbenor gbeitc special ltypeshp',
 );
 

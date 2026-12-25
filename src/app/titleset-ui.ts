@@ -3,7 +3,8 @@
  * CSV로 내보내 고친 뒤 다시 들인다. 글 찾아 바꾸기는 바꿀 곳을 모두 보이고 고른 것만 바꾼다. 셈과 차례는 titleset.ts.
  * 창을 닫아도 일은 이어지고, 표와 고친 값은 이 탭에만 있다
  */
-import { type DrawingChange, changedCount } from '../edit/batch/job';
+import { type DrawingChange, type Refusal, changedCount } from '../edit/batch/job';
+import type { BatchReport, WriteWarning } from '../worker/protocol';
 import type { TitleCell } from '../edit/batch/titles';
 import type { FindKind } from '../edit/annot/textslots';
 import { toCsv } from '../edit/extract';
@@ -97,10 +98,14 @@ const HOLD = { field: '필드가 정하는 값', constant: '블록에 정해 둔
 export function whyOf(f: TitleFile): string[] {
   if (f.failure) return [f.failure.info.message, f.failure.info.hint].map(uiText).concat(f.failure.detail || []);
   const r = refusedOf(f);
-  if (!r) return [];
+  return r ? refusalText(r, f.titles?.source, f.report?.warnings ?? []) : [];
+}
+
+/** 내지 않은 까닭의 글(화면 언어). 보낼 묶음 만들기(sendset-ui.ts)도 쓴다 */
+export function refusalText(r: Refusal, source: BatchReport['source'] | undefined, warnings: readonly WriteWarning[]): string[] {
   if (r.why === 'lost') return [uiText('읽지 못한 것이 있는 도면이라, 새 파일로 내면 그것이 사라집니다.'), ...r.lost.map((w) => uiText(w.message))];
-  if (r.why === 'version') return [uiFill('{0} 형식으로는 쓸 수 없습니다. 「여러 도면 바꾸기」에서 버전을 바꾼 뒤 넣으십시오.', sourceLabel(f.titles!.source.format, f.titles!.source.version))];
-  if (r.why === 'loss') return [uiText('새 파일로 내면 빠지는 것이 있습니다.'), ...saveLossLines(saveLosses(f.report?.warnings ?? []).filter((l) => !l.converted), uiText)];
+  if (r.why === 'version') return [uiFill('{0} 형식으로는 쓸 수 없습니다. 「여러 도면 바꾸기」에서 버전을 바꾼 뒤 넣으십시오.', source ? sourceLabel(source.format, source.version) : '')];
+  if (r.why === 'loss') return [uiText('새 파일로 내면 빠지는 것이 있습니다.'), ...saveLossLines(saveLosses(warnings).filter((l) => !l.converted), uiText)];
   const w = wordsFor(undefined);
   return [
     uiText('다시 읽어 비교하니 고치지 않은 것이 달라져 있습니다.'),

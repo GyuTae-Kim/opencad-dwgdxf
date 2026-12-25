@@ -6,8 +6,9 @@ import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { DrawingFacts } from '../edit/check/facts';
 import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
 import type { QtyFacts } from '../edit/takeoff';
+import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { PaperTable } from '../edit/util/papertable';
-import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
+import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PackFiles, PreviewView, SaveFormat, SceneMessage, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
@@ -279,6 +280,14 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve(m.facts);
         break;
+      case 'needed':
+        this.pending.delete(m.id);
+        p.resolve(m.needs);
+        break;
+      case 'packed':
+        this.pending.delete(m.id);
+        p.resolve({ data: m.data, flat: m.flat, report: m.report });
+        break;
       case 'paper':
         this.pending.delete(m.id);
         p.resolve({ scene: m.scene, pages: m.pages });
@@ -430,6 +439,18 @@ export class EngineClient {
   takeoff(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<QtyFacts> {
     const id = this.nextId++;
     return this.request(id, { onProgress }, { type: 'takeoff', id, name, data }, [data]);
+  }
+
+  /** 파일 하나를 보낼 때 드는 것을 읽는다(795차 — protocol.ts needs). data는 워커로 옮긴다 */
+  needs(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<PackNeeds> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'needs', id, name, data }, [data]);
+  }
+
+  /** 보낼 도면 하나를 만든다(795차 — protocol.ts pack). 바이트는 워커로 옮긴다. onProgress의 단계: read · write · compare */
+  pack(file: DrawingFile, refs: PackFiles, job: PackJob, target: BatchTarget | null, flat?: PackJob, onProgress?: (stage: string, f: number) => void): Promise<{ data: ArrayBuffer | null; flat: ArrayBuffer | null; report: PackReport }> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'pack', id, ...file, refs, job, target, ...(flat ? { flat } : {}) }, [file.data, ...refs.files.map((f) => f.data)]);
   }
 
   /** 글로 된 표를 종이 쪽들에 놓은 장면(edit/util/papertable.ts) */

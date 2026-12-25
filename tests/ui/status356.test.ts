@@ -170,6 +170,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/compareset-ui.ts': 2,
       // 793차: 여러 도면 점검 창의 상태와 오류
       'src/app/checkset-ui.ts': 2,
+      // 795차: 보낼 묶음 창의 상태, 겹친 이름, 오류
+      'src/app/sendset-ui.ts': 3,
       // 794차: 여러 도면 수량 창의 상태와 오류
       'src/app/qtyset-ui.ts': 2,
       // 792차: 표제란 고치기 창의 상태와 오류

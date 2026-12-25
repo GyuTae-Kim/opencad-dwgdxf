@@ -993,6 +993,14 @@ export function imagePixels(key: string): { w: number; h: number; rgb: Uint8Arra
   return out;
 }
 
+/** 열린 도면과 상관없는 그림을 출력하는 동안만 둔다(보낼 묶음의 PDF — 795차). 열쇠는 다른 그림과 겹치지 않아야 한다. bitmap이 null이면 치운다 */
+export function lendImage(key: string, bitmap: ImageBitmap | null): void {
+  bitmaps.get(key)?.close();
+  pixelCache.delete(key);
+  if (bitmap) bitmaps.set(key, bitmap);
+  else bitmaps.delete(key);
+}
+
 /** SVG용 data URL(PNG) */
 export function imageDataUrl(key: string): string | null {
   const hit = urlCache.get(key);

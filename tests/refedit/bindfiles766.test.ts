@@ -236,3 +236,20 @@ describe('결합으로 전송', () => {
     expect([...plan.rewrites.get('root')!]).toEqual([['i1', 'logo.png'], ['i2', 'deep.png'], ['p1', 'far.pdf'], ['i3', 'gone.png']]);
   });
 });
+
+it('같은 배경이 도면에도 걸리고 다른 참조 안에도 있으면, 차례로 결합해도 이 도면에서 바꿔 둔 도면층 상태가 둘 다에 남는다(795차)', () => {
+  const layer = (d: CadDocument, name: string, aci: number, off = false): void => void d.layers.set(tableKey(name), { ...d.layers.get('0')!, name, handle: H(), color: { aci }, off });
+  const back = createNewDocument('metric');
+  layer(back, '벽', 2);
+  applyOps(back, [{ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), type: 'POINT', layer: '벽', handle: H(), owner: space(back).recordHandle, position: at(0, 0) } as Entity }]);
+  const mid = createNewDocument('metric');
+  xref(mid, '배경', '배경.dwg');
+  const host = createNewDocument('metric');
+  xref(host, '배경', '배경.dwg');
+  xref(host, '중간', '중간.dwg');
+  layer(host, '배경|벽', 6, true);
+  const layers = new Map(host.layers);
+  for (const [key, file] of [['배경', back], ['중간', mid]] as const) applyOps(host, bindXrefOps(host, key, file, H, { nested: () => back, layers })!.ops);
+  const bound = [...host.layers.values()].filter((l) => l.name.endsWith('벽'));
+  expect(bound.map((l) => [l.color.aci, l.off])).toEqual([[6, true], [6, true]]);
+});

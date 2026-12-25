@@ -239,7 +239,7 @@ async function buildPackage(app: App, st: DocState, sources: Source[], settings:
         notes.push(uiFill('외부 참조 "{0}"은(는) 로드되지 않아 결합하지 못했습니다(경로만 남은 외부 참조).', s.item.name));
         continue;
       }
-      const r = bindXrefOps(work, s.blockKey, file.doc, alloc.newHandle, { nested: (b) => xrefDocOf(st, b) });
+      const r = bindXrefOps(work, s.blockKey, file.doc, alloc.newHandle, { nested: (b) => xrefDocOf(st, b), layers: st.doc.layers });
       if (!r) continue;
       applyOps(work, r.ops);
       bindOps.push(...r.ops);
