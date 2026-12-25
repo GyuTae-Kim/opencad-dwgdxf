@@ -271,7 +271,7 @@ export class LayerQuantities {
     else if (this.onPaper(t)) list.push({ text: uiText('종이에 그린 길이입니다. 뷰포트로 보이는 모형은 범위에서 고르십시오.') });
     if (q.layers.some((l) => l.groups.some((g) => g.inN || g.inHn))) list.push({ text: uiText('블록 안의 선과 해치도 놓인 크기로 셌습니다.') });
     if (!q.deep) list.push({ text: uiText('객체가 많아 블록 안의 겹친 것은 찾지 않았습니다.') });
-    list.push(q.lean ? { say: true, text: uiText('메모리가 모자라 일부만 겹친 선은 찾지 못했습니다.') } : { text: uiText('겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다.') });
+    list.push(q.lean ? { say: true, text: uiText('메모리가 모자라 일부만 겹친 선은 찾지 못했습니다.') } : { text: uiText('겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다. 이웃한 닫힌 도형이 함께 쓰는 변은 셈하지 않습니다.') });
     return list;
   }
 

@@ -259,8 +259,8 @@ export class Twins {
   private readonly names = new Map<string, number>();
   /** 앞엣것들의 끝자리가 칸에 대해 가장 컸던 비율 */
   private edge = EDGE;
-  /** 마지막에 물은 것의 모양과 공차 */
-  last: { t: Trace; tol: number } | null = null;
+  /** 마지막에 물은 것의 모양과 공차. 처음 본 것이면 적어 둔 번호 */
+  last: { t: Trace; tol: number; id: number } | null = null;
 
   /** 변환을 적어 두고 번호를 돌려준다 */
   keep(m: Mat): number {
@@ -268,6 +268,10 @@ export class Twins {
     if (!at) this.pages.push(new Float64Array(12 * 1024));
     this.pages[page]!.set(m, at);
     return this.count++;
+  }
+  /** 적어 둔 객체와 놓은 변환 */
+  kept(id: number): { e: Entity; m: Mat } {
+    return { e: this.ents[id]!, m: this.mat(this.mats[id]!) };
   }
   private mat(id: number): Mat {
     const at = (id & 1023) * 12;
@@ -283,7 +287,7 @@ export class Twins {
     const { f, size } = shapeOf(t);
     const noise = ULPS * (far + size);
     const level = Math.ceil(Math.log2(size || 1));
-    this.last = { t, tol: Math.max(slackOf(level), noise) };
+    this.last = { t, tol: Math.max(slackOf(level), noise), id: this.ents.length };
     this.edge = Math.min(0.5, Math.max(this.edge, (8 * noise) / (CELL * slackOf(level))));
     const seen = (k: number): boolean => this.look(no, f, k, (i) => sameTrace(t, traceOf(this.ents[i]!, this.mat(this.mats[i]!)), Math.max(slackOf(k), noise, this.noise[i]!)));
     if (seen(level)) return true;

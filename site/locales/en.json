@@ -10166,7 +10166,7 @@
   "블록 안의 선과 해치도 놓인 크기로 셌습니다.": "Lines and hatches inside blocks were counted at their placed size.",
   "객체가 많아 블록 안의 겹친 것은 찾지 않았습니다.": "There are many objects, so duplicates inside blocks were not searched for.",
   "메모리가 모자라 일부만 겹친 선은 찾지 못했습니다.": "There was not enough memory to search for partial line overlaps.",
-  "겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다.": "Duplicates are searched for within the same layer. Partial overlaps are found only for lines, polylines, arcs and circles.",
+  "겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다. 이웃한 닫힌 도형이 함께 쓰는 변은 셈하지 않습니다.": "Duplicates are searched for within the same layer. Partial overlaps are found only for lines, polylines, arcs and circles. Edges shared by adjacent closed shapes are not counted.",
   "도면층마다 선 길이·해치 면적·블록 개수, 누르면 그 객체들을 고름 (LAYERQTY)": "Line length, hatch area and block count for each layer; click a row to select its objects (LAYERQTY)",
   "{0}번은 평면이 거울처럼 뒤집힌 것으로 보여 따라가지 않았습니다.": "The plan of row(s) {0} looks mirrored, so it was not followed.",
   "평면이 거울처럼 뒤집힌 듯함": "The plan looks mirrored",

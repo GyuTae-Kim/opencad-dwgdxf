@@ -10,28 +10,32 @@
  *    찾는다. 나란한 토막의 상자는 눕히면 실처럼 가늘어, 길거나 기울었어도 같은 줄에 놓인 것끼리만 만난다
  *  - 일의 양: 토막의 수 n에 대해 n log n(호는 실제로 겹친 짝의 수를 더한 것). 간직하는 것은 토막마다 두 끝(수 여섯)과 번호 둘
  */
-import { type BoxTree, FAN, boxTree } from './pdfsnap';
+import type { Inner } from './inner';
+import { type Box, type Lump, type Rest, plant, visit } from './lumps';
 import { STRAIGHT, type Trace } from './twins';
 
-/** 같은 도면층의 토막들. 곧은 것은 두 끝(6), 굽은 것은 가운데 · 켤레 반지름 둘 · 시작 각 · 도는 각(11) */
+/** 같은 도면층의 토막들. 곧은 것은 두 끝(6), 굽은 것은 가운데 · 켤레 반지름 둘 · 시작 각 · 도는 각(11). shape = 닫힌 도형의 번호(열린 선은 −1) */
 class Store {
   n = 0;
   private data: Float64Array;
   private tols = new Float32Array(64);
   private who = new Int32Array(64);
+  private of = new Int32Array(64);
   constructor(private readonly wide: number) {
     this.data = new Float64Array(64 * wide);
   }
-  add(v: readonly number[], from: number, tol: number, owner: number): void {
+  add(v: readonly number[], from: number, tol: number, owner: number, shape: number): void {
     if (this.n === this.who.length) {
       const grow = <T extends Float64Array | Float32Array | Int32Array>(old: T, to: T): T => (to.set(old as never), to);
       this.data = grow(this.data, new Float64Array(this.data.length * 2));
       this.tols = grow(this.tols, new Float32Array(this.n * 2));
       this.who = grow(this.who, new Int32Array(this.n * 2));
+      this.of = grow(this.of, new Int32Array(this.n * 2));
     }
     const o = this.n * this.wide;
     for (let i = 0; i < this.wide; i++) this.data[o + i] = v[from + i]!;
     this.tols[this.n] = tol;
+    this.of[this.n] = shape;
     this.who[this.n++] = owner;
   }
   get v(): Float64Array {
@@ -42,6 +46,9 @@ class Store {
   }
   owner(i: number): number {
     return this.who[i]!;
+  }
+  shape(i: number): number {
+    return this.of[i]!;
   }
 }
 
@@ -71,83 +78,6 @@ const STEEP = 0.01;
 const LOOSE = 8;
 const slackOf = (i: number, j: number, b: Store): number => 2 * Math.min(Math.max(b.tol(i), b.tol(j)), (LOOSE / 2) * b.tol(i));
 
-type Rest = () => Promise<unknown>;
-type Box = { minX: number; minY: number; maxX: number; maxY: number };
-
-/** 나무 하나에 담는 상자의 수: 짓는 동안 쉬지 못하므로 많으면 나눠 짓는다 */
-const LUMP = 8192;
-interface Lump {
-  tree: BoxTree;
-  ids: ArrayLike<number>;
-  /** 마디마다 그 아래에서 가장 긴 것의 길이 */
-  most: Float64Array;
-}
-/** 상자들의 나무. 세로의 차례로 나눠 담아, 가늘게 누운 상자를 찾을 때 한두 나무만 내려간다 */
-async function plant(ids: ArrayLike<number>, boxOf: (id: number) => Box, longOf: (id: number) => number, rest: Rest): Promise<Lump[]> {
-  const n = ids.length;
-  let order: ArrayLike<number> = ids;
-  if (n > LUMP) {
-    const mid = new Float64Array(n);
-    let [lo, hi] = [Infinity, -Infinity];
-    for (let i = 0; i < n; i++) {
-      if (!(i & 1023)) await rest();
-      const b = boxOf(ids[i]!);
-      mid[i] = (b.minY + b.maxY) / 2;
-      lo = Math.min(lo, mid[i]!);
-      hi = Math.max(hi, mid[i]!);
-    }
-    const rows = 4 * Math.ceil(n / LUMP) * 64;
-    const rowOf = (i: number): number => (hi > lo ? Math.min(rows - 1, Math.floor(((mid[i]! - lo) / (hi - lo)) * rows)) : 0);
-    const at = new Int32Array(rows + 1);
-    for (let i = 0; i < n; i++) at[rowOf(i) + 1]!++;
-    for (let k = 0; k < rows; k++) at[k + 1]! += at[k]!;
-    const put = new Int32Array(n);
-    for (let i = 0; i < n; i++) put[at[rowOf(i)]!++] = ids[i]!;
-    order = put;
-  }
-  const out: Lump[] = [];
-  for (let k = 0; k < n; k += LUMP) {
-    await rest();
-    const own = Array.prototype.slice.call(order, k, k + LUMP) as number[];
-    const tree = boxTree(own.length, (z) => boxOf(own[z]!));
-    const { levels, order: leaf } = tree;
-    const most = new Float64Array(levels.at(-1)!);
-    leaf.forEach((z, i) => (most[i] = longOf(own[z]!)));
-    for (let l = 1; l + 1 < levels.length; l++) for (let i = levels[l - 1]!; i < levels[l]!; i++) {
-      const up = levels[l]! + Math.floor((i - levels[l - 1]!) / FAN);
-      most[up] = Math.max(most[up]!, most[i]!);
-    }
-    out.push({ ids: own, tree, most });
-  }
-  return out;
-}
-const stack = new Int32Array(FAN * 32);
-/** 네모에 닿는, 길이가 least 이상인 것마다 부른다. on이 참을 돌려주면 그친다(pdfsnap.ts climb과 같은 길. 토막마다 물으므로 배열을 만들지 않는다) */
-function visit(lumps: readonly Lump[], x0: number, y0: number, x1: number, y1: number, least: number, on: (id: number) => boolean): void {
-  for (const { tree, ids, most } of lumps) {
-    const { levels, boxes, order } = tree;
-    let [top, l] = [0, levels.length - 2];
-    if (l < 0) continue;
-    stack[top++] = levels[l]!;
-    stack[top++] = l;
-    while (top) {
-      l = stack[--top]!;
-      const i = stack[--top]!;
-      const o = i * 4;
-      if (boxes[o]! > x1 || boxes[o + 2]! < x0 || boxes[o + 1]! > y1 || boxes[o + 3]! < y0 || most[i]! < least) continue;
-      if (!l) {
-        if (on(ids[order[i]!]!)) return;
-        continue;
-      }
-      const from = levels[l - 1]! + (i - levels[l]!) * FAN;
-      for (let j = Math.min(from + FAN, levels[l]!) - 1; j >= from; j--) {
-        stack[top++] = j;
-        stack[top++] = l - 1;
-      }
-    }
-  }
-}
-
 /** 길이가 같은 것들의 차례. 번호를 뒤섞은 것이라 같은 길이가 줄지어 있어도 뒤에 오는 것을 금세 만난다 */
 const rankOf = (i: number): number => Math.imul(i + 1, 0x9e3779b1) >>> 0;
 
@@ -166,63 +96,155 @@ class Links {
     this.up[this.root(i)] = this.root(j);
   }
   /** 둘 넘게 묶인 것들 */
-  groups(): number[][] {
-    const by = new Map<number, number[]>();
-    for (let i = 0; i < this.up.length; i++) {
-      const r = this.root(i);
-      if (r === i && !by.has(i)) continue;
-      const l = by.get(r);
-      if (l) l.push(i);
-      else by.set(r, [r, i]);
+  async groups(rest: Rest): Promise<Iterable<number[]>> {
+    const n = this.up.length;
+    const at = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      if (!(i & 0x7fff)) await rest();
+      at[(this.up[i] = this.root(i)) + 1]!++;
     }
-    return [...by.values()].map((l) => [...new Set(l)]);
+    for (let i = 0; i < n; i++) at[i + 1]! += at[i]!;
+    const next = at.slice();
+    const all = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!(i & 0x7fff)) await rest();
+      all[next[this.up[i]!]!++] = i;
+    }
+    return (function* () {
+      for (let i = 0; i < n; i++) if (at[i + 1]! - at[i]! > 1) yield Array.from(all.subarray(at[i], at[i + 1]));
+    })();
   }
 }
 
-/** 구간들이 두 겹 넘게 덮은 길이와 곳의 수. 끝이 slack 안에서 만나면 한자리로 본다. ring = 한 바퀴의 길이(원이면) */
-export function doubled(spans: readonly (readonly [number, number])[], slack: number, ring = 0): { n: number; len: number } {
-  const marks: { x: number; d: number }[] = [];
-  let [whole, total] = [0, 0];
+/** 한 줄이나 한 원 위의 구간. side = 임자가 닫힌 도형이면 안쪽이 있는 쪽(1 · −1), 열린 선이면 0. shape = 그 도형의 번호 */
+export interface Span {
+  a: number;
+  b: number;
+  side: number;
+  shape: number;
+}
+
+/** 지금 자리를 덮은 것들. 이웃한 닫힌 도형 둘이 양쪽에서 맞댄 변은 저마다의 것이라 하나를 봐준다 */
+class Cover {
+  private all = 0;
+  /** 도형마다 안쪽이 1인 것과 −1인 것의 수 */
+  private readonly by = new Map<number, [number, number]>();
+  /** 안쪽이 한쪽에만 있는 도형의 수 */
+  private readonly only: [number, number] = [0, 0];
+  add({ side, shape }: Span, d: 1 | -1): void {
+    this.all += d;
+    if (!side) return;
+    let c = this.by.get(shape);
+    if (!c) this.by.set(shape, (c = [0, 0]));
+    this.count(c, -1);
+    c[side > 0 ? 0 : 1] += d;
+    this.count(c, 1);
+    if (!c[0] && !c[1]) this.by.delete(shape);
+  }
+  /** 한 도형이 양쪽에 다 있으면 저를 되짚은 자리다: 안쪽이 어느 쪽도 아니므로 열린 선과 같다 */
+  private count([p, q]: readonly [number, number], d: number): void {
+    if (!p !== !q) this.only[p ? 0 : 1] += d;
+  }
+  /** 두 번 넘게 든 겹의 수 */
+  get twice(): number {
+    return Math.max(0, this.all - (this.only[0] && this.only[1] ? 2 : 1));
+  }
+}
+
+/**
+ * 구간들이 두 번 넘게 든 길이와 곳의 수, 구간마다 그런 자리에 걸쳤는지. 끝이 slack 안에서 만나면 한자리로 본다. ring = 한 바퀴의 길이(원이면).
+ * 겹마다 이어진 자리 하나가 한 곳이다. 일의 양: 구간의 수 n에 대해 n log n
+ */
+export function doubled(spans: readonly Span[], slack: number, ring = 0): { n: number; len: number; twice: boolean[] } {
+  if (!ring && spans.length === 2) {
+    // 가장 흔한 묶음(맞댄 두 변, 걸친 두 선)은 바로 안다
+    const [p, q] = spans as [Span, Span];
+    const len = Math.min(p.b, q.b) - Math.max(p.a, q.a);
+    const on = len > slack && !(p.side * q.side < 0 && p.shape !== q.shape);
+    return { n: on ? 1 : 0, len: on ? len : 0, twice: [on, on] };
+  }
   const on = (x: number): number => (ring ? ((x % ring) + ring) % ring : x);
-  for (const [a, b] of spans) {
-    if (ring && b - a >= ring - slack) {
-      whole++;
-      continue;
-    }
-    marks.push({ x: on(a), d: 1 }, { x: on(b), d: -1 });
-    total += b - a;
-  }
-  if (!marks.length) return { n: Math.max(0, whole - 1), len: Math.max(0, whole - 1) * ring };
-  marks.sort((p, q) => p.x - q.x);
-  const spots: { x: number; d: number }[] = [];
-  for (const { x, d } of marks) {
-    const last = spots.at(-1);
-    if (last && x - last.x <= slack) last.d += d;
-    else spots.push({ x, d });
-  }
-  if (ring && spots.length > 1 && spots[0]!.x + ring - spots.at(-1)!.x <= slack) spots[0]!.d += spots.pop()!.d;
-  // 자리마다 거기서 다음 자리까지 덮은 겹의 수
-  let c = 0;
-  const steps = spots.map(({ x, d }, i) => ({ c: (c += d), gap: i + 1 < spots.length ? spots[i + 1]!.x - x : ring ? spots[0]!.x + ring - x : 0 }));
-  // 원에서는 어디서 세기 시작했는지에 따라 겹의 수가 한꺼번에 어긋난다: 길이의 합으로 맞춘다
-  const base = ring ? whole + Math.round((total - steps.reduce((t, q) => t + q.c * q.gap, 0)) / ring) : 0;
-  let [n, len, low] = [0, 0, Infinity];
-  steps.forEach((q, i) => {
-    const now = base + q.c;
-    const was = i || ring ? base + steps.at(i - 1)!.c : 0;
-    if (now > was) n += Math.max(0, now - Math.max(1, was));
-    len += Math.max(0, now - 1) * q.gap;
-    low = Math.min(low, now);
+  const marks: { x: number; k: number; end: boolean }[] = [];
+  spans.forEach(({ a, b }, k) => {
+    if (!ring || b - a < ring - slack) marks.push({ x: on(a), k, end: false }, { x: on(b), k, end: true });
   });
-  // 한 바퀴를 모두 덮은 겹은 시작한 자리가 없다
-  return { n: n + (ring ? Math.max(0, low - 1) : 0), len };
+  marks.sort((p, q) => p.x - q.x);
+  // 끝들을 자리로 모은다. 원에서는 마지막 자리가 첫 자리와 한자리일 수 있다
+  const at: number[] = [];
+  /** 구간마다 시작하고 끝나는 자리. −1이면 한 바퀴를 다 덮었다 */
+  const [from, to] = [new Int32Array(spans.length).fill(-1), new Int32Array(spans.length).fill(-1)];
+  for (const { x, k, end } of marks) {
+    if (!at.length || x - at.at(-1)! > slack) at.push(x);
+    (end ? to : from)[k] = at.length - 1;
+  }
+  if (ring && at.length > 1 && at[0]! + ring - at.at(-1)! <= slack) {
+    at.pop();
+    for (const l of [from, to]) for (let k = 0; k < l.length; k++) if (l[k] === at.length) l[k] = 0;
+  }
+  const m = at.length;
+  const starts: number[][] = at.map(() => []);
+  const ends: number[][] = at.map(() => []);
+  const cover = new Cover();
+  spans.forEach((s, k) => {
+    const [f, t] = [from[k]!, to[k]!];
+    if (f < 0) cover.add(s, 1);
+    else if (f !== t) {
+      starts[f]!.push(k);
+      ends[t]!.push(k);
+      if (f > t) cover.add(s, 1);
+    } else if (ring && s.b - s.a > ring / 2) {
+      from[k] = -1;
+      cover.add(s, 1);
+    }
+  });
+  if (!m) return { n: cover.twice, len: cover.twice * ring, twice: spans.map(() => cover.twice > 0) };
+  /** 자리마다 거기서 다음 자리까지 두 번 넘게 든 겹의 수와, 그런 자리의 수를 앞에서부터 더한 것 */
+  const over = new Int32Array(m);
+  const sum = new Int32Array(m + 1);
+  let len = 0;
+  for (let i = 0; i < m; i++) {
+    for (const k of ends[i]!) cover.add(spans[k]!, -1);
+    for (const k of starts[i]!) cover.add(spans[k]!, 1);
+    over[i] = cover.twice;
+    len += cover.twice * (i + 1 < m ? at[i + 1]! - at[i]! : ring ? at[0]! + ring - at[i]! : 0);
+    sum[i + 1] = sum[i]! + (over[i] ? 1 : 0);
+  }
+  // 겹마다 이어진 자리의 시작을 센다. 한 바퀴를 모두 덮은 겹은 시작한 자리가 없다
+  let n = ring ? over.reduce((a, b) => Math.min(a, b)) : 0;
+  for (let i = 0; i < m; i++) n += Math.max(0, over[i]! - (i ? over[i - 1]! : ring ? over[m - 1]! : 0));
+  const some = (f: number, t: number): boolean => (f < 0 ? sum[m]! > 0 : f <= t ? sum[t]! > sum[f]! : sum[m]! > sum[f]! || sum[t]! > 0);
+  return { n, len, twice: spans.map((_, k) => some(from[k]!, to[k]!)) };
+}
+
+/** 닫힌 도형(번호)의 안쪽. 정할 수 없으면 null */
+type Sides = (shape: number) => Promise<Inner | null>;
+/** 묶음에 닫힌 도형이 둘은 있어야 이웃일 수 있다 */
+function mayAdjoin(b: Store, group: readonly number[]): boolean {
+  let first = -1;
+  for (const i of group) {
+    const s = b.shape(i);
+    if (s < 0 || s === first) continue;
+    if (first >= 0) return true;
+    first = s;
+  }
+  return false;
+}
+/** 묶음 하나의 셈을 보탠다 */
+function settle(b: Store, group: readonly number[], spans: readonly Span[], out: Shared, ring = 0): void {
+  const { n, len, twice } = doubled(spans, APART * group.reduce((t, i) => Math.max(t, b.tol(i)), 0), ring);
+  out.n += n;
+  out.len += len;
+  twice.forEach((on, k) => {
+    if (on) out.owners.add(b.owner(group[k]!));
+  });
 }
 
 /** 곧은 토막들 */
-async function lines(b: Store, out: Shared, rest: Rest): Promise<void> {
+async function lines(b: Store, out: Shared, sides: Sides, rest: Rest): Promise<void> {
   const { n, v } = b;
   const long = new Float64Array(n);
   for (let i = 0; i < n; i++) {
+    if (!(i & 0x7fff)) await rest();
     const o = i * 6;
     long[i] = Math.hypot(v[o + 3]! - v[o]!, v[o + 4]! - v[o + 1]!, v[o + 5]! - v[o + 2]!);
   }
@@ -260,6 +282,7 @@ async function lines(b: Store, out: Shared, rest: Rest): Promise<void> {
     /** 방향이 이만큼까지 다른 것과 겹칠 수 있다 */
     const wide = new Float64Array(m);
     for (let k = 0; k < m; k++) {
+      if (!(k & 0x3fff)) await rest();
       const o = ids[k]! * 6;
       const [dx, dy] = [v[o + 3 + ix]! - v[o + ix]!, v[o + 3 + iy]! - v[o + iy]!];
       const t = (Math.atan2(dy, dx) + TURN + 2 * Math.PI) % Math.PI;
@@ -274,7 +297,9 @@ async function lines(b: Store, out: Shared, rest: Rest): Promise<void> {
     for (let k = 0; k < bins; k++) start[k + 1]! += start[k]!;
     const row = new Int32Array(m);
     const at = start.slice();
+    await rest();
     for (let k = 0; k < m; k++) row[at[binOf(turn[k]!)]!++] = k;
+    await rest();
     /** 방향이 [from, to]인 칸들의 구간(π에서 0으로 이어진다) */
     const spansOf = (from: number, to: number): [number, number][] => {
       const l: [number, number][] = [[start[binOf(Math.max(0, from))]!, start[binOf(Math.min(Math.PI, to)) + 1]!]];
@@ -336,6 +361,7 @@ async function lines(b: Store, out: Shared, rest: Rest): Promise<void> {
   const plan: number[] = [];
   const side: number[] = [];
   for (let i = 0; i < n; i++) {
+    if (!(i & 0x7fff)) await rest();
     const o = i * 6;
     const [flat, tall] = [Math.hypot(v[o + 3]! - v[o]!, v[o + 4]! - v[o + 1]!), Math.abs(v[o + 5]! - v[o + 2]!)];
     if (flat > 0.9 * STEEP * tall) plan.push(i);
@@ -344,27 +370,35 @@ async function lines(b: Store, out: Shared, rest: Rest): Promise<void> {
   await look(Int32Array.from(plan), 0, 1);
   await look(Int32Array.from(side), 2, 0);
 
-  for (const group of (links as Links | null)?.groups() ?? []) {
+  for (const group of (await (links as Links | null)?.groups(rest)) ?? []) {
     await rest();
     const top = group.reduce((p, q) => (long[q]! > long[p]! ? q : p));
     const [q, l] = [top * 6, long[top]!];
     const [dx, dy, dz] = [(v[q + 3]! - v[q]!) / l, (v[q + 4]! - v[q + 1]!) / l, (v[q + 5]! - v[q + 2]!) / l];
-    let tol = 0;
-    const spans = group.map((i): [number, number] => {
+    /** 안쪽을 가를 방향: 평면도에서 이 줄의 왼쪽. 닫힌 도형이 모두 수직인 면에 놓였으면 첫 도형의 안쪽 */
+    let left = [-dy, dx, 0];
+    const inside: (number[] | null)[] = [];
+    if (mayAdjoin(b, group))
+      for (const i of group) {
+        const up = b.shape(i) < 0 ? null : (await sides(b.shape(i)))?.up;
+        const p = i * 6;
+        const [x, y, z] = [0, 1, 2].map((k) => (v[p + 3 + k]! - v[p + k]!) / long[i]!) as [number, number, number];
+        inside.push(up ? [up[1] * z - up[2] * y, up[2] * x - up[0] * z, up[0] * y - up[1] * x] : null);
+      }
+    const sideOf = (w: number[] | null | undefined): number => ((d) => (Math.abs(d) > 1e-6 ? Math.sign(d) : 0))(w ? w[0]! * left[0]! + w[1]! * left[1]! + w[2]! * left[2]! : 0);
+    const first = inside.find((w) => w);
+    if (first && !inside.some((w) => sideOf(w))) left = first;
+    const spans = group.map((i, k): Span => {
       const p = i * 6;
-      const [a, c] = [0, 3].map((k) => (v[p + k]! - v[q]!) * dx + (v[p + k + 1]! - v[q + 1]!) * dy + (v[p + k + 2]! - v[q + 2]!) * dz) as [number, number];
-      out.owners.add(b.owner(i));
-      tol = Math.max(tol, b.tol(i));
-      return a < c ? [a, c] : [c, a];
+      const [a, c] = [0, 3].map((q0) => (v[p + q0]! - v[q]!) * dx + (v[p + q0 + 1]! - v[q + 1]!) * dy + (v[p + q0 + 2]! - v[q + 2]!) * dz) as [number, number];
+      return { a: Math.min(a, c), b: Math.max(a, c), side: sideOf(inside[k]), shape: b.shape(i) };
     });
-    const got = doubled(spans, APART * tol);
-    out.n += got.n;
-    out.len += got.len;
+    settle(b, group, spans, out);
   }
 }
 
 /** 원과 호들 */
-async function rounds(b: Store, out: Shared, rest: Rest): Promise<void> {
+async function rounds(b: Store, out: Shared, sides: Sides, rest: Rest): Promise<void> {
   const { n, v } = b;
   if (n < 2) return;
   const len3 = (o: number): number => Math.hypot(v[o]!, v[o + 1]!, v[o + 2]!);
@@ -435,13 +469,18 @@ async function rounds(b: Store, out: Shared, rest: Rest): Promise<void> {
     }
   }
   if (!any) return;
-  for (const group of links.groups()) {
+  for (const group of await links.groups(rest)) {
     await rest();
     const top = group.reduce((p, q) => (long[q]! > long[p]! ? q : p));
-    for (const i of group) out.owners.add(b.owner(i));
-    const got = doubled(group.map((i) => spanOn(i, top)), APART * group.reduce((t, i) => Math.max(t, b.tol(i)), 0), 2 * Math.PI * r[top]!);
-    out.n += got.n;
-    out.len += got.len;
+    const near = mayAdjoin(b, group);
+    const spans: Span[] = [];
+    for (const i of group) {
+      const [a, c] = spanOn(i, top);
+      const turn = near && b.shape(i) >= 0 ? ((await sides(b.shape(i)))?.turn ?? 0) : 0;
+      // 안쪽이 원의 안이면 1, 밖이면 −1
+      spans.push({ a, b: c, side: turn * Math.sign(v[i * 11 + 10]!), shape: b.shape(i) });
+    }
+    settle(b, group, spans, out, 2 * Math.PI * r[top]!);
   }
 }
 
@@ -449,17 +488,20 @@ async function rounds(b: Store, out: Shared, rest: Rest): Promise<void> {
 export class Overlaps {
   private readonly by = new Map<string, { straight: Store; round: Store }>();
 
-  /** 도면층 layer의 곡선 하나(twins.ts의 모양) */
-  add(layer: string, { kinds, at, v, rings }: Trace, tol: number, owner: number): void {
+  /** inner = 닫힌 도형(번호)의 안쪽을 찾는다 */
+  constructor(private readonly inner: Sides) {}
+
+  /** 도면층 layer의 곡선 하나(twins.ts의 모양). shape = 닫힌 도형이면 그 번호, 아니면 −1 */
+  add(layer: string, { kinds, at, v, rings }: Trace, tol: number, owner: number, shape: number): void {
     let l = this.by.get(layer);
     if (!l) this.by.set(layer, (l = { straight: new Store(6), round: new Store(11) }));
     const least = APART * tol;
     const real = (long: number): boolean => long > least && long < Infinity;
     kinds.forEach((kind, i) => {
       const o = at[i]!;
-      if (kind === STRAIGHT && real(Math.hypot(v[o + 3]! - v[o]!, v[o + 4]! - v[o + 1]!, v[o + 5]! - v[o + 2]!))) l.straight.add(v, o, tol, owner);
+      if (kind === STRAIGHT && real(Math.hypot(v[o + 3]! - v[o]!, v[o + 4]! - v[o + 1]!, v[o + 5]! - v[o + 2]!))) l.straight.add(v, o, tol, owner, shape);
     });
-    for (let o = 0; o < rings.length; o += 11) if (real(Math.hypot(rings[o + 3]!, rings[o + 4]!, rings[o + 5]!) * Math.abs(rings[o + 10]!))) l.round.add(rings, o, tol, owner);
+    for (let o = 0; o < rings.length; o += 11) if (real(Math.hypot(rings[o + 3]!, rings[o + 4]!, rings[o + 5]!) * Math.abs(rings[o + 10]!))) l.round.add(rings, o, tol, owner, shape);
   }
 
   /** 도면층마다의 겹친 자리. 본 도면층의 토막은 바로 버린다 */
@@ -467,8 +509,14 @@ export class Overlaps {
     for (const [layer, { straight, round }] of this.by) {
       this.by.delete(layer);
       const out: Shared = { n: 0, len: 0, owners: new Set() };
-      await lines(straight, out, rest);
-      await rounds(round, out, rest);
+      const known = new Map<number, Inner | null>();
+      const sides: Sides = async (shape) => {
+        let s = known.get(shape);
+        if (s === undefined) known.set(shape, (s = await this.inner(shape)));
+        return s;
+      };
+      await lines(straight, out, sides, rest);
+      await rounds(round, out, sides, rest);
       if (out.n) yield [layer, out];
     }
   }

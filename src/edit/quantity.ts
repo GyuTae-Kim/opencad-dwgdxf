@@ -15,6 +15,7 @@ import { colorKey } from './express/cdorder';
 import { blockDisplayName } from './extract';
 import { planeScale, shapeLength, trueShape } from './geom/placed';
 import { elementCount, runsOf, segmentCount, segmentFrame } from './mline/geom';
+import { innerOf, mayEnclose } from './inner';
 import { Overlaps } from './overlaps';
 import { Twins } from './twins';
 import { xclipParts } from './xclip';
@@ -545,7 +546,10 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
   out.deep = total <= (input.twinsMax ?? TWINS_MAX);
   const twins = new Twins();
   /** 꼭 같은 것을 뺀 나머지에서 일부만 겹친 선을 찾는다 */
-  let overlaps: Overlaps | null = new Overlaps();
+  let overlaps: Overlaps | null = new Overlaps((id) => {
+    const { e, m } = twins.kept(id);
+    return innerOf(e, m, rest);
+  });
   const spare = (e: unknown): void => {
     if (!(e instanceof RangeError)) throw e;
     [overlaps, out.lean] = [null, true];
@@ -604,7 +608,8 @@ export async function quantities(input: QtyInput): Promise<Quantities> {
         const had = twins.had(`${e.type === 'MLINE' ? 'M' : 'C'}${s.named(layer)}`, e, m, id, far);
         if (had === false && e.type !== 'MLINE' && e.type !== 'SPLINE')
           try {
-            overlaps?.add(s.named(layer), twins.last!.t, twins.last!.tol, root);
+            const { t: trace, tol, id: shape } = twins.last!;
+            overlaps?.add(s.named(layer), trace, tol, root, mayEnclose(e) ? shape : -1);
           } catch (x) {
             spare(x);
           }

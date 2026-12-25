@@ -10166,7 +10166,7 @@
   "블록 안의 선과 해치도 놓인 크기로 셌습니다.": "Linien und Schraffuren in Blöcken wurden in ihrer platzierten Größe gezählt.",
   "객체가 많아 블록 안의 겹친 것은 찾지 않았습니다.": "Wegen der vielen Objekte wurde nicht nach Duplikaten in Blöcken gesucht.",
   "메모리가 모자라 일부만 겹친 선은 찾지 못했습니다.": "Der Speicher reichte nicht aus, um nach Teilüberlappungen von Linien zu suchen.",
-  "겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다.": "Duplikate werden innerhalb desselben Layers gesucht, Teilüberlappungen nur bei Linien, Polylinien, Bogen und Kreisen.",
+  "겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다. 이웃한 닫힌 도형이 함께 쓰는 변은 셈하지 않습니다.": "Duplikate werden innerhalb desselben Layers gesucht, Teilüberlappungen nur bei Linien, Polylinien, Bögen und Kreisen. Kanten, die benachbarte geschlossene Formen gemeinsam haben, zählen nicht.",
   "도면층마다 선 길이·해치 면적·블록 개수, 누르면 그 객체들을 고름 (LAYERQTY)": "Linienlänge, Schraffurfläche und Blockanzahl je Layer; Zeile anklicken, um die Objekte auszuwählen (LAYERQTY)",
   "{0}번은 평면이 거울처럼 뒤집힌 것으로 보여 따라가지 않았습니다.": "Der Grundriss von Zeile(n) {0} sieht gespiegelt aus und wurde nicht nachverfolgt.",
   "평면이 거울처럼 뒤집힌 듯함": "Grundriss sieht gespiegelt aus",

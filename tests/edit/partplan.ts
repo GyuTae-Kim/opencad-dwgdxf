@@ -3,10 +3,11 @@
  * 덮은 겹의 수를 센다. 앱의 규칙(방향 · 나무 · 공차)은 쓰지 않는다. 가까이 나란한 줄과 조금 기운 줄도 함께 둔다
  */
 import type { V3 } from './qtyplan';
+import { type Count, type Drawn, blank, insideBeside, tally } from './tally';
 import { type Look, type Made, type Plan, arc, circle, ellipse, insert, line, poly, poly3, rng } from './qtyplan';
 
-/** 도면층마다 [곳, 두 번 든 길이, 꼭 같은 것의 수, 그 길이, 겹친 것을 담은 맨 위 객체들] */
-export type Parts = Map<string, { n: number; len: number; twins: number; same: number; owners: Set<string> }>;
+/** 도면층마다의 답 */
+export type Parts = Map<string, Count>;
 interface Row {
   /** 눈금 수(원이면 한 바퀴)와 한 칸의 길이 */
   cells: number;
@@ -16,7 +17,7 @@ interface Row {
   /** 원의 가운데와 반지름과 첫 눈금의 각 */
   round?: { c: V3; r: number; a: number; up: V3 };
   flat: boolean;
-  spans: Map<string, { a: number; b: number; solo: boolean; owner: string }[]>;
+  spans: Map<string, Drawn[]>;
 }
 const TAU = 2 * Math.PI;
 const add = (p: V3, d: V3, k = 1): V3 => [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k];
@@ -63,9 +64,9 @@ export function partPlan(seed: number, ways: Map<string, number>, crowd = 0): { 
 
   const items: Made[] = [];
   const blocks: Plan['blocks'] = {};
-  const note = (row: Row, layer: string, a: number, b: number, solo: boolean, m: Made): void => {
+  const note = (row: Row, layer: string, a: number, b: number, solo: boolean, m: Made, inside?: number): void => {
     const l = row.spans.get(layer) ?? (row.spans.set(layer, []), row.spans.get(layer)!);
-    l.push({ a, b, solo, owner: m.e.handle });
+    l.push({ a, b, solo, owner: m.e.handle, ...(inside === undefined ? {} : { shape: m.e.handle, side: () => inside }) });
   };
   /** 블록에 넣어 돌리고 늘리고 뒤집어 제자리에 놓는다. make는 세상의 점을 블록의 점으로 옮기는 셈을 받는다 */
   const boxed = (layer: string, make: (into: (p: V3) => V3, scale: number, mirror: boolean, l: Look) => Made, deep: boolean): Made => {
@@ -134,7 +135,14 @@ export function partPlan(seed: number, ways: Map<string, number>, crowd = 0): { 
       if (how === '선') m = line(p, q, L);
       else if (how === '거꾸로 그은 선') m = line(q, p, L);
       else if (how === '3D 폴리선') m = poly3([p, q, stray(q)], false, L);
-      else if (how === '폴리선') m = poly([stray(p), xy(p), xy(q), stray(q)], r() < 0.3, L);
+      else if (how === '폴리선') {
+        const [ring, shut] = [[stray(p), xy(p), xy(q), stray(q)], r() < 0.3];
+        m = poly(ring, shut, L);
+        items.push(m);
+        if (shut) way('닫힌 폴리선');
+        note(row, layer, a, b, false, m, shut ? insideBeside(ring, p, q) : undefined);
+        continue;
+      }
       else if (how === '나눈 폴리선' && b - a > 1) {
         const mid = a + 1 + Math.floor(r() * (b - a - 1));
         m = poly([xy(p), xy(row.at(mid)), xy(q), stray(q)], false, L);
@@ -173,31 +181,9 @@ export function partPlan(seed: number, ways: Map<string, number>, crowd = 0): { 
   const parts: Parts = new Map();
   for (const row of rows)
     for (const [layer, all] of row.spans) {
-      const out = parts.get(layer) ?? (parts.set(layer, { n: 0, len: 0, twins: 0, same: 0, owners: new Set() }), parts.get(layer)!);
-      const kept: typeof all = [];
-      for (const s of [...all].sort((x, y) => rank.get(x.owner)! - rank.get(y.owner)!)) {
-        const same = (x: typeof s): boolean => x.solo && s.solo && (x.a === s.a && x.b === s.b || (row.ring && x.b - x.a === 24 && s.b - s.a === 24));
-        if (kept.some(same)) [out.twins, out.same] = [out.twins + 1, out.same + (s.b - s.a) * row.unit];
-        else kept.push(s);
-      }
-      const on = (list: typeof all): (typeof all)[] => Array.from({ length: row.cells }, (_, c) => list.filter((s) => (c >= s.a && c < s.b) || (row.ring && c + row.cells < s.b)));
-      // 한 칸이라도 함께 덮은 것끼리 한 묶음이다. 끝이 맞닿기만 한 두 묶음은 따로 센다
-      const groups: (typeof all)[] = [];
-      const cells = on(kept);
-      for (const s of kept) {
-        const mine = groups.filter((g) => cells.some((l) => l.includes(s) && g.some((x) => l.includes(x))));
-        for (const g of mine) groups.splice(groups.indexOf(g), 1);
-        groups.push([s, ...mine.flat()]);
-      }
-      for (const g of groups) {
-        const mine = on(g);
-        const most = Math.max(...mine.map((l) => l.length));
-        for (const l of mine) if (l.length > 1) for (const s of l) out.owners.add(s.owner);
-        out.len += mine.reduce((t, l) => t + Math.max(0, l.length - 1), 0) * row.unit;
-        // 겹마다 이어진 칸의 묶음을 센다
-        for (let k = 2; k <= most; k++) out.n += mine.filter((l, c) => l.length >= k && (row.ring || c ? mine.at(c - 1)!.length < k : true)).length || 1;
-        if (most > 1) way(`가장 많은 겹 ${Math.min(most, 5)}`);
-      }
+      const out = parts.get(layer) ?? (parts.set(layer, blank()), parts.get(layer)!);
+      const most = tally(out, Array<number>(row.cells).fill(row.unit), row.ring, all, rank);
+      if (most) way(`두 번 든 겹 ${Math.min(most, 4)}`);
     }
   return { plan: { layers: { '0': {}, 배관: {}, 벽: {} }, blocks, items }, parts };
 }

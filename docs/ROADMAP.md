@@ -1699,10 +1699,11 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
 - [x] 도면층 물량표에서 일부만 겹친 선 찾기와 도면에 표로 넣기, 벽 곁의 가구를 벽의 면으로 보던 방 넓이, 새로 쓴 글자의 글꼴 조각 받기(784차 — 리드가 정함. 마지막 것은 보다가 찾음):
   겹친 것은 `src/edit/overlaps.ts`가 찾음(화면과 앱을 모름). `twins.ts`가 꼭 같은 것을 뺀 나머지의 토막(`Trace`의 곧은 마디와 `rings`)을 도면층마다 모아, 방향이 가까운 것끼리만 견줌. 새 종류를 더하려면 `traceOf`가 곧은 마디나 `ring`을 적게 할 것. 나무에서는 끝마다 더 긴 것 하나만 찾아 이으므로, 길이가 같을 때의 차례(`rankOf`)를 없애면 묶음이 끊김.
+  이웃한 닫힌 도형이 맞댄 변은 봐줌: 안쪽이 어느 쪽인지는 `src/edit/inner.ts`가 묶음에 든 도형만 보고, 겹은 `overlaps.ts` `Cover`가 셈. 닫힌 새 종류를 더하려면 `mayEnclose`와 `laid`를 함께 고칠 것.
   표를 넣고 맞추는 길은 `src/app/sheettable.ts`(방 면적표와 함께 씀). 새 판이 표를 넣으려면 글의 줄들과 글자 높이만 주면 됨.
   가구는 `src/edit/hatch/jambs.ts` `furniture`(지나가는 줄)와 `corner`(끝)가 가림. 도형을 다 받지 못했으면 `Jamb.part`가 켜지고 `quickmeasure.ts` `shut`이 더 넓게 봄.
   새 글자의 조각은 `edits.ts` `newFonts`(덧그림)와 워커의 `newFonts`(다시 그린 장면)가 저마다 받음. 글자를 담는 새 종류를 더하면 `text/collect.ts`에 넣을 것.
-  되풀이는 `tests/edit/overlaps784.test.ts`(견줌 도면과 답은 `tests/edit/partplan.ts`) · `tests/app/layerqty784.test.ts` · `tests/app/newfonts784.test.ts` · `tests/jambs780.test.ts`가 막음.
+  되풀이는 `tests/edit/overlaps784.test.ts` · `tests/edit/adjoin784.test.ts`(견줌 도면은 `tests/edit/partplan.ts` · `tileplan.ts`, 손셈은 `tally.ts`) · `tests/app/layerqty784.test.ts` · `tests/app/newfonts784.test.ts` · `tests/jambs780.test.ts`가 막음.
   남은 것(다음 후보): 자르기로 보이는 만큼만 세기, 일부만 겹친 해치 · 여러 줄, 세 쪽이 벽에 가까운 가구와 닫히지 않은 가구, 반전한 자르기로 자른 참조 안의 구성선, 블록 안 교차점·근처점의 Z, 800 mm보다 두꺼운 벽과 옆벽의 면이 뚫린 T자, 숨은 곡선에 바짝 붙은 글자 획의 근처점, 목록을 다른 기기로 옮기기.
 - [x] 도면층마다의 물량(선 길이 · 해치 넓이 · 블록 개수), 한 층만 거울로 뒤집힌 판이라고 말하기(783차 — 리드가 정함):
   `LAYERQTY`. 셈은 `src/edit/quantity.ts`(화면과 앱을 모름), 범위 · 다시 세기 · 글 · CSV는 `src/app/layerqty.ts`, 판은 `src/app/layerqty-panel.ts`(모두 늦게 받는 조각). 블록은 정의마다 늘어난 정도(변환의 3 × 3 부분 C의 CᵀC)마다 한 번 셈하고, 도면층 0과 ByBlock은 비워 두었다가 놓을 때 채움. 새 특성으로 가르려면 `Part`의 열쇠와 `dress`를 함께 고칠 것.
