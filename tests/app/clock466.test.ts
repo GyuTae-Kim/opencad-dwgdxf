@@ -246,7 +246,7 @@ describe('466차 나) 자동 저장 간격 — 벽시계가 뛰어도 처음 본
 
 /** 큰따옴표·템플릿 글(다른 가드의 표 글)은 셈 밖 — 작은따옴표는 남긴다(toFake 이름) */
 const DQ_TPL = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
-/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483·484차 Date 하나씩, 762·779·783차 performance 하나씩 더함 */
+/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483·484차 Date 하나씩, 762·779·783·788차 performance 하나씩 더함 */
 const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string]>> = {
   'tests/i18n-julian346.test.ts': ['Date', 'DATE·CDATE 율리우스일 — 벽시계 길'],
   'tests/i18n-relang349.test.ts': ['Date', '최근 문서 때 글 — 벽시계 길'],
@@ -264,6 +264,7 @@ const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string
   'tests/table2/phonedbl267.test.ts': ['performance', '두 번 누름 — 단조 길'],
   'tests/app/layerqty783.test.ts': ['performance', '도면층 물량표를 세는 조각 12 ms(783차) — 단조 길'],
   'tests/app/roomkeep779.test.ts': ['performance', '앞 목록을 다시 재는 조각 12 ms(779차) — 단조 길'],
+  'tests/app/comparelist786.test.ts': ['performance', '비교 화면의 번호를 놓는 데 걸린 시간 14 ms(788차) — 단조 길'],
   'tests/app/xreflt762.test.ts': ['performance', '외부 참조의 배율이 멈추기를 기다림(762차) — 단조 길'],
 };
 

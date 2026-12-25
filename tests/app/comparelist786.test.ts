@@ -83,6 +83,8 @@ const click = async (label: string): Promise<void> => {
 };
 const PUT = '바뀐 자리에 번호와 구름 넣기';
 /** 화면에 띄운 번호의 글(788차). 도면의 1000이 k픽셀이다 */
+/** 번호를 놓는 데 걸린 시간은 시험이 정한다: 시계를 볼 때마다 step만큼 간다. 진짜 시계로는 느린 기계에서 번호가 감춰진다 */
+const clock = { now: 0, step: 0 };
 const onScreen = (k = 20, at = { x: 0, y: 0 }): string[] => {
   const said: string[] = [];
   const g = new Proxy({ measureText: (t: string) => ({ width: t.length * 6 }), fillText: (t: string) => void said.push(t) } as Record<string, unknown>, { get: (o, key) => o[key as string] ?? (() => {}), set: () => true });
@@ -90,7 +92,9 @@ const onScreen = (k = 20, at = { x: 0, y: 0 }): string[] => {
   const half = { x: (600 / k) * 1000, y: (400 / k) * 1000 };
   vi.spyOn(view, 'visibleWorld').mockReturnValue([at.x - half.x, at.y - half.y, at.x + half.x, at.y + half.y]);
   vi.spyOn(view, 'pixelSize').mockReturnValue(1000 / k);
+  const time = vi.spyOn(performance, 'now').mockImplementation(() => (clock.now += clock.step));
   view.overlay.changes?.({ g: g as unknown as CanvasRenderingContext2D, W: (x, y) => ({ x: 600 + ((x - at.x) * k) / 1000, y: 400 - ((y - at.y) * k) / 1000 }), dark: true, area: { x0: 0, y0: 0, x1: 1200, y1: 800 }, avoid: [], cursor: null });
+  time.mockRestore();
   return said.sort();
 };
 const DROP = '바뀐 자리의 번호와 구름 지우기';
@@ -256,6 +260,25 @@ describe('788차: 비교 화면에 띄우는 번호', () => {
     expect(onScreen().length).toBe(5);
     button('닫기').click();
     expect([onScreen(), h.app.view.overlay.changes]).toEqual([[], null]);
+  });
+  it('놓는 데 오래 걸리는 도면은 움직이는 동안 감추고, 멈춘 뒤에 다시 그려 놓는다', () => {
+    const later: [() => void, number][] = [];
+    const wait = vi.spyOn(window, 'setTimeout').mockImplementation(((f: () => void, ms: number) => void later.push([f, ms])) as unknown as typeof window.setTimeout);
+    clock.step = 20;
+    try {
+      // 가만히 보는 동안은 다시 놓지 않으므로 그대로다
+      expect([onScreen().length, onScreen().length, later.length]).toEqual([5, 5, 0]);
+      expect([onScreen(20, { x: 100, y: 0 }), onScreen(20, { x: 200, y: 0 })]).toEqual([[], []]);
+      const drawn = vi.spyOn(h.app.view, 'requestOverlay').mockImplementation(() => {});
+      const [f, ms] = later.at(-1)!;
+      f();
+      expect(drawn).toHaveBeenCalledTimes(1);
+      clock.now += ms;
+      expect(onScreen(20, { x: 200, y: 0 }).length).toBe(5);
+    } finally {
+      clock.step = 0;
+      wait.mockRestore();
+    }
   });
 });
 
