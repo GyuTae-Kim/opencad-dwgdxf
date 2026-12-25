@@ -10239,5 +10239,22 @@
   "바뀜 {0}": "Changed {0}",
   "새로 생김 {0}": "Added {0}",
   "지워짐 {0}": "Removed {0}",
-  "{0}_바뀐것.csv": "{0}_changes.csv"
+  "{0}_바뀐것.csv": "{0}_changes.csv",
+  "이전 버전": "Previous version",
+  "현재 버전": "Current version",
+  "도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.": "{0} table(s), number(s) and cloud(s) inserted from a list of changes were not compared.",
+  "비교하지 않음(넣은 바뀐 것 표와 번호)": "Not compared (inserted change table and numbers)",
+  "길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.": "Lengths, directions and positions use the coordinates and units of the referenced drawing.",
+  "길이와 방향은 참조 도면의 것": "Lengths and directions as in the referenced drawing",
+  "참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.": "Number of places where the reference is inserted: {0}. Click the same row again to go to the next one.",
+  "이 참조가 보이는 자리가 없어 화면을 옮기지 않았습니다.": "This reference is not visible anywhere, so the view was not moved.",
+  "바뀐 것 {0}줄의 표를 넣었습니다.": "Inserted a table with {0} row(s) of changes.",
+  "번호 {0}개를 넣었습니다.": "Inserted {0} number(s).",
+  "번호와 구름을 지웠습니다.": "Removed the numbers and clouds.",
+  "다른 비교에서 넣은 번호 {0}개가 도면에 남아 있습니다.": "{0} number(s) inserted from another comparison are still in the drawing.",
+  "자리를 알 수 없는 줄 {0}개에는 번호를 붙이지 않았습니다.": "{0} row(s) without a known position were not numbered.",
+  "도면에 넣은 번호가 지금 목록과 다릅니다.": "The numbers in the drawing differ from this list.",
+  "넣은 표와 번호를 지금 목록에 맞췄습니다.": "The inserted table and numbers now match the list.",
+  "바뀐 자리에 번호와 구름 넣기": "Insert numbers and clouds at the changes",
+  "바뀐 자리의 번호와 구름 지우기": "Remove the numbers and clouds from the changes"
 }

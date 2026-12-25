@@ -10239,5 +10239,22 @@
   "바뀜 {0}": "Geändert {0}",
   "새로 생김 {0}": "Hinzugefügt {0}",
   "지워짐 {0}": "Entfernt {0}",
-  "{0}_바뀐것.csv": "{0}_Änderungen.csv"
+  "{0}_바뀐것.csv": "{0}_Änderungen.csv",
+  "이전 버전": "Vorherige Version",
+  "현재 버전": "Aktuelle Version",
+  "도면에 넣은 바뀐 것 표 · 번호 · 구름 {0}개는 견주지 않았습니다.": "{0} aus einer Änderungsliste eingefügte Tabelle(n), Nummer(n) und Wolke(n) wurden nicht verglichen.",
+  "비교하지 않음(넣은 바뀐 것 표와 번호)": "Nicht verglichen (eingefügte Änderungstabelle und Nummern)",
+  "길이 · 방향 · 자리는 참조 도면의 좌표와 단위입니다.": "Längen, Richtungen und Positionen beziehen sich auf die Koordinaten und Einheiten der referenzierten Zeichnung.",
+  "길이와 방향은 참조 도면의 것": "Längen und Richtungen wie in der referenzierten Zeichnung",
+  "참조가 {0}곳에 놓여 있습니다. 같은 줄을 다시 누르면 다음 자리로 갑니다.": "Stellen, an denen die Referenz eingefügt ist: {0}. Klicken Sie erneut auf dieselbe Zeile, um zur nächsten zu gehen.",
+  "이 참조가 보이는 자리가 없어 화면을 옮기지 않았습니다.": "Diese Referenz ist nirgends sichtbar, daher wurde die Ansicht nicht verschoben.",
+  "바뀐 것 {0}줄의 표를 넣었습니다.": "Tabelle mit {0} Änderungszeile(n) eingefügt.",
+  "번호 {0}개를 넣었습니다.": "{0} Nummer(n) eingefügt.",
+  "번호와 구름을 지웠습니다.": "Nummern und Wolken entfernt.",
+  "다른 비교에서 넣은 번호 {0}개가 도면에 남아 있습니다.": "{0} Nummer(n) aus einem anderen Vergleich sind noch in der Zeichnung.",
+  "자리를 알 수 없는 줄 {0}개에는 번호를 붙이지 않았습니다.": "{0} Zeile(n) ohne bekannte Position wurden nicht nummeriert.",
+  "도면에 넣은 번호가 지금 목록과 다릅니다.": "Die Nummern in der Zeichnung weichen von dieser Liste ab.",
+  "넣은 표와 번호를 지금 목록에 맞췄습니다.": "Die eingefügte Tabelle und die Nummern entsprechen jetzt der Liste.",
+  "바뀐 자리에 번호와 구름 넣기": "Nummern und Wolken an den Änderungen einfügen",
+  "바뀐 자리의 번호와 구름 지우기": "Nummern und Wolken an den Änderungen entfernen"
 }

@@ -30,6 +30,10 @@ export interface XrefDiff {
   sameLineage: boolean;
   /** 비교하지 않은 객체 수(문자·해치 필터) */
   filtered: number;
+  /** 바뀐 것 목록이 넣은 표 · 번호라 비교하지 않은 객체 수(786차) */
+  marks: number;
+  /** 차이 없는 쌍 가운데 핸들이 다른 것 [지금, 이전](786차 — 바뀐 것 목록) */
+  renamed: [string, string][];
 }
 
 /** 이전 버전(prev)과 지금 버전(cur)의 모형 공간을 비교해 나눈다. 끄거나 동결한 도면층은 opt.hiddenLayer를 줄 때만 뺀다(호스트 도면의 상태) */
@@ -51,6 +55,8 @@ export function diffXrefVersions(prev: CadDocument, cur: CadDocument, opt: Compa
     same: r.common,
     sameLineage: r.sameLineage,
     filtered: r.filtered.current + r.filtered.compare,
+    marks: r.marks,
+    renamed: r.renamed,
   };
 }
 

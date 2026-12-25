@@ -16,6 +16,7 @@ import type { CadDocument, Entity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { type CompareOptions, type Signature, entitySignature, isCompared, lineAnchor, near, nearSignature, onGround, onHiddenLayer, sameLine } from './signature';
 import { pairUp } from './grid';
+import { isChangeMark } from './marks';
 import { sameXrefPath } from './xrefpath';
 
 export interface CompareResult {
@@ -31,6 +32,8 @@ export interface CompareResult {
   filtered: { current: number; compare: number };
   /** 현재 도면에서 끄거나 동결한 도면층이라 비교하지 않은 객체 수(두 도면 합) */
   hidden: number;
+  /** 바뀐 것 목록이 도면에 넣은 표 · 번호 · 구름이라 비교하지 않은 객체 수(두 도면 합, 786차) */
+  marks: number;
   /** 같은 계보에서 같은 핸들이 바뀐 쌍 [현재, 비교] */
   modified: [string, string][];
   /** 같은 계보(핸들을 공유)로 보았는지 */
@@ -276,6 +279,8 @@ export function compareDrawings(current: CadDocument, compare: CadDocument, opti
   const off = (l: Entity[]) => l.reduce((n, e) => n + (e.type !== 'VIEWPORT' && onHiddenLayer(e, opt) ? 1 : 0), 0);
   const offA = off(allA);
   const offB = off(allB);
+  const own = (l: Entity[]) => l.reduce((n, e) => n + (isChangeMark(e) && !onHiddenLayer(e, opt) ? 1 : 0), 0);
+  const [ownA, ownB] = [own(allA), own(allB)];
   const fa = fingerprint(current);
   const sameLineage = (!!fa && fa === fingerprint(compare)) || (m.byHandle > 0 && m.byHandle >= 0.5 * Math.min(la.length, lb.length));
   const onlyCurrent: string[] = [];
@@ -308,8 +313,9 @@ export function compareDrawings(current: CadDocument, compare: CadDocument, opti
     onlyCompare,
     common,
     renamed,
-    filtered: { current: allA.length - la.length - offA, compare: allB.length - lb.length - offB },
+    filtered: { current: allA.length - la.length - offA - ownA, compare: allB.length - lb.length - offB - ownB },
     hidden: offA + offB,
+    marks: ownA + ownB,
     modified,
     sameLineage,
     byHandle: m.byHandle,

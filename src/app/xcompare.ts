@@ -21,13 +21,14 @@ import { globalLt } from './xreflt';
 import { modelLtFactor } from '../edit/annoscale/vars';
 import type { GpuScene } from '../render/webgl';
 import { type LayerState, layerStates } from '../render/styles';
-import { CLOUD_ACI, CLOUD_CURRENT_ACI, compareRgb, recolorStyles } from './compare-session';
+import { CLOUD_ACI, CLOUD_CURRENT_ACI, type ListedCompare, type Mark, compareRgb, markShapes, recolorStyles } from './compare-session';
 import { CompareToolbar, pickDrawingFile } from './compare-ui';
 import { compareSettings, getCompareVar, onCompareVarsChange, setCompareVars } from './compare-vars';
-import { beforeCompare, closeCompare } from './compare';
+import { ListSlot, beforeCompare, closeCompare, otherLists } from './compare';
 import { givenLinetypes, linkXrefFiles, refHooks, xrefFileKey, xrefOfDoc } from './refs';
 import { type Box, type ChangeSet, type CompareOptions, type CompareSettings, changeSets, cloudArc, cloudOf, compareMargin, diagonal, setOutlines, unionBox } from '../edit/compare';
-import { type Affine, type XrefDiff, diffXrefVersions, fadeStyles, placeBox, placedDiffBoxes, placementMatrix, xcompareSummary, xrefBlockKeys, xrefChanged, xrefInserts } from '../edit/viewtools/xcompare';
+import { isChangeMark, markKey } from '../edit/compare/marks';
+import { type Affine, type XrefDiff, diffXrefVersions, entityBox, fadeStyles, placeBox, placedDiffBoxes, placementMatrix, xcompareSummary, xrefBlockKeys, xrefChanged, xrefInserts } from '../edit/viewtools/xcompare';
 import { h, toast, visibleInterval } from './ui/dom';
 import { packLw } from '../core/lwpoly';
 import { DressMaker, dressed, patternOf, samePattern } from '../render/xrefdress';
@@ -62,7 +63,7 @@ function hostBlockNames(app: App, key: string): string[] {
   return [...out];
 }
 
-export class XCompareSession {
+export class XCompareSession implements ListedCompare {
   closed = false;
   busy = false;
   current = -1;
@@ -70,7 +71,7 @@ export class XCompareSession {
   clouds: { set: number; verts: LwVertex[] }[] = [];
   diff: XrefDiff | null = null;
   /** 도구막대용(현재 = 지금 버전, 비교 = 이전 버전) */
-  result: { onlyCurrent: string[]; onlyCompare: string[]; common: number } | null = null;
+  result: { onlyCurrent: string[]; onlyCompare: string[]; common: number; renamed: [string, string][]; marks: number } | null = null;
   settings: CompareSettings;
   /** 차이 상자(호스트 좌표, 자리마다) */
   diffBoxes: (Box | null)[] = [];
@@ -82,6 +83,12 @@ export class XCompareSession {
   private commonScene: OverlayScene | null = null;
   private oldScene: OverlayScene | null = null;
   private cloudScene: OverlayScene | null = null;
+  private marks: { list: Mark[]; flip: boolean } | null = null;
+  private markScene: OverlayScene | null = null;
+  /** 이 도면에 넣은 표 · 번호 · 구름. 이 도면의 객체를 흐리게 해도 제 색으로 보인다 */
+  private noteScene: OverlayScene | null = null;
+  private span = 0;
+  private spots: { of: unknown; at: Map<string, number>; set: Int32Array } | null = null;
   private layersNew: (k: string) => LayerState | undefined = () => undefined;
   private layersOld: (k: string) => LayerState | undefined = () => undefined;
   private gen = -1;
@@ -139,18 +146,78 @@ export class XCompareSession {
 
   compare(): XrefDiff {
     this.settings = compareSettings(this.st.doc);
-    // 도면 비교처럼 끄거나 동결한 도면층은 뺀다 — 호스트의 `참조|도면층` 상태가 먼저다(762차)
+    const d = diffXrefVersions(this.prev.doc, this.cur.doc, { ...optionsOf(this.settings), hiddenLayer: this.hiddenLayer });
+    this.diff = d;
+    this.result = { onlyCurrent: d.onlyNew, onlyCompare: d.onlyOld, common: d.commonNew.length, renamed: d.renamed, marks: d.marks };
+    this.marks = null;
+    this.rebuild();
+    return d;
+  }
+
+  // --- 바뀐 것 목록(ListedCompare — 786차). 값은 참조 도면의 좌표와 단위로, 자리는 이 도면의 좌표로 준다 ---
+
+  /** 도면 비교처럼 끄거나 동결한 도면층은 뺀다 — 호스트의 `참조|도면층` 상태가 먼저다(762차) */
+  get hiddenLayer(): (name: string) => boolean {
     const now = this.layerLookup(this.cur.doc);
     const old = this.layerLookup(this.prev.doc);
-    const hiddenLayer = (name: string) => {
+    return (name) => {
       const l = now(tableKey(name)) ?? old(tableKey(name));
       return !!l && (!l.on || l.frozen);
     };
-    const d = diffXrefVersions(this.prev.doc, this.cur.doc, { ...optionsOf(this.settings), hiddenLayer });
-    this.diff = d;
-    this.result = { onlyCurrent: d.onlyNew, onlyCompare: d.onlyOld, common: d.commonNew.length };
-    this.rebuild();
-    return d;
+  }
+
+  get pair(): ListedCompare['pair'] {
+    return { cur: { ...this.cur, when: '현재 버전' }, cmp: { ...this.prev, when: '이전 버전' } };
+  }
+  get placed(): NonNullable<ListedCompare['placed']> {
+    const m = this.placements[0];
+    return { n: this.placements.length, scale: m ? Math.hypot(m[0], m[1]) : 1, turned: this.placements.some(([a, b, c, d]) => Math.abs(a - 1) > 1e-9 || Math.abs(d - 1) > 1e-9 || Math.abs(b) > 1e-9 || Math.abs(c) > 1e-9) };
+  }
+  get markKey(): string {
+    return markKey(`X|${this.blockName}`);
+  }
+  geometry(): { diag: number; margin: number } {
+    return { diag: this.span, margin: compareMargin(this.span, this.settings.rcMargin) };
+  }
+  ownBox(side: 'cur' | 'cmp', handle: string): Box | null {
+    const { doc } = side === 'cur' ? this.cur : this.prev;
+    const e = doc.entityIndex.get(handle);
+    return e ? entityBox(e, doc) : null;
+  }
+  placesOf(side: 'cur' | 'cmp', handle: string): { box: Box | null; set: number }[] {
+    const r = this.result;
+    if (!r) return [];
+    if (this.spots?.of !== this.diffBoxes) {
+      const set = new Int32Array(this.diffBoxes.length).fill(-1);
+      this.sets.forEach((s, k) => s.items.forEach((i) => (set[i] = k)));
+      this.spots = { of: this.diffBoxes, at: new Map([...r.onlyCurrent.map((h) => `cur${h}`), ...r.onlyCompare.map((h) => `cmp${h}`)].map((k, i) => [k, i])), set };
+    }
+    const { at, set } = this.spots;
+    const i = at.get(side + handle);
+    return i === undefined ? [] : this.placements.map((_, p) => ({ box: this.diffBoxes[p * at.size + i] ?? null, set: set[p * at.size + i] ?? -1 }));
+  }
+  mark(list: Mark[], flip: boolean, set: number): void {
+    this.marks = list.length ? { list, flip } : null;
+    this.buildMarkScene();
+    if (set >= 0 && set !== this.current) {
+      this.current = set;
+      this.buildClouds();
+      this.onUpdate?.();
+    }
+    this.app.view.requestRender();
+  }
+  private buildMarkScene(): void {
+    this.markScene?.dispose(this.app.view.renderer);
+    this.markScene = this.marks && this.sceneIn(markShapes(this.marks.list, this.marks.flip, this.geometry().margin / 2, this.settings));
+  }
+
+  /** 이 도면의 좌표로 그린 덧그림 */
+  private sceneIn(list: Entity[]): OverlayScene | null {
+    try {
+      return list.length ? new OverlayScene(this.app.view.renderer, this.st.doc, list, this.app.text, MODEL_SPACE) : null;
+    } catch {
+      return null;
+    }
   }
 
   async recompare(): Promise<void> {
@@ -216,6 +283,8 @@ export class XCompareSession {
     this.computeSets();
     this.current = Math.min(this.current, this.sets.length - 1);
     this.buildClouds();
+    this.buildMarkScene();
+    this.noteScene = this.sceneIn((st.doc.blocks.get(MODEL_SPACE)?.entities ?? []).filter(isChangeMark));
     this.app.view.requestRender();
     this.onUpdate?.();
   }
@@ -263,8 +332,8 @@ export class XCompareSession {
     this.diffBoxes = placedDiffBoxes(d, this.cur.doc, this.prev.doc, this.placements);
     const xb = xrefOfDoc(this.st.doc, this.blockKey)?.scene.bounds ?? null;
     const extent = unionBox([...(xb ? this.placements.map((m) => placeBox(xb, m)) : []), ...this.diffBoxes]);
-    const diag = diagonal(extent);
-    const margin = compareMargin(diag, this.settings.rcMargin);
+    const diag = (this.span = diagonal(extent));
+    const { margin } = this.geometry();
     const arc = cloudArc(diag, margin);
     this.sets = changeSets(this.diffBoxes, extent, margin);
     this.clouds = [];
@@ -294,11 +363,7 @@ export class XCompareSession {
       constantWidth: 0,
       elevation: 0,
     }));
-    try {
-      this.cloudScene = new OverlayScene(renderer, this.st.doc, list, this.app.text, MODEL_SPACE);
-    } catch {
-      this.cloudScene = null;
-    }
+    this.cloudScene = this.sceneIn(list);
   }
 
   /** 설정이 바뀌었을 때 */
@@ -366,8 +431,8 @@ export class XCompareSession {
 
   private disposeScenes(): void {
     const r = this.app.view.renderer;
-    for (const s of [this.newScene, this.commonScene, this.oldScene, this.cloudScene]) s?.dispose(r);
-    this.newScene = this.commonScene = this.oldScene = this.cloudScene = null;
+    for (const s of [this.newScene, this.commonScene, this.oldScene, this.cloudScene, this.markScene, this.noteScene]) s?.dispose(r);
+    this.newScene = this.commonScene = this.oldScene = this.cloudScene = this.markScene = this.noteScene = null;
   }
 
   /** 호스트 객체를 회색조로 흐리게(같은 입력·배경이면 다시 계산하지 않는다) */
@@ -392,9 +457,18 @@ export class XCompareSession {
     const order = s.front === 2 ? [common, nw, old] : [common, old, nw];
     const out: Extra[] = [];
     for (const x of order) if (x) out.push(x);
+    const note = this.noteScene;
+    if (note) out.push({ gpu: note.gpu, styles: (dark, bg, lw) => note.styleData((k) => this.st.layers.get(k), dark, bg, lw) });
     const cl = this.cloudScene;
     if (cl && s.showRc) out.push({ gpu: cl.gpu, styles: (dark, bg, lw) => forceVisible(cl.styleData((k) => this.st.layers.get(k), dark, bg, lw)) });
+    const mk = this.markScene;
+    if (mk) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData((k) => this.st.layers.get(k), dark, bg, lw)) });
     return out;
+  }
+
+  /** 자리가 이 도면과 맞게 */
+  settled(): void {
+    if (this.st.gen !== this.gen && this.st.doc.blocks.has(this.blockKey)) this.rebuild();
   }
 
   private tick(): void {
@@ -423,6 +497,7 @@ export class XCompareSession {
 
 let session: XCompareSession | null = null;
 let toolbar: CompareToolbar | null = null;
+const slot = new ListSlot(() => toolbar);
 let unlisten: (() => void) | null = null;
 /** XCOMPARE가 고른 파일로 다시 로드하는 중인 참조(알림을 띄우지 않는다) */
 let pendingKey: string | null = null;
@@ -436,6 +511,7 @@ export function activeXCompare(): XCompareSession | null {
 export function closeXCompare(): boolean {
   const s = session;
   session = null;
+  slot.dispose();
   toolbar?.dispose();
   toolbar = null;
   unlisten?.();
@@ -471,6 +547,7 @@ async function start(app: App, ctx: CommandContext, st: DocState, blockKey: stri
     {
       prev: () => void app.run('XCOMPARERCPREV'),
       next: () => void app.run('XCOMPARERCNEXT'),
+      list: () => slot.toggle(app),
       close: () => void app.run('XCOMPARECLOSE'),
     },
     {
@@ -492,8 +569,13 @@ async function start(app: App, ctx: CommandContext, st: DocState, blockKey: stri
       return;
     }
     tb.update();
+    slot.follow();
   };
-  s.onTick = () => tb.setVisible(app.active === st && st.isModel && !st.msVp && !st.blockEdit);
+  s.onTick = () => {
+    const on = app.active === st && st.isModel && !st.msVp && !st.blockEdit;
+    tb.setVisible(on);
+    slot.setVisible(on);
+  };
   // 호스트 도면의 도면 변수와 레지스트리 변수만(641차)
   unlisten = onCompareVarsChange((names) => {
     if (names.includes('XCOMPARECOLORMODE')) app.view.requestRender();
@@ -586,6 +668,13 @@ async function stepSet(app: App, ctx: CommandContext, d: number): Promise<void> 
 export function registerXCompareCommands(app: App): void {
   // 도면 비교를 시작하면 외부 참조 비교를 닫는다
   beforeCompare.add(() => void closeXCompare());
+  // COMPARELIST는 외부 참조 비교의 목록도 연다(786차). 참조를 옮긴 바로 뒤면 자리를 먼저 맞춘다
+  otherLists.add(() => {
+    const s = activeXCompare();
+    if (!s || s.st !== app.active) return null;
+    s.settled();
+    return { s, slot };
+  });
 
   // 다시 로드: 이전 버전을 남기고 바뀌었으면 비교를 권한다
   const prevReload = refHooks.onXrefReload;
