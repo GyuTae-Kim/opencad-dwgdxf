@@ -135,6 +135,8 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
     expect(count(/(['"`])(?:mouseenter|mouseover|mousemove|pointerenter|pointerover|pointermove|focus|focusin)\1/g)).toEqual({
       'src/app/blkcmds-palette.ts': 1,
       'src/app/compare-ui.ts': 1,
+      // 785차: 판의 사건 멈춤 배열(띄우는 내용 없음)
+      'src/app/comparelist-panel.ts': 1,
       'src/app/designcenter.ts': 2,
       'src/app/gripmenu.ts': 1,
       'src/app/layertools-ui.ts': 1,

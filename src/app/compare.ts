@@ -1,5 +1,5 @@
 /**
- * 도면 비교: COMPARE, -COMPARE, COMPAREINFO, COMPAREIMPORT, COMPAREEXPORT, COMPARECLOSE와 비교 시스템 변수 명령.
+ * 도면 비교: COMPARE, -COMPARE, COMPARELIST(바뀐 것 목록 — comparelist.ts, 785차), COMPAREINFO, COMPAREIMPORT, COMPAREEXPORT, COMPARECLOSE와 비교 시스템 변수 명령.
  * 프롬프트는 AutoCAD 2026 한국어판을 따른다. 계산은 src/edit/compare, 화면 요소는 compare-ui.ts.
  *
  * 비교 결과는 현재 도면 창에 보인다: 현재 도면에만 있는 객체 COMPARECOLOR1, 비교 도면에만 있는 객체
@@ -27,7 +27,10 @@ import { BoxList, type EntityBox } from '../render/displaylist';
 import type { Box } from '../edit/compare';
 import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
+import type { CompareList } from './comparelist';
 
+/** 바뀐 것 목록(785차). 처음 열 때 조각을 받는다 */
+let list: CompareList | null = null;
 let session: CompareSession | null = null;
 let toolbar: CompareToolbar | null = null;
 let unlisten: (() => void) | null = null;
@@ -94,6 +97,8 @@ export function closeCompare(): boolean {
 function endCompare(): boolean {
   const s = session;
   session = null;
+  list?.dispose();
+  list = null;
   toolbar?.dispose();
   toolbar = null;
   unlisten?.();
@@ -130,6 +135,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   const tb = new CompareToolbar(app, s, {
     prev: () => void app.run('-COMPARE', 'P'),
     next: () => void app.run('-COMPARE', 'N'),
+    list: () => (list?.panel.visible ? list.panel.close() : void app.run('COMPARELIST')),
     importObjects: () => void app.run('COMPAREIMPORT'),
     exportSnapshot: () => void app.run('COMPAREEXPORT'),
     info: () => void app.run('COMPAREINFO'),
@@ -143,8 +149,12 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
       return;
     }
     tb.update();
+    if (list?.panel.visible) list.follow();
   };
-  s.onTick = () => tb.setVisible(app.active === st);
+  s.onTick = () => {
+    tb.setVisible(app.active === st);
+    list?.panel.setVisible(app.active === st);
+  };
   s.onRecompared = () => app.cmd.print(`다시 비교했습니다: ${summary(s)}`);
   // 이 도면의 도면 변수와 레지스트리 변수만(641차 — 다른 도면에서 바꾼 도면 변수는 이 비교에 쓰지 않음)
   unlisten = onCompareVarsChange((names, gen0) => s.applySettings(names, gen0), st);
@@ -554,6 +564,22 @@ export function registerCompareCommands(app: App): void {
     },
   });
 
+  app.register({
+    name: 'COMPARELIST',
+    title: '도면 비교의 바뀐 것 목록',
+    async run(ctx, arg) {
+      const s = need(app, ctx);
+      if (!s) return;
+      const { compareList } = await import('./comparelist');
+      // 조각을 받는 사이 비교를 닫았으면 열지 않는다
+      if (ctx.signal?.aborted || activeCompare() !== s) return;
+      const l = await compareList(app, ctx, s, arg, (made) => {
+        list = made;
+        made.panel.onToggle = (open) => toolbar?.setListed(open);
+      });
+      if (s.closed) l.dispose();
+    },
+  });
   app.register({ name: 'COMPAREINFO', title: '도면 비교 정보', run: (ctx) => compareInfo(app, ctx) });
   app.register({ name: 'COMPAREIMPORT', title: '비교 도면의 객체 가져오기', run: (ctx) => compareImport(app, ctx) });
   app.register({ name: 'COMPAREEXPORT', title: '도면 비교 스냅샷 내보내기', run: (ctx) => compareExport(app, ctx) });

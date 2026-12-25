@@ -1481,6 +1481,8 @@ export interface CadDocument {
   objects: Map<string, CadObject>;
   /** 핸들 → 객체(블록 안 객체 포함, 속성 포함) */
   entityIndex: Map<string, Entity>;
+  /** 핸들이 없는 객체(R12 등)가 있어 읽을 때 번호를 붙였다. 다른 파일의 같은 번호와는 상관이 없다(785차 — 도면 비교의 바뀐 것 목록) */
+  handlesMade?: boolean;
   /** 이름 있는 객체 사전 핸들 */
   rootDictionary?: string;
   warnings: ReadWarning[];

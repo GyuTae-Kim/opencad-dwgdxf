@@ -73,10 +73,10 @@ afterAll(() => {
 // 가) 정적 표
 // ---------------------------------------------------------------------------
 
-/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 42(777차 방 면적표의 접기·닫기·줄 지우기 셋, 778차 벽과 틈 설정 하나, 783차 도면층 물량표의 접기·닫기·줄 펴기·다시 세기 넷, 784차 표 넣기 하나)·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 80 */
+/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 44(777차 방 면적표의 접기·닫기·줄 지우기 셋, 778차 벽과 틈 설정 하나, 785차 비교의 바뀐 것 목록의 닫기·줄 펴기 둘, 783차 도면층 물량표의 접기·닫기·줄 펴기·다시 세기 넷, 784차 표 넣기 하나)·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 80 */
 const HTML_KINDS: readonly [string, RegExp, number][] = [
   ['비우기', /\.innerHTML = '';$/, 32],
-  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 42],
+  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 44],
   ['아이콘 + 고정 원문', /html: `\$\{icon\('[A-Za-z0-9]+'\)\}<span>[^<$`]+<\/span>`/, 2],
   ['고정 원문 HTML', /html: '[^'$`]*'|\.innerHTML = `<span translate="no"><\/span><small><\/small>`;/, 2],
   ['h() 구현', /else if \(k === 'html'\) el\.innerHTML = String\(v\);/, 1],
@@ -110,7 +110,7 @@ const NULL_TABLES: readonly [string, string][] = [
 ];
 
 describe('458차 가) 정적 표', () => {
-  it('HTML 자리 80줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
+  it('HTML 자리 82줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
     const fails: string[] = [];
     const got = new Map<string, number>();
     let total = 0;
@@ -133,7 +133,7 @@ describe('458차 가) 정적 표', () => {
         if (f !== 'src/editor.ts') fails.push(`${f}: dialog 글 몸 부름(표는 editor.ts 정보 상자 하나)`);
       }
     }
-    if (total !== 80) fails.push(`HTML 자리 ${total}줄(표 80)`);
+    if (total !== 82) fails.push(`HTML 자리 ${total}줄(표 82)`);
     for (const [name, , n] of HTML_KINDS) if ((got.get(name) ?? 0) !== n) fails.push(`${name} ${got.get(name) ?? 0}줄(표 ${n})`);
     if (got.get('dialog 글 몸 부름') !== 1) fails.push(`dialog 글 몸 부름 ${got.get('dialog 글 몸 부름') ?? 0}(표 1)`);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);

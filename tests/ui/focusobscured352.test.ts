@@ -146,6 +146,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/mgr-ui.ts': 1,
   // 399차 팔레트의 도면층 수 알림 칸(화면 밖 1px — clip-path로 보이지 않아 아무것도 덮지 않는다)
   'src/app/ui/palettes.ts': 1,
+  // 785차 도면 비교의 바뀐 것 목록 판(사용자가 엶 — 비교 막대 아래, 닫기·판 안 Esc)과 굴리는 칸 안에 놓는 줄(초점은 목록 칸 하나가 받아 덮이지 않는다)
+  'src/app/comparelist-panel.ts': 2,
   // 783차 도면층 물량표 판(방 면적표 판과 같은 자리 · 여닫기)과 그 표의 머리 줄(sticky — scroll-margin), 눕힌 휴대폰에서 통째로 굴러가는 판의 제목 줄(sticky — scroll-padding-top 50px)
   'src/app/layerqty-panel.ts': 3,
   // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)

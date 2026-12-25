@@ -288,12 +288,14 @@ describe('439차 끼어듦 — 가) 알림 자리 표', () => {
     'src/app/roompanel.ts': 1,
     // 783차: 도면층 물량표의 합계 — 명령이나 고친 뒤 다시 셌을 때, 글이 달라졌을 때만 바꾼다
     'src/app/layerqty-panel.ts': 1,
+    // 785차 둘: 비교의 바뀐 것 목록 — 「견주는 중입니다」(명령이나 다시 비교한 뒤 한 번)와 고른 줄의 온 글(사용자가 누른 뒤). 글이 달라졌을 때만 바꾼다
+    'src/app/comparelist-panel.ts': 2,
     'src/app/ui/dom.ts': 1,
     'src/app/ui/mobileview.ts': 1,
     'src/app/ui/palettes.ts': 1,
   };
 
-  it('소스 글: aria-live polite 셋·role=status 여덟·role=log 하나(명령행 기록), assertive·다른 aria-live 값 0 — 첫 화면 편집기 준비 줄 하나', () => {
+  it('소스 글: aria-live polite 셋·role=status 열·role=log 하나(명령행 기록), assertive·다른 aria-live 값 0 — 첫 화면 편집기 준비 줄 하나', () => {
     const fails: string[] = [];
     const same = (name: string, got: Record<string, number>, want: Record<string, number>) => {
       for (const f of new Set([...Object.keys(got), ...Object.keys(want)]))

@@ -390,6 +390,7 @@ function assignMissingHandles(doc: CadDocument): void {
     if (missing) break;
   }
   if (!missing) return;
+  doc.handlesMade = true;
   let max = 0n;
   const bump = (h: string) => {
     if (!h) return;

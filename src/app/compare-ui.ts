@@ -15,7 +15,7 @@ import { ft } from './filetext';
 const STYLE = `
 .cmp-bar{position:absolute;top:6px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:2px 4px;
  border:1px solid var(--border-soft);border-radius:6px;background:rgba(46,53,63,.94);box-shadow:0 2px 10px rgba(0,0,0,.35);
- z-index:3;cursor:default;user-select:none;font-size:12px;color:var(--text);white-space:nowrap;max-width:calc(100% - 16px)}
+ z-index:3;cursor:default;user-select:none;font-size:12px;color:var(--text);white-space:nowrap;max-width:calc(100% - 16px);flex-wrap:wrap;justify-content:center;width:max-content}
 .cmp-bar button{border:0;background:transparent;color:inherit;padding:3px 7px;border-radius:4px;cursor:pointer;font:inherit}
 .cmp-bar button:hover:not(:disabled){background:var(--bg-hover)}
 .cmp-bar button:disabled{opacity:.4;cursor:default}
@@ -65,6 +65,8 @@ function isolate(el: HTMLElement): void {
 export interface ToolbarActions {
   prev(): void;
   next(): void;
+  /** 바뀐 것 목록을 여닫는다. 없으면 단추를 두지 않는다(외부 참조 비교) */
+  list?(): void;
   /** 없으면 단추를 두지 않는다(외부 참조 비교) */
   importObjects?(): void;
   exportSnapshot?(): void;
@@ -102,6 +104,7 @@ export class CompareToolbar {
   private readonly prevBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private readonly setBtn: HTMLButtonElement;
+  private readonly listBtn: HTMLButtonElement | null;
   private pop: HTMLDivElement | null = null;
   /** 설정 창의 뒤로 단추 감시자를 거두는 것(398차) */
   private popBack: (() => void) | null = null;
@@ -124,6 +127,8 @@ export class CompareToolbar {
     this.setBtn.setAttribute('aria-expanded', 'false');
     this.prevBtn = btn('◀', '이전 변경 세트', actions.prev);
     this.nextBtn = btn('▶', '다음 변경 세트', actions.next);
+    this.listBtn = actions.list ? btn('목록', '바뀐 것을 한 줄씩 보기(COMPARELIST)', actions.list) : null;
+    this.listBtn?.setAttribute('aria-expanded', 'false');
     this.count = h('span', { class: 'count', title: '변경 세트' }, '–');
     this.chips = h('span', {});
     this.busy = h('span', { class: 'busy', hidden: true }, '비교 중…');
@@ -135,6 +140,7 @@ export class CompareToolbar {
       this.prevBtn,
       this.count,
       this.nextBtn,
+      this.listBtn,
       h('span', { class: 'sep' }),
       this.chips,
       this.busy,
@@ -153,6 +159,12 @@ export class CompareToolbar {
   setVisible(on: boolean): void {
     this.el.hidden = !on;
     if (!on) this.closeSettings();
+  }
+
+  /** 목록이 열렸는지 */
+  setListed(on: boolean): void {
+    this.listBtn?.classList.toggle('on', on);
+    this.listBtn?.setAttribute('aria-expanded', String(on));
   }
 
   update(): void {

@@ -61,7 +61,7 @@ const KEEP: Readonly<Record<string, readonly [readonly string[], string]>> = {
   'src/edit/express/textmask.ts': [['isMaskOf'], CORE_NEXT],
   'src/edit/express/torient.ts': [['isReadable'], CORE_NEXT],
   'src/edit/field/code.ts': [['hasFieldCode'], CORE_NEXT],
-  'src/edit/geom/math.ts': [['affIsIdentity', 'lerp', 'tolAt'], CORE_NEXT],
+  'src/edit/geom/math.ts': [['lerp', 'tolAt'], CORE_NEXT],
   'src/edit/geom/ocs.ts': [['cleanExt'], CORE_NEXT],
   'src/edit/geom/offset.ts': [['offsetOne'], CORE_NEXT],
   'src/edit/layerfilter/model.ts': [['COLUMN_BY_KEY', 'ancestorsOf'], CORE_NEXT],

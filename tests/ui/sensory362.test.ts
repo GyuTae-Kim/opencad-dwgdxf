@@ -224,6 +224,7 @@ const HTML_ORDER: Record<string, string> = {
 /** .ts 창 CSS(파일마다 수) — 판정·근거 */
 const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/blkcmds-palette.ts': { n: 1, why: '통과 — 사용자가 연 블록 팔레트 창(본문 끝), 열면 초점이 창 안' },
+  'src/app/comparelist-panel.ts': { n: 2, why: '통과 — 도면 위 비교의 바뀐 것 목록 판(785차 — 방 면적표 판과 같음)과, 굴리는 칸 안에서 차례대로 아래로 놓는 줄(글의 차례 = 보이는 차례)' },
   'src/app/compare-ui.ts': { n: 2, why: '통과 — 도면 위 비교 막대·그 팝업: 앞뒤가 도면 캔버스(글 없음)라 차례가 뜻을 바꾸지 않음' },
   'src/app/designcenter.ts': { n: 1, why: '통과 — 사용자가 연 디자인센터 창(본문 끝), 열면 초점이 내용 칸' },
   'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
