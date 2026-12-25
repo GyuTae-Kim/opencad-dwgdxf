@@ -12,7 +12,7 @@ import { zipBlobs } from '../edit/transmit/zip';
 import { sourceLabel } from '../convert/rules';
 import type { App } from './app';
 import { BATCH_STYLE, type Picker, wordsOf } from './batch-ui';
-import { changeSheet, dropped, gather, outputPaths, saveInto } from './batchrun';
+import { type BatchFile, changeSheet, dropped, gather, outputPaths, saveInto } from './batchrun';
 import { wordsFor } from './compareset';
 import { DRAWING_ACCEPT } from './drawingfiles';
 import { EngineClient } from './engine';
@@ -115,7 +115,8 @@ export function whyOf(f: TitleFile): string[] {
 
 const spans = (list: readonly string[], gap = ' · '): (HTMLElement | string)[] => list.flatMap((t, i) => (i ? [gap, h('span', {}, t)] : [h('span', {}, t)]));
 
-export function openTitleSet(app: App): void {
+/** more = 다른 창(여러 도면 점검)에서 넘긴 도면. 이미 있는 것은 더하지 않는다 */
+export function openTitleSet(app: App, more: readonly BatchFile[] = []): void {
   // 이미 열려 있으면 겹쳐 열지 않는다
   const open = document.querySelector<HTMLElement>('.dialog:has(.ts)');
   if (open) return open.focus({ preventScroll: true });
@@ -637,4 +638,10 @@ export function openTitleSet(app: App): void {
   paintAll();
   if (set.files.some((f) => f.out.length) && !set.doing) status.textContent = '앞서 낸 파일이 남아 있습니다.';
   (set.files.length ? scroll : addFiles).focus({ preventScroll: true });
+  const given = more.filter((f) => !set.files.some((x) => x.file === f));
+  if (!given.length || busy()) return;
+  set.add(given);
+  note = [`도면 ${given.length}개를 넣었습니다.`];
+  status.replaceChildren(...spans(note, ' '));
+  void set.read();
 }

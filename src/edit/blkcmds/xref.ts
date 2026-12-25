@@ -115,7 +115,7 @@ export function dependentRecordOps(host: CadDocument, xname: string, x: CadDocum
     if (isFixedName('layer', l.name)) continue;
     const k = tableKey(dep(l.name));
     if (host.layers.has(k)) continue;
-    const after: Layer = { ...structuredClone(l), name: dep(l.name), handle: newHandle(), flags: l.flags | DEP, linetype: lt(l.linetype || 'Continuous'), xdict: undefined, plotStyle: undefined };
+    const after: Layer = { ...structuredClone(l), name: dep(l.name), handle: newHandle(), flags: l.flags | DEP, linetype: lt(l.linetype || 'Continuous'), xdict: undefined, plotStyle: undefined, material: undefined };
     ops.push({ kind: 'layer', key: k, before: null, after });
   }
   for (const d of x.dimStyles.values()) {

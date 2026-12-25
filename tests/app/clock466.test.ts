@@ -78,6 +78,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/view.ts': [0, 6, 0, '오른쪽 누름·끌기·길게 누름 — 단조'],
   'src/app/commandline.ts': [0, 1, 0, '기록 몰림 1초 — 단조(399·378차)'],
   'src/app/roomkeep.ts': [1, 3, 0, '간직한 방의 번호 도장 — 벽시계(이름만) · 방 면적표가 이어서 재는 조각 12 ms — 단조(777차 roomcmd.ts에서 옮김)'],
+  'src/app/checksetpdf.ts': [1, 0, 0, '점검한 도면들의 PDF에 적는 점검한 때(793차) — 벽시계(보이기)'],
   'src/app/comparesetpdf.ts': [1, 0, 0, '바뀐 도면만의 PDF에 적는 견준 때(791차) — 벽시계(보이기)'],
   'src/app/roomcmd.ts': [2, 0, 0, '간직한 목록의 때(차례 — 다른 창과 같은 저장소) · 그때 글의 지금 — 벽시계(최근 문서와 같음, 779차)'],
   'src/app/layerqty.ts': [0, 2, 0, '도면층 물량표를 세는 데 걸린 시간 — 단조(오래 걸리는 도면은 고칠 때마다 저절로 세지 않는다, 783차)'],

@@ -1,6 +1,7 @@
 /** DWG 색(CMC·ENC) → CadColor */
-import type { CadColor } from '../../core/model';
-import type { DwgColor } from './bitstream';
+import type { CadColor, DefaultLighting } from '../../core/model';
+import { lightingOf } from '../../core/finalize';
+import type { BitReader, DwgColor } from './bitstream';
 
 /** 표 레코드 색(CMC). R2004+는 RGB 값의 상위 바이트가 방식이다. */
 export function cmcToCad(c: DwgColor): CadColor {
@@ -104,4 +105,13 @@ export function nearestAci(rgb: number): number {
     }
   }
   return best;
+}
+
+/** VIEWPORT·VPORT의 기본 조명(R2007+ B·RC·BD·BD·CMC — 793차). 이 앱이 쓰는 값과 같으면 없음 */
+export function readLighting(r: BitReader): DefaultLighting | undefined {
+  const on = r.B() !== 0;
+  const type = r.RC();
+  const brightness = r.BD();
+  const contrast = r.BD();
+  return lightingOf({ on, type, brightness, contrast, ambient: cmcToCad(r.CMC()) });
 }

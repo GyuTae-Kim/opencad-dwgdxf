@@ -2,11 +2,11 @@
 import type { DimStyle, Layer, Linetype, TableRecordBase, TextStyle, UcsRecord, ViewRecord, VPortRecord } from '../../core/model';
 import { tableKey } from '../../core/model';
 import { DIM_VAR_CODES, dimCodeMinVersion } from '../../core/dimvars';
-import { ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
+import { layerMaterial, ucsElevationOf, viewProjectionOf, viewRenderModeOf } from '../../core/finalize';
 import type { TagSink } from './tagwriter';
 import { kindOf } from './tagwriter';
 import type { PlannedRecord, TableName, WriteContext } from './wcontext';
-import { TagOut, appGroups, writeXData } from './wentities';
+import { TagOut, appGroups, writeLighting, writeXData } from './wentities';
 import { layerXData, styleXData } from '../recxdata';
 import { vportSnap } from '../vportsnap';
 
@@ -94,12 +94,7 @@ function vport(w: TagOut, p: PlannedRecord<VPortRecord>): void {
   if (ver >= 1021) {
     w.t(60, 3);
     w.t(61, 5);
-    w.t(292, 1);
-    w.t(282, 1);
-    w.t(141, 0);
-    w.t(142, 0);
-    w.t(63, 250);
-    w.t(421, 3355443);
+    writeLighting(w, v.lighting);
   }
   writeXData(w, v.xdata);
 }
@@ -153,6 +148,7 @@ function layer(w: TagOut, p: PlannedRecord<Layer>): void {
     if (!l.plot) w.t(290, 0);
     w.t(370, l.lineweight === -1 || l.lineweight === -2 ? -3 : l.lineweight);
     if (!w.h(390, l.plotStyle) && ctx.plotStyleNormalH) w.t(390, ctx.plotStyleNormalH);
+    if (ver >= 1021) w.h(347, layerMaterial(ctx.doc, l.material));
   }
   // 투명도·설명 확장 자료는 모델 값과 다를 때만 다시 만든다.
   writeXData(w, ver >= 1015 ? layerXData(l) : l.xdata);

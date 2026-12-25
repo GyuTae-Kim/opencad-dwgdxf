@@ -153,6 +153,8 @@ const TS_FLOAT: Record<string, number> = {
   // 792차 표제란 표의 머리 줄(sticky — scroll-margin-top)과 그 규칙을 받는 줄 이름 열(가로로 굴려도 남는다 — 칸이 그만큼 비켜 굴린다: scroll-margin-inline-start)
   // 하나 더: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(sticky). 그 밑의 칸으로 초점이 가면 그만큼 비켜 굴린다(scroll-padding-bottom 130px)
   'src/app/titleset-ui.ts': 2,
+  // 793차 여러 도면 점검: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(위와 같다 — scroll-padding-bottom 110px)
+  'src/app/checkset-ui.ts': 1,
   // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)
   // 782차 하나 더: 눕힌 휴대폰에서 통째로 굴러가는 판의 제목 줄(sticky). 그 밑의 칸으로 초점이 가면 제목 줄만큼 비켜 굴린다(scroll-padding-top 50px)
   'src/app/roompanel.ts': 2,

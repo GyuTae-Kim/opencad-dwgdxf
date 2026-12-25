@@ -54,7 +54,7 @@ import { EMPTY_F64, f64Of, newF64 } from '../../../core/f64pool';
 import { unpack3 } from '../../../core/flat3';
 import { decodeCadEscapes } from '../../../core/codepage';
 import { type BitReader, DwgFormatError } from '../bitstream';
-import { cmcToCad, encToCad } from '../color';
+import { cmcToCad, encToCad, readLighting } from '../color';
 import { entityLineweightFromIndex } from '../lineweight';
 import { applyMTextSaveXData, applyRoundTripXData } from '../xdata';
 import { R14, R2000, R2004, R2007, R2010, R2013, R2018 } from '../version';
@@ -1521,13 +1521,8 @@ function readViewport(or: ObjectReader, b: Omit<EntityBase, 'type'>, names: Name
     const shade = viewportShadePlotOf(r.BS());
     if (shade) e.shadePlotMode = shade;
   }
-  if (ver >= R2007) {
-    r.B();
-    r.RC();
-    r.BD();
-    r.BD();
-    r.CMC();
-  }
+  const lighting = ver >= R2007 ? readLighting(r) : undefined;
+  if (lighting) e.lighting = lighting;
   hr.checkCount(nfrozen, 8);
   for (let i = 0; i < nfrozen; i++) {
     const n = names.layer(hr.H(hb));

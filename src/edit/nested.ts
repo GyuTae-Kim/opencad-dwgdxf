@@ -2,8 +2,9 @@
  * 블록 안의 객체 세기(749차): 고른 참조에서 닿는 블록 정의를 바깥에서 안쪽 차례로 늘어놓고, 정의마다 몇 번 쓰였는지 센다.
  * 참조를 펼치지 않으므로 겹겹이 든 블록도 정의 수만큼만 훑는다. 외부 참조 안은 보지 않고, 서로를 품는(망가진) 블록은 센 적이 없는 것으로 둔다.
  */
-import type { CadDocument, Entity, InsertEntity } from '../core/model';
+import type { BlockDef, CadDocument, Entity, InsertEntity } from '../core/model';
 import { tableKey } from '../core/model';
+import { type Mat, multiply, rotationZ, scaling, translation, withOcs } from '../geom/matrix';
 
 /** 꺼지거나 동결된 도면층에 있거나 숨긴 객체가 아닌지. inner: 블록 안의 객체 — 도면층 0은 바깥 참조의 도면층을 따른다 */
 export function isShown(doc: CadDocument, e: Entity, inner = false): boolean {
@@ -63,4 +64,10 @@ export function withNested(doc: CadDocument, entities: readonly Entity[]): { e: 
     for (const r of b.refs) add(r, n);
   }
   return out;
+}
+
+/** 변환 m으로 놓은 자리에서 블록 참조의 안쪽 좌표를 놓는 변환 */
+export function placeOf(e: InsertEntity, b: BlockDef, m: Mat): Mat {
+  const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
+  return multiply(withOcs(m, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
 }

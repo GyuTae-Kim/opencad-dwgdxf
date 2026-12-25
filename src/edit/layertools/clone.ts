@@ -359,6 +359,7 @@ export class DefinitionCopier {
     after.linetype = over !== undefined && own === S!.linetype ? over : (this.linetype(over ?? L?.linetype ?? after.linetype) ?? 'Continuous');
     after.plotStyle = this.plotStyle(L?.plotStyle);
     if (after.plotStyle === undefined) delete after.plotStyle;
+    delete after.material;
     this.ops.push({ kind: 'layer', key: dn === undefined ? key : tableKey(dn), before: null, after });
     this.added.push({ kind: 'layer', name: after.name });
     return after.name;

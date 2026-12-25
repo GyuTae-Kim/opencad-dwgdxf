@@ -246,6 +246,8 @@ export function compareEntity(e0: Entity, a0: Entity, o: CompareOptions): string
     skipType.add('mtext');
     skipType.add('imageDef');
   }
+  // 뷰포트의 기본 조명(282 등 — 793차)은 R2007+에만 있다
+  if (ver < 1021) skipType.add('lighting');
   // MTEXT·ATTDEF의 끼워 넣은 MTEXT는 R2018만
   if (ver < 1032) skipType.add('mtext');
   // 다른 버전으로 쓰면 원본 자료만 있는 재질 객체가 빠진다
@@ -283,7 +285,7 @@ export function compareDocs(src: CadDocument, back: CadDocument, o: CompareOptio
     const b = [...back.layers.values()].find((x) => norm(x.name).toUpperCase() === norm(l.name).toUpperCase());
     if (!b) continue;
     const d: string[] = [];
-    diff(colorPaths({ ...l, xdata: undefined, handle: undefined, plotStyle: undefined, xdict: undefined, transparency: o.ver >= 1018 ? l.transparency : undefined, flags: l.flags & ~64 }, o.ver), colorPaths({ ...b, xdata: undefined, handle: undefined, plotStyle: undefined, xdict: undefined, transparency: o.ver >= 1018 ? b.transparency : undefined, flags: b.flags & ~64 }, o.ver, true), `LAYER:${l.name}`, (k) => k === 'description' && o.ver < 1018, d);
+    diff(colorPaths({ ...l, xdata: undefined, handle: undefined, plotStyle: undefined, material: o.sameVersion ? l.material : undefined, xdict: undefined, transparency: o.ver >= 1018 ? l.transparency : undefined, flags: l.flags & ~64 }, o.ver), colorPaths({ ...b, xdata: undefined, handle: undefined, plotStyle: undefined, material: o.sameVersion ? b.material : undefined, xdict: undefined, transparency: o.ver >= 1018 ? b.transparency : undefined, flags: b.flags & ~64 }, o.ver, true), `LAYER:${l.name}`, (k) => k === 'description' && o.ver < 1018, d);
     out.push(...d);
   }
   // 배치

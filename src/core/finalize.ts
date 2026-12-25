@@ -9,7 +9,9 @@
 import { TABLE_CELL_LIMIT, tableSizeOk } from './limits';
 import {
   type BlockDef,
+  type CadColor,
   type CadDocument,
+  type DefaultLighting,
   type Entity,
   type Layout,
   type PlotSettings,
@@ -73,6 +75,27 @@ export function shadePlotOf(p: PlotSettings): [mode: number, resolution: number,
  */
 export function viewportShadePlotOf(mode: number | undefined): number {
   return pickInt(mode, 0, 3, 0);
+}
+
+/** 이 앱이 만든 뷰포트에 쓰는 기본 조명(켜짐·먼 빛 둘·주변광 333333 — AutoCAD가 새 뷰포트에 쓰는 값) */
+export const PLAIN_LIGHTING: DefaultLighting = { on: true, type: 1, brightness: 0, contrast: 0, ambient: { aci: 250, rgb: 0x333333 } };
+
+/**
+ * 읽은 기본 조명(793차). 파일에 없는 값은 PLAIN_LIGHTING의 것으로 채우고, 모두 그것과 같으면 칸을 두지 않는다(쓰기가 같은 값을 쓴다).
+ * 유형은 참조서의 0·1만, 밝기·대비는 유한한 수만 받는다
+ */
+export function lightingOf(l: Partial<DefaultLighting>): DefaultLighting | undefined {
+  const d = PLAIN_LIGHTING;
+  const num = (v: number | undefined): number => (v !== undefined && Number.isFinite(v) ? v : 0);
+  const out: DefaultLighting = { on: l.on ?? d.on, type: pickInt(l.type, 0, 1, d.type), brightness: num(l.brightness), contrast: num(l.contrast), ambient: l.ambient ?? d.ambient };
+  const same = (a: CadColor, b: CadColor): boolean => a.rgb === b.rgb && !a.name && (a.rgb !== undefined || a.aci === b.aci);
+  if (out.on === d.on && out.type === d.type && !out.brightness && !out.contrast && same(out.ambient, d.ambient)) return undefined;
+  return out;
+}
+
+/** 도면층의 재질 핸들. 이 도면의 MATERIAL 객체를 가리킬 때만(다른 도면에서 온 핸들이 엉뚱한 객체를 가리키지 않게 — 793차) */
+export function layerMaterial(doc: CadDocument, handle: string | undefined): string | undefined {
+  return handle && doc.objects.get(handle)?.type === 'MATERIAL' ? handle : undefined;
 }
 
 /**

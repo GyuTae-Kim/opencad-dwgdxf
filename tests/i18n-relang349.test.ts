@@ -185,6 +185,9 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/app.ts': 1,
       // 790차: 여러 도면 바꾸기 창의 파일 크기(창이 languagechange에서 목록을 다시 그린다)
       'app/batch-ui.ts': 1,
+      // 793차: 여러 도면 점검 창의 파일 크기(위와 같이 languagechange에서 다시 그린다)와 그 PDF에 적는 때(파일에 적는 글이라 바뀌지 않는다)
+      'app/checkset-ui.ts': 1,
+      'app/checksetpdf.ts': 1,
       // 792차: 표제란 고치기 창의 파일 크기(위와 같이 languagechange에서 다시 그린다)
       'app/titleset-ui.ts': 1,
       // 791차: 바뀐 도면만의 PDF에 적는 때(파일에 적는 글이라 떠 있는 채 바뀌지 않는다)

@@ -3,6 +3,8 @@ import type { CadDocument } from '../core/model';
 import type { DrawingEdits } from '../edit/batch/job';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
+import type { DrawingFacts } from '../edit/check/facts';
+import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
 import type { PaperTable } from '../edit/util/papertable';
 import type { BatchReport, BatchTarget, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
@@ -264,6 +266,14 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve(m.sheets);
         break;
+      case 'checked':
+        this.pending.delete(m.id);
+        p.resolve(m.facts);
+        break;
+      case 'marked':
+        this.pending.delete(m.id);
+        p.resolve(m.sheets);
+        break;
       case 'paper':
         this.pending.delete(m.id);
         p.resolve({ scene: m.scene, pages: m.pages });
@@ -397,6 +407,18 @@ export class EngineClient {
     const id = this.nextId++;
     const answer: Promise<DiffSheet[] | DrawingDiff> = this.request(id, { onProgress }, { type: 'diff', id, before, after, props, sheet }, [before.data, after.data]);
     return answer.then((got) => (Array.isArray(got) ? got : []));
+  }
+
+  /** 파일 하나를 점검한다(793차 — protocol.ts check). data는 워커로 옮긴다 */
+  check(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<DrawingFacts> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'check', id, name, data }, [data]);
+  }
+
+  /** 점검한 파일의 그림에 구름과 번호를 놓는다 */
+  checkSheets(name: string, data: ArrayBuffer, marks: SheetMarks[], sheet: SheetSpec): Promise<CheckSheet[]> {
+    const id = this.nextId++;
+    return this.request(id, {}, { type: 'check', id, name, data, marks, sheet }, [data]);
   }
 
   /** 글로 된 표를 종이 쪽들에 놓은 장면(edit/util/papertable.ts) */

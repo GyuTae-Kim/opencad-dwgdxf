@@ -1,7 +1,8 @@
 /** DXF 레코드 해석 도우미 */
 import type { TagValue } from './records';
-import type { CadColor, RawTag, Vec2, Vec3, XData, XDataItem } from '../../core/model';
+import type { CadColor, DefaultLighting, RawTag, Vec2, Vec3, XData, XDataItem } from '../../core/model';
 import { normalizeHandle } from '../../core/model';
+import { lightingOf } from '../../core/finalize';
 import { decodeCadEscapes } from '../../core/codepage';
 
 export const num = (v: TagValue | undefined): number => {
@@ -193,4 +194,21 @@ export function parseDimOverrides(xdata: XData[] | undefined): Record<number, st
     out[Number(k.value)] = typeof v === 'number' || typeof v === 'string' ? v : String(v);
   }
   return out;
+}
+
+/** VIEWPORT·VPORT의 기본 조명(R2007+ 292·282·141·142·63/421/431 — 793차). 이 앱이 쓰는 값과 같으면 없음 */
+export function readLighting(t: Tags): DefaultLighting | undefined {
+  let ambient: CadColor | undefined;
+  if (t.has(63) || t.has(421)) {
+    ambient = { aci: t.int(63, 250) };
+    if (t.has(421)) ambient.rgb = t.int(421) & 0xffffff;
+    if (t.has(431)) ambient.name = plain(t.str(431)) as string;
+  }
+  return lightingOf({
+    on: t.has(292) ? t.int(292) !== 0 : undefined,
+    type: t.has(282) ? t.int(282) : undefined,
+    brightness: t.num(141),
+    contrast: t.num(142),
+    ambient,
+  });
 }

@@ -742,6 +742,25 @@ export interface ViewportEntity extends EntityBase {
    * 리더는 1~3일 때만 두고(0 화면표시대로·범위 밖은 칸 없음), 쓰기는 없거나 범위 밖이면 0(viewportShadePlotOf)
    */
   shadePlotMode?: number;
+  /** 기본 조명(R2007+). 이 앱이 만든 뷰포트와 같으면 없음(793차) */
+  lighting?: DefaultLighting;
+}
+
+/**
+ * 뷰포트의 기본 조명 묶음(R2007+ DXF 292·282·141·142·63/421, DWG B·RC·BD·BD·CMC — 793차). 이 앱 화면은 쓰지 않고 저장에서만 지킨다.
+ * 전에는 두 리더가 버리고 두 쓰기가 상수(켜짐·먼 빛 둘·0·0·333333)를 써서, 고친 것 말고도 값이 바뀌었다. 쓸 값은 `core/finalize.ts` lightingOf
+ */
+export interface DefaultLighting {
+  /** 292: 사용자 빛이 없을 때 기본 조명을 켬 */
+  on: boolean;
+  /** 282: 0 먼 빛 하나, 1 먼 빛 둘 */
+  type: number;
+  /** 141 */
+  brightness: number;
+  /** 142 */
+  contrast: number;
+  /** 63·421 주변광 색 */
+  ambient: CadColor;
 }
 
 export interface MLineVertex {
@@ -997,6 +1016,8 @@ export interface Layer extends TableRecordBase {
   /** 0..255 불투명도, 없으면 255 */
   transparency: number;
   plotStyle?: string;
+  /** 재질 핸들(347, R2007+ — 793차). 이 앱 화면은 쓰지 않고 저장에서만 지킨다 */
+  material?: string;
   description?: string;
 }
 
@@ -1060,6 +1081,8 @@ export interface VPortRecord extends TableRecordBase {
   snapIsoPair?: number;
   /** 스냅 회전 각도(SNAPANG — DXF 50, DWG VPORT), 라디안. 없으면 0(R12는 머리말 $SNAPANG) */
   snapAngle?: number;
+  /** 기본 조명(R2007+). 이 앱이 만든 뷰포트와 같으면 없음(793차) */
+  lighting?: DefaultLighting;
 }
 
 export interface ViewRecord extends TableRecordBase {
@@ -1200,6 +1223,8 @@ export interface Layout {
   ucsOrigin: Vec3;
   ucsXAxis: Vec3;
   ucsYAxis: Vec3;
+  /** UCS 직교 유형(AcDbLayout 76 — 793차): 1 위·2 아래·3 앞·4 뒤·5 왼쪽·6 오른쪽. 0이면 없음 */
+  ucsOrtho?: number;
   /** 마지막으로 활성화된 뷰포트 핸들(331) */
   viewport?: string;
   plot: PlotSettings;

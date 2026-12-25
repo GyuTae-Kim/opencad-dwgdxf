@@ -1,7 +1,7 @@
 /** 표 제어 객체와 표 레코드(사양 20.4.51~20.4.70) */
-import type { CadColor, LinetypeElement, Vec2, Vec3, ViewProjection } from '../../../core/model';
+import type { CadColor, DefaultLighting, LinetypeElement, Vec2, Vec3, ViewProjection } from '../../../core/model';
 import type { BitReader, DwgColor } from '../bitstream';
-import { cmcToCad } from '../color';
+import { cmcToCad, readLighting } from '../color';
 import { lineweightFromIndex } from '../lineweight';
 import { R14, R2000, R2004, R2007, R2010 } from '../version';
 import type { ObjectReader } from './reader';
@@ -35,6 +35,7 @@ export interface LayerRec extends RecordCommon {
   lineweight: number;
   ltype: number;
   plotStyle: number;
+  material: number;
   transparency: number;
 }
 
@@ -99,6 +100,7 @@ export interface VportRec extends RecordCommon {
   snapIsoPair: number;
   /** 스냅 회전 각도(라디안 — 749차) */
   snapAngle: number;
+  lighting?: DefaultLighting;
 }
 
 export interface ViewRec extends RecordCommon {
@@ -195,9 +197,9 @@ export function readLayer(or: ObjectReader): LayerRec {
   rc.xrefBlock = hr.H(rc.handle);
   let plotStyle = 0;
   if (ver >= R2000) plotStyle = hr.H(rc.handle);
-  if (ver >= R2007) hr.H(rc.handle); // 재질
+  const material = ver >= R2007 ? hr.H(rc.handle) : 0;
   const ltype = hr.H(rc.handle);
-  return { ...rc, color, off: !on, frozen, locked, plot, lineweight: lw, ltype, plotStyle, transparency: 255 };
+  return { ...rc, color, off: !on, frozen, locked, plot, lineweight: lw, ltype, plotStyle, material, transparency: 255 };
 }
 
 export function readStyle(or: ObjectReader): StyleRec {
@@ -407,13 +409,7 @@ export function readVport(or: ObjectReader): VportRec {
   r.BD();
   viewMode(r);
   if (ver >= R2000) r.RC();
-  if (ver >= R2007) {
-    r.B();
-    r.RC();
-    r.BD();
-    r.BD();
-    r.CMC();
-  }
+  const lighting = ver >= R2007 ? readLighting(r) : undefined;
   const lowerLeft = r.RD2();
   const upperRight = r.RD2();
   r.B(); // UCSFOLLOW
@@ -446,6 +442,7 @@ export function readVport(or: ObjectReader): VportRec {
     snapStyle,
     snapIsoPair,
     snapAngle,
+    lighting,
   };
 }
 

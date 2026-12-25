@@ -385,7 +385,7 @@ export class ObjectWriter {
     d.BD3(lay.ucsXAxis);
     d.BD3(lay.ucsYAxis);
     d.BD(lay.elevation);
-    d.BS(0);
+    d.BS(lay.ucsOrtho ?? 0);
     d.BD3(lay.extMin);
     d.BD3(lay.extMax);
     // 뷰포트 수: 사양은 RL이라 하지만 AutoCAD 표본은 BL이다
