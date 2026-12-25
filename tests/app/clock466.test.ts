@@ -78,6 +78,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/app/view.ts': [0, 6, 0, '오른쪽 누름·끌기·길게 누름 — 단조'],
   'src/app/commandline.ts': [0, 1, 0, '기록 몰림 1초 — 단조(399·378차)'],
   'src/app/roomkeep.ts': [1, 3, 0, '간직한 방의 번호 도장 — 벽시계(이름만) · 방 면적표가 이어서 재는 조각 12 ms — 단조(777차 roomcmd.ts에서 옮김)'],
+  'src/app/comparesetpdf.ts': [1, 0, 0, '바뀐 도면만의 PDF에 적는 견준 때(791차) — 벽시계(보이기)'],
   'src/app/roomcmd.ts': [2, 0, 0, '간직한 목록의 때(차례 — 다른 창과 같은 저장소) · 그때 글의 지금 — 벽시계(최근 문서와 같음, 779차)'],
   'src/app/layerqty.ts': [0, 2, 0, '도면층 물량표를 세는 데 걸린 시간 — 단조(오래 걸리는 도면은 고칠 때마다 저절로 세지 않는다, 783차)'],
   'src/app/comparenumbers.ts': [0, 3, 0, '비교 화면의 번호를 놓는 데 걸린 시간과 움직이다 멈춘 뒤 0.16초(788차), 번호를 두 번 누른 사이 0.45초(789차) — 단조'],
@@ -88,7 +89,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/render/build.ts': [0, 3, 0, '부분 그리기 간격 — 단조'],
   'src/edit/lisp/interp.ts': [0, 3, 0, 'LISP 시간 조각 — 단조'],
   'src/edit/compare/match.ts': [0, 2, 0, '맞추기 걸린 시간 — 단조'],
-  'src/worker/engine.worker.ts': [0, 8, 0, '읽기·그리기·저장·변환(DWG 버전 변환 쪽) 걸린 시간 — 단조(워커)'],
+  'src/worker/engine.worker.ts': [0, 9, 0, '읽기·그리기(791차 — 견준 도면을 종이에 놓을 장면까지)·저장·변환(DWG 버전 변환 쪽) 걸린 시간 — 단조(워커)'],
 };
 
 describe('466차 가) 시계를 읽는 소스 줄', () => {

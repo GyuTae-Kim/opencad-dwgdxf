@@ -492,6 +492,8 @@ describe('454차 보이는 머리글 — 소스 표', () => {
       'src/app/assocarray-ui.ts': 'h4 1',
       'src/app/compare-ui.ts': 'h4 3',
       'src/app/comparelist-panel.ts': 'h2 1',
+      // 791차: 여러 도면 비교 창의 두 칸(앞 도면 · 뒤 도면). 창 제목(h2)이 없는 다른 판의 h4와 같은 꼴이고, 칸(role=group)의 이름이기도 하다
+      'src/app/compareset-ui.ts': 'h4 1',
       'src/app/dynblock.ts': 'h4 1',
       'src/app/layerqty-panel.ts': 'h2 1',
       'src/app/refedit-ui.ts': 'h4 2',

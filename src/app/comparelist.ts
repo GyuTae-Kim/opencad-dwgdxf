@@ -2,7 +2,7 @@
  * 도면 비교의 바뀐 것 목록(COMPARELIST — 785차): 비교가 찾은 차이를 「옮겨짐」 「글이 바뀜」처럼 한 줄씩 말하고, 누르면 그 자리로 간다. CSV로 저장한다.
  * AutoCAD의 도면 비교에는 색과 구름과 이전 · 다음뿐이고 이런 목록이 없어 모두 정한 것이다. 짝짓는 셈은 edit/compare/changes.ts, 판은 comparelist-panel.ts
  *
- *  - 어느 도면이 앞인지: 나중에 저장한 도면이 뒤다(머리말의 저장한 때). 모르거나 비교를 시작할 때 현재 도면을 고친 채였으면 현재 도면이 뒤다. 판에서 바꿀 수 있다
+ *  - 어느 도면이 앞인지: 여러 도면 비교에서 왔으면 넣은 묶음대로다(791차). 아니면 나중에 저장한 도면이 뒤다(머리말의 저장한 때). 모르거나 비교를 시작할 때 현재 도면을 고친 채였으면 현재 도면이 뒤다. 판에서 바꿀 수 있다
  *  - 비교 설정(문자 · 해치 · 특성 · 허용 오차)을 그대로 따른다. 비교 중에 도면을 고치면 비교가 다시 될 때 목록도 따라간다
  *  - 목록은 열었을 때만 셈하고, 셈하는 동안 화면을 그릴 틈을 준다
  *  - 외부 참조 비교(XCOMPARE)의 목록도 같다(786차). 거리 · 방향 · 자리는 참조 도면의 좌표와 단위로 적는다: 참조가 놓인 자리가 여럿이어도 답이 하나이고, 그 도면을
@@ -11,37 +11,23 @@
  *  - 줄마다 번호가 있다(786차). 거르거나 펴도 바뀌지 않아 CSV · 도면에 넣은 표와 번호(comparemarks.ts)가 같은 번호로 짝을 이룬다
  */
 import type { CadDocument, Entity } from '../core/model';
-import { type UnitSettings, dirDegText, formatLength, unitSettings } from '../core/units';
+import { unitSettings } from '../core/units';
 import { type Box, unionBox } from '../edit/compare';
 import type { Spot } from '../edit/compare/tags';
 import type { Affine } from '../edit/viewtools/xcompare';
 import { type Change, listChanges } from '../edit/compare/changes';
-import type { ChangeKind, Detail, Motion, Value } from '../edit/compare/relate';
-import { isShift } from '../edit/compare/relate';
+import type { ChangeKind } from '../edit/compare/relate';
+import { factsOf, groupChanges, groupKey, ownName } from '../edit/compare/rows';
 import { type ExtractResult, toCsv } from '../edit/extract';
 import type { App, CommandContext } from './app';
-import { type Fill, plainFill } from '../edit/util/fill';
+import { ChangeWords, KINDS, type Word } from './changewords';
 import type { Compared, ListedCompare } from './compare-session';
 import { CompareListPanel } from './comparelist-panel';
 import { CompareMarks } from './comparemarks';
 import { CompareNumbers } from './comparenumbers';
 import { baseName, download } from './export';
 import { uiFill, uiText } from './i18n-text';
-import { TYPE_NAMES, colorText, dimDisplayText, lineweightText, plainText, transparencyText } from './inquiry';
 import { sliced } from './roomkeep';
-
-export const KINDS: Readonly<Record<ChangeKind, string>> = {
-  text: '글이 바뀜',
-  dim: '치수 값이 바뀜',
-  attr: '속성 값이 바뀜',
-  block: '블록이 바뀜',
-  shape: '모양이 바뀜',
-  turn: '돌아감 · 크기 바뀜',
-  move: '옮겨짐',
-  prop: '특성이 바뀜',
-  add: '새로 생김',
-  del: '지워짐',
-};
 
 /** 목록의 한 줄: 바뀐 것 하나이거나, 함께 옮겨지거나 같은 블록 정의를 따라 바뀐 묶음 */
 export interface Row {
@@ -65,7 +51,6 @@ export interface Tally {
 /** 셈하는 사이 비교가 바뀌었다 */
 class Moved extends Error {}
 
-export type Word = (ko: string) => string;
 /** 바뀐 것 하나가 놓인 자리: 도면의 쪽마다의 상자와 든 변경 세트 */
 type Place = Record<'cur' | 'cmp', { box: Box | null; set: number } | null>;
 /** 바뀐 객체 하나가 놓인 자리 하나: 상자와, 객체의 좌표를 그 자리로 옮기는 것 */
@@ -98,10 +83,8 @@ export class CompareList {
   readonly callouts: CompareNumbers;
   /** 고른 줄의 번호 */
   picked: number | null = null;
-  private readonly units: UnitSettings;
-  /** 화면의 글이면 화면 언어로, 도면에 넣는 글이면 도면 글꼴로 그릴 수 있는 말로 */
-  private word: Word = uiText;
-  private onSheet = false;
+  /** 화면의 글. 도면에 넣는 표를 짓는 동안에는 도면에 적을 말 */
+  private words: ChangeWords;
   /** 그려 둔 자리들. 자리만 바뀌었으면 다시 셈하지 않고 다시 그린다 */
   private seen: unknown = null;
 
@@ -110,8 +93,8 @@ export class CompareList {
     readonly s: ListedCompare,
   ) {
     const { cur, cmp } = s.pair;
-    this.flip = !(cur.doc === s.st.doc && s.st.session.dirty) && savedAt(cmp.doc) > savedAt(cur.doc);
-    this.units = s.placed ? unitSettings(cur.doc) : s.st.units;
+    this.flip = !s.ordered && !(cur.doc === s.st.doc && s.st.session.dirty) && savedAt(cmp.doc) > savedAt(cur.doc);
+    this.words = new ChangeWords(s.placed ? unitSettings(cur.doc) : s.st.units);
     this.marks = new CompareMarks(this);
     this.callouts = new CompareNumbers(this);
     this.panel = new CompareListPanel(this);
@@ -125,9 +108,8 @@ export class CompareList {
     return this.s.pair[this.flip ? 'cmp' : 'cur'];
   }
   nameOf({ name, when }: Compared): string {
-    return when ? `${name} (${this.word(when)})` : name;
+    return when ? `${name} (${this.words.word(when)})` : name;
   }
-  private readonly fill: Fill = (tpl, ...v) => plainFill(this.word(tpl), ...v);
 
   get busy(): boolean {
     return this.job !== null;
@@ -301,7 +283,7 @@ export class CompareList {
       const groups = new Map<string, number>();
       let n = 0;
       for (const x of this.changes ?? []) {
-        const k = this.groupOf(x);
+        const k = groupKey(x);
         const no = (k ? groups.get(k) : undefined) ?? ++n;
         if (k) groups.set(k, no);
         at.set(x, no);
@@ -312,35 +294,16 @@ export class CompareList {
   }
   private numbers: { of: unknown; at: Map<Change, number> } = { of: null, at: new Map() };
 
-  private groupOf(c: Change): string {
-    if (c.bunch >= 0) return `m${c.bunch}`;
-    if (c.kinds.length === 1 && c.kinds[0] === 'block' && c.after?.type === 'INSERT') return `b${c.details.map((d) => `${d.label} ${text(d.from)} ${text(d.to)}`).join()} ${c.after.block}`;
-    return '';
-  }
-
   /** 보일 줄들. 같은 묶음은 첫째 것의 자리에 한 줄로 선다. shut이면 묶음을 펴지 않는다 */
   rows(kind = this.kind, shut = false): Row[] {
     const list = (this.changes ?? []).filter((c) => !kind || c.kinds.includes(kind));
-    const groups = new Map<string, Change[]>();
-    for (const c of list) {
-      const k = this.groupOf(c);
-      if (!k) continue;
-      const g = groups.get(k);
-      if (g) g.push(c);
-      else groups.set(k, [c]);
-    }
-    const out: Row[] = [];
-    for (const c of list) {
-      const k = this.groupOf(c);
-      const g = k ? groups.get(k)! : [c];
-      if (g.length > 1) {
-        if (g[0] !== c) continue;
-        const open = !shut && this.open.has(k);
-        out.push({ id: k, no: this.no(c), of: g, head: true, child: false, open });
-        if (open) for (const x of g) out.push({ id: idOf(x), no: this.no(x), of: [x], head: false, child: true, open: false });
-      } else out.push({ id: idOf(c), no: this.no(c), of: [c], head: false, child: false, open: false });
-    }
-    return out;
+    return groupChanges(list).flatMap((of): Row[] => {
+      const [c] = of as [Change];
+      if (of.length === 1) return [{ id: idOf(c), no: this.no(c), of, head: false, child: false, open: false }];
+      const id = groupKey(c);
+      const open = !shut && this.open.has(id);
+      return [{ id, no: this.no(c), of, head: true, child: false, open }, ...(open ? of.map((x) => ({ id: idOf(x), no: this.no(x), of: [x], head: false, child: true, open: false })) : [])];
+    });
   }
 
   fold(row: Row, open: boolean): void {
@@ -350,78 +313,13 @@ export class CompareList {
 
   // --- 글 ----------------------------------------------------------------------
 
-  private length(v: number): string {
-    return trim(formatLength(v, this.units));
-  }
-
-  value(v: Value | undefined): string {
-    if (v === null || v === undefined) return this.word('없음');
-    if (typeof v === 'string') return v.replace(/\s+/g, ' ').trim() || this.word('빈 글');
-    if ('len' in v) return this.length(v.len);
-    if ('ang' in v) return `${trim(dirDegText((v.ang * 180) / Math.PI, 3))}°`;
-    if ('num' in v) return String(+v.num.toFixed(4));
-    if ('color' in v) return this.word(colorText(v.color));
-    if ('weight' in v) return this.word(lineweightText(v.weight));
-    return transparencyText(v.clear);
-  }
-
-  /** 얼마나 어느 쪽으로: 「↗ 1236.93 (X 1200 · Y 300)」. 높이만 달라졌으면 Z만 */
-  shift(t: Motion): string {
-    const axes = (['x', 'y', 'z'] as const).flatMap((k) => {
-      const s = this.length(t[`d${k}`]);
-      return /[1-9]/.test(s) ? [`${k.toUpperCase()} ${s}`] : [];
-    });
-    if (!axes.length) return '';
-    const way = '→↗↑↖←↙↓↘'[(Math.round(Math.atan2(t.dy, t.dx) / (Math.PI / 4)) + 8) % 8]!;
-    return axes.every((a) => a.startsWith('Z')) ? axes[0]! : `${way} ${this.length(Math.hypot(t.dx, t.dy, t.dz))} (${axes.join(' · ')})`;
-  }
-
-  /** 옮긴 법. 묶음이면 저마다 간 거리가 달라 도는 각과 배율만 적는다 */
-  motion(t: Motion, many = false): string {
-    if (isShift(t)) return this.shift(t);
-    const full = (t.angle * 180) / Math.PI;
-    // 아주 조금 돈 것도 0°라고 적지 않는다. 도면 글꼴에는 도는 화살표가 없어 표에는 부호로 적는다(시계 방향이 −)
-    const deg = Math.abs(full) < 1e-9 ? 0 : +(Math.abs(full) < 0.001 ? full.toPrecision(2) : full.toFixed(3));
-    const parts = [...(t.mirror ? [this.word('거울에 비춤')] : deg ? [this.onSheet ? this.fill('{0}° 돌아감', String(deg)) : `${deg > 0 ? '↺' : '↻'} ${this.fill('{0}° 돌아감', String(Math.abs(deg)))}`] : []), ...(Math.abs(t.scale - 1) > 1e-9 ? [this.fill('크기 {0}배', String(+t.scale.toFixed(4)))] : [])];
-    const far = many ? '' : this.shift(t);
-    return [...parts, ...(far ? [far] : [])].join(' · ');
-  }
-
-  /** 객체의 이름: 종류와, 도면에 적힌 이름이나 글. plain이면 종류만 */
-  name(e: Entity, doc: CadDocument, plain = false): string {
-    const kind = this.word(e.type === 'POLYLINE' ? '폴리선' : (TYPE_NAMES[e.type] ?? e.type));
-    if (plain) return kind;
-    const own = e.type === 'INSERT' ? (e.block.startsWith('*') ? '' : e.block) : e.type === 'TEXT' || e.type === 'ATTDEF' ? e.text : e.type === 'MTEXT' ? plainText(e.text) : e.type === 'MULTILEADER' ? plainText(e.context.text?.text ?? '') : e.type === 'DIMENSION' ? dimDisplayText(doc, e).text : '';
-    return own.trim() ? `${kind} ${own.replace(/\s+/g, ' ').trim()}` : kind;
-  }
-
   title(row: Row): { kind: string; name: string } {
-    const [c] = row.of as [Change];
-    if (!row.head) return { kind: this.word(KINDS[c.kinds[0]!]), name: this.name((c.after ?? c.before)!, c.after ? this.after.doc : this.before.doc, c.kinds.includes('dim') || c.kinds.includes('text')) };
-    const types = new Map<string, number>();
-    for (const x of row.of) {
-      const k = x.after!.type === 'POLYLINE' ? 'LWPOLYLINE' : x.after!.type;
-      types.set(k, (types.get(k) ?? 0) + 1);
-    }
-    // 수가 같으면 종류의 정해진 차례로: 놓인 차례를 따르면 같은 도면인데 표의 글이 달라진다
-    const rank = (k: string): number => Object.keys(TYPE_NAMES).indexOf(k);
-    const what = c.motion ? this.fill(isShift(c.motion) ? '{0}개가 함께 옮겨짐' : '{0}개가 함께 돌아감 · 크기 바뀜', String(row.of.length)) : this.fill('블록 {0}개가 함께 바뀜', String(row.of.length));
-    return { kind: what, name: c.motion ? [...types].sort((x, y) => y[1] - x[1] || rank(x[0]) - rank(y[0])).map(([k, n]) => `${this.word(TYPE_NAMES[k] ?? k)} ${n}`).join(' · ') : this.name(c.after!, this.after.doc) };
-  }
-
-  /** 바뀐 점 하나의 글 */
-  detail(d: Detail, c: Change): string {
-    if (d.kind === 'move' || d.kind === 'turn') if (!d.label && c.motion) return this.motion(c.motion);
-    const label = d.own ? d.label : d.label ? this.word(d.label) : this.word(KINDS[d.kind]);
-    return d.from === undefined && d.to === undefined ? label : `${label} ${this.value(d.from)} → ${this.value(d.to)}`;
+    return this.words.title(factsOf(row.of, this.before.doc, this.after.doc));
   }
 
   /** 줄의 둘째 글 */
   about(row: Row): string {
-    const [c] = row.of as [Change];
-    if (row.head) return c.motion ? this.motion(c.motion, true) : c.details.map((d) => this.detail(d, c)).join(' · ');
-    if (!c.details.length) return `${this.word('도면층')} ${(c.after ?? c.before)!.layer}`;
-    return c.details.map((d) => this.detail(d, c)).join(' · ');
+    return this.words.about(factsOf(row.of, this.before.doc, this.after.doc));
   }
 
   /** 견준 것과 견주지 않은 것 */
@@ -446,10 +344,10 @@ export class CompareList {
         String(this.no(c)),
         c.bunch >= 0 ? String(groups.get(c.bunch)) : '',
         c.kinds.map((k) => uiText(KINDS[k])).join(' / '),
-        this.name(e, c.after ? this.after.doc : this.before.doc),
+        [this.words.type(e.type), ownName(e, c.after ? this.after.doc : this.before.doc)].filter(Boolean).join(' '),
         pairs.map((d) => (d.own ? d.label : uiText(d.label))).join(' / '),
-        pairs.map((d) => this.value(d.from)).join(' / '),
-        pairs.map((d) => this.value(d.to)).join(' / '),
+        pairs.map((d) => this.words.value(d.from)).join(' / '),
+        pairs.map((d) => this.words.value(d.to)).join(' / '),
         ...(t ? [num(t.dx), num(t.dy), num(t.dz), t.mirror ? uiText('거울에 비춤') : num((t.angle * 180) / Math.PI), num(t.scale)] : ['', '', '', '', '']),
         c.before?.layer ?? '',
         c.after?.layer ?? '',
@@ -473,7 +371,8 @@ export class CompareList {
 
   /** 제목 · 머리글 · 줄마다 번호와 바뀐 것과 객체와 내용. 묶음은 한 줄이다. only = 거른 갈래 */
   sheet(only: ChangeKind | '', word: Word): string[][] {
-    [this.word, this.onSheet] = [word, true];
+    const own = this.words;
+    this.words = own.on(word);
     try {
       const about = [...(only ? [word(KINDS[only])] : []), ...(this.s.placed?.turned ? [word('길이와 방향은 참조 도면의 것')] : [])];
       const title = `${[word('바뀐 것 목록'), ...about].join(' · ')} (${this.nameOf(this.before)} → ${this.nameOf(this.after)})`;
@@ -483,7 +382,7 @@ export class CompareList {
       });
       return [[title, '', '', ''], ['번호', '바뀐 것', '객체', '내용'].map(word), ...rows];
     } finally {
-      [this.word, this.onSheet] = [uiText, false];
+      this.words = own;
     }
   }
 
@@ -493,9 +392,6 @@ export class CompareList {
 }
 
 const idOf = (c: Change): string => `${c.before?.handle ?? ''}>${c.after?.handle ?? ''}`;
-const text = (v: Value | undefined): string => (typeof v === 'string' ? v : '');
-/** 소수 끝의 0을 뗀다(1200.0000 → 1200). 분수 · 지수 꼴은 그대로 */
-const trim = (s: string): string => (/^-?\d+\.\d+$/.test(s) ? s.replace(/\.?0+$/, '') : s);
 
 /** 도면을 저장한 때(율리우스일). 모르면 0 */
 function savedAt(doc: CadDocument): number {

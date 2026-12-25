@@ -121,8 +121,8 @@ export interface BatchRow {
 
 export type BatchEngine = Pick<EngineClient, 'batch' | 'cancel' | 'shx' | 'open' | 'build' | 'closeDoc'>;
 
-/** 파일을 읽지 못한 까닭. ZIP 안의 것은 따로 말한다 */
-function unread(e: unknown, size: number): Failure {
+/** 파일을 읽지 못한 까닭. ZIP 안의 것은 따로 말한다. 여러 도면 비교(compareset.ts)도 쓴다 */
+export function unread(e: unknown, size: number): Failure {
   if (!(e instanceof ZipError)) return readFailure(e, size);
   const [message, hint] =
     e.code === 'locked'

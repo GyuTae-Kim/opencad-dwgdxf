@@ -1,0 +1,252 @@
+/**
+ * 여러 도면을 앞 판과 한꺼번에 견주는 차례(COMPARESET — 791차): 앞 묶음과 뒤 묶음을 이름으로 짝짓고(edit/compare/pairs.ts), 한 짝씩 워커에서 견주고, 결과를 표로
+ * 묶는다. 화면(compareset-ui.ts) 없이 돈다. 파일 넣기와 멈추기는 여러 도면 바꾸기(batchrun.ts)와 같다
+ *  - 한 번에 한 짝만 읽는다. 파일의 바이트는 차례가 왔을 때 읽는다
+ *  - 읽지 못한 도면은 어느 쪽의 것인지와 까닭을 적고 다음으로 간다. 멈추면 그때까지의 결과가 남고, 다시 시작하면 남은 것만 한다
+ */
+import type { DrawingDiff } from '../edit/compare/diff';
+import { type Guess, pairFiles } from '../edit/compare/pairs';
+import type { ChangeKind } from '../edit/compare/relate';
+import type { RowFacts } from '../edit/compare/rows';
+import type { ExtractResult } from '../edit/extract';
+import { type Failure, convertFailure } from '../convert/rules';
+import { type BatchFile, unread } from './batchrun';
+import { ChangeWords, KINDS, type Word } from './changewords';
+import { type EngineClient, EngineError } from './engine';
+import { nameOrder } from './nameorder';
+
+export type PairSide = 'before' | 'after';
+
+export interface PairRow {
+  readonly id: number;
+  /** 없으면 새 도면 */
+  readonly before: BatchFile | null;
+  /** 없으면 지워진 도면 */
+  readonly after: BatchFile | null;
+  /** 짐작한 짝의 까닭이나, 손으로 고른 짝 */
+  readonly how?: Guess | 'hand';
+  state: 'new' | 'reading' | 'done' | 'failed';
+  /** 진행 몫(0~1), 모르면 −1 */
+  progress: number;
+  diff?: DrawingDiff;
+  failure?: Failure & { side?: PairSide };
+}
+
+/** 줄의 결과. moved = 통째로 옮겨지기만 했다 */
+export type Outcome = 'changed' | 'moved' | 'same' | 'added' | 'gone' | 'failed' | 'new';
+export const OUTCOMES: Readonly<Record<Outcome, string>> = { changed: '바뀜', moved: '옮겨지기만 함', same: '바뀜 없음', added: '새로 생긴 도면', gone: '지워진 도면', failed: '못 읽음', new: '아직 비교하지 않음' };
+
+/** 갈래의 차례. 표의 열과 같다 */
+export const KIND_ORDER = Object.keys(KINDS) as ChangeKind[];
+
+const rowsOf = (d: DrawingDiff): RowFacts[] => d.spaces.flatMap((s) => s.rows);
+/** 바뀐 곳의 수: 목록의 줄 하나가 한 곳이다. 새 배치와 지워진 배치도 한 곳씩 센다 */
+export const placesIn = (d: DrawingDiff | undefined): number => (d ? rowsOf(d).length + d.added.length + d.removed.length : 0);
+
+/** 갈래마다의 수. 한 곳은 대표 갈래 하나에만 들어 모두 더하면 바뀐 곳의 수에서 배치의 수를 뺀 것이다 */
+export function kindCounts(d: DrawingDiff): Map<ChangeKind, number> {
+  const n = new Map<ChangeKind, number>();
+  for (const r of rowsOf(d)) n.set(r.kinds[0]!, (n.get(r.kinds[0]!) ?? 0) + 1);
+  return new Map(KIND_ORDER.flatMap((k) => (n.has(k) ? [[k, n.get(k)!] as const] : [])));
+}
+
+export function outcomeOf(r: PairRow): Outcome {
+  if (!r.before) return 'added';
+  if (!r.after) return 'gone';
+  if (r.state === 'failed') return 'failed';
+  if (!r.diff) return 'new';
+  return placesIn(r.diff) ? 'changed' : r.diff.spaces.some((s) => s.whole) ? 'moved' : 'same';
+}
+
+/** 바뀐 것이 많은 차례: 바뀜, 옮겨지기만 함, 못 읽음, 새로 생긴 도면, 지워진 도면, 바뀜 없음. 같으면 이름 */
+const RANK: readonly Outcome[] = ['changed', 'moved', 'failed', 'added', 'gone', 'new', 'same'];
+export function byChanges(x: PairRow, y: PairRow): number {
+  return RANK.indexOf(outcomeOf(x)) - RANK.indexOf(outcomeOf(y)) || placesIn(y.diff) - placesIn(x.diff) || byName(x, y);
+}
+export const pathOf = (f: BatchFile | null): string => (f ? [f.folder, f.name].filter(Boolean).join('/') : '');
+export const byName = (x: PairRow, y: PairRow): number => nameOrder(pathOf(x.after ?? x.before), pathOf(y.after ?? y.before)) || x.id - y.id;
+
+export type CompareEngine = Pick<EngineClient, 'diff' | 'cancel'>;
+
+export class CompareSet {
+  readonly files: Record<PairSide, BatchFile[]> = { before: [], after: [] };
+  rows: PairRow[] = [];
+  running = false;
+  /** 도는 일이 볼 짝의 수와 끝낸 수 */
+  todo = 0;
+  finished = 0;
+  /** 화면이 바뀐 줄을 다시 그린다. null이면 모두 */
+  onChange?: (row: PairRow | null) => void;
+  onEnd?: (stopped: boolean) => void;
+  private serial = 0;
+  /** 멈춘 횟수. 돌던 일은 시작 때의 값과 다르면 결과를 버린다 */
+  private stops = 0;
+  /** 손으로 고른 짝: 뒤 도면 → 앞 도면(없으면 null) */
+  private readonly hand = new Map<BatchFile, BatchFile | null>();
+  private props = 0;
+
+  constructor(readonly engine: CompareEngine) {}
+
+  add(side: PairSide, files: readonly BatchFile[]): void {
+    for (const f of files) this.files[side].push(f);
+    this.pair();
+  }
+
+  clear(side: PairSide): void {
+    this.stop();
+    this.files[side].length = 0;
+    this.hand.clear();
+    this.pair();
+  }
+
+  /** 뒤 도면의 짝을 손으로 고른다. 그 앞 도면을 쓰던 줄은 짝을 잃는다 */
+  choose(after: BatchFile, before: BatchFile | null): void {
+    for (const [a, b] of this.hand) if (b && b === before) this.hand.delete(a);
+    // 짐작이 다른 줄에 도로 옮겨 붙지 않게, 지금의 짝을 모두 그대로 둔다
+    for (const r of this.rows) if (r.after && r.after !== after && !this.hand.has(r.after)) this.kept.set(r.after, r);
+    this.hand.set(after, before);
+    this.pair();
+    this.kept.clear();
+  }
+  private readonly kept = new Map<BatchFile, PairRow>();
+
+  /** 짝을 다시 짓는다. 두 파일이 그대로인 줄은 결과도 그대로다 */
+  private pair(): void {
+    const { before, after } = this.files;
+    const taken = new Set([...this.hand.values()].filter((b) => b !== null));
+    const made: Pick<PairRow, 'before' | 'after' | 'how'>[] = [...this.hand].map(([a, b]) => ({ before: b, after: a, how: 'hand' }));
+    for (const [a, r] of this.kept) {
+      const b = r.before && !taken.has(r.before) ? r.before : null;
+      if (b) taken.add(b);
+      made.push({ before: b, after: a, ...(b && r.how ? { how: r.how } : {}) });
+    }
+    const [olds, news] = [before.filter((b) => !taken.has(b)), after.filter((a) => !this.hand.has(a) && !this.kept.has(a))];
+    for (const p of pairFiles(olds, news)) made.push({ before: olds[p.before] ?? null, after: news[p.after] ?? null, ...(p.guess ? { how: p.guess } : {}) });
+    const had = new Map(this.rows.map((r) => [r.after ?? r.before, r]));
+    this.rows = made.map((m): PairRow => {
+      const r = had.get(m.after ?? m.before);
+      return r && r.before === m.before && r.after === m.after ? { ...r, ...m, ...(m.how ? {} : { how: undefined }) } : { ...m, id: ++this.serial, state: 'new', progress: 0 };
+    });
+    this.rows.sort(byName);
+    this.onChange?.(null);
+  }
+
+  stop(): void {
+    if (!this.running) return;
+    this.stops++;
+    this.engine.cancel();
+    this.running = false;
+    for (const r of this.rows) if (r.state === 'reading') r.state = 'new';
+    this.onChange?.(null);
+    this.onEnd?.(true);
+  }
+
+  /** 견준다. props = 이 브라우저의 COMPAREPROPS. 같은 설정으로 이어 하면 끝낸 것은 두고, 못 읽은 것은 다시 해 본다 */
+  async run(props: number): Promise<void> {
+    if (this.running) return;
+    if (props !== this.props) for (const r of this.rows) [r.state, r.diff, r.failure] = ['new', undefined, undefined];
+    this.props = props;
+    const rows = this.rows.filter((r) => r.before && r.after && r.state !== 'done');
+    if (!rows.length) return;
+    const mine = this.stops;
+    const live = (): boolean => mine === this.stops;
+    [this.running, this.todo, this.finished] = [true, rows.length, 0];
+    this.onChange?.(null);
+    for (const r of rows) {
+      [r.state, r.progress, r.failure] = ['reading', -1, undefined];
+      this.onChange?.(r);
+      let side: PairSide | undefined = 'before';
+      try {
+        const old = await r.before!.arrayBuffer();
+        side = 'after';
+        const now = await r.after!.arrayBuffer();
+        if (!live()) return;
+        side = undefined;
+        const diff = await this.engine.diff({ name: r.before!.name, data: old }, { name: r.after!.name, data: now }, props, (stage, f) => {
+          if (!live()) return;
+          side = stage === 'before' || stage === 'after' ? stage : undefined;
+          r.progress = stage === 'before' ? f * 0.45 : stage === 'after' ? 0.45 + f * 0.45 : -1;
+          this.onChange?.(r);
+        });
+        if (!live()) return;
+        [r.diff, r.state] = [diff, 'done'];
+      } catch (e) {
+        if (!live()) return;
+        const why = e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, (side === 'before' ? r.before : r.after)!.size);
+        [r.state, r.failure] = ['failed', { ...why, ...(side ? { side } : {}) }];
+      }
+      this.finished++;
+      this.onChange?.(r);
+    }
+    this.running = false;
+    this.onChange?.(null);
+    this.onEnd?.(false);
+  }
+}
+
+// --- 글과 표 --------------------------------------------------------------------
+
+/** 통째로 옮겨졌으면 얼마나: 「통째로 옮겨짐 ↗ 1236.93 (X 1200 · Y 300)」 */
+export function wholeText(s: DrawingDiff['spaces'][number], w: ChangeWords): string {
+  if (!s.whole) return '';
+  const { motion, stay } = s.whole;
+  const far = w.motion(motion, true);
+  return [`${s.name ? `${w.word('배치')} ${s.name}: ` : ''}${w.word('통째로 옮겨짐')} ${far}`, ...(stay ? [w.fill('제자리에 남은 것 {0}개', String(stay))] : [])].join(' · ');
+}
+
+/** 결과에 덧붙이는 말: 통째로 옮긴 만큼, 새 배치와 지워진 배치, 견주지 않은 것 */
+export function notesOf(d: DrawingDiff, w: ChangeWords): string[] {
+  if (d.same) return [w.word('두 파일이 똑같음')];
+  return [
+    ...d.spaces.map((s) => wholeText(s, w)).filter(Boolean),
+    ...(d.added.length ? [`${w.word('새 배치')}: ${d.added.join(', ')}`] : []),
+    ...(d.removed.length ? [`${w.word('지워진 배치')}: ${d.removed.join(', ')}`] : []),
+    ...(d.unseen ? [w.word('비교하지 않은 해치나 특성은 다름')] : []),
+    ...(d.hidden ? [w.fill('끄거나 동결한 도면층의 객체 {0}개는 비교하지 않음', String(d.hidden))] : []),
+  ];
+}
+
+export const wordsFor = (d: DrawingDiff | undefined, word?: Word): ChangeWords => ((w) => (word ? w.on(word) : w))(new ChangeWords(d?.units ?? { lunits: 2, luprec: 4, aunits: 0, auprec: 0, insunits: 0, angbase: 0, angdir: 0, measurement: 1 }));
+
+const HOW: Readonly<Record<NonNullable<PairRow['how']>, string>> = { stem: '판 표시를 뗀 이름이 같아 짐작함', many: '이름이 비슷한 것이 여럿이라 가장 나중 판으로 짐작함', place: '이름이 같은 것이 여럿이라 폴더로 짐작함', hand: '직접 고름' };
+export const howText = (r: PairRow): string => (r.how ? HOW[r.how] : '');
+
+/** 도면마다 한 줄인 표 */
+export function pairSheet(rows: readonly PairRow[], tr: Word): ExtractResult {
+  const columns = ['뒤 도면', '앞 도면', '짝', '결과', '까닭', '바뀐 곳 수', ...KIND_ORDER.map((k) => KINDS[k]), '배치에서 바뀐 곳', '비고'].map(tr);
+  return {
+    columns,
+    rows: rows.map((r) => {
+      const { diff, failure } = r;
+      const n = diff && kindCounts(diff);
+      return [
+        pathOf(r.after),
+        pathOf(r.before),
+        r.before && r.after ? tr(howText(r) || '이름이 같음') : '',
+        tr(OUTCOMES[outcomeOf(r)]),
+        failure ? [...(failure.side ? [`${tr(failure.side === 'before' ? '앞 도면' : '뒤 도면')}:`] : []), tr(failure.info.message), tr(failure.info.hint)].join(' ') + (failure.detail ? ` (${failure.detail})` : '') : '',
+        diff ? String(placesIn(diff)) : '',
+        ...KIND_ORDER.map((k) => (n ? String(n.get(k) ?? 0) : '')),
+        diff ? String(diff.spaces.reduce((m, s) => m + (s.name ? s.rows.length : 0), 0) + diff.added.length + diff.removed.length) : '',
+        diff ? notesOf(diff, wordsFor(diff)).join(' / ') : '',
+      ];
+    }),
+  };
+}
+
+/** 바뀐 곳마다 한 줄인 표 */
+export function placeSheet(rows: readonly PairRow[], tr: Word): ExtractResult {
+  return {
+    columns: ['뒤 도면', '앞 도면', '배치', '바뀐 것', '객체', '내용', '도면층'].map(tr),
+    rows: rows.flatMap((r) => {
+      if (!r.diff) return [];
+      const w = wordsFor(r.diff);
+      return r.diff.spaces.flatMap((s) =>
+        s.rows.map((x) => {
+          const { kind, name } = w.title(x);
+          return [pathOf(r.after), pathOf(r.before), s.name || tr('모형'), kind, name, x.details.length ? w.about(x) : '', x.layer];
+        }),
+      );
+    }),
+  };
+}

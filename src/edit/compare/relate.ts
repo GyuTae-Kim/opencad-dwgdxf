@@ -266,6 +266,15 @@ export interface Link {
   fit: Fit;
 }
 
+/** 객체를 그만큼 옮긴 것(앱의 MOVE · ROTATE · SCALE · MIRROR와 같은 셈). 옮길 수 없는 종류면 null */
+export function movedBy(b: Entity, t: Motion, doc: CadDocument): Entity | null {
+  if (affIsIdentity(t.m, 0) && !t.dz) return b;
+  // 치수와 표의 그림 블록은 견주지 않으므로 옮기지 않는다
+  const src = 'block' in b && b.type !== 'INSERT' ? ({ ...b, block: '' } as Entity) : b;
+  const r = transformEntity(src, t.m, doc, { dz: t.dz, deferDimBlocks: true });
+  return r.replace?.[0] ?? r.add?.[0] ?? null;
+}
+
 export class Relater {
   constructor(
     readonly before: CadDocument,
@@ -280,11 +289,7 @@ export class Relater {
 
   /** t로 옮긴 앞 객체. 옮길 수 없는 종류(ACIS 형상)면 null */
   moved(b: Entity, t: Motion): Entity | null {
-    if (affIsIdentity(t.m, 0) && !t.dz) return b;
-    // 치수와 표의 그림 블록은 견주지 않으므로 옮기지 않는다
-    const src = 'block' in b && b.type !== 'INSERT' ? ({ ...b, block: '' } as Entity) : b;
-    const r = transformEntity(src, t.m, this.before, { dz: t.dz, deferDimBlocks: true });
-    return r.replace?.[0] ?? r.add?.[0] ?? null;
+    return movedBy(b, t, this.before);
   }
 
   private sameAs(t: Entity, a: Entity): boolean {

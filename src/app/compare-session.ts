@@ -44,6 +44,8 @@ export interface CompareSource {
   workerDocId: number;
   /** 열린 도면이면 그 상태(워커 문서는 그 도면의 것) */
   open?: DocState;
+  /** 이 도면이 앞이라고 사용자가 정했다(여러 도면 비교 — 791차). 저장한 때로 가리지 않는다 */
+  before?: boolean;
 }
 
 /** 구름 색(ACI): 다른 세트 주황, 현재 세트 노랑 */
@@ -94,6 +96,8 @@ export interface ListedCompare {
   readonly hiddenLayer: ((layer: string) => boolean) | undefined;
   /** 외부 참조가 놓인 자리들의 수, 돌리거나 키우거나 비춰 놓은 것이 있는지, 첫 자리의 배율. 도면 비교면 없다 */
   readonly placed?: { n: number; turned: boolean; scale: number };
+  /** 비교 도면이 앞이라고 정해져 있다 */
+  readonly ordered?: boolean;
   /** 도면에 넣은 표와 번호에 적는 이 비교의 이름 */
   readonly markKey: string;
   /** 차이 객체의 상자와 든 변경 세트(놓인 자리마다). 없으면 빈 줄 */
@@ -482,6 +486,9 @@ export class CompareSession implements ListedCompare {
   }
   get hiddenLayer(): ListedCompare['hiddenLayer'] {
     return hiddenLayers(this.st.doc, this.src.doc);
+  }
+  get ordered(): boolean {
+    return !!this.src.before;
   }
   get markKey(): string {
     return markKey(`D|${this.src.name}`);

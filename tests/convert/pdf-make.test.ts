@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { EngineClient } from '../../src/app/engine';
 import { MODEL_SPACE, entityDefaults } from '../../src/core/model';
 import { createNewDocument } from '../../src/core/newdoc';
+import type { DrawingEdits } from '../../src/edit/batch/job';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { PdfMaker, type PdfResult } from '../../src/convert/pdf-make';
 import { NOTE_FALLBACK, NOTE_FONT, PdfError } from '../../src/convert/pdf-rules';
@@ -76,6 +77,16 @@ async function readPdf(r: PdfResult): Promise<{ count: number; boxes: [number, n
   return { count, boxes, contents, text };
 }
 
+/** 쪽에서 찾고 베낄 수 있는 글: 숨은 글자를 글꼴마다의 ToUnicode로 되읽는다 */
+function wordsOf({ contents, text }: { contents: string[]; text: string }): string {
+  const fonts = [...text.matchAll(/\/ToUnicode (\d+) 0 R/g)].map((m) => new Map([...text.slice(text.indexOf(`\n${m[1]} 0 obj`)).split('endobj')[0]!.matchAll(/<([0-9a-f]{2})> <([0-9a-f]+)>/g)].map((x) => [x[1]!, String.fromCharCode(...x[2]!.match(/.{4}/g)!.map((h) => parseInt(h, 16)))])));
+  let f = 0;
+  return contents.join('\n').replace(/[^]*?(?:\/T(\d+) 1 Tf|<([0-9a-f]{2})> Tj|$)/g, (_, font?: string, code?: string) => {
+    if (font) f = Number(font);
+    return code ? (fonts[f]!.get(code) ?? '?') : '';
+  });
+}
+
 /** 내용의 색 연산자(RG·rg) 값 */
 const colors = (content: string) => [...content.matchAll(/(?:^|\s)([\d.]+) ([\d.]+) ([\d.]+) (RG|rg)\b/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
 const A3 = [1190.55, 841.89];
@@ -130,6 +141,22 @@ describe('PDF 만들기(진짜 처리기)', () => {
     expect([...box!].sort((a, b) => a - b)).toEqual([...A3].sort((a, b) => a - b));
     // 배치 장면은 그리지 않는다
     expect(sent.filter((m) => m.type === 'build')).toEqual([]);
+  });
+
+  it('속성 값과 글을 바꾸며 만들면 바꾼 글이 PDF에 나온다(여러 도면 바꾸기 — 791차에 더함)', async () => {
+    const doc = createNewDocument('metric');
+    const base = (type: string, handle: string) => ({ ...entityDefaults(), type, layer: '0', handle });
+    const word = (type: string, handle: string, y: number, text: string, more: object = {}) => ({ ...base(type, handle), insert: { x: 0, y, z: 0 }, height: 5, text, rotation: 0, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 0, valign: 0, ...more });
+    doc.blocks.set('TITLE', { name: 'TITLE', handle: 'A01', recordHandle: 'A02', basePoint: { x: 0, y: 0, z: 0 }, flags: 2, entities: [word('ATTDEF', 'A03', 0, 'NO', { tag: 'NO', prompt: 'NO', attFlags: 0 }) as never] });
+    doc.blockRecords.set('TITLE', { name: 'TITLE', handle: 'A02', flags: 0, insertUnits: 0, explodable: true, scalable: true });
+    const title = { ...base('INSERT', 'A10'), block: 'TITLE', insert: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [word('ATTRIB', 'A11', 0, 'OLD-17', { tag: 'NO', attFlags: 0 })] };
+    doc.blocks.get(MODEL_SPACE)!.entities.push(title as never, word('TEXT', 'A12', 20, 'SITE PLAN') as never);
+    const bytes = writeDxf(doc, { version: 'AC1032' }).data;
+    const edits: DrawingEdits = { attribs: [{ block: 'TITLE', tag: 'NO', value: 'NEW-42' }], finds: [{ find: 'SITE', to: 'ROOF', matchCase: true, wholeWord: false }], kinds: ['text', 'attrib'], blocks: true, locked: false };
+    const maker = new PdfMaker(new EngineClient('x'));
+    const made = async (e?: DrawingEdits): Promise<string> => wordsOf(await readPdf(await maker.make(file('a.dxf', bytes), bytes.slice().buffer as ArrayBuffer, { range: 'model', color: 'drawing' }, () => {}, e)));
+    const [was, now] = [await made(), await made(edits)];
+    expect([was.includes('OLD-17'), was.includes('SITEPLAN'), now.includes('NEW-42'), now.includes('ROOFPLAN'), /OLD|SITE/.test(now)]).toEqual([true, true, true, true, false]);
   });
 
   it('그림이 있는 배치가 없으면 배치 모두도 모형 범위로 대신하고 알린다', async () => {

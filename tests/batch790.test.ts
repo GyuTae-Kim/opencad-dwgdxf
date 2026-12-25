@@ -159,6 +159,25 @@ describe('워커의 batch와 open', () => {
     expect(JSON.stringify([...opened.doc.blocks.get(MODEL_SPACE)!.entities])).toContain('XYZ XYZ사');
     expect(await send({ type: 'batch', id: 3, name: 'a.dwg', data: new ArrayBuffer(9), edits, target: 'same' })).toMatchObject({ type: 'error', id: 3 });
   });
+  it('두 파일을 견줄 때, 바이트가 같으면 읽지 않고, 읽지 못하면 어느 쪽인지 앞서 보낸 단계로 안다(791차)', async () => {
+    const { doc, at } = drawing();
+    const old = writeDwg(doc, { version: 'AC1032' }).data;
+    (doc.entityIndex.get(at['문자']!) as { text: string }).text = '바뀐 문자';
+    const now = writeDwg(doc, { version: 'AC1018' }).data;
+    const file = (data: Uint8Array) => ({ name: 'a.dwg', data: data.slice().buffer as ArrayBuffer });
+    const broken = { name: 'a.dwg', data: new ArrayBuffer(9) };
+    const ask = (before: { name: string; data: ArrayBuffer }, after: { name: string; data: ArrayBuffer }, sheet = false): Promise<FromWorker> => send({ type: 'diff', id: 4, before, after, props: 0, ...(sheet ? { sheet: { area: { w: 280, h: 250 }, tag: 2.4 } } : {}) });
+    expect(await ask(broken, { ...broken, data: new ArrayBuffer(9) })).toMatchObject({ type: 'diffed', diff: { same: true, spaces: [] } });
+    const got = (await ask(file(old), file(now))) as Extract<FromWorker, { type: 'diffed' }>;
+    expect(got.diff.spaces[0]!.rows.map((r) => [r.kinds, r.own])).toEqual([[['text'], '바뀐 문자']]);
+    const drawn = (await ask(file(old), file(now), true)) as Extract<FromWorker, { type: 'sheets' }>;
+    expect(drawn.sheets.map((s) => [s.name, s.rows.length, s.layers.map((l) => l.role)])).toEqual([['', 1, ['base', 'before', 'after', 'mark']]]);
+    for (const [b, a, side] of [[broken, file(now), 'before'], [file(old), broken, 'after']] as const) {
+      expect(await ask({ ...b, data: b.data.slice(0) }, { ...a, data: a.data.slice(0) })).toMatchObject({ type: 'error', id: 4 });
+      expect(posted.findLast((m) => m.type === 'progress')).toMatchObject({ stage: side });
+    }
+    expect(await send({ type: 'paper', id: 5, table: { w: 100, h: 50, head: ['표'], columns: [{ title: '글', w: 50 }], rows: [['가'], ['나']], first: [{ x: 5, top: 40, bottom: 5 }], next: [{ x: 5, top: 40, bottom: 5 }], size: 2 } })).toMatchObject({ type: 'paper', pages: 1 });
+  });
 });
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);

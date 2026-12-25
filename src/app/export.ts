@@ -750,35 +750,57 @@ function hiddenText(chars: { ch: string; m: Affine; d: number; adv?: number }[],
   return out;
 }
 
+/** 쪽을 하나씩 적는 PDF(791차): 적은 쪽의 장면은 바로 놓아도 된다. 도면 수십 장을 한 파일로 묶을 때 한 장만 쥔다 */
+export class PdfWriter {
+  private readonly out: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[] = [];
+  private readonly keys: string[] = [];
+  private readonly res = new PdfResources();
+
+  /** engine을 주면 종이에서 각질 곡선을 다시 나눠 적는다(finepage.ts) */
+  constructor(private readonly engine?: FineEngine) {}
+
+  get pages(): number {
+    return this.out.length;
+  }
+
+  /** 쪽을 적어 at번째에 끼운다. 주지 않으면 끝에 */
+  async add(p: Page, at = this.out.length): Promise<void> {
+    const used: string[] = [];
+    const raw = new TextEncoder().encode(pdfContent(this.engine ? await finePage(this.engine, p, PT_PER_MM) : p, used, this.res));
+    const z = await deflate(raw);
+    for (const k of used) if (!this.keys.includes(k)) this.keys.push(k);
+    this.out.splice(at, 0, { w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used });
+  }
+
+  /** 앞서 적은 쪽을 끝에 한 번 더 */
+  again(i: number): void {
+    this.out.push(this.out[i]!);
+  }
+
+  async finish(title: string): Promise<Blob> {
+    // 이미지 XObject(RGB, 알파가 있으면 SMask)
+    const xobjs: PdfImage[] = [];
+    for (const k of this.keys) {
+      const px = imagePixels(k)!;
+      const rgb = await deflate(px.rgb);
+      const alpha = px.alpha ? await deflate(px.alpha) : null;
+      xobjs.push({ key: k, w: px.w, h: px.h, rgb: rgb ?? px.rgb, alpha: px.alpha ? (alpha ?? px.alpha) : null, flate: !!rgb });
+    }
+    return buildPdf(this.out, title, xobjs, this.res);
+  }
+}
+
 /** 여러 페이지 PDF. wrote는 쪽 하나를 적을 때마다(적은 쪽 수, 모든 쪽 수 — 진행, 716차). engine을 주면 종이에서 각질 곡선을 다시 나눠 적는다(finepage.ts) */
 export async function pdfDocument(pages: Page[], title: string, wrote?: (done: number, total: number) => Promise<void>, engine?: FineEngine): Promise<Blob> {
-  const out: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[] = [];
-  const keys: string[] = [];
-  const res = new PdfResources();
+  const w = new PdfWriter(engine);
   for (const [i, p] of pages.entries()) {
     // 매수로 되풀이한 쪽은 적은 것을 다시 쓴다
     const same = pages.indexOf(p);
-    if (same < i) {
-      out.push(out[same]!);
-      await wrote?.(out.length, pages.length);
-      continue;
-    }
-    const used: string[] = [];
-    const raw = new TextEncoder().encode(pdfContent(engine ? await finePage(engine, p, PT_PER_MM) : p, used, res));
-    const z = await deflate(raw);
-    for (const k of used) if (!keys.includes(k)) keys.push(k);
-    out.push({ w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used });
-    await wrote?.(out.length, pages.length);
+    if (same < i) w.again(same);
+    else await w.add(p);
+    await wrote?.(w.pages, pages.length);
   }
-  // 이미지 XObject(RGB, 알파가 있으면 SMask)
-  const xobjs: PdfImage[] = [];
-  for (const k of keys) {
-    const px = imagePixels(k)!;
-    const rgb = await deflate(px.rgb);
-    const alpha = px.alpha ? await deflate(px.alpha) : null;
-    xobjs.push({ key: k, w: px.w, h: px.h, rgb: rgb ?? px.rgb, alpha: px.alpha ? (alpha ?? px.alpha) : null, flate: !!rgb });
-  }
-  return buildPdf(out, title, xobjs, res);
+  return w.finish(title);
 }
 
 interface PdfImage {

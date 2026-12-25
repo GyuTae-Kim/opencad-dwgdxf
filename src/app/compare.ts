@@ -90,7 +90,7 @@ function sourceFromDoc(d: DocState): CompareSource {
   return { name: d.name, doc: d.doc, bounds: d.scenes.get(MODEL_SPACE)?.bounds ?? null, boxes, size: d.size, workerDocId: d.docId, open: d };
 }
 
-async function sourceFromFile(app: App, ctx: CommandContext, file: File): Promise<CompareSource | null> {
+async function sourceFromFile(app: App, ctx: CommandContext, file: Pick<File, 'name' | 'size' | 'arrayBuffer'>): Promise<CompareSource | null> {
   app.ui.setBusy(`${ft(file.name)} 읽는 중…`, 0);
   try {
     // 막대는 열기 몫 그대로(714차 — 전에는 앞 45%만 쓰고 준비하는 동안 거기에 멈췄다). 뒤의 「도면 비교 중…」은 모름 꼴이라 뒤로 가지 않는다(461차 ①)
@@ -499,6 +499,22 @@ async function settingsPrompt(ctx: CommandContext): Promise<void> {
   }
 }
 
+/** 여러 도면 비교가 고른 앞 도면. COMPARE가 바로 이어 받는다 */
+let given: { st: DocState; before: Pick<File, 'name' | 'size' | 'arrayBuffer'> } | null = null;
+
+/** 열린 도면을 그 앞 판과 견주고 바뀐 것 목록까지 연다(여러 도면 비교 — 791차) */
+export async function compareWith(app: App, st: DocState, before: Pick<File, 'name' | 'size' | 'arrayBuffer'>): Promise<void> {
+  given = { st, before };
+  await app.run('COMPARE');
+  given = null;
+  const s = activeCompare();
+  if (s?.st !== st) return;
+  // 저장된 화면은 바뀐 데와 먼 곳일 수 있다: 두 도면이 다 보이게 한다
+  const { extent: b } = s.geometry();
+  if (b) app.view.zoomRect(b.minX, b.minY, b.maxX, b.maxY, true, 0.08);
+  await app.run('COMPARELIST');
+}
+
 export function registerCompareCommands(app: App): void {
   registerCompareVarCommands(app);
 
@@ -508,6 +524,11 @@ export function registerCompareCommands(app: App): void {
     title: '도면 비교',
     async run(ctx) {
       const st = app.active!;
+      if (given?.st === st) {
+        const old = await sourceFromFile(app, ctx, given.before);
+        if (old) await startCompare(app, ctx, st, { ...old, before: true });
+        return;
+      }
       const others = app.docs.filter((d) => d !== st);
       let src: CompareSource | null = null;
       const browse = async () => {

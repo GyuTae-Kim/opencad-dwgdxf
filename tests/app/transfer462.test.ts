@@ -346,11 +346,16 @@ const MAIN: Readonly<Record<string, number>> = {
   'save:없음': 1, // 요청 — 결과는 워커가 옮김
   'build:없음': 1, // 요청 — 장면은 워커가 옮김
   'batch:옮김': 1, // 파일 바이트(여러 도면 바꾸기 — 도면마다 새로 읽은 버퍼, 790차)
+  'diff:옮김': 2, // 두 파일의 바이트(여러 도면 비교 — 짝마다 새로 읽은 버퍼: 셈과 그림, 791차)
+  'paper:없음': 1, // 표의 글 — 버퍼 없음
   'convert:옮김': 1, // 파일 바이트(DWG 버전 변환 쪽 — 부르는 곳이 변환할 때마다 새로 읽은 버퍼)
 };
 /** 워커 → 메인 보내기 자리(engine.worker.ts post) — 462차 표 */
 const WORKER: Readonly<Record<string, number>> = {
-  'progress:없음': 9, // 단계·몫(⑤) + 변환 읽기 몫·쓰기 시작 + 여러 도면 바꾸기의 같은 둘(790차)
+  'progress:없음': 11, // 단계·몫(⑤) + 변환 읽기 몫·쓰기 시작 + 여러 도면 바꾸기의 같은 둘(790차) + 두 파일 읽기 몫·견주기 시작(791차)
+  'diffed:없음': 2, // 견준 결과 — 줄마다의 글과 수(버퍼 없음)
+  'sheets:옮김': 1, // 종이에 놓을 그림들의 표시 목록·묶은 상자
+  'paper:옮김': 1, // 표를 놓은 쪽들의 장면
   'batched:없음': 1, // 바뀔 글만 본 결과 — 버퍼 없음
   'batched:옮김': 1, // 바꿔 쓴 바이트
   'partial:옮김': 1, // 미리 보기 표시 목록
@@ -372,7 +377,7 @@ const POST_LINES: Readonly<Record<string, number>> = {
 };
 
 describe('462차 (A) 사) 보내기 자리 정적 표', () => {
-  it('src postMessage( 6줄·new Worker 2파일, 메인 14·워커 26자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
+  it('src postMessage( 6줄·new Worker 2파일, 메인 17·워커 32자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
