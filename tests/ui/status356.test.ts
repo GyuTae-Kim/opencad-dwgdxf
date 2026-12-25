@@ -176,6 +176,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/mlinecmds.ts': 1,
       'src/app/polar-addlist.ts': 1,
       'src/app/refedit-ui.ts': 1,
+      // 785차 둘: 비교의 바뀐 것 목록 — 견주는 중이라는 말과 고른 줄의 온 글(글이 달라졌을 때만 바꾼다)
+      'src/app/comparelist-panel.ts': 2,
       // 777차: 방 면적표의 합계(글이 달라졌을 때만 바꾼다), 783차: 도면층 물량표의 합계(같음)
       'src/app/layerqty-panel.ts': 1,
       'src/app/roompanel.ts': 1,

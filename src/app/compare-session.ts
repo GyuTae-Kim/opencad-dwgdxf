@@ -60,6 +60,12 @@ interface CmpScene extends Extra {
   lines: EndlessLines;
   dispose(): void;
 }
+/** 목록에서 고른 줄이 가리키는 자리(785차): 앞뒤 객체의 상자. 도면의 쪽(cur · cmp)은 색으로 가린다 */
+export interface Mark {
+  cur: Box | null;
+  cmp: Box | null;
+}
+
 type Override = (s: DocState) => ((data: Float32Array) => Float32Array) | null;
 type Extras = (s: DocState) => Extra[];
 
@@ -125,6 +131,9 @@ export class CompareSession {
   private cmpScene: CmpScene | null = null;
   private cmpSerial = 0;
   private cloudScene: OverlayScene | null = null;
+  private marks: { list: Mark[]; flip: boolean } | null = null;
+  private markScene: OverlayScene | null = null;
+  private spots: { of: unknown; at: Map<string, number> } | null = null;
   /** 비교할 때의 현재 도면 객체(편집으로 바뀐 것을 찾는다) */
   private snap = new Map<string, Entity>();
   private gen = -1;
@@ -177,6 +186,8 @@ export class CompareSession {
     this.computeSets();
     this.current = Math.min(this.current, this.sets.length - 1);
     this.buildCloudScene();
+    this.marks = null;
+    this.buildMarkScene();
     this.timing = { compare: t1 - t0, scenes: t2 - t1, sets: performance.now() - t2, worker: this.timing.worker };
     this.ver++;
     this.app.view.requestRender();
@@ -355,11 +366,66 @@ export class CompareSession {
     this.cloudScene = this.overlayOf(list);
   }
 
+  /** 차이 객체의 상자와 든 변경 세트(785차 — 바뀐 것 목록). 없으면 null */
+  placeOf(side: 'cur' | 'cmp', handle: string): { box: Box | null; set: number } | null {
+    if (this.spots?.of !== this.diff) {
+      this.spots = { of: this.diff, at: new Map(this.diff.map((d, i) => [d.side + d.handle, i])) };
+      this.setOf = new Int32Array(this.diff.length).fill(-1);
+      this.sets.forEach((s, k) => s.items.forEach((i) => (this.setOf[i] = k)));
+    }
+    const i = this.spots.at.get(side + handle);
+    return i === undefined ? null : { box: this.diffBoxes[i] ?? null, set: this.setOf[i]! };
+  }
+  private setOf = new Int32Array(0);
+
+  /** 목록에서 고른 것을 상자로 두르고 앞에서 뒤로 화살표를 긋는다. flip = 현재 도면이 앞이다. 구름도 그 세트로 */
+  mark(list: Mark[], flip: boolean, set: number): void {
+    this.marks = list.length ? { list, flip } : null;
+    this.buildMarkScene();
+    if (set >= 0 && set !== this.current) {
+      this.current = set;
+      this.buildCloudScene();
+      this.onUpdate?.();
+    }
+    this.app.view.requestRender();
+  }
+
+  private buildMarkScene(): void {
+    this.markScene?.dispose(this.app.view.renderer);
+    this.markScene = null;
+    if (!this.marks || !this.result) return;
+    const { list, flip } = this.marks;
+    const pad = this.geometry().margin / 2;
+    const shapes: LwPolylineEntity[] = [];
+    const add = (pts: [number, number][], closed: boolean, color: LwPolylineEntity['color']): void => {
+      const verts = pts.map(([x, y]) => ({ x, y, bulge: 0, startWidth: 0, endWidth: 0 }));
+      shapes.push({ type: 'LWPOLYLINE', ...entityDefaults(), handle: `CMPMK${shapes.length + 1}`, layer: '0', color, lineweight: 0, ...packLw(verts), closed, plinegen: false, constantWidth: 0, elevation: 0 });
+    };
+    const paint = (text: string): LwPolylineEntity['color'] => {
+      const c = parseCompareColor(text);
+      return !c ? { aci: CLOUD_CURRENT_ACI } : 'aci' in c ? { aci: c.aci } : { aci: 7, rgb: c.rgb };
+    };
+    for (const m of list) {
+      for (const [b, color] of [[m.cmp, this.settings.color2], [m.cur, this.settings.color1]] as const)
+        if (b) add([[b.minX - pad, b.minY - pad], [b.maxX + pad, b.minY - pad], [b.maxX + pad, b.maxY + pad], [b.minX - pad, b.maxY + pad]], true, paint(color));
+      const [from, to] = flip ? [m.cur, m.cmp] : [m.cmp, m.cur];
+      if (!from || !to) continue;
+      const [x0, y0, x1, y1] = [(from.minX + from.maxX) / 2, (from.minY + from.maxY) / 2, (to.minX + to.maxX) / 2, (to.minY + to.maxY) / 2];
+      const d = Math.hypot(x1 - x0, y1 - y0);
+      if (d <= pad) continue;
+      const [ux, uy] = [(x1 - x0) / d, (y1 - y0) / d];
+      const h = Math.min(d / 3, pad * 3);
+      add([[x0, y0], [x1, y1], [x1 - h * (ux - uy * 0.5), y1 - h * (uy + ux * 0.5)], [x1 - h * (ux + uy * 0.5), y1 - h * (uy - ux * 0.5)], [x1, y1]], false, { aci: CLOUD_CURRENT_ACI });
+    }
+    this.markScene = this.overlayOf(shapes);
+  }
+
   /** 그래픽 문맥을 되찾은 뒤(GPU 자원이 사라졌다) */
   rebuildScenes(): void {
     if (!this.result) return;
     this.buildCurScene();
     this.buildCloudScene();
+    this.buildMarkScene();
     this.markEdited();
     void this.buildCmpScene();
     this.app.view.requestRender();
@@ -434,8 +500,9 @@ export class CompareSession {
     this.curScene?.dispose(renderer);
     this.cmpScene?.dispose();
     this.cloudScene?.dispose(renderer);
+    this.markScene?.dispose(renderer);
     this.disposeEdited();
-    this.curScene = this.cloudScene = null;
+    this.curScene = this.cloudScene = this.markScene = null;
     this.cmpScene = null;
     // 파일에서 읽은 비교 도면은 워커에서도 닫는다
     if (!this.src.open) this.app.engine.closeDoc(this.src.workerDocId);
@@ -486,6 +553,8 @@ export class CompareSession {
     for (const x of order) if (x) out.push(x);
     const cl = this.cloudScene;
     if (cl && s.showRc) out.push({ gpu: cl.gpu, styles: (dark, bg, lw) => forceVisible(cl.styleData(layerOf, dark, bg, lw)) });
+    const mk = this.markScene;
+    if (mk) out.push({ gpu: mk.gpu, styles: (dark, bg, lw) => forceVisible(mk.styleData(layerOf, dark, bg, lw)) });
     return out;
   }
 

@@ -480,7 +480,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
   /** 파일마다 꼴 수(0 뺌) */
   const per = (re: RegExp) => Object.fromEntries(SRC.map(([f, t]) => [f, [...t.matchAll(re)].length] as const).filter(([, n]) => n > 0));
 
-  it('src 머리글 요소(h1 1·h2 4·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 7·h3 5·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판의 제목 하나씩)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
+  it('src 머리글 요소(h1 1·h2 5·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 8·h3 5·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판·785차 비교의 바뀐 것 목록 판의 제목 하나씩)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
     const levels = Object.fromEntries(
       SRC.map(([f, t]) => {
         const n = [1, 2, 3, 4, 5, 6].map((l) => [l, t.split(`h('h${l}'`).length - 1] as const).filter(([, c]) => c > 0);
@@ -491,6 +491,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
       'src/app/annoscale-palette.ts': 'h4 1',
       'src/app/assocarray-ui.ts': 'h4 1',
       'src/app/compare-ui.ts': 'h4 3',
+      'src/app/comparelist-panel.ts': 'h2 1',
       'src/app/dynblock.ts': 'h4 1',
       'src/app/layerqty-panel.ts': 'h2 1',
       'src/app/refedit-ui.ts': 'h4 2',
@@ -508,7 +509,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
     });
     // 창 머리의 보이는 제목(공용 대화 상자 h2와 같은 단계)
     expect(per(/role: 'heading'/g)).toEqual({ 'src/app/blkcmds-palette.ts': 1, 'src/app/designcenter.ts': 1 });
-    expect(per(/'aria-level'/g)).toEqual({ 'src/app/blkcmds-palette.ts': 1, 'src/app/designcenter.ts': 3, 'src/app/layerfilter-ui.ts': 1, 'src/app/refedit-ui.ts': 1 });
+    expect(per(/'aria-level'/g)).toEqual({ 'src/app/blkcmds-palette.ts': 1, 'src/app/comparelist-panel.ts': 1, 'src/app/designcenter.ts': 3, 'src/app/layerfilter-ui.ts': 1, 'src/app/refedit-ui.ts': 1 });
     const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
     expect([1, 2, 3, 4, 5, 6].map((l) => html.split(`<h${l}`).length - 1)).toEqual([1, 3, 0, 0, 0, 0]);
   });

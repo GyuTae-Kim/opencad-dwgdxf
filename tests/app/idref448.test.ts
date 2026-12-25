@@ -95,6 +95,7 @@ const ROOT = process.cwd();
 const REF_TABLE = [
   'src/app/aliasedit.ts list 1', // mgr-cmds-<임의>
   'src/app/commandline.ts aria-describedby 1', // cmd-prompt-N
+  'src/app/comparelist-panel.ts aria-activedescendant 1', // cl-row-N(785차 — 보이는 줄만 그리는 목록의 키보드가 있는 줄, 그리지 않았으면 removeAttribute)
   'src/app/designcenter.ts aria-activedescendant 1', // dc-opt-N(573차 — 내용 목록 활성 항목, 이름마다 번호; 없으면 removeAttribute)
   'src/app/dimstyle.ts aria-activedescendant 1', // dsm-opt-N(576차 — 치수 스타일 관리자 스타일 목록 활성 항목 = 고른 줄, 열쇠마다 번호; 숨으면 removeAttribute)
   'src/app/dimstyle.ts aria-describedby 1', // ds-error-<변수>(틀린 칸일 때만)

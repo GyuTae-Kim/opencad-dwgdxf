@@ -826,7 +826,10 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
     panels: [
       {
         title: '비교',
-        large: [{ cmd: 'COMPARE', label: '도면 비교', icon: 'layers', tip: '두 도면의 차이를 색과 구름형 리비전으로 (COMPARE)' }],
+        large: [
+          { cmd: 'COMPARE', label: '도면 비교', icon: 'layers', tip: '두 도면의 차이를 색과 구름형 리비전으로 (COMPARE)' },
+          { cmd: 'COMPARELIST', label: '바뀐 것 목록', icon: 'list', tip: '비교한 두 도면에서 무엇이 어떻게 바뀌었는지 한 줄씩 (COMPARELIST)' },
+        ],
         cols: [
           [
             { cmd: 'COMPAREIMPORT', label: '객체 가져오기', icon: 'insert', tip: '비교 도면의 객체를 이 도면으로' },

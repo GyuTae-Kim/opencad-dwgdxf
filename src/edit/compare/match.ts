@@ -25,6 +25,8 @@ export interface CompareResult {
   onlyCompare: string[];
   /** 차이 없는 객체 쌍 수 */
   common: number;
+  /** 차이 없는 쌍 가운데 핸들이 다른 것 [현재, 비교](785차 — 두 도면의 핸들을 믿을 수 있는지 가린다) */
+  renamed: [string, string][];
   /** 필터(문자·해치)로 비교하지 않은 객체 수 */
   filtered: { current: number; compare: number };
   /** 현재 도면에서 끄거나 동결한 도면층이라 비교하지 않은 객체 수(두 도면 합) */
@@ -95,6 +97,11 @@ export class DrawingComparer {
       side.sigs.set(e, s);
     }
     return s;
+  }
+
+  /** 객체의 서명. side 0 = 첫 도면, 1 = 둘째 도면. 바뀐 것 목록이 옮긴 사본을 견줄 때도 쓴다(785차) */
+  signature(side: 0 | 1, e: Entity): Signature {
+    return this.sig(side ? this.b : this.a, e, true);
   }
 
   /** 블록 내용의 지문(객체 서명 열쇠들의 합 — 차례와 상관없다). 정의가 같으면 지문도 같다 */
@@ -273,10 +280,14 @@ export function compareDrawings(current: CadDocument, compare: CadDocument, opti
   const sameLineage = (!!fa && fa === fingerprint(compare)) || (m.byHandle > 0 && m.byHandle >= 0.5 * Math.min(la.length, lb.length));
   const onlyCurrent: string[] = [];
   const onlyCompare: string[] = [];
+  const renamed: [string, string][] = [];
   let common = 0;
   for (let i = 0; i < la.length; i++) {
-    if (m.pairA[i]! >= 0) common++;
-    else onlyCurrent.push(la[i]!.handle);
+    const j = m.pairA[i]!;
+    if (j >= 0) {
+      common++;
+      if (la[i]!.handle !== lb[j]!.handle) renamed.push([la[i]!.handle, lb[j]!.handle]);
+    } else onlyCurrent.push(la[i]!.handle);
   }
   const leftB = new Map<string, Entity>();
   for (let j = 0; j < lb.length; j++)
@@ -296,6 +307,7 @@ export function compareDrawings(current: CadDocument, compare: CadDocument, opti
     onlyCurrent,
     onlyCompare,
     common,
+    renamed,
     filtered: { current: allA.length - la.length - offA, compare: allB.length - lb.length - offB },
     hidden: offA + offB,
     modified,
