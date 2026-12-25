@@ -37,7 +37,7 @@ export class SheetList {
   /** 파일 이름의 칸 */
   withFile = false;
 
-  constructor(private readonly set: QtySet) {}
+  constructor(private readonly set: Pick<QtySet, 'files' | 'twinOf'>) {}
 
   private files(): QtyFile[] {
     return this.set.files.filter((f) => f.on && f.facts && !this.set.twinOf(f));

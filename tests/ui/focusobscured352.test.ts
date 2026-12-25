@@ -155,6 +155,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/titleset-ui.ts': 2,
   // 793차 여러 도면 점검: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(위와 같다 — scroll-padding-bottom 110px)
   'src/app/checkset-ui.ts': 1,
+  // 795차 보낼 묶음: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(scroll-padding-bottom 130px)
+  'src/app/sendset-ui.ts': 1,
   // 794차 여러 도면 수량: 표의 머리 줄과 줄 이름 열(sticky — scroll-margin-top과 굴리는 칸의 scroll-padding), 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(scroll-padding-bottom 120px)
   'src/app/qtyset-ui.ts': 2,
   // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)

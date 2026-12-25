@@ -261,3 +261,35 @@ describe('PURGE 셀프 리뷰 수정', () => {
     expect(ops.filter((o) => o.kind === 'object' && !(o as { after: unknown }).after).map((o) => (o as { key: string }).key).sort()).toEqual([ids.extra, '9E0', '9E1'].sort());
   });
 });
+
+it('소거가 쓰는 것을 지우지 않는다: 지시선 · 공차 · 치수 하나의 재지정 · 다중 지시선 · 다중선 스타일 · 값을 바꾼 동적 블록이 가리키는 것(795차)', async () => {
+  const doc = createNewDocument('metric');
+  let n = 0xa00;
+  const H = (): string => (n++).toString(16).toUpperCase();
+  const add = (e: object): void => void doc.blocks.get(MODEL_SPACE)!.entities.push({ ...line(0, 0, 1, 0), handle: H(), ...e } as unknown as Entity);
+  for (const name of ['지시선용', '공차용', '안씀']) doc.dimStyles.set(name, { ...doc.dimStyles.get('STANDARD')!, name, handle: H() });
+  for (const name of ['지시선글', '스타일글', '재지정글', '안씀']) doc.textStyles.set(name, { ...doc.textStyles.get('STANDARD')!, name, handle: H() });
+  for (const name of ['줄무늬', '안씀']) doc.linetypes.set(name, { ...doc.linetypes.get('CONTINUOUS')!, name, handle: H() });
+  for (const name of ['동적문', '*U7', '안씀']) {
+    const handle = H();
+    doc.blocks.set(name, { name, handle: H(), recordHandle: handle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: [] });
+    doc.blockRecords.set(name, { name, handle, flags: 0, insertUnits: 0, explodable: true, scalable: true });
+  }
+  const style = (name: string): string => doc.textStyles.get(name)!.handle;
+  add({ type: 'LEADER', dimStyle: '지시선용', overrides: { 340: style('재지정글') } });
+  add({ type: 'TOLERANCE', dimStyle: '공차용' });
+  add({ type: 'MULTILEADER', textStyleHandle: style('지시선글') });
+  doc.objects.set('F1', { type: 'MLEADERSTYLE', handle: 'F1', textStyleHandle: style('스타일글') } as never);
+  doc.objects.set('F2', { type: 'MLINESTYLE', handle: 'F2', elements: [{ offset: 0, color: { aci: 1 }, linetype: '줄무늬' }] } as never);
+  // 동적 블록의 정의에는 그래프가 달려 있고, 값을 바꾼 참조의 이름 없는 블록은 그 정의를 가리킨다
+  const source = doc.blockRecords.get('동적문')!;
+  doc.objects.set('F3', { type: 'ACAD_EVALUATION_GRAPH', handle: 'F3', owner: 'F4', raw: [] } as never);
+  doc.objects.set('F4', { type: 'DICTIONARY', handle: 'F4', owner: source.handle, entries: new Map([['ACAD_ENHANCEDBLOCK', 'F3']]) } as never);
+  source.xdict = 'F4';
+  doc.blockRecords.get('*U7')!.xdata = [{ app: 'AcDbBlockRepBTag', items: [{ code: 1070, value: 1 }, { code: 1005, value: source.handle }] }] as never;
+  add({ type: 'INSERT', block: '*U7', attribs: [] });
+  const { purgeable } = await import('../../src/app/editcmds');
+  const gone = purgeable({ active: { doc } } as never);
+  expect([gone.dimStyles, gone.textStyles, gone.blocks].map((l) => l.filter((k) => /[가-힣]/.test(k)))).toEqual([['안씀'], ['안씀'], ['안씀']]);
+  expect(gone.linetypes.filter((k) => /[가-힣]/.test(k))).toEqual(['안씀']);
+});

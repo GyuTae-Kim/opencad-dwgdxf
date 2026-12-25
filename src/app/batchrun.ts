@@ -28,6 +28,8 @@ export interface Gathered {
   /** 도면이 아니라 뺀 파일의 수와 이름 */
   other: number;
   rest: string[];
+  /** 뺀 파일들. 보낼 묶음 만들기(sendset.ts)는 그 가운데 도면이 쓰는 그림과 글꼴을 함께 넣는다 */
+  more: BatchFile[];
   /** 읽지 못한 ZIP의 이름 */
   bad: string[];
 }
@@ -38,7 +40,7 @@ const split = (path: string): { folder: string; name: string } => ((i) => ({ fol
 
 /** 고르거나 끌어 놓은 것에서 도면을 모은다. path = 폴더째 고른 파일의 폴더부터의 경로 */
 export async function gather(list: readonly { file: File; path: string }[]): Promise<Gathered> {
-  const out: Gathered = { files: [], other: 0, rest: [], bad: [] };
+  const out: Gathered = { files: [], other: 0, rest: [], more: [], bad: [] };
   const take = (path: string, size: number, arrayBuffer: () => Promise<ArrayBuffer>): void => {
     const { folder, name } = split(path);
     // macOS가 묶음에 함께 넣는 숨은 파일
@@ -47,6 +49,7 @@ export async function gather(list: readonly { file: File; path: string }[]): Pro
     else {
       out.other++;
       out.rest.push(name);
+      out.more.push({ name, folder, size, arrayBuffer });
     }
   };
   for (const { file, path } of list) {

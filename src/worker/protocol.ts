@@ -10,6 +10,7 @@ import type { XrefDress } from '../render/xrefdress';
 import type { SavedTab } from '../io/savedtab';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import type { TitleSheet } from '../edit/batch/titles';
+import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
@@ -75,8 +76,21 @@ export type ToWorker =
   | { type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec }
   /** 파일 하나에 든 것의 수량을 읽는다(여러 도면 수량 — 794차). 결과는 tallied. 문서는 워커에 남기지 않는다 */
   | { type: 'takeoff'; id: number; name: string; data: ArrayBuffer }
+  /** 파일 하나를 보낼 때 드는 것(참조 · 그림 · 글꼴 · 표제란)을 읽는다(보낼 묶음 만들기 — 795차). 결과는 needed */
+  | { type: 'needs'; id: number; name: string; data: ArrayBuffer }
+  /**
+   * 보낼 도면 하나를 만든다(795차): 참조를 묶고 · 쓰지 않는 것을 지우고 · 경로를 바꾸어 쓴 뒤, 다시 읽어 처음 도면과 참조 파일들에 견준다. 다르면 data 없이 까닭을 답한다.
+   * flat을 주면 PDF로 그릴 사본(참조를 모두 묶고 그림의 경로를 바꾼 R2018)도 함께 준다. target이 null이면 그 사본만 만든다. 결과는 packed
+   */
+  | { type: 'pack'; id: number; name: string; data: ArrayBuffer; refs: PackFiles; job: PackJob; target: BatchTarget | null; flat?: PackJob }
   /** 글로 된 표를 종이 쪽들에 놓은 장면(paper)을 그린다 */
   | { type: 'paper'; id: number; table: PaperTable };
+
+/** 참조 도면들과, 어느 도면(0 = 보낼 도면, 1부터 참조 도면)의 어느 블록이 그 가운데 몇째(1부터)인지 */
+export interface PackFiles {
+  files: DrawingFile[];
+  links: { host: number; key: string; ref: number }[];
+}
 
 export interface DrawingFile {
   name: string;
@@ -161,6 +175,8 @@ export type FromWorker =
   | { type: 'checked'; id: number; facts: DrawingFacts }
   | { type: 'marked'; id: number; sheets: CheckSheet[] }
   | { type: 'tallied'; id: number; facts: QtyFacts }
+  | { type: 'needed'; id: number; needs: PackNeeds }
+  | { type: 'packed'; id: number; data: ArrayBuffer | null; flat: ArrayBuffer | null; report: PackReport }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */

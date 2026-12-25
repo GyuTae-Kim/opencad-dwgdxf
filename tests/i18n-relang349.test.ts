@@ -187,6 +187,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/batch-ui.ts': 1,
       // 793차: 여러 도면 점검 창의 파일 크기(위와 같이 languagechange에서 다시 그린다)와 그 PDF에 적는 때(파일에 적는 글이라 바뀌지 않는다)
       'app/checkset-ui.ts': 1,
+      // 795차: 보낼 묶음 창의 파일 크기(위와 같다)
+      'app/sendset-ui.ts': 1,
       // 794차: 여러 도면 수량 창의 파일 크기(위와 같다)
       'app/qtyset-ui.ts': 1,
       'app/checksetpdf.ts': 1,

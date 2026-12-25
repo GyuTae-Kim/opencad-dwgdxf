@@ -4,9 +4,8 @@
  */
 import type { DimensionEntity, Entity, LwPolylineEntity } from '../core/model';
 import { maxOf, minOf, pushAll } from '../core/arrays';
-import { mleaderBlockRefs, tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
-import { cloneEntity, isLayoutBlock } from '../edit/session';
+import { cloneEntity } from '../edit/session';
 import { drawOrder, sortentsOp } from '../edit/draworder';
 import type { App, CommandContext } from './app';
 import type { Pt } from './view';
@@ -15,11 +14,10 @@ import { unlockedOnly } from './layers';
 import { editEntityText, isTextEditable } from './textedit/entity';
 import { type FormField, form } from './ui/dom';
 import { loadPref, savePref, selectWithKeywords } from './util2-ui';
-import { emptyText, purgeNamedOps, purgeRegAppOps, purgeableNamed, purgeableRegApps, removeWhereOps, zeroLength } from '../edit/purge';
+import { emptyText, purgeNamedOps, purgeRegAppOps, purgeTableOps, purgeableNamed, purgeableRegApps, purgeableTables, removeWhereOps, zeroLength } from '../edit/purge';
 import { lwCount, tidyWidths } from '../core/lwpoly';
-import { tableTextStyleRefs } from '../edit/table/entity';
 import { readTable } from '../edit/table/read';
-import { findTableStyle, listTableStyles } from '../edit/table/style';
+import { findTableStyle } from '../edit/table/style';
 import { uiText } from './i18n-text';
 import { dimensionBlockOps } from './dimcmds';
 import { applyOverrides } from '../edit/annot/override';
@@ -402,16 +400,7 @@ export function registerEditCommands(app: App): void {
       );
       if (!v) return;
       const ops: EditOp[] = [];
-      if (v.blocks)
-        for (const k of found.blocks) {
-          ops.push({ kind: 'blockDef', key: k, before: st.doc.blocks.get(k)!, after: null });
-          const rec = st.doc.blockRecords.get(k);
-          if (rec) ops.push({ kind: 'blockRecord', key: k, before: rec, after: null });
-        }
-      if (v.layers) for (const k of found.layers) ops.push({ kind: 'layer', key: k, before: st.doc.layers.get(k)!, after: null });
-      if (v.linetypes) for (const k of found.linetypes) ops.push({ kind: 'linetype', key: k, before: st.doc.linetypes.get(k)!, after: null });
-      if (v.textStyles) for (const k of found.textStyles) ops.push({ kind: 'textStyle', key: k, before: st.doc.textStyles.get(k)!, after: null });
-      if (v.dimStyles) for (const k of found.dimStyles) ops.push({ kind: 'dimStyle', key: k, before: st.doc.dimStyles.get(k)!, after: null });
+      for (const k of ['blocks', 'layers', 'linetypes', 'textStyles', 'dimStyles'] as const) if (v[k]) pushAll(ops, purgeTableOps(st.doc, { [k]: found[k] }));
       const namedSel = (['mleaderStyles', 'tableStyles', 'mlineStyles', 'groups'] as const).filter((k) => v[k]).flatMap((k) => named[k]);
       // 등록된 응용프로그램(수십만 개로 불어난 도면이 있다)·0 길이 형상(객체 수를 따른다)은 펼치지 않고 붙인다(110차)
       pushAll(ops, purgeNamedOps(doc, namedSel));
@@ -510,69 +499,4 @@ export async function editText(app: App, handle: string, ctx?: CommandContext, p
 }
 
 /** 쓰이지 않는 표 항목과 블록 */
-export function purgeable(app: App): { layers: string[]; linetypes: string[]; textStyles: string[]; dimStyles: string[]; blocks: string[] } {
-  const d = app.active!.doc;
-  const usedLayers = new Set<string>(['0', 'DEFPOINTS', tableKey(String(d.header.get('$CLAYER') ?? '0'))]);
-  const usedLt = new Set<string>(['BYLAYER', 'BYBLOCK', 'CONTINUOUS', tableKey(String(d.header.get('$CELTYPE') ?? 'BYLAYER'))]);
-  const usedTs = new Set<string>(['STANDARD', tableKey(String(d.header.get('$TEXTSTYLE') ?? 'STANDARD'))]);
-  const usedDs = new Set<string>(['STANDARD', tableKey(String(d.header.get('$DIMSTYLE') ?? 'STANDARD'))]);
-  const usedBlocks = new Set<string>();
-  const visit = (e: Entity) => {
-    const a = e as Entity & Record<string, unknown>;
-    usedLayers.add(tableKey(e.layer));
-    usedLt.add(tableKey(e.linetype));
-    if (typeof a.style === 'string') usedTs.add(tableKey(a.style));
-    if (e.type === 'INSERT') {
-      usedBlocks.add(tableKey(e.block));
-      for (const at of e.attribs) visit(at);
-    }
-    if (e.type === 'DIMENSION') {
-      usedDs.add(tableKey(e.dimStyle));
-      if (e.block) usedBlocks.add(tableKey(e.block));
-    }
-    if (e.type === 'ACAD_TABLE' || e.type === 'MULTILEADER') {
-      const b = (a.block as string | undefined) ?? (a.blockName as string | undefined);
-      if (b) usedBlocks.add(tableKey(b));
-    }
-    // 33차: 표 셀의 문자 스타일 재지정(확장 자료)과 AutoCAD 표 원본 태그의 문자 스타일(7) — 문자가 빈 셀은 표 그림에 문자 객체가 없어도 쓰인다
-    for (const n of tableTextStyleRefs(e)) usedTs.add(tableKey(n));
-  };
-  for (const b of d.blocks.values()) for (const e of b.entities) visit(e);
-  // 555차: 다중 지시선(내용·화살촉 블록 핸들)과 다중 지시선 스타일이 가리키는 블록 — 그리기와 같은 지도로 푼다.
-  // 위 MULTILEADER 갈래는 다중 지시선에 없는 이름 필드만 봐, 다중 지시선이 그리는 블록을 어떤 핸들이든 소거했다
-  for (const k of mleaderBlockRefs(d)) usedBlocks.add(k);
-  for (const l of d.layers.values()) usedLt.add(tableKey(l.linetype));
-  for (const ds of d.dimStyles.values()) {
-    for (const v of Object.values(ds as unknown as Record<string, unknown>)) {
-      if (typeof v === 'string') {
-        const k = tableKey(v);
-        if (d.textStyles.has(k)) usedTs.add(k);
-        if (d.blocks.has(k)) usedBlocks.add(k);
-        if (d.linetypes.has(k)) usedLt.add(k);
-      }
-    }
-  }
-  // 자식 치수 스타일(부모$0~$7: 각도·지름·반지름 등 치수 종류별 값)은 부모가 쓰이면 쓰인다 — 이 앱도 새 치수에 자식 값을 쓴다.
-  // 자식이 쓰이면 부모도 남긴다
-  for (const k of d.dimStyles.keys()) {
-    const m = /^(.*)\$[0-7]$/.exec(k);
-    if (!m) continue;
-    if (usedDs.has(m[1]!)) usedDs.add(k);
-    else if (usedDs.has(k)) usedDs.add(m[1]!);
-  }
-  // 문자 무늬가 있는 선종류가 쓰는 문자 스타일
-  for (const lt of d.linetypes.values()) for (const el of lt.elements ?? []) if (el.styleHandle) for (const ts of d.textStyles.values()) if (ts.handle === el.styleHandle) usedTs.add(tableKey(ts.name));
-  // 33차: 테이블 스타일의 셀 스타일(제목·머리글·데이터)이 쓰는 문자 스타일(치수 스타일의 문자 스타일처럼 쓰이는 것으로 센다)
-  for (const s of listTableStyles(d)) for (const k of ['title', 'header', 'data'] as const) if (s.style.cells[k].textStyle) usedTs.add(tableKey(s.style.cells[k].textStyle));
-  // 쓰이지 않는 블록 안의 객체가 쓰는 블록·도면층은 아직 쓰이는 것으로 본다(한 번 더 PURGE하면 지워진다)
-  const blocks = [...d.blocks.entries()]
-    .filter(([k, b]) => !isLayoutBlock(k) && !b.name.startsWith('*') && !(b.flags & 4) && !b.name.includes('|') && !usedBlocks.has(k))
-    .map(([k]) => k);
-  return {
-    layers: [...d.layers.keys()].filter((k) => !usedLayers.has(k) && !k.includes('|')),
-    linetypes: [...d.linetypes.keys()].filter((k) => !usedLt.has(k) && !k.includes('|')),
-    textStyles: [...d.textStyles.entries()].filter(([k, s]) => !usedTs.has(k) && s.name !== '' && !(s.flags & 1) && !k.includes('|')).map(([k]) => k),
-    dimStyles: [...d.dimStyles.keys()].filter((k) => !usedDs.has(k) && !k.includes('|')),
-    blocks,
-  };
-}
+export const purgeable = (app: App): ReturnType<typeof purgeableTables> => purgeableTables(app.active!.doc);

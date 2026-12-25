@@ -7,6 +7,8 @@
  *  2. 남은 것은 꼴로 찾는다. 두 도면에 하나씩만 있는 꼴이면 짝이고, 똑같은 것이 여럿이면 **다른 짝이 말해 준 옮김**이 그 자리로 데려갈 때만 짝이다.
  *     선이나 원처럼 흔한 꼴은 하나씩뿐이어도 가까이 있거나 다른 꼴이 같은 만큼 옮겨졌을 때만 짝짓는다
  *  3. 자리가 그대로인데 글이나 유형만 다른 것, 한쪽 끝이 그대로인 것은 서로에게 하나뿐일 때 짝이다
+ *  4. 글도 자리도 달라진 문자는 가까운 데(글자 높이의 20배)의 비슷한 글이 서로에게 하나뿐일 때 짝이다(795차 — wording.ts). 짧은 글과, 수만 다른 글이 또 있는 것
+ *     (방 번호)은 바로 곁(3배)만 본다
  *
  * 일의 양: 남은 객체의 수에 비례한다. 꼴을 견주는 짝은 격자에서 찾고, 바뀌지 않은 객체는 정할 꼴과 종류 · 이름이 같은 것만 본다.
  */
@@ -17,6 +19,7 @@ import { type Lineage, lineageOf } from './lineage';
 import { DrawingComparer, hiddenLayers, spaceEntities } from './match';
 import { type ChangeKind, type Detail, type Frame, type Link, type Motion, Relater, Spots, at, family, frameOf, isShift, isStill, rawText, sharedPoints, signed, tidy } from './relate';
 import { type CompareOptions, type Signature, isCompared, nearSignature, plainBlockName } from './signature';
+import { alike, maskOf, numbersIn } from './wording';
 
 export interface Change {
   /** 갈래들. 첫째가 대표 */
@@ -70,6 +73,8 @@ const PLAIN = new Set<Entity['type']>(['LINE', 'POINT', 'CIRCLE', 'ARC', 'ELLIPS
 /** 이만큼까지의 글자는 하나씩뿐이어도 우연히 같을 수 있고, 글자 높이의 이 배 안에서 옮긴 것(방 안에서 비킨 이름)만 짝으로 본다 */
 const SHORT = 4;
 const LABEL = 20;
+/** 짧은 글과 번호가 비킨 만큼: 글자 높이의 배 */
+const BESIDE = 3;
 /** 글이 자리를 말해 주지 않는 종류 */
 const WRITTEN = new Set<Entity['type']>(['TEXT', 'MTEXT', 'ATTDEF', 'TOLERANCE', 'MULTILEADER']);
 /** 견줄 옮김의 수: 많이 말한 것부터 */
@@ -91,6 +96,7 @@ export async function listChanges(input: ChangeInput): Promise<Change[]> {
   await f.byHandle();
   await f.byShape();
   await f.inPlace();
+  await f.reworded();
   return f.finish();
 }
 
@@ -186,7 +192,7 @@ class Finder {
       const b = byName.get(a.e.handle);
       if (!b || !line.trusts(a.e.handle)) continue;
       const link = family(b.e) === family(a.e) ? this.rel.relate(b.e, b.f, a.e, a.f) : null;
-      const how = link ? this.keeps(b, a, link) : 'no';
+      const how = link ? this.keeps(b, a, link, line.proven || line.firm(a.e.handle)) : 'no';
       const p = link && { b, a, link };
       const t = p && (p.link.fit === 'whole' && !isShift(p.link.t) ? p.link.t : p.link.fit === 'whole' ? null : this.rel.grown(b.e, b.f, a.e, a.f));
       if (t) grown.vote(t, b.e.handle, false);
@@ -235,7 +241,7 @@ class Finder {
   }
 
   /** 같은 핸들의 두 객체에 남은 것이 있는지. maybe = 다른 증거가 있어야 한다 */
-  private keeps(b: Item, a: Item, { t, fit }: Link): 'yes' | 'maybe' | 'no' {
+  private keeps(b: Item, a: Item, { t, fit }: Link, firm: boolean): 'yes' | 'maybe' | 'no' {
     const [x, y] = [b.e, a.e];
     const gap = Math.hypot(t.dx, t.dy);
     const still = gap <= this.tol;
@@ -243,7 +249,7 @@ class Finder {
     if (fit === 'whole') return t.scale === 1 || still || sharedPoints(b.f, a.f, this.tol) > 0 || b.f.verts.length > 4 ? 'yes' : 'no';
     if (x.type === 'INSERT' && y.type === 'INSERT') return tableKey(x.block) === tableKey(y.block) || still ? 'yes' : fit ? 'maybe' : 'no';
     if (text && rawText(x) === rawText(y)) return 'yes';
-    if (text) return gap <= 2 * heightOf(y) ? 'yes' : fit ? 'maybe' : 'no';
+    if (text) return gap <= 2 * heightOf(y) || (firm && alike(rawText(x) ?? '', rawText(y) ?? '')) ? 'yes' : fit ? 'maybe' : 'no';
     if (x.type === 'CIRCLE') return still ? 'yes' : 'no';
     if (fit) return 'yes';
     if (x.type === 'LINE') return overlaps(b.f, a.f, this.tol) || sharedPoints(b.f, a.f, this.tol) > 0 ? 'yes' : 'no';
@@ -572,6 +578,47 @@ class Finder {
     if (x.type === 'DIMENSION' && y.type === 'DIMENSION') return n > 0 && (x.dimType & 7) === (y.dimType & 7) && Math.abs(signed(x.rotation - y.rotation)) < 1e-9 && sameLine(x, y, this.tol) && common(b.f, a.f) > 0;
     if (b.f.verts.length < 3) return false;
     return n >= Math.max(2, Math.ceil(Math.min(b.f.verts.length, a.f.verts.length) / 2)) && common(b.f, a.f) > 0.3;
+  }
+
+  // --- 4. 글과 자리가 함께 바뀐 문자 -------------------------------------------------
+
+  /** 일의 양: 남은 문자마다 가까운 칸 아홉의 것만 본다. 한 칸에 CROWD보다 많이 모였으면 보지 않는다 */
+  async reworded(): Promise<void> {
+    const texts = (l: Item[]): Item[] => this.left(l).filter((x) => (x.e.type === 'TEXT' || x.e.type === 'MTEXT') && heightOf(x.e) > 0 && !!rawText(x.e)?.trim());
+    const [p, q] = [texts(this.listB), texts(this.listA)];
+    if (!p.length || !q.length) return;
+    // 수만 다른 글이 또 있으면 번호나 넓이다: 하나를 지우고 이웃에 새로 쓴 것과 가를 수 없다
+    const masks = new Map<string, number>();
+    for (const doc of [this.q.before, this.q.after])
+      for (const e of spaceEntities(doc, this.q.space ?? MODEL_SPACE)) {
+        if (e.type === 'TEXT' || e.type === 'MTEXT') masks.set(maskOf(e.text), (masks.get(maskOf(e.text)) ?? 0) + 1);
+        await this.rest();
+      }
+    const wide = (x: Item): number => heightOf(x.e) * LABEL;
+    const key = (x: Item, i = 0, j = 0): string => `${x.e.type}\n${x.e.layer.toUpperCase()}\n${heightOf(x.e).toPrecision(6)}\n${Math.floor(x.f.at.x / wide(x)) + i},${Math.floor(x.f.at.y / wide(x)) + j}`;
+    const cells = new Map<string, Item[]>();
+    for (const a of q) {
+      const l = cells.get(key(a));
+      if (l) l.push(a);
+      else cells.set(key(a), [a]);
+    }
+    await this.settle(p, (b) => {
+      const was = rawText(b.e)!;
+      const around = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => cells.get(key(b, i, j)) ?? []));
+      if (around.some((l) => l.length > CROWD)) return [];
+      const near = around.flat();
+      const list = near.flatMap((a) => {
+        const now = rawText(a.e)!;
+        const [mb, ma] = [maskOf(was), maskOf(now)];
+        // 이 둘 말고 같은 꼴의 글이 또 있는지
+        const serial = mb === ma && mb.includes('#') && masks.get(mb)! > 2;
+        const reach = heightOf(b.e) * (serial || Math.min([...was.trim()].length, [...now.trim()].length) <= SHORT ? BESIDE : LABEL);
+        return Math.hypot(a.f.at.x - b.f.at.x, a.f.at.y - b.f.at.y) <= reach && alike(was, now) ? [[a, this.link(b, a)] as [Item, Link]] : [];
+      });
+      // 비슷한 것이 여럿이면 적힌 수가 그대로인 하나: 「1층 …」 「2층 …」처럼 줄지은 글
+      const own = list.length > 1 && /\d/.test(was) ? list.filter(([a]) => numbersIn(rawText(a.e)!) === numbersIn(was)) : list;
+      return own.length === 1 ? own : list;
+    });
   }
 
   // --- 마무리 -------------------------------------------------------------------

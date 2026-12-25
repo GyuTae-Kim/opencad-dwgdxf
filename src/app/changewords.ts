@@ -89,7 +89,7 @@ export class ChangeWords {
     const kind = this.type(r.types[0]![0]);
     const named = r.own ? `${kind} ${r.own}` : kind;
     // 바뀐 글과 치수는 앞뒤 값을 따로 적으므로 이름에 되풀이하지 않는다
-    if (r.n === 1) return { kind: this.word(KINDS[r.kinds[0]!]), name: r.kinds.includes('dim') || r.kinds.includes('text') ? kind : named };
+    if (r.n === 1) return { kind: this.word(r.kinds[0] === 'text' && (r.kinds.includes('move') || r.kinds.includes('turn')) ? '글과 자리가 바뀜' : KINDS[r.kinds[0]!]), name: r.kinds.includes('dim') || r.kinds.includes('text') ? kind : named };
     if (!r.motion) return { kind: this.fill('블록 {0}개가 함께 바뀜', String(r.n)), name: named };
     return { kind: this.fill(isShift(r.motion) ? '{0}개가 함께 옮겨짐' : '{0}개가 함께 돌아감 · 크기 바뀜', String(r.n)), name: r.types.map(([k, n]) => `${this.type(k)} ${n}`).join(' · ') };
   }

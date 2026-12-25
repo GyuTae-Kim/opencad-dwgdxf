@@ -185,7 +185,7 @@ describe('785차: 비교의 차이를 한 줄씩', () => {
     await compareWith(h.app, st, { name: 'old.dwg', size: 1, arrayBuffer: async () => new ArrayBuffer(1) });
     await vi.waitFor(() => expect(rows().length).toBeGreaterThan(3));
     expect(panel().querySelector('.cl-way')!.textContent).toContain('앞 도면 old.dwg → 뒤 도면');
-    expect([...rows()].sort()).toEqual(['글이 바뀜 문자 | ↑ 1200 (Y 1200) · 글 안방 → =서재', ...ALL.slice(1)].sort());
+    expect([...rows()].sort()).toEqual(['글과 자리가 바뀜 문자 | ↑ 1200 (Y 1200) · 글 안방 → =서재', ...ALL.slice(1)].sort());
     expect(zoom).toHaveBeenCalledTimes(1);
     const d = await diffDrawings(old, st.doc, { tolerance: 6, text: true, hatch: false, props: 0 });
     const w = wordsFor(d);

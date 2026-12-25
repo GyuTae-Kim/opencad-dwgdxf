@@ -218,13 +218,14 @@ async function runDashXref(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   // 결합
+  const layers = new Map(doc.layers);
   for (const b of blocks) {
     const file = xrefOfDoc(doc, tableKey(b.name));
     if (!file) {
       ctx.print(`외부 참조 "${ft(b.name)}"의 파일이 연결되지 않아 결합할 수 없습니다. EXTERNALREFERENCES(XR)에서 파일을 먼저 연결하십시오.`, 'err');
       continue;
     }
-    const r = bindXrefOps(doc, tableKey(b.name), file.doc, () => st.session.newHandle(), { nested: (d) => xrefDocOf(st, d), plain: scriptVars.BINDTYPE === 1 });
+    const r = bindXrefOps(doc, tableKey(b.name), file.doc, () => st.session.newHandle(), { nested: (d) => xrefDocOf(st, d), layers, plain: scriptVars.BINDTYPE === 1 });
     if (!r) continue;
     st.session.commit({ label: 'XREF', ops: r.ops, group: ctx.group, rebuildNow: true });
     ctx.print(`외부 참조 "${ft(b.name)}"을(를) 결합했습니다(객체 ${r.entities}개${r.skipped ? `, 옮기지 못한 객체 ${r.skipped}개` : ''}${r.nested ? `, 중첩 참조 ${r.nested}개는 빠짐` : ''}).`);

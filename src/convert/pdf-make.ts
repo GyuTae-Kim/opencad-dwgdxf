@@ -11,7 +11,7 @@
  */
 import { DocState } from '../app/docstate';
 import { type EngineClient, EngineError, type OpenResult } from '../app/engine';
-import { type Page, PT_PER_MM, pdfDocument } from '../app/export';
+import { type Page, PT_PER_MM, type PdfWriter, pdfDocument } from '../app/export';
 import { type PlotHost, drawPages, layoutSheet, setupPageOptions, setupPlotSettings } from '../app/plotpages';
 import { NO_RENDERER, layoutHasDrawing } from '../app/scene';
 import { type CadDocument, type Layout, MODEL_SPACE, tableKey } from '../core/model';
@@ -88,8 +88,11 @@ export class PdfMaker {
     if (this.engine.cancel()) this.fonts.lost();
   }
 
-  /** 파일 하나를 PDF로. data는 워커로 옮긴다. edits는 글을 바꾼 뒤 만든다(790차). 실패는 PdfError(읽기 실패는 opened 거짓) */
-  async make(file: Pick<File, 'name' | 'size'>, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void, edits?: DrawingEdits): Promise<PdfResult> {
+  /**
+   * 파일 하나를 PDF로. data는 워커로 옮긴다. edits는 글을 바꾼 뒤 만든다(790차). into를 주면 그 PDF에 쪽을 잇고 blob은 비운다(여러 도면을 한 PDF로 — 795차).
+   * 실패는 PdfError(읽기 실패는 opened 거짓)
+   */
+  async make(file: Pick<File, 'name' | 'size'>, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void, edits?: DrawingEdits, into?: PdfWriter): Promise<PdfResult> {
     const mine = this.cancels;
     await this.fonts.ready();
     if (mine !== this.cancels) throw new PdfError('worker', '', false);
@@ -108,7 +111,8 @@ export class PdfMaker {
       const { pages, range } = await this.draw(host, st, target, progress);
       if (!pages.length) throw new PdfError('pdf.empty', '', true);
       progress(-1);
-      const blob = await pdfDocument(pages, file.name, undefined, this.engine);
+      if (into) for (const p of pages) await into.add(p);
+      const blob = into ? new Blob([]) : await pdfDocument(pages, file.name, undefined, this.engine);
       const fallback = target.range === 'layouts' && range === 'model';
       return { blob, name: outputName(file.name, 'pdf'), pages: pages.length, range, notes: pdfNotes(fallback, st.warnings, usesOutsideFiles(st.doc)) };
     } catch (e) {

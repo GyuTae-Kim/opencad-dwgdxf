@@ -1,15 +1,19 @@
 /**
- * PURGE가 지울 수 있는 이름 있는 객체와 등록된 응용프로그램(AutoCAD PURGE의 다중 지시선·테이블·다중선 스타일, 그룹, 등록된 응용프로그램).
- * 표 항목(도면층·선종류·문자·치수 스타일)과 블록은 app/editcmds.ts의 purgeable이 맡는다.
+ * PURGE가 지울 수 있는 것: 표 항목(도면층 · 선종류 · 문자 · 치수 스타일)과 블록, 이름 있는 객체(다중 지시선 · 테이블 · 다중선 스타일, 그룹), 등록된 응용프로그램.
+ * 보낼 묶음 만들기(edit/batch/pack.ts — 795차)는 남는 것이 없을 때까지 되풀이한다.
  *
  * - 스타일: 루트 사전의 ACAD_MLEADERSTYLE·ACAD_TABLESTYLE·ACAD_MLINESTYLE 항목 중 어떤 객체(블록 안 포함)도, 현재 스타일 머리말도 쓰지 않는 것.
  *   Standard는 지우지 않는다(AutoCAD와 같다).
  * - 그룹: 남은 객체가 하나도 없는 그룹.
  * - 등록된 응용프로그램: 어떤 객체·표 항목·사전 객체의 확장 데이터도 쓰지 않는 것. ACAD는 지우지 않는다.
  */
-import type { CadDocument, DictionaryObject, Entity, GroupObject, XData } from '../core/model';
-import { normalizeHandle, tableKey } from '../core/model';
-import { type EditOp, isLayoutBlock } from './session';
+import type { CadDocument, DictionaryObject, Entity, GroupObject, MLeaderStyleObject, MLineStyleObject, XData } from '../core/model';
+import { mleaderBlockRefs, normalizeHandle, recordBlockMap, tableKey } from '../core/model';
+import { pushAll } from '../core/arrays';
+import { definitionKeyOfInsert } from './dynblock/reference';
+import { type EditOp, applyOps, isLayoutBlock } from './session';
+import { tableTextStyleRefs } from './table/entity';
+import { listTableStyles } from './table/style';
 import { namedDictionary } from './layertools/clone';
 import { readDictVar } from './annoscale/vars';
 import { lwCount, lwPoint, lwPoints } from '../core/lwpoly';
@@ -38,6 +42,146 @@ function walkEntities(doc: CadDocument, f: (e: Entity) => void): void {
       f(e);
       if (e.type === 'INSERT') for (const a of e.attribs) f(a);
     }
+}
+
+export type TableKind = 'layers' | 'linetypes' | 'textStyles' | 'dimStyles' | 'blocks';
+
+/** 쓰이지 않는 표 항목과 블록의 열쇠들 */
+export function purgeableTables(d: CadDocument): Record<TableKind, string[]> {
+  const usedLayers = new Set<string>(['0', 'DEFPOINTS', tableKey(String(d.header.get('$CLAYER') ?? '0'))]);
+  const usedLt = new Set<string>(['BYLAYER', 'BYBLOCK', 'CONTINUOUS', tableKey(String(d.header.get('$CELTYPE') ?? 'BYLAYER'))]);
+  const usedTs = new Set<string>(['STANDARD', tableKey(String(d.header.get('$TEXTSTYLE') ?? 'STANDARD'))]);
+  const usedDs = new Set<string>(['STANDARD', tableKey(String(d.header.get('$DIMSTYLE') ?? 'STANDARD'))]);
+  const usedBlocks = new Set<string>();
+  const byHandle = (t: ReadonlyMap<string, { handle: string }>): Map<string, string> => new Map([...t].map(([k, r]) => [normalizeHandle(r.handle), k]));
+  const [styleAt, ltAt] = [byHandle(d.textStyles), byHandle(d.linetypes)];
+  const blockAt = recordBlockMap(d);
+  const style = (h: string | undefined): void => void (h && usedTs.add(styleAt.get(normalizeHandle(h)) ?? ''));
+  const linetype = (h: string | undefined): void => void (h && usedLt.add(ltAt.get(normalizeHandle(h)) ?? ''));
+  /** 치수 변수의 값들: 이름이나 핸들로 문자 스타일 · 화살촉 블록 · 선종류를 가리킨다 */
+  const vars = (list: Iterable<unknown>): void => {
+    for (const v of list) {
+      if (typeof v !== 'string' || !v) continue;
+      const k = tableKey(v);
+      if (d.textStyles.has(k)) usedTs.add(k);
+      if (d.blocks.has(k)) usedBlocks.add(k);
+      if (d.linetypes.has(k)) usedLt.add(k);
+      style(v);
+      linetype(v);
+      const b = blockAt.get(normalizeHandle(v));
+      if (b) usedBlocks.add(tableKey(b.name));
+    }
+  };
+  const visit = (e: Entity): void => {
+    const a = e as Entity & Record<string, unknown>;
+    usedLayers.add(tableKey(e.layer));
+    usedLt.add(tableKey(e.linetype));
+    if (typeof a.style === 'string') usedTs.add(tableKey(a.style));
+    if (e.type === 'INSERT') {
+      usedBlocks.add(tableKey(e.block));
+      // 값을 바꾼 동적 블록은 이름 없는 블록을 부르고, 원래 정의는 다시 바꿀 때 쓴다(795차 — 전에는 지워 더는 바꿀 수 없었다)
+      const source = e.block.startsWith('*') ? definitionKeyOfInsert(d, e) : null;
+      if (source) usedBlocks.add(source);
+      for (const at of e.attribs) visit(at);
+    }
+    // 지시선과 공차도 치수 스타일로 그린다(795차 — 전에는 치수만 보아, 지시선만 쓰는 스타일을 지웠다)
+    if (e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'TOLERANCE') {
+      usedDs.add(tableKey(e.dimStyle));
+      if (e.overrides) vars(Object.values(e.overrides));
+    }
+    if (e.type === 'DIMENSION' && e.block) usedBlocks.add(tableKey(e.block));
+    if (e.type === 'MULTILEADER') {
+      style(e.textStyleHandle);
+      style(e.context?.text?.styleHandle);
+      linetype(e.leaderLineTypeHandle);
+    }
+    if (e.type === 'ACAD_TABLE' || e.type === 'MULTILEADER') {
+      const b = (a.block as string | undefined) ?? (a.blockName as string | undefined);
+      if (b) usedBlocks.add(tableKey(b));
+    }
+    // 33차: 표 셀의 문자 스타일 재지정(확장 자료)과 AutoCAD 표 원본 태그의 문자 스타일(7) — 문자가 빈 셀은 표 그림에 문자 객체가 없어도 쓰인다
+    for (const n of tableTextStyleRefs(e)) usedTs.add(tableKey(n));
+  };
+  for (const b of d.blocks.values()) for (const e of b.entities) visit(e);
+  // 555차: 다중 지시선(내용·화살촉 블록 핸들)과 다중 지시선 스타일이 가리키는 블록 — 그리기와 같은 지도로 푼다.
+  // 위 MULTILEADER 갈래는 다중 지시선에 없는 이름 필드만 봐, 다중 지시선이 그리는 블록을 어떤 핸들이든 소거했다
+  for (const k of mleaderBlockRefs(d)) usedBlocks.add(k);
+  // 795차: 다중 지시선 스타일의 문자 스타일과 다중선 스타일의 선종류
+  for (const o of d.objects.values()) {
+    if (o.type === 'MLEADERSTYLE') style((o as MLeaderStyleObject).textStyleHandle);
+    else if (o.type === 'MLINESTYLE') for (const x of (o as MLineStyleObject).elements ?? []) usedLt.add(tableKey(x.linetype));
+  }
+  for (const l of d.layers.values()) usedLt.add(tableKey(l.linetype));
+  for (const ds of d.dimStyles.values()) {
+    vars(Object.values(ds as unknown as Record<string, unknown>).filter((v) => v !== ds.handle && v !== ds.name));
+    vars(Object.values(ds.vars ?? {}));
+  }
+  // 새 치수가 쓸 값(머리말의 치수 변수)
+  vars([...d.header].flatMap(([k, v]) => (/^\$DIM(?:BLK[12]?|LDRBLK|TXSTY|LTYPE|LTEX[12])$/.test(k) ? [v] : [])));
+  // 자식 치수 스타일(부모$0~$7: 각도·지름·반지름 등 치수 종류별 값)은 부모가 쓰이면 쓰인다 — 이 앱도 새 치수에 자식 값을 쓴다.
+  // 자식이 쓰이면 부모도 남긴다
+  for (const k of d.dimStyles.keys()) {
+    const m = /^(.*)\$[0-7]$/.exec(k);
+    if (!m) continue;
+    if (usedDs.has(m[1]!)) usedDs.add(k);
+    else if (usedDs.has(k)) usedDs.add(m[1]!);
+  }
+  // 문자 무늬가 있는 선종류가 쓰는 문자 스타일
+  for (const lt of d.linetypes.values()) for (const el of lt.elements ?? []) if (el.styleHandle) for (const ts of d.textStyles.values()) if (ts.handle === el.styleHandle) usedTs.add(tableKey(ts.name));
+  // 33차: 테이블 스타일의 셀 스타일(제목·머리글·데이터)이 쓰는 문자 스타일(치수 스타일의 문자 스타일처럼 쓰이는 것으로 센다)
+  for (const s of listTableStyles(d)) for (const k of ['title', 'header', 'data'] as const) if (s.style.cells[k].textStyle) usedTs.add(tableKey(s.style.cells[k].textStyle));
+  // 쓰이지 않는 블록 안의 객체가 쓰는 블록·도면층은 아직 쓰이는 것으로 본다(한 번 더 PURGE하면 지워진다)
+  const blocks = [...d.blocks.entries()]
+    .filter(([k, b]) => !isLayoutBlock(k) && !b.name.startsWith('*') && !(b.flags & 4) && !b.name.includes('|') && !usedBlocks.has(k))
+    .map(([k]) => k);
+  return {
+    layers: [...d.layers.keys()].filter((k) => !usedLayers.has(k) && !k.includes('|')),
+    linetypes: [...d.linetypes.keys()].filter((k) => !usedLt.has(k) && !k.includes('|')),
+    textStyles: [...d.textStyles.entries()].filter(([k, s]) => !usedTs.has(k) && s.name !== '' && !(s.flags & 1) && !k.includes('|')).map(([k]) => k),
+    dimStyles: [...d.dimStyles.keys()].filter((k) => !usedDs.has(k) && !k.includes('|')),
+    blocks,
+  };
+}
+
+/** 표 항목과 블록 지우기 */
+export function purgeTableOps(doc: CadDocument, found: Partial<Record<TableKind, readonly string[]>>): EditOp[] {
+  const ops: EditOp[] = [];
+  for (const k of found.blocks ?? []) {
+    ops.push({ kind: 'blockDef', key: k, before: doc.blocks.get(k)!, after: null });
+    const rec = doc.blockRecords.get(k);
+    if (rec) ops.push({ kind: 'blockRecord', key: k, before: rec, after: null });
+  }
+  for (const k of found.layers ?? []) ops.push({ kind: 'layer', key: k, before: doc.layers.get(k)!, after: null });
+  for (const k of found.linetypes ?? []) ops.push({ kind: 'linetype', key: k, before: doc.linetypes.get(k)!, after: null });
+  for (const k of found.textStyles ?? []) ops.push({ kind: 'textStyle', key: k, before: doc.textStyles.get(k)!, after: null });
+  for (const k of found.dimStyles ?? []) ops.push({ kind: 'dimStyle', key: k, before: doc.dimStyles.get(k)!, after: null });
+  return ops;
+}
+
+/** 지운 것들의 이름 */
+export type Purged = Partial<Record<TableKind | NamedKind | 'regApps', string[]>>;
+
+/**
+ * 쓰지 않는 것이 남지 않을 때까지 지운다. 도형(0 길이 형상 · 빈 문자)은 그대로 둔다. doc을 바로 고친다.
+ * 일의 양: 한 번에 모든 객체를 한 번 본다. 쓰지 않는 블록 안의 블록만큼 되풀이한다
+ */
+export function purgeAll(doc: CadDocument): Purged {
+  const gone: Purged = {};
+  const note = (kind: keyof Purged, names: readonly string[]): void => {
+    if (names.length) pushAll((gone[kind] ??= []), names);
+  };
+  for (;;) {
+    const found = purgeableTables(doc);
+    const named = purgeableNamed(doc);
+    const list = Object.values(named).flat();
+    const apps = purgeableRegApps(doc);
+    const ops = [...purgeTableOps(doc, found), ...purgeNamedOps(doc, list), ...purgeRegAppOps(doc, apps)];
+    if (!ops.length) return gone;
+    for (const k of ['layers', 'linetypes', 'textStyles', 'dimStyles', 'blocks'] as const) note(k, found[k].map((x) => (doc[k] as ReadonlyMap<string, { name: string }>).get(x)!.name));
+    for (const it of list) note(it.kind, [it.name]);
+    note('regApps', apps.map((k) => doc.appIds.get(k)!.name));
+    applyOps(doc, ops);
+  }
 }
 
 /** 지울 수 있는 다중 지시선·테이블·다중선 스타일과 빈 그룹 */
