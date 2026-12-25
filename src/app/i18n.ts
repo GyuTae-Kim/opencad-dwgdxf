@@ -22,6 +22,13 @@ export const localizeNow: { fn?: () => void } = {};
 // font(389차): 브라우저 쪽 번역(Chrome 「이 페이지 번역」)이 글 마디를 바꿔 넣는 <font> 두 겹 — 앱은 font를 만들지 않는다. 그 안 번역 글을
 // 사전에서 거꾸로 찾아 화면 언어로 되옮기면 번역기가 다시 옮겨 서로 끝없이 되불렀다
 const SKIP = '[data-static-languages], [translate="no"], [data-i18n-skip], script, style, [contenteditable]:not([contenteditable="false"]), textarea, input, code, pre, canvas, svg, .anno-layer, .docname, .cmd-input, .boot-recent-list button, .layer-name, font';
+/**
+ * SKIP 갈래마다 맨 오른쪽 칸이 꼭 가진 표지(태그 이름 · [속성] · .class). 요소에 그 하나도 없으면 matches(SKIP)는 늘 거짓이라 부르지 않는다(STEP 365차의 셈). 넉넉한 쪽으로만
+ * 거른다: :not() 안의 표지는 더 부를 뿐이다
+ */
+const MARKS = new Set(SKIP.split(',').flatMap((s) => s.trim().split(/\s+/).pop()!.match(/^[a-z][\w-]*|[[.][\w-]+/g) ?? []));
+const skipped = (el: Element): boolean =>
+  (MARKS.has(el.localName) || el.getAttributeNames().some((a) => MARKS.has('[' + a)) || [...el.classList].some((c) => MARKS.has('.' + c))) && el.matches(SKIP);
 /** 번역층이 정한 화면 언어(389차 — datetext.ts screenLocale): 브라우저 쪽 번역은 html lang을 옮긴 언어로 바꾼다. 번역층이 없으면 빈 글 */
 export const screenLanguage = { value: '' };
 /**
@@ -48,12 +55,12 @@ export async function installLocalization(root: HTMLElement, options: { page?: {
     // Keep spacing around split text nodes and inline elements.
     return { source, rendered: rendered === source ? source : (source.match(/^\s*/)?.[0] ?? '') + rendered + (source.match(/\s*$/)?.[0] ?? '') };
   }
-  function element(el: Element): void {
-    if ((el.matches(SKIP) && !el.matches('input, textarea, canvas, [contenteditable]')) || el.closest('[translate="no"], [data-i18n-skip]')) return;
+  // 부른 update가 el과 조상을 이미 봤다(SKIP 밖이거나, 번역 안 함 표시 밖의 입력 칸). copy: 앱이 쓴 제목 칸(data-i18n-ui-copy) 안
+  function element(el: Element, copy: boolean): void {
     const records = attributes.get(el) ?? new Map<string, RecordValue>(); attributes.set(el, records);
     for (const name of ['title','aria-label','aria-description','placeholder','alt']) {
       if (!el.hasAttribute(name)) continue;
-      const record = value(el.getAttribute(name)!, el, records.get(name), !!el.closest('[data-i18n-ui-copy]')); records.set(name, record);
+      const record = value(el.getAttribute(name)!, el, records.get(name), copy); records.set(name, record);
       if (el.getAttribute(name) !== record.rendered) el.setAttribute(name, record.rendered);
     }
     if (el instanceof HTMLAnchorElement && el.hasAttribute('href')) {
@@ -63,17 +70,24 @@ export async function installLocalization(root: HTMLElement, options: { page?: {
       records.set('href',{source,rendered}); if (el.getAttribute('href') !== rendered) el.setAttribute('href',rendered);
     }
   }
-  function update(node: Node): void {
+  /** inside: 어버이를 이미 걸어 SKIP 밖임을 안다(마디마다 조상을 다시 오르지 않게 — STEP 365차 · SKP 371차와 같은 꼴). copy는 그때 함께 물려준다 */
+  function update(node: Node, inside = false, copy = false): void {
+    if (!inside)
+      for (let up = node.parentElement; up; up = up.parentElement) {
+        if (skipped(up)) return;
+        copy ||= up.hasAttribute('data-i18n-ui-copy');
+      }
     if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.parentElement || node.parentElement.closest(SKIP)) return;
-      const record = value(node.nodeValue ?? '', node.parentElement, texts.get(node), !!node.parentElement.closest('[data-i18n-ui-copy]')); texts.set(node, record);
+      if (!node.parentElement) return;
+      const record = value(node.nodeValue ?? '', node.parentElement, texts.get(node), copy); texts.set(node, record);
       if (node.nodeValue !== record.rendered) node.nodeValue = record.rendered;
       return;
     }
-    if (!(node instanceof Element) || node.parentElement?.closest(SKIP)) return;
-    if (node.matches(SKIP)) { if (node.matches('input, textarea, canvas, [contenteditable]')) element(node); return; }
-    element(node);
-    for (const child of Array.from(node.childNodes)) update(child);
+    if (!(node instanceof Element)) return;
+    copy ||= node.hasAttribute('data-i18n-ui-copy');
+    if (skipped(node)) { if (node.matches('input, textarea, canvas, [contenteditable]') && !node.closest('[translate="no"], [data-i18n-skip]')) element(node, copy); return; }
+    element(node, copy);
+    for (const child of Array.from(node.childNodes)) update(child, true, copy);
   }
   function mountSelector(): void {
     // The shared widget preserves native language names with translate="no".
