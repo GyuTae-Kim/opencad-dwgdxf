@@ -43,6 +43,10 @@ export class CompareMarks {
   private said: { key: unknown[]; table: boolean; numbers: boolean } | null = null;
 
   constructor(private readonly l: CompareList) {}
+  /** 번호를 넣는 공간 */
+  private get home(): string {
+    return this.l.s.home ?? MODEL_SPACE;
+  }
 
   /** 이 비교의 것으로 넣은 것들과, 다른 비교에서 넣은 번호의 수 */
   private get all(): { list: PutMark[]; others: number } {
@@ -59,7 +63,7 @@ export class CompareMarks {
   }
   /** 번호와 구름 */
   private get tags(): PutMark[] {
-    return this.all.list.filter((m) => m.mark.kind !== 'table' && m.space === MODEL_SPACE);
+    return this.all.list.filter((m) => m.mark.kind !== 'table' && m.space === this.home);
   }
   get numbered(): boolean {
     return this.tags.length > 0;
@@ -185,8 +189,8 @@ export class CompareMarks {
     const free = new Set(unlockedOnly(app, tags.map((m) => m.e.handle)));
     if (free.size < tags.length) return [];
     const ops: EditOp[] = [];
-    const list = s.st.doc.blocks.get(MODEL_SPACE)?.entities ?? [];
-    for (let index = list.length - 1; index >= 0; index--) if (free.has(list[index]!.handle)) ops.push({ kind: 'remove', block: MODEL_SPACE, entity: list[index]!, index });
+    const list = s.st.doc.blocks.get(this.home)?.entities ?? [];
+    for (let index = list.length - 1; index >= 0; index--) if (free.has(list[index]!.handle)) ops.push({ kind: 'remove', block: this.home, entity: list[index]!, index });
     return ops;
   }
 
@@ -201,9 +205,9 @@ export class CompareMarks {
     const taken = takenBy([...figs.values()].flat());
     const list = at.map((q) => ({ no: q.no, box: q.box, figs: figs.get(q)! }));
     const crowd = s.crowd?.();
-    const h = this.textHeight(MODEL_SPACE);
+    const h = this.textHeight(this.home);
     const angle = currentUcs(st).angle;
-    const picker = app.pickerFor(st, MODEL_SPACE);
+    const picker = app.pickerFor(st, this.home);
     const own = new Set(this.tags.map((m) => m.e.handle));
     const near = (b: { minX: number; minY: number; maxX: number; maxY: number }): number => picker?.touching([[b.minX, b.minY, b.maxX, b.maxY]]).filter((x) => !own.has(x) && !crowd?.own.has(x)).length ?? 0;
     const busy = (b: { minX: number; minY: number; maxX: number; maxY: number }): number => near(b) + (crowd?.count(b) ?? 0);
@@ -213,9 +217,9 @@ export class CompareMarks {
     if (st.gen !== gen && !s.closed) return this.numberOps(only);
     if (!tags.length) return { ops: [], n: 0, lost };
     const nh = (): string => st.session.newHandle();
-    const owner = doc.blocks.get(MODEL_SPACE)?.recordHandle;
+    const owner = doc.blocks.get(this.home)?.recordHandle;
     const base = (mark: Omit<ChangeMark, 'key' | 'only'>) => ({ ...entityDefaults(), layer: LAYER, handle: nh(), ...(owner ? { owner } : {}), xdata: [markData({ ...mark, key: s.markKey, only })] });
-    const add = (entity: Entity): EditOp => ({ kind: 'add', block: MODEL_SPACE, entity });
+    const add = (entity: Entity): EditOp => ({ kind: 'add', block: this.home, entity });
     const clouds = s.settings.showRc ? s.clouds.filter((c) => sets.has(c.set)) : [];
     return {
       ops: [

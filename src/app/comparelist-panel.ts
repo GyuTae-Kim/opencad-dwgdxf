@@ -412,7 +412,8 @@ export class CompareListPanel {
     this.reveal();
     this.tell(r);
     if (app.active !== s.st) return;
-    if (s.st.space !== MODEL_SPACE || s.st.msVp) await app.setSpace(MODEL_SPACE);
+    const home = s.home ?? MODEL_SPACE;
+    if (s.st.space !== home || s.st.msVp) await app.setSpace(home);
     if (app.active !== s.st || s.closed) return;
     const b = this.all.mark(r, this.turn);
     if (!b) {

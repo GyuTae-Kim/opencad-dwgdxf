@@ -11,6 +11,7 @@ import type { SavedTab } from '../io/savedtab';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import type { TitleSheet } from '../edit/batch/titles';
 import type { SheetView, TitleMap } from '../edit/batch/drawntitle';
+import type { ModelSheets } from '../edit/batch/modelsheets';
 import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
@@ -87,8 +88,46 @@ export type ToWorker =
    * flat을 주면 PDF로 그릴 사본(참조를 모두 묶고 그림의 경로를 바꾼 R2018)도 함께 준다. target이 null이면 그 사본만 만든다. 결과는 packed
    */
   | { type: 'pack'; id: number; name: string; data: ArrayBuffer; refs: PackFiles; job: PackJob; target: BatchTarget | null; flat?: PackJob }
+  /**
+   * 열린 도면의 모형에 든 도면들을 테두리로 찾는다(797차). refs는 이은 외부 참조다. 결과는 modelsheets. 도면을 고치면 찾은 것을 잊는다: 그 뒤의 요청은 'stale'로 실패한다
+   */
+  | ({ type: 'modelsheets'; id: number; docId: number; refs?: LinkedRefs } & Maps)
+  /** 고른 도면들(찾은 것의 차례)에 드는 것의 수. 결과는 sheetparts */
+  | { type: 'sheetparts'; id: number; docId: number; picked: number[] }
+  /** 고른 도면들 가운데 n번째를 새 파일로 쓴다. 다시 읽어 처음의 그 자리와 같을 때만 낸다. 결과는 sheetcut */
+  | { type: 'sheetcut'; id: number; docId: number; picked: number[]; n: number; target: BatchTarget }
+  /** 고른 도면마다 배치를 더한 새 파일. paper = 맞출 용지의 열쇠(빈 글이면 찾은 그대로). 결과는 sheetcut */
+  | { type: 'sheetlayouts'; id: number; docId: number; picked: number[]; names: string[]; paper: string; target: BatchTarget }
   /** 글로 된 표를 종이 쪽들에 놓은 장면(paper)을 그린다 */
   | { type: 'paper'; id: number; table: PaperTable };
+
+/** 이은 외부 참조들: 워커 문서의 번호들과, 어느 도면(0 = 열린 도면, 1부터 참조 도면)의 어느 블록이 그 가운데 몇째(1부터)인지 */
+export interface LinkedRefs {
+  docs: number[];
+  links: { host: number; key: string; ref: number }[];
+}
+
+/** 도면마다 드는 것의 수(797차). over = 테두리 밖으로 나간 것, shared = 다른 도면에도 든 것 */
+export interface SheetParts {
+  sheets: { n: number; over: number; shared: number }[];
+  /** 어느 도면에도 들지 않은 것과, 파일이 없어 어디에 그려지는지 모르는 외부 참조 */
+  outside: number;
+  blind: number;
+}
+
+/** 나눈 파일 하나나, 배치를 더한 파일의 결과 */
+export interface SheetFile {
+  source: BatchReport['source'];
+  wrote: BatchReport['wrote'];
+  warnings: WriteWarning[];
+  /** 옮기지 못한 객체의 수(나누기) */
+  skipped: number;
+  /** 더한 배치의 이름과, 선종류의 간격이 달라 보일 수 있는지(배치로 만들기) */
+  names?: string[];
+  dashes?: boolean;
+  /** 다시 읽으니 달라 내지 않았다: 다른 곳들과, 그림이 다른 도면층과 색의 수 */
+  refused?: Refusal & { picture?: number };
+}
 
 /** 참조 도면들과, 어느 도면(0 = 보낼 도면, 1부터 참조 도면)의 어느 블록이 그 가운데 몇째(1부터)인지 */
 export interface PackFiles {
@@ -192,6 +231,9 @@ export type FromWorker =
   | { type: 'needed'; id: number; needs: PackNeeds }
   | { type: 'packed'; id: number; data: ArrayBuffer | null; flat: ArrayBuffer | null; report: PackReport }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
+  | { type: 'modelsheets'; id: number; found: ModelSheets }
+  | { type: 'sheetparts'; id: number; parts: SheetParts }
+  | { type: 'sheetcut'; id: number; data: ArrayBuffer | null; report: SheetFile }
   | { type: 'error'; id: number; code: string; message: string }
   /** 편집을 적용하지 못했다(그 문서는 메인이 replace로 다시 보낼 때까지 편집·저장을 받지 않는다 — 80차) */
   | { type: 'editFailed'; docId: number; message: string };

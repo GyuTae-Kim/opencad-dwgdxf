@@ -260,6 +260,31 @@ export function modelPage(st: DocState, rect: [number, number, number, number], 
   return page;
 }
 
+/** 돌려 놓일 수 있는 모형의 네모. turn = 바로 세웠을 때의 가로 방향(라디안) */
+export interface FrameRect {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  turn: number;
+}
+
+/** 모형의 네모 하나를 바로 세워 용지 가운데에 놓는다(797차 — 모형에 든 도면의 테두리). 네모 밖은 그리지 않는다. k = 출력 단위 / 도면 단위 */
+export function framePage(st: DocState, f: FrameRect, width: number, height: number, k: number, unitsPerMm: number, opt: PageOptions): Page | null {
+  const scene = st.scenes.get(MODEL_SPACE);
+  if (!scene) return null;
+  const paint = spacePaint(opt, opt.plotStyle || opt.ctb ? 'plot' : 'export');
+  const { styles, layerName } = paint(scene, st.sceneLayers(MODEL_SPACE));
+  const [c, s] = [k * Math.cos(f.turn), k * Math.sin(f.turn)];
+  const m: Affine = [c, s, s, -c, width / 2 - c * f.cx - s * f.cy, height / 2 - s * f.cx + c * f.cy];
+  const [hw, hh] = [(f.w * k) / 2, (f.h * k) / 2];
+  const [wx, wy] = [(Math.abs(c) * hw + Math.abs(s) * hh) / (k * k), (Math.abs(s) * hw + Math.abs(c) * hh) / (k * k)];
+  const L: Page['layers'][number] = { scene, m, styles, clipWorld: [f.cx - wx, f.cy - wy, f.cx + wx, f.cy + wy], layerName, source: spaceSource(st, scene, MODEL_SPACE, paint) };
+  // 테두리의 선이 두께의 반만 남지 않게
+  L.clipPx = edgeRoom([width / 2 - hw, height / 2 - hh, width / 2 + hw, height / 2 + hh], styles, unitsPerMm);
+  return { width, height, background: 0xffffff, lwScale: unitsPerMm, layers: [...xrefLayers(st, L, opt), L], transparency: !!opt.transparency };
+}
+
 /**
  * 배치를 쪽으로. view가 없으면 배치 용지 그대로(1:1), 있으면 그 영역·축척·자리(대화상자 설정)로 그리고 영역 밖은 자른다.
  * 그리는 순서는 AutoCAD 기본처럼 도면 공간 먼저, 그 위에 뷰포트(paperspaceLast면 반대)
@@ -752,7 +777,7 @@ function hiddenText(chars: { ch: string; m: Affine; d: number; adv?: number }[],
 
 /** 쪽을 하나씩 적는 PDF(791차): 적은 쪽의 장면은 바로 놓아도 된다. 도면 수십 장을 한 파일로 묶을 때 한 장만 쥔다 */
 export class PdfWriter {
-  private readonly out: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[] = [];
+  private readonly out: PdfPage[] = [];
   private readonly keys: string[] = [];
   private readonly res = new PdfResources();
 
@@ -763,13 +788,13 @@ export class PdfWriter {
     return this.out.length;
   }
 
-  /** 쪽을 적어 at번째에 끼운다. 주지 않으면 끝에 */
-  async add(p: Page, at = this.out.length): Promise<void> {
+  /** 쪽을 적어 at번째에 끼운다. 주지 않으면 끝에. name은 책갈피의 글이다 */
+  async add(p: Page, at = this.out.length, name?: string): Promise<void> {
     const used: string[] = [];
     const raw = new TextEncoder().encode(pdfContent(this.engine ? await finePage(this.engine, p, PT_PER_MM) : p, used, this.res));
     const z = await deflate(raw);
     for (const k of used) if (!this.keys.includes(k)) this.keys.push(k);
-    this.out.splice(at, 0, { w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used });
+    this.out.splice(at, 0, { w: p.width, h: p.height, content: z ?? raw, flate: !!z, images: used, ...(name ? { name } : {}) });
   }
 
   /** 앞서 적은 쪽을 끝에 한 번 더 */
@@ -803,6 +828,16 @@ export async function pdfDocument(pages: Page[], title: string, wrote?: (done: n
   return w.finish(title);
 }
 
+interface PdfPage {
+  w: number;
+  h: number;
+  content: Uint8Array;
+  flate: boolean;
+  images: string[];
+  /** 책갈피의 글 */
+  name?: string;
+}
+
 interface PdfImage {
   key: string;
   w: number;
@@ -827,7 +862,7 @@ function pdfText(t: string): string {
   return `<${hex}>`;
 }
 
-function buildPdf(pages: { w: number; h: number; content: Uint8Array; flate: boolean; images: string[] }[], title: string, images: PdfImage[] = [], res = new PdfResources()): Blob {
+function buildPdf(pages: PdfPage[], title: string, images: PdfImage[] = [], res = new PdfResources()): Blob {
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -868,7 +903,13 @@ function buildPdf(pages: { w: number; h: number; content: Uint8Array; flate: boo
   const fonts = fontObj.map((o, i) => `/T${i} ${o} 0 R`).join(' ');
   add('%PDF-1.5\n%\xE2\xE3\xCF\xD3\n');
   const ocProps = layerNames.length ? ` /OCProperties << /OCGs [${ocgObj.map((o) => `${o} 0 R`).join(' ')}] /D << /Order [${ocgObj.map((o) => `${o} 0 R`).join(' ')}] /ON [${ocgObj.map((o) => `${o} 0 R`).join(' ')}] >> >>` : '';
-  obj(1, `<< /Type /Catalog /Pages 2 0 R${ocProps} >>`);
+  // 책갈피(797차): 이름을 준 쪽마다 하나
+  const marks = pages.flatMap((p, i) => (p.name ? [{ name: p.name, page: pageObj(i) }] : []));
+  const tree = marks.length ? next++ : 0;
+  const markObj = marks.map(() => next++);
+  obj(1, `<< /Type /Catalog /Pages 2 0 R${ocProps}${tree ? ` /Outlines ${tree} 0 R /PageMode /UseOutlines` : ''} >>`);
+  if (tree) obj(tree, `<< /Type /Outlines /First ${markObj[0]} 0 R /Last ${markObj.at(-1)} 0 R /Count ${marks.length} >>`);
+  marks.forEach((k, i) => obj(markObj[i]!, `<< /Title ${pdfText(k.name)} /Parent ${tree} 0 R${i ? ` /Prev ${markObj[i - 1]} 0 R` : ''}${i + 1 < marks.length ? ` /Next ${markObj[i + 1]} 0 R` : ''} /Dest [${k.page} 0 R /Fit] >>`));
   obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${n} >>`);
   obj(3, `<< /Producer (OpenCAD DWG DXF) /Title ${pdfText(title || 'drawing')} >>`);
   pages.forEach((p, i) => {

@@ -20,6 +20,7 @@ const STYLE = `
 .cmp-bar button:hover:not(:disabled){background:var(--bg-hover)}
 .cmp-bar button:disabled{opacity:.4;cursor:default}
 .cmp-bar button.on{background:var(--accent-soft)}
+.cmp-bar select{max-width:min(240px,60vw);min-height:24px;padding:0 4px;color:inherit;background:var(--bg-input);border:1px solid var(--border-soft);border-radius:4px;font:inherit;text-overflow:ellipsis}
 .cmp-bar .sep{width:1px;height:16px;background:var(--border-soft);margin:0 3px}
 .cmp-bar .count{min-width:52px;text-align:center;color:var(--text-dim);font-variant-numeric:tabular-nums}
 .cmp-bar .chip{display:inline-flex;align-items:center;gap:4px;padding:0 5px;color:var(--text-dim);font-variant-numeric:tabular-nums}
@@ -94,6 +95,8 @@ export interface ToolbarOptions {
   title?: string;
   /** 개수 칩 설명: [현재에서만, 비교에서만, 차이 없음] */
   labels?: [string, string, string];
+  /** 견줄 공간을 고르는 목록(797차 — 여러 도면 비교에서 배치까지 바뀐 도면을 열었을 때)과, 고른 차례를 받는 것 */
+  spaces?: { names: readonly string[]; pick(i: number): void };
   /** 설정 창 끝에 붙일 줄 */
   extraSettings?: () => Node[];
 }
@@ -113,6 +116,7 @@ export class CompareToolbar {
   private popBack: (() => void) | null = null;
 
   private readonly labels: [string, string, string];
+  private readonly spaces: HTMLSelectElement | null;
 
   constructor(
     private readonly app: App,
@@ -135,10 +139,14 @@ export class CompareToolbar {
     this.count = h('span', { class: 'count', title: '변경 세트' }, '–');
     this.chips = h('span', {});
     this.busy = h('span', { class: 'busy', hidden: true }, '비교 중…');
+    const { spaces } = opts;
+    this.spaces = spaces ? (h('select', { 'aria-label': '비교할 공간', title: '비교할 공간' }, ...spaces.names.map((n, i) => h('option', { value: String(i), translate: 'no' }, n))) as HTMLSelectElement) : null;
+    this.spaces?.addEventListener('change', () => spaces!.pick(this.spaces!.selectedIndex));
     this.el = h(
       'div',
       { class: 'cmp-bar', role: 'toolbar', 'aria-label': opts.title ?? '도면 비교' },
       this.setBtn,
+      this.spaces,
       h('span', { class: 'sep' }),
       this.prevBtn,
       this.count,
@@ -178,6 +186,7 @@ export class CompareToolbar {
     this.count.textContent = n ? `${s.current >= 0 ? s.current + 1 : '–'} / ${n}` : '0 / 0';
     this.prevBtn.disabled = this.nextBtn.disabled = !n;
     this.busy.hidden = !s.busy;
+    if (this.spaces) this.spaces.disabled = s.busy;
     const r = s.result;
     const set = s.settings;
     const dark = true;
@@ -365,7 +374,7 @@ export function showInfo(rows: ([string, string] | [string])[]): Promise<'insert
       'table',
       { class: 'cmp-info' },
       // 도면 파일 이름·저장한 사람은 도면 글(104차 — 옮기지 않는다)
-      ...rows.map((r) => (r.length === 1 ? h('tr', {}, h('th', { colspan: 2 }, r[0])) : h('tr', {}, h('td', {}, r[0]), h('td', { translate: r[0] === '이름' || r[0] === '저장한 사람' ? 'no' : undefined }, r[1])))),
+      ...rows.map((r) => (r.length === 1 ? h('tr', {}, h('th', { colspan: 2 }, r[0])) : h('tr', {}, h('td', {}, r[0]), h('td', { translate: r[0] === '이름' || r[0] === '저장한 사람' || r[0] === '배치' ? 'no' : undefined }, r[1])))),
     );
     const back = dialog('도면 비교 정보', table, [
       { label: '도면에 삽입(I)', run: () => void (result = 'insert') },

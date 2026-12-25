@@ -74,7 +74,8 @@ const ALLOWED: readonly (readonly [string, string, number, string])[] = [
 /** 표시를 붙이는 자리 수(파일 → errText(e) · errLine( · rawMark( — filetext.ts 정의 줄은 셈 밖) */
 const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/filecmds-plot.ts': [1, 0, 0],
-  'src/app/compare.ts': [2, 0, 0],
+  // 797차 하나: 막대에서 고른 공간을 견주지 못한 까닭
+  'src/app/compare.ts': [3, 0, 0],
   'src/app/util2-blocks.ts': [1, 0, 0],
   'src/app/util2-misc.ts': [1, 0, 0],
   'src/app/laytrans.ts': [1, 0, 0],
@@ -95,6 +96,8 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/compareset-ui.ts': [1, 0, 0],
   // 795차: 묶음을 저장하지 못한 까닭
   'src/app/sendset-ui.ts': [1, 0, 0],
+  // 797차: 모형에 든 도면을 찾거나 내지 못한 까닭
+  'src/app/modelsheets-ui.ts': [1, 0, 0],
   // 793차: PDF를 저장하지 못한 까닭
   'src/app/checkset-ui.ts': [1, 0, 0],
   // 792차: CSV를 읽지 못한 까닭, 낸 파일을 저장하지 못한 까닭

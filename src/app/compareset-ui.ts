@@ -10,7 +10,7 @@ import { type BatchFile, dropped, gather, unread } from './batchrun';
 import { compareWith } from './compare';
 import { getCompareVar, setCompareVars } from './compare-vars';
 import { KINDS } from './changewords';
-import { CompareSet, OUTCOMES, type Outcome, type PairRow, type PairSide, byChanges, byName, howText, kindCounts, notesOf, outcomeOf, pairSheet, pathOf, placeSheet, placesIn, wordsFor } from './compareset';
+import { CompareSet, OUTCOMES, type Outcome, type PairRow, type PairSide, byChanges, byName, howText, kindCounts, notesOf, outcomeOf, pairSheet, pathOf, placeSheet, placesIn, spaceText, wordsFor } from './compareset';
 import type { DocState } from './docstate';
 import { DRAWING_ACCEPT } from './drawingfiles';
 import { EngineClient } from './engine';
@@ -79,11 +79,11 @@ const spans = (list: readonly string[], gap = ', '): (HTMLElement | string)[] =>
 
 /** 줄의 결과를 글 조각들로 */
 function stateOf(r: PairRow): string[] {
-  if (r.state === 'reading') return ['비교 중…'];
+  if (r.state === 'reading') return [r.before && r.after ? '비교 중…' : '도면 번호를 읽는 중…'];
   const o = outcomeOf(r);
   if (o === 'changed') {
-    const { spaces, added, removed } = r.diff!;
-    return [`바뀐 곳 ${placesIn(r.diff)}`, ...[...kindCounts(r.diff!)].map(([k, n]) => `${uiText(KINDS[k])} ${n}`), ...(added.length ? [`${uiText('새 배치')} ${added.length}`] : []), ...(removed.length ? [`${uiText('지워진 배치')} ${removed.length}`] : []), ...(spaces.some((s) => s.whole) ? ['통째로 옮겨짐'] : [])];
+    const { spaces, added, removed, sheets } = r.diff!;
+    return [`바뀐 곳 ${placesIn(r.diff)}`, ...(sheets ? [`도면 ${spaces.filter((s) => s.sheet?.number || s.sheet?.name).filter((s) => s.rows.length).length + sheets.added.length + sheets.removed.length}장`] : []), ...[...kindCounts(r.diff!)].map(([k, n]) => `${uiText(KINDS[k])} ${n}`), ...(added.length ? [`${uiText('새 배치')} ${added.length}`] : []), ...(removed.length ? [`${uiText('지워진 배치')} ${removed.length}`] : []), ...(spaces.some((s) => s.whole) ? ['통째로 옮겨짐'] : [])];
   }
   if (o === 'failed') return [r.failure!.side === 'before' ? '앞 도면을 읽지 못함' : r.failure!.side === 'after' ? '뒤 도면을 읽지 못함' : '못 읽음'];
   return [OUTCOMES[o], ...(o === 'same' && r.diff!.unseen ? ['비교하지 않은 해치나 특성은 다름'] : [])];
@@ -167,7 +167,8 @@ export function openCompareSet(app: App): void {
     if (!st) return;
     d.opened.set(file, st);
     if (app.active !== st) app.activate(st);
-    if (before && after) await compareWith(app, st, before, !!set.what.hatch);
+    const spaces = r.diff?.spaces ?? [];
+    if (before && after) await compareWith(app, st, before, !!set.what.hatch, { spaces: [...new Set(spaces.map((s) => s.name))].flatMap((name) => ((places) => (places ? [{ name, places }] : []))(spaces.reduce((n, s) => n + (s.name === name ? s.rows.length : 0), 0))), whole: spaces[0]?.sheet ? null : spaces[0]?.whole });
   };
 
   /** 줄의 자세한 내용: 까닭, 짝 고르기, 바뀐 곳들 */
@@ -203,7 +204,7 @@ export function openCompareSet(app: App): void {
     const add = (): void => {
       for (const { s, x } of all.slice(shown, shown + PAGE)) {
         const { kind, name } = w.title(x);
-        ul.append(h('li', { translate: 'no' }, h('div', { class: 'at' }, [...(s.name ? [`${uiText('배치')} ${s.name}`] : []), kind].join(' · ')), `${name} · ${w.about(x)}`));
+        ul.append(h('li', { translate: 'no' }, h('div', { class: 'at' }, [...(s.name || s.sheet ? [spaceText(s, uiText)] : []), kind].join(' · ')), `${name} · ${w.about(x)}`));
       }
       shown = Math.min(all.length, shown + PAGE);
       more.hidden = shown >= all.length;
@@ -254,7 +255,7 @@ export function openCompareSet(app: App): void {
     for (const r of rows) paint(r);
     const want: Element[] = rows.map((r) => lines.get(r.id)!.li);
     if (!want.length) {
-      none.textContent = set.rows.length ? '이 결과의 도면이 없습니다.' : '앞 도면과 뒤 도면에 DWG · DXF 파일이나 폴더, ZIP을 넣으십시오. 이름으로 짝지어 비교합니다.';
+      none.textContent = set.rows.length ? '이 결과의 도면이 없습니다.' : '앞 도면과 뒤 도면에 DWG · DXF 파일이나 폴더, ZIP을 넣으십시오. 이름으로 짝짓고, 이름이 다르면 표제란의 도면 번호로 짝지어 비교합니다.';
       want.push(none);
     }
     // 이미 제자리면 두어 초점을 잃지 않게 한다
@@ -330,7 +331,7 @@ export function openCompareSet(app: App): void {
       s.clear.disabled = busy || !n;
     }
     const pairs = set.rows.filter((r) => r.before && r.after);
-    start.disabled = !pairs.some((r) => r.state !== 'done') && !set.stale(what());
+    start.disabled = !pairs.some((r) => r.state !== 'done') && !set.unnamed().length && !set.stale(what());
     hatch.box.disabled = props.box.disabled = busy;
     start.hidden = busy;
     stop.hidden = !busy;
@@ -371,7 +372,7 @@ export function openCompareSet(app: App): void {
   };
   set.onEnd = (stopped) => {
     const n = (o: Outcome): number => set.rows.filter((r) => outcomeOf(r) === o).length;
-    const said = [stopped ? '멈췄습니다. 그때까지의 결과는 남아 있습니다.' : `도면 ${set.finished}쌍을 비교했습니다.`, `${uiText(OUTCOMES.changed)} ${n('changed')} · ${uiText(OUTCOMES.same)} ${n('same')}`, ...(['moved', 'added', 'gone', 'failed'] as const).flatMap((o) => (n(o) ? [`${uiText(OUTCOMES[o])} ${n(o)}`] : []))];
+    const said = [stopped ? '멈췄습니다. 그때까지의 결과는 남아 있습니다.' : `도면 ${set.compared}쌍을 비교했습니다.`, `${uiText(OUTCOMES.changed)} ${n('changed')} · ${uiText(OUTCOMES.same)} ${n('same')}`, ...(['moved', 'added', 'gone', 'failed'] as const).flatMap((o) => (n(o) ? [`${uiText(OUTCOMES[o])} ${n(o)}`] : []))];
     status.replaceChildren(h('span', {}, said[0]!), ' ', h('span', { translate: 'no' }, said.slice(1).join(' · ')));
     // 창을 닫아 두었으면 명령행에 알린다
     if (!body.isConnected) app.cmd.print([uiText(said[0]!), said.slice(1).join(' · ')].join(' '), 'res');

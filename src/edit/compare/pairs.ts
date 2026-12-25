@@ -2,6 +2,7 @@
  * 앞 묶음과 뒤 묶음의 도면을 이름으로 짝짓기(791차). 화면과 파일을 모른다. AutoCAD에 같은 기능이 없어 모두 정한 것이다.
  *  1. 이름이 같은 것(대소문자 무시). 여러 폴더에 같은 이름이 있으면 안쪽 폴더가 많이 같은 것부터
  *  2. 남은 것은 판 번호 · 날짜 · 사본 표시를 뗀 이름이 같은 것(edit/util/filestem.ts). 짐작이다. 여럿이면 저마다 가장 나중 판끼리 짝짓는다
+ *  3. 그래도 남은 것은 표제란의 도면 번호가 같은 것(797차). 이것도 짐작이다
  * 짝이 없는 것은 새로 생긴 도면이거나 지워진 도면이다. 짐작한 짝은 그렇다고 말하고 사람이 바꾼다
  */
 import { stemsOf } from '../util/filestem';
@@ -12,8 +13,8 @@ export interface Named {
   folder: string;
 }
 
-/** 짝을 어떻게 알았는지. stem = 판 표시만 다르다, many = 그런 이름이 여럿이라 가장 나중 것을 골랐다, place = 같은 이름이 여럿인데 폴더로 정할 수 없었다 */
-export type Guess = 'stem' | 'many' | 'place';
+/** 짝을 어떻게 알았는지. stem = 판 표시만 다르다, many = 그런 이름이 여럿이라 가장 나중 것을 골랐다, place = 같은 이름이 여럿인데 폴더로 정할 수 없었다, number = 도면 번호가 같다 */
+export type Guess = 'stem' | 'many' | 'place' | 'number';
 export interface Paired {
   /** 묶음에서의 번호. 없으면 −1 */
   before: number;
@@ -88,4 +89,32 @@ export function pairFiles(before: readonly Named[], after: readonly Named[]): Pa
     }
   }
   return [...after.map((_, a): Paired => ({ before: mate.get(a)?.b ?? -1, after: a, ...(mate.get(a)?.guess ? { guess: mate.get(a)!.guess! } : {}) })), ...left.before.filter((b) => !used.has(b)).map((b): Paired => ({ before: b, after: -1 }))];
+}
+
+/** 번호를 견주는 글: 빈칸과 대소문자, 전각은 보지 않는다 */
+export const numberKey = (no: string): string => no.normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+
+/**
+ * 도면 번호가 같은 것끼리 [앞, 뒤]의 차례. 항목마다 번호가 여럿일 수 있다(도면 여러 장이 든 파일): 가장 많이 겹치는 것이 서로에게 하나뿐이고, 적은 쪽의 반 넘게 겹칠 때만
+ * 짝이다. 두 파일에 다 있는 번호처럼 어느 것인지 모르면 짝짓지 않는다. 일의 양: 번호마다 그 번호가 든 앞뒤 항목의 수의 곱
+ */
+export function pairNumbers(before: readonly (readonly string[])[], after: readonly (readonly string[])[]): [number, number][] {
+  const [olds, news] = [before, after].map((l) => l.map((n) => new Set(n.map(numberKey).filter(Boolean)))) as [Set<string>[], Set<string>[]];
+  const home = new Map<string, number[]>();
+  olds.forEach((set, i) => set.forEach((n) => home.set(n, [...(home.get(n) ?? []), i])));
+  const shared = new Map<string, number>();
+  news.forEach((set, a) => set.forEach((n) => home.get(n)?.forEach((b) => shared.set(`${b} ${a}`, (shared.get(`${b} ${a}`) ?? 0) + 1))));
+  const list = [...shared].map(([k, n]) => ((p) => ({ b: p[0]!, a: p[1]!, n }))(k.split(' ').map(Number))).filter(({ b, a, n }) => n * 2 > Math.min(olds[b]!.size, news[a]!.size));
+  const top = (side: 'a' | 'b'): Map<number, { n: number; times: number }> => {
+    const out = new Map<number, { n: number; times: number }>();
+    for (const x of list) {
+      const had = out.get(x[side]);
+      if (!had || x.n > had.n) out.set(x[side], { n: x.n, times: 1 });
+      else if (x.n === had.n) had.times++;
+    }
+    return out;
+  };
+  const [ta, tb] = [top('a'), top('b')];
+  const only = (t: { n: number; times: number }, n: number): boolean => t.n === n && t.times === 1;
+  return list.filter(({ b, a, n }) => only(ta.get(a)!, n) && only(tb.get(b)!, n)).map(({ b, a }) => [b, a]);
 }

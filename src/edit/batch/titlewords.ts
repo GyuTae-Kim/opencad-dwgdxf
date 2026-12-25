@@ -72,6 +72,8 @@ export function tagOf(s: string): string {
 
 // --- 값의 꼴 ------------------------------------------------------------------------
 
+/** 옆에 붙은 회사 칸의 전화번호: 어느 칸의 값도 아니다(797차). 「전화 배선도」는 번호가 아니다 */
+const PHONE = /^\s*(?:TEL|FAX|전화|팩스|電話|电话|传真)\s*[.:\uff1a]?\s*[+(]?\d{2,4}[)\s.-]+\d{3,4}[\s.-]+\d{4}/i;
 const NO_SCALE = /^(?:none|n\.?\/?a\.?|n\.?t\.?s\.?|not to scale|as (?:shown|noted|indicated)|varies|-+|없음|표기|도면\s*참조|도시|각도면\s*참조|なし|図示|如图|見圖|见图|ohne|o\.?\s?m\.?)$/i;
 const SCALE = /\d\s*[:/\uff1a\uff0f=]\s*\d|^\d+(?:\.\d+)?%?$|"\s*=\s*\d/;
 const DATE = /^\D{0,12}\d[\d\s./\-,'’年月日년월일]*\D{0,9}\d{0,4}\D{0,3}$/;
@@ -79,6 +81,7 @@ const DATE = /^\D{0,12}\d[\d\s./\-,'’年月日년월일]*\D{0,9}\d{0,4}\D{0,3}
 export function fits(role: LabelRole, v: string): boolean {
   const lines = v.split('\n').length;
   if (/^[-–—.\s]*$/.test(v)) return true;
+  if (PHONE.test(v)) return false;
   if (role === 'scale') return v.length <= 80 && v.split('\n').some((l) => SCALE.test(l) || NO_SCALE.test(l.trim()));
   if (role === 'date') return lines === 1 && v.length <= 30 && DATE.test(v.trim());
   if (role === 'number') return lines <= 2 && v.length <= 40 && /\d/.test(v) && !/[.。]\s/.test(v);

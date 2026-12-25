@@ -8,7 +8,8 @@ import { ensureXrefScenes } from './refs';
 import { MODEL_SPACE, type PlotSettings as PageSetup, tableKey } from '../core/model';
 import type { PlotStyle } from '../render/styles';
 import type { DocState } from './docstate';
-import { type LayoutPlotView, type Page, type PageOptions, layoutPage, modelPage } from './export';
+import { type LayoutPlotView, type Page, type PageOptions, framePage, layoutPage, modelPage } from './export';
+import type { ModelSheet } from '../edit/batch/modelsheets';
 import { type PaperInfo, paperInfo } from './scene';
 import { ctbByName } from './ctblib';
 import { PAPERS, marginsOn, paperOf, plotOffset, plotViewRect, setupScale, usedStyleSheet } from './papers';
@@ -272,6 +273,14 @@ export async function layoutSheet(app: PlotHost, st: DocState, key: string, unit
   // 거꾸로 놓은(DXF 73 = 2 · 3) 배치는 PLOT처럼 쪽을 돌린다(759차 — 전에는 게시와 PDF 변환이 바로 냈다)
   if (page && (st.layoutFor(space)?.plot.rotation ?? 0) & 2) turnPage(page);
   return page;
+}
+
+/** 모형에 든 도면마다 한 쪽(797차): 테두리를 바로 세워 그 용지의 가운데에 그 축척으로 놓는다 */
+export async function sheetPages(app: PlotHost, st: DocState, sheets: readonly ModelSheet[], unitsPerMm: number, opt: PageOptions): Promise<Page[]> {
+  await app.edits.flush(st);
+  await app.ensureScene(st, MODEL_SPACE);
+  await ensureXrefScenes(st, MODEL_SPACE);
+  return sheets.flatMap(({ corners: [a, , c], w, h, turn, paper, per }) => framePage(st, { cx: (a.x + c.x) / 2, cy: (a.y + c.y) / 2, w, h, turn }, paper.w * unitsPerMm, paper.h * unitsPerMm, unitsPerMm / per, unitsPerMm, opt) ?? []);
 }
 
 /** 설정대로 쪽들을 그린다(장면이 없으면 그려 온다). 간격띄우기·스탬프·매수와 한 쪽의 거꾸로는 plot.ts plotPages가 덧댄다. drew는 쪽 하나를 그릴 때마다(진행 — 716차) */

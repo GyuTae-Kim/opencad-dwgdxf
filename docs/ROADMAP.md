@@ -88,7 +88,7 @@
   해치 레코드의 패턴 선이 기본 레코드와 같은 것(축척 배율 비와 맞지 않는 것)이 새로 읽은 비기본 레코드 36개 중 34개, 전부터 읽던 48개 중 12개다. 이 앱은 레코드 선을 그대로 그린다 —
   AutoCAD 뷰 레코드(HATCHVIEW)도 그 뷰포트 축척과 같은 것 120개 중 116개가 같은 축척 레코드 선이지만, AutoCAD가 그 축척으로 볼 때 다시 계산하는지는 AutoCAD에서 열어 봐야 안다.
   HATCHVIEW 모음: 실물은 뷰가 축척 레코드보다 많은 해치가 67개 중 59개, 뷰 239개 중 141개가 뷰포트 핸들(330)을 가리키는데, 이 앱은 편집 뒤 축척 레코드마다 하나(330 = 0)로 다시 만든다)
-- [x] 도면 비교(COMPARE: 색·구름형 리비전·가져오기·스냅샷 내보내기) — 시작점·방향, 끄거나 동결한 도면층, 같은 이름의 다른 블록은 762차, 바뀐 것 목록(COMPARELIST)은 785차, 도면에 넣는 표와 번호는 786차, 화면의 번호와 앞 도면만 보기는 788차, 번호를 눌러 그 줄로 가기는 789차, 여러 도면을 한꺼번에(COMPARESET)는 791차, 글과 자리가 함께 바뀐 문자를 한 줄로는 795차
+- [x] 도면 비교(COMPARE: 색·구름형 리비전·가져오기·스냅샷 내보내기) — 시작점·방향, 끄거나 동결한 도면층, 같은 이름의 다른 블록은 762차, 바뀐 것 목록(COMPARELIST)은 785차, 도면에 넣는 표와 번호는 786차, 화면의 번호와 앞 도면만 보기는 788차, 번호를 눌러 그 줄로 가기는 789차, 여러 도면을 한꺼번에(COMPARESET)는 791차, 배치의 구름과 한 모형에 든 도면마다는 797차, 글과 자리가 함께 바뀐 문자를 한 줄로는 795차
 - [x] 외부 참조 비교(XCOMPARE: 다시 불러온 외부 참조의 이전·지금 버전, 모형 공간 최상위 참조) — 바뀐 것 목록 · 표 · 번호는 786차, 참조 안의 것을 가리지 않는 번호는 788차
 - [x] 참조 제자리 편집(REFEDIT·REFSET·REFCLOSE), 전자 전송(ETRANSMIT)
 - [x] 도면층 탐색·복사·변환(LAYWALK·COPYTOLAYER·LAYTRANS), CAD 표준(STANDARDS·CHECKSTANDARDS), 디자인센터(ADCENTER)
@@ -1697,12 +1697,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 한 모형에 든 도면들을 테두리마다 한 장으로(MODELSHEETS, 797차 — 리드가 정함):
+  테두리와 용지를 찾는 것은 `src/edit/batch/modelsheets.ts`의 `findSheets`(네모를 찾는 셈은 `titleplane.ts`의 `Plane.frames` · `divided` · `snapped`), 도면마다 드는 것을 가리고 나누고 배치를 만드는 것은 `sheetcut.ts`의 `piecesOf` · `cutSheet` · `addSheetLayouts`, 다시 읽어 견주기는 `checkCut`(객체는 `packcheck.ts`, 그림은 `inkIn`) · `checkLayouts`. 차례는 `sheetwork.ts`의 `SheetWork`가 묶고 워커가 도면마다 하나를 쥠: 도면을 고치면 버리고 `stale`로 답함.
+  창은 `src/app/modelsheets-ui.ts`, 쪽은 `plotpages.ts`의 `sheetPages`와 `export.ts`의 `framePage`, 용지에 맞추는 셈은 `sheetpaper.ts`의 `onPaper`. 여러 도면의 PDF는 출력 범위 `sheets`(`convert/pdf-make.ts`).
+  테두리로 볼 까닭을 더할 때는 `Picker.score`에. 용지에 맞는지의 어긋남(`EXACT`)을 넓히지 말 것: 묶음 상자가 어쩌다 어느 용지의 어느 축척과 맞음(이번에 그랬음).
+  표제란의 줄에는 몇째 테두리인지(`TitleRow.sheet`)가 있고 `titles.ts`의 `guessTitles`와 `checkset.ts`의 `guessed`가 봄. 태그의 말은 `titletags.ts`.
+  여러 도면 비교에서 테두리마다 견주기는 `compare/diff.ts`의 `compareSheets` · `pairSheets`, 배치를 연 비교는 `compare-session.ts`의 `space`와 `view.ts`의 `paperLook`, 뷰포트의 바뀜은 `compare/viewdiff.ts`. 되풀이는 `tests/modelsheets797.test.ts` · `tests/app/modelsheets797.test.ts` · `tests/app/comparelist785.test.ts` · `tests/app/compareset791.test.ts`가 막음.
+  남은 것(다음 후보): 네모로 직접 집어 테두리를 더하기, 도면마다 용지를 따로 고르기, 나눈 파일에 그룹을 옮기기, 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 세는 규칙을 저장해 다시 쓰기, 베껴 넣은 배경, 실제 도면으로 견주기.
 - [x] 글로 적은 표제란 읽기(796차 — 리드가 정함):
   칸의 이름을 알아보는 말은 `src/edit/batch/titlewords.ts`, 글과 선을 모으고 칸 · 옆 칸 · 테두리를 찾는 것은 `titleplane.ts`, 값을 고르고 도면마다 나누는 것은 `drawntitle.ts`의 `Reader` · `split` · `rowOf`. `titles.ts`의 `readTitles`가 속성으로 읽은 줄 뒤에 붙이므로, 표제란을 읽는 창은 모두 함께 씀.
   줄의 블록 이름은 `job.ts`의 `DRAWN`이고 칸에는 뜻(`role`)이 있음. 도면마다 이름의 말이 달라도 같은 칸으로 보는 것은 `checkset.ts`의 `cellFor`. 글이 여럿인 칸의 자리는 `job.ts`의 `expandCell`이 풂.
   사람이 찍은 자리표는 `src/app/titlemaps.ts`(이 브라우저와 파일), 찍는 창은 `titlepick-ui.ts`, 도면에 맞는지 보고 읽는 것은 `drawntitle.ts`의 `mapped`. 엔진이 요청마다 함께 보냄(`engine.ts`의 `mapsNow`).
   새 말을 더할 때는 `titlewords.ts`의 `LABELS`에. 뜻이 넓은 말(번호 · 명칭)은 `list`에 두어 값으로 넣지 않게만 할 것. 되풀이는 `tests/drawntitle796.test.ts` · `tests/drawnset796.test.ts` · `tests/app/titlepick796.test.ts`가 막음.
-  남은 것(다음 후보): 모형 하나에 든 도면들을 테두리마다 한 쪽씩 인쇄하기, 비교에서 도면 번호로 짝짓기, 이름과 틀이 외부 참조에 있는 표제란, 실제 도면으로 견주기, 배치에서 바뀐 것을 구름으로, 세는 규칙을 저장해 다시 쓰기, 틀이 선으로 된 범례, 베껴 넣은 배경.
+  남은 것(다음 후보): 모형 하나에 든 도면들을 테두리마다 한 쪽씩 인쇄하기, 비교에서 도면 번호로 짝짓기, 이름과 틀이 외부 참조에 있는 표제란, 실제 도면으로 견주기, 배치에서 바뀐 것을 구름으로, 세는 규칙을 저장해 다시 쓰기, 틀이 선으로 된 범례, 베껴 넣은 배경. (797차 덧말: 테두리마다 인쇄 · 도면 번호로 짝짓기 · 배치의 구름은 풀림. 축척이 섞인 모형에서 표제란 하나를 놓치던 것도 고침 — 칸을 기억하는 열쇠에 글자 높이를 넣음)
 - [x] 도면을 바깥에 보낼 묶음 만들기(SENDSET, 795차 — 리드가 정함):
   도면 하나에서 드는 것을 읽고(`readNeeds`) 결합 · 지우기 · 경로 바꾸기를 하는 것은 `src/edit/batch/pack.ts`(워커의 `needs` · `pack`), 다시 읽어 견주기는 `packcheck.ts`. 결합하는 셈(`refedit/bind.ts`)을 쓰지 않고, 참조가 놓인 법은 처음 도면과, 묶어 만든 블록의 속은 참조 파일의 모형과 견줌.
   어느 파일이 어느 참조인지 · 새 이름 · 겹침 · 새 경로 · 목록은 `src/app/sendset.ts`의 `plan` · `job` · `sheet`: 고르기를 바꾸면 다시 읽지 않고 이것만 다시 함. 창은 `sendset-ui.ts`, PDF에 그릴 그림을 빌려주는 것은 `sendpdf.ts`.

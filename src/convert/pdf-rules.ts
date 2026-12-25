@@ -12,7 +12,8 @@ import { isInnerText } from '../app/filetext';
 import { type OpenErrorInfo, isMemoryFailure, openErrorInfo } from '../app/openerror';
 import { type Failure, convertFailure } from './rules';
 
-export type PdfRange = 'layouts' | 'model';
+/** sheets = 모형에 늘어놓은 도면의 테두리마다 한 쪽(797차) */
+export type PdfRange = 'layouts' | 'model' | 'sheets';
 export type PdfColor = 'drawing' | 'mono';
 
 export interface PdfTarget {
@@ -25,16 +26,16 @@ export const DEFAULT_PDF: PdfTarget = { range: 'layouts', color: 'drawing' };
 
 /** 고르기 단추 값 → 설정(모르는 값은 처음 값) */
 export function pdfTarget(range: string | undefined, color: string | undefined): PdfTarget {
-  return { range: range === 'model' ? 'model' : 'layouts', color: color === 'mono' ? 'mono' : 'drawing' };
+  return { range: range === 'model' || range === 'sheets' ? range : 'layouts', color: color === 'mono' ? 'mono' : 'drawing' };
 }
 
 /** 보이는 이름(결과 칸 제목 — 사전에 있는 원문) */
-export const RANGE_LABEL: Readonly<Record<PdfRange, string>> = { layouts: '배치 모두', model: '모형 범위' };
+export const RANGE_LABEL: Readonly<Record<PdfRange, string>> = { layouts: '배치 모두', model: '모형 범위', sheets: '모형의 테두리마다' };
 export const COLOR_LABEL: Readonly<Record<PdfColor, string>> = { drawing: '도면 설정 그대로', mono: '흑백' };
 
 /** 「모두 ZIP으로 받기」 파일 이름(DWG-PDF.zip·DWG-PDF-model-mono.zip) */
 export function pdfZipName(t: PdfTarget): string {
-  return `DWG-PDF${t.range === 'model' ? '-model' : ''}${t.color === 'mono' ? '-mono' : ''}.zip`;
+  return `DWG-PDF${t.range === 'layouts' ? '' : `-${t.range}`}${t.color === 'mono' ? '-mono' : ''}.zip`;
 }
 
 /**
@@ -49,6 +50,9 @@ export function modelPaper(metric: boolean, bounds: { minX: number; minY: number
 
 /** 그린 것과 다를 수 있는 것을 알리는 글(결과 줄 아래 — 사전에 있는 원문) */
 export const NOTE_FALLBACK = '그림이 있는 배치가 없어 모형 범위로 만들었습니다.';
+export const NOTE_NO_FRAME = '모형에서 도면의 테두리를 찾지 못해 모형 범위로 만들었습니다.';
+export const NOTE_ASK = '표나 상세의 네모일 수도 있는 것은 넣지 않았습니다. 넣으려면 도면을 열어 「모형에 든 도면」에서 고르십시오.';
+export const NOTE_BARE = '표제란은 있으나 테두리를 찾지 못한 도면이 있어 넣지 않았습니다.';
 export const NOTE_XREF = '외부 참조(XREF) 도면은 PDF에 넣지 않았습니다. 함께 넣으려면 도면 편집기에서 연결한 뒤 출력하세요.';
 export const NOTE_IMAGE = '래스터 이미지·PDF 참고는 파일이 도면 밖에 있어 자리(테두리)만 그렸습니다.';
 export const NOTE_FONT = '글꼴을 받지 못해 일부 문자를 대체 글꼴로 그렸습니다.';

@@ -10,6 +10,7 @@ import type { DrawingFacts, Spot, TitleFact } from '../edit/check/facts';
 import type { ExtractResult } from '../edit/extract';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import { DRAWN } from '../edit/batch/job';
+import { NUMBERS, SCALES, guess, scaleText, scalesIn } from '../edit/batch/titletags';
 import { tableKey } from '../core/model';
 import { type Failure, convertFailure } from '../convert/rules';
 import { type BatchFile, unread } from './batchrun';
@@ -84,6 +85,8 @@ export const ASSUMED = shxNames(
   'monotxt complex italic romans romand romanc romant italicc italict scripts scriptc greeks greekc gothice gothicg gothici cyrillic cyriltlc syastro symap symath symeteo symusic isocp isocp2 isocp3 isoct isoct2 isoct3 gdt amgdt gbenor gbeitc special ltypeshp',
 );
 
+export { NUMBERS, SCALES, guess, scaleText, scalesIn };
+
 export const pathOf = (f: CheckFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
 
 /** 표제란의 줄 하나 */
@@ -92,34 +95,19 @@ export interface TitleLine {
   title: TitleFact;
 }
 
-const bare = (tag: string): string => tag.replace(/[\s_.\-]/g, '').toUpperCase();
-/** 도면 번호로 볼 태그: 앞의 것이 먼저다. 개정 번호 · 공사 번호는 아니다 */
-export const NUMBERS = [/^(?:도면|시트)번호$|^도번$|^(?:DWG|DRAWING|SHEET|DRG)(?:NO|NUM|NUMBER)$|^(?:図面|図)番号?$|^[图圖]号?$|^[图圖][号號]$|^(?:ZEICHNUNGS?|PLAN|BLATT)(?:NR|NUMMER)$/, /^(?:NO|NR|NUMBER|번호|番号|编号|編號|SHEET|BLATT)$/];
-export const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
-export const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bare(t))))[0] ?? '';
-
 /** 글로 적은 표제란에서 그 뜻의 칸의 이름. 태그의 규칙에 없는 말일 수 있다 */
 export const roleTag = (rows: readonly TitleRow[], role: NonNullable<TitleCell['role']>): string => rows.flatMap((r) => (r.drawn ? r.cells.filter((c) => c.role === role) : []))[0]?.tag ?? '';
 /** 그 태그의 칸. 글로 적은 표제란은 도면마다 이름의 말이 다를 수 있어, 없으면 뜻이 같은 칸이다 */
 export const cellFor = (row: TitleRow, tag: string, role: NonNullable<TitleCell['role']>): TitleCell | undefined => row.cells.find((c) => c.tag === tag) ?? (row.drawn ? row.cells.find((c) => c.role === role) : undefined);
 
-/** 칸의 글에서 축척의 분모들. 1/100 · 1:100 · A1 1/100 A3 1/200 · 1/4"=1'-0". 수가 없으면 빈 목록 */
-export function scalesIn(text: string): number[] {
-  const out: number[] = [];
-  // 「A1:1/100」의 앞은 용지의 이름이다
-  const rest = text.replace(/(^|[^A-Za-z])[A-E]\d\s*[:=\uff1a-]?\s*(?=\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)/gi, '$1 ').replace(/(\d+(?:\s+\d+\/\d+|\/\d+)?)\s*"\s*=\s*(\d+)\s*'(?:\s*-?\s*(\d+)\s*")?/g, (_, paper: string, ft: string, inch?: string) => {
-    const v = paper.split(/\s+/).reduce((s, x) => s + ((a) => (a.length > 1 ? Number(a[0]) / Number(a[1]) : Number(a[0])))(x.split('/')), 0);
-    if (v > 0) out.push((Number(ft) * 12 + Number(inch ?? 0)) / v);
-    return ' ';
-  });
-  for (const m of rest.matchAll(/(\d+(?:\.\d+)?)\s*[:/\uff1a\uff0f]\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/g)) {
-    const d = Number(m[2]!.replace(/,/g, '')) / Number(m[1]);
-    if (d > 0 && Number.isFinite(d)) out.push(d);
-  }
-  return out;
+/** 도면마다 표제란에 적힌 번호들. sheets = 도면마다의 줄. 어느 블록이 표제란이고 어느 칸이 번호인지는 함께 짐작한다(797차) */
+export function numbersOf(sheets: readonly (readonly TitleRow[])[]): string[][] {
+  const picked = guessed(sheets);
+  const own = sheets.map((rows) => rows.filter((r) => picked.has(tableKey(r.block))));
+  const all = own.flat();
+  const tag = guess([...new Set(all.flatMap((r) => r.cells.map((c) => c.tag)))], NUMBERS) || roleTag(all, 'number');
+  return own.map((rows) => (tag ? [...new Set(rows.flatMap((r) => ((v) => (v && !HOLLOW.test(v) ? [v] : []))(same(cellFor(r, tag, 'number')?.value ?? ''))))] : []));
 }
-/** 분모를 글로: 100이면 1/100, 0.5면 2/1 */
-export const scaleText = (d: number): string => ((s) => (d >= 1 ? `1/${s(d)}` : `${s(1 / d)}/1`))((v: number) => String(+v.toPrecision(6)));
 
 /** 필드가 값을 찾지 못해 남는 글 */
 const HOLLOW = /^(?:-{4,}|#{4,})$/;
@@ -172,7 +160,7 @@ export function guessed(sheets: readonly (readonly TitleRow[])[]): Set<string> {
         at.set(k, new Map());
         tags.set(k, new Set());
       }
-      const place = `${i}\u0000${r.place}`;
+      const place = `${i}\u0000${r.place}\u0000${r.sheet ?? ''}`;
       at.get(k)!.set(place, (at.get(k)!.get(place) ?? 0) + 1);
       for (const c of r.cells) tags.get(k)!.add(c.tag);
     }
@@ -389,7 +377,7 @@ export class CheckSet {
     const { number, scale } = this.roles();
     const many = new Map<CheckFile, number>();
     for (const l of lines) many.set(l.file, (many.get(l.file) ?? 0) + 1);
-    const label = (l: TitleLine): string => pathOf(l.file) + (many.get(l.file)! > 1 ? ` (${l.title.row.place || 'Model'})` : '');
+    const label = (l: TitleLine): string => pathOf(l.file) + (many.get(l.file)! > 1 ? ` (${l.title.row.place || ['Model', ...((n) => (n === undefined ? [] : [`#${n + 1}`]))(l.title.row.sheet ?? l.title.row.drawn?.sheet)].join(' ')})` : '');
     /** 그 태그의 칸들. 숨긴 속성은 도면에 나오지 않으니 뺀다 */
     const cells = (tag: string) => lines.flatMap((l) => l.title.row.cells.flatMap((c, i) => (asTag(l.title.row, c) === tag && !c.hidden ? [{ l, c, v: same(c.value), spot: { ...l.title.spot, boxes: l.title.at[i] ? [l.title.at[i]!] : l.title.spot.boxes } as Spot }] : [])));
     // 도면마다 말이 다른 글로 적은 칸(도면번호 · DWG NO)도 같은 뜻이면 한 칸으로 본다

@@ -156,7 +156,8 @@ class Reader {
 
   /** 칸에 든 것: 그 칸을 저도 제 칸으로 보는 글만(큰 칸 안의 작은 칸에 든 글은 뺀다) */
   content(c: Rect, h: number): Content {
-    const key = c.map((v) => Math.round(v / (h * 0.05))).join();
+    // 글자 높이도 열쇠에 든다(797차): 축척이 다른 도면이 섞이면 다른 칸이 같은 열쇠가 되어 표제란 하나를 통째로 놓쳤다
+    const key = `${h} ${c.map((v) => Math.round(v / (h * 0.05))).join()}`;
     let k = this.contents.get(key);
     if (k) return k;
     k = { labels: [], plain: [], dead: false };
@@ -308,7 +309,7 @@ class Reader {
 
   /** 이름의 칸들이 옆으로 늘어선 줄 */
   private rowAt(c: Rect, q: number, h: number): { row: Rect; roles: LabelRole[]; n: number } {
-    const key = `${q} ${c.map((v) => Math.round(v / (h * 0.05))).join()}`;
+    const key = `${q} ${h} ${c.map((v) => Math.round(v / (h * 0.05))).join()}`;
     let had = this.rows.get(key);
     if (had) return had;
     const roles = this.content(c, h).labels.map((x) => x.l.role);

@@ -14,7 +14,9 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { BatchReport, DrawingFile, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, TitleReport, ToWorker, WriteWarning } from './protocol';
+import type { BatchReport, DrawingFile, FineBuild, FromWorker, LinkedRefs, PreviewView, SaveFormat, SceneMessage, SheetFile, TitleReport, ToWorker, WriteWarning } from './protocol';
+import type { SheetWork } from '../edit/batch/sheetwork';
+import type { SheetSide, SheetSides } from '../edit/compare/diff';
 import type { TitleMap } from '../edit/batch/drawntitle';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import { sameFormatAs } from '../io/sameformat';
@@ -50,6 +52,8 @@ const hiddenByDoc = new Map<number, ReadonlySet<string>>();
 const outOfSync = new Set<number>();
 /** 문서별로 이번 세션에 지운 치수의 *D 블록 열쇠와 치수 핸들(114·115차 — 저장할 때 아무도 쓰지 않는 블록과 지운 치수가 소유한 객체를 뺀다, edit/dim/savedrop.ts) */
 const erasedDims = new Map<number, { blocks: Set<string>; dims: Set<string> }>();
+/** 문서별로 모형에서 찾은 도면들(797차). 도면을 고치면 잊는다 */
+const sheetWorks = new Map<number, SheetWork>();
 const OUT_OF_SYNC = '도면 처리 모듈의 문서를 다시 맞추는 중입니다. 잠시 뒤 다시 저장하십시오.';
 
 function makeScene(
@@ -84,9 +88,9 @@ function makeScene(
 }
 
 /** 워커에 남기지 않는 도면의 장면(견준 도면을 종이에 놓을 때 — 791차) */
-function drawSpace(doc: CadDocument, space: string, hidden?: ReadonlySet<string>): SceneMessage {
+function drawSpace(doc: CadDocument, space: string, hidden?: ReadonlySet<string>, tolerance?: number): SceneMessage {
   const t0 = performance.now();
-  return packed(buildSpace(doc, space, { text, hidden, packBoxes: true }), t0);
+  return packed(buildSpace(doc, space, { text, hidden, tolerance, packBoxes: true }), t0);
 }
 
 /** 그린 장면을 보낼 꼴로 */
@@ -138,6 +142,8 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   // 열기·받기가 만든 문서 — 장면·문서를 다 보내기 전에 실패하면 catch가 목록에서 지운다(368차: 메인은 그 docId를 모르거나 오류로 버려 닫지 못하고,
   // 큰 도면이면 수백 MB가 탭을 닫을 때까지 남았다). 문서를 다 보낸 뒤에는 끝 진행 알림(수·글)만 남아 던질 줄이 없다
   let made: number | undefined;
+  // 고치거나 숨기거나 닫은 도면에서 찾아 둔 것은 맞지 않는다
+  if ('docId' in msg && /^(?:edit|editEncoded|replace|close|hide)$/.test(msg.type)) sheetWorks.delete(msg.docId);
   try {
     switch (msg.type) {
       case 'init':
@@ -350,12 +356,12 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const s = settingsFrom((name) => normalizeStored(compareVar(name)!, (hatch && name === 'COMPAREHATCH' ? '1' : docVar(now, name)) ?? (name === 'COMPAREPROPS' ? String(props) : null)));
         if (!sheet) {
           const { diffDrawings } = await import('../edit/compare/diff');
-          post({ type: 'diffed', id, diff: await diffDrawings(old, now, s) });
+          post({ type: 'diffed', id, diff: await diffDrawings(old, now, s, await sidesOf(old, now)) });
           break;
         }
         const { diffSheets } = await import('../edit/compare/diffsheet');
         for (const doc of [old, now]) await drawingFonts(doc, '0123456789');
-        const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace);
+        const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace, await sidesOf(old, now));
         post({ type: 'sheets', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
         break;
       }
@@ -441,6 +447,69 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'paper', id: msg.id, scene, pages }, sceneTransfer(scene));
         break;
       }
+      case 'modelsheets': {
+        const doc = docs.get(msg.docId);
+        if (!doc) throw new Error('문서가 없습니다');
+        await newFonts(doc);
+        const { SheetWork } = await import('../edit/batch/sheetwork');
+        const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance), linked(msg.refs), msg.maps);
+        // 찾는 사이 고쳤으면 두지 않는다(워커는 한 번에 하나씩 하지만 글꼴을 기다리는 동안 다른 것이 들어온다)
+        if (docs.get(msg.docId) === doc) sheetWorks.set(msg.docId, work);
+        post({ type: 'modelsheets', id: msg.id, found: work.found });
+        break;
+      }
+      case 'sheetparts': {
+        const { id, docId, picked } = msg;
+        const work = sheetWorks.get(docId);
+        if (!work) {
+          post({ type: 'error', id, code: 'stale', message: '' });
+          break;
+        }
+        const p = work.pieces(picked.map((i) => work.found.sheets[i]!));
+        post({ type: 'sheetparts', id, parts: { sheets: p.own.map((o, i) => ({ n: o.size, over: p.over[i]!, shared: p.shared[i]! })), outside: p.outside.length, blind: p.blind.length } });
+        break;
+      }
+      case 'sheetcut':
+      case 'sheetlayouts': {
+        const { id, docId, picked, target } = msg;
+        const [doc, work] = [docs.get(docId), sheetWorks.get(docId)];
+        if (!doc || !work) {
+          post({ type: 'error', id, code: 'stale', message: '' });
+          break;
+        }
+        const sheets = picked.map((i) => work.found.sheets[i]!);
+        const source = sourceOf(doc);
+        const to = target === 'same' ? (sameFormatAs(doc) ?? { format: 'dwg' as const, version: 'AC1032' }) : target;
+        try {
+          let out: { data: ArrayBuffer; warnings: WriteWarning[] };
+          let report: SheetFile;
+          const write = async (d: CadDocument) => {
+            await columnFonts(d, to.version);
+            return writeFile(d, to.format, to.version, to.binary);
+          };
+          const read = (data: ArrayBuffer): CadDocument => readCadFile(new Uint8Array(data), `a.${to.format}`);
+          if (msg.type === 'sheetcut') {
+            const cut = work.cut(sheets, msg.n);
+            out = await write(cut.doc);
+            const r = await work.check(cut, read(out.data), out.warnings, sheets[msg.n]!);
+            report = { source, wrote: to, warnings: out.warnings, skipped: cut.skipped, ...(r.extra.length || r.other || r.picture ? { refused: { why: 'differs', ...r } } : {}) };
+          } else {
+            const { addSheetLayouts, checkLayouts } = await import('../edit/batch/sheetcut');
+            const { onPaper } = await import('../edit/batch/sheetpaper');
+            const all = structuredClone(doc);
+            const placed = sheets.map((s) => onPaper(s, msg.paper));
+            const { names, dashes } = addSheetLayouts(all, placed, msg.names);
+            out = await write(all);
+            const r = await checkLayouts(doc, read(out.data), placed, names, out.warnings);
+            report = { source, wrote: to, warnings: out.warnings, skipped: 0, names, dashes, ...(r.extra.length || r.other ? { refused: { why: 'differs', ...r } } : {}) };
+          }
+          if (report.refused) post({ type: 'sheetcut', id, data: null, report: { ...report, wrote: null } });
+          else post({ type: 'sheetcut', id, data: out.data, report }, [out.data]);
+        } catch (e) {
+          post({ type: 'error', id, code: 'write', message: e instanceof Error ? e.message : String(e) });
+        }
+        break;
+      }
       case 'build': {
         if (docs.has(msg.docId)) await newFonts(docs.get(msg.docId)!);
         const doc = docs.get(msg.docId);
@@ -479,6 +548,33 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
   }
   const data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) as ArrayBuffer;
   return { data, warnings: plainWarnings(r.warnings) };
+}
+
+/** 두 도면의 모형에 도면이 여럿이면 테두리마다 드는 것(797차). 한 장뿐이거나 번호를 읽지 못한 것이 반이 넘으면 모형을 통째로 견준다 */
+async function sidesOf(old: CadDocument, now: CadDocument): Promise<SheetSides | null> {
+  const { SheetWork } = await import('../edit/batch/sheetwork');
+  const find = (doc: CadDocument) => {
+    const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance));
+    const list = work.found.sheets.filter((s) => s.sure);
+    return list.length && list.filter((s) => s.number).length * 2 >= list.length ? { work, list } : null;
+  };
+  const after = find(now);
+  const before = after && find(old);
+  // 드는 것을 가리려면 모형을 그려야 한다: 도면이 여럿일 때만
+  if (!before || !after || Math.max(before.list.length, after.list.length) < 2) return null;
+  const side = ({ work, list }: NonNullable<ReturnType<typeof find>>): SheetSide => {
+    const { own, outside } = work.pieces(list);
+    return { list: list.map(({ number, name, corners }, i) => ({ number, name, corners, keep: own[i]! })), rest: new Set(outside) };
+  };
+  return { before: side(before), after: side(after) };
+}
+
+/** 이은 외부 참조의 문서들. 닫힌 것이 있으면 그것만 빼고 */
+function linked(refs?: LinkedRefs) {
+  if (!refs?.links.length) return null;
+  const list = refs.docs.map((d) => docs.get(d));
+  // 없는 문서의 자리는 빈 채로 둔다: 차례가 번호다
+  return { docs: list as CadDocument[], links: refs.links.filter((l) => !!list[l.ref - 1] && (!l.host || !!list[l.host - 1])) };
 }
 
 const sourceOf = (doc: CadDocument) => ({ format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary }) as const;
