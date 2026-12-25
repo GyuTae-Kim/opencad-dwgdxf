@@ -87,6 +87,8 @@ export class LayerQtyPanel {
   private body!: HTMLElement;
   private rows!: HTMLTableSectionElement;
   private notes!: HTMLDetailsElement;
+  private put!: HTMLButtonElement;
+  private late!: HTMLElement;
   private csv!: HTMLButtonElement;
   private redo!: HTMLButtonElement;
   private fold!: HTMLButtonElement;
@@ -112,19 +114,22 @@ export class LayerQtyPanel {
     this.redo = h('button', { type: 'button', title: '다시 세기', 'aria-label': '다시 세기', html: icon('redo'), onclick: () => this.recount() });
     this.set = h('div', { class: 'lq-set' }, this.scope, this.unit, this.redo);
     this.csv = h('button', { type: 'button', class: 'csv', onclick: () => this.again((t) => (this.all.saveCsv(t), toast('CSV 파일을 내려받았습니다.'))) }, 'CSV 저장');
+    this.put = h('button', { type: 'button', title: '표 넣기', 'aria-label': '표 넣기', html: icon('table'), onclick: () => void this.app.run('LAYERQTY', 'T') });
     this.sum = h('div', { class: 'lq-sum', role: 'status' });
     this.old = h('div', { class: 'lq-old', hidden: true }, '도면이 바뀌어 묵은 값입니다. 다시 세십시오.');
     this.twin = h('div', { class: 'lq-twin', hidden: true });
+    this.late = h('div', { class: 'lq-twin', hidden: true }, '도면에 넣은 표가 지금 목록과 다릅니다.', ' ', h('button', { type: 'button', onclick: () => void this.app.run('LAYERQTY', 'S') }, '지금 목록에 맞추기'));
     this.rows = h('tbody', {});
     this.body = h('div', { class: 'lq-scroll' }, h('table', { class: 'lq-table' }, h('thead', {}, h('tr', {}, ...['도면층', '길이', '면적', '블록'].map((t) => h('th', { scope: 'col' }, t)))), this.rows));
     this.notes = h('details', { class: 'lq-notes' });
     const el = h(
       'section',
       { class: 'lq-panel', 'aria-label': '도면층 물량표', hidden: true },
-      h('div', { class: 'lq-head' }, h('h2', {}, '도면층 물량표'), this.csv, this.fold, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
+      h('div', { class: 'lq-head' }, h('h2', {}, '도면층 물량표'), this.put, this.csv, this.fold, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
       this.sum,
       this.old,
       this.twin,
+      this.late,
       this.body,
       this.notes,
       this.set,
@@ -242,7 +247,7 @@ export class LayerQtyPanel {
   private layer(t: Tally, l: LayerQty, u: RoomUnits, i: number): HTMLElement[] {
     const { open } = this.viewOf(t);
     const sum = totalOf([l]);
-    const twins = this.all.twinTexts(t, l.twins);
+    const twins = this.all.twinTexts(t, l);
     const id = `lq-name-${i}`;
     const fold = h('button', { type: 'button', class: 'lq-open', id: `lq-open-${i}`, 'aria-label': '색 · 선종류 · 블록마다 보기', 'aria-labelledby': `lq-open-${i} ${id}`, 'aria-expanded': String(open.has(l.key)), html: icon('chevron') });
     const inside = [...(sum.inN ? [lengthTexts(sum.inLen, u)[0]!] : []), ...(sum.inHn ? [areaTexts(sum.inArea, u)[0]!] : [])];
@@ -289,12 +294,15 @@ export class LayerQtyPanel {
     const say = wait ? h('div', {}, '세는 중입니다') : none ? h('div', {}, '셀 선 · 해치 · 블록이 없습니다.') : h('div', {}, '합계', ' ', own([...(v.n ? [lengthTexts(v.len, u)[0]!] : []), ...(v.hn ? [areaTexts(v.area, u)[0]!] : [])].join(' · ')), ...(v.bn ? [' · ', `블록 ${v.bn}개`] : []));
     if (say.textContent !== this.sum.textContent) this.sum.replaceChildren(...say.childNodes);
     this.old.hidden = wait || !all.stale(t);
-    const twins = all.twins(t);
-    const texts = all.twinTexts(t, twins);
+    const { twins, parts } = all.twins(t);
+    const texts = all.twinTexts(t, { twins, parts });
+    const pick = (label: string, title: string, handles: readonly string[]): (Node | string)[] => (handles.length ? [' ', h('button', { type: 'button', title, onclick: () => void this.reveal(t, handles) }, label)] : []);
     this.twin.hidden = shut || !texts.length;
-    this.twin.replaceChildren('두 번 든 것', ': ', own(texts.join(' · ')), ' ', ...(twins.handles.length ? [h('button', { type: 'button', title: '앞에 그린 것은 두고 뒤에 그린 것만 고릅니다', onclick: () => void this.reveal(t, twins.handles) }, '겹친 것 고르기')] : []));
+    this.twin.replaceChildren('두 번 든 것', ': ', own(texts.join(' · ')), ...pick('겹친 것 고르기', '앞에 그린 것은 두고 뒤에 그린 것만 고릅니다', twins.handles), ...pick('일부만 겹친 것 고르기', '서로 겹친 선을 모두 고릅니다. OVERKILL로 하나로 합칠 수 있습니다', parts.handles));
     this.set.hidden = this.body.hidden = this.notes.hidden = shut;
-    this.csv.disabled = none || wait;
+    this.csv.disabled = this.put.disabled = none || wait;
+    this.put.hidden = this.app.viewOnly;
+    this.late.hidden = wait || shut || this.app.viewOnly || all.stale(t) || !all.outdated(t);
     this.redo.disabled = wait;
     this.body.hidden ||= none;
     const state = `${t.unit} ${u.mm}`;

@@ -12,10 +12,12 @@ import { MODEL_SPACE, tableKey } from '../core/model';
 import { colorKeyLabel } from '../edit/express/cdorder';
 import { type ExtractResult, toCsv } from '../edit/extract';
 import { boundsOf } from '../edit/geom/query';
+import { plainFill } from '../edit/util/fill';
 import { type LayerQty, type PlacedSheet, type Quantities, type Sheet, quantities } from '../edit/quantity';
 import type { LayerState } from '../render/styles';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
+import { drawnText } from './drawntext';
 import { baseName, download } from './export';
 import { ft } from './filetext';
 import { uiFill, uiText } from './i18n-text';
@@ -24,7 +26,8 @@ import { LayerQtyPanel } from './layerqty-panel';
 import type { XrefWhole } from './pick';
 import { xrefOfDoc, xrefStamp } from './refs';
 import { sliced } from './roomkeep';
-import { type RoomUnits, areaTexts, exact, lengthTexts, toM, toM2, unitsOf } from './rooms';
+import { type RoomUnits, areaTexts, exact, lengthTexts, rounded, toM, toM2, unitsOf } from './rooms';
+import { placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
 /** model = 배치 탭에서 본 모형, space = 지금 공간, select = 고른 객체, view = 화면에 보이는 것 */
 export type Scope = 'model' | 'space' | 'select' | 'view';
@@ -50,6 +53,19 @@ export interface Tally {
   over: number;
   /** 잇지 않은 외부 참조들의 이름 */
   unlinked: string[];
+  /** 도면에 넣은 표 */
+  table: { handle: string; word: Word } | null;
+}
+type Word = (ko: string) => string;
+
+/** 두 번 든 것: 꼭 같은 것과, 일부만 겹친 선 */
+type Twice = Pick<LayerQty, 'twins' | 'parts'>;
+/** 셈한 법의 한 줄. out = 뺀 것, say = 명령행에도 적는다 */
+interface Note {
+  text: string;
+  names?: string[];
+  out?: boolean;
+  say?: boolean;
 }
 
 export interface Total {
@@ -74,6 +90,8 @@ export const totalOf = (l: readonly LayerQty[]): Total => {
 
 /** 세는 사이 도면이 바뀌었다 */
 class Moved extends Error {}
+/** 표에 적는 낱말들. 도면에 넣을 때는 도면 글꼴로 그릴 수 있는 글로 옮긴다 */
+const SHEET_WORDS = ['도면층 물량표', '도면층', '길이', '면적', '블록', '합계', '비고', '블록 안', '겹친 선 {0}개({1})', '겹친 해치 {0}개({1})', '겹친 블록 {0}개', '일부만 겹친 선 {0}곳({1})'];
 /** 이보다 오래 걸린 도면은 고칠 때마다 저절로 다시 세지 않는다(ms) */
 const SLOW = 400;
 
@@ -91,7 +109,7 @@ export class LayerQuantities {
 
   tally(st: DocState): Tally {
     let t = this.tallies.get(st);
-    if (!t) this.tallies.set(st, (t = { st, scope: 'space', space: st.space, picked: [], rect: null, unit: null, sums: null, key: '', ms: 0, job: null, over: 0, unlinked: [] }));
+    if (!t) this.tallies.set(st, (t = { st, scope: 'space', space: st.space, picked: [], rect: null, unit: null, sums: null, key: '', ms: 0, job: null, over: 0, unlinked: [], table: null }));
     return t;
   }
 
@@ -210,29 +228,37 @@ export class LayerQuantities {
   ltypeName = (t: Tally, key: string): string => t.st.doc.linetypes.get(key)?.name ?? (key === 'CONTINUOUS' ? 'Continuous' : key);
 
   /** 겹친 것: 줄 하나의 글들 */
-  twinTexts(t: Tally, w: LayerQty['twins'], word = uiFill as (tpl: string, ...v: string[]) => string): string[] {
+  twinTexts(t: Tally, { twins: w, parts: p }: Twice, word = uiFill as (tpl: string, ...v: string[]) => string): string[] {
     const u = this.units(t);
     return [
       ...(w.n ? [word('겹친 선 {0}개({1})', String(w.n), lengthTexts(w.len, u)[0]!)] : []),
       ...(w.hn ? [word('겹친 해치 {0}개({1})', String(w.hn), areaTexts(w.area, u)[0]!)] : []),
       ...(w.bn ? [word('겹친 블록 {0}개', String(w.bn))] : []),
+      ...(p.n ? [word('일부만 겹친 선 {0}곳({1})', String(p.n), lengthTexts(p.len, u)[0]!)] : []),
     ];
   }
 
-  twins(t: Tally): LayerQty['twins'] {
-    const out: LayerQty['twins'] = { n: 0, len: 0, hn: 0, area: 0, bn: 0, handles: [] };
-    for (const { twins: w } of t.sums?.layers ?? []) {
-      for (const k of ['n', 'len', 'hn', 'area', 'bn'] as const) out[k] += w[k];
-      for (const h of w.handles) out.handles.push(h);
+  twins(t: Tally): Twice {
+    const twins: Twice['twins'] = { n: 0, len: 0, hn: 0, area: 0, bn: 0, handles: [] };
+    const parts: Twice['parts'] = { n: 0, len: 0, handles: [] };
+    // 블록 참조 하나가 여러 도면층의 겹친 선을 담을 수 있다
+    const held = new Set<string>();
+    for (const { twins: w, parts: p } of t.sums?.layers ?? []) {
+      for (const k of ['n', 'len', 'hn', 'area', 'bn'] as const) twins[k] += w[k];
+      for (const h of w.handles) twins.handles.push(h);
+      parts.n += p.n;
+      parts.len += p.len;
+      for (const h of p.handles) held.add(h);
     }
-    return out;
+    parts.handles = [...held];
+    return { twins, parts };
   }
 
   /** 뺀 것과 셈한 법: 글과, 그 뒤에 적을 도면의 이름들 */
-  notes(t: Tally): { text: string; names?: string[]; out?: boolean }[] {
+  notes(t: Tally): Note[] {
     const q = t.sums;
     if (!q) return [];
-    const list: { text: string; names?: string[]; out?: boolean }[] = [];
+    const list: Note[] = [];
     const sum = (m: Map<string, number>): number => [...m.values()].reduce((a, b) => a + b, 0);
     if (q.off.size) list.push({ out: true, text: uiFill('꺼지거나 동결된 도면층 {0}개의 객체 {1}개를 뺐습니다.', String(q.off.size), String(sum(q.off))), names: [...q.off.keys()].map((k) => this.layerName(t, k)) });
     if (q.hidden) list.push({ out: true, text: uiFill('숨긴 객체 {0}개를 뺐습니다.', String(q.hidden)) });
@@ -244,7 +270,8 @@ export class LayerQuantities {
     if (t.scope === 'model') list.push({ text: uiText('모형에 그린 길이입니다. 배치의 종이에 그린 것은 범위에서 고르십시오.') });
     else if (this.onPaper(t)) list.push({ text: uiText('종이에 그린 길이입니다. 뷰포트로 보이는 모형은 범위에서 고르십시오.') });
     if (q.layers.some((l) => l.groups.some((g) => g.inN || g.inHn))) list.push({ text: uiText('블록 안의 선과 해치도 놓인 크기로 셌습니다.') });
-    list.push({ text: uiText(q.deep ? '겹친 것은 자리와 모양이 꼭 같은 것만 찾습니다. 일부만 겹친 선과 해치는 찾지 않습니다.' : '객체가 많아 블록 안의 겹친 것은 찾지 않았습니다.') });
+    if (!q.deep) list.push({ text: uiText('객체가 많아 블록 안의 겹친 것은 찾지 않았습니다.') });
+    list.push(q.lean ? { say: true, text: uiText('메모리가 모자라 일부만 겹친 선은 찾지 못했습니다.') } : { text: uiText('겹친 것은 같은 도면층에서 찾습니다. 일부만 겹친 것은 선 · 폴리선 · 호 · 원에서만 찾습니다. 이웃한 닫힌 도형이 함께 쓰는 변은 셈하지 않습니다.') });
     return list;
   }
 
@@ -269,7 +296,7 @@ export class LayerQuantities {
           const sum = totalOf([l]);
           const name = this.layerName(t, l.key);
           return [
-            row('도면층', [name, '', '', ''], sum, String(sum.bn), this.twinTexts(t, l.twins).join(' / ')),
+            row('도면층', [name, '', '', ''], sum, String(sum.bn), this.twinTexts(t, l).join(' / ')),
             ...l.groups.map((g) => row('색 · 선종류', [name, colorKeyLabel(g.color, uiText), this.ltypeName(t, g.ltype), ''], g, '')),
             ...l.blocks.map((b) => row('블록', [name, '', '', b.name], null, String(b.n))),
           ];
@@ -283,6 +310,68 @@ export class LayerQuantities {
     download(new Blob([toCsv(this.csv(t))], { type: 'text/csv;charset=utf-8' }), uiFill('{0}_도면층물량표.csv', baseName(t.st.saveName)));
   }
 
+  // --- 도면에 넣는 표(784차) -----------------------------------------------------
+
+  /** 제목 · 머리글 · 도면층마다의 줄 · 합계. 비고에는 이름 있는 블록 안의 것과 두 번 든 것을 적는다 */
+  sheet(t: Tally, word: Word): string[][] {
+    const u = this.units(t);
+    const none = u.mm === null;
+    const fill = (tpl: string, ...v: string[]): string => plainFill(word(tpl), ...v);
+    const [len, area] = [(v: number) => (none ? lengthTexts(v, u)[0]! : rounded(toM(v, u)!)), (v: number) => (none ? areaTexts(v, u)[0]! : rounded(toM2(v, u)!))];
+    const row = (name: string, v: Total, w: Twice): string[] => [
+      name,
+      v.n ? len(v.len) : '',
+      v.hn ? area(v.area) : '',
+      v.bn ? String(v.bn) : '',
+      [...(v.inN || v.inHn ? [`${word('블록 안')} ${[...(v.inN ? [lengthTexts(v.inLen, u)[0]!] : []), ...(v.inHn ? [areaTexts(v.inArea, u)[0]!] : [])].join(' · ')}`] : []), ...this.twinTexts(t, w, fill)].join(' / '),
+    ];
+    const layers = t.sums?.layers ?? [];
+    const head = [word('도면층'), `${word('길이')}${none ? '' : ' (m)'}`, `${word('면적')}${none ? '' : ' (m²)'}`, word('블록'), word('비고')];
+    const rows = [...layers.map((l) => row(this.layerName(t, l.key), totalOf([l]), l)), row(word('합계'), totalOf(layers), this.twins(t))];
+    const all = [head.map((_, i) => (i ? '' : word('도면층 물량표'))), head, ...rows];
+    // 적을 것이 없으면 비고의 열을 두지 않는다
+    return rows.some((r) => r[4]) ? all : all.map((r) => r.slice(0, 4));
+  }
+
+  /** 도면의 글자 높이: 그 공간의 글자들의 가운뎃값, 없으면 도면 크기의 150분의 1 */
+  private textHeight({ st }: Tally): number {
+    const own = (st.doc.blocks.get(st.space)?.entities ?? []).flatMap((e) => ((e.type === 'TEXT' || e.type === 'MTEXT') && e.height > 0 ? [e.height] : [])).sort((a, b) => a - b);
+    const b = st.scenes.get(st.space)?.bounds;
+    return own[own.length >> 1] ?? (b && b.maxX >= b.minX ? Math.max(b.maxX - b.minX, b.maxY - b.minY) / 150 : 0);
+  }
+
+  async insertTable(t: Tally, ctx: CommandContext): Promise<void> {
+    const { app } = this;
+    const { st } = t;
+    const word = await drawnText(app, SHEET_WORDS);
+    const handle = await placeTable(app, st, ctx, 'LAYERQTY', this.textHeight(t), async (picked) => {
+      if (picked) await this.fresh(t);
+      return app.active === st && !ctx.signal?.aborted && t.sums?.layers.length ? this.sheet(t, word) : null;
+    });
+    if (!handle) return;
+    t.table = { handle, word };
+    // 넣은 표는 값을 바꾸지 않는다: 오래 걸리는 도면을 묵었다고 하지 않는다
+    if (t.ms >= SLOW && !t.job) t.key = this.keyOf(t);
+    this.panel.render(t);
+    ctx.print(`도면층 ${t.sums!.layers.length}개의 물량표를 넣었습니다.`);
+  }
+
+  /** 도면에 넣은 표가 지금 값과 다른지 */
+  outdated(t: Tally): boolean {
+    return !!t.table && !!t.sums && tableDiffers(t.st.doc, placedTable(t.st.doc, t.table.handle), () => this.sheet(t, t.table!.word));
+  }
+
+  /** 넣은 표를 지금 값에 맞춘다(한 번에 되돌려진다) */
+  update(t: Tally, ctx: CommandContext): void {
+    const { st } = t;
+    const old = this.outdated(t) ? placedTable(st.doc, t.table!.handle) : null;
+    const ops = old ? refitOps(this.app, st, old, this.sheet(t, t.table!.word)) : [];
+    if (ops.length) st.session.commit({ label: 'LAYERQTY', ops, group: ctx.group });
+    if (t.ms >= SLOW && !t.job) t.key = this.keyOf(t);
+    this.panel.render(t);
+    ctx.print(ops.length ? '넣은 표를 지금 값에 맞췄습니다.' : '고칠 것이 없습니다.');
+  }
+
   /** 명령행에 남길 줄 */
   report(t: Tally, ctx: CommandContext): void {
     const layers = t.sums?.layers ?? [];
@@ -290,9 +379,11 @@ export class LayerQuantities {
     const u = this.units(t);
     if (!layers.length) ctx.print('셀 선 · 해치 · 블록이 없습니다.', 'err');
     else ctx.print(uiFill('도면층 {0}개: 선 {1}개 {2}, 해치 {3}개 {4}, 블록 {5}개', String(layers.length), String(v.n), lengthTexts(v.len, u)[0]!, String(v.hn), areaTexts(v.area, u)[0]!, String(v.bn)), 'res');
-    const twins = this.twinTexts(t, this.twins(t));
-    if (twins.length) ctx.print(`${uiText('같은 자리에 두 번 그린 것이 있어 값에 두 번 들었습니다.')} ${twins.join(', ')}`, 'res');
-    for (const n of this.notes(t)) if (n.out) ctx.print(n.text + (n.names ? ` ${ft(n.names.join(', '))}` : ''));
+    const { twins, parts } = this.twins(t);
+    const same = this.twinTexts(t, { twins, parts: { ...parts, n: 0 } });
+    if (same.length) ctx.print(`${uiText('같은 자리에 두 번 그린 것이 있어 값에 두 번 들었습니다.')} ${same.join(', ')}`, 'res');
+    if (parts.n) ctx.print(`${uiText('한 줄 위에서 일부만 겹친 선이 있어 겹친 길이가 두 번 들었습니다.')} ${this.twinTexts(t, { twins: { ...twins, n: 0, hn: 0, bn: 0 }, parts }).join(', ')}`, 'res');
+    for (const n of this.notes(t)) if (n.out || n.say) ctx.print(n.text + (n.names ? ` ${ft(n.names.join(', '))}` : ''));
   }
 }
 
@@ -314,7 +405,7 @@ export function quantitiesOf(app: App): LayerQuantities {
   return q;
 }
 
-/** LAYERQTY: 도면층마다의 물량을 세어 표로 보인다. arg가 C면 CSV로도 저장한다 */
+/** LAYERQTY: 도면층마다의 물량을 세어 표로 보인다. arg는 센 뒤에 할 일이다(판의 단추도 부른다): C CSV, T 도면에 표로 넣기, S 넣은 표 맞추기 */
 export async function layerQty(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   // 조각을 받는 사이 도면을 닫았다
@@ -323,12 +414,24 @@ export async function layerQty(app: App, ctx: CommandContext, arg?: string): Pro
   if (ctx.signal?.aborted || app.active !== st) return;
   const all = quantitiesOf(app);
   const t = all.tally(st);
-  if (!all.setScope(t, 'select')) all.setScope(t, all.scopes(st)[0]!);
+  const want = arg?.trim().toUpperCase().slice(0, 1);
+  const draws = (want === 'T' || want === 'S') && !app.viewOnly;
+  if (draws && st.blockEdit) {
+    ctx.print('블록 편집기에서는 쓸 수 없습니다.', 'err');
+    return;
+  }
+  // 판의 단추는 판에 보이는 표를 넣는다: 범위를 새로 정하지 않는다
+  const same = draws && !!t.sums && all.panel.wanted(t);
+  if (!same && !all.setScope(t, 'select')) all.setScope(t, all.scopes(st)[0]!);
   all.panel.show(t);
   await all.fresh(t);
   if (ctx.signal?.aborted || app.active !== st || !t.sums) return;
-  all.report(t, ctx);
-  if (arg?.trim().toUpperCase().startsWith('C') && t.sums.layers.length) {
+  if (!same) all.report(t, ctx);
+  if (draws && want === 'S') all.update(t, ctx);
+  else if (draws) {
+    if (t.sums.layers.length) await all.insertTable(t, ctx);
+    else if (same) ctx.print('셀 선 · 해치 · 블록이 없습니다.', 'err');
+  } else if (want === 'C' && t.sums.layers.length) {
     all.saveCsv(t);
     ctx.print('CSV 파일을 내려받았습니다.');
   }

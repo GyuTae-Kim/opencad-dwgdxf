@@ -494,11 +494,14 @@ export class QuickLook {
     const at = (list: readonly Jamb[]): Opening[] => list.map((j) => j.pts.map((q) => ({ x: q.x + p.x, y: q.y + p.y })));
     const sure = jambs.all ? ends : ends.filter((j) => j.sure);
     const one = sure.length ? look(sure) : null;
-    if (!last && !one?.region) return 'wide';
+    // 막을 선이 다 받지 못한 도형에 닿았으면 더 넓게 본다
+    if (!last && (!one?.region || one.met.some((j) => j.part))) return 'wide';
     if (jambs.cap === null) return plain && one?.met.length ? { ...plain, doubts: at(one.met), vague: 'unit' } : plain;
     const region: Region | null = one?.region && (one.met.length || !plain) ? { ...one.region, ...(one.met.length ? { jambs: at(one.met), ...(plain ? { bare: plain } : {}) } : {}) } : plain;
     if (!region || sure.length === ends.length) return region;
-    const doubts = at(look(ends).met.filter((j) => !sure.includes(j)));
+    const maybe = look(ends).met.filter((j) => !sure.includes(j));
+    if (!last && maybe.some((j) => j.part)) return 'wide';
+    const doubts = at(maybe);
     return doubts.length ? { ...region, doubts, ...(region.jambs ? { vague: 'ends' as const } : {}) } : region;
   }
 

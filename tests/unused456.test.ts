@@ -81,7 +81,7 @@ const KEEP: Readonly<Record<string, readonly [readonly string[], string]>> = {
   'src/io/dxf/wcontext.ts': [['isImageDef', 'isLayoutObject'], CORE_NEXT],
   'src/render/styles.ts': [['STYLE_FLAG_TEXT'], CORE_NEXT],
   'src/text/arctext.ts': [['arcTextBox'], CORE_NEXT],
-  'src/text/fonts.ts': [['OutlineMode', 'strokeHas'], CORE_NEXT],
+  'src/text/fonts.ts': [['OutlineMode'], CORE_NEXT],
   'src/text/layout.ts': [['GlyphSink'], CORE_NEXT],
 };
 

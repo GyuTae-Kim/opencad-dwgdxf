@@ -19,12 +19,16 @@ export interface Jamb {
   /** 막을 선: 벽의 줄들을 차례로 잇는다 */
   pts: Vec2[];
   sure: boolean;
+  /** 막을 선이 닿은 도형을 다 받지 못했다: 더 넓게 보면 벽이 아니라 가구일 수 있다 */
+  part?: boolean;
 }
 
 export const COS15 = Math.cos(Math.PI / 12);
 const COS30 = Math.cos(Math.PI / 6);
 /** 휜 벽의 두 끝 사이에서 줄이 돌 수 있는 각(약 31°). 두 줄의 길이는 벽 두께의 이 배만큼 다를 수 있다 */
 const BEND = 0.54;
+/** 좁은 쪽이 벽 두께의 이 배(2.4 m)를 넘는 닫힌 도형은 가구로 보지 않는다 */
+const ROOMY = 6;
 export const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 export const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
 export const minus = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
@@ -181,6 +185,81 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
     return best < Infinity && !curved && cast(e.p, e.u, best - slack, (w) => Math.abs(dot(w, e.u)) < COS15) ? Infinity : best;
   };
 
+  // --- 벽 곁에 놓은 것(784차) ------------------------------------------------------
+  /** 이어진 줄들의 묶음. closed = 떠 있는 끝이 없다, cut = 받은 곡선 밖으로 이어진다 */
+  interface Cluster {
+    pieces: number[];
+    closed: boolean;
+    cut: boolean;
+  }
+  let clusters: Cluster[] | null = null;
+  /** 꼭짓점마다의 묶음을 한 번에 만든다 */
+  const makeClusters = (): Cluster[] => {
+    const r = Array.from(touch, (_, k) => k);
+    const top = (k: number): number => {
+      while (r[k] !== k) k = r[k] = r[r[k]!]!;
+      return k;
+    };
+    for (const q of g.pieces) r[top(q.va)] = top(q.vb);
+    const made = new Map<number, Cluster>();
+    const all = r.map((_, k) => {
+      const t = top(k);
+      let c = made.get(t);
+      if (!c) made.set(t, (c = { pieces: [], closed: true, cut: false }));
+      if (touch[k]!.length === 1) c[alone(k) ? 'closed' : 'cut'] = !alone(k);
+      return c;
+    });
+    g.pieces.forEach((q, i) => all[q.va]!.pieces.push(i));
+    return all;
+  };
+  const clusterOf = (v: number): Cluster => (clusters ??= makeClusters())[v]!;
+  /** 닫힌 도형(묶음)을 p에서 u와 w로 본 네모와, 그 네 변의 바깥으로 벽 두께 안에 가로놓인 줄이 있는지(u 쪽 · 등 쪽 · w 쪽 · 그 반대쪽) */
+  const around = (c: Cluster, p: Vec2, u: Vec2, w: Vec2): { box: [number, number, number, number]; beside: (k: number) => boolean } => {
+    let [a0, a1, b0, b1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const i of c.pieces) {
+      const { xs, ys } = g.pieces[i]!;
+      for (let k = 0; k < xs.length; k++) {
+        const q = { x: xs[k]! - p.x, y: ys[k]! - p.y };
+        const [a, b] = [dot(q, u), dot(q, w)];
+        [a0, a1, b0, b1] = [Math.min(a0, a), Math.max(a1, a), Math.min(b0, b), Math.max(b1, b)];
+      }
+    }
+    const spot = (a: number, b: number): Vec2 => ({ x: p.x + u.x * a + w.x * b, y: p.y + u.y * a + w.y * b });
+    const rows: [(t: number) => Vec2, Vec2][] = [
+      [(t) => spot(a1, b0 + (b1 - b0) * t), u],
+      [(t) => spot(a0, b0 + (b1 - b0) * t), back(u)],
+      [(t) => spot(a0 + (a1 - a0) * t, b1), w],
+      [(t) => spot(a0 + (a1 - a0) * t, b0), back(w)],
+    ];
+    return { box: [a0, a1, b0, b1], beside: (k) => [1 / 6, 1 / 2, 5 / 6].some((t) => cast(rows[k]![0](t), rows[k]![1], cap, (dir, i) => Math.abs(dot(dir, rows[k]![1])) < 0.26 && clusterOf(g.pieces[i]!.va) !== c)) };
+  };
+  /**
+   * 끝 e에서 w 쪽을 지나가는 줄(piece)이 벽의 면이 아니라 벽 곁에 놓은 가구의 변인지: 저희끼리 닫힌 도형이고, 벽에서 돌아선 세 쪽 가운데 벽 두께 안에 아무 줄도 없는 쪽이 있다.
+   * 벽으로 두른 방의 안쪽 면도 저희끼리 닫힌 도형이지만 그 바깥에는 어느 쪽에나 벽의 다른 면이 있다. 다 받지 못한 도형이면 null
+   */
+  const furniture = (piece: number, e: End, w: Vec2): boolean | null => {
+    const c = clusterOf(g.pieces[piece]!.va);
+    if (!c.closed || clusterOf(e.v) === c) return false;
+    const { box, beside } = around(c, e.p, e.u, w);
+    // 끝이 그 도형의 안에 있으면 둘러싼 벽이다
+    if (box[2] < 0 || Math.min(box[1] - box[0], box[3] - box[2]) > ROOMY * cap) return false;
+    return c.cut ? null : ![0, 1, 2].every(beside);
+  };
+  const corners = new Map<Cluster, { u: Vec2; is: boolean }[]>();
+  /** 끝 e가 저 자신이 가구의 구석인지: 저희끼리 닫힌 도형이고 두 쪽 넘게 트여 있다. 나란하거나 직각인 변의 구석들은 답이 같아 한 번만 셈한다 */
+  const corner = (e: End): boolean => {
+    const c = clusterOf(e.v);
+    if (!c.closed || c.cut) return false;
+    let l = corners.get(c);
+    if (!l) corners.set(c, (l = []));
+    const old = l.find(({ u }) => Math.min(Math.abs(dot(u, e.u)), Math.abs(cross(u, e.u))) < 1e-6);
+    if (old) return old.is;
+    const { box, beside } = around(c, e.p, e.u, { x: -e.u.y, y: e.u.x });
+    const is = Math.min(box[1] - box[0], box[3] - box[2]) <= ROOMY * cap && [0, 1, 2, 3].filter(beside).length <= 2;
+    l.push({ u: e.u, is });
+    return is;
+  };
+
   // --- 한자리에서 같은 쪽을 보고 끝난 줄들 -----------------------------------------
   /** 꺾이거나 가지를 치지 않고 끝났고, 건너편에서 같은 줄이 다시 시작한다 */
   const resumed = (e: End): boolean => of(e.v).length === 1 && facing(e) < Infinity;
@@ -195,11 +274,11 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
       for (const b of endsIn(a.p, n, cap, far)) {
         const e = minus(b.p, a.p);
         const d = dot(e, n);
-        if (b.v === a.v || !(d > slack / 10) || d > cap * (1 + 1e-9) || Math.abs(dot(e, a.u)) > Math.max(slack, Math.min(far, d)) || dot(a.u, b.u) < COS15 || (best && d >= best.d) || !pairs(a.c, b.c, slack) || (far > slack && !resumed(b))) continue;
+        if (b.v === a.v || !(d > slack / 10) || d > cap * (1 + 1e-9) || Math.abs(dot(e, a.u)) > Math.max(slack, Math.min(far, d)) || dot(a.u, b.u) < COS15 || (best && d >= best.d) || !pairs(a.c, b.c, slack) || (far > slack && !resumed(b)) || corner(b)) continue;
         best = { to: b, d };
       }
     }
-    if (best) {
+    if (best && !corner(a)) {
       next.set(a, best);
       led.add(best.to);
     }
@@ -290,8 +369,8 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
   const out: Jamb[] = [];
   /** 확실한 벽 끝에 닿은 꼭짓점 */
   const known = new Set<number>();
-  const add = (pts: Vec2[], sure: boolean, ends: readonly End[]): void => {
-    out.push({ pts, sure });
+  const add = (pts: Vec2[], sure: boolean, ends: readonly End[], part = false): void => {
+    out.push({ pts, sure, ...(part ? { part } : {}) });
     if (sure) for (const e of ends) known.add(e.v);
   };
   /** 떠 있는 줄에 유리가 닿은 것: 줄의 다른 끝(z)이 벽 끝이면 벽이다(두 창 사이의 벽 조각). 다른 표시만 있으면(signs) 확실하지 않다 */
@@ -333,12 +412,12 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
       }
     }
     // 다른 줄은 이 자리를 지나간다
-    const strips: { e: End; q: Vec2; d: number; ahead: number; glass: boolean; loose: boolean }[] = [];
+    const strips: { e: End; q: Vec2; d: number; ahead: number; glass: boolean; loose: boolean; part: boolean }[] = [];
     for (const [e, w] of [[a, back(n)], [z, n]] as const) {
       const to = (d: number): Vec2 => ({ x: e.p.x + w.x * d, y: e.p.y + w.y * d });
       // 유리나 마감선처럼 여기서 끝나는 줄은 지나가는 줄이 아니다: 앞뒤로 다 뻗어 있어야 한다
-      const hit = cast(e.p, w, cap - wide, (dir, k, d) => Math.abs(dot(dir, u)) > COS15 && pairs(curveOf(k), e.c, slack) && [u, back(u)].every((t) => goes(k, to(d), t).d > slack));
-      if (!hit) continue;
+      const hit = cast(e.p, w, cap - wide, (dir, k, d) => Math.abs(dot(dir, u)) > COS15 && pairs(curveOf(k), e.c, slack) && [u, back(u)].every((t) => goes(k, to(d), t).d > slack) && furniture(k, e, w) !== true);
+      if (!hit || (ends.length < 2 && corner(e))) continue;
       if (hit.d + wide < thin * (1 - 1e-6)) {
         // 바짝 붙어 지나가는 짝이 있는 줄은 겹쳐 닫는 창짝이다
         strips.length = 0;
@@ -352,17 +431,17 @@ function jambsIn(g: Graph, eps: number, cap: number, far: number, seen: number):
       const rail = [on, off].every(({ v }) => ((x) => alone(v) && !!x && !next.has(x) && !led.has(x) && facing(x) === Infinity)(byVertex.get(v)));
       if (drawn(e, q) || leaves || rail) continue;
       const glass = glazed(e.p, q, e, -slack);
-      if (glass || !turns(e, back(w))) strips.push({ e, q, d: hit.d, ahead: on.d, glass, loose: (two ? [e] : ends).every((x) => sash(x, off.d)) });
+      if (glass || !turns(e, back(w))) strips.push({ e, q, d: hit.d, ahead: on.d, glass, loose: (two ? [e] : ends).every((x) => sash(x, off.d)), part: furniture(hit.piece, e, w) === null });
     }
     // 유리가 닿은 쪽이 벽이고 다른 쪽은 벽 곁의 선반이나 커튼 자리다. 두 줄이 이미 벽이면 바짝 붙은 줄만 같은 벽의 줄로 본다
     const lit = strips.filter((s) => s.glass);
-    for (const { e, q, d, ahead, glass, loose } of !two && lit.length === 1 ? lit : strips) {
+    for (const { e, q, d, ahead, glass, loose, part } of !two && lit.length === 1 ? lit : strips) {
       // 바짝 붙은 줄들(마감선)은 함께 막는다
       const pts = two ? [e.p, q] : [...(e === a ? [...ends].reverse() : ends).map((x) => x.p), q];
       const signs = firm || ahead >= across() - slack;
       const sure = (glass && !loose) || (signs && (two ? d <= cap / 4 : strips.length === 1 || lit.length === 1));
       if (!sure && glass && loose) later.push({ pts, z: follow(e.i, e.v), signs });
-      else if (sure || signs || (!two && !loose && ahead >= wallAhead(e) - slack)) add(pts, sure, [e]);
+      else if (sure || signs || (!two && !loose && ahead >= wallAhead(e) - slack)) add(pts, sure, [e], part);
     }
   }
   return [...out, ...later.filter(({ z, signs }) => signs || known.has(z)).map(({ pts, z }) => ({ pts, sure: known.has(z) }))];
