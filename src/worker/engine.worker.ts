@@ -14,7 +14,9 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
+import type { BatchReport, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker, WriteWarning } from './protocol';
+import type { DrawingChange, DrawingEdits } from '../edit/batch/job';
+import { sameFormatAs } from '../io/sameformat';
 import { applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
 import { withSavedTab } from '../io/savedtab';
@@ -149,6 +151,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         });
         bytes = null;
         const readMs = performance.now() - t0;
+        if (msg.edits) await editTexts(doc, msg.edits);
         const docId = nextDoc++;
         docs.set(docId, doc);
         made = docId;
@@ -268,17 +271,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
           onProgress: (f) => post({ type: 'progress', id: msg.id, stage: 'read', fraction: f }),
         });
         bytes = null;
-        // 여러 단 MTEXT를 R2018 전 단 객체로 나누거나 문자 틀을 폴리선으로 쓸 때만 글꼴로 줄을 잰다 — 편집기(열 때 도면 글꼴을 받음)에서 같은 도면을 저장한 것과 같은 파일이 나오게
-        if (msg.version !== 'AC1032' && lib && measuresText(doc)) {
-          const usage = collectTextUsage(doc);
-          if (usage.needsOutline) {
-            try {
-              await Promise.all([lib.require(usage.codes), lib.requireLatin(usage.latin)]);
-            } catch {
-              /* 받지 못하면 대체 글꼴로 잰다(열기와 같다) */
-            }
-          }
-        }
+        await columnFonts(doc, msg.version);
         post({ type: 'progress', id: msg.id, stage: 'write', fraction: 0 });
         let r: { data: ArrayBuffer; warnings: WriteWarning[] };
         try {
@@ -290,6 +283,31 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         }
         const source = { format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary } as const;
         post({ type: 'converted', id: msg.id, data: r.data, warnings: r.warnings, ms: performance.now() - t0, source }, [r.data]);
+        break;
+      }
+      case 'batch': {
+        const bytes = new Uint8Array(msg.data);
+        (msg as { data: ArrayBuffer | null }).data = null;
+        const { id } = msg;
+        const doc = readCadFile(bytes, msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        const source = { format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary } as const;
+        const read = plainWarnings(doc.warnings);
+        const changes = msg.edits ? await editTexts(doc, msg.edits, !msg.target) : [];
+        const xrefs = [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name);
+        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[]): BatchReport => ({ source, wrote, changes, xrefs, read, warnings });
+        if (!msg.target || (msg.target === 'same' && !changes.some((c) => !c.why))) {
+          post({ type: 'batched', id, data: null, report: report(null, []) });
+          break;
+        }
+        const to = msg.target === 'same' ? sameFormatAs(source)! : msg.target;
+        await columnFonts(doc, to.version);
+        post({ type: 'progress', id, stage: 'write', fraction: 0 });
+        try {
+          const r = await writeFile(doc, to.format, to.version, to.binary);
+          post({ type: 'batched', id, data: r.data, report: report(to, r.warnings) }, [r.data]);
+        } catch (e) {
+          post({ type: 'error', id, code: 'write', message: e instanceof Error ? e.message : String(e) });
+        }
         break;
       }
       case 'build': {
@@ -329,7 +347,30 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
     r = writeDxf(doc, { version: version as never, binary, text });
   }
   const data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) as ArrayBuffer;
-  return { data, warnings: r.warnings.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail((w as { detail?: unknown }).detail) })) };
+  return { data, warnings: plainWarnings(r.warnings) };
+}
+
+const plainWarnings = (list: readonly { code: string; message: string; count?: number; detail?: unknown }[]): WriteWarning[] => list.map((w) => ({ code: w.code, message: w.message, count: w.count, detail: plainDetail(w.detail) }));
+
+/** 도면에 쓴 글자(와 새로 쓸 글자)의 글꼴을 받는다. 받지 못하면 대체 글꼴로 잰다(열기와 같다) */
+async function drawingFonts(doc: CadDocument, more = ''): Promise<void> {
+  if (!lib) return;
+  const usage = collectTextUsage(doc);
+  if (!usage.needsOutline) return;
+  for (const c of more) usage.codes.add(c.codePointAt(0)!);
+  await Promise.all([lib.require(usage.codes), lib.requireLatin(usage.latin)]).catch(() => undefined);
+}
+
+/** 여러 단 MTEXT를 R2018 전 단 객체로 나누거나 문자 틀을 폴리선으로 쓸 때만 글꼴로 줄을 잰다 — 편집기(열 때 도면 글꼴을 받음)에서 같은 도면을 저장한 것과 같은 파일이 나오게 */
+async function columnFonts(doc: CadDocument, version: string): Promise<void> {
+  if (version !== 'AC1032' && measuresText(doc)) await drawingFonts(doc);
+}
+
+/** 문서의 글을 규칙대로 바꾼다(790차). 표의 행 높이를 글꼴로 재므로 표의 글을 바꾸면 글꼴을 먼저 받는다 */
+async function editTexts(doc: CadDocument, edits: DrawingEdits, dry = false): Promise<DrawingChange[]> {
+  const { editDrawing, newLetters } = await import('../edit/batch/apply');
+  if (!dry && edits.kinds.includes('table')) await drawingFonts(doc, newLetters(edits));
+  return editDrawing(doc, edits, text, dry);
 }
 
 /** 단 정보나 문자 틀이 든 MTEXT(R2018 꼴 — R2018 전으로 쓰면 단 객체로 나누고 틀을 폴리선으로 쓴다, io/mtextcols.ts·mtextframe.ts)가 있는지 */

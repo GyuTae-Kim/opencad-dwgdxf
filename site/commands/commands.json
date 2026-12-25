@@ -1,5 +1,5 @@
 {
-  "count": 513,
+  "count": 514,
   "tryCount": 337,
   "top": [
     {"alias":"L","name":"LINE"},
@@ -529,6 +529,7 @@
       {"name":"IMPORT","title":"가져오기","aliases":["IMP"],"try":false},
       {"name":"PDFIMPORT","title":"PDF 가져오기","aliases":["IMPORTPDF"],"try":false},
       {"name":"ETRANSMIT","title":"전자 전송","aliases":[],"try":false,"note":"도면과 참조 파일을 ZIP 파일로 내려받습니다."},
+      {"name":"DWGCONVERT","title":"여러 도면 바꾸기","aliases":[],"try":false,"note":"여러 도면의 버전, 문자, 속성 값을 한꺼번에 바꿔 새 파일로 내거나 PDF로 만듭니다."},
       {"name":"REDIR","title":"경로 바꾸기","aliases":[],"try":false,"note":"AutoCAD에서는 Express Tools 명령입니다."}
     ] },
     { "id": "compare", "title": "도면 비교", "commands": [

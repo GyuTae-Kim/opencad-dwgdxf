@@ -50,6 +50,7 @@ import {
   unmergeCells,
 } from '../edit/table/model';
 import { isEditableTable } from '../edit/table/entity';
+import { rowMeasurer } from '../edit/table/measure';
 import { readTable } from '../edit/table/read';
 import { badFormula, getInput, recalcTable, setInput } from '../edit/table/recalc';
 import { addTableOps, deleteTableStyleOps, previewSegments, restyleTablesOps, saveTableStyleOps, tablesUsingStyle, updateTableOps } from '../edit/table/ops';
@@ -58,7 +59,6 @@ import { newGroup } from './annoscale-core';
 import type { Camera } from './docstate';
 import { PHONE_WIDTH } from './ui/layout';
 import { escapeMText, numberContext } from '../edit/field/evaluate';
-import { LINE_STEP } from '../text/linestep';
 
 
 // ---------------------------------------------------------------------------
@@ -74,21 +74,6 @@ export function formatLockedIn(app: App, t: TableData, g: { r0: number; c0: numb
   if (!rangeLockedFor(t, g.r0, g.c0, g.r1, g.c1, LOCK_FORMAT)) return false;
   app.cmd.print(FORMAT_LOCKED, 'err');
   return true;
-}
-
-/** 여러 줄 문자 높이 재기(행 높이 맞춤용) */
-function measurer(app: App, doc: CadDocument): (text: string, height: number, width: number, textStyle: string) => number {
-  return (text, height, width, textStyle) => {
-    try {
-      const lay = app.text.layoutMText({ text, height, width, attachment: 1, lineSpacingStyle: 1, lineSpacingFactor: 1, style: doc.textStyles.get(tableKey(textStyle)) });
-      // 글자 상자는 글꼴마다 위아래 여유가 달라 줄 수로 센다(줄 간격 = 높이 × 5/3)
-      const step = height * LINE_STEP;
-      const lines = Math.max(1, Math.round((lay.maxY - lay.minY - height) / step) + 1);
-      return height + (lines - 1) * step;
-    } catch {
-      return height;
-    }
-  };
 }
 
 export interface PickedTable {
@@ -210,7 +195,7 @@ export async function pickCell(app: App, ctx: CommandContext, prompt: string, ke
 
 /** 행 높이를 문자에 맞춘 표 정의(commitTable이 적용하는 것과 같다) */
 export function fitTable(app: App, data: TableData, style: TableStyle): TableData {
-  return fitRowHeights(data, style, measurer(app, app.active!.doc));
+  return fitRowHeights(data, style, rowMeasurer(app.text, app.active!.doc));
 }
 
 /**

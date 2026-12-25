@@ -94,6 +94,9 @@ const ROOT = process.cwd();
  */
 const REF_TABLE = [
   'src/app/aliasedit.ts list 1', // mgr-cmds-<임의>
+  'src/app/batch-ui.ts aria-controls 1', // bt-detail-N(790차 — 줄마다 번호, 줄과 함께 만든다)
+  'src/app/batch-ui.ts aria-describedby 1', // bt-name-N(「자세히」가 어느 파일의 것인지)
+  'src/app/batch-ui.ts aria-labelledby 1', // bt-name-N(고르는 네모의 이름 = 파일 이름)
   'src/app/commandline.ts aria-describedby 1', // cmd-prompt-N
   'src/app/comparelist-panel.ts aria-activedescendant 1', // cl-row-N(785차 — 보이는 줄만 그리는 목록의 키보드가 있는 줄, 그리지 않았으면 removeAttribute)
   'src/app/designcenter.ts aria-activedescendant 1', // dc-opt-N(573차 — 내용 목록 활성 항목, 이름마다 번호; 없으면 removeAttribute)

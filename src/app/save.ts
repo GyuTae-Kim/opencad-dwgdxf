@@ -7,6 +7,7 @@ import { syncActiveVports } from './vports';
 import { trackExport } from 'opencad-site-kit/analytics';
 import { forgetRecovery } from './autosave';
 import { createNewDocument } from '../core/newdoc';
+import { sameFormatAs } from '../io/sameformat';
 import { julianLocal, julianUtc } from '../core/julian';
 import type { CadDocument } from '../core/model';
 import { pickFiles, readDrawingFile } from './drawingfiles';
@@ -66,18 +67,7 @@ const quickSaving = new WeakMap<DocState, Promise<void>>();
 export const savedListeners = new Set<(st: DocState, data: Blob, name: string) => void>();
 
 /** 열린 파일과 같은 형식으로 저장할 수 있으면 그 설정 */
-export function sameFormat(st: DocState): SaveTarget | null {
-  const d = st.doc;
-  if (d.format === 'dwg') {
-    // R2007은 쓸 수 없어 R2004로, R12·R13·R14는 R2000으로
-    const v = d.version === 'AC1021' ? 'AC1018' : d.version === 'AC1009' || d.version === 'AC1012' || d.version === 'AC1014' ? 'AC1015' : d.version;
-    const t = SAVE_TYPES.find((x) => x.format === 'dwg' && x.version === v);
-    return { format: 'dwg', version: t ? t.version : 'AC1032', binary: false };
-  }
-  if (d.format !== 'dxf') return null;
-  const t = SAVE_TYPES.find((x) => x.format === 'dxf' && x.version === d.version);
-  return { format: 'dxf', version: t ? t.version : 'AC1032', binary: !!d.binary };
-}
+export const sameFormat = (st: DocState): SaveTarget | null => sameFormatAs(st.doc);
 
 function fileName(st: DocState, t: SaveTarget): string {
   return `${baseName(st.saveName)}.${t.ext ?? t.format}`;

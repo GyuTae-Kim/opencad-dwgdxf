@@ -54,6 +54,8 @@ function dosTime(d: Date): { time: number; date: number } {
 }
 
 const enc = new TextEncoder();
+/** ZIP64 없는 묶음의 크기와 자리의 한도 */
+const LIMIT = 0xffffffff;
 
 /** 패키지 안 경로 정리: 역슬래시 → '/', 앞의 '/'·'./' 없애기 */
 export function zipName(name: string): string {
@@ -64,87 +66,115 @@ export function zipName(name: string): string {
     .join('/');
 }
 
+/** 항목 하나를 묶는다: 머리와 본문, 목차에 적을 줄. offset = 묶음 안에서 놓일 자리 */
+async function packEntry(name: string, data: Uint8Array, offset: number, compress: boolean, modified = new Date()): Promise<{ local: Uint8Array; body: Uint8Array; cen: Uint8Array }> {
+  const raw = enc.encode(zipName(name));
+  if (data.length >= LIMIT) throw new Error(MSG_ZIP_TOO_LARGE);
+  const crc = crc32(data);
+  let method = 0;
+  let body = data;
+  if (compress && data.length > 0) {
+    const d = await deflateRaw(data);
+    if (d && d.length < data.length) {
+      method = 8;
+      body = d;
+    }
+  }
+  const { time, date } = dosTime(modified);
+  const local = new Uint8Array(30 + raw.length);
+  const lv = new DataView(local.buffer);
+  lv.setUint32(0, 0x04034b50, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(6, 0x0800, true);
+  lv.setUint16(8, method, true);
+  lv.setUint16(10, time, true);
+  lv.setUint16(12, date, true);
+  lv.setUint32(14, crc, true);
+  lv.setUint32(18, body.length, true);
+  lv.setUint32(22, data.length, true);
+  lv.setUint16(26, raw.length, true);
+  lv.setUint16(28, 0, true);
+  local.set(raw, 30);
+  const cen = new Uint8Array(46 + raw.length);
+  const cv = new DataView(cen.buffer);
+  cv.setUint32(0, 0x02014b50, true);
+  cv.setUint16(4, 20, true);
+  cv.setUint16(6, 20, true);
+  cv.setUint16(8, 0x0800, true);
+  cv.setUint16(10, method, true);
+  cv.setUint16(12, time, true);
+  cv.setUint16(14, date, true);
+  cv.setUint32(16, crc, true);
+  cv.setUint32(20, body.length, true);
+  cv.setUint32(24, data.length, true);
+  cv.setUint16(28, raw.length, true);
+  cv.setUint32(42, offset, true);
+  cen.set(raw, 46);
+  return { local, body, cen };
+}
+
+/** 묶음의 끝 */
+function endRecord(count: number, cdSize: number, offset: number): Uint8Array {
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, count, true);
+  ev.setUint16(10, count, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  return end;
+}
+
+const sizeOf = (l: readonly Uint8Array[]): number => l.reduce((n, c) => n + c.length, 0);
+
 /**
  * ZIP 바이트를 만든다. compress가 거짓이면 모두 저장, 참이면 줄어들 때만 DEFLATE.
  * 4GB(32비트 크기·위치)나 항목 65,535개를 넘으면 MSG_ZIP_TOO_LARGE 오류.
  */
 export async function buildZip(entries: readonly ZipEntry[], opt: { compress?: boolean } = {}): Promise<Uint8Array> {
   if (entries.length > 0xffff) throw new Error(MSG_ZIP_TOO_LARGE);
-  const compress = opt.compress ?? true;
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  const LIMIT = 0xffffffff;
   for (const e of entries) {
-    const name = enc.encode(zipName(e.name));
-    if (e.data.length >= LIMIT) throw new Error(MSG_ZIP_TOO_LARGE);
-    const crc = crc32(e.data);
-    let method = 0;
-    let body = e.data;
-    if (compress && e.data.length > 0) {
-      const d = await deflateRaw(e.data);
-      if (d && d.length < e.data.length) {
-        method = 8;
-        body = d;
-      }
-    }
-    const { time, date } = dosTime(e.modified ?? new Date());
-    const local = new Uint8Array(30 + name.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(6, 0x0800, true);
-    lv.setUint16(8, method, true);
-    lv.setUint16(10, time, true);
-    lv.setUint16(12, date, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, body.length, true);
-    lv.setUint32(22, e.data.length, true);
-    lv.setUint16(26, name.length, true);
-    lv.setUint16(28, 0, true);
-    local.set(name, 30);
+    const { local, body, cen } = await packEntry(e.name, e.data, offset, opt.compress ?? true, e.modified);
     if (offset + local.length + body.length >= LIMIT) throw new Error(MSG_ZIP_TOO_LARGE);
-    const cen = new Uint8Array(46 + name.length);
-    const cv = new DataView(cen.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(8, 0x0800, true);
-    cv.setUint16(10, method, true);
-    cv.setUint16(12, time, true);
-    cv.setUint16(14, date, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, body.length, true);
-    cv.setUint32(24, e.data.length, true);
-    cv.setUint16(28, name.length, true);
-    cv.setUint16(30, 0, true);
-    cv.setUint16(32, 0, true);
-    cv.setUint16(34, 0, true);
-    cv.setUint16(36, 0, true);
-    cv.setUint32(38, 0, true);
-    cv.setUint32(42, offset, true);
-    cen.set(name, 46);
     parts.push(local, body);
     central.push(cen);
     offset += local.length + body.length;
   }
-  const cdSize = central.reduce((n, c) => n + c.length, 0);
+  const cdSize = sizeOf(central);
   if (offset + cdSize + 22 >= LIMIT) throw new Error(MSG_ZIP_TOO_LARGE);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(4, 0, true);
-  ev.setUint16(6, 0, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-  ev.setUint16(20, 0, true);
   const out = new Uint8Array(offset + cdSize + 22);
   let p = 0;
-  for (const x of [...parts, ...central, end]) {
+  for (const x of [...parts, ...central, endRecord(entries.length, cdSize, offset)]) {
     out.set(x, p);
     p += x.length;
   }
+  return out;
+}
+
+/**
+ * 파일 여럿을 ZIP으로(790차). 한 번에 하나만 기억에 올리고, 다 묶은 것은 Blob으로 넘겨 브라우저가 디스크로 내릴 수 있게 한다.
+ * 묶음 하나가 most(ZIP64 없이 4GB)를 넘으면 다음 묶음으로 나눈다. 하나가 4GB를 넘는 파일만 MSG_ZIP_TOO_LARGE 오류다
+ */
+export async function zipBlobs(entries: readonly { name: string; blob: Blob }[], onEach?: (done: number) => void, most = LIMIT): Promise<Blob[]> {
+  const out: Blob[] = [];
+  let [parts, central, offset]: [Blob[], Uint8Array[], number] = [[], [], 0];
+  const close = (): void => {
+    if (!central.length) return;
+    out.push(new Blob([...parts, ...central, endRecord(central.length, sizeOf(central), offset)] as BlobPart[], { type: 'application/zip' }));
+    [parts, central, offset] = [[], [], 0];
+  };
+  for (const [i, e] of entries.entries()) {
+    const room = e.blob.size + 2 * enc.encode(zipName(e.name)).length + 76;
+    if (central.length >= 0xffff || offset + room + sizeOf(central) + 22 >= most) close();
+    const { local, body, cen } = await packEntry(e.name, new Uint8Array(await e.blob.arrayBuffer()), offset, true);
+    parts.push(new Blob([local, body] as BlobPart[]));
+    central.push(cen);
+    offset += local.length + body.length;
+    onEach?.(i + 1);
+  }
+  close();
   return out;
 }

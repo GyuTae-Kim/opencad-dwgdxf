@@ -790,6 +790,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           { cmd: 'PLOT', label: '플롯', icon: 'print', tip: '용지·축척·플롯 스타일을 골라 PDF로 출력 (Ctrl+P)' },
           { cmd: 'PUBLISH', label: '게시', icon: 'exportPdf', tip: '열린 도면의 배치를 PDF 하나로 (PUBLISH)' },
           { cmd: 'ETRANSMIT', label: '전자 전송', icon: 'folder', tip: '도면과 참조 파일을 zip 하나로' },
+          { cmd: 'DWGCONVERT', label: '여러 도면 바꾸기', icon: 'copy', tip: '도면 여럿의 버전 · 문자 · 속성을 한꺼번에 바꾸거나 PDF로 (DWGCONVERT)' },
         ],
         cols: [
           [
@@ -1322,6 +1323,7 @@ export class Shell implements UiHooks {
         { label: 'SVG로 내보내기', icon: 'exportSvg', disabled: !app.active, run: () => void app.run('SVGOUT') },
         { label: '플롯(PDF)…', icon: 'print', kbd: 'Ctrl+P', disabled: !app.active, run: () => void app.run('PLOT') },
         { label: '게시(배치를 PDF로)…', icon: 'exportPdf', disabled: !app.active, run: () => void app.run('PUBLISH') },
+        { label: '여러 도면 바꾸기…', icon: 'copy', run: () => void app.run('DWGCONVERT') },
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },
         { label: '도면 정보', icon: 'info', disabled: !app.active, run: () => void app.run('DWGINFO') },

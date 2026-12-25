@@ -126,12 +126,19 @@ export function getText(t: TableData, r: number, c: number): string {
 }
 
 export function setText(t: TableData, r: number, c: number, text: string): TableData {
+  return setTexts(t, [{ r, c, text }]);
+}
+
+/** 여러 셀의 문자를 한 번에(표를 셀마다 베끼지 않는다 — 790차) */
+export function setTexts(t: TableData, list: readonly { r: number; c: number; text: string }[]): TableData {
   const out = cloneTable(t);
-  const a = anchorOf(out, r, c);
-  const cell = out.cells[cellIndex(out, a.r, a.c)]!;
-  cell.text = text;
-  delete cell.formula;
-  delete cell.fmt;
+  for (const { r, c, text } of list) {
+    const a = anchorOf(out, r, c);
+    const cell = out.cells[cellIndex(out, a.r, a.c)]!;
+    cell.text = text;
+    delete cell.formula;
+    delete cell.fmt;
+  }
   return out;
 }
 

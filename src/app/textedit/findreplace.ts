@@ -3,23 +3,23 @@
  * 표 문자·다중 지시선 문자)에서 일치를 찾고 바꾼다. 대치 한 번(모두 대치 포함)은 명령 취소 한 단계다.
  * 필드가 있는 문자(바꾸면 필드가 사라진다)와 잠긴 도면층의 객체는 바꾸지 않고 센다.
  */
-import type { DimensionEntity, Entity, InsertEntity, MLeaderEntity } from '../../core/model';
+import type { Entity } from '../../core/model';
 import { tableKey } from '../../core/model';
-import { type FindOptions, type TextMode, countMatches, replaceMatches } from '../../edit/annot/findreplace';
-import { fieldTemplate } from '../../edit/field/store';
+import { type FindOptions, countMatches, replaceMatches } from '../../edit/annot/findreplace';
+import { type FindKind, type TextSlot, slotText, textSlots, writeSlot } from '../../edit/annot/textslots';
 import type { EditOp } from '../../edit/session';
 import { cloneEntity, isLayoutBlock } from '../../edit/session';
-import { LOCK_CONTENT, cellLock, getText, setText } from '../../edit/table/model';
+import { setTexts } from '../../edit/table/model';
 import { isEditableTable } from '../../edit/table/entity';
 import { readTable } from '../../edit/table/read';
-import { parseRich, plainText } from '../../text/mtextedit';
+import { columnName } from '../../edit/table/model';
 import type { App, CommandContext } from '../app';
 import { commitResults } from '../modify';
 import { commitTable } from '../tablecmds';
 import { detachedContext } from './entity';
 import { ft } from '../filetext';
 
-export type FindKind = 'text' | 'attrib' | 'dim' | 'table' | 'mleader';
+export type { FindKind };
 
 export const FIND_KINDS: { key: FindKind; label: string }[] = [
   { key: 'text', label: '문자(단일 행·여러 줄)' },
@@ -37,36 +37,23 @@ export interface FindQuery extends FindOptions {
   kinds: ReadonlySet<FindKind>;
 }
 
-export interface FindTarget {
+export interface FindTarget extends TextSlot {
   /** 문자를 가진 객체(속성이면 블록 참조) */
   handle: string;
   space: string;
-  kind: FindKind;
   label: string;
   /** 보이는 글자 */
   preview: string;
   count: number;
-  attrib?: number;
-  cell?: { r: number; c: number };
-  /** 필드가 있는 문자 */
-  field?: boolean;
   locked?: boolean;
 }
 
-function preview(src: string, mode: TextMode): string {
-  return plainText(parseRich(src, { mode: mode === 'text' ? 'text' : 'mtext', measure: mode === 'dim' }), () => '', '<>').replace(/\n/g, ' ');
+function labelOf(e: Entity, s: TextSlot): string {
+  if (s.kind === 'text') return e.type === 'TEXT' ? '문자' : '여러 줄 문자';
+  if (s.kind === 'attrib') return `속성 ${ft(s.tag ?? '')}`;
+  if (s.kind === 'table') return `표 ${columnName(s.cell!.c)}${s.cell!.r + 1}`;
+  return s.kind === 'dim' ? '치수' : '다중 지시선';
 }
-
-const colName = (c: number): string => {
-  let s = '';
-  let n = c + 1;
-  while (n > 0) {
-    const m = (n - 1) % 26;
-    s = String.fromCharCode(65 + m) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-};
 
 /** 찾을 객체들(공간 블록 이름과 함께) */
 function scopeEntities(app: App, scope: FindScope): { e: Entity; space: string }[] {
@@ -85,59 +72,18 @@ function scopeEntities(app: App, scope: FindScope): { e: Entity; space: string }
   return out;
 }
 
-/** 일치가 있는 문자들 */
+/** 일치가 있는 문자들. 숨긴 속성은 보지 않는다 */
 export function findTargets(app: App, q: FindQuery): FindTarget[] {
-  const st = app.active!;
+  const { doc } = app.active!;
   const out: FindTarget[] = [];
   if (!q.query) return out;
-  const locked = (e: Entity) => !!st.doc.layers.get(tableKey(e.layer))?.locked;
-  const push = (t: Omit<FindTarget, 'count' | 'preview'>, src: string, mode: TextMode) => {
-    const count = countMatches(src, mode, q.query, q);
-    if (count) out.push({ ...t, count, preview: preview(src, mode) });
-  };
   // 찾은 수로 멈추지 않는다(460차 — 전에는 객체 2,001개에서 멈춰 셈 글이 틀리고 「모두 대치」가 그 뒤 일치를 조용히 남겼다; 2026-11-02 「자르지 말 것」)
-  for (const { e, space } of scopeEntities(app, q.scope)) {
-    switch (e.type) {
-      case 'TEXT':
-      case 'MTEXT':
-        if (q.kinds.has('text')) push({ handle: e.handle, space, kind: 'text', label: e.type === 'TEXT' ? '문자' : '여러 줄 문자', field: fieldTemplate(e) !== null, locked: locked(e) }, e.text, e.type === 'TEXT' ? 'text' : 'mtext');
-        break;
-      case 'INSERT':
-        if (q.kinds.has('attrib'))
-          e.attribs.forEach((a, i) => {
-            if (a.attFlags & 1) return;
-            const mt = !!a.mtext;
-            push({ handle: e.handle, space, kind: 'attrib', label: `속성 ${ft(a.tag)}`, attrib: i, field: fieldTemplate(a) !== null, locked: locked(e) }, mt ? a.mtext!.text : a.text, mt ? 'mtext' : 'text');
-          });
-        if (q.kinds.has('table') && isEditableTable(e)) pushTable(e);
-        break;
-      case 'DIMENSION':
-        if (q.kinds.has('dim') && e.text && e.text !== ' ') push({ handle: e.handle, space, kind: 'dim', label: '치수', locked: locked(e) }, e.text, 'dim');
-        break;
-      case 'MULTILEADER':
-        if (q.kinds.has('mleader') && e.contentType === 2 && e.context.text) push({ handle: e.handle, space, kind: 'mleader', label: '다중 지시선', locked: locked(e) }, e.context.text.text, 'mtext');
-        break;
-      case 'ACAD_TABLE':
-        if (q.kinds.has('table')) pushTable(e);
-        break;
+  for (const { e, space } of scopeEntities(app, q.scope))
+    for (const s of textSlots(e, doc, q.kinds)) {
+      const count = s.hidden ? 0 : countMatches(s.src, s.mode, q.query, q);
+      if (count) out.push({ ...s, handle: e.handle, space, label: labelOf(e, s), locked: !!doc.layers.get(tableKey(e.layer))?.locked, count, preview: slotText(s.src, s.mode) });
     }
-  }
   return out;
-
-  function pushTable(e: Entity): void {
-    if (!isEditableTable(e)) return;
-    const t = readTable(e, st.doc);
-    if (!t) return;
-    const space = st.session.ownerOf(e.handle) ?? st.space;
-    for (let r = 0; r < t.data.rows; r++)
-      for (let c = 0; c < t.data.cols; c++) {
-        const cell = t.data.cells[r * t.data.cols + c];
-        const text = cell?.text ?? '';
-        if (!text) continue;
-        // 750차: 식이 든 셀은 값으로 찾고, 바꾸기는 필드처럼 건너뛴다(값은 식이 정한다)
-        push({ handle: e.handle, space, kind: 'table', label: `표 ${colName(c)}${r + 1}`, cell: { r, c }, field: cell?.formula !== undefined, locked: !!st.doc.layers.get(tableKey(e.layer))?.locked }, text, 'mtext');
-      }
-  }
 }
 
 export interface ReplaceSummary {
@@ -157,7 +103,7 @@ export function replaceTargets(app: App, targets: readonly FindTarget[], q: Find
   const group = c.group;
   // 객체마다 고친 사본(같은 객체의 여러 대상 — 속성·셀 — 을 한 사본에)
   const edited = new Map<string, Entity>();
-  const tables = new Map<string, { r: number; c: number }[]>();
+  const tables = new Map<string, FindTarget[]>();
   for (const t of targets) {
     if (t.locked) {
       sum.skippedLocked++;
@@ -169,44 +115,20 @@ export function replaceTargets(app: App, targets: readonly FindTarget[], q: Find
     }
     if (t.kind === 'table') {
       const l = tables.get(t.handle) ?? [];
-      l.push(t.cell!);
+      l.push(t);
       tables.set(t.handle, l);
       continue;
     }
     const orig = st.doc.entityIndex.get(t.handle);
     if (!orig) continue;
     const e = edited.get(t.handle) ?? cloneEntity(orig);
-    let n = 0;
-    if (t.kind === 'text' && (e.type === 'TEXT' || e.type === 'MTEXT')) {
-      const r = replaceMatches(e.text, e.type === 'TEXT' ? 'text' : 'mtext', q.query, replacement, q);
-      e.text = r.text;
-      n = r.count;
-    } else if (t.kind === 'attrib' && e.type === 'INSERT') {
-      const a = (e as InsertEntity).attribs[t.attrib!];
-      if (a?.mtext) {
-        const r = replaceMatches(a.mtext.text, 'mtext', q.query, replacement, q);
-        a.mtext.text = r.text;
-        a.text = preview(r.text, 'mtext');
-        n = r.count;
-      } else if (a) {
-        const r = replaceMatches(a.text, 'text', q.query, replacement, q);
-        a.text = r.text;
-        n = r.count;
-      }
-    } else if (t.kind === 'dim' && e.type === 'DIMENSION') {
-      const r = replaceMatches((e as DimensionEntity).text, 'dim', q.query, replacement, q);
-      (e as DimensionEntity).text = r.text;
-      n = r.count;
-    } else if (t.kind === 'mleader' && e.type === 'MULTILEADER' && (e as MLeaderEntity).context.text) {
-      const tx = (e as MLeaderEntity).context.text!;
-      const r = replaceMatches(tx.text, 'mtext', q.query, replacement, q);
-      tx.text = r.text;
-      n = r.count;
-    }
-    if (n) {
-      sum.replaced += n;
-      edited.set(t.handle, e);
-    }
+    // 찾은 뒤 바뀌었을 수 있으니 지금 글에서 바꾼다
+    const now = textSlots(e, st.doc, new Set([t.kind])).find((s) => s.attrib === t.attrib);
+    const r = now && replaceMatches(now.src, now.mode, q.query, replacement, q);
+    if (!r?.count) continue;
+    writeSlot(e, now!, r.text);
+    sum.replaced += r.count;
+    edited.set(t.handle, e);
   }
   // 문자·속성·다중 지시선: 한 번에. 치수는 블록을 다시 만든다
   const ops: EditOp[] = [];
@@ -228,20 +150,19 @@ export function replaceTargets(app: App, targets: readonly FindTarget[], q: Find
     if (!isEditableTable(e)) continue;
     const t = readTable(e, st.doc);
     if (!t) continue;
-    let data = t.data;
+    // 34차: 내용이 잠긴 셀은 바꾸지 않는다
+    const now = new Map(textSlots(e, st.doc, new Set(['table'])).map((s) => [`${s.cell!.r},${s.cell!.c}`, s]));
     let n = 0;
-    for (const cell of cells) {
-      // 34차: 내용이 잠긴 셀은 바꾸지 않는다
-      if (cellLock(data, cell.r, cell.c) & LOCK_CONTENT) continue;
-      const r = replaceMatches(getText(data, cell.r, cell.c), 'mtext', q.query, replacement, q);
-      if (!r.count) continue;
-      data = setText(data, cell.r, cell.c, r.text);
-      n += r.count;
-    }
+    const texts = cells.flatMap(({ cell }) => {
+      const s = now.get(`${cell!.r},${cell!.c}`);
+      const r = s && !s.shut ? replaceMatches(s.src, 'mtext', q.query, replacement, q) : null;
+      n += r?.count ?? 0;
+      return r?.count ? [{ ...cell!, text: r.text }] : [];
+    });
     if (!n) continue;
     sum.replaced += n;
     sum.objects++;
-    commitTable(app, { entity: e, space: st.session.ownerOf(hd) ?? st.space, style: t.style, styleHandle: t.styleEntry?.handle }, data, 'FIND', group);
+    commitTable(app, { entity: e, space: st.session.ownerOf(hd) ?? st.space, style: t.style, styleHandle: t.styleEntry?.handle }, setTexts(t.data, texts), 'FIND', group);
   }
   return sum;
 }

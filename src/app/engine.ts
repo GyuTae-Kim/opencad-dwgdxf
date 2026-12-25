@@ -1,6 +1,7 @@
 /** 엔진 워커 클라이언트 */
 import type { CadDocument } from '../core/model';
-import type { FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
+import type { DrawingEdits } from '../edit/batch/job';
+import type { BatchReport, BatchTarget, FineBuild, FromWorker, PreviewView, SaveFormat, SceneMessage, ToWorker } from '../worker/protocol';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
@@ -33,6 +34,12 @@ export interface SaveResult {
 /** 변환 결과(convert): 쓴 파일과 읽은 파일의 형식·버전(ms는 읽고 쓴 시간) */
 export interface ConvertResult extends SaveResult {
   source: { format: SaveFormat; version: string; binary: boolean };
+}
+
+/** 여러 도면 바꾸기에서 도면 하나의 결과. 쓰지 않았으면 data가 null이다 */
+export interface BatchResult {
+  data: Uint8Array | null;
+  report: BatchReport;
 }
 
 export class EngineError extends Error {
@@ -238,6 +245,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve({ data: new Uint8Array(m.data), warnings: m.warnings, ms: m.ms, source: m.source } satisfies ConvertResult);
         break;
+      case 'batched':
+        this.pending.delete(m.id);
+        p.resolve({ data: m.data && new Uint8Array(m.data), report: m.report } satisfies BatchResult);
+        break;
       case 'error':
         // 워커가 잡은 메모리 실패(「Array buffer allocation failed」 등)는 영어 원문 대신 이미 있는 안내 글로(381차 — 저장·그리기·비교 열기·외부 참조 열기가 그 글을 보인다).
         // 변환의 쓰기 실패('write')도 같다
@@ -273,9 +284,9 @@ export class EngineClient {
    * 파일을 읽어 문서와 모형 장면을 받는다. onPartial: 장면을 만드는 동안 오는 미리 보기 조각(점진 빌드),
    * view: 그림 영역 크기(첫 화면을 정한다)
    */
-  open(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void, onPartial?: (part: PartialScene, view: PreviewView | null) => void, view?: { width: number; height: number }): Promise<OpenResult> {
+  open(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void, onPartial?: (part: PartialScene, view: PreviewView | null) => void, view?: { width: number; height: number }, edits?: DrawingEdits): Promise<OpenResult> {
     const id = this.nextId++;
-    return this.request(id, { onProgress, onPartial, wantsDoc: true }, { type: 'open', id, name, data, view }, [data]);
+    return this.request(id, { onProgress, onPartial, wantsDoc: true }, { type: 'open', id, name, data, view, ...(edits ? { edits } : {}) }, [data]);
   }
 
   /** 메인에서 만든 문서를 워커에 넘기고 모형 장면을 받는다(워커가 돌려준 문서 사본을 쓴다) */
@@ -339,6 +350,12 @@ export class EngineClient {
   convert(name: string, data: ArrayBuffer, target: { format: SaveFormat; version: string; binary?: boolean }, onProgress?: (stage: string, f: number) => void): Promise<ConvertResult> {
     const id = this.nextId++;
     return this.request(id, { onProgress }, { type: 'convert', id, name, data, format: target.format, version: target.version, binary: target.binary }, [data]);
+  }
+
+  /** 파일 하나의 글을 바꿔 쓴다. target이 null이면 바뀔 글만 본다(790차 — protocol.ts batch). data는 워커로 옮긴다 */
+  batch(name: string, data: ArrayBuffer, edits: DrawingEdits | null, target: BatchTarget | null, onProgress?: (stage: string, f: number) => void): Promise<BatchResult> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'batch', id, name, data, edits, target }, [data]);
   }
 
   /**

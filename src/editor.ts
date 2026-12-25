@@ -43,6 +43,7 @@ import { registerCmds2Commands } from './app/cmds2';
 import { registerTextToolCommands } from './app/textools';
 import { registerRefEditCommands } from './app/refedit';
 import { registerTransmitCommands } from './app/transmit';
+import { registerBatchCommands } from './app/batch';
 import { registerTableEditCommands } from './app/tablecmds';
 import { registerTableCellSelection } from './app/tablecell';
 import { fieldDisplay, onFieldDisplayChange, registerFieldCommands } from './app/fieldcmds';
@@ -154,6 +155,7 @@ export function startEditor(root: HTMLElement): EditorActions {
   registerTextToolCommands(app);
   registerRefEditCommands(app);
   registerTransmitCommands(app);
+  registerBatchCommands(app);
   app.view.extraOverlay = (g, W, dark) => drawConstraintOverlay(app, g, W, dark);
   registerTableEditCommands(app);
   registerTableCellSelection(app);
