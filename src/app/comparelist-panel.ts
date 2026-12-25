@@ -6,6 +6,7 @@
 import { MODEL_SPACE } from '../core/model';
 import type { ChangeKind } from '../edit/compare/relate';
 import { type CompareList, KINDS, type Row } from './comparelist';
+import { lateTexts } from './comparemarks';
 import { showFree } from './freerect';
 import { uiText } from './i18n-text';
 import { closeOnBack, h, toast } from './ui/dom';
@@ -31,14 +32,21 @@ const STYLE = `
 .cl-way{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--text-dim);font-size:11.5px;line-height:1.35;overflow-wrap:anywhere}
 .cl-set{display:flex;gap:6px;align-items:center;padding:0 8px 6px 10px;border-bottom:1px solid var(--border)}
 .cl-set select{flex:1 1 0;min-width:0;min-height:28px;box-sizing:border-box;padding:0 4px;background:var(--bg-input);color:var(--text);border:1px solid var(--border-soft);border-radius:4px;font:inherit}
+.cl-set button.on{background:var(--accent-soft)}
+.cl-late,.cl-turned{flex:none;padding:4px 10px;line-height:1.4;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.cl-late{color:var(--danger)}
+.cl-turned{color:var(--text-dim);font-size:11.5px}
+.cl-panel .cl-late button{min-width:0;min-height:24px;padding:0 2px;color:var(--text);text-decoration:underline;text-underline-offset:2px}
 .cl-list{flex:1 1 0;min-height:44px;overflow-y:auto;overscroll-behavior:contain;outline:none}
 .cl-fill{position:relative}
 .cl-row{position:absolute;left:0;right:0;box-sizing:border-box;padding:4px 10px 4px 4px;display:flex;align-items:center;border-bottom:1px solid var(--border);cursor:pointer}
 .cl-row:hover{background:var(--bg-hover)}
 .cl-row.on{background:var(--accent-soft)}
-.cl-row .cl-fold{flex:none;width:26px;height:100%;display:flex;align-items:center;justify-content:center}
+.cl-row .cl-fold{flex:none;width:22px;height:100%;display:flex;align-items:center;justify-content:center}
 .cl-row[aria-expanded=true] .cl-fold svg{transform:rotate(90deg)}
 .cl-row.cl-kid{padding-left:24px}
+.cl-no{flex:none;min-width:20px;margin-right:7px;text-align:end;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.cl-row.on .cl-no,.cl-row:hover .cl-no{color:var(--text)}
 .cl-row p{flex:1;min-width:0;margin:0;line-height:1.35}
 .cl-row span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-row b{font-weight:600}
@@ -51,7 +59,7 @@ const STYLE = `
 .cl-notes summary{display:list-item;min-height:26px;box-sizing:border-box;padding:4px 10px;cursor:pointer}
 .cl-notes ul{margin:0;padding:0 10px 6px 26px}
 .cl-panel button:focus-visible,.cl-panel select:focus-visible,.cl-panel summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-@media (pointer:coarse){.cl-panel button{min-width:40px;min-height:40px}.cl-set select{min-height:40px}.cl-notes{min-height:36px}.cl-notes summary{min-height:36px;padding-top:9px}}
+@media (pointer:coarse){.cl-panel button{min-width:40px;min-height:40px}.cl-panel .cl-late button{min-height:32px}.cl-set select{min-height:40px}.cl-notes{min-height:36px}.cl-notes summary{min-height:36px;padding-top:9px}}
 @media (max-width:599.98px){.cl-panel{top:auto;bottom:6px;left:8px;right:8px;width:auto;height:48%}.cl-more{max-height:26%}}
 @media (max-height:479.98px) and (min-width:600px){.cl-panel{top:4px;right:4px;width:320px;height:calc(100% - 8px)}.cl-head h2{display:none}.cl-way{-webkit-line-clamp:3}.cl-notes{display:none}
  div:has(> .cl-panel:not([hidden]))>.cmp-bar{left:6px;transform:none;max-width:calc(100% - 336px)}}
@@ -73,6 +81,13 @@ export class CompareListPanel {
   private more!: HTMLElement;
   private notes!: HTMLUListElement;
   private csv!: HTMLButtonElement;
+  private table!: HTMLButtonElement;
+  private number!: HTMLButtonElement;
+  private late!: HTMLElement;
+  private lateText!: HTMLElement;
+  private turned!: HTMLElement;
+  /** 같은 줄을 다시 누른 수(참조가 놓인 자리를 차례로 간다) */
+  private turn = 0;
   private rows: Row[] = [];
   /** 모든 줄의 높이(px) */
   private tall = LOW;
@@ -100,6 +115,11 @@ export class CompareListPanel {
     this.way = h('div', { class: 'cl-way' });
     this.pick = h('select', { 'aria-label': '갈래', onchange: () => this.filter(this.pick.value as ChangeKind | '') });
     this.sum = h('div', { class: 'cl-sum', role: 'status' });
+    this.table = h('button', { type: 'button', title: '표 넣기', 'aria-label': '표 넣기', html: icon('table'), onclick: () => void app.run('COMPARELIST', 'T') });
+    this.number = h('button', { type: 'button', html: icon('changeNo'), onclick: () => void app.run('COMPARELIST', 'N') });
+    this.lateText = h('span', { translate: 'no' });
+    this.late = h('div', { class: 'cl-late', hidden: true }, this.lateText, ' ', h('button', { type: 'button', onclick: () => void app.run('COMPARELIST', 'S') }, '지금 목록에 맞추기'));
+    this.turned = h('div', { class: 'cl-turned', hidden: true }, '길이와 방향은 참조 도면의 것');
     this.fill = h('div', { class: 'cl-fill', role: 'presentation' });
     this.list = h('div', { class: 'cl-list', role: 'tree', tabindex: 0, 'aria-label': '바뀐 것', translate: 'no', onscroll: () => this.draw() }, this.fill);
     this.none = h('div', { class: 'cl-none', hidden: true });
@@ -109,7 +129,9 @@ export class CompareListPanel {
       'section',
       { class: 'cl-panel', 'aria-label': '바뀐 것 목록', hidden: true },
       h('div', { class: 'cl-head' }, h('div', { class: 'cl-name' }, h('h2', {}, '바뀐 것 목록'), this.way), h('button', { type: 'button', title: '앞뒤 바꾸기', 'aria-label': '앞뒤 바꾸기', onclick: () => this.all.swap() }, '⇄'), this.csv, h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })),
-      h('div', { class: 'cl-set' }, this.pick, this.sum),
+      h('div', { class: 'cl-set' }, this.pick, this.sum, this.table, this.number),
+      this.late,
+      this.turned,
       this.none,
       this.list,
       this.more,
@@ -178,11 +200,23 @@ export class CompareListPanel {
     const n = all.counts();
     if (all.kind && !n.has(all.kind) && !wait) all.kind = '';
     this.rows = all.rows();
-    this.way.replaceChildren('앞 도면', ' ', h('span', { translate: 'no' }, all.before.name), ' → ', '뒤 도면', ' ', h('span', { translate: 'no' }, all.after.name));
+    this.way.replaceChildren('앞 도면', ' ', h('span', { translate: 'no' }, all.nameOf(all.before)), ' → ', '뒤 도면', ' ', h('span', { translate: 'no' }, all.nameOf(all.after)));
     const total = all.changes?.length ?? 0;
     this.pick.replaceChildren(h('option', { value: '' }, `모두 ${total}개`), ...[...n].map(([k, v]) => h('option', { value: k, translate: 'no' }, `${uiText(KINDS[k])} ${v}`)));
     this.pick.value = all.kind;
     this.csv.disabled = this.pick.disabled = !total || wait;
+    const { numbered } = all.marks;
+    const viewOnly = all.app.viewOnly;
+    this.table.hidden = this.number.hidden = viewOnly;
+    this.table.disabled = !total || wait;
+    this.number.disabled = (!total && !numbered) || wait;
+    this.number.classList.toggle('on', numbered);
+    const label = numbered ? '바뀐 자리의 번호와 구름 지우기' : '바뀐 자리에 번호와 구름 넣기';
+    for (const k of ['title', 'aria-label']) if (this.number.getAttribute(k) !== label) this.number.setAttribute(k, label);
+    const late = wait || viewOnly ? '' : lateTexts(all.marks.late());
+    this.late.hidden = !late;
+    this.lateText.textContent = late;
+    this.turned.hidden = !all.s.placed?.turned;
     const say = wait ? '견주는 중입니다' : '';
     if (this.sum.textContent !== say) this.sum.textContent = say;
     this.none.hidden = !!total || wait;
@@ -193,7 +227,7 @@ export class CompareListPanel {
     if (keep >= 0) this.at = keep;
     else if (this.chosen && !wait) this.chosen = '';
     this.at = Math.max(0, Math.min(this.at, this.rows.length - 1));
-    if (keep >= 0 && !wait) all.mark(this.rows[keep]!);
+    if (keep >= 0 && !wait) all.mark(this.rows[keep]!, this.turn);
     this.fill.style.height = `${Math.min(TALL, this.rows.length * this.tall)}px`;
     this.draw();
     this.tell(keep >= 0 ? this.rows[keep]! : null);
@@ -236,6 +270,7 @@ export class CompareListPanel {
       'div',
       { class: `cl-row${r.child ? ' cl-kid' : ''}${r.id === this.chosen ? ' on' : ''}${i === this.at ? ' at' : ''}`, id: `cl-row-${i}`, role: 'treeitem', style: `top:${top}px;height:${this.tall}px`, 'data-i': i, 'aria-level': r.child ? 2 : 1, 'aria-setsize': this.rows.length, 'aria-posinset': i + 1, 'aria-selected': String(r.id === this.chosen), 'aria-expanded': r.head ? String(r.open) : undefined },
       r.head ? h('div', { class: 'cl-fold', html: icon('chevron') }) : h('div', { class: 'cl-fold' }),
+      h('div', { class: 'cl-no' }, r.child ? '' : String(r.no)),
       h('p', {}, h('span', {}, h('b', {}, kind), ' ', name), h('span', { class: 'sub' }, this.all.about(r))),
     );
   }
@@ -272,15 +307,16 @@ export class CompareListPanel {
   /** 그 자리로 간다: 앞뒤 둘이 판에 가리지 않게 */
   private async go(r: Row): Promise<void> {
     const { app, s } = this.all;
+    this.turn = this.chosen === r.id ? this.turn + 1 : 0;
     this.chosen = r.id;
     this.reveal();
     this.tell(r);
     if (app.active !== s.st) return;
     if (s.st.space !== MODEL_SPACE || s.st.msVp) await app.setSpace(MODEL_SPACE);
     if (app.active !== s.st || s.closed) return;
-    const b = this.all.mark(r);
+    const b = this.all.mark(r, this.turn);
     if (!b) {
-      toast('끝이 없는 선이라 화면을 옮기지 않았습니다.');
+      toast(s.placed && !s.placed.n ? '이 참조가 보이는 자리가 없어 화면을 옮기지 않았습니다.' : '끝이 없는 선이라 화면을 옮기지 않았습니다.');
       return;
     }
     const pad = s.geometry().margin;

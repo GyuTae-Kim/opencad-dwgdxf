@@ -24,6 +24,7 @@ import { type Rows, sameRows } from './hatchrows';
 import { leaderVertices, splineCtrl, splineFit } from '../../core/flat3';
 import { fillFitControl, splineKnotParam } from '../../io/dwg/splineflags';
 import { LOOP_STRIDE, type Loop, near, nearLoop } from './loops';
+import { isChangeMark } from './marks';
 import { pairUp } from './grid';
 
 export { near } from './loops';
@@ -101,8 +102,9 @@ export function onHiddenLayer(e: Entity, opt: CompareOptions, nested = false): b
   return !!opt.hiddenLayer && !(nested && e.layer === '0') && opt.hiddenLayer(e.layer);
 }
 
-/** 비교 대상인지(필터로 뺀 객체는 차이 없음으로 둔다) */
+/** 비교 대상인지(필터로 뺀 객체는 차이 없음으로 둔다). 바뀐 것 목록이 도면에 넣은 표와 번호는 견주지 않는다(786차) */
 export function isCompared(e: Entity, opt: CompareOptions, nested = false): boolean {
+  if (!nested && isChangeMark(e)) return false;
   if (!opt.text && isTextEntity(e)) return false;
   if (!opt.hatch && isHatchEntity(e)) return false;
   return !onHiddenLayer(e, opt, nested);

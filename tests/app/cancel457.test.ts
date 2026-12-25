@@ -178,6 +178,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/sheettable.ts': 1,
   // 785차: 도면 비교의 바뀐 것 목록 — 조각을 받거나 짝을 찾는 사이 그만두었거나 비교를 닫았으면 판을 열지 않고 글·CSV를 남기지 않는다(찾는 일은 판이 이어서 한다)
   'src/app/comparelist.ts': 1,
+  // 786차: 도면에 넣는 표와 번호 — 자리를 묻고 찾는 사이 그만두었으면 넣지 않는다
+  'src/app/comparemarks.ts': 3,
   'src/app/transmit.ts': 1,
   'src/app/util2-blocks.ts': 1,
   'src/app/wblockcmd.ts': 1,

@@ -337,7 +337,7 @@ const ARIA_SITES: Record<string, number> = {
   'app/cadstandards.ts': 4,
   'app/commandline.ts': 1,
   'app/compare-ui.ts': 11,
-  'app/comparelist-panel.ts': 5,
+  'app/comparelist-panel.ts': 7,
   'app/constraints.ts': 3,
   'app/copytolayer.ts': 1,
   'app/designcenter.ts': 5,
@@ -389,6 +389,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(248);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(250);
   });
 });

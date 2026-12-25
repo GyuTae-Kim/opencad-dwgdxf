@@ -12,7 +12,7 @@ import { openShare } from './engine';
 import type { CadDocument, HeaderValue, MTextEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { buildSnapshot, importNaming, layoutEntityCount, stripEntity } from '../edit/compare';
-import { CLOUD_ACI, type CompareSource, CompareSession } from './compare-session';
+import { CLOUD_ACI, type CompareSource, CompareSession, type ListedCompare } from './compare-session';
 import { CompareToolbar, chooseDrawing, pickDrawingFile, showInfo } from './compare-ui';
 import { askCompareVar, getCompareVar, onCompareVarsChange, registerCompareVarCommands, setCompareVars } from './compare-vars';
 import { drawingTimeText } from './datetext';
@@ -29,8 +29,42 @@ import { errText, ft } from './filetext';
 import { uiText } from './i18n-text';
 import type { CompareList } from './comparelist';
 
-/** 바뀐 것 목록(785차). 처음 열 때 조각을 받는다 */
-let list: CompareList | null = null;
+/** 비교 하나의 바뀐 것 목록(785차). 처음 열 때 조각을 받는다. 도면 비교와 외부 참조 비교가 저마다 하나씩 둔다(786차) */
+export class ListSlot {
+  private list: CompareList | null = null;
+  constructor(private readonly bar: () => CompareToolbar | null) {}
+
+  /** 막대의 「목록」 */
+  toggle(app: App): void {
+    if (this.list?.panel.visible) this.list.panel.close();
+    else void app.run('COMPARELIST');
+  }
+  follow(): void {
+    if (this.list?.panel.visible) this.list.follow();
+  }
+  setVisible(on: boolean): void {
+    this.list?.panel.setVisible(on);
+  }
+  dispose(): void {
+    this.list?.dispose();
+    this.list = null;
+  }
+
+  async open(app: App, ctx: CommandContext, s: ListedCompare, arg?: string): Promise<void> {
+    const { compareList } = await import('./comparelist');
+    // 조각을 받는 사이 비교를 닫았으면 열지 않는다
+    if (ctx.signal?.aborted || s.closed) return;
+    const l = await compareList(app, ctx, s, arg, (made) => {
+      this.list = made;
+      made.panel.onToggle = (open) => this.bar()?.setListed(open);
+    });
+    if (s.closed) l.dispose();
+  }
+}
+const slot = new ListSlot(() => toolbar);
+/** 외부 참조 비교의 목록도 같은 명령이 연다(786차) */
+export const otherLists = new Set<() => { s: ListedCompare; slot: ListSlot } | null>();
+
 let session: CompareSession | null = null;
 let toolbar: CompareToolbar | null = null;
 let unlisten: (() => void) | null = null;
@@ -97,8 +131,7 @@ export function closeCompare(): boolean {
 function endCompare(): boolean {
   const s = session;
   session = null;
-  list?.dispose();
-  list = null;
+  slot.dispose();
   toolbar?.dispose();
   toolbar = null;
   unlisten?.();
@@ -135,7 +168,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   const tb = new CompareToolbar(app, s, {
     prev: () => void app.run('-COMPARE', 'P'),
     next: () => void app.run('-COMPARE', 'N'),
-    list: () => (list?.panel.visible ? list.panel.close() : void app.run('COMPARELIST')),
+    list: () => slot.toggle(app),
     importObjects: () => void app.run('COMPAREIMPORT'),
     exportSnapshot: () => void app.run('COMPAREEXPORT'),
     info: () => void app.run('COMPAREINFO'),
@@ -149,11 +182,11 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
       return;
     }
     tb.update();
-    if (list?.panel.visible) list.follow();
+    slot.follow();
   };
   s.onTick = () => {
     tb.setVisible(app.active === st);
-    list?.panel.setVisible(app.active === st);
+    slot.setVisible(app.active === st);
   };
   s.onRecompared = () => app.cmd.print(`다시 비교했습니다: ${summary(s)}`);
   // 이 도면의 도면 변수와 레지스트리 변수만(641차 — 다른 도면에서 바꾼 도면 변수는 이 비교에 쓰지 않음)
@@ -162,6 +195,7 @@ async function startCompare(app: App, ctx: CommandContext, st: DocState, src: Co
   const t = s.timing;
   ctx.print(`"${ft(st.name)}"과(와) "${ft(src.name)}"을(를) 비교했습니다(맞추기 ${Math.round(t.compare)}ms, 그리기 ${Math.round(t.scenes + t.sets)}ms${r.sameLineage ? ', 같은 계보 — 핸들로 맞춤' : ''}).`);
   ctx.print(summary(s), 'res');
+  if (r.marks) ctx.print(`도면에 넣은 바뀐 것 표 · 번호 · 구름 ${r.marks}개는 견주지 않았습니다.`);
   if (r.hidden) ctx.print(`현재 도면에서 끄거나 동결한 도면층의 객체 ${r.hidden}개는 비교하지 않았습니다.`);
   const onLayouts = layoutEntityCount(st.doc) + layoutEntityCount(src.doc);
   if (onLayouts) ctx.print(`모형 공간만 비교합니다. 배치에 있는 객체 ${onLayouts}개는 비교하지 않았습니다.`);
@@ -228,6 +262,7 @@ function infoRows(s: CompareSession): ([string, string] | [string])[] {
   const f = r.filtered.current + r.filtered.compare;
   if (f) rows.push(['비교하지 않음(문자·해치 필터)', `${f}개`]);
   if (r.hidden) rows.push(['비교하지 않음(끄거나 동결한 도면층)', `${r.hidden}개`]);
+  if (r.marks) rows.push(['비교하지 않음(넣은 바뀐 것 표와 번호)', `${r.marks}개`]);
   const onLayouts = layoutEntityCount(s.st.doc) + layoutEntityCount(s.src.doc);
   if (onLayouts) rows.push(['비교하지 않음(배치)', `${onLayouts}개`]);
   return rows;
@@ -568,16 +603,12 @@ export function registerCompareCommands(app: App): void {
     name: 'COMPARELIST',
     title: '도면 비교의 바뀐 것 목록',
     async run(ctx, arg) {
+      for (const f of otherLists) {
+        const x = f();
+        if (x) return x.slot.open(app, ctx, x.s, arg);
+      }
       const s = need(app, ctx);
-      if (!s) return;
-      const { compareList } = await import('./comparelist');
-      // 조각을 받는 사이 비교를 닫았으면 열지 않는다
-      if (ctx.signal?.aborted || activeCompare() !== s) return;
-      const l = await compareList(app, ctx, s, arg, (made) => {
-        list = made;
-        made.panel.onToggle = (open) => toolbar?.setListed(open);
-      });
-      if (s.closed) l.dispose();
+      if (s) await slot.open(app, ctx, s, arg);
     },
   });
   app.register({ name: 'COMPAREINFO', title: '도면 비교 정보', run: (ctx) => compareInfo(app, ctx) });

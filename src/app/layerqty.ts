@@ -27,7 +27,7 @@ import type { XrefWhole } from './pick';
 import { xrefOfDoc, xrefStamp } from './refs';
 import { sliced } from './roomkeep';
 import { type RoomUnits, areaTexts, exact, lengthTexts, rounded, toM, toM2, unitsOf } from './rooms';
-import { placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
 /** model = 배치 탭에서 본 모형, space = 지금 공간, select = 고른 객체, view = 화면에 보이는 것 */
 export type Scope = 'model' | 'space' | 'select' | 'view';
@@ -335,9 +335,8 @@ export class LayerQuantities {
 
   /** 도면의 글자 높이: 그 공간의 글자들의 가운뎃값, 없으면 도면 크기의 150분의 1 */
   private textHeight({ st }: Tally): number {
-    const own = (st.doc.blocks.get(st.space)?.entities ?? []).flatMap((e) => ((e.type === 'TEXT' || e.type === 'MTEXT') && e.height > 0 ? [e.height] : [])).sort((a, b) => a - b);
     const b = st.scenes.get(st.space)?.bounds;
-    return own[own.length >> 1] ?? (b && b.maxX >= b.minX ? Math.max(b.maxX - b.minX, b.maxY - b.minY) / 150 : 0);
+    return middleTextHeight(st.doc.blocks.get(st.space)?.entities ?? []) || (b && b.maxX >= b.minX ? Math.max(b.maxX - b.minX, b.maxY - b.minY) / 150 : 0);
   }
 
   async insertTable(t: Tally, ctx: CommandContext): Promise<void> {

@@ -65,7 +65,7 @@ function isolate(el: HTMLElement): void {
 export interface ToolbarActions {
   prev(): void;
   next(): void;
-  /** 바뀐 것 목록을 여닫는다. 없으면 단추를 두지 않는다(외부 참조 비교) */
+  /** 바뀐 것 목록을 여닫는다(외부 참조 비교도 — 786차). 없으면 단추를 두지 않는다 */
   list?(): void;
   /** 없으면 단추를 두지 않는다(외부 참조 비교) */
   importObjects?(): void;
