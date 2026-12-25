@@ -67,6 +67,9 @@ type Sorted = Map<number, Group>;
 const RANK: readonly ChangeKind[] = ['text', 'dim', 'attr', 'block', 'shape', 'turn', 'move', 'prop'];
 /** 흔한 꼴: 하나씩뿐이어도 우연히 같을 수 있다 */
 const PLAIN = new Set<Entity['type']>(['LINE', 'POINT', 'CIRCLE', 'ARC', 'ELLIPSE', 'XLINE', 'RAY', 'SOLID', 'TRACE', '3DFACE', 'WIPEOUT', 'HATCH', 'DIMENSION']);
+/** 이만큼까지의 글자는 하나씩뿐이어도 우연히 같을 수 있고, 글자 높이의 이 배 안에서 옮긴 것(방 안에서 비킨 이름)만 짝으로 본다 */
+const SHORT = 4;
+const LABEL = 20;
 /** 글이 자리를 말해 주지 않는 종류 */
 const WRITTEN = new Set<Entity['type']>(['TEXT', 'MTEXT', 'ATTDEF', 'TOLERANCE', 'MULTILEADER']);
 /** 견줄 옮김의 수: 많이 말한 것부터 */
@@ -408,6 +411,9 @@ class Finder {
 
   /** 하나씩뿐인 꼴이 우연히 같은 것이 아니라고 볼 만한지 */
   private telling(b: Item, t: Motion): boolean {
+    const text = rawText(b.e);
+    // 「방」이나 「18.9」처럼 짧은 글은 하나를 지우고 먼 데에 똑같이 쓰는 일이 흔하다(785차 검토)
+    if (text !== null && 'height' in b.e && [...text.trim()].length <= SHORT) return Math.hypot(t.dx, t.dy) <= LABEL * (b.e.height as number);
     const plain = PLAIN.has(b.e.type) || ((b.e.type === 'LWPOLYLINE' || b.e.type === 'POLYLINE') && b.f.verts.length < 6);
     return !plain || Math.hypot(t.dx, t.dy) <= 2 * b.f.size;
   }

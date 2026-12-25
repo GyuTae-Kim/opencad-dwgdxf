@@ -134,13 +134,13 @@ describe('짝짓기', () => {
     expect(l.map((c) => [c.before!.handle === c.after!.handle, word(c)])).toEqual([[true, 'move INSERT 0,200'], [true, 'move INSERT -60,100']]);
   });
 
-  it('핸들이 없으면 똑같은 것이 남아 있는 의자는 짝짓지 않고, 하나뿐인 글은 짝짓는다', async () => {
+  it('핸들이 없으면 똑같은 것이 남아 있는 의자와 멀리 옮긴 짧은 글은 짝짓지 않는다', async () => {
     const { d, chairs, name } = room();
     const a = d.clone();
     move(a, chairs[0]!, affTranslate(0, 200));
     move(a, name, affTranslate(900, 0));
     d.doc.handlesMade = a.doc.handlesMade = true;
-    expect((await changes(d.doc, a.doc)).map(word).sort()).toEqual(['add INSERT', 'del INSERT', 'move TEXT 900,0']);
+    expect((await changes(d.doc, a.doc)).map(word).sort()).toEqual(['add INSERT', 'add TEXT', 'del INSERT', 'del TEXT']);
   });
 
   it('앞에서부터 새로 매긴 번호가 한 칸 밀려도 이웃한 의자를 짝이라 하지 않는다', async () => {
@@ -201,6 +201,17 @@ describe('짝짓기', () => {
     expect((await changes(d.doc, a.doc)).map(word).sort()).toEqual(['add INSERT', 'del INSERT']);
   });
 
+  it('핸들 없이 짧은 글은 가까이 옮겼을 때만 짝이다: 「방」을 지우고 먼 데에 새로 쓴 것을 옮겼다고 하지 않는다', async () => {
+    const one = async (s: string, by: number): Promise<string[]> => {
+      const d = new Doc();
+      const e = d.add(text(0, 0, s));
+      const a = d.clone();
+      move(a, e, affTranslate(by, 0));
+      d.doc.handlesMade = a.doc.handlesMade = true;
+      return (await changes(d.doc, a.doc)).map((c) => c.kinds[0]!).sort();
+    };
+    expect([await one('방', 40), await one('방', 1400), await one('18.9', 1400), await one('가구 배치 참고', 1400)]).toEqual([['move'], ['add', 'del'], ['add', 'del'], ['move']]);
+  });
   it('핸들 없이 흔한 선은 둘이 같은 만큼 움직였을 때만 짝이다', async () => {
     const lines = async (m: Affine, n: number): Promise<string[]> => {
       const d = new Doc();
@@ -218,7 +229,7 @@ describe('짝짓기', () => {
   it('두 묶음의 옮김이 모두 맞는 의자와, 사이에 같은 의자가 놓인 자리로 간 의자는 두고 말하지 않는다', async () => {
     const d = new Doc();
     blocks(d);
-    const [one, two] = [d.add(text(0, 0, '첫째 방')), d.add(text(0, 900, '둘째 방'))];
+    const [one, two] = [d.add(text(0, 0, '첫째 방 배치 참고')), d.add(text(0, 900, '둘째 방 배치 참고'))];
     const row = [30, 90, 150].map((x) => d.add(insert('CHAIR', x, 40)));
     const desk = [d.add(insert('DESK', 0, 3000)), d.add(insert('DESK', 100, 3000))];
     const a = d.clone();
