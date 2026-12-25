@@ -21,6 +21,7 @@ import { type KeptList, type KeptRoom, type Past, STAY, type Shift, keptLists, k
 import { type Field, Ground, type Group, groupsOf, loneOf, mirroredOf, partsOf, sameName } from './roomparts';
 import { type NowRoom, facing, judge, nameKey, overlap, planOf, sameShape, sameSize, shapeOf, shiftBox, shiftPt } from './roompast';
 import { SHEET_WORDS, deepPoints, pickName, twinsOf, unitsOf, within } from './rooms';
+import { isNoFinish, scaled, scaledFinish } from './roomfinish';
 import { type RoomRule, isPlain, plainRule, ruleKey, scopeOf } from './roomrule';
 import { type PlacedText, textsIn } from './roomtext';
 import { type Seen, type Turned, findTurn, spread } from './roomturn';
@@ -461,6 +462,8 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
   l.unit ??= unitFor(st, rec);
   // 벽 끝을 막을지 고를 수 없던 때의 목록은 지금의 처음 값으로 잰다. 그래서 달라진 방은 그렇다고 적는다(roompast.ts)
   if (isPlain(l.rule)) l.rule = { ...ruleFor(rec, to), ...(rec.rule.ends === 'old' ? { ends: plainRule().ends } : {}) };
+  // 넣은 높이는 판이 바뀌어도 따라간다. 도면의 크기가 바뀌었으면 그만큼
+  if (isNoFinish(l.finish)) l.finish = scaledFinish(rec.finish, to.s);
   const { name, time, ins, unit, rule } = rec;
   const past: Past = (l.past = { name, time, ins, unit, rule, rooms: rec.rooms, to, ...(lost ? { lost } : {}) });
   let ways = new Map(rec.rooms.map((k) => [k, to]));
@@ -478,7 +481,7 @@ export async function bring(rooms: Rooms, l: RoomList, { rec, to, space, own, lo
   const rows = rec.rooms.map((k) => {
     const r = rooms.blank(k.uid, shiftPt(ways.get(k)!, k.seed), shiftBox(ways.get(k)!, k.box));
     const out = k.isle ?? l.rule.isles;
-    Object.assign(r, { name: k.name, typed: k.typed, isle: k.isle, vp: vpOf(st, k.vp), drawn: k.drawn, out, raw: k.raw * s2, isles: { n: k.isles.n, a: k.isles.a * s2 }, full: k.full * to.s, rim: k.rim * to.s });
+    Object.assign(r, { name: k.name, typed: k.typed, isle: k.isle, vp: vpOf(st, k.vp), drawn: k.drawn, out, raw: k.raw * s2, isles: { n: k.isles.n, a: k.isles.a * s2 }, full: k.full * to.s, rim: k.rim * to.s, tall: scaled(k.tall, to.s) });
     [r.a, r.per] = out ? [r.raw, r.full] : [r.raw + r.isles.a, r.rim];
     const e = k.note && st.doc.entityIndex.get(k.note.handle);
     if (e?.type === 'MTEXT' && (e as { text?: string }).text === k.note!.text) l.notes.set(r.id, { handle: e.handle, named: k.note!.named });

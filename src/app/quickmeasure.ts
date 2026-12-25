@@ -141,7 +141,7 @@ const AROUND = 3;
 const reachOf = ({ loops }: Region, p: Pt): number =>
   loops[0]!.reduce((m, pc) => ((b) => Math.max(m, b.maxX - p.x, p.x - b.minX, b.maxY - p.y, p.y - b.minY))(extentOfPiece(pc).box), 0);
 /** 단위를 모르는 도면의 벽 두께 한도: 방의 한 변이 4 m에 가장 가까운 단위(mm · cm · m · 인치 · 피트)로 본다 */
-const guessCap = (a: number): number => {
+export const guessCap = (a: number): number => {
   const far = (mm: number): number => Math.abs(Math.log((Math.sqrt(a) * mm) / 4000));
   return 400 / [1, 10, 1000, 25.4, 304.8].reduce((m, u) => (far(u) < far(m) ? u : m));
 };
@@ -432,6 +432,13 @@ export class QuickLook {
       if (plain !== 'wide' && plain) return this.walled(p, first, plain === 'hidden' ? half : reachOf(plain, p), plain === 'hidden' ? null : plain);
       if (half >= whole) return this.walled(p, first, half, null);
     }
+  }
+
+  /** p 둘레의 네모에 닿는 보이는 조각들(도면의 자리). 자른 참조의 것은 보이는 토막만. 객체가 너무 많으면 null(방의 문과 창을 찾는 데 쓴다 — 787차) */
+  beside(p: Pt, half: number): EntityPiece[] | null {
+    const budget = expandBudget(this.s.doc.entityIndex.size);
+    const out = this.near([p], half, budget).flatMap((x) => (x.shows || (x.pc.k === 'line' && (x.pc.inf0 || x.pc.inf1)) ? this.shownParts(x, p, half).map((pc) => ({ ...x, pc: affinePiece(pc, [1, 0, 0, 1, p.x, p.y]) })) : [x]));
+    return budget.cut ? null : out;
   }
 
   /** p 둘레의 네모에 닿는 보이는 곡선들(p가 원점). 객체가 너무 많으면 null */

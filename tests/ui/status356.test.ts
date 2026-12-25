@@ -181,7 +181,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       // 777차: 방 면적표의 합계(글이 달라졌을 때만 바꾼다), 783차: 도면층 물량표의 합계(같음)
       'src/app/layerqty-panel.ts': 1,
       'src/app/roompanel.ts': 1,
-      // 778차: 막을 틈의 틀린 수(값을 받을 때만 글이 든다)
+      // 787차: 높이의 틀린 값, 778차: 막을 틈의 틀린 수(값을 받을 때만 글이 든다)
+      'src/app/roomfin-ui.ts': 1,
       'src/app/roomset.ts': 1,
       'src/app/startup.ts': 1,
       'src/app/tablecmds.ts': 1,
