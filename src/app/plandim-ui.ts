@@ -224,9 +224,9 @@ class PlanPanel {
       this.render();
       return this.tell(uiText('도면이 바뀌어 다시 읽었습니다. 보이는 치수를 확인하고 다시 누르십시오.'));
     }
-    const { added, dropped, held } = plan.put(ctx);
+    const { added, dropped, held, texts } = plan.put(ctx);
     this.render();
-    this.tell([uiFill('치수 {0}개를 넣었습니다.', String(added)), ...(dropped ? [uiFill('달라진 치수 {0}개를 뺐습니다.', String(dropped))] : []), ...(held ? [uiFill('잠긴 도면층의 치수 {0}개는 빼지 못했습니다.', String(held))] : []), uiText('명령 취소 한 번으로 되돌립니다.')].join(' '));
+    this.tell([uiFill('치수 {0}개를 넣었습니다.', String(added)), ...(dropped ? [uiFill('달라진 치수 {0}개를 뺐습니다.', String(dropped))] : []), ...(texts ? [uiFill('치수 {0}개의 글을 다시 놓았습니다.', String(texts))] : []), ...(held ? [uiFill('잠긴 도면층의 치수 {0}개는 바꾸지 못했습니다.', String(held))] : []), uiText('명령 취소 한 번으로 되돌립니다.')].join(' '));
   }
   private tell(text: string): void {
     this.result.replaceChildren(own(text));
@@ -261,13 +261,13 @@ class PlanPanel {
     if (!plan) return;
     if (whole) this.choices(plan);
     const { view } = plan;
-    const { add, drop } = plan.pending;
+    const { add, drop, text } = plan.pending;
     const same = view?.drafts.filter((d) => d.state === 'same').length ?? 0;
     const lines: HTMLElement[] = [];
     const p = (text: string, cls = '', ...more: Node[]): void => void lines.push(h('p', cls ? { class: cls } : {}, own(text), ...more));
     if (!view) p(uiText('벽을 찾지 못했습니다. 「벽으로 볼 도면층」에서 벽을 그린 도면층을 고르십시오.'), 'bad');
     else {
-      p([uiFill('넣을 치수 {0}개', String(add)), ...(same ? [uiFill('이미 있는 치수 {0}개', String(same))] : []), ...(drop ? [uiFill('달라져 뺄 치수 {0}개', String(drop))] : []), ...(view.hands ? [uiFill('손으로 고쳐 그대로 둘 치수 {0}개', String(view.hands))] : [])].join(' · '));
+      p([uiFill('넣을 치수 {0}개', String(add)), ...(same ? [uiFill('이미 있는 치수 {0}개', String(same))] : []), ...(drop ? [uiFill('달라져 뺄 치수 {0}개', String(drop))] : []), ...(text ? [uiFill('글을 다시 놓을 치수 {0}개', String(text))] : []), ...(view.hands ? [uiFill('손으로 고쳐 그대로 둘 치수 {0}개', String(view.hands))] : [])].join(' · '));
       const axes = [...new Set(SIDES.flatMap((s) => view.sides[s].axes))].filter((n) => n !== '-');
       p(uiFill(axes.length ? '방 {0}곳 · 개구부 {1}곳 · 축선 {2}' : '방 {0}곳 · 개구부 {1}곳 · 축선 없음', String(view.read.rooms.length), String(view.read.gaps.length), axes.join(' · ')), 'dim');
       const bare = SIDES.reduce((n, s) => n + view.sides[s].bare, 0);
@@ -289,7 +289,7 @@ class PlanPanel {
       this.shown.spots = spots;
     }
     this.said.replaceChildren(...lines, this.result);
-    const go = h('button', { type: 'button', class: 'btn primary', disabled: !(add + drop), onclick: () => void this.app.run('PLANDIM', 'PUT') }, view?.marked ? '달라진 것만 바꾸기' : '치수 넣기') as HTMLButtonElement;
+    const go = h('button', { type: 'button', class: 'btn primary', disabled: !(add + drop + text), onclick: () => void this.app.run('PLANDIM', 'PUT') }, view?.marked ? '달라진 것만 바꾸기' : '치수 넣기') as HTMLButtonElement;
     const again = h('button', { type: 'button', class: 'btn', onclick: () => this.change((x) => void x.load()) }, '도면 다시 읽기') as HTMLButtonElement;
     const at = [...this.acts.children].indexOf(document.activeElement as Element);
     this.acts.replaceChildren(go, again);
@@ -356,7 +356,9 @@ class PlanPanel {
     };
     const drafts = plan?.view?.drafts ?? [];
     const old = (plan?.view?.stale ?? []).flatMap((k) => ((e) => (e?.type === 'DIMENSION' ? [e] : []))(plan!.st.doc.entityIndex.get(k)));
-    this.shown = { ...this.shown, fresh: segs(drafts.filter((d) => d.state === 'new').map((d) => d.dim)), same: segs(drafts.filter((d) => d.state !== 'new').map((d) => d.dim)), stale: segs(old), ...(plan?.view ? {} : { spots: [] }) };
+    const again = new Set((plan?.view?.retext ?? []).map((r) => r.to));
+    const isNew = (d: (typeof drafts)[number]): boolean => d.state === 'new' || again.has(d.dim);
+    this.shown = { ...this.shown, fresh: segs(drafts.filter(isNew).map((d) => d.dim)), same: segs(drafts.filter((d) => !isNew(d)).map((d) => d.dim)), stale: segs(old), ...(plan?.view ? {} : { spots: [] }) };
     app.view.requestOverlay();
   }
 

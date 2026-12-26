@@ -38,6 +38,7 @@ class Plan extends SheetDoc {
   dim(d: ReturnType<typeof createLinearDimension>, typed: string, more: Record<number, number | string> = {}, layer = '치수'): string {
     const e = { ...d, text: typed, layer, overrides: { 271: 0, ...more } };
     e.xdata = dstyleXData(undefined, e.overrides);
+    if (this.into !== MODEL_SPACE) e.paperSpace = true;
     this.session.commit({ label: 'D', ops: dimensionBlockOps(this as never, e, false) });
     const { handle: _, ...rest } = e;
     void _;
@@ -88,6 +89,54 @@ describe('치수의 글을 잰 값으로', () => {
     const drawn = d.doc.blocks.get(tableKey((d.get(hs[1]!) as { block: string }).block))!.entities.find((e) => e.type === 'MTEXT') as { text: string };
     expect(drawn.text).toContain('4900 (마감)');
   });
+});
+
+it('뷰포트 너머를 잰 배치의 치수가 모형의 길이를 보이지 않으면 말하고, 고른 것만 DIMLFAC를 맞춘다. 맞춘 것과 상세도의 배율과 종이를 잰 것은 두고, 낸 파일도 그대로다(803차)', async () => {
+  const d = new Plan();
+  d.layer('잠금', { locked: true });
+  // 모형: 1300 떨어진 두 기둥, 그 둘을 잰 치수, 오른쪽에 두 배로 그린 상세도와 그 치수(DIMLFAC 0.5)
+  for (const x of [0, 1300]) d.add({ type: 'CIRCLE', center: pt(x, 0), radius: 200 });
+  d.line(0, 1000, 1300, 1000);
+  d.line(20000, 0, 22600, 0);
+  d.long(1000, 1300, '');
+  d.dim(createLinearDimension(d.doc, pt(20000, 0), pt(22600, 0), pt(20000, -300), { rotation: 0 }), '', { 144: 0.5 });
+  const twist = Math.PI / 6;
+  // 1:50은 비틀었고, 1:100은 앞에 1:50이었던 것을 바꾼 것이다
+  const vp = (id: number, per: number, x: number, at: { x: number; y: number }, more = {}): string => d.view(id, per, { center: pt(x, 100), width: 90, height: 100, viewHeight: 100 * per, viewCenter: at, ...more });
+  d.view(1, 1);
+  vp(2, 50, 60, { x: 0, y: 0 }, { twistAngle: twist });
+  vp(3, 100, 160, { x: 0, y: 0 });
+  vp(4, 100, 260, { x: 20000, y: 0 });
+  d.into = d.layout;
+  const across = (x: number, per: number, long: number, turn = 0, more: Record<number, number | string> = {}, typed = '', y = 0, layer = '치수'): string => {
+    const [c, s] = [Math.cos(turn) / per, Math.sin(turn) / per];
+    const p = (u: number, v: number) => pt(x + u * c - v * s, 100 + u * s + v * c);
+    return d.dim(createLinearDimension(d.doc, p(0, y), p(long, y), p(0, y - 500), { rotation: turn }), typed, more, layer);
+  };
+  const bare = across(60, 50, 1300, twist);
+  const line = across(60, 50, 1300, twist, { 144: 1, 271: 1 }, '<> 확인', 1000);
+  const stale = across(160, 100, 1300, 0, { 144: -50 });
+  const detail = across(260, 100, 2600);
+  const shut = across(160, 100, 1300, 0, {}, '', 1000, '잠금');
+  // 맞는 것: 이미 맞춘 것, 종이의 선을 잰 것, 아무것도 없는 데, 손으로 적은 것, 상세도의 배율
+  across(60, 50, 1300, twist, { 144: -50 });
+  d.line(140, 60, 170, 60);
+  d.dim(createLinearDimension(d.doc, pt(140, 60), pt(170, 60), pt(140, 55), { rotation: 0 }), '');
+  across(160, 100, 900, 0, {}, '', -2000);
+  across(60, 50, 1300, twist, {}, '1300');
+  across(260, 100, 2600, 0, { 144: 50 });
+  d.into = MODEL_SPACE;
+  const { papers, dims } = readFacts(d.doc);
+  expect([papers.map((x) => [x.at, x.was, x.shows]), dims]).toEqual([[[bare, '26', '1300'], [line, '26 확인', '1300 확인'], [stale, '650', '1300'], [detail, '26', '1300'], [shut, '13', '1300']], []]);
+  const first = structuredClone(d.doc);
+  const { lines, did, changes } = d.fix({ lfac: [bare, line, stale, detail, shut, 'FFFF'].map((at) => ({ at })) });
+  expect([lines.map((l) => [l.place, l.after, l.why]), did.lfac.map((x) => x.to)]).toEqual([[['배치 1', '1300', undefined], ['배치 1', '1300 확인', undefined], ['배치 1', '1300', undefined], ['배치 1', '1300', undefined], ['배치 1', '1300', 'locked'], [null, '', 'gone']], [-50, -50, -100, -50]]);
+  expect([readFacts(d.doc).papers.map((x) => x.at), (d.get(stale) as { measurement: number }).measurement]).toEqual([[shut], 1300]);
+  const r = await checkEdited(first, d.doc, changes, { did, locked: false });
+  expect([r.extra.length, r.other]).toEqual([0, 0]);
+  // 맞춘 값이 파일에 없으면 안다
+  const lost = structuredClone(first);
+  expect((await checkEdited(first, lost, changes, { did, locked: false })).other).toBe(4);
 });
 
 describe('겹친 객체', () => {

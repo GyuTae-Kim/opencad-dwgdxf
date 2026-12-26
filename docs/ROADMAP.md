@@ -1697,13 +1697,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 점 번호와 좌표표(POINTSET)와, 배치 치수의 배율을 점검에서 맞추기 · 평면 치수의 글을 다시 놓기(803차 — 리드가 정함):
+  셈은 `src/edit/points/`: 좌표의 틀 · 반올림 · 방위각은 `frame.ts`(`told` · `fixed` · `azimuth`), 차례와 번호는 `names.ts`, 변과 넓이는 `border.ts`(`borderOf`), 파일과 짝짓기는 `files.ts`(`readRows` · `matched` · `twistOf`), 글의 자리는 `place.ts`, 표지는 `mark.ts`. 객체의 점은 `src/app/pointgather.ts`(`gather` — 객체 스냅의 `defPoints`를 함께 씀).
+  차례는 `src/app/pointset.ts`(`PointSet`), 판과 화면의 그림은 `pointset-ui.ts`. 번호는 `LEADER`에 이은 `MTEXT`이고 표지는 문자에 있음: 다중 지시선은 R2004까지의 파일에서 나뉘어 표지를 잃음. 점을 따라가는 셈은 `follow` · `shifted`: 귀의 수가 달라진 폴리선에서는 차례(`src`의 `#` 뒤)를 믿지 않음.
+  좌표를 글로 적는 길은 `fixed` 하나뿐임(표 · 파일 · 화면 · 견줌). 표를 더하면 `texts`의 열쇠와 `words`의 낱말에 함께 넣을 것.
+  배치 치수의 배율은 `src/edit/check/paperdims.ts`(`paperGaps`)를 읽기와 고치기가 함께 씀. 점 아래에 모형이 있는지는 `viewed.ts`의 `touches`. 점검의 고칠 것을 더하면 `FixJob` · `planned.ts`의 `recordGaps` · `batch/check.ts`에도 넣을 것.
+  평면 치수의 글은 `plandim.ts`의 `refit`: 넣을 때와 길이가 다르거나 글이 걸리는 이은 치수만 `spreadTexts`에 새 것처럼 넣음.
+  되풀이는 `tests/pointset803.test.ts` · `tests/app/pointset803.test.ts` · `tests/checkfix799.test.ts` · `tests/plandim802.test.ts`가 막음.
+  남은 것(다음 후보): 경계의 첫 귀와 도는 방향 고르기, 방위(N 45° E) 꼴의 각, 잰 좌표를 점으로 도면에 넣기, 지리 좌표계의 변환, 글이 틀리고 배율도 맞지 않는 배치 치수를 한 번에 고치기, 굽은 벽의 치수, 근거의 용도와 층을 방 면적표의 표에도, 주석 객체에 축척을 더하며 배치 만들기, 실제 도면으로 견주기.
 - [x] 평면에 치수 한꺼번에 넣기(PLANDIM)와, 배치의 자리를 축선으로 고르기 · 참조에 있는 틀을 표제란 고치기와 PDF에서 읽기(802차 — 리드가 정함):
   도면에서 모으기는 `src/app/planink.ts`(`inkOf`), 셈은 `src/edit/plandim/`: 축선은 `axes.ts`(`axesOf` · `axisPlans` · `axisRegion`), 벽 · 개구부 · 둘레 · 방은 `walls.ts`(`readPlan`), 줄과 방의 재는 점은 `rows.ts`(`PlanRows` · `roomRows`), 글의 자리는 `texts.ts`, 넣은 치수의 표지는 `mark.ts`.
   차례는 `src/app/plandim.ts`(`PlanDims`), 판과 화면의 그림은 `plandim-ui.ts`. 새 치수를 먼저 커밋하고 연관은 둘째 커밋에서 이음(같은 묶음): 한 번에 넣으면 주석 치수로 알아보지 못함. 있는 치수의 글은 지금 있는 자리로 보고 새 글만 피해 놓음(`laidText`).
   읽지 못하는 것을 더하면 `Doubt`의 까닭과 판의 `WHY`에 함께 넣을 것. 모형의 범위는 동그라미를 꺾은선으로 편 것이라 맨 끝의 이름표를 끝점으로 보면 빠짐: 가운데로 봄.
   PDF에 참조를 그리는 길은 `batchrun.ts`의 `bound`(묶은 사본)이고, 표제란은 `throughrefs.ts`의 `SeeThrough`를 함께 씀.
   되풀이는 `tests/plandim802.test.ts` · `tests/app/plandim802.test.ts` · `tests/app/layoutset801.test.ts` · `tests/through800.test.ts`가 막음.
-  남은 것(다음 후보): 굽은 벽을 재기(반지름 · 각도), 층고와 단면의 치수, 이은 치수가 따라가 좁아진 구간의 글을 다시 놓기, 주석 객체에 축척을 더하며 배치 만들기, 배치의 치수를 `DIMLFAC`로 맞추기, 근거의 용도와 층을 방 면적표의 표에도, 실제 도면으로 견주기.
+  남은 것(다음 후보): 굽은 벽을 재기(반지름 · 각도), 층고와 단면의 치수, 이은 치수가 따라가 좁아진 구간의 글을 다시 놓기, 주석 객체에 축척을 더하며 배치 만들기, 배치의 치수를 `DIMLFAC`로 맞추기, 근거의 용도와 층을 방 면적표의 표에도, 실제 도면으로 견주기. (803차 덧말: 좁아진 구간의 글과 배치의 `DIMLFAC`는 풀림)
 - [x] 배치 한꺼번에 만들기(LAYOUTSET)와, 두 말 도면을 자리마다 나누기 · 열린 도면에 적기(801차 — 리드가 정함):
   셈은 `src/edit/layoutset/`: 자리의 네모와 뷰포트의 뷰는 `regions.ts`(`shapeOf` · `showing` · `fitting`), 틀과 글의 꼴은 `frame.ts`(`readFrame` · `fillWords`), 볼 것과 만들기는 `make.ts`(`Scout` · `makeLayouts`), 배치를 베끼고 지우는 작업은 `copy.ts`(`LAYOUT` 명령과 함께 씀).
   뷰포트에 딸린 자료(도면층 재지정 · 필드)는 편집 확정 고리(`src/app/carry.ts`)가 옮기므로, 베끼는 것을 더하면 `cloneForLayout`에 넣을 것. 글을 쓰는 길은 `editDrawing`이고 달라진 글자만 고침(`changeOf`).

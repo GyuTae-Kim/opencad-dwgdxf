@@ -99,6 +99,8 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/sendset-ui.ts': [1, 0, 0],
   // 797차: 모형에 든 도면을 찾거나 내지 못한 까닭
   'src/app/modelsheets-ui.ts': [1, 0, 0],
+  // 803차: 잰 좌표의 파일을 읽지 못한 까닭
+  'src/app/pointset-ui.ts': [1, 0, 0],
   // 798차: 근거를 도면에 넣거나 내지 못한 까닭
   'src/app/basis-ui.ts': [1, 0, 0],
   // 793차: PDF를 저장하지 못한 까닭

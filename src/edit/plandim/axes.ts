@@ -132,12 +132,17 @@ export function axesOf(ink: Ink): Axis[] {
   const tol = 2 / mm;
   /** 선의 끝 p에서 u로 뻗은 자리의 이름표. 꺾인 축은 이어진 짧은 선을 따라간다 */
   const headAt = (p: Vec2, u: Vec2, s: Stroke, hops: number): { text: string; more: number } | null => {
+    // 붙은 축에서는 옆 축의 이름표도 걸린다: 끝이 테두리에 닿고 가운데를 바로 보는 것이 제 것이다
+    let best: { text: string; more: number; off: number } | null = null;
     for (const { v: b } of heads.around(p, reach)) {
       const d = dist(p, b.c);
       const w = { x: b.c.x - p.x, y: b.c.y - p.y };
-      if (d > 1.15 * b.r + tol || Math.abs(cross(u, w)) > 0.2 * b.r + tol || (d > 0.3 * b.r && w.x * u.x + w.y * u.y < 0)) continue;
-      return { text: b.text, more: Math.max(0, d + b.r) };
+      const side = Math.abs(cross(u, w));
+      if (d > 1.15 * b.r + tol || side > 0.2 * b.r + tol || (d > 0.3 * b.r && w.x * u.x + w.y * u.y < 0)) continue;
+      const off = (Math.abs(d - b.r) + side) / b.r;
+      if (!best || off < best.off) best = { text: b.text, more: Math.max(0, d + b.r), off };
     }
+    if (best) return best;
     if (!hops) return null;
     for (const { v } of ends.around(p, tol)) {
       if (v.s === s || v.s.layer !== s.layer || dist(v.s.a, v.s.b) > 12 * reach) continue;

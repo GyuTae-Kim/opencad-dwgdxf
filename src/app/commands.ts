@@ -505,6 +505,12 @@ export function registerCommands(app: App): void {
     title: '평면 치수',
     run: async (ctx, arg) => (await import('./plandim-ui')).planDim(app, ctx, arg),
   });
+  // 점에 번호를 달고 좌표표와 측량기에 넣을 파일을 내기(803차). AutoCAD에 없는 명령이다(ID는 하나씩 읽고, 데이터 추출은 번호를 달지 않는다)
+  app.register({
+    name: 'POINTSET',
+    title: '점 번호와 좌표표',
+    run: async (ctx, arg) => (await import('./pointset-ui')).pointSet(app, ctx, arg),
+  });
   // 방을 네모와 세모로 나눈 면적 산출 근거(798차). AutoCAD에 없는 명령이다
   app.register({
     name: 'AREABASIS',

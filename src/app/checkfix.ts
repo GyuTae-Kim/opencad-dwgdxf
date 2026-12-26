@@ -12,6 +12,7 @@ import { ASSUMED, BUNDLED, CHECKS, type CheckFile, type CheckKind, type CheckSet
 export const FIXES: Readonly<Record<FixKind, string>> = {
   unit: '단위가 없는 도면에 다른 도면의 단위를 적기',
   dim: '치수의 글을 잰 값으로 되돌리기',
+  lfac: '배치 치수의 값을 뷰포트의 축척에 맞추기',
   font: '찾지 못한 글꼴을 고른 글꼴로 바꾸기',
   lock: '뷰포트 잠그기',
   anno: '주석 축척을 뷰포트의 축척에 맞추기',
@@ -95,6 +96,9 @@ export function remedyOf(set: CheckSet, f: Finding): Remedy | null {
       if ('hold' in src.fix) return { hold: src.fix.hold };
       return shut(src.on) ? { hold: 'locked' } : { ok: true, after: src.fix.shows };
     }
+    case 'lfac':
+      if (!src || !('was' in src)) return null;
+      return shut(src.on) ? { hold: 'locked' } : { ok: true, after: src.shows };
     case 'twin': {
       if (!src || !('drop' in src)) return null;
       if (shut(src.on)) return { hold: 'locked' };
@@ -135,6 +139,7 @@ export function jobOf(set: CheckSet, file: CheckFile): FixJob {
     if (!r || !('ok' in r)) continue;
     const { src } = f;
     if (f.kind === 'dim' && src && 'at' in src) job.dims.push(src.at);
+    else if (f.kind === 'lfac' && src && 'was' in src) job.lfac.push({ at: src.at });
     else if (f.kind === 'twin' && src && 'drop' in src) job.drop.push(...src.drop);
     else if (f.kind === 'lock') job.lock.push(...f.spot!.handles);
     else if (f.kind === 'anno') job.anno.push(...f.spot!.handles);

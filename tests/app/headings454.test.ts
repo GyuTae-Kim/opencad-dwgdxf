@@ -480,7 +480,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
   /** 파일마다 꼴 수(0 뺌) */
   const per = (re: RegExp) => Object.fromEntries(SRC.map(([f, t]) => [f, [...t.matchAll(re)].length] as const).filter(([, n]) => n > 0));
 
-  it('src 머리글 요소(h1 1·h2 6·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 9·h3 5·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판·785차 비교의 바뀐 것 목록 판·802차 평면 치수 판의 제목 하나씩)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
+  it('src 머리글 요소(h1 1·h2 7·h3 5·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 10·h3 5·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판·785차 비교의 바뀐 것 목록 판·802차 평면 치수 판·803차 점 번호 판의 제목 하나씩)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
     const levels = Object.fromEntries(
       SRC.map(([f, t]) => {
         const n = [1, 2, 3, 4, 5, 6].map((l) => [l, t.split(`h('h${l}'`).length - 1] as const).filter(([, c]) => c > 0);
@@ -498,6 +498,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
       'src/app/layerqty-panel.ts': 'h2 1',
       'src/app/refedit-ui.ts': 'h4 2',
       'src/app/plandim-ui.ts': 'h2 1',
+      'src/app/pointset-ui.ts': 'h2 1',
       'src/app/roompanel.ts': 'h2 1',
       'src/app/tablecell-palette.ts': 'h4 2',
       'src/app/tables.ts': 'h4 1',

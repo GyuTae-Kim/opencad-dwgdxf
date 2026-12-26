@@ -164,7 +164,12 @@ const WAIT_TABLE: Record<string, number> = {
   // 783차 하나(LAYERQTY의 조각): 위와 같다
   // 798차 하나(AREABASIS의 조각): 받은 뒤 앞에 있는 도면으로 연다. 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않는다(아래 막는 꼴)
   // 802차 하나(PLANDIM의 조각): 평면을 두르는 사이 그만두거나 다른 도면으로 갔으면 판을 열지 않고, 넣기는 판에 보인 도면이 앞에 있고 그대로일 때만 한다
-  'src/app/commands.ts': 7,
+  // 803차 하나(POINTSET의 조각): 위와 같다. 점과 객체를 묻는 사이 다른 도면으로 갔으면 넣지 않는다
+  'src/app/commands.ts': 8,
+  // 803차: 잰 좌표의 파일을 읽는 사이 판을 닫거나 다른 도면의 판으로 바꿨으면 쓰지 않는다
+  'src/app/pointset-ui.ts': 1,
+  // 803차 셋: 표의 말을 정하는 사이 — 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴). 자리를 찍은 뒤에는 도면을 다시 읽는다
+  'src/app/pointset.ts': 3,
   // 798차: 근거의 PDF 조각(창이 열려 있는 동안 — 멈추면 내지 않는다). 다섯은 방 다시 재기와 넣은 표의 말 — 그 사이 도면을 닫거나 바꿨으면 넣지 않는다(아래 막는 꼴)
   'src/app/basis-ui.ts': 1,
   'src/app/basis.ts': 5,
@@ -279,6 +284,8 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/editcmds2-image.ts', /if \(ctx\.signal\?\.aborted\) return;/, 'PDFLAYERS — 그만둔 뒤 상자 없음(449)'],
   ['src/app/roomcmd.ts', /return !!ctx\.signal\?\.aborted \|\| this\.app\.active !== l\.st;/, '방 면적표 — 그만두었거나 다른 도면이면 만들지 않음(777)'],
   ['src/app/roomcmd.ts', /if \(\(await pause\(\)\) && this\.keyOf\(l\) !== key\) return;/, '방 면적표 — 재는 사이 바뀐 도면은 다시 잼(777)'],
+  ['src/app/pointset.ts', /if \(app\.active !== st \|\| st\.space !== MODEL_SPACE\) return none;/, '점 번호 — 표의 말을 정하는 사이 다른 도면이나 배치로 갔으면 넣지 않음(803)'],
+  ['src/app/pointset-ui.ts', /if \(this\.set !== set\) return;\n {6}const read/, '점 번호 — 잰 좌표의 파일을 읽는 사이 닫은 판에는 쓰지 않음(803)'],
   ['src/app/basis-ui.ts', /await b\.load\(\);\n {2}\}\n {2}if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '근거를 낼 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않음(798)'],
   ['src/app/basis.ts', /if \(app\.active !== st\) return \{ n: 0/, '표의 말을 정하는 사이 닫은 도면에는 근거를 넣지 않음(798)'],
   ['src/app/compare-session.ts', /if \(this\.closed\) return;\n {6}\[this\.current/, '비교할 공간 바꾸기 — 준비하는 사이 닫은 비교는 셈하지 않음(797)'],
@@ -326,7 +333,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 237(61파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 242(63파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -346,7 +353,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 237 || Object.keys(seen).length !== 61) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 237·61)`);
+    if (total !== 242 || Object.keys(seen).length !== 63) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 242·63)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

@@ -8,7 +8,7 @@
  *
  * AutoCAD의 Batch Standards Checker는 이름 있는 객체를 표준 파일과 견주고 보고서를 낸다(도움말을 읽음). 표준에 없는 도면층은 그것과 같은 뜻이고, 나머지와 아래는 정한 것이다.
  */
-import type { AnnoFact, DimFact, DrawingFacts, Spot, TitleFact, TwinFact, ViewFact } from '../edit/check/facts';
+import type { AnnoFact, DimFact, DrawingFacts, PaperFact, Spot, TitleFact, TwinFact, ViewFact } from '../edit/check/facts';
 import type { ExtractResult } from '../edit/extract';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import { DRAWN } from '../edit/batch/job';
@@ -29,6 +29,7 @@ import { SeeThrough } from './throughrefs';
 /** 갈래의 차례가 번호의 차례다 */
 export const CHECKS = {
   dim: '치수의 글이 실제와 다름',
+  lfac: '뷰포트의 축척에 맞지 않는 배치 치수',
   number: '도면 번호가 겹치거나 빠짐',
   blank: '표제란의 빈 칸',
   odd: '다른 도면과 다른 표제란 값',
@@ -51,7 +52,7 @@ export const CHECK_ORDER = Object.keys(CHECKS) as CheckKind[];
 /** 표제란의 칸에서 고칠 수 있는 갈래 */
 export const TITLE_KINDS: ReadonlySet<CheckKind> = new Set(['number', 'blank', 'odd', 'scale']);
 /** 도면에 자리가 있어 그림에 번호를 놓는 갈래 */
-export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
+export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'lfac', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
 
 export interface CheckFile {
   readonly id: number;
@@ -98,7 +99,7 @@ export interface Finding {
   /** 이 찾은 것의 표시: 갈래 · 객체 · 값이 같으면 같다. 고른 것과 그대로 두기로 한 것을 이것으로 기억한다 */
   mark: string;
   /** 읽은 것 그대로: 고칠 수 있는지를 정하는 데 쓴다 */
-  src?: DimFact | TwinFact | ViewFact | AnnoFact;
+  src?: DimFact | PaperFact | TwinFact | ViewFact | AnnoFact;
 }
 
 /** 그대로 두기로 한 것: 파일의 지문(없으면 이름) → 표시 → 그때의 파일 이름들 */
@@ -528,6 +529,7 @@ export class CheckSet {
     for (const file of done) {
       const x = file.facts!;
       for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '', src: d });
+      for (const d of x.papers) put('lfac', file, d, { mine: d.was, other: d.shows, src: d });
       for (const r of x.refs) if (!have.has(r.file)) put('ref', file, r, { name: r.path, mine: r.kind });
       const lost = x.fonts.filter((n) => !have.has(n) && !BUNDLED.has(n) && !this.hasFont(n));
       file.assumed = lost.filter((n) => ASSUMED.has(n));
@@ -659,6 +661,8 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
   switch (kind) {
     case 'dim':
       return fill('실제 {0}, 적힌 글 {1}', other, mine) + inBlock;
+    case 'lfac':
+      return fill('실제 {0}, 보이는 값 {1}', other, mine);
     case 'number':
       return f.file ? fill('{0} 번호가 {1}에도 있음', mine, other) : fill('{0} 번호의 도면이 없음({1} 사이)', mine, other);
     case 'blank':

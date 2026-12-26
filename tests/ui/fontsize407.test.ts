@@ -242,6 +242,9 @@ const NOTEXT: Record<string, string> = {
   // 778차 벽과 틈 설정의 켜고 끄는 네모(글은 옆 span)
   '.rm-check input': '켜고 끄는 네모',
   '.pd-panel input[type=checkbox]': '켜고 끄는 네모(802차 평면 치수 판)',
+  '.pt-check input': '켜고 끄는 네모(803차 점 번호 판)',
+  '.pt-head svg': '아이콘',
+  '.pt-list .off svg': '아이콘',
   '.pd-head svg': '아이콘',
   // 777차 방 면적표 판의 접기·닫기·줄 지우기
   '.rm-head svg': '아이콘',

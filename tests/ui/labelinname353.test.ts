@@ -388,6 +388,8 @@ const ARIA_SITES: Record<string, number> = {
   // 779차 둘 더: 앞 목록의 띠와 고르는 칸(둘 다 「앞 목록」 — 칸에 보이는 글은 고른 값)
   // 802차: 접기 · 닫기는 그림뿐, 판과 도면층 묶음의 이름, 표의 칸(쪽 · 줄), 읽지 못한 자리의 번호 단추(이름에 그 번호가 든다)
   'app/plandim-ui.ts': 6,
+  // 803차: 닫기와 줄 빼기는 그림뿐, 판과 고르는 칸의 이름, 한 이름표에 칸이 둘인 것(시작 번호 · 자릿수 · 실제 좌표), 목록의 칸(그 점의 번호), 자리로 가는 단추와 경계표 단추(보이는 글이 이름에 든다)
+  'app/pointset-ui.ts': 16,
   'app/roompanel.ts': 10,
   // 787차: 마감 물량 묶음과 모르는 자리를 묻는 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
   'app/roomfin-ui.ts': 3,
@@ -417,6 +419,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(326);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(342);
   });
 });

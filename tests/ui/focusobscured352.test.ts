@@ -170,6 +170,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/roompanel.ts': 2,
   // 802차 평면 치수 판(방 면적표 판과 같은 자리 — 접기 · 닫기 · 판 안 Esc)
   'src/app/plandim-ui.ts': 1,
+  // 803차 점 번호 판(같은 자리 — 닫기 · 판 안 Esc)
+  'src/app/pointset-ui.ts': 1,
   // T5 참조 편집 막대(도면 캔버스 위)
   'src/app/refedit-ui.ts': 1,
   // T3 글 편집기 틀·도구 막대·손잡이(사용자가 엶 — Esc로 끝)

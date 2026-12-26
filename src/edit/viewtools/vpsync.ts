@@ -45,6 +45,14 @@ export function paperToModel(vp: VpView, p: Vec): Vec {
   return { x: ref.x + d.x, y: ref.y + d.y };
 }
 
+/** 모형 점 → 종이의 점 */
+export function modelToPaper(vp: VpView, m: Vec): Vec {
+  const k = vpScale(vp);
+  const ref = vpRef(vp);
+  const d = rot(vp.twistAngle || 0, { x: (m.x - ref.x) * k, y: (m.y - ref.y) * k });
+  return { x: vp.center.x + d.x, y: vp.center.y + d.y };
+}
+
 /**
  * VPSYNC: 대상 뷰포트를 마스터와 같은 축척으로, 두 뷰포트의 모형이 종이 위에서 이어지게 옮긴다.
  * 비틀기가 다르면 null(맞출 수 없다).

@@ -38,15 +38,24 @@ function printOf(s: string): string {
   return `${s.length}-${h.toString(36)}`;
 }
 
-/** 치수의 표지와, 넣은 뒤 사람이 고쳤는지. 우리 것이 아니면 null */
-export function readPlanMark(doc: CadDocument, d: DimensionEntity): (PlanMark & { hand: boolean }) | null {
+/** 치수의 표지와, 넣은 뒤 사람이 고쳤는지, 벽을 따라가 달라진 것. 우리 것이 아니면 null */
+export interface ReadMark extends PlanMark {
+  hand: boolean;
+  /** size 잰 길이가 달라졌다, move 길이는 같고 자리만 옮겼다 */
+  went: 'size' | 'move' | null;
+}
+export function readPlanMark(doc: CadDocument, d: DimensionEntity): ReadMark | null {
   const x = d.xdata?.find((q) => q.app === PLAN_APP);
   if (!x) return null;
   const words = x.items.filter((i) => i.code === 1000).map((i) => String(i.value));
   const nums = x.items.flatMap((i) => (i.code === 1040 && typeof i.value === 'number' ? [i.value] : []));
   if (words.length < 3 || nums.length < 11) return null;
   const [slot, gaps, look] = words as [string, string, string];
-  return { slot, gaps, rect: nums.slice(0, 4) as PlanMark['rect'], hand: look !== printOf(lookOf(d)) || moved(doc, d, nums.slice(4)) };
+  const was = nums.slice(4);
+  const long = (ax: number, ay: number, bx: number, by: number): number => Math.abs((bx - ax) * Math.cos(d.rotation) + (by - ay) * Math.sin(d.rotation));
+  const [now, then] = [long(d.defPoint2.x, d.defPoint2.y, d.defPoint3.x, d.defPoint3.y), long(was[0]!, was[1]!, was[2]!, was[3]!)];
+  const tol = 1e-6 * Math.max(1, now, then) + 1e-11 * Math.max(Math.abs(was[0]!), Math.abs(was[1]!));
+  return { slot, gaps, rect: nums.slice(0, 4) as PlanMark['rect'], hand: look !== printOf(lookOf(d)) || moved(doc, d, was), went: Math.abs(now - then) > tol ? 'size' : Math.hypot(d.defPoint2.x - was[0]!, d.defPoint2.y - was[1]!) > tol ? 'move' : null };
 }
 
 function moved(doc: CadDocument, d: DimensionEntity, was: readonly number[]): boolean {

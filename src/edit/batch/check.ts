@@ -113,6 +113,8 @@ export async function checkEdited(first: CadDocument, after: CadDocument, change
     // 같은 객체의 고치지 않은 글(다른 속성 · 다른 셀)
     for (const [at, t] of wordsAt(before.entityIndex.get(h), before, h)) if (!own.has(at) && got.get(at) !== t) other++;
   }
+  // 배율을 맞춘 배치의 치수(803차): 배율은 recordGaps가 보고, 여기서는 다시 지은 그림을 봐준다
+  if (fixed && 'did' in fixed) for (const { at } of fixed.did.lfac) touched.add(at);
   // 정의 안의 글을 고친 블록과, 그것을 담은 블록들
   const blocks = new Set<string>();
   for (const [k, b] of before.blocks) if (b.entities.some((e) => touched.has(e.handle))) blocks.add(k);

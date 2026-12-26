@@ -33,6 +33,7 @@ import { placeBox, placementMatrix } from '../viewtools/xcompare';
 import { type Actual, judge } from './dimtext';
 import { dropPlan, twinGroups } from './doubles';
 import type { Hold, LayerLook } from './looks';
+import { modelUnits, paperGaps, paperInk } from './paperdims';
 import { type DimRemedy, annoGaps, dimRemedy, layerLooks, unusedOf } from './remedy';
 import { ModelViews } from './viewed';
 
@@ -61,6 +62,15 @@ export interface DimFact extends Spot {
   /** 도면층 */
   on: string;
   fix: DimRemedy | { hold: Hold };
+}
+/** 뷰포트 너머의 모형을 쟀는데 값이 모형의 길이가 아닌 배치의 치수(803차) */
+export interface PaperFact extends Spot {
+  on: string;
+  /** 치수의 핸들 */
+  at: string;
+  /** 지금 보이는 글과 맞춘 뒤 보일 글 */
+  was: string;
+  shows: string;
 }
 /** 똑같이 겹쳐 그린 것들. handles = 묶음마다 첫째를 뺀 것 */
 export interface TwinFact extends Spot {
@@ -112,6 +122,7 @@ export interface DrawingFacts {
   /** 파일의 지문($FINGERPRINTGUID): 고쳐 저장해도 그대로다. 없으면 빈 글 */
   id: string;
   dims: DimFact[];
+  papers: PaperFact[];
   /** 글을 손으로 적은 치수의 수와, 그 가운데 수가 없어 견주지 못한 것 */
   typed: number;
   mute: number;
@@ -215,7 +226,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   /** 블록 안의 객체의 자리 */
   const inner = (home: Home, block: string, list: readonly Entity[]): Spot => ({ space: home.space, place: home.place, handles: [home.top], boxes: list.flatMap((e) => ((b) => (b ? [placeBox(b, home.m)] : []))(boxOf(e))), block });
 
-  const facts: DrawingFacts = { id: fileMark(doc), dims: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
+  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
 
   // --- 치수 -------------------------------------------------------------------
   const readDim = (d: DimensionEntity, vps: readonly ViewportEntity[], spot: () => Spot): void => {
@@ -259,6 +270,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
 
   // --- 뷰포트와 용지 -------------------------------------------------------------
   const model = new ModelViews(doc);
+  const units = [...views.values()].some((l) => l.length) ? modelUnits(doc) : [];
   const unit = drawingMm(doc);
   for (const [space, vps] of views) {
     const layout = layouts.get(space)!;
@@ -280,6 +292,8 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
         scales: flat ? mms.flatMap((mm) => [unit.mm / (k * mm), ...(unit.given ? [] : [1000 / (k * mm)])]) : [],
       });
     }
+    const own = shown.get(space)!.filter((e): e is DimensionEntity => e.type === 'DIMENSION');
+    if (own.length) for (const g of paperGaps(doc, vps.filter((v) => list.has(v)), own, model, paperInk(doc, space), units)) facts.papers.push({ ...spotOf(space, [g.d]), on: g.d.layer, at: g.d.handle, was: g.was, shows: g.shows });
     for (const g of annoGaps(doc, space, vps.filter((v) => list.has(v)))) facts.annos.push({ ...spotOf(space, [g.vp]), boxes: [rectOf(g.vp)], on: g.vp.layer, from: g.from, to: g.to?.name ?? '', scale: unit.mm / (vpScale(g.vp) * paper.mmPerUnit), ...(g.hold ? { hold: g.hold } : {}) });
     if (!onPaper(layout)) {
       // 플롯 영역이 범위면 그린 것이 모두 나온다
