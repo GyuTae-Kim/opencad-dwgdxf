@@ -219,6 +219,8 @@ const SITES: Record<string, number> = {
   // 790차: 여러 도면 바꾸기의 규칙 칸 — 어떤 글이든 받는다(빈 규칙은 하지 않는다)
   'app/batch-ui.ts': 1,
   // 792차: 표제란 고치기의 표의 칸, 채울 값과 찾을 문자 — 어떤 글이든 받는다(숫자가 없는 첫 번호는 오류 줄로 말한다)
+  // 801차: 배치 한꺼번에 만들기의 글 칸(만드는 함수 하나) — 쓸 수 없는 글자는 배치 이름에서 바꾸고, 없는 도면층은 줄 아래에 말한다
+  'app/layoutset-ui.ts': 1,
   // 800차: 두 말 도면의 옮긴 글(표시가 깨지면 aria-invalid와 aria-describedby로 잇는다)과 용어집의 이름 · 사이의 글(틀린 값이 없다)
   'app/wordset-ui.ts': 3,
   'app/titleset-ui.ts': 2,
@@ -272,7 +274,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(68);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(69);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

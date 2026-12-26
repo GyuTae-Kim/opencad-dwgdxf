@@ -103,6 +103,8 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   'src/app/basis-ui.ts': [1, 0, 0],
   // 793차: PDF를 저장하지 못한 까닭
   'src/app/checkset-ui.ts': [1, 0, 0],
+  // 801차: 배치를 만들거나 틀을 넣고 기억하지 못한 까닭
+  'src/app/layoutset-ui.ts': [1, 0, 0],
   // 800차: 옮긴 표를 읽지 못한 까닭, 표나 낸 파일을 저장하지 못한 까닭
   'src/app/wordset-ui.ts': [2, 0, 0],
   // 792차: CSV를 읽지 못한 까닭, 낸 파일을 저장하지 못한 까닭

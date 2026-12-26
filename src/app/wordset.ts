@@ -4,7 +4,10 @@
  *  - 앱은 번역하지 않는다. 글은 이 브라우저 밖으로 나가지 않는다
  *  - 같은 글인지는 표시가 든 글(edit/batch/marks.ts)로 본다. 서식의 꼴이 같으면 색이 달라도 한 줄이다
  *  - 옮긴 글이 비었거나 표시가 깨진 줄은 넣지 않는다. 낸 파일은 다시 읽어, 넣은 글 말고는 처음 도면과 같을 때만 낸다
+ *  - 같은 원문을 자리마다 다르게 옮기려면 그 줄을 나눈다(801차): 종류 · 도면층 · 배치나 블록 · 도면 · 자리 하나씩. 나눈 것은 표의 「나눈 자리」 열에 적혀, 표를 다시 들이면 그대로 나뉜다
+ *  - 열린 도면에는 바로 적고 한 번에 되돌린다(801차 — livefile.ts). 적은 뒤와 도면을 고친 뒤에는 글을 다시 뽑는다
  */
+import { tableKey } from '../core/model';
 import type { FindKind } from '../edit/annot/textslots';
 import type { DrawingEdits, Refusal } from '../edit/batch/job';
 import { type InsertHow, type MarkKind, type MarkNote, type Tongue, brokenMarks, tidy, wantsWords, wordKey } from '../edit/batch/marks';
@@ -26,6 +29,10 @@ export interface WordFile {
   state: 'new' | 'reading' | 'read' | 'working' | 'done' | 'failed';
   progress: number;
   sheet?: WordReport;
+  /** 열린 도면을 읽었을 때의 고친 횟수 */
+  stamp?: number;
+  /** 열린 도면에 적은 결과(801차). 다시 볼 때까지 남는다 */
+  put?: WordLine[];
   /** 넣은 결과. 미리 본 것이면 out이 비어 있다 */
   report?: BatchReport;
   out: { name: string; blob: Blob }[];
@@ -35,13 +42,37 @@ export interface WordFile {
   seen: string;
 }
 
-/** 원문 하나 */
+/** 한 원문을 나누는 법: 글의 종류(속성은 태그까지) · 도면층 · 배치나 블록 · 도면 · 자리 하나씩 */
+export type SplitBy = 'kind' | 'layer' | 'place' | 'file' | 'each';
+export const SPLITS: Readonly<Record<SplitBy, string>> = { kind: '종류', layer: '도면층', place: '배치 · 블록', file: '도면', each: '자리' };
+
+interface Spot {
+  file: WordFile;
+  place: WordPlace;
+}
+/** 한 줄. 나누지 않으면 원문 하나에 하나다 */
 export interface WordRow {
+  /** 옮긴 글을 적는 열쇠: 원문, 나눈 줄이면 나눈 자리까지 */
+  id: string;
   key: string;
   no: number;
+  /** 나눈 줄: 몇째이고 어느 자리들인지 */
+  part?: { by: SplitBy; sub: number };
   notes: MarkNote[];
   /** 자리마다의 표시의 뜻(쌓은 글이 다를 수 있다) */
-  places: { file: WordFile; place: WordPlace }[];
+  places: Spot[];
+}
+export const noOf = (r: WordRow): string => (r.part ? `${r.no}-${r.part.sub}` : String(r.no));
+const whereOf = (p: WordPlace, tr: Word): string => (p.inBlock ? `${tr('블록')} ${p.place}` : p.place || tr('모형'));
+/** 나눈 자리를 가르는 값. 화면의 말과 상관없다 */
+const partKey = (by: SplitBy, { file, place: p }: Spot): string => (by === 'kind' ? [p.kind, p.tag ?? ''].join(' ') : by === 'layer' ? tableKey(p.layer) : by === 'place' ? `${p.inBlock ? 'b' : 'l'} ${p.place}` : by === 'file' ? pathOf(file) : `${pathOf(file)} ${p.at}`);
+const idOf = (key: string, by: SplitBy, of: string): string => [key, by, of].join('\u0001');
+/** 나눈 자리를 글로: 「종류: 속성 실명」. 나누지 않은 줄은 빈 글 */
+export function partText(r: WordRow, tr: Word): string {
+  if (!r.part) return '';
+  const { by } = r.part;
+  const { file, place: p } = r.places[0]!;
+  return `${tr(SPLITS[by])}: ${by === 'kind' ? [tr(KIND_TEXT[p.kind]), p.tag ?? ''].filter(Boolean).join(' ') : by === 'layer' ? p.layer : by === 'place' ? whereOf(p, tr) : by === 'file' ? pathOf(file) : [pathOf(file), whereOf(p, tr), p.layer, p.at].join(' · ')}`;
 }
 
 /** 넣기의 고르기. tongue = 옮길 말 */
@@ -54,6 +85,22 @@ export type WordEngine = Pick<EngineClient, 'words' | 'batch' | 'cancel' | 'shx'
 export const pathOf = (f: WordFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
 export const refusedOf = (f: WordFile): Refusal | undefined => f.report?.refused ?? f.sheet?.refused;
 
+/** 넣을 줄 하나 */
+export interface Said {
+  row: WordRow;
+  to: string;
+}
+function groupBy<T>(list: Iterable<T>, key: (x: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const x of list) {
+    const k = key(x);
+    const had = out.get(k);
+    if (had) had.push(x);
+    else out.set(k, [x]);
+  }
+  return out;
+}
+
 /** 표를 들인 결과 */
 export interface TakenTable {
   /** 옮긴 글을 받은 줄 */
@@ -61,29 +108,35 @@ export interface TakenTable {
   /** 비어 있어 넣지 않는 줄 */
   blank: number;
   /** 표시가 깨진 줄: 원문과 어긋난 표시 */
-  broken: { no: number; source: string; marks: string[] }[];
+  broken: { no: string; source: string; marks: string[] }[];
   /** 번호는 있으나 원문이 바뀐 줄 */
-  changed: { no: number; source: string; now: string }[];
+  changed: { no: string; source: string; now: string }[];
   /** 같은 원문에 다른 번역이 둘 넘게 있는 줄 */
   clash: { source: string; texts: string[] }[];
   /** 도면에 없는 원문 */
   strange: number;
   /** 옮길 줄인데 표에 없는 것 */
   missing: number;
+  /** 나눈 자리가 도면에 없는 줄 */
+  apart: { source: string; where: string }[];
 }
+
+type Doing = 'read' | 'look' | 'run' | 'put';
 
 export class WordSet {
   files: WordFile[] = [];
   options: WordOptions = { ...FIRST };
-  /** 원문의 열쇠 → 옮긴 글 */
+  /** 줄의 열쇠(id) → 옮긴 글 */
   readonly words = new Map<string, string>();
   /** 사람이 옮길 줄로 넣거나 뺀 것 */
   readonly chosen = new Map<string, boolean>();
-  doing: 'read' | 'look' | 'run' | null = null;
+  /** 나눈 원문과 나눈 법 */
+  readonly splits = new Map<string, SplitBy>();
+  doing: Doing | null = null;
   todo = 0;
   finished = 0;
   onChange?: (f: WordFile | null) => void;
-  onEnd?: (what: 'read' | 'look' | 'run', stopped: boolean) => void;
+  onEnd?: (what: Doing, stopped: boolean) => void;
   private serial = 0;
   private stops = 0;
   private list: WordRow[] | null = null;
@@ -106,7 +159,15 @@ export class WordSet {
     this.list = null;
     this.words.clear();
     this.chosen.clear();
+    this.splits.clear();
     this.onChange?.(null);
+  }
+
+  /** 닫은 도면을 뺀다 */
+  drop(gone: (f: WordFile) => boolean): void {
+    if (this.doing || !this.files.some(gone)) return;
+    this.files = this.files.filter((f) => !gone(f));
+    this.list = null;
   }
 
   stop(): void {
@@ -123,39 +184,79 @@ export class WordSet {
 
   // --- 줄 -----------------------------------------------------------------------
 
-  /** 원문마다 한 줄, 처음 나온 차례 */
+  /** 원문마다 한 줄(나눈 원문은 나눈 자리마다), 처음 나온 차례 */
   rows(): WordRow[] {
     if (this.list) return this.list;
-    const by = new Map<string, WordRow>();
+    const by = new Map<string, Spot[]>();
     for (const file of this.files)
       for (const place of file.sheet?.places ?? []) {
         const key = wordKey(place.text);
-        let r = by.get(key);
-        if (!r) by.set(key, (r = { key, no: by.size + 1, notes: place.notes, places: [] }));
-        r.places.push({ file, place });
+        const had = by.get(key);
+        if (had) had.push({ file, place });
+        else by.set(key, [{ file, place }]);
       }
-    return (this.list = [...by.values()]);
+    this.list = [];
+    let no = 0;
+    for (const [key, spots] of by) {
+      no++;
+      const how = this.splits.get(key);
+      if (!how) {
+        this.list.push({ id: key, key, no, notes: spots[0]!.place.notes, places: spots });
+        continue;
+      }
+      let sub = 0;
+      for (const [of, places] of groupBy(spots, (s) => partKey(how, s))) this.list.push({ id: idOf(key, how, of), key, no, part: { by: how, sub: ++sub }, notes: places[0]!.place.notes, places });
+    }
+    return this.list;
+  }
+
+  /** 그 줄의 원문을 나눌 수 있는 법과 나뉘는 줄의 수 */
+  ways(r: WordRow): [SplitBy, number][] {
+    const spots = r.part ? this.rows().flatMap((x) => (x.key === r.key ? x.places : [])) : r.places;
+    if (spots.length < 2) return [];
+    return (Object.keys(SPLITS) as SplitBy[]).flatMap((by): [SplitBy, number][] => ((n) => (n > 1 ? [[by, n]] : []))(new Set(spots.map((s) => partKey(by, s))).size));
+  }
+
+  /** 한 원문을 나누거나(by) 도로 합친다(null). 옮긴 글과 고른 것은 그 자리가 있던 줄의 것을 잇는다. 합치면 글이 있는 첫 줄의 것이다 */
+  split(key: string, by: SplitBy | null): void {
+    const was = this.rows().filter((r) => r.key === key);
+    const old = was.map((r) => ({ places: new Set(r.places.map((s) => s.place)), text: this.textOf(r), on: this.chosen.get(r.id) }));
+    for (const r of was) (this.words.delete(r.id), this.chosen.delete(r.id));
+    if (by) this.splits.set(key, by);
+    else this.splits.delete(key);
+    this.list = null;
+    for (const r of this.rows()) {
+      if (r.key !== key) continue;
+      const from = old.filter((o) => r.places.some((s) => o.places.has(s.place)));
+      const [text, on] = [from.find((o) => o.text)?.text, from.find((o) => o.on !== undefined)?.on];
+      if (text) this.words.set(r.id, text);
+      if (on !== undefined) this.chosen.set(r.id, on);
+    }
   }
 
   /** 옮길 줄인지: 사람이 고른 것, 아니면 옮긴 글이 있거나 옮길 글로 보이는 것 */
-  isOn = (r: WordRow): boolean => this.chosen.get(r.key) ?? (!!this.words.get(r.key) || wantsWords(r.key, this.options.tongue));
-  textOf = (r: WordRow): string => this.words.get(r.key) ?? '';
+  isOn = (r: WordRow): boolean => this.chosen.get(r.id) ?? (!!this.words.get(r.id) || wantsWords(r.key, this.options.tongue));
+  textOf = (r: WordRow): string => this.words.get(r.id) ?? '';
   brokenOf = (r: WordRow): string[] => ((t) => (t ? brokenMarks(r.key, t) : []))(this.textOf(r));
 
   /** 옮긴 글을 적는다. 빈 글이면 지운다 */
   set(r: WordRow, text: string): void {
     const t = tidy(text);
-    if (t) this.words.set(r.key, t);
-    else this.words.delete(r.key);
+    if (t) this.words.set(r.id, t);
+    else this.words.delete(r.id);
   }
   choose(rows: readonly WordRow[], on: boolean): void {
-    for (const r of rows) this.chosen.set(r.key, on);
+    for (const r of rows) this.chosen.set(r.id, on);
     this.onChange?.(null);
   }
 
-  /** 넣을 짝들: 옮길 줄 가운데 글이 있고 표시가 온전한 것 */
+  /** 넣을 줄들: 옮길 줄 가운데 글이 있고 표시가 온전한 것 */
+  said(): Said[] {
+    return this.rows().flatMap((row): Said[] => ((to) => (to && to !== row.key && this.isOn(row) && !brokenMarks(row.key, to).length ? [{ row, to }] : []))(this.textOf(row)));
+  }
+  /** 용어집에 넣을 짝들. 나눈 자리마다 다르게 옮긴 원문은 뺀다 */
   pairs(): [string, string][] {
-    return this.rows().flatMap((r): [string, string][] => ((t) => (t && t !== r.key && this.isOn(r) && !brokenMarks(r.key, t).length ? [[r.key, t]] : []))(this.textOf(r)));
+    return [...groupBy(this.said(), (s) => s.row.key)].flatMap(([key, l]): [string, string][] => (l.every((s) => s.to === l[0]!.to) ? [[key, l[0]!.to]] : []));
   }
 
   /** 용어집의 짝으로 빈 줄을 채운다. differs = 이미 적은 글과 용어집의 글이 다른 줄 */
@@ -167,7 +268,7 @@ export class WordSet {
       if (!to) continue;
       const own = this.textOf(r);
       if (!own) {
-        this.words.set(r.key, to);
+        this.words.set(r.id, to);
         out.filled++;
       } else if (own !== to) out.differs.push({ row: r, book: to });
     }
@@ -181,7 +282,7 @@ export class WordSet {
     return {
       columns: COLUMNS.map(tr),
       rows: this.rows().map((r) => [
-        String(r.no),
+        noOf(r),
         r.key,
         this.textOf(r),
         this.isOn(r) ? 'O' : 'X',
@@ -189,6 +290,7 @@ export class WordSet {
         String(r.places.length),
         [...new Set(r.places.map((p) => p.place.kind))].map((k) => tr(KIND_TEXT[k])).join(', '),
         [...new Set(r.places.map((p) => pathOf(p.file)))].join(', '),
+        partText(r, tr),
       ]),
     };
   }
@@ -199,32 +301,45 @@ export class WordSet {
     if (!head) return null;
     const col = (i: number): number => ((k) => (k >= 0 ? k : -1))(head.findIndex((h) => [COLUMNS[i]!, tr(COLUMNS[i]!)].includes(h.trim())));
     const named = [col(1), col(2)].every((k) => k >= 0);
-    const [no, source, target, on] = named ? [col(0), col(1), col(2), col(3)] : [0, 1, 2, 3];
-    const by = new Map(this.rows().map((r) => [r.key, r]));
-    const byNo = new Map(this.rows().map((r) => [String(r.no), r]));
-    const out: TakenTable = { set: 0, blank: 0, broken: [], changed: [], clash: [], strange: 0, missing: 0 };
+    const [no, source, target, on, where] = named ? [col(0), col(1), col(2), col(3), col(8)] : [0, 1, 2, 3, 8];
+    const out: TakenTable = { set: 0, blank: 0, broken: [], changed: [], clash: [], strange: 0, missing: 0, apart: [] };
     const got = new Map<WordRow, Set<string>>();
     const flags = new Map<WordRow, string>();
     const bare = (s: string | undefined): string => ((t) => (/^'[=+\-@\t\r]/.test(t) ? t.slice(1) : t))(tidy(s ?? ''));
+    const list = (named ? body : lines).map((line) => ({ key: wordKey(bare(line[source])), to: bare(line[target]), no: (line[no] ?? '').trim(), flag: (line[on] ?? '').trim().toUpperCase(), where: bare(line[where]).trim() }));
+    // 나눈 표이면 그 표대로 나눈다: 표를 낸 뒤 창을 새로 열었거나, 옮기는 사람이 줄을 나눠 적은 것
+    const known = new Set(this.rows().map((r) => r.key));
+    const cut = new Map<string, SplitBy>();
+    for (const { key, where } of list) {
+      const by = where && known.has(key) && !cut.has(key) ? (Object.keys(SPLITS) as SplitBy[]).find((k) => [SPLITS[k], tr(SPLITS[k])].some((t) => where.startsWith(`${t}:`))) : undefined;
+      if (by) cut.set(key, by);
+    }
+    for (const [key, by] of cut) if (this.splits.get(key) !== by) this.split(key, by);
+    const by = groupBy(this.rows(), (r) => r.key);
+    const byNo = new Map(this.rows().map((r) => [noOf(r), r]));
     const lost: { no: string; source: string; to: string }[] = [];
-    for (const line of named ? body : lines) {
-      const [key, to] = [wordKey(bare(line[source])), bare(line[target])];
-      const r = by.get(key);
-      if (!r) {
-        if (key) lost.push({ no: (line[no] ?? '').trim(), source: key, to });
+    for (const { key, to, no, flag, where } of list) {
+      const all = by.get(key);
+      if (!all) {
+        if (key) lost.push({ no, source: key, to });
         continue;
       }
-      const l = got.get(r) ?? new Set();
-      got.set(r, l);
-      if (to) l.add(to);
-      if (on >= 0) flags.set(r, (line[on] ?? '').trim().toUpperCase());
+      // 나눈 자리를 적지 않은 줄은 그 원문이 있는 데 모두다
+      const mine = where && all[0]!.part ? all.filter((r) => [partText(r, tr), partText(r, (t) => t)].includes(where)) : all;
+      if (!mine.length) out.apart.push({ source: key, where });
+      for (const r of mine) {
+        const l = got.get(r) ?? new Set();
+        got.set(r, l);
+        if (to) l.add(to);
+        if (on >= 0) flags.set(r, flag);
+      }
     }
-    if (!got.size) return null;
+    if (!got.size && !out.apart.length) return null;
     for (const { no, source, to } of lost) {
       const r = byNo.get(no);
       // 그 번호의 원문이 따로 없으면, 원문이 바뀐 것이다
       if (r && !got.has(r)) {
-        out.changed.push({ no: r.no, source, now: r.key });
+        out.changed.push({ no: noOf(r), source, now: r.key });
         got.set(r, new Set());
         flags.delete(r);
       } else if (to) out.strange++;
@@ -233,8 +348,8 @@ export class WordSet {
     for (const [r, texts] of got) {
       const flag = flags.get(r);
       // 옮기지 않을 줄(X)로 냈는데 글을 채워 왔으면 옮긴 것이다. 옮길 줄을 X로 바꿔 왔으면 뺀 것이다
-      if (flag === 'X' || flag === 'O') this.chosen.set(r.key, flag === 'O' || (texts.size > 0 && !this.isOn(r)));
-      if (moved.has(r.no)) continue;
+      if (flag === 'X' || flag === 'O') this.chosen.set(r.id, flag === 'O' || (texts.size > 0 && !this.isOn(r)));
+      if (moved.has(noOf(r))) continue;
       if (texts.size > 1) {
         out.clash.push({ source: r.key, texts: [...texts] });
         continue;
@@ -244,9 +359,9 @@ export class WordSet {
         if (this.isOn(r)) out.blank++;
         continue;
       }
-      this.words.set(r.key, to);
+      this.words.set(r.id, to);
       const marks = brokenMarks(r.key, to);
-      if (marks.length) out.broken.push({ no: r.no, source: r.key, marks });
+      if (marks.length) out.broken.push({ no: noOf(r), source: r.key, marks });
       else out.set++;
     }
     out.missing = this.rows().filter((r) => !got.has(r) && this.isOn(r) && !this.textOf(r)).length;
@@ -257,44 +372,61 @@ export class WordSet {
   // --- 차례 ---------------------------------------------------------------------
 
   /** 도면 하나에 할 일. 그 도면에 있는 글만. 없으면 null */
-  editsOf(f: WordFile, pairs = this.pairs()): DrawingEdits | null {
-    const own = new Set((f.sheet?.places ?? []).map((p) => wordKey(p.text)));
-    const list = pairs.filter(([a]) => own.has(a));
-    if (!list.length) return null;
+  editsOf(f: WordFile, said = this.said()): (DrawingEdits & { words: WordJob }) | null {
+    const [pairs, spots] = [new Map<string, string>(), [] as [string, string][]];
+    const by = new Map(said.map((x) => [x.row.id, x.to]));
+    for (const place of f.sheet?.places ?? []) {
+      const key = wordKey(place.text);
+      const how = this.splits.get(key);
+      const to = by.get(how ? idOf(key, how, partKey(how, { file: f, place })) : key);
+      if (to === undefined) continue;
+      if (how) spots.push([place.at, to]);
+      else pairs.set(key, to);
+    }
+    if (!pairs.size && !spots.length) return null;
     const { tongue: _, ...rest } = this.options;
-    return { attribs: [], finds: [], kinds: [], blocks: true, locked: this.options.locked, words: { pairs: list, ...rest } };
+    return { attribs: [], finds: [], kinds: [], blocks: true, locked: this.options.locked, words: { pairs: [...pairs], ...(spots.length ? { spots } : {}), ...rest } };
   }
-  private readonly key = (f: WordFile, pairs?: [string, string][]): string => JSON.stringify(this.editsOf(f, pairs));
+  private readonly key = (f: WordFile, said?: Said[]): string => JSON.stringify(this.editsOf(f, said));
   /** 지금 할 일로 낸 것인지, 본 것인지 */
-  fresh = (f: WordFile, pairs?: [string, string][]): boolean => f.state === 'done' && f.done === this.key(f, pairs);
-  looked = (f: WordFile, pairs?: [string, string][]): boolean => !!f.report && (f.seen === this.key(f, pairs) || this.fresh(f, pairs));
-  ready(pairs = this.pairs()): WordFile[] {
-    return this.files.filter((f) => f.on && f.sheet && !f.sheet.refused && this.editsOf(f, pairs));
+  fresh = (f: WordFile, said?: Said[]): boolean => f.state === 'done' && f.done === this.key(f, said);
+  looked = (f: WordFile, said?: Said[]): boolean => !!f.report && (f.seen === this.key(f, said) || this.fresh(f, said));
+  ready(said = this.said()): WordFile[] {
+    return this.files.filter((f) => f.on && f.sheet && !f.sheet.refused && this.editsOf(f, said));
+  }
+  /** 읽은 뒤에 고친 열린 도면 */
+  stale = (f: WordFile): boolean => !!f.file.live && !!f.sheet && f.stamp !== f.file.live.stamp();
+  private async take1(f: WordFile, live: () => boolean, from: () => Promise<WordReport>): Promise<boolean> {
+    const stamp = f.file.live?.stamp();
+    const sheet = await from();
+    if (!live()) return false;
+    [f.sheet, f.stamp, this.list] = [sheet, stamp, null];
+    return true;
   }
 
+  /** 새로 넣은 도면과, 읽은 뒤에 고친 열린 도면의 글을 뽑는다 */
   read(): Promise<void> {
-    return this.each('read', this.files.filter((f) => !f.sheet && f.state !== 'failed'), async (f, data, live) => {
-      const sheet = await this.engine.words(f.file.name, data, (_, p) => live() && this.at(f, p));
-      if (live()) [f.sheet, f.state, this.list] = [sheet, 'read', null];
+    return this.each('read', this.files.filter((f) => (!f.sheet && f.state !== 'failed') || this.stale(f)), async (f, data, live) => {
+      if (await this.take1(f, live, () => f.file.live?.words() ?? this.engine.words(f.file.name, data, (_, p) => live() && this.at(f, p)))) f.state = 'read';
     });
   }
 
   /** 넣으면 어떻게 되는지만 본다. 파일은 쓰지 않는다 */
   look(): Promise<void> {
-    const pairs = this.pairs();
-    return this.each('look', this.ready(pairs).filter((f) => !this.looked(f, pairs)), async (f, data, live) => {
-      const edits = this.editsOf(f, pairs)!;
+    const said = this.said();
+    return this.each('look', this.ready(said).filter((f) => !this.looked(f, said)), async (f, data, live) => {
+      const edits = this.editsOf(f, said)!;
       const { report } = await this.engine.batch(f.file.name, data, edits, null, (_, p) => live() && this.at(f, p));
       if (live()) [f.report, f.seen, f.out, f.done, f.state] = [report, JSON.stringify(edits), [], '', 'read'];
     });
   }
 
   run(): Promise<void> {
-    const pairs = this.pairs();
-    const list = this.ready(pairs);
-    for (const f of this.files) if (!list.includes(f) || !this.fresh(f, pairs)) [f.out, f.report, f.failure, f.done, f.state] = [[], undefined, f.sheet ? undefined : f.failure, '', f.sheet ? 'read' : f.state];
+    const said = this.said();
+    const list = this.ready(said).filter((f) => !f.file.live);
+    for (const f of this.files) if (!f.file.live && (!list.includes(f) || !this.fresh(f, said))) [f.out, f.report, f.failure, f.done, f.state] = [[], undefined, f.sheet ? undefined : f.failure, '', f.sheet ? 'read' : f.state];
     return this.each('run', list.filter((f) => f.state !== 'done'), async (f, data, live) => {
-      const edits = this.editsOf(f, pairs)!;
+      const edits = this.editsOf(f, said)!;
       const got = await this.engine.batch(f.file.name, data, edits, 'same', (stage, p) => live() && this.at(f, stage === 'read' ? p * 0.3 : stage === 'compare' ? 0.4 + p * 0.5 : -1), true);
       if (!live()) return;
       [f.report, f.done, f.seen, f.state] = [got.report, JSON.stringify(edits), JSON.stringify(edits), 'done'];
@@ -303,12 +435,23 @@ export class WordSet {
     });
   }
 
+  /** 열린 도면에 적는다. 읽은 뒤에 고쳤으면 다시 읽고, 아직 있는 글에만 적는다 */
+  put(): Promise<void> {
+    return this.each('put', this.ready().filter((f) => f.file.live), async (f, _, live) => {
+      const open = f.file.live!;
+      if (this.stale(f) && !(await this.take1(f, live, () => open.words()))) return;
+      const edits = this.editsOf(f);
+      if (edits) f.put = await open.put(edits.words);
+      if (await this.take1(f, live, () => open.words())) [f.report, f.seen, f.state] = [undefined, '', 'read'];
+    });
+  }
+
   private at(f: WordFile, p: number): void {
     f.progress = p;
     this.onChange?.(f);
   }
 
-  private async each(what: 'read' | 'look' | 'run', list: readonly WordFile[], work: (f: WordFile, data: ArrayBuffer, live: () => boolean) => Promise<void>): Promise<void> {
+  private async each(what: Doing, list: readonly WordFile[], work: (f: WordFile, data: ArrayBuffer, live: () => boolean) => Promise<void>): Promise<void> {
     if (this.doing) return;
     const mine = this.stops;
     const live = (): boolean => mine === this.stops;
@@ -317,11 +460,12 @@ export class WordSet {
     await this.fonts.ready();
     for (const f of list) {
       if (!live()) return;
-      [f.state, f.progress, f.failure] = [what === 'run' ? 'working' : 'reading', -1, undefined];
+      [f.state, f.progress, f.failure] = [what === 'run' || what === 'put' ? 'working' : 'reading', -1, undefined];
       this.onChange?.(f);
       let data: ArrayBuffer | null = null;
       try {
-        data = await f.file.arrayBuffer();
+        // 열린 도면은 미리 볼 때만 바이트로 쓴다: 읽기와 적기는 그 도면에 바로 한다
+        data = f.file.live && what !== 'look' ? new ArrayBuffer(0) : await f.file.arrayBuffer();
         if (!live()) return;
         await work(f, data, live);
       } catch (e) {
@@ -342,7 +486,7 @@ export class WordSet {
 
 // --- 글 ---------------------------------------------------------------------------
 
-export const COLUMNS = ['번호', '원문', '옮긴 글', '옮김', '표시의 뜻', '곳의 수', '종류', '도면'];
+export const COLUMNS = ['번호', '원문', '옮긴 글', '옮김', '표시의 뜻', '곳의 수', '종류', '도면', '나눈 자리'];
 export const KIND_TEXT: Readonly<Record<FindKind, string>> = { text: '문자', attrib: '속성', dim: '치수', table: '표', mleader: '다중 지시선' };
 export const MARKS: Readonly<Record<MarkKind, string>> = { style: '서식이 다른 토막', stack: '쌓은 글', field: '필드', tab: '탭', measure: '잰 값', column: '단 나누기', under: '치수선 아래로', brace: '중괄호' };
 export const HOWS: Readonly<Record<InsertHow, string>> = { replace: '원문을 옮긴 글로 바꾸기', below: '원문 아래에 덧붙이기', beside: '원문 옆에 넣기' };
@@ -370,10 +514,12 @@ export function noticeText(l: WordLine, tr: Word, fill: (t: string, ...v: string
   ].join(' · ');
 }
 
+/** 미리 보거나 넣은 것들. 열린 도면은 마지막에 적은 것 */
+export const linesOf = (f: WordFile): readonly WordLine[] => f.report?.words ?? f.put ?? [];
 /** 넣은 글과 넣지 않은 글의 표 */
 export function lineSheet(files: readonly WordFile[], tr: Word, fill: (t: string, ...v: string[]) => string): ExtractResult {
   return {
     columns: ['도면', '배치', '종류', '원문', '옮긴 글', '결과', '살펴볼 것'].map(tr),
-    rows: files.flatMap((f) => (f.report?.words ?? []).map((l) => [pathOf(f), l.inBlock ? `${tr('블록')} ${l.place}` : l.place || tr('모형'), tr(KIND_TEXT[l.kind]), l.before, l.after, tr(l.why ? '넣지 않음' : HOWS[l.how]), noticeText(l, tr, fill)])),
+    rows: files.flatMap((f) => linesOf(f).map((l) => [pathOf(f), l.inBlock ? `${tr('블록')} ${l.place}` : l.place || tr('모형'), tr(KIND_TEXT[l.kind]), l.before, l.after, tr(l.why ? '넣지 않음' : HOWS[l.how]), noticeText(l, tr, fill)])),
   };
 }

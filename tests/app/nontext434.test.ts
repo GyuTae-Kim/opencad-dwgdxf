@@ -417,8 +417,8 @@ describe('글 아닌 내용에 대체 글이 있다(WCAG 1.1.1 — 434차)', () 
     }
     expect(created, 'document.createElement(canvas) 자리 표 — 새 자리는 화면에 붙는지 보고 표에').toEqual(CREATED);
     expect(fails).toEqual([]);
-    // 눈멀지 않았다: 캔버스 아홉(797차 — 모형에 든 도면의 그림판은 숨김: 목록이 같은 것을 글로 말한다)·아이콘 틀 넷(icons·layerfilter-ui·annoscale-status·mlinecmds)을 보았다
-    expect([canvases, templates]).toEqual([9, 4]);
+    // 눈멀지 않았다: 캔버스 열하나(801차 — 배치 한꺼번에 만들기의 모형 그림은 숨김: 목록이 글로 말한다, 만들 배치의 그림은 이름이 있음. 797차 — 모형에 든 도면의 그림판은 숨김: 목록이 같은 것을 글로 말한다)·아이콘 틀 넷(icons·layerfilter-ui·annoscale-status·mlinecmds)을 보았다
+    expect([canvases, templates]).toEqual([11, 4]);
   });
 
   it('바) 434차가 단 이름 글(도면·미리보기·주석·위로 이동·아래로 이동)이 네 언어 사전으로 옮겨진다', () => {

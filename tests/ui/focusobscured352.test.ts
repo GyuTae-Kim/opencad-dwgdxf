@@ -152,6 +152,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/layerqty-panel.ts': 3,
   // 792차 표제란 표의 머리 줄(sticky — scroll-margin-top)과 그 규칙을 받는 줄 이름 열(가로로 굴려도 남는다 — 칸이 그만큼 비켜 굴린다: scroll-margin-inline-start)
   // 하나 더: 높은 화면에서 창 아래에 붙은 상태 글과 단추 줄(sticky). 그 밑의 칸으로 초점이 가면 그만큼 비켜 굴린다(scroll-padding-bottom 130px)
+  // 801차: 배치 한꺼번에 만들기의 그림판(창 안에 겹쳐 놓은 그림과 번호 — 초점을 받지 않는다)과 만들 배치의 표 머리 줄
+  'src/app/layoutset-ui.ts': 2,
   // 800차: 두 말 도면의 표 머리 줄과 아래 단추 줄(표제란 고치기와 같다 — 초점을 옮기면 비켜 굴린다)
   'src/app/wordset-ui.ts': 2,
   'src/app/titleset-ui.ts': 2,
@@ -191,6 +193,7 @@ const STICKY_HEAD: Record<string, { table: string; head: number }> = {
   '.ts-table th': { table: '.ts-table', head: 25.75 },
   // 800차 두 말 도면의 표: 12.5px × 1.5 + 4·2 + 아래 테두리 1
   '.ws-table th': { table: '.ws-table', head: 27.75 },
+  '.ls-table th': { table: '.ls-table', head: 25.75 },
   // 794차 여러 도면 수량의 표(.qs-table — 위와 같은 꼴): 한 줄이면 12.5px × 1.5 + 2·2 + 아래 테두리 1. 단위와 긴 이름으로 두세 줄이 되면 굴리는 칸의 scroll-padding 62px가 더 비킨다
   '.qs-table th': { table: '.qs-table', head: 23.75 },
 };

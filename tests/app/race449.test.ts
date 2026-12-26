@@ -194,8 +194,11 @@ const WAIT_TABLE: Record<string, number> = {
   // 800차 +1: 두 말 도면의 창도 같다. 참조에 든 틀을 다시 읽는 길(throughrefs 둘과, 부르는 수량 · 점검 · 보낼 묶음 하나씩, 비교 다섯)은 부른 쪽의 멈춘 횟수(live)를 기다림마다 보고,
   // 읽지 못하면 도면만 보고 읽은 것이 남는다. 두 말 도면의 넷은 차례로 읽고 보고 쓰는 길과 글꼴 받기 — 멈추거나 비우면 늦은 결과를 버린다(아래 막는 꼴)
   'src/app/throughrefs.ts': 2,
-  'src/app/wordset.ts': 4,
-  'src/app/batch.ts': 9,
+  // 801차: 두 말 도면 +2는 열린 도면을 다시 읽고 적는 길(막는 꼴은 같다). 열린 도면을 넣는 길은 livefile로 옮겼다: 조각과 글꼴을 받는 사이 닫은 도면에는 하지 않는다(아래 막는 꼴).
+  // batch +1은 배치 한꺼번에 만들기의 창(조각을 받는 사이 탭을 바꾸면 그때 앞에 있는 도면으로 연다)
+  'src/app/livefile.ts': 3,
+  'src/app/wordset.ts': 6,
+  'src/app/batch.ts': 10,
   'src/app/sendset.ts': 9,
   'src/app/sendset-ui.ts': 1,
   'src/app/sendpdf.ts': 1,
@@ -203,7 +206,7 @@ const WAIT_TABLE: Record<string, number> = {
   // 799차 넷: 고치기의 읽기 · 고치기 · 다시 점검 — 저마다 멈췄는지(live) 보고, 열린 도면은 고치기 직전에 달라졌는지 본다(stale). 고치는 셈(edit/check/fix.ts)도 고칠 것이 아직 있는지 다시 본다
   'src/app/checkset.ts': 7,
   // 799차 둘: 고치는 조각(받는 사이 닫은 도면은 고치지 않음)과 고친 것의 PDF(도는 동안 단추를 끔)
-  'src/app/checkset-ui.ts': 4,
+  'src/app/checkset-ui.ts': 3,
   // 796차 하나: 자리표가 바뀌어 다시 읽은 뒤 없어진 칸의 고침만 버린다 — 읽는 동안 고칠 수 없고(칸이 잠김), 멈추면 읽은 도면의 것만 본다
   'src/app/titleset.ts': 5,
   // 797차 하나: 도면 번호 읽기 — 멈춘 뒤에 온 것은 버린다(아래 막는 꼴)
@@ -286,7 +289,9 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/qtyset-ui.ts', /if \(app\.active !== st \|\| st\.space !== most\.space\) return;/, '여러 도면 수량 — 공간을 바꾸는 사이 다른 도면으로 갔으면 고르지 않음(794)'],
   ['src/app/qtyset-ui.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '여러 도면 수량 — 표를 넣으려다 그만두었거나 다른 도면이면 넣지 않음(794)'],
   ['src/app/checkset-ui.ts', /if \(app\.active !== st \|\| st\.space !== spot\.space\) return;/, '여러 도면 점검 — 공간을 바꾸는 사이 다른 도면으로 갔으면 고르지 않음(793)'],
-  ['src/app/checkset-ui.ts', /if \(!app\.docs\.includes\(st\)\) return \[\];/, '여러 도면 점검 — 고치는 조각을 받는 사이 닫은 도면은 고치지 않음(799)'],
+  ['src/app/livefile.ts', /return open\(\) \? fixChecks\(/, '여러 도면 점검 — 고치는 조각을 받는 사이 닫은 도면은 고치지 않음(799)'],
+  ['src/app/livefile.ts', /return open\(\) \? putWords\(/, '두 말 도면 — 글꼴을 받는 사이 닫은 도면에는 적지 않음(801)'],
+  ['src/app/wordset.ts', /if \(this\.stale\(f\) && /, '두 말 도면 — 읽은 뒤 고친 열린 도면은 다시 읽고 적음(801)'],
   ['src/app/checkset.ts', /if \(this\.stale\(f\)\) \{/, '여러 도면 점검 — 점검한 뒤 고친 열린 도면은 다시 보고 고침(799)'],
   ['src/app/batchrun.ts', /const live = \(\): boolean => mine === this\.stops;/, '여러 도면 바꾸기 — 멈춘 뒤에 온 결과는 줄에 적지 않음(790)'],
   ['src/app/layerqty.ts', /if \(\(await pause\(\)\) && \(this\.keyOf\(t\) !== key \|\| t\.space !== space \|\| !app\.docs\.includes\(st\)\)\) throw new Moved\(\);/, '도면층 물량표 — 세는 사이 바뀐 도면은 다시 셈, 닫았으면 그만둠(783)'],
@@ -319,7 +324,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 224(60파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 229(61파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -339,7 +344,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 224 || Object.keys(seen).length !== 60) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 224·60)`);
+    if (total !== 229 || Object.keys(seen).length !== 61) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 229·61)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

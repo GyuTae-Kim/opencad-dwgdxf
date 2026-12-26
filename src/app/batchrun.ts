@@ -4,8 +4,9 @@
  *  - 한 번에 한 도면만 읽는다. 파일의 바이트는 차례가 왔을 때 읽고, 낸 것은 Blob으로 쥔다(브라우저가 디스크로 내릴 수 있다)
  *  - 읽거나 쓰지 못한 파일은 까닭을 적고 다음으로 간다. 멈추면 그때까지 낸 것은 남고, 같은 할 일로 다시 시작하면 남은 것만 한다
  */
-import type { BatchReport, BatchTarget } from '../worker/protocol';
+import type { BatchReport, BatchTarget, WordReport } from '../worker/protocol';
 import type { DrawingEdits } from '../edit/batch/job';
+import type { WordJob, WordLine } from '../edit/batch/words';
 import type { FixJob, FixLine } from '../edit/check/looks';
 import { changedCount, leftCount, nothingToEdit } from '../edit/batch/job';
 import type { PdfTarget } from '../convert/pdf-rules';
@@ -22,7 +23,7 @@ export interface BatchFile {
   folder: string;
   size: number;
   arrayBuffer(): Promise<ArrayBuffer>;
-  /** 열려 있는 도면이면(여러 도면 점검 — 799차) 그 편집에 바로 하는 길 */
+  /** 열려 있는 도면이면 그 편집에 바로 하는 길(livefile.ts — 799차 · 801차) */
   live?: LiveFile;
 }
 export interface LiveFile {
@@ -30,6 +31,9 @@ export interface LiveFile {
   stamp(): number;
   /** 고른 것을 한 번에 되돌릴 수 있게 고친다 */
   fix(job: FixJob, locked: boolean): Promise<FixLine[]>;
+  /** 옮길 글을 뽑고, 옮긴 글을 한 번에 되돌릴 수 있게 넣는다(두 말 도면) */
+  words(): Promise<WordReport>;
+  put(job: WordJob): Promise<WordLine[]>;
 }
 
 export interface Gathered {

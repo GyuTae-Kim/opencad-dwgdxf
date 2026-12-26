@@ -11,6 +11,7 @@ export interface WordPlace {
   /** 놓인 배치나 블록의 이름. 모형은 빈 글 */
   place: string;
   inBlock: boolean;
+  layer: string;
   /** 표시가 든 글(marks.ts) */
   text: string;
   notes: MarkNote[];
@@ -34,6 +35,8 @@ export interface WordSheet {
 export interface WordJob {
   /** 원문(표시가 든 글의 열쇠)과 옮긴 글 */
   pairs: [string, string][];
+  /** 자리(at)마다 정한 글(801차). 짝보다 이것이 먼저다 */
+  spots?: [string, string][];
   how: InsertHow;
   /** 옆에 넣을 때 사이의 글 */
   gap: string;

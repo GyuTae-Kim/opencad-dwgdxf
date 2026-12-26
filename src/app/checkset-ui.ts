@@ -9,7 +9,6 @@ import type { Spot } from '../edit/check/facts';
 import { unionBox } from '../edit/compare/sets';
 import { toCsv } from '../edit/extract';
 import { zipBlobs } from '../edit/transmit/zip';
-import { newGroup } from './annoscale-core';
 import type { App } from './app';
 import { BATCH_STYLE, type Picker } from './batch-ui';
 import { type BatchFile, dropped, gather, outputPaths, saveInto, unread } from './batchrun';
@@ -22,11 +21,11 @@ import { download } from './export';
 import { errText } from './filetext';
 import { blockText } from '../edit/batch/job';
 import { uiFill, uiText } from './i18n-text';
+import { liveFile } from './livefile';
 import { GUESSED } from './sheetlist';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { NOT_KEPT, prefJson, prefMerge, prefSet } from './prefstore';
 import { refusalText } from './refusal';
-import { saveDefaultBytes } from './save';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -116,24 +115,6 @@ const said = (f: Finding): string => findingText(f, uiText, uiFill);
 export function whyOf(f: CheckFile): string[] {
   const r = f.refused;
   return r ? refusalText(r, f.facts?.source, f.warnings ?? []) : [];
-}
-
-/** 열려 있는 도면을 넣을 파일로: 저장할 때의 바이트로 점검하고, 그 편집 세션에서 고친다 */
-export function liveFile(app: App, st: DocState): BatchFile {
-  return {
-    name: st.saveName,
-    folder: '',
-    size: 0,
-    arrayBuffer: async () => (await saveDefaultBytes(app, st)).slice().buffer as ArrayBuffer,
-    live: {
-      stamp: () => st.gen,
-      fix: async (job, locked) => {
-        const { fixChecks } = await import('../edit/check/fix');
-        if (!app.docs.includes(st)) return [];
-        return fixChecks(st.doc, st.session, job, app.text, { locked, group: newGroup() }).lines;
-      },
-    },
-  };
 }
 
 /** 연 도면에서 그 자리로 가서 객체를 고른다. 도면층의 것은 그 도면층의 객체를 모두 고른다 */

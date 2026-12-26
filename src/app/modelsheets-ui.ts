@@ -13,7 +13,6 @@ import { type ExtractResult, toCsv } from '../edit/extract';
 import { zipBlobs } from '../edit/transmit/zip';
 import { MODEL_SPACE } from '../core/model';
 import type { CadDocument } from '../core/model';
-import { type DisplayList, SEG_STRIDE } from '../render/displaylist';
 import type { BatchTarget, LinkedRefs, SheetFile, SheetParts } from '../worker/protocol';
 import type { App, CommandContext } from './app';
 import { BATCH_STYLE, type Picker } from './batch-ui';
@@ -31,6 +30,7 @@ import { saveLossParts } from './saveloss';
 import { lossSummary } from '../convert/rules';
 import { safeName } from './sendset';
 import { SheetPicks, pickFrame } from './sheetpick';
+import { drawLines, el } from './smallpicture';
 import { dialog, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -59,14 +59,6 @@ const STYLE = `
 @media (max-width:760px){.ms-cols{flex-direction:column}.ms-side,.ms-list{flex:none}.ms-scroll{height:38vh}.ms .ms-list .bt-list{max-height:none}}
 @media (pointer:coarse){.ms-list li label{min-height:44px;align-items:center}.ms .ms-fit select{min-height:36px}}
 `;
-const SVG = 'http://www.w3.org/2000/svg';
-const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node | string)[]): SVGElement => {
-  const e = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  e.append(...kids);
-  return e;
-};
-
 export const WHY: Readonly<Record<SheetWhy, string>> = { title: '표제란이 있음', paper: '규격 용지와 같은 크기', border: '재단선과 도곽의 겹 네모', twin: '크기가 같은 테두리가 또 있음', hand: '직접 집음' };
 
 /** 이은 외부 참조들과, 참조 안의 참조까지. 워커가 풀어 놓고 본다 */
@@ -88,23 +80,6 @@ export function linkedRefs(doc: CadDocument): LinkedRefs {
   };
   walk(doc, 0);
   return { docs, links };
-}
-
-/** 모형의 곧은 선들을 그린다. 반 화소보다 짧은 것은 보이지 않아 긋지 않는다 */
-function drawLines(g: CanvasRenderingContext2D, list: DisplayList, x0: number, y1: number, k: number): void {
-  g.beginPath();
-  for (const c of list.chunks)
-    for (const [buf, n] of [[c.segs, c.segCount], [c.tsegs, c.tsegCount]] as const) {
-      const f = new Float32Array(buf);
-      for (let i = 0; i < n; i++) {
-        const o = i * SEG_STRIDE;
-        const [ax, ay, bx, by] = [(f[o]! + c.ox - x0) * k, (y1 - f[o + 1]! - c.oy) * k, (f[o + 2]! + c.ox - x0) * k, (y1 - f[o + 3]! - c.oy) * k];
-        if (Math.abs(ax - bx) + Math.abs(ay - by) < 0.5) continue;
-        g.moveTo(ax, ay);
-        g.lineTo(bx, by);
-      }
-    }
-  g.stroke();
 }
 
 /** 도면마다의 결과 표. 묶음에 함께 넣는다 */
@@ -205,7 +180,8 @@ function build(app: App, st: DocState, picks: SheetPicks, first: string): void {
       g.strokeStyle = getComputedStyle(scroll).color;
       g.globalAlpha = 0.55;
       g.lineWidth = Math.max(0.6, dense * 0.7);
-      drawLines(g, scene.source, x0, y1, (pw * dense) / w);
+      const k = (pw * dense) / w;
+      drawLines(g, scene.source, [k, 0, 0, -k, -x0 * k, y1 * k]);
     }
     svg.setAttribute('viewBox', `0 0 ${pw} ${ph}`);
     const k = pw / w;

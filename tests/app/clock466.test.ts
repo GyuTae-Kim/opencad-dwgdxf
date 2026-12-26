@@ -50,6 +50,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/core/julian.ts': [1, 0, 0, `${VAR} — 율리우스일 지금(DATE·TDCREATE 꼴)`],
   'src/core/newdoc.ts': [1, 0, 0, `${VAR} — 새 도면 TDCREATE·TDUPDATE`],
   'src/io/dxf/writer.ts': [1, 0, 0, `${VAR} — 저장 때 빈 TDCREATE·TDUPDATE`],
+  'src/app/layoutset.ts': [1, 0, 0, '배치 한꺼번에 만들기의 날짜 칸에 처음 적힐 오늘 — 벽시계(보이기, 사람이 고친다 — 801차)'],
   'src/app/save.ts': [1, 0, 0, `${VAR} — 새 도면 만든 때`],
   'src/app/fieldcmds.ts': [1, 0, 0, `${VAR} — 필드 날짜`],
   'src/app/textedit/commands.ts': [1, 0, 0, `${VAR} — 필드 날짜`],
