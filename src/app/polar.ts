@@ -188,7 +188,7 @@ export function parseAngleText(text: string, aunits: number, direction = false, 
   if (direction && BEARING.test(t)) {
     r = angtof(t, 4);
     if (r !== null && Number.isFinite(r) && (angleBase(conv) || clockwise(conv))) r = toDrawingAngle(r, conv);
-  } else if (/^[-+]?(\d+\.?\d*|\.\d+)e/i.test(t)) return null;
+  } else if (/^[-+]?(\d+(?:\.\d*)?|\.\d+)e/i.test(t)) return null;
   else r = parseAngle(t, aunits === 1 || aunits === 4 ? 0 : aunits);
   if (r === null || !Number.isFinite(r)) return null;
   return Math.round((r / RAD) * 1e9) / 1e9;

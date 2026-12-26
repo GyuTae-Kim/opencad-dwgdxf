@@ -166,13 +166,19 @@ const WAIT_TABLE: Record<string, number> = {
   // 802차 하나(PLANDIM의 조각): 평면을 두르는 사이 그만두거나 다른 도면으로 갔으면 판을 열지 않고, 넣기는 판에 보인 도면이 앞에 있고 그대로일 때만 한다
   // 803차 하나(POINTSET의 조각): 위와 같다. 점과 객체를 묻는 사이 다른 도면으로 갔으면 넣지 않는다
   // 804차 하나(RUNQTY의 조각): 위와 같다
-  'src/app/commands.ts': 9,
+  // 805차 하나(TERRAIN의 조각): 위와 같다. 점과 객체를 묻는 사이 다른 도면으로 갔으면 고르거나 넣지 않는다
+  'src/app/commands.ts': 10,
+  // 805차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 파일을 읽는 사이 판을 닫거나 바꿨으면 쓰지 않는다(아래 막는 꼴)
+  'src/app/terrain-ui.ts': 3,
+  // 805차 하나: 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴)
+  'src/app/terrain-draw.ts': 1,
   // 803차: 잰 좌표의 파일을 읽는 사이 판을 닫거나 다른 도면의 판으로 바꿨으면 쓰지 않는다
   'src/app/pointset-ui.ts': 1,
   // 803차 셋: 표의 말을 정하는 사이 — 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴). 자리를 찍은 뒤에는 도면을 다시 읽는다
   'src/app/pointset.ts': 3,
   // 804차 넷: 모형의 그림과 조각을 받는 사이 — 읽기만 하고, 물은 뒤에는 명령 취소 신호를 본다
-  'src/app/drawnlate.ts': 4,
+  // 805차 하나 더(지반의 조각): 위와 같다
+  'src/app/drawnlate.ts': 5,
   // 804차 둘: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않는다(아래 막는 꼴). 파일을 만드는 것은 그때의 줄들로 한다
   'src/app/runqty-ui.ts': 2,
   // 804차 셋: 표의 말을 정하는 사이 — 자리를 찍은 뒤에는 도면을 다시 읽고, 다른 도면이면 넣지 않는다(아래 막는 꼴)
@@ -299,6 +305,9 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/roomcmd.ts', /if \(\(await pause\(\)\) && this\.keyOf\(l\) !== key\) return;/, '방 면적표 — 재는 사이 바뀐 도면은 다시 잼(777)'],
   ['src/app/pointset.ts', /if \(app\.active !== st \|\| \(!fixOnly && st\.space !== MODEL_SPACE\)\) return none;/, '점 번호 — 표의 말을 정하는 사이 다른 도면이나 배치로 갔으면 넣지 않음(803)'],
   ['src/app/pointset-ui.ts', /if \(this\.set !== set\) return;\n {6}const read/, '점 번호 — 잰 좌표의 파일을 읽는 사이 닫은 판에는 쓰지 않음(803)'],
+  ['src/app/terrain-ui.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '지반 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(805)'],
+  ['src/app/terrain-ui.ts', /if \(this\.t !== t \|\| this\.app\.active !== t\.st\) return;\n {6}const read/, '지반 — 측량 파일을 읽는 사이 닫은 판에는 쓰지 않음(805)'],
+  ['src/app/terrain-draw.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return none;/, '지반 — 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않음(805)'],
   ['src/app/runqty-ui.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '배관 · 배선 수량 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(804)'],
   ['src/app/runqty.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length \? this\.texts\(word\) : null;/, '배관 · 배선 수량 — 자리를 묻는 사이 다른 도면으로 갔으면 표를 넣지 않음(804)'],
   ['src/app/basis-ui.ts', /await b\.load\(\);\n {2}\}\n {2}if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '근거를 낼 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않음(798)'],
@@ -348,7 +357,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 262(68파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 268(70파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -368,7 +377,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 262 || Object.keys(seen).length !== 68) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 262·68)`);
+    if (total !== 268 || Object.keys(seen).length !== 70) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 268·70)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

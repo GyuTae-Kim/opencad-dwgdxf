@@ -16,7 +16,7 @@ export interface Size {
 }
 
 const PIPE = /(?:DN|[ØD])\s?(\d{1,4}(?:\.\d+)?)(?![\d.]|\s?X\s?\d)|(\d{1,4}(?:\.\d+)?)\s?(?:Ø|A(?![A-Z\d]))/;
-const INCH = /(\d+-)?(\d+)(?:\/(\d+))?\s?"/;
+const INCH = /(?:(\d+)[- ](?=\d+\/))?(\d+)(?:\/(\d+))?\s?"/;
 const DUCT = /W?\s?(\d{2,4})\s?X\s?H?\s?(\d{2,4})(?![\d.]|\s?X)/;
 const WIRE = /(\d+(?:\.\d+)?)\s?SQ/;
 const TUBE = /(?:^|[^\d.])(\d{2,3})\s?C(?![A-Z\d])/;
@@ -41,7 +41,7 @@ export function readSize(text: string): Size | null {
   const pipe = PIPE.exec(t);
   if (pipe) return at(pipe, pipe[2] && !/Ø/.test(pipe[0]) ? `${pipe[2]}A` : `Ø${pipe[1] ?? pipe[2]}`, [Number(pipe[1] ?? pipe[2])]);
   const inch = INCH.exec(t);
-  if (inch) return at(inch, `${inch[0].replace(/\s/g, '')}`, [((inch[1] ? parseInt(inch[1], 10) : 0) + (inch[3] ? Number(inch[2]) / Number(inch[3]) : Number(inch[2]))) * 25.4]);
+  if (inch) return at(inch, `${inch[1] ? `${inch[1]}-` : ''}${inch[2]}${inch[3] ? `/${inch[3]}` : ''}"`, [(Number(inch[1] ?? 0) + Number(inch[2]) / Number(inch[3] ?? 1)) * 25.4]);
   const tube = TUBE.exec(t);
   if (tube) return at(/\d{2,3}\s?C/.exec(t)!, `${tube[1]}C`, []);
   return null;

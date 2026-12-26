@@ -102,6 +102,8 @@ export interface EntityPiece {
   on?: string;
   /** 끊긴 선종류인지(WallTest.tell일 때) */
   dashed?: true;
+  /** 보이는 색과 선종류(WallTest.look일 때 — lookOf) */
+  look?: string;
 }
 
 /** 방의 벽으로 볼 객체(778차 — roomrule.ts). 도면층은 이 도면의 이름(표 열쇠)이고, 이은 외부 참조의 것은 `참조|도면층`이다 */
@@ -113,6 +115,8 @@ export interface WallTest {
   arcs?: boolean;
   /** 조각마다 끊긴 선인지 적는다: 축선을 찾는 데 쓴다(802차) */
   tell?: true;
+  /** 조각마다 보이는 색과 선종류를 적는다: 배관의 계통을 나누는 데 쓴다(805차) */
+  look?: true;
 }
 
 /** 조각이 이만큼 넘는 객체는 놓은 조각을 두고 쓴다: 꼭짓점이 만 개인 폴리선을 커서를 움직일 때마다 다시 놓지 않게 */
@@ -174,6 +178,17 @@ interface Within {
   home?: CadDocument;
   /** 벽을 가릴 때: 담은 참조의 선이 끊긴 것인지(ByBlock 객체가 따른다) */
   dashed?: boolean;
+  /** 담은 참조의 색과 선종류(ByBlock 객체가 따른다) */
+  skin?: string;
+}
+
+/** 보이는 색과 선종류(805차): 색 번호나 r,g,b와, 선종류의 표 열쇠를 줄로 나눈 것. ByLayer와 ByBlock을 따라간다 */
+function lookOf(doc: CadDocument, e: Entity, { layer, named, skin, home }: Pick<Within, 'layer' | 'named' | 'skin' | 'home'>): string {
+  const l = named && home ? home.layers.get(named(layer)) ?? doc.layers.get(layer) : doc.layers.get(layer);
+  const [c0, t0] = (skin ?? '7\nCONTINUOUS').split('\n') as [string, string];
+  const tone = (c: { aci: number; rgb?: number } | undefined): string => (!c ? '7' : c.rgb !== undefined ? [c.rgb >> 16, c.rgb >> 8, c.rgb].map((v) => v & 255).join() : String(Math.abs(c.aci)));
+  const lt = tableKey(e.linetype || 'ByLayer');
+  return `${e.color.rgb === undefined && e.color.aci === 0 ? c0 : e.color.rgb === undefined && e.color.aci === 256 ? tone(l?.color) : tone(e.color)}\n${lt === 'BYBLOCK' ? t0 : lt === 'BYLAYER' ? tableKey(l?.linetype || 'Continuous') : lt}`;
 }
 
 /** 무늬에 빈틈이 있는 선종류인지 */
@@ -240,7 +255,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const shows = grid ? (own ?? undefined) : bothShow(w.shows, own);
     const into: Pieces = grid ? { items: [], cells: [] } : out;
     const { walls, named, home } = w;
-    const wall = walls ? { walls, ...(named ? { named } : {}), ...(home ? { home } : {}), dashed: (!walls.broken || !!walls.tell) && brokenLine(doc, e, w) } : {};
+    const wall = walls ? { walls, ...(named ? { named } : {}), ...(home ? { home } : {}), dashed: (!walls.broken || !!walls.tell) && brokenLine(doc, e, w), ...(walls.look ? { skin: lookOf(doc, e, w) } : {}) } : {};
     for (const i of near.ids) {
       const c = blk.entities[i]!;
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
@@ -252,7 +267,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
   const on = w.walls && (w.named?.(w.layer) ?? w.layer);
   if (w.walls && (!w.walls.layer(on!) || (!w.walls.broken && !(w.walls.arcs && e.type === 'ARC') && brokenLine(doc, e, w)))) return;
   const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
-  const dashed = w.walls?.tell && brokenLine(doc, e, w) ? { dashed: true as const } : {};
+  const dashed = { ...(w.walls?.tell && brokenLine(doc, e, w) ? { dashed: true as const } : {}), ...(w.walls?.look ? { look: lookOf(doc, e, w) } : {}) };
   for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}), ...(on ? { on } : {}), ...dashed });
 }
 
@@ -292,7 +307,7 @@ export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Lo
   }
   const layer = tableKey(e.layer);
   if (walls && (!walls.layer(layer) || (!walls.broken && !(walls.arcs && e.type === 'ARC') && brokenLine(doc, e, { layer })))) return out;
-  const dashed = walls?.tell && brokenLine(doc, e, { layer }) ? { dashed: true as const } : {};
+  const dashed = { ...(walls?.tell && brokenLine(doc, e, { layer }) ? { dashed: true as const } : {}), ...(walls?.look ? { look: lookOf(doc, e, { layer }) } : {}) };
   for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle, ...(walls ? { on: layer } : {}), ...dashed });
   return out;
 }
@@ -303,7 +318,8 @@ const HERE = identity();
 function collectFrom(doc: CadDocument, picker: Picker, e: Entity, parts: readonly XrefPart[], look: Pick<Within, 'look' | 'budget' | 'long' | 'walls' | 'home'>, out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { ...look, layer: tableKey(e.layer), layers: picker.layers }, out);
   const dashed = !!look.walls && (!look.walls.broken || !!look.walls.tell) && brokenLine(doc, e, { layer: tableKey(e.layer) });
-  for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, ...(look.walls ? { dashed, ...(x.named ? { named: x.named } : {}) } : {}), layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
+  const skin = look.walls?.look ? { skin: lookOf(doc, e, { layer: tableKey(e.layer) }) } : {};
+  for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, ...(look.walls ? { dashed, ...skin, ...(x.named ? { named: x.named } : {}) } : {}), layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
 }
 
 /** 화면의 꺾은선이 곡선에서 벗어날 수 있는 거리. 조준창에 견주어 하찮으면 0(보통 축척 — 전과 같은 길) */

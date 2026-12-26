@@ -253,7 +253,7 @@ export function unitName(insunits: number): string {
 }
 
 /**
- * 길이 입력 읽기: 소수(12.5, 1.25E+01), 분수(12 1/2), 피트-인치(1'-2.5", 1'2-1/2", 3', 4").
+ * 길이 입력 읽기: 소수(12.5, 1.25E+01), 분수(15/16, 12 1/2, 12-1/2), 피트-인치(1'-2.5", 1'2-1/2", 3', 4").
  * 읽지 못하면 null. 유한한 값만(383차 — 전에는 지수 넘침 1e400·1.8e308이 Infinity로 나와 받는 곳이 막지 않으면 무한 크기였다)
  */
 export function parseLength(s: string): number | null {
@@ -264,12 +264,14 @@ export function parseLength(s: string): number | null {
 function lengthValue(s: string): number | null {
   const t = s.trim().replace(/\s+/g, ' ');
   if (!t) return null;
-  if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return Number(t);
+  if (/^[-+]?(\d+(?:\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t)) return Number(t);
   const frac = (x: string): number | null => {
-    const m = /^(\d+(?:\.\d+)?)?(?:[ -]?(\d+)\/(\d+))?$/.exec(x.trim());
-    if (!m || (!m[1] && !m[2])) return null;
+    // 정수와 분수는 띄우거나 -로 이은 것만 함께 읽는다(805차 — 전에는 사이가 없어도 받아, 되짚으며 15/16을 1 5/16으로 읽었다)
+    const m = /^(?:(\d+(?:\.\d+)?)(?:[ -](\d+)\/(\d+))?|(\d+)\/(\d+))$/.exec(x.trim());
+    if (!m) return null;
     const whole = m[1] ? Number(m[1]) : 0;
-    const f = m[2] ? Number(m[2]) / Number(m[3]) : 0;
+    const [a, b] = [m[2] ?? m[4], m[3] ?? m[5]];
+    const f = a ? Number(a) / Number(b) : 0;
     return Number.isFinite(f) ? whole + f : null;
   };
   let neg = false;
@@ -314,14 +316,14 @@ function angleValue(s: string, aunits: number): number | null {
   const t = s.trim().replace(/\s+/g, '');
   if (!t) return null;
   const DEG = Math.PI / 180;
-  let m = /^([-+]?\d*\.?\d+)(g|r)$/i.exec(t);
+  let m = /^([-+]?(?:\d+(?:\.\d+)?|\.\d+))(g|r)$/i.exec(t);
   if (m) return m[2]!.toLowerCase() === 'g' ? (Number(m[1]) * Math.PI) / 200 : Number(m[1]);
-  m = /^([-+])?(\d*\.?\d+)(?:d|°)(?:(\d*\.?\d+)')?(?:(\d*\.?\d+)")?$/i.exec(t);
+  m = /^([-+])?(\d+(?:\.\d+)?|\.\d+)(?:d|°)(?:(\d+(?:\.\d+)?|\.\d+)')?(?:(\d+(?:\.\d+)?|\.\d+)")?$/i.exec(t);
   if (m) {
     const v = Number(m[2]) + (m[3] ? Number(m[3]) / 60 : 0) + (m[4] ? Number(m[4]) / 3600 : 0);
     return (m[1] === '-' ? -v : v) * DEG;
   }
-  if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) {
+  if (/^[-+]?(\d+(?:\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t)) {
     const v = Number(t);
     if (aunits === 2) return (v * Math.PI) / 200;
     if (aunits === 3) return v;

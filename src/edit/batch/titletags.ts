@@ -19,8 +19,8 @@ export const numbered = (r: { drawn?: unknown; cells: readonly { tag: string; va
 export function scalesIn(text: string): number[] {
   const out: number[] = [];
   // 「A1:1/100」의 앞은 용지의 이름이다
-  const rest = text.replace(/(^|[^A-Za-z])[A-E]\d\s*[:=\uff1a-]?\s*(?=\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)/gi, '$1 ').replace(/(\d+(?:\s+\d+\/\d+|\/\d+)?)\s*"\s*=\s*(\d+)\s*'(?:\s*-?\s*(\d+)\s*")?/g, (_, paper: string, ft: string, inch?: string) => {
-    const v = paper.split(/\s+/).reduce((s, x) => s + ((a) => (a.length > 1 ? Number(a[0]) / Number(a[1]) : Number(a[0])))(x.split('/')), 0);
+  const rest = text.replace(/(^|[^A-Za-z])[A-E]\d\s*[:=\uff1a-]?\s*(?=\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)/gi, '$1 ').replace(/(\d+(?:(?:\s+|\s*-\s*)\d+\/\d+|\/\d+)?)\s*"\s*=\s*(\d+)\s*'(?:\s*-?\s*(\d+)\s*")?/g, (_, paper: string, ft: string, inch?: string) => {
+    const v = paper.split(/[\s-]+/).reduce((s, x) => s + ((a) => (a.length > 1 ? Number(a[0]) / Number(a[1]) : Number(a[0])))(x.split('/')), 0);
     if (v > 0) out.push((Number(ft) * 12 + Number(inch ?? 0)) / v);
     return ' ';
   });

@@ -174,6 +174,8 @@ const TS_FLOAT: Record<string, number> = {
   'src/app/pointset-ui.ts': 1,
   // 804차 배관 · 배선 수량 판(같은 자리 — 닫기 · 판 안 Esc)
   'src/app/runqty-ui.ts': 1,
+  // 805차 지반 판(같은 자리 — 닫기 · 판 안 Esc)
+  'src/app/terrain-ui.ts': 1,
   // T5 참조 편집 막대(도면 캔버스 위)
   'src/app/refedit-ui.ts': 1,
   // T3 글 편집기 틀·도구 막대·손잡이(사용자가 엶 — Esc로 끝)

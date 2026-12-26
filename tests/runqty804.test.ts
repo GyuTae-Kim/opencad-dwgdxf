@@ -34,6 +34,12 @@ class Pic {
     this.b.push({ c: this.at([x, y]), r: r / this.mm, a: pts[0], b: pts.at(-1), pts, full: Math.abs(a1 - a0) >= 360, layer, names: [], on: [`H${++this.n}`] });
     return this;
   }
+  /** 지시선 객체로 끌어낸 글(805차) */
+  lead(t: string, ...tips: P[]): this {
+    this.text(t, 3000, 2000);
+    Object.assign(this.l.at(-1)!, { tips: tips.map(this.at) });
+    return this;
+  }
   text(t: string, x: number, y: number, deg = 0): this {
     const [c, s, w, h] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180), t.length * 80, 100];
     const p = (u: number, v: number) => this.at([x + u * c - v * s, y + u * s + v * c]);
@@ -98,6 +104,30 @@ describe('선을 길로 읽기', () => {
     expect([...guessSystems(G().line([0, 0], [5000, 0]).on('벽', [0, 400], [5000, 400]).text('25A', 1000, 50).text('거실', 1000, 420).ink)]).toEqual(['관']);
   });
 
+  it('지시선의 끝이 놓인 선의 굵기다: 객체로 단 것과 선으로 그린 것. 다른 관 바로 위에 놓인 글도 가리킨 관의 것이고, 빈 데를 가리키거나 쌓아 적은 글은 정하지 않는다(805차)', () => {
+    const two = (): Pic => G().line([0, 0], [6000, 0]).line([0, 1000], [6000, 1000]);
+    expect(two().lead('25A', [2000, 0]).lead('40A', [800, 1000]).told()[0]).toBe('25A=6000 40A=6000');
+    expect(two().text('25A', 3000, 2050).on('주기', [3240, 2000], [3000, 2000], [2500, 0]).told()[0]).toBe('-=6000 25A=6000');
+    // 받침 없이 옆에서 나간 것과 화살의 짧은 선. 아래 관의 글이 위 관에 붙어 있다
+    expect(two().text('25A', 3000, 1050).on('주기', [2950, 1100], [2700, 1100], [2700, 0]).on('주기', [2700, 0], [2670, 80]).on('주기', [2700, 0], [2730, 80]).told()[0]).toBe('-=6000 25A=6000');
+    // 글의 곁에서 끝나 아래로 내려간 벽은 지시선이 아니다
+    expect(two().text('25A', 3000, 60).on('벽', [3300, 100], [3300, 1000]).on('벽', [3300, 1000], [5000, 1000]).told()[0]).toBe('-=6000 25A=6000');
+    expect(two().lead('25A', [2000, 500]).told()[0]).toBe('-=12000');
+    // 두 줄 관의 겉을 가리켜도 그 굵기다
+    expect(G().line([0, 0], [5000, 0]).line([0, 114], [5000, 114]).lead('100A', [2000, 114]).told()[0]).toBe('100A=5000');
+    expect([...guessSystems(G().line([0, 0], [6000, 0]).text('25A', 3000, 1050).on('주기', [3240, 1000], [3000, 1000], [2500, 0]).ink)]).toEqual(['관']);
+    expect(['1 1/2"', '1-1/2"', '3/4"'].map((t) => readSize(t)?.key)).toEqual(['1-1/2"', '1-1/2"', '3/4"']);
+  });
+
+  it('굵기도 가운데 선도 없는 나란한 두 줄은 두 배일 수 있다고 말하고, 고르면 그것만 하나로 센다(805차)', () => {
+    const doubt = (p: Pic, fold: RunOpt['fold'] = 'auto'): [number, number, number] => ((r) => [r.twins.length, r.twins.reduce((n, t) => n + t.len, 0), r.edges.reduce((n, e) => n + e.len, 0)])(readRuns(p.ink, (x) => (x.layer === '관' ? '관' : null), { gap: 600, fold }));
+    const bend = (): Pic => G().line([0, 0], [5000, 0], [5000, 4000]).line([0, 150], [4850, 150], [4850, 4000]);
+    expect([doubt(bend()), doubt(bend(), 'bare'), doubt(bend(), 'no')]).toEqual([[2, 8700, 17700], [0, 0, 8850], [0, 0, 17700]]);
+    // 저마다 굵기가 적힌 두 관은 의심하지 않고, 하나로 세기를 골라도 그대로다
+    const pair = G().line([0, 0], [5000, 0]).line([0, 300], [5000, 300]).text('25A', 1000, 50).text('20A', 1000, 350);
+    expect([doubt(pair)[0], doubt(pair, 'bare')[2]]).toEqual([0, 10000]);
+  });
+
   it('관 · 덕트 · 전선의 굵기를 한 꼴로 읽고, 심의 수는 가닥이 아니며, 차단기의 용량과 도면 번호는 굵기가 아니다', () => {
     const read = (t: string): string | null => ((s) => s && `${s.name}|${s.key}|${s.wires}`)(readSize(t));
     expect(['25 a', 'CWS-25A', '%%c100', 'DN 65', '600×300', 'W600xH300', '1-1/2"', '16C', 'HFIX 2.5㎟ x 3 (16C)', '4C 2.5SQ', 'F-CV 2.5sq-3C', '3x2.5SQ', '급수 25A (보온 25T)'].map(read)).toEqual(['|25A|1', 'CWS|25A|1', '|Ø100|1', '|Ø65|1', '|600X300|1', '|600X300|1', '|1-1/2"|1', '|16C|1', '|HFIX 2.5SQX3(16C)|3', '|4C 2.5SQ|1', '|F-CV 2.5SQ-3C|1', '|3X2.5SQ|3', '급수|25A|1']);
@@ -157,6 +187,32 @@ describe('도면에서 세기', () => {
     const again = new RunQty(app, st);
     again.load();
     expect([list(again), again.cfg.waste]).toEqual([['왼 배선 관 · 선로 HIV 2.5SQX3 9 짐작 5', '왼 배선 전선 HIV 2.5SQX3 27 짐작 15', '왼 입상 1', '오른 배선 관 · 선로 HIV 2.5SQX3 4 짐작 4', '오른 배선 전선 HIV 2.5SQX3 12 짐작 12'], 10]);
+  });
+
+  it('지시선 객체의 글을 읽고, 한 도면층을 색과 선종류로 나누고, 두 배일 수 있는 길이를 표에 적는다(805차)', () => {
+    const d = new PlanDoc();
+    d.layer('배관', { color: { aci: 3 } });
+    const line = (y: number, more: object): string => d.add({ type: 'LINE', start: { x: 0, y, z: 0 }, end: { x: 6000, y, z: 0 }, ...more });
+    line(0, {});
+    line(1000, { color: { aci: 1 } });
+    line(5000, { color: { aci: 1 } });
+    line(5150, { color: { aci: 1 } });
+    // 옛 지시선은 글을 핸들로 잇고, 다중 지시선은 글을 품는다
+    const note = d.add({ type: 'MTEXT', layer: '글', insert: { x: 3000, y: 2500, z: 0 }, height: 120, width: 0, attachment: 4, drawingDirection: 1, text: '25A', style: 'Standard', rotation: 0, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 });
+    d.add({ type: 'LEADER', layer: '글', dimStyle: 'Standard', verts: new Float64Array([2000, 0, 0, 2900, 2500, 0]), arrowHead: true, pathType: 0, creation: 0, hooklineDirection: 0, hookline: false, textHeight: 120, textWidth: 0, annotation: note });
+    const [tone, at] = [{ aci: 256 }, (x: number, y: number) => ({ x, y, z: 0 })];
+    const said = { text: '40A', location: at(1000, 2560), direction: at(1, 0), normal: { x: 0, y: 0, z: 1 }, rotation: 0, width: 0, height: 120, lineSpacingFactor: 1, lineSpacingStyle: 1, color: tone, attachment: 1, flowDirection: 1, backgroundFill: false, backgroundScale: 1.5 };
+    d.add({ type: 'MULTILEADER', layer: '글', leaderLineType: 1, leaderLineColor: tone, leaderLineWeight: -1, landing: false, dogleg: false, doglegLength: 0, arrowSize: 80, contentType: 2, textColor: tone, textFrame: false, blockColor: tone, blockScale: at(1, 1), blockRotation: 0, blockConnection: 0, scale: 1, context: { scale: 1, contentBase: at(900, 2500), textHeight: 120, arrowSize: 80, landingGap: 40, leaders: [{ lastLeaderPoint: at(900, 2500), doglegLength: 0, hasLastPoint: true, hasDogleg: false, index: 0, attachmentDirection: 0, lines: [{ vertices: [at(800, 1000)], index: 0 }] }], text: said, basePoint: at(0, 0), baseDirection: at(1, 0), baseVertical: at(0, 1), normal: { x: 0, y: 0, z: 1 } } });
+    const { st, app } = planApp(d);
+    const q = new RunQty(app, st);
+    q.load();
+    expect([q.looks, list(q)]).toEqual([{ color: 2, ltype: 1 }, ['배관 관 · 선로 12', '배관 관 · 선로 25A 6', '배관 관 · 선로 40A 6']]);
+    expect(q.sheet(say)[1]).toEqual(['배관', '관 · 선로', '굵기 모름', 'm', '12.00', '6.00']);
+    expect(q.sheet(say)[0]!.at(-1)).toBe('두 배로 셌을 수 있는 것');
+    q.set({ by: 'color', fold: 'bare' });
+    expect(list(q)).toEqual(['배관 · 1 (빨간색) 관 · 선로 6', '배관 · 1 (빨간색) 관 · 선로 40A 6', '배관 · 3 (초록색) 관 · 선로 25A 6']);
+    q.set({ by: 'ltype' });
+    expect(q.rows.map((x) => x.sys)[0]).toBe('배관 · Continuous');
   });
 
   it('도면을 고치면 앞의 값과의 차가 나오고, 넣은 표는 누를 때 맞춘다. 다른 단위의 도면은 고른 단위로 센다', async () => {

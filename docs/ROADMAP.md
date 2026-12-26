@@ -1697,13 +1697,21 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 분수로 적은 길이 읽기, 측량한 점에서 지반 · 등고선 · 단면 · 토공량(TERRAIN), 지시선으로 끌어낸 굵기와 색으로 계통 나누기(805차 — 리드가 정함):
+  길이의 분수는 `src/core/units.ts`(`parseLength`) 한 자리임. 정수와 분수 사이에 빈칸이나 `-`가 있을 때만 함께 읽음. 수를 읽는 정규식은 `\d+(?:\.\d*)?` 꼴로 적을 것: `\d+\.?\d*`는 긴 글에서 길이의 제곱으로 느려짐.
+  지반의 셈은 `src/edit/ground/`: 삼각망은 `tin.ts`(`Mesh` — 자리를 2^26칸에 맞춰 방향을 꼭 맞게 셈함, `force`가 꺾이는 선을 넣음), 점과 선에서 짓기는 `build.ts`(`buildGround` — 한자리 · 만나는 선 · 튀는 점 · 벗기기), 두 면을 겹치는 셈은 `soup.ts`(`overlay` · `cutFill`), 비탈은 `pit.ts`(`aprons` · `reached`), 등고선은 `contour.ts`(`contours` · `smoothed`), 단면은 `section.ts`, 높이 글의 짝은 `heights.ts`, 표지는 `mark.ts`. 길이는 모두 m이고 첫 점의 둘레로 옮김.
+  볼록한 조각을 자르는 것은 `keep` 하나로만 할 것: 거의 겹친 귀를 하나로 하지 않으면 그 변의 방향이 잡음이 되어 조각이 사라짐.
+  차례는 `src/app/terrain.ts`(`Terrain`), 도면 읽기는 `terrain-read.ts`, 도면에 넣는 그림은 `terrain-draw.ts`, 파일과 표와 다시 맞추기는 `terrain-put.ts`, 판은 `terrain-ui.ts`. 넣는 것을 더하면 `sumOf`(지문) · `placed` · `NAMES`에 함께 넣을 것.
+  배관의 지시선은 `src/edit/runs/lead.ts`(`leadFinder`)와 `planink.ts`(`inkOf`의 `more`), 두 배일 수 있는 두 줄은 `net.ts`의 `bare` · `twins`. 색과 선종류는 `snap-app.ts`의 `lookOf`.
+  되풀이는 `tests/ground805.test.ts` · `tests/app/terrain805.test.ts` · `tests/runqty804.test.ts` · `tests/core/units.test.ts`가 막음.
+  남은 것(다음 후보): 여러 도면의 배관을 한 표로, 깎고 쌓는 자리의 테두리를 도면에 넣기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 굽은 벽의 치수, 근거의 용도와 층을 방 면적표의 표에도, 주석 객체에 축척을 더하며 배치 만들기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 이어진 선에서 배관 · 배선의 길이와 이음쇠 · 기호를 세기(RUNQTY)와, 도면과 달라진 표를 인쇄하기 전에 말하기 · 경계의 차례와 방위 · 글과 배율이 모두 틀린 배치 치수(804차 — 리드가 정함):
   셈은 `src/edit/runs/`: 굵기의 글은 `sizes.ts`(`readSize`), 선을 길로 읽기는 `net.ts`(`readRuns`: 겹침 `unite` → 두 줄 `fold` → 반원 `unjump` → 갈래 `split` → 마디 → 틈 → 글 → 따라가기 → 이음쇠), 셀 도면층의 짐작은 `guessSystems`, 그린 기호는 `alike.ts`(`findAlike`). 범례는 `src/edit/legend.ts`로 떼어 여러 도면 수량과 함께 씀.
   차례와 구역 · 수직 · 앞의 값은 `src/app/runqty.ts`(`RunQty`), 판과 화면의 그림은 `runqty-ui.ts`. 도면에서 모으기는 평면 치수와 같은 `planink.ts`(`inkOf`)임. 이음쇠를 더하면 `FitKind` · `FITS` · `TABLE_WORDS`에 함께 넣을 것.
   인쇄하기 전의 물음은 `src/app/drawnlate.ts`(`askLate` · `tellLate`). 셈해 넣는 것을 새로 만들면 도면의 표지로 알 수 있는 것은 `lateThings`에, 이 창의 목록만 아는 것은 `lateLists`에 넣을 것. 점 번호와 좌표표를 도면만 보고 읽는 몫은 `pointbook.ts`(`PointBook` · `latePoints`)로 떼어 판 · 인쇄 · 점검이 함께 씀. 표의 표지에는 적은 법이 들어 있어, 표를 맞출 때 표지도 함께 고쳐야 함(`markOf`).
   글과 배율이 모두 틀린 배치 치수는 `facts.ts`의 `bothWrong`이 찾고 `fixChecks`가 배율을 먼저 맞춤.
   되풀이는 `tests/runqty804.test.ts` · `tests/app/runqty804.test.ts` · `tests/pointset803.test.ts` · `tests/app/pointset803.test.ts` · `tests/checkfix799.test.ts`가 막음.
-  남은 것(다음 후보): 계통을 색이나 선종류로도 나누기, 지시선으로 끌어낸 굵기, 여러 도면의 배관을 한 표로, 수량표를 다른 컴퓨터에서도 알아보기, 굽은 벽의 치수, 근거의 용도와 층을 방 면적표의 표에도, 주석 객체에 축척을 더하며 배치 만들기, 지리 좌표계의 변환, 실제 도면으로 견주기.
+  남은 것(다음 후보): 계통을 색이나 선종류로도 나누기, 지시선으로 끌어낸 굵기(805차 덧말: 이 둘은 풀림), 여러 도면의 배관을 한 표로, 수량표를 다른 컴퓨터에서도 알아보기, 굽은 벽의 치수, 근거의 용도와 층을 방 면적표의 표에도, 주석 객체에 축척을 더하며 배치 만들기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 점 번호와 좌표표(POINTSET)와, 배치 치수의 배율을 점검에서 맞추기 · 평면 치수의 글을 다시 놓기(803차 — 리드가 정함):
   셈은 `src/edit/points/`: 좌표의 틀 · 반올림 · 방위각은 `frame.ts`(`told` · `fixed` · `azimuth`), 차례와 번호는 `names.ts`, 변과 넓이는 `border.ts`(`borderOf`), 파일과 짝짓기는 `files.ts`(`readRows` · `matched` · `twistOf`), 글의 자리는 `place.ts`, 표지는 `mark.ts`. 객체의 점은 `src/app/pointgather.ts`(`gather` — 객체 스냅의 `defPoints`를 함께 씀).
   차례는 `src/app/pointset.ts`(`PointSet`), 판과 화면의 그림은 `pointset-ui.ts`. 번호는 `LEADER`에 이은 `MTEXT`이고 표지는 문자에 있음: 다중 지시선은 R2004까지의 파일에서 나뉘어 표지를 잃음. 점을 따라가는 셈은 `follow` · `shifted`: 귀의 수가 달라진 폴리선에서는 차례(`src`의 `#` 뒤)를 믿지 않음.

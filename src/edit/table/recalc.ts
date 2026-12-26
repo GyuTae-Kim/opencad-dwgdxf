@@ -24,7 +24,7 @@ export function cellNumber(text: string, nc: NumberFormatContext): number | null
   const s = mtextPlainLines(replaceStacks(text, (top, bot, sep) => ` ${top}${sep ? '/' : ''}${bot} `))
     .join(' ')
     .trim();
-  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s)) return Number(s);
+  if (/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(s)) return Number(s);
   if (/^[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) return Number(s.replace(/,/g, ''));
   return nc.lunits >= 3 && nc.lunits <= 5 && /^[-+]?[\d\s.'"/-]+$/.test(s) ? parseLength(s) : null;
 }

@@ -65,7 +65,7 @@ export function angtos(a: number, mode: number, prec: number, dimzin: number): s
 /** 글 → 길이(모드와 상관없이 소수·분수·피트-인치·지수 모두 읽는다). 못 읽으면 null */
 export function distof(s: string): number | null {
   const t = s.trim();
-  if (/^[-+]?(\d+\.?\d*|\.\d+)E[-+]?\d+$/i.test(t)) return Number(t);
+  if (/^[-+]?(\d+(?:\.\d*)?|\.\d+)E[-+]?\d+$/i.test(t)) return Number(t);
   return parseLength(t);
 }
 
@@ -172,7 +172,7 @@ export function installText(it: Interp, vars: (name: string) => number | undefin
     return m ? wrap32(Number(m[0])) : 0;
   });
   def('ATOF', 1, 1, ([s]) => {
-    const m = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(str(s!));
+    const m = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(str(s!));
     return new Real(m ? Number(m[0]) : 0);
   });
   def('ITOA', 1, 1, ([n]) => String(int(n!)));

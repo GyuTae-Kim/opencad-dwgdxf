@@ -289,7 +289,7 @@ export function installHost(it: Interp, host: LispHost): void {
   def('GETREAL', 0, 1, ([msg]) => {
     const prompt = promptOf(msg, '실수 입력:');
     return getLoop(prompt, { preferNumber: true }, (r) => {
-      if ('text' in r && /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(r.text)) return new Real(Number(r.text));
+      if ('text' in r && /^\s*[-+]?(\d+(?:\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i.test(r.text)) return new Real(Number(r.text));
       note('실수가 필요합니다.');
       return 'retry';
     });

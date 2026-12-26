@@ -169,7 +169,7 @@ export const LINEWEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 
 export function parseLineweight(text: string, nearestAbove = false): number | null {
   const t = text.trim().toUpperCase();
   if (t === 'DEFAULT' || t === 'D' || t === '기본값' || t === '기본') return -3;
-  const m = /^(\d*\.?\d+)\s*(MM)?$/.exec(t);
+  const m = /^(\d+(?:\.\d+)?|\.\d+)\s*(MM)?$/.exec(t);
   if (!m) return null;
   const mm = Number(m[1]);
   if (!Number.isFinite(mm) || mm < 0 || (!nearestAbove && mm > 2.11 + 1e-9)) return null;
@@ -207,7 +207,7 @@ export function percentFromOpacity(opacity: number): number {
 /** 투명도 입력(0–90 정수 또는 소수, `%` 허용). 범위 밖이면 null */
 export function parseTransparency(text: string): number | null {
   const t = text.trim().replace(/%$/, '');
-  if (!/^\d*\.?\d+$/.test(t)) return null;
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) return null;
   const v = Number(t);
   return v >= 0 && v <= 90 ? v : null;
 }
