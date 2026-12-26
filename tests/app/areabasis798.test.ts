@@ -8,6 +8,7 @@ import type { DimensionEntity, Entity, MTextEntity, TableEntity } from '../../sr
 import { MODEL_SPACE } from '../../src/core/model';
 import { readTable } from '../../src/edit/table/read';
 import { settle } from '../polish/real-app';
+import { lateThings } from '../../src/app/drawnlate';
 import { HOUSE, type Home, box, bytesOf, drawHouse, edit, listOf, open, press, put, start } from './roomplan';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
@@ -81,6 +82,8 @@ it('그림은 고른 도면층에 번호 · 나눈 선 · 적은 수의 치수�
   document.body.querySelector('.dialog-back')!.remove();
   const wall = h.doc.blocks.get(MODEL_SPACE)!.entities.find((e) => e.type === 'LINE' && e.start.x === 6000 && e.end.y === 7000)!;
   await edit(h, [{ kind: 'modify', block: MODEL_SPACE, before: wall, after: { ...wall, start: { x: 6000, y: 0, z: 0 }, end: { x: 6000, y: 4000, z: 0 } } as Entity }, { kind: 'add', block: MODEL_SPACE, entity: { ...wall, handle: 'FF01', start: { x: 5800, y: 4000, z: 0 }, end: { x: 5800, y: 7000, z: 0 } } as Entity }]);
+  // 창을 열지 않고 인쇄해도 안다(804차)
+  expect((await lateThings(h.app, h.st)).map((t) => t.text)).toEqual(['도면과 다른 면적 산출 근거. AREABASIS로 맞춥니다.']);
   await h.app.run('AREABASIS');
   await vi.waitFor(() => expect($('.ab-notes .bad').map((p) => p.textContent)).toEqual(['도면에 넣은 그림과 달라진 방: 2번']));
   show(1);

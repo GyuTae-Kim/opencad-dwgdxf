@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CadDocument, Entity, TableEntity } from '../../src/core/model';
 import { MODEL_SPACE, tableKey } from '../../src/core/model';
+import { lateThings } from '../../src/app/drawnlate';
 import { quantitiesOf } from '../../src/app/layerqty';
 import * as qty from '../../src/edit/overlaps';
 import { readTable } from '../../src/edit/table/read';
@@ -105,7 +106,11 @@ describe('도면에 넣는 표', () => {
     await counted();
     const late = [...panel().querySelectorAll<HTMLElement>('.lq-twin')].at(-1)!;
     const was = late.hidden;
+    const said = async (): Promise<string[]> => (await lateThings(h.app, h.st)).map((t) => t.text);
+    const none = await said();
     await edit(h, [{ kind: 'remove', block: MODEL_SPACE, entity: model()[4]!, index: 4 }]);
+    // 인쇄하기 전에도 말한다(804차)
+    expect([none, await said()]).toEqual([[], ['도면과 다른 도면층 물량표']]);
     await counted();
     expect([was, late.hidden]).toEqual([true, false]);
     button('지금 목록에 맞추기').click();

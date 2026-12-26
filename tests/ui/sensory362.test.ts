@@ -236,6 +236,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/roomfin-ui.ts': { n: 2, why: '통과 — 방 면적표 줄의 마감 물량(787차)은 DOM에서도 그 줄의 끝이고 다음 줄 전체. 휴대폰에서는 둘째 글과 함께 첫 칸부터 쓴다(차례는 그대로)' },
   'src/app/plandim-ui.ts': { n: 1, why: '통과 — 도면 위 평면 치수 판(802차 — 방 면적표 판과 같음)' },
   'src/app/pointset-ui.ts': { n: 3, why: '통과 — 도면 위 점 번호 판(803차 — 방 면적표 판과 같음), 목록의 줄에서 설명과 까닭의 자리(차례는 문서 그대로)' },
+  'src/app/runqty-ui.ts': { n: 1, why: '통과 — 도면 위 배관 · 배선 수량 판(804차 — 방 면적표 판과 같음)' },
   'src/app/roompanel.ts': { n: 2, why: '통과 — 도면 위 방 면적표 판(777차 — 참조 편집 막대와 같음), 줄의 둘째 글(도면 단위·둘레)은 DOM에서도 그 줄의 끝이고 다음 줄 전체' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
   // 444차: 특성 칸 도움 줄(span.prop-hint — 타원 반지름 비율)은 그 칸 바로 뒤 줄 전체(grid-column 1/-1). 치수 스타일 오류 글은 744차부터 차례 규칙 없이 줄을 바꿔(flex-wrap) 그 칸 바로 뒤 줄 전체

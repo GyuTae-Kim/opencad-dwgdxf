@@ -523,6 +523,12 @@ export function registerCommands(app: App): void {
     title: '도면층 물량표',
     run: async (ctx, arg) => (await import('./layerqty')).layerQty(app, ctx, arg),
   });
+  // 이어진 선을 따라가 계통과 굵기마다의 길이 · 이음쇠 · 기호의 수를 세기(804차). AutoCAD에 없는 명령이다(AutoCAD MEP와 Plant 3D는 관 객체에 굵기가 적혀 있다)
+  app.register({
+    name: 'RUNQTY',
+    title: '배관 · 배선 수량',
+    run: async (ctx, arg) => (await import('./runqty-ui')).runQty(app, ctx, arg),
+  });
   app.register({
     name: 'MEASUREMODE',
     title: '측정의 기본 옵션',

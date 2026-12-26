@@ -30,6 +30,7 @@ import { SeeThrough } from './throughrefs';
 export const CHECKS = {
   dim: '치수의 글이 실제와 다름',
   lfac: '뷰포트의 축척에 맞지 않는 배치 치수',
+  late: '도면을 고친 뒤 맞추지 않은 점 번호와 좌표표',
   number: '도면 번호가 겹치거나 빠짐',
   blank: '표제란의 빈 칸',
   odd: '다른 도면과 다른 표제란 값',
@@ -52,7 +53,7 @@ export const CHECK_ORDER = Object.keys(CHECKS) as CheckKind[];
 /** 표제란의 칸에서 고칠 수 있는 갈래 */
 export const TITLE_KINDS: ReadonlySet<CheckKind> = new Set(['number', 'blank', 'odd', 'scale']);
 /** 도면에 자리가 있어 그림에 번호를 놓는 갈래 */
-export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'lfac', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
+export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'lfac', 'late', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
 
 export interface CheckFile {
   readonly id: number;
@@ -530,6 +531,7 @@ export class CheckSet {
       const x = file.facts!;
       for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '', src: d });
       for (const d of x.papers) put('lfac', file, d, { mine: d.was, other: d.shows, src: d });
+      for (const d of x.late) put('late', file, d, { name: d.what, n: d.handles.length });
       for (const r of x.refs) if (!have.has(r.file)) put('ref', file, r, { name: r.path, mine: r.kind });
       const lost = x.fonts.filter((n) => !have.has(n) && !BUNDLED.has(n) && !this.hasFont(n));
       file.assumed = lost.filter((n) => ASSUMED.has(n));
@@ -663,6 +665,8 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
       return fill('실제 {0}, 적힌 글 {1}', other, mine) + inBlock;
     case 'lfac':
       return fill('실제 {0}, 보이는 값 {1}', other, mine);
+    case 'late':
+      return name === 'table' ? word('좌표표의 값이 지금 도면과 다름') : fill('점이 옮겨졌거나 없어진 번호 {0}개', n);
     case 'number':
       return f.file ? fill('{0} 번호가 {1}에도 있음', mine, other) : fill('{0} 번호의 도면이 없음({1} 사이)', mine, other);
     case 'blank':
@@ -727,7 +731,7 @@ export function findingSheet(set: CheckSet, word: Word, fill: Fill): ExtractResu
         findingText(f, word, fill),
         f.kind === 'ref' ? '' : f.kind === 'unit' ? unitText(f.mine, word) : f.mine,
         f.kind === 'unit' ? unitText(f.other, word) : f.other,
-        ['outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
+        ['late', 'outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
         // 앞의 작은따옴표는 스프레드시트가 수로 바꾸지 않게 하는 것(표제란 표와 같다)
         f.spot?.handles.length ? `'${f.spot.handles.join(' ')}` : '',
       ]),

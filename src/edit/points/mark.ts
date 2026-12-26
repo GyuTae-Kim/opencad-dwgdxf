@@ -1,6 +1,7 @@
 /**
  * 점 번호와 좌표표(POINTSET — 803차)가 도면에 넣은 것의 표지. 확장 자료에 적어, 저장하고 다시 열어도 어느 점의 번호인지 안다.
  *  - 번호: 적은 번호와 설명, 어느 객체의 몇 번째 점인지(없으면 찍은 점)와 그 객체의 점의 수, 넣을 때의 자리
+ *  - 잰 점(804차): 어느 파일의 몇 번인지. 다시 넣을 때 앞의 것을 바꾼다
  *  - 표: 점의 표인지 어느 경계의 표인지와, 좌표를 적은 법(다른 컴퓨터에서 열어도 같은 좌표가 나오게)
  */
 import type { Entity, XData } from '../../core/model';
@@ -27,6 +28,9 @@ export function readPointMark(e: Entity): PointMark | null {
   const at = e.xdata!.find((x) => x.app === POINT_APP)?.items.flatMap((i) => (i.code === 1040 && typeof i.value === 'number' ? [i.value] : [])) ?? [];
   return kind === 'point' && src !== undefined && at.length === 4 && at.every(Number.isFinite) ? { no: no!, note: note!, src, at: at.slice(0, 3) as PointMark['at'], of: at[3]! } : null;
 }
+
+export const shotMark = (file: string, no: string): XData => ({ app: POINT_APP, items: ['shot', file.slice(0, 80), no.slice(0, 80)].map((value) => ({ code: 1000, value })) });
+export const readShotMark = (e: Entity): { file: string; no: string } | null => (isPointMark(e) ? (([kind, file, no]) => (kind === 'shot' ? { file: file ?? '', no: no ?? '' } : null))(strings(e) ?? []) : null);
 
 export const tableMark = (key: string, how: object): XData => ({ app: POINT_APP, items: ['table', key.slice(0, 250), ...chunks(JSON.stringify(how))].map((value) => ({ code: 1000, value })) });
 export function readTableMark(e: Entity): { key: string; how: unknown } | null {

@@ -6,17 +6,15 @@
  *  - 도면을 고치면 점마다 제 객체의 그 점이 어디로 갔는지 본다. 저절로 바꾸지 않고, 달라진 것을 말하고 누를 때 한 번에 맞춘다
  *  - 좌표를 적는 법은 파일마다 기억하고, 넣은 표에도 적어 둔다
  */
-import { leaderCount, leaderVertices, pack3 } from '../core/flat3';
-import type { Entity, Layer, LeaderEntity, MTextEntity, Vec3 } from '../core/model';
+import { leaderVertices, pack3 } from '../core/flat3';
+import type { Entity, Layer, LeaderEntity, MTextEntity, Vec3, XData } from '../core/model';
 import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
-import { slotLines } from '../edit/annot/textslots';
 import { applyOverrides } from '../edit/annot/override';
 import { missingAppOps } from '../edit/editcmds2/appid';
-import { type Border, borderOf } from '../edit/points/border';
 import { type Col, type Matched, type Row, type Twist, columnsOf, matched, twistOf, twisted } from '../edit/points/files';
-import { type Frame, type Pt, dms, fitTwo, fixed, readAngle, told } from '../edit/points/frame';
-import { POINT_APP, isPointMark, pointMark, readPointMark, readTableMark, tableMark } from '../edit/points/mark';
+import { type Pt, drawn, fixed } from '../edit/points/frame';
+import { POINT_APP, isPointMark, pointMark, readPointMark, readShotMark, shotMark, tableMark } from '../edit/points/mark';
 import { ORDERS, type Order, namer, nextNumber, ordered, plainName, spacing } from '../edit/points/names';
 import { type Box, boxOf, placeNumbers } from '../edit/points/place';
 import type { EditOp } from '../edit/session';
@@ -26,39 +24,18 @@ import { sheetWord } from './drawntext';
 import { fileGet, filePut } from './filekeep';
 import { uiText } from './i18n-text';
 import { unlockedOnly, validLayerName } from './layers';
-import { type Found, POINT_KINDS, type PointKind, gather } from './pointgather';
-import { textsIn } from './roomtext';
-import { cellText } from './tablefit';
 import { nameOrder } from './nameorder';
+import { type How, type Label, type Lot, Near, type Pin, PointBook, endsOf, far, num, oneOf, pathOf, plainHow, readHow, slack, text, written } from './pointbook';
+import { type Found, type GatherFrom, POINT_KINDS, type PointKind, gather } from './pointgather';
+import { textsIn } from './roomtext';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { cellText } from './tablefit';
 import { currentUcs, isWorld, ucsFrame, ucsOrigin } from './ucs';
+
+export { BASES, type Base, type How, type Lot, type Pin, UNITS } from './pointbook';
 
 const KEY = 'opencad.pointset.v1';
 
-export type Base = 'world' | 'ucs' | 'point' | 'two';
-export const BASES: readonly Base[] = ['world', 'ucs', 'point', 'two'];
-/** 적는 단위: INSUNITS의 번호. 0 = 도면 단위 그대로 */
-export const UNITS: readonly number[] = [6, 4, 5, 2, 21, 1, 0];
-
-/** 좌표를 적는 법 */
-export interface How {
-  base: Base;
-  ne: boolean;
-  unit: number;
-  places: number;
-  z: boolean;
-  /** 도면의 높이 0이 실제로 얼마인지(적는 단위) */
-  rise: number;
-  /** 고른 때의 UCS */
-  ucs: { x: number; y: number; z: number; turn: number };
-  /** 도면의 기준점 둘과 그 실제 좌표(x = E, y = N) */
-  a: Pt | null;
-  b: Pt | null;
-  A: Pt | null;
-  B: Pt | null;
-  /** 도면의 위쪽이 북에서 시계 방향으로 돈 각(적은 글) */
-  north: string;
-}
 export interface PointCfg {
   prefix: string;
   start: number;
@@ -79,28 +56,6 @@ export interface PointCfg {
   limit: number;
 }
 
-export interface Pin {
-  id: number;
-  no: string;
-  note: string;
-  p: Vec3;
-  src: string;
-  /** src의 객체의 점의 수 */
-  of: number;
-  /** 넣은 번호의 핸들 */
-  label: string | null;
-  /** new 아직 넣지 않음, put 그대로, moved 점이 옮겨감(p는 새 자리), gone 그 점이 도면에 없음 */
-  state: 'new' | 'put' | 'moved' | 'gone';
-  /** 도면에 적힌 번호나 설명과 다르다 */
-  edited: boolean;
-}
-export interface Lot {
-  key: string;
-  /** 귀마다의 점 */
-  pins: Pin[];
-  border: Border;
-  layer: string;
-}
 export interface Gaps extends Matched {
   name: string;
   rows: Row[];
@@ -110,88 +65,25 @@ export interface Gaps extends Matched {
   hint: Twist | null;
 }
 
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const num = (v: unknown, or: number, test: (n: number) => boolean = () => true): number => (isNum(v) && test(v) ? v : or);
-const pt = (v: unknown): Pt | null => ((o) => (isNum(o?.x) && isNum(o?.y) ? { x: o.x, y: o.y } : null))(v as Partial<Pt> | null);
-const oneOf = <T>(v: unknown, of: readonly T[], or: T): T => of.find((x) => x === v) ?? or;
-const text = (v: unknown, or: string): string => (typeof v === 'string' ? v.slice(0, 80) : or);
-const far = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
-const slack = (p: Pt): number => 1e-6 + 1e-11 * Math.max(Math.abs(p.x), Math.abs(p.y));
-const pathOf = (src: string): string => src.slice(0, src.lastIndexOf('#'));
-const partOf = (src: string): number => Number(src.slice(src.lastIndexOf('#') + 1));
-/** 지시선의 두 끝: 점과 글 쪽 */
-const endsOf = (e: LeaderEntity | undefined): [Vec3, Vec3] | null => (e && leaderCount(e) > 1 ? ((v) => [v[0]!, v.at(-1)!] as [Vec3, Vec3])(leaderVertices(e)) : null);
+/** 잰 점을 놓는 도면층(804차) */
+const SHOTS = '잰점';
 
-function readHow(v: unknown, first: How): How {
-  const o = (typeof v === 'object' && v ? v : {}) as Record<string, unknown>;
-  const u = (o.ucs ?? {}) as Record<string, unknown>;
-  return {
-    base: oneOf(o.base, BASES, first.base),
-    ne: typeof o.ne === 'boolean' ? o.ne : first.ne,
-    unit: oneOf(o.unit, UNITS, first.unit),
-    places: num(o.places, first.places, (n) => Number.isInteger(n) && n >= 0 && n <= 6),
-    z: typeof o.z === 'boolean' ? o.z : first.z,
-    rise: num(o.rise, 0),
-    ucs: isNum(u.x) && isNum(u.y) && isNum(u.turn) ? { x: u.x, y: u.y, z: num(u.z, 0), turn: u.turn } : first.ucs,
-    a: pt(o.a),
-    b: pt(o.b),
-    A: pt(o.A),
-    B: pt(o.B),
-    north: text(o.north, '0'),
-  };
-}
-
-/** 도면에 넣은 번호 하나 */
-interface Label {
-  text: MTextEntity;
-  leader?: LeaderEntity;
-}
-const written = (e: MTextEntity): string => slotLines(e.text, 'mtext').replace(/\s*\n\s*/g, ' ').trim();
-
-/** 가까운 점을 칸에서 찾는다 */
-class Near<T extends { p: Vec3 }> {
-  private readonly cells = new Map<string, T[]>();
-  constructor(private readonly tol: number, list: Iterable<T> = []) {
-    for (const x of list) this.add(x);
-  }
-  private at = (v: number): number => Math.floor(v / (2 * this.tol));
-  add(x: T): void {
-    const k = `${this.at(x.p.x)} ${this.at(x.p.y)}`;
-    const had = this.cells.get(k);
-    if (had) had.push(x);
-    else this.cells.set(k, [x]);
-  }
-  find(p: Vec3, z: boolean): T | undefined {
-    let best: T | undefined;
-    for (let i = this.at(p.x) - 1; i <= this.at(p.x) + 1; i++) for (let j = this.at(p.y) - 1; j <= this.at(p.y) + 1; j++) for (const x of this.cells.get(`${i} ${j}`) ?? []) if (far(x.p, p) <= this.tol && (!z || Math.abs(x.p.z - p.z) <= this.tol) && (!best || far(x.p, p) < far(best.p, p))) best = x;
-    return best;
-  }
-}
-
-export class PointSet {
-  how: How;
+export class PointSet extends PointBook {
   cfg: PointCfg;
-  pins: Pin[] = [];
-  lots: Lot[] = [];
   gaps: Gaps | null = null;
-  /** 베껴진 번호: 같은 점의 번호가 둘 넘게 있어 뒤의 것은 이 목록에 들지 않는다 */
-  copies = 0;
-  /** 도면 단위 하나의 mm. 모르면 null */
-  mm: number | null = null;
-  /** 번호의 문자 → 그 지시선 */
-  private leaders = new Map<string, LeaderEntity>();
-  private serial = 0;
-  private gen = -1;
 
   constructor(
     readonly app: App,
-    readonly st: DocState,
+    override readonly st: DocState,
   ) {
+    super(st);
     const kept = (fileGet(KEY, st) ?? {}) as { how?: unknown; cfg?: Record<string, unknown> };
     const u = currentUcs(st);
     const mm = INSUNITS_NAMES[unitSettings(st.doc).insunits]?.mm;
-    const first: How = { base: isWorld(u) ? 'world' : 'ucs', ne: false, unit: mm ? 6 : 0, places: 3, z: false, rise: 0, ucs: { x: u.ox, y: u.oy, z: ucsOrigin(st).z, turn: u.angle }, a: null, b: null, A: null, B: null, north: '0' };
-    this.how = readHow(kept.how ?? this.tables().map((t) => t.how).find(Boolean), first);
+    const first: How = { ...plainHow(st.doc), base: isWorld(u) ? 'world' : 'ucs', ucs: { x: u.ox, y: u.oy, z: ucsOrigin(st).z, turn: u.angle } };
+    // 다른 컴퓨터에서 연 도면이면 표에 적어 둔 법을 따른다. 첫 귀와 도는 방향은 경계표마다 제 것이 적혀 있다
+    const hows = this.tables().flatMap((t) => (t.how ? [t.how as Partial<How>] : []));
+    this.how = readHow(kept.how ?? (hows.length ? { ...hows[0], turns: Object.assign({}, ...hows.map((h) => h.turns)) as How['turns'] } : null), first);
     const c = kept.cfg ?? {};
     this.cfg = {
       prefix: text(c.prefix, 'P'),
@@ -201,7 +93,7 @@ export class PointSet {
       kinds: Array.isArray(c.kinds) ? POINT_KINDS.filter((k) => (c.kinds as unknown[]).includes(k)) : [...POINT_KINDS],
       inner: c.inner === true,
       same: num(c.same, mm ? 1 / mm : 0.001, (n) => n > 0),
-      mm: num(c.mm, 0, (n) => n > 0),
+      mm: num(c.mm, super.told ?? 0, (n) => n > 0),
       height: num(c.height, 0, (n) => n > 0),
       layer: text(c.layer, '') || uiText('점번호'),
       cols: columnsOf(text(c.cols, ''))?.join('') ?? 'PNEZD',
@@ -211,6 +103,16 @@ export class PointSet {
     this.load();
   }
 
+  protected override picker(): GatherFrom | null {
+    return this.app.pickerFor(this.st, MODEL_SPACE);
+  }
+  protected override get same(): number {
+    return this.cfg.same;
+  }
+  protected override get told(): number | null {
+    return this.cfg.mm || null;
+  }
+
   /** 도면이 바뀌었는지 */
   get late(): boolean {
     return this.gen !== this.st.gen;
@@ -218,215 +120,52 @@ export class PointSet {
   set(to: { how?: Partial<How>; cfg?: Partial<PointCfg> }): void {
     Object.assign(this.how, to.how);
     Object.assign(this.cfg, to.cfg);
-    filePut(KEY, this.st, { how: this.how, cfg: this.cfg });
+    this.save();
     this.refresh();
   }
+  private save = (): void => void filePut(KEY, this.st, { how: this.how, cfg: this.cfg });
   /** 지금의 UCS를 적는 좌표로 */
   takeUcs(): void {
     const u = currentUcs(this.st);
     this.set({ how: { base: 'ucs', ucs: { x: u.ox, y: u.oy, z: ucsOrigin(this.st).z, turn: u.angle } } });
   }
 
-  // --- 좌표 ---------------------------------------------------------------------------
-
-  /** 도면 단위가 적는 단위로 얼마인지. 단위를 몰라 셈할 수 없으면 1 */
-  private get k(): number {
-    const to = INSUNITS_NAMES[this.how.unit]?.mm;
-    return to && this.mm ? this.mm / to : 1;
-  }
-  /** 적는 단위의 이름. 도면 단위 그대로거나 도면의 단위를 모르면 빈 글 */
-  get unit(): string {
-    return this.how.unit && this.mm ? INSUNITS_NAMES[this.how.unit]!.abbr : (INSUNITS_NAMES[unitSettings(this.st.doc).insunits]?.abbr ?? '');
-  }
-  /** 두 점에 맞춘 뒤 둘째 점에 남는 차(실제 거리 − 도면의 거리)와 그 거리 */
-  get fit(): { gap: number; real: number } | null {
-    const { a, b, A, B } = this.how;
-    return this.how.base === 'two' && a && b && A && B ? fitTwo(this.k, a, b, A, B) : null;
-  }
-  /** 좌표의 틀. 기준점을 다 넣지 않았으면 null */
-  get frame(): Frame | null {
-    const { how, k } = this;
-    const zero = { x: 0, y: 0 };
-    if (how.base === 'ucs') return { k, from: how.ucs, to: zero, turn: -how.ucs.turn, rise: how.rise - how.ucs.z * k };
-    if (how.base === 'world') return { k, from: zero, to: zero, turn: 0, rise: how.rise };
-    if (!how.a || !how.A) return null;
-    const north = readAngle(how.north);
-    const turn = how.base === 'two' ? (how.b && how.B ? fitTwo(k, how.a, how.b, how.A, how.B)?.turn : undefined) : north === null ? undefined : -north;
-    return turn === undefined ? null : { k, from: how.a, to: how.A, turn, rise: how.rise };
-  }
-  row(x: Pin, f: Frame): Row {
-    return { no: x.no, p: told(f, x.p), z: this.how.z ? x.p.z * f.k + f.rise : null, note: x.note };
-  }
-  /** 적을 점들. 도면에 없는 점은 뺀다 */
-  rows(): Row[] {
-    const f = this.frame;
-    return f ? this.alive().map((x) => this.row(x, f)) : [];
-  }
-  alive = (): Pin[] => this.pins.filter((x) => x.state !== 'gone');
-  /** 어느 좌표인지 */
-  basis(word: (ko: string) => string): string {
-    const { base } = this.how;
-    return word(base === 'world' ? '표준좌표(WCS)' : base === 'ucs' ? '사용자 좌표(UCS)' : base === 'point' ? '기준점에 맞춘 좌표' : '두 점에 맞춘 좌표');
-  }
-  /** 두 좌표의 이름: 첫째가 표의 왼쪽 */
-  get axes(): [string, string] {
-    return this.how.ne ? ['N', 'E'] : ['X', 'Y'];
-  }
-
-  // --- 도면에서 읽기 ----------------------------------------------------------------------
-
-  private *own(): Generator<Entity> {
-    for (const e of this.st.doc.blocks.get(MODEL_SPACE)?.entities ?? []) if (e.xdata && isPointMark(e)) yield e;
-  }
-  /** 넣은 표들: 모형과 배치 어디에나 */
-  private tables(): { e: Entity; key: string; how: unknown }[] {
-    return [...this.st.doc.blocks].flatMap(([k, b]) => (/^\*(MODEL|PAPER)_SPACE/i.test(k) ? b.entities.flatMap((e) => ((e.type === 'ACAD_TABLE' || e.type === 'INSERT') && isPointMark(e) ? ((m) => (m ? [{ e, ...m }] : []))(readTableMark(e)) : [])) : []));
-  }
-
-  /** 도면을 다시 읽는다. 아직 넣지 않은 점과 넣지 않은 고침은 남고, 도면에서 사라진 번호(명령 취소 · 지우기)는 아직 넣지 않은 점으로 돌아간다 */
-  load(): void {
-    const { st } = this;
-    this.gen = st.gen;
-    this.mm = INSUNITS_NAMES[unitSettings(st.doc).insunits]?.mm ?? (this.cfg.mm || null);
-    const had = new Map(this.pins.flatMap((x) => (x.label ? [[x.label, x] as const] : [])));
-    const seen = new Set<string>();
-    this.copies = 0;
-    const put: Pin[] = [];
-    this.leaders.clear();
-    for (const e of st.doc.blocks.get(MODEL_SPACE)?.entities ?? []) if (e.type === 'LEADER' && e.annotation) this.leaders.set(e.annotation, e);
-    for (const e of this.own()) {
-      const m = e.type === 'MTEXT' ? readPointMark(e) : null;
-      if (!m || e.type !== 'MTEXT') continue;
-      // 베낀 번호는 객체의 점도 자리도 같다. 귀를 더해 차례가 밀린 것은 자리가 다르다
-      const key = `${m.src}\n${m.at.join()}${m.src ? '' : `\n${m.no}`}`;
-      if (seen.has(key)) {
-        this.copies++;
-        continue;
-      }
-      seen.add(key);
-      const no = written(e) || m.no;
-      const was = had.get(e.handle);
-      const tip = endsOf(this.leaders.get(e.handle))?.[0];
-      const p = { x: m.at[0], y: m.at[1], z: m.at[2] };
-      const pin: Pin = { id: was?.id ?? ++this.serial, no, note: m.note, p, src: m.src, of: m.of, label: e.handle, state: 'put', edited: false };
-      if (was?.edited) Object.assign(pin, { no: was.no, note: was.note, edited: was.no !== no || was.note !== m.note });
-      // 찍은 점은 지시선의 끝이 그 점이다. 객체의 점은 끝이 떨어졌으면 돌려놓을 것이다
-      if (tip && far(tip, p) > slack(p)) Object.assign(pin, m.src ? { state: 'moved' } : { state: 'moved', p: { ...tip, z: p.z } });
-      put.push(pin);
+  /** 도면을 다시 읽거나 번호를 고친 뒤: 고른 첫 귀는 번호가 바뀌어도 그 점이다 */
+  private firstsKept(run: () => void): void {
+    const first = new Map(this.lots.flatMap((l) => (this.how.turns[l.key] ? [[l.key, l.pins[0]!.id] as const] : [])));
+    run();
+    let changed = false;
+    for (const [key, id] of first) {
+      const [t, x] = [this.how.turns[key]!, this.pins.find((q) => q.id === id)];
+      if (!x || (t.no === x.no && t.src === x.src)) continue;
+      Object.assign(t, { no: x.no, src: x.src });
+      changed = true;
     }
-    const near = new Near(this.cfg.same, put);
-    const loose = this.pins.filter((x) => (!x.label || !st.doc.entityIndex.has(x.label)) && !near.find(x.p, this.how.z));
-    for (const x of loose) if (x.label) Object.assign(x, { label: null, state: 'new', edited: false });
-    this.pins = [...put, ...loose];
-    this.follow();
-    this.refresh();
+    if (changed) this.save();
   }
-  private labelOf = (x: Pin): MTextEntity | null => ((e) => (e?.type === 'MTEXT' ? e : null))(x.label ? this.st.doc.entityIndex.get(x.label) : undefined);
-
-  /** 점마다 제 객체의 그 점이 어디로 갔는지 */
-  private follow(): void {
-    const by = new Map<string, Pin[]>();
-    for (const x of this.pins) if (x.src) ((k) => void (by.get(k)?.push(x) ?? by.set(k, [x])))(pathOf(x.src));
-    const now = new Map<string, Found[]>();
-    for (const f of this.ends(new Set([...by.keys()].map((k) => k.split('/')[0]!)))) ((k) => void (now.get(k)?.push(f) ?? now.set(k, [f])))(pathOf(f.src));
-    for (const [path, pins] of by) {
-      const list = now.get(path) ?? [];
-      const at = new Map(list.map((f) => [partOf(f.src), f]));
-      const trusted = (x: Pin): Found | undefined => ((f) => (f && f.of === x.of ? f : undefined))(at.get(partOf(x.src)));
-      const go = (x: Pin, f: Found): void => {
-        const moved = far(f, x.p) > slack(x.p) || Math.abs(f.z - x.p.z) > slack(x.p);
-        if (moved) Object.assign(x, { p: { x: f.x, y: f.y, z: f.z }, ...(x.label ? { state: 'moved' } : {}) });
-        else if (x.state === 'gone') x.state = x.label ? 'put' : 'new';
-        [x.src, x.of] = [f.src, f.of];
-      };
-      // 통째로 옮겼다: 저마다 제 차례의 점을 따라간다. 귀를 더하거나 빼 차례가 밀렸으면, 모든 점이 한 거리만큼 옮겨 앉는 자리를 찾는다
-      const whole = this.shifted(pins, list, trusted);
-      if (whole) {
-        pins.forEach((x, i) => go(x, whole[i]!));
-        continue;
-      }
-      // 제자리에 있는 점을 먼저, 남은 것은 귀의 수가 그대로일 때만 차례로
-      const left = new Set(list);
-      const rest = pins.filter((x) => {
-        const f = [...left].find((q) => far(q, x.p) <= slack(x.p));
-        if (f) {
-          left.delete(f);
-          go(x, f);
-        }
-        return !f;
-      });
-      for (const x of rest) {
-        const f = ((q) => (q && left.has(q) ? q : rest.length === 1 && left.size === 1 ? [...left][0] : undefined))(trusted(x));
-        if (f) {
-          left.delete(f);
-          go(x, f);
-        } else x.state = 'gone';
-      }
-    }
+  override load(): void {
+    this.firstsKept(() => super.load());
   }
-  /** 점마다의 새 자리: 모든 점이 같은 거리만큼 옮겼을 때(제자리도 그렇다). 아니면 null. 일의 양: 귀의 수. 어긋난 거리는 대개 첫 점이나 둘째 점에서 그친다 */
-  private shifted(pins: readonly Pin[], list: readonly Found[], trusted: (x: Pin) => Found | undefined): Found[] | null {
-    if (!list.length) return null;
-    const tol = 4 * slack(pins[0]!.p);
-    const own = pins.map(trusted);
-    const by = (f: Found, x: Pin): Pt => ({ x: f.x - x.p.x, y: f.y - x.p.y });
-    if (own[0] && own.every((f, i) => f && far(by(f, pins[i]!), by(own[0]!, pins[0]!)) <= tol)) return own as Found[];
-    const near = new Near<{ p: Vec3; f: Found }>(tol, list.map((f) => ({ p: f, f })));
-    const seat = (d: Pt): Found[] | null => {
-      const out: Found[] = [];
-      for (const x of pins) {
-        const f = near.find({ x: x.p.x + d.x, y: x.p.y + d.y, z: 0 }, false)?.f;
-        if (!f) return null;
-        out.push(f);
-      }
-      return out;
-    };
-    const still = seat({ x: 0, y: 0 });
-    if (still || pins.length < 2) return still;
-    for (const f of list) {
-      const got = seat(by(f, pins[0]!));
-      if (got) return got;
-    }
-    return null;
-  }
-  private seen: { gen: number; by: Map<string, Found[]> } = { gen: -1, by: new Map() };
-  /** 그 맨 위 객체들의 점 모두. 도면이 그대로면 다시 읽지 않는다 */
-  private ends(tops: ReadonlySet<string>): Found[] {
-    const { st } = this;
-    if (this.seen.gen !== st.gen) this.seen = { gen: st.gen, by: new Map() };
-    const { by } = this.seen;
-    const need = [...tops].filter((h) => !by.has(h));
-    const picker = need.length ? this.app.pickerFor(st, MODEL_SPACE) : null;
-    if (picker) for (const h of need) ((e) => by.set(h, e ? gather(st, picker, [e], { kinds: new Set(POINT_KINDS), inner: true }) : []))(st.doc.entityIndex.get(h));
-    return [...tops].flatMap((h) => by.get(h) ?? []);
-  }
-
   /** 목록에서 나온 것들: 번호의 차례와, 경계와, 잰 좌표와의 차 */
-  private refresh(): void {
-    this.pins.sort((a, b) => nameOrder(a.no, b.no) || a.id - b.id);
-    this.lots = this.borders();
+  protected override refresh(): void {
+    super.refresh();
     if (this.gaps) this.gaps = this.compare(this.gaps);
   }
-
-  /** 귀마다 번호가 있는 닫힌 폴리선 */
-  private borders(): Lot[] {
-    const f = this.frame;
-    const alive = this.alive();
-    if (!f || alive.length < 2) return [];
-    const tops = new Set(alive.flatMap((x) => (x.src ? [x.src.split(/[/#]/)[0]!] : [])));
-    const paths = new Map<string, Found[]>();
-    for (const e of this.ends(tops)) if (e.kind === 'vertex') ((k) => void (paths.get(k)?.push(e) ?? paths.set(k, [e])))(pathOf(e.src));
-    const near = new Near(this.cfg.same, alive);
-    return [...paths].flatMap(([key, list]): Lot[] => {
-      // 끝점이 첫 점과 겹친 폴리선도 닫힌 것이다. 겹친 귀는 하나로 본다
-      const at = (q: Found): Vec3 => ({ x: q.x, y: q.y, z: q.z });
-      const shut = list[0]!.closed || (list.length > 3 && far(list[0]!, list.at(-1)!) <= this.cfg.same);
-      const own = list.filter((q, i) => far(q, list[(i + 1) % list.length]!) > this.cfg.same);
-      if (!shut || own.length < 2 || own.some((q) => Number.isNaN(q.bulge)) || (own.length === 2 && !own.some((q) => q.bulge))) return [];
-      const pins = own.map((q) => near.find(at(q), false));
-      if (pins.some((x) => !x)) return [];
-      return [{ key, pins: pins as Pin[], layer: own[0]!.layer, border: borderOf(own.map((q, i) => ({ p: told(f, pins[i]!.p), bulge: q.bulge ?? 0 })), this.how.places) }];
+  /** 경계의 첫 귀와 도는 방향(804차) */
+  turn(l: Lot, to: { first?: Pin; cw?: boolean }): void {
+    const x = to.first ?? l.pins[0]!;
+    this.set({ how: { turns: { ...this.how.turns, [l.key]: { no: x.no, src: x.src, cw: to.cw ?? l.cw } } } });
+  }
+  /** 이 경계의 번호들을 첫 귀부터 도는 차례로 다시 단다(804차). 쓰던 번호를 그대로 쓴다 */
+  renumberLot(l: Lot): void {
+    const names = l.pins.map((x) => x.no).sort(nameOrder);
+    this.firstsKept(() => {
+      // 차례를 고르지 않은 경계도 지금 보이는 첫 귀에서 시작한다
+      this.how.turns[l.key] ??= { no: l.pins[0]!.no, src: l.pins[0]!.src, cw: l.cw };
+      l.pins.forEach((x, i) => this.rename(x, { no: names[i]! }));
     });
+    this.save();
+    this.refresh();
   }
 
   // --- 점과 번호 ---------------------------------------------------------------------------
@@ -491,7 +230,7 @@ export class PointSet {
     const going = new Set(list);
     const next = namer(prefix, start, digits, new Set(this.alive().flatMap((x) => (going.has(x) ? [] : [plainName(x.no)]))));
     const sorted = ordered(list.map((x) => x.p), order, currentUcs(this.st).angle).map((i) => list[i]!);
-    for (const x of sorted) this.rename(x, { no: next() });
+    this.firstsKept(() => sorted.forEach((x) => this.rename(x, { no: next() })));
     this.refresh();
   }
   private rename(x: Pin, to: { no?: string; note?: string }): void {
@@ -500,7 +239,7 @@ export class PointSet {
     x.edited = !!m && (written(m) !== x.no || readPointMark(m)?.note !== x.note);
   }
   edit(x: Pin, to: { no?: string; note?: string }): void {
-    this.rename(x, to);
+    this.firstsKept(() => this.rename(x, to));
     this.refresh();
   }
   /** 두 번 쓴 번호들 */
@@ -554,12 +293,13 @@ export class PointSet {
     return this.tables().filter(({ e, key }) => ((t) => !!t && tableDiffers(this.st.doc, placedTable(this.st.doc, e.handle), () => t))(this.texts(key, word))).length;
   }
 
-  /** 번호를 넣고, 달라진 번호와 표를 맞춘다. 한 번에 되돌려진다 */
-  async put(ctx: CommandContext): Promise<{ fresh: number; fixed: number; gone: number; tables: number; held: number }> {
+  /** 번호를 넣고, 달라진 번호와 표를 맞춘다. 한 번에 되돌려진다. fixOnly면 새 번호는 넣지 않는다: 배치를 보고 있어도 된다 */
+  async put(ctx: CommandContext, fixOnly = false): Promise<{ fresh: number; fixed: number; gone: number; tables: number; held: number }> {
     const { app, st } = this;
     const none = { fresh: 0, fixed: 0, gone: 0, tables: 0, held: 0 };
     const word = await this.words();
-    if (app.active !== st || st.space !== MODEL_SPACE) return none;
+    if (app.active !== st || (!fixOnly && st.space !== MODEL_SPACE)) return none;
+    if (this.late) this.load();
     const { doc, session } = st;
     const h = this.height;
     const cfg = { ...this.cfg };
@@ -585,7 +325,7 @@ export class PointSet {
       if (leader && after.leader !== leader) ops.push({ kind: 'modify', block: MODEL_SPACE, before: leader, after: after.leader! });
       if (!slid(x)) out.fixed++;
     }
-    const fresh = this.pins.filter((x) => x.state === 'new');
+    const fresh = fixOnly ? [] : this.pins.filter((x) => x.state === 'new');
     if (fresh.length) {
       const layer = validLayerName(cfg.layer) === null ? cfg.layer.trim() : uiText('점번호');
       const had = doc.layers.get(tableKey(layer));
@@ -602,15 +342,19 @@ export class PointSet {
     }
     if (ops.some((o) => o.kind !== 'layer' && o.kind !== 'appId')) session.commit({ label: 'POINTSET', ops, group: ctx.group });
     // 넣은 점들은 도면에서 다시 읽는다
-    this.pins = this.pins.filter((x) => x.label && !gone.has(x.label));
+    this.pins = this.pins.filter((x) => (x.label ? !gone.has(x.label) : fixOnly));
     this.load();
     const fits = this.tables().flatMap(({ e, key }): EditOp[] => {
       const [t, own] = [placedTable(doc, e.handle), this.texts(key, word)];
-      if (!t || !own || !tableDiffers(doc, t, () => own)) return [];
+      if (!t || !own) return [];
+      // 표를 적은 법도 함께 적는다: 그 법으로 다시 셈해 도면과 견준다(latePoints)
+      const mark = this.markOf(key);
+      const marked = <T extends Entity>(x: T): T => ({ ...x, xdata: [...(x.xdata ?? []).filter((d) => d.app !== POINT_APP), mark] });
+      if (!tableDiffers(doc, t, () => own)) return key === 'gaps' || JSON.stringify(e.xdata?.find((d) => d.app === POINT_APP)) === JSON.stringify(mark) || !unlockedOnly(app, [e.handle]).length ? [] : [{ kind: 'modify', block: t.space, before: t.e, after: marked(t.e) }];
       const made = refitOps(app, st, t, own);
       if (made.length) out.tables++;
       else out.held++;
-      return made;
+      return made.map((o): EditOp => (o.kind === 'modify' && o.before === t.e ? { ...o, after: marked(o.after) } : o));
     });
     if (fits.length) session.commit({ label: 'POINTSET', ops: fits, group: ctx.group });
     this.gen = st.gen;
@@ -630,7 +374,7 @@ export class PointSet {
   }
 
   /** 새 번호들. 글은 지금 UCS의 가로를 따르고, 지시선의 크기는 치수 스타일이 아니라 글자 높이를 따른다 */
-  private drawnLabels(pins: readonly Pin[], h: number, had: readonly Label[], layer: string): Label[] {
+  private drawnLabels(pins: readonly Pin[], h: number, had: readonly Label[], layer: string, mark: (x: Pin) => XData = (x) => pointMark({ no: x.no, note: x.note, src: x.src, at: [x.p.x, x.p.y, x.p.z], of: x.of })): Label[] {
     const { app, st } = this;
     const { doc } = st;
     const { angle } = currentUcs(st);
@@ -667,7 +411,7 @@ export class PointSet {
       const { land, right } = spots[i]!;
       const v = (p: Pt): Vec3 => ({ ...back(p), z: x.p.z });
       const [end, at] = [v(land), v({ x: land.x + (right ? gap : -gap), y: land.y })];
-      const text: MTextEntity = { ...entityDefaults(), type: 'MTEXT', layer, insert: at, height: h, width: 0, attachment: right ? 4 : 6, drawingDirection: 1, text: cellText(x.no), style, rotation: angle, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5, xdata: [pointMark({ no: x.no, note: x.note, src: x.src, at: [x.p.x, x.p.y, x.p.z], of: x.of })] };
+      const text: MTextEntity = { ...entityDefaults(), type: 'MTEXT', layer, insert: at, height: h, width: 0, attachment: right ? 4 : 6, drawingDirection: 1, text: cellText(x.no), style, rotation: angle, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5, xdata: [mark(x)] };
       const leader: LeaderEntity = { ...entityDefaults(), type: 'LEADER', layer, dimStyle, verts: pack3([{ ...x.p }, end]), arrowHead: true, pathType: 0, creation: 0, hooklineDirection: right ? 0 : 1, hookline: false, textHeight: h, textWidth: 0, horizontalDirection: dir, normal: { x: 0, y: 0, z: 1 }, annotationOffset: { x: at.x - end.x, y: at.y - end.y, z: 0 } };
       return { text, leader: applyOverrides(leader, { 40: 1, 41: 0.5 * h, 147: gap }) };
     });
@@ -675,46 +419,21 @@ export class PointSet {
 
   // --- 표 --------------------------------------------------------------------------------
 
+  /** 표에 적어 둘 법: 경계표면 그 경계의 차례만, 단위를 적지 않은 도면이면 그 단위까지. loose = 번호를 도면에 넣지 않은 점의 수 */
+  private markOf(key: string): XData {
+    const lot = key.slice(4);
+    const t = key.startsWith('lot:') ? this.how.turns[lot] : undefined;
+    const loose = this.pins.filter((x) => x.state === 'new').length;
+    return tableMark(key, { ...this.how, turns: t ? { [lot]: t } : {}, ...(this.cfg.mm ? { mm: this.cfg.mm } : {}), ...(loose ? { loose } : {}) });
+  }
   /** 표의 말. 도면 글꼴로 그릴 수 없으면 모두 영어로 */
   private words = (): Promise<(ko: string) => string> =>
     sheetWord(this.app, (w) => {
-      ['좌표표', '표준좌표(WCS)', '사용자 좌표(UCS)', '기준점에 맞춘 좌표', '두 점에 맞춘 좌표', '번호', '설명', '경계', '변', '거리', '방위각', '반지름', '호의 길이', '넓이', '둘레', '닫힘의 차', '잰 좌표와의 차', '한계를 넘음'].forEach(w);
+      ['좌표표', '표준좌표(WCS)', '사용자 좌표(UCS)', '기준점에 맞춘 좌표', '두 점에 맞춘 좌표', '번호', '설명', '경계', '변', '거리', '방위각', '방위', '반지름', '호의 길이', '넓이', '둘레', '닫힘의 차', '잰 좌표와의 차', '한계를 넘음'].forEach(w);
     });
-  /** 표의 글: 첫 줄이 제목, 둘째 줄이 머리글. 낼 것이 없으면 null */
-  texts(key: string, word: (ko: string) => string): string[][] | null {
-    const u = this.unit ? ` (${this.unit})` : '';
-    const title = (s: string, cols: readonly string[]): string[] => cols.map((_, i) => (i ? '' : s));
-    if (key === 'points') {
-      const rows = this.rows();
-      if (!rows.length) return null;
-      const note = rows.some((r) => r.note);
-      const cols = [word('번호'), ...this.axes.map((n) => n + u), ...(this.how.z ? [`Z${u}`] : []), ...(note ? [word('설명')] : [])];
-      return [title(`${word('좌표표')} - ${this.basis(word)}`, cols), cols, ...rows.map((r) => [r.no, ...this.pair(r.p), ...(this.how.z ? [fixed(r.z!, this.how.places)] : []), ...(note ? [r.note] : [])])];
-    }
-    if (key === 'gaps') return this.gaps?.pairs.length ? ((s) => [title(word('잰 좌표와의 차'), s[0]!), ...s])(this.gapRows(word)) : null;
-    const lot = this.lots.find((l) => `lot:${l.key}` === key);
-    return lot ? ((s) => [title(`${word('경계')} ${lot.pins[0]!.no} - ${lot.pins.at(-1)!.no}`, s[0]!), ...s])(this.lotRows(lot, word)) : null;
-  }
-  /** 좌표 둘을 고른 차례의 글로 */
-  pair(p: Pt): [string, string] {
-    const [x, y] = [fixed(p.x, this.how.places), fixed(p.y, this.how.places)];
-    return this.how.ne ? [y, x] : [x, y];
-  }
-  /** 경계의 변마다 한 줄과, 넓이 · 둘레 · 닫힘의 차 */
-  lotRows({ pins, border }: Lot, word: (ko: string) => string): string[][] {
-    const { places } = this.how;
-    const u = this.unit ? ` (${this.unit})` : '';
-    const arcs = border.sides.some((s) => s.arc);
-    const cols = [word('변'), word('거리') + u, word('방위각'), ...(arcs ? [word('반지름') + u, word('호의 길이') + u] : [])];
-    const tail = (name: string, v: string): string[] => cols.map((_, i) => [name, v][i] ?? '');
-    const unit = this.unit && ` ${this.unit}`;
-    return [
-      cols,
-      ...border.sides.map((s) => [`${pins[s.from]!.no} - ${pins[s.to]!.no}`, fixed(s.dist, places), s.sec === null ? '' : dms(s.sec), ...(arcs ? (s.arc ? [fixed(s.arc.r, places), fixed(s.arc.len, places)] : ['', '']) : [])]),
-      tail(word('넓이'), `${fixed(border.area, Math.min(places, 4))}${this.unit && ` ${this.unit}\u00b2`}`),
-      tail(word('둘레'), fixed(border.length, places) + unit),
-      tail(word('닫힘의 차'), fixed(border.miss, places) + unit),
-    ];
+  override texts(key: string, word: (ko: string) => string): string[][] | null {
+    if (key !== 'gaps') return super.texts(key, word);
+    return this.gaps?.pairs.length ? ((s) => [s[0]!.map((_, i) => (i ? '' : word('잰 좌표와의 차'))), ...s])(this.gapRows(word)) : null;
   }
   /** 자리를 물어 표를 넣는다. 배치를 보고 있으면 배치에 */
   async insertTable(ctx: CommandContext, key: string): Promise<boolean> {
@@ -723,7 +442,7 @@ export class PointSet {
     const handle = await placeTable(this.app, this.st, ctx, 'POINTSET', this.height, async (picked) => {
       if (picked && this.late) this.load();
       return this.app.active === this.st && !ctx.signal?.aborted ? this.texts(key, word) : null;
-    }, { xdata: [tableMark(key, this.how)] });
+    }, { xdata: [this.markOf(key)] });
     this.gen = this.st.gen;
     return !!handle;
   }
@@ -748,6 +467,53 @@ export class PointSet {
     const { places } = this.how;
     const cut = (v: number): number => Number(fixed(v, places));
     return this.rows().map((r) => ({ ...r, p: { x: cut(r.p.x), y: cut(r.p.y) }, z: r.z === null ? null : cut(r.z) }));
+  }
+  /**
+   * 잰 점들을 도면에 점 객체로 넣는다(804차). 도면에 없는 번호의 점에는 번호도 단다: 있는 번호의 점은 곁에 그 번호가 있다. 같은 파일에서 앞서 넣은 것은 바꾼다. 한 번에 되돌려진다.
+   * 높이를 재지 않은 점은 짝의 높이에 놓는다. 점 모양이 처음 값이고 다른 점 객체가 없으면 보이는 모양(X)으로 바꾼다
+   */
+  putShots(ctx: CommandContext): { put: number; was: number; held: number; faint: boolean } {
+    const { app, st, gaps } = this;
+    const f = this.frame;
+    const none = { put: 0, was: 0, held: 0, faint: false };
+    if (!gaps || !f || app.active !== st) return none;
+    const { doc, session } = st;
+    const own = this.alive();
+    const model = doc.blocks.get(MODEL_SPACE)!;
+    const file = gaps.name.slice(0, 80);
+    const at = (r: Row, z: number): Vec3 => ({ ...drawn(f, r.p), z: r.z === null ? z : (r.z - f.rise) / f.k });
+    const shots = [...gaps.pairs.map((p) => ({ no: p.got.no, p: at(p.got, own[p.i]!.p.z), strange: false })), ...gaps.strange.map((r) => ({ no: r.no, p: at(r, 0), strange: true }))];
+    const old = model.entities.filter((e) => readShotMark(e)?.file === file);
+    const free = new Set(unlockedOnly(app, old.map((e) => e.handle)));
+    if (free.size < old.length) return { ...none, held: old.length - free.size };
+    // 번호의 지시선에는 표지가 없다: 문자가 가리킨다
+    const gone = new Set([...free, ...[...this.leaders].flatMap(([t, l]) => (free.has(t) ? [l.handle] : []))]);
+    const name = uiText(SHOTS);
+    const had = doc.layers.get(tableKey(name));
+    const layer = had?.name ?? name;
+    const ops: EditOp[] = [...missingAppOps(doc, [POINT_APP], () => session.newHandle())];
+    if (!had) ops.push({ kind: 'layer', key: tableKey(name), before: null, after: { name, handle: session.newHandle(), flags: 0, color: { aci: 3 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 } as Layer });
+    for (let index = model.entities.length - 1; index >= 0; index--) if (gone.has(model.entities[index]!.handle)) ops.push({ kind: 'remove', block: MODEL_SPACE, entity: model.entities[index]!, index });
+    const owner = model.recordHandle ? { owner: model.recordHandle } : {};
+    const add = (entity: Entity): void => void ops.push({ kind: 'add', block: MODEL_SPACE, entity: { ...entity, ...owner } });
+    for (const s of shots) add({ ...entityDefaults(), type: 'POINT', handle: session.newHandle(), layer, position: s.p, angle: 0, xdata: [shotMark(file, s.no)] } as Entity);
+    const strange = shots.filter((s) => s.strange).map((s): Pin => ({ id: 0, no: s.no, note: '', p: s.p, src: '', of: 1, label: null, state: 'new', edited: false }));
+    const labels = this.pins.flatMap((x): Label[] => ((e) => (e ? [{ text: e, leader: this.leaders.get(e.handle) }] : []))(this.labelOf(x)));
+    if (strange.length)
+      for (const { text: t, leader } of this.drawnLabels(strange, this.height, labels, layer, (x) => shotMark(file, x.no))) {
+        [t.handle, leader!.handle] = [session.newHandle(), session.newHandle()];
+        t.reactors = [leader!.handle];
+        leader!.annotation = t.handle;
+        add(leader!);
+        add(t);
+      }
+    const mode = Number(doc.header.get('$PDMODE') ?? 0);
+    const others = [...doc.blocks.values()].some((b) => b.entities.some((e) => e.type === 'POINT' && !readShotMark(e)));
+    const faint = mode === 0 || mode === 1;
+    if (faint && !others) ops.push({ kind: 'header', name: '$PDMODE', before: doc.header.get('$PDMODE'), after: 3 });
+    session.commit({ label: 'POINTSET', ops, group: ctx.group });
+    this.load();
+    return { put: shots.length, was: old.filter((e) => e.type === 'POINT').length, held: 0, faint: faint && others };
   }
   /** 읽는 법을 바꾼다. null이면 파일 그대로 */
   retwist(to: Twist | null): void {

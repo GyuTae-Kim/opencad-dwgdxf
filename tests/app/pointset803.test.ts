@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** 803차: 점 번호와 좌표표의 판(POINTSET) — 점을 찍고 객체에서 모으고, 번호를 고치고, 좌표의 기준을 넣고, 도면에 넣고, 파일로 내고 잰 좌표를 들여 차를 본다 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { askLate, tellLate } from '../../src/app/drawnlate';
 import { pointSet } from '../../src/app/pointset-ui';
 import { packLw } from '../../src/core/lwpoly';
 import type { Entity, MTextEntity } from '../../src/core/model';
@@ -134,4 +135,60 @@ it('두 점의 실제 좌표에 맞추고, 측량기의 꼴로 내고, 잰 좌�
   expect([gaps().length, notes().slice(0, 2)]).toEqual([3, ['잰것.csv: 짝지은 점 3개 가운데 한계를 넘은 점 0개', '파일을 바꿔 읽었습니다: N과 E를 바꿈']]);
   button('차를 CSV로 저장').click();
   expect((await texts(files.at(-1)!.blob)).split('\r\n').slice(0, 2)).toEqual(['\ufeff번호,도면 N (m),도면 E (m),잰 값 N (m),잰 값 E (m),dN (m),dE (m),거리 (m),한계를 넘음', 'P01,500000.000,200000.000,500000.000,200000.000,0.000,0.000,0.000,']);
+});
+
+it('인쇄하기 전에 도면과 달라진 번호를 말하고 맞출지 그대로 낼지 묻는다. 그만두면 내지 않고, 맞는 도면이면 묻지 않는다(804차)', async () => {
+  const d = new PlanDoc();
+  const post = d.add({ type: 'CIRCLE', center: { x: 0, y: 0, z: 0 }, radius: 100 });
+  const { st, app, go } = open(d);
+  const c = { ...ctx(), print: vi.fn() };
+  expect(await askLate(app, c, [st])).toBe(true);
+  st.selection.add(post);
+  await go();
+  button('번호 넣기').click();
+  await vi.waitFor(() => expect(said().at(-1)).toContain('번호 1개를 도면에 넣었습니다.'));
+  expect(await askLate(app, c, [st])).toBe(true);
+  const e = d.doc.entityIndex.get(post)!;
+  st.session.commit({ label: 'MOVE', ops: [{ kind: 'modify', block: '*MODEL_SPACE', before: e, after: { ...e, center: { x: 500, y: 0, z: 0 } } as Entity }] });
+  const press = async (name: string): Promise<string[]> => {
+    await vi.waitFor(() => expect(document.querySelector('.dialog')).not.toBeNull());
+    const box = document.querySelector('.dialog')!;
+    const list = [...box.querySelectorAll('li')].map((x) => x.textContent!);
+    [...box.querySelectorAll('button')].find((b) => b.textContent === name)!.click();
+    return list;
+  };
+  const ask = async (name: string): Promise<[boolean, string[]]> => {
+    const done = askLate(app, c, [st]);
+    const list = await press(name);
+    return [await done, list];
+  };
+  const why = '점이 옮겨졌거나 없어진 번호 1개';
+  expect([await ask('취소'), await ask('그대로 계속')]).toEqual([[false, [why]], [true, [why]]]);
+  await tellLate(app, c);
+  expect(c.print.mock.calls).toEqual([[`도면을 고친 뒤 맞추지 않은 것이 있습니다. 이대로면 옛 값이 나갑니다. ${why}`, 'err']]);
+  expect([await ask('맞추고 계속'), await askLate(app, c, [st])]).toEqual([[true, [why]], true]);
+});
+
+it('경계의 첫 귀와 방향을 판에서 고르고, 들인 좌표를 도면에 점으로 넣는다(804차)', async () => {
+  const d = new PlanDoc();
+  const lot = d.rect([0, 0, 20000, 10000]);
+  const { st, go } = open(d);
+  st.selection.add(lot);
+  await go();
+  change(field('변의 방향'), 'quad');
+  const first = (): string => [...panel().querySelectorAll('td')].slice(0, 3).map((c) => c.textContent).join(' ');
+  const pickNo = (label: string, text: string): void => change(field(label), [...(field(label) as unknown as HTMLSelectElement).options].find((o) => o.textContent === text)!.value);
+  expect([first(), field('경계 1의 도는 방향').value]).toEqual(['P03 - P04 20.000 E', 'ccw']);
+  pickNo('경계 1의 첫 귀', 'P02');
+  pickNo('경계 1의 도는 방향', '시계 방향');
+  expect(first()).toBe('P02 - P04 10.000 S');
+  button('이 차례로 번호 매기기 1').click();
+  expect(first()).toBe('P01 - P02 10.000 S');
+  const input = panel().querySelector<HTMLInputElement>('input[type=file]')!;
+  Object.defineProperty(input, 'files', { configurable: true, value: [Object.assign(new Blob([]), { name: '잰것.csv', arrayBuffer: async () => new TextEncoder().encode('P1,10,20\nZ9,1,2\n').buffer })] });
+  input.dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(said().at(-1)).toContain('점 2개를 읽어'));
+  button('잰 점을 도면에 넣기').click();
+  await vi.waitFor(() => expect(said().at(-1)).toBe('잰 점 2개를 도면에 넣었습니다. 명령 취소 한 번으로 되돌립니다.'));
+  expect(d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e) => e.type === 'POINT' || e.type === 'MTEXT').map((e) => e.layer)).toEqual(['잰점', '잰점', '잰점']);
 });

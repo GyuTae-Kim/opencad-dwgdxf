@@ -462,6 +462,7 @@ async function runTransmit(app: App, ctx: CommandContext): Promise<void> {
   const v = await transmitDialog(st, sources, shown);
   if (!v) return;
   storeSettings(shown, v.settings);
+  if (!(await (await import('./drawnlate')).askLate(app, ctx, [st]))) return;
   ctx.print('전송 패키지를 만드는 중…');
   app.ui.setBusy('전송 패키지를 만드는 중…', -1);
   let built: Built;

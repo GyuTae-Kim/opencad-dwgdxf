@@ -138,8 +138,10 @@ export function jobOf(set: CheckSet, file: CheckFile): FixJob {
     const r = remedyOf(set, f);
     if (!r || !('ok' in r)) continue;
     const { src } = f;
-    if (f.kind === 'dim' && src && 'at' in src) job.dims.push(src.at);
-    else if (f.kind === 'lfac' && src && 'was' in src) job.lfac.push({ at: src.at });
+    if (f.kind === 'dim' && src && 'at' in src) {
+      job.dims.push(src.at);
+      if ('fix' in src && 'to' in src.fix) job.lfac.push({ at: src.at });
+    } else if (f.kind === 'lfac' && src && 'was' in src) job.lfac.push({ at: src.at });
     else if (f.kind === 'twin' && src && 'drop' in src) job.drop.push(...src.drop);
     else if (f.kind === 'lock') job.lock.push(...f.spot!.handles);
     else if (f.kind === 'anno') job.anno.push(...f.spot!.handles);

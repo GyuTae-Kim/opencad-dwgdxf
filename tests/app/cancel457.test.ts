@@ -162,7 +162,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/blkcmds-xref.ts': 1,
   // 785차 +1: 바뀐 것 목록의 조각을 받는 사이
   'src/app/compare.ts': 5,
-  'src/app/dashcmds-plot.ts': 2,
+  // 804차 하나: 도면과 달라진 표가 있는지 보는 사이 그만두었으면 내지 않는다
+  'src/app/dashcmds-plot.ts': 3,
   'src/app/editcmds2-image.ts': 1,
   // 794차: 여러 도면 수량의 표를 넣는 길 — 도면 글꼴로 그릴 수 있는 말을 고르는 사이와 자리를 묻는 사이
   'src/app/qtyset-ui.ts': 2,
@@ -171,7 +172,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/layoutcmds-file.ts': 2,
   'src/app/pdfimport.ts': 1,
   // 716차 7 → 5(-PLOT 2 → 1): 쪽·PDF를 만드는 사이의 멈춤은 withPlotProgress가 걸음마다 보고 null을 돌려준다 — 남은 것은 끝난 뒤 한 번씩(PLOT 셋·PUBLISH·미리보기)
-  'src/app/plot.ts': 5,
+  // 804차 둘: 플롯과 게시 — 도면과 달라진 것을 묻는 사이 그만두었으면 내지 않는다
+  'src/app/plot.ts': 7,
   // 776차: 빠른 측정의 조각을 받은 뒤 — 그만두었으면 뒤에 시작한 명령의 덧그림을 지우지 않는다
   'src/app/quickcmd.ts': 1,
   // 777차: 방 면적표 — 조각을 받거나 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 표·글자·CSV를 만들지 않는다
@@ -179,6 +181,11 @@ const SIGNAL_TABLE: Record<string, number> = {
   // 803차: 도면을 준비하거나 점과 객체를 묻는 사이 그만두었으면 점을 넣지 않는다. 표의 자리를 묻다 그만두었으면 넣지 않는다
   'src/app/pointset-ui.ts': 3,
   'src/app/pointset.ts': 1,
+  // 804차: 인쇄하기 전의 물음 — 묻거나 맞추는 사이 그만두었으면 내지 않는다
+  'src/app/drawnlate.ts': 3,
+  // 804차: 도면을 준비하거나 구역과 기호를 묻는 사이 그만두었으면 넣지 않는다. 표의 자리를 묻다 그만두었으면 넣지 않는다
+  'src/app/runqty-ui.ts': 3,
+  'src/app/runqty.ts': 1,
   // 802차: 평면을 두르다 그만두었으면 판을 열지 않는다
   'src/app/plandim-ui.ts': 1,
   // 783차: 도면층 물량표 — 조각을 받거나 그림을 기다리거나 세는 사이 그만두었거나 다른 도면으로 갔으면 판을 열지 않고 글·CSV를 남기지 않는다(세는 일은 판이 이어서 마친다)
@@ -200,7 +207,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 describe('457차 가) 멈추는 길 표(정적)', () => {
   // 745차 20 → 21: app.ts 명령 끝의 고른 것 풀기(deselect)가 다른 명령에 끊겼는지 봄 — 멈추는 길이 아니라 끝난 뒤 판정
   // 765차 21 → 22: app/pdfsnaps.ts 쪽 하나를 다 읽은 워커를 끄는 줄 — 멈추는 길이 아니라 끝난 뒤 정리(읽는 동안 화면을 막지 않고, 결과는 파일에 매달려 다른 도면도 쓴다)
-  it('끊는 꼴 22줄·src/app Esc 35줄(803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 22줄·src/app Esc 36줄(804차 배관 · 배선 수량 판 1과 803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -229,7 +236,8 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
     // 798차 +1: basis-ui.ts — 선을 긋는 중의 Esc는 긋기만 그만둔다(긴 일을 멈추지 않는다: PDF 만들기는 「멈추기」 단추가 멈춘다)
     // 802차 +1: plandim-ui.ts — 판을 닫는다(긴 일을 멈추지 않는다: 평면을 읽는 일은 한 번에 끝난다)
     // 803차 +1: pointset-ui.ts — 판을 닫는다(긴 일을 멈추지 않는다: 점을 모으고 넣는 일은 한 번에 끝난다)
-    if (esc !== 35) fails.push(`src/app Esc ${esc}줄(표 35) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    // 804차 +1: runqty-ui.ts — 판을 닫는다(세는 일은 한 번에 끝난다)
+    if (esc !== 36) fails.push(`src/app Esc ${esc}줄(표 36) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
     for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);

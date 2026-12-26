@@ -33,6 +33,24 @@ export interface Border {
   crossed: boolean;
 }
 
+/** 북을 위로 볼 때 이 차례가 시계 방향인지. 호까지 본다 */
+export function isClockwise(l: readonly Corner[]): boolean {
+  const o = l[0]!.p;
+  return l.reduce((s, { p, bulge }, i) => {
+    const q = l[(i + 1) % l.length]!.p;
+    return s + ((p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y)) / 2 + (bulge ? segment(Math.hypot(q.x - p.x, q.y - p.y), bulge).area : 0);
+  }, 0) < 0;
+}
+/** at번째 귀에서 시작해 시계 방향(cw)이나 그 반대로 도는 차례로(804차). 거꾸로 돌면 호는 반대로 부푼다 */
+export function wayFrom<T extends Corner>(l: readonly T[], at: number, cw: boolean): T[] {
+  const n = l.length;
+  const back = isClockwise(l) !== cw;
+  return l.map((_, i) => {
+    const j = back ? (at - i + n) % n : (at + i) % n;
+    return back ? { ...l[j]!, bulge: -l[(j - 1 + n) % n]!.bulge || 0 } : l[j]!;
+  });
+}
+
 /** 볼록 값의 활꼴의 넓이. 왼쪽으로 도는 호(양수)면 양수 */
 function segment(chord: number, bulge: number): { area: number; r: number; len: number } {
   const a = 4 * Math.atan(Math.abs(bulge));
