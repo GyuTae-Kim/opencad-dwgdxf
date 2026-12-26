@@ -29,9 +29,9 @@ const WIDE = 0.75;
 const fitting = (h: number, text: string, l: number, room: number): number => Math.min(h, (0.6 * l) / (WIDE * text.length), 0.15 * room);
 
 /** 글이 놓인 네모의 네 귀 */
-const boxAt = (p: Pt, text: string, h: number, rot: number): Pt[] => {
-  const [w, t, c, s] = [(WIDE * text.length * h) / 2, 0.6 * h, Math.cos(rot), Math.sin(rot)];
-  return [[-w, -t], [w, -t], [w, t], [-w, t]].map(([x, y]) => ({ x: p.x + x! * c - y! * s, y: p.y + x! * s + y! * c }));
+const boxAt = (p: Pt, text: string, h: number, rot: number, low = 0.6): Pt[] => {
+  const [w, t, b, c, s] = [(WIDE * text.length * h) / 2, 0.6 * h, low * h, Math.cos(rot), Math.sin(rot)];
+  return [[-w, -b], [w, -b], [w, t], [-w, t]].map(([x, y]) => ({ x: p.x + x! * c - y! * s, y: p.y + x! * s + y! * c }));
 };
 /** 볼록한 둘이 겹치는지: 어느 한 변의 쪽으로 갈라지면 겹치지 않는다 */
 function overlaps(a: readonly Pt[], b: readonly Pt[]): boolean {
@@ -120,18 +120,20 @@ export function figureOf(split: Split, basis: Basis, no: number, len: number, h:
     }
   }
   const busy = [...taken, ...out.dims.map((d) => ((t) => boxAt(t.p, d.text, d.h, t.rot))(dimText(d)))];
+  /** 번호에는 밑줄이 있다(글 가운데에서 0.7배 아래) */
+  const UNDER = 0.85;
   for (const { pts, best, name, t, rot, own } of tags) {
     const [o, u, v] = [pts[0]!, sub(pts[1]!, pts[0]!), sub(pts.at(-1)!, pts[0]!)];
     // 조각을 열둘로 나눈 격자의 점들을 가운데에서 가까운 것부터
     const spots = [best, ...Array.from({ length: 121 }, (_, k) => ((m, n) => ({ x: o.x + m * u.x + n * v.x, y: o.y + m * u.y + n * v.y }))(((k % 11) + 1) / 12, (Math.floor(k / 11) + 1) / 12)).sort((a, b) => size(sub(a, best)) - size(sub(b, best)))];
     const turn = upright(rot);
     const free = (p: Pt, z: number): boolean => {
-      const box = boxAt(p, name, z, turn);
+      const box = boxAt(p, name, z, turn, UNDER);
       return box.every((q) => insideOf(pts, q)) && !busy.some((x) => overlaps(box, x)) && (own || !holes.some((f) => f(p) || box.some(f)));
     };
     const found = [1, 0.8, 0.6, 0.45].flatMap((k) => ((p) => (p ? [{ p, z: k * t }] : []))(spots.find((p) => free(p, k * t))))[0] ?? { p: best, z: 0.45 * t };
     note(found.p, name, found.z, rot, true);
-    busy.push(boxAt(found.p, name, found.z, turn));
+    busy.push(boxAt(found.p, name, found.z, turn, UNDER));
   }
   return out;
 }

@@ -5,6 +5,7 @@ import { plainRule, scopeOf } from '../src/app/roomrule';
 import { rounded } from '../src/app/rooms';
 import { finalizeDocument } from '../src/core/finalize';
 import type { Piece } from '../src/edit/geom/curve';
+import { figureOf } from '../src/edit/basis/figure';
 import { type Part, type Plan, type Split, partArea, partSize, plainPlan, splitRegion } from '../src/edit/basis/split';
 import { pickerOf } from './app/nestmodel';
 import { SheetDoc } from './titlesheet';
@@ -16,6 +17,18 @@ const brief = (s: Split): string => s.parts.map((p: Part) => `${p.sign < 0 ? '�
 const cut = (loops: Piece[][], plan: Partial<Plan> = {}): Split => splitRegion(loops, { ...plainPlan(), ...plan }, 1);
 const D: Digits = { len: 2, area: 2, cutLen: 'round', cutArea: 'round' };
 
+it('번호는 방 이름을 비켜 놓이고, 그 밑줄도 이름에 닿지 않는다', () => {
+  const s = cut([ring([0, 0], [4000, 0], [4000, 3000], [0, 3000])]);
+  // 방의 글이 가운데에서 아래까지 있어 번호는 바로 위로 비킨다
+  const name = [1500, 300, 2500, 1700] as const;
+  const taken = [[[name[0], name[1]], [name[2], name[1]], [name[2], name[3]], [name[0], name[3]]].map(([x, y]) => ({ x: x!, y: y! }))];
+  const near = Array.from({ length: 60 }, (_, k) => 60 + 5 * k).filter((h) => {
+    const n = figureOf(s, basisOf(s, 12e6, 0.001, D, 'parts'), 1, 2, h, taken).notes.find((x) => x.tag)!;
+    // 글의 위는 가운데에서 0.5배, 밑줄은 0.7배 아래
+    return Math.max(name[1] - (n.p.y + 0.5 * n.h), n.p.y - 0.7 * n.h - name[3]) <= 0 && Math.max(name[0] - n.p.x, n.p.x - name[2]) < 0;
+  });
+  expect(near).toEqual([]);
+});
 it('벽에 나란한 네모부터 적은 수로 나누고, 섬은 따로 빼고, 둥근 벽은 활꼴로 가른다', () => {
   const L = ring([0, 0], [6000, 0], [6000, 4000], [2000, 4000], [2000, 1500], [0, 1500]);
   expect([
