@@ -396,7 +396,12 @@ const ARIA_SITES: Record<string, number> = {
   // 805차: 판과 닫기(그림뿐), 구르는 표의 이름
   'app/terrain-ui.ts': 4,
   // 806차: 목록과 진행 막대, 구름을 합치는 단추(번호를 든 이름), 도면마다의 내용 칸과 열기
-  'app/reviseset-ui.ts': 5,
+  // 808차 하나 더: 구름을 그림에서 보는 단추(번호를 든 이름)
+  'app/reviseset-ui.ts': 6,
+  // 808차: 그림의 이름, 축소와 확대(그림뿐), 배치 고르기
+  'app/revisepic.ts': 3,
+  // 808차: 판과 닫기, 진행, 개수의 표, 줄과 번호의 단추(보이는 글이 이름에 든다), 비슷한 것의 까닭을 든 단추, 켜는 칸과 이름의 칸, 빼기는 그림뿐
+  'app/symbolcount-ui.ts': 16,
   // 806차: 모은 도면을 빼기(그림뿐)와 구르는 표의 이름
   'app/runset-ui.ts': 2,
   'app/roompanel.ts': 10,
@@ -428,6 +433,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(365);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(385);
   });
 });

@@ -529,6 +529,12 @@ export function registerCommands(app: App): void {
     title: '배관 · 배선 수량',
     run: async (ctx, arg) => (await import('./runqty-ui')).runQty(app, ctx, arg),
   });
+  // 블록이 아닌 기호를 모양으로 찾아 세기(808차). AutoCAD에 없는 이름이다: COUNT와 데이터 추출은 블록만 세고, BSEARCH는 같은 모양을 찾아 블록으로 바꾼다
+  app.register({
+    name: 'SYMBOLCOUNT',
+    title: '기호 세기',
+    run: async (ctx, arg) => (await import('./symbolcount-ui')).symbolCount(app, ctx, arg),
+  });
   // 측량한 점에서 지반(삼각망) · 등고선 · 종단과 횡단 · 깎기와 쌓기의 양(805차). AutoCAD에 없는 명령이다(Civil 3D의 지표면이 하는 일이다)
   app.register({
     name: 'TERRAIN',

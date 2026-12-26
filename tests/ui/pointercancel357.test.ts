@@ -132,7 +132,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
     return out;
   };
 
-  it('누름 사건 이름 43(26파일 — 788차 앞 도면만 보기는 누르고 있는 동안만 보이고 떼거나 취소하면 되돌아가 ②와 같음, 표 #1~#29, 746차 명령행 완료·취소 단추 묶음은 #4와 같은 기본 동작 막기뿐, 749차 필드 객체 고르기는 기기 종류만 적음) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
+  it('누름 사건 이름 44(27파일 — 788차 앞 도면만 보기는 누르고 있는 동안만 보이고 떼거나 취소하면 되돌아가 ②와 같음, 표 #1~#29, 746차 명령행 완료·취소 단추 묶음은 #4와 같은 기본 동작 막기뿐, 749차 필드 객체 고르기는 기기 종류만 적음) — 새 자리는 표(①~④ 판정)에 더한 뒤 셈을 고친다', () => {
     expect(count(/'(?:pointerdown|mousedown|touchstart)'/g)).toEqual({
       'src/app/app.ts': 1,
       'src/app/blkcmds-palette.ts': 2,
@@ -155,6 +155,8 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/plandim-ui.ts': 2,
       'src/app/pointset-ui.ts': 2,
       'src/app/runqty-ui.ts': 1,
+      // 808차: 같은 것
+      'src/app/symbolcount-ui.ts': 1,
       // 805차: 판의 사건 멈춤 배열(누름으로 실행하는 것 없음)
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

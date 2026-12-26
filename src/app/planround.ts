@@ -4,7 +4,7 @@
  *  - 호 길이의 줄은 바깥 면에서 「첫 줄까지」의 1/3, 온 길이는 2/3에 놓는다: 곧은 벽의 첫 줄과 겹치지 않는다. 개구부가 없으면 온 길이는 넣지 않는다
  *  - 반지름이 1 m 아래이고 개구부가 없으면 둥근 모서리로 보고 반지름만 넣는다
  *  - 글은 다른 글에 걸리지 않는 자리를 찾아 놓는다. 다 걸리면 처음 자리다
- *  - 벽에 잇지 않는다: 벽을 고치면 다시 맞출 때 바뀐다
+ *  - 재는 점마다 그 면을 그린 호의 끝과 가운데에 이을 자리를 함께 준다(808차): 벽을 고치면 곧은 벽의 치수처럼 함께 바뀐다
  */
 import type { CadDocument, DimensionEntity, Vec2 } from '../core/model';
 import { tableKey } from '../core/model';
@@ -20,6 +20,13 @@ import { withStyleOverrides } from './dimcmds';
 export interface RoundDraft {
   dim: DimensionEntity;
   state: 'new' | 'same' | 'held';
+  /** 이을 자리들: 치수의 점 참조의 차례(edit/dim/assoc.ts assocKeys) */
+  spots: RoundSpot[];
+}
+/** 재는 점 하나가 놓인 데: 호의 끝이나 호 위의 점이나 가운데. on = 그 호까지의 핸들들. 모르면 null */
+export interface RoundSpot {
+  at: 'end' | 'on' | 'center';
+  on: readonly string[] | null;
 }
 export type Corners = readonly Vec2[];
 
@@ -97,21 +104,30 @@ export function roundDims({ doc, space, rounds, mm, first, anno, taken, mine }: 
   };
   /** 글만 그 자리로: 치수선은 그대로 두고 지시선은 긋지 않는다(DIMTMOVE 2) */
   const textAt = (d: DimensionEntity, p: Vec2): DimensionEntity => ({ ...applyOverrides({ ...d }, { ...d.overrides, 279: 2 }), textMid: v3(p), dimType: d.dimType | 128 });
-  const place = (d: DimensionEntity, spots: (box: { w: number; h: number }) => { at: Iterable<DimensionEntity>; fits: boolean }, same: (x: (typeof had)[number]) => boolean, level: (x: (typeof had)[number]) => boolean, busy: (x: (typeof had)[number]) => boolean): void => {
+  const place = (d: DimensionEntity, spots: (box: { w: number; h: number }) => { at: Iterable<DimensionEntity>; fits: boolean }, same: (x: (typeof had)[number]) => boolean, level: (x: (typeof had)[number]) => boolean, busy: (x: (typeof had)[number]) => boolean, via: (p: Vec2) => RoundSpot): void => {
     withStyleOverrides(doc, d);
     // 우리가 넣은 것은 줄까지 맞아야 그대로다. 사람이 넣은 것은 어디에 놓였어도 같은 치수다
     const mate = had.find((x) => !kept.has(x.d) && same(x) && (!x.mark || x.mark.hand || level(x)));
     if (mate) {
       kept.add(mate.d);
       taken.push(boxOf(mate.d));
-      list.push({ dim: d, state: 'same' });
-    } else if (had.some((x) => x.mark?.hand && !kept.has(x.d) && busy(x))) list.push({ dim: d, state: 'held' });
+      list.push({ dim: d, state: 'same', spots: [] });
+    } else if (had.some((x) => x.mark?.hand && !kept.has(x.d) && busy(x))) list.push({ dim: d, state: 'held', spots: [] });
     else {
       const { at, fits } = spots(sizeOf(boxOf(d)));
-      list.push({ dim: settle(d, at, fits), state: 'new' });
+      const dim = settle(d, at, fits);
+      const ends = (dim.subtype === 'ARC_DIMENSION' ? [dim.defPoint2, dim.defPoint3] : [dim.defPoint4]).map(via);
+      list.push({ dim, state: 'new', spots: [...ends, { at: 'center', on: ends.find((x) => x.on)?.on ?? null }] });
     }
   };
-  for (const { c, r, out, arcs } of rounds) {
+  for (const { c, r, out, arcs, own: drawn } of rounds) {
+    /** 그 점에서 끝나는 호, 없으면 그 점을 지나는 호 */
+    const via = (p: Vec2): RoundSpot => {
+      const a = Math.atan2(p.y - c.y, p.x - c.x);
+      const off = (x: number, y: number): number => Math.abs(((((x - y + Math.PI) % TAU) + TAU) % TAU) - Math.PI);
+      const end = drawn.find((x) => x.a1 - x.a0 < TAU - 1e-6 && Math.min(off(x.a0, a), off(x.a1, a)) * r * mm <= NEAR);
+      return end ? { at: 'end', on: end.on } : { at: 'on', on: drawn.find((x) => (((a - x.a0) % TAU) + TAU) % TAU <= x.a1 - x.a0)?.on ?? null };
+    };
     // 가운데 쪽에 놓을 자리가 없으면 바깥으로
     const side = out < 0 && r < 1.5 * first ? 1 : out;
     const lengths = (a0: number, a1: number, k: number): void => {
@@ -123,8 +139,10 @@ export function roundDims({ doc, space, rounds, mm, first, anno, taken, mine }: 
         d,
         ({ w, h }) => ({ fits: long * (R / r) > 1.25 * w, at: [1, 2, -1, 3, -2].flatMap((lv) => [0, 0.6, -0.6].map((t) => textAt(d, on(c, R + side * (lv > 0 ? (lv - 0.2) * 1.3 * h : lv * 1.3 * h), m + (t * w) / R)))) }),
         (x) => x.arc && near(x.c, c) && ((near(x.d.defPoint2, s) && near(x.d.defPoint3, e)) || (near(x.d.defPoint2, e) && near(x.d.defPoint3, s))),
-        (x) => Math.abs(dist(x.d.defPoint, c) - R) * mm <= NEAR,
+        // 비켜 놓은 글은 벽을 따라가지 않는다: 벽이 바뀌어 제 줄에서 벗어났으면 다시 놓는다
+        (x) => Math.abs(dist(x.d.defPoint, c) - R) * mm <= NEAR && !(x.d.dimType & 128 && x.mark?.went === 'size'),
         (x) => x.arc && near(x.c, c) && [x.d.defPoint2, x.d.defPoint3].some((p) => ((t) => t > 1e-6 && t < a1 - a0 - 1e-6)((((Math.atan2(p.y - c.y, p.x - c.x) - a0) % TAU) + TAU) % TAU)),
+        via,
       );
     };
     const walls = arcs.filter((a) => !a.open);
@@ -151,8 +169,9 @@ export function roundDims({ doc, space, rounds, mm, first, anno, taken, mine }: 
       radius(angles[0]!),
       (box) => ({ fits: false, at: inward(box) }),
       (x) => !x.arc && near(x.c, c) && Math.abs(dist(x.d.defPoint, x.d.defPoint4) - r) * mm <= NEAR && (!arcs.length || ((t) => t <= a1 - a0 + 1e-6)((((Math.atan2(x.d.defPoint4.y - c.y, x.d.defPoint4.x - c.x) - a0) % TAU) + TAU) % TAU)),
-      () => true,
+      (x) => !x.mark?.went || (r - dist(x.d.textMid, c)) * side > 0,
       (x) => !x.arc && near(x.c, c),
+      via,
     );
   }
   const own = had.filter((x) => x.mark);

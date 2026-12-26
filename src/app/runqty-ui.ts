@@ -20,7 +20,7 @@ import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
 
-const STYLE = `
+export const RUN_STYLE = `
 .rq-panel{position:absolute;top:40px;right:8px;z-index:5;display:flex;flex-direction:column;width:min(400px,calc(100% - 16px));max-height:calc(100% - 130px);cursor:default;border:1px solid var(--border-soft);border-radius:8px;background:var(--bg-panel);box-shadow:0 8px 24px rgba(0,0,0,.4);color:var(--text);font-size:12.5px;user-select:none;-webkit-user-select:none;overflow:hidden}
 .rq-panel[hidden],.rq-panel [hidden]{display:none!important}
 .rq-head{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-bottom:1px solid var(--border)}
@@ -54,6 +54,8 @@ const STYLE = `
 .rq-scroll :is(td,th){padding:3px 6px;border-bottom:1px solid var(--border);text-align:end}
 .rq-scroll :is(td,th):first-child{text-align:start}
 .rq-scroll td:first-child button{min-height:26px;padding:0 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.rq-scroll td .rq-said button{min-width:28px;padding:0 6px;border:1px solid var(--border-soft);background:var(--bg-input);text-align:center}
+.rq-scroll td .rq-said{padding:2px 0;border:0}
 .rq-scroll tr.on{background:var(--bg-hover)}
 .rq-scroll th[scope=colgroup]{font-weight:600}
 .rq-scroll small{display:block;color:var(--text-dim);font-size:11px}
@@ -132,7 +134,7 @@ class RunPanel {
   constructor(private readonly app: App) {}
 
   private build(): HTMLElement {
-    if (!document.getElementById('rq-style')) document.head.append(h('style', { id: 'rq-style' }, STYLE));
+    if (!document.getElementById('rq-style')) document.head.append(h('style', { id: 'rq-style' }, RUN_STYLE));
     const el = h('section', { class: 'rq-panel', 'aria-label': '배관 · 배선 수량' }, h('div', { class: 'rq-head' }, h('h2', {}, '배관 · 배선 수량'), h('button', { type: 'button', title: '닫기', 'aria-label': '닫기', html: icon('close2'), onclick: () => this.close() })), h('div', { class: 'rq-main' }, this.said, this.body, this.forms), this.acts);
     for (const t of HELD) el.addEventListener(t, (ev) => ev.stopPropagation(), { passive: true });
     el.addEventListener('keydown', (ev) => {

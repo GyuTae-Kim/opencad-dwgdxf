@@ -355,6 +355,8 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       'src/app/wordset-ui.ts': 1,
       'src/app/titleset-ui.ts': 1,
       'src/app/reviseset-ui.ts': 1,
+      // 808차: 기호를 찾는 동안의 끝낸 몫 — 이름 「진행」이 있다
+      'src/app/symbolcount-ui.ts': 1,
     });
     expect(count(/'aria-valuetext'/g), '값 글').toEqual({ 'src/app/compare-ui.ts': 2 });
     expect(read('src/app/ui/dom.ts'), '대화 상자 숫자 칸은 글 칸(inputmode decimal)').toContain("type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined");

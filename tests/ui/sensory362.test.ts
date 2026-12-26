@@ -238,6 +238,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/pointset-ui.ts': { n: 3, why: '통과 — 도면 위 점 번호 판(803차 — 방 면적표 판과 같음), 목록의 줄에서 설명과 까닭의 자리(차례는 문서 그대로)' },
   'src/app/terrain-ui.ts': { n: 1, why: '통과 — 도면 위 지반 판(805차 — 방 면적표 판과 같음)' },
   'src/app/reviseset-ui.ts': { n: 1, why: '통과 — 내용 칸이 한 줄을 다 쓴다(차례는 문서 그대로, 806차)' },
+  'src/app/revisepic.ts': { n: 1, why: '셈 밖 — 개정 표시 그림의 그림판과 그 위의 구름(둘 다 숨김 — 같은 것을 아래 목록이 글로 말한다, 808차)' },
   'src/app/runqty-ui.ts': { n: 1, why: '통과 — 도면 위 배관 · 배선 수량 판(804차 — 방 면적표 판과 같음)' },
   'src/app/roompanel.ts': { n: 2, why: '통과 — 도면 위 방 면적표 판(777차 — 참조 편집 막대와 같음), 줄의 둘째 글(도면 단위·둘레)은 DOM에서도 그 줄의 끝이고 다음 줄 전체' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },

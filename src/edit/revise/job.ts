@@ -7,9 +7,10 @@ import type { Refusal } from '../batch/job';
 import type { NeedRef } from '../batch/pack';
 import type { RowFacts } from '../compare/rows';
 import type { UnitSettings } from '../../core/units';
+import type { RevisePicture } from './picture';
 
-/** 두르지 않는 갈래. dim 값이 그대로인 치수 · layer 도면층만 · prop 색과 선종류 같은 특성만 · hatch 해치만 · title 표제란과 개정 표 · mark 앞서 단 구름과 세모 */
-export const SKIPS = ['dim', 'layer', 'prop', 'hatch', 'title', 'mark'] as const;
+/** 두르지 않는 갈래. dim 값이 그대로인 치수 · layer 도면층만 · prop 색과 선종류 같은 특성만 · order 그리는 차례만 · hatch 해치만 · title 표제란과 개정 표 · mark 앞서 단 구름과 세모 */
+export const SKIPS = ['dim', 'layer', 'prop', 'order', 'hatch', 'title', 'mark'] as const;
 export type Skip = (typeof SKIPS)[number];
 /** 앞 개정의 구름: 그대로 · 끔 · 지움 · 옅게 */
 export const PASTS = ['keep', 'hide', 'erase', 'fade'] as const;
@@ -64,6 +65,8 @@ export interface CloudFacts {
   /** 두른 것들. 앞의 몇 줄 */
   rows: RowFacts[];
   n: number;
+  /** 두를 네모의 네 귀(그 공간의 좌표) */
+  at: [number, number][];
   dropped?: true;
 }
 /** 개정 표 하나에 한 일. why = 넣지 않은 까닭: 바뀐 것이 없는 도면 · 꽉 참 · 잠긴 도면층 · 필드 */
@@ -105,5 +108,7 @@ export interface ReviseReport {
   units: UnitSettings | null;
   /** 두 도면이 부르는 외부 참조들. 풀지 않고 견주었으면 */
   links?: Record<'before' | 'after', NeedRef[]>;
+  /** 구름이 놓인 데마다의 그림. 물었을 때만(808차) */
+  pictures?: RevisePicture[];
   refused?: Refusal;
 }

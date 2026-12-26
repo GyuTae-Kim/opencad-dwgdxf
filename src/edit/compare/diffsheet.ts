@@ -98,7 +98,7 @@ function boxOf(e: Entity, d: Drawn, doc: CadDocument, m: Affine | null = null): 
 
 /** 바뀐 공간마다 그림 하나 */
 export async function diffSheets(before: CadDocument, after: CadDocument, options: SheetOptions, draw: Draw, sides?: SheetSides | null): Promise<DiffSheet[]> {
-  const { spaces } = await compareSpaces(before, after, options, sides);
+  const { spaces } = await compareSpaces(before, after, options, sides, true);
   const out: DiffSheet[] = [];
   for (const s of spaces) if (s.list.length) out.push(sheetOf(s.docs?.before ?? before, s.docs?.after ?? after, s, options, draw));
   return out;

@@ -16,6 +16,7 @@ import { type Motion, frameOf, isShift, movedBy } from './relate';
 import { numberKey } from './pairs';
 import { type RowFacts, factsOf, groupChanges } from './rows';
 import type { CompareOptions } from './signature';
+import { matched, orderChanges } from './order';
 import { spaceAsModel, viewChanges } from './viewdiff';
 
 /** 통째로 옮겨진 만큼 */
@@ -264,8 +265,8 @@ function wholeOf(spaces: readonly SpaceChanges[]): Whole | null {
   return first?.whole && more.every((s) => same(first.whole!, s.whole)) ? first.whole : null;
 }
 
-/** 모형과, 이름이 같은 배치들을 견준다. sheets를 주면 모형은 테두리마다 견준다(797차) */
-export async function compareSpaces(before: CadDocument, after: CadDocument, options: CompareOptions, sheets?: SheetSides | null): Promise<{ spaces: SpaceChanges[]; added: string[]; removed: string[]; sheets?: SheetTally }> {
+/** 모형과, 이름이 같은 배치들을 견준다. sheets를 주면 모형은 테두리마다 견준다(797차). order면 그리는 차례만 바뀐 것도 말한다(808차): 쓴 파일을 확인하는 셈은 보지 않는다 */
+export async function compareSpaces(before: CadDocument, after: CadDocument, options: CompareOptions, sheets?: SheetSides | null, order = false): Promise<{ spaces: SpaceChanges[]; added: string[]; removed: string[]; sheets?: SheetTally }> {
   const old = new Map(papers(before).map((l) => [tableKey(l.name), l]));
   const now = papers(after);
   const split = sheets ? await compareSheets(before, after, options, sheets) : null;
@@ -283,6 +284,9 @@ export async function compareSpaces(before: CadDocument, after: CadDocument, opt
     s.list.push(...viewChanges(before, was, after, l, 10 ** -options.tolerance, whole));
     spaces.push(s);
   }
+  if (order)
+    for (const s of spaces)
+      if (!s.whole) s.list.push(...orderChanges(s.docs?.before ?? spaceAsModel(before, s.key.before), s.docs?.after ?? spaceAsModel(after, s.key.after), matched(s.result), hiddenLayers(after, before)));
   return { spaces, added, removed: [...old.values()].map((l) => l.name), ...(split ? { sheets: split.tally } : {}) };
 }
 
@@ -290,7 +294,7 @@ export async function compareSpaces(before: CadDocument, after: CadDocument, opt
 const told = (s: SpaceChanges): Whole | null => (s.sheet && s.whole && isShift(s.whole.motion) ? null : s.whole);
 
 export async function diffDrawings(before: CadDocument, after: CadDocument, options: CompareOptions, sides?: SheetSides | null): Promise<DrawingDiff> {
-  const { spaces, added, removed, sheets } = await compareSpaces(before, after, options, sides);
+  const { spaces, added, removed, sheets } = await compareSpaces(before, after, options, sides, true);
   const full = options.text && options.hatch && options.props === 127;
   const all = { ...options, text: true, hatch: true, props: 127 };
   const unseen =

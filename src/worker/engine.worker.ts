@@ -382,7 +382,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         break;
       }
       case 'revise': {
-        const { id, before, after, job, dry, names, maps } = msg;
+        const { id, before, after, job, dry, see, names, maps } = msg;
         const none = { clouds: [], skipped: {}, unseen: 0, whole: false, tables: [], behind: false, titles: [], past: { clouds: 0, tags: 0, held: 0 }, units: null };
         // 다시 읽어 견줄 바이트를 남긴다
         const bytes = new Uint8Array(after.data.slice(0));
@@ -417,7 +417,9 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const done = { ...own, ...(links && (links.before.length || links.after.length) ? { links } : {}) };
         const to = sameFormatAs(source)!;
         if (dry || !ops.length) {
-          post({ type: 'revised', id, data: null, report: report(done) });
+          // 구름은 화면이 얹는다: 참조를 풀어 놓은 사본에는 들지 않는다
+          const pictures = see ? (await import('../edit/revise/picture')).picturesOf(views?.after ?? now, done.clouds.map((c) => c.place), drawSpace) : null;
+          post({ type: 'revised', id, data: null, report: report({ ...done, ...(pictures ? { pictures } : {}) }) }, pictures ? [...new Set(pictures.flatMap((p) => p.parts.map((x) => x.lines.buffer as ArrayBuffer)))] : []);
           break;
         }
         await columnFonts(now, to.version);

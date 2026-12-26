@@ -458,10 +458,10 @@ export class EngineClient {
     return this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what }, bytesOf(before, after));
   }
 
-  /** 뒤 도면에 개정을 표시한다(806차 — protocol.ts revise). dry면 무엇을 할지만 */
-  revise(before: DrawingFile, after: DrawingFile, job: ReviseJob, names: Record<string, string>, dry: boolean, onProgress?: (stage: string, f: number) => void): Promise<{ data: ArrayBuffer | null; report: ReviseReport }> {
+  /** 뒤 도면에 개정을 표시한다(806차 — protocol.ts revise). dry면 무엇을 할지만, see면 두를 자리의 그림도 */
+  revise(before: DrawingFile, after: DrawingFile, job: ReviseJob, names: Record<string, string>, dry: boolean, onProgress?: (stage: string, f: number) => void, see = false): Promise<{ data: ArrayBuffer | null; report: ReviseReport }> {
     const id = this.nextId++;
-    return this.request(id, { onProgress }, { type: 'revise', id, before, after, job, names, dry, ...mapsNow() }, bytesOf(before, after));
+    return this.request(id, { onProgress }, { type: 'revise', id, before, after, job, names, dry, ...(see ? { see } : {}), ...mapsNow() }, bytesOf(before, after));
   }
 
   /** 두 파일을 견주어 바뀐 공간마다 종이에 놓을 그림을 받는다. 두 파일이 똑같으면 빈 목록 */

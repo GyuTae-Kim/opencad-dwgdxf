@@ -16,6 +16,8 @@ const moved = (c: Change): boolean => c.details.every((d) => (d.kind === 'move' 
 export function groupKey(c: Change): string {
   if (c.bunch >= 0 && moved(c)) return `m${c.bunch}`;
   if (c.kinds.length === 1 && c.kinds[0] === 'block' && c.after?.type === 'INSERT') return `b${c.details.map((d) => `${d.label} ${text(d.from)} ${text(d.to)}`).join()} ${c.after.block}`;
+  // 같은 쪽으로 간 것끼리(808차): 해치 오백 개를 뒤로 보낸 것이 오백 줄이 되지 않게
+  if (c.kinds[0] === 'order') return `o${c.details[0]?.label}`;
   return '';
 }
 
@@ -75,7 +77,7 @@ export function factsOf(of: readonly Change[], before: CadDocument, after: CadDo
     motion: c.motion,
     n: of.length,
     types: [...types].sort((x, y) => y[1] - x[1] || (rank.get(x[0]) ?? 99) - (rank.get(y[0]) ?? 99)),
-    own: of.length > 1 && c.motion ? '' : ownName(e, c.after ? after : before),
+    own: of.length > 1 && (c.motion || c.kinds[0] === 'order') ? '' : ownName(e, c.after ? after : before),
     layer: of.every((x) => (x.after ?? x.before)!.layer === e.layer) ? e.layer : '',
   };
 }

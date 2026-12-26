@@ -205,6 +205,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/plandim-ui.ts': 1,
       'src/app/pointset-ui.ts': 1,
       'src/app/runqty-ui.ts': 1,
+      // 808차: 기호 세기 판의 결과
+      'src/app/symbolcount-ui.ts': 1,
       // 805차: 지반 판의 결과
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

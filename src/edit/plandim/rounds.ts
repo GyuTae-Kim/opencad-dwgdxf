@@ -22,6 +22,14 @@ export interface Round {
   out: 1 | -1;
   /** 이어진 차례대로. 온 동그라미면 빈 목록 */
   arcs: Arc[];
+  /** 이 면을 그린 호들: 치수를 이을 객체(808차) */
+  own: readonly Drawn[];
+}
+/** 면을 그린 호 하나와 그 객체까지의 핸들들(맨 위부터) */
+export interface Drawn {
+  a0: number;
+  a1: number;
+  on: readonly string[] | null;
 }
 const TAU = Math.PI * 2;
 /** 벽 두께와 개구부의 한도, 한자리로 보는 거리와 어긋난 면의 거리(mm). walls.ts와 같다 */
@@ -34,17 +42,18 @@ interface Piece {
   r: number;
   a0: number;
   a1: number;
+  on: readonly string[] | null;
 }
 /** 굽은 선이 동그라미의 한 토막이면 반시계의 두 각도. 타원과 스플라인이면 null */
-function pieceOf({ c, r, a, b, pts, full }: Bend, mm: number): Piece | null {
+function pieceOf({ c, r, a, b, pts, full, on: of = null }: Bend, mm: number): Piece | null {
   if (!(r > 0) || pts.some((p) => Math.abs(dist(p, c) - r) * mm > 1 + 1e-3 * r * mm)) return null;
-  if (full) return { c, r, a0: 0, a1: TAU };
+  if (full) return { c, r, a0: 0, a1: TAU, on: of };
   const at = (p: Vec2): number => Math.atan2(p.y - c.y, p.x - c.x);
   const [s, e, m] = [at(a), at(b), at(pts[pts.length >> 1]!)];
   // 아주 얕은 호는 두 점으로만 펴진다: 그때는 짧은 쪽이다
   const ccw = pts.length > 2 ? turn(m - s) <= turn(e - s) : turn(e - s) < Math.PI;
   const a0 = turn(ccw ? s : e);
-  return { c, r, a0, a1: a0 + turn(ccw ? e - s : s - e) };
+  return { c, r, a0, a1: a0 + turn(ccw ? e - s : s - e), on: of };
 }
 
 /** 동그라미의 한 토막인지: 타원과 스플라인은 반지름이 하나가 아니다 */
@@ -73,7 +82,7 @@ function shareOf(list: readonly { a0: number; a1: number }[], lo: number, hi: nu
 /** 가운데가 같은 호들로 그린 벽 하나. faces = 바깥(반지름이 큰 것)부터의 면마다 이어진 벽과 개구부 */
 export interface CurvedWall {
   c: Vec2;
-  faces: { r: number; long: Arc; chains: Arc[][] }[];
+  faces: { r: number; long: Arc; chains: Arc[][]; own: readonly Drawn[] }[];
 }
 
 /** 굽은 벽들. bends = 벽의 도면층에서 굽은 벽으로 본 것, panes = 그 밖의 굽은 선(창의 유리), mm = 도면 단위 하나의 mm */
@@ -96,7 +105,7 @@ export function curvedWalls(bends: readonly Bend[], panes: readonly Bend[], mm: 
     for (const f of wall) used.add(f);
     const low = wall.at(-1)!.r;
     const own = glass.filter((g) => dist(g.c, big.c) * mm < 50 && g.r * mm > low * mm - 60 && g.r * mm < big.r * mm + 60);
-    return [{ c: big.c, faces: wall.map((f) => ({ r: f.r, long: { ...f.list.reduce((m, x) => (x.a1 - x.a0 > m.a1 - m.a0 ? x : m)), open: false }, chains: chainsOf(f, wall.filter((x) => x !== f), own, mm) })) }];
+    return [{ c: big.c, faces: wall.map((f) => ({ r: f.r, long: { ...f.list.reduce((m, x) => (x.a1 - x.a0 > m.a1 - m.a0 ? x : m)), open: false }, chains: chainsOf(f, wall.filter((x) => x !== f), own, mm), own: f.own })) }];
   });
 }
 
@@ -146,6 +155,6 @@ export function roundsOf(walls: readonly CurvedWall[], inside: (p: Vec2) => bool
     const at = (r: number, a: number): Vec2 => on(c, r, a);
     const m = (big.long.a0 + big.long.a1) / 2;
     const face = inside(at(big.r + 100 / mm, m)) && small.r * mm > 200 && !inside(at(small.r - 100 / mm, m)) ? small : big;
-    return face.chains.map((arcs) => ({ c, r: face.r, out: face === big ? (1 as const) : (-1 as const), arcs }));
+    return face.chains.map((arcs) => ({ c, r: face.r, out: face === big ? (1 as const) : (-1 as const), arcs, own: face.own }));
   });
 }

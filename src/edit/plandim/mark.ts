@@ -2,6 +2,7 @@
  * 평면 치수(PLANDIM — 802차)가 도면에 넣은 치수의 표지와, 그 뒤 사람이 고쳤는지 보는 셈. 확장 자료에 어느 줄의 것인지, 어느 평면의 것인지, 넣을 때의 모습을 적는다: 저장하고 다시 열어도 알아본다.
  *  - 벽을 고치면 이은 치수가 따라 움직인다. 이은 점이 벽의 그 자리에 그대로 있으면 사람이 고친 것이 아니다
  *  - 글 · 스타일 · 도면층 · 치수선의 자리 · 글의 자리를 바꿨거나, 잰 점을 벽이 아닌 데로 옮겼으면 사람이 고친 것이다. 그런 치수는 다시 맞출 때 건드리지 않는다
+ *  - 굽은 벽의 반지름과 호의 길이도 같다(808차). 벽의 반지름이 바뀌면 줄은 벽에서 그만큼 떨어진 채 따라간다
  */
 import type { CadDocument, DimensionEntity, Entity, Vec2, XData } from '../../core/model';
 import { assocKeys, dimAssocOf, resolveRef } from '../dim/assoc';
@@ -25,7 +26,9 @@ function lookOf(d: DimensionEntity): string {
   const more = Object.entries(d.overrides ?? {}).filter(([k]) => k !== '40').sort(([a], [b]) => Number(a) - Number(b));
   return JSON.stringify([d.text, d.dimStyle, d.layer, d.dimType & 128, +d.rotation.toFixed(6), +d.obliqueAngle.toFixed(6), +d.textRotation.toFixed(6), d.color ?? 0, d.flipArrow1 ?? 0, d.flipArrow2 ?? 0, more]);
 }
-const spotsOf = (d: DimensionEntity): number[] => [d.defPoint2.x, d.defPoint2.y, d.defPoint3.x, d.defPoint3.y, level(d, d.defPoint), d.textMid.x, d.textMid.y];
+/** 반지름이나 호의 길이인지 */
+const curved = (d: DimensionEntity): boolean => d.subtype === 'ARC_DIMENSION' || (!d.subtype && (d.dimType & 7) === 4);
+const spotsOf = (d: DimensionEntity): number[] => [d.defPoint2.x, d.defPoint2.y, d.defPoint3.x, d.defPoint3.y, level(d, d.defPoint), d.textMid.x, d.textMid.y, ...(curved(d) ? [d.defPoint.x, d.defPoint.y, d.defPoint4.x, d.defPoint4.y] : [])];
 
 export function planMark(d: DimensionEntity, m: PlanMark): XData {
   // 확장 자료의 글 하나는 255자까지다
@@ -52,11 +55,46 @@ export function readPlanMark(doc: CadDocument, d: DimensionEntity): ReadMark | n
   if (words.length < 3 || nums.length < 11) return null;
   const [slot, gaps, look] = words as [string, string, string];
   const was = nums.slice(4);
+  const own = { slot, gaps, rect: nums.slice(0, 4) as PlanMark['rect'] };
+  if (curved(d)) {
+    // 807차에 넣은 것에는 가운데가 적혀 있지 않고 벽에 이어져 있지도 않다
+    const r = was.length >= 11 ? wentRound(doc, d, was) : { hand: moved(doc, d, was), went: null };
+    return { ...own, ...r, hand: r.hand || look !== printOf(lookOf(d)) };
+  }
   const long = (ax: number, ay: number, bx: number, by: number): number => Math.abs((bx - ax) * Math.cos(d.rotation) + (by - ay) * Math.sin(d.rotation));
   const [now, then] = [long(d.defPoint2.x, d.defPoint2.y, d.defPoint3.x, d.defPoint3.y), long(was[0]!, was[1]!, was[2]!, was[3]!)];
   const tol = 1e-6 * Math.max(1, now, then) + 1e-11 * Math.max(Math.abs(was[0]!), Math.abs(was[1]!));
-  return { slot, gaps, rect: nums.slice(0, 4) as PlanMark['rect'], hand: look !== printOf(lookOf(d)) || moved(doc, d, was), went: Math.abs(now - then) > tol ? 'size' : Math.hypot(d.defPoint2.x - was[0]!, d.defPoint2.y - was[1]!) > tol ? 'move' : null };
+  return { ...own, hand: look !== printOf(lookOf(d)) || moved(doc, d, was), went: Math.abs(now - then) > tol ? 'size' : Math.hypot(d.defPoint2.x - was[0]!, d.defPoint2.y - was[1]!) > tol ? 'move' : null };
 }
+
+/** 굽은 벽의 치수: 재는 점은 벽의 그 자리에, 줄은 벽에서 그만큼 떨어져, 글은 제자리나 벽이 간 만큼 */
+function wentRound(doc: CadDocument, d: DimensionEntity, was: readonly number[]): Pick<ReadMark, 'hand' | 'went'> {
+  const at = (i: number): Vec2 => ({ x: was[i]!, y: was[i + 1]! });
+  const then = { defPoint2: at(0), defPoint3: at(2), defPoint: at(7), defPoint4: at(9) };
+  const arc = d.subtype === 'ARC_DIMENSION';
+  const far = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
+  /** 가운데, 벽 위의 점, 줄 위의 점 */
+  const of = (p: Record<keyof typeof then, Vec2>): [Vec2, Vec2, Vec2] => (arc ? [p.defPoint4, p.defPoint2, p.defPoint] : [p.defPoint, p.defPoint4, p.defPoint4]);
+  const [[c0, p0, l0], [c1, p1, l1]] = [of(then), of(d)];
+  const tol = 1e-6 * Math.max(1, far(c0, p0)) + 1e-11 * Math.max(Math.abs(p0.x), Math.abs(p0.y));
+  const refs = dimAssocOf(doc, d)?.data.refs;
+  const now = (h: string): Entity | undefined => doc.entityIndex.get(h);
+  let went = false;
+  const loose = assocKeys(d).some((k, i) => {
+    const p = d[k!];
+    if (far(p, then[k!]) <= tol) return false;
+    went = true;
+    const r = refs?.[i];
+    const q = r && resolveRef({ doc, get: now, before: now }, r, p);
+    return !q || far(q, p) > Math.max(tol, 1e-6);
+  });
+  const off = (c: Vec2, p: Vec2, l: Vec2): number => far(l, c) - far(p, c);
+  const text = { x: d.textMid.x - was[5]!, y: d.textMid.y - was[6]! };
+  const placed = !(d.dimType & 128) || [{ x: 0, y: 0 }, { x: c1.x - c0.x, y: c1.y - c0.y }].some((m) => far(text, m) <= tol);
+  return { hand: loose || !placed || Math.abs(off(c0, p0, l0) - off(c1, p1, l1)) > tol, went: !went ? null : Math.abs(d.measurement - (arc ? sweep(then.defPoint2, then.defPoint3, c0) : far(c0, p0))) > tol ? 'size' : 'move' };
+}
+/** 반시계로 잰 호의 길이 */
+const sweep = (a: Vec2, b: Vec2, c: Vec2): number => ((t) => (t < 0 ? t + 2 * Math.PI : t))(Math.atan2(b.y - c.y, b.x - c.x) - Math.atan2(a.y - c.y, a.x - c.x)) * Math.hypot(a.x - c.x, a.y - c.y);
 
 function moved(doc: CadDocument, d: DimensionEntity, was: readonly number[]): boolean {
   const [ax, ay, bx, by, line, tx, ty] = was as [number, number, number, number, number, number, number];

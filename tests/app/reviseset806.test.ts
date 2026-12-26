@@ -24,11 +24,11 @@ vi.mock('../../src/app/engine', async (orig) => ({
   EngineClient: class {
     cancel = (): boolean => true;
     needs = async (): Promise<object> => ({ refs: [] });
-    async revise(_: object, after: { name: string; refs?: { files: { name: string }[] } }, job: ReviseJob, _names: object, dry: boolean): Promise<{ data: ArrayBuffer | null; report: ReviseReport }> {
+    async revise(_: object, after: { name: string; refs?: { files: { name: string }[] } }, job: ReviseJob, _names: object, dry: boolean, _step?: object, see = false): Promise<{ data: ArrayBuffer | null; report: ReviseReport }> {
       asked.push({ after: after.name, job: structuredClone(job), dry, refs: after.refs?.files.map((f) => f.name) ?? [] });
       const one = after.name === '평면.dwg';
-      const clouds = one ? [1, 2, 3].map((i) => ({ id: `m#${i}`, place: i < 3 ? '배치 1' : '', n: 1, rows: [facts(i < 3 ? 'text' : 'del', '방')], ...(job.drop.includes(`m#${i}`) ? { dropped: true } : {}) })) : [];
-      const report = { source: { format: 'dwg', version: 'AC1032', binary: false }, wrote: null, warnings: [], same: false, clouds, skipped: one ? { dim: 2, layer: 1 } : {}, unseen: one ? 1 : 0, whole: false, tables: one ? [{ place: '배치 1', form: 'attrib', no: '3', date: '2026.12.26', lost: ['by'] }] : [], behind: false, titles: one ? [{ place: '배치 1', before: '2', after: '3' }] : [], past: { clouds: 0, tags: 0, held: 0 }, units: null, ...(one && !after.refs ? { links: { before: [], after: [{ key: '배경', name: '배경', path: '배경.dwg', overlay: false, placed: true }] } } : {}) } as unknown as ReviseReport;
+      const clouds = one ? [1, 2, 3].map((i) => ({ id: `m#${i}`, place: i < 3 ? '배치 1' : '', n: 1, at: [[20 * i, 0], [20 * i + 10, 0], [20 * i + 10, 10], [20 * i, 10]], rows: [facts(i < 3 ? 'text' : 'del', '방')], ...(job.drop.includes(`m#${i}`) ? { dropped: true } : {}) })) : [];
+      const report = { source: { format: 'dwg', version: 'AC1032', binary: false }, wrote: null, warnings: [], same: false, clouds, skipped: one ? { dim: 2, layer: 1 } : {}, unseen: one ? 1 : 0, whole: false, tables: one ? [{ place: '배치 1', form: 'attrib', no: '3', date: '2026.12.26', lost: ['by'] }] : [], behind: false, titles: one ? [{ place: '배치 1', before: '2', after: '3' }] : [], past: { clouds: 0, tags: 0, held: 0 }, units: null, ...(see ? { pictures: ['배치 1', ''].map((place) => ({ place, parts: [{ lines: new Float32Array([0, 0, 100, 0, 100, 0, 100, 50]), to: [1, 0, 0, 1, 0, 0], clip: null }] })) } : {}), ...(one && !after.refs ? { links: { before: [], after: [{ key: '배경', name: '배경', path: '배경.dwg', overlay: false, placed: true }] } } : {}) } as unknown as ReviseReport;
       return { data: dry || !one ? null : new ArrayBuffer(4), report };
     }
   },
@@ -91,6 +91,18 @@ it('짝마다 미리 보고, 구름을 빼고 합치고, 도면마다의 내용�
   ]);
   // 놓인 데가 다른 구름과는 합치지 않는다
   expect([...row.querySelectorAll('.rv-cloud')].map((x) => x.querySelectorAll('button').length)).toEqual([1, 0, 0]);
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  // 두를 자리를 그림에서 본다: 배치마다 하나이고, 구름을 누르면 빼거나 도로 두른다. 빼도 그림은 그대로다
+  button('그림으로 보기').click();
+  await idle();
+  const marks = (): string[] => [...row.querySelectorAll('.rv-pic polygon')].map((p) => (p.hasAttribute('data-off') ? '뺌' : '두름'));
+  expect([[...row.querySelectorAll('.rv-tools option')].map((o) => o.textContent), marks()]).toEqual([['배치 1', '모형'], ['두름', '두름']]);
+  row.querySelector('.rv-pic polygon')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  expect([marks(), row.querySelector<HTMLInputElement>('.rv-cloud input')!.checked]).toEqual([['뺌', '두름'], false]);
+  row.querySelector('.rv-pic polygon')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  button('3번 구름을 그림에서 보기').click();
+  expect([row.querySelector<HTMLSelectElement>('.rv-tools select')!.value, marks(), row.querySelector('.rv-pic text')!.textContent]).toEqual(['1', ['두름'], '3']);
+  canvas.mockRestore();
   row.querySelectorAll<HTMLInputElement>('.rv-cloud input')[2]!.click();
   expect(states()[2]).toBe('구름 3 · 개정 3 (할 일을 바꿈)');
   expect(button('1번 구름을 아래 것과 합치기')).toBeUndefined();

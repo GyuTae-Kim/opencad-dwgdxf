@@ -17,6 +17,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { withoutComments } from '../srctext';
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -93,7 +94,7 @@ const SEL_OK = /^(?:[\w\s.#>+~*,=\-[\]"']|::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))
 function tsRules(): Rule[] {
   const out: Rule[] = [];
   for (const [file, text] of SRC) {
-    const t = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    const t = withoutComments(text);
     for (const m of t.matchAll(/([^{};`]+)\{([^{}`]*)\}/g)) {
       const head = m[1]!.trim().replace(/\s+/g, ' ');
       if (!head || !SEL_OK.test(head)) continue;

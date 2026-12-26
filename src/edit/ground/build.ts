@@ -4,7 +4,7 @@
  *  - 꺾이는 선의 귀 가운데 높이가 없는 것은 1 cm 안의 점에서, 없으면 같은 선의 앞뒤 귀 사이에서 고르게. 두 귀의 높이도 알 수 없는 선은 쓰지 않고 말한다
  *  - 꺾이는 선끼리 만나면 거기에 점을 둔다. 두 선의 높이가 다르면 말하고 가운데로
  *  - 길쭉한 바깥 세모: 바깥 변이 한계보다 길면 바깥에서부터 벗긴다. 꺾이는 선에서 멈춘다
- *  - 튀는 점: 둘레 점들의 가운뎃값과의 차가, 온 지반의 보통 차보다 훨씬 크고 둘레의 모든 점보다 높거나 낮은 것. 0이거나, 10 · 100 · 1000으로 나누면 맞는 정수는(소수점을 빠뜨린 것) 둘레의 모든 점보다 높지 않아도 말한다. 저절로 빼지 않는다
+ *  - 튀는 점: 둘레 점들의 가운뎃값과의 차가, 온 지반의 보통 차보다 훨씬 크고 둘레의 모든 점보다 높거나 낮은 것. 가파른 땅에서는 둘레 너머의 면을 이은 높이에서 멀리 떨어진 것(808차). 0이거나, 10 · 100 · 1000으로 나누면 맞는 정수는(소수점을 빠뜨린 것) 둘레의 모든 점보다 높지 않아도 말한다. 저절로 빼지 않는다
  *    둘레 너머의 면들을 그대로 이으면 그 높이가 되는 것(능선 · 봉우리 · 골, 정말 높이가 0인 땅)은 튀는 점이 아니다(807차)
  */
 import { type Facet, type P2, planeOf, zAt } from './soup';
@@ -192,16 +192,30 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
    * 가장자리에는 잔잔한 세모가 없을 수 있어, 그때는 함께 튀는 점(rest)이 든 것만 뺀다
    */
   const shaped = (i: number, d: number, rest: ReadonlySet<number>): boolean => {
+    const own = strides(i, rest);
+    return own.length > 0 && 2 * own.filter((v) => Math.abs(v) <= 0.3 * d).length >= own.length;
+  };
+  /** 그 면들을 이은 높이보다 적힌 높이가 얼마나 높은지 */
+  const strides = (i: number, rest: ReadonlySet<number>): number[] => {
     const beyond = fans[i]!.flatMap((e) => ((f) => (f < 0 ? [] : [[f, next(f), next(next(f))].map((k) => tin.tri[k]!)]))(tin.twin[next(e)]!));
     const calm = beyond.filter((t) => t.every((j) => !flagged.has(j) && (off(j)?.d ?? Infinity) <= Math.max(8 * usual, 1)));
     const seen = calm.length ? calm : beyond.filter((t) => !t.some((j) => flagged.has(j) || rest.has(j)));
-    const fit = seen.filter((t) => Math.abs(zAt(planeOf(...(t.map((k) => ({ x: x[k]!, y: y[k]!, z: z[k]! })) as [Spot3, Spot3, Spot3])), { x: x[i]!, y: y[i]! }) - z[i]!) <= 0.3 * d).length;
-    return seen.length > 0 && 2 * fit >= seen.length;
+    return seen.flatMap((t) => ((v) => (Number.isFinite(v) ? [v] : []))(z[i]! - zAt(planeOf(...(t.map((k) => ({ x: x[k]!, y: y[k]!, z: z[k]! })) as [Spot3, Spot3, Spot3])), { x: x[i]!, y: y[i]! })));
   };
+  const none: ReadonlySet<number> = new Set();
+  /** 이은 높이들의 넷 가운데 셋이 이만큼 넘게 한쪽으로 떨어져 있다. 꺾인 땅에서는 한두 면이 엉뚱한 데를 가리킨다 */
+  const leap = (i: number): number => ((l) => (l.length > 1 ? Math.max(l[l.length >> 2]!, -l[l.length - 1 - (l.length >> 2)]!, 0) : 0))(strides(i, none).sort((a, b) => a - b));
+  /** 온 지반에서 면이 꺾이는 보통의 크기. 점이 많으면 고르게 4천 곳에서만 잰다 */
+  const step = Math.ceil(z.length / 4000);
+  const bend = middle(Array.from({ length: Math.ceil(z.length / step) }, (_, i) => leap(i * step)));
   const list = (): { i: number; near: number; d: number; by: number | null }[] => {
     const all = Array.from(z, (_, i) => i).flatMap((i) => {
       const o = flagged.has(i) ? null : off(i);
-      if (!o || !(o.d > Math.max(8 * usual, 1))) return [];
+      if (!o) return [];
+      // 가파른 땅에서는 이웃과의 차가 본디 크다(808차): 둘레의 모든 점보다 높거나 낮고, 둘레 너머의 면을 이어도 그 높이의 곁에 오지 않으면 튀는 점이다
+      const lone = !(o.d > Math.max(20 * usual, 3) && o.least > 0.7) && o.all && o.half > 0.4 && o.d > Math.max(2 * usual, 3) && leap(i) > Math.max(10 * bend, 3, 0.4 * o.d);
+      if (lone) return [{ i, near: o.near, d: o.d, by: why(i, o.near), told: true }];
+      if (!(o.d > Math.max(8 * usual, 1))) return [];
       const by = why(i, o.near);
       const told = by !== null && by > 0 && whole(i);
       return told || by === 0 || (o.all && (o.least > 0.7 || (o.half > 0.4 && o.d > Math.max(20 * usual, 3)))) ? [{ i, near: o.near, d: o.d, by, told }] : [];

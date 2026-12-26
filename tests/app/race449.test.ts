@@ -167,7 +167,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 803차 하나(POINTSET의 조각): 위와 같다. 점과 객체를 묻는 사이 다른 도면으로 갔으면 넣지 않는다
   // 804차 하나(RUNQTY의 조각): 위와 같다
   // 805차 하나(TERRAIN의 조각): 위와 같다. 점과 객체를 묻는 사이 다른 도면으로 갔으면 고르거나 넣지 않는다
-  'src/app/commands.ts': 10,
+  // 808차 하나(SYMBOLCOUNT의 조각): 위와 같다. 기호를 찾는 사이 다른 도면의 판으로 바꿨으면 그리지 않는다(아래 막는 꼴)
+  'src/app/commands.ts': 11,
   // 805차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 파일을 읽는 사이 판을 닫거나 바꿨으면 쓰지 않는다(아래 막는 꼴)
   'src/app/terrain-ui.ts': 3,
   // 805차 하나: 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴)
@@ -183,6 +184,12 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/runqty-ui.ts': 2,
   // 806차 하나: 모은 표의 자리를 묻는 사이 다른 도면으로 갔거나 그만두었으면 넣지 않는다
   'src/app/runset-ui.ts': 1,
+  // 808차 여섯: 모형의 그림을 받거나 기호를 찾거나 블록으로 바꾸는 조각을 받는 사이 — 다른 도면으로 갔으면 판을 열지 않고, 다른 판이면 그리지 않는다(아래 막는 꼴)
+  'src/app/symbolcount-ui.ts': 6,
+  // 808차 다섯: 표의 말을 정하고 다시 찾는 사이 — 자리를 찍은 뒤 다른 도면이면 넣지 않는다(아래 막는 꼴)
+  'src/app/symbolcount.ts': 5,
+  // 808차 둘: 여러 도면의 기호를 세는 차례 — 멈춘 뒤에 온 결과는 적지 않는다(아래 막는 꼴)
+  'src/app/symbolset.ts': 2,
   // 804차 셋: 표의 말을 정하는 사이 — 자리를 찍은 뒤에는 도면을 다시 읽고, 다른 도면이면 넣지 않는다(아래 막는 꼴)
   'src/app/runqty.ts': 3,
   // 798차: 근거의 PDF 조각(창이 열려 있는 동안 — 멈추면 내지 않는다). 다섯은 방 다시 재기와 넣은 표의 말 — 그 사이 도면을 닫거나 바꿨으면 넣지 않는다(아래 막는 꼴)
@@ -316,6 +323,10 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/terrain-draw.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return none;/, '지반 — 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않음(805)'],
   ['src/app/runqty-ui.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '배관 · 배선 수량 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(804)'],
   ['src/app/runqty.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length \? this\.texts\(word\) : null;/, '배관 · 배선 수량 — 자리를 묻는 사이 다른 도면으로 갔으면 표를 넣지 않음(804)'],
+  ['src/app/symbolcount-ui.ts', /if \(!live\(\)\) return;/, '기호 세기 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(808)'],
+  ['src/app/symbolcount-ui.ts', /const done = await going;\n {4}if \(this\.set !== set\) return false;/, '기호 세기 — 찾는 사이 닫거나 다른 도면의 판으로 바꿨으면 그리지 않음(808)'],
+  ['src/app/symbolcount.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.seen\.length \? this\.texts\(word\) : null;/, '기호 세기 — 자리를 묻는 사이 다른 도면으로 갔으면 표를 넣지 않음(808)'],
+  ['src/app/symbolset.ts', /if \(!live\(\)\) return;/, '여러 도면의 기호 — 멈춘 뒤에 온 결과는 적지 않음(808)'],
   ['src/app/basis-ui.ts', /await b\.load\(\);\n {2}\}\n {2}if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '근거를 낼 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않음(798)'],
   ['src/app/basis.ts', /if \(app\.active !== st\) return \{ n: 0/, '표의 말을 정하는 사이 닫은 도면에는 근거를 넣지 않음(798)'],
   ['src/app/compare-session.ts', /if \(this\.closed\) return;\n {6}\[this\.current/, '비교할 공간 바꾸기 — 준비하는 사이 닫은 비교는 셈하지 않음(797)'],
@@ -364,7 +375,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 273(72파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 287(75파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -384,7 +395,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 273 || Object.keys(seen).length !== 72) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 273·72)`);
+    if (total !== 287 || Object.keys(seen).length !== 75) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 287·75)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;
