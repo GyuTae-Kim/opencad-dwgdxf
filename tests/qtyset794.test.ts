@@ -263,6 +263,19 @@ describe('길이 · 넓이 · 문자(794차)', () => {
   });
 });
 
+it('세는 규칙을 파일의 글로 주고받는다: 목록을 비워도 남고, 모르는 칸과 뒤에 생긴 갈래는 처음 값이며, 이 앱이 낸 것이 아니면 따르지 않는다(799차)', async () => {
+  const set = new QtySet({ cancel: () => true } as never);
+  const first = set.setup();
+  const wanted = { type: 'opencad-qtyset', version: 1, what: ['block', 'text'], rules: { hidden: true, paper: false, legend: false, array: false, nested: true, drawn: true, scaled: true }, xref: 'placed', split: ['TYPE'], apart: true, filter: 'SD*', words: '방화문', whole: false };
+  expect(set.use(JSON.parse(JSON.stringify(wanted)))).toBe(true);
+  set.clear();
+  expect(set.setup()).toEqual(wanted);
+  expect([null, [], 'x', {}, { ...wanted, type: 'x' }, { ...wanted, what: 1 }].map((v) => set.use(v))).toEqual(Array(6).fill(false));
+  expect(set.setup()).toEqual(wanted);
+  expect(set.use({ type: 'opencad-qtyset', what: ['block', '새 것'], rules: { array: 'x', 새갈래: true }, xref: 1, split: [1], words: 3 })).toBe(true);
+  expect(set.setup()).toEqual(first);
+});
+
 it('도면 목록표: 배치마다의 표제란을 번호의 차례로 모으고, 칸은 짐작하거나 고른다(794차)', async () => {
   const sheet = (list: Record<string, string>[]) => {
     const d = drawing();

@@ -110,7 +110,7 @@ it('점검 · 도면 목록표 · 보낼 묶음이 글로 적은 표제란을 �
   const list = new SheetList({ files: all.map((f) => ({ ...f, facts: { titles: f.rows } })) as never, twinOf: () => null });
   expect([list.rows().map((r) => [r.values.number, r.values.name, r.values.scale]), list.drawn(), list.blocks()]).toEqual([[['A-101', '1층 평면도', '1/100'], ['A-101', '2층 평면도', '1/100'], ['A-103', '3층 평면도', '1/50']], 3, ['*TITLE*']]);
 
-  const check = new CheckSet({ check: async (name) => readFacts(all.find((f) => f.file.name === name)!.sheets.doc), cancel: () => false });
+  const check = new CheckSet({ check: async (name: string) => readFacts(all.find((f) => f.file.name === name)!.sheets.doc), cancel: () => false } as never);
   check.on.clear();
   for (const k of ['number', 'blank', 'odd'] as const) check.on.add(k);
   check.add(all.map((f) => f.file), []);

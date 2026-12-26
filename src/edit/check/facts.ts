@@ -1,6 +1,6 @@
 /**
  * 도면 하나에서 내보내기 전에 볼 것들을 읽는다(여러 도면 점검 CHECKSET — 793차). 워커에서 돌고, 고치지 않는다. 다른 도면과 견주어야 아는 것(도면 번호, 찾지 못한 참조,
- * 표준에 없는 도면층)은 app/checkset.ts가 이 결과를 모아 정한다.
+ * 표준에 없는 도면층)은 app/checkset.ts가 이 결과를 모아 정한다. 어떻게 고칠 수 있는지(799차 — remedy.ts)도 함께 적어, 고치기 전에 앞뒤를 보일 수 있게 한다.
  *
  * AutoCAD의 Batch Standards Checker와 CHECKSTANDARDS는 도면층 · 선종류 · 문자와 치수 스타일을 표준 파일과 견줄 뿐이다. 여기의 것은 모두 정한 것이다.
  *  - 꺼지거나 동결한 도면층의 것은 보지 않고 몇 개인지만 센다. 외부 참조 안은 그 파일을 넣어야 본다
@@ -11,7 +11,6 @@ import type { AttribEntity, CadDocument, DimensionEntity, Entity, InsertEntity, 
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../../core/units';
 import { layoutViewports, paperInfo } from '../../app/paperinfo';
-import { identity } from '../../geom/matrix';
 import { isShxFont } from '../../text/layout';
 import { replaceStacks } from '../../text/stack';
 import { slotLines } from '../annot/textslots';
@@ -22,16 +21,17 @@ import { type Box, boxValid } from '../compare/sets';
 import { type DimKindName, dimKindName, formatAngleValue, formatLinearValue, measureScale, showsMeasure } from '../dim/format';
 import { measureVars } from '../dim/vars';
 import { planView } from '../dim/viewlink';
-import { blockDisplayName } from '../extract';
 import { dimGeomMeasurement } from '../geom/dimmeasure';
 import { type Affine, affMul } from '../geom/math';
-import { entityBounds, insertionPoint } from '../geom/query';
-import { isShown, placeOf } from '../nested';
+import { entityBounds } from '../geom/query';
+import { isShown } from '../nested';
 import { isLayoutBlock } from '../session';
-import { Twins } from '../twins';
 import { insideViewport, vpScale } from '../viewtools/vpsync';
 import { placeBox, placementMatrix } from '../viewtools/xcompare';
 import { type Actual, judge } from './dimtext';
+import { dropPlan, twinGroups } from './doubles';
+import type { Hold, LayerLook } from './looks';
+import { type DimRemedy, annoGaps, dimRemedy, layerLooks, unusedOf } from './remedy';
 import { ModelViews } from './viewed';
 
 /** 도면에서의 자리 */
@@ -54,6 +54,28 @@ export interface DimFact extends Spot {
   /** 실제 값과 적힌 글 */
   real: string;
   written: string;
+  /** 치수의 핸들. 블록 안의 치수면 handles의 것과 다르다 */
+  at: string;
+  /** 도면층 */
+  on: string;
+  fix: DimRemedy | { hold: Hold };
+}
+/** 똑같이 겹쳐 그린 것들. handles = 묶음마다 첫째를 뺀 것 */
+export interface TwinFact extends Spot {
+  on: string;
+  /** 지워도 되는 것과, 그대로 둘 것의 까닭 */
+  drop: string[];
+  hold: Hold[];
+}
+/** 주석 축척이 제 축척과 다른 뷰포트 */
+export interface AnnoFact extends Spot {
+  on: string;
+  from: string;
+  /** 맞출 축척의 이름. 목록에 없으면 빈 글 */
+  to: string;
+  /** 뷰포트의 축척(분모) */
+  scale: number;
+  hold?: Hold;
 }
 export interface TitleFact {
   row: TitleRow;
@@ -62,6 +84,8 @@ export interface TitleFact {
   at: Box[];
 }
 export interface ViewFact extends Spot {
+  /** 도면층 */
+  on: string;
   locked: boolean;
   /** 보이는 것이 없음. 알 수 없으면 null */
   empty: boolean | null;
@@ -78,9 +102,13 @@ export interface RefFact extends Spot {
 export interface LayerFact extends Spot {
   name: string;
   n: number;
+  /** 든 객체들의 지문: 하나라도 들고 나면 달라진다 */
+  sum?: string;
 }
 
 export interface DrawingFacts {
+  /** 파일의 지문($FINGERPRINTGUID): 고쳐 저장해도 그대로다. 없으면 빈 글 */
+  id: string;
   dims: DimFact[];
   /** 글을 손으로 적은 치수의 수와, 그 가운데 수가 없어 견주지 못한 것 */
   typed: number;
@@ -92,14 +120,24 @@ export interface DrawingFacts {
   /** 플롯 영역이 「배치」가 아니라 용지 밖을 보지 않은 배치의 이름 */
   loose: string[];
   /** 앞의 것과 꼭 같은 객체들, 도면층마다 */
-  twins: (Spot & { on: string })[];
-  /** 도면층 0에 그린 객체의 수, 공간마다 */
+  twins: TwinFact[];
+  /** 도면층 0과 Defpoints에 그린 객체의 수, 공간마다 */
   zero: LayerFact[];
+  defp: LayerFact[];
   /** 도면에 있는 도면층들. 0 · Defpoints · 외부 참조의 것은 뺀다 */
   layers: LayerFact[];
   refs: RefFact[];
   /** 글자에 쓴 SHX 글꼴 파일(소문자) */
   fonts: string[];
+  /** 그 가운데 큰 글꼴로 쓴 것 */
+  big: string[];
+  /** 도면층들의 정의와 상태. 0과 Defpoints도 든다 */
+  looks: LayerLook[];
+  /** 객체가 없는 도면층과 쓰지 않는 블록의 이름 */
+  unused: { layers: string[]; /** 그 블록을 지워야 비는 도면층 */ inner: string[]; blocks: string[] };
+  annos: AnnoFact[];
+  /** 도면 단위($INSUNITS) */
+  unit: number;
   /** 꺼지거나 동결한 도면층에 있어 보지 않은 객체 */
   hidden: number;
 }
@@ -172,7 +210,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   /** 블록 안의 객체의 자리 */
   const inner = (home: Home, block: string, list: readonly Entity[]): Spot => ({ space: home.space, place: home.place, handles: [home.top], boxes: list.flatMap((e) => ((b) => (b ? [placeBox(b, home.m)] : []))(boxOf(e))), block });
 
-  const facts: DrawingFacts = { dims: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], layers: [], refs: [], fonts: [], hidden };
+  const facts: DrawingFacts = { id: fileMark(doc), dims: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
 
   // --- 치수 -------------------------------------------------------------------
   const readDim = (d: DimensionEntity, vps: readonly ViewportEntity[], spot: () => Spot): void => {
@@ -183,7 +221,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     const a = actualOf(doc, d, vps);
     const verdict = a ? judge(slotLines(replaceStacks(d.text, (up, low, k) => (k === '^' ? `\u27e6${up}\u00a6${low}\u27e7` : ` ${up}/${low}`)), 'dim'), a.actual) : 'mute';
     if (verdict === 'mute') facts.mute++;
-    if (verdict === 'off') facts.dims.push({ ...spot(), real: a!.text(written), written: written.replace(/\s*\n\s*/g, ' ').trim() });
+    if (verdict === 'off') facts.dims.push({ ...spot(), real: a!.text(written), written: written.replace(/\s*\n\s*/g, ' ').trim(), at: d.handle, on: d.layer, fix: dimRemedy(doc, d, a!) });
   };
   for (const space of spaces) for (const e of shown.get(space)!) if (e.type === 'DIMENSION') readDim(e, views.get(space) ?? [], () => spotOf(space, [e]));
   for (const [key, home] of homes) {
@@ -228,12 +266,14 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
       facts.views.push({
         ...spotOf(space, [v]),
         boxes: [rectOf(v)],
+        on: v.layer,
         locked: !!(v.flags & 0x4000),
         empty: ((s) => (s === null ? null : !s))(model.shows(v)),
         // 단위를 적지 않은 도면은 m로 그렸을 수도 있다
         scales: flat ? mms.flatMap((mm) => [unit.mm / (k * mm), ...(unit.given ? [] : [1000 / (k * mm)])]) : [],
       });
     }
+    for (const g of annoGaps(doc, space, vps.filter((v) => list.has(v)))) facts.annos.push({ ...spotOf(space, [g.vp]), boxes: [rectOf(g.vp)], on: g.vp.layer, from: g.from, to: g.to?.name ?? '', scale: unit.mm / (vpScale(g.vp) * paper.mmPerUnit), ...(g.hold ? { hold: g.hold } : {}) });
     if (!onPaper(layout)) {
       // 플롯 영역이 범위면 그린 것이 모두 나온다
       if (layout.plot.plotType !== 1) facts.loose.push(layout.name);
@@ -267,15 +307,21 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   const where = new Map<string, Map<string, number>>();
   for (const space of spaces) {
     const list = shown.get(space)!;
+    const groups = twinGroups(doc, list);
+    const plan = dropPlan(doc, space, groups);
+    const extra = new Set(groups.flatMap((g) => g.slice(1)));
     const same = new Map<string, Entity[]>();
-    for (const e of twinsIn(doc, list)) {
+    for (const e of list) {
+      if (!extra.has(e)) continue;
       const had = same.get(e.layer);
       if (had) had.push(e);
       else same.set(e.layer, [e]);
     }
-    for (const [on, es] of same) facts.twins.push({ ...spotOf(space, es), on });
-    const zero = list.filter((e) => tableKey(e.layer) === '0');
-    if (zero.length) facts.zero.push({ name: '0', n: zero.length, space, place: placeOf(space), handles: [], boxes: [], layer: '0' });
+    for (const [on, es] of same) facts.twins.push({ ...spotOf(space, es), on, drop: plan.drop.flatMap((e) => (e.layer === on ? [e.handle] : [])), hold: plan.hold.flatMap((x) => (x.e.layer === on ? [x.why] : [])) });
+    for (const [key, to] of [['0', facts.zero], [DEFPOINTS, facts.defp]] as const) {
+      const own = list.filter((e) => tableKey(e.layer) === key);
+      if (own.length) to.push({ name: own[0]!.layer, n: own.length, space, place: placeOf(space), handles: [], boxes: [], layer: own[0]!.layer, sum: sumOf(own.map((e) => e.handle)) });
+    }
     for (const e of doc.blocks.get(space)!.entities) {
       if (mains.has(e)) continue;
       const key = tableKey(e.layer);
@@ -314,7 +360,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     const file = fileName(path);
     facts.refs.push({ ...first((e) => e.type === 'INSERT' && tableKey(e.block) === key), kind: 'xref', path, file: /\.[a-z]{3}$/.test(file) ? file : `${file}.dwg` });
   }
-  facts.fonts = shxFonts(doc, [...spaces.flatMap((s) => shown.get(s)!), ...[...homes.keys()].flatMap((k) => doc.blocks.get(k)!.entities)]);
+  [facts.fonts, facts.big] = shxFonts(doc, [...spaces.flatMap((s) => shown.get(s)!), ...[...homes.keys()].flatMap((k) => doc.blocks.get(k)!.entities)]);
   return facts;
 }
 
@@ -330,7 +376,7 @@ function drawingMm(doc: CadDocument): { mm: number; given: boolean } {
 const n = (v: number | string | undefined, d: number): number => ((x) => (v !== undefined && v !== '' && Number.isFinite(x) ? x : d))(Number(v));
 
 /** 치수의 실제 값과, 그것을 적는 글. 잴 수 없으면 null */
-export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly ViewportEntity[]): { actual: Actual; text: (written: string) => string } | null {
+export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly ViewportEntity[]): { actual: Actual; text: (written: string) => string; /** 치수가 저절로 보이는 값 */ value: number; /** 정의점으로 잰 것 */ measured: boolean } | null {
   const kind: DimKindName = dimKindName(d);
   const r = measureVars(doc, d);
   const stored = Number.isFinite(d.measurement) ? d.measurement : NaN;
@@ -349,7 +395,7 @@ export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly Vie
     const own = unit === 2 ? [(rad * 200) / Math.PI] : unit === 3 ? [rad] : [];
     // 도 · 분 · 초로 적는 각의 자릿수는 1 ~ 2가 분, 3부터 초다
     const steps = unit === 1 ? Math.log10(dec <= 0 ? 1 : dec <= 2 ? 60 : 3600) : dec;
-    return { actual: { kind: 'angle', values: [deg, ...own], mm: [], dec: steps, fraction: false, inches: false, round: 0, metric: false }, text: say(dec, (x) => formatAngleValue(rad, { unit, dec: x, zin: 2, dsep: 46 }).replace('\\U+00B0', '\u00b0')) };
+    return { actual: { kind: 'angle', values: [deg, ...own], mm: [], dec: steps, fraction: false, inches: false, round: 0, metric: false }, value: deg, measured: Number.isFinite(g), text: say(dec, (x) => formatAngleValue(rad, { unit, dec: x, zin: 2, dsep: 46 }).replace('\\U+00B0', '\u00b0')) };
   }
   const v = Number.isFinite(g) ? g * measureScale(r, kind) : stored;
   if (!Number.isFinite(v)) return null;
@@ -383,50 +429,25 @@ export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly Vie
     ...(n(r.DIMALT, 0) ? { alt: { value: values[0]! * n(r.DIMALTF, 25.4), dec: n(r.DIMALTD, 2) } } : {}),
   };
   const mark = kind === 'radius' ? 'R' : kind === 'diameter' ? '\u2205' : '';
-  return { actual, text: say(dec, (x) => mark + formatLinearValue(values[0]!, { unit: lunit === 6 ? 2 : lunit, dec: x, zin: lunit === 3 || lunit === 4 ? 0 : 8, dsep: 46, frac: 2, tfac: 1 })) };
+  return { actual, value: v, measured: Number.isFinite(g), text: say(dec, (x) => mark + formatLinearValue(values[0]!, { unit: lunit === 6 ? 2 : lunit, dec: x, zin: lunit === 3 || lunit === 4 ? 0 : 8, dsep: 46, frac: 2, tfac: 1 })) };
 }
 
-/** 앞의 것과 꼭 같은 객체들: 종류 · 도면층 · 색 · 선종류 · 선가중치와 모양이 같은 것. AutoCAD의 OVERKILL이 처음 설정으로 지우는 것과 같은 뜻이다 */
-function twinsIn(doc: CadDocument, list: readonly Entity[]): Entity[] {
-  const seen = new Twins();
-  const m = identity();
-  const id = seen.keep(m);
-  const out: Entity[] = [];
-  /** 모양의 길이 없는 것(글 · 치수 …)은 모든 값이 같은지 본다. 먼저 자리로 나눠 견줄 것을 줄인다 */
-  const rest = new Map<string, Entity[]>();
-  for (const e of list) {
-    if (e.type === 'VIEWPORT') continue;
-    const look = `${e.type}|${tableKey(e.layer)}|${e.color.aci}:${e.color.rgb ?? ''}|${tableKey(e.linetype)}|${e.lineweight}`;
-    const more = e.type === 'INSERT' ? `|${tableKey(blockDisplayName(doc, e))}|${e.rowCount}:${e.columnCount}:${e.rowSpacing}:${e.columnSpacing}|${e.attribs.map((a) => `${a.tag}=${a.text}`).join('\n')}` : e.type === 'HATCH' ? `|${e.solid ? 'SOLID' : `${e.patternName}:${e.patternScale}:${e.patternAngle}`}` : '';
-    const def = e.type === 'INSERT' ? doc.blocks.get(tableKey(e.block)) : undefined;
-    const at = def ? placeOf(e as InsertEntity, def, m) : m;
-    const had = seen.had(look + more, e, at, def ? seen.keep(at) : id, 0);
-    if (had) out.push(e);
-    if (had !== null) continue;
-    const p = insertionPoint(e);
-    const key = `${look}|${p ? `${p.x},${p.y}` : ''}`;
-    const like = rest.get(key);
-    if (!like) rest.set(key, [e]);
-    else if (like.some((x) => bare(x) === bare(e))) out.push(e);
-    else like.push(e);
-  }
-  return out;
-}
-
-/** 저마다 다른 이름표를 뺀 모든 값 */
-const OWN = new Set(['handle', 'owner', 'xdict', 'reactors', 'xdata', 'dwgRaw', 'dxfRaw', 'graphics', 'block']);
-const bare = (e: Entity): string => JSON.stringify(e, (k, v: unknown) => (OWN.has(k) ? undefined : ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
+/** 핸들들의 지문(차례와 상관없이) */
+const sumOf = (list: readonly string[]): string => ((h) => `${list.length}:${h[0]!.toString(36)}.${h[1]!.toString(36)}`)([...list].sort().reduce(([a, b], x) => [...x].reduce(([p, q], c) => [Math.imul(p! ^ c.charCodeAt(0), 0x01000193) >>> 0, (Math.imul(q!, 31) + c.charCodeAt(0)) >>> 0], [a! ^ 7, b! + 1]), [0x811c9dc5, 17]));
+/** 파일의 지문. 비었거나 0뿐이면 없는 것이다 */
+const fileMark = (doc: CadDocument): string => ((v) => (typeof v === 'string' && /[1-9A-F]/i.test(v) ? v.trim().toUpperCase() : ''))(doc.header.get('$FINGERPRINTGUID'));
 
 /** 글자에 쓴 SHX 글꼴. 쓰지 않는 스타일의 것은 뺀다 */
-function shxFonts(doc: CadDocument, list: readonly Entity[]): string[] {
+function shxFonts(doc: CadDocument, list: readonly Entity[]): [string[], string[]] {
   const styles = new Set<string>();
   const out = new Set<string>();
-  const add = (name: string | undefined): void => {
-    const f = name && fileName(name);
-    if (f && isShxFont(f)) out.add(f.endsWith('.shx') ? f : `${f}.shx`);
+  const big = new Set<string>();
+  const add = (name: string | undefined, to = out): void => {
+    const f = shxFile(name);
+    if (f) to.add(f);
   };
   const inline = (s: string | undefined): void => {
-    for (const m of s?.matchAll(/\\F([^|;]+)/g) ?? []) for (const f of m[1]!.split(',')) add(f);
+    for (const m of s?.matchAll(/\\F([^|;]+)/g) ?? []) m[1]!.split(',').forEach((f, i) => (add(f), i && add(f, big)));
   };
   for (const e of list) {
     if (e.type === 'TEXT' || e.type === 'MTEXT') styles.add(tableKey(e.style));
@@ -439,6 +460,9 @@ function shxFonts(doc: CadDocument, list: readonly Entity[]): string[] {
     if (!s) continue;
     if (!s.fontFamily) add(s.font);
     add(s.bigFont);
+    add(s.bigFont, big);
   }
-  return [...out].sort();
+  return [[...out].sort(), [...big].sort()];
 }
+/** SHX 글꼴 파일의 이름(소문자). SHX가 아니면 빈 글 */
+export const shxFile = (name: string | undefined): string => ((f) => (f && isShxFont(f) ? (f.endsWith('.shx') ? f : `${f}.shx`) : ''))(name && fileName(name));

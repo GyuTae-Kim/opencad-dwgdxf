@@ -21,6 +21,7 @@ import { uiFill, uiText } from './i18n-text';
 import { type QtyFile, type QtyRow, QtySet, RULES, RULE_ORDER, WHATS, WHAT_ORDER, cellText, droppedText, formText, noteText, pathOf, qtySheet, qtyTable, rowName, unitOf } from './qtyset';
 import { UNIT_CHOICES } from './rooms';
 import { quickSave } from './save';
+import { NOT_KEPT, prefJson, prefSet } from './prefstore';
 import { GUESSED, ROLES, ROLE_ORDER, type Role, SheetList } from './sheetlist';
 import { middleTextHeight, placeTable } from './sheettable';
 import { dialog, formatBytes, guardKeys, h, parseDecimal } from './ui/dom';
@@ -40,6 +41,7 @@ const STYLE = `
 .bt .qs-xref .bt-cell{flex-basis:340px}
 .qs-rules{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 .bt .qs-whats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.qs details .bt-bar{margin:8px 0 4px}
 .qs-tags{display:flex;flex-wrap:wrap;gap:0 14px;max-height:8em;overflow-y:auto}
 .qs-scroll{max-height:min(440px,50vh);overflow:auto;overscroll-behavior:contain;border:1px solid var(--border-soft);border-radius:4px;scroll-padding:62px 8px 8px 236px}
 .qs-table{border-collapse:separate;border-spacing:0;font-size:12.5px}
@@ -82,11 +84,14 @@ interface Desk {
   relang?: () => void;
 }
 const desks = new WeakMap<App, Desk>();
+/** 세는 규칙(799차). 다음에 열어도 같은 것으로 센다 */
+const KEPT = 'opencad.qtyset';
 
 function deskOf(app: App): Desk {
   let d = desks.get(app);
   if (!d) {
     const set = new QtySet(new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href));
+    set.use(prefJson(KEPT));
     d = { set, list: new SheetList(set), view: 'qty', into: 0, space: '', placing: null, opened: new WeakMap() };
     desks.set(app, d);
     const desk = d;
@@ -174,8 +179,12 @@ export function openQtySet(app: App): void {
   const status = h('div', { class: 'bt-status', role: 'status' });
   const alert = h('div', { class: 'bt-alert', role: 'alert' });
   const button = (label: string, run: () => void, primary = false): HTMLButtonElement => h('button', { type: 'button', class: `btn ${primary ? 'primary' : ''}`, onclick: run }, label) as HTMLButtonElement;
-  /** 고르기를 바꾸어 다시 묶은 뒤 */
-  const again = (): void => {
+  const keep = (): void => {
+    if (!prefSet(KEPT, JSON.stringify(set.setup()))) alert.textContent = NOT_KEPT;
+  };
+  /** 고르기를 바꾸어 다시 묶은 뒤. rule = 도면이 아니라 세는 규칙을 바꿨다 */
+  const again = (rule = false): void => {
+    if (rule) keep();
     set.gather();
     if (!set.running && set.files.some((f) => f.facts) && d.view === 'qty') status.textContent = `${set.rows.length}줄`;
   };
@@ -262,7 +271,7 @@ export function openQtySet(app: App): void {
     const input = h('input', { type: 'checkbox' }) as HTMLInputElement;
     input.addEventListener('change', () => {
       change(input.checked);
-      again();
+      again(true);
     });
     return { el: h('label', { class: 'bt-check' }, input, h('span', own ? { translate: 'no' } : {}, label)), paint: () => void (input.checked = on()) };
   };
@@ -280,7 +289,7 @@ export function openQtySet(app: App): void {
     const input = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }) as HTMLInputElement;
     input.addEventListener('change', () => {
       change(input.value);
-      again();
+      again(true);
     });
     return { el: h('label', { class: 'bt-cell' }, h('span', {}, label), input), paint: () => void (document.activeElement !== input && (input.value = value())) };
   };
@@ -299,16 +308,37 @@ export function openQtySet(app: App): void {
   const apart = check('모양이나 크기가 다르면 줄을 나눔', () => set.apart, (on) => (set.apart = on));
   const xref = select('외부 참조', (v) => {
     set.xref = v as QtySet['xref'];
-    again();
+    again(true);
   });
   const tags = h('div', { class: 'qs-tags', role: 'group', 'aria-label': '속성 값마다 나누기' });
   const tagBox = h('div', {}, h('div', { class: 'bt-hint' }, '속성 값마다 나누기'), tags);
+  const setupInput = h('input', { type: 'file', hidden: true, accept: '.json,application/json' }) as HTMLInputElement;
+  setupInput.addEventListener('change', () => {
+    const file = setupInput.files?.[0];
+    setupInput.value = '';
+    if (!file) return;
+    void (async () => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await file.text());
+      } catch {
+        // 읽지 못하거나 JSON이 아닌 것은 아래에서 함께 말한다
+      }
+      const used = !set.running && set.use(raw);
+      alert.textContent = used ? '' : '세는 규칙 파일이 아닙니다.';
+      if (!used) return;
+      again(true);
+      status.textContent = '세는 규칙을 가져왔습니다.';
+    })();
+  });
+  const setupIn = button('규칙 가져오기…', () => setupInput.click());
+  const setupOut = button('규칙 내보내기', () => download(new Blob([JSON.stringify(set.setup(), null, 2)], { type: 'application/json' }), uiText('세는규칙.json')));
   const pickQty = h(
     'div',
     {},
     h('div', { class: 'bt-checks qs-whats', role: 'group', 'aria-label': '셀 것' }, ...whats.map((c) => c.el)),
     h('div', { class: 'qs-tools' }, filter.el, words.el, whole.el),
-    h('details', {}, h('summary', {}, '세는 규칙'), h('div', { class: 'bt-checks qs-rules', role: 'group', 'aria-label': '넣을 것' }, ...rules.map((c) => c.el), apart.el), h('div', { class: 'qs-tools qs-xref' }, xref.el), tagBox),
+    h('details', {}, h('summary', {}, '세는 규칙'), h('div', { class: 'bt-checks qs-rules', role: 'group', 'aria-label': '넣을 것' }, ...rules.map((c) => c.el), apart.el), h('div', { class: 'qs-tools qs-xref' }, xref.el), tagBox, h('div', { class: 'bt-bar' }, setupOut, setupIn, setupInput), h('p', { class: 'bt-hint' }, '셀 것과 세는 규칙은 이 브라우저에 남습니다.')),
   );
   const block = select('표제란 블록', (v) => {
     list.block = v;
@@ -460,7 +490,7 @@ export function openQtySet(app: App): void {
   function paintBar(): void {
     const on = set.running;
     const { files } = set;
-    addFiles.disabled = addFolder.disabled = on;
+    addFiles.disabled = addFolder.disabled = setupIn.disabled = on;
     clear.disabled = on || !files.length;
     start.disabled = !files.some((f) => f.state !== 'done');
     start.hidden = on;

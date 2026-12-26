@@ -19,8 +19,9 @@ import type { SheetWork } from '../edit/batch/sheetwork';
 import type { SheetSide, SheetSides } from '../edit/compare/diff';
 import type { TitleMap } from '../edit/batch/drawntitle';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
+import type { FixJob, FixLine } from '../edit/check/looks';
 import { sameFormatAs } from '../io/sameformat';
-import { applyOps } from '../edit/session';
+import { EditSession, applyOps } from '../edit/session';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
 import { withSavedTab } from '../io/savedtab';
 import { decodeWire, unpackOps } from './editwire';
@@ -311,10 +312,11 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const source = sourceOf(doc);
         const read = plainWarnings(doc.warnings);
         const sure = msg.sure ? await sureOf(doc) : null;
-        const changes = msg.edits ? await editTexts(doc, msg.edits, !msg.target, msg.maps) : [];
+        const fix = msg.edits?.fix && !sure?.refused ? await fixChecked(doc, msg.edits) : null;
+        const changes = fix ? fix.changes : msg.edits ? await editTexts(doc, msg.edits, !msg.target, msg.maps) : [];
         const xrefs = [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name);
-        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}) });
-        if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why))) {
+        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}), ...(fix ? { fixed: fix.lines } : {}) });
+        if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why) && !(fix && !fix.idle))) {
           post({ type: 'batched', id, data: null, report: report(null, [], sure?.refused) });
           break;
         }
@@ -323,7 +325,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'progress', id, stage: 'write', fraction: 0 });
         try {
           const r = await writeFile(doc, to.format, to.version, to.binary);
-          const refused = sure && (await sure.check(bytes, r, msg.name, changes, id));
+          const refused = sure && (await sure.check(bytes, r, msg.name, changes, id, fix ?? undefined));
           if (refused) post({ type: 'batched', id, data: null, report: report(null, r.warnings, refused) });
           else post({ type: 'batched', id, data: r.data, report: report(to, r.warnings) }, [r.data]);
         } catch (e) {
@@ -377,7 +379,8 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         }
         const { needsFonts, readFacts } = await import('../edit/check/facts');
         if (needsFonts(doc)) await drawingFonts(doc);
-        post({ type: 'checked', id, facts: readFacts(doc, drawSpace, msg.maps) });
+        const { refused } = await sureOf(doc);
+        post({ type: 'checked', id, facts: { ...readFacts(doc, drawSpace, msg.maps), source: sourceOf(doc), ...(refused ? { refused } : {}) } });
         break;
       }
       case 'takeoff': {
@@ -586,19 +589,19 @@ function linked(refs?: LinkedRefs) {
 const sourceOf = (doc: CadDocument) => ({ format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary }) as const;
 
 /** 고친 것 말고는 처음 파일과 같게 낼 수 있는지(792차). 읽은 것만으로 알 수 있는 까닭과, 쓴 파일을 다시 읽어 보는 셈 */
-async function sureOf(doc: CadDocument): Promise<{ refused?: Refusal; check: (first: Uint8Array, wrote: { data: ArrayBuffer; warnings: WriteWarning[] }, name: string, changes: readonly DrawingChange[], id: number) => Promise<Refusal | null> }> {
+async function sureOf(doc: CadDocument): Promise<{ refused?: Refusal; check: (first: Uint8Array, wrote: { data: ArrayBuffer; warnings: WriteWarning[] }, name: string, changes: readonly DrawingChange[], id: number, fixed?: { did: FixJob; locked: boolean }) => Promise<Refusal | null> }> {
   const { lostReading, samePlace } = await import('../edit/batch/titles');
   const lost = lostReading(doc);
   return {
     ...(lost.length ? { refused: { why: 'lost', lost: plainWarnings(lost) } } : samePlace(doc) ? {} : { refused: { why: 'version' } }),
-    async check(first, wrote, name, changes, id) {
+    async check(first, wrote, name, changes, id, fixed) {
       const { saveLosses } = await import('../app/saveloss');
       // 모양을 바꿔 쓴 것(R2000의 표를 그림 블록으로)은 처음 파일에서도 그랬을 수 있어, 아래에서 다시 읽어 가린다
       if (saveLosses(wrote.warnings).some((l) => !l.converted)) return { why: 'loss' };
       const { checkEdited } = await import('../edit/batch/check');
       const at = (fraction: number): void => post({ type: 'progress', id, stage: 'compare', fraction });
       const [before, after] = [readCadFile(first, name, { onProgress: (f) => at(f / 2) }), readCadFile(new Uint8Array(wrote.data), name, { onProgress: (f) => at(0.5 + f / 2) })];
-      const r = await checkEdited(before, after, changes);
+      const r = await checkEdited(before, after, changes, fixed);
       return r.extra.length || r.other || r.missed.length ? { why: 'differs', ...r } : null;
     },
   };
@@ -642,6 +645,14 @@ async function editTexts(doc: CadDocument, own: DrawingEdits, dry = false, maps?
   const edits = own.attribs.length ? (await import('../edit/batch/drawntitle')).withDrawn(doc, own, maps) : own;
   if (!dry && (edits.kinds.includes('table') || edits.cells?.some((c) => c.at.includes(',')))) await drawingFonts(doc, newLetters(edits));
   return editDrawing(doc, edits, text, dry);
+}
+
+/** 점검에서 고른 것을 고친다(799차). 치수의 글은 글 바꾸기로, 나머지는 그 뒤에 */
+async function fixChecked(doc: CadDocument, edits: DrawingEdits): Promise<{ changes: DrawingChange[]; lines: FixLine[]; did: FixJob; locked: boolean; idle: boolean }> {
+  const { fixChecks } = await import('../edit/check/fix');
+  const { idleJob } = await import('../edit/check/looks');
+  const { changes, lines, did } = fixChecks(doc, new EditSession(doc, () => {}), edits.fix!, text, { locked: edits.locked });
+  return { changes, lines, did, locked: edits.locked, idle: idleJob(did) };
 }
 
 /** 단 정보나 문자 틀이 든 MTEXT(R2018 꼴 — R2018 전으로 쓰면 단 객체로 나누고 틀을 폴리선으로 쓴다, io/mtextcols.ts·mtextframe.ts)가 있는지 */

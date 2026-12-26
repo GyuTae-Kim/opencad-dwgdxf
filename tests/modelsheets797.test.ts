@@ -14,6 +14,7 @@ import { fits } from '../src/edit/batch/titlewords';
 import { AS_FOUND, onPaper, paperText, shrunk } from '../src/edit/batch/sheetpaper';
 import { type SheetSide, pairSheets } from '../src/edit/compare/diff';
 import { readFacts } from '../src/edit/check/facts';
+import { createGroupOps, listGroups } from '../src/edit/util/groups';
 import { writeDwg } from '../src/io/dwg/index';
 import { readCadFile } from '../src/io/index';
 import type { FromWorker, ToWorker } from '../src/worker/protocol';
@@ -157,7 +158,9 @@ it('용지는 적힌 축척을, 없으면 글자의 크기를 따른다. 다른 
 });
 
 it('나눈 파일에는 그 도면의 것만 들고, 걸친 것은 그대로, 두 도면에 걸친 것은 둘 다에 든다. 다시 읽어 같을 때만 낸다', async () => {
-  const { at, doc } = drawing();
+  const { at, doc, d } = drawing();
+  // 그룹은 그 도면에 든 객체로 다시 묶는다. 하나만 남으면 묶지 않는다(799차)
+  for (const [name, ...h] of [['가구', at.room, at.table], ['걸침', at.room, at.both, at.b], ['하나만', at.room, at.b], ['상세', at.third, at.c]]) d.session.commit({ label: 'G', ops: createGroupOps(doc, name!, '', h as string[], () => d.session.newHandle())!.ops });
   const e = engine();
   const { docId } = await e.open('모음.dwg', bytes(doc));
   const found = await e.modelSheets(docId);
@@ -171,6 +174,7 @@ it('나눈 파일에는 그 도면의 것만 들고, 걸친 것은 그대로, �
   const view = got.vports.find((v) => v.name.toUpperCase() === '*ACTIVE')!;
   expect([[...got.blocks.values()].some((b) => b.name === '작은 표제란'), got.layers.has('안씀'), got.layers.get(tableKey('꺼짐'))!.off, Math.round(view.center.x), view.height > 59400]).toEqual([false, false, true, 42050, true]);
   const turned = readCadFile(new Uint8Array(third.data!), 'a.dxf');
+  expect([got, turned].map((x) => listGroups(x).map((g) => [g.name, ...g.group.entities]))).toEqual([[['가구', at.room, at.table], ['걸침', at.room, at.both]], [['상세', at.third, at.c]]]);
   // 90도 돌려 놓인 A3는 세로로 420이다
   expect([model(turned).map((x) => x.handle).sort(), turned.vports.find((v) => v.name.toUpperCase() === '*ACTIVE')!.height >= 420 * 30]).toEqual([[at.third, at.title, at.c].sort(), true]);
   // 고친 도면에서 찾아 둔 것은 쓰지 않는다

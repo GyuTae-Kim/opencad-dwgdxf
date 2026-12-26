@@ -5,6 +5,7 @@
  *  - 이웃한 도면이 변을 함께 쓰면 그 선은 두 도면에 다 넣는다. 제 변이 따로 있으면 이웃의 테두리는 넣지 않는다
  *  - 어느 테두리에도 들지 않는 것은 어느 도면에도 넣지 않고 몇 개인지 말한다
  *  - 새 도면의 좌표는 처음 그대로다. 쓰는 블록 · 도면층 · 스타일만 따라간다(WBLOCK과 같은 셈 — util/wblock.ts)
+ *  - 그룹은 그 도면에 든 객체만으로 다시 묶는다(799차). 두 도면에 걸친 그룹은 저마다의 객체로 묶고, 하나만 남으면 묶지 않는다
  *  - 새 도면의 모형 페이지 설정은 그 테두리를 창으로, 그 용지와 축척이다(798차): 열어서 바로 뽑을 수 있다. 돌려 놓은 도면에는 적지 않는다: 창은 화면의 가로세로에 나란한 네모뿐이다
  *  - 낸 파일은 다시 읽어 두 가지로 견준다: 담은 객체들이 처음과 같은지(packcheck.ts), 테두리 안의 그림이 처음 도면의 그 자리와 같은지(가리는 셈과 따로 셈한다)
  */
@@ -23,6 +24,7 @@ import { layoutDictionary } from '../layertools/clone';
 import { type Purged, purgeAll } from '../purge';
 import { seedAllocator } from '../refedit/workset';
 import { type EditOp, applyOps } from '../session';
+import { groupDictionary, listGroups } from '../util/groups';
 import { buildWblockDocument } from '../util/wblock';
 import type { CheckResult } from './check';
 import type { ModelSheet } from './modelsheets';
@@ -176,6 +178,7 @@ export interface Cut {
 export function cutSheet(doc: CadDocument, sheet: Pick<ModelSheet, 'corners' | 'w' | 'h' | 'turn' | 'paper' | 'per'>, keep: ReadonlySet<string>): Cut {
   const first = lightened(doc, keep);
   const { doc: out, entities, skipped } = buildWblockDocument(first, { kind: 'objects', handles: [...keep], base: { x: 0, y: 0 } });
+  regroup(doc, out);
   purgeAll(out);
   // 열면 그 도면이 보이게
   const active = out.vports.find((v) => v.name.toUpperCase() === '*ACTIVE');
@@ -195,6 +198,26 @@ export function cutSheet(doc: CadDocument, sheet: Pick<ModelSheet, 'corners' | '
   const purged = { layers: names(base.layers, out.layers), blocks: names(base.blocks, out.blocks), linetypes: names(base.linetypes, out.linetypes), textStyles: names(base.textStyles, out.textStyles), dimStyles: names(base.dimStyles, out.dimStyles) };
   return { setup, doc: out, first: base, purged, n: entities, skipped };
 }
+/** 처음 도면의 그룹을 새 도면에 든 객체로 다시 묶는다. WBLOCK(util/wblock.ts)은 그룹을 옮기지 않는다 */
+function regroup(from: CadDocument, to: CadDocument): void {
+  const dict = groupDictionary(to);
+  if (!dict) return;
+  for (const { name, handle, group } of listGroups(from)) {
+    const entities = group.entities.map(normalizeHandle).filter((h) => to.entityIndex.has(h));
+    if (!entities.length || (entities.length === 1 && group.entities.length > 1)) continue;
+    const after = { ...group, owner: dict.handle, reactors: [dict.handle], entities };
+    delete after.dwgRaw;
+    to.objects.set(normalizeHandle(handle), after);
+    dict.entries.set(name, handle);
+  }
+}
+/** 다시 읽은 파일에서 이름이나 묶인 객체가 다른 그룹의 수. 객체 구역이 없는 R12 DXF에는 그룹을 적을 데가 없다 */
+function groupGap(cut: CadDocument, made: CadDocument): number {
+  if (made.version === 'AC1009') return 0;
+  const told = (d: CadDocument): Set<string> => new Set(listGroups(d).map(({ name, group }) => `${name.toUpperCase()}\n${group.entities.map(normalizeHandle).sort().join()}`));
+  const [a, b] = [told(cut), told(made)];
+  return [...a].filter((x) => !b.has(x)).length + [...b].filter((x) => !a.has(x)).length;
+}
 /** 테두리를 창으로, 그 용지의 가운데에 그 축척으로. 플롯 스타일과 선가중치의 고르기는 처음 도면의 것이다 */
 function plotOf({ corners: [a, , c], paper: { key, w, h }, per }: Pick<ModelSheet, 'corners' | 'paper' | 'per'>, was: Layout['plot']): Layout['plot'] {
   return { ...was, pageSetupName: '', printerName: 'DWG To PDF.pc3', paperName: mediaName(key || `USER_${w}x${h}`, w, h), paperWidth: w, paperHeight: h, margins: [0, 0, 0, 0], plotOrigin: { x: 0, y: 0 }, windowMin: { x: a.x, y: a.y }, windowMax: { x: c.x, y: c.y }, plotType: 4, scaleNumerator: 1, scaleDenominator: per, paperUnits: 1, rotation: 0, standardScaleType: 16, flags: (was.flags & ~16) | 1024 | 4 };
@@ -213,7 +236,7 @@ export async function checkCut(cut: Cut, made: CadDocument, warnings: readonly W
   // 낮은 판으로 바꿔 쓴 종류가 있으면 그림도 달라진다
   const picture = saveLosses(warnings).length ? 0 : pictureGap(was, draw(made), sheet);
   const plot = plotGap(cut, made);
-  return { ...r, other: r.other + +!!plot, picture, setup: plot === false };
+  return { ...r, other: r.other + +!!plot + groupGap(cut.doc, made), picture, setup: plot === false };
 }
 
 // --- 그림 견주기 ----------------------------------------------------------------------

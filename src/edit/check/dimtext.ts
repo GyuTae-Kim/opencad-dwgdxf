@@ -169,6 +169,36 @@ function sums(s: string, list: readonly Token[]): Token[] {
   return out;
 }
 
+/** 앞뒤의 글을 뗀 것: 「R4900mm」 → [R, mm] */
+const around = (s: string): [string, string] => [/^[^\d.]*/.exec(s)![0].trim(), /[^\d.]*$/.exec(s)![0].trim()];
+
+/**
+ * 손으로 적은 글에서 값을 적은 자리(799차 — 글을 잰 값으로 되돌리기). shown = 치수가 저절로 보이는 글: 그 앞뒤에 붙는 것(R · Ø · 스타일의 접두와 접미)이 적힌 수의 앞뒤에도
+ * 있으면 함께 잡아, 바꾼 뒤 두 번 나오지 않게 한다. 수가 여럿이거나 하나도 없으면 null
+ */
+export function valueSpan(written: string, shown: string, a: Actual): [number, number] | null {
+  const s = plain(written);
+  const found = tokens(s, a).filter(([t]) => !/\u00b1\s*$/.test(s.slice(0, t!.from)) || !/\d/.test(s.slice(0, t!.from)))
+    // 「4-Ø20」 · 「2xR5」의 앞 수는 개수다
+    .filter(([t]) => !(Number.isInteger(t!.v) && t!.v < 100 && /^\s*[-x\u00d7]\s*(?:\u2205|[RD]\s*\d)/i.test(s.slice(t!.to))));
+  const all = found.filter(([t]) => (a.kind === 'angle' ? !t!.unit : !t!.degree));
+  if (found.length !== 1 || all.length !== 1) return null;
+  let { from, to } = all[0]![0]!;
+  // 식의 한 토막이면(「n x 5000」 · 「5000/2」) 값이 아니다
+  if (/^\s*(?:[x\u00d7](?![A-Za-z])|[*@/+])/i.test(s.slice(to)) || /(?:(?:^|[^A-Za-z])[x\u00d7]|[*@/])\s*$/i.test(s.slice(0, from))) return null;
+  const [pre, post] = around(plain(shown));
+  const letter = (c: string | undefined): boolean => !!c && /[A-Za-z가-힣]/.test(c);
+  const before = s.slice(0, from).trimEnd();
+  if (pre && before.toUpperCase().endsWith(pre.toUpperCase()) && !(letter(pre[0]) && letter(before[before.length - pre.length - 1]))) from = before.length - pre.length;
+  // 반지름과 지름의 기호는 R과 r, Ø와 D처럼 달리 적기도 한다
+  else if (a.kind !== 'length' && a.kind !== 'angle' && (before.endsWith('\u2205') || (/[RD]$/i.test(before) && !letter(before.at(-2))))) from = before.length - 1;
+  const after = s.slice(to);
+  const gap = after.length - after.trimStart().length;
+  if (post && after.trimStart().toUpperCase().startsWith(post.toUpperCase()) && !(letter(post.at(-1)) && letter(after[gap + post.length]))) to += gap + post.length;
+  // 같은 뜻의 글자로 바꾸며 자리가 밀렸으면 믿지 않는다
+  return s.length === written.length && plain(written.slice(from, to)) === s.slice(from, to) ? [from, to] : null;
+}
+
 /** 글 한 줄이 실제 값과 맞는지 */
 export function judge(written: string, a: Actual): Verdict {
   // 쌓은 두 수: 부호가 있으면 공차라 지우고, 없으면 그 사이를 뜻한다

@@ -13,6 +13,7 @@ import { newViewport } from '../src/edit/filecmds/layoutgeom';
 import { packBoxes } from '../src/render/displaylist';
 import { buildSpace } from '../src/render/build';
 import { TextEngine } from '../src/text/layout';
+import { NONE } from './nofacts';
 
 const L = (v: number, more: Partial<Actual> = {}): Actual => ({ kind: 'length', values: [v], mm: [v], dec: 0, fraction: false, inches: false, round: 0, metric: true, ...more });
 const inch = (v: number): Actual => L(v, { mm: [v * 25.4], dec: 4, fraction: true, inches: true, metric: false });
@@ -119,7 +120,6 @@ describe('도면 하나에서 읽는 것(793차)', () => {
   });
 });
 
-const NONE: DrawingFacts = { dims: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], layers: [], refs: [], fonts: [], hidden: 0 };
 const spot = (place: string, handle = 'A') => ({ space: '*PAPER_SPACE', place, handles: [handle], boxes: [{ minX: 0, minY: 0, maxX: 1, maxY: 1 }] });
 /** 표제란 하나가 든 도면 */
 const sheet = (vals: Record<string, string>, more: Partial<DrawingFacts> = {}): DrawingFacts => ({ ...NONE, titles: [{ row: { place: '배치1', inBlock: false, block: '도곽', handle: 'T', locked: false, cells: Object.entries(vals).map(([tag, value]) => ({ at: `T:${tag}`, tag, value })) }, spot: spot('배치1', 'T'), at: Object.keys(vals).map((_, i) => ({ minX: i, minY: 0, maxX: i + 1, maxY: 1 })) }], ...more });
@@ -153,7 +153,7 @@ describe('묶음으로 견주는 것(793차)', () => {
 
   it('겹친 번호 · 빈 칸 · 혼자 다른 값 · 축척 · 찾지 못한 파일을 두 값과 함께 말하고, 끈 갈래와 표준은 다시 읽지 않고 따른다', async () => {
     const base = { 도면번호: 'A-101', 공사명: '한빛 주택', 축척: '1/100', 개정: '' };
-    const views = [{ ...spot('배치1', 'V'), locked: true, empty: false, scales: [50] }];
+    const views = [{ ...spot('배치1', 'V'), on: '0', locked: true, empty: false, scales: [50] }];
     const refs = [{ ...spot('배치1'), kind: 'xref' as const, path: '..\\b.dwg', file: 'b.dwg' }, { ...spot('배치1'), kind: 'image' as const, path: '로고.png', file: '로고.png' }, { ...spot('배치1'), kind: 'xref' as const, path: '없음.dwg', file: '없음.dwg' }];
     const set = await checked(
       {
@@ -187,7 +187,7 @@ describe('묶음으로 견주는 것(793차)', () => {
     // 점검 설정을 파일의 글로 주고받는다(794차). 이 앱이 낸 것이 아니면 따르지 않는다
     const setup = JSON.parse(JSON.stringify({ type: 'opencad-checkset', version: 1, off: ['number', '뒤에 생긴 갈래'], standard: { name: '표준.dws', layers: ['벽체'] } }));
     expect([null, 3, [], {}, { ...setup, type: 'x' }, { ...setup, off: 1 }, { ...setup, standard: { name: 1 } }].map((v) => set.use(v))).toEqual(Array(7).fill(false));
-    expect([set.on.size, set.standard]).toEqual([13, null]);
+    expect([set.on.size, set.standard]).toEqual([17, null]);
     expect(set.use(setup)).toBe(true);
     expect(set.setup()).toEqual({ ...setup, off: ['number'] });
     expect(told(set, ['number', 'layer'])).toEqual(['a.dwg layer 도면층 임시 · 객체 2개']);
