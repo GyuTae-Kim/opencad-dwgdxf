@@ -623,12 +623,20 @@ function glazed(c: Course, courses: readonly Course[]): Gap[] {
 
 type From = readonly { gap: number; bad: boolean; wall: boolean }[];
 export const boundsOf = (list: readonly Edge[]): [number, number, number, number] => list.reduce<[number, number, number, number]>((b, { a, b: q }) => [Math.min(b[0], a.x, q.x), Math.min(b[1], a.y, q.y), Math.max(b[2], a.x, q.x), Math.max(b[3], a.y, q.y)], [Infinity, Infinity, -Infinity, -Infinity]);
+/** 꼭짓점을 그 변의 선 위로 내린 자리. SAME 안의 두 점은 하나로 합쳐지므로(나눠 그린 벽의 이음이 방의 귀 곁에 올 때), 합친 점을 그대로 쓰면 벽의 면이 그만큼 옮겨 간다(807차 검토: 7905를 7903으로 적었다) */
+function onLine(g: Graph, p: Graph['pieces'][number], v: number): Vec2 {
+  const [x, y, c] = [g.vx[v]!, g.vy[v]!, g.curves[p.curve]!];
+  if (c.kind !== 'line') return { x, y };
+  const u = minus(c.b, c.a);
+  const t = ((x - c.a.x) * u.x + (y - c.a.y) * u.y) / (u.x * u.x + u.y * u.y);
+  return { x: c.a.x + t * u.x, y: c.a.y + t * u.y };
+}
 /** 면을 도는 반모서리들을 변으로 */
 function edgesOf(g: Graph, of: From, walk: readonly number[]): Edge[] {
   return walk.map((h) => {
     const { gap, bad } = of[g.pieces[h >> 1]!.curve]!;
-    const [i, j] = [g.start(h), g.end(h)];
-    return { a: { x: g.vx[i]!, y: g.vy[i]! }, b: { x: g.vx[j]!, y: g.vy[j]! }, gap, bad };
+    const p = g.pieces[h >> 1]!;
+    return { a: onLine(g, p, g.start(h)), b: onLine(g, p, g.end(h)), gap, bad };
   });
 }
 /** 반모서리마다 한 번씩 돈 고리들 */
@@ -676,7 +684,7 @@ function bodiesOf(g: Graph, of: From, rings: readonly Edge[][]): { rims: Edge[][
     if (!p.alive) continue;
     const { gap, bad } = of[p.curve]!;
     const k = top(p.va);
-    const e = { a: { x: g.vx[p.va]!, y: g.vy[p.va]! }, b: { x: g.vx[p.vb]!, y: g.vy[p.vb]! }, gap, bad };
+    const e = { a: onLine(g, p, p.va), b: onLine(g, p, p.vb), gap, bad };
     const had = lumps.get(k);
     if (had) had.push(e);
     else lumps.set(k, [e]);

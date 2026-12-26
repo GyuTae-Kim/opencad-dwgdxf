@@ -68,6 +68,17 @@ it('ㄴ자 평면의 네 쪽에서 보이는 면의 귀와 끊긴 벽의 끝만 
   expect([rows(p).filter((r) => /top|bottom:open/.test(r)), p.view!.rooms]).toEqual([['bottom:open 0 2000 3500 6000 6900 8000 @-1000', 'top:all 0 8000 @7400', 'top:axis 0 100 5000 7900 8000 @7000'], []]);
 });
 
+it('바깥벽을 나눠 그린 이음이 방의 귀에서 3 mm 떨어져 있어도, 방과 건물의 폭은 벽의 면에서 잰다(807차 검토)', () => {
+  const d = new PlanDoc();
+  d.layer('벽');
+  // 네모마다 닫아 그린 벽. 위의 벽은 4,897에서, 아래의 벽은 3에서 만난다. 칸막이의 면은 4,700과 4,900
+  for (const [x0, y0, x1, y1] of [[0, 5800, 4897, 6000], [4897, 5800, 8000, 6000], [0, 0, 3, 200], [3, 0, 8000, 200], [0, 200, 200, 5800], [7800, 200, 8000, 5800], [4700, 200, 4900, 5800]] as const) d.path([x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]);
+  const { p } = plan(d);
+  const exact = (n: number): number => Math.round(n * 1000) / 1000;
+  expect(p.view!.rooms.map((r) => r.dims.map((a) => a.spots.map((s) => exact(a.flat ? s.p.x : s.p.y)).join('~')))).toEqual([['200~4700', '200~5800'], ['4900~7800', '200~5800']]);
+  expect(p.view!.drafts.filter((x) => /:all/.test(x.slot)).map((x) => exact(x.dim.measurement)).sort()).toEqual([6000, 6000, 8000, 8000]);
+});
+
 it('넣은 치수는 벽과 축에 이어지고 한 번에 되돌아간다. 사람이 먼저 넣은 치수는 다시 넣지 않고 그 줄에 맞춘다', () => {
   const d = new PlanDoc().house().axes();
   const mine = createLinearDimension(d.doc, { x: 0, y: 0, z: 0 }, { x: 2000, y: 0, z: 0 }, { x: 1000, y: -1800, z: 0 });
