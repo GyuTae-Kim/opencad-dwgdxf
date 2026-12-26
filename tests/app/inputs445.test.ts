@@ -53,6 +53,8 @@ const NO_KEYBOARD = new Set(['checkbox', 'radio', 'file', 'color', 'range']);
 
 /** 자동 대문자·자동 고침을 끈 자리(파일마다 — 둘은 늘 같은 수) */
 const OFF_SITES: Record<string, number> = {
+  // 803차: 점의 번호 · 설명 · 앞글자 · 좌표 · 도면층(표와 파일에 적은 그대로)
+  'app/pointset-ui.ts': 1,
   // 798차: 면적 산출 근거의 용도 · 층과 도면층 이름(표와 도면에 적은 그대로)
   'app/basis-ui.ts': 2,
   // 790차: 여러 도면 바꾸기의 찾을 문자 · 블록 이름 · 태그 · 새 값(도면에 친 그대로)
@@ -101,6 +103,8 @@ const INPUTMODE: Record<string, string[]> = {
   'app/roomset.ts': ['decimal'],
   // 802차: 치수 줄의 거리(용지의 mm, 양수)
   'app/plandim-ui.ts': ['decimal'],
+  // 803차: 자릿수 · 시작 번호 · 허용 차와 실제 좌표(음수도 있다: 숫자 자판에 빼기가 없는 기기에서는 글 자판으로 바꿔 친다)
+  'app/pointset-ui.ts': ['decimal', 'decimal', 'decimal'],
   'app/textedit/editor.ts': ['decimal', 'decimal'],
   'app/textedit/styledlg.ts': ['decimal', 'decimal'],
   'app/ui/colorpick.ts': ['numeric'],
@@ -356,7 +360,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
     expect(bad, report(bad)).toEqual([]);
   });
 
-  it('마) 소스 표 — 자판 칸 자리 72(802차 치수 줄의 거리, 801차 배치 한꺼번에 만들기의 글 칸, 800차 두 말 도면의 옮긴 글 · 용어집의 이름 · 사이의 글, 798차 근거의 용도 · 층과 도면층, 777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙, 792차 표제란 표의 칸 둘과 채울 값 · 찾을 문자, 794차 여러 도면 수량의 배율과 글 칸, 795차 보낼 묶음의 새 이름과 규칙)·자판 없는 칸 78(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기, 792차 표제란 고치기의 파일 고르기 둘과 고르는 네모 다섯, 793차 여러 도면 점검의 파일 고르기와 갈래의 네모, 794차 여러 도면 수량의 파일 고르기 · 도면 고르기 · 켜고 끄는 네모, 799차 여러 도면 점검의 고르는 네모 셋과 수량 규칙의 파일 고르기), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
+  it('마) 소스 표 — 자판 칸 자리 73(803차 점의 번호와 좌표의 글 칸, 802차 치수 줄의 거리, 801차 배치 한꺼번에 만들기의 글 칸, 800차 두 말 도면의 옮긴 글 · 용어집의 이름 · 사이의 글, 798차 근거의 용도 · 층과 도면층, 777차 방 이름, 778차 막을 틈·도면층 찾기, 787차 높이, 790차 여러 도면 바꾸기의 규칙, 792차 표제란 표의 칸 둘과 채울 값 · 찾을 문자, 794차 여러 도면 수량의 배율과 글 칸, 795차 보낼 묶음의 새 이름과 규칙)·자판 없는 칸 78(778차 켜고 끄는 네모 셋, 790차 파일 고르기·줄 고르기·켜고 끄는 네모, 791차 여러 도면 비교의 파일 고르기, 792차 표제란 고치기의 파일 고르기 둘과 고르는 네모 다섯, 793차 여러 도면 점검의 파일 고르기와 갈래의 네모, 794차 여러 도면 수량의 파일 고르기 · 도면 고르기 · 켜고 끄는 네모, 799차 여러 도면 점검의 고르는 네모 셋과 수량 규칙의 파일 고르기), 자동 대문자를 끈 자리마다 자동 고침도 끔, autocomplete·inputmode 토큰, spellcheck 까닭, 판단 거리 자리', () => {
     const bad: string[] = [];
     const all = sources();
     // 눈멀지 않음: src/app을 읽었다(238파일 — 445차)
@@ -383,7 +387,7 @@ describe('445차 입력 칸 꼴(WCAG 1.3.5·휴대폰 자판)', () => {
         }
         if (/h\('textarea'|createElement\('input'\)|contenteditable: 'true'/.test(l)) keys++;
       }
-    if (keys !== 72 || none !== 95) bad.push(`자판 칸 ${keys}(72)·자판 없는 칸 ${none}(95) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
+    if (keys !== 73 || none !== 97) bad.push(`자판 칸 ${keys}(73)·자판 없는 칸 ${none}(97) — 새 칸이면 값 갈래를 정해 표(CHANGELOG 445차)·OFF_SITES·INPUTMODE를 고친다`);
     // 속성 값 자리: 객체 열쇠(`이름: 값`)·속성 대입(`.이름 = 값`)·setAttribute('이름', 값) — 쉼표 꼴은 따옴표 닫힌 이름 바로 뒤만
     // (form 칸 줄의 `autocomplete: f.autocomplete, 'aria-label'`처럼 부른 쪽이 넘기는 값은 토큰이 아니다)
     const cap = per(/autocapitalize(?:'\s*,|\s*:)\s*'off'/);

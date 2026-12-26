@@ -76,9 +76,9 @@ it('넣은 치수는 벽과 축에 이어지고 한 번에 되돌아간다. 사�
   const p = open();
   expect([rows(p)[2], p.view!.drafts.filter((x) => x.state === 'same').map((x) => x.slot)]).toEqual(['bottom:open 0 2000 3500 6000 6900 8000 @-1800', ['bottom:open']]);
   const { add } = p.pending;
-  expect(p.put(ctx())).toEqual({ added: add, dropped: 0, held: 0 });
+  expect(p.put(ctx())).toEqual({ added: add, dropped: 0, held: 0, texts: 0 });
   const dims = dimsIn(d.doc);
-  expect([dims.length, dims.filter((x) => isAssociative(d.doc, x)).length, p.pending]).toEqual([add + 1, add, { add: 0, drop: 0 }]);
+  expect([dims.length, dims.filter((x) => isAssociative(d.doc, x)).length, p.pending]).toEqual([add + 1, add, { add: 0, drop: 0, text: 0 }]);
   st.session.undo();
   expect(dimsIn(d.doc).map((x) => x.handle)).toEqual([mine.handle]);
 });
@@ -97,19 +97,50 @@ it('도면을 고친 뒤에는 달라진 것만 바꾸고, 손으로 고친 치�
   const lines = d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e): e is LineEntity => e.type === 'LINE');
   commitResults(app, ctx(), [{ replace: lines.map(move).filter((e, i) => e.start.x !== lines[i]!.start.x || e.end.x !== lines[i]!.end.x) }], 'STRETCH', { quiet: true });
   const next = open();
-  expect([next.pending, values(next.view!.stale.map((h) => was.get(h)!))]).toEqual([{ add: 3, drop: 3 }, [1500, 2000, 2500]]);
+  expect([next.pending, values(next.view!.stale.map((h) => was.get(h)!))]).toEqual([{ add: 3, drop: 3, text: 0 }, [1500, 2000, 2500]]);
   next.put(ctx());
   const now = dimsIn(d.doc);
-  expect([now.filter((x) => was.get(x.handle) === x).length, values(now.filter((x) => !was.has(x.handle))), next.pending]).toEqual([was.size - 3, [1500, 2200, 2300], { add: 0, drop: 0 }]);
+  expect([now.filter((x) => was.get(x.handle) === x).length, values(now.filter((x) => !was.has(x.handle))), next.pending]).toEqual([was.size - 3, [1500, 2200, 2300], { add: 0, drop: 0, text: 0 }]);
   // 글을 고친 치수의 자리에서 창을 되돌려도 그대로 둔다
   const own = now.find((x) => Math.round(x.measurement) === 2300)!;
   commitResults(app, ctx(), [{ replace: [{ ...structuredClone(own), text: '<> 확인' }] }], 'EDIT', { quiet: true });
   const back = d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e): e is LineEntity => e.type === 'LINE').map((e) => ({ ...e, start: { ...e.start, x: [2300, 3800].includes(e.start.x) && e.start.y <= 200 && e.start.y >= 0 ? e.start.x - 300 : e.start.x }, end: { ...e.end, x: [2300, 3800].includes(e.end.x) && e.end.y <= 200 && e.end.y >= 0 ? e.end.x - 300 : e.end.x } }));
   commitResults(app, ctx(), [{ replace: back }], 'STRETCH', { quiet: true });
   const last = open();
-  expect([last.view!.hands, last.pending, last.view!.drafts.filter((x) => x.state === 'held').map((x) => x.spots.map((s) => Math.round(s.p.x)))]).toEqual([1, { add: 1, drop: 2 }, [[0, 2000], [2000, 3500]]]);
+  expect([last.view!.hands, last.pending, last.view!.drafts.filter((x) => x.state === 'held').map((x) => x.spots.map((s) => Math.round(s.p.x)))]).toEqual([1, { add: 1, drop: 2, text: 0 }, [[0, 2000], [2000, 3500]]]);
   last.put(ctx());
   expect(dimsIn(d.doc).find((x) => x.handle === own.handle)?.text).toBe('<> 확인');
+});
+
+it('벽에 이은 치수가 벽을 따라가 좁아지면 그 글만 비켜 놓고, 다시 넓어지면 제자리로 돌린다(803차)', () => {
+  const d = new PlanDoc().house();
+  const { app, open, p } = plan(d);
+  d.doc.header.set('$DIMSCALE', 100);
+  p.load();
+  p.put(ctx());
+  const was = new Map(dimsIn(d.doc).map((x) => [x.handle, x]));
+  const texts = (): string[] => dimsIn(d.doc).map((x) => `${x.handle} ${x.dimType & 128} ${Math.round(x.textMid.x)},${Math.round(x.textMid.y)}`);
+  const first = texts();
+  /** 아래 벽의 창의 왼쪽 끝을 옮긴다. 이은 치수는 따라간다 */
+  const slide = (from: number, to: number): void => {
+    const go = (q: LineEntity['start']): LineEntity['start'] => (q.x === from && q.y >= 0 && q.y <= 200 ? { ...q, x: to } : q);
+    const lines = d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e): e is LineEntity => e.type === 'LINE' && [e.start, e.end].some((q) => q.x === from && q.y >= 0 && q.y <= 200));
+    commitResults(app, ctx(), [{ replace: lines.map((e) => ({ ...e, start: go(e.start), end: go(e.end) })) }], 'STRETCH', { quiet: true });
+  };
+  slide(2000, 3300);
+  const next = open();
+  expect(next.pending).toEqual({ add: 0, drop: 0, text: 1 });
+  expect(next.put(ctx())).toEqual({ added: 0, dropped: 0, held: 0, texts: 1 });
+  const thin = dimsIn(d.doc).find((x) => Math.round(x.measurement) === 200 && x.defPoint.y < 0)!;
+  // 같은 치수이고 여전히 이어져 있다. 글은 저마다의 자리에 있고 다시 부르면 바꿀 것이 없다
+  expect([was.has(thin.handle), isAssociative(d.doc, thin), !!(thin.dimType & 128), next.pending, next.view!.hands]).toEqual([true, true, true, { add: 0, drop: 0, text: 0 }, 0]);
+  const low = dimsIn(d.doc).filter((x) => Math.round(x.defPoint.y) === Math.round(thin.defPoint.y) && x !== thin);
+  expect(low.every((x) => Math.abs(x.textMid.x - thin.textMid.x) > 600 || Math.abs(x.textMid.y - thin.textMid.y) > 250)).toBe(true);
+  slide(3300, 2000);
+  const back = open();
+  expect(back.pending).toEqual({ add: 0, drop: 0, text: 1 });
+  back.put(ctx());
+  expect([texts(), back.view!.hands]).toEqual([first, 0]);
 });
 
 it('굽은 벽 · 열린 선 · 해치로만 그린 벽 · 벽이 끊기지 않은 창은 자리와 함께 말하고, 거기에 닿는 구간은 재지 않는다', () => {
@@ -177,7 +208,7 @@ it('벽의 도면층은 이름으로, 없으면 나란한 두 줄로 짐작하�
   const { add } = up.pending;
   low.put(ctx());
   up.load();
-  expect(up.pending).toEqual({ add, drop: 0 });
+  expect(up.pending).toEqual({ add, drop: 0, text: 0 });
 });
 
 it('사람이 넣은 치수가 벽과 맞지 않게 되면 그 위에 포개지 않고 자리를 말하고, 새 글은 도면에 놓인 글을 피한다', () => {
@@ -187,7 +218,7 @@ it('사람이 넣은 치수가 벽과 맞지 않게 되면 그 위에 포개지 
   commitResults(app, ctx(), [{ add: [mine] }], 'DIM', { quiet: true });
   const p = open();
   p.put(ctx());
-  expect([p.pending, p.view!.apart]).toEqual([{ add: 0, drop: 0 }, []]);
+  expect([p.pending, p.view!.apart]).toEqual([{ add: 0, drop: 0, text: 0 }, []]);
   // 창을 200 옆으로. 이은 치수는 끊어 둔다
   const lines = d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e): e is LineEntity => e.type === 'LINE' && [e.start, e.end].some((q) => [2000, 3500].includes(q.x) && q.y >= 0 && q.y <= 200));
   const go = (q: LineEntity['start']): LineEntity['start'] => ([2000, 3500].includes(q.x) && q.y >= 0 && q.y <= 200 ? { ...q, x: q.x + 200 } : q);

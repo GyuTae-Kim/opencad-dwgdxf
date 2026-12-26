@@ -317,6 +317,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
               { label: '방 면적표', cmd: 'ROOMAREAS', icon: 'table' },
               { label: '면적 산출 근거', cmd: 'AREABASIS', icon: 'area' },
               { label: '도면층 물량표', cmd: 'LAYERQTY', icon: 'table' },
+              { label: '점 번호와 좌표표', cmd: 'POINTSET', icon: 'point' },
               { label: '부피', cmd: 'MEASUREVOLUME', icon: 'volume' },
             ],
           },
@@ -524,6 +525,9 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'TABLEDIT', label: '셀 문자', icon: 'text', tip: '표 셀 문자 편집(표를 두 번 눌러도 됨)' },
             { cmd: 'TABLECELL', label: '셀 편집', icon: 'table', tip: '행·열 삽입·삭제, 병합, 정렬 (TCELL)' },
             { cmd: 'TABLESTYLE', label: '테이블 스타일', icon: 'settings', tip: '테이블 스타일 (TS)' },
+          ],
+          [
+            { cmd: 'POINTSET', label: '좌표표', icon: 'point', tip: '점에 번호를 달고 좌표를 표와 파일로 내고, 잰 좌표와 비교합니다 (POINTSET)' },
           ],
         ],
       },

@@ -141,9 +141,10 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/gripmenu.ts': 1,
       'src/app/layertools-ui.ts': 1,
       'src/app/refedit-ui.ts': 1,
-      // 777차: 판의 사건 멈춤 배열(띄우는 내용 없음), 783차 · 802차: 같은 것
+      // 777차: 판의 사건 멈춤 배열(띄우는 내용 없음), 783차 · 802차 · 803차: 같은 것(803차의 다른 하나는 도면층과 블록의 목록을 처음 누를 때 채우는 것)
       'src/app/layerqty-panel.ts': 1,
       'src/app/plandim-ui.ts': 1,
+      'src/app/pointset-ui.ts': 2,
       'src/app/roompanel.ts': 1,
       'src/app/ui/dom.ts': 6,
       'src/app/ui/shell.ts': 1,

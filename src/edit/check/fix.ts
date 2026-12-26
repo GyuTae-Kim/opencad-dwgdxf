@@ -7,12 +7,14 @@
  *  - 도면층 옮기기는 LAYTRANS의 셈(layertools/translate.ts)이되 객체의 색 · 선종류와 이미 있는 도면층의 정의는 바꾸지 않는다
  *  - 하나씩 차례로 한다: 앞의 옮기기가 만든 도면층을 뒤의 것이 본다. 지우기는 끝에 한다
  */
-import type { CadDocument, Entity, Layer, MTextEntity, ViewportEntity } from '../../core/model';
+import type { CadDocument, DimensionEntity, Entity, Layer, MTextEntity, ViewportEntity } from '../../core/model';
 import { MODEL_SPACE, normalizeHandle, tableKey } from '../../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../../core/units';
 import { layoutViewports } from '../../app/paperinfo';
+import { applyOverrides } from '../annot/override';
 import { ScaleIndex } from '../annoscale';
 import { viewportScaleOps } from '../annoscale/vpscale';
+import { dimensionBlockOps } from '../dim/blockops';
 import { translateLayersOps } from '../layertools/translate';
 import { isShown } from '../nested';
 import { purgeTableOps, purgeableTables } from '../purge';
@@ -23,7 +25,9 @@ import type { EditOp, EditSession } from '../session';
 import { dropPlan, twinGroups } from './doubles';
 import { actualOf, shxFile } from './facts';
 import { type FixDone, type FixJob, type FixLine, type Hold, type LayerLook, moveHold, noJob } from './looks';
+import { type PaperGap, modelUnits, paperGaps, paperInk } from './paperdims';
 import { annoGaps, dimRemedy, layerLooks, unusedOf } from './remedy';
+import { ModelViews } from './viewed';
 
 const LOCKED = 0x4000;
 
@@ -125,6 +129,32 @@ export function fixDrawing(doc: CadDocument, session: EditSession, job: FixJob, 
     if (after !== e) ops.push({ kind: 'modify', block: space, before: e, after });
     commit(ops);
     did.anno.push(e.handle);
+  }
+
+  // --- 배치의 치수 --------------------------------------------------------------
+  if (job.lfac.length) {
+    const model = new ModelViews(doc);
+    const units = modelUnits(doc);
+    const names = new Set<string>();
+    const ops: EditOp[] = [];
+    const left = new Set(job.lfac.map((x) => x.at));
+    for (const [space, place] of places) {
+      const layout = doc.layouts.find((l) => tableKey(l.blockName) === space);
+      const own = (doc.blocks.get(space)?.entities ?? []).filter((e): e is DimensionEntity => e.type === 'DIMENSION' && left.delete(e.handle));
+      if (!own.length) continue;
+      const gaps = layout && space !== MODEL_SPACE ? new Map(paperGaps(doc, layoutViewports(doc, layout).filter((v) => isShown(doc, v)), own, model, paperInk(doc, space), units).map((g) => [g.d, g])) : new Map<DimensionEntity, PaperGap>();
+      for (const d of own) {
+        const g = gaps.get(d);
+        const why = !g ? 'gone' : isLocked(d.layer) ? 'locked' : undefined;
+        line('lfac', { place, before: g?.was ?? '', after: g?.shows ?? '', ...(why ? { why } : {}) });
+        if (why) continue;
+        const after = applyOverrides(d, { 144: g!.to });
+        ops.push(...dimensionBlockOps({ doc, session }, after, true, names), { kind: 'modify', block: space, before: d, after });
+        did.lfac.push({ at: d.handle, to: g!.to });
+      }
+    }
+    if (left.size) line('lfac', { n: left.size, why: 'gone' });
+    commit(ops);
   }
 
   // --- 도면층 -----------------------------------------------------------------

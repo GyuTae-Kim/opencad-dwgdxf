@@ -187,7 +187,7 @@ describe('묶음으로 견주는 것(793차)', () => {
     // 점검 설정을 파일의 글로 주고받는다(794차). 이 앱이 낸 것이 아니면 따르지 않는다
     const setup = JSON.parse(JSON.stringify({ type: 'opencad-checkset', version: 1, off: ['number', '뒤에 생긴 갈래'], standard: { name: '표준.dws', layers: ['벽체'] } }));
     expect([null, 3, [], {}, { ...setup, type: 'x' }, { ...setup, off: 1 }, { ...setup, standard: { name: 1 } }].map((v) => set.use(v))).toEqual(Array(7).fill(false));
-    expect([set.on.size, set.standard]).toEqual([17, null]);
+    expect([set.on.size, set.standard]).toEqual([18, null]);
     expect(set.use(setup)).toBe(true);
     expect(set.setup()).toEqual({ ...setup, off: ['number'] });
     expect(told(set, ['number', 'layer'])).toEqual(['a.dwg layer 도면층 임시 · 객체 2개']);

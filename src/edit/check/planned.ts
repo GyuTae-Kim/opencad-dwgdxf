@@ -94,6 +94,10 @@ export function recordGaps(want: CadDocument, got: CadDocument, did: FixJob): nu
     const s = v?.type === 'VIEWPORT' ? storedViewportScale(got, v) : null;
     if (!s || !viewportSynced(v as Extract<Entity, { type: 'VIEWPORT' }>, s)) n++;
   }
+  for (const { at, to } of did.lfac) {
+    const d = got.entityIndex.get(at);
+    if (d?.type !== 'DIMENSION' || !(Math.abs(Number(d.overrides?.[144]) / to! - 1) <= 1e-6)) n++;
+  }
   if (unitSettings(want).insunits !== unitSettings(got).insunits) n++;
   return n;
 }

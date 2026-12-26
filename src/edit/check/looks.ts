@@ -52,12 +52,14 @@ export type Hold =
   | 'gone';
 
 /** 고칠 수 있는 갈래 */
-export type FixKind = 'dim' | 'twin' | 'zero' | 'defp' | 'layer' | 'font' | 'lock' | 'anno' | 'unit' | 'empty';
+export type FixKind = 'dim' | 'lfac' | 'twin' | 'zero' | 'defp' | 'layer' | 'font' | 'lock' | 'anno' | 'unit' | 'empty';
 
 /** 도면 하나에서 고칠 것 */
 export interface FixJob {
   /** 글을 잰 값으로 되돌릴 치수의 핸들 */
   dims: string[];
+  /** DIMLFAC를 뷰포트의 축척에 맞출 배치의 치수(803차). to = 적은 값 */
+  lfac: { at: string; to?: number }[];
   /** 지울 겹친 객체의 핸들 */
   drop: string[];
   /** 옮길 도면층. space를 주면 그 공간에 바로 그린 것만(도면층 0 · Defpoints), 없으면 블록 안까지 옮기고 빈 층을 지운다 */
@@ -94,8 +96,8 @@ export interface FixDone {
   did: FixJob;
 }
 
-export const noJob = (): FixJob => ({ dims: [], drop: [], moves: [], fonts: [], lock: [], anno: [], empty: { layers: [], blocks: [] } });
-export const idleJob = (j: FixJob): boolean => ![j.dims, j.drop, j.moves, j.fonts, j.lock, j.anno, j.empty.layers, j.empty.blocks].some((l) => l.length) && j.unit === undefined;
+export const noJob = (): FixJob => ({ dims: [], lfac: [], drop: [], moves: [], fonts: [], lock: [], anno: [], empty: { layers: [], blocks: [] } });
+export const idleJob = (j: FixJob): boolean => ![j.dims, j.lfac, j.drop, j.moves, j.fonts, j.lock, j.anno, j.empty.layers, j.empty.blocks].some((l) => l.length) && j.unit === undefined;
 
 /** 객체를 from에서 to로 옮기면 안 되는 까닭. to가 이 도면에 없으면 새로 만드는 것이라 from의 뷰포트 상태를 그대로 받는다 */
 export function moveHold(from: LayerLook | undefined, to: LayerLook | undefined, locked: boolean): Hold | null {

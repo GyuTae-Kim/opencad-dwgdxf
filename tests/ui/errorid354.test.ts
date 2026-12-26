@@ -249,6 +249,8 @@ const SITES: Record<string, number> = {
   'app/roompanel.ts': 1,
   // 802차: 줄의 거리 — 틀린 수면 앞의 값으로 되돌리고 판의 상태 글로 말한다
   'app/plandim-ui.ts': 1,
+  // 803차: 점의 번호 · 좌표 · 자릿수 — 틀린 값이면 앞의 값으로 되돌리고 판의 상태 글로 말한다
+  'app/pointset-ui.ts': 1,
   // 787차: 높이 칸(틀린 값이면 aria-invalid와 까닭 글을 잇는다)
   'app/roomfin-ui.ts': 1,
   // 778차: 막을 틈(틀린 수면 칸 아래 글과 aria-invalid)·도면층 찾기(어떤 글도 받음)
@@ -276,7 +278,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(70);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(71);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

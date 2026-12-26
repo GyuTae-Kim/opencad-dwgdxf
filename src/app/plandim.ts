@@ -4,11 +4,13 @@
  *  - 줄의 사이와 도면에서 떨어질 거리는 용지의 mm이고, 고른 축척을 곱한다. 치수는 지금 치수 스타일 · 도면층 · 주석 축척으로 만들고, 벽과 축의 객체에 잇는다(DIMASSOC 2일 때)
  *  - 같은 자리를 잰 치수가 이미 있으면 넣지 않는다. 그 줄의 나머지는 있는 치수에 줄을 맞춘다
  *  - 넣은 치수에는 표지를 단다(edit/plandim/mark.ts). 도면을 고친 뒤 다시 부르면 달라진 것만 바꾼다. 사람이 고친 치수는 그대로 두고, 그 자리에 겹쳐 넣지도 않는다
+ *  - 벽에 이은 치수가 벽을 따라가 길이가 달라졌거나 글이 다른 글에 걸리면 글만 다시 놓는다(803차): 좁아져 들지 않게 된 글은 비키고, 넓어져 들게 된 글은 제자리로 돌린다. 새 치수와 같은 셈이다
  */
 import type { CadDocument, DimensionEntity, Entity, Vec2 } from '../core/model';
 import { tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { SHEET_SCALES } from '../edit/batch/sheetpaper';
+import { applyOverrides } from '../edit/annot/override';
 import { dimStyleAnnotative, factorOf } from '../edit/annoscale';
 import { OSNAP, type PointRef, setDimAssocChanges, tolFor } from '../edit/dim/assoc';
 import type { AssocChanges } from '../edit/dim/assoc';
@@ -16,9 +18,9 @@ import { createLinearDimension, ucsLinearRotation } from '../edit/dim/create';
 import { rawDimVars, withDimVarsCache } from '../edit/dim/vars';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import { type Axis, type Ink, axesOf, isAxisName, unitBySize } from '../edit/plandim/axes';
-import { PLAN_APP, type PlanMark, isPlanMark, planMark, readPlanMark } from '../edit/plandim/mark';
+import { PLAN_APP, type PlanMark, type ReadMark, isPlanMark, planMark, readPlanMark } from '../edit/plandim/mark';
 import { type Across, type Ends, PlanRows, ROWS, type RowKey, SIDES, type Side, type SideRows, type Spot, clutterOf, isFlat, outward, roomRows } from '../edit/plandim/rows';
-import { type TextSpot, laidText, slideText, spreadTexts, textSpot } from '../edit/plandim/texts';
+import { type TextSpot, laidText, meets, slideText, spreadTexts, textSpot } from '../edit/plandim/texts';
 import { type Doubt, type Frame, type PlanRead, boundsOf, readPlan, toDrawing, toPlan } from '../edit/plandim/walls';
 import { isBasisMark } from '../edit/basis/mark';
 import { isWallName, saysOf } from '../edit/hatch/doorways';
@@ -69,6 +71,8 @@ export interface PlanView {
   rooms: { name: string; at: Vec2; dims: Across[] }[];
   /** 앞에 넣었으나 이제 맞지 않는 치수들 */
   stale: string[];
+  /** 자리는 맞지만 벽을 따라가 글을 다시 놓을 치수들: 있는 것과 글을 다시 놓은 것 */
+  retext: { was: DimensionEntity; to: DimensionEntity }[];
   /** 앞에 넣은 치수의 수와, 그 가운데 사람이 고친 것 */
   marked: number;
   hands: number;
@@ -96,7 +100,7 @@ interface Laid {
   v: number;
   p: Vec2;
   q: Vec2;
-  mark: (PlanMark & { hand: boolean }) | null;
+  mark: ReadMark | null;
 }
 
 export class PlanDims {
@@ -271,8 +275,20 @@ export class PlanDims {
       // 글: 그대로 둘 치수의 글은 지금 있는 자리에 있다. 새 치수의 글만 그것을 피해 놓는다
       const gone = new Set(stale);
       const across = ucsLinearRotation(frame.angle);
-      const taken = laid.filter((x) => !gone.has(x)).map((x) => laidText(st.doc, x.d, anno, across, x.flat));
-      const fresh = new Set(drafts.filter((d) => d.state === 'new').map((d) => d.dim));
+      // 벽을 따라간 치수의 글은 새 글처럼 다시 놓는다. 그 밖의 것은 바뀌지 않는다
+      const refit = new Map<Draft, { x: Laid; to: DimensionEntity }>();
+      const texts = new Map(laid.filter((x) => !gone.has(x)).map((x) => [x, laidText(st.doc, x.d, anno, across, x.flat)]));
+      const hit = (x: Laid): boolean => ((own) => [...texts].some(([o, t]) => o !== x && meets(own, t)))(texts.get(x)!);
+      for (const x of marked) {
+        const went = !x.mark!.hand && !gone.has(x) && x.mark!.went;
+        // 길이가 그대로인 채 따라간 것은 글이 다른 글에 걸릴 때만
+        const d = went === 'size' || (went && hit(x)) ? drafts.find((q) => !refit.has(q) && this.keeps(q, x, frame)) : undefined;
+        if (d) refit.set(d, { x, to: restored(x.d, d.dim) });
+      }
+      for (const [d, { to }] of refit) d.dim = to;
+      const again = new Set([...refit.values()].map(({ x }) => x));
+      const taken = [...texts].filter(([x]) => !again.has(x)).map(([, t]) => t);
+      const fresh = new Set(drafts.filter((d) => d.state === 'new' || refit.has(d)).map((d) => d.dim));
       let moved = 0;
       for (const { side, lines } of chains) {
         // 재는 방향의 왼쪽이 위다: 세로로 재는 줄은 왼쪽 벽의 것이 바깥이 위다
@@ -282,8 +298,10 @@ export class PlanDims {
         moved += spreadTexts(st.doc, lines.map((l) => l.map((d) => d.dim)), (flat ? out : -out) as 1 | -1, anno, own, (d) => fresh.has(d));
         for (const t of own.slice(had)) taken.push(flat ? t : back(t));
       }
-      for (const d of inner.list) if (d.state === 'new') slideRoom(st.doc, d, anno, taken);
-      return { read, drafts, sides, rooms: inner.rooms, stale: stale.map((x) => x.d.handle), marked: marked.length, hands: marked.filter((x) => x.mark!.hand).length, apart: [...apart].map((x) => toDrawing(frame, x.flat ? { x: (x.u0 + x.u1) / 2, y: x.v } : { x: x.v, y: (x.u0 + x.u1) / 2 })), moved, crowded };
+      for (const d of inner.list) if (fresh.has(d.dim)) slideRoom(st.doc, d, anno, taken);
+      const retext = [...refit.values()].flatMap(({ x, to }) => (textMoved(st.doc, x.d, to, anno) ? [{ was: x.d, to }] : []));
+      moved -= [...refit.values()].filter(({ x, to }) => to.dimType & 128 && !retext.some((r) => r.was === x.d)).length;
+      return { read, drafts, sides, rooms: inner.rooms, stale: stale.map((x) => x.d.handle), retext, marked: marked.length, hands: marked.filter((x) => x.mark!.hand).length, apart: [...apart].map((x) => toDrawing(frame, x.flat ? { x: (x.u0 + x.u1) / 2, y: x.v } : { x: x.v, y: (x.u0 + x.u1) / 2 })), moved, crowded };
     });
     return true;
   }
@@ -399,21 +417,27 @@ export class PlanDims {
   // --- 도면에 넣기 ---------------------------------------------------------------------
 
   /** 넣을 것과 뺄 것이 있는지 */
-  get pending(): { add: number; drop: number } {
-    return { add: this.view?.drafts.filter((d) => d.state === 'new').length ?? 0, drop: this.view?.stale.length ?? 0 };
+  get pending(): { add: number; drop: number; text: number } {
+    return { add: this.view?.drafts.filter((d) => d.state === 'new').length ?? 0, drop: this.view?.stale.length ?? 0, text: this.view?.retext.length ?? 0 };
   }
 
-  /** 새 치수를 넣고 맞지 않게 된 것을 뺀다. 한 번에 되돌려진다. held = 잠긴 도면층이라 빼지 못한 수 */
-  put(ctx: CommandContext): { added: number; dropped: number; held: number } {
+  /** 새 치수를 넣고 맞지 않게 된 것을 빼고, 벽을 따라간 것의 글을 다시 놓는다. 한 번에 되돌려진다. held = 잠긴 도면층이라 빼거나 고치지 못한 수 */
+  put(ctx: CommandContext): { added: number; dropped: number; held: number; texts: number } {
     const { app, st, view, set } = this;
-    if (!view || app.active !== st) return { added: 0, dropped: 0, held: 0 };
+    if (!view || app.active !== st) return { added: 0, dropped: 0, held: 0, texts: 0 };
     const fresh = view.drafts.filter((d) => d.state === 'new');
     const free = unlockedOnly(app, view.stale);
     const gaps = `${set.first},${set.step},${+set.denom.toPrecision(6)}`;
     const apps = missingAppOps(st.doc, [PLAN_APP], () => st.session.newHandle());
     if (apps.length && fresh.length) st.session.commit({ label: 'PLANDIM', ops: apps, group: ctx.group });
     for (const { dim, slot } of fresh) dim.xdata = [...(dim.xdata ?? []), planMark(dim, { slot, gaps, rect: [...this.rect] as PlanMark['rect'] })];
-    const done = commitResults(app, ctx, [{ add: fresh.map((d) => d.dim), remove: free }], 'PLANDIM', { quiet: true });
+    const texts = new Set(unlockedOnly(app, view.retext.map((r) => r.was.handle)));
+    const again = view.retext.flatMap(({ was, to }): DimensionEntity[] => {
+      const now = st.doc.entityIndex.get(was.handle);
+      const mark = texts.has(was.handle) && now?.type === 'DIMENSION' ? readPlanMark(st.doc, now) : null;
+      return mark ? [{ ...to, xdata: [...(to.xdata ?? []).filter((x) => x.app !== PLAN_APP), planMark(to, mark)] }] : [];
+    });
+    const done = commitResults(app, ctx, [{ add: fresh.map((d) => d.dim), replace: again, remove: free }], 'PLANDIM', { quiet: true });
     if (dimAssocMode(st.doc) === 2) {
       const out: AssocChanges = { objects: [], entities: new Map() };
       const current = (h: string): Entity | undefined => out.entities.get(h) ?? st.doc.entityIndex.get(h);
@@ -427,7 +451,7 @@ export class PlanDims {
     }
     finishNewDimension(app, ctx, done.added, 'PLANDIM');
     this.load();
-    return { added: fresh.length, dropped: free.length, held: view.stale.length - free.length };
+    return { added: fresh.length, dropped: free.length, held: view.stale.length - free.length + view.retext.length - texts.size, texts: texts.size };
   }
 
   /** 재는 점을 벽이나 축의 객체에 */
@@ -448,6 +472,20 @@ export class PlanDims {
   }
 }
 
+/** 우리가 비켜 놓은 글을 스타일의 자리로 돌린 치수. like = 같은 자리에 지금 새로 만든 것 */
+function restored(d: DimensionEntity, like: DimensionEntity): DimensionEntity {
+  if (!(d.dimType & 128)) return { ...d };
+  const { 279: _, ...rest } = d.overrides ?? {};
+  const style = like.overrides?.[279];
+  const plain = applyOverrides(applyOverrides({ ...d }, null), style === undefined ? rest : { ...rest, 279: style });
+  return { ...plain, dimType: d.dimType & ~128 };
+}
+/** 글이 놓일 자리가 지금 자리와 다른지. 돌려놓아도 같은 데면 건드리지 않는다 */
+function textMoved(doc: CadDocument, was: DimensionEntity, to: DimensionEntity, k: number | null): boolean {
+  if (!(was.dimType & 128) && !(to.dimType & 128)) return false;
+  const [p, q] = [textSpot(doc, was, k), textSpot(doc, to, k)];
+  return dist(p.mid, q.mid) > 0.02 * q.box.h;
+}
 /** 글의 상자는 가로로 재는 방향에서 본 것으로 모은다. 세로 치수의 방향에서 본 (u, v)는 가로에서 본 (-v, u)다 */
 const turned = (t: TextSpot): TextSpot => ({ u0: t.v0, u1: t.v1, v0: -t.u1, v1: -t.u0 });
 const back = (t: TextSpot): TextSpot => ({ u0: -t.v1, u1: -t.v0, v0: t.u0, v1: t.u1 });
