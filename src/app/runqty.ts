@@ -17,7 +17,7 @@ import { legendsIn } from '../edit/legend';
 import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { type Alike, type Shape, findAlike } from '../edit/runs/alike';
-import { type Edge, type Fit, type FitKind, type RunOpt, type RunRead, guessSystems, readRuns } from '../edit/runs/net';
+import { type Edge, type Fit, type FitKind, type RunOpt, type RunRead, readRuns, sizedLayers } from '../edit/runs/net';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type LateThing, lateLists } from './drawnlate';
@@ -126,6 +126,8 @@ export class RunQty {
   marks: Mark[] = [];
   /** 도면층마다의 선의 길이(m). 긴 것부터 */
   layers: { key: string; long: number; on: boolean }[] = [];
+  /** 굵기가 적힌 선이 있는데 세지 않는 도면층(810차): 모르고 지나치면 계통이 통째로 빠진다 */
+  missed: string[] = [];
   /** 셀 도면층 안의 색과 선종류의 수: 나눌 것이 있는지 말한다 */
   looks = { color: 0, ltype: 0 };
   /** 범례로 보고 뺀 것이 있는지 */
@@ -225,7 +227,9 @@ export class RunQty {
     if (!ink) return false;
     const long = new Map<string, number>();
     for (const s of ink.strokes) long.set(s.layer, (long.get(s.layer) ?? 0) + (Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * ink.mm) / 1000);
-    const said = cfg.layers ? new Set(cfg.layers) : guessSystems(ink);
+    const sized = sizedLayers(ink);
+    const said = cfg.layers ? new Set(cfg.layers) : sized.on;
+    this.missed = [...sized.on, ...sized.doubt].filter((l) => !said.has(l));
     this.layers = [...long].map(([key, l]) => ({ key, long: l, on: said.has(key) })).sort((a, b) => b.long - a.long);
     // 할증이나 기호만 바꿨으면 선을 다시 읽지 않는다
     const seen = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];

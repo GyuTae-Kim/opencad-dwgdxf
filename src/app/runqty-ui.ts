@@ -304,6 +304,9 @@ class RunPanel {
     this.said.replaceChildren(
       ...(set.mm ? [] : [p(uiText('도면에 단위가 없습니다. 「셀 것」에서 도면 단위 하나의 길이를 고르십시오. 지금은 mm로 보았습니다.'), 'bad')]),
       p(runs.length ? uiFill('길이 {0}', metres(all)) : uiText('셀 선이 없습니다. 「셀 것」에서 배관이나 배선의 도면층을 고르십시오.')),
+      ...(set.missed.length
+        ? [p(uiFill('굵기를 적은 선이 있는데 세지 않는 도면층 {0}개. 배관이나 배선이면 눌러 셀 것에 넣으십시오.', String(set.missed.length)), cfg.layers ? 'dim' : 'bad', document.createTextNode(' '), ...set.missed.map((l) => h('button', { type: 'button', translate: 'no', 'aria-label': uiFill('{0} 도면층도 세기', set.layerName(l)), onclick: () => this.to({ layers: [...set.layers.filter((x) => x.on).map((x) => x.key), l] }) }, set.layerName(l))))]
+        : []),
       ...(guess > 0.005 ? [p(uiFill('굵기가 적히지 않아 이어진 선에서 짐작한 길이 {0}', metres(guess)), 'dim')] : []),
       ...(none > 0.005 ? [p(uiFill('굵기를 알 수 없는 선 {0}', metres(none)), 'bad')] : []),
       ...(read?.twins.length

@@ -165,3 +165,35 @@ it('도면 목록을 표제란과 견주고, 고른 개수와 이름을 표에 �
   // 단위는 남기고 수만 바꾼다
   expect(wrote).toEqual([[['1층 바닥 평면도 → 1층 평면도', '2 → R1'], 0, true], [['5EA → 3EA'], 0, true]]);
 });
+
+it('선이 없거나 가로줄만 그은 표도 줄과 칸을 맞춰 읽고, 다중 삽입 안의 부호는 칸마다 센다(810차)', () => {
+  const rows = [['D1', '900x2100', '4', '강화유리'], ['D2', '800x2100', '2', ''], ['W1', '1500x1200', '3', '복층유리']];
+  const note = (d: CrossDoc): CrossDoc => (d.text('주기: D1은 현장 실측 후 제작한다.', 0, 160, { h: 3 }), d);
+  const open = (how: 'open' | 'lined', aligns: number[]): CrossDoc => {
+    const d = new CrossDoc('표').title('A-601', '창호 일람표');
+    d.table('창호 일람표', [['부호', '규격', '수량', '비고'], ...rows], 0, 200, { how, aligns });
+    return note(d);
+  };
+  const want = ['표 | D1: 일람표 4개, 평면 3개(A-101 3)', '표 | W1: 일람표 3개, 평면 1개(A-101 1)'];
+  // 머리글만 가운데인 것까지
+  for (const [how, aligns] of [['open', [0, 0, 2, 0]], ['open', [10, 1, 12, 10]], ['lined', [1, 1, 1, 1]]] as ['open' | 'lined', number[]][]) expect(crossed([plan('평면', 'A-101', '1층 평면도', TAGS), open(how, aligns)]).said).toEqual(want);
+  // 옆으로 나눠 적은 것
+  const aside = new CrossDoc('표').title('A-601', '창호 일람표');
+  aside.table('창호 일람표', [['부호', '수량', '부호', '수량'], ['D1', '3', 'W1', '1'], ['D2', '5', '', '']], 0, 200, { how: 'open', aligns: [0, 1] });
+  expect(crossed([plan('평면', 'A-101', '1층 평면도', TAGS), aside]).said).toEqual(['표 | D2: 일람표 5개, 평면 2개(A-101 2)']);
+  // 가로 셋 · 세로 둘로 늘어놓은 부호 하나
+  const d = plan('평면', 'A-101', '1층 평면도', ['D2']);
+  const put = d.block('묶음', () => d.tag('D1', 0, 0));
+  put({ insert: { x: 9000, y: 3000, z: 0 }, scale: { x: 100, y: 100, z: 100 }, rotation: 0.5, columnCount: 3, rowCount: 2, columnSpacing: 1500, rowSpacing: 1800 } as never);
+  expect(crossed([d, schedule([['D1', '', '6'], ['D2', '', '1']])]).said).toEqual([]);
+});
+
+it('분해한 다각형의 귀를 지시선이 살짝 뚫고 들어와도 부호로 읽고, 일람표에서 빠진 부호를 말할 때 설명 속의 같은 글은 세지 않는다(810차)', () => {
+  const d = plan('평면', 'A-101', '1층 평면도', ['D2']);
+  d.tag('D1', 90, 40, { shape: 6, how: 'lines' });
+  d.line(94.8, 40.05, 130, 60);
+  expect(crossed([d, schedule([['D1', '', '1'], ['D2', '', '1']])]).said).toEqual([]);
+  const e = plan('평면', 'A-101', '1층 평면도', ['D1', 'D1', 'W1']);
+  e.text('D1', 200, 30);
+  expect(crossed([e, schedule([['D2', '', '0'], ['W1', '', '1']])]).said).toEqual(['평면 | D1: 평면에 2개, 일람표에는 없음']);
+});

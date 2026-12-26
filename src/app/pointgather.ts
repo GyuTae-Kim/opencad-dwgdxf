@@ -5,10 +5,10 @@
  */
 import { lwVertices } from '../core/lwpoly';
 import { polyVertices } from '../core/polyverts';
-import type { CadDocument, Entity, InsertEntity, LwPolylineEntity, PolylineEntity } from '../core/model';
+import type { CadDocument, Entity, LwPolylineEntity, PolylineEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { definitionName } from '../edit/dynblock';
-import { placeOf } from '../edit/nested';
+import { cellsOf, placeOf } from '../edit/nested';
 import { xclipShows } from '../edit/xclip';
 import { type Mat, apply, applyDir, identity, withOcs } from '../geom/matrix';
 import { type LayersNow, type Picker, seenLayer } from './pick';
@@ -124,15 +124,4 @@ function bulges(e: LwPolylineEntity | PolylineEntity, m: Mat): number[] {
   const flat = Math.abs(a / b - 1) < 1e-6 && Math.abs(u.x * v.x + u.y * v.y) < 1e-6 * a * b;
   const sign = u.x * v.y - u.y * v.x < 0 ? -1 : 1;
   return own.map((q) => (q ? (flat ? sign * q : NaN) : 0));
-}
-
-/** 다중 삽입의 칸마다 그 자리에 놓인 참조 */
-function* cellsOf(e: InsertEntity): Generator<{ e: InsertEntity; i: number; j: number }> {
-  const [cols, rows] = [Math.max(1, e.columnCount || 1), Math.max(1, e.rowCount || 1)];
-  const [c, s] = [Math.cos(e.rotation), Math.sin(e.rotation)];
-  for (let i = 0; i < cols; i++)
-    for (let j = 0; j < rows; j++) {
-      const [x, y] = [i * e.columnSpacing, j * e.rowSpacing];
-      yield { i, j, e: i || j ? { ...e, insert: { x: e.insert.x + x * c - y * s, y: e.insert.y + x * s + y * c, z: e.insert.z } } : e };
-    }
 }

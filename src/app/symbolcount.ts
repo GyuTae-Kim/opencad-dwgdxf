@@ -98,7 +98,7 @@ export function readKept(v: unknown): Kept | null {
     const [a, b, c] = [p(m.a), p(m.b), p(m.c)];
     if (m.k === 'l' && a && b) return [{ ...base, k: 'l', a, b, ...(m.soft ? { soft: true as const } : {}) }];
     if (m.k === 'a' && c && num(m.r) && m.r > 0 && num(m.a0) && num(m.sw) && m.sw > 0) return [{ ...base, k: 'a', c, r: m.r, a0: m.a0, sw: Math.min(m.sw, TAU) }];
-    if (m.k === 't' && c && num(m.h) && typeof m.text === 'string') return [{ ...base, k: 't', c, h: m.h, text: m.text }];
+    if (m.k === 't' && c && num(m.h) && typeof m.text === 'string') return [{ ...base, k: 't', c, h: m.h, text: m.text, ...(num(m.dir) ? { dir: m.dir } : {}) }];
     const ring = m.k === 'f' && Array.isArray(m.ring) ? m.ring.flatMap((q) => p(q) ?? []) : [];
     return ring.length > 2 ? [{ ...base, k: 'f', ring, ...middleOf(ring), pat: String(m.pat ?? 'SOLID') }] : [];
   });
@@ -139,7 +139,7 @@ export function marksOf(ink: Ink): Mark[] {
     const ccw = b.pts.length > 2 ? turn(m - s) <= turn(e - s) : turn(e - s) < Math.PI;
     out.push({ ...base, k: 'a', c: b.c, r: b.r, a0: turn(ccw ? s : e), sw: turn(ccw ? e - s : s - e) });
   }
-  for (const l of ink.labels) if (!l.tips) out.push({ k: 't', c: l.c, h: l.h, text: (l.lines ?? [l.text]).join('\n').trim(), on: l.top ? [l.top] : [], layer: '', look: '' });
+  for (const l of ink.labels) if (!l.tips) out.push({ k: 't', c: l.c, h: l.h, text: (l.lines ?? [l.text]).join('\n').trim(), ...(l.corners.length > 1 ? { dir: Math.atan2(l.corners[1]!.y - l.corners[0]!.y, l.corners[1]!.x - l.corners[0]!.x) } : {}), on: l.top ? [l.top] : [], layer: '', look: '' });
   for (const f of ink.fills) ((q) => q.area > 0 && out.push({ k: 'f', ring: f.ring, ...q, pat: (f.pat ?? '').toUpperCase(), on: f.on ?? [], layer: f.layer, look: '' }))(middleOf(f.ring));
   return out;
 }
@@ -539,6 +539,11 @@ export function groupsOf(near: readonly Hit[]): { why: Why[]; said: string; hits
   for (const h of near) ((k) => ((g) => (g ? void g.hits.push(h) : void by.set(k, { why: h.why, said: h.said, hits: [h] })))(by.get(k)))(`${WHYS.filter((w) => h.why.includes(w)).join()}\n${h.said}`);
   return [...by.values()].sort((a, b) => b.hits.length - a.hits.length);
 }
+
+/** 글만 다른 것 */
+export const textOnly = (h: Hit): boolean => h.why.length === 1 && h.why[0] === 'text';
+/** 글을 속성으로 바꾸면 함께 바꿀, 글만 다른 것들(810차) */
+export const lettered = (seen: Pick<Seen, 'hits' | 'near'>): Hit[] => [...seen.hits, ...seen.near].filter(textOnly);
 
 /** 골라 넣을 수 있는 블록의 이름들: 배치 · 이름 없는 것 · 외부 참조는 뺀다 */
 export const blockNames = (doc: CadDocument): string[] => [...doc.blocks].flatMap(([k, b]) => (isLayoutBlock(k) || b.name.startsWith('*') || k.includes('|') || b.flags & 20 || !b.entities.length ? [] : [b.name])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));

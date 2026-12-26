@@ -4,7 +4,7 @@ import { RunQty, itemOf } from '../src/app/runqty';
 import { RunSet } from '../src/app/runset';
 import type { Ink } from '../src/edit/plandim/axes';
 import { findAlike, type Shape } from '../src/edit/runs/alike';
-import { guessSystems, readRuns, type RunOpt } from '../src/edit/runs/net';
+import { guessSystems, readRuns, type RunOpt, sizedLayers } from '../src/edit/runs/net';
 import { readSize } from '../src/edit/runs/sizes';
 import { readTable } from '../src/edit/table/read';
 import { TextEngine } from '../src/text/layout';
@@ -133,6 +133,23 @@ describe('선을 길로 읽기', () => {
     expect(G().line([0, 0], [5000, 0]).line([0, 114], [5000, 114]).lead('100A', [2000, 114]).told()[0]).toBe('100A=5000');
     expect([...guessSystems(G().line([0, 0], [6000, 0]).text('25A', 3000, 1050).on('주기', [3240, 1000], [3000, 1000], [2500, 0]).ink)]).toEqual(['관']);
     expect(['1 1/2"', '1-1/2"', '3/4"'].map((t) => readSize(t)?.key)).toEqual(['1-1/2"', '1-1/2"', '3/4"']);
+  });
+
+  it('짧은 관에 적은 굵기를 다른 관을 가리킨 지시선으로 보지 않는다: 글 쪽의 끝이 이어지거나 굽은 토막으로 이어지면 관이다. 가를 수 없는 것은 고르지 않고 말한다(810차)', () => {
+    const told = (p: Pic): string[][] => ((x) => [[...x.on].sort(), [...x.doubt].sort()])(sizedLayers(p.ink));
+    const main = (): Pic => G().line([0, 0], [6000, 0]);
+    // 전선 위의 글: 전선은 관 바로 앞에서 끝나고, 다른 끝은 이어진다
+    expect(told(main().on('전선', [1300, 3000], [1300, 1000], [2000, 1000], [2000, 30]).text('2.5SQ', 1350, 1050))).toEqual([['전선'], []]);
+    // 귀를 굽은 토막으로 이은 것
+    expect(told(main().on('전선', [1400, 1000], [2000, 1000], [2000, 30]).arc(1400, 1100, 100, 180, 270, '전선').on('전선', [1300, 1100], [1300, 3000]).text('2.5SQ', 1350, 1050))).toEqual([['전선'], []]);
+    // 나뉘어 그린 긴 관: 첫 토막만 보면 글의 받침만큼 짧다
+    expect(told(main().on('전선', [1000, 1000], [1700, 1000], [3000, 1000], [3000, 30]).text('2.5SQ', 1450, 1050))).toEqual([['전선'], []]);
+    // 두 끝이 모두 열린 ㄴ자 하나: 지시선과 꼴이 같다. 그 도면층은 고르지 않지만 말한다. 비스듬히 나간 지시선 둘뿐인 도면층은 말하지 않는다
+    expect(told(main().on('전선', [1300, 1000], [2000, 1000], [2000, 30]).text('2.5SQ', 1350, 1050))).toEqual([['관'], ['전선']]);
+    const lead = (p: Pic, x: number): Pic => p.text('25A', x, 1050).on('주기', [x + 240, 1000], [x, 1000], [x - 500, 0]);
+    expect(told(lead(lead(main(), 1000), 3000))).toEqual([['관'], []]);
+    // 지시선의 도면층에 다른 선이 더 있으면 말한다
+    expect(told(lead(lead(main(), 1000), 3000).on('주기', [0, 5000], [4000, 5000]))).toEqual([['관'], ['주기']]);
   });
 
   it('굵기도 가운데 선도 없는 나란한 두 줄은 두 배일 수 있다고 말하고, 고르면 그것만 하나로 센다(805차)', () => {

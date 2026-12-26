@@ -79,6 +79,18 @@ it('바깥벽을 나눠 그린 이음이 방의 귀에서 3 mm 떨어져 있어�
   expect(p.view!.drafts.filter((x) => /:all/.test(x.slot)).map((x) => exact(x.dim.measurement)).sort()).toEqual([6000, 6000, 8000, 8000]);
 });
 
+it('방의 폭 500 mm가 반올림에서 0.04 mm 모자라도 다른 데서 재지 않는다(810차)', () => {
+  const d = new PlanDoc();
+  d.doc.header.set('$INSUNITS', 1);
+  d.at = { x: 0, y: 0, s: 1 / 25.4, turn: 0.3 };
+  d.layer('벽');
+  // 높이 500의 긴 자리 위로 가운데만 2 m 더 올라간 방
+  d.path([0, 0], [8000, 0], [8000, 900], [5200, 900], [5200, 2900], [2800, 2900], [2800, 900], [0, 900], [0, 0]);
+  d.path([200, 200], [7800, 200], [7800, 699.96], [5000, 699.96], [5000, 2700], [3000, 2700], [3000, 699.96], [200, 699.96], [200, 200]);
+  const { p } = plan(d, {}, [-200, -200, 500, 500]);
+  expect(p.view!.drafts.filter((x) => x.slot === 'room').map((x) => Math.round(x.dim.measurement * 25.4))).toEqual([2000, 500]);
+});
+
 it('넣은 치수는 벽과 축에 이어지고 한 번에 되돌아간다. 사람이 먼저 넣은 치수는 다시 넣지 않고 그 줄에 맞춘다', () => {
   const d = new PlanDoc().house().axes();
   const mine = createLinearDimension(d.doc, { x: 0, y: 0, z: 0 }, { x: 2000, y: 0, z: 0 }, { x: 1000, y: -1800, z: 0 });

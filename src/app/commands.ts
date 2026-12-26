@@ -535,6 +535,12 @@ export function registerCommands(app: App): void {
     title: '기호 세기',
     run: async (ctx, arg) => (await import('./symbolcount-ui')).symbolCount(app, ctx, arg),
   });
+  // 주차 구획 넣기와 세기(810차). AutoCAD에 없는 이름이다: 배열은 기둥에 걸리는 자리를 모르고, COUNT는 블록을 이름으로만 센다
+  app.register({
+    name: 'PARKING',
+    title: '주차 구획',
+    run: async (ctx, arg) => (await import('./parking-ui')).parking(app, ctx, arg),
+  });
   // 측량한 점에서 지반(삼각망) · 등고선 · 종단과 횡단 · 깎기와 쌓기의 양(805차). AutoCAD에 없는 명령이다(Civil 3D의 지표면이 하는 일이다)
   app.register({
     name: 'TERRAIN',

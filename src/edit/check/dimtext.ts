@@ -267,3 +267,24 @@ export function judge(written: string, a: Actual): Verdict {
   if (list.some((t) => /(?:약|\bca\.?|\bapprox\.?|\babt\.?|\babout|\u2252|\u2248|約|约)\s*$/i.test(s.slice(0, t.from)) && fits(t, ({ d, v }) => Math.abs(d) <= Math.abs(v) / 20))) return 'same';
   return 'off';
 }
+
+/**
+ * 손으로 적은 글이 말하는 값 하나(810차 — 이어진 치수의 합). 치수가 보이는 값과 같은 단위로 바꾼다. 식이 있으면 셈한 값, 두 가지로 읽히면 실제 값에 가까운 쪽이다.
+ * 수가 없거나 여럿이면(900x2100) null
+ */
+export function saidValue(written: string, a: Actual): number | null {
+  const s = plain(written).replace(/\u27e6[^\u27e7]*\u27e7/g, ' ');
+  const found = tokens(s, a).filter(([t]) => !t!.degree && !t!.alt && (!/\u00b1\s*$/.test(s.slice(0, t!.from)) || !/\d/.test(s.slice(0, t!.from))));
+  const eq = s.lastIndexOf('=');
+  const after = found.filter(([t]) => t!.from > eq);
+  const list = eq >= 0 && after.length ? after : found;
+  const [value = 0, mm = 0] = [a.values[0], a.mm[0]];
+  const k = mm ? value / mm : 1;
+  /** 그 수가 뜻할 수 있는 값들 */
+  const ways = (t: Token): number[] => (t.unit ? [t.v * t.unit * k] : [t.v, ...(a.metric && t.half < 0.4 ? [t.v * 1000 * k] : [])]);
+  const near = (l: number[]): number => l.reduce((m, v) => (Math.abs(v - Math.abs(value)) < Math.abs(m - Math.abs(value)) ? v : m));
+  if (list.length === 1) return near(list[0]!.flatMap(ways));
+  const all = sums(s, list.map((x) => x[0]!)).at(-1);
+  // 곱과 합이 글의 수를 모두 이은 것일 때만: 「900x2100」은 두 치수다
+  return all && list.length > 1 && /[+@]/.test(s) ? near(ways(all)) : null;
+}

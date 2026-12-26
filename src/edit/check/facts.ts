@@ -22,7 +22,7 @@ import { behind } from '../batch/through';
 import { type TitleRow, readTitles } from '../batch/titles';
 import { type Draw, drawn } from '../compare/diffsheet';
 import { type Box, boxValid } from '../compare/sets';
-import { type DimKindName, dimKindName, formatAngleValue, formatLinearValue, measureScale, showsMeasure } from '../dim/format';
+import { type DimKindName, dimKindName, formatAngleValue, formatLinearValue, measureScale, roundTo, showsMeasure } from '../dim/format';
 import { measureVars } from '../dim/vars';
 import { planView } from '../dim/viewlink';
 import { dimGeomMeasurement } from '../geom/dimmeasure';
@@ -34,7 +34,8 @@ import { oneLine } from '../util/oneline';
 import { insideViewport, vpScale } from '../viewtools/vpsync';
 import { placeBox, placementMatrix } from '../viewtools/xcompare';
 import { type CrossFacts, readCross } from './crossread';
-import { type Actual, judge } from './dimtext';
+import { type ChainDim, type SumWhy, chainSums } from './dimchain';
+import { type Actual, judge, saidValue } from './dimtext';
 import { dropPlan, twinGroups } from './doubles';
 import type { Hold, LayerLook } from './looks';
 import { modelUnits, paperGaps, paperInk } from './paperdims';
@@ -94,6 +95,15 @@ export interface AnnoFact extends Spot {
   scale: number;
   hold?: Hold;
 }
+/** 이어진 치수의 합과 전체 치수가 다른 것(810차): 자리는 전체 치수가 앞이고 이어진 치수들이 뒤다 */
+export interface SumFact extends Spot {
+  sum: string;
+  whole: string;
+  why: SumWhy;
+  /** 이어진 치수의 수와, 그 가운데(전체까지) 저절로 보일 값과 다르게 적은 것의 수 */
+  n: number;
+  typed: number;
+}
 /** 도면을 고친 뒤 맞추지 않은 것(804차): 점이 옮겨졌거나 없어진 번호, 지금 도면과 다른 좌표표 */
 export interface LateFact extends Spot {
   what: 'labels' | 'table';
@@ -132,6 +142,7 @@ export interface DrawingFacts {
   id: string;
   dims: DimFact[];
   papers: PaperFact[];
+  sums: SumFact[];
   late: LateFact[];
   /** 글을 손으로 적은 치수의 수와, 그 가운데 수가 없어 견주지 못한 것 */
   typed: number;
@@ -238,7 +249,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   /** 블록 안의 객체의 자리 */
   const inner = (home: Home, block: string, list: readonly Entity[]): Spot => ({ space: home.space, place: home.place, handles: [home.top], boxes: list.flatMap((e) => ((b) => (b ? [placeBox(b, home.m)] : []))(boxOf(e))), block });
 
-  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], late: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden, cross: { sheets: [], tags: [], tables: [], heads: [], notes: [] } };
+  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], sums: [], late: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden, cross: { sheets: [], tags: [], tables: [], heads: [], notes: [] } };
 
   // --- 치수 -------------------------------------------------------------------
   const model = new ModelViews(doc);
@@ -271,6 +282,31 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     const def = doc.blocks.get(key)!;
     for (const e of def.entities) if (e.type === 'DIMENSION' && isShown(doc, e, true)) readDim(e, [], () => inner(home, def.name, [e]));
   }
+
+  // --- 이어진 치수의 합 --------------------------------------------------------------
+  const addUp = (list: readonly Entity[], vps: readonly ViewportEntity[], spot: (l: DimensionEntity[]) => Spot): void => {
+    const own = list.flatMap((e) => {
+      if (e.type !== 'DIMENSION' || dimKindName(e) !== 'linear') return [];
+      const a = actualOf(doc, e, vps);
+      const long = dimGeomMeasurement(e);
+      if (!a || !(long > 0)) return [];
+      const { dec, fraction, round } = a.actual;
+      const step = Math.max(fraction ? 2 ** -dec : 10 ** -dec, round);
+      const r = measureVars(doc, e);
+      const [v, written] = [a.value, showsMeasure(e.text) ? '' : slotLines(e.text, 'dim')];
+      const dir = (e.dimType & 7) === 1 ? Math.atan2(e.defPoint3.y - e.defPoint2.y, e.defPoint3.x - e.defPoint2.x) : e.rotation;
+      const fine = round > 0 ? Math.round(v / round) * round : v;
+      return [{ e, a, x: { p: e.defPoint2, q: e.defPoint3, at: e.defPoint, dir, h: n(r.DIMTXT, 0) * n(r.DIMSCALE, 1), k: v / long, shown: fraction ? Math.round(fine * 2 ** dec) / 2 ** dec : roundTo(fine, dec), step, ...(written.trim() ? { typed: saidValue(written, a.actual) } : {}) } satisfies ChainDim }];
+    });
+    for (const f of chainSums(own.map((o) => o.x)).found) {
+      const whole = own[f.whole]!;
+      const text = whole.x.typed ?? whole.x.shown;
+      const [sum, all] = whole.a.pair(f.sum, text);
+      facts.sums.push({ ...spot([whole.e, ...f.parts.map((i) => own[i]!.e)]), sum, whole: all, why: f.why, n: f.parts.length, typed: f.typed.length });
+    }
+  };
+  for (const space of spaces) addUp(shown.get(space)!, views.get(space) ?? [], (l) => spotOf(space, l));
+  for (const [key, home] of homes) ((def) => addUp(def.entities.filter((e) => e.type === 'DIMENSION' && isShown(doc, e, true)), [], (l) => inner(home, def.name, l)))(doc.blocks.get(key)!);
 
   // --- 점 번호와 좌표표 ------------------------------------------------------------
   const { labels, tables } = latePoints({ doc, gen: 0 });
@@ -430,7 +466,7 @@ function drawingMm(doc: CadDocument): { mm: number; given: boolean } {
 const n = (v: number | string | undefined, d: number): number => ((x) => (v !== undefined && v !== '' && Number.isFinite(x) ? x : d))(Number(v));
 
 /** 치수의 실제 값과, 그것을 적는 글. 잴 수 없으면 null */
-export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly ViewportEntity[]): { actual: Actual; text: (written: string) => string; /** 치수가 저절로 보이는 값 */ value: number; /** 정의점으로 잰 것 */ measured: boolean } | null {
+export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly ViewportEntity[]): { actual: Actual; text: (written: string) => string; /** 치수가 저절로 보이는 값 */ value: number; /** 정의점으로 잰 것 */ measured: boolean; /** 두 값을 이 치수의 꼴로. 같아 보이면 자릿수를 늘린다 */ pair: (a: number, b: number) => [string, string] } | null {
   const kind: DimKindName = dimKindName(d);
   const r = measureVars(doc, d);
   const stored = Number.isFinite(d.measurement) ? d.measurement : NaN;
@@ -449,7 +485,7 @@ export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly Vie
     const own = unit === 2 ? [(rad * 200) / Math.PI] : unit === 3 ? [rad] : [];
     // 도 · 분 · 초로 적는 각의 자릿수는 1 ~ 2가 분, 3부터 초다
     const steps = unit === 1 ? Math.log10(dec <= 0 ? 1 : dec <= 2 ? 60 : 3600) : dec;
-    return { actual: { kind: 'angle', values: [deg, ...own], mm: [], dec: steps, fraction: false, inches: false, round: 0, metric: false }, value: deg, measured: Number.isFinite(g), text: say(dec, (x) => formatAngleValue(rad, { unit, dec: x, zin: 2, dsep: 46 }).replace('\\U+00B0', '\u00b0')) };
+    return { actual: { kind: 'angle', values: [deg, ...own], mm: [], dec: steps, fraction: false, inches: false, round: 0, metric: false }, value: deg, measured: Number.isFinite(g), pair: (x, y) => [String(x), String(y)], text: say(dec, (x) => formatAngleValue(rad, { unit, dec: x, zin: 2, dsep: 46 }).replace('\\U+00B0', '\u00b0')) };
   }
   const v = Number.isFinite(g) ? g * measureScale(r, kind) : stored;
   if (!Number.isFinite(v)) return null;
@@ -483,7 +519,13 @@ export function actualOf(doc: CadDocument, d: DimensionEntity, vps: readonly Vie
     ...(n(r.DIMALT, 0) ? { alt: { value: values[0]! * n(r.DIMALTF, 25.4), dec: n(r.DIMALTD, 2) } } : {}),
   };
   const mark = kind === 'radius' ? 'R' : kind === 'diameter' ? '\u2205' : '';
-  return { actual, value: v, measured: Number.isFinite(g), text: say(dec, (x) => mark + formatLinearValue(values[0]!, { unit: lunit === 6 ? 2 : lunit, dec: x, zin: lunit === 3 || lunit === 4 ? 0 : 8, dsep: 46, frac: 2, tfac: 1 })) };
+  const show = (x: number, d: number): string => mark + formatLinearValue(x, { unit: lunit === 6 ? 2 : lunit, dec: d, zin: lunit === 3 || lunit === 4 ? 0 : 8, dsep: 46, frac: 2, tfac: 1 });
+  const pair = (x: number, y: number): [string, string] => {
+    let d = dec;
+    while (d < 8 && show(x, d) === show(y, d)) d++;
+    return [show(x, d), show(y, d)];
+  };
+  return { actual, value: v, measured: Number.isFinite(g), pair, text: say(dec, (x) => show(values[0]!, x)) };
 }
 
 /** 핸들들의 지문(차례와 상관없이) */

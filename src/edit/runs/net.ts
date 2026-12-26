@@ -10,7 +10,7 @@
  */
 import type { Vec2 } from '../../core/model';
 import type { Ink } from '../plandim/axes';
-import { leadFinder } from './lead';
+import { type Lead, leadFinder } from './lead';
 import { Grid, add, boxGap, cross, dot, far, meets, mid, sub, toSeg, unit } from './plane';
 import { type Size, fitsWide, readSize } from './sizes';
 
@@ -397,7 +397,7 @@ function split(list: readonly Seg[], cell: number): Seg[] {
  */
 function unled(segs: Seg[], words: Word[], cell: number, all: boolean, out: RunRead, drawing: (p: Vec2) => Vec2): Seg[] {
   const lines = segs.filter((s) => !s.bow);
-  const find = leadFinder(lines.map((s) => ({ p: s.p, q: s.q, layer: s.sys })), Math.max(...words.map((w) => w.h)), false);
+  const find = leadFinder(lines.map((s) => ({ p: s.p, q: s.q, layer: s.sys })), Math.max(...words.map((w) => w.h)), false, segs.flatMap((s) => (s.bow ? [s.p, s.q].map((c) => ({ c, layer: s.sys })) : [])));
   const grid = gridOf(segs, cell);
   const gone = new Set<Seg>();
   for (const w of words) {
@@ -743,34 +743,46 @@ function runsOnce(ink: Ink, sysOf: (x: { layer: string; look?: string; on: reado
   return { out, bare };
 }
 
-/** 굵기의 글이 붙은 도면층들: 셀 도면층의 첫 짐작. 글마다 나란하고 가장 가까운 선 하나의 도면층에 한 표 */
-export function guessSystems(ink: Ink): Set<string> {
-  const out = new Map<string, number>();
+/** 굵기의 글이 붙은 도면층들: 셀 도면층의 첫 짐작 */
+export const guessSystems = (ink: Ink): Set<string> => sizedLayers(ink).on;
+/**
+ * 굵기의 글이 붙은 도면층들. 글마다 나란하고 가장 가까운 선 하나의 도면층에 한 표. 지시선으로 끌어낸 글은 가리킨 선의 도면층에.
+ * doubt = 글이 붙어 있지만 지시선으로 보아 고르지 않은 도면층 가운데, 지시선이 아닌 선이 더 있거나 화살도 비스듬한 데도 없거나, 화살 없이 하나뿐인 것(810차): 관일 수 있어 판이 말한다
+ */
+export function sizedLayers(ink: Ink): { on: Set<string>; doubt: Set<string> } {
+  const [out, doubt] = [new Set<string>(), new Set<string>()];
   const words = ink.labels.filter((l) => (l.corners.length > 1 || l.tips?.length) && readSize(l.text));
-  if (!words.length || !ink.strokes.length) return new Set();
+  if (!words.length || !ink.strokes.length) return { on: out, doubt };
   const size = Math.max(...words.map((w) => 4 * w.h), 1e-9);
   const g = new Grid<Ink['strokes'][number]>(size);
   // 짧은 선은 기호의 것이다
   for (const s of ink.strokes) if (far(s.a, s.b) > size / 2) g.put(s, s.a, s.b);
   const k = ink.mm;
   const mm = (p: Vec2): Vec2 => ({ x: p.x * k, y: p.y * k });
-  const find = leadFinder(ink.strokes.map((s) => ({ p: mm(s.a), q: mm(s.b), layer: s.layer })), (size * k) / 4, false);
+  const bows = ink.bends.flatMap((b) => (b.full || b.pts.length < 2 ? [] : [b.pts[0]!, b.pts.at(-1)!].map((p) => ({ c: mm(p), layer: b.layer }))));
+  const find = leadFinder(ink.strokes.map((s) => ({ p: mm(s.a), q: mm(s.b), layer: s.layer })), (size * k) / 4, false, bows);
+  const leadOf = (w: Ink['labels'][number]): Lead | null => find({ ring: w.corners.map(mm), h: w.h * k, u: unit(sub(w.corners[1]!, w.corners[0]!)) });
   /** 지시선의 끝이 놓인 선의 도면층에 */
   const led = (tip: Vec2, h: number, not = ''): boolean => {
     let best: { d: number; layer: string } | null = null;
     for (const s of g.near(tip, tip)) if (s.layer !== not) ((d) => d <= Math.max(10 / k, 0.5 * h) && (!best || d < best.d) && (best = { d, layer: s.layer }))(toSeg(tip, s.a, s.b).d);
     const to = (best as { layer: string } | null)?.layer;
-    if (to !== undefined) out.set(to, (out.get(to) ?? 0) + 1);
+    if (to !== undefined) out.add(to);
     return to !== undefined;
   };
+  const drawnOn = new Set<string>();
   for (const w of words) {
     if (w.tips?.length) {
       for (const t of w.tips) led(t, w.h);
       continue;
     }
     const u = unit(sub(w.corners[1]!, w.corners[0]!));
-    const drawn = find({ ring: w.corners.map(mm), h: w.h * k, u });
-    if (drawn && led({ x: drawn.at.x / k, y: drawn.at.y / k }, w.h, drawn.layer)) continue;
+    const drawn = leadOf(w);
+    if (drawn && led({ x: drawn.at.x / k, y: drawn.at.y / k }, w.h, drawn.layer)) {
+      drawnOn.add(drawn.layer);
+      if (!drawn.barbs.length && !drawn.slant) doubt.add(drawn.layer);
+      continue;
+    }
     let best: { d: number; layer: string } | null = null;
     // 나란하지 않은 선(세로 관 옆에 가로로 적은 글)은 조금 멀리 본다. 글의 옆에 놓인 선만
     for (const s of g.near(w.corners[0]!, w.corners[1]!)) {
@@ -779,7 +791,16 @@ export function guessSystems(ink: Ink): Set<string> {
       const score = d + (flat ? 0 : 0.7 * w.h);
       if (d <= (flat ? 1.8 : 1.2) * w.h && (!best || score < best.d)) best = { d: score, layer: s.layer };
     }
-    if (best) out.set(best.layer, (out.get(best.layer) ?? 0) + 1);
+    if (best) out.add(best.layer);
   }
-  return new Set(out.keys());
+  const asked = [...drawnOn].filter((l) => !out.has(l));
+  if (asked.length) {
+    // 굵기가 아닌 글의 지시선도 지시선이다
+    const leads = ink.labels.flatMap((w) => ((x) => (x ? [x] : []))(w.corners.length > 3 && !w.tips?.length ? leadOf(w) : null));
+    const own = new Set(leads.flatMap((x) => [...x.path, ...x.barbs]));
+    for (const l of asked) ((all) => all.length === 1 && !all[0]!.barbs.length && doubt.add(l))(leads.filter((x) => x.layer === l));
+    ink.strokes.forEach((s, i) => asked.includes(s.layer) && !own.has(i) && far(s.a, s.b) > size / 2 && doubt.add(s.layer));
+  }
+  for (const l of out) doubt.delete(l);
+  return { on: out, doubt };
 }
