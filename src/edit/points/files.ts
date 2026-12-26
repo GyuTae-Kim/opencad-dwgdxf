@@ -45,7 +45,7 @@ const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 export function readNumber(s: string, comma = false): number | null {
   const t = s.normalize('NFKC').trim().replace(/^'/, '').replace(/\s*(?:m|mm|cm)$/i, '');
   const v = !comma && GROUPED.test(t) ? t.replace(/,/g, '') : /^[+-]?\d+,\d+$/.test(t) ? t.replace(',', '.') : t;
-  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Number(v) : null;
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Number(v) : null;
 }
 
 export interface Read {

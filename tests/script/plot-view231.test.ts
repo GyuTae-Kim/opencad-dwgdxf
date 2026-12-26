@@ -55,9 +55,10 @@ async function dashPlot(h: ReturnType<typeof setup>, answers: [prefix: string, a
   void h.app.run('-PLOT');
   await flush();
   for (let i = 0; i < 40 && h.app.busyCommand; i++) {
-    const p = h.prompts[h.prompts.length - 1]!;
-    h.app.submitInput(all.find(([pre]) => p.startsWith(pre))?.[1] ?? '');
-    await flush();
+    const n = h.prompts.length;
+    h.app.submitInput(all.find(([pre]) => h.prompts[n - 1]!.startsWith(pre))?.[1] ?? '');
+    // 다음 물음이 오거나 명령이 끝날 때까지: 마지막에는 늦게 받는 조각(drawnlate — 804차)을 기다린다
+    await vi.waitFor(() => { if (h.app.busyCommand && h.prompts.length === n) throw new Error('다음 물음이 오지 않음'); }, { interval: 1, timeout: 8000 });
   }
   expect(h.app.busyCommand).toBeNull();
   return lastSettings.get(h.st);

@@ -918,7 +918,7 @@ export function formatBytes(n: number): string {
 export function parseDecimal(text: string): number {
   let t = text.trim().normalize('NFKC');
   if (decimalText(0.5, 1) === '0,5' && /^[-+]?\d*,\d+$/.test(t)) t = t.replace(',', '.');
-  const v = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
+  const v = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
   return Number.isFinite(v) ? v : NaN;
 }
 

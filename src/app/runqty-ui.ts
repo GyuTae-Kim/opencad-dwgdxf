@@ -14,7 +14,7 @@ import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { type RunQty, type RunRow, itemOf, runsOf } from './runqty';
+import { type By, type RunQty, type RunRow, itemOf, runsOf } from './runqty';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -67,7 +67,8 @@ const STYLE = `
 `;
 
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
-const FOLDS: Record<RunQty['cfg']['fold'], string> = { auto: '굵기나 가운데 선으로 알아봄', all: '나란한 두 줄은 모두 하나로', no: '선마다 따로' };
+const FOLDS: Record<RunQty['cfg']['fold'], string> = { auto: '굵기나 가운데 선으로 알아봄', bare: '굵기를 모르는 두 줄도 하나로', all: '나란한 두 줄은 모두 하나로', no: '선마다 따로' };
+const SPLIT: Record<By, string> = { layer: '도면층', color: '도면층과 색', ltype: '도면층과 선종류', both: '도면층과 색과 선종류' };
 /** 한 번에 보이는 도면층과 번호 단추의 수. 나머지는 「더 보기」로 */
 const PAGE = 12;
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
@@ -277,7 +278,7 @@ class RunPanel {
     const spots = (say: string, list: readonly { at: Vec2; text?: string }[], label: string): HTMLElement[] =>
       list.length ? [p(uiFill(say, String(list.length)), 'bad', document.createTextNode(' '), ...list.slice(0, this.all ? Infinity : PAGE).map((x, i) => h('button', { type: 'button', translate: 'no', 'aria-label': `${uiFill(label, String(i + 1))}${x.text ? ` ${x.text}` : ''}`, onclick: () => this.go([x.at]) }, x.text ?? String(i + 1))))] : [];
     const lost = set.lost();
-    const hidden = Math.max(read?.stray.length ?? 0, read?.loose.length ?? 0) > PAGE && !this.all;
+    const hidden = Math.max(read?.stray.length ?? 0, read?.loose.length ?? 0, read?.twins.length ?? 0) > PAGE && !this.all;
     const how = [
       ...(read?.twice.n ? [uiFill('겹쳐 그린 선 {0}개({1})는 한 번만 셌습니다.', String(read.twice.n), metres(read.twice.len / 1000))] : []),
       ...(read?.folded ? [uiFill('두 줄로 그린 관 {0}곳은 가운데 길이로 셌습니다.', String(read.folded))] : []),
@@ -291,6 +292,12 @@ class RunPanel {
       p(runs.length ? uiFill('길이 {0}', metres(all)) : uiText('셀 선이 없습니다. 「셀 것」에서 배관이나 배선의 도면층을 고르십시오.')),
       ...(guess > 0.005 ? [p(uiFill('굵기가 적히지 않아 이어진 선에서 짐작한 길이 {0}', metres(guess)), 'dim')] : []),
       ...(none > 0.005 ? [p(uiFill('굵기를 알 수 없는 선 {0}', metres(none)), 'bad')] : []),
+      ...(read?.twins.length
+        ? [
+            ...spots('굵기를 모르는 나란한 두 줄 {0}곳: 관 하나를 두 줄로 그린 것이면 두 배로 셌습니다', read.twins.map((t) => ({ at: { x: (t.pts[0].x + t.pts[1].x) / 2, y: (t.pts[0].y + t.pts[1].y) / 2 } })), '나란한 두 줄 {0}'),
+            h('p', {}, this.button('하나로 세기', () => this.to({ fold: 'bare' })), document.createTextNode(' '), this.button('따로 세는 것이 맞음', () => this.to({ fold: 'no' }))),
+          ]
+        : []),
       ...(read
         ? [
             ...spots('앞에 이어질 듯한 선이 있는데 떨어진 끝 {0}곳', read.loose.map((at) => ({ at })), '떨어진 끝 {0}'),
@@ -317,7 +324,7 @@ class RunPanel {
       return h('tr', this.sel === r.key ? { class: 'on' } : {},
         h('td', {}, h('button', { type: 'button', 'aria-pressed': String(this.sel === r.key), 'aria-label': [r.zone, r.sys, item, r.size].filter(Boolean).join(' '), onclick: () => this.pick(set, r) }, item)),
         h('td', {}, r.size || (long(r) ? uiText('굵기 모름') : '')),
-        h('td', {}, say(r, r.sum), ...(r.guess > 0.0005 ? [h('small', {}, uiFill('짐작 {0}', say(r, r.guess)))] : []), ...(d ? [h('small', {}, `${d > 0 ? '+' : ''}${say(r, d)}`)] : [])),
+        h('td', {}, say(r, r.sum), ...(r.guess > 0.0005 ? [h('small', {}, uiFill('짐작 {0}', say(r, r.guess)))] : []), ...(r.twin > 0.005 ? [h('small', {}, uiFill('두 번일 수 있음 {0}', say(r, r.twin)))] : []), ...(d ? [h('small', {}, `${d > 0 ? '+' : ''}${say(r, d)}`)] : [])),
         ...(waste ? [h('td', {}, long(r) ? metres(set.withWaste(r)) : '')] : []));
     };
     const out: HTMLElement[] = [];
@@ -351,6 +358,8 @@ class RunPanel {
       h('p', { class: 'dim' }, '배관이나 배선을 그린 도면층을 고르십시오. 고르지 않은 도면층은 세지 않습니다.'),
       ...shown.map((l) => h('div', { class: 'rq-line' }, check(`${set.layerName(l.key)} (${metres(l.long)})`, l.on, (on) => this.to({ layers: on ? [...picked, l.key] : picked.filter((k) => k !== l.key) })))),
       ...(shown.length < layers.length ? [this.button(uiFill('{0}개 더 보기', String(layers.length - shown.length)), () => ((this.all = true), this.render()))] : []),
+      this.field('계통 나누기', this.select(Object.entries(SPLIT), cfg.by, (v) => this.to({ by: v as By }))),
+      ...(cfg.by === 'layer' && Math.max(set.looks.color, set.looks.ltype) > 1 ? [h('p', { class: 'dim' }, own(uiFill('한 도면층에 색 {0}가지, 선종류 {1}가지가 있습니다. 계통마다 달리 그렸으면 「계통 나누기」에서 나누십시오.', String(set.looks.color), String(set.looks.ltype))))] : []),
       this.field('두 줄로 그린 관', this.select(Object.entries(FOLDS), cfg.fold, (v) => this.to({ fold: v as RunQty['cfg']['fold'] }))),
       this.field('이어서 셀 틈(mm)', this.number(cfg.gap, (v) => this.to({ gap: v }))),
       h('div', { class: 'rq-line' }, ((l) => (l.lastElementChild!.replaceWith(h('span', {}, '이음쇠도 세기')), l))(check('', cfg.fits, (on) => this.to({ fits: on })))),

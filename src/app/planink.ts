@@ -2,7 +2,8 @@
  * 평면에서 읽을 것을 모은다(802차): 보이는 선과 굽은 선, 글, 벽을 채운 해치를 도면층 · 블록의 이름 · 이을 객체와 함께. 블록과 이은 외부 참조 안의 것도 든다. 끄거나 동결한 도면층의 것과
  * 잘려 보이지 않는 것은 빠진다(snap-app.ts lookPieces와 같은 길). 축선 고르기(LAYOUTSET)와 평면 치수(PLANDIM)가 함께 쓴다
  */
-import type { CadDocument, Entity } from '../core/model';
+import { leaderVertices } from '../core/flat3';
+import type { CadDocument, Entity, LeaderEntity, MLeaderEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { hatchPathPieces } from '../edit/geom/bpoly';
 import { flattenPiece, pieceAt, pieceSize } from '../edit/geom/curve';
@@ -12,8 +13,10 @@ import { isBasisMark } from '../edit/basis/mark';
 import { elementPolylines } from '../edit/mline/geom';
 import { placeOf } from '../edit/nested';
 import type { Bend, Fill, Ink, Label, Stroke } from '../edit/plandim/axes';
+import { boxGap } from '../edit/runs/plane';
 import { type Mat, applyXY, identity } from '../geom/matrix';
 import type { Rect } from './endless';
+import { plainText } from './inquiry';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import { textsIn } from './roomtext';
 import { type EntityPiece, PlacedLong, type WallTest, lookPieces, seenOn, trailPath } from './snap-app';
@@ -22,9 +25,10 @@ import type { Pt } from './view';
 /** 한 객체에서 펼치는 안쪽 객체의 수. 평면 하나를 통째로 든 참조도 다 읽는다 */
 const PARTS = 4_000_000;
 const EVERY: WallTest = { layer: () => true, broken: true, tell: true };
+const LOOKS: WallTest = { ...EVERY, look: true };
 
-/** 네모에 닿는 것을 모은다. mm = 도면 단위 하나의 mm */
-export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, skip: (e: Entity) => boolean = isBasisMark): Ink {
+/** 네모에 닿는 것을 모은다. mm = 도면 단위 하나의 mm. more = 선마다의 색과 선종류, 글마다의 줄과 지시선의 끝까지(805차 — 배관 · 배선 수량) */
+export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, skip: (e: Entity) => boolean = isBasisMark, more = false): Ink {
   const [strokes, bends, fills]: [Stroke[], Bend[], Fill[]] = [[], [], []];
   const long = new PlacedLong();
   const inside = (p: Pt): boolean => p.x >= rect[0] && p.x <= rect[2] && p.y >= rect[1] && p.y <= rect[3];
@@ -41,7 +45,7 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
   };
   const take = (x: EntityPiece, on: readonly string[] | null): void => {
     const { pc } = x;
-    const base = { layer: x.on ?? '0', names: namesOf(x) };
+    const base = { layer: x.on ?? '0', names: namesOf(x), ...(x.look ? { look: x.look } : {}) };
     if (pc.k === 'line') {
       if (pc.inf0 || pc.inf1) return;
       // 자른 참조의 선은 보이는 토막만
@@ -88,10 +92,12 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
           }
   };
   const hull = [rect[0], rect[1], rect[2], rect[3]] as const;
+  const leads: (LeaderEntity | MLeaderEntity)[] = [];
   for (const h of picker.touching([[...rect] as Rect])) {
     const e = picker.entity(h);
+    if (more && e && !skip(e) && (e.type === 'LEADER' || e.type === 'MULTILEADER') && seenLayer(e, '0', picker.layers) !== null) leads.push(e);
     if (!e || skip(e) || e.type === 'DIMENSION' || e.type === 'LEADER' || e.type === 'MULTILEADER') continue;
-    const own = lookPieces(doc, picker, e, { at: null, reach: 0 }, hull, { left: PARTS, cut: false }, long, EVERY);
+    const own = lookPieces(doc, picker, e, { at: null, reach: 0 }, hull, { left: PARTS, cut: false }, long, more ? LOOKS : EVERY);
     for (const x of own.items) take(x, trailPath(x.handle, x.trail));
     // 다중 삽입은 칸마다. 안쪽의 다중 삽입까지는 펴지 않는다
     for (const { grid, items } of own.cells)
@@ -106,10 +112,33 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
       if (e.type === 'INSERT') for (const p of picker.xrefs?.parts(h, hull) ?? []) ((l) => l !== null && odd(p.doc, p.e, p.m, l, p.layers, p.named ?? ((k) => k), [e.block], null, 1))(seenLayer(p.e, layer ?? '0', p.layers));
     }
   }
+  const tops: string[] = [];
   const labels = textsIn(doc, picker, { minX: rect[0], minY: rect[1], maxX: rect[2], maxY: rect[3] }).flatMap((t): Label[] => {
     const top = doc.entityIndex.get(t.top);
     const text = t.lines.join(' ').trim();
-    return text && !(top && skip(top)) ? [{ text, c: t.c, h: t.h, corners: t.corners }] : [];
+    if (!text || (top && skip(top))) return [];
+    tops.push(t.top);
+    return [{ text, c: t.c, h: t.h, corners: t.corners, ...(more ? { lines: t.lines } : {}) }];
   });
+  // 지시선 객체의 끝. 글을 잇지 않은 옛 지시선은 꼬리에서 가장 가까운 글의 것이다
+  const tips = new Map<number, Pt[]>();
+  for (const e of leads) {
+    if (e.type === 'LEADER') {
+      const v = leaderVertices(e);
+      const [head, tail] = [v[0], v.at(-1)];
+      if (!head || !tail || v.length < 2) continue;
+      let i = e.annotation ? tops.indexOf(e.annotation) : -1;
+      if (i < 0) labels.reduce((best, l, k) => ((d) => (d <= 1.5 * l.h && d < best ? ((i = k), d) : best))(boxGap(l.corners, tail, tail)), Infinity);
+      if (i >= 0) tips.set(i, [...(tips.get(i) ?? []), { x: head.x, y: head.y }]);
+      continue;
+    }
+    const { text: t, contentBase: c, textHeight, leaders } = e.context;
+    const lines = t ? plainText(t.text).split('\n') : (e.blockAttributes ?? []).map((a) => a.text);
+    const ends = leaders.flatMap((l) => l.lines.flatMap((x) => (x.vertices[0] ? [{ x: x.vertices[0].x, y: x.vertices[0].y }] : [])));
+    const text = lines.join(' ').trim();
+    const h = t?.height || textHeight;
+    if (text && ends.length) tips.set(labels.push({ text, c: { x: c.x, y: c.y }, h, corners: [], lines }) - 1, ends);
+  }
+  for (const [i, l] of tips) labels[i] = { ...labels[i]!, tips: l };
   return { strokes, bends, labels, fills, mm };
 }

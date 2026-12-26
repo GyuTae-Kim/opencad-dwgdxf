@@ -3,12 +3,14 @@
  * 도면층마다의 물량표(LAYERQTY — 783차)는 그린 선의 길이를 그대로 더하고, 여러 도면 수량(QTYSET — 794차)은 여러 파일의 블록과 도면층을 센다. 여기서는 이어진 선을 길로 읽는다: 굵기가 갈래마다
  * 다르고, 겹치거나 두 줄로 그리거나 건너뛴 자리가 있어도 길은 하나다. AutoCAD에 같은 명령이 없어 모두 정한 것이다
  *  - 모형의 보이는 것만 본다. 범례 안의 것은 뺀다. 도면은 표를 넣을 때만 바뀐다
+ *  - 계통은 도면층이다. 한 도면층에 색이나 선종류를 달리해 그렸으면 그것으로도 나눈다(805차)
  *  - 짐작한 굵기의 길이와, 굵기를 모르는 길이를 따로 적는다. 세지 않은 도면층도 말한다
  *  - 고르기는 파일마다 이 브라우저에 간직한다
  */
 import type { Vec2 } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
+import { layerColorText } from '../edit/layercmd';
 import { lwVertices } from '../core/lwpoly';
 import type { ExtractResult } from '../edit/extract';
 import { legendsIn } from '../edit/legend';
@@ -32,6 +34,8 @@ import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } fro
 const KEY = 'opencad.runqty.v1';
 /** 기호가 이만큼(mm) 안의 선에 놓였으면 그 길의 것이다 */
 const ON = 300;
+/** 색의 열쇠(색 번호나 r,g,b)를 화면의 글로 */
+const toneText = (x: string): string => ((l) => layerColorText(l.length > 1 ? { aci: 7, rgb: (l[0]! << 16) | (l[1]! << 8) | l[2]! } : { aci: l[0]! }, uiText))(x.split(',').map(Number));
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 
 export interface Zone {
@@ -44,11 +48,15 @@ export interface Drawn {
   /** 고른 객체들의 핸들 */
   from: string[];
 }
+export const BYS = ['layer', 'color', 'ltype', 'both'] as const;
+export type By = (typeof BYS)[number];
 export interface RunCfg {
   /** 셀 도면층. null이면 굵기의 글이 붙은 것 */
   layers: string[] | null;
   gap: number;
   fold: RunOpt['fold'];
+  /** 도면층 안에서 색 · 선종류로도 나누는지(805차) */
+  by: By;
   /** 관과 전선에 더할 할증(%) */
   waste: number;
   fits: boolean;
@@ -80,6 +88,8 @@ export interface RunRow {
   sum: number;
   /** 그 가운데 굵기를 짐작한 것 */
   guess: number;
+  /** 그 가운데 두 줄로 그린 관 하나를 두 번 센 것일 수 있는 것(805차) */
+  twin: number;
   /** 도면에서 빛날 선과 자리 */
   lines: { pts: readonly Vec2[] }[];
   spots: Vec2[];
@@ -107,6 +117,8 @@ export class RunQty {
   marks: Mark[] = [];
   /** 도면층마다의 선의 길이(m). 긴 것부터 */
   layers: { key: string; long: number; on: boolean }[] = [];
+  /** 셀 도면층 안의 색과 선종류의 수: 나눌 것이 있는지 말한다 */
+  looks = { color: 0, ltype: 0 };
   /** 범례로 보고 뺀 것이 있는지 */
   legends = 0;
   private ink: Ink | null = null;
@@ -122,7 +134,8 @@ export class RunQty {
     this.cfg = {
       layers: Array.isArray(v.layers) ? strings(v.layers) : null,
       gap: plus(v.gap, 600),
-      fold: v.fold === 'all' || v.fold === 'no' ? v.fold : 'auto',
+      fold: v.fold === 'all' || v.fold === 'bare' || v.fold === 'no' ? v.fold : 'auto',
+      by: BYS.find((x) => x === v.by) ?? 'layer',
       waste: plus(v.waste, 0),
       fits: v.fits !== false,
       off: strings(v.off),
@@ -138,6 +151,21 @@ export class RunQty {
     return this.gen !== this.st.gen;
   }
   layerName = (key: string): string => this.st.layers.get(key)?.name ?? this.st.doc.layers.get(key)?.name ?? key;
+  /** 계통의 이름: 도면층과, 나누었으면 색과 선종류 */
+  sysName(sys: string): string {
+    const [layer, ...look] = sys.split('\n') as [string, ...string[]];
+    const { doc } = this.st;
+    return [this.layerName(layer), ...look.map((x) => (/^\d+(?:,\d+,\d+)?$/.test(x) ? toneText(x) : x === 'CONTINUOUS' ? 'Continuous' : (doc.linetypes.get(x)?.name ?? x)))].join(' · ');
+  }
+  /** 그 선의 계통. 셀 도면층의 것이 아니면 null */
+  private sysOf(on: ReadonlySet<string>): (x: { layer: string; look?: string }) => string | null {
+    const { by } = this.cfg;
+    return ({ layer, look }) => {
+      if (!on.has(layer)) return null;
+      const [c, t] = (look ?? '7\nCONTINUOUS').split('\n');
+      return [layer, ...(by === 'color' || by === 'both' ? [c] : []), ...(by === 'ltype' || by === 'both' ? [t] : [])].join('\n');
+    };
+  }
 
   /** 도면을 읽고 센다. 모형의 그림이 없으면 거짓 */
   load(): boolean {
@@ -152,7 +180,7 @@ export class RunQty {
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
     this.legends = out.size;
     this.legend = (h) => out.has(h);
-    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE');
+    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE', true);
     this.placed = gather(st, picker, tops, { kinds: new Set(['block'] as const), inner: true }, (e) => out.has(e.handle));
     this.shapes = null;
     return this.count();
@@ -177,8 +205,12 @@ export class RunQty {
     const said = cfg.layers ? new Set(cfg.layers) : guessSystems(ink);
     this.layers = [...long].map(([key, l]) => ({ key, long: l, on: said.has(key) })).sort((a, b) => b.long - a.long);
     // 할증이나 기호만 바꿨으면 선을 다시 읽지 않는다
-    const key = JSON.stringify([[...said].sort(), cfg.gap, cfg.fold]);
-    if (this.how?.ink !== ink || this.how.key !== key) this.read = readRuns(ink, (x) => (said.has(x.layer) ? x.layer : null), { gap: cfg.gap, fold: cfg.fold });
+    const seen = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
+    for (const s of [...ink.strokes, ...ink.bends]) if (said.has(s.layer) && s.look) s.look.split('\n').forEach((v, i) => ((m) => (m ? void m.add(v) : void seen[i]!.set(s.layer, new Set([v]))))(seen[i]!.get(s.layer)));
+    const [color, ltype] = seen.map((m) => [...m.values()].reduce((n, x) => Math.max(n, x.size), 0));
+    this.looks = { color: color!, ltype: ltype! };
+    const key = JSON.stringify([[...said].sort(), cfg.gap, cfg.fold, cfg.by]);
+    if (this.how?.ink !== ink || this.how.key !== key) this.read = readRuns(ink, this.sysOf(said), { gap: cfg.gap, fold: cfg.fold });
     this.how = { ink, key };
     this.marks = [
       ...this.placed.map((f): Mark => ({ name: f.block, drawn: false, at: { x: f.x, y: f.y }, on: [f.src.split(/[/#]/)[0]!] })),
@@ -233,14 +265,14 @@ export class RunQty {
     const row = (kind: RowKind, zone: string, sys: string, name: string, size: string, fit?: RunRow['fit']): RunRow => {
       const key = [kind, zone, sys, name, size, fit ? `${fit.kind}${fit.n}` : ''].join('\n');
       let r = rows.get(key);
-      if (!r) rows.set(key, (r = { key, kind, zone, sys, name, size, sum: 0, guess: 0, lines: [], spots: [], on: new Set(), ...(fit ? { fit } : {}) }));
+      if (!r) rows.set(key, (r = { key, kind, zone, sys, name, size, sum: 0, guess: 0, twin: 0, lines: [], spots: [], on: new Set(), ...(fit ? { fit } : {}) }));
       return r;
     };
     const mark = (r: RunRow, on: Iterable<string>): void => {
       for (const h of on) (r.on as Set<string>).add(h);
     };
     const zones: (Zone | null)[] = cfg.zones.length ? cfg.zones : [null];
-    const sysOf = (key: string, name: string): string => [this.layerName(key), name].filter(Boolean).join(' · ');
+    const sysOf = (key: string, name: string): string => [this.sysName(key), name].filter(Boolean).join(' · ');
     const held = (z: Zone | null, p: Vec2): boolean => !z || (p.x >= z.rect[0] && p.x < z.rect[2] && p.y >= z.rect[1] && p.y < z.rect[3]);
     for (const z of zones) {
       const zone = z?.name ?? '';
@@ -256,6 +288,10 @@ export class RunQty {
         };
         add(row('run', zone, sys, '', e.size?.key ?? ''), part.len / 1000);
         if (e.size && e.size.wires > 1) add(row('wire', zone, sys, '', e.size.key), (part.len / 1000) * e.size.wires);
+      }
+      for (const t of read.twins) {
+        const part = z ? inside(t, z.rect).len : t.len;
+        if (part > 0) row('run', zone, sysOf(t.sys, ''), '', '').twin += part / 1000;
       }
       if (cfg.fits)
         for (const f of read.fits) {
@@ -342,11 +378,12 @@ export class RunQty {
     const long = (r: RunRow): boolean => r.kind !== 'fit' && r.kind !== 'symbol';
     const n = (r: RunRow, v: number): string => (long(r) ? fixed(v, 2) : String(v));
     const guess = this.rows.some((r) => r.guess > 0);
+    const twin = this.rows.some((r) => r.twin > 0.005);
     const waste = cfg.waste > 0;
-    const cols = [...(zones ? [word('구역')] : []), word('계통'), word('항목'), word('규격'), word('단위'), word('수량'), ...(guess ? [word('굵기를 짐작한 것')] : []), ...(waste ? [`${word('할증 뒤')} (${cfg.waste}%)`] : []), ...(cfg.was ? [word('앞의 값과의 차')] : [])];
+    const cols = [...(zones ? [word('구역')] : []), word('계통'), word('항목'), word('규격'), word('단위'), word('수량'), ...(guess ? [word('굵기를 짐작한 것')] : []), ...(twin ? [word('두 배로 셌을 수 있는 것')] : []), ...(waste ? [`${word('할증 뒤')} (${cfg.waste}%)`] : []), ...(cfg.was ? [word('앞의 값과의 차')] : [])];
     return [
       cols,
-      ...this.rows.map((r) => [...(zones ? [r.zone] : []), r.sys, itemOf(r, word), r.size || (r.kind === 'fit' || r.kind === 'symbol' ? '' : word('굵기 모름')), long(r) ? 'm' : word('개'), n(r, r.sum), ...(guess ? [r.guess ? n(r, r.guess) : ''] : []), ...(waste ? [n(r, this.withWaste(r))] : []), ...(cfg.was ? [((d) => (d ? (d > 0 ? '+' : '') + n(r, d) : ''))(this.change(r))] : [])]),
+      ...this.rows.map((r) => [...(zones ? [r.zone] : []), r.sys, itemOf(r, word), r.size || (r.kind === 'fit' || r.kind === 'symbol' ? '' : word('굵기 모름')), long(r) ? 'm' : word('개'), n(r, r.sum), ...(guess ? [r.guess ? n(r, r.guess) : ''] : []), ...(twin ? [r.twin > 0.005 ? n(r, r.twin) : ''] : []), ...(waste ? [n(r, this.withWaste(r))] : []), ...(cfg.was ? [((d) => (d ? (d > 0 ? '+' : '') + n(r, d) : ''))(this.change(r))] : [])]),
     ];
   }
   csv(word: (ko: string) => string): ExtractResult {
@@ -389,7 +426,7 @@ export class RunQty {
   }
 }
 
-const TABLE_WORDS = ['배관 · 배선 수량', '구역', '계통', '항목', '규격', '단위', '수량', '굵기를 짐작한 것', '할증 뒤', '앞의 값과의 차', '굵기 모름', '개', '관 · 선로', '수직', '전선', '엘보', '티', '와이', '크로스', '여러 갈래', '줄임'];
+const TABLE_WORDS = ['배관 · 배선 수량', '구역', '계통', '항목', '규격', '단위', '수량', '굵기를 짐작한 것', '두 배로 셌을 수 있는 것', '할증 뒤', '앞의 값과의 차', '굵기 모름', '개', '관 · 선로', '수직', '전선', '엘보', '티', '와이', '크로스', '여러 갈래', '줄임'];
 const FITS: Record<FitKind, string> = { elbow: '엘보', tee: '티', wye: '와이', cross: '크로스', many: '여러 갈래', reducer: '줄임' };
 /** 줄의 항목을 글로 */
 export function itemOf(r: Pick<RunRow, 'kind' | 'fit' | 'name'>, word: (ko: string) => string): string {
@@ -405,7 +442,7 @@ function fitSize({ sizes, kind }: Fit): string {
   return l.map((s) => s || '?').join(' \u00d7 ');
 }
 /** 네모 안에 든 길이(mm)와 토막들 */
-function inside(e: Edge, [x0, y0, x1, y1]: Rect): { len: number; lines: Vec2[][] } {
+function inside(e: Pick<Edge, 'pts' | 'len'>, [x0, y0, x1, y1]: Rect): { len: number; lines: Vec2[][] } {
   let all = 0;
   let own = 0;
   const lines: Vec2[][] = [];

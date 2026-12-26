@@ -4,11 +4,14 @@
  *  - 한 계통(도면층)의 것끼리만 잇는다. 끝이 5 mm 안이면 이어진 것이고, 선의 가운데에 닿은 끝은 갈래다. 끝이 없이 가로지르기만 한 것은 이어지지 않았다
  *  - 겹쳐 그린 토막은 한 번만. 두 줄로 그린 관은 가운데 선 하나로: 두 줄의 사이가 곁에 적힌 굵기와 맞거나 가운데 선이 그려져 있을 때만이다
  *  - 뛰어넘는 반원은 곧게 간 것으로. 한 줄에 놓인 두 끝의 틈은 그 사이로 다른 선이나 기호나 글이 지날 때 이어진 것이고, 그 길이도 센다
- *  - 굵기: 곁에 적힌 글(said), 갈래가 나올 때까지 이어진 데(along), 갈래 너머(guess — 짐작), 알 길 없음(none)
+ *  - 나란한 두 줄에 굵기도 가운데 선도 없으면 관 둘인지 두 줄로 그린 관 하나인지 알 길이 없다: 따로 세고, 두 배일 수 있다고 말한다(twins — 805차)
+ *  - 굵기: 곁에 적힌 글이나 지시선의 끝(said), 갈래가 나올 때까지 이어진 데(along), 갈래 너머(guess — 짐작), 알 길 없음(none)
  *  - 셈은 mm로 한다. 일의 양: 선마다 둘레의 칸에 든 선만 본다
  */
 import type { Vec2 } from '../../core/model';
 import type { Ink } from '../plandim/axes';
+import { leadFinder } from './lead';
+import { Grid, add, boxGap, cross, dot, far, meets, mid, sub, toSeg, unit } from './plane';
 import { type Size, fitsWide, readSize } from './sizes';
 
 /** 이어진 끝, 겹친 선의 옆 거리(mm) */
@@ -24,8 +27,8 @@ const STRAIGHT = (5 * Math.PI) / 180;
 export interface RunOpt {
   /** 이을 틈의 한계(mm) */
   gap: number;
-  /** 두 줄로 그린 것: auto 굵기나 가운데 선이 말할 때만, all 나란하면 모두, no 하지 않음 */
-  fold: 'auto' | 'all' | 'no';
+  /** 두 줄로 그린 것: auto 굵기나 가운데 선이 말할 때만, bare 굵기를 모르는 두 줄도(805차), all 나란하면 모두, no 하지 않음 */
+  fold: 'auto' | 'bare' | 'all' | 'no';
 }
 export type How = 'said' | 'along' | 'guess' | 'none';
 export interface Edge {
@@ -74,6 +77,13 @@ export interface RunRead {
   bridged: { n: number; len: number };
   /** 앞에 이어질 듯한 선이 있는데 잇지 못한 끝 */
   loose: Vec2[];
+  /** 관 하나를 두 줄로 그린 것일 수 있는 나란한 두 줄(805차): 겹친 길이(mm)와 두 번째 줄의 그 토막 */
+  twins: Twin[];
+}
+export interface Twin {
+  sys: string;
+  len: number;
+  pts: [Vec2, Vec2];
 }
 
 interface Seg {
@@ -90,70 +100,12 @@ interface Seg {
   bow?: { pts: Vec2[]; sweep: number; c: Vec2; r: number };
 }
 
-const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
-const add = (a: Vec2, d: Vec2, k = 1): Vec2 => ({ x: a.x + d.x * k, y: a.y + d.y * k });
-const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
-const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
-const far = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
-const unit = (d: Vec2): Vec2 => ((l) => ({ x: d.x / l, y: d.y / l }))(Math.hypot(d.x, d.y) || 1);
-const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const lineOf = (sys: string, p: Vec2, q: Vec2, on: ReadonlySet<string>, half = 0): Seg => ({ sys, p, q, on, len: far(p, q), half });
 const joined = (l: Iterable<ReadonlySet<string>>): Set<string> => {
   const s = new Set<string>();
   for (const o of l) for (const h of o) s.add(h);
   return s;
 };
-/** 점에서 선분까지 */
-function toSeg(c: Vec2, p: Vec2, q: Vec2): { d: number; t: number } {
-  const u = sub(q, p);
-  const l = dot(u, u);
-  const t = l ? Math.max(0, Math.min(1, dot(sub(c, p), u) / l)) : 0;
-  return { d: far(c, add(p, u, t)), t };
-}
-
-/** 두 선분이 가로지르는지 */
-const meets = (a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean => cross(sub(b, a), sub(c, a)) * cross(sub(b, a), sub(d, a)) <= 0 && cross(sub(d, c), sub(a, c)) * cross(sub(d, c), sub(b, c)) <= 0;
-/** 글 상자에서 선분까지. 선이 상자를 지나면 0 */
-function boxGap(ring: readonly Vec2[], p: Vec2, q: Vec2): number {
-  let best = Infinity;
-  ring.forEach((c, i) => {
-    const d = ring[(i + 1) % ring.length]!;
-    best = meets(c, d, p, q) ? 0 : Math.min(best, toSeg(c, p, q).d, toSeg(p, c, d).d, toSeg(q, c, d).d);
-  });
-  return best;
-}
-
-/** 선을 지나는 칸에 넣어 두고 둘레의 것만 찾는다 */
-class Grid<T> {
-  private readonly cells = new Map<string, T[]>();
-  constructor(private readonly size: number) {}
-  private *along(p: Vec2, q: Vec2): Generator<[number, number]> {
-    const n = Math.ceil((2 * far(p, q)) / this.size) + 1;
-    let was = '';
-    for (let i = 0; i <= n; i++) {
-      const c: [number, number] = [Math.floor((p.x + ((q.x - p.x) * i) / n) / this.size), Math.floor((p.y + ((q.y - p.y) * i) / n) / this.size)];
-      if (c.join() !== was) yield c;
-      was = c.join();
-    }
-  }
-  put(x: T, p: Vec2, q: Vec2): void {
-    for (const c of this.along(p, q)) ((l) => (l ? void l.push(x) : void this.cells.set(c.join(), [x])))(this.cells.get(c.join()));
-  }
-  /** 선분의 둘레 한 칸 안에 든 것들 */
-  near(p: Vec2, q: Vec2): Set<T> {
-    const out = new Set<T>();
-    const seen = new Set<string>();
-    for (const [x, y] of this.along(p, q))
-      for (let i = x - 1; i <= x + 1; i++)
-        for (let j = y - 1; j <= y + 1; j++) {
-          const k = `${i},${j}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          for (const v of this.cells.get(k) ?? []) out.add(v);
-        }
-    return out;
-  }
-}
 const gridOf = (list: readonly Seg[], size: number): Grid<Seg> => {
   const g = new Grid<Seg>(size);
   for (const s of list) if (s.bow) s.bow.pts.slice(1).forEach((q, i) => g.put(s, s.bow!.pts[i]!, q));
@@ -225,10 +177,20 @@ interface Word {
   ring: Vec2[];
   /** 읽는 방향 */
   u: Vec2;
+  /** 지시선의 끝들(805차). 있으면 글의 자리가 아니라 이 자리의 선이다 */
+  tips?: Vec2[];
 }
+/** 나란한 두 줄의 겹친 토막의 가운데(두 줄에서 하나씩) */
+interface Pairing {
+  a: Vec2;
+  b: Vec2;
+  twin: Twin;
+}
+/** 계통의 이름에서 도면층의 몫: 색이나 선종류로 나누면 줄을 바꿔 덧붙인다 */
+const baseOf = (sys: string): string => sys.split('\n')[0]!;
 
-/** 두 줄로 그린 관을 가운데 선 하나로 */
-function fold(list: Seg[], cell: number, words: readonly Word[], centres: readonly Seg[], mode: RunOpt['fold']): { segs: Seg[]; n: number } {
+/** 두 줄로 그린 관을 가운데 선 하나로. force = 하나로 볼 두 줄들 */
+function fold(list: Seg[], cell: number, words: readonly Word[], centres: readonly Seg[], mode: RunOpt['fold'], force: readonly Pairing[] = []): { segs: Seg[]; n: number; bare: Pairing[] } {
   const lines = list.filter((s) => !s.bow);
   const g = gridOf(lines, Math.max(cell, WIDE[1] / 2));
   const at = new Map(lines.map((s, i) => [s, i]));
@@ -249,10 +211,10 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
       pairs.push({ a, b, u, d, side: Math.sign(side), s: [0, t0], e: [a.len, t1] });
     }
   }
-  if (!pairs.length) return { segs: list, n: 0 };
+  if (!pairs.length) return { segs: list, n: 0, bare: [] };
   // 사이에 같은 계통의 나란한 선이 또 있으면 그 둘은 짝이 아니다. 가운데에 놓인 선은 관의 가운데 선이다
   const between = (p: Pair): Seg[] => [...g.near(p.a.p, p.a.q)].filter((x) => {
-    if (x === p.a || x === p.b || x.sys !== p.a.sys || Math.abs(cross(p.u, unit(sub(x.q, x.p)))) > 0.004) return false;
+    if (x === p.a || x === p.b || (x.sys !== p.a.sys && !(x.dashed && baseOf(x.sys) === baseOf(p.a.sys))) || Math.abs(cross(p.u, unit(sub(x.q, x.p)))) > 0.004) return false;
     const v = cross(p.u, sub(mid(x.p, x.q), p.a.p)) * p.side;
     const [t0, t1] = spanOf(p.a, p.u, x);
     return v > SAME && v < p.d - SAME && Math.min(p.e[0], p.e[1], t1) - Math.max(p.s[0], p.s[1], t0) > TOUCH;
@@ -271,19 +233,29 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
     if (!plain && (mode === 'all' || own.length || [...cg.near(p.a.p, p.a.q)].some((c) => axis(p, c)))) return true;
     const [m0, m1] = [Math.max(...p.s), Math.min(...p.e)];
     return words.some((w) => {
+      if (w.tips) return fitsWide(w.size, p.d) && w.tips.some((c) => ((v, t) => t > m0 && t < m1 && v > -2 * TOUCH && v < p.d + 2 * TOUCH)(cross(p.u, sub(c, p.a.p)) * p.side, dot(p.u, sub(c, p.a.p))));
       return fitsWide(w.size, p.d) && w.ring.some((c) => ((v, t) => t > m0 - w.h && t < m1 + w.h && v > -2 * w.h && v < p.d + 2 * w.h)(cross(p.u, sub(c, p.a.p)) * p.side, dot(p.u, sub(c, p.a.p))));
     });
   });
   const widths = new Map<string, number[]>();
   for (const { p } of told) ((l) => (l ? void l.push(p.d) : void widths.set(p.a.sys, [p.d])))(widths.get(p.a.sys));
+  /** 겹친 토막의 가운데 */
+  const pairing = (p: Pair): Pairing => {
+    const [t0, t1] = [Math.max(...p.s), Math.min(...p.e)];
+    const n = { x: -p.u.y * p.side, y: p.u.x * p.side };
+    const place = (t: number, v: number): Vec2 => add(add(p.a.p, p.u, t), n, v);
+    return { a: place((t0 + t1) / 2, 0), b: place((t0 + t1) / 2, p.d), twin: { sys: p.a.sys, len: t1 - t0, pts: [place(t0, p.d), place(t1, p.d)] } };
+  };
+  const forced = new Set(force.length ? free.flatMap(({ p }) => ((x) => (force.some((f) => f.twin.sys === x.twin.sys && far(f.a, x.a) <= 1 && far(f.b, x.b) <= 1) ? [p] : []))(pairing(p))) : []);
+  const bareWidths = [...forced].map((p) => ({ sys: p.a.sys, d: p.d }));
   const isWide = (sys: string, d: number): boolean => !!widths.get(sys)?.some((w) => Math.abs(w - d) <= 2);
+  const wideBow = (sys: string, d: number): boolean => isWide(sys, d) || bareWidths.some((w) => w.sys === sys && Math.abs(w.d - d) <= 2);
   // 같은 폭의 관 둘이 그 폭만큼 떨어져 나란하면 가운데의 두 줄도 짝으로 보인다. 맨 바깥 줄부터 짝짓고, 맞은쪽과 이미 짝이 된 줄은 다시 쓰지 않는다
   /** 그리는 방향과 상관없는 옆 방향 */
   const across = ({ x, y }: Vec2): Vec2 => (x < -1e-6 || (Math.abs(x) <= 1e-6 && y < 0) ? { x: y, y: -x } : { x: -y, y: x });
   const mates = new Map<Seg, { up: boolean; ends: [Vec2, Vec2] }[]>();
   const sure = new Set(told.map((x) => x.p));
-  const good = free
-    .filter(({ p, plain }) => isWide(p.a.sys, p.d) && (!plain || sure.has(p)))
+  const outer = (l: typeof free): typeof free => l
     .map((x) => ((n) => ({ ...x, low: Math.min(dot(n, x.p.a.p), dot(n, x.p.b.p)), aLow: dot(n, x.p.a.p) < dot(n, x.p.b.p) }))(across(x.p.u)))
     .sort((x, y) => x.low - y.low)
     .filter(({ p, aLow }) => {
@@ -294,7 +266,11 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
       for (const { l, up } of both) ((m) => (m ? void m.push({ up, ends }) : void mates.set(l, [{ up, ends }])))(mates.get(l));
       return true;
     });
-  if (!good.length) return { segs: list, n: 0 };
+  const good = outer(free.filter(({ p, plain }) => forced.has(p) || (isWide(p.a.sys, p.d) && (!plain || sure.has(p)))));
+  // 짝짓지 않은 나란한 두 줄: 폭보다 세 배 넘게 길게 겹친 것만. 관 하나일 수 있는지는 굵기를 따라간 뒤에 안다
+  const [taken, bare] = [new Set(good.flatMap(({ p }) => [p.a, p.b])), [] as Pairing[]];
+  if (mode === 'auto' || mode === 'bare') for (const { p } of outer(free.filter(({ p, own }) => !own.length && !taken.has(p.a) && !taken.has(p.b) && Math.min(...p.e) - Math.max(...p.s) >= 3 * p.d))) bare.push(pairing(p));
+  if (!good.length) return { segs: list, n: 0, bare };
   const gone = new Set<Seg>();
   const made: Seg[] = [];
   /** 선마다 그 선이 낀 가운데 선들 */
@@ -333,7 +309,7 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
   for (const s of bows) bg.put(s, s.bow!.c, s.bow!.c);
   for (const a of bows)
     for (const b of bg.near(a.bow!.c, a.bow!.c)) {
-      if (b === a || gone.has(a) || gone.has(b) || a.sys !== b.sys || far(a.bow!.c, b.bow!.c) > TOUCH || !isWide(a.sys, Math.abs(a.bow!.r - b.bow!.r)) || Math.abs(Math.abs(a.bow!.sweep) - Math.abs(b.bow!.sweep)) > 0.1) continue;
+      if (b === a || gone.has(a) || gone.has(b) || a.sys !== b.sys || far(a.bow!.c, b.bow!.c) > TOUCH || !wideBow(a.sys, Math.abs(a.bow!.r - b.bow!.r)) || Math.abs(Math.abs(a.bow!.sweep) - Math.abs(b.bow!.sweep)) > 0.1) continue;
       const flip = far(a.p, b.p) > far(a.p, b.q);
       const k = (a.bow!.r + b.bow!.r) / 2 / a.bow!.r;
       const pts = a.bow!.pts.map((p) => add(a.bow!.c, sub(p, a.bow!.c), k));
@@ -346,7 +322,7 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
   const ends = new Grid<Vec2>(4 * TOUCH);
   for (const s of gone) if (!s.bow) for (const c of [s.p, s.q]) ends.put(c, c, c);
   const ended = (c: Vec2): boolean => [...ends.near(c, c)].some((x) => far(x, c) <= TOUCH);
-  for (const s of list) if (!s.bow && !gone.has(s) && s.len <= 2 * WIDE[1] && widths.has(s.sys) && ended(s.p) && ended(s.q)) gone.add(s);
+  for (const s of list) if (!s.bow && !gone.has(s) && s.len <= 2 * WIDE[1] && (widths.has(s.sys) || bareWidths.some((w) => w.sys === s.sys)) && ended(s.p) && ended(s.q)) gone.add(s);
   // 갈래의 가운데 선은 몸통의 겉에서 끝난다: 몸통의 가운데까지 잇는다
   const mg = gridOf(made, Math.max(cell, WIDE[1] / 2));
   for (const m of made) {
@@ -372,7 +348,7 @@ function fold(list: Seg[], cell: number, words: readonly Word[], centres: readon
       }
     }
   }
-  return { segs: [...list.filter((s) => !gone.has(s)), ...made], n: good.length };
+  return { segs: [...list.filter((s) => !gone.has(s)), ...made], n: good.length, bare };
 }
 
 /** 뛰어넘는 반원: 두 끝이 현과 나란한 선에 닿는다 */
@@ -410,31 +386,36 @@ function split(list: readonly Seg[], cell: number): Seg[] {
 }
 
 
-/** sysOf = 그 도면층의 것을 셀 계통의 이름. 세지 않을 것이면 null */
-export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly string[] | null }) => string | null, opt: RunOpt): RunRead {
-  const out: RunRead = { edges: [], fits: [], stray: [], twice: { n: 0, len: 0 }, folded: 0, jumps: 0, bridged: { n: 0, len: 0 }, loose: [] };
+/** sysOf = 그 선을 셀 계통의 이름. 세지 않을 것이면 null */
+export function readRuns(ink: Ink, sysOf: (x: { layer: string; look?: string; on: readonly string[] | null }) => string | null, opt: RunOpt): RunRead {
+  const first = runsOnce(ink, sysOf, opt);
+  // 굵기를 모르는 두 줄도 하나로: 어느 것이 그런지는 한 번 읽어 보아야 안다
+  return opt.fold === 'bare' && first.bare.length ? runsOnce(ink, sysOf, opt, first.bare).out : first.out;
+}
+function runsOnce(ink: Ink, sysOf: (x: { layer: string; look?: string; on: readonly string[] | null }) => string | null, opt: RunOpt, force: readonly Pairing[] = []): { out: RunRead; bare: Pairing[] } {
+  const out: RunRead = { edges: [], fits: [], stray: [], twice: { n: 0, len: 0 }, folded: 0, jumps: 0, bridged: { n: 0, len: 0 }, loose: [], twins: [] };
   const first = ink.strokes[0]?.a ?? ink.bends[0]?.c;
-  if (!first) return out;
+  if (!first) return { out, bare: [] };
   // 먼 좌표에서 자릿수를 잃지 않게 가까운 데로 옮겨 mm로 셈한다
   const [o, k] = [{ ...first }, ink.mm];
   const mm = (p: Vec2): Vec2 => ({ x: (p.x - o.x) * k, y: (p.y - o.y) * k });
   const drawing = (p: Vec2): Vec2 => ({ x: p.x / k + o.x, y: p.y / k + o.y });
   const own = (on: readonly string[] | null | undefined): Set<string> => new Set(on?.length ? [on[0]!] : []);
   let segs: Seg[] = [];
-  const others: { p: Vec2; q: Vec2 }[] = [];
+  const others: { p: Vec2; q: Vec2; layer: string }[] = [];
   const centres: Seg[] = [];
   for (const s of ink.strokes) {
     const sys = sysOf(s);
     const [p, q] = [mm(s.a), mm(s.b)];
     if (sys !== null && far(p, q) > 0.01) segs.push({ ...lineOf(sys, p, q, own(s.on)), dashed: s.dashed });
     else if (sys === null) {
-      others.push({ p, q });
+      others.push({ p, q, layer: s.layer });
       if (s.dashed && far(p, q) > TOUCH) centres.push(lineOf('', p, q, own(s.on)));
     }
   }
   const rounds: { c: Vec2; r: number }[] = [];
   for (const b of ink.bends) {
-    const sys = sysOf({ layer: b.layer, on: b.on ?? null });
+    const sys = sysOf({ layer: b.layer, on: b.on ?? null, ...(b.look ? { look: b.look } : {}) });
     const pts = b.pts.map(mm);
     // 온 동그라미는 기호다
     if (b.full) {
@@ -442,7 +423,7 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
       continue;
     }
     if (sys === null) {
-      pts.slice(1).forEach((q, i) => others.push({ p: pts[i]!, q }));
+      pts.slice(1).forEach((q, i) => others.push({ p: pts[i]!, q, layer: b.layer }));
       continue;
     }
     let sweep = 0;
@@ -452,16 +433,31 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
     const len = b.r > 0 ? Math.abs(sweep) * b.r * k : pts.slice(1).reduce((n, q, i) => n + far(q, pts[i]!), 0);
     segs.push({ sys, p: pts[0]!, q: pts.at(-1)!, on: own(b.on), len, half: 0, bow: { pts, sweep, c: mm(b.c), r: b.r * k } });
   }
-  if (!segs.length) return out;
+  if (!segs.length) return { out, bare: [] };
   const cell = Math.max(200, segs.reduce((n, s) => n + s.len, 0) / segs.length);
   const words = ink.labels.flatMap((l): Word[] => {
     const size = readSize(l.text);
+    if (!size) return [];
+    // 관 여럿의 굵기를 쌓아 적은 글은 어느 줄이 어느 관인지 적혀 있지 않다
+    if ((l.lines ?? []).filter((t) => readSize(t)?.wide.length).length > 1) {
+      out.stray.push({ text: l.text, at: { ...l.c } });
+      return [];
+    }
     const ring = l.corners.map(mm);
-    return size ? [{ size, text: l.text, c: mm(l.c), h: l.h * k, ring, u: ring.length > 1 ? unit(sub(ring[1]!, ring[0]!)) : { x: 1, y: 0 } }] : [];
+    return [{ size, text: l.text, c: mm(l.c), h: l.h * k, ring, u: ring.length > 1 ? unit(sub(ring[1]!, ring[0]!)) : { x: 1, y: 0 }, ...(l.tips?.length ? { tips: l.tips.map(mm) } : {}) }];
   });
+  // 선으로 그린 지시선: 세지 않는 선이고 끝이 셀 선에 닿는다
+  if (words.some((w) => !w.tips)) {
+    const [find, sg0] = [leadFinder(others, Math.max(...words.map((w) => w.h)), true), gridOf(segs, cell)];
+    for (const w of words) {
+      const to = w.tips ? null : find(w);
+      if (to && [...sg0.near(to.at, to.at)].some((s) => (s.bow ? s.bow.pts.slice(1).some((q, i) => toSeg(to.at, s.bow!.pts[i]!, q).d <= TOUCH + 0.3 * w.h) : toSeg(to.at, s.p, s.q).d <= TOUCH + 0.3 * w.h))) w.tips = [to.at];
+    }
+  }
 
   segs = unite(segs, cell, out.twice);
-  if (opt.fold !== 'no') ({ segs, n: out.folded } = fold(segs, cell, words, centres, opt.fold));
+  let bare: Pairing[] = [];
+  if (opt.fold !== 'no') ({ segs, n: out.folded, bare } = fold(segs, cell, words, centres, opt.fold, force));
   ({ segs, n: out.jumps } = unjump(segs, cell));
   segs = split(segs, cell);
 
@@ -548,7 +544,20 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
   const eg = new Grid<number>(cell);
   edges.forEach((e, i) => (e.sweep ? e.pts.map(mm).forEach((q, j, l) => j && eg.put(i, l[j - 1]!, q)) : eg.put(i, e.p, e.q)));
   const says = new Map<number, { size: Size; t: number }[]>();
+  const says1 = (i: number, size: Size, t: number): void => ((l) => (l ? void l.push({ size, t }) : void says.set(i, [{ size, t }])))(says.get(i));
   for (const w of words) {
+    if (w.tips) {
+      // 지시선의 끝마다: 끝이 놓인 선. 이어지지 않은 두 선이 거의 같은 거리면 모른다
+      const ok = w.tips.map((tip) => {
+        const near = [...eg.near(tip, tip)].map((i) => ((e) => ({ i, ...(e.sweep ? e.pts.map(mm).reduce((m, q, j, l) => (j ? ((x) => (x.d < m.d ? x : m))(toSeg(tip, l[j - 1]!, q)) : m), { d: Infinity, t: 0.5 }) : toSeg(tip, e.p, e.q)), half: e.half }))(edges[i]!)).map((x) => ({ ...x, d: Math.max(0, x.d - x.half) })).filter((x) => x.d <= Math.max(2 * TOUCH, 0.5 * w.h)).sort((a, b) => a.d - b.d);
+        const [best] = near;
+        if (!best || near.some((x) => x !== best && x.d - best.d < 3 && edges[x.i]!.ends.every((n) => !edges[best.i]!.ends.includes(n)))) return false;
+        says1(best.i, w.size, best.t);
+        return true;
+      });
+      if (!ok.every(Boolean)) out.stray.push({ text: w.text, at: drawing(w.c) });
+      continue;
+    }
     const list: { i: number; score: number; t: number }[] = [];
     const span = 4 * w.h + WIDE[1] / 2;
     for (const i of eg.near(add(w.c, w.u, -span), add(w.c, w.u, span))) {
@@ -573,7 +582,7 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
     // 다른 길의 선이 거의 같은 거리에 있으면 어느 것의 글인지 모른다
     const rival = best && list.find((x) => x !== best && x.score - best.score < 0.15 * w.h && edges[x.i]!.ends.every((n) => !edges[best.i]!.ends.includes(n)));
     if (!best || rival) out.stray.push({ text: w.text, at: drawing(w.c) });
-    else ((l) => (l ? void l.push({ size: w.size, t: best.t }) : void says.set(best.i, [{ size: w.size, t: best.t }])))(says.get(best.i));
+    else says1(best.i, w.size, best.t);
   }
   const nameOf = (s: Size | null): string => (s ? `${s.name}\n${s.key}` : '');
   // 한 선에 굵기가 둘이면 두 글의 가운데에서 나눈다. 어디서 바뀌는지는 짐작이다
@@ -666,6 +675,11 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
     front = next;
   }
 
+  // 두 줄의 굵기를 모두 모르면 관 하나를 두 줄로 그린 것일 수 있다
+  const blank = (c: Vec2, sys: string): boolean => [...eg.near(c, c)].some((i) => ((e) => e.sys === sys && !e.size && !e.sweep && toSeg(c, e.p, e.q).d <= TOUCH)(edges[i]!));
+  bare = bare.filter((x) => blank(x.a, x.twin.sys) && blank(x.b, x.twin.sys));
+  out.twins = bare.map(({ twin }) => ({ ...twin, pts: [drawing(twin.pts[0]), drawing(twin.pts[1])] }));
+
   // --- 이음쇠 ----------------------------------------------------------------------
   const sure = (l: readonly Edge[]): boolean => l.every((e) => e.how === 'said' || e.how === 'along');
   const fit = (kind: FitKind, at: Vec2, l: readonly Edge[], n = 0, pt = drawing(at)): void => void out.fits.push({ kind, sys: l[0]!.sys, at: pt, n, sizes: l.map((e) => e.size?.key ?? ''), name: l[0]!.size?.name ?? '', sure: sure(l), on: joined(l.map((e) => e.on)) });
@@ -694,20 +708,37 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; on: readonly stri
     else fit('many', n.at, order, l.length);
   }
   out.edges = edges.map(({ p: _p, q: _q, ...e }) => e);
-  return out;
+  return { out, bare };
 }
 
 /** 굵기의 글이 붙은 도면층들: 셀 도면층의 첫 짐작. 글마다 나란하고 가장 가까운 선 하나의 도면층에 한 표 */
 export function guessSystems(ink: Ink): Set<string> {
   const out = new Map<string, number>();
-  const words = ink.labels.filter((l) => l.corners.length > 1 && readSize(l.text));
+  const words = ink.labels.filter((l) => (l.corners.length > 1 || l.tips?.length) && readSize(l.text));
   if (!words.length || !ink.strokes.length) return new Set();
   const size = Math.max(...words.map((w) => 4 * w.h), 1e-9);
   const g = new Grid<Ink['strokes'][number]>(size);
   // 짧은 선은 기호의 것이다
   for (const s of ink.strokes) if (far(s.a, s.b) > size / 2) g.put(s, s.a, s.b);
+  const k = ink.mm;
+  const mm = (p: Vec2): Vec2 => ({ x: p.x * k, y: p.y * k });
+  const find = leadFinder(ink.strokes.map((s) => ({ p: mm(s.a), q: mm(s.b), layer: s.layer })), (size * k) / 4, false);
+  /** 지시선의 끝이 놓인 선의 도면층에 */
+  const led = (tip: Vec2, h: number, not = ''): boolean => {
+    let best: { d: number; layer: string } | null = null;
+    for (const s of g.near(tip, tip)) if (s.layer !== not) ((d) => d <= Math.max(10 / k, 0.5 * h) && (!best || d < best.d) && (best = { d, layer: s.layer }))(toSeg(tip, s.a, s.b).d);
+    const to = (best as { layer: string } | null)?.layer;
+    if (to !== undefined) out.set(to, (out.get(to) ?? 0) + 1);
+    return to !== undefined;
+  };
   for (const w of words) {
+    if (w.tips?.length) {
+      for (const t of w.tips) led(t, w.h);
+      continue;
+    }
     const u = unit(sub(w.corners[1]!, w.corners[0]!));
+    const drawn = find({ ring: w.corners.map(mm), h: w.h * k, u });
+    if (drawn && led({ x: drawn.at.x / k, y: drawn.at.y / k }, w.h, drawn.layer)) continue;
     let best: { d: number; layer: string } | null = null;
     // 나란하지 않은 선(세로 관 옆에 가로로 적은 글)은 조금 멀리 본다. 글의 옆에 놓인 선만
     for (const s of g.near(w.corners[0]!, w.corners[1]!)) {

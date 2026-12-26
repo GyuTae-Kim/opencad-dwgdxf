@@ -165,7 +165,7 @@ export async function askAngleDeg(ctx: CommandContext, prompt: string, base: Pt 
 /** 숫자 글 → 수(지수 표기 허용). 아니면 null */
 export function parseReal(text: string): number | null {
   const t = text.trim();
-  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(t)) return null;
+  if (!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
 }

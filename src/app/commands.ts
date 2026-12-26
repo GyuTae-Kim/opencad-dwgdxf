@@ -529,6 +529,12 @@ export function registerCommands(app: App): void {
     title: '배관 · 배선 수량',
     run: async (ctx, arg) => (await import('./runqty-ui')).runQty(app, ctx, arg),
   });
+  // 측량한 점에서 지반(삼각망) · 등고선 · 종단과 횡단 · 깎기와 쌓기의 양(805차). AutoCAD에 없는 명령이다(Civil 3D의 지표면이 하는 일이다)
+  app.register({
+    name: 'TERRAIN',
+    title: '지반 · 등고선 · 토공량',
+    run: async (ctx, arg) => (await import('./terrain-ui')).terrain(app, ctx, arg),
+  });
   app.register({
     name: 'MEASUREMODE',
     title: '측정의 기본 옵션',

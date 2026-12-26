@@ -269,6 +269,8 @@ const FIELDS: Record<string, number> = {
   'app/pointset-ui.ts': 5,
   // 804차: 배관 · 배선 수량 — 고르기와 수의 칸은 감싼 label이나 aria-label(기호의 높이), 켜는 칸은 감싼 label, 이름의 칸은 aria-label
   'app/runqty-ui.ts': 4,
+  // 805차: 지반 — 고르기와 수와 켜는 칸은 감싼 label, 파일 칸은 숨기고 단추가 연다
+  'app/terrain-ui.ts': 4,
   // 787차: 높이 칸 — 셋은 감싼 label, 줄마다의 것은 aria-label
   'app/roomfin-ui.ts': 1,
   // 778차: 벽과 틈 설정 — 단위·막을 틈·안쪽 도형·끊긴 선·도면층마다 하나는 감싼 label, 도면층 찾기는 aria-label
@@ -344,12 +346,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(265줄·71파일)와 placeholder 자리(34줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(269줄·72파일)와 placeholder 자리(34줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(265);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(269);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(34);

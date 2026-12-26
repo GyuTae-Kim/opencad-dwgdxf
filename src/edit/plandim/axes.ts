@@ -21,6 +21,8 @@ export interface Stroke {
   dashed: boolean;
   /** 맨 위 객체부터 그 객체까지의 핸들. 외부 참조 안이라 이을 수 없으면 null */
   on: readonly string[] | null;
+  /** 보이는 색과 선종류(805차 — lookOf). 물었을 때만 */
+  look?: string;
 }
 /** 굽은 선 하나. full = 온 동그라미 */
 export interface Bend {
@@ -35,12 +37,16 @@ export interface Bend {
   names: readonly string[];
   /** 맨 위 객체부터 그 객체까지의 핸들(804차) */
   on?: readonly string[] | null;
+  look?: string;
 }
 export interface Label {
   text: string;
   c: Vec2;
   h: number;
   corners: readonly Vec2[];
+  /** 지시선이 가리키는 끝들과, 글의 줄들(805차). 물었을 때만 */
+  tips?: readonly Vec2[];
+  lines?: readonly string[];
 }
 /** 벽을 채운 해치의 바깥 고리 */
 export interface Fill {
