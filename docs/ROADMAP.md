@@ -1697,13 +1697,20 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 두 말 도면(WORDSET)과, 틀이 외부 참조에 있는 표제란(800차 — 리드가 정함):
+  서식을 표시로 바꾸고 되돌리는 것은 `src/edit/batch/marks.ts`(`markUp` · `buildWords` · `brokenMarks`), 뽑기와 넣기와 자리 재기는 `wordput.ts`(`readWords` · `putWords`), 글꼴에 없는 글자는 `letters.ts`, 할 일과 결과의 꼴은 `words.ts`. 글을 쓰는 길은 찾아 바꾸기의 `editDrawing`이고, 서식까지 든 글은 `CellEdit.raw`로 넣음.
+  낸 파일의 확인은 `check.ts`의 `checkEdited`가 `plannedWords`의 도면(처음 도면에 한 것만 적어 넣음)과 견줌. 넣는 것을 더하면 `WordDid`와 `plannedWords`에도 더할 것. 자리를 재는 네모는 `titleplane.ts`의 `Word.of` · `m`으로 블록 안의 글까지 잼.
+  차례와 표 들이기는 `src/app/wordset.ts`, 창은 `wordset-ui.ts`, 용어집은 `wordbooks.ts`, 엑셀은 `src/edit/util/xlsx.ts`(의존성 없음).
+  외부 참조의 틀은 `src/edit/batch/through.ts`: 워커가 `veiled`(풀어 보아야 하는 참조)를 답하면 앱의 `src/app/throughrefs.ts`가 넣은 파일에서 찾아 `titles`를 다시 묻고, 비교는 `DrawingDiff.behind`로 같은 일을 함. 도면끼리 부르는 것을 찾는 셈(`findFile` · `chainOf`)은 보낼 묶음과 함께 씀.
+  되풀이는 `tests/wordset800.test.ts` · `tests/app/wordset800.test.ts` · `tests/through800.test.ts`가 막음.
+  남은 것(다음 후보): 같은 원문을 자리마다 다르게 옮기기, 열린 도면에 바로 넣기, 치수의 글이 이웃과 겹치는지 말하기, 표제란 고치기와 여러 도면 바꾸기의 PDF에서 참조에 있는 틀, 배치의 치수를 `DIMLFAC`로 맞추기, 근거의 용도와 층을 방 면적표의 표에도, 실제 도면으로 견주기.
 - [x] 점검에서 찾은 것을 한꺼번에 고치기(CHECKSET, 799차 — 리드가 정함):
   할 일 · 결과 · 고치지 않는 까닭의 꼴은 `src/edit/check/looks.ts`(`FixJob` · `FixLine` · `Hold`). 고칠 수 있는지는 읽을 때 `remedy.ts`(치수 `dimRemedy` · 빈 것 `unusedOf` · 주석 축척 `annoGaps`)와 `doubles.ts`(겹친 것 `twinGroups` · `dropPlan`)가 정하고, 고치기는 `fix.ts`의 `fixChecks`가 같은 셈으로 다시 보고 함. 글에서 값의 자리는 `dimtext.ts`의 `valueSpan`.
   고친 파일의 확인은 `batch/check.ts`의 `checkEdited`가 `planned.ts`의 도면(처음 도면에 한 것만 적어 넣음)과 견줌. 고치는 것을 더하면 `planned`와 `recordGaps`에도 더할 것: `fix.ts`의 셈을 부르면 둘이 같이 틀림.
   화면 쪽은 `src/app/checkfix.ts`(`remedyOf` · `jobOf` · 표), 차례는 `checkset.ts`의 `fix` · `keep`, 창은 `checkset-ui.ts`, PDF는 `checkfixpdf.ts`. 열린 도면은 `BatchFile.live`로 넣음. 찾은 것의 표시(`Finding.mark`)는 고른 것과 그대로 두기의 열쇠라, 표시에 드는 값을 바꾸면 이 브라우저에 남은 것이 모두 풀림.
   낼 수 없는 까닭의 글은 `refusal.ts`(표제란 고치기 · 보낼 묶음과 함께 씀). 수량 규칙은 `qtyset.ts`의 `setup` · `use`, 나눈 파일의 그룹은 `sheetcut.ts`의 `regroup` · `groupGap`.
   되풀이는 `tests/checkfix799.test.ts` · `tests/app/checkfix799.test.ts` · `tests/qtyset794.test.ts` · `tests/modelsheets797.test.ts` · `tests/annoscale/roundtrip.test.ts`가 막음.
-  남은 것(다음 후보): 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 근거의 용도와 층을 방 면적표의 표에도, 베껴 넣은 배경, 배치의 치수를 `DIMLFAC`로 맞추기, 주석 객체에 축척을 더하며 맞추기, 실제 도면으로 견주기.
+  남은 것(다음 후보): 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 근거의 용도와 층을 방 면적표의 표에도, 베껴 넣은 배경, 배치의 치수를 `DIMLFAC`로 맞추기, 주석 객체에 축척을 더하며 맞추기, 실제 도면으로 견주기. (800차 덧말: 외부 참조에 있는 틀은 풀림)
 - [x] 면적 산출 근거(AREABASIS)와, 모형에 든 도면의 테두리 집기 · 도면마다 용지(798차 — 리드가 정함):
   나누기는 `src/edit/basis/split.ts`의 `splitRegion`(고리 → 현과 활꼴 → `solve`가 앞을 몇 갈래 보며 가름), 적는 수와 표는 `sums.ts`의 `basisOf` · `basisSheet` · `basisCsv`(정수로만 셈함), 번호와 치수의 자리는 `figure.ts`의 `figureOf`. 도면 · 창 · PDF가 이 셋을 함께 씀.
   목록과 도면에 넣기는 `src/app/basis.ts`의 `AreaBasis`, 창은 `basis-ui.ts`, PDF는 `basispdf.ts`(종이의 그림은 `papertable.ts`의 `picture`). 넣은 것의 표지는 `basis/mark.ts`: 방을 재는 셈(`quickmeasure.ts`의 `skip`)과 이름 읽기가 이것을 뺌. 방의 모양이 같은지는 `basis.ts`의 `shapeOf`.

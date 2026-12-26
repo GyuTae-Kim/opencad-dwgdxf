@@ -48,6 +48,9 @@ export interface Word {
   /** 분해하고 남은 속성 정의: 값이 아니라 태그가 보인다 */
   dead?: true;
   constant?: true;
+  /** 글이 든 문자 객체와, 그것을 이 공간으로 옮기는 행렬. 표의 칸이면 없다(800차 — 두 말 도면이 자리를 잰다) */
+  of?: TextEntity | MTextEntity;
+  m?: Affine;
 }
 
 const KINDS = new Set(['text'] as const);
@@ -154,7 +157,7 @@ export class SheetInk {
     const base = { top, home, locked: !!this.doc.layers.get(tableKey(e.layer))?.locked };
     if (e.type === 'TEXT' || e.type === 'MTEXT') {
       const slot = textSlots(e, this.doc, KINDS)[0]!;
-      this.put(e, m, slot, { ...base, at: placeKey(e.handle, slot) });
+      this.put(e as TextEntity | MTextEntity, m, slot, { ...base, at: placeKey(e.handle, slot) });
     } else if (e.type === 'ATTDEF') {
       const a = constantOf(e);
       const slot: TextSlot = a?.mtext ? { kind: 'attrib', mode: 'mtext', src: a.mtext.text } : { kind: 'attrib', mode: 'text', src: inner || a ? e.text : ((e as { tag?: string }).tag ?? '') };
@@ -194,6 +197,7 @@ export class SheetInk {
 
   private put(e: TextEntity | MTextEntity, m: Affine, slot: TextSlot, own: Pick<Word, 'at' | 'top' | 'home' | 'locked'> & Partial<Word>): void {
     const h = e.height;
+    own = { ...own, of: e, m };
     if (e.type === 'MTEXT') {
       const [d, a] = [mtextDir(e), Math.min(9, Math.max(1, e.attachment || 1)) - 1];
       const [col, row] = [a % 3, Math.floor(a / 3)];
@@ -471,6 +475,16 @@ export class Plane {
       pairs(this.v.over(len), h, true);
     }
     return out.sort((a, b) => areaOf(b) - areaOf(a));
+  }
+
+  /** 네모의 속을 지나는 곧은 선이 있는지(800차). 가로와 세로의 가운데 줄에 걸친 것만 본다. slack = 가장자리에서 봐주는 만큼. 지나는 첫 선이 왼쪽 끝에서 얼마나 떨어졌는지, 없으면 null */
+  crossed(r: Rect, slack: number): number | null {
+    const [w, h] = [r[2] - r[0] - 2 * slack, r[3] - r[1] - 2 * slack];
+    if (!(w > 0) || !(h > 0)) return null;
+    const v = this.v.near((r[1] + r[3]) / 2, r[0] + slack, true, w, 0)[0];
+    if (v !== undefined) return v - r[0];
+    // 글을 가로로 지나는 선은 폭을 줄여도 그대로다: 글의 처음 · 가운데 · 끝에서 본다
+    return [0.05, 0.5, 0.95].some((k) => this.h.near(r[0] + k * (r[2] - r[0]), r[1] + slack, true, h, 0).length) ? 0 : null;
   }
 
   /** 네모의 네 변을 거기에 그린 선의 자리로: 찾은 네모의 끝은 옆 변의 끝이라 조금 넘거나 모자랄 수 있다(797차) */

@@ -19,6 +19,7 @@ import { findSheets } from './modelsheets';
 import { NUMBERS, bareTag } from './titletags';
 import { type DrawnPlace, type DrawnSheet, type TitleMap, readDrawn } from './drawntitle';
 import { DRAWN, placeKey } from './job';
+import type { NeedRef } from './pack';
 import type { TitleRole } from './titlewords';
 
 export interface TitleCell {
@@ -32,8 +33,8 @@ export interface TitleCell {
   many?: true;
   /** 도면에 보이지 않는 속성 */
   hidden?: true;
-  /** 칸에서 고칠 수 없는 까닭: 필드가 정하는 값, 블록 정의의 상수, 여러 곳에 놓인 블록 안의 글, 글이 없는 칸 */
-  hold?: 'field' | 'constant' | 'shared' | 'blank';
+  /** 칸에서 고칠 수 없는 까닭: 필드가 정하는 값, 블록 정의의 상수, 여러 곳에 놓인 블록 안의 글, 글이 없는 칸, 외부 참조에 적힌 글 */
+  hold?: 'field' | 'constant' | 'shared' | 'blank' | 'xref';
   /** 글로 적은 표제란의 칸이 무엇인지 */
   role?: TitleRole;
 }
@@ -60,6 +61,9 @@ export interface TitleSheet {
   rows: TitleRow[];
   /** 부착된 외부 참조의 이름 */
   xrefs: string[];
+  /** 외부 참조들과, 표제란을 알려면 풀어 보아야 하는 것의 열쇠(through.ts — 800차) */
+  links?: NeedRef[];
+  veiled?: string[];
   /** 글로 적은 표제란의 칸을 찍을 수 있는 도면들(look일 때) */
   sheets?: DrawnSheet[];
 }

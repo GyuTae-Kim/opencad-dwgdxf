@@ -24,6 +24,7 @@ import { jobOf } from './checkfix';
 import type { Word } from './changewords';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
+import { SeeThrough } from './throughrefs';
 
 /** 갈래의 차례가 번호의 차례다 */
 export const CHECKS = {
@@ -103,7 +104,7 @@ export interface Finding {
 /** 그대로 두기로 한 것: 파일의 지문(없으면 이름) → 표시 → 그때의 파일 이름들 */
 export type Kept = Record<string, Record<string, string[]>>;
 
-export type CheckEngine = Pick<EngineClient, 'check' | 'cancel' | 'batch'>;
+export type CheckEngine = Pick<EngineClient, 'check' | 'titles' | 'cancel' | 'batch'>;
 
 /**
  * AutoCAD에 함께 든 SHX 글꼴. 받는 쪽에도 있으므로 찾지 못했다고 하지 않는다(794차에 근거를 확인).
@@ -231,6 +232,14 @@ const hashOf = (s: string): string => {
 /** 자리까지 같아야 같은 것인 갈래: 옮기거나 늘이면 다시 보인다 */
 const PLACED: ReadonlySet<CheckKind> = new Set(['outside', 'twin', 'view']);
 
+/** 틀이 든 참조와 함께 다시 읽은 줄들(800차)에 자리를 붙인다. 속성 블록은 점검할 때 잰 자리 그대로다 */
+export const titleFacts = (rows: readonly TitleRow[], had: readonly TitleFact[]): TitleFact[] =>
+  rows.flatMap((row) => {
+    if (row.drawn) return [{ row, spot: { space: row.drawn.space, place: row.place, handles: row.drawn.handles, boxes: [row.drawn.box] }, at: row.drawn.boxes }];
+    const own = had.find((t) => t.row.handle === row.handle && t.row.place === row.place);
+    return own ? [{ ...own, row }] : [];
+  });
+
 export class CheckSet {
   files: CheckFile[] = [];
   /** 넣은 것 가운데 도면이 아닌 파일의 이름(소문자): 참조와 글꼴을 찾을 때 본다 */
@@ -268,6 +277,7 @@ export class CheckSet {
   onKeep?: (before: Kept, after: Kept) => void;
   private serial = 0;
   private stops = 0;
+  private readonly through: SeeThrough;
 
   constructor(
     readonly engine: CheckEngine,
@@ -275,7 +285,9 @@ export class CheckSet {
     private readonly hasFont: (name: string) => boolean = () => false,
     /** 이 브라우저에 있는 SHX 글꼴의 이름들 */
     readonly fontNames: () => readonly string[] = () => [],
-  ) {}
+  ) {
+    this.through = new SeeThrough(engine);
+  }
 
   add(files: readonly BatchFile[], rest: readonly string[]): void {
     for (const file of files) this.files.push({ id: ++this.serial, file, state: 'new', progress: 0, log: [] });
@@ -409,6 +421,8 @@ export class CheckSet {
       this.finished++;
       this.onChange?.(f);
     }
+    await this.through.all(this.files.flatMap((f) => (f.facts ? [{ file: f.file, links: f.facts.links, veiled: f.facts.veiled, facts: f.facts }] : [])), live, (x) => x.facts.titles.map((t) => t.row), (rows, x) => void (x.facts.titles = titleFacts(rows, x.facts.titles)));
+    if (!live()) return;
     [this.running, this.doing] = [false, null];
     this.gather();
     this.onEnd?.(false, what);

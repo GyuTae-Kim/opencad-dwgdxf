@@ -350,6 +350,7 @@
   "tests/app/vpfrozenlast662.test.ts": 301,
   "tests/app/vplayername632.test.ts": 108,
   "tests/app/wechatbar.test.ts": 524,
+  "tests/app/wordset800.test.ts": 900,
   "tests/app/worker-resync.test.ts": 832,
   "tests/app/workererror367.test.ts": 333,
   "tests/app/workerleak368.test.ts": 455,
@@ -1082,6 +1083,7 @@
   "tests/textools/textrange-vertical172.test.ts": 43,
   "tests/textools/texttools.test.ts": 42,
   "tests/textools/txt2mtxt-ocs169.test.ts": 28,
+  "tests/through800.test.ts": 1750,
   "tests/titleset792.test.ts": 1150,
   "tests/triage448.test.ts": 389,
   "tests/ui/backbutton398.test.ts": 1945,
@@ -1147,6 +1149,7 @@
   "tests/webapp-manifest.test.ts": 33,
   "tests/wechat/page.test.ts": 231,
   "tests/weights459.test.ts": 23,
+  "tests/wordset800.test.ts": 1450,
   "tests/workflow-node24-400.test.ts": 901,
   "tests/workflow-shell444.test.ts": 329
 }

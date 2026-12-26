@@ -15,6 +15,7 @@ import { seedAllocator } from '../refedit/workset';
 import { applyOps, isLayoutBlock } from '../session';
 import type { TitleMap } from './drawntitle';
 import type { Refusal } from './job';
+import { behind, refsOf } from './through';
 import { type TitleRow, readTitles } from './titles';
 
 export interface NeedRef {
@@ -45,6 +46,8 @@ export interface PackNeeds {
   /** 플롯 스타일 파일(CTB · STB) */
   sheets: string[];
   titles: TitleRow[];
+  /** 표제란을 알려면 풀어 보아야 하는 참조의 열쇠(through.ts — 800차) */
+  veiled?: string[];
   /** 새 파일로 내면 사라지는 것이 있다 */
   refused?: Refusal;
 }
@@ -54,8 +57,7 @@ type FileDef = ImageDefObject | UnderlayDefObject;
 export const isFileDef = (o: { type: string }): o is FileDef => o.type in FILE_KIND;
 
 export function readNeeds(doc: CadDocument, source: PackNeeds['source'], refused?: Refusal, maps?: readonly TitleMap[]): PackNeeds {
-  const placed = new Set<string>();
-  for (const b of doc.blocks.values()) for (const e of b.entities) if (e.type === 'INSERT') placed.add(tableKey(e.block));
+  const titles = readTitles(doc, maps).rows;
   const files = [...doc.objects.values()].filter(isFileDef).filter((o) => o.fileName);
   const [shx, ttf] = [new Set<string>(), new Set<string>()];
   for (const s of doc.textStyles.values()) {
@@ -65,12 +67,13 @@ export function readNeeds(doc: CadDocument, source: PackNeeds['source'], refused
   }
   return {
     source,
-    refs: [...doc.blocks].filter(([, b]) => b.flags & 4).map(([key, b]) => ({ key, name: b.name, path: b.xrefPath || `${b.name}.dwg`, overlay: !!(b.flags & 8), placed: placed.has(key) })),
+    refs: refsOf(doc),
     files: files.map((o) => ({ kind: FILE_KIND[o.type], path: o.fileName, ...('name' in o ? { page: o.name } : {}) })),
     shx: [...shx].sort(),
     ttf: [...ttf].sort(),
     sheets: [...new Set(doc.layouts.map((l) => l.plot.styleSheet).filter(Boolean))].sort(),
-    titles: readTitles(doc, maps).rows,
+    titles,
+    ...(({ veiled }) => (veiled ? { veiled } : {}))(behind(doc, titles)),
     ...(refused ? { refused } : {}),
   };
 }

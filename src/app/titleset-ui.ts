@@ -94,7 +94,7 @@ function deskOf(app: App): Desk {
   return d;
 }
 
-const HOLD = { field: '필드가 정하는 값', constant: '블록에 정해 둔 값', shared: '여러 곳에 놓인 블록 안의 문자', blank: '문자가 없는 칸', locked: '잠긴 도면층' } as const;
+const HOLD = { field: '필드가 정하는 값', constant: '블록에 정해 둔 값', shared: '여러 곳에 놓인 블록 안의 문자', blank: '문자가 없는 칸', xref: '외부 참조 안의 문자는 그 파일을 넣어야 바뀝니다.', locked: '잠긴 도면층' } as const;
 
 /** 내지 못했거나 내지 않은 까닭들(화면 언어) */
 export function whyOf(f: TitleFile): string[] {

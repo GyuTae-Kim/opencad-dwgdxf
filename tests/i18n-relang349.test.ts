@@ -194,6 +194,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/checksetpdf.ts': 1,
       // 792차: 표제란 고치기 창의 파일 크기(위와 같이 languagechange에서 다시 그린다)
       'app/titleset-ui.ts': 1,
+      // 800차: 두 말 도면 창의 파일 크기(위와 같이 languagechange에서 다시 그린다)
+      'app/wordset-ui.ts': 1,
       // 791차: 바뀐 도면만의 PDF에 적는 때(파일에 적는 글이라 떠 있는 채 바뀌지 않는다)
       'app/comparesetpdf.ts': 1,
       // 도면 비교 정보·DWGPROPS — 대화 상자(열린 동안 언어를 바꿀 수 없음)

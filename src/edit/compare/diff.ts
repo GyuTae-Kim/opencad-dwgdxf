@@ -8,6 +8,7 @@
  */
 import type { CadDocument, Entity, Layout } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
+import type { NeedRef } from '../batch/pack';
 import { type UnitSettings, unitSettings } from '../../core/units';
 import { type Change, listChanges } from './changes';
 import { type CompareResult, compareDrawings, hiddenLayers } from './match';
@@ -77,6 +78,8 @@ export interface DrawingDiff {
   units: UnitSettings | null;
   /** 모형을 테두리마다 견주었으면 */
   sheets?: SheetTally;
+  /** 테두리가 외부 참조에 있을 수 있다: 두 도면의 참조들과, 풀어 보아야 하는 것의 열쇠(edit/batch/through.ts — 800차) */
+  behind?: Record<'before' | 'after', { links?: NeedRef[]; veiled?: string[] }>;
 }
 
 /** 셈한 그대로의 결과. 줄마다 담은 객체를 들고 있어 그림을 짓는 데 쓴다(diffsheet.ts) */

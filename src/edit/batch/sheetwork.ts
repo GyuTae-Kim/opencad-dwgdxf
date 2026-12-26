@@ -12,8 +12,9 @@ import type { TextEngine } from '../../text/layout';
 import type { SceneMessage, WriteWarning } from '../../worker/protocol';
 import type { TitleMap } from './drawntitle';
 import { type HandFrame, type ModelSheet, type ModelSheets, findSheets, likeFrames } from './modelsheets';
-import { type PackRefs, packDrawing } from './pack';
+import type { PackRefs } from './pack';
 import { type Cut, type Pieces, checkCut, cutSheet, piecesOf } from './sheetcut';
+import { boundView } from './through';
 
 /** 그 정밀도로 모형을 그린다 */
 export type DrawModel = (doc: CadDocument, tolerance: number) => SceneMessage;
@@ -35,8 +36,7 @@ export class SheetWork {
   ) {
     this.view = doc;
     if (refs?.links.length) {
-      this.view = structuredClone(doc);
-      packDrawing(this.view, refs, { bind: true, purge: false, paths: [] });
+      this.view = boundView(doc, refs);
     }
     this.found = findSheets(this.view, maps, undefined, hand);
   }

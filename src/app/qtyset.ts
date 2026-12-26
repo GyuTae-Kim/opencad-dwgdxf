@@ -18,6 +18,7 @@ import type { Fill } from './checkset';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
 import { exact, rounded } from './rooms';
+import { SeeThrough } from './throughrefs';
 
 /** 넣을지 고르는 갈래. 차례는 하나가 여럿에 걸릴 때 어느 까닭으로 셀지의 차례다 */
 export const RULES = {
@@ -103,7 +104,7 @@ const SETUP = 'opencad-qtyset';
 /** 처음에 넣는 갈래 */
 const COUNTED: readonly Rule[] = ['array', 'nested', 'drawn', 'scaled'];
 
-export type QtyEngine = Pick<EngineClient, 'takeoff' | 'cancel'>;
+export type QtyEngine = Pick<EngineClient, 'takeoff' | 'titles' | 'cancel'>;
 
 export const pathOf = (f: QtyFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
 
@@ -213,7 +214,10 @@ export class QtySet {
   /** 블록의 줄마다 모양과 크기의 갈래. 처음 나온 차례 */
   private readonly forms = new Map<string, { shapes: Shape[]; sizes: { shape: number; x: number; y: number; n: number }[] }>();
 
-  constructor(readonly engine: QtyEngine) {}
+  private readonly through: SeeThrough;
+  constructor(readonly engine: QtyEngine) {
+    this.through = new SeeThrough(engine);
+  }
 
   add(files: readonly BatchFile[]): void {
     for (const file of files) this.files.push({ id: ++this.serial, file, on: true, unit: null, scale: 1, state: 'new', progress: 0 });
@@ -294,6 +298,10 @@ export class QtySet {
       this.finished++;
       this.onChange?.(f);
     }
+    // 틀이 참조에 든 도면의 표제란은 참조와 함께 다시 읽는다(800차)
+    const read = this.files.flatMap((f) => (f.facts ? [{ file: f.file, links: f.facts.links, veiled: f.facts.veiled, facts: f.facts }] : []));
+    await this.through.all(read, live, (x) => x.facts.titles, (titles, x) => void (x.facts.titles = titles));
+    if (!live()) return;
     this.running = false;
     this.gather();
     this.onEnd?.(false);

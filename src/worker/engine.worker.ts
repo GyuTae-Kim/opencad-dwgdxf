@@ -14,11 +14,14 @@ import { OutlineLibrary } from '../text/fonts';
 import { TextEngine } from '../text/layout';
 import { ShxLibrary } from '../text/shx';
 import { collectTextUsage } from '../text/collect';
-import type { BatchReport, DrawingFile, FineBuild, FromWorker, LinkedRefs, PreviewView, SaveFormat, SceneMessage, SheetFile, TitleReport, ToWorker, WriteWarning } from './protocol';
+import type { BatchReport, DrawingFile, FineBuild, FromWorker, LinkedRefs, PackFiles, PreviewView, SaveFormat, SceneMessage, SheetFile, TitleReport, ToWorker, WriteWarning } from './protocol';
+import type { PackRefs } from '../edit/batch/pack';
 import type { SheetWork } from '../edit/batch/sheetwork';
 import type { SheetSide, SheetSides } from '../edit/compare/diff';
 import type { TitleMap } from '../edit/batch/drawntitle';
+import type { Done } from '../edit/batch/check';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
+import type { WordJob } from '../edit/batch/words';
 import type { FixJob, FixLine } from '../edit/check/looks';
 import { sameFormatAs } from '../io/sameformat';
 import { EditSession, applyOps } from '../edit/session';
@@ -313,10 +316,11 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const read = plainWarnings(doc.warnings);
         const sure = msg.sure ? await sureOf(doc) : null;
         const fix = msg.edits?.fix && !sure?.refused ? await fixChecked(doc, msg.edits) : null;
-        const changes = fix ? fix.changes : msg.edits ? await editTexts(doc, msg.edits, !msg.target, msg.maps) : [];
+        const said = msg.edits?.words && !sure?.refused ? await sayWords(doc, msg.edits.words) : null;
+        const changes = fix ? fix.changes : said ? said.changes : msg.edits ? await editTexts(doc, msg.edits, !msg.target, msg.maps) : [];
         const xrefs = [...doc.blocks.values()].filter((b) => b.flags & 4).map((b) => b.name);
-        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}), ...(fix ? { fixed: fix.lines } : {}) });
-        if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why) && !(fix && !fix.idle))) {
+        const report = (wrote: BatchReport['wrote'], warnings: WriteWarning[], refused?: Refusal): BatchReport => ({ source, wrote, changes, xrefs, read, warnings, ...(refused ? { refused } : {}), ...(fix ? { fixed: fix.lines } : {}), ...(said ? { words: said.lines } : {}) });
+        if (!msg.target || sure?.refused || (msg.target === 'same' && !changes.some((c) => !c.why) && !(fix && !fix.idle) && !said?.did.adds.length)) {
           post({ type: 'batched', id, data: null, report: report(null, [], sure?.refused) });
           break;
         }
@@ -325,7 +329,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ type: 'progress', id, stage: 'write', fraction: 0 });
         try {
           const r = await writeFile(doc, to.format, to.version, to.binary);
-          const refused = sure && (await sure.check(bytes, r, msg.name, changes, id, fix ?? undefined));
+          const refused = sure && (await sure.check(bytes, r, msg.name, changes, id, fix ?? (said ? { words: said.did } : undefined)));
           if (refused) post({ type: 'batched', id, data: null, report: report(null, r.warnings, refused) });
           else post({ type: 'batched', id, data: r.data, report: report(to, r.warnings) }, [r.data]);
         } catch (e) {
@@ -339,7 +343,12 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const { readTitles } = await import('../edit/batch/titles');
         const { readDrawn } = await import('../edit/batch/drawntitle');
         const { refused } = await sureOf(doc);
-        const report = (): TitleReport => ({ source: sourceOf(doc), ...readTitles(doc, msg.maps, true), ...(refused ? { refused } : {}) });
+        const { behind, boundView, titlesThrough } = await import('../edit/batch/through');
+        const report = (): TitleReport => {
+          const own = readTitles(doc, msg.maps, true);
+          const more = msg.refs ? { rows: titlesThrough(doc, boundView(doc, readRefs(msg.refs)), own.rows, msg.maps) } : behind(doc, own.rows);
+          return { source: sourceOf(doc), ...own, ...more, ...(refused ? { refused } : {}) };
+        };
         post({ type: 'titled', id, titles: msg.view === undefined ? report() : readDrawn(doc, msg.maps, true).view(msg.view) });
         break;
       }
@@ -358,12 +367,16 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const s = settingsFrom((name) => normalizeStored(compareVar(name)!, (hatch && name === 'COMPAREHATCH' ? '1' : docVar(now, name)) ?? (name === 'COMPAREPROPS' ? String(props) : null)));
         if (!sheet) {
           const { diffDrawings } = await import('../edit/compare/diff');
-          post({ type: 'diffed', id, diff: await diffDrawings(old, now, s, await sidesOf(old, now)) });
+          const diff = await diffDrawings(old, now, s, await sidesOf(old, now, before.refs, after.refs));
+          // 틀이 참조에 있으면 도면이 여럿인지 모른다: 참조를 넣었으면 앱이 그것까지 주고 다시 묻는다
+          const { framesBehind } = await import('../edit/batch/through');
+          const behind = before.refs || after.refs ? null : { before: framesBehind(old), after: framesBehind(now) };
+          post({ type: 'diffed', id, diff: { ...diff, ...(behind && (behind.before.veiled || behind.after.veiled) ? { behind } : {}) } });
           break;
         }
         const { diffSheets } = await import('../edit/compare/diffsheet');
         for (const doc of [old, now]) await drawingFonts(doc, '0123456789');
-        const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace, await sidesOf(old, now));
+        const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace, await sidesOf(old, now, before.refs, after.refs));
         post({ type: 'sheets', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
         break;
       }
@@ -381,6 +394,14 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         if (needsFonts(doc)) await drawingFonts(doc);
         const { refused } = await sureOf(doc);
         post({ type: 'checked', id, facts: { ...readFacts(doc, drawSpace, msg.maps), source: sourceOf(doc), ...(refused ? { refused } : {}) } });
+        break;
+      }
+      case 'words': {
+        const { id } = msg;
+        const doc = readCadFile(new Uint8Array(msg.data), msg.name, { onProgress: (f) => post({ type: 'progress', id, stage: 'read', fraction: f }) });
+        const { readWords } = await import('../edit/batch/wordput');
+        const { refused } = await sureOf(doc);
+        post({ type: 'worded', id, words: { ...readWords(doc), source: sourceOf(doc), ...(refused ? { refused } : {}) } });
         break;
       }
       case 'takeoff': {
@@ -405,7 +426,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const at = (stage: 'read' | 'write' | 'compare', fraction: number): void => post({ type: 'progress', id, stage, fraction });
         const bytes = new Uint8Array(msg.data);
         (msg as { data: ArrayBuffer | null }).data = null;
-        const files = { docs: refs.files.map((f) => readCadFile(new Uint8Array(f.data), f.name)), links: refs.links };
+        const files = readRefs(refs);
         const read = (): CadDocument => readCadFile(bytes, name, { onProgress: (f) => at('read', f) });
         const doc = read();
         const source = sourceOf(doc);
@@ -560,15 +581,15 @@ async function writeFile(doc: CadDocument, format: SaveFormat, version: string, 
 }
 
 /** 두 도면의 모형에 도면이 여럿이면 테두리마다 드는 것(797차). 한 장뿐이거나 번호를 읽지 못한 것이 반이 넘으면 모형을 통째로 견준다 */
-async function sidesOf(old: CadDocument, now: CadDocument): Promise<SheetSides | null> {
+async function sidesOf(old: CadDocument, now: CadDocument, ...refs: (PackFiles | undefined)[]): Promise<SheetSides | null> {
   const { SheetWork } = await import('../edit/batch/sheetwork');
-  const find = (doc: CadDocument) => {
-    const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance));
+  const find = (doc: CadDocument, own?: PackFiles) => {
+    const work = new SheetWork(doc, text, (d, tolerance) => drawSpace(d, '*MODEL_SPACE', undefined, tolerance), own ? readRefs(own) : null);
     const list = work.found.sheets.filter((s) => s.sure);
     return list.length && list.filter((s) => s.number).length * 2 >= list.length ? { work, list } : null;
   };
-  const after = find(now);
-  const before = after && find(old);
+  const after = find(now, refs[1]);
+  const before = after && find(old, refs[0]);
   // 드는 것을 가리려면 모형을 그려야 한다: 도면이 여럿일 때만
   if (!before || !after || Math.max(before.list.length, after.list.length) < 2) return null;
   const side = ({ work, list }: NonNullable<ReturnType<typeof find>>): SheetSide => {
@@ -577,6 +598,9 @@ async function sidesOf(old: CadDocument, now: CadDocument): Promise<SheetSides |
   };
   return { before: side(before), after: side(after) };
 }
+
+/** 함께 보낸 참조 도면들을 읽는다 */
+const readRefs = (refs: PackFiles): PackRefs => ({ docs: refs.files.map((f) => readCadFile(new Uint8Array(f.data), f.name)), links: refs.links });
 
 /** 이은 외부 참조의 문서들. 닫힌 것이 있으면 그것만 빼고 */
 function linked(refs?: LinkedRefs) {
@@ -589,7 +613,7 @@ function linked(refs?: LinkedRefs) {
 const sourceOf = (doc: CadDocument) => ({ format: doc.format === 'dxf' ? 'dxf' : 'dwg', version: doc.version, binary: !!doc.binary }) as const;
 
 /** 고친 것 말고는 처음 파일과 같게 낼 수 있는지(792차). 읽은 것만으로 알 수 있는 까닭과, 쓴 파일을 다시 읽어 보는 셈 */
-async function sureOf(doc: CadDocument): Promise<{ refused?: Refusal; check: (first: Uint8Array, wrote: { data: ArrayBuffer; warnings: WriteWarning[] }, name: string, changes: readonly DrawingChange[], id: number, fixed?: { did: FixJob; locked: boolean }) => Promise<Refusal | null> }> {
+async function sureOf(doc: CadDocument): Promise<{ refused?: Refusal; check: (first: Uint8Array, wrote: { data: ArrayBuffer; warnings: WriteWarning[] }, name: string, changes: readonly DrawingChange[], id: number, fixed?: Done) => Promise<Refusal | null> }> {
   const { lostReading, samePlace } = await import('../edit/batch/titles');
   const lost = lostReading(doc);
   return {
@@ -628,7 +652,7 @@ function readSide(id: number, stage: 'before' | 'after', file: DrawingFile): Cad
 async function drawingFonts(doc: CadDocument, more = ''): Promise<void> {
   if (!lib) return;
   const usage = collectTextUsage(doc);
-  if (!usage.needsOutline) return;
+  if (!usage.needsOutline && !/[^\u0000-\u00ff]/.test(more)) return;
   for (const c of more) usage.codes.add(c.codePointAt(0)!);
   await Promise.all([lib.require(usage.codes), lib.requireLatin(usage.latin)]).catch(() => undefined);
 }
@@ -645,6 +669,12 @@ async function editTexts(doc: CadDocument, own: DrawingEdits, dry = false, maps?
   const edits = own.attribs.length ? (await import('../edit/batch/drawntitle')).withDrawn(doc, own, maps) : own;
   if (!dry && (edits.kinds.includes('table') || edits.cells?.some((c) => c.at.includes(',')))) await drawingFonts(doc, newLetters(edits));
   return editDrawing(doc, edits, text, dry);
+}
+
+/** 옮긴 글을 넣는다(800차). 넘치는지 재므로 글꼴을 먼저 받는다 */
+async function sayWords(doc: CadDocument, job: WordJob): Promise<ReturnType<typeof import('../edit/batch/wordput').putWords>> {
+  await drawingFonts(doc, job.pairs.map(([, to]) => to).join(''));
+  return (await import('../edit/batch/wordput')).putWords(doc, new EditSession(doc, () => {}), job, text);
 }
 
 /** 점검에서 고른 것을 고친다(799차). 치수의 글은 글 바꾸기로, 나머지는 그 뒤에 */

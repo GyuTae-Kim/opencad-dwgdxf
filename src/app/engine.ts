@@ -10,7 +10,7 @@ import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { PaperTable } from '../edit/util/papertable';
 import type { SheetView } from '../edit/batch/drawntitle';
 import { keptMaps } from './titlemaps';
-import type { BatchReport, BatchTarget, DiffWhat, DrawingFile, FineBuild, FromWorker, LinkedRefs, Maps, PackFiles, PreviewView, SaveFormat, SceneMessage, SheetFile, SheetParts, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
+import type { BatchReport, BatchTarget, DiffWhat, DrawingFile, FineBuild, FromWorker, LinkedRefs, Maps, PackFiles, PreviewView, SaveFormat, SceneMessage, SheetFile, SheetParts, SheetSpec, TitleReport, ToWorker, WordReport } from '../worker/protocol';
 import type { HandFrame, ModelSheets } from '../edit/batch/modelsheets';
 import type { SheetFit } from '../edit/batch/sheetpaper';
 import type { PartialScene } from '../render/build';
@@ -91,6 +91,8 @@ export function openShare(stage: string, f: number): number {
 
 
 /** 이 브라우저에 둔, 글로 적은 표제란의 자리표(titlemaps.ts) */
+/** 워커로 옮길 바이트들: 두 도면과 그 참조들 */
+const bytesOf = (...files: DrawingFile[]): ArrayBuffer[] => files.flatMap((f) => [f.data, ...(f.refs?.files.map((r) => r.data) ?? [])]);
 const mapsNow = (): Maps => ((maps) => (maps.length ? { maps } : {}))(keptMaps());
 export class EngineClient {
   private worker?: Worker;
@@ -263,6 +265,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve({ data: m.data && new Uint8Array(m.data), report: m.report } satisfies BatchResult);
         break;
+      case 'worded':
+        this.pending.delete(m.id);
+        p.resolve(m.words);
+        break;
       case 'titled':
         this.pending.delete(m.id);
         p.resolve(m.titles);
@@ -427,30 +433,30 @@ export class EngineClient {
     return this.request(id, { onProgress }, { type: 'batch', id, name, data, edits, target, ...(sure ? { sure } : {}), ...mapsNow() }, [data]);
   }
 
-  /** 파일 하나의 표제란(속성이 든 블록 참조와 글로 적은 것)을 읽는다(792차). data는 워커로 옮긴다 */
-  titles(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<TitleReport> {
-    return this.askTitles(name, data, {}, onProgress);
+  /** 파일 하나의 표제란(속성이 든 블록 참조와 글로 적은 것)을 읽는다(792차). refs를 주면 거기 든 틀까지 본다(800차). 바이트는 워커로 옮긴다 */
+  titles(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void, refs?: PackFiles): Promise<TitleReport> {
+    return this.askTitles(name, data, refs ? { refs } : {}, onProgress);
   }
 
   /** 글로 적은 표제란의 칸을 찍을 수 있게 도면 한 장을 펼친다(796차). n = TitleReport.sheets의 차례 */
   titleSheet(name: string, data: ArrayBuffer, n: number): Promise<SheetView | null> {
     return this.askTitles(name, data, { view: n });
   }
-  private askTitles<T>(name: string, data: ArrayBuffer, view: { view?: number }, onProgress?: (stage: string, f: number) => void): Promise<T> {
+  private askTitles<T>(name: string, data: ArrayBuffer, view: { view?: number; refs?: PackFiles }, onProgress?: (stage: string, f: number) => void): Promise<T> {
     const id = this.nextId++;
-    return this.request(id, { onProgress }, { type: 'titles', id, name, data, ...view, ...mapsNow() }, [data]);
+    return this.request(id, { onProgress }, { type: 'titles', id, name, data, ...view, ...mapsNow() }, [data, ...(view.refs?.files.map((f) => f.data) ?? [])]);
   }
 
   /** 두 파일을 견준다(791차 — protocol.ts diff). 바이트는 워커로 옮긴다. onProgress의 단계: before · after(읽기) · compare */
   diff(before: DrawingFile, after: DrawingFile, what: DiffWhat, onProgress?: (stage: string, f: number) => void): Promise<DrawingDiff> {
     const id = this.nextId++;
-    return this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what }, [before.data, after.data]);
+    return this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what }, bytesOf(before, after));
   }
 
   /** 두 파일을 견주어 바뀐 공간마다 종이에 놓을 그림을 받는다. 두 파일이 똑같으면 빈 목록 */
   diffSheets(before: DrawingFile, after: DrawingFile, what: DiffWhat, sheet: SheetSpec, onProgress?: (stage: string, f: number) => void): Promise<DiffSheet[]> {
     const id = this.nextId++;
-    const answer: Promise<DiffSheet[] | DrawingDiff> = this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what, sheet }, [before.data, after.data]);
+    const answer: Promise<DiffSheet[] | DrawingDiff> = this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what, sheet }, bytesOf(before, after));
     return answer.then((got) => (Array.isArray(got) ? got : []));
   }
 
@@ -464,6 +470,12 @@ export class EngineClient {
   checkSheets(name: string, data: ArrayBuffer, marks: SheetMarks[], sheet: SheetSpec): Promise<CheckSheet[]> {
     const id = this.nextId++;
     return this.request(id, {}, { type: 'check', id, name, data, marks, sheet }, [data]);
+  }
+
+  /** 파일 하나에서 옮길 글을 뽑는다(800차 — protocol.ts words). data는 워커로 옮긴다 */
+  words(name: string, data: ArrayBuffer, onProgress?: (stage: string, f: number) => void): Promise<WordReport> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'words', id, name, data }, [data]);
   }
 
   /** 파일 하나에 든 것의 수량을 읽는다(794차 — protocol.ts takeoff). data는 워커로 옮긴다 */

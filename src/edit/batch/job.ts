@@ -5,6 +5,7 @@
 import type { WriteWarning } from '../../worker/protocol';
 import type { FindKind } from '../annot/textslots';
 import type { FixJob } from '../check/looks';
+import type { WordJob } from './words';
 import type { RowFacts } from '../compare/rows';
 
 export interface FindRule {
@@ -36,6 +37,8 @@ export interface DrawingEdits {
   only?: string[];
   /** 점검에서 고른 것을 고친다(여러 도면 점검 — 799차) */
   fix?: FixJob;
+  /** 옮긴 글을 넣는다(두 말 도면 — 800차). 다른 규칙과 함께 쓰지 않는다 */
+  words?: WordJob;
 }
 
 /** 글로 적은 표제란(drawntitle.ts — 796차)의 블록 이름. 블록의 이름에 쓸 수 없는 글자라 실제 블록과 겹치지 않는다. 화면에는 blockText로 보인다 */
@@ -46,13 +49,16 @@ export const blockText = (name: string, tr: (s: string) => string): string => (n
 export interface CellEdit {
   at: string;
   value: string;
+  /** 서식 코드까지 든, 그 자리에 그대로 쓸 글(두 말 도면 — 800차). value보다 이것이 먼저다 */
+  raw?: string;
 }
 
 /**
  * 글로 적은 표제란의 칸(drawntitle.ts — 796차)에 넣을 값을 글 자리마다로 푼다. 칸의 자리는 줄을 /로, 한 줄에 나란한 글을 &로, 똑같이 겹친 글을 =로 잇고, 글 하나에 줄이 여럿이면 *줄 수,
  * 값이 글의 일부면 뒤에 #처음-끝을 붙인 것이다. 나란한 글은 첫 글에 다 적고 나머지를 비운다. 줄이 남으면 마지막 글에 잇는다
  */
-export function expandCell({ at, value }: CellEdit): (CellEdit & { range?: [number, number] })[] {
+export function expandCell({ at, value, raw }: CellEdit): (CellEdit & { range?: [number, number] })[] {
+  if (raw !== undefined) return [{ at, value, raw }];
   const [places, range] = at.split('#') as [string, string?];
   if (range) return [{ at: places, value, range: range.split('-').map(Number) as [number, number] }];
   const lines = value.split('\n');

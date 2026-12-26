@@ -15,6 +15,8 @@ import { isShxFont } from '../../text/layout';
 import { replaceStacks } from '../../text/stack';
 import { slotLines } from '../annot/textslots';
 import type { TitleMap } from '../batch/drawntitle';
+import type { NeedRef } from '../batch/pack';
+import { behind } from '../batch/through';
 import { type TitleRow, readTitles } from '../batch/titles';
 import { type Draw, drawn } from '../compare/diffsheet';
 import { type Box, boxValid } from '../compare/sets';
@@ -114,6 +116,9 @@ export interface DrawingFacts {
   typed: number;
   mute: number;
   titles: TitleFact[];
+  /** 외부 참조들과, 표제란을 알려면 풀어 보아야 하는 것의 열쇠(edit/batch/through.ts — 800차) */
+  links?: NeedRef[];
+  veiled?: string[];
   views: ViewFact[];
   /** 배치마다 용지 밖으로 나간 객체들. whole = 통째로 밖에 있는 수 */
   outside: (Spot & { whole: number })[];
@@ -234,7 +239,9 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   const seat = (a: AttribEntity): Box => (a.text.trim() ? boxOf(a) : null) ?? { minX: a.insert.x, minY: a.insert.y, maxX: a.insert.x + 3 * (a.height || 2.5), maxY: a.insert.y + (a.height || 2.5) };
   const tops = new Map<string, [string, InsertEntity]>();
   for (const space of spaces) for (const e of shown.get(space)!) if (e.type === 'INSERT') tops.set(e.handle, [space, e]);
-  for (const row of readTitles(doc, maps).rows) {
+  const { rows } = readTitles(doc, maps);
+  Object.assign(facts, behind(doc, rows));
+  for (const row of rows) {
     if (row.drawn) {
       const { space, handles, box, boxes } = row.drawn;
       facts.titles.push({ row, spot: { space, place: row.place, handles, boxes: [box] }, at: boxes });
