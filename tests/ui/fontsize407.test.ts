@@ -241,6 +241,8 @@ const TEXT: Record<string, Case[]> = {
 const NOTEXT: Record<string, string> = {
   // 778차 벽과 틈 설정의 켜고 끄는 네모(글은 옆 span)
   '.rm-check input': '켜고 끄는 네모',
+  '.pd-panel input[type=checkbox]': '켜고 끄는 네모(802차 평면 치수 판)',
+  '.pd-head svg': '아이콘',
   // 777차 방 면적표 판의 접기·닫기·줄 지우기
   '.rm-head svg': '아이콘',
   '.rm-row svg': '아이콘',
@@ -316,6 +318,8 @@ const SCROLL: Record<string, string> = {
   '.cmp-list': '',
   // 799차: 점검의 옮길 도면층 · 글꼴 고르기 — 많으면 안에서 굴린다(고르기가 초점을 받아 키보드로도 굴러감)
   '.ck-picks': '',
+  // 802차: 평면 치수의 벽으로 볼 도면층(켜는 칸이 초점을 받아 키보드로도 굴러감)
+  '.pd-layers': '',
   '.dc-bottom': '.dc-desc',
   '.lf-expr': '',
   '.lf-def': '',

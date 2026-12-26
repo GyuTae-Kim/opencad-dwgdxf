@@ -10,6 +10,7 @@ import { scaleText } from '../edit/batch/titletags';
 import { listLayerStates } from '../edit/layerstate/store';
 import { fillWords, inEnglish, laterNumber } from '../edit/layoutset/frame';
 import type { RegionNote } from '../edit/layoutset/make';
+import { axisRegion, headRoom } from '../edit/plandim/axes';
 import { type Corners, factorFor, repeated, shapeOf, turnOf } from '../edit/layoutset/regions';
 import type { App, CommandContext } from './app';
 import { BATCH_STYLE } from './batch-ui';
@@ -18,8 +19,8 @@ import type { DocState } from './docstate';
 import { errText } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { bringFrame, dropFrame, keepFrame, keptFrames } from './layoutframes';
-import { LayoutPlan, type PlanRow, type SheetPlan } from './layoutset';
-import { namedRegions, pickRegions, selectedRegions } from './layoutset-pick';
+import { LayoutPlan, type PlanRow, type SheetPlan, titleIn } from './layoutset';
+import { axesIn, namedRegions, pickRegions, selectedRegions } from './layoutset-pick';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { NOT_KEPT } from './prefstore';
 import { drawLines, el } from './smallpicture';
@@ -288,6 +289,36 @@ function build(app: App, plan: LayoutPlan, first: string): void {
   });
   const byViews = button('이름 있는 뷰 넣기', () => put(namedRegions(st), '모형을 바로 위에서 본 이름 있는 뷰가 없습니다.'));
   const byPicked = button('고른 객체의 둘레 넣기', () => put(selectedRegions(st), '모형에서 닫힌 네모나 블록을 먼저 고르십시오.'));
+  const byAxes = button('축선으로 넣기…', () => void fromAxes());
+  /** 축 이름 두 짝으로: 층 평면이 여럿이면 그 이름이 있는 평면마다 자리 하나다 */
+  async function fromAxes(): Promise<void> {
+    if (busy) return;
+    const plans = axesIn(app, st);
+    if (!plans.length) return void (status.textContent = uiText('이름표가 달린 축선을 가로와 세로로 둘씩 찾지 못했습니다.'));
+    const names = (of: 'x' | 'y'): { value: string; label: string }[] => [...new Set([...plans].sort((a, b) => b.plan[of].length - a.plan[of].length).flatMap(({ plan: q }) => q[of].map((a) => a.axis.name)))].map((n) => ({ value: n, label: n }));
+    const [xs, ys] = [names('x'), names('y')];
+    const { plan: one } = plans[0]!;
+    // 이름표까지 들게: 끝자리를 올린다
+    const room = headRoom(one);
+    const nice = room > 0 ? ((p) => Math.ceil(room / p) * p)(10 ** Math.floor(Math.log10(room))) : 0;
+    const v = await form(
+      '축선으로 자리 고르기',
+      [
+        ...(plans.length > 1 ? [{ key: 'at', label: '어느 평면', type: 'select' as const, value: 'all', options: [{ value: 'all', label: uiFill('그 이름이 있는 평면 모두({0}곳)', String(plans.length)) }, ...plans.map((q, i) => ({ value: String(i), label: `${i + 1}. ${q.title || uiText('이름 없는 평면')}` }))] }] : []),
+        { key: 'x1', label: '가로 첫 축', type: 'select', value: one.x[0]!.axis.name, options: xs },
+        { key: 'x2', label: '가로 끝 축', type: 'select', value: one.x.at(-1)!.axis.name, options: xs },
+        { key: 'y1', label: '세로 첫 축', type: 'select', value: one.y[0]!.axis.name, options: ys },
+        { key: 'y2', label: '세로 끝 축', type: 'select', value: one.y.at(-1)!.axis.name, options: ys },
+        { key: 'margin', label: '축 밖으로 넣을 여유', type: 'text', value: String(+nice.toPrecision(6)) },
+      ],
+      { ok: '자리 넣기', note: '여유는 모형의 길이이고, 처음 값은 축의 이름표까지 드는 길이입니다.', validate: (x) => (x.x1 === x.x2 || x.y1 === x.y2 ? '서로 다른 두 축을 고르십시오.' : Number.isFinite(margin(x.margin)) ? null : '여유에 수를 넣으십시오.') },
+    );
+    if (!v || !root.isConnected) return;
+    const own = v.at === undefined || v.at === 'all' ? plans : [plans[Number(v.at)]!];
+    const at = [v.x1, v.x2, v.y1, v.y2].map(String) as [string, string, string, string];
+    put(own.flatMap(({ plan: q }) => ((corners) => (corners ? [{ corners, name: titleIn(st, corners) }] : []))(axisRegion(q, at, margin(v.margin)))), '그 축들이 모두 있는 평면이 없습니다.');
+  }
+  const margin = (v: unknown): number => Number(String(v).replace(/,/g, '').trim() || 0);
 
   // --- 틀 -----------------------------------------------------------------------
   const from = h('select', {}) as HTMLSelectElement;
@@ -554,7 +585,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
   function paintBar(): void {
     const has = !!plan.frame();
     const [sheets, stuck] = [plan.sheets().length, plan.blocked().length];
-    for (const b of [draw, byViews, byPicked]) b.disabled = busy;
+    for (const b of [draw, byAxes, byViews, byPicked]) b.disabled = busy;
     make.disabled = busy || !sheets || stuck > 0;
     bring.disabled = forget.disabled = busy || !kept.value;
     remember.disabled = busy || !has;
@@ -572,7 +603,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
       return l.li;
     });
     // 이미 제자리면 두어 초점을 잃지 않게 한다
-    if (!want.length || want.length !== list.children.length || want.some((li, i) => li !== list.children[i])) list.replaceChildren(...want, ...(want.length ? [] : [h('li', { class: 'bt-none' }, '모형에서 배치에 앉힐 자리를 네모로 그리거나, 이름 있는 뷰나 고른 객체로 넣으십시오.')]));
+    if (!want.length || want.length !== list.children.length || want.some((li, i) => li !== list.children[i])) list.replaceChildren(...want, ...(want.length ? [] : [h('li', { class: 'bt-none' }, '모형에서 배치에 앉힐 자리를 네모로 그리거나, 축선이나 이름 있는 뷰, 고른 객체로 넣으십시오.')]));
     paintFrame();
     firstNo.value = plan.firstNumber();
     rule.value = shownPattern(plan.rule);
@@ -587,7 +618,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
   const root = h(
     'div',
     { class: 'bt ls' },
-    h('div', { class: 'ls-cols' }, h('div', { class: 'ls-side' }, h('div', { class: 'bt-bar' }, draw, byViews, byPicked), pic), h('div', { class: 'ls-list' }, list)),
+    h('div', { class: 'ls-cols' }, h('div', { class: 'ls-side' }, h('div', { class: 'bt-bar' }, draw, byAxes, byViews, byPicked), pic), h('div', { class: 'ls-list' }, list)),
     h(
       'fieldset',
       {},

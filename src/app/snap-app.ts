@@ -100,6 +100,8 @@ export interface EntityPiece {
   extent?: Extent;
   /** 벽을 가려 모을 때(WallTest): 이 조각이 따르는 도면층 */
   on?: string;
+  /** 끊긴 선종류인지(WallTest.tell일 때) */
+  dashed?: true;
 }
 
 /** 방의 벽으로 볼 객체(778차 — roomrule.ts). 도면층은 이 도면의 이름(표 열쇠)이고, 이은 외부 참조의 것은 `참조|도면층`이다 */
@@ -109,6 +111,8 @@ export interface WallTest {
   broken: boolean;
   /** 끊긴 선종류를 빼더라도 호는 모은다: 문이 도는 자리는 숨은선으로도 그린다(787차) */
   arcs?: boolean;
+  /** 조각마다 끊긴 선인지 적는다: 축선을 찾는 데 쓴다(802차) */
+  tell?: true;
 }
 
 /** 조각이 이만큼 넘는 객체는 놓은 조각을 두고 쓴다: 꼭짓점이 만 개인 폴리선을 커서를 움직일 때마다 다시 놓지 않게 */
@@ -212,7 +216,7 @@ export function cellPieces(cells: readonly Cells<EntityPiece>[], p: Pt, reach: n
     (x) => (x.extent ??= extentOfPiece(x.pc)),
     (x, by, outer) => {
       const shows = showsAt(x.shows, by, outer);
-      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(x.of ? { of: x.of, by } : {}), ...(shows ? { shows } : {}), ...(x.on ? { on: x.on } : {}) });
+      visit({ pc: affinePiece(x.pc, [1, 0, 0, 1, by.x, by.y]), handle: x.handle, trail: by.x || by.y ? null : x.trail, ...(x.of ? { of: x.of, by } : {}), ...(shows ? { shows } : {}), ...(x.on ? { on: x.on } : {}), ...(x.dashed ? { dashed: x.dashed } : {}) });
     },
   );
 }
@@ -236,7 +240,7 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
     const shows = grid ? (own ?? undefined) : bothShow(w.shows, own);
     const into: Pieces = grid ? { items: [], cells: [] } : out;
     const { walls, named, home } = w;
-    const wall = walls ? { walls, ...(named ? { named } : {}), ...(home ? { home } : {}), dashed: !walls.broken && brokenLine(doc, e, w) } : {};
+    const wall = walls ? { walls, ...(named ? { named } : {}), ...(home ? { home } : {}), dashed: (!walls.broken || !!walls.tell) && brokenLine(doc, e, w) } : {};
     for (const i of near.ids) {
       const c = blk.entities[i]!;
       const layer = c.type === 'ATTDEF' ? null : seenLayer(c, w.layer, w.layers);
@@ -248,7 +252,8 @@ function collectPieces(doc: CadDocument, e: Entity, m: Mat | null, handle: strin
   const on = w.walls && (w.named?.(w.layer) ?? w.layer);
   if (w.walls && (!w.walls.layer(on!) || (!w.walls.broken && !(w.walls.arcs && e.type === 'ARC') && brokenLine(doc, e, w)))) return;
   const of: Inside | undefined = m ? { e, m, ...(w.flat ? { flat: true } : {}) } : undefined;
-  for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}), ...(on ? { on } : {}) });
+  const dashed = w.walls?.tell && brokenLine(doc, e, w) ? { dashed: true as const } : {};
+  for (const pc of m ? w.long.near(e, m, w.look) : (entityPath(e)?.pieces ?? [])) out.items.push({ pc, handle, ...(of ? { of } : {}), ...(w.trail !== undefined ? { trail: w.trail } : {}), ...(w.shows ? { shows: w.shows } : {}), ...(on ? { on } : {}), ...dashed });
 }
 
 /** 조각 위의 점이 보이는 자리인지(자르지 않은 것은 늘 보인다) */
@@ -287,7 +292,8 @@ export function lookPieces(doc: CadDocument, picker: Picker, e: Entity, look: Lo
   }
   const layer = tableKey(e.layer);
   if (walls && (!walls.layer(layer) || (!walls.broken && !(walls.arcs && e.type === 'ARC') && brokenLine(doc, e, { layer })))) return out;
-  for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle, ...(walls ? { on: layer } : {}) });
+  const dashed = walls?.tell && brokenLine(doc, e, { layer }) ? { dashed: true as const } : {};
+  for (const pc of long.near(e, HERE, look)) out.items.push({ pc, handle: e.handle, ...(walls ? { on: layer } : {}), ...dashed });
   return out;
 }
 
@@ -296,7 +302,7 @@ const HERE = identity();
 
 function collectFrom(doc: CadDocument, picker: Picker, e: Entity, parts: readonly XrefPart[], look: Pick<Within, 'look' | 'budget' | 'long' | 'walls' | 'home'>, out: Pieces): void {
   collectPieces(doc, e, null, e.handle, 0, { ...look, layer: tableKey(e.layer), layers: picker.layers }, out);
-  const dashed = !!look.walls && !look.walls.broken && brokenLine(doc, e, { layer: tableKey(e.layer) });
+  const dashed = !!look.walls && (!look.walls.broken || !!look.walls.tell) && brokenLine(doc, e, { layer: tableKey(e.layer) });
   for (const x of parts) collectPieces(x.doc, x.e, x.m, e.handle, 1, { ...look, ...(look.walls ? { dashed, ...(x.named ? { named: x.named } : {}) } : {}), layer: tableKey(x.e.layer), layers: x.layers, shows: x.shows, trail: null, ...(x.flat ? { flat: true } : {}) }, out);
 }
 

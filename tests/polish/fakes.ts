@@ -29,6 +29,7 @@ export function overlayState() {
     marks: [] as unknown[],
     quick: null as ((q: unknown) => void) | null,
     rooms: null as ((q: unknown) => void) | null,
+    plan: null as ((q: unknown) => void) | null,
     changes: null as ((q: unknown) => void) | null,
     hit: null as ((s: Pt, touch: boolean, press: boolean) => boolean) | null,
     tip: null as string | null,

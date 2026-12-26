@@ -214,6 +214,8 @@ describe('화면 언어 꼴 수가 든 칸 — 떠 있는 채 언어를 바꾸�
       'app/roomcmd.ts': 1,
       // + 781차: 앞 판을 몇 도 돌려 견줬는지(같은 띠라 함께 다시 그린다. 명령행 줄은 찍은 때 그대로)
       'app/roompanel.ts': 3,
+      // 802차: 줄의 거리 칸과 치수 글자의 크기 — 판이 languagechange에서 칸까지 다시 짓는다
+      'app/plandim-ui.ts': 3,
       // 798차: 나눈 선의 길이와 벽의 각 — 창이 languagechange에서 다시 그린다
       'app/basis-ui.ts': 2,
       // 큰 파일 알림(relangToasts)·탭 풀이 글·최근 문서(relang)·열기 안내 상자 이름 줄(relang)·도면 정보(대화 상자)

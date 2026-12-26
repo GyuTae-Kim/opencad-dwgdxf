@@ -50,6 +50,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/core/julian.ts': [1, 0, 0, `${VAR} — 율리우스일 지금(DATE·TDCREATE 꼴)`],
   'src/core/newdoc.ts': [1, 0, 0, `${VAR} — 새 도면 TDCREATE·TDUPDATE`],
   'src/io/dxf/writer.ts': [1, 0, 0, `${VAR} — 저장 때 빈 TDCREATE·TDUPDATE`],
+  'src/app/plandim-ui.ts': [0, 2, 0, '판이 뜬 때부터 0.7초 안의, 판 안을 누르지 않은 클릭을 막음 — 단조 시계(차이 — 802차)'],
   'src/app/layoutset.ts': [1, 0, 0, '배치 한꺼번에 만들기의 날짜 칸에 처음 적힐 오늘 — 벽시계(보이기, 사람이 고친다 — 801차)'],
   'src/app/save.ts': [1, 0, 0, `${VAR} — 새 도면 만든 때`],
   'src/app/fieldcmds.ts': [1, 0, 0, `${VAR} — 필드 날짜`],
@@ -250,7 +251,7 @@ describe('466차 나) 자동 저장 간격 — 벽시계가 뛰어도 처음 본
 
 /** 큰따옴표·템플릿 글(다른 가드의 표 글)은 셈 밖 — 작은따옴표는 남긴다(toFake 이름) */
 const DQ_TPL = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
-/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483·484차 Date 하나씩, 762·779·783·788차 performance 하나씩 더함 */
+/** 한쪽 시계만 가짜로 두는 시험 파일 → [그 시계, 그 파일이 부르는 길] — 466차 셈 12(Date 5·performance 7), 483·484차 Date 하나씩, 762·779·783·788·802차 performance 하나씩 더함 */
 const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string]>> = {
   'tests/i18n-julian346.test.ts': ['Date', 'DATE·CDATE 율리우스일 — 벽시계 길'],
   'tests/i18n-relang349.test.ts': ['Date', '최근 문서 때 글 — 벽시계 길'],
@@ -269,6 +270,7 @@ const ONE_SIDE: Readonly<Record<string, readonly ['Date' | 'performance', string
   'tests/app/layerqty783.test.ts': ['performance', '도면층 물량표를 세는 조각 12 ms(783차) — 단조 길'],
   'tests/app/roomkeep779.test.ts': ['performance', '앞 목록을 다시 재는 조각 12 ms(779차) — 단조 길'],
   'tests/app/comparelist786.test.ts': ['performance', '비교 화면의 번호를 놓는 데 걸린 시간 14 ms(788차) — 단조 길'],
+  'tests/app/plandim802.test.ts': ['performance', '평면 치수 판이 뜬 직후 0.7초(802차) — 단조 길'],
   'tests/app/xreflt762.test.ts': ['performance', '외부 참조의 배율이 멈추기를 기다림(762차) — 단조 길'],
 };
 
