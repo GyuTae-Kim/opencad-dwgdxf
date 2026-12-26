@@ -47,6 +47,8 @@ export class LayoutPlan {
   date = today();
   shrink = true;
   hide = true;
+  /** 주석 객체에 고른 축척의 표현을 더한다(807차) */
+  annotate = true;
   /** 기억한 틀을 넣어 만든 배치의 이름: 만든 뒤 지울 수 있다 */
   brought = '';
   drop = true;
@@ -187,6 +189,7 @@ export class LayoutPlan {
       sheets: sheets.map(({ layout, number, name, rows }) => ({ layout, number, name, regions: rows })),
       shrink: this.shrink,
       hide: this.hide,
+      annotate: this.annotate,
       date: this.date,
       drop: this.drop && tableKey(this.brought) === tableKey(this.from) && !!this.brought,
       maps: this.maps(),
@@ -196,7 +199,7 @@ export class LayoutPlan {
   /** 만들고, 만든 자리는 꺼 둔다: 다시 눌러도 두 번 만들지 않는다 */
   make(app: Pick<App, 'text'>): Made {
     const job = this.job();
-    if (!job) return { names: [], scales: [], layer: '' };
+    if (!job) return { names: [], scales: [], layer: '', annotated: 0 };
     const { st } = this;
     const made = makeLayouts(st.doc, st.session, job, app.text, newGroup());
     // 적은 번호는 다음에 이어서 쓴다. 적지 않았으면 도면에 없는 번호를 다시 찾는다

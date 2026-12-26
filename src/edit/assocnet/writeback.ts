@@ -55,11 +55,11 @@ function saveGroup(p: AssocPatch, h: string, head: ActionHead, g: CGroupData): v
 
 /** 치수 글: 옛 글의 꼴("이름=값" / "값", 소수 자리)을 따른다 */
 export function dimText(old: string, name: string, value: number): string {
-  const m = /^(.*?)=(.*)$/.exec(old);
-  const numPart = m ? m[2]! : old;
+  const eq = /[\r\n\u2028\u2029]/.test(old) ? -1 : old.indexOf('=');
+  const numPart = old.slice(eq + 1);
   const dec = /\.(\d+)/.exec(numPart)?.[1]?.length ?? 0;
   const v = dec > 0 ? value.toFixed(dec) : numberText(value);
-  return m ? `${name}=${v}` : v;
+  return eq >= 0 ? `${name}=${v}` : v;
 }
 
 interface VarPatch {

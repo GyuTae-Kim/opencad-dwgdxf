@@ -22,6 +22,7 @@ import { fitRowHeights, setTexts } from '../table/model';
 import { updateTableOps } from '../table/ops';
 import { readTable } from '../table/read';
 import { recalcTable } from '../table/recalc';
+import { oneLine } from '../util/oneline';
 import { wcmatch } from '../util/wildcard';
 import { type AttribRule, type DrawingChange, type DrawingEdits, expandCell, placeKey } from './job';
 
@@ -68,7 +69,7 @@ function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: Readonl
   if (own?.raw !== undefined) return own.raw === s.src ? null : { text: own.raw, n: 1 };
   if (own !== undefined) {
     // 한 줄 속성에는 줄바꿈을 넣을 수 없다
-    const line = (v: string): string => (s.mode === 'text' ? v.replace(/\s*[\r\n]+\s*/g, ' ') : v);
+    const line = (v: string): string => (s.mode === 'text' ? oneLine(v) : v);
     if (own.value !== undefined) text = withValue(text, s.mode, line(own.value));
     // 뒤의 것부터: 앞의 자리가 밀리지 않는다
     else for (const p of [...own.parts].sort((a, b) => b.range[0] - a.range[0])) text = withValue(text, s.mode, line(p.value), p.range);

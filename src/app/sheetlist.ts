@@ -9,6 +9,7 @@ import type { Word } from './changewords';
 import { NAMES, NUMBERS, SCALES, guess } from '../edit/batch/titletags';
 import { cellFor, guessed, roleTag } from './checkset';
 import { DRAWN } from '../edit/batch/job';
+import { oneLine } from '../edit/util/oneline';
 import { nameOrder } from './nameorder';
 import { type QtyFile, type QtySet, pathOf } from './qtyset';
 
@@ -69,7 +70,7 @@ export class SheetList {
   }
   rows(): SheetRow[] {
     const roles = this.roles();
-    const value = (t: TitleRow, r: Role): string => (roles[r] ? (cellFor(t, roles[r], r)?.value ?? '') : '').replace(/\s*\n\s*/g, ' ').trim();
+    const value = (t: TitleRow, r: Role): string => oneLine(roles[r] ? (cellFor(t, roles[r], r)?.value ?? '') : '').trim();
     const rows = this.titles().map(({ file, title }): SheetRow => ({ file, title, values: { number: value(title, 'number'), name: value(title, 'name'), rev: value(title, 'rev'), date: value(title, 'date'), scale: value(title, 'scale') } }));
     // 번호가 없는 것은 뒤로. 같으면 넣은 차례다
     return rows.map((r, i) => ({ r, i })).sort((a, b) => +!a.r.values.number - +!b.r.values.number || nameOrder(a.r.values.number, b.r.values.number) || a.i - b.i).map(({ r }) => r);

@@ -66,7 +66,7 @@ export function parseLas(text: string): LayerState[] {
     }
     if (!open) continue;
     const raw = String(t.value);
-    const value: string | number = INT_CODES.has(t.code) && /^\s*-?\d+\s*$/.test(raw) ? Number(raw.trim()) : decodeCadEscapes(raw.replace(/\s+$/, ''));
+    const value: string | number = INT_CODES.has(t.code) && /^\s*-?\d+\s*$/.test(raw) ? Number(raw.trim()) : decodeCadEscapes(raw.trimEnd());
     groups[groups.length - 1]!.push({ code: t.code, value });
   }
   return groups.map((g) => parseStateTags('', g)).filter((s) => s.name);

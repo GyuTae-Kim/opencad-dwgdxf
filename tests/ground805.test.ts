@@ -66,6 +66,12 @@ describe('지반', () => {
     expect(g.odd.map((o) => [o.src, o.by])).toEqual([['p24', 100], ['p40', null], ['p8', 0]]);
     expect(g.same.map((s) => [s.z, s.used])).toEqual([[[20.2, 99], 20.2]]);
     expect([buildGround(shots(land), [])!.odd, buildGround(shots(grid(6, 10, (x) => (x > 30 ? 4 : 0.3))), [])!.odd]).toEqual([[], []]);
+    // 가파른 능선과 골에 격자로 찍은 점은 모두 성하다: 전에는 꼭대기 줄이 걸린 뒤 그 옆 줄이 차례로 걸렸다(807차). 넣은 잘못은 그대로 찾는다
+    const roof = (k: number): Z[] => grid(7, 10, (x, y) => 60 + k * Math.abs(x - 30) - y / 50);
+    expect([-0.6, 0.6].map((k) => buildGround(shots(roof(k)), [ridge([30, 0, 60], [30, 70, 58.6])])!.odd.length)).toEqual([0, 0]);
+    expect(buildGround(shots(roof(-0.6).map((p, i): Z => (i === 28 ? [p[0], p[1], p[2] + 50] : p))), [])!.odd.map((o) => o.src)).toEqual(['p28']);
+    // 옹벽 아래의 높이가 정말 0인 땅은 적지 않은 것이 아니다(807차)
+    expect(buildGround(shots(grid(6, 10, (x) => (x > 30 ? 3 : 0))), [])!.odd).toEqual([]);
     // ㄴ자로 잰 땅: 빈 귀는 30 m 변의 세모로 덮인다
     const el = grid(6, 10, () => 1).filter(([x, y]) => x <= 20 || y <= 20);
     const whole = (t: number): number => Math.round(buildGround(shots(el), [], t)!.faces.reduce((n, f) => n + area(f.ring), 0));

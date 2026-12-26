@@ -182,8 +182,8 @@ export function percentText(s: Pick<AnnoScale, 'paper' | 'drawing'>): string {
 export function parseRatio(text: string): { paper: number; drawing: number } | null {
   const t = text.trim().replace(/xp$/i, '').replace(/\s+/g, '');
   if (!t) return null;
-  const m = /^([0-9]*\.?[0-9]+(?:e[-+]?\d+)?)[:=/]([0-9]*\.?[0-9]+(?:e[-+]?\d+)?)$/i.exec(t);
-  const out = m ? { paper: Number(m[1]), drawing: Number(m[2]) } : /^[0-9]*\.?[0-9]+(?:e[-+]?\d+)?$/i.test(t) ? { paper: Number(t), drawing: 1 } : null;
+  const m = /^((?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)[:=/]((?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)$/i.exec(t);
+  const out = m ? { paper: Number(m[1]), drawing: Number(m[2]) } : /^(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?$/i.test(t) ? { paper: Number(t), drawing: 1 } : null;
   return out && validUnits(out.paper) && validUnits(out.drawing) ? out : null;
 }
 

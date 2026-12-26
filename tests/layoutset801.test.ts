@@ -13,7 +13,7 @@ import { packLw } from '../src/core/lwpoly';
 import { fillWords, frameLayouts, hasWords, inEnglish, laterNumber, layoutName, readFrame } from '../src/edit/layoutset/frame';
 import { type LayoutJob, Scout, layersFor, makeLayouts, shownRegions } from '../src/edit/layoutset/make';
 import { type Corners, cornersOf, fitting, rectCorners, rectangle, repeated, shapeOf, viewRegions } from '../src/edit/layoutset/regions';
-import { ScaleIndex, makeAnnotative } from '../src/edit/annoscale';
+import { ScaleIndex, annoState, makeAnnotative } from '../src/edit/annoscale';
 import { LayerStateWriter, captureLayerState } from '../src/edit/layerstate/store';
 import { EditSession } from '../src/edit/session';
 import { writeDwg } from '../src/io/dwg/index';
@@ -79,7 +79,7 @@ it('배치마다 고른 네모를 그 축척으로 바로 세워 담고, 글 · 
   const session = new EditSession(doc, () => {});
   const flat = (): string => JSON.stringify([[...doc.blocks], doc.layouts, [...doc.layers], [...doc.objects]], (_, v: unknown) => (v instanceof Map ? [...v] : v));
   const before = flat();
-  expect(makeLayouts(doc, session, job, text, 7)).toEqual({ names: ['A-110 상세도', 'A-111 상세도'], scales: ['1:25'], layer: 'VIEWPORT' });
+  expect(makeLayouts(doc, session, job, text, 7)).toEqual({ names: ['A-110 상세도', 'A-111 상세도'], scales: ['1:25'], layer: 'VIEWPORT', annotated: 0 });
   const back = readCadFile(writeDwg(doc, { version: 'AC1032' }).data, 'a.dwg');
   const [one, two] = job.sheets.map((s) => shownRegions(back, s.layout));
   expect([...one!, ...two!].map((v) => [round(v.corners, 1e3), v.denom, v.frozen, v.locked, v.layer])).toEqual([
@@ -139,6 +139,18 @@ it('새 축척의 표현이 없는 주석 문자의 수를 말하고, 그 축척
   const [scout, frame] = [new Scout(doc), frameOf(doc)];
   const at = rectCorners(0, 0, 1000, 1000);
   expect([10, 20, 25].map((denom) => ((n) => [n.anno, n.unlisted])(scout.note(frame, 0, region(at, 'x', denom))))).toEqual([[0, false], [1, false], [1, true]]);
+  // 고르면 자리 안의 것에만 그 축척의 표현을 더하고, 한 번에 되돌아간다(807차)
+  const session = new EditSession(doc, () => {});
+  const seen = (): string[] => [...annoState(doc, doc.entityIndex.get(h)!, new ScaleIndex(doc))!.byScale.keys()].sort();
+  const sheet = (name: string, c: Corners) => ({ layout: name, number: '', name, regions: [region(c, name, 20)] });
+  const job: LayoutJob = { frame: frameLayouts(doc)[0]!.name, patterns: {}, sheets: [sheet('가', at), sheet('나', rectCorners(5000, 0, 6000, 1000))], shrink: true, hide: false, date: '', drop: false };
+  const was = seen();
+  expect([makeLayouts(doc, session, job, text, 1).annotated, seen()]).toEqual([0, was]);
+  session.undo();
+  expect([makeLayouts(doc, session, { ...job, annotate: true }, text, 2).annotated, seen()]).toEqual([1, [...was, '1:20'].sort()]);
+  expect(new Scout(doc).note(frame, 0, region(at, 'x', 20)).anno).toBe(0);
+  session.undo();
+  expect(seen()).toEqual(was);
 });
 
 it('자리의 이름은 안과 바로 아래에서 홀로 큰 글이고, 비슷하게 큰 글이 여럿이면 짐작하지 않는다', () => {

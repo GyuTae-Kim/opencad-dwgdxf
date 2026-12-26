@@ -8,6 +8,7 @@ import type { CadDocument, Layer, Vec2, ViewportEntity } from '../../core/model'
 import { MODEL_SPACE, normalizeHandle, tableKey } from '../../core/model';
 import type { TextEngine } from '../../text/layout';
 import { layoutViewports, paperInfo } from '../../app/paperinfo';
+import { addScales } from '../annoscale/edit';
 import { ScaleIndex, annoState } from '../annoscale/represent';
 import { type AnnoScale, defaultScales, factorOf, isMetric, readScaleList, sameRatio, scaleListOps, upper } from '../annoscale/scales';
 import { allVisible, allVisibleOps } from '../annoscale/vars';
@@ -58,6 +59,8 @@ export interface LayoutJob {
   date: string;
   /** 만든 뒤 틀 배치를 지운다(기억한 틀을 넣어 쓴 때) */
   drop: boolean;
+  /** 자리 안의 주석 객체에 그 축척의 표현을 더한다(807차) */
+  annotate?: boolean;
   /** 글로 적은 표제란의 칸을 사람이 찍어 둔 자리표(titlemaps.ts) */
   maps?: readonly TitleMap[];
 }
@@ -190,6 +193,8 @@ export interface Made {
   scales: string[];
   /** 새로 만들거나 쓴 뷰포트의 도면층. 옮기지 않았으면 빈 글 */
   layer: string;
+  /** 축척의 표현을 더한 주석 객체의 수 */
+  annotated: number;
 }
 
 /** 글을 바꾼 데만: 앞뒤의 같은 글자는 그 서식 그대로 둔다 */
@@ -213,7 +218,7 @@ export function makeLayouts(doc: CadDocument, session: EditSession, job: LayoutJ
   if (!source) throw new Error(`배치 "${job.frame}"이(가) 없습니다.`);
   const frame = readFrame(doc, source, job.maps);
   const { mm } = frame;
-  const out: Made = { names: [], scales: [], layer: '' };
+  const out: Made = { names: [], scales: [], layer: '', annotated: 0 };
 
   // 축척 목록: 배율마다 하나. 목록에 없는 축척은 주석 축척으로 고를 수 없어 더한다
   const factors = [...new Set(job.sheets.flatMap((s) => s.regions.flatMap((r) => (r ? [r.denom] : []))))].map((d) => [d, factorFor(doc, d, mm)] as const);
@@ -235,6 +240,25 @@ export function makeLayouts(doc: CadDocument, session: EditSession, job: LayoutJ
   const scales = readScaleList(doc);
   // 인치 도면에서 1/48은 1/4" = 1'-0"로 적는다
   const named = (d: number): string | undefined => ((n) => (n && /['"]/.test(n) ? n : undefined))(match(scales, factorFor(doc, d, mm))?.name);
+
+  if (job.annotate) {
+    // AutoCAD의 ANNOAUTOSCALE이 주석 축척을 바꿀 때 하는 일과 같다. 여기서는 그 배치에 앉힐 자리 안의 것에만 한다
+    const spots = job.sheets.flatMap((q) => q.regions.flatMap((r) => (r ? [{ corners: r.corners, name: match(scales, factorFor(doc, r.denom, mm))?.name }] : [])));
+    const env = { doc, alloc: newHandle, idx: new ScaleIndex(doc) };
+    const ops: EditOp[] = [];
+    for (const e of doc.blocks.get(MODEL_SPACE)?.entities ?? []) {
+      const own = e.xdict || e.xdata || e.type === 'INSERT' ? annoState(doc, e, env.idx) : null;
+      const at = own && !own.foreign ? insertionPoint(e) : null;
+      if (!own || !at) continue;
+      const names = [...new Set(spots.flatMap(({ corners, name }) => (name && !own.byScale.has(name.toUpperCase()) && within(corners, at) ? [name] : [])))];
+      if (!names.length) continue;
+      const got = addScales(env, e, names);
+      ops.push(...got.ops);
+      if (got.entity !== e) ops.push({ kind: 'modify', block: tableKey(MODEL_SPACE), before: e, after: got.entity });
+      out.annotated++;
+    }
+    if (ops.length) commit(ops);
+  }
 
   if (job.hide && frame.inked.length) {
     out.layer = quietLayer(doc);

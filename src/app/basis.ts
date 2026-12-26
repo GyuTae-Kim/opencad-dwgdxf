@@ -10,7 +10,7 @@ import { entityDefaults, tableKey } from '../core/model';
 import { type Digits, type Entry, type Sheet, BASIS_WORDS, basisCsv, basisOf, basisSheet, digitsFor, mixedWalls, told, wallGaps } from '../edit/basis/sums';
 import { type Plan, type Pt, type Seg4, type Split, insideOf, isPlainPlan, partSize, plainPlan, splitRegion } from '../edit/basis/split';
 import { type Figure, figureOf } from '../edit/basis/figure';
-import { BASIS_APP, isBasisMark } from '../edit/basis/mark';
+import { BASIS_APP, BASIS_KEEP, isBasisMark } from '../edit/basis/mark';
 import { dimensionBlockOps } from '../edit/dim/blockops';
 import { createAlignedDimension } from '../edit/dim/create';
 import { missingAppOps } from '../edit/editcmds2/appid';
@@ -31,7 +31,6 @@ import { lengthOf, unitsOf } from './rooms';
 import { textsIn } from './roomtext';
 import { placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.areabasis.v1';
 /** 표의 열이 넘지 않을 폭(글자 높이의 배) */
 const WIDE = 44;
 
@@ -128,7 +127,7 @@ export class AreaBasis {
     /** 고른 닫힌 도형들. 비면 방 면적표의 방 */
     readonly shapes: readonly string[],
   ) {
-    const v = (fileGet(KEY, st) ?? {}) as { set?: Record<string, unknown>; items?: Record<string, unknown> };
+    const v = (fileGet(BASIS_KEEP, st) ?? {}) as { set?: Record<string, unknown>; items?: Record<string, unknown> };
     this.kept = typeof v.items === 'object' && v.items ? { ...v.items } : {};
     const s = typeof v.set === 'object' && v.set ? v.set : {};
     this.set = { digits: { len: pick(s.len, [1, 2, 3], 0), area: pick(s.area, [1, 2, 3, 4], 2), cutLen: pick(s.cutLen, ['round', 'floor'] as const, 'round'), cutArea: pick(s.cutArea, ['round', 'floor'] as const, 'round') }, method: pick(s.method, ['parts', 'xy'] as const, 'parts'), layer: text(s.layer) || uiText('면적산출') };
@@ -216,7 +215,7 @@ export class AreaBasis {
   }
   private keep(): void {
     const { digits, method, layer } = this.set;
-    filePut(KEY, this.st, { set: { ...digits, method, layer }, items: Object.fromEntries(Object.entries(this.kept).filter(([, v]) => Object.keys(v as object).length)) });
+    filePut(BASIS_KEEP, this.st, { set: { ...digits, method, layer }, items: Object.fromEntries(Object.entries(this.kept).filter(([, v]) => Object.keys(v as object).length)) });
   }
 
   /** 줄을 옮긴다: 그 선 대신 p를 지나는 나란한 선으로 */

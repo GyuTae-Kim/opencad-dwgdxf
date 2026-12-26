@@ -64,7 +64,7 @@ const STYLE = `
 const SIDE_NAME: Record<Side, string> = { top: '위', bottom: '아래', left: '왼쪽', right: '오른쪽' };
 const ROW_NAME: Record<RowKey, string> = { open: '벽과 개구부', axis: '축선', all: '전체 치수' };
 const WHY: Record<Doubt['why'], string> = {
-  curve: '굽은 벽 {0}곳: 이 벽에 닿는 구간은 재지 않습니다.',
+  curve: '굽은 벽 {0}곳: 곧은 줄에서는 이 벽에 닿는 구간을 재지 않습니다.',
   loose: '끝이 이어지지 않은 벽의 선 {0}곳: 그 옆으로 보이는 구간은 재지 않습니다.',
   hatch: '선 없이 해치로만 그린 벽 {0}곳: 이 벽에 닿는 구간은 재지 않습니다.',
   window: '벽이 끊기지 않은 자리의 창 {0}곳: 벽의 끝을 알 수 없어 재지 않았습니다.',
@@ -262,7 +262,7 @@ class PlanPanel {
     if (whole) this.choices(plan);
     const { view } = plan;
     const { add, drop, text } = plan.pending;
-    const same = view?.drafts.filter((d) => d.state === 'same').length ?? 0;
+    const same = [...(view?.drafts ?? []), ...(view?.rounds.list ?? [])].filter((d) => d.state === 'same').length;
     const lines: HTMLElement[] = [];
     const p = (text: string, cls = '', ...more: Node[]): void => void lines.push(h('p', cls ? { class: cls } : {}, own(text), ...more));
     if (!view) p(uiText('벽을 찾지 못했습니다. 「벽으로 볼 도면층」에서 벽을 그린 도면층을 고르십시오.'), 'bad');
@@ -270,6 +270,7 @@ class PlanPanel {
       p([uiFill('넣을 치수 {0}개', String(add)), ...(same ? [uiFill('이미 있는 치수 {0}개', String(same))] : []), ...(drop ? [uiFill('달라져 뺄 치수 {0}개', String(drop))] : []), ...(text ? [uiFill('글을 다시 놓을 치수 {0}개', String(text))] : []), ...(view.hands ? [uiFill('손으로 고쳐 그대로 둘 치수 {0}개', String(view.hands))] : [])].join(' · '));
       const axes = [...new Set(SIDES.flatMap((s) => view.sides[s].axes))].filter((n) => n !== '-');
       p(uiFill(axes.length ? '방 {0}곳 · 개구부 {1}곳 · 축선 {2}' : '방 {0}곳 · 개구부 {1}곳 · 축선 없음', String(view.read.rooms.length), String(view.read.gaps.length), axes.join(' · ')), 'dim');
+      if (view.rounds.walls) p(uiFill('굽은 벽 {0}곳의 반지름과 호의 길이도 잽니다.', String(view.rounds.walls)), 'dim');
       const bare = SIDES.reduce((n, s) => n + view.sides[s].bare, 0);
       if (bare) p(uiFill(plan.set.ends === 'axis' ? '축선이 지나지 않는 벽의 귀 {0}곳은 바깥 면으로 쟀습니다.' : '두께를 알 수 없는 벽의 귀 {0}곳은 바깥 면으로 쟀습니다.', String(bare)), 'bad');
       if (view.crowded.length) p(uiFill('치수 줄이 다른 그림에 걸리는 쪽: {0}. 떨어질 거리를 늘리십시오.', view.crowded.map((s) => uiText(SIDE_NAME[s])).join(', ')), 'bad');
@@ -327,6 +328,7 @@ class PlanPanel {
     this.body.replaceChildren(
       table,
       this.check('방 안의 가로와 세로', plan.isOn('room'), (on) => this.change((x) => void x.toggle('room', on))).el,
+      this.check('굽은 벽의 반지름과 호의 길이', plan.isOn('round'), (on) => this.change((x) => void x.toggle('round', on))).el,
       this.field('벽 끝을 잴 자리', pick([['face', '바깥 면'], ['center', '벽의 가운데'], ['axis', '축선']], set.ends, (v) => this.change((x) => void x.change({ ends: v as 'face' })))),
       this.field('첫 줄까지(용지 mm)', length(set.first, (v) => this.change((x) => void x.change({ first: v })))),
       this.field('줄과 줄 사이(용지 mm)', length(set.step, (v) => this.change((x) => void x.change({ step: v })))),
@@ -355,10 +357,11 @@ class PlanPanel {
       return out;
     };
     const drafts = plan?.view?.drafts ?? [];
+    const curves = plan?.view?.rounds.list ?? [];
     const old = (plan?.view?.stale ?? []).flatMap((k) => ((e) => (e?.type === 'DIMENSION' ? [e] : []))(plan!.st.doc.entityIndex.get(k)));
     const again = new Set((plan?.view?.retext ?? []).map((r) => r.to));
     const isNew = (d: (typeof drafts)[number]): boolean => d.state === 'new' || again.has(d.dim);
-    this.shown = { ...this.shown, fresh: segs(drafts.filter(isNew).map((d) => d.dim)), same: segs(drafts.filter((d) => !isNew(d)).map((d) => d.dim)), stale: segs(old), ...(plan?.view ? {} : { spots: [] }) };
+    this.shown = { ...this.shown, fresh: segs([...drafts.filter(isNew), ...curves.filter((d) => d.state === 'new')].map((d) => d.dim)), same: segs([...drafts.filter((d) => !isNew(d)), ...curves.filter((d) => d.state !== 'new')].map((d) => d.dim)), stale: segs(old), ...(plan?.view ? {} : { spots: [] }) };
     app.view.requestOverlay();
   }
 

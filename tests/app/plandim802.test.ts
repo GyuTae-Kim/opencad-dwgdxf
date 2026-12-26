@@ -89,7 +89,7 @@ it('읽지 못한 벽에 번호를 달아 그 자리로 가고, 벽을 찾지 �
   // 두르는 구석은 누른 자리 그대로다(스냅과 직교를 쓰지 않는다)
   expect(asked.every((o) => typeof o?.free === 'function')).toBe(true);
   expect(print).toHaveBeenCalledWith('넓이가 있는 네모가 되게 집으십시오.', 'err');
-  expect(said()).toContain('굽은 벽 1곳: 이 벽에 닿는 구간은 재지 않습니다.1');
+  expect(said()).toContain('굽은 벽 1곳: 곧은 줄에서는 이 벽에 닿는 구간을 재지 않습니다.1');
   button('1번 자리 보기').click();
   expect(zoomRect).toHaveBeenCalledTimes(1);
   const wall = panel().querySelector<HTMLInputElement>('.pd-layers input')!;

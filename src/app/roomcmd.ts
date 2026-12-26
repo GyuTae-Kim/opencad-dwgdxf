@@ -43,12 +43,13 @@ import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, ke
 import { RoomPanel, wayNote, wayTexts } from './roompanel';
 import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
 import { type Offer, bring, findKept, ownList, tryKept } from './roomrecall';
+import { fileGet } from './filekeep';
 import { type RoomFinish, type RoomRow, type RoomUnits, SHEET_WORDS, areaTexts, csvSheet, deepPoints, framedTexts, labelArea, lengthOf, lengthTexts, pickName, tableSheet, twinsOf, unitsOf, within } from './rooms';
 import { type RoomRule, THICK, isPlain, plainRule, pressLayer, ruleKey, ruleNames, ruleNotes, scopeOf, shutsEnds } from './roomrule';
 import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
-import { isBasisMark } from '../edit/basis/mark';
+import { BASIS_KEEP, isBasisMark } from '../edit/basis/mark';
 import { extentOfPiece } from './snap-app';
 import { placeTable, placedTable, refitOps, tableDiffers, titleOf } from './sheettable';
 import { cellText } from './tablefit';
@@ -237,6 +238,13 @@ export class Rooms {
       const fin = this.finishOf(l, r);
       return [{ no: i + 1, name: r.name, a: r.a, per: r.per, ...(note ? { note } : {}), ...(fin ? { fin } : {}) }];
     });
+  }
+
+  /** 표와 CSV에 낼 줄: 면적 산출 근거에서 적은 층과 용도까지(807차) */
+  private withUse(l: RoomList, word: (ko: string) => string = uiText): RoomRow[] {
+    const kept = (fileGet(BASIS_KEEP, l.st) as { items?: Record<string, { use?: unknown; floor?: unknown } | undefined> } | undefined)?.items ?? {};
+    const own = (no: number, k: 'floor' | 'use'): Partial<RoomRow> => ((v) => (typeof v === 'string' && v.trim() ? { [k]: v.trim().slice(0, 80) } : {}))(kept[`r:${l.rooms[no - 1]!.uid}`]?.[k]);
+    return this.rows(l, word).map((r) => ({ ...r, ...own(r.no, 'floor'), ...own(r.no, 'use') }));
   }
 
   /** 표와 CSV의 비고: 처음 고르기와 다르게 잰 것. 모두 처음 값이면 비었다 */
@@ -931,7 +939,7 @@ export class Rooms {
   }
 
   private tableTexts(l: RoomList, word: (ko: string) => string, pyeong: boolean): string[][] {
-    const { columns, rows } = tableSheet(this.rows(l, word), { ...this.units(l), pyeong }, word, l.finish.on ? l.finish : undefined);
+    const { columns, rows } = tableSheet(this.withUse(l, word), { ...this.units(l), pyeong }, word, l.finish.on ? l.finish : undefined);
     return [columns.map((_, i) => (i ? '' : word('방 면적표'))), columns, ...rows];
   }
 
@@ -1095,7 +1103,7 @@ export class Rooms {
   saveCsv(l: RoomList, ctx: CommandContext, past = false): void {
     const u = this.units(l);
     const file = baseName(l.st.saveName);
-    download(new Blob([toCsv(past ? pastSheet(this.pastRows(l), u, uiText) : csvSheet(this.rows(l), u, uiText, l.finish.on ? l.finish : undefined))], { type: 'text/csv;charset=utf-8' }), past ? uiFill('{0}_방면적비교.csv', file) : uiFill('{0}_방면적표.csv', file));
+    download(new Blob([toCsv(past ? pastSheet(this.pastRows(l), u, uiText) : csvSheet(this.withUse(l), u, uiText, l.finish.on ? l.finish : undefined))], { type: 'text/csv;charset=utf-8' }), past ? uiFill('{0}_방면적비교.csv', file) : uiFill('{0}_방면적표.csv', file));
     // 보기 모드는 명령행이 숨어 있다
     if (this.app.viewOnly) toast('CSV 파일을 내려받았습니다.');
     else ctx.print('CSV 파일을 내려받았습니다.');

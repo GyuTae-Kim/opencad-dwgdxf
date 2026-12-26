@@ -19,13 +19,16 @@ export const numbered = (r: { drawn?: unknown; cells: readonly { tag: string; va
 export function scalesIn(text: string): number[] {
   const out: number[] = [];
   // 「A1:1/100」의 앞은 용지의 이름이다
-  const rest = text.replace(/(^|[^A-Za-z])[A-E]\d\s*[:=\uff1a-]?\s*(?=\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)/gi, '$1 ').replace(/(\d+(?:(?:\s+|\s*-\s*)\d+\/\d+|\/\d+)?)\s*"\s*=\s*(\d+)\s*'(?:\s*-?\s*(\d+)\s*")?/g, (_, paper: string, ft: string, inch?: string) => {
+  const rest = text.replace(/(^|[^A-Za-z])[A-E]\d\s*[:=\uff1a-]?\s*(?=\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)/gi, '$1 ').replace(/(\d+(?:(?:\s+|\s*-\s*)\d+\/\d+|\/\d+)?)\s*"\s*=\s*(\d+)\s*'(?:\s*-?\s*(\d+)\s*")?|\d+(?=\d)/g, (whole, paper?: string, ft?: string, inch?: string) => {
+    // 축척이 아닌 긴 숫자는 한 번에 건너뛴다(807차): 숫자마다 끝까지 다시 훑지 않는다
+    if (!paper) return whole;
     const v = paper.split(/[\s-]+/).reduce((s, x) => s + ((a) => (a.length > 1 ? Number(a[0]) / Number(a[1]) : Number(a[0])))(x.split('/')), 0);
     if (v > 0) out.push((Number(ft) * 12 + Number(inch ?? 0)) / v);
     return ' ';
   });
-  for (const m of rest.matchAll(/(\d+(?:\.\d+)?)\s*[:/\uff1a\uff0f]\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/g)) {
-    const d = Number(m[2]!.replace(/,/g, '')) / Number(m[1]);
+  for (const m of rest.matchAll(/(\d+(?:\.\d+)?)\s*[:/\uff1a\uff0f]\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)|\d+(?=\d)/g)) {
+    if (!m[2]) continue;
+    const d = Number(m[2].replace(/,/g, '')) / Number(m[1]);
     if (d > 0 && Number.isFinite(d)) out.push(d);
   }
   return out;

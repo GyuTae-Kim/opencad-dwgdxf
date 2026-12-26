@@ -5,7 +5,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { BatchFile } from '../src/app/batchrun';
 import { EngineClient } from '../src/app/engine';
-import { addToBook, dropBook, wordBooks } from '../src/app/wordbooks';
+import { addToBook, bookPairs, dropBook, wordBooks } from '../src/app/wordbooks';
 import { WordSet, lineSheet, linesOf, noOf, noticeText, partText } from '../src/app/wordset';
 import { type CadDocument, type InsertEntity, MODEL_SPACE, type TextEntity, entityDefaults, tableKey } from '../src/core/model';
 import { finalizeDocument } from '../src/core/finalize';
@@ -13,6 +13,7 @@ import { checkEdited } from '../src/edit/batch/check';
 import { brokenMarks, buildWords, codeLike, markUp, wantsWords } from '../src/edit/batch/marks';
 import { putWords, readWords } from '../src/edit/batch/wordput';
 import type { WordJob } from '../src/edit/batch/words';
+import { createLinearDimension } from '../src/edit/dim/create';
 import { toCsv } from '../src/edit/extract';
 import { withFieldTemplate } from '../src/edit/field/store';
 import { EditSession } from '../src/edit/session';
@@ -130,7 +131,7 @@ it('도면들의 글을 같은 글끼리 한 줄로 모으고, 들인 표에서 
   const cells = (no: number, to: string, source = out.rows[no - 1]![1]!): string[] => [String(no), source, to, out.rows[no - 1]![3]!];
   const lines = [out.columns, cells(6, 'Handrail'), cells(3, 'LIVING ROOM'), cells(2, 'Waterproof finish'), cells(1, 'Kitchen', '주방 1'), cells(5, 'Stair'), cells(5, 'Staircase'), ['', '없는 글', 'x', 'O']];
   const got = set.take(parseCsv(toCsv({ columns: lines[0]!, rows: lines.slice(1) })), ko)!;
-  expect(got).toEqual({ set: 2, blank: 0, broken: [{ no: '2', source: '{1>방수<1} 마감', marks: ['{1>', '<1}'] }], changed: [{ no: '1', source: '주방 1', now: '주방' }], clash: [{ source: '계단실', texts: ['Stair', 'Staircase'] }], strange: 1, missing: 0, apart: [] });
+  expect(got).toEqual({ set: 2, blank: 0, broken: [{ no: '2', source: '{1>방수<1} 마감', marks: ['{1>', '<1}'] }], changed: [{ no: '1', source: '주방 1', now: '주방' }], clash: [{ source: '계단실', texts: ['Stair', 'Staircase'] }], strange: 1, missing: 0, apart: [], reshaped: 0, dated: [] });
   expect([set.pairs(), set.take([['가', '나']], ko)]).toEqual([[['거실', 'LIVING ROOM'], ['난간', 'Handrail']], null]);
   // 옮기지 않을 줄로 낸 것도 글을 채워 오면 넣고, 옮길 줄을 X로 바꿔 오면 뺀다
   set.take([out.columns, cells(7, 'PLAN'), [...cells(6, 'Handrail').slice(0, 3), 'X']], ko);
@@ -150,8 +151,8 @@ it('도면들의 글을 같은 글끼리 한 줄로 모으고, 들인 표에서 
 });
 
 it('용어집은 이름마다 짝을 남겨 다른 도면의 빈 줄을 채우고, 다른 번역이 있으면 알린다', () => {
-  expect(addToBook('건축', [['거실', 'Living'], ['{1}가', 'a'], ['주방', 'Kitchen']])).toEqual({ added: 2, changed: [], kept: false });
-  expect(addToBook('건축', [['거실', 'LIVING ROOM']])).toEqual({ added: 0, changed: [['거실', 'Living', 'LIVING ROOM']], kept: false });
+  expect(addToBook('건축', [['거실', 'Living'], ['{1}가', 'a'], ['주방', 'Kitchen']])).toEqual({ added: 2, changed: [], broken: [['{1}가', 'a']], kept: false });
+  expect(addToBook('건축', [['거실', 'LIVING ROOM']])).toEqual({ added: 0, changed: [['거실', 'Living', 'LIVING ROOM']], broken: [], kept: false });
   const set = new WordSet({} as never);
   const place = (t: string) => ({ at: t, kind: 'text', place: '', inBlock: false, text: t, notes: [] });
   set.add([{ name: '가.dwg', folder: '', size: 1, arrayBuffer: async () => new ArrayBuffer(1) }]);
@@ -160,6 +161,45 @@ it('용어집은 이름마다 짝을 남겨 다른 도면의 빈 줄을 채우�
   set.set(set.rows()[1]!, 'KIT.');
   const { filled, differs } = set.fill(wordBooks()[0]!.pairs);
   expect([filled, differs.map((x) => [x.row.key, x.book]), set.pairs()]).toEqual([1, [['주방', 'Kitchen']], [['거실', 'LIVING ROOM'], ['주방', 'KIT.']]]);
+});
+
+/** 글마다 한 줄인 도면 하나를 읽은 것 */
+function sheetOf(places: (string | { text: string; hold: 'field' })[]): WordSet {
+  const set = new WordSet({} as never);
+  set.add([{ name: '가.dwg', folder: '', size: 1, arrayBuffer: async () => new ArrayBuffer(1) }]);
+  Object.assign(set.files[0]!, { sheet: { places: places.map((p, i) => ({ at: String(i), kind: 'text', place: '', inBlock: false, layer: '0', notes: [], ...(typeof p === 'string' ? { text: p } : p) })), xrefs: [], idle: 0 } });
+  (set as unknown as { list: null }).list = null;
+  return set;
+}
+
+it('스프레드시트가 꼴을 바꾼 원문은 바뀐 것이 아니라 그 줄이고, 날짜가 된 옮긴 글은 넣지 않으며, 필드의 글은 옮길 줄로 내지 않는다(807차)', () => {
+  const set = sheetOf(['0012', '1/50', '3-4호실', '현관', { text: '홍길동 설계', hold: 'field' }, { text: '현관', hold: 'field' }]);
+  const out = set.table(ko, () => '');
+  expect(out.rows.map((r) => [r[1], r[3], r[4], r[5]])).toEqual([['0012', 'X', '', '1'], ['1/50', 'X', '', '1'], ['3-4호실', 'O', '', '1'], ['현관', 'O', '', '2'], ['홍길동 설계', 'X', '필드나 식이 정하거나 내용이 잠긴 글이라 바꿀 수 없음', '1']]);
+  const got = set.take([out.columns, ['1', '12', 'NO. 12'], ['2', 'Jan-50', '1:50'], ['3', '3-4호실', '4-Mar'], ['4', '현관', 'ENTRY']], ko)!;
+  expect([got.set, got.reshaped, got.changed, got.dated]).toEqual([3, 2, [], [{ no: '3', source: '3-4호실', to: '4-Mar' }]]);
+  expect(set.pairs()).toEqual([['0012', 'NO. 12'], ['1/50', '1:50'], ['현관', 'ENTRY']]);
+  // 0012와 12가 함께 있으면 번호가 가리키는 줄에 넣는다
+  const both = sheetOf(['12', '0012']);
+  both.take([out.columns, ['1', '12', 'TWELVE'], ['2', '12', 'NO. 0012']], ko);
+  expect(both.pairs()).toEqual([['12', 'TWELVE'], ['0012', 'NO. 0012']]);
+});
+
+it('수만 다른 글은 이미 옮긴 꼴로 채우고, 수의 쓰임을 알 수 없으면 비워 둔다. 표기가 갈린 글은 고른 글로 맞춘다(807차)', () => {
+  const set = sheetOf(['두께 100 단열재', '두께 50 단열재', '3층 평면도', '2층 평면도', '11층 평면도', '1동 입구', '2동 입구', '100x100 기둥', '100x200 기둥', '도면명', '도 면 명', '{1>도면<1}명', 'P.S', 'PS']);
+  const by = (key: string) => set.rows().find((r) => r.key === key)!;
+  for (const [a, b] of [['두께 100 단열재', '100 thk insulation'], ['3층 평면도', '3RD FLOOR PLAN'], ['1동 입구', 'Gate A'], ['100x100 기둥', '100 sq. column']] as const) set.set(by(a), b);
+  expect(set.fillNumbers().map((r) => [r.key, set.textOf(r)])).toEqual([['두께 50 단열재', '50 thk insulation'], ['2층 평면도', '2ND FLOOR PLAN'], ['11층 평면도', '11TH FLOOR PLAN']]);
+  expect(set.fillNumbers([['1동 입구', '1 GATE']]).map((r) => set.textOf(r))).toEqual(['2 GATE']);
+  set.options.tongue = 'same';
+  expect(set.variants().map((l) => l.map((r) => r.key))).toEqual([['도면명', '도 면 명', '{1>도면<1}명'], ['P.S', 'PS']]);
+  // 서식의 표시가 다른 줄은 저절로 맞추지 않는다
+  expect([set.unify(by('도면명')), set.textOf(by('도 면 명')), set.textOf(by('{1>도면<1}명'))]).toEqual([1, '도면명', '']);
+  // 맞출 줄을 이미 옮겼으면 그 번역을 지우지 않고 함께 쓴다
+  set.set(by('PS'), 'POWER SOCKET');
+  expect([set.unify(by('PS')), set.textOf(by('PS')), set.textOf(by('P.S'))]).toEqual([1, 'POWER SOCKET', 'POWER SOCKET']);
+  expect(bookPairs([['번호', '원문', '옮긴 글'], ['1', '거실', 'Living'], ['2', '방', '']], ko)).toEqual([['거실', 'Living']]);
+  expect(bookPairs([['거실', 'Living'], ["'=합", 'Sum']], ko)).toEqual([['거실', 'Living'], ['=합', 'Sum']]);
 });
 
 it('나눈 원문은 자리마다 다르게 들어가고, 나눈 표를 새 창에서 들이면 그대로 나뉘며, 열린 도면에 적은 것은 한 번에 되돌아간다(801차)', async () => {
@@ -228,6 +268,12 @@ it('칸을 넘치면 고른 한도까지만 폭을 줄이고, 더 줄여야 하�
   finalizeDocument(d.doc);
   const { lines } = put(d.doc, { pairs: [['주방', 'Kitchen and pantry']] });
   expect(noticeText(lines[0]!, ko, plainFill)).toBe('이웃 글과 겹침: A-9');
+  // 나란한 치수에 적은 글이 길어져 옆 치수의 글까지 가면 말한다. 폭은 줄이지 않는다(807차)
+  const row = new SheetDoc();
+  for (const x of [0, 10]) row.add({ ...createLinearDimension(row.doc, { x, y: 0, z: 0 }, { x: x + 10, y: 0, z: 0 }, { x, y: 5, z: 0 }), handle: row.session.newHandle(), text: x ? '' : '문' });
+  finalizeDocument(row.doc);
+  const wide = (to: string) => put(structuredClone(row.doc), { pairs: [['문', to]], limit: 0.5 }).lines.map((l) => [l.kind, l.over?.other, l.squeeze]);
+  expect([wide('DR'), wide('SLIDING DOOR')]).toEqual([[['dim', undefined, undefined]], [['dim', '10', undefined]]]);
   // 칸의 아래에 자리가 없으면 폭이 아니라 높이가 모자란 것이다
   const low = put(build(200).doc, { pairs: [['주방', 'Kitchen']], how: 'below', limit: 0.5 }).lines[0]!;
   expect([noticeText(low, ko, plainFill), low.squeeze]).toEqual(['칸의 위나 아래로 나감', undefined]);

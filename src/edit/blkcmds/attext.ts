@@ -208,7 +208,7 @@ export function formatRecords(blocks: readonly ExtractBlock[], t: Template, form
           warnings.push(`레코드 ${ri + 1}: ${ft(f.name)} 필드 넘침(${ft(s)})`);
           s = s.slice(0, f.width);
         }
-        cells.push(format === 'SDF' ? s.padEnd(f.width) : `${t.quote}${s.replace(/\s+$/, '')}${t.quote}`);
+        cells.push(format === 'SDF' ? s.padEnd(f.width) : `${t.quote}${s.trimEnd()}${t.quote}`);
       }
     }
     lines.push(format === 'SDF' ? cells.join('') : cells.join(t.delim));

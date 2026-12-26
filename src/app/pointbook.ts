@@ -13,6 +13,7 @@ import { type Frame, type Pt, dms, fitTwo, fixed, quadrant, readAngle, told } fr
 import { isPointMark, readPointMark, readTableMark } from '../edit/points/mark';
 import { isShown } from '../edit/nested';
 import { readTable } from '../edit/table/read';
+import { oneLine } from '../edit/util/oneline';
 import { nameOrder } from './nameorder';
 import { type Found, type GatherFrom, type GatherIn, POINT_KINDS, gather, refDocs } from './pointgather';
 import { cellText } from './tablefit';
@@ -111,7 +112,7 @@ export interface Label {
   text: MTextEntity;
   leader?: LeaderEntity;
 }
-export const written = (e: MTextEntity): string => slotLines(e.text, 'mtext').replace(/\s*\n\s*/g, ' ').trim();
+export const written = (e: MTextEntity): string => oneLine(slotLines(e.text, 'mtext')).trim();
 
 /** 가까운 점을 칸에서 찾는다 */
 export class Near<T extends { p: Vec3 }> {

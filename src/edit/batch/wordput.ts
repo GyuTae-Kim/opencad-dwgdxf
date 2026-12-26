@@ -6,18 +6,23 @@
  *    놓이지 않은 블록 안의 글은 뽑지 않고 몇 개인지만 센다
  *  - 아래에 덧붙이기: 여러 줄 문자 · 지시선 · 칸 · 치수에는 다음 줄로, 한 줄 문자에는 같은 서식의 새 문자를 줄 간격(글자 높이의 5/3)만큼 아래에. 한 줄 속성에는 줄을 더할 수 없어 옆에 넣는다
  *  - 넘침: 글을 두른 칸, 두른 칸이 없으면 이웃 글과 새로 걸치는 곧은 선, 표는 열의 폭(와 행의 높이), 두 점에 맞춘 글은 눌린 만큼. 전에도 넘던 것은 더 넘을 때만 말한다
- *  - 넘치면 옮긴 글의 폭만 고른 한도까지 줄인다. 그래도 넘치면 줄이지 않고 넣고, 넘친다고 말한다. 치수의 글은 줄이지 않는다
+ *  - 넘치면 옮긴 글의 폭만 고른 한도까지 줄인다. 그래도 넘치면 줄이지 않고 넣고, 넘친다고 말한다. 치수의 글은 줄이지 않고, 이웃의 글이나 이웃 치수의 글과 새로 겹치면 말한다(807차)
  *  - 일의 양: 고칠 글이 있는 블록마다 그 안의 객체를 한 번 펼치고, 글이 선 방향마다 선을 한 번 돌리고, 넣는 글마다 둘레의 선과 가까운 글만 본다. 표는 칸마다 저의 행만 본다
  */
-import type { CadDocument, Entity, InsertEntity, MTextEntity, MLeaderEntity, TextEntity, TextStyle, Vec3 } from '../../core/model';
+import type { CadDocument, DimensionEntity, Entity, InsertEntity, MTextEntity, MLeaderEntity, TextEntity, TextStyle, Vec3 } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
+import { dimDisplayText } from '../../app/inquiry';
 import type { TextEngine, TextLayout } from '../../text/layout';
 import { LINE_STEP } from '../../text/linestep';
 import { fmtAt, parseRich } from '../../text/mtextedit';
 import { type FindKind, type TextSlot, textSlots, writeSlot } from '../annot/textslots';
+import { generateDimensionGeometry } from '../dim/generate';
+import { type TextBox, measureText } from '../dim/textbox';
+import { withDimVarsCache } from '../dim/vars';
 import { type Affine, affApply, affIdentity } from '../geom/math';
 import { mtextDir } from '../geom/xtext';
 import { type EditOp, EditSession, cloneEntity, isLayoutBlock } from '../session';
+import { isShown } from '../nested';
 import { isEditableTable } from '../table/entity';
 import { rowMeasurer } from '../table/measure';
 import { cellTextHeight, cellTextStyle, colOffset, fitRowHeights, mergeAt, setTexts, tableHeight } from '../table/model';
@@ -149,6 +154,17 @@ class Ruler {
     return this.rich({ text: t.text, height: e.context.textHeight, width: t.width, attachment: t.attachment >= 1 && t.attachment <= 3 ? t.attachment : 1, lineSpacingStyle: t.lineSpacingStyle, lineSpacingFactor: t.lineSpacingFactor }, style, t.location, t.direction, m);
   }
 }
+/** 치수의 글이 놓이는 네 귀(807차). 기운 평면의 치수면 null */
+function dimSpot(doc: CadDocument, d: DimensionEntity): [number, number][] | null {
+  if (d.extrusion && !(d.extrusion.z > 0.999)) return null;
+  let box: TextBox | null = null;
+  const g = generateDimensionGeometry(doc, d, { measureText: (t, h, s) => (box = measureText(t, h, s)) });
+  const text = g.entities.find((e) => e.type === 'MTEXT');
+  const { w, h } = (box as TextBox | null) ?? { w: 0, h: 0 };
+  if (!(w > 0) || text?.type !== 'MTEXT') return null;
+  const dir = mtextDir(text);
+  return corners({ minX: -w / 2, minY: -h / 2, maxX: w / 2, maxY: h / 2 }).map(([x, y]) => ((p) => [p.x + g.textMid.x, p.y + g.textMid.y] as [number, number])(turned(x, y, Math.atan2(dir.y, dir.x))));
+}
 const turned = (x: number, y: number, a: number): { x: number; y: number } => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
 const corners = (l: Pick<TextLayout, 'minX' | 'minY' | 'maxX' | 'maxY'>): [number, number][] => [[l.minX, l.minY], [l.maxX, l.minY], [l.maxX, l.maxY], [l.minX, l.maxY]];
 const boxIn = (plane: Plane, pts: readonly [number, number][]): Rect => {
@@ -177,7 +193,8 @@ class Site {
   private readonly planes = new Map<number, Plane>();
   readonly seats: Seat[] = [];
   private readonly words = new Map<string, Word>();
-  constructor(doc: CadDocument, key: string, ruler: Ruler) {
+  /** dims = 치수의 글도 이웃으로 본다: 치수의 글을 옮길 때만. 나란한 치수의 글끼리 걸리기 쉽다 */
+  constructor(doc: CadDocument, key: string, ruler: Ruler, dims: boolean) {
     this.ink = new SheetInk(doc, key, new Map());
     for (const w of this.ink.words) {
       if (!this.words.has(w.at)) this.words.set(w.at, w);
@@ -187,6 +204,8 @@ class Site {
     for (const e of doc.blocks.get(key)?.entities ?? []) {
       const pts = e.type === 'MULTILEADER' && e.contentType === 2 && e.context.text ? ruler.leader(e, affIdentity()) : null;
       if (pts && e.type === 'MULTILEADER') this.seats.push({ at: e.handle, text: e.context.text!.text, pts });
+      const own = dims && e.type === 'DIMENSION' && isShown(doc, e, !isLayoutBlock(key)) ? dimSpot(doc, e) : null;
+      if (own && e.type === 'DIMENSION') this.seats.push({ at: e.handle, text: dimDisplayText(doc, e).text, pts: own });
     }
   }
   /** 글의 방향으로 돌린 자리. 90도마다 같은 평면이다 */
@@ -311,7 +330,7 @@ export function putWords(doc: CadDocument, session: EditSession, job: WordJob, e
     }
   }
 
-  measure(doc, plans, ruler, job.limit);
+  withDimVarsCache(() => measure(doc, plans, ruler, job.limit));
 
   // 서식까지 든 글로 넣는다: 치수의 그림과 표의 행은 찾아 바꾸기와 같은 함수가 다시 짓는다
   const cells: CellEdit[] = [];
@@ -415,13 +434,14 @@ function measure(doc: CadDocument, plans: readonly Plan[], ruler: Ruler, limit: 
   const sites = new Map<string, Site>();
   const siteOf = (key: string): Site => {
     let s = sites.get(key);
-    if (!s) sites.set(key, (s = new Site(doc, key, ruler)));
+    if (!s) sites.set(key, (s = new Site(doc, key, ruler, plans.some((p) => p.t.key === key && p.t.s.kind === 'dim'))));
     return s;
   };
   /** 그 폭으로 넣었을 때의 글의 네 귀 */
   const shape = (p: Plan, k: number): [number, number][] | null => {
     const { e, s } = p.t;
     const i = affIdentity();
+    if (e.type === 'DIMENSION') return dimSpot(doc, { ...e, text: p.src(k) });
     if (e.type === 'MTEXT') return ruler.of({ ...e, text: p.src(k) }, i);
     if (e.type === 'MULTILEADER') return ruler.leader({ ...e, context: { ...e.context, text: { ...e.context.text!, text: p.src(k) } } }, i);
     const one = (e.type === 'INSERT' ? e.attribs[s.attrib!] : e) as TextEntity | undefined;
@@ -451,11 +471,12 @@ function measure(doc: CadDocument, plans: readonly Plan[], ruler: Ruler, limit: 
   const room = new Map<Plan, { plane: Plane; was: Rect; cell: Rect | null; h: number }>();
   for (const p of plans) {
     const { t, line } = p;
-    if (t.s.cell || t.s.kind === 'dim') continue;
+    if (t.s.cell) continue;
+    const dim = t.s.kind === 'dim';
     const site = siteOf(t.key);
     const [w, own] = [site.word(t.at), site.seats.find((s) => s.at === t.at)];
     const [was, next] = [own?.pts, shape(p, 1)];
-    if (!was || !next || (!w && t.s.kind !== 'mleader')) {
+    if (!was || !next || (!w && !dim && t.s.kind !== 'mleader')) {
       line.blind = true;
       continue;
     }
@@ -465,7 +486,7 @@ function measure(doc: CadDocument, plans: readonly Plan[], ruler: Ruler, limit: 
     const cell = seat ? plane.cellAt(seat.x, seat.y, h) : null;
     room.set(p, { plane, was: boxIn(plane, was), cell, h });
     now.set(p, boxIn(plane, next));
-    const fit = fitted(p, ruler);
+    const fit = dim ? null : fitted(p, ruler);
     if (fit && fit.room / fit.need < limit - 1e-9) line.over = { by: 'fit', ...fit };
   }
   /** 칸을 넘는지. 넘으면 그 폭이나 높이 */
@@ -509,10 +530,11 @@ function measure(doc: CadDocument, plans: readonly Plan[], ruler: Ruler, limit: 
   for (const p of plans) {
     if (!room.has(p) || p.line.over) continue;
     const { plane, cell } = room.get(p)!;
-    const bad = (k: number): WordOver | null => ((pts) => (pts ? ((b) => outside(p, b) ?? (cell ? null : (hits(p, b) ?? struck(p, b))))(boxIn(plane, pts)) : null))(shape(p, k));
+    const bad = (k: number): WordOver | null => ((pts) => (pts ? ((b) => outside(p, b) ?? (cell ? null : (hits(p, b) ?? (p.t.s.kind === 'dim' ? null : struck(p, b)))))(boxIn(plane, pts)) : null))(shape(p, k));
     const over = bad(1);
     if (!over) continue;
-    const k = widest((x) => !bad(x));
+    // 치수의 글은 폭을 줄이지 않는다: 자리는 치수 스타일이 정한다
+    const k = p.t.s.kind === 'dim' ? null : widest((x) => !bad(x));
     if (k === null) p.line.over = over;
     else [p.k, p.line.squeeze] = [k, k];
   }

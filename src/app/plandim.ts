@@ -20,6 +20,7 @@ import { missingAppOps } from '../edit/editcmds2/appid';
 import { type Axis, type Ink, axesOf, isAxisName, unitBySize } from '../edit/plandim/axes';
 import { PLAN_APP, type PlanMark, type ReadMark, isPlanMark, planMark, readPlanMark } from '../edit/plandim/mark';
 import { type Across, type Ends, PlanRows, ROWS, type RowKey, SIDES, type Side, type SideRows, type Spot, clutterOf, isFlat, outward, roomRows } from '../edit/plandim/rows';
+import { type Round, roundsOf } from '../edit/plandim/rounds';
 import { type TextSpot, laidText, meets, slideText, spreadTexts, textSpot } from '../edit/plandim/texts';
 import { type Doubt, type Frame, type PlanRead, boundsOf, readPlan, toDrawing, toPlan } from '../edit/plandim/walls';
 import { isBasisMark } from '../edit/basis/mark';
@@ -35,6 +36,7 @@ import { fileGet, filePut } from './filekeep';
 import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import { inkOf } from './planink';
+import { type RoundDraft, roundDims } from './planround';
 import { currentUcs } from './ucs';
 
 const KEY = 'opencad.plandim.v1';
@@ -69,6 +71,8 @@ export interface PlanView {
   drafts: Draft[];
   sides: Record<Side, SideRows>;
   rooms: { name: string; at: Vec2; dims: Across[] }[];
+  /** 굽은 벽의 반지름과 호 길이(807차) */
+  rounds: { walls: number; list: RoundDraft[] };
   /** 앞에 넣었으나 이제 맞지 않는 치수들 */
   stale: string[];
   /** 자리는 맞지만 벽을 따라가 글을 다시 놓을 치수들: 있는 것과 글을 다시 놓은 것 */
@@ -303,9 +307,17 @@ export class PlanDims {
       for (const d of inner.list) if (fresh.has(d.dim)) slideRoom(st.doc, d, anno, taken);
       const retext = [...refit.values()].flatMap(({ x, to }) => (textMoved(st.doc, x.d, to, anno) ? [{ was: x.d, to }] : []));
       moved -= [...refit.values()].filter(({ x, to }) => to.dimType & 128 && !retext.some((r) => r.was === x.d)).length;
-      return { read, drafts, sides, rooms: inner.rooms, stale: stale.map((x) => x.d.handle), retext, marked: marked.length, hands: marked.filter((x) => x.mark!.hand).length, apart: [...apart].map((x) => toDrawing(frame, x.flat ? { x: (x.u0 + x.u1) / 2, y: x.v } : { x: x.v, y: (x.u0 + x.u1) / 2 })), moved, crowded };
+      // 굽은 벽: 곧은 줄의 글을 모두 놓은 뒤에
+      const spot = (u: number, v: number): Vec2 => ({ x: u * Math.cos(across) - v * Math.sin(across), y: u * Math.sin(across) + v * Math.cos(across) });
+      const walls = this.isOn('round') ? this.roundWalls(read) : [];
+      const curves = this.isOn('round') ? roundDims({ doc: st.doc, space: this.space, rounds: walls, mm: frame.mm, first: (set.first * set.denom) / frame.mm, anno, mine: (d, at) => this.ours(d) && at.every((p) => p.x >= this.rect[0] && p.x <= this.rect[2] && p.y >= this.rect[1] && p.y <= this.rect[3]), taken: [...this.ink.labels.map((l) => l.corners), ...taken.map((t) => [spot(t.u0, t.v0), spot(t.u1, t.v0), spot(t.u1, t.v1), spot(t.u0, t.v1)])] }) : { list: [], stale: [], marked: 0, hands: 0 };
+      return { read, drafts, sides, rooms: inner.rooms, rounds: { walls: walls.length, list: curves.list }, stale: [...stale.map((x) => x.d.handle), ...curves.stale], retext, marked: marked.length + curves.marked, hands: marked.filter((x) => x.mark!.hand).length + curves.hands, apart: [...apart].map((x) => toDrawing(frame, x.flat ? { x: (x.u0 + x.u1) / 2, y: x.v } : { x: x.v, y: (x.u0 + x.u1) / 2 })), moved, crowded };
     });
     return true;
+  }
+
+  private roundWalls(read: PlanRead): Round[] {
+    return roundsOf(read.curved, (p) => ((q) => read.rooms.some((r) => inRing(r.ring, q)))(toPlan(read.frame, p)), read.frame.mm);
   }
 
   /** 앞에 넣은 치수 x가 지금의 d 그대로인지 */
@@ -348,6 +360,12 @@ export class PlanDims {
     }
   }
 
+  /** 이미 있는 것으로 볼 치수인지: 숨긴 것과, 우리가 넣지 않은 것 가운데 꺼 둔 도면층의 것은 아니다 */
+  private ours(d: DimensionEntity): boolean {
+    const { st } = this;
+    return !d.invisible && !st.hiddenObjects?.has(d.handle) && (isPlanMark(d) || !((l) => !!l && (l.off || l.frozen))(st.doc.layers.get(tableKey(d.layer))));
+  }
+
   /** 도면에 있는 곧은 치수들을 평면 좌표로. 이 평면을 잰 것만: 재는 점이 이 평면의 둘레 가까이에 있다 */
   private existing(read: PlanRead): Laid[] {
     const { st, set } = this;
@@ -357,9 +375,8 @@ export class PlanDims {
     const by = (p: Vec2): boolean => p.x > b[0] - pad && p.x < b[2] + pad && p.y > b[1] - pad && p.y < b[3] + pad;
     const out: Laid[] = [];
     for (const d of st.doc.blocks.get(tableKey(this.space))?.entities ?? []) {
-      if (d.type !== 'DIMENSION' || (d.dimType & 7) > 1 || d.subtype || d.invisible || st.hiddenObjects?.has(d.handle)) continue;
+      if (d.type !== 'DIMENSION' || (d.dimType & 7) > 1 || d.subtype || !this.ours(d)) continue;
       const mark = readPlanMark(st.doc, d);
-      if (!mark && ((l) => !!l && (l.off || l.frozen))(st.doc.layers.get(tableKey(d.layer)))) continue;
       const [p, q, at] = [toPlan(frame, d.defPoint2), toPlan(frame, d.defPoint3), toPlan(frame, d.defPoint)];
       if (!by(p) || !by(q)) continue;
       const turn = (d.dimType & 7) === 1 ? Math.atan2(q.y - p.y, q.x - p.x) : d.rotation - frame.angle;
@@ -420,7 +437,7 @@ export class PlanDims {
 
   /** 넣을 것과 뺄 것이 있는지 */
   get pending(): { add: number; drop: number; text: number } {
-    return { add: this.view?.drafts.filter((d) => d.state === 'new').length ?? 0, drop: this.view?.stale.length ?? 0, text: this.view?.retext.length ?? 0 };
+    return { add: [...(this.view?.drafts ?? []), ...(this.view?.rounds.list ?? [])].filter((d) => d.state === 'new').length, drop: this.view?.stale.length ?? 0, text: this.view?.retext.length ?? 0 };
   }
 
   /** 새 치수를 넣고 맞지 않게 된 것을 빼고, 벽을 따라간 것의 글을 다시 놓는다. 한 번에 되돌려진다. held = 잠긴 도면층이라 빼거나 고치지 못한 수 */
@@ -428,20 +445,21 @@ export class PlanDims {
     const { app, st, view, set } = this;
     if (!view || app.active !== st) return { added: 0, dropped: 0, held: 0, texts: 0 };
     const fresh = view.drafts.filter((d) => d.state === 'new');
+    const curves = view.rounds.list.flatMap((d) => (d.state === 'new' ? [{ dim: d.dim, slot: 'round' }] : []));
     // 처음 값 그대로 넣었다는 것도 적어 둔다: 인쇄하기 전에 다시 볼 때 쓴다(latePlanDims). 축척은 고른 것만 간직한다
     if (fileGet(KEY, st) === undefined) filePut(KEY, st, { ...set, denom: 0 });
     const free = unlockedOnly(app, view.stale);
     const gaps = `${set.first},${set.step},${+set.denom.toPrecision(6)}`;
     const apps = missingAppOps(st.doc, [PLAN_APP], () => st.session.newHandle());
-    if (apps.length && fresh.length) st.session.commit({ label: 'PLANDIM', ops: apps, group: ctx.group });
-    for (const { dim, slot } of fresh) dim.xdata = [...(dim.xdata ?? []), planMark(dim, { slot, gaps, rect: [...this.rect] as PlanMark['rect'] })];
+    if (apps.length && fresh.length + curves.length) st.session.commit({ label: 'PLANDIM', ops: apps, group: ctx.group });
+    for (const { dim, slot } of [...fresh, ...curves]) dim.xdata = [...(dim.xdata ?? []), planMark(dim, { slot, gaps, rect: [...this.rect] as PlanMark['rect'] })];
     const texts = new Set(unlockedOnly(app, view.retext.map((r) => r.was.handle)));
     const again = view.retext.flatMap(({ was, to }): DimensionEntity[] => {
       const now = st.doc.entityIndex.get(was.handle);
       const mark = texts.has(was.handle) && now?.type === 'DIMENSION' ? readPlanMark(st.doc, now) : null;
       return mark ? [{ ...to, xdata: [...(to.xdata ?? []).filter((x) => x.app !== PLAN_APP), planMark(to, mark)] }] : [];
     });
-    const done = commitResults(app, ctx, [{ add: fresh.map((d) => d.dim), replace: again, remove: free }], 'PLANDIM', { quiet: true });
+    const done = commitResults(app, ctx, [{ add: [...fresh, ...curves].map((d) => d.dim), replace: again, remove: free }], 'PLANDIM', { quiet: true });
     if (dimAssocMode(st.doc) === 2) {
       const out: AssocChanges = { objects: [], entities: new Map() };
       const current = (h: string): Entity | undefined => out.entities.get(h) ?? st.doc.entityIndex.get(h);
@@ -455,7 +473,7 @@ export class PlanDims {
     }
     finishNewDimension(app, ctx, done.added, 'PLANDIM');
     this.load();
-    return { added: fresh.length, dropped: free.length, held: view.stale.length - free.length + view.retext.length - texts.size, texts: texts.size };
+    return { added: fresh.length + curves.length, dropped: free.length, held: view.stale.length - free.length + view.retext.length - texts.size, texts: texts.size };
   }
 
   /** 재는 점을 벽이나 축의 객체에 */

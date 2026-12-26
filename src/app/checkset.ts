@@ -155,9 +155,14 @@ const GAP = 5;
 export function missingNumbers(values: readonly string[]): { no: string; from: string; to: string }[] {
   const groups = new Map<string, Map<number, { text: string; make: (n: number) => string }>>();
   for (const v of values) {
-    const m = /^([^]*?)(\d+)(\s*(?:\/|of)\s*\d+)$/i.exec(v) ?? /^([^]*?)(\d+)(\D*)$/.exec(v);
-    if (!m) continue;
-    const [, head, digits, tail] = m as unknown as [string, string, string, string];
+    const runs = [...v.matchAll(/\d+/g)];
+    const last = runs.at(-1);
+    if (!last) continue;
+    // 「3 / 12」 「3 of 12」의 뒤는 전체 매수다
+    const was = runs.at(-2);
+    const whole = was && last.index + last[0].length === v.length && ['/', 'of'].includes(v.slice(was.index + was[0].length, last.index).trim().toLowerCase());
+    const { index, 0: digits } = whole ? was : last;
+    const [head, tail] = [v.slice(0, index), v.slice(index + digits.length)];
     if (digits.length > 9) continue;
     const key = `${head.toUpperCase()}\u0000${tail.toUpperCase()}`;
     let g = groups.get(key);

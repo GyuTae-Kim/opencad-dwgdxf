@@ -78,13 +78,13 @@ function inOrder(vps: readonly ViewportEntity[]): ViewportEntity[] {
 /** 비어 있어도 채울 칸 */
 const FILLED: ReadonlySet<LabelRole> = new Set<LabelRole>(['number', 'name', 'scale', 'date']);
 const KINDS: ReadonlySet<FindKind> = new Set(['text', 'attrib', 'mleader']);
-/** 글에 적힌 축척들: 1/4" = 1'-0", 1/100, 1:1,000. 「A1:1/100」의 앞은 용지의 이름이다 */
-const SCALE = /(?:^|[^A-Za-z])([A-Ea-e]\d)(?=\s*[:=\uff1a-]?\s*\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)|\d+(?:[-\s]\d+\/\d+|\/\d+)?\s*"\s*=\s*\d+\s*'(?:\s*-?\s*\d+\s*")?|\d+(?:\.\d+)?\s*([:/\uff1a\uff0f])\s*(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/g;
+/** 글에 적힌 축척들: 1/4" = 1'-0", 1/100, 1:1,000. 「A1:1/100」의 앞은 용지의 이름이다. 끝의 갈래는 축척이 아닌 긴 숫자를 한 번에 건너뛴다(807차) */
+const SCALE = /(?:^|[^A-Za-z])([A-Ea-e]\d)(?=\s*[:=\uff1a-]?\s*\d+(?:\.\d+)?\s*[:/\uff1a\uff0f]\s*\d)|\d+(?:[-\s]\d+\/\d+|\/\d+)?\s*"\s*=\s*\d+\s*'(?:\s*-?\s*\d+\s*")?|\d+(?:\.\d+)?\s*([:/\uff1a\uff0f])\s*(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)|\d+(?=\d)/g;
 /** 축척을 적는 말: 쌍점으로 적었으면 {축척:}, 뷰포트의 몇 배인 축척(A1에 1/100, A3에 1/200)은 {축척x2} */
 const scaleWord = (sep: string, times = 1): string => `{축척${times === 1 ? '' : `x${times}`}${/[:\uff1a]/.test(sep) ? ':' : ''}}`;
 /** 그 분모를 적은 글을 말로 바꾼다. must면 맞는 분모가 없어도 첫째 축척을 */
 function withScale(text: string, denom: number, must: boolean): string {
-  const list = [...text.matchAll(SCALE)].filter((m) => !m[1]).map((m) => ({ at: m.index, to: m.index + m[0].length, sep: m[2] ?? '/', d: scalesIn(m[0])[0] ?? 0 }));
+  const list = [...text.matchAll(SCALE)].filter((m) => !m[1] && /\D/.test(m[0])).map((m) => ({ at: m.index, to: m.index + m[0].length, sep: m[2] ?? '/', d: scalesIn(m[0])[0] ?? 0 }));
   const same = (a: number, b: number): boolean => Math.abs(a / b - 1) < 1e-3;
   const base = list.some((x) => same(x.d, denom)) ? denom : must ? list[0]?.d : undefined;
   if (!base) return must ? '{축척}' : text;

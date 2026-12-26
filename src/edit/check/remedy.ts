@@ -15,6 +15,7 @@ import { planView } from '../dim/viewlink';
 import { fieldTemplate } from '../field/store';
 import { isShown } from '../nested';
 import { purgeableTables } from '../purge';
+import { oneLine } from '../util/oneline';
 import { vpScale } from '../viewtools/vpsync';
 import { type Actual, judge, valueSpan } from './dimtext';
 import type { Hold, LayerLook } from './looks';
@@ -63,7 +64,7 @@ export interface DimRemedy {
 
 /** 치수가 그 글이면 보일 글. 그려 둔 그림이 아니라 정의점으로 셈한다 */
 const shown = (doc: CadDocument, d: DimensionEntity, text: string, measured: boolean): string => dimDisplayText(doc, { ...d, text, block: '', ...(measured ? { measurement: NaN } : {}) }).text;
-const flat = (s: string): string => s.replace(/\s*\n\s*/g, ' ').trim();
+const flat = (s: string): string => oneLine(s).trim();
 
 /** 손으로 적은 글을 잰 값으로 되돌리는 법. actual = 실제 값(첫째가 실제로 볼 값), value = 치수가 저절로 보이는 값, measured = 정의점으로 잰 것 */
 export function dimRemedy(doc: CadDocument, d: DimensionEntity, { actual, value, measured }: { actual: Actual; value: number; measured: boolean }): DimRemedy | { hold: Hold } {
