@@ -4,6 +4,7 @@
  *  - 축척은 바꾸지 않는다: 두 점에 맞춰도 도면 단위의 크기로만 옮기고, 도면의 거리와 실제 거리의 차는 남겨서 말한다. 첫 점은 꼭 맞고 차는 둘째 점에 남는다
  *  - 반올림은 0에서 먼 쪽으로(1.0005 → 1.001). 표 · 파일 · 화면이 같은 글을 쓴다
  *  - 방위각은 북에서 시계 방향으로 잰 0° ~ 360°이고 초까지 적는다. 59.6″는 다음 분으로 올린다
+ *  - 방위(804차): 북이나 남에서 동이나 서로 잰 90° 아래의 각. 꼭 동서남북이면 그 글자 하나다(AutoCAD의 측량 단위 AUNITS 4와 같다 — 도움말 UNITS). 도분초는 방위각과 같은 꼴로 적는다
  */
 export interface Pt {
   x: number;
@@ -60,6 +61,14 @@ export const azimuth = (d: Pt): number => Math.round((((Math.atan2(d.x, d.y) * 6
 export function dms(sec: number): string {
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${Math.floor(sec / 3600)}\u00b0${two(Math.floor(sec / 60) % 60)}'${two(sec % 60)}"`;
+}
+/** 방위각의 초를 방위로: N 45°10'20" E */
+export function quadrant(sec: number): string {
+  const quarter = TURN / 4;
+  if (sec % quarter === 0) return 'NESW'[sec / quarter]!;
+  const south = sec > quarter && sec < 3 * quarter;
+  const west = sec > 2 * quarter;
+  return `${south ? 'S' : 'N'} ${dms(south ? Math.abs(sec - 2 * quarter) : west ? TURN - sec : sec)} ${west ? 'W' : 'E'}`;
 }
 /** 적은 방위각의 방향 */
 export const heading = (sec: number): Pt => ({ x: Math.sin((sec * Math.PI) / 648000), y: Math.cos((sec * Math.PI) / 648000) });

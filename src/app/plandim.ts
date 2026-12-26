@@ -7,7 +7,7 @@
  *  - 벽에 이은 치수가 벽을 따라가 길이가 달라졌거나 글이 다른 글에 걸리면 글만 다시 놓는다(803차): 좁아져 들지 않게 된 글은 비키고, 넓어져 들게 된 글은 제자리로 돌린다. 새 치수와 같은 셈이다
  */
 import type { CadDocument, DimensionEntity, Entity, Vec2 } from '../core/model';
-import { tableKey } from '../core/model';
+import { MODEL_SPACE, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { SHEET_SCALES } from '../edit/batch/sheetpaper';
 import { applyOverrides } from '../edit/annot/override';
@@ -118,6 +118,8 @@ export class PlanDims {
     readonly st: DocState,
     /** 고른 네모(도면 좌표) */
     readonly rect: Rect,
+    /** 평면이 놓인 공간. 배치를 보면서 모형의 것을 볼 수 있다(인쇄하기 전의 물음 — 804차) */
+    readonly space: string = st.space,
   ) {
     const v = (fileGet(KEY, st) ?? {}) as Partial<PlanSet>;
     const num = (x: unknown, or: number): number => (typeof x === 'number' && x > 0 && Number.isFinite(x) ? x : or);
@@ -140,7 +142,7 @@ export class PlanDims {
   }
   /** 주석 스타일이면 지금 주석 축척의 배율(도면 / 용지) */
   private annoFactor(): number | null {
-    const s = this.annotative ? scaleForSpace(this.app, this.st, this.st.space) : undefined;
+    const s = this.annotative ? scaleForSpace(this.app, this.st, this.space) : undefined;
     return s ? factorOf(s) : null;
   }
 
@@ -148,7 +150,7 @@ export class PlanDims {
   load(): boolean {
     const { st, app } = this;
     const { doc } = st;
-    const picker = app.pickerFor(st, st.space);
+    const picker = app.pickerFor(st, this.space);
     if (!picker) return false;
     this.gen = st.gen;
     const { insunits, measurement } = unitSettings(doc);
@@ -354,7 +356,7 @@ export class PlanDims {
     const pad = (set.first + 2 * set.step) * set.denom;
     const by = (p: Vec2): boolean => p.x > b[0] - pad && p.x < b[2] + pad && p.y > b[1] - pad && p.y < b[3] + pad;
     const out: Laid[] = [];
-    for (const d of st.doc.blocks.get(tableKey(st.space))?.entities ?? []) {
+    for (const d of st.doc.blocks.get(tableKey(this.space))?.entities ?? []) {
       if (d.type !== 'DIMENSION' || (d.dimType & 7) > 1 || d.subtype || d.invisible || st.hiddenObjects?.has(d.handle)) continue;
       const mark = readPlanMark(st.doc, d);
       if (!mark && ((l) => !!l && (l.off || l.frozen))(st.doc.layers.get(tableKey(d.layer)))) continue;
@@ -426,6 +428,8 @@ export class PlanDims {
     const { app, st, view, set } = this;
     if (!view || app.active !== st) return { added: 0, dropped: 0, held: 0, texts: 0 };
     const fresh = view.drafts.filter((d) => d.state === 'new');
+    // 처음 값 그대로 넣었다는 것도 적어 둔다: 인쇄하기 전에 다시 볼 때 쓴다(latePlanDims). 축척은 고른 것만 간직한다
+    if (fileGet(KEY, st) === undefined) filePut(KEY, st, { ...set, denom: 0 });
     const free = unlockedOnly(app, view.stale);
     const gaps = `${set.first},${set.step},${+set.denom.toPrecision(6)}`;
     const apps = missingAppOps(st.doc, [PLAN_APP], () => st.session.newHandle());
@@ -571,13 +575,21 @@ function facing(list: readonly Ink['strokes'][number][], mm: number): number {
 }
 
 /** 앞에 넣은 치수가 있는 평면들의 네모 */
-export function markedRects(st: DocState): Rect[] {
+export function markedRects(st: DocState, space: string = st.space): Rect[] {
   const out = new Map<string, Rect>();
-  for (const d of st.doc.blocks.get(tableKey(st.space))?.entities ?? []) {
+  for (const d of st.doc.blocks.get(tableKey(space))?.entities ?? []) {
     const m = d.type === 'DIMENSION' && isPlanMark(d) ? readPlanMark(st.doc, d) : null;
     if (m) out.set(m.rect.join(), m.rect);
   }
   return [...out.values()];
+}
+/** 넣은 뒤 벽과 맞지 않게 된 평면 치수의 수(804차). 모형의 것만. 이 브라우저가 그 파일의 고르기를 모르면 0: 벽의 가운데로 잰 것을 바깥 면으로 보고 다르다고 할 수 있다 */
+export function latePlanDims(app: App, st: DocState): number {
+  if (fileGet(KEY, st) === undefined) return 0;
+  return markedRects(st, MODEL_SPACE).reduce((n, rect) => {
+    const plan = new PlanDims(app, st, rect, MODEL_SPACE);
+    return n + (plan.load() ? plan.view!.stale.length + plan.view!.retext.length : 0);
+  }, 0);
 }
 export { ROWS, SIDES };
 export type { Doubt, RowKey, Side };

@@ -240,6 +240,7 @@ export function startEditor(root: HTMLElement): EditorActions {
         if (!b) return ctx.print('그림을 만들지 못했습니다', 'err');
         download(b, `${baseName(st.name)}.${kind}`);
         ctx.print(`지금 화면을 ${label}로 저장했습니다.`);
+        await (await import('./app/drawnlate')).tellLate(app, ctx);
       },
     });
   }
@@ -255,6 +256,7 @@ export function startEditor(root: HTMLElement): EditorActions {
       if (!b) return;
       download(b, `${baseName(st.name)}.svg`);
       ctx.print(!st.onLayout ? '지금 화면 범위를 SVG로 저장했습니다.' : '배치 용지를 SVG로 저장했습니다(단위 mm).');
+      await (await import('./app/drawnlate')).tellLate(app, ctx);
     },
   });
   app.register({

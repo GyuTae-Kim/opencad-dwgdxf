@@ -11,8 +11,10 @@ import type { AttribEntity, CadDocument, DimensionEntity, Entity, InsertEntity, 
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../../core/units';
 import { layoutViewports, paperInfo } from '../../app/paperinfo';
+import { latePoints } from '../../app/pointbook';
 import { isShxFont } from '../../text/layout';
 import { replaceStacks } from '../../text/stack';
+import { applyOverrides } from '../annot/override';
 import { slotLines } from '../annot/textslots';
 import type { TitleMap } from '../batch/drawntitle';
 import type { NeedRef } from '../batch/pack';
@@ -61,7 +63,8 @@ export interface DimFact extends Spot {
   at: string;
   /** 도면층 */
   on: string;
-  fix: DimRemedy | { hold: Hold };
+  /** to = 글과 함께 맞출 DIMLFAC(배율도 뷰포트의 축척에 맞지 않는 배치 치수 — 804차) */
+  fix: (DimRemedy & { to?: number }) | { hold: Hold };
 }
 /** 뷰포트 너머의 모형을 쟀는데 값이 모형의 길이가 아닌 배치의 치수(803차) */
 export interface PaperFact extends Spot {
@@ -88,6 +91,10 @@ export interface AnnoFact extends Spot {
   /** 뷰포트의 축척(분모) */
   scale: number;
   hold?: Hold;
+}
+/** 도면을 고친 뒤 맞추지 않은 것(804차): 점이 옮겨졌거나 없어진 번호, 지금 도면과 다른 좌표표 */
+export interface LateFact extends Spot {
+  what: 'labels' | 'table';
 }
 export interface TitleFact {
   row: TitleRow;
@@ -123,6 +130,7 @@ export interface DrawingFacts {
   id: string;
   dims: DimFact[];
   papers: PaperFact[];
+  late: LateFact[];
   /** 글을 손으로 적은 치수의 수와, 그 가운데 수가 없어 견주지 못한 것 */
   typed: number;
   mute: number;
@@ -226,9 +234,21 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   /** 블록 안의 객체의 자리 */
   const inner = (home: Home, block: string, list: readonly Entity[]): Spot => ({ space: home.space, place: home.place, handles: [home.top], boxes: list.flatMap((e) => ((b) => (b ? [placeBox(b, home.m)] : []))(boxOf(e))), block });
 
-  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
+  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], late: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
 
   // --- 치수 -------------------------------------------------------------------
+  const model = new ModelViews(doc);
+  let known: ReturnType<typeof modelUnits> | null = null;
+  const units = (): ReturnType<typeof modelUnits> => (known ??= modelUnits(doc));
+  /** 글도 틀리고 배율도 뷰포트의 축척에 맞지 않는 배치 치수(804차): 배율을 맞춘 뒤의 글로 되돌린다 */
+  const bothWrong = (d: DimensionEntity, space: string): DimFact['fix'] => {
+    const list = new Set(shown.get(space)!);
+    const g = paperGaps(doc, (views.get(space) ?? []).filter((v) => list.has(v)), [{ ...d, text: '' }], model, paperInk(doc, space), units())[0];
+    const after = g && applyOverrides(d, { 144: g.to });
+    const a = after && actualOf(doc, after, views.get(space)!);
+    const r = a ? dimRemedy(doc, after, a) : { hold: 'paper' as const };
+    return 'hold' in r ? r : { ...r, to: g!.to };
+  };
   const readDim = (d: DimensionEntity, vps: readonly ViewportEntity[], spot: () => Spot): void => {
     if (!d.text || showsMeasure(d.text)) return;
     const written = slotLines(d.text, 'dim');
@@ -237,13 +257,22 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     const a = actualOf(doc, d, vps);
     const verdict = a ? judge(slotLines(replaceStacks(d.text, (up, low, k) => (k === '^' ? `\u27e6${up}\u00a6${low}\u27e7` : ` ${up}/${low}`)), 'dim'), a.actual) : 'mute';
     if (verdict === 'mute') facts.mute++;
-    if (verdict === 'off') facts.dims.push({ ...spot(), real: a!.text(written), written: written.replace(/\s*\n\s*/g, ' ').trim(), at: d.handle, on: d.layer, fix: dimRemedy(doc, d, a!) });
+    if (verdict !== 'off') return;
+    const at = spot();
+    const fix = dimRemedy(doc, d, a!);
+    facts.dims.push({ ...at, real: a!.text(written), written: written.replace(/\s*\n\s*/g, ' ').trim(), at: d.handle, on: d.layer, fix: 'hold' in fix && fix.hold === 'paper' && vps.length ? bothWrong(d, at.space) : fix });
   };
   for (const space of spaces) for (const e of shown.get(space)!) if (e.type === 'DIMENSION') readDim(e, views.get(space) ?? [], () => spotOf(space, [e]));
   for (const [key, home] of homes) {
     const def = doc.blocks.get(key)!;
     for (const e of def.entities) if (e.type === 'DIMENSION' && isShown(doc, e, true)) readDim(e, [], () => inner(home, def.name, [e]));
   }
+
+  // --- 점 번호와 좌표표 ------------------------------------------------------------
+  const { labels, tables } = latePoints({ doc, gen: 0 });
+  if (labels.length) facts.late.push({ ...spotOf(MODEL_SPACE, labels), what: 'labels' });
+  const spaceOf = new Map(tables.length ? spaces.flatMap((s) => shown.get(s)!.map((e) => [e, s] as const)) : []);
+  for (const e of tables) facts.late.push({ ...spotOf(spaceOf.get(e) ?? MODEL_SPACE, [e]), what: 'table' });
 
   // --- 표제란 -----------------------------------------------------------------
   /** 글의 자리. 빈 칸은 글이 시작할 자리에 글자 세 개만큼 */
@@ -269,8 +298,6 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   }
 
   // --- 뷰포트와 용지 -------------------------------------------------------------
-  const model = new ModelViews(doc);
-  const units = [...views.values()].some((l) => l.length) ? modelUnits(doc) : [];
   const unit = drawingMm(doc);
   for (const [space, vps] of views) {
     const layout = layouts.get(space)!;
@@ -293,7 +320,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
       });
     }
     const own = shown.get(space)!.filter((e): e is DimensionEntity => e.type === 'DIMENSION');
-    if (own.length) for (const g of paperGaps(doc, vps.filter((v) => list.has(v)), own, model, paperInk(doc, space), units)) facts.papers.push({ ...spotOf(space, [g.d]), on: g.d.layer, at: g.d.handle, was: g.was, shows: g.shows });
+    if (own.length) for (const g of paperGaps(doc, vps.filter((v) => list.has(v)), own, model, paperInk(doc, space), units())) facts.papers.push({ ...spotOf(space, [g.d]), on: g.d.layer, at: g.d.handle, was: g.was, shows: g.shows });
     for (const g of annoGaps(doc, space, vps.filter((v) => list.has(v)))) facts.annos.push({ ...spotOf(space, [g.vp]), boxes: [rectOf(g.vp)], on: g.vp.layer, from: g.from, to: g.to?.name ?? '', scale: unit.mm / (vpScale(g.vp) * paper.mmPerUnit), ...(g.hold ? { hold: g.hold } : {}) });
     if (!onPaper(layout)) {
       // 플롯 영역이 범위면 그린 것이 모두 나온다

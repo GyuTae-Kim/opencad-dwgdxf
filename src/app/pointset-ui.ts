@@ -14,6 +14,7 @@ import type { Order } from '../edit/points/names';
 import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { errText } from './filetext';
+import { nameOrder } from './nameorder';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import type { PointKind } from './pointgather';
@@ -79,7 +80,7 @@ const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no'
 
 const panels = new WeakMap<App, PointPanel>();
 
-/** POINTSET: arg는 판의 단추가 준다 — PICK 찍기, ADD 객체에서, A · B 기준점, PUT 번호 넣기, T 표 넣기 */
+/** POINTSET: arg는 판의 단추가 준다 — PICK 찍기, ADD 객체에서, A · B 기준점, PUT 번호 넣기, T 표 넣기, SHOTS 잰 점 넣기 */
 export async function pointSet(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -109,6 +110,7 @@ export async function pointSet(app: App, ctx: CommandContext, arg?: string): Pro
     return panel.added(set.addFrom(chosen));
   }
   if (what === 'PUT') return panel.put(ctx);
+  if (what === 'SHOTS') return panel.shots(ctx);
   if (what)
     await ask(async () => {
       if (what === 'PICK') return panel.pick(ctx, set);
@@ -242,6 +244,14 @@ class PointPanel {
     this.lists();
     if (done) this.tell(uiText('표를 넣었습니다. 도면을 고친 뒤 「달라진 것 맞추기」를 누르면 함께 맞춥니다.'));
   }
+  shots(ctx: CommandContext): void {
+    const { set } = this;
+    if (!set?.gaps) return ctx.print('먼저 잰 좌표를 들이십시오.', 'err');
+    const r = set.putShots(ctx);
+    this.lists();
+    if (r.held) return this.tell(uiFill('앞서 넣은 잰 점 {0}개가 잠긴 도면층에 있어 바꾸지 못했습니다.', String(r.held)), true);
+    if (r.put) this.tell([uiFill('잰 점 {0}개를 도면에 넣었습니다.', String(r.put)), ...(r.was ? [uiFill('같은 파일에서 앞서 넣은 {0}개는 지웠습니다.', String(r.was))] : []), ...(r.faint ? [uiText('점이 작게 보이면 PTYPE으로 점 모양을 바꾸십시오.')] : []), uiText('명령 취소 한 번으로 되돌립니다.')].join(' '));
+  }
   private insert(key: string): void {
     this.key = key;
     void this.app.run('POINTSET', 'T');
@@ -364,6 +374,7 @@ class PointPanel {
       ...(how.base === 'two' ? place('b') : []),
       ...(how.base === 'point' ? [this.field('도면의 위쪽이 북에서 시계 방향으로 돈 각', this.input(how.north, (s) => readAngle(s) !== null && (howTo({ north: s.trim() }), true), '각을 12.5나 12°30\'00" 꼴로 넣으십시오.'))] : []),
       this.field('적는 차례', this.select([['ne', 'N · E', true], ['xy', 'X · Y', true]], how.ne ? 'ne' : 'xy', (v) => howTo({ ne: v === 'ne' }, true))),
+      this.field('변의 방향', this.select([['az', '방위각(북에서 시계 방향)'], ['quad', 'N 45°10\'20" E', true]], how.quad ? 'quad' : 'az', (v) => howTo({ quad: v === 'quad' }))),
       this.field('단위와 소수 자릿수', this.select(UNITS.filter((u) => mm || !u).map((u) => [String(u), u ? `${INSUNITS_NAMES[u]!.abbr}${u === 21 ? ' (US)' : ''}` : uiText('도면 단위'), true] as const), String(mm ? how.unit : 0), (v) => howTo({ unit: Number(v) })), this.number(how.places, (v) => howTo({ places: v }), (v) => Number.isInteger(v) && v >= 0 && v <= 6, '자릿수는 0 ~ 6입니다. 앞의 값으로 두었습니다.', { 'aria-label': '소수 자릿수' })),
       ...(INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', uiText('모름'), true], ...[4, 5, 6, 1, 2].map((u): [string, string, boolean] => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr, true])], String(cfg.mm), (v) => {
         set.set({ cfg: { mm: Number(v) }, how: { unit: Number(v) ? set.how.unit || 6 : 0 } });
@@ -456,6 +467,8 @@ class PointPanel {
   }
 
   private lotList(set: PointSet): void {
+    const focus = this.mark(this.lots);
+    const named = (el: HTMLSelectElement, label: string): HTMLSelectElement => (el.setAttribute('aria-label', label), el);
     this.lots.hidden = !set.lots.length;
     const { places } = set.how;
     const unit = set.unit && ` ${set.unit}`;
@@ -469,11 +482,15 @@ class PointPanel {
         ...(border.crossed ? [h('p', { class: 'bad' }, '변이 서로 가로질러 넓이가 맞지 않습니다.')] : []),
         h('p', { class: 'dim' }, own(uiFill('넓이 {0}, 닫힘의 차 {1}', `${fixed(border.area, Math.min(places, 4))}${set.unit && ` ${set.unit}\u00b2`}`, `${fixed(border.miss, places)}${unit}`))),
         ...(off > step ? [h('p', { class: 'dim' }, own(uiFill('도면의 넓이는 {0}입니다. 좌표의 자릿수를 늘리면 차가 줄어듭니다.', fixed(border.real, Math.min(places, 4)))))] : []),
+        h('div', { class: 'pt-field two' }, h('span', {}, '첫 귀와 도는 방향'),
+          named(this.select(l.pins.map((x) => [String(x.id), x.no, true] as const).sort(([, a], [, b]) => nameOrder(a, b)), String(l.pins[0]!.id), (v) => (set.turn(l, { first: l.pins.find((x) => String(x.id) === v)! }), this.lists())), uiFill('경계 {0}의 첫 귀', String(i + 1))),
+          named(this.select([['cw', '시계 방향'], ['ccw', '반시계 방향']], l.cw ? 'cw' : 'ccw', (v) => (set.turn(l, { cw: v === 'cw' }), this.lists())), uiFill('경계 {0}의 도는 방향', String(i + 1)))),
         h('details', {}, h('summary', {}, '변마다 보기'), this.tableOf(rows as string[][], uiFill('경계 {0}의 변', String(i + 1)))),
-        h('div', { class: 'pt-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${uiText('경계표 넣기')} ${i + 1}`, translate: 'no', onclick: () => this.insert(`lot:${l.key}`) }, uiText('경계표 넣기'))),
+        h('div', { class: 'pt-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${uiText('경계표 넣기')} ${i + 1}`, translate: 'no', onclick: () => this.insert(`lot:${l.key}`) }, uiText('경계표 넣기')), h('button', { type: 'button', class: 'btn', 'aria-label': `${uiText('이 차례로 번호 매기기')} ${i + 1}`, translate: 'no', onclick: () => (set.renumberLot(l), this.lists()) }, uiText('이 차례로 번호 매기기'))),
       ];
     };
     this.lots.replaceChildren(h('summary', {}, own(uiFill('경계 {0}', String(set.lots.length)))), ...set.lots.flatMap(one));
+    focus();
   }
   /** 첫 줄이 머리글인 표. go를 주면 첫 칸이 그 자리로 가는 단추다 */
   private tableOf(rows: readonly (readonly string[])[], label: string, look: (i: number) => { bad?: boolean; go?: () => void } = () => ({})): HTMLElement {
@@ -568,6 +585,7 @@ class PointPanel {
       ...(more > 0 ? [this.button(uiFill('{0}개 더 보기', String(more)), () => ((this.most.gaps += 10 * PAGE), this.gapList(set)))] : []),
       h('div', { class: 'pt-row' },
         ...(g.pairs.length ? [this.button('차의 표 넣기', () => this.insert('gaps'))] : []),
+        this.button('잰 점을 도면에 넣기', () => void this.app.run('POINTSET', 'SHOTS')),
         this.button('차를 CSV로 저장', () => download(new Blob([commaText(set.gapSheet(uiText), true)], { type: 'text/csv;charset=utf-8' }), uiFill('{0}_잰좌표의차.csv', baseName(set.st.saveName)))),
         this.button('잰 좌표 치우기', () => ((set.gaps = null), this.lists()))),
     );

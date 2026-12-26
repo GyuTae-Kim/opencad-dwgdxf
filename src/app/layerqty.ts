@@ -17,6 +17,7 @@ import { type LayerQty, type PlacedSheet, type Quantities, type Sheet, quantitie
 import type { LayerState } from '../render/styles';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
+import { type LateThing, lateLists } from './drawnlate';
 import { drawnText } from './drawntext';
 import { baseName, download } from './export';
 import { ft } from './filetext';
@@ -355,6 +356,14 @@ export class LayerQuantities {
     ctx.print(`도면층 ${t.sums!.layers.length}개의 물량표를 넣었습니다.`);
   }
 
+  /** 인쇄하기 전에: 넣은 물량표가 지금 도면과 다른지(804차) */
+  async late(st: DocState): Promise<LateThing[]> {
+    const t = this.tallies.get(st);
+    if (!t?.table || !t.sums) return [];
+    await this.app.ensureScene(st, t.space);
+    await this.fresh(t);
+    return this.outdated(t) ? [{ text: uiText('도면과 다른 도면층 물량표'), fix: (ctx) => this.update(t, ctx) }] : [];
+  }
   /** 도면에 넣은 표가 지금 값과 다른지 */
   outdated(t: Tally): boolean {
     return !!t.table && !!t.sums && tableDiffers(t.st.doc, placedTable(t.st.doc, t.table.handle), () => this.sheet(t, t.table!.word));
@@ -398,6 +407,7 @@ function sheetOf(x: XrefWhole): PlacedSheet {
 }
 
 const made = new WeakMap<App, LayerQuantities>();
+lateLists.add(async (app, st) => (await made.get(app)?.late(st)) ?? []);
 export function quantitiesOf(app: App): LayerQuantities {
   let q = made.get(app);
   if (!q) made.set(app, (q = new LayerQuantities(app)));

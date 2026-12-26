@@ -267,6 +267,8 @@ const FIELDS: Record<string, number> = {
   'app/plandim-ui.ts': 3,
   // 803차: 점 번호 — 고르기와 글과 켜는 칸은 감싼 label, 목록의 칸은 aria-label(그 점의 번호), 숨긴 파일 칸은 단추가 부른다
   'app/pointset-ui.ts': 5,
+  // 804차: 배관 · 배선 수량 — 고르기와 수의 칸은 감싼 label이나 aria-label(기호의 높이), 켜는 칸은 감싼 label, 이름의 칸은 aria-label
+  'app/runqty-ui.ts': 4,
   // 787차: 높이 칸 — 셋은 감싼 label, 줄마다의 것은 aria-label
   'app/roomfin-ui.ts': 1,
   // 778차: 벽과 틈 설정 — 단위·막을 틈·안쪽 도형·끊긴 선·도면층마다 하나는 감싼 label, 도면층 찾기는 aria-label
@@ -302,6 +304,8 @@ const PLACEHOLDERS: Record<string, number> = {
   'app/layerfilter-ui.ts': 2,
   // 803차: 글자 높이의 짐작한 값(감싼 label), 실제 좌표의 축(aria-label), 점의 설명(aria-label)
   'app/pointset-ui.ts': 3,
+  // 804차: 기호의 높이(aria-label)
+  'app/runqty-ui.ts': 1,
   'app/laytrans.ts': 1,
   'app/laywalk.ts': 1,
   // 801차: 더 끌 도면층의 보기(이름은 보이는 label)
@@ -340,15 +344,15 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(261줄·70파일)와 placeholder 자리(33줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(265줄·71파일)와 placeholder 자리(34줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(261);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(265);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
-    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(33);
+    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(34);
     expect(ph).toEqual(PLACEHOLDERS);
     expect(count(HINT)).toEqual(HINTS);
     const src = new Map(all);

@@ -1,12 +1,14 @@
 /** 803차: 점 번호와 좌표표(POINTSET)의 셈 — 좌표의 틀과 방위각, 번호의 차례, 경계의 넓이, 파일 읽기와 짝짓기, 도면에 넣고 다시 맞추기. 답은 손으로 적는다 */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { commitResults } from '../src/app/modify';
+import { latePoints } from '../src/app/pointbook';
 import { type How, PointSet } from '../src/app/pointset';
 import type { Entity, InsertEntity, LeaderEntity, LwPolylineEntity, MTextEntity } from '../src/core/model';
 import { packLw } from '../src/core/lwpoly';
 import { borderOf } from '../src/edit/points/border';
 import { columnsOf, commaText, matched, readRows, rowsOf, twistOf } from '../src/edit/points/files';
-import { azimuth, dms, fixed, readAngle } from '../src/edit/points/frame';
+import { readFacts } from '../src/edit/check/facts';
+import { azimuth, dms, fixed, quadrant, readAngle } from '../src/edit/points/frame';
 import { nextNumber, ordered } from '../src/edit/points/names';
 import { placeNumbers } from '../src/edit/points/place';
 import { readTable } from '../src/edit/table/read';
@@ -173,6 +175,93 @@ describe('도면', () => {
     set.load();
     expect([set.pins.map((x) => `${x.no} ${x.state} ${x.p.x}`), set.lots.length]).toEqual([['B1 put -3000', 'B2 put 15000', 'B3 put 15000', 'B4 put -3000'], 0]);
     expect([set.addFrom([lot]), set.lots.length, set.pins.at(-1)!.no]).toEqual([{ added: 1, same: 4 }, 1, 'B5']);
+  });
+
+  it('경계의 첫 귀와 도는 방향을 고르면 변과 호가 그 차례로 나오고, 번호를 다시 매겨도 그 귀에서 시작한다. 방위 꼴의 각은 북이나 남에서 잰다(804차)', async () => {
+    expect([0, 1, 162020, 324000, 324001, 485999, 648000, 648001, 971999, 972000, 1295999].map(quadrant)).toEqual(['N', 'N 0°00\'01" E', 'N 45°00\'20" E', 'E', 'S 89°59\'59" E', 'S 45°00\'01" E', 'S', 'S 0°00\'01" W', 'S 89°59\'59" W', 'W', 'N 0°00\'01" W']);
+    const { d, lot } = site();
+    const { set, cells, table } = open(d, { quad: true });
+    set.set({ cfg: { order: 'pick', prefix: 'B', digits: 1 } });
+    set.addFrom([lot]);
+    await set.put(ctx());
+    const sides = (): string[] => set.lotRows(set.lots[0]!, say).slice(1, 5).map((r) => r.slice(0, 4).join(' ').trim());
+    expect([sides(), set.lots[0]!.cw]).toEqual([['B1 - B2 18.000 E', 'B2 - B3 10.000 N', 'B3 - B4 18.000 W 11.250', 'B4 - B1 10.000 S'], false]);
+    const { area, length } = set.lots[0]!.border;
+    set.turn(set.lots[0]!, { first: set.pins[2]! });
+    expect(sides()).toEqual(['B3 - B4 18.000 W 11.250', 'B4 - B1 10.000 S', 'B1 - B2 18.000 E', 'B2 - B3 10.000 N']);
+    set.turn(set.lots[0]!, { cw: true });
+    expect([sides(), set.lots[0]!.cw]).toEqual([['B3 - B2 10.000 S', 'B2 - B1 18.000 W', 'B1 - B4 10.000 N', 'B4 - B3 18.000 E 11.250'], true]);
+    // 거꾸로 돌아도 넓이와 둘레는 같다
+    expect([set.lots[0]!.border.area - area, set.lots[0]!.border.length - length, set.lots[0]!.border.sides[3]!.arc!.left].map((v) => (typeof v === 'number' ? +v.toFixed(9) : v))).toEqual([0, 0, true]);
+    set.renumberLot(set.lots[0]!);
+    expect([sides().map((r) => r.slice(0, 7)), set.pending.edited]).toEqual([['B1 - B2', 'B2 - B3', 'B3 - B4', 'B4 - B1'], 2]);
+    await set.put(ctx());
+    await table(`lot:${set.lots[0]!.key}`);
+    expect(cells().slice(0, 3)).toEqual([['경계 B1 - B4', '', '', '', ''], ['변', '거리 (m)', '방위', '반지름 (m)', '호의 길이 (m)'], ['B1 - B2', '10.000', 'S', '', '']]);
+    // 앞글자를 바꿔 모두 다시 매겨도 고른 귀는 그 점이다. 다른 컴퓨터에서 열면 표에 적힌 차례를 따른다
+    localStorage.clear();
+    const again = new PointSet(planApp(d).app, planApp(d).st);
+    expect([again.how.quad, again.lots[0]!.pins.map((x) => x.p.x), again.lots[0]!.cw]).toEqual([true, [15000, 15000, -3000, -3000], true]);
+    again.set({ cfg: { prefix: 'Q', digits: 1 } });
+    again.renumber();
+    expect(again.lots[0]!.pins[0]!.p).toMatchObject({ x: 15000, y: 7000 });
+  });
+
+  it('도면을 고친 뒤 맞추지 않은 번호와 표를 도면만 보고 안다. 층을 끈 것과 머리글의 말이 다른 것은 아니고, 배치를 보면서도 맞춘다(804차)', async () => {
+    const { d, lot, posts } = site();
+    const { st, app, set, table, change, labels } = open(d, { ne: true });
+    set.addFrom(posts);
+    // 번호를 넣기 전의 표: 도면만 보고는 어느 점인지 모르니 말하지 않는다
+    await table('points');
+    const late = (): number[] => ((l) => [l.labels.length, l.tables.length])(latePoints(st));
+    expect(late()).toEqual([0, 0]);
+    set.addFrom([lot]);
+    await set.put(ctx());
+    await table(`lot:${set.lots[0]!.key}`);
+    expect(late()).toEqual([0, 0]);
+    // 판에서 자릿수만 바꾸면 도면의 표는 제 법으로 맞다
+    set.set({ how: { places: 1 } });
+    expect([late(), await set.lateTables()]).toEqual([[0, 0], 2]);
+    set.set({ how: { places: 3 } });
+    // 층을 껐다고 점이 없어진 것이 아니다
+    const zero = d.doc.layers.get('0')!;
+    d.doc.layers.set('0', { ...zero, off: true });
+    st.gen++;
+    set.load();
+    expect([set.pending.gone, late()]).toEqual([0, [0, 0]]);
+    d.doc.layers.set('0', zero);
+    change(posts[3]!, (e) => ({ ...e, center: { x: 500, y: 0, z: 0 } }) as Entity);
+    expect([late(), readFacts(d.doc).late.map((f) => [f.what, f.handles.length, f.place])]).toEqual([[1, 1], [['labels', 1, ''], ['table', 1, '']]]);
+    change(lot, (e) => ({ ...e, ...packLw([[-3000, -3000], [15000, -3000], [15000, 9000], [-3000, 7000]].map(([x, y]) => ({ x: x!, y: y!, bulge: 0, startWidth: 0, endWidth: 0 }))) }) as LwPolylineEntity);
+    expect(late()).toEqual([2, 2]);
+    // 배치를 보고 있어도 맞춘다. 아직 넣지 않은 점은 목록에 남는다
+    set.addPoint({ x: 1, y: 1 }, 0);
+    Object.assign(st, { space: '*PAPER_SPACE' });
+    expect([await set.put(ctx(), true), late(), set.pending.fresh]).toEqual([{ fresh: 0, fixed: 2, gone: 0, tables: 2, held: 0 }, [0, 0], 1]);
+    // 번호가 든 층을 끄면 나가지 않으니 말하지 않는다
+    change(posts[3]!, (e) => ({ ...e, center: { x: 900, y: 0, z: 0 } }) as Entity);
+    d.doc.layers.set('점번호', { ...d.doc.layers.get('점번호')!, off: true });
+    expect([late(), labels().length, app.active]).toEqual([[0, 1], 10, st]);
+  });
+
+  it('잰 좌표를 점 객체로 넣고, 같은 파일을 다시 넣으면 앞의 것을 바꾼다. 도면에 없는 번호의 점에만 번호가 달린다(804차)', () => {
+    const { d, posts } = site();
+    const { st, set, labels, change } = open(d, { base: 'point', a: { x: 0, y: 0 }, A: { x: 200, y: 500 }, z: true, rise: 10 });
+    change(posts[0]!, (e) => ({ ...e, center: { ...(e as unknown as { center: object }).center, z: 1000 } }) as Entity);
+    set.addFrom(posts.slice(0, 2));
+    const row = (no: string, x: number, y: number, z: number | null) => ({ no, p: { x, y }, z, note: '' });
+    const shots = (): number[][] => d.doc.blocks.get('*MODEL_SPACE')!.entities.flatMap((e) => (e.type === 'POINT' ? [[e.position.x, e.position.y, e.position.z].map(Math.round)] : []));
+    set.take('잰것.csv', [row('P01', 200.02, 500, null), row('P02', 206, 500.01, 11.5), row('BM', 210, 510, 10)], []);
+    expect([set.putShots(ctx()), shots(), labels().map((e) => e.text), d.doc.header.get('$PDMODE')]).toEqual([{ put: 3, was: 0, held: 0, faint: false }, [[20, 0, 1000], [6000, 10, 1500], [10000, 10000, 0]], ['BM'], 3]);
+    // 잰 점은 번호를 달 점이 아니다
+    set.set({ cfg: { kinds: ['node'] } });
+    expect([set.pins.length, set.choices().layers]).toEqual([2, []]);
+    set.take('잰것.csv', [row('P01', 200.03, 500, null)], []);
+    expect([set.putShots(ctx()), shots(), labels().length, d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e) => e.type === 'LEADER').length]).toEqual([{ put: 1, was: 3, held: 0, faint: false }, [[30, 0, 1000]], 0, 0]);
+    set.take('둘째 날.csv', [row('P02', 206, 500, 10)], []);
+    expect([set.putShots(ctx()).was, shots().length]).toEqual([0, 2]);
+    st.session.undo();
+    expect(shots()).toEqual([[30, 0, 1000]]);
   });
 
   it('두 점에 맞추면 돌리고 옮기되 늘이지 않고 남는 차를 말하고, 기준점과 북쪽으로도 같은 좌표가 나온다. 잰 좌표는 표에 적은 좌표와 견준다', () => {

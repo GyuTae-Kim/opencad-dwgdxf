@@ -11,7 +11,6 @@ import { definitionName } from '../edit/dynblock';
 import { placeOf } from '../edit/nested';
 import { xclipShows } from '../edit/xclip';
 import { type Mat, apply, applyDir, identity, withOcs } from '../geom/matrix';
-import type { DocState } from './docstate';
 import { type LayersNow, type Picker, seenLayer } from './pick';
 import { defPoints } from './snap-points';
 import type { RawSnap } from './snap';
@@ -37,13 +36,22 @@ export interface Found {
 export interface GatherOpt {
   kinds: ReadonlySet<PointKind>;
   inner: boolean;
+  /** 숨긴 것과, 끄거나 동결한 도면층의 것도 */
+  all?: boolean;
 }
+/** 볼 도면과, 그 도면의 도면층과 이은 외부 참조를 보는 길 */
+export interface GatherIn {
+  readonly doc: CadDocument;
+  readonly hiddenObjects?: ReadonlySet<string> | null;
+}
+export type GatherFrom = Pick<Picker, 'layers'> & { xrefs?: Picker['xrefs'] };
+const EVERY: LayersNow = () => undefined;
 
 const DEEP = 32;
 const MOST = 4_000_000;
 
 /** 맨 위의 객체들에서. tops를 주지 않으면 모형에 보이는 것 모두 */
-export function gather(st: DocState, picker: Picker, tops: readonly Entity[], { kinds, inner }: GatherOpt, skip: (e: Entity) => boolean = () => false): Found[] {
+export function gather(st: GatherIn, picker: GatherFrom, tops: readonly Entity[], { kinds, inner, all = false }: GatherOpt, skip: (e: Entity) => boolean = () => false): Found[] {
   const out: Found[] = [];
   const walk = (doc: CadDocument, e: Entity, m: Mat, holder: string, layers: LayersNow, named: (k: string) => string, path: string, shows: (x: number, y: number) => boolean, depth: number): void => {
     const layer = seenLayer(e, holder, layers);
@@ -90,15 +98,21 @@ export function gather(st: DocState, picker: Picker, tops: readonly Entity[], { 
     }
   };
   for (const e of tops) {
-    if (skip(e) || st.hiddenObjects?.has(e.handle)) continue;
-    walk(st.doc, e, identity(), '0', picker.layers, (k) => st.doc.layers.get(k)?.name ?? k, '', () => true, 0);
+    if (skip(e) || (!all && st.hiddenObjects?.has(e.handle))) continue;
+    const now = all ? EVERY : picker.layers;
+    walk(st.doc, e, identity(), '0', now, (k) => st.doc.layers.get(k)?.name ?? k, '', () => true, 0);
     if (!inner || e.type !== 'INSERT') continue;
     // 이은 외부 참조의 도면은 제 문서에 있다
-    const holder = seenLayer(e, '0', picker.layers);
-    if (holder !== null) for (const p of picker.xrefs?.parts(e.handle, [-1e15, -1e15, 1e15, 1e15], MOST) ?? []) walk(p.doc, p.e, p.m, holder, p.layers, p.named ?? ((k) => k), `${e.handle}/x${tableKey(p.doc.header.get('$FINGERPRINTGUID')?.toString() ?? '').slice(1, 9)}:`, p.shows, 1);
+    const holder = seenLayer(e, '0', now);
+    if (holder !== null) for (const p of refParts(picker, e.handle)) walk(p.doc, p.e, p.m, holder, all ? EVERY : p.layers, p.named ?? ((k) => k), `${e.handle}/x${refTag(p.doc)}:`, p.shows, 1);
   }
   return out;
 }
+
+const refParts = (picker: GatherFrom | null, handle: string): ReturnType<NonNullable<Picker['xrefs']>['parts']> => picker?.xrefs?.parts(handle, [-1e15, -1e15, 1e15, 1e15], MOST) ?? [];
+const refTag = (doc: CadDocument): string => tableKey(doc.header.get('$FINGERPRINTGUID')?.toString() ?? '').slice(1, 9);
+/** 그 객체가 담은 이은 외부 참조의 도면들. 점의 길(src)에 적는 이름마다 */
+export const refDocs = (picker: GatherFrom | null, handle: string): Map<string, CadDocument> => new Map(refParts(picker, handle).map((p) => [refTag(p.doc), p.doc]));
 
 /** 귀마다의 볼록 값. 거울로 놓였으면 뒤집힌다 */
 function bulges(e: LwPolylineEntity | PolylineEntity, m: Mat): number[] {

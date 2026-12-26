@@ -139,6 +139,32 @@ it('뷰포트 너머를 잰 배치의 치수가 모형의 길이를 보이지 �
   expect((await checkEdited(first, lost, changes, { did, locked: false })).other).toBe(4);
 });
 
+it('글을 손으로 적었는데 배율도 뷰포트의 축척에 맞지 않는 배치 치수는 한 번에 고친다: 배율을 맞춘 뒤의 값으로 글을 되돌리고 곁의 글은 둔다(804차)', async () => {
+  const d = new Plan();
+  d.layer('잠금', { locked: true });
+  for (const x of [0, 1300]) d.add({ type: 'CIRCLE', center: pt(x, 0), radius: 200 });
+  d.long(1000, 1300, '');
+  d.view(1, 1);
+  d.view(2, 50, { center: pt(60, 100), width: 90, height: 100, viewHeight: 5000, viewCenter: { x: 0, y: 0 } });
+  d.into = d.layout;
+  const across = (typed: string, layer = '치수', more: Record<number, number | string> = {}): string => d.dim(createLinearDimension(d.doc, pt(60, 100), pt(86, 100), pt(60, 90), { rotation: 0 }), typed, more, layer);
+  const wrong = across('1500 (확인)');
+  const shut = across('1500', '잠금');
+  // 배율은 맞고 글만 틀린 것, 글에 수가 둘인 것
+  const only = across('1500', '치수', { 144: -50 });
+  const many = across('1500 / 1600');
+  d.into = MODEL_SPACE;
+  const facts = readFacts(d.doc);
+  expect([facts.papers, facts.dims.map((x) => [x.at, x.fix])]).toEqual([[], [[wrong, { span: [0, 4], shows: '1300 (확인)', to: -50 }], [shut, { span: [0, 4], shows: '1300', to: -50 }], [only, { span: [0, 4], shows: '1300' }], [many, { hold: 'many' }]]]);
+  const first = structuredClone(d.doc);
+  const { lines, did, changes } = d.fix({ dims: [wrong, shut, only], lfac: [{ at: wrong }, { at: shut }] });
+  expect(lines.map((l) => [l.kind, l.before, l.after, l.why])).toEqual([['dim', '1500 (확인)', '1300 (확인)', undefined], ['dim', '1500', '1300', undefined], ['dim', '1500', '', 'paper']]);
+  expect([did.dims, did.lfac, readFacts(d.doc).dims.map((x) => x.at), (d.get(wrong) as { text: string }).text]).toEqual([[wrong, only], [{ at: wrong, to: -50 }], [shut, many], '<> (확인)']);
+  const r = await checkEdited(first, d.doc, changes, { did, locked: false });
+  expect([r.extra.length, r.other]).toEqual([0, 0]);
+  d.session.undo();
+});
+
 describe('겹친 객체', () => {
   it('다른 것이 가리키는 것을 남기고, 아니면 맨 위의 것을 남긴다. 사이를 채운 것이 가리게 되면 지우지 않는다', () => {
     const d = new Plan();

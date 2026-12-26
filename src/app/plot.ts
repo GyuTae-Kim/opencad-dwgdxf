@@ -248,6 +248,10 @@ export function registerPlotCommands(app: App): void {
         chosen = r;
       }
       const docs = [...new Set(chosen.map((x) => x.st))];
+      const late = await import('./drawnlate');
+      if (inScript(app)) await late.tellLate(app, ctx, docs);
+      else if (!(await late.askLate(app, ctx, docs))) return;
+      if (ctx.signal?.aborted) return;
       const made = await withPlotProgress(app, ctx, chosen.length, async (progress) => {
         const pages: Page[] = [];
         for (const d of docs) {
@@ -514,6 +518,11 @@ async function runPlot(app: App, ctx: CommandContext): Promise<void> {
   if (form.area === 'limits' && model) form = withLimits(st.doc, form);
   const s = plotSettingsOfForm(form, model, allLayouts, device, copies, metric, form.area === 'view' ? plotViewRect(st.doc, form.view, model) : null);
   keepSettings(st, s);
+  // 도면을 고친 뒤 맞추지 않은 표와 치수가 있으면 묻는다(804차)
+  const late = await import('./drawnlate');
+  if (device === 'preview' || inScript(app)) await late.tellLate(app, ctx);
+  else if (!(await late.askLate(app, ctx, [st]))) return;
+  if (ctx.signal?.aborted) return;
   if (device === 'preview') {
     await showPreview(app, ctx, st, s);
     return;

@@ -8,6 +8,7 @@ import { MODEL_SPACE, PAPER_SPACE, tableKey } from '../../src/core/model';
 import { type EditOp, applyOps } from '../../src/edit/session';
 import { setXclipOps } from '../../src/edit/xclip';
 import { newViewport } from '../../src/edit/filecmds/layoutgeom';
+import { lateThings } from '../../src/app/drawnlate';
 import { moveOps } from './roommove';
 import { type Answer, HOUSE, type Home, OPEN, type Pt, box, bytesOf, define, drawHouse, edit, fresh, house, insert, line, link, listOf, newDoc, open, panel, press, put, run, seen, start, want, word, xrefBlock } from './roomplan';
 import { settle } from '../polish/real-app';
@@ -286,6 +287,8 @@ describe('넣기와 저장', () => {
     const old: unknown[] = [h.rooms.outdated(l).table];
     await edit(h, [{ kind: 'modify', block: MODEL_SPACE, before: w, after: { ...w, start: { ...w.start, x: 6500 }, end: { ...w.end, x: 6500 } } }]);
     old.push(h.rooms.outdated(l).table, panel().querySelector('.rm-note')!.textContent);
+    // 판을 닫고 인쇄해도 안다(804차)
+    expect((await lateThings(h.app, h.st)).map((t) => t.text)).toEqual(['도면과 다른 방 면적표']);
     await run(h, 'ROOMAREAS', 'S');
     old.push(h.rooms.outdated(l).table, cellsOf(h, handle)[2]);
     await undo(h);

@@ -33,6 +33,8 @@ export interface Bend {
   full: boolean;
   layer: string;
   names: readonly string[];
+  /** 맨 위 객체부터 그 객체까지의 핸들(804차) */
+  on?: readonly string[] | null;
 }
 export interface Label {
   text: string;

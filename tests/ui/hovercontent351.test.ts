@@ -145,6 +145,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/layerqty-panel.ts': 1,
       'src/app/plandim-ui.ts': 1,
       'src/app/pointset-ui.ts': 2,
+      'src/app/runqty-ui.ts': 1,
       'src/app/roompanel.ts': 1,
       'src/app/ui/dom.ts': 6,
       'src/app/ui/shell.ts': 1,

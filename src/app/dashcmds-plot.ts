@@ -421,6 +421,8 @@ async function runDashPlot(app: App, ctx: CommandContext): Promise<void> {
     return;
   }
   keepSettings(st, { ...s, format: kind === 'svg' ? 'svg' : 'pdf' });
+  await (await import('./drawnlate')).tellLate(app, ctx);
+  if (ctx.signal?.aborted) return;
   const made = await withPlotProgress(app, ctx, plotSheetCount(st, s), async (progress) => {
     const pages = await plotPages(app, st, s, kind === 'svg' ? 1 : PT_PER_MM, progress);
     return { out: !pages.length ? null : kind === 'svg' ? exportPageSvg(await finePage(app.engine, pages[0]!, 1), 'mm') : await pdfDocument(pages, st.saveName, progress.wrote, app.engine) };

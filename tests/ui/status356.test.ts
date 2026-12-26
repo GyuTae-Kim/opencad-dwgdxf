@@ -202,6 +202,7 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/layerqty-panel.ts': 1,
       'src/app/plandim-ui.ts': 1,
       'src/app/pointset-ui.ts': 1,
+      'src/app/runqty-ui.ts': 1,
       'src/app/roompanel.ts': 1,
       // 787차: 높이의 틀린 값, 778차: 막을 틈의 틀린 수(값을 받을 때만 글이 든다)
       'src/app/roomfin-ui.ts': 1,

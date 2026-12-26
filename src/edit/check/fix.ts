@@ -63,10 +63,15 @@ export const dimLines = (changes: readonly DrawingChange[], shows: ReadonlyMap<s
 
 /** 고른 것을 모두 고친다: 치수의 글을 먼저, 나머지를 이어서. 바뀐 글(changes)은 고친 파일을 확인할 때 쓴다 */
 export function fixChecks(doc: CadDocument, session: EditSession, job: FixJob, text: TextEngine, opt: { locked?: boolean; group?: number } = {}): FixDone & { changes: DrawingChange[] } {
+  // 글과 배율이 모두 틀린 배치 치수(804차)는 배율을 먼저 맞춘다: 그래야 잰 값이 모형의 길이다. 배율을 맞추지 못하면 글도 두고 그 까닭을 말한다
+  const typed = new Set(job.dims);
+  const both = job.lfac.filter((x) => typed.has(x.at));
+  const first = both.length ? fixDrawing(doc, session, { ...noJob(), dims: both.map((x) => x.at), lfac: both }, opt) : null;
   const { cells, shows, held } = dimCells(doc, job.dims);
   const edits: DrawingEdits = { attribs: [], finds: [], kinds: [], blocks: true, locked: !!opt.locked, cells, only: [] };
   const changes = cells.length ? editDrawing(doc, edits, text, false, { session, label: 'CHECKSET', ...(opt.group === undefined ? {} : { group: opt.group }) }) : [];
-  const { lines, did } = fixDrawing(doc, session, job, opt);
+  const { lines, did } = fixDrawing(doc, session, both.length ? { ...job, lfac: job.lfac.filter((x) => !typed.has(x.at)) } : job, opt);
+  if (first) did.lfac.unshift(...first.did.lfac);
   did.dims = changes.flatMap((c) => (c.why ? [] : [c.at]));
   return { lines: [...dimLines(changes, shows), ...held, ...lines], did, changes };
 }
@@ -138,13 +143,15 @@ export function fixDrawing(doc: CadDocument, session: EditSession, job: FixJob, 
     const names = new Set<string>();
     const ops: EditOp[] = [];
     const left = new Set(job.lfac.map((x) => x.at));
+    // 글까지 고칠 치수는 그 글이 없는 것으로 보고 배율을 잰다
+    const typed = new Set(job.dims);
     for (const [space, place] of places) {
       const layout = doc.layouts.find((l) => tableKey(l.blockName) === space);
       const own = (doc.blocks.get(space)?.entities ?? []).filter((e): e is DimensionEntity => e.type === 'DIMENSION' && left.delete(e.handle));
       if (!own.length) continue;
-      const gaps = layout && space !== MODEL_SPACE ? new Map(paperGaps(doc, layoutViewports(doc, layout).filter((v) => isShown(doc, v)), own, model, paperInk(doc, space), units).map((g) => [g.d, g])) : new Map<DimensionEntity, PaperGap>();
+      const gaps = layout && space !== MODEL_SPACE ? new Map(paperGaps(doc, layoutViewports(doc, layout).filter((v) => isShown(doc, v)), own.map((d) => (typed.has(d.handle) ? { ...d, text: '' } : d)), model, paperInk(doc, space), units).map((g) => [g.d.handle, g])) : new Map<string, PaperGap>();
       for (const d of own) {
-        const g = gaps.get(d);
+        const g = gaps.get(d.handle);
         const why = !g ? 'gone' : isLocked(d.layer) ? 'locked' : undefined;
         line('lfac', { place, before: g?.was ?? '', after: g?.shows ?? '', ...(why ? { why } : {}) });
         if (why) continue;

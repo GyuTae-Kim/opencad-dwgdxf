@@ -245,6 +245,9 @@ const NOTEXT: Record<string, string> = {
   '.pt-check input': '켜고 끄는 네모(803차 점 번호 판)',
   '.pt-head svg': '아이콘',
   '.pt-list .off svg': '아이콘',
+  '.rq-line input[type=checkbox]': '켜고 끄는 네모(804차 배관 · 배선 수량 판)',
+  '.rq-head svg': '아이콘',
+  '.rq-line .off svg': '아이콘',
   '.pd-head svg': '아이콘',
   // 777차 방 면적표 판의 접기·닫기·줄 지우기
   '.rm-head svg': '아이콘',

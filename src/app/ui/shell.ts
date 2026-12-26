@@ -317,6 +317,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
               { label: '방 면적표', cmd: 'ROOMAREAS', icon: 'table' },
               { label: '면적 산출 근거', cmd: 'AREABASIS', icon: 'area' },
               { label: '도면층 물량표', cmd: 'LAYERQTY', icon: 'table' },
+              { label: '배관 · 배선 수량', cmd: 'RUNQTY', icon: 'pline' },
               { label: '점 번호와 좌표표', cmd: 'POINTSET', icon: 'point' },
               { label: '부피', cmd: 'MEASUREVOLUME', icon: 'volume' },
             ],
@@ -432,6 +433,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           [
             { cmd: 'DATAEXTRACTION', label: '데이터 추출', icon: 'table', tip: '블록 개수·속성을 표나 CSV로 (DX)' },
             { cmd: 'LAYERQTY', label: '도면층 물량표', icon: 'table', tip: '도면층마다 선 길이·해치 면적·블록 개수, 누르면 그 객체들을 고름 (LAYERQTY)' },
+            { cmd: 'RUNQTY', label: '배관 · 배선', icon: 'pline', tip: '이어진 선을 따라가 굵기마다의 길이와 이음쇠 · 기호의 수를 셉니다 (RUNQTY)' },
           ],
         ],
       },

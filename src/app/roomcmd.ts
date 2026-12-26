@@ -24,6 +24,7 @@ import type { EditOp } from '../edit/session';
 import { currentLanguage, translate } from '../../site/i18n-core.mjs';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
+import { type LateThing, lateLists } from './drawnlate';
 import { currentProps } from './draw';
 import { drawnText } from './drawntext';
 import { baseName, download } from './export';
@@ -940,6 +941,21 @@ export class Rooms {
     return { table, notes: this.placedNotes(l).filter(({ r, e, named }) => r.state !== 'ok' || e.text !== this.noteText(l, r, named)).length };
   }
 
+  /** 이 창에서 연 목록. 없으면 만들지 않는다 */
+  known(st: DocState): RoomList | undefined {
+    return this.lists.get(st);
+  }
+  /** 인쇄하기 전에: 넣은 표와 글자가 지금 도면과 다른지(804차) */
+  async late(st: DocState): Promise<LateThing[]> {
+    const l = this.lists.get(st);
+    if (!l?.looked || (!l.table && !l.notes.size)) return [];
+    await this.app.ensureScene(st, l.space);
+    await this.fresh(l);
+    if (l.rooms.some((r) => r.state === 'wait')) return [];
+    const { table, notes } = this.outdated(l);
+    const fix = (ctx: CommandContext): void => this.update(l, ctx);
+    return [...(table ? [{ text: uiText('도면과 다른 방 면적표'), fix }] : []), ...(notes ? [{ text: uiFill('도면과 다른 방의 넓이 글자 {0}개', String(notes)), fix }] : [])];
+  }
   /** 넣은 표와 글자를 지금 목록에 맞춘다(한 번에 되돌려진다). 닫히지 않는 방의 글자는 그대로 둔다 */
   update(l: RoomList, ctx: CommandContext): void {
     const { st } = l;
@@ -1138,6 +1154,7 @@ export function roomsOf(app: App): Rooms {
   if (!r) made.set(app, (r = new Rooms(app)));
   return r;
 }
+lateLists.add(async (app, st) => (await made.get(app)?.late(st)) ?? []);
 insideNotes.add((app, aim, region) => made.get(app)?.aside(aim, region) ?? null);
 
 const WHY = {

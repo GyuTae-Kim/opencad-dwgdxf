@@ -24,7 +24,8 @@ import { sheetWord } from './drawntext';
 import { fileGet, filePut } from './filekeep';
 import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly, validLayerName } from './layers';
-import type { RoomList, Rooms } from './roomcmd';
+import type { LateThing } from './drawnlate';
+import { type RoomList, type Rooms, roomsOf } from './roomcmd';
 import { THICK } from './roomrule';
 import { lengthOf, unitsOf } from './rooms';
 import { textsIn } from './roomtext';
@@ -410,4 +411,17 @@ function entitiesOf(doc: CadDocument, f: Figure, base: object): (LineEntity | MT
     }),
     ...f.notes.map(({ p, text: t, h, rot, tag }) => ({ ...base, type: 'MTEXT', insert: v(p), height: h, width: 0, attachment: 5, drawingDirection: 1, text: tag ? `\\L${t}\\l` : t, style, rotation: rot, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 }) as MTextEntity),
   ];
+}
+
+/** 인쇄하기 전에: 방 면적표의 방에서 넣은 산출 근거가 지금 도면과 다른지(804차). 이 창에서 방 면적표를 연 도면만: 방의 목록이 도면 파일에 없다 */
+export async function lateBasis(app: App, st: DocState): Promise<LateThing[]> {
+  const rooms = roomsOf(app);
+  const l = rooms.known(st);
+  if (!l?.looked || !l.rooms.length) return [];
+  await app.ensureScene(st, l.space);
+  const b = new AreaBasis(app, st, rooms, l, []);
+  await b.load();
+  const { rooms: list, table } = await b.late();
+  const moved = list.filter((x) => x.put === 'moved').length;
+  return moved || table ? [{ text: uiText('도면과 다른 면적 산출 근거. AREABASIS로 맞춥니다.') }] : [];
 }

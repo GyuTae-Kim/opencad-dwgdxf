@@ -1,7 +1,7 @@
 /** 802차: 평면에 치수 한꺼번에 넣기(PLANDIM)의 셈과, 축선으로 자리 고르기. 도면은 손으로 그리고 답은 손으로 적는다 */
 import { beforeEach, expect, it } from 'vitest';
 import { commitResults } from '../src/app/modify';
-import { type PlanSet, PlanDims } from '../src/app/plandim';
+import { type PlanSet, PlanDims, latePlanDims } from '../src/app/plandim';
 import { axesIn } from '../src/app/layoutset-pick';
 import { INSUNITS_NAMES } from '../src/core/units';
 import type { DimensionEntity, LineEntity } from '../src/core/model';
@@ -86,8 +86,16 @@ it('넣은 치수는 벽과 축에 이어지고 한 번에 되돌아간다. 사�
 it('도면을 고친 뒤에는 달라진 것만 바꾸고, 손으로 고친 치수에는 손대지 않고 그 위에 겹쳐 넣지도 않는다', () => {
   const d = new PlanDoc().house();
   d.doc.header.set('$DIMASSOC', 1);
-  const { app, open, p } = plan(d);
+  const { app, st, open, p } = plan(d);
   p.put(ctx());
+  // 인쇄하기 전의 살핌(804차): 배치를 보고 있어도 모형의 치수를 본다. 이 브라우저가 그 파일의 고르기를 모르면 말하지 않는다
+  const late = (): number => {
+    Object.assign(st, { space: '*PAPER_SPACE' });
+    const n = latePlanDims(app, st);
+    Object.assign(st, { space: '*MODEL_SPACE' });
+    return n;
+  };
+  expect(late()).toBe(0);
   const was = new Map(dimsIn(d.doc).map((x) => [x.handle, x]));
   // 아래 벽의 창을 300 옆으로: 벽의 끝과 마구리
   const move = (e: LineEntity): LineEntity => {
@@ -98,6 +106,7 @@ it('도면을 고친 뒤에는 달라진 것만 바꾸고, 손으로 고친 치�
   commitResults(app, ctx(), [{ replace: lines.map(move).filter((e, i) => e.start.x !== lines[i]!.start.x || e.end.x !== lines[i]!.end.x) }], 'STRETCH', { quiet: true });
   const next = open();
   expect([next.pending, values(next.view!.stale.map((h) => was.get(h)!))]).toEqual([{ add: 3, drop: 3, text: 0 }, [1500, 2000, 2500]]);
+  expect([late(), latePlanDims(app, planApp(d).st)]).toEqual([3, 0]);
   next.put(ctx());
   const now = dimsIn(d.doc);
   expect([now.filter((x) => was.get(x.handle) === x).length, values(now.filter((x) => !was.has(x.handle))), next.pending]).toEqual([was.size - 3, [1500, 2200, 2300], { add: 0, drop: 0, text: 0 }]);
