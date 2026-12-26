@@ -14,7 +14,7 @@ import { type Says, saysOf } from '../hatch/doorways';
 import { type Graph, arrange, buildGraph, pointInRing, signedArea } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type Bend, type Ink, type Stroke, isAxisName } from './axes';
-import { type CurvedWall, curvedWalls, isRound, roundLids, roundSpots } from './rounds';
+import { type CurvedWall, curvedWalls, isRound, ovalLids, roundLids, roundSpots } from './rounds';
 
 /** 도면 좌표와 셈하는 좌표(평면에 나란하고 mm) 사이 */
 export interface Frame {
@@ -44,7 +44,8 @@ export interface Gap {
   /** 문도 창도 없이 LIMIT보다 넓게 트였다 */
   wide: boolean;
 }
-export type Why = 'curve' | 'loose' | 'hatch' | 'window' | 'wide';
+/** curve = 반지름을 재는 굽은 벽, oval = 타원이나 스플라인이라 반지름이 하나가 아닌 벽(809차) */
+export type Why = 'curve' | 'oval' | 'loose' | 'hatch' | 'window' | 'wide';
 export interface Doubt {
   why: Why;
   at: Vec2;
@@ -521,6 +522,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   // 굽은 벽: 벽의 도면층에 놓였고 문이 도는 호가 아닌 것
   const rounds: [Vec2, Vec2][] = [];
   const bent = new Set<Bend>();
+  const ovals: Bend[] = [];
   const broad = bends.filter((b) => dist(b.a, b.b) * frame.mm >= 300);
   for (const b of bends) {
     const pts = b.pts.map((p) => toPlan(frame, p));
@@ -534,12 +536,16 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     for (let i = 1; i < pts.length; i++) rounds.push([pts[i - 1]!, pts[i]!]);
     // 벽 하나의 안쪽 선과 바깥 선은 한 곳이다
     const at = pts[pts.length >> 1]!;
-    if (!isRound(b, frame.mm) && !doubts.some((d) => d.why === 'curve' && dist(d.at, at) < THICK)) doubts.push({ why: 'curve', at });
+    // 창으로 끊긴 타원 벽도 한 곳이다
+    if (isRound(b, frame.mm) || doubts.some((d) => d.why === 'oval' && dist(d.at, at) < THICK) || ovals.some((o) => !!o.axes && !!b.axes && dist(o.c, b.c) * frame.mm <= 2 * SLIP && Math.abs(o.r - b.r) * frame.mm <= THICK)) continue;
+    ovals.push(b);
+    doubts.push({ why: 'oval', at });
   }
   // 굽은 벽의 개구부도 막는다: 막지 않으면 그 방이 바깥과 이어진다
-  const curved = curvedWalls([...bent], ink.bends.filter((b) => !bent.has(b)), ink.mm);
+  const panes = ink.bends.filter((b) => !bent.has(b));
+  const curved = curvedWalls([...bent], panes, ink.mm);
   for (const p of roundSpots(curved)) doubts.push({ why: 'curve', at: toPlan(frame, p) });
-  for (const [a, b] of roundLids(curved)) rounds.push([toPlan(frame, a), toPlan(frame, b)]);
+  for (const [a, b] of [...roundLids(curved), ...ovalLids([...bent], panes, ink.mm)]) rounds.push([toPlan(frame, a), toPlan(frame, b)]);
   // 해치로만 그린 벽: 둘레에 벽의 선이 없다
   const blots: [Vec2, Vec2][] = [];
   for (const f of ink.fills) {

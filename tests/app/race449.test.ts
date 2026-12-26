@@ -185,9 +185,11 @@ const WAIT_TABLE: Record<string, number> = {
   // 806차 하나: 모은 표의 자리를 묻는 사이 다른 도면으로 갔거나 그만두었으면 넣지 않는다
   'src/app/runset-ui.ts': 1,
   // 808차 여섯: 모형의 그림을 받거나 기호를 찾거나 블록으로 바꾸는 조각을 받는 사이 — 다른 도면으로 갔으면 판을 열지 않고, 다른 판이면 그리지 않는다(아래 막는 꼴)
-  'src/app/symbolcount-ui.ts': 6,
+  // 809차: 있는 블록을 고른 뒤 기호와 견주는 것 하나 — 그 사이 판이 바뀌었으면 버린다
+  'src/app/symbolcount-ui.ts': 7,
   // 808차 다섯: 표의 말을 정하고 다시 찾는 사이 — 자리를 찍은 뒤 다른 도면이면 넣지 않는다(아래 막는 꼴)
-  'src/app/symbolcount.ts': 5,
+  // 809차: 벽을 읽어 방을 짐작하는 조각 받기와 그것을 기다리는 것 — 그 사이 도면을 다시 읽었거나 멈췄으면 버린다
+  'src/app/symbolcount.ts': 7,
   // 808차 둘: 여러 도면의 기호를 세는 차례 — 멈춘 뒤에 온 결과는 적지 않는다(아래 막는 꼴)
   'src/app/symbolset.ts': 2,
   // 804차 셋: 표의 말을 정하는 사이 — 자리를 찍은 뒤에는 도면을 다시 읽고, 다른 도면이면 넣지 않는다(아래 막는 꼴)
@@ -235,7 +237,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 799차 넷: 고치기의 읽기 · 고치기 · 다시 점검 — 저마다 멈췄는지(live) 보고, 열린 도면은 고치기 직전에 달라졌는지 본다(stale). 고치는 셈(edit/check/fix.ts)도 고칠 것이 아직 있는지 다시 본다
   'src/app/checkset.ts': 7,
   // 799차 둘: 고치는 조각(받는 사이 닫은 도면은 고치지 않음)과 고친 것의 PDF(도는 동안 단추를 끔)
-  'src/app/checkset-ui.ts': 3,
+  // 809차: 엑셀로 내는 것 하나 — 다 지은 글을 내려받을 뿐이다
+  'src/app/checkset-ui.ts': 4,
   // 796차 하나: 자리표가 바뀌어 다시 읽은 뒤 없어진 칸의 고침만 버린다 — 읽는 동안 고칠 수 없고(칸이 잠김), 멈추면 읽은 도면의 것만 본다
   'src/app/titleset.ts': 5,
   // 797차 하나: 도면 번호 읽기 — 멈춘 뒤에 온 것은 버린다(아래 막는 꼴)
@@ -325,6 +328,9 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/runqty.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length \? this\.texts\(word\) : null;/, '배관 · 배선 수량 — 자리를 묻는 사이 다른 도면으로 갔으면 표를 넣지 않음(804)'],
   ['src/app/symbolcount-ui.ts', /if \(!live\(\)\) return;/, '기호 세기 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(808)'],
   ['src/app/symbolcount-ui.ts', /const done = await going;\n {4}if \(this\.set !== set\) return false;/, '기호 세기 — 찾는 사이 닫거나 다른 도면의 판으로 바꿨으면 그리지 않음(808)'],
+  ['src/app/symbolcount-ui.ts', /const fit = await fitBlock\(set\.st\.doc, seen\.sym, to\);\n {8}if \(this\.set !== set\) return;/, '기호 세기 — 블록을 견주는 사이 판이 바뀌었으면 버림(809)'],
+  ['src/app/symbolcount.ts', /if \(ink === this\.ink\) this\.plan = planRooms/, '기호 세기 — 조각을 받는 사이 도면을 다시 읽었으면 방을 두지 않음(809)'],
+  ['src/app/symbolcount.ts', /await this\.guessRooms\(\);\n {4}if \(!live\(\)\) return false;/, '기호 세기 — 방을 읽는 사이 멈췄으면 그리지 않음(809)'],
   ['src/app/symbolcount.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.seen\.length \? this\.texts\(word\) : null;/, '기호 세기 — 자리를 묻는 사이 다른 도면으로 갔으면 표를 넣지 않음(808)'],
   ['src/app/symbolset.ts', /if \(!live\(\)\) return;/, '여러 도면의 기호 — 멈춘 뒤에 온 결과는 적지 않음(808)'],
   ['src/app/basis-ui.ts', /await b\.load\(\);\n {2}\}\n {2}if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '근거를 낼 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않음(798)'],
@@ -375,7 +381,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 287(75파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 291(75파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -395,7 +401,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 287 || Object.keys(seen).length !== 75) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 287·75)`);
+    if (total !== 291 || Object.keys(seen).length !== 75) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 291·75)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

@@ -65,6 +65,7 @@ const SIDE_NAME: Record<Side, string> = { top: '위', bottom: '아래', left: '�
 const ROW_NAME: Record<RowKey, string> = { open: '벽과 개구부', axis: '축선', all: '전체 치수' };
 const WHY: Record<Doubt['why'], string> = {
   curve: '굽은 벽 {0}곳: 곧은 줄에서는 이 벽에 닿는 구간을 재지 않습니다.',
+  oval: '타원이나 스플라인으로 그린 벽 {0}곳: 반지름이 하나가 아니라서 이 벽은 재지 않습니다.',
   loose: '끝이 이어지지 않은 벽의 선 {0}곳: 그 옆으로 보이는 구간은 재지 않습니다.',
   hatch: '선 없이 해치로만 그린 벽 {0}곳: 이 벽에 닿는 구간은 재지 않습니다.',
   window: '벽이 끊기지 않은 자리의 창 {0}곳: 벽의 끝을 알 수 없어 재지 않았습니다.',

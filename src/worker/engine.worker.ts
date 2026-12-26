@@ -735,6 +735,9 @@ async function sayWords(doc: CadDocument, job: WordJob): Promise<ReturnType<type
 async function fixChecked(doc: CadDocument, edits: DrawingEdits): Promise<{ changes: DrawingChange[]; lines: FixLine[]; did: FixJob; locked: boolean; idle: boolean }> {
   const { fixChecks } = await import('../edit/check/fix');
   const { idleJob } = await import('../edit/check/looks');
+  const { cells } = edits.fix!;
+  // 표의 줄 높이를 다시 잰다
+  if (cells.some((c) => c.at.includes(','))) await drawingFonts(doc, cells.map((c) => c.value).join(''));
   const { changes, lines, did } = fixChecks(doc, new EditSession(doc, () => {}), edits.fix!, text, { locked: edits.locked });
   return { changes, lines, did, locked: edits.locked, idle: idleJob(did) };
 }

@@ -391,9 +391,9 @@ export function openWordSet(app: App): void {
   bookName.addEventListener('input', () => paintBar());
   const bookSaid = h('div', { class: 'bt-hint' });
   const bookFill = button('빈 줄 채우기', () => {
-    const { filled, differs } = set.fill(wordBooks().find((b) => b.name === d.book)?.pairs ?? []);
+    const { filled, differs, loose } = set.fill(wordBooks().find((b) => b.name === d.book)?.pairs ?? []);
     status.textContent = `용어집으로 ${filled}줄을 채웠습니다.`;
-    bookSaid.replaceChildren(...(differs.length ? [h('details', { open: true }, h('summary', {}, `용어집과 다르게 옮긴 줄 ${differs.length}개는 그대로 두었습니다.`), h('ul', {}, ...differs.map((x) => h('li', { translate: 'no' }, `${x.row.key} — ${set.textOf(x.row)} / ${x.book}`))))] : []));
+    bookSaid.replaceChildren(...(loose.length ? [h('details', { open: true }, h('summary', {}, `띄어쓰기나 부호만 다른 원문의 짝으로 채운 줄 ${loose.length}개`), listOf(loose))] : []), ...(differs.length ? [h('details', { open: true }, h('summary', {}, `용어집과 다르게 옮긴 줄 ${differs.length}개는 그대로 두었습니다.`), h('ul', {}, ...differs.map((x) => h('li', { translate: 'no' }, `${x.row.key} — ${set.textOf(x.row)} / ${x.book}`))))] : []));
   });
   const listOf = (rows: readonly WordRow[]): HTMLElement => h('ul', {}, ...rows.map((r) => h('li', { translate: 'no' }, `${r.key} — ${set.textOf(r)}`)));
   const bookNums = button('수만 다른 줄 채우기', () => {

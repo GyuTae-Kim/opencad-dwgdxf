@@ -5,6 +5,7 @@
  * 무엇을 어떻게 고치는지는 모두 정한 것이다:
  *  - 하기 전에 다시 본다: 읽은 뒤 달라졌거나 먼저 고친 것 때문에 고칠 것이 없어졌으면 두고 까닭을 적는다
  *  - 도면층 옮기기는 LAYTRANS의 셈(layertools/translate.ts)이되 객체의 색 · 선종류와 이미 있는 도면층의 정의는 바꾸지 않는다
+ *  - 일람표의 개수와 도면 목록의 글은 점검한 때의 자리에 새 글을 적는다(809차). 표의 칸이면 식과 줄 높이까지 다시 셈한다
  *  - 하나씩 차례로 한다: 앞의 옮기기가 만든 도면층을 뒤의 것이 본다. 지우기는 끝에 한다
  */
 import type { CadDocument, DimensionEntity, Entity, Layer, MTextEntity, ViewportEntity } from '../../core/model';
@@ -68,12 +69,19 @@ export function fixChecks(doc: CadDocument, session: EditSession, job: FixJob, t
   const both = job.lfac.filter((x) => typed.has(x.at));
   const first = both.length ? fixDrawing(doc, session, { ...noJob(), dims: both.map((x) => x.at), lfac: both }, opt) : null;
   const { cells, shows, held } = dimCells(doc, job.dims);
+  /** 글 자리마다 어느 갈래의 것인지 */
+  const put = new Map(job.cells.map((c) => [c.at.split('#')[0]!, c.kind]));
+  cells.push(...job.cells.map(({ at, value }) => ({ at, value })));
   const edits: DrawingEdits = { attribs: [], finds: [], kinds: [], blocks: true, locked: !!opt.locked, cells, only: [] };
   const changes = cells.length ? editDrawing(doc, edits, text, false, { session, label: 'CHECKSET', ...(opt.group === undefined ? {} : { group: opt.group }) }) : [];
   const { lines, did } = fixDrawing(doc, session, both.length ? { ...job, lfac: job.lfac.filter((x) => !typed.has(x.at)) } : job, opt);
   if (first) did.lfac.unshift(...first.did.lfac);
-  did.dims = changes.flatMap((c) => (c.why ? [] : [c.at]));
-  return { lines: [...dimLines(changes, shows), ...held, ...lines], did, changes };
+  did.dims = changes.flatMap((c) => (c.why || put.has(c.at) ? [] : [c.at]));
+  did.cells = job.cells.filter((x) => changes.some((c) => !c.why && c.at === x.at.split('#')[0]));
+  const written = changes.flatMap((c): FixLine[] => ((kind) => (kind ? [{ kind, place: c.inBlock ? null : c.place, ...(c.inBlock ? { block: c.place } : {}), name: '', before: c.before, after: c.after, n: 1, ...(c.why ? { why: c.why === 'field' ? 'field' : 'locked' } : {}) }] : []))(put.get(c.at)));
+  // 이미 그 글이거나 자리가 없어진 것
+  const gone = [...put].filter(([at]) => !changes.some((c) => c.at === at)).map(([, kind]): FixLine => ({ kind, place: null, name: '', before: '', after: '', n: 1, why: 'gone' }));
+  return { lines: [...dimLines(changes, shows), ...held, ...written, ...gone, ...lines], did, changes };
 }
 
 export function fixDrawing(doc: CadDocument, session: EditSession, job: FixJob, { locked = false, group }: { locked?: boolean; group?: number } = {}): FixDone {

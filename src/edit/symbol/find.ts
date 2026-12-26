@@ -455,7 +455,7 @@ class Judge {
     const share = this.all ? 1 - miss / this.all : 1;
     // 조각마다 거의 다 덮여야 한다: 짧은 획 하나가 없는 것은 다른 기호다
     const pieces = this.sizes();
-    if (share < 0.95 || [...got].some(([of, g]) => g.w < 0.8 * pieces[of]!)) why.add('part');
+    if (share < 0.95 || [...got].some(([of, g]) => g.w < 0.81 * pieces[of]!)) why.add('part');
 
     // --- 글과 채운 자리 ------------------------------------------------------------
     const used = new Set<number>();

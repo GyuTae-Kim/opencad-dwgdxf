@@ -334,7 +334,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/titlepick-ui.ts': 3,
   // 793차 둘, 모두 셈 밖: 도면 목록의 이름, 진행 막대
   // 799차 셋, 모두 셈 밖: 고르는 네모(이름 = 「고치기: 갈래 번호」), 그대로 두기 · 다시 보기(보이는 글로 시작), 고친 도면 묶음의 이름
-  'app/checkset-ui.ts': 5,
+  // 809차 하나 더: 부호가 놓인 다른 도면으로 가는 단추(보이는 글이 이름에 든다)
+  'app/checkset-ui.ts': 6,
   // 795차, 모두 셈 밖: 도면 목록, 새 이름의 칸(보이는 글은 화살표뿐), 이름의 규칙, 고르기들(묶음의 제목과 같은 글), 진행 막대
   'app/sendset-ui.ts': 5,
   // 797차 다섯, 모두 셈 밖: 도면 목록, 진행 막대, 그림을 굴리는 칸, 줄이고 키우는 기호 단추, 고르기들(앞의 보이는 글과 같다)
@@ -401,7 +402,10 @@ const ARIA_SITES: Record<string, number> = {
   // 808차: 그림의 이름, 축소와 확대(그림뿐), 배치 고르기
   'app/revisepic.ts': 3,
   // 808차: 판과 닫기, 진행, 개수의 표, 줄과 번호의 단추(보이는 글이 이름에 든다), 비슷한 것의 까닭을 든 단추, 켜는 칸과 이름의 칸, 빼기는 그림뿐
-  'app/symbolcount-ui.ts': 16,
+  // 809차 하나 더: 바꿀 블록 고르기(보이는 이름표의 글이 이름에 든다)
+  'app/symbolcount-ui.ts': 17,
+  // 809차: 부호와 개수의 열, 같은 층의 수(보이는 이름표의 글이 이름에 든다)
+  'app/checkcross-ui.ts': 2,
   // 806차: 모은 도면을 빼기(그림뿐)와 구르는 표의 이름
   'app/runset-ui.ts': 2,
   'app/roompanel.ts': 10,
@@ -433,6 +437,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(385);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(389);
   });
 });

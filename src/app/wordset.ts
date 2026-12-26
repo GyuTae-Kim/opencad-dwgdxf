@@ -272,13 +272,24 @@ export class WordSet {
     return [...groupBy(this.said(), (s) => s.row.key)].flatMap(([key, l]): [string, string][] => (l.every((s) => s.to === l[0]!.to) ? [[key, l[0]!.to]] : []));
   }
 
-  /** 용어집의 짝으로 빈 줄을 채운다. differs = 이미 적은 글과 용어집의 글이 다른 줄 */
-  fill(pairs: readonly (readonly [string, string])[]): { filled: number; differs: { row: WordRow; book: string }[] } {
+  /**
+   * 용어집의 짝으로 빈 줄을 채운다. differs = 이미 적은 글과 용어집의 글이 다른 줄. loose = 띄어쓰기 · 대소문자 · 부호만 다른 원문의 짝으로 채운 줄(809차): 그런 짝이 여럿인데
+   * 옮긴 글이 저마다 다르거나 서식의 표시가 맞지 않으면 채우지 않는다. 사람이 볼 수 있게 따로 답한다
+   */
+  fill(pairs: readonly (readonly [string, string])[]): { filled: number; differs: { row: WordRow; book: string }[]; loose: WordRow[] } {
     const by = new Map(pairs.map(([a, b]) => [wordKey(a), tidy(b)]));
-    const out = { filled: 0, differs: [] as { row: WordRow; book: string }[] };
+    const near = new Map([...groupBy([...by], ([a]) => looseKey(a))].flatMap(([k, l]) => (k && l.every(([, b]) => b === l[0]![1]) ? [[k, l[0]![1]] as const] : [])));
+    const out = { filled: 0, differs: [] as { row: WordRow; book: string }[], loose: [] as WordRow[] };
     for (const r of this.rows()) {
       const to = by.get(r.key);
-      if (!to) continue;
+      if (!to) {
+        const like = this.textOf(r) ? undefined : near.get(looseKey(r.key));
+        if (!like || like === r.key || brokenMarks(r.key, like).length) continue;
+        this.words.set(r.id, like);
+        out.filled++;
+        out.loose.push(r);
+        continue;
+      }
       const own = this.textOf(r);
       if (!own) {
         this.words.set(r.id, to);

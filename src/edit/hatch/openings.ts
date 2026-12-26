@@ -21,7 +21,7 @@
 import type { Vec2 } from '../../core/model';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type DetectResult, regionAmong, toleranceOf } from './boundary';
-import { type Curve, pieceToCurve } from './curves';
+import { type ConicCurve, type Curve, pieceToCurve } from './curves';
 import { type Graph, arrange, signedArea } from './graph';
 import { COS15, cross, dot, minus, threadsOf, unit } from './jambs';
 
@@ -478,6 +478,14 @@ function chordsOf(curves: Curve[], wide: Closing): Chord[] {
   const near = pointsNear(tips.map((t) => t.p));
   /** 달린 문짝이 이 폭의 문에 맞는지 */
   const fits = ({ leaf }: Tip, d: number): boolean => !leaf || (leaf >= 0.4 * d && leaf <= 1.15 * d);
+  const conic = (t: Tip): ConicCurve | null => ((c) => (c.kind === 'conic' ? c : null))(g.curves[g.pieces[t.i]!.curve]!);
+  const sameRound = (a: Tip, b: Tip): boolean => {
+    const [p, q] = [a.is === 'no' ? null : conic(a), b.is === 'no' ? null : conic(b)];
+    // 어느 축으로 적었든 같은 타원이면 두 축의 제곱의 합(행렬)이 같다
+    const form = ({ u, ratio: k }: ConicCurve): number[] => [u.x * u.x + u.y * u.y * k * k, u.x * u.y * (1 - k * k), u.y * u.y + u.x * u.x * k * k];
+    const [f, h] = [p && form(p), q && form(q)];
+    return !!p && !!q && apart(p.c, q.c) <= thin / 5 && f!.every((x, i) => Math.abs(x - h![i]!) <= (thin / 2.5) * Math.sqrt(f![0]! + f![2]!));
+  };
   const pairs: { a: Tip; b: Tip; cost: number }[] = [];
   tips.forEach((a, i) => {
     if (doorsOf.has(a)) return;
@@ -486,10 +494,12 @@ function chordsOf(curves: Curve[], wide: Closing): Chord[] {
       const d = apart(a.p, b.p);
       if (j <= i || doorsOf.has(b) || a.mate === b || !(d > eps) || d > limit * (1 + 1e-9) || dot(a.u, b.u) > 0.5 || !fits(a, d) || !fits(b, d)) continue;
       const e = { x: (b.p.x - a.p.x) / d, y: (b.p.y - a.p.y) / d };
+      // 한 동그라미나 타원에 놓인 두 끝은 휜 벽 하나가 끊긴 것이다(809차): 굽은 만큼 저마다 더 돌아선다
+      const one = sameRound(a, b);
       // 거의 닿은 두 끝은 어느 쪽을 보든 잇는다
-      if (d > limit * 0.02 && (dot(a.u, e) < COS15 || dot(b.u, e) > -COS15)) continue;
+      if (d > limit * 0.02 && ((c) => dot(a.u, e) < c || dot(b.u, e) > -c)(one ? 0.5 : COS15)) continue;
       // 벽의 면에서 나온 네모(가구나 덧기둥)는 한 줄에서 마주 볼 때만 잇는다(790차): 어긋난 벽 끝과 비스듬히 이으면 방의 귀가 잘린다
-      if ((a.is === 'stub' || b.is === 'stub') && Math.max(Math.abs(cross(a.u, e)), Math.abs(cross(b.u, e))) * d > thin) continue;
+      if (!one && (a.is === 'stub' || b.is === 'stub') && Math.max(Math.abs(cross(a.u, e)), Math.abs(cross(b.u, e))) * d > thin) continue;
       // 두 끝의 어긋남 가운데 큰 쪽으로 견준다: 휜 두 줄 벽에서는 한쪽만 보면 안쪽 줄이 바깥 줄과 엇갈려 짝지어진다
       pairs.push({ a, b, cost: d + 2 * d * Math.max(Math.abs(cross(a.u, e)), Math.abs(cross(b.u, e))) });
     }

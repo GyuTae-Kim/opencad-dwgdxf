@@ -103,7 +103,7 @@ export class SymbolSet {
     await app.ensureScene(st, MODEL_SPACE);
     const q = new SymbolCount(app, st);
     const { yes, no, mm } = q.own;
-    await this.take(f, new SymbolCount(app, st, { yes, no, mm }));
+    await this.take(f, new SymbolCount(app, st, { yes, no, mm, room: false }));
   }
   private async read(f: SymbolFile, file: BatchFile, live: () => boolean): Promise<void> {
     const engine = this.engine();
@@ -117,7 +117,7 @@ export class SymbolSet {
       const { app } = this.base;
       const picker = new Picker(st.doc, scene.entities, app.text, MODEL_SPACE, undefined, undefined, scene.source);
       picker.live = { version: () => 0, layers: st.layers, vpFrozen: () => undefined };
-      await this.take(f, new SymbolCount(Object.create(app, { pickerFor: { value: () => picker } }) as App, st, {}));
+      await this.take(f, new SymbolCount(Object.create(app, { pickerFor: { value: () => picker } }) as App, st, { room: false }));
       f.refs = [...st.doc.blocks.values()].filter((b) => b.flags & 4).length;
     } finally {
       st.dispose(NO_RENDERER);

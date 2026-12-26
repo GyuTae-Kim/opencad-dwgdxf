@@ -528,7 +528,7 @@ function slideRoom(doc: CadDocument, { dim, flat }: Draft, k: number | null, see
   seen.push(flat ? last : back(last));
 }
 
-function inRing(ring: readonly Vec2[], p: Vec2): boolean {
+export function inRing(ring: readonly Vec2[], p: Vec2): boolean {
   let on = false;
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
@@ -552,7 +552,7 @@ function crosses({ a, b }: Axis, [x0, y0, x1, y1]: Rect): boolean {
 }
 
 /** 단위가 없는 도면: 평면 하나의 긴 변이 15 m에 가장 가까운 단위 */
-function guessUnit(ink: Ink, metric: boolean): number {
+export function guessUnit(ink: Ink, metric: boolean): number {
   const b = ink.strokes.reduce((m, s) => [Math.min(m[0]!, s.a.x, s.b.x), Math.min(m[1]!, s.a.y, s.b.y), Math.max(m[2]!, s.a.x, s.b.x), Math.max(m[3]!, s.a.y, s.b.y)], [Infinity, Infinity, -Infinity, -Infinity]);
   return unitBySize(Math.max(b[2]! - b[0]!, b[3]! - b[1]!, 1e-9), 15_000, metric);
 }
@@ -560,7 +560,7 @@ function guessUnit(ink: Ink, metric: boolean): number {
 /** 이름이 벽 말고 다른 것도 말하는 도면층: 벽의 마감 · 무늬 · 글 · 치수 */
 const OTHER = /FIN|마감|몰탈|미장|석고|단열|INSUL|PATT|HATCH|HTCH|해치|무늬|TEXT|문자|글자|ANNO|DIM|치수|仕上|饰面/;
 /** 그 도면층들의 선의 길이. 긴 것이 앞이다 */
-function layersOf(ink: Ink): LayerPick[] {
+export function layersOf(ink: Ink): LayerPick[] {
   const by = new Map<string, number>();
   for (const s of ink.strokes) by.set(s.layer, (by.get(s.layer) ?? 0) + dist(s.a, s.b) * ink.mm);
   for (const f of ink.fills) if (!by.has(f.layer)) by.set(f.layer, 0);
@@ -568,7 +568,7 @@ function layersOf(ink: Ink): LayerPick[] {
   return [...by].map(([key, long]) => ({ key, long, wall: false })).sort((p, q) => q.long - p.long);
 }
 /** 벽의 도면층을 이름으로, 말하는 이름이 없으면 나란한 두 줄이 가장 많은 도면층으로 */
-function guessWalls(layers: readonly LayerPick[], ink: Ink): Set<string> {
+export function guessWalls(layers: readonly LayerPick[], ink: Ink): Set<string> {
   const plain = layers.filter((l) => !OTHER.test(l.key.normalize('NFKC').toUpperCase()));
   const named = plain.filter((l) => isWallName(l.key) && !saysOf(l.key));
   if (named.length) return new Set(named.map((l) => l.key));

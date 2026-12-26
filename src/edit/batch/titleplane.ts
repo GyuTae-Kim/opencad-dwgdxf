@@ -131,7 +131,7 @@ export class SheetInk {
   }
 
   /** 보이는 객체를 블록 안까지 하나씩. 다중 삽입은 첫 칸만 본다(표제란을 늘어놓지 않는다) */
-  private walk(see: (e: Entity, m: Affine, top: string, home: string, inner: boolean) => void, enter?: (key: string) => void): void {
+  walk(see: (e: Entity, m: Affine, top: string, home: string, inner: boolean) => void, enter?: (key: string) => void): void {
     const busy = new Set<string>();
     const go = (list: readonly Entity[], m: Affine, top: string, home: string, depth: number): void => {
       for (const e of list) {

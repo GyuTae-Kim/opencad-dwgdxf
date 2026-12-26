@@ -33,6 +33,7 @@ import { isLayoutBlock } from '../session';
 import { oneLine } from '../util/oneline';
 import { insideViewport, vpScale } from '../viewtools/vpsync';
 import { placeBox, placementMatrix } from '../viewtools/xcompare';
+import { type CrossFacts, readCross } from './crossread';
 import { type Actual, judge } from './dimtext';
 import { dropPlan, twinGroups } from './doubles';
 import type { Hold, LayerLook } from './looks';
@@ -165,6 +166,8 @@ export interface DrawingFacts {
   unit: number;
   /** 꺼지거나 동결한 도면층에 있어 보지 않은 객체 */
   hidden: number;
+  /** 다른 도면과 견줄 것(809차): 부호와 참조 기호, 일람표와 도면 목록, 상세의 제목 */
+  cross: CrossFacts;
 }
 
 /** 블록 정의가 처음 놓인 자리 */
@@ -235,7 +238,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
   /** 블록 안의 객체의 자리 */
   const inner = (home: Home, block: string, list: readonly Entity[]): Spot => ({ space: home.space, place: home.place, handles: [home.top], boxes: list.flatMap((e) => ((b) => (b ? [placeBox(b, home.m)] : []))(boxOf(e))), block });
 
-  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], late: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden };
+  const facts: DrawingFacts = { id: fileMark(doc), dims: [], papers: [], late: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], defp: [], layers: [], refs: [], fonts: [], big: [], looks: [...layerLooks(doc).values()], unused: unusedOf(doc), annos: [], unit: unitSettings(doc).insunits, hidden, cross: { sheets: [], tags: [], tables: [], heads: [], notes: [] } };
 
   // --- 치수 -------------------------------------------------------------------
   const model = new ModelViews(doc);
@@ -297,6 +300,8 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     const e = home && doc.blocks.get(tableKey(row.place))!.entities.find((x) => x.handle === row.handle);
     if (e?.type === 'INSERT' && isShown(doc, e, true)) facts.titles.push({ row, spot: inner(home!, row.place, [e]), at: e.attribs.map((a) => placeBox(seat(a), home!.m)) });
   }
+
+  facts.cross = readCross(doc, rows);
 
   // --- 뷰포트와 용지 -------------------------------------------------------------
   const unit = drawingMm(doc);

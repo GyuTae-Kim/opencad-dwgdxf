@@ -1,6 +1,7 @@
 /**
  * 여러 도면 점검 창(CHECKSET — 793차): 도면들을 넣으면 내보내기 전에 볼 것들을 한꺼번에 찾아 도면마다 · 갈래마다 보인다. 줄을 누르면 그 도면을 열어 그 자리로 간다.
  * 고칠 수 있는 것은 줄마다 앞뒤를 보이고, 고른 것만 고친다(799차): 여러 도면은 새 파일로, 열린 도면은 그 자리에서. 표제란의 칸은 「여러 도면 표제란 고치기」로 넘긴다.
+ * 도면끼리 견주는 것(809차)을 고르는 칸은 checkcross-ui.ts.
  * 셈과 차례는 checkset.ts · checkfix.ts, PDF는 checksetpdf.ts · checkfixpdf.ts. 창을 닫아도 일은 이어지고, 목록과 결과는 이 탭에만 있다. 그대로 두기로 한 것은 이 브라우저에 남는다
  */
 import { MODEL_SPACE, tableKey } from '../core/model';
@@ -8,11 +9,13 @@ import type { FixKind } from '../edit/check/looks';
 import type { Spot } from '../edit/check/facts';
 import { unionBox } from '../edit/compare/sets';
 import { toCsv } from '../edit/extract';
+import { writeXlsx } from '../edit/util/xlsx';
 import { zipBlobs } from '../edit/transmit/zip';
 import type { App } from './app';
 import { BATCH_STYLE, type Picker } from './batch-ui';
 import { type BatchFile, dropped, gather, outputPaths, saveInto, unread } from './batchrun';
 import { FIXES, FIX_ORDER, fixSheet, fixables, fixedCounts, isBare, lineText, remedyOf, remedyText, targetFonts, targetLayers, HOLDS } from './checkfix';
+import { CROSS_STYLE, crossBox } from './checkcross-ui';
 import { CHECKS, CHECK_ORDER, type CheckFile, type CheckKind, CheckSet, type Finding, type Kept, TITLE_KINDS, findingSheet, findingText, kindCounts, notesOf, pathOf } from './checkset';
 import type { DocState } from './docstate';
 import { DRAWING_ACCEPT } from './drawingfiles';
@@ -28,7 +31,7 @@ import { NOT_KEPT, prefJson, prefMerge, prefSet } from './prefstore';
 import { refusalText } from './refusal';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
-const STYLE = `
+const STYLE = `${CROSS_STYLE}
 .bt .ck-list{max-height:min(420px,46vh)}
 .ck-tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px}
 .bt .ck-tools .bt-cell{flex:0 1 180px}
@@ -61,6 +64,8 @@ button.ck-name:hover{background:var(--bg-hover)}
 .ck-line>.ck-go:first-child{padding-inline-start:34px}
 .ck-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px;padding:2px 0 6px 26px;max-height:190px;overflow-y:auto}
 .ck-picks .bt-cell span{display:block;overflow-wrap:anywhere}
+.ck-places{display:flex;flex-wrap:wrap;gap:4px;flex-basis:100%;padding-inline-start:34px}
+.ck-line:has(.ck-places){flex-wrap:wrap}
 .ck-made{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--border-soft);border-radius:4px}
 .ck .bt-foot{background:var(--bg-panel);padding-bottom:12px;margin-bottom:-12px}
 @media (min-height:640px){.ck .bt-foot{position:sticky;bottom:-12px;z-index:4}.body:has(>.ck){scroll-padding-bottom:110px}}
@@ -291,13 +296,16 @@ export function openCheckSet(app: App): void {
   const titles = h('div', { class: 'ck-tools' }, block.el, number.el, scale.el);
   const guess = h('p', { class: 'bt-hint', translate: 'no', hidden: true });
 
+  // --- 부호와 일람표 --------------------------------------------------------------
+  const cross = crossBox(set, again, (t) => void (alert.textContent = t));
+
   // --- 목록 --------------------------------------------------------------------
   const list = h('ul', { class: 'bt-list ck-list', 'aria-label': '점검한 도면' });
   const none = h('li', { class: 'bt-none' });
   const { wide } = d;
 
   /** 도면을 열어 그 자리로 간다 */
-  const visit = async (f: CheckFile, found: Finding | null): Promise<void> => {
+  const visit = async (f: CheckFile, found: Finding | null, spot = found?.spot): Promise<void> => {
     d.top = list.scrollTop;
     back.remove();
     const had = d.opened.get(f.file);
@@ -311,7 +319,7 @@ export function openCheckSet(app: App): void {
     d.opened.set(f.file, st);
     if (app.active !== st) app.activate(st);
     if (!found) return;
-    if (found.spot) await goTo(app, st, found.spot);
+    if (spot) await goTo(app, st, spot);
     // 창이 닫혀도 무엇을 보러 왔는지 남게
     app.cmd.print(`${uiText(CHECKS[found.kind])}: ${said(found)}`, 'res');
   };
@@ -327,6 +335,8 @@ export function openCheckSet(app: App): void {
     const fix = cure && h('span', { class: 'fix', ...('ok' in cure ? {} : { 'data-hold': '' }) }, ...('ok' in cure ? ['→ ', h('ins', {}, remedyText(x, cure, uiText, uiFill))] : [remedyText(x, cure, uiText, uiFill)]));
     const parts = [h('span', { class: 'no' }, x.no ? String(x.no) : ''), h('span', { class: 'what', translate: 'no' }, h('span', { class: 'at' }, where), said(x), ...(fix ? [fix] : []))];
     const body = file ? h('button', { type: 'button', class: 'ck-go', onclick: () => void visit(file, x) }, ...parts) : h('div', { class: 'ck-go' }, ...parts);
+    /** 견준 값이 적힌 다른 자리들: 누르면 거기로 간다 */
+    const places = (x.places ?? []).map((p) => h('button', { type: 'button', class: 'bt-more', 'aria-label': `${what}: ${uiFill('{0}(으)로 가기', p.label)}`, translate: 'no', onclick: () => void visit(p.file, x, p.spot) }, p.label));
     if (!file) return h('li', {}, body);
     const row: HTMLElement[] = [body];
     if (cure) {
@@ -338,6 +348,7 @@ export function openCheckSet(app: App): void {
       row.unshift(h('label', { class: 'ck-tick' }, box));
     }
     row.push(h('button', { type: 'button', class: 'bt-more ck-keep', 'aria-label': `${uiText(left ? '다시 보기' : '그대로 두기')}: ${what}`, translate: 'no', onclick: () => set.keep(x, !left) }, uiText(left ? '다시 보기' : '그대로 두기')));
+    if (places.length) row.push(h('div', { class: 'ck-places' }, ...places));
     return h('li', { class: 'ck-line' }, ...row);
   };
   const listOf = (found: readonly Finding[], inKind: boolean, key: string, left = false): HTMLElement[] => {
@@ -404,7 +415,7 @@ export function openCheckSet(app: App): void {
           ...(lost.length ? [h('p', { translate: 'no' }, `${uiText('새 파일로 낼 수 없는 도면')}: ${lost.join(' ')}`)] : []),
           ...listOf(found, false, key),
           ...leftOf(left, false, key),
-          ...notesOf(f, uiText, uiFill).map((t) => h('p', { class: 'at', translate: 'no' }, t)),
+          ...notesOf(f, uiText, uiFill, 0, set).map((t) => h('p', { class: 'at', translate: 'no' }, t)),
           ...logOf(f, key),
         ];
         return [{ key, name: pathOf(f), file: f, state, found, left, detail, failed: !!f.failure || !!f.refused }];
@@ -414,7 +425,7 @@ export function openCheckSet(app: App): void {
   /** 줄마다의 요소. 내용이 그대로면 다시 짓지 않아 초점과 굴린 자리가 남는다 */
   const drawn = new Map<string, { li: HTMLElement; mark: string }>();
   const rowOf = (x: Line): HTMLElement => {
-    const mark = JSON.stringify([x.name, x.state, x.found.map((f) => ((c) => [f.no, f.mark, f.n, c && remedyText(f, c, uiText, uiFill)])(remedyOf(set, f))), x.left.map((f) => f.mark), x.file?.log.length, x.failed, document.documentElement.lang]);
+    const mark = JSON.stringify([x.name, x.state, x.found.map((f) => ((c) => [f.no, f.mark, f.args, f.n, c && remedyText(f, c, uiText, uiFill)])(remedyOf(set, f))), x.left.map((f) => f.mark), x.file?.log.length, x.failed, document.documentElement.lang]);
     const had = drawn.get(x.key);
     if (had?.mark === mark) return had.li;
     const [nameId, stateId, detailId] = [`ck-name-${x.key}`, `ck-state-${x.key}`, `ck-detail-${x.key}`];
@@ -430,7 +441,7 @@ export function openCheckSet(app: App): void {
     });
     if (!detail.hidden) detail.replaceChildren(...x.detail());
     const { file } = x;
-    const name = file ? h('button', { type: 'button', class: 'ck-name', id: nameId, title: '도면 열기', 'aria-describedby': stateId, translate: 'no', onclick: () => void visit(file, null) }, x.name) : h('span', { class: 'ck-name', id: nameId, translate: 'no' }, x.name);
+    const name = file ? h('button', { type: 'button', class: 'ck-name', id: nameId, title: uiText('도면 열기'), 'aria-describedby': stateId, translate: 'no', onclick: () => void visit(file, null) }, x.name) : h('span', { class: 'ck-name', id: nameId, translate: 'no' }, x.name);
     const li = h('li', { class: 'bt-row', ...(x.failed ? { 'data-state': 'failed' } : {}), ...(x.found.length ? { 'data-found': '' } : {}) }, h('div', { class: 'bt-head' }, name, h('span', { class: 'bt-state', id: stateId, translate: 'no' }, x.state.join(' · ')), more), detail);
     // 다시 지은 줄에서 초점을 잇는다
     if (had?.li.contains(document.activeElement)) {
@@ -595,6 +606,11 @@ export function openCheckSet(app: App): void {
     else set.stop();
   });
   const csv = button('결과 CSV', () => download(new Blob([toCsv(findingSheet(set, uiText, uiFill))], { type: 'text/csv;charset=utf-8' }), uiText('점검결과.csv')));
+  const xlsx = button('결과 엑셀', () => {
+    const { columns, rows } = findingSheet(set, uiText, uiFill);
+    const wide = new Set([4, 5, 6]);
+    void writeXlsx([columns, ...rows], columns.map((_, i) => (i === 4 ? 60 : wide.has(i) ? 24 : i ? 14 : 30)), uiText('점검 결과')).then((data) => download(new Blob([data as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), uiText('점검결과.xlsx')));
+  });
   const pdf = button('결과 PDF', () => void makePdf());
   const hand = button('표제란 고치기로 넘기기', () => {
     const files = set.files.filter((f) => set.of(f).some((x) => TITLE_KINDS.has(x.kind))).map((f) => f.file);
@@ -653,6 +669,7 @@ export function openCheckSet(app: App): void {
     fillSelect(number.box, [...(n ? [] : [['', '없음'] as [string, string]]), ...tags], n);
     fillSelect(scale.box, [...(s ? [] : [['', '없음'] as [string, string]]), ...tags], s);
     titles.hidden = !set.blocks().length;
+    cross.paint(busy());
     std.textContent = set.standard ? set.standard.name : '고르지 않으면 표준에 없는 도면층은 찾지 않습니다.';
     std.translate = !set.standard;
     stdOff.hidden = !set.standard;
@@ -665,6 +682,7 @@ export function openCheckSet(app: App): void {
     const { files } = set;
     paintFixes();
     paintMade();
+    cross.paint(on);
     addOpen.disabled = on || !app.active;
     addOpen.hidden = app.viewOnly;
     addFiles.disabled = addFolder.disabled = stdPick.disabled = stdOff.disabled = setupIn.disabled = on;
@@ -674,7 +692,7 @@ export function openCheckSet(app: App): void {
     start.hidden = on;
     stop.hidden = !set.running && !d.stopPdf;
     const done = files.some((f) => f.facts || f.failure);
-    csv.disabled = !done;
+    csv.disabled = xlsx.disabled = !done;
     pdf.disabled = on || !done;
     hand.hidden = !set.findings.some((x) => x.file && TITLE_KINDS.has(x.kind));
     hand.disabled = on;
@@ -688,7 +706,7 @@ export function openCheckSet(app: App): void {
   function keepFocus(): void {
     const now = document.activeElement;
     if (!pressed || !root.isConnected || (now && now !== document.body && !(now instanceof HTMLButtonElement && root.contains(now) && (lost(now) || now === stop)))) return;
-    const to = busy() ? stop : [pressed, doFix, start, pdf, csv, addFiles].find((b) => !lost(b));
+    const to = busy() ? stop : [pressed, doFix, start, pdf, csv, xlsx, addFiles].find((b) => !lost(b));
     if (to && to !== now) to.focus({ preventScroll: true });
   }
 
@@ -700,10 +718,11 @@ export function openCheckSet(app: App): void {
     h('div', { class: 'ck-tools' }, by.el, show.el),
     titles,
     guess,
+    cross.el,
     fixBox,
     list,
     madeBox,
-    h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, doFix, stop, pdf, csv, hand)),
+    h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, doFix, stop, pdf, csv, xlsx, hand)),
   );
   guardKeys(root);
   root.addEventListener('click', (ev) => {
