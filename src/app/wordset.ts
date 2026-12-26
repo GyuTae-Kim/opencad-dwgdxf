@@ -10,7 +10,8 @@
 import { tableKey } from '../core/model';
 import type { FindKind } from '../edit/annot/textslots';
 import type { DrawingEdits, Refusal } from '../edit/batch/job';
-import { type InsertHow, type MarkKind, type MarkNote, type Tongue, brokenMarks, tidy, wantsWords, wordKey } from '../edit/batch/marks';
+import { type InsertHow, type MarkKind, type MarkNote, type Tongue, brokenMarks, looseKey, tidy, wantsWords, wordKey } from '../edit/batch/marks';
+import { numberFill } from '../edit/batch/numfill';
 import type { WordJob, WordLine, WordPlace } from '../edit/batch/words';
 import type { ExtractResult } from '../edit/extract';
 import { type Failure, convertFailure } from '../convert/rules';
@@ -20,6 +21,7 @@ import { type BatchFile, unread } from './batchrun';
 import type { Word } from './changewords';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
+import { reshaped } from './titleset';
 
 export interface WordFile {
   readonly id: number;
@@ -62,6 +64,9 @@ export interface WordRow {
   /** 자리마다의 표시의 뜻(쌓은 글이 다를 수 있다) */
   places: Spot[];
 }
+/** 필드나 식이 정하거나 내용이 잠긴 자리의 수. all = 모두 그렇다: 옮겨도 넣을 수 없다 */
+export const heldOf = (r: WordRow): { n: number; all: boolean } => ((n) => ({ n, all: n === r.places.length }))(r.places.filter((s) => s.place.hold).length);
+export const HELD = '필드나 식이 정하거나 내용이 잠긴 글이라 바꿀 수 없음';
 export const noOf = (r: WordRow): string => (r.part ? `${r.no}-${r.part.sub}` : String(r.no));
 const whereOf = (p: WordPlace, tr: Word): string => (p.inBlock ? `${tr('블록')} ${p.place}` : p.place || tr('모형'));
 /** 나눈 자리를 가르는 값. 화면의 말과 상관없다 */
@@ -119,7 +124,15 @@ export interface TakenTable {
   missing: number;
   /** 나눈 자리가 도면에 없는 줄 */
   apart: { source: string; where: string }[];
+  /** 스프레드시트가 원문을 수나 날짜로 바꿨지만 그 줄로 본 것: 옮긴 글도 바뀌었을 수 있다 */
+  reshaped: number;
+  /** 옮긴 글이 스프레드시트가 만든 날짜나 줄인 수의 꼴이라 넣지 않은 줄(3-5를 적으면 5-Mar가 된다) */
+  dated: { no: string; source: string; to: string }[];
 }
+
+/** 스프레드시트가 날짜나 줄인 수로 다시 적은 꼴. 원문에 달의 이름이 있으면 옮긴 날짜다 */
+const DATED = /^(?:\d{1,2}[-.] ?[A-Z][a-z]{2}|[A-Z][a-z]{2}-\d{2}|\d{1,2}월 \d{1,2}일|\d(?:\.\d+)?E\+\d+)$/;
+const MONTHLY = /[월月]|\b(?:Jan|Feb|Mar|Mrz|Apr|May|Mai|Jun|Jul|Aug|Sep|Oct|Okt|Nov|Dec|Dez)/i;
 
 type Doing = 'read' | 'look' | 'run' | 'put';
 
@@ -235,7 +248,7 @@ export class WordSet {
   }
 
   /** 옮길 줄인지: 사람이 고른 것, 아니면 옮긴 글이 있거나 옮길 글로 보이는 것 */
-  isOn = (r: WordRow): boolean => this.chosen.get(r.id) ?? (!!this.words.get(r.id) || wantsWords(r.key, this.options.tongue));
+  isOn = (r: WordRow): boolean => this.chosen.get(r.id) ?? (!!this.words.get(r.id) || (!heldOf(r).all && wantsWords(r.key, this.options.tongue)));
   textOf = (r: WordRow): string => this.words.get(r.id) ?? '';
   brokenOf = (r: WordRow): string[] => ((t) => (t ? brokenMarks(r.key, t) : []))(this.textOf(r));
 
@@ -276,6 +289,39 @@ export class WordSet {
     return out;
   }
 
+  /** 수만 다른 글이 이미 옮겨져 있거나 용어집에 있으면 그 꼴로 빈 옮길 줄을 채운다(807차). 채운 줄을 답한다 */
+  fillNumbers(pairs: readonly (readonly [string, string])[] = []): WordRow[] {
+    const own = numberFill(this.pairs());
+    const book = numberFill(pairs.map(([a, b]) => [wordKey(a), tidy(b)] as const));
+    const out = this.rows().filter((r) => {
+      if (this.textOf(r) || !this.isOn(r)) return false;
+      const to = own(r.key) ?? book(r.key);
+      if (!to || to === r.key || brokenMarks(r.key, to).length) return false;
+      this.words.set(r.id, to);
+      return true;
+    });
+    this.onChange?.(null);
+    return out;
+  }
+
+  /** 띄어쓰기 · 대소문자 · 전각과 반각 · 부호만 다른 줄들의 묶음(807차). 처음 나온 차례 */
+  variants(): WordRow[][] {
+    return [...groupBy(this.rows(), (r) => looseKey(r.key))].flatMap(([k, l]) => (k && new Set(l.map((r) => r.key)).size > 1 ? [l] : []));
+  }
+  /** 그 묶음의 다른 줄들을 이 줄의 글로 맞춘다. 이 줄을 이미 옮겼으면 그 옮긴 글로. 서식의 표시가 다른 줄은 두고, 맞춘 수를 답한다 */
+  unify(r: WordRow): number {
+    let n = 0;
+    // 앞서 다른 줄에 맞췄던 것이면 도로 제 글이다. 사람이 적은 번역은 지우지 않는다
+    const own = this.textOf(r);
+    const to = own && looseKey(own) !== looseKey(r.key) ? own : r.key;
+    for (const o of this.variants().find((l) => l.includes(r)) ?? []) {
+      if (o.key === r.key) to === r.key && (this.words.delete(o.id), this.chosen.delete(o.id));
+      else if (!heldOf(o).all && !brokenMarks(o.key, to).length) (this.words.set(o.id, to), this.chosen.set(o.id, true), n++);
+    }
+    this.onChange?.(null);
+    return n;
+  }
+
   // --- 표 -----------------------------------------------------------------------
 
   table(tr: Word, markText: (n: MarkNote, i: number) => string): ExtractResult {
@@ -286,7 +332,7 @@ export class WordSet {
         r.key,
         this.textOf(r),
         this.isOn(r) ? 'O' : 'X',
-        r.notes.map(markText).join('\n'),
+        [...r.notes.map(markText), ...(heldOf(r).all ? [tr(HELD)] : [])].join('\n'),
         String(r.places.length),
         [...new Set(r.places.map((p) => p.place.kind))].map((k) => tr(KIND_TEXT[k])).join(', '),
         [...new Set(r.places.map((p) => pathOf(p.file)))].join(', '),
@@ -302,7 +348,7 @@ export class WordSet {
     const col = (i: number): number => ((k) => (k >= 0 ? k : -1))(head.findIndex((h) => [COLUMNS[i]!, tr(COLUMNS[i]!)].includes(h.trim())));
     const named = [col(1), col(2)].every((k) => k >= 0);
     const [no, source, target, on, where] = named ? [col(0), col(1), col(2), col(3), col(8)] : [0, 1, 2, 3, 8];
-    const out: TakenTable = { set: 0, blank: 0, broken: [], changed: [], clash: [], strange: 0, missing: 0, apart: [] };
+    const out: TakenTable = { set: 0, blank: 0, broken: [], changed: [], clash: [], strange: 0, missing: 0, apart: [], reshaped: 0, dated: [] };
     const got = new Map<WordRow, Set<string>>();
     const flags = new Map<WordRow, string>();
     const bare = (s: string | undefined): string => ((t) => (/^'[=+\-@\t\r]/.test(t) ? t.slice(1) : t))(tidy(s ?? ''));
@@ -319,7 +365,9 @@ export class WordSet {
     const byNo = new Map(this.rows().map((r) => [noOf(r), r]));
     const lost: { no: string; source: string; to: string }[] = [];
     for (const { key, to, no, flag, where } of list) {
-      const all = by.get(key);
+      const row = byNo.get(no);
+      // 0012가 12로 바뀐 줄이 정말 12라고 적은 줄로 가지 않게: 번호가 가리키는 줄이 먼저다(807차)
+      const all = row && row.key !== key && reshaped(row.key, key) ? undefined : by.get(key);
       if (!all) {
         if (key) lost.push({ no, source: key, to });
         continue;
@@ -337,6 +385,12 @@ export class WordSet {
     if (!got.size && !out.apart.length) return null;
     for (const { no, source, to } of lost) {
       const r = byNo.get(no);
+      // 스프레드시트가 원문을 수나 날짜로 읽어 꼴만 바꿨다(0012 → 12 · 1/2 → 2-Jan): 그 줄이다(807차)
+      if (r && !got.has(r) && reshaped(r.key, source)) {
+        got.set(r, new Set(to && to !== source ? [to] : []));
+        if (to) out.reshaped++;
+        continue;
+      }
       // 그 번호의 원문이 따로 없으면, 원문이 바뀐 것이다
       if (r && !got.has(r)) {
         out.changed.push({ no: noOf(r), source, now: r.key });
@@ -357,6 +411,10 @@ export class WordSet {
       const [to] = texts;
       if (!to) {
         if (this.isOn(r)) out.blank++;
+        continue;
+      }
+      if (DATED.test(to) && !DATED.test(r.key) && !MONTHLY.test(r.key)) {
+        out.dated.push({ no: noOf(r), source: r.key, to });
         continue;
       }
       this.words.set(r.id, to);
@@ -490,7 +548,7 @@ export const COLUMNS = ['번호', '원문', '옮긴 글', '옮김', '표시의 �
 export const KIND_TEXT: Readonly<Record<FindKind, string>> = { text: '문자', attrib: '속성', dim: '치수', table: '표', mleader: '다중 지시선' };
 export const MARKS: Readonly<Record<MarkKind, string>> = { style: '서식이 다른 토막', stack: '쌓은 글', field: '필드', tab: '탭', measure: '잰 값', column: '단 나누기', under: '치수선 아래로', brace: '중괄호' };
 export const HOWS: Readonly<Record<InsertHow, string>> = { replace: '원문을 옮긴 글로 바꾸기', below: '원문 아래에 덧붙이기', beside: '원문 옆에 넣기' };
-export const TONGUES: Readonly<Record<Tongue, string>> = { en: '영어', ko: '한국어', ja: '일본어', zh: '중국어' };
+export const TONGUES: Readonly<Record<Tongue, string>> = { en: '영어', ko: '한국어', ja: '일본어', zh: '중국어', same: '같은 말(표기 고치기)' };
 export const WHYS: Readonly<Record<NonNullable<WordLine['why']>, string>> = { field: '필드가 정하는 값', locked: '잠긴 도면층', cell: '내용이 잠긴 셀', font: '도면의 글꼴에 없는 글자', twice: '같은 글이 이미 아래에 있음', marks: '표시가 깨짐' };
 
 /** 살펴볼 것의 갈래: 넘침 · 넣지 않음 · 줄임 · 글꼴에 없는 글자 · 행이 늘어남 */

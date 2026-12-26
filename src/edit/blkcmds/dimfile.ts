@@ -213,7 +213,7 @@ export function parseDimFile(text: string): DimFileContent {
       errors.push(`${i + 1}번째 줄: 그룹 코드가 아닙니다.`);
       break;
     }
-    const v = lines[i + 1]!.replace(/\s+$/, '');
+    const v = lines[i + 1]!.trimEnd();
     if (code === 0) {
       if (cur) recs.push(cur);
       cur = null;

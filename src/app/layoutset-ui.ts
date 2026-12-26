@@ -182,7 +182,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
         : []),
       ...(n.seen.length ? [p(uiFill('이미 배치에 있는 자리: {0}', n.seen.join(', ')))] : []),
       ...n.dims.map((d) => p(d.scale === 1 ? uiFill('치수 {0}개의 글자가 용지에서 {1} mm입니다.', String(d.n), String(d.mm)) : uiFill('치수 {0}개의 전체 축척(DIMSCALE {1})이 이 축척과 다릅니다. 글자가 용지에서 {2} mm입니다.', String(d.n), String(+d.scale.toPrecision(6)), String(d.mm)), true)),
-      ...(n.anno ? [p(uiFill('주석 객체 {0}개에 이 축척의 표현이 없습니다. 「주석 축척 추가」(OBJECTSCALE)로 더하지 않으면 다른 크기로 보이거나 보이지 않습니다.', String(n.anno)), true)] : []),
+      ...(n.anno && plan.annotate ? [p(uiFill('주석 객체 {0}개에 이 축척의 표현을 더합니다.', String(n.anno)))] : n.anno ? [p(uiFill('주석 객체 {0}개에 이 축척의 표현이 없습니다. 「주석 축척 추가」(OBJECTSCALE)로 더하지 않으면 다른 크기로 보이거나 보이지 않습니다.', String(n.anno)), true)] : []),
       ...(n.unlisted && r.on ? [p(uiText('도면의 축척 목록에 없는 축척이라 목록에 더합니다.'))] : []),
       ...(n.layers.missing.length ? [p(uiFill('도면에 없는 도면층: {0}', n.layers.missing.join(', ')), true)] : []),
       ...(n.layers.dark.length ? [p(uiFill('상태에서는 켜졌지만 모형에서 꺼 두어 배치에도 보이지 않는 도면층: {0}', n.layers.dark.join(', ')))] : []),
@@ -413,6 +413,10 @@ function build(app: App, plan: LayoutPlan, first: string): void {
     plan.shrink = v;
     paint();
   });
+  const anno = check('주석 객체에 고른 축척의 표현을 더하기', plan.annotate, (v) => {
+    plan.annotate = v;
+    paint();
+  });
   const hide = check('뷰포트의 테두리가 인쇄되지 않게 하기', plan.hide, (v) => {
     plan.hide = v;
     paint();
@@ -608,7 +612,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
     firstNo.value = plan.firstNumber();
     rule.value = shownPattern(plan.rule);
     date.value = plan.date;
-    [shrink.box.checked, hide.box.checked, drop.box.checked] = [plan.shrink, plan.hide, plan.drop];
+    [shrink.box.checked, anno.box.checked, hide.box.checked, drop.box.checked] = [plan.shrink, plan.annotate, plan.hide, plan.drop];
     paintSheets();
     paintModel();
     paintPaper();
@@ -633,6 +637,7 @@ function build(app: App, plan: LayoutPlan, first: string): void {
       h('legend', {}, '만들 배치'),
       h('div', { class: 'ls-fields' }, cell('첫 도면 번호', firstNo), cell('배치 이름의 규칙', rule), cell('날짜', date)),
       shrink.el,
+      anno.el,
       hide.el,
       drop.el,
       table,

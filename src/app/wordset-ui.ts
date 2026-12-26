@@ -21,10 +21,11 @@ import { liveFile } from './livefile';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { NOT_KEPT } from './prefstore';
 import { refusalText } from './refusal';
+import { safeName } from './sendset';
 import { parseCsv } from './titleset';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
-import { addToBook, dropBook, wordBooks } from './wordbooks';
-import { HOWS, KIND_TEXT, MARKS, NOTICES, type Notice, SPLITS, type SplitBy, TONGUES, type TakenTable, type WordFile, type WordRow, WordSet, lineSheet, linesOf, noOf, noticeText, noticesOf, partText, pathOf, refusedOf } from './wordset';
+import { BOOK_COLUMNS, addToBook, bookPairs, dropBook, wordBooks } from './wordbooks';
+import { HELD, HOWS, KIND_TEXT, MARKS, NOTICES, type Notice, SPLITS, type SplitBy, TONGUES, type TakenTable, type WordFile, type WordRow, WordSet, heldOf, lineSheet, linesOf, noOf, noticeText, noticesOf, partText, pathOf, refusedOf } from './wordset';
 
 const STYLE = `
 .bt .ws-files{flex:none;min-height:64px;max-height:min(150px,22vh)}
@@ -62,8 +63,8 @@ const PAGE = 100;
 const FONTS = ['Malgun Gothic', 'Arial', 'MS Gothic', 'SimSun', 'Microsoft JhengHei'];
 const LIMITS = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 
-type Shown = 'on' | 'blank' | 'broken' | 'all';
-const SHOWN: Readonly<Record<Shown, string>> = { on: '옮길 줄', blank: '아직 옮기지 않은 줄', broken: '표시가 깨진 줄', all: '모든 줄' };
+type Shown = 'on' | 'blank' | 'broken' | 'alike' | 'all';
+const SHOWN: Readonly<Record<Shown, string>> = { on: '옮길 줄', blank: '아직 옮기지 않은 줄', broken: '표시가 깨진 줄', alike: '띄어쓰기나 부호만 다른 줄', all: '모든 줄' };
 
 /** 창을 닫아도 남는 것 */
 interface Desk {
@@ -221,13 +222,15 @@ export function openWordSet(app: App): void {
   let rows: WordRow[] = [];
   let shown = 0;
   let body: HTMLElement | null = null;
-  const passes = (r: WordRow): boolean => (d.shown === 'all' ? true : d.shown === 'broken' ? set.brokenOf(r).length > 0 : set.isOn(r) && (d.shown === 'on' || !set.textOf(r)));
+  const passes = (r: WordRow): boolean => (d.shown === 'all' || d.shown === 'alike' ? true : d.shown === 'broken' ? set.brokenOf(r).length > 0 : set.isOn(r) && (d.shown === 'on' || !set.textOf(r)));
   const placeNote = (r: WordRow): string => {
     const files = new Set(r.places.map((p) => p.file));
     const inner = r.places.filter((p) => (p.place.uses ?? 0) > 1).length;
     return [
       `${[...new Set(r.places.map((p) => p.place.kind))].map((k) => uiText(KIND_TEXT[k])).join(', ')} · ${uiFill('{0}곳', String(r.places.length))}${files.size > 1 ? ` · ${uiFill('도면 {0}개', String(files.size))}` : ''}`,
       ...(r.part ? [partText(r, uiText)] : []),
+      ...((held) => (held.all ? [uiText(HELD)] : held.n ? [uiFill('{0}곳은 필드나 식이 정하거나 내용이 잠긴 글이라 바뀌지 않음', String(held.n))] : []))(heldOf(r)),
+      ...((n) => (n ? [uiFill('잠긴 도면층에 {0}곳', String(n))] : []))(r.places.filter((p) => p.place.locked).length),
       ...(inner ? [uiFill('여러 곳에 놓인 블록 안의 글 {0}곳: 놓인 곳이 모두 바뀜', String(inner))] : []),
       ...r.notes.map(markText),
     ].join('\n');
@@ -277,7 +280,12 @@ export function openWordSet(app: App): void {
       paintBar();
     });
     mark();
-    tr.append(h('td', {}, h('label', {}, box, h('span', { translate: 'no' }, no))), h('td', {}, h('div', { class: 'ws-src', id: srcId, translate: 'no' }, r.key), h('small', { translate: 'no' }, placeNote(r)), ...splitter(r)), h('td', {}, text, bad));
+    const match = d.shown === 'alike' ? [h('button', { type: 'button', class: 'bt-more', 'aria-describedby': srcId, onclick: () => {
+      const n = set.unify(r);
+      status.textContent = `다른 줄 ${n}개를 이 글로 맞췄습니다.`;
+      scroll.querySelector<HTMLElement>(`[aria-describedby="${srcId}"]`)?.focus({ preventScroll: true });
+    } }, '이 글로 맞추기')] : [];
+    tr.append(h('td', {}, h('label', {}, box, h('span', { translate: 'no' }, no))), h('td', {}, h('div', { class: 'ws-src', id: srcId, translate: 'no' }, r.key), h('small', { translate: 'no' }, placeNote(r)), ...match, ...splitter(r)), h('td', {}, text, bad));
     return tr;
   };
   function addRows(): void {
@@ -289,7 +297,7 @@ export function openWordSet(app: App): void {
   /** 표를 다시 짓는다. 보던 자리와 펴 둔 줄은 그대로다 */
   const paintGrid = (): void => {
     const [top, keep] = [scroll.scrollTop, Math.max(shown, 1)];
-    rows = set.rows().filter(passes);
+    rows = d.shown === 'alike' ? set.variants().flat() : set.rows().filter(passes);
     shown = 0;
     body = h('tbody', {});
     scroll.replaceChildren(h('table', { class: 'ws-table' }, h('thead', {}, h('tr', {}, ...['옮김', '원문', '옮긴 글'].map((t) => h('th', { scope: 'col' }, t)))), body));
@@ -324,24 +332,23 @@ export function openWordSet(app: App): void {
     if (file) void takeSheet(file);
   });
   const tableIn = button('옮긴 표 들이기…', () => tableInput.click());
-  const takeSheet = async (file: File): Promise<void> => {
-    alert.textContent = '';
+  /** 고른 표를 읽어 넘긴다. 읽지 못했으면 말한다 */
+  const openSheet = async (file: File, use: (lines: string[][] | null) => void): Promise<void> => {
+    status.textContent = alert.textContent = '';
     try {
-      const data = /\.xls[xm]$/i.test(file.name) ? await readXlsx(file) : parseCsv(decodeScript(new Uint8Array(await file.arrayBuffer())).text);
-      const r = data && set.take(data, uiText);
-      if (!r) {
-        status.textContent = '';
-        alert.textContent = '이 도면들의 원문이 없는 표입니다. 「엑셀로 내보내기」나 「CSV로 내보내기」로 낸 표를 채워 넣으십시오.';
-        return;
-      }
-      d.taken = r;
-      paintTaken();
-      status.textContent = `옮긴 글 ${r.set}줄을 들였습니다.`;
+      use(/\.xls[xm]$/i.test(file.name) ? await readXlsx(file) : parseCsv(decodeScript(new Uint8Array(await file.arrayBuffer())).text));
     } catch (e) {
-      status.textContent = '';
       alert.textContent = `파일을 읽지 못했습니다: ${errText(e)}`;
     }
   };
+  const takeSheet = (file: File): Promise<void> =>
+    openSheet(file, (data) => {
+      const r = data && set.take(data, uiText);
+      if (!r) return void (alert.textContent = '이 도면들의 원문이 없는 표입니다. 「엑셀로 내보내기」나 「CSV로 내보내기」로 낸 표를 채워 넣으십시오.');
+      d.taken = r;
+      paintTaken();
+      status.textContent = `옮긴 글 ${r.set}줄을 들였습니다.`;
+    });
   /** 들인 표에서 살펴볼 것 */
   const paintTaken = (): void => {
     const r = d.taken;
@@ -353,6 +360,8 @@ export function openWordSet(app: App): void {
             ...part(r.changed.length, `표를 뽑은 뒤 원문이 바뀐 줄 ${r.changed.length}개는 넣지 않습니다.`, r.changed.map((c) => `${c.no}. ${c.source} → ${c.now}`)),
             ...part(r.clash.length, `같은 원문에 다른 번역이 있는 줄 ${r.clash.length}개는 넣지 않습니다. 하나를 골라 적거나 「자리마다 다르게」로 나누십시오.`, r.clash.map((c) => `${c.source} — ${c.texts.join(' / ')}`)),
             ...part(r.apart.length, `나눈 자리가 도면에 없는 줄 ${r.apart.length}개는 뺐습니다.`, r.apart.map((c) => `${c.source} — ${c.where}`)),
+            ...part(r.dated.length, `스프레드시트가 날짜나 줄인 수로 바꾼 것으로 보이는 옮긴 글 ${r.dated.length}개는 넣지 않습니다. 창에 직접 적으십시오.`, r.dated.map((c) => `${c.no}. ${c.source} — ${c.to}`)),
+            ...(r.reshaped ? [h('p', {}, `스프레드시트가 원문을 수나 날짜로 바꾼 줄이 ${r.reshaped}개 있습니다. 옮긴 글도 그렇게 바뀌지 않았는지 보십시오.`)] : []),
             ...(r.blank ? [h('p', {}, `옮긴 글이 빈 줄 ${r.blank}개는 원문 그대로 둡니다.`)] : []),
             ...(r.missing ? [h('p', {}, `표에 없는 옮길 줄이 ${r.missing}개 있습니다.`)] : []),
             ...(r.strange ? [h('p', {}, `도면에 없는 원문 ${r.strange}줄은 뺐습니다.`)] : []),
@@ -386,17 +395,50 @@ export function openWordSet(app: App): void {
     status.textContent = `용어집으로 ${filled}줄을 채웠습니다.`;
     bookSaid.replaceChildren(...(differs.length ? [h('details', { open: true }, h('summary', {}, `용어집과 다르게 옮긴 줄 ${differs.length}개는 그대로 두었습니다.`), h('ul', {}, ...differs.map((x) => h('li', { translate: 'no' }, `${x.row.key} — ${set.textOf(x.row)} / ${x.book}`))))] : []));
   });
-  const bookAdd = button('지금 짝을 용어집에 넣기', () => {
-    const name = bookName.value.trim() || d.book;
-    const pairs = set.pairs();
-    const apart = new Set(set.said().map((x) => x.row.key)).size - pairs.length;
+  const listOf = (rows: readonly WordRow[]): HTMLElement => h('ul', {}, ...rows.map((r) => h('li', { translate: 'no' }, `${r.key} — ${set.textOf(r)}`)));
+  const bookNums = button('수만 다른 줄 채우기', () => {
+    const got = set.fillNumbers(wordBooks().find((b) => b.name === d.book)?.pairs);
+    status.textContent = got.length ? `수만 다른 글을 옮긴 꼴로 ${got.length}줄을 채웠습니다. 아래에서 확인하십시오.` : '수만 다른 글이 옮겨진 줄이 없습니다.';
+    bookSaid.replaceChildren(...(got.length ? [h('details', { open: true }, h('summary', {}, `수를 바꿔 채운 줄 ${got.length}개`), listOf(got))] : []));
+  });
+  const bookOut = button('용어집 내보내기', () =>
+    void guarded('표를 만드는 중…', async () => {
+      const pairs = wordBooks().find((b) => b.name === d.book)?.pairs ?? [];
+      const data = await writeXlsx([BOOK_COLUMNS.map(uiText), ...pairs], [46, 46], uiText('용어집'));
+      download(new Blob([data as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${safeName(d.book)}.xlsx`);
+      return `용어집의 짝 ${pairs.length}개를 내보냈습니다.`;
+    }),
+  );
+  const bookInput = h('input', { type: 'file', hidden: true, accept: '.xlsx,.csv,.tsv,.txt' }) as HTMLInputElement;
+  bookInput.addEventListener('change', () => {
+    const file = bookInput.files?.[0];
+    bookInput.value = '';
+    if (!file) return;
+    void openSheet(file, (lines) => {
+      const pairs = lines ? bookPairs(lines, uiText) : [];
+      if (!pairs.length) return void (alert.textContent = '원문과 옮긴 글의 두 열이 있는 표가 아닙니다.');
+      put(bookName.value.trim() || file.name.slice(0, file.name.lastIndexOf('.')), pairs, 0);
+    });
+  });
+  const bookIn = button('용어집 들이기…', () => bookInput.click());
+  /** 짝들을 그 용어집에 넣고 말한다. apart = 자리마다 다르게 옮겨 뺀 원문의 수 */
+  const put = (name: string, pairs: readonly (readonly [string, string])[], apart: number): void => {
     const r = addToBook(name, pairs);
     d.book = name;
     bookName.value = '';
     paintBooks();
     status.textContent = `용어집에 ${r.added}줄을 넣었습니다.`;
     alert.textContent = r.kept ? '' : NOT_KEPT;
-    bookSaid.replaceChildren(...(apart ? [h('p', {}, `자리마다 다르게 옮긴 원문 ${apart}개는 넣지 않았습니다.`)] : []), ...(r.changed.length ? [h('details', { open: true }, h('summary', {}, `앞의 번역과 달라 새것으로 바꾼 줄 ${r.changed.length}개`), h('ul', {}, ...r.changed.map(([a, was, now]) => h('li', { translate: 'no' }, `${a} — ${was} → ${now}`))))] : []));
+    bookSaid.replaceChildren(
+      ...(apart ? [h('p', {}, `자리마다 다르게 옮긴 원문 ${apart}개는 넣지 않았습니다.`)] : []),
+      ...(r.broken.length ? [h('details', { open: true }, h('summary', {}, `표시가 원문과 다른 짝 ${r.broken.length}개는 넣지 않았습니다.`), h('ul', {}, ...r.broken.map(([a, b]) => h('li', { translate: 'no' }, `${a} — ${b}`))))] : []),
+      ...(r.changed.length ? [h('details', { open: true }, h('summary', {}, `앞의 번역과 달라 새것으로 바꾼 줄 ${r.changed.length}개`), h('ul', {}, ...r.changed.map(([a, was, now]) => h('li', { translate: 'no' }, `${a} — ${was} → ${now}`))))] : []),
+    );
+  };
+  const bookAdd = button('지금 짝을 용어집에 넣기', () => {
+    const name = bookName.value.trim() || d.book;
+    const pairs = set.pairs();
+    put(name, pairs, new Set(set.said().map((x) => x.row.key)).size - pairs.length);
   });
   const bookDrop = button('용어집 지우기', () => {
     dropBook(d.book);
@@ -404,7 +446,7 @@ export function openWordSet(app: App): void {
     paintBooks();
     status.textContent = '용어집을 지웠습니다.';
   });
-  const books = h('fieldset', {}, h('legend', {}, '용어집'), h('p', { class: 'bt-hint' }, '원문과 옮긴 글의 짝을 이 브라우저에 두고 다른 도면에도 씁니다.'), h('div', { class: 'ws-tools' }, bookPick.el, bookFill, bookDrop), h('div', { class: 'ws-tools' }, h('label', { class: 'bt-cell' }, h('span', {}, '새 용어집의 이름'), bookName), bookAdd), bookSaid);
+  const books = h('fieldset', {}, h('legend', {}, '용어집'), h('p', { class: 'bt-hint' }, '원문과 옮긴 글의 짝을 이 브라우저에 두고 다른 도면에도 씁니다. 엑셀 파일로 내보내 다른 컴퓨터에서 들일 수 있습니다.'), h('div', { class: 'ws-tools' }, bookPick.el, bookFill, bookNums, bookOut, bookDrop), h('div', { class: 'ws-tools' }, h('label', { class: 'bt-cell' }, h('span', {}, '새 용어집의 이름'), bookName), bookAdd, bookIn, bookInput), bookSaid);
   const paintBooks = (): void => {
     const all = wordBooks();
     if (!all.some((b) => b.name === d.book)) d.book = all[0]?.name ?? '';
@@ -553,7 +595,7 @@ export function openWordSet(app: App): void {
     const want = all.filter(set.isOn);
     tally.textContent = all.length ? `글 ${all.length}줄 가운데 옮길 것 ${want.length}줄, 옮긴 것 ${said.length}줄` : '';
     xlsxOut.disabled = csvOut.disabled = tableIn.disabled = !all.length;
-    bookFill.disabled = bookDrop.disabled = !d.book;
+    bookFill.disabled = bookDrop.disabled = bookOut.disabled = !d.book;
     bookAdd.disabled = !said.length || !(bookName.value.trim() || d.book);
     look.disabled = !ready.some((f) => !set.looked(f, said));
     start.disabled = !ready.some((f) => !f.file.live && !set.fresh(f, said));

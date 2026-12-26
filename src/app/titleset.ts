@@ -10,6 +10,7 @@ import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles
 import type { FindKind } from '../edit/annot/textslots';
 import type { ExtractResult } from '../edit/extract';
 import { csvSafe } from '../edit/util/csv';
+import { oneLine } from '../edit/util/oneline';
 import { tableKey } from '../core/model';
 import { type Failure, convertFailure, sourceLabel } from '../convert/rules';
 import { StoredShx } from '../convert/fonts';
@@ -159,7 +160,7 @@ export class TitleSet {
   /** 칸에 값을 넣는다. 처음 값과 같으면 고치지 않은 것이다. 넣지 못하는 칸이면 거짓 */
   set({ file, row }: GridRow, c: TitleCell, value: string): boolean {
     if (this.held(row, c)) return false;
-    const v = c.many ? value.replace(/\r\n?/g, '\n') : value.replace(/\s*[\r\n]+\s*/g, ' ');
+    const v = c.many ? value.replace(/\r\n?/g, '\n') : oneLine(value);
     if (v === c.value) file.cells.delete(c.at);
     else file.cells.set(c.at, v);
     return true;
@@ -380,9 +381,30 @@ export function parseCsv(text: string): string[][] {
 }
 
 const NUMBER = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$/;
-/** 사람이 고친 것이 아니라 스프레드시트가 꼴만 바꾼 값: 앞의 0이 떨어진 수(0012 → 12), 달/날/해로 바뀐 날짜(2026-01-05 → 1/5/2026) */
+const MONTHS = ['jan', 'feb', 'mar mrz', 'apr', 'may mai', 'jun', 'jul', 'aug', 'sep', 'oct okt', 'nov', 'dec dez'];
+/** 스프레드시트가 날짜로 읽은 두 수(1/2 · 3-4 · 1/50)를 적는 꼴들: 2-Jan · 01-Feb · Jan-50 · 01월 02일 · 1月2日 · 2026-01-02 · 1/2/2026 */
+function datedAs(a: number, b: number, now: string): boolean {
+  const s = now.trim();
+  const word = /^(?:(\d{1,2})[-. ]+)?([A-Za-z]{3})\.?(?:-(\d{2}))?$/.exec(s);
+  if (word) {
+    const m = MONTHS.findIndex((t) => t.split(' ').includes(word[2]!.toLowerCase())) + 1;
+    return word[1] ? !word[3] && ((m === a && +word[1] === b) || (m === b && +word[1] === a)) : !!word[3] && m === a && +word[3] === b;
+  }
+  const east = /^(\d{1,2})[월月]\s*(\d{1,2})[일日]$/.exec(s);
+  if (east) return +east[1]! === a && +east[2]! === b;
+  const [iso, us] = [/^(\d{4})-(\d{2})-(\d{2})$/.exec(s), /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s)];
+  const [y, m, d] = iso ? [iso[1], iso[2], iso[3]].map(Number) : us ? [us[3], us[1], us[2]].map(Number) : [];
+  return y !== undefined && m === a && (d === b || (d === 1 && y % 100 === b));
+}
+/** 사람이 고친 것이 아니라 스프레드시트가 꼴만 바꾼 값: 앞의 0이 떨어진 수(0012 → 12), 달/날/해로 바뀐 날짜(2026-01-05 → 1/5/2026), 날짜가 된 비와 번호(1/2 → 2-Jan · 3-4 → 03월 04일), 줄여 적은 긴 수(1.23E+12), 빼는 수가 된 괄호((12) → -12) */
 export function reshaped(was: string, now: string): boolean {
   if (NUMBER.test(was) && NUMBER.test(now)) return Number(was) === Number(now);
+  // (12)는 장부에서 -12다
+  const debit = /^\s*\((\d+(?:\.\d+)?)\)\s*$/.exec(was);
+  if (debit) return NUMBER.test(now) && Number(now) === -Number(debit[1]);
+  if (/^\s*\d+(?:\.\d+)?E[+-]\d+\s*$/i.test(now) && /^\s*\d+(?:\.\d+)?(?:E[+-]?\d+)?\s*$/i.test(was)) return Math.abs(Number(was) - Number(now)) <= 1e-2 * Math.abs(Number(now)) && was.trim() !== now.trim();
+  const two = /^\s*(\d{1,2})\s*[-/]\s*(\d{1,2})\s*$/.exec(was);
+  if (two) return datedAs(+two[1]!, +two[2]!, now);
   const [a, b] = [/^\s*(\d{4})\D(\d{1,2})\D(\d{1,2})\s*$/.exec(was), /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(now)];
   return !!a && !!b && +a[1]! === +b[3]! && +a[2]! === +b[1]! && +a[3]! === +b[2]!;
 }

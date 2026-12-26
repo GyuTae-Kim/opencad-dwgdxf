@@ -17,6 +17,7 @@ import { dimKindName, showsMeasure } from '../dim/format';
 import { lfacOf, measureScaleOf, withDimVarsCache } from '../dim/vars';
 import { planView } from '../dim/viewlink';
 import { isShown } from '../nested';
+import { oneLine } from '../util/oneline';
 import { insideViewport, modelToPaper, vpScale } from '../viewtools/vpsync';
 import { actualOf } from './facts';
 import { judge } from './dimtext';
@@ -84,10 +85,10 @@ export function paperGaps(doc: CadDocument, vps: readonly ViewportEntity[], dims
     const after = applyOverrides({ ...d, block: '', measurement: NaN }, { 144: to });
     const real = actualOf(doc, after, vps);
     if (!real) return [];
-    const was = dimDisplayText(doc, d).text.replace(/\s*\n\s*/g, ' ').trim();
+    const was = oneLine(dimDisplayText(doc, d).text).trim();
     const { value } = real;
     if (judge(was, { ...real.actual, values: [value], mm: [value * mm] }) !== 'off') return [];
-    return [{ d, to, was, shows: dimDisplayText(doc, after).text.replace(/\s*\n\s*/g, ' ').trim() }];
+    return [{ d, to, was, shows: oneLine(dimDisplayText(doc, after).text).trim() }];
   };
   return withDimVarsCache(() => dims.flatMap(gapOf));
 }

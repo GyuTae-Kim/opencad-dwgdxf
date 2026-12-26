@@ -8,6 +8,7 @@ import type { DimensionEntity, Entity, MTextEntity, TableEntity } from '../../sr
 import { MODEL_SPACE } from '../../src/core/model';
 import { readTable } from '../../src/edit/table/read';
 import { settle } from '../polish/real-app';
+import { roomsOf } from '../../src/app/roomcmd';
 import { lateThings } from '../../src/app/drawnlate';
 import { HOUSE, type Home, box, bytesOf, drawHouse, edit, listOf, open, press, put, start } from './roomplan';
 
@@ -56,6 +57,10 @@ it('방마다 산출식과 소계가 있고, 용도와 층을 적으면 묶음�
   const lines = new TextDecoder().decode(await bytesOf(h.files[0]!.blob)).trim().split(/\r?\n/).map((l) => l.split(','));
   const sums = lines.filter((l) => l[4] === '합계').map((l) => [l[0], l[1], l[7], l[9]]);
   expect([h.files[0]!.name, sums]).toEqual(['t_면적산출근거.csv', [['1층', '전용', '1 + 2', '39.00'], ['1층', '공용', '', '10.44'], ['1층', '', '1 + 2 + 3', '49.44'], ['2층', '전용', '', '18.28'], ['2층', '', '', '18.28'], ['', '', '1 + 2 + 3 + 4', '67.72']]]);
+  // 방 면적표의 CSV에도 층과 용도가 함께 나간다(807차)
+  roomsOf(h.app).saveCsv(listOf(h), { print() {} } as never);
+  const sheet = new TextDecoder().decode(await bytesOf(h.files.at(-1)!.blob)).trim().split(/\r?\n/).map((l) => l.split(',').slice(0, 4).join(','));
+  expect(sheet).toEqual(['\ufeff순번,층,용도,이름', '1,1층,전용,거실', '2,1층,전용,주방', '3,1층,공용,드레스룸', '4,2층,전용,', ',,,합계'].map((l) => l.replace('\ufeff', '')));
   expect(lines.find((l) => l[2] === '3-2')!.slice(4, 10)).toEqual(['네모', '0.60', '0.60', '0.60 × 0.60', '', '-0.36']);
 });
 

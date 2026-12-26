@@ -5,8 +5,9 @@
  *  - 꺾이는 선끼리 만나면 거기에 점을 둔다. 두 선의 높이가 다르면 말하고 가운데로
  *  - 길쭉한 바깥 세모: 바깥 변이 한계보다 길면 바깥에서부터 벗긴다. 꺾이는 선에서 멈춘다
  *  - 튀는 점: 둘레 점들의 가운뎃값과의 차가, 온 지반의 보통 차보다 훨씬 크고 둘레의 모든 점보다 높거나 낮은 것. 0이거나, 10 · 100 · 1000으로 나누면 맞는 정수는(소수점을 빠뜨린 것) 둘레의 모든 점보다 높지 않아도 말한다. 저절로 빼지 않는다
+ *    둘레 너머의 면들을 그대로 이으면 그 높이가 되는 것(능선 · 봉우리 · 골, 정말 높이가 0인 땅)은 튀는 점이 아니다(807차)
  */
-import { type Facet, type P2, planeOf } from './soup';
+import { type Facet, type P2, planeOf, zAt } from './soup';
 import { Mesh, type Tin } from './tin';
 
 export interface Shot extends P2 {
@@ -44,6 +45,7 @@ export interface Ground {
   /** 가장 긴 바깥 변과 보통의 변 */
   rim: { longest: number; usual: number; count: number };
 }
+type Spot3 = P2 & { z: number };
 const SAME = 1e-3;
 const NEAR = 1e-2;
 const next = (e: number): number => (e % 3 === 2 ? e - 2 : e + 1);
@@ -183,13 +185,30 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
   const why = (i: number, near: number): number | null => (z[i] === 0 ? 0 : Math.abs(near) > 4 * usual ? ([10, 100, 1000].find((k) => Math.abs(z[i]! / k - near) <= Math.max(3 * usual, 0.3 * Math.abs(near))) ?? null) : null);
   /** 소수점을 빠뜨린 것은 정수다 */
   const whole = (i: number): boolean => Math.abs(z[i]! - Math.round(z[i]!)) < 1e-6;
-  const list = (): { i: number; near: number; d: number; by: number | null }[] =>
-    Array.from(z, (_, i) => i).flatMap((i) => {
+  const fans = Array.from(z, (): number[] => []);
+  tin.tri.forEach((i, e) => fans[i]!.push(e));
+  /**
+   * 둘레의 변 너머에 있는 세모의 면을 점 i까지 이은 높이가 적힌 높이와 맞는지: 그런 면이 반을 넘으면 땅이 그렇게 생긴 것이다. 저도 동떨어진 점이 든 세모로는 보지 않는다.
+   * 가장자리에는 잔잔한 세모가 없을 수 있어, 그때는 함께 튀는 점(rest)이 든 것만 뺀다
+   */
+  const shaped = (i: number, d: number, rest: ReadonlySet<number>): boolean => {
+    const beyond = fans[i]!.flatMap((e) => ((f) => (f < 0 ? [] : [[f, next(f), next(next(f))].map((k) => tin.tri[k]!)]))(tin.twin[next(e)]!));
+    const calm = beyond.filter((t) => t.every((j) => !flagged.has(j) && (off(j)?.d ?? Infinity) <= Math.max(8 * usual, 1)));
+    const seen = calm.length ? calm : beyond.filter((t) => !t.some((j) => flagged.has(j) || rest.has(j)));
+    const fit = seen.filter((t) => Math.abs(zAt(planeOf(...(t.map((k) => ({ x: x[k]!, y: y[k]!, z: z[k]! })) as [Spot3, Spot3, Spot3])), { x: x[i]!, y: y[i]! }) - z[i]!) <= 0.3 * d).length;
+    return seen.length > 0 && 2 * fit >= seen.length;
+  };
+  const list = (): { i: number; near: number; d: number; by: number | null }[] => {
+    const all = Array.from(z, (_, i) => i).flatMap((i) => {
       const o = flagged.has(i) ? null : off(i);
       if (!o || !(o.d > Math.max(8 * usual, 1))) return [];
       const by = why(i, o.near);
-      return by === 0 || (by !== null && whole(i)) || (o.all && (o.least > 0.7 || (o.half > 0.4 && o.d > Math.max(20 * usual, 3)))) ? [{ i, near: o.near, d: o.d, by }] : [];
+      const told = by !== null && by > 0 && whole(i);
+      return told || by === 0 || (o.all && (o.least > 0.7 || (o.half > 0.4 && o.d > Math.max(20 * usual, 3)))) ? [{ i, near: o.near, d: o.d, by, told }] : [];
     });
+    const rest = new Set(all.map((o) => o.i));
+    return all.filter((o) => o.told || !shaped(o.i, o.d, rest));
+  };
   // 가장 많이 튀는 것부터: 그 이웃이 덩달아 튀어 보이지 않게
   const out = new Map<number, Odd>();
   for (let l = list(); l.length; l = list()) {
@@ -199,8 +218,8 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
       out.set(o.i, { at: { x: x[o.i]!, y: y[o.i]! }, z: z[o.i]!, src: src[o.i]!, near: o.near, by: o.by });
     }
   }
-  // 튀는 것끼리 이웃이었으면 둘레를 다시 본 뒤의 값으로
-  return [...out].flatMap(([i, o]) => ((v) => (v && v.d <= Math.max(8 * usual, 1) ? [] : [{ ...o, near: v?.near ?? o.near, by: v ? why(i, v.near) : o.by }]))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
+  // 튀는 것끼리 이웃이었으면 둘레를 다시 본 뒤의 값으로. 둘레가 모두 튀는 점이라 견줄 것이 없으면 말하지 않는다
+  return [...out].flatMap(([i, o]) => ((v) => ((v ? v.d <= Math.max(8 * usual, 1) : o.by === null) ? [] : [{ ...o, near: v?.near ?? o.near, by: v ? why(i, v.near) : o.by }]))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
 }
 
 /** 선끼리 가로지르거나 다른 선의 끝이 닿은 데에서 나눈다 */

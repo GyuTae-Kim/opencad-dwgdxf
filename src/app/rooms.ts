@@ -44,6 +44,9 @@ const CODE = /^(?:[A-Z]{0,4}[-.]?\d+(?:[A-Z]|호실?|실|층|[号號]室?|室|[�
 const AREA_TAIL = /\s*[([]?\s*(?:(?:AREA|면적)\s*[:=]?|A\s*[:=])?\s*\d+(?:[.,]\d+)*\s*(?:㎡|m²|m2|평|py|坪|sq\.?\s?(?:m|ft)|sf)\s*[)\]]?\s*$/iu;
 
 const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const AREA_END = /(?:㎡|m²|m2|평|py|坪|sq\.?\s?(?:m|ft)|sf)\s?[)\]]?$/iu;
+/** 뒤에 붙은 넓이를 뗀다. 단위로 끝나지 않으면 볼 것이 없다: 긴 글을 글자마다 다시 훑지 않는다(807차) */
+const withoutArea = (s: string): string => (AREA_END.test(s) ? tidy(s.replace(AREA_TAIL, '')) : s);
 
 /** 방 이름으로 쓸 수 있는 글인지 */
 export function isRoomName(line: string): boolean {
@@ -102,7 +105,7 @@ export function pickName<T extends NameText>(texts: readonly T[], mid: Pt): { te
     let best: Candidate<T> | null = null;
     for (const raw of t.lines) {
       if (!isRoomName(raw)) continue;
-      const short = tidy(raw.replace(AREA_TAIL, ''));
+      const short = withoutArea(tidy(raw));
       const text = isRoomName(short) ? short : tidy(raw);
       const rank = rankOf(text, t.tag);
       if (!best || rank < best.rank) best = { t, text, rank };
@@ -236,6 +239,9 @@ export interface RoomRow {
   note?: string;
   /** 마감 물량(787차). 문과 창을 찾지 못한 줄에는 없다 */
   fin?: RoomFinish;
+  /** 면적 산출 근거에서 적은 층과 용도(807차) */
+  floor?: string;
+  use?: string;
 }
 
 /** 방 하나의 마감 물량: 걸레받이와 벽면적, 넣은 천장 높이, 뺀 폭들과 빼지 않은 폭들(도면 단위) */
@@ -266,7 +272,7 @@ export interface FinishHeights {
 export const totalOf = (rows: readonly Pick<RoomRow, 'a' | 'per'>[]): { a: number; per: number } => rows.reduce((s, r) => ({ a: s.a + r.a, per: s.per + r.per }), { a: 0, per: 0 });
 
 /** 옮기는 낱말들(표의 머리글). 도면에 넣을 때는 도면 글꼴로 그릴 수 있는 글로 */
-export const SHEET_WORDS = ['방 면적표', '순번', '이름', '면적', '둘레', '합계', '비고', '벽', '벽 아님', '끊긴 선 제외', '막은 자리', '안쪽 도형 포함', '막은 벽 끝', '벽인지 모를 두 줄 사이 포함', '벽 끝 모두 막음', '벽 끝 막지 않음', '걸레받이', '벽면적', '천장 높이', '문 높이', '창 높이', '넣은 값', '문 폭', '트인 데 폭', '창 폭', '모르는 자리 폭(빼지 않음)', '넣지 않은 안쪽 도형', '정한 값', '확실하지 않음', '문', '창문', '트인 데', '벽(빼지 않음)'];
+export const SHEET_WORDS = ['방 면적표', '순번', '이름', '면적', '둘레', '합계', '비고', '벽', '벽 아님', '끊긴 선 제외', '막은 자리', '안쪽 도형 포함', '막은 벽 끝', '벽인지 모를 두 줄 사이 포함', '벽 끝 모두 막음', '벽 끝 막지 않음', '걸레받이', '벽면적', '천장 높이', '문 높이', '창 높이', '넣은 값', '문 폭', '트인 데 폭', '창 폭', '모르는 자리 폭(빼지 않음)', '넣지 않은 안쪽 도형', '정한 값', '확실하지 않음', '문', '창문', '트인 데', '벽(빼지 않음)', '층', '용도'];
 /** 마감 물량의 합: 벽면적은 낸 방들의 것만 */
 export const finishTotal = (rows: readonly RoomRow[]): { skirt: number; wall: number; n: number; walls: number } =>
   rows.reduce((s, { fin }) => (fin ? { skirt: s.skirt + fin.skirt, wall: s.wall + (fin.wall ?? 0), n: s.n + 1, walls: s.walls + (fin.wall === null ? 0 : 1) } : s), { skirt: 0, wall: 0, n: 0, walls: 0 });
@@ -274,10 +280,16 @@ const sum = (v: readonly number[]): number => v.reduce((s, x) => s + x, 0);
 /** 비고의 열: 적을 것이 있는 줄이 하나라도 있을 때만 */
 const noteCells = (rows: readonly RoomRow[], word: (ko: string) => string): { head: string[]; of: (r?: RoomRow) => string[] } => (rows.some((r) => r.note) ? { head: [word('비고')], of: (r) => [r?.note ?? ''] } : { head: [], of: () => [] });
 
+/** 층과 용도의 열(807차): 적은 줄이 하나라도 있는 것만 */
+const useCells = (rows: readonly RoomRow[], word: (ko: string) => string): { head: string[]; of: (r?: RoomRow) => string[] } => {
+  const on = ([['층', 'floor'], ['용도', 'use']] as const).filter(([, k]) => rows.some((r) => r[k]));
+  return { head: on.map(([ko]) => word(ko)), of: (r) => on.map(([, k]) => r?.[k] ?? '') };
+};
+
 /** 사용자가 정한 자리들: 「정한 값: 문 0.9 m, 창문 1.2 m」 */
 const saidText = ({ said }: RoomFinish, word: (ko: string) => string, long: (v: number) => string): string[] => (said.length ? [`${word('정한 값')}: ${said.map((s) => `${word(CHOICES[s.as])} ${long(s.w)}`).join(', ')}`] : []);
 
-/** 도면에 넣는 표의 줄: 순번 · 이름 · 면적 · (평) · 둘레 · (걸레받이 · 천장 높이 · 벽면적) · (비고), 끝은 합계. 넣은 높이는 머리글과 합계 줄의 비고에 넣은 값이라고 적는다 */
+/** 도면에 넣는 표의 줄: 순번 · (층 · 용도) · 이름 · 면적 · (평) · 둘레 · (걸레받이 · 천장 높이 · 벽면적) · (비고), 끝은 합계. 넣은 높이는 머리글과 합계 줄의 비고에 넣은 값이라고 적는다 */
 export function tableSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: string) => string, heights?: FinishHeights): ExtractResult {
   const short = (v: number): string => ((m) => (m === null ? formatLength(v, u.draw) : `${rounded(m)} m`))(toM(v, u));
   const widths = (ko: string, v: readonly number[]): string[] => (v.length ? [`${word(ko)}: ${v.map(short).join(' + ')}`] : []);
@@ -285,7 +297,7 @@ export function tableSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: st
     const own = (r: RoomRow): string => [r.note, ...(r.fin ? [...widths('문 폭', r.fin.door), ...widths('트인 데 폭', r.fin.open), ...widths('창 폭', r.fin.window), ...widths('모르는 자리 폭(빼지 않음)', r.fin.unsure), ...saidText(r.fin, word, short), ...(r.fin.loose ? [`${word('넣지 않은 안쪽 도형')}: ${r.fin.loose}`] : []), ...(r.fin.odd ? [word('확실하지 않음')] : [])] : [])].filter(Boolean).join(' / ');
     rows = rows.map((r) => ({ ...r, note: own(r) }));
   }
-  const notes = noteCells(rows, word);
+  const [notes, uses] = [noteCells(rows, word), useCells(rows, word)];
   const [sq, len] = u.mm === null ? [u.abbr && `${u.abbr}²`, u.abbr] : ['m²', 'm'];
   const head = (ko: string, unit: string): string => word(ko) + (unit ? ` (${unit})` : '');
   const cells = (a: number, per: number): string[] => {
@@ -301,8 +313,8 @@ export function tableSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: st
   const typed = heights ? [...(heights.door && rows.some((r) => r.fin?.door.length || r.fin?.open.length) ? [`${word('문 높이')} ${short(heights.door)}`] : []), ...(heights.window && rows.some((r) => r.fin?.window.length) ? [`${word('창 높이')} ${short(heights.window)}`] : [])] : [];
   const last = typed.length && all.walls && notes.head.length ? [`${word('넣은 값')}: ${typed.join(', ')}`] : notes.of();
   return {
-    columns: [word('순번'), word('이름'), head('면적', sq), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', len), ...(heights ? [head('걸레받이', len), `${word('천장 높이')} (${[word('넣은 값'), len].filter(Boolean).join(', ')})`, head('벽면적', sq)] : []), ...notes.head],
-    rows: [...rows.map((r) => [String(r.no), r.name, ...cells(r.a, r.per), ...fin(r.fin?.skirt, r.fin?.tall, r.fin?.wall), ...notes.of(r)]), ['', word('합계'), ...cells(a, per), ...fin(all.n ? all.skirt : undefined, null, all.walls ? all.wall : null), ...last]],
+    columns: [word('순번'), ...uses.head, word('이름'), head('면적', sq), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', len), ...(heights ? [head('걸레받이', len), `${word('천장 높이')} (${[word('넣은 값'), len].filter(Boolean).join(', ')})`, head('벽면적', sq)] : []), ...notes.head],
+    rows: [...rows.map((r) => [String(r.no), ...uses.of(r), r.name, ...cells(r.a, r.per), ...fin(r.fin?.skirt, r.fin?.tall, r.fin?.wall), ...notes.of(r)]), ['', ...uses.of(), word('합계'), ...cells(a, per), ...fin(all.n ? all.skirt : undefined, null, all.walls ? all.wall : null), ...last]],
   };
 }
 
@@ -310,7 +322,7 @@ export const exact = (v: number): string => String(Number(v.toPrecision(12)));
 
 /** CSV의 줄: 도면 단위의 값과 미터의 값을 함께, 자르지 않은 수로 */
 export function csvSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: string) => string, heights?: FinishHeights): ExtractResult {
-  const notes = noteCells(rows, word);
+  const [notes, uses] = [noteCells(rows, word), useCells(rows, word)];
   const metric = u.mm !== null && u.mm !== 1000;
   const own = u.mm === 1000 ? 'm' : u.abbr;
   const head = (ko: string, unit: string): string => word(ko) + (unit ? ` (${unit})` : '');
@@ -329,8 +341,8 @@ export function csvSheet(rows: readonly RoomRow[], u: RoomUnits, word: (ko: stri
   const all = finishTotal(rows);
   const finLast = (): string[] => (heights && fins.length ? finCells({ skirt: all.skirt, wall: all.walls ? all.wall : null, tall: null, door: fins.flatMap((f) => f.door), open: fins.flatMap((f) => f.open), window: fins.flatMap((f) => f.window), unsure: fins.flatMap((f) => f.unsure), loose: sum(fins.map((f) => f.loose)), said: [], odd: fins.some((f) => f.odd) }) : finHead.map(() => ''));
   return {
-    columns: [word('순번'), word('이름'), head('면적', own && `${own}²`), ...(metric ? [head('면적', 'm²')] : []), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', own), ...(metric ? [head('둘레', 'm')] : []), ...finHead, ...notes.head],
-    rows: [...rows.map((r) => [String(r.no), r.name, ...cells(r.a, r.per), ...finCells(r.fin), ...notes.of(r)]), ['', word('합계'), ...cells(a, per), ...finLast(), ...notes.of()]],
+    columns: [word('순번'), ...uses.head, word('이름'), head('면적', own && `${own}²`), ...(metric ? [head('면적', 'm²')] : []), ...(u.mm !== null && u.pyeong ? [head('면적', '평')] : []), head('둘레', own), ...(metric ? [head('둘레', 'm')] : []), ...finHead, ...notes.head],
+    rows: [...rows.map((r) => [String(r.no), ...uses.of(r), r.name, ...cells(r.a, r.per), ...finCells(r.fin), ...notes.of(r)]), ['', ...uses.of(), word('합계'), ...cells(a, per), ...finLast(), ...notes.of()]],
   };
 }
 

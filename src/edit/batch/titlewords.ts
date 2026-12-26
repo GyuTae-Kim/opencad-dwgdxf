@@ -50,9 +50,11 @@ export function pureLabel(s: string): { role: LabelRole; rank: number; tag: stri
   const each = whole ? [whole] : parts.map(roleOf);
   if (!each.length || each.some((r) => !r)) {
     // 「도면명 DRAWING TITLE」: 한 줄에 빈칸만 두고 두 말을 적은 것. 두 글자 체계의 사이에서 가른다
-    const m = /^([^A-Za-z]+?)\s+([A-Za-z][A-Za-z\s.]*)$/.exec(s.trim());
-    const [a, b] = m ? [roleOf(m[1]!), roleOf(m[2]!)] : [null, null];
-    return a && b && a.role === b.role ? { ...a, tag: tagOf(m![1]!) } : null;
+    const t = s.trim();
+    const i = t.search(/[A-Za-z]/);
+    const [m, n] = i > 1 && /\s/.test(t[i - 1]!) && /^[A-Za-z\s.]*$/.test(t.slice(i)) ? [t.slice(0, i).trimEnd(), t.slice(i)] : ['', ''];
+    const [a, b] = m ? [roleOf(m), roleOf(n)] : [null, null];
+    return a && b && a.role === b.role ? { ...a, tag: tagOf(m) } : null;
   }
   if (new Set(each.map((r) => r!.role)).size > 1) return null;
   return { ...each[0]!, tag: tagOf(whole ? s : parts[0]!) };
@@ -65,7 +67,7 @@ export function tagOf(s: string): string {
     .replace(/[:;=*<>〈〉[\]【】()]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/\.+(?=\s|$)/g, '')
+    .replace(/\.+/g, (dots, at: number, all: string) => (/^(?:\s|$)/.test(all.slice(at + dots.length, at + dots.length + 1)) ? '' : dots))
     .replace(/([^\u0000-\u024f]) (?=[^\u0000-\u024f])/g, '$1');
   return t.toUpperCase();
 }

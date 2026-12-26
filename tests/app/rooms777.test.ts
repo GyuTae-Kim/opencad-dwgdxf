@@ -91,6 +91,13 @@ describe('합계와 줄', () => {
     expect(sheet.columns).toEqual(['순번', '이름', '면적 (m²)', '둘레 (m)']);
     expect(sheet.rows).toEqual([['1', '가', '1.00', '4.00'], ['2', '나', '1.00', '4.00'], ['3', '다', '1.00', '4.00'], ['', '합계', '3.01', '12.00']]);
   });
+  it('산출 근거에서 적은 층과 용도는 적은 줄이 있을 때만 열이 된다(807차)', () => {
+    const list = rows([['거실', 24e6, 20000], ['홀', 6e6, 10000]]).map((r, i) => (i ? r : { ...r, use: '전용' }));
+    const u = { ...MM, pyeong: false };
+    expect([tableSheet(list, u, ko).columns.slice(0, 3), tableSheet(list, u, ko).rows.map((r) => r.slice(0, 3))]).toEqual([['순번', '용도', '이름'], [['1', '전용', '거실'], ['2', '', '홀'], ['', '', '합계']]]);
+    const both = csvSheet(list.map((r) => ({ ...r, floor: '1층' })), u, ko);
+    expect([both.columns.slice(0, 4), both.rows[1]!.slice(0, 4), both.rows.map((r) => r.length)]).toEqual([['순번', '층', '용도', '이름'], ['2', '1층', '', '홀'], both.rows.map(() => both.columns.length)]);
+  });
   it('표의 평은 한국어일 때만, 단위가 없으면 도면 단위', () => {
     const one = rows([['거실', 15.12e6, 15600]]);
     expect([tableSheet(one, MM, ko).columns, tableSheet(one, MM, ko).rows[1]]).toEqual([['순번', '이름', '면적 (m²)', '면적 (평)', '둘레 (m)'], ['', '합계', '15.12', '4.57', '15.60']]);

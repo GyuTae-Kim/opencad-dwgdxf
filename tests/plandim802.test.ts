@@ -328,3 +328,50 @@ it('칸막이의 끝이 개구부와 개구부 사이의 짧은 벽을 마주 �
   };
   expect([sizes(0), sizes(Math.PI / 2)]).toEqual([['3630 5600', '3770 5600'], ['3630 5600', '3770 5600']]);
 });
+
+it('ㄷ자로 들어간 바깥 자리의 귀 옆에 창이 바짝 붙어도 그 자리를 방으로 보지 않는다(807차)', () => {
+  // 가운데가 위로 1,290 열린 평면. 왼쪽 날개의 안쪽 벽 창은 귀에서 290 떨어졌다. 전에는 창의 옆면과 위 면을 벽 끝으로 읽어 1,290 × 3,870의 방을 하나 더 쟀다
+  const d = new PlanDoc().layer('벽체');
+  d.path([3240, 8930], [3240, 9220], [0, 9220], [0, 0], [7710, 0], [7710, 9220], [4530, 9220], [4530, 5060], [3240, 5060], [3240, 7580], [3040, 7580], [3040, 4860], [4730, 4860], [4730, 9020], [7510, 9020], [7510, 200], [200, 200], [200, 9020], [3040, 9020], [3040, 8930], [3240, 8930]);
+  d.layer('창호');
+  for (const x of [3100, 3180]) d.line(x, 7580, x, 8930);
+  const { p } = plan(d, {}, [-900, -900, 8700, 10200]);
+  expect([p.view!.read.gaps.map((g) => g.kind), p.view!.read.rooms.length]).toEqual([['window'], 1]);
+});
+
+it('굽은 벽은 바깥 면의 반지름과, 벽과 창의 끝에서 끝까지의 호의 길이를 재고, 벽을 고치면 다시 맞춘다(807차)', () => {
+  const d = new PlanDoc().layer('벽체');
+  d.path([4000, 0], [0, 0], [0, 6000], [4000, 6000]);
+  d.path([4000, 200], [200, 200], [200, 5800], [4000, 5800]);
+  // 반원의 -20 ~ 10도가 창이다: 70도 · 30도 · 80도
+  const [turn, spot] = [Math.PI / 180, (r: number, a: number) => ({ x: 4000 + r * Math.cos((a * Math.PI) / 180), y: 3000 + r * Math.sin((a * Math.PI) / 180), z: 0 })];
+  const jamb = (a: number): string => d.line(spot(2800, a).x, spot(2800, a).y, spot(3000, a).x, spot(3000, a).y);
+  const arcs = [3000, 2800].map((r) => (d.arc(4000, 3000, r, 270, 340), d.arc(4000, 3000, r, 10, 90)));
+  const [, side] = [jamb(-20), jamb(10)];
+  d.layer('창호');
+  const glass = [2870, 2930].map((r) => d.arc(4000, 3000, r, 340, 370));
+  const { st, app, p, open } = plan(d, {}, [-900, -900, 8900, 6900]);
+  const told = (): string[] => dimsIn(st.doc).flatMap((x) => (x.subtype === 'ARC_DIMENSION' ? [`호 ${Math.round(x.measurement)}`] : (x.dimType & 7) === 4 ? [`반지름 ${Math.round(x.measurement)}`] : [])).sort();
+  const at = (...list: number[]): string[] => [...list.map((a) => `호 ${Math.round(a * turn * 3000)}`), '반지름 3000'].sort();
+  p.put(ctx());
+  // 창으로 끊긴 벽의 안쪽도 방이다
+  expect([told(), p.pending, p.view!.read.rooms.length]).toEqual([at(70, 30, 80, 180), { add: 0, drop: 0, text: 0 }, 1]);
+  // 창을 10도 넓힌다: 창과 그 옆 벽의 둘만 바뀐다
+  const now = (h: string): object => st.doc.entityIndex.get(h)!;
+  commitResults(app, ctx(), [{ replace: [...arcs.map((h) => ({ ...now(h), startAngle: 20 * turn })), ...glass.map((h) => ({ ...now(h), endAngle: 380 * turn })), { ...now(side), start: spot(2800, 20), end: spot(3000, 20) }] as never }], 'EDIT', { quiet: true });
+  const next = open();
+  expect([next.pending, latePlanDims(app, st)]).toEqual([{ add: 2, drop: 2, text: 0 }, 2]);
+  next.put(ctx());
+  expect([told(), next.pending]).toEqual([at(70, 40, 70, 180), { add: 0, drop: 0, text: 0 }]);
+  // 사람이 글을 고친 것은 그대로 두고 겹쳐 넣지 않는다. 끄면 넣지도 빼지도 않는다
+  const radius = dimsIn(st.doc).find((x) => (x.dimType & 7) === 4 && !x.subtype)!;
+  commitResults(app, ctx(), [{ replace: [{ ...radius, text: 'R 확인' }] as never }], 'EDIT', { quiet: true });
+  const kept = open();
+  expect([kept.pending, kept.view!.hands]).toEqual([{ add: 0, drop: 0, text: 0 }, 1]);
+  // 옆에 그린 다른 평면을 잴 때 이 평면의 굽은 벽 치수를 빼자고 하지 않는다
+  const aside = new PlanDims(app, st, [20000, -900, 29000, 7000]);
+  commitResults(app, ctx(), [{ add: [0, 200].flatMap((k) => [[k, k, 6000 - k, k], [6000 - k, k, 6000 - k, 6000 - k], [6000 - k, 6000 - k, k, 6000 - k], [k, 6000 - k, k, k]].map(([x0, y0, x1, y1]) => ({ ...now(side), handle: '', start: { x: 21000 + x0!, y: y0!, z: 0 }, end: { x: 21000 + x1!, y: y1!, z: 0 } }))) as never }], 'COPY', { quiet: true });
+  expect([aside.load(), aside.pending.drop, aside.view!.marked]).toEqual([true, 0, 0]);
+  kept.toggle('round', false);
+  expect(kept.pending).toEqual({ add: 0, drop: 0, text: 0 });
+});

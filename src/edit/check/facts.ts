@@ -30,6 +30,7 @@ import { type Affine, affMul } from '../geom/math';
 import { entityBounds } from '../geom/query';
 import { isShown } from '../nested';
 import { isLayoutBlock } from '../session';
+import { oneLine } from '../util/oneline';
 import { insideViewport, vpScale } from '../viewtools/vpsync';
 import { placeBox, placementMatrix } from '../viewtools/xcompare';
 import { type Actual, judge } from './dimtext';
@@ -260,7 +261,7 @@ export function readFacts(doc: CadDocument, draw?: Draw, maps?: readonly TitleMa
     if (verdict !== 'off') return;
     const at = spot();
     const fix = dimRemedy(doc, d, a!);
-    facts.dims.push({ ...at, real: a!.text(written), written: written.replace(/\s*\n\s*/g, ' ').trim(), at: d.handle, on: d.layer, fix: 'hold' in fix && fix.hold === 'paper' && vps.length ? bothWrong(d, at.space) : fix });
+    facts.dims.push({ ...at, real: a!.text(written), written: oneLine(written).trim(), at: d.handle, on: d.layer, fix: 'hold' in fix && fix.hold === 'paper' && vps.length ? bothWrong(d, at.space) : fix });
   };
   for (const space of spaces) for (const e of shown.get(space)!) if (e.type === 'DIMENSION') readDim(e, views.get(space) ?? [], () => spotOf(space, [e]));
   for (const [key, home] of homes) {

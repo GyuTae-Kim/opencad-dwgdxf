@@ -225,7 +225,7 @@ const FIELDS: Record<string, number> = {
   // 801차 아홉: 배치 한꺼번에 만들기의 고르기 일곱과 글 칸을 만드는 함수와 네모 — 모두 보이는 label이 감싸거나 aria-label이 있다
   'app/layoutset-ui.ts': 9,
   // 800차: 두 말 도면 — 파일 고르기 셋은 숨긴 칸이고, 나머지는 label이나 aria-labelledby · aria-label로 이름이 있다
-  'app/wordset-ui.ts': 10, // 801차 +1: 원문을 자리마다 나누는 칸(보이는 label)
+  'app/wordset-ui.ts': 11, // 807차 +1: 용어집 파일을 고르는 숨은 칸(「용어집 들이기…」가 부른다). 801차 +1: 원문을 자리마다 나누는 칸(보이는 label)
   'app/titleset-ui.ts': 12,
   // 796차 둘: 칸 고르기(보이는 label), 그 칸의 글 고르기(aria-label = 칸의 이름)
   'app/titlepick-ui.ts': 2,
@@ -350,12 +350,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(277줄·73파일)와 placeholder 자리(39줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(278줄·73파일)와 placeholder 자리(39줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(277);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(278);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(39);

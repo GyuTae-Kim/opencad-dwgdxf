@@ -51,7 +51,7 @@ export const unmark = (s: string): string => s.replace(/[\u2066\u2068\u2069]/g, 
  * 단어 이음·보이지 않는 연산자·BOM을 빼고 끝 빈칸을 뗀다. 이름 끝에 U+200B·빈칸이 붙은 SHX 글꼴·펜 표·AutoLISP를 도면으로 엔진에 넘겨 열지 못했다(NC 329차 꼴).
  * 판정에만 쓴다 — 문서 이름·최근 문서·저장 이름·보이는 글은 원문 그대로
  */
-export const kindName = (name: string): string => name.replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').replace(/\s+$/, '');
+export const kindName = (name: string): string => name.replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').trimEnd();
 
 /**
  * 화면에서 고른 이름을 붙여 넣은 글의 가장자리 가둠 글자를 뗀다(451차 — SKP 343차 꼴): 450차가 오른쪽 글자·방향 글자 이름을 화면에 가둬(기록 줄·알림 — isolateText의

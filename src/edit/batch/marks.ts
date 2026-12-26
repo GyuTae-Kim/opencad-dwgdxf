@@ -110,6 +110,9 @@ export function brokenMarks(source: string, text: string): string[] {
 /** 표시를 뺀 글 */
 export const unmarked = (s: string): string => s.replace(TOKEN, '');
 
+/** 띄어쓰기 · 대소문자 · 전각과 반각 · 이음표만 다르면 같은 열쇠: 표기가 갈린 글을 찾는다(807차). 수 사이의 부호(1/2 · 1:100)는 뜻이 다르다 */
+export const looseKey = (marked: string): string => unmarked(marked).normalize('NFKC').toUpperCase().replace(/\s+/g, '').replace(/[\p{P}\p{S}]+/gu, (m, at: number, all: string) => (/\d/.test(all[at - 1] ?? '') && /\d/.test(all[at + m.length] ?? '') ? m : ''));
+
 export type InsertHow = 'replace' | 'below' | 'beside';
 export interface BuildOptions {
   how: InsertHow;
@@ -205,11 +208,13 @@ export function codeLike(marked: string): boolean {
   return s.split(/[\s,/~+@()]+/).every((w) => !w || !/\p{L}/u.test(w) || /^(?:mm|cm|m|kg|kN|MPa|EA|THK|TYP|SS|GL|FL|EL|CL|No|x)\.?$/i.test(w) || (/\d/.test(w) && !/\p{L}{4}/u.test(w)) || /^[A-Z]{1,2}$/.test(w));
 }
 
-export type Tongue = 'ko' | 'en' | 'ja' | 'zh';
+/** 옮길 말. same = 다른 말로 옮기지 않고 표기만 고친다(807차) */
+export type Tongue = 'ko' | 'en' | 'ja' | 'zh' | 'same';
 const [HANGUL, KANA] = [/\p{Script=Hangul}/u, /[\p{Script=Hiragana}\p{Script=Katakana}]/u];
 /** 그 말로 옮길 글인지: 이미 그 말로만 적은 글은 뺀다. 한자만 적은 글은 일본어인지 중국어인지 몰라 그 두 말로 옮길 때도 둔다 */
 export function wantsWords(marked: string, to: Tongue): boolean {
   if (codeLike(marked)) return false;
+  if (to === 'same') return true;
   const s = unmarked(marked);
   if (to === 'en') return /[^\p{Script=Latin}\P{L}]/u.test(s);
   if (to === 'ko') return !HANGUL.test(s) || KANA.test(s);

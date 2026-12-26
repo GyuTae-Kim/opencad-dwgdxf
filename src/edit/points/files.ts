@@ -39,11 +39,11 @@ const NAMES: readonly [Col, RegExp][] = [
   ['D', /^(?:d|desc(?:ription)?\.?|설명|비고|코드|code|remarks?|note|beschreibung|bemerkung|说明|備考|备注)$/i],
 ];
 /** 머리글의 칸에서 단위와 꾸밈을 뗀 것: 「N (m)」 → N */
-const bare = (s: string): string => s.normalize('NFKC').replace(/[([].*?[)\]]/g, '').replace(/\s+/g, '').replace(/[:：]$/, '');
+const bare = (s: string): string => s.normalize('NFKC').replace(/[([][^)\]\r\n\u2028\u2029]*[)\]]?/g, (m) => (/^[)\]]$/.test(m.at(-1)!) ? '' : m)).replace(/\s+/g, '').replace(/[:：]$/, '');
 const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 /** 수. 천 단위 쉼표와 뒤에 붙은 단위를 봐준다. comma = 쉼표가 소수점인 파일. 읽지 못하면 null */
 export function readNumber(s: string, comma = false): number | null {
-  const t = s.normalize('NFKC').trim().replace(/^'/, '').replace(/\s*(?:m|mm|cm)$/i, '');
+  const t = s.normalize('NFKC').trim().replace(/^'/, '').replace(/(?:m|mm|cm)$/i, '').trimEnd();
   const v = !comma && GROUPED.test(t) ? t.replace(/,/g, '') : /^[+-]?\d+,\d+$/.test(t) ? t.replace(',', '.') : t;
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Number(v) : null;
 }
