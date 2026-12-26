@@ -25,6 +25,8 @@ export interface RowMark extends Lay {
   back: boolean;
   /** 이 층과 구역의 첫 번호: 첫 구획을 지운 뒤에도 거기서부터 다시 매긴다 */
   start: number;
+  /** 굽은 줄이면 도는 가운데까지의 거리(왼쪽이면 +). 곧으면 0(811차) */
+  bend: number;
   /** 채울 때 두른 객체의 핸들. 선을 따라 놓은 것이면 빈 글 */
   area: string;
 }
@@ -38,7 +40,7 @@ export const isParkMark = (e: Entity | undefined): e is InsertEntity => e?.type 
 export function parkMark(m: BayMark): XData {
   return {
     app: PARK_APP,
-    items: [...[m.row, m.kind.name.slice(0, 120), m.auto.slice(0, 120)].map((value) => ({ code: 1000, value })), ...[m.kind.w, m.kind.l, m.angle, m.long, m.x, m.aisle, m.clear, m.start].map((value) => ({ code: 1040, value })), ...(m.area ? [{ code: 1005, value: m.area }] : []), ...[m.seq, m.side, m.lean, m.back ? 1 : 0, m.i, m.n].map((value) => ({ code: 1070, value }))],
+    items: [...[m.row, m.kind.name.slice(0, 120), m.auto.slice(0, 120)].map((value) => ({ code: 1000, value })), ...[m.kind.w, m.kind.l, m.angle, m.long, m.x, m.aisle, m.clear, m.start, m.bend].map((value) => ({ code: 1040, value })), ...(m.area ? [{ code: 1005, value: m.area }] : []), ...[m.seq, m.side, m.lean, m.back ? 1 : 0, m.i, m.n].map((value) => ({ code: 1070, value }))],
   };
 }
 export function readParkMark(e: Entity): BayMark | null {
@@ -50,8 +52,9 @@ export function readParkMark(e: Entity): BayMark | null {
   if (words.length < 3 || reals.length < 8 || ints.length < 6 || ![...reals, ...ints].every(Number.isFinite)) return null;
   const [row, name, auto] = words as [string, string, string];
   const [w, l, angle, long, x, aisle, clear, start] = reals as [number, number, number, number, number, number, number, number];
+  const bend = reals[8] ?? 0;
   if (!(w > 0) || !(l > 0) || !(long > 0)) return null;
-  return { row, auto, kind: { name, w, l }, angle, long, x, aisle, clear, start, seq: ints[0]!, side: ints[1]! < 0 ? -1 : 1, lean: ints[2]! < 0 ? -1 : 1, back: !!ints[3], i: ints[4]!, n: ints[5]!, area: String(items.find((i) => i.code === 1005)?.value ?? '') };
+  return { row, auto, kind: { name, w, l }, angle, long, x, aisle, clear, start, bend, seq: ints[0]!, side: ints[1]! < 0 ? -1 : 1, lean: ints[2]! < 0 ? -1 : 1, back: !!ints[3], i: ints[4]!, n: ints[5]!, area: String(items.find((i) => i.code === 1005)?.value ?? '') };
 }
 /** 구획의 속성 하나의 글. 없으면 빈 글 */
 export const attrOf = (e: InsertEntity, tag: string): string => e.attribs.find((a) => a.tag.toUpperCase() === tag)?.text ?? '';

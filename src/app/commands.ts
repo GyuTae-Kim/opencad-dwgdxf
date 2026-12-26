@@ -541,6 +541,12 @@ export function registerCommands(app: App): void {
     title: '주차 구획',
     run: async (ctx, arg) => (await import('./parking-ui')).parking(app, ctx, arg),
   });
+  // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
+  app.register({
+    name: 'STAIR',
+    title: '계단',
+    run: async (ctx, arg) => (await import('./stairs-ui')).stairs(app, ctx, arg),
+  });
   // 측량한 점에서 지반(삼각망) · 등고선 · 종단과 횡단 · 깎기와 쌓기의 양(805차). AutoCAD에 없는 명령이다(Civil 3D의 지표면이 하는 일이다)
   app.register({
     name: 'TERRAIN',

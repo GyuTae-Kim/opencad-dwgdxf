@@ -22,6 +22,8 @@ export interface Put {
   list: { x: number; s: Shape }[];
   /** 두른 자리를 채운 것이면 그 객체의 핸들 */
   area?: string;
+  /** 굽은 줄이면 도는 가운데까지의 거리(bend.ts — 811차) */
+  bend?: number;
 }
 export interface Rules extends Lay {
   aisle: number;
@@ -171,7 +173,7 @@ export async function fillArea(area: Area, base: Kind, kinds: (i: number) => Kin
       }
   }
   if (!best || !best.n) return { rows: [], missed: [], tried, turn: turns[0]!.turn };
-  return { rows: best.plate.lay(best.y, best.way, kinds), missed: best.plate.missed(best.y, best.way), tried, turn: best.plate.turn };
+  return { rows: best.plate.lay(best.y, best.way, kinds), missed: best.plate.missed(best.y, best.way, kinds), tried, turn: best.plate.turn };
 }
 
 /** 한 방향으로 돌려 놓은 자리 */
@@ -264,10 +266,14 @@ class Plate {
   }
   /**
    * 놓을 줄들. 줄은 모두 한 간격으로 움직이므로, 다른 줄의 수를 따라가느라 바깥의 줄이 벽에서 조금 떠 있기도 한다.
-   * 뒤가 빈 만큼, 수가 줄지 않는 한 자리의 귀가 있는 데까지 물러나 벽에 붙는다. 차로는 그만큼 넓어질 뿐이다
+   * 뒤가 빈 만큼, 수가 줄지 않는 한 자리의 귀가 있는 데까지 물러나 벽에 붙는다. 차로는 그만큼 넓어질 뿐이다. 수는 놓을 종류들로 센다(811차): 넓은 것을 섞으면 첫 종류로 센 수와 다르다
    */
-  private settled(y: number, way: Side): { band: Band; cut: boolean; n: number }[] {
+  private settled(y: number, way: Side, kinds: (i: number) => Kind): { band: Band; cut: boolean; n: number }[] {
     const plan = this.plan(y, way);
+    const count = (band: Band, cut: boolean, from: number): number => pack(this.x0, this.x1, { shape: shaper((i) => kinds(from + i), this.rules, band.side), blocked: (s) => this.blocked(band, s, cut) }, this.rules.back).length;
+    let from = 0;
+    /** 앞의 줄들까지 놓은 수와, 이 줄의 수 */
+    const own = plan.map((r) => ((n) => ((from += n), { from: from - n, n }))(count(r.band, r.cut, from)));
     const levels = this.rings.flat().map((p) => p.y);
     const moved = new Map<number, number>();
     /** 그 줄의 뒤에 빈 만큼: 등을 맞댄 짝이 없으면 그 깊이만큼, 한 줄씩이면 뒤의 줄이 물러난 만큼 */
@@ -282,18 +288,19 @@ class Plate {
     const order = plan.map((_, i) => i);
     if (way < 0 && !this.rules.double) order.reverse();
     for (const i of order) {
-      const { band, cut, n } = plan[i]!;
+      const { band, cut } = plan[i]!;
+      const { from: at0, n } = own[i]!;
       const most = spare(band);
       // 귀까지 가지 못하면 뒤의 줄의 차로가 끝나는 데까지
       const to = [...levels, ...(most > 1e-6 && most < this.deep ? [band.y - band.side * most] : [])].filter((v) => (band.y - v) * band.side > 1e-6 && (band.y - v) * band.side <= most + 1e-6).sort((a, b) => (a - b) * band.side);
-      const at = to.find((v) => this.row({ y: v, side: band.side }, cut) >= n) ?? band.y;
+      const at = to.find((v) => count({ y: v, side: band.side }, cut, at0) >= n) ?? band.y;
       moved.set(i, (band.y - at) * band.side);
     }
     return plan.map((r, i) => ({ ...r, band: { y: r.band.y - r.band.side * moved.get(i)!, side: r.band.side } }));
   }
   /** 놓은 줄들에서, 걸리는 것이 없었다면 놓였을 자리 가운데 걸린 것 */
-  missed(y: number, way: Side): Vec2[] {
-    return this.settled(y, way).flatMap(({ band, cut }) => {
+  missed(y: number, way: Side, kinds: (i: number) => Kind): Vec2[] {
+    return this.settled(y, way, kinds).flatMap(({ band, cut }) => {
       const s = this.shapes[band.side];
       const real = this.blocked(band, s, cut);
       const m = middle(raise(s.pts, band.y, band.side));
@@ -304,7 +311,7 @@ class Plate {
   lay(y: number, way: Side, kinds: (i: number) => Kind): Put[] {
     const out: Put[] = [];
     let n = 0;
-    for (const { band, cut } of this.settled(y, way)) {
+    for (const { band, cut } of this.settled(y, way, kinds)) {
       const shape = shaper((i) => kinds(n + i), this.rules, band.side);
       const list = pack(this.x0, this.x1, { shape, blocked: (s) => this.blocked(band, s, cut) }, this.rules.back);
       n += list.length;

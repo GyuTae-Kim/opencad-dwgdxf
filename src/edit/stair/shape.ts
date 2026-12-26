@@ -1,0 +1,318 @@
+/**
+ * 계단의 셈(STAIR — 811차). 화면과 도면을 모르고 mm로만 본다. 순정 AutoCAD에는 계단 명령이 없다. 갈래는 AutoCAD Architecture의 계단(층고와 챌판 수에서 높이를 셈하고, 자르는 높이에 가장 가까운 디딤판의
+ * 가운데를 자름 — 도움말)을 보고 정했고, 나머지 규칙은 모두 정한 것이다
+ *  - 챌판은 층고를 꼭 채운다: 높이는 층고 ÷ 챌판 수 그대로이고 반올림하지 않는다. 수는 넣은 가장 높은 값을 넘지 않는 가장 적은 것
+ *  - 디딤판은 구간마다 챌판보다 하나 적다. 마지막 챌판을 오르면 참이나 위층의 바닥이다
+ *  - 디딤판의 너비는 코끝에서 코끝까지다(코는 들지 않는다). 걸음의 식 2 × 챌판 + 디딤판도 이 너비로 셈한다. 참의 길이도 코끝의 선에서 잰다: 평면에 보이는 선이다
+ *  - 계단판의 두께는 기운 아랫면에 직각으로 잰다. 머리 위의 높이는 코끝에서 바로 위의 아랫면까지 세로로 잰다
+ *  - 넣은 값과만 견준다. 어느 법에 맞는지는 모른다
+ */
+import type { Vec2 } from '../../core/model';
+
+/** 곧은 것 · 가운데 참이 있는 곧은 것 · 참에서 꺾는 ㄱ자 · 되돌아오는 ㄷ자 */
+export type Form = 'one' | 'two' | 'ell' | 'you';
+export const FORMS: readonly Form[] = ['one', 'two', 'ell', 'you'];
+
+export interface StairSpec {
+  /** 층고 · 폭 */
+  rise: number;
+  width: number;
+  /** 챌판의 가장 높은 값, 디딤판의 가장 좁은 값 */
+  maxRiser: number;
+  minTread: number;
+  /** 사람이 정한 챌판의 수와 디딤판의 너비. 0이면 셈한다 */
+  risers: number;
+  tread: number;
+  form: Form;
+  /** 첫 구간의 챌판 수. 0이면 반 */
+  first: number;
+  /** 참의 길이, ㄷ자의 두 구간 사이 */
+  landing: number;
+  gap: number;
+  /** 꺾는 쪽: 1 왼쪽, -1 오른쪽. 난간도 그쪽에 놓인다 */
+  hand: 1 | -1;
+  nosing: number;
+  /** 계단판과 참의 두께, 층 바닥의 두께 */
+  waist: number;
+  slab: number;
+  /** 난간의 높이(코끝에서). 0이면 그리지 않는다 */
+  rail: number;
+  /** 오르는 층의 수: 같은 계단이 위로 이어진다 */
+  floors: number;
+  /** 맨 위층의 바닥이 첫 구간 위로 덮은 길이(첫 코끝의 선에서) */
+  cover: number;
+  /** 머리 위에 비워 둘 높이. 0이면 견주지 않는다 */
+  head: number;
+  /** 평면을 자르는 높이 */
+  cutAt: number;
+  /** 단면에서 자르는 구간(ㄷ자) */
+  cutRun: 1 | 2;
+  /** 걸음(2 × 챌판 + 디딤판)의 범위 */
+  paceLow: number;
+  paceHigh: number;
+  /** 찍은 자리에 맞춰 넣은 것이면 그 자리의 길이와 폭. 아니면 0: 값을 고친 뒤 넘치는지 본다 */
+  roomLong: number;
+  roomWide: number;
+}
+export const FIRST_STAIR: StairSpec = { rise: 3000, width: 1200, maxRiser: 180, minTread: 260, risers: 0, tread: 0, form: 'you', first: 0, landing: 1200, gap: 100, hand: 1, nosing: 0, waist: 150, slab: 200, rail: 900, floors: 1, cover: 0, head: 2100, cutAt: 1200, cutRun: 1, paceLow: 580, paceHigh: 650, roomLong: 0, roomWide: 0 };
+
+/** 곧게 오르는 구간 하나. 구간의 좌표: u는 오르는 쪽으로 첫 챌판에서부터, v는 바깥(0)에서 꺾는 쪽(폭)으로 */
+export interface Run {
+  /** 챌판의 수와, 이 구간 앞까지 오른 챌판의 수 */
+  n: number;
+  below: number;
+  /** u = v = 0인 자리와 두 방향(평면의 좌표) */
+  at: Vec2;
+  u: Vec2;
+  v: Vec2;
+  /** 첫 챌판에서 마지막 챌판까지 */
+  long: number;
+}
+export interface Stair {
+  spec: StairSpec;
+  /** 챌판의 수와 높이, 디딤판의 너비 */
+  n: number;
+  h: number;
+  g: number;
+  runs: Run[];
+  /** 참의 네 귀(평면의 좌표). 곧은 것에는 없다 */
+  landing: Vec2[] | null;
+  /** 참을 지나는 길이(가운데 선) */
+  cross: number;
+  /** 평면에서 차지하는 네모: 첫 챌판의 앞면이 x = 0이고 첫 코끝은 -nosing이다 */
+  size: { x0: number; x1: number; y0: number; y1: number };
+  /** 기운 각(라디안)과, 계단판의 세로 두께 */
+  slope: number;
+  thick: number;
+}
+
+/** 넣은 가장 높은 값을 넘지 않는 가장 적은 챌판의 수. 꺾이는 것은 구간마다 둘부터 */
+export const leastRisers = ({ rise, maxRiser, form }: Pick<StairSpec, 'rise' | 'maxRiser' | 'form'>): number => Math.max(form === 'one' ? 2 : 4, Math.ceil(rise / maxRiser - 1e-9));
+
+export function stairOf(spec: StairSpec): Stair {
+  const { rise, width: w, form, landing, gap, hand, nosing } = spec;
+  const n = Math.max(form === 'one' ? 2 : 4, Math.floor(spec.risers) || leastRisers(spec));
+  const [h, g] = [rise / n, spec.tread || spec.minTread];
+  const n1 = form === 'one' ? n : Math.min(n - 2, Math.max(2, Math.floor(spec.first) || Math.ceil(n / 2)));
+  const n2 = n - n1;
+  const x1 = (n1 - 1) * g;
+  /** 참의 가장자리: 첫 구간의 마지막 코끝 */
+  const edge = x1 - nosing;
+  // 오른쪽으로 꺾는 것은 왼쪽 것을 거울에 비춘 것이다
+  const p = (x: number, y: number): Vec2 => ({ x, y: y * hand || 0 });
+  const run = (count: number, below: number, at: Vec2, u: Vec2, v: Vec2): Run => ({ n: count, below, at, u, v, long: (count - 1) * g });
+  const runs = [run(n1, 0, p(0, 0), { x: 1, y: 0 }, p(0, 1))];
+  let area: Vec2[] | null = null;
+  let [cross, deep] = [0, 0];
+  if (form === 'two') {
+    area = [p(edge, 0), p(edge + landing, 0), p(edge + landing, w), p(edge, w)];
+    cross = landing;
+    runs.push(run(n2, n1, p(x1 + landing, 0), { x: 1, y: 0 }, p(0, 1)));
+  } else if (form === 'ell') {
+    // 참은 두 구간의 폭이 다 드는 네모다
+    deep = Math.max(landing, w);
+    area = [p(edge, 0), p(edge + deep, 0), p(edge + deep, deep), p(edge, deep)];
+    cross = 2 * deep - w;
+    runs.push(run(n2, n1, p(edge + deep, deep + nosing), p(0, 1), { x: -1, y: 0 }));
+  } else if (form === 'you') {
+    area = [p(edge, 0), p(edge + landing, 0), p(edge + landing, 2 * w + gap), p(edge, 2 * w + gap)];
+    cross = landing;
+    // 두 구간의 코끝의 선이 한 줄에 놓인다
+    runs.push(run(n2, n1, p(edge - nosing, 2 * w + gap), { x: -1, y: 0 }, p(0, -1)));
+  }
+  const all = [...(area ?? []), ...runs.flatMap((r) => [-nosing, r.long - nosing].flatMap((u) => [0, w].map((v) => onRun(r, u, v))))];
+  const size = all.reduce((b, q) => ({ x0: Math.min(b.x0, q.x), x1: Math.max(b.x1, q.x), y0: Math.min(b.y0, q.y), y1: Math.max(b.y1, q.y) }), { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+  const slope = Math.atan2(h, g);
+  return { spec, n, h, g, runs, landing: area, cross, size, slope, thick: spec.waist / Math.cos(slope) };
+}
+export const onRun = ({ at, u, v }: Run, a: number, b: number): Vec2 => ({ x: at.x + u.x * a + v.x * b, y: at.y + u.y * a + v.y * b });
+/** 디딤판의 수: 구간마다 챌판보다 하나 적다 */
+export const treadsOf = (s: Stair): number => s.runs.reduce((n, r) => n + r.n - 1, 0);
+/** 걸음의 식 */
+export const paceOf = ({ h, g }: Stair): number => 2 * h + g;
+
+/** 넣은 값과 어긋난 것 */
+export type Fault = 'riser' | 'tread' | 'pace' | 'head' | 'landing' | 'room';
+/** 찍은 자리를 넘친 길이. 자리를 모르거나 들면 0 */
+export const overRoom = ({ spec, size }: Stair): number => (spec.roomLong > 0 && spec.roomWide > 0 ? Math.max(0, size.x1 - size.x0 - spec.roomLong, size.y1 - size.y0 - spec.roomWide) : 0);
+export function faultsOf(s: Stair, head = headroom(s)): Fault[] {
+  const { spec, h, g } = s;
+  const pace = paceOf(s);
+  return [
+    ...(h > spec.maxRiser + 1e-6 ? (['riser'] as const) : []),
+    ...(g < spec.minTread - 1e-6 ? (['tread'] as const) : []),
+    ...(pace < spec.paceLow - 1e-6 || pace > spec.paceHigh + 1e-6 ? (['pace'] as const) : []),
+    ...(spec.head > 0 && head && head.d < spec.head - 1e-6 ? (['head'] as const) : []),
+    ...(overRoom(s) > 0.5 ? (['room'] as const) : []),
+    // ㄱ자의 참은 폭보다 짧을 수 없어 폭으로 보았다
+    ...(spec.form === 'ell' && spec.landing < spec.width ? (['landing'] as const) : []),
+  ];
+}
+
+// --- 옆에서 본 꼴 ----------------------------------------------------------------------
+
+/**
+ * 한 줄(ㄷ자는 구간마다 한 줄, 나머지는 펼쳐서 한 줄)의 한 층을 옆에서 본 윗면과 아랫면. s는 가로, z는 이 층의 바닥에서. 둘 다 오르는 차례이고, ㄷ자의 둘째 줄은 s가 줄어든다
+ * floor = 맨 아래층: 바닥이 계단 밑으로 이어져 계단판의 아랫면이 바닥에서 끝난다
+ */
+export interface Lane {
+  top: Vec2[];
+  under: Vec2[];
+  /** 코끝들: 난간과 머리 위를 재는 자리 */
+  tips: Vec2[];
+}
+/** 바닥이 계단 밖으로 이어져 보이는 길이 */
+export const stub = ({ spec }: Stair): number => Math.max(600, 0.75 * spec.width);
+/** 맨 위층의 바닥이 첫 구간 위에서 끝나는 자리(첫 챌판에서 잰 것). 덮지 않으면 첫 코끝의 선이다. 첫 구간을 넘지 않는다 */
+export const coverOf = ({ spec, runs }: Stair): number => Math.min(spec.cover, runs[0]!.long) - spec.nosing;
+/** ㄷ자의 둘째 구간의 첫 챌판과 마지막 챌판의 가로 자리 */
+const second = ({ runs }: Stair): [number, number] => ((r) => [r.at.x, r.at.x - r.long])(runs[1]!);
+/** 옆에서 본 가로의 두 끝: 바닥의 끝까지 */
+export function sideSpan(s: Stair): [number, number] {
+  const { spec, runs, cross } = s;
+  const [a, b] = [runs[0]!.long, runs[1]?.long ?? 0];
+  return spec.form === 'you' ? [Math.min(0, second(s)[1]) - stub(s), a - spec.nosing + spec.landing] : [-stub(s), a + cross + b + stub(s)];
+}
+export function laneOf(s: Stair, which: 1 | 2, floor: boolean): Lane {
+  const { spec, h, g, runs, cross, thick } = s;
+  const { nosing, waist, slab, rise, form } = spec;
+  const [left, right] = sideSpan(s);
+  const [a, b] = [runs[0]!, runs[1]];
+  const k = h / g;
+  const top: Vec2[] = [];
+  const under: Vec2[] = [];
+  const tips: Vec2[] = [];
+  const put = (l: Vec2[], x: number, y: number): void => void ((q) => (q && Math.abs(q.x - x) < 1e-9 && Math.abs(q.y - y) < 1e-9) || l.push({ x, y }))(l.at(-1));
+  /** 구간 하나: 첫 챌판의 자리 x0, 오르는 쪽 d(1 · -1). z0 = 그 구간이 서는 바닥의 높이와 그 바닥의 두께(null이면 땅), z1 쪽도 */
+  const climb = (r: Run, x0: number, d: 1 | -1, low: number | null, high: number, end: number): void => {
+    const z0 = r.below * h;
+    for (let i = 1; i <= r.n; i++) {
+      const x = x0 + d * (i - 1) * g;
+      put(top, x, z0 + (i - 1) * h);
+      put(top, x - d * nosing, z0 + i * h);
+      tips.push({ x: x - d * nosing, y: z0 + i * h });
+    }
+    // 아랫면: 안쪽 귀들을 이은 선에서 직각으로 두께만큼 내린 선. u = 첫 챌판에서 잰 길이
+    const soffit = (u: number): number => z0 + k * u - thick;
+    if (low === null) put(under, x0 + d * (thick / k), z0);
+    else {
+      const u = (thick - low) / k;
+      // 바닥이 계단판보다 두꺼우면 바닥의 옆면이 드러난다
+      if (u < 0) (put(under, x0, z0 - low), put(under, x0, soffit(0)));
+      else put(under, x0 + d * u, z0 - low);
+    }
+    const [z1, last] = [z0 + r.n * h, r.long];
+    const u = (r.n * h - high + thick) / k;
+    if (u < last) (put(under, x0 + d * last, soffit(last)), put(under, x0 + d * last, z1 - high));
+    else if (u > end) (put(under, x0 + d * end, soffit(end)), put(under, x0 + d * end, z1 - high));
+    else put(under, x0 + d * u, z1 - high);
+  };
+  const x1 = a.long;
+  if (which === 1) {
+    put(top, left, 0);
+    if (!floor) put(under, left, -slab);
+    climb(a, 0, 1, floor ? null : slab, b ? waist : slab, form === 'you' ? right : b ? Infinity : right);
+    if (b && form !== 'you') climb(b, x1 + cross, 1, waist, slab, right - x1 - cross);
+    put(top, right, b && form === 'you' ? b.below * h : rise);
+    put(under, right, b && form === 'you' ? b.below * h - waist : rise - slab);
+  } else if (b) {
+    put(top, right, b.below * h);
+    put(under, right, b.below * h - waist);
+    climb(b, second(s)[0], -1, waist, slab, second(s)[0] - left);
+    put(top, left, rise);
+    put(under, left, rise - slab);
+  }
+  return { top, under, tips };
+}
+
+/** 머리 위의 가장 낮은 데. d = 세로로 잰 높이, x · z = 옆에서 본 자리(맨 아래층의 바닥에서), lane = ㄷ자의 줄 */
+export interface Head {
+  d: number;
+  x: number;
+  z: number;
+  lane: 1 | 2;
+  /** 위에 있는 것: 같은 계단의 위층, 또는 맨 위층의 바닥 */
+  by: 'stair' | 'slab';
+}
+const EPS = 1e-6;
+/** 꺾은선이 그 자리에서 갖는 값들(세로로 선 데서는 둘 넘게) */
+function valuesAt(line: readonly Vec2[], x: number): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const [p, q] = [line[i - 1]!, line[i]!];
+    if (Math.min(p.x, q.x) > x || Math.max(p.x, q.x) < x) continue;
+    if (p.x === q.x) out.push(p.y, q.y);
+    else out.push(p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x));
+  }
+  return out;
+}
+/** 코끝과 위의 아랫면이 꺾이는 자리마다 잰다: 둘 다 곧은 토막이라 가장 낮은 데가 거기에 있다. 바닥 위(계단 밖)는 보지 않는다 */
+export function headroom(s: Stair): Head | null {
+  const { spec } = s;
+  const { rise, floors, slab, form, nosing } = spec;
+  const cover = coverOf(s);
+  let best: Head | null = null;
+  const look = (x: number, z: number, over: number, lane: 1 | 2, by: Head['by']): void => {
+    const d = over - z;
+    if (!best || d < best.d - 1e-9) best = { d, x, z, lane, by };
+  };
+  for (const lane of (form === 'you' ? [1, 2] : [1]) as (1 | 2)[]) {
+    const { top } = laneOf(s, lane, false);
+    // 걷는 데: 첫 코끝에서 마지막 챌판까지
+    const [from, to] = lane === 1 ? [-nosing, form === 'you' ? sideSpan(s)[1] : sideSpan(s)[1] - stub(s)] : [second(s)[1], sideSpan(s)[1]];
+    /** 꺾이는 자리의 바로 앞과 바로 뒤에서: 세로로 선 데의 두 쪽을 섞지 않는다 */
+    const beside = (xs: readonly number[]): number[] => xs.flatMap((x) => [x - EPS, x + EPS]).filter((x) => x > from && x < to);
+    if (floors > 1) {
+      const { under } = laneOf(s, lane, false);
+      for (const x of beside([...top, ...under].map((p) => p.x))) look(x, Math.max(...valuesAt(top, x)), rise + Math.min(...valuesAt(under, x)), lane, 'stair');
+    }
+    // 맨 위층의 바닥은 첫 구간 위로 cover만큼 나와 있다
+    if (lane === 1 && spec.cover > 0) for (const x of beside([cover, ...top.map((p) => p.x)])) if (x < cover) look(x, (floors - 1) * rise + Math.max(...valuesAt(top, x)), floors * rise - slab, lane, 'slab');
+  }
+  return best;
+}
+
+// --- 자리에 드는 꼴 ----------------------------------------------------------------------
+
+export interface Fit {
+  spec: StairSpec;
+  stair: Stair;
+  faults: Fault[];
+  /** 오르는 쪽과 옆으로 남는 길이 */
+  left: [number, number];
+}
+/** 5 mm씩 내린다: 도면에 적는 디딤판의 너비 */
+const floor5 = (v: number): number => Math.floor(v / 5 + 1e-9) * 5;
+/**
+ * 네모(오르는 쪽으로 long, 옆으로 wide)에 드는 꼴들. 꼴마다 챌판의 수를 넷까지 늘려 보고, 디딤판은 드는 가장 넓은 것으로 하되 걸음의 범위를 넘지 않게 한다. 넣은 가장 좁은 값보다 좁아지면 들지 않는 것이다
+ * 폭은 넣은 값보다 좁지 않게 자리를 채운다. 넣은 값의 1.5배를 넘으면 넣은 값 그대로 두고 남긴다. ㄱ자는 넣은 값 그대로다
+ */
+export function fitsIn(long: number, wide: number, from: StairSpec): Fit[] {
+  const out: Fit[] = [];
+  for (const form of FORMS) {
+    const base: StairSpec = { ...from, form, first: 0, risers: 0, tread: 0, roomLong: long, roomWide: wide };
+    const all = form === 'you' ? (wide - from.gap) / 2 : wide;
+    if (all < from.width - 1e-6) continue;
+    const width = form === 'ell' || all > 1.5 * from.width ? from.width : all;
+    const least = leastRisers(base);
+    for (let n = least; n < least + 4; n++) {
+      const most = from.paceHigh - (2 * from.rise) / n;
+      let got: { g: number; first: number } | null = null;
+      const deep = Math.max(from.landing, width);
+      // 나누는 데: ㄷ자와 곧은 것은 반, ㄱ자는 두 변에 맞게
+      for (const first of form === 'ell' ? Array.from({ length: n - 3 }, (_, i) => i + 2) : [form === 'one' ? n : Math.ceil(n / 2)]) {
+        const room = form === 'one' ? long / (n - 1) : form === 'two' ? (long - from.landing) / (n - 2) : form === 'you' ? (long - from.landing) / (first - 1) : Math.min((long - deep) / (first - 1), (wide - deep) / (n - first - 1));
+        if (room < from.minTread - 1e-6) continue;
+        const g = Math.max(from.minTread, Math.min(floor5(room), floor5(most)));
+        const even = (x: number): number => Math.abs(x - n / 2);
+        if (!got || g > got.g || (g === got.g && even(first) < even(got.first))) got = { g, first };
+      }
+      if (!got) continue;
+      const spec: StairSpec = { ...base, width, risers: n, tread: got.g, first: form === 'one' ? 0 : got.first };
+      const stair = stairOf(spec);
+      const { x1, x0, y0, y1 } = stair.size;
+      out.push({ spec, stair, faults: faultsOf(stair), left: [long - (x1 - x0), wide - (y1 - y0)] });
+    }
+  }
+  return out.sort((a, b) => a.faults.length - b.faults.length);
+}

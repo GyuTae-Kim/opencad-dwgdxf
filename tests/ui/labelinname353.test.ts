@@ -405,13 +405,16 @@ const ARIA_SITES: Record<string, number> = {
   // 808차: 판과 닫기, 진행, 개수의 표, 줄과 번호의 단추(보이는 글이 이름에 든다), 비슷한 것의 까닭을 든 단추, 켜는 칸과 이름의 칸, 빼기는 그림뿐
   // 809차 하나 더: 바꿀 블록 고르기(보이는 이름표의 글이 이름에 든다)
   // 810차 하나 더: 글을 속성으로 하는 칸(어느 기호의 것인지를 앞에 붙임)
-  'app/symbolcount-ui.ts': 18,
+  // 811차 둘 뺌: 모은 도면을 빼기와 구르는 표의 이름은 manyfiles-ui.ts로
+  'app/symbolcount-ui.ts': 16,
   // 810차: 판과 닫기, 진행, 표, 잰 값과 번호의 단추(보이는 글이 이름에 든다), 종류의 이름과 크기의 칸, 구역의 이름, 그려진 크기의 이름, 빼기는 그림뿐
   'app/parking-ui.ts': 14,
   // 809차: 부호와 개수의 열, 같은 층의 수(보이는 이름표의 글이 이름에 든다)
   'app/checkcross-ui.ts': 2,
-  // 806차: 모은 도면을 빼기(그림뿐)와 구르는 표의 이름
-  'app/runset-ui.ts': 2,
+  // 806차: 모은 도면을 빼기(그림뿐)와 구르는 표의 이름(811차에 배관 · 기호 · 주차 구획의 것을 하나로)
+  'app/manyfiles-ui.ts': 2,
+  // 811차: 판과 닫기(그림뿐), 단의 표, 그려진 계단의 번호 단추(보이는 번호가 이름에 든다)
+  'app/stairs-ui.ts': 5,
   'app/roompanel.ts': 10,
   // 787차: 마감 물량 묶음과 모르는 자리를 묻는 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
   'app/roomfin-ui.ts': 3,
@@ -441,6 +444,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(405);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(408);
   });
 });

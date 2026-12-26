@@ -13,7 +13,7 @@ import { writeXlsx } from '../edit/util/xlsx';
 import { zipBlobs } from '../edit/transmit/zip';
 import type { App } from './app';
 import { BATCH_STYLE, type Picker } from './batch-ui';
-import { type BatchFile, dropped, gather, outputPaths, saveInto, unread } from './batchrun';
+import { type BatchFile, bundled, dropped, gather, outputPaths, saveInto, unread } from './batchrun';
 import { FIXES, FIX_ORDER, fixSheet, fixables, fixedCounts, isBare, lineText, remedyOf, remedyText, targetFonts, targetLayers, HOLDS } from './checkfix';
 import { CROSS_STYLE, crossBox } from './checkcross-ui';
 import { CHECKS, CHECK_ORDER, type CheckFile, type CheckKind, CheckSet, type Finding, type Kept, TITLE_KINDS, findingSheet, findingText, kindCounts, notesOf, pathOf } from './checkset';
@@ -99,15 +99,21 @@ const LEFT = 'opencad.checkset.left';
 /** 저장해 둔 것 가운데 꼴이 맞는 것만 */
 const leftIn = (raw: unknown): Kept => (raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.fromEntries(Object.entries(raw as Record<string, unknown>).flatMap(([id, m]) => (m && typeof m === 'object' && !Array.isArray(m) ? [[id, Object.fromEntries(Object.entries(m).filter((x): x is [string, string[]] => Array.isArray(x[1]) && x[1].every((n) => typeof n === 'string')))]] : []))) : {});
 
+let second: EngineClient | null = null;
+/** 워커 둘을 띄울 만한 기기: 메모리 8 GB에 코어 넷부터. 메모리를 알려 주지 않는 브라우저에서는 코어 여덟부터(휴대폰은 여섯까지다) */
+const roomy = (): boolean => ((memory) => (memory === undefined ? 8 : memory >= 8 ? 4 : Infinity))((navigator as { deviceMemory?: number }).deviceMemory) <= (navigator.hardwareConcurrency ?? 1);
+
 function deskOf(app: App): Desk {
   let d = desks.get(app);
   if (!d) {
-    d = { set: new CheckSet(new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href), (n) => !!app.text.shx?.has(n), () => app.text.shx?.names() ?? []), by: 'file', show: '', wide: new Set(), shown: new Map(), top: 0, opened: new WeakMap(), stopPdf: null };
+    d = { set: new CheckSet(new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href), (n) => !!app.text.shx?.has(n), () => app.text.shx?.names() ?? [], () => (roomy() ? (second ??= new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href)) : null)), by: 'file', show: '', wide: new Set(), shown: new Map(), top: 0, opened: new WeakMap(), stopPdf: null };
     d.set.kept = leftIn(prefJson(LEFT));
     d.set.use(prefJson(KEPT));
     d.set.onKeep = (before, after) => void prefMerge(LEFT, before, after);
     desks.set(app, d);
     const desk = d;
+    // 다른 수량 판이 같은 도면들을 다시 고르지 않고 더하게(811차). 고쳐 낸 것이 있으면 그것이다
+    bundled.set(app, () => desk.set.files.flatMap((f) => (f.file.live ? [] : [f.file])));
     document.getElementById('app')?.addEventListener('languagechange', () => desk.relang?.());
   }
   return d;
