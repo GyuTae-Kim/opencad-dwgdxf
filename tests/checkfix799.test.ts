@@ -301,7 +301,7 @@ describe('여러 도면', () => {
     let gen = 1;
     const asked: FixJob[] = [];
     const set = new CheckSet({ cancel: () => true, batch: () => Promise.reject(new Error('부르지 않음')), check: async () => readFacts(d.doc) } as never);
-    set.add([{ ...file('열림.dwg', d.doc), live: { stamp: () => gen, fix: async (job) => (asked.push(job), gen++, d.fix(job).lines) } }], []);
+    set.add([{ ...file('열림.dwg', d.doc), live: { stamp: () => gen, fix: async (job) => (asked.push(job), gen++, d.fix(job).lines), words: async () => null as never, put: async () => [] } }], []);
     await set.run();
     set.choose(set.findings.filter((f) => f.kind === 'dim'), true);
     // 창을 둔 채 치수 하나를 고쳤다

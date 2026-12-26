@@ -2,15 +2,11 @@
  * 배치와 페이지 설정: LAYOUT·-LAYOUT(신규·복사·템플릿·이름 바꾸기·다른 이름으로 저장·삭제·설정·목록), PAGESETUP.
  * 템플릿(T)·다른 이름으로 저장(SA)은 layoutcmds-file.ts.
  */
-import type { BlockDef, BlockRecord, DictionaryObject, Entity, Layout, LayoutObject, PlotSettings, ViewportEntity } from '../core/model';
-import { MODEL_SPACE, entityDefaults, normalizeHandle, tableKey } from '../core/model';
+import type { Entity, Layout, PlotSettings, ViewportEntity } from '../core/model';
+import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import type { EditOp } from '../edit/session';
-import { cloneEntity } from '../edit/session';
-import { relinkClip } from '../edit/geom/vpframe';
 import { layoutDrawOrder } from '../edit/draworder';
-import { noteCarry } from '../edit/util/carry';
-import { noteLeaderCopy, relinkLeaderCopies } from '../edit/util/leadercopy';
-import { relinkClonedColumns } from '../edit/util/mtextcols';
+import { cloneForLayout, dictWith, dropLayoutOps, layoutDict, newLayoutOps } from '../edit/layoutset/copy';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { paperInfo } from './scene';
@@ -53,20 +49,6 @@ export function defaultPlot(st: DocState): PlotSettings {
   };
 }
 
-/** 사전 항목을 더하거나 뺀 사본 */
-function dictWith(d: DictionaryObject, name: string, handle: string | null, oldName?: string): DictionaryObject {
-  const entries = new Map(d.entries);
-  if (oldName !== undefined) entries.delete(oldName);
-  if (handle) entries.set(name, handle);
-  else entries.delete(name);
-  return { ...d, entries };
-}
-
-function layoutDict(st: DocState): DictionaryObject | null {
-  for (const o of st.doc.objects.values()) if ((o.type === 'DICTIONARY' || o.type === 'ACDBDICTIONARYWDFLT') && [...(o as DictionaryObject).entries.values()].some((h) => st.doc.objects.get(h)?.type === 'LAYOUT')) return o as DictionaryObject;
-  return null;
-}
-
 export function nextLayoutName(st: DocState): string {
   const names = new Set(st.doc.layouts.map((l) => l.name.toUpperCase()));
   const base = st.doc.layouts.some((l) => l.name.startsWith('배치')) ? '배치' : 'Layout';
@@ -85,73 +67,12 @@ function copyLayoutName(st: DocState, base: string): string {
   return name;
 }
 
-function nextPaperBlock(st: DocState): string {
-  if (!st.doc.blocks.has('*PAPER_SPACE')) return '*Paper_Space';
-  let n = 0;
-  while (st.doc.blocks.has(`*PAPER_SPACE${n}`)) n++;
-  return `*Paper_Space${n}`;
-}
-
 /** 배치를 만드는 작업들. entities가 없으면 전체 용지 뷰포트와 모형 범위를 보여 주는 뷰포트 하나 */
 export function createLayoutOps(app: App, st: DocState, name: string, plot: PlotSettings, entities?: Entity[]): { ops: EditOp[]; layout: Layout } {
-  const s = st.session;
-  const blockName = nextPaperBlock(st);
-  const key = tableKey(blockName);
-  const recordHandle = s.newHandle();
-  const layoutHandle = s.newHandle();
-  const tabOrder = Math.max(0, ...st.doc.layouts.map((l) => l.tabOrder)) + 1;
-  const proto: Layout = {
-    name,
-    handle: layoutHandle,
-    tabOrder,
-    blockRecord: recordHandle,
-    blockName,
-    flags: 0,
-    limitsMin: { x: 0, y: 0 },
-    limitsMax: { x: 0, y: 0 },
-    insertionBase: { x: 0, y: 0, z: 0 },
-    extMin: { x: 0, y: 0, z: 0 },
-    extMax: { x: 0, y: 0, z: 0 },
-    elevation: 0,
-    ucsOrigin: { x: 0, y: 0, z: 0 },
-    ucsXAxis: { x: 1, y: 0, z: 0 },
-    ucsYAxis: { x: 0, y: 1, z: 0 },
-    plot,
-  };
-  const pi = paperInfo(proto, null);
-  proto.limitsMin = { x: pi.minX, y: pi.minY };
-  proto.limitsMax = { x: pi.maxX, y: pi.maxY };
-  let ents: Entity[];
-  if (entities) {
-    const to = new Map<string, string>();
-    ents = entities.map((e) => {
-      const c = cloneEntity(e);
-      // 지시선 주석·여러 단 MTEXT·딸린 것(자르기 등)은 블록 만들기처럼 사본끼리 잇고 새로 준다(764차)
-      noteLeaderCopy(c);
-      noteCarry(c, e);
-      c.handle = s.newHandle();
-      if (e.handle) to.set(normalizeHandle(e.handle), c.handle);
-      c.owner = recordHandle;
-      delete c.xdict;
-      delete c.reactors;
-      delete (c as { dwgRaw?: unknown }).dwgRaw;
-      // 이미지 반응자는 이미지마다 하나다(159차)
-      if (c.type === 'IMAGE' || c.type === 'WIPEOUT') delete c.imageDefReactor;
-      if (c.type === 'INSERT')
-        for (const a of c.attribs) {
-          a.handle = s.newHandle();
-          a.owner = c.handle;
-          delete a.xdict;
-          delete a.reactors;
-          delete (a as { dwgRaw?: unknown }).dwgRaw;
-        }
-      return c;
-    });
-    relinkClonedColumns(ents, entities.map((e) => e.handle));
-    relinkLeaderCopies(ents);
-    // 다각형 뷰포트는 복사한 배치의 경계를 따른다(755차 — 전에는 원본 배치의 경계를 가리켜, 그것을 옮기거나 지우면 이 배치의 뷰포트도 바뀌었다)
-    for (const c of ents) if (c.type === 'VIEWPORT') relinkClip(c, (h) => to.get(h));
-  } else {
+  void app;
+  return newLayoutOps(st, name, plot, (proto) => {
+    if (entities) return { entities: cloneForLayout(entities, proto.blockRecord, () => st.session.newHandle()).list };
+    const pi = paperInfo(proto, null);
     const W = pi.maxX - pi.minX;
     const H = pi.maxY - pi.minY;
     const cx = (pi.minX + pi.maxX) / 2;
@@ -159,8 +80,8 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
     const vp = (over: boolean): ViewportEntity => ({
       ...entityDefaults(),
       type: 'VIEWPORT',
-      handle: s.newHandle(),
-      owner: recordHandle,
+      handle: st.session.newHandle(),
+      owner: proto.blockRecord,
       paperSpace: true,
       center: { x: cx, y: cy, z: 0 },
       width: over ? W : W * 0.9,
@@ -193,22 +114,8 @@ export function createLayoutOps(app: App, st: DocState, name: string, plot: Plot
       model.viewCenter = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
       model.viewHeight = Math.max(b.maxY - b.minY, ((b.maxX - b.minX) * model.height) / model.width) * 1.05;
     }
-    ents = [overall, model];
-    proto.viewport = overall.handle;
-  }
-  const record: BlockRecord = { name: blockName, handle: recordHandle, flags: 0, layout: layoutHandle, insertUnits: 0, explodable: true, scalable: true };
-  const def: BlockDef = { name: blockName, handle: s.newHandle(), recordHandle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, entities: ents, endHandle: s.newHandle() };
-  const dict = layoutDict(st);
-  const lo: LayoutObject = { type: 'LAYOUT', handle: layoutHandle, owner: dict?.handle, reactors: dict ? [dict.handle] : undefined, layout: proto };
-  const ops: EditOp[] = [
-    { kind: 'blockRecord', key, before: null, after: record },
-    { kind: 'blockDef', key, before: null, after: def },
-    { kind: 'object', key: layoutHandle, before: null, after: lo },
-    { kind: 'layout', key, before: null, after: proto },
-  ];
-  if (dict) ops.push({ kind: 'object', key: dict.handle, before: dict, after: dictWith(dict, name, layoutHandle) });
-  void app;
-  return { ops, layout: proto };
+    return { entities: [overall, model], viewport: overall.handle };
+  });
 }
 
 async function chooseLayout(ctx: CommandContext, prompt: string, def: string): Promise<Layout | null> {
@@ -300,7 +207,7 @@ export function registerLayoutCommands(app: App): void {
             return;
           }
           const ops: EditOp[] = [{ kind: 'layout', key: tableKey(l.blockName), before: l, after: { ...l, name } }];
-          const dict = layoutDict(st);
+          const dict = layoutDict(st.doc);
           if (dict) ops.push({ kind: 'object', key: dict.handle, before: dict, after: dictWith(dict, name, l.handle, l.name) });
           st.session.commit({ label: 'LAYOUT', ops });
           ctx.print(`배치 "${ft(l.name)}"의 이름을 "${ft(name)}"(으)로 바꿨습니다.`);
@@ -323,15 +230,7 @@ export function registerLayoutCommands(app: App): void {
           }
           const key = tableKey(l.blockName);
           if (st.displaySpace === key) await app.setSpace('*Model_Space');
-          const ops: EditOp[] = [{ kind: 'layout', key, before: l, after: null }];
-          const obj = st.doc.objects.get(l.handle);
-          if (obj) ops.push({ kind: 'object', key: l.handle, before: obj, after: null });
-          const dict = layoutDict(st);
-          if (dict) ops.push({ kind: 'object', key: dict.handle, before: dict, after: dictWith(dict, l.name, null) });
-          const blk = st.doc.blocks.get(key);
-          if (blk) ops.push({ kind: 'blockDef', key, before: blk, after: null });
-          const rec = st.doc.blockRecords.get(key);
-          if (rec) ops.push({ kind: 'blockRecord', key, before: rec, after: null });
+          const ops = dropLayoutOps(st.doc, l);
           st.session.commit({ label: 'LAYOUT', ops });
           ctx.print(`배치 "${ft(l.name)}"을(를) 삭제했습니다.`);
           return;

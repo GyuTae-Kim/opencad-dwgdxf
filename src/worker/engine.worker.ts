@@ -673,7 +673,7 @@ async function editTexts(doc: CadDocument, own: DrawingEdits, dry = false, maps?
 
 /** 옮긴 글을 넣는다(800차). 넘치는지 재므로 글꼴을 먼저 받는다 */
 async function sayWords(doc: CadDocument, job: WordJob): Promise<ReturnType<typeof import('../edit/batch/wordput').putWords>> {
-  await drawingFonts(doc, job.pairs.map(([, to]) => to).join(''));
+  await drawingFonts(doc, [...job.pairs, ...(job.spots ?? [])].map(([, to]) => to).join(''));
   return (await import('../edit/batch/wordput')).putWords(doc, new EditSession(doc, () => {}), job, text);
 }
 

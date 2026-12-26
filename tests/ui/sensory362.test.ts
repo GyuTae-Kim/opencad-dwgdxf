@@ -59,7 +59,7 @@ const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
   // + 위챗 안내 쪽 「대화에서 파일을 오른쪽 클릭하고 …」(유입 늘리기 ⑤)
   { cat: '마우스 단추', re: /(?:오른쪽|왼쪽) 클릭/, why: '「오른쪽 클릭」은 장치 단추 이름(자리가 아님)', n: 13 },
   { cat: '문자 이름', re: /괄호/, why: '「오른쪽 괄호」는 글자 「)」의 이름(LISP 오류)', n: 1 },
-  { cat: '명령 물음·옵션', re: /지정|입력|\[|<[^>]*>|:$/, why: '명령이 받는 방향·자리 낱말 — 도면 안 방향(지정·입력·[옵션]·<기본값>·끝 「:」)', n: 46 },
+  { cat: '명령 물음·옵션', re: /지정|입력|\[|<[^>]*>|:$/, why: '명령이 받는 방향·자리 낱말 — 도면 안 방향(지정·입력·[옵션]·<기본값>·끝 「:」)', n: 47 },
   { cat: '등각평면 이름', re: /등각평면/, why: '등각평면(왼쪽·위·오른쪽)은 도면 보기 이름', n: 7 },
   {
     cat: '정렬·자리 이름',
@@ -75,7 +75,7 @@ const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
     why: '도면·용지·표·호 문자 안 자리, 끄는 방향(윈도우·걸침 기능 자체), 뷰포트 배열 이름(셋: 오른쪽)',
     n: 21,
   },
-  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차) — 누를 것을 모양으로 부르지 않는다', n: 11 },
+  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차), 배치에 앉힐 자리로 그리거나 고르는 네모(801차) — 누를 것을 모양으로 부르지 않는다', n: 15 },
   { cat: '필터 나무 단계', re: /필터 아래의/, why: '「특성 필터 아래의」 — 나무 구조 단계, 화면 자리 아님', n: 1 },
 ];
 
@@ -93,7 +93,7 @@ describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원�
     const counts: Record<string, number> = {};
     for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
     expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 4, '고친 것': 2 });
-    expect(keys.length).toBe(159);
+    expect(keys.length).toBe(164);
     for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
     for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
   });
@@ -230,6 +230,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/designcenter.ts': { n: 1, why: '통과 — 사용자가 연 디자인센터 창(본문 끝), 열면 초점이 내용 칸' },
   'src/app/editcmds2-qp.ts': { n: 1, why: '셈 밖 — 빠른 특성: 고른 객체 자리를 따라가는 도면 위 덧그림' },
   'src/app/layerqty-panel.ts': { n: 1, why: '통과 — 도면 위 도면층 물량표 판(783차 — 방 면적표 판과 같음)' },
+  'src/app/layoutset-ui.ts': { n: 1, why: '셈 밖 — 자리의 그림판과 그 위의 네모와 번호(둘 다 숨김 — 같은 것을 옆 목록이 글로 말한다, 801차)' },
   'src/app/modelsheets-ui.ts': { n: 1, why: '셈 밖 — 모형 그림의 그림판과 그 위의 테두리(둘 다 숨김 — 같은 것을 옆 목록이 글로 말한다, 797차)' },
   'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
   'src/app/roomfin-ui.ts': { n: 2, why: '통과 — 방 면적표 줄의 마감 물량(787차)은 DOM에서도 그 줄의 끝이고 다음 줄 전체. 휴대폰에서는 둘째 글과 함께 첫 칸부터 쓴다(차례는 그대로)' },

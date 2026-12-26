@@ -91,7 +91,7 @@ function targets(doc: CadDocument): { list: Target[]; idle: number } {
         const at = placeKey(e.handle, s);
         const hold = s.field ? ('field' as const) : s.shut ? ('cell' as const) : undefined;
         const locked = !!doc.layers.get(tableKey(e.layer))?.locked;
-        list.push({ key, e, index, s, at, place: { at, kind: s.kind, place, inBlock, ...m, ...(s.tag === undefined ? {} : { tag: s.tag }), ...(inBlock ? { uses: n } : {}), ...(locked ? { locked: true as const } : {}), ...(hold ? { hold } : {}) } });
+        list.push({ key, e, index, s, at, place: { at, kind: s.kind, place, inBlock, layer: e.layer, ...m, ...(s.tag === undefined ? {} : { tag: s.tag }), ...(inBlock ? { uses: n } : {}), ...(locked ? { locked: true as const } : {}), ...(hold ? { hold } : {}) } });
       }
     });
   }
@@ -261,9 +261,11 @@ interface Plan {
 
 const LEAST = 0.02;
 
-/** 옮긴 글을 넣는다. 문서를 바로 고친다 */
-export function putWords(doc: CadDocument, session: EditSession, job: WordJob, engine: TextEngine): { changes: DrawingChange[]; lines: WordLine[]; did: WordDid } {
+/** 옮긴 글을 넣는다. 문서를 바로 고친다. group = 열린 도면에서 한 번에 되돌릴 묶음(801차) */
+export function putWords(doc: CadDocument, session: EditSession, job: WordJob, engine: TextEngine, group?: number): { changes: DrawingChange[]; lines: WordLine[]; did: WordDid } {
   const want = new Map(job.pairs.map(([a, b]) => [wordKey(a), tidy(b)]));
+  const spots = new Map(job.spots?.map(([at, to]) => [at, tidy(to)]));
+  const step = { label: 'WORDSET', ...(group === undefined ? {} : { group }) };
   const did: WordDid = { texts: [], looks: [], adds: [], styles: [] };
   const lines: WordLine[] = [];
   const plans: Plan[] = [];
@@ -273,7 +275,7 @@ export function putWords(doc: CadDocument, session: EditSession, job: WordJob, e
   const twin = twins(doc);
 
   for (const t of targets(doc).list) {
-    const to = want.get(wordKey(t.place.text));
+    const to = spots.get(t.at) ?? want.get(wordKey(t.place.text));
     if (!to || wordKey(to) === wordKey(t.place.text)) continue;
     const { s, e } = t;
     const single = s.mode === 'text';
@@ -317,8 +319,8 @@ export function putWords(doc: CadDocument, session: EditSession, job: WordJob, e
   for (const p of plans) if (!isAlone(p)) cells.push({ at: p.t.at, value: '', raw: p.src(p.k) });
   const used = new Set(plans.flatMap((p) => (p.style ? [tableKey(p.style.name)] : [])));
   for (const [key, st] of styles) if (used.has(key)) (extra.push({ kind: 'textStyle', key, before: null, after: st }), did.styles.push(st));
-  if (extra.length) session.commit({ label: 'WORDSET', ops: extra.splice(0) });
-  const changes = editDrawing(doc, { attribs: [], finds: [], kinds: [], blocks: true, locked: true, cells, only: [] }, engine, false, { session, label: 'WORDSET' });
+  if (extra.length) session.commit({ ...step, ops: extra.splice(0) });
+  const changes = editDrawing(doc, { attribs: [], finds: [], kinds: [], blocks: true, locked: true, cells, only: [] }, engine, false, { session, ...step });
   for (const c of cells) did.texts.push({ at: c.at, src: c.raw! });
 
   const looks = new Map<string, { key: string; index: number; list: Plan[] }>();
@@ -345,7 +347,7 @@ export function putWords(doc: CadDocument, session: EditSession, job: WordJob, e
     }
     extra.push({ kind: 'modify', block: key, before, after, index });
   }
-  if (extra.length) session.commit({ label: 'WORDSET', ops: extra });
+  if (extra.length) session.commit({ ...step, ops: extra });
   return { changes, lines, did };
 }
 const squeezed = (was: number, k: number): number => +((was > 0 ? was : 1) * k).toFixed(4);

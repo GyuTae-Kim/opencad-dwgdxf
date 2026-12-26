@@ -2,6 +2,11 @@
 /** 800차: 두 말 도면 창(WORDSET) — 넣고, 옮긴 글을 적거나 들이고, 용어집을 쓰고, 미리 보고, 새 파일을 내고, 창을 닫았다 열어도 남는지 */
 import { afterEach, expect, it, vi } from 'vitest';
 import { openWordSet } from '../../src/app/wordset-ui';
+import { finalizeDocument } from '../../src/core/finalize';
+import type { TextEntity } from '../../src/core/model';
+import { EditSession } from '../../src/edit/session';
+import { TextEngine } from '../../src/text/layout';
+import { SheetDoc } from '../titlesheet';
 import type { DrawingEdits } from '../../src/edit/batch/job';
 
 const asked = vi.hoisted(() => [] as { name: string; target: unknown; words: unknown }[]);
@@ -13,7 +18,7 @@ vi.mock('../../src/app/engine', async (orig) => ({
     }
     shx(): void {}
     async words(name: string): Promise<object> {
-      const place = (at: string, text: string, more: object = {}): object => ({ at, kind: 'text', place: '', inBlock: false, text, notes: [], ...more });
+      const place = (at: string, text: string, more: object = {}): object => ({ at, kind: 'text', place: '', inBlock: false, layer: '0', text, notes: [], ...more });
       return { source: { format: 'dwg', version: 'AC1032', binary: true }, xrefs: name === '가.dwg' ? ['배경'] : [], idle: 0, places: name === '가.dwg' ? [place('A', '거실'), place('B', '{1>방수<1} 마감', { notes: [{ kind: 'style', text: '방수' }] }), place('C', 'A-101')] : [place('D', '거실', { inBlock: true, place: '문패', uses: 3 })] };
     }
     async batch(name: string, _: ArrayBuffer, edits: DrawingEdits, target: unknown): Promise<object> {
@@ -89,4 +94,37 @@ it('글을 모아 보이고, 적은 번역 · 들인 표 · 용어집으로 채�
   document.body.replaceChildren();
   openWordSet(app as never);
   expect([rows()[0], status()]).toEqual(['O 거실 = LOUNGE', '앞서 낸 파일이 남아 있습니다.']);
+});
+
+it('줄을 나눠 자리마다 다르게 적고, 열린 도면에는 바로 적은 뒤 닫은 도면은 목록에서 뺀다', async () => {
+  const d = new SheetDoc();
+  const [a, b] = [d.text('문', 0, 0), d.mtext('문', 0, 50)];
+  finalizeDocument(d.doc);
+  const st = { doc: d.doc, gen: 0, saveName: '열림.dwg', session: null as unknown as EditSession };
+  st.session = new EditSession(d.doc, () => void st.gen++);
+  Object.assign(d.doc.entityIndex.get(b)!, { layer: '창호표' });
+  const app = { cmd: { print: vi.fn() }, docs: [st], active: st, text: new TextEngine(null), fontLib: { require: async () => {} } };
+  openWordSet(app as never);
+  button('목록 비우기').click();
+  expect(button('열린 도면에 적기').hidden).toBe(true);
+  button('열린 도면 넣기').click();
+  await vi.waitFor(() => expect(rows()).toEqual(['O 문 = ']));
+  const cut = (): HTMLSelectElement => box().querySelector('.ws-cut select')!;
+  expect([...cut().options].map((o) => o.textContent)).toEqual(['나누지 않음', '도면층 (2)', '자리 (2)']);
+  cut().value = 'layer';
+  cut().dispatchEvent(new Event('change'));
+  expect([status(), box().querySelectorAll('.ws-cut').length, document.activeElement === cut()]).toEqual(['원문 하나를 2줄로 나눴습니다.', 1, true]);
+  type(0, 'Door');
+  type(1, 'DOOR');
+  expect(button('새 파일 만들기').disabled).toBe(true);
+  button('열린 도면에 적기').click();
+  const say = (h: string): string => (d.doc.entityIndex.get(h) as TextEntity).text;
+  await vi.waitFor(() => expect(status()).toBe('열린 도면에 글 2곳을 적었습니다. 명령 취소 한 번으로 되돌립니다.'));
+  expect([say(a), say(b), button('열린 도면에 적기').disabled]).toEqual(['Door', 'DOOR', true]);
+  st.session.undo();
+  expect([say(a), say(b)]).toEqual(['문', '문']);
+  document.body.replaceChildren();
+  app.docs = [];
+  openWordSet(app as never);
+  expect(box().querySelectorAll('.bt-row').length).toBe(0);
 });

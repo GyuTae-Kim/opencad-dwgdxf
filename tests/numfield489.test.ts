@@ -228,7 +228,7 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
     expect(bad).toEqual([]);
   });
 
-  it('바) 정적 가드: src/app에서 칸을 Number(<이름>.value)로 바로 읽는 자리는 고르기 칸·막대·보이기만 하는 열세 줄뿐(새 글 칸은 parseDecimal로)', () => {
+  it('바) 정적 가드: src/app에서 칸을 Number(<이름>.value)로 바로 읽는 자리는 고르기 칸·막대·보이기만 하는 열다섯 줄뿐(새 글 칸은 parseDecimal로)', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
@@ -246,6 +246,9 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
         'src/app/fieldcmds.ts Number(which.value)',
         'src/app/layerqty-panel.ts Number(this.unit.value)',
         'src/app/layerstate-ui.ts Number(lwSel.value)',
+        // 801차: 한 장에 앉힐 자리의 수와 자리의 축척
+        'src/app/layoutset-ui.ts Number(per.value)',
+        'src/app/layoutset-ui.ts Number(scale.value)',
         'src/app/qtyset-ui.ts Number(unit.value)',
         'src/app/roomset.ts Number(this.unit.value)',
         'src/app/tablecell-palette.ts Number(align.value)',

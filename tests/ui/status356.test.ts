@@ -179,6 +179,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       // 794차: 여러 도면 수량 창의 상태와 오류
       'src/app/qtyset-ui.ts': 2,
       // 792차: 표제란 고치기 창의 상태와 오류
+      // 801차: 배치 한꺼번에 만들기 창의 상태 줄과 오류 줄
+      'src/app/layoutset-ui.ts': 2,
       // 800차: 두 말 도면 창의 상태 줄과 오류 줄
       'src/app/wordset-ui.ts': 2,
       'src/app/titleset-ui.ts': 2,

@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { BatchFile } from '../src/app/batchrun';
 import { EngineClient } from '../src/app/engine';
 import { addToBook, dropBook, wordBooks } from '../src/app/wordbooks';
-import { WordSet, lineSheet, noticeText } from '../src/app/wordset';
+import { WordSet, lineSheet, linesOf, noOf, noticeText, partText } from '../src/app/wordset';
 import { type CadDocument, type InsertEntity, MODEL_SPACE, type TextEntity, entityDefaults, tableKey } from '../src/core/model';
 import { finalizeDocument } from '../src/core/finalize';
 import { checkEdited } from '../src/edit/batch/check';
@@ -125,12 +125,12 @@ it('도면들의 글을 같은 글끼리 한 줄로 모으고, 들인 표에서 
   set.add([fileOf('가.dwg', d), fileOf('나.dwg', other)]);
   await set.read();
   const out = set.table(ko, (n, i) => `{${i + 1}} ${n.kind} ${n.text}`);
-  expect(out.rows.map((r) => r.join('|'))).toEqual(['1|주방||O||1|문자|가.dwg', '2|{1>방수<1} 마감||O|{1} style 방수|1|문자|가.dwg', '3|거실||O||5|문자|가.dwg, 나.dwg', '4|A-101||X||1|문자|가.dwg', '5|계단실||O||1|속성|가.dwg', '6|난간||O||1|문자|가.dwg', '7|SITE PLAN||X||1|문자|나.dwg']);
+  expect(out.rows.map((r) => r.join('|'))).toEqual(['1|주방||O||1|문자|가.dwg|', '2|{1>방수<1} 마감||O|{1} style 방수|1|문자|가.dwg|', '3|거실||O||5|문자|가.dwg, 나.dwg|', '4|A-101||X||1|문자|가.dwg|', '5|계단실||O||1|속성|가.dwg|', '6|난간||O||1|문자|가.dwg|', '7|SITE PLAN||X||1|문자|나.dwg|']);
   // 옮기는 사람이 줄을 섞고, 표시를 지우고, 원문을 고치고, 한 줄을 두 가지로 옮겼다
   const cells = (no: number, to: string, source = out.rows[no - 1]![1]!): string[] => [String(no), source, to, out.rows[no - 1]![3]!];
   const lines = [out.columns, cells(6, 'Handrail'), cells(3, 'LIVING ROOM'), cells(2, 'Waterproof finish'), cells(1, 'Kitchen', '주방 1'), cells(5, 'Stair'), cells(5, 'Staircase'), ['', '없는 글', 'x', 'O']];
   const got = set.take(parseCsv(toCsv({ columns: lines[0]!, rows: lines.slice(1) })), ko)!;
-  expect(got).toEqual({ set: 2, blank: 0, broken: [{ no: 2, source: '{1>방수<1} 마감', marks: ['{1>', '<1}'] }], changed: [{ no: 1, source: '주방 1', now: '주방' }], clash: [{ source: '계단실', texts: ['Stair', 'Staircase'] }], strange: 1, missing: 0 });
+  expect(got).toEqual({ set: 2, blank: 0, broken: [{ no: '2', source: '{1>방수<1} 마감', marks: ['{1>', '<1}'] }], changed: [{ no: '1', source: '주방 1', now: '주방' }], clash: [{ source: '계단실', texts: ['Stair', 'Staircase'] }], strange: 1, missing: 0, apart: [] });
   expect([set.pairs(), set.take([['가', '나']], ko)]).toEqual([[['거실', 'LIVING ROOM'], ['난간', 'Handrail']], null]);
   // 옮기지 않을 줄로 낸 것도 글을 채워 오면 넣고, 옮길 줄을 X로 바꿔 오면 뺀다
   set.take([out.columns, cells(7, 'PLAN'), [...cells(6, 'Handrail').slice(0, 3), 'X']], ko);
@@ -160,6 +160,47 @@ it('용어집은 이름마다 짝을 남겨 다른 도면의 빈 줄을 채우�
   set.set(set.rows()[1]!, 'KIT.');
   const { filled, differs } = set.fill(wordBooks()[0]!.pairs);
   expect([filled, differs.map((x) => [x.row.key, x.book]), set.pairs()]).toEqual([1, [['주방', 'Kitchen']], [['거실', 'LIVING ROOM'], ['주방', 'KIT.']]]);
+});
+
+it('나눈 원문은 자리마다 다르게 들어가고, 나눈 표를 새 창에서 들이면 그대로 나뉘며, 열린 도면에 적은 것은 한 번에 되돌아간다(801차)', async () => {
+  const { d, at } = plan();
+  const other = new SheetDoc();
+  const far = other.text('거실', 0, 0);
+  finalizeDocument(other.doc);
+  const session = new EditSession(d.doc, () => {});
+  let gen = 0;
+  const live = { stamp: () => gen, fix: async () => [], words: async () => ({ ...readWords(d.doc), source: { format: 'dwg' as const, version: 'AC1032', binary: true } }), put: async (job: WordJob) => (gen++, putWords(d.doc, session, job, text, 9).lines) };
+  const make = async (): Promise<WordSet> => {
+    const set = new WordSet(new EngineClient(''));
+    set.add([{ ...fileOf('가.dwg', d), live }, fileOf('나.dwg', other)]);
+    await set.read();
+    return set;
+  };
+  const set = await make();
+  const parts = () => set.rows().filter((r) => r.key === '거실');
+  expect(set.ways(parts()[0]!)).toEqual([['layer', 2], ['file', 2], ['each', 5]]);
+  set.set(parts()[0]!, 'LIVING');
+  set.split('거실', 'file');
+  // 나눌 때는 앞의 글에서 시작하고, 다르게 옮긴 원문은 용어집에 넣지 않는다
+  expect(parts().map((r) => [noOf(r), partText(r, ko), set.textOf(r)])).toEqual([['3-1', '도면: 가.dwg', 'LIVING'], ['3-2', '도면: 나.dwg', 'LIVING']]);
+  set.set(parts()[1]!, 'LOUNGE');
+  set.set(set.rows()[0]!, 'Kitchen');
+  expect(set.pairs()).toEqual([['주방', 'Kitchen']]);
+  const { columns, rows } = set.table(ko, () => '');
+  const next = await make();
+  const got = next.take([columns, ...rows.reverse(), ['3-9', '거실', 'x', 'O', '', '', '', '', '도면: 다.dwg']], ko)!;
+  expect([got.set, got.clash, got.apart, next.splits.get('거실')]).toEqual([3, [], [{ source: '거실', where: '도면: 다.dwg' }], 'file']);
+  const say = (h: string): string => (d.doc.entityIndex.get(h) as TextEntity).text;
+  await next.run();
+  expect([next.files.map((f) => f.out.length), say(at.a!), (readCadFile(new Uint8Array(await next.files[1]!.out[0]!.blob.arrayBuffer()), 'a.dwg').entityIndex.get(far) as TextEntity).text]).toEqual([[0, 1], '거실', 'LOUNGE']);
+  await next.put();
+  expect([say(at.a!), say(at.b!), say(at.cell!), linesOf(next.files[0]!).filter((l) => !l.why).length]).toEqual(['LIVING', 'LIVING', 'Kitchen', 3]);
+  session.undo();
+  gen++;
+  expect([say(at.a!), say(at.b!), say(at.cell!), next.stale(next.files[0]!)]).toEqual(['거실', '거실', '주방', true]);
+  await next.read();
+  next.split('거실', null);
+  expect(next.rows().filter((r) => r.key === '거실').map((r) => [noOf(r), next.textOf(r)])).toEqual([['3', 'LIVING']]);
 });
 
 const job = (more: Partial<WordJob>): WordJob => ({ pairs: [], how: 'replace', gap: ' ', limit: 1, font: '', locked: false, ...more });
