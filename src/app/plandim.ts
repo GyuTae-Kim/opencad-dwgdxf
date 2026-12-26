@@ -12,7 +12,7 @@ import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { SHEET_SCALES } from '../edit/batch/sheetpaper';
 import { applyOverrides } from '../edit/annot/override';
 import { dimStyleAnnotative, factorOf } from '../edit/annoscale';
-import { OSNAP, type PointRef, setDimAssocChanges, tolFor } from '../edit/dim/assoc';
+import { OSNAP, type PointRef, assocKeys, setDimAssocChanges, tolFor } from '../edit/dim/assoc';
 import type { AssocChanges } from '../edit/dim/assoc';
 import { createLinearDimension, ucsLinearRotation } from '../edit/dim/create';
 import { rawDimVars, withDimVarsCache } from '../edit/dim/vars';
@@ -36,7 +36,7 @@ import { fileGet, filePut } from './filekeep';
 import { unlockedOnly } from './layers';
 import { commitResults } from './modify';
 import { inkOf } from './planink';
-import { type RoundDraft, roundDims } from './planround';
+import { type RoundDraft, type RoundSpot, roundDims } from './planround';
 import { currentUcs } from './ucs';
 
 const KEY = 'opencad.plandim.v1';
@@ -445,7 +445,7 @@ export class PlanDims {
     const { app, st, view, set } = this;
     if (!view || app.active !== st) return { added: 0, dropped: 0, held: 0, texts: 0 };
     const fresh = view.drafts.filter((d) => d.state === 'new');
-    const curves = view.rounds.list.flatMap((d) => (d.state === 'new' ? [{ dim: d.dim, slot: 'round' }] : []));
+    const curves = view.rounds.list.flatMap((d) => (d.state === 'new' ? [{ dim: d.dim, slot: 'round', spots: d.spots }] : []));
     // 처음 값 그대로 넣었다는 것도 적어 둔다: 인쇄하기 전에 다시 볼 때 쓴다(latePlanDims). 축척은 고른 것만 간직한다
     if (fileGet(KEY, st) === undefined) filePut(KEY, st, { ...set, denom: 0 });
     const free = unlockedOnly(app, view.stale);
@@ -463,9 +463,8 @@ export class PlanDims {
     if (dimAssocMode(st.doc) === 2) {
       const out: AssocChanges = { objects: [], entities: new Map() };
       const current = (h: string): Entity | undefined => out.entities.get(h) ?? st.doc.entityIndex.get(h);
-      for (const { dim, spots } of fresh) {
+      for (const { dim, refs } of [...fresh.map(({ dim, spots }) => ({ dim, refs: spots.map((s) => this.refOf(s)) })), ...curves.map(({ dim, spots }) => ({ dim, refs: spots.map((s, i) => this.curveRef(s, dim[assocKeys(dim)[i]!])) }))]) {
         const now = st.doc.entityIndex.get(dim.handle);
-        const refs = spots.map((s) => this.refOf(s));
         if (now?.type === 'DIMENSION' && refs.some(Boolean)) setDimAssocChanges(st.doc, now, refs, { alloc: () => st.session.newHandle(), current }, out);
       }
       const ops = toOps(st, out);
@@ -474,6 +473,16 @@ export class PlanDims {
     finishNewDimension(app, ctx, done.added, 'PLANDIM');
     this.load();
     return { added: fresh.length + curves.length, dropped: free.length, held: view.stale.length - free.length + view.retext.length - texts.size, texts: texts.size };
+  }
+
+  /** 굽은 벽의 치수가 재는 점을 벽의 호에(808차) */
+  private curveRef({ at, on }: RoundSpot, p: Vec2): PointRef | null {
+    if (!on) return null;
+    const { doc } = this.st;
+    const loose = 1e-3 / this.ink.mm;
+    // 그 호의 끝이 아니라 이어 그린 자리면 호 위의 점으로 잇는다
+    const r = (at === 'on' ? null : namedRef(doc, [on], at === 'end' ? OSNAP.END : OSNAP.CEN, p, loose)) ?? (at === 'center' ? null : namedRef(doc, [on], OSNAP.NEAR, p, loose));
+    return r && dist(r.point, p) <= Math.max(loose, 10 * tolFor(p)) ? r : null;
   }
 
   /** 재는 점을 벽이나 축의 객체에 */

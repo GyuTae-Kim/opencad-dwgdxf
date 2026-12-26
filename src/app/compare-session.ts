@@ -20,6 +20,7 @@ import { entityBounds } from '../edit/geom';
 import { type Box, type ChangeSet, type CompareResult, type CompareSettings, boxValid, changeSets, cloudArc, cloudOf, compareDrawings, compareMargin, diagonal, hiddenLayers, parseCompareColor, setOutlines, unionBox } from '../edit/compare';
 import type { Change } from '../edit/compare/changes';
 import type { Whole } from '../edit/compare/diff';
+import { matched, orderChanges } from '../edit/compare/order';
 import { spaceAsModel, viewChanges } from '../edit/compare/viewdiff';
 import { isChangeMark, markKey } from '../edit/compare/marks';
 import type { Affine } from '../edit/viewtools/xcompare';
@@ -357,7 +358,14 @@ export class CompareSession implements ListedCompare {
     return this.home === MODEL_SPACE ? CLOUD_CURRENT_ACI : CLOUD_ON_PAPER;
   }
   views(flip: boolean): Change[] {
-    return flip ? this.viewsOf(true) : this.viewed;
+    return flip ? [...this.viewsOf(true), ...this.orderOf(this.result!, true)] : this.viewed;
+  }
+  /** 그리는 차례만 바뀐 것들(808차) */
+  private orderOf(r: CompareResult, flip: boolean): Change[] {
+    const { cur, cmp } = this.laid;
+    if (this.src.whole) return [];
+    const m = matched(r);
+    return flip ? orderChanges(cur, cmp, { onlyBefore: m.onlyAfter, onlyAfter: m.onlyBefore, renamed: r.renamed }, this.hiddenLayer) : orderChanges(cmp, cur, m, this.hiddenLayer);
   }
   private viewsOf(flip: boolean): Change[] {
     const { cur, cmp } = this.space;
@@ -375,8 +383,8 @@ export class CompareSession implements ListedCompare {
     const s = (this.settings = this.readSettings());
     const t0 = performance.now();
     this.laid = this.lay();
-    this.viewed = this.viewsOf(false);
     const r = compareDrawings(this.laid.cur, this.laid.cmp, { tolerance: s.tolerance, text: s.text, hatch: s.hatch, props: s.props });
+    this.viewed = [...this.viewsOf(false), ...this.orderOf(r, false)];
     this.result = r;
     this.gen = this.seenGen = st.gen;
     this.snap = new Map();

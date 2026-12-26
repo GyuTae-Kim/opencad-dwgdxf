@@ -357,8 +357,8 @@ it('굽은 벽은 바깥 면의 반지름과, 벽과 창의 끝에서 끝까지�
   // 반원의 -20 ~ 10도가 창이다: 70도 · 30도 · 80도
   const [turn, spot] = [Math.PI / 180, (r: number, a: number) => ({ x: 4000 + r * Math.cos((a * Math.PI) / 180), y: 3000 + r * Math.sin((a * Math.PI) / 180), z: 0 })];
   const jamb = (a: number): string => d.line(spot(2800, a).x, spot(2800, a).y, spot(3000, a).x, spot(3000, a).y);
-  const arcs = [3000, 2800].map((r) => (d.arc(4000, 3000, r, 270, 340), d.arc(4000, 3000, r, 10, 90)));
-  const [, side] = [jamb(-20), jamb(10)];
+  const arcs = [3000, 2800].map((r) => [d.arc(4000, 3000, r, 270, 340), d.arc(4000, 3000, r, 10, 90)] as const);
+  const [turn0, side] = [jamb(-20), jamb(10)];
   d.layer('창호');
   const glass = [2870, 2930].map((r) => d.arc(4000, 3000, r, 340, 370));
   const { st, app, p, open } = plan(d, {}, [-900, -900, 8900, 6900]);
@@ -369,11 +369,17 @@ it('굽은 벽은 바깥 면의 반지름과, 벽과 창의 끝에서 끝까지�
   expect([told(), p.pending, p.view!.read.rooms.length]).toEqual([at(70, 30, 80, 180), { add: 0, drop: 0, text: 0 }, 1]);
   // 창을 10도 넓힌다: 창과 그 옆 벽의 둘만 바뀐다
   const now = (h: string): object => st.doc.entityIndex.get(h)!;
-  commitResults(app, ctx(), [{ replace: [...arcs.map((h) => ({ ...now(h), startAngle: 20 * turn })), ...glass.map((h) => ({ ...now(h), endAngle: 380 * turn })), { ...now(side), start: spot(2800, 20), end: spot(3000, 20) }] as never }], 'EDIT', { quiet: true });
+  commitResults(app, ctx(), [{ replace: [...arcs.map(([, h]) => ({ ...now(h), startAngle: 20 * turn })), ...glass.map((h) => ({ ...now(h), endAngle: 380 * turn })), { ...now(side), start: spot(2800, 20), end: spot(3000, 20) }] as never }], 'EDIT', { quiet: true });
+  // 벽에 이어져 있어 그 자리에서 함께 바뀐다(808차). 벽을 따라간 것이라 사람이 고친 것이 아니다
   const next = open();
-  expect([next.pending, latePlanDims(app, st)]).toEqual([{ add: 2, drop: 2, text: 0 }, 2]);
-  next.put(ctx());
-  expect([told(), next.pending]).toEqual([at(70, 40, 70, 180), { add: 0, drop: 0, text: 0 }]);
+  expect([told(), next.pending, next.view!.hands, latePlanDims(app, st)]).toEqual([at(70, 40, 70, 180), { add: 0, drop: 0, text: 0 }, 0, 0]);
+  // 벽을 통째로 옮기고 되돌려도, 바깥벽을 두껍게 해도(반지름 3000 → 3100) 따라간다. 줄은 바깥 면에서 그만큼 떨어져 있다
+  const thick = arcs[0]!;
+  commitResults(app, ctx(), [{ replace: [...thick.map((h) => ({ ...now(h), radius: 3100 })), ...[-20, 20].map((a, i) => ({ ...now([turn0, side][i]!), end: spot(3100, a) }))] as never }], 'EDIT', { quiet: true });
+  const wide = open();
+  const line = dimsIn(st.doc).filter((x) => x.subtype === 'ARC_DIMENSION').map((x) => Math.round(Math.hypot(x.defPoint.x - 4000, x.defPoint.y - 3000) - 3100));
+  expect([told(), wide.view!.hands, wide.view!.rounds.list.every((x) => x.state === 'same'), new Set(line).size]).toEqual([[70, 40, 70, 180].map((a) => `호 ${Math.round(a * turn * 3100)}`).concat('반지름 3100').sort(), 0, true, 2]);
+  commitResults(app, ctx(), [{ replace: [...thick.map((h) => ({ ...now(h), radius: 3000 })), ...[-20, 20].map((a, i) => ({ ...now([turn0, side][i]!), end: spot(3000, a) }))] as never }], 'EDIT', { quiet: true });
   // 사람이 글을 고친 것은 그대로 두고 겹쳐 넣지 않는다. 끄면 넣지도 빼지도 않는다
   const radius = dimsIn(st.doc).find((x) => (x.dimType & 7) === 4 && !x.subtype)!;
   commitResults(app, ctx(), [{ replace: [{ ...radius, text: 'R 확인' }] as never }], 'EDIT', { quiet: true });

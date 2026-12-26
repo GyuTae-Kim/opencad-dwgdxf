@@ -120,7 +120,7 @@ export async function revise(before: CadDocument, after: CadDocument, job: Revis
   // --- 견주기 -------------------------------------------------------------------------
   const options = { tolerance: env.tolerance, text: true, hatch: true, props: 127 };
   const [old, now] = env.views ? [env.views.before, env.views.after] : [before, after];
-  const { spaces } = await compareSpaces(old, now, options, env.sides);
+  const { spaces } = await compareSpaces(old, now, options, env.sides, true);
   const also = new Set(job.also);
   const skipped: Partial<Record<Skip, number>> = {};
   const items: Item[] = [];
@@ -256,7 +256,7 @@ export async function revise(before: CadDocument, after: CadDocument, job: Revis
     const keep = made.filter((_, i) => !drop.has(idOf(i)));
     made.forEach((b, i) => {
       const own = groupChanges(b.items.map((x) => items[x]!.c));
-      clouds.push({ id: idOf(i), place: t.place, n: b.items.length, rows: own.slice(0, TOLD).map((of) => ((it) => factsOf(of, it.s.docs?.before ?? old, it.s.docs?.after ?? now))(items.find((x) => x.c === of[0])!)), ...(drop.has(idOf(i)) ? { dropped: true as const } : {}) });
+      clouds.push({ id: idOf(i), place: t.place, n: b.items.length, at: rimOf(b.verts).map((p) => ((q) => [q.x, q.y])(back(p))), rows: own.slice(0, TOLD).map((of) => ((it) => factsOf(of, it.s.docs?.before ?? old, it.s.docs?.after ?? now))(items.find((x) => x.c === of[0])!)), ...(drop.has(idOf(i)) ? { dropped: true as const } : {}) });
     });
     if (!job.clouds || !keep.length) continue;
     const no = noOf(t.key);
@@ -273,6 +273,12 @@ export async function revise(before: CadDocument, after: CadDocument, job: Revis
   const pre: EditOp[] = ops.length ? [...missingAppOps(after, [REVISE_APP], nh), ...layers.flatMap((x) => layerOps(after, word(LAYERS[x][0]), LAYERS[x][1], nh)), ...(tagged && !tagBlock(after, job.block) ? blockOps(after, nh, word) : [])] : [];
   if (ops.length) session.commit({ label: LABEL, ops: [...pre, ...ops] });
   return { clouds, skipped, unseen, ...(job.where === 'paper' ? { bare: true as const } : {}), whole: spaces.some((s) => !!s.whole), tables: told, behind, titles, past, units: unitSettings(after), changes };
+}
+
+/** 구름의 꼭짓점들을 두른 네모의 네 귀 */
+function rimOf(verts: readonly Vec2[]): Vec2[] {
+  const b = verts.reduce((m, p) => ({ x0: Math.min(m.x0, p.x), y0: Math.min(m.y0, p.y), x1: Math.max(m.x1, p.x), y1: Math.max(m.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  return [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }];
 }
 
 /** 앞에 붙은 말을 뗀 번호: 「REV.2」를 「A-2」의 꼴에 맞출 때 */

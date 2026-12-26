@@ -70,6 +70,9 @@ describe('지반', () => {
     const roof = (k: number): Z[] => grid(7, 10, (x, y) => 60 + k * Math.abs(x - 30) - y / 50);
     expect([-0.6, 0.6].map((k) => buildGround(shots(roof(k)), [ridge([30, 0, 60], [30, 70, 58.6])])!.odd.length)).toEqual([0, 0]);
     expect(buildGround(shots(roof(-0.6).map((p, i): Z => (i === 28 ? [p[0], p[1], p[2] + 50] : p))), [])!.odd.map((o) => o.src)).toEqual(['p28']);
+    // 이웃과의 차가 본디 큰 가파른 땅에서도, 둘레의 면을 이은 높이에서 30 m 떨어진 점을 묻는다. 성한 점은 묻지 않는다(808차)
+    const crest = (up: number): Z[] => [...grid(5, 20, (x, y) => 200 - 0.5 * Math.abs(x - 45) - y / 10 + (x === 20 && y === 40 ? up : 0)), ...[0, 20, 40, 60, 80, 100].map((y): Z => [45, y, 200 - y / 10])];
+    expect([30, 0].map((up) => buildGround(shots(crest(up)), [])!.odd.map((o) => o.src))).toEqual([['p13'], []]);
     // 옹벽 아래의 높이가 정말 0인 땅은 적지 않은 것이 아니다(807차)
     expect(buildGround(shots(grid(6, 10, (x) => (x > 30 ? 3 : 0))), [])!.odd).toEqual([]);
     // ㄴ자로 잰 땅: 빈 귀는 30 m 변의 세모로 덮인다

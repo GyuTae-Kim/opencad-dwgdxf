@@ -1157,6 +1157,8 @@ function sceneNo(s: object): number {
 }
 
 const made = new WeakMap<App, Rooms>();
+/** 이 창에서 연 방 면적표. 열지 않았으면 없다(808차 — 기호 세기) */
+export const openedRooms = (app: App, st: DocState): { rooms: Rooms; list: RoomList } | null => ((rooms, list) => (rooms && list?.rooms.length ? { rooms, list } : null))(made.get(app), made.get(app)?.known(st));
 export function roomsOf(app: App): Rooms {
   let r = made.get(app);
   if (!r) made.set(app, (r = new Rooms(app)));

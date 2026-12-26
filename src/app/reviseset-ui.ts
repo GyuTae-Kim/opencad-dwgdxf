@@ -24,6 +24,7 @@ import { unlockedOnly } from './layers';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { prefJson, prefSet } from './prefstore';
 import { refusalText } from './refusal';
+import { PICTURE_STYLE, type RevisePic, revisePic } from './revisepic';
 import { type ReviseRow, ReviseSet, SKIP_TEXT, keptJob, reviseSheet, stateText, tellOf } from './reviseset';
 import { dialog, guardKeys, h, parseDecimal } from './ui/dom';
 
@@ -80,7 +81,7 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
   const d = deskOf(pairs);
   const { set } = d;
   set.sync();
-  for (const [id, css] of [['bt-style', BATCH_STYLE], ['rv-style', STYLE]] as const) if (!document.getElementById(id)) document.head.append(h('style', { id }, css));
+  for (const [id, css] of [['bt-style', BATCH_STYLE], ['rv-style', STYLE + PICTURE_STYLE]] as const) if (!document.getElementById(id)) document.head.append(h('style', { id }, css));
   const status = h('div', { class: 'bt-status', role: 'status' });
   const alert = h('div', { class: 'bt-alert', role: 'alert' });
   let saving = false;
@@ -157,7 +158,7 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
     back.remove();
     pick();
   });
-  const lines = new Map<number, { li: HTMLLIElement; state: HTMLElement; box: HTMLInputElement; text: HTMLInputElement; more: HTMLButtonElement; detail: HTMLElement; key: string; pages: number }>();
+  const lines = new Map<number, { pic?: { of: object; view: RevisePic }; li: HTMLLIElement; state: HTMLElement; box: HTMLInputElement; text: HTMLInputElement; more: HTMLButtonElement; detail: HTMLElement; key: string; pages: number }>();
   const now = (id: number): ReviseRow => set.rows.find((r) => r.id === id)!;
   /** 낸 도면을 연다. 여기서 연 탭이 남아 있으면 그 탭으로 */
   const visit = async (r: ReviseRow): Promise<void> => {
@@ -196,6 +197,17 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
     if (!clouds.length) return out;
     const fresh = set.fresh(r);
     const shown = clouds.slice(0, pages * PAGE);
+    const pictures = set.pictures(r);
+    const l = lines.get(r.id)!;
+    const facts = clouds.map((c, i) => ({ c, no: i + 1, off: r.drop.includes(c.id) }));
+    if (!pictures?.length) {
+      delete l.pic;
+      out.push(h('div', { class: 'bt-bar' }, h('button', { type: 'button', class: 'btn', disabled: busy(), onclick: () => void set.see(r) }, uiText('그림으로 보기'))));
+    } else {
+      if (l.pic?.of !== pictures) l.pic = { of: pictures, view: revisePic(pictures, facts, (id) => busy() || set.toggle(r, id, r.drop.includes(id))) };
+      else l.pic.view.paint(facts);
+      out.push(l.pic.view.root);
+    }
     out.push(h('ul', {}, ...shown.map((c, i) => {
       const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
       box.checked = !r.drop.includes(c.id);
@@ -204,6 +216,7 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
       const next = clouds[i + 1];
       const both = next && next.place === c.place && !r.merge.some((l) => l.includes(c.id) && l.includes(next.id));
       return h('li', { class: 'rv-cloud' }, h('label', {}, box, h('span', { translate: 'no' }, `${i + 1}. ${cloudText(r, c)}`)),
+        ...(l.pic ? [h('button', { type: 'button', 'aria-label': uiFill('{0}번 구름을 그림에서 보기', String(i + 1)), translate: 'no', onclick: () => l.pic?.view.goto(i + 1) }, uiText('보기'))] : []),
         ...(both && fresh ? [h('button', { type: 'button', 'aria-label': uiFill('{0}번 구름을 아래 것과 합치기', String(i + 1)), translate: 'no', disabled: busy(), onclick: () => (set.join(r, [c.id, next.id]), void set.look()) }, uiText('아래와 합치기'))] : []));
     })));
     if (shown.length < clouds.length) out.push(h('button', { type: 'button', class: 'bt-more', onclick: () => ((lines.get(r.id)!.pages++), repaint(r)) }, `${clouds.length - shown.length}개 더 보기`));
@@ -212,7 +225,10 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
   };
   const repaint = (r: ReviseRow): void => {
     const l = lines.get(r.id)!;
-    if (!l.detail.hidden) l.detail.replaceChildren(...detailOf(r, l.pages));
+    if (l.detail.hidden) return;
+    const back = l.pic?.view.hold();
+    l.detail.replaceChildren(...detailOf(r, l.pages));
+    back?.();
   };
   const paint = (r: ReviseRow): void => {
     let l = lines.get(r.id);
@@ -349,7 +365,7 @@ export function openReviseSet(app: App, pairs: CompareSet, pick: () => void): vo
     const n = (f: (r: ReviseRow) => unknown): number => set.rows.filter((r) => r.on && f(r)).length;
     const bad = n((r) => r.state === 'failed' || r.report?.refused);
     const told = [
-      stopped ? '멈췄습니다. 그때까지 낸 파일은 저장할 수 있습니다.' : what === 'look' ? `도면 ${n((r) => r.report?.clouds.length)}개에 두를 것이 있습니다. 「자세히」에서 구름을 빼거나 합칠 수 있습니다.` : `도면 ${n((r) => r.out.length)}개를 새 파일로 냈습니다.`,
+      stopped ? '멈췄습니다. 그때까지 낸 파일은 저장할 수 있습니다.' : what !== 'run' ? `도면 ${n((r) => r.report?.clouds.length)}개에 두를 것이 있습니다. 「자세히」에서 구름을 빼거나 합칠 수 있습니다.` : `도면 ${n((r) => r.out.length)}개를 새 파일로 냈습니다.`,
       ...(bad && !stopped ? [`${bad}개는 낼 수 없습니다. 까닭은 목록에 있습니다.`] : []),
     ];
     status.replaceChildren(...told.flatMap((t, i) => [...(i ? [' '] : []), h('span', {}, t)]));

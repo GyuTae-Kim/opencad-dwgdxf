@@ -26,6 +26,7 @@ import { closeMenu, showMenu } from '../../src/app/ui/dom';
 import { startEditor } from '../../src/editor';
 import { createFakeIndexedDB } from '../app/fake-idb';
 import { settle } from '../polish/real-app';
+import { withoutComments } from '../srctext';
 
 vi.mock('../../src/app/view', async (orig) => {
   const { FakeView } = await import('../polish/fakes');
@@ -136,7 +137,7 @@ const SEL_OK = /^(?:[\w\s.#>+~*,=\-[\]"']|::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))
 function tsRules(): Rule[] {
   const out: Rule[] = [];
   for (const file of walk('src')) {
-    const t = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    const t = withoutComments(read(file));
     for (const m of t.matchAll(/([^{};`]+)\{([^{}`]*)\}/g)) {
       const head = m[1]!.trim().replace(/\s+/g, ' ');
       if (!head || !SEL_OK.test(head)) continue;

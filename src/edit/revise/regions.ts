@@ -104,6 +104,7 @@ export class Regions {
     const none = (skip: Skip): Told => ({ regions: [], skip });
     if ([a, b].some((x, i) => x && (isCloud(x) || isTag(x, i ? before : after)))) return none('mark');
     const both = (): Region[] => [b && regionOf(b, before), a && regionOf(a, after)].flatMap((r) => (r ? [r] : []));
+    if (c.kinds[0] === 'order') return this.titled(e) && !this.also.has('title') ? none('title') : this.also.has('order') ? { regions: both().slice(-1), skip: null } : none('order');
     if (e.type === 'INSERT' && a && b && c.kinds.every((k) => k === 'attr')) {
       const boxes = this.attribs(b as InsertEntity, a as InsertEntity);
       const own = boxes.filter((x) => !this.titled(e, x.tag));

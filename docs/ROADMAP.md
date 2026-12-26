@@ -1697,12 +1697,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 블록이 아닌 기호 세기(SYMBOLCOUNT), 개정 구름을 두를 자리의 그림, 그리기 차례만 바뀐 것, 굽은 벽의 치수를 벽에 잇기, 꺾인 땅의 튀는 점(808차 — 리드가 정함):
+  셈은 `src/edit/symbol/`: 도면의 조각과 자리로 찾는 칸은 `ink.ts`(`Mark` · `Grid` — 긴 선은 지나는 칸에만), 찾기는 `find.ts`(`symbolOf` → `finderIn` → `findSymbols`. 자세 하나를 보는 것은 `Judge.look`, 기호 안의 다른 것은 `extras`, 까닭은 `WHYS`). 덮였는지는 점으로 봄: 나뉜 선과 이은 선을 가르지 않으려는 것임.
+  고르고 간직하고 방마다 모으기는 `src/app/symbolcount.ts`(`SymbolCount`), 판은 `symbolcount-ui.ts`(꼴은 `runqty-ui.ts`의 `RUN_STYLE`), 여러 도면은 `symbolset.ts`, 블록으로 바꾸기는 `symbolblock.ts`(`toBlocks` · 꼭 겹치는지는 `fits`). 화면의 그림은 `view.overlay.symbols`.
+  그리는 차례는 `src/edit/compare/order.ts`(`orderChanges`): `compareSpaces`의 마지막 인자가 참일 때만. 쓴 파일을 확인하는 셈(`check.ts` · `packcheck.ts`)은 보지 않음. 두를 자리의 그림은 `src/edit/revise/picture.ts`와 `src/app/revisepic.ts`, 묻는 것은 워커 `revise`의 `see`.
+  굽은 벽의 이을 자리는 `RoundDraft.spots`, 따라간 것과 사람이 고친 것을 가르는 셈은 `mark.ts`의 `wentRound`. 튀는 점은 `build.ts`의 `lone`과 `leap`. 소스의 주석을 지우는 감사는 `tests/srctext.ts`의 `withoutComments`를 쓸 것.
+  되풀이는 `tests/symbolcount808.test.ts` · `tests/app/symbolcount808.test.ts` · `tests/revise806.test.ts` · `tests/app/reviseset806.test.ts` · `tests/plandim802.test.ts` · `tests/ground805.test.ts`가 막음.
+  남은 것(다음 후보): AutoCAD의 BSEARCH처럼 있는 블록으로 바꾸기와 글만 다른 것을 속성으로, 방 면적표를 열지 않고 방마다 세기, 다각형으로 풀린 동그라미, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 타원으로 그린 벽 · 끝을 벽의 가운데나 축으로 재기, 용어집에서 띄어쓰기만 다른 원문 채우기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 도면의 글을 표로 내어 고치기에서 빠졌던 것(WORDSET), 굽은 벽의 치수(PLANDIM), 창을 옮긴 뒤의 평면 치수, 능선의 튀는 점, 방 면적표의 층과 용도, 주석 객체에 축척을 더하며 배치 만들기, 긴 글의 정규식(807차 — 리드가 정함):
   글을 표로 내고 되돌려 넣기는 800 · 801차의 두 말 도면이 이미 하던 것이라 새 창을 만들지 않음. 스프레드시트가 바꾼 꼴은 `src/app/titleset.ts`의 `reshaped`(표제란 고치기와 함께 씀), 날짜가 된 옮긴 글은 `wordset.ts`의 `DATED`, 수만 다른 글은 `src/edit/batch/numfill.ts`(`numberFill`), 표기가 갈린 글은 `marks.ts`의 `looseKey`와 `WordSet.variants` · `unify`, 용어집 파일은 `wordbooks.ts`의 `bookPairs`. 치수 글의 자리는 `wordput.ts`의 `dimSpot`.
   굽은 벽을 읽기는 `src/edit/plandim/rounds.ts`(`curvedWalls` → 개구부를 막는 `roundLids` → 방을 찾은 뒤 `roundsOf`), 치수를 만들고 견주기는 `src/app/planround.ts`(`roundDims`). 곧은 치수의 `drafts`와 따로 `PlanView.rounds`에 둠.
   튀는 점의 가리기는 `src/edit/ground/build.ts`의 `shaped`: 소수점을 빠뜨린 정수에는 쓰지 않음. 근거의 층과 용도는 `BASIS_KEEP`으로 `Rooms.withUse`가 읽음. 주석 축척은 `LayoutJob.annotate`.
   되풀이는 `tests/wordset800.test.ts` · `tests/titleset792.test.ts` · `tests/plandim802.test.ts` · `tests/ground805.test.ts` · `tests/layoutset801.test.ts` · `tests/app/rooms777.test.ts` · `tests/app/areabasis798.test.ts`가 막음.
-  남은 것(다음 후보): 개정 구름을 두를 자리를 그림으로 미리 보기, 그리기 차례만 바뀐 것을 비교와 개정 표시에서 말하기, 굽은 벽의 치수를 벽에 잇기 · 타원으로 그린 벽 · 끝을 벽의 가운데나 축으로 재기, 용어집에서 띄어쓰기만 다른 원문 채우기, 꺾인 땅의 가장자리에서 놓치는 튀는 점, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
+  남은 것(808차 덧말: 두를 자리의 그림 · 그리기 차례 · 벽에 잇기 · 꺾인 땅의 가장자리는 풀림): 개정 구름을 두를 자리를 그림으로 미리 보기, 그리기 차례만 바뀐 것을 비교와 개정 표시에서 말하기, 굽은 벽의 치수를 벽에 잇기 · 타원으로 그린 벽 · 끝을 벽의 가운데나 축으로 재기, 용어집에서 띄어쓰기만 다른 원문 채우기, 꺾인 땅의 가장자리에서 놓치는 튀는 점, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 앞 판과 달라진 자리에 구름과 번호를 달고 개정 표에 줄 넣기(REVISIONSET), 여러 도면의 배관을 한 표로, 깎고 쌓는 자리의 테두리, 창과 창 사이의 벽을 마주 보는 문 자리(806차 — 리드가 정함):
   셈은 `src/edit/revise/`: 두를 자리는 `regions.ts`(`Regions` — 비교의 줄마다 자리를 답하거나 뺀 까닭을 답함), 묶기와 구름과 번호의 자리는 `clouds.ts`, 번호와 날짜의 꼴은 `number.ts`, 표를 찾기는 `revtable.ts`(`findRevTables` — 네 꼴), 줄을 쓰기는 `revrow.ts`(`writeRow`), 차례는 `revise.ts`(`revise`), 표지는 `mark.ts`. 비교는 `compareSpaces`를 함께 씀.
   넣은 표지(`OPENCAD_REVISION`)로 다시 돌릴 때 앞서 넣은 것을 찾음. 표제란을 읽는 자리에서는 `isTag`인 블록을 뺄 것: 개정 블록의 속성이 표제란의 개정 칸으로 읽힘.

@@ -78,10 +78,11 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
     const to = (p: Pt): Pt => applyXY(m, p.x, p.y);
     if (e.type === 'HATCH') {
       if (e.extrusion && !(e.extrusion.z > 0.999)) return;
-      const affine = ((o, x, y) => [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y] as [number, number, number, number, number, number])(to({ x: 0, y: 0 }), to({ x: 1, y: 0 }), to({ x: 0, y: 1 }));
+      // 행렬의 값을 그대로 쓴다(808차): 점 셋의 차로 구하면 측량 좌표의 블록을 돌려 놓은 해치가 몇 단위씩 비켜났다
+      const affine: [number, number, number, number, number, number] = [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!];
       for (const path of e.paths) {
         const ring = hatchPathPieces(path).flatMap((pc) => flattenPiece(affinePiece(pc, affine), pieceSize(pc) / 100).slice(0, -1).map(({ x, y }) => ({ x, y })));
-        if (ring.length > 2 && ring.some(inside)) fills.push({ ring, layer: named(layer), names });
+        if (ring.length > 2 && ring.some(inside)) fills.push({ ring, layer: named(layer), names, ...(more ? { on, pat: e.solid ? 'SOLID' : e.patternName } : {}) });
       }
     } else if (e.type === 'MLINE')
       for (let k = 0; k < e.elementCount; k++)
@@ -118,7 +119,7 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
     const text = t.lines.join(' ').trim();
     if (!text || (top && skip(top))) return [];
     tops.push(t.top);
-    return [{ text, c: t.c, h: t.h, corners: t.corners, ...(more ? { lines: t.lines } : {}) }];
+    return [{ text, c: t.c, h: t.h, corners: t.corners, ...(more ? { lines: t.lines, top: t.top } : {}) }];
   });
   // 지시선 객체의 끝. 글을 잇지 않은 옛 지시선은 꼬리에서 가장 가까운 글의 것이다
   const tips = new Map<number, Pt[]>();

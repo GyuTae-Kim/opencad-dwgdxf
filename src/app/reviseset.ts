@@ -6,6 +6,7 @@
  */
 import type { ExtractResult } from '../edit/extract';
 import type { NeedRef } from '../edit/batch/pack';
+import type { RevisePicture } from '../edit/revise/picture';
 import { FIRST_JOB, NAMED, PASTS, type ReviseJob, type ReviseReport, SKIPS, type Skip, WHERES } from '../edit/revise/job';
 import type { DrawingFile, PackFiles } from '../worker/protocol';
 import { type Failure, convertFailure } from '../convert/rules';
@@ -30,6 +31,9 @@ export interface ReviseRow {
   report?: ReviseReport;
   /** 그 결과를 낸 할 일 */
   key: string;
+  /** 구름의 자리와 차례를 정하는 할 일, 그리고 그때 받은 그림(808차). 구름을 빼는 것은 자리를 바꾸지 않는다 */
+  spots: string;
+  sight: { spots: string; list: RevisePicture[] } | null;
   out: { name: string; blob: Blob }[];
   failure?: Failure & { side?: PairSide };
 }
@@ -55,11 +59,11 @@ export function keptJob(v: unknown): ReviseJob {
 export class ReviseSet {
   rows: ReviseRow[] = [];
   job: ReviseJob = { ...FIRST_JOB };
-  doing: 'look' | 'run' | null = null;
+  doing: 'look' | 'run' | 'see' | null = null;
   todo = 0;
   finished = 0;
   onChange?: (r: ReviseRow | null) => void;
-  onEnd?: (what: 'look' | 'run', stopped: boolean) => void;
+  onEnd?: (what: 'look' | 'run' | 'see', stopped: boolean) => void;
   private stops = 0;
 
   constructor(
@@ -73,10 +77,13 @@ export class ReviseSet {
     this.rows = this.pairs.rows
       .filter((p): p is PairRow & { before: BatchFile; after: BatchFile } => !!p.before && !!p.after)
       .sort(byName)
-      .map((p) => ((r) => (r?.before === p.before ? r : { id: p.id, before: p.before, after: p.after, on: true, text: null, drop: [], merge: [], state: 'new' as const, progress: 0, key: '', out: [] }))(had.get(p.after)));
+      .map((p) => ((r) => (r?.before === p.before ? r : { id: p.id, before: p.before, after: p.after, on: true, text: null, drop: [], merge: [], state: 'new' as const, progress: 0, key: '', spots: '', sight: null, out: [] }))(had.get(p.after)));
   }
   jobOf = (r: ReviseRow): ReviseJob => ({ ...this.job, text: r.text ?? this.job.text, drop: r.drop, merge: r.merge });
   private keyOf = (r: ReviseRow): string => JSON.stringify(this.jobOf(r));
+  private spotsOf = (r: ReviseRow): string => (({ gather, margin, arc, size, where, denom, also, merge }) => JSON.stringify([gather, margin, arc, size, where, denom, also, merge]))(this.jobOf(r));
+  /** 지금 할 일로 두를 자리의 그림. 없거나 구름의 자리가 달라졌으면 null */
+  pictures = (r: ReviseRow): RevisePicture[] | null => ((now) => (r.sight?.spots === now && r.spots === now ? r.sight.list : null))(this.spotsOf(r));
   /** 결과가 지금 할 일의 것인지 */
   fresh = (r: ReviseRow): boolean => !!r.key && r.key === this.keyOf(r);
   /** 구름의 차례가 달라지는 것을 바꿨다: 뺀 것과 합친 것은 다른 구름을 가리키게 된다. 버린 도면의 수 */
@@ -123,6 +130,8 @@ export class ReviseSet {
   }
 
   look = (): Promise<void> => this.each('look', this.rows.filter((r) => r.on && !(r.report && this.fresh(r))));
+  /** 그 도면의 두를 자리를 그림과 함께 다시 본다. 낸 파일은 그대로 둔다 */
+  see = (r: ReviseRow): Promise<void> => this.each('see', [r]);
   run = (): Promise<void> => this.each('run', this.rows.filter((r) => r.on && !(r.state === 'done' && this.fresh(r))));
 
   /** 파일마다의 참조들 */
@@ -144,7 +153,7 @@ export class ReviseSet {
     return chain.files.length ? readBehind(chain) : null;
   }
 
-  private async each(what: 'look' | 'run', list: readonly ReviseRow[]): Promise<void> {
+  private async each(what: 'look' | 'run' | 'see', list: readonly ReviseRow[]): Promise<void> {
     if (this.doing || !list.length) return;
     const mine = this.stops;
     const live = (): boolean => mine === this.stops;
@@ -158,6 +167,7 @@ export class ReviseSet {
       let side: PairSide | undefined = 'before';
       const key = this.keyOf(r);
       const job = this.jobOf(r);
+      const spots = this.spotsOf(r);
       const step = (stage: string, f: number): void => {
         if (!live()) return;
         side = stage === 'before' || stage === 'after' ? stage : undefined;
@@ -171,20 +181,24 @@ export class ReviseSet {
         return out;
       };
       try {
-        const ask = async (dry: boolean, refs?: Parameters<typeof files>[0]): ReturnType<Engine['revise']> => this.engine.revise(...(await files(refs)), job, names, dry, step);
+        const ask = async (dry: boolean, refs?: Parameters<typeof files>[0]): ReturnType<Engine['revise']> => this.engine.revise(...(await files(refs)), job, names, dry, step, what === 'see');
         // 참조가 있는지는 읽어 보아야 안다: 참조가 있는 도면만 두 번 읽는다
-        let got = await ask(what === 'look');
+        let got = await ask(what !== 'run');
         if (!live()) return;
         const { links } = got.report;
         if (links) {
           const refs = { before: await this.behind('before', r.before, links.before, live), after: await this.behind('after', r.after, links.after, live) };
           if (!live()) return;
-          if (refs.before || refs.after) got = await ask(what === 'look', refs);
+          if (refs.before || refs.after) got = await ask(what !== 'run', refs);
           if (!live()) return;
         }
-        [r.report, r.key] = [got.report, key];
-        r.out = got.data ? [{ name: r.after.name, blob: new Blob([got.data as BlobPart], { type: got.report.source.format === 'dxf' ? 'application/dxf' : 'application/acad' }) }] : [];
-        r.state = what === 'look' ? 'looked' : 'done';
+        const { pictures, ...told } = got.report;
+        if (pictures) r.sight = { spots, list: pictures };
+        // 그림만 물었고 낸 파일이 지금 할 일의 것이면 그 결과를 둔다
+        const held = what === 'see' && r.out.length > 0 && r.key === key;
+        if (!held) [r.report, r.key, r.spots] = [told, key, spots];
+        if (!held) r.out = got.data ? [{ name: r.after.name, blob: new Blob([got.data as BlobPart], { type: got.report.source.format === 'dxf' ? 'application/dxf' : 'application/acad' }) }] : [];
+        r.state = what === 'run' || held ? 'done' : 'looked';
       } catch (e) {
         if (!live()) return;
         const why = e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, (side === 'before' ? r.before : r.after).size);
@@ -201,7 +215,7 @@ export class ReviseSet {
 
 // --- 글 ---------------------------------------------------------------------------------
 
-export const SKIP_TEXT: Readonly<Record<Skip, string>> = { dim: '값이 그대로인 치수', layer: '도면층만 바뀐 것', prop: '색 · 선종류 같은 특성만 바뀐 것', hatch: '해치만 바뀐 것', title: '표제란과 개정 표', mark: '구름과 번호' };
+export const SKIP_TEXT: Readonly<Record<Skip, string>> = { dim: '값이 그대로인 치수', layer: '도면층만 바뀐 것', prop: '색 · 선종류 같은 특성만 바뀐 것', order: '그리기 차례만 바뀐 것', hatch: '해치만 바뀐 것', title: '표제란과 개정 표', mark: '구름과 번호' };
 type Fill = (text: string, ...v: string[]) => string;
 
 /** 도면 하나의 결과를 말로. 앞의 것이 먼저다. bad = 살펴볼 것 */

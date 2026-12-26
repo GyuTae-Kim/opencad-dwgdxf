@@ -18,7 +18,7 @@ import type { DrawingComparer } from './match';
 import { PROP_COLOR, PROP_LAYER, PROP_LINETYPE, PROP_LINEWEIGHT, PROP_LTSCALE, PROP_THICKNESS, PROP_TRANSPARENCY, type Signature, near, nearSignature, normText, plainBlockName } from './signature';
 
 /** 바뀐 것의 갈래 */
-export type ChangeKind = 'move' | 'turn' | 'shape' | 'text' | 'dim' | 'attr' | 'block' | 'prop' | 'add' | 'del';
+export type ChangeKind = 'move' | 'turn' | 'shape' | 'text' | 'dim' | 'attr' | 'block' | 'prop' | 'order' | 'add' | 'del';
 
 /** 값 하나. 글은 도면의 글이라 옮기지 않는다. 도면층처럼 앱이 짓는 값은 앱이 이름을 붙인다 */
 export type Value = string | { len: number } | { ang: number } | { num: number } | { color: { aci: number; rgb?: number } } | { weight: number } | { clear: number } | null;

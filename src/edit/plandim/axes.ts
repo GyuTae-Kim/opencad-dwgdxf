@@ -47,12 +47,17 @@ export interface Label {
   /** 지시선이 가리키는 끝들과, 글의 줄들(805차). 물었을 때만 */
   tips?: readonly Vec2[];
   lines?: readonly string[];
+  /** 글이 든 맨 위 객체(808차) */
+  top?: string;
 }
 /** 벽을 채운 해치의 바깥 고리 */
 export interface Fill {
   ring: readonly Vec2[];
   layer: string;
   names: readonly string[];
+  /** 그 해치까지의 핸들과 무늬의 이름. 물었을 때만(808차) */
+  on?: readonly string[] | null;
+  pat?: string;
 }
 export interface Ink {
   strokes: readonly Stroke[];

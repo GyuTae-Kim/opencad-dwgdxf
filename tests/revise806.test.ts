@@ -3,10 +3,12 @@ import { expect, it } from 'vitest';
 import { type CadDocument, type Entity, type InsertEntity, type LwPolylineEntity, MODEL_SPACE, entityDefaults, tableKey } from '../src/core/model';
 import { finalizeDocument } from '../src/core/finalize';
 import { checkEdited } from '../src/edit/batch/check';
+import { compareSpaces } from '../src/edit/compare/diff';
 import { newViewport } from '../src/edit/filecmds/layoutgeom';
 import { FIRST_JOB, type ReviseJob } from '../src/edit/revise/job';
 import { readReviseMark } from '../src/edit/revise/mark';
 import { dateLike, likeNo, nextNo, sameNo } from '../src/edit/revise/number';
+import { picturesOf } from '../src/edit/revise/picture';
 import { type Revised, revise } from '../src/edit/revise/revise';
 import { findRevTables } from '../src/edit/revise/revtable';
 import { type EditOp, EditSession } from '../src/edit/session';
@@ -14,6 +16,7 @@ import { createTable, getText, setTexts } from '../src/edit/table/model';
 import { addTableOps } from '../src/edit/table/ops';
 import { readTable } from '../src/edit/table/read';
 import { defaultTableStyle } from '../src/edit/table/style';
+import { buildSpace } from '../src/render/build';
 import { TextEngine } from '../src/text/layout';
 import { SheetDoc } from './titlesheet';
 
@@ -110,6 +113,26 @@ it('블록의 정의를 고치면 놓인 곳마다 그 안의 자리를 두르�
   expect([r.clouds.length, tags(b)]).toEqual([4, []]);
 });
 
+it('그리는 차례만 뒤집혀 가리는 것이 달라진 것을 말하고, 겹치지 않은 것은 말하지 않는다. 구름은 고를 때만 두른다(808차)', async () => {
+  const d = new SheetDoc();
+  const solid = (x: number): string => d.add({ type: 'SOLID', points: [pt(x, 0), pt(x + 1000, 0), pt(x, 1000), pt(x + 1000, 1000)], thickness: 0 });
+  // 채운 것이 글 뒤에 있다가 글을 덮는다. 떨어진 선과의 차례는 바뀌어도 같은 그림이다
+  const [fill, , line, text] = [solid(0), solid(30000), d.line(10000, 0, 12000, 0), d.text('방', 200, 200, { h: 250 })];
+  finalizeDocument(d.doc);
+  const [a, b] = [structuredClone(d.doc), d.doc];
+  const list = model(b);
+  const at = (h: string): Entity => list.find((e) => e.handle === h)!;
+  list.splice(0, list.length, at(line), ...list.filter((e) => ![fill, line].includes(e.handle)), at(fill));
+  const { spaces } = await compareSpaces(a, b, { tolerance: 6, text: true, hatch: true, props: 127 }, null, true);
+  expect(spaces.flatMap((s) => s.list.map((c) => [c.kinds, c.details[0]!.label, c.after!.handle]))).toEqual([[['order'], '앞으로 옴', fill]]);
+  const r = await mark(a, structuredClone(b));
+  const o = await mark(a, structuredClone(b), { also: ['order'] });
+  expect([r.skipped, r.clouds.length, o.clouds.map((c) => c.at)]).toEqual([{ order: 1 }, 0, [[[-300, -300], [1300, -300], [1300, 1300], [-300, 1300]]]]);
+  expect(text).toBeTruthy();
+  // 표가 차례를 정하는 도면도 같다: 목록은 그대로이고 표만 바뀌었다
+  expect((await compareSpaces(a, structuredClone(a), { tolerance: 6, text: true, hatch: true, props: 127 }, null, true)).spaces[0]!.list).toEqual([]);
+});
+
 /** 배치에 뷰포트를 놓는다: 종이의 네모에 모형의 at을 가운데로, 1/per로 */
 const view = (d: SheetDoc, rect: number[], per: number, at: { x: number; y: number }, more = {}): void => {
   const v = { ...newViewport(rect as never, { handle: d.session.newHandle(), id: 2, scale: 1 / per } as never), viewCenter: at, layer: '0', paperSpace: true, ...more };
@@ -137,6 +160,10 @@ it('배치에서는 뷰포트에 보이는 것만 종이에 종이의 크기로 
   expect([boxes(b, d.layout), boxes(b), r.unseen, tags(b, d.layout)]).toEqual([[[95.5, 135.5, 104.5, 154.5]], [[19550, -450, 22450, 450]], 1, ['2']]);
   const e = b.entityIndex.get(title) as InsertEntity;
   expect([e.attribs.map((x) => x.text).join('|'), r.tables, r.titles]).toEqual(['A-1|2|1|26.01.05|최초|2|26.12.26|벽 이동', [{ place: '배치 1', form: 'attrib', no: '2', date: '26.12.26', lost: ['by'] }], [{ place: '배치 1', before: '1', after: '2' }]]);
+  // 두를 자리의 그림(808차): 종이의 선과, 뷰포트로 보이는 모형의 선을 비튼 채로 준다. 구름의 네모는 두른 것과 같다
+  const [paper, whole] = picturesOf(a, ['배치 1', ''], (doc, space) => ((s) => ({ list: s.list, styles: s.styles.specs, layers: s.layers }))(buildSpace(doc, space, { text })));
+  const put = (p: typeof paper, i: number): number[][] => ((x) => Array.from({ length: x.lines.length / 4 }, (_, n) => [0, 2].flatMap((k) => ((u, v) => [x.to[0] * u + x.to[2] * v + x.to[4], x.to[1] * u + x.to[3] * v + x.to[5]].map((q) => Math.round(q)))(x.lines[4 * n + k]!, x.lines[4 * n + k + 1]!))))(p!.parts[i]!);
+  expect([paper!.parts.map((x) => x.clip), put(paper, 1).slice(0, 1), put(whole, 0).slice(0, 1), r.clouds.map((c) => c.at[0])]).toEqual([[null, [50, 50, 150, 150]], [[100, 100, 100, 180]], [[0, 0, 4000, 0]], [[95.5, 135.5], [19550, -450]]]);
   // 표가 찼으면 넣지 않고 말한다. 고르면 가장 오래된 줄을 밀어낸다. 배치에만 두기로 하면 보이지 않는 것은 두르지 않는다
   const [c, full, rolled] = [structuredClone(b), structuredClone(b), structuredClone(b)];
   for (const x of [full, rolled]) change(x, h.wall!, { end: pt(1000, 0) });

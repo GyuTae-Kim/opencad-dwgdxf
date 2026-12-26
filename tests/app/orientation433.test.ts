@@ -19,6 +19,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { layoutClasses, ribbonOverlay } from '../../src/app/ui/layout';
+import { withoutComments } from '../srctext';
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -270,7 +271,7 @@ describe('가) 방향 잠금', () => {
     if (viewport !== 'width=device-width, initial-scale=1, viewport-fit=cover') fails.push(`viewport ${viewport}`);
     for (const [f, s] of SRC) {
       if (/screen\.orientation|orientation\.lock|lockOrientation|orientationchange/.test(s)) fails.push(`${f}: 방향 잠금·방향 사건`);
-      const code = s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+      const code = withoutComments(s);
       const m = ROTATE.exec(code);
       if (m) fails.push(`${f}: 돌리라는 안내 「${m[0]}」`);
     }
