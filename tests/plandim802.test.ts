@@ -282,3 +282,26 @@ it('축의 이름 두 짝으로 고른 자리는 그 축들이 있는 평면마�
   expect(axesIn(m.app, m.st).map(({ plan: q }) => q.x.length + q.y.length)).toEqual([6, 6]);
   expect(['A-GRID', 'S-COL-CEN', '중심선', '평면|축선', 'CENTERLINE', 'A-GRIDFLOOR', 'CENTRAL', '축척'].map(isAxisName)).toEqual([true, true, true, true, true, false, false, false]);
 });
+
+it('붙은 두 축의 동그라미가 겹쳐 한 축의 끝에 이름표 둘이 걸려도 제 이름을 읽는다(803차 검토)', () => {
+  // 이름표를 찾는 차례는 놓인 자리에 달렸다: 자리를 옮겨 가며 본다
+  const read = [0, -90, -180, -270, -360].map((y0) => {
+    const d = new PlanDoc();
+    d.at = { x: 0, y: y0, s: 1, turn: 0 };
+    const ring = (x: number, y: number, name: string): void => {
+      d.add({ type: 'CIRCLE', center: { x, y: y + y0, z: 0 }, radius: 400 });
+      d.text(name, x, y, { h: 300, align: 1, layer: '중심선' });
+    };
+    d.layer('중심선');
+    // X2와 X3은 480 떨어졌다. X2를 X3 쪽으로 꺾어 내, 꺾은 선의 끝(2800, -5700)이 X3의 동그라미(2780, -5600) 안에 든다
+    for (const [x, name] of [[2780, 'X3'], [125, 'X1'], [6920, 'X4']] as const) (d.line(x, 9000, x, -5200), ring(x, -5600, name));
+    d.line(2300, 9000, 2300, -5200);
+    d.line(2300, -5200, 2800, -5700);
+    ring(2800 + 400 * Math.SQRT1_2, -5700 - 400 * Math.SQRT1_2, 'X2');
+    for (const [y, name] of [[125, 'Y1'], [8000, 'Y2']] as const) (d.line(-3000, y, 9000, y), ring(-3400, y, name));
+    const { st, app } = planApp(d);
+    Object.assign(st, { scenes: new Map([['*MODEL_SPACE', { bounds: { minX: -3800, minY: -6800, maxX: 9000, maxY: 9000 } }]]) });
+    return axesIn(app, st).map(({ plan: q }) => q.x.map((a) => `${a.axis.name}@${Math.round(a.at)}`).join(' ')).join('/');
+  });
+  expect([...new Set(read)]).toEqual(['X1@125 X2@2300 X3@2780 X4@6920']);
+});
