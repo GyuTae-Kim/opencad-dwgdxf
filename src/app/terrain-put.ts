@@ -115,7 +115,7 @@ export async function refresh(t: Terrain, ctx: CommandContext): Promise<{ done: 
 }
 const session = (st: DocState, ops: EditOp[], ctx: CommandContext): void => st.session.commit({ label: 'TERRAIN', ops, group: ctx.group });
 
-const NAMES: Record<Drawable | TableKind, string> = { mesh: '도면과 다른 지반의 삼각망', contour: '도면과 다른 등고선', profile: '도면과 다른 종단면도', cross: '도면과 다른 횡단면도', volume: '도면과 다른 토공량표', stations: '도면과 다른 측점마다의 토공량표' };
+const NAMES: Record<Drawable | TableKind, string> = { mesh: '도면과 다른 지반의 삼각망', contour: '도면과 다른 등고선', zone: '도면과 다른 깎고 쌓는 자리', profile: '도면과 다른 종단면도', cross: '도면과 다른 횡단면도', volume: '도면과 다른 토공량표', stations: '도면과 다른 측점마다의 토공량표' };
 /** 인쇄하기 전의 물음(804차 — drawnlate.ts): 이 브라우저가 고르기를 간직한 파일만 */
 export async function lateGround(app: App, st: DocState): Promise<LateThing[]> {
   if (!knownTerrain(st)) return [];

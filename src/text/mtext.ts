@@ -408,7 +408,7 @@ function applyParagraph(p: Paragraph, arg: string): void {
     if (!t) continue;
     if (t.startsWith('x')) t = t.slice(1);
     if (inTabs) {
-      const m = /^([cr]?)([-+]?(?:\d+\.?\d*|\.\d+))$/.exec(t);
+      const m = /^([cr]?)([-+]?(?:\d+(?:\.\d*)?|\.\d+))$/.exec(t);
       if (m) {
         p.tabs.push(parseFloat(m[2]!));
         (p.tabTypes ??= []).push((m[1] || 'l') as 'l' | 'c' | 'r');
@@ -433,7 +433,7 @@ function applyParagraph(p: Paragraph, arg: string): void {
       p.tabs = [];
       p.tabTypes = [];
       inTabs = true;
-      const m = /^([cr]?)([-+]?(?:\d+\.?\d*|\.\d+))$/.exec(v);
+      const m = /^([cr]?)([-+]?(?:\d+(?:\.\d*)?|\.\d+))$/.exec(v);
       if (m) {
         p.tabs.push(parseFloat(m[2]!));
         p.tabTypes.push((m[1] || 'l') as 'l' | 'c' | 'r');

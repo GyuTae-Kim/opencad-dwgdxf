@@ -302,6 +302,8 @@ describe('439차 끼어듦 — 가) 알림 자리 표', () => {
     // 800차: 두 말 도면 창의 진행과 결과(표제란 고치기와 같다 — 일이 시작하고 끝날 때만)
     'src/app/wordset-ui.ts': 1,
     'src/app/titleset-ui.ts': 1,
+    // 806차: 개정 표시 창의 진행과 결과(위와 같다)
+    'src/app/reviseset-ui.ts': 1,
     'src/app/layerfilter-ui.ts': 1,
     'src/app/polar-addlist.ts': 1,
     // 777차: 방 면적표의 합계 — 사용자가 방을 더하거나 도면을 고친 뒤, 글이 달라졌을 때만 바꾼다

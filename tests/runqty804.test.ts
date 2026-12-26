@@ -1,6 +1,7 @@
 /** 804차: 배관 · 배선 수량(RUNQTY)의 셈 — 이어진 선을 길로 읽어 굵기마다의 길이와 이음쇠를 내기, 굵기의 글, 같은 기호 찾기, 구역 · 수직 · 할증 · 앞의 값과의 차. 답은 손셈이다 */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RunQty, itemOf } from '../src/app/runqty';
+import { RunSet } from '../src/app/runset';
 import type { Ink } from '../src/edit/plandim/axes';
 import { findAlike, type Shape } from '../src/edit/runs/alike';
 import { guessSystems, readRuns, type RunOpt } from '../src/edit/runs/net';
@@ -102,6 +103,21 @@ describe('선을 길로 읽기', () => {
     ];
     expect(cases.flatMap(([name, pic, len, fit]) => ((g) => (g[0] === len && g[1] === fit ? [] : [[name, ...g]]))(pic.told()))).toEqual([]);
     expect([...guessSystems(G().line([0, 0], [5000, 0]).on('벽', [0, 400], [5000, 400]).text('25A', 1000, 50).text('거실', 1000, 420).ink)]).toEqual(['관']);
+  });
+
+  it('셀 도면층에 함께 그린 지시선: 화살이 있으면 빼고, 받침에서 비스듬히 나가기만 한 것은 세고 말한다. 짧은 관에 굵기를 적은 것은 관이다(806차)', () => {
+    const one = (): Pic => G().line([0, 0], [6000, 0]).text('25A', 3000, 1050);
+    const lead = (p: Pic): Pic => p.line([3240, 1000], [3000, 1000], [2500, 0]);
+    const head = (p: Pic): Pic => p.line([2500, 0], [2470, 80]).line([2500, 0], [2530, 80]);
+    const told = (p: Pic, opt: Partial<RunOpt> = {}): unknown[] => ((r) => [p.told(opt)[0], r.led, r.maybe.map((m) => Math.round(m.len))])(readRuns(p.ink, () => '관', { gap: 600, fold: 'auto', ...opt }));
+    expect(told(head(lead(one())))).toEqual(['25A=6000', 1, []]);
+    expect(told(lead(one()))).toEqual(['25A=1358 25A?=6000', 0, [1358]]);
+    expect([told(lead(one()), { leads: 'all' }), told(head(lead(one())), { leads: 'no' })]).toEqual([['25A=6000', 1, []], ['25A=1358 25A?=6171', 0, []]]);
+    // 직각으로 꺾어 붙인 짧은 관, 긴 받침, 글의 옆에서 나간 빗선은 관이다
+    for (const [p, all] of [[one().line([3400, 1000], [2900, 1000], [2900, 0]), 7500], [one().line([5000, 1000], [3000, 1000], [2500, 0]), 9118], [one().line([2950, 1100], [2500, 0]), 7188]] as const) {
+      const r = readRuns(p.ink, () => '관', { gap: 600, fold: 'auto' });
+      expect([Math.round(r.edges.reduce((n, e) => n + e.len, 0)), r.led, r.maybe.length]).toEqual([all, 0, 0]);
+    }
   });
 
   it('지시선의 끝이 놓인 선의 굵기다: 객체로 단 것과 선으로 그린 것. 다른 관 바로 위에 놓인 글도 가리킨 관의 것이고, 빈 데를 가리키거나 쌓아 적은 글은 정하지 않는다(805차)', () => {
@@ -213,6 +229,46 @@ describe('도면에서 세기', () => {
     expect(list(q)).toEqual(['배관 · 1 (빨간색) 관 · 선로 6', '배관 · 1 (빨간색) 관 · 선로 40A 6', '배관 · 3 (초록색) 관 · 선로 25A 6']);
     q.set({ by: 'ltype' });
     expect(q.rows.map((x) => x.sys)[0]).toBe('배관 · Continuous');
+  });
+
+  it('여러 도면의 관을 계통과 규격이 같은 줄로 모은다. 그 도면에서 고른 것이 있으면 그것으로, 없으면 이 도면의 것으로 센다(806차)', async () => {
+    const one = (runs: [string, string, number][], mm = 1): PlanDoc => {
+      const d = new PlanDoc();
+      d.doc.header.set('$INSUNITS', mm === 1 ? 4 : 6);
+      runs.forEach(([layer, size, len], i) => (d.layer(layer), d.line(0, (i * 3000) / mm, len / mm, (i * 3000) / mm), d.text(size, 800 / mm, (i * 3000 + 40) / mm, { h: 100 / mm, layer: d.layer('글').now })));
+      return d;
+    };
+    const slanted = (d: PlanDoc): PlanDoc => (d.layer('소화'), d.path([3240, 1000], [3000, 1000], [2500, 0]), d.text('50A', 3000, 1050, { h: 100, layer: '글' }), d);
+    const sheets = [one([['급수', '25A', 4000], ['배수', '100A', 7000]]), one([['급수', '25A', 5000], ['급수', '40A', 2000], ['배수', '100A', 9000]], 1000), slanted(one([['소화', '50A', 3000]])), one([['배수', '100A', 1000], ['급수', '25A', 9000]])].map((d, i) => ((x) => (Object.assign(x.st, { saveName: `${i}.dwg` }), x.st.doc.format = 'dwg', x))(planApp(d)));
+    const { st, app } = sheets[0]!;
+    const pickers = sheets.map((s) => s.app.pickerFor);
+    Object.assign(app, { docs: sheets.map((s) => s.st), ensureScene: async () => {}, pickerFor: (s: typeof st) => pickers[sheets.findIndex((x) => x.st === s)]!(s, '*MODEL_SPACE') });
+    // 넷째 도면에서는 배수만 고른 적이 있다
+    new RunQty(app, sheets[3]!.st).set({ layers: ['배수'], fits: false });
+    const q = new RunQty(app, st);
+    q.load();
+    q.set({ layers: ['급수'], waste: 10, fits: false });
+    const set = new RunSet(q, () => ({}) as never);
+    set.add([], sheets.map((s) => s.st));
+    await set.run();
+    expect(set.files.map((f) => [f.state, f.own, f.rows.length])).toEqual([['done', false, 2], ['done', false, 1], ['done', true, 1]]);
+    // 셋째 도면에는 받침에서 비스듬히 나간 선이 있다: 관으로 세고 도면마다 말한다
+    expect(set.files.map((f) => f.maybe)).toEqual([0, 1, 0]);
+    // 급수의 도면층이 없는 셋째 도면은 굵기의 글이 붙은 것을 센다
+    expect(set.sheet(say)).toEqual([
+      ['계통', '항목', '규격', '단위', '0', '1', '2', '3', '합계', '굵기를 짐작한 것', '할증 뒤 (10%)'],
+      ['급수', '관 · 선로', '25A', 'm', '4.00', '5.00', '', '', '9.00', '', '9.90'],
+      ['급수', '관 · 선로', '40A', 'm', '', '2.00', '', '', '2.00', '', '2.20'],
+      ['배수', '관 · 선로', '100A', 'm', '', '', '', '1.00', '1.00', '', '1.10'],
+      // 관 3.00에 비스듬한 선 1.36. 만난 데 너머의 0.50은 굵기를 짐작한 것이다
+      ['소화', '관 · 선로', '50A', 'm', '', '', '4.36', '', '4.36', '0.50', '4.79'],
+    ]);
+    expect(set.undone()).toEqual([]);
+    q.set({ gap: 100 });
+    sheets[2]!.st.gen++;
+    expect(set.undone().length).toBe(3);
+    set.drop(set.files[0]!.id);
+    expect(set.names()).toEqual(['0', '2', '3']);
   });
 
   it('도면을 고치면 앞의 값과의 차가 나오고, 넣은 표는 누를 때 맞춘다. 다른 단위의 도면은 고른 단위로 센다', async () => {

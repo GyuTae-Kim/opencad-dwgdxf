@@ -6,6 +6,7 @@ import { pairHeights, readHeight } from '../src/edit/ground/heights';
 import { aprons, reached, tidyRing } from '../src/edit/ground/pit';
 import { alongCut, crossAt, endAreas, pathOf, stations, zOf } from '../src/edit/ground/section';
 import { type Facet, Finder, type P2, type Piece, area, cutFill, flat, keep, overlay, zAt } from '../src/edit/ground/soup';
+import { rimsOf } from '../src/edit/ground/rims';
 import { fillLoops } from '../src/edit/ground/tin';
 
 type Z = [number, number, number];
@@ -109,6 +110,19 @@ describe('깎기와 쌓기', () => {
     expect([sum(w, true), sum(w, false)].map((v) => +v.toFixed(6))).toEqual([100, 100]);
     const ring = keep([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 4 - 1e-13, y: 4 }, { x: 0, y: 4 }], (p) => 3 - p.x + p.y);
     expect(ring).toEqual([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 1 }, { x: 4, y: 4 }, { x: 0, y: 4 }]);
+  });
+
+  it('깎고 쌓는 자리의 테두리는 조각의 변이 어긋나게 나뉘어도 한 고리이고, 빈 데는 거꾸로 돌고, 귀만 닿은 두 자리는 두 고리다(806차)', () => {
+    const slope = buildGround(shots(grid(4, 5, (x) => x / 10)), [])!.faces;
+    // 계획면을 지반의 세모와 다른 데서 나눈 네 조각으로
+    const w = against(slope, [box(-1, -1, 7, 21), box(7, -1, 21, 8), box(7, 8, 21, 21)].map((ring) => ({ ...flat(1), ring })));
+    const rims = (cut: boolean): [number, number][] => rimsOf(w.filter((p) => p.cut === cut)).map((r) => [r.length, +area(r).toFixed(6)]);
+    expect([rims(true), rims(false)]).toEqual([[[4, 200]], [[4, 200]]]);
+    const hole = [box(0, 0, 30, 10), box(0, 20, 30, 30), box(0, 10, 10, 20), box(20, 10, 30, 20)].map((ring) => ({ ring }));
+    expect(rimsOf(hole).map((r) => [r.length, area(r)])).toEqual([[4, 900], [4, -100]]);
+    expect(rimsOf([{ ring: box(0, 0, 10, 10) }, { ring: box(10, 10, 20, 20) }]).map((r) => area(r))).toEqual([100, 100]);
+    // 실처럼 가는 조각이 바깥에 붙어도 테두리가 끊기지 않는다
+    expect(rimsOf([{ ring: box(0, 0, 10, 10) }, { ring: [{ x: 0, y: 0 }, { x: 5, y: -1e-6 }, { x: 10, y: 0 }] }]).map((r) => +area(r).toFixed(3))).toEqual([100]);
   });
 
   it('횡단의 왼쪽은 나아가는 쪽의 왼쪽이고, 끝의 짧은 토막은 제 길이로 세고, 중심선이 점과 변을 지나도 끊기지 않는다', () => {

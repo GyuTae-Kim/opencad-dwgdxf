@@ -110,6 +110,8 @@ const REF_TABLE = [
   'src/app/titleset-ui.ts aria-controls 1', // ts-detail-N(792차 — 줄마다 번호, 줄과 함께 만든다)
   'src/app/titleset-ui.ts aria-describedby 2', // ts-name-N(「자세히」가 어느 도면의 것인지)과 ts-row-N-핸들(표의 칸이 어느 줄의 것인지 — 줄과 함께 만든다)
   'src/app/titleset-ui.ts aria-labelledby 2', // ts-name-N(낼 도면을 고르는 네모의 이름)과 ts-row-N-핸들(채울 줄을 고르는 네모의 이름)
+  'src/app/reviseset-ui.ts aria-controls 1', // rv-detail-N(806차 — 줄마다 번호, 줄과 함께 만든다)
+  'src/app/reviseset-ui.ts aria-describedby 1', // rv-name-N(「자세히」가 어느 도면의 것인지)
   'src/app/batch-ui.ts aria-controls 1', // bt-detail-N(790차 — 줄마다 번호, 줄과 함께 만든다)
   'src/app/batch-ui.ts aria-describedby 1', // bt-name-N(「자세히」가 어느 파일의 것인지)
   'src/app/batch-ui.ts aria-labelledby 1', // bt-name-N(고르는 네모의 이름 = 파일 이름)

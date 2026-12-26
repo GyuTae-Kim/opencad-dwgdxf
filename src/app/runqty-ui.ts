@@ -15,6 +15,7 @@ import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { type By, type RunQty, type RunRow, itemOf, runsOf } from './runqty';
+import { manyBox, manyOf, putMany } from './runset-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -68,6 +69,7 @@ const STYLE = `
 
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
 const FOLDS: Record<RunQty['cfg']['fold'], string> = { auto: '굵기나 가운데 선으로 알아봄', bare: '굵기를 모르는 두 줄도 하나로', all: '나란한 두 줄은 모두 하나로', no: '선마다 따로' };
+const LEADS: Record<RunQty['cfg']['leads'], string> = { auto: '화살이 있는 것만 뺌', all: '지시선으로 보이면 모두 뺌', no: '모두 관으로 셈' };
 const SPLIT: Record<By, string> = { layer: '도면층', color: '도면층과 색', ltype: '도면층과 선종류', both: '도면층과 색과 선종류' };
 /** 한 번에 보이는 도면층과 번호 단추의 수. 나머지는 「더 보기」로 */
 const PAGE = 12;
@@ -76,7 +78,7 @@ const metres = (v: number): string => `${fixed(v, 2)} m`;
 
 const panels = new WeakMap<App, RunPanel>();
 
-/** RUNQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, ZONE 구역 두르기, ALIKE 고른 객체와 같은 기호 */
+/** RUNQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, ZONE 구역 두르기, ALIKE 고른 객체와 같은 기호, MANY 여러 도면을 모은 표 넣기 */
 export async function runQty(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -85,7 +87,7 @@ export async function runQty(app: App, ctx: CommandContext, arg?: string): Promi
   panels.set(app, panel);
   const what = arg?.trim().toUpperCase() ?? '';
   await app.edits.flush(st);
-  if (st.space !== MODEL_SPACE && what !== 'T' && what !== 'S') await app.setSpace(MODEL_SPACE);
+  if (st.space !== MODEL_SPACE && what !== 'T' && what !== 'S' && what !== 'MANY') await app.setSpace(MODEL_SPACE);
   await app.ensureScene(st, MODEL_SPACE);
   if (app.active !== st || ctx.signal?.aborted) return;
   const set = runsOf(app, st);
@@ -95,6 +97,7 @@ export async function runQty(app: App, ctx: CommandContext, arg?: string): Promi
   try {
     if (what === 'T') await panel.table(ctx, set);
     else if (what === 'S') await panel.refit(ctx, set);
+    else if (what === 'MANY') await panel.many(ctx, set);
     else if (what === 'ZONE') {
       const a = await ctx.getPoint('구역의 첫 번째 구석 지정:');
       if (!('point' in a)) return;
@@ -184,6 +187,14 @@ class RunPanel {
       this.old = false;
       this.render();
       this.tell(uiText('표를 넣었습니다. 도면을 고친 뒤 「넣은 표 맞추기」를 누르면 지금 값으로 바꿉니다.'));
+    }
+  }
+  async many(ctx: CommandContext, set: RunQty): Promise<void> {
+    // 넣기 전에 열린 도면의 지금 값으로
+    await manyOf(set).run();
+    if ((await putMany(ctx, set)) && this.set === set) {
+      this.render();
+      this.tell(uiText('모은 표를 넣었습니다. 다른 도면을 고치면 다시 세어 새로 넣으십시오.'));
     }
   }
   async refit(ctx: CommandContext, set: RunQty): Promise<void> {
@@ -278,12 +289,13 @@ class RunPanel {
     const spots = (say: string, list: readonly { at: Vec2; text?: string }[], label: string): HTMLElement[] =>
       list.length ? [p(uiFill(say, String(list.length)), 'bad', document.createTextNode(' '), ...list.slice(0, this.all ? Infinity : PAGE).map((x, i) => h('button', { type: 'button', translate: 'no', 'aria-label': `${uiFill(label, String(i + 1))}${x.text ? ` ${x.text}` : ''}`, onclick: () => this.go([x.at]) }, x.text ?? String(i + 1))))] : [];
     const lost = set.lost();
-    const hidden = Math.max(read?.stray.length ?? 0, read?.loose.length ?? 0, read?.twins.length ?? 0) > PAGE && !this.all;
+    const hidden = Math.max(read?.stray.length ?? 0, read?.loose.length ?? 0, read?.twins.length ?? 0, read?.maybe.length ?? 0) > PAGE && !this.all;
     const how = [
       ...(read?.twice.n ? [uiFill('겹쳐 그린 선 {0}개({1})는 한 번만 셌습니다.', String(read.twice.n), metres(read.twice.len / 1000))] : []),
       ...(read?.folded ? [uiFill('두 줄로 그린 관 {0}곳은 가운데 길이로 셌습니다.', String(read.folded))] : []),
       ...(read?.jumps ? [uiFill('뛰어넘는 반원 {0}곳은 곧은 길이로 셌습니다.', String(read.jumps))] : []),
       ...(read?.bridged.n ? [uiFill('끊긴 자리 {0}곳({1})은 이어서 셌습니다.', String(read.bridged.n), metres(read.bridged.len / 1000))] : []),
+      ...(read?.led ? [uiFill('셀 도면층에 그린 지시선 {0}개는 관으로 세지 않았습니다.', String(read.led))] : []),
       ...(set.legends ? [uiFill('범례로 본 객체 {0}개는 뺐습니다.', String(set.legends))] : []),
     ].map((t) => p(t, 'dim'));
     const shut = this.said.querySelector('details');
@@ -296,6 +308,12 @@ class RunPanel {
         ? [
             ...spots('굵기를 모르는 나란한 두 줄 {0}곳: 관 하나를 두 줄로 그린 것이면 두 배로 셌습니다', read.twins.map((t) => ({ at: { x: (t.pts[0].x + t.pts[1].x) / 2, y: (t.pts[0].y + t.pts[1].y) / 2 } })), '나란한 두 줄 {0}'),
             h('p', {}, this.button('하나로 세기', () => this.to({ fold: 'bare' })), document.createTextNode(' '), this.button('따로 세는 것이 맞음', () => this.to({ fold: 'no' }))),
+          ]
+        : []),
+      ...(read?.maybe.length
+        ? [
+            ...spots('굵기에서 비스듬히 나간 선 {0}곳: 지시선이면 관으로 잘못 셌습니다', read.maybe, '지시선일 수 있는 선 {0}'),
+            h('p', {}, this.button('지시선이니 빼기', () => this.to({ leads: 'all' })), document.createTextNode(' '), this.button('관이 맞음', () => this.to({ leads: 'no' }))),
           ]
         : []),
       ...(read
@@ -361,6 +379,7 @@ class RunPanel {
       this.field('계통 나누기', this.select(Object.entries(SPLIT), cfg.by, (v) => this.to({ by: v as By }))),
       ...(cfg.by === 'layer' && Math.max(set.looks.color, set.looks.ltype) > 1 ? [h('p', { class: 'dim' }, own(uiFill('한 도면층에 색 {0}가지, 선종류 {1}가지가 있습니다. 계통마다 달리 그렸으면 「계통 나누기」에서 나누십시오.', String(set.looks.color), String(set.looks.ltype))))] : []),
       this.field('두 줄로 그린 관', this.select(Object.entries(FOLDS), cfg.fold, (v) => this.to({ fold: v as RunQty['cfg']['fold'] }))),
+      this.field('셀 도면층의 지시선', this.select(Object.entries(LEADS), cfg.leads, (v) => this.to({ leads: v as RunQty['cfg']['leads'] }))),
       this.field('이어서 셀 틈(mm)', this.number(cfg.gap, (v) => this.to({ gap: v }))),
       h('div', { class: 'rq-line' }, ((l) => (l.lastElementChild!.replaceWith(h('span', {}, '이음쇠도 세기')), l))(check('', cfg.fits, (on) => this.to({ fits: on })))),
       this.field('할증(%)', this.number(cfg.waste, (v) => this.to({ waste: v }))),
@@ -378,7 +397,9 @@ class RunPanel {
       ...cfg.zones.map((z, i) => h('div', { class: 'rq-line' }, ...this.name(z.name, (to) => this.to({ zones: cfg.zones.map((x, k) => (k === i ? { ...x, name: to } : x)) }), () => this.to({ zones: cfg.zones.filter((_, k) => k !== i) }), cfg.zones.map((x) => x.name)))),
       h('div', { class: 'rq-row' }, this.button('구역 두르기', () => void this.app.run('RUNQTY', 'ZONE'))),
     );
-    this.forms.replaceChildren(what, marks, zones);
+    // 고르기나 도면이 바뀐 뒤의 열린 도면은 표를 펼 때 다시 센다
+    const many = box(3, false, '여러 도면', ...manyBox(this.app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render()));
+    this.forms.replaceChildren(what, marks, zones, many);
   }
   /** 이름을 고치는 칸과 빼는 단추. 다른 것과 같은 이름은 받지 않는다 */
   private name(value: string, take: (v: string) => void, drop: () => void, taken: readonly string[]): HTMLElement[] {

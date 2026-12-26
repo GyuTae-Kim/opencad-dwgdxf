@@ -24,7 +24,8 @@ import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import type { WordJob } from '../edit/batch/words';
 import type { FixJob, FixLine } from '../edit/check/looks';
 import { sameFormatAs } from '../io/sameformat';
-import { EditSession, applyOps } from '../edit/session';
+import { type EditOp, EditSession, applyOps } from '../edit/session';
+import type { ReviseReport } from '../edit/revise/job';
 import { noteRemovedDims, withoutErasedDimBlocks } from '../edit/dim/savedrop';
 import { withSavedTab } from '../io/savedtab';
 import { decodeWire, unpackOps } from './editwire';
@@ -378,6 +379,57 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         for (const doc of [old, now]) await drawingFonts(doc, '0123456789');
         const sheets = await diffSheets(old, now, { ...s, ...sheet }, drawSpace, await sidesOf(old, now, before.refs, after.refs));
         post({ type: 'sheets', id, sheets }, sheets.flatMap((x) => x.layers.flatMap((l) => sceneTransfer(l.scene))));
+        break;
+      }
+      case 'revise': {
+        const { id, before, after, job, dry, names, maps } = msg;
+        const none = { clouds: [], skipped: {}, unseen: 0, whole: false, tables: [], behind: false, titles: [], past: { clouds: 0, tags: 0, held: 0 }, units: null };
+        // 다시 읽어 견줄 바이트를 남긴다
+        const bytes = new Uint8Array(after.data.slice(0));
+        const same = sameBytes(before.data, after.data);
+        const old = readSide(id, 'before', before);
+        const now = readSide(id, 'after', after);
+        const source = sourceOf(now);
+        const sure = await sureOf(now);
+        const report = (more: Partial<ReviseReport>): ReviseReport => ({ source, wrote: null, warnings: [], same, ...none, ...more });
+        if (same || sure.refused) {
+          post({ type: 'revised', id, data: null, report: report(sure.refused ? { refused: sure.refused } : {}) });
+          break;
+        }
+        post({ type: 'progress', id, stage: 'compare', fraction: 0 });
+        const { revise } = await import('../edit/revise/revise');
+        const { findSheets } = await import('../edit/batch/modelsheets');
+        const { docVar } = await import('../app/docvars');
+        await drawingFonts(now, job.no + job.text + job.by + job.date);
+        const { boundView, refsOf } = await import('../edit/batch/through');
+        const views = before.refs || after.refs ? { before: before.refs ? boundView(old, readRefs(before.refs)) : old, after: after.refs ? boundView(now, readRefs(after.refs)) : now } : null;
+        const sides = await sidesOf(old, now, before.refs, after.refs);
+        const session = new EditSession(now, () => {});
+        const ops: EditOp[] = [];
+        const commit = session.commit.bind(session);
+        session.commit = (tx) => {
+          for (const op of tx.ops) ops.push(op);
+          return commit(tx);
+        };
+        const tolerance = Number(docVar(now, 'COMPARETOLERANCE') ?? 6);
+        const links = views ? null : { before: refsOf(old), after: refsOf(now) };
+        const { changes, ...own } = await revise(old, now, job, { text, tolerance: Number.isFinite(tolerance) ? tolerance : 6, sides, sheets: findSheets(views?.after ?? now, maps).sheets, views, ...(maps ? { maps } : {}), word: (ko) => names[ko] ?? ko }, session);
+        const done = { ...own, ...(links && (links.before.length || links.after.length) ? { links } : {}) };
+        const to = sameFormatAs(source)!;
+        if (dry || !ops.length) {
+          post({ type: 'revised', id, data: null, report: report(done) });
+          break;
+        }
+        await columnFonts(now, to.version);
+        post({ type: 'progress', id, stage: 'write', fraction: 0 });
+        try {
+          const r = await writeFile(now, to.format, to.version, to.binary);
+          const refused = await sure.check(bytes, r, after.name, changes, id, { ops });
+          if (refused) post({ type: 'revised', id, data: null, report: report({ ...done, warnings: r.warnings, refused }) });
+          else post({ type: 'revised', id, data: r.data, report: report({ ...done, wrote: to, warnings: r.warnings }) }, [r.data]);
+        } catch (e) {
+          post({ type: 'error', id, code: 'write', message: e instanceof Error ? e.message : String(e) });
+        }
         break;
       }
       case 'check': {

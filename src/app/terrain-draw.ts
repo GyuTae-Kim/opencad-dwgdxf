@@ -1,5 +1,5 @@
 /**
- * 지반의 명령(TERRAIN — 805차)이 도면에 넣는 것: 삼각망(3D 면), 등고선(고도가 든 폴리선과 높이 글), 종단면도와 횡단면도(선과 글, 아래에 거리 · 지반고 · 계획고 · 차의 표).
+ * 지반의 명령(TERRAIN — 805차)이 도면에 넣는 것: 삼각망(3D 면), 등고선(고도가 든 폴리선과 높이 글), 깎고 쌓는 자리의 테두리(닫힌 폴리선 — 806차), 종단면도와 횡단면도(선과 글, 아래에 거리 · 지반고 · 계획고 · 차의 표).
  * 정한 것: 단면도의 가로는 도면의 크기 그대로이고 세로는 가로와 세로의 축척의 비만큼 늘인다. 글은 가로의 축척으로 뽑았을 때 2.5 mm이다. 글과 줄은 지금 UCS의 가로를 따른다
  */
 import { packLwPoints } from '../core/lwpoly';
@@ -19,9 +19,9 @@ import type { Terrain } from './terrain';
 import { currentUcs } from './ucs';
 
 /** 넣는 도면층과 색 */
-const LAYERS = { mesh: ['지반-삼각망', 8], contour: ['지반-등고선', 34], major: ['지반-등고선 굵은 선', 30], section: ['지반-단면', 7] } as const;
+const LAYERS = { mesh: ['지반-삼각망', 8], contour: ['지반-등고선', 34], major: ['지반-등고선 굵은 선', 30], section: ['지반-단면', 7], cut: ['지반-깎기', 1], fill: ['지반-쌓기', 5] } as const;
 type LayerKey = keyof typeof LAYERS;
-export type Drawable = 'mesh' | 'contour' | 'profile' | 'cross';
+export type Drawable = 'mesh' | 'contour' | 'zone' | 'profile' | 'cross';
 
 type Draft = { on: LayerKey; e: Partial<Entity> & { type: Entity['type'] }; anchor?: true };
 /** 좋은 눈금: 1 · 2 · 5의 10배수 가운데 v보다 작지 않은 것 */
@@ -122,6 +122,7 @@ export class TerrainDraw {
       );
     }
     if (kind === 'contour') return this.contourDrafts();
+    if (kind === 'zone') return t.zones().map(({ cut, ring }) => this.line(cut ? 'cut' : 'fill', ring.map(t.back), true));
     const { angle } = currentUcs(t.st);
     const [c, s] = [Math.cos(angle), Math.sin(angle)];
     const { k } = t;

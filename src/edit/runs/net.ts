@@ -29,6 +29,8 @@ export interface RunOpt {
   gap: number;
   /** 두 줄로 그린 것: auto 굵기나 가운데 선이 말할 때만, bare 굵기를 모르는 두 줄도(805차), all 나란하면 모두, no 하지 않음 */
   fold: 'auto' | 'bare' | 'all' | 'no';
+  /** 셀 도면층에 그린 지시선(806차): auto 화살이 있는 것만 빼고 나머지는 말한다, all 지시선으로 보이면 모두 뺀다, no 모두 관으로 센다 */
+  leads?: 'auto' | 'all' | 'no';
 }
 export type How = 'said' | 'along' | 'guess' | 'none';
 export interface Edge {
@@ -79,6 +81,9 @@ export interface RunRead {
   loose: Vec2[];
   /** 관 하나를 두 줄로 그린 것일 수 있는 나란한 두 줄(805차): 겹친 길이(mm)와 두 번째 줄의 그 토막 */
   twins: Twin[];
+  /** 셀 도면층에 그려져 관으로 세지 않은 지시선의 수와, 지시선일 수 있으나 관으로 센 것들(806차) */
+  led: number;
+  maybe: { at: Vec2; len: number; pts: Vec2[] }[];
 }
 export interface Twin {
   sys: string;
@@ -386,6 +391,32 @@ function split(list: readonly Seg[], cell: number): Seg[] {
 }
 
 
+/**
+ * 셀 도면층에 함께 그린 지시선을 뺀다(806차). 화살의 짧은 선이 있으면 지시선이다. 글의 받침에서 비스듬히 나간 것은 짧은 관에 굵기를 적고 45도로 붙인 것과 꼴이 같아 가를 수 없다: 세고, 그렇다고 말한다.
+ * 받침도 화살도 없으면 끝에 굵기를 적은 관이다
+ */
+function unled(segs: Seg[], words: Word[], cell: number, all: boolean, out: RunRead, drawing: (p: Vec2) => Vec2): Seg[] {
+  const lines = segs.filter((s) => !s.bow);
+  const find = leadFinder(lines.map((s) => ({ p: s.p, q: s.q, layer: s.sys })), Math.max(...words.map((w) => w.h)), false);
+  const grid = gridOf(segs, cell);
+  const gone = new Set<Seg>();
+  for (const w of words) {
+    const to = w.tips ? null : find(w);
+    if (!to || !(to.barbs.length || (to.under && to.slant))) continue;
+    const own = new Set([...to.path, ...to.barbs].map((i) => lines[i]!));
+    if (![...grid.near(to.at, to.at)].some((s) => !own.has(s) && (s.bow ? s.bow.pts.slice(1).some((q, i) => toSeg(to.at, s.bow!.pts[i]!, q).d <= TOUCH + 0.3 * w.h) : toSeg(to.at, s.p, s.q).d <= TOUCH + 0.3 * w.h))) continue;
+    const path = to.path.map((i) => lines[i]!);
+    if (!to.barbs.length && !all) {
+      out.maybe.push({ at: drawing(w.c), len: path.reduce((n, s) => n + s.len, 0), pts: path.flatMap((s) => [s.p, s.q]).map(drawing) });
+      continue;
+    }
+    for (const s of own) gone.add(s);
+    w.tips = [to.at];
+    out.led++;
+  }
+  return gone.size ? segs.filter((s) => !gone.has(s)) : segs;
+}
+
 /** sysOf = 그 선을 셀 계통의 이름. 세지 않을 것이면 null */
 export function readRuns(ink: Ink, sysOf: (x: { layer: string; look?: string; on: readonly string[] | null }) => string | null, opt: RunOpt): RunRead {
   const first = runsOnce(ink, sysOf, opt);
@@ -393,7 +424,7 @@ export function readRuns(ink: Ink, sysOf: (x: { layer: string; look?: string; on
   return opt.fold === 'bare' && first.bare.length ? runsOnce(ink, sysOf, opt, first.bare).out : first.out;
 }
 function runsOnce(ink: Ink, sysOf: (x: { layer: string; look?: string; on: readonly string[] | null }) => string | null, opt: RunOpt, force: readonly Pairing[] = []): { out: RunRead; bare: Pairing[] } {
-  const out: RunRead = { edges: [], fits: [], stray: [], twice: { n: 0, len: 0 }, folded: 0, jumps: 0, bridged: { n: 0, len: 0 }, loose: [], twins: [] };
+  const out: RunRead = { edges: [], fits: [], stray: [], twice: { n: 0, len: 0 }, folded: 0, jumps: 0, bridged: { n: 0, len: 0 }, loose: [], twins: [], led: 0, maybe: [] };
   const first = ink.strokes[0]?.a ?? ink.bends[0]?.c;
   if (!first) return { out, bare: [] };
   // 먼 좌표에서 자릿수를 잃지 않게 가까운 데로 옮겨 mm로 셈한다
@@ -454,6 +485,7 @@ function runsOnce(ink: Ink, sysOf: (x: { layer: string; look?: string; on: reado
       if (to && [...sg0.near(to.at, to.at)].some((s) => (s.bow ? s.bow.pts.slice(1).some((q, i) => toSeg(to.at, s.bow!.pts[i]!, q).d <= TOUCH + 0.3 * w.h) : toSeg(to.at, s.p, s.q).d <= TOUCH + 0.3 * w.h))) w.tips = [to.at];
     }
   }
+  if (opt.leads !== 'no' && words.some((w) => !w.tips)) segs = unled(segs, words, cell, opt.leads === 'all', out, drawing);
 
   segs = unite(segs, cell, out.twice);
   let bare: Pairing[] = [];

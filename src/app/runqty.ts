@@ -55,6 +55,8 @@ export interface RunCfg {
   layers: string[] | null;
   gap: number;
   fold: RunOpt['fold'];
+  /** 셀 도면층에 그린 지시선(806차) */
+  leads: NonNullable<RunOpt['leads']>;
   /** 도면층 안에서 색 · 선종류로도 나누는지(805차) */
   by: By;
   /** 관과 전선에 더할 할증(%) */
@@ -102,6 +104,11 @@ export interface Mark {
   on: string[];
 }
 
+const ORDER: RowKind[] = ['run', 'rise', 'wire', 'fit', 'symbol'];
+/** 줄의 차례: 갈래 · 계통 · 항목 · 규격 */
+export const byKind = (names: (a: string, b: string) => number) => (a: Pick<RunRow, 'kind' | 'sys' | 'fit' | 'name' | 'size'>, b: Pick<RunRow, 'kind' | 'sys' | 'fit' | 'name' | 'size'>): number =>
+  ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || names(a.sys, b.sys) || names(a.fit?.kind ?? '', b.fit?.kind ?? '') || (a.fit?.n ?? 0) - (b.fit?.n ?? 0) || names(a.name, b.name) || names(a.size, b.size);
+
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const plus = (v: unknown, or: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : or);
@@ -109,6 +116,8 @@ const nums = (v: unknown): Record<string, number> => Object.fromEntries(Object.e
 
 export class RunQty {
   cfg: RunCfg;
+  /** 이 도면에서 고른 것이 있었는지 */
+  readonly own: boolean;
   /** 도면 단위 하나의 mm. 모르면 null */
   mm: number | null = null;
   read: RunRead | null = null;
@@ -130,11 +139,14 @@ export class RunQty {
     readonly app: App,
     readonly st: DocState,
   ) {
-    const v = obj(fileGet(KEY, st));
+    const kept = fileGet(KEY, st);
+    const v = obj(kept);
+    this.own = !!kept;
     this.cfg = {
       layers: Array.isArray(v.layers) ? strings(v.layers) : null,
       gap: plus(v.gap, 600),
       fold: v.fold === 'all' || v.fold === 'bare' || v.fold === 'no' ? v.fold : 'auto',
+      leads: v.leads === 'all' || v.leads === 'no' ? v.leads : 'auto',
       by: BYS.find((x) => x === v.by) ?? 'layer',
       waste: plus(v.waste, 0),
       fits: v.fits !== false,
@@ -147,8 +159,19 @@ export class RunQty {
     };
   }
 
+  /** 이 도면에서 고른 것이 없으면 다른 도면의 고르기를 따른다(806차). 이 브라우저에 간직하지 않는다. 그 이름의 도면층이 하나도 없으면 짐작한다 */
+  follow(cfg: Partial<RunCfg>): void {
+    if (this.own) return;
+    const layers = cfg.layers?.filter((k) => this.st.doc.layers.has(k)) ?? [];
+    Object.assign(this.cfg, cfg, { layers: layers.length ? layers : null });
+  }
+
   get late(): boolean {
     return this.gen !== this.st.gen;
+  }
+  /** 셀 것을 바꾸지 않고 도면을 고쳤다 */
+  settle(): void {
+    this.gen = this.st.gen;
   }
   layerName = (key: string): string => this.st.layers.get(key)?.name ?? this.st.doc.layers.get(key)?.name ?? key;
   /** 계통의 이름: 도면층과, 나누었으면 색과 선종류 */
@@ -209,8 +232,8 @@ export class RunQty {
     for (const s of [...ink.strokes, ...ink.bends]) if (said.has(s.layer) && s.look) s.look.split('\n').forEach((v, i) => ((m) => (m ? void m.add(v) : void seen[i]!.set(s.layer, new Set([v]))))(seen[i]!.get(s.layer)));
     const [color, ltype] = seen.map((m) => [...m.values()].reduce((n, x) => Math.max(n, x.size), 0));
     this.looks = { color: color!, ltype: ltype! };
-    const key = JSON.stringify([[...said].sort(), cfg.gap, cfg.fold, cfg.by]);
-    if (this.how?.ink !== ink || this.how.key !== key) this.read = readRuns(ink, this.sysOf(said), { gap: cfg.gap, fold: cfg.fold });
+    const key = JSON.stringify([[...said].sort(), cfg.gap, cfg.fold, cfg.leads, cfg.by]);
+    if (this.how?.ink !== ink || this.how.key !== key) this.read = readRuns(ink, this.sysOf(said), { gap: cfg.gap, fold: cfg.fold, leads: cfg.leads });
     this.how = { ink, key };
     this.marks = [
       ...this.placed.map((f): Mark => ({ name: f.block, drawn: false, at: { x: f.x, y: f.y }, on: [f.src.split(/[/#]/)[0]!] })),
@@ -323,9 +346,9 @@ export class RunQty {
         }
       }
     }
-    const order: RowKind[] = ['run', 'rise', 'wire', 'fit', 'symbol'];
+    const rest = byKind(nameOrder);
     const at = new Map(cfg.zones.map((x, i) => [x.name, i]));
-    this.rows = [...rows.values()].sort((a, b) => (at.get(a.zone) ?? 0) - (at.get(b.zone) ?? 0) || order.indexOf(a.kind) - order.indexOf(b.kind) || nameOrder(a.sys, b.sys) || nameOrder(a.fit?.kind ?? '', b.fit?.kind ?? '') || (a.fit?.n ?? 0) - (b.fit?.n ?? 0) || nameOrder(a.name, b.name) || nameOrder(a.size, b.size));
+    this.rows = [...rows.values()].sort((a, b) => (at.get(a.zone) ?? 0) - (at.get(b.zone) ?? 0) || rest(a, b));
   }
   /** 그 자리에 가장 가까운 선. 멀면 없다 */
   private edgeAt(p: Vec2): Edge | null {

@@ -10,10 +10,12 @@ import { tableKey } from '../../core/model';
 import { type TextSlot, slotText, textSlots } from '../annot/textslots';
 import type { Change } from '../compare/changes';
 import { compareSpaces } from '../compare/diff';
-import { type ChangeKind, type Detail, REST } from '../compare/relate';
+import { type ChangeKind, type Detail, REST, family } from '../compare/relate';
 import { type RowFacts, factsOf, groupChanges } from '../compare/rows';
 import { type FixJob, noJob } from '../check/looks';
 import { planned, recordGaps } from '../check/planned';
+import { type EditOp, applyOps } from '../session';
+import { isEditableTable } from '../table/entity';
 import { constantOf } from './apply';
 import { type DrawingChange, placeKey } from './job';
 import { plannedWords, wordShape } from './wordput';
@@ -44,7 +46,8 @@ const allShown = (doc: CadDocument): CadDocument => ({ ...doc, layers: new Map([
 /** 블록 안의 객체를 종류마다 센 것 */
 function census(b: BlockDef): string {
   const n = new Map<string, number>();
-  for (const e of b.entities) n.set(e.type, (n.get(e.type) ?? 0) + 1);
+  // R2000까지의 표는 그림 블록의 참조로, R12의 폴리선은 옛 종류로 적혀 있다: 표 하나, 폴리선 하나인 것은 같다
+  for (const e of b.entities) ((k) => n.set(k, (n.get(k) ?? 0) + 1))(isEditableTable(e) ? 'ACAD_TABLE' : family(e));
   return [...n].sort(([x], [y]) => (x < y ? -1 : 1)).join();
 }
 
@@ -74,13 +77,15 @@ function slotsOf(e: Entity, doc: CadDocument): TextSlot[] {
 }
 const wordsAt = (e: Entity | undefined, doc: CadDocument, handle: string): Map<string, string> => new Map(e ? slotsOf(e, doc).map((s) => [placeKey(handle, s), slotText(s.src, s.mode)]) : []);
 
-/** 한 것: 점검에서 고친 것과 잠긴 도면층의 것도 고쳤는지(799차), 또는 옮긴 글을 넣은 것(800차) */
-export type Done = { did: FixJob; locked: boolean } | { words: WordDid };
+/** 한 것: 점검에서 고친 것과 잠긴 도면층의 것도 고쳤는지(799차), 옮긴 글을 넣은 것(800차), 또는 한 고침 그대로(806차 — 개정 표시) */
+export type Done = { did: FixJob; locked: boolean } | { words: WordDid } | { ops: readonly EditOp[] };
 
 /** fixed를 주면 처음 도면에 그것만 적어 넣은 도면과 견준다 */
 export async function checkEdited(first: CadDocument, after: CadDocument, changes: readonly DrawingChange[], fixed?: Done): Promise<CheckResult> {
   const words = fixed && 'words' in fixed ? fixed.words : null;
-  const before = !fixed ? first : 'words' in fixed ? plannedWords(first, fixed.words) : planned(first, fixed.did, fixed.locked);
+  // 한 고침을 다시 읽은 처음 도면에 그대로 하면 이래야 한다는 도면이 된다: 파일로 쓰고 읽으며 잃은 것이 드러난다
+  if (fixed && 'ops' in fixed) applyOps(first, fixed.ops);
+  const before = !fixed || 'ops' in fixed ? first : 'words' in fixed ? plannedWords(first, fixed.words) : planned(first, fixed.did, fixed.locked);
   const find = finder(before, after);
   const done = changes.filter((c) => !c.why);
   const missed: DrawingChange[] = [];
@@ -93,7 +98,7 @@ export async function checkEdited(first: CadDocument, after: CadDocument, change
     if (had) had.push(c);
     else by.set(h, [c]);
   }
-  let other = fixed ? recordGaps(before, after, 'words' in fixed ? noJob() : fixed.did) : 0;
+  let other = fixed ? recordGaps(before, after, 'did' in fixed ? fixed.did : noJob()) : 0;
   // 넣은 글은 서식까지 같아야 한다
   const read = new Map<string, Map<string, TextSlot>>();
   for (const { at, src } of words?.texts ?? []) {
@@ -132,7 +137,7 @@ export async function checkEdited(first: CadDocument, after: CadDocument, change
       // 번호를 믿을 수 없는 도면에서 글이 통째로 바뀌면 짝을 찾지 못한다. 고친 객체의 앞뒤이면 넣은 글은 위에서 보았다
       const e = (b ?? a)!;
       const mate = b ? find(b.handle) : undefined;
-      return b ? touched.has(e.handle) && mate?.type === e.type : now.has(e.handle);
+      return b ? touched.has(e.handle) && (mate?.type === e.type || (isEditableTable(e) && isEditableTable(mate))) : now.has(e.handle);
     }
     if (touched.has(b.handle) && details.every((d) => WORDS.has(d.kind) || rebuilt(b, d))) return true;
     return b.type === 'INSERT' && blocks.has(tableKey(b.block)) && kinds.every((k) => k === 'block');

@@ -13,6 +13,8 @@ export function registerBatchCommands(app: App): void {
   app.register({ name: 'DWGCONVERT', title: '여러 도면 바꾸기', noDoc: true, run: async () => (await import('./batch-ui')).openBatch(app) });
   // AutoCAD의 도면 비교는 한 쌍씩이라, 여럿을 한꺼번에 견주는 명령과 그 이름은 정한 것이다
   app.register({ name: 'COMPARESET', title: '여러 도면 비교', noDoc: true, run: async () => (await import('./compareset-ui')).openCompareSet(app) });
+  // 바뀐 자리에 구름과 번호를 달고 개정 표에 줄을 넣는 명령을 AutoCAD에서 찾지 못했다(REVCLOUD는 구름을 하나씩 그린다). 이 명령과 그 이름은 정한 것이다(806차)
+  app.register({ name: 'REVISIONSET', title: '개정 표시', noDoc: true, run: async (ctx, arg) => (arg?.trim().toUpperCase() === 'MERGE' ? (await import('./reviseset-ui')).mergeClouds(app, ctx) : (await import('./compareset-ui')).openRevise(app)) });
   // AutoCAD의 ATTOUT · ATTIN은 열린 도면 하나의 속성만 표로 내고 들인다. 여럿을 한 표에서 고치는 명령과 그 이름은 정한 것이다(792차)
   app.register({ name: 'TITLESET', title: '여러 도면 표제란 고치기', noDoc: true, run: async () => (await import('./titleset-ui')).openTitleSet(app) });
   // AutoCAD의 기계 툴셋에는 글을 사전 파일과 견주어 바꾸는 Language Converter가 있으나(도움말을 읽음) 표로 뽑고 두 말로 함께 적는 것은 없다. 이 명령과 그 이름은 정한 것이다(800차)

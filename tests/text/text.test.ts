@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { plainText } from '../../src/app/inquiry';
+import { satShape } from '../../src/io/acis';
 import { decodePercent, parseMText } from '../../src/text/mtext';
 import { TextEngine, isShxFont } from '../../src/text/layout';
 import { latinFamilyOf, triangulateContours } from '../../src/text/fonts';
@@ -25,6 +27,13 @@ describe('문자 서식', () => {
     const ps = parseMText('a\\{b\\}c\\\\d', { baseHeight: 1 });
     expect(String.fromCodePoint(...ps[0]!.runs.flatMap((r) => r.text))).toBe('a{b}c\\d');
   });
+
+  it('탭의 자리에 숫자가 4만 자이거나 닫지 않은 서식 코드가 2만 개여도 바로 끝나고, 닫힌 것까지는 지운다(806차 — 전에는 모두 9초)', () => {
+    const long = '1'.repeat(40_000);
+    expect([parseMText(`\\pt${long}x;A`, { baseHeight: 1 }).length, satShape(`400 0 1 0\n1 a 1 b 1 c\n1 1e-6 1e-10\nbody ${long}x #\n`)!.wires]).toEqual([1, []]);
+    expect(['\\f', '\\H', '\\p'].map((c) => plainText(`\\fArial;A${c.repeat(20_000)}`).length)).toEqual([40_001, 40_001, 40_001]);
+    expect(plainText('{\\fArial|b1;가}\\H2x;나\\C1')).toBe('가나\\C1');
+  }, 1500);
 
   it('글꼴 이름 판별', () => {
     expect(isShxFont('txt')).toBe(true);

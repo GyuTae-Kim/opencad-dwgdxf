@@ -360,6 +360,8 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const doubts: Doubt[] = [];
   /** 짧은 네모에 닿은 개구부들: 네모는 가로로도 세로로도 벽 끝이라, 두 방향에 다 있으면 벽의 줄에 든 쪽만 남긴다 */
   const boxed: { g: Gap; e: Vec2; at: Vec2[]; n: number }[] = [];
+  /** 벽 끝이 짧은 네모의 옆면을 마주 본 것. 네모가 옆벽의 창과 창 사이에 든 좁은 벽이면 그 벽까지가 문 자리다. 홀로 선 기둥이면 아니다 */
+  const aside: { g: Gap; e: Vec2; at: Vec2 }[] = [];
   for (const c of courses) {
     c.settle((u, lo, hi) => {
       const p = c.out(u, (lo + hi) / 2);
@@ -398,6 +400,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       let kind = drawnIn(c, u0, u1, e.lo, e.hi);
       const flush = !!met && Math.abs(met.lo - e.lo) <= SAME && Math.abs(met.hi - e.hi) <= SAME;
       // 문 옆 벽의 옆면에서도 열린 문짝이 뻗어 나간다: 두 면이 가지런하지 않으면 그 문의 자리가 아니다
+      const told = kind;
       if (kind === 'door' && !flush && (short(e) || (met && short(met)))) kind = null;
       if (!kind && !met && w > NEAR) continue;
       // 개구부와 개구부 사이의 짧은 벽도 네모다. 문이나 창이 그려졌거나, 건너편의 벽과 두 면이 가지런할 때만 벽 끝으로 본다
@@ -407,6 +410,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       const g: Gap = { kind: kind ?? 'open', p, q, w, wide: !kind && w > LIMIT };
       if (!kind && (posts || short(e) || (met && short(met)))) {
         if (met && flush) later.push({ e, met, g });
+        else if (met && wall && post(met) && !post(e) && !short(e) && (told || w <= NEAR)) aside.push({ g: { ...g, kind: told ?? 'open', q: [c.out(wall.ulo, e.lo), c.out(wall.uhi, e.hi)], wide: false }, e: c.e, at: c.out(met.u - (met.dir * met.len) / 2, (met.lo + met.hi) / 2) });
         continue;
       }
       if (met) done.add(met);
@@ -452,6 +456,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       gaps.push({ kind, p: [c.out(u0, lo), c.out(u0, hi)], q: [c.out(u1, lo), c.out(u1, hi)], w: u1 - u0, wide: false });
     }
   }
+  for (const { g, e, at } of aside) if (boxed.some((b) => Math.abs(cross(b.e, e)) > 0.7 && b.at.some((p) => dist(p, at) < 5))) gaps.push(g);
   const boxAt = near(boxed.flatMap((b) => b.at.map((p) => ({ b, p }))), (x) => x.p, 300);
   const score = (p: Vec2, e: Vec2): number => boxAt(p).reduce((n, x) => n + (dist(x.p, p) < 5 && Math.abs(cross(x.b.e, e)) < 0.01 ? x.b.n : 0), 0);
   const drop = new Set(boxed.filter((b) => b.at.some((p) => boxAt(p).some((x) => dist(x.p, p) < 5 && Math.abs(cross(x.b.e, b.e)) > 0.7 && score(p, x.b.e) > score(p, b.e)))).map((b) => b.g));

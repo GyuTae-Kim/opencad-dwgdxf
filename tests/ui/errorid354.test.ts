@@ -255,6 +255,8 @@ const SITES: Record<string, number> = {
   'app/runqty-ui.ts': 2,
   // 805차: 지반의 수 — 틀린 값이면 앞의 값으로 되돌리고 판의 상태 글로 말한다
   'app/terrain-ui.ts': 1,
+  // 806차: 개정 표시의 글과 종이의 mm(틀린 값이면 앞의 값으로 되돌리고 창의 상태 글로 말한다), 날짜(지우면 오늘), 도면마다의 내용
+  'app/reviseset-ui.ts': 4,
   // 787차: 높이 칸(틀린 값이면 aria-invalid와 까닭 글을 잇는다)
   'app/roomfin-ui.ts': 1,
   // 778차: 막을 틈(틀린 수면 칸 아래 글과 aria-invalid)·도면층 찾기(어떤 글도 받음)
@@ -282,7 +284,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(74);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(78);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

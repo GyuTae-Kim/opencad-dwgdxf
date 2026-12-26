@@ -379,7 +379,7 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((x) => x !== ''));
 }
 
-const NUMBER = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/;
+const NUMBER = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$/;
 /** 사람이 고친 것이 아니라 스프레드시트가 꼴만 바꾼 값: 앞의 0이 떨어진 수(0012 → 12), 달/날/해로 바뀐 날짜(2026-01-05 → 1/5/2026) */
 export function reshaped(was: string, now: string): boolean {
   if (NUMBER.test(was) && NUMBER.test(now)) return Number(was) === Number(now);

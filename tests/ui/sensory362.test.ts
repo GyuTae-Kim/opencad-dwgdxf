@@ -75,7 +75,7 @@ const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
     why: '도면·용지·표·호 문자 안 자리, 끄는 방향(윈도우·걸침 기능 자체), 뷰포트 배열 이름(셋: 오른쪽), 점에 번호를 매기는 차례와 도면이 놓인 방향(803차), 중심선에서 본 횡단의 왼쪽과 오른쪽(805차)',
     n: 25,
   },
-  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차), 배치에 앉힐 자리로 그리거나 고르는 네모(801차), 치수를 넣을 평면을 두르는 네모(802차) — 누를 것을 모양으로 부르지 않는다, 지반의 삼각망의 세모(805차)', n: 17 },
+  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차), 배치에 앉힐 자리로 그리거나 고르는 네모(801차), 치수를 넣을 평면을 두르는 네모(802차) — 누를 것을 모양으로 부르지 않는다, 지반의 삼각망의 세모(805차), 개정 번호를 두르는 세모(806차)', n: 18 },
   { cat: '필터 나무 단계', re: /필터 아래의/, why: '「특성 필터 아래의」 — 나무 구조 단계, 화면 자리 아님', n: 1 },
 ];
 
@@ -93,7 +93,7 @@ describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원�
     const counts: Record<string, number> = {};
     for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
     expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 4, '고친 것': 2 });
-    expect(keys.length).toBe(171);
+    expect(keys.length).toBe(172);
     for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
     for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
   });
@@ -237,6 +237,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/plandim-ui.ts': { n: 1, why: '통과 — 도면 위 평면 치수 판(802차 — 방 면적표 판과 같음)' },
   'src/app/pointset-ui.ts': { n: 3, why: '통과 — 도면 위 점 번호 판(803차 — 방 면적표 판과 같음), 목록의 줄에서 설명과 까닭의 자리(차례는 문서 그대로)' },
   'src/app/terrain-ui.ts': { n: 1, why: '통과 — 도면 위 지반 판(805차 — 방 면적표 판과 같음)' },
+  'src/app/reviseset-ui.ts': { n: 1, why: '통과 — 내용 칸이 한 줄을 다 쓴다(차례는 문서 그대로, 806차)' },
   'src/app/runqty-ui.ts': { n: 1, why: '통과 — 도면 위 배관 · 배선 수량 판(804차 — 방 면적표 판과 같음)' },
   'src/app/roompanel.ts': { n: 2, why: '통과 — 도면 위 방 면적표 판(777차 — 참조 편집 막대와 같음), 줄의 둘째 글(도면 단위·둘레)은 DOM에서도 그 줄의 끝이고 다음 줄 전체' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },

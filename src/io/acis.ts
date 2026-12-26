@@ -93,7 +93,7 @@ function satRecords(text: string): Rec[] {
       toks.push({ k: 'str', v: text.slice(p, p + len) });
       p += len;
     } else if (t === '{' || t === '}') toks.push({ k: 'sub', v: t });
-    else if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t)) toks.push({ k: 'num', v: Number(t), int: /^[-+]?\d+$/.test(t) });
+    else if (/^[-+]?(\d+(?:\.\d*)?|\.\d+)([eE][-+]?\d+)?$/.test(t)) toks.push({ k: 'num', v: Number(t), int: /^[-+]?\d+$/.test(t) });
     else if (t === 'forward' || t === 'forward_v' || t === 'single') toks.push({ k: 'bool', v: false });
     else if (t === 'reversed' || t === 'reversed_v' || t === 'double') toks.push({ k: 'bool', v: true });
     else toks.push({ k: 'str', v: t });
