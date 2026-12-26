@@ -16,7 +16,7 @@ import { MODEL_SPACE, entityDefaults, tableKey } from '../core/model';
 import { blockStamp } from '../core/blockstamp';
 import { toCsv } from '../edit/extract';
 import { escapeMText } from '../edit/field/evaluate';
-import { pathLength, pieceNearest } from '../edit/geom/curve';
+import { type Piece, pathLength, pieceNearest } from '../edit/geom/curve';
 import { affinePiece } from '../edit/geom/placed';
 import type { Box } from '../edit/geom/math';
 import { emptyBox, growBox } from '../edit/geom/math';
@@ -47,6 +47,7 @@ import { type RoomRule, THICK, isPlain, plainRule, pressLayer, ruleKey, ruleName
 import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
+import { isBasisMark } from '../edit/basis/mark';
 import { extentOfPiece } from './snap-app';
 import { placeTable, placedTable, refitOps, tableDiffers, titleOf } from './sheettable';
 import { cellText } from './tablefit';
@@ -91,6 +92,8 @@ export interface Room extends NowRoom {
   rim: number;
   box: Box;
   rings: Pt[][];
+  /** 바깥 고리와 안쪽 도형들의 조각(면적 산출 근거가 나눈다 — 798차) */
+  loops: readonly (readonly Piece[])[];
   /** 막고 잰 열린 자리들(778차) */
   openings: Pt[][];
   /** 막고 잰 벽 끝들과, 벽인지 알 수 없어 막지 않은 끝들(780차) */
@@ -308,7 +311,7 @@ export class Rooms {
         if (region || cut) break;
         const pad = size * wide;
         const view: [number, number, number, number] = [Math.min(v.minX, p.x) - pad, Math.min(v.minY, p.y) - pad, Math.max(v.maxX, p.x) + pad, Math.max(v.maxY, p.y) + pad];
-        region = new QuickLook({ doc, gen, picker, view, px: size / 400, tol: 0, ax: { x: 1, y: 0 }, ...scope }, this.kept).region(p, () => (cut = true));
+        region = new QuickLook({ doc, gen, picker, view, px: size / 400, tol: 0, ax: { x: 1, y: 0 }, skip: isBasisMark, ...scope }, this.kept).region(p, () => (cut = true));
       }
       if (!region) return cut ? 'cut' : 'open';
       const rough = emptyBox();
@@ -321,7 +324,7 @@ export class Rooms {
   /** 잰 자리에 적힌 이름. mid = 같은 글이 여럿이면 가까운 것을 고를 자리 */
   nameIn(l: RoomList, m: Measured, picker: Picker, out: boolean, mid: Pt): { text: string; from: PlacedText } | null {
     const own = new Set([...l.notes.values()].map((n) => n.handle));
-    const texts = textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top));
+    const texts = textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top) && !isBasisMark(l.st.doc.entityIndex.get(t.top)));
     // 방의 글에 이름이 없으면 이름표의 테두리 안을 본다. 안쪽 도형을 빼지 않으면 그 안의 글도 이 방의 것이다
     const rest = (): PlacedText[] => (out ? framedTexts(texts, m.rings.slice(1)) : texts.filter((t) => within(m.rings[0]!, t.c)));
     return pickName(texts.filter((t) => m.inside(t.c)), mid) ?? (m.rings.length > 1 ? pickName(rest(), mid) : null);
@@ -330,6 +333,7 @@ export class Rooms {
   read(l: RoomList, r: Room, m: Measured, picker: Picker): void {
     const { a, per, isles, loops, openings = [], jambs = [], doubts = [], vague } = m.region;
     [r.box, r.cover, r.turned, r.bends, r.rings, r.inside, r.openings, r.jambs, r.doubts, r.state] = [m.box, m.cover, m.turned, loops.reduce((n, q) => n + q.length, 0), m.rings, m.inside, openings, jambs, doubts, vague ? 'vague' : 'ok'];
+    r.loops = loops;
     r.unitless = vague === 'unit';
     r.out = r.isle ?? l.rule.isles;
     const found = this.nameIn(l, m, picker, r.out, r.seed);
@@ -352,7 +356,7 @@ export class Rooms {
     const { mm } = unitsOf(l.st.units, l.unit, false);
     const cap = mm ? THICK / mm : guessCap(region.a);
     const [w, tall] = [b.maxX - b.minX, b.maxY - b.minY];
-    const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
+    const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, skip: isBasisMark, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
     // 옆방으로 열린 문짝의 끝까지 보아야 그 문이 어느 벽의 것인지 안다
     const near = look.beside({ x: b.minX + w / 2, y: b.minY + tall / 2 }, Math.max(w, tall) / 2 + 5 * cap);
     return near && settle(wallsOf(doc, region, near, cap), said);
@@ -412,7 +416,7 @@ export class Rooms {
 
   /** 아직 재지 않은 줄 */
   blank(uid: string, seed: Pt, box: Box): Room {
-    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false, tall: null, said: [], walls: null };
+    return { id: ++this.serial, uid, sure: false, rest: null, isle: null, out: true, seed, vp: null, name: '', typed: false, drawn: '', from: null, text: null, state: 'wait', twin: 0, a: 0, per: 0, raw: 0, full: 0, rim: 0, isles: { n: 0, a: 0 }, box, cover: box, turned: () => box, bends: 0, rings: [], loops: [], openings: [], jambs: [], doubts: [], unitless: false, bare: null, inside: () => false, tall: null, said: [], walls: null };
   }
 
   /** 누른 자리를 목록에 더한다. 이미 있는 방이면 그 줄, 재지 못했으면 까닭 */
@@ -954,7 +958,7 @@ export class Rooms {
   }
 
   /** 도면의 크기에 맞는 글자 높이: 방 이름들의 가운뎃값, 없으면 방 크기에서 */
-  private textHeight(l: RoomList): number {
+  textHeight(l: RoomList): number {
     const own = middle(l.rooms.flatMap((r) => (r.text ? [r.text.h] : [])));
     return own || Math.sqrt(middle(l.rooms.map((r) => r.a))) / 18;
   }

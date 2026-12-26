@@ -233,7 +233,7 @@ describe('숫자 표시 일관성(464차)', () => {
     // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210. 748차: LENGTHEN의 사이각을 도면 각도 단위(formatAngle)로 — 210 → 209
     // 753차: 물음 기본값·설정 줄의 각도를 도우미 하나(polar.ts promptAngle — 도면 각도 단위, 가리는 자리는 늘려 보임)로 — 209 → 191. 758차: 축척 칸 값 하나로(papers.ts setupScale) → 190
     // 785차: 비교의 바뀐 것 목록 넷 — 비율·배율과 도는 각의 글, CSV의 날 수(길이는 도면 단위 formatLength) → 194
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(194);
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(202);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -295,6 +295,7 @@ describe('MASSPROP — 측량 좌표와 UCS(737차)', () => {
  * 아래는 그 밖 — 파일 글·CSS·SVG·캐시 열쇠(화면 글 아님)·입력 칸 값·AutoCAD 꼴 물음 기본값·단위 없는 비율(417차 판단)·바이트 KB·선가중치 mm·다음 차수 후보
  */
 const TO_FIXED: Record<string, number> = {
+  'basis-ui.ts': 8, // 근거 창의 SVG 자리와 글자 크기(화면 글 아님 — 길이와 넓이는 적은 정수에서, 798차)
   'changewords.ts': 3, // 비율·배율·도는 각의 글(785차 — 791차에 comparelist.ts에서 옮김)
   'comparelist.ts': 1, // CSV의 날 수(785차)
   'export.ts': 70, // 파일 글(SVG·PDF 내보내기 원문)

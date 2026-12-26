@@ -352,6 +352,7 @@ const MAIN: Readonly<Record<string, number>> = {
   'takeoff:옮김': 1, // 파일 바이트(여러 도면 수량 — 도면마다 새로 읽은 버퍼, 794차)
   'titles:옮김': 1, // 파일 바이트(표제란 읽기 — 도면마다 새로 읽은 버퍼, 792차)
   'diff:옮김': 2, // 두 파일의 바이트(여러 도면 비교 — 짝마다 새로 읽은 버퍼: 셈과 그림, 791차)
+  'sheetlike:없음': 1, // 요청 — 집은 테두리의 귀(798차)
   'modelsheets:없음': 1, // 요청 — 열린 도면의 번호와 이은 참조의 번호(797차)
   'sheetparts:없음': 1, // 고른 도면의 차례
   'sheetcut:없음': 1, // 요청 — 바이트는 워커가 옮김
@@ -361,6 +362,7 @@ const MAIN: Readonly<Record<string, number>> = {
 };
 /** 워커 → 메인 보내기 자리(engine.worker.ts post) — 462차 표 */
 const WORKER: Readonly<Record<string, number>> = {
+  'sheetlike:없음': 1, // 같은 틀이 놓인 자리의 귀들(버퍼 없음, 798차)
   'modelsheets:없음': 1, // 찾은 도면들의 귀와 글(버퍼 없음, 797차)
   'sheetparts:없음': 1, // 도면마다 드는 것의 수(버퍼 없음)
   'sheetcut:없음': 1, // 다시 읽어 보니 달라 내지 않은 결과
@@ -382,7 +384,7 @@ const WORKER: Readonly<Record<string, number>> = {
   'document:옮김': 1, // 큰 블록·비도형 객체 부호화 버퍼(껍데기는 복제 — 워커가 문서를 씀)
   'docpart:옮김': 1,
   'editFailed:없음': 1,
-  'error:없음': 10, // + 변환 쓰기 실패(code write) + 여러 도면 바꾸기의 쓰기 실패 + 보낼 도면의 쓰기 실패(795차) + 찾은 뒤 도면을 고침 둘 · 나누기의 쓰기 실패(797차)
+  'error:없음': 11, // + 집는 사이 도면을 고침(798차) + 변환 쓰기 실패(code write) + 여러 도면 바꾸기의 쓰기 실패 + 보낼 도면의 쓰기 실패(795차) + 찾은 뒤 도면을 고침 둘 · 나누기의 쓰기 실패(797차)
   'saved:옮김': 1, // 저장 바이트
   'converted:옮김': 1, // 변환 바이트
 };
@@ -396,7 +398,7 @@ const POST_LINES: Readonly<Record<string, number>> = {
 };
 
 describe('462차 (A) 사) 보내기 자리 정적 표', () => {
-  it('src postMessage( 6줄·new Worker 2파일, 메인 27·워커 53자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
+  it('src postMessage( 6줄·new Worker 2파일, 메인 28·워커 55자리의 옮김 목록 유무가 표와 같다 — 옮김 목록을 instanceof로 만들지 않고 창 message 듣개 0', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {

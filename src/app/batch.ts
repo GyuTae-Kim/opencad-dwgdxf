@@ -21,6 +21,6 @@ export function registerBatchCommands(app: App): void {
   // AutoCAD의 ETRANSMIT은 열린 도면(이나 시트 세트) 하나의 전송이다. 도면 여럿의 이름을 표제란에서 짓고, 낸 것을 다시 읽어 견주는 명령과 그 이름은 정한 것이다(795차)
   app.register({ name: 'SENDSET', title: '보낼 묶음 만들기', noDoc: true, run: async () => (await import('./sendset-ui')).openSendSet(app) });
   // 모형에 늘어놓은 도면들을 테두리로 나누는 기능은 AutoCAD에서 찾지 못했다. 이 명령과 그 이름은 정한 것이다(797차)
-  app.register({ name: 'MODELSHEETS', title: '모형에 든 도면', run: async () => (await import('./modelsheets-ui')).openModelSheets(app) });
+  app.register({ name: 'MODELSHEETS', title: '모형에 든 도면', run: async (ctx, arg) => (await import('./modelsheets-ui')).openModelSheets(app, ctx, arg) });
   app.register({ name: 'SHEETLIST', title: '도면 목록표', noDoc: true, run: async (ctx, arg) => (await import('./qtyset-ui')).qtySet(app, ctx, 'list', arg) });
 }

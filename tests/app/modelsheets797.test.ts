@@ -7,6 +7,7 @@ import * as exporter from '../../src/app/export';
 import { openModelSheets } from '../../src/app/modelsheets-ui';
 import { MODEL_SPACE } from '../../src/core/model';
 import type { ModelSheet, ModelSheets } from '../../src/edit/batch/modelsheets';
+import { AS_FOUND } from '../../src/edit/batch/sheetpaper';
 import { readZip } from '../../src/edit/transmit/unzip';
 import type { SheetFile } from '../../src/worker/protocol';
 
@@ -27,12 +28,12 @@ const engine = {
     asked.push(a);
     await hold;
     // 둘째로 나눈 것은 다시 읽어 보니 다르다
-    return a[2] === 1 ? { data: null, report: report({ wrote: null, refused: { why: 'loss' } }) } : { data: new ArrayBuffer(4), report: report() };
+    return a[2] === 1 ? { data: null, report: report({ wrote: null, refused: { why: 'loss' } }) } : { data: new ArrayBuffer(4), report: report({ setup: true }) };
   },
   sheetLayouts: async (...a: unknown[]) => (asked.push(a), { data: new ArrayBuffer(4), report: report({ names: a[2] as string[], dashes: true }) }),
 };
 const app = () => {
-  const st = { docId: 7, name: '모음.dwg', doc: { blocks: new Map(), layouts: [] }, blockEdit: null, scenes: new Map([[MODEL_SPACE, { bounds: { minX: 0, minY: 0, maxX: 3e5, maxY: 6e4 }, source: { chunks: [] } }]]), layoutFor: () => undefined };
+  const st = { docId: 7, name: '모음.dwg', saveName: '모음.dwg', space: MODEL_SPACE, doc: { header: new Map(), blocks: new Map(), layouts: [] }, blockEdit: null, scenes: new Map([[MODEL_SPACE, { bounds: { minX: 0, minY: 0, maxX: 3e5, maxY: 6e4 }, source: { chunks: [] } }]]), layoutFor: () => undefined };
   return { active: st, docs: [st], edits: { flush: async () => {} }, ensureScene: async () => {}, engine, cmd: { print: vi.fn() } };
 };
 const box = (): HTMLElement => document.querySelector('.ms')!;
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.spyOn(exporter, 'download').mockImplementation((blob, name) => void saved.push({ name, blob }));
 });
 afterEach(() => {
+  localStorage.clear();
   hold = null;
   document.body.replaceChildren();
   vi.restoreAllMocks();
@@ -70,7 +72,7 @@ it('번호의 차례로 까닭과 함께 보이고, 모르는 것은 꺼 둔 채
   await vi.waitFor(() => expect(engine.sheetParts.mock.lastCall).toEqual([7, [0, 2]]));
   expect([lines().map((l) => l[0]), frames.map((f) => f.hasAttribute('data-on'))]).toEqual([['☐', '☑', '☑'], [false, true, true]]);
   // A1을 A3에 맞추면 축척이 얼마가 되는지 줄마다 적는다
-  const paper = box().querySelector<HTMLSelectElement>('select[aria-label="용지"]')!;
+  const paper = box().querySelector<HTMLSelectElement>('select[aria-label="모든 도면의 용지"]')!;
   paper.value = 'A3';
   paper.dispatchEvent(new Event('change'));
   expect([lines()[1]!.split(' | ')[1]!.slice(0, 24), notes()[0]]).toEqual(['A1 1/100 → A3 1/200 · 표제', '용지에 맞추느라 2장은 테두리의 크기보다 작게 나옵니다. 줄에 적힌 축척을 보십시오.']);
@@ -84,13 +86,13 @@ it('PDF 한 벌, 도면마다 나눈 ZIP과 목록, 배치를 더한 파일로 �
   expect([saved[0]!.name, document.activeElement?.textContent]).toEqual(['모음.pdf', 'PDF로 저장']);
   button('나눠서 ZIP으로').click();
   await vi.waitFor(() => expect(status()).toBe('도면 1장을 새 파일로 나누고, 다시 읽어 처음 도면의 그 자리와 같은 것을 확인했습니다. 1장은 내지 못했습니다. 까닭은 목록에 있습니다.'));
-  expect([asked, lines()[1]!.split(' | ').at(-1)]).toEqual([[[7, [1, 0], 0, 'same'], [7, [1, 0], 1, 'same']], '다시 읽어 보니 처음 도면의 그 자리와 달라 내지 않았습니다.']);
+  expect([asked, lines()[1]!.split(' | ').at(-1)]).toEqual([[[7, [1, 0], 0, AS_FOUND, 'same'], [7, [1, 0], 1, AS_FOUND, 'same']], '다시 읽어 보니 처음 도면의 그 자리와 달라 내지 않았습니다.']);
   const zip = await readZip(saved[1]!.blob as File);
   expect(zip.map((z) => z.path)).toEqual(['A-101 평면도.dwg', '도면나누기.csv']);
   expect(new TextDecoder().decode(await zip[1]!.bytes()).trim().split(/\r?\n/).slice(1)).toEqual(['A-101 평면도.dwg,A-101,평면도,A1 · 1/100,11,0,0,', ',A-102,평면도,A1 · 1/100,10,2,1,다시 읽어 보니 처음 도면의 그 자리와 달라 내지 않았습니다.']);
   button('배치로 만들기').click();
   await vi.waitFor(() => expect(status()).toMatch(/^배치 2개를 만든 새 파일을 저장했습니다\. .*점선의 간격/));
-  expect([asked.at(-1), saved.at(-1)!.name]).toEqual([[7, [1, 0], ['A-101 평면도', 'A-102 평면도'], '', 'same'], '모음_배치.dwg']);
+  expect([asked.at(-1), saved.at(-1)!.name]).toEqual([[7, [1, 0], ['A-101 평면도', 'A-102 평면도'], [AS_FOUND, AS_FOUND], 'same'], '모음_배치.dwg']);
 });
 
 it('멈추면 그때까지 나눈 것만 내고, 찾은 뒤에 도면이 바뀌었으면 다시 찾는다', async () => {
@@ -110,4 +112,40 @@ it('멈추면 그때까지 나눈 것만 내고, 찾은 뒤에 도면이 바뀌�
   button('모두 고르기').click();
   await vi.waitFor(() => expect(status()).toMatch(/^도면이 바뀌어 다시 찾았습니다\. 도면 2장을/));
   expect(engine.modelSheets).toHaveBeenCalledTimes(1);
+});
+
+it('네모로 집으면 같은 틀까지 더할지 묻고, 집은 것과 도면마다 고른 용지와 축척이 이 파일의 것으로 남는다(798차)', async () => {
+  const a = app();
+  const frame = (x: number) => ({ corners: [{ x, y: 0 }, { x: x + 100, y: 0 }, { x: x + 100, y: 70 }, { x, y: 70 }], turned: false });
+  const like = vi.fn(async () => [frame(500)]);
+  Object.assign(a.engine, { sheetLike: like });
+  const points = [{ keyword: 'T' }, { point: { x: 0, y: 0 } }, { point: { x: 0, y: 100 } }, { point: { x: -70, y: 30 } }];
+  const asks: string[] = [];
+  const ctx = { print: vi.fn(), getPoint: async (q: string) => (asks.push(q), points.shift()!) };
+  const done = openModelSheets(a as never, ctx as never, 'P');
+  await vi.waitFor(() => expect(document.querySelector('.dialog')?.textContent).toContain('같은 틀이 놓인 자리를 1곳 더 찾았습니다'));
+  [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === '함께 더하기')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await done;
+  // 세 귀로 집었다: 누른 차례가 글의 방향이다
+  expect([asks.slice(1), like.mock.calls]).toEqual([['바로 볼 때의 왼쪽 아래 귀 지정:', '오른쪽 아래 귀 지정:', '위쪽 귀 지정:'], [[7, { corners: [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: -70, y: 100 }, { x: -70, y: 0 }], turned: true }]]]);
+  await vi.waitFor(() => expect(status()).toMatch(/^집은 것과 같은 틀까지 테두리 2개를 더했습니다\. 도면 2장을/));
+  expect((engine.modelSheets.mock.lastCall as unknown[])[2]).toHaveLength(2);
+  const pick = (label: string, value: string): void => {
+    const s = box().querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    s.value = value;
+    s.dispatchEvent(new Event('change'));
+  };
+  pick('A-101 평면도의 축척', '50');
+  pick('A-102 평면도의 용지', 'A2');
+  pick('모든 도면의 용지', 'A1');
+  expect([lines()[0]!.split(' | ')[1]!.slice(0, 21), lines()[0]!.includes('가장자리가 잘립니다'), lines()[1]!.split(' | ')[1]!.slice(0, 21)]).toEqual(['A1 1/100 → A1 1/50 · ', true, 'A1 1/100 → A2 1/142 ·']);
+  button('배치로 만들기').click();
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0]![3]).toEqual([{ paper: 'A1', denom: 50 }, { paper: 'A2', denom: 0 }]);
+  // 다른 창에서 같은 파일을 열어도 그대로다
+  document.body.replaceChildren();
+  engine.modelSheets.mockClear();
+  await openModelSheets(app() as never);
+  expect([(engine.modelSheets.mock.lastCall as unknown[])[2], box().querySelector<HTMLSelectElement>('select[aria-label="모든 도면의 용지"]')!.value]).toEqual([[expect.objectContaining({ turned: true }), frame(500)], 'A1']);
+  await vi.waitFor(() => expect(lines()[1]).toContain('A2'));
 });

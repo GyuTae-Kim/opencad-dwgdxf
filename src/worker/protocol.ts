@@ -11,7 +11,8 @@ import type { SavedTab } from '../io/savedtab';
 import type { DrawingChange, DrawingEdits, Refusal } from '../edit/batch/job';
 import type { TitleSheet } from '../edit/batch/titles';
 import type { SheetView, TitleMap } from '../edit/batch/drawntitle';
-import type { ModelSheets } from '../edit/batch/modelsheets';
+import type { HandFrame, ModelSheets } from '../edit/batch/modelsheets';
+import type { SheetFit } from '../edit/batch/sheetpaper';
 import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
@@ -91,13 +92,15 @@ export type ToWorker =
   /**
    * 열린 도면의 모형에 든 도면들을 테두리로 찾는다(797차). refs는 이은 외부 참조다. 결과는 modelsheets. 도면을 고치면 찾은 것을 잊는다: 그 뒤의 요청은 'stale'로 실패한다
    */
-  | ({ type: 'modelsheets'; id: number; docId: number; refs?: LinkedRefs } & Maps)
+  | ({ type: 'modelsheets'; id: number; docId: number; refs?: LinkedRefs; hand?: HandFrame[] } & Maps)
+  /** 집은 테두리와 같은 틀이 놓인 다른 자리들(798차). 결과는 sheetlike */
+  | { type: 'sheetlike'; id: number; docId: number; frame: HandFrame }
   /** 고른 도면들(찾은 것의 차례)에 드는 것의 수. 결과는 sheetparts */
   | { type: 'sheetparts'; id: number; docId: number; picked: number[] }
-  /** 고른 도면들 가운데 n번째를 새 파일로 쓴다. 다시 읽어 처음의 그 자리와 같을 때만 낸다. 결과는 sheetcut */
-  | { type: 'sheetcut'; id: number; docId: number; picked: number[]; n: number; target: BatchTarget }
-  /** 고른 도면마다 배치를 더한 새 파일. paper = 맞출 용지의 열쇠(빈 글이면 찾은 그대로). 결과는 sheetcut */
-  | { type: 'sheetlayouts'; id: number; docId: number; picked: number[]; names: string[]; paper: string; target: BatchTarget }
+  /** 고른 도면들 가운데 n번째를 새 파일로 쓴다. fit = 그 도면의 용지와 축척. 다시 읽어 처음의 그 자리와 같을 때만 낸다. 결과는 sheetcut */
+  | { type: 'sheetcut'; id: number; docId: number; picked: number[]; n: number; fit: SheetFit; target: BatchTarget }
+  /** 고른 도면마다 배치를 더한 새 파일. fits = 도면마다의 용지와 축척. 결과는 sheetcut */
+  | { type: 'sheetlayouts'; id: number; docId: number; picked: number[]; names: string[]; fits: SheetFit[]; target: BatchTarget }
   /** 글로 된 표를 종이 쪽들에 놓은 장면(paper)을 그린다 */
   | { type: 'paper'; id: number; table: PaperTable };
 
@@ -122,6 +125,8 @@ export interface SheetFile {
   warnings: WriteWarning[];
   /** 옮기지 못한 객체의 수(나누기) */
   skipped: number;
+  /** 모형의 페이지 설정에 용지와 축척을 적었는지(나누기). 돌려 놓은 도면과 옛 판의 파일에는 적지 못한다 */
+  setup?: boolean;
   /** 더한 배치의 이름과, 선종류의 간격이 달라 보일 수 있는지(배치로 만들기) */
   names?: string[];
   dashes?: boolean;
@@ -232,6 +237,7 @@ export type FromWorker =
   | { type: 'packed'; id: number; data: ArrayBuffer | null; flat: ArrayBuffer | null; report: PackReport }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }
   | { type: 'modelsheets'; id: number; found: ModelSheets }
+  | { type: 'sheetlike'; id: number; frames: HandFrame[] }
   | { type: 'sheetparts'; id: number; parts: SheetParts }
   | { type: 'sheetcut'; id: number; data: ArrayBuffer | null; report: SheetFile }
   | { type: 'error'; id: number; code: string; message: string }

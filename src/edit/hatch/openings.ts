@@ -115,7 +115,8 @@ function tipsOf(g: Graph, how: Closing): Tip[] {
   /** 조각 i를 v에서 따라간 곧은 선: 나뉘어 그려진 것은 하나로 본다 */
   const whole = (i: number, v: number, past = false): { len: number; end: number; last: number; on: boolean } => {
     let [len, end, last] = [g.pieces[i]!.len, other(i, v), i];
-    for (let k = straight(i, end); k !== undefined; k = straight(k, end)) {
+    // 원은 접선으로 이어져 제자리로 돌아온다: 거기서 그친다(798차 — 둥근 기둥이 있는 방에서 끝없이 돌았다)
+    for (let k = straight(i, end); k !== undefined && k !== i; k = straight(k, end)) {
       if (!past && of(end).length > 2) return { len, end, last, on: true };
       len += g.pieces[k]!.len;
       [end, last] = [other(k, end), k];

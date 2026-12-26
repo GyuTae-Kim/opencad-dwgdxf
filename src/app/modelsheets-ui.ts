@@ -2,18 +2,20 @@
  * 모형에 든 도면 창(MODELSHEETS — 797차): 모형 공간 하나에 늘어놓은 도면들을 테두리마다 한 장으로 보고, PDF 한 벌로 내거나, 도면마다 새 파일로 나누거나, 도면마다 배치를 만든
  * 새 파일로 낸다. 찾기와 나누기는 워커가 하고(edit/batch/modelsheets.ts · sheetcut.ts) 쪽은 plotpages.ts가 그린다. 열린 도면은 바꾸지 않는다.
  * AutoCAD에서 찾지 못한 기능이라 모두 정한 것이다. 테두리로 본 까닭을 줄마다 적고, 모르는 것은 꺼 둔 채 묻는다
+ * 찾지 못한 테두리는 도면에서 네모로 집어 더하고(sheetpick.ts), 도면마다 용지와 축척을 따로 고른다(798차)
  */
 import { COLOR_LABEL } from '../convert/pdf-rules';
 import { DWG_TARGETS, DXF_TARGETS, targetOf } from '../convert/rules';
 import type { ModelSheet, ModelSheets, SheetWhy } from '../edit/batch/modelsheets';
-import { SHEET_PAPERS, byNumber, onPaper, paperText, sheetTitle, shrunk } from '../edit/batch/sheetpaper';
+import { scaleText } from '../edit/batch/titletags';
+import { SHEET_PAPERS, SHEET_SCALES, type SheetFit, byNumber, cutOff, fitted, paperText, sheetTitle, shrunk } from '../edit/batch/sheetpaper';
 import { type ExtractResult, toCsv } from '../edit/extract';
 import { zipBlobs } from '../edit/transmit/zip';
 import { MODEL_SPACE } from '../core/model';
 import type { CadDocument } from '../core/model';
 import { type DisplayList, SEG_STRIDE } from '../render/displaylist';
 import type { BatchTarget, LinkedRefs, SheetFile, SheetParts } from '../worker/protocol';
-import type { App } from './app';
+import type { App, CommandContext } from './app';
 import { BATCH_STYLE, type Picker } from './batch-ui';
 import { saveInto } from './batchrun';
 import type { DocState } from './docstate';
@@ -28,6 +30,7 @@ import { xrefOfDoc } from './refs';
 import { saveLossParts } from './saveloss';
 import { lossSummary } from '../convert/rules';
 import { safeName } from './sendset';
+import { SheetPicks, pickFrame } from './sheetpick';
 import { dialog, guardKeys, h } from './ui/dom';
 
 const STYLE = `
@@ -46,12 +49,15 @@ const STYLE = `
 .ms-list li label b{font-weight:600;overflow-wrap:anywhere}
 .ms-list li p{margin:1px 0 0 22px;color:var(--text-dim);font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
 .ms-list li .bad{color:var(--danger)}
+.ms-fit{display:flex;gap:6px 10px;flex-wrap:wrap;margin:3px 0 2px 22px}
+.ms-fit label{display:flex!important;gap:5px;align-items:center;min-height:0!important;font-size:11.5px;color:var(--text-dim)}
+.ms .ms-fit select{width:auto;max-width:190px;min-height:26px;font-size:11.5px}
 .ms-opts{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center}
 .ms-opts label{display:flex;gap:6px;align-items:center}
 .ms .ms-opts select{width:auto;max-width:240px}
 .ms-notes p{margin:0 0 2px;line-height:1.45;color:var(--text-dim);overflow-wrap:anywhere}
 @media (max-width:760px){.ms-cols{flex-direction:column}.ms-side,.ms-list{flex:none}.ms-scroll{height:38vh}.ms .ms-list .bt-list{max-height:none}}
-@media (pointer:coarse){.ms-list li label{min-height:44px;align-items:center}}
+@media (pointer:coarse){.ms-list li label{min-height:44px;align-items:center}.ms .ms-fit select{min-height:36px}}
 `;
 const SVG = 'http://www.w3.org/2000/svg';
 const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node | string)[]): SVGElement => {
@@ -61,7 +67,7 @@ const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node 
   return e;
 };
 
-export const WHY: Readonly<Record<SheetWhy, string>> = { title: '표제란이 있음', paper: '규격 용지와 같은 크기', border: '재단선과 도곽의 겹 네모', twin: '크기가 같은 테두리가 또 있음' };
+export const WHY: Readonly<Record<SheetWhy, string>> = { title: '표제란이 있음', paper: '규격 용지와 같은 크기', border: '재단선과 도곽의 겹 네모', twin: '크기가 같은 테두리가 또 있음', hand: '직접 집음' };
 
 /** 이은 외부 참조들과, 참조 안의 참조까지. 워커가 풀어 놓고 본다 */
 export function linkedRefs(doc: CadDocument): LinkedRefs {
@@ -102,14 +108,15 @@ function drawLines(g: CanvasRenderingContext2D, list: DisplayList, x0: number, y
 }
 
 /** 도면마다의 결과 표. 묶음에 함께 넣는다 */
-export function sheetTable(rows: readonly { s: ModelSheet; title: string; file: string; part?: SheetParts['sheets'][number]; why: string }[], tr: (s: string) => string): ExtractResult {
+export function sheetTable(rows: readonly { s: ModelSheet; to?: ModelSheet; title: string; file: string; part?: SheetParts['sheets'][number]; why: string }[], tr: (s: string) => string): ExtractResult {
   return {
     columns: ['파일', '도면 번호', '도면 이름', '용지', '객체 수', '테두리에 걸친 것', '다른 도면에도 든 것', '비고'].map(tr),
-    rows: rows.map(({ s, file, part, why }) => [file, s.number, s.name, paperText(s), ...(part ? [part.n, part.over, part.shared] : ['', '', '']).map(String), why]),
+    rows: rows.map(({ s, to, file, part, why }) => [file, s.number, s.name, paperText(s, to), ...(part ? [part.n, part.over, part.shared] : ['', '', '']).map(String), why]),
   };
 }
 
-export async function openModelSheets(app: App): Promise<void> {
+/** arg P: 도면에서 테두리를 집어 더하고 창을 연다(창의 단추가 부른다) */
+export async function openModelSheets(app: App, ctx?: CommandContext, arg?: string): Promise<void> {
   const open = document.querySelector<HTMLElement>('.dialog:has(.ms)');
   if (open) return open.focus({ preventScroll: true });
   const st = app.active;
@@ -118,13 +125,29 @@ export async function openModelSheets(app: App): Promise<void> {
   for (const [id, css] of [['bt-style', BATCH_STYLE], ['ms-style', STYLE]] as const) if (!document.getElementById(id)) document.head.append(h('style', { id }, css));
   await app.edits.flush(st);
   await app.ensureScene(st, MODEL_SPACE);
-  build(app, st);
+  const picks = new SheetPicks(st);
+  const said = ctx && arg?.trim().toUpperCase() === 'P' ? await pickFrame(app, ctx, st, picks, linkedRefs(st.doc)) : '';
+  // 집는 사이 도면을 닫거나 바꿨다
+  if (app.active !== st || document.querySelector('.dialog .ms')) return;
+  build(app, st, picks, said);
 }
+
+/** 창의 고르기: 집으러 나갔다 와도 남는다 */
+interface Held {
+  off: { x: number; y: number }[];
+  on: { x: number; y: number }[];
+  color: string;
+  format: string;
+  zoom: number;
+}
+const held = new WeakMap<DocState, Held>();
+const middle = ({ corners: [a, , c] }: ModelSheet): { x: number; y: number } => ({ x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 });
+const isAt = (l: readonly { x: number; y: number }[], s: ModelSheet): boolean => ((m) => l.some((p) => Math.hypot(p.x - m.x, p.y - m.y) < 0.01 * s.w))(middle(s));
 
 /** 열린 창의 글을 새 화면 언어로. 듣개는 앱에 하나만 단다 */
 let relang: (() => void) | null = null;
 
-function build(app: App, st: DocState): void {
+function build(app: App, st: DocState, picks: SheetPicks, first: string): void {
   let found: ModelSheets = { sheets: [], bare: [], unseen: [] };
   /** 번호의 차례로 늘어놓은 것 */
   let order: number[] = [];
@@ -132,7 +155,10 @@ function build(app: App, st: DocState): void {
   let parts: SheetParts | null = null;
   /** 나누지 못한 도면과 까닭 */
   const failed = new Map<number, string>();
-  let paper = '';
+  /** 처음에 고르던 것: 한 번만 쓴다 */
+  let back0 = held.get(st) ?? null;
+  held.delete(st);
+  const placed = (s: ModelSheet): ModelSheet => fitted(s, picks.fitOf(s));
   let busy: 'find' | 'work' | null = 'find';
   let halt = false;
 
@@ -152,7 +178,7 @@ function build(app: App, st: DocState): void {
   const pic = h('div', { class: 'ms-pic' }, canvas);
   pic.append(svg);
   const scroll = h('div', { class: 'ms-scroll', tabindex: '0', role: 'group', 'aria-label': '모형 그림' }, pic);
-  let zoom = 1;
+  let zoom = back0?.zoom ?? 1;
   /** 그릴 자리: 찾은 도면들을 모두 담는 네모 */
   const area = (): { x0: number; y0: number; x1: number; y1: number } => {
     const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -203,19 +229,22 @@ function build(app: App, st: DocState): void {
   const zoomBy = (label: string, name: string, k: number): HTMLElement => h('button', { type: 'button', class: 'btn', 'aria-label': name, title: name, onclick: () => zoomTo(k) }, label);
 
   // --- 목록 -------------------------------------------------------------------
-  const lines = new Map<number, { check: HTMLInputElement; more: HTMLElement }>();
+  const lines = new Map<number, { check: HTMLInputElement; more: HTMLElement; fit: HTMLElement; selects: HTMLSelectElement[] }>();
   const paintLines = (): void => {
-    const to = (s: ModelSheet): ModelSheet => onPaper(s, paper);
     const at = picked();
-    for (const [i, { check, more }] of lines) {
+    for (const [i, { check, more, fit, selects }] of lines) {
       const s = found.sheets[i]!;
       check.checked = on.has(i);
       check.disabled = !!busy;
+      fit.hidden = !on.has(i);
+      const own = picks.own(s);
+      selects.forEach((x, k) => ([x.disabled, x.value] = [!!busy, k ? String(own.denom || '') : own.paper]));
       const p = parts?.sheets[at.indexOf(i)];
       const bad = failed.get(i);
       more.replaceChildren(
-        h('p', {}, h('span', { translate: 'no' }, paperText(s, to(s))), ...s.why.flatMap((w) => [' · ', h('span', {}, WHY[w])]), ...(s.sure ? [] : [' · ', h('span', { class: 'bad' }, '표나 상세의 네모일 수도 있음')])),
+        h('p', {}, h('span', { translate: 'no' }, paperText(s, placed(s))), ...s.why.flatMap((w) => [' · ', h('span', {}, WHY[w])]), ...(s.sure ? [] : [' · ', h('span', { class: 'bad' }, '표나 상세의 네모일 수도 있음')])),
         ...(on.has(i) && p ? [h('p', { translate: 'no' }, [uiFill('객체 {0}개', String(p.n)), ...(p.over ? [uiFill('테두리에 걸친 것 {0}개', String(p.over))] : []), ...(p.shared ? [uiFill('다른 도면에도 든 것 {0}개', String(p.shared))] : [])].join(' · '))] : []),
+        ...(on.has(i) && cutOff(placed(s)) ? [h('p', { class: 'bad' }, '테두리가 이 용지보다 커서 가장자리가 잘립니다.')] : []),
         ...(bad ? [h('p', { class: 'bad', translate: 'no' }, bad)] : []),
       );
     }
@@ -228,16 +257,33 @@ function build(app: App, st: DocState): void {
         const check = h('input', { type: 'checkbox' }) as HTMLInputElement;
         check.addEventListener('change', () => toggle(i, check.checked));
         const more = h('div', {});
-        lines.set(i, { check, more });
-        return h('li', {}, h('label', {}, check, h('b', { translate: 'no' }, `${n + 1}. ${title(i)}`)), more);
+        const s = found.sheets[i]!;
+        const change = (to: Partial<SheetFit>): void => {
+          picks.setFit(s, { ...picks.own(s), ...to });
+          paint();
+        };
+        const scales = [...new Set([...SHEET_SCALES, s.denom])].sort((a, b) => a - b);
+        const selects = [
+          select(uiFill('{0}의 용지', title(i)), [['', '모두와 같게'], ...SHEET_PAPERS.map((k): [string, string, boolean] => [k, k, true])], (v) => change({ paper: v })),
+          select(uiFill('{0}의 축척', title(i)), [['', '용지에 맞게'], ...scales.map((v): [string, string, boolean] => [String(v), scaleText(v), true])], (v) => change({ denom: Number(v) || 0 })),
+        ];
+        const drop = s.hand === undefined ? [] : [button('집은 것 지우기', () => {
+          if (busy) return;
+          back0 = now();
+          picks.drop(s.hand!);
+          void find();
+        })];
+        const fit = h('div', { class: 'ms-fit' }, h('label', {}, h('span', {}, '용지'), selects[0]!), h('label', {}, h('span', {}, '축척'), selects[1]!), ...drop);
+        lines.set(i, { check, more, fit, selects });
+        return h('li', {}, h('label', {}, check, h('b', { translate: 'no' }, `${n + 1}. ${title(i)}`)), more, fit);
       }),
-      ...(order.length ? [] : [h('li', { class: 'bt-none' }, '모형에서 도면의 테두리를 찾지 못했습니다. 네 변이 모두 있는 네모와 표제란으로 찾습니다.')]),
+      ...(order.length ? [] : [h('li', { class: 'bt-none' }, '모형에서 도면의 테두리를 찾지 못했습니다. 네 변이 모두 있는 네모와 표제란으로 찾습니다. 「네모로 집기」로 직접 더할 수 있습니다.')]),
     );
   };
   const paintNotes = (): void => {
     const names = found.bare.map((b) => [b.number, b.name].filter(Boolean).join(' ') || '?');
     const twice = [...new Set(found.sheets.flatMap((s, i) => (s.number && found.sheets.some((o, k) => k !== i && o.number === s.number) ? [s.number] : [])))];
-    const small = picked().filter((i) => shrunk(found.sheets[i]!, onPaper(found.sheets[i]!, paper))).length;
+    const small = picked().filter((i) => shrunk(found.sheets[i]!, placed(found.sheets[i]!))).length;
     notes.replaceChildren(
       ...[
         ...(small ? [uiFill('용지에 맞추느라 {0}장은 테두리의 크기보다 작게 나옵니다. 줄에 적힌 축척을 보십시오.', String(small))] : []),
@@ -286,12 +332,14 @@ function build(app: App, st: DocState): void {
     s.addEventListener('change', () => change(s.value));
     return s;
   };
-  const papers = select('용지', [['', '테두리에서 찾은 대로'], ...SHEET_PAPERS.map((k): [string, string, boolean] => [k, k, true])], (v) => {
-    paper = v;
+  const papers = select('모든 도면의 용지', [['', '테두리에서 찾은 대로'], ...SHEET_PAPERS.map((k): [string, string, boolean] => [k, k, true])], (v) => {
+    picks.setAll(v);
     paint();
   });
+  papers.value = picks.all;
   const colors = select('색', Object.entries(COLOR_LABEL) as [string, string][], () => {});
   const formats = select('파일 형식', [['same', '읽은 형식 그대로'], ...[...DWG_TARGETS, ...DXF_TARGETS].map((t): [string, string, boolean] => [t.value, t.label, true])], () => {});
+  if (back0) [colors.value, formats.value] = [back0.color, back0.format];
   const target = (): BatchTarget => ((t) => (t ? { format: t.format, version: t.version } : 'same'))(targetOf(formats.value));
   const field = (label: string, control: HTMLElement): HTMLElement => h('label', {}, h('span', {}, label), control);
 
@@ -330,7 +378,7 @@ function build(app: App, st: DocState): void {
       const opt = setupPageOptions(st.layoutFor(MODEL_SPACE)?.plot, colors.value === 'mono');
       for (const [n, i] of at.entries()) {
         if (halt) return uiText('PDF 만들기를 멈췄습니다.');
-        const [page] = await sheetPages(app, st, [onPaper(found.sheets[i]!, paper)], PT_PER_MM, opt);
+        const [page] = await sheetPages(app, st, [placed(found.sheets[i]!)], PT_PER_MM, opt);
         if (page) await writer.add(page, undefined, title(i));
         bar.value = (n + 1) / at.length;
       }
@@ -350,7 +398,7 @@ function build(app: App, st: DocState): void {
     for (const [n, i] of at.entries()) {
       if (halt) break;
       const s = found.sheets[i]!;
-      const { data, report } = await app.engine.sheetCut(st.docId, at, n, target());
+      const { data, report } = await app.engine.sheetCut(st.docId, at, n, picks.fitOf(s), target());
       let file = '';
       if (data && report.wrote) {
         const ext = report.wrote.format;
@@ -359,7 +407,7 @@ function build(app: App, st: DocState): void {
         taken.add(file.toLowerCase());
         made.push({ name: file, blob: new Blob([data], { type: ext === 'dxf' ? 'application/dxf' : 'application/acad' }) });
       } else failed.set(i, uiText('다시 읽어 보니 처음 도면의 그 자리와 달라 내지 않았습니다.'));
-      rows.push({ s, title: title(i), file, part: own.sheets[n]!, why: [failed.get(i) ?? '', ...lossText(report)].filter(Boolean).join(' / ') });
+      rows.push({ s, to: placed(s), title: title(i), file, part: own.sheets[n]!, why: [failed.get(i) ?? '', ...(file && !report.setup ? [uiText(Math.abs(Math.sin(s.turn / 2)) > 1e-6 ? '돌려 놓은 도면이라 파일에 용지와 축척을 적지 않음' : '이 판의 파일에는 용지와 축척을 적을 수 없음')] : []), ...lossText(report)].filter(Boolean).join(' / ') });
       bar.value = (n + 1) / at.length;
       paintLines();
     }
@@ -387,11 +435,23 @@ function build(app: App, st: DocState): void {
   const layouts = button('배치로 만들기', () =>
     void work('도면마다 배치를 만드는 중…', async () => {
       const at = picked();
-      const { data, report } = await app.engine.sheetLayouts(st.docId, at, at.map(title), paper, target());
+      const { data, report } = await app.engine.sheetLayouts(st.docId, at, at.map(title), at.map((i) => picks.fitOf(found.sheets[i]!)), target());
       if (!data || !report.wrote) return uiText('다시 읽어 보니 처음 도면과 달라 내지 않았습니다.');
       download(new Blob([data], { type: report.wrote.format === 'dxf' ? 'application/dxf' : 'application/acad' }), `${stem()}_${uiText('배치')}.${report.wrote.format}`);
       return [uiFill('배치 {0}개를 만든 새 파일을 저장했습니다. 열린 도면은 그대로입니다.', String(report.names!.length)), ...(report.dashes ? [uiText('이 도면의 다른 배치가 쓰는 설정(PSLTSCALE · MSLTSCALE)을 그대로 두어, 새 배치에서는 점선의 간격이 모형과 다르게 보일 수 있습니다.')] : []), ...lossText(report)].join(' ');
     }));
+  /** 지금 고른 것들: 다시 찾거나 도면에서 집고 와도 그대로다 */
+  function now(): Held {
+    const spots = (v: boolean): Held['on'] => order.filter((i) => on.has(i) === v).map((i) => middle(found.sheets[i]!));
+    return { on: spots(true), off: spots(false), color: colors.value, format: formats.value, zoom };
+  }
+  const byHand = button('네모로 집기…', () => {
+    if (busy) return;
+    held.set(st, now());
+    back.remove();
+    void app.run('MODELSHEETS', 'P');
+  });
+  byHand.title = '도면에서 테두리의 두 귀를 눌러 더합니다. 돌려 놓은 도면은 세 귀를 누릅니다. 집은 것은 이 브라우저에 이 파일의 것으로 남습니다.';
   const stop = button('멈추기', () => {
     halt = true;
     stop.disabled = true;
@@ -401,7 +461,7 @@ function build(app: App, st: DocState): void {
     const none = !!busy || !on.size;
     for (const b of [pdf, zip, into, layouts]) b.disabled = none;
     into.hidden = !picker;
-    for (const c of [papers, colors, formats]) c.disabled = !!busy;
+    for (const c of [papers, colors, formats, byHand]) c.disabled = !!busy;
     for (const b of all.querySelectorAll('button')) b.disabled = !!busy || !order.length;
     stop.hidden = busy !== 'work';
     if (busy !== 'work') stop.disabled = false;
@@ -427,10 +487,11 @@ function build(app: App, st: DocState): void {
     status.textContent = '모형에서 도면의 테두리를 찾는 중…';
     paint();
     try {
-      found = await app.engine.modelSheets(st.docId, linkedRefs(st.doc));
+      found = await app.engine.modelSheets(st.docId, linkedRefs(st.doc), picks.frames);
       order = byNumber(found.sheets, nameOrder);
       on.clear();
-      found.sheets.forEach((s, i) => s.sure && on.add(i));
+      found.sheets.forEach((s, i) => (back0 && isAt(back0.off, s) ? false : s.sure || (back0 && isAt(back0.on, s))) && on.add(i));
+      back0 = null;
       parts = null;
       busy = null;
       buildList();
@@ -449,9 +510,9 @@ function build(app: App, st: DocState): void {
   const root = h(
     'div',
     { class: 'bt ms' },
-    h('div', { class: 'ms-cols' }, h('div', { class: 'ms-side' }, h('div', { class: 'bt-bar' }, zoomBy('−', '축소', 1 / 1.5), zoomBy('+', '확대', 1.5), h('span', { class: 'bt-hint' }, '그림의 테두리를 누르면 넣거나 뺍니다.')), scroll), h('div', { class: 'ms-list' }, all, list)),
+    h('div', { class: 'ms-cols' }, h('div', { class: 'ms-side' }, h('div', { class: 'bt-bar' }, zoomBy('−', '축소', 1 / 1.5), zoomBy('+', '확대', 1.5), h('span', { class: 'bt-hint' }, '그림의 테두리를 누르면 넣거나 뺍니다.'), byHand), scroll), h('div', { class: 'ms-list' }, all, list)),
     notes,
-    h('div', { class: 'bt-foot' }, h('div', { class: 'ms-opts' }, field('용지', papers), field('색', colors), field('파일 형식', formats)), bar, status, alert, h('div', { class: 'bt-bar' }, pdf, zip, into, layouts, stop)),
+    h('div', { class: 'bt-foot' }, h('div', { class: 'ms-opts' }, field('모든 도면의 용지', papers), field('색', colors), field('파일 형식', formats)), bar, status, alert, h('div', { class: 'bt-bar' }, pdf, zip, into, layouts, stop)),
   );
   guardKeys(root);
   root.addEventListener('click', (ev) => {
@@ -468,7 +529,7 @@ function build(app: App, st: DocState): void {
   const back = dialog('모형에 든 도면', root, [{ label: '닫기' }]);
   (back.querySelector('.dialog') as HTMLElement | null)?.style.setProperty('width', 'min(1120px, 100%)');
   scroll.focus({ preventScroll: true });
-  void find();
+  void find(first);
 }
 
 /** 쓰면서 바뀌거나 빠진 것을 글로 */

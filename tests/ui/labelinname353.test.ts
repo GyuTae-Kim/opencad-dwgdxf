@@ -338,6 +338,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/sendset-ui.ts': 5,
   // 797차 다섯, 모두 셈 밖: 도면 목록, 진행 막대, 그림을 굴리는 칸, 줄이고 키우는 기호 단추, 고르기들(앞의 보이는 글과 같다)
   'app/modelsheets-ui.ts': 5,
+  // 798차 열, 모두 셈 밖: 그림의 묶음 · 나눈 선과 귀(그림 단추 — 이름이 곧 무엇인지), 고르기들과 칸들(앞의 보이는 글과 같거나 어느 방의 것인지 말한다), 목록 · 산출식 · 진행 막대
+  'app/basis-ui.ts': 10,
   // 794차 여덟, 모두 셈 밖: 도면 목록 · 묶음 셋(셀 것 · 넣을 것 · 나눌 속성) · 표의 이름, 단위와 배율(옆의 보이는 글과 같다), 진행 막대
   'app/qtyset-ui.ts': 8,
   // 792차 여섯, 모두 셈 밖: 도면 목록 · 표 · 바꿀 곳의 이름, 표의 칸(이름 = 열의 태그), 규칙을 지우는 기호 단추, 진행 막대
@@ -408,6 +410,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(294);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(304);
   });
 });

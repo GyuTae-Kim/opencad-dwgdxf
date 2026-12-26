@@ -14,7 +14,7 @@
 - [x] 모형·배치 탭, 뷰포트(축척·비틀기·뷰포트별 동결)
 - [x] AutoCAD형 화면: 리본, 파일 탭, 명령행(별칭·키워드·점 입력), 상태 막대, 바로가기 메뉴
 - [x] 선택(클릭·윈도우·걸침), 특성 팔레트, 도면층 팔레트, 치수 목록, 문자 찾기
-- [x] 측정: DIST, MEASUREGEOM(빠른 측정·거리·반지름·각도·면적·부피), AREA, 방 면적표(ROOMAREAS — 걸레받이와 벽면적은 787차), 도면층 물량표(LAYERQTY), ID, LIST, 객체 스냅, 직교
+- [x] 측정: DIST, MEASUREGEOM(빠른 측정·거리·반지름·각도·면적·부피), AREA, 방 면적표(ROOMAREAS — 걸레받이와 벽면적은 787차), 면적 산출 근거(AREABASIS — 798차), 도면층 물량표(LAYERQTY), ID, LIST, 객체 스냅, 직교
 - [x] 내보내기: PNG, SVG, PDF
 
 ## 2단계: 편집과 저장 (완료)
@@ -1697,13 +1697,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 면적 산출 근거(AREABASIS)와, 모형에 든 도면의 테두리 집기 · 도면마다 용지(798차 — 리드가 정함):
+  나누기는 `src/edit/basis/split.ts`의 `splitRegion`(고리 → 현과 활꼴 → `solve`가 앞을 몇 갈래 보며 가름), 적는 수와 표는 `sums.ts`의 `basisOf` · `basisSheet` · `basisCsv`(정수로만 셈함), 번호와 치수의 자리는 `figure.ts`의 `figureOf`. 도면 · 창 · PDF가 이 셋을 함께 씀.
+  목록과 도면에 넣기는 `src/app/basis.ts`의 `AreaBasis`, 창은 `basis-ui.ts`, PDF는 `basispdf.ts`(종이의 그림은 `papertable.ts`의 `picture`). 넣은 것의 표지는 `basis/mark.ts`: 방을 재는 셈(`quickmeasure.ts`의 `skip`)과 이름 읽기가 이것을 뺌. 방의 모양이 같은지는 `basis.ts`의 `shapeOf`.
+  파일마다 이 브라우저에 간직하는 작은 기록은 `src/app/filekeep.ts`. 집은 테두리와 고른 용지는 `sheetpick.ts`, 같은 틀 찾기는 `modelsheets.ts`의 `likeFrames`, 용지와 축척에 놓기는 `sheetpaper.ts`의 `fitted`, 나눈 파일의 페이지 설정은 `sheetcut.ts`의 `plotOf`.
+  벽을 따라가는 고리를 새로 쓸 때는 원을 볼 것: 접선으로 이어져 제자리로 돌아옴(`openings.ts`의 `whole`이 그래서 끝나지 않았음). 되풀이는 `tests/basis798.test.ts` · `tests/app/areabasis798.test.ts` · `tests/sheetpick798.test.ts` · `tests/app/modelsheets797.test.ts`가 막음.
+  남은 것(다음 후보): 나눈 파일에 그룹을 옮기기, 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 수량 규칙 저장, 근거의 용도와 층을 방 면적표의 표에도, 실제 근거도와 견주기.
 - [x] 한 모형에 든 도면들을 테두리마다 한 장으로(MODELSHEETS, 797차 — 리드가 정함):
   테두리와 용지를 찾는 것은 `src/edit/batch/modelsheets.ts`의 `findSheets`(네모를 찾는 셈은 `titleplane.ts`의 `Plane.frames` · `divided` · `snapped`), 도면마다 드는 것을 가리고 나누고 배치를 만드는 것은 `sheetcut.ts`의 `piecesOf` · `cutSheet` · `addSheetLayouts`, 다시 읽어 견주기는 `checkCut`(객체는 `packcheck.ts`, 그림은 `inkIn`) · `checkLayouts`. 차례는 `sheetwork.ts`의 `SheetWork`가 묶고 워커가 도면마다 하나를 쥠: 도면을 고치면 버리고 `stale`로 답함.
   창은 `src/app/modelsheets-ui.ts`, 쪽은 `plotpages.ts`의 `sheetPages`와 `export.ts`의 `framePage`, 용지에 맞추는 셈은 `sheetpaper.ts`의 `onPaper`. 여러 도면의 PDF는 출력 범위 `sheets`(`convert/pdf-make.ts`).
   테두리로 볼 까닭을 더할 때는 `Picker.score`에. 용지에 맞는지의 어긋남(`EXACT`)을 넓히지 말 것: 묶음 상자가 어쩌다 어느 용지의 어느 축척과 맞음(이번에 그랬음).
   표제란의 줄에는 몇째 테두리인지(`TitleRow.sheet`)가 있고 `titles.ts`의 `guessTitles`와 `checkset.ts`의 `guessed`가 봄. 태그의 말은 `titletags.ts`.
   여러 도면 비교에서 테두리마다 견주기는 `compare/diff.ts`의 `compareSheets` · `pairSheets`, 배치를 연 비교는 `compare-session.ts`의 `space`와 `view.ts`의 `paperLook`, 뷰포트의 바뀜은 `compare/viewdiff.ts`. 되풀이는 `tests/modelsheets797.test.ts` · `tests/app/modelsheets797.test.ts` · `tests/app/comparelist785.test.ts` · `tests/app/compareset791.test.ts`가 막음.
-  남은 것(다음 후보): 네모로 직접 집어 테두리를 더하기, 도면마다 용지를 따로 고르기, 나눈 파일에 그룹을 옮기기, 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 세는 규칙을 저장해 다시 쓰기, 베껴 넣은 배경, 실제 도면으로 견주기.
+  남은 것(다음 후보): 네모로 직접 집어 테두리를 더하기, 도면마다 용지를 따로 고르기, 나눈 파일에 그룹을 옮기기, 여러 도면을 다루는 창에서 외부 참조에 있는 틀, 세는 규칙을 저장해 다시 쓰기, 베껴 넣은 배경, 실제 도면으로 견주기. (798차 덧말: 네모로 집기와 도면마다 용지는 풀림)
 - [x] 글로 적은 표제란 읽기(796차 — 리드가 정함):
   칸의 이름을 알아보는 말은 `src/edit/batch/titlewords.ts`, 글과 선을 모으고 칸 · 옆 칸 · 테두리를 찾는 것은 `titleplane.ts`, 값을 고르고 도면마다 나누는 것은 `drawntitle.ts`의 `Reader` · `split` · `rowOf`. `titles.ts`의 `readTitles`가 속성으로 읽은 줄 뒤에 붙이므로, 표제란을 읽는 창은 모두 함께 씀.
   줄의 블록 이름은 `job.ts`의 `DRAWN`이고 칸에는 뜻(`role`)이 있음. 도면마다 이름의 말이 달라도 같은 칸으로 보는 것은 `checkset.ts`의 `cellFor`. 글이 여럿인 칸의 자리는 `job.ts`의 `expandCell`이 풂.

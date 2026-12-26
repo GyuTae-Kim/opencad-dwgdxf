@@ -11,7 +11,8 @@ import type { PaperTable } from '../edit/util/papertable';
 import type { SheetView } from '../edit/batch/drawntitle';
 import { keptMaps } from './titlemaps';
 import type { BatchReport, BatchTarget, DiffWhat, DrawingFile, FineBuild, FromWorker, LinkedRefs, Maps, PackFiles, PreviewView, SaveFormat, SceneMessage, SheetFile, SheetParts, SheetSpec, TitleReport, ToWorker } from '../worker/protocol';
-import type { ModelSheets } from '../edit/batch/modelsheets';
+import type { HandFrame, ModelSheets } from '../edit/batch/modelsheets';
+import type { SheetFit } from '../edit/batch/sheetpaper';
 import type { PartialScene } from '../render/build';
 import type { XrefDress } from '../render/xrefdress';
 import type { EditOp } from '../edit/session';
@@ -302,6 +303,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve(m.found);
         break;
+      case 'sheetlike':
+        this.pending.delete(m.id);
+        p.resolve(m.frames);
+        break;
       case 'sheetparts':
         this.pending.delete(m.id);
         p.resolve(m.parts);
@@ -479,10 +484,15 @@ export class EngineClient {
     return this.request(id, { onProgress }, { type: 'pack', id, ...file, refs, job, target, ...(flat ? { flat } : {}) }, [file.data, ...refs.files.map((f) => f.data)]);
   }
 
-  /** 열린 도면의 모형에 든 도면들을 테두리로 찾는다(797차 — protocol.ts modelsheets). refs = 이은 외부 참조 */
-  modelSheets(docId: number, refs?: LinkedRefs): Promise<ModelSheets> {
+  /** 열린 도면의 모형에 든 도면들을 테두리로 찾는다(797차 — protocol.ts modelsheets). refs = 이은 외부 참조, hand = 사람이 집은 테두리 */
+  modelSheets(docId: number, refs?: LinkedRefs, hand: HandFrame[] = []): Promise<ModelSheets> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'modelsheets', id, docId, ...(refs ? { refs } : {}), ...mapsNow() });
+    return this.request(id, {}, { type: 'modelsheets', id, docId, ...(refs ? { refs } : {}), ...(hand.length ? { hand } : {}), ...mapsNow() });
+  }
+  /** 집은 테두리와 같은 틀이 놓인 다른 자리들. 찾은 뒤 도면을 고쳤으면 EngineError('stale') */
+  sheetLike(docId: number, frame: HandFrame): Promise<HandFrame[]> {
+    const id = this.nextId++;
+    return this.request(id, {}, { type: 'sheetlike', id, docId, frame });
   }
   /** 고른 도면들에 드는 것의 수. 찾은 뒤 도면을 고쳤으면 EngineError('stale') */
   sheetParts(docId: number, picked: number[]): Promise<SheetParts> {
@@ -490,14 +500,14 @@ export class EngineClient {
     return this.request(id, {}, { type: 'sheetparts', id, docId, picked });
   }
   /** 고른 도면들 가운데 n번째를 새 파일로 */
-  sheetCut(docId: number, picked: number[], n: number, target: BatchTarget): Promise<{ data: ArrayBuffer | null; report: SheetFile }> {
+  sheetCut(docId: number, picked: number[], n: number, fit: SheetFit, target: BatchTarget): Promise<{ data: ArrayBuffer | null; report: SheetFile }> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'sheetcut', id, docId, picked, n, target });
+    return this.request(id, {}, { type: 'sheetcut', id, docId, picked, n, fit, target });
   }
-  /** 고른 도면마다 배치를 더한 새 파일. paper = 맞출 용지의 열쇠(빈 글이면 찾은 그대로) */
-  sheetLayouts(docId: number, picked: number[], names: string[], paper: string, target: BatchTarget): Promise<{ data: ArrayBuffer | null; report: SheetFile }> {
+  /** 고른 도면마다 배치를 더한 새 파일. fits = 도면마다의 용지와 축척 */
+  sheetLayouts(docId: number, picked: number[], names: string[], fits: SheetFit[], target: BatchTarget): Promise<{ data: ArrayBuffer | null; report: SheetFile }> {
     const id = this.nextId++;
-    return this.request(id, {}, { type: 'sheetlayouts', id, docId, picked, names, paper, target });
+    return this.request(id, {}, { type: 'sheetlayouts', id, docId, picked, names, fits, target });
   }
 
   /** 글로 된 표를 종이 쪽들에 놓은 장면(edit/util/papertable.ts) */

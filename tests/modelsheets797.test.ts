@@ -11,7 +11,7 @@ import { PdfMaker } from '../src/convert/pdf-make';
 import { NOTE_NO_FRAME } from '../src/convert/pdf-rules';
 import { findSheets, paperOfFrame } from '../src/edit/batch/modelsheets';
 import { fits } from '../src/edit/batch/titlewords';
-import { onPaper, paperText, shrunk } from '../src/edit/batch/sheetpaper';
+import { AS_FOUND, onPaper, paperText, shrunk } from '../src/edit/batch/sheetpaper';
 import { type SheetSide, pairSheets } from '../src/edit/compare/diff';
 import { readFacts } from '../src/edit/check/facts';
 import { writeDwg } from '../src/io/dwg/index';
@@ -163,7 +163,7 @@ it('나눈 파일에는 그 도면의 것만 들고, 걸친 것은 그대로, �
   const found = await e.modelSheets(docId);
   expect(found.sheets.map((s) => s.number)).toEqual(['A-102', 'A-101', '', 'A-103']);
   expect(await e.sheetParts(docId, [0, 1, 2, 3])).toEqual({ sheets: [{ n: 6, over: 2, shared: 1 }, { n: 16, over: 1, shared: 1 }, { n: 2, over: 0, shared: 0 }, { n: 3, over: 0, shared: 0 }], outside: 2, blind: 0 });
-  const [first, third] = [await e.sheetCut(docId, [0, 1, 2, 3], 0, 'same'), await e.sheetCut(docId, [0, 3], 1, { format: 'dxf', version: 'AC1027' })];
+  const [first, third] = [await e.sheetCut(docId, [0, 1, 2, 3], 0, AS_FOUND, 'same'), await e.sheetCut(docId, [0, 3], 1, AS_FOUND, { format: 'dxf', version: 'AC1027' })];
   expect([first.report.refused, first.report.wrote, third.report.refused, third.report.wrote]).toEqual([undefined, { format: 'dwg', version: 'AC1032', binary: false }, undefined, { format: 'dxf', version: 'AC1027' }]);
   const got = readCadFile(new Uint8Array(first.data!), 'a.dwg');
   expect(model(got).map((x) => x.handle).sort()).toEqual([at.frame, at.room, at.table, at.out, at.off, at.both].sort());
@@ -184,7 +184,7 @@ it('배치로 만들면 도면마다 잠근 뷰포트 하나가 그 테두리를
   const e = engine();
   const { docId } = await e.open('모음.dwg', bytes(doc));
   await e.modelSheets(docId);
-  const { data, report } = await e.sheetLayouts(docId, [1, 0, 3], ['A-101 1층 평면도', 'A-102: 주단면도', 'A-101 1층 평면도'], '', 'same');
+  const { data, report } = await e.sheetLayouts(docId, [1, 0, 3], ['A-101 1층 평면도', 'A-102: 주단면도', 'A-101 1층 평면도'], [AS_FOUND, AS_FOUND, AS_FOUND], 'same');
   expect([report.refused, report.names, report.dashes]).toEqual([undefined, ['A-101 1층 평면도', 'A-102- 주단면도', 'A-101 1층 평면도 (2)'], false]);
   const got = readCadFile(new Uint8Array(data!), 'a.dwg');
   const seen = got.layouts.filter((l) => l.name.startsWith('A-')).map((l) => {
