@@ -143,7 +143,7 @@ const KEPT_SHARED: Record<string, string[]> = {
   eye: ['CONSTRAINTBAR', 'DCDISPLAY', 'LAYWALK', 'UNISOLATEOBJECTS'],
   sun: ['LAYTHW'],
   props: ['DWGPROPS', 'DYNPROPS', 'PLOTSTYLE'],
-  viewport: ['MVIEW', 'VPORTS', 'VPSYNC'],
+  viewport: ['LAYOUTSET', 'MVIEW', 'VPORTS', 'VPSYNC'],
   polygon: ['POLYGON', 'REVCLOUD', 'VPCLIP'],
   ortho: ['GCPERPENDICULAR'],
   background: ['TEXTMASK'],
