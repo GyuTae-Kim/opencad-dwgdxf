@@ -351,6 +351,8 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       // 794차: 여러 도면 수량의 끝낸 몫 — 위와 같다
       'src/app/qtyset-ui.ts': 1,
       // 792차: 표제란 고치기의 끝낸 몫 — 위와 같다
+      // 800차: 두 말 도면의 진행 막대(글은 상태 줄이 말한다)
+      'src/app/wordset-ui.ts': 1,
       'src/app/titleset-ui.ts': 1,
     });
     expect(count(/'aria-valuetext'/g), '값 글').toEqual({ 'src/app/compare-ui.ts': 2 });

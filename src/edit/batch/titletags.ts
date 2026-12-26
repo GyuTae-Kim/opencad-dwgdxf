@@ -12,6 +12,9 @@ export const NAMES = [/^(?:도면명|도면이름|도명|시트명|도면제목)
 export const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
 export const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bareTag(t))))[0] ?? '';
 
+/** 표제란의 줄에 번호가 적혔는지. 문의 이름표도 갖는 넓은 태그(NO)는 번호로 보지 않는다 */
+export const numbered = (r: { drawn?: unknown; cells: readonly { tag: string; value: string; role?: string }[] }): boolean => r.cells.some((c) => !!c.value.trim() && (r.drawn ? c.role === 'number' : NUMBERS[0]!.test(bareTag(c.tag))));
+
 /** 칸의 글에서 축척의 분모들. 1/100 · 1:100 · A1 1/100 A3 1/200 · 1/4"=1'-0". 수가 없으면 빈 목록 */
 export function scalesIn(text: string): number[] {
   const out: number[] = [];

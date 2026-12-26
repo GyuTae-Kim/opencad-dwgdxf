@@ -15,6 +15,8 @@ import { identity } from '../geom/matrix';
 import { type FindKind, slotLines, textSlots } from './annot/textslots';
 import { constantOf } from './batch/apply';
 import type { TitleMap } from './batch/drawntitle';
+import type { NeedRef } from './batch/pack';
+import { behind } from './batch/through';
 import { type TitleRow, readTitles } from './batch/titles';
 import { blockDisplayName } from './extract';
 import { planeScale, shapeArea, trueShape } from './geom/placed';
@@ -105,6 +107,9 @@ export interface QtyFacts {
   /** 블록 이름(표 열쇠)마다 정의의 모양: 선의 수 · 길이 · 길이의 제곱의 합, 해치의 수 · 넓이, 닫힌 도형의 수 · 넓이, 글의 수. 동적 블록은 참조마다 모양이 달라 적지 않는다 */
   shapes: [string, number[]][];
   titles: TitleRow[];
+  /** 외부 참조들과, 표제란을 알려면 풀어 보아야 하는 것의 열쇠(batch/through.ts — 800차) */
+  links?: NeedRef[];
+  veiled?: string[];
   /** 모형에서 같은 자리에 두 번 그린 것(값에 두 번 들었다) */
   twins: { blocks: number; lines: number; len: number; hatches: number };
   /** 자르기로 일부를 가린 참조의 수(가려진 것까지 셌다) */
@@ -391,7 +396,8 @@ const fileOf = (path: string): string => ((f) => (/\.[a-z]{3}$/.test(f) ? f : `$
 
 export async function readTakeoff(doc: CadDocument, maps?: readonly TitleMap[]): Promise<QtyFacts> {
   const reader = new Reader(doc, true);
-  const facts: QtyFacts = { insunits: unitSettings(doc).insunits, spaces: spacesOf(doc).map((s) => s.place), slots: [], blocks: [], lines: [], hatches: [], closed: [], texts: [], refs: [], unmeasured: [], layers: [], files: [], shapes: [], titles: readTitles(doc, maps).rows, twins: { blocks: 0, lines: 0, len: 0, hatches: 0 }, clipped: 0, legends: { framed: 0, loose: 0 } };
+  const titles = readTitles(doc, maps).rows;
+  const facts: QtyFacts = { insunits: unitSettings(doc).insunits, spaces: spacesOf(doc).map((s) => s.place), slots: [], blocks: [], lines: [], hatches: [], closed: [], texts: [], refs: [], unmeasured: [], layers: [], files: [], shapes: [], titles, ...behind(doc, titles), twins: { blocks: 0, lines: 0, len: 0, hatches: 0 }, clipped: 0, legends: { framed: 0, loose: 0 } };
   const at = new Map<string, number>();
   const slotOf = (space: string, i: Item, legend: boolean): number => {
     const key = `${space}\u0000${i.layer}\u0000${i.via.join('\u0001')}\u0000${+i.inside}${+i.array}${+i.invisible}${+legend}`;

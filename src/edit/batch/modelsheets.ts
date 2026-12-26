@@ -90,6 +90,8 @@ const NICE = [...COMMON, 2, 2.5, 3, 4, 6, 8, 15, 25, 40, 75, 80, 120, 125, 150, 
 const INCHES = [...COMMON, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 384, 120, 240, 360, 480, 720];
 const LISTED = PAPERS.flatMap((p) => (/^(?:A\d|ANSI|ARCH|TABLOID|LETTER)/.test(p.key) ? [{ ...p, inch: !/^A\d/.test(p.key) }] : []));
 const one = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** 종이 한 장의 긴 변이 표제란의 글자 높이의 몇 배까지인지: A1에 2 mm 글자. 정한 것이다 */
+const SHEET = 420;
 
 // --- 용지와 축척 ---------------------------------------------------------------------
 
@@ -164,7 +166,10 @@ function titlesIn(rows: readonly TitleRow[], ink: SheetInk): Title[] {
   const picked = strict.length || drawn.length ? strict : loose.length ? loose : blocks.filter((r) => has(r, NAMES.slice(0, 1)));
   return [...picked, ...drawn].flatMap((row): Title[] => {
     // 글로 적은 칸의 자리는 여러 글을 이은 것이다(job.ts expandCell). 값을 비운 속성도 자리는 있다
-    const at = row.cells.flatMap((c) => c.at.replace(/^!/, '').split('#')[0]!.split(/[/&=]/).flatMap((k) => words.get(k.replace(/\*\d+$/, '')) ?? []));
+    const all = row.cells.flatMap((c) => c.at.replace(/^!/, '').split('#')[0]!.split(/[/&=]/).flatMap((k) => words.get(k.replace(/\*\d+$/, '')) ?? []));
+    // 틀 블록 하나를 도면마다 놓으면 그 안에 적은 글(칸의 이름, 공사명)은 자리마다 열쇠가 같다: 이 표제란의 자리에 있는 것만(800차)
+    const b = row.drawn?.box;
+    const at = b ? all.filter((w) => w.x >= b.minX - w.h && w.x <= b.maxX + w.h && w.y >= b.minY - w.h && w.y <= b.maxY + w.h) : all;
     if (!at.length) return [];
     const value = (rules: readonly RegExp[], role: 'number' | 'name' | 'scale'): string => one((row.drawn ? row.cells.find((c) => c.role === role) : rules.map((x) => row.cells.find((c) => x.test(bareTag(c.tag)))).find(Boolean))?.value ?? '');
     return [{ row, number: value(NUMBERS, 'number'), name: value(NAMES, 'name'), scales: scalesIn(value(SCALES, 'scale')), words: at, dir: at[0]!.dir, h: at.reduce((m, w) => Math.min(m, w.h), Infinity) }];
@@ -253,6 +258,22 @@ class Picker {
     return short(r) >= 45 * t.h && k > 1.2 && k < 1.75 ? r : null;
   }
 
+  /** 그 네모가 이 표제란의 도면 안일 수 있는지 */
+  reach(t: Title, tops: readonly string[], r: Rect, known: boolean): boolean {
+    const own = tops.flatMap((h) => this.points.get(h) ?? []);
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of [...own, ...t.words]) {
+      const { x, y } = this.plane.to(p.x, p.y);
+      [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
+    }
+    // 모서리 표시든 표제란 칸이든 그 블록이 종이만큼 크면 그것이 이 도면이다
+    if (short(box) >= 45 * t.h) return holds(box, r, near(r));
+    // 표제란이 있는 테두리와 크기가 같은 것은 곁에 놓인 표지다
+    if (known) return false;
+    const all: Rect = [Math.min(box[0], r[0]), Math.min(box[1], r[1]), Math.max(box[2], r[2]), Math.max(box[3], r[3])];
+    return long(all) <= SHEET * t.h;
+  }
+
   /** 표제란마다 테두리를 고른다 */
   titled(): Frame[] {
     const out: Frame[] = [];
@@ -308,7 +329,9 @@ export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], row
   const turns: number[] = [];
   for (const t of [...titles.map((x) => mod(x.dir)), 0]) if (!turns.some((o) => Math.abs(o - t) < 0.003)) turns.push(t);
   const text = median(ink.words.map((w) => w.h));
-  const points = ink.pointsOf(new Set(titles.flatMap((t) => (t.row.drawn ? [] : [t.row.handle]))));
+  // 글로 적은 표제란은 그 글이 든 것들이다: 틀이 블록이고 값만 밖에 적은 것이 있다
+  const tops = (t: Title): readonly string[] => t.row.drawn?.handles ?? [t.row.handle];
+  const points = ink.pointsOf(new Set(titles.flatMap(tops)));
   const planes: { p: Picker; rects: Rect[] }[] = [];
   for (const turn of turns) {
     const own = titles.filter((t) => Math.abs(mod(t.dir) - turn) < 0.003);
@@ -341,6 +364,11 @@ export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], row
   // 표제란이 없는 테두리: 표지 · 빈 장
   const taken = found.map((f) => cornersOf(f.plane, f.rect, 0));
   const lone: Frame[] = [];
+  /**
+   * 테두리를 찾지 못한 표제란의 도면 안일 수 있는 네모인지(800차): 용지 비의 겹 네모로 그린 상세가 모서리 표시뿐인 틀 안에 있으면, 규격 용지에 꼭 맞아 확실한 도면으로 보였다. 표제란이 든
+   * 블록이 덮는 자리 안이거나, 그런 블록이 없으면 표제란의 글과 함께 종이 한 장에 들 만큼 가깝다
+   */
+  const within = (p: Picker, r: Rect, known: boolean): boolean => bare.some((t) => p.reach(t, tops(t), r, known));
   for (const { p, rects } of planes) {
     // 세로로 놓은 표지처럼 방향만 다른 것도 같은 용지다
     const twin = (r: Rect): Frame | undefined => found.find((f) => f.plane === p.plane && (alike(f.rect, r) || alike([0, 0, tall(f.rect), wide(f.rect)], r)));
@@ -364,7 +392,7 @@ export function findSheets(doc: CadDocument, maps: readonly TitleMap[] = [], row
       // 겹 네모이기만 한 것은 표일 때가 많다. 규격 용지에 꼭 맞는 것은 묻는다
       if (!x.known && n < 2 && !(x.exact || x.part || !found.length)) continue;
       kept.push(x.r);
-      lone.push({ plane: p.plane, rect: x.r, why: new Set<SheetWhy>([...(x.exact ? ['paper' as const] : []), ...(x.border ? ['border' as const] : []), ...(x.known || twins ? ['twin' as const] : [])]), sure: x.known || n > 1, titles: [], fit: ((f) => (f ? (alike(f.rect, x.r) ? f.fit : { ...f.fit, paper: { ...f.fit.paper, w: f.fit.paper.h, h: f.fit.paper.w } }) : p.fit(x.r, [])))(twin(x.r)) });
+      lone.push({ plane: p.plane, rect: x.r, why: new Set<SheetWhy>([...(x.exact ? ['paper' as const] : []), ...(x.border ? ['border' as const] : []), ...(x.known || twins ? ['twin' as const] : [])]), sure: (x.known || n > 1) && !within(p, x.r, x.known), titles: [], fit: ((f) => (f ? (alike(f.rect, x.r) ? f.fit : { ...f.fit, paper: { ...f.fit.paper, w: f.fit.paper.h, h: f.fit.paper.w } }) : p.fit(x.r, [])))(twin(x.r)) });
     }
   }
   const sheets = [...found, ...lone].map((f): ModelSheet => {

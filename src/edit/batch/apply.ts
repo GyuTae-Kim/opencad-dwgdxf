@@ -56,14 +56,16 @@ function withValue(src: string, mode: TextMode, value: string, range?: readonly 
   return serializeRich(doc, { mode: mode === 'text' ? 'text' : 'mtext' });
 }
 
-/** 글 하나에 넣을 값: 통째로이거나 그 일부들 */
+/** 글 하나에 넣을 값: 통째로이거나 그 일부들이거나, 서식 코드까지 든 글 */
 interface Own {
   value?: string;
+  raw?: string;
   parts: { value: string; range: [number, number] }[];
 }
 /** 규칙들을 차례로 지난 글과 바꾼 자리의 수. 바뀌지 않으면 null */
 function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: ReadonlySet<FindKind>, rules: readonly AttribRule[], own: Own | undefined): { text: string; n: number } | null {
   let [text, n] = [s.src, 0];
+  if (own?.raw !== undefined) return own.raw === s.src ? null : { text: own.raw, n: 1 };
   if (own !== undefined) {
     // 한 줄 속성에는 줄바꿈을 넣을 수 없다
     const line = (v: string): string => (s.mode === 'text' ? v.replace(/\s*[\r\n]+\s*/g, ' ') : v);
@@ -96,15 +98,16 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
   const kinds = new Set(edits.kinds);
   const rules = edits.attribs.filter((r) => r.tag.trim());
   const cells = new Map<string, Own>();
-  for (const { at, value, range } of (edits.cells ?? []).flatMap(expandCell)) {
+  for (const { at, value, range, raw } of (edits.cells ?? []).flatMap(expandCell)) {
     const had = cells.get(at) ?? { parts: [] };
-    if (range) had.parts.push({ value, range });
+    if (raw !== undefined) had.raw = raw;
+    else if (range) had.parts.push({ value, range });
     else had.value = value;
     cells.set(at, had);
   }
   const only = edits.only && new Set(edits.only);
   // 속성 값 바꾸기는 갈래를 고르지 않아도 한다
-  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : []), ...[...cells.keys()].flatMap((at): FindKind[] => (at.includes(',') ? ['table'] : at.includes(':') ? [] : ['text', 'dim']))]);
+  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : []), ...[...cells.keys()].flatMap((at): FindKind[] => (at.includes(',') ? ['table'] : at.includes(':') ? [] : ['text', 'dim', 'mleader']))]);
   if (!looked.size) return out;
   const layoutOf = new Map(doc.layouts.map((l) => [tableKey(l.blockName), l.name]));
   const session = live?.session ?? new EditSession(doc, () => {});

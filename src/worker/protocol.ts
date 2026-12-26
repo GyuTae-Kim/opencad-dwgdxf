@@ -19,6 +19,7 @@ import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
 import type { DrawingFacts } from '../edit/check/facts';
 import type { FixLine } from '../edit/check/looks';
+import type { WordLine, WordSheet } from '../edit/batch/words';
 import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
 import type { QtyFacts } from '../edit/takeoff';
 
@@ -68,9 +69,9 @@ export type ToWorker =
   | ({ type: 'batch'; id: number; name: string; data: ArrayBuffer; edits: DrawingEdits | null; target: BatchTarget | null; sure?: boolean } & Maps)
   /**
    * 파일 하나에서 속성이 든 블록 참조와 글로 적은 표제란을 줄로 읽는다(여러 도면 표제란 고치기 — 792차 · 796차). 결과는 titled. view를 주면 그 차례(TitleSheet.sheets)의 도면을
-   * 칸을 찍을 수 있게 펼쳐 답한다. maps는 사람이 칸을 찍어 둔 자리표들이고, 표제란을 읽는 다른 요청도 같다
+   * 칸을 찍을 수 있게 펼쳐 답한다. refs를 주면 그 참조들에 든 틀까지 보고 읽는다(800차). maps는 사람이 칸을 찍어 둔 자리표들이고, 표제란을 읽는 다른 요청도 같다
    */
-  | ({ type: 'titles'; id: number; name: string; data: ArrayBuffer; view?: number } & Maps)
+  | ({ type: 'titles'; id: number; name: string; data: ArrayBuffer; view?: number; refs?: PackFiles } & Maps)
   /**
    * 두 파일을 견준다(여러 도면 비교 — 791차). 비교 설정은 뒤 도면의 것이고 props만 이 브라우저의 COMPAREPROPS다. sheet를 주면 바뀐 공간마다 종이에 놓을 그림을
    * 지어 sheets로, 아니면 바뀐 것만 셈해 diffed로 답한다. 문서는 워커에 남기지 않는다. 실패는 error이고, 앞서 온 progress의 단계(before · after)가 어느 파일인지 말한다
@@ -81,6 +82,8 @@ export type ToWorker =
    * 문서는 워커에 남기지 않는다
    */
   | ({ type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec } & Maps)
+  /** 파일 하나에서 옮길 글을 뽑는다(두 말 도면 — 800차). 결과는 worded. 문서는 워커에 남기지 않는다 */
+  | { type: 'words'; id: number; name: string; data: ArrayBuffer }
   /** 파일 하나에 든 것의 수량을 읽는다(여러 도면 수량 — 794차). 결과는 tallied. 문서는 워커에 남기지 않는다 */
   | ({ type: 'takeoff'; id: number; name: string; data: ArrayBuffer } & Maps)
   /** 파일 하나를 보낼 때 드는 것(참조 · 그림 · 글꼴 · 표제란)을 읽는다(보낼 묶음 만들기 — 795차). 결과는 needed */
@@ -144,6 +147,8 @@ export interface PackFiles {
 export interface DrawingFile {
   name: string;
   data: ArrayBuffer;
+  /** 틀이 든 외부 참조들(두 도면을 견줄 때 모형의 테두리를 찾는 데만 쓴다 — 800차) */
+  refs?: PackFiles;
 }
 /** 글로 적은 표제란의 자리표들 */
 export interface Maps {
@@ -178,10 +183,18 @@ export interface BatchReport {
   refused?: Refusal;
   /** 점검에서 고친 것들(edits.fix) */
   fixed?: FixLine[];
+  /** 넣거나 넣지 않은 옮긴 글들(edits.words) */
+  words?: WordLine[];
 }
 
 /** 도면 하나에서 읽은 표제란. refused = 고쳐도 낼 수 없는 도면 */
 export interface TitleReport extends TitleSheet {
+  source: BatchReport['source'];
+  refused?: Refusal;
+}
+
+/** 도면 하나에서 뽑은 글. refused = 넣어도 낼 수 없는 도면 */
+export interface WordReport extends WordSheet {
   source: BatchReport['source'];
   refused?: Refusal;
 }
@@ -236,6 +249,7 @@ export type FromWorker =
   | { type: 'checked'; id: number; facts: DrawingFacts & { refused?: Refusal; source?: BatchReport['source'] } }
   | { type: 'marked'; id: number; sheets: CheckSheet[] }
   | { type: 'tallied'; id: number; facts: QtyFacts }
+  | { type: 'worded'; id: number; words: WordReport }
   | { type: 'needed'; id: number; needs: PackNeeds }
   | { type: 'packed'; id: number; data: ArrayBuffer | null; flat: ArrayBuffer | null; report: PackReport }
   | { type: 'paper'; id: number; scene: SceneMessage; pages: number }

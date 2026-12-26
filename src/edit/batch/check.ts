@@ -12,10 +12,12 @@ import type { Change } from '../compare/changes';
 import { compareSpaces } from '../compare/diff';
 import { type ChangeKind, type Detail, REST } from '../compare/relate';
 import { type RowFacts, factsOf, groupChanges } from '../compare/rows';
-import type { FixJob } from '../check/looks';
+import { type FixJob, noJob } from '../check/looks';
 import { planned, recordGaps } from '../check/planned';
 import { constantOf } from './apply';
 import { type DrawingChange, placeKey } from './job';
+import { plannedWords, wordShape } from './wordput';
+import type { WordDid } from './words';
 
 export interface CheckResult {
   /** 고친 것 말고 바뀐 곳들 */
@@ -66,16 +68,19 @@ function finder(before: CadDocument, after: CadDocument): (handle: string) => En
 }
 
 /** 객체에 든 글을 자리마다 */
-function wordsAt(e: Entity | undefined, doc: CadDocument, handle: string): Map<string, string> {
-  if (!e) return new Map();
+function slotsOf(e: Entity, doc: CadDocument): TextSlot[] {
   const fixed = constantOf(e);
-  const slots: TextSlot[] = fixed ? [{ kind: 'attrib', mode: fixed.mtext ? 'mtext' : 'text', src: fixed.mtext ? fixed.mtext.text : fixed.text }] : textSlots(e, doc, KINDS);
-  return new Map(slots.map((s) => [placeKey(handle, s), slotText(s.src, s.mode)]));
+  return fixed ? [{ kind: 'attrib', mode: fixed.mtext ? 'mtext' : 'text', src: fixed.mtext ? fixed.mtext.text : fixed.text }] : textSlots(e, doc, KINDS);
 }
+const wordsAt = (e: Entity | undefined, doc: CadDocument, handle: string): Map<string, string> => new Map(e ? slotsOf(e, doc).map((s) => [placeKey(handle, s), slotText(s.src, s.mode)]) : []);
 
-/** fixed = 점검에서 고친 것과, 잠긴 도면층의 것도 고쳤는지 */
-export async function checkEdited(first: CadDocument, after: CadDocument, changes: readonly DrawingChange[], fixed?: { did: FixJob; locked: boolean }): Promise<CheckResult> {
-  const before = fixed ? planned(first, fixed.did, fixed.locked) : first;
+/** 한 것: 점검에서 고친 것과 잠긴 도면층의 것도 고쳤는지(799차), 또는 옮긴 글을 넣은 것(800차) */
+export type Done = { did: FixJob; locked: boolean } | { words: WordDid };
+
+/** fixed를 주면 처음 도면에 그것만 적어 넣은 도면과 견준다 */
+export async function checkEdited(first: CadDocument, after: CadDocument, changes: readonly DrawingChange[], fixed?: Done): Promise<CheckResult> {
+  const words = fixed && 'words' in fixed ? fixed.words : null;
+  const before = !fixed ? first : 'words' in fixed ? plannedWords(first, fixed.words) : planned(first, fixed.did, fixed.locked);
   const find = finder(before, after);
   const done = changes.filter((c) => !c.why);
   const missed: DrawingChange[] = [];
@@ -88,7 +93,16 @@ export async function checkEdited(first: CadDocument, after: CadDocument, change
     if (had) had.push(c);
     else by.set(h, [c]);
   }
-  let other = fixed ? recordGaps(before, after, fixed.did) : 0;
+  let other = fixed ? recordGaps(before, after, 'words' in fixed ? noJob() : fixed.did) : 0;
+  // 넣은 글은 서식까지 같아야 한다
+  const read = new Map<string, Map<string, TextSlot>>();
+  for (const { at, src } of words?.texts ?? []) {
+    const h = at.split(':')[0]!;
+    const e = find(h);
+    if (!read.has(h)) read.set(h, new Map(e ? slotsOf(e, after).map((s) => [placeKey(h, s), s]) : []));
+    const got = read.get(h)!.get(at);
+    if (!got || wordShape(got.src, got.mode) !== wordShape(src, got.mode)) other++;
+  }
   for (const [h, list] of by) {
     touched.add(h);
     const e = find(h);

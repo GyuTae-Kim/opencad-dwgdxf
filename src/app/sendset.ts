@@ -25,6 +25,7 @@ import { nameOrder } from './nameorder';
 import { prefFields } from './prefstore';
 import type { QtyFile } from './qtyset';
 import { type Role, SheetList } from './sheetlist';
+import { SeeThrough, chainOf, findFile, same, segs } from './throughrefs';
 
 /** 외부 참조: 함께 넣기 · 묶기 · 빼고 말하기 */
 export type RefMode = 'with' | 'bind' | 'leave';
@@ -104,13 +105,10 @@ export interface SendPlan {
   unused: BatchFile[];
 }
 
-export type SendEngine = Pick<EngineClient, 'needs' | 'pack' | 'cancel' | 'shx' | 'images' | 'open' | 'build' | 'closeDoc'>;
+export type SendEngine = Pick<EngineClient, 'needs' | 'titles' | 'pack' | 'cancel' | 'shx' | 'images' | 'open' | 'build' | 'closeDoc'>;
 
 export const pathOf = (f: BatchFile): string => [f.folder, f.name].filter(Boolean).join('/');
-const segs = (p: string): string[] => p.split(/[\\/]+/).filter((s) => s && s !== '.');
 const base = (p: string): string => segs(p).at(-1) ?? p;
-/** 이름을 견주는 꼴: macOS에서 온 이름은 자모가 풀려 있다 */
-const same = (s: string): string => s.normalize('NFC').toLowerCase();
 const stem = (name: string): string => name.replace(/\.[^.]*$/, '');
 
 /** 파일 이름에 쓸 수 없는 글자를 _로. Windows가 막는 이름(CON · NUL …)은 끝에 _를 붙인다 */
@@ -160,7 +158,9 @@ export class SendSet {
   private kept: BatchFile[] = [];
   private maker?: { make: import('../convert/pdf-make').PdfMaker['make'] };
 
+  private readonly through: SeeThrough;
   constructor(private readonly engine: SendEngine) {
+    this.through = new SeeThrough(engine);
     this.fonts = new StoredShx(engine);
   }
 
@@ -209,28 +209,6 @@ export class SendSet {
 
   // --- 무엇을 어디에 ---------------------------------------------------------------
 
-  /** 도면에 적힌 경로가 가리키는 넣은 파일. guess = 적힌 자리에 없어 이름이 같은 여럿에서 골랐다 */
-  private find<T>(from: BatchFile, path: string, list: readonly T[], file: (x: T) => BatchFile): { hit: T | null; guess: boolean } {
-    const want = segs(path);
-    const last = same(want.pop() ?? '');
-    const named = list.filter((x) => file(x) !== from && [last, `${last}.dwg`].includes(same(file(x).name)));
-    if (named.length < 2) return { hit: named[0] ?? null, guess: false };
-    // 적힌 폴더를 그 도면의 폴더에서 푼 자리
-    const at = segs(from.folder);
-    for (const s of want) s === '..' ? at.pop() : at.push(s);
-    const exact = named.find((x) => same(segs(file(x).folder).join('/')) === same(at.join('/')));
-    if (exact) return { hit: exact, guess: false };
-    const down = want.filter((s) => s !== '..').map(same);
-    const score = (x: T): number => {
-      const own = segs(file(x).folder).map(same);
-      let n = 0;
-      while (n < down.length && n < own.length && down.at(-1 - n) === own.at(-1 - n)) n++;
-      return n * 2 + +(file(x).folder === from.folder);
-    };
-    const best = [...named].sort((a, b) => score(b) - score(a));
-    return { hit: best[0]!, guess: score(best[0]!) < 2 || score(best[0]!) === score(best[1]!) };
-  }
-
   /** 표제란의 칸들. 짐작은 도면 목록표와 같다 */
   list(): SheetList {
     const files = this.files.filter((f) => f.needs).map((f) => ({ id: f.id, file: f.file, on: true, facts: { titles: f.needs!.titles } }) as unknown as QtyFile);
@@ -244,7 +222,7 @@ export class SendSet {
     const read = this.files.filter((f) => f.needs);
     // 읽지 못한 파일은 없는 것과 같다
     const there = this.files.filter((f) => f.needs || f.state !== 'failed');
-    const found = new Map(read.map((f) => [f, f.needs!.refs.map((r) => this.find(f.file, r.path, there, (x) => x.file))]));
+    const found = new Map(read.map((f) => [f, f.needs!.refs.map((r) => findFile(f.file, r.path, there, (x) => x.file))]));
     const used = new Set([...found].flatMap(([f, l]) => l.flatMap(({ hit }) => (hit && hit !== f ? [hit] : []))));
     const titles = new Map<number, Record<Role, string>[]>();
     const drawn = new Set<number>();
@@ -286,7 +264,7 @@ export class SendSet {
         ...(why ? { why } : {}),
         ...(guess ? { drawn: true as const } : {}),
         refs: links.map((l) => l.hit),
-        files: (f.needs?.files ?? []).map((x) => this.find(f.file, x.path, this.others, (o) => o).hit),
+        files: (f.needs?.files ?? []).map((x) => findFile(f.file, x.path, this.others, (o) => o).hit),
         guessed: links.flatMap((l, i) => (l.guess ? [f.needs!.refs[i]!.name] : [])),
       };
     });
@@ -326,16 +304,7 @@ export class SendSet {
 
   /** 도면 하나가 부르는 참조들을 끝까지. 이 도면이 0번이다 */
   private links(row: SendRow, by: ReadonlyMap<SendFile, SendRow>): { files: SendFile[]; links: PackFiles['links'] } {
-    const files = [row.f];
-    const links: PackFiles['links'] = [];
-    for (let i = 0; i < files.length; i++)
-      by.get(files[i]!)!.refs.forEach((x, k) => {
-        if (!x) return;
-        if (!files.includes(x)) files.push(x);
-        links.push({ host: i, key: files[i]!.needs!.refs[k]!.key, ref: files.indexOf(x) });
-      });
-    // 서로 부르는 도면: 이 도면으로 되돌아오는 참조는 풀지 않는다
-    return { files: files.slice(1), links: links.filter((l) => l.ref > 0) };
+    return chainOf(row.f, (f) => by.get(f)!.refs.map((hit, k) => ({ key: f.needs!.refs[k]!.key, hit })));
   }
 
   /** 도면 하나에 부르는 모든 그림. 참조 안의 것은 이 도면에서 본 경로로 */
@@ -392,6 +361,10 @@ export class SendSet {
       if (!live()) return;
       const needs = await this.engine.needs(f.file.name, data, (_, p) => live() && this.at(f, p));
       if (live()) [f.needs, f.state] = [needs, 'read'];
+    }, undefined, async (live) => {
+      // 틀이 참조에 든 도면은 참조와 함께 다시 읽는다(800차)
+      const read = this.files.flatMap((x) => (x.needs ? [{ file: x.file, links: x.needs.refs, veiled: x.needs.veiled, needs: x.needs }] : []));
+      await this.through.all(read, live, (x) => x.needs.titles, (titles, x) => void (x.needs.titles = titles));
     });
   }
 

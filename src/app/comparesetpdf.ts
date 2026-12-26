@@ -11,7 +11,7 @@ import type { App } from './app';
 import { compareRgb } from './compare-session';
 import { compareSettings } from './compare-vars';
 import { type ChangeWords, KINDS, type Word } from './changewords';
-import { type PairRow, OUTCOMES, byChanges, howText, kindCounts, notesOf, outcomeOf, pathOf, placesIn, spaceText, wordsFor } from './compareset';
+import { type PairRow, OUTCOMES, byChanges, howText, kindCounts, notesOf, outcomeOf, pairBytes, pathOf, placesIn, spaceText, wordsFor } from './compareset';
 import { dateTimeText } from './datetext';
 import { sheetWord } from './drawntext';
 import type { EngineClient } from './engine';
@@ -95,7 +95,7 @@ export async function comparePdf(app: App, engine: Engine, all: readonly PairRow
   for (const [i, r] of changed.entries()) {
     onDone(i, changed.length);
     try {
-      const [before, after] = [{ name: r.before!.name, data: await r.before!.arrayBuffer() }, { name: r.after!.name, data: await r.after!.arrayBuffer() }];
+      const [before, after] = await pairBytes(r);
       if (!live()) return null;
       const sheets = await engine.diffSheets(before, after, what, PICTURE);
       const w = wordsFor(r.diff!, word);

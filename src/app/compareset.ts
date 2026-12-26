@@ -11,15 +11,17 @@ import type { ChangeKind } from '../edit/compare/relate';
 import type { RowFacts } from '../edit/compare/rows';
 import type { TitleRow } from '../edit/batch/titles';
 import type { ExtractResult } from '../edit/extract';
-import type { DiffWhat } from '../worker/protocol';
+import type { DiffWhat, DrawingFile } from '../worker/protocol';
 import { type Failure, convertFailure } from '../convert/rules';
 import { type BatchFile, unread } from './batchrun';
 import { ChangeWords, KINDS, type Word } from './changewords';
 import { numbersOf } from './checkset';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
+import { type Behind, SeeThrough, readBehind, refsBehind } from './throughrefs';
 
 export type PairSide = 'before' | 'after';
+const SIDES = ['before', 'after'] as const;
 
 export interface PairRow {
   readonly id: number;
@@ -34,6 +36,14 @@ export interface PairRow {
   progress: number;
   diff?: DrawingDiff;
   failure?: Failure & { side?: PairSide };
+  /** 모형의 테두리가 든 외부 참조들. 결과가 그것까지 보고 낸 것이다(800차) */
+  frames?: Partial<Record<PairSide, NonNullable<ReturnType<typeof refsBehind>>>>;
+}
+
+/** 견줄 두 파일의 바이트. 틀이 든 참조가 있으면 함께 */
+export async function pairBytes(r: PairRow): Promise<[DrawingFile, DrawingFile]> {
+  const file = async (side: PairSide): Promise<DrawingFile> => ({ name: r[side]!.name, data: await r[side]!.arrayBuffer(), ...(r.frames?.[side] ? { refs: await readBehind(r.frames[side]) } : {}) });
+  return [await file('before'), await file('after')];
 }
 
 /** 줄의 결과. moved = 통째로 옮겨지기만 했다 */
@@ -96,7 +106,9 @@ export class CompareSet {
   /** 결과를 낸 설정 */
   what: DiffWhat = { props: 0 };
 
-  constructor(readonly engine: CompareEngine) {}
+  constructor(readonly engine: CompareEngine) {
+    this.through = new SeeThrough(engine);
+  }
 
   add(side: PairSide, files: readonly BatchFile[]): void {
     for (const f of files) this.files[side].push(f);
@@ -108,6 +120,7 @@ export class CompareSet {
     this.files[side].length = 0;
     this.hand.clear();
     this.titles.clear();
+    this.looked.clear();
     this.pair();
   }
 
@@ -158,6 +171,36 @@ export class CompareSet {
     this.onChange?.(null);
   }
 
+  /** 읽어 둔, 도면마다의 참조들. 표제란을 읽지 못했으면 없다 */
+  private readonly looked = new Map<BatchFile, Pick<Behind, 'links' | 'veiled'>>();
+  private readonly through: SeeThrough;
+  private async look(f: BatchFile): Promise<{ rows: TitleRow[] }> {
+    try {
+      const t = await this.engine.titles(f.name, await f.arrayBuffer());
+      this.looked.set(f, { links: t.links, veiled: t.veiled });
+      return t;
+    } catch {
+      return { rows: [] };
+    }
+  }
+  /** 두 도면의 틀이 든 참조들. 참조 안의 참조까지 본다. 넣은 것이 없으면 null */
+  private async framesOf(r: PairRow, behind: NonNullable<DrawingDiff['behind']>, live: () => boolean): Promise<NonNullable<PairRow['frames']> | null> {
+    const out: NonNullable<PairRow['frames']> = {};
+    for (const side of SIDES) {
+      const own: Behind = { file: r[side]!, ...behind[side] };
+      const all = (): Behind[] => [own, ...this.files[side].flatMap((file) => (file === own.file ? [] : [{ file, links: this.looked.get(file)?.links }]))];
+      for (let refs = refsBehind(own, all()); refs; refs = refsBehind(own, all())) {
+        out[side] = refs;
+        const next = refs.files.find((f) => !this.looked.has(f));
+        if (!next || !live()) break;
+        await this.look(next);
+        // 읽지 못한 참조도 한 번만 본다
+        if (!this.looked.has(next)) this.looked.set(next, {});
+      }
+    }
+    return out.before || out.after ? out : null;
+  }
+
   stop(): void {
     if (!this.running) return;
     this.stops++;
@@ -188,13 +231,16 @@ export class CompareSet {
       [r.state, r.progress] = ['reading', -1];
       this.onChange?.(r);
       // 읽지 못한 도면은 번호가 없는 것이다: 새 도면이나 지워진 도면으로 남는다
-      const got = await f.arrayBuffer().then((data) => this.engine.titles(f.name, data)).then((t) => t.rows, () => []);
+      const got = await this.look(f);
       if (!live()) return;
-      this.titles.set(f, got);
+      this.titles.set(f, got.rows);
       r.state = 'new';
       this.finished++;
       this.onChange?.(r);
     }
+    // 틀이 참조에 든 도면은 그쪽 묶음에 넣은 참조와 함께 다시 읽는다(800차)
+    for (const side of SIDES) await this.through.all(this.files[side].flatMap((file) => ((t) => (t && this.titles.has(file) ? [{ file, ...t }] : [{ file }]))(this.looked.get(file))), live, (x) => this.titles.get(x.file) ?? [], (got, x) => void this.titles.set(x.file, got));
+    if (!live()) return;
     if (loose.length) this.pair();
     const rows = undone();
     this.todo = this.finished + rows.length;
@@ -208,13 +254,23 @@ export class CompareSet {
         const now = await r.after!.arrayBuffer();
         if (!live()) return;
         side = undefined;
-        const diff = await this.engine.diff({ name: r.before!.name, data: old }, { name: r.after!.name, data: now }, what, (stage, f) => {
+        const step = (stage: string, f: number): void => {
           if (!live()) return;
           side = stage === 'before' || stage === 'after' ? stage : undefined;
           r.progress = stage === 'before' ? f * 0.45 : stage === 'after' ? 0.45 + f * 0.45 : -1;
           this.onChange?.(r);
-        });
+        };
+        r.frames = undefined;
+        let diff = await this.engine.diff({ name: r.before!.name, data: old }, { name: r.after!.name, data: now }, what, step);
         if (!live()) return;
+        // 모형의 테두리가 참조에 있을 수 있다: 그쪽 묶음에 넣은 참조면 함께 주고 다시 견준다(800차)
+        const frames = diff.behind && (await this.framesOf(r, diff.behind, live));
+        if (!live()) return;
+        if (frames) {
+          const again = await pairBytes({ ...r, frames }).then(([a, b]) => (live() ? this.engine.diff(a, b, what, step) : null)).catch(() => null);
+          if (!live()) return;
+          if (again?.sheets) [diff, r.frames] = [again, frames];
+        }
         [r.diff, r.state] = [diff, 'done'];
       } catch (e) {
         if (!live()) return;
