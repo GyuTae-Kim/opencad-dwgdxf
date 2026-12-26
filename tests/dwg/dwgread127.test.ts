@@ -13,6 +13,9 @@ import { fingerprint } from '../../src/io/dwg/rawbody';
 import { PosSet, handleHex } from '../../src/io/dwg/r12';
 import { compressR18 } from '../../src/io/dwg/writer/lz77enc';
 
+/** 수십만 번 견주는 반복문에서: expect는 한 번에 5 µs쯤 들어 그것이 시험 시간의 대부분이 된다. 다를 때만 부른다(toBe와 같은 Object.is) */
+const same = (a: unknown, b: unknown): void => void (Object.is(a, b) || expect(a).toBe(b));
+
 let seed = 2127;
 const rand = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 0x100000000;
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
@@ -357,11 +360,11 @@ describe('핸들 자리 표(HandleMap)', () => {
       for (let i = 0; i < steps; i++) {
         const v = rand() < 0.08 ? pick(odd) : Math.floor(rand() * range);
         if (rand() < 0.6) {
-          expect(hm.set(v, i)).toBe(hm);
+          same(hm.set(v, i), hm);
           ref.set(v, i);
         } else {
-          expect(hm.get(v)).toBe(ref.get(v));
-          expect(hm.has(v)).toBe(ref.has(v));
+          same(hm.get(v), ref.get(v));
+          same(hm.has(v), ref.has(v));
         }
       }
       expect(hm.size).toBe(ref.size);
@@ -369,7 +372,7 @@ describe('핸들 자리 표(HandleMap)', () => {
       expect([...hm.entries()]).toEqual([...ref.entries()]);
       expect([...hm.values()]).toEqual([...ref.values()]);
       expect(hm.keys).toEqual([...ref.keys()]);
-      for (const v of [...odd, 1, 31, range - 1, range, range + 1]) expect(hm.get(v)).toBe(ref.get(v));
+      for (const v of [...odd, 1, 31, range - 1, range, range + 1]) same(hm.get(v), ref.get(v));
     }
   });
 

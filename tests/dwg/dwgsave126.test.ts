@@ -14,6 +14,9 @@ import { ObjectStore } from '../../src/io/dwg/writer/container';
 import { HandleSet } from '../../src/core/handleset';
 import { parseHandle } from '../../src/io/dwg/writer/util';
 
+/** 수십만 번 견주는 반복문에서: expect는 한 번에 5 µs쯤 들어 그것이 시험 시간의 대부분이 된다. 다를 때만 부른다(toBe와 같은 Object.is) */
+const same = (a: unknown, b: unknown): void => void (Object.is(a, b) || expect(a).toBe(b));
+
 let seed = 2126;
 const rand = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 0x100000000;
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
@@ -29,13 +32,13 @@ describe('핸들 모음(HandleSet)', () => {
         const v = rand() < 0.1 ? pick(odd) : Math.floor(rand() * range);
         const op = rand();
         if (op < 0.5) {
-          expect(hs.add(v)).toBe(hs);
+          same(hs.add(v), hs);
           ref.add(v);
-        } else if (op < 0.7) expect(hs.delete(v)).toBe(ref.delete(v));
-        else expect(hs.has(v)).toBe(ref.has(v));
+        } else if (op < 0.7) same(hs.delete(v), ref.delete(v));
+        else same(hs.has(v), ref.has(v));
       }
-      for (const v of [...odd, 0, 1, 31, 32, 33, range - 1, range, range + 1]) expect(hs.has(v)).toBe(ref.has(v));
-      for (const v of ref) expect(hs.has(v)).toBe(true);
+      for (const v of [...odd, 0, 1, 31, 32, 33, range - 1, range, range + 1]) same(hs.has(v), ref.has(v));
+      for (const v of ref) same(hs.has(v), true);
     }
   });
 

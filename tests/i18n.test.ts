@@ -5,6 +5,13 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom');
 import { installLocalization } from '../src/app/i18n';
 import { catalogs, currentLanguage, languageUrl, languages, translate } from '../site/i18n.mjs';
 
+// 사전의 글마다 expect를 부르면 그것이 시험 시간의 대부분이다: 어긋난 것만 말하고, 멈추지 않아 걸린 글이 한꺼번에 보인다
+const must = (value: string, re: RegExp, why: string): void => void (re.test(value) || expect.soft(value, why).toMatch(re));
+const never = (value: string, re: RegExp, why: string): void => void (!re.test(value) || expect.soft(value, why).not.toMatch(re));
+const contains = (value: string, part: string, why: string): void => void (value.includes(part) || expect.soft(value, why).toContain(part));
+const same = (a: unknown, b: unknown, why: string): void => void (Object.is(a, b) || expect.soft(a, why).toBe(b));
+const differs = (a: unknown, b: unknown, why: string): void => void (!Object.is(a, b) || expect.soft(a, why).not.toBe(b));
+
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); vi.unstubAllGlobals(); });
 describe('language URLs and UI presentation', () => {
@@ -72,36 +79,36 @@ describe('language URLs and UI presentation', () => {
       for (const code of lang === '*' ? codes : [lang])
         for (const [key, value] of Object.entries(catalogs[code])) {
           if (!key.includes(term) || except?.test(key)) continue;
-          expect(value, `${code}: ${key}`).not.toMatch(ban);
+          never(value, ban, `${code}: ${key}`);
         }
     // 배치 탭·배치 이름·배치(L)처럼 레이아웃을 말하는 열쇠는 Layout·レイアウト·布局으로(반복·수직·문자 배치처럼 놓기를 말하는 곳은 빼고)
     const layoutKey = /^<?배치|배치 (탭|블록|이름|옵션)|모형·배치|[의에] 배치가|배치 "/;
     const placeKey = /반복 배치|수직 배치|수평 배치|배치할|번호 배치|문자 배치|지시선 배치|항목 배치|옆에 배치|배치 지정|배치 가능/;
     for (const code of codes)
       for (const [key, value] of Object.entries(catalogs[code])) {
-        if (layoutKey.test(key) && !placeKey.test(key)) expect(value, `${code}: ${key}`).toMatch(/[Ll]ayout|レイアウト|布局/);
+        if (layoutKey.test(key) && !placeKey.test(key)) must(value, /[Ll]ayout|レイアウト|布局/, `${code}: ${key}`);
         // 보이지 않는 글자·한국어가 남은 글·괄호 짝이 깨진 글(de "Versatz (O))", zh "间距（用户）定义）")
-        expect(value, `${code}: ${key}`).not.toMatch(/[​-‍﻿]|[가-힣]/);
-        if (depth(key) === 0) expect(depth(value), `${code}: ${key}`).toBe(0);
+        never(value, /[​-‍﻿]|[가-힣]/, `${code}: ${key}`);
+        if (depth(key) === 0) same(depth(value), 0, `${code}: ${key}`);
         // 입력하는 고를 글자: 번역의 (X)·(LA)는 원문에 있는 글자(de Ja (J)·Breite (B), zh 半径(L)·(瓦)처럼 바뀌면 입력이 맞지 않는다). 독일어 BKS는 UCS
         for (const m of value.matchAll(/[(（]([A-Z][A-Z0-9]{0,3}|\.)[)）]/g))
-          if (!(code === 'de' && m[1] === 'BKS')) expect(key, `${code}: ${value}`).toContain(m[1]);
+          if (!(code === 'de' && m[1] === 'BKS')) contains(key, m[1], `${code}: ${value}`);
         // 괄호 속 명령·변수 이름(PUBLISH·OVERKILL·DIMCEN 등)과 입력하는 ByLayer·BYLAYER는 옮기지 않는다(README: 명령 식별자는 번역하지 않습니다)
-        for (const m of key.matchAll(/\(([A-Z][A-Z0-9]{2,})\)/g)) expect(value, `${code}: ${key}`).toContain(m[1]);
+        for (const m of key.matchAll(/\(([A-Z][A-Z0-9]{2,})\)/g)) contains(value, m[1], `${code}: ${key}`);
         if (/bylayer|byblock/i.test(key) && !(code === 'de' && /VonLayer|VonBlock/.test(value) && !/입력/.test(key)))
-          expect(value, `${code}: ${key}`).toMatch(/bylayer|byblock/i);
+          must(value, /bylayer|byblock/i, `${code}: ${key}`);
         // 1인칭으로 옮긴 알림(I didn't use…, Ich habe…, 我…)과 밀린 줄(다음 줄 머리 "The value"·"Der Wert"가 끝에 붙은 것)
-        if (!key.startsWith('<p>')) expect(value, `${code}: ${key}`).not.toMatch(/\bI (read|did|didn't|can't|work|selected)\b|\bIch (habe|brauche|arbeite|kann|konnte)\b|District|Bezirk|VONAYER|ETERANSMIT/);
-        if (code === 'zh-CN' && !key.startsWith('<p>') && !key.includes('나요?')) expect(value, `${code}: ${key}`).not.toMatch(/我(?!们)/);
-        expect(value, `${code}: ${key}`).not.toMatch(/\b(The value|The|Der Wert|Der|Die|Das)$/);
+        if (!key.startsWith('<p>')) never(value, /\bI (read|did|didn't|can't|work|selected)\b|\bIch (habe|brauche|arbeite|kann|konnte)\b|District|Bezirk|VONAYER|ETERANSMIT/, `${code}: ${key}`);
+        if (code === 'zh-CN' && !key.startsWith('<p>') && !key.includes('나요?')) never(value, /我(?!们)/, `${code}: ${key}`);
+        never(value, /\b(The value|The|Der Wert|Der|Die|Das)$/, `${code}: ${key}`);
         // 셈 단위 "개"를 동물 "개"로 옮긴 것(105차: "객체 16개" → "object 16 dog"·"Hund"·"狗")
-        expect(value, `${code}: ${key}`).not.toMatch(/\bdogs?\b|\bHund(e)?\b|狗|犬/);
+        never(value, /\bdogs?\b|\bHund(e)?\b|狗|犬/, `${code}: ${key}`);
         // 머리가 앞 줄로 밀려 문장 부호나 {0}만 남은 번역(".", "?", "{0}", "ein.")
         if (/[가-힣]{2}/.test(key.replace(/\{\d+\}/g, ''))) {
-          expect(value.replace(/\{\d+\}|[\s.,:;!?·…()（）。，：？]/g, ''), `${code}: ${key}`).not.toBe('');
-          expect(value, `${code}: ${key}`).not.toMatch(/^[a-zäöü]+[.?]$/);
+          differs(value.replace(/\{\d+\}|[\s.,:;!?·…()（）。，：？]/g, ''), '', `${code}: ${key}`);
+          never(value, /^[a-zäöü]+[.?]$/, `${code}: ${key}`);
         }
-        if (code === 'en' && /^[가-힣]/.test(key) && !/^(또는|를|을|의|에|와|과|로)/.test(key) && /[.:?]$/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/^[a-z]/);
+        if (code === 'en' && /^[가-힣]/.test(key) && !/^(또는|를|을|의|에|와|과|로)/.test(key) && /[.:?]$/.test(key)) never(value, /^[a-z]/, `${code}: ${key}`);
       }
     expect(codes.map((code) => translate('구', code))).toEqual(['Sphere', '球', '球体', 'Kugel']);
     expect(codes.map((code) => translate('(원점)', code))).toEqual(['(origin)', '(原点)', '（原点）', '(Ursprung)']);
@@ -134,38 +141,38 @@ describe('language URLs and UI presentation', () => {
     for (const code of codes)
       for (const [key, value] of Object.entries(catalogs[code])) {
         if (key.startsWith('<p>')) continue;
-        if (koNeg.test(key)) expect(value, `${code}: ${key}`).toMatch(tNeg[code]);
-        if (!koAny.test(key)) expect(value, `${code}: ${key}`).not.toMatch(tStrong[code]);
+        if (koNeg.test(key)) must(value, tNeg[code], `${code}: ${key}`);
+        if (!koAny.test(key)) never(value, tStrong[code], `${code}: ${key}`);
         // "~이 아닙니다"(is not)를 "~일 수 없다"(cannot)로 바꾸지 않는다(zh "坐标或值不能是数字" ← "좌표나 값이 수가 아닙니다")
-        if (code === 'zh-CN' && /[이가] 아닙니다/.test(key) && !/수 없|못/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/不能/);
+        if (code === 'zh-CN' && /[이가] 아닙니다/.test(key) && !/수 없|못/.test(key)) never(value, /不能/, `${code}: ${key}`);
         // 원문의 고를 글자 (X)·(LA)는 번역에도 보인다(en "[Exit/Undo]"처럼 빠지면 무엇을 입력할지 모른다)
-        for (const m of key.matchAll(/\(([A-Z][A-Z0-9]{0,3})\)/g)) expect(value, `${code}: ${key}`).toMatch(new RegExp(`[(（]${m[1]}[)）]|\\b${m[1]}\\b`));
+        for (const m of key.matchAll(/\(([A-Z][A-Z0-9]{0,3})\)/g)) must(value, new RegExp(`[(（]${m[1]}[)）]|\\b${m[1]}\\b`), `${code}: ${key}`);
         // 낱말이 빠지고 고를 글자만 남은 번역(de·zh "가리기 유형(M)" → "(M)")
-        if (/[가-힣]{2}/.test(key.replace(/\([^)]*\)/g, ''))) expect(value, `${code}: ${key}`).not.toMatch(/^\s*[(（][A-Z0-9]{1,4}[)）]\s*:?\s*$/);
+        if (/[가-힣]{2}/.test(key.replace(/\([^)]*\)/g, ''))) never(value, /^\s*[(（][A-Z0-9]{1,4}[)）]\s*:?\s*$/, `${code}: ${key}`);
         // 저장 경고의 "쓰지 않았습니다·쓰지 못해"는 파일에 쓰다(write)이지 쓰다(use)가 아니다
         if (/를 쓰지 않았습니다|쓰지 못해 뺐|를 쓰지 못했습니다|쓰지 않는 객체를 가리키는|소유 객체를 쓰지 않는/.test(key))
-          expect(value, `${code}: ${key}`).not.toMatch(/\b(use|used|using)\b|verwend|使用|使わ|使え/);
+          never(value, /\b(use|used|using)\b|verwend|使用|使わ|使え/, `${code}: ${key}`);
         // "표시하지만 플롯 안 함"(display but do not plot)은 플롯하지 않는다는 뜻 그대로(ja "プロットには含める"·de "nicht zeichnen"처럼 뒤집거나 바꾸지 않는다)
-        if (/플롯 안 함/.test(key)) expect(value, `${code}: ${key}`).toMatch(/not plot|nicht plotten|nicht geplottet|印刷しない|不打印/i);
+        if (/플롯 안 함/.test(key)) must(value, /not plot|nicht plotten|nicht geplottet|印刷しない|不打印/i, `${code}: ${key}`);
         // "현재 제외"(현재 것을 뺀 나머지)는 "지금 제외됨"·"전류"가 아니다
-        if (/현재 제외/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/currently|Strom|Aktuell ausgeschlossen|現在、|当前已/i);
+        if (/현재 제외/.test(key)) never(value, /currently|Strom|Aktuell ausgeschlossen|現在、|当前已/i, `${code}: ${key}`);
         // 도면층은 AutoCAD 각 언어판 낱말로: Layer(독일어판도 Layer — Ebene·Schicht 아님) · 画層(レイヤー 아님) · 图层
         if (key.includes('도면층'))
-          expect(value, `${code}: ${key}`).toMatch({ en: /layer/i, de: /layer/i, ja: /画層/, 'zh-CN': /图层|ByLayer/ }[code]);
-        if (key.includes('도면층')) expect(value, `${code}: ${key}`).not.toMatch(/Ebene|Schicht|レイヤ/);
+          must(value, { en: /layer/i, de: /layer/i, ja: /画層/, 'zh-CN': /图层|ByLayer/ }[code], `${code}: ${key}`);
+        if (key.includes('도면층')) never(value, /Ebene|Schicht|レイヤ/, `${code}: ${key}`);
         // 1인칭 알림(101차 규칙보다 넓게): "I inserted…", "so I used…", "habe ich…"
         if (!key.startsWith('<p>') && !key.includes('나요?')) {
-          if (code === 'en') expect(value, `${code}: ${key}`).not.toMatch(/\bI (ran|used|inserted|placed|added|need|needed|downloaded|encountered|created|wrote|removed|turned|have|will|am|couldn['’]t)\b/);
-          if (code === 'de') expect(value, `${code}: ${key}`).not.toMatch(/\b(ich|mich|mir|mein\w*)\b/i);
+          if (code === 'en') never(value, /\bI (ran|used|inserted|placed|added|need|needed|downloaded|encountered|created|wrote|removed|turned|have|will|am|couldn['’]t)\b/, `${code}: ${key}`);
+          if (code === 'de') never(value, /\b(ich|mich|mir|mein\w*)\b/i, `${code}: ${key}`);
         }
         // 문자(TEXT 객체)를 글자(character·Zeichen·字符)로 옮기지 않는다 — 특수 문자·문자 수·이름에 쓸 수 없는 문자처럼 글자 뜻인 곳은 빼고
         if (/^(문자 (각도|값|위치|옵션|찾기|축척|회전|선택:|설정|편집|분해|비교|재지정|자리맞추기|방향)|단일 행 문자|새 문자(?!열)|셀 문자|문자의 (시작점|중간|맨|첫 번째|회전)|문자 \{0\}개)/.test(key))
-          expect(value, `${code}: ${key}`).not.toMatch(/character|Zeichen|字符/i);
+          never(value, /character|Zeichen|字符/i, `${code}: ${key}`);
         // 중국어 치수는 AutoCAD 중국어판처럼 标注(치수 객체·스타일·변수)·尺寸线(치수선)·尺寸界线(치수보조선)로 — 尺寸 단독·尺寸样式 섞임 금지
-        if (code === 'zh-CN' && key.includes('치수') && !/치수\(D\)|한계 치수/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/尺寸(?!线|界线)/);
-        if (code === 'zh-CN' && key.includes('치수보조선')) expect(value, `${code}: ${key}`).toMatch(/尺寸界线/);
+        if (code === 'zh-CN' && key.includes('치수') && !/치수\(D\)|한계 치수/.test(key)) never(value, /尺寸(?!线|界线)/, `${code}: ${key}`);
+        if (code === 'zh-CN' && key.includes('치수보조선')) must(value, /尺寸界线/, `${code}: ${key}`);
         // 끌 도면층 = 끌(끄다) 도면층, 끌다(drag)가 아니다
-        if (/^끌 도면층/.test(key)) expect(value, `${code}: ${key}`).not.toMatch(/drag|zieh|ドラッグ|拖/i);
+        if (/^끌 도면층/.test(key)) never(value, /drag|zieh|ドラッグ|拖/i, `${code}: ${key}`);
       }
     expect(codes.map((code) => translate('표시하지만 플롯 안 함(D)', code))).toEqual(['Display but do not plot (D)', '表示するが印刷しない(D)', '显示但不打印(D)', 'Anzeigen, aber nicht plotten (D)']);
     expect(codes.map((code) => translate('현재 제외', code))).toEqual(['Except current', '現在以外', '排除当前', 'Außer aktuellem']);
