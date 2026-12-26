@@ -67,7 +67,7 @@ export class CrossDoc extends SheetDoc {
     put({ insert: p(x, y), attribs: words.map(([text, v], i) => ({ ...entityDefaults(), type: 'ATTRIB', handle: this.session.newHandle(), tag: `T${i}`, text, insert: p(x, v), alignPoint: p(x, v), height: h * s, rotation: turn, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 1, valign: 2, attFlags: 0 })) } as never);
   }
   /** 표: 선과 글로 그리거나(drawn) 표 객체로 */
-  table(name: string, rows: readonly (readonly string[])[], x: number, top: number, { how = 'drawn', w = 25, h = 8, merges = [] }: { how?: 'drawn' | 'object' | 'ruled'; w?: number; h?: number; merges?: [number, number, number, number][] } = {}): string[] {
+  table(name: string, rows: readonly (readonly string[])[], x: number, top: number, { how = 'drawn', w = 25, h = 8, merges = [], aligns = [0, 1, 2] }: { how?: 'drawn' | 'object' | 'ruled' | 'open' | 'lined'; w?: number; h?: number; merges?: [number, number, number, number][]; /** 선 없는 표의 칸마다의 맞춤(0 왼쪽 · 1 가운데 · 2 오른쪽). 10을 더하면 머리글은 가운데 */ aligns?: number[] } = {}): string[] {
     const cols = rows[0]!.length;
     if (how === 'object') {
       const { x: ox, y: oy, s, turn } = this.at;
@@ -84,6 +84,13 @@ export class CrossDoc extends SheetDoc {
     if (name) this.text(name, x, top + 3, { h: 4 });
     if (how === 'drawn') return this.grid(x, top, rows[0]!.map(() => w), rows.map(() => h), rows);
     const out: string[] = [];
+    // open = 글만, lined = 가로줄만. 칸마다 왼쪽 · 가운데 · 오른쪽으로 맞춘다
+    if (how === 'open' || how === 'lined') {
+      if (how === 'lined') for (let i = 0; i <= rows.length; i++) this.line(x, top - i * h, x + cols * w, top - i * h);
+      const seat = (i: number, c: number): number => ((a) => (a > 9 ? (i ? a - 10 : 1) : a))(aligns[c % aligns.length]!);
+      rows.forEach((r, i) => r.forEach((t, c) => t && out.push(this.text(t, x + (c + [0.08, 0.5, 0.92][seat(i, c)]!) * w, top - (i + 0.5) * h, { h: 3, align: seat(i, c) as 0 }))));
+      return out;
+    }
     for (let i = 0; i <= rows.length; i++) this.line(x, top - i * h, x + cols * w, top - i * h);
     for (let c = 0; c <= cols; c++) this.line(x + c * w, top, x + c * w, top - rows.length * h);
     rows.forEach((r, i) => r.forEach((t, c) => t && out.push(this.text(t, x + (c + 0.5) * w, top - (i + 0.5) * h, { h: 3, align: 1 }))));

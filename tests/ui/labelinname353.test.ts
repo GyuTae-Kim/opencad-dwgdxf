@@ -393,7 +393,8 @@ const ARIA_SITES: Record<string, number> = {
   // 804차 둘: 경계의 첫 귀와 도는 방향(한 이름표에 칸이 둘), 「이 차례로 번호 매기기」(보이는 글이 이름에 든다)
   'app/pointset-ui.ts': 18,
   // 804차: 판과 닫기, 수량의 표, 줄의 단추(보이는 글이 이름에 든다), 번호 단추, 높이와 이름의 칸, 빼기는 그림뿐
-  'app/runqty-ui.ts': 10,
+  // 810차 하나 더: 세지 않은 도면층의 단추(그 이름이 보이고, 이름에 든다)
+  'app/runqty-ui.ts': 11,
   // 805차: 판과 닫기(그림뿐), 구르는 표의 이름
   'app/terrain-ui.ts': 4,
   // 806차: 목록과 진행 막대, 구름을 합치는 단추(번호를 든 이름), 도면마다의 내용 칸과 열기
@@ -403,7 +404,10 @@ const ARIA_SITES: Record<string, number> = {
   'app/revisepic.ts': 3,
   // 808차: 판과 닫기, 진행, 개수의 표, 줄과 번호의 단추(보이는 글이 이름에 든다), 비슷한 것의 까닭을 든 단추, 켜는 칸과 이름의 칸, 빼기는 그림뿐
   // 809차 하나 더: 바꿀 블록 고르기(보이는 이름표의 글이 이름에 든다)
-  'app/symbolcount-ui.ts': 17,
+  // 810차 하나 더: 글을 속성으로 하는 칸(어느 기호의 것인지를 앞에 붙임)
+  'app/symbolcount-ui.ts': 18,
+  // 810차: 판과 닫기, 진행, 표, 잰 값과 번호의 단추(보이는 글이 이름에 든다), 종류의 이름과 크기의 칸, 구역의 이름, 그려진 크기의 이름, 빼기는 그림뿐
+  'app/parking-ui.ts': 14,
   // 809차: 부호와 개수의 열, 같은 층의 수(보이는 이름표의 글이 이름에 든다)
   'app/checkcross-ui.ts': 2,
   // 806차: 모은 도면을 빼기(그림뿐)와 구르는 표의 이름
@@ -437,6 +441,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(389);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(405);
   });
 });

@@ -228,7 +228,7 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
     expect(bad).toEqual([]);
   });
 
-  it('바) 정적 가드: src/app에서 칸을 Number(<이름>.value)로 바로 읽는 자리는 고르기 칸·막대·보이기만 하는 열일곱 줄뿐(새 글 칸은 parseDecimal로)', () => {
+  it('바) 정적 가드: src/app에서 칸을 Number(<이름>.value)로 바로 읽는 자리는 고르기 칸·막대·보이기만 하는 열여덟 줄뿐(새 글 칸은 parseDecimal로)', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
@@ -254,6 +254,8 @@ describe('489차 대화 상자 칸을 403차 숫자 칸 규칙으로 읽음', ()
         // 808차: 개정 표시의 그림에서 배치 고르기, 기호 세기에서 단위가 없는 도면의 단위 고르기
         'src/app/revisepic.ts Number(pick.value)',
         'src/app/symbolcount-ui.ts Number(s.value)',
+        // 810차: 주차 구획에서 단위가 없는 도면의 단위 고르기
+        'src/app/parking-ui.ts Number(s.value)',
         'src/app/tablecell-palette.ts Number(align.value)',
         'src/app/textedit/styledlg.ts Number(fstyle.value)',
         'src/app/ui/palettes.ts Number(lw.value)',

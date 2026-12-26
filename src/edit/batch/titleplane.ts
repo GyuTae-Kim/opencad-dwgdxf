@@ -9,7 +9,7 @@ import { tableKey } from '../../core/model';
 import { type Affine, type Box, affApply, affIdentity, affLin, affMul, growBox } from '../geom/math';
 import { mtextDir } from '../geom/xtext';
 import { planProj } from '../geom/ocs';
-import { isShown } from '../nested';
+import { cellsOf, isShown } from '../nested';
 import { type TextSlot, slotLines, textSlots } from '../annot/textslots';
 import { parseRich } from '../../text/mtextedit';
 import { isEditableTable } from '../table/entity';
@@ -71,6 +71,8 @@ export class SheetInk {
     readonly space: string,
     /** 블록 정의마다 화면에 놓인 수: 여럿이면 글 하나를 고칠 때 모두 바뀐다 */
     uses: Map<string, number>,
+    /** 글이 든 블록의 다중 삽입을 칸마다 편다(810차): 평면에 늘어놓은 부호를 셀 때 */
+    private readonly spread = false,
   ) {
     this.walk((e, m, top, home, inner) => this.word(e, m, top, home, inner), (key) => void uses.set(key, (uses.get(key) ?? 0) + 1));
   }
@@ -130,7 +132,18 @@ export class SheetInk {
     return out;
   }
 
-  /** 보이는 객체를 블록 안까지 하나씩. 다중 삽입은 첫 칸만 본다(표제란을 늘어놓지 않는다) */
+  private readonly worded = new Map<string, boolean>();
+  /** 블록 안에 글이 있는지 */
+  private hasWords(key: string): boolean {
+    const had = this.worded.get(key);
+    if (had !== undefined) return had;
+    this.worded.set(key, false);
+    const on = !!this.doc.blocks.get(key)?.entities.some((e) => e.type === 'TEXT' || e.type === 'MTEXT' || (e.type === 'ATTDEF' && !!constantOf(e)) || (e.type === 'INSERT' && (e.attribs.length > 0 || this.hasWords(tableKey(e.block)))));
+    this.worded.set(key, on);
+    return on;
+  }
+
+  /** 보이는 객체를 블록 안까지 하나씩. 다중 삽입은 첫 칸만 본다(표제란을 늘어놓지 않는다). spread면 글이 든 것은 칸마다 */
   walk(see: (e: Entity, m: Affine, top: string, home: string, inner: boolean) => void, enter?: (key: string) => void): void {
     const busy = new Set<string>();
     const go = (list: readonly Entity[], m: Affine, top: string, home: string, depth: number): void => {
@@ -146,7 +159,8 @@ export class SheetInk {
         if (skipped(def)) continue;
         enter?.(key);
         busy.add(key);
-        go(def.entities, affMul(m, placementMatrix(def.basePoint, e)), own, key, depth + 1);
+        const many = this.spread && (e.columnCount > 1 || e.rowCount > 1) && this.hasWords(key);
+        for (const x of many ? cellsOf(e) : [{ e }]) go(def.entities, affMul(m, placementMatrix(def.basePoint, x.e)), own, key, depth + 1);
         busy.delete(key);
       }
     };

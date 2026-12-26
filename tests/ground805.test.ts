@@ -73,6 +73,10 @@ describe('지반', () => {
     // 이웃과의 차가 본디 큰 가파른 땅에서도, 둘레의 면을 이은 높이에서 30 m 떨어진 점을 묻는다. 성한 점은 묻지 않는다(808차)
     const crest = (up: number): Z[] => [...grid(5, 20, (x, y) => 200 - 0.5 * Math.abs(x - 45) - y / 10 + (x === 20 && y === 40 ? up : 0)), ...[0, 20, 40, 60, 80, 100].map((y): Z => [45, y, 200 - y / 10])];
     expect([30, 0].map((up) => buildGround(shots(crest(up)), [])!.odd.map((o) => o.src))).toEqual([['p13'], []]);
+    // 볼록한 땅의 꼭대기: 둘레는 10 안팎이고 제 높이는 15라 가운뎃값만 보면 나누어 맞지 않는다. 둘레 너머의 면을 이으면 맞는다(810차)
+    const dome = grid(6, 10, (x, y) => 15.2 - 0.45 * Math.min(18, Math.hypot(x - 20, y - 20)));
+    const top = dome.findIndex((p) => p[0] === 20 && p[1] === 20);
+    expect(buildGround(shots(dome.map((p, i): Z => (i === top ? [p[0], p[1], 1520] : p))), [])!.odd.map((o) => [o.src, o.by])).toEqual([[`p${top}`, 100]]);
     // 옹벽 아래의 높이가 정말 0인 땅은 적지 않은 것이 아니다(807차)
     expect(buildGround(shots(grid(6, 10, (x) => (x > 30 ? 3 : 0))), [])!.odd).toEqual([]);
     // ㄴ자로 잰 땅: 빈 귀는 30 m 변의 세모로 덮인다

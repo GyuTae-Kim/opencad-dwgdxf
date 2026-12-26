@@ -2,7 +2,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { PlanDims } from '../src/app/plandim';
 import { fitBlock, toBlocks } from '../src/app/symbolblock';
-import { SymbolCount } from '../src/app/symbolcount';
+import { SymbolCount, lettered } from '../src/app/symbolcount';
 import { packLw } from '../src/core/lwpoly';
 import { type InsertEntity, MODEL_SPACE, entityDefaults } from '../src/core/model';
 import { enclosed } from '../src/edit/hatch/openings';
@@ -98,4 +98,60 @@ it('타원으로 그린 벽에 창이 있어도 방을 읽고, 그 벽은 재지
   const curves = [arc(-Math.PI / 2, -g), arc(g, Math.PI / 2), pieceToCurve({ k: 'line', a: { x: 0, y: b }, b: { x: 0, y: -b } })!];
   const got = enclosed(curves, { x: 1000, y: 0 }, { limit: 1500, cap: 400, reach: 20000 });
   expect(got.openings.map((o) => o.map((q) => Math.round(Math.hypot(q.x / a, q.y / b) * 1000)))).toEqual([[1000, 1000]]);
+});
+
+it('글만 다른 기호를 속성이 든 블록 하나로 바꾼다: 글은 제자리와 제 각 그대로이고, 여러 줄 문자와 글이 없는 것은 남긴다. 한 번에 되돌아간다(810차)', async () => {
+  const d = new PlanDoc().layer('전열');
+  const head = (x: number, y: number, text: string, a = 0, turned = a): string[] => {
+    const p = (u: number, v: number) => ({ x: x + u * Math.cos(a) - v * Math.sin(a), y: y + u * Math.sin(a) + v * Math.cos(a), z: 0 });
+    return [d.add({ type: 'CIRCLE', center: p(0, 0), radius: 100 }), d.add({ type: 'LINE', start: p(100, 0), end: p(200, 0) }), ...(text ? [d.add({ type: 'TEXT', insert: p(0, 0), alignPoint: p(0, 0), halign: 1, valign: 2, height: 80, text, rotation: turned, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0 })] : [])];
+  };
+  const own = head(0, 0, 'S');
+  head(1000, 0, 'WP', Math.PI / 2, 0);
+  head(2000, 0, 'S', Math.PI / 2);
+  head(3000, 0, '');
+  const m = head(4000, 0, '');
+  d.mtext('G', 4000, 0, { h: 80, attachment: 5 });
+  const { q, st } = await count(d, own);
+  expect([m.length, q.seen[0]!.hits.length, lettered(q.seen[0]!).length]).toEqual([2, 2, 3]);
+  // 고르지 않으면 글이 돌아간 각까지 같은 것만이다
+  const before = st.doc.blocks.get(MODEL_SPACE)!.entities.length;
+  const got = await toBlocks(q, q.seen[0]!, ctx(), undefined, true);
+  const inserts = st.doc.blocks.get(MODEL_SPACE)!.entities.filter((e): e is InsertEntity => e.type === 'INSERT');
+  const deg = (v: number): number => Math.round((v * 180) / Math.PI) % 360;
+  expect([got, inserts.map((e) => [e.attribs.map((a) => `${a.tag}=${a.text}`).join(), deg(e.rotation), deg(e.attribs[0]!.rotation), e.attribs[0]!.alignPoint!.x])]).toEqual([{ name: '콘센트', done: 3, left: { mtext: 1, other: 1 } }, [['TEXT=S', 0, 0, 0], ['TEXT=WP', 90, 0, 1000], ['TEXT=S', 90, 90, 2000]]]);
+  expect(st.doc.blocks.get('콘센트')!.entities.map((e) => e.type)).toEqual(['CIRCLE', 'LINE', 'ATTDEF']);
+  st.session.undo();
+  expect([st.doc.blocks.get(MODEL_SPACE)!.entities.length, st.doc.blocks.has('콘센트')]).toEqual([before, false]);
+});
+
+it('위아래의 글이 뒤바뀐 기호는 글이 다른 것이고, 배선이 획 위를 지나도 뒤집힌 것을 뒤집히지 않았다고 하지 않는다(810차)', async () => {
+  const d = new PlanDoc();
+  const two = (x: number, up: string, low: string): string[] => [d.add({ type: 'CIRCLE', center: { x, y: 0, z: 0 }, radius: 150 }), d.line(x - 150, 0, x + 150, 0), d.text(up, x, 60, { h: 60, align: 1 }), d.text(low, x, -60, { h: 60, align: 1 })];
+  const own = two(0, '1', 'SD');
+  two(1000, '1', 'SD');
+  two(2000, 'SD', '1');
+  const { q } = await count(d, own);
+  expect([q.seen[0]!.hits.map((h) => h.to.x), q.seen[0]!.near.map((h) => [Math.round(h.to.x), h.why])]).toEqual([[0, 1000], [[2000, ['text']]]]);
+  // 왼쪽이 길고 오른쪽이 짧은 받침. 둘째는 거울에 비친 것이고, 그 짧은 쪽 위로 배선이 지나간다
+  const e = new PlanDoc();
+  const seat = (x: number, k: 1 | -1): string[] => [e.add({ type: 'CIRCLE', center: { x, y: 250, z: 0 }, radius: 180 }), e.line(x - 220, -200, x + 220, -200), e.line(x + k * 220, -200, x + k * 220, 0), e.line(x - k * 220, -200, x - k * 220, 60)];
+  const first = seat(0, 1);
+  seat(3000, -1);
+  e.line(3000 - 220, -200, 3000 - 220, 4000);
+  const r = await count(e, first);
+  r.q.change(r.q.seen[0]!.kept.id, { opt: { ...r.q.seen[0]!.kept.opt, flip: false } });
+  await r.q.run();
+  expect([r.q.seen[0]!.hits.length, r.q.seen[0]!.near.map((h) => h.why)]).toEqual([1, [['flip']]]);
+});
+
+it('배선이 동그라미의 한가운데를 지나는 것을 가로획이 든 기호로 세지 않고, 벽이 가장자리의 획을 겸한 것은 센다(810차)', async () => {
+  const d = new PlanDoc();
+  const ring = (x: number): string => d.add({ type: 'CIRCLE', center: { x, y: 0, z: 0 }, radius: 100 });
+  // 가로획이 든 동그라미, 배선이 지나가는 빈 동그라미
+  const own = [ring(0), d.line(-100, 0, 100, 0)];
+  ring(3000);
+  d.line(1000, 0, 5000, 0);
+  const { q } = await count(d, own);
+  expect([q.seen[0]!.hits.map((h) => h.to.x), q.seen[0]!.near.map((h) => [h.to.x, h.why])]).toEqual([[0], [[3000, ['run']]]]);
 });

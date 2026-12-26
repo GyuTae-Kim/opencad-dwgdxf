@@ -5,22 +5,24 @@
  *  - 그리는 차례는 기호의 첫 객체가 있던 자리다
  *  - 있는 블록으로 바꾸기(809차): 블록에 같은 모양이 그려져 있으면 그것이 기호에 꼭 겹치게 놓고, 배율과 돌린 각이 다르면 말한다. 모양이 다르면 그렇다고 말하고 두 가운데를 맞춰 블록의 크기 그대로 놓는다.
  *    모습은 블록의 것이 된다. 도움말은 있는 블록을 어디에 맞춰 놓는지 말하지 않는다
+ *  - 글을 속성으로(810차): 글만 다른 것(S · WP · 101호)도 한 블록으로 바꾼다. AutoCAD 2026의 BSEARCH도 글이 다른 것을 찾아 속성으로 바꾼다(도움말 「Smart Blocks: Search and Convert」, TEXTTOATTRIBUTE).
+ *    그때 있는 블록은 고를 수 없는 것도 같다. 태그의 이름은 정한 것이다(TEXT, 둘부터 TEXT1 · TEXT2). 속성은 도면에 적힌 글의 자리 · 각 · 크기를 그대로 가져, 바로 선 글은 바로 선 채다
  *  - 그대로 두는 것: 이미 블록인 것, 배선이 기호의 선을 겸한 것, 잠긴 도면층의 것, 치수가 이어진 것, 조금이라도 달라질 것. 까닭마다 몇 개인지 말한다
  */
-import { type BlockDef, type CadDocument, type Entity, type InsertEntity, MODEL_SPACE, type TextEntity, type Vec2, entityDefaults, tableKey } from '../core/model';
+import { type AttribEntity, type BlockDef, type CadDocument, type Entity, type InsertEntity, MODEL_SPACE, type TextEntity, type Vec2, entityDefaults, tableKey } from '../core/model';
 import { assocReactors } from '../edit/dim/assoc';
 import { drawOrder, sortentsOp } from '../edit/draworder';
 import { flattenPiece, pieceSize } from '../edit/geom/curve';
 import { edgePieces } from '../edit/geom/edges';
 import { type EditOp, cloneEntity } from '../edit/session';
-import { type Hit, type Pose, type Symbol, findSymbols, finderOf, ownMarks, placer, symbolOf } from '../edit/symbol/find';
+import { type Hit, type Pose, type Symbol, findSymbols, finderOf, ownMarks, placer, strokesOf, symbolOf } from '../edit/symbol/find';
 import { type Mark, TAU, boxOf, covers, far, onArc, topsOf, turn } from '../edit/symbol/ink';
 import { buildAttribs } from '../edit/util/blockutil';
 import type { CommandContext } from './app';
-import type { Seen, SymbolCount } from './symbolcount';
+import { type Seen, type SymbolCount, lettered, textOnly } from './symbolcount';
 
-/** 그대로 둔 까닭: 이미 블록 · 배선이 겸함 · 잠김 · 치수가 이어짐 · 달라짐 */
-export type Left = 'block' | 'wire' | 'locked' | 'dim' | 'other';
+/** 그대로 둔 까닭: 이미 블록 · 배선이 겸함 · 잠김 · 치수가 이어짐 · 여러 줄 문자라 속성이 되지 않음 · 달라짐 */
+export type Left = 'block' | 'wire' | 'locked' | 'dim' | 'mtext' | 'other';
 export interface Blocked {
   name: string;
   done: number;
@@ -106,15 +108,17 @@ function seatOf({ pose, base }: Pick<BlockFit, 'pose' | 'base'>, hit: Pose): { t
 const looks = (e: Entity): string => JSON.stringify([tableKey(e.layer), e.color, tableKey(e.linetype), e.ltscale, e.lineweight, e.transparency, (e as { constantWidth?: number }).constantWidth ?? 0, ((x) => x.elevation ?? (x.start ?? x.center ?? x.insert)?.z ?? 0)(e as { elevation?: number; start?: { z: number }; center?: { z: number }; insert?: { z: number } })]);
 const lettering = (e: Entity): string => ((t) => JSON.stringify([t.type, t.text, +t.height.toPrecision(9), t.style, t.widthFactor ?? 1, t.oblique ?? 0]))(e as TextEntity);
 
-interface One {
-  hit: Hit;
+interface One<T extends Pose = Hit> {
+  hit: T;
   /** 기호를 이룬 객체들과 그 조각들 */
   own: Entity[];
   marks: Mark[];
+  /** 속성이 될 글: 기호의 글의 차례대로 */
+  texts?: TextEntity[];
 }
 
-/** into = 있는 블록과 놓는 법. 없으면 기호로 새 블록을 만든다 */
-export async function toBlocks(set: SymbolCount, seen: Seen, ctx: Pick<CommandContext, 'group'>, into?: BlockFit): Promise<Blocked | null> {
+/** into = 있는 블록과 놓는 법. 없으면 기호로 새 블록을 만든다. letters = 새 블록에서 글을 속성으로 하고, 글만 다른 것도 바꾼다 */
+export async function toBlocks(set: SymbolCount, seen: Seen, ctx: Pick<CommandContext, 'group'>, into?: BlockFit, letters = false): Promise<Blocked | null> {
   const { st } = set;
   const { doc } = st;
   const { sym } = seen;
@@ -127,8 +131,8 @@ export async function toBlocks(set: SymbolCount, seen: Seen, ctx: Pick<CommandCo
 
   const ready: One[] = [];
   const taken = new Set<string>();
-  for (const hit of seen.hits) {
-    if (hit.why.length) continue;
+  for (const hit of letters ? [...seen.hits.filter((h) => !h.why.length), ...lettered(seen)] : seen.hits) {
+    if (hit.why.length && !letters) continue;
     const mine = new Set(ownMarks(set.marks, sym, hit));
     const tops = [...new Set([...mine].flatMap((i) => (set.marks[i]!.on.length ? topsOf(set.marks[i]!) : [''])))];
     const ents = tops.map((h) => doc.entityIndex.get(h));
@@ -140,35 +144,52 @@ export async function toBlocks(set: SymbolCount, seen: Seen, ctx: Pick<CommandCo
     const own = (ents as Entity[]).filter((e) => (parts.get(e.handle) ?? []).every((i) => mine.has(i) && topsOf(set.marks[i]!).every((h) => tops.includes(h))) && !taken.has(e.handle));
     const marks = [...new Set(own.flatMap((e) => parts.get(e.handle) ?? []))].map((i) => set.marks[i]!);
     const again = await findSymbols(finderOf(marks, sym.r), sym, seen.kept.opt);
-    if (!again.hits.some((h) => far(h.to, hit.to) <= 0.3 * sym.r * hit.s)) {
+    if (![...again.hits, ...(letters ? again.near.filter(textOnly) : [])].some((h) => far(h.to, hit.to) <= 0.3 * sym.r * hit.s)) {
       leave('wire');
+      continue;
+    }
+    const texts = letters ? hit.marks.flatMap((i) => (set.marks[i]!.k === 't' ? [doc.entityIndex.get(set.marks[i]!.on[0]!)!] : [])) : [];
+    if (letters && (texts.length !== sym.texts.length || texts.some((e) => e.type !== 'TEXT'))) {
+      leave(texts.some((e) => e.type === 'MTEXT') ? 'mtext' : 'other');
       continue;
     }
     if (own.some((e) => doc.layers.get(tableKey(e.layer))?.locked)) leave('locked');
     else if (own.some((e) => assocReactors(doc, e).length)) leave('dim');
     else {
       for (const e of own) taken.add(e.handle);
-      ready.push({ hit, own, marks });
+      ready.push({ hit, own, marks, ...(letters ? { texts: texts as TextEntity[] } : {}) });
     }
   }
   if (!ready.length) return { name: '', done: 0, left };
 
   // --- 본 ---------------------------------------------------------------------------
-  // 뒤집지 않은 제 크기의 것을 본으로
-  const first = ready.find((x) => !x.hit.flip && x.hit.s === 1) ?? ready[0]!;
+  // 뒤집지 않은 제 크기의 것 가운데, 두른 기호와 글이 같고 돌아간 각이 가장 가까운 것을 본으로
+  const odd = ({ hit: x }: One): number => (x.flip ? 8 : 0) + (x.s === 1 ? 0 : 4) + (x.why.length ? 2 : 0) + Math.abs(Math.sin(x.a / 2));
+  const first = ready.reduce((m, x) => (odd(x) < odd(m) - 1e-6 ? x : m));
   const nh = (): string => st.session.newHandle();
   const order = new Map(drawOrder(doc, MODEL_SPACE).map((e, i) => [e.handle, i]));
   const byDraw = (l: readonly Entity[]): Entity[] => [...l].sort((a, b) => order.get(a.handle)! - order.get(b.handle)!);
   const places = into
-    ? ready.map((x) => ({ x, ...seatOf(into, x.hit) }))
+    ? ready.map((x) => ({ x, ...seatOf(into, exact(sym, x)) }))
     : ready.flatMap((x) => (x === first ? [{ x, to: first.hit.to, rotation: 0, scale: 1, flip: false }] : ((p) => (p ? [{ x, ...p }] : (leave('other'), [])))(fits(doc, sym, first, x))));
 
   // --- 넣기 --------------------------------------------------------------------------
   const name = into?.name ?? blockNameFor(doc, seen.kept.name);
   const key = tableKey(name);
+  /** 읽는 차례(위에서 아래로, 왼쪽에서 오른쪽으로)의 글들: 태그의 번호이고, 속성을 묻는 차례다 */
+  const read = sym.texts.map((t, i) => ((a, [x, y]) => ({ i, u: x * Math.cos(a) + y * Math.sin(a), v: y * Math.cos(a) - x * Math.sin(a), h: t.h }))(sym.texts[0]!.dir ?? 0, [t.c.x - sym.from.x, t.c.y - sym.from.y])).sort((a, b) => (Math.abs(a.v - b.v) > 0.5 * Math.min(a.h, b.h) ? b.v - a.v : a.u - b.u)).map((t) => t.i);
+  const tagOf = (i: number): string => (sym.texts.length > 1 ? `TEXT${read.indexOf(i) + 1}` : 'TEXT');
+  /** 그 글의 속성(정의). 자리 · 각 · 크기 · 스타일은 글의 것 그대로다 */
+  const asAttrib = (e: TextEntity, type: AttribEntity['type'], i: number, owner: string): AttribEntity => {
+    const c = { ...cloneEntity(e), type, tag: tagOf(i), attFlags: 0, handle: nh(), owner, ...(type === 'ATTDEF' ? { prompt: tagOf(i) } : {}) } as AttribEntity;
+    for (const k of ['xdict', 'reactors', 'dwgRaw'] as const) delete (c as unknown as Record<string, unknown>)[k];
+    return c;
+  };
   const made = (): EditOp[] => {
     const recordHandle = nh();
+    let k = 0;
     const entities = byDraw(first.own).map((e): Entity => {
+      if (first.texts?.includes(e as TextEntity)) return asAttrib(first.texts[read[k]!]!, 'ATTDEF', read[k++]!, recordHandle);
       const c = cloneEntity(e);
       Object.assign(c, { handle: nh(), owner: recordHandle });
       for (const k of ['xdict', 'reactors', 'dwgRaw'] as const) delete (c as unknown as Record<string, unknown>)[k];
@@ -188,6 +209,8 @@ export async function toBlocks(set: SymbolCount, seen: Seen, ctx: Pick<CommandCo
     // 있는 블록은 제 안의 도면층을 따르므로, 섞인 것은 기호에서 가장 긴 것으로
     else if (into) insert.layer = doc.layers.get(tableKey(x.hit.layer))?.name ?? '0';
     if (had) insert.attribs = buildAttribs(had, insert, new Map(), nh);
+    // 정의의 차례대로
+    else if (x.texts) insert.attribs = read.map((i) => asAttrib(x.texts![i]!, 'ATTRIB', i, insert.handle));
     for (const e of x.own) gone.add(e.handle);
     instead.set(byDraw(x.own)[0]!.handle, insert);
   }
@@ -223,6 +246,8 @@ function fits(doc: CadDocument, sym: Symbol, a: One, b: One): { to: Vec2; rotati
   const over = (xs: readonly Mark[], ys: readonly Mark[], p: (q: Vec2) => Vec2, dir: (d: number) => number, small: number): boolean =>
     xs.every((m) => {
       if (m.k === 't') {
+        // 속성이 될 글은 제자리의 것을 그대로 쓴다
+        if (a.texts) return true;
         const [e, q] = [doc.entityIndex.get(m.on[0]!)!, p(m.c)];
         return !flip && scale === 1 && ys.some((o) => o.k === 't' && far(o.c, q) <= small && ((f) => lettering(f) === lettering(e) && looks(f) === looks(e) && Math.abs(Math.sin((dir((e as TextEntity).rotation || 0) - ((f as TextEntity).rotation || 0)) / 2)) < 1e-5)(doc.entityIndex.get(o.on[0]!)!));
       }
@@ -248,7 +273,7 @@ function alike(m: Mark, o: Mark, dir: (d: number) => number, small: number): boo
   return Math.abs(step - o.sw / o.n) * m.n * o.r <= small && Math.abs(off - Math.round(off)) * step * o.r <= small;
 }
 /** 찾을 때의 자세는 허용 거리 안의 것이다. 마주 놓이는 선의 방향과 점으로 꼭 맞춘다 */
-function settled(a: One, b: One, s: number, flip: boolean, near: number): { to: Vec2; rotation: number } {
+function settled(a: One<Pose>, b: One, s: number, flip: boolean, near: number): { to: Vec2; rotation: number } {
   let rotation = flip ? b.hit.a + a.hit.a : b.hit.a - a.hit.a;
   let at = placer({ from: a.hit.to }, { to: b.hit.to, s, a: rotation, flip });
   const nearest = (p: Vec2, l: readonly Vec2[]): Vec2 | null => l.reduce<Vec2 | null>((m, q) => (far(p, q) <= near && (!m || far(p, q) < far(p, m)) ? q : m), null);
@@ -267,5 +292,12 @@ function settled(a: One, b: One, s: number, flip: boolean, near: number): { to: 
       if (q) return { to: { x: b.hit.to.x + q.x - at.p(p).x, y: b.hit.to.y + q.y - at.p(p).y }, rotation };
     }
   return { to: b.hit.to, rotation };
+}
+/** 찾은 자세를 기호를 이룬 제 선에 꼭 맞춘 것. 곁에 비스듬히 놓인 배선으로 찾았으면 1도쯤 틀어져 있다(810차) */
+function exact(sym: Symbol, x: One): Pose {
+  // 획을 나눈 자리는 기호마다 다르다: 이어서 견준다
+  const whole = (l: readonly Mark[]): Mark[] => [...strokesOf(l.flatMap((m) => (m.k === 'l' ? [m] : [])), 0.01 * sym.r * x.hit.s).map((m): Mark => ({ k: 'l', a: m.a, b: m.b, on: [], layer: '', look: '' })), ...l.filter((m) => m.k !== 'l')];
+  const { to, rotation } = settled({ hit: { to: sym.from, s: 1, a: 0, flip: false }, own: [], marks: whole(sym.marks) }, { ...x, marks: whole(x.marks) }, x.hit.s, x.hit.flip, 0.1 * sym.r * x.hit.s);
+  return { ...x.hit, to, a: rotation };
 }
 const lengthOf = (m: Mark): number => (m.k === 'l' ? far(m.a, m.b) : m.k === 'a' ? m.r * m.sw : 0);

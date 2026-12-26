@@ -211,7 +211,8 @@ export function crossCheck<F>(files: readonly CrossFile<F>[], pick: CrossPick): 
     const plain = all.filter((s) => !s.t.in && !s.t.vague && s.name && (s.met || !isCall(s.t)));
     const like = (s: Seen): boolean => s.met || s.names.some((n) => kinds.has(markSign(n)));
     /** 그 갈래의 부호를 두른 꼴들. 없으면 홑글을 센다 */
-    const framed = new Set(plain.filter((s) => s.met && s.t.shape !== 'text').map((s) => markSign(s.name)));
+    // 일람표에 그 이름의 줄만 빠진 것도, 번호와 종류를 어느 쪽 먼저 적었든 두른 부호다: 설명에 적은 같은 글까지 세지 않는다(810차)
+    const framed = new Set(plain.flatMap((s) => (s.t.shape !== 'text' && (s.met || (like(s) && !isAxis(s.t))) ? [s.name, ...s.names].map(markSign) : [])));
     const byShape = new Map<Shape, Seen[]>();
     for (const s of plain) push(byShape, s.t.shape, s);
     const isOn = (s: Seen): boolean => pick.shapes.get(s.t.shape) ?? (s.t.shape !== 'text' || !framed.has(markSign(s.name)));

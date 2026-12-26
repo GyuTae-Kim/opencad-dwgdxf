@@ -205,6 +205,8 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
   const none: ReadonlySet<number> = new Set();
   /** 이은 높이들의 넷 가운데 셋이 이만큼 넘게 한쪽으로 떨어져 있다. 꺾인 땅에서는 한두 면이 엉뚱한 데를 가리킨다 */
   const leap = (i: number): number => ((l) => (l.length > 1 ? Math.max(l[l.length >> 2]!, -l[l.length - 1 - (l.length >> 2)]!, 0) : 0))(strides(i, none).sort((a, b) => a - b));
+  /** 볼록하거나 우묵한 땅에서는 제 높이가 둘레의 가운뎃값과 멀다: 까닭을 적을 때는 둘레 너머의 면을 이은 높이로도 본다. 튀는 점인지는 이것으로 정하지 않는다(810차) */
+  const cause = (i: number, near: number): number | null => why(i, near) ?? ((l) => (l.length ? why(i, z[i]! - middle(l)) : null))(strides(i, none));
   /** 온 지반에서 면이 꺾이는 보통의 크기. 점이 많으면 고르게 4천 곳에서만 잰다 */
   const step = Math.ceil(z.length / 4000);
   const bend = middle(Array.from({ length: Math.ceil(z.length / step) }, (_, i) => leap(i * step)));
@@ -233,7 +235,7 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
     }
   }
   // 튀는 것끼리 이웃이었으면 둘레를 다시 본 뒤의 값으로. 둘레가 모두 튀는 점이라 견줄 것이 없으면 말하지 않는다
-  return [...out].flatMap(([i, o]) => ((v) => ((v ? v.d <= Math.max(8 * usual, 1) : o.by === null) ? [] : [{ ...o, near: v?.near ?? o.near, by: v ? why(i, v.near) : o.by }]))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
+  return [...out].flatMap(([i, o]) => ((v) => ((v ? v.d <= Math.max(8 * usual, 1) : o.by === null) ? [] : [{ ...o, near: v?.near ?? o.near, by: v ? cause(i, v.near) : o.by }]))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
 }
 
 /** 선끼리 가로지르거나 다른 선의 끝이 닿은 데에서 나눈다 */

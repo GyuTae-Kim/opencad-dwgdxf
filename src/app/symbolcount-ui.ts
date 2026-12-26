@@ -22,7 +22,7 @@ import { uiFill, uiText } from './i18n-text';
 import { RUN_STYLE } from './runqty-ui';
 import { middleTextHeight, placeTable } from './sheettable';
 import type { BlockFit, Left } from './symbolblock';
-import { type Row, type Seen, type SymbolCount, blockNames, groupsOf, symbolsOf } from './symbolcount';
+import { type Row, type Seen, type SymbolCount, blockNames, groupsOf, lettered, symbolsOf } from './symbolcount';
 import { type SymbolFile, SymbolSet } from './symbolset';
 import { closeOnBack, h } from './ui/dom';
 import { icon } from './ui/icons';
@@ -35,7 +35,7 @@ const PAGE = 12;
 const LIVE = 20_000;
 const WHY: Record<Why, string> = { text: '글이 없음', more: '선이나 채운 자리가 더 있음', part: '일부가 없거나 끊김', run: '지나가는 선이 이룬 모양일 수 있음', size: '크기가 다름', flip: '뒤집힘', layer: '도면층이 다름', look: '색이나 선종류가 다름' };
 const OPTS: Record<keyof FindOpt, string> = { flip: '뒤집은 것도 세기', scale: '크기가 다른 것도 세기', layer: '도면층이 같은 것만', look: '색과 선종류가 같은 것만' };
-const LEFT: Record<Left, string> = { block: '이미 블록인 것 {0}개', wire: '배선이나 벽이 기호의 선을 겸한 것 {0}개', locked: '잠긴 도면층의 것 {0}개', dim: '치수가 이어진 것 {0}개', other: '모습이 조금 달라질 것 {0}개' };
+const LEFT: Record<Left, string> = { block: '이미 블록인 것 {0}개', wire: '배선이나 벽이 기호의 선을 겸한 것 {0}개', locked: '잠긴 도면층의 것 {0}개', dim: '치수가 이어진 것 {0}개', mtext: '여러 줄 문자라 속성이 되지 않는 것 {0}개', other: '모습이 조금 달라질 것 {0}개' };
 
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 const whyText = (g: { why: Why[]; said: string }): string => g.why.map((w) => (w === 'text' && g.said ? uiFill('글이 다름: {0}', g.said) : uiText(WHY[w]))).join(' · ');
@@ -107,6 +107,8 @@ class SymbolPanel {
   private old = false;
   /** 기호마다 새 블록 대신 바꿀 있는 블록 */
   private readonly into = new Map<string, BlockFit>();
+  /** 새 블록에서 글을 속성으로 할 기호(810차) */
+  private readonly letters = new Set<string>();
   /** 판에 보인 줄들: 그림이 화면을 그릴 때마다 다시 세지 않는다 */
   private lines: readonly Row[] = [];
 
@@ -221,7 +223,7 @@ class SymbolPanel {
     if (!seen) return;
     const { toBlocks } = await import('./symbolblock');
     const into = this.into.get(id);
-    const got = await toBlocks(set, seen, ctx, into);
+    const got = await toBlocks(set, seen, ctx, into, !into && this.letters.has(id));
     if (!got || this.set !== set) return;
     const left = Object.entries(got.left).map(([k, n]) => uiFill(LEFT[k as Left], String(n)));
     await this.count(set);
@@ -348,7 +350,7 @@ class SymbolPanel {
           ...(on
             ? [
                 ...(Object.keys(OPTS) as (keyof FindOpt)[]).map((o) => h('div', { class: 'rq-line' }, ((l) => (l.firstElementChild!.setAttribute('aria-label', `${k.name}: ${uiText(OPTS[o])}`), l.firstElementChild!.setAttribute('translate', 'no'), l))(this.check(OPTS[o], k.opt[o], (v) => (set.change(k.id, { opt: { ...k.opt, [o]: v } }), again()))))),
-                ...(this.app.viewOnly ? [] : [...this.target(set, k.id, k.name), h('div', { class: 'rq-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${k.name}: ${uiText('블록으로 바꾸기')}`, translate: 'no', onclick: () => this.run(`B ${k.id}`) }, uiText('블록으로 바꾸기')))]),
+                ...(this.app.viewOnly ? [] : [...this.target(set, k.id, k.name), ...this.lettering(set, k.id, k.name), h('div', { class: 'rq-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${k.name}: ${uiText('블록으로 바꾸기')}`, translate: 'no', onclick: () => this.run(`B ${k.id}`) }, uiText('블록으로 바꾸기')))]),
               ]
             : []),
         ];
@@ -396,6 +398,17 @@ class SymbolPanel {
     const turned = fit ? (Math.round((fit.turn * 1800) / Math.PI) % 3600) / 10 : 0;
     const told = !fit ? '' : !fit.same ? uiFill('기호와 모양이 다른 블록입니다(기호 {0} × {1}, 블록 {2} × {3}). 가운데를 맞춰 블록의 크기 그대로 놓습니다.', ...fit.sizes.flat().map(size)) : Math.abs(fit.scale - 1) < 1e-3 && !turned && !fit.flip ? uiText('기호와 모양 · 크기 · 방향이 같은 블록입니다.') : uiFill(fit.flip ? '기호와 모양은 같고 크기나 방향이 다른 블록입니다. 뒤집어서 배율 {0}, 회전 {1}°로 놓습니다.' : '기호와 모양은 같고 크기나 방향이 다른 블록입니다. 배율 {0}, 회전 {1}°로 놓습니다.', size(fit.scale), String(turned));
     return [h('label', { class: 'rq-field' }, h('span', {}, '바꿀 블록'), list), ...(told ? [h('p', { class: 'dim' }, own(told))] : [])];
+  }
+  /** 글이 든 기호면 글을 속성으로 할지 묻는다. 있는 블록으로 바꿀 때는 그 블록의 속성을 따른다 */
+  private lettering(set: SymbolCount, id: string, name: string): HTMLElement[] {
+    const seen = set.seen.find((s) => s.kept.id === id);
+    if (!seen?.sym.texts.length || this.into.has(id)) return [];
+    const n = lettered(seen).length;
+    const label = n ? uiFill('글은 속성으로 하고, 글만 다른 것 {0}개도 함께 바꾸기', String(n)) : uiText('글은 속성으로 하기');
+    const c = this.check(label, this.letters.has(id), (on) => void (on ? this.letters.add(id) : this.letters.delete(id)), true);
+    c.firstElementChild!.setAttribute('aria-label', `${name}: ${label}`);
+    c.firstElementChild!.setAttribute('translate', 'no');
+    return [h('div', { class: 'rq-line' }, c)];
   }
   private async load(set: SymbolCount): Promise<void> {
     const [file] = await pickFiles('.json');

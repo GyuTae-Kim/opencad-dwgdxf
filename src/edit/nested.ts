@@ -71,3 +71,14 @@ export function placeOf(e: InsertEntity, b: BlockDef, m: Mat): Mat {
   const local = multiply(translation(e.insert.x, e.insert.y, e.insert.z), multiply(rotationZ(e.rotation), scaling(e.scale.x || 1, e.scale.y || 1, e.scale.z || 1)));
   return multiply(withOcs(m, e.extrusion), multiply(local, translation(-b.basePoint.x, -b.basePoint.y, -b.basePoint.z)));
 }
+
+/** 다중 삽입의 칸마다 그 자리에 놓인 참조. 앞의 것이 첫 칸이다 */
+export function* cellsOf(e: InsertEntity): Generator<{ e: InsertEntity; i: number; j: number }> {
+  const [cols, rows] = [Math.max(1, e.columnCount || 1), Math.max(1, e.rowCount || 1)];
+  const [c, s] = [Math.cos(e.rotation), Math.sin(e.rotation)];
+  for (let i = 0; i < cols; i++)
+    for (let j = 0; j < rows; j++) {
+      const [x, y] = [i * e.columnSpacing, j * e.rowSpacing];
+      yield { i, j, e: i || j ? { ...e, insert: { x: e.insert.x + x * c - y * s, y: e.insert.y + x * s + y * c, z: e.insert.z } } : e };
+    }
+}

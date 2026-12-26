@@ -322,7 +322,7 @@ function widest(room: PlanRoom, flat: boolean): { u0: number; u1: number; at: [n
       .sort((p, q) => p.x - q.x);
     for (let k = 0; k + 1 < hits.length; k += 2) {
       const [p, q] = [hits[k]!, hits[k + 1]!];
-      if (!p.up || !q.up || p.e.bad || q.e.bad || q.x - p.x < 500) continue;
+      if (!p.up || !q.up || p.e.bad || q.e.bad || q.x - p.x < 500 - SAME) continue;
       const key = [...found].find(([, v]) => Math.abs(v.u0 - p.x) <= SLIP && Math.abs(v.u1 - q.x) <= SLIP)?.[0] ?? `${p.x},${q.x}`;
       const had = found.get(key) ?? { u0: p.x, u1: q.x, all: 0, at: [] };
       had.all += hi - lo;

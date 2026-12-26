@@ -10,6 +10,7 @@
  * AutoCAD의 Batch Standards Checker는 이름 있는 객체를 표준 파일과 견주고 보고서를 낸다(도움말을 읽음). 표준에 없는 도면층은 그것과 같은 뜻이고, 나머지와 아래는 정한 것이다.
  */
 import type { AnnoFact, DimFact, DrawingFacts, PaperFact, Spot, TitleFact, TwinFact, ViewFact } from '../edit/check/facts';
+import type { SumWhy } from '../edit/check/dimchain';
 import type { ExtractResult } from '../edit/extract';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import { DRAWN } from '../edit/batch/job';
@@ -37,6 +38,8 @@ export const CHECKS = {
   index: '도면 목록과 표제란이 다름',
   vague: '읽지 못한 부호와 개수',
   dim: '치수의 글이 실제와 다름',
+  sum: '이어진 치수의 합과 전체 치수가 다름',
+  round: '반올림 때문에 합이 맞지 않는 치수',
   lfac: '뷰포트의 축척에 맞지 않는 배치 치수',
   late: '도면을 고친 뒤 맞추지 않은 점 번호와 좌표표',
   number: '도면 번호가 겹치거나 빠짐',
@@ -61,7 +64,7 @@ export const CHECK_ORDER = Object.keys(CHECKS) as CheckKind[];
 /** 표제란의 칸에서 고칠 수 있는 갈래 */
 export const TITLE_KINDS: ReadonlySet<CheckKind> = new Set(['number', 'blank', 'odd', 'scale']);
 /** 도면에 자리가 있어 그림에 번호를 놓는 갈래 */
-export const MARKED: ReadonlySet<CheckKind> = new Set(['tag', 'call', 'lone', 'index', 'vague', 'dim', 'lfac', 'late', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
+export const MARKED: ReadonlySet<CheckKind> = new Set(['tag', 'call', 'lone', 'index', 'vague', 'dim', 'sum', 'round', 'lfac', 'late', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
 
 export interface CheckFile {
   readonly id: number;
@@ -103,8 +106,10 @@ export interface Finding {
   other: string;
   /** 객체나 다른 도면의 수 */
   n: number;
-  /** 용지 밖에 통째로 있는 수 */
+  /** 용지 밖에 통째로 있는 수, 합이 다른 치수 가운데 손으로 적은 것의 수 */
   whole?: number;
+  /** 합이 다른 까닭(810차) */
+  why?: SumWhy;
   /** 이 찾은 것의 표시: 갈래 · 객체 · 값이 같으면 같다. 고른 것과 그대로 두기로 한 것을 이것으로 기억한다 */
   mark: string;
   /** 도면끼리 견준 것(809차): 말하는 글과 그 값, 함께 볼 다른 도면의 자리, 고르면 바꿀 글 */
@@ -553,6 +558,7 @@ export class CheckSet {
     for (const file of done) {
       const x = file.facts!;
       for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '', src: d });
+      for (const d of x.sums) put(d.why === 'round' ? 'round' : 'sum', file, d, { mine: d.sum, other: d.whole, name: d.block ?? '', n: d.n, why: d.why, whole: d.typed });
       for (const d of x.papers) put('lfac', file, d, { mine: d.was, other: d.shows, src: d });
       for (const d of x.late) put('late', file, d, { name: d.what, n: d.handles.length });
       for (const r of x.refs) if (!have.has(r.file)) put('ref', file, r, { name: r.path, mine: r.kind });
@@ -714,6 +720,9 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
       return fill(CROSS_SAYS[f.say!], ...f.args!);
     case 'dim':
       return fill('실제 {0}, 적힌 글 {1}', other, mine) + inBlock;
+    case 'sum':
+    case 'round':
+      return `${fill('이어진 치수 {0}개의 합 {1}, 전체 치수 {2}', n, mine, other)}${f.why === 'typed' ? ` · ${fill('글을 손으로 적은 치수 {0}개', String(f.whole))}` : f.why === 'points' ? ` · ${word('치수를 잰 자리가 서로 다름')}` : ''}${inBlock}`;
     case 'lfac':
       return fill('실제 {0}, 보이는 값 {1}', other, mine);
     case 'late':
@@ -783,7 +792,7 @@ export function findingSheet(set: CheckSet, word: Word, fill: Fill): ExtractResu
         findingText(f, word, fill),
         f.kind === 'ref' ? '' : f.kind === 'unit' ? unitText(f.mine, word) : f.mine,
         f.kind === 'unit' ? unitText(f.other, word) : f.other,
-        ['tag', 'call', 'index', 'late', 'outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
+        ['tag', 'call', 'index', 'sum', 'round', 'late', 'outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
         // 앞의 작은따옴표는 스프레드시트가 수로 바꾸지 않게 하는 것(표제란 표와 같다)
         f.spot?.handles.length ? `'${f.spot.handles.join(' ')}` : '',
       ]),

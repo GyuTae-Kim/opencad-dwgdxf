@@ -85,6 +85,27 @@ describe('도면 하나에서 읽는 것(793차)', () => {
     expect([f.typed, f.mute, f.hidden]).toEqual([11, 1, 1]);
   });
 
+  it('이어진 치수의 합이 전체 치수와 다르면 까닭을 가른다: 글을 고쳐 적음, 잰 자리가 다름, 저마다 반올림함(810차)', () => {
+    const { doc, add, facts } = drawing();
+    const chain = (at: number[], y: number, texts: string[] = [], more: Record<number, number> = {}): string[] =>
+      at.slice(1).map((b, i) => add(MODEL_SPACE, { ...createLinearDimension(doc, pt(at[i]!, y), pt(b, y), pt(b, y + 800), { rotation: 0 }), text: texts[i] ?? '', overrides: { 140: 2.5, 40: 100, 271: 0, ...more }, xdata: dstyleXData(undefined, { 140: 2.5, 40: 100, 271: 0, ...more }) }));
+    const whole = (a: number, b: number, y: number, text = ''): string => add(MODEL_SPACE, { ...createLinearDimension(doc, pt(a, y), pt(b, y), pt(b, y + 1600), { rotation: 0 }), text, overrides: { 140: 2.5, 40: 100, 271: 0 }, xdata: dstyleXData(undefined, { 140: 2.5, 40: 100, 271: 0 }) });
+    // 맞는 것: 글로 같은 값을 적은 것, 식, m로 적은 전체
+    chain([0, 1200, 3000, 4000], 0, ['', '1800 (창)', '2@500=1000']);
+    whole(0, 4000, 0, '4.0m');
+    // 고쳐 적음 · 전체의 끝이 5 mm 비켜남 · 1/3씩 반올림함
+    const typed = chain([0, 1200, 3000, 4000], 10000, ['1300']);
+    const all = [whole(0, 4000, 10000), (chain([0, 1200, 3000], 20000), whole(0, 3005, 20000)), (chain([0, 1000 / 3, 2000 / 3, 1000], 30000), whole(0, 1000, 30000))];
+    // 벽의 겉에서 겉까지 잰 다른 구간(100씩 넓음)과, 수가 없는 글이 든 줄은 견주지 않는다
+    chain([0, 1200, 3000], 40000);
+    whole(-100, 3100, 40000);
+    chain([0, 1200, 3000], 50000, ['EQ', 'EQ']);
+    whole(0, 3000, 50000);
+    const got = facts().sums;
+    expect(got.map((f) => [f.handles[0], f.why, f.n, f.typed, f.sum, f.whole])).toEqual([[all[0], 'typed', 3, 1, '4100', '4000'], [all[1], 'points', 2, 0, '3000', '3005'], [all[2], 'round', 3, 0, '999', '1000']]);
+    expect(got[0]!.handles.slice(1)).toEqual(typed);
+  });
+
   it('뷰포트 · 용지 · 겹친 것 · 도면층 0 · 다른 파일', () => {
     const { doc, add, facts } = drawing();
     const wall = line(0, 0, 1000, 0);
@@ -187,7 +208,7 @@ describe('묶음으로 견주는 것(793차)', () => {
     // 점검 설정을 파일의 글로 주고받는다(794차). 이 앱이 낸 것이 아니면 따르지 않는다
     const setup = JSON.parse(JSON.stringify({ type: 'opencad-checkset', version: 1, off: ['number', '뒤에 생긴 갈래'], standard: { name: '표준.dws', layers: ['벽체'] } }));
     expect([null, 3, [], {}, { ...setup, type: 'x' }, { ...setup, off: 1 }, { ...setup, standard: { name: 1 } }].map((v) => set.use(v))).toEqual(Array(7).fill(false));
-    expect([set.on.size, set.standard]).toEqual([24, null]);
+    expect([set.on.size, set.standard]).toEqual([26, null]);
     expect(set.use(setup)).toBe(true);
     expect(set.setup()).toEqual({ ...setup, off: ['number'] });
     expect(told(set, ['number', 'layer'])).toEqual(['a.dwg layer 도면층 임시 · 객체 2개']);

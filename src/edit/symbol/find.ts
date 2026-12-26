@@ -3,6 +3,8 @@
  *  - 같은 것 = 기호의 모든 선이 도면의 선으로 덮이고, 글이 같고, 기호 안에 다른 것이 없다. 덮은 선이 나뉘었거나 더 길어도 된다: 폴리선 · 선 · 블록이 같고, 배선이 이어 그려져도 같다
  *  - 기호를 지나가거나 밖에서 들어온 선은 배선이나 벽이다. 안에 갇힌 선 · 호 · 글 · 채운 자리와, 밖으로 나가다 아무것에도 닿지 않고 끝난 짧은 선은 기호의 것이라 다른 기호로 본다
  *  - 비슷하지만 다른 것은 세지 않고 까닭과 함께 따로 준다: 글이 다름 · 더 있음 · 끊김 · 크기가 다름 · 뒤집힘 · 도면층이나 색이 다름
+ *  - 밖으로 나가는 긴 선이 덮었는데 그 선의 끝이 획의 끝과 맞지 않으면, 획이 그려져 있는지 알 수 없다. 제 선으로 다 덮인 다른 자세가 있으면 그것이고, 없으면 기호의
+ *    한가운데를 지나는 획은 지나가는 선이 이룬 모양일 수 있다고 말한다(810차). 기호의 가장자리에 놓인 획은 벽의 선이 겸한 것으로 보고 센다(벽에 붙인 콘센트)
  *  - 선만으로 된 기호는 귀와 끝에서 선이 꺾이거나 끝나야 한다. 넷에 하나까지는 지나가도 되고(벽의 선이 책상의 한 변을 겸함), 반까지는 확실하지 않은 것으로 말하고, 그보다 많으면 벽과 격자가 만난 자리다
  * 일의 양: 첫 조각(가장 큰 동그라미나 긴 선)과 크기가 맞는 것마다 돌린 각 몇 가지를, 점 몇 개에서 먼저 보고 어긋나면 그친다
  */
@@ -43,6 +45,8 @@ export interface Hit extends Pose {
   marks: number[];
   /** 도면층: 가장 길게 덮은 것 */
   layer: string;
+  /** 기호 밖으로 나가는 선만 덮은 몫(0 ~ 1): 같은 자리에 제 선으로 다 덮인 자세가 있으면 그것이 맞다(810차) */
+  lean: number;
 }
 
 /** 어긋남의 한도: 기호 반지름의 몫 */
@@ -76,6 +80,8 @@ export interface Symbol {
   fills: Extract<Mark, { k: 'f' }>[];
   lines: Stroke[];
   arcs: Extract<Mark, { k: 'a' }>[];
+  /** 조각(samples의 of)마다 기호를 가로지르는 곧은 획의 두 끝. 호나, 기호가 한쪽에만 있는 가장자리의 획이면 null */
+  tips: (Stroke | null)[];
 }
 interface Stroke {
   a: Vec2;
@@ -164,6 +170,12 @@ export function strokesOf(lines: readonly Stroke[], tol: number): Stroke[] {
   return out;
 }
 
+/** 그 선의 양쪽에 점이 있는지 */
+const crosses = ({ a, b }: Stroke, pts: readonly Vec2[], tol: number): boolean => {
+  const l = far(a, b);
+  const side = (p: Vec2): number => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / l;
+  return pts.some((p) => side(p) > tol) && pts.some((p) => side(p) < -tol);
+};
 /** 기호 하나를 찾을 꼴로. 선도 호도 채운 자리도 없으면 null: 글만 찾는 것은 FIND의 일이다 */
 export function symbolOf(marks: readonly Mark[]): Symbol | null {
   if (!marks.some((m) => m.k !== 't')) return null;
@@ -198,7 +210,7 @@ export function symbolOf(marks: readonly Mark[]): Symbol | null {
     ...lines.flatMap((l) => [{ p: l.a, dir: dirOf(l.b, l.a) }, { p: l.b, dir: dirOf(l.a, l.b) }]),
     ...arcs.flatMap((m) => (full(m) ? [] : [{ p: onArc(m.c, m.r, m.a0), dir: m.a0 - Math.PI / 2 }, { p: onArc(m.c, m.r, m.a0 + m.sw), dir: m.a0 + m.sw + Math.PI / 2 }])),
   ].filter((e) => !drawn.some((d) => covers(d, { x: e.p.x + 3 * tol * Math.cos(e.dir), y: e.p.y + 3 * tol * Math.sin(e.dir) }, e.dir, 1.2 * tol)));
-  return { marks, from, r, hull: hullOf(pts), samples, ends, lines, arcs, texts: marks.filter((m): m is Extract<Mark, { k: 't' }> => m.k === 't' && !!m.text), fills: marks.filter((m): m is Extract<Mark, { k: 'f' }> => m.k === 'f') };
+  return { marks, from, r, hull: hullOf(pts), samples, ends, lines, arcs, tips: drawn.map((m) => (m.k === 'l' && crosses(m, pts, 2 * tol) ? { a: m.a, b: m.b } : null)), texts: marks.filter((m): m is Extract<Mark, { k: 't' }> => m.k === 't' && !!m.text), fills: marks.filter((m): m is Extract<Mark, { k: 'f' }> => m.k === 'f') };
 }
 
 /** 옮긴 점과 방향 */
@@ -267,10 +279,10 @@ export async function findSymbols(f: Finder, sym: Symbol, opt: FindOpt, rest: ()
     let best: Hit | null = null;
     for (const p of poses) {
       const had = around(p.to, 0.3 * r * p.s);
-      if (had.some((h) => !h.why.length) || (quick && !quick(p))) continue;
+      if (had.some((h) => !h.why.length && !h.lean) || (quick && !quick(p))) continue;
       const h = judge.look(p);
       if (h && (!best || score(h) > score(best))) best = h;
-      if (best && !best.why.length) break;
+      if (best && !best.why.length && !best.lean) break;
     }
     if (!best) return;
     // 비슷한 것끼리는 더 잘 맞는 것 하나만
@@ -318,7 +330,8 @@ export async function findSymbols(f: Finder, sym: Symbol, opt: FindOpt, rest: ()
   step(1);
   return { hits: hits.sort(order), near: alone.sort(order) };
 }
-const score = (h: Hit): number => (h.why.length ? 0 : 10) + h.share - 0.05 * h.why.length - (h.why.includes('part') || h.why.includes('run') ? 0.5 : 0);
+/** 모양이 다른 까닭이 없는 것이 먼저다. 그 가운데서는 밖으로 나가는 선에 덜 기댄 것, 같으면 뒤집지 않은 것 */
+const score = (h: Hit): number => (h.why.some((w) => w === 'text' || w === 'more' || w === 'part' || w === 'run') ? 0 : 10) + h.share - h.lean - (h.lean ? 0.2 : 0) - 0.05 * h.why.length - (h.flip ? 0.01 : 0) - (h.why.includes('part') || h.why.includes('run') ? 0.5 : 0);
 
 /** 기호의 점 at이 p에 놓이는 자세들 */
 function* poses(sym: Symbol, at: Vec2, s: number, list: readonly { p: Vec2; a: number; flip: boolean }[]): Generator<Pose> {
@@ -424,8 +437,11 @@ class Judge {
     const { s } = pose;
     const at = placer(sym, pose);
     const tol = LOOSE * r * s + 1e-12 * Math.max(Math.abs(pose.to.x), Math.abs(pose.to.y));
-    let miss = 0;
-    const got = new Map<number, { w: number; lies: Map<number, number> }>();
+    let [miss, lean] = [0, 0];
+    const got = new Map<number, { w: number; /** 기호를 지나가는 선만 덮은 몫 */ by: number; lies: Map<number, number> }>();
+    /** 밖으로 나가는 선이고, 획의 끝에서 끝나거나 시작하지 않는다 */
+    const leaves = (m: Mark): boolean => m.k === 'l' && !m.soft && Math.max(far(m.a, pose.to), far(m.b, pose.to)) > r * s + 2.5 * tol;
+    const past = (m: Mark, t: Stroke | null): boolean => !!t && m.k === 'l' && leaves(m) && ![m.a, m.b].some((e) => far(e, at.p(t.a)) <= 3 * tol || far(e, at.p(t.b)) <= 3 * tol);
     const layers = new Map<string, number>();
     const looks = { layer: 0, look: 0 };
     for (const i of this.order) {
@@ -433,13 +449,15 @@ class Judge {
       const [p, dir] = [at.p(x.p), at.dir(x.dir)];
       let hit = false;
       let g = got.get(x.of);
-      if (!g) got.set(x.of, (g = { w: 0, lies: new Map() }));
+      if (!g) got.set(x.of, (g = { w: 0, by: 0, lies: new Map() }));
       const { lies } = g;
       const own = this.kinds(x.of);
-      let [sameLayer, sameLook] = [false, false];
+      let [sameLayer, sameLook, drawn, held] = [false, false, false, false];
       f.grid.near(p, tol, (m, k) => {
         if (!covers(m, p, dir, tol)) return;
         hit = true;
+        held ||= !leaves(m);
+        drawn ||= held || !past(m, sym.tips[x.of]!);
         lies.set(k, (lies.get(k) ?? 0) + 1);
         layers.set(m.layer, (layers.get(m.layer) ?? 0) + x.w);
         if (m.layer === own.layer) sameLayer = true;
@@ -447,6 +465,8 @@ class Judge {
       });
       if (hit) {
         g.w += x.w;
+        if (!drawn) g.by += x.w;
+        if (!held) lean += x.w;
         if (!sameLayer) looks.layer += x.w;
         if (!sameLook) looks.look += x.w;
       } else if ((miss += x.w) > (1 - this.like) * this.all) return null;
@@ -460,6 +480,7 @@ class Judge {
     // --- 글과 채운 자리 ------------------------------------------------------------
     const used = new Set<number>();
     let said = '';
+    const pairs: [Extract<Mark, { k: 't' }>, Extract<Mark, { k: 't' }>][] = [];
     for (const t of sym.texts) {
       const p = at.p(t.c);
       let [near, d0]: [number, number] = [-1, Infinity];
@@ -472,7 +493,11 @@ class Judge {
       const m = f.marks[near] as Extract<Mark, { k: 't' }> | undefined;
       if (near >= 0) used.add(near);
       if (!m || m.text !== t.text) (why.add('text'), (said ||= m?.text ?? ''));
+      if (m) pairs.push([t, m]);
     }
+    // 읽는 쪽에서 위아래가 뒤바뀐 것(1 / SD와 SD / 1)은 돌리거나 뒤집은 같은 기호가 아니라 글이 다른 기호다(810차)
+    const swapped = pairs.some(([a, x], i) => pairs.slice(0, i).some(([b, y]) => ((p, q) => p !== 0 && q !== 0 && p !== q)(above(a, b), above(x, y))));
+    if (swapped && !why.has('text')) (why.add('text'), (said ||= pairs[0]![1].text));
     for (const t of sym.fills) {
       const p = at.p(t.c);
       let ok = -1;
@@ -506,7 +531,7 @@ class Judge {
       if (on && !ends) runs++;
     }
     if (lines && 2 * runs > sym.ends.length) return null;
-    if (lines && 4 * runs > sym.ends.length) why.add('run');
+    if (lines ? 4 * runs > sym.ends.length : [...got].some(([of, g]) => g.by > 0.5 * pieces[of]!)) why.add('run');
 
     // 두 가지가 함께 다르면 동그라미의 크기만 같은 다른 기호다
     const apart = (['text', 'more', 'part', 'run'] as const).filter((w) => why.has(w)).length;
@@ -523,7 +548,7 @@ class Judge {
     let deep = Infinity;
     for (const g of got.values()) deep = Math.min(deep, Math.floor([...g.lies.values()].reduce((a, b) => a + b, 0) / Math.max(1, this.counts()[[...got.entries()].find(([, v]) => v === g)![0]]!)));
     const layer = [...layers].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    return { ...pose, a: turn(pose.a), why: WHYS.filter((w) => why.has(w)), said, share, twins: Number.isFinite(deep) ? Math.max(0, deep - 1) : 0, marks, layer };
+    return { ...pose, a: turn(pose.a), why: WHYS.filter((w) => why.has(w)), said, share, twins: Number.isFinite(deep) ? Math.max(0, deep - 1) : 0, marks, layer, lean: (this.all ? lean / this.all : 0) + (swapped ? 0.05 : 0) };
   }
 
   private kindsOf: { layer: string; look: string }[] | null = null;
@@ -649,6 +674,13 @@ class Judge {
     return on;
   }
 }
+/** 읽는 방향에서 b가 a의 위면 1, 아래면 -1. 옆이거나 방향을 모르면 0 */
+const above = (a: Extract<Mark, { k: 't' }>, b: Extract<Mark, { k: 't' }>): number => {
+  if (a.dir === undefined) return 0;
+  const [dx, dy] = [b.c.x - a.c.x, b.c.y - a.c.y];
+  const [u, v] = [dx * Math.cos(a.dir) + dy * Math.sin(a.dir), dy * Math.cos(a.dir) - dx * Math.sin(a.dir)];
+  return Math.abs(v) > Math.abs(u) ? Math.sign(v) : 0;
+};
 /** 선이나 호까지의 거리. 글과 채운 자리는 없는 것으로 */
 const reach = (m: Mark, p: Vec2): number => {
   if (m.k === 'l') return gap(m.a, m.b, p);

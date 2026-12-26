@@ -1,0 +1,338 @@
+/**
+ * 도면에 이미 그려진 주차 구획을 선에서 읽는다(PARKING — 810차). mm로만 본다. 블록 · 폴리선 · 풀린 선이 같다: 모두 선으로 본다. 기호 세기(808차)는 귀에서 선이 끝나는 꼴을 찾아, 이웃과 선을
+ * 나눠 쓰는 구획에는 쓸 수 없어 따로 짓는다. 규칙은 모두 정한 것이다
+ *  - 구획 = 길이와 방향이 같은 이웃한 두 가름선(3 ~ 8 m)이 한쪽 끝에서 한 줄(뒤나 앞의 선)로 이어지고, 그 사이가 1.7 ~ 4.6 m인 것
+ *  - 맞댄 두 줄을 한 선으로 가른 것은 가운데 줄에서 나눠 본다. 겹쳐 그린 것은 하나다. 두 줄로 그린 가름선은 안쪽 두 선 사이가 구획이다
+ *  - 가운데를 가로지르는 선이 있으면 더 작은 구획들이고, 비스듬히 가로지르는 선이 있으면 빗금 친 빈 자리다: 세지 않고 따로 준다
+ *  - 줄 끝의 벽이 한쪽 선을 겸한 것은 폭이 같은 줄의 다른 구획과 같을 때만 구획이다. 다르면 남은 자리로 따로 준다
+ * 일의 양: 선의 수 × 곁에 닿은 선의 수
+ */
+import type { Vec2 } from '../../core/model';
+import { around } from './row';
+
+export interface Drawn {
+  /** 네 귀: 줄의 선 위의 둘, 그 맞은편 둘(도는 차례) */
+  q: [Vec2, Vec2, Vec2, Vec2];
+  w: number;
+  l: number;
+  /** 그린 객체들 */
+  on: string[];
+  /** 한쪽 선이 벽 */
+  wall?: true;
+  /** 길이가 줄을 따라가는 것(나란히 세우는 줄): 짧은 변으로 이웃과 이어진다 */
+  flat?: true;
+}
+export interface FoundStalls {
+  stalls: Drawn[];
+  /** 빗금 친 자리 */
+  hatched: Drawn[];
+  /** 벽과 마지막 가름선 사이의, 폭이 다른 자리 */
+  rest: Drawn[];
+}
+interface In {
+  a: Vec2;
+  b: Vec2;
+  on?: string;
+}
+
+const [SHORT, LONG] = [3000, 8000];
+const [THIN, WIDE] = [1700, 4600];
+/** 이어진 것으로 보는 거리(mm) */
+const NEAR = 12;
+
+interface Line {
+  /** 한 점과 방향, 그 위의 구간 */
+  o: Vec2;
+  u: Vec2;
+  s0: number;
+  s1: number;
+  /** 끊어 볼 자리들 */
+  cuts: number[];
+  on: Set<string>;
+}
+const far = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
+const at = (l: Line, s: number): Vec2 => ({ x: l.o.x + l.u.x * s, y: l.o.y + l.u.y * s });
+const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
+const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
+
+/** 한 줄에 놓여 겹치거나 닿은 선들을 하나로. 원래의 끝은 끊어 볼 자리로 남긴다 */
+function joined(list: readonly In[]): Line[] {
+  const bin = 0.5 * (Math.PI / 180);
+  const all = Math.round(Math.PI / bin);
+  const out: Line[] = [];
+  const keyed = list.flatMap(({ a, b, on }) => {
+    if (far(a, b) < 300) return [];
+    const flip = b.y < a.y || (b.y === a.y && b.x < a.x);
+    const [p, q] = flip ? [b, a] : [a, b];
+    const d = far(p, q);
+    const u = { x: (q.x - p.x) / d, y: (q.y - p.y) / d };
+    return [{ p, q, u, t: Math.atan2(u.y, u.x), on }];
+  });
+  // 방향이 거의 같은 것은 같은 방향으로 본다: 먼저 나온 것의 방향을 따른다
+  const dirs = new Map<number, Vec2[]>();
+  const dirOf = (t: number, u: Vec2): Vec2 => {
+    const k = Math.round(t / bin);
+    for (const i of [k - 1, k, k + 1]) for (const v of dirs.get(((i % all) + all) % all) ?? []) if (Math.abs(cross(u, v)) < 0.0012) return v;
+    dirs.set(((k % all) + all) % all, [...(dirs.get(((k % all) + all) % all) ?? []), u]);
+    return u;
+  };
+  const groups = new Map<Vec2, { a: Vec2; b: Vec2; v: number; on?: string }[]>();
+  for (const { p, q, u, t, on } of keyed) {
+    const d = dirOf(t, u);
+    const e = { a: p, b: q, v: cross(d, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }), on };
+    ((l) => (l ? void l.push(e) : void groups.set(d, [e])))(groups.get(d));
+  }
+  for (const [u, all] of groups) {
+    all.sort((a, b) => a.v - b.v);
+    for (let i = 0; i < all.length; ) {
+      const { v } = all[i]!;
+      let j = i;
+      while (j < all.length && all[j]!.v - v <= 4) j++;
+      const o = { x: -u.y * v, y: u.x * v };
+      const parts = all.slice(i, j).map((e) => ({ s0: Math.min(dot(u, e.a), dot(u, e.b)), s1: Math.max(dot(u, e.a), dot(u, e.b)), on: e.on })).sort((a, b) => a.s0 - b.s0);
+      let last: Line | null = null;
+      for (const p of parts) {
+        if (last && p.s0 <= last.s1 + 5) {
+          last.cuts.push(p.s0, p.s1);
+          last.s1 = Math.max(last.s1, p.s1);
+          if (p.on) last.on.add(p.on);
+        } else out.push((last = { o, u, s0: p.s0, s1: p.s1, cuts: [p.s0, p.s1], on: new Set(p.on ? [p.on] : []) }));
+      }
+      i = j;
+    }
+  }
+  return out;
+}
+/** 자리로 선을 찾는 칸. 선은 지나는 칸에만 둔다. 칸의 열쇠가 겹쳐도 부르는 쪽이 자리를 다시 보므로 답은 같다 */
+export class Cells {
+  private readonly map = new Map<number, number[]>();
+  private seen = new Int32Array(1024);
+  private turn = 0;
+  constructor(private readonly size: number) {}
+  private static key = (x: number, y: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) | 0;
+  put(i: number, a: Vec2, b: Vec2): void {
+    const { size } = this;
+    if (i >= this.seen.length) this.seen = ((n) => (n.set(this.seen), n))(new Int32Array(2 * i + 2));
+    const [p, q] = a.x <= b.x ? [a, b] : [b, a];
+    const slope = q.x > p.x ? (q.y - p.y) / (q.x - p.x) : 0;
+    const last = Math.floor(q.x / size);
+    for (let x = Math.floor(p.x / size); x <= last; x++) {
+      // 그 세로줄 안에서 지나는 높이
+      const [y0, y1] = q.x > p.x ? [Math.max(p.x, x * size), Math.min(q.x, (x + 1) * size)].map((u) => p.y + (u - p.x) * slope) : [p.y, q.y];
+      const top = Math.floor((Math.max(y0!, y1!) + 1e-3) / size);
+      for (let y = Math.floor((Math.min(y0!, y1!) - 1e-3) / size); y <= top; y++) {
+        const k = Cells.key(x, y);
+        const had = this.map.get(k);
+        if (!had) this.map.set(k, [i]);
+        else if (had.at(-1) !== i) had.push(i);
+      }
+    }
+  }
+  /** 점들을 두른 네모에 */
+  over(pts: readonly Vec2[]): number[] {
+    const [x0, y0, x1, y1] = around(pts);
+    return this.near(x0, y0, x1, y1);
+  }
+  /** 네모(12 mm 넓힌)에 닿을 수 있는 것들. 하나씩 한 번 */
+  near(x0: number, y0: number, x1: number, y1: number): number[] {
+    const { size, seen } = this;
+    const now = ++this.turn;
+    const out: number[] = [];
+    for (let x = Math.floor((x0 - NEAR) / size); x <= Math.floor((x1 + NEAR) / size); x++)
+      for (let y = Math.floor((y0 - NEAR) / size); y <= Math.floor((y1 + NEAR) / size); y++)
+        for (const i of this.map.get(Cells.key(x, y)) ?? []) if (seen[i] !== now) (seen[i] = now, out.push(i));
+    return out;
+  }
+}
+
+export function findStalls(list: readonly In[]): FoundStalls {
+  const lines = joined(list);
+  const cells = new Cells(1500);
+  lines.forEach((l, i) => cells.put(i, at(l, l.s0), at(l, l.s1)));
+  // --- 끊어 볼 자리: 다른 선이 닿거나 지나는 데 ----------------------------------------------
+  lines.forEach((l, i) => {
+    if (l.s1 - l.s0 < SHORT) return;
+    for (const j of cells.over([at(l, l.s0), at(l, l.s1)])) {
+      const m = lines[j]!;
+      const d = cross(l.u, m.u);
+      if (j === i || Math.abs(d) < 0.17) continue;
+      const w = { x: m.o.x - l.o.x, y: m.o.y - l.o.y };
+      const [s, t] = [cross(w, m.u) / d, cross(w, l.u) / d];
+      if (s > l.s0 - NEAR && s < l.s1 + NEAR && t > m.s0 - NEAR && t < m.s1 + NEAR) l.cuts.push(s);
+    }
+    l.cuts = l.cuts.sort((a, b) => a - b).filter((s, k, all) => !k || s - all[k - 1]! > 5);
+  });
+
+  // --- 가름선: 줄의 선에 한 끝이 닿은 것 -------------------------------------------------------
+  /** 줄의 선마다: 닿은 자리, 어느 쪽으로 뻗는지, 맞은편 끝 */
+  interface Rib {
+    s: number;
+    side: 1 | -1;
+    p: Vec2;
+    q: Vec2;
+    long: number;
+    /** 줄의 선과 이루는 방향 */
+    f: Vec2;
+    line: number;
+  }
+  const ribs = new Map<number, Rib[]>();
+  lines.forEach((l, i) => {
+    if (l.s1 - l.s0 < SHORT) return;
+    for (let a = 0; a < l.cuts.length; a++)
+      for (let b = a + 1; b < l.cuts.length && l.cuts[b]! - l.cuts[a]! <= LONG; b++) {
+        const long = l.cuts[b]! - l.cuts[a]!;
+        if (long < SHORT) continue;
+        for (const [s, t] of [[l.cuts[a]!, l.cuts[b]!], [l.cuts[b]!, l.cuts[a]!]] as const) {
+          const [p, q] = [at(l, s), at(l, t)];
+          for (const j of cells.near(p.x, p.y, p.x, p.y)) {
+            const m = lines[j]!;
+            if (j === i || m.s1 - m.s0 < THIN || Math.abs(cross(l.u, m.u)) < 0.3) continue;
+            const w = { x: p.x - m.o.x, y: p.y - m.o.y };
+            if (Math.abs(cross(m.u, w)) > NEAR) continue;
+            const pos = dot(m.u, w);
+            if (pos < m.s0 - NEAR || pos > m.s1 + NEAR) continue;
+            const f = { x: (q.x - p.x) / long, y: (q.y - p.y) / long };
+            ((o) => (o ? void o.push({ s: pos, side: cross(m.u, f) > 0 ? 1 : -1, p, q, long, f, line: i }) : void ribs.set(j, [{ s: pos, side: cross(m.u, f) > 0 ? 1 : -1, p, q, long, f, line: i }])))(ribs.get(j));
+          }
+        }
+      }
+  });
+
+  // --- 이웃한 둘 ----------------------------------------------------------------------------
+  const made: (Drawn & { size: number; bad: 'split' | 'hatch' | null; kind: 'stall' | 'wall' | 'rest' })[] = [];
+  const judge = (q: Drawn['q'], w: number, long: number): 'split' | 'hatch' | null => {
+    const e = { x: (q[1].x - q[0].x) / far(q[0], q[1]), y: (q[1].y - q[0].y) / far(q[0], q[1]) };
+    const f = { x: (q[3].x - q[0].x) / long, y: (q[3].y - q[0].y) / long };
+    const area = cross(e, f);
+    const along = far(q[0], q[1]);
+    let hatch = false;
+    for (const i of cells.over(q)) {
+      const l = lines[i]!;
+      if (Math.abs(cross(l.u, f)) < 0.17) continue;
+      // 네모의 좌표로: 폭 쪽 0 ~ 1, 길이 쪽 0 ~ 1
+      const to = (p: Vec2): Vec2 => ((d) => ({ x: cross(d, f) / area / along, y: cross(e, d) / area / long }))({ x: p.x - q[0].x, y: p.y - q[0].y });
+      const [a, b] = [to(at(l, l.s0)), to(at(l, l.s1))];
+      let [t0, t1] = [0, 1];
+      for (const [p, d, lo, hi] of [[a.x, b.x - a.x, 0.03, 0.97], [a.y, b.y - a.y, 0.03, 0.97]] as const) {
+        if (Math.abs(d) < 1e-9) {
+          if (p < lo || p > hi) t1 = -1;
+          continue;
+        }
+        const [m, n] = [(lo - p) / d, (hi - p) / d];
+        [t0, t1] = [Math.max(t0, Math.min(m, n)), Math.min(t1, Math.max(m, n))];
+      }
+      if (t1 <= t0) continue;
+      const own = (t1 - t0) * (l.s1 - l.s0);
+      const mid = a.y + (b.y - a.y) * ((t0 + t1) / 2);
+      if (Math.abs(cross(l.u, e)) < 0.17) {
+        if (own > 0.85 * along && mid > 0.24 && mid < 0.76) return 'split';
+      } else if (own > 0.8 * w) hatch = true;
+    }
+    return hatch ? 'hatch' : null;
+  };
+  for (const [j, all] of ribs) {
+    const m = lines[j]!;
+    const groups = new Map<string, Rib[]>();
+    for (const r of all) {
+      const t = Math.round(Math.atan2(cross(m.u, r.f), dot(m.u, r.f)) / 0.01);
+      const k = `${r.side}|${t}|${Math.round(r.long / 40)}`;
+      // 금에 걸친 것은 이웃 묶음과 함께
+      const had = [k, ...[-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => `${r.side}|${t + a}|${Math.round(r.long / 40) + b}`))].find((x) => groups.get(x)?.some((o) => Math.abs(o.long - r.long) <= 20 && Math.abs(cross(o.f, r.f)) < 0.006));
+      ((l) => (l ? void l.push(r) : void groups.set(k, [r])))(groups.get(had ?? k));
+    }
+    for (const g of groups.values()) {
+      g.sort((a, b) => a.s - b.s);
+      // 한 자리에 여럿이면(곁을 스친 딴 선이 한 번 더 끊은 것) 이웃들과 길이가 가장 가까운 것
+      const common = [...g].sort((a, b) => a.long - b.long)[g.length >> 1]!.long;
+      const own: Rib[] = [];
+      g.forEach((r, i) => {
+        if (!i || r.s - g[i - 1]!.s > 5) own.push(r);
+        else if (Math.abs(r.long - common) < Math.abs(own.at(-1)!.long - common)) own[own.length - 1] = r;
+      });
+      const wide = (a: Rib, b: { s: number }): number => Math.abs((b.s - a.s) * cross(m.u, a.f));
+      const widths: number[] = [];
+      const put = (a: Rib, p2: Vec2, q2: Vec2, w: number, on: Iterable<string>, kind: 'stall' | 'wall' | 'rest', size: number): void => {
+        const q: Drawn['q'] = [a.p, p2, q2, a.q];
+        made.push({ q, w, l: a.long, on: [...on], size, bad: judge(q, w, a.long), kind });
+      };
+      for (let i = 1; i < own.length; i++) {
+        const [a, b] = [own[i - 1]!, own[i]!];
+        const w = wide(a, b);
+        if (w < THIN || w > WIDE) continue;
+        widths.push(w);
+        put(a, b.p, b.q, w, new Set([...lines[a.line]!.on, ...lines[b.line]!.on]), 'stall', own.length);
+      }
+      if (!widths.length) continue;
+      const usual = [...widths].sort((a, b) => a - b)[widths.length >> 1]!;
+      // 줄의 두 끝에서 벽까지
+      for (const [a, way] of [[own[0]!, -1], [own.at(-1)!, 1]] as const) {
+        let best: { w: number; p: Vec2; q: Vec2; on: Set<string> } | null = null;
+        for (const i of cells.over([a.p, a.q, { x: a.p.x + way * m.u.x * WIDE, y: a.p.y + way * m.u.y * WIDE }])) {
+          const l = lines[i]!;
+          if (i === a.line || l.s1 - l.s0 < 0.95 * a.long || Math.abs(cross(l.u, a.f)) > 0.006) continue;
+          // 줄의 선을 그 벽까지 이은 자리
+          const d = cross(m.u, l.u);
+          const s = cross({ x: l.o.x - m.o.x, y: l.o.y - m.o.y }, l.u) / d;
+          const w = Math.abs((s - a.s) * cross(m.u, a.f));
+          if ((s - a.s) * way <= 0 || w < THIN || w > WIDE || s < m.s0 - NEAR || s > m.s1 + NEAR) continue;
+          const p = at(m, s);
+          const q = { x: p.x + a.f.x * a.long, y: p.y + a.f.y * a.long };
+          const [t0, t1] = [dot(l.u, p), dot(l.u, q)].sort((x, y) => x - y) as [number, number];
+          if (l.s0 > t0 + 0.05 * a.long || l.s1 < t1 - 0.05 * a.long) continue;
+          if (!best || w < best.w) best = { w, p, q, on: l.on };
+        }
+        if (best) put(a, best.p, best.q, best.w, new Set([...lines[a.line]!.on]), Math.abs(best.w - usual) <= 0.02 * usual ? 'wall' : 'rest', own.length);
+      }
+    }
+  }
+
+  // --- 겹친 것은 하나로 -------------------------------------------------------------------------
+  // 벽보다 가름선인 것, 가름선이 셋 넘게 이어진 줄의 것, 넓은 것(안에 그린 차의 겉선은 더 작다), 길쭉한 것(비스듬한 줄은 줄의 선을 가름선으로 보아도 네모가 된다)의 차례로 믿는다
+  const rank = { stall: 0, wall: 1, rest: 2 };
+  made.sort((a, b) => rank[a.kind] - rank[b.kind] || +!!a.bad - +!!b.bad || Math.min(b.size, 3) - Math.min(a.size, 3) || b.w * b.l - a.w * a.l);
+  const out: FoundStalls = { stalls: [], hatched: [], rest: [] };
+  const placed = new Cells(3000);
+  const kept: Drawn[] = [];
+  /** 넓이가 같은데 더 길쭉한 것 */
+  const slimmer = (a: Drawn, b: Drawn): boolean => Math.abs(a.w * a.l - b.w * b.l) < 0.01 * b.w * b.l && a.l / a.w > 1.01 * (b.l / b.w);
+  const mid = (d: Drawn): Vec2 => ({ x: (d.q[0].x + d.q[2].x) / 2, y: (d.q[0].y + d.q[2].y) / 2 });
+  const kinds: { bad: 'hatch' | null; kind: 'stall' | 'wall' | 'rest'; size: number }[] = [];
+  for (const { size, bad, kind, ...d } of made) {
+    if (bad === 'split') continue;
+    const c = mid(d);
+    const reach = 0.5 * LONG;
+    const hits = placed.near(c.x - reach, c.y - reach, c.x + reach, c.y + reach).filter((i) => ((o) => far(mid(o), c) < 0.45 * Math.min(o.w, d.w) || inQuad(o.q, c) || inQuad(d.q, mid(o)))(kept[i]!));
+    if (hits.length) {
+      const [i] = hits;
+      if ((hits.length === 1 && kinds[i!]!.kind === kind && Math.min(kinds[i!]!.size, 3) === Math.min(size, 3) && slimmer(d, kept[i!]!)) || (hits.length === 1 && kind !== 'stall' && kinds[i!]!.size === 2 && kept[i!]!.w * kept[i!]!.l < 0.85 * d.w * d.l)) [kept[i!], kinds[i!]] = [d, { bad, kind, size }];
+      continue;
+    }
+    placed.put(kept.push(d) - 1, c, c);
+    kinds.push({ bad, kind, size });
+  }
+  /** 그만큼 옮긴 데에 같은 크기의 이웃이 있는지 */
+  const has = (d: Drawn, k: 1 | 3): boolean => {
+    const [c, v] = [mid(d), { x: d.q[k].x - d.q[0].x, y: d.q[k].y - d.q[0].y }];
+    return [1, -1].some((s) => placed.near(c.x + s * v.x - WIDE, c.y + s * v.y - WIDE, c.x + s * v.x + WIDE, c.y + s * v.y + WIDE).some((i) => far(mid(kept[i]!), { x: c.x + s * v.x, y: c.y + s * v.y }) < 0.25 * d.w));
+  };
+  kept.forEach((d, i) => {
+    const { bad, kind, size } = kinds[i]!;
+    if (size === 2 && !has(d, 1) && has(d, 3)) d.flat = true;
+    if (bad) out.hatched.push(d);
+    else if (kind === 'rest') out.rest.push(d);
+    else out.stalls.push(kind === 'wall' ? { ...d, wall: true } : d);
+  });
+  return out;
+}
+/** 볼록한 네모 안인지 */
+export function inQuad(q: readonly Vec2[], p: Vec2): boolean {
+  let sign = 0;
+  for (let i = 0; i < q.length; i++) {
+    const [a, b] = [q[i]!, q[(i + 1) % q.length]!];
+    const v = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (!v) continue;
+    if (sign && Math.sign(v) !== sign) return false;
+    sign = Math.sign(v);
+  }
+  return true;
+}

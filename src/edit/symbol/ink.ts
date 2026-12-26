@@ -26,7 +26,8 @@ export type Mark = Base &
         n?: number;
         tops?: readonly string[];
       }
-    | { k: 't'; c: Vec2; h: number; text: string }
+    /** dir = 읽는 방향(라디안). 모르면 없다(810차) */
+    | { k: 't'; c: Vec2; h: number; text: string; dir?: number }
     /** 채운 자리의 고리. pat = 무늬의 이름 */
     | { k: 'f'; c: Vec2; area: number; ring: readonly Vec2[]; pat: string }
   );

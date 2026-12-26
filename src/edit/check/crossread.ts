@@ -2,7 +2,8 @@
  * 도면끼리 맞는지 보려고 도면 하나에서 읽는 것(여러 도면 점검 CHECKSET — 809차): 꼴 안에 적은 부호와 참조 기호, 부호나 도면 번호의 열이 있는 표, 상세의 제목. 워커에서 돌고 고치지 않는다.
  * 무엇이 어긋나는지는 app/crosscheck.ts가 여러 도면의 것을 모아 정한다. AutoCAD에 같은 기능이 없어 모두 정한 것이다.
  *  - 부호: 닫힌 꼴(동그라미 · 타원 · 세모부터 열두모까지)의 안에 적은 짧은 글, 또는 글자와 수로 된 홑글. 블록과 풀린 것이 같다. 꼴 하나에 글이 둘이면 위에서 아래로 두 칸이다(번호와 종류, 번호와 도면)
- *  - 표: 머리글로 안다. 표 객체와 선으로 그린 표가 같다. 머리글이 위에 있는 표와 왼쪽에 있는 표(부호마다 세로로 적은 창호표)를 읽는다. 선이 없는 표는 읽지 못한다
+ *  - 표: 머리글로 안다. 표 객체와 선으로 그린 표가 같다. 머리글이 위에 있는 표와 왼쪽에 있는 표(부호마다 세로로 적은 창호표)를 읽는다. 선이 없는 표(810차)는 머리글이 위에 있는 것만 — opentable.ts
+ *  - 다중 삽입 안의 부호는 칸마다 하나다(810차)
  *  - 표의 칸과 범례 안의 부호는 그렇다고 표시한다: 센 것에 넣지 않는다
  *  - 모형의 것은 그것을 보이는 배치들의 것이다. 테두리가 여럿인 모형은 테두리마다 한 장이다
  * 일의 양: 객체를 몇 번 훑고, 글마다 그 곁의 꼴만, 표의 칸마다 그 줄에 걸친 선만 본다
@@ -25,6 +26,7 @@ import { isLayoutBlock } from '../session';
 import { chordRuns } from '../symbol/chords';
 import { insideViewport, modelToPaper, vpScale } from '../viewtools/vpsync';
 import { type HeadRole, headRole, markKey } from './crosswords';
+import { openTable } from './opentable';
 
 /** 도면 한 장: 배치 하나나, 모형의 테두리 하나나, 모형 전체 */
 export interface SheetFact {
@@ -249,6 +251,20 @@ function looseRing(p: Vec2, reach: number, segs: Float64Array, tree: BoxTree): {
   const at = (i: number): [Vec2, Vec2] => [{ x: segs[i * 4]!, y: segs[i * 4 + 1]! }, { x: segs[i * 4 + 2]!, y: segs[i * 4 + 3]! }];
   // 꼴을 지나가는 벽과 축은 꼴의 변보다 길다
   const near = climb(tree, (x0, y0, x1, y1) => x0 <= p.x + reach && x1 >= p.x - reach && y0 <= p.y + reach && y1 >= p.y - reach, Infinity)!.filter((i) => dist(...at(i)) < 2 * reach);
+  const got = seenRing(p, reach, near, at);
+  if (got || near.length < 4) return got;
+  // 지시선이나 단면선의 끝이 귀를 살짝 뚫고 들어온 것: 끝이 글을 향하고 다른 선에 닿은 선을 빼고 한 번 더 본다(810차)
+  const tol = 0.05 * reach;
+  const tail = (i: number): boolean => {
+    const [a, b] = at(i);
+    const [tip, far] = dist(a, p) <= dist(b, p) ? [a, b] : [b, a];
+    if (dist(far, p) < reach || (far.x - tip.x) * (p.x - tip.x) + (far.y - tip.y) * (p.y - tip.y) > 0) return false;
+    return near.some((j) => j !== i && at(j).some((q) => dist(q, tip) <= tol));
+  };
+  const rest = near.filter((i) => !tail(i));
+  return rest.length < near.length ? seenRing(p, reach, rest, at) : null;
+}
+function seenRing(p: Vec2, reach: number, near: readonly number[], at: (i: number) => [Vec2, Vec2]): { lines: number[]; pts: Vec2[] } | null {
   if (near.length < 3) return null;
   const tol = 0.03 * reach;
   const seen: number[] = [];
@@ -318,7 +334,7 @@ export function readCross(doc: CadDocument, rows: readonly TitleRow[]): CrossFac
   const uses = new Map<string, number>();
   for (const space of [...doc.blocks.keys()].filter(isLayoutBlock)) {
     if (space !== MODEL_SPACE && !layoutSheet.has(space)) continue;
-    const ink = new SheetInk(doc, space, uses);
+    const ink = new SheetInk(doc, space, uses, true);
     if (ink.words.length) readSpace(doc, space, ink, sheetsOf, out);
   }
   return out;
@@ -498,13 +514,33 @@ function tablesIn(words: readonly Word[], segs: Float64Array): { list: Read[]; h
       seats.sort((a, b) => (Math.abs(a.m.y - b.m.y) > 0.5 * Math.min(a.s.w.h, b.s.w.h) ? b.m.y - a.m.y : a.m.x - b.m.x));
       return { text: seats.map(({ s }) => s.w.text.trim()).join(' '), seats: seats.map(({ s }) => s) };
     };
+    const above = (rect: Rect, h: number): string => plane.within([rect[0] - h, rect[3], rect[2] + h, rect[3] + 6 * h]).filter((s) => s.q === 0).sort((a, b) => b.w.h - a.w.h || a.y - b.y)[0]?.w.text.trim() ?? '';
+    /** 선이 없는 표 */
+    const open = (seat: Plane['sets'][number]): void => {
+      const t = openTable(plane, seat);
+      if (!t) return;
+      const cell = (seats: Plane['sets']): CellFact | null => {
+        if (!seats.length) return null;
+        const box = seats.map((s) => wordBox(s.w)).reduce((m, b) => ({ minX: Math.min(m.minX, b.minX), minY: Math.min(m.minY, b.minY), maxX: Math.max(m.maxX, b.maxX), maxY: Math.max(m.maxY, b.maxY) }));
+        const text = seats.reduce((out, s, i) => (i ? `${out}${Math.abs(seats[i - 1]!.y - s.y) > 0.75 * s.w.h ? '\n' : ' '}` : '') + s.w.text.trim(), '');
+        return { text, ...(seats.length === 1 && !seats[0]!.w.text.includes('\n') ? { at: seats[0]!.w.at } : {}), box };
+      };
+      done.push(t.rect);
+      planes.push(plane);
+      list.push({ name: above(t.rect, seat.w.h), heads: t.heads, rows: t.rows.map((r) => r.map(cell)), box: plane.world(t.rect), tops: [...new Set(t.rows.flat(2).map((s) => s.w.top))], turn, rect: t.rect });
+    };
+    const keyRole = (r: HeadRole | null): boolean => r === 'mark' || r === 'number' || r === 'no';
     for (const seat of plane.sets) {
       if (seat.q !== 0 || !heads.includes(seat.w)) continue;
       const { h } = seat.w;
       if (done.some((r) => seat.x > r[0] && seat.x < r[2] && seat.y > r[1] && seat.y < r[3])) continue;
       const at = plane.cellAt(seat.x, seat.y, h);
-      const role = at && headRole(textOf(at).text);
-      if (!at || (role !== 'mark' && role !== 'number' && role !== 'no')) continue;
+      // 글 하나를 두른 칸이 없으면 선이 없는 표일 수 있다(810차)
+      if (!at || textOf(at).seats.some((o) => o !== seat && Math.abs(o.y - seat.y) < 0.75 * h && headRole(o.w.text))) {
+        if (keyRole(headRole(seat.w.text))) open(seat);
+        continue;
+      }
+      if (!keyRole(headRole(textOf(at).text))) continue;
       const step = (c: Rect, dir: number): Rect | null => plane.beside(c, dir, h);
       /** 머리글의 칸들: 가로(axis 0)나 세로(axis 1)로 이어진 것 */
       const along = (axis: 0 | 1): Rect[] => {
@@ -576,12 +612,11 @@ function tablesIn(words: readonly Word[], segs: Float64Array): { list: Read[]; h
       const rect = all.reduce<Rect>((m, c) => [Math.min(m[0], c[0]), Math.min(m[1], c[1]), Math.max(m[2], c[2]), Math.max(m[3], c[3])], [Infinity, Infinity, -Infinity, -Infinity]);
       // 두 층 머리글의 아래 층은 줄이 아니다
       const body = deep ? rows.filter((r) => !split.some((s) => s.box[1] < at[1] - near * h && Math.abs((r[1] + r[3]) / 2 - (s.box[1] + s.box[3]) / 2) < near * h)) : rows;
-      // 제목: 바로 위에 적은 가장 큰 글
-      const above = plane.within([rect[0] - h, rect[3], rect[2] + h, rect[3] + 6 * h]).filter((s) => s.q === 0).sort((a, b) => b.w.h - a.w.h || a.y - b.y)[0];
       done.push(rect);
       planes.push(plane);
       const tops = [...new Set(plane.within(rect).map((s) => s.w.top))];
-      list.push({ name: above?.w.text.trim() ?? '', heads: split.map((s) => ({ text: s.text.replace(/\n/g, ' '), role: headRole(s.text) })), rows: body.map((r) => split.map((s) => (s.box === at ? pick(r, at) : pick(r, s.box)))), box: boxed(rect), tops, turn, rect });
+      // 제목: 바로 위에 적은 가장 큰 글
+      list.push({ name: above(rect, h), heads: split.map((s) => ({ text: s.text.replace(/\n/g, ' '), role: headRole(s.text) })), rows: body.map((r) => split.map((s) => (s.box === at ? pick(r, at) : pick(r, s.box)))), box: boxed(rect), tops, turn, rect });
     }
   }
   return {
