@@ -172,6 +172,12 @@ function sheetOf(places: (string | { text: string; hold: 'field' })[]): WordSet 
   return set;
 }
 
+it('용어집에 띄어쓰기나 부호만 다른 원문이 있으면 그 짝으로 채우고 따로 답한다. 옮긴 글이 갈리면 채우지 않는다(809차)', () => {
+  const set = sheetOf(['철근콘크리트', '방수 2 겹', '도 면 명', '욕실']);
+  const { filled, loose } = set.fill([['철근 콘크리트', 'RC'], ['방수(2겹)', '2-PLY'], ['방수 2겹', '2 LAYERS'], ['도면명', 'TITLE'], ['욕실', 'BATH']]);
+  expect([filled, loose.map((r) => r.key), set.pairs()]).toEqual([3, ['철근콘크리트', '도 면 명'], [['철근콘크리트', 'RC'], ['도 면 명', 'TITLE'], ['욕실', 'BATH']]]);
+});
+
 it('스프레드시트가 꼴을 바꾼 원문은 바뀐 것이 아니라 그 줄이고, 날짜가 된 옮긴 글은 넣지 않으며, 필드의 글은 옮길 줄로 내지 않는다(807차)', () => {
   const set = sheetOf(['0012', '1/50', '3-4호실', '현관', { text: '홍길동 설계', hold: 'field' }, { text: '현관', hold: 'field' }]);
   const out = set.table(ko, () => '');

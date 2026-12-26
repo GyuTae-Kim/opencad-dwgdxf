@@ -4,6 +4,7 @@
  *  - 무엇이 잘못인지 단정하지 않는다: 이 도면의 값과, 견준 값(실제 길이 · 다른 도면의 값 · 뷰포트의 축척)을 함께 적는다
  *  - 고른 것만 고친다(799차): 무엇을 고칠 수 있고 어떻게 바뀌는지는 checkfix.ts가 답한다. 여러 도면은 새 파일로, 열린 도면은 그 편집에 한다. 고친 도면은 다시 점검해 남은 것을 보인다
  *  - 「그대로 두기」로 한 것은 접어 둔다. 파일의 지문과 찾은 것의 내용으로 기억해, 그 객체가 바뀌면 다시 나온다
+ *  - 도면끼리 견주는 것(부호와 일람표 · 참조 기호 · 도면 목록 — 809차)은 crosscheck.ts가 한다
  *  - 한 번에 한 도면만 읽는다. 읽지 못한 도면은 까닭을 적고 다음으로 간다
  *
  * AutoCAD의 Batch Standards Checker는 이름 있는 객체를 표준 파일과 견주고 보고서를 낸다(도움말을 읽음). 표준에 없는 도면층은 그것과 같은 뜻이고, 나머지와 아래는 정한 것이다.
@@ -12,7 +13,7 @@ import type { AnnoFact, DimFact, DrawingFacts, PaperFact, Spot, TitleFact, TwinF
 import type { ExtractResult } from '../edit/extract';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import { DRAWN } from '../edit/batch/job';
-import { NUMBERS, SCALES, guess, scaleText, scalesIn } from '../edit/batch/titletags';
+import { NAMES, NUMBERS, REVS, SCALES, bareTag, guess, scaleText, scalesIn } from '../edit/batch/titletags';
 import type { DrawingEdits, Refusal } from '../edit/batch/job';
 import { type FixLine, type LayerLook, idleJob } from '../edit/check/looks';
 import type { BatchReport, WriteWarning } from '../worker/protocol';
@@ -23,11 +24,18 @@ import { type BatchFile, unread } from './batchrun';
 import { jobOf } from './checkfix';
 import type { Word } from './changewords';
 import { type EngineClient, EngineError } from './engine';
+import { CROSS_NOTES, CROSS_SAYS, type CrossFound, type CrossKind, type CrossPlace, type CrossSay, type CrossView, crossCheck, noPick } from './crosscheck';
+import { baseName } from './export';
 import { nameOrder } from './nameorder';
 import { SeeThrough } from './throughrefs';
 
 /** 갈래의 차례가 번호의 차례다 */
 export const CHECKS = {
+  tag: '평면의 부호와 일람표가 다름',
+  call: '참조 기호가 가리키는 도면이나 상세가 없음',
+  lone: '가리키는 기호가 없는 상세',
+  index: '도면 목록과 표제란이 다름',
+  vague: '읽지 못한 부호와 개수',
   dim: '치수의 글이 실제와 다름',
   lfac: '뷰포트의 축척에 맞지 않는 배치 치수',
   late: '도면을 고친 뒤 맞추지 않은 점 번호와 좌표표',
@@ -53,7 +61,7 @@ export const CHECK_ORDER = Object.keys(CHECKS) as CheckKind[];
 /** 표제란의 칸에서 고칠 수 있는 갈래 */
 export const TITLE_KINDS: ReadonlySet<CheckKind> = new Set(['number', 'blank', 'odd', 'scale']);
 /** 도면에 자리가 있어 그림에 번호를 놓는 갈래 */
-export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'lfac', 'late', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
+export const MARKED: ReadonlySet<CheckKind> = new Set(['tag', 'call', 'lone', 'index', 'vague', 'dim', 'lfac', 'late', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
 
 export interface CheckFile {
   readonly id: number;
@@ -99,6 +107,11 @@ export interface Finding {
   whole?: number;
   /** 이 찾은 것의 표시: 갈래 · 객체 · 값이 같으면 같다. 고른 것과 그대로 두기로 한 것을 이것으로 기억한다 */
   mark: string;
+  /** 도면끼리 견준 것(809차): 말하는 글과 그 값, 함께 볼 다른 도면의 자리, 고르면 바꿀 글 */
+  say?: CrossSay;
+  args?: string[];
+  places?: CrossPlace<CheckFile>[];
+  put?: { at: string; value: string };
   /** 읽은 것 그대로: 고칠 수 있는지를 정하는 데 쓴다 */
   src?: DimFact | PaperFact | TwinFact | ViewFact | AnnoFact;
 }
@@ -260,6 +273,9 @@ export class CheckSet {
   standard: { name: string; names: string[]; layers: Set<string>; looks: LayerLook[] } | null = null;
   /** 고칠 때 고른 것(799차): 표준에 없는 도면층마다 옮길 층 · 도면층 0과 Defpoints의 것을 옮길 층 · 글꼴마다 바꿀 글꼴 */
   readonly to = { layers: new Map<string, string>(), zero: '', defp: '', fonts: new Map<string, string>() };
+  /** 부호와 일람표를 견줄 때 고른 것(809차)과, 창에 보일 것 */
+  readonly pick = noPick();
+  cross: CrossView<CheckFile> = { tables: [], shapes: [], sheets: [], notes: new Map() };
   /** 고칠 것으로 고른 찾은 것(도면 번호와 표시) */
   readonly chosen = new Set<string>();
   /** 잠긴 도면층의 것도 고친다 */
@@ -309,6 +325,7 @@ export class CheckSet {
     this.rest.clear();
     this.chosen.clear();
     [this.block, this.numberTag, this.scaleTag] = ['', '', ''];
+    for (const m of [this.pick.tables, this.pick.shapes, this.pick.sheets]) m.clear();
     this.gather();
   }
 
@@ -531,6 +548,7 @@ export class CheckSet {
       out.push(f);
     };
     this.titleFindings(put);
+    this.crossFindings(done, put);
     const have = new Set([...this.rest, ...this.files.map((f) => f.file.name.toLowerCase())]);
     for (const file of done) {
       const x = file.facts!;
@@ -585,6 +603,28 @@ export class CheckSet {
         count.set(f.file, f.no);
       }
     return sorted;
+  }
+
+  /** 도면끼리 맞는지(809차): 부호와 일람표, 참조 기호, 도면 목록 */
+  private crossFindings(done: readonly CheckFile[], put: (kind: CheckKind, file: CheckFile | null, spot: Spot | null, more: Partial<Finding>) => void): void {
+    const { number } = this.roles();
+    const tags = this.tags();
+    const [names, rev] = [tags.filter((t) => NAMES.some((r) => r.test(bareTag(t)))), guess(tags, REVS)];
+    const files = done.map((file) => ({
+      file,
+      facts: file.facts!.cross,
+      stem: baseName(file.file.name),
+      titles: this.lines.flatMap(({ file: f, title: { row, spot } }) => {
+        if (f !== file) return [];
+        const value = (c: TitleCell | undefined): string => ((v) => (HOLLOW.test(v) ? '' : v))(same(c?.value ?? ''));
+        // 두 칸에 나눠 적은 이름은 이은 것까지
+        const each = row.cells.filter((c) => !c.hidden && (names.includes(c.tag) || (row.drawn && c.role === 'name'))).map(value).filter(Boolean);
+        return [{ handle: row.handle, number: value(number ? cellFor(row, number, 'number') : undefined), names: each.length > 1 ? [each.join(' '), ...each] : each, rev: value(rev || row.drawn ? cellFor(row, rev, 'rev') : undefined), spot }];
+      }),
+    }));
+    const { found, view } = crossCheck<CheckFile>(files, this.pick);
+    this.cross = view;
+    for (const { kind, file, spot, ...x } of found as (CrossFound<CheckFile> & { kind: CrossKind })[]) put(kind, file, spot, { ...x, name: x.args[0] ?? '' });
   }
 
   /** 단위: 셋 가운데 둘이 넘게 같은 단위일 때, 다른 단위를 적었거나 적지 않은 도면 */
@@ -666,6 +706,12 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
   const n = String(f.n);
   const inBlock = f.spot?.block ? ` · ${word('블록')} ${f.spot.block}` : '';
   switch (kind) {
+    case 'tag':
+    case 'call':
+    case 'lone':
+    case 'index':
+    case 'vague':
+      return fill(CROSS_SAYS[f.say!], ...f.args!);
     case 'dim':
       return fill('실제 {0}, 적힌 글 {1}', other, mine) + inBlock;
     case 'lfac':
@@ -707,13 +753,14 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
 }
 
 /** 보지 못했거나 견주지 못한 것 */
-export function notesOf(f: CheckFile, word: Word, fill: Fill, kept = 0): string[] {
+export function notesOf(f: CheckFile, word: Word, fill: Fill, kept = 0, set?: CheckSet): string[] {
   const x = f.facts;
   if (!x) return [];
   const xrefs = x.refs.filter((r) => r.kind === 'xref').length;
   const blind = x.views.filter((v) => v.empty === null).length;
   return [
     ...(kept ? [fill('그대로 두기로 한 것 {0}개', String(kept))] : []),
+    ...(set?.cross.notes.get(f) ?? []).map(({ say, args }) => fill(CROSS_NOTES[say], ...args)),
     ...(x.typed ? [fill('글을 손으로 적은 치수 {0}개', String(x.typed)) + (x.mute ? ` · ${fill('수가 없어 비교하지 못한 것 {0}개', String(x.mute))}` : '')] : []),
     ...(x.hidden ? [fill('끄거나 동결한 도면층의 객체 {0}개는 보지 않음', String(x.hidden))] : []),
     ...(xrefs ? [word('외부 참조 안은 그 파일을 넣어야 봄')] : []),
@@ -736,7 +783,7 @@ export function findingSheet(set: CheckSet, word: Word, fill: Fill): ExtractResu
         findingText(f, word, fill),
         f.kind === 'ref' ? '' : f.kind === 'unit' ? unitText(f.mine, word) : f.mine,
         f.kind === 'unit' ? unitText(f.other, word) : f.other,
-        ['late', 'outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
+        ['tag', 'call', 'index', 'late', 'outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
         // 앞의 작은따옴표는 스프레드시트가 수로 바꾸지 않게 하는 것(표제란 표와 같다)
         f.spot?.handles.length ? `'${f.spot.handles.join(' ')}` : '',
       ]),

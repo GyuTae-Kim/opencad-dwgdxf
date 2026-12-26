@@ -7,15 +7,19 @@
  *  - 보이는 것만 본다. 범례 안의 것은 보기라 세지 않는다. 블록과 이은 외부 참조 안의 것은 센다
  *  - 기호는 모양과 이름으로 이 브라우저에 간직해 다른 도면에서도 찾는다. 크기는 mm로 적어 도면의 단위가 달라도 같다
  *  - 비슷한 것을 세기로 하거나 찾은 것을 빼면 그 자리로 기억한다. 도면은 표를 넣거나 블록으로 바꿀 때만 바뀐다
+ *  - 방: 두른 구역, 없으면 이 창에서 연 방 면적표의 방, 그것도 없으면 벽을 읽어 짐작한 방(planrooms.ts — 809차)
+ *  - 잘게 나눈 폴리선으로 그린 동그라미와 호는 동그라미와 호다(edit/symbol/chords.ts — 809차)
  */
-import type { Vec2 } from '../core/model';
+import type { CadDocument, Vec2 } from '../core/model';
 import { MODEL_SPACE } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import type { ExtractResult } from '../edit/extract';
 import { legendsIn } from '../edit/legend';
+import { isLayoutBlock } from '../edit/session';
 import type { Ink } from '../edit/plandim/axes';
 import { type FindOpt, FIRST_FIND, type Finder, type Hit, type Symbol, WHYS, type Why, finderIn, finderOf, findSymbols, placer, symbolOf } from '../edit/symbol/find';
-import { type Mark, TAU, far, middleOf, turn } from '../edit/symbol/ink';
+import { chordRuns } from '../edit/symbol/chords';
+import { type Mark, TAU, far, middleOf, topsOf, turn } from '../edit/symbol/ink';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type LateThing, lateLists } from './drawnlate';
@@ -24,6 +28,7 @@ import type { Rect } from './endless';
 import { fileGet, filePut } from './filekeep';
 import { uiText } from './i18n-text';
 import { inkOf } from './planink';
+import type { PlanRoomAt } from './planrooms';
 import { prefJson, prefSet } from './prefstore';
 import { openedRooms } from './roomcmd';
 import { newUid, sliced } from './roomkeep';
@@ -110,7 +115,14 @@ const moved = (marks: readonly Mark[], o: Vec2, k: number): Mark[] => {
 
 /** 평면의 선 · 호 · 글 · 채운 자리를 찾을 꼴로 */
 export function marksOf(ink: Ink): Mark[] {
-  const out: Mark[] = ink.strokes.map((s): Mark => ({ k: 'l', a: s.a, b: s.b, on: s.on ?? [], layer: s.layer, look: s.look ?? '' }));
+  const runs = chordRuns(ink.strokes);
+  const gone = new Set(runs.flatMap((r) => r.of));
+  const out: Mark[] = ink.strokes.flatMap((s, i): Mark[] => (gone.has(i) ? [] : [{ k: 'l', a: s.a, b: s.b, on: s.on ?? [], layer: s.layer, look: s.look ?? '' }]));
+  for (const { of, c, r, a0, sw } of runs) {
+    const s = ink.strokes[of[0]!]!;
+    const tops = [...new Set(of.flatMap((i) => ink.strokes[i]!.on?.[0] ?? []))];
+    out.push({ k: 'a', c, r, a0, sw, n: of.length, on: s.on ?? [], ...(tops.length > 1 ? { tops } : {}), layer: s.layer, look: s.look ?? '' });
+  }
   for (const b of ink.bends) {
     const base = { on: b.on ?? [], layer: b.layer, look: b.look ?? '' };
     const round = b.r > 0 && b.pts.every((p) => Math.abs(far(p, b.c) - b.r) <= 2e-3 * b.r);
@@ -152,6 +164,9 @@ export class SymbolCount {
   private readonly found = new Map<string, { key: string; hits: Hit[]; near: Hit[] }>();
   private readonly finders = new Map<number, Finder>();
   private legend: (h: string) => boolean = () => false;
+  private ink: Ink | null = null;
+  /** 방 면적표를 열지 않았을 때 벽을 읽어 짐작한 방과, 벽으로 본 도면층 */
+  private plan: { rooms: PlanRoomAt[]; walls: string[] } | null = null;
   private gen = -1;
   private stops = 0;
   private table: string | null = null;
@@ -199,7 +214,9 @@ export class SymbolCount {
     const legend = legendsIn(doc, tops, true);
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
     this.legend = (h) => out.has(h);
-    this.marks = marksOf(inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => e.type === 'ACAD_TABLE', true));
+    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => e.type === 'ACAD_TABLE', true);
+    this.marks = marksOf(this.ink);
+    this.plan = null;
     this.gen = st.gen;
     this.found.clear();
     this.finders.clear();
@@ -241,6 +258,8 @@ export class SymbolCount {
     } finally {
       if (live()) this.busy = null;
     }
+    await this.guessRooms();
+    if (!live()) return false;
     this.sort();
     return true;
   }
@@ -272,7 +291,7 @@ export class SymbolCount {
   async add(handles: readonly string[], name: string): Promise<{ kept: Kept; long: number; had: boolean } | null> {
     if (this.late && !this.read()) return null;
     const own = new Set(handles);
-    const list = this.marks.filter((m) => m.on.length && own.has(m.on[0]!));
+    const list = this.marks.filter((m) => topsOf(m).some((h) => own.has(h)));
     const { kept: marks, long } = withoutRuns(list);
     const sym = symbolOf(marks);
     if (!sym) return null;
@@ -285,7 +304,7 @@ export class SymbolCount {
       this.use(k.id, true);
       return { kept: k, long, had: true };
     }
-    const kept: Kept = { id: newUid(), name: this.freeName(this.nameNear(sym) || name), mm: this.mm !== null, marks: moved(marks, sym.from, this.mm ?? 1).map((m) => ({ ...m, on: [] })), opt: { ...FIRST_FIND } };
+    const kept: Kept = { id: newUid(), name: this.freeName(this.nameNear(sym) || name), mm: this.mm !== null, marks: moved(marks, sym.from, this.mm ?? 1).map((m): Mark => (m.k === 'a' ? { k: 'a', c: m.c, r: m.r, a0: m.a0, sw: m.sw, layer: m.layer, look: m.look, on: [] } : { ...m, on: [] })), opt: { ...FIRST_FIND } };
     this.all = [...this.all, kept];
     putShelf(this.all);
     this.own.use = [...this.own.use, kept.id];
@@ -384,19 +403,32 @@ export class SymbolCount {
 
   // --- 모으기 --------------------------------------------------------------------------
 
-  /** 나눌 자리들: 두른 구역이 있으면 그것, 없으면 이 창에서 연 방 면적표의 방 */
+  /** 나눌 자리들: 두른 구역이 있으면 그것, 없으면 이 창에서 연 방 면적표의 방, 그것도 없으면 벽을 읽어 짐작한 방 */
   zones(): { name: string; box: Rect; has: (p: Vec2) => boolean }[] {
     if (!this.own.room) return [];
     if (this.own.zones.length) return this.own.zones.map(({ name, rect: [x0, y0, x1, y1] }) => ({ name, box: [x0, y0, x1, y1] as Rect, has: (p) => p.x >= x0 && p.x < x1 && p.y >= y0 && p.y < y1 }));
     const l = openedRooms(this.app, this.st)?.list;
-    if (!l || l.space !== MODEL_SPACE) return [];
-    const names = l.rooms.map((r) => r.name || uiText('이름 없음'));
-    return l.rooms.flatMap((r, i) => (r.state === 'ok' ? [{ name: names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${i + 1})` : names[i]!, box: [r.box.minX, r.box.minY, r.box.maxX, r.box.maxY] as Rect, has: r.inside }] : []));
+    if (l && l.space !== MODEL_SPACE) return [];
+    const list = l ? l.rooms.map((r) => ({ name: r.name, ok: r.state === 'ok', box: [r.box.minX, r.box.minY, r.box.maxX, r.box.maxY] as Rect, has: r.inside })) : (this.plan?.rooms ?? []).map((r) => ({ ...r, ok: true }));
+    const names = list.map((r) => r.name || uiText('이름 없음'));
+    return list.flatMap(({ ok, box, has }, i) => (ok ? [{ name: names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${i + 1})` : names[i]!, box, has }] : []));
   }
   /** 도면이 바뀐 뒤의 방을 다시 잰다 */
   async rooms(): Promise<void> {
     const o = openedRooms(this.app, this.st);
     if (o && this.own.room && !this.own.zones.length) await o.rooms.fresh(o.list);
+  }
+  /** 연 방 면적표도 두른 구역도 없으면 벽을 읽어 방을 짐작한다 */
+  private async guessRooms(): Promise<void> {
+    if (!this.own.room || this.own.zones.length || this.plan || !this.ink || openedRooms(this.app, this.st)) return;
+    const { ink } = this;
+    const { planRooms } = await import('./planrooms');
+    const words = new Set(this.used().flatMap((k) => k.marks.flatMap((m) => (m.k === 't' ? [m.text.replace(/\n/g, ' ')] : []))));
+    if (ink === this.ink) this.plan = planRooms(ink, this.mm !== null, unitSettings(this.st.doc).measurement !== 0, words);
+  }
+  /** 방을 짐작했으면 벽으로 본 도면층의 이름들 */
+  get guessedWalls(): string[] {
+    return this.plan?.rooms.length && this.own.room && !this.own.zones.length && !openedRooms(this.app, this.st) ? this.plan.walls.map(this.layerName) : [];
   }
   /** 기호의 선이 가장 많이 든 자리의 이름. 벽에 붙은 기호는 가운데가 벽 속이다. 아무 데도 들지 않으면 빈 글 */
   private zoneOf(sym: Symbol, h: Hit, zones: ReturnType<SymbolCount['zones']>): string {
@@ -507,6 +539,9 @@ export function groupsOf(near: readonly Hit[]): { why: Why[]; said: string; hits
   for (const h of near) ((k) => ((g) => (g ? void g.hits.push(h) : void by.set(k, { why: h.why, said: h.said, hits: [h] })))(by.get(k)))(`${WHYS.filter((w) => h.why.includes(w)).join()}\n${h.said}`);
   return [...by.values()].sort((a, b) => b.hits.length - a.hits.length);
 }
+
+/** 골라 넣을 수 있는 블록의 이름들: 배치 · 이름 없는 것 · 외부 참조는 뺀다 */
+export const blockNames = (doc: CadDocument): string[] => [...doc.blocks].flatMap(([k, b]) => (isLayoutBlock(k) || b.name.startsWith('*') || k.includes('|') || b.flags & 20 || !b.entities.length ? [] : [b.name])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
 const counts = new WeakMap<DocState, SymbolCount>();
 export function symbolsOf(app: App, st: DocState): SymbolCount {

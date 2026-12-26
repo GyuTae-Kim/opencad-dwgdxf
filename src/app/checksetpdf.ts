@@ -34,7 +34,7 @@ function summary(set: CheckSet, word: Word, pages: ReadonlyMap<CheckFile, number
   const whole = set.findings.filter((f) => !f.file);
   const rows = set.files.map((f, i): string[] => {
     const list = set.of(f);
-    const about = [countsText(list, word), ...notesOf(f, word, fill, set.foldedOf(f).length), ...(f.failure ? [word(f.failure.info.message)] : []), ...(failed.includes(f) ? [word('그림을 그리지 못했습니다.')] : [])].filter(Boolean).join('\n');
+    const about = [countsText(list, word), ...notesOf(f, word, fill, set.foldedOf(f).length, set), ...(f.failure ? [word(f.failure.info.message)] : []), ...(failed.includes(f) ? [word('그림을 그리지 못했습니다.')] : [])].filter(Boolean).join('\n');
     return [String(i + 1), pathOf(f), f.facts ? String(list.length) : f.failure ? word('못 읽음') : word('아직 점검하지 않음'), about, pages.has(f) ? String(pages.get(f)) : ''];
   });
   const off = (Object.keys(CHECKS) as Finding['kind'][]).filter((k) => !set.on.has(k) || (k === 'layer' && !set.standard));
@@ -51,12 +51,12 @@ function summary(set: CheckSet, word: Word, pages: ReadonlyMap<CheckFile, number
 }
 
 /** 도면의 한 공간의 목록 쪽들. picture면 첫 쪽의 왼쪽에 그림이 있다 */
-function listing(f: CheckFile, no: number, place: string | null, list: readonly Finding[], aside: number, word: Word, picture: boolean): PaperTable {
+function listing(set: CheckSet, f: CheckFile, no: number, place: string | null, list: readonly Finding[], aside: number, word: Word, picture: boolean): PaperTable {
   const fill = fillWith(word);
   return {
     w: W,
     h: H,
-    head: [`${no}. ${pathOf(f)}${place === null ? '' : ` — ${place ? `${word('배치')} ${place}` : word('모형')}`}`, [fill('찾은 것 {0}개', String(list.length)), ...(aside ? [fill('자리가 없어 그림에 적지 않은 번호 {0}개', String(aside))] : []), ...notesOf(f, word, fill)].join(' · ')],
+    head: [`${no}. ${pathOf(f)}${place === null ? '' : ` — ${place ? `${word('배치')} ${place}` : word('모형')}`}`, [fill('찾은 것 {0}개', String(list.length)), ...(aside ? [fill('자리가 없어 그림에 적지 않은 번호 {0}개', String(aside))] : []), ...notesOf(f, word, fill, 0, set)].join(' · ')],
     columns: LIST,
     rows: list.map((x) => [String(x.no), `${word(CHECKS[x.kind])}${x.spot && !MARKED.has(x.kind) ? ` · ${x.spot.place ? `${word('배치')} ${x.spot.place}` : word('모형')}` : ''}\n${findingText(x, word, fill)}`]),
     first: picture ? [slot(302)] : [slot(10), slot(156), slot(302)],
@@ -102,7 +102,7 @@ export async function checkPdf(app: App, engine: Pick<EngineClient, 'checkSheets
   const when = nowText();
   const word = await sheetWord(app, (w) => {
     summary(set, w, new Map(), when);
-    for (const f of files) listing(f, 1, '', set.of(f), 1, w, true);
+    for (const f of files) listing(set, f, 1, '', set.of(f), 1, w, true);
     ['배치', '번호', '도면', '찾은 것 목록', '그림을 그리지 못했습니다.'].forEach(w);
   });
   const pdf = new PdfWriter();
@@ -119,7 +119,7 @@ export async function checkPdf(app: App, engine: Pick<EngineClient, 'checkSheets
       if (!live()) return null;
       for (const [k, { marks: m, list }] of parts.entries()) {
         const sheet = m ? sheets[k] : undefined;
-        const text = await engine.paper(listing(f, no, m && m.place, list, sheet?.aside ?? 0, word, !!sheet));
+        const text = await engine.paper(listing(set, f, no, m && m.place, list, sheet?.aside ?? 0, word, !!sheet));
         if (!live()) return null;
         for (let p = 0; p < text.pages; p++) {
           const page = textPage(text.scene, p, word('찾은 것 목록'));

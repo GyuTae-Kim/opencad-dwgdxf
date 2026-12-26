@@ -3,6 +3,7 @@
  *  - 가운데가 같은 호들이 벽 두께 안에 나란하면 벽 하나다. 바깥 면을 잰다: 방에 닿지 않은 쪽, 양쪽이 다 방이면 반지름이 큰 쪽
  *  - 한 동그라미 위에서 끊긴 자리는, 벽의 다른 면도 끊겼고 3 m까지이거나 그 사이에 같은 가운데의 유리가 그려져 있으면 개구부다. 더 넓으면 다른 벽이다
  *  - 바깥 면만 끊겼으면 다른 벽이 와서 붙은 것이라 이어서 잰다
+ *  - 타원으로 그린 벽(809차)은 반지름이 하나가 아니라 재지 않는다: AutoCAD의 DIMARC는 호와 폴리선의 호 토막만, DIMRADIUS는 호와 원만 잰다. 개구부는 같은 규칙으로 막아 방을 읽는다
  * 일의 양: 굽은 벽의 호끼리만 견준다
  */
 import type { Vec2 } from '../../core/model';
@@ -140,6 +141,51 @@ function chainsOf({ r, list }: { r: number; list: { a0: number; a1: number }[] }
   }
   if (arcs.length) out.push(arcs);
   return out;
+}
+
+/** 타원 벽의 면 하나: 가운데와 이차형식(켤레 반지름을 어떻게 적었든 같은 타원이면 같다), 이어진 토막들의 가운데에서 본 각 */
+interface Oval {
+  c: Vec2;
+  q: readonly [number, number, number];
+  list: { a0: number; a1: number }[];
+}
+/** 가운데에서 각 a 쪽으로 그 타원까지의 거리 */
+const ovalAt = ({ q: [xx, xy, yy] }: Pick<Oval, 'q'>, a: number): number => ((c, s) => Math.sqrt((xx * yy - xy * xy) / (yy * c * c - 2 * xy * c * s + xx * s * s)))(Math.cos(a), Math.sin(a));
+/** 타원 벽의 개구부를 막는 선들(809차): 면마다 끝에서 끝까지. bends · panes · mm은 curvedWalls와 같다 */
+export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: number): [Vec2, Vec2][] {
+  const read = (list: readonly Bend[]): Oval[] => {
+    const out: Oval[] = [];
+    for (const b of list) {
+      if (!b.axes || isRound(b, mm) || b.full) continue;
+      const [u, v] = b.axes;
+      const q = [u.x * u.x + v.x * v.x, u.x * u.y + v.x * v.y, u.y * u.y + v.y * v.y] as const;
+      const at = (p: Vec2): number => Math.atan2(p.y - b.c.y, p.x - b.c.x);
+      const [s, e, m] = [at(b.a), at(b.b), at(b.pts[b.pts.length >> 1]!)];
+      const ccw = b.pts.length > 2 ? turn(m - s) <= turn(e - s) : turn(e - s) < Math.PI;
+      const a0 = turn(ccw ? s : e);
+      const own = { a0, a1: a0 + turn(ccw ? e - s : s - e) };
+      const near = 2 * SLIP * Math.sqrt(q[0] + q[2]);
+      const had = out.find((o) => dist(o.c, b.c) * mm <= 2 * SLIP && o.q.every((x, i) => Math.abs(x - q[i]!) * mm <= near));
+      if (had) had.list.push(own);
+      else out.push({ c: b.c, q, list: [own] });
+    }
+    return out;
+  };
+  const faces = read(bends);
+  const glass = faces.length ? read(panes) : [];
+  for (const f of [...faces, ...glass]) f.list = merged(f.list, SAME / (Math.sqrt(f.q[0] + f.q[2]) * mm));
+  return faces.flatMap((f) =>
+    f.list.flatMap((x, i): [Vec2, Vec2][] => {
+      const [lo, hi] = [x.a1, i + 1 < f.list.length ? f.list[i + 1]!.a0 : f.list[0]!.a0 + TAU];
+      const m = (lo + hi) / 2;
+      if (hi - lo > 0.9 * Math.PI) return [];
+      const [p, q] = [lo, hi].map((a) => on(f.c, ovalAt(f, a), a)) as [Vec2, Vec2];
+      const w = dist(p, q) * mm;
+      /** 같은 가운데에 벽 두께 안으로 나란한 것이 그 사이를 덮은 몫 */
+      const over = (list: readonly Oval[], most: number): number => list.reduce((n, o) => Math.max(n, o !== f && dist(o.c, f.c) * mm <= 2 * SLIP && Math.abs(ovalAt(o, m) - ovalAt(f, m)) * mm <= most ? shareOf(o.list, lo, hi) : 0), 0);
+      return w >= LEAST && over(faces, THICK) <= 0.5 && (w <= LIMIT || over(glass, THICK) > 0.8) ? [[p, q]] : [];
+    }),
+  );
 }
 
 const on = (c: Vec2, r: number, a: number): Vec2 => ({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });

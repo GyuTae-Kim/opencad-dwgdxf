@@ -16,12 +16,23 @@ export type Mark = Base &
   (
     | { k: 'l'; a: Vec2; b: Vec2; soft?: true }
     /** 가운데, 반지름, 시작 각과 도는 각(반시계). 온 동그라미면 2π */
-    | { k: 'a'; c: Vec2; r: number; a0: number; sw: number }
+    | {
+        k: 'a';
+        c: Vec2;
+        r: number;
+        a0: number;
+        sw: number;
+        /** 곧은 토막으로 나눠 그린 것이면 그 수와, 낱낱의 선이면 그 맨 위 객체들(chords.ts — 809차) */
+        n?: number;
+        tops?: readonly string[];
+      }
     | { k: 't'; c: Vec2; h: number; text: string }
     /** 채운 자리의 고리. pat = 무늬의 이름 */
     | { k: 'f'; c: Vec2; area: number; ring: readonly Vec2[]; pat: string }
   );
 
+/** 조각을 그린 맨 위 객체들의 핸들 */
+export const topsOf = (m: Mark): readonly string[] => (m.k === 'a' && m.tops) || m.on.slice(0, 1);
 export const TAU = Math.PI * 2;
 export const far = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
 export const turn = (a: number): number => ((a % TAU) + TAU) % TAU;

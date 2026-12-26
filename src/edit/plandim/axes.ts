@@ -33,6 +33,8 @@ export interface Bend {
   /** 꺾은선으로 편 것 */
   pts: readonly Vec2[];
   full: boolean;
+  /** 타원이면 켤레 반지름 벡터 둘(809차) */
+  axes?: readonly [Vec2, Vec2];
   layer: string;
   names: readonly string[];
   /** 맨 위 객체부터 그 객체까지의 핸들(804차) */

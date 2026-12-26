@@ -1697,13 +1697,20 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 도면끼리 맞는지 보기(CHECKSET — 부호와 일람표 · 참조 기호와 상세 · 도면 목록과 표제란), 방 면적표 없이 방마다 세기, 있는 블록으로 바꾸기, 타원으로 그린 벽, 띄어쓰기만 다른 용어집(809차 — 리드가 정함):
+  읽기는 워커의 점검 자료에 함께 듦(`facts.ts`의 `cross`): `src/edit/check/crossread.ts`(`readCross` — 글과 선은 표제란 읽기의 `SheetInk` · `Plane`을 함께 씀. 꼴은 `ringsIn`, 낱낱의 선으로 풀린 다각형은 `sidesOf`와 `looseRing`, 표는 `tablesIn`), 말과 견주는 꼴은 `crosswords.ts`(`headRole` · `markKey` · `marksIn` · `countIn` · `callsIn`).
+  견주기는 `src/app/crosscheck.ts`(`crossCheck` — 고른 것은 `CrossPick`, 짐작해 보일 것은 `CrossView`): 고르기를 바꾸면 다시 읽지 않고 이것만 다시 함. 갈래는 `checkset.ts`의 `tag` · `call` · `lone` · `index` · `vague`, 말은 `CROSS_SAYS` · `CROSS_NOTES`, 고르는 칸은 `checkcross-ui.ts`. 고치기는 `FixJob.cells`(글 자리와 새 글).
+  새 머리글의 말은 `crosswords.ts`의 `HEADS`에. 뜻이 넓은 말(번호)은 `no`로 두어 개수의 열이 있을 때만 부호로 봄. 「없다」고 말하는 규칙을 넓힐 때는 `.runtime`의 무작위 묶음에서 헛것이 0인지 먼저 볼 것.
+  방을 짐작하는 것은 `src/app/planrooms.ts`(평면 치수의 `guessWalls` · `readPlan`), 잘게 나눈 동그라미는 `src/edit/symbol/chords.ts`(`chordRuns`), 있는 블록은 `symbolblock.ts`의 `fitBlock` · `seatOf`. 타원 벽의 개구부는 `src/edit/plandim/rounds.ts`의 `ovalLids`, 방 면적에서는 `src/edit/hatch/openings.ts`의 `sameRound`. 용어집은 `WordSet.fill`의 `loose`.
+  되풀이는 `tests/crosscheck809.test.ts` · `tests/app/crosscheck809.test.ts`(묶음을 짓는 도우미 `tests/crosssheet.ts`) · `tests/symbolrooms809.test.ts` · `tests/wordset800.test.ts`가 막음.
+  남은 것(다음 후보): 이어진 치수의 합과 전체 치수가 다른 데, 선이 없는 표, 다중 삽입 안의 부호, 글만 다른 기호를 속성으로 바꾸기, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 굽은 벽의 끝을 벽의 가운데나 축으로 재기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 블록이 아닌 기호 세기(SYMBOLCOUNT), 개정 구름을 두를 자리의 그림, 그리기 차례만 바뀐 것, 굽은 벽의 치수를 벽에 잇기, 꺾인 땅의 튀는 점(808차 — 리드가 정함):
   셈은 `src/edit/symbol/`: 도면의 조각과 자리로 찾는 칸은 `ink.ts`(`Mark` · `Grid` — 긴 선은 지나는 칸에만), 찾기는 `find.ts`(`symbolOf` → `finderIn` → `findSymbols`. 자세 하나를 보는 것은 `Judge.look`, 기호 안의 다른 것은 `extras`, 까닭은 `WHYS`). 덮였는지는 점으로 봄: 나뉜 선과 이은 선을 가르지 않으려는 것임.
   고르고 간직하고 방마다 모으기는 `src/app/symbolcount.ts`(`SymbolCount`), 판은 `symbolcount-ui.ts`(꼴은 `runqty-ui.ts`의 `RUN_STYLE`), 여러 도면은 `symbolset.ts`, 블록으로 바꾸기는 `symbolblock.ts`(`toBlocks` · 꼭 겹치는지는 `fits`). 화면의 그림은 `view.overlay.symbols`.
   그리는 차례는 `src/edit/compare/order.ts`(`orderChanges`): `compareSpaces`의 마지막 인자가 참일 때만. 쓴 파일을 확인하는 셈(`check.ts` · `packcheck.ts`)은 보지 않음. 두를 자리의 그림은 `src/edit/revise/picture.ts`와 `src/app/revisepic.ts`, 묻는 것은 워커 `revise`의 `see`.
   굽은 벽의 이을 자리는 `RoundDraft.spots`, 따라간 것과 사람이 고친 것을 가르는 셈은 `mark.ts`의 `wentRound`. 튀는 점은 `build.ts`의 `lone`과 `leap`. 소스의 주석을 지우는 감사는 `tests/srctext.ts`의 `withoutComments`를 쓸 것.
   되풀이는 `tests/symbolcount808.test.ts` · `tests/app/symbolcount808.test.ts` · `tests/revise806.test.ts` · `tests/app/reviseset806.test.ts` · `tests/plandim802.test.ts` · `tests/ground805.test.ts`가 막음.
-  남은 것(다음 후보): AutoCAD의 BSEARCH처럼 있는 블록으로 바꾸기와 글만 다른 것을 속성으로, 방 면적표를 열지 않고 방마다 세기, 다각형으로 풀린 동그라미, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 타원으로 그린 벽 · 끝을 벽의 가운데나 축으로 재기, 용어집에서 띄어쓰기만 다른 원문 채우기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
+  남은 것(809차 덧말: 있는 블록 · 방마다 · 다각형으로 풀린 동그라미 · 타원 벽 · 띄어쓰기만 다른 원문은 풀림): AutoCAD의 BSEARCH처럼 있는 블록으로 바꾸기와 글만 다른 것을 속성으로, 방 면적표를 열지 않고 방마다 세기, 다각형으로 풀린 동그라미, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 타원으로 그린 벽 · 끝을 벽의 가운데나 축으로 재기, 용어집에서 띄어쓰기만 다른 원문 채우기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 도면의 글을 표로 내어 고치기에서 빠졌던 것(WORDSET), 굽은 벽의 치수(PLANDIM), 창을 옮긴 뒤의 평면 치수, 능선의 튀는 점, 방 면적표의 층과 용도, 주석 객체에 축척을 더하며 배치 만들기, 긴 글의 정규식(807차 — 리드가 정함):
   글을 표로 내고 되돌려 넣기는 800 · 801차의 두 말 도면이 이미 하던 것이라 새 창을 만들지 않음. 스프레드시트가 바꾼 꼴은 `src/app/titleset.ts`의 `reshaped`(표제란 고치기와 함께 씀), 날짜가 된 옮긴 글은 `wordset.ts`의 `DATED`, 수만 다른 글은 `src/edit/batch/numfill.ts`(`numberFill`), 표기가 갈린 글은 `marks.ts`의 `looseKey`와 `WordSet.variants` · `unify`, 용어집 파일은 `wordbooks.ts`의 `bookPairs`. 치수 글의 자리는 `wordput.ts`의 `dimSpot`.
   굽은 벽을 읽기는 `src/edit/plandim/rounds.ts`(`curvedWalls` → 개구부를 막는 `roundLids` → 방을 찾은 뒤 `roundsOf`), 치수를 만들고 견주기는 `src/app/planround.ts`(`roundDims`). 곧은 치수의 `drafts`와 따로 `PlanView.rounds`에 둠.

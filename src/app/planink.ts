@@ -60,7 +60,7 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
     if (!seenOn(x, mid) || !inside(full && (pc.k === 'arc' || pc.k === 'ell') ? pc.c : mid)) return;
     const pts = flattenPiece(pc, pieceSize(pc) / 200).map(({ x: px, y: py }) => ({ x: px, y: py }));
     const [c, r] = pc.k === 'arc' ? [pc.c, pc.r] : pc.k === 'ell' ? [pc.c, Math.hypot(pc.u.x, pc.u.y)] : [mid, 0];
-    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, full, ...base, on });
+    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, full, ...(pc.k === 'ell' ? { axes: [pc.u, pc.v] as const } : {}), ...base, on });
   };
   /** 해치와 여러 줄: 조각으로 나오지 않는 것 */
   const odd = (own: CadDocument, e: Entity, m: Mat, layer: string, layers: LayersNow, named: (k: string) => string, names: string[], on: string[] | null, depth: number): void => {

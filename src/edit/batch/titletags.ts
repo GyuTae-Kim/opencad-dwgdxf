@@ -10,6 +10,8 @@ export const NUMBERS = [/^(?:도면|시트)번호$|^도번$|^(?:DWG|DRAWING|SHEE
 /** 도면 이름으로 볼 태그 */
 export const NAMES = [/^(?:도면명|도면이름|도명|시트명|도면제목)$|^(?:DWG|DRAWING|SHEET|DRG)(?:NAME|TITLE)$|^図面名称?$|^図名$|^[图圖]名$|^[图圖][纸紙]名[称稱]$|^(?:ZEICHNUNGS|PLAN|BLATT)(?:NAME|TITEL|INHALT|BEZEICHNUNG)$/, /^(?:TITLE\d?|제목|명칭|NAME|標題|标题|TITEL|INHALT|BENENNUNG)$/];
 export const SCALES = [/^(?:DWG|DRAWING|SHEET|도면)?(?:SCALES?|축척|척도)$|^縮尺$|^尺度$|^比例$|^MA(?:SS|\u1e9e|\u00df)STAB$/];
+/** 개정의 부호로 볼 태그 */
+export const REVS = [/^(?:개정|개정번호|판|판번호|변경번호)$|^(?:DWG|SHEET)?REV(?:ISION)?(?:NO|NUM|NUMBER)?$|^版(?:本|次)?$|^(?:改訂|修订|修訂)(?:番号|号|號|版本|版次)?$|^INDEX$|^ÄNDERUNG$/];
 export const guess = (tags: readonly string[], rules: readonly RegExp[]): string => rules.flatMap((r) => tags.filter((t) => r.test(bareTag(t))))[0] ?? '';
 
 /** 표제란의 줄에 번호가 적혔는지. 문의 이름표도 갖는 넓은 태그(NO)는 번호로 보지 않는다 */

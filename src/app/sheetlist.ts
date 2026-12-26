@@ -6,7 +6,7 @@ import { tableKey } from '../core/model';
 import type { TitleRow } from '../edit/batch/titles';
 import type { ExtractResult } from '../edit/extract';
 import type { Word } from './changewords';
-import { NAMES, NUMBERS, SCALES, guess } from '../edit/batch/titletags';
+import { NAMES, NUMBERS, REVS, SCALES, guess } from '../edit/batch/titletags';
 import { cellFor, guessed, roleTag } from './checkset';
 import { DRAWN } from '../edit/batch/job';
 import { oneLine } from '../edit/util/oneline';
@@ -24,7 +24,7 @@ export const ROLE_ORDER = Object.keys(ROLES) as Role[];
 const TAGS: Record<Role, readonly RegExp[]> = {
   number: NUMBERS,
   name: NAMES,
-  rev: [/^(?:개정|개정번호|판|판번호|변경번호)$|^(?:DWG|SHEET)?REV(?:ISION)?(?:NO|NUM|NUMBER)?$|^版(?:本|次)?$|^(?:改訂|修订|修訂)(?:番号|号|號|版本|版次)?$|^INDEX$|^ÄNDERUNG$/],
+  rev: REVS,
   date: [/^(?:날짜|일자|작성일|도면일자|작성일자|발행일)$|^(?:DWG|DRAWING|SHEET|ISSUE|PLOT)?DATE$|^(?:日付|作成日|日期|出图日期|出圖日期)$|^(?:DATUM|ZEICHNUNGSDATUM)$/, /^(?:DRAWN|REV|REVISION|CHECKED)DATE$|^개정일자?$/],
   scale: SCALES,
 };

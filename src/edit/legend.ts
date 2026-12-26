@@ -9,6 +9,8 @@ import { mayEnclose } from './inner';
 type Pt = { x: number; y: number };
 /** 범례의 제목. 「범례」 「기호 범례」 「LEGEND」 「SYMBOL LEGEND」처럼 짧은 글만 */
 const LEGEND = /^[\s\[\]()<>【】「」.:：*-]*(?:(?:기호|심볼|심벌|도면|설비|전기|기계|조명|소방|배관)\s*)?(?:범례|LEGENDS?|凡例|图例|圖例|LEGENDE|ZEICHENERKLÄRUNG)[\s\[\]()<>【】「」.:：*-]*$|^(?:[A-Z]+\s+){1,2}LEGENDS?$/i;
+/** 범례의 제목으로 적은 글인지 */
+export const isLegendTitle = (text: string): boolean => LEGEND.test(text.trim());
 const LEGEND_NAME = /범례|LEGEND|凡例|图例|圖例/i;
 
 const within = (ring: readonly Pt[], p: Pt): boolean => {

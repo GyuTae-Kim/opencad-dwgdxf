@@ -8,6 +8,7 @@ import type { Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
 import { type ExtractResult, toCsv } from '../edit/extract';
 import type { FindOpt, Hit, Why } from '../edit/symbol/find';
+import { topsOf } from '../edit/symbol/ink';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { gather } from './batchrun';
@@ -20,8 +21,8 @@ import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { RUN_STYLE } from './runqty-ui';
 import { middleTextHeight, placeTable } from './sheettable';
-import type { Left } from './symbolblock';
-import { type Row, type Seen, type SymbolCount, groupsOf, symbolsOf } from './symbolcount';
+import type { BlockFit, Left } from './symbolblock';
+import { type Row, type Seen, type SymbolCount, blockNames, groupsOf, symbolsOf } from './symbolcount';
 import { type SymbolFile, SymbolSet } from './symbolset';
 import { closeOnBack, h } from './ui/dom';
 import { icon } from './ui/icons';
@@ -104,6 +105,8 @@ class SymbolPanel {
   private all = false;
   /** 넣은 표가 지금과 다른지 */
   private old = false;
+  /** 기호마다 새 블록 대신 바꿀 있는 블록 */
+  private readonly into = new Map<string, BlockFit>();
   /** 판에 보인 줄들: 그림이 화면을 그릴 때마다 다시 세지 않는다 */
   private lines: readonly Row[] = [];
 
@@ -217,11 +220,12 @@ class SymbolPanel {
     const seen = set.seen.find((s) => s.kept.id === id);
     if (!seen) return;
     const { toBlocks } = await import('./symbolblock');
-    const got = await toBlocks(set, seen, ctx);
+    const into = this.into.get(id);
+    const got = await toBlocks(set, seen, ctx, into);
     if (!got || this.set !== set) return;
     const left = Object.entries(got.left).map(([k, n]) => uiFill(LEFT[k as Left], String(n)));
     await this.count(set);
-    this.tell([got.done ? uiFill('블록 {1}을(를) 만들어 {0}개를 바꿨습니다.', String(got.done), got.name) : uiText('블록으로 바꾼 것이 없습니다.'), ...(left.length ? [`${uiText('그대로 둔 것')}: ${left.join(', ')}`] : [])].join(' '), !got.done);
+    this.tell([got.done ? uiFill(into ? '{0}개를 블록 {1}(으)로 바꿨습니다.' : '블록 {1}을(를) 만들어 {0}개를 바꿨습니다.', String(got.done), got.name) : uiText('블록으로 바꾼 것이 없습니다.'), ...(left.length ? [`${uiText('그대로 둔 것')}: ${left.join(', ')}`] : [])].join(' '), !got.done);
   }
   async many(ctx: CommandContext, set: SymbolCount): Promise<void> {
     const many = manyOf(set);
@@ -286,6 +290,7 @@ class SymbolPanel {
     if (set.busy !== null) out.push(h('p', {}, this.bar, ' ', this.button('멈추기', () => (set.stop(), this.render()))));
     else if (set.late || set.halted) out.push(p(uiText('도면이 바뀌었거나 찾기를 멈췄습니다.'), 'bad', ' ', this.button('다시 세기', () => void this.count(set))));
     if (!set.used().length) out.push(h('p', {}, '블록이 아니라 선과 동그라미로 그린 기호를 셉니다. 기호 하나를 이루는 객체를 두르면 같은 모양을 모두 찾습니다.'));
+    if (set.guessedWalls.length && set.seen.length) out.push(p(uiFill('방은 벽을 읽어 짐작했습니다(벽으로 본 도면층: {0}). 다르면 방 면적표에서 방을 누르거나 구역을 두르십시오.', set.guessedWalls.join(', ')), 'dim'));
     if (!set.mm && set.seen.length) out.push(p(uiText('도면에 단위가 없어 그린 크기 그대로 견줍니다. 다른 도면에서 가져온 기호는 mm로 봅니다.'), 'dim'));
     this.said.hidden = !out.length && !!this.result.hidden;
     this.said.replaceChildren(...out.splice(0), this.result);
@@ -343,7 +348,7 @@ class SymbolPanel {
           ...(on
             ? [
                 ...(Object.keys(OPTS) as (keyof FindOpt)[]).map((o) => h('div', { class: 'rq-line' }, ((l) => (l.firstElementChild!.setAttribute('aria-label', `${k.name}: ${uiText(OPTS[o])}`), l.firstElementChild!.setAttribute('translate', 'no'), l))(this.check(OPTS[o], k.opt[o], (v) => (set.change(k.id, { opt: { ...k.opt, [o]: v } }), again()))))),
-                ...(this.app.viewOnly ? [] : [h('div', { class: 'rq-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${k.name}: ${uiText('블록으로 바꾸기')}`, translate: 'no', onclick: () => this.run(`B ${k.id}`) }, uiText('블록으로 바꾸기')))]),
+                ...(this.app.viewOnly ? [] : [...this.target(set, k.id, k.name), h('div', { class: 'rq-row' }, h('button', { type: 'button', class: 'btn', 'aria-label': `${k.name}: ${uiText('블록으로 바꾸기')}`, translate: 'no', onclick: () => this.run(`B ${k.id}`) }, uiText('블록으로 바꾸기')))]),
               ]
             : []),
         ];
@@ -364,6 +369,33 @@ class SymbolPanel {
       h('div', { class: 'rq-row' }, this.button('구역 두르기', () => this.run('ZONE')), this.button('방 면적표 열기', () => void this.app.run('ROOMAREAS'))),
     );
     this.forms.replaceChildren(symbols, zones, box(2, false, '여러 도면', ...this.others(set)));
+  }
+  /** 새 블록을 만들지, 있는 블록으로 바꿀지. 고른 블록이 기호와 어떻게 다른지 말한다 */
+  private target(set: SymbolCount, id: string, name: string): HTMLElement[] {
+    const names = blockNames(set.st.doc);
+    const now = this.into.get(id);
+    if (now && !names.includes(now.name)) this.into.delete(id);
+    if (!names.length) return [];
+    const list = h('select', { 'aria-label': `${name}: ${uiText('바꿀 블록')}`, translate: 'no' }, h('option', { value: '' }, uiText('새 블록 만들기')), ...names.map((n) => h('option', { value: n }, n))) as HTMLSelectElement;
+    list.value = this.into.get(id)?.name ?? '';
+    list.addEventListener('change', () => {
+      const to = list.value;
+      this.into.delete(id);
+      const seen = set.seen.find((s) => s.kept.id === id);
+      if (!to || !seen) return this.render();
+      void import('./symbolblock').then(async ({ fitBlock }) => {
+        const fit = await fitBlock(set.st.doc, seen.sym, to);
+        if (this.set !== set) return;
+        if (fit) this.into.set(id, fit);
+        this.render();
+        if (!fit) this.tell(uiText('선이나 원이 없는 블록이라 놓을 자리를 알 수 없습니다.'), true);
+      });
+    });
+    const fit = this.into.get(id);
+    const size = (v: number): string => String(+v.toPrecision(4));
+    const turned = fit ? (Math.round((fit.turn * 1800) / Math.PI) % 3600) / 10 : 0;
+    const told = !fit ? '' : !fit.same ? uiFill('기호와 모양이 다른 블록입니다(기호 {0} × {1}, 블록 {2} × {3}). 가운데를 맞춰 블록의 크기 그대로 놓습니다.', ...fit.sizes.flat().map(size)) : Math.abs(fit.scale - 1) < 1e-3 && !turned && !fit.flip ? uiText('기호와 모양 · 크기 · 방향이 같은 블록입니다.') : uiFill(fit.flip ? '기호와 모양은 같고 크기나 방향이 다른 블록입니다. 뒤집어서 배율 {0}, 회전 {1}°로 놓습니다.' : '기호와 모양은 같고 크기나 방향이 다른 블록입니다. 배율 {0}, 회전 {1}°로 놓습니다.', size(fit.scale), String(turned));
+    return [h('label', { class: 'rq-field' }, h('span', {}, '바꿀 블록'), list), ...(told ? [h('p', { class: 'dim' }, own(told))] : [])];
   }
   private async load(set: SymbolCount): Promise<void> {
     const [file] = await pickFiles('.json');
@@ -438,7 +470,7 @@ class SymbolPanel {
   private choose(set: SymbolCount, hits: readonly Hit[]): void {
     const { app } = this;
     if (app.busyCommand || app.active !== set.st || set.st.space !== MODEL_SPACE || set.late) return;
-    app.setSelection([...new Set(hits.flatMap((x) => x.marks.map((i) => set.marks[i]!.on[0] ?? '')))].filter((k) => set.st.doc.entityIndex.has(k)), 'replace');
+    app.setSelection([...new Set(hits.flatMap((x) => x.marks.flatMap((i) => topsOf(set.marks[i]!))))].filter((k) => set.st.doc.entityIndex.has(k)), 'replace');
   }
   /** 하나로 간다 */
   private go(set: SymbolCount, s: Seen, x: Hit): void {

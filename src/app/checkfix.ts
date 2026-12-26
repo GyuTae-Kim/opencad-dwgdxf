@@ -10,6 +10,8 @@ import { ASSUMED, BUNDLED, CHECKS, type CheckFile, type CheckKind, type CheckSet
 
 /** 고칠 수 있는 갈래와, 한꺼번에 고르는 칸의 글 */
 export const FIXES: Readonly<Record<FixKind, string>> = {
+  tag: '일람표의 개수를 평면에서 센 수로 바꾸기',
+  index: '도면 목록의 이름과 개정을 표제란의 값으로 바꾸기',
   unit: '단위가 없는 도면에 다른 도면의 단위를 적기',
   dim: '치수의 글을 잰 값으로 되돌리기',
   lfac: '배치 치수의 값을 뷰포트의 축척에 맞추기',
@@ -91,6 +93,9 @@ export function remedyOf(set: CheckSet, f: Finding): Remedy | null {
     return hold ? { hold } : { ok: true, from, to: have ?? defOf(set, file, target, from), made: !have };
   };
   switch (kind) {
+    case 'tag':
+    case 'index':
+      return f.put ? { ok: true, after: f.put.value } : null;
     case 'dim': {
       if (!src || !('fix' in src)) return null;
       if ('hold' in src.fix) return { hold: src.fix.hold };
@@ -138,7 +143,8 @@ export function jobOf(set: CheckSet, file: CheckFile): FixJob {
     const r = remedyOf(set, f);
     if (!r || !('ok' in r)) continue;
     const { src } = f;
-    if (f.kind === 'dim' && src && 'at' in src) {
+    if ((f.kind === 'tag' || f.kind === 'index') && f.put) job.cells.push({ kind: f.kind, ...f.put });
+    else if (f.kind === 'dim' && src && 'at' in src) {
       job.dims.push(src.at);
       if ('fix' in src && 'to' in src.fix) job.lfac.push({ at: src.at });
     } else if (f.kind === 'lfac' && src && 'was' in src) job.lfac.push({ at: src.at });
@@ -187,6 +193,8 @@ export function lineText(l: FixLine, word: Word, fill: Fill): string {
   const n = fill('객체 {0}개', String(l.n));
   const inBlock = l.block ? ` · ${word('블록')} ${l.block}` : '';
   switch (l.kind) {
+    case 'tag':
+    case 'index':
     case 'dim':
       return `${[l.before, l.after].filter(Boolean).join(' → ')}${inBlock}`;
     case 'twin':

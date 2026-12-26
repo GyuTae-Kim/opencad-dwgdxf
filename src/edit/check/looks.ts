@@ -52,7 +52,7 @@ export type Hold =
   | 'gone';
 
 /** 고칠 수 있는 갈래 */
-export type FixKind = 'dim' | 'lfac' | 'twin' | 'zero' | 'defp' | 'layer' | 'font' | 'lock' | 'anno' | 'unit' | 'empty';
+export type FixKind = 'tag' | 'index' | 'dim' | 'lfac' | 'twin' | 'zero' | 'defp' | 'layer' | 'font' | 'lock' | 'anno' | 'unit' | 'empty';
 
 /** 도면 하나에서 고칠 것 */
 export interface FixJob {
@@ -71,6 +71,8 @@ export interface FixJob {
   anno: string[];
   /** 적을 도면 단위($INSUNITS) */
   unit?: number;
+  /** 새 글을 적을 자리(809차): 일람표의 개수와 도면 목록의 이름 · 개정. at = 글 자리(batch/job.ts) */
+  cells: { kind: 'tag' | 'index'; at: string; value: string }[];
   /** 지울 빈 도면층과 쓰지 않는 블록 */
   empty: { layers: string[]; blocks: string[] };
 }
@@ -96,8 +98,8 @@ export interface FixDone {
   did: FixJob;
 }
 
-export const noJob = (): FixJob => ({ dims: [], lfac: [], drop: [], moves: [], fonts: [], lock: [], anno: [], empty: { layers: [], blocks: [] } });
-export const idleJob = (j: FixJob): boolean => ![j.dims, j.lfac, j.drop, j.moves, j.fonts, j.lock, j.anno, j.empty.layers, j.empty.blocks].some((l) => l.length) && j.unit === undefined;
+export const noJob = (): FixJob => ({ dims: [], lfac: [], drop: [], moves: [], fonts: [], lock: [], anno: [], cells: [], empty: { layers: [], blocks: [] } });
+export const idleJob = (j: FixJob): boolean => ![j.dims, j.lfac, j.drop, j.moves, j.fonts, j.lock, j.anno, j.cells, j.empty.layers, j.empty.blocks].some((l) => l.length) && j.unit === undefined;
 
 /** 객체를 from에서 to로 옮기면 안 되는 까닭. to가 이 도면에 없으면 새로 만드는 것이라 from의 뷰포트 상태를 그대로 받는다 */
 export function moveHold(from: LayerLook | undefined, to: LayerLook | undefined, locked: boolean): Hold | null {
