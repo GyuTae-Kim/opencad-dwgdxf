@@ -2,6 +2,7 @@
  * 고쳐서 쓴 도면을 다시 읽어, 고친 것 말고는 처음 도면과 같은지 확인한다(TITLESET — 792차). 워커에서 돈다.
  *  - 고친 자리마다 다시 읽은 글이 넣은 글과 같은지 본다
  *  - 모형과 배치를 여러 도면 비교(edit/compare/diff.ts)와 같은 셈으로 견준다. 해치 · 특성 · 끄거나 동결한 도면층까지 모두 본다. 고친 객체에서는 글만 달라도 된다
+ *  - 점검에서 고친 도면(799차)은 처음 도면에 한 것만 적어 넣은 도면(edit/check/planned.ts)과 견준다. 그러면 고치지 않은 것뿐 아니라 고친 것도 꼭 그대로여야 한다
  *  - 견줌이 보지 않는 것(블록 · 배치 · 도면층 · 스타일의 이름, 블록마다 객체의 종류와 수)은 따로 센다. 그리지 않는 값(도면 변수 · 페이지 설정)은 견주지 않는다
  */
 import type { BlockDef, CadDocument, Entity } from '../../core/model';
@@ -11,6 +12,8 @@ import type { Change } from '../compare/changes';
 import { compareSpaces } from '../compare/diff';
 import { type ChangeKind, type Detail, REST } from '../compare/relate';
 import { type RowFacts, factsOf, groupChanges } from '../compare/rows';
+import type { FixJob } from '../check/looks';
+import { planned, recordGaps } from '../check/planned';
 import { constantOf } from './apply';
 import { type DrawingChange, placeKey } from './job';
 
@@ -70,7 +73,9 @@ function wordsAt(e: Entity | undefined, doc: CadDocument, handle: string): Map<s
   return new Map(slots.map((s) => [placeKey(handle, s), slotText(s.src, s.mode)]));
 }
 
-export async function checkEdited(before: CadDocument, after: CadDocument, changes: readonly DrawingChange[]): Promise<CheckResult> {
+/** fixed = 점검에서 고친 것과, 잠긴 도면층의 것도 고쳤는지 */
+export async function checkEdited(first: CadDocument, after: CadDocument, changes: readonly DrawingChange[], fixed?: { did: FixJob; locked: boolean }): Promise<CheckResult> {
+  const before = fixed ? planned(first, fixed.did, fixed.locked) : first;
   const find = finder(before, after);
   const done = changes.filter((c) => !c.why);
   const missed: DrawingChange[] = [];
@@ -83,7 +88,7 @@ export async function checkEdited(before: CadDocument, after: CadDocument, chang
     if (had) had.push(c);
     else by.set(h, [c]);
   }
-  let other = 0;
+  let other = fixed ? recordGaps(before, after, fixed.did) : 0;
   for (const [h, list] of by) {
     touched.add(h);
     const e = find(h);

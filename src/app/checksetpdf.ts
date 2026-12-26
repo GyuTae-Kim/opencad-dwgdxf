@@ -22,6 +22,9 @@ export const fillWith =
   (text, ...values) =>
     word(text).replace(/\{(\d)\}/g, (_, i: string) => values[+i] ?? '');
 
+/** PDF에 적는 점검하거나 고친 때 */
+export const nowText = (): string => dateTimeText(new Date(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+
 /** 갈래마다의 수: 「빈 뷰포트 2, 표제란의 빈 칸 1」 */
 const countsText = (list: readonly Finding[], word: Word): string => kindCounts(list).map(([k, c]) => `${word(CHECKS[k])} ${c}`).join(', ');
 
@@ -31,7 +34,7 @@ function summary(set: CheckSet, word: Word, pages: ReadonlyMap<CheckFile, number
   const whole = set.findings.filter((f) => !f.file);
   const rows = set.files.map((f, i): string[] => {
     const list = set.of(f);
-    const about = [countsText(list, word), ...notesOf(f, word, fill), ...(f.failure ? [word(f.failure.info.message)] : []), ...(failed.includes(f) ? [word('그림을 그리지 못했습니다.')] : [])].filter(Boolean).join('\n');
+    const about = [countsText(list, word), ...notesOf(f, word, fill, set.foldedOf(f).length), ...(f.failure ? [word(f.failure.info.message)] : []), ...(failed.includes(f) ? [word('그림을 그리지 못했습니다.')] : [])].filter(Boolean).join('\n');
     return [String(i + 1), pathOf(f), f.facts ? String(list.length) : f.failure ? word('못 읽음') : word('아직 점검하지 않음'), about, pages.has(f) ? String(pages.get(f)) : ''];
   });
   const off = (Object.keys(CHECKS) as Finding['kind'][]).filter((k) => !set.on.has(k) || (k === 'layer' && !set.standard));
@@ -96,7 +99,7 @@ export interface CheckPdf {
 export async function checkPdf(app: App, engine: Pick<EngineClient, 'checkSheets' | 'paper'>, set: CheckSet, { onDone, live }: { onDone(n: number, all: number): void; live(): boolean }): Promise<CheckPdf | null> {
   const files = set.files.filter((f) => set.of(f).length);
   const props = compareSettings(null);
-  const when = dateTimeText(new Date(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const when = nowText();
   const word = await sheetWord(app, (w) => {
     summary(set, w, new Map(), when);
     for (const f of files) listing(f, 1, '', set.of(f), 1, w, true);

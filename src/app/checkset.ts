@@ -1,19 +1,26 @@
 /**
  * 여러 도면을 내보내기 전에 한꺼번에 점검하는 차례(CHECKSET — 793차). 화면(checkset-ui.ts) 없이 돈다. 파일 모으기는 여러 도면 바꾸기(batchrun.ts)와 같다.
  *  - 도면마다 워커가 읽은 것(edit/check/facts.ts)을 모아, 다른 도면과 견주어야 아는 것까지 찾은 것(Finding)으로 바꾼다. 고르기를 바꾸면 다시 읽지 않고 다시 모은다
- *  - 무엇이 잘못인지 단정하지 않는다: 이 도면의 값과, 견준 값(실제 길이 · 다른 도면의 값 · 뷰포트의 축척)을 함께 적는다. 고치지도 않는다
+ *  - 무엇이 잘못인지 단정하지 않는다: 이 도면의 값과, 견준 값(실제 길이 · 다른 도면의 값 · 뷰포트의 축척)을 함께 적는다
+ *  - 고른 것만 고친다(799차): 무엇을 고칠 수 있고 어떻게 바뀌는지는 checkfix.ts가 답한다. 여러 도면은 새 파일로, 열린 도면은 그 편집에 한다. 고친 도면은 다시 점검해 남은 것을 보인다
+ *  - 「그대로 두기」로 한 것은 접어 둔다. 파일의 지문과 찾은 것의 내용으로 기억해, 그 객체가 바뀌면 다시 나온다
  *  - 한 번에 한 도면만 읽는다. 읽지 못한 도면은 까닭을 적고 다음으로 간다
  *
  * AutoCAD의 Batch Standards Checker는 이름 있는 객체를 표준 파일과 견주고 보고서를 낸다(도움말을 읽음). 표준에 없는 도면층은 그것과 같은 뜻이고, 나머지와 아래는 정한 것이다.
  */
-import type { DrawingFacts, Spot, TitleFact } from '../edit/check/facts';
+import type { AnnoFact, DimFact, DrawingFacts, Spot, TitleFact, TwinFact, ViewFact } from '../edit/check/facts';
 import type { ExtractResult } from '../edit/extract';
 import { type TitleCell, type TitleRow, guessTitles } from '../edit/batch/titles';
 import { DRAWN } from '../edit/batch/job';
 import { NUMBERS, SCALES, guess, scaleText, scalesIn } from '../edit/batch/titletags';
+import type { DrawingEdits, Refusal } from '../edit/batch/job';
+import { type FixLine, type LayerLook, idleJob } from '../edit/check/looks';
+import type { BatchReport, WriteWarning } from '../worker/protocol';
 import { tableKey } from '../core/model';
+import { unitName } from '../core/units';
 import { type Failure, convertFailure } from '../convert/rules';
 import { type BatchFile, unread } from './batchrun';
+import { jobOf } from './checkfix';
 import type { Word } from './changewords';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
@@ -25,33 +32,51 @@ export const CHECKS = {
   blank: '표제란의 빈 칸',
   odd: '다른 도면과 다른 표제란 값',
   scale: '표제란과 뷰포트의 축척이 다름',
+  unit: '다른 도면과 다른 도면 단위',
   ref: '찾지 못한 참조 파일',
   font: '찾지 못한 글꼴',
   view: '빈 뷰포트',
   lock: '잠그지 않은 뷰포트',
+  anno: '뷰포트와 다른 주석 축척',
   outside: '용지 밖으로 나간 객체',
   twin: '똑같이 겹쳐 그린 객체',
   zero: '도면층 0에 그린 객체',
+  defp: 'Defpoints에 그린 객체',
   layer: '표준에 없는 도면층',
+  empty: '빈 도면층과 쓰지 않는 블록',
 } as const;
 export type CheckKind = keyof typeof CHECKS;
 export const CHECK_ORDER = Object.keys(CHECKS) as CheckKind[];
 /** 표제란의 칸에서 고칠 수 있는 갈래 */
 export const TITLE_KINDS: ReadonlySet<CheckKind> = new Set(['number', 'blank', 'odd', 'scale']);
 /** 도면에 자리가 있어 그림에 번호를 놓는 갈래 */
-export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'outside', 'twin']);
+export const MARKED: ReadonlySet<CheckKind> = new Set(['dim', 'number', 'blank', 'odd', 'scale', 'view', 'lock', 'anno', 'outside', 'twin']);
 
 export interface CheckFile {
   readonly id: number;
-  readonly file: BatchFile;
+  /** 지금 보는 파일. 고친 뒤에는 고친 것이다 */
+  file: BatchFile;
   state: 'new' | 'reading' | 'done' | 'failed';
   /** 진행 몫(0~1), 모르면 −1 */
   progress: number;
-  facts?: DrawingFacts;
+  facts?: Facts;
   failure?: Failure;
+  /** 점검한 때의 고친 횟수(열린 도면) */
+  stamp?: number;
+  /** 고치기 전의 파일과 점검한 것 */
+  first?: { file: BatchFile; facts: Facts };
+  /** 새 파일로 고친 것 */
+  out?: Blob;
+  /** 고친 것과 고치지 않은 것 */
+  log: FixLine[];
+  /** 마지막에 새 파일로 내지 않은 까닭 */
+  refused?: Refusal;
+  warnings?: readonly WriteWarning[];
   /** 찾지 못했지만 AutoCAD에 함께 든 것으로 짐작해 말하지 않은 글꼴 */
   assumed?: string[];
 }
+
+export type Facts = DrawingFacts & { refused?: Refusal; source?: BatchReport['source'] };
 
 export interface Finding {
   kind: CheckKind;
@@ -69,9 +94,16 @@ export interface Finding {
   n: number;
   /** 용지 밖에 통째로 있는 수 */
   whole?: number;
+  /** 이 찾은 것의 표시: 갈래 · 객체 · 값이 같으면 같다. 고른 것과 그대로 두기로 한 것을 이것으로 기억한다 */
+  mark: string;
+  /** 읽은 것 그대로: 고칠 수 있는지를 정하는 데 쓴다 */
+  src?: DimFact | TwinFact | ViewFact | AnnoFact;
 }
 
-export type CheckEngine = Pick<EngineClient, 'check' | 'cancel'>;
+/** 그대로 두기로 한 것: 파일의 지문(없으면 이름) → 표시 → 그때의 파일 이름들 */
+export type Kept = Record<string, Record<string, string[]>>;
+
+export type CheckEngine = Pick<EngineClient, 'check' | 'cancel' | 'batch'>;
 
 /**
  * AutoCAD에 함께 든 SHX 글꼴. 받는 쪽에도 있으므로 찾지 못했다고 하지 않는다(794차에 근거를 확인).
@@ -180,10 +212,24 @@ export interface CheckSetup {
   type: typeof SETUP;
   version: 1;
   off: CheckKind[];
-  standard: { name: string; layers: string[] } | null;
+  /** looks = 도면층의 정의(799차 — 없는 도면에 만들 때 쓴다) */
+  standard: { name: string; layers: string[]; looks?: LayerLook[] } | null;
 }
 const SETUP = 'opencad-checkset';
-const standardOf = (name: string, names: string[]): NonNullable<CheckSet['standard']> => ({ name, names, layers: new Set(names.map(tableKey)) });
+const standardOf = (name: string, names: string[], looks: LayerLook[] = []): NonNullable<CheckSet['standard']> => ({ name, names, layers: new Set(names.map(tableKey)), looks });
+
+/** 글의 지문(FNV-1a 둘) */
+const hashOf = (s: string): string => {
+  let [a, b] = [0x811c9dc5, 0x9e3779b9];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ (c + i), 0x85ebca6b);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+};
+/** 자리까지 같아야 같은 것인 갈래: 옮기거나 늘이면 다시 보인다 */
+const PLACED: ReadonlySet<CheckKind> = new Set(['outside', 'twin', 'view']);
 
 export class CheckSet {
   files: CheckFile[] = [];
@@ -195,7 +241,18 @@ export class CheckSet {
   numberTag = '';
   scaleTag = '';
   /** 표준 도면의 도면층(layers는 이름의 대문자) */
-  standard: { name: string; names: string[]; layers: Set<string> } | null = null;
+  standard: { name: string; names: string[]; layers: Set<string>; looks: LayerLook[] } | null = null;
+  /** 고칠 때 고른 것(799차): 표준에 없는 도면층마다 옮길 층 · 도면층 0과 Defpoints의 것을 옮길 층 · 글꼴마다 바꿀 글꼴 */
+  readonly to = { layers: new Map<string, string>(), zero: '', defp: '', fonts: new Map<string, string>() };
+  /** 고칠 것으로 고른 찾은 것(도면 번호와 표시) */
+  readonly chosen = new Set<string>();
+  /** 잠긴 도면층의 것도 고친다 */
+  locked = false;
+  kept: Kept = {};
+  /** 그대로 두기로 해 접어 둔 것 */
+  folded: Finding[] = [];
+  /** 도는 일 */
+  doing: 'check' | 'fix' | null = null;
   running = false;
   todo = 0;
   finished = 0;
@@ -206,7 +263,9 @@ export class CheckSet {
   /** 반이 안 되는 도면만 채워 빈 칸이라고 하지 않은 태그 */
   sparse: string[] = [];
   onChange?: (f: CheckFile | null) => void;
-  onEnd?: (stopped: boolean) => void;
+  onEnd?: (stopped: boolean, what: 'check' | 'fix') => void;
+  /** 그대로 두기로 한 것이 바뀌었다 */
+  onKeep?: (before: Kept, after: Kept) => void;
   private serial = 0;
   private stops = 0;
 
@@ -214,10 +273,12 @@ export class CheckSet {
     readonly engine: CheckEngine,
     /** 이 브라우저에 있는 SHX 글꼴인지 */
     private readonly hasFont: (name: string) => boolean = () => false,
+    /** 이 브라우저에 있는 SHX 글꼴의 이름들 */
+    readonly fontNames: () => readonly string[] = () => [],
   ) {}
 
   add(files: readonly BatchFile[], rest: readonly string[]): void {
-    for (const file of files) this.files.push({ id: ++this.serial, file, state: 'new', progress: 0 });
+    for (const file of files) this.files.push({ id: ++this.serial, file, state: 'new', progress: 0, log: [] });
     for (const n of rest) this.rest.add(n.toLowerCase());
     this.files.sort((a, b) => nameOrder(pathOf(a), pathOf(b)) || a.id - b.id);
     this.gather();
@@ -227,7 +288,14 @@ export class CheckSet {
     this.stop();
     this.files = [];
     this.rest.clear();
+    this.chosen.clear();
     [this.block, this.numberTag, this.scaleTag] = ['', '', ''];
+    this.gather();
+  }
+
+  /** 도면을 뺀다(닫은 열린 도면) */
+  remove(test: (f: CheckFile) => boolean): void {
+    this.files = this.files.filter((f) => !test(f));
     this.gather();
   }
 
@@ -235,60 +303,166 @@ export class CheckSet {
     if (!this.running) return;
     this.stops++;
     this.engine.cancel();
-    this.running = false;
-    for (const f of this.files) if (f.state === 'reading') f.state = 'new';
+    const what = this.doing ?? 'check';
+    [this.running, this.doing] = [false, null];
+    for (const f of this.files) if (f.state === 'reading') f.state = f.facts ? 'done' : 'new';
     this.gather();
-    this.onEnd?.(true);
+    this.onEnd?.(true, what);
   }
 
-  /** 읽지 않은 도면을 읽는다. 못 읽은 것은 다시 해 본다 */
-  async run(): Promise<void> {
-    if (this.running) return;
-    const list = this.files.filter((f) => f.state !== 'done');
-    if (!list.length) return;
+  /** 읽지 않은 도면과, 점검한 뒤 고친 열린 도면을 읽는다. 못 읽은 것은 다시 해 본다 */
+  run(): Promise<void> {
+    return this.each('check', this.files.filter((f) => f.state !== 'done' || this.stale(f)), (f, live) => this.read(f, live));
+  }
+
+  /** 점검한 뒤에 고친 열린 도면 */
+  stale = (f: CheckFile): boolean => !!f.file.live && f.stamp !== f.file.live.stamp();
+
+  private async read(f: CheckFile, live: () => boolean, file = f.file): Promise<boolean> {
+    const stamp = file.live?.stamp();
+    const data = await file.arrayBuffer();
+    if (!live()) return false;
+    const facts: Facts = await this.engine.check(file.name, data, (_, p) => live() && this.at(f, p));
+    if (!live()) return false;
+    [f.file, f.facts, f.stamp] = [file, facts, stamp];
+    return true;
+  }
+
+  /** 고칠 것이 있는 도면들과 저마다의 할 일 */
+  ready = (): CheckFile[] => this.files.filter((f) => f.facts && !idleJob(jobOf(this, f)));
+
+  /** 고른 것을 고친다. 낸 파일은 다시 점검해, 그 자리에 고친 도면을 둔다. 처음 파일은 first에 남는다 */
+  fix(): Promise<void> {
+    return this.each('fix', this.ready(), async (f, live) => {
+      f.refused = undefined;
+      // 창을 연 채 도면을 고칠 수 있다: 달라졌으면 다시 보고, 그대로인 것만 고친다
+      if (this.stale(f)) {
+        if (!(await this.read(f, live))) return;
+        this.gather();
+      }
+      const job = jobOf(this, f);
+      if (idleJob(job)) return;
+      const { file, facts } = f;
+      if (file.live) {
+        const lines = await file.live.fix(job, this.locked);
+        if (!live()) return;
+        f.log.push(...lines);
+        await this.read(f, live);
+      } else {
+        const edits: DrawingEdits = { attribs: [], finds: [], kinds: [], blocks: true, locked: this.locked, fix: job };
+        const data = await file.arrayBuffer();
+        if (!live()) return;
+        const got = await this.engine.batch(file.name, data, edits, 'same', (stage, p) => live() && this.at(f, stage === 'read' ? p * 0.3 : stage === 'compare' ? 0.4 + p * 0.4 : -1), true);
+        if (!live()) return;
+        const { report } = got;
+        if (!got.data) {
+          [f.refused, f.warnings] = [report.refused, report.warnings];
+          // 고칠 것이 모두 까닭이 있어 그대로 둔 도면
+          if (!report.refused) f.log.push(...(report.fixed ?? []));
+          return;
+        }
+        const blob = new Blob([got.data as BlobPart], { type: report.source.format === 'dxf' ? 'application/dxf' : 'application/acad' });
+        if (!(await this.read(f, live, { name: file.name, folder: file.folder, size: blob.size, arrayBuffer: () => blob.arrayBuffer() }))) return;
+        f.first ??= { file, facts: facts! };
+        f.out = blob;
+        f.log.push(...(report.fixed ?? []));
+      }
+      for (const k of this.chosen) if (k.startsWith(`${f.id}\n`)) this.chosen.delete(k);
+    });
+  }
+
+  /** 낸 파일을 버리고 처음 파일로 돌아간다. 열린 도면에서 고친 것은 그 도면에서 되돌린다 */
+  revert(): void {
+    for (const f of this.files) {
+      f.refused = undefined;
+      if (f.first) [f.file, f.facts, f.first, f.out, f.log] = [f.first.file, f.first.facts, undefined, undefined, []];
+    }
+    this.gather();
+  }
+
+  /** 새 파일로 고친 도면들 */
+  made = (): CheckFile[] => this.files.filter((f) => f.first);
+
+  private at(f: CheckFile, p: number): void {
+    f.progress = p;
+    this.onChange?.(f);
+  }
+
+  private async each(what: 'check' | 'fix', list: readonly CheckFile[], work: (f: CheckFile, live: () => boolean) => Promise<unknown>): Promise<void> {
+    if (this.running || !list.length) return;
     const mine = this.stops;
     const live = (): boolean => mine === this.stops;
-    [this.running, this.todo, this.finished] = [true, list.length, 0];
+    [this.running, this.doing, this.todo, this.finished] = [true, what, list.length, 0];
     this.onChange?.(null);
     for (const f of list) {
       [f.state, f.progress, f.failure] = ['reading', -1, undefined];
       this.onChange?.(f);
-      let read = false;
       try {
-        const data = await f.file.arrayBuffer();
+        await work(f, live);
         if (!live()) return;
-        read = true;
-        const facts = await this.engine.check(f.file.name, data, (_, p) => {
-          if (!live()) return;
-          f.progress = p;
-          this.onChange?.(f);
-        });
-        if (!live()) return;
-        [f.facts, f.state] = [facts, 'done'];
+        f.state = 'done';
       } catch (e) {
         if (!live()) return;
-        [f.state, f.failure] = ['failed', read && e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, f.file.size)];
+        // 고치다 실패해도 앞서 점검한 것은 그대로다
+        [f.state, f.failure] = [f.facts ? 'done' : 'failed', e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, f.file.size)];
       }
       this.finished++;
       this.onChange?.(f);
     }
-    this.running = false;
+    [this.running, this.doing] = [false, null];
     this.gather();
-    this.onEnd?.(false);
+    this.onEnd?.(false, what);
   }
+
+  // --- 고르기와 그대로 두기 --------------------------------------------------------
+
+  isChosen = (f: Finding): boolean => !!f.file && this.chosen.has(`${f.file.id}\n${f.mark}`);
+  choose(list: readonly Finding[], on: boolean): void {
+    for (const f of list) {
+      if (!f.file) continue;
+      const k = `${f.file.id}\n${f.mark}`;
+      if (on) this.chosen.add(k);
+      else this.chosen.delete(k);
+    }
+    this.onChange?.(null);
+  }
+
+  /** 도면의 지문. 다른 이름으로 저장해도 그대로다. 없으면 이름 */
+  private idOf = (f: CheckFile): string => f.facts?.id || f.file.name.toLowerCase();
+  private isKept(f: Finding, alone: ReadonlySet<string>): boolean {
+    const id = f.file && this.idOf(f.file);
+    const names = id && Object.hasOwn(this.kept, id) && Object.hasOwn(this.kept[id]!, f.mark) ? this.kept[id]![f.mark]! : null;
+    // 도면을 베껴 만든 도면은 지문이 같다: 함께 넣었으면 이름까지 본다
+    return !!names && (alone.has(id!) || names.includes(f.file!.file.name.toLowerCase()));
+  }
+  /** 그대로 두기로 하거나(on) 다시 보이게 한다 */
+  keep(f: Finding, on: boolean): void {
+    if (!f.file) return;
+    const [id, name, before] = [this.idOf(f.file), f.file.file.name.toLowerCase(), this.kept];
+    const own = { ...(Object.hasOwn(before, id) ? before[id] : {}) };
+    if (on) own[f.mark] = [...new Set([...(own[f.mark] ?? []), name])];
+    else delete own[f.mark];
+    this.kept = { ...before, [id]: own };
+    if (!Object.keys(own).length) delete this.kept[id];
+    this.chosen.delete(`${f.file.id}\n${f.mark}`);
+    this.onKeep?.(before, this.kept);
+    this.gather();
+  }
+  /** 이 도면에서 접어 둔 것 */
+  foldedOf = (f: CheckFile): Finding[] => this.folded.filter((x) => x.file === f);
 
   /** 표준 도면을 읽어 도면층의 이름을 둔다. null이면 뗀다 */
   async setStandard(file: BatchFile | null): Promise<void> {
     if (file) {
       const facts = await this.engine.check(file.name, await file.arrayBuffer());
-      this.standard = standardOf(file.name, facts.layers.map((l) => l.name));
+      this.standard = standardOf(file.name, facts.layers.map((l) => l.name), facts.looks);
     } else this.standard = null;
     this.gather();
   }
 
   /** 다시 쓸 점검 설정: 끈 갈래와 표준 도면층(794차). 켠 것이 아니라 끈 것을 적어, 뒤에 생긴 갈래는 켜져 있다 */
   setup(): CheckSetup {
-    return { type: SETUP, version: 1, off: CHECK_ORDER.filter((k) => !this.on.has(k)), standard: this.standard && { name: this.standard.name, layers: this.standard.names } };
+    return { type: SETUP, version: 1, off: CHECK_ORDER.filter((k) => !this.on.has(k)), standard: this.standard && { name: this.standard.name, layers: this.standard.names, ...(this.standard.looks.length ? { looks: this.standard.looks } : {}) } };
   }
 
   /** 점검 설정을 따른다. 이 앱이 낸 것이 아니면 거짓. 모르는 갈래의 이름은 지나친다 */
@@ -300,7 +474,7 @@ export class CheckSet {
     for (const k of CHECK_ORDER)
       if (v.off.includes(k)) this.on.delete(k);
       else this.on.add(k);
-    this.standard = s ? standardOf(s.name, s.layers.filter((l) => typeof l === 'string')) : null;
+    this.standard = s ? standardOf(s.name, s.layers.filter((l) => typeof l === 'string'), looksIn(s.looks)) : null;
     this.gather();
     return true;
   }
@@ -327,12 +501,19 @@ export class CheckSet {
     const picked = this.block ? new Set([this.block]) : guessed(titles);
     this.lines = done.flatMap((file) => file.facts!.titles.filter((t) => picked.has(tableKey(t.row.block))).map((title) => ({ file, title })));
     const out: Finding[] = [];
-    const put = (kind: CheckKind, file: CheckFile | null, spot: Spot | null, more: Partial<Finding>): void => void out.push({ kind, file, no: 0, spot, name: '', mine: '', other: '', n: 1, ...more });
+    /** seed = 표시에만 쓰는 값: 객체의 핸들이 적히지 않는 것의 지문 */
+    const put = (kind: CheckKind, file: CheckFile | null, spot: Spot | null, more: Partial<Finding>, seed = ''): void => {
+      const f: Finding = { kind, file, no: 0, spot, name: '', mine: '', other: '', n: 1, mark: '', ...more };
+      const place = PLACED.has(kind) ? (spot?.boxes ?? []).flatMap((b) => [b.minX, b.minY, b.maxX, b.maxY]).map((v) => +v.toPrecision(9)).join() : '';
+      // 도면층은 어디에 몇 개가 있든 그 이름이다
+      f.mark = hashOf(kind === 'layer' ? `layer\n${tableKey(f.name)}` : [kind, spot?.space, spot?.block, f.src && 'at' in f.src ? f.src.at : spot?.handles.join(), f.name, f.mine, f.other, place, seed].join('\n'));
+      out.push(f);
+    };
     this.titleFindings(put);
     const have = new Set([...this.rest, ...this.files.map((f) => f.file.name.toLowerCase())]);
     for (const file of done) {
       const x = file.facts!;
-      for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '' });
+      for (const d of x.dims) put('dim', file, d, { mine: d.written, other: d.real, name: d.block ?? '', src: d });
       for (const r of x.refs) if (!have.has(r.file)) put('ref', file, r, { name: r.path, mine: r.kind });
       const lost = x.fonts.filter((n) => !have.has(n) && !BUNDLED.has(n) && !this.hasFont(n));
       file.assumed = lost.filter((n) => ASSUMED.has(n));
@@ -340,14 +521,25 @@ export class CheckSet {
       for (const v of x.views) {
         const scale = v.scales.length ? scaleText(v.scales[0]!) : '';
         if (v.empty) put('view', file, v, { name: scale });
-        if (!v.locked) put('lock', file, v, { name: scale });
+        if (!v.locked) put('lock', file, v, { name: scale, src: v });
       }
+      for (const a of x.annos) put('anno', file, a, { mine: a.from, other: a.to || scaleText(a.scale), src: a });
       for (const o of x.outside) put('outside', file, o, { n: o.handles.length, whole: o.whole });
-      for (const t of x.twins) put('twin', file, t, { n: t.handles.length, name: t.on });
-      for (const z of x.zero) put('zero', file, z, { n: z.n, name: '0' });
+      for (const t of x.twins) put('twin', file, t, { n: t.handles.length, name: t.on, src: t });
+      for (const [kind, list] of [['zero', x.zero], ['defp', x.defp]] as const) for (const z of list) put(kind, file, z, { n: z.n, name: kind === 'zero' ? '0' : z.name }, z.sum);
       if (this.standard) for (const l of x.layers) if (!this.standard.layers.has(tableKey(l.name))) put('layer', file, l, { n: l.n, name: l.name });
+      // 표준에 든 빈 도면층은 쓰려고 만들어 둔 것이다
+      const spare = [...[...x.unused.layers, ...x.unused.inner].filter((l) => !this.standard?.layers.has(tableKey(l))), ...x.unused.blocks];
+      if (spare.length) put('empty', file, null, { mine: spare.join(', '), n: spare.length, name: String(spare.length - x.unused.blocks.length) });
     }
-    this.findings = this.numbered(out.filter((f) => this.on.has(f.kind)));
+    this.unitFindings(done, put);
+    const ids = new Map<string, number>();
+    for (const f of done) ids.set(this.idOf(f), (ids.get(this.idOf(f)) ?? 0) + 1);
+    const alone = new Set([...ids].flatMap(([id, n]) => (n === 1 ? [id] : [])));
+    const seen = out.filter((f) => this.on.has(f.kind));
+    this.folded = seen.filter((f) => this.isKept(f, alone));
+    const away = new Set(this.folded);
+    this.findings = this.numbered(seen.filter((f) => !away.has(f)));
     this.onChange?.(null);
   }
 
@@ -370,6 +562,18 @@ export class CheckSet {
         count.set(f.file, f.no);
       }
     return sorted;
+  }
+
+  /** 단위: 셋 가운데 둘이 넘게 같은 단위일 때, 다른 단위를 적었거나 적지 않은 도면 */
+  private unitFindings(files: readonly CheckFile[], put: (kind: CheckKind, file: CheckFile | null, spot: Spot | null, more: Partial<Finding>) => void): void {
+    // R12에는 단위를 적을 데가 없다
+    const done = files.filter((f) => f.facts!.source?.version !== 'AC1009');
+    if (done.length < 3) return;
+    const votes = new Map<number, number>();
+    for (const f of done) votes.set(f.facts!.unit, (votes.get(f.facts!.unit) ?? 0) + 1);
+    const [most, n] = [...votes].reduce((a, b) => (b[1] > a[1] ? b : a));
+    if (!most || n * 3 < done.length * 2) return;
+    for (const f of done) if (f.facts!.unit !== most) put('unit', f, null, { mine: String(f.facts!.unit), other: String(most), n });
   }
 
   private titleFindings(put: (kind: CheckKind, file: CheckFile | null, spot: Spot | null, more: Partial<Finding>) => void): void {
@@ -419,11 +623,16 @@ export class CheckSet {
   }
 }
 
+/** 가져온 설정의 도면층 정의. 꼴이 다른 것은 뺀다 */
+const looksIn = (v: unknown): LayerLook[] => (Array.isArray(v) ? (v as LayerLook[]).filter((l) => typeof l?.name === 'string' && typeof l.linetype === 'string' && typeof l.color?.aci === 'number' && [l.lineweight, l.transparency].every(Number.isFinite)) : []);
+
 // --- 글과 표 --------------------------------------------------------------------
 
 export type Fill = (text: string, ...values: string[]) => string;
 
 const REFS = { xref: '외부 참조', image: '그림', pdf: 'PDF' } as const;
+
+const unitText = (code: string, word: Word): string => (code === '0' ? word('단위 없음') : word(unitName(Number(code))));
 
 /** 갈래마다의 수, 갈래의 차례로 */
 export const kindCounts = (list: readonly Finding[]): [CheckKind, number][] => CHECK_ORDER.flatMap((k): [CheckKind, number][] => ((n) => (n ? [[k, n]] : []))(list.filter((f) => f.kind === k).length));
@@ -450,24 +659,34 @@ export function findingText(f: Finding, word: Word, fill: Fill): string {
       return name;
     case 'view':
       return [word('모형이 보이지 않음'), name].filter(Boolean).join(' · ');
+    case 'anno':
+      return fill('주석 축척 {0}, 뷰포트의 축척 {1}', mine, other);
+    case 'unit':
+      return fill('이 도면은 {0}, 다른 {1}장은 {2}', unitText(mine, word), n, unitText(other, word));
+    case 'empty': {
+      const [layers, blocks] = [Number(name), f.n - Number(name)];
+      return `${[...(layers ? [fill('빈 도면층 {0}개', String(layers))] : []), ...(blocks ? [fill('쓰지 않는 블록 {0}개', String(blocks))] : [])].join(' · ')}: ${mine}`;
+    }
     case 'lock':
       return [word('뷰포트가 잠겨 있지 않음'), name].filter(Boolean).join(' · ');
     case 'outside':
       return fill('객체 {0}개', n) + (f.whole ? ` · ${fill('통째로 밖에 있는 것 {0}개', String(f.whole))}` : '');
     case 'twin':
     case 'zero':
+    case 'defp':
     case 'layer':
       return `${word('도면층')} ${name} · ${fill('객체 {0}개', n)}`;
   }
 }
 
 /** 보지 못했거나 견주지 못한 것 */
-export function notesOf(f: CheckFile, word: Word, fill: Fill): string[] {
+export function notesOf(f: CheckFile, word: Word, fill: Fill, kept = 0): string[] {
   const x = f.facts;
   if (!x) return [];
   const xrefs = x.refs.filter((r) => r.kind === 'xref').length;
   const blind = x.views.filter((v) => v.empty === null).length;
   return [
+    ...(kept ? [fill('그대로 두기로 한 것 {0}개', String(kept))] : []),
     ...(x.typed ? [fill('글을 손으로 적은 치수 {0}개', String(x.typed)) + (x.mute ? ` · ${fill('수가 없어 비교하지 못한 것 {0}개', String(x.mute))}` : '')] : []),
     ...(x.hidden ? [fill('끄거나 동결한 도면층의 객체 {0}개는 보지 않음', String(x.hidden))] : []),
     ...(xrefs ? [word('외부 참조 안은 그 파일을 넣어야 봄')] : []),
@@ -482,15 +701,15 @@ export function findingSheet(set: CheckSet, word: Word, fill: Fill): ExtractResu
   return {
     columns: ['파일', '번호', '배치', '점검 갈래', '내용', '이 도면의 값', '비교한 값', '객체 수', '핸들'].map(word),
     rows: [
-      ...set.findings.map((f) => [
+      ...[...set.findings, ...set.folded].map((f) => [
         f.file ? pathOf(f.file) : word('묶음 전체'),
         f.no ? String(f.no) : '',
         f.spot ? f.spot.place || word('모형') : '',
-        word(CHECKS[f.kind]),
+        word(CHECKS[f.kind]) + (set.folded.includes(f) ? ` (${word('그대로 두기')})` : ''),
         findingText(f, word, fill),
-        f.kind === 'ref' ? '' : f.mine,
-        f.other,
-        ['outside', 'twin', 'zero', 'layer'].includes(f.kind) ? String(f.n) : '',
+        f.kind === 'ref' ? '' : f.kind === 'unit' ? unitText(f.mine, word) : f.mine,
+        f.kind === 'unit' ? unitText(f.other, word) : f.other,
+        ['outside', 'twin', 'zero', 'defp', 'layer', 'empty'].includes(f.kind) ? String(f.n) : '',
         // 앞의 작은따옴표는 스프레드시트가 수로 바꾸지 않게 하는 것(표제란 표와 같다)
         f.spot?.handles.length ? `'${f.spot.handles.join(' ')}` : '',
       ]),

@@ -3,8 +3,7 @@
  * CSV로 내보내 고친 뒤 다시 들인다. 글 찾아 바꾸기는 바꿀 곳을 모두 보이고 고른 것만 바꾼다. 셈과 차례는 titleset.ts.
  * 창을 닫아도 일은 이어지고, 표와 고친 값은 이 탭에만 있다
  */
-import { type DrawingChange, type Refusal, blockText, changedCount } from '../edit/batch/job';
-import type { BatchReport, WriteWarning } from '../worker/protocol';
+import { type DrawingChange, blockText, changedCount } from '../edit/batch/job';
 import type { TitleCell } from '../edit/batch/titles';
 import type { FindKind } from '../edit/annot/textslots';
 import { tableKey } from '../core/model';
@@ -15,7 +14,6 @@ import { sourceLabel } from '../convert/rules';
 import type { App } from './app';
 import { BATCH_STYLE, type Picker, wordsOf } from './batch-ui';
 import { type BatchFile, changeSheet, dropped, gather, outputPaths, saveInto } from './batchrun';
-import { wordsFor } from './compareset';
 import { DRAWING_ACCEPT } from './drawingfiles';
 import { EngineClient } from './engine';
 import { download } from './export';
@@ -23,7 +21,7 @@ import { errText } from './filetext';
 import { uiFill, uiText } from './i18n-text';
 import { MEMORY_TEXT, isMemoryFailure } from './openerror';
 import { NOT_KEPT } from './prefstore';
-import { saveLossLines, saveLosses } from './saveloss';
+import { refusalText } from './refusal';
 import { FIND_KINDS } from './textedit/findreplace';
 import { type GridRow, type TitleFile, TitleSet, pathOf, placeText, refusedOf, takeCsv, titleCsv, titleResults } from './titleset';
 import { keepMaps, keptMaps, packMaps, readMaps, withMap } from './titlemaps';
@@ -103,23 +101,6 @@ export function whyOf(f: TitleFile): string[] {
   if (f.failure) return [f.failure.info.message, f.failure.info.hint].map(uiText).concat(f.failure.detail || []);
   const r = refusedOf(f);
   return r ? refusalText(r, f.titles?.source, f.report?.warnings ?? []) : [];
-}
-
-/** 내지 않은 까닭의 글(화면 언어). 보낼 묶음 만들기(sendset-ui.ts)도 쓴다 */
-export function refusalText(r: Refusal, source: BatchReport['source'] | undefined, warnings: readonly WriteWarning[]): string[] {
-  if (r.why === 'lost') return [uiText('읽지 못한 것이 있는 도면이라, 새 파일로 내면 그것이 사라집니다.'), ...r.lost.map((w) => uiText(w.message))];
-  if (r.why === 'version') return [uiFill('{0} 형식으로는 쓸 수 없습니다. 「여러 도면 바꾸기」에서 버전을 바꾼 뒤 넣으십시오.', source ? sourceLabel(source.format, source.version) : '')];
-  if (r.why === 'loss') return [uiText('새 파일로 내면 빠지는 것이 있습니다.'), ...saveLossLines(saveLosses(warnings).filter((l) => !l.converted), uiText)];
-  const w = wordsFor(undefined);
-  return [
-    uiText('다시 읽어 비교하니 고치지 않은 것이 달라져 있습니다.'),
-    ...r.missed.map((c) => uiFill('넣은 문자가 그대로 남지 않음: {0}', c.after)),
-    ...r.extra.map(({ space, row }) => {
-      const { kind, name } = w.title(row);
-      return [...(space ? [`${uiText('배치')} ${space}`] : []), kind, name, w.about(row)].filter(Boolean).join(' · ');
-    }),
-    ...(r.other ? [uiFill('그 밖에 달라진 것 {0}개', String(r.other))] : []),
-  ];
 }
 
 const spans = (list: readonly string[], gap = ' · '): (HTMLElement | string)[] => list.flatMap((t, i) => (i ? [gap, h('span', {}, t)] : [h('span', {}, t)]));

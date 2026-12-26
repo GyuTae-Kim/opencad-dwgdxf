@@ -4,6 +4,7 @@
  */
 import type { WriteWarning } from '../../worker/protocol';
 import type { FindKind } from '../annot/textslots';
+import type { FixJob } from '../check/looks';
 import type { RowFacts } from '../compare/rows';
 
 export interface FindRule {
@@ -33,6 +34,8 @@ export interface DrawingEdits {
   cells?: CellEdit[];
   /** 고른 자리만 찾아 바꾼다(792차). 없으면 모두, 빈 목록이면 하나도 바꾸지 않는다 */
   only?: string[];
+  /** 점검에서 고른 것을 고친다(여러 도면 점검 — 799차) */
+  fix?: FixJob;
 }
 
 /** 글로 적은 표제란(drawntitle.ts — 796차)의 블록 이름. 블록의 이름에 쓸 수 없는 글자라 실제 블록과 겹치지 않는다. 화면에는 blockText로 보인다 */

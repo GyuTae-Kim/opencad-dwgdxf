@@ -261,6 +261,8 @@ export class Twins {
   private edge = EDGE;
   /** 마지막에 물은 것의 모양과 공차. 처음 본 것이면 적어 둔 번호 */
   last: { t: Trace; tol: number; id: number } | null = null;
+  /** had가 참일 때 같다고 한 앞엣것의 번호 */
+  match = -1;
 
   /** 변환을 적어 두고 번호를 돌려준다 */
   keep(m: Mat): number {
@@ -335,7 +337,7 @@ export class Twins {
       beside.forEach(([i, d], b) => {
         if (mask & (1 << b)) at[i]! += d;
       });
-      for (let i = this.first.get(this.keyOf(seed, k, at)) ?? -1; i >= 0; i = this.next[i]!) if (this.seeds[i] === seed && same(i)) return true;
+      for (let i = this.first.get(this.keyOf(seed, k, at)) ?? -1; i >= 0; i = this.next[i]!) if (this.seeds[i] === seed && same(i)) return (this.match = i) >= 0;
     }
     return false;
   }

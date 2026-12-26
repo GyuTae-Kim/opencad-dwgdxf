@@ -21,7 +21,7 @@ import { prefJson, prefSet } from './prefstore';
 import { saveLossParts } from './saveloss';
 import { type RefMode, type SendFile, type SendOptions, type SendPlan, type SendRow, SendSet, jobsOf, pathOf, purgedText, rolesIn } from './sendset';
 import { GUESSED, type Role } from './sheetlist';
-import { refusalText } from './titleset-ui';
+import { refusalText } from './refusal';
 import { dialog, formatBytes, guardKeys, h } from './ui/dom';
 
 const STYLE = `

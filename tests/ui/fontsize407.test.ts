@@ -314,6 +314,8 @@ const SCROLL: Record<string, string> = {
   '.lt-list': '',
   '.as-list': '',
   '.cmp-list': '',
+  // 799차: 점검의 옮길 도면층 · 글꼴 고르기 — 많으면 안에서 굴린다(고르기가 초점을 받아 키보드로도 굴러감)
+  '.ck-picks': '',
   '.dc-bottom': '.dc-desc',
   '.lf-expr': '',
   '.lf-def': '',

@@ -89,9 +89,9 @@ function rewrite(s: TextSlot, edits: DrawingEdits, block: string, kinds: Readonl
 
 /**
  * 문서를 바꾸고 바뀐 글들을 답한다. dry면 문서는 그대로 두고 바뀔 글만 답한다(바꾸기 전에 보이기 — 같은 셈이라 실제로 바꾼 것과 같다).
- * text = 표의 행 높이를 재는 문자 엔진. 표의 글을 바꾸기 전에 글꼴을 받아 두어야 한다
+ * text = 표의 행 높이를 재는 문자 엔진. 표의 글을 바꾸기 전에 글꼴을 받아 두어야 한다. live = 열린 도면의 편집 세션과 한 번에 되돌릴 묶음(799차)
  */
-export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEngine, dry = false): DrawingChange[] {
+export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEngine, dry = false, live?: { session: EditSession; label: string; group?: number }): DrawingChange[] {
   const out: DrawingChange[] = [];
   const kinds = new Set(edits.kinds);
   const rules = edits.attribs.filter((r) => r.tag.trim());
@@ -104,10 +104,11 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
   }
   const only = edits.only && new Set(edits.only);
   // 속성 값 바꾸기는 갈래를 고르지 않아도 한다
-  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : []), ...[...cells.keys()].flatMap((at): FindKind[] => (at.includes(',') ? ['table'] : at.includes(':') ? [] : ['text']))]);
+  const looked = new Set<FindKind>([...(edits.finds.some((r) => r.find) ? kinds : []), ...(rules.length || cells.size ? (['attrib'] as const) : []), ...[...cells.keys()].flatMap((at): FindKind[] => (at.includes(',') ? ['table'] : at.includes(':') ? [] : ['text', 'dim']))]);
   if (!looked.size) return out;
   const layoutOf = new Map(doc.layouts.map((l) => [tableKey(l.blockName), l.name]));
-  const session = new EditSession(doc, () => {});
+  const session = live?.session ?? new EditSession(doc, () => {});
+  const step = live ? { label: live.label, ...(live.group === undefined ? {} : { group: live.group }) } : { label: 'DWGCONVERT' };
   const ops: EditOp[] = [];
   const dims: { block: string; before: Entity; after: Entity; index: number }[] = [];
   const tables: { space: string; handle: string; texts: { r: number; c: number; text: string }[] }[] = [];
@@ -178,13 +179,13 @@ export function editDrawing(doc: CadDocument, edits: DrawingEdits, text: TextEng
       }
     });
   }
-  if (ops.length) session.commit({ label: 'DWGCONVERT', ops });
+  if (ops.length) session.commit({ ...step, ops });
   for (const { space, handle, texts } of tables) {
     const e = doc.entityIndex.get(handle);
     const t = isEditableTable(e) ? readTable(e, doc) : null;
     if (!t || !isEditableTable(e)) continue;
     const data = fitRowHeights(recalcTable(setTexts(t.data, texts), numberContext(doc)), t.style, rowMeasurer(text, doc));
-    session.commit({ label: 'DWGCONVERT', ops: updateTableOps(doc, () => session.newHandle(), e, space, data, t.style, t.styleEntry?.handle).ops });
+    session.commit({ ...step, ops: updateTableOps(doc, () => session.newHandle(), e, space, data, t.style, t.styleEntry?.handle).ops });
   }
   return out;
 }

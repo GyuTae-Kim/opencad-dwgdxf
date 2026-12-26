@@ -103,7 +103,7 @@ describe('화면에 보이는 날짜·시각 글은 화면 언어 꼴(345차)', 
       // 791차: 바뀐 도면만의 PDF 첫 쪽에 적는, 견준 때
       ['app/comparesetpdf.ts', 'const when = dateTimeText(new Date(), {'],
       // 793차: 점검한 도면들의 PDF 첫 쪽에 적는, 점검한 때
-      ['app/checksetpdf.ts', 'const when = dateTimeText(new Date(), {'],
+      ['app/checksetpdf.ts', 'export const nowText = (): string => dateTimeText(new Date(), {'],
       ['app/ui/shell.ts', 'recentTimeLabel(r.time, now)'],
     ])
       expect(src(f!), `${f} ${s}`).toContain(s);

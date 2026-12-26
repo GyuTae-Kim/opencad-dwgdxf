@@ -18,6 +18,7 @@ import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
 import type { DrawingFacts } from '../edit/check/facts';
+import type { FixLine } from '../edit/check/looks';
 import type { CheckSheet, SheetMarks } from '../edit/check/sheet';
 import type { QtyFacts } from '../edit/takeoff';
 
@@ -76,7 +77,7 @@ export type ToWorker =
    */
   | ({ type: 'diff'; id: number; before: DrawingFile; after: DrawingFile; sheet?: SheetSpec } & DiffWhat)
   /**
-   * 파일 하나에서 내보내기 전에 볼 것들을 읽는다(여러 도면 점검 — 793차). 결과는 checked. marks를 주면 그 공간들에 구름과 번호를 놓은 그림을 지어 marked로 답한다.
+   * 파일 하나에서 내보내기 전에 볼 것들을 읽는다(여러 도면 점검 — 793차). 결과는 checked이고, 고쳐도 낼 수 없는 도면이면 까닭(refused)이 함께 간다. marks를 주면 그 공간들에 구름과 번호를 놓은 그림을 지어 marked로 답한다.
    * 문서는 워커에 남기지 않는다
    */
   | ({ type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec } & Maps)
@@ -175,6 +176,8 @@ export interface BatchReport {
   warnings: WriteWarning[];
   /** 내지 않은 까닭(sure일 때) */
   refused?: Refusal;
+  /** 점검에서 고친 것들(edits.fix) */
+  fixed?: FixLine[];
 }
 
 /** 도면 하나에서 읽은 표제란. refused = 고쳐도 낼 수 없는 도면 */
@@ -230,7 +233,7 @@ export type FromWorker =
   | { type: 'titled'; id: number; titles: TitleReport | SheetView | null }
   | { type: 'diffed'; id: number; diff: DrawingDiff }
   | { type: 'sheets'; id: number; sheets: DiffSheet[] }
-  | { type: 'checked'; id: number; facts: DrawingFacts }
+  | { type: 'checked'; id: number; facts: DrawingFacts & { refused?: Refusal; source?: BatchReport['source'] } }
   | { type: 'marked'; id: number; sheets: CheckSheet[] }
   | { type: 'tallied'; id: number; facts: QtyFacts }
   | { type: 'needed'; id: number; needs: PackNeeds }

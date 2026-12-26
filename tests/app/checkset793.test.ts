@@ -4,12 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openCheckSet } from '../../src/app/checkset-ui';
 import { EngineError } from '../../src/app/engine';
 import type { DrawingFacts, Spot } from '../../src/edit/check/facts';
+import { NONE } from '../nofacts';
 
 const asked = vi.hoisted(() => [] as string[]);
 /** 답을 붙들어 두면 그때까지 기다린다 */
 const gate = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
 const given = vi.hoisted(() => [] as string[][]);
-const NONE: DrawingFacts = { dims: [], typed: 0, mute: 0, titles: [], views: [], outside: [], loose: [], twins: [], zero: [], layers: [], refs: [], fonts: [], hidden: 0 };
 const spot = (space: string, handles: string[]): Spot => ({ space, place: space === '*MODEL_SPACE' ? '' : '배치1', handles, boxes: [{ minX: 10, minY: 20, maxX: 14, maxY: 22 }] });
 const title = (no: string) => [{ row: { place: '배치1', inBlock: false, block: '도곽', handle: 'T', locked: false, cells: [{ at: 'T:0', tag: 'DWG_NO', value: no }, { at: 'T:1', tag: 'TITLE', value: '평면도' }] }, spot: spot('*PAPER_SPACE', ['T']), at: [] }];
 vi.mock('../../src/app/titleset-ui', () => ({ openTitleSet: (_: unknown, files: { name: string }[]) => void given.push(files.map((f) => f.name)) }));
@@ -24,7 +24,7 @@ vi.mock('../../src/app/engine', async (orig) => ({
       await gate.hold;
       if (name === '깨짐.dwg') throw new EngineError('dwg.encrypted', '');
       if (name === '표준.dws') return { ...NONE, layers: [{ ...spot('*MODEL_SPACE', []), name: '벽체', n: 0 }] };
-      if (name === '평면.dwg') return { ...NONE, titles: title('A-101'), typed: 121, mute: 1, dims: Array.from({ length: 120 }, (_, i) => ({ ...spot('*MODEL_SPACE', [`D${i}`]), real: '1200', written: String(1300 + i) })), layers: [{ ...spot('*MODEL_SPACE', []), boxes: [], layer: '임시', name: '임시', n: 2 }] };
+      if (name === '평면.dwg') return { ...NONE, titles: title('A-101'), typed: 121, mute: 1, dims: Array.from({ length: 120 }, (_, i) => ({ ...spot('*MODEL_SPACE', [`D${i}`]), real: '1200', written: String(1300 + i), at: `D${i}`, on: '치수', fix: { span: [0, 4] as [number, number], shows: '1200' } })), layers: [{ ...spot('*MODEL_SPACE', []), boxes: [], layer: '임시', name: '임시', n: 2 }] };
       return { ...NONE, titles: title(name === '입면.dwg' ? 'A-101' : 'A-102') };
     }
   },
@@ -68,7 +68,7 @@ describe('여러 도면 점검 창', () => {
     expect(plan().querySelectorAll('li')).toHaveLength(100);
     button('21개 더 보기', plan()).click();
     expect(plan().querySelectorAll('li')).toHaveLength(121);
-    expect(plan().querySelector('li')!.textContent).toBe('1치수의 글이 실제와 다름 · 모형실제 1200, 적힌 글 1300');
+    expect(plan().querySelector('li')!.textContent).toBe('1치수의 글이 실제와 다름 · 모형실제 1200, 적힌 글 1300→ 1200그대로 두기');
     expect([...plan().querySelectorAll('p')].map((p) => p.textContent)).toEqual(['글을 손으로 적은 치수 121개 · 수가 없어 비교하지 못한 것 1개']);
 
     // 갈래마다, 그리고 한 갈래만

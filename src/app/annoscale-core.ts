@@ -3,7 +3,7 @@
  * 전환(ANNOAUTOSCALE 포함), 뷰포트 주석 축척 쓰기, 편집 고리(새 주석 객체·복사본·다른 편집 따라가기), 표시 다시 그리기.
  * 계산은 src/edit/annoscale(순수 함수), 명령은 annoscale.ts, 대화상자는 annoscale-ui.ts, 상태 막대는 annoscale-status.ts.
  */
-import type { CadDocument, Entity, ViewportEntity, XRecordObject } from '../core/model';
+import type { CadDocument, Entity, ViewportEntity } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { type EditOp, type Transaction, applyOps, isLayoutBlock } from '../edit/session';
 import { copySourceOf } from '../edit/geom/query';
@@ -22,14 +22,12 @@ import {
   annotativeFlag,
   blockAnnotative,
   cannoscaleName,
-  changed,
   clipRecordsOf,
   cloneRecordsForCopy,
   currentScale,
   defaultScales,
   dictOf,
   dictVarOps,
-  entryOf,
   findScale,
   ownRecord,
   followEdit,
@@ -39,7 +37,6 @@ import {
   makeAnnotative,
   readScaleList,
   scaleListOps,
-  setDictEntries,
   switchScale,
   upgradeOwnRecords,
   unitScale,
@@ -48,6 +45,7 @@ import {
   viewportSynced,
   wantsAnnotative,
 } from '../edit/annoscale';
+import { viewportScaleOps } from '../edit/annoscale/vpscale';
 import type { App } from './app';
 import { addHook } from './hooks';
 import type { DocState } from './docstate';
@@ -255,44 +253,6 @@ export function setCannoscale(app: App, st: DocState, name: string, group: numbe
 // 뷰포트 주석 축척
 // ---------------------------------------------------------------------------
 
-const VP_KEY = 'ASDK_XREC_ANNOTATION_SCALE_INFO';
-
-/** 뷰포트의 주석 축척 레코드를 쓰고(없으면 확장 사전과 함께 만든다) 바뀐 뷰포트를 돌려준다 */
-function viewportRecordOps(st: DocState, vp: ViewportEntity, scaleH: string, ops: EditOp[]): ViewportEntity {
-  const doc = st.doc;
-  let out = vp;
-  let xd = dictOf(doc, vp.xdict);
-  if (!xd) {
-    const h = st.session.newHandle();
-    xd = { type: 'DICTIONARY', handle: h, owner: upper(vp.handle), entries: new Map(), hardOwner: true, cloning: 1 };
-    ops.push({ kind: 'object', key: h, before: null, after: xd });
-    out = { ...vp, xdict: h };
-  }
-  const xh = entryOf(xd, VP_KEY);
-  const x = xh ? doc.objects.get(xh) : undefined;
-  if (x && x.type === 'XRECORD') {
-    const rec = x as XRecordObject;
-    const data = rec.data.some((t) => t.code === 340) ? rec.data.map((t) => (t.code === 340 ? { code: 340, value: scaleH } : t)) : [...rec.data, { code: 340, value: scaleH }];
-    ops.push({ kind: 'object', key: upper(rec.handle), before: rec, after: changed(rec, { data }) });
-  } else {
-    const h = st.session.newHandle();
-    const rec: XRecordObject = {
-      type: 'XRECORD',
-      handle: h,
-      owner: upper(xd.handle),
-      reactors: [upper(xd.handle)],
-      cloning: 1,
-      data: [
-        { code: 90, value: 1 },
-        { code: 340, value: scaleH },
-      ],
-    };
-    ops.push({ kind: 'object', key: h, before: null, after: rec });
-    setDictEntries(doc, ops, xd, [...xd.entries, [VP_KEY, h]]);
-  }
-  return out;
-}
-
 /** 뷰포트가 든 배치 블록 키 */
 export function layoutKeyOf(st: DocState, vp: ViewportEntity): string | null {
   const owner = vp.owner?.toUpperCase();
@@ -316,7 +276,7 @@ export function setViewportAnnoScale(st: DocState, vp: ViewportEntity, name: str
   if (before && before.name.toUpperCase() !== s.name.toUpperCase()) autoscaleOps(st, before.name, s.name, label, group);
   const cur = (st.doc.entityIndex.get(vp.handle) as ViewportEntity | undefined) ?? vp;
   const ops: EditOp[] = [];
-  let after = viewportRecordOps(st, cur, upper(s.handle), ops);
+  let after = viewportScaleOps(st.doc, cur, upper(s.handle), () => st.session.newHandle(), ops);
   if (viewScale && !(cur.flags & VP_LOCKED)) after = { ...after, viewHeight: (cur.height * s.drawing) / s.paper };
   if (after !== cur) ops.push({ kind: 'modify', block: lay, before: cur, after });
   commitOwn(st, label, ops, group);

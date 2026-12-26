@@ -6,6 +6,7 @@
  */
 import type { BatchReport, BatchTarget } from '../worker/protocol';
 import type { DrawingEdits } from '../edit/batch/job';
+import type { FixJob, FixLine } from '../edit/check/looks';
 import { changedCount, leftCount, nothingToEdit } from '../edit/batch/job';
 import type { PdfTarget } from '../convert/pdf-rules';
 import { type Failure, convertFailure, lossSummary, outputName, readFailure, sourceLabel } from '../convert/rules';
@@ -21,6 +22,14 @@ export interface BatchFile {
   folder: string;
   size: number;
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** 열려 있는 도면이면(여러 도면 점검 — 799차) 그 편집에 바로 하는 길 */
+  live?: LiveFile;
+}
+export interface LiveFile {
+  /** 고친 횟수. 점검한 뒤 달라졌으면 다시 읽는다 */
+  stamp(): number;
+  /** 고른 것을 한 번에 되돌릴 수 있게 고친다 */
+  fix(job: FixJob, locked: boolean): Promise<FixLine[]>;
 }
 
 export interface Gathered {

@@ -85,6 +85,24 @@ export interface QtyNote {
   warn?: boolean;
 }
 
+/** 파일로 주고받고 이 브라우저에 두는 세는 규칙(799차). 도면마다의 단위와 배율은 그 도면의 것이라 담지 않는다 */
+export interface QtySetup {
+  type: typeof SETUP;
+  version: 1;
+  what: What[];
+  /** 갈래마다 넣는지. 없는 갈래는 처음 값이다 */
+  rules: Partial<Record<Rule, boolean>>;
+  xref: QtySet['xref'];
+  split: string[];
+  apart: boolean;
+  filter: string;
+  words: string;
+  whole: boolean;
+}
+const SETUP = 'opencad-qtyset';
+/** 처음에 넣는 갈래 */
+const COUNTED: readonly Rule[] = ['array', 'nested', 'drawn', 'scaled'];
+
 export type QtyEngine = Pick<EngineClient, 'takeoff' | 'cancel'>;
 
 export const pathOf = (f: QtyFile): string => [f.file.folder, f.file.name].filter(Boolean).join('/');
@@ -167,7 +185,7 @@ export class QtySet {
   files: QtyFile[] = [];
   readonly what = new Set<What>(['block']);
   /** 넣을 갈래 */
-  readonly rules = new Set<Rule>(['array', 'nested', 'drawn', 'scaled']);
+  readonly rules = new Set<Rule>(COUNTED);
   /** own = 참조 파일은 그 파일의 칸에서 한 번, placed = 걸린 도면에서 놓인 수만큼 */
   xref: 'own' | 'placed' = 'own';
   /** 이 속성의 값마다 나눈다(태그의 대문자) */
@@ -206,8 +224,32 @@ export class QtySet {
   clear(): void {
     this.stop();
     this.files = [];
-    this.split.clear();
     this.gather();
+  }
+
+  /** 다시 쓸 세는 규칙 */
+  setup(): QtySetup {
+    const { xref, apart, filter, words, whole } = this;
+    return { type: SETUP, version: 1, what: WHAT_ORDER.filter((w) => this.what.has(w)), rules: Object.fromEntries(RULE_ORDER.map((r) => [r, this.rules.has(r)])), xref, split: [...this.split], apart, filter, words, whole };
+  }
+
+  /** 세는 규칙을 따른다. 이 앱이 낸 것이 아니면 거짓. 꼴이 다르거나 모르는 칸은 처음 값으로 둔다 */
+  use(raw: unknown): boolean {
+    const v = raw as Partial<QtySetup> | null;
+    if (typeof v !== 'object' || v?.type !== SETUP || !Array.isArray(v.what)) return false;
+    const fill = <T>(s: Set<T>, list: readonly T[]): void => {
+      s.clear();
+      for (const x of list) s.add(x);
+    };
+    const { what, rules, split } = v;
+    fill(this.what, WHAT_ORDER.filter((w) => what.includes(w)));
+    fill(this.rules, RULE_ORDER.filter((r) => ((on) => (typeof on === 'boolean' ? on : COUNTED.includes(r)))(rules?.[r])));
+    fill(this.split, Array.isArray(split) ? split.filter((t) => typeof t === 'string') : []);
+    this.xref = v.xref === 'placed' ? 'placed' : 'own';
+    [this.apart, this.whole] = [v.apart === true, v.whole !== false];
+    [this.filter, this.words] = [v.filter, v.words].map((s) => (typeof s === 'string' ? s : '')) as [string, string];
+    this.gather();
+    return true;
   }
 
   stop(): void {

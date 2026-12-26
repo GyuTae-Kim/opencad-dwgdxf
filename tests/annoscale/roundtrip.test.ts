@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BlockDef, Entity } from '../../src/core/model';
 import { MODEL_SPACE } from '../../src/core/model';
 import { readCadFile } from '../../src/io/index';
+import { writeDwg } from '../../src/io/dwg/index';
 import { writeDxf } from '../../src/io/dxf/writer';
 import { ScaleIndex, addScales, allVisible, allVisibleOps, annoState, cannoscaleName, dictVarOps, makeAnnotative, readScaleList, representation, scaleListOps, withAnnotativeFlag } from '../../src/edit/annoscale';
 import { createDimension } from './dimfix';
@@ -38,6 +39,7 @@ describe('DXF 왕복', () => {
     expect(readScaleList(back).map((s) => s.name)).toContain('사용자 1:25');
     expect(cannoscaleName(back)).toBe('1:10');
     expect(allVisible(back, MODEL_SPACE)).toBe(false);
+    expect(allVisible(readCadFile(writeDwg(doc, { version: 'AC1032' }).data, 'a.dwg'), MODEL_SPACE)).toBe(false);
     const idx = new ScaleIndex(back);
     const sc = (hh: string) => annoState(back, back.entityIndex.get(hh)!, idx);
     expect(sc(t)?.scales).toEqual(['1:10', '사용자 1:25'.toUpperCase()]);

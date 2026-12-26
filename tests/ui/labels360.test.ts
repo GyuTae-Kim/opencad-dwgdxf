@@ -210,8 +210,8 @@ const FIELDS: Record<string, number> = {
   'app/batch-ui.ts': 5,
   // 791차 셋: 파일 고르기(숨김 — 단추가 연다), 거르기 · 차례 고르기와 짝 고르기(aria-label). 796차 하나: 해치 · 특성의 네모(보이는 label이 감쌈)
   'app/compareset-ui.ts': 4,
-  // 793차 셋: 파일 고르기(숨김 — 단추가 연다), 점검할 갈래의 네모와 고르기(보이는 label이 감쌈)
-  'app/checkset-ui.ts': 3,
+  // 793차 셋: 파일 고르기(숨김 — 단추가 연다), 점검할 갈래의 네모와 고르기(보이는 label이 감쌈). 799차 넷: 줄마다의 고르는 네모(aria-label), 잠긴 도면층 · 갈래째 고르기의 네모와 옮길 도면층 · 글꼴 고르기(보이는 label이 감쌈)
+  'app/checkset-ui.ts': 7,
   // 795차 여섯: 파일 고르기(숨김 — 단추가 연다), 보낼 도면 고르기(이름 = 파일 이름), 새 이름과 규칙(aria-label), 켜고 끄는 네모(보이는 label이 감쌈) · 고르기(aria-label)
   'app/sendset-ui.ts': 6,
   // 797차 둘: 도면 고르기(보이는 label이 감쌈 — 번호와 이름), 용지 · 색 · 파일 형식(보이는 label이 감싸고 aria-label도 같은 글)
@@ -219,7 +219,7 @@ const FIELDS: Record<string, number> = {
   // 798차 넷: 고르기들과 나누는 방향, 용도 · 층, 도면층(모두 보이는 label이 감싸거나 aria-label)
   'app/basis-ui.ts': 4,
   // 794차 일곱: 파일 고르기(숨김 — 단추가 연다), 도면 고르기(이름 = 파일 이름), 단위와 배율(aria-label), 켜고 끄는 네모 · 고르기 · 글 칸(보이는 label이 감쌈)
-  'app/qtyset-ui.ts': 7,
+  'app/qtyset-ui.ts': 8,
   // 792차 열: 파일 고르기 둘(숨김 — 단추가 연다), 줄 고르기 둘(이름 = 파일 · 배치 이름), 표의 칸(aria-label = 태그), 블록 · 바꿀 곳 · 켜고 끄는 네모와 채울 속성 · 값(보이는 label이 감쌈)
   // 796차 둘: 칸을 찍을 도면(보이는 label이 감쌈), 자리표 파일 고르기(숨김 — 단추가 연다)
   'app/titleset-ui.ts': 12,
@@ -328,12 +328,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(229줄·66파일)와 placeholder 자리(29줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(234줄·66파일)와 placeholder 자리(29줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(229);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(234);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(29);

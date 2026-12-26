@@ -1366,6 +1366,8 @@ export class WCtx {
       }
     }
     for (const po of this.objects) add(po.o.xdata);
+    // 배치는 따로 쓴다(799차 — 빠져 있어, 배치에만 적힌 앱의 자료(ANNOALLVISIBLE)가 DWG로 저장하면 사라졌다)
+    for (const pl of this.layouts) add(pl.obj?.xdata);
     for (const name of need) {
       const k = tableKey(name);
       if (this.appidH.has(k)) continue;
