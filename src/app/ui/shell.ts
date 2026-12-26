@@ -479,6 +479,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
           [
             { cmd: 'DIMJOGGED', label: '꺾기', icon: 'dimRadius', tip: '꺾기 반지름 치수 (DJO)' },
             { cmd: 'QDIM', label: '빠른 치수', icon: 'dimLinear', tip: '고른 객체에 연속·기준선·반지름 치수 한 번에' },
+            { cmd: 'PLANDIM', label: '평면 치수', icon: 'dimLinear', tip: '평면의 벽 · 개구부 · 축을 읽어 바깥 세 줄과 방 안의 치수를 한 번에 (PLANDIM)' },
             { cmd: 'DIMSPACE', label: '간격 조정', icon: 'dimAligned', tip: '평행 치수 간격 맞추기' },
           ],
           [

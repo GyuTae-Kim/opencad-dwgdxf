@@ -168,6 +168,8 @@ const TS_FLOAT: Record<string, number> = {
   // 777차 방 면적표 판(사용자가 엶 — 도면 캔버스 위 오른쪽, 접기·닫기·판 안 Esc. 명령행과 휴대폰 카드는 도면 칸 밖이거나 옆으로 비킨다)
   // 782차 하나 더: 눕힌 휴대폰에서 통째로 굴러가는 판의 제목 줄(sticky). 그 밑의 칸으로 초점이 가면 제목 줄만큼 비켜 굴린다(scroll-padding-top 50px)
   'src/app/roompanel.ts': 2,
+  // 802차 평면 치수 판(방 면적표 판과 같은 자리 — 접기 · 닫기 · 판 안 Esc)
+  'src/app/plandim-ui.ts': 1,
   // T5 참조 편집 막대(도면 캔버스 위)
   'src/app/refedit-ui.ts': 1,
   // T3 글 편집기 틀·도구 막대·손잡이(사용자가 엶 — Esc로 끝)

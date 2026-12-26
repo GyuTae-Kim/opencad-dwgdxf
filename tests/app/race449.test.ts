@@ -163,7 +163,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 777차 하나(ROOMAREAS의 조각): 받는 사이 그만두거나 도면을 닫거나 바꿨으면 판을 열지 않는다(아래 막는 꼴)
   // 783차 하나(LAYERQTY의 조각): 위와 같다
   // 798차 하나(AREABASIS의 조각): 받은 뒤 앞에 있는 도면으로 연다. 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않는다(아래 막는 꼴)
-  'src/app/commands.ts': 6,
+  // 802차 하나(PLANDIM의 조각): 평면을 두르는 사이 그만두거나 다른 도면으로 갔으면 판을 열지 않고, 넣기는 판에 보인 도면이 앞에 있고 그대로일 때만 한다
+  'src/app/commands.ts': 7,
   // 798차: 근거의 PDF 조각(창이 열려 있는 동안 — 멈추면 내지 않는다). 다섯은 방 다시 재기와 넣은 표의 말 — 그 사이 도면을 닫거나 바꿨으면 넣지 않는다(아래 막는 꼴)
   'src/app/basis-ui.ts': 1,
   'src/app/basis.ts': 5,
@@ -212,7 +213,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 797차 하나: 도면 번호 읽기 — 멈춘 뒤에 온 것은 버린다(아래 막는 꼴)
   'src/app/compareset.ts': 7,
   'src/app/compareset-ui.ts': 1,
-  'src/app/batchrun.ts': 6,
+  // 802차 일곱: PDF에 그릴 참조를 묶는다 — 멈추면 다음 참조를 읽거나 새 워커에 묶기를 보내지 않는다. 멈춰서 읽지 못한 참조는 다음에 다시 읽는다
+  'src/app/batchrun.ts': 13,
   // 791차 +1: 견준 그림의 답을 목록으로 바꾸기만 한다(두 파일이 똑같으면 빈 목록)
   'src/app/engine.ts': 6,
   'src/app/express-draw.ts': 1,
@@ -324,7 +326,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 229(61파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 237(61파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -344,7 +346,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 229 || Object.keys(seen).length !== 61) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 229·61)`);
+    if (total !== 237 || Object.keys(seen).length !== 61) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 237·61)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

@@ -499,6 +499,12 @@ export function registerCommands(app: App): void {
     title: '방 면적표',
     run: async (ctx, arg) => (await import('./roomcmd')).roomAreas(app, ctx, arg),
   });
+  // 벽과 개구부를 읽어 평면의 치수를 한꺼번에 넣기(802차). AutoCAD의 QDIM은 고른 객체의 점들로 한 줄을 만든다. 이 명령과 그 이름은 정한 것이다
+  app.register({
+    name: 'PLANDIM',
+    title: '평면 치수',
+    run: async (ctx, arg) => (await import('./plandim-ui')).planDim(app, ctx, arg),
+  });
   // 방을 네모와 세모로 나눈 면적 산출 근거(798차). AutoCAD에 없는 명령이다
   app.register({
     name: 'AREABASIS',

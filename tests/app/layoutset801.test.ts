@@ -7,6 +7,7 @@ import { type InsertEntity, tableKey } from '../../src/core/model';
 import { EditSession } from '../../src/edit/session';
 import { TextEngine } from '../../src/text/layout';
 import { LayoutDoc } from '../layoutsheet';
+import { pickerOf } from './nestmodel';
 
 // 그림은 그리지 않는다(jsdom에는 캔버스가 없다)
 beforeEach(() => void vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null));
@@ -31,7 +32,7 @@ function open(d: LayoutDoc) {
   finalizeDocument(d.doc);
   const st = { doc: d.doc, gen: 0, saveName: '가.dwg', scenes: new Map(), layers: new Map(), selection: new Set<string>(), space: '*MODEL_SPACE', session: null as unknown as EditSession };
   st.session = new EditSession(d.doc, () => void st.gen++);
-  const app = { active: st, docs: [st], text: new TextEngine(null), cmd: { print: vi.fn() }, edits: { flush: async () => {} }, ensureScene: async () => {}, run: vi.fn(), ui: { refreshLayouts: vi.fn() } };
+  const app = { active: st, docs: [st], text: new TextEngine(null), cmd: { print: vi.fn() }, edits: { flush: async () => {} }, ensureScene: async () => {}, pickerFor: (): ReturnType<typeof pickerOf> | null => null, run: vi.fn(), ui: { refreshLayouts: vi.fn() } };
   return { st, app: app as unknown as Parameters<typeof openLayoutSet>[0] & typeof app };
 }
 
@@ -92,4 +93,31 @@ it('모형에서 네모를 이어 그리면 두 귀와 세 귀로 자리가 더�
   expect([document.querySelector('.ls'), app.run.mock.calls]).toEqual([null, [['LAYOUTSET', 'P']]]);
   await openLayoutSet(app);
   expect(rows()).toEqual(['도면 2|100|']);
+});
+
+it('축의 이름 두 짝을 고르면 그 축들이 있는 평면마다 자리가 하나씩 더해진다(802차)', async () => {
+  const d = new LayoutDoc().frame([[10, 30, 410, 290]], 100);
+  d.layer('중심선');
+  const axis = (name: string, at: number, flat: boolean, dx: number): void => {
+    const p = (u: number, v: number) => ({ x: (flat ? u : v) + dx, y: flat ? v : u, z: 0 });
+    d.add({ type: 'LINE', layer: '중심선', start: p(-3000, at), end: p(12000, at) });
+    d.add({ type: 'CIRCLE', layer: '중심선', center: p(-3400, at), radius: 400 });
+    d.text(name, p(-3400, at).x, p(-3400, at).y, { h: 300, align: 1 });
+  };
+  for (const dx of [0, 30000]) ['X1', 'X2', 'X3'].forEach((n, i) => (axis(n, i * 4000, false, dx), axis(`Y${i + 1}`, i * 3000, true, dx)));
+  const { st, app } = open(d);
+  await openLayoutSet(app);
+  button('축선으로 넣기…').click();
+  expect(status()).toBe('이름표가 달린 축선을 가로와 세로로 둘씩 찾지 못했습니다.');
+  Object.assign(app, { pickerFor: () => pickerOf(d.doc) });
+  st.scenes.set('*MODEL_SPACE', { bounds: { minX: -3799.98, minY: -3799.98, maxX: 42000, maxY: 12000 }, source: {}, styles: { specs: [] } } as never);
+  button('축선으로 넣기…').click();
+  await vi.waitFor(() => expect(button('자리 넣기')).toBeTruthy());
+  const asked = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.dialog input, .dialog select')].filter((i) => !box().contains(i));
+  expect(asked.map((i) => i.value)).toEqual(['all', 'X1', 'X3', 'Y1', 'Y3', '6000']);
+  asked[2]!.value = 'X2';
+  asked[5]!.value = '500';
+  button('자리 넣기').click();
+  await vi.waitFor(() => expect(status()).toBe('자리 2개를 더했습니다.'));
+  expect([...box().querySelectorAll('.ls-pic polygon')].length).toBe(2);
 });

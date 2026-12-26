@@ -92,6 +92,8 @@ export interface OverlayState {
   quick: ((q: QuickPaint) => void) | null;
   /** 방 면적표에 든 방들(777차 — roompanel.ts). 명령이 끝나도 남는다 */
   rooms: ((q: QuickPaint) => void) | null;
+  /** 넣을 평면 치수(802차 — plandim-ui.ts). 판이 열린 동안 남는다 */
+  plan: ((q: QuickPaint) => void) | null;
   /** 비교에서 바뀐 것의 번호(788차 — comparenumbers.ts). 목록이 열린 동안 남는다 */
   changes: ((q: QuickPaint) => void) | null;
   /** 덧그림에서 누를 수 있는 것(화면의 번호 — 789차)이 그 자리에 있는지. press면 누른다. 명령이 없을 때만 묻는다 */
@@ -1617,11 +1619,12 @@ export class CadView {
     }
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
-    if (o.quick || o.rooms || o.changes) {
+    if (o.quick || o.rooms || o.changes || o.plan) {
       const ar = this.area();
       const over = covers();
       const q: QuickPaint = { g, W, dark, area: { x0: ar.x, y0: ar.y, x1: ar.x + ar.w, y1: ar.y + ar.h }, avoid: [...over, ...this.crossBoxes(o)], covers: over, cursor: o.cursor };
       o.rooms?.(q);
+      o.plan?.(q);
       o.changes?.(q);
       o.quick?.(q);
     }
@@ -2311,6 +2314,7 @@ export function emptyOverlay(): OverlayState {
     marks: [],
     quick: null,
     rooms: null,
+    plan: null,
     changes: null,
     hit: null,
     tip: null,

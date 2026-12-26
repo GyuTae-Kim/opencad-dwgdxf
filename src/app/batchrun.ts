@@ -5,11 +5,13 @@
  *  - 읽거나 쓰지 못한 파일은 까닭을 적고 다음으로 간다. 멈추면 그때까지 낸 것은 남고, 같은 할 일로 다시 시작하면 남은 것만 한다
  */
 import type { BatchReport, BatchTarget, WordReport } from '../worker/protocol';
+import type { CadDocument } from '../core/model';
 import type { DrawingEdits } from '../edit/batch/job';
+import type { NeedRef } from '../edit/batch/pack';
 import type { WordJob, WordLine } from '../edit/batch/words';
 import type { FixJob, FixLine } from '../edit/check/looks';
 import { changedCount, leftCount, nothingToEdit } from '../edit/batch/job';
-import type { PdfTarget } from '../convert/pdf-rules';
+import { type PdfTarget, NOTE_XREF } from '../convert/pdf-rules';
 import { type Failure, convertFailure, lossSummary, outputName, readFailure, sourceLabel } from '../convert/rules';
 import { StoredShx } from '../convert/fonts';
 import type { ExtractResult } from '../edit/extract';
@@ -139,7 +141,7 @@ export interface BatchRow {
   failure?: Failure;
 }
 
-export type BatchEngine = Pick<EngineClient, 'batch' | 'cancel' | 'shx' | 'open' | 'build' | 'closeDoc'>;
+export type BatchEngine = Pick<EngineClient, 'batch' | 'cancel' | 'shx' | 'open' | 'build' | 'closeDoc' | 'needs' | 'pack'>;
 
 /** 파일을 읽지 못한 까닭. ZIP 안의 것은 따로 말한다. 여러 도면 비교(compareset.ts)도 쓴다 */
 export function unread(e: unknown, size: number): Failure {
@@ -256,12 +258,48 @@ export class BatchRun {
       this.maker ??= new (await import('../convert/pdf-make')).PdfMaker(this.engine, this.fonts);
       const bytes = first ? await file.arrayBuffer() : data;
       if (!live()) return;
-      const got = await this.maker.make(file, bytes, pdf, (f) => live() && this.at(r, f < 0 ? f : 1 - share + f * share), edits ?? undefined);
+      let whole = false;
+      const got = await this.maker.make(file, bytes, pdf, (f) => live() && this.at(r, f < 0 ? f : 1 - share + f * share), edits ?? undefined, undefined, async (doc) => {
+        const made = await this.bound(file, doc, edits, live);
+        whole = !!made;
+        return made;
+      });
       if (!live()) return;
       out.push({ name: got.name, blob: got.blob });
-      [r.pages, r.notes] = [got.pages, got.notes];
+      // 찾은 참조는 그렸다: 하나도 넣지 않았다는 말 대신 찾지 못한 것만 말한다
+      [r.pages, r.notes] = [got.pages, whole ? got.notes.map((n) => (n === NOTE_XREF ? '찾지 못한 외부 참조는 PDF에도 그리지 못했습니다.' : n)) : got.notes];
     }
     [r.report, r.out, r.state] = [report, out, 'done'];
+  }
+
+  /** 참조 도면이 부르는 참조들. 읽지 못하면 없다고 보고, 멈춰서 읽지 못한 것일 수 있어 다음에 다시 읽는다 */
+  private readonly refs = new WeakMap<BatchFile, Promise<NeedRef[]>>();
+  private refsIn(file: BatchFile): Promise<NeedRef[]> {
+    let p = this.refs.get(file);
+    if (!p) this.refs.set(file, (p = file.arrayBuffer().then((data) => this.engine.needs(file.name, data)).then((n) => n.refs, () => (this.refs.delete(file), []))));
+    return p;
+  }
+
+  /**
+   * PDF에 그릴 사본: 함께 넣은 파일에서 찾은 외부 참조를 묶는다(802차). 틀이 참조에 있어도 테두리마다 쪽이 나뉘고 그 선이 그려진다. 찾은 것이 없으면 null.
+   * 글은 묶기 전에 바꾼다: 참조 안의 글은 그 파일의 것이다
+   */
+  private async bound(file: BatchFile, doc: CadDocument, edits: DrawingEdits | null, live: () => boolean): Promise<ArrayBuffer | null> {
+    if (![...doc.blocks.values()].some((b) => b.flags & 4)) return null;
+    const { refsOf } = await import('../edit/batch/through');
+    const { chainOf, findFile, readBehind } = await import('./throughrefs');
+    const all = this.rows.map((x) => x.file);
+    const known = new Map([[file, refsOf(doc)]]);
+    const to = (x: BatchFile): { key: string; hit: BatchFile | null }[] => known.get(x)!.map(({ key, path }) => ({ key, hit: findFile(x, path, all, (o) => o).hit }));
+    for (const x of known.keys()) for (const { hit } of to(x)) if (live() && hit && !known.has(hit)) known.set(hit, await this.refsIn(hit));
+    const chain = live() ? chainOf(file, to) : { files: [], links: [] };
+    // 멈춘 뒤에는 새 워커에 일을 보내지 않는다
+    if (!chain.files.length) return null;
+    const data = await file.arrayBuffer();
+    const said = edits && (await this.engine.batch(file.name, data.slice(0) as ArrayBuffer, edits, { format: 'dwg', version: 'AC1032' })).data;
+    const job = { bind: false, purge: false, paths: [] };
+    if (!live()) return null;
+    return (await this.engine.pack({ name: file.name, data: (said ?? data) as ArrayBuffer }, await readBehind(chain), job, null, { ...job, bind: true })).flat;
   }
 
   private at(r: BatchRow, f: number): void {

@@ -1,12 +1,14 @@
 /** 800차: 칸의 선과 이름이 외부 참조에 든 표제란을 여러 도면을 다루는 창들이 읽는지(진짜 워커로 쓰고 읽음), 모형의 테두리가 참조에 있어도 바뀐 도면만 세는지, 도면 안의 네모를 묻는지 */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import type { BatchFile } from '../src/app/batchrun';
+import { type BatchFile, BatchRun } from '../src/app/batchrun';
 import { CheckSet } from '../src/app/checkset';
 import { CompareSet, notesOf, wordsFor } from '../src/app/compareset';
 import { EngineClient } from '../src/app/engine';
 import { QtySet } from '../src/app/qtyset';
 import { SendSet } from '../src/app/sendset';
 import { SheetList } from '../src/app/sheetlist';
+import { TitleSet } from '../src/app/titleset';
+import { NOTE_NO_FRAME, NOTE_XREF } from '../src/convert/pdf-rules';
 import { tableKey } from '../src/core/model';
 import { finalizeDocument } from '../src/core/finalize';
 import { findSheets } from '../src/edit/batch/modelsheets';
@@ -125,6 +127,39 @@ it('모형의 테두리가 외부 참조여도 그 파일을 넣은 묶음이면
   };
   expect(await run([])).toEqual([]);
   expect(await run([fileOf('틀.dwg', frame())])).toEqual(['모형에 든 도면을 테두리마다 비교함: 3장 가운데 1장 바뀜 (A-102 단면도)']);
+});
+
+it('틀이 참조에 있는 도면도 표제란 고치기에서 칸으로 보고 고쳐 내고, 바꾸기의 PDF는 그 틀을 그려 테두리마다 쪽을 나눈다(802차)', async () => {
+  const engine = new EngineClient('');
+  const set = new TitleSet(engine);
+  set.add([fileOf('가.dwg', sheet('A-101', '1층 평면도')), fileOf('틀.dwg', frame())]);
+  await set.read();
+  const cells = (): string[] => set.grid().map(({ file, row }) => `${file.file.name}: ${row.cells.map((c) => `${c.tag} ${c.value} ${c.hold ?? ''}`).join(' | ')}`);
+  expect(cells()).toEqual(['가.dwg: 도면번호 A-101  | 도면명 1층 평면도  | 공사명 한빛동 신축 xref']);
+  const [line] = set.grid();
+  expect([set.set(line!, line!.row.cells[0]!, 'A-201'), set.set(line!, line!.row.cells[2]!, '다른 공사')]).toEqual([true, false]);
+  await set.run();
+  const again = new TitleSet(engine);
+  again.add([{ name: '가.dwg', folder: '', size: 1, arrayBuffer: () => set.files[0]!.out[0]!.blob.arrayBuffer() }, fileOf('틀.dwg', frame())]);
+  await again.read();
+  expect(again.grid()[0]!.row.cells.map((c) => c.value)).toEqual(['A-201', '1층 평면도', '한빛동 신축']);
+
+  const model = new SheetDoc();
+  const place = xref(model, '틀');
+  ['A-101', 'A-102', 'A-103'].forEach((no, i) => {
+    model.at = { x: i * 60000, y: 0, s: 100, turn: 0 };
+    place();
+    model.text(no, 360, 15, { h: 3, align: 1 });
+    model.text('평면도', 360, 25, { h: 3, align: 1 });
+  });
+  const pdf = async (more: BatchFile[]): Promise<unknown[]> => {
+    const run = new BatchRun(new EngineClient(''));
+    run.add([fileOf('모음.dwg', model), ...more]);
+    for (const r of run.rows.slice(1)) r.on = false;
+    await run.run({ edits: null, target: null, pdf: { range: 'sheets', color: 'mono' } });
+    return [run.rows[0]!.pages, run.rows[0]!.notes.filter((n) => n === NOTE_XREF || n === NOTE_NO_FRAME)];
+  };
+  expect([await pdf([]), await pdf([fileOf('틀.dwg', frame())])]).toEqual([[1, [NOTE_NO_FRAME, NOTE_XREF]], [3, []]]);
 });
 
 it('모서리 표시뿐인 틀 안에 용지 비의 겹네모를 그려도 확실한 도면이라고 하지 않고, 떨어져 놓인 표지는 전처럼 확실하다', () => {

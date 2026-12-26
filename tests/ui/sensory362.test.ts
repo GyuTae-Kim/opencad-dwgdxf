@@ -75,7 +75,7 @@ const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
     why: '도면·용지·표·호 문자 안 자리, 끄는 방향(윈도우·걸침 기능 자체), 뷰포트 배열 이름(셋: 오른쪽)',
     n: 21,
   },
-  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차), 배치에 앉힐 자리로 그리거나 고르는 네모(801차) — 누를 것을 모양으로 부르지 않는다', n: 15 },
+  { cat: '도면에 그린 네모', re: /네모|세모/, why: '도면에 그려진 테두리 · 표의 네모(찾은 까닭과 찾지 못한 까닭 — 797차), 방을 나눈 조각의 꼴(근거의 표에 적는 이름 — 798차), 배치에 앉힐 자리로 그리거나 고르는 네모(801차), 치수를 넣을 평면을 두르는 네모(802차) — 누를 것을 모양으로 부르지 않는다', n: 16 },
   { cat: '필터 나무 단계', re: /필터 아래의/, why: '「특성 필터 아래의」 — 나무 구조 단계, 화면 자리 아님', n: 1 },
 ];
 
@@ -93,7 +93,7 @@ describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원�
     const counts: Record<string, number> = {};
     for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
     expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 4, '고친 것': 2 });
-    expect(keys.length).toBe(164);
+    expect(keys.length).toBe(165);
     for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
     for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
   });
@@ -234,6 +234,7 @@ const TS_ORDER: Record<string, { n: number; why: string }> = {
   'src/app/modelsheets-ui.ts': { n: 1, why: '셈 밖 — 모형 그림의 그림판과 그 위의 테두리(둘 다 숨김 — 같은 것을 옆 목록이 글로 말한다, 797차)' },
   'src/app/refedit-ui.ts': { n: 1, why: '통과 — 도면 위 참조 편집 막대(비교 막대와 같음)' },
   'src/app/roomfin-ui.ts': { n: 2, why: '통과 — 방 면적표 줄의 마감 물량(787차)은 DOM에서도 그 줄의 끝이고 다음 줄 전체. 휴대폰에서는 둘째 글과 함께 첫 칸부터 쓴다(차례는 그대로)' },
+  'src/app/plandim-ui.ts': { n: 1, why: '통과 — 도면 위 평면 치수 판(802차 — 방 면적표 판과 같음)' },
   'src/app/roompanel.ts': { n: 2, why: '통과 — 도면 위 방 면적표 판(777차 — 참조 편집 막대와 같음), 줄의 둘째 글(도면 단위·둘레)은 DOM에서도 그 줄의 끝이고 다음 줄 전체' },
   'src/app/textedit/style.ts': { n: 3, why: '셈 밖 — 제자리 글 편집기·도구 모음·손잡이: 도면 글 자리를 따라감, 열면 초점이 편집 칸' },
   // 444차: 특성 칸 도움 줄(span.prop-hint — 타원 반지름 비율)은 그 칸 바로 뒤 줄 전체(grid-column 1/-1). 치수 스타일 오류 글은 744차부터 차례 규칙 없이 줄을 바꿔(flex-wrap) 그 칸 바로 뒤 줄 전체

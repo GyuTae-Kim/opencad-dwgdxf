@@ -16,6 +16,7 @@ import { StoredShx } from '../convert/fonts';
 import { type BatchFile, outputPaths, unread } from './batchrun';
 import { type EngineClient, EngineError } from './engine';
 import { nameOrder } from './nameorder';
+import { SeeThrough } from './throughrefs';
 
 export type TitleState = 'new' | 'reading' | 'read' | 'working' | 'done' | 'failed';
 
@@ -79,9 +80,11 @@ export class TitleSet {
   /** 보일 블록을 손으로 골랐다 */
   private chosen = false;
   private readonly fonts: StoredShx;
+  private readonly through: SeeThrough;
 
   constructor(readonly engine: TitleEngine) {
     this.fonts = new StoredShx(engine);
+    this.through = new SeeThrough(engine);
   }
 
   add(files: readonly BatchFile[]): void {
@@ -224,10 +227,20 @@ export class TitleSet {
   // --- 차례 ---------------------------------------------------------------------
 
   read(): Promise<void> {
-    return this.each('read', this.files.filter((f) => !f.titles && f.state !== 'failed'), async (f, data, live) => {
-      const titles = await this.engine.titles(f.file.name, data, (_, p) => live() && this.at(f, p));
-      if (live()) [f.titles, f.state] = [titles, 'read'];
-    });
+    return this.each(
+      'read',
+      this.files.filter((f) => !f.titles && f.state !== 'failed'),
+      async (f, data, live) => {
+        const titles = await this.engine.titles(f.file.name, data, (_, p) => live() && this.at(f, p));
+        if (live()) [f.titles, f.state] = [titles, 'read'];
+      },
+      // 틀이 참조에 든 도면의 표제란은 참조와 함께 다시 읽는다(802차). 고친 칸의 자리는 그대로다
+      (live) => this.through.all(this.files.flatMap((f) => (f.titles ? [{ file: f.file, links: f.titles.links, veiled: f.titles.veiled, titles: f.titles }] : [])), live, (x) => x.titles.rows, (rows, x) => {
+        // 칸을 찍을 도면의 차례는 참조를 풀지 않은 도면의 것이다
+        const sheetOf = (space: string): number => ((at) => (at.length === 1 ? at[0]! : -1))((x.titles.sheets ?? []).flatMap((s, i) => (s.space === space ? [i] : [])));
+        x.titles.rows = rows.map((r) => (r.drawn && !x.titles.rows.includes(r) ? { ...r, drawn: { ...r.drawn, sheet: sheetOf(r.drawn.space) } } : r));
+      }),
+    );
   }
 
   /** 자리표가 바뀌었다: 글로 적은 표제란을 다시 읽는다. 고친 칸은 그대로 두되, 없어진 칸의 것은 버린다 */
@@ -287,7 +300,7 @@ export class TitleSet {
     this.onChange?.(f);
   }
 
-  private async each(what: 'read' | 'find' | 'run', list: readonly TitleFile[], work: (f: TitleFile, data: ArrayBuffer, live: () => boolean) => Promise<void>): Promise<void> {
+  private async each(what: 'read' | 'find' | 'run', list: readonly TitleFile[], work: (f: TitleFile, data: ArrayBuffer, live: () => boolean) => Promise<void>, last?: (live: () => boolean) => Promise<void>): Promise<void> {
     if (this.doing) return;
     const mine = this.stops;
     const live = (): boolean => mine === this.stops;
@@ -312,6 +325,7 @@ export class TitleSet {
       this.finished++;
       this.onChange?.(f);
     }
+    if (live()) await last?.(live);
     if (!live()) return;
     this.doing = null;
     if (what === 'read' && !this.chosen) this.picked = guessTitles(this.files.map((f) => f.titles?.rows ?? []));

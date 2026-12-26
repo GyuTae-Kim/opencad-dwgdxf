@@ -291,6 +291,8 @@ describe('436차 동시 입력 — 가) 판정 자리 표', () => {
         'src/app/layerstate-ui.ts': 1,
         'src/app/layertools-ui.ts': 1,
         'src/app/laytrans.ts': 1,
+        // 802차: 평면의 마지막 구석을 누른 손가락의 호환 사건이 막 뜬 판에 떨어지는 것을 막기만 한다. 판 안을 새로 누르면(손가락 · 펜 · 마우스 모두) 받는다
+        'src/app/plandim-ui.ts': 1,
         'src/app/textedit/editor.ts': 1,
       },
     };

@@ -92,15 +92,21 @@ export class PdfMaker {
 
   /**
    * 파일 하나를 PDF로. data는 워커로 옮긴다. edits는 글을 바꾼 뒤 만든다(790차). into를 주면 그 PDF에 쪽을 잇고 blob은 비운다(여러 도면을 한 PDF로 — 795차).
-   * 실패는 PdfError(읽기 실패는 opened 거짓)
+   * bound = 외부 참조를 묶은 사본(글도 바꾼 것)의 바이트. 묶을 것이 없으면 null이고 읽은 도면을 그대로 그린다(802차). 실패는 PdfError(읽기 실패는 opened 거짓)
    */
-  async make(file: Pick<File, 'name' | 'size'>, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void, edits?: DrawingEdits, into?: PdfWriter): Promise<PdfResult> {
+  async make(file: Pick<File, 'name' | 'size'>, data: ArrayBuffer, target: PdfTarget, progress: (f: number) => void, edits?: DrawingEdits, into?: PdfWriter, bound?: (doc: CadDocument) => Promise<ArrayBuffer | null>): Promise<PdfResult> {
     const mine = this.cancels;
     await this.fonts.ready();
     if (mine !== this.cancels) throw new PdfError('worker', '', false);
     let opened: OpenResult;
     try {
-      opened = await this.engine.open(file.name, data, (stage, f) => progress(openShare(stage, f)), undefined, undefined, edits);
+      const told = (stage: string, f: number): void => progress(openShare(stage, f));
+      opened = await this.engine.open(file.name, data, told, undefined, undefined, edits);
+      const whole = await bound?.(opened.doc);
+      if (whole) {
+        this.engine.closeDoc(opened.docId);
+        opened = await this.engine.open(file.name, whole, told);
+      }
     } catch (e) {
       throw new PdfError(e instanceof EngineError ? e.code : 'internal', e instanceof Error ? e.message : String(e), false);
     }

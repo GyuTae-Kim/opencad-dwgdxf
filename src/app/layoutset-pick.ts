@@ -1,15 +1,18 @@
 /**
  * 배치에 앉힐 자리를 도면에서 고르기(LAYOUTSET — 801차): 모형에서 네모를 이어 그리거나, 고른 객체(닫힌 네모 · 블록)의 둘레, 이름 있는 뷰로. 네모는 지금 UCS에 나란하고, 돌려 그린 평면은
- * 세 귀로도 집는다. 도면은 바꾸지 않는다
+ * 세 귀로도 집는다. 축선 네 개의 이름으로도 고른다(802차). 도면은 바꾸지 않는다
  */
 import { MODEL_SPACE, type Entity } from '../core/model';
 import { lwVertices } from '../core/lwpoly';
 import { polyVertices } from '../core/polyverts';
+import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { type Corners, objectRegion, rectangle, viewRegions } from '../edit/layoutset/regions';
 import type { App, CommandContext } from './app';
+import { type AxisPlan, axesOf, axisPlans, axisRegion, axisUnit, headRoom } from '../edit/plandim/axes';
 import type { DocState } from './docstate';
 import { uiFill } from './i18n-text';
 import { type LayoutPlan, titleIn } from './layoutset';
+import { inkOf } from './planink';
 import { frameOf, plainBox, turnedBox } from './sheetpick';
 import { currentUcs } from './ucs';
 import type { Pt } from './view';
@@ -76,3 +79,16 @@ export function selectedRegions(st: DocState): { corners: Corners; name: string 
   });
 }
 export const namedRegions = (st: DocState): { corners: Corners; name: string }[] => viewRegions(st.doc);
+
+/** 모형에 그린 평면마다의 축선. title = 그 자리의 이름으로 짐작한 글 */
+export function axesIn(app: Pick<App, 'pickerFor'>, st: DocState): { plan: AxisPlan; title: string }[] {
+  const [b, picker] = [st.scenes.get(MODEL_SPACE)?.bounds, app.pickerFor(st, MODEL_SPACE)];
+  if (!b || !picker) return [];
+  const { insunits, measurement } = unitSettings(st.doc);
+  const ink = inkOf(st.doc, picker, [b.minX, b.minY, b.maxX, b.maxY], 1);
+  const mm = INSUNITS_NAMES[insunits]?.mm ?? axisUnit(ink, measurement !== 0);
+  return axisPlans(axesOf({ ...ink, mm }), mm).map((plan) => {
+    const all = axisRegion(plan, [plan.x[0]!.axis.name, plan.x.at(-1)!.axis.name, plan.y[0]!.axis.name, plan.y.at(-1)!.axis.name], headRoom(plan));
+    return { plan, title: all ? titleIn(st, all) : '' };
+  });
+}
