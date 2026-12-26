@@ -22,8 +22,19 @@ export interface Said {
   u: Vec2;
 }
 
+/** 찾은 지시선 */
+export interface Lead {
+  at: Vec2;
+  layer: string;
+  /** 글에서 끝까지의 선들과 화살의 짧은 선들(sticks의 차례) */
+  path: number[];
+  barbs: number[];
+  /** 글의 밑줄(받침)이 있는지, 비스듬한 데가 있는지 */
+  under: boolean;
+  slant: boolean;
+}
 /** 글마다 선으로 그린 지시선의 끝을 찾는다. loose = 옆에서 곧게 간 선 하나도 지시선으로 본다(셀 선이 아님을 알 때) */
-export function leadFinder(sticks: readonly Stick[], h: number, loose: boolean): (w: Said) => { at: Vec2; layer: string } | null {
+export function leadFinder(sticks: readonly Stick[], h: number, loose: boolean): (w: Said) => Lead | null {
   const ends = new Grid<{ i: number; end: 0 | 1; c: Vec2 }>(Math.max(20, 2 * h));
   sticks.forEach((s, i) => ([s.p, s.q] as const).forEach((c, end) => ends.put({ i, end: end as 0 | 1, c }, c, c)));
   const long = (i: number): number => far(sticks[i]!.p, sticks[i]!.q);
@@ -33,7 +44,7 @@ export function leadFinder(sticks: readonly Stick[], h: number, loose: boolean):
     const [wide, tall] = [far(a, b), far(a, d)];
     const up = unit(sub(d, a));
     const near = (c: Vec2): number => boxGap(w.ring, c, c);
-    const tips: { at: Vec2; layer: string }[] = [];
+    const tips: Lead[] = [];
     const seen = new Set<number>();
     for (const x of ends.near(a, w.ring[2]!)) {
       if (seen.has(x.i) || near(x.c) > 0.8 * w.h) continue;
@@ -53,10 +64,10 @@ export function leadFinder(sticks: readonly Stick[], h: number, loose: boolean):
       for (const leave of under ? ([0, 1] as const) : ([x.end ? 0 : 1] as const)) {
         const path = [x.i];
         let [at, slant, ok] = [leave ? s.q : s.p, !flat && Math.abs(dot(w.u, dir)) > 0.17, true];
-        let barbs = 0;
+        let barbs: number[] = [];
         for (;;) {
           const joined = [...ends.near(at, at)].filter((o) => !path.includes(o.i) && sticks[o.i]!.layer === s.layer && far(o.c, at) <= TOUCH);
-          barbs = joined.filter((o) => long(o.i) < w.h).length;
+          barbs = joined.filter((o) => long(o.i) < w.h).map((o) => o.i);
           const next = joined.filter((o) => long(o.i) >= w.h);
           if (!next.length) break;
           if (next.length > 1 || path.length === 4) {
@@ -69,7 +80,7 @@ export function leadFinder(sticks: readonly Stick[], h: number, loose: boolean):
           path.push(next[0]!.i);
           at = next[0]!.end ? n.p : n.q;
         }
-        if (ok && (path.length > 1 || !under) && (under || slant || barbs > 0 || path.length > 1 || (loose && flat)) && near(at) > w.h) tips.push({ at, layer: s.layer });
+        if (ok && (path.length > 1 || !under) && (under || slant || barbs.length > 0 || path.length > 1 || (loose && flat)) && near(at) > w.h) tips.push({ at, layer: s.layer, path, barbs, under, slant });
       }
     }
     // 가리키는 데가 둘이면 어느 것인지 모른다

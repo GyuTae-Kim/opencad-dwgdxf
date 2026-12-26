@@ -5,5 +5,5 @@
  * 쓰는 곳: TABLEEXPORT(editcmds2/table.ts csvField)·DATAEXTRACTION(extract.ts toCsv). ATTOUT은 AutoCAD ATTIN과 주고받는 꼴이라 쓰지 않는다
  */
 export function csvSafe(s: string): string {
-  return /^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) ? `'${s}` : s;
+  return /^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(s) ? `'${s}` : s;
 }

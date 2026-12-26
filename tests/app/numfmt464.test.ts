@@ -233,7 +233,7 @@ describe('숫자 표시 일관성(464차)', () => {
     // 741차: MASSPROP 주 방향 두 줄의 성분 글을 함수 하나로 — 211 → 210. 748차: LENGTHEN의 사이각을 도면 각도 단위(formatAngle)로 — 210 → 209
     // 753차: 물음 기본값·설정 줄의 각도를 도우미 하나(polar.ts promptAngle — 도면 각도 단위, 가리는 자리는 늘려 보임)로 — 209 → 191. 758차: 축척 칸 값 하나로(papers.ts setupScale) → 190
     // 785차: 비교의 바뀐 것 목록 넷 — 비율·배율과 도는 각의 글, CSV의 날 수(길이는 도면 단위 formatLength) → 194
-    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(202);
+    expect(Object.values(TO_FIXED).reduce((s, n) => s + n, 0), 'toFixed( 셈이 비지 않는다').toBe(204);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 });
@@ -331,6 +331,7 @@ const TO_FIXED: Record<string, number> = {
   'util2-blocks.ts': 1, // 바이트 KB
   'ui/palettes.ts': 1, // 저장 값(화면 글 아님)
   'tracking.ts': 1, // 추적 십진 도(417차 판단)
+  'terrain.ts': 2, // 깎고 쌓는 테두리의 지문(화면 글 아님 — 도면이 바뀌었는지 견주는 열쇠, 806차)
   'textedit/index.ts': 1, // 값 글
   'save.ts': 1, // 바이트 KB
   'propedit.ts': 1, // 입력 칸 값

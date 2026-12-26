@@ -386,8 +386,10 @@ export function dimDisplayText(doc: CadDocument, d: DimensionEntity): { text: st
 export function plainText(s: string): string {
   let t = replaceStacks(s, (top, bot, sep) => (sep ? `${top}/${bot}` : top))
     .replace(/\\P/g, '\n')
-    .replace(/\\[Xx]/g, '\n')
-    .replace(/\\[ACFHQTWfcp][^;]*;/g, '')
+    .replace(/\\[Xx]/g, '\n');
+  // 닫는 `;`가 더 없는 뒤쪽에서는 찾지 않는다: 닫지 않은 코드마다 글의 끝까지 훑게 된다(806차)
+  const end = t.lastIndexOf(';') + 1;
+  t = (t.slice(0, end).replace(/\\[ACFHQTWfcp][^;]*;/g, '') + t.slice(end))
     .replace(/\\[LlOoKk~]/g, '')
     .replace(/\\([\\{}])/g, '$1')
     .replace(/[{}]/g, '');

@@ -1,6 +1,7 @@
 /** 엔진 워커 클라이언트 */
 import type { CadDocument } from '../core/model';
 import type { DrawingEdits } from '../edit/batch/job';
+import type { ReviseJob, ReviseReport } from '../edit/revise/job';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { DrawingFacts } from '../edit/check/facts';
@@ -281,6 +282,10 @@ export class EngineClient {
         this.pending.delete(m.id);
         p.resolve(m.sheets);
         break;
+      case 'revised':
+        this.pending.delete(m.id);
+        p.resolve({ data: m.data, report: m.report });
+        break;
       case 'checked':
         this.pending.delete(m.id);
         p.resolve(m.facts);
@@ -451,6 +456,12 @@ export class EngineClient {
   diff(before: DrawingFile, after: DrawingFile, what: DiffWhat, onProgress?: (stage: string, f: number) => void): Promise<DrawingDiff> {
     const id = this.nextId++;
     return this.request(id, { onProgress }, { type: 'diff', id, before, after, ...what }, bytesOf(before, after));
+  }
+
+  /** 뒤 도면에 개정을 표시한다(806차 — protocol.ts revise). dry면 무엇을 할지만 */
+  revise(before: DrawingFile, after: DrawingFile, job: ReviseJob, names: Record<string, string>, dry: boolean, onProgress?: (stage: string, f: number) => void): Promise<{ data: ArrayBuffer | null; report: ReviseReport }> {
+    const id = this.nextId++;
+    return this.request(id, { onProgress }, { type: 'revise', id, before, after, job, names, dry, ...mapsNow() }, bytesOf(before, after));
   }
 
   /** 두 파일을 견주어 바뀐 공간마다 종이에 놓을 그림을 받는다. 두 파일이 똑같으면 빈 목록 */

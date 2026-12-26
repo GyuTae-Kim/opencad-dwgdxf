@@ -14,6 +14,7 @@ import type { SheetView, TitleMap } from '../edit/batch/drawntitle';
 import type { HandFrame, ModelSheets } from '../edit/batch/modelsheets';
 import type { SheetFit } from '../edit/batch/sheetpaper';
 import type { PackJob, PackNeeds, PackReport } from '../edit/batch/pack';
+import type { ReviseJob, ReviseReport } from '../edit/revise/job';
 import type { DrawingDiff } from '../edit/compare/diff';
 import type { DiffSheet } from '../edit/compare/diffsheet';
 import type { PaperTable } from '../edit/util/papertable';
@@ -82,6 +83,11 @@ export type ToWorker =
    * 문서는 워커에 남기지 않는다
    */
   | ({ type: 'check'; id: number; name: string; data: ArrayBuffer; marks?: SheetMarks[]; sheet?: SheetSpec } & Maps)
+  /**
+   * 뒤 도면에 개정을 표시한다(806차): 앞 도면과 견주어 달라진 자리에 구름과 번호를 달고, 개정 표에 줄을 넣는다. dry면 쓰지 않고 무엇을 할지만 답한다. names = 도면에 적는 이름들을 화면 언어로.
+   * 쓴 파일은 다시 읽어, 한 것 말고는 처음 파일과 같을 때만 낸다. 결과는 revised. 두 도면의 refs는 이은 외부 참조다: 참조 안에서 바뀐 것도 두른다
+   */
+  | ({ type: 'revise'; id: number; before: DrawingFile; after: DrawingFile; job: ReviseJob; dry: boolean; names: Record<string, string> } & Maps)
   /** 파일 하나에서 옮길 글을 뽑는다(두 말 도면 — 800차). 결과는 worded. 문서는 워커에 남기지 않는다 */
   | { type: 'words'; id: number; name: string; data: ArrayBuffer }
   /** 파일 하나에 든 것의 수량을 읽는다(여러 도면 수량 — 794차). 결과는 tallied. 문서는 워커에 남기지 않는다 */
@@ -246,6 +252,7 @@ export type FromWorker =
   | { type: 'titled'; id: number; titles: TitleReport | SheetView | null }
   | { type: 'diffed'; id: number; diff: DrawingDiff }
   | { type: 'sheets'; id: number; sheets: DiffSheet[] }
+  | { type: 'revised'; id: number; data: ArrayBuffer | null; report: ReviseReport }
   | { type: 'checked'; id: number; facts: DrawingFacts & { refused?: Refusal; source?: BatchReport['source'] } }
   | { type: 'marked'; id: number; sheets: CheckSheet[] }
   | { type: 'tallied'; id: number; facts: QtyFacts }

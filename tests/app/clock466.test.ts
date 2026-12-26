@@ -52,6 +52,7 @@ const CLOCKS: Readonly<Record<string, readonly [number, number, number, string]>
   'src/io/dxf/writer.ts': [1, 0, 0, `${VAR} — 저장 때 빈 TDCREATE·TDUPDATE`],
   'src/app/plandim-ui.ts': [0, 2, 0, '판이 뜬 때부터 0.7초 안의, 판 안을 누르지 않은 클릭을 막음 — 단조 시계(차이 — 802차)'],
   'src/app/layoutset.ts': [1, 0, 0, '배치 한꺼번에 만들기의 날짜 칸에 처음 적힐 오늘 — 벽시계(보이기, 사람이 고친다 — 801차)'],
+  'src/app/reviseset-ui.ts': [1, 0, 0, '개정 표시의 날짜 칸에 처음 적힐 오늘 — 벽시계(보이기, 사람이 고친다 — 806차)'],
   'src/app/save.ts': [1, 0, 0, `${VAR} — 새 도면 만든 때`],
   'src/app/fieldcmds.ts': [1, 0, 0, `${VAR} — 필드 날짜`],
   'src/app/textedit/commands.ts': [1, 0, 0, `${VAR} — 필드 날짜`],

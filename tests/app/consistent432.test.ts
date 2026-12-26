@@ -144,7 +144,7 @@ const KEPT_SHARED: Record<string, string[]> = {
   sun: ['LAYTHW'],
   props: ['DWGPROPS', 'DYNPROPS', 'PLOTSTYLE'],
   viewport: ['LAYOUTSET', 'MVIEW', 'VPORTS', 'VPSYNC'],
-  polygon: ['POLYGON', 'REVCLOUD', 'VPCLIP'],
+  polygon: ['POLYGON', 'REVCLOUD', 'REVISIONSET', 'VPCLIP'], // 806차: 개정 표시는 구름형 수정 기호의 그림
   ortho: ['GCPERPENDICULAR'],
   background: ['TEXTMASK'],
 };

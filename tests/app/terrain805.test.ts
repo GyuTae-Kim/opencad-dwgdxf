@@ -67,6 +67,12 @@ it('측량 파일을 점으로 넣어 등고선과 터파기의 양을 내고, �
   x.change(x.field('계획고(m)'), '7');
   x.change(x.field('깎는 비탈'), '0.5');
   expect(x.cells().slice(0, 3)).toEqual([['깎기(자연 상태)', 'm\u00b3', '261.0'], ['쌓기(다진 상태)', 'm\u00b3', '0.0'], ['남는 흙(자연 상태)', 'm\u00b3', '261.0']]);
+  // 깎는 자리의 테두리: 위로 10 + 3, 6 + 3인 네모(806차)
+  x.button('깎고 쌓는 테두리 넣기').click();
+  await vi.waitFor(() => expect(x.said().at(-1)).toBe('깎고 쌓는 자리을(를) 넣었습니다: 객체 1개.'));
+  const rim = x.model().find((e): e is LwPolylineEntity => e.type === 'LWPOLYLINE' && readGroundMark(e)?.kind === 'zone')!;
+  const at = (k: number): number[] => Array.from({ length: rim.verts.length / 3 }, (_, i) => +rim.verts[3 * i + k]!.toFixed(6));
+  expect([rim.layer, rim.closed, Math.min(...at(0)), Math.max(...at(0)), Math.min(...at(1)), Math.max(...at(1))]).toEqual(['지반-깎기', true, 18.5, 31.5, 23.5, 32.5]);
   x.change(x.field('다짐 C'), '0');
   expect([x.field('다짐 C').value, x.said().at(-1)]).toEqual(['1', '쓸 수 없는 값입니다. 앞의 값으로 두었습니다.']);
   // 중심선을 고르면 평균 단면법이 나란히 나온다: 20 m마다 자르면 바닥의 끝(20)만 걸리고 그 단면은 (6 + 9)/2 × 3 = 22.5 m²

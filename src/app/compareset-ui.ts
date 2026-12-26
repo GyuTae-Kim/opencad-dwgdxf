@@ -89,6 +89,11 @@ function stateOf(r: PairRow): string[] {
   return [OUTCOMES[o], ...(o === 'same' && r.diff!.unseen ? ['비교하지 않은 해치나 특성은 다름'] : [])];
 }
 
+/** 개정 표시 창(806차): 이 창에 넣은 짝들로 */
+export async function openRevise(app: App): Promise<void> {
+  (await import('./reviseset-ui')).openReviseSet(app, deskOf(app).set, () => openCompareSet(app));
+}
+
 export function openCompareSet(app: App): void {
   // 이미 열려 있으면 겹쳐 열지 않는다
   const open = document.querySelector<HTMLElement>('.dialog:has(.cs)');
@@ -292,6 +297,11 @@ export function openCompareSet(app: App): void {
   const sheet = button('결과 CSV', () => download(csv(pairSheet(sorted(), uiText)), uiText('비교결과.csv')));
   const places = button('바뀐 곳 CSV', () => download(csv(placeSheet(sorted(), uiText)), uiText('바뀐곳.csv')));
   const pdf = button('바뀐 도면 PDF', () => void makePdf());
+  const revise = button('개정 표시…', () => {
+    back.remove();
+    void openRevise(app);
+  });
+  revise.title = '바뀐 자리에 구름과 번호를 달고 개정 표에 줄 넣기(REVISIONSET)';
   const makePdf = async (): Promise<void> => {
     let on = true;
     d.stopPdf = () => {
@@ -336,6 +346,7 @@ export function openCompareSet(app: App): void {
     start.hidden = busy;
     stop.hidden = !busy;
     const done = pairs.some((r) => r.state === 'done' || r.state === 'failed');
+    revise.disabled = busy || !pairs.length;
     sheet.disabled = !done;
     places.disabled = pdf.disabled = busy || !set.rows.some((r) => outcomeOf(r) === 'changed');
     bar.hidden = !busy;
@@ -358,7 +369,7 @@ export function openCompareSet(app: App): void {
     h('div', { class: 'cs-sides' }, sides.before.el, sides.after.el),
     h('div', { class: 'bt-bar' }, h('div', { class: 'cs-what', role: 'group', 'aria-label': '함께 비교할 것' }, h('span', {}, '함께 비교할 것'), hatch.el, props.el), h('div', { class: 'cs-show' }, show, sort)),
     list,
-    h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, stop, pdf, sheet, places)),
+    h('div', { class: 'bt-foot' }, bar, status, alert, h('div', { class: 'bt-bar' }, start, stop, revise, pdf, sheet, places)),
   );
   guardKeys(body);
   body.addEventListener('click', (ev) => {

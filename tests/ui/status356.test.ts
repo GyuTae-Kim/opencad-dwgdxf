@@ -184,6 +184,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       // 800차: 두 말 도면 창의 상태 줄과 오류 줄
       'src/app/wordset-ui.ts': 2,
       'src/app/titleset-ui.ts': 2,
+      // 806차: 개정 표시 창의 상태 줄과 오류 줄
+      'src/app/reviseset-ui.ts': 2,
       'src/app/commandline.ts': 1,
       'src/app/constraints.ts': 1,
       'src/app/copytolayer.ts': 1,

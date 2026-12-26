@@ -65,7 +65,7 @@ const PAGE = 12;
 const BATCH = 600;
 const PLAN_NAMES: Record<PlanKind, string> = { none: '없음', level: '수평면', slope: '기운 면', pit: '바닥과 비탈(터파기 · 쌓기)', ground: '다른 지반' };
 const LACK: Record<NonNullable<Terrain['lack']>, string> = { z: '계획고를 넣으십시오.', slope: '기준점과 방향을 찍으십시오.', floor: '바닥이 될 닫힌 폴리선을 고르십시오.', other: '다른 지반의 점이 있는 도면층을 고르십시오.' };
-const PUT: Record<Drawable, string> = { mesh: '삼각망', contour: '등고선', profile: '종단면도', cross: '횡단면도' };
+const PUT: Record<Drawable, string> = { mesh: '삼각망', contour: '등고선', zone: '깎고 쌓는 자리', profile: '종단면도', cross: '횡단면도' };
 const own = (text: string): HTMLElement => h('span', { translate: 'no' }, text);
 
 const panels = new WeakMap<App, TerrainPanel>();
@@ -385,7 +385,7 @@ class TerrainPanel {
             this.field('흐트러짐 L', this.number(cfg.swell, (swell) => this.to({ swell }))),
             this.field('다짐 C', this.number(cfg.pack, (pack) => this.to({ pack }))),
             ...(t.axis ? [] : [p(uiText('「단면」에서 중심선을 고르면 평균 단면법의 값을 나란히 보입니다.'))]),
-            row(viewOnly ? null : this.run('토공량표 넣기', 'VOLUME', true), this.button('CSV로 저장', () => this.save(t, 'volume', 'csv')), this.button('엑셀로 저장', () => this.save(t, 'volume', 'xlsx'))),
+            row(viewOnly ? null : this.run('토공량표 넣기', 'VOLUME', true), viewOnly ? null : this.run('깎고 쌓는 테두리 넣기', 'ZONE'), this.button('CSV로 저장', () => this.save(t, 'volume', 'csv')), this.button('엑셀로 저장', () => this.save(t, 'volume', 'xlsx'))),
           ]
         : []),
     );

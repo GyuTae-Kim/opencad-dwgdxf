@@ -848,6 +848,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
         large: [
           { cmd: 'COMPARE', label: '도면 비교', icon: 'layers', tip: '두 도면의 차이를 색과 구름형 리비전으로 (COMPARE)' },
           { cmd: 'COMPARESET', label: '여러 도면 비교', icon: 'layers', tip: '앞 판과 새 판의 도면 여럿을 한꺼번에 비교 (COMPARESET)' },
+          { cmd: 'REVISIONSET', label: '개정 표시', icon: 'polygon', tip: '바뀐 자리에 구름과 번호를 달고 개정 표에 줄을 넣기, 도면 여럿을 한꺼번에 (REVISIONSET)' },
           { cmd: 'COMPARELIST', label: '바뀐 것 목록', icon: 'list', tip: '비교한 두 도면에서 무엇이 어떻게 바뀌었는지 한 줄씩 (COMPARELIST)' },
         ],
         cols: [
@@ -1352,6 +1353,7 @@ export class Shell implements UiHooks {
         { label: '여러 도면 수량…', icon: 'table', run: () => void app.run('QTYSET') },
         { label: '도면 목록표…', icon: 'list', run: () => void app.run('SHEETLIST') },
         { label: '여러 도면 비교…', icon: 'layers', run: () => void app.run('COMPARESET') },
+        { label: '개정 표시…', icon: 'polygon', run: () => void app.run('REVISIONSET') },
         { separator: true },
         { label: '도면 특성…', icon: 'props', disabled: !app.active, run: () => void app.run('DWGPROPS') },
         { label: '도면 정보', icon: 'info', disabled: !app.active, run: () => void app.run('DWGINFO') },

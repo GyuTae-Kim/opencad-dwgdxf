@@ -354,6 +354,7 @@ describe('453차 값 위젯 — src/app 소스 표', () => {
       // 800차: 두 말 도면의 진행 막대(글은 상태 줄이 말한다)
       'src/app/wordset-ui.ts': 1,
       'src/app/titleset-ui.ts': 1,
+      'src/app/reviseset-ui.ts': 1,
     });
     expect(count(/'aria-valuetext'/g), '값 글').toEqual({ 'src/app/compare-ui.ts': 2 });
     expect(read('src/app/ui/dom.ts'), '대화 상자 숫자 칸은 글 칸(inputmode decimal)').toContain("type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' && !f.signed ? 'decimal' : undefined");

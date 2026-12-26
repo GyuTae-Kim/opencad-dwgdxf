@@ -14,6 +14,7 @@ import { type Contour, clipContour, contours, smoothed } from '../edit/ground/co
 import { type GroundKind, isGroundMark, readGroundMark, sumOf } from '../edit/ground/mark';
 import { aprons, reached, tidyRing } from '../edit/ground/pit';
 import { type Cross, type Cut, type Path, alongCut, crossAt, endAreas, pathOf, stations } from '../edit/ground/section';
+import { rimsOf } from '../edit/ground/rims';
 import { type Facet, Finder, type P2, type Piece, area, cutFill, flat, overlay, without, common, zAt } from '../edit/ground/soup';
 import { fillLoops, insideOf } from '../edit/ground/tin';
 import { fixed } from '../edit/points/frame';
@@ -359,8 +360,25 @@ export class Terrain {
 
   // --- 넣은 것이 옛것인지 -----------------------------------------------------------------
 
+  /** 깎는 데와 쌓는 데의 테두리(m). 저마다 가장 왼쪽 아래의 귀에서 시작한다: 다른 데의 점을 고쳐 세모가 달리 나뉘어도 같은 자리는 같은 글이다 */
+  private rimsAt: { work: Piece[]; rims: { cut: boolean; ring: P2[] }[] } | null = null;
+  zones(): { cut: boolean; ring: P2[] }[] {
+    if (this.rimsAt?.work !== this.work)
+      this.rimsAt = {
+        work: this.work,
+        rims: [true, false].flatMap((cut) =>
+          rimsOf(this.work.filter((w) => w.cut === cut)).map((ring) => {
+            const from = ring.reduce((m, p, i) => (p.x < ring[m]!.x - 1e-6 || (p.x < ring[m]!.x + 1e-6 && p.y < ring[m]!.y) ? i : m), 0);
+            return { cut, ring: [...ring.slice(from), ...ring.slice(0, from)] };
+          }),
+        ),
+      };
+    return this.rimsAt.rims;
+  }
+
   /** 그것을 정하는 자료의 지문 */
   sumOf(kind: GroundKind): string {
+    if (kind === 'zone') return sumOf(this.zones().flatMap(({ cut, ring }) => [String(cut), ...ring.map((p) => ((q) => `${(q.x * this.k).toFixed(4)} ${(q.y * this.k).toFixed(4)}`)(this.back(p)))]).sort());
     const { cfg: c } = this;
     const plan = [c.plan, String(c.z), ...(c.base ?? []), ...(c.toward ?? []), c.grade, c.cutSide, c.fillSide, ...(this.rings.floor ?? []).flatMap((p) => [p.x, p.y]), this.sums.cut, this.sums.fill];
     const line = this.axis ? this.axis.pts.flatMap((p) => [p.x, p.y]) : [];

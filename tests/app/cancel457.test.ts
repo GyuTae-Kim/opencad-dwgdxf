@@ -186,6 +186,9 @@ const SIGNAL_TABLE: Record<string, number> = {
   // 804차: 도면을 준비하거나 구역과 기호를 묻는 사이 그만두었으면 넣지 않는다. 표의 자리를 묻다 그만두었으면 넣지 않는다
   'src/app/runqty-ui.ts': 3,
   'src/app/runqty.ts': 1,
+  // 806차: 모은 표의 자리를 묻는 사이 그만두었으면 넣지 않는다. 합칠 구름을 고르는 사이도 같다
+  'src/app/runset-ui.ts': 1,
+  'src/app/reviseset-ui.ts': 1,
   // 805차: 지반 — 모형을 준비하거나 자리와 객체를 묻는 사이, 표의 말을 정하는 사이 그만두었으면 넣지 않는다
   'src/app/terrain-ui.ts': 2,
   'src/app/terrain-draw.ts': 1,

@@ -235,7 +235,7 @@ export function numberText(v: number): string {
 
 /** 식이 수 하나인지 */
 export function isNumberExpr(expr: string): boolean {
-  return /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(expr);
+  return /^\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(expr);
 }
 
 /** 다음 빈 이름(d1, d2 … / ang1 … / rad1 … / dia1 … / user1 …) */
