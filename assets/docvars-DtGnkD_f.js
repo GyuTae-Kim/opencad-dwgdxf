@@ -1,0 +1,2 @@
+import{r as c,d as n}from"./engine.worker-DLkhJHb1.js";function t(o,r){return c(o,r)??o.memoVars?.get(r)}function f(o,r,e,s){const i=n(o.doc,r,e,()=>o.session.newHandle());if(i.length)o.session.commit({label:r,ops:i,group:s});else if(t(o.doc,r)!==e)return o.session.commit({label:r,ops:[{kind:"docVar",name:r,before:o.doc.memoVars?.get(r),after:e}],group:s}),1;return i.length}const V=o=>t(o,"MEASUREMODE")?.trim()==="1";export{t as docVar,V as quickFirst,f as setDocVar};
+//# sourceMappingURL=docvars-DtGnkD_f.js.map

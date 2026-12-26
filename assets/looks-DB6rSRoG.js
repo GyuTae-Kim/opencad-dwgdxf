@@ -1,0 +1,2 @@
+const l=()=>({dims:[],lfac:[],drop:[],moves:[],fonts:[],lock:[],anno:[],empty:{layers:[],blocks:[]}}),r=n=>![n.dims,n.lfac,n.drop,n.moves,n.fonts,n.lock,n.anno,n.empty.layers,n.empty.blocks].some(o=>o.length)&&n.unit===void 0;function i(n,o,e){return n?.locked&&!e?"locked":o?.off||o?.frozen?"hidden":n?.own||o?.own||n&&o&&n.frozenIn.join()!==o.frozenIn.join()?"viewport":null}export{r as idleJob,i as moveHold,l as noJob};
+//# sourceMappingURL=looks-DB6rSRoG.js.map
