@@ -13,6 +13,7 @@ import { newViewport } from '../src/edit/filecmds/layoutgeom';
 import { packBoxes } from '../src/render/displaylist';
 import { buildSpace } from '../src/render/build';
 import { TextEngine } from '../src/text/layout';
+import { EngineError } from '../src/app/engine';
 import { NONE } from './nofacts';
 
 const L = (v: number, more: Partial<Actual> = {}): Actual => ({ kind: 'length', values: [v], mm: [v], dec: 0, fraction: false, inches: false, round: 0, metric: true, ...more });
@@ -233,4 +234,33 @@ it('그림: 찾은 자리마다 구름을 두르고 번호를 놓는다(793차)'
   const marks = drawnBy.at(-1)!.blocks.get(MODEL_SPACE)!.entities;
   expect(marks.filter((e) => e.type === 'MTEXT').map((e) => (e as { text: string }).text).sort()).toEqual(['1', '2', '2']);
   expect([out!.aside, out!.layers.map((l) => l.role), out!.rect![0] < 0 && out!.rect![2] > 10000]).toEqual([0, ['base', 'mark'], true]);
+});
+
+describe('워커 둘이 나눠 읽기(811차)', () => {
+  it('읽은 차례가 달라도 찾은 것이 같고, 메모리가 모자라 읽지 못한 것은 하나씩 다시 읽는다. 큰 파일은 둘째 워커가 맡지 않는다', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e'].map((n) => `${n}.dwg`);
+    const facts = (n: string): DrawingFacts => ({ ...NONE, id: n, layers: [], refs: [{ kind: 'xref', path: `${n}-없는것.dwg`, file: `${n}-없는것.dwg`, space: '', place: '', handles: [], boxes: [] }] }) as never;
+    const run = async (two: boolean): Promise<{ said: string[]; by: string[]; done: number }> => {
+      const by: string[] = [];
+      let short = true;
+      const engine = (who: string, turns: number) => ({
+        cancel: () => true,
+        check: async (n: string) => {
+          by.push(`${who}${n[0]}`);
+          for (let i = 0; i < turns; i++) await Promise.resolve();
+          if (who === '2' && n === 'c.dwg' && short) throw ((short = false), new EngineError('memory', '모자람'));
+          return facts(n);
+        },
+      });
+      const set = new CheckSet(engine('1', 9) as never, () => false, () => [], () => (two ? (engine('2', 2) as never) : null));
+      set.add(names.map((name) => ({ name, folder: '', size: name === 'b.dwg' ? 9e8 : 1, arrayBuffer: async () => new ArrayBuffer(0) })), []);
+      await set.run();
+      return { said: set.findings.map((f) => `${f.file?.file.name} ${f.name}`), by, done: set.finished };
+    };
+    const [one, two] = [await run(false), await run(true)];
+    expect(two.said).toEqual(one.said);
+    expect([one.said.length, two.done, one.by.join(' ')]).toEqual([5, 5, '1a 1b 1c 1d 1e']);
+    // c는 둘째가 읽다 실패해 첫째가 다시, 큰 b는 첫째가
+    expect([two.by.includes('2c'), two.by.at(-1), two.by.includes('2b')]).toEqual([true, '1c', false]);
+  });
 });

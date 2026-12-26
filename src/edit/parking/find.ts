@@ -226,7 +226,8 @@ export function findStalls(list: readonly In[]): FoundStalls {
       const mid = a.y + (b.y - a.y) * ((t0 + t1) / 2);
       if (Math.abs(cross(l.u, e)) < 0.17) {
         if (own > 0.85 * along && mid > 0.24 && mid < 0.76) return 'split';
-      } else if (own > 0.8 * w) hatch = true;
+        // 뒤에서 앞까지 비스듬히 지나는 선도: 빗금 친 두 칸의 대각선을 가름선으로 본 네모는 그 사이의 곧은 가름선이 지난다(811차)
+      } else if (own > 0.8 * w || (t1 - t0) * Math.abs(b.y - a.y) > 0.85) hatch = true;
     }
     return hatch ? 'hatch' : null;
   };

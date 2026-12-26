@@ -15,7 +15,7 @@ import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { type By, type RunQty, type RunRow, itemOf, runsOf } from './runqty';
-import { manyBox, manyOf, putMany } from './runset-ui';
+import { manyOf, putRuns, runBox } from './runset-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -194,7 +194,7 @@ class RunPanel {
   async many(ctx: CommandContext, set: RunQty): Promise<void> {
     // 넣기 전에 열린 도면의 지금 값으로
     await manyOf(set).run();
-    if ((await putMany(ctx, set)) && this.set === set) {
+    if ((await putRuns(ctx, set)) && this.set === set) {
       this.render();
       this.tell(uiText('모은 표를 넣었습니다. 다른 도면을 고치면 다시 세어 새로 넣으십시오.'));
     }
@@ -403,7 +403,7 @@ class RunPanel {
       h('div', { class: 'rq-row' }, this.button('구역 두르기', () => void this.app.run('RUNQTY', 'ZONE'))),
     );
     // 고르기나 도면이 바뀐 뒤의 열린 도면은 표를 펼 때 다시 센다
-    const many = box(3, false, '여러 도면', ...manyBox(this.app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render()));
+    const many = box(3, false, '여러 도면', ...runBox(this.app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render()));
     this.forms.replaceChildren(what, marks, zones, many);
   }
   /** 이름을 고치는 칸과 빼는 단추. 다른 것과 같은 이름은 받지 않는다 */

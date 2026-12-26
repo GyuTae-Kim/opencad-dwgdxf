@@ -209,6 +209,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/symbolcount-ui.ts': 1,
       // 810차: 주차 구획 판의 결과
       'src/app/parking-ui.ts': 1,
+      // 811차: 계단 판의 결과
+      'src/app/stairs-ui.ts': 1,
       // 805차: 지반 판의 결과
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

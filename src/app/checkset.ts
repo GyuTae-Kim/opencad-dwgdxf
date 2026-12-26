@@ -166,6 +166,10 @@ export function numbersOf(sheets: readonly (readonly TitleRow[])[]): string[][] 
 const HOLLOW = /^(?:-{4,}|#{4,})$/;
 const same = (v: string): string => v.normalize('NFKC').replace(/\s+/g, ' ').trim();
 
+/** 워커 둘이 나눠 읽을 때: 이보다 적은 도면은 워커를 띄우는 값이 더 들고, 둘째 워커는 이 크기(바이트)까지만 맡는다 */
+const PAIRED = 3;
+const SMALL = 24_000_000;
+
 /** 빠진 번호로 볼 틈: 이보다 넓으면 다른 갈래의 번호다 */
 const GAP = 5;
 
@@ -306,6 +310,8 @@ export class CheckSet {
   private serial = 0;
   private stops = 0;
   private readonly through: SeeThrough;
+  /** 지금 함께 읽는 둘째 워커 */
+  private helper: CheckEngine | null = null;
 
   constructor(
     readonly engine: CheckEngine,
@@ -313,6 +319,8 @@ export class CheckSet {
     private readonly hasFont: (name: string) => boolean = () => false,
     /** 이 브라우저에 있는 SHX 글꼴의 이름들 */
     readonly fontNames: () => readonly string[] = () => [],
+    /** 점검할 때 함께 읽을 둘째 워커(811차). 없으면 하나씩 읽는다 */
+    private readonly mate: () => CheckEngine | null = () => null,
   ) {
     this.through = new SeeThrough(engine);
   }
@@ -344,6 +352,8 @@ export class CheckSet {
     if (!this.running) return;
     this.stops++;
     this.engine.cancel();
+    this.helper?.cancel();
+    this.helper = null;
     const what = this.doing ?? 'check';
     [this.running, this.doing] = [false, null];
     for (const f of this.files) if (f.state === 'reading') f.state = f.facts ? 'done' : 'new';
@@ -353,17 +363,17 @@ export class CheckSet {
 
   /** 읽지 않은 도면과, 점검한 뒤 고친 열린 도면을 읽는다. 못 읽은 것은 다시 해 본다 */
   run(): Promise<void> {
-    return this.each('check', this.files.filter((f) => f.state !== 'done' || this.stale(f)), (f, live) => this.read(f, live));
+    return this.each('check', this.files.filter((f) => f.state !== 'done' || this.stale(f)), (f, live, engine) => this.read(f, live, f.file, engine), true);
   }
 
   /** 점검한 뒤에 고친 열린 도면 */
   stale = (f: CheckFile): boolean => !!f.file.live && f.stamp !== f.file.live.stamp();
 
-  private async read(f: CheckFile, live: () => boolean, file = f.file): Promise<boolean> {
+  private async read(f: CheckFile, live: () => boolean, file = f.file, engine = this.engine): Promise<boolean> {
     const stamp = file.live?.stamp();
     const data = await file.arrayBuffer();
     if (!live()) return false;
-    const facts: Facts = await this.engine.check(file.name, data, (_, p) => live() && this.at(f, p));
+    const facts: Facts = await engine.check(file.name, data, (_, p) => live() && this.at(f, p));
     if (!live()) return false;
     [f.file, f.facts, f.stamp] = [file, facts, stamp];
     return true;
@@ -429,27 +439,50 @@ export class CheckSet {
     this.onChange?.(f);
   }
 
-  private async each(what: 'check' | 'fix', list: readonly CheckFile[], work: (f: CheckFile, live: () => boolean) => Promise<unknown>): Promise<void> {
+  /**
+   * 차례로 한다. pair = 읽기만 하는 일이라 워커 둘이 나눠 해도 되는 것(811차): 도면마다 따로 읽어 모으므로 답은 읽은 차례와 상관없다. 둘째는 작은 파일만 맡고, 메모리가 모자라 읽지 못한 것은 끝에 하나씩
+   * 다시 읽는다
+   */
+  private async each(what: 'check' | 'fix', list: readonly CheckFile[], work: (f: CheckFile, live: () => boolean, engine: CheckEngine) => Promise<unknown>, pair = false): Promise<void> {
     if (this.running || !list.length) return;
     const mine = this.stops;
     const live = (): boolean => mine === this.stops;
     [this.running, this.doing, this.todo, this.finished] = [true, what, list.length, 0];
     this.onChange?.(null);
-    for (const f of list) {
-      [f.state, f.progress, f.failure] = ['reading', -1, undefined];
-      this.onChange?.(f);
-      try {
-        await work(f, live);
-        if (!live()) return;
-        f.state = 'done';
-      } catch (e) {
-        if (!live()) return;
-        // 고치다 실패해도 앞서 점검한 것은 그대로다
-        [f.state, f.failure] = [f.facts ? 'done' : 'failed', e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, f.file.size)];
+    const rest = [...list];
+    const again: CheckFile[] = [];
+    const lane = async (engine: CheckEngine, most: number): Promise<void> => {
+      for (;;) {
+        const i = rest.findIndex((f) => f.file.size <= most);
+        const f = i < 0 ? undefined : rest.splice(i, 1)[0];
+        if (!f) return;
+        [f.state, f.progress, f.failure] = ['reading', -1, undefined];
+        this.onChange?.(f);
+        try {
+          await work(f, live, engine);
+          if (!live()) return;
+          f.state = 'done';
+        } catch (e) {
+          if (!live()) return;
+          if (this.helper && e instanceof EngineError && (e.code === 'memory' || e.code === 'worker')) {
+            f.state = 'new';
+            again.push(f);
+            continue;
+          }
+          // 고치다 실패해도 앞서 점검한 것은 그대로다
+          [f.state, f.failure] = [f.facts ? 'done' : 'failed', e instanceof EngineError ? convertFailure(e.code, e.message) : unread(e, f.file.size)];
+        }
+        this.finished++;
+        this.onChange?.(f);
       }
-      this.finished++;
-      this.onChange?.(f);
-    }
+    };
+    this.helper = pair && list.length > PAIRED ? this.mate() : null;
+    await Promise.all([lane(this.engine, Infinity), ...(this.helper ? [lane(this.helper, SMALL)] : [])]);
+    if (!live()) return;
+    this.helper = null;
+    rest.push(...again);
+    await lane(this.engine, Infinity);
+    if (!live()) return;
     await this.through.all(this.files.flatMap((f) => (f.facts ? [{ file: f.file, links: f.facts.links, veiled: f.facts.veiled, facts: f.facts }] : [])), live, (x) => x.facts.titles.map((t) => t.row), (rows, x) => void (x.facts.titles = titleFacts(rows, x.facts.titles)));
     if (!live()) return;
     [this.running, this.doing] = [false, null];

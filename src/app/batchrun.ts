@@ -38,6 +38,9 @@ export interface LiveFile {
   put(job: WordJob): Promise<WordLine[]>;
 }
 
+/** 여러 도면 점검에 넣어 둔 도면들. 그 창이 적어 둔다: 다른 수량 판이 같은 도면을 다시 고르지 않고 더한다(811차) */
+export const bundled = new WeakMap<object, () => readonly BatchFile[]>();
+
 export interface Gathered {
   files: BatchFile[];
   /** 도면이 아니라 뺀 파일의 수와 이름 */

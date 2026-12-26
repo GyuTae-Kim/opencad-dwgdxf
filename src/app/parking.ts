@@ -16,7 +16,8 @@ import { edgePieces } from '../edit/geom/edges';
 import { isWallName } from '../edit/hatch/doorways';
 import { legendsIn } from '../edit/legend';
 import { type Bay, Lot, type Seg, type TurnNote, driveAlong } from '../edit/parking/check';
-import { type FillRules, type Put, type Things, alongLine, edgesOf, fillArea } from '../edit/parking/fill';
+import { type Seat, alongArc, arcStep, rowFrom, seated } from '../edit/parking/bend';
+import { type FillRules, type Put, type Rules, type Things, alongLine, edgesOf, fillArea } from '../edit/parking/fill';
 import { type Drawn, type FoundStalls, findStalls, inQuad } from '../edit/parking/find';
 import { type BayMark, PARK_APP, TAGS, attrOf, isParkMark, numberText, parkMark, readParkMark } from '../edit/parking/mark';
 import { type Kind, type Shape, type Side, aisleOf, shapeOf, stepOf } from '../edit/parking/row';
@@ -148,12 +149,16 @@ export class Parking {
   private o: Vec2 = { x: 0, y: 0 };
   private gen = -1;
   private table: string | null = null;
+  /** 이 도면에서 고른 것이 간직되어 있었다 */
+  readonly own: boolean;
 
   constructor(
     readonly app: App,
     readonly st: DocState,
   ) {
-    const v = obj(fileGet(KEY, st));
+    const kept = fileGet(KEY, st);
+    this.own = !!kept;
+    const v = obj(kept);
     const kinds = (Array.isArray(v.kinds) ? v.kinds : []).flatMap((k): KindRow[] => ((o) => (typeof o.name === 'string' && num(o.w, 0) > 0 && num(o.l, 0) > 0 ? [{ name: o.name, w: o.w as number, l: o.l as number, n: Math.floor(num(o.n, 0)) }] : []))(obj(k)));
     const angle = num(v.angle, FIRST.angle, (n) => n >= 0 && n <= 90);
     this.cfg = {
@@ -240,7 +245,7 @@ export class Parking {
     this.layers = [...long].map(([key, l]) => ({ key, long: l, on: on.has(key) })).sort((a, b) => b.long - a.long);
     this.walls = [
       ...ink.strokes.flatMap((s) => (on.has(s.layer) ? [{ a: this.home(s.a), b: this.home(s.b) }] : [])),
-      ...ink.bends.flatMap((b) => (on.has(b.layer) ? b.pts.slice(1).map((p, i) => ({ a: this.home(b.pts[i]!), b: this.home(p) })) : [])),
+      ...ink.bends.flatMap((b) => (on.has(b.layer) ? ((l) => l.slice(1).map((p, i) => ({ a: l[i]!, b: p })))(finely(b.pts.map(this.home), b.r > 0 && !b.axes ? this.home(b.c) : null)) : [])),
       ...ink.fills.flatMap((f) => (on.has(f.layer) ? edgesOf(f.ring.map(this.home)) : [])),
       ...this.solids().flatMap(edgesOf),
     ];
@@ -382,10 +387,9 @@ export class Parking {
   private things(skip: ReadonlySet<Stall> = new Set()): Things {
     return { segs: this.walls, solids: [...this.solids(), ...this.stalls.flatMap((s) => (skip.has(s) ? [] : [[...s.bay.q]]))] };
   }
-  /** 꺾은선(도면 좌표)을 따라. side = 가는 방향의 왼쪽이 차로면 1 */
-  along(path: readonly Vec2[], side: Side): { rows: Put[]; missed: Vec2[] } {
+  /** 이어진 선과 호(도면 좌표)를 따라. side = 가는 방향의 왼쪽이 차로면 1 */
+  along(path: readonly Way[], side: Side): { rows: Put[]; missed: Vec2[] } {
     const { cfg } = this;
-    const pts = path.map(this.home);
     const rows: Put[] = [];
     const missed: Vec2[] = [];
     const things = this.things();
@@ -394,10 +398,17 @@ export class Parking {
     const kinds = this.kindsAt();
     let n = 0;
     for (const way of cfg.both ? ([side, -side] as Side[]) : [side])
-      for (let i = 1; i < pts.length; i++) {
-        if (Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y) < 1) continue;
+      for (let i = 1; i < path.length; i++) {
+        const { arc } = path[i]!;
+        const [a, b, c] = [this.home(path[i - 1]!), this.home(path[i]!), arc && this.home(arc.c)];
+        const sw = arc?.sw ?? 0;
+        // 호의 가운데가 왼쪽이면 왼쪽으로 돈다
+        const bend = c ? Math.hypot(a.x - c.x, a.y - c.y) * Math.sign(sw) : 0;
+        const long = c ? Math.abs(bend * sw) : Math.hypot(b.x - a.x, b.y - a.y);
+        if (long < 1) continue;
+        const turn = c ? Math.atan2(a.y - c.y, a.x - c.x) + (Math.sign(sw) * Math.PI) / 2 : Math.atan2(b.y - a.y, b.x - a.x);
         const at = n;
-        const put = alongLine(pts[i - 1]!, pts[i]!, way, (j) => kinds(at + j), cfg, { ...things, solids, lanes });
+        const put = layRow({ at: a, turn, side: way, bend }, long, (j) => kinds(at + j), cfg, { ...things, solids, lanes });
         for (const x of put.missed) missed.push(this.away(centre(put, x)));
         if (!put.list.length) continue;
         n += put.list.length;
@@ -405,7 +416,7 @@ export class Parking {
         // 귀에서 다음 줄이 이 줄의 구획과 차로에 겹치지 않게
         for (const x of put.list) {
           solids.push(cornersOf(put, x));
-          if (cfg.aisle > 0) lanes.push(aisleOf(x.s, cfg.aisle).map((p) => toWorld(put, { x: p.x + x.x, y: p.y })));
+          if (cfg.aisle > 0) lanes.push(seated(put, x, aisleOf(x.s, cfg.aisle)));
         }
       }
     return { rows, missed };
@@ -541,16 +552,15 @@ export class Parking {
         const turn = Math.atan2(s.bay.e.y, s.bay.e.x);
         const shape = shapeOf(m.kind, m, m.side);
         const b = this.home(s.e!.insert);
-        const p = toWorld({ at: { x: 0, y: 0 }, turn, side: m.side }, { x: m.x + shape.pts[0]!.x, y: shape.pts[0]!.y });
         const plain = Math.abs(s.e!.scale.x - 1) < 1e-9 && Math.abs(s.e!.scale.y - 1) < 1e-9;
-        return { s, turn, at: { x: b.x - p.x, y: b.y - p.y }, plain };
+        return { s, ...rowFrom(b, turn, m.side, m.bend, m.x, shape), plain };
       });
       const near = (a: (typeof votes)[number], b: (typeof votes)[number]): boolean => a.plain && b.plain && Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y) < 2 && Math.abs(Math.sin(a.turn - b.turn)) < 1e-3;
       const best = votes.reduce((m, v) => ((n) => (n > m.n ? { v, n } : m))(votes.filter((x) => near(v, x)).length), { v: votes[0]!, n: 0 });
       const own = votes.filter((v) => near(best.v, v)).map((v) => v.s).sort((a, b) => a.m!.i - b.m!.i);
       // 베껴 둔 줄은 같은 이름을 쓴다: 0점이 다른 묶음은 저마다의 줄이다
       const rest = votes.filter((v) => !near(best.v, v));
-      const put = (v: (typeof votes)[number]): Put => ({ at: v.at, turn: v.turn, side: v.s.m!.side, lean: v.s.m!.lean, long: v.s.m!.long, list: [] });
+      const put = (v: (typeof votes)[number]): Put => ({ at: v.at, turn: v.turn, side: v.s.m!.side, lean: v.s.m!.lean, long: v.s.m!.long, bend: v.s.m!.bend, list: [] });
       if (own.length) out.set(row, { members: own, put: put(best.v) });
       let k = 1;
       const left = [...rest];
@@ -640,14 +650,13 @@ export class Parking {
       // 그 줄에 가장 많은 종류로 남는 데를 채운다
       const base = [...kinds].sort((a, b) => kinds.filter((k) => k.name === b.name).length - kinds.filter((k) => k.name === a.name).length)[0]!;
       const rules = { angle: first.angle, lean: first.lean, aisle: first.aisle, clear: first.clear, back: first.back };
-      const b = { x: put.at.x + put.long * Math.cos(put.turn), y: put.at.y + put.long * Math.sin(put.turn) };
       // 지운 자리: 놓은 차례에서 빠진 번호. 옆의 것에서 잇따른 자리로 어림한다
       const rim = ((r) => (r ? { rim: [r] } : {}))(first.area ? this.ringOf(first.area) : null);
       const lost: number[] = [];
       if (holes) {
         /** 옛 크기로 다시 놓아 본 자리들. 앞뒤에서 잰 자리가 다를 때만(그 사이에 기둥이 있다) */
         let old0: { x: number }[] | null = null;
-        const step = (s: Shape): number => stepOf(s, s) * (first.back ? -1 : 1);
+        const step = (s: Shape): number => (first.bend ? arcStep(s, s, first.bend, first.side) : stepOf(s, s)) * (first.back ? -1 : 1);
         const have = new Map(members.map((s) => [s.m!.i, s.m!]));
         const old = shapeOf(members[0]!.m!.kind, first, first.side);
         let x = first.back ? first.long - old.wide : 0;
@@ -661,7 +670,7 @@ export class Parking {
             let own = after;
             if (Math.abs(after - x) > 1) {
               const olds = members.map((s) => s.m!.kind);
-              old0 ??= alongLine(put.at, b, first.side, (k) => kindsWith(olds, members.map((s) => s.m!.i), olds[0]!, k), rules, { ...things, ...rim }).list;
+              old0 ??= layRow(put, put.long, (k) => kindsWith(olds, members.map((s) => s.m!.i), olds[0]!, k), rules, { ...things, ...rim }).list;
               const was = old0[i]?.x;
               if (was !== undefined && was > Math.min(x, after) - 1 && was < Math.max(x, after) + 1) own = was;
             }
@@ -671,7 +680,7 @@ export class Parking {
         }
       }
       // 빈 자리까지 놓아 본 뒤 뺀다: 차례의 종류는 남은 것들의 차례를 따른다
-      const trial = alongLine(put.at, b, first.side, (i) => kindsWith(kinds, members.map((s) => s.m!.i), base, i), rules, { ...things, solids, lanes, ...rim });
+      const trial = layRow(put, put.long, (i) => kindsWith(kinds, members.map((s) => s.m!.i), base, i), rules, { ...things, solids, lanes, ...rim });
       const list = trial.list.map((x) => ({ ...x }));
       for (const c of lost) {
         const near = list.map((x, i) => ({ i, d: Math.abs(x.x + x.s.wide / 2 - c) })).sort((p, q) => p.d - q.d)[0];
@@ -679,7 +688,7 @@ export class Parking {
       }
       for (const x of list) {
         solids.push(cornersOf(trial, x));
-        if (first.aisle > 0) lanes.push(aisleOf(x.s, first.aisle).map((p) => toWorld(trial, { x: p.x + x.x, y: p.y })));
+        if (first.aisle > 0) lanes.push(seated(trial, x, aisleOf(x.s, first.aisle)));
       }
       const total = trial.list.length;
       const same = list.length === members.length && list.every((x, i) => ((m) => Math.abs(x.x - m.m!.x) < 0.5 && x.s.kind.name === m.m!.kind.name && x.s.kind.w === m.m!.kind.w && x.s.kind.l === m.m!.kind.l)(members[i]!));
@@ -694,7 +703,7 @@ export class Parking {
         const near = placedAt.map((p, j) => ({ j, d: Math.abs(p.x.x + p.x.s.wide / 2 - c) })).filter((p) => !heir.has(p.j)).sort((p, q) => p.d - q.d)[0];
         if (near) heir.set(near.j, s);
       }
-      const rowIs = { at: put.at, turn: put.turn, side: first.side, lean: first.lean, long: first.long, list };
+      const rowIs = { at: put.at, turn: put.turn, side: first.side, lean: first.lean, long: first.long, bend: first.bend, list };
       placedAt.forEach(({ x, i }, j) => {
         const from = members[Math.min(j, members.length - 1)]!;
         const no = from.e!.attribs.find((a) => a.tag.toUpperCase() === TAGS.no);
@@ -805,19 +814,37 @@ const WORDS = ['주차 구획의 수', '주차 구획', '층', '구역', '합계
 
 // --- 자리 ---------------------------------------------------------------------------------
 
-type Seat = Pick<Put, 'at' | 'turn' | 'side'>;
-/** 줄의 좌표를 mm 좌표로 */
-function toWorld({ at, turn, side }: Seat, p: Vec2): Vec2 {
-  const [c, s, y] = [Math.cos(turn), Math.sin(turn), side * p.y];
-  return { x: at.x + p.x * c - y * s, y: at.y + p.x * s + y * c };
+/** 호를 편 꺾은선을 호에서 1 mm 넘게 벗어나지 않게 더 나눈다: 큰 호는 펼 때의 어림이 10 cm를 넘는다(811차) */
+function finely(pts: readonly Vec2[], c: Vec2 | null): readonly Vec2[] {
+  if (!c) return pts;
+  const r = Math.hypot(pts[0]!.x - c.x, pts[0]!.y - c.y);
+  const most = r > 1 ? 2 * Math.acos(1 - 1 / r) : Math.PI;
+  return pts.flatMap((p, i) => {
+    const q = pts[i - 1];
+    if (!q) return [p];
+    const a0 = Math.atan2(q.y - c.y, q.x - c.x);
+    const sw = Math.atan2(Math.sin(Math.atan2(p.y - c.y, p.x - c.x) - a0), Math.cos(Math.atan2(p.y - c.y, p.x - c.x) - a0));
+    const n = Math.ceil(Math.abs(sw) / most);
+    return Array.from({ length: Math.max(1, n) }, (_, k) => (k + 1 >= n ? p : { x: c.x + r * Math.cos(a0 + (sw * (k + 1)) / n), y: c.y + r * Math.sin(a0 + (sw * (k + 1)) / n) }));
+  });
 }
-export const cornersOf = (r: Seat, { x, s }: { x: number; s: Shape }): Vec2[] => s.pts.map((p) => toWorld(r, { x: p.x + x, y: p.y }));
+
+export const cornersOf = (r: Seat, x: { x: number; s: Shape }): Vec2[] => seated(r, x, x.s.pts);
 const centre = (r: Seat, x: { x: number; s: Shape }): Vec2 => ((q) => ({ x: (q[0]!.x + q[2]!.x) / 2, y: (q[0]!.y + q[2]!.y) / 2 }))(cornersOf(r, x));
 /** 블록을 놓을 자리(mm)와 돌릴 각 */
-function baseOf(r: Seat, { x, s }: { x: number; s: Shape }): [Vec2, number] {
-  return [toWorld(r, { x: x + s.pts[0]!.x, y: s.pts[0]!.y }), r.turn + Math.atan2(r.side * s.e.y, s.e.x)];
+function baseOf(r: Seat, x: { x: number; s: Shape }): [Vec2, number] {
+  const [p, q] = seated(r, x, x.s.pts);
+  return [p!, Math.atan2(q!.y - p!.y, q!.x - p!.x)];
 }
-const rowMark = (r: NewRow, cfg: ParkCfg): Omit<BayMark, 'kind' | 'x' | 'i' | 'n' | 'auto' | 'start'> => ({ row: r.row, seq: r.seq, side: r.side, angle: cfg.angle, lean: r.lean, long: r.long, aisle: cfg.aisle, clear: cfg.clear, back: cfg.back, area: r.area ?? '' });
+/** 넣을 때의 규칙으로 줄 하나를 놓아 본다. 굽었으면 호를 따라 */
+function layRow({ at, turn, side, bend }: Seat, long: number, kinds: (i: number) => Kind, rules: Rules, things: Things): ReturnType<typeof alongLine> {
+  return bend ? alongArc({ at, turn, side, bend }, long, kinds, rules, things) : alongLine(at, { x: at.x + long * Math.cos(turn), y: at.y + long * Math.sin(turn) }, side, kinds, rules, things);
+}
+/** 줄을 놓을 길의 점. 앞의 점에서 호로 오면 그 가운데와 도는 각이 든다 */
+export interface Way extends Vec2 {
+  arc?: { c: Vec2; sw: number };
+}
+const rowMark = (r: NewRow, cfg: ParkCfg): Omit<BayMark, 'kind' | 'x' | 'i' | 'n' | 'auto' | 'start'> => ({ row: r.row, seq: r.seq, side: r.side, angle: cfg.angle, lean: r.lean, long: r.long, aisle: cfg.aisle, clear: cfg.clear, back: cfg.back, bend: r.bend ?? 0, area: r.area ?? '' });
 /** 놓을 차례 i의 종류: 남아 있는 것은 제 종류, 빠진 차례와 그 뒤는 base */
 const kindsWith = (kinds: readonly Kind[], at: readonly number[], base: Kind, i: number): Kind => ((k) => (k < 0 ? base : kinds[k]!))(at.indexOf(i));
 /** 번호들의 머리글: 수를 뺀 앞의 글이 가장 많은 것 */

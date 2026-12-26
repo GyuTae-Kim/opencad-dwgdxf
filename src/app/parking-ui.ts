@@ -10,15 +10,16 @@ import { toCsv } from '../edit/extract';
 import type { Put } from '../edit/parking/fill';
 import type { Side } from '../edit/parking/row';
 import { edgePieces } from '../edit/geom/edges';
-import { flattenPiece, pieceSize } from '../edit/geom/curve';
+import { type Piece, pieceAt } from '../edit/geom/curve';
 import { fixed } from '../edit/points/frame';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { type KindRow, type ParkCfg, type Parking, type Stall, type Trouble, cornersOf, parkingOf } from './parking';
+import { type KindRow, type ParkCfg, type Parking, type Stall, type Trouble, type Way, cornersOf, parkingOf } from './parking';
 import { sliced } from './roomkeep';
+import { parkBox, putLots } from './parkset-ui';
 import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
@@ -34,7 +35,7 @@ const mm = (v: number): string => String(Math.round(v));
 
 const panels = new WeakMap<App, ParkPanel>();
 
-/** PARKING: arg는 판의 단추가 준다 — LINE 선을 따라 놓기, AREA 두른 자리에 채우기, AVOID 피할 자리 고르기, DRIVE 차가 지나는 길, ZONE 구역 두르기, N · NA 번호 다시 매기기(고친 번호는 두고 · 모두), RELAY 줄 다시 맞추기, SIZE 바꾼 크기로, T 표 넣기, S 넣은 표 맞추기 */
+/** PARKING: arg는 판의 단추가 준다 — LINE 선을 따라 놓기, AREA 두른 자리에 채우기, AVOID 피할 자리 고르기, DRIVE 차가 지나는 길, ZONE 구역 두르기, N · NA 번호 다시 매기기(고친 번호는 두고 · 모두), RELAY 줄 다시 맞추기, SIZE 바꾼 크기로, T 표 넣기, S 넣은 표 맞추기, MANY 여러 도면을 모은 표 넣기 */
 export async function parking(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -43,7 +44,7 @@ export async function parking(app: App, ctx: CommandContext, arg?: string): Prom
   panels.set(app, panel);
   const [act = '', which = ''] = arg?.trim().toUpperCase().split(/\s+/) ?? [];
   await app.edits.flush(st);
-  if (st.space !== MODEL_SPACE && act !== 'T' && act !== 'S') await app.setSpace(MODEL_SPACE);
+  if (st.space !== MODEL_SPACE && act !== 'T' && act !== 'S' && act !== 'MANY') await app.setSpace(MODEL_SPACE);
   await app.ensureScene(st, MODEL_SPACE);
   const live = (): boolean => app.active === st && !ctx.signal?.aborted;
   if (!live()) return;
@@ -62,6 +63,7 @@ export async function parking(app: App, ctx: CommandContext, arg?: string): Prom
     else if (act === 'SIZE') panel.relaid(ctx, set, Number(which));
     else if (act === 'T') await panel.table(ctx, set);
     else if (act === 'S') await panel.refit(ctx, set);
+    else if (act === 'MANY') await panel.many(ctx, set);
   } finally {
     panel.asking(false);
   }
@@ -146,15 +148,15 @@ class ParkPanel {
 
   // --- 명령에서 부르는 것 -----------------------------------------------------------------
 
-  /** 점들을 찍는다. 고른 선이나 폴리선이 하나 있으면 그것 */
-  private async path(ctx: CommandContext, set: Parking, first: string, next: string): Promise<Vec2[] | null> {
+  /** 점들을 찍는다. 고른 선 · 폴리선 · 호 · 원이 하나 있으면 그것 */
+  private async path(ctx: CommandContext, set: Parking, first: string, next: string): Promise<Way[] | null> {
     const { st } = set;
     const [only, ...more] = [...st.selection];
     const e = only && !more.length ? st.doc.entityIndex.get(only) : undefined;
-    if (e && (e.type === 'LINE' || e.type === 'LWPOLYLINE' || e.type === 'ARC')) {
+    if (e && (e.type === 'LINE' || e.type === 'LWPOLYLINE' || e.type === 'ARC' || e.type === 'CIRCLE')) {
       this.app.clearSelection();
-      const pieces = edgePieces(e, st.doc).map((pc) => flattenPiece(pc, pieceSize(pc) / 200));
-      return pieces.flatMap((p, i) => (i ? p.slice(1) : [...p]).map(({ x, y }) => ({ x, y })));
+      const at = (pc: Piece, t: number): Vec2 => (({ x, y }) => ({ x, y }))(pieceAt(pc, t));
+      return edgePieces(e, st.doc).flatMap((pc, i): Way[] => [...(i ? [] : [at(pc, 0)]), { ...at(pc, 1), ...(pc.k === 'arc' ? { arc: { c: { x: pc.c.x, y: pc.c.y }, sw: pc.sw } } : {}) }]);
     }
     const pts: Vec2[] = [];
     for (;;) {
@@ -171,18 +173,19 @@ class ParkPanel {
     if (!path || !live()) return;
     // 커서가 놓인 쪽이 차로다. 양쪽이면 묻지 않는다
     let side: Side = 1;
+    const line = pointsOf(path);
     if (!set.cfg.both) {
       let last = '';
       let drawn: ReturnType<ParkPanel['outlines']> = [];
       const p = await ctx.getPoint('차로가 놓일 쪽 지정:', {
         rubber: (q) => {
-          const s = sideOf(path, q);
+          const s = sideOf(line, q);
           if (String(s) !== last) [last, drawn] = [String(s), this.outlines(set, set.along(path, s).rows)];
           return drawn;
         },
       });
       if (!('point' in p) || !live()) return;
-      side = sideOf(path, p.point);
+      side = sideOf(line, p.point);
     }
     if (set.late) set.load();
     const { rows, missed } = set.along(path, side);
@@ -240,7 +243,7 @@ class ParkPanel {
     const path = await this.path(ctx, set, '차가 지나는 길의 첫 점 지정:', '다음 점 지정 (끝내려면 Enter):');
     if (!path || !live()) return;
     if (set.late) set.load();
-    set.driveCheck(path);
+    set.driveCheck(pointsOf(path));
     this.show(set);
     const bad = set.drive!.notes.length;
     this.tell(bad ? uiFill('이 길에서 걸리거나 돌 자리가 모자란 데 {0}곳', String(bad)) : uiFill('폭 {0} mm의 차가 반지름 {1} mm로 돌아 지납니다.', mm(set.cfg.car), mm(set.cfg.radius)), !!bad);
@@ -284,6 +287,11 @@ class ParkPanel {
     this.old = false;
     this.render();
     this.tell(uiText(done ? '넣은 표를 지금 값에 맞췄습니다.' : '바꿀 것이 없습니다.'));
+  }
+  async many(ctx: CommandContext, set: Parking): Promise<void> {
+    if (!(await putLots(ctx, set)) || this.set !== set) return;
+    this.render();
+    this.tell(uiText('모은 표를 넣었습니다. 다른 도면을 고치면 다시 세어 새로 넣으십시오.'));
   }
 
   // --- 칸 ---------------------------------------------------------------------------------
@@ -475,7 +483,8 @@ class ParkPanel {
       ...cfg.zones.map((z, i) => h('div', { class: 'rq-line' }, ...this.zoneRow(set, z.name, i))),
       h('div', { class: 'rq-row' }, this.button('구역 두르기', () => this.run('ZONE'))),
     );
-    this.forms.replaceChildren(...(edit ? [place, numbers] : [h('details', { hidden: true }), h('details', { hidden: true })]), things, drawn);
+    const many = box(4, false, '여러 도면', ...parkBox(this.app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render()));
+    this.forms.replaceChildren(...(edit ? [place, numbers] : [h('details', { hidden: true }), h('details', { hidden: true })]), things, drawn, many);
   }
   private kind(cfg: ParkCfg, k: KindRow, i: number): HTMLElement[] {
     const put = (to: Partial<KindRow>): void => this.to({ kinds: cfg.kinds.map((x, j) => (j === i ? { ...x, ...to } : x)) });
@@ -595,6 +604,15 @@ class ParkPanel {
   }
 }
 class Halted extends Error {}
+
+/** 호가 든 길을 꺾은선으로. 호는 1도씩 */
+const pointsOf = (path: readonly Way[]): Vec2[] =>
+  path.flatMap(({ x, y, arc }, i) => {
+    const a = path[i - 1];
+    if (!arc || !a) return [{ x, y }];
+    const [r, t0, n] = [Math.hypot(a.x - arc.c.x, a.y - arc.c.y), Math.atan2(a.y - arc.c.y, a.x - arc.c.x), Math.max(1, Math.ceil(Math.abs(arc.sw) * 57.3))];
+    return Array.from({ length: n }, (_, k) => (k === n - 1 ? { x, y } : { x: arc.c.x + r * Math.cos(t0 + (arc.sw * (k + 1)) / n), y: arc.c.y + r * Math.sin(t0 + (arc.sw * (k + 1)) / n) }));
+  });
 
 /** 커서가 꺾은선의 어느 쪽인지: 가장 가까운 토막에서 */
 function sideOf(path: readonly Vec2[], p: Vec2): Side {

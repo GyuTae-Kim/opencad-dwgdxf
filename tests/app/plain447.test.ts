@@ -60,8 +60,7 @@ const ALLOWED: readonly (readonly [string, string, number, string])[] = [
   ['src/app/wordset.ts', 'convertFailure(e.code, e.message)', 1, '두 말 도면의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(800차)'],
   ['src/app/titleset.ts', 'convertFailure(e.code, e.message)', 1, '표제란 고치기의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(792차)'],
   ['src/app/reviseset.ts', 'convertFailure(e.code, e.message)', 1, '개정 표시의 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(806차)'],
-  ['src/app/runset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면의 배관을 셀 때 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(806차)'],
-  ['src/app/symbolset.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면의 기호를 셀 때 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(808차)'],
+  ['src/app/manyfiles.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면의 배관 · 기호 · 주차 구획을 셀 때 도면마다 난 까닭 — 여러 도면 바꾸기와 같다(806차, 811차에 하나로 모음)'],
   ['src/app/batchrun.ts', 'convertFailure(e.code, e.message)', 1, '여러 도면 바꾸기의 파일마다 난 까닭 — 변환 쪽과 같이 안내 문장과 따로 lang=en 칸에(790차)'],
   ['src/app/openerror.ts', 'MEMORY.test(e instanceof Error', 1, '메모리 실패 판정(글을 내지 않음)'],
   ['src/app/openerror.ts', 'CHUNK.test(e instanceof Error', 1, '조각 받기 실패 판정(글을 내지 않음)'],
@@ -117,9 +116,10 @@ const SITES: Readonly<Record<string, readonly [number, number, number]>> = {
   // 792차: CSV를 읽지 못한 까닭, 낸 파일을 저장하지 못한 까닭
   'src/app/titleset-ui.ts': [3, 0, 0],
   'src/app/reviseset-ui.ts': [1, 0, 0],
-  'src/app/runset-ui.ts': [1, 0, 0],
-  // 808차: 기호 파일이나 더한 도면을 읽지 못한 까닭
-  'src/app/symbolcount-ui.ts': [2, 0, 0],
+  // 811차: 더한 도면을 읽지 못한 까닭(배관 · 기호 · 주차 구획의 판이 함께 쓴다)
+  'src/app/manyfiles-ui.ts': [1, 0, 0],
+  // 808차: 기호 파일을 읽지 못한 까닭
+  'src/app/symbolcount-ui.ts': [1, 0, 0],
   'src/app/refedit.ts': [2, 0, 0],
   'src/app/wblockcmd.ts': [1, 0, 0],
   'src/app/lisp.ts': [1, 0, 0],

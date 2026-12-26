@@ -3,27 +3,23 @@
  *  - 센 것마다 도면 위에 번호를 단다. 표의 줄을 누르면 그 줄의 것만 굵게 빛나고, 번호를 누르면 그리로 간다
  *  - 비슷하지만 다른 것은 까닭이 같은 것끼리 따로 보이고, 세기로 할 수 있다. 도면은 「표 넣기」와 「블록으로 바꾸기」를 누를 때만 바뀐다
  */
-import { MODEL_SPACE } from '../core/model';
-import type { Vec2 } from '../core/model';
+import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
 import { type ExtractResult, toCsv } from '../edit/extract';
 import type { FindOpt, Hit, Why } from '../edit/symbol/find';
 import { topsOf } from '../edit/symbol/ink';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
-import { gather } from './batchrun';
-import { DRAWING_ACCEPT, pickFiles } from './drawingfiles';
-import { sheetWord } from './drawntext';
-import { EngineClient } from './engine';
+import { pickFiles } from './drawingfiles';
 import { baseName, download } from './export';
 import { errText } from './filetext';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
+import { asSheet, manyBox, manyEngine, putMany } from './manyfiles-ui';
 import { RUN_STYLE } from './runqty-ui';
-import { middleTextHeight, placeTable } from './sheettable';
 import type { BlockFit, Left } from './symbolblock';
 import { type Row, type Seen, type SymbolCount, blockNames, groupsOf, lettered, symbolsOf } from './symbolcount';
-import { type SymbolFile, SymbolSet } from './symbolset';
+import { SymbolSet } from './symbolset';
 import { closeOnBack, h } from './ui/dom';
 import { icon } from './ui/icons';
 import { type QuickPaint, canvasUiFont } from './view';
@@ -42,10 +38,9 @@ const whyText = (g: { why: Why[]; said: string }): string => g.why.map((w) => (w
 
 const panels = new WeakMap<App, SymbolPanel>();
 const sets = new WeakMap<SymbolCount, SymbolSet>();
-let engine: EngineClient | null = null;
 function manyOf(base: SymbolCount): SymbolSet {
   let s = sets.get(base);
-  if (!s) sets.set(base, (s = new SymbolSet(base, () => (engine ??= new EngineClient(new URL('fonts/noto-sans-kr/', document.baseURI).href)))));
+  if (!s) sets.set(base, (s = new SymbolSet(base, manyEngine)));
   return s;
 }
 
@@ -232,10 +227,7 @@ class SymbolPanel {
   async many(ctx: CommandContext, set: SymbolCount): Promise<void> {
     const many = manyOf(set);
     await many.run();
-    const { app, st } = set;
-    const word = await sheetWord(app, (w) => void (w('여러 도면의 기호 수량'), many.sheet(w)));
-    const h0 = middleTextHeight(st.doc.blocks.get(MODEL_SPACE)?.entities ?? []) || (set.mm ? 250 / set.mm : 2.5);
-    const done = await placeTable(app, st, ctx, 'SYMBOLCOUNT', h0, async () => ((s) => (app.active === st && !ctx.signal?.aborted && s.length > 1 ? [s[0]!.map((_, i) => (i ? '' : word('여러 도면의 기호 수량'))), ...s] : null))(many.sheet(word)));
+    const done = await putMany(ctx, this.app, set.st, 'SYMBOLCOUNT', '여러 도면의 기호 수량', (w) => many.sheet(w), set.mm);
     if (!done) return;
     set.settle();
     if (this.set !== set) return;
@@ -426,33 +418,16 @@ class SymbolPanel {
   }
   private others(set: SymbolCount): HTMLElement[] {
     const many = manyOf(set);
-    const { app } = this;
-    const rest = app.docs.filter((d) => d !== set.st && !d.blockEdit && !many.files.some((f) => f.st === d));
-    const take = async (): Promise<void> => {
-      const picked = await pickFiles(`${DRAWING_ACCEPT},.zip`);
-      if (!picked.length) return;
-      const { files, other, bad } = await gather(picked.map((file) => ({ file, path: '' })));
-      many.add(files);
-      if (bad.length) this.tell(`${uiText('ZIP을 읽지 못했습니다:')} ${bad.join(', ')}`, true);
-      else if (other) this.tell(uiFill('도면이 아닌 파일 {0}개는 뺐습니다.', String(other)));
-      await many.run();
-    };
-    const add = this.button('도면 파일 더하기…', () => void take().catch((e) => this.tell(errText(e), true)));
-    const open = this.button('열린 도면 더하기', () => (many.add([], rest), void many.run()));
-    [add.disabled, open.disabled] = [!set.seen.length, !set.seen.length || !rest.length];
-    const told = (f: SymbolFile): string[] => [...(f.failure ? [uiText(f.failure.info.message)] : []), ...(f.near ? [uiFill('비슷하지만 다른 것 {0}개는 세지 않았습니다.', String(f.near))] : []), ...(f.state === 'done' && f.bare ? [uiText('도면에 단위가 없어 mm로 보았습니다.')] : []), ...(f.refs ? [uiFill('외부 참조 {0}개 안의 것은 세지 않았습니다.', String(f.refs))] : [])];
-    const out: HTMLElement[] = [h('p', { class: 'dim' }, '지금 세는 기호를 다른 도면에서도 찾아 도면마다의 수를 한 표로 모읍니다.'), h('div', { class: 'rq-row' }, add, open)];
-    for (const f of many.files) {
-      const name = f.st?.saveName ?? f.file!.name;
-      out.push(h('div', { class: 'rq-line' }, h('span', { class: 'name' }, own(name), ...(f.state === 'reading' ? [' ', own(uiText('읽는 중…'), 'dim')] : []), ...told(f).map((t) => h('small', { class: f.failure ? 'bad' : 'dim', style: 'display:block' }, own(t)))), h('button', { type: 'button', class: 'off', title: uiText('빼기'), 'aria-label': uiFill('{0} 빼기', name), translate: 'no', html: icon('close2'), onclick: () => many.drop(f.id) })));
-    }
-    if (many.running) out.push(h('div', { class: 'rq-row' }, this.button('멈추기', () => many.stop())));
-    else if (many.undone().length) out.push(h('div', { class: 'rq-row' }, this.button('다시 세기', () => void many.run(), true)));
-    if (!many.files.some((f) => f.state === 'done')) return out;
-    const [head, ...rows] = many.sheet(uiText) as [string[], ...string[][]];
-    out.push(h('div', { class: 'rq-scroll', tabindex: '0', role: 'group', 'aria-label': '여러 도면의 수량' }, h('table', { translate: 'no' }, h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c))))))));
-    out.push(h('div', { class: 'rq-row' }, ...(app.viewOnly ? [] : [this.button('모은 표 넣기', () => this.run('MANY'), true)]), this.button('CSV로 저장', () => this.save(many.csv(uiText), uiText('여러도면_기호수량'), 'csv')), this.button('엑셀로 저장', () => this.save(many.csv(uiText), uiText('여러도면_기호수량'), 'xlsx'))));
-    return out;
+    const save = (kind: 'csv' | 'xlsx'): void => this.save(asSheet((w) => many.sheet(w)), uiText('여러도면_기호수량'), kind);
+    return manyBox(this.app, set.st, many, {
+      hint: '지금 세는 기호를 다른 도면에서도 찾아 도면마다의 수를 한 표로 모읍니다.',
+      told: (f) => (f.near ? [uiFill('비슷하지만 다른 것 {0}개는 세지 않았습니다.', String(f.near))] : []),
+      sheet: (w) => many.sheet(w),
+      none: !set.seen.length,
+      say: (text, bad) => this.tell(text, bad),
+      put: () => this.run('MANY'),
+      save,
+    });
   }
   /** 이름을 고치는 칸과 빼는 단추. 다른 것과 같은 이름은 받지 않는다 */
   private name(value: string, take: (v: string) => void, drop: () => void, taken: readonly string[]): HTMLElement[] {
