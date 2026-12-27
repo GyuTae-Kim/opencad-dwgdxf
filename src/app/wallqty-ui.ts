@@ -17,6 +17,7 @@ import type { Fault } from '../edit/wallqty/read';
 import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
+import { givenFrom } from './openread';
 import { uiFill, uiText } from './i18n-text';
 import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
@@ -241,6 +242,8 @@ class WallPanel {
       ...(read && set.groups.length ? [] : [p(uiText('벽을 찾지 못했습니다. 「벽으로 볼 도면층」에서 벽을 그린 도면층을 고르십시오.'), 'bad')]),
       ...(lacks.length ? [p(`${uiText('넓이를 내려면 넣을 값')}: ${lacks.map((k) => uiText(LACKS[k])).join(', ')}`, 'bad')] : []),
       ...(unsure.length ? [spots(uiText('문인지 창인지 모르는 자리'), unsure.map((x, i) => ({ at: x.at, text: String(i + 1) })), (at) => this.ask(at)), ...(this.spot && unsure.some((x) => far(x.at, this.spot!) * set.k < 1) ? [this.asker(set, this.spot)] : []), p(uiText('이 자리는 바닥에서 꼭대기까지 빼고 셈했으므로 넓이와 장수가 「≥」입니다. 번호를 눌러 정하십시오.'), 'dim')] : []),
+      ...(set.sched.n ? [p(uiFill('창호표의 높이로 뺀 문과 창 {0}곳', String(set.scheduled)), 'dim')] : []),
+      ...(set.typed.length ? [spots(uiText('곁에 창호표의 부호가 없어 넣은 높이로 뺀 문과 창'), set.typed.map((x, i) => ({ at: x.at, text: String(i + 1) })), (at) => this.go([at]), 'dim')] : []),
       ...(cfg.own.length ? [p(uiFill('사람이 정한 자리 {0}곳', String(cfg.own.length)), 'dim', document.createTextNode(' '), h('button', { type: 'button', onclick: () => this.to({ own: [] }) }, '다시 모름으로'))] : []),
       ...(set.faults.some((f) => f.why !== 'apart') ? [p(uiText('세지 않은 자리는 합계에 없습니다. 누르면 그 자리로 갑니다.'), 'dim')] : []),
       ...by,
@@ -321,7 +324,7 @@ class WallPanel {
       return h('div', { class: 'rq-line' }, h('label', {}, c, own(set.st.layers.get(l.key)?.name ?? set.st.doc.layers.get(l.key)?.name ?? l.key)));
     });
     this.forms.replaceChildren(
-      box(0, true, '높이', h('p', { class: 'dim' }, '높이는 도면에 없습니다. 넣은 값으로만 넓이를 냅니다.'), high('tall', '벽 높이(mm)'), high('door', '문 높이(mm)'), high('window', '창 높이(mm)'), this.field('같은 층의 수', this.number(cfg.times, [1, 200], (v) => this.to({ times: v ?? 1 }), true))),
+      box(0, true, '높이', h('p', { class: 'dim' }, '높이는 도면에 없습니다. 넣은 값으로만 넓이를 냅니다.'), high('tall', '벽 높이(mm)'), high('door', '문 높이(mm)'), high('window', '창 높이(mm)'), ...this.schedule(set), this.field('같은 층의 수', this.number(cfg.times, [1, 200], (v) => this.to({ times: v ?? 1 }), true))),
       box(1, !set.groups.length || !set.mm, '셀 것',
         ...(INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', '모름'], ...[4, 5, 6, 1, 2].map((u): [string, string, boolean] => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr, true])], String(cfg.mm), (v) => this.to({ mm: Number(v) })))]),
         this.field('기둥이 있는 데', this.select([['cut', '빼고 셈'], ['keep', '벽이 지나가면 이어서 셈']], cfg.cut ? 'cut' : 'keep', (v) => this.to({ cut: v === 'cut' }))),
@@ -331,6 +334,24 @@ class WallPanel {
       box(2, !set.groups.length, '벽으로 볼 도면층', ...layers),
       box(3, false, '여러 도면', ...wallBox(app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render())),
     );
+  }
+
+  /** 창호표에서 높이를 읽을지와, 이 도면에 없으면 어느 도면의 것인지(817차) */
+  private schedule(set: WallQty): HTMLElement[] {
+    const { cfg, app, sched } = set;
+    const on = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    on.checked = cfg.sched;
+    on.addEventListener('change', () => this.to({ sched: on.checked }));
+    const others = app.docs.filter((d) => d !== set.st);
+    return [
+      h('div', { class: 'rq-line' }, h('label', {}, on, h('span', {}, '부호가 있는 문과 창의 높이는 창호표에서 읽기'))),
+      ...(cfg.sched && !sched.own && (others.length || cfg.given.length) ? [this.field('창호표가 든 도면', this.select([['', sched.n ? '앞에서 읽은 것' : '없음'], ...others.map((d, i): [string, string, boolean] => [String(i + 1), d.saveName, true])], '', (v) => {
+        const given = v ? givenFrom(others[Number(v) - 1]!) : [];
+        this.to({ given });
+        if (v && !given.length) this.tell(uiText('그 도면에서 부호와 높이를 적은 창호표를 찾지 못했습니다.'), true);
+      }))] : []),
+      ...(cfg.sched && !sched.n ? [h('p', { class: 'dim' }, '부호와 높이를 적은 창호표를 찾지 못했습니다. 넣은 높이로만 셉니다.')] : []),
+    ];
   }
 
   private save(set: WallQty, kind: 'csv' | 'xlsx'): void {

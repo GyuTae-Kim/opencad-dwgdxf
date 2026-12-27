@@ -38,6 +38,8 @@ import { Placed, QuickLook, type Region, guessCap, insideOf, ringOf } from './qu
 import { recentTimeLabel } from './recent';
 import { xrefOfDoc } from './refs';
 import type { Way, WayKind } from '../edit/hatch/doorways';
+import { type Told, heightsAt } from '../edit/finish/openings';
+import { openingsFor } from './openread';
 import { type Choice, type Finish, type Quantity, type Settled, type Walls, noFinish, quantityOf, saidIn, sameSpot, settle, spotsIn, wallsOf, waysIn } from './roomfinish';
 import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, keptLists, markOf, newUid, packList, putList, sameFile, shiftOf, sliced } from './roomkeep';
 import { RoomPanel, wayNote, wayTexts } from './roompanel';
@@ -373,14 +375,31 @@ export class Rooms {
 
   /** 이 줄의 천장 높이와 마감 물량. 적지 않거나 문과 창을 찾지 못했으면 null */
   quantity(l: RoomList, r: Room): Quantity | null {
-    return l.finish.on && r.state === 'ok' && r.walls ? quantityOf(r.walls, r.tall ?? l.finish.tall, l.finish) : null;
+    if (!l.finish.on || r.state !== 'ok' || !r.walls) return null;
+    const { mm } = this.units(l);
+    const told = this.highs(l);
+    return quantityOf(r.walls, r.tall ?? l.finish.tall, l.finish, (q) => ((t) => t && t.h / mm!)(told.get(q)));
+  }
+  private readonly heights = new WeakMap<RoomList, { gen: number; walls: (Walls | null)[]; by: unknown[]; got: ReadonlyMap<Way, Told> }>();
+  /** 문과 창마다 창호표에서 읽은 부호와 높이(817차). 방들을 다시 재거나 도면을 고칠 때만 다시 맞춘다 */
+  highs(l: RoomList): ReadonlyMap<Way, Told> {
+    const walls = l.rooms.map((r) => (r.state === 'ok' ? r.walls : null));
+    const { mm } = this.units(l);
+    const by = [mm, l.finish.sched, l.finish.given, l.space];
+    const had = this.heights.get(l);
+    if (had && had.gen === l.st.gen && had.walls.length === walls.length && had.walls.every((w, i) => w === walls[i]) && by.every((x, i) => x === had.by[i])) return had.got;
+    const ways = walls.flatMap((w) => w?.ways.filter((q) => q.kind === 'door' || q.kind === 'window') ?? []);
+    const open = mm && l.finish.sched && ways.length ? openingsFor(l.st, l.finish.given).got : null;
+    const got = new Map(open?.sizes.size ? heightsAt(ways.map((q) => ({ a: q.a, b: q.b, w: q.w * mm! })), open, l.space, mm!).flatMap((t, i): [Way, Told][] => (t ? [[ways[i]!, t]] : [])) : []);
+    this.heights.set(l, { gen: l.st.gen, walls, by, got });
+    return got;
   }
 
   /** 표와 CSV에 적을 마감 물량 */
   private finishOf(l: RoomList, r: Room): RoomFinish | null {
     const q = this.quantity(l, r);
     const widths = (k: WayKind): number[] => waysIn(r.walls!, k).map((x) => x.w);
-    return q && { skirt: q.skirt, wall: q.wall, tall: r.tall ?? l.finish.tall, door: widths('door'), open: widths('open'), window: widths('window'), unsure: widths('unsure'), loose: r.walls!.loose.n, said: saidIn(r.walls!).map((x) => ({ as: x.kind as Choice, w: x.w })), odd: r.walls!.odd.length > 0 };
+    return q && { skirt: q.skirt, wall: q.wall, tall: r.tall ?? l.finish.tall, door: widths('door'), open: widths('open'), window: widths('window'), unsure: widths('unsure'), loose: r.walls!.loose.n, told: [...this.highs(l)].flatMap(([q, t]) => (r.walls!.ways.includes(q) ? [{ mark: t.mark, h: t.h / this.units(l).mm! }] : [])), said: saidIn(r.walls!).map((x) => ({ as: x.kind as Choice, w: x.w })), odd: r.walls!.odd.length > 0 };
   }
 
   /** 마감 물량을 켜고 끄거나 높이를 넣는다. 켜면 벽을 다시 본다 */

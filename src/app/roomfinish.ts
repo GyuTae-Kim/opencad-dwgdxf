@@ -4,6 +4,7 @@
  *
  *  - 걸레받이 = 둘레에서 문과 트인 데의 폭을 뺀 길이. 창 아래에는 벽이 있으므로 창은 빼지 않는다. 문짝과 문이 도는 호, 문간의 옆면은 벽이 아니라 들지 않는다
  *  - 벽면적 = (걸레받이 + 문과 트인 데의 폭) × 천장 높이 - 문의 폭 × 문 높이 - 창의 폭 × 창 높이. 트인 데는 문 높이까지 트인 것으로 본다
+ *  - 창호표가 있으면 부호가 있는 문과 창의 높이는 거기서 읽는다(817차 — edit/finish/openings.ts). 나머지는 넣은 높이다
  *  - 높이는 도면이 말하지 않으므로 사용자가 넣는다. 드는 높이가 하나라도 없으면 벽면적을 적지 않는다. 문이 천장보다 높으면 천장까지만 뺀다
  *  - 문인지 창인지 가르지 못한 자리는 빼지 않고 곧은 벽으로 두고, 몇 곳이고 얼마나 넓은지 함께 답한다. 사용자가 문 · 창 · 트인 데 · 벽 가운데 하나로 정할 수 있다.
  *    정한 것은 그 자리의 두 끝과 거기 그려진 것이 그대로인 동안만 따른다. 달라졌으면 다시 모르는 자리다
@@ -17,6 +18,7 @@ import { type Piece, pathLength, pieceAt, pieceNearest } from '../edit/geom/curv
 import type { CadDocument, Vec2 } from '../core/model';
 import { type Mark, type Says, type Way, type WayKind, isWallName, saysOf, waysOf } from '../edit/hatch/doorways';
 import { boxTree, climb } from '../edit/pdfsnap';
+import type { Given } from './openread';
 import type { Region } from './quickmeasure';
 import { type EntityPiece, coverOf } from './snap-app';
 
@@ -27,11 +29,14 @@ export interface Finish {
   tall: number | null;
   door: number | null;
   window: number | null;
+  /** 문과 창의 높이를 창호표에서 읽는다(817차)와, 다른 도면의 창호표에서 읽어 둔 것(mm) */
+  sched: boolean;
+  given: Given;
 }
 export const isNoFinish = (f: Finish): boolean => !f.on && f.tall === null && f.door === null && f.window === null;
-export const noFinish = (): Finish => ({ on: false, tall: null, door: null, window: null });
+export const noFinish = (): Finish => ({ on: false, tall: null, door: null, window: null, sched: true, given: [] });
 /** 도면의 크기가 바뀐 판으로 옮긴 높이들 */
-export const scaledFinish = (f: Finish, s: number): Finish => ({ on: f.on, tall: scaled(f.tall, s), door: scaled(f.door, s), window: scaled(f.window, s) });
+export const scaledFinish = (f: Finish, s: number): Finish => ({ ...f, tall: scaled(f.tall, s), door: scaled(f.door, s), window: scaled(f.window, s) });
 export const scaled = (v: number | null, s: number): number | null => (v === null ? null : Number((v * s).toPrecision(9)));
 
 /** 방 하나의 벽에서 찾은 것 */
@@ -120,13 +125,14 @@ export interface Quantity {
 export const waysIn = (w: Pick<Walls, 'ways'>, kind: WayKind): Way[] => w.ways.filter((q) => q.kind === kind);
 export const widthOf = (list: readonly Way[]): number => list.reduce((s, q) => s + q.w, 0);
 
-/** 찾은 것과 넣은 높이로 셈한 물량. tall = 이 방의 천장 높이 */
-export function quantityOf(w: Walls, tall: number | null, f: Pick<Finish, 'door' | 'window'>): Quantity {
+/** 찾은 것과 넣은 높이로 셈한 물량. tall = 이 방의 천장 높이, told = 창호표에서 읽은 그 자리의 높이 */
+export function quantityOf(w: Walls, tall: number | null, f: Pick<Finish, 'door' | 'window'>, told: (q: Way) => number | undefined = () => undefined): Quantity {
   const [holes, panes, kept] = [widthOf([...waysIn(w, 'door'), ...waysIn(w, 'open')]), widthOf(waysIn(w, 'window')), widthOf([...waysIn(w, 'unsure'), ...waysIn(w, 'wall')])];
   // 둘레가 문짝과 유리를 따라 돌아간 길이 대신, 벽이 남는 자리는 곧은 폭을 센다
   const skirt = Math.max(0, w.rim - w.ways.reduce((s, q) => s + q.run, 0) + panes + kept);
-  const lack = [...(tall === null ? ['tall' as const] : []), ...(holes && f.door === null ? ['door' as const] : []), ...(panes && f.window === null ? ['window' as const] : [])];
+  const lack = [...(tall === null ? ['tall' as const] : []), ...(f.door === null && widthOf([...waysIn(w, 'door'), ...waysIn(w, 'open')].filter((q) => told(q) === undefined)) ? ['door' as const] : []), ...(f.window === null && widthOf(waysIn(w, 'window').filter((q) => told(q) === undefined)) ? ['window' as const] : [])];
   if (tall === null || lack.length) return { skirt, wall: null, lack };
-  const under = (h: number | null): number => Math.min(h ?? 0, tall);
-  return { skirt, wall: Math.max(0, (skirt + holes) * tall - holes * under(f.door) - panes * under(f.window)), lack };
+  /** 그 갈래에서 뺄 넓이. 높이가 하나면 폭의 합에 한 번 곱한다 */
+  const cut = (list: readonly Way[], h: number | null): number => ((own) => widthOf(list.filter((q) => !own.includes(q))) * Math.min(h ?? 0, tall) + own.reduce((n, q) => n + q.w * Math.min(told(q)!, tall), 0))(list.filter((q) => told(q) !== undefined));
+  return { skirt, wall: Math.max(0, (skirt + holes) * tall - cut([...waysIn(w, 'door'), ...waysIn(w, 'open')], f.door) - cut(waysIn(w, 'window'), f.window)), lack };
 }

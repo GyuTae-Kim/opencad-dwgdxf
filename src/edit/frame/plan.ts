@@ -180,13 +180,13 @@ interface Hit {
   stop: Stop;
 }
 
-/** widths = 일람표에 있는 보의 폭들: 부호가 없는 보를 찾는 데 쓴다 */
-export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; size: Size | null }[], lines: readonly Line[], rings: readonly Ring[], widths: readonly number[] = []): PlanRead {
+/** widths = 일람표에 있는 보의 폭들: 부호가 없는 보를 찾는 데 쓴다. foot = 기초를 읽는다(SLABQTY — 817차): 독립기초를 기둥으로, 줄기초를 보로 준 것. 꼴이 기둥보다 크고, 기둥 없이 ㄱ자로 꺾인 귀가 있다 */
+export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; size: Size | null }[], lines: readonly Line[], rings: readonly Ring[], widths: readonly number[] = [], foot = false): PlanRead {
   const out: PlanRead = { beams: [], columns: [], bare: [], bad: [], gaps: [] };
   const bad = (sign: number, why: Bad, p: Vec2, was = ''): void => void (sign >= 0 && out.bad.push({ sign, why, at: p, was }));
 
   // --- 기둥 -----------------------------------------------------------------------------
-  const shapes = rings.filter((r) => ((a) => a > 20_000 && a < 1.6e7)(areaOf(r.pts)));
+  const shapes = rings.filter((r) => ((a) => a > 20_000 && a < (foot ? 2.5e8 : 1.6e7))(areaOf(r.pts)));
   const spots = new Grid<number>(4000);
   shapes.forEach((r, i) => ((b) => spots.put(i, { x: b[0], y: b[1] }, { x: b[2], y: b[3] }))(boundOf(r.pts)));
   const owner = new Map<number, { sign: Sign; size: Size | null }>();
@@ -198,6 +198,12 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       const gap = (i: number): number => (within(p, shapes[i]!.pts) ? 0 : sign.tips.length ? edgeGap(p, shapes[i]!.pts) : shapes[i]!.pts.reduce((m, q, k, l) => Math.min(m, sign.ring.length ? boxGap(sign.ring, q, l[(k + 1) % l.length]!) : edgeGap(sign.c, l)), Infinity));
       const r = 3 * sign.h + 300;
       const near = [...spots.near(p, p)].map((i) => ({ i, d: gap(i), fits: fits(shapes[i]!, size) })).filter((x) => x.d <= r).sort((x, y) => +y.fits - +x.fits || x.d - y.d);
+      // 기초의 부호는 대개 테두리 안에 적는다: 제 테두리의 크기가 다르면 곁의 크기가 맞는 기초로 가지 않고 다르다고 말한다
+      const mine = foot && size && !('dia' in size) ? near.filter((x) => !x.d && ((k) => k > 0.25 && k < 4)(areaOf(shapes[x.i]!.pts) / (size.b * size.d))) : [];
+      if (mine.length && !mine.some((x) => x.fits)) {
+        bad(sign.id, 'sizes', sign.c, girthText(shapes[mine[0]!.i]!));
+        continue;
+      }
       const [one, two] = near;
       if (!one) bad(sign.id, 'shape', sign.c);
       else if (two && two.fits === one.fits && two.d < one.d * 1.5 + 0.3 * sign.h && far(heartOf(shapes[one.i]!.pts), heartOf(shapes[two.i]!.pts)) > 50) bad(sign.id, 'many', sign.c);
@@ -321,10 +327,34 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       if (!has(a.both, s - w, s + w) && has(a.both, s - w - 20) && has(a.both, s + w + 20)) a.both = joined([...a.both, [s - w - 20, s + w + 20]]);
     }),
   );
+  // 줄기초가 ㄱ자로 만나는 귀: 둘 다 서로의 바깥 면까지 가서 끝난다. 하나만 귀를 갖고 다른 것은 그 옆에 닿는다
+  const elbows: Hit[][] = strips.map(() => []);
+  const turns: number[][] = strips.map(() => []);
+  if (foot)
+    strips.forEach((a, i) =>
+      strips.slice(i + 1).forEach((b, n) => {
+        const j = i + 1 + n;
+        const k = cross(a.u, b.u);
+        if (Math.abs(k) < 0.9998 || ![a, b].every((x) => x.signs.some((g) => g.name))) return;
+        const s = cross(sub(b.o, a.o), b.u) / k;
+        const q = dot(b.u, sub(at(a.o, a.u, s), b.o));
+        /** 한쪽으로는 이어지고 다른 쪽은 저쪽의 바깥 면에서 끝난다 */
+        const ends = (x: Strip, at0: number, w: number): boolean => has(x.both, at0 - w, at0 + w) && has(x.both, at0 - w - 20) !== has(x.both, at0 + w + 20);
+        if (held[i]!.some((h) => h.a < s && h.b > s) || !ends(a, s, b.b / 2) || !ends(b, q, a.b / 2)) return;
+        const [x, y] = [nameAt(i, s), nameAt(j, q)];
+        const mine = Math.abs(x.d - y.d) > 0.5 ? x.d > y.d : Math.abs(a.b - b.b) > 0.5 ? a.b > b.b : x.name !== y.name ? x.name < y.name : true;
+        const [own, to, w] = mine ? [i, s, b.b / 2] : [j, q, a.b / 2];
+        const me = strips[own]!;
+        me.runs = me.runs.map((r) => joined([...r, [to - w, to + w]])) as Strip['runs'];
+        turns[own]!.push(to - w, to + w);
+        if (mine) elbows[j]!.push({ a: q - a.b / 2, b: q + a.b / 2, stop: { k: 'beam', i } });
+        else elbows[i]!.push({ a: s - b.b / 2, b: s + b.b / 2, stop: { k: 'beam', i: j } });
+      }),
+    );
   const made: Beam[] = [];
   const ringAt = (i: number): readonly Vec2[] => posts[i]!.ring.pts;
   strips.forEach((a, i) => {
-    const hits = [...held[i]!];
+    const hits = [...held[i]!, ...elbows[i]!];
     const named = a.signs.some((g) => g.name);
     strips.forEach((b, j) => {
       const k = cross(a.u, b.u);
@@ -356,6 +386,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
         bad(g.id, 'open', at(a.o, a.u, g.s));
         continue;
       }
+      for (const e of [e0, e1]) if (e.stop.k === 'line' && turns[i]!.some((t) => Math.abs(t - e.s) < TOUCH)) e.stop = { k: 'tip' };
       const had = spans.find((x) => Math.abs(x.from - e0.s) < 1);
       if (had) had.list.push(g);
       else spans.push({ from: e0.s, to: e1.s, list: [g], ends: [e0, e1] });

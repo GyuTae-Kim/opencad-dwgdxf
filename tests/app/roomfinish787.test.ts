@@ -304,7 +304,7 @@ describe('모르는 자리를 정한다', () => {
   };
   const press = async (doc: CadDocument) => {
     const { rooms, l } = desk(doc, '평면도.dwg');
-    l.finish = { on: true, tall: 2400, door: 2100, window: 1200 };
+    l.finish = { on: true, sched: false, given: [], tall: 2400, door: 2100, window: 1200 };
     const got = rooms.add(l, { space: MODEL_SPACE, vp: '', p: { x: 2000, y: 1500 }, px: 20, view: [-6000, -4500, 12000, 9500], to: (v: unknown) => v } as never) as { room: { id: number } };
     await rooms.fresh(l);
     return { rooms, l, id: got.room.id };

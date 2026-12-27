@@ -284,7 +284,8 @@ export class PlanDims {
       // 벽을 따라간 치수의 글은 새 글처럼 다시 놓는다. 그 밖의 것은 바뀌지 않는다
       const refit = new Map<Draft, { x: Laid; to: DimensionEntity }>();
       const texts = new Map(laid.filter((x) => !gone.has(x)).map((x) => [x, laidText(st.doc, x.d, anno, across, x.flat)]));
-      const hit = (x: Laid): boolean => ((own) => [...texts].some(([o, t]) => o !== x && meets(own, t)))(texts.get(x)!);
+      // 새 글을 놓을 때와 같은 사이를 둔다: 맞닿기만 한 두 글은 한 수로 읽힌다(「1930」과 「630」)
+      const hit = (x: Laid): boolean => ((own) => [...texts].some(([o, t]) => o !== x && meets(own, t, -0.3 * (x.flat ? own.v1 - own.v0 : own.u1 - own.u0))))(texts.get(x)!);
       for (const x of marked) {
         const went = !x.mark!.hand && !gone.has(x) && x.mark!.went;
         // 길이가 그대로인 채 따라간 것은 글이 다른 글에 걸릴 때만

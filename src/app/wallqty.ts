@@ -2,6 +2,7 @@
  * 벽의 물량(WALLQTY — 816차)의 차례: 평면에서 벽을 종류(두께 · 도면층 · 해치 · 부호)마다 읽어 길이 · 넓이 · 부피와 벽돌 · 보드 · 스터드의 수를 표와 파일로 낸다. 셈은 edit/wallqty, 판은 wallqty-ui.ts
  * 이미 있는 것과 겹치지 않는 데: 평면 치수(PLANDIM)는 벽의 자리를 재고, 방 면적표(ROOMAREAS)는 방 안에서 본 벽면적을 낸다. 여기서는 벽 하나를 한 번만 세어 종류마다 더한다. AutoCAD에 같은 명령이 없어 모두 정한 것이다
  *  - 높이와 장수는 도면에 없다. 넣지 않은 것은 셈하지 않고 무엇이 모자란지 말한다
+ *  - 창호표가 있으면 부호가 있는 문과 창의 높이는 거기서 읽는다(817차). 부호가 없거나 표에 없는 것은 넣은 값이고, 몇 곳인지 말한다
  *  - 모르는 것은 세지 않고 까닭과 함께 말한다: 켜로 나뉜 벽, 두 줄이 아닌 선, 굽은 벽, 문인지 창인지 모르는 자리
  *  - 도면은 표를 넣을 때만 바뀐다. 넣은 값은 표에 적어 둔다
  */
@@ -12,6 +13,7 @@ import type { ExtractResult } from '../edit/extract';
 import { isAxisName, axesOf, type Ink } from '../edit/plandim/axes';
 import { isPlanMark } from '../edit/plandim/mark';
 import { fixed } from '../edit/points/frame';
+import { heightsAt } from '../edit/finish/openings';
 import { isWallName } from '../edit/hatch/doorways';
 import { far } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
@@ -27,6 +29,7 @@ import type { Rect } from './endless';
 import { fileGet, filePut } from './filekeep';
 import { uiText } from './i18n-text';
 import { inkOf } from './planink';
+import { openingsFor } from './openread';
 import { type LayerPick, guessWalls, layersOf } from './plandim';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
@@ -57,6 +60,8 @@ export class WallQty {
   groups: Group[] = [];
   rows: WallRow[] = [];
   faults: Fault[] = [];
+  /** 창호표에서 읽은 부호의 수와, 이 도면의 창호표인지 */
+  sched = { n: 0, own: false };
   private gen = -1;
   private table: string | null = null;
 
@@ -86,7 +91,7 @@ export class WallQty {
   set(to: Partial<WallCfg>): void {
     Object.assign(this.cfg, to);
     filePut(KEY, this.st, this.cfg);
-    if (this.late || ['mm', 'area', 'walls', 'cut', 'plies', 'own'].some((x) => x in to)) this.load();
+    if (this.late || ['mm', 'area', 'walls', 'cut', 'plies', 'own', 'sched', 'given'].some((x) => x in to)) this.load();
     else this.count();
   }
 
@@ -108,10 +113,32 @@ export class WallQty {
     for (const l of this.layers) l.wall = picked.has(l.key);
     const on = new Set(axesOf(ink).flatMap((x) => x.on.filter((h) => h !== null)));
     this.read = readWalls(ink, (l) => picked.has(l), (x) => isPost(x) && !isAxisName(x.layer), new Set(ink.strokes.filter((s) => s.on && on.has(s.on))), ![...picked].some(isWallName), { cut: cfg.cut, plies: cfg.plies, own: cfg.own.map((o) => ({ at: { x: o.x, y: o.y }, as: o.as })) });
+    this.tell();
     this.faults = this.read?.faults ?? [];
     this.groups = this.read ? groupsOf(this.read.spans) : [];
     this.count();
     return true;
+  }
+  /** 문과 창마다 창호표의 높이를 단다. 문인지 창인지 모르는 자리는 부호가 말하면(SD1 · AW1) 그것으로 */
+  private tell(): void {
+    const holes = this.cfg.sched ? [...new Set(this.read?.spans.flatMap((s) => s.holes))] : [];
+    const { got, own } = this.cfg.sched ? openingsFor(this.st, this.cfg.given) : { got: null, own: false };
+    this.sched = { n: got ? [...got.sizes.values()].filter((x) => x).length : 0, own };
+    if (!got?.sizes.size) return;
+    heightsAt(holes.map((h) => ({ a: h.ends[0], b: h.ends[1], w: h.u1 - h.u0 })), got, MODEL_SPACE, this.k).forEach((t, i) => {
+      const h = holes[i]!;
+      if (!t || h.kind === 'unsure' && !t.says) return;
+      if (h.kind === 'unsure') h.kind = t.says!;
+      h.told = { mark: t.mark, h: t.h };
+    });
+  }
+  /** 창호표에서 높이를 읽은 문과 창과 트인 데의 수 */
+  get scheduled(): number {
+    return new Set(this.groups.flatMap((g) => (kindOf(this.cfg.kinds, g)?.off ? [] : g.spans.flatMap((s) => s.holes.filter((h) => h.told))))).size;
+  }
+  /** 창호표를 쓰는데 높이를 거기서 읽지 못해 넣은 값으로 뺀 문과 창들 */
+  get typed(): { at: Vec2; span: Span }[] {
+    return this.sched.n ? (['door', 'window'] as const).flatMap((k) => this.holes(k)).filter(({ at, span }) => !span.holes.find((h) => h.at === at)!.told) : [];
   }
   private count(): void {
     const { cfg } = this;
@@ -168,7 +195,7 @@ export class WallQty {
     const [columns, ...rows] = this.sheet(word) as [string[], ...string[][]];
     const wide = columns.length;
     const pad = (l: string[]): string[] => [...l, ...Array.from({ length: Math.max(0, wide - l.length) }, () => '')];
-    const holes = (s: Span): string => (['door', 'window', 'open', 'unsure'] as const).flatMap((k) => ((l) => (l.length ? [`${word(HOLES[k])}: ${l.map((h) => fixed(h.u1 - h.u0, 0)).join(' + ')}`] : []))(s.holes.filter((h) => h.kind === k))).join(' / ');
+    const holes = (s: Span): string => (['door', 'window', 'open', 'unsure'] as const).flatMap((k) => ((l) => (l.length ? [`${word(HOLES[k])}: ${l.map((h) => fixed(h.u1 - h.u0, 0) + (h.told ? `\u00d7${fixed(h.told.h, 0)}(${h.told.mark})` : '')).join(' + ')}`] : []))(s.holes.filter((h) => h.kind === k))).join(' / ');
     return {
       columns: [...columns, word('비고')],
       rows: [

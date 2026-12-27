@@ -164,16 +164,16 @@ it('간직한 목록이 크기가 바뀐 새 판을 따라갈 때 넣은 높이�
     const p = { x: x! + 200, y: y! + 700 };
     rooms.add(l, { space: l.space, vp: '', p, px: 20, view: [p.x - 9000, p.y - 7000, p.x + 9000, p.y + 7000], to: (q: unknown) => q } as never);
   }
-  l.finish = { on: true, tall: 2400, door: 2100, window: null };
+  l.finish = { on: true, sched: false, given: [], tall: 2400, door: 2100, window: null };
   l.rooms[1]!.tall = 2700;
   l.key = '';
   await rooms.fresh(l);
   rooms.keep(l);
-  expect(keptLists()[0]!.finish).toEqual({ on: true, tall: 2400, door: 2100, window: null });
+  expect(keptLists()[0]!.finish).toEqual({ on: true, sched: false, given: [], tall: 2400, door: 2100, window: null });
   const now = await reopen(draw(cells, { s: 0.001 }), { s: 0.001, units: 6 });
   const wall = now.l.rooms.map((r) => Number(now.rooms.quantity(now.l, r)!.wall!.toFixed(6)));
   // 거실 20 m × 2.4, 침실 16 m × 2.7, 주방 16 m, 욕실 10 m, 드레스룸 12 m
-  expect([now.l.finish, now.l.rooms.map((r) => r.tall), wall]).toEqual([{ on: true, tall: 2.4, door: 2.1, window: null }, [null, 2.7, null, null, null], [48, 43.2, 38.4, 24, 28.8]]);
+  expect([now.l.finish, now.l.rooms.map((r) => r.tall), wall]).toEqual([{ on: true, sched: false, given: [], tall: 2.4, door: 2.1, window: null }, [null, 2.7, null, null, null], [48, 43.2, 38.4, 24, 28.8]]);
 });
 
 it('높이는 소수 · 전각 숫자 · 피트와 인치로 넣을 수 있다', () => {

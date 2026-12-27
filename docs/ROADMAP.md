@@ -1697,12 +1697,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 기초 · 슬래브 물량(SLABQTY), 문과 창의 높이를 창호표에서 읽기, 따라간 치수의 글이 옆의 글에 붙던 것(817차 — 리드가 정함):
+  셈은 `src/edit/slab/`: 글은 `words.ts`, 일람표는 `schedule.ts`(`readBases`: 표의 칸은 `frame/schedule.ts`의 `tablesOf`와 함께 씀), 슬래브의 칸과 온통기초는 `cells.ts`(`readCells`: 선이 나눈 면은 `wallqty/faces.ts`의 `facesOf`, X는 `crossesOf`), 물량은 `calc.ts`(`padAmounts` · `stripAmounts` · `cellAmount` · `barsOf` · `footprint`), 표에 적는 값은 `mark.ts`(`OPENCAD_SLAB`, `cfgmark.ts`를 벽 물량과 함께 씀).
+  독립기초와 줄기초는 `frame/plan.ts`의 `readPlan`을 `foot`으로 불러 기둥과 보처럼 읽음(ㄱ자 귀는 그때만). `readPlan`을 바꾸면 보 · 기둥 물량과 기초를 함께 봄. 도면에서 읽고 표로 내는 것은 `src/app/slab.ts`(`SlabQty`), 판은 `slab-ui.ts`, 여러 도면은 `slabset.ts` · `slabset-ui.ts`.
+  창호표는 `src/edit/finish/openings.ts`(`sizesIn` · `heightsAt`)와 `src/app/openread.ts`. 표와 부호는 여러 도면 점검의 `check/crossread.ts`가 읽은 것임: `readCross`를 바꾸면 벽 물량과 마감 물량도 봄.
+  되풀이는 `tests/slab817.test.ts` · `tests/app/slab817.test.ts` · `tests/openings817.test.ts` · `tests/plandim802.test.ts`가 막음.
+  남은 것(다음 후보): 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 헌치와 단이 진 슬래브, 둥근 기초와 말뚝, 계단의 콘크리트, 기둥의 보조 띠철근, 층마다의 보 · 기둥을 한 표로, 선이 없는 일람표, 굽은 벽과 해치로만 그린 벽, 문과 창 위아래에 대는 뼈대, 실제 도면으로 견주기.
 - [x] 벽 물량(WALLQTY), 마감재마다 더하기, 맞은편 줄이 통째로 가로줄인 주차 구획, 벽 읽기가 놓치던 벽의 면과 개구부, 옆으로 나눈 일람표의 토막(816차 — 리드가 정함):
   셈은 `src/edit/wallqty/`: 읽기는 `read.ts`(`readWalls`: 벽의 선 · 문과 창 · 벽 끝은 `plandim/walls.ts`의 `readPlan`이 읽은 것을 쓰고, `trueGaps`가 개구부가 아닌 것을 뺌. `colour`가 면마다 벽의 속인지 정하고, 띠(`Band`)를 찾아 늘이고, 겹친 데의 임자를 정한 뒤 `cutAway`로 뺌. 모두 mm), 볼록한 다각형은 `poly.ts`, 물량은 `calc.ts`(`amountOf` · `groupsOf`), 표에 적는 값은 `mark.ts`(`OPENCAD_WALL`, JSON을 나눠 적음).
   도면에서 읽고 표로 내는 것은 `src/app/wallqty.ts`(`WallQty`), 판은 `wallqty-ui.ts`, 여러 도면은 `wallset.ts` · `wallset-ui.ts`. 마감표 읽기와 더하기는 `src/edit/finish/schedule.ts`(표의 칸은 `frame/schedule.ts`의 `tablesOf`와 함께 씀), 창은 `src/app/roomstuff-ui.ts`.
   `readPlan`을 바꾸면 평면 치수와 벽 물량을 함께 봄. 사람이 정한 문과 창은 자리(도면 좌표)로 적어 20 mm 안에서 찾고, 종류는 두께를 3 mm 안에서 견줌: 반올림한 열쇠를 쓰지 않음.
   되풀이는 `tests/wallqty816.test.ts` · `tests/app/wallqty816.test.ts` · `tests/finish816.test.ts` · `tests/plandim802.test.ts` · `tests/parking811.test.ts` · `tests/crosscheck809.test.ts`가 막음.
-  남은 것(다음 후보): 굽은 벽과 해치로만 그린 벽의 물량, 창호표에서 문과 창의 높이를 읽어 자리마다 넣기, 문과 창 위아래에 대는 뼈대, 슬래브 · 기초의 물량, 기둥의 보조 띠철근, 선이 없는 일람표, 층마다의 구조 평면을 한 표로, 헌치, 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 멈춤선과 세로줄로 채운 칸이 섞인 주차 줄, 실제 도면으로 견주기.
+  남은 것(817차 덧말: 창호표의 높이와 슬래브 · 기초의 물량은 풀림): 굽은 벽과 해치로만 그린 벽의 물량, 창호표에서 문과 창의 높이를 읽어 자리마다 넣기, 문과 창 위아래에 대는 뼈대, 슬래브 · 기초의 물량, 기둥의 보조 띠철근, 선이 없는 일람표, 층마다의 구조 평면을 한 표로, 헌치, 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 멈춤선과 세로줄로 채운 칸이 섞인 주차 줄, 실제 도면으로 견주기.
 - [x] 보 · 기둥 물량(FRAMEQTY), 맞은편 칸의 빗금까지 늘어나던 주차 구획, 땅의 귀와 옹벽 아래와 둑의 비탈에서 튀는 점, 한 줄에 놓였지만 떨어진 선(815차 — 리드가 정함):
   셈은 `src/edit/frame/`: 글은 `words.ts`(`markCell` · `planMark` · `sizeOf` · `barsOf` · `tieOf` · `floorsOf`, 머리글의 뜻은 `roleOf` · `partOf`), 일람표는 `schedule.ts`(`readSchedules` — 칸의 왼쪽과 위의 머리글에서 뜻을 앎), 평면은 `plan.ts`(`readPlan`: `pairAt`이 부호의 두 줄을, `endOf`가 받치는 데까지를, `slab`이 슬래브가 있는 칸을 정함. 모두 mm), 물량은 `calc.ts`(`rowsOf` · `beamForm` · `columnForm` · `beamBars` · `columnBars`), 표에 적는 값은 `mark.ts`(`OPENCAD_FRAME`. 새 값은 실수 목록의 끝에).
   도면에서 읽고 표로 내는 것은 `src/app/frame.ts`(`FrameQty`), 판은 `frame-ui.ts`. 넣은 물량표도 부호와 단면이 있는 표라 일람표로 읽지 않게 뺌. 표의 같은 칸을 묶을 때 반올림한 열쇠를 쓰지 않고 허용 안에서 견줌(`Rects`). 두 선분이 만나는지는 `runs/plane.ts`의 `meets` 하나로 배관 · 관로 · 철근과 함께 씀.
