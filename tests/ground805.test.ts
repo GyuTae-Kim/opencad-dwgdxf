@@ -77,6 +77,12 @@ describe('지반', () => {
     const dome = grid(6, 10, (x, y) => 15.2 - 0.45 * Math.min(18, Math.hypot(x - 20, y - 20)));
     const top = dome.findIndex((p) => p[0] === 20 && p[1] === 20);
     expect(buildGround(shots(dome.map((p, i): Z => (i === top ? [p[0], p[1], 1520] : p))), [])!.odd.map((o) => [o.src, o.by])).toEqual([[`p${top}`, 100]]);
+    // 가장자리에서 잘못 셋이 나란하면 가운데의 것은 성한 이웃이 하나뿐이다: 그 너머의 이웃으로 본다(814차)
+    const edge = grid(4, 5, (x, y) => 44 + x / 50 + y / 100).map(([x, y, z]): Z => [x === 5 && y === 10 ? 2.5 : x, y, z]);
+    const mid = edge.findIndex((p) => p[0] === 0 && p[1] === 10);
+    const near = (i: number): number => [mid, ...edge.flatMap((p, j) => (p[0] === 0 && Math.abs(p[1] - 10) === 5 ? [j] : []))].indexOf(i);
+    const three = buildGround(shots(edge.map((p, i): Z => (near(i) < 0 ? p : [p[0], p[1], near(i) ? 0 : 4410]))), [])!.odd;
+    expect(three.map((o) => o.by).sort((a, b) => a! - b!)).toEqual([0, 0, 100]);
     // 옹벽 아래의 높이가 정말 0인 땅은 적지 않은 것이 아니다(807차)
     expect(buildGround(shots(grid(6, 10, (x) => (x > 30 ? 3 : 0))), [])!.odd).toEqual([]);
     // ㄴ자로 잰 땅: 빈 귀는 30 m 변의 세모로 덮인다

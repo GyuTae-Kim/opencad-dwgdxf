@@ -10,6 +10,7 @@
 import { type BlockDef, type DimensionEntity, type Entity, type InsertEntity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { packLw } from '../core/lwpoly';
+import { STANDARD_LINETYPES, makeLinetype } from '../edit/linetypes';
 import { applyOverrides } from '../edit/annot/override';
 import { dimensionBlockOps } from '../edit/dim/blockops';
 import { createLinearDimension } from '../edit/dim/create';
@@ -25,6 +26,7 @@ import { STAIR_APP, type StairMark, type View, isStairMark, readStairMark, stair
 import { type Gauge, type Pen, type Picture, type PlanKind, planOf } from '../edit/stair/plan';
 import { sectionOf } from '../edit/stair/section';
 import { FIRST_STAIR, FORMS, type Fault, type Head, type Stair, type StairSpec, faultsOf, headroom, heightOf, mixedRises, paceOf, stairOf, tiersOf, treadsOf } from '../edit/stair/shape';
+import { isWound } from '../edit/stair/wind';
 import { vpScale } from '../edit/viewtools/vpsync';
 import type { App, CommandContext } from './app';
 import { withStyleOverrides } from './dimcmds';
@@ -249,16 +251,18 @@ export class Stairs {
     const [c, s, k] = [Math.cos(turn), Math.sin(turn), this.k];
     const at = (p: Vec2): { x: number; y: number; z: number } => ((x, y) => ({ x: (x * c - y * s) / k, y: (x * s + y * c) / k, z: 0 }))(p.x - from.x, p.y - from.y);
     const base = (weight: number): object => ({ ...entityDefaults(), handle: nh(), owner, lineweight: weight });
-    const line = (pts: readonly Vec2[], pen: Pen, shut: boolean, tip = 0): Entity => {
-      const own = pts.map((p) => ({ ...at(p), bulge: 0, startWidth: 0, endWidth: 0 }));
+    const line = (pts: readonly Vec2[], pen: Pen, shut: boolean, tip = 0, bows: readonly number[] = []): Entity => {
+      const own = pts.map((p, i) => ({ ...at(p), bulge: bows[i] ?? 0, startWidth: 0, endWidth: 0 }));
       const last = own.length - 2;
       if (tip) own[last]!.startWidth = tip / k;
-      return { ...base(PENS[pen]), type: 'LWPOLYLINE', ...packLw(own), closed: shut, plinegen: true, constantWidth: 0, elevation: 0 } as Entity;
+      return { ...base(PENS[pen]), ...(pen === 'walk' ? chain : {}), type: 'LWPOLYLINE', ...packLw(own), closed: shut, plinegen: true, constantWidth: 0, elevation: 0 } as Entity;
     };
+    const ops: EditOp[] = [];
+    const chain = pic.paths.some((p) => p.pen === 'walk') ? this.chain(tall, ops, names) : {};
     const list: Entity[] = pic.lines.map((l) => ({ ...base(PENS[l.pen]), type: 'LINE', start: at(l.a), end: at(l.b) }) as Entity);
     for (const p of pic.paths) {
       if (!p.head) {
-        list.push(line(p.pts, p.pen, !!p.shut));
+        list.push(line(p.pts, p.pen, !!p.shut, 0, p.bows));
         continue;
       }
       // 끝의 토막을 화살로: 넓이가 0으로 줄어드는 폴리선
@@ -266,13 +270,12 @@ export class Stairs {
       const long = Math.hypot(b.x - a.x, b.y - a.y);
       const head = Math.min(1.2 * tall, 0.8 * long);
       const neck = { x: b.x - ((b.x - a.x) * head) / long, y: b.y - ((b.y - a.y) * head) / long };
-      list.push(line([...p.pts.slice(0, -1), neck, b], p.pen, false, 0.5 * head));
+      list.push(line([...p.pts.slice(0, -1), neck, b], p.pen, false, 0.5 * head, p.bows));
     }
     const style = ((n) => (typeof n === 'string' && doc.textStyles.has(tableKey(n)) ? n : 'Standard'))(doc.header.get('$TEXTSTYLE'));
     const text = (t: string, p: Vec2, angle: number, halign: number, h: number): Entity => ({ ...base(-1), type: 'TEXT', text: t, insert: at(p), alignPoint: at(p), halign, valign: 2, height: h / k, rotation: upright(turn + angle + spin) - spin, widthFactor: 1, oblique: 0, style, generation: 0 }) as Entity;
     for (const w of pic.words) list.push(text(w.text, w.at, w.turn, 1, tall));
     if (note) list.push(text(note, { x: 0, y: Math.min(...pic.paths.flatMap((p) => p.pts.map((q) => q.y))) - 5 * tall }, 0, 0, tall));
-    const ops: EditOp[] = [];
     const old = (had?.entities ?? []).filter((e): e is DimensionEntity => e.type === 'DIMENSION');
     const look = this.dimLook();
     pic.dims.forEach((g, i) => {
@@ -295,7 +298,7 @@ export class Stairs {
   }
   /** 「8 × 280 = <>」. 앞의 수는 치수가 보이는 단위로, 0.1 mm까지. tall = 글자 높이(mm) */
   private dimText({ p, q, turn, each, say }: Gauge, dimStyle: string | undefined, word: Word, tall: number): string {
-    if (say) return `${word('머리 위')} <>`;
+    if (say) return `${word(say === 'head' ? '머리 위' : '재는 줄')} <>`;
     if (!each) return '';
     const { doc } = this.st;
     const r = measureVars(doc, { dimStyle: dimStyle ?? String(doc.header.get('$DIMSTYLE') ?? 'Standard') } as DimensionEntity);
@@ -309,7 +312,18 @@ export class Stairs {
     return `${text}${tall * (0.75 * (text.length + 8) + 2.5) > long ? '\\P' : ' '}<>`;
   }
   /** 단면이 펼친 것이면 그렇다고 적는다 */
-  private note = (spec: StairSpec, view: View, word: Word): string => (view === 'cut' && spec.form === 'ell' ? word('참에서 펼친 단면') : '');
+  private note = (spec: StairSpec, view: View, word: Word): string => (view !== 'cut' ? '' : spec.form === 'ell' ? word('참에서 펼친 단면') : isWound(spec.form) ? word('재는 줄을 따라 편 단면') : '');
+  /** 재는 줄의 쇄선: 도면에 CENTER가 있으면 그것, 없으면 더한다. 한 토막이 글자 높이의 세 배로 보이게. names = 한 번에 바꾸는 그림들이 나눠 쓰는 이름들 */
+  private chain(tall: number, ops: EditOp[], names: Set<string>): object {
+    const { doc, session } = this.st;
+    const key = tableKey('CENTER');
+    const [had, metric] = [doc.linetypes.get(key), Number(doc.header.get('$MEASUREMENT') ?? 1) === 1];
+    const lt = had ?? makeLinetype(STANDARD_LINETYPES.find((l) => l.name === 'CENTER')!, '', metric);
+    const mark = `linetype ${key}`;
+    if (!had && !names.has(mark)) (names.add(mark), ops.push({ kind: 'linetype', key, before: null, after: { ...lt, handle: session.newHandle() } }));
+    const all = Number(doc.header.get('$LTSCALE')) > 0 ? Number(doc.header.get('$LTSCALE')) : 1;
+    return { linetype: lt.name, ltscale: lt.patternLength > 0 ? (3 * tall) / this.k / lt.patternLength / all : 1 };
+  }
 
   /** 그림 하나를 넣는다. at = 도면 좌표, turn = 오르는 쪽. 새 계단이면 그 계단이 고른 것이 된다 */
   async put(view: PlanKind | 'cut', at: Vec2, turn: number, ctx: CommandContext, fresh: StairSpec | null = null): Promise<boolean> {
@@ -430,6 +444,14 @@ export class Stairs {
     for (const [k, { stair: t, z }] of shown.entries()) {
       const at = (n: number): string => short(z + n * t.h);
       const on = mixed ? `${word('층')} ${k + 1} \u00b7 ` : '';
+      if (t.wind) {
+        // 돌음계단: 앞의 곧은 데 · 도는 데 · 뒤의 곧은 데. 첫 챌판은 앞의 것이다. 앞이 비어도 그 챌판이 있다
+        const { before, k: turns, after, form } = t.wind;
+        const list = form === 'spi' ? [[word('돌음'), t.n, t.n - 1]] : [[`${word('구간')} 1`, before + 1, before], [word('돌음'), turns, turns], ...(after ? [[`${word('구간')} 2`, after, after]] : [])];
+        let done = 0;
+        for (const [label, up, flat] of list as [string, number, number][]) rows.push([on + label, x(up, t.h), x(flat, t.g), short(flat * t.g), at((done += up))]);
+        continue;
+      }
       t.runs.forEach((r, i) => {
         if (i) rows.push([`${on}${word('참')}`, '', '', short(t.cross), at(r.below)]);
         rows.push([`${on}${word('구간')}${t.runs.length > 1 ? ` ${i + 1}` : ''}`, x(r.n, t.h), x(r.n - 1, t.g), short(r.long), at(r.below + r.n)]);
@@ -451,6 +473,20 @@ export class Stairs {
       more('걸음 2 × 챌판 + 디딤판', each((t) => short(paceOf(t)))),
       more('기운 각', each((t) => `${fixed((t.slope * 180) / Math.PI, 1)}\u00b0`)),
       ...(head ? [more('머리 위(mm)', short(head.d))] : []),
+      ...(s.wind ? this.windRows(s, word, mixed, more) : []),
+    ];
+  }
+  /** 도는 디딤판마다 안쪽 끝 · 재는 줄 · 바깥 끝의 길이: 현장에서 먹줄을 놓는 값. 나선은 모두 같아 한 줄이다 */
+  private windRows(s: Stair, word: Word, mixed: boolean, more: (label: string, value: string) => string[]): string[][] {
+    const { wind, spec } = s;
+    const list = wind!.treads();
+    const spiral = wind!.form === 'spi';
+    return [
+      more('재는 줄, 안쪽에서(mm)', short(wind!.a)),
+      more(spiral ? '가운데 기둥의 지름(mm)' : '안쪽 기둥의 크기(mm)', short(spec.post)),
+      ...(spiral ? [more('도는 각', `${fixed((wind!.sweep * 180) / Math.PI, 1)}\u00b0`)] : []),
+      [word('도는 디딤판'), word('안쪽 끝(mm)'), word('재는 줄(mm)'), word('바깥 끝(mm)'), word('바닥에서(mm)')],
+      ...(spiral ? list.slice(0, 1) : list).map((t, i) => [spiral ? `1 ~ ${list.length}` : String(i + 1), short(t.inner), short(s.g), short(t.outer), spiral || mixed ? '' : short((t.at + 1) * s.h)]),
     ];
   }
   async insertTable(ctx: CommandContext): Promise<boolean> {
@@ -472,9 +508,9 @@ export class Stairs {
     return { stair, head, faults: faultsOf(stair, head) };
   }
 }
-const PENS: Record<Pen, number> = { edge: -1, cut: 50, thin: 18, rail: 18, path: 18 };
+const PENS: Record<Pen, number> = { edge: -1, cut: 50, thin: 18, rail: 18, path: 18, walk: 13 };
 const NAMES: Record<PlanKind | 'cut', string> = { low: 'PLAN_LOW', mid: 'PLAN_MID', top: 'PLAN_TOP', cut: 'SECTION' };
-const WORDS = ['머리 위', '참에서 펼친 단면', '층', '참'];
+const WORDS = ['머리 위', '참에서 펼친 단면', '층', '참', '재는 줄', '재는 줄을 따라 편 단면'];
 const marked = (e: Entity, m: StairMark): Entity => {
   const after = { ...e, xdata: [...(e.xdata ?? []).filter((x) => x.app !== STAIR_APP), stairMark(m)] } as Entity;
   delete (after as { dwgRaw?: unknown }).dwgRaw;

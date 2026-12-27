@@ -8,6 +8,7 @@ import { type BatchResult, EngineError } from '../src/app/engine';
 import { type CadDocument, type Entity, MODEL_SPACE, entityDefaults, tableKey } from '../src/core/model';
 import { createNewDocument } from '../src/core/newdoc';
 import { editDrawing } from '../src/edit/batch/apply';
+import { checkEdited } from '../src/edit/batch/check';
 import { type DrawingEdits, changedCount } from '../src/edit/batch/job';
 import { createLinearDimension } from '../src/edit/dim';
 import { dimensionBlockOps } from '../src/edit/dim/blockops';
@@ -255,6 +256,20 @@ describe('차례로 돌리기', () => {
     // 할 일이 바뀌면 모두 다시 한다
     await run.run({ ...plan, target: 'same' });
     expect(asked.slice(6)).toEqual(['a.dwg', 'b.dwg', 'c.dwg', 'A.DWG']);
+  });
+  it('R2000 파일에서 표의 셀을 비우면 다시 읽은 그림에 그 셀이 없다: 바꾸지 못한 것으로 보지 않는다. 글이 남으면 못 바꾼 것이다(814차)', async () => {
+    const doc = createNewDocument('metric');
+    const session = new EditSession(doc, () => {});
+    const found = currentTableStyle(doc) as unknown as { style?: never; handle?: string };
+    const style = found.style ?? (found as never);
+    const data = setTexts(createTable({ cols: 2, dataRows: 2, first: 'data', second: 'data', colWidth: 40, rowLines: 1 } as never, style), ['가', '나', '다', '2024-01-05'].map((text, i) => ({ r: i >> 1, c: i % 2, text })));
+    session.commit({ label: 'TABLE', ops: addTableOps(doc, () => session.newHandle(), { insert: { x: 0, y: 0, z: 0 }, rotation: 0, data, style, styleHandle: found.handle, props: entityDefaults(), space: MODEL_SPACE } as never).ops });
+    const save = (d: CadDocument): Uint8Array => writeDwg(d, { version: 'AC1015' }).data;
+    const [bytes, open] = [save(doc), (b: Uint8Array): CadDocument => readCadFile(b, 'a.dwg')];
+    const edited = open(bytes);
+    const changes = editDrawing(edited, job({ finds: [rule('2024-01-05', '')] }), new TextEngine(null));
+    const [good, bad] = [await checkEdited(open(bytes), open(save(edited)), changes), await checkEdited(open(bytes), open(bytes), changes)];
+    expect([changes.length, good.missed.length, good.other, good.extra.length, bad.missed.length]).toEqual([1, 0, 0, 0, 1]);
   });
   it('할 일이 없는 것과, 있는 파일을 덮어쓰지 않는 저장', async () => {
     expect([{ edits: null, target: 'same' as const, pdf: null }, { edits: null, target: null, pdf: null }, plan].map(idlePlan)).toEqual([true, true, false]);

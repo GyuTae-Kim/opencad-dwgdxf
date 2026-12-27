@@ -1,7 +1,8 @@
 /**
  * 배근도에서 글이 가리키는 철근과 놓이는 범위 찾기(REBAR — 813차). 자리는 모두 실제의 mm다. 하나로 정해지지 않으면 고르지 않는다: 사람이 잇는다. 규칙은 모두 정한 것이다
  *  - 지시선이나 화살표가 있으면 그 끝에 닿은 선이다. 없으면 글과 나란하고 글의 옆에 있는 선 가운데 가장 가까운 것. 둘째가 글자 높이의 절반도 더 멀지 않으면 모른다
- *  - 양 끝에 화살이나 점이 있는 선과 치수는 범위다. 글이 범위에 붙어 있으면(보의 늑근) 모양은 다른 데 그려져 있으니 모른다
+ *  - 양 끝에 화살이나 점이 있는 선과 치수는 범위다. 글이 치수에 적혔거나 범위에 붙어 있으면(814차) 그 범위의 안쪽을 직각으로 지나는 선 가운데 철근이라는 근거가 있는 것 하나다: 다른 글이 가리킨 철근의 도면층, 이름이 철근인 도면층, 지나는 데 놓인 점
+ *  - 그 선이 곧고 짧으면(1.5 m까지) 옆에서 본 늑근일 수 있어 모른다: 모양은 단면에 있다. 점이 놓였으면 범위의 표시라 철근이다
  *  - 범위는 철근의 가장 긴 변과 직각으로 만나는 것이다. 하나일 때만 잇는다
  *  - 같은 도면층에서 끝이 맞닿은 선들은 한 가닥이다(갈고리를 따로 그린 것). 셋이 모이면 잇지 않는다
  * 일의 양: 글마다 둘레의 선, 철근마다 그 변을 지나는 선
@@ -49,6 +50,10 @@ interface Chain {
   main: [Vec2, Vec2];
   span: boolean;
 }
+/** 이름이 철근인 도면층 */
+const BAR_LAYER = /철근|배근|REBAR|REINF|(?:^|[^A-Z])(?:BARS?|RB|RFT|STEEL)(?:$|[^A-Z])|鉄筋|配筋|钢筋|鋼筋/i;
+/** 이보다 짧은 곧은 선은 옆에서 본 늑근일 수 있다(mm) */
+const TIE = 1500;
 
 /** marks = 화살 · 점처럼 선의 끝에 놓인 작은 것들의 자리 */
 export function findBars(words: readonly Word[], wires: readonly Wire[], gauges: readonly Gauge[], marks: readonly Vec2[]): Found[] {
@@ -119,8 +124,8 @@ export function findBars(words: readonly Word[], wires: readonly Wire[], gauges:
   const led = (c: Chain, u: Vec2): boolean =>
     c.wires.some((w) => w.pts.slice(1).some((q, i) => far(q, w.pts[i]!) > h && ((v) => Math.abs(cross(u, v)) > 0.1 && Math.abs(dot(u, v)) > 0.1)(unit(sub(q, w.pts[i]!))))) ||
     c.wires.some((w) => [w.pts[0]!, w.pts.at(-1)!].some((p) => [...segs.near(p, p)].some((s) => s.c !== c && !s.c.span && !s.c.wires.every((x) => tiny.has(x)) && toSeg(p, s.p, s.q).d <= TOUCH)));
-  /** 글의 옆에 나란한 가닥 */
-  const beside = (w: Word): Chain[] => {
+  /** 글의 옆에 나란한 가닥. 치수선이 더 가까우면 그 치수 */
+  const beside = (w: Word): Chain[] | string => {
     const [a, b, c, d] = w.ring as [Vec2, Vec2, Vec2, Vec2];
     const wide = far(a, b);
     const u = unit(sub(b, a));
@@ -142,6 +147,16 @@ export function findBars(words: readonly Word[], wires: readonly Wire[], gauges:
       if (gap <= 1.3 * w.tall) near.set(s.c, Math.min(near.get(s.c) ?? Infinity, gap));
     }
     const list = [...near].sort((p, q) => p[1] - q[1]);
+    let line = { h: '', d: 1.3 * w.tall };
+    for (const { g } of new Set([...lines.near(reach[0]!, reach[1]!), ...lines.near(reach[3]!, reach[2]!), ...lines.near(m, m)])) {
+      const v = sub(g.b, g.a);
+      const l = Math.hypot(v.x, v.y);
+      const t = dot(sub(m, g.a), v) / (l * l);
+      if (Math.abs(cross(u, v)) > 0.05 * l || t < 0 || t > 1) continue;
+      const d = boxGap(w.ring, g.a, g.b);
+      if (d <= line.d) line = { h: g.h, d };
+    }
+    if (line.h && line.d < (list[0]?.[1] ?? Infinity) + 0.5 * w.tall) return !list.length || line.d + 0.5 * w.tall <= list[0]![1] ? line.h : [];
     return list.filter(([, g]) => g < list[0]![1] + 0.5 * w.tall).map(([x]) => x);
   };
   /** 철근의 긴 변과 직각으로 만나는 범위들 */
@@ -180,10 +195,17 @@ export function findBars(words: readonly Word[], wires: readonly Wire[], gauges:
     return [...out];
   };
 
+  /** 범위에 붙은 글: 그 범위. 철근은 다른 글을 다 읽은 뒤에 찾는다 */
+  const held = new Map<Found, string>();
+  const known = new Map<Chain, Found[]>();
   const found = words.map((word): Found => {
-    const lost = (...spans: string[]): Found => ({ word, bar: [], spans, beyond: spans.flatMap((x) => inLine(x)) });
+    const lost = (span?: string): Found => {
+      const f: Found = { word, bar: [], spans: span ? [span] : [], beyond: span ? inLine(span) : [] };
+      if (span) held.set(f, span);
+      return f;
+    };
     if (word.dim) return lost(word.dim);
-    let list: Chain[];
+    let list: Chain[] | string;
     if (word.tips.length) {
       const all = word.tips.map((p) => at(p, word, new Set()));
       // 화살이 여럿이면 모두 같은 가닥을 가리켜야 한다
@@ -194,13 +216,47 @@ export function findBars(words: readonly Word[], wires: readonly Wire[], gauges:
       list = lead ? at(lead.at, word, new Set([...lead.path, ...lead.barbs].map((i) => own.get(i)!))) : [];
       if (!list.length && word.ring.length === 4) list = beside(word);
     }
+    if (typeof list === 'string') return lost(list);
     // 하나일 때만 잇는다
     const c = list.length === 1 ? list[0]! : null;
     if (!c) return lost();
     if (c.span) return lost(c.wires[0]!.h);
-    const spans = word.said.gap === null ? [] : spansOf(c);
-    return { word, bar: c.wires.map((w) => w.h), spans: spans.length === 1 ? spans : [], beyond: spans.length === 1 ? inLine(spans[0]!, c.main) : [] };
+    const f: Found = { word, bar: c.wires.map((w) => w.h), spans: [], beyond: [] };
+    known.set(c, [...(known.get(c) ?? []), f]);
+    return f;
   });
+  // 다른 배근의 글이 붙은 범위는 그 글의 것이다. 그것밖에 없으면 한 배근을 두 번 적은 것이다
+  const owned = new Set(held.values());
+  for (const [c, list] of known)
+    for (const f of list) {
+      if (f.word.said.gap === null) continue;
+      const all = spansOf(c);
+      const free = all.filter((x) => !owned.has(x));
+      const spans = free.length ? free : all;
+      if (spans.length === 1) [f.spans, f.beyond] = [spans, inLine(spans[0]!, c.main)];
+    }
+  // 0 도면층이나 선이 모두 든 도면층은 벽도 함께 그린 데라 근거가 되지 못한다
+  const mixed = new Set(wires.map((w) => w.layer)).size < 2;
+  const layers = new Set([...known.keys()].flatMap((c) => c.wires.flatMap((w) => (mixed || w.layer === '0' ? [] : [w.layer]))));
+  for (const [f, span] of held) {
+    const [a, b] = ranges.get(span)!;
+    const [u, l] = [unit(sub(b, a)), far(a, b)];
+    const on = new Map<Chain, boolean>();
+    for (const s of segs.near(a, b)) {
+      const { c } = s;
+      const [p, q] = c.main;
+      if (c.span || on.has(c) || c.wires.every((w) => tiny.has(w)) || Math.abs(dot(u, unit(sub(q, p)))) >= 0.03 || !(meets(p, q, a, b) || toSeg(p, a, b).d <= TOUCH || toSeg(q, a, b).d <= TOUCH)) continue;
+      const v = sub(q, p);
+      const t = cross(sub(p, a), v) / cross(u, v);
+      const at = { x: a.x + u.x * t, y: a.y + u.y * t };
+      const dotted = seen(at).some((x) => !x.u);
+      // 범위의 끝에 놓인 선은 콘크리트의 겉이나 보조선이다. 다른 글이 이미 센 철근도 뺀다: 한 배근을 두 번 적은 것이면 두 번 세게 된다
+      if (t <= TOUCH || t >= l - TOUCH || known.get(c)?.some((x) => x.spans.length)) continue;
+      if (dotted || c.wires.some((w) => layers.has(w.layer) || BAR_LAYER.test(w.layer))) on.set(c, dotted || c.wires.length > 1 || c.wires[0]!.pts.length > 2 || far(p, q) > TIE);
+    }
+    const [c, sure] = [...on][0] ?? [];
+    if (on.size === 1 && c && sure) [f.bar, f.beyond] = [c.wires.map((w) => w.h), inLine(span, c.main)];
+  }
   // 다른 글이 잇거나 가리킨 범위는 그 글의 것이다
   const taken = new Set(found.flatMap((f) => f.spans));
   for (const f of found) f.beyond = f.beyond.filter((x) => !taken.has(x));

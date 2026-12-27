@@ -111,9 +111,11 @@ export class Rebar {
   constructor(
     readonly app: App,
     readonly st: DocState,
+    /** 도면에 단위가 없고 고른 적도 없으면 따를 것 */
+    unit = 0,
   ) {
     const mm = obj(fileGet(KEY, st)).mm;
-    this.unit = typeof mm === 'number' && mm > 0 && Number.isFinite(mm) ? mm : 0;
+    this.unit = typeof mm === 'number' && mm > 0 && Number.isFinite(mm) ? mm : unit;
   }
   get late(): boolean {
     return this.gen !== this.st.gen;
@@ -192,11 +194,21 @@ export class Rebar {
     const text = o.links.says[0] ? plainOf(o.links.says[0]) : null;
     o.text = text;
     if (text === null || text === o.m!.said) return;
-    const { said } = readBar(text);
+    const { said } = readBar(text, o.v.turn);
     if (said) (this.take(o.v, said), (o.heard = true));
   }
   take(v: Values, s: Said): void {
-    Object.assign(v, { grade: s.grade, d: s.d, gap: s.gap, n: s.n, each: s.each, faces: s.faces });
+    Object.assign(v, { grade: s.grade, d: s.d, gap: s.gap, n: s.n, each: s.each, faces: s.faces, of: s.of, turn: s.turn });
+  }
+  /** 한 글에 적혀 번갈아 놓이는 철근들. 혼자면 저 하나 */
+  mates = (g: Group, o: Own): Own[] => (o.v.of > 1 && o.links.says[0] ? g.bars.filter((x) => x.v.of > 1 && x.links.says[0] === o.links.says[0]) : [o]);
+  /** 한 글의 간격은 하나다: 판에서 하나를 고치면 함께 간다 */
+  pairUp(g: Group): void {
+    for (const o of g.bars) {
+      if (o.v.of < 2 || o.text === null || o.v.gap === null) continue;
+      const said = readBar(o.text, o.v.turn).said;
+      if (said && said.gap !== o.v.gap) for (const x of this.mates(g, o)) if (x.v.gap !== null) x.v.gap = o.v.gap;
+    }
   }
 
   // --- 셈 --------------------------------------------------------------------------------
@@ -208,7 +220,7 @@ export class Rebar {
     for (const o of g.bars) {
       const { v, links } = o;
       o.faults = new Set();
-      const said = o.text === null ? null : readBar(o.text);
+      const said = o.text === null ? null : readBar(o.text, v.turn);
       if (said && !said.said) o.faults.add('said');
       if (said?.said?.ways) o.faults.add('ways');
       const shape = links.bar.length ? shapeOf(links.bar.map((e) => entityPath(e)?.pieces ?? []), k) : null;
@@ -258,7 +270,9 @@ export class Rebar {
     if (!o.ranges.length) return void o.faults.add('range');
     const list = o.ranges.map((r) => countOf(r, v.gap!, v.ends, opts.up, opts.inset));
     if (list.includes(null)) return void o.faults.add('short');
-    o.places = list.reduce((n: number, x) => n + x!, 0);
+    // 번갈아 놓이면 범위마다 첫 자리부터 하나씩 돌아간다: 첫째의 것이 하나 더 많을 수 있다
+    const share = (n: number): number => (v.of > 1 && !v.full ? Math.max(0, Math.ceil((n - v.turn) / v.of)) : n);
+    o.places = list.reduce((n: number, x) => n + share(x!), 0);
     o.count = o.places * v.each * v.faces;
   }
   /** 범위의 선이나 치수: 길이와, 곧으면 그 두 끝(도면 좌표) */
@@ -281,10 +295,10 @@ export class Rebar {
     for (const s of spans) for (const [p, q] of [[s.a, s.b], [s.b, s.a]] as const) grid.put({ o: s.o, p, q }, p, p);
     for (const s of spans)
       for (const [p, q] of [[s.a, s.b], [s.b, s.a]] as const)
-        for (const x of grid.near(p, p)) if (x.o !== s.o && x.o.v.d === s.o.v.d && x.o.v.ends === 'both' && s.o.v.ends === 'both' && far(x.p, p) * k <= 1 && dot(unit(sub(q, p)), unit(sub(x.q, x.p))) < -0.999) s.o.faults.add('edge');
+        for (const x of grid.near(p, p)) if (x.o !== s.o && x.o.v.d === s.o.v.d && x.o.v.ends === 'both' && s.o.v.ends === 'both' && far(x.p, p) * k <= 1 && (!x.o.v.turn || x.o.v.full) && (!s.o.v.turn || s.o.v.full) && dot(unit(sub(q, p)), unit(sub(x.q, x.p))) < -0.999) s.o.faults.add('edge');
     const users = new Map<Entity, Own[]>();
     for (const o of g.bars) for (const e of o.links.bar) users.set(e, [...(users.get(e) ?? []), o]);
-    for (const l of users.values()) if (l.length > 1) for (const o of l) o.faults.add('twin');
+    for (const l of users.values()) if (l.length > 1 && ((m) => !l.every((o) => m.includes(o)))(this.mates(g, l[0]!))) for (const o of l) o.faults.add('twin');
     for (const l of this.named(g).values()) if (l.length > 1) for (const o of l) if (!this.alike(l[0]!, o)) for (const x of l) x.faults.add('name');
   }
   named(g: Group): Map<string, Own[]> {
@@ -325,27 +339,19 @@ export class Rebar {
       });
     });
   }
-  /** 지름마다의 합계와 정척 */
-  sums(list: readonly Group[]): (Sum & { stock: Stock | null; least: number | null })[] {
-    const by = new Map<string, { v: Values; run: number; kg: (number | null)[]; cuts: { long: number; n: number }[]; stock: number; dark: boolean }>();
-    for (const g of list)
-      for (const r of this.rows(g, (w) => w)) {
-        const { v, pieces } = r.bars[0]!;
-        const x = by.get(r.bar) ?? { v, run: 0, kg: [], cuts: [], stock: g.opts.stock, dark: false };
-        by.set(r.bar, x);
-        if (x.stock !== g.opts.stock) x.stock = 0;
-        if (r.run === null || !pieces) {
-          x.dark = true;
-          continue;
-        }
-        x.run += r.run;
-        x.kg.push(r.kg);
-        for (const p of pieces) x.cuts.push({ long: p, n: r.all! });
-      }
-    return [...by].sort((a, b) => a[1].v.d - b[1].v.d || (a[0] < b[0] ? -1 : 1)).map(([bar, x]) => {
-      const stock = packOf(x.cuts, x.stock);
-      return { bar, unit: this.unitOf(x.v), run: x.run, kg: kgSum(x.kg), sticks: stock?.sticks ?? null, left: stock && stock.left / 1000, stock, least: stock?.least ?? null };
+  /** 부재 하나의 줄들. 도면의 객체를 쥐지 않는다: 여러 도면의 것을 한 표로 모을 때 도면을 닫아도 남는다 */
+  lines(g: Group, word: (ko: string) => string): BarLine[] {
+    return this.rows(g, word).map((r) => {
+      const { v, pieces } = r.bars[0]!;
+      return { title: g.opts.title, name: r.name, bar: r.bar, d: v.d, unit: this.unitOf(v), shape: r.shape ? dimsText(r.shape) : '?', adds: r.adds, long: r.long, all: r.all, run: r.run, kg: r.kg, pieces, stock: g.opts.stock };
     });
+  }
+  /** 지름마다의 합계와 정척 */
+  sums = (list: readonly Group[]): BarSum[] => sumLines(list.flatMap((g) => this.lines(g, (w) => w)));
+  /** 배근의 글인데 아직 세지 않은 것의 수. 번갈아 놓이는 것도 글 하나다 */
+  unread(): number {
+    const live = new Set(this.groups.flatMap((g) => g.bars.map((o) => o.m?.id)));
+    return this.model.filter((e) => !isRebarOwn(e) && ((t) => !!t && ((r) => !!r.said || !!r.mixed)(readBar(t)))(plainOf(e)) && !(e.xdata && readLinks(e)?.links.some((l) => l.role === 'says' && live.has(l.id)))).length;
   }
   /** CSV와 엑셀의 줄들. 부재마다 */
   file(word: (ko: string) => string): ExtractResult {
@@ -377,10 +383,13 @@ export class Rebar {
         if (known) had += r.said ? 1 : 0;
         else if (r.mixed) mixed.push({ text, at: spotOf(e) });
         else if (r.said) {
+          // 번갈아 놓이는 것은 글 하나가 철근 둘 이상이다
+          const all = Array.from({ length: r.said.of }, (_, i) => readBar(text, i).said!);
+          const put = (w: Omit<Word, 'h' | 'said'>): void => all.forEach((said) => words.push({ h: e.handle, said, ...w, tips: [...w.tips] }));
           const box = hasTextBox(e) ? textBox(e, doc) : null;
-          if (box) words.push({ h: e.handle, said: r.said, ring: boxCorners(box).map(at), tall: ((e as TextEntity | MTextEntity).height || box.h) * k, tips: [] });
-          else if (e.type === 'MULTILEADER') words.push({ h: e.handle, said: r.said, ring: [], tall: (e.context.text?.height || e.context.textHeight) * k, tips: e.context.leaders.flatMap((l) => l.lines.flatMap((x) => (x.vertices[0] ? [at(x.vertices[0])] : []))) });
-          else if (e.type === 'DIMENSION' && gaugeOf(e)) words.push({ h: e.handle, said: r.said, ring: [], tall: 100, tips: [], dim: e.handle });
+          if (box) put({ ring: boxCorners(box).map(at), tall: ((e as TextEntity | MTextEntity).height || box.h) * k, tips: [] });
+          else if (e.type === 'MULTILEADER') put({ ring: [], tall: (e.context.text?.height || e.context.textHeight) * k, tips: e.context.leaders.flatMap((l) => l.lines.flatMap((x) => (x.vertices[0] ? [at(x.vertices[0])] : []))) });
+          else if (e.type === 'DIMENSION' && gaugeOf(e)) put({ ring: [], tall: 100, tips: [], dim: e.handle });
         }
       }
       if (e.type === 'DIMENSION') ((g) => g && gauges.push({ h: e.handle, a: at(g.a), b: at(g.b) }))(gaugeOf(e));
@@ -402,7 +411,7 @@ export class Rebar {
       const v = leaderVertices(e).map(at);
       if (v.length < 2) continue;
       const w = words.find((x) => x.h === e.annotation) ?? words.reduce<{ w: Word | undefined; d: number }>((m, x) => ((d) => (x.ring.length && d <= 1.5 * x.tall && d < m.d ? { w: x, d } : m))(x.ring.length ? boxGap(x.ring, v.at(-1)!, v.at(-1)!) : Infinity), { w: undefined, d: Infinity }).w;
-      w?.tips.push(v[0]!);
+      if (w) for (const x of words) if (x.h === w.h) x.tips.push(v[0]!);
     }
     return { found: findBars(words, wires, gauges, marks), mixed, had };
   }
@@ -427,6 +436,33 @@ export class Rebar {
     const same = this.groups.flatMap((g) => g.bars).find((o) => o.v.d === v.d && o.v.grade === v.grade && (o.v.lap !== null || o.v.unit !== null));
     if (same) [v.lap, v.unit] = [same.v.lap, same.v.unit];
   }
+}
+/** 번호 하나의 줄: 셈의 결과만 */
+export interface BarLine extends Omit<Row, 'shape' | 'count'> {
+  title: string;
+  d: number;
+  unit: number;
+  shape: string;
+  pieces: number[] | null;
+  stock: number;
+}
+export type BarSum = Sum & { stock: Stock | null; least: number | null };
+/** 지름마다의 합계와 정척. 셈할 수 없는 줄은 빼고, 단위 무게는 첫 줄의 것이다. 정척이 서로 다르면 나누지 않는다 */
+export function sumLines(lines: readonly BarLine[]): BarSum[] {
+  const by = new Map<string, { d: number; unit: number; run: number; kg: (number | null)[]; cuts: { long: number; n: number }[]; stock: number }>();
+  for (const r of lines) {
+    const x = by.get(r.bar) ?? { d: r.d, unit: r.unit, run: 0, kg: [], cuts: [], stock: r.stock };
+    by.set(r.bar, x);
+    if (x.stock !== r.stock) x.stock = 0;
+    if (r.run === null || !r.pieces) continue;
+    x.run += r.run;
+    x.kg.push(r.kg);
+    for (const p of r.pieces) x.cuts.push({ long: p, n: r.all! });
+  }
+  return [...by].sort((a, b) => a[1].d - b[1].d || (a[0] < b[0] ? -1 : 1)).map(([bar, x]) => {
+    const stock = packOf(x.cuts, x.stock);
+    return { bar, unit: x.unit, run: x.run, kg: kgSum(x.kg), sticks: stock?.sticks ?? null, left: stock && stock.left / 1000, stock, least: stock?.least ?? null };
+  });
 }
 export const newGroup = (id: string, from?: Opts): Group => ({ id, opts: { ...FIRST_OPTS, ...(from ? { ...from, title: '', times: 1 } : {}) }, bars: [] });
 export const firstValues = (): Values => ({ ...FIRST, name: '', ranges: [] });

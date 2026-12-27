@@ -97,6 +97,17 @@ it('자리에 드는 꼴을 골라 넣고, 칸을 고치면 평면 · 단면 · 
   type('계단의 폭(mm)', '900');
   expect(said()).toContain('아직 넣지 않은 계단입니다');
   expect(st.doc.blocks.get(MODEL_SPACE)!.entities.flatMap((e) => readStairMark(e)?.spec.width ?? [])).toEqual([1250, 1250, 1250]);
+  // 돌음계단(814차): 재는 줄의 디딤판은 곧은 데와 같고, 드는 수보다 적게 넣으면 드는 수로 본다. 나선은 도는 각에서 디딤판을 낸다
+  type('디딤판의 너비(mm)', '');
+  type('계단의 꼴', 'wyu');
+  expect(said()).toContain('도는 디딤판 6개 · 재는 줄에서 모두 260 mm · 안쪽 끝의 가장 좁은 폭 ');
+  type('도는 디딤판의 수', '3');
+  expect([said().includes('재는 줄에서 구석을 다 도는 데 디딤판 5개가 들어 5개로 보았습니다.'), rows().some((r) => r.startsWith('도는 디딤판 | 안쪽 끝(mm)'))]).toEqual([true, true]);
+  type('계단의 꼴', 'spi');
+  type('나선이 도는 각(도)', '360');
+  // 2,300 ÷ 180 → 13단. 재는 줄 2π × (50 + 300) ÷ 12
+  expect(said()).toContain('도는 디딤판 12개 · 재는 줄에서 모두 183.3 mm');
+  expect(said()).toContain('디딤판 183.3 mm가 넣은 가장 좁은 값 260 mm보다 좁습니다.');
   // 센 선마다 차례를 보인다
   button('그려진 계단 1').click();
   paint();

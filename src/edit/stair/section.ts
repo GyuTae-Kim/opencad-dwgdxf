@@ -2,6 +2,7 @@
  * 계단의 단면(STAIR — 811차). 첫 챌판의 앞면이 x = 0, 맨 아래층의 바닥이 y = 0인 mm 좌표의 그림. 규칙은 모두 정한 것이다
  *  - ㄷ자는 고른 구간을 자르고 다른 구간은 뒤에 보이는 것으로 그린다. 자른 것에 가린 데는 그리지 않는다. ㄱ자는 참에서 펼쳐 두 구간을 다 보인다
  *  - 계단판의 아랫면은 안쪽 귀들을 이은 선에서 직각으로 두께만큼 내린 선이고, 참과 바닥의 아랫면과 만나는 데서 꺾인다
+ *  - 돌음계단과 나선(814차)은 재는 줄을 따라 편다: 디딤판이 모두 같아 곧은 계단 하나가 된다. 한 바퀴를 넘는 나선은 바로 위에 돌아 올라온 계단판을 가는 선으로 함께 보인다
  *  - 난간은 코끝에서 잰 높이로 이어진다. 층이 여럿이면 같은 계단을 층고마다 되풀이한다. 층고가 층마다 다르면(812차) 층마다의 계단을 참의 자리에 맞춰 잇는다
  */
 import type { Vec2 } from '../../core/model';
@@ -110,6 +111,26 @@ export function sectionOf(s: Stair, th: number, dims = true): Picture {
         line.slice(1).forEach((q, j) => unhidden(line[j]!, q, rings).forEach((l) => out.lines.push({ ...l, pen: 'rail' })));
       }
 
+  // 나선: 한 바퀴 위의 것. 편 단면에서는 옆으로 떨어져 있다
+  const round = s.wind?.round ?? 0;
+  if (round)
+    for (const t of tiers)
+      for (let q = 1; q * round < t.stair.runs[0]!.long; q++) {
+        const { top, under } = laneAt(s, t, 1, false);
+        const lo = -nosing;
+        const hi = t.stair.runs[0]!.long - q * round;
+        for (const l of [top, under])
+          for (const [i, p] of l.entries()) {
+            const o = l[i - 1];
+            if (!o) continue;
+            const [a, b] = [o, p].map((v) => ({ x: v.x - q * round, y: v.y })) as [Vec2, Vec2];
+            const on = (x: number): Vec2 => (a.x === b.x ? a : { x, y: a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) });
+            const [x0, x1] = [Math.max(lo, Math.min(a.x, b.x)), Math.min(hi, Math.max(a.x, b.x))];
+            if (x1 < x0 - 1e-9 || (a.x !== b.x && x1 - x0 < 1e-6)) continue;
+            for (const v of unhidden(a.x === b.x ? a : on(x0), a.x === b.x ? b : on(x1), rings)) out.lines.push({ ...v, pen: 'thin' });
+          }
+      }
+
   if (!dims) return out;
   const row = 4 * th;
   const upright = (y0: number, y1: number, x: number, each?: Gauge['each']): void => void out.dims.push({ p: { x: left, y: y0 }, q: { x: left, y: y1 }, at: { x, y: y0 }, turn: Math.PI / 2, ...(each ? { each } : {}) });
@@ -136,9 +157,9 @@ export function sectionOf(s: Stair, th: number, dims = true): Picture {
     flat(e, x, low - row, low);
     flat(x, x + b.long, low - row, low, { n: b.n - 1, v: g });
   }
-  // 머리 위의 가장 낮은 데
+  // 머리 위의 가장 낮은 데. 위의 바닥이 단보다 낮으면(음수) 잴 것이 없다: 치수는 음수를 적지 못한다
   const head = headroom(s);
-  if (head) out.dims.push({ p: { x: head.x, y: head.z }, q: { x: head.x, y: head.z + head.d }, at: { x: head.x, y: head.z }, turn: Math.PI / 2, say: 'head' });
+  if (head && head.d > 0) out.dims.push({ p: { x: head.x, y: head.z }, q: { x: head.x, y: head.z + head.d }, at: { x: head.x, y: head.z }, turn: Math.PI / 2, say: 'head' });
   return out;
 }
 /** 맨 아래층의 첫 줄은 바닥 위에 서 있다: 바닥의 윗면을 따라가는 부분을 떼고 계단부터 닫는다 */

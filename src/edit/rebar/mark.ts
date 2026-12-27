@@ -28,6 +28,10 @@ export interface Values {
   more: number;
   /** 사람이 넣은 범위들(mm) */
   ranges: number[];
+  /** 한 글에 적혀 번갈아 놓이는 가짓수(814차 — 하나면 1)와, 그 가운데 몇째인지(0부터). full = 번갈아 놓지 않고 저마다 적힌 간격으로 센다 */
+  of: number;
+  turn: number;
+  full: boolean;
   /** 이 지름의 이음 길이와 단위 무게. 정하지 않았으면 null */
   lap: number | null;
   unit: number | null;
@@ -48,7 +52,7 @@ export interface Opts {
   tall: number;
 }
 export const FIRST_OPTS: Opts = { title: '', times: 1, scale: 1, inset: 0, up: true, stock: 0, tall: 0 };
-export const FIRST: Omit<Values, 'name'> = { grade: 'D', d: 13, gap: null, n: null, each: 1, faces: 1, ends: 'both', hookA: 0, hookB: 0, more: 0, ranges: [], lap: null, unit: null };
+export const FIRST: Omit<Values, 'name'> = { grade: 'D', d: 13, gap: null, n: null, each: 1, faces: 1, ends: 'both', hookA: 0, hookB: 0, more: 0, ranges: [], of: 1, turn: 0, full: false, lap: null, unit: null };
 
 export interface BarMark {
   id: string;
@@ -79,16 +83,16 @@ export const barMark = ({ id, set, said, at, put, order, v, opts }: BarMark): XD
   mark(
     ['no', id, set, v.name.slice(0, 60), v.grade, opts.title.slice(0, 120), said.slice(0, 250)],
     [at.x, at.y, put.x, put.y, v.d, v.gap ?? 0, v.n ?? 0, v.each, v.faces, v.hookA, v.hookB, v.more, v.lap ?? 0, v.unit ?? 0, opts.times, opts.scale, opts.inset, opts.stock, opts.tall, ...v.ranges],
-    [(v.gap === null ? 1 : 0) + (v.n === null ? 2 : 0) + (v.lap === null ? 4 : 0) + (v.unit === null ? 8 : 0) + (opts.up ? 16 : 0), ENDS.indexOf(v.ends), order],
+    [(v.gap === null ? 1 : 0) + (v.n === null ? 2 : 0) + (v.lap === null ? 4 : 0) + (v.unit === null ? 8 : 0) + (opts.up ? 16 : 0) + (v.full ? 32 : 0), ENDS.indexOf(v.ends), order, ...(v.of > 1 || v.turn ? [v.of, v.turn] : [])],
   );
 export function readBarMark(e: Entity): BarMark | null {
   const m = itemsOf(e);
   if (!m || m.words[0] !== 'no' || m.words.length < 7 || m.reals.length < 19 || m.ints.length < 3 || ![...m.reals, ...m.ints].every(Number.isFinite)) return null;
   const [, id, set, name, grade, title, said] = m.words as [string, string, string, string, string, string, string];
   const [x, y, px, py, d, gap, n, each, faces, hookA, hookB, more, lap, unit, times, scale, inset, stock, tall, ...ranges] = m.reals as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, ...number[]];
-  const [open, ends, order] = m.ints as [number, number, number];
-  if (!id || !set || !name || !(d > 0) || !(scale > 0) || !(times > 0) || !ENDS[ends]) return null;
-  return { id, set, said, at: { x, y }, put: { x: px, y: py }, order, v: { name, grade, d, gap: open & 1 ? null : gap, n: open & 2 ? null : n, each, faces, ends: ENDS[ends]!, hookA, hookB, more, ranges, lap: open & 4 ? null : lap, unit: open & 8 ? null : unit }, opts: { title, times, scale, inset, up: !!(open & 16), stock, tall } };
+  const [open, ends, order, of = 1, turn = 0] = m.ints as [number, number, number, number?, number?];
+  if (!id || !set || !name || !(d > 0) || !(scale > 0) || !(times > 0) || !ENDS[ends] || !(of >= 1) || !(turn >= 0)) return null;
+  return { id, set, said, at: { x, y }, put: { x: px, y: py }, order, v: { name, grade, d, gap: open & 1 ? null : gap, n: open & 2 ? null : n, each, faces, ends: ENDS[ends]!, hookA, hookB, more, ranges, of, turn, full: !!(open & 32), lap: open & 4 ? null : lap, unit: open & 8 ? null : unit }, opts: { title, times, scale, inset, up: !!(open & 16), stock, tall } };
 }
 /** 사람의 선과 글에: 어느 번호의 무엇인지와, 그때의 자리. 베낀 것이면 어느 번호를 따라갔는지 가른다 */
 export const linkMark = (links: readonly { role: Role; id: string }[], at: Vec2): XData => mark(['link', ...links.flatMap((l) => [l.role, l.id])], [at.x, at.y]);

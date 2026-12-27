@@ -6,8 +6,10 @@
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
+import { fixed } from '../edit/points/frame';
 import type { PlanKind } from '../edit/stair/plan';
-import { type Fault, type Fit, type Form, type StairSpec, faultyTier, fitsIn, heightOf, mixedRises, overRoom, paceOf, tiersOf, treadsOf } from '../edit/stair/shape';
+import { type Fault, type Fit, type Form, type StairSpec, faultyTier, fitsIn, hasLanding, heightOf, mixedRises, narrowest, overRoom, paceOf, tiersOf, treadsOf, woundIn } from '../edit/stair/shape';
+import { flatBent } from '../edit/stair/wind';
 import type { App, CommandContext } from './app';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -20,7 +22,7 @@ import { type QuickPaint, canvasUiFont } from './view';
 
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
-const FORM: Record<Form, string> = { one: '곧은 계단', two: '참이 있는 곧은 계단', ell: 'ㄱ자로 꺾는 계단', you: 'ㄷ자로 되돌아오는 계단' };
+const FORM: Record<Form, string> = { one: '곧은 계단', two: '참이 있는 곧은 계단', ell: 'ㄱ자로 꺾는 계단', you: 'ㄷ자로 되돌아오는 계단', wel: 'ㄱ자로 도는 돌음계단', wyu: 'ㄷ자로 도는 돌음계단', spi: '나선 계단' };
 const KIND: Record<PlanKind, string> = { low: '맨 아래층', mid: '가운데층', top: '맨 위층' };
 
 /** 세 점으로 찍은 자리: 오르기 시작하는 구석, 오르는 쪽, 길이와 폭(mm) */
@@ -161,7 +163,8 @@ class StairPanel {
   /** 자리에 드는 꼴을 지금 값으로 다시 */
   private refit(set: Stairs): void {
     const { room } = this;
-    this.fits = room ? fitsIn(room.long, room.wide, { ...set.spec, hand: room.hand }) : [];
+    const from = { ...set.spec, hand: room?.hand ?? set.spec.hand };
+    this.fits = room ? [...fitsIn(room.long, room.wide, from), ...woundIn(room.long, room.wide, from)].sort((a, b) => a.faults.length - b.faults.length) : [];
     this.pick = 0;
     this.render();
   }
@@ -254,7 +257,7 @@ class StairPanel {
     const { set } = this;
     if (!set) return;
     // 층고나 꼴이 바뀌면 정해 둔 챌판의 수와 첫 구간의 몫은 셈한 것으로 돌린다: 옛 수로는 넣은 가장 높은 값을 넘을 수 있다
-    const more: Partial<StairSpec> = 'rise' in spec || 'rises' in spec || 'form' in spec || 'maxRiser' in spec ? { risers: 0, first: 0, ...spec } : 'risers' in spec ? { first: 0, ...spec } : { ...spec };
+    const more: Partial<StairSpec> = 'rise' in spec || 'rises' in spec || 'form' in spec || 'maxRiser' in spec ? { risers: 0, first: 0, ...('form' in spec ? { wind: 0, sweep: 0 } : {}), ...spec } : 'wind' in spec ? { first: 0, ...spec } : 'risers' in spec ? { first: 0, ...spec } : { ...spec };
     // 층마다의 층고는 층의 수와 함께 간다: 늘린 층은 맨 위층과 같게
     const { rises, rise } = set.spec;
     if (more.rises?.length) more.floors = more.rises.length;
@@ -303,8 +306,11 @@ class StairPanel {
       riser: () => (({ t, on }) => on + uiFill('챌판 {0} mm가 넣은 가장 높은 값 {1} mm보다 높습니다.', short(t.h), short(spec.maxRiser)))(at('riser')),
       tread: () => uiFill('디딤판 {0} mm가 넣은 가장 좁은 값 {1} mm보다 좁습니다.', short(g), short(spec.minTread)),
       pace: () => (({ t, on }) => on + uiFill('걸음 {0} mm가 넣은 범위 {1} ~ {2} mm를 벗어납니다.', short(paceOf(t)), short(spec.paceLow), short(spec.paceHigh)))(at('pace')),
-      head: () => uiFill('머리 위 {0} mm가 넣은 값 {1} mm보다 낮습니다.', short(head!.d), short(spec.head)),
+      head: () => (head!.d > 0 ? uiFill('머리 위 {0} mm가 넣은 값 {1} mm보다 낮습니다.', short(head!.d), short(spec.head)) : uiText('계단판이나 위층의 바닥이 단에 닿아 지나갈 수 없는 데가 있습니다.')),
       room: () => uiFill('찍은 자리 {0} × {1} mm를 {2} mm 넘칩니다.', short(spec.roomLong), short(spec.roomWide), short(overRoom(stair))),
+      narrow: () => `${uiFill('도는 디딤판의 안쪽 끝 {0} mm가 넣은 가장 좁은 폭 {1} mm보다 좁습니다.', short(narrowest(stair)), short(spec.narrow))} ${uiText(spec.form === 'spi' ? '기둥이나 디딤판을 넓히십시오.' : '도는 디딤판의 수나 기둥을 늘리십시오.')}`,
+      wind: () => uiFill('재는 줄에서 구석을 다 도는 데 디딤판 {0}개가 들어 {0}개로 보았습니다.', String(stair.wind!.k)),
+      post: () => uiText('재는 줄이 안쪽 기둥을 지납니다. 기둥을 줄이거나 재는 줄을 안쪽에서 더 띄우십시오.'),
       landing: () => uiFill('ㄱ자로 꺾는 참은 폭보다 짧을 수 없어 {0} mm로 보았습니다.', short(spec.width)),
     };
     const { hand } = set.kept;
@@ -319,7 +325,7 @@ class StairPanel {
             this.render();
           }, true))]
         : []),
-      ...(this.idle ? [] : [p(mixed ? uiFill('오르는 층 {0}개 · 챌판 모두 {1}개 · 오르는 높이 {2} mm · 디딤판 {3} mm', String(tiers.length), String(tiers.reduce((n, t) => n + t.stair.n, 0)), short(heightOf(stair)), short(g)) : uiFill('챌판 {0} × {1} = {2} mm · 디딤판 {3} × {4} mm', String(stair.n), short(riser), short(spec.rise), String(treadsOf(stair)), short(g))), ...faults.map((f) => p(say[f](), 'bad'))]),
+      ...(this.idle ? [] : [p(mixed ? uiFill('오르는 층 {0}개 · 챌판 모두 {1}개 · 오르는 높이 {2} mm · 디딤판 {3} mm', String(tiers.length), String(tiers.reduce((n, t) => n + t.stair.n, 0)), short(heightOf(stair)), short(g)) : uiFill('챌판 {0} × {1} = {2} mm · 디딤판 {3} × {4} mm', String(stair.n), short(riser), short(spec.rise), String(treadsOf(stair)), short(g))), ...(stair.wind ? [p(uiFill('도는 디딤판 {0}개 · 재는 줄에서 모두 {1} mm · 안쪽 끝의 가장 좁은 폭 {2} mm', String(stair.wind.k), short(g), short(narrowest(stair))))] : []), ...faults.map((f) => p(say[f](), 'bad'))]),
       ...(this.idle ? [] : mine ? [p(uiFill('도면에 넣은 이 계단의 그림 {0}개가 함께 바뀝니다.', String(mine.views.length)), 'dim')] : [p(uiText('아직 넣지 않은 계단입니다. 값을 정하고 평면을 넣으십시오.'), 'dim')]),
       ...(mine?.uneven && !this.app.viewOnly ? [p(uiText('이 계단의 그림마다 적힌 값이 다릅니다.'), 'bad', ' ', h('button', { type: 'button', onclick: () => ((this.wait = { spec: { ...mine.spec } }), this.run('SET')) }, '지금 값으로 맞추기'))] : []),
       ...(hand ? [p(uiFill('사람이 고친 그림 {0}개는 그대로 두었습니다.', String(hand)), 'bad', ' ', h('button', { type: 'button', onclick: () => this.run('ALL') }, '고친 것도 다시 그리기'))] : []),
@@ -357,6 +363,8 @@ class StairPanel {
     const box = (i: number, on: boolean, title: string, ...kids: HTMLElement[]): HTMLElement => h('details', { class: 'rq-box', ...((open[i] ?? on) ? { open: true } : {}) }, h('summary', {}, title), ...kids);
     const num = (label: string, key: keyof StairSpec, more: Parameters<StairPanel['number']>[1] = {}): HTMLElement => this.field(label, this.number(key, more));
     const { mine } = set;
+    const { wind } = stair;
+    const spiral = spec.form === 'spi';
     const mixed = mixedRises(spec);
     const units = INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', '모름'], ...[4, 5, 6, 1, 2].map((u) => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr] as const)], String(cfg.mm), (v) => (set.set({ mm: Number(v) }), this.render())))];
     const sizes = box(0, true, '크기',
@@ -368,18 +376,28 @@ class StairPanel {
       num('계단의 폭(mm)', 'width', { least: 100 }),
       num('챌판의 가장 높은 값(mm)', 'maxRiser', { least: 10 }),
       num('디딤판의 가장 좁은 값(mm)', 'minTread', { least: 10 }),
-      ...(mixed ? [] : [num('챌판의 수', 'risers', { least: spec.form === 'one' ? 2 : 4, max: 200, empty: String(stair.n), whole: true })]),
-      num('디딤판의 너비(mm)', 'tread', { least: 10, empty: short(stair.g) }),
+      ...(mixed ? [] : [num('챌판의 수', 'risers', { least: hasLanding(spec.form) ? 4 : wind && !spiral ? wind.k + 1 : 2, max: 200, empty: String(stair.n), whole: true })]),
+      ...(spiral && spec.sweep ? [] : [num('디딤판의 너비(mm)', 'tread', { least: 10, empty: short(stair.g) })]),
       num('걸음의 가장 작은 값(mm)', 'paceLow'),
       num('걸음의 가장 큰 값(mm)', 'paceHigh', { least: spec.paceLow }),
     );
-    const turned = spec.form !== 'one';
+    const turned = hasLanding(spec.form);
     const shape = box(1, true, '꼴',
       this.field('계단의 꼴', this.select(Object.entries(FORM), spec.form, (v) => this.to({ form: v as Form }))),
       this.field(spec.form === 'one' || spec.form === 'two' ? '난간이 놓이는 쪽' : '꺾는 쪽', this.select([['1', '왼쪽'], ['-1', '오른쪽']], String(spec.hand), (v) => this.to({ hand: v === '-1' ? -1 : 1 }))),
       ...(turned ? [num('참의 길이(mm)', 'landing', { least: Math.ceil(stair.g) })] : []),
       ...(turned && !mixed ? [num('첫 구간의 챌판 수', 'first', { least: 2, max: stair.n - 2, empty: String(stair.runs[0]!.n), whole: true })] : []),
-      ...(spec.form === 'you' ? [num('두 구간의 사이(mm)', 'gap')] : []),
+      ...(wind
+        ? [
+            h('p', { class: 'dim' }, '재는 줄은 안쪽 가장자리에서 300 mm로 시작합니다. 앱이 정한 값이니 따르는 기준에 맞게 고치십시오. 도는 디딤판을 늘리면 곧은 데의 단까지 함께 돌아 안쪽 끝이 넓어집니다.'),
+            ...(spiral ? [num('나선이 도는 각(도)', 'sweep', { least: 10, max: 3600, empty: fixed((wind.sweep * 180) / Math.PI, 1) })] : [num('도는 디딤판의 수', 'wind', { least: 1, max: 200, empty: String(wind.k), whole: true })]),
+            num('안쪽에서 재는 줄까지(mm)', 'walk', { least: 10, max: spec.width }),
+            num(spiral ? '가운데 기둥의 지름(mm)' : '안쪽 기둥의 크기(mm)', 'post', { least: spiral ? 10 : 0 }),
+            num('안쪽 끝의 가장 좁은 폭(mm)', 'narrow'),
+            ...(spiral || mixed ? [] : [num('첫 구간의 챌판 수', 'first', { least: 1, max: stair.n - wind.k, empty: String(wind.before + 1), whole: true })]),
+          ]
+        : []),
+      ...(spec.form === 'you' || spec.form === 'wyu' ? [num('두 구간의 사이(mm)', 'gap')] : []),
       num('오르는 층의 수', 'floors', { least: 1, max: 99, whole: true }),
     );
     const side = box(2, false, '단면과 머리 위',
@@ -506,7 +524,7 @@ class StairPanel {
       if (fit) {
         const { pic, from } = set.picture(fit.spec, set.cfg.kind, set.tall(), false);
         for (const l of pic.lines) stroke([l.a, l.b].map((p) => at(p.x - from.x, p.y - from.y)), blue, 1.5);
-        for (const l of pic.paths) stroke(l.pts.map((p) => at(p.x - from.x, p.y - from.y)), blue, 1.5, l.shut);
+        for (const l of pic.paths) stroke(flatBent(l.pts, l.bows).map((p) => at(p.x - from.x, p.y - from.y)), blue, 1.5, l.shut);
       }
     }
     const seen: Drawn | undefined = set.drawn[this.at];

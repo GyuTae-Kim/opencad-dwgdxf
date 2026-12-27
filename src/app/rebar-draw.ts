@@ -82,7 +82,8 @@ export class RebarDraw {
   private seat(o: Own, h: number): Vec2 {
     const { st, k } = this.s;
     const e = o.links.says[0];
-    const r = (1.6 * h) / k;
+    // 한 글에 적힌 둘째 철근의 번호는 첫째의 앞에
+    const r = ((1.6 + 2.2 * o.v.turn) * h) / k;
     if (e && hasTextBox(e)) {
       const b = textBox(e, st.doc);
       if (b) return ((c) => ((u) => ({ x: (c[0]!.x + c[3]!.x) / 2 - u.x * r, y: (c[0]!.y + c[3]!.y) / 2 - u.y * r }))(unit(sub(c[1]!, c[0]!))))(boxCorners(b));
@@ -134,6 +135,23 @@ export class RebarDraw {
     for (const e of model.entities) if (e.type === 'CIRCLE' && e.xdata) ((id) => id && rings.set(id, [...(rings.get(id) ?? []), e]))(ringOf(e));
     const want = new Map<Entity, { role: Role; id: string }[]>();
 
+    // 판에서 고친 지름 · 간격 · 개수를 배근의 글에. 한 글에 두 철근이 적혔으면 이어서 고친다: 표지에는 다 고친 글을 적는다
+    const texts = new Map<Entity, string>();
+    for (const o of s.groups.flatMap((g) => g.bars)) {
+      const e = o.links.says[0];
+      if (!e || o.text === null || drop.has(o)) continue;
+      const r = readBar(o.text, o.v.turn).said;
+      if (!r || (r.d === o.v.d && r.grade === o.v.grade && r.gap === o.v.gap && r.n === o.v.n)) continue;
+      const cur = next.get(e) ?? e;
+      const raw = cur.type === 'TEXT' || cur.type === 'MTEXT' || cur.type === 'DIMENSION' ? cur.text : null;
+      const to = raw === null ? null : rewrite(raw, o.v);
+      // 서식이 든 글은 바꾼 뒤의 보이는 글까지 맞아야 한다
+      const after = to === null ? null : plainOf({ ...cur, text: to } as Entity);
+      const back = after === null ? null : readBar(after, o.v.turn).said;
+      if (back && back.d === o.v.d && back.gap === o.v.gap && back.n === o.v.n && !locked(e)) (change(e, (x) => ({ ...x, text: to! }) as Entity), texts.set(e, after!));
+      else kept.said++;
+    }
+
     for (const g of s.groups) {
       const h = s.tall(g);
       for (const o of g.bars) {
@@ -144,22 +162,8 @@ export class RebarDraw {
         }
         const id = o.copy || !old ? newUid() : old;
         for (const role of ['bar', 'span', 'says'] as const) for (const e of o.links[role]) want.set(e, [...(want.get(e) ?? []), { role, id }]);
-        // 판에서 고친 지름 · 간격 · 개수를 배근의 글에
-        let said = o.m?.said ?? '';
-        const e = o.links.says[0];
-        if (e && o.text !== null) {
-          said = o.text;
-          const r = readBar(o.text).said;
-          if (r && (r.d !== o.v.d || r.grade !== o.v.grade || r.gap !== o.v.gap || r.n !== o.v.n)) {
-            const raw = e.type === 'TEXT' || e.type === 'MTEXT' || e.type === 'DIMENSION' ? e.text : null;
-            const to = raw === null ? null : rewrite(raw, o.v);
-            // 서식이 든 글은 바꾼 뒤의 보이는 글까지 맞아야 한다
-            const after = to === null ? null : plainOf({ ...e, text: to } as Entity);
-            const back = after === null ? null : readBar(after).said;
-            if (back && back.d === o.v.d && back.gap === o.v.gap && back.n === o.v.n && !locked(e)) (change(e, (x) => ({ ...x, text: to! }) as Entity), (said = after!));
-            else kept.said++;
-          }
-        }
+        // 글의 지금 글자들: 판에서 고친 것은 위에서 바꿨다
+        const said = (o.links.says[0] && texts.get(o.links.says[0])) ?? o.text ?? o.m?.said ?? '';
         // 글의 폭은 글꼴에 따라 다르다: 글이 그대로면 앞서 정한 자리를 그대로 쓴다. 그러지 않으면 다른 기기에서 연 도면을 옛것이라고 한다
         const anchor = o.links.says[0] ?? o.links.bar[0] ?? o.links.span[0];
         const rest = !!o.m && !force && !!o.e && !!anchor && close((o.e.height * k) / 0.9, h) && ((l) => !!l && far(l.at, spotOf(anchor)) <= 0.001 / k)(readLinks(anchor)) && (!o.links.says[0] || o.text === o.m.said);
@@ -252,7 +256,7 @@ export class RebarDraw {
     const word = await this.words();
     if (app.active !== st || ctx.signal?.aborted || this.s.late) return (this.s.load(), null);
     edit?.(this.s);
-    for (const g of this.s.groups) this.s.finish(g);
+    for (const g of this.s.groups) (this.s.pairUp(g), this.s.finish(g));
     return this.commit(this.plan(word, more), ctx);
   }
   /** 읽은 글마다 철근 하나씩. 부재가 없으면 새로 */
@@ -265,7 +269,9 @@ export class RebarDraw {
       const all = found.flatMap((f) => [f.word.h, ...f.bar, ...f.spans]);
       const open = new Set(unlockedOnly(s.app, [...new Set(all)]));
       const list = found.filter((f) => [f.word.h, ...f.bar, ...f.spans].every((h) => open.has(h)));
-      out = { made: list.length, bars: list.filter((f) => f.bar.length).length, spans: list.filter((f) => f.bar.length && (f.spans.length || f.word.said.gap === null)).length, mixed, had, locked: found.length - list.length, beyond: [...new Set(list.flatMap((f) => f.beyond))].flatMap((h) => ((e) => (e ? [spotOf(e)] : []))(doc.entityIndex.get(h))) };
+      // 글의 수로 센다: 번갈아 놓이는 두 지름은 글 하나다
+      const texts = (l: typeof found): number => new Set(l.map((f) => f.word.h)).size;
+      out = { made: texts(list), bars: texts(list.filter((f) => f.bar.length)), spans: texts(list.filter((f) => f.bar.length && (f.spans.length || f.word.said.gap === null))), mixed, had, locked: texts(found) - texts(list), beyond: [...new Set(list.flatMap((f) => f.beyond))].flatMap((h) => ((e) => (e ? [spotOf(e)] : []))(doc.entityIndex.get(h))) };
       if (!list.length) return;
       const g = this.groupFor(fresh);
       const of = (hs: readonly string[]): Entity[] => hs.flatMap((h) => doc.entityIndex.get(h) ?? []);

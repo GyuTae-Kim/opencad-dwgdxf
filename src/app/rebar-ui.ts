@@ -20,6 +20,7 @@ import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { type Fault, type Group, type Own, type Rebar, firstValues, rebarOf } from './rebar';
 import { type Kept, type Planned, RebarDraw } from './rebar-draw';
+import { barBox, putBars } from './rebarset-ui';
 import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
@@ -50,7 +51,7 @@ const FAULTS: readonly (readonly [Fault, boolean, string])[] = [
 const FIRST_WHY: ReadonlySet<Fault> = new Set<Fault>(['shape', 'split', 'range', 'amount', 'short', 'lap']);
 const panels = new WeakMap<App, RebarPanel>();
 
-/** REBAR: arg는 판의 단추가 준다 — NEW 배근의 글 읽기, MORE 새 부재로 읽기, ADD 글 없는 철근, LINE 철근의 선, SPAN 범위의 선이나 치수, GAUGE 두 점으로 범위, SET 고친 칸을 도면에, ALL 사람이 고친 것도 다시, SHEET 일람표 넣기, DROP 빼기 */
+/** REBAR: arg는 판의 단추가 준다 — NEW 배근의 글 읽기, MORE 새 부재로 읽기, ADD 글 없는 철근, LINE 철근의 선, SPAN 범위의 선이나 치수, GAUGE 두 점으로 범위, SET 고친 칸을 도면에, ALL 사람이 고친 것도 다시, SHEET 일람표 넣기, DROP 빼기, MANY 여러 도면을 모은 표 넣기 */
 export async function rebar(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -59,13 +60,13 @@ export async function rebar(app: App, ctx: CommandContext, arg?: string): Promis
   panels.set(app, panel);
   const act = arg?.trim().toUpperCase() ?? '';
   await app.edits.flush(st);
-  if (st.space !== MODEL_SPACE && !['SET', 'ALL', 'DROP'].includes(act)) await app.setSpace(MODEL_SPACE);
+  if (st.space !== MODEL_SPACE && !['SET', 'ALL', 'DROP', 'MANY'].includes(act)) await app.setSpace(MODEL_SPACE);
   await app.ensureScene(st, MODEL_SPACE);
   const live = (): boolean => app.active === st && !ctx.signal?.aborted;
   if (!live()) return;
   const set = rebarOf(app, st);
   if (!act) return panel.show(set);
-  panel.asking(['NEW', 'MORE', 'ADD', 'LINE', 'SPAN', 'GAUGE', 'SHEET'].includes(act));
+  panel.asking(['NEW', 'MORE', 'ADD', 'LINE', 'SPAN', 'GAUGE', 'SHEET', 'MANY'].includes(act));
   try {
     await panel.act(act, ctx, set, live);
   } finally {
@@ -177,6 +178,11 @@ class RebarPanel {
       // 넣은 것을 골라 둔다: 지름과 개수를 바로 고친다
       if (done?.ops.length) this.sel = set.mine?.bars.at(-1)?.id ?? '';
       return this.after(set, done, done ? null : undefined, uiText('철근을 더했습니다. 지름과 개수를 넣으십시오.'));
+    }
+    if (what === 'MANY') {
+      if (!(await putBars(ctx, set)) || this.set !== set) return;
+      this.render();
+      return this.tell(uiText('모은 표를 넣었습니다. 다른 도면을 고치면 다시 세어 새로 넣으십시오.'));
     }
     const o = this.chosen(set);
     if (what === 'SHEET') {
@@ -397,8 +403,9 @@ class RebarPanel {
     const none = (): HTMLElement => h('details', { hidden: true });
     const { viewOnly } = this.app;
     const units = INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', '모름'], ...[4, 5, 6, 1, 2].map((u) => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr] as const)], String(set.unitSet), (v) => (set.setUnit(Number(v)), this.render())))];
-    if (!g) return this.forms.replaceChildren(...(viewOnly || !units.length ? [] : [none(), box(1, true, '부재와 세는 법', ...units)]));
-    if (viewOnly) return this.forms.replaceChildren(none(), none(), none(), this.cuts(set, g, box));
+    const many = box(4, false, '여러 도면', ...barBox(this.app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render()));
+    if (!g) return this.forms.replaceChildren(none(), viewOnly || !units.length ? none() : box(1, true, '부재와 세는 법', ...units), none(), none(), many);
+    if (viewOnly) return this.forms.replaceChildren(none(), none(), none(), this.cuts(set, g, box), many);
     const { opts } = g;
     const { id } = g;
     const put = (f: (o: Opts) => void): void => this.to((s) => ((x) => x && f(x.opts))(s.groups.find((x) => x.id === id)));
@@ -423,7 +430,7 @@ class RebarPanel {
         this.field(uiFill('{0} 단위 무게(kg/m)', n), this.number(v.unit, (x) => every(v, (y) => void (y.unit = x)), { least: 0.001, empty: String(unitOf(v.grade, v.d)) })),
       ]),
     );
-    this.forms.replaceChildren(this.one(set, box), rule, sizes, this.cuts(set, g, box));
+    this.forms.replaceChildren(this.one(set, box), rule, sizes, this.cuts(set, g, box), many);
   }
   /** 고른 철근의 값 */
   private one(set: Rebar, box: (i: number, on: boolean, title: string, ...kids: HTMLElement[]) => HTMLElement): HTMLElement {
@@ -435,6 +442,7 @@ class RebarPanel {
     const sizes = [...new Set([...(v.grade === '\u03c6' ? [6, 9, 12, 13, 16, 19, 22, 25] : SIZES), v.d])].sort((a, b) => a - b);
     return box(0, true, '고른 철근',
       h('p', {}, own(said)),
+      ...(v.of > 1 ? [h('p', { class: 'dim' }, own(uiFill(v.full ? '한 글에 적힌 {0}가지 가운데 {1}째입니다. 저마다 적힌 간격으로 셌습니다.' : '번갈아 놓이는 {0}가지 가운데 {1}째입니다. 저마다 적힌 간격의 {0}배로 놓입니다.', String(v.of), String(v.turn + 1))))] : []),
       ...(o.written === null ? [] : [h('p', { class: 'bad' }, own(uiFill('글에는 L={0} mm로 적혀 있습니다.', String(o.written))))]),
       h('div', { class: 'rq-row' }, this.button('철근의 선 고르기', () => this.run('LINE'), !o.shape), ...(v.gap === null ? [] : [this.button('범위의 선 · 치수 고르기', () => this.run('SPAN'), !o.ranges.length), this.button('범위를 두 점으로', () => this.run('GAUGE'))]), this.button('이 철근 빼기', () => this.run('DROP'))),
       this.field('철근 번호', this.text(v.name, (x) => (x && x.length <= 60 ? (put((y) => void (y.name = x)), null) : uiText('비었거나 너무 긴 이름입니다. 앞의 이름으로 두었습니다.')))),
@@ -444,6 +452,7 @@ class RebarPanel {
         ? [this.field('철근 개수(한 겹)', this.number(v.n, (x) => put((y) => void (y.n = x!)), { least: 1, whole: true }))]
         : [
             this.field('간격(mm)', this.number(v.gap, (x) => put((y) => void (y.gap = x!)), { least: 10 })),
+            ...(v.of > 1 ? [this.field('한 글에 적힌 지름들', this.select([['turn', '번갈아 놓임'], ['full', '저마다 적힌 간격으로']], v.full ? 'full' : 'turn', (x) => this.to((s) => ((y) => y && s.mates(s.groups.find((g) => g.bars.includes(y))!, y).forEach((z) => (z.v.full = x === 'full')))(this.find(s, id)))))] : []),
             this.field('한 자리의 가닥', this.number(v.each, (x) => put((y) => void (y.each = x!)), { least: 1, whole: true })),
             this.field('끝을 세는 법', this.select(Object.entries(ENDS), v.ends, (x) => put((y) => void (y.ends = x as Ends)))),
             this.field('넣은 범위(mm, +로 이음)', this.text(v.ranges.join(' + '), (x) => {
