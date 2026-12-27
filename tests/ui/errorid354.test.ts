@@ -263,6 +263,8 @@ const SITES: Record<string, number> = {
   'app/sewer-ui.ts': 3,
   // 813차: 철근의 수와 이름과 범위 — 위와 같다
   'app/rebar-ui.ts': 2,
+  // 815차: 층고와 피복과 배수의 수 — 위와 같다
+  'app/frame-ui.ts': 1,
   // 809차: 같은 층의 수 — 1 ~ 99가 아니면 앞의 값으로 되돌리고 창의 알림 글로 말한다
   'app/checkcross-ui.ts': 1,
   // 805차: 지반의 수 — 틀린 값이면 앞의 값으로 되돌리고 판의 상태 글로 말한다
@@ -296,7 +298,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(90);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(91);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

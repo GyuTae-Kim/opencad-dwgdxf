@@ -85,6 +85,15 @@ describe('지반', () => {
     expect(three.map((o) => o.by).sort((a, b) => a! - b!)).toEqual([0, 0, 100]);
     // 옹벽 아래의 높이가 정말 0인 땅은 적지 않은 것이 아니다(807차)
     expect(buildGround(shots(grid(6, 10, (x) => (x > 30 ? 3 : 0))), [])!.odd).toEqual([]);
+    // 땅의 귀와 그 옆이 함께 소수점을 빠뜨렸으면 귀의 점은 성한 이웃이 하나뿐이다: 전에는 아무 말이 없었다(815차)
+    const nook = grid(4, 20, (x, y) => 28.3 + x / 50 + y / 100).map(([x, y, z], i): Z => [i === 6 ? 26 : x, i === 6 ? 26 : y, z]);
+    expect(buildGround(shots(nook.map((p, i): Z => (i === 0 || i === 1 ? [p[0], p[1], Math.round(p[2] * 100)] : p))), [])!.odd.map((o) => [o.src, o.by]).sort()).toEqual([['p0', 100], ['p1', 100]]);
+    // 옹벽 아래가 0을 지나는 데의 점: 곁의 아래쪽 점들도 0 곁이다(815차)
+    const foot: Z[] = [[-25.7, 12.8, -0.03], [-21.1, 4.3, 0.12], [-1.4, 0.8, 0.02], [-8.2, 18.6, -0.17], [8.1, -2.6, 2.79], [3.6, 19, 2.62], [22.2, -3.7, 2.24]];
+    expect(buildGround(shots(foot), [ridge([0, 0, 0], [0, 18.2, -0.28]), ridge([0.05, 0, 3], [0.05, 18.2, 2.72])])!.odd).toEqual([]);
+    // 평평한 둑의 한쪽 비탈에 점이 다섯뿐인 땅: 가장 낮은 것이 걸린 뒤 옆의 것이 차례로 걸렸다(815차)
+    const bank = [...Array.from({ length: 36 }, (_, i): Z => [(i % 6) * 10 + 9, Math.floor(i / 6) * 10, 34 + 0.01 * (i % 6)]), ...Array.from({ length: 5 }, (_, j): Z => [0, j * 12.5, 27 + 0.3 * ((j * 2) % 3)])];
+    expect(buildGround(shots(bank), [])!.odd).toEqual([]);
     // ㄴ자로 잰 땅: 빈 귀는 30 m 변의 세모로 덮인다
     const el = grid(6, 10, () => 1).filter(([x, y]) => x <= 20 || y <= 20);
     const whole = (t: number): number => Math.round(buildGround(shots(el), [], t)!.faces.reduce((n, f) => n + area(f.ring), 0));
