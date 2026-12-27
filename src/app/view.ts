@@ -102,6 +102,8 @@ export interface OverlayState {
   symbols: ((q: QuickPaint) => void) | null;
   /** 주차 구획(810차 — parking-ui.ts) */
   parking: ((q: QuickPaint) => void) | null;
+  /** 관로 종단도(812차 — sewer-ui.ts) */
+  sewer: ((q: QuickPaint) => void) | null;
   /** 계단(811차 — stairs-ui.ts) */
   stairs: ((q: QuickPaint) => void) | null;
   /** 지반의 삼각망과 등고선, 깎는 데와 쌓는 데(805차 — terrain-ui.ts). 판이 열린 동안 남는다 */
@@ -1632,7 +1634,7 @@ export class CadView {
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
     // 판들이 남긴 그림. 뒤의 것이 위에 놓인다
-    const drawn = [o.ground, o.rooms, o.plan, o.points, o.runs, o.symbols, o.parking, o.stairs, o.changes, o.quick];
+    const drawn = [o.ground, o.rooms, o.plan, o.points, o.runs, o.symbols, o.parking, o.stairs, o.sewer, o.changes, o.quick];
     if (drawn.some(Boolean)) {
       const ar = this.area();
       const over = covers();
@@ -2331,6 +2333,7 @@ export function emptyOverlay(): OverlayState {
     symbols: null,
     parking: null,
     stairs: null,
+    sewer: null,
     ground: null,
     changes: null,
     hit: null,

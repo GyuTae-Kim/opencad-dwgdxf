@@ -1697,12 +1697,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 관로 종단도(SEWER), 원을 따라 가장 많이 놓는 주차 구획, 층마다 층고가 다른 계단실의 단면, 앞 구간만 센 계단을 모른다고 하기(812차 — 리드가 정함):
+  셈은 `src/edit/sewer/`: 맨홀과 구간과 흐르는 쪽은 `net.ts`(`netOf` · `flowOf` · `crossings`), 관 바닥과 흙덮기와 파는 흙은 `levels.ts`(`levelsOf` · `passes`), 종단도의 그림은 `chart.ts`(`chartOf`), 적힌 글은 `words.ts`(`readSpan` · `readLevels`), 도면에 적는 값은 `mark.ts`(`OPENCAD_SEWER`. 새 값은 목록의 끝에). 모두 m로 셈하고 관의 지름과 두께만 mm임.
+  도면에서 읽고 어느 맨홀인지 알아보는 것은 `src/app/sewer.ts`(`Sewer`: `assemble` · `finish` · `written`), 도면에 그리고 맞추는 것은 `sewer-draw.ts`(`SewerDraw`: `plan`이 바꿀 것을 모두 지어 견주고 `apply` · `move` · `outlet`이 한 번에 넣음. 바꿀 것이 없으면 도면과 맞는 것임), 판은 `sewer-ui.ts`. 관로의 자리는 도면의 선이고 값은 맨홀의 동그라미에 적힌 것이 정본임. 앱이 넣은 것은 지반(`terrain-read.ts`)과 배관 수량(`runqty.ts`)이 읽지 않게 뺌.
+  계단의 층마다의 층고는 `StairSpec.rises`와 `tiersOf`(`edit/stair/shape.ts`). 굽은 줄에 걸리는 자리는 `shutBy`(`edit/parking/bend.ts`)가 식으로 냄.
+  되풀이는 `tests/sewer812.test.ts` · `tests/app/sewer812.test.ts` · `tests/stair811.test.ts` · `tests/parking811.test.ts`가 막음.
+  남은 것(다음 후보): 돌음계단과 세 구간이 도는 계단, 긴 곧은 관에 넣은 간격마다 맨홀 넣기, 이을 관의 바닥에 맞춰 거꾸로 셈하기, 여러 도면의 관로 구간 표를 하나로, 줄마다 간격을 달리해 더 놓기, 모양이 다른 블록을 놓을 자리를 사람이 고르기, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 굽은 벽의 끝을 벽의 가운데나 축으로 재기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 계단 그리기와 세기(STAIR), 굽은 선을 따라 놓는 주차 구획, 여러 도면의 주차 대수, 워커 둘이 나눠 읽는 여러 도면 점검(811차 — 리드가 정함):
   셈은 `src/edit/stair/`: 단과 구간과 참의 자리, 옆에서 본 윗면과 아랫면, 머리 위, 자리에 드는 꼴은 `shape.ts`(`stairOf` · `laneOf` · `headroom` · `fitsIn`), 그림은 `plan.ts`(`planOf`)와 `section.ts`(`sectionOf` — 둘 다 `Picture`를 냄), 그려진 계단은 `find.ts`(`findStairs`), 블록에 적는 값은 `mark.ts`(`OPENCAD_STAIR`. 새 값은 목록의 끝에). 모두 mm로 셈함.
   도면에 넣고 함께 고치는 것은 `src/app/stairs.ts`(`Stairs`: `put` · `change` · `texts`), 판은 `stairs-ui.ts`(꼴은 `runqty-ui.ts`의 `RUN_STYLE`). 화면의 그림은 `view.overlay.stairs`. 넣은 계단의 값은 도면에 적힌 것이 정본임: 칸을 고치면 명령으로 바꿈. 평면의 규칙을 바꾸면 `find.ts`가 도로 읽는지 함께 볼 것.
   굽은 줄은 `src/edit/parking/bend.ts`(`alongArc` · `seated` · `rowFrom`), 여러 도면을 읽는 차례는 `src/app/manyfiles.ts`(`ManyFiles` — 배관 · 기호 · 주차가 이어받음)와 칸 `manyfiles-ui.ts`, 주차의 표는 `parkset.ts`. 점검의 둘째 워커는 `CheckSet`의 마지막 인자이고 `each`의 `pair`로 읽을 때만 씀.
   되풀이는 `tests/stair811.test.ts` · `tests/app/stair811.test.ts` · `tests/parking811.test.ts` · `tests/checkset793.test.ts`가 막음.
-  남은 것(다음 후보): 돌음계단과 세 구간이 도는 계단, 층마다 층고가 다른 계단실의 단면, 굽은 줄의 시작을 옮겨 가장 많이 놓기, 줄마다 간격을 달리해 더 놓기, 모양이 다른 블록을 놓을 자리를 사람이 고르기, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 굽은 벽의 끝을 벽의 가운데나 축으로 재기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
+  남은 것(812차 덧말: 층마다 층고가 다른 계단실 · 굽은 줄의 시작은 풀림): 돌음계단과 세 구간이 도는 계단, 층마다 층고가 다른 계단실의 단면, 굽은 줄의 시작을 옮겨 가장 많이 놓기, 줄마다 간격을 달리해 더 놓기, 모양이 다른 블록을 놓을 자리를 사람이 고르기, 가림막에 가린 기호, 참조 비교와 블록의 정의 안에서 그리기 차례만 바뀐 것, 굽은 벽의 끝을 벽의 가운데나 축으로 재기, 계획면을 여럿으로 · 기운 바닥의 비탈, 굽은 중심선의 평균 단면법 보정, 수량표를 다른 컴퓨터에서도 알아보기, 지리 좌표계의 변환, 실제 도면으로 견주기.
 - [x] 주차 구획 넣기와 세기(PARKING), 이어진 치수의 합, 선이 없는 표와 다중 삽입의 부호, 글만 다른 기호를 속성으로, 배관 수량이 빠뜨리던 도면층(810차 — 리드가 정함):
   셈은 `src/edit/parking/`: 구획의 꼴과 한 줄에 앉히기는 `row.ts`(`shapeOf` · `pack` · `hitSpan`), 선을 따라 놓기와 자리 채우기는 `fill.ts`(`alongLine` · `fillArea`. 옮겨 볼 시작은 `Plate.starts`, 벽에 붙이기는 `settled`), 그려진 구획은 `find.ts`(`findStalls`), 차로 · 기둥 사이 · 도는 길은 `check.ts`(`Lot` · `driveAlong`), 블록에 적는 줄의 자료는 `mark.ts`(`OPENCAD_PARKING`). 모두 mm로 셈하고, 큰 좌표는 `Parking`이 가까운 원점으로 옮겨 줌.
   고르고 놓고 번호를 매기고 모으기는 `src/app/parking.ts`(`Parking`: `along` · `fill` · `commit` · `renumber` · `relay`), 판은 `parking-ui.ts`(꼴은 `runqty-ui.ts`의 `RUN_STYLE`). 화면의 그림은 `view.overlay.parking`. 놓는 규칙을 바꾸면 `fill.ts`의 두 길(선을 따라 · 자리에)과 `relay`가 같은 답을 내는지 함께 볼 것.

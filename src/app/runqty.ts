@@ -7,7 +7,7 @@
  *  - 짐작한 굵기의 길이와, 굵기를 모르는 길이를 따로 적는다. 세지 않은 도면층도 말한다
  *  - 고르기는 파일마다 이 브라우저에 간직한다
  */
-import type { Vec2 } from '../core/model';
+import type { Entity, Vec2 } from '../core/model';
 import { MODEL_SPACE, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { layerColorText } from '../edit/layercmd';
@@ -18,6 +18,7 @@ import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { type Alike, type Shape, findAlike } from '../edit/runs/alike';
 import { type Edge, type Fit, type FitKind, type RunOpt, type RunRead, readRuns, sizedLayers } from '../edit/runs/net';
+import { kindOf } from '../edit/sewer/mark';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type LateThing, lateLists } from './drawnlate';
@@ -37,6 +38,8 @@ const ON = 300;
 /** 색의 열쇠(색 번호나 r,g,b)를 화면의 글로 */
 const toneText = (x: string): string => ((l) => layerColorText(l.length > 1 ? { aci: 7, rgb: (l[0]! << 16) | (l[1]! << 8) | l[2]! } : { aci: l[0]! }, uiText))(x.split(',').map(Number));
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
+/** 관로 종단도(812차)가 넣은 맨홀 · 번호 · 화살표 · 종단도는 관이 아니다. 관로의 선과 곁의 굵기는 읽는다 */
+const drawnSewer = (e: Entity): boolean => !!e.xdata && ((k) => !!k && k !== 'way' && k !== 'pipe')(kindOf(e));
 
 export interface Zone {
   name: string;
@@ -205,7 +208,7 @@ export class RunQty {
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
     this.legends = out.size;
     this.legend = (h) => out.has(h);
-    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE', true);
+    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || drawnSewer(e), true);
     this.placed = gather(st, picker, tops, { kinds: new Set(['block'] as const), inner: true }, (e) => out.has(e.handle));
     this.shapes = null;
     return this.count();

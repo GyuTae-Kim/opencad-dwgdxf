@@ -24,7 +24,7 @@ import { type FoundRun, type FoundStair, type Seg, findStairs } from '../edit/st
 import { STAIR_APP, type StairMark, type View, isStairMark, readStairMark, stairMark } from '../edit/stair/mark';
 import { type Gauge, type Pen, type Picture, type PlanKind, planOf } from '../edit/stair/plan';
 import { sectionOf } from '../edit/stair/section';
-import { FIRST_STAIR, FORMS, type Fault, type Head, type Stair, type StairSpec, faultsOf, headroom, paceOf, stairOf, treadsOf } from '../edit/stair/shape';
+import { FIRST_STAIR, FORMS, type Fault, type Head, type Stair, type StairSpec, faultsOf, headroom, heightOf, mixedRises, paceOf, stairOf, tiersOf, treadsOf } from '../edit/stair/shape';
 import { vpScale } from '../edit/viewtools/vpsync';
 import type { App, CommandContext } from './app';
 import { withStyleOverrides } from './dimcmds';
@@ -48,6 +48,8 @@ export interface StairCfg {
   spec: StairSpec;
   /** 넣을 평면의 층 */
   kind: PlanKind;
+  /** 가운데층이면 아래에서 몇째 오르는 층인지(1부터 — 층고가 층마다 다를 때) */
+  level: number;
   dims: boolean;
   /** 글자 높이(mm). 0이면 도면에서 정한다 */
   tall: number;
@@ -79,11 +81,12 @@ export interface Drawn extends FoundStair {
 }
 const num = (v: unknown, or: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : or);
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const NUMBERS = Object.keys(FIRST_STAIR).filter((k) => k !== 'form' && k !== 'hand' && k !== 'cutRun') as (keyof StairSpec)[];
+const NUMBERS = Object.keys(FIRST_STAIR).filter((k) => k !== 'form' && k !== 'hand' && k !== 'cutRun' && k !== 'rises') as (keyof StairSpec)[];
 
 /** 간직한 값을 꼴에 맞게 */
 function specFrom(v: Record<string, unknown>): StairSpec {
-  const spec = { ...FIRST_STAIR, ...Object.fromEntries(NUMBERS.map((k) => [k, num(v[k], FIRST_STAIR[k] as number)])), form: FORMS.find((f) => f === v.form) ?? FIRST_STAIR.form, hand: v.hand === -1 ? -1 : 1, cutRun: v.cutRun === 2 ? 2 : 1 } as StairSpec;
+  const spec = { ...FIRST_STAIR, ...Object.fromEntries(NUMBERS.map((k) => [k, num(v[k], FIRST_STAIR[k] as number)])), form: FORMS.find((f) => f === v.form) ?? FIRST_STAIR.form, hand: v.hand === -1 ? -1 : 1, cutRun: v.cutRun === 2 ? 2 : 1, rises: Array.isArray(v.rises) && v.rises.every((x) => typeof x === 'number' && x > 0 && Number.isFinite(x)) ? v.rises : [] } as StairSpec;
+  if (spec.rises.length) spec.floors = spec.rises.length;
   return spec.rise > 0 && spec.width > 0 && spec.maxRiser > 0 && spec.minTread > 0 && spec.waist > 0 && spec.slab > 0 && spec.landing > 0 && spec.floors >= 1 ? spec : { ...FIRST_STAIR };
 }
 /** 글과 그림을 거꾸로 서지 않게 */
@@ -123,7 +126,7 @@ export class Stairs {
     readonly st: DocState,
   ) {
     const v = obj(fileGet(KEY, st));
-    this.cfg = { spec: specFrom(obj(v.spec)), kind: (['low', 'mid', 'top'] as const).find((k) => k === v.kind) ?? 'low', dims: v.dims !== false, tall: num(v.tall, 0), layer: typeof v.layer === 'string' ? v.layer : '', mm: num(v.mm, 0) };
+    this.cfg = { spec: specFrom(obj(v.spec)), kind: (['low', 'mid', 'top'] as const).find((k) => k === v.kind) ?? 'low', level: Math.max(1, Math.floor(num(v.level, 1))), dims: v.dims !== false, tall: num(v.tall, 0), layer: typeof v.layer === 'string' ? v.layer : '', mm: num(v.mm, 0) };
   }
   get late(): boolean {
     return this.gen !== this.st.gen;
@@ -230,10 +233,10 @@ export class Stairs {
 
   // --- 그리기 ---------------------------------------------------------------------------
 
-  picture(spec: StairSpec, view: View, tall: number, dims: boolean): { pic: Picture; from: Vec2 } {
+  picture(spec: StairSpec, view: View, tall: number, dims: boolean, level = 1): { pic: Picture; from: Vec2 } {
     const s = stairOf(spec);
     // 평면은 첫 코끝의 바깥 구석, 단면은 첫 챌판이 바닥에 닿는 자리를 찍은 데에
-    return view === 'cut' ? { pic: sectionOf(s, tall, dims), from: { x: 0, y: 0 } } : { pic: planOf(s, view as PlanKind, tall, dims), from: { x: -spec.nosing, y: 0 } };
+    return view === 'cut' ? { pic: sectionOf(s, tall, dims), from: { x: 0, y: 0 } } : { pic: planOf(s, view as PlanKind, tall, dims, level), from: { x: -spec.nosing, y: 0 } };
   }
   /** 넣을 때의 말(도면 글꼴로 그릴 수 있는 것) */
   private words = (): Promise<Word> => sheetWord(this.app, (w) => void (WORDS.forEach(w), this.texts(w)));
@@ -320,7 +323,8 @@ export class Stairs {
     const id = was?.id ?? newUid();
     const name = was?.name ?? freeName(this.own.map((o) => o.name));
     const [tall, dims] = [was?.views[0]?.m.tall ?? this.tall(), cfg.dims];
-    const like = was?.views.find((v) => isStairMark(v.e) && v.m.view === view && v.m.dims === dims && Math.abs(Math.sin(v.m.turn - turn)) < 1e-9 && Math.cos(v.m.turn - turn) > 0 && v.e.type === 'INSERT' && Math.abs(v.e.rotation) < 1e-9);
+    const level = view === 'mid' && mixedRises(spec) ? Math.min(spec.floors - 1, cfg.level) : 1;
+    const like = was?.views.find((v) => isStairMark(v.e) && v.m.view === view && (v.m.level ?? 1) === level && v.m.dims === dims && Math.abs(Math.sin(v.m.turn - turn)) < 1e-9 && Math.cos(v.m.turn - turn) > 0 && v.e.type === 'INSERT' && Math.abs(v.e.rotation) < 1e-9);
     const ops: EditOp[] = [...missingAppOps(doc, [STAIR_APP], () => session.newHandle())];
     let block = like ? (like.e as InsertEntity).block : '';
     let sum = like?.m.sum ?? 0;
@@ -328,11 +332,11 @@ export class Stairs {
       let n = 1;
       const free = (x: string): boolean => !doc.blocks.has(tableKey(x)) && !doc.blockRecords.has(tableKey(x));
       while (!free((block = `STAIR_${n}_${NAMES[view]}`))) n++;
-      const made = this.define(block, null, spec, view, turn, 0, tall, dims, word);
+      const made = this.define(block, null, spec, view, turn, 0, tall, dims, word, new Set(), level);
       ops.push(...made.ops);
       sum = made.sum;
     }
-    const mark: StairMark = { id, name, view, spec, turn, tall, dims, sum };
+    const mark: StairMark = { id, name, view, spec, turn, tall, dims, sum, ...(level > 1 ? { level } : {}) };
     const handle = session.newHandle();
     const props = currentProps(app);
     ops.push({ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), ...props, layer: this.layer(), type: 'INSERT', handle, owner: doc.blocks.get(MODEL_SPACE)!.recordHandle, block, insert: { ...at, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 0, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [], xdata: [stairMark(mark)] } as InsertEntity });
@@ -343,10 +347,10 @@ export class Stairs {
     return true;
   }
   /** 블록의 정의를 만들거나 바꾸는 일 */
-  private define(name: string, before: BlockDef | null, spec: StairSpec, view: View, turn: number, spin: number, tall: number, dims: boolean, word: Word, names = new Set<string>()): { ops: EditOp[]; sum: number } {
+  private define(name: string, before: BlockDef | null, spec: StairSpec, view: View, turn: number, spin: number, tall: number, dims: boolean, word: Word, names = new Set<string>(), level = 1): { ops: EditOp[]; sum: number } {
     const { doc, session } = this.st;
     const recordHandle = before?.recordHandle ?? session.newHandle();
-    const { pic, from } = this.picture(spec, view, tall, dims);
+    const { pic, from } = this.picture(spec, view, tall, dims, level);
     const { list, ops } = this.entities(pic, from, turn, spin, tall, recordHandle, word, this.note(spec, view, word), before, names);
     const key = tableKey(name);
     const def: BlockDef = before ? { ...before, entities: list } : { name, handle: session.newHandle(), recordHandle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, layer: '0', entities: list, endHandle: session.newHandle() };
@@ -395,7 +399,7 @@ export class Stairs {
         // 블록 안을 사람이 고쳤으면 그대로 둔다. 파일로 오가며 흔들린 끝자리는 같은 것이다
         if (!def || (!more.force && Math.abs(by - m.sum) > 1e-6 * (1 + Math.abs(by)))) made.set(key, (sum = null));
         else {
-          const got = this.define(def.name, def, spec, m.view, m.turn, e.rotation, tall, m.dims, word, names);
+          const got = this.define(def.name, def, spec, m.view, m.turn, e.rotation, tall, m.dims, word, names, m.level);
           ops.push(...got.ops);
           made.set(key, (sum = got.sum));
         }
@@ -417,25 +421,35 @@ export class Stairs {
   /** 단의 표: 구간마다 한 줄. 첫 줄이 제목, 둘째 줄이 머리글 */
   texts(word: Word, spec = this.spec, name = this.mine?.name ?? ''): string[][] {
     const s = stairOf(spec);
+    const tiers = tiersOf(s);
+    // 층고가 모두 같으면 한 층만 적는다
+    const mixed = mixedRises(spec);
+    const shown = mixed ? tiers : tiers.slice(0, 1);
     const x = (n: number, v: number): string => `${n} \u00d7 ${short(v)}`;
-    const at = (n: number): string => short(n * s.h);
     const rows: string[][] = [];
-    s.runs.forEach((r, i) => {
-      if (i) rows.push([word('참'), '', '', short(s.cross), at(r.below)]);
-      rows.push([s.runs.length > 1 ? `${word('구간')} ${i + 1}` : word('구간'), x(r.n, s.h), x(r.n - 1, s.g), short(r.long), at(r.below + r.n)]);
-    });
-    const long = s.runs.reduce((n, r) => n + r.long, 0) + (s.runs.length > 1 ? s.cross : 0);
+    for (const [k, { stair: t, z }] of shown.entries()) {
+      const at = (n: number): string => short(z + n * t.h);
+      const on = mixed ? `${word('층')} ${k + 1} \u00b7 ` : '';
+      t.runs.forEach((r, i) => {
+        if (i) rows.push([`${on}${word('참')}`, '', '', short(t.cross), at(r.below)]);
+        rows.push([`${on}${word('구간')}${t.runs.length > 1 ? ` ${i + 1}` : ''}`, x(r.n, t.h), x(r.n - 1, t.g), short(r.long), at(r.below + r.n)]);
+      });
+    }
+    const sum = (f: (t: Stair) => number): number => shown.reduce((n, { stair }) => n + f(stair), 0);
+    const long = sum((t) => t.runs.reduce((n, r) => n + r.long, 0) + (t.runs.length > 1 ? t.cross : 0));
     const head = headroom(s);
     const cols = 5;
     const more = (label: string, value: string): string[] => [word(label), value, ...Array.from({ length: cols - 2 }, () => '')];
+    /** 층마다 다르면 층의 차례로 잇는다 */
+    const each = (f: (t: Stair) => string): string => [...new Set(shown.map((t) => f(t.stair)))].length > 1 ? shown.map((t) => f(t.stair)).join(' / ') : f(s);
     return [
       [[word('계단의 단'), name].filter(Boolean).join(' '), ...Array.from({ length: cols - 1 }, () => '')],
       [word('구간'), word('챌판'), word('디딤판'), word('길이(mm)'), word('바닥에서(mm)')],
       ...rows,
-      [word('합계'), String(s.n), String(treadsOf(s)), short(long), short(spec.rise)],
+      [word('합계'), String(sum((t) => t.n)), String(sum(treadsOf)), short(long), short(mixed ? heightOf(s) : spec.rise)],
       more('폭(mm)', short(spec.width)),
-      more('걸음 2 × 챌판 + 디딤판', short(paceOf(s))),
-      more('기운 각', `${fixed((s.slope * 180) / Math.PI, 1)}\u00b0`),
+      more('걸음 2 × 챌판 + 디딤판', each((t) => short(paceOf(t)))),
+      more('기운 각', each((t) => `${fixed((t.slope * 180) / Math.PI, 1)}\u00b0`)),
       ...(head ? [more('머리 위(mm)', short(head.d))] : []),
     ];
   }
@@ -460,13 +474,13 @@ export class Stairs {
 }
 const PENS: Record<Pen, number> = { edge: -1, cut: 50, thin: 18, rail: 18, path: 18 };
 const NAMES: Record<PlanKind | 'cut', string> = { low: 'PLAN_LOW', mid: 'PLAN_MID', top: 'PLAN_TOP', cut: 'SECTION' };
-const WORDS = ['머리 위', '참에서 펼친 단면'];
+const WORDS = ['머리 위', '참에서 펼친 단면', '층', '참'];
 const marked = (e: Entity, m: StairMark): Entity => {
   const after = { ...e, xdata: [...(e.xdata ?? []).filter((x) => x.app !== STAIR_APP), stairMark(m)] } as Entity;
   delete (after as { dwgRaw?: unknown }).dwgRaw;
   return after;
 };
-const sameSpec = (a: StairSpec, b: StairSpec): boolean => (Object.keys(a) as (keyof StairSpec)[]).every((k) => a[k] === b[k] || (typeof a[k] === 'number' && Math.abs((a[k] as number) - (b[k] as number)) < 1e-6));
+const sameSpec = (a: StairSpec, b: StairSpec): boolean => (Object.keys(a) as (keyof StairSpec)[]).every((k) => a[k] === b[k] || (k === 'rises' && a.rises.length === b.rises.length && a.rises.every((v, i) => Math.abs(v - b.rises[i]!) < 1e-6)) || (typeof a[k] === 'number' && Math.abs((a[k] as number) - (b[k] as number)) < 1e-6));
 function freeName(taken: readonly string[]): string {
   for (let n = 1; ; n++) if (!taken.includes(uiFill('계단 {0}', String(n)))) return uiFill('계단 {0}', String(n));
 }

@@ -2,10 +2,11 @@
  * 계단의 평면(STAIR — 811차). 첫 챌판의 앞면을 x = 0으로 한 mm 좌표의 그림. 규칙은 모두 정한 것이고, 자르는 데는 AutoCAD Architecture의 도움말(계단의 시작에서 잰 높이에 가장 가까운 디딤판의 가운데)을 따랐다
  *  - 층마다 다르다. 맨 아래층은 자른 선까지만, 가운데층은 자른 선 너머에 아래층에서 올라온 단이, 맨 위층은 자른 선 없이 내려가는 단이 모두 보인다
  *  - 단의 선은 코끝의 선이다. 챌판마다 하나씩이고, 마지막 것은 참이나 바닥의 가장자리다: 선의 수가 챌판의 수다
+ *  - 층고가 층마다 다르면(812차) 자른 선까지는 이 층의 계단이고 그 너머는 아래층의 계단이다. 디딤판의 너비가 같고 참이 한 줄에 놓여 단의 선이 이어진다
  *  - 화살표는 걷는 쪽으로. 글에는 층 하나를 오르내리는 챌판의 수를 적는다(UP 18R)
  */
 import type { Vec2 } from '../../core/model';
-import { type Run, type Stair, coverOf, onRun } from './shape';
+import { type Run, type Stair, coverOf, onRun, tiersOf } from './shape';
 
 export type PlanKind = 'low' | 'mid' | 'top';
 /** 선의 쓰임: 보이는 가장자리 · 단면으로 잘린 것 · 가는 선 · 난간 · 걷는 선 */
@@ -77,12 +78,28 @@ function walk(s: Stair): { pts: Vec2[]; runs: { from: number; to: number }[] } {
   return { pts, runs: [{ from: 0, to: 1 }, ...(b ? [{ from: pts.length - 2, to: pts.length - 1 }] : [])] };
 }
 
+/** 그 평면에 드는 계단들: 이 층에서 오르는 것과, 아래층에서 올라온 것. level = 가운데층이 아래에서 몇째 오르는 층인지(1부터) */
+function pairOf(whole: Stair, kind: PlanKind, level: number): { s: Stair; below: Stair } {
+  const tiers = tiersOf(whole);
+  const at = kind === 'low' ? 0 : kind === 'top' ? tiers.length - 1 : Math.min(tiers.length - 1, Math.max(1, Math.floor(level)));
+  const s = tiers[at]!.stair;
+  const below = kind === 'mid' ? (tiers[at - 1] ?? tiers[at]!).stair : s;
+  return { s, below };
+}
+
 /** th = 글자 높이(mm). dims가 거짓이면 치수를 빼고 */
-export function planOf(s: Stair, kind: PlanKind, th: number, dims = true): Picture {
+export function planOf(whole: Stair, kind: PlanKind, th: number, dims = true, level = 1): Picture {
+  const { s: own, below } = pairOf(whole, kind, level);
+  const tornIn = kind === 'mid' ? cutOf(own) : null;
+  // 자른 선 너머는 아래층의 단이다: 자른 구간의 끝이나 그다음 구간의 수가 다르다. 단의 선은 참의 가장자리에서 같은 사이로 놓여 겹친다
+  const other = tornIn && below !== own ? below : null;
+  const s = other ? { ...own, runs: own.runs.map((r, i) => (i || own.runs.length === 1 ? { ...r, n: other.runs[i]!.n, long: other.runs[i]!.long } : r)) } : own;
+  /** 자른 첫 구간의 너머에서 아래층의 첫 단이 시작하는 자리 */
+  const lower = other && tornIn!.run === 0 && own.runs.length > 1 ? own.runs[0]!.long - other.runs[0]!.long - own.spec.nosing : -Infinity;
   const { spec, runs, g } = s;
   const { width: w, nosing, form, hand } = spec;
   const out: Picture = { lines: [], paths: [], words: [], dims: [] };
-  const cut = kind === 'top' ? null : cutOf(s);
+  const cut = kind === 'top' ? null : cutOf(own);
   const torn = cut && tear(s, cut.u);
   const cover = kind === 'top' ? coverOf(s) : -Infinity;
   /** 이 층에 보이는 구간: 맨 아래층은 자른 데까지 */
@@ -96,7 +113,9 @@ export function planOf(s: Stair, kind: PlanKind, th: number, dims = true): Pictu
     for (let i = 0; i < r.n; i++) {
       const u = i * g - nosing;
       if (u < from - 1e-6) continue;
-      for (const [a, b] of ends ? keptAcross(ends, u, w) : [[0, w] as const]) line(r, [u, a], [u, b], 'edge');
+      // 자른 선 너머인데 아래층의 첫 단보다 앞이면 이 층의 토막만 남는다
+      const tears = ends ?? (!k && u < lower - 1e-6 ? torn : null);
+      for (const [a, b] of tears ? keptAcross(tears, u, w) : [[0, w] as const]) line(r, [u, a], [u, b], 'edge');
     }
     // 덮은 바닥의 가장자리
     const steps = (from + nosing) / g;
@@ -137,8 +156,8 @@ export function planOf(s: Stair, kind: PlanKind, th: number, dims = true): Pictu
     const d = away * (0.6 * th + 0.4 * th * text.length);
     out.words.push({ text, at: { x: p.x + r.u.x * d, y: p.y + r.u.y * d }, turn: Math.atan2(r.u.y, r.u.x) });
   };
-  if (kind !== 'top') words(`UP ${s.n}R`, first, runs[0]!, -1);
-  if (kind !== 'low') words(`DN ${s.n}R`, last, runs.at(-1)!, 1);
+  if (kind !== 'top') words(`UP ${own.n}R`, first, runs[0]!, -1);
+  if (kind !== 'low') words(`DN ${below.n}R`, last, runs.at(-1)!, 1);
 
   if (dims) {
     const row = 4 * th;
@@ -148,7 +167,7 @@ export function planOf(s: Stair, kind: PlanKind, th: number, dims = true): Pictu
       if (!(kind === 'low' && cut && k === cut.run)) gauge(r, [-nosing, 0], [end(r), 0], [0, -row], { n: r.n - 1, v: g });
     });
     const [a, b] = runs as [Run, Run | undefined];
-    const wide = 4.2 * th + 0.8 * th * `UP ${s.n}R`.length;
+    const wide = 4.2 * th + 0.8 * th * `UP ${own.n}R`.length;
     // 폭은 글의 바깥에. ㄷ자는 두 구간과 그 사이를 한 줄로 잇는다
     const you = form === 'you' && b && shown.length > 1 ? b : null;
     const far: [number, number] = [Math.min(-nosing, you ? onRun(you, end(you), 0).x : 0) - wide, 0];

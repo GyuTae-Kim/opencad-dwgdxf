@@ -6,7 +6,7 @@ import { findStairs } from '../src/edit/stair/find';
 import { readStairMark, stairMark } from '../src/edit/stair/mark';
 import { type Picture, type PlanKind, planOf } from '../src/edit/stair/plan';
 import { sectionOf } from '../src/edit/stair/section';
-import { FIRST_STAIR, type StairSpec, faultsOf, fitsIn, headroom, paceOf, stairOf, treadsOf } from '../src/edit/stair/shape';
+import { FIRST_STAIR, type StairSpec, faultsOf, fitsIn, headroom, heightOf, paceOf, stairOf, tiersOf, treadsOf } from '../src/edit/stair/shape';
 import { TextEngine } from '../src/text/layout';
 import { PlanDoc, ctx, planApp } from './plansheet';
 
@@ -74,6 +74,30 @@ it('그려진 계단의 단을 센다: 두 구간에 걸친 선도 세고, 타�
   expect(['UP 18R', 'DN 17', '18단', '단면 2', '단높이 170', 'R 500', 'UP'].map(saidRisers)).toEqual([18, 17, 18, 0, 0, 0, 0]);
 });
 
+it('자른 선 너머에 온전한 단이 하나뿐이거나 없으면 앞 구간만 셌다고 한다(812차)', () => {
+  const all = (p: Picture): { a: { x: number; y: number }; b: { x: number; y: number } }[] => [...p.lines, ...p.paths.flatMap((x) => x.pts.slice(1).map((b, i) => ({ a: x.pts[i]!, b })))];
+  const told = (to: Partial<StairSpec>, k: PlanKind): unknown[] => findStairs(all(planOf(of(to), k, 100))).map((f) => [f.n, f.part, f.front]);
+  // 9 + 8단을 1,800에서 자르면 참을 지나 둘째 구간의 첫 디딤판이다
+  expect((['you', 'two', 'ell'] as const).map((form) => told({ form, cutAt: 1800 }, 'low'))).toEqual([[[9, true, true]], [[9, true, true]], [[9, true, true]]]);
+  // 자른 선이 앞 구간에 있거나 없으면 전과 같다
+  expect([told({ form: 'you' }, 'mid'), told({ form: 'one' }, 'top')]).toEqual([[[17, false, false]], [[17, false, false]]]);
+});
+
+it('층마다 층고가 다르면 챌판을 층마다 셈해 참을 한 줄에 맞춰 잇고, 가운데층의 평면은 두 층의 단을 적는다(812차)', () => {
+  // 3,600은 스물(180), 3,000은 열일곱(176.5), 2,700은 열다섯(180)
+  const s = of({ rises: [3600, 3000, 2700], floors: 3, rail: 0 });
+  expect(tiersOf(s).map((t) => [t.stair.n, t.z, t.dx, t.stair.runs[0]!.n])).toEqual([[20, 0, 0, 10], [17, 3600, 260, 9], [15, 6600, 520, 8]]);
+  expect([heightOf(s), faultsOf(s), faultsOf(of({ rises: [3600, 3000], floors: 2, maxRiser: 180, minTread: 300 }))]).toEqual([9300, [], ['pace']]);
+  const sec = sectionOf(s, 100);
+  const ups = sec.dims.flatMap((d) => (Math.abs(d.turn) > 1 && !d.say ? [d.each ? `${d.each.n} ${Math.round(d.each.v * 10) / 10}` : Math.round(d.q.y - d.p.y)] : []));
+  expect(ups).toEqual(['10 180', '10 180', 3600, '9 176.5', '8 176.5', 3000, '8 180', '7 180', 2700, 9300]);
+  // 참의 윗면은 세 층 모두 첫 구간의 끝(9 × 260 = 2,340)에서 시작한다
+  const rings = sec.paths.map((p) => p.pts);
+  expect([1800, 3600 + (9 * 3000) / 17, 6600 + 8 * 180].map((y) => rings.some((r) => r.some((p) => Math.abs(p.x - 2340) < 1e-6 && Math.abs(p.y - y) < 1e-6)))).toEqual([true, true, true]);
+  expect([1, 2].map((k) => planOf(s, 'mid', 100, true, k).words.map((w) => w.text).join())).toEqual(['UP 17R,DN 20R', 'UP 15R,DN 17R']);
+  expect([planOf(s, 'low', 100).words[0]!.text, planOf(s, 'top', 100).words[0]!.text]).toEqual(['UP 20R', 'DN 15R']);
+});
+
 const drawing = (code = 4) => {
   const d = new PlanDoc();
   d.doc.header.set('$INSUNITS', code);
@@ -108,6 +132,11 @@ it('층고를 고치면 평면과 단면이 함께 바뀌고 한 번에 되돌�
   st.session.undo();
   q.load();
   expect([texts(), tall(), q.spec.rise]).toEqual([['UP 17R', 'DN 17R'], 3000, 3000]);
+  // 층마다의 층고를 넣으면 단면 하나와 표가 함께 바뀌고, 표지에 남는다(812차)
+  expect(await q.change({ rises: [3600, 3000], floors: 2 }, ctx())).toBe(2);
+  expect([tall(), texts(), readStairMark(of2('mid'))!.spec.rises, q.texts((w) => w).slice(-5)[0]]).toEqual([6600, ['UP 17R', 'DN 20R'], [3600, 3000], ['합계', '37', '33', '10980', '6600']]);
+  st.session.undo();
+  q.load();
   // 표지는 그대로 되읽힌다
   const m = readStairMark(of2('cut'))!;
   expect(readStairMark({ ...of2('cut'), xdata: [stairMark(m)] })).toEqual(m);

@@ -59,6 +59,30 @@ it('굽은 줄에서도 기둥을 비키고, 폭을 바꾸면 줄 전체를 호�
   expect([q.stalls.length, q.stalls[0]!.m!.bend]).toEqual([11, 30000]);
 });
 
+it('온 동그라미는 기둥 뒤에서 시작해 가장 많이 놓고, 기둥 사이에 꼭 드는 자리도 놓치지 않는다(812차)', () => {
+  const R = 20000;
+  /** 각 t(도)의 호 바로 밖에 선 기둥: 호를 따라 폭 w */
+  const post = (d: PlanDoc, t: number, w: number): unknown => ((a) => d.path(...([[300, -w / 2], [900, -w / 2], [900, w / 2], [300, w / 2], [300, -w / 2]] as const).map(([x, y]): [number, number] => [(R + x) * Math.cos(a) - y * Math.sin(a), (R + x) * Math.sin(a) + y * Math.cos(a)])))((t * Math.PI) / 180);
+  const ring = [{ x: R, y: 0 }, { x: R, y: 0, arc: { c: { x: 0, y: 0 }, sw: 2 * Math.PI } }];
+  // 구획 하나가 2·atan(1,250 / 20,000) = 7.153도: 빈 동그라미에 50개이고 2.4도(832 mm)가 남는다. 거기에 폭 300의 기둥이 들므로, 기둥 바로 뒤에서 시작하면 기둥이 있어도 50개다. 0도에서 시작하면 49개다
+  const one = (2 * Math.atan(1250 / R) * 180) / Math.PI;
+  const { q } = lot((d) => void (d.add({ type: 'CIRCLE', center: { x: 0, y: 0, z: 0 }, radius: R }), post(d, 10, 300)));
+  const got = q.along(ring, -1);
+  expect([Math.floor(360 / one), got.rows[0]!.list.length]).toEqual([50, 50]);
+  q.commit(got.rows, [], ctx());
+  // 시작을 옮긴 줄도 폭을 바꾸면 다시 놓이고, 바꿀 것이 없으면 그대로다
+  expect(q.relay((k) => k, true, true, ctx()).rows).toBe(0);
+  expect(q.relay((k) => ({ ...k, w: 2300 }), true, true, ctx())).toEqual({ rows: 1, before: 50, after: Math.floor(360 / ((2 * Math.atan(1150 / R) * 180) / Math.PI)) });
+  // 두 기둥 사이가 구획 둘보다 3 mm 넓은 열린 호: 10 mm씩 밀어 보면 지나친다
+  const tight = lot((d) => {
+    const half = (150 / (R + 300)) * (180 / Math.PI);
+    post(d, 20, 300);
+    post(d, 20 + 2 * half + 2 * one + (3 / R) * (180 / Math.PI), 300);
+  });
+  const arcs = tight.q.along(arc(R, 1.2), -1).rows[0]!.list.map((x) => ((x.x + 1250) / R) * (180 / Math.PI));
+  expect(arcs.filter((t) => t > 20 && t < 37).length).toBe(2);
+});
+
 it('여러 도면의 주차 대수를 층과 종류마다 모으고, 두 도면에 있는 층을 말한다', async () => {
   const { q, st, app } = lot();
   Object.assign(q.cfg, { kinds: [{ name: '일반', w: 2500, l: 5000, n: 0 }, { name: '장애인', w: 3300, l: 5000, n: 2 }] });
