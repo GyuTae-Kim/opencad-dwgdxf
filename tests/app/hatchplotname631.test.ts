@@ -73,6 +73,8 @@ async function flow(h: RealApp, cmd: string, answers: [prefix: string, answer: s
     const a = i >= 0 ? left.splice(i, 1)[0]![1] : p.startsWith('플롯을 진행') ? 'N' : '';
     h.app.submitInput(a);
     await settle();
+    // 진행하면 더 묻지 않는다 — 내는 코드를 불러오는 동안 물음 수를 쓰지 않고 끝나기를 기다린다
+    if (a === 'Y' && p.startsWith('플롯을 진행')) await vi.waitFor(() => expect(h.app.busyCommand).toBeNull(), { timeout: 20_000, interval: 5 });
   }
   expect(h.app.busyCommand).toBeNull();
 }
