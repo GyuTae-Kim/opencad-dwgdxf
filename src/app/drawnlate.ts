@@ -3,6 +3,7 @@
  * 옛 값이 나갔다. AutoCAD도 데이터 추출 표가 도면과 다르면 묻는다(도움말 「Data Extraction - Outdated Table Dialog Box」: 이 표 · 모두 갱신, 이 표 · 모두 건너뛰기). 여기서도 저절로 바꾸지 않고 묻는다. 무엇을 보는지는 정한 것이다
  *  - 점 번호와 좌표표는 도면에 적어 둔 표지로 안다. 평면 치수는 이 브라우저가 그 파일의 고르기를 기억할 때만(어느 벽을 어떻게 재기로 했는지 알아야 한다)
  *  - 지반의 등고선 · 단면도 · 토공량표(805차)는 표지에 넣을 때의 지문이 있다. 고르기를 이 브라우저가 기억할 때만 다시 셈해 견준다
+ *  - 관로의 글과 종단도와 표(812차)는 값이 모두 도면에 적혀 있어 어느 도면에서나 다시 셈해 견준다
  *  - 방 면적표와 도면층 물량표는 이 창에서 넣었거나 목록을 연 것만: 목록이 도면 파일에 없다
  *  - 아무것도 넣지 않은 도면은 객체를 한 번 훑고 끝난다
  */
@@ -11,6 +12,7 @@ import { isBasisMark } from '../edit/basis/mark';
 import { isGroundMark } from '../edit/ground/mark';
 import { isPlanMark } from '../edit/plandim/mark';
 import { isPointMark } from '../edit/points/mark';
+import { isSewerMark } from '../edit/sewer/mark';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { h } from './ui/dom';
@@ -28,7 +30,7 @@ export const lateLists = new Set<(app: App, st: DocState) => Promise<LateThing[]
 /** 도면과 맞지 않게 된 것들 */
 export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   const out: LateThing[] = [];
-  let [points, plans, basis, ground] = [false, false, false, false];
+  let [points, plans, basis, ground, sewer] = [false, false, false, false, false];
   for (const [k, b] of st.doc.blocks)
     if (/^\*(MODEL|PAPER)_SPACE/i.test(k))
       for (const e of b.entities) {
@@ -37,9 +39,10 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
         plans ||= k === MODEL_SPACE && isPlanMark(e);
         basis ||= isBasisMark(e);
         ground ||= isGroundMark(e);
+        sewer ||= k === MODEL_SPACE && isSewerMark(e);
       }
   // 배치만 본 도면이면 모형의 그림이 아직 없다
-  if (points || plans || ground) await app.ensureScene(st, MODEL_SPACE);
+  if (points || plans || ground || sewer) await app.ensureScene(st, MODEL_SPACE);
   if (points) {
     const { labels, tables } = (await import('./pointbook')).latePoints(st, app.pickerFor(st, MODEL_SPACE));
     const fix = async (ctx: CommandContext): Promise<unknown> => (await import('./pointset')).pointsOf(app, st).put(ctx, true);
@@ -51,6 +54,7 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
     if (n) out.push({ text: uiFill('벽과 맞지 않는 평면 치수 {0}개. PLANDIM으로 맞춥니다.', String(n)) });
   }
   if (ground) out.push(...(await (await import('./terrain-put')).lateGround(app, st)));
+  if (sewer) out.push(...(await (await import('./sewer-draw')).lateSewer(app, st)));
   if (basis && lateLists.size) out.push(...(await (await import('./basis')).lateBasis(app, st)));
   for (const ask of lateLists) out.push(...(await ask(app, st)));
   return out;

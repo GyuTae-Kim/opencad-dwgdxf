@@ -57,7 +57,8 @@ function tableData(app: App, texts: Texts, style: TableStyle, k: number, wide = 
   const [, columns, ...rows] = texts as [string[], string[], ...string[][]];
   const measure = cellMeasure(app, app.active!.doc, style);
   const data = createTable({ cols: columns.length, colWidth: 10, dataRows: rows.length, rowLines: 1, first: 'title', second: 'header' }, style);
-  data.colWidths = colWidths({ columns, rows }, style.cells.data.height * k, style.hMargin * k, (t, head) => measure(t, head) * k);
+  // 칸의 여백은 표 유형의 것이라 글자를 줄여도 줄지 않는다: 줄인 여백으로 열을 잡으면 m 도면에서 글이 접혀 옆 줄과 겹쳤다(812차)
+  data.colWidths = colWidths({ columns, rows }, style.cells.data.height * k, style.hMargin * Math.max(1, k), (t, head) => measure(t, head) * k);
   const most = style.cells.data.height * k * wide;
   data.colWidths = data.colWidths.map((w) => Math.min(w, most));
   data.rowHeights = data.rowHeights.map((h) => h * k);

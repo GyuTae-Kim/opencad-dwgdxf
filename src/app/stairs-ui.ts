@@ -7,7 +7,7 @@
 import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
 import type { PlanKind } from '../edit/stair/plan';
-import { type Fault, type Fit, type Form, type StairSpec, fitsIn, overRoom, paceOf, treadsOf } from '../edit/stair/shape';
+import { type Fault, type Fit, type Form, type StairSpec, faultyTier, fitsIn, heightOf, mixedRises, overRoom, paceOf, tiersOf, treadsOf } from '../edit/stair/shape';
 import type { App, CommandContext } from './app';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -254,7 +254,11 @@ class StairPanel {
     const { set } = this;
     if (!set) return;
     // 층고나 꼴이 바뀌면 정해 둔 챌판의 수와 첫 구간의 몫은 셈한 것으로 돌린다: 옛 수로는 넣은 가장 높은 값을 넘을 수 있다
-    const more = 'rise' in spec || 'form' in spec || 'maxRiser' in spec ? { risers: 0, first: 0, ...spec } : 'risers' in spec ? { first: 0, ...spec } : spec;
+    const more: Partial<StairSpec> = 'rise' in spec || 'rises' in spec || 'form' in spec || 'maxRiser' in spec ? { risers: 0, first: 0, ...spec } : 'risers' in spec ? { first: 0, ...spec } : { ...spec };
+    // 층마다의 층고는 층의 수와 함께 간다: 늘린 층은 맨 위층과 같게
+    const { rises, rise } = set.spec;
+    if (more.rises?.length) more.floors = more.rises.length;
+    else if (more.floors && rises.length) more.rises = Array.from({ length: more.floors }, (_, k) => rises[k] ?? rises.at(-1) ?? rise);
     if (!set.mine) {
       set.set({ spec: { ...set.cfg.spec, ...more } });
       if (this.room) this.refit(set);
@@ -291,10 +295,14 @@ class StairPanel {
     const { spec, h: riser, g } = stair;
     const { mine } = set;
     const p = (text: string, cls = '', ...more: (Node | string)[]): HTMLElement => h('p', cls ? { class: cls } : {}, own(text), ...more);
+    const tiers = tiersOf(stair);
+    const mixed = mixedRises(spec);
+    /** 층마다 다르면 어긋난 첫 층을 말한다 */
+    const at = (f: Fault): { t: typeof stair; on: string } => ((k) => ({ t: tiers[k]!.stair, on: mixed ? `${uiText('층')} ${k + 1}: ` : '' }))(faultyTier(stair, f));
     const say: Record<Fault, () => string> = {
-      riser: () => uiFill('챌판 {0} mm가 넣은 가장 높은 값 {1} mm보다 높습니다.', short(riser), short(spec.maxRiser)),
+      riser: () => (({ t, on }) => on + uiFill('챌판 {0} mm가 넣은 가장 높은 값 {1} mm보다 높습니다.', short(t.h), short(spec.maxRiser)))(at('riser')),
       tread: () => uiFill('디딤판 {0} mm가 넣은 가장 좁은 값 {1} mm보다 좁습니다.', short(g), short(spec.minTread)),
-      pace: () => uiFill('걸음 {0} mm가 넣은 범위 {1} ~ {2} mm를 벗어납니다.', short(paceOf(stair)), short(spec.paceLow), short(spec.paceHigh)),
+      pace: () => (({ t, on }) => on + uiFill('걸음 {0} mm가 넣은 범위 {1} ~ {2} mm를 벗어납니다.', short(paceOf(t)), short(spec.paceLow), short(spec.paceHigh)))(at('pace')),
       head: () => uiFill('머리 위 {0} mm가 넣은 값 {1} mm보다 낮습니다.', short(head!.d), short(spec.head)),
       room: () => uiFill('찍은 자리 {0} × {1} mm를 {2} mm 넘칩니다.', short(spec.roomLong), short(spec.roomWide), short(overRoom(stair))),
       landing: () => uiFill('ㄱ자로 꺾는 참은 폭보다 짧을 수 없어 {0} mm로 보았습니다.', short(spec.width)),
@@ -311,7 +319,7 @@ class StairPanel {
             this.render();
           }, true))]
         : []),
-      ...(this.idle ? [] : [p(uiFill('챌판 {0} × {1} = {2} mm · 디딤판 {3} × {4} mm', String(stair.n), short(riser), short(spec.rise), String(treadsOf(stair)), short(g))), ...faults.map((f) => p(say[f](), 'bad'))]),
+      ...(this.idle ? [] : [p(mixed ? uiFill('오르는 층 {0}개 · 챌판 모두 {1}개 · 오르는 높이 {2} mm · 디딤판 {3} mm', String(tiers.length), String(tiers.reduce((n, t) => n + t.stair.n, 0)), short(heightOf(stair)), short(g)) : uiFill('챌판 {0} × {1} = {2} mm · 디딤판 {3} × {4} mm', String(stair.n), short(riser), short(spec.rise), String(treadsOf(stair)), short(g))), ...faults.map((f) => p(say[f](), 'bad'))]),
       ...(this.idle ? [] : mine ? [p(uiFill('도면에 넣은 이 계단의 그림 {0}개가 함께 바뀝니다.', String(mine.views.length)), 'dim')] : [p(uiText('아직 넣지 않은 계단입니다. 값을 정하고 평면을 넣으십시오.'), 'dim')]),
       ...(mine?.uneven && !this.app.viewOnly ? [p(uiText('이 계단의 그림마다 적힌 값이 다릅니다.'), 'bad', ' ', h('button', { type: 'button', onclick: () => ((this.wait = { spec: { ...mine.spec } }), this.run('SET')) }, '지금 값으로 맞추기'))] : []),
       ...(hand ? [p(uiFill('사람이 고친 그림 {0}개는 그대로 두었습니다.', String(hand)), 'bad', ' ', h('button', { type: 'button', onclick: () => this.run('ALL') }, '고친 것도 다시 그리기'))] : []),
@@ -349,16 +357,18 @@ class StairPanel {
     const box = (i: number, on: boolean, title: string, ...kids: HTMLElement[]): HTMLElement => h('details', { class: 'rq-box', ...((open[i] ?? on) ? { open: true } : {}) }, h('summary', {}, title), ...kids);
     const num = (label: string, key: keyof StairSpec, more: Parameters<StairPanel['number']>[1] = {}): HTMLElement => this.field(label, this.number(key, more));
     const { mine } = set;
+    const mixed = mixedRises(spec);
     const units = INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', '모름'], ...[4, 5, 6, 1, 2].map((u) => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr] as const)], String(cfg.mm), (v) => (set.set({ mm: Number(v) }), this.render())))];
     const sizes = box(0, true, '크기',
       ...units,
       h('p', { class: 'dim' }, '가장 높은 챌판과 가장 좁은 디딤판은 직접 정하십시오. 앱은 어느 규정에 맞는지 보지 않습니다.'),
       ...(mine ? [this.field('계단의 이름', this.name(set, mine.name))] : []),
-      num('층고(mm)', 'rise', { least: 100 }),
+      ...(mixed ? [] : [num('층고(mm)', 'rise', { least: 100 })]),
+      this.field('층마다의 층고(mm). 아래층부터 띄어서', this.rises(set)),
       num('계단의 폭(mm)', 'width', { least: 100 }),
       num('챌판의 가장 높은 값(mm)', 'maxRiser', { least: 10 }),
       num('디딤판의 가장 좁은 값(mm)', 'minTread', { least: 10 }),
-      num('챌판의 수', 'risers', { least: spec.form === 'one' ? 2 : 4, max: 200, empty: String(stair.n), whole: true }),
+      ...(mixed ? [] : [num('챌판의 수', 'risers', { least: spec.form === 'one' ? 2 : 4, max: 200, empty: String(stair.n), whole: true })]),
       num('디딤판의 너비(mm)', 'tread', { least: 10, empty: short(stair.g) }),
       num('걸음의 가장 작은 값(mm)', 'paceLow'),
       num('걸음의 가장 큰 값(mm)', 'paceHigh', { least: spec.paceLow }),
@@ -367,7 +377,8 @@ class StairPanel {
     const shape = box(1, true, '꼴',
       this.field('계단의 꼴', this.select(Object.entries(FORM), spec.form, (v) => this.to({ form: v as Form }))),
       this.field(spec.form === 'one' || spec.form === 'two' ? '난간이 놓이는 쪽' : '꺾는 쪽', this.select([['1', '왼쪽'], ['-1', '오른쪽']], String(spec.hand), (v) => this.to({ hand: v === '-1' ? -1 : 1 }))),
-      ...(turned ? [num('참의 길이(mm)', 'landing', { least: Math.ceil(stair.g) }), num('첫 구간의 챌판 수', 'first', { least: 2, max: stair.n - 2, empty: String(stair.runs[0]!.n), whole: true })] : []),
+      ...(turned ? [num('참의 길이(mm)', 'landing', { least: Math.ceil(stair.g) })] : []),
+      ...(turned && !mixed ? [num('첫 구간의 챌판 수', 'first', { least: 2, max: stair.n - 2, empty: String(stair.runs[0]!.n), whole: true })] : []),
       ...(spec.form === 'you' ? [num('두 구간의 사이(mm)', 'gap')] : []),
       num('오르는 층의 수', 'floors', { least: 1, max: 99, whole: true }),
     );
@@ -383,6 +394,7 @@ class StairPanel {
     const layers = [...set.st.doc.layers.values()].map((l) => l.name).filter((n) => !n.includes('|')).sort(nameOrder);
     const draw = box(3, false, '그리기',
       this.field('넣을 평면의 층', this.select(Object.entries(KIND), cfg.kind, (v) => (set.set({ kind: v as PlanKind }), this.render()))),
+      ...(mixed && cfg.kind === 'mid' && spec.floors > 2 ? [this.field('아래에서 몇째 층의 평면', this.select(Array.from({ length: spec.floors - 1 }, (_, i) => [String(i + 1), String(i + 2)] as const), String(Math.min(cfg.level, spec.floors - 1)), (v) => (set.set({ level: Number(v) }), this.render())))] : []),
       num('평면을 자르는 높이(mm)', 'cutAt', { least: 1 }),
       this.check('치수도 넣기', cfg.dims, (on) => (set.set({ dims: on }), this.render())),
       this.field('글자 높이(mm)', this.box(mine?.views[0]?.m.tall ?? cfg.tall, (v) => {
@@ -395,6 +407,18 @@ class StairPanel {
     );
     const none = h('details', { hidden: true });
     this.forms.replaceChildren(...(this.app.viewOnly ? [none, none.cloneNode() as HTMLElement, none.cloneNode() as HTMLElement, none.cloneNode() as HTMLElement] : [sizes, shape, side, draw]), box(4, this.app.viewOnly || (!!set.drawn.length && !set.own.length), '그려져 있던 계단', ...this.drawn(set)));
+  }
+  /** 층마다의 층고. 비우면 모든 층이 같다 */
+  private rises(set: Stairs): HTMLInputElement {
+    const shown = set.spec.rises.map(short).join(' ');
+    const i = h('input', { type: 'text', inputmode: 'text', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', value: shown, placeholder: uiText('모두 같음') }) as HTMLInputElement;
+    i.addEventListener('change', () => {
+      const list = i.value.split(/[\s;/]+|,(?=\s|$)/).filter(Boolean).map(parseDecimal);
+      if (list.length < 100 && list.every((v) => v >= 100)) return void (list.map(short).join(' ') !== shown && this.to({ rises: list }));
+      i.value = shown;
+      this.tell(uiFill('{0} 이상의 수를 넣으십시오. 앞의 값으로 두었습니다.', '100'), true);
+    });
+    return i;
   }
   private name(set: Stairs, value: string): HTMLInputElement {
     const i = h('input', { type: 'text', value, translate: 'no', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }) as HTMLInputElement;
@@ -428,7 +452,7 @@ class StairPanel {
             'div',
             { class: 'rq-said' },
             h('button', { type: 'button', translate: 'no', 'aria-pressed': String(this.at === i), 'aria-label': uiFill('그려진 계단 {0}', String(i + 1)), onclick: () => this.go(set, i) }, String(i + 1)), ' ', own(uiFill(d.part ? '보이는 챌판 {0}개 · 디딤판 {1} mm · 폭 {2} mm' : '챌판 {0}개 · 디딤판 {1} mm · 폭 {2} mm', String(d.n), short(g), short(d.runs[0]!.w))),
-          ...(d.part ? [p(uiText('자른 선까지만 그려져 모두 몇 단인지 모릅니다.'), 'bad')] : []),
+          ...(d.part ? [p(uiText(d.front ? '앞 구간만 셌습니다. 참 너머에 자른 선이 있어 모두 몇 단인지 모릅니다.' : '자른 선까지만 그려져 모두 몇 단인지 모릅니다.'), 'bad')] : []),
           ...(d.doubt ? [p(uiText('넓은 데의 가운데에 선이 있어 한 구간인지 나란한 두 구간인지 모릅니다.'), 'bad')] : []),
           ...(d.said && !d.part && d.said !== d.n ? [p(uiFill('도면에는 {0}단이라고 적혀 있습니다.', String(d.said)), 'bad')] : []),
           ...(unsure ? (d.said ? [p(uiFill('적힌 {0}단으로 층고를 나누면 챌판 {1} mm입니다.', String(d.said), short(rise / d.said)))] : []) : [p(uiFill(each > maxRiser + 0.05 ? '층고를 나누면 챌판 {0} mm입니다. 넣은 가장 높은 값 {1} mm보다 높습니다: 층고가 다르거나 세지 못한 단이 있을 수 있습니다.' : '층고를 나누면 챌판 {0} mm, 걸음 {2} mm입니다.', short(each), short(maxRiser), short(2 * each + g)), each > maxRiser + 0.05 ? 'bad' : '')]),

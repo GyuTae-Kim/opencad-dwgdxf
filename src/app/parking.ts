@@ -682,7 +682,9 @@ export class Parking {
       // 빈 자리까지 놓아 본 뒤 뺀다: 차례의 종류는 남은 것들의 차례를 따른다
       const trial = layRow(put, put.long, (i) => kindsWith(kinds, members.map((s) => s.m!.i), base, i), rules, { ...things, solids, lanes, ...rim });
       const list = trial.list.map((x) => ({ ...x }));
-      for (const c of lost) {
+      // 온 동그라미는 시작이 옮겨질 수 있다: 옛 자리를 새 0점에서 잰다
+      const moved = (v: number): number => (trial.moved ? (((v - trial.moved) % first.long) + first.long) % first.long : v);
+      for (const c of lost.map(moved)) {
         const near = list.map((x, i) => ({ i, d: Math.abs(x.x + x.s.wide / 2 - c) })).sort((p, q) => p.d - q.d)[0];
         if (near && near.d < 0.75 * list[near.i]!.s.wide) list.splice(near.i, 1);
       }
@@ -691,7 +693,7 @@ export class Parking {
         if (first.aisle > 0) lanes.push(seated(trial, x, aisleOf(x.s, first.aisle)));
       }
       const total = trial.list.length;
-      const same = list.length === members.length && list.every((x, i) => ((m) => Math.abs(x.x - m.m!.x) < 0.5 && x.s.kind.name === m.m!.kind.name && x.s.kind.w === m.m!.kind.w && x.s.kind.l === m.m!.kind.l)(members[i]!));
+      const same = !trial.moved && list.length === members.length && list.every((x, i) => ((m) => Math.abs(x.x - m.m!.x) < 0.5 && x.s.kind.name === m.m!.kind.name && x.s.kind.w === m.m!.kind.w && x.s.kind.l === m.m!.kind.l)(members[i]!));
       if (same) continue;
       touched++;
       pushAll(gone, members);
@@ -699,11 +701,11 @@ export class Parking {
       const placedAt = list.map((x) => ({ x, i: trial.list.findIndex((t) => t.x === x.x) }));
       const heir = new Map<number, Stall>();
       for (const s of free) {
-        const c = s.m!.x + shapeOf(s.m!.kind, first, first.side).wide / 2;
+        const c = moved(s.m!.x + shapeOf(s.m!.kind, first, first.side).wide / 2);
         const near = placedAt.map((p, j) => ({ j, d: Math.abs(p.x.x + p.x.s.wide / 2 - c) })).filter((p) => !heir.has(p.j)).sort((p, q) => p.d - q.d)[0];
         if (near) heir.set(near.j, s);
       }
-      const rowIs = { at: put.at, turn: put.turn, side: first.side, lean: first.lean, long: first.long, bend: first.bend, list };
+      const rowIs = { at: trial.at, turn: trial.turn, side: first.side, lean: first.lean, long: first.long, bend: first.bend, list };
       placedAt.forEach(({ x, i }, j) => {
         const from = members[Math.min(j, members.length - 1)]!;
         const no = from.e!.attribs.find((a) => a.tag.toUpperCase() === TAGS.no);
@@ -837,7 +839,7 @@ function baseOf(r: Seat, x: { x: number; s: Shape }): [Vec2, number] {
   return [p!, Math.atan2(q!.y - p!.y, q!.x - p!.x)];
 }
 /** 넣을 때의 규칙으로 줄 하나를 놓아 본다. 굽었으면 호를 따라 */
-function layRow({ at, turn, side, bend }: Seat, long: number, kinds: (i: number) => Kind, rules: Rules, things: Things): ReturnType<typeof alongLine> {
+function layRow({ at, turn, side, bend }: Seat, long: number, kinds: (i: number) => Kind, rules: Rules, things: Things): ReturnType<typeof alongLine> & { moved?: number } {
   return bend ? alongArc({ at, turn, side, bend }, long, kinds, rules, things) : alongLine(at, { x: at.x + long * Math.cos(turn), y: at.y + long * Math.sin(turn) }, side, kinds, rules, things);
 }
 /** 줄을 놓을 길의 점. 앞의 점에서 호로 오면 그 가운데와 도는 각이 든다 */

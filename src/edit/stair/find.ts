@@ -5,6 +5,7 @@
  *  - 가로지르는 선들도 같은 사이면 타일이나 격자다. 마흔이 넘는 것과 하나뿐인 줄이 아닌 마루도 계단이 아니다
  *  - 방향과 사이가 같은 구간이 참을 두고 이어지거나, 나란히 놓이거나, 직각으로 이어지면 한 계단이다
  *  - 선 하나가 챌판 하나다. 자른 선까지만 그린 것은 모두 몇인지 모른다고 한다
+ *  - 자른 선 너머에 온전한 단이 하나뿐이거나 없으면 다음 구간을 구간으로 세지 못한다(812차): 참의 둘레에 비스듬히 자른 선과 단의 선이 있으면 앞 구간만 셌다고 한다
  * 일의 양: 두 끝이 같은 선마다, 디딤판의 너비(420 mm) 안에 든 선의 수 × 마흔
  */
 import type { Vec2 } from '../../core/model';
@@ -37,6 +38,8 @@ export interface FoundStair {
   n: number;
   /** 자른 선까지만 보여 모두 몇인지 알 수 없다 */
   part: boolean;
+  /** 참 너머에 자른 선이 있는데 그 구간의 단은 세지 못했다: 앞 구간만 셌다 */
+  front: boolean;
   /** 나란한 두 구간을 하나로 셌을 수 있다 */
   doubt: boolean;
 }
@@ -95,7 +98,67 @@ export function findStairs(segs: readonly Seg[]): FoundStair[] {
   const known = made.flatMap((g) => runsIn(g.rows, g.u)).flatMap((r) => split(r, made));
   // 이미 찾은 구간의 선은 나머지가 아니다
   const own = (r: FoundRun): boolean => known.some((k) => k.lines.some((l) => Math.abs(l.a.x - r.lines[1]!.a.x) + Math.abs(l.a.y - r.lines[1]!.a.y) < 2 * LOOSE));
-  return joined([...known, ...made.flatMap((g) => scraps(g.rows, g.u, known)).filter((r) => !own(r))]);
+  const slant = slanted(segs);
+  return joined([...known, ...made.flatMap((g) => scraps(g.rows, g.u, known)).filter((r) => !own(r))]).map((f) => (f.part || !slant.length || !f.runs.some((r) => tornBeyond(r, f.runs, made, slant)) ? f : { ...f, part: true, front: true }));
+}
+
+/** 자른 선의 토막일 수 있는 것: 비스듬한지는 구간마다 본다 */
+const slanted = (segs: readonly Seg[]): Seg[] => segs.filter(({ a, b }) => ((l) => l > 150 && l < 2 * LONG)(Math.hypot(b.x - a.x, b.y - a.y)));
+/**
+ * 구간의 끝(참의 가장자리) 너머에 세지 못한 구간이 있는지: 옆이나 앞이나 직각으로 놓인 자리에, 폭의 셋째 몫을 넘는 단의 선과 그것에서 디딤판 둘 안에 놓인 비스듬한 선이 있다
+ * 옆의 구간은 단의 선이 이 구간과 같은 사이로 놓인다
+ */
+function tornBeyond(r: FoundRun, runs: readonly FoundRun[], groups: readonly { u: Vec2; rows: readonly Rail[] }[], slant: readonly Seg[]): boolean {
+  const { u, w, g } = r;
+  const v = { x: -u.y, y: u.x };
+  const [first, last] = [r.lines[0]!, r.lines.at(-1)!];
+  const lat = [dot(first.a, v), dot(first.b, v)].sort((a, b) => a - b) as [number, number];
+  const [e0, e1] = [dot(first.a, u), dot(last.a, u)];
+  /** 이 구간의 좌표로 두른 네모: 놓인 방향과 폭 */
+  const boxed = (a: Vec2, b: Vec2): { s0: number; s1: number; t0: number; t1: number } => ((p, q, m, n) => ({ s0: Math.min(p, q), s1: Math.max(p, q), t0: Math.min(m, n), t1: Math.max(m, n) }))(dot(a, u), dot(b, u), dot(a, v), dot(b, v));
+  const taken = runs.flatMap((x) => (x === r ? [] : [x.lines.map((l) => boxed(l.a, l.b)).reduce((m, b) => ({ s0: Math.min(m.s0, b.s0), s1: Math.max(m.s1, b.s1), t0: Math.min(m.t0, b.t0), t1: Math.max(m.t1, b.t1) }))]));
+  /** 비스듬한 선이 단의 선 곁에서 폭을 가로지른다 */
+  const torn = (l: { s0: number; s1: number; t0: number; t1: number }): boolean => slant.some(({ a, b }) => {
+    const c = boxed(a, b);
+    const lying = l.t1 - l.t0 > l.s1 - l.s0;
+    const [across, deep] = lying ? [Math.min(c.t1, l.t1) - Math.max(c.t0, l.t0), c.s1 - c.s0] : [Math.min(c.s1, l.s1) - Math.max(c.s0, l.s0), c.t1 - c.t0];
+    // 단의 선이나 옆선과 나란한 것은 자른 선이 아니다
+    if (across < 0.3 * w || deep < 0.06 * across || across < 0.06 * deep) return false;
+    const [m, at] = lying ? [(c.s0 + c.s1) / 2, l.s0] : [(c.t0 + c.t1) / 2, l.t0];
+    if (Math.abs(m - at) > 2 * g) return false;
+    return !taken.some((x) => (c.s0 + c.s1) / 2 > x.s0 - g && (c.s0 + c.s1) / 2 < x.s1 + g && (c.t0 + c.t1) / 2 > x.t0 && (c.t0 + c.t1) / 2 < x.t1);
+  });
+  for (const { u: d, rows } of groups) {
+    const along = Math.abs(dot(d, v)) > 0.9999;
+    if (!along && Math.abs(dot(d, u)) < 0.9999) continue;
+    const n = { x: -d.y, y: d.x };
+    for (const x of rows) {
+      if (x.hi - x.lo < 0.3 * w || (along && x.hi - x.lo > 2 * w + 700)) continue;
+      const l = boxed({ x: d.x * x.lo + n.x * x.at, y: d.y * x.lo + n.y * x.at }, { x: d.x * x.hi + n.x * x.at, y: d.y * x.hi + n.y * x.at });
+      if (along) {
+        const s = l.s0;
+        // 앞: 참을 두고 같은 줄에
+        const ahead = Math.max(s - e1, e0 - s);
+        if (ahead > 1.5 * g && ahead < 4000 && l.t0 > lat[0] - LOOSE && l.t1 < lat[1] + LOOSE && torn(l)) return true;
+        // 옆: 폭 밖으로 나간 토막이 같은 사이의 자리에
+        const phase = Math.abs((s - e0) / g - Math.round((s - e0) / g)) * g;
+        if (phase > 4 || s < e0 - 1.5 * g || s > e1 + 1.5 * g) continue;
+        for (const [t0, t1] of [[lat[1], lat[1] + 600 + w], [lat[0] - 600 - w, lat[0]]] as const) {
+          const [p, q] = [Math.max(l.t0, t0), Math.min(l.t1, t1)];
+          if (q - p > 0.3 * w && l.t0 > t0 - w - LOOSE && l.t1 < t1 + w + LOOSE && torn({ ...l, t0: p, t1: q })) return true;
+        }
+      } else {
+        // 직각: 참의 옆 변에서. 단의 선은 참의 변이나 이 구간의 옆선과 한 줄로 이어지기도 한다: 구간의 끝을 넘은 토막만 본다
+        const aside = Math.max(l.t0 - lat[1], lat[0] - l.t1);
+        if (aside < -PAIR || aside > 1500) continue;
+        for (const [s0, s1] of [[e1 - PAIR, e1 + w + 1500], [e0 - w - 1500, e0 + PAIR]] as const) {
+          const [p, q] = [Math.max(l.s0, s0), Math.min(l.s1, s1)];
+          if (q - p > 0.3 * w && torn({ ...l, s0: p, s1: q })) return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /** 그 자리(줄의 방향에 직각으로 잰 것)에 놓인 줄들. rows는 자리의 차례다 */
@@ -292,7 +355,7 @@ function joined(runs: readonly FoundRun[]): FoundStair[] {
     if (r.weak || !left.delete(r)) continue;
     const own = [r];
     for (const x of own) for (const y of left) if (mate(x, y)) (left.delete(y), own.push(y));
-    out.push({ runs: own, n: own.reduce((n, x) => n + x.lines.length, 0), part: own.some((x) => x.torn), doubt: own.some((x) => x.doubt) });
+    out.push({ runs: own, n: own.reduce((n, x) => n + x.lines.length, 0), part: own.some((x) => x.torn), front: false, doubt: own.some((x) => x.doubt) });
   }
   return out;
 }

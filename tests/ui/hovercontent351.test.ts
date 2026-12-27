@@ -149,6 +149,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/symbolcount-ui.ts': 1,
       'src/app/parking-ui.ts': 1,
       'src/app/stairs-ui.ts': 1,
+      'src/app/sewer-ui.ts': 1,
       // 805차: 판의 사건 멈춤 배열(띄우는 내용 없음)
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

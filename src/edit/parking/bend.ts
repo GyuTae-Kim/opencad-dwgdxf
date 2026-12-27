@@ -2,14 +2,15 @@
  * 굽은 선(원호)을 따라 주차 구획을 놓는 셈(PARKING — 811차). mm로만 본다. 경로 배열은 기둥에 걸리는 자리를 모르고 안쪽에서 앞머리가 겹친다. 규칙은 모두 정한 것이다
  *  - 구획은 여전히 네모다. 호에 닿는 자리의 접선을 줄로 보아 앉히고, 네모가 호를 넘지 않게 뒤로 물린다(lift): 호의 바깥에 놓으면 뒤의 변이 호에 닿고, 안에 놓으면 뒤의 두 귀가 닿는다
  *  - 이웃은 맞닿을 때까지 붙인다. 바깥에서는 뒤의 귀끼리, 안에서는 앞의 귀끼리 닿는다
- *  - 줄의 좌표는 곧은 줄과 같다: x는 호를 따라 잰 길이에서 폭의 반을 뺀 것. 걸리는 자리는 10 mm씩 밀어 보고, 풀린 데를 반씩 좁혀 찾는다
- * 일의 양: 놓은 수 × 곁에 든 선, 걸린 데에서는 밀어 본 수만큼 더
+ *  - 줄의 좌표는 곧은 줄과 같다: x는 호를 따라 잰 길이에서 폭의 반을 뺀 것
+ *  - 걸리는 자리는 어림하지 않는다(812차): 네모를 호를 따라 돌릴 때 선 하나에 걸리고 풀리는 때는 귀나 선의 끝이 맞은편의 변에 닿는 때뿐이다. 그 때들을 모두 셈해 막힌 구간을 낸다. 열린 호에서는 그 사이를 앞에서부터 채우는 것이 가장 많다
+ *  - 온 동그라미에는 처음이 없다: 막힌 구간이 끝나는 데마다 거기서 시작해 놓아 보고 가장 많은 것을 고른다. 같으면 앞의 것
+ * 일의 양: 꼴의 수 × 그 높이의 고리에 든 선. 동그라미는 막힌 구간의 수 × 놓은 수만큼 더
  */
 import type { Vec2 } from '../../core/model';
 import type { Put, Rules, Things } from './fill';
 import { edgesOf } from './fill';
-import { Cells } from './find';
-import { type Kind, SKIM, type Shape, type Side, aisleOf, around, shapeOf, stepOf, widened, within } from './row';
+import { type Kind, SKIM, type Shape, type Side, aisleOf, shapeOf, stepOf, unite, widened, within } from './row';
 
 /** 줄이 놓인 자리. bend = 도는 가운데까지의 거리(가는 방향의 왼쪽이면 +, 오른쪽이면 -). 없거나 0이면 곧은 줄 */
 export interface Seat {
@@ -114,7 +115,7 @@ function reach(s: Shape, bend: number, side: Side): [number, number] {
 /** 선이 볼록한 꼴의 안(SKIM만큼 줄인 것)을 지나는지 */
 function cuts(ring: readonly Vec2[], a: Vec2, b: Vec2): boolean {
   let [t0, t1] = [0, 1];
-  const turn = Math.sign(edgesOf(ring).reduce((n, e) => n + e.a.x * e.b.y - e.b.x * e.a.y, 0));
+  const turn = turnOf(ring);
   for (const e of edgesOf(ring)) {
     const l = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
     const [nx, ny] = [(-(e.b.y - e.a.y) * turn) / l, ((e.b.x - e.a.x) * turn) / l];
@@ -125,64 +126,175 @@ function cuts(ring: readonly Vec2[], a: Vec2, b: Vec2): boolean {
   }
   return t1 > t0;
 }
+const turnOf = (ring: readonly Vec2[]): number => Math.sign(edgesOf(ring).reduce((n, e) => n + e.a.x * e.b.y - e.b.x * e.a.y, 0));
+/** 볼록한 꼴을 SKIM만큼 안으로 줄인 것 */
+function shrunk(ring: readonly Vec2[]): Vec2[] {
+  const turn = turnOf(ring);
+  const lines = edgesOf(ring).map(({ a, b }) => ((l) => ((n) => ({ n, d: a.x * n.x + a.y * n.y + SKIM }))({ x: (-(b.y - a.y) * turn) / l, y: ((b.x - a.x) * turn) / l }))(Math.hypot(b.x - a.x, b.y - a.y)));
+  return lines.map((q, i) => ((p) => ((det) => ({ x: (p.d * q.n.y - q.d * p.n.y) / det, y: (p.n.x * q.d - q.n.x * p.d) / det }))(p.n.x * q.n.y - q.n.x * p.n.y))(lines[(i || lines.length) - 1]!));
+}
 const middle = (l: readonly Vec2[]): Vec2 => ({ x: l.reduce((n, p) => n + p.x, 0) / l.length, y: l.reduce((n, p) => n + p.y, 0) / l.length });
 
-/** 호를 따라 한 줄. long = 호의 길이. 곧은 줄의 alongLine과 같은 것을 준다 */
-export function alongArc(row: Seat & { bend: number }, long: number, kinds: (i: number) => Kind, rules: Rules, things: Things): Put & { bend: number; missed: { x: number; s: Shape }[] } {
+/** 가운데(0점)에서 r만큼 떨어진 점이 선분에 놓이는 데들의 각 */
+function onRadius(a: Vec2, b: Vec2, r: number): number[] {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const l2 = dx * dx + dy * dy;
+  const h = (a.x * dx + a.y * dy) / l2;
+  const q = h * h - (a.x * a.x + a.y * a.y - r * r) / l2;
+  if (!(q >= 0)) return [];
+  return [-h - Math.sqrt(q), -h + Math.sqrt(q)].filter((t) => t >= -1e-9 && t <= 1 + 1e-9).map((t) => Math.atan2(a.y + dy * t, a.x + dx * t));
+}
+const TURN = 2 * Math.PI;
+const lap = (t: number): number => ((t % TURN) + TURN) % TURN;
+/**
+ * 볼록한 꼴(0점을 가운데로 도는 것)이 선들에 걸리는 각의 열린 구간들. 시작은 한 바퀴 안이고 끝은 넘을 수 있다
+ * own = 따라 놓는 호 자신의 선: 네모의 뒤(rear 쪽)에 놓인 것은 걸리는 것이 아니다
+ */
+function shutBy(ring: readonly Vec2[], segs: readonly { a: Vec2; b: Vec2; own?: boolean }[], rear: Vec2): [number, number][] {
+  const small = shrunk(ring);
+  const edges = edgesOf(small);
+  const far = small.reduce((m, p) => Math.max(m, Math.hypot(p.x, p.y)), 0);
+  const near = within([small], { x: 0, y: 0 }) ? 0 : edges.reduce((m, { a, b }) => Math.min(m, gapTo(a, b)), Infinity);
+  const out: [number, number][] = [];
+  for (const { a, b, own } of segs) {
+    if (gapTo(a, b) > far || Math.max(Math.hypot(a.x, a.y), Math.hypot(b.x, b.y)) < near || (a.x === b.x && a.y === b.y)) continue;
+    const at: number[] = [];
+    for (const p of [a, b]) ((r, t) => edges.forEach((e) => at.push(...onRadius(e.a, e.b, r).map((s) => lap(t - s)))))(Math.hypot(p.x, p.y), Math.atan2(p.y, p.x));
+    for (const v of small) at.push(...onRadius(a, b, Math.hypot(v.x, v.y)).map((t) => lap(t - Math.atan2(v.y, v.x))));
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const back = Math.atan2(m.y, m.x) - Math.atan2(rear.y, rear.x);
+    if (own) at.push(lap(back - Math.PI / 2), lap(back + Math.PI / 2));
+    at.sort((p, q) => p - q);
+    /** 꼴을 돌리는 대신 선을 거꾸로 돌려 본다 */
+    const hit = (t: number): boolean => {
+      if (own && Math.cos(back - t) > 0) return false;
+      const [c, s] = [Math.cos(t), Math.sin(t)];
+      return cuts(ring, { x: a.x * c + a.y * s, y: a.y * c - a.x * s }, { x: b.x * c + b.y * s, y: b.y * c - b.x * s });
+    };
+    if (!at.length) {
+      if (hit(0)) out.push([-1, TURN + 1]);
+      continue;
+    }
+    // 잇달아 걸리는 토막은 하나다: 사이의 점을 빈 자리로 남기지 않는다
+    let last: [number, number] | null = null;
+    for (let i = 0; i < at.length; i++) {
+      const [p, q] = [at[i]!, at[i + 1] ?? at[0]! + TURN];
+      if (q - p <= 1e-12 || !hit((p + q) / 2)) continue;
+      if (last && p - last[1] <= 1e-12) last[1] = q;
+      else out.push((last = [p, q]));
+    }
+  }
+  return out;
+}
+/** 0점에서 선분까지 */
+const gapTo = (a: Vec2, b: Vec2): number => {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(a.x + dx * t, a.y + dy * t);
+};
+
+/** 호를 따라 한 줄. long = 호의 길이. 곧은 줄의 alongLine과 같은 것을 준다. 온 동그라미는 시작한 데가 0점이 되게 돌린 줄이고, moved가 그 만큼이다 */
+export function alongArc(row: Seat & { bend: number }, long: number, kinds: (i: number) => Kind, rules: Rules, things: Things): Put & { bend: number; moved: number; missed: { x: number; s: Shape }[] } {
   const { side, bend } = row;
   const c = centreOf(row);
   const [r, dir] = [Math.abs(bend), rules.back ? -1 : 1];
+  const home = (p: Vec2): Vec2 => ({ x: p.x - c.x, y: p.y - c.y });
+  const round = TURN * r;
+  const whole = Math.abs(long - round) < 1;
   // 따라 놓는 호 자신은 걸리는 것이 아니다: 두 끝이 그 호에 놓인 선. 많이 도는 호의 맞은편은 걸린다
-  const onArc = (p: Vec2): boolean => Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - r) < 1;
-  const segs = [...things.segs, ...things.solids.flatMap(edgesOf)];
-  const base = segs.map((s) => onArc(s.a) && onArc(s.b));
-  const cells = new Cells(3000);
-  segs.forEach((s, i) => cells.put(i, s.a, s.b));
-  const lanes = things.lanes ?? [];
-  const done: { ring: Vec2[]; lane: Vec2[] | null }[] = [];
-  const hits = (ring: readonly Vec2[], back: Vec2): boolean => {
-    const near = ({ a, b }: { a: Vec2; b: Vec2 }): boolean => ((a.x + b.x) / 2 - c.x) * (back.x - c.x) + ((a.y + b.y) / 2 - c.y) * (back.y - c.y) > 0;
-    for (const i of cells.near(...around(ring))) if (!(base[i] && near(segs[i]!)) && cuts(ring, segs[i]!.a, segs[i]!.b)) return true;
-    const m = middle(ring);
-    return things.solids.some((s) => within([s], m));
-  };
+  const onArc = (p: Vec2): boolean => Math.abs(Math.hypot(p.x, p.y) - r) < 1;
+  const solids = things.solids.map((l) => l.map(home));
+  const lanes = (things.lanes ?? []).map((l) => l.map(home));
+  const segs = [...things.segs.map((s) => ({ a: home(s.a), b: home(s.b) })), ...solids.flatMap(edgesOf)].map((s) => ({ ...s, own: onArc(s.a) && onArc(s.b) }));
+  const laneSegs = lanes.flatMap(edgesOf);
+  const seat: Seat = { at: home(row.at), turn: row.turn, side, bend };
   const laid = (at: number, s: Shape): { ring: Vec2[]; lane: Vec2[] | null; wide: Vec2[] } => {
     const x = { x: at - s.wide / 2, s };
-    return { ring: seated(row, x, s.pts), lane: rules.aisle > 0 ? seated(row, x, aisleOf(s, rules.aisle)) : null, wide: seated(row, x, widened(s, rules.clear)) };
+    return { ring: seated(seat, x, s.pts), lane: rules.aisle > 0 ? seated(seat, x, aisleOf(s, rules.aisle)) : null, wide: seated(seat, x, widened(s, rules.clear)) };
   };
-  const blocked = (at: number, s: Shape, own: boolean): boolean => {
-    const { ring, lane, wide } = laid(at, s);
-    const back = tangentAt(row, at).at;
-    if (hits(wide, back) || (lane && hits(lane, back)) || lanes.some((l) => apartBy(ring, l) < -SKIM)) return true;
-    // 많이 도는 호의 안쪽에서는 맞은편과도 만난다
-    return own && done.some((d) => apartBy(ring, d.ring) < -SKIM || (d.lane && apartBy(ring, d.lane) < -SKIM) || (lane && apartBy(lane, d.ring) < -SKIM));
+  /** 꼴마다 막힌 구간들(호의 길이). 한 바퀴 앞뒤의 것까지 */
+  const shut = new Map<Shape, [number, number][]>();
+  const shutOf = (s: Shape): [number, number][] => {
+    let l = shut.get(s);
+    if (l) return l;
+    const { ring, lane, wide } = laid(0, s);
+    const spread = (list: [number, number][]): [number, number][] => unite([-1, 0, 1, 2].flatMap((k) => list.map(([a, b]): [number, number] => [a + k * round, b + k * round])));
+    // 오른쪽으로 도는 줄은 각이 거꾸로 간다
+    const all = spread([...shutBy(wide, segs, seat.at), ...(lane ? shutBy(lane, segs, seat.at) : []), ...shutBy(ring, laneSegs, seat.at)].map(([a, b]): [number, number] => (bend > 0 ? [a * r, b * r] : [-b * r, -a * r])));
+    // 막힌 구간들 사이가 통째로 피할 자리 안이면 거기도 막혔다
+    const inside = (t: number): boolean => {
+      const [co, si] = [Math.cos(t / bend), Math.sin(t / bend)];
+      const at = (l: readonly Vec2[]): Vec2 => ((p) => ({ x: p.x * co - p.y * si, y: p.x * si + p.y * co }))(middle(l));
+      return [...solids, ...lanes].some((q) => within([q], at(ring))) || (!!lane && solids.some((q) => within([q], at(lane))));
+    };
+    const gaps = all.length ? all.slice(1).map(([a], i): [number, number] => [all[i]![1], a]) : [[-round, 3 * round] as [number, number]];
+    shut.set(s, (l = unite([...all, ...gaps.filter(([a, b]) => b - a > 1e-6 && inside((a + b) / 2)).map(([a, b]): [number, number] => [a - 1e-4, b + 1e-4])])));
+    return l;
   };
+  const steps = new Map<Shape, Map<Shape, number>>();
+  const step = (a: Shape, b: Shape): number => {
+    let m = steps.get(a);
+    if (!m) steps.set(a, (m = new Map()));
+    let v = m.get(b);
+    if (v === undefined) m.set(b, (v = arcStep(a, b, bend, side)));
+    return v;
+  };
+  /** 다음 것과의 거리. 놓는 쪽으로 */
+  const after = (a: Shape, b: Shape): number => (dir > 0 ? step(a, b) : step(b, a));
   const made = new Map<Kind, Shape>();
   const shape = (i: number): Shape => ((k) => made.get(k) ?? (made.set(k, shapeOf(k, rules, side)), made.get(k)!))(kinds(i));
-  const run = (free: boolean): { x: number; s: Shape }[] => {
+  /** 그 자리나, 놓는 쪽으로 막히지 않은 첫 자리 */
+  const freeFrom = (at: number, s: Shape): number => {
+    for (const [a, b] of dir > 0 ? shutOf(s) : [...shutOf(s)].reverse()) if (at > a + 1e-6 && at < b - 1e-6) at = dir > 0 ? b : a;
+    return at;
+  };
+  const run = (free: boolean, from: number | null): { x: number; s: Shape }[] => {
     const list: { x: number; s: Shape }[] = [];
-    done.length = 0;
-    let [at, last]: [number, Shape | null] = [0, null];
+    const done: { ring: Vec2[]; lane: Vec2[] | null }[] = [];
+    const crowd = (at: number, s: Shape): boolean => {
+      const { ring, lane } = laid(at, s);
+      return done.some((d) => apartBy(ring, d.ring) < -SKIM || (d.lane && apartBy(ring, d.lane) < -SKIM) || (lane && apartBy(lane, d.ring) < -SKIM));
+    };
+    let [at, last, start]: [number, Shape | null, number] = [0, null, 0];
     for (let i = 0; i < 1e5; i++) {
       const s = shape(i);
       const [lo, hi] = reach(s, bend, side);
-      at = last ? at + dir * (dir > 0 ? arcStep(last, s, bend, side) : arcStep(s, last, bend, side)) : dir > 0 ? -lo : long - hi;
-      const out = (v: number): boolean => (dir > 0 ? v + hi > long + 1e-6 : v + lo < -1e-6);
+      at = last ? at + dir * after(last, s) : (from ?? (dir > 0 ? -lo : long - hi));
+      // 온 동그라미에서는 처음 놓은 것에 닿을 때까지
+      const out = (v: number): boolean => (last && whole ? (v - start) * dir + after(s, shape(0)) > round + 1e-6 : from !== null ? false : dir > 0 ? v + hi > long + 1e-6 : v + lo < -1e-6);
       if (!Number.isFinite(at) || out(at)) return list;
-      if (!free && blocked(at, s, true)) {
-        let bad = at;
-        for (at += 10 * dir; !out(at) && blocked(at, s, true); at += 10 * dir) bad = at;
-        // 호의 끝에 꼭 맞는 자리까지 본다
-        if (out(at)) at = dir > 0 ? long - hi : -lo;
-        if (blocked(at, s, true) || (at - bad) * dir < 0) return list;
-        for (let k = 0; k < 24; k++) ((m) => (blocked(m, s, true) ? (bad = m) : (at = m)))((bad + at) / 2);
+      if (!free) {
+        at = freeFrom(at, s);
+        // 앞의 것의 차로에 걸리거나, 많이 도는 호의 안쪽에서 맞은편과 만난다
+        while (!out(at) && crowd(at, s)) at = freeFrom(at + 10 * dir, s);
+        if (out(at) || (!last && whole && Math.abs(at - (from ?? at)) >= round)) return list;
       }
+      if (!last) start = at;
       list.push({ x: at - s.wide / 2, s });
       if (!free) done.push(laid(at, s));
       last = s;
     }
     return list;
   };
-  const list = run(false);
-  return { at: row.at, turn: row.turn, side, bend, lean: rules.lean, long, list, missed: run(true).filter(({ x, s }) => blocked(x + s.wide / 2, s, false)) };
+  let [from, list]: [number | null, { x: number; s: Shape }[]] = [null, run(false, null)];
+  if (whole && list.length) {
+    // 어느 하나는 막힌 구간의 끝에 붙어 있다: 그것이 몇째인지에 따라 처음의 자리가 정해진다
+    const ends = new Map<number, number>();
+    const seen: Shape[] = [];
+    let before = 0;
+    for (let i = 0; i < list.length; i++) {
+      const s = shape(i);
+      if (i) before += after(shape(i - 1), s);
+      if (seen.includes(s) && shape(i - 1) === s) continue;
+      seen.push(s);
+      for (const [a, b] of shutOf(s)) ((v) => v >= 0 && v < round && ends.set(Math.round(v * 100), v))((((dir > 0 ? b : a) - dir * before) % round + round) % round);
+    }
+    for (const v of ends.values()) ((l) => l.length > list.length && ([from, list] = [v, l]))(run(false, v));
+  }
+  const missed = run(true, from).filter(({ x, s }) => ((v) => shutOf(s).some(([a, b]) => v > a + 1e-6 && v < b - 1e-6))(x + s.wide / 2));
+  // 시작을 옮긴 동그라미는 거기를 0점으로
+  const moved = from === null ? 0 : ((x) => (dir > 0 ? x : x + list[0]!.s.wide - long))(list[0]!.x);
+  const base = from === null ? { at: row.at, turn: row.turn } : tangentAt(row, moved);
+  const own = (l: { x: number; s: Shape }[]): { x: number; s: Shape }[] => (moved ? l.map(({ x, s }) => ({ x: x - moved, s })) : l);
+  return { at: base.at, turn: base.turn, side, bend, lean: rules.lean, long, list: own(list), missed: own(missed), moved };
 }

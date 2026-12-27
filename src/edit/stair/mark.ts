@@ -21,15 +21,17 @@ export interface StairMark {
   /** 치수를 함께 넣었다 */
   dims: boolean;
   sum: number;
+  /** 가운데층의 평면이면 아래에서 몇째 층인지(1부터 — 812차). 층고가 층마다 다를 때만 뜻이 있다 */
+  level?: number;
 }
 /** 차례를 바꾸지 말 것: 파일에 적힌 차례다. 새 값은 끝에 */
 const REALS = ['rise', 'width', 'maxRiser', 'minTread', 'tread', 'landing', 'gap', 'nosing', 'waist', 'slab', 'rail', 'cover', 'head', 'cutAt', 'paceLow', 'paceHigh', 'roomLong', 'roomWide'] as const;
 const INTS = ['risers', 'first', 'hand', 'floors', 'cutRun'] as const;
 
 export const isStairMark = (e: Entity | undefined): e is InsertEntity => e?.type === 'INSERT' && !!e.xdata?.some((x) => x.app === STAIR_APP);
-export const stairMark = ({ id, name, view, spec, turn, tall, dims, sum }: StairMark): XData => ({
+export const stairMark = ({ id, name, view, spec, turn, tall, dims, sum, level = 1 }: StairMark): XData => ({
   app: STAIR_APP,
-  items: [...[id, name.slice(0, 120), view, spec.form].map((value) => ({ code: 1000, value })), ...[turn, tall, sum, ...REALS.map((k) => spec[k])].map((value) => ({ code: 1040, value })), ...[dims ? 1 : 0, ...INTS.map((k) => spec[k])].map((value) => ({ code: 1070, value }))],
+  items: [...[id, name.slice(0, 120), view, spec.form].map((value) => ({ code: 1000, value })), ...[turn, tall, sum, ...REALS.map((k) => spec[k]), ...spec.rises].map((value) => ({ code: 1040, value })), ...[dims ? 1 : 0, ...INTS.map((k) => spec[k]), ...(level > 1 ? [level] : [])].map((value) => ({ code: 1070, value }))],
 });
 export function readStairMark(e: Entity): StairMark | null {
   const items = e.xdata?.find((x) => x.app === STAIR_APP)?.items;
@@ -39,7 +41,8 @@ export function readStairMark(e: Entity): StairMark | null {
   const [id = '', name = '', kind, how] = words;
   const [view, form] = [VIEWS.find((v) => v === kind), FORMS.find((f) => f === how)];
   if (!id || !view || !form || reals.length < 3 + REALS.length || ints.length < 1 + INTS.length || ![...reals, ...ints].every(Number.isFinite)) return null;
-  const spec = { form, ...Object.fromEntries([...REALS.map((k, i) => [k, reals[3 + i]!]), ...INTS.map((k, i) => [k, ints[1 + i]!])]) } as unknown as StairSpec;
-  if (!(spec.rise > 0) || !(spec.width > 0) || !(spec.maxRiser > 0) || !(spec.minTread > 0) || spec.floors < 1) return null;
-  return { id, name, view, spec: { ...spec, hand: spec.hand < 0 ? -1 : 1, cutRun: spec.cutRun === 2 ? 2 : 1 }, turn: reals[0]!, tall: reals[1]!, sum: reals[2]!, dims: !!ints[0] };
+  const spec = { form, ...Object.fromEntries([...REALS.map((k, i) => [k, reals[3 + i]!]), ...INTS.map((k, i) => [k, ints[1 + i]!])]), rises: reals.slice(3 + REALS.length) } as unknown as StairSpec;
+  if (!(spec.rise > 0) || !(spec.width > 0) || !(spec.maxRiser > 0) || !(spec.minTread > 0) || spec.floors < 1 || spec.rises.some((v) => !(v > 0)) || (spec.rises.length > 0 && spec.rises.length !== spec.floors)) return null;
+  const level = ints[1 + INTS.length] ?? 1;
+  return { id, name, view, spec: { ...spec, hand: spec.hand < 0 ? -1 : 1, cutRun: spec.cutRun === 2 ? 2 : 1 }, turn: reals[0]!, tall: reals[1]!, sum: reals[2]!, dims: !!ints[0], ...(level > 1 ? { level } : {}) };
 }

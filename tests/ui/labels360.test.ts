@@ -276,7 +276,9 @@ const FIELDS: Record<string, number> = {
   // 810차: 주차 구획 — 고르는 칸과 수와 글은 감싼 label이나 aria-label(그 종류나 구역의 이름), 켜는 칸은 감싼 label
   'app/parking-ui.ts': 5,
   // 811차: 계단 — 고르는 칸과 수와 이름과 켜는 칸은 모두 감싼 label
-  'app/stairs-ui.ts': 4,
+  'app/stairs-ui.ts': 5,
+  // 812차: 관로 — 고르는 칸과 수와 기울기와 번호는 모두 감싼 label
+  'app/sewer-ui.ts': 4,
   'app/checkcross-ui.ts': 3,
   // 805차: 지반 — 고르기와 수와 켜는 칸은 감싼 label, 파일 칸은 숨기고 단추가 연다
   'app/terrain-ui.ts': 4,
@@ -320,7 +322,9 @@ const PLACEHOLDERS: Record<string, number> = {
   // 810차: 비워 두면 쓰일 값(머리글 · 이어서 매기기 · 글자 높이)과 크기의 이름을 붙일 칸 — 모두 label이나 aria-label이 있다
   'app/parking-ui.ts': 3,
   // 811차: 비워 두면 쓰일 값(셈한 챌판의 수 · 디딤판 · 첫 구간의 몫 · 글자 높이) — 감싼 label이 있다
-  'app/stairs-ui.ts': 1,
+  'app/stairs-ui.ts': 2,
+  // 812차: 비워 두면 쓰일 값(셈한 관 바닥 · 지반에서 읽은 높이 · 정하지 않은 구간의 기울기) — 감싼 label이 있다
+  'app/sewer-ui.ts': 2,
   // 804차: 기호의 높이(aria-label)
   'app/runqty-ui.ts': 1,
   // 806차: 비우면 무엇이 되는지(다음 번호 · 쓰던 블록 · 저절로 · 모두의 내용)
@@ -363,15 +367,15 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(295줄·78파일)와 placeholder 자리(43줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(300줄·79파일)와 placeholder 자리(46줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(295);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(300);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
-    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(43);
+    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(46);
     expect(ph).toEqual(PLACEHOLDERS);
     expect(count(HINT)).toEqual(HINTS);
     const src = new Map(all);
