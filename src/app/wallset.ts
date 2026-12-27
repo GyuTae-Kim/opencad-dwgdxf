@@ -7,6 +7,7 @@
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { type ManyEngine, ManyFiles, type OneFile } from './manyfiles';
+import { givenFrom } from './openread';
 import { WallQty, type WallSheet, sheetOf } from './wallqty';
 
 export interface WallFile extends OneFile {
@@ -27,12 +28,16 @@ export class WallSet extends ManyFiles<WallFile> {
   }
   /** 이 도면에서 넣은 값이 달라지면 다시 센다. 자리와 도면층은 그 도면의 것이다 */
   protected get by(): string {
-    const { mm, tall, door, window, times, cut, plies, kinds } = this.base.cfg;
-    return JSON.stringify([mm, tall, door, window, times, cut, plies, kinds]);
+    const { mm, tall, door, window, times, cut, plies, kinds, sched } = this.base.cfg;
+    return JSON.stringify([mm, tall, door, window, times, cut, plies, kinds, sched && this.given]);
+  }
+  /** 창호표는 한 도면에만 있는 일이 많다: 그 도면에 없으면 이 도면이 쓰는 것으로(817차) */
+  private get given(): ReturnType<typeof givenFrom> {
+    return this.base.sched.own ? givenFrom(this.base.st) : this.base.cfg.given;
   }
   protected blank = (): Omit<WallFile, keyof OneFile> => ({ rows: [], faults: 0, unsure: 0, own: false });
   protected count(f: WallFile, app: App, st: DocState): void {
-    const q = new WallQty(app, st, this.base.cfg);
+    const q = new WallQty(app, st, { ...this.base.cfg, given: this.given });
     q.load();
     [f.rows, f.faults, f.unsure, f.own, f.bare] = [rowsOf(q), q.faults.filter((x) => !['wide', 'loner', 'steps', 'apart'].includes(x.why)).length, q.holes('unsure').length, q.tabled, q.mm === null];
   }

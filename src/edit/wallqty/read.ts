@@ -10,11 +10,12 @@
 import type { Vec2 } from '../../core/model';
 import { boxesOf } from '../frame/plan';
 import { type Curve, pieceToCurve } from '../hatch/curves';
-import { type Graph, buildGraph, pointInRing, signedArea } from '../hatch/graph';
+import { type Graph, buildGraph, pointInRing } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import type { Ink, Stroke } from '../plandim/axes';
 import { type Frame, type Gap, SAME, SLIP, type PlanRead, onLine, readPlan, roomy, said, toDrawing, toPlan } from '../plandim/walls';
 import { cross, dot, far, mid, sub, unit } from '../runs/plane';
+import { type Bounds, type Face, boundsOf, edgesOf, facesOf, loopsOf } from './faces';
 import { type Poly, areaOf, cutAway, hullOf, inPoly, leftOf, meetLine, meetOf } from './poly';
 
 /** 벽으로 보는 두께(mm) */
@@ -43,8 +44,11 @@ export interface Hole {
   kind: HoleKind;
   /** 도면이 말한 것(사람이 정하기 전) */
   drawn: HoleKind;
-  /** 가운데(도면 좌표) */
+  /** 가운데와 두 끝(도면 좌표) */
   at: Vec2;
+  ends: [Vec2, Vec2];
+  /** 창호표에서 읽은 부호와 높이(mm — 817차) */
+  told?: { mark: string; h: number };
 }
 /** 벽의 종류를 가르는 것 */
 export interface Look {
@@ -210,48 +214,6 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
   return { own, at };
 }
 
-interface Loop {
-  walk: number[];
-  xs: number[];
-  ys: number[];
-  area: number;
-}
-function loopsOf(g: Graph): Loop[] {
-  const seen = new Uint8Array(g.pieces.length * 2);
-  const out: Loop[] = [];
-  for (let h = 0; h < seen.length; h++) {
-    if (seen[h] || !g.pieces[h >> 1]!.alive) continue;
-    const walk = g.walk(h);
-    if (!walk.length) seen[h] = 1;
-    for (const x of walk) seen[x] = 1;
-    if (walk.length < 2) continue;
-    const [xs, ys] = [walk.map((x) => g.vx[g.start(x)]!), walk.map((x) => g.vy[g.start(x)]!)];
-    out.push({ walk, xs, ys, area: signedArea(xs, ys) });
-  }
-  return out;
-}
-
-/** 면 하나: 첫째가 바깥 고리, 나머지는 안에 든 구멍들 */
-interface Face {
-  loops: Loop[];
-  /** 그 안의 한 점 */
-  at: Vec2;
-  /** 넓이의 두 배를 둘레로 나눈 것: 긴 띠면 두께 */
-  wide: number;
-  area: number;
-}
-/** 면 안의 한 점: 가장 높은 가로띠들에서 가장 넓은 구간의 가운데 */
-function insideOf(loops: readonly Loop[]): Vec2 {
-  const ys = [...new Set(loops.flatMap((l) => l.ys))].sort((a, b) => a - b);
-  const bands = ys.slice(1).map((y, i) => ({ y: (y + ys[i]!) / 2, h: y - ys[i]! })).sort((a, b) => b.h - a.h).slice(0, 12);
-  let best = { x: loops[0]!.xs[0]!, y: loops[0]!.ys[0]!, s: -1 };
-  for (const { y, h } of bands) {
-    const xs = loops.flatMap((l) => l.xs.flatMap((x, i) => ((k) => (l.ys[i]! > y !== l.ys[k]! > y ? [x + ((y - l.ys[i]!) / (l.ys[k]! - l.ys[i]!)) * (l.xs[k]! - x)] : []))((i + 1) % l.xs.length))).sort((a, b) => a - b);
-    for (let i = 0; i + 1 < xs.length; i += 2) ((s) => s > best.s && (best = { x: (xs[i]! + xs[i + 1]!) / 2, y, s }))(Math.min(h, xs[i + 1]! - xs[i]!));
-  }
-  return { x: best.x, y: best.y };
-}
-const edgesOf = (loops: readonly Loop[]): { a: Vec2; b: Vec2 }[] => loops.flatMap((l) => l.xs.map((x, i) => ((k) => ({ a: { x, y: l.ys[i]! }, b: { x: l.xs[k]!, y: l.ys[k]! } }))((i + 1) % l.xs.length)));
 /** 가장 긴 변을 가로로 눕힌 것 */
 function laid(edges: readonly { a: Vec2; b: Vec2 }[]): { a: Vec2; b: Vec2 }[] {
   const long = edges.reduce((m, e) => (far(e.a, e.b) > far(m.a, m.b) ? e : m), edges[0]!);
@@ -554,7 +516,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     const at = spot(c);
     const said = opt.own.find((o) => far(o.at, at) * frame.mm <= 20)?.as;
     if (said === 'wall') return;
-    holes.set(b, [...(holes.get(b) ?? []), { u0, u1, kind: said ?? drawn, drawn, at }]);
+    holes.set(b, [...(holes.get(b) ?? []), { u0, u1, kind: said ?? drawn, drawn, at, ends: [spot(out(b.e, u0, (b.lo + b.hi) / 2)), spot(out(b.e, u1, (b.lo + b.hi) / 2))] }]);
   }
 
   for (const b of walls) {
@@ -730,8 +692,6 @@ const isFlush = ({ p, q }: Gap): boolean => {
 /** 벽의 부호. 창의 부호(AW1 · WW1)와 겹치므로, 벽에 적었거나 벽을 가리킨 것만 본다 */
 export const wallMark = (text: string): string | null => ((t) => (/^(?:[A-Z]{0,2}W[A-Z]?|벽)-?\d{1,3}[A-Z]?$/.test(t) ? t : null))(text.normalize('NFKC').toUpperCase().replace(/[\s()]+/g, ''));
 const hits = (t: BoxTree, x0: number, y0: number, x1: number, y1: number): number[] => climb(t, (a, b, c, d) => a <= x1 && c >= x0 && b <= y1 && d >= y0, Infinity)!;
-interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
-const boundsOf = (p: readonly Vec2[]): Bounds => p.reduce((b, q) => ({ minX: Math.min(b.minX, q.x), minY: Math.min(b.minY, q.y), maxX: Math.max(b.maxX, q.x), maxY: Math.max(b.maxY, q.y) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
 const spread = (b: Bounds): [number, number, number, number] => [b.minX, b.minY, b.maxX, b.maxY];
 const centre = (p: readonly Vec2[]): Vec2 => ({ x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length });
 const grown = (p: Poly, d: number): Poly => ((c) => p.map((q) => ((l) => ({ x: q.x + ((q.x - c.x) * d) / l, y: q.y + ((q.y - c.y) * d) / l }))(far(q, c) || 1)))(centre(p));
@@ -802,32 +762,6 @@ function coursesOf(rims: readonly Rim[]): { e: Vec2; runs: Run[] }[] {
     }
     return { e, runs };
   });
-}
-
-function facesOf(g: Graph): { faces: Face[]; face: Int32Array } {
-  const loops = loopsOf(g);
-  const face = new Int32Array(g.pieces.length * 2);
-  const some = loops.filter((l) => l.area > 0).sort((p, q) => p.area - q.area);
-  const boxes = some.map((l) => boundsOf(l.xs.map((x, i) => ({ x, y: l.ys[i]! }))));
-  const holes = some.map((): Loop[] => []);
-  for (const l of loops) {
-    if (l.area > 0) continue;
-    const [x, y, comp] = [l.xs[0]!, l.ys[0]!, g.comp[g.start(l.walk[0]!)]];
-    const i = some.findIndex((s, k) => g.comp[g.start(s.walk[0]!)] !== comp && x > boxes[k]!.minX && x < boxes[k]!.maxX && y > boxes[k]!.minY && y < boxes[k]!.maxY && pointInRing(x, y, s.xs, s.ys));
-    if (i >= 0) {
-      holes[i]!.push(l);
-      for (const h of l.walk) face[h] = i + 1;
-    }
-  }
-  const faces: Face[] = [{ loops: [], at: { x: Infinity, y: Infinity }, wide: Infinity, area: Infinity }];
-  some.forEach((l, i) => {
-    for (const h of l.walk) face[h] = i + 1;
-    const own = [l, ...holes[i]!];
-    const area = own.reduce((n, x) => n + x.area, 0);
-    const per = edgesOf(own).reduce((n, e) => n + far(e.a, e.b), 0);
-    faces.push({ loops: own, at: insideOf(own), wide: (2 * area) / per, area });
-  });
-  return { faces, face };
 }
 
 /** 면마다 벽의 속인지 빈 데인지 */

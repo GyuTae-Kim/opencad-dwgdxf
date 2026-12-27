@@ -1,0 +1,138 @@
+/** 817차: 기초 · 슬래브 물량의 셈(SLABQTY) — 일람표와 평면 읽기, 콘크리트 · 거푸집 · 철근 · 버림콘크리트. 답은 손셈이다 */
+import { describe, expect, it } from 'vitest';
+import { type SlabQty as Slabs, SlabQty } from '../src/app/slab';
+import { cfgOf, readTableMark, tableMark } from '../src/edit/slab/mark';
+import { axesOf, barsIn, familyOf, markKey, numbersIn, planBase, saysOf } from '../src/edit/slab/words';
+import { PlanDoc, planApp } from './plansheet';
+
+/** 글은 칸의 가운데. 「|2」로 끝나면 두 칸을 합친 것 */
+function cells(d: PlanDoc, rows: string[][], y: number): void {
+  const [w, h] = [3000, 700];
+  rows.forEach((row, i) => {
+    let at = 0;
+    for (const c of row) {
+      const [t, n] = c.split('|') as [string, string?];
+      const wide = w * Number(n ?? 1);
+      d.rect([at, y - (i + 1) * h, at + wide, y - i * h]);
+      if (t) d.text(t, at + wide / 2, y - (i + 0.5) * h, { h: 200, align: 1 });
+      at += wide;
+    }
+  });
+}
+const FOOT = [['부호', '크기(BxL)', '두께', '하부근|2'], ['', '', '', '단변', '장변'], ['F1', '2000x2000', '500', 'D16@200', 'D16@200'], ['F2', '1500x2400', '400', '9-D16', 'D16@200'], ['WF1', '600', '300', 'D13@200', '3-D13'], ['MF1', '', '600', 'D19@200', 'D19@200'], ['MF2', '', '900', 'D19@200', 'D19@200']];
+const SLAB = [['부호', '두께', '방향', '상부근|2', '하부근'], ['', '', '', '단부', '중앙', ''], ['S1', '150', '단변', 'D10@150', 'D10@300', 'D10@200'], ['', '', '장변', 'D10@200', 'D10@200', 'D10@200'], ['S2', '200', '양방향', 'D13@200|2', 'D13@200']];
+function plan(table: string[][], draw: (d: PlanDoc) => void, cfg: object = {}): Slabs {
+  const d = new PlanDoc();
+  d.doc.header.set('$INSUNITS', 4);
+  cells(d, table, -20000);
+  draw(d);
+  const { st, app } = planApp(d);
+  const q = new SlabQty(app, st);
+  Object.assign(q.cfg, cfg);
+  q.load();
+  return q;
+}
+const rows = (q: Slabs): unknown[] => q.rows.map((r) => [r.name || r.kind, r.size, r.n, r.area, r.concrete, r.form]);
+const why = (q: Slabs): string[] => q.faults.map((f) => `${f.name} ${f.why} ${f.was}`.trim()).sort();
+const mark = (d: PlanDoc, ...l: [string, number, number][]): void => {
+  d.layer('부호');
+  for (const [t, x, y] of l) d.text(t, x, y, { h: 250 });
+};
+/** 바깥이 10,600 × 6,400이고 폭 400인 보로 두른 두 칸: 4,600 × 5,600과 4,800 × 5,600 */
+const beams = (d: PlanDoc): void => {
+  d.layer('보');
+  for (const b of [[-200, -200, 10400, 6200], [200, 200, 4800, 5800], [5200, 200, 10000, 5800]] as [number, number, number, number][]) d.rect(b);
+};
+
+describe('글', () => {
+  it('부호 · 두께 · 크기 · 배근 · 머리글을 읽고, 모르는 글이 섞이면 읽지 않는다', () => {
+    expect(['F1', 'WF2A', 'MF1', 'FS1', 'MAT1', 'S1', '2S1', 'CS3', '1F', 'B1F', 'FB1', 'D16', 'SUS304'].map(familyOf)).toEqual(['foot', 'foot', 'foot', 'foot', 'foot', 'slab', 'slab', 'slab', null, null, null, null, null]);
+    expect([markKey('F - 1'), planBase('S-1 (T=180)'), planBase('S2\nTHK.200'), planBase('MF1 600T'), planBase('S1 상세')?.t, planBase('G1')]).toEqual(['F1', { name: 'S1', family: 'slab', t: 180 }, { name: 'S2', family: 'slab', t: 200 }, { name: 'MF1', family: 'foot', t: 600 }, null, null]);
+    expect([axesOf('크기(BxLxH)'), axesOf('폭 × 두께'), axesOf('크기'), numbersIn('B2,000×L2,400×H500')?.v, numbersIn("6'-0\" x 1'-6\"")?.v.map(Math.round), numbersIn('참조')]).toEqual([['b', 'l', 't'], ['b', 't'], null, [2000, 2400, 500], [1829, 457], null]);
+    expect(['HD13@200', '12-D16', 'D13+D10@200', 'D10@100/200', 'D16'].map((t) => barsIn(t)?.bars.map((b) => [b.d, b.gap, b.n]) ?? null)).toEqual([[[13, 200, 1]], [[16, null, 12]], [[13, 400, 1], [10, 400, 1]], null, null]);
+    expect(['단변 상부근(단부)', '상하부근', '비고', '150', 'T(mm)', 'X방향'].map((t) => [...saysOf(t)].sort().join())).toEqual(['bar,end,short,top', 'bar,bottom,top', 'skip', '', 't', 'x'].map((x) => x.replace('bar,', '')));
+  });
+  it('넣은 표에 적은 값은 읽을 때 한계 안의 것만 남는다', () => {
+    const c = cfgOf({ lean: 100, times: 2.5, zone: 80, bare: 'one', layers: ['보', 3], area: [0, 0, 1] });
+    expect([c.lean, c.times, c.zone, c.bare, c.layers, c.area]).toEqual([100, 1, 25, 'one', ['보'], null]);
+    expect(readTableMark({ xdata: [tableMark(c)] } as never)).toEqual(c);
+  });
+});
+
+describe('기초', () => {
+  it('독립기초의 콘크리트와 옆의 거푸집과 철근, 내민 버림콘크리트. 속의 기둥은 기초가 아니다', () => {
+    const q = plan(FOOT, (d) => (d.layer('기초'), d.rect([0, 0, 2000, 2000]), d.rect([5000, 0, 6500, 2400]), d.rect([750, 750, 1250, 1250]), mark(d, ['F1', 300, 300], ['F2', 5200, 300])), { lean: 60 });
+    // 버림: 2.2 × 2.2 + 1.7 × 2.6
+    expect(rows(q)).toEqual([['F1', '2000\u00d72000\u00d7500', 1, 4, 2, 4], ['F2', '1500\u00d72400\u00d7400', 1, 3.6, 1.44, 3.12], ['lean', '60', 2, 9.26, 0.556, 0]]);
+    // 합계는 버림콘크리트를 뺀 것이고 그렇게 적는다
+    expect(q.sheet((w) => w).find((r) => r[0]!.startsWith('합계'))).toEqual(['합계 (버림콘크리트와 잡석 제외)', '', '', '', '3.440', '7.12', '109.92']);
+    // F1: 1840을 200으로 10칸, 11가닥 × 두 방향 × 1.84 m × 1.56. F2: 9 × 1.34 + 8 × 2.24
+    expect([q.rows[0]!.kg, q.rows[1]!.kg, why(q), q.unused, +q.total().concrete.toFixed(3)]).toEqual([63.15, 46.77, [], ['MF1', 'MF2', 'WF1'], 3.44]);
+  });
+  it('겹친 데는 두꺼운 기초가, 줄기초가 만나는 귀는 하나가 갖는다', () => {
+    const two = plan(FOOT, (d) => (d.layer('기초'), d.rect([0, 0, 2000, 2000]), d.rect([1500, 0, 3000, 2400]), mark(d, ['F1', 300, 300], ['F2', 2300, 300])));
+    expect(rows(two)).toEqual([['F1', '2000\u00d72000\u00d7500', 1, 4, 2, 3], ['F2', '1500\u00d72400\u00d7400', 1, 2.6, 1.04, 2.12]]);
+    // 귀 넷과 T 둘이 있는 줄기초: 겉 9 × 6에서 두 칸 3.6 × 4.8을 뺀 넓이, 둘레 30 + 33.6에 0.3을 곱한 옆
+    const net = plan(FOOT, (d) => (d.layer('기초'), d.rect([0, 0, 9000, 6000]), d.rect([600, 600, 4200, 5400]), d.rect([4800, 600, 8400, 5400]), mark(d, ['WF1', 2000, 800], ['WF1', 2000, 5000], ['WF1', 200, 3000], ['WF1', 4600, 3000], ['WF1', 8600, 3000])));
+    expect([rows(net), why(net)]).toEqual([[['WF1', '600\u00d7300', 5, 19.44, 5.832, 19.08]], []]);
+  });
+  it('온통기초의 두꺼운 데는 제 두께로, 집수정(X)은 빼고 그 옆을 더한다. 터파기의 바닥은 합친 테두리다', () => {
+    const q = plan(FOOT, (d) => {
+      d.layer('기초').rect([0, 0, 12000, 8000]);
+      d.rect([3000, 2000, 6000, 5000]);
+      d.rect([9000, 1000, 10500, 2500]);
+      d.line(9000, 1000, 10500, 2500);
+      d.line(9000, 2500, 10500, 1000);
+      mark(d, ['MF1', 1000, 1000], ['MF2', 3300, 2300]);
+    }, { room: 500 });
+    expect(rows(q)).toEqual([['MF1', '600', 1, 84.75, 50.85, 27.6], ['MF2', '900', 1, 9, 8.1, 3.6]]);
+    expect([q.pit().rings.map((r) => r.length), +q.pit().area.toFixed(3), q.drawPit({ group: 1 } as never)]).toEqual([[4], 117, 1]);
+  });
+  it('크기가 다르거나 두께를 모르거나 일람표에 없는 부호는 까닭을 말하고 세지 않는다', () => {
+    const q = plan([['부호', '크기', '두께', '배근'], ['F1', '2000x2000', '500', 'D16@200'], ['F2', '1500x1500', '-', 'D16@200'], ['F3', '1200x1200', '400', 'D16@200']], (d) => (d.layer('기초'), d.rect([0, 0, 2200, 2000]), d.rect([4000, 0, 5500, 1500]), d.rect([8000, 0, 9200, 1200]), mark(d, ['F1', 300, 300], ['F2', 4200, 300], ['F3', 8100, 300], ['F9', 12000, 300])));
+    expect([why(q), rows(q).length, q.rows[0]!.why]).toEqual([['F1 sizes 2200\u00d72000', 'F2 thick', 'F9 none'], 1, 'layer']);
+  });
+});
+
+describe('슬래브', () => {
+  it('보의 안쪽 면까지의 넓이에서 뚫린 데를 빼고 그 옆을 거푸집에 더한다. 철근은 놓인 자리마다 잰다', () => {
+    const q = plan(SLAB, (d) => {
+      beams(d);
+      // 고르지 않은 도면층에 X만 그린 것
+      d.layer('A-ETC');
+      d.line(5200, 200, 6200, 1400);
+      d.line(5200, 1400, 6200, 200);
+      mark(d, ['S1', 2000, 3000], ['S2', 8000, 3000]);
+    });
+    expect([rows(q), why(q), q.bare, q.opens.map((o) => o.area)]).toEqual([[['S1', '150', 1, 25.76, 3.864, 25.76], ['S2', '200', 1, 25.68, 5.136, 26.12]], [], [], [1.2]]);
+    // S1의 하부근: 단변 5500 / 200 → 29가닥 × (4600 + 800), 상부근: 지나가는 20가닥과 단부에만 더 있는 18가닥의 두 끝(1150 + 550)
+    expect(q.rows[0]!.runs.filter((r) => r.dir === 'short').map((r) => [r.layer, r.n, Math.round(r.long)])).toEqual([['bottom', 29, 5400], ['top', 20, 5400], ['top', 36, 1700]]);
+  });
+  it('발코니의 드러난 끝을 더하고, 부호가 없는 칸 · 닫히지 않은 칸 · 한 칸의 두 부호는 세지 않고 말한다', () => {
+    const q = plan(SLAB, (d) => {
+      beams(d);
+      d.layer('슬래브').path([0, 6200], [0, 7400], [10000, 7400], [10000, 6200]);
+      mark(d, ['S1', 1000, 3000], ['S2', 3000, 3000], ['S2', 5000, 6800], ['S1', 20000, 3000]);
+    });
+    expect([rows(q), why(q), q.bare.map((b) => b.area)]).toEqual([[['S2', '200', 1, 12, 2.4, 14.48]], ['S1 leak', 'S1 twin', 'S2 twin'], [26.88]]);
+  });
+  it('겹친 두께를 보가 갖든 슬래브가 갖든 한 층의 콘크리트와 거푸집의 합이 같다', () => {
+    const got = (['beam', 'slab'] as const).map((first) => {
+      const q = plan(SLAB, (d) => {
+        cells(d, [['부호', '크기', '상부근', '하부근', '늑근'], ['G1', '400x700', '4-D22', '4-D22', 'D10@200']], -30000);
+        cells(d, [['부호', '크기', '주근', '띠철근'], ['C1', '500x500', '12-D22', 'D10@300']], -40000);
+        for (const [x, y] of [[0, 0], [6000, 0], [6000, 5000], [0, 5000]] as const) (d.layer('기둥').rect([x - 250, y - 250, x + 250, y + 250]), mark(d, ['C1', x + 400, y + 350]));
+        d.layer('보');
+        for (const y of [0, 5000]) for (const k of [-200, 200]) d.line(250, y + k, 5750, y + k);
+        for (const x of [0, 6000]) for (const k of [-200, 200]) d.line(x + k, 250, x + k, 4750);
+        mark(d, ['G1', 2000, 300], ['G1', 2000, 4450], ['S1', 3000, 2500]);
+        for (const x of [500, 5500]) d.add({ type: 'TEXT', insert: { x, y: 1500, z: 0 }, halign: 0, valign: 0, height: 250, text: 'G1', rotation: Math.PI / 2, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0 });
+      });
+      q.frame.set({ tall: 3000, slab: 150, first });
+      if (q.late) q.load();
+      const { concrete, form } = q.floor()!.all;
+      return [concrete.toFixed(2), form.toFixed(1), q.rows.map((r) => r.kind).join(), q.apart.slab];
+    });
+    expect(got).toEqual([['12.46', '80.5', 'slab', null], ['12.46', '80.5', 'slab,over', null]]);
+  });
+});

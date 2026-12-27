@@ -8,6 +8,7 @@ import type { DimensionEntity, LineEntity } from '../src/core/model';
 import { createLinearDimension } from '../src/edit/dim/create';
 import { isAssociative } from '../src/edit/dim/assoc';
 import { axisRegion, headRoom, isAxisName } from '../src/edit/plandim/axes';
+import { type TextSpot, laidText } from '../src/edit/plandim/texts';
 import { PlanDoc, ctx, dimsIn, planApp } from './plansheet';
 
 beforeEach(() => localStorageStub());
@@ -173,6 +174,28 @@ it('벽에 이은 치수가 벽을 따라가 좁아지면 그 글만 비켜 놓�
   expect(back.pending).toEqual({ add: 0, drop: 0, text: 1 });
   back.put(ctx());
   expect([texts(), back.view!.hands]).toEqual([first, 0]);
+});
+
+it('벽을 따라간 치수의 글이 옆의 글에 바짝 붙어 한 수로 읽히면 비켜 놓는다(817차)', () => {
+  const d = new PlanDoc();
+  // 아래 벽의 창 1,930과 630. 창 하나를 1,390 옮기면 「1930」의 끝이 「630」에서 4 mm다(글자 높이 500)
+  d.layer('벽체');
+  for (const [a, b] of [[0, 560], [2490, 4080], [4710, 12000]] as const) d.path([a, 0], [b, 0], [b, 200], [a || 200, 200], ...(a ? [[a, 0] as [number, number]] : []));
+  d.path([0, 0], [0, 6000], [12000, 6000], [12000, 0]);
+  d.path([200, 200], [200, 5800], [11800, 5800], [11800, 200], [12000, 200]);
+  d.layer('창문');
+  for (const [a, b] of [[560, 2490], [4080, 4710]] as const) for (const y of [0, 80, 120, 200]) d.line(a, y, b, y);
+  d.doc.textStyles.set('STANDARD', { ...d.doc.textStyles.get('STANDARD')!, font: 'romans.shx', fontFamily: '' });
+  for (const [k, v] of [['$DIMSCALE', 200], ['$DIMTAD', 1], ['$DIMTXT', 2.5], ['$DIMGAP', 0.625]] as const) d.doc.header.set(k, v);
+  const { app, open, p } = plan(d, { denom: 200 }, [-900, -900, 12900, 6900]);
+  p.put(ctx());
+  const lines = d.doc.blocks.get('*MODEL_SPACE')!.entities.filter((e): e is LineEntity => e.type === 'LINE');
+  const go = (q: LineEntity['start']): LineEntity['start'] => ((q.x === 560 || q.x === 2490) && q.y <= 200 ? { ...q, x: q.x + 1390 } : q);
+  commitResults(app, ctx(), [{ replace: lines.map((e) => ({ ...e, start: go(e.start), end: go(e.end) })) }], 'STRETCH', { quiet: true });
+  open().put(ctx());
+  const at = (long: number): TextSpot => laidText(d.doc, dimsIn(d.doc).find((x) => x.defPoint.y < 0 && Math.round(x.measurement) === long)!, null, 0, true);
+  const [a, b] = [at(1930), at(630)];
+  expect([Math.round(a.v1 - a.v0), a.u1 + 100 < b.u0 || a.v0 > b.v1 || b.v0 > a.v1, open().pending]).toEqual([500, true, { add: 0, drop: 0, text: 0 }]);
 });
 
 it('굽은 벽 · 열린 선 · 해치로만 그린 벽 · 벽이 끊기지 않은 창은 자리와 함께 말하고, 거기에 닿는 구간은 재지 않는다', () => {

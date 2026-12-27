@@ -5,7 +5,8 @@
  */
 import { parseLength, unitAbbr } from '../core/units';
 import type { Way, WayKind } from '../edit/hatch/doorways';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
+import { givenFrom, openingsFor } from './openread';
 import type { Room, RoomList, Rooms } from './roomcmd';
 import { type Choice, type Finish, saidIn, sameSpot, spotsIn, waysIn, widthOf } from './roomfinish';
 import { CHOICES, type RoomUnits, areaTexts, finishTotal, lengthTexts } from './rooms';
@@ -28,6 +29,7 @@ export const FINISH_STYLE = `
 .rm-ask .rm-btns button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
 .rm-row .fin .set{display:inline;min-width:0;min-height:0;padding:4px 2px;font-size:inherit;line-height:inherit;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .rm-row .fin .set.why{color:var(--danger)}
+.rm-fin .rm-check,.rm-fin .rm-from{display:flex;align-items:center;gap:8px;margin:6px 0 0;line-height:1.4}.rm-fin .rm-from[hidden]{display:none}.rm-fin .rm-from>span{flex:1;min-width:0}.rm-fin .rm-from select{max-width:60%;min-height:28px}
 .rm-highs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .rm-highs label{display:flex;flex-direction:column;gap:2px;min-width:0}
 .rm-highs label>span{overflow-wrap:anywhere}
@@ -41,7 +43,7 @@ export const FINISH_STYLE = `
 .rm-row .fin label{display:flex;align-items:center;gap:6px;margin-inline-start:auto;color:var(--text-dim)}
 .rm-row .fin input{width:72px;font-weight:400}
 .rm-row .fin input[aria-invalid=true],.rm-highs input[aria-invalid=true]{border-color:var(--danger)}
-@media (pointer:coarse){.rm-fin>button{min-height:40px}.rm-stuff label{min-height:36px}.rm-highs input,.rm-row .fin input{min-height:36px}.rm-row .fin .set{padding:9px 2px}.rm-ask .rm-btns button{min-height:40px}.rm-help summary{padding:8px 0}}
+@media (pointer:coarse){.rm-fin>button,.rm-fin .rm-check,.rm-fin .rm-from select{min-height:40px}.rm-stuff label{min-height:36px}.rm-highs input,.rm-row .fin input{min-height:36px}.rm-row .fin .set{padding:9px 2px}.rm-ask .rm-btns button{min-height:40px}.rm-help summary{padding:8px 0}}
 @media (max-width:599.98px){.rm-panel.rm-finishing:not(.rm-adding):not(.rm-setting){max-height:77%}.rm-panel.rm-finishing:is(.rm-looking,.rm-asking):not(.rm-adding):not(.rm-setting){max-height:54%}
 .rm-panel.rm-finishing .rm-row :is(.sub,.fin){grid-column:1 / -1}.rm-panel.rm-finishing .rm-row .sub button{display:inline;min-height:0;padding:9px 2px}
 .rm-panel.rm-finishing .rm-acts{flex:none;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior:contain}.rm-panel.rm-finishing .rm-acts button{flex:none}
@@ -99,8 +101,12 @@ export class FinishBox {
   readonly help: HTMLElement;
   private readonly bad = badText('rm-high-bad');
   private readonly fields: { key: 'tall' | 'door' | 'window'; el: HTMLInputElement; unit: HTMLElement }[];
+  private readonly sched = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  /** 이 도면에 창호표가 없을 때 고르는 다른 도면 */
+  private readonly from = h('select', {}) as HTMLSelectElement;
+  private readonly told = h('p', {});
 
-  constructor(rooms: Rooms) {
+  constructor(private readonly rooms: Rooms) {
     const field = (key: 'tall' | 'door' | 'window', label: string) => {
       const put = (v: number | null): void => {
         const l = rooms.current;
@@ -115,8 +121,16 @@ export class FinishBox {
       { class: 'rm-fin', role: 'group', 'aria-label': '마감 물량', hidden: true },
       h('div', { class: 'rm-highs' }, ...fields.map((f) => h('label', {}, h('span', {}, f.label, ' ', f.unit), f.el))),
       this.bad,
+      h('label', { class: 'rm-check' }, this.sched, h('span', {}, '부호가 있는 문과 창의 높이는 창호표에서 읽기')),
+      h('label', { class: 'rm-from', hidden: true }, h('span', {}, '창호표가 든 도면'), this.from),
+      this.told,
       h('button', { type: 'button', title: '마감표를 읽어 바닥 · 걸레받이 · 벽 · 천장의 마감재마다 넓이와 길이를 더합니다', onclick: () => void import('./roomstuff-ui').then((m) => rooms.current && m.stuffDialog(rooms, rooms.current)) }, '마감재마다 더하기'),
     );
+    this.sched.addEventListener('change', () => rooms.current && rooms.setFinish(rooms.current, { sched: this.sched.checked }));
+    this.from.addEventListener('change', () => {
+      const [l, st] = [rooms.current, rooms.app.docs.filter((d) => d !== rooms.current?.st)[this.from.selectedIndex - 1]];
+      if (l) rooms.setFinish(l, { given: st ? givenFrom(st) : [] });
+    });
     this.help = h(
       'details',
       { class: 'rm-help', hidden: true, ontoggle: () => this.help.scrollIntoView?.({ block: 'nearest' }) },
@@ -140,6 +154,14 @@ export class FinishBox {
       at.textContent = unit && `(${unit})`;
       show(el, l.finish[key], '');
     }
+    this.sched.checked = l.finish.sched;
+    const { got, own: here } = l.finish.on && l.finish.sched ? openingsFor(l.st, l.finish.given) : { got: null, own: true };
+    const others = here ? [] : this.rooms.app.docs.filter((d) => d !== l.st);
+    this.from.parentElement!.hidden = !others.length && !(l.finish.given.length && !here);
+    this.from.replaceChildren(h('option', { value: '' }, l.finish.given.length ? '앞에서 읽은 것' : '없음'), ...others.map((d, i) => h('option', { value: String(i + 1), translate: 'no' }, d.saveName)));
+    const n = got?.sizes.size ? this.rooms.highs(l).size : 0;
+    const all = l.rooms.reduce((s, r) => s + (r.state === 'ok' && r.walls ? waysIn(r.walls, 'door').length + waysIn(r.walls, 'window').length : 0), 0);
+    this.told.textContent = !got ? '' : got.sizes.size ? uiFill('문과 창 {0}곳 가운데 {1}곳의 높이를 창호표에서 읽었습니다. 나머지는 넣은 높이로 뺍니다.', String(all), String(n)) : uiText('부호와 높이를 적은 창호표를 찾지 못했습니다. 넣은 높이로만 셉니다.');
   }
 }
 

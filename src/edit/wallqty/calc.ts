@@ -2,12 +2,13 @@
  * 벽 토막들에서 종류마다의 물량(WALLQTY — 816차): 길이 · 넓이 · 부피, 벽돌과 블록의 장수, 석고보드의 장수, 스터드와 러너. 화면을 모른다. AutoCAD에 같은 기능이 없어 모두 정한 것이다.
  *  - 넓이 = 길이 × 높이 - 문과 창과 트인 데의 폭 × 높이. 문 위와 창 위아래의 벽은 든다. 트인 데는 문 높이까지 트인 것으로 본다(방 면적표의 마감 물량과 같다)
  *  - 문인지 창인지 모르는 자리는 바닥에서 꼭대기까지 빼고 「≥」로 적는다: 그 위아래의 벽만큼 더 있다
+ *  - 창호표에서 높이를 읽은 문과 창은 그 높이로, 나머지는 넣은 높이로(817차)
  *  - 넣지 않은 높이가 있으면 넓이를 내지 않고 무엇이 모자란지 답한다. 앱이 짐작한 값은 없다
  *  - 보드: 두 면에 드러난 길이마다. 넓이로 나눈 것과, 벽마다 끝에서부터 세워 붙이고 남는 것을 다시 쓰지 않는 것. 문 자리에 통째로 드는 장만 빠진다. 두 면의 겹수가 다르면 많이 드는 쪽으로 본다
  *  - 스터드: 토막마다 한 끝에서 넣은 간격으로(어느 끝이냐에 따라 다르면 많은 쪽), 두 끝과 문 · 창의 옆과 다른 벽이 와 붙는 자리에 하나씩. 한자리에 겹치면 하나다. 문과 창 위아래의 짧은 것은 길이로 적는다
  *  - 러너: 위는 온 길이, 아래는 문과 트인 데를 뺀 길이. 문과 창의 위아래에 대는 것은 들지 않는다
  */
-import type { Span } from './read';
+import type { Hole, Span } from './read';
 
 /** 종류 하나에 넣는 값. 0이나 null이면 넣지 않은 것 */
 export interface Make {
@@ -64,14 +65,14 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
   const holes = spans.flatMap((s) => s.holes);
   const count = (...k: string[]): number => holes.filter((h) => k.includes(h.kind)).length;
   const out: Amount = { long: spans.reduce((n, s) => n + s.long, 0), n: spans.length, area: null, volume: null, lack: [], doors: count('door'), windows: count('window'), opens: count('open'), unsure: count('unsure'), bricks: null, boards: null, studs: null };
-  out.lack = [...(tall === null ? ['tall' as const] : []), ...(door === null && out.doors + out.opens ? ['door' as const] : []), ...(window === null && out.windows ? ['window' as const] : [])];
+  out.lack = [...(tall === null ? ['tall' as const] : []), ...(door === null && holes.some((h) => !h.told && (h.kind === 'door' || h.kind === 'open')) ? ['door' as const] : []), ...(window === null && holes.some((h) => !h.told && h.kind === 'window') ? ['window' as const] : [])];
   const ready = !out.lack.length;
   const H = tall ?? 0;
   /** 그 자리에서 뺄 높이 */
-  const highOf = (k: string): number => (k === 'unsure' ? H : Math.min(H, (k === 'window' ? window : door) ?? 0));
+  const highOf = ({ kind, told }: Hole): number => (kind === 'unsure' ? H : Math.min(H, told?.h ?? (kind === 'window' ? window : door) ?? 0));
   if (ready) {
     // 토막에 든 만큼만 뺀다
-    const net = (s: Span): number => s.long * H - s.holes.reduce((n, h) => n + total(within(s.runs, h.u0, h.u1)) * highOf(h.kind), 0);
+    const net = (s: Span): number => s.long * H - s.holes.reduce((n, h) => n + total(within(s.runs, h.u0, h.u1)) * highOf(h), 0);
     out.area = spans.reduce((n, s) => n + net(s), 0) / 1e6;
     out.volume = spans.reduce((n, s) => n + net(s) * s.look.t, 0) / 1e9;
   }
@@ -82,7 +83,7 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
   if (ready && A + B > 0 && wide && high) {
     let [flat, whole] = [0, 0];
     for (const s of spans) {
-      const cut = (a: number, b: number, k: number): number => s.holes.reduce((n, h) => n + total(within([[a, b]], h.u0, h.u1)) * (k ? highOf(h.kind) : 0), 0);
+      const cut = (a: number, b: number, k: number): number => s.holes.reduce((n, h) => n + total(within([[a, b]], h.u0, h.u1)) * (k ? highOf(h) : 0), 0);
       const size = s.faces.map((f) => f.reduce((n, [a, b]) => n + (b - a) * H - cut(a, b, 1), 0));
       const sheets = s.faces.map((f) => f.reduce((n, [a, b]) => n + sheetsIn(a, b, s), 0));
       const most = (v: number[]): number => Math.max(v[0]! * A + v[1]! * B, v[0]! * B + v[1]! * A);
@@ -99,7 +100,7 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
         for (let j = 0; j * high! < H - 1; j++) {
           const [p, q, y1] = [i * wide!, Math.min(b - a, (i + 1) * wide!), Math.min(H, (j + 1) * high!)];
           const [x0, x1] = back ? [b - q, b - p] : [a + p, a + q];
-          if (!s.holes.some((h) => h.kind !== 'window' && h.u0 <= x0 + 1 && h.u1 >= x1 - 1 && highOf(h.kind) >= y1 - 1)) n++;
+          if (!s.holes.some((h) => h.kind !== 'window' && h.u0 <= x0 + 1 && h.u1 >= x1 - 1 && highOf(h) >= y1 - 1)) n++;
         }
       return n;
     };
@@ -122,7 +123,7 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
             if (u - last <= 1) continue;
             last = u;
             const h = mine.find((x) => u > x.u0 + 1 && u < x.u1 - 1);
-            if (h) low += H - highOf(h.kind);
+            if (h) low += H - highOf(h);
             else k++;
           }
           return [k, low];

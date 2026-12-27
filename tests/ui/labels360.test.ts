@@ -284,7 +284,9 @@ const FIELDS: Record<string, number> = {
   // 815차: 보 · 기둥 물량 — 고르는 칸과 수는 모두 감싼 label
   'app/frame-ui.ts': 2,
   // 816차: 벽 물량 — 고르는 칸 · 수 · 이름 · 도면층은 모두 감싼 label. 마감재마다 더하기의 도면과 같은 이름도
-  'app/wallqty-ui.ts': 4,
+  'app/wallqty-ui.ts': 5,
+  // 817차: 기초 · 슬래브 물량 — 고르는 칸 · 수 · 도면층은 모두 감싼 label
+  'app/slab-ui.ts': 3,
   'app/roomstuff-ui.ts': 2,
   'app/checkcross-ui.ts': 3,
   // 805차: 지반 — 고르기와 수와 켜는 칸은 감싼 label, 파일 칸은 숨기고 단추가 연다
@@ -292,7 +294,8 @@ const FIELDS: Record<string, number> = {
   // 806차: 개정 표시 — 글과 수와 고르기와 켜는 칸은 감싼 label, 구름을 빼는 네모는 감싼 label(그 구름의 말), 도면마다의 내용은 aria-label
   'app/reviseset-ui.ts': 8,
   // 787차: 높이 칸 — 셋은 감싼 label, 줄마다의 것은 aria-label
-  'app/roomfin-ui.ts': 1,
+  // 817차: 창호표에서 읽기(체크)와 창호표가 든 도면 — 모두 감싼 label
+  'app/roomfin-ui.ts': 3,
   // 778차: 벽과 틈 설정 — 단위·막을 틈·안쪽 도형·끊긴 선·도면층마다 하나는 감싼 label, 도면층 찾기는 aria-label
   'app/roomset.ts': 7,
   'app/shxfonts.ts': 1,
@@ -376,12 +379,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(311줄·83파일)와 placeholder 자리(48줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(317줄·84파일)와 placeholder 자리(48줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(311);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(317);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(48);

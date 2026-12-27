@@ -11,6 +11,7 @@ import type { Box } from '../edit/geom/math';
 import type { DocState } from './docstate';
 import { prefGet, prefJson, prefSet, unknownFields, withUnknown } from './prefstore';
 import { type Choice, type Finish, type Settled, noFinish } from './roomfinish';
+import type { Given } from './openread';
 import type { Ends, RoomRule } from './roomrule';
 import type { Pt } from './view';
 
@@ -152,8 +153,10 @@ function readRule(v: unknown): RoomRule | null {
 }
 
 const height = (v: unknown): number | null => (isNum(v) && v > 0 ? v : null);
-const packFinish = ({ on, tall, door, window }: Finish): Raw => ({ ...(on ? { on } : {}), ...(tall === null ? {} : { tall: n(tall) }), ...(door === null ? {} : { door: n(door) }), ...(window === null ? {} : { window: n(window) }) });
-const readFinish = (v: unknown): Finish => (isObj(v) ? { on: v.on === true, tall: height(v.tall), door: height(v.door), window: height(v.window) } : noFinish());
+const packFinish = ({ on, tall, door, window, sched, given }: Finish): Raw => ({ ...(on ? { on, ...(sched ? { sched } : {}), ...(given.length ? { given } : {}) } : {}), ...(tall === null ? {} : { tall: n(tall) }), ...(door === null ? {} : { door: n(door) }), ...(window === null ? {} : { window: n(window) }) });
+const readGiven = (v: unknown): Given => (Array.isArray(v) ? v.flatMap((x): Given => (Array.isArray(x) && typeof x[0] === 'string' && height(x[2]) !== null ? [[x[0].slice(0, 12), height(x[1]), height(x[2])!]] : [])) : []);
+// 앞 차수에 켠 것은 창호표를 읽지 않던 것이다: 값이 말없이 달라지지 않게 끈 것으로 본다(817차)
+const readFinish = (v: unknown): Finish => (isObj(v) ? { on: v.on === true, tall: height(v.tall), door: height(v.door), window: height(v.window), sched: v.on !== true || v.sched === true, given: readGiven(v.given) } : noFinish());
 
 const AS: readonly Choice[] = ['door', 'window', 'open', 'wall'];
 function readSaid(v: unknown): Settled | null {
