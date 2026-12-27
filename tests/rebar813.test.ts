@@ -22,7 +22,8 @@ it('배근의 글에서 지름 · 간격 · 개수 · 가닥 · 겹을 읽고, �
     ['상·하부 13φ@200', ['φ', 13, 200, null, 1, 2]],
     ['Ｄ１３＠１,０００', ['D', 13, 1000, null, 1, 1]],
     ['B2-D13@200', ['D', 13, 200, null, 1, 1]],
-    ['D13+D10@200', 'mixed'],
+    // 814차부터 번갈아 놓이는 것의 첫째로 읽는다(tests/rebar814.test.ts)
+    ['D13+D10@200', ['D', 13, 200, null, 1, 1]],
     ['D10@100/200', 'mixed'],
     ...['D25', 'Ø300 L=25.0', 'SD400', 'D12@200', 'D13@0.2', 'F2-D13'].map((t): [string, unknown] => [t, null]),
   ];
@@ -94,10 +95,10 @@ it('글이 가리키는 철근과 직각으로 지나는 범위를 이어 세고
     bar([10000, 9000], [16000, 9000]);
     bar([10000, 9220], [16000, 9220]);
     text('D16@100', 13000, 9110);
-    text('D13+D10@200', 3000, 12000);
+    text('D13@100/200', 3000, 12000);
   });
   const got = await draw.create(null, ctx(), false);
-  expect(got).toMatchObject({ made: 4, bars: 3, spans: 3, mixed: [{ text: 'D13+D10@200' }], beyond: [{ x: 10600 }], locked: 0 });
+  expect(got).toMatchObject({ made: 4, bars: 3, spans: 3, mixed: [{ text: 'D13@100/200' }], beyond: [{ x: 10600 }], locked: 0 });
   // 16 × 2겹 + 17 = 49가닥 × 4.6 m × 0.995 = 224.27. 4 × 6 m × 3.04 = 72.96
   expect([rows(), faults()]).toEqual([[['1', 'HD13', 4600, 49, 224.27], ['2', 'D22', 6000, 4, 72.96], ['3', 'D16', null, null, null]], ['', '', '', 'range shape']]);
   expect(await draw.stale()).toBe(false);

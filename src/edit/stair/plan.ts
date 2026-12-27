@@ -7,10 +7,11 @@
  */
 import type { Vec2 } from '../../core/model';
 import { type Run, type Stair, coverOf, onRun, tiersOf } from './shape';
+import { planWound } from './windplan';
 
 export type PlanKind = 'low' | 'mid' | 'top';
-/** 선의 쓰임: 보이는 가장자리 · 단면으로 잘린 것 · 가는 선 · 난간 · 걷는 선 */
-export type Pen = 'edge' | 'cut' | 'thin' | 'rail' | 'path';
+/** 선의 쓰임: 보이는 가장자리 · 단면으로 잘린 것 · 가는 선 · 난간 · 걷는 선 · 돌음계단의 재는 줄(가는 쇄선) */
+export type Pen = 'edge' | 'cut' | 'thin' | 'rail' | 'path' | 'walk';
 export interface Words {
   text: string;
   at: Vec2;
@@ -26,12 +27,12 @@ export interface Gauge {
   /** <>는 잰 값이다. 앞에 「8 × 280 = 」을 적는다. 비면 잰 값만 */
   each?: { n: number; v: number };
   /** 앞에 적을 말의 열쇠 */
-  say?: 'head';
+  say?: 'head' | 'walk';
 }
 export interface Picture {
   lines: { a: Vec2; b: Vec2; pen: Pen }[];
-  /** 이어진 선. shut = 닫힘, head = 끝에 화살표 */
-  paths: { pts: Vec2[]; pen: Pen; shut?: boolean; head?: boolean }[];
+  /** 이어진 선. bows = 점마다 다음 점까지의 볼록(없으면 곧다), shut = 닫힘, head = 끝에 화살표 */
+  paths: { pts: Vec2[]; bows?: number[]; pen: Pen; shut?: boolean; head?: boolean }[];
   words: Words[];
   dims: Gauge[];
 }
@@ -79,7 +80,7 @@ function walk(s: Stair): { pts: Vec2[]; runs: { from: number; to: number }[] } {
 }
 
 /** 그 평면에 드는 계단들: 이 층에서 오르는 것과, 아래층에서 올라온 것. level = 가운데층이 아래에서 몇째 오르는 층인지(1부터) */
-function pairOf(whole: Stair, kind: PlanKind, level: number): { s: Stair; below: Stair } {
+export function pairOf(whole: Stair, kind: PlanKind, level: number): { s: Stair; below: Stair } {
   const tiers = tiersOf(whole);
   const at = kind === 'low' ? 0 : kind === 'top' ? tiers.length - 1 : Math.min(tiers.length - 1, Math.max(1, Math.floor(level)));
   const s = tiers[at]!.stair;
@@ -89,6 +90,7 @@ function pairOf(whole: Stair, kind: PlanKind, level: number): { s: Stair; below:
 
 /** th = 글자 높이(mm). dims가 거짓이면 치수를 빼고 */
 export function planOf(whole: Stair, kind: PlanKind, th: number, dims = true, level = 1): Picture {
+  if (whole.wind) return planWound(whole, kind, th, dims, level);
   const { s: own, below } = pairOf(whole, kind, level);
   const tornIn = kind === 'mid' ? cutOf(own) : null;
   // 자른 선 너머는 아래층의 단이다: 자른 구간의 끝이나 그다음 구간의 수가 다르다. 단의 선은 참의 가장자리에서 같은 사이로 놓여 겹친다

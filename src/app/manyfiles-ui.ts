@@ -30,13 +30,15 @@ export interface ManyOf<F extends OneFile> {
   sheet: Sheet;
   /** 셀 것이 없어 더할 수 없다 */
   none?: boolean;
+  /** 칸이 많은 표: 글자마다 접지 않고 옆으로 굴린다 */
+  wide?: boolean;
   say: (text: string, bad?: boolean) => void;
   /** 모은 표 넣기를 눌렀다 */
   put: () => void;
   save: (kind: 'csv' | 'xlsx') => void;
 }
 /** 칸의 내용 */
-export function manyBox<F extends OneFile>(app: App, st: DocState, set: ManyFiles<F>, { hint, told, notes = [], sheet, none = false, say, put, save }: ManyOf<F>): HTMLElement[] {
+export function manyBox<F extends OneFile>(app: App, st: DocState, set: ManyFiles<F>, { hint, told, notes = [], sheet, none = false, wide = false, say, put, save }: ManyOf<F>): HTMLElement[] {
   const button = (label: string, onclick: () => void, main = false): HTMLButtonElement => h('button', { type: 'button', class: main ? 'btn primary' : 'btn', onclick }, label) as HTMLButtonElement;
   const others = app.docs.filter((d) => d !== st && !d.blockEdit && !set.files.some((f) => f.st === d));
   const take = async (): Promise<void> => {
@@ -71,7 +73,7 @@ export function manyBox<F extends OneFile>(app: App, st: DocState, set: ManyFile
   if (!set.files.some((f) => f.state === 'done')) return out;
   for (const t of notes) out.push(h('p', { class: 'bad' }, own(t)));
   const [head, ...rows] = sheet(uiText) as [string[], ...string[][]];
-  out.push(h('div', { class: 'rq-scroll', tabindex: '0', role: 'group', 'aria-label': '여러 도면의 수량' }, h('table', { translate: 'no' }, h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c))))))));
+  out.push(h('div', { class: 'rq-scroll', tabindex: '0', role: 'group', 'aria-label': '여러 도면의 수량', ...(wide ? { style: 'overflow-x:auto;white-space:nowrap' } : {}) }, h('table', { translate: 'no' }, h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c))))))));
   out.push(h('div', { class: 'rq-row' }, ...(app.viewOnly ? [] : [button('모은 표 넣기', put, true)]), button('CSV로 저장', () => save('csv')), button('엑셀로 저장', () => save('xlsx'))));
   return out;
 }

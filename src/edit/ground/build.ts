@@ -234,8 +234,14 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
       out.set(o.i, { at: { x: x[o.i]!, y: y[o.i]! }, z: z[o.i]!, src: src[o.i]!, near: o.near, by: o.by });
     }
   }
+  /** 둘레에 튀지 않는 점이 하나나 없으면 그 너머의 이웃까지로: 0이거나 나누어 맞는 까닭이 있을 때만(814차 — 가장자리에서 잘못 셋이 나란하면 가운데의 것을 말하지 않았다) */
+  const past = (i: number): { near: number; by: number } | null => {
+    const l = [...new Set([...around[i]!].flatMap((j) => [j, ...around[j]!]))].filter((j) => j !== i && !flagged.has(j)).map((j) => z[j]!);
+    const by = l.length ? why(i, middle(l)) : null;
+    return by === null ? null : { near: middle(l), by };
+  };
   // 튀는 것끼리 이웃이었으면 둘레를 다시 본 뒤의 값으로. 둘레가 모두 튀는 점이라 견줄 것이 없으면 말하지 않는다
-  return [...out].flatMap(([i, o]) => ((v) => ((v ? v.d <= Math.max(8 * usual, 1) : o.by === null) ? [] : [{ ...o, near: v?.near ?? o.near, by: v ? cause(i, v.near) : o.by }]))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
+  return [...out].flatMap(([i, o]) => ((v) => (v ? (v.d <= Math.max(8 * usual, 1) ? [] : [{ ...o, near: v.near, by: cause(i, v.near) }]) : ((p) => (p ? [{ ...o, ...p }] : o.by === null ? [] : [o]))(o.by === null ? past(i) : null)))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
 }
 
 /** 선끼리 가로지르거나 다른 선의 끝이 닿은 데에서 나눈다 */

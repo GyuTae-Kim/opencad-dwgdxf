@@ -114,7 +114,9 @@ export async function checkEdited(first: CadDocument, after: CadDocument, change
     if (e) now.add(e.handle);
     const got = wordsAt(e, after, h);
     const own = new Map(list.map((c) => [c.at, c]));
-    for (const c of list) if (got.get(c.at) !== c.after) missed.push(c);
+    // 글을 모두 지운 셀은 다시 읽으면 글의 자리가 없다: R2000까지의 표는 그림만 남아 빈 셀이 적히지 않는다(814차)
+    const blank = (c: DrawingChange): boolean => c.after === '' && !!c.cell && !!e && isEditableTable(e) && !got.has(c.at);
+    for (const c of list) if (got.get(c.at) !== c.after && !blank(c)) missed.push(c);
     // 같은 객체의 고치지 않은 글(다른 속성 · 다른 셀)
     for (const [at, t] of wordsAt(before.entityIndex.get(h), before, h)) if (!own.has(at) && got.get(at) !== t) other++;
   }
