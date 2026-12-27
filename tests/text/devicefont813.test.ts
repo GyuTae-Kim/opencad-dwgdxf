@@ -67,9 +67,16 @@ it('글꼴 조각을 받지 못하면 그동안 기기의 글꼴로 그리고, �
   expect([spare.tris!.length > 0, real !== spare, real.advance === spare.advance, lib.box(0x9593)]).toEqual([true, true, true, null]);
 });
 
+const box = (x0: number, y0: number, x1: number, y1: number): number[] => [x0, y0, x0, y1, x1, y1, x1, y0];
+const hole = (x0: number, y0: number, x1: number, y1: number): number[] => [x0, y0, x1, y0, x1, y1, x0, y1];
 it('획이 구멍을 가로지르는 글자(里 · 重 · 量)의 구멍은 바깥 네모의 것이다', () => {
-  const box = (x0: number, y0: number, x1: number, y1: number): number[] => [x0, y0, x0, y1, x1, y1, x1, y0];
-  const hole = (x0: number, y0: number, x1: number, y1: number): number[] => [x0, y0, x1, y0, x1, y1, x0, y1];
   // 바깥 100 − 구멍 64 + 세로획 2 × 14
   expect(area(triangulateContours([hole(1, 1, 9, 9), box(4, -2, 6, 12), box(0, 0, 10, 10)]))).toBeCloseTo(64, 6);
+});
+
+it('뒤집어 만든 부품은 구멍이 아니라 따로 칠하고, 그 부품의 구멍과 구멍 안의 섬도 지킨다(816차)', () => {
+  // 큰 네모 100, 그 옆에 방향이 반대인 네모 64. 앞 판은 뒤의 것을 버렸다
+  expect(area(triangulateContours([box(0, 0, 10, 10), hole(20, 0, 28, 8)]))).toBeCloseTo(164, 6);
+  // 뒤집은 네모의 구멍 36과 그 안의 섬 4
+  expect(area(triangulateContours([box(0, 0, 10, 10), hole(1, 1, 9, 9), hole(20, 0, 28, 8), box(21, 1, 27, 7), hole(23, 3, 25, 5)]))).toBeCloseTo(36 + 64 - 36 + 4, 6);
 });

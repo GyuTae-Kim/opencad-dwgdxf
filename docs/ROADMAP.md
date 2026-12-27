@@ -1697,11 +1697,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 벽 물량(WALLQTY), 마감재마다 더하기, 맞은편 줄이 통째로 가로줄인 주차 구획, 벽 읽기가 놓치던 벽의 면과 개구부, 옆으로 나눈 일람표의 토막(816차 — 리드가 정함):
+  셈은 `src/edit/wallqty/`: 읽기는 `read.ts`(`readWalls`: 벽의 선 · 문과 창 · 벽 끝은 `plandim/walls.ts`의 `readPlan`이 읽은 것을 쓰고, `trueGaps`가 개구부가 아닌 것을 뺌. `colour`가 면마다 벽의 속인지 정하고, 띠(`Band`)를 찾아 늘이고, 겹친 데의 임자를 정한 뒤 `cutAway`로 뺌. 모두 mm), 볼록한 다각형은 `poly.ts`, 물량은 `calc.ts`(`amountOf` · `groupsOf`), 표에 적는 값은 `mark.ts`(`OPENCAD_WALL`, JSON을 나눠 적음).
+  도면에서 읽고 표로 내는 것은 `src/app/wallqty.ts`(`WallQty`), 판은 `wallqty-ui.ts`, 여러 도면은 `wallset.ts` · `wallset-ui.ts`. 마감표 읽기와 더하기는 `src/edit/finish/schedule.ts`(표의 칸은 `frame/schedule.ts`의 `tablesOf`와 함께 씀), 창은 `src/app/roomstuff-ui.ts`.
+  `readPlan`을 바꾸면 평면 치수와 벽 물량을 함께 봄. 사람이 정한 문과 창은 자리(도면 좌표)로 적어 20 mm 안에서 찾고, 종류는 두께를 3 mm 안에서 견줌: 반올림한 열쇠를 쓰지 않음.
+  되풀이는 `tests/wallqty816.test.ts` · `tests/app/wallqty816.test.ts` · `tests/finish816.test.ts` · `tests/plandim802.test.ts` · `tests/parking811.test.ts` · `tests/crosscheck809.test.ts`가 막음.
+  남은 것(다음 후보): 굽은 벽과 해치로만 그린 벽의 물량, 창호표에서 문과 창의 높이를 읽어 자리마다 넣기, 문과 창 위아래에 대는 뼈대, 슬래브 · 기초의 물량, 기둥의 보조 띠철근, 선이 없는 일람표, 층마다의 구조 평면을 한 표로, 헌치, 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 멈춤선과 세로줄로 채운 칸이 섞인 주차 줄, 실제 도면으로 견주기.
 - [x] 보 · 기둥 물량(FRAMEQTY), 맞은편 칸의 빗금까지 늘어나던 주차 구획, 땅의 귀와 옹벽 아래와 둑의 비탈에서 튀는 점, 한 줄에 놓였지만 떨어진 선(815차 — 리드가 정함):
   셈은 `src/edit/frame/`: 글은 `words.ts`(`markCell` · `planMark` · `sizeOf` · `barsOf` · `tieOf` · `floorsOf`, 머리글의 뜻은 `roleOf` · `partOf`), 일람표는 `schedule.ts`(`readSchedules` — 칸의 왼쪽과 위의 머리글에서 뜻을 앎), 평면은 `plan.ts`(`readPlan`: `pairAt`이 부호의 두 줄을, `endOf`가 받치는 데까지를, `slab`이 슬래브가 있는 칸을 정함. 모두 mm), 물량은 `calc.ts`(`rowsOf` · `beamForm` · `columnForm` · `beamBars` · `columnBars`), 표에 적는 값은 `mark.ts`(`OPENCAD_FRAME`. 새 값은 실수 목록의 끝에).
   도면에서 읽고 표로 내는 것은 `src/app/frame.ts`(`FrameQty`), 판은 `frame-ui.ts`. 넣은 물량표도 부호와 단면이 있는 표라 일람표로 읽지 않게 뺌. 표의 같은 칸을 묶을 때 반올림한 열쇠를 쓰지 않고 허용 안에서 견줌(`Rects`). 두 선분이 만나는지는 `runs/plane.ts`의 `meets` 하나로 배관 · 관로 · 철근과 함께 씀.
   되풀이는 `tests/frame815.test.ts` · `tests/app/frame815.test.ts` · `tests/parking811.test.ts` · `tests/ground805.test.ts`가 막음.
-  남은 것(다음 후보): 벽 · 슬래브 · 기초의 물량, 기둥의 보조 띠철근, 선이 없는 일람표, 층마다의 평면을 한 표로, 헌치, 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 원형과 부채꼴로 놓이는 철근, 단면의 점으로 그린 철근, 이을 관의 바닥에 맞춰 거꾸로 셈하기, 여러 도면의 관로 구간 표를 하나로, 실제 도면으로 견주기.
+  남은 것(816차 덧말: 벽의 물량은 풀림): 벽 · 슬래브 · 기초의 물량, 기둥의 보조 띠철근, 선이 없는 일람표, 층마다의 평면을 한 표로, 헌치, 그려져 있던 돌음계단의 단 세기, 한 바퀴를 넘는 나선의 자른 선, 세 구간이 도는 계단, 원형과 부채꼴로 놓이는 철근, 단면의 점으로 그린 철근, 이을 관의 바닥에 맞춰 거꾸로 셈하기, 여러 도면의 관로 구간 표를 하나로, 실제 도면으로 견주기.
 - [x] 돌음계단과 나선(STAIR), 번갈아 놓이는 두 지름과 치수에 적힌 배근 · 여러 도면의 철근 일람표(REBAR), 지우기만 한 표의 셀, 가장자리의 튀는 점(814차 — 리드가 정함):
   돌음계단의 평면 셈은 `src/edit/stair/wind.ts`(`Wind`: 단의 선 `rule` · 가장자리 `side` · 안쪽에서 떨어진 줄 `line` · 걷는 화살 `arrow`), 그림은 `windplan.ts`(`planWound`). 단면 · 표 · 머리 위는 재는 줄을 따라 편 곧은 계단 하나로 셈해 811차의 것을 그대로 씀(`Stair.wind`가 있으면 돌음계단이고 `runs`는 편 구간 하나임). 한 바퀴를 넘는 나선의 머리 위는 `spiralHead`, 자리에 드는 꼴은 `woundIn`(모두 `shape.ts`). 도면에 적는 값은 `mark.ts`의 다섯째 글 하나(`wind=3;walk=300;…`): 실수의 뒤에는 층마다의 층고가 이어져 더 끼울 수 없음.
   번갈아 놓이는 것은 `readBar(글, 몇째)`와 `Values.of` · `turn` · `full`, 한 글을 나눠 쓰는 철근들은 `Rebar.mates` · `pairUp`. 치수에 붙은 글의 철근은 `findBars`가 다른 글을 다 읽은 뒤에 찾음. 여러 도면은 `src/app/rebarset.ts`(`BarSet`)와 `rebarset-ui.ts`, 지름마다의 합계는 `sumLines`(`rebar.ts`) 하나로.

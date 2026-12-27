@@ -32,12 +32,16 @@ export const FINISH_STYLE = `
 .rm-highs label{display:flex;flex-direction:column;gap:2px;min-width:0}
 .rm-highs label>span{overflow-wrap:anywhere}
 .rm-highs input,.rm-row .fin input{box-sizing:border-box;width:100%;min-height:28px;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;text-align:end;user-select:text;-webkit-user-select:text}
+.rm-fin>button{margin-top:6px;min-height:28px;padding:2px 9px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;cursor:pointer}
+.rm-stuff p{margin:0 0 5px;line-height:1.45;overflow-wrap:anywhere}.rm-stuff p.rm-bad{color:var(--danger)}
+.rm-stuff label{display:flex;align-items:center;gap:8px;margin:0 0 6px;line-height:1.4}.rm-stuff .rm-from>span{flex:1;min-width:0}.rm-stuff .rm-from select{max-width:60%}
+.rm-stuff .mgr-list{max-height:45vh;margin-bottom:6px}.rm-stuff td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}.rm-stuff :is(td,th):nth-child(3){text-align:end;white-space:nowrap}.rm-stuff small{display:block;color:var(--text-dim)}
 .rm-row .fin{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:0 6px 4px;font-size:11.5px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;cursor:auto}
 .rm-row .fin>div{width:100%;min-width:0}
 .rm-row .fin label{display:flex;align-items:center;gap:6px;margin-inline-start:auto;color:var(--text-dim)}
 .rm-row .fin input{width:72px;font-weight:400}
 .rm-row .fin input[aria-invalid=true],.rm-highs input[aria-invalid=true]{border-color:var(--danger)}
-@media (pointer:coarse){.rm-highs input,.rm-row .fin input{min-height:36px}.rm-row .fin .set{padding:9px 2px}.rm-ask .rm-btns button{min-height:40px}.rm-help summary{padding:8px 0}}
+@media (pointer:coarse){.rm-fin>button{min-height:40px}.rm-stuff label{min-height:36px}.rm-highs input,.rm-row .fin input{min-height:36px}.rm-row .fin .set{padding:9px 2px}.rm-ask .rm-btns button{min-height:40px}.rm-help summary{padding:8px 0}}
 @media (max-width:599.98px){.rm-panel.rm-finishing:not(.rm-adding):not(.rm-setting){max-height:77%}.rm-panel.rm-finishing:is(.rm-looking,.rm-asking):not(.rm-adding):not(.rm-setting){max-height:54%}
 .rm-panel.rm-finishing .rm-row :is(.sub,.fin){grid-column:1 / -1}.rm-panel.rm-finishing .rm-row .sub button{display:inline;min-height:0;padding:9px 2px}
 .rm-panel.rm-finishing .rm-acts{flex:none;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior:contain}.rm-panel.rm-finishing .rm-acts button{flex:none}
@@ -111,6 +115,7 @@ export class FinishBox {
       { class: 'rm-fin', role: 'group', 'aria-label': '마감 물량', hidden: true },
       h('div', { class: 'rm-highs' }, ...fields.map((f) => h('label', {}, h('span', {}, f.label, ' ', f.unit), f.el))),
       this.bad,
+      h('button', { type: 'button', title: '마감표를 읽어 바닥 · 걸레받이 · 벽 · 천장의 마감재마다 넓이와 길이를 더합니다', onclick: () => void import('./roomstuff-ui').then((m) => rooms.current && m.stuffDialog(rooms, rooms.current)) }, '마감재마다 더하기'),
     );
     this.help = h(
       'details',

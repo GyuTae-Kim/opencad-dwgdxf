@@ -1,0 +1,147 @@
+/** 816차: 벽의 물량(WALLQTY) — 평면에서 벽을 읽어 길이 · 넓이 · 벽돌 · 보드 · 스터드. 답은 손셈이다 */
+import { describe, expect, it } from 'vitest';
+import { WallQty, wasText } from '../src/app/wallqty';
+import { type WallCfg, cfgOf, readTableMark, tableMark } from '../src/edit/wallqty/mark';
+import { PlanDoc, planApp } from './plansheet';
+
+const H: Partial<WallCfg> = { tall: 3000, door: 2100, window: 1200 };
+function read(draw: (d: PlanDoc) => void, cfg: Partial<WallCfg> = H, unit = 4, s = 1): WallQty {
+  const d = new PlanDoc();
+  d.doc.header.set('$INSUNITS', unit);
+  d.at = { ...d.at, s };
+  draw(d.layer('벽체'));
+  const { st, app } = planApp(d);
+  const q = new WallQty(app, st);
+  Object.assign(q.cfg, cfg);
+  q.load();
+  return q;
+}
+const box = (d: PlanDoc, x0: number, y0: number, x1: number, y1: number): unknown => d.rect([x0, y0, x1, y1]);
+/** 줄마다의 두께와 길이(m)와, 세지 않은 까닭들 */
+const said = (q: WallQty): string => [...q.rows.map((r) => `${Math.round(r.t[0]!)}: ${(r.sum.long / 1000).toFixed(3)}`), ...q.faults.map((f) => `${f.why} ${wasText(f)}`.trim())].join(' | ');
+const door = (d: PlanDoc, x: number, y: number): void => {
+  d.layer('문');
+  d.line(x, y, x, y + 900);
+  d.arc(x, y, 900, 0, 90);
+};
+
+describe('벽 읽기', () => {
+  it('만나는 데를 한 번만 센다: ㄱ자 · T자 · 십자 · 겹쳐 그린 것', () => {
+    expect(
+      [
+        (d: PlanDoc) => d.path([0, 0], [5000, 0], [5000, 200], [200, 200], [200, 3000], [0, 3000], [0, 0]),
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 200), box(d, 0, 0, 200, 3000)),
+        (d: PlanDoc) => d.path([0, 0], [6000, 0], [6000, 200], [3100, 200], [3100, 3200], [3000, 3200], [3000, 200], [0, 200], [0, 0]),
+        // 얇은 벽이 지나가고 두꺼운 벽이 붙음
+        (d: PlanDoc) => (box(d, 0, 0, 6000, 100), box(d, 3000, 100, 3300, 3100)),
+        (d: PlanDoc) => (box(d, 0, 2900, 6000, 3000), box(d, 2900, 0, 3200, 6000)),
+      ].map((f) => said(read(f))),
+    ).toEqual(['200: 7.800', '200: 7.800', '100: 3.000 | 200: 6.000', '100: 6.000 | 300: 3.000', '100: 5.700 | 300: 6.000']);
+  });
+  it('비스듬한 벽은 가운데 줄로 재고, m와 인치 도면도 같다', () => {
+    const h = 75 * Math.SQRT2;
+    const slant = read((d) => (box(d, 0, 0, 8000, 200), box(d, 0, 3200, 8000, 3400), d.path([2000 - h, 200], [5000 - h, 3200]), d.path([2000 + h, 200], [5000 + h, 3200])));
+    // 두 벽 사이 3 m를 45도로: 3 / sin 45
+    expect([said(slant), said(read((d) => box(d, 0, 0, 5000, 200), H, 6, 0.001)), said(read((d) => box(d, 0, 0, 240, 6), H, 1))]).toEqual(['150: 4.243 | 200: 16.000', '200: 5.000', '152: 6.096']);
+  });
+  it('샤프트 · 마감선 · 홀로 선 기둥 · 계단은 벽이 아니다', () => {
+    expect(
+      [
+        // 바깥벽 200 안쪽에 600 × 7,600의 빈 데를 두고 200 벽: 긴 변 8 + 7.6씩
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 8000), box(d, 200, 200, 800, 7800), box(d, 1000, 200, 4800, 7800)),
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 200), box(d, 0, 200, 5000, 220), box(d, 0, -20, 5000, 0)),
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 200), box(d, 2000, 2000, 2500, 2500)),
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 200), [0, 1, 2, 3, 4, 5].forEach((i) => d.line(1000 + 280 * i, 1000, 1000 + 280 * i, 2200))),
+      ].map((f) => said(read(f))),
+    ).toEqual(['200: 32.800', '200: 5.000', '200: 5.000 | loner 500×500', '200: 5.000 | steps 6 @ 280']);
+  });
+  it('켜로 그린 벽은 묻고, 고르면 하나로나 줄 사이마다 센다', () => {
+    const cavity = (d: PlanDoc): void => {
+      for (const v of [0, 100, 150, 250]) d.line(0, v, 5000, v);
+      for (const x of [0, 5000]) d.line(x, 0, x, 250);
+    };
+    expect((['ask', 'whole', 'each'] as const).map((plies) => said(read(cavity, { ...H, plies })))).toEqual(['layers 100 + 50 + 100', '250: 5.000', '50: 5.000 | 100: 10.000']);
+  });
+  it('기둥은 벽의 두께를 다 막은 것만 빼고, 고르면 지나 센다', () => {
+    const plan = (y0: number, y1: number) => (d: PlanDoc) => {
+      box(d, 0, 0, 5000, 300);
+      d.layer('기둥');
+      box(d, 2000, y0, 2500, y1);
+    };
+    expect([read(plan(-100, 400)), read(plan(-100, 400), { ...H, cut: false }), read(plan(0, 150))].map(said)).toEqual(['300: 4.500', '300: 5.000', '300: 5.000']);
+  });
+  it('짝이 없는 선 · 두 옆의 두께가 다른 문 · 굽은 벽은 세지 않고 말한다', () => {
+    expect(
+      [
+        (d: PlanDoc) => (box(d, 0, 0, 5000, 200), box(d, 0, 3200, 5000, 3400), d.line(2500, 200, 2500, 3200)),
+        (d: PlanDoc) => (box(d, 0, 0, 2000, 200), box(d, 2900, 50, 5000, 150), door(d, 2000, 200)),
+        (d: PlanDoc) => (d.arc(0, 0, 3000, 0, 90), d.arc(0, 0, 3200, 0, 90), d.line(3000, 0, 3200, 0), d.line(0, 3000, 0, 3200)),
+      ].map((f) => said(read(f))),
+    ).toEqual(['200: 10.000 | single 3.00', '100: 2.100 | 200: 2.000 | between 0.90', 'curve 0.97']);
+  });
+  it('옆벽에 붙여 연 문짝과 한 줄인 벽의 면도 벽이다', () => {
+    // 바깥벽 200의 문이 칸막이 100에 붙어 열린다: 문짝이 칸막이의 오른쪽 면 위에 놓인다
+    const q = read((d) => {
+      d.path([0, 0], [3000, 0], [3000, 200], [2900, 200], [2900, 1100], [2900, 3000], [3000, 3000], [3000, 200]);
+      d.path([2900, 200], [0, 200], [0, 0]);
+      box(d, 3900, 0, 6000, 200);
+      door(d, 3000, 200);
+    });
+    expect([said(q), q.rows[1]!.sum.doors]).toEqual(['100: 2.800 | 200: 6.000', 1]);
+  });
+});
+
+describe('종류와 물량', () => {
+  it('두께는 1.5 mm 안에서 같고, 도면층과 부호로 나누며, 이름이 같으면 더한다', () => {
+    const q = read((d) => {
+      box(d, 0, 0, 3000, 100.4);
+      box(d, 0, 2000, 3000, 2100.6);
+      box(d.layer('벽-조적'), 0, 4000, 4000, 4100);
+      d.layer('문자');
+      d.text('W1', 1500, 4050, { h: 80, align: 1 });
+    });
+    const list = (): string[] => q.rows.map((r) => `${q.label(r)} ${(r.sum.long / 1000).toFixed(1)}`);
+    expect(list()).toEqual(['W1 4.0', '100 mm \u00b7 벽체 6.0']);
+    for (const g of q.groups) q.setKind(g, { name: '칸막이' });
+    expect(list()).toEqual(['칸막이 10.0']);
+    q.setKind(q.groups.find((g) => g.mark)!, { off: true });
+    expect([list(), q.offs.length]).toEqual([['칸막이 6.0'], 1]);
+  });
+  it('넣지 않은 높이는 짐작하지 않고, 모르는 창은 넓이를 「≥」로 둔다', () => {
+    const draw = (d: PlanDoc): void => {
+      box(d, 0, 0, 3000, 200);
+      box(d, 4500, 0, 6000, 200);
+      d.layer('창호');
+      // 벽의 두 면을 막은 줄이 없다: 창인지 미서기문인지 모른다
+      for (const v of [80, 120]) d.line(3000, v, 4500, v);
+    };
+    const [blank, q] = [read(draw, {}), read(draw)];
+    expect([blank.rows[0]!.sum.area, blank.rows[0]!.sum.lack]).toEqual([null, ['tall']]);
+    expect([q.rows[0]!.least, q.rows[0]!.sum.area, q.holes('unsure').length]).toEqual([true, 13.5, 1]);
+    // 모르는 자리가 없는 종류의 장수는 합에서도 그대로다
+    const two = read((d) => (draw(d), box(d.layer('벽-조적'), 0, 3000, 4000, 3100)));
+    two.setKind(two.groups[0]!, { how: 'brick', per: 10 });
+    expect(two.sheet((w) => w).at(-1)!.slice(2)).toEqual(['10.00', '\u2265 25.50', '\u2265 3.900', '120']);
+    q.settle(q.holes('unsure')[0]!.at, 'window');
+    expect([q.rows[0]!.least, q.rows[0]!.sum.area!.toFixed(3)]).toEqual([false, (18 - 1.5 * 1.2).toFixed(3)]);
+  });
+  it('벽돌 · 보드 · 스터드 · 러너', () => {
+    // 5 m × 2.7 m, 문 900 × 2,100이 1,000에서: 13.5 - 1.89 = 11.61 m²
+    const q = read((d) => (box(d, 0, 0, 1000, 100), box(d, 1900, 0, 5000, 100), door(d, 1000, 100)), { tall: 2700, door: 2100 });
+    const [g] = q.groups;
+    q.setKind(g!, { how: 'brick', per: 75, spare: 3 });
+    expect(q.rows[0]!.sum.bricks).toBe(897);
+    // 넓이로: 11.61 × 3 / 1.62 = 21.5. 버리면: 한 면에 여섯 줄 × 둘. 문에 통째로 드는 장은 없다
+    q.setKind(g!, { how: 'board', plyA: 2, plyB: 1, wide: 900, high: 1800, step: 450 });
+    expect(q.rows[0]!.sum.boards).toEqual({ area: 22, whole: 36 });
+    // 0 · 450 · 900 · 1,000 · 1,900 · 2,250 … 4,950 · 5,000 = 13개, 문 위의 짧은 것 둘 × 0.6 m. 러너 5 + 4.1
+    const { n, run, track } = q.rows[0]!.sum.studs!;
+    expect([n, run!.toFixed(2), track.toFixed(2)]).toEqual([13, '36.30', '9.10']);
+  });
+  it('넣은 값을 표에 적어 두고 그대로 읽는다. 바르지 않은 값은 버린다', () => {
+    const cfg = cfgOf({ tall: 2700, door: -1, times: 2.5, plies: 'x', walls: ['벽 체', 3], area: [0, 0, 1, 1], kinds: [{ t: 200, layer: '벽체', pat: '', mark: '', name: '1.0B 쌓기', how: 'brick', per: 149, plyA: 1.5 }, { t: 'a' }], own: [{ x: 1.25, y: -3, as: 'door' }, { x: 1, y: 1, as: 'gate' }] });
+    expect([cfg.door, cfg.times, cfg.plies, cfg.walls, cfg.kinds.length, cfg.kinds[0]!.plyA, cfg.own.length]).toEqual([null, 1, 'ask', ['벽 체'], 1, null, 1]);
+    const mark = tableMark(cfg);
+    expect([readTableMark({ xdata: [mark] } as never), mark.items.every((i) => /^[\x21-\x7e]{1,240}$/.test(String(i.value)))]).toEqual([cfg, true]);
+  });
+});

@@ -52,6 +52,8 @@ interface Line {
   /** 자리마다: 그 자리를 끊은 선들의 방향. null이면 그린 선의 끝 */
   by: (readonly Vec2[] | null)[];
   on: Set<string>;
+  /** 이은 선의 수. 1이면 한 번에 그은 선 */
+  n: number;
 }
 const far = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
 const at = (l: Line, s: number): Vec2 => ({ x: l.o.x + l.u.x * s, y: l.o.y + l.u.y * s });
@@ -99,8 +101,9 @@ function joined(list: readonly In[]): Line[] {
         if (last && p.s0 <= last.s1 + 5) {
           last.cuts.push(p.s0, p.s1);
           last.s1 = Math.max(last.s1, p.s1);
+          last.n++;
           if (p.on) last.on.add(p.on);
-        } else out.push((last = { o, u, s0: p.s0, s1: p.s1, cuts: [p.s0, p.s1], by: [], on: new Set(p.on ? [p.on] : []) }));
+        } else out.push((last = { o, u, s0: p.s0, s1: p.s1, cuts: [p.s0, p.s1], by: [], on: new Set(p.on ? [p.on] : []), n: 1 }));
       }
       i = j;
     }
@@ -310,8 +313,37 @@ export function findStalls(list: readonly In[]): FoundStalls {
    */
   const spots = new Cells(3000);
   made.forEach((d, i) => ((c) => spots.put(i, c, c))(mid(d)));
+  /**
+   * 맞은편 줄이 통째로 가로줄로 채워진 것(816차): 줄의 선 너머로 고른 사이의 나란한 선이 둘 넘게 이어지면, 그 하나를 끝으로 삼은 것은 구획이 아니라 줄을 넘어간 것이다.
+   * 맞댄 두 줄의 칸마다 뒤에서 같은 거리에 멈춤선을 그은 것도 같다: 맞은편 칸의 멈춤선을 끝으로 삼으면, 안에 줄의 선과 제 멈춤선이 같은 사이로 놓인다
+   */
+  const laddered = (d: Drawn): boolean =>
+    ([[0, 1, 3, 2], [3, 2, 0, 1]] as const).some(([a, b, c, e]) => {
+      const [m, n] = [half(d.q[a], d.q[b]), half(d.q[c], d.q[e])];
+      const f = { x: (m.x - n.x) / d.l, y: (m.y - n.y) / d.l };
+      const side = { x: d.q[b].x - d.q[a].x, y: d.q[b].y - d.q[a].y };
+      const reach = 0.5 * d.l;
+      // 끝의 선에서 바깥이 +
+      const hits = grid.over([{ x: m.x - f.x * reach, y: m.y - f.y * reach }, { x: m.x + f.x * reach, y: m.y + f.y * reach }]).flatMap((i) => {
+        const l = lines[i]!;
+        const k = cross(f, l.u);
+        if (Math.abs(cross(side, l.u)) > 0.02 * far(d.q[a], d.q[b]) || Math.abs(k) < 0.17) return [];
+        const w = { x: l.o.x - m.x, y: l.o.y - m.y };
+        const [s, t] = [cross(w, l.u) / k, cross(w, f) / k];
+        // 맞은편 끝과 그 너머의 선은 이 끝의 것이 아니다
+        return t > l.s0 && t < l.s1 && Math.abs(s) < reach ? [{ s, one: l.n === 1 }] : [];
+      }).sort((x, y) => x.s - y.s);
+      const [near, next] = hits.filter((h) => h.s < -5).reverse();
+      const [g, two] = hits.flatMap((h) => (h.s > 5 ? [h.s] : []));
+      // 끝의 선만 한 번에 그었고 안의 선은 칸마다 그은 것이면, 끝이 줄의 선이고 안의 것은 멈춤선이다
+      if (!near || (!near.one && hits.some((h) => h.one && Math.abs(h.s) <= 5))) return false;
+      const inner = near.s;
+      const even = (x: number, y: number | undefined): boolean => y !== undefined && Math.abs(y - 2 * x) <= Math.max(NEAR, 0.05 * Math.abs(x));
+      return (g !== undefined && even(g, two) && -inner <= 1.05 * g) || (even(inner, next?.s) && !(g! <= -1.05 * inner));
+    });
   const more = made.filter((d) => {
     if (!d.loose || d.bad === 'split') return true;
+    if (laddered(d)) return false;
     const c = mid(d);
     return !spots.near(c.x - WIDE / 2, c.y - WIDE / 2, c.x + WIDE / 2, c.y + WIDE / 2).some((i) => {
       const o = made[i]!;

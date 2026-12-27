@@ -559,6 +559,12 @@ export function registerCommands(app: App): void {
     title: '보 · 기둥 물량',
     run: async (ctx, arg) => (await import('./frame-ui')).frameQty(app, ctx, arg),
   });
+  // 벽 물량(816차). 순정 AutoCAD에 없는 이름이다: 평면에서 벽을 두께 · 도면층 · 해치마다 나눠 길이와 넓이를 재고, 넣은 값으로 벽돌 · 석고보드 · 스터드의 수를 셈한다
+  app.register({
+    name: 'WALLQTY',
+    title: '벽 물량',
+    run: async (ctx, arg) => (await import('./wallqty-ui')).wallQty(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',
