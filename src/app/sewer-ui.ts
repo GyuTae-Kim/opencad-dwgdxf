@@ -7,7 +7,7 @@ import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
 import { toCsv } from '../edit/extract';
 import { fixed } from '../edit/points/frame';
-import type { Fault, Pass, Pipe } from '../edit/sewer/levels';
+import type { Fault, Leg, Pass, Pipe } from '../edit/sewer/levels';
 import type { Opts } from '../edit/sewer/mark';
 import { plain, readSlope, slopeText } from '../edit/sewer/words';
 import { writeXlsx } from '../edit/util/xlsx';
@@ -75,6 +75,8 @@ class SewerPanel {
   /** 도면에 적용할, 칸에서 고친 것 */
   private wait: ((o: Own) => void)[] = [];
   private kept: Kept | null = null;
+  /** 간격마다 맨홀을 넣을 때의 값(813차) */
+  private readonly gap = { long: 50, even: true, rename: false };
   private stale = false;
   private written: Written | null = null;
   /** 가리키는 자리(m): 어긋난 글과 가로지르는 데 */
@@ -192,6 +194,13 @@ class SewerPanel {
       set.id = set.own[0]?.id ?? null;
       this.render();
       return this.tell(ok ? uiText('넣은 글과 종단도와 표를 지우고 선은 남겼습니다.') : this.whyNot('locked'), !ok);
+    }
+    if (what === 'DIVIDE') {
+      const got = await draw.divide(o, this.gapLegs(set, o), this.gap.long, this.gap, ctx);
+      if (got === 'locked') return this.after(set, null, this.whyNot('locked'));
+      const curved = got.fixed ? [uiFill('굽은 선 {0}곳은 나누지 못했습니다. 폴리선으로 바꾼 뒤 하십시오.', String(got.fixed))] : [];
+      if (got.done) this.after(set, got.done);
+      return this.tell([uiFill('맨홀 {0}개를 넣었습니다.', String(got.done ? got.n : 0)), ...curved].join(' '), !got.done || !!curved.length);
     }
     const list = this.wait;
     this.wait = [];
@@ -486,6 +495,15 @@ class SewerPanel {
       opt('파는 벽의 기울기 1:n의 n(세로 1에 가로 n)', 'side', { least: 0 }),
       opt('관 밑에 까는 두께(m)', 'bed', { least: 0 }),
     );
+    const long = this.gapLegs(set, o).map((l) => new SewerDraw(set).stations(l, this.gap.long, this.gap.even).length).filter(Boolean);
+    const more = box(6, false, '간격마다 맨홀',
+      h('p', { class: 'dim' }, '넣은 거리보다 긴 구간을 나눠 맨홀을 더 넣습니다. 구간을 골라 두었으면 위의 「고칠 구간」만, 아니면 모든 구간입니다.'),
+      this.field('맨홀 사이의 가장 먼 거리(m)', this.number(this.gap.long, (v) => ((this.gap.long = v!), this.render()), { least: 1 })),
+      this.field('나누는 법', this.select([['even', '고르게'], ['step', '위에서부터 그 거리마다']], this.gap.even ? 'even' : 'step', (v) => ((this.gap.even = v === 'even'), this.render()))),
+      this.field('맨홀의 번호', this.select([['keep', '새 맨홀만 이어서'], ['all', '위에서부터 모두 다시']], this.gap.rename ? 'all' : 'keep', (v) => void (this.gap.rename = v === 'all'))),
+      h('p', {}, own(long.length ? uiFill('긴 구간 {0}곳에 맨홀 {1}개를 넣습니다.', String(long.length), String(long.reduce((a, b) => a + b, 0))) : uiText('이 거리보다 긴 구간이 없습니다.'))),
+      ...(long.length ? [h('div', { class: 'rq-row' }, this.button('맨홀 넣기', () => this.run('DIVIDE')))] : []),
+    );
     const lines = o.flow?.lines ?? [];
     const draw = box(4, false, '종단도와 글',
       ...(lines.length > 1 ? [this.field('종단도를 그릴 줄기', this.select([['', uiFill('모두 {0}개', String(lines.length))], ...lines.map((l) => [o.nodes[l[0]!]!.v.id, `${o.nodes[l[0]!]!.v.name} ~ ${o.nodes[l.at(-1)!]!.v.name}`] as const)], this.line, (v) => ((this.line = v), this.render()), true))] : []),
@@ -496,9 +514,18 @@ class SewerPanel {
       this.field('높이의 소수 자릿수', this.select(['1', '2', '3'].map((v) => [v, v] as const), String(opts.places), (v) => this.to((x) => void (x.opts.places = Number(v))), true)),
       h('div', { class: 'rq-row' }, this.button('선 더하기', () => this.run('ADD')), this.button('나가는 끝 바꾸기', () => this.run('OUT')), this.button('관로 풀기', () => this.run('FREE'))),
     );
-    this.forms.replaceChildren(this.chosen(set, o, box), wrong, rule, soil, draw, this.words(set, o, box));
+    this.forms.replaceChildren(this.chosen(set, o, box), wrong, rule, soil, draw, this.words(set, o, box), more);
   }
 
+  /** 간격마다 맨홀을 넣을 구간: 고른 것과 「고칠 구간」, 고른 것이 없으면 모두 */
+  private gapLegs(set: Sewer, o: Own): Leg[] {
+    const all = set.legs(o);
+    const i = this.view === 'pipes' ? o.nodes.findIndex((n) => n.v.id === this.sel) : -1;
+    if (!o.levels.legs.has(i) || this.scope === 'all') return all.map((x) => x.leg);
+    const own = [i];
+    if (this.scope === 'down') for (let x = o.flow?.out.get(i); x && o.levels.legs.has(x.b); x = o.flow?.out.get(x.b)) own.push(x.b);
+    return own.map((n) => o.levels.legs.get(n)!);
+  }
   private wrong(set: Sewer, o: Own, box: (i: number, on: boolean, title: string, ...kids: HTMLElement[]) => HTMLElement): HTMLElement {
     const list = o.flow ? this.faults(set, o) : [];
     return list.length ? box(1, true, '어긋난 것', ...list) : h('details', { hidden: true });

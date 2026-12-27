@@ -1,7 +1,7 @@
 /** 812차: 관로(SEWER)의 짜임과 관 바닥의 높이, 종단도, 도면에 넣고 고치기, 적힌 글과 견주기. 답은 손셈이다 */
 import { beforeEach, expect, it } from 'vitest';
 import { Sewer } from '../src/app/sewer';
-import { SewerDraw, spread } from '../src/app/sewer-draw';
+import { SewerDraw, spread, withPoints } from '../src/app/sewer-draw';
 import { cellMeasure } from '../src/app/tablefit';
 import { lwVertices, packLw } from '../src/core/lwpoly';
 import { type CircleEntity, type Entity, type LwPolylineEntity, MODEL_SPACE, type MTextEntity } from '../src/core/model';
@@ -150,4 +150,27 @@ it('적힌 관경 · 거리 · 기울기와 지반고 · 관저고를 읽어 다
   expect(['Ø300 L=25.0 S=5\u2030', '%%C450 S=1/200', 'Ø300', 'S=5 L=20', 'HP D=600 L=40.5 S=3.0/1000'].map((t) => ((z) => z && [z.d?.v ?? null, z.slope ? Math.round(z.slope.v * 1e6) / 1e6 : null])(readSpan(t)))).toEqual([[300, 0.005], [450, 0.005], null, null, [600, 0.003]]);
   expect(['G.L.=12.35', '지반고 12.35 관저고 10.9', 'GL 12', 'ANGLE 12.5'].map((t) => ((z) => z && [z.ground?.v ?? null, z.low?.map((x) => x.v) ?? null])(readLevels(t)))).toEqual([[12.35, null], [12.35, [10.9]], null, null]);
   expect([readSlope('1:200', 'mille'), readSlope('0.5', 'cent'), readSlope('x', 'mille'), slopeText(-0.005, 'ratio')]).toEqual([0.005, 0.005, null, '-1:200']);
+});
+
+it('813차: 긴 구간을 간격마다 나눠 맨홀을 넣는다. 관을 이어받고, 정한 바닥은 맨 아래에 남고, 한 번에 되돌아간다', async () => {
+  const { s, draw, st } = await desk((d) => [pl(d, [0, 0], [100, 0]), d.line(100, 0, 130, 0)], [130, 0]);
+  const o = s.mine!;
+  Object.assign(o.nodes[o.flow!.lines[0]![0]!]!.v, { up: 10, down: 9, d: 400 });
+  await draw.apply(o, ctx());
+  const read = () => s.legs(s.mine!).map(({ leg: l }) => [round(l.span.long), l.pipe.d, round(l.up), round(l.down)]);
+  const was = read();
+  // 100 ÷ 30 → 넷. 정한 1 m를 곧게 나누고 사이의 단차는 없다. 30은 넘지 않는다
+  const legs = s.legs(s.mine!).map((x) => x.leg);
+  expect(await draw.divide(s.mine!, legs, 30, { even: true, rename: true }, ctx())).toMatchObject({ n: 3, fixed: 0 });
+  expect([read(), s.holes(s.mine!).map((i) => s.mine!.nodes[i]!.v.name)]).toEqual([[[25, 400, 10, 9.75], [25, 400, 9.75, 9.5], [25, 400, 9.5, 9.25], [25, 400, 9.25, 9], was[1]], ['MH-1', 'MH-2', 'MH-3', 'MH-4', 'MH-5', 'MH-6']]);
+  st.session.undo();
+  s.load();
+  expect(read()).toEqual(was);
+  // 위에서부터 30마다. 선은 나뉜다
+  const again = s.legs(s.mine!).map((x) => x.leg);
+  await draw.divide(s.mine!, again, 40, { even: false, rename: false }, ctx());
+  expect(read().map((x) => x[0])).toEqual([40, 40, 20, 30]);
+  // 굽은 변은 같은 원의 두 호로
+  const half = withPoints([{ x: 0, y: 0, bulge: 1, startWidth: 0, endWidth: 0 }, { x: 20, y: 0, bulge: 0, startWidth: 0, endWidth: 0 }], false, [{ x: 10, y: -10 }]);
+  expect(half.map((v) => [round(v.x), round(v.y), round(v.bulge)])).toEqual([[0, 0, 0.414], [10, -10, 0.414], [20, 0, 0]]);
 });

@@ -6,6 +6,7 @@ import earcut from 'earcut';
 import type { Font } from 'opentype.js';
 import { STROKE_CAP_HEIGHT, STROKE_GLYPHS } from './strokefont-data';
 import { gdtGlyph } from '../edit/annot/tolerance';
+import { DeviceFont, type Script } from './devicefont';
 
 export interface GlyphGeom {
   /** 전진 폭(문자 높이 단위) */
@@ -248,7 +249,8 @@ function signedArea(c: number[]): number {
 /**
  * 윤곽 → 삼각형(0이 아닌 감김 규칙).
  * 글꼴 윤곽은 서로 겹칠 수 있다(가변 글꼴). 가장 큰 윤곽과 같은 방향이면 채움, 반대 방향이면 구멍으로 보고,
- * 구멍은 그것을 품은 가장 작은 채움 윤곽에 붙인다. 겹친 채움은 그대로 겹쳐 그린다.
+ * 구멍은 그것을 통째로 품은 가장 작은 채움 윤곽에 붙인다. 겹친 채움은 그대로 겹쳐 그린다.
+ * 「里」의 구멍은 바깥 네모의 것이다: 구멍을 가로지르는 세로획도 구멍의 한 점은 품는다(813차 — 전에는 한 점만 보아 重 · 量 · 數가 까맣게 메워졌다).
  */
 export function triangulateContours(contours: number[][]): number[] {
   if (!contours.length) return [];
@@ -262,16 +264,16 @@ export function triangulateContours(contours: number[][]): number[] {
   const holeOf = new Map<number, number[]>();
   for (const hIdx of holes) {
     const hc = contours[hIdx]!;
-    const x = (hc[0]! + hc[2]!) / 2;
-    const y = (hc[1]! + hc[3]!) / 2;
     let best = -1;
     let bestArea = Infinity;
+    let most = 0;
     for (const f of fills) {
       const fa = Math.abs(areas[f]!);
-      if (fa < bestArea && pointInPolygon(x, y, contours[f]!)) {
-        best = f;
-        bestArea = fa;
-      }
+      if (fa <= Math.abs(areas[hIdx]!)) continue;
+      // 변의 가운데들이 드는 몫. 통째로 품은 것이 없으면 가장 많이 품은 것
+      let n = 0;
+      for (let i = 0, j = hc.length - 2; i < hc.length; j = i, i += 2) if (pointInPolygon((hc[i]! + hc[j]!) / 2, (hc[i + 1]! + hc[j + 1]!) / 2, contours[f]!)) n++;
+      if (n > most || (n && n === most && fa < bestArea)) [best, bestArea, most] = [f, fa, n];
     }
     if (best >= 0) {
       const l = holeOf.get(best) ?? [];
@@ -320,14 +322,26 @@ export function capRatio(font: string): number {
   return fam ? LATIN_FILES[fam].cap : 733 / 1000;
 }
 
+/** 같은 글자의 다른 부호(호환 한자 U+F95F → U+5BE7). 유니코드가 정한 같은 글자만 */
+const twin = (code: number): number => {
+  const s = String.fromCodePoint(code).normalize('NFC');
+  return code < 0xd800 || code > 0xdfff ? s.codePointAt(0)! : code;
+};
+
 class OutlineFace implements FontFace {
   readonly kind = 'outline' as const;
   private readonly cache = new Map<number, GlyphGeom | null>();
+  /** 실은 글꼴에 없어 이 기기의 글꼴에서 본뜬 것. 글꼴 조각을 나중에 받으면 그쪽이 먼저다 */
+  private readonly spares = new Map<number, GlyphGeom | null>();
 
   constructor(
     private readonly lookup: (code: number) => Font | null,
     private readonly scaleOf: (font: Font) => number,
     readonly descent: number,
+    /** 실은 글꼴에 없는 글자. undefined면 아직 모른다(글꼴을 받는 중) */
+    private readonly spare?: (code: number) => GlyphGeom | null | undefined,
+    /** 자형만 다른 같은 글꼴: 실은 글자는 이것을 그대로 쓴다 */
+    private readonly base?: OutlineFace,
   ) {}
 
   has(code: number): boolean {
@@ -338,8 +352,17 @@ class OutlineFace implements FontFace {
   glyph(code: number): GlyphGeom | null {
     if (this.cache.has(code)) return this.cache.get(code)!;
     const font = this.lookup(code);
-    if (!font) return null;
-    const g = font.charToGlyph(String.fromCodePoint(code));
+    if (!font) {
+      let s = this.spares.get(code);
+      if (s === undefined && this.spare) {
+        s = this.spare(code);
+        if (s !== undefined) this.spares.set(code, s);
+      }
+      return s ?? null;
+    }
+    if (this.base) return this.base.glyph(code);
+    let g = font.charToGlyph(String.fromCodePoint(code));
+    if (!g || g.index === 0) g = font.charToGlyph(String.fromCodePoint(twin(code)));
     if (!g || g.index === 0) {
       this.cache.set(code, null);
       return null;
@@ -398,6 +421,11 @@ export class OutlineLibrary {
   cjkScale = 1 / 880;
   readonly capFace: FontFace;
   readonly cjkFace: FontFace;
+  private readonly byScript = new Map<Script, FontFace>();
+  private readonly chunks = new Map<number, string | null>();
+  /** 받지 못한 파일. 다시 받으면 뺀다 */
+  private readonly failed = new Set<string>();
+  private readonly boxes = new Map<number, GlyphGeom>();
   private parse: ((b: ArrayBuffer) => Font) | null = null;
   private readonly latin = new Map<LatinFamily, Font>();
   private readonly latinFaces = new Map<LatinFamily, FontFace>();
@@ -405,10 +433,39 @@ export class OutlineLibrary {
   constructor(
     private readonly baseUrl: string,
     private readonly fetcher: Fetcher = defaultFetcher,
+    private readonly device = new DeviceFont(),
   ) {
     // 'g'의 아래 끝이 기준선 아래 250/1000 em, 대문자 높이는 733
-    this.capFace = new OutlineFace((c) => this.fontFor(c), () => this.capScale, 0.34);
-    this.cjkFace = new OutlineFace((c) => this.fontFor(c), () => this.cjkScale, 0.34);
+    this.capFace = new OutlineFace((c) => this.fontFor(c), () => this.capScale, 0.34, (c) => this.spare(c, null, this.capScale));
+    this.cjkFace = new OutlineFace((c) => this.fontFor(c), () => this.cjkScale, 0.34, (c) => this.spare(c, null, this.cjkScale));
+    this.byScript.set(null, this.cjkFace);
+  }
+
+  /** 큰 글꼴 크기의 면. 실은 글꼴에 없는 글자만 도면의 글꼴 이름이 가리키는 자형(일본 · 간체 · 번체)으로 본뜬다 */
+  cjkFaceOf(script: Script): FontFace {
+    let f = this.byScript.get(script);
+    if (!f) this.byScript.set(script, (f = new OutlineFace((c) => this.fontFor(c), () => this.cjkScale, 0.34, (c) => this.spare(c, script, this.cjkScale), this.cjkFace as OutlineFace)));
+    return f;
+  }
+
+  /** 이 기기의 글꼴에서 본뜬 모양. 실은 글꼴에 없는지 아직 모르면 undefined */
+  private spare(code: number, script: Script, scale: number): GlyphGeom | null | undefined {
+    const file = this.manifest ? this.chunkOf(code) : 'manifest.json';
+    if (file && !this.failed.has(file)) return undefined;
+    return this.device.glyph(code, script, scale * this.unitsPerEm, triangulateContours);
+  }
+
+  /** 실은 글꼴에도 이 기기에도 없는 글자의 네모. 글꼴을 다 알기 전이거나 글자가 아니면 null */
+  box(code: number): GlyphGeom | null {
+    if (!this.manifest || this.chunkOf(code)) return null;
+    let g = this.boxes.get(code);
+    if (!g && /[\p{L}\p{N}\p{P}\p{S}]/u.test(String.fromCodePoint(code))) {
+      const w = code >= 0x1100 ? this.cjkScale * this.unitsPerEm : 0.8;
+      const [x0, y0, x1, y1] = [0.08 * w, 0, 0.92 * w, 1];
+      g = { advance: w, strokes: [new Float32Array([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0])], segs: new Float32Array([x0, y0, x1, y0, x1, y0, x1, y1, x1, y1, x0, y1, x0, y1, x0, y0]), minX: x0, minY: y0, maxX: x1, maxY: y1 };
+      this.boxes.set(code, g);
+    }
+    return g ?? null;
   }
 
   /** Liberation 라틴 글꼴 면(받아 둔 경우만, 아니면 null) */
@@ -447,7 +504,11 @@ export class OutlineLibrary {
 
   private async loadManifest(): Promise<Manifest> {
     if (!this.manifest) {
-      const buf = await this.fetcher(this.baseUrl + 'manifest.json');
+      const buf = await this.fetcher(this.baseUrl + 'manifest.json').catch((e: unknown) => {
+        this.failed.add('manifest.json');
+        throw e;
+      });
+      this.failed.delete('manifest.json');
       this.manifest = JSON.parse(new TextDecoder().decode(buf)) as Manifest;
       this.unitsPerEm = this.manifest.unitsPerEm;
     }
@@ -457,8 +518,12 @@ export class OutlineLibrary {
   private chunkOf(code: number): string | null {
     const m = this.manifest;
     if (!m) return null;
-    for (const c of m.chunks) for (const [a, b] of c.ranges) if (code >= a && code <= b) return c.file;
-    return null;
+    let f = this.chunks.get(code);
+    if (f === undefined) {
+      const find = (n: number): string | null => m.chunks.find((c) => c.ranges.some(([a, b]) => n >= a && n <= b))?.file ?? null;
+      this.chunks.set(code, (f = find(code) ?? find(twin(code))));
+    }
+    return f;
   }
 
   fontFor(code: number): Font | null {
@@ -494,14 +559,23 @@ export class OutlineLibrary {
         if (this.fonts.has(file)) return Promise.resolve();
         let p = this.loading.get(file);
         if (!p) {
-          p = this.fetcher(this.baseUrl + file).then((buf) => {
-            const font = this.parse!(buf);
-            this.fonts.set(file, font);
-            if (file === 'base.ttf') {
-              const cap = font.tables.os2?.sCapHeight;
-              if (cap) this.capScale = 1 / cap;
-            }
-          });
+          p = this.fetcher(this.baseUrl + file).then(
+            (buf) => {
+              const font = this.parse!(buf);
+              this.fonts.set(file, font);
+              this.failed.delete(file);
+              if (file === 'base.ttf') {
+                const cap = font.tables.os2?.sCapHeight;
+                if (cap) this.capScale = 1 / cap;
+              }
+            },
+            (e: unknown) => {
+              // 다음에 다시 받아 본다. 그동안은 이 기기의 글꼴로 그린다
+              this.failed.add(file);
+              this.loading.delete(file);
+              throw e;
+            },
+          );
           this.loading.set(file, p);
         }
         return p;

@@ -64,13 +64,14 @@ export function usesOutsideFiles(doc: CadDocument): boolean {
 }
 
 /** 알림 글: 모형 범위로 대신함·외부 참조 빠짐·이미지 자리만·글꼴 받지 못함(경고 코드는 장면·읽기 경고 — app/docstate.ts warnings) */
-export function pdfNotes(fallback: boolean, warnings: readonly { code: string }[], outsideFiles: boolean): string[] {
+export function pdfNotes(fallback: boolean, warnings: readonly { code: string; message?: string }[], outsideFiles: boolean): string[] {
   const codes = new Set(warnings.map((w) => w.code));
   const out: string[] = [];
   if (fallback) out.push(NOTE_FALLBACK);
   if (codes.has('xref.not_loaded')) out.push(NOTE_XREF);
   if (outsideFiles) out.push(NOTE_IMAGE);
   if (codes.has('font.unavailable')) out.push(NOTE_FONT);
+  for (const w of warnings) if (w.code === 'font.missing' && w.message) out.push(w.message);
   return out;
 }
 

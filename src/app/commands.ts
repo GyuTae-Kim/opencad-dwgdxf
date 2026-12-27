@@ -547,6 +547,12 @@ export function registerCommands(app: App): void {
     title: '관로 종단도',
     run: async (ctx, arg) => (await import('./sewer-ui')).sewer(app, ctx, arg),
   });
+  // 철근 일람표(813차). 순정 AutoCAD에 없는 이름이다: 배근의 글과 철근의 선에서 개수 · 길이 · 무게를 세고, 고치면 번호와 일람표가 함께 바뀐다
+  app.register({
+    name: 'REBAR',
+    title: '철근 일람표',
+    run: async (ctx, arg) => (await import('./rebar-ui')).rebar(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',

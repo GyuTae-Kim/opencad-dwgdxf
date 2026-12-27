@@ -115,7 +115,7 @@ async function glyphSource(app: App, text: string): Promise<(code: number) => Gl
   }
   if (need.size) await app.fontLib.require(need).catch(() => undefined);
   const q = strokeFace.glyph(63);
-  return (code) => strokeFace.glyph(code) ?? (need.has(code) ? app.fontLib.cjkFace.glyph(code) : null) ?? q;
+  return (code) => strokeFace.glyph(code) ?? (need.has(code) ? (app.fontLib.cjkFace.glyph(code) ?? app.fontLib.box(code)) : null) ?? q;
 }
 
 /** 출력 쪽마다 스탬프 레이어를 덧붙인다(용지 mm → 출력 단위 unitsPerMm) */
