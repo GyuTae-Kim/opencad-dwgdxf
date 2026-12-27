@@ -132,6 +132,22 @@ it('빗금 친 칸들의 나란한 대각선을 비스듬한 줄의 가름선으
   expect([got.stalls, got.hatched].map((l) => l.map((d) => [Math.round((d.q[0].x + d.q[2].x) / 2), Math.round(d.w), Math.round(d.l)]).sort((a, b) => a[0]! - b[0]!))).toEqual([[[3750, 2500, 3600], [8750, 2500, 3600]], [[1250, 2500, 3600], [6250, 2500, 3600], [11250, 2500, 3600]]]);
 });
 
+it('맞은편 칸의 빗금과 가로줄, 기둥 자리까지 늘어난 구획을 세지 않는다(815차)', () => {
+  type L = [number, number, number, number];
+  // 3.6 m 칸을 맞댄 두 줄. 가름선은 두 줄을 한 번에 그었고, 셋째 칸과 넷째 칸 사이에 800 기둥 자리가 있다
+  const at = [0, 2500, 5000, 8300, 10800];
+  const base: L[] = [...at, ...at.map((x) => x + 2500)].map((x): L => [x, -3600, x, 3600]).concat([[0, 0, 13300, 0], [0, 3600, 13300, 3600], [0, -3600, 13300, -3600]]);
+  const slant = (x: number): L[] => [1, 3, 5].map((k): L => [x, -360 * k, x + 2500, -Math.min(3600, 360 * k + 2000)]);
+  const bars = (x: number): L[] => [1, 2, 3, 4, 5, 6, 7, 8].map((k): L => [x, -400 * k, x + 2500, -400 * k]);
+  const cross = (x: number): L[] => [[x, 0, x + 2500, -3600], [x + 2500, 0, x, -3600]];
+  const read = (mark: (x: number) => L[]): unknown[] => {
+    const got = findStalls([...base, ...at.slice(1, 4).flatMap(mark)].map(([a, b, c, d]) => ({ a: { x: a, y: b }, b: { x: c, y: d } })));
+    return [got.stalls.filter((d) => Math.round(d.w) === 2500 && Math.round(d.l) === 3600).length, got.stalls.length, got.hatched.length];
+  };
+  // 빗금 친 칸 셋을 뺀 일곱. 가로줄로 채운 칸은 잘게 나뉜 것이라 어느 쪽도 아니다
+  expect([read(slant), read(bars), read(cross)]).toEqual([[7, 7, 3], [7, 7, 0], [7, 7, 3]]);
+});
+
 it('넓은 종류를 섞어 채워도 뒤가 빈 줄은 벽에 붙는다', async () => {
   const box = (x: number, y: number, w: number, h: number): { x: number; y: number }[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([p, q]) => ({ x: p!, y: q! }));
   const [usual, wide] = [{ name: '일반', w: 2500, l: 5000 }, { name: '넓은', w: 3300, l: 5000 }];

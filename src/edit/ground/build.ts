@@ -181,6 +181,8 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
     return { near, d: Math.abs(z[i]! - near), all: s.every((v) => v > 0) || s.every((v) => v < 0), least: steep.reduce((m, v) => Math.min(m, v), Infinity), half: middle(steep.slice(0, 3)) };
   };
   const usual = middle(Array.from(z, (_, i) => off(i)?.d ?? 0)) || 0.05;
+  /** 둘레의 성한 점 둘이 0 곁이면 정말 높이가 0인 땅이다(옹벽 아래가 0을 지나는 데 — 815차). 저도 0인 이웃은 함께 적지 않은 것일 수 있어 세지 않는다 */
+  const level = (i: number): boolean => [...around[i]!].filter((j) => !flagged.has(j) && z[j] !== 0 && Math.abs(z[j]!) <= Math.min(usual, 0.5)).length > 1;
   // 나누어 맞는다는 말은 둘레의 높이가 보통의 차보다 훨씬 클 때만: 0에 가까운 땅에서는 무엇이든 나누면 맞는다
   const why = (i: number, near: number): number | null => (z[i] === 0 ? 0 : Math.abs(near) > 4 * usual ? ([10, 100, 1000].find((k) => Math.abs(z[i]! / k - near) <= Math.max(3 * usual, 0.3 * Math.abs(near))) ?? null) : null);
   /** 소수점을 빠뜨린 것은 정수다 */
@@ -210,17 +212,25 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
   /** 온 지반에서 면이 꺾이는 보통의 크기. 점이 많으면 고르게 4천 곳에서만 잰다 */
   const step = Math.ceil(z.length / 4000);
   const bend = middle(Array.from({ length: Math.ceil(z.length / step) }, (_, i) => leap(i * step)));
+  /** 둘레에 튀지 않는 점이 하나나 없으면 그 너머의 이웃까지로: 0이거나 나누어 맞는 까닭이 있을 때만(814차 — 가장자리에서 잘못 셋이 나란하면 가운데의 것을 말하지 않았다) */
+  const past = (i: number): { near: number; by: number } | null => {
+    const l = [...new Set([...around[i]!].flatMap((j) => [j, ...around[j]!]))].filter((j) => j !== i && !flagged.has(j)).map((j) => z[j]!);
+    const by = l.length ? why(i, middle(l)) : null;
+    return by === null ? null : { near: middle(l), by };
+  };
   const list = (): { i: number; near: number; d: number; by: number | null }[] => {
     const all = Array.from(z, (_, i) => i).flatMap((i) => {
-      const o = flagged.has(i) ? null : off(i);
-      if (!o) return [];
+      if (flagged.has(i)) return [];
+      const o = off(i);
+      // 땅의 귀에서 이웃한 잘못 하나가 걸리면 성한 이웃이 하나만 남는다(815차): 전에는 그 귀의 잘못을 말하지 않았다
+      if (!o) return ((p) => (p && (p.by === 0 ? !level(i) : whole(i)) && Math.abs(z[i]! - p.near) > Math.max(8 * usual, 1) ? [{ i, near: p.near, d: Math.abs(z[i]! - p.near), by: p.by, told: true }] : []))(past(i));
       // 가파른 땅에서는 이웃과의 차가 본디 크다(808차): 둘레의 모든 점보다 높거나 낮고, 둘레 너머의 면을 이어도 그 높이의 곁에 오지 않으면 튀는 점이다
       const lone = !(o.d > Math.max(20 * usual, 3) && o.least > 0.7) && o.all && o.half > 0.4 && o.d > Math.max(2 * usual, 3) && leap(i) > Math.max(10 * bend, 3, 0.4 * o.d);
       if (lone) return [{ i, near: o.near, d: o.d, by: why(i, o.near), told: true }];
       if (!(o.d > Math.max(8 * usual, 1))) return [];
       const by = why(i, o.near);
       const told = by !== null && by > 0 && whole(i);
-      return told || by === 0 || (o.all && (o.least > 0.7 || (o.half > 0.4 && o.d > Math.max(20 * usual, 3)))) ? [{ i, near: o.near, d: o.d, by, told }] : [];
+      return told || (by === 0 && !level(i)) || (o.all && (o.least > 0.7 || (o.half > 0.4 && o.d > Math.max(20 * usual, 3)))) ? [{ i, near: o.near, d: o.d, by, told }] : [];
     });
     const rest = new Set(all.map((o) => o.i));
     return all.filter((o) => o.told || !shaped(o.i, o.d, rest));
@@ -234,12 +244,19 @@ function oddOnes(tin: Tin, around: readonly Set<number>[], src: readonly string[
       out.set(o.i, { at: { x: x[o.i]!, y: y[o.i]! }, z: z[o.i]!, src: src[o.i]!, near: o.near, by: o.by });
     }
   }
-  /** 둘레에 튀지 않는 점이 하나나 없으면 그 너머의 이웃까지로: 0이거나 나누어 맞는 까닭이 있을 때만(814차 — 가장자리에서 잘못 셋이 나란하면 가운데의 것을 말하지 않았다) */
-  const past = (i: number): { near: number; by: number } | null => {
-    const l = [...new Set([...around[i]!].flatMap((j) => [j, ...around[j]!]))].filter((j) => j !== i && !flagged.has(j)).map((j) => z[j]!);
-    const by = l.length ? why(i, middle(l)) : null;
-    return by === null ? null : { near: middle(l), by };
-  };
+  /**
+   * 걸린 점 셋 넘게가 이웃끼리 높이도 서로 맞으면 튀는 점이 아니라 거기가 그렇게 생긴 땅이다(815차): 평평한 둑의 한쪽 비탈에 점이 몇 개뿐이면, 가장 낮은 것이 걸린 뒤 그 옆의 것이 차례로 걸렸다.
+   * 잘못 둘이 이웃해 비슷하게 적힌 것과, 0이거나 나누어 맞는 까닭이 있는 것은 그대로 말한다
+   */
+  const alike = (i: number, j: number): boolean => ((a, b) => !!a && !!b && a.by === null && b.by === null && (a.z - a.near) * (b.z - b.near) > 0 && Math.abs(a.z - b.z) <= 0.3 * Math.max(Math.abs(a.z - a.near), Math.abs(b.z - b.near)))(out.get(i), out.get(j));
+  const met = new Set<number>();
+  for (const i of [...out.keys()]) {
+    if (met.has(i)) continue;
+    const slope = [i];
+    met.add(i);
+    for (const k of slope) for (const j of around[k]!) if (!met.has(j) && alike(k, j)) (met.add(j), slope.push(j));
+    if (slope.length > 2) for (const k of slope) (out.delete(k), flagged.delete(k));
+  }
   // 튀는 것끼리 이웃이었으면 둘레를 다시 본 뒤의 값으로. 둘레가 모두 튀는 점이라 견줄 것이 없으면 말하지 않는다
   return [...out].flatMap(([i, o]) => ((v) => (v ? (v.d <= Math.max(8 * usual, 1) ? [] : [{ ...o, near: v.near, by: cause(i, v.near) }]) : ((p) => (p ? [{ ...o, ...p }] : o.by === null ? [] : [o]))(o.by === null ? past(i) : null)))(off(i))).sort((a, b) => Math.abs(b.z - b.near) - Math.abs(a.z - a.near));
 }

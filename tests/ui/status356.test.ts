@@ -215,6 +215,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/sewer-ui.ts': 1,
       // 813차: 철근 판의 결과
       'src/app/rebar-ui.ts': 1,
+      // 815차: 보 · 기둥 판의 결과
+      'src/app/frame-ui.ts': 1,
       // 805차: 지반 판의 결과
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

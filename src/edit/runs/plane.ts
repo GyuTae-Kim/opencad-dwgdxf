@@ -16,8 +16,9 @@ export function toSeg(c: Vec2, p: Vec2, q: Vec2): { d: number; t: number } {
   return { d: far(c, add(p, u, t)), t };
 }
 
-/** 두 선분이 가로지르는지 */
-export const meets = (a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean => cross(sub(b, a), sub(c, a)) * cross(sub(b, a), sub(d, a)) <= 0 && cross(sub(d, c), sub(a, c)) * cross(sub(d, c), sub(b, c)) <= 0;
+const clear = (a: number, b: number, c: number, d: number): boolean => Math.max(a, b) < Math.min(c, d) || Math.max(c, d) < Math.min(a, b);
+/** 두 선분이 가로지르거나 닿는지. 한 줄에 놓였지만 떨어진 둘은 아니다(815차): 글 상자의 변이 멀리 있는 선과 꼭 한 줄이면 닿은 것으로 보았다 */
+export const meets = (a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean => !clear(a.x, b.x, c.x, d.x) && !clear(a.y, b.y, c.y, d.y) && cross(sub(b, a), sub(c, a)) * cross(sub(b, a), sub(d, a)) <= 0 && cross(sub(d, c), sub(a, c)) * cross(sub(d, c), sub(b, c)) <= 0;
 /** 글 상자에서 선분까지. 선이 상자를 지나면 0 */
 export function boxGap(ring: readonly Vec2[], p: Vec2, q: Vec2): number {
   let best = Infinity;
