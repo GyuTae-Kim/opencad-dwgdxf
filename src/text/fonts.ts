@@ -246,10 +246,17 @@ function signedArea(c: number[]): number {
   return a / 2;
 }
 
+/** 변의 가운데가 모두 안에 드는지 */
+function within(c: number[], outer: number[]): boolean {
+  for (let i = 0, j = c.length - 2; i < c.length; j = i, i += 2) if (!pointInPolygon((c[i]! + c[j]!) / 2, (c[i + 1]! + c[j + 1]!) / 2, outer)) return false;
+  return true;
+}
+
 /**
  * 윤곽 → 삼각형(0이 아닌 감김 규칙).
  * 글꼴 윤곽은 서로 겹칠 수 있다(가변 글꼴). 가장 큰 윤곽과 같은 방향이면 채움, 반대 방향이면 구멍으로 보고,
  * 구멍은 그것을 통째로 품은 가장 작은 채움 윤곽에 붙인다. 겹친 채움은 그대로 겹쳐 그린다.
+ * 아무 채움에도 들지 않은 반대 방향의 윤곽은 뒤집어 만든 부품이다: 구멍이 아니라 따로 칠한다(816차 — 전에는 버려져 ㋀의 「1」과 燛의 왼쪽이 비었다).
  * 「里」의 구멍은 바깥 네모의 것이다: 구멍을 가로지르는 세로획도 구멍의 한 점은 품는다(813차 — 전에는 한 점만 보아 重 · 量 · 數가 까맣게 메워졌다).
  */
 export function triangulateContours(contours: number[][]): number[] {
@@ -262,6 +269,8 @@ export function triangulateContours(contours: number[][]): number[] {
   const holes: number[] = [];
   areas.forEach((a, i) => (Math.sign(a) === sign ? fills : holes).push(i));
   const holeOf = new Map<number, number[]>();
+  /** 뒤집은 부품: 윤곽과, 그 안에 든 구멍 */
+  const flipped: number[] = [];
   for (const hIdx of holes) {
     const hc = contours[hIdx]!;
     let best = -1;
@@ -279,10 +288,15 @@ export function triangulateContours(contours: number[][]): number[] {
       const l = holeOf.get(best) ?? [];
       l.push(hIdx);
       holeOf.set(best, l);
-    }
+    } else flipped.push(hIdx);
   }
   const out: number[] = [];
   for (const f of fills) {
+    const c = contours[f]!;
+    if (flipped.some((o) => Math.abs(areas[o]!) > Math.abs(areas[f]!) && Math.sign(areas[o]!) !== sign && within(c, contours[o]!))) {
+      flipped.push(f, ...(holeOf.get(f) ?? []));
+      continue;
+    }
     const flat = [...contours[f]!];
     const holeIdx: number[] = [];
     for (const hIdx of holeOf.get(f) ?? []) {
@@ -292,7 +306,8 @@ export function triangulateContours(contours: number[][]): number[] {
     const idx = earcut(flat, holeIdx, 2);
     for (const k of idx) out.push(flat[k * 2]!, flat[k * 2 + 1]!);
   }
-  return out;
+  // 가장 큰 윤곽은 여기에 들지 않으므로 되풀이는 끝난다
+  return flipped.length ? out.concat(triangulateContours(flipped.map((i) => contours[i]!))) : out;
 }
 
 export type OutlineMode = 'cap' | 'cjk';

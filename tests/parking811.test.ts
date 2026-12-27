@@ -148,6 +148,17 @@ it('맞은편 칸의 빗금과 가로줄, 기둥 자리까지 늘어난 구획�
   expect([read(slant), read(bars), read(cross)]).toEqual([[7, 7, 3], [7, 7, 0], [7, 7, 3]]);
 });
 
+it('맞은편 줄이 통째로 가로줄이거나 칸마다 멈춤선을 그어도 제 줄의 길이로 센다(816차)', () => {
+  type L = [number, number, number, number];
+  const at = [0, 2500, 5000, 7500];
+  // 가름선은 맞댄 두 줄을 한 번에 그었다
+  const base: L[] = [...at, 10000].map((x): L => [x, -5000, x, 5000]).concat([[0, 0, 10000, 0]]);
+  const read = (more: L[]): unknown[] => findStalls([...base, ...more].map(([a, b, c, d]) => ({ a: { x: a, y: b }, b: { x: c, y: d } }))).stalls.map((d) => `${Math.round(d.w)} ${Math.round(d.l)}`);
+  const ladder = at.flatMap((x) => Array.from({ length: 12 }, (_, i): L => [x, -400 * (i + 1), x + 2500, -400 * (i + 1)]));
+  const stops = at.flatMap((x): L[] => [[x, 600, x + 2500, 600], [x, -600, x + 2500, -600]]);
+  expect([read(ladder), read(stops)]).toEqual([Array(4).fill('2500 5000'), Array(8).fill('2500 5000')]);
+});
+
 it('넓은 종류를 섞어 채워도 뒤가 빈 줄은 벽에 붙는다', async () => {
   const box = (x: number, y: number, w: number, h: number): { x: number; y: number }[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([p, q]) => ({ x: p!, y: q! }));
   const [usual, wide] = [{ name: '일반', w: 2500, l: 5000 }, { name: '넓은', w: 3300, l: 5000 }];

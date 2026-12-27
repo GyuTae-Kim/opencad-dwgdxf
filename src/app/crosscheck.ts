@@ -252,6 +252,8 @@ export function crossCheck<F>(files: readonly CrossFile<F>[], pick: CrossPick): 
     if (!used.length) return;
     for (const p of used) p.view.met = p.rows.reduce((n, r) => n + r.marks.filter((m) => has.has(m)).length, 0);
     const met = new Set(used.filter((p) => p.view.met));
+    // 한 표를 옆으로 나눠 놓은 것: 같은 장의 같은 머리글인 표에서 찾았으면 이 토막도 이 평면의 표다(816차)
+    for (const p of used) if (!met.has(p) && [...met].some((q) => q.from === p.from && q.table.on.join() === p.table.on.join() && tableKeyOf(q.table) === tableKeyOf(p.table))) met.add(p);
     for (const p of used) if (!met.has(p)) note(p.from.file, 'unmet', p.table.name || p.table.heads.map((h) => h.text).join(' · '), String(p.rows.length));
 
     const tagSpots = (l: readonly { s: Seen }[]): { from: CrossFile<F>; space: string; tags: TagFact[] }[] => {

@@ -421,6 +421,9 @@ const ARIA_SITES: Record<string, number> = {
   'app/rebar-ui.ts': 4,
   // 815차: 판과 닫기(그림뿐), 구르는 표, 줄의 부호(보이는 부호에 단면을 덧붙임)와 보마다의 번호(보이는 번호 앞에 부호)
   'app/frame-ui.ts': 7,
+  // 816차: 판과 닫기(그림뿐), 구르는 표, 번호 단추(보이는 번호 앞에 까닭), 모르는 자리를 정하는 묶음과 줄 이름 읽기 / 마감표가 든 도면 고르기
+  'app/wallqty-ui.ts': 6,
+  'app/roomstuff-ui.ts': 1,
   'app/roompanel.ts': 10,
   // 787차: 마감 물량 묶음과 모르는 자리를 묻는 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
   'app/roomfin-ui.ts': 3,
@@ -450,6 +453,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(423);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(430);
   });
 });

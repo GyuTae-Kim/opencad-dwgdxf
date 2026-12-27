@@ -36,11 +36,14 @@ export interface Schedule {
   /** 읽은 표가 놓인 자리: 평면을 읽을 때 뺀다 */
   areas: Box[];
 }
-interface Cell {
+/** 표의 칸 하나: 자리와 그 안의 글들. 글이 없는 칸은 주지 않는다 */
+export interface RawCell {
   r: Rect;
   seats: Seat[];
   text: string;
   h: number;
+}
+interface Cell extends RawCell {
   names: { name: string; kind: Kind }[] | null;
   span: Span | null;
   floors: Span[] | 'all' | null;
@@ -70,7 +73,7 @@ function textOf(l: readonly Seat[]): string {
   for (const s of [...l].filter((x) => x.q === 0).sort((a, b) => b.y - a.y)) ((row) => (row && Math.abs(row[0]!.y - s.y) < 0.6 * s.w.h ? void row.push(s) : void rows.push([s])))(rows.at(-1));
   return rows.map((r) => r.sort((a, b) => a.x - b.x).map((s) => s.w.text.trim()).join(' ')).join('\n').trim();
 }
-const over = (a0: number, a1: number, b0: number, b1: number): boolean => Math.min(a1, b1) - Math.max(a0, b0) > 0.1 * Math.min(a1 - a0, b1 - b0);
+export const over = (a0: number, a1: number, b0: number, b1: number): boolean => Math.min(a1, b1) - Math.max(a0, b0) > 0.1 * Math.min(a1 - a0, b1 - b0);
 
 /** k = 도면 단위 하나의 mm, dims = 단면 그림의 치수(글과 자리와 방향) */
 export function readSchedules(words: readonly Word[], segs: Float64Array, inch: boolean): Schedule {
@@ -81,7 +84,8 @@ export function readSchedules(words: readonly Word[], segs: Float64Array, inch: 
   const done = new Set<string>();
   for (const turn of turns) {
     const plane = new Plane(words, segs, turn);
-    for (const table of tablesOf(plane)) {
+    for (const raw of tablesOf(plane, (text) => !!roleOf(text))) {
+      const table = raw.map(cellOf);
       const id = [...new Set(table.flatMap((c) => c.seats.map((s) => s.w.at)))].sort().join();
       if (done.has(id)) continue;
       done.add(id);
@@ -93,9 +97,9 @@ export function readSchedules(words: readonly Word[], segs: Float64Array, inch: 
   return out;
 }
 
-/** 머리글이 든 칸에서 이웃한 칸으로 번져 표 하나씩 */
-function tablesOf(plane: Plane): Cell[][] {
-  const tall = plane.sets.filter((s) => s.q === 0 && roleOf(s.w.text)).map((s) => s.w.h).sort((a, b) => a - b);
+/** 머리글이 든 칸에서 이웃한 칸으로 번져 표 하나씩(마감표 읽기도 함께 쓴다 — 816차) */
+export function tablesOf(plane: Plane, isHead: (text: string) => boolean): RawCell[][] {
+  const tall = plane.sets.filter((s) => s.q === 0 && isHead(s.w.text)).map((s) => s.w.h).sort((a, b) => a - b);
   if (!tall.length) return [];
   const rects = new Rects(tall[0]! / 4);
   const own = new Map<number, Seat[]>();
@@ -106,10 +110,10 @@ function tablesOf(plane: Plane): Cell[][] {
     if (!r) continue;
     const [k] = rects.find(r);
     ((l) => (l ? void l.push(s) : void own.set(k, [s])))(own.get(k));
-    if (s.q === 0 && roleOf(s.w.text)) starts.push(k);
+    if (s.q === 0 && isHead(s.w.text)) starts.push(k);
   }
   const seen = new Set<number>();
-  const out: Cell[][] = [];
+  const out: RawCell[][] = [];
   for (const first of starts) {
     if (seen.has(first)) continue;
     seen.add(first);
@@ -130,16 +134,16 @@ function tablesOf(plane: Plane): Cell[][] {
         queue.push(m);
       }
     }
-    out.push(table.flatMap((k): Cell[] => ((l) => (l ? [cellOf(rects.list[k]!, l)] : []))(own.get(k))));
+    out.push(table.flatMap((k): RawCell[] => ((l) => (l ? [{ r: rects.list[k]!, seats: l, text: textOf(l), h: l[0]!.w.h }] : []))(own.get(k))));
   }
   return out;
 }
-function cellOf(r: Rect, seats: Seat[]): Cell {
-  const text = textOf(seats);
+function cellOf(raw: RawCell): Cell {
+  const { text } = raw;
   const mark = markCell(text);
   // 값이 든 칸의 글(「D10@150(단부)」)은 머리글이 아니다
   const value = /\d/.test(text) && (!!sizeOf(text) || /@|\d\s?-\s?[SUEH]{0,3}D\d/i.test(text));
-  return { r, seats, text, h: seats[0]!.w.h, names: mark?.names ?? null, span: mark?.span ?? null, floors: mark || value ? null : floorsOf(text), role: mark || value ? null : roleOf(text), part: mark || value ? null : partOf(text), swap: swapped(text) };
+  return { ...raw, names: mark?.names ?? null, span: mark?.span ?? null, floors: mark || value ? null : floorsOf(text), role: mark || value ? null : roleOf(text), part: mark || value ? null : partOf(text), swap: swapped(text) };
 }
 
 function readTable(table: readonly Cell[], plane: Plane, inch: boolean, out: Entry[]): void {
