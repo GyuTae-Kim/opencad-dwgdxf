@@ -1,8 +1,7 @@
 /**
  * 도면·출력물에 그리는 앱 글(데이터 추출·개수 표, 플롯 스탬프)의 화면 언어(741차).
- * 도면 글꼴(단선 글꼴·Noto Sans KR 조각 — public/fonts/noto-sans-kr)에 없는 글자는 「?」로 그려진다(text/layout.ts pickGlyph).
- * 중국어 간체(图·层·圆 …)와 일본어 신자체(数 …)에 그런 글자가 있어, 옮긴 글을 다 그릴 수 없는 낱말만 영어 사전의 글로 바꾼다
- * (글꼴에 글자가 들어오면 저절로 화면 언어가 된다). 화면·파일에만 쓰는 글은 uiText 그대로다.
+ * 도면 글꼴(단선 글꼴·Noto Sans KR 조각 — public/fonts/noto-sans-kr)에 없는 중국어 간체(图·层·圆 …)와 일본어 신자체(数 …)는 이 기기의 글꼴에서
+ * 본떠 그린다(813차 — text/devicefont.ts). 거기에도 없는 글자가 들면 그 낱말만 영어 사전의 글로 바꾼다. 화면·파일에만 쓰는 글은 uiText 그대로다.
  */
 import { translate } from '../../site/i18n-core.mjs';
 import { strokeFace } from '../text/fonts';

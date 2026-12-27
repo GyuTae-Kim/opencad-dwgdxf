@@ -164,6 +164,13 @@ export class FakeFonts {
   ready(): boolean {
     return true;
   }
+  /** 윤곽 글꼴이 없는 셈: 한글과 한자는 「?」로 그린다. 이어받은 가짜가 면을 두었으면 그것 */
+  cjkFaceOf(): unknown {
+    return (this as { cjkFace?: unknown }).cjkFace;
+  }
+  box(): null {
+    return null;
+  }
 }
 
 /** 브라우저 전역(App 생성자가 쓰는 것만) */

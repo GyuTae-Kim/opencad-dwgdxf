@@ -171,7 +171,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 810차 하나(PARKING의 조각): 위와 같다
   // 811차 하나(STAIR의 조각): 위와 같다
   // 812차 하나(SEWER의 조각): 위와 같다
-  'src/app/commands.ts': 14,
+  // 813차 하나(REBAR의 조각): 위와 같다
+  'src/app/commands.ts': 15,
   // 805차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 파일을 읽는 사이 판을 닫거나 바꿨으면 쓰지 않는다(아래 막는 꼴)
   'src/app/terrain-ui.ts': 3,
   // 805차 하나: 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴)
@@ -183,7 +184,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 804차 넷: 모형의 그림과 조각을 받는 사이 — 읽기만 하고, 물은 뒤에는 명령 취소 신호를 본다
   // 805차 하나 더(지반의 조각): 위와 같다
   // 812차 하나: 관로의 조각을 받는 사이 — 인쇄하려는 도면(st)을 그대로 본다
-  'src/app/drawnlate.ts': 6,
+  // 813차 하나: 철근의 조각을 받는 사이 — 위와 같다
+  'src/app/drawnlate.ts': 7,
   // 804차 둘: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않는다(아래 막는 꼴). 파일을 만드는 것은 그때의 줄들로 한다
   'src/app/runqty-ui.ts': 2,
   // 806차 하나: 모은 표의 자리를 묻는 사이 다른 도면으로 갔거나 그만두었으면 넣지 않는다
@@ -205,7 +207,12 @@ const WAIT_TABLE: Record<string, number> = {
   // 812차 넷: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 도면과 맞는지 보는 사이 판이나 도면이 바뀌었으면 그리지 않는다(아래 막는 꼴)
   'src/app/sewer-ui.ts': 4,
   // 812차 여섯: 도면에 적을 말을 정하는 사이 다른 도면으로 갔거나 그만두었으면 넣거나 고치지 않는다(아래 막는 꼴)
-  'src/app/sewer-draw.ts': 6,
+  // 813차 하나: 간격마다 맨홀을 넣을 때 — 고치는 길(apply)을 그대로 지난다
+  'src/app/sewer-draw.ts': 7,
+  // 813차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 도면과 맞는지 보는 사이 판이나 도면이 바뀌었으면 그리지 않는다(아래 막는 꼴)
+  'src/app/rebar-ui.ts': 3,
+  // 813차 넷: 도면에 적을 말을 정하는 사이 다른 도면으로 갔거나 그만두었으면 넣거나 고치지 않는다(아래 막는 꼴)
+  'src/app/rebar-draw.ts': 4,
   // 810차 넷: 모형의 그림을 받는 사이, 자리를 채우며 쉬는 사이 — 다른 도면으로 갔거나 판을 닫았거나 도면이 바뀌었으면 그친다(아래 막는 꼴)
   'src/app/parking-ui.ts': 4,
   // 810차 셋: 표의 말을 정하는 사이 — 자리를 찍은 뒤 다른 도면이면 넣지 않는다(아래 막는 꼴)
@@ -357,6 +364,8 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/stairs-ui.ts', /if \(!live\(\)\) return;/, '계단 — 모형을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(811)'],
   ['src/app/sewer-ui.ts', /if \(this\.set !== set \|\| set\.st\.gen !== gen/, '관로 — 견주는 사이 판이나 도면이 바뀌었으면 그리지 않음(812)'],
   ['src/app/sewer-draw.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return \(this\.s\.load\(\), null\);/, '관로 — 말을 정하는 사이 그만두었으면 고친 값을 버림(812)'],
+  ['src/app/rebar-ui.ts', /if \(this\.set !== set \|\| set\.st\.gen !== gen/, '철근 — 견주는 사이 판이나 도면이 바뀌었으면 그리지 않음(813)'],
+  ['src/app/rebar-draw.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted \|\| this\.s\.late\) return \(this\.s\.load\(\), null\);/, '철근 — 말을 정하는 사이 그만두었거나 도면이 바뀌었으면 고친 값을 버림(813)'],
   ['src/app/stairs.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return false;/, '계단 — 말을 정하는 사이 다른 도면으로 갔으면 넣지 않음(811)'],
   ['src/app/basis-ui.ts', /await b\.load\(\);\n {2}\}\n {2}if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '근거를 낼 방을 다시 재는 사이 그만두었거나 다른 도면으로 갔으면 창을 열지 않음(798)'],
   ['src/app/basis.ts', /if \(app\.active !== st\) return \{ n: 0/, '표의 말을 정하는 사이 닫은 도면에는 근거를 넣지 않음(798)'],
@@ -406,7 +415,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 317(82파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 327(84파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -426,7 +435,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 317 || Object.keys(seen).length !== 82) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 317·82)`);
+    if (total !== 327 || Object.keys(seen).length !== 84) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 327·84)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

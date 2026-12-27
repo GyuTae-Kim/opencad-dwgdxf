@@ -227,7 +227,8 @@ export interface SceneMessage {
   styles: StyleSpec[];
   layers: LayerState[];
   layerIndex: [string, number][];
-  warnings: { code: string; count: number }[];
+  /** chars는 font.missing일 때 네모로 그린 글자들 */
+  warnings: { code: string; count: number; chars?: string[] }[];
   ms: number;
   /** 주석 객체 수 */
   annotative?: number;

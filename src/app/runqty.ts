@@ -18,6 +18,7 @@ import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { type Alike, type Shape, findAlike } from '../edit/runs/alike';
 import { type Edge, type Fit, type FitKind, type RunOpt, type RunRead, readRuns, sizedLayers } from '../edit/runs/net';
+import { isRebarOwn } from '../edit/rebar/mark';
 import { kindOf } from '../edit/sewer/mark';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
@@ -208,7 +209,7 @@ export class RunQty {
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
     this.legends = out.size;
     this.legend = (h) => out.has(h);
-    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || drawnSewer(e), true);
+    this.ink = inkOf(doc, picker, EVERY, this.mm ?? 1, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || drawnSewer(e) || isRebarOwn(e), true);
     this.placed = gather(st, picker, tops, { kinds: new Set(['block'] as const), inner: true }, (e) => out.has(e.handle));
     this.shapes = null;
     return this.count();

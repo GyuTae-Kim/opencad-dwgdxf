@@ -30,6 +30,12 @@ vi.mock('../../src/text/fonts', async (orig) => {
         return { advance: 1, tris: new Float32Array([0, 0, 1, 0, 1, 1]), contours: [], minX: 0, minY: 0, maxX: 1, maxY: 1 };
       },
     };
+    cjkFaceOf() {
+      return this.cjkFace;
+    }
+    box(): null {
+      return null;
+    }
     ready(codes: Iterable<number>): boolean {
       return [...codes].every((c) => c < 128 || this.got.has(c));
     }

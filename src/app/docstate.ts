@@ -83,6 +83,8 @@ export class DocState {
   readonly selection = new Set<string>();
   units: UnitSettings;
   readonly warnings: { code: string; message: string; count?: number }[] = [];
+  /** 어느 글꼴에도 없어 네모로 그린 글자들(813차) */
+  readonly boxed = new Set<string>();
   /** 성기게 그린 촘촘한 해치가 있는 공간(장면 열쇠) */
   readonly denseHatch = new Set<string>();
   layerVersion = 0;
@@ -276,6 +278,17 @@ export class DocState {
     return out;
   }
 
+  /** 네모로 그린 글자를 적어 두고, 처음 나온 글자가 있으면 알릴 글을 낸다 */
+  noteBoxed(chars: Iterable<string>): string | null {
+    const fresh = [...chars].filter((c) => !this.boxed.has(c));
+    if (!fresh.length) return null;
+    for (const c of fresh) this.boxed.add(c);
+    const all = this.warnings.findIndex((w) => w.code === 'font.missing');
+    if (all >= 0) this.warnings.splice(all, 1);
+    this.warnings.push({ code: 'font.missing', message: boxedText([...this.boxed]) });
+    return boxedText(fresh);
+  }
+
   addScene(renderer: SceneRenderer, msg: SceneMessage, space: string): SpaceScene {
     const key = tableKey(space);
     const old = this.scenes.get(key);
@@ -297,7 +310,10 @@ export class DocState {
       if (!this.layers.has(k)) this.layers.set(k, { ...l });
     }
     this.sceneLayerNames.set(key, names);
-    for (const w of msg.warnings) this.warnings.push({ code: w.code, message: warningText(w.code), count: w.count });
+    for (const w of msg.warnings) {
+      if (w.code === 'font.missing') this.noteBoxed(w.chars ?? []);
+      else this.warnings.push({ code: w.code, message: warningText(w.code), count: w.count });
+    }
     // 무늬가 너무 촘촘해 성기게 그린 해치가 있는 공간: 확대하면 세부 장면이 보이는 곳만 원래 간격으로 다시 그린다
     if (msg.warnings.some((w) => w.code === 'hatch.pattern_truncated')) this.denseHatch.add(key);
     else this.denseHatch.delete(key);
@@ -350,6 +366,12 @@ export function sameSelection(a: readonly string[], b: readonly string[]): boole
   if (i === a.length) return true;
   const s = new Set(b);
   return a.every((h) => s.has(h));
+}
+
+/** 네모로 그린 글자들. 몇 자면 부호도 함께 적는다 */
+export function boxedText(chars: readonly string[]): string {
+  const list = chars.length > 12 ? chars.join('') : chars.map((c) => `${c} U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`).join(', ');
+  return `이 기기의 글꼴에도 없는 글자를 네모로 그렸습니다: ${list}`;
 }
 
 export function warningText(code: string): string {

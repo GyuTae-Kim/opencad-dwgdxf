@@ -329,6 +329,8 @@ const SCROLL: Record<string, string> = {
   '.ck-cross ul': '',
   // 812차: 관로의 구간과 맨홀의 표 — 줄이 많으면 안에서 굴린다(구르는 자리가 초점을 받는다)
   'div.rq-scroll @ src/app/sewer-ui.ts': '',
+  // 813차: 철근의 줄 — 위와 같다
+  'div.rq-scroll @ src/app/rebar-ui.ts': '',
   // 802차: 평면 치수의 벽으로 볼 도면층(켜는 칸이 초점을 받아 키보드로도 굴러감)
   '.pd-layers': '',
   '.dc-bottom': '.dc-desc',

@@ -7,6 +7,7 @@ import { MODEL_SPACE } from '../core/model';
 import { readHeight, pairHeights } from '../edit/ground/heights';
 import { isGroundMark, readGroundMark } from '../edit/ground/mark';
 import type { P2 } from '../edit/ground/soup';
+import { isRebarOwn } from '../edit/rebar/mark';
 import { isSewerMark } from '../edit/sewer/mark';
 import { flattenPiece } from '../edit/geom/curve';
 import { entityPath } from '../edit/geom/path';
@@ -55,7 +56,7 @@ export function readTerrain(app: App, st: DocState): Seen | null {
   if (!picker) return null;
   const { doc } = st;
   const tops = doc.blocks.get(MODEL_SPACE)?.entities ?? [];
-  const own = (e: (typeof tops)[number]): boolean => (isGroundMark(e) && readGroundMark(e)?.kind !== 'shot') || isSewerMark(e);
+  const own = (e: (typeof tops)[number]): boolean => (isGroundMark(e) && readGroundMark(e)?.kind !== 'shot') || isSewerMark(e) || isRebarOwn(e);
   const found = gather(st, picker, tops, { kinds: new Set(['node', 'block', 'vertex', 'end'] as const), inner: true }, own);
   let spots: Spot[] = [];
   const lines = new Map<string, High>();

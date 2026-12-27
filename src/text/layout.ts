@@ -5,6 +5,7 @@
 import type { CadColor, TextStyle } from '../core/model';
 import type { FontFace, GlyphGeom, OutlineLibrary } from './fonts';
 import { gdtFace, isGdtFont, latinFamilyOf, strokeFace } from './fonts';
+import { scriptOf } from './devicefont';
 import type { ShxLibrary } from './shx';
 import { LINE_STEP } from './linestep';
 import { type Paragraph, type RunStyle, TOGGLE_OVERLINE, TOGGLE_STRIKE, TOGGLE_UNDERLINE, parseMText, parseTextString } from './mtext';
@@ -99,6 +100,8 @@ export interface TextLayout {
 interface Faces {
   chain: FontFace[];
   primary: FontFace;
+  /** 큰 글꼴 크기의 면(도면의 글꼴 이름이 가리키는 자형) */
+  cjk: FontFace | null;
 }
 
 const SHX_FONT = /\.shx$/i;
@@ -138,30 +141,33 @@ export function alignedRun(first: { x: number; y: number }, second: { x: number;
 export class TextEngine {
   /** 사용자가 불러온 SHX 글꼴(있으면 단선 대체 글꼴보다 먼저 쓴다) */
   shx: ShxLibrary | null = null;
+  /** 어느 글꼴에도 없어 네모로 그린 글자들(813차) */
+  readonly boxed = new Set<number>();
 
   constructor(private readonly lib: OutlineLibrary | null) {}
 
   private facesFor(font: string, ttfHint: boolean | null, bigFont = ''): Faces {
     const shx = ttfHint === null ? isShxFont(font) : !ttfHint;
     const lib = this.lib;
+    const cjk = lib ? lib.cjkFaceOf(scriptOf(font, bigFont)) : null;
     const real = shx && this.shx?.size ? this.shx.face(font, bigFont) : null;
     // GDT 글꼴을 불러오지 않았으면 기하 공차 기호를 이 앱의 도형으로(소문자 a~z), 나머지 글자는 단선 대체 글꼴
     if (!real && isGdtFont(font)) {
       const chain: FontFace[] = [gdtFace, strokeFace];
-      if (lib) chain.push(lib.capFace, lib.cjkFace);
-      return { chain, primary: strokeFace };
+      if (lib) chain.push(lib.capFace, cjk!);
+      return { chain, primary: strokeFace, cjk };
     }
     if (real) {
       const chain: FontFace[] = [real, strokeFace];
-      if (lib) chain.push(lib.capFace, lib.cjkFace);
-      return { chain, primary: real.font ? real : strokeFace };
+      if (lib) chain.push(lib.capFace, cjk!);
+      return { chain, primary: real.font ? real : strokeFace, cjk };
     }
-    if (!lib) return { chain: [strokeFace], primary: strokeFace };
-    if (shx) return { chain: [strokeFace, lib.capFace, lib.cjkFace], primary: strokeFace };
+    if (!lib) return { chain: [strokeFace], primary: strokeFace, cjk };
+    if (shx) return { chain: [strokeFace, lib.capFace, cjk!], primary: strokeFace, cjk };
     const fam = latinFamilyOf(font);
     const latin = fam ? lib.latinFace(fam) : null;
-    const chain = latin ? [latin, lib.capFace, lib.cjkFace] : [lib.capFace, lib.cjkFace];
-    return { chain, primary: chain[0]! };
+    const chain = latin ? [latin, lib.capFace, cjk!] : [lib.capFace, cjk!];
+    return { chain, primary: chain[0]!, cjk };
   }
 
   styleFont(style: TextStyle | undefined): string {
@@ -184,7 +190,7 @@ export class TextEngine {
     const cjk = code >= 0x1100;
     for (const face of f.chain) {
       // 한글·한자는 큰 글꼴 크기(cjk)로, 라틴 보충 글자는 대문자 높이 크기(cap)로 찾는다
-      if (this.lib && ((cjk && face === this.lib.capFace) || (!cjk && face === this.lib.cjkFace && f.chain.includes(this.lib.capFace)))) continue;
+      if (this.lib && ((cjk && face === this.lib.capFace) || (!cjk && face === f.cjk && f.chain.includes(this.lib.capFace)))) continue;
       const g = face.glyph(code);
       if (g) return { geom: g, kind: face.kind };
     }
@@ -192,7 +198,9 @@ export class TextEngine {
       const g = strokeFace.glyph(0xd8);
       if (g) return { geom: g, kind: 'stroke' };
     }
-    return { geom: strokeFace.glyph(code) ?? strokeFace.glyph(63)!, kind: 'stroke' };
+    const box = this.lib?.box(code);
+    if (box) this.boxed.add(code);
+    return { geom: strokeFace.glyph(code) ?? box ?? strokeFace.glyph(63)!, kind: 'stroke' };
   }
 
   /** 세로 문자: 글자마다 줄 가운데에 바로 세워 진행 방향으로 1.3 높이씩(첫 글자 위가 삽입점) */

@@ -6,10 +6,10 @@
  */
 import { lwVertices, packLw } from '../core/lwpoly';
 import { type BlockDef, type CircleEntity, type Entity, type InsertEntity, type Layer, type LineEntity, type LwPolylineEntity, MODEL_SPACE, type MTextEntity, type TextEntity, type Vec2, type XData, entityDefaults, tableKey } from '../core/model';
-import { missingAppOps } from '../edit/editcmds2/appid';
 import { far, toSeg } from '../edit/runs/plane';
 import { type Chart, type Ink, chartOf } from '../edit/sewer/chart';
 import { FIRST_OPTS, FIRST_PIPE, type HoleMark, type NoteMark, SEWER_APP, holeMark, isSewerMark, kindOf, netIdOf, noteMark, plainMark } from '../edit/sewer/mark';
+import type { Leg } from '../edit/sewer/levels';
 import { JOIN, pointAt } from '../edit/sewer/net';
 import { plain, slopeText, spanText } from '../edit/sewer/words';
 import type { EditOp } from '../edit/session';
@@ -17,6 +17,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import type { LateThing } from './drawnlate';
 import { sheetWord } from './drawntext';
+import { figEntities, figSum, permilOf, sameFig, textStyleOf, withApp } from './figblock';
 import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { newUid } from './roomkeep';
@@ -64,21 +65,6 @@ const upright = (a: number, axis: number): number => {
   const d = Math.atan2(Math.sin(a - axis), Math.cos(a - axis));
   return axis + (d > Math.PI / 2 + 1e-6 ? d - Math.PI : d <= -Math.PI / 2 + 1e-6 ? d + Math.PI : d);
 };
-/** 블록 안의 자리들과 글을 더한 값: 넣은 뒤 사람이 고쳤는지, 그림이 바뀌었는지 안다 */
-function sumOf(list: readonly Entity[]): string {
-  let [s, t] = [list.length, 0];
-  const add = (p: Vec2): void => void (s += p.x + 1.618 * p.y);
-  for (const e of list) {
-    if (e.type === 'LWPOLYLINE') for (let i = 0; i + 2 < e.verts.length; i += 3) add({ x: e.verts[i]!, y: e.verts[i + 1]! });
-    else if (e.type === 'TEXT' || e.type === 'MTEXT') {
-      add(e.type === 'TEXT' ? (e.halign ? (e.alignPoint ?? e.insert) : e.insert) : e.insert);
-      for (let i = 0; i < e.text.length; i++) t = (Math.imul(t, 31) + e.text.charCodeAt(i)) | 0;
-    }
-  }
-  return `${s} ${t}`;
-}
-const sameSum = (a: string, b: string): boolean => (([p, q], [r, s]) => q === s && Math.abs(Number(p) - Number(r)) <= 1e-6 * (1 + Math.abs(Number(p))))(a.split(' '), b.split(' '));
-
 export class SewerDraw {
   constructor(private readonly s: Sewer) {}
 
@@ -86,18 +72,6 @@ export class SewerDraw {
   words = (): Promise<Word> => sheetWord(this.s.app, (w) => WORDS.forEach(w));
   /** 글자 높이(m): 정한 것, 아니면 가로의 축척으로 뽑았을 때 2.5 mm */
   tall = (o: Own): number => o.opts.tall || 0.0025 * o.opts.hs;
-
-  /** 트루타입이 아닌 글꼴에는 ‰이 없다: 그 글자만 글꼴을 정해 적는다 */
-  private permil(): (t: string) => string {
-    const { doc } = this.s.st;
-    const st = doc.textStyles.get(tableKey(this.style()));
-    const own = !!st && (!!st.fontFamily || /\.(?:ttf|ttc|otf)$/i.test(st.font));
-    return (t) => (own ? t : t.replace(/\u2030/g, '{\\fArial|b0|i0|c0|p34;\u2030}'));
-  }
-  private style(): string {
-    const { doc } = this.s.st;
-    return ((n) => (typeof n === 'string' && doc.textStyles.has(tableKey(n)) ? n : 'Standard'))(doc.header.get('$TEXTSTYLE'));
-  }
 
   // --- 줄기의 종단도 ----------------------------------------------------------------------
 
@@ -123,16 +97,7 @@ export class SewerDraw {
   /** 그림을 블록 안의 객체로 */
   private entities(c: Chart, owner: string): Entity[] {
     const { k, st } = this.s;
-    const nh = (): string => st.session.newHandle();
-    const permil = this.permil();
-    const base = (color = 0): object => ({ ...entityDefaults(), handle: nh(), owner, ...(color ? { color: { aci: color } } : {}) });
-    const style = this.style();
-    return c.items.map((x): Entity => {
-      if (x.k === 'path') return { ...base(INKS[x.ink]), type: 'LWPOLYLINE', ...packLw(x.pts.map((p) => ({ x: p.x / k, y: p.y / k, bulge: 0, startWidth: 0, endWidth: 0 }))), closed: !!x.shut, plinegen: false, constantWidth: 0, elevation: 0 } as Entity;
-      const at = { x: x.at.x / k, y: x.at.y / k, z: 0 };
-      if (x.text.includes('\u2030')) return { ...base(), type: 'MTEXT', insert: at, height: x.h / k, width: 0, attachment: x.align === 'left' ? 7 : x.align === 'mid' ? 5 : 6, drawingDirection: 1, text: permil(x.text), style, rotation: x.turn, lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 0, backgroundScale: 1.5 } as Entity;
-      return { ...base(), type: 'TEXT', text: x.text, insert: at, ...(x.align === 'left' ? {} : { alignPoint: at }), halign: x.align === 'left' ? 0 : x.align === 'mid' ? 1 : 2, valign: x.align === 'left' ? 0 : 2, height: x.h / k, rotation: x.turn, widthFactor: 1, oblique: 0, style, generation: 0 } as Entity;
-    });
+    return figEntities(st.doc, c.items, k, INKS, owner, () => st.session.newHandle());
   }
 
   // --- 평면의 글 --------------------------------------------------------------------------
@@ -236,8 +201,8 @@ export class SewerDraw {
     const notes = s.notes(o);
     const carried = this.carried(o);
     const h = this.tall(o) / k;
-    const permil = this.permil();
-    const style = this.style();
+    const permil = permilOf(doc);
+    const style = textStyleOf(doc);
     const left = new Set(notes.filter((x) => x.n.kind !== 'chart'));
     const byId = new Map<string, (typeof notes)[number][]>();
     for (const x of left) ((k) => ((l) => (l ? void l.push(x) : void byId.set(k, [x])))(byId.get(k)))(`${x.n.kind} ${x.n.id}`);
@@ -316,11 +281,11 @@ export class SewerDraw {
       let sum = made.get(key);
       if (sum === undefined) {
         const def = doc.blocks.get(key);
-        if (!def || (!force && !sameSum(sumOf(def.entities), n.text))) made.set(key, (sum = null));
+        if (!def || (!force && !sameFig(figSum(def.entities), n.text))) made.set(key, (sum = null));
         else {
           const list = this.entities(this.chart(o, line, word), def.recordHandle);
-          sum = sumOf(list);
-          if (sameSum(sum, n.text) && sameSum(sum, sumOf(def.entities))) sum = n.text;
+          sum = figSum(list);
+          if (sameFig(sum, n.text) && sameFig(sum, figSum(def.entities))) sum = n.text;
           else (edits.push({ kind: 'blockDef', key, before: def, after: { ...def, entities: list } }), sheets++);
           made.set(key, sum);
         }
@@ -352,7 +317,7 @@ export class SewerDraw {
     const at = new Map(gone.length ? model.entities.map((e, i) => [e.handle, i]) : []);
     const removes = gone.map((e): EditOp => ({ kind: 'remove', block: MODEL_SPACE, entity: e, index: at.get(e.handle)! })).sort((a, b) => (b as { index: number }).index - (a as { index: number }).index);
     const ops = [...first, ...edits, ...removes, ...adds];
-    return { ops: ops.length ? [...missingAppOps(doc, [SEWER_APP], () => session.newHandle()), ...ops] : [], kept, sheets };
+    return { ops: withApp(doc, session, SEWER_APP, ops), kept, sheets };
   }
   private rowsOf = (o: Own, kind: 'holes' | 'pipes', word: Word): string[][] => (kind === 'holes' ? this.s.holeRows(o, word) : this.s.pipeRows(o, word));
   /** 이 관로의 표들. 베낀 관로는 제 표가 없다 */
@@ -506,6 +471,109 @@ export class SewerDraw {
     if (!next?.flow) return null;
     return this.apply(next, ctx, { ops, back: true });
   }
+  /**
+   * 구간을 gap(m)보다 길지 않게 나누는 자리(813차): 위에서 잰 거리. even이면 고르게, 아니면 위에서부터 gap마다
+   * 가로지르는 데에 맨홀을 놓으면 두 관이 이어진다: 고르게면 하나 더 나누고, 간격마다면 위로 조금 비킨다
+   */
+  stations(leg: Leg, gap: number, even: boolean): number[] {
+    const { long } = leg.span;
+    const met = this.s.crossed.flatMap((x) => (x.over === leg || x.under === leg ? [x.at] : []));
+    const clear = (d: number): boolean => met.every((q) => far(pointAt(leg.span, d), q) > 4 * JOIN);
+    const least = Math.ceil(long / gap - 1e-6);
+    if (!(gap > 0) || least < 2) return [];
+    for (let n = least; even && n < least + 9; n++) {
+      const at = Array.from({ length: n - 1 }, (_, i) => (long * (i + 1)) / n);
+      if (at.every(clear)) return at;
+    }
+    const out: number[] = [];
+    for (let d = gap; d < long - 4 * JOIN; d = out.at(-1)! + gap) {
+      while (!clear(d)) d -= JOIN;
+      out.push(d);
+    }
+    return out;
+  }
+  /**
+   * 긴 구간에 간격마다 맨홀을 넣는다: 도면의 선에 꼭짓점을 더하고(선은 나누고) 새 맨홀은 그 구간의 관을 이어받는다
+   * 아래 바닥을 사람이 정한 구간은 기울기가 그대로이게 사이의 단차를 0으로 두고, 정한 바닥은 맨 아래 토막으로 옮긴다
+   */
+  async divide(o: Own, legs: readonly Leg[], gap: number, how: { even: boolean; rename: boolean }, ctx: CommandContext): Promise<{ done: Planned | null; n: number; fixed: number } | 'locked'> {
+    const { s } = this;
+    const { st, app } = s;
+    if (!o.flow) return { done: null, n: 0, fixed: 0 };
+    const cuts = new Map<string, Vec2[]>();
+    const pinned: { from: string; end: string; down: number }[] = [];
+    let [n, fixed] = [0, 0];
+    for (const leg of legs) {
+      const at = this.stations(leg, gap, how.even);
+      if (!at.length) continue;
+      const e = o.ways.find((x) => x.handle === leg.span.way);
+      if (e?.type !== 'LINE' && !(e?.type === 'LWPOLYLINE' && !(e.extrusion && e.extrusion.z < 0.999))) {
+        fixed++;
+        continue;
+      }
+      n += at.length;
+      cuts.set(e.handle, [...(cuts.get(e.handle) ?? []), ...at.map((d) => pointAt(leg.span, d))]);
+      const { v } = o.nodes[leg.span.a]!;
+      if (v.down === null) continue;
+      pinned.push({ from: v.id, end: o.nodes[leg.span.b]!.v.id, down: v.down });
+      v.down = null;
+    }
+    if (!n) return { done: null, n, fixed };
+    if (unlockedOnly(app, [...cuts.keys()]).length < cuts.size) return (s.load(), 'locked');
+    const ops: EditOp[] = [];
+    const ways = o.ways.flatMap((e): Entity[] => {
+      const pts = cuts.get(e.handle);
+      if (!pts) return [e];
+      const mark = (x: Entity): Entity => withMark(x, markOn(e) ?? plainMark(o.id, 'way'));
+      let after: Entity[];
+      if (e.type === 'LINE') {
+        const [a, b] = [e.start, e.end];
+        const l = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+        const ts = pts.map((p) => ((q) => ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / l)(s.away(p))).sort((x, y) => x - y);
+        const on = [0, ...ts, 1].map((t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }));
+        after = on.slice(1).map((q, j) => mark({ ...e, start: j ? on[j]! : a, end: j === ts.length ? b : q, ...(j ? { handle: st.session.newHandle() } : {}) } as LineEntity));
+      } else after = [mark({ ...e, ...packLw(withPoints(lwVertices(e as LwPolylineEntity), (e as LwPolylineEntity).closed, pts.map(s.away))) } as LwPolylineEntity)];
+      ops.push({ kind: 'modify', block: MODEL_SPACE, before: e, after: after[0]! }, ...after.slice(1).map((x): EditOp => ({ kind: 'add', block: MODEL_SPACE, entity: x })));
+      return after;
+    });
+    const next = this.again(o, ways, o.flow.outlet);
+    if (!next?.flow) return { done: null, n: 0, fixed };
+    const { flow, nodes } = next;
+    // 나뉜 구간의 토막들: 맨 아래에서 거슬러 앞의 맨홀까지
+    const upTo = (first: number): number[] => {
+      const run = [first];
+      while (nodes[run.at(-1)!]!.fresh) run.push(flow.into.get(run.at(-1)!)![0]!.a);
+      return run;
+    };
+    const runs = pinned.map(({ from, end, down }) => {
+      const to = nodes.findIndex((x) => x.v.id === end);
+      // 두 갈래가 한 맨홀로 들어올 수 있다
+      const run = flow.into.get(to)!.map((x) => upTo(x.a)).find((r) => nodes[r.at(-1)!]!.v.id === from)!;
+      for (const i of run) if (nodes[i]!.fresh) nodes[i]!.v.drop = 0;
+      nodes[run[0]!]!.v.down = down;
+      return { run, down };
+    });
+    // 위에 맨홀이 늘어 처음 바닥이 낮아졌을 수 있다: 다시 셈한 처음에서 정한 바닥까지 곧게
+    if (runs.length) s.finish(next);
+    for (const { run, down } of runs) {
+      const { up } = next.levels.legs.get(run.at(-1)!)!;
+      const slope = up === null ? null : (up - down) / run.reduce((l, i) => l + flow.out.get(i)!.long, 0);
+      if (slope !== null) for (const i of run) nodes[i]!.v.slope = slope;
+    }
+    if (how.rename) {
+      const names = new Map(next.nodes.map((x) => [x, /^(.*?)\d+$/.exec(x.v.name)?.[1]]));
+      const head = names.get(next.nodes[next.flow.lines[0]![0]!]!) ?? 'MH-';
+      const kept = new Set(next.nodes.flatMap((x) => (names.get(x) === head ? [] : [x.v.name])));
+      let k = 1;
+      for (const j of s.holes(next)) {
+        const x = next.nodes[j]!;
+        if (names.get(x) !== head) continue;
+        while (kept.has(`${head}${k}`)) k++;
+        x.v.name = `${head}${k++}`;
+      }
+    }
+    return { done: await this.apply(next, ctx, { ops, back: true }), n, fixed };
+  }
   /** 넣은 것을 모두 지우고 선은 남긴다 */
   release(o: Own, ctx: CommandContext): boolean {
     const { st, app } = this.s;
@@ -542,7 +610,7 @@ export class SewerDraw {
       const list = this.entities(c, recordHandle);
       const p = { x: at.x + (y * Math.sin(angle)) / k, y: at.y - (y * Math.cos(angle)) / k };
       ops.push({ kind: 'blockRecord', key: tableKey(name), before: null, after: { name, handle: recordHandle, flags: 0, insertUnits: Number(doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true } } as EditOp, { kind: 'blockDef', key: tableKey(name), before: null, after: { name, handle: session.newHandle(), recordHandle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, layer: '0', entities: list, endHandle: session.newHandle() } as BlockDef });
-      ops.push({ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), type: 'INSERT', handle: session.newHandle(), layer: this.layerFor(ops, 'chart'), owner: doc.blocks.get(MODEL_SPACE)!.recordHandle, block: name, insert: { ...p, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: angle, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [], xdata: [noteMark({ net, kind: 'chart', id: o.nodes[line[0]!]!.v.id, text: sumOf(list), at: p, turn: angle })] } as InsertEntity });
+      ops.push({ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), type: 'INSERT', handle: session.newHandle(), layer: this.layerFor(ops, 'chart'), owner: doc.blocks.get(MODEL_SPACE)!.recordHandle, block: name, insert: { ...p, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: angle, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [], xdata: [noteMark({ net, kind: 'chart', id: o.nodes[line[0]!]!.v.id, text: figSum(list), at: p, turn: angle })] } as InsertEntity });
       y += c.tall + 6 * this.tall(o);
     }
     // 다른 그림도 지금 것으로 맞춘다
@@ -589,6 +657,41 @@ function flattened(a: Vec2 & { bulge: number }, b: Vec2): Vec2[] {
   const sweep = 4 * Math.atan(a.bulge);
   const n = Math.max(2, Math.ceil((Math.abs(sweep) * 180) / Math.PI));
   return Array.from({ length: n + 1 }, (_, i) => ((w) => ({ x: c.x + (a.x - c.x) * Math.cos(w) - (a.y - c.y) * Math.sin(w), y: c.y + (a.x - c.x) * Math.sin(w) + (a.y - c.y) * Math.cos(w) }))((sweep * i) / n));
+}
+type Knot = Vec2 & { bulge: number; startWidth: number; endWidth: number };
+/** 폴리선에 꼭짓점을 더한다: 모양은 그대로다. 굽은 변은 같은 원의 두 호로 */
+export function withPoints(chain: readonly Knot[], closed: boolean, pts: readonly Vec2[]): Knot[] {
+  const sides = chain.flatMap((a, i) => ((b) => (b ? [{ a, b, cuts: [] as number[] }] : []))(chain[i + 1] ?? (closed ? chain[0] : undefined)));
+  const circle = ({ a, b }: (typeof sides)[number]): Vec2 => ((t) => ({ x: (a.x + b.x) / 2 - (b.y - a.y) * t, y: (a.y + b.y) / 2 + (b.x - a.x) * t }))((1 - a.bulge * a.bulge) / (4 * a.bulge));
+  for (const p of pts) {
+    const best = sides.reduce<{ d: number; t: number; x: (typeof sides)[number] | null }>((m, x) => {
+      let at = toSeg(p, x.a, x.b);
+      if (x.a.bulge) {
+        const c = circle(x);
+        const sweep = 4 * Math.atan(x.a.bulge);
+        const turn = Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(x.a.y - c.y, x.a.x - c.x);
+        const t = (sweep > 0 ? ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) : -((((-turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)))) / sweep;
+        at = t <= 1 ? { d: Math.abs(far(p, c) - far(x.a, c)), t } : { d: Math.min(far(p, x.a), far(p, x.b)), t: 0 };
+      }
+      return at.d < m.d ? { ...at, x } : m;
+    }, { d: Infinity, t: 0, x: null });
+    if (best.t > 1e-9 && best.t < 1 - 1e-9) best.x!.cuts.push(best.t);
+  }
+  const out = sides.flatMap((x) => {
+    const { a, b } = x;
+    const ts = [0, ...x.cuts.sort((m, n) => m - n), 1];
+    const c = a.bulge ? circle(x) : null;
+    const sweep = 4 * Math.atan(a.bulge);
+    const wide = (t: number): number => a.startWidth + (a.endWidth - a.startWidth) * t;
+    return ts.slice(0, -1).map((t, i): Knot => ({
+      ...a,
+      ...(!i ? {} : c ? { x: c.x + (a.x - c.x) * Math.cos(sweep * t) - (a.y - c.y) * Math.sin(sweep * t), y: c.y + (a.x - c.x) * Math.sin(sweep * t) + (a.y - c.y) * Math.cos(sweep * t) } : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }),
+      bulge: a.bulge ? Math.tan((sweep * (ts[i + 1]! - t)) / 4) : 0,
+      startWidth: wide(t),
+      endWidth: wide(ts[i + 1]!),
+    }));
+  });
+  return closed ? out : [...out, chain.at(-1)!];
 }
 /** 칸에서 고친 값을 여러 구간에: 이 구간만 · 아래로 모두 · 모든 구간 */
 export function spread(o: Own, i: number, scope: 'one' | 'down' | 'all', to: Partial<Values>): void {

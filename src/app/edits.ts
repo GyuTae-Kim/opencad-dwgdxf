@@ -125,13 +125,20 @@ export class EditManager {
       else if (o.kind === 'blockDef' && o.after) for (const e of o.after.entities) entities.push(e);
     }
     const { needsOutline, codes, latin } = collectTextUsage({ textStyles: st.doc.textStyles, linetypes: new Map(), blocks: new Map([['', { entities }]]) });
-    if (!needsOutline || app.fontLib.ready(codes, latin)) return;
+    if (!needsOutline) return;
+    // 어느 글꼴에도 없는 글자를 새로 썼으면 바로 말한다
+    const tell = (): void => {
+      const note = st.noteBoxed(Array.from(app.text.boxed).flatMap((c) => (codes.has(c) ? String.fromCodePoint(c) : [])));
+      if (note) app.cmd.print(`참고: ${note}`);
+    };
+    if (app.fontLib.ready(codes, latin)) return tell();
     void Promise.all([app.fontLib.require(codes), app.fontLib.requireLatin(latin)])
       .then(() => {
         if (!app.docs.includes(st)) return;
         for (const [space, ed] of st.edits) if (ed.live.size && st.scenes.has(space)) this.rebuildOverlay(st, space, [...ed.live.keys()]);
         app.view.requestRender();
         app.refreshSelectionOverlay();
+        tell();
       })
       // 받지 못했으면(오프라인) 대체 글꼴로 둔다
       .catch(() => undefined);

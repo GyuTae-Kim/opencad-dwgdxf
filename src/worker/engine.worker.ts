@@ -104,13 +104,16 @@ function packed(s: ReturnType<typeof buildSpace>, t0: number): SceneMessage {
   const boxes = s.list.packed ?? packBoxes(s.list.entities);
   s.list.packed = undefined;
   s.list.entities = [];
+  // 이 장면을 짓다 네모로 그린 글자들
+  const chars = Array.from(text.boxed, (c) => String.fromCodePoint(c));
+  text.boxed.clear();
   return {
     list: s.list,
     boxes,
     styles: s.styles.specs,
     layers: s.layers,
     layerIndex: [...s.layerIndex.entries()],
-    warnings: s.warnings,
+    warnings: chars.length ? [...s.warnings, { code: 'font.missing', count: chars.length, chars }] : s.warnings,
     ms: performance.now() - t0,
     annotative: s.annotative ?? 0,
   };
