@@ -148,11 +148,19 @@ describe('도면에서', () => {
       { ...base, src: 'room', takes: [{ ...own, trade: 'finish', name: '석고보드 위 도장', spec: '벽', unit: 'm²', qty: 9, named: true }, { ...own, trade: 'finish', name: '석고보드', spec: '천장', unit: 'm²', qty: 3, named: true }] },
     );
     q.count((w) => w);
-    expect([q.asks, steel().includes('rebar'), steel().includes('frame'), board()]).toEqual([{ steel: true, board: true }, false, true, ['wall 장', 'room m²']]);
+    expect([q.asks, steel().includes('rebar'), steel().includes('frame'), board()]).toEqual([{ steel: true, board: true, tile: false }, false, true, ['wall 장', 'room m²']]);
     q.set({ steel: 'drawn', board: 'room' });
     expect([steel(), board()]).toEqual([['rebar'], ['room m²', 'room m²']]);
     q.set({ steel: 'both', board: 'both' });
     expect([steel().includes('rebar') && steel().includes('frame'), board().length]).toEqual([true, 3]);
+    // 타일(820차): 나눠 센 장수가 먼저이고, 마감표의 넓이는 고르면 넣는다
+    q.parts.push({ ...base, src: 'tile', takes: [{ ...own, trade: 'finish', name: '바닥의 타일', spec: '300×300', unit: '장', qty: 48 }] });
+    q.parts.find((p) => p.src === 'room')!.takes.push({ ...own, trade: 'finish', name: '자기질 타일', spec: '바닥재', unit: 'm²', qty: 4, named: true });
+    const tiles = (): string[] => q.takes.filter((t) => /타일/.test(t.name)).map((t) => t.src);
+    q.count((w) => w);
+    const first = [q.asks.tile, tiles()];
+    q.set({ tile: 'room' });
+    expect([first, tiles()]).toEqual([[true, ['tile']], ['room']]);
   });
   it('겹친 두께를 가질 슬래브를 넣지 않았거나 같은 층의 수가 기능마다 다르면 말한다', async () => {
     const { st, app } = plan();

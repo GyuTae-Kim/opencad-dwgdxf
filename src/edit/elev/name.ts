@@ -3,6 +3,9 @@ import type { Entity, InsertEntity } from '../../core/model';
 import { isBasisMark } from '../basis/mark';
 
 export const ELEV_APP = 'OPENCAD_ELEV';
+/** 줄눈의 그림과 타일의 표(820차)도 평면이 아니다 */
+export const TILE_APP = 'OPENCAD_TILE';
+export const isTileMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === TILE_APP);
 export const isElevMark = (e: Entity | undefined): e is InsertEntity => e?.type === 'INSERT' && !!e.xdata?.some((x) => x.app === ELEV_APP);
-/** 앱이 넣은 것이라 방을 재거나 방의 이름을 읽을 때 보지 않는 것: 면적 산출 근거의 그림과 전개도 */
-export const isAside = (e: Entity | undefined): boolean => isBasisMark(e) || isElevMark(e);
+/** 앱이 넣은 것이라 방을 재거나 방의 이름을 읽을 때 보지 않는 것: 면적 산출 근거의 그림과 전개도와 줄눈 */
+export const isAside = (e: Entity | undefined): boolean => isBasisMark(e) || isElevMark(e) || isTileMark(e);

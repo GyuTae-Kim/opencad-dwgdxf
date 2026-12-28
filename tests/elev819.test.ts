@@ -2,10 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { type ElevRoom, Elevs, lateElevs } from '../src/app/elev';
 import { filePut } from '../src/app/filekeep';
-import { MODEL_SPACE } from '../src/core/model';
+import { type Entity, MODEL_SPACE } from '../src/core/model';
 import { type ElevSpec, drawElev } from '../src/edit/elev/draw';
 import { type ElevCfg, FIRST, elevMark, readElevMark, sameSpec } from '../src/edit/elev/mark';
 import { sizesIn } from '../src/edit/finish/openings';
+import { transformEntity } from '../src/edit/geom/transform';
 import { PlanDoc, ctx, planApp } from './plansheet';
 
 const HIGH: Partial<ElevCfg> = { tall: 2400, door: 2100, window: 1200, sill: 900 };
@@ -55,7 +56,18 @@ describe('바라본 벽', () => {
     expect(walls(cols.e.rooms[0])).toEqual(['A 4000 (2900,3300,3600) window 1000-2500', 'B 3000 (300)', 'C 4000 door 2600-3500', 'D 3000']);
     // 오른쪽이 반지름 1,500의 반원인 방: 굽은 벽이 매끈하게 이어져도 따로 하나다
     const round = open((d) => (d.layer('벽체'), d.path([4000, 0], [0, 0], [0, 3000], [4000, 3000]), d.path([4000, -200], [-200, -200], [-200, 3200], [4000, 3200]), d.arc(4000, 1500, 1500, -90, 90), d.arc(4000, 1500, 1700, -90, 90)));
-    expect(round.e.rooms[0]!.walls.map((w) => (w.wall.bent ? Math.abs(w.w - 1500 * Math.PI) < 25 : Math.round(w.w)))).toEqual([4000, true, 4000, 3000]);
+    expect(round.e.rooms[0]!.walls.map((w) => ([Math.round(w.w), w.wall.bent]))).toEqual([[4000, false], [4712, true], [4000, false], [3000, false]]);
+    // 굽은 벽에 뚫린 창(820차): 폭은 벽을 따라 잰다. −30° ~ 20°는 위에서 70° ~ 120°다. 전에는 창이 없고 벽이 둘로 갈렸다
+    const bow = open((d) => {
+      d.layer('벽체');
+      d.path([4000, 0], [0, 0], [0, 3000], [4000, 3000]);
+      d.path([4000, -200], [-200, -200], [-200, 3200], [4000, 3200]);
+      for (const r of [1500, 1700]) (d.arc(4000, 1500, r, -90, -30), d.arc(4000, 1500, r, 20, 90));
+      for (const a of [-30, 20].map((x) => (x * Math.PI) / 180)) d.line(4000 + 1500 * Math.cos(a), 1500 + 1500 * Math.sin(a), 4000 + 1700 * Math.cos(a), 1500 + 1700 * Math.sin(a));
+      d.layer('창');
+      for (const r of [1580, 1620]) d.arc(4000, 1500, r, -30, 20);
+    });
+    expect(walls(bow.e.rooms[0])).toEqual(['A 4000', 'B 4712 window 1833-3142', 'C 4000', 'D 3000']);
     // 깊이를 0으로 두면 기둥의 면이 저마다 벽이다
     expect((cols.e.set({ deep: 0 }), cols.e.rooms[0]!.walls.length)).toBeGreaterThan(8);
   });
@@ -69,7 +81,7 @@ describe('바라본 벽', () => {
 });
 
 describe('높이와 그림', () => {
-  const spec: ElevSpec = { name: '거실', tall: 2400, skirt: 100, mould: 60, scale: 50, dims: true, said: true, stuff: { wall: '벽지', base: 'MDF', ceiling: '석고보드' }, walls: [{ letter: 'A', w: 4000, steps: [{ x: 3500, k: 'out' }], opens: [{ x0: 500, x1: 1400, kind: 'door', z0: 0, z1: 2100, mark: 'SD1' }, { x0: 2000, x1: 3200, kind: 'window', z0: 900, z1: null, mark: '' }] }] };
+  const spec: ElevSpec = { name: '거실', tall: 2400, skirt: 100, mould: 60, scale: 50, dims: true, said: true, stuff: { wall: '벽지', base: 'MDF', ceiling: '석고보드' }, walls: [{ letter: 'A', w: 4000, steps: [{ x: 3500, k: 'out', d: 300 }], opens: [{ x0: 500, x1: 1400, kind: 'door', z0: 0, z1: 2100, mark: 'SD1' }, { x0: 2000, x1: 3200, kind: 'window', z0: 900, z1: null, mark: '' }] }] };
   it('걸레받이는 문에서 끊기고 창 밑에서는 이어지며, 높이를 모르는 창은 그리지 않고 ?로 적는다', () => {
     const p = drawElev(spec, { base: '걸레받이', mould: '몰딩', ceiling: '천장', wall: '벽' });
     const at = (y: number): number[][] => p.lines.filter((l) => l.on === 'base' && l.a.y === y).map((l) => [l.a.x, l.b.x]);
@@ -86,10 +98,10 @@ describe('높이와 그림', () => {
     const read = (...rows: string[][]) => [...sizesIn([{ heads: ['부호', '크기', '창대높이'].map((text, i) => ({ text, role: i ? null : 'mark' })), rows: rows.map((r) => r.map((text) => ({ text }))) }] as never, false)];
     expect(read(['AW1', '1500x1200', 'FL+900'], ['SD1', '900x2100', '-'], ['AW2', '1.5x1.2', '0.9'])).toEqual([['AW1', { w: 1500, h: 1200, sill: 900 }], ['SD1', { w: 900, h: 2100 }], ['AW2', { w: 1500, h: 1200, sill: 900 }]]);
     expect(read(['AW1', '1500x1200', '900'], ['AW1', '1500x1200', '600'])).toEqual([['AW1', { w: 1500, h: 1200 }]]);
-    const m = { id: 'x', view: 'wall' as const, at: { x: 1.5, y: -2 }, i: 2, of: 4, spec, signs: [], sum: 12.25, cfg: { ...FIRST, given: Array.from({ length: 900 }, (_, i): [string, number, number] => [`AW${i}`, 1500, 1200]) } };
+    const m = { id: 'x', view: 'wall' as const, at: { x: 1.5, y: -2 }, i: 2, of: 4, pose: { p: { x: 3, y: 4 }, look: { x: 0, y: 1 } }, spec, signs: [], sum: 12.25, cfg: { ...FIRST, given: Array.from({ length: 900 }, (_, i): [string, number, number] => [`AW${i}`, 1500, 1200]) } };
     const back = readElevMark({ xdata: [elevMark(m)] } as never)!;
     // 한도를 넘는 다른 도면의 창호표는 뺀다
-    expect([sameSpec(back.spec!, spec), back.at, back.i, back.of, back.cfg!.given.length, back.cfg!.scale, sameSpec({ ...spec, tall: 2401 }, spec)]).toEqual([true, m.at, 2, 4, 0, 50, false]);
+    expect([sameSpec(back.spec!, spec), back.at, back.i, back.of, back.pose, back.cfg!.given.length, back.cfg!.scale, sameSpec({ ...spec, tall: 2401 }, spec)]).toEqual([true, m.at, 2, 4, m.pose, 0, 50, false]);
   });
   it('방만의 천장 높이와 개구부만의 높이가 먼저이고, 모르는 것은 비운다', () => {
     const { e } = open((d) => one(d), { tall: null, door: 2100 });
@@ -131,6 +143,50 @@ describe('넣고 맞추기', () => {
     e.set({ tall: 2500 });
     expect([await e.refit(ctx()), e.kept.hand, views(e)]).toEqual([3, 1, ['A!', 'B', 'C', 'D', '표시']]);
     expect([await e.refit(ctx(), true), views(e).some((v) => v.endsWith('!'))]).toEqual([1, false]);
+  });
+  /** 평면만 옮기거나 돌린다. 넣은 것은 그대로 */
+  const shift = (st: ReturnType<typeof open>['st'], m: number[], left: (e: Entity) => boolean = (e) => e.type !== 'INSERT'): void => st.session.commit({ label: 'M', ops: st.doc.blocks.get(MODEL_SPACE)!.entities.filter(left).map((e) => ({ kind: 'modify' as const, block: MODEL_SPACE, before: e, after: { ...transformEntity(e, m as never, st.doc).replace![0]!, handle: e.handle } as Entity })) });
+  it('평면을 옮기고 돌려도 벽들의 꼴로 제 방을 찾는다(820차): 그림과 글자는 그대로이고 방향 표시만 따라간다. 방만의 높이도 따라간다', async () => {
+    const { st, app, e } = open((d) => one(d));
+    e.setTall(e.rooms[0]!, 2300);
+    await e.put(e.rooms, { x: 20000, y: 0 }, ctx());
+    const sign = () => e.placed.find((p) => p.m.view === 'sign')!;
+    /** A의 동그라미가 놓인 데 */
+    const spot = () => ((s) => ({ x: s.e.insert.x + s.m.signs[0]!.at.x, y: s.e.insert.y + s.m.signs[0]!.at.y }))(sign());
+    const [spec, at] = [JSON.stringify(e.placed.map((p) => p.m.spec)), spot()];
+    // 90° 돌려 (30000, 5000)으로: 창이 있던 위 벽이 왼쪽 벽이 되었다
+    shift(st, [0, 1, -1, 0, 30000, 5000]);
+    e.load();
+    expect([e.lost().length, e.asks().length, e.away, views(e), e.rooms[0]!.tall, walls(e.rooms[0])[0], lateElevs(app, st).length]).toEqual([0, 0, 5, ['A', 'B', 'C', 'D', '표시!'], 2300, 'A 4000 window 1000-2500', 1]);
+    expect([await e.refit(ctx()), e.kept.still, views(e), e.away, JSON.stringify(e.placed.map((p) => p.m.spec)) === spec]).toEqual([1, 4, ['A', 'B', 'C', 'D', '표시'], 0, true]);
+    // (x, y) → (30000 − y, 5000 + x). A의 화살은 왼쪽을 본다
+    expect([Math.round(spot().x + at.y), Math.round(spot().y - at.x), Math.round(sign().m.signs[0]!.look.x), e.rooms[0]!.tall]).toEqual([30000, 5000, -1, 2300]);
+  });
+  it('같은 꼴의 방이 둘이면 짐작하지 않고 묻고, 제자리에서 고친 방은 똑같은 다른 방으로 건너가지 않는다', async () => {
+    const twins = (d: PlanDoc): string[] => {
+      const own = one(d);
+      d.at = { ...d.at, x: 6000 };
+      one(d);
+      d.at = { ...d.at, x: 0 };
+      return own;
+    };
+    const { st, e } = open(twins, { ...HIGH, sign: false });
+    await e.put([e.rooms[1]!], { x: 20000, y: 0 }, ctx());
+    shift(st, [1, 0, 0, 1, 40000, 0]);
+    e.load();
+    const [ask] = e.asks();
+    expect([ask?.rooms.map((r) => r.no), e.lost().length, views(e)]).toEqual([[1, 2], 0, ['A', 'B', 'C', 'D']]);
+    e.choose(ask!.id, e.rooms[1]!);
+    expect([e.asks().length, e.held.get(ask!.id)!.room, await e.refit(ctx()), e.away]).toEqual([0, 1, 0, 0]);
+    // 표시가 제자리에 있으면 그 방을 고친 것이다: 첫 방의 문을 옮긴다
+    let own: string[] = [];
+    const two = open((d) => void (own = twins(d)));
+    await two.e.put([two.e.rooms[0]!], { x: 20000, y: 0 }, ctx());
+    const list = two.st.doc.blocks.get(MODEL_SPACE)!.entities;
+    two.st.session.commit({ label: 'X', ops: list.map((x, index) => ({ kind: 'remove' as const, block: MODEL_SPACE, entity: x, index })).filter((o) => own.includes(o.entity.handle)).reverse() });
+    one(two.d, 800);
+    two.e.load();
+    expect([two.e.asks().length, views(two.e)]).toEqual([0, ['A', 'B', 'C!', 'D', '표시']]);
   });
   it('펼쳐 이은 것은 하나이고, 이 브라우저에 값이 없어도 도면에 적힌 높이로 견준다', async () => {
     const { st, app, e } = open((d) => one(d), { ...HIGH, mode: 'strip', sign: false });

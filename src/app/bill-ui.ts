@@ -240,6 +240,7 @@ class BillPanel {
       ...(items.some((x) => x.least) ? [p(uiText('「≥」는 세지 못한 것이 있는 물량입니다. 줄을 누르면 어느 물량인지 나옵니다.'), 'dim')] : []),
       ...(set.asks.steel ? [p(uiText('같은 철근을 일람표에서도 셈하고 배근도에서도 셌을 수 있습니다. 어느 것을 넣을지 고르십시오. 고르기 전에는 일람표에서 셈한 것만 넣습니다.'), cfg.steel ? 'dim' : 'bad'), twice('철근', cfg.steel, [['calc', '일람표에서 셈한 것'], ['drawn', '배근도에서 센 것'], ['both', '서로 다른 철근이라 둘 다']], (v) => this.to({ steel: v as BillCfg['steel'] }))] : []),
       ...(set.asks.board ? [p(uiText('같은 석고보드를 벽 물량에서도 세고 마감표에서도 더했을 수 있습니다. 어느 것을 넣을지 고르십시오. 고르기 전에는 벽 물량의 것만 넣습니다.'), cfg.board ? 'dim' : 'bad'), twice('벽의 석고보드', cfg.board, [['wall', '벽 물량에서 센 장수'], ['room', '마감표에서 더한 넓이'], ['both', '서로 다른 보드라 둘 다']], (v) => this.to({ board: v as BillCfg['board'] }))] : []),
+      ...(set.asks.tile ? [p(uiText('같은 타일을 타일 나누기에서도 세고 마감표에서도 더했을 수 있습니다. 어느 것을 넣을지 고르십시오. 고르기 전에는 타일 나누기의 장수만 넣습니다.'), cfg.tile ? 'dim' : 'bad'), twice('타일', cfg.tile, [['count', '타일 나누기에서 센 장수'], ['room', '마감표에서 더한 넓이'], ['both', '서로 다른 타일이라 둘 다']], (v) => this.to({ tile: v as BillCfg['tile'] }))] : []),
       ...set.same.map((x) => p(uiFill('두 도면의 {0}이(가) 꼭 같습니다: {1}, {2}. 같은 층을 두 번 넣었는지 보십시오.', uiText(SOURCES[x.src]), docs[x.a]!.saveName, docs[x.b]!.saveName), 'bad')),
       ...set.lost.map((i) => p(from(i) + uiText('겹친 두께를 「슬래브가 가짐」으로 골랐는데 이 내역서에 그 슬래브가 없어, 그만큼이 빠졌습니다. 기초 · 슬래브 물량을 넣거나 보 · 기둥 물량에서 고르십시오.'), 'bad')),
       ...set.floors.map((x) => p(from(x.doc) + uiFill('같은 층의 수가 물량마다 다릅니다: {0}. 한 층의 것만 든 물량이 있는지 보십시오.', x.list.map((y) => `${uiText(SOURCES[y.src])} ${y.n}`).join(', ')), 'bad')),

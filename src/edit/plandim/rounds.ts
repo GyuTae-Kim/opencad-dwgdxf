@@ -14,6 +14,8 @@ export interface Arc {
   a0: number;
   a1: number;
   open: boolean;
+  /** 개구부에 유리가 그려져 있다 */
+  glass?: true;
 }
 export interface Round {
   /** 도면 좌표와 도면 단위 */
@@ -134,7 +136,7 @@ function chainsOf({ r, list }: { r: number; list: { a0: number; a1: number }[] }
     const last = arcs.at(-1);
     if (last && !last.open) last.a1 = a1;
     else arcs.push({ a0, a1, open: false });
-    if (gaps[i] === 'open') arcs.push({ a0: a1, a1: to, open: true });
+    if (gaps[i] === 'open') arcs.push({ a0: a1, a1: to, open: true, ...(shareOf(glass, a1, to) > 0.8 ? { glass: true as const } : {}) });
     else if (!gaps[i]) out.push(arcs.splice(0));
     // 한 바퀴를 돌아 처음의 벽에 이어진다
     else if (k === list.length - 1) arcs.length > 1 ? (arcs[0]!.a0 = arcs.pop()!.a0 - TAU) : (arcs.at(-1)!.a1 = to);
@@ -151,8 +153,23 @@ interface Oval {
 }
 /** 가운데에서 각 a 쪽으로 그 타원까지의 거리 */
 const ovalAt = ({ q: [xx, xy, yy] }: Pick<Oval, 'q'>, a: number): number => ((c, s) => Math.sqrt((xx * yy - xy * xy) / (yy * c * c - 2 * xy * c * s + xx * s * s)))(Math.cos(a), Math.sin(a));
-/** 타원 벽의 개구부를 막는 선들(809차): 면마다 끝에서 끝까지. bends · panes · mm은 curvedWalls와 같다 */
-export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: number): [Vec2, Vec2][] {
+/** 굽은 벽의 개구부 하나를 막는 줄(820차): 벽의 면을 따라 휜 것을 편 점들과 휜 길이(도면 단위), 벽 두께의 가운데에서 본 자리 */
+export interface Lid {
+  pts: Vec2[];
+  long: number;
+  at: Vec2;
+  glass: boolean;
+}
+/** 이보다 크게 휘지 않게 편다: 벽의 토막과 같은 줄로 이어진다 */
+const FINE = Math.PI / 36;
+const lidOf = (c: Vec2, r: (a: number) => number, lo: number, hi: number, at: Vec2, glass: boolean): Lid => {
+  const n = Math.max(1, Math.ceil((hi - lo) / FINE));
+  const pts = Array.from({ length: n + 1 }, (_, i) => ((a) => on(c, r(a), a))(lo + ((hi - lo) * i) / n));
+  // 토막마다 반지름으로 휜 만큼 늘인다
+  return { pts, long: pts.slice(1).reduce((l, p, i) => l + dist(p, pts[i]!), 0) * ((h) => h / Math.sin(h))((hi - lo) / n / 2), at, glass };
+};
+/** 타원 벽의 개구부를 막는 줄들(809차): 면마다 끝에서 끝까지. bends · panes · mm은 curvedWalls와 같다 */
+export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: number): Lid[] {
   const read = (list: readonly Bend[]): Oval[] => {
     const out: Oval[] = [];
     for (const b of list) {
@@ -175,7 +192,7 @@ export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: num
   const glass = faces.length ? read(panes) : [];
   for (const f of [...faces, ...glass]) f.list = merged(f.list, SAME / (Math.sqrt(f.q[0] + f.q[2]) * mm));
   return faces.flatMap((f) =>
-    f.list.flatMap((x, i): [Vec2, Vec2][] => {
+    f.list.flatMap((x, i): Lid[] => {
       const [lo, hi] = [x.a1, i + 1 < f.list.length ? f.list[i + 1]!.a0 : f.list[0]!.a0 + TAU];
       const m = (lo + hi) / 2;
       if (hi - lo > 0.9 * Math.PI) return [];
@@ -183,7 +200,9 @@ export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: num
       const w = dist(p, q) * mm;
       /** 같은 가운데에 벽 두께 안으로 나란한 것이 그 사이를 덮은 몫 */
       const over = (list: readonly Oval[], most: number): number => list.reduce((n, o) => Math.max(n, o !== f && dist(o.c, f.c) * mm <= 2 * SLIP && Math.abs(ovalAt(o, m) - ovalAt(f, m)) * mm <= most ? shareOf(o.list, lo, hi) : 0), 0);
-      return w >= LEAST && over(faces, THICK) <= 0.5 && (w <= LIMIT || over(glass, THICK) > 0.8) ? [[p, q]] : [];
+      const pane = over(glass, THICK) > 0.8;
+      const mate = faces.find((o) => o !== f && dist(o.c, f.c) * mm <= 2 * SLIP && Math.abs(ovalAt(o, m) - ovalAt(f, m)) * mm <= THICK);
+      return w >= LEAST && over(faces, THICK) <= 0.5 && (w <= LIMIT || pane) ? [lidOf(f.c, (a) => ovalAt(f, a), lo, hi, on(f.c, (ovalAt(f, m) + ovalAt(mate ?? f, m)) / 2, m), pane)] : [];
     }),
   );
 }
@@ -191,8 +210,8 @@ export function ovalLids(bends: readonly Bend[], panes: readonly Bend[], mm: num
 const on = (c: Vec2, r: number, a: number): Vec2 => ({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
 /** 굽은 벽마다 그 가운데쯤의 점(도면 좌표): 가장 바깥 면의 이어진 벽에서 가장 긴 토막 */
 export const roundSpots = (walls: readonly CurvedWall[]): Vec2[] => walls.flatMap(({ c, faces }) => faces[0]!.chains.map((l) => ((a) => on(c, faces[0]!.r, (a.a0 + a.a1) / 2))(l.filter((a) => !a.open).reduce((m, a) => (a.a1 - a.a0 > m.a1 - m.a0 ? a : m), l[0] ?? faces[0]!.long))));
-/** 굽은 벽의 개구부를 막는 선들: 면마다 끝에서 끝까지 */
-export const roundLids = (walls: readonly CurvedWall[]): [Vec2, Vec2][] => walls.flatMap(({ c, faces }) => faces.flatMap(({ r, chains }) => chains.flat().flatMap((a): [Vec2, Vec2][] => (a.open ? [[on(c, r, a.a0), on(c, r, a.a1)]] : []))));
+/** 굽은 벽의 개구부를 막는 줄들: 면마다 끝에서 끝까지 */
+export const roundLids = (walls: readonly CurvedWall[]): Lid[] => walls.flatMap(({ c, faces }) => faces.flatMap(({ r, chains }) => chains.flat().flatMap((a): Lid[] => (a.open ? [lidOf(c, () => r, a.a0, a.a1, on(c, (faces[0]!.r + faces.at(-1)!.r) / 2, (a.a0 + a.a1) / 2), !!a.glass)] : []))));
 
 /** 잴 것: 벽마다 바깥 면. inside = 그 점(도면 좌표)이 방 안인지 */
 export function roundsOf(walls: readonly CurvedWall[], inside: (p: Vec2) => boolean, mm: number): Round[] {

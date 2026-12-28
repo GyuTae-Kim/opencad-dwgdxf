@@ -124,6 +124,18 @@ it('기둥 바로 앞의 구획을 지웠으면 크기를 바꿔 다시 놓아�
   expect(told(q).map((t) => t.split('@')[1])).toEqual(['1200', '9600', '12000', '14400']);
 });
 
+it('기둥 뒤에 홀로 선 줄의 마지막 구획을 지웠으면 크기를 바꿔 다시 놓아도 그 자리가 빈다(820차)', () => {
+  const { q, st } = lot((d) => d.path([9500, 1000], [10100, 1000], [10100, 1600], [9500, 1600], [9500, 1000]));
+  // 13,000에: 0 · 2,500 · 5,000, 기둥을 지나 10,100
+  q.commit(q.along(pts([[0, 0], [13000, 0]]), 1).rows, [], ctx());
+  expect(told(q).map((t) => t.split('@')[1])).toEqual(['1250', '3750', '6250', '11350']);
+  const last = inserts(st)[3]!;
+  st.session.commit({ label: 'E', ops: [{ kind: 'remove', block: MODEL_SPACE, entity: last, index: st.doc.blocks.get(MODEL_SPACE)!.entities.indexOf(last) }] });
+  q.load();
+  // 2,400으로 줄여도 기둥 뒤(10,100)는 빈다
+  expect([q.relay((k) => ({ ...k, w: 2400 }), true, true, ctx()).after, told(q).map((t) => t.split('@')[1])]).toEqual([3, ['1200', '3600', '6000']]);
+});
+
 it('인치로 그린 도면에서도 크기는 mm이고, 번호는 바로 서고, 배치의 축척에서 읽히는 크기다', () => {
   const { q, st, d } = lot();
   d.doc.header.set('$INSUNITS', 1);

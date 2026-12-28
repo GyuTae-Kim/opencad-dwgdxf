@@ -654,7 +654,7 @@ export class Parking {
       const rim = ((r) => (r ? { rim: [r] } : {}))(first.area ? this.ringOf(first.area) : null);
       const lost: number[] = [];
       if (holes) {
-        /** 옛 크기로 다시 놓아 본 자리들. 앞뒤에서 잰 자리가 다를 때만(그 사이에 기둥이 있다) */
+        /** 옛 크기로 다시 놓아 본 자리들. 앞뒤에서 잰 자리가 다르거나(그 사이에 기둥이 있다) 뒤에 남은 것이 없을 때만(그 앞에 기둥이 있을 수 있다 — 820차) */
         let old0: { x: number }[] | null = null;
         const step = (s: Shape): number => (first.bend ? arcStep(s, s, first.bend, first.side) : stepOf(s, s)) * (first.back ? -1 : 1);
         const have = new Map(members.map((s) => [s.m!.i, s.m!]));
@@ -668,11 +668,12 @@ export class Parking {
             const nextI = [...have.keys()].filter((q) => q > i).sort((p, q) => p - q)[0];
             const after = nextI === undefined ? x : have.get(nextI)!.x - step(old) * (nextI - i);
             let own = after;
-            if (Math.abs(after - x) > 1) {
+            if (nextI === undefined || Math.abs(after - x) > 1) {
               const olds = members.map((s) => s.m!.kind);
               old0 ??= layRow(put, put.long, (k) => kindsWith(olds, members.map((s) => s.m!.i), olds[0]!, k), rules, { ...things, ...rim }).list;
               const was = old0[i]?.x;
-              if (was !== undefined && was > Math.min(x, after) - 1 && was < Math.max(x, after) + 1) own = was;
+              const [lo, hi] = nextI !== undefined ? [Math.min(x, after), Math.max(x, after)] : first.back ? [-Infinity, x] : [x, Infinity];
+              if (was !== undefined && was > lo - 1 && was < hi + 1) own = was;
             }
             lost.push(own + old.wide / 2);
             x = own + step(old);

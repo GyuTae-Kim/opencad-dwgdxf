@@ -223,6 +223,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/bill-ui.ts': 1,
       // 819차: 전개도 판의 결과
       'src/app/elev-ui.ts': 1,
+      // 820차: 타일 나누기 판 — 위와 같다
+      'src/app/tile-ui.ts': 1,
       // 817차: 기초 · 슬래브 판의 결과
       'src/app/slab-ui.ts': 1,
       // 805차: 지반 판의 결과
