@@ -168,8 +168,8 @@ class ElevPanel {
   }
   async refit(ctx: CommandContext, set: Elevs, force: boolean): Promise<void> {
     const n = await set.refit(ctx, force);
-    const { hand, locked } = set.kept;
-    const text = [n ? uiFill('그림 {0}개를 지금의 평면에 맞췄습니다.', String(n)) : uiText('바꿀 것이 없습니다.'), ...(locked ? [uiFill('잠긴 도면층의 그림 {0}개는 두었습니다.', String(locked))] : [])].join(' ');
+    const { hand, locked, still } = set.kept;
+    const text = [n ? uiFill('그림 {0}개를 지금의 평면에 맞췄습니다.', String(n)) : still ? uiText('평면이 옮겨진 자리를 전개도에 다시 적었습니다. 그림은 그대로입니다.') : uiText('바꿀 것이 없습니다.'), ...(locked ? [uiFill('잠긴 도면층의 그림 {0}개는 두었습니다.', String(locked))] : [])].join(' ');
     if (this.set !== set) return ctx.print(text);
     this.render();
     this.tell(text, hand + locked > 0);
@@ -232,10 +232,11 @@ class ElevPanel {
     const ready = !!room && room.tall !== null;
     const put = this.button('이 방의 전개도 넣기', () => this.run('PUT'), !late);
     const every = this.button('모든 방 넣기', () => this.run('EVERY'));
+    const { away } = set;
     const fit = this.button('넣은 전개도 맞추기', () => this.run('S'), late > 0);
     put.disabled = !ready;
     every.disabled = !set.rooms.some((r) => r.tall !== null);
-    fit.hidden = !late;
+    fit.hidden = !late && !away;
     this.acts.hidden = this.app.viewOnly;
     this.acts.replaceChildren(put, every, fit);
     if (name) [...this.el.querySelectorAll<HTMLElement>('button,input,select,summary')].find((x) => nameOf(x) === name)?.focus({ preventScroll: true });
@@ -253,6 +254,8 @@ class ElevPanel {
     this.said.replaceChildren(
       ...(set.mm ? [] : [p(uiText('도면에 단위가 없습니다. 「읽을 것」에서 도면 단위 하나의 길이를 고르십시오. 지금은 mm로 보았습니다.'), 'bad')]),
       ...(late ? [p(uiFill('넣은 그림 {0}개가 지금의 평면이나 높이와 다릅니다.', String(late)), 'bad')] : []),
+      ...(set.away ? [p(uiText('넣은 뒤 평면이 옮겨지거나 돌아갔습니다. 벽들의 꼴이 같은 방을 찾았습니다. 맞추면 새 자리를 적고 방향 표시를 함께 옮깁니다.'), 'dim')] : []),
+      ...set.asks().map(({ id, name, rooms }) => p(uiFill('「{0}」 전개도가 어느 방의 것인지 고르십시오. 평면이 옮겨졌는데 벽들의 꼴이 같은 방이 둘 이상입니다.', name), 'bad', ' ', ...rooms.map((r) => ((t) => h('button', { type: 'button', translate: 'no', 'aria-label': `${name}: ${t}`, onclick: () => (set.choose(id, r), ([this.at, this.sel] = [r.at, -1]), this.render(), this.go(r.ring)) }, t))(`${r.no} ${r.name}`.trim())))),
       ...(lost ? [p(uiFill('그 방을 찾지 못하는 전개도 {0}개가 있습니다. 방이 없어졌거나 벽이 닫히지 않습니다.', String(lost)), 'bad')] : []),
       ...(hand ? [p(uiFill('사람이 고친 그림 {0}개는 그대로 두었습니다.', String(hand)), 'bad', ' ', h('button', { type: 'button', onclick: () => this.run('ALL') }, '고친 것도 다시 그리기'))] : []),
       ...(set.rooms.length
@@ -272,7 +275,7 @@ class ElevPanel {
       ...(unsure.length ? [spots(uiText('문인지 창인지 모르는 자리'), unsure)] : []),
       ...(dark.length ? [spots(uiText('높이를 모르는 문과 창'), dark), p(uiText('높이를 모르는 것은 그리지 않고 「?」로 적습니다. 누르고 높이를 넣거나, 「높이」에 함께 쓸 값을 넣으십시오.'), 'dim')] : []),
       ...(over.length ? [spots(uiText('천장보다 높아 천장까지만 그리는 것'), over)] : []),
-      ...(room?.walls.some((w) => w.wall.bent) ? [p(uiFill('굽은 벽은 짧은 선들로 펴서 폭이 조금 짧습니다: {0}', room.walls.flatMap((w) => (w.wall.bent ? [w.letter] : [])).join(', ')), 'dim')] : []),
+      ...(room?.walls.some((w) => w.wall.bent) ? [p(uiFill('굽은 벽은 휜 길이를 편 폭입니다: {0}', room.walls.flatMap((w) => (w.wall.bent ? [w.letter] : [])).join(', ')), 'dim')] : []),
       ...(room?.isles ? [p(uiFill('방 안에 따로 선 벽과 기둥 {0}개는 그리지 않습니다.', String(room.isles)), 'dim')] : []),
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '보는 법과 그리는 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
       this.result,
@@ -440,7 +443,7 @@ function thumb(w: ElevWall, tall: number | null): string {
   return `<svg viewBox="${n(-pad)} ${n(-pad)} ${n(w.w + 2 * pad)} ${n(top + 2 * pad)}" aria-hidden="true" focusable="false">${line(tall === null ? `M0 0V${y(0)}H${n(w.w)}V0` : `M0 0V${y(0)}H${n(w.w)}V0Z`, 2)}${line(steps, 1, ' opacity="0.6"')}${line(box, 1.5)}</svg>`;
 }
 const HOW = [
-  '방 안에 서서 그 벽을 똑바로 바라본 모습입니다. 그림의 왼쪽이 바라볼 때의 왼쪽입니다. 도면의 위쪽을 바라보는 벽이 A이고, 시계 방향으로 B, C, D입니다.',
+  '방 안에 서서 그 벽을 똑바로 바라본 모습입니다. 그림의 왼쪽이 바라볼 때의 왼쪽입니다. 도면의 위쪽을 바라보는 벽이 A이고, 시계 방향으로 B, C, D입니다. 전개도를 넣은 뒤 평면을 돌리면 글자는 벽을 따라갑니다.',
   '폭은 방 안쪽 면에서 잰 길이이고, 문과 창은 벽이 끊긴 자리의 폭입니다. 문틀과 창틀의 두께는 넣지 않습니다.',
   '튀어나온 기둥과 들어간 데는 넣은 깊이까지 한 벽으로 보고 모서리 줄을 긋습니다. 옆에서 보이는 면은 폭이 없으므로 그리지 않습니다.',
   '창대 높이는 바닥에서 창의 아래까지, 창 높이는 창 자체의 높이입니다. 걸레받이는 문과 트인 데에서 끊깁니다.',

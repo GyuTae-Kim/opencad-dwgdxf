@@ -14,7 +14,7 @@ import { type Says, isBeamName, saysOf } from '../hatch/doorways';
 import { type Graph, arrange, buildGraph, pointInRing, signedArea } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type Bend, type Ink, type Stroke, isAxisName } from './axes';
-import { type CurvedWall, curvedWalls, isRound, ovalLids, roundLids, roundSpots } from './rounds';
+import { type CurvedWall, type Lid, curvedWalls, isRound, ovalLids, roundLids, roundSpots } from './rounds';
 
 /** 도면 좌표와 셈하는 좌표(평면에 나란하고 mm) 사이 */
 export interface Frame {
@@ -63,6 +63,13 @@ export interface Edge {
   gap: number;
   bad: boolean;
 }
+/** 굽은 벽을 편 토막 하나(820차). k = 토막의 길이에 곱하면 휜 길이, lid = 막은 개구부의 차례(벽이면 -1) */
+export interface Bow {
+  a: Vec2;
+  b: Vec2;
+  k: number;
+  lid: number;
+}
 export interface PlanRoom {
   /** 방의 둘레와, 그 안에 선 벽들의 둘레 */
   edges: Edge[];
@@ -83,7 +90,9 @@ export interface PlanRead {
   curved: CurvedWall[];
   /** 벽 끝마다의 두 면과, 굽은 벽을 편 토막들(벽의 물량이 면을 닫는 데 쓴다 — 816차) */
   ends: [Vec2, Vec2][];
-  bent: [Vec2, Vec2][];
+  bent: Bow[];
+  /** 굽은 벽의 개구부들(820차). bent의 lid가 가리킨다 */
+  lids: { ends: [Vec2, Vec2]; at: Vec2; w: number; glass: boolean }[];
   /** 문이 도는 호의 가운데들 */
   hinges: Vec2[];
 }
@@ -581,12 +590,17 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       line(g.p[0], g.q[0], i, false, false);
       line(g.p[1], g.q[1], i, false, false);
     });
-    for (const [a, b] of rounds) line(a, b, -1, true, false);
+    for (const { a, b } of rounds) line(a, b, -1, true, false);
     for (const [a, b] of blots) line(a, b, -1, true, false);
     return { curves, of };
   };
   // 굽은 벽: 벽의 도면층에 놓였고 문이 도는 호가 아닌 것
-  const rounds: [Vec2, Vec2][] = [];
+  const rounds: Bow[] = [];
+  const bow = (pts: readonly Vec2[], long: number, lid: number): void => {
+    const flat = pts.reduce((l, p, i) => (i ? l + dist(p, pts[i - 1]!) : 0), 0);
+    const k = flat > 0 ? Math.max(1, (long * frame.mm) / flat) : 1;
+    for (let i = 1; i < pts.length; i++) rounds.push({ a: pts[i - 1]!, b: pts[i]!, k, lid });
+  };
   const bent = new Set<Bend>();
   const ovals: Bend[] = [];
   const broad = bends.filter((b) => dist(b.a, b.b) * frame.mm >= 300);
@@ -599,7 +613,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     const slim = long < 300 && !broad.some((o) => o !== b && dist(o.c, b.c) * frame.mm <= 2 * SLIP && Math.abs(o.r - b.r) * frame.mm <= SLIP);
     if (swing || (b.full && r < 1000) || long < 1 || slim) continue;
     bent.add(b);
-    for (let i = 1; i < pts.length; i++) rounds.push([pts[i - 1]!, pts[i]!]);
+    bow(pts, b.long ?? 0, -1);
     // 벽 하나의 안쪽 선과 바깥 선은 한 곳이다
     const at = pts[pts.length >> 1]!;
     // 창으로 끊긴 타원 벽도 한 곳이다
@@ -611,7 +625,11 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const panes = ink.bends.filter((b) => !bent.has(b));
   const curved = curvedWalls([...bent], panes, ink.mm);
   for (const p of roundSpots(curved)) doubts.push({ why: 'curve', at: toPlan(frame, p) });
-  for (const [a, b] of [...roundLids(curved), ...ovalLids([...bent], panes, ink.mm)]) rounds.push([toPlan(frame, a), toPlan(frame, b)]);
+  const lids = [...roundLids(curved), ...ovalLids([...bent], panes, ink.mm)].map((l: Lid, i): PlanRead['lids'][number] => {
+    const pts = l.pts.map((p) => toPlan(frame, p));
+    bow(pts, l.long, i);
+    return { ends: [pts[0]!, pts.at(-1)!], at: toPlan(frame, l.at), w: l.long * frame.mm, glass: l.glass };
+  });
   // 해치로만 그린 벽: 둘레에 벽의 선이 없다
   const blots: [Vec2, Vec2][] = [];
   for (const f of ink.fills) {
@@ -640,7 +658,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const inner = gaps.some((g) => g.wide) ? build(false) : full;
   const cells = inner === full ? graph : buildGraph(inner.curves, opt);
   const { rims, posts } = bodiesOf(raw, full.of, rimsOf(graph, full.of));
-  return { frame, walls, tree, gaps, rims, posts, rooms: roomsOf(cells, inner.of), doubts, curved, ends: courses.flatMap((c) => c.ends.map((e): [Vec2, Vec2] => [c.out(e.u, e.lo), c.out(e.u, e.hi)])), bent: rounds, hinges: swings.map((w) => w.c) };
+  return { frame, walls, tree, gaps, rims, posts, rooms: roomsOf(cells, inner.of), doubts, curved, ends: courses.flatMap((c) => c.ends.map((e): [Vec2, Vec2] => [c.out(e.u, e.lo), c.out(e.u, e.hi)])), bent: rounds, lids, hinges: swings.map((w) => w.c) };
 }
 
 /** 구간들이 u0 ~ u1에서 덮은 길이 */

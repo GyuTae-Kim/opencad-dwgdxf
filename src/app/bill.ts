@@ -3,7 +3,7 @@
  * 이미 있는 것과 겹치지 않는 데: 물량을 다시 셈하지 않는다. 기능들이 지금의 도면에서 센 줄을 그대로 받는다. AutoCAD에 같은 명령이 없어 모두 정한 것이다
  *  - 한 자리를 두 번 더하지 않는다: 보와 슬래브가 겹친 데는 두 기능이 이미 하나로 나눴다. 일람표에서 셈한 철근과 배근도에서 센 철근, 벽 물량의 보드와 마감표의 보드는 어느 것을 쓸지 묻고, 고르기 전에는 앞의 것만 더한다
  *  - 세지 못한 것이 있던 물량은 그 줄에 「≥」와 까닭을 적는다. 단가가 없는 줄은 금액을 비우고 몇 줄인지 말한다
- *  - 벽 · 배관 · 토공은 그 기능을 연 적이 있는 도면에서만 받는다: 넣은 값이 없으면 짐작이다
+ *  - 벽 · 타일 · 배관 · 토공은 그 기능을 연 적이 있는 도면에서만 받는다: 넣은 값이 없으면 짐작이다
  *  - 도면은 표를 넣을 때만 바뀐다. 고른 것과 쓴 단가는 표에 적어 둔다
  */
 import { currentLanguage } from '../../site/i18n-core.mjs';
@@ -35,14 +35,15 @@ import { slabOf } from './slab';
 import { familyOf } from '../edit/slab/words';
 import { knownTerrain, terrainOf } from './terrain';
 import { parseCsv } from './titleset';
+import { GROUP, knownTiles, sizeOf, tilesOf } from './tile';
 import { knownWalls, wallsOf } from './wallqty';
 
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', tile: '타일 나누기', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -67,6 +68,8 @@ export interface Part {
 const PLACE: Record<Place, string> = { floor: '바닥재', base: '걸레받이', wall: '벽', ceiling: '천장' };
 /** 벽 물량이 보드로 세는 것과 같은 재료의 이름 */
 const isBoard = (name: string): boolean => /보드|석고|BOARD|GYP|DRYWALL|ボード|石膏/i.test(name.normalize('NFKC'));
+/** 타일 나누기가 장수로 세는 것과 같은 재료의 이름 */
+const isTile = (name: string): boolean => /타일|TILE|タイル|瓷砖|墙砖|地砖|FLIESE/i.test(name.normalize('NFKC'));
 /** 세지 못한 것이 아닌 까닭들 */
 const FINE = new Set(['apart', 'single', 'steps', 'loner']);
 const NONE: Spot = { handles: [], pts: [] };
@@ -174,6 +177,18 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
     });
     out.push({ src: 'room', doc, takes, gaps, times: 1, blind: !table.length, notes: table.length ? (list.finish.on ? [] : ['방 면적표에서 마감 물량을 켜지 않아 걸레받이와 벽의 양을 모릅니다.']) : ['마감표를 찾지 못해 방의 마감을 넣지 않았습니다. 마감표가 든 도면을 여십시오.'], spot: (row) => ((r) => ({ handles: [], pts: (r?.rooms ?? []).flatMap((no) => ((x) => (x ? [{ x: x.box.minX, y: x.box.minY }, { x: x.box.maxX, y: x.box.maxY }] : []))(list.rooms[no - 1])) }))(got.rows.find((r) => `${r.place}|${r.name}` === row)) });
   }
+  // --- 타일 -----------------------------------------------------------------------------
+  if (knownTiles(st)) {
+    const t = tilesOf(app, st);
+    // 여유는 이미 더한 장수다. 깊이를 모르는 옆면은 세지 못했다
+    const blind = t.done.reduce((n, d) => n + d.side.blind, 0);
+    if (t.sums.length)
+      out.push({
+        src: 'tile', doc, gaps: blind, times: 1, notes: [],
+        takes: t.sums.map((s) => ((spec) => ({ row: s.group, label: `${uiText(GROUP[s.group])} ${spec}`, trade: 'finish' as const, name: GROUP[s.group], spec, unit: '장' as const, qty: s.order, least: s.list.some((d) => d.side.blind > 0), ...(t.cfg.spare ? { had: t.cfg.spare } : {}) }))(sizeOf(s.list[0]!.tile))),
+        spot: (row) => ({ handles: [], pts: t.sums.find((s) => s.group === row)?.list.flatMap((d) => d.side.face.parts.flat(2).map((p) => t.at(d.side, p))) ?? [] }),
+      });
+  }
   // --- 배관과 배선 ------------------------------------------------------------------------
   if (knownRuns(st)) {
     const r = runsOf(app, st);
@@ -203,7 +218,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'tile' ? knownTiles(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;
@@ -213,7 +228,7 @@ export class BillQty {
   takes: Take[] = [];
   bill: Bill | null = null;
   /** 넣지 않은 까닭을 물어야 하는 자리 */
-  asks: { steel: boolean; board: boolean } = { steel: false, board: false };
+  asks: { steel: boolean; board: boolean; tile: boolean } = { steel: false, board: false, tile: false };
   /** 두 도면의 물량이 꼭 같은 기능들 */
   same: { src: Source; a: number; b: number }[] = [];
   /** 겹친 두께를 슬래브가 갖기로 했는데 그 슬래브를 넣지 않은 도면들 */
@@ -308,11 +323,12 @@ export class BillQty {
     const all = live.flatMap((p) => p.takes.map((t): Take => ({ ...t, doc: p.doc, src: p.src })));
     const bars = (src: string): boolean => all.some((t) => t.name === '철근' && t.src === src && t.qty !== 0);
     const boards = (src: Source): boolean => all.some((t) => t.src === src && (src === 'wall' ? t.name === '석고보드' : t.spec === PLACE.wall && isBoard(t.name)));
-    this.asks = { steel: bars('rebar') && (bars('frame') || bars('slab')), board: boards('wall') && boards('room') };
-    const [steel, board] = [cfg.steel ?? 'calc', cfg.board ?? 'wall'];
+    this.asks = { steel: bars('rebar') && (bars('frame') || bars('slab')), board: boards('wall') && boards('room'), tile: all.some((t) => t.src === 'tile') && all.some((t) => t.src === 'room' && isTile(t.name)) };
+    const [steel, board, tile] = [cfg.steel ?? 'calc', cfg.board ?? 'wall', cfg.tile ?? 'count'];
     this.takes = all
       .filter((t) => !(this.asks.steel && t.name === '철근' && ((steel === 'calc' && t.src === 'rebar') || (steel === 'drawn' && t.src !== 'rebar'))))
       .filter((t) => !(this.asks.board && ((board === 'wall' && t.src === 'room' && t.spec === PLACE.wall && isBoard(t.name)) || (board === 'room' && t.src === 'wall' && t.name === '석고보드'))))
+      .filter((t) => !(this.asks.tile && ((tile === 'count' && t.src === 'room' && isTile(t.name)) || (tile === 'room' && t.src === 'tile'))))
       .map((t) => (cfg.parts || t.src === 'room' || t.src === 'wall' || !['콘크리트', '거푸집'].includes(t.name) ? t : { ...t, spec: '' }));
     this.lost = live.flatMap((p) => (p.src === 'frame' && p.over && !live.some((q) => q.src === 'slab' && q.doc === p.doc && q.over) ? [p.doc] : []));
     this.floors = this.docs.flatMap((_, doc) => ((list) => (new Set(list.map((x) => x.n)).size > 1 ? [{ doc, list }] : []))(live.flatMap((p) => (p.doc === doc && p.times && p.takes.length ? [{ src: p.src, n: p.times }] : []))));

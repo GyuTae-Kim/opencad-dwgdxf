@@ -3,6 +3,7 @@
  * 이미 있는 셈을 부른다: 벽과 개구부와 방의 둘레는 벽 물량(wallqty.ts), 방의 이름은 방 면적표와 같은 규칙(planrooms.ts), 높이는 창호표(openread.ts), 마감은 실내재료마감표(roomstuff-ui.ts). AutoCAD에 같은 명령이 없어 규칙은 모두 정한 것이다
  *  - 모르는 높이는 짐작하지 않는다: 천장 높이가 없는 방은 그리지 않고, 높이를 모르는 문과 창은 「?」로 적고 말한다
  *  - 그림 하나가 블록 하나다. 그릴 때의 값이 블록 참조에 적혀 있어, 저장하고 다시 연 도면에서도 지금의 평면과 견준다
+ *  - 평면을 통째로 옮기거나 돌려도 벽들의 꼴이 그대로면 같은 방이다(820차 — edit/elev/follow.ts). 같은 꼴의 방이 둘 이상이면 짐작하지 않고 묻는다
  *  - 맞출 때 블록의 자리는 옮기지 않는다. 그 위에 사람이 덧그린 것은 도면에 그대로 있고, 사람이 블록 안을 고친 그림은 묻지 않고 바꾸지 않는다
  */
 import { type BlockDef, type DimensionEntity, type Entity, type InsertEntity, type Layer, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
@@ -14,6 +15,7 @@ import { rawDimVars } from '../edit/dim/vars';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import { type ElevSpec, type OpenSpec, type Part, type Picture, type SignSpec, type WallSpec, ROUND, drawElev, drawSigns, drawable, textTall, wideOf } from '../edit/elev/draw';
 import { type ElevCfg, type ElevMark, type Own, FIRST, cfgOf, elevMark, readElevMark, sameSigns, sameSpec } from '../edit/elev/mark';
+import { type Found, type Motion, type Pose, follow, moved, undone } from '../edit/elev/follow';
 import { ELEV_APP, isElevMark } from '../edit/elev/name';
 import { type Wall, letterOf, wallsIn } from '../edit/elev/walls';
 import { type FinishRow, sumStuff } from '../edit/finish/schedule';
@@ -55,8 +57,9 @@ export interface OpenAt extends OpenSpec {
 export interface ElevWall extends Omit<WallSpec, 'opens'> {
   wall: Wall;
   opens: OpenAt[];
-  /** 도면 좌표의 선 */
+  /** 도면 좌표의 선과 바라보는 쪽 */
   line: Vec2[];
+  look: Vec2;
 }
 export interface ElevRoom {
   no: number;
@@ -64,6 +67,9 @@ export interface ElevRoom {
   /** 깊은 안쪽의 한 점과 둘레(도면 좌표) */
   at: Vec2;
   ring: Vec2[];
+  /** 둘레의 변마다 문이나 트인 데를 막은 것인지와, 안에 선 벽과 기둥의 둘레들(820차) */
+  gates: boolean[];
+  inner: Vec2[][];
   walls: ElevWall[];
   /** 천장 높이. 넣지 않았으면 null */
   tall: number | null;
@@ -80,6 +86,8 @@ export interface Placed {
 }
 interface Next extends Placed {
   room: ElevRoom | null;
+  /** 넣을 때의 차례로 놓은 그 방의 벽들 */
+  walls: ElevWall[];
   /** 지금 그리면 이렇게 된다. 벽이 없어졌으면 null */
   spec: ElevSpec | null;
   signs: SignSpec[];
@@ -96,8 +104,13 @@ export class Elevs {
   /** 창호표에서 읽은 부호의 수와, 마감표에서 읽은 방의 수 */
   sched = 0;
   finishes = 0;
-  /** 맞출 때 그대로 둔 그림의 수 */
-  kept = { hand: 0, locked: 0 };
+  /** 맞출 때 그대로 둔 그림의 수. still = 새 자리만 적은 것 */
+  kept = { hand: 0, locked: 0, still: 0 };
+  /** 묶음마다 지금의 어느 방인지와, 평면이 함께 옮겨진 만큼(820차) */
+  held = new Map<string, Found>();
+  private motion: Motion | null = null;
+  /** 사람이 고른 방 */
+  private picks = new Map<string, Vec2>();
   private gen = -1;
 
   constructor(
@@ -121,21 +134,41 @@ export class Elevs {
   }
   /** 이 방만의 천장 높이. null이면 함께 쓰는 높이를 따른다 */
   setTall(r: ElevRoom, tall: number | null): void {
-    const rest = this.cfg.rooms.filter((x) => !inRing(r.ring, x));
-    this.set({ rooms: tall === null ? rest : [...rest, { ...r.at, tall }] });
+    const had = this.tallIn(r.ring);
+    const rest = this.cfg.rooms.filter((x) => x !== had);
+    this.set({ rooms: tall === null ? rest : [...rest, { ...this.old(r.at), tall }] });
   }
   /** 개구부 하나의 높이와 창대 */
   setHigh(o: OpenAt, to: { h?: number | null; sill?: number | null }): void {
-    const { at } = o.hole;
+    const at = this.old(o.hole.at);
     const had = this.highOf(o.hole);
     const next = { x: at.x, y: at.y, w: o.x1 - o.x0, h: had?.h ?? null, sill: had?.sill ?? null, ...to };
     const rest = this.cfg.highs.filter((x) => x !== had && far(x, at) * this.k > 20);
     this.set({ highs: next.h === null && next.sill === null ? rest : [...rest, next] });
   }
   /** 문인지 창인지 정한다. null이면 다시 모름으로 */
-  settle(at: Vec2, as: Own | null): void {
+  settle(spot: Vec2, as: Own | null): void {
+    const at = this.old(spot);
     const rest = this.cfg.own.filter((o) => far(o, at) * this.k > 20);
     this.set({ own: as ? [...rest, { x: at.x, y: at.y, as }] : rest });
+  }
+
+  /** 넣은 높이들의 자리는 넣은 전개도와 같은 때의 것이다: 평면이 옮겨졌으면 그만큼 옮겨서 본다 */
+  private old = (p: Vec2): Vec2 => (this.motion ? moved(undone(this.motion), p) : { x: p.x, y: p.y });
+  private now = <T extends Vec2>(p: T): T => (this.motion ? { ...p, ...moved(this.motion, p) } : p);
+  private tallIn = (ring: readonly Vec2[], all: readonly Pick<ElevRoom, 'ring'>[] = this.rooms): ElevCfg['rooms'][number] | undefined => this.cfg.rooms.find((o) => inRing(ring, this.now(o))) ?? (this.motion ? this.cfg.rooms.find((o) => inRing(ring, o) && !all.some((r) => inRing(r.ring, this.now(o)))) : undefined);
+  /** 넣은 때의 자리가 지금의 어디인지 */
+  where = (p: Vec2): Vec2 => this.now({ x: p.x, y: p.y });
+  /** 그 묶음의 차례로 놓은 지금의 벽들. 방을 찾지 못했으면 null(타일 나누기 820차) */
+  lettersOf(id: string): ElevWall[] | null {
+    const f = this.held.get(id);
+    const r = this.rooms[f?.room ?? -1];
+    return f && r ? lettered(r.walls, f.turn) : null;
+  }
+  /** 어느 방의 것인지 사람이 고른다 */
+  choose(id: string, r: ElevRoom): void {
+    this.picks.set(id, r.at);
+    this.load();
   }
 
   // --- 읽기 -----------------------------------------------------------------------------
@@ -147,10 +180,17 @@ export class Elevs {
   }
   /** 도면을 읽는다. 모형의 그림이 없으면 거짓 */
   load(): boolean {
+    this.motion = null;
+    if (!this.once()) return false;
+    // 평면이 옮겨졌으면 자리로 적은 것(방만의 높이 · 정한 문과 창)도 옮겨서 다시 읽는다
+    if (this.motion && this.cfg.own.length + this.cfg.rooms.length + this.cfg.highs.length + (this.walls?.cfg.own.length ?? 0)) this.once();
+    return true;
+  }
+  private once(): boolean {
     const { app, st, cfg } = this;
     // 벽 물량에서 고른 벽의 도면층과 정한 문 · 창을 따르고, 여기서 고른 것이 먼저다
     const q = new WallQty(app, st);
-    q.cfg = { ...q.cfg, cut: true, sched: true, mm: cfg.mm || q.cfg.mm, area: cfg.area, walls: cfg.walls ?? q.cfg.walls, own: [...cfg.own, ...q.cfg.own], given: cfg.given.length ? cfg.given.map(([m, w, h]) => [m, w, h]) : q.cfg.given };
+    q.cfg = { ...q.cfg, cut: true, sched: true, mm: cfg.mm || q.cfg.mm, area: cfg.area, walls: cfg.walls ?? q.cfg.walls, own: [...cfg.own, ...q.cfg.own].flatMap((o) => (this.motion ? [this.now(o), o] : [o])), given: cfg.given.length ? cfg.given.map(([m, w, h]) => [m, w, h]) : q.cfg.given };
     if (!q.load()) return false;
     [this.gen, this.mm, this.walls, this.sched] = [st.gen, q.mm, q, q.sched.n];
     this.placed = this.marks();
@@ -173,25 +213,55 @@ export class Elevs {
     list.sort((a, b) => (Math.abs(a.at.y - b.at.y) * this.k > 600 ? b.at.y - a.at.y : a.at.x - b.at.x));
     const stuff = this.stuffOf(list);
     this.rooms = list.map((x, i): ElevRoom => {
-      const own = cfg.rooms.find((o) => inRing(x.ring, o));
+      const own = this.tallIn(x.ring, list);
       const tall = own?.tall ?? cfg.tall;
       return {
-        no: i + 1, name: x.name, at: x.at, ring: x.ring, tall, own: !!own, isles: x.r.isles, stuff: stuff[i]!,
-        walls: x.walls.map((w, n): ElevWall => ({ wall: w, letter: letterOf(n), w: w.w, steps: w.steps, line: w.line.map(back), opens: w.opens.map((o) => this.openOf(o.hole, o.x0, o.x1, tall)) })),
+        no: i + 1, name: x.name, at: x.at, ring: x.ring, gates: x.r.rim.map((e) => !!e.hole && e.hole.kind !== 'window'), inner: x.r.inner.map((l) => l.map(back)), tall, own: !!own, isles: x.r.isles, stuff: stuff[i]!,
+        walls: x.walls.map((w, n): ElevWall => ({ wall: w, letter: letterOf(n), w: w.w, steps: w.steps, line: w.line.map(back), look: turnBy(frame, w.look), opens: w.opens.map((o) => this.openOf(o.hole, o.x0, o.x1, tall)) })),
         // 글자 높이는 배치에서 평면을 보이는 축척에서 2.5 mm, 배치가 없으면 1/100
         signs: signsOf(x.walls, x.rim, x.deep, frame, 2.5 * (smallestOf(st.doc, this.k) || 100)),
       };
     });
+    this.find();
     return true;
   }
+  /** 넣은 묶음마다 지금의 어느 방인지. 돌린 평면에서는 방의 글자도 넣은 것을 따른다 */
+  private find(): void {
+    const ids = [...new Set(this.placed.map((p) => p.m.id))];
+    const helds = ids.map((id) => {
+      const own = this.placed.filter((p) => p.m.id === id);
+      const walls = new Map(own.flatMap(({ m }): [number, WallSpec][] => (m.view === 'strip' ? m.spec!.walls.map((w, i): [number, WallSpec] => [i, w]) : m.view === 'wall' ? [[m.i, m.spec!.walls[0]!]] : [])));
+      const [first, sign] = [own.find((p) => p.m.spec) ?? own[0]!, own.find((p) => p.m.view === 'sign')];
+      const name = first.m.spec?.name ?? '';
+      return { id, name: this.auto(name) ? '' : name, of: first.m.of, walls, at: first.m.at, pose: first.m.pose, sign: sign ? { x: sign.e.insert.x, y: sign.e.insert.y } : null };
+    });
+    const { found, motion } = follow(helds, this.rooms.map((r) => ({ name: r.name, at: r.at, has: (p) => inRing(r.ring, p), walls: r.walls.map((w) => ({ spec: w, pose: poseOf(w) })) })), this.k, this.picks);
+    this.motion = motion;
+    this.held = new Map(found.map((f, i) => [ids[i]!, f]));
+    const turned = new Map<number, number>();
+    for (const f of found) {
+      const r = this.rooms[f.room];
+      if (!r) continue;
+      const by = turned.get(f.room);
+      if (by === undefined) {
+        turned.set(f.room, f.turn);
+        [r.walls, r.signs] = [lettered(r.walls, f.turn), lettered(r.signs, f.turn)];
+      }
+      const n = r.walls.length;
+      f.turn = by === undefined ? 0 : (f.turn - by + n) % n;
+    }
+  }
+  /** 이름이 없는 방에 붙인 이름: 차례는 평면을 옮기면 바뀐다 */
+  private auto = (name: string): boolean => ((like) => name.startsWith(like[0]!) && name.endsWith(like[1]!) && /^\d+$/.test(name.slice(like[0]!.length, name.length - like[1]!.length)))(uiFill('방 {0}', '\n').split('\n'));
   /** 사람이 그 자리에 넣은 높이. 자리가 옮겨졌으면 폭이 같은 하나뿐인 것을 따라간다 */
   private highOf(hole: Hole): ElevCfg['highs'][number] | undefined {
     const { highs } = this.cfg;
-    const near = highs.find((x) => far(x, hole.at) * this.k <= 20);
+    const on = (x: Vec2, h: Hole): boolean => far(this.now(x), h.at) * this.k <= 20;
+    const near = highs.find((x) => on(x, hole)) ?? (this.motion ? highs.find((x) => far(x, hole.at) * this.k <= 20 && !this.holes().some((h) => on(x, h))) : undefined);
     if (near || !highs.length) return near;
     const all = this.holes();
-    const free = highs.filter((x) => Math.abs(x.w - (hole.u1 - hole.u0)) < 2 && !all.some((h) => far(x, h.at) * this.k <= 20));
-    return free.length === 1 && all.filter((h) => Math.abs(h.u1 - h.u0 - free[0]!.w) < 2 && !highs.some((x) => far(x, h.at) * this.k <= 20)).length === 1 ? free[0] : undefined;
+    const free = highs.filter((x) => Math.abs(x.w - (hole.u1 - hole.u0)) < 2 && !all.some((h) => on(x, h)));
+    return free.length === 1 && all.filter((h) => Math.abs(h.u1 - h.u0 - free[0]!.w) < 2 && !highs.some((x) => on(x, h))).length === 1 ? free[0] : undefined;
   }
   private holes = (): Hole[] => [...new Set(this.walls?.read?.rooms.flatMap((r) => [...r.rim, ...r.spots].flatMap((e) => e.hole ?? [])) ?? [])];
   private sillOf(mark: string): number | undefined {
@@ -240,17 +310,34 @@ export class Elevs {
   /** 넣은 그림마다 지금의 평면에서 그릴 것 */
   nexts(): Next[] {
     return this.placed.map((p): Next => {
-      const room = this.rooms.find((r) => inRing(r.ring, p.m.at)) ?? null;
-      const { m } = p;
-      if (!room) return { ...p, room, spec: null, signs: [], late: false };
-      if (m.view === 'sign') return { ...p, room, spec: null, signs: room.signs, late: !sameSigns(m.signs, shifted(room.signs, room.at, m.at, this.k)) };
-      const walls = m.view === 'strip' ? room.walls : room.walls.slice(m.i, m.i + 1);
+      const { m, e } = p;
+      const f = this.held.get(m.id);
+      const room = this.rooms[f?.room ?? -1] ?? null;
+      if (!f || !room) return { ...p, room: null, walls: [], spec: null, signs: [], late: false };
+      const all = lettered(room.walls, f.turn);
+      if (m.view === 'sign') {
+        const signs = lettered(room.signs, f.turn);
+        // 평면과 함께 옮겨진 표시는 그 자리에서 견준다. 함께 돌린 블록은 글자가 누워 있다
+        const at = f.far ? (this.along(p, room) ? this.base(m, room) : e.insert) : m.at;
+        return { ...p, room, walls: all, spec: null, signs, late: (f.far && Math.abs(e.rotation) > 1e-6) || !sameSigns(m.signs, shifted(signs, room.at, at, this.k)) };
+      }
+      const walls = m.view === 'strip' ? all : all.slice(m.i, m.i + 1);
       const spec = this.specOf(room, walls, m.spec);
-      return { ...p, room, spec, signs: [], late: !spec || !sameSpec(m.spec!, spec) || (m.view === 'wall' && room.walls.length !== m.of) };
+      return { ...p, room, walls: all, spec, signs: [], late: !spec || !sameSpec(m.spec!, spec) || (m.view === 'wall' && room.walls.length !== m.of) };
     });
   }
-  /** 방을 찾지 못하는 그림들. 평면이 없는 도면(전개도만 옮겨 온 것)이면 견줄 것이 없다 */
-  lost = (list = this.nexts()): Next[] => (this.rooms.length ? list.filter((x) => !x.room) : []);
+  /** 방향 표시가 평면과 함께 옮겨졌는지: 넣은 자리보다 지금 방의 자리에 가깝다 */
+  private along = ({ e, m }: Placed, room: ElevRoom): boolean => far(e.insert, this.base(m, room)) < far(e.insert, m.at);
+  /** 넣을 때의 방의 자리가 평면과 함께 옮겨진 데 */
+  private base = (m: ElevMark, room: ElevRoom): Vec2 => (this.motion ? moved(this.motion, m.at) : room.at);
+  /** 어느 방의 것인지 물어야 하는 묶음들(820차) */
+  asks = (): { id: string; name: string; rooms: ElevRoom[] }[] => [...this.held].flatMap(([id, f]) => (f.ask.length > 1 ? [{ id, name: this.placed.find((p) => p.m.id === id && p.m.spec)?.m.spec?.name ?? '', rooms: f.ask.map((i) => this.rooms[i]!) }] : []));
+  /** 평면과 함께 옮겨져 새 자리를 적어 둘 그림의 수 */
+  get away(): number {
+    return this.placed.filter((p) => ((f) => !!f && f.room >= 0 && f.far)(this.held.get(p.m.id))).length;
+  }
+  /** 방을 찾지 못하는 그림들. 평면이 없는 도면(전개도만 옮겨 온 것)이면 견줄 것이 없다. 물어야 하는 것은 asks가 말한다 */
+  lost = (list = this.nexts()): Next[] => (this.rooms.length ? list.filter((x) => !x.room && !((this.held.get(x.m.id)?.ask.length ?? 0) > 1)) : []);
 
   // --- 도면에 넣기 ------------------------------------------------------------------------
 
@@ -373,7 +460,7 @@ export class Elevs {
       const room = this.rooms.find((x) => inRing(x.ring, r.at));
       const list = room ? this.layout(room) : [];
       if (!room || !list.length) continue;
-      const m = { id: newUid(), at: room.at, of: room.walls.length };
+      const m = { id: newUid(), at: room.at, of: room.walls.length, pose: poseOf(room.walls[0]!) };
       // 아랫줄의 천장이 윗줄의 치수와 제목에 닿지 않게
       if (made.length) y -= (list[0]!.spec.tall + GAP * 2 * textTall(cfg.scale)) / this.k;
       made.push(...list.map(({ spec, x, i }, n) => this.add(ops, cfg.mode === 'strip' ? 'ALL' : spec.walls[0]!.letter, { x: at.x + x, y }, { spec }, { ...m, view: cfg.mode === 'strip' ? 'strip' : 'wall', i, ...(n ? {} : { cfg }) }, layers, word, names)));
@@ -388,14 +475,14 @@ export class Elevs {
 
   /** 넣은 그림을 지금의 평면에 맞춘다. force = 사람이 블록 안을 고친 것도. 바꾼 그림의 수 */
   async refit(ctx: CommandContext, force = false): Promise<number> {
-    this.kept = { hand: 0, locked: 0 };
+    this.kept = { hand: 0, locked: 0, still: 0 };
     const word = await this.words();
     const { app, st } = this;
     if (app.active !== st || ctx.signal?.aborted) return 0;
     if (this.late) this.load();
     const { doc, session } = st;
     const all = this.nexts();
-    const old = all.filter((x) => x.late);
+    const old = all.filter((x) => x.late || (x.room && this.held.get(x.m.id)!.far));
     if (!old.length) return 0;
     const free = new Set(unlockedOnly(app, old.map((x) => x.e.handle)));
     const ops: EditOp[] = [...missingAppOps(doc, [ELEV_APP], () => session.newHandle())];
@@ -404,6 +491,10 @@ export class Elevs {
     const made = new Map<string, number | null>();
     const gone: Next[] = [];
     let n = 0;
+    /** 자리로 적은 높이들도 옮겨 적는다 */
+    const holes = this.holes();
+    const onHole = <T extends Vec2>(o: T): T => ((p) => (holes.some((h) => far(p, h.at) * this.k <= 20) ? p : o))(this.now(o));
+    const kept: ElevCfg = this.motion ? { ...this.cfg, rooms: this.cfg.rooms.map((o) => ((p) => (this.rooms.some((r) => inRing(r.ring, p)) ? p : o))(this.now(o))), highs: this.cfg.highs.map(onHole), own: this.cfg.own.map((o) => (o.as === 'wall' ? this.now(o) : onHole(o))) } : this.cfg;
     for (const x of old) {
       const { e, m, room, space } = x;
       if (!free.has(e.handle)) {
@@ -414,7 +505,7 @@ export class Elevs {
       const def = doc.blocks.get(key);
       const by = def ? sumOf(def.entities) : 0;
       // 블록 안을 사람이 고쳤으면 그대로 둔다. 파일로 오가며 흔들린 끝자리는 같은 것이다
-      if (!def || (!force && Math.abs(by - m.sum) > 1e-6 * (1 + Math.abs(by)))) {
+      if (!def || (x.late && !force && Math.abs(by - m.sum) > 1e-6 * (1 + Math.abs(by)))) {
         this.kept.hand++;
         continue;
       }
@@ -423,18 +514,20 @@ export class Elevs {
         n++;
         continue;
       }
-      let sum = made.get(key);
+      let sum = made.get(key) ?? (x.late ? undefined : m.sum);
       if (sum === undefined) {
         const got = this.define(def.name, def, m.view === 'sign' ? { signs: x.signs } : { spec: x.spec! }, layers, word, names);
         ops.push(...got.ops);
         made.set(key, (sum = got.sum));
       }
-      const next: ElevMark = { ...m, at: room!.at, of: room!.walls.length, spec: x.spec, signs: x.signs, sum: sum!, ...(m.cfg ? { cfg: this.cfg } : {}) };
+      const next: ElevMark = { ...m, at: room!.at, of: room!.walls.length, pose: poseOf(x.walls[0]!), spec: x.spec, signs: x.signs, sum: sum!, ...(m.cfg ? { cfg: kept } : {}) };
       // 방향 표시는 방의 자리에서 잰 그림이다: 그 자리가 옮겨진 만큼 따라간다
-      const by2 = m.view === 'sign' ? sub(room!.at, m.at) : { x: 0, y: 0 };
-      const after = { ...e, insert: { x: e.insert.x + by2.x, y: e.insert.y + by2.y, z: e.insert.z }, xdata: [...(e.xdata ?? []).filter((q) => q.app !== ELEV_APP), elevMark(next)] } as InsertEntity;
+      const away = this.held.get(m.id)!.far;
+      const by2 = m.view !== 'sign' ? { x: 0, y: 0 } : sub(room!.at, away && this.along(x, room!) ? this.base(m, room!) : m.at);
+      const after = { ...e, insert: { x: e.insert.x + by2.x, y: e.insert.y + by2.y, z: e.insert.z }, ...(m.view === 'sign' && away ? { rotation: 0 } : {}), xdata: [...(e.xdata ?? []).filter((q) => q.app !== ELEV_APP), elevMark(next)] } as InsertEntity;
       delete (after as { dwgRaw?: unknown }).dwgRaw;
       ops.push({ kind: 'modify', block: space, before: e, after });
+      if (!x.late) this.kept.still++;
       n++;
     }
     // 벽이 늘었으면 그 묶음의 오른쪽에 더한다
@@ -444,11 +537,11 @@ export class Elevs {
       if (!room || !mates.some((x) => free.has(x.e.handle))) continue;
       const of = Math.max(...mates.map((x) => x.m.of));
       let x = mates.reduce((v, p) => Math.max(v, p.e.insert.x + (p.spec ?? p.m.spec)!.walls[0]!.w / this.k), -Infinity);
-      for (const [i, w] of room.walls.entries()) {
+      for (const [i, w] of mates[0]!.walls.entries()) {
         const spec = i >= of ? this.specOf(room, [w], mates[0]!.m.spec) : null;
         if (!spec) continue;
         x += (GAP * textTall(spec.scale)) / this.k;
-        this.add(ops, spec.walls[0]!.letter, { x, y: mates[0]!.e.insert.y }, { spec }, { id, view: 'wall', at: room.at, i, of: room.walls.length }, layers, word, names);
+        this.add(ops, spec.walls[0]!.letter, { x, y: mates[0]!.e.insert.y }, { spec }, { id, view: 'wall', at: room.at, pose: poseOf(mates[0]!.walls[0]!), i, of: room.walls.length }, layers, word, names);
         x += w.w / this.k;
         n++;
       }
@@ -459,15 +552,24 @@ export class Elevs {
       const out = new Set(gone.map((x) => x.e));
       for (let index = own.length - 1; index >= 0; index--) if (out.has(own[index] as InsertEntity)) ops.push({ kind: 'remove', block: space, entity: own[index]!, index });
     }
-    if (n) session.commit({ label: 'ROOMELEV', ops, group: ctx.group });
+    if (n) {
+      session.commit({ label: 'ROOMELEV', ops, group: ctx.group });
+      this.picks.clear();
+      if (kept !== this.cfg) filePut(KEY, st, (this.cfg = kept));
+    }
     this.load();
-    return n;
+    return n - this.kept.still;
   }
 }
+/** 그 벽의 왼쪽 끝과 바라보는 쪽(도면 좌표) */
+const poseOf = ({ line, look }: ElevWall): Pose => ({ p: line[0]!, look });
+const turnBy = (frame: Frame, p: Vec2): Vec2 => ({ x: p.x * frame.c - p.y * frame.s, y: p.x * frame.s + p.y * frame.c });
+/** turn째의 것이 A가 되게 */
+const lettered = <T extends { letter: string }>(l: readonly T[], turn: number): T[] => (turn ? l.map((_, i) => ({ ...l[(i + turn) % l.length]!, letter: letterOf(i) })) : [...l]);
 
 /** 벽마다의 방향 표시: 벽의 가운데에서 방 안으로 들어온 자리. 작은 방에서는 글자를 줄이고, 두 벽의 동그라미가 겹치면 벽 쪽으로 물린다 */
 function signsOf(walls: readonly Wall[], rim: readonly Vec2[], deep: Vec2, frame: Frame, tall: number): SignSpec[] {
-  const turn = (p: Vec2): Vec2 => ({ x: p.x * frame.c - p.y * frame.s, y: p.x * frame.s + p.y * frame.c });
+  const turn = (p: Vec2): Vec2 => turnBy(frame, p);
   /** 벽마다의 가운데와, 거기서 건너편까지 */
   const list = walls.map((w) => {
     const p = mid(w.from, w.to);
@@ -509,6 +611,6 @@ export function elevsOf(app: App, st: DocState): Elevs {
 export function lateElevs(app: App, st: DocState): LateThing[] {
   const s = elevsOf(app, st);
   const list = s.nexts();
-  const [late, lost] = [list.filter((x) => x.late).length, s.lost(list).length];
-  return [...(late ? [{ text: uiFill('평면과 다른 전개도 {0}개', String(late)), fix: (ctx: CommandContext) => s.refit(ctx) }] : []), ...(lost ? [{ text: uiFill('그 방을 찾지 못하는 전개도 {0}개', String(lost)) }] : [])];
+  const [late, lost, asks] = [list.filter((x) => x.late).length, s.lost(list).length, s.asks().length];
+  return [...(asks ? [{ text: uiFill('같은 꼴의 방이 둘 이상이라 어느 방인지 골라야 하는 전개도 {0}벌', String(asks)) }] : []), ...(late ? [{ text: uiFill('평면과 다른 전개도 {0}개', String(late)), fix: (ctx: CommandContext) => s.refit(ctx) }] : []), ...(lost ? [{ text: uiFill('그 방을 찾지 못하는 전개도 {0}개', String(lost)) }] : [])];
 }

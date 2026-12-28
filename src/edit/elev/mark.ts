@@ -6,6 +6,7 @@ import type { Entity, XData } from '../../core/model';
 import { packCfg, readCfg } from '../cfgmark';
 import type { HoleKind } from '../wallqty/read';
 import type { ElevSpec, OpenSpec, SignSpec, WallSpec } from './draw';
+import type { Pose } from './follow';
 import { ELEV_APP } from './name';
 
 export type Own = 'door' | 'window' | 'open' | 'wall';
@@ -51,6 +52,8 @@ export interface ElevMark {
   /** 몇째 벽인지와, 넣을 때 그 방의 벽의 수 */
   i: number;
   of: number;
+  /** 첫 벽(A)의 왼쪽 끝과 바라보는 쪽: 평면을 옮기거나 돌려도 방을 찾는다(820차) */
+  pose: Pose | null;
   spec: ElevSpec | null;
   signs: SignSpec[];
   sum: number;
@@ -88,7 +91,7 @@ export function cfgOf(v: unknown): ElevCfg {
 }
 const r2 = (v: number): number => Math.round(v * 100) / 100;
 /** 파일에 적을 꼴: 줄인 이름과 0.01 mm까지의 수 */
-const packSpec = (s: ElevSpec): unknown => ({ n: s.name, t: s.tall, k: s.skirt, m: s.mould, s: s.scale, d: +s.dims, q: +s.said, f: [s.stuff.wall, s.stuff.base, s.stuff.ceiling], w: s.walls.map((w) => [w.letter, r2(w.w), w.steps.map((q) => [r2(q.x), q.k]), w.opens.map((o) => [r2(o.x0), r2(o.x1), KINDS.indexOf(o.kind), o.z0, o.z1, o.mark])]) });
+const packSpec = (s: ElevSpec): unknown => ({ n: s.name, t: s.tall, k: s.skirt, m: s.mould, s: s.scale, d: +s.dims, q: +s.said, f: [s.stuff.wall, s.stuff.base, s.stuff.ceiling], w: s.walls.map((w) => [w.letter, r2(w.w), w.steps.map((q) => [r2(q.x), q.k, ...(q.d === undefined ? [] : [r2(q.d)])]), w.opens.map((o) => [r2(o.x0), r2(o.x1), KINDS.indexOf(o.kind), o.z0, o.z1, o.mark])]) });
 function readSpec(v: unknown): ElevSpec | null {
   const o = obj(v);
   const tall = some(o.t);
@@ -97,7 +100,7 @@ function readSpec(v: unknown): ElevSpec | null {
     if (some(w) === null) return [];
     return [{
       letter: text(letter), w: Number(w),
-      steps: list(steps).flatMap((q) => ((l) => (num(l[0]) !== null && (l[1] === 'out' || l[1] === 'in' || l[1] === 'bend') ? [{ x: Number(l[0]), k: l[1] }] : []))(list(q)) as WallSpec['steps']),
+      steps: list(steps).flatMap((q) => ((l) => (num(l[0]) !== null && (l[1] === 'out' || l[1] === 'in' || l[1] === 'bend') ? [{ x: Number(l[0]), k: l[1], ...(num(l[2]) === null ? {} : { d: Number(l[2]) }) }] : []))(list(q)) as WallSpec['steps']),
       opens: list(opens).flatMap((q): OpenSpec[] => ((l) => (num(l[0]) !== null && num(l[1]) !== null && KINDS[Number(l[2])] ? [{ x0: Number(l[0]), x1: Number(l[1]), kind: KINDS[Number(l[2])]!, z0: num(l[3]), z1: num(l[4]), mark: text(l[5]) }] : []))(list(q))),
     }];
   });
@@ -106,18 +109,19 @@ function readSpec(v: unknown): ElevSpec | null {
 }
 /** 확장 자료는 객체 하나에 16,383바이트까지다. 다른 도면의 창호표가 길면 그것부터 뺀다 */
 export function elevMark(m: ElevMark): XData {
-  const all = (cfg: ElevCfg | undefined): XData => packCfg(ELEV_APP, { id: m.id, view: m.view, at: [m.at.x, m.at.y], i: m.i, of: m.of, sum: m.sum, ...(m.spec ? { spec: packSpec(m.spec) } : {}), ...(m.signs.length ? { signs: m.signs.map((s) => [s.letter, r2(s.at.x), r2(s.at.y), s.look.x, s.look.y, r2(s.h)]) } : {}), ...(cfg ? { cfg } : {}) });
+  const all = (cfg: ElevCfg | undefined): XData => packCfg(ELEV_APP, { id: m.id, view: m.view, at: [m.at.x, m.at.y], i: m.i, of: m.of, sum: m.sum, ...(m.pose ? { on: [m.pose.p.x, m.pose.p.y, m.pose.look.x, m.pose.look.y] } : {}), ...(m.spec ? { spec: packSpec(m.spec) } : {}), ...(m.signs.length ? { signs: m.signs.map((s) => [s.letter, r2(s.at.x), r2(s.at.y), s.look.x, s.look.y, r2(s.h)]) } : {}), ...(cfg ? { cfg } : {}) });
   const size = (x: XData): number => x.items.reduce((n, i) => n + String(i.value).length + 4, 0);
   return [m.cfg, m.cfg && { ...m.cfg, given: [] }, undefined].map(all).find((x) => size(x) < 15_000) ?? all(undefined);
 }
 export function readElevMark(e: Entity): ElevMark | null {
   const o = obj(readCfg(ELEV_APP, e));
   const at = list(o.at);
+  const on = list(o.on).map(Number);
   const view = (['wall', 'strip', 'sign'] as const).find((v) => v === o.view);
   const spec = readSpec(o.spec);
   const signs = list(o.signs).flatMap((q): SignSpec[] => ((l) => (l.length > 5 && l.slice(1, 6).every(Number.isFinite) ? [{ letter: text(l[0]), at: { x: Number(l[1]), y: Number(l[2]) }, look: { x: Number(l[3]), y: Number(l[4]) }, h: Number(l[5]) }] : []))(list(q)));
   if (!text(o.id) || !view || at.length !== 2 || !at.every(Number.isFinite) || !Number.isFinite(o.sum) || (view === 'sign' ? !signs.length : !spec)) return null;
-  return { id: text(o.id), view, at: { x: Number(at[0]), y: Number(at[1]) }, i: num(o.i) ?? 0, of: num(o.of) ?? 0, spec, signs, sum: Number(o.sum), ...(o.cfg ? { cfg: cfgOf(o.cfg) } : {}) };
+  return { id: text(o.id), view, at: { x: Number(at[0]), y: Number(at[1]) }, i: num(o.i) ?? 0, of: num(o.of) ?? 0, pose: on.length === 4 && on.every(Number.isFinite) && Math.hypot(on[2]!, on[3]!) > 0.5 ? { p: { x: on[0]!, y: on[1]! }, look: { x: on[2]!, y: on[3]! } } : null, spec, signs, sum: Number(o.sum), ...(o.cfg ? { cfg: cfgOf(o.cfg) } : {}) };
 }
 
 // --- 견주기 ---------------------------------------------------------------------------------------

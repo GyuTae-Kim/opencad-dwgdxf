@@ -3,7 +3,7 @@
  *  - 보는 법: 방 안에 서서 그 벽을 똑바로 바라본다. 둘레를 시계 방향으로 돌면 벽을 왼쪽에서 오른쪽으로 지나간다. 그래서 벽의 왼쪽 끝은 시계 방향으로 앞선 끝이고, 펼쳐 이으면 다음 벽이 오른쪽에 붙는다
  *  - 글자: 도면의 위쪽(북쪽)을 바라보는 벽이 A이고 시계 방향으로 B · C · D다. 위쪽을 보는 벽이 둘이면 더 위에 있는 것, 같으면 왼쪽의 것이 A다
  *  - 한 벽: 한 줄에 놓인 것들과, 10°보다 덜 꺾인 것들, 얕게 꺾였다가 같은 쪽을 보는 것들(튀어나온 기둥 · 벽감). 꺾인 데마다 모서리 줄을 긋고, 옆에서 보이는 면은 폭이 없다. 폭은 편 길이다
- *  - 굽은 벽은 곧은 벽에 매끈하게 이어져도 따로 한 벽이다. 셈이 준 토막들을 편 것이라 폭이 조금 짧다: 그렇다고 알린다
+ *  - 굽은 벽은 곧은 벽에 매끈하게 이어져도 따로 한 벽이다. 폭은 휜 길이를 편 것이고(820차), 거기 뚫린 문과 창의 폭도 벽을 따라 잰다
  * 일의 양: 둘레의 변의 수
  */
 import type { Vec2 } from '../../core/model';
@@ -27,6 +27,8 @@ export interface Step {
   x: number;
   /** 왼쪽에서 오른쪽으로 가며 앞으로 나옴 · 뒤로 들어감 · 비스듬히 꺾임 */
   k: 'out' | 'in' | 'bend';
+  /** 옆에서 보이는 면의 깊이(820차): 그림에는 폭이 없지만 타일은 붙는다. 비스듬한 옆면에는 없다 */
+  d?: number;
 }
 export interface Wall {
   /** 폭(mm) */
@@ -49,6 +51,8 @@ interface Seg {
   r: Vec2;
   hole: Hole | null;
   bad: boolean;
+  /** 길이. 굽은 벽이면 휜 길이 */
+  long: number;
   spots: { a: Vec2; b: Vec2; hole: Hole }[];
 }
 /** 꺾이지 않은 토막들 */
@@ -63,7 +67,7 @@ const along = (u: Vec2, v: Vec2, least: number): boolean => dot(u, v) > 0 && Mat
 
 /** 방 하나의 벽들: A부터 시계 방향. up = 도면의 위쪽(셈하는 좌표) */
 export function wallsIn(room: Pick<RoomRead, 'rim' | 'spots'>, up: Vec2, deep = DEEP): Wall[] {
-  const segs: Seg[] = [...room.rim].reverse().flatMap(({ a, b, hole, bad }) => (far(a, b) > 0.5 ? [{ l: b, r: a, hole, bad, spots: room.spots.filter((s) => onSeg(a, b, s.a) && onSeg(a, b, s.b)) }] : [])).filter((s, i, all) => {
+  const segs: Seg[] = [...room.rim].reverse().flatMap(({ a, b, hole, bad, k = 1 }) => (far(a, b) > 0.5 ? [{ l: b, r: a, hole, bad, long: k * far(a, b), spots: room.spots.filter((s) => onSeg(a, b, s.a) && onSeg(a, b, s.b)) }] : [])).filter((s, i, all) => {
     // 벽의 면과 개구부를 막은 줄이 어긋난 만큼의 토막은 벽이 아니다
     const [u, d] = [dirOf(all[(i + all.length - 1) % all.length]!), sub(s.r, s.l)];
     return far(s.l, s.r) > SLOP || Math.abs(dot(u, d)) >= Math.abs(cross(u, d));
@@ -88,9 +92,11 @@ export function wallsIn(room: Pick<RoomRead, 'rim' | 'spots'>, up: Vec2, deep = 
     if (!s || !t || Math.abs(k) < BEND || end.bad || start.bad) return;
     const [u, d] = [dirOf(s), cross(sub(t.l, s.r), dirOf(t)) / k];
     const x = { x: s.r.x + u.x * d, y: s.r.y + u.y * d };
-    if (Math.max(far(x, end.r), far(x, start.l)) <= 2 * SLOP) [end.r, start.l] = [x, x];
+    if (Math.max(far(x, end.r), far(x, start.l)) > 2 * SLOP) return;
+    [end.r, start.l] = [x, x];
+    for (const e of [end, start]) e.long = far(e.l, e.r);
   });
-  for (const p of planes) [p.long, p.u] = [p.segs.reduce((n, s) => n + far(s.l, s.r), 0), unit(sub(p.segs.at(-1)!.r, p.segs[0]!.l))];
+  for (const p of planes) [p.long, p.u] = [p.segs.reduce((n, s) => n + s.long, 0), unit(sub(p.segs.at(-1)!.r, p.segs[0]!.l))];
   // --- 얕게 꺾였다가 같은 쪽을 보는 것은 한 벽 -----------------------------------------------------
   const n = planes.length;
   const next = (i: number, d: number): number => (i + d + n) % n;
@@ -138,13 +144,13 @@ function assemble(planes: readonly Plane[], list: readonly number[], next: (i: n
       const kind = cross(u, sub(b, a)) < 0 ? 'out' : 'in';
       const wide = Math.max(0, dot(u, sub(b, a)));
       // 비스듬히 꺾인 옆면은 그만큼 보인다. 벽의 두 줄이 조금 어긋난 것은 모서리가 아니다
-      if (Math.abs(cross(u, sub(b, a))) > SLOP) out.steps.push({ x, k: kind }, ...(wide > SLOP ? [{ x: x + wide, k: kind } as const] : []));
+      if (Math.abs(cross(u, sub(b, a))) > SLOP) out.steps.push({ x, k: kind, ...(wide > SLOP ? {} : { d: far(a, b) }) }, ...(wide > SLOP ? [{ x: x + wide, k: kind } as const] : []));
       x += wide;
       out.line.push(b);
       was = end = null;
     }
     for (const s of planes[i]!.segs) {
-      const long = far(s.l, s.r);
+      const { long } = s;
       // 토막 사이의 틈이나 겹침도 폭이다
       if (end) x += dot(dirOf(s), sub(s.l, end));
       end = s.r;

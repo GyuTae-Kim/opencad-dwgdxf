@@ -8,6 +8,7 @@ export const BILL_APP = 'OPENCAD_BILL';
 /** 두 기능이 같은 것을 셀 수 있는 자리에서 고른 것. null이면 아직 고르지 않음 */
 export type Steel = 'calc' | 'drawn' | 'both';
 export type Board = 'wall' | 'room' | 'both';
+export type Tiled = 'count' | 'room' | 'both';
 export interface BillCfg extends BillOpts {
   /** 넣지 않을 기능 */
   off: string[];
@@ -15,6 +16,8 @@ export interface BillCfg extends BillOpts {
   parts: boolean;
   steel: Steel | null;
   board: Board | null;
+  /** 타일을 나눠 센 장수와 마감표에서 더한 넓이(820차) */
+  tile: Tiled | null;
   /** 돈의 이름 */
   money: string;
   /** 함께 모은 다른 도면의 이름 */
@@ -26,7 +29,7 @@ export interface BillCfg extends BillOpts {
   /** 넣은 표에 단가와 고친 것을 다 적지 못했다 */
   cut?: boolean;
 }
-export const FIRST_CFG: BillCfg = { off: [], parts: false, steel: null, board: null, split: false, money: '', places: 3, step: '1', tail: 'near', own: {}, trades: [], docs: [], had: [], prices: [] };
+export const FIRST_CFG: BillCfg = { off: [], parts: false, steel: null, board: null, tile: null, split: false, money: '', places: 3, step: '1', tail: 'near', own: {}, trades: [], docs: [], had: [], prices: [] };
 export const STEPS = ['0.01', '1', '10', '100', '1000'] as const;
 export const TAILS: Record<Tail, string> = { near: '반올림', down: '버림', up: '올림' };
 
@@ -45,6 +48,7 @@ export function cfgOf(v: unknown): BillCfg {
   out.split = o.split === true;
   if (o.steel === 'calc' || o.steel === 'drawn' || o.steel === 'both') out.steel = o.steel;
   if (o.board === 'wall' || o.board === 'room' || o.board === 'both') out.board = o.board;
+  if (o.tile === 'count' || o.tile === 'room' || o.tile === 'both') out.tile = o.tile;
   if (typeof o.money === 'string') out.money = o.money.slice(0, 12);
   if (typeof o.places === 'number' && Number.isInteger(o.places) && o.places >= 0 && o.places <= 3) out.places = o.places;
   if (STEPS.some((s) => s === o.step)) out.step = o.step as string;

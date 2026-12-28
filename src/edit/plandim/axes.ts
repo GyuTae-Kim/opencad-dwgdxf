@@ -32,6 +32,8 @@ export interface Bend {
   b: Vec2;
   /** 꺾은선으로 편 것 */
   pts: readonly Vec2[];
+  /** 휜 길이(820차). 없으면 편 꺾은선의 길이로 본다 */
+  long?: number;
   full: boolean;
   /** 타원이면 켤레 반지름 벡터 둘(809차) */
   axes?: readonly [Vec2, Vec2];

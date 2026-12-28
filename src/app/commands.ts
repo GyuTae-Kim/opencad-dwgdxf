@@ -583,6 +583,12 @@ export function registerCommands(app: App): void {
     title: '방의 전개도',
     run: async (ctx, arg) => (await import('./elev-ui')).roomElev(app, ctx, arg),
   });
+  // 타일 나누기(820차). 순정 AutoCAD에 없는 이름이다: 넣은 전개도의 벽과 방의 바닥과 닫힌 도형에 줄눈을 긋고, 온 장과 자른 장과 드는 장수를 센다
+  app.register({
+    name: 'TILELAYOUT',
+    title: '타일 나누기',
+    run: async (ctx, arg) => (await import('./tile-ui')).tileLayout(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',

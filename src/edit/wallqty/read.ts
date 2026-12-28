@@ -85,12 +85,13 @@ export interface Fault {
 }
 /** 방 하나의 둘레(ROOMELEV가 전개도를 그린다 — 819차). 모두 셈하는 좌표(mm)다 */
 export interface RoomRead {
-  /** 방이 왼쪽에 놓이게 도는 변들. hole = 그 변이 막은 문 · 창 · 트인 데, bad = 굽었거나 해치로만 그린 벽 */
-  rim: { a: Vec2; b: Vec2; hole: Hole | null; bad: boolean }[];
+  /** 방이 왼쪽에 놓이게 도는 변들. hole = 그 변이 막은 문 · 창 · 트인 데, bad = 굽었거나 해치로만 그린 벽, k = 굽은 벽이면 토막의 길이에 곱할 것(820차) */
+  rim: { a: Vec2; b: Vec2; hole: Hole | null; bad: boolean; k?: number }[];
   /** 벽이 끊기지 않은 자리의 창: 이 방 쪽 면에 놓인 두 끝 */
   spots: { a: Vec2; b: Vec2; hole: Hole }[];
-  /** 방 안에 따로 선 벽과 기둥의 수 */
+  /** 방 안에 따로 선 벽과 기둥의 수와 그 둘레들(820차) */
   isles: number;
+  inner: Vec2[][];
   /** mm² */
   area: number;
 }
@@ -116,7 +117,7 @@ export interface WallOpts {
 type Tag = 'wall' | 'post' | 'lid' | 'cap' | 'bad';
 interface From {
   tag: Tag;
-  /** 벽의 선이면 ink.strokes의 차례, 막은 선이면 개구부의 차례 */
+  /** 벽의 선이면 ink.strokes의 차례, 막은 선이면 개구부의 차례, 굽은 벽이면 plan.bent의 차례 */
   at: number;
 }
 /** 면의 갈래. 0은 아직 모르는 것 */
@@ -303,7 +304,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     line(g.q[0], g.q[1], 'cap', i);
   });
   for (const [a, b] of plan.ends) line(a, b, 'cap', -1);
-  for (const [a, b] of plan.bent) line(a, b, 'bad', -1);
+  plan.bent.forEach(({ a, b }, i) => line(a, b, 'bad', i));
   const g = buildGraph(curves, { mergeTol: SAME, sampleTol: 2, gapTol: 0 });
   const { faces, face } = facesOf(g);
   const state = colour(g, of, faces, face, plan, posts, ink);
@@ -549,16 +550,23 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     if (!byGap.has(i)) byGap.set(i, holeAt(0, x.w, x.vague ? 'unsure' : x.kind, mid(mid(x.p[0], x.q[0]), mid(x.p[1], x.q[1])), [spot(mid(x.p[0], x.p[1])), spot(mid(x.q[0], x.q[1]))]));
     return byGap.get(i)!;
   };
+  /** 굽은 벽의 개구부(820차): 유리가 있으면 창, 곁에 문이 도는 가운데가 있으면 문 */
+  const bows = new Map<number, Hole | null>();
+  const bowOf = (i: number): Hole | null => {
+    const x = plan.lids[i]!;
+    if (!bows.has(i)) bows.set(i, holeAt(0, x.w, x.glass ? 'window' : plan.hinges.some((c) => x.ends.some((e) => far(e, c) <= THICK)) ? 'door' : 'open', x.at, [spot(x.ends[0]), spot(x.ends[1])]));
+    return bows.get(i)!;
+  };
   const rooms = faces.flatMap((f, i): RoomRead[] => {
     if (!i || state[i] !== VOID || f.area < 1e6 || !roomy(edgesOf(f.loops))) return [];
-    const rim = f.loops[0]!.walk.map((h) => ((p) => (({ tag, at }) => ({ a: onLine(g, p, g.start(h)), b: onLine(g, p, g.end(h)), hole: tag === 'lid' ? holeOf(at) : null, bad: tag === 'bad' }))(of[p.curve]!))(g.pieces[h >> 1]!));
+    const rim = f.loops[0]!.walk.map((h) => ((p) => (({ tag, at }) => ({ a: onLine(g, p, g.start(h)), b: onLine(g, p, g.end(h)), hole: tag === 'lid' ? holeOf(at) : tag === 'bad' && plan.bent[at]!.lid >= 0 ? bowOf(plan.bent[at]!.lid) : null, bad: tag === 'bad', ...(tag === 'bad' ? { k: plan.bent[at]!.k } : {}) }))(of[p.curve]!))(g.pieces[h >> 1]!));
     const spots = whole.flatMap(({ b, hole }) => rim.flatMap((e): RoomRead['spots'] => {
       const [p, q] = [into(b.e, e.a), into(b.e, e.b)];
       const side = Math.abs(p.y - b.lo) <= SLIP && Math.abs(q.y - b.lo) <= SLIP ? b.lo : Math.abs(p.y - b.hi) <= SLIP && Math.abs(q.y - b.hi) <= SLIP ? b.hi : null;
       const [u0, u1] = [Math.max(hole.u0, Math.min(p.x, q.x)), Math.min(hole.u1, Math.max(p.x, q.x))];
       return side !== null && u1 - u0 > 1 ? [{ a: out(b.e, u0, side), b: out(b.e, u1, side), hole }] : [];
     }));
-    return [{ rim, spots, isles: f.loops.length - 1, area: f.area }];
+    return [{ rim, spots, isles: f.loops.length - 1, inner: f.loops.slice(1).map((l) => l.xs.map((x, k) => ({ x, y: l.ys[k]! }))), area: f.area }];
   });
 
   for (const b of walls) {

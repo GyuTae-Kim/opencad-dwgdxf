@@ -6,11 +6,11 @@ import { leaderVertices } from '../core/flat3';
 import type { CadDocument, Entity, LeaderEntity, MLeaderEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { hatchPathPieces } from '../edit/geom/bpoly';
-import { flattenPiece, pieceAt, pieceSize } from '../edit/geom/curve';
+import { flattenPiece, pieceAt, pieceLength, pieceSize } from '../edit/geom/curve';
 import { TAU } from '../edit/geom/math';
 import { affinePiece } from '../edit/geom/placed';
 import { isBasisMark } from '../edit/basis/mark';
-import { isElevMark } from '../edit/elev/name';
+import { isElevMark, isTileMark } from '../edit/elev/name';
 import { elementPolylines } from '../edit/mline/geom';
 import { placeOf } from '../edit/nested';
 import type { Bend, Fill, Ink, Label, Stroke } from '../edit/plandim/axes';
@@ -31,7 +31,7 @@ const LOOKS: WallTest = { ...EVERY, look: true };
 /** 네모에 닿는 것을 모은다. mm = 도면 단위 하나의 mm. more = 선마다의 색과 선종류, 글마다의 줄과 지시선의 끝까지(805차 — 배관 · 배선 수량) */
 export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, left: (e: Entity) => boolean = isBasisMark, more = false): Ink {
   // 앱이 넣은 전개도는 어느 셈에서도 평면이 아니다(819차)
-  const skip = (e: Entity): boolean => isElevMark(e) || left(e);
+  const skip = (e: Entity): boolean => isElevMark(e) || isTileMark(e) || left(e);
   const [strokes, bends, fills]: [Stroke[], Bend[], Fill[]] = [[], [], []];
   const long = new PlacedLong();
   const inside = (p: Pt): boolean => p.x >= rect[0] && p.x <= rect[2] && p.y >= rect[1] && p.y <= rect[3];
@@ -63,7 +63,7 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
     if (!seenOn(x, mid) || !inside(full && (pc.k === 'arc' || pc.k === 'ell') ? pc.c : mid)) return;
     const pts = flattenPiece(pc, pieceSize(pc) / 200).map(({ x: px, y: py }) => ({ x: px, y: py }));
     const [c, r] = pc.k === 'arc' ? [pc.c, pc.r] : pc.k === 'ell' ? [pc.c, Math.hypot(pc.u.x, pc.u.y)] : [mid, 0];
-    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, full, ...(pc.k === 'ell' ? { axes: [pc.u, pc.v] as const } : {}), ...base, on });
+    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, long: pieceLength(pc), full, ...(pc.k === 'ell' ? { axes: [pc.u, pc.v] as const } : {}), ...base, on });
   };
   /** 해치와 여러 줄: 조각으로 나오지 않는 것 */
   const odd = (own: CadDocument, e: Entity, m: Mat, layer: string, layers: LayersNow, named: (k: string) => string, names: string[], on: string[] | null, depth: number): void => {
