@@ -328,17 +328,19 @@ class TilePanel {
       this.check(s.group === 'shape' ? '이 도형에 타일을 붙임' : '이 면에 타일을 붙임', s.on, (on) => (set.pick(s, on), this.render())),
       ...(d ? [
         p(`${uiText('온 장')} ${d.got.full} \u00b7 ${uiText('자른 장')} ${d.got.cut} \u00b7 ${fixed(d.got.area / 1e6, 2)} m\u00b2${d.got.side.full + d.got.side.cut ? ` \u00b7 ${uiFill('그 가운데 그림에 보이지 않는 옆면 {0}장', String(d.got.side.full + d.got.side.cut))}` : ''}`),
-        ...this.thin(set, d, to),
-        this.field('가로의 시작', starts('sx')),
-        this.field('세로의 시작', starts('sy')),
-        this.field('가로로 옮기기(mm)', this.number(lay.dx, [-5000, 5000], (v) => to({ dx: v ?? 0 }))),
-        this.field('세로로 옮기기(mm)', this.number(lay.dy, [-5000, 5000], (v) => to({ dy: v ?? 0 }))),
+        ...this.thin(set, d),
+        ...(d.from ? [p(uiFill('앞 벽 {0}에서 구석을 돌아 이어집니다.', d.from.prev.side.name), '', ' ', h('button', { type: 'button', onclick: () => to({ sx: set.cfg.wall.sx }) }, '이 벽에서 새로 시작'))] : [
+          this.field('가로의 시작', starts('sx')),
+          this.field('세로의 시작', starts('sy')),
+          this.field('가로로 옮기기(mm)', this.number(lay.dx, [-5000, 5000], (v) => to({ dx: v ?? 0 }))),
+          this.field('세로로 옮기기(mm)', this.number(lay.dy, [-5000, 5000], (v) => to({ dy: v ?? 0 }))),
+        ]),
         h('div', { class: 'rq-row' }, this.button('시작점 찍기', () => this.run('POINT')), ...(mine ? [this.button('이 면만의 값 버리기', () => to(null))] : [])),
         ...(d.got.kinds.length ? [h('details', { open: d.got.kinds.length < 9 }, h('summary', {}, '조각의 치수'), h('div', { class: 'rq-scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ...['조각(mm)', '꼴', '조각의 수'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...d.got.kinds.map((x) => h('tr', {}, h('td', { translate: 'no' }, kindText(x)), h('td', { translate: 'no' }, shapeText(x, uiText)), h('td', { translate: 'no' }, String(x.n))))))))] : []),
       ] : []),
     );
   }
-  private thin(set: Tiles, d: Done, to: (v: Parameters<Tiles['setOwn']>[1]) => void): HTMLElement[] {
+  private thin(set: Tiles, d: Done): HTMLElement[] {
     const { least } = set.cfg;
     const spots = d.got.spots;
     const min = spots.reduce((m, x) => Math.min(m, x.piece.thin), Infinity);
@@ -347,11 +349,14 @@ class TilePanel {
     const list = set.thin(d);
     if (!list.length) return [h('p', {}, own(uiFill('{0} mm보다 좁은 조각이 없습니다. 가장 좁은 데가 {1} mm입니다.', mmText(least), mmText(min))))];
     const b = set.better(d);
-    const by = b && b.left < list.length ? [...(b.dx ? [uiFill('가로로 {0} mm', signed(b.dx))] : []), ...(b.dy ? [uiFill('세로로 {0} mm', signed(b.dy))] : [])].join(', ') : '';
+    const head = set.headOf(d);
+    // 구석을 돌아 이어진 벽들은 첫 벽의 시작을 옮기면 함께 옮겨진다
+    const row = head !== d || set.done.some((x) => x.from?.prev === d);
+    const by = b && (b.dx || b.dy) ? [...(b.dx ? [uiFill('가로로 {0} mm', signed(b.dx))] : []), ...(b.dy ? [uiFill('세로로 {0} mm', signed(b.dy))] : [])].join(', ') : '';
     return [
       h('p', { class: 'bad' }, own(uiFill('{0} mm보다 좁은 조각이 {1}개 있습니다. 가장 좁은 데가 {2} mm입니다.', mmText(least), String(list.length), mmText(min)))),
       by
-        ? h('p', {}, own(b!.left ? uiFill('시작을 {0} 옮기면 {1}개로 줄어듭니다.', by, String(b!.left)) : uiFill('시작을 {0} 옮기면 없어집니다.', by)), ' ', h('button', { type: 'button', onclick: () => to({ dx: round(d.lay.dx + b!.dx), dy: round(d.lay.dy + b!.dy) }) }, '그만큼 옮기기'))
+        ? h('p', {}, own(row ? (b!.left ? uiFill('이어진 벽들의 시작을 {0} 옮기면 모두 {1}개로 줄어듭니다.', by, String(b!.left)) : uiFill('이어진 벽들의 시작을 {0} 옮기면 모두 없어집니다.', by)) : b!.left ? uiFill('시작을 {0} 옮기면 {1}개로 줄어듭니다.', by, String(b!.left)) : uiFill('시작을 {0} 옮기면 없어집니다.', by)), ' ', h('button', { type: 'button', onclick: () => (set.setOwn(head.side, { dx: round(head.lay.dx + b!.dx), dy: round(head.lay.dy + b!.dy) }), this.render()) }, '그만큼 옮기기'))
         : h('p', { class: 'dim' }, '시작을 옮겨서 줄이는 자리를 찾지 못했습니다. 타일의 크기나 붙이는 꼴을 바꿔 보십시오.'),
     ];
   }
@@ -363,7 +368,8 @@ class TilePanel {
     const td = (t: string): HTMLElement => h('td', { translate: 'no' }, t);
     this.sums.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ...['타일(mm)', '넓이(m²)', '온 장', '자른 장', '시킬 장수'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...set.sums.map((s) => {
       const said = [
-        uiFill('다시 쓰지 않으면 {0}장', String(s.full + s.cut)),
+        uiFill('다시 쓰지 않으면 {0}장', String(s.full + s.cut - s.one)),
+        ...(s.one ? [uiFill('구석을 도는 {0}장은 한 장을 잘라 두 벽에', String(s.one))] : []),
         ...(again && s.again ? [`${uiFill('조각을 다시 쓰면 {0}장', String(s.again.n))}${s.again.n > s.again.least ? ` (${uiFill('더 줄일 수 있는지는 모름, 적어도 {0}장', String(s.again.least))})` : ''}`] : []),
         ...(set.cfg.spare ? [uiFill('여유 {0}% 더함', mmText(set.cfg.spare))] : []),
       ].join(' \u00b7 ');
@@ -394,6 +400,8 @@ class TilePanel {
       box(0, true, GROUP.wall, ...spec('wall'),
         this.field('아래 끝의 높이(mm)', this.number(cfg.base || null, RANGE.base, (v) => this.to({ base: v ?? 0 }), '0')),
         this.field('위 끝의 높이(mm)', this.number(cfg.top, [1, 30_000], (top) => this.to({ top }), uiText('천장'))),
+        this.check('구석을 돌아 다음 벽으로 이어 붙이기', cfg.wrap, (wrap) => this.to({ wrap })),
+        ...(cfg.wrap && cfg.kerf === null ? [h('p', { class: 'dim' }, '「드는 장수」에 톱날의 폭을 넣으면 구석을 도는 타일을 한 장으로 셉니다. 지금은 벽마다 한 장으로 셌습니다.')] : []),
         thick('wall'),
         this.field('구석에서 먼저 붙이는 벽', this.select([['none', '두께를 빼지 않음'], ['odd', '첫째와 셋째 벽(A · C)'], ['even', '둘째와 넷째 벽(B · D)']], cfg.lap, (v) => this.to({ lap: v as TileCfg['lap'] })))),
       box(1, groups.has('floor'), GROUP.floor, ...spec('floor'), thick('floor'),
@@ -410,7 +418,7 @@ class TilePanel {
       box(4, false, '줄눈이 이어지는지', ...(meets.length ? meets.map((m) => {
         const pair = `${m.a.name} \u2013 ${m.b.name}`;
         const said = m.off === 'size' ? uiText('타일의 크기가 달라 맞지 않습니다') : m.off === 'slip' ? uiText('줄마다 밀리거나 비스듬해 견주지 않았습니다') : m.off ? uiFill('{0} mm 어긋납니다', mmText(Math.abs(m.off))) : uiText('이어집니다');
-        return h('p', {}, own(`${pair}: ${said}${m.ends ? ` \u00b7 ${uiFill('구석의 조각 {0} + {1}', mmText(m.ends[0]), mmText(m.ends[1]))}` : ''}`), ...(m.fix ? [' ', h('button', { type: 'button', 'aria-label': `${pair} ${uiText('벽을 바닥에 맞추기')}`, onclick: () => (set.setOwn(m.b, { dx: round((set.ownOf(m.b)?.dx ?? 0) + m.fix!) }), this.render()) }, '벽을 바닥에 맞추기')] : []));
+        return h('p', {}, own(`${pair}: ${said}${m.ends ? ` \u00b7 ${uiFill('구석의 조각 {0} + {1}', mmText(m.ends[0]), mmText(m.ends[1]))}` : ''}${m.turn === undefined ? '' : ` \u00b7 ${uiText(m.turn ? '한 장을 잘라 이어 붙임' : '이어 붙임')}`}`), ...(m.fix ? [' ', h('button', { type: 'button', 'aria-label': `${pair} ${uiText('벽을 바닥에 맞추기')}`, onclick: () => ((side) => (set.setOwn(side, { dx: round((set.ownOf(side)?.dx ?? 0) + m.fix!) }), this.render()))(set.headOf(set.done.find((x) => x.side === m.b)!).side) }, '벽을 바닥에 맞추기')] : []));
       }) : [h('p', { class: 'dim' }, '이웃한 벽 둘이나, 벽과 그 방의 바닥에 타일을 붙이면 줄눈이 이어지는지 말합니다.')])),
     );
   }
@@ -493,6 +501,7 @@ const HOW = [
   '타일이 온전히 드는 칸이 온 장이고, 면의 끝이나 문과 창에 걸린 칸이 자른 장입니다. 창의 귀에 걸린 ㄱ자 조각은 한 장입니다. 구석에서 시작하면 타일의 변이 구석에 닿습니다.',
   '튀어나온 기둥과 들어간 데의 옆면은 전개도에 보이지 않지만 세었습니다. 모서리에서 꺾이는 타일은 면마다 한 장입니다. 창의 옆과 창대, 문지방에 붙이는 것은 세지 않습니다.',
   '벽의 끝이나 줄눈에서 0.5 mm보다 덜 어긋난 것은 맞은 것으로 봅니다. 그보다 얇은 조각은 세지 않습니다.',
+  '구석을 돌아 이어 붙이면 앞 벽의 오른쪽 끝에서 자르고 남은 쪽이 다음 벽의 왼쪽 끝에 옵니다. 톱날의 폭만큼 없어집니다. 앞 벽이 온 장으로 끝나면 다음 벽도 온 장에서 시작합니다. 시작을 따로 정한 벽에서는 새로 시작하고, 한 바퀴를 다 이어도 마지막 구석은 맞지 않을 수 있습니다.',
   '조각을 다시 쓰는 장수는 자르고 남은 네모에 큰 조각부터 넣어 본 것입니다. ㄱ자가 아닌 꼴은 둘러싼 네모로 봅니다. 무늬의 쪽을 지키려고 돌려 쓰지 않으며, 돌려도 되면 고르십시오.',
   '1/3 엇갈림은 줄마다 같은 쪽으로 삼분의 일씩 밀리고 세 줄마다 되풀이됩니다. 45°에서는 시작점에 줄눈의 네거리나 타일의 가운데가 옵니다.',
 ];

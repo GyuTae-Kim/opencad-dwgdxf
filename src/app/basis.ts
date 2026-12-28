@@ -3,6 +3,7 @@
  * 도면에 넣는다. 창은 basis-ui.ts, PDF는 basispdf.ts. AutoCAD에서 찾지 못한 기능이라 모두 정한 것이다.
  *  - 방은 방 면적표가 잰 그대로다: 막을 틈 · 벽 끝 · 안쪽 도형의 고르기를 따른다. 재지 못한 줄은 넣지 않는다
  *  - 고른 닫힌 도형이나 한 도면층의 닫힌 도형들도 된다(821차). 저를 가로지르거나 일부만 겹친 도형은 까닭을 말하고 셈하지 않는다(edit/basis/relate.ts)
+ *  - 대지의 넓이는 넣은 수이거나 도면에서 고른 둘레의 넓이다(822차): 닫힌 도형이나 끝이 이어진 선. 도면을 고치면 따라 바뀌고, 셈하지 못하면 앞의 넓이로 두고 까닭을 말한다. 그 둘레는 근거를 낼 도형에서 뺀다
  *  - 도면에 넣은 것에는 확장 자료로 어느 방의 것인지와 그때 방의 모양을 적는다. 도면을 고치면 달라진 방을 말하고 그 방만 다시 그린다. 저장하고 다시 열어도 알아본다
  *  - 용도 · 층 · 나누는 선 · 자릿수는 이 브라우저에 그 파일의 것으로 남는다(filekeep.ts). 도면에는 넣은 그림과 표만 남는다
  */
@@ -17,6 +18,7 @@ import { isAside } from '../edit/elev/name';
 import { dimensionBlockOps } from '../edit/dim/blockops';
 import { createAlignedDimension } from '../edit/dim/create';
 import { missingAppOps } from '../edit/editcmds2/appid';
+import { chainsOf } from '../edit/express/exoffset';
 import { type Piece, flattenPiece, pathSignedArea, pieceAt } from '../edit/geom/curve';
 import { entityPath } from '../edit/geom/path';
 import type { ExtractResult } from '../edit/extract';
@@ -136,6 +138,8 @@ export class AreaBasis {
   skipped = 0;
   /** 다른 것과 꼭 겹쳐 하나만 셈한 도형의 수 */
   twins = 0;
+  /** 대지로 고른 둘레를 지금 셈하지 못하는 까닭(822차) */
+  landBad = '';
   private raw: ReturnType<AreaBasis['fromRooms']> = [];
   /** 적는 길이로 1 도면 단위가 얼마인지와 그 단위 */
   k = 1;
@@ -178,6 +182,7 @@ export class AreaBasis {
     if (!this.picked) await this.rooms.fresh(l);
     const u = this.picked ? unitsOf(st.units, l.unit, false) : this.rooms.units(l);
     [this.k, this.unit] = u.mm === null ? [1, u.abbr] : [u.mm / 1000, 'm'];
+    this.relandNow();
     const raw = (this.raw = this.picked ? this.fromShapes() : this.fromRooms());
     // 길이가 모두 떨어지는 가장 적은 자릿수에서 시작한다
     if (!this.set.digits.len) this.set.digits.len = digitsFor(raw.filter((r) => !r.bad).flatMap(({ loops }) => splitRegion(loops, plainPlan(), 0.001 / this.k).parts.filter((p) => 'pts' in p).flatMap(partSize)).map((v) => v * this.k));
@@ -202,10 +207,48 @@ export class AreaBasis {
     const pts = loop.flatMap((p) => flattenPiece(p, tol).map(({ x, y }) => ({ x, y })));
     return { ring: pts.filter((p, i) => ((q) => p.x !== q.x || p.y !== q.y)(pts[(i + 1) % pts.length]!)), off: loop.some((p) => p.k !== 'line') ? tol * long : 0 };
   }
+  /** 도면에서 고른 대지의 둘레의 넓이(822차). 끝이 1 mm 안에서 이어진 선과 호도 한 둘레다. 다른 둘레 안에 든 것은 뺀다. 셈하지 못하면 까닭 */
+  landOf(handles: readonly string[]): { area: string; of: string[] } | string {
+    const { doc } = this.st;
+    const list = handles.flatMap((h) => ((e) => (e && entityPath(e)?.pieces.length ? [e] : []))(doc.entityIndex.get(h)));
+    if (!list.length || list.length < handles.length) return uiText(list.length ? '둘레가 아닌 것이 섞여 있거나 지워졌습니다' : '고른 둘레가 도면에 없습니다');
+    const open = list.filter((e) => !entityPath(e)!.closed);
+    const all: (Outline & { area: number })[] = [];
+    for (const e of [...list.filter((x) => !open.includes(x)), ...(open.length ? chainsOf(open, 0.001 / this.k).map((c) => c.entity) : [])]) {
+      const p = entityPath(e)!;
+      const [a, b] = [pieceAt(p.pieces[0]!, 0), pieceAt(p.pieces.at(-1)!, 1)];
+      const gap = p.closed ? 0 : Math.hypot(a.x - b.x, a.y - b.y) * this.k * 1000;
+      if (gap > 1) return uiFill('둘레가 닫히지 않습니다. 두 끝이 {0} mm 떨어져 있습니다', String(Math.round(gap)));
+      const line = this.outline(p.pieces);
+      if (line.ring.length < 3) return uiText('둘레가 닫히지 않습니다');
+      all.push({ ...line, area: Math.abs(pathSignedArea(p)) });
+    }
+    const { tops } = relate(all, this.least);
+    if (tops.some((t) => t.why)) return uiText(tops.some((t) => t.why === 'self') ? '둘레가 저를 가로지릅니다' : '둘레들이 서로 일부만 겹쳤습니다');
+    const { area: p, cutArea } = this.set.digits;
+    const v = tops.reduce((n, t) => t.isles.reduce((m, i) => m - all[i]!.area, n + all[t.i]!.area), 0) * this.k ** 2 * 10 ** p;
+    const area = told(BigInt(cutArea === 'round' ? Math.round(v) : Math.floor(v + 1e-6)), p);
+    return plainOf(area) ? { area, of: list.map((e) => e.handle) } : uiText('둘레의 넓이가 0입니다');
+  }
+  /** 고른 둘레에서 넓이를 다시 받는다. 셈하지 못하면 앞의 넓이로 둔다 */
+  private relandNow(): void {
+    const { site } = this.set;
+    const got = site.of?.length && this.unit === 'm' ? this.landOf(site.of) : null;
+    this.landBad = typeof got === 'string' ? got : '';
+    if (!got || typeof got === 'string' || got.area === site.area) return;
+    this.set.site = { ...site, area: got.area };
+    // 나중에 둘레를 셈하지 못하면 이것이 앞의 넓이다
+    this.keep();
+  }
+  /** 근거를 낼 도형들: 대지로 고른 둘레는 뺀다. 그것만 골랐으면 그대로 낸다 */
+  private get taken(): readonly string[] {
+    const rest = this.shapes.filter((h) => !this.set.site.of?.includes(h));
+    return rest.length ? rest : this.shapes;
+  }
   /** 고른 도형: 다른 도형 안에 든 것은 그 도형에서 빼는 섬이다. 섬 안의 것은 다시 자리 하나다 */
   private fromShapes(): ReturnType<AreaBasis['fromRooms']> {
     const { doc } = this.st;
-    const all = this.shapes.flatMap((h) => {
+    const all = this.taken.flatMap((h) => {
       const e = doc.entityIndex.get(h);
       const p = e && entityPath(e);
       if (!p?.pieces.length) return [];
@@ -216,7 +259,7 @@ export class AreaBasis {
       // 8자는 두 쪽이 지워져 넓이가 0일 수 있다
       return (p.closed || Math.hypot(a.x - b.x, a.y - b.y) <= 1e-6 * size) && ring.length > 2 && size > 0 && (area > 1e-9 * size * size || crossesItself(ring)) ? [{ h, loop: p.pieces, ring, off, area }] : [];
     });
-    this.skipped = this.shapes.length - all.length;
+    this.skipped = this.taken.length - all.length;
     const { tops, twins } = relate(all satisfies Outline[], this.least);
     this.twins = twins.length;
     const no = new Map(tops.map((t, i) => [t.i, i + 1]));
@@ -271,6 +314,7 @@ export class AreaBasis {
   }
   setAll(to: Partial<Omit<BasisSet, 'digits'>> & { digits?: Partial<Digits> }): void {
     this.set = { ...this.set, ...to, digits: { ...this.set.digits, ...to.digits } };
+    if (to.digits) this.relandNow();
     // 얼마나 겹쳐야 겹친 것인지는 넓이의 자릿수를 따른다
     if (this.picked && to.digits?.area) {
       this.raw = this.fromShapes();
@@ -359,6 +403,8 @@ export class AreaBasis {
     const first = gaps[0];
     return [
       ...(lost ? [uiFill('셈하지 않은 도형: {0}번. 합계에 들지 않습니다.', nos(this.items.filter((x) => x.bad)))] : []),
+      ...(this.picked && this.taken.length < this.shapes.length ? [uiText('대지로 고른 둘레는 셈에서 뺐습니다.')] : []),
+      ...(this.landBad ? [uiFill('대지로 고른 둘레를 지금 셈하지 못해 앞의 넓이로 두었습니다: {0}.', this.landBad)] : []),
       ...(this.twins ? [uiFill('같은 도형이 겹쳐 있어 하나만 셈한 것: {0}개', String(this.twins))] : []),
       ...(slit.length ? [uiFill('이웃한 도형 사이가 조금 벌어진 데가 {0}곳 있습니다({1}번과 {2}번: {3} mm).', String(slit.length), String(good[slit[0]![0]]!.no), String(good[slit[0]![1]]!.no), String(Math.round(slit[0]![2] * this.k * 1e4) / 10))] : []),
       ...(thin.length ? [uiFill('바늘처럼 얇은 세모가 있습니다: {0}번. 셈하는 법에서 사다리꼴도 쓰게 고르면 대개 사라집니다.', nos(thin))] : []),
@@ -525,7 +571,7 @@ export function shapeLayers(st: DocState): { name: string; n: number }[] {
 function readSite(v: unknown): Site {
   const o = (typeof v === 'object' && v ? v : {}) as Record<string, unknown>;
   const area = typeof o.area === 'string' && plainOf(o.area) ? o.area : '';
-  return { area, foot: typeof o.foot === 'string' ? o.foot.slice(0, 80) : null, out: Array.isArray(o.out) ? o.out.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 80)) : [] };
+  return { area, foot: typeof o.foot === 'string' ? o.foot.slice(0, 80) : null, out: Array.isArray(o.out) ? o.out.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 80)) : [], of: area && Array.isArray(o.of) ? o.of.filter((x): x is string => typeof x === 'string') : [] };
 }
 
 /** 그림을 도면의 객체로: 나눈 선은 선, 치수는 적은 글을 단 정렬 치수, 번호는 글. 따로 그어 준 높이는 점선이다(dash) */

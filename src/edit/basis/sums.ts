@@ -167,6 +167,8 @@ export interface Site {
   foot: string | null;
   /** 연면적에 넣지 않을 층들 */
   out: readonly string[];
+  /** 넓이를 받은 도면의 둘레들의 핸들(822차). 비면 넣은 수다 */
+  of?: readonly string[];
 }
 export const NO_SITE: Site = { area: '', foot: null, out: [] };
 /** 비율의 자릿수(%) */

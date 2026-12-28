@@ -6,7 +6,7 @@ import { filePut } from '../src/app/filekeep';
 import { Tiles, lateTiles, tilesOf } from '../src/app/tile';
 import { MODEL_SPACE } from '../src/core/model';
 import { type Box, axisOf, carve, inset, printOf, samePrint, wallFace } from '../src/edit/tile/faces';
-import { type Face, type Lay, type Tile, betterShift, layFace, linesOf, thinIn, withSpare } from '../src/edit/tile/lay';
+import { type Face, type Lay, type Tile, betterShift, layFace, linesOf, thinIn, turnLay, turned, withSpare } from '../src/edit/tile/lay';
 import { cfgOf, readTileMark, sameLay, tileMark } from '../src/edit/tile/mark';
 import { reuseOf } from '../src/edit/tile/reuse';
 import { PlanDoc, ctx, planApp } from './plansheet';
@@ -62,6 +62,57 @@ describe('자르기', () => {
     expect([r.full, r.cut, r.kinds.map((k) => [Math.round(k.w), k.kind])]).toEqual([4, 2, [[60, 'other'], [30, 'tri']]]);
     // 위로 갈수록 넓어지는 조각에서 가장 좁은 데는 아래의 30이다
     expect(r.spots.map((s) => Math.round(s.piece.thin)).sort((a, b) => a - b)).toEqual([30, 30]);
+  });
+});
+
+describe('구석을 돌아 이어 붙이기(822차)', () => {
+  const walls = (widths: number[], t: Tile, saw: number, more: Partial<Lay> = {}, h = 300): [string, number][] => {
+    let lay: Lay = { ...LAY, ...more };
+    return widths.map((w, i) => {
+      const was = lay;
+      if (i) lay = turnLay(face(widths[i - 1]!, h), t, was, face(w, h), saw);
+      return [say(face(w, h), t, lay), i ? turned(face(widths[i - 1]!, h), t, was, face(w, h), lay, saw) : 0];
+    });
+  };
+  it('앞 벽에서 자르고 남은 쪽이 톱날만큼 짧아져 다음 벽에 오고, 온 장으로 끝나면 온 장에서 시작한다', () => {
+    // 1,000 = 300 셋 + 100. 남은 200에서 톱날 3을 빼면 197. 497 = 197 + 300이라 셋째 벽은 온 장에서
+    expect(walls([1000, 497, 650], T300, 3)).toEqual([['3/1 100x300*1', 0], ['1/1 197x300*1', 1], ['2/1 50x300*1', 0]]);
+    // 120짜리 벽감은 한 장이 셋에 걸린다: 100 + 120 + 80
+    expect(walls([1000, 120, 380], T300, 0)).toEqual([['3/1 100x300*1', 0], ['0/1 120x300*1', 1], ['1/1 80x300*1', 1]]);
+    // 줄눈 5: 305 × 3 = 915 → 85, 남은 215 뒤에 줄눈
+    expect(walls([1000, 520], { w: 300, h: 300, g: 5 }, 0)).toEqual([['3/1 85x300*1', 0], ['1/1 215x300*1', 1]]);
+    // 반 엇갈림은 줄마다 이어진다: 100과 250이 남긴 200과 50
+    expect(walls([1000, 500], T300, 0, { bond: 'half' }, 600)[1]).toEqual(['2/3 200x300*1 150x300*1 50x300*1', 2]);
+    // 45°의 네거리도 이어진다: 두 벽을 편 한 면과 넓이와 칸의 수가 같다
+    const [a, b] = [layFace(face(1000, 900), T300, { ...LAY, bond: 'diag' }), layFace(face(1700, 900), T300, { ...LAY, bond: 'diag' })];
+    const next = turnLay(face(1000, 900), T300, { ...LAY, bond: 'diag' }, face(700, 900), 0);
+    const c = layFace(face(700, 900), T300, next);
+    expect(a.full + a.cut + c.full + c.cut - turned(face(1000, 900), T300, { ...LAY, bond: 'diag' }, face(700, 900), next, 0)).toBe(b.full + b.cut);
+  });
+  it('방의 벽 넷을 차례로 잇고 마지막 구석만 맞지 않는다. 한 벽의 시작을 정하면 거기서 새로 시작한다', async () => {
+    // 안쪽 1,820 × 2,400: 한 줄이 8,440이라 300이 28장과 40이다
+    const { t } = await open((d) => (d.layer('벽체').rect([0, 0, 1820, 2400]), d.rect([-200, -200, 2020, 2600]), void d.layer('글').text('욕실', 900, 1200, { h: 150 })));
+    t.pick(t.sides.at(-1)!, false);
+    const need = (): number[] => ((s) => [s.full, s.cut, s.one, s.need])(t.sums[0]!);
+    expect(need()).toEqual([4 * (6 + 8 + 6 + 8), 8, 0, 120]);
+    t.set({ wrap: true });
+    // 톱날의 폭을 모르면 한 장으로 세지 않는다
+    expect(need()).toEqual([100, 28, 0, 128]);
+    t.set({ kerf: 0 });
+    expect([need(), t.meets().map((m) => [m.ends, m.turn])]).toEqual([[100, 28, 12, 116], [[[20, 280], true], [[20, 280], true], [[40, 260], true], [[40, 300], undefined]]]);
+    // 다시 쓴다고 해도 이보다 많이 들지 않는다
+    t.set({ reuse: true });
+    expect(need()[3]).toBeLessThanOrEqual(116);
+    t.set({ reuse: false, least: 50 });
+    // 좁은 조각은 이어진 벽 모두에서 보고, 첫 벽을 옮긴다
+    const b = t.better(t.done[2]!)!;
+    t.setOwn(t.headOf(t.done[2]!).side, { dx: b.dx });
+    expect([t.headOf(t.done[3]!).side.letter, t.done.reduce((n, d) => n + t.thin(d).length, 0)]).toEqual(['A', b.left]);
+    t.setOwn(t.sides[0]!, null);
+    t.setOwn(t.sides[2]!, { sx: 'lo' });
+    // C에서 새로 시작하면 A가 D에서 이어진다: C 1,820 → D 280 … 20 → A 280 … 40 → B 260 … 40
+    expect(t.meets().map((m) => m.turn)).toEqual([true, undefined, true, true]);
+    expect(t.done.map((d) => d.got.kinds.map((k) => k.w).sort((p, q) => p - q))).toEqual([[40, 280], [40, 260], [20], [20, 280]]);
   });
 });
 

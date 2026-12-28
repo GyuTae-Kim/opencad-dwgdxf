@@ -3,6 +3,7 @@
  *  - 면의 좌표는 mm이고 가로가 x, 세로가 y다. 45°로 붙이면 타일의 축으로 돌려서 자른다
  *  - 구석에서 시작하면 타일의 변이 구석에 닿는다: 구석의 줄눈은 두지 않는다
  *  - 한 칸은 타일 한 장이다. 모서리 줄에서 꺾이는 벽은 면마다 따로 자르므로 거기 걸린 칸은 면마다 한 장이다
+ *  - 구석을 돌아 이어 붙이면(822차) 앞 벽의 끝에서 자르고 남은 쪽이 다음 벽의 처음에 온다. 톱날의 폭만큼 없어진다. 앞 벽이 온 장으로 끝났거나 남은 것이 없으면 다음 벽은 온 장에서 시작한다
  */
 import type { Vec2 } from '../../core/model';
 import { type Cell, type Grid, type Loops, type Piece, CRUMB, areaOf, boxOf, jointsOf, layOut, wound } from './cut';
@@ -52,6 +53,29 @@ export function gridOf(face: Face, t: Tile, lay: Lay): Grid {
   const from = (s: Start, v: number, size: number): number => (s === 'tile' ? v - size / 2 : s === 'joint' ? v + g / 2 : s === 'hi' ? v - size : v);
   const slip = lay.bond === 'half' ? [0, (w + g) / 2] : lay.bond === 'third' ? [0, (w + g) / 3, (2 * (w + g)) / 3] : [0];
   return { w, h, g, ox: from(lay.sx, a.x, w), oy: from(lay.sy, a.y, h), slip };
+}
+
+/** 벽들의 왼쪽 끝과 오른쪽 끝 */
+const endsOf = (face: Face): [number, number] => ((b) => [b.x0, b.x1])(boxOf(face.parts.flat()));
+/** 앞 벽의 오른쪽 구석을 돌아 이어지는 다음 벽의 칸(822차). 칸의 차례(i, j)도 앞 벽에서 이어진다. saw = 톱날의 폭 */
+export function turnLay(face: Face, tile: Tile, lay: Lay, next: Face, saw: number): Lay {
+  const { w, g } = tile;
+  const grid = gridOf(face, tile, lay);
+  const [end, from] = [endsOf(face)[1], endsOf(next)[0]];
+  const on = (p: Vec2): Lay => ({ bond: lay.bond, sx: 'point', sy: 'point', p, dx: 0, dy: 0 });
+  if (lay.bond === 'diag') return on(((c) => ({ x: c.x - (end - from) - saw, y: c.y }))(outOf('diag', { x: grid.ox - g / 2, y: grid.oy - g / 2 })));
+  const step = w + g;
+  const open = grid.ox - (end - from) - saw;
+  // 앞 벽이 온 장이나 줄눈에서 끝났거나, 자르고 남는 것이 없는 줄이 있으면 그 줄이 구석에서 온 장으로 시작하게
+  const full = grid.slip.find((s) => ((v) => v < CRUMB || v >= w - saw - CRUMB)((((end - grid.ox - s) % step) + step) % step));
+  return on({ x: full === undefined ? open : from - full + step * Math.round((open + full - from) / step), y: grid.oy });
+}
+/** 구석을 돌아 이어진 두 벽에서 한 장을 둘로 자른 칸의 수(822차) */
+export function turned(face: Face, tile: Tile, lay: Lay, next: Face, to: Lay, saw: number): number {
+  const cells = (f: Face, l: Lay, part: Loops | undefined): Cell[] => (part ? layOut(l.bond === 'diag' ? wound(part).map((r) => r.map(into)) : wound(part), gridOf(f, tile, l)).cells : []);
+  const by = new Map(cells(face, lay, face.parts.at(-1)).map((c) => [`${c.i},${c.j}`, c]));
+  const wide = (c: Cell, right: boolean): number => ((x) => (right ? Math.max(...x) - c.x : c.x + tile.w - Math.min(...x)))(c.pieces.flatMap((p) => boxOf(p.loops)).flatMap((b) => [b.x0, b.x1]));
+  return cells(next, to, next.parts[0]).filter((c) => ((a) => !!a && (lay.bond === 'diag' || wide(a, true) + wide(c, false) + saw <= tile.w + CRUMB))(by.get(`${c.i},${c.j}`))).length;
 }
 
 /** 조각의 꼴마다 */
@@ -149,10 +173,10 @@ export interface Shift {
   /** 그만큼 옮긴 뒤에 남는 좁은 조각의 수 */
   left: number;
 }
-/** 시작을 얼마나 옮기면 좁은 조각이 가장 적은지. 이미 없으면 null. 옮긴 거리는 지금 자리에서 잰다 */
-export function betterShift(face: Face, tile: Tile, lay: Lay, least: number): Shift | null {
+/** 시작을 얼마나 옮기면 좁은 조각이 가장 적은지. 이미 없으면 null. 옮긴 거리는 지금 자리에서 잰다. row = 그렇게 시작할 때 구석을 돌아 이어지는 벽들까지(822차) */
+export function betterShift(face: Face, tile: Tile, lay: Lay, least: number, row: (lay: Lay) => readonly { face: Face; lay: Lay }[] = (l) => [{ face, lay: l }]): Shift | null {
   const count = (dx: number, dy: number): { w: number; h: number; all: number } => {
-    const thin = thinIn(layFace(face, tile, { ...lay, dx: lay.dx + dx, dy: lay.dy + dy }), least);
+    const thin = row({ ...lay, dx: lay.dx + dx, dy: lay.dy + dy }).flatMap((d) => thinIn(layFace(d.face, tile, d.lay), least));
     return { w: thin.filter((s) => s.piece.by !== 'h').length, h: thin.filter((s) => s.piece.by !== 'w').length, all: thin.length };
   };
   const now = count(0, 0);
@@ -160,8 +184,10 @@ export function betterShift(face: Face, tile: Tile, lay: Lay, least: number): Sh
   const grid = gridOf(face, tile, lay);
   const [pw, ph] = [tile.w + tile.g, tile.h + tile.g];
   const diag = lay.bond === 'diag';
-  const pts = [...face.parts.flat(2), ...face.sides.flatMap((s) => [{ x: Infinity, y: s.y0 }, { x: Infinity, y: s.y1 }])];
-  const slant = diag || face.parts.some((l) => l.some((r) => r.some((p, i) => ((q) => Math.abs(p.x - q.x) > SAME && Math.abs(p.y - q.y) > SAME)(r[(i + 1) % r.length]!))));
+  // 이어진 벽의 변은 그 벽의 칸에서 잰 만큼을 첫 벽의 자리로 옮겨 놓는다
+  const all = row(lay);
+  const pts = all.flatMap((d) => ((o) => [...d.face.parts.flat(2).map((p) => ({ x: p.x - o.ox + grid.ox, y: p.y - o.oy + grid.oy })), ...d.face.sides.flatMap((s) => [{ x: Infinity, y: s.y0 }, { x: Infinity, y: s.y1 }])])(gridOf(d.face, tile, d.lay)));
+  const slant = diag || all.flatMap((d) => d.face.parts).some((l) => l.some((r) => r.some((p, i) => ((q) => Math.abs(p.x - q.x) > SAME && Math.abs(p.y - q.y) > SAME)(r[(i + 1) % r.length]!))));
   /** 변이 줄눈에 놓이거나, 조각이 꼭 가장 좁은 폭이 되는 옮김들. 가까운 것부터 */
   const tries = (vs: readonly number[], o: number, size: number, step: number, slips: readonly number[]): number[] => {
     const out = new Set<number>([0]);

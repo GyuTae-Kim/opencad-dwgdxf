@@ -51,6 +51,8 @@ export interface TileCfg {
   spare: number;
   /** 구석에서 먼저 붙이는 벽: 두께를 빼지 않음 · 첫째와 셋째 · 둘째와 넷째 */
   lap: 'none' | 'odd' | 'even';
+  /** 구석을 돌아 다음 벽으로 이어 붙인다(822차). 그 벽만의 시작을 정한 벽에서는 새로 시작한다 */
+  wrap: boolean;
   /** 바닥과 벽: 빼지 않음 · 벽을 먼저 · 바닥을 먼저 */
   under: 'none' | 'wall' | 'floor';
   /** 그림에 조각의 치수를 적는다 */
@@ -88,7 +90,7 @@ export function cfgOf(v: unknown): TileCfg {
       ...(num(q.dx, -1e5, 1e5) ? { dx: Number(q.dx) } : {}), ...(num(q.dy, -1e5, 1e5) ? { dy: Number(q.dy) } : {}),
     }] : [])),
     least: num(o.least, ...RANGE.least), reuse: o.reuse === true, kerf: num(o.kerf, ...RANGE.kerf), turn: o.turn === true, spare: num(o.spare, ...RANGE.spare) ?? 0,
-    lap: o.lap === 'odd' || o.lap === 'even' ? o.lap : 'none', under: o.under === 'wall' || o.under === 'floor' ? o.under : 'none', sizes: o.sizes !== false,
+    lap: o.lap === 'odd' || o.lap === 'even' ? o.lap : 'none', wrap: o.wrap === true, under: o.under === 'wall' || o.under === 'floor' ? o.under : 'none', sizes: o.sizes !== false,
   };
 }
 export interface TileMark {

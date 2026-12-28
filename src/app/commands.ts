@@ -589,6 +589,12 @@ export function registerCommands(app: App): void {
     title: '타일 나누기',
     run: async (ctx, arg) => (await import('./tile-ui')).tileLayout(app, ctx, arg),
   });
+  // 전등과 콘센트의 회로와 분전반 부하표(822차). 순정 AutoCAD에 없는 이름이다: 그려진 배선을 따라가 회로를 가르고 부하와 전류와 전압 강하를 내고, 번호와 화살표와 표를 넣고 맞춘다
+  app.register({
+    name: 'CIRCUITS',
+    title: '전기 회로 · 부하표',
+    run: async (ctx, arg) => (await import('./circuit-ui')).circuits(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',
