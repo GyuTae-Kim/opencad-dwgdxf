@@ -78,7 +78,8 @@ export function figureOf(split: Split, basis: Basis, no: number, len: number, h:
     });
     i += ring.rows.length;
   }
-  for (const { part, a, b } of basis.lines) {
+  for (const line of basis.lines) {
+    const { part, a, b } = line;
     const tag = tagOf(no, i++);
     const name = part.sign < 0 ? `(−) ${tag}` : tag;
     if (part.kind === 'rect') {
@@ -105,6 +106,19 @@ export function figureOf(split: Split, basis: Basis, no: number, len: number, h:
       const own = { x: (part.foot.x * x + far.x * y + c.x * z) / (x + y + z), y: (part.foot.y * x + far.y * y + c.y * z) / (x + y + z) };
       const r = (y * z) / (x + y + z);
       tags.push({ pts: part.pts, best: own, name, t: Math.min(1.3 * h, 0.5 * r, (1.4 * r) / (WIDE * name.length) + 0.1 * r), rot: 0, own: part.sign < 0 });
+    } else if (part.kind === 'trap') {
+      const [p, q, r, s] = part.pts;
+      const [l, top, tall] = [size(sub(q, p)), size(sub(s, r)), size(sub(part.from, part.foot))];
+      const mid = mix(mix(p, q, 0.5), mix(r, s, 0.5), 0.5);
+      dim(p, q, a, mid, tall);
+      dim(r, s, line.c!, mid, tall);
+      // 옆변이 곧 높이면 따로 긋지 않는다
+      const edge = ([[p, s], [q, r]] as const).some(([x, y]) => size(sub(x, part.foot)) <= 1e-9 * l && size(sub(y, part.from)) <= 1e-9 * l);
+      dim(part.foot, part.from, b, mid, (l + top) / 2, !edge);
+      const wide = (l + top) / 2;
+      // 아랫변이 서 있으면 번호는 그에 직각으로: 가로로 읽히는 쪽
+      const lie = Math.abs(q.x - p.x) >= Math.abs(q.y - p.y);
+      tags.push({ pts: part.pts, best: mid, name, t: Math.min(1.3 * h, 0.28 * tall, 0.28 * wide, (0.7 * (lie ? wide : tall)) / (WIDE * name.length)), rot: Math.atan2(q.y - p.y, q.x - p.x) + (lie ? 0 : Math.PI / 2), own: part.sign < 0 });
     } else {
       const text = part.kind === 'disc' ? `R${told(a, len)}` : `R${told(a, len)} ${told(b, 2)}°`;
       const deep = part.kind === 'disc' ? 2 * part.r : part.r * (1 - Math.cos(part.sw / 2));

@@ -5,7 +5,7 @@
  *  - 배근은 「지름@간격」이나 「개수-지름」. 하나라도 모르는 글이 섞이면 읽지 않는다
  */
 import { lengthIn } from '../finish/openings';
-import { flat } from '../frame/words';
+import { type Bars, barsOf, flat } from '../frame/words';
 import { readBar } from '../rebar/words';
 
 export type Family = 'foot' | 'slab' | 'pile';
@@ -134,6 +134,49 @@ export function pileIn(text: string, says: ReadonlySet<Say>, heads: readonly str
   if (run) ((v) => v !== null && (out.long = v))(long(Number(run[1] ?? run[2]), !run[1] ? true : false));
   return out;
 }
+
+// --- 말뚝의 배근(821차) ------------------------------------------------------------------------
+
+/** 철근망: 주근의 합과, 띠철근이나 나선(coil)의 지름과 간격 */
+export interface Cage {
+  main?: Bars[];
+  tie?: { grade: string; d: number; gap: number; coil: boolean };
+}
+const COIL = /나\s?선|스\s?파\s?이\s?럴|\bSPIRAL|螺\s?旋/i;
+const HOOP = /띠\s?철\s?근|띠\s?근|대\s?근|후\s?프|\bHOOPS?\b|\bTIES?\b|帯\s?筋|箍\s?筋/i;
+const NAMED = /주\s?(?:철\s?)?근|\bMAIN(?:\s?BARS?)?\b|主\s?筋|纵\s?筋|나\s?선\s?(?:철\s?)?근?|스\s?파\s?이\s?럴(?:\s?철?\s?근)?|\bSPIRAL(?:\s?(?:BARS?|HOOPS?))?\b|螺\s?旋\s?(?:箍?\s?筋)?|띠\s?철?\s?근|대\s?근|후\s?프|\bHOOPS?\b|\bTIES?\b|帯\s?筋|箍\s?筋/i;
+/** 어느 높이의 것인지, 두부를 보강하는 것인지 적었다: 온 길이의 배근이 아니다 */
+const SOME = /상\s?[부단]|하\s?[부단]|중\s?[앙간]|단\s?부|두\s?부|보\s?강|\bTOP|\bBOT|\bHEAD|\bUPPER|\bLOWER|\bCAP|上|下|頭|头|端/i;
+const PILE_BAR = /(?:^|[^A-Z])[SUEH]{0,3}D\s?\d{1,2}(?![\d.])|[\u03c6\u03a6\u00d8\u00f8\u2205\u2300]\s?\d{1,2}(?![\d.])/i;
+/** 말뚝의 칸에 적힌 배근. heads = 그 칸의 머리글들. 배근의 글이 아니면 null, 온 길이의 것인지 모르거나 읽지 못하면 'unread' */
+export function cageIn(text: string, heads: readonly string[]): Cage | 'unread' | null {
+  const all = flat(text);
+  if (!PILE_BAR.test(all)) return null;
+  const head = heads.map(flat).join(' ');
+  if (SOME.test(all) || SOME.test(head)) return 'unread';
+  const out: Cage = {};
+  // 「주근 16-D25 띠철근 D13@200」처럼 한 칸에 적은 것은 이름의 앞에서 끊는다
+  const cuts: number[] = [];
+  for (let at = 0, m = NAMED.exec(all); m; m = NAMED.exec(all.slice(at))) (cuts.push(at + m.index), (at += m.index + m[0].length));
+  const parts = [0, ...cuts, all.length].flatMap((a, i, l) => (i + 1 < l.length ? [all.slice(a, l[i + 1])] : [])).flatMap((s) => s.split(/[\n;,]/));
+  for (const part of parts) {
+    const bare = part.replace(NAMED, '').replace(/^[\s:=/().-]+|[\s:=/(.-]+$/g, '').replace(/^\((.*)\)$/, '$1');
+    if (!bare || bare === ')') continue;
+    if (!bare.includes('@') && !/C\.?T\.?C/i.test(bare)) {
+      const main = barsOf(bare);
+      if (!main || out.main) return 'unread';
+      out.main = main;
+      continue;
+    }
+    const got = /^(?:(?:[SUEH]{0,3}D)\s?\d{1,2}|[\u03c6\u03a6\u00d8\u00f8\u2205\u2300]\s?\d{1,2})\s?(?:@|C\.?T\.?C\.?)\s?[\d,]+\s?(?:mm)?$/i.test(bare) ? (barsIn(bare)?.bars[0] ?? null) : null;
+    const named = NAMED.exec(part)?.[0] ?? '';
+    const [coil, hoop] = COIL.test(named) || HOOP.test(named) ? [COIL.test(named), HOOP.test(named)] : [COIL.test(head), HOOP.test(head)];
+    if (!got || got.gap === null || out.tie || (coil && hoop)) return 'unread';
+    out.tie = { grade: got.grade, d: got.d, gap: got.gap, coil };
+  }
+  return out.main || out.tie ? out : 'unread';
+}
+export const cageText = (c: Cage): string => [...(c.main ?? []).map((b) => `${b.n}-${b.grade}${b.d}`), ...(c.tie ? [`${c.tie.grade}${c.tie.d}@${c.tie.gap}${c.tie.coil ? ' S' : ''}`] : [])].join(' ');
 
 export interface Bar {
   grade: string;

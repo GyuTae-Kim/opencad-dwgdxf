@@ -55,6 +55,45 @@ describe('벽 읽기', () => {
       ].map((f) => said(read(f))),
     ).toEqual(['200: 32.800', '200: 5.000', '200: 5.000 | loner 500×500', '200: 5.000 | steps 6 @ 280']);
   });
+  it('벽이 만난 귀에 문과 창이 바로 붙어도 벽을 잃지 않는다(821차)', () => {
+    const kinds = (q: WallQty): string => `${said(q)} · 문 ${q.rows.reduce((n, r) => n + r.sum.doors, 0)} 창 ${q.rows.reduce((n, r) => n + r.sum.windows, 0)}`;
+    const swing = (d: PlanDoc, x: number, y: number, r: number, open: number, from: number): void => {
+      d.layer('문');
+      d.line(x, y, x + r * Math.round(Math.cos((open * Math.PI) / 180)), y + r * Math.round(Math.sin((open * Math.PI) / 180)));
+      d.arc(x, y, r, from, from + 90);
+    };
+    const glass = (d: PlanDoc, x0: number, y0: number, x1: number, y1: number): void => {
+      d.layer('창');
+      for (const k of [0, 0.4, 0.6, 1]) x1 - x0 < y1 - y0 ? d.line(x0 + k * (x1 - x0), y0, x0 + k * (x1 - x0), y1) : d.line(x0, y0 + k * (y1 - y0), x1, y0 + k * (y1 - y0));
+    };
+    expect(
+      [
+        // 마구리가 없는 칸막이의 창과, 그 칸막이의 면을 따라 열린 1 m 문짝: 면이 문짝보다 30 길다
+        (d: PlanDoc) => {
+          d.path([3100, 1130], [3100, 100]);
+          d.path([3100, 100], [3100, -100], [0, -100], [0, 100], [3000, 100], [3000, 1130]);
+          d.path([3000, 2630], [3000, 4000], [3100, 4000], [3100, 2630]);
+          box(d, 4100, -100, 6000, 100);
+          swing(d, 3100, 100, 1000, 90, 0);
+          glass(d, 3000, 1130, 3100, 2630);
+        },
+        // 벽 셋이 만난 100 × 100에 문 셋
+        (d: PlanDoc) => {
+          for (const [x0, y0, x1, y1] of [[0, 0, 2000, 100], [3000, 0, 3100, 100], [3900, 0, 6000, 100], [3000, 1000, 3100, 4000]] as const) box(d, x0, y0, x1, y1);
+          swing(d, 2000, 100, 1000, 90, 0);
+          swing(d, 3900, 100, 800, 90, 90);
+          swing(d, 3100, 1000, 900, 0, 270);
+        },
+        // 귀의 짧은 벽 530 × 120의 두 쪽에 창
+        (d: PlanDoc) => {
+          for (const [x0, y0, x1, y1] of [[1300, 2100, 1830, 2220], [1300, 3870, 1420, 4420], [1300, 5270, 1420, 6500], [3380, 2100, 3500, 6500]] as const) box(d, x0, y0, x1, y1);
+          glass(d, 1830, 2100, 3380, 2220);
+          glass(d, 1300, 2220, 1420, 3870);
+          swing(d, 1420, 4420, 850, 0, 0);
+        },
+      ].map((f) => kinds(read(f))),
+    ).toEqual(['100: 3.900 | 200: 6.000 · 문 1 창 1', '100: 9.900 · 문 3 창 0', '120: 10.760 · 문 1 창 2']);
+  });
   it('벽의 선이 없이 기둥 사이에 보의 두 줄만 그은 줄은 세지 않는다. 기둥 사이에 창이 있으면 벽이다(818차)', () => {
     const got = (more: (d: PlanDoc) => void): string =>
       said(

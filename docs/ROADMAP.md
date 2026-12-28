@@ -1697,13 +1697,19 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 구적도의 겹친 도형과 붙은 샤프트, 세모만 · 사다리꼴 · 엑셀의 식 · 대지의 비율, 말뚝의 철근, 귀에 붙은 문과 벽 물량(821차 — 리드가 정함):
+  구적도는 798차의 면적 산출 근거(`AREABASIS`)임. 도형끼리의 사이는 `src/edit/basis/relate.ts`(`relate`: 겹친 넓이로 가름, `crossesItself`: 나눈 면마다 돈 수, `slits`: 조금 벌어진 이웃), 나누는 법은 `split.ts`의 `Shapes`(`trap` · `tri`. `parts`의 답은 798차와 같아야 함 — 자 `r798/split` · `split2`), 엑셀의 칸은 `sums.ts`의 `basisCells`, 비율은 `ratesOf`. 조각의 갈래를 더하면 `partSize` · `lineOf` · `figureOf` · `wallGaps` · `KIND`를 함께 고침.
+  표지에 고른 도형의 핸들을 적음(`basis.ts`의 `Mark.of`. 도면층으로 골랐으면 「*이름」): `lateShapes`가 인쇄하기 전에 견줌.
+  말뚝의 배근은 `slab/words.ts`의 `cageIn`, 셈은 `slab/calc.ts`의 `pileBars`. 벽의 귀는 `plandim/walls.ts`: 문짝과 벽의 면을 가르는 `drawn`, 귀를 벽 끝으로 보지 않는 `isCorner`, 두 방향으로 볼 수 있는 네모에서 남길 것(`sure`). 이것을 바꾸면 `r802/dims` · `r816/walls` · `r819/elev` · `r821/bare`를 모두 돌림.
+  되풀이는 `tests/basis798.test.ts` · `tests/app/areabasis798.test.ts` · `tests/slab817.test.ts` · `tests/wallqty816.test.ts` · `tests/elev819.test.ts`가 막음.
+  남은 것(다음 후보): 구석을 돌아 이어지는 타일과 줄마다 다른 타일, 대지의 둘레를 골라 넓이 받기, 깊이마다 다른 말뚝의 배근, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 타일 나누기(TILELAYOUT), 옮긴 평면을 따라가는 전개도, 굽은 벽의 폭과 창(820차 — 리드가 정함):
   면을 칸으로 자르기는 `src/edit/tile/cut.ts`(`layOut`: 줄마다 자르고, 테두리에 걸린 칸만 조각으로. 안쪽은 수만 셈. `jointsOf`가 줄눈의 줄), 시작하는 법과 꼴과 좁은 조각은 `lay.ts`(`gridOf` · `layFace` · `betterShift`), 다시 쓰기는 `reuse.ts`(`reuseOf`: 넣어 본 수와 적어도 드는 수), 면 짓기와 지문은 `faces.ts`(`wallFace` · `floorFace` · `inset` · `printOf`), 표지는 `mark.ts`(`OPENCAD_TILE`). 차례는 `src/app/tile.ts`(`Tiles`), 판은 `tile-ui.ts`.
   벽의 면은 넣은 전개도의 표지에서 옴: 전개도의 `WallSpec`에 값을 더하면 `edit/elev/mark.ts`의 싸기와 풀기를 함께 고쳐야 함(모서리 줄의 깊이 `d`가 그렇게 들어감). 앱이 넣은 것을 평면으로 읽지 않는 표는 `edit/elev/name.ts`의 `isAside` · `isTileMark`.
   옮긴 평면은 `src/edit/elev/follow.ts`(`follow`): 꼴이 같은 방, 이름, 방향 표시, 함께 옮겨진 만큼의 표를 모아 정하고 모르면 `ask`. 자리로 적은 값(방만의 높이 · 개구부의 높이 · 정한 문과 창)은 넣은 때의 자리로 간직하고 `Elevs.now`로 옮겨서 봄.
   굽은 벽의 토막마다 휜 길이의 배율과 개구부의 차례는 `plandim/walls.ts`의 `Bow` · `lids`. 이것을 바꾸면 평면 치수 · 벽 물량 · 전개도의 자(`r802/dims` · `r816/walls` · `r819/elev` · `r820/bent`)를 모두 돌림.
   되풀이는 `tests/tile820.test.ts` · `tests/app/tile820.test.ts` · `tests/elev819.test.ts` · `tests/bill818.test.ts`가 막음.
-  남은 것(다음 후보): 말뚝의 철근, 구석을 돌아 이어지는 타일과 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
+  남은 것(다음 후보. 말뚝의 철근은 821차): 구석을 돌아 이어지는 타일과 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 방의 전개도(ROOMELEV), 둥근 기초와 말뚝의 물량, 기둥 사이의 보를 창으로 세던 벽 물량(819차 — 리드가 정함):
   벽을 바라본 것으로 나누기는 `src/edit/elev/walls.ts`(`wallsIn`: 둘레를 시계 방향으로 돌면 왼쪽에서 오른쪽. 얕게 꺾였다가 같은 쪽을 보는 것은 한 벽), 그림은 `draw.ts`(`drawElev` · `drawSigns`), 도면에 적는 값과 견주기는 `mark.ts`(`OPENCAD_ELEV`, `sameSpec`), 앱이 넣은 것인지는 `name.ts`(`isElevMark`. 도면을 평면으로 읽는 새 셈을 만들면 `inkOf`를 쓰거나 이것으로 빼야 함). 차례는 `src/app/elev.ts`(`Elevs`), 판은 `elev-ui.ts`.
   방의 둘레와 개구부는 `src/edit/wallqty/read.ts`의 `WallRead.rooms`: 벽 물량이 나눈 면에서 그대로 받으므로 벽 물량의 규칙을 바꾸면 전개도도 함께 바뀜. 개구부를 막는 법(`plandim/walls.ts`의 `readPlan`, `trueGaps`)을 바꾸면 평면 치수 · 벽 물량 · 전개도의 자(`r802/dims` · `r816/walls` · `r819/elev`)를 모두 돌림.

@@ -16,7 +16,7 @@ import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { RUN_STYLE } from './runqty-ui';
-import { type BaseRow, type SlabQty, WHY, type Why, slabOf } from './slab';
+import { type BaseRow, PARTS, type SlabQty, WHY, type Why, pileKg, slabOf } from './slab';
 import { putSlabs, slabBox } from './slabset-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
@@ -26,7 +26,7 @@ const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'a
 /** 한 번에 보이는 번호 단추와 도면층의 수. 나머지는 「모두 보기」로 */
 const PAGE = 12;
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
-const NO_STEEL: Record<NoSteel, string> = { none: '일람표에 배근이 없음', unread: '배근을 읽지 못함', layer: '위와 아래를 적지 않음', pile: '말뚝의 배근은 셈하지 않음' };
+const NO_STEEL: Record<NoSteel, string> = { none: '일람표에 배근이 없음', unread: '배근을 읽지 못함', layer: '위와 아래를 적지 않음', long: '말뚝의 길이를 적지 않음', half: '주근과 띠철근 가운데 하나만 적음', made: '만들어 온 말뚝에 적힌 배근은 두부의 것일 수 있음', thin: '피복이 말뚝의 지름보다 큼' };
 const LEANS: readonly (readonly [NumKey, string])[] = [['lean', '버림콘크리트 두께(mm)'], ['leanOut', '버림콘크리트를 내민 폭(mm)'], ['rubble', '잡석 두께(mm)'], ['rubbleOut', '잡석을 내민 폭(mm)']];
 const REBARS: readonly (readonly [NumKey, string])[] = [
   ['coverF', '기초의 피복(mm)'],
@@ -39,6 +39,8 @@ const REBARS: readonly (readonly [NumKey, string])[] = [
   ['inset', '슬래브의 첫 가닥까지(mm)'],
   ['stock', '정척(mm). 0이면 나누지 않음'],
 ];
+/** 말뚝의 배근을 읽었을 때만 보이는 칸(821차) */
+const PILES: readonly (readonly [NumKey, string])[] = [['coverP', '말뚝의 피복(mm)'], ['hook', '띠철근의 갈고리(지름의 배)'], ['turns', '나선의 두 끝에서 더 감는 수']];
 const panels = new WeakMap<App, SlabPanel>();
 
 /** SLABQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, AREA 셀 평면을 네모로 두르기, PIT 터파기의 바닥 테두리 그리기, MANY 여러 도면을 모은 표 넣기 */
@@ -261,7 +263,7 @@ class SlabPanel {
       ...(set.loose.length ? [spots(uiText('어느 말뚝인지 모르는 동그라미'), set.loose.map((at, i) => ({ at, text: String(i + 1) })))] : []),
       ...(t.short ? [p(uiText('현장타설 말뚝의 길이를 일람표에 적지 않아 콘크리트가 「≥」입니다.'), 'bad')] : []),
       ...(set.opens.length ? [spots(uiText('뚫린 데로 보고 뺀 자리'), set.opens.map((b, i) => ({ at: b.at, text: String(i + 1) })), 'dim')] : []),
-      ...(dark.length ? [p(`${uiText('철근을 셈하지 않은 부호')} ${dark.map((r) => `${r.name}(${uiText(NO_STEEL[r.why ?? 'unread'])}${r.why === 'unread' && r.entry?.unread[0] ? `: ${r.entry.unread[0]}` : ''})`).join(', ')}`, 'bad')] : []),
+      ...(dark.length ? [p(`${uiText('철근을 셈하지 않은 부호')} ${dark.map((r) => `${r.name}(${uiText(NO_STEEL[r.why ?? 'unread'])}${r.why === 'unread' && (typeof r.entry?.cage === 'string' || r.entry?.unread[0]) ? `: ${typeof r.entry.cage === 'string' ? r.entry.cage : r.entry.unread[0]}` : ''})`).join(', ')}`, 'bad')] : []),
       ...(set.unused.length && rows.length ? [p(`${uiText('일람표에만 있고 평면에 없는 부호')}: ${set.unused.join(', ')}`, 'dim')] : []),
       ...(more && !this.all ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '셈한 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
@@ -277,7 +279,7 @@ class SlabPanel {
       const plain = r.kind === 'lean' || r.kind === 'rubble';
       const size = r.kind === 'pad' || r.kind === 'strip' ? r.size : r.kind === 'pile' ? [r.size, r.run === null ? uiText('길이를 적지 않음') : uiFill('길이의 합 {0} m', fixed(r.run ?? 0, 2)), ...(r.entry?.cast === null ? [uiText('현장타설인지 적지 않아 콘크리트를 비움')] : [])].join(' \u00b7 ') : uiFill('두께 {0} mm', r.size);
       return [
-        h('tr', on ? { class: 'on' } : {}, h('td', {}, h('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${label} ${size}`, onclick: () => this.pick(set, r) }, label), h('small', {}, size)), h('td', {}, String(r.n)), h('td', {}, r.kind === 'pile' ? '' : fixed(r.area, 2)), h('td', {}, r.short ? '?' : r.kind === 'pile' && !r.concrete ? '' : fixed(r.concrete, 2)), h('td', {}, plain || r.kind === 'pile' ? '' : (r.dark ? '\u2265\u00a0' : '') + fixed(r.form, 2)), h('td', {}, plain || r.kind === 'over' ? '' : r.kg === null ? '?' : r.kind === 'pile' ? '' : fixed(r.kg, 2))),
+        h('tr', on ? { class: 'on' } : {}, h('td', {}, h('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${label} ${size}`, onclick: () => this.pick(set, r) }, label), h('small', {}, size)), h('td', {}, String(r.n)), h('td', {}, r.kind === 'pile' ? '' : fixed(r.area, 2)), h('td', {}, r.short ? '?' : r.kind === 'pile' && !r.concrete ? '' : fixed(r.concrete, 2)), h('td', {}, plain || r.kind === 'pile' ? '' : (r.dark ? '\u2265\u00a0' : '') + fixed(r.form, 2)), h('td', {}, plain || r.kind === 'over' ? '' : r.kind === 'pile' ? pileKg(r) : r.kg === null ? '?' : fixed(r.kg, 2))),
         ...(on ? [h('tr', { class: 'on' }, h('td', { colspan: String(cols.length) }, this.detail(set, r)))] : []),
       ];
     };
@@ -288,6 +290,7 @@ class SlabPanel {
   private detail(set: SlabQty, r: BaseRow): HTMLElement {
     const item = r.items[this.one];
     return h('div', { class: 'rq-said' },
+      ...(r.kind === 'pile' && r.runs.length ? [h('p', {}, r.runs.map((b) => `${uiText(PARTS[b.part!])} ${b.grade}${b.d} ${b.n / r.n} \u00d7 ${fixed(b.long, 0)} mm`).join(' \u00b7 '))] : []),
       ...(r.steel.length ? [h('p', {}, r.steel.map((s) => `${s.bar} ${fixed(s.run, 1)} m ${fixed(s.kg, 1)} kg`).join(' \u00b7 '))] : []),
       ...(r.name ? [h('p', {}, ...r.items.slice(0, this.all ? Infinity : 3 * PAGE).map((_, i) => h('button', { type: 'button', 'aria-pressed': String(this.one === i), 'aria-label': `${r.name} ${i + 1}`, onclick: () => this.member(set, r, i) }, String(i + 1))))] : []),
       ...(item && r.name ? [h('p', {}, uiFill('넓이 {0} m²', fixed(item.area, 3)))] : []));
@@ -316,7 +319,7 @@ class SlabPanel {
       box(1, set.faults.some((f) => f.why === 'leak' || f.why === 'twin'), '칸의 경계로 볼 도면층', h('p', { class: 'dim' }, '보와 기둥과 벽, 슬래브와 기초의 끝을 그린 도면층을 고릅니다. 뚫린 데의 X 표시는 어느 도면층에 있어도 봅니다.'), ...layers, ...(cfg.layers ? [h('div', { class: 'rq-row' }, this.button('이름으로 고르기', () => this.to({ layers: null })))] : [])),
       box(2, pit.rings.length > 0, '버림콘크리트와 터파기', h('p', { class: 'dim' }, '두께를 넣으면 셈합니다. 내민 폭 100 mm는 앱이 정한 처음 값입니다.'), ...LEANS.map((x) => num(x)), num(['room', '터파기 바닥의 여유(mm)']),
         ...(pit.rings.length ? [h('p', {}, own(uiFill('터파기의 바닥 {0}곳, {1} m²', String(pit.rings.length), fixed(pit.area, 2)))), ...(this.app.viewOnly ? [] : [h('div', { class: 'rq-row' }, this.button('바닥 테두리 그리기', () => void this.app.run('SLABQTY', 'PIT')))])] : [])),
-      box(3, false, '철근', h('p', { class: 'dim' }, '피복과 정착과 이음은 앱이 정한 처음 값입니다. 따르는 기준의 값을 넣으십시오.'), ...REBARS.map((x) => num(x)),
+      box(3, false, '철근', h('p', { class: 'dim' }, '피복과 정착과 이음은 앱이 정한 처음 값입니다. 따르는 기준의 값을 넣으십시오.'), ...[...REBARS, ...(set.tables.list.some((e) => e.cage) ? PILES : [])].map((x) => num(x)),
         this.field('위와 아래를 적지 않은 기초의 배근', this.select([['ask', '셈하지 않음'], ['one', '아래 한 켜'], ['two', '위와 아래 두 켜']], cfg.bare, (v) => this.to({ bare: v as SlabCfg['bare'] })))),
       box(4, false, '여러 도면', ...slabBox(app, set, (text, bad) => this.tell(text, bad), () => this.set === set && this.render())),
     );
@@ -421,6 +424,7 @@ const HOW = [
   '거푸집은 기초의 옆과, 슬래브의 밑과 드러난 끝과 뚫린 데의 옆입니다. 두께가 다른 것이 맞닿으면 더 두꺼운 만큼만 셉니다.',
   '철근은 적힌 간격으로 한 가닥씩 놓아 그 자리의 길이를 잽니다. 단변의 철근은 짧은 변과 나란한 것입니다. 뚫린 데와 귀의 보강근, 받침 철근은 세지 않습니다.',
   '버림콘크리트와 잡석은 기초의 겉에서 넣은 폭만큼 내민 넓이에서 겹친 데를 한 번만 센 것이고, 합계의 콘크리트에 들지 않습니다.',
-  '말뚝은 일람표의 지름과 같은 동그라미입니다. 부호가 없는 것은 말뚝의 도면층에 있고 그 지름의 말뚝이 하나뿐일 때만 셉니다. 콘크리트는 현장타설이라고 적은 것만 내고, 말뚝의 철근은 세지 않습니다.',
+  '말뚝은 일람표의 지름과 같은 동그라미입니다. 부호가 없는 것은 말뚝의 도면층에 있고 그 지름의 말뚝이 하나뿐일 때만 셉니다. 콘크리트는 현장타설이라고 적은 것만 냅니다.',
+  '말뚝의 철근은 일람표에 길이와 주근과 띠철근(또는 나선)이 모두 있을 때만 셉니다. 주근은 말뚝의 길이에서 밑의 피복을 빼고 기초로 들어가는 정착을 더한 것이고, 띠철근과 나선은 두 끝의 피복 사이를 적힌 간격으로 두른 것입니다.',
   '배근이 구조에 맞는지, 정착과 이음이 기준에 맞는지는 보지 않습니다.',
 ];

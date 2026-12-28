@@ -80,7 +80,7 @@ it('그림은 고른 도면층에 번호 · 나눈 선 · 적은 수의 치수�
   button('도면에 그리기').click();
   await vi.waitFor(() => expect(status()).toMatch(/^방 2곳의 그림을 도면에 넣었습니다/));
   const list = drawn(h);
-  expect([[...new Set(list.map((e) => e.layer))], list.filter((e) => e.type === 'LINE').length, list.filter((e) => e.type === 'DIMENSION').map((e) => (e as DimensionEntity).text).sort()]).toEqual([['면적산출'], 1, ['1.00', '2.00', '3.00', '4.00', '6.00', '6.00']]);
+  expect([[...new Set(list.map((e) => e.layer))], list.filter((e) => e.type === 'LINE').length, list.filter((e) => e.type === 'DIMENSION').map((e) => (e as DimensionEntity).text).sort()]).toEqual([['면적산출-치수', '면적산출-번호', '면적산출-나눈 선'], 1, ['1.00', '2.00', '3.00', '4.00', '6.00', '6.00']]);
   expect($('.ab-list p').map((p) => p.textContent)).toEqual(['도면에 넣은 그림과 같음', '도면에 넣은 그림과 같음']);
   // 주방의 오른쪽 벽만 옮긴다: 거실의 그림은 그대로 두고 주방만 다시 그린다
   const [living, kitchen] = [of(h, 1), of(h, 2)];
@@ -163,4 +163,39 @@ it('고른 닫힌 도형도 방처럼 나눈다: 안에 든 도형은 빼고, �
   button('처음 나누기로').click();
   expect(table()[0]).toBe('1-1 |  | 5.00 × 3.00 | 15.00');
   expect(listOf(h).rooms).toHaveLength(0);
+});
+
+it('한 도면층의 닫힌 도형을 모두 낸다: 귀에 붙은 샤프트는 빼고, 겹친 둘은 까닭과 함께 셈하지 않는다. 도형을 고치거나 지우면 인쇄하기 전에 안다(821차)', async () => {
+  // 오른쪽 변이 기운 사다리꼴과 왼쪽 위 귀의 샤프트
+  const slope = { ...box(0, 0, 6000, 3000), verts: Float64Array.of(0, 0, 0, 6000, 0, 0, 5000, 3000, 0, 0, 3000, 0) } as Entity;
+  h = await open((d) => put(d, MODEL_SPACE, slope, box(0, 2600, 500, 400), box(8000, 0, 2000, 2000), box(9500, 0, 2000, 2000)));
+  h.app.setSelection([]);
+  await h.app.run('AREABASIS', 'L 0');
+  expect([$('.ab-list .name').map((e) => e.textContent), $('.ab-list .bad').map((e) => e.textContent), root().querySelector('.ab-total')!.textContent, $('.ab-notes p').map((e) => e.textContent)]).toEqual([['1. 이름 없음16.30 m²', '2. 이름 없음', '3. 이름 없음'], ['일부만 겹친 도형이 있어 셈하지 않음: 3번', '일부만 겹친 도형이 있어 셈하지 않음: 2번'], '합계 16.30 m²', ['셈하지 않은 도형: 2, 3번. 합계에 들지 않습니다.']]);
+  // 대지: 한 층뿐이면 층의 이름 없이
+  set(root().querySelector<HTMLInputElement>('input[aria-label="대지의 넓이(m²)"]')!, '1,00');
+  expect(root().querySelector('[role=alert]')!.textContent).toMatch(/^대지의 넓이는 0보다 큰 수로/);
+  set(root().querySelector<HTMLInputElement>('input[aria-label="대지의 넓이(m²)"]')!, '40');
+  choose('건축 면적으로 볼 층', '=');
+  expect($('.ab-site p').map((e) => e.textContent)).toEqual(['건축 면적 ÷ 대지: 16.30 ÷ 40 × 100 = 40.75 %', '연면적 ÷ 대지: 16.30 ÷ 40 × 100 = 40.75 %']);
+  button('엑셀로 저장').click();
+  await vi.waitFor(() => expect(h.files.map((f) => f.name)).toEqual(['t_면적산출근거.xlsx']));
+  // jsdom의 Blob에는 바이트를 읽는 길이 없다: 압축하지 않은 통합 문서라 식이 글 그대로 있다
+  expect(new TextDecoder().decode(await bytesOf(h.files[0]!.blob))).toContain('<f>ROUND(ROUND((SUMIF(C2:C5,"소계",G2:G5))/G7*100,9),2)</f><v>40.75</v>');
+  choose('셈하는 법', 'tri');
+  expect(table().map((l) => l.split(' | ')[2])).toEqual(['5.00 × 3.00 ÷ 2', '6.00 × 3.00 ÷ 2', '− 0.50 × 0.40 ÷ 2', '− 0.50 × 0.40 ÷ 2', '']);
+  button('도면에 그리기').click();
+  await vi.waitFor(() => expect(status()).toMatch(/^방 1곳/));
+  const dims = drawn(h).filter((e) => e.type === 'DIMENSION');
+  // 세모의 높이만 점선이고 제 도면층에 있다
+  expect([[...new Set(drawn(h).map((e) => e.layer))].sort(), [...new Set(dims.filter((e) => e.linetype === 'DASHED').map((e) => e.layer))], await lateThings(h.app, h.st)]).toEqual([['면적산출-나눈 선', '면적산출-높이', '면적산출-번호', '면적산출-치수'], ['면적산출-높이'], []]);
+  document.body.querySelector('.dialog-back')!.remove();
+  const [room, shaft] = h.doc.blocks.get(MODEL_SPACE)!.entities;
+  const late = async (): Promise<string[]> => (await lateThings(h.app, h.st)).map((t) => t.text);
+  await edit(h, [{ kind: 'modify', block: MODEL_SPACE, before: shaft!, after: { ...shaft!, verts: (box(0, 2600, 600, 400) as unknown as { verts: Float64Array }).verts } as Entity }]);
+  expect(await late()).toEqual(['도면과 다른 면적 산출 근거. AREABASIS로 맞춥니다.']);
+  h.st.session.undo();
+  expect(await late()).toEqual([]);
+  await edit(h, [{ kind: 'remove', block: MODEL_SPACE, entity: room!, index: 0 }]);
+  expect(await late()).toHaveLength(1);
 });

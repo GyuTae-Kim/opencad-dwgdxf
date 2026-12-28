@@ -6,7 +6,8 @@
  *  - AutoCAD에서 찾지 못한 기능이라 모두 정한 것이다
  */
 import type { ExtractResult } from '../extract';
-import { type Part, type Pt, type Split, partArea, partSize } from './split';
+import type { XCell } from '../util/xlsx';
+import { type Part, type Pt, type Shapes, type Split, partArea, partSize, topOf } from './split';
 
 export type Ending = 'round' | 'floor';
 export interface Digits {
@@ -42,6 +43,8 @@ export interface Line {
   /** 적은 두 수: 가로와 세로, 밑변과 높이, 반지름과 각(0.01°). 원은 둘째가 0이다 */
   a: bigint;
   b: bigint;
+  /** 사다리꼴의 윗변 */
+  c?: bigint;
   /** 적은 넓이. 빼는 것은 음수 */
   area: bigint;
   /** 산출식 */
@@ -77,6 +80,10 @@ function lineOf(part: Part, k: number, d: Digits): Line {
     const half = part.kind === 'tri';
     return of(fitTo(half ? a * b * 5n : a * b, 2 * d.len + (half ? 1 : 0), d.area, d.cutArea), `${A} × ${told(b, d.len)}${half ? ' ÷ 2' : ''}`, b);
   }
+  if (part.kind === 'trap') {
+    const [b, c] = [whole(q * k, d.len, d.cutLen), whole(topOf(part) * k, d.len, d.cutLen)];
+    return { ...of(fitTo((a + c) * b * 5n, 2 * d.len + 1, d.area, d.cutArea), `(${A} + ${told(c, d.len)}) × ${told(b, d.len)} ÷ 2`, b), c };
+  }
   const r = Number(a) / 10 ** d.len;
   if (part.kind === 'disc') return of(whole(Math.PI * r * r, d.area, d.cutArea), `π × ${A}²`, 0n);
   const b = whole((q * 180) / Math.PI, DEG, d.cutLen);
@@ -96,7 +103,7 @@ function ringOf(pts: readonly Pt[], sign: 1 | -1, k: number, d: Digits): Ring {
 }
 
 /** 방 하나의 근거. k = 도면 단위 1이 적는 단위로 얼마인지, real = 잰 넓이(도면 단위의 제곱) */
-export function basisOf(split: Split, real: number, k: number, d: Digits, method: 'parts' | 'xy'): Basis {
+export function basisOf(split: Split, real: number, k: number, d: Digits, method: Shapes | 'xy'): Basis {
   const xy = method === 'xy' || !split.ok;
   const all = split.parts.filter((p) => !xy || p.kind === 'seg' || p.kind === 'disc').map((p) => lineOf(p, k, d));
   const none = (l: Line): boolean => l.a === 0n || (l.b === 0n && l.part.kind !== 'disc');
@@ -129,8 +136,8 @@ export interface Entry {
 }
 type Word = (ko: string) => string;
 /** 표에 쓰는 낱말들(도면 글꼴로 그릴 수 있는지 볼 때) */
-export const BASIS_WORDS = ['면적 산출 근거', '번호', '이름', '산출식', '면적', '비고', '소계', '합계', '모든 층', '층을 적지 않음', '용도를 적지 않음', '잰 넓이', '차이', '배면적', '네모', '세모', '활꼴', '원', '점'];
-const KIND: Record<Part['kind'], string> = { rect: '네모', tri: '세모', seg: '활꼴', disc: '원' };
+export const BASIS_WORDS = ['면적 산출 근거', '번호', '이름', '산출식', '면적', '비고', '소계', '합계', '모든 층', '층을 적지 않음', '용도를 적지 않음', '잰 넓이', '차이', '배면적', '네모', '세모', '사다리꼴', '활꼴', '원', '점', '대지의 넓이', '건축 면적({0}) ÷ 대지', '건축 면적 ÷ 대지', '연면적({0}) ÷ 대지', '연면적 ÷ 대지'];
+const KIND: Record<Part['kind'], string> = { rect: '네모', tri: '세모', trap: '사다리꼴', seg: '활꼴', disc: '원' };
 
 /** 조각의 번호: 방의 번호와 그 안의 차례. 다른 방을 고쳐도 바뀌지 않는다 */
 export const tagOf = (no: number, i: number): string => `${no}-${i + 1}`;
@@ -152,13 +159,57 @@ function groups(all: readonly Entry[], word: Word): { floors: Group[]; uses: (l:
 
 const gapText = ({ basis: b, notes }: Entry, d: Digits, word: Word): string[] => [...(b.sum === b.real ? [] : [`${word('잰 넓이')} ${told(b.real, d.area)}, ${word('차이')} ${b.sum > b.real ? '+' : ''}${told(b.sum - b.real, d.area)}`]), ...notes];
 
+/** 대지의 넓이와 견줄 것(821차). 넣었을 때만 적는다. 법의 한도는 말하지 않는다 */
+export interface Site {
+  /** 적은 그대로의 글(m²) */
+  area: string;
+  /** 건축 면적으로 볼 층. null이면 적지 않고, ''은 층을 적지 않은 것들 */
+  foot: string | null;
+  /** 연면적에 넣지 않을 층들 */
+  out: readonly string[];
+}
+export const NO_SITE: Site = { area: '', foot: null, out: [] };
+/** 비율의 자릿수(%) */
+const RATE = 2;
+interface Rate {
+  name: string;
+  /** 산출식과 값(%) */
+  text: string;
+  value: bigint;
+  /** 더한 층들 */
+  floors: string[];
+}
+/** 적은 글을 정수와 자릿수로. 0보다 큰 수가 아니면 null */
+export function plainOf(s: string): { n: bigint; p: number } | null {
+  const m = /^(\d{1,12})(?:\.(\d{1,4}))?$/.exec(s.trim());
+  const n = m ? BigInt(m[1]! + (m[2] ?? '')) : 0n;
+  return n > 0n ? { n, p: m![2]?.length ?? 0 } : null;
+}
+/** 대지에 견준 비율들: 적은 합을 적은 대지의 넓이로 나눈다. 끝맺는 법은 넓이와 같다 */
+function ratesOf(all: readonly Entry[], d: Digits, site: Site, word: Word): Rate[] {
+  const land = plainOf(site.area);
+  if (!land) return [];
+  const floors = both(all, (e) => e.floor);
+  const label = (f: string): string => f || word('층을 적지 않음');
+  const rate = (name: string, on: string[]): Rate => {
+    const sum = sumOf(all.filter((e) => on.includes(e.floor)));
+    const [n, by] = [(sum < 0n ? 0n : sum) * ten(land.p + 2 + RATE), land.n * ten(d.area)];
+    return { name, text: `${told(sum, d.area)} ÷ ${told(land.n, land.p)} × 100`, value: d.cutArea === 'round' ? (2n * n + by) / (2n * by) : n / by, floors: on };
+  };
+  const kept = floors.filter((f) => !site.out.includes(f));
+  return [
+    ...(site.foot !== null && floors.includes(site.foot) ? [rate(floors.length === 1 && !site.foot ? word('건축 면적 ÷ 대지') : word('건축 면적({0}) ÷ 대지').replace('{0}', label(site.foot)), [site.foot])] : []),
+    ...(kept.length ? [rate(kept.length < floors.length ? word('연면적({0}) ÷ 대지').replace('{0}', kept.map(label).join(' + ')) : word('연면적 ÷ 대지'), kept)] : []),
+  ];
+}
+
 export interface Sheet extends ExtractResult {
   /** 줄마다의 꼴: 조각 · 소계 · 묶음의 이름 · 합계 */
   kinds: ('part' | 'sub' | 'head' | 'sum')[];
 }
 
 /** 도면과 종이에 넣는 표. unit = 적는 단위(m). 좌표로 셈한 방이 하나라도 있으면 점의 칸이 든다 */
-export function basisSheet(all: readonly Entry[], d: Digits, unit: string, word: Word): Sheet {
+export function basisSheet(all: readonly Entry[], d: Digits, unit: string, word: Word, site: Site = NO_SITE): Sheet {
   const xy = all.some((e) => e.basis.rings.length);
   const sq = unit && ` (${unit}²)`;
   const rows: string[][] = [];
@@ -197,12 +248,17 @@ export function basisSheet(all: readonly Entry[], d: Digits, unit: string, word:
   }
   if (byUse && byFloor && floors.length > 1) for (const u of uses(all)) total(`${word('모든 층')} ${u.label}`, u.list);
   total('', all);
+  const rates = ratesOf(all, d, site, word);
+  if (rates.length) put('sum', '', word('대지의 넓이'), '', ((l) => told(l.n, l.p))(plainOf(site.area)!));
+  for (const r of rates) put('sum', '', r.name, r.text, `${told(r.value, RATE)} %`);
   return { columns: [word('번호'), word('이름'), ...(xy ? [`X${unit && ` (${unit})`}`, `Y${unit && ` (${unit})`}`] : []), word('산출식'), ...(xy ? [word('배면적')] : []), word('면적') + sq, word('비고')], rows, kinds };
 }
 const paren = (s: string): string => (s.startsWith('−') ? `(${s})` : s);
 
 /** CSV: 줄마다 층 · 용도 · 이름이 있고 두 수가 저마다 한 칸이라 표 계산에서 다시 셈할 수 있다. 빼는 것의 부호는 넓이에 있다 */
-export function basisCsv(all: readonly Entry[], d: Digits, unit: string, word: Word): ExtractResult {
+export function basisCsv(all: readonly Entry[], d: Digits, unit: string, word: Word, site: Site = NO_SITE): ExtractResult {
+  /** 사다리꼴이 있으면 윗변의 칸이 하나 더 있다 */
+  const trap = all.some((e) => e.basis.lines.some((l) => l.c !== undefined));
   const plain = (n: bigint, s: number): string => told(n, s).replace('−', '-');
   const u = unit && ` (${unit})`;
   const rows: string[][] = [];
@@ -224,7 +280,87 @@ export function basisCsv(all: readonly Entry[], d: Digits, unit: string, word: W
     if (byFloor) rows.push([f.label, '', '', '', word('합계'), '', '', added(f.list), '', plain(sumOf(f.list), d.area), '', '', '']);
   }
   rows.push(['', '', '', '', word('합계'), '', '', added(all), '', plain(sumOf(all), d.area), '', '', '']);
-  return { columns: [word('층'), word('용도'), word('번호'), word('이름'), word('꼴'), word('가로 · 밑변 · 반지름 · X') + u, `${word('세로 · 높이 · 각 · Y')}${unit && ` (${unit}, °)`}`, word('산출식'), word('배면적'), word('면적') + (unit && ` (${unit}²)`), word('잰 넓이'), word('차이'), word('비고')], rows };
+  const rates = ratesOf(all, d, site, word);
+  if (rates.length) rows.push(['', '', '', '', word('대지의 넓이'), '', '', '', '', ((l) => told(l.n, l.p))(plainOf(site.area)!), '', '', '']);
+  for (const r of rates) rows.push(['', '', '', '', `${r.name} (%)`, '', '', r.text, '', told(r.value, RATE), '', '', '']);
+  if (trap) {
+    const tops = new Map(all.flatMap((e) => ((n) => e.basis.lines.map((l, i): [string, string] => [tagOf(e.no, n + i), l.c === undefined ? '' : plain(l.c, d.len)]))(e.basis.rings.reduce((s, r) => s + r.rows.length, 0))));
+    for (const r of rows) r.splice(7, 0, tops.get(r[2]!) ?? '');
+  }
+  return { columns: [word('층'), word('용도'), word('번호'), word('이름'), word('꼴'), word('가로 · 밑변 · 반지름 · X') + u, `${word('세로 · 높이 · 각 · Y')}${unit && ` (${unit}, °)`}`, ...(trap ? [word('윗변') + u] : []), word('산출식'), word('배면적'), word('면적') + (unit && ` (${unit}²)`), word('잰 넓이'), word('차이'), word('비고')], rows };
+}
+
+/**
+ * 엑셀의 칸들(821차): 조각의 넓이 · 소계 · 합계 · 비율이 모두 식이라, 치수를 고치면 따라 바뀐다. 끝맺는 법도 식에 있다.
+ * 스프레드시트의 이진 소수가 꼭 반인 값을 놓치지 않게, 곱은 나올 수 있는 자릿수에서 한 번 끝맺은 뒤 넓이의 자릿수로 끝맺는다
+ */
+export function basisCells(all: readonly Entry[], d: Digits, unit: string, word: Word, site: Site = NO_SITE): XCell[][] {
+  const [trap, xy] = [all.some((e) => e.basis.lines.some((l) => l.c !== undefined)), all.some((e) => e.basis.rings.length)];
+  const u = unit && ` (${unit})`;
+  const heads = [word('번호'), word('이름'), word('꼴'), word('가로 · 밑변 · 반지름 · X') + u, `${word('세로 · 높이 · 각 · Y')}${unit && ` (${unit}, °)`}`, ...(trap ? [word('윗변') + u] : []), word('산출식'), ...(xy ? [word('배면적')] : []), word('면적') + (unit && ` (${unit}²)`), word('비고')];
+  const rows: XCell[][] = [heads];
+  const L = (i: number): string => String.fromCharCode(65 + i);
+  const [text, twice, area] = [trap ? 6 : 5, trap ? 7 : 6, heads.length - 2];
+  const [fn, wide] = [d.cutArea === 'round' ? 'ROUND' : 'ROUNDDOWN', 2 * d.len + 1];
+  const num = (n: bigint, places: number, f?: string): XCell => ({ v: told(n, places).replace('−', '-'), places, ...(f ? { f } : {}) });
+  /** 다음에 놓일 줄의 번호 */
+  const next = (): number => rows.length + 1;
+  const put = (cells: Partial<Record<number, XCell>>): void => void rows.push(heads.map((_, i) => cells[i] ?? ''));
+  const sub = word('소계');
+  const room = (e: Entry): void => {
+    const { lines, rings, sum } = e.basis;
+    const from = next();
+    let i = 0;
+    for (const r of rings) {
+      const top = next();
+      r.rows.forEach((p, n) => {
+        const [up, down] = [top + ((n + 1) % r.rows.length), top + ((n + r.rows.length - 1) % r.rows.length)];
+        put({ 0: tagOf(e.no, i), 1: i ? '' : e.name, 2: word('점'), 3: num(p.x, d.len), 4: num(p.y, d.len), [twice]: num(p.twice, 2 * d.len, `ROUND(D${next()}*(E${up}-E${down}),${2 * d.len})`) });
+        i++;
+      });
+      const half = `${fn}(ROUND(SUM(${L(twice)}${top}:${L(twice)}${next() - 1})/2,${wide}),${d.area})`;
+      put({ 2: word('배면적'), [text]: `${r.sign < 0 ? '−' : ''}${told(r.twice, 2 * d.len)} ÷ 2`, [area]: num(r.area, d.area, (r.sign < 0 ? '-' : '') + half) });
+    }
+    for (const l of lines) {
+      const [k, minus] = [next(), l.part.sign < 0 ? '-' : ''];
+      const round = (f: string): string => `${minus}${fn}(ROUND(${f},${wide}),${d.area})`;
+      const f = { rect: round(`D${k}*E${k}`), tri: round(`D${k}*E${k}/2`), trap: round(`(D${k}+F${k})*E${k}/2`), disc: `${minus}${fn}(PI()*D${k}^2,${d.area})`, seg: `${minus}${fn}(D${k}^2/2*(PI()*E${k}/180-SIN(PI()*E${k}/180)),${d.area})` }[l.part.kind];
+      put({ 0: tagOf(e.no, i), 1: i ? '' : e.name, 2: word(KIND[l.part.kind]), 3: num(l.a, d.len), ...(l.part.kind === 'disc' ? {} : { 4: num(l.b, l.part.kind === 'seg' ? DEG : d.len) }), ...(l.c === undefined ? {} : { 5: num(l.c, d.len) }), [text]: (l.part.sign < 0 ? '− ' : '') + l.text, [area]: num(l.area, d.area, f) });
+      i++;
+    }
+    put({ 0: String(e.no), 1: e.name, 2: sub, [area]: num(sum, d.area, next() > from ? `SUM(${L(area)}${from}:${L(area)}${next() - 1})` : undefined), [area + 1]: gapText(e, d, word).join(' / ') });
+  };
+  /** 그 줄들 사이의 소계만 더한다 */
+  const subs = (from: number, to: number): string => `SUMIF(C${from}:C${to},"${sub}",${L(area)}${from}:${L(area)}${to})`;
+  const total = (name: string, l: readonly Entry[], f: string): number => {
+    const at = next();
+    put({ 1: [name, word('합계')].filter(Boolean).join(' '), [text]: added(l), [area]: num(sumOf(l), d.area, f) });
+    return at;
+  };
+  const { floors, uses, byFloor, byUse } = groups(all, word);
+  const [ofUse, ofFloor] = [new Map<string, number[]>(), new Map<string, [number, number]>()];
+  for (const f of floors) {
+    if (byFloor) put({ 1: f.label });
+    const top = next();
+    for (const g of uses(f.list)) {
+      if (byUse) put({ 1: g.label });
+      const from = next();
+      g.list.forEach(room);
+      if (byUse) ofUse.set(g.label, [...(ofUse.get(g.label) ?? []), total([f.label, g.label].filter(Boolean).join(' '), g.list, subs(from, next() - 1))]);
+    }
+    ofFloor.set(f.list[0]?.floor ?? '', [top, next() - 1]);
+    if (byFloor) total(f.label, f.list, subs(top, next() - 1));
+  }
+  if (byUse && byFloor && floors.length > 1) for (const g of uses(all)) total(`${word('모든 층')} ${g.label}`, g.list, ofUse.get(g.label)!.map((r) => L(area) + r).join('+'));
+  total('', all, subs(2, next() - 1));
+  const rates = ratesOf(all, d, site, word);
+  if (rates.length) {
+    const land = next();
+    const { n, p } = plainOf(site.area)!;
+    put({ 1: word('대지의 넓이'), [area]: num(n, p) });
+    for (const r of rates) put({ 1: `${r.name} (%)`, [text]: r.text, [area]: num(r.value, RATE, `${fn}(ROUND((${r.floors.map((f) => subs(...ofFloor.get(f)!)).join('+')})/${L(area)}${land}*100,9),${RATE})`) });
+  }
+  return rows;
 }
 
 // --- 살필 것 ----------------------------------------------------------------------------
@@ -235,6 +371,7 @@ export function wallGaps(split: Split, k: number, d: Digits): { wall: string; pa
   // 치수를 적는 변만: 네모의 네 변, 세모의 밑변과 직각인 변
   const sides = split.parts.flatMap((p): [Pt, Pt][] => {
     if (p.kind === 'rect') return p.pts.map((a, i) => [a, p.pts[(i + 1) % 4]!]);
+    if (p.kind === 'trap') return [[p.pts[0], p.pts[1]], [p.pts[2], p.pts[3]], ...(([[p.pts[3], p.pts[0]], [p.pts[2], p.pts[1]]] as [Pt, Pt][]).filter(([c, a]) => dist(c, p.from) <= 1e-9 * dist(c, a) && dist(a, p.foot) <= 1e-9 * dist(c, a)))];
     if (p.kind !== 'tri') return [];
     const [a, b, c] = p.pts;
     return [[a, b], ...[a, b].flatMap((q): [Pt, Pt][] => (dist(q, p.foot) <= 1e-9 * dist(a, b) ? [[q, c]] : []))];

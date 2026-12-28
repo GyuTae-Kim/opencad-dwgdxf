@@ -6,6 +6,8 @@
  *  - 철근은 넣은 간격으로 한 가닥씩 놓아, 그 자리에서 칸을 지나는 길이를 잰다: ㄴ자와 비스듬한 칸, 뚫린 데에서 끊긴 것도 같은 셈이다. 받치는 데에서는 정착만큼 더하고, 드러난 끝에서는 피복만큼 빼고 넣은 길이만큼 구부린다
  *  - 단부와 중앙이 다른 상부근: 두 데에 함께 드는 가닥은 지나가고, 단부에 더 있는 것은 단부의 길이 + 정착 + 여장, 중앙에 더 있는 것은 중앙의 길이 + 여장 둘(보와 같음)
  *  - 말뚝(819차)은 개수와 길이의 합이다. 현장에서 타설한다고 적은 것만 지름과 길이로 콘크리트를 낸다: 만들어 온 말뚝의 콘크리트는 타설하지 않는다
+ *  - 말뚝의 철근(821차): 주근은 말뚝의 길이에서 밑의 피복을 빼고 기초로 들어가는 정착을 더한 것. 띠철근은 두 끝에서 피복만큼 안쪽부터 적힌 간격으로 두르고, 둘레는 피복을 뺀 동그라미에 갈고리 둘(기둥과 같음).
+ *    나선은 같은 구간을 적힌 간격으로 감은 한 가닥의 길이에 두 끝에서 더 감는 수를 더한다. 길이를 모르거나 주근과 띠철근 가운데 하나만 적었으면 셈하지 않는다
  *  - 뚫린 데의 둘레와 귀를 보강하는 철근, 받침 철근(우마 · 스페이서)은 표에 없으면 세지 않는다
  */
 import type { Vec2 } from '../../core/model';
@@ -45,8 +47,12 @@ export interface BaseOpts {
   stock: number;
   /** 위와 아래를 적지 않은 기초의 배근: 셈하지 않음 · 아래만 · 두 켜 */
   bare: 'ask' | 'one' | 'two';
+  /** 말뚝(821차): 피복, 띠철근의 갈고리(지름의 배), 나선의 두 끝에서 더 감는 수 */
+  coverP: number;
+  hook: number;
+  turns: number;
 }
-export const FIRST_OPTS: BaseOpts = { times: 1, lean: 0, leanOut: 100, rubble: 0, rubbleOut: 100, coverF: 80, coverS: 20, bend: 0, anchor: 40, lap: 50, extra: 15, zone: 25, inset: 50, stock: 12000, bare: 'ask' };
+export const FIRST_OPTS: BaseOpts = { times: 1, lean: 0, leanOut: 100, rubble: 0, rubbleOut: 100, coverF: 80, coverS: 20, bend: 0, anchor: 40, lap: 50, extra: 15, zone: 25, inset: 50, stock: 12000, bare: 'ask', coverP: 80, hook: 10, turns: 1.5 };
 
 export interface Run {
   dir: 'short' | 'long';
@@ -55,9 +61,11 @@ export interface Run {
   d: number;
   long: number;
   n: number;
+  /** 말뚝의 것이면 어느 철근인지. dir과 layer는 뜻이 없다 */
+  part?: 'main' | 'tie' | 'coil';
 }
-/** 철근을 셈하지 못한 까닭 */
-export type NoSteel = 'none' | 'unread' | 'layer' | 'pile';
+/** 철근을 셈하지 못한 까닭. long · half · made · thin은 말뚝의 것: 길이를 모름 · 주근이나 띠철근이 없음 · 만들어 온 말뚝 · 피복보다 가늚 */
+export type NoSteel = 'none' | 'unread' | 'layer' | 'long' | 'half' | 'made' | 'thin';
 export interface Amount {
   area: number;
   concrete: number;
@@ -173,6 +181,27 @@ function add(list: Run[], r: Run): void {
   const had = list.find((x) => x.d === r.d && x.layer === r.layer && x.dir === r.dir && x.grade === r.grade && Math.abs(x.long - r.long) < 0.5);
   if (had) had.n += r.n;
   else list.push({ ...r });
+}
+
+/** 말뚝 하나의 철근(821차). 배근을 적지 않은 만들어 온 말뚝은 철근이 없는 것이 아니라 셀 것이 없는 것이라 빈 목록이다 */
+export function pileBars(e: BaseEntry, o: BaseOpts): Run[] | NoSteel {
+  const { cage } = e;
+  if (!cage) return e.cast ? 'none' : [];
+  if (e.twice || typeof cage === 'string') return 'unread';
+  // PHC나 강관에 적힌 배근은 두부를 기초에 잇는 것일 수 있다: 온 길이로 셈하지 않는다
+  if (e.cast === false) return 'made';
+  if (!cage.main || !cage.tie) return 'half';
+  if (e.long === null || e.dia === null) return 'long';
+  const { tie } = cage;
+  const ring = Math.PI * (e.dia - 2 * o.coverP);
+  const high = e.long - 2 * o.coverP;
+  const n = countOf(e.long, tie.gap, 'both', true, o.coverP);
+  if (!(ring > 0) || !(high > 0) || n === null) return 'thin';
+  const own = { dir: 'long', layer: 'bottom' } as const;
+  return [
+    ...cage.main.map((b): Run => ({ ...own, part: 'main', grade: b.grade, d: b.d, long: e.long! - o.coverP + o.anchor * b.d, n: b.n })),
+    tie.coil ? { ...own, part: 'coil', grade: tie.grade, d: tie.d, long: (high / tie.gap) * Math.hypot(ring, tie.gap) + 2 * o.turns * ring, n: 1 } : { ...own, part: 'tie', grade: tie.grade, d: tie.d, long: ring + 2 * o.hook * tie.d, n },
+  ];
 }
 
 // --- 기초 -----------------------------------------------------------------------------------

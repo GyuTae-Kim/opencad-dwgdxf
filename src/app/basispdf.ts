@@ -41,7 +41,7 @@ export function pictureOf(b: AreaBasis, items: readonly Item[]): Look {
     const f = b.figure(x, LETTER * per);
     for (const c of f.lines) lines.push({ pts: [at(c.a), at(c.b)].flat(), weight: 13, aci: 5 });
     for (const d of f.dims) {
-      if (d.bare) lines.push({ pts: [at(d.a), at(d.b)].flat(), weight: 9, aci: 8 });
+      if (d.bare) for (const pts of dashes(at(d.a), at(d.b))) lines.push({ pts, weight: 9, aci: 8 });
       const t = dimText(d);
       const [px, py] = at(t.p);
       least = Math.min(least, d.h / per);
@@ -56,6 +56,13 @@ export function pictureOf(b: AreaBasis, items: readonly Item[]): Look {
   return { picture: { lines, texts }, scale: denom ? `1/${denom} (A3)` : '', least };
 }
 
+/** 높이의 점선: 1.5 mm를 긋고 1 mm를 띄운다 */
+function dashes([x0, y0]: [number, number], [x1, y1]: [number, number]): number[][] {
+  const l = Math.hypot(x1 - x0, y1 - y0);
+  const at = (d: number): number[] => ((t) => [x0 + t * (x1 - x0), y0 + t * (y1 - y0)])(Math.min(1, d / l));
+  return Array.from({ length: Math.ceil(l / 2.5) }, (_, i) => [...at(2.5 * i), ...at(2.5 * i + 1.5)]);
+}
+
 export interface BasisPdfHooks {
   onDone(n: number, all: number): void;
   live(): boolean;
@@ -65,7 +72,7 @@ export interface BasisPdfHooks {
 export async function basisPdf(b: AreaBasis, title: string, word: Word, { onDone, live }: BasisPdfHooks): Promise<{ blob: Blob; pages: number } | null> {
   const { engine } = b.app;
   const pdf = new PdfWriter(engine);
-  const floors = [...new Set(b.items.map((x) => x.floor))].map((f) => b.items.filter((x) => x.floor === f));
+  const floors = [...new Set(b.good.map((x) => x.floor))].map((f) => b.good.filter((x) => x.floor === f));
   const jobs = floors.flatMap((list) => (list.length > 1 && pictureOf(b, list).least < LEAST ? list.map((x) => [x]) : [list]));
   const add = async (t: PaperTable, name: string): Promise<void> => {
     const text = await engine.paper(t);

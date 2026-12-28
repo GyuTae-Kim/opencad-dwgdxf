@@ -9,11 +9,12 @@ import { figureOf } from '../src/edit/basis/figure';
 import { type Part, type Plan, type Split, partArea, partSize, plainPlan, splitRegion } from '../src/edit/basis/split';
 import { pickerOf } from './app/nestmodel';
 import { SheetDoc } from './titlesheet';
-import { type Digits, basisOf, basisSheet, mixedWalls, told, wallGaps } from '../src/edit/basis/sums';
+import { relate, slits } from '../src/edit/basis/relate';
+import { type Digits, type Entry, basisCells, basisCsv, basisOf, basisSheet, mixedWalls, told, wallGaps } from '../src/edit/basis/sums';
 
 type XY = [number, number];
 const ring = (...p: XY[]): Piece[] => p.map(([x, y], i) => ({ k: 'line', a: { x, y }, b: ((q) => ({ x: q[0], y: q[1] }))(p[(i + 1) % p.length]!) }));
-const brief = (s: Split): string => s.parts.map((p: Part) => `${p.sign < 0 ? '−' : ''}${{ rect: '네모', tri: '세모', seg: '활꼴', disc: '원' }[p.kind]} ${partSize(p).map((v) => +v.toFixed(3)).join('×')}`).join(' · ');
+const brief = (s: Split): string => s.parts.map((p: Part) => `${p.sign < 0 ? '−' : ''}${{ rect: '네모', tri: '세모', trap: '사다리꼴', seg: '활꼴', disc: '원' }[p.kind]} ${partSize(p).map((v) => +v.toFixed(3)).join('×')}`).join(' · ');
 const cut = (loops: Piece[][], plan: Partial<Plan> = {}): Split => splitRegion(loops, { ...plainPlan(), ...plan }, 1);
 const D: Digits = { len: 2, area: 2, cutLen: 'round', cutArea: 'round' };
 
@@ -93,4 +94,60 @@ it('문 자리를 막고 재는 방에 둥근 기둥이 있어도 재기가 끝�
   const look = new QuickLook({ doc: d.doc, gen: 0, picker: pickerOf(d.doc), view: [-2000, -2000, 8000, 6000], px: 20, tol: 0, ax: { x: 1, y: 0 }, ...scopeOf({ ...plainRule(), gap: 1000 }, 1) }, new Placed());
   const r = look.region({ x: 1000, y: 1000 })!;
   expect([Math.round(r.a), r.openings?.length, brief(cut(r.loops as Piece[][]))]).toEqual([Math.round(24e6 - Math.PI * 9e4), 1, '네모 6000×4000 · −원 300×6.283']);
+});
+
+it('고른 도형의 사이: 변에 붙은 것은 빼는 것이고, 일부만 겹친 것과 저를 가로지르는 것은 까닭과 함께 셈하지 않는다(821차)', () => {
+  const box = (x: number, y: number, w: number, h: number): XY[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const told = (...rings: XY[][]): string => ((r) => [...r.tops.map((t) => `${t.i}${t.isles.length ? `−${t.isles.join('−')}` : ''}${t.why ? ` ${t.why} ${t.by.join()}` : ''}`), ...r.twins.map((i) => `=${i}`)].join(' | '))(relate(rings.map((p) => ({ ring: p.map(([x, y]) => ({ x, y })), off: 0 })), 5000));
+  const room = box(0, 0, 4000, 3000);
+  expect([
+    // 왼쪽 · 오른쪽 위의 귀 · 1 mm 삐져나온 샤프트
+    told(room, box(0, 1000, 500, 400), box(3500, 2600, 500, 400), box(3501, 500, 500, 400)),
+    told(room, box(3000, 0, 4000, 3000), box(9000, 0, 2000, 2000)),
+    told(room, box(-200, 1000, 500, 400)),
+    told(room, box(500, 500, 900, 900), box(900, 900, 900, 900)),
+    told(room, [...room].reverse(), box(4000, 0, 2000, 3000)),
+    // 섬 속의 섬, 8자, 끝이 지나친 것, 한 귀에서 닿기만 한 것
+    told(room, box(500, 500, 2000, 2000), box(900, 900, 500, 500)),
+    told([[0, 0], [4000, 3000], [4000, 0], [0, 3000]], [[9000, 0], [13000, 0], [13000, 3000], [11000, 3000], [11000, 2000], [12000, 2000], [12000, 3500], [9000, 3500]], [[20000, 0], [22000, 0], [22000, 2000], [24000, 2000], [24000, 4000], [22000, 4000], [22000, 2000], [20000, 2000]]),
+  ]).toEqual(['0−1−2−3', '0 over 1 | 1 over 0 | 2', '0 over 1 | 1 over 0', '0−1−2 isle ', '0 | 2 | =1', '0−1 | 2', '0 self  | 1 self  | 2']);
+  expect(slits([room, box(4005, 0, 2000, 3000), box(6005, 0, 2000, 3000), box(8205, 0, 2000, 3000)].map((q) => q.map(([x, y]) => ({ x, y }))), 0.5, 30)).toEqual([[0, 1, 5]]);
+});
+
+it('사다리꼴도 쓰거나 세모로만 나눈다. 살짝 기운 방에 바늘이 생기지 않고, 어긋난 귀에서 끝없이 나뉘지 않는다(821차)', () => {
+  const how = (p: XY[], shapes: 'trap' | 'tri', fine = 1): string => brief(splitRegion([ring(...p)], plainPlan(), fine, shapes));
+  const [slope, trap]: XY[][] = [[[0, 0], [6000, 0], [6000, 4040], [0, 4000]], [[0, 0], [5000, 0], [4000, 4000], [1000, 4000]]];
+  // 사다리꼴은 아랫변과 높이를 적고, 윗변은 산출식에 있다
+  expect([how(slope!, 'trap'), how(trap!, 'trap'), how([[0, 0], [4000, 0], [4000, 3000], [0, 3000]], 'trap'), how([[0, 0], [4000, 0], [4000, 3000], [0, 3000]], 'tri')]).toEqual(['사다리꼴 4040×6000', '사다리꼴 5000×4000', '네모 4000×3000', '세모 4000×3000 · 세모 4000×3000']);
+  const s = splitRegion([ring(...slope!)], plainPlan(), 10, 'trap');
+  const b = basisOf(s, 24.12e6, 0.001, D, 'trap');
+  expect([b.lines.map((l) => `${l.text} = ${told(l.area, 2)}`), figureOf(s, b, 1, 2, 100).dims.map((d) => `${d.text}${d.bare ? ' 점선' : ''}`)]).toEqual([['(4.04 + 4.00) × 6.00 ÷ 2 = 24.12'], ['4.04', '4.00', '6.00']]);
+  const off = [[[0, 0], [6000, 0], [6001, 4002], [0, 4000]], [[0, 0], [6000, 0], [6000, 1500], [2002, 1501], [2000, 3000], [6000, 3000], [6000, 4500], [0, 4500]]] as XY[][];
+  expect(off.flatMap((p) => [0.1, 1, 10].flatMap((fine) => (['trap', 'tri'] as const).map((k) => splitRegion([ring(...p)], plainPlan(), fine, k)))).filter((x) => !x.ok || x.parts.length > 8)).toEqual([]);
+});
+
+it('엑셀의 칸은 넓이 · 소계 · 합계 · 대지에 견준 비율이 식이고, 비율은 적은 수로 셈한다(821차)', () => {
+  const entry = (no: number, floor: string, loops: Piece[][], real: number): Entry => ({ no, name: `방${no}`, use: '', floor, basis: basisOf(splitRegion(loops, plainPlan(), 10, 'trap'), real, 0.001, D, 'trap'), notes: [] });
+  const list = [entry(1, '1층', [ring([0, 0], [6000, 0], [6000, 4040], [0, 4000]), ring([500, 500], [900, 500], [900, 1100], [500, 1100])], 23.88e6), entry(2, '지하', [ring([0, 0], [4000, 0], [0, 3000])], 6e6)];
+  const site = { area: '180.5', foot: '1층', out: ['지하'] };
+  const cells = basisCells(list, D, 'm', (x) => x, site);
+  expect(cells.map((r) => r.map((c) => (typeof c === 'string' ? c : `${c.v}${c.f ? ` =${c.f}` : ''}`)).join('|'))).toEqual([
+    '번호|이름|꼴|가로 · 밑변 · 반지름 · X (m)|세로 · 높이 · 각 · Y (m, °)|윗변 (m)|산출식|면적 (m²)|비고',
+    '|1층|||||||',
+    '1-1|방1|사다리꼴|4.04|6.00|4.00|(4.04 + 4.00) × 6.00 ÷ 2|24.12 =ROUND(ROUND((D3+F3)*E3/2,5),2)|',
+    '1-2||네모|0.40|0.60||− 0.40 × 0.60|-0.24 =-ROUND(ROUND(D4*E4,5),2)|',
+    '1|방1|소계|||||23.88 =SUM(H3:H4)|',
+    '|1층 합계||||||23.88 =SUMIF(C3:C5,"소계",H3:H5)|',
+    '|지하|||||||',
+    '2-1|방2|세모|4.00|3.00||4.00 × 3.00 ÷ 2|6.00 =ROUND(ROUND(D8*E8/2,5),2)|',
+    '2|방2|소계|||||6.00 =SUM(H8:H8)|',
+    '|지하 합계||||||6.00 =SUMIF(C8:C9,"소계",H8:H9)|',
+    '|합계|||||1 + 2|29.88 =SUMIF(C2:C10,"소계",H2:H10)|',
+    '|대지의 넓이||||||180.5|',
+    '|건축 면적(1층) ÷ 대지 (%)|||||23.88 ÷ 180.5 × 100|13.23 =ROUND(ROUND((SUMIF(C3:C5,"소계",H3:H5))/H12*100,9),2)|',
+    '|연면적(1층) ÷ 대지 (%)|||||23.88 ÷ 180.5 × 100|13.23 =ROUND(ROUND((SUMIF(C3:C5,"소계",H3:H5))/H12*100,9),2)|',
+  ]);
+  // 23.88 ÷ 180.5 = 0.132299…: 버리면 13.22
+  const { columns, rows } = basisSheet(list, { ...D, cutArea: 'floor' }, 'm', (x) => x, site);
+  expect([rows.at(-1), columns.length, basisCsv(list, D, 'm', (x) => x, site).rows.map((r) => r.length).every((n) => n === 14)]).toEqual([['', '연면적(1층) ÷ 대지', '23.88 ÷ 180.5 × 100', '13.22 %', ''], 5, true]);
 });
