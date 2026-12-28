@@ -219,13 +219,14 @@ const WAIT_TABLE: Record<string, number> = {
   // 813차 넷: 도면에 적을 말을 정하는 사이 다른 도면으로 갔거나 그만두었으면 넣거나 고치지 않는다(아래 막는 꼴)
   'src/app/rebar-draw.ts': 4,
   // 815차 둘: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않는다. 표를 견주는 사이 판이 다른 도면으로 갔으면 그리지 않는다(아래 막는 꼴)
-  'src/app/frame-ui.ts': 2,
+  'src/app/frame-ui.ts': 4,
   // 815차 셋: 표의 말을 정하는 사이 — 자리를 찍은 뒤에는 도면을 다시 읽고, 다른 도면이면 넣지 않는다(아래 막는 꼴)
   'src/app/frame.ts': 3,
   // 816차 셋과 셋: 보 · 기둥 물량과 같다. 여러 도면을 세는 사이의 것은 표를 넣는 자리(putMany)가 막는다
   'src/app/wallqty-ui.ts': 2,
   'src/app/wallqty.ts': 3,
   'src/app/wallset-ui.ts': 1,
+  // 818차 +2: frame-ui.ts — 칸마다의 두께를 읽는 slab.ts 조각을 받는 사이 도면이나 판이 바뀌었으면 그만둔다(app.active !== st, this.set === set)
   // 817차 셋과 셋: 벽 물량과 같다
   'src/app/slab-ui.ts': 2,
   'src/app/slab.ts': 3,
@@ -441,7 +442,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 349(94파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 351(94파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -461,7 +462,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 349 || Object.keys(seen).length !== 94) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 349·94)`);
+    if (total !== 351 || Object.keys(seen).length !== 94) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 351·94)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

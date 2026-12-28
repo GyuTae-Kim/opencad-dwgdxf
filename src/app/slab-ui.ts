@@ -251,7 +251,7 @@ class SlabPanel {
       tables.list.length ? p(uiFill('일람표에서 부호 {0}개를 읽었습니다.', String(new Set(tables.list.map((e) => e.name)).size)), 'dim') : p(uiText('기초나 슬래브의 일람표를 찾지 못했습니다. 부호와 두께를 적은 칸이 있는 표가 다른 도면에 있으면, 그 도면을 열고 「셀 것」에서 고르십시오.'), 'bad'),
       ...(rows.length ? [p(sum(t))] : tables.list.length ? [p(uiText('일람표의 부호를 평면에서 찾지 못했습니다.'), 'bad')] : []),
       ...(floor ? [p(`${uiText('보 · 기둥과 합친 한 층')}: ${sum(floor.all)}`)] : []),
-      ...(floor && apart.slab !== null ? [p(uiFill('보 · 기둥 물량에는 슬래브 두께가 {0} mm로 들어 있어 보의 거푸집이 이 평면과 다릅니다.', fixed(set.frame.cfg.slab, 0)), 'bad', ...(Number.isNaN(apart.slab) || this.app.viewOnly ? [] : [document.createTextNode(' '), h('button', { type: 'button', translate: 'no', onclick: () => (set.frame.set({ slab: apart.slab! }), set.load(), this.render()) }, uiFill('{0} mm로 맞추기', fixed(apart.slab, 0)))]))] : []),
+      ...(floor && apart.slab !== null ? [p(uiFill('보 · 기둥 물량에는 슬래브 두께가 {0} mm로 들어 있어 보의 거푸집이 이 평면과 다릅니다.', fixed(set.frame.cfg.slab, 0)), 'bad', ...(Number.isNaN(apart.slab) ? [document.createTextNode(' '), h('button', { type: 'button', onclick: () => (set.frame.set({ per: true }), set.load(), this.render()) }, '칸마다의 두께로 셈하기')] : this.app.viewOnly ? [] : [document.createTextNode(' '), h('button', { type: 'button', translate: 'no', onclick: () => (set.frame.set({ slab: apart.slab! }), set.load(), this.render()) }, uiFill('{0} mm로 맞추기', fixed(apart.slab, 0)))]))] : []),
       ...(floor && apart.times ? [p(uiText('보 · 기둥 물량과 같은 층의 수가 다릅니다.'), 'bad')] : []),
       ...(t.least ? [p(uiText('부호가 없는 칸에 닿은 끝은 거푸집인지 몰라 넣지 않았으므로 「≥」입니다.'), 'dim')] : []),
       ...(faults.length ? [p(uiText('세지 않은 부호는 합계에 없습니다. 누르면 그 자리로 갑니다.'), 'dim')] : []),

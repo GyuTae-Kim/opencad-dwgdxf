@@ -323,6 +323,26 @@ describe('모르는 자리를 정한다', () => {
       ['door', 12200, 29820, 0, 'door 1800'], ['window', 14000, 31440, 0, 'window 1800'], ['open', 12200, 29820, 0, 'open 1800'], ['wall', 14000, 33600, 0, 'wall 1800'], [null, 14000, 33600, 1, ''],
     ]);
   });
+  it('창호표의 부호가 말하면 그것으로 정하고(818차), 사용자가 정한 것이 먼저다. 끄거나 모르는 부호면 모르는 자리다', async () => {
+    const got = async (mark: string, sched = true): Promise<unknown> => {
+      const doc = plan();
+      const write = (text: string, x: number, y: number): void => put(doc, { ...entityDefaults(), handle: H(), type: 'TEXT', insert: { x, y, z: 0 }, halign: 0, valign: 0, height: 200, text, rotation: 0, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0 } as never);
+      [['부호', '규격'], [mark, '1800x1500']].forEach((row, i) => row.forEach((t, k) => (put(doc, box(k * 3000, -5700 - i * 700, (k + 1) * 3000, -5000 - i * 700)), write(t, k * 3000 + 300, -5450 - i * 700))));
+      write(mark, 1700, -700);
+      const { rooms, l, id } = await press(doc);
+      const seen = (): unknown[] => ((r, fin) => [r.walls!.ways[0]!.kind, r.walls!.ways[0]!.mark ?? '', Math.round(fin.skirt), Math.round(fin.wall! / 1e3), fin.said.length, fin.unsure.length])(rooms.find(l, id)!, rooms.rows(l)[0]!.fin!);
+      rooms.setFinish(l, { sched });
+      const first = seen();
+      rooms.settle(l, id, spotsIn(rooms.find(l, id)!.walls!)[0]!, 'wall');
+      const wall = seen();
+      rooms.settle(l, id, spotsIn(rooms.find(l, id)!.walls!)[0]!, null);
+      return [first, wall, seen()];
+    };
+    // 둘레 14 × 2.4에서 1.8 × 1.5를 뺀다
+    const wall = ['wall', '', 14000, 33600, 1, 0];
+    const none = ['unsure', '', 14000, 33600, 0, 1];
+    expect([await got('AW1'), await got('SD1'), await got('XX1'), await got('AW1', false)]).toEqual([[['window', 'AW1', 14000, 30900, 0, 0], wall, ['window', 'AW1', 14000, 30900, 0, 0]], [['door', 'SD1', 12200, 30900, 0, 0], wall, ['door', 'SD1', 12200, 30900, 0, 0]], [none, wall, none], [none, wall, none]]);
+  });
   it('간직한 목록에 남고, 새 판의 그 자리가 그대로면 따라가고 달라졌으면 다시 묻는다', async () => {
     const { rooms, l, id } = await press(plan());
     rooms.settle(l, id, spotsIn(rooms.find(l, id)!.walls!)[0]!, 'window');

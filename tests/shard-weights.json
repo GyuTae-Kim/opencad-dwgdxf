@@ -395,6 +395,7 @@
   "tests/assocnet/objects.test.ts": 118,
   "tests/basis798.test.ts": 850,
   "tests/batch790.test.ts": 950,
+  "tests/bays818.test.ts": 2900,
   "tests/blkcmds/attach.test.ts": 183,
   "tests/blkcmds/attedit-height201.test.ts": 26,
   "tests/blkcmds/attext.test.ts": 24,

@@ -8,7 +8,7 @@ import type { Way, WayKind } from '../edit/hatch/doorways';
 import { uiFill, uiText } from './i18n-text';
 import { givenFrom, openingsFor } from './openread';
 import type { Room, RoomList, Rooms } from './roomcmd';
-import { type Choice, type Finish, saidIn, sameSpot, spotsIn, waysIn, widthOf } from './roomfinish';
+import { type Choice, type Finish, markedIn, saidIn, sameSpot, spotsIn, waysIn, widthOf } from './roomfinish';
 import { CHOICES, type RoomUnits, areaTexts, finishTotal, lengthTexts } from './rooms';
 import { h, parseDecimal } from './ui/dom';
 import type { Pt } from './view';
@@ -137,6 +137,7 @@ export class FinishBox {
       h('summary', {}, '셈하는 법과 색의 뜻'),
       h('p', {}, '높이는 도면에 없어 넣은 값으로 셈합니다. 걸레받이는 둘레에서 문과 트인 데의 폭을 뺀 길이이고, 벽면적은 거기에 높이를 곱해 문과 창을 뺀 넓이입니다.'),
       h('p', {}, '도면에 뺀 문과 트인 데는 보라, 창은 하늘색, 문인지 창인지 몰라 빼지 않은 곳은 붉은 점선으로 보입니다.'),
+      h('p', {}, '문인지 창인지 모를 곳에 창호표의 부호가 있으면 부호가 말하는 문이나 창으로 정합니다(SD1은 문, AW1은 창). 줄의 글을 눌러 고칠 수 있습니다.'),
       h('p', {}, '빼지 않은 곳은 줄의 글을 누르거나, 방을 누르는 동안 도면의 붉은 점선을 눌러 문 · 창 · 트인 데 · 벽 가운데 하나로 정합니다. 정한 것은 표와 CSV에 「정한 값」으로 적습니다.'),
       h('p', {}, '「확실하지 않음」은 둘레가 문짝이나 벽 속을 따라가 값이 다를 수 있는 방입니다. 벽과 틈 설정에서 벽의 도면층만 고르면 풀리기도 합니다.'),
     );
@@ -240,7 +241,7 @@ export class SpotAsk {
         'div',
         { class: 'rm-btns' },
         ...(Object.keys(CHOICES) as Choice[]).map((k) => btn(CHOICES[k], () => pick(k), way.kind === k)),
-        ...(way.kind === 'unsure' ? [] : [btn('다시 모름으로', () => this.rooms.settle(l, r.id, way, null))]),
+        ...(way.kind === 'unsure' || way.mark ? [] : [btn('다시 모름으로', () => this.rooms.settle(l, r.id, way, null))]),
         ...(all.length > 1 ? [btn('다음 자리', () => go(next(no, false)!))] : []),
         btn('닫기', () => this.close(l)),
       ),
@@ -281,6 +282,7 @@ export function renderFinishLine({ el, text, tall }: FinishLine, rooms: Rooms, l
   const list = (k: WayKind): string => waysIn(w, k).map((x) => lengthTexts(x.w, u)[0]!).join(', ');
   const n = (k: WayKind): number => waysIn(w, k).length;
   const said = saidIn(w);
+  const marked = markedIn(w);
   /** 모르는 자리나 정한 자리를 묻는 단추 */
   const ask = (cls: string, title: string, label: string, first: () => Way): HTMLElement => h('button', { type: 'button', class: `set ${cls}`, title, onclick: () => rooms.panel.ask(l, r.id, first()) }, label);
   const parts: (Node | string)[][] = [
@@ -292,6 +294,7 @@ export function renderFinishLine({ el, text, tall }: FinishLine, rooms: Rooms, l
     ...(n('unsure') ? [[ask('why', '문 · 창 · 트인 데 · 벽 가운데 하나로 정하기', `문인지 창인지 모를 ${n('unsure')}곳(${list('unsure')})은 빼지 않음`, () => waysIn(w, 'unsure')[0]!)]] : []),
     ...(w.loose.n ? [[`따로 선 안쪽 도형 ${w.loose.n}개(둘레 ${lengthTexts(w.loose.per, u)[0]!})는 넣지 않음`]] : []),
     ...(said.length ? [[ask('', '정한 것 고치기', `정한 값 ${said.length}곳(${said.map((x) => `${uiText(CHOICES[x.kind as Choice])} ${lengthTexts(x.w, u)[0]!}`).join(', ')})`, () => said[0]!)]] : []),
+    ...(marked.length ? [[ask('', '정한 것 고치기', uiFill('창호표의 부호로 정한 {0}곳({1})', String(marked.length), marked.map((x) => `${x.mark!} ${lengthTexts(x.w, u)[0]!}`).join(', ')), () => marked[0]!)]] : []),
     ...(w.odd.length ? [[h('span', { class: 'why' }, '확실하지 않음: 둘레가 문짝이나 벽 속을 따라갔습니다')]] : []),
   ];
   // 다시 그려도 초점은 같은 단추에 남는다

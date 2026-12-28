@@ -12790,5 +12790,16 @@
   "부호와 높이를 적은 창호표를 찾지 못했습니다. 넣은 높이로만 셉니다.": "No door and window schedule with marks and heights was found. Only the entered heights are used.",
   "문과 창 {0}곳 가운데 {1}곳의 높이를 창호표에서 읽었습니다. 나머지는 넣은 높이로 뺍니다.": "Read the heights of {1} of {0} doors and windows from the schedule. The rest are deducted with the entered heights.",
   "창호표의 높이": "Heights from the schedule",
-  "평면의 기초와 슬래브를 일람표와 맞춰 콘크리트 · 거푸집 · 철근과 버림콘크리트의 양을 셈합니다 (SLABQTY)": "Matches the footings and slabs of a plan with the schedules and works out concrete, formwork, rebar and lean concrete (SLABQTY)"
+  "평면의 기초와 슬래브를 일람표와 맞춰 콘크리트 · 거푸집 · 철근과 버림콘크리트의 양을 셈합니다 (SLABQTY)": "Matches the footings and slabs of a plan with the schedules and works out concrete, formwork, rebar and lean concrete (SLABQTY)",
+  "창호표의 부호로 정한 {0}곳({1})": "{0} decided by schedule mark ({1})",
+  "문인지 창인지 모를 곳에 창호표의 부호가 있으면 부호가 말하는 문이나 창으로 정합니다(SD1은 문, AW1은 창). 줄의 글을 눌러 고칠 수 있습니다.": "Where an opening could be a door or a window, a schedule mark next to it decides (SD1 is a door, AW1 a window). Click the text in the row to change it.",
+  "슬래브의 두께": "Slab thickness",
+  "하나로 넣기": "Enter one value",
+  "슬래브 평면에서 칸마다": "Per bay from the slab plan",
+  "두께를 모르는 칸의 두께(mm)": "Thickness for bays with unknown thickness (mm)",
+  "슬래브의 칸 {0}개에서 두께를 읽었습니다: {1} mm": "Read the thickness of {0} slab bays: {1} mm",
+  "두께를 아는 슬래브의 칸을 찾지 못해 넣은 두께로 셈했습니다. 「기초 · 슬래브 물량」에서 칸과 일람표를 확인하십시오.": "No slab bay with a known thickness was found, so the entered thickness was used. Check the bays and the schedule in “Footing and slab quantities”.",
+  "두께를 모르는 칸에 닿아 넣은 두께로 셈한 보의 옆": "Beam sides at bays of unknown thickness, calculated with the entered thickness",
+  "슬래브의 두께를 칸마다 읽으면 보의 옆과 기둥의 둘레에서 거기 닿은 칸의 두께를 뺍니다. 뚫린 데와 바깥에 닿은 데는 빼지 않습니다. 보와 겹친 두께는 보의 양옆 칸이 반씩 갖습니다.": "With the thickness read per bay, the thickness of the adjoining bay is deducted from beam sides and column perimeters. Nothing is deducted next to openings and the outside. The depth shared above a beam is split half and half between the bays on its two sides.",
+  "칸마다의 두께로 셈하기": "Calculate with the thickness per bay"
 }

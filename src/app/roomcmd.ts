@@ -40,7 +40,7 @@ import { xrefOfDoc } from './refs';
 import type { Way, WayKind } from '../edit/hatch/doorways';
 import { type Told, heightsAt } from '../edit/finish/openings';
 import { openingsFor } from './openread';
-import { type Choice, type Finish, type Quantity, type Settled, type Walls, noFinish, quantityOf, saidIn, sameSpot, settle, spotsIn, wallsOf, waysIn } from './roomfinish';
+import { type Choice, type Finish, type Quantity, type Settled, type Walls, noFinish, quantityOf, saidIn, sameSpot, settle, settleBy, spotsIn, wallsOf, waysIn } from './roomfinish';
 import { type KeptList, type KeptRoom, type Past, STAY, type Shift, dropList, keptLists, markOf, newUid, packList, putList, sameFile, shiftOf, sliced } from './roomkeep';
 import { RoomPanel, wayNote, wayTexts } from './roompanel';
 import { type NowRoom, type PastRow, VERDICTS, type Verdict, judge, pastSheet, sameShape, shapeOf, turnOf } from './roompast';
@@ -381,16 +381,27 @@ export class Rooms {
     return quantityOf(r.walls, r.tall ?? l.finish.tall, l.finish, (q) => ((t) => t && t.h / mm!)(told.get(q)));
   }
   private readonly heights = new WeakMap<RoomList, { gen: number; walls: (Walls | null)[]; by: unknown[]; got: ReadonlyMap<Way, Told> }>();
-  /** 문과 창마다 창호표에서 읽은 부호와 높이(817차). 방들을 다시 재거나 도면을 고칠 때만 다시 맞춘다 */
+  /** 문과 창마다 창호표에서 읽은 부호와 높이(817차). 모르는 자리는 부호가 말하면 그것으로 정한다(818차). 방들을 다시 재거나 도면을 고칠 때만 다시 맞춘다 */
   highs(l: RoomList): ReadonlyMap<Way, Told> {
-    const walls = l.rooms.map((r) => (r.state === 'ok' ? r.walls : null));
+    let walls = l.rooms.map((r) => (r.state === 'ok' ? r.walls : null));
     const { mm } = this.units(l);
-    const by = [mm, l.finish.sched, l.finish.given, l.space];
+    const by = [mm, l.finish.on, l.finish.sched, l.finish.given, l.space];
     const had = this.heights.get(l);
     if (had && had.gen === l.st.gen && had.walls.length === walls.length && had.walls.every((w, i) => w === walls[i]) && by.every((x, i) => x === had.by[i])) return had.got;
-    const ways = walls.flatMap((w) => w?.ways.filter((q) => q.kind === 'door' || q.kind === 'window') ?? []);
-    const open = mm && l.finish.sched && ways.length ? openingsFor(l.st, l.finish.given).got : null;
-    const got = new Map(open?.sizes.size ? heightsAt(ways.map((q) => ({ a: q.a, b: q.b, w: q.w * mm! })), open, l.space, mm!).flatMap((t, i): [Way, Told][] => (t ? [[ways[i]!, t]] : [])) : []);
+    // 앞에서 부호로 정한 것은 풀고 다시 맞춘다: 부호나 창호표가 달라졌을 수 있다
+    for (const r of l.rooms) if (r.walls?.ways.some((q) => q.mark)) r.walls = settle(r.walls, r.said);
+    walls = l.rooms.map((r) => (r.state === 'ok' ? r.walls : null));
+    const ways = walls.flatMap((w) => w?.ways.filter((q) => q.kind === 'door' || q.kind === 'window' || q.kind === 'unsure') ?? []);
+    const open = l.finish.on && mm && l.finish.sched && ways.length ? openingsFor(l.st, l.finish.given).got : null;
+    const told = new Map(open?.sizes.size ? heightsAt(ways.map((q) => ({ a: q.a, b: q.b, w: q.w * mm! })), open, l.space, mm!).flatMap((t, i): [Way, Told][] => (t ? [[ways[i]!, t]] : [])) : []);
+    const got = new Map<Way, Told>();
+    l.rooms.forEach((r, i) => {
+      const was = walls[i];
+      if (!was) return;
+      const now = settleBy(was, (q) => ((t) => (t?.says ? { mark: t.mark, as: t.says } : null))(told.get(q)));
+      was.ways.forEach((q, k) => ((t) => t && now.ways[k]!.kind !== 'unsure' && got.set(now.ways[k]!, t))(told.get(q)));
+      r.walls = walls[i] = now;
+    });
     this.heights.set(l, { gen: l.st.gen, walls, by, got });
     return got;
   }

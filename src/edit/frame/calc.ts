@@ -2,6 +2,7 @@
  * 보와 기둥의 콘크리트 · 거푸집 · 철근(FRAMEQTY — 815차). 길이는 모두 mm. 규칙은 정한 것이다
  *  - 만나는 데는 한 번만 센다. 기둥이 먼저(층고를 모두), 보는 받치는 것의 겉에서 겉까지다. 슬래브와 겹치는 두께는 고른 쪽의 것이다: 보와 기둥이 갖거나(춤을 모두), 슬래브가 갖거나(슬래브 밑만)
  *  - 거푸집 = 보의 밑과 두 옆에서 슬래브가 붙는 두께와 다른 보가 닿는 자리를 뺀 것, 기둥의 둘레에서 보와 슬래브가 닿는 자리를 뺀 것. 받친 보보다 깊은 보는 그 아래로 나온 마구리를 더한다. 허공에 뜬 끝(내민보)의 마구리도
+ *  - 슬래브의 두께는 넣은 하나이거나, 슬래브 평면에서 읽은 칸마다의 것이다(818차 — slab/tops.ts)
  *  - 주근은 끝과 가운데에 함께 있는 가닥만큼 안목 길이를 지나 양쪽에 정착하고, 끝에 더 있는 것은 단부의 길이 + 정착 + 여장, 가운데에 더 있는 것은 중앙의 길이 + 여장 둘이다. 표피근은 안목 길이 그대로
  *  - 늑근은 단부와 중앙의 간격마다 칸을 올려 센다. 경계의 것은 단부의 것이다. 닫힌 늑근의 길이는 바깥에서 바깥까지의 둘레에 갈고리 둘. 다리가 셋 이상이면 더 있는 다리마다 외가닥 하나
  *  - 기둥의 주근은 층마다 층고에 이음 하나를 더하고, 띠철근은 층고를 모두 두른다
@@ -9,6 +10,7 @@
  */
 import { countOf, piecesOf, unitOf } from '../rebar/calc';
 import { kgOf } from '../rebar/sheet';
+import type { Top, Tops } from '../slab/tops';
 import type { Beam, Column, PlanRead } from './plan';
 import type { Entry } from './schedule';
 import type { Bars, Part, Size, Tie } from './words';
@@ -119,8 +121,15 @@ export function columnBars(e: Entry, o: Opts): BarRun[] | null {
   return [...main.a.map((x): BarRun => ({ role: 'main', grade: x.grade, d: x.d, long: o.tall + o.lap * x.d, n: x.n })), ...hoops.map(({ tie, n }): BarRun => ({ role: 'tie', grade: tie.grade, d: tie.d, long: loop + 2 * o.hook * tie.d, n }))].filter((x) => x.n > 0);
 }
 
-/** 보 하나의 콘크리트(m³)와 거푸집(m²). how = 이 보의 슬래브가 닿는 옆 */
-export function beamForm(beam: Beam, all: readonly Beam[], o: Opts, how: SideHow = o.sides): { concrete: number; form: number } {
+/** 콘크리트(m³)와 거푸집(m²), 위에 슬래브가 덮인 넓이(m²) */
+export interface Form {
+  concrete: number;
+  form: number;
+  lid: number;
+}
+/** 보 하나. how = 이 보의 슬래브가 닿는 옆, tops = 두 옆에 닿은 칸마다의 두께(how는 거기 이미 들었다) */
+export function beamForm(beam: Beam, all: readonly Beam[], o: Opts, how: SideHow = o.sides, tops?: readonly [readonly Top[], readonly Top[]]): Form {
+  if (tops) return beamUnder(beam, all, o, tops);
   const t = Math.min(o.slab, beam.d);
   const low = beam.d - t;
   const free = o.first === 'slab' ? low : beam.d;
@@ -138,13 +147,51 @@ export function beamForm(beam: Beam, all: readonly Beam[], o: Opts, how: SideHow
     if (e.stop.k === 'beam') form += wide * Math.max(0, beam.d - all[e.stop.i]!.d);
     else if (e.stop.k === 'tip') form += wide * free;
   }
-  return { concrete: (beam.area * (o.first === 'slab' ? low : beam.d)) / 1e9, form: form / 1e6 };
+  return { concrete: (beam.area * (o.first === 'slab' ? low : beam.d)) / 1e9, form: form / 1e6, lid: beam.area / 1e6 };
 }
-export function columnForm(c: Column, all: readonly Beam[], o: Opts): { concrete: number; form: number } {
-  const cut = o.first === 'slab' ? o.slab : 0;
+/** 칸마다의 두께로: 보의 위는 두 옆의 두께가 반씩 갖고, 한 옆에만 있으면 그 두께다 */
+function beamUnder(beam: Beam, all: readonly Beam[], o: Opts, tops: readonly [readonly Top[], readonly Top[]]): Form {
+  const thick = (t: number): number => Math.min(t, beam.d);
+  /** 그 자리의 옆의 두께. 다른 보가 닿은 데는 모른다 */
+  const side = (k: 0 | 1, s: number): number | null => tops[k].find((x) => s > x.from && s < x.to)?.t ?? null;
+  const cuts = [...new Set([...tops.flat().flatMap((x) => [x.from, x.to]), ...beam.sides.flatMap((x) => x.met.flatMap((m) => [m.from, m.to]))])].sort((x, y) => x - y);
+  /** 그 옆 쪽의 위에 놓인 두께: 제 옆, 없으면 저쪽 옆. 두 옆에 다른 보가 닿은 데는 가까운 토막의 것 */
+  const over = (k: 0 | 1, s: number): number => {
+    const [own, far] = [side(k, s), side(k ? 0 : 1, s)];
+    if (own || far) return thick(own || far || 0);
+    if (own !== null || far !== null) return 0;
+    const near = tops.flat().reduce<Top | null>((m, x) => ((d) => (!m || d(x) < d(m) ? x : m))((x: Top) => Math.max(x.from - s, s - x.to)), null);
+    return thick(near?.t ?? 0);
+  };
+  const slab = o.first === 'slab';
+  let [form, sum, held, long] = [beam.area, 0, 0, 0];
+  for (let i = 1; i < cuts.length; i++) {
+    const [l, s] = [cuts[i]! - cuts[i - 1]!, (cuts[i]! + cuts[i - 1]!) / 2];
+    if (l < 1e-6) continue;
+    for (const k of [0, 1] as const) {
+      const [own, lid] = [side(k, s), over(k, s)];
+      if (own !== null) form += l * (beam.d - (slab ? lid : thick(own)));
+      sum += l * lid;
+      held += lid > 0 ? l : 0;
+      long += l;
+    }
+  }
+  beam.sides.forEach((x) => (form += x.met.reduce((n, m) => n + m.long * Math.max(0, beam.d - all[m.i]!.d), 0)));
+  const mean = long ? sum / long : 0;
+  beam.ends.forEach((e, i) => {
+    const wide = e.edge.length > 1 ? Math.hypot(e.edge.at(-1)!.t - e.edge[0]!.t, e.edge.at(-1)!.s - e.edge[0]!.s) : beam.b;
+    if (e.stop.k === 'beam') form += wide * Math.max(0, beam.d - all[e.stop.i]!.d);
+    else if (e.stop.k === 'tip') ((s) => (form += wide * (beam.d - (slab && cuts.length > 1 ? (over(0, s) + over(1, s)) / 2 : 0))))(i ? cuts.at(-1)! - 1e-3 : (cuts[0] ?? 0) + 1e-3);
+  });
+  return { concrete: (beam.area * (beam.d - (slab ? mean : 0))) / 1e9, form: form / 1e6, lid: long ? (beam.area * held) / long / 1e6 : 0 };
+}
+export function columnForm(c: Column, all: readonly Beam[], o: Opts, tops?: readonly Top[]): Form {
+  // 칸마다의 두께에서는 닿은 것 가운데 가장 두꺼운 것이 기둥의 위를 지난다
+  const most = tops ? tops.reduce((n, x) => Math.max(n, x.t), 0) : o.slab;
+  const cut = o.first === 'slab' ? most : 0;
   const tall = Math.max(0, o.tall - cut);
   const met = c.met.reduce((n, m) => n + m.long * Math.max(0, all[m.i]!.d - cut), 0);
-  return { concrete: (c.area * tall) / 1e9, form: Math.max(0, c.girth * tall - met - (cut ? 0 : c.slab * o.slab)) / 1e6 };
+  return { concrete: (c.area * tall) / 1e9, form: Math.max(0, c.girth * tall - met - (o.first === 'slab' ? 0 : tops ? tops.reduce((n, x) => n + (x.to - x.from) * Math.min(x.t, o.tall), 0) : c.slab * o.slab)) / 1e6, lid: most ? c.area / 1e6 : 0 };
 }
 
 export interface FrameRow {
@@ -170,7 +217,7 @@ export interface FrameRow {
 const round = (v: number, k: number): number => Math.round(v * k + 1e-6) / k;
 
 /** 부호마다의 줄. entryOf = 그 부호의 일람표 */
-export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, o: Opts, how: (sign: number) => SideHow | undefined): FrameRow[] {
+export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, o: Opts, how: (sign: number) => SideHow | undefined, tops: Tops | null = null): FrameRow[] {
   const rows = new Map<string, FrameRow>();
   const row = (name: string, kind: FrameRow['kind']): FrameRow | null => {
     const entry = entryOf(name);
@@ -190,7 +237,7 @@ export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, 
   plan.beams.forEach((b, i) => {
     const r = row(b.name, 'beam');
     if (!r) return;
-    const v = beamForm(b, plan.beams, o, how(b.sign));
+    const v = beamForm(b, plan.beams, o, how(b.sign), tops?.beams[i]);
     r.beams.push(i);
     r.n += o.times;
     r.run += (b.clear * o.times) / 1000;
@@ -202,7 +249,7 @@ export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, 
   plan.columns.forEach((c, i) => {
     const r = row(c.name, 'column');
     if (!r) return;
-    const v = columnForm(c, plan.beams, o);
+    const v = columnForm(c, plan.beams, o, tops?.columns[i]);
     r.columns.push(i);
     r.n += o.times;
     r.run += (o.tall * o.times) / 1000;

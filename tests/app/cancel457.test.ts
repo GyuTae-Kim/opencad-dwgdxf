@@ -202,7 +202,7 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/rebar-ui.ts': 1,
   'src/app/rebar-draw.ts': 2,
   // 815차: 보 · 기둥 물량 — 도면을 준비하거나 네모의 두 구석을 묻는 사이, 표의 자리를 묻는 사이 그만두었으면 바꾸거나 넣지 않는다
-  'src/app/frame-ui.ts': 2,
+  'src/app/frame-ui.ts': 3,
   'src/app/frame.ts': 1,
   // 816차: 벽 물량 — 위와 같다
   'src/app/wallqty-ui.ts': 2,
