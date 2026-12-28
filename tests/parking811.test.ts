@@ -83,6 +83,17 @@ it('온 동그라미는 기둥 뒤에서 시작해 가장 많이 놓고, 기둥 
   expect(arcs.filter((t) => t > 20 && t < 37).length).toBe(2);
 });
 
+it('온 동그라미의 이음매에 걸친 기둥도 비킨다: 막힌 데의 가운데를 빈 자리로 보지 않는다(818차)', () => {
+  const R = 22162;
+  const a = 0.03048;
+  const post = [[16869, -326.6], [17308, -326.6], [17308, 326.6], [16869, 326.6]].map(([x, y]) => ({ x: x! * Math.cos(a) - y! * Math.sin(a), y: x! * Math.sin(a) + y! * Math.cos(a) }));
+  const { q } = lot((d) => void d.path(...[...post, post[0]!].map((p): [number, number] => [p.x, p.y])));
+  Object.assign(q.cfg, { kinds: [{ name: '일반', w: 2300, l: 5000, n: 0 }] });
+  const got = q.along([{ x: R, y: 0 }, { x: R, y: 0, arc: { c: { x: 0, y: 0 }, sw: 2 * Math.PI } }], 1);
+  q.commit(got.rows, got.missed, ctx());
+  expect([q.stalls.length, q.stalls.filter((s) => apartBy(s.bay.q.map((p) => q.away(p)), post) < -0.75).length]).toEqual([46, 0]);
+});
+
 it('여러 도면의 주차 대수를 층과 종류마다 모으고, 두 도면에 있는 층을 말한다', async () => {
   const { q, st, app } = lot();
   Object.assign(q.cfg, { kinds: [{ name: '일반', w: 2500, l: 5000, n: 0 }, { name: '장애인', w: 3300, l: 5000, n: 2 }] });

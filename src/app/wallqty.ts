@@ -18,7 +18,7 @@ import { isWallName } from '../edit/hatch/doorways';
 import { far } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import { isEditableTable } from '../edit/table/entity';
-import { type Amount, type Group, type Kind, NO_MAKE, amountOf, groupsOf, kindOf, thickOf } from '../edit/wallqty/calc';
+import { type Amount, type Group, type Kind, NO_MAKE, amountOf, groupsOf, isGap, kindOf, thickOf } from '../edit/wallqty/calc';
 import { type Own, type WallCfg, WALL_APP, cfgOf, readTableMark, tableMark } from '../edit/wallqty/mark';
 import { type Fault, type HoleKind, type Span, type WallRead, readWalls } from '../edit/wallqty/read';
 import type { App, CommandContext } from './app';
@@ -115,7 +115,7 @@ export class WallQty {
     this.read = readWalls(ink, (l) => picked.has(l), (x) => isPost(x) && !isAxisName(x.layer), new Set(ink.strokes.filter((s) => s.on && on.has(s.on))), ![...picked].some(isWallName), { cut: cfg.cut, plies: cfg.plies, own: cfg.own.map((o) => ({ at: { x: o.x, y: o.y }, as: o.as })) });
     this.tell();
     this.faults = this.read?.faults ?? [];
-    this.groups = this.read ? groupsOf(this.read.spans) : [];
+    this.groups = this.read ? groupsOf(this.read.spans.filter((s) => !isGap(s))) : [];
     this.count();
     return true;
   }
@@ -325,6 +325,8 @@ export function wasText({ why, was }: Fault): string {
 const TABLE_WORDS = ['벽 물량표', '벽의 종류', '두께(mm)', '길이(m)', '넓이(m²)', '부피(m³)', '벽돌 · 블록(장)', '보드: 넓이로(장)', '보드: 남는 것 버림(장)', '스터드(개)', '스터드(m)', '러너(m)', '합계', '도면'];
 
 const sets = new WeakMap<DocState, WallQty>();
+/** 이 도면에서 벽을 센 적이 있는지: 어느 도면에서나 벽으로 짐작할 선은 있다(818차 — bill.ts) */
+export const knownWalls = (st: DocState): boolean => sets.has(st) || fileGet(KEY, st) !== undefined;
 export function wallsOf(app: App, st: DocState): WallQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new WallQty(app, st)));

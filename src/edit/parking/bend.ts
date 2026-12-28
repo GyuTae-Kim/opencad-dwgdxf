@@ -175,14 +175,21 @@ function shutBy(ring: readonly Vec2[], segs: readonly { a: Vec2; b: Vec2; own?: 
       if (hit(0)) out.push([-1, TURN + 1]);
       continue;
     }
-    // 잇달아 걸리는 토막은 하나다: 사이의 점을 빈 자리로 남기지 않는다
-    let last: [number, number] | null = null;
+    // 잇달아 걸리는 토막은 하나다: 사이의 점을 빈 자리로 남기지 않는다. 한 바퀴를 돌아 처음과 이어진 것도(818차)
+    const list: [number, number][] = [];
     for (let i = 0; i < at.length; i++) {
       const [p, q] = [at[i]!, at[i + 1] ?? at[0]! + TURN];
       if (q - p <= 1e-12 || !hit((p + q) / 2)) continue;
+      const last = list.at(-1);
       if (last && p - last[1] <= 1e-12) last[1] = q;
-      else out.push((last = [p, q]));
+      else list.push([p, q]);
     }
+    const [first, last] = [list[0], list.at(-1)];
+    if (first && last && last[1] - TURN >= first[0] - 1e-12) {
+      if (first === last) [first[0], first[1]] = [first[0] - 1, first[1] + 1];
+      else [last[1], list[0]] = [first[1] + TURN, last];
+    }
+    for (const x of new Set(list)) out.push(x);
   }
   return out;
 }

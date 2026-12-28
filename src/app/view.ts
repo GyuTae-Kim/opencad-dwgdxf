@@ -112,6 +112,8 @@ export interface OverlayState {
   walls: ((q: QuickPaint) => void) | null;
   /** 기초 · 슬래브 물량(817차 — slab-ui.ts) */
   slabs: ((q: QuickPaint) => void) | null;
+  /** 물량 내역서(818차 — bill-ui.ts): 그리지 않고 판을 도면에 맞춘다 */
+  bill: ((q: QuickPaint) => void) | null;
   /** 계단(811차 — stairs-ui.ts) */
   stairs: ((q: QuickPaint) => void) | null;
   /** 지반의 삼각망과 등고선, 깎는 데와 쌓는 데(805차 — terrain-ui.ts). 판이 열린 동안 남는다 */
@@ -2346,6 +2348,7 @@ export function emptyOverlay(): OverlayState {
     frame: null,
     walls: null,
     slabs: null,
+    bill: null,
     ground: null,
     changes: null,
     hit: null,

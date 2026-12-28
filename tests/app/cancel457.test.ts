@@ -207,6 +207,9 @@ const SIGNAL_TABLE: Record<string, number> = {
   // 816차: 벽 물량 — 위와 같다
   'src/app/wallqty-ui.ts': 2,
   'src/app/wallqty.ts': 1,
+  // 818차: 물량 내역서 — 도면을 준비하거나 표의 자리를 묻거나 다시 모으는 사이 그만두었으면 열거나 넣거나 고치지 않는다
+  'src/app/bill-ui.ts': 1,
+  'src/app/bill.ts': 2,
   // 817차: 기초 · 슬래브 물량 — 위와 같다
   'src/app/slab-ui.ts': 2,
   'src/app/slab.ts': 1,
@@ -238,7 +241,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 describe('457차 가) 멈추는 길 표(정적)', () => {
   // 745차 20 → 21: app.ts 명령 끝의 고른 것 풀기(deselect)가 다른 명령에 끊겼는지 봄 — 멈추는 길이 아니라 끝난 뒤 판정
   // 765차 21 → 22: app/pdfsnaps.ts 쪽 하나를 다 읽은 워커를 끄는 줄 — 멈추는 길이 아니라 끝난 뒤 정리(읽는 동안 화면을 막지 않고, 결과는 파일에 매달려 다른 도면도 쓴다)
-  it('끊는 꼴 22줄·src/app Esc 45줄(817차 기초 · 슬래브 판 1과 816차 벽 판 1과 815차 보 · 기둥 판 1과 813차 철근 판 1과 812차 관로 판 1과 811차 계단 판 1과 810차 주차 구획 판 1과 808차 기호 세기 판 1과 805차 지반 판 1과 804차 배관 · 배선 수량 판 1과 803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 22줄·src/app Esc 46줄(818차 물량 내역서 판 1과 817차 기초 · 슬래브 판 1과 816차 벽 판 1과 815차 보 · 기둥 판 1과 813차 철근 판 1과 812차 관로 판 1과 811차 계단 판 1과 810차 주차 구획 판 1과 808차 기호 세기 판 1과 805차 지반 판 1과 804차 배관 · 배선 수량 판 1과 803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -277,7 +280,8 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
     // 815차 +1: frame-ui.ts — 판만 닫는다(오래 도는 일이 없다)
     // 816차 +1: wallqty-ui.ts — 위와 같다
     // 817차 +1: slab-ui.ts — 위와 같다
-    if (esc !== 45) fails.push(`src/app Esc ${esc}줄(표 45) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    // 818차 +1: bill-ui.ts — 판만 닫는다. 모으는 일은 끝까지 돌고 닫힌 판에는 그리지 않는다
+    if (esc !== 46) fails.push(`src/app Esc ${esc}줄(표 46) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
     for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);

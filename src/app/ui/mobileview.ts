@@ -238,7 +238,7 @@ const MEASURES: { name: string; ico: string; label: string; title: string }[] = 
 /** MEASURERADIUS와 빠른 측정은 MEASUREGEOM으로 돈다 */
 const RUNS_AS: Record<string, string> = { MEASURERADIUS: 'MEASUREGEOM', MEASUREQUICK: 'MEASUREGEOM' };
 /** 값을 도면 위의 판에 남기는 명령: 끝난 뒤 카드에는 오류만 보인다 */
-const LISTS: readonly string[] = ['ROOMAREAS', 'LAYERQTY', 'RUNQTY', 'SYMBOLCOUNT', 'PARKING', 'STAIR', 'TERRAIN', 'SEWER', 'REBAR', 'FRAMEQTY', 'WALLQTY', 'SLABQTY'];
+const LISTS: readonly string[] = ['ROOMAREAS', 'LAYERQTY', 'RUNQTY', 'SYMBOLCOUNT', 'PARKING', 'STAIR', 'TERRAIN', 'SEWER', 'REBAR', 'FRAMEQTY', 'WALLQTY', 'SLABQTY', 'BILLQTY'];
 /**
  * 보기 모드가 여는 명령(248차): 보기 단추 줄의 전체 보기·재기 넷, 반지름이 도는 MEASUREGEOM, 더 보기의 빠른 측정(776차)과 방 면적표(777차)와 점 좌표(ID).
  * 783차: 도면층 물량표도. 806차: 배관 · 배선 수량과 지반도, 808차: 기호 세기도, 810차: 주차 구획도, 811차: 계단도(그려진 단을 센다. 넣는 단추는 판이 감춘다), 812차: 관로 종단도도(넣은 관로를 보고 적힌 글과 견준다), 813차: 철근 일람표도(센 것을 본다), 815차: 보 · 기둥 물량도(셈은 도면을 바꾸지 않는다), 816차: 벽 물량도, 817차: 기초 · 슬래브 물량도. 보기 모드의 직전 명령 반복(Enter·Space — app.ts)은 이것만 다시 돌린다(편집 화면에서 쓴 편집 명령이 측정 띠로 돌지 않게)
@@ -324,7 +324,7 @@ export class MobileView {
     const dims = btn('dimlist', '치수', '치수 목록(표시 값과 실제 길이 비교)', () => host.openPalette('dims'));
     // 더 보기: 빠른 측정, 방 면적표, 도면층 물량표, 배관 · 배선 수량, 지반, 점 좌표(ID), 문자 찾기, 빠진 참조 파일 고르기(외부 참조·이미지·PDF·SHX 글꼴), 보기 링크, 확대·축소·초점이동
     // 이름 없이 아이콘만(좁은 화면에서 다른 단추 이름이 줄지 않게 — 접근 이름은 제목. 안의 항목을 일러 화면 낭독기 사용자가 확대·이동 길을 찾게 — 426차)
-    const more = btn('more', '', '더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·주차·계단·지반·관로·철근·보·벽·기초·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동', () => {
+    const more = btn('more', '', '더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·주차·계단·지반·관로·철근·보·벽·기초·내역서·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동', () => {
       const r = more.getBoundingClientRect();
       // 톡으로 연 메뉴도 첫 항목에 초점, 닫으면 이 단추로(262차 — iOS Safari는 톡한 단추가 초점을 받지 않아 opener로 넘긴다)
       showMenu(r.left, r.bottom + 2, [
@@ -341,6 +341,7 @@ export class MobileView {
         { label: '보 · 기둥 물량', icon: 'table', run: () => this.startMeasure('FRAMEQTY') },
         { label: '벽 물량', icon: 'table', run: () => this.startMeasure('WALLQTY') },
         { label: '기초 · 슬래브 물량', icon: 'table', run: () => this.startMeasure('SLABQTY') },
+        { label: '물량 내역서', icon: 'table', run: () => this.startMeasure('BILLQTY') },
         { label: '점 좌표 (ID)', icon: 'id', run: () => this.startMeasure('ID') },
         { label: '문자 찾기', icon: 'find', run: () => host.openPalette('find') },
         { label: '참조 파일 고르기(외부 참조·SHX 글꼴)', icon: 'folder', run: () => void this.pickRefFiles() },

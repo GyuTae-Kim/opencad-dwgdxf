@@ -165,6 +165,8 @@ export interface Group {
   mark: string;
   spans: Span[];
 }
+/** 벽의 선이 하나도 없이 기둥 사이가 트였거나 모르는 자리뿐인 띠(818차): 기둥과 보만 늘어선 줄은 벽이 아니다. 기둥 사이의 창은 위아래에 벽이 있으므로 남긴다 */
+export const isGap = (s: Span): boolean => !s.look.layers.length && s.holes.length > 0 && s.holes.every((h) => h.kind === 'open' || h.kind === 'unsure') && s.runs.every(([a, b]) => b - a - total(within(s.holes.map((h): Bit => [h.u0, h.u1]).sort((p, q) => p[0] - q[0]), a, b)) < 1);
 /** 두께 · 도면층 · 해치 · 부호가 같은 것끼리. 두께는 반올림한 글로 가르지 않고 차례로 늘어놓아 앞의 것과 견준다 */
 export function groupsOf(spans: readonly Span[]): Group[] {
   const out: Group[] = [];

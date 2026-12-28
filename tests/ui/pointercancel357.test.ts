@@ -168,6 +168,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/frame-ui.ts': 1,
       'src/app/wallqty-ui.ts': 1,
       'src/app/slab-ui.ts': 1,
+      'src/app/bill-ui.ts': 1,
       // 805차: 판의 사건 멈춤 배열(누름으로 실행하는 것 없음)
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

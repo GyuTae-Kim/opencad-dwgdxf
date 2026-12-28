@@ -499,6 +499,8 @@ function inside(e: Pick<Edge, 'pts' | 'len'>, [x0, y0, x1, y1]: Rect): { len: nu
 }
 
 const sets = new WeakMap<DocState, RunQty>();
+/** 이 도면에서 배관이나 배선을 센 적이 있는지(818차 — bill.ts) */
+export const knownRuns = (st: DocState): boolean => sets.has(st) || fileGet(KEY, st) !== undefined;
 export function runsOf(app: App, st: DocState): RunQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new RunQty(app, st)));
