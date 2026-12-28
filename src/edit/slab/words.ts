@@ -8,14 +8,16 @@ import { lengthIn } from '../finish/openings';
 import { flat } from '../frame/words';
 import { readBar } from '../rebar/words';
 
-export type Family = 'foot' | 'slab';
+export type Family = 'foot' | 'slab' | 'pile';
 const FOOT = /^(?:[A-Z]{0,3}F\d{1,3}|FS\d{1,3}|MAT\d{0,2})[A-Z]?(?:-\d{1,2}[A-Z]?)?$/;
 const SLAB = /^[A-Z0-9]{0,3}?S\d{1,3}[A-Z]?(?:-\d{1,2}[A-Z]?)?$/;
+/** 말뚝(819차): P1 · CP1 · PHC1. 펌프와 배관도 이렇게 적으므로 일람표에 지름이 있는 것만 쓴다 */
+const PILE = /^(?:[A-Z]{0,2}P|PHC|RCD|PRD)\d{1,2}[A-Z]?(?:-\d{1,2})?$/;
 export const markKey = (s: string): string => flat(s).toUpperCase().replace(/\s+/g, '').replace(/^([A-Z0-9]*[A-Z])-(?=\d)/, '$1');
 /** 강재의 재질(SS400 · SUS304 · STS304)은 부호가 아니다 */
 const STEEL = /^(?:SS|SM|STS|SUS|SHS|HSS)\d{3}[A-Z]?$/;
 /** 부호의 갈래. 부호가 아니면 null. 「1F」 「B1F」는 층이다 */
-export const familyOf = (name: string): Family | null => (name.length > 9 || STEEL.test(name) ? null : FOOT.test(name) ? 'foot' : SLAB.test(name) ? 'slab' : null);
+export const familyOf = (name: string): Family | null => (name.length > 9 || STEEL.test(name) ? null : FOOT.test(name) ? 'foot' : SLAB.test(name) ? 'slab' : PILE.test(name) ? 'pile' : null);
 
 /** 평면의 글 하나: 부호와, 함께 적은 두께. 부호로 시작하지 않으면 null */
 export function planBase(text: string): { name: string; family: Family; t: number | null } | null {
@@ -36,11 +38,12 @@ export function markNames(text: string): { name: string; family: Family }[] | nu
 }
 
 /** 머리글이 말하는 것. size는 축의 차례(B · L · T)를 함께 */
-export type Say = 'mark' | 't' | 'b' | 'l' | 'size' | 'short' | 'long' | 'x' | 'y' | 'top' | 'bottom' | 'end' | 'mid' | 'edge' | 'bar' | 'skip';
+export type Say = 'mark' | 'dia' | 't' | 'b' | 'l' | 'size' | 'short' | 'long' | 'x' | 'y' | 'top' | 'bottom' | 'end' | 'mid' | 'edge' | 'bar' | 'skip';
 const SAYS: readonly (readonly [Say, RegExp])[] = [
   ['skip', /비\s?고|REMARK|\bNOTE|備\s?考|备\s?注|수\s?량|개\s?수|개\s?소|\bQTY|강\s?도|\bFCK|피\s?복|\bCOVER|버\s?림|잡\s?석|\bLEAN|레\s?벨|\bLEVEL|\bE\.?L\b/i],
   ['mark', /부\s?호|기\s?호|\bMARK|\bSYMBOL|符\s?号|编\s?号|記\s?号|(?:기초|슬래브|슬라브|바닥판?)\s?명/i],
   ['size', /크\s?기|규\s?격|치\s?수|\bSIZE|(?:\b|폭|길이)[ABDWX]\s?[x\u00d7*]\s?[ABDHLWY]\b|폭\s?[x\u00d7*]\s?(?:길이|두께|춤)|尺\s?寸|寸\s?法/i],
+  ['dia', /지\s?름|직\s?경|외\s?경|\bDIA|^[\u03c6\u03a6\u00d8\u00f8\u2205\u2300]$|^\(?D\)?(?:\s?\(MM\))?$|直\s?径|直\s?徑|[杭桩]\s?径/i],
   ['t', /두\s?께|\bTHK|\bTHICK|\bDEPTH|^\(?[TDH]\)?(?:\s?\(MM\))?$|춤|높\s?이|厚/i],
   ['b', /^\(?B\)?(?:\s?\(MM\))?$|^폭|너\s?비|가\s?로|\bWIDTH|^幅|^宽/i],
   ['l', /^\(?L\)?(?:\s?\(MM\))?$|^길\s?이|세\s?로|\bLENGTH|^長|^长/i],
@@ -81,6 +84,55 @@ export function numbersIn(text: string): { v: number[]; mm: boolean } | null {
   const parts = s.split(/\s?[xX\u00d7*]\s?/).map((p) => p.trim().replace(/^(?:THK\.?|[BLHTDW])\s?[=:]?\s?(?=\d)/i, '').replace(/(\d)\s?(?:THK|T)$/i, '$1'));
   const v = parts.map(lengthIn);
   return parts.length <= 3 && v.every((x) => x !== null && x > 0) ? { v: v as number[], mm: /['"\u2032\u2033]|\d\s?(?:mm|cm|m)\b/i.test(s) } : null;
+}
+
+/** 둥근 기초의 크기 칸(819차): 「\u03c61500」 「\u00d81500\u00d7600」 「D=1500」. 배근의 지름(\u03c613 · D16)이면 null */
+export function roundIn(text: string): { v: number[]; mm: boolean } | null {
+  const m = /^(?:DIA\.?|D(?=\s?[=:]?\s?\d{3})|[\u03c6\u03a6\u00d8\u00f8\u2205\u2300])\s?[=:]?\s?(\d.*)$/i.exec(flat(text));
+  const got = m && !m[1]!.includes('@') ? numbersIn(m[1]!) : null;
+  return got && got.v.length < 3 && (got.mm || got.v[0]! < 10 || got.v[0]! >= 100) ? got : null;
+}
+
+// --- 말뚝(819차) -------------------------------------------------------------------------------
+
+export interface PileSay {
+  dia?: number;
+  /** 관의 두께 */
+  wall?: number;
+  long?: number;
+  /** 현장에서 타설하는 속이 찬 말뚝이면 참, 만들어 온 것(PHC · 강관)이면 거짓 */
+  cast?: boolean;
+}
+const [CAST, MADE] = [/현장|타설|\bRCD|\bPRD|\bCAST|\bBORED|場所\s?打|灌注/i, /PHC|\bPC\b|강관|기성|\bSTEEL|\bPRECAST|既製|既成|预制|鋼管|钢管/i];
+const PILE_DIA = /(?:(?:^|[^A-Z])D|DIA\.?|[\u03c6\u03a6\u00d8\u00f8\u2205\u2300]|PHC(?:\s?\(?[ABC]\)?(?:종|種)?)?\s?-?)\s?[=:]?\s?(\d{3,4})(?!\d)/i;
+/** 말뚝의 일람표 한 칸. heads = 그 칸의 머리글들. 길이의 단위가 분명하지 않으면(100 ~ 999) 읽지 않고 'unread' */
+export function pileIn(text: string, says: ReadonlySet<Say>, heads: readonly string[]): PileSay | 'unread' {
+  const s = flat(text.replace(/\n/g, ' '));
+  const out: PileSay = {};
+  if (CAST.test(s)) out.cast = true;
+  else if (MADE.test(s)) out.cast = false;
+  if (says.has('skip')) return out;
+  const metres = heads.some((h) => /\(\s?M\s?\)/i.test(flat(h)));
+  /** 말뚝은 3 m보다 짧거나 100 m보다 길지 않다 */
+  const long = (v: number, unit: boolean): number | null => ((x) => (x >= 3000 && x <= 100_000 ? x : null))(unit ? v : metres || v < 100 ? v * 1000 : v >= 1000 ? v : NaN);
+  const alone = numbersIn(s);
+  if (says.has('l')) {
+    const v = alone?.v.length === 1 ? long(alone.v[0]!, alone.mm) : null;
+    return v !== null ? { ...out, long: v } : /\d/.test(s) ? 'unread' : out;
+  }
+  // 「두께」의 칸
+  if (says.has('t') && !says.has('dia')) return alone?.v.length === 1 ? { ...out, wall: alone.v[0]! } : /\d/.test(s) ? 'unread' : out;
+  if (!says.has('dia') && !says.has('size') && !says.has('b')) return out;
+  const named = PILE_DIA.exec(s);
+  const dia = named ? Number(named[1]) : /^\d/.test(s) ? ((v) => (v === null ? null : alone?.mm ? v : v < 10 ? v * 1000 : v))(alone?.v[0] ?? null) : null;
+  if (dia === null) return /\d{2}/.test(s) ? 'unread' : out;
+  out.dia = dia;
+  const rest = named ? s.slice(named.index + named[0].length) : s.replace(/^[\d.,]+/, '');
+  const wall = /(?:[xX\u00d7*]|\bT\s?=?)\s?(\d{1,3})(?:\s?(?:T|THK|mm))?(?![\d.]|\s?m(?!m))/i.exec(rest);
+  if (wall && Number(wall[1]) < dia / 2) out.wall = Number(wall[1]);
+  const run = /(?:L\s?[=:]?|[xX\u00d7*])\s?(\d{1,2}(?:\.\d+)?)\s?m(?!m)|(?:L\s?[=:]?|[xX\u00d7*])\s?(\d{4,5})(?!\d)/i.exec(rest);
+  if (run) ((v) => v !== null && (out.long = v))(long(Number(run[1] ?? run[2]), !run[1] ? true : false));
+  return out;
 }
 
 export interface Bar {

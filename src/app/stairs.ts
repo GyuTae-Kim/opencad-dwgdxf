@@ -16,7 +16,6 @@ import { dimensionBlockOps } from '../edit/dim/blockops';
 import { createLinearDimension } from '../edit/dim/create';
 import { formatLinearValue } from '../edit/dim/format';
 import { measureVars, rawDimVars } from '../edit/dim/vars';
-import { planView } from '../edit/dim/viewlink';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
@@ -27,17 +26,16 @@ import { type Gauge, type Pen, type Picture, type PlanKind, planOf } from '../ed
 import { sectionOf } from '../edit/stair/section';
 import { FIRST_STAIR, FORMS, type Fault, type Head, type Stair, type StairSpec, faultsOf, headroom, heightOf, mixedRises, paceOf, stairOf, tiersOf, treadsOf } from '../edit/stair/shape';
 import { isWound } from '../edit/stair/wind';
-import { vpScale } from '../edit/viewtools/vpsync';
 import type { App, CommandContext } from './app';
 import { withStyleOverrides } from './dimcmds';
 import type { DocState } from './docstate';
 import { currentProps } from './draw';
 import { sheetWord } from './drawntext';
+import { dimLookOf, smallestOf, styleTallOf, sumOf, upright } from './drawnblock';
 import type { Rect } from './endless';
 import { fileGet, filePut } from './filekeep';
 import { uiFill } from './i18n-text';
 import { unlockedOnly } from './layers';
-import { layoutViewports } from './paperinfo';
 import { inkOf } from './planink';
 import { newUid } from './roomkeep';
 import { middleTextHeight, placeTable, placedTable, refitOps } from './sheettable';
@@ -91,26 +89,8 @@ function specFrom(v: Record<string, unknown>): StairSpec {
   if (spec.rises.length) spec.floors = spec.rises.length;
   return spec.rise > 0 && spec.width > 0 && spec.maxRiser > 0 && spec.minTread > 0 && spec.waist > 0 && spec.slab > 0 && spec.landing > 0 && spec.floors >= 1 ? spec : { ...FIRST_STAIR };
 }
-/** 글과 그림을 거꾸로 서지 않게 */
-const upright = (t: number): number => {
-  const a = Math.atan2(Math.sin(t), Math.cos(t));
-  return a > Math.PI / 2 + 1e-6 ? a - Math.PI : a <= -Math.PI / 2 + 1e-6 ? a + Math.PI : a;
-};
 /** 소수 한 자리까지. 끝의 0은 뺀다 */
 export const short = (v: number): string => fixed(v, 1).replace(/\.0$/, '');
-
-/** 블록 안의 자리들을 더한 값: 넣은 뒤 사람이 고쳤는지 안다. 크기가 다른 그림과도 갈리게 수를 더한다 */
-export function sumOf(list: readonly Entity[]): number {
-  let s = list.length;
-  const add = (p: Vec2 | undefined): void => void (p && (s += p.x + 1.618 * p.y));
-  for (const e of list) {
-    if (e.type === 'LINE') (add(e.start), add(e.end));
-    else if (e.type === 'LWPOLYLINE') for (let i = 0; i + 2 < e.verts.length; i += 3) add({ x: e.verts[i]!, y: e.verts[i + 1]! });
-    else if (e.type === 'TEXT') (add(e.halign || e.valign ? (e.alignPoint ?? e.insert) : e.insert), (s += e.text.length));
-    else if (e.type === 'DIMENSION') (add(e.defPoint), add(e.defPoint2), add(e.defPoint3), (s += e.text.length));
-  }
-  return s;
-}
 
 export class Stairs {
   cfg: StairCfg;
@@ -200,24 +180,9 @@ export class Stairs {
 
   // --- 도면의 것을 따르기 -------------------------------------------------------------------
 
-  /** 도면의 치수에 가장 많이 쓴 스타일과 도면층. 치수가 없으면 지금 것 */
-  private dimLook(): { style?: string; layer?: string } {
-    const by = new Map<string, { n: number; style: string; layer: string }>();
-    for (const e of this.st.doc.blocks.get(MODEL_SPACE)?.entities ?? []) if (e.type === 'DIMENSION') ((k) => ((v) => (v ? void v.n++ : void by.set(k, { n: 1, style: e.dimStyle, layer: e.layer })))(by.get(k)))(`${tableKey(e.dimStyle)}\n${tableKey(e.layer)}`);
-    const top = [...by.values()].sort((a, b) => b.n - a.n)[0];
-    return top ? { style: top.style, layer: top.layer } : {};
-  }
-  /** 배치에서 이 모형을 보이는 가장 작은 축척의 분모(도면이 mm일 때). 없으면 0 */
-  private smallest(): number {
-    const { doc } = this.st;
-    return doc.layouts.filter((l) => tableKey(l.blockName) !== MODEL_SPACE).flatMap((l) => layoutViewports(doc, l).flatMap((v) => (planView(v) && vpScale(v) > 0 ? [this.k / (vpScale(v) * (l.plot.paperUnits === 0 ? 25.4 : 1))] : []))).reduce((m, v) => Math.max(m, v), 0);
-  }
-  /** 치수 스타일의 글자 높이(mm) */
-  private styleTall(): number {
-    const { doc } = this.st;
-    const raw = rawDimVars(doc, { dimStyle: this.dimLook().style ?? String(doc.header.get('$DIMSTYLE') ?? 'Standard') } as DimensionEntity);
-    return (Number(raw.DIMTXT) || 2.5) * (Number(raw.DIMSCALE) > 0 ? Number(raw.DIMSCALE) : 1) * this.k;
-  }
+  private dimLook = (): { style?: string; layer?: string } => dimLookOf(this.st.doc);
+  private smallest = (): number => smallestOf(this.st.doc, this.k);
+  private styleTall = (): number => styleTallOf(this.st.doc, this.k);
   /** 글자 높이(mm): 고른 것, 읽을 만하면 도면의 치수 글자, 아니면 배치의 축척에서 2.5 mm(배치가 없으면 1/50) */
   tall(): number {
     if (this.cfg.tall) return this.cfg.tall;

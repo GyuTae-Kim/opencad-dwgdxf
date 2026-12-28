@@ -26,7 +26,7 @@ const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'a
 /** 한 번에 보이는 번호 단추와 도면층의 수. 나머지는 「모두 보기」로 */
 const PAGE = 12;
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
-const NO_STEEL: Record<NoSteel, string> = { none: '일람표에 배근이 없음', unread: '배근을 읽지 못함', layer: '위와 아래를 적지 않음' };
+const NO_STEEL: Record<NoSteel, string> = { none: '일람표에 배근이 없음', unread: '배근을 읽지 못함', layer: '위와 아래를 적지 않음', pile: '말뚝의 배근은 셈하지 않음' };
 const LEANS: readonly (readonly [NumKey, string])[] = [['lean', '버림콘크리트 두께(mm)'], ['leanOut', '버림콘크리트를 내민 폭(mm)'], ['rubble', '잡석 두께(mm)'], ['rubbleOut', '잡석을 내민 폭(mm)']];
 const REBARS: readonly (readonly [NumKey, string])[] = [
   ['coverF', '기초의 피복(mm)'],
@@ -243,7 +243,7 @@ class SlabPanel {
     };
     const by = (Object.keys(WHY) as Why[]).flatMap((why) => ((l) => (l.length ? [spots(uiText(WHY[why]), l.map((f) => ({ at: f.at, h: f.h, text: f.was ? `${f.name} ${f.was}` : f.name })))] : []))(faults.filter((f) => f.why === why)));
     const dark = rows.filter((r) => r.kg === null);
-    const sum = (x: typeof t): string => uiFill('콘크리트 {0} m³ · 거푸집 {1} m² · 철근 {2} kg', fixed(x.concrete, 2), (x.least ? '\u2265 ' : '') + fixed(x.form, 2), (x.open ? '\u2265 ' : '') + fixed(x.kg, 2));
+    const sum = (x: typeof t): string => uiFill('콘크리트 {0} m³ · 거푸집 {1} m² · 철근 {2} kg', (x.short ? '\u2265 ' : '') + fixed(x.concrete, 2), (x.least ? '\u2265 ' : '') + fixed(x.form, 2), (x.open ? '\u2265 ' : '') + fixed(x.kg, 2));
     const shut = this.said.querySelector('details');
     this.said.replaceChildren(
       ...(set.mm ? [] : [p(uiText('도면에 단위가 없습니다. 「셀 것」에서 도면 단위 하나의 길이를 고르십시오. 지금은 mm로 보았습니다.'), 'bad')]),
@@ -258,6 +258,8 @@ class SlabPanel {
       ...by,
       ...(set.bare.length ? [spots(uiText('부호도 X 표시도 없는 칸'), set.bare.map((b, i) => ({ at: b.at, text: String(i + 1) })))] : []),
       ...(set.lone.length ? [spots(uiText('부호가 없는 기초'), set.lone.map((at, i) => ({ at, text: String(i + 1) })))] : []),
+      ...(set.loose.length ? [spots(uiText('어느 말뚝인지 모르는 동그라미'), set.loose.map((at, i) => ({ at, text: String(i + 1) })))] : []),
+      ...(t.short ? [p(uiText('현장타설 말뚝의 길이를 일람표에 적지 않아 콘크리트가 「≥」입니다.'), 'bad')] : []),
       ...(set.opens.length ? [spots(uiText('뚫린 데로 보고 뺀 자리'), set.opens.map((b, i) => ({ at: b.at, text: String(i + 1) })), 'dim')] : []),
       ...(dark.length ? [p(`${uiText('철근을 셈하지 않은 부호')} ${dark.map((r) => `${r.name}(${uiText(NO_STEEL[r.why ?? 'unread'])}${r.why === 'unread' && r.entry?.unread[0] ? `: ${r.entry.unread[0]}` : ''})`).join(', ')}`, 'bad')] : []),
       ...(set.unused.length && rows.length ? [p(`${uiText('일람표에만 있고 평면에 없는 부호')}: ${set.unused.join(', ')}`, 'dim')] : []),
@@ -273,9 +275,9 @@ class SlabPanel {
       const on = this.sel === r.key;
       const label = set.label(r, uiText);
       const plain = r.kind === 'lean' || r.kind === 'rubble';
-      const size = r.kind === 'pad' || r.kind === 'strip' ? r.size : uiFill('두께 {0} mm', r.size);
+      const size = r.kind === 'pad' || r.kind === 'strip' ? r.size : r.kind === 'pile' ? [r.size, r.run === null ? uiText('길이를 적지 않음') : uiFill('길이의 합 {0} m', fixed(r.run ?? 0, 2)), ...(r.entry?.cast === null ? [uiText('현장타설인지 적지 않아 콘크리트를 비움')] : [])].join(' \u00b7 ') : uiFill('두께 {0} mm', r.size);
       return [
-        h('tr', on ? { class: 'on' } : {}, h('td', {}, h('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${label} ${size}`, onclick: () => this.pick(set, r) }, label), h('small', {}, size)), h('td', {}, String(r.n)), h('td', {}, fixed(r.area, 2)), h('td', {}, fixed(r.concrete, 2)), h('td', {}, plain ? '' : (r.dark ? '\u2265\u00a0' : '') + fixed(r.form, 2)), h('td', {}, plain || r.kind === 'over' ? '' : r.kg === null ? '?' : fixed(r.kg, 2))),
+        h('tr', on ? { class: 'on' } : {}, h('td', {}, h('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${label} ${size}`, onclick: () => this.pick(set, r) }, label), h('small', {}, size)), h('td', {}, String(r.n)), h('td', {}, r.kind === 'pile' ? '' : fixed(r.area, 2)), h('td', {}, r.short ? '?' : r.kind === 'pile' && !r.concrete ? '' : fixed(r.concrete, 2)), h('td', {}, plain || r.kind === 'pile' ? '' : (r.dark ? '\u2265\u00a0' : '') + fixed(r.form, 2)), h('td', {}, plain || r.kind === 'over' ? '' : r.kg === null ? '?' : r.kind === 'pile' ? '' : fixed(r.kg, 2))),
         ...(on ? [h('tr', { class: 'on' }, h('td', { colspan: String(cols.length) }, this.detail(set, r)))] : []),
       ];
     };
@@ -419,5 +421,6 @@ const HOW = [
   '거푸집은 기초의 옆과, 슬래브의 밑과 드러난 끝과 뚫린 데의 옆입니다. 두께가 다른 것이 맞닿으면 더 두꺼운 만큼만 셉니다.',
   '철근은 적힌 간격으로 한 가닥씩 놓아 그 자리의 길이를 잽니다. 단변의 철근은 짧은 변과 나란한 것입니다. 뚫린 데와 귀의 보강근, 받침 철근은 세지 않습니다.',
   '버림콘크리트와 잡석은 기초의 겉에서 넣은 폭만큼 내민 넓이에서 겹친 데를 한 번만 센 것이고, 합계의 콘크리트에 들지 않습니다.',
+  '말뚝은 일람표의 지름과 같은 동그라미입니다. 부호가 없는 것은 말뚝의 도면층에 있고 그 지름의 말뚝이 하나뿐일 때만 셉니다. 콘크리트는 현장타설이라고 적은 것만 내고, 말뚝의 철근은 세지 않습니다.',
   '배근이 구조에 맞는지, 정착과 이음이 기준에 맞는지는 보지 않습니다.',
 ];

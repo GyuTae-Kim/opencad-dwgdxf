@@ -13,7 +13,7 @@ import { SheetInk } from '../edit/batch/titleplane';
 import type { ExtractResult } from '../edit/extract';
 import { type Form, beamForm, columnForm } from '../edit/frame/calc';
 import { type Bad, type Line, type PlanRead, type Ring, type Sign, areaOf, boxesOf, readPlan, within } from '../edit/frame/plan';
-import { isWallName } from '../edit/hatch/doorways';
+import { isBeamName, isWallName } from '../edit/hatch/doorways';
 import { type Bend, axesOf, isAxisName } from '../edit/plandim/axes';
 import { isPlanMark } from '../edit/plandim/mark';
 import { boxTree, climb } from '../edit/pdfsnap';
@@ -27,6 +27,7 @@ import { type CellBad, type CellRead, readCells } from '../edit/slab/cells';
 import { SLAB_APP, type SlabCfg, cfgOf, readTableMark, tableMark } from '../edit/slab/mark';
 import { type BaseEntry, type BaseTables, readBases, sameBase } from '../edit/slab/schedule';
 import { type Family, planBase } from '../edit/slab/words';
+import { type PileRead, readPiles } from '../edit/slab/piles';
 import { isEditableTable } from '../edit/table/entity';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
@@ -44,7 +45,7 @@ import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } fro
 
 const KEY = 'opencad.slab.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
-export type Why = Bad | CellBad | 'none' | 'thick' | 'vague' | 'twice' | 'clash';
+export type Why = Bad | CellBad | 'disc' | 'none' | 'thick' | 'vague' | 'twice' | 'clash';
 export interface Fault {
   name: string;
   why: Why;
@@ -57,7 +58,7 @@ interface Seen {
   at: Vec2;
   h: string;
 }
-export type RowKind = 'pad' | 'strip' | 'mat' | 'slab' | 'over' | 'lean' | 'rubble';
+export type RowKind = 'pad' | 'strip' | 'mat' | 'pile' | 'slab' | 'over' | 'lean' | 'rubble';
 /** 세는 것 하나: 도면 좌표의 테두리들(칠할 것)과 부호 글 */
 export interface Item {
   rings: Vec2[][];
@@ -84,6 +85,10 @@ export interface BaseRow {
   runs: Run[];
   items: Item[];
   entry: BaseEntry | null;
+  /** 말뚝의 길이의 합(m). 길이를 모르면 null. 말뚝이 아니면 없다 */
+  run?: number | null;
+  /** 현장에서 타설하는데 길이를 몰라 콘크리트를 내지 못했다 */
+  short?: true;
 }
 const round = (v: number, k: number): number => Math.round(v * k + 1e-6) / k;
 
@@ -91,7 +96,6 @@ const round = (v: number, k: number): number => Math.round(v * k + 1e-6) / k;
 const key = (n: string): string => n.normalize('NFKC').toUpperCase();
 const NOT_EDGE = /TEXT|TXT|(?:^|[^A-Z])DIM|ANNO|MARK|SYM|TAG|NOTE|글|문자|치수|부호|기호|주석|HATCH|HTCH|REBAR|REINF|배근|철근|해치|가구|FURN|DOOR|WINDOW|창호|LEAN|버림|잡석|文字|寸法|标注|標注|鉄筋|钢筋/;
 const isCol = (n: string): boolean => /COLUMN|(?:^|[^A-Z])COLS?(?![A-Z])|기둥|柱/.test(key(n));
-const isBeam = (n: string): boolean => /BEAM|GIRDER|(?:^|[^A-Z])(?:BM|GDR)(?![A-Z])|거더|(?:^|[^가-힣])(?:큰|작은)?보(?![가-힣])|梁/.test(key(n));
 const isFoot = (n: string): boolean => /FOOT|FDN|FOUND|RAFT|(?:^|[^A-Z])MAT(?![A-Z])|기초|매트|基礎|基础/.test(key(n));
 const isSlab = (n: string): boolean => /SLAB|(?:^|[^A-Z])SLB(?![A-Z])|슬래브|슬라브|바닥판|床版|スラブ|楼板|樓板|OPEN|VOID|HOLE|개구|오픈|洞口|開口/.test(key(n));
 const isWall = (n: string): boolean => isWallName(n) || /WALL|벽|壁|墙|墻/.test(key(n));
@@ -108,6 +112,8 @@ export class SlabQty {
   bare: { at: Vec2; area: number }[] = [];
   lone: Vec2[] = [];
   opens: { at: Vec2; area: number }[] = [];
+  /** 지름은 말뚝과 같으나 어느 말뚝인지 모르는 동그라미 */
+  loose: Vec2[] = [];
   unused: string[] = [];
   /** 일람표가 든 다른 열린 도면. null이면 이 도면 */
   from: DocState | null = null;
@@ -115,6 +121,7 @@ export class SlabQty {
   private plan: PlanRead | null = null;
   private slabs: CellRead | null = null;
   private mats: CellRead | null = null;
+  private piles: PileRead = { piles: [], loose: [], bad: [] };
   private bases: Bases = { pads: [], strips: [], mats: [] };
   private wrote = new Map<string, number>();
   private gen = -1;
@@ -222,21 +229,23 @@ export class SlabQty {
       if (VOID_WORD.test(l.text.trim())) voids.push(to(l.c));
       const m = planBase((l.lines ?? [l.text]).join('\n'));
       if (!m) continue;
+      // 말뚝의 일람표가 없으면 P1은 펌프나 배관의 부호다
+      if (m.family === 'pile' && !this.tables.list.some((e) => e.family === 'pile')) continue;
       const id = this.seen.push({ name: m.name, at: { x: l.c.x, y: l.c.y }, h: l.top ?? '' }) - 1;
       marked.add(m.name);
       const e = this.entry(m.name);
       const t = (typeof e === 'string' ? null : e.t) ?? m.t;
-      const why: Why | null = e === 'twice' ? 'twice' : e === 'none' ? (m.family === 'slab' && m.t !== null ? null : 'none') : e.vague ? 'vague' : e.t !== null && m.t !== null && Math.abs(e.t - m.t) > 0.5 ? 'clash' : t === null ? 'thick' : null;
+      const why: Why | null = e === 'twice' ? 'twice' : m.family === 'pile' ? (e === 'none' ? 'none' : null) : e === 'none' ? (m.family === 'slab' && m.t !== null ? null : 'none') : e.vague ? 'vague' : e.t !== null && m.t !== null && Math.abs(e.t - m.t) > 0.5 ? 'clash' : t === null ? 'thick' : null;
       if (why) this.fault(id, why, why === 'clash' ? String(m.t) : '');
-      else if (typeof e === 'string' || e.t === null) this.wrote.set(m.name, t!);
+      else if (m.family !== 'pile' && (typeof e === 'string' || e.t === null)) this.wrote.set(m.name, t!);
       const sign: Sign = { id, name: m.name, c: to(l.c), h: l.h * k, ring: l.corners.map(to), dir: l.corners.length > 1 ? Math.atan2(l.corners[1]!.y - l.corners[0]!.y, l.corners[1]!.x - l.corners[0]!.x) : 0, tips: (l.tips ?? []).map(to), size: null };
       wants.push({ id, sign, e: typeof e === 'string' ? null : e, family: m.family, t: why ? null : t });
     }
 
     // --- 독립기초와 줄기초 ---------------------------------------------------------------------
-    const kindOf = (e: BaseEntry | null): RowKind => (!e || e.family === 'slab' ? 'slab' : e.b === null ? 'mat' : e.l === null ? 'strip' : 'pad');
-    const sized = this.tables.list.filter((e) => e.family === 'foot' && e.b !== null);
-    const [pads, strips] = [sized.filter((e) => e.l !== null), sized.filter((e) => e.l === null)];
+    const kindOf = (e: BaseEntry | null): RowKind => (!e || e.family === 'slab' ? 'slab' : e.dia !== null ? 'pad' : e.b === null ? 'mat' : e.l === null ? 'strip' : 'pad');
+    const sized = this.tables.list.filter((e) => e.family === 'foot' && (e.b !== null || e.dia !== null));
+    const [pads, strips] = [sized.filter((e) => e.l !== null || e.dia !== null), sized.filter((e) => e.l === null && e.dia === null)];
     const foots = wants.filter((w) => w.t !== null && w.family === 'foot' && kindOf(w.e) !== 'mat');
     this.plan = null;
     if (foots.length) {
@@ -246,7 +255,7 @@ export class SlabQty {
         ...ink.fills.map((f): Ring => ({ pts: f.ring.map(to), round: false, layer: f.layer, on: f.on ? [f.on.join('/')] : [] })),
       ];
       this.plan = readPlan(
-        foots.map((w) => ({ sign: w.sign, kind: kindOf(w.e) === 'pad' ? ('column' as const) : ('beam' as const), size: kindOf(w.e) === 'pad' ? { b: w.e!.b!, d: w.e!.l! } : { b: w.e!.b!, d: w.t! } })),
+        foots.map((w) => ({ sign: w.sign, kind: kindOf(w.e) === 'pad' ? ('column' as const) : ('beam' as const), size: kindOf(w.e) === 'pad' ? (w.e!.dia !== null ? { dia: w.e!.dia } : { b: w.e!.b!, d: w.e!.l! }) : { b: w.e!.b!, d: w.t! } })),
         lines,
         outer(rings, pads),
         [...new Set(strips.map((e) => e.b!))],
@@ -254,6 +263,11 @@ export class SlabQty {
       );
       for (const b of this.plan.bad) this.fault(b.sign, b.why, b.was);
     }
+
+    // --- 말뚝 ------------------------------------------------------------------------------
+    const types = [...new Set(this.tables.list.flatMap((e) => (e.family === 'pile' && e.dia !== null ? [e.name] : [])))].flatMap((name) => ((e) => (typeof e !== 'string' && e.dia !== null ? [{ name, dia: e.dia }] : []))(this.entry(name)));
+    this.piles = types.length ? readPiles(ink.bends.filter((b) => b.full && !b.axes).map((b) => ({ c: to(b.c), r: b.r * k, layer: b.layer, post: isCol(b.layer) })).filter((d) => !this.plan?.columns.some((p) => p.round && far(p.c, d.c) < 20 && Math.abs(p.b - 2 * d.r) < 4) && !this.plan?.bare.some((p) => far(p.c, d.c) < 20)), wants.filter((w) => w.family === 'pile' && w.e && w.e.dia !== null && !this.faults.some((x) => x.h === this.seen[w.id]!.h && x.at === this.seen[w.id]!.at)).map((w) => ({ id: w.id, name: w.sign.name, c: w.sign.c, h: w.sign.h, tips: w.sign.tips })), types) : { piles: [], loose: [], bad: [] };
+    for (const b of this.piles.bad) this.fault(b.sign, b.why === 'shape' ? 'disc' : b.why, b.was);
 
     // --- 칸 --------------------------------------------------------------------------------
     this.layers = layersOf(ink).filter((l) => !isAxisName(l.key));
@@ -281,8 +295,8 @@ export class SlabQty {
         solid,
       });
     const [slabMarks, matMarks] = [marksOf('slab'), marksOf('foot').filter((w) => w.t !== null)];
-    const slabOn = guess((l) => isSlab(l.key) || isBeam(l.key) || isCol(l.key) || isWall(l.key) || isFoot(l.key) || beamLayers.has(l.key));
-    const matOn = guess((l) => isFoot(l.key), (l) => !isCol(l.key) && !isWall(l.key) && !isBeam(l.key));
+    const slabOn = guess((l) => isSlab(l.key) || isBeamName(l.key) || isCol(l.key) || isWall(l.key) || isFoot(l.key) || beamLayers.has(l.key));
+    const matOn = guess((l) => isFoot(l.key), (l) => !isCol(l.key) && !isWall(l.key) && !isBeamName(l.key));
     this.slabs = slabMarks.length ? cells(slabMarks, slabOn, false) : null;
     this.mats = matMarks.length ? cells(matMarks, matOn, true) : null;
     this.sig = JSON.stringify(this.slabs && [this.slabs.cells.map((c) => [c.name, this.thick(c.name), Math.round(c.area), Math.round(c.at.x), Math.round(c.at.y)]), this.slabs.others.map((o) => [o.open, o.loops.flat().map((p) => [Math.round(p.x), Math.round(p.y)])])]);
@@ -292,7 +306,9 @@ export class SlabQty {
     const from = (p: Vec2): Vec2 => ({ x: p.x / k, y: p.y / k });
     [this.bare, this.opens] = [this.slabs?.bare ?? [], [...(this.slabs?.opens ?? []), ...(this.mats?.opens ?? [])]].map((l) => l.map((x) => ({ at: from(x.at), area: x.area / 1e6 }))) as [SlabQty['bare'], SlabQty['opens']];
     this.lone = [...(this.plan?.bare.map((b) => b.c) ?? []), ...(this.plan?.gaps.map((g) => g.at) ?? [])].map(from);
-    this.unused = [...new Set(this.tables.list.map((e) => e.name))].filter((n) => !marked.has(n)).sort(nameOrder);
+    this.loose = this.piles.loose.map(from);
+    const driven = new Set(this.piles.piles.map((p) => p.name));
+    this.unused = [...new Set(this.tables.list.map((e) => e.name))].filter((n) => !marked.has(n) && !driven.has(n)).sort(nameOrder);
     this.count();
     return true;
   }
@@ -333,15 +349,23 @@ export class SlabQty {
     const h = (sign: number): string => this.seen[sign]!.h;
     const bases = (this.bases = plan || mats ? basesOf(plan ?? { beams: [], columns: [], bare: [], bad: [], gaps: [] }, mats?.cells ?? [], known, (n) => this.wrote.get(n) ?? null) : { pads: [], strips: [], mats: [] });
     const num = (v: number): string => fixed(round(v, 10), 0);
-    padAmounts(bases, cfg).forEach((v, i) => ((p) => add(row('pad', p.c.name, `${num(p.e.b!)}\u00d7${num(p.e.l!)}\u00d7${num(p.t)}`, p.e), v, 1, { rings: [from(p.c.ring)], h: h(p.c.sign), area: v.area }))(bases.pads[i]!));
+    padAmounts(bases, cfg).forEach((v, i) => ((p) => add(row('pad', p.c.name, `${p.e.dia !== null ? `\u03c6${num(p.e.dia)}` : `${num(p.e.b!)}\u00d7${num(p.e.l!)}`}\u00d7${num(p.t)}`, p.e), v, 1, { rings: [from(p.c.ring)], h: h(p.c.sign), area: v.area }))(bases.pads[i]!));
     stripAmounts(bases, cfg).forEach((v, i) => ((p) => add(row('strip', p.b.name, `${num(p.e.b!)}\u00d7${num(p.t)}`, p.e), v, 1, { rings: [from(bandOf(p.b))], h: h(p.b.sign), area: v.area }))(bases.strips[i]!));
     const padT = (i: number): number => (plan?.columns[i] ? thick(plan.columns[i]!.name) : 0);
     for (const [read, kind] of [[mats, 'mat'], [slabs, 'slab']] as const)
       for (const c of read?.cells ?? []) {
-        const e = known(c.name) ?? { name: c.name, family: 'slab' as const, t: thick(c.name), b: null, l: null, vague: false, specs: [], unread: [], twice: false, box: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, on: new Set<string>() };
+        const e = known(c.name) ?? { name: c.name, family: 'slab' as const, t: thick(c.name), b: null, l: null, dia: null, long: null, cast: null, vague: false, specs: [], unread: [], twice: false, box: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, on: new Set<string>() };
         const v = cellAmount(c, e, thick(c.name), { cell: (i) => thick(read!.cells[i]!.name), pad: padT }, cfg);
         add(row(kind, c.name, num(thick(c.name)), e), v, kind === 'slab' ? cfg.times : 1, { rings: c.loops.map((l) => from(l.map((r) => r.a))), h: h(c.signs[0]!), area: v.area });
       }
+    for (const { name, at: d, sign } of this.piles.piles) {
+      const e = known(name)!;
+      const flat = (Math.PI / 4) * e.dia! ** 2;
+      const r = row('pile', name, `\u03c6${num(e.dia!)}${e.t !== null ? `\u00d7${num(e.t)}` : ''}${e.long !== null ? ` L=${num(e.long)}` : ''}`, e);
+      add(r, { area: 0, concrete: e.cast && e.long !== null ? (flat * e.long) / 1e9 : 0, form: 0, runs: e.cast ? null : [], ...(e.cast ? { why: 'pile' as const } : {}) }, 1, { rings: [Array.from({ length: 24 }, (_, i) => ({ x: (d.c.x + d.r * Math.cos((i * Math.PI) / 12)) / k, y: (d.c.y + d.r * Math.sin((i * Math.PI) / 12)) / k }))], h: sign < 0 ? '' : h(sign), area: flat / 1e6 });
+      r.run = e.long === null ? null : (r.n * e.long) / 1000;
+      if (e.cast && e.long === null) r.short = true;
+    }
     const list = [...rows.values()];
     for (const r of list) {
       const steel = r.kg === null ? null : weigh(r.runs, cfg);
@@ -349,8 +373,9 @@ export class SlabQty {
       r.kg = steel ? kgSum(steel.map((s) => s.kg)) : null;
       if (r.kg === null) r.runs = [];
       [r.area, r.concrete, r.form, r.dark] = [round(r.area, 1000), round(r.concrete, 1000), round(r.form, 100), round(r.dark, 1000)];
+      if (r.run) r.run = round(r.run, 1000);
     }
-    const ORDER: RowKind[] = ['pad', 'strip', 'mat', 'slab'];
+    const ORDER: RowKind[] = ['pad', 'strip', 'mat', 'pile', 'slab'];
     list.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || nameOrder(a.name, b.name));
     // 보 · 기둥 물량에서 「슬래브가 가짐」을 골랐으면 보와 기둥 위의 두께는 여기 것이다
     const { frame } = this;
@@ -409,7 +434,7 @@ export class SlabQty {
     if (!frame.rows.length || !this.rows.length) return null;
     const [f, own] = [frame.total(), this.total()];
     const t: Totals = { concrete: f.concrete, lean: 0, form: f.form, kg: f.kg, open: f.open, least: false };
-    return { frame: t, all: { concrete: t.concrete + own.concrete, lean: own.lean, form: t.form + own.form, kg: kgSum([t.kg, own.kg]), open: t.open || own.open, least: own.least } };
+    return { frame: t, all: { concrete: t.concrete + own.concrete, lean: own.lean, form: t.form + own.form, kg: kgSum([t.kg, own.kg]), open: t.open || own.open, least: own.least, ...(own.short ? { short: true } : {}) } };
   }
   /** 보 · 기둥 물량에 넣은 슬래브 두께와 층의 수가 여기와 다른 것 */
   get apart(): { slab: number | null; times: boolean } {
@@ -426,13 +451,13 @@ export class SlabQty {
     const f = this.floor();
     const pit = this.pit();
     const line = (name: string, what: string, more: Partial<Record<'size' | 'n' | 'long' | 'run' | 'area' | 'concrete' | 'form' | 'kg', string>>): string[] => [name, what, ...(['size', 'n', 'long', 'run', 'area', 'concrete', 'form', 'kg'] as const).map((x) => more[x] ?? '')];
-    const sum = (name: string, t: Totals): string[] => line(name, word('합계'), { concrete: fixed(t.concrete, 3), form: (t.least ? '\u2265 ' : '') + fixed(t.form, 2), kg: fixed(t.kg, 2) + (t.open ? ` (${word('? 제외')})` : '') });
+    const sum = (name: string, t: Totals): string[] => line(name, word('합계'), { concrete: (t.short ? '\u2265 ' : '') + fixed(t.concrete, 3), form: (t.least ? '\u2265 ' : '') + fixed(t.form, 2), kg: fixed(t.kg, 2) + (t.open ? ` (${word('? 제외')})` : '') });
     return {
       columns: ['부호', '항목', '크기(mm)', '개수', '한 가닥의 길이(mm)', '길이의 합(m)', '넓이(m²)', '콘크리트(m³)', '거푸집(m²)', '철근(kg)'].map(word),
       rows: [
         ...this.rows.flatMap((r) => [
-          line(this.label(r, word), word(KINDS[r.kind]), { size: r.size, n: String(r.n), area: fixed(r.area, 3), concrete: fixed(r.concrete, 3), form: (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), kg: r.kg === null ? '?' : fixed(r.kg, 2) }),
-          ...(r.items.length > 1 && r.name ? r.items.map((x, i) => line(`${r.name} #${i + 1}`, word('넓이'), { area: fixed(x.area, 3) })) : []),
+          r.kind === 'pile' ? line(r.name, word(KINDS.pile), { size: r.size, n: String(r.n), long: r.entry?.long == null ? '?' : fixed(r.entry.long, 0), run: r.run == null ? '?' : fixed(r.run, 2), concrete: r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', kg: r.kg === null ? '?' : '' }) : line(this.label(r, word), word(KINDS[r.kind]), { size: r.size, n: String(r.n), area: fixed(r.area, 3), concrete: fixed(r.concrete, 3), form: (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), kg: r.kg === null ? '?' : fixed(r.kg, 2) }),
+          ...(r.items.length > 1 && r.name && r.kind !== 'pile' ? r.items.map((x, i) => line(`${r.name} #${i + 1}`, word('넓이'), { area: fixed(x.area, 3) })) : []),
           ...r.runs.map((b) => line(r.name, `${word(b.layer === 'top' ? '상부근' : '하부근')} ${word(b.dir === 'short' ? '단변' : '장변')} ${b.grade}${b.d}`, { n: String(b.n), long: fixed(b.long, 0), run: fixed((b.n * b.long) / 1000, 2) })),
         ]),
         sum('', this.total()),
@@ -441,6 +466,7 @@ export class SlabQty {
         ...pit.rings.map((r, i) => line(`#${i + 1}`, word('터파기의 바닥'), { area: fixed((areaOf(r) * this.k * this.k) / 1e6, 3) })),
         ...this.faults.map((x) => line(x.name, `${word(WHY[x.why])}${x.was ? ` ${x.was}` : ''}`, {})),
         ...this.bare.map((b, i) => line(`#${i + 1}`, word('부호도 X 표시도 없는 칸'), { area: fixed(b.area, 3) })),
+        ...(this.loose.length ? [line('', word('어느 말뚝인지 모르는 동그라미'), { n: String(this.loose.length) })] : []),
         ...this.unused.map((n) => line(n, word('일람표에만 있고 평면에 없음'), {})),
       ],
     };
@@ -503,7 +529,7 @@ function chordsOf(b: Bend): [Vec2, Vec2][] {
 function outer(rings: readonly Ring[], pads: readonly BaseEntry[]): Ring[] {
   const list = rings.map((r) => ({ r, area: areaOf(r.pts), box: r.pts.reduce((m, p) => ({ minX: Math.min(m.minX, p.x), minY: Math.min(m.minY, p.y), maxX: Math.max(m.maxX, p.x), maxY: Math.max(m.maxY, p.y) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }) }));
   const tree = boxTree(list.length, (i) => list[i]!.box);
-  const fits = (x: (typeof list)[number]): boolean => !x.r.round && x.r.pts.length === 4 && ((a, b) => pads.some((e) => [[e.b!, e.l!], [e.l!, e.b!]].some(([p, q]) => Math.abs(a - p!) <= Math.max(3, 0.01 * p!) && Math.abs(b - q!) <= Math.max(3, 0.01 * q!))))(far(x.r.pts[0]!, x.r.pts[1]!), far(x.r.pts[1]!, x.r.pts[2]!));
+  const fits = (x: (typeof list)[number]): boolean => (x.r.round ? pads.some((e) => e.dia !== null && Math.abs(2 * Math.sqrt(x.area / Math.PI) - e.dia) <= Math.max(3, 0.01 * e.dia)) : x.r.pts.length === 4) && (x.r.round || ((a, b) => pads.some((e) => e.b !== null && e.l !== null && [[e.b, e.l], [e.l, e.b]].some(([p, q]) => Math.abs(a - p!) <= Math.max(3, 0.01 * p!) && Math.abs(b - q!) <= Math.max(3, 0.01 * q!))))(far(x.r.pts[0]!, x.r.pts[1]!), far(x.r.pts[1]!, x.r.pts[2]!)));
   return list.filter((x, i) => fits(x) || !climb(tree, (x0, y0, x1, y1) => x0 <= x.box.minX && y0 <= x.box.minY && x1 >= x.box.maxX && y1 >= x.box.maxY, Infinity)!.some((k) => k !== i && list[k]!.area > 1.02 * x.area && x.r.pts.every((p) => within(p, list[k]!.r.pts)))).map((x) => x.r);
 }
 
@@ -540,26 +566,28 @@ export interface Totals {
   /** 철근을 셈하지 못한 줄이 있다 · 거푸집이 이보다 많다 */
   open: boolean;
   least: boolean;
+  /** 콘크리트가 이보다 많다: 길이를 모르는 현장타설 말뚝이 있다 */
+  short?: true;
 }
-export type SheetRow = Pick<BaseRow, 'kind' | 'size' | 'n' | 'area' | 'concrete' | 'form' | 'dark' | 'kg' | 'steel'> & { label: string };
-export const sheetRow = (r: BaseRow, label: string): SheetRow => ({ label, kind: r.kind, size: r.size, n: r.n, area: r.area, concrete: r.concrete, form: r.form, dark: r.dark, kg: r.kg, steel: r.steel });
+export type SheetRow = Pick<BaseRow, 'kind' | 'size' | 'n' | 'area' | 'concrete' | 'form' | 'dark' | 'kg' | 'steel' | 'run' | 'short'> & { label: string };
+export const sheetRow = (r: BaseRow, label: string): SheetRow => ({ label, kind: r.kind, size: r.size, n: r.n, area: r.area, concrete: r.concrete, form: r.form, dark: r.dark, kg: r.kg, steel: r.steel, ...(r.run === undefined ? {} : { run: r.run }), ...(r.short ? { short: true } : {}) });
 /** 버림콘크리트와 잡석은 구조체의 콘크리트에 더하지 않는다 */
-export const totalOf = (rows: readonly Pick<BaseRow, 'kind' | 'concrete' | 'form' | 'dark' | 'kg'>[]): Totals => {
+export const totalOf = (rows: readonly Pick<BaseRow, 'kind' | 'concrete' | 'form' | 'dark' | 'kg' | 'short'>[]): Totals => {
   const own = rows.filter((r) => r.kind !== 'lean' && r.kind !== 'rubble');
-  return { concrete: own.reduce((n, r) => n + r.concrete, 0), lean: rows.reduce((n, r) => n + (r.kind === 'lean' ? r.concrete : 0), 0), form: own.reduce((n, r) => n + r.form, 0), kg: kgSum(own.map((r) => r.kg)), open: own.some((r) => r.kg === null), least: own.some((r) => r.dark > 0) };
+  return { concrete: own.reduce((n, r) => n + r.concrete, 0), lean: rows.reduce((n, r) => n + (r.kind === 'lean' ? r.concrete : 0), 0), form: own.reduce((n, r) => n + r.form, 0), kg: kgSum(own.map((r) => r.kg)), open: own.some((r) => r.kg === null), least: own.some((r) => r.dark > 0), ...(own.some((r) => r.short) ? { short: true } : {}) };
 };
 const steelOf = (rows: readonly Pick<BaseRow, 'steel'>[]): Steel[] => {
   const by = new Map<string, Steel>();
   for (const r of rows) for (const s of r.steel) ((x) => (x ? void ([x.pieces, x.run, x.kg] = [x.pieces + s.pieces, x.run + s.run, kgSum([x.kg, s.kg])]) : void by.set(s.bar, { ...s })))(by.get(s.bar));
   return [...by.values()].sort((a, b) => a.d - b.d || (a.bar < b.bar ? -1 : 1));
 };
-const sumLine = (name: string, t: Totals, word: (ko: string) => string): string[] => [name, '', '', '', fixed(t.concrete, 3), (t.least ? '\u2265 ' : '') + fixed(t.form, 2), fixed(t.kg, 2) + (t.open ? ` (${word('? 제외')})` : '')];
+const sumLine = (name: string, t: Totals, word: (ko: string) => string): string[] => [name, '', '', '', (t.short ? '\u2265 ' : '') + fixed(t.concrete, 3), (t.least ? '\u2265 ' : '') + fixed(t.form, 2), fixed(t.kg, 2) + (t.open ? ` (${word('? 제외')})` : '')];
 /** 도면마다의 줄들을 글로: 첫 줄이 머리글. 여럿이면 도면의 칸이 앞에 있다 */
 export function sheetOf(sheets: readonly { name: string; rows: readonly SheetRow[] }[], word: (ko: string) => string): string[][] {
   const many = sheets.length > 1;
   const all = sheets.flatMap((s) => s.rows);
   const lead = (t: string): string[] => (many ? [t] : []);
-  const cells = (r: SheetRow): string[] => [r.label, r.size, String(r.n), fixed(r.area, 2), fixed(r.concrete, 3), r.kind === 'lean' || r.kind === 'rubble' ? '' : (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), r.kind === 'over' || r.kind === 'lean' || r.kind === 'rubble' ? '' : r.kg === null ? '?' : fixed(r.kg, 2)];
+  const cells = (r: SheetRow): string[] => r.kind === 'pile' ? [r.label, r.size, String(r.n), '', r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', '', r.kg === null ? '?' : ''] : [r.label, r.size, String(r.n), fixed(r.area, 2), fixed(r.concrete, 3), r.kind === 'lean' || r.kind === 'rubble' ? '' : (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), r.kind === 'over' || r.kind === 'lean' || r.kind === 'rubble' ? '' : r.kg === null ? '?' : fixed(r.kg, 2)];
   // 표의 줄을 사람이 더해도 어긋나 보이지 않게
   const bed = all.some((r) => r.kind === 'lean' || r.kind === 'rubble');
   const sum = sumLine(word('합계') + (bed ? ` (${word('버림콘크리트와 잡석 제외')})` : ''), totalOf(all), word);
@@ -568,10 +596,12 @@ export function sheetOf(sheets: readonly { name: string; rows: readonly SheetRow
     ...sheets.flatMap((s) => s.rows.map((r) => [...lead(s.name), ...cells(r)])),
     ...(many ? sheets.map((s) => [s.name, ...sumLine(word('합계'), totalOf(s.rows), word)]) : []),
     [...lead(sum[0]!), ...(many ? ['', ...sum.slice(1)] : sum)],
+    // 말뚝의 길이의 합: 길이를 모르는 것은 비운다
+    ...sheets.flatMap((s) => s.rows.filter((r) => r.kind === 'pile').map((r) => [...lead(s.name), `${word('말뚝의 길이의 합(m)')} ${r.label}`, r.run == null ? '?' : fixed(r.run, 2), String(r.n), '', '', '', ''])),
     ...steelOf(all).map((s) => [...lead(''), `${word('철근')} ${s.bar}`, '', String(s.pieces), '', '', '', fixed(s.kg, 2)]),
   ];
 }
-export const KINDS: Record<RowKind, string> = { pad: '독립기초', strip: '줄기초', mat: '온통기초', slab: '슬래브', over: '보와 기둥에 겹친 슬래브', lean: '버림콘크리트', rubble: '잡석' };
+export const KINDS: Record<RowKind, string> = { pad: '독립기초', strip: '줄기초', mat: '온통기초', pile: '말뚝', slab: '슬래브', over: '보와 기둥에 겹친 슬래브', lean: '버림콘크리트', rubble: '잡석' };
 export const WHY: Record<Why, string> = {
   none: '일람표에 없는 부호',
   thick: '두께를 모르는 부호',
@@ -587,9 +617,10 @@ export const WHY: Record<Why, string> = {
   many: '어느 것의 부호인지 하나로 정해지지 않는 것',
   lines: '곁에 줄기초의 두 줄이 없는 부호',
   wide: '두 줄의 폭이 일람표와 다른 부호',
+  disc: '곁에 동그라미가 없는 말뚝의 부호',
   open: '두 줄의 끝이 닫히지 않아 길이를 모르는 줄기초',
 };
-const TABLE_WORDS = ['기초 · 슬래브 물량표', '부호', '크기(mm)', '개수', '넓이(m²)', '콘크리트(m³)', '거푸집(m²)', '철근(kg)', '합계', '버림콘크리트와 잡석 제외', '? 제외', '철근', '도면', '세지 않은 부호', '보 · 기둥', '한 층의 합', ...Object.values(KINDS)];
+const TABLE_WORDS = ['기초 · 슬래브 물량표', '부호', '크기(mm)', '개수', '넓이(m²)', '콘크리트(m³)', '거푸집(m²)', '철근(kg)', '합계', '버림콘크리트와 잡석 제외', '? 제외', '철근', '도면', '세지 않은 부호', '보 · 기둥', '한 층의 합', '말뚝의 길이의 합(m)', ...Object.values(KINDS)];
 
 const sets = new WeakMap<DocState, SlabQty>();
 /** 그 도면의 칸을 마지막으로 읽은 것: 보 · 기둥 물량이 칸마다의 두께를 여기서 얻는다 */

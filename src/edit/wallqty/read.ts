@@ -74,7 +74,8 @@ export interface Span {
   /** 도면 좌표의 조각들 */
   polys: Poly[];
 }
-export type Why = 'layers' | 'between' | 'lost' | 'blob' | 'curve' | 'single' | 'hatch' | 'wide' | 'steps' | 'loner' | 'apart';
+/** bay = 벽의 선이 없이 기둥 사이에 두 줄만 그은 데(app/wallqty.ts가 단다) */
+export type Why = 'layers' | 'between' | 'lost' | 'blob' | 'curve' | 'single' | 'hatch' | 'wide' | 'steps' | 'loner' | 'apart' | 'bay';
 export interface Fault {
   why: Why;
   /** 도면 좌표 */
@@ -82,9 +83,21 @@ export interface Fault {
   /** 그 자리의 크기: 켜는 두께들, 덮지 못한 데는 넓이(m²), 한 줄은 길이(mm), 넓게 트인 데는 폭 */
   was: number[];
 }
+/** 방 하나의 둘레(ROOMELEV가 전개도를 그린다 — 819차). 모두 셈하는 좌표(mm)다 */
+export interface RoomRead {
+  /** 방이 왼쪽에 놓이게 도는 변들. hole = 그 변이 막은 문 · 창 · 트인 데, bad = 굽었거나 해치로만 그린 벽 */
+  rim: { a: Vec2; b: Vec2; hole: Hole | null; bad: boolean }[];
+  /** 벽이 끊기지 않은 자리의 창: 이 방 쪽 면에 놓인 두 끝 */
+  spots: { a: Vec2; b: Vec2; hole: Hole }[];
+  /** 방 안에 따로 선 벽과 기둥의 수 */
+  isles: number;
+  /** mm² */
+  area: number;
+}
 export interface WallRead {
   frame: Frame;
   spans: Span[];
+  rooms: RoomRead[];
   faults: Fault[];
   /** 벽에 붙은 기둥의 겉(도면 좌표) */
   posts: Poly[];
@@ -267,7 +280,9 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   if (!got) return null;
   const { frame } = got;
   const posts = rings.map((r) => r.map((p) => toPlan(frame, back(p))));
-  const plan = { ...got, gaps: trueGaps(got.gaps, posts, got.walls.filter((w) => w.at < first)) };
+  const plan = { ...got, gaps: trueGaps(got.gaps, posts, got.walls.filter((w) => w.at < first), got.ends) };
+  /** 개구부의 차례마다 놓은 자리. null = 사람이 벽이라고 했다 */
+  const byGap = new Map<number, Hole | null>();
 
   // --- 선이 나눈 면 ---------------------------------------------------------------------
   const curves: Curve[] = [];
@@ -486,7 +501,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     if (!b || Math.abs(thick(b) - far(gap.p[0], gap.p[1])) > 2 * SLIP) return void faults.push({ why: 'between', at: spot(c), was: [gap.w] });
     const us = [...gap.p, ...gap.q].map((p) => into(b.e, p).x);
     placed.add(i);
-    addHole(b, Math.min(...us), Math.max(...us), gap.vague ? 'unsure' : gap.kind, c);
+    byGap.set(i, addHole(b, Math.min(...us), Math.max(...us), gap.vague ? 'unsure' : gap.kind, c));
   });
   // 벽이 끊기지 않은 자리에 놓인 창: 폭은 알지만 문인지 창인지는 사람이 정한다
   const loose = new Map<Band, [number, number][]>();
@@ -499,25 +514,52 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     const b = mates([m, m, m]).find((w) => Math.abs(cross(w.e, unit(sub(q, p)))) < 0.01 && [m, p, q].every((z) => inPoly(z, w.quad, SLIP)) && ((v) => v > w.lo + 8 && v < w.hi - 8)(into(w.e, m).y));
     if (b && free(b, into(b.e, m).x)) loose.set(b, [...(loose.get(b) ?? []), ((c, d): [number, number] => [Math.min(c, d), Math.max(c, d)])(into(b.e, p).x, into(b.e, q).x)]);
   }
-  for (const [b, l] of loose) for (const [u0, u1] of merged(l)) addHole(b, u0, u1, 'unsure', out(b.e, (u0 + u1) / 2, (b.lo + b.hi) / 2));
+  /** 벽이 끊기지 않은 자리에 놓은 것 */
+  const whole: { b: Band; hole: Hole }[] = [];
+  const onWall = (b: Band, u0: number, u1: number, c: Vec2): void => ((hole) => void (hole && whole.push({ b, hole })))(addHole(b, u0, u1, 'unsure', c));
+  for (const [b, l] of loose) for (const [u0, u1] of merged(l)) onWall(b, u0, u1, out(b.e, (u0 + u1) / 2, (b.lo + b.hi) / 2));
   // 벽의 도면층에 함께 그린 창
   for (const d of plan.doubts) {
     if (d.why !== 'window' || !d.w) continue;
     const b = walls.find((x) => inPoly(d.at, x.quad));
     const u = b && into(b.e, d.at).x;
-    if (b && free(b, u!)) addHole(b, u! - d.w / 2, u! + d.w / 2, 'unsure', d.at);
+    if (b && free(b, u!)) onWall(b, u! - d.w / 2, u! + d.w / 2, d.at);
   }
   // 벽 곁에 문이 도는 호가 있는데 자리를 찾지 못했으면 말한다
   for (const c of plan.hinges) {
     if (walls.some((x) => (holes.get(x) ?? []).some((h) => ((p) => p.x > h.u0 - 150 && p.x < h.u1 + 150 && p.y > x.lo - 150 && p.y < x.hi + 150)(into(x.e, c)))) || faults.some((f) => (f.why === 'between' || f.why === 'wide') && far(toPlan(frame, f.at), c) < f.was[0]!)) continue;
     if ([...walls.map((x) => x.quad), ...blocked].some((p) => inPoly(c, p, 150))) faults.push({ why: 'lost', at: spot(c), was: [] });
   }
-  function addHole(b: Band, u0: number, u1: number, drawn: HoleKind, c: Vec2): void {
+  function holeAt(u0: number, u1: number, drawn: HoleKind, c: Vec2, ends: [Vec2, Vec2]): Hole | null {
     const at = spot(c);
     const said = opt.own.find((o) => far(o.at, at) * frame.mm <= 20)?.as;
-    if (said === 'wall') return;
-    holes.set(b, [...(holes.get(b) ?? []), { u0, u1, kind: said ?? drawn, drawn, at, ends: [spot(out(b.e, u0, (b.lo + b.hi) / 2)), spot(out(b.e, u1, (b.lo + b.hi) / 2))] }]);
+    return said === 'wall' ? null : { u0, u1, kind: said ?? drawn, drawn, at, ends };
   }
+  function addHole(b: Band, u0: number, u1: number, drawn: HoleKind, c: Vec2): Hole | null {
+    const v = (b.lo + b.hi) / 2;
+    const hole = holeAt(u0, u1, drawn, c, [spot(out(b.e, u0, v)), spot(out(b.e, u1, v))]);
+    if (hole) holes.set(b, [...(holes.get(b) ?? []), hole]);
+    return hole;
+  }
+
+  // --- 방마다의 둘레 ----------------------------------------------------------------------------
+  /** 어느 벽에도 넣지 못한 자리(두께가 다른 벽 사이의 문)도 이 방에서는 개구부다 */
+  const holeOf = (i: number): Hole | null => {
+    const x = plan.gaps[i]!;
+    if (!byGap.has(i)) byGap.set(i, holeAt(0, x.w, x.vague ? 'unsure' : x.kind, mid(mid(x.p[0], x.q[0]), mid(x.p[1], x.q[1])), [spot(mid(x.p[0], x.p[1])), spot(mid(x.q[0], x.q[1]))]));
+    return byGap.get(i)!;
+  };
+  const rooms = faces.flatMap((f, i): RoomRead[] => {
+    if (!i || state[i] !== VOID || f.area < 1e6 || !roomy(edgesOf(f.loops))) return [];
+    const rim = f.loops[0]!.walk.map((h) => ((p) => (({ tag, at }) => ({ a: onLine(g, p, g.start(h)), b: onLine(g, p, g.end(h)), hole: tag === 'lid' ? holeOf(at) : null, bad: tag === 'bad' }))(of[p.curve]!))(g.pieces[h >> 1]!));
+    const spots = whole.flatMap(({ b, hole }) => rim.flatMap((e): RoomRead['spots'] => {
+      const [p, q] = [into(b.e, e.a), into(b.e, e.b)];
+      const side = Math.abs(p.y - b.lo) <= SLIP && Math.abs(q.y - b.lo) <= SLIP ? b.lo : Math.abs(p.y - b.hi) <= SLIP && Math.abs(q.y - b.hi) <= SLIP ? b.hi : null;
+      const [u0, u1] = [Math.max(hole.u0, Math.min(p.x, q.x)), Math.min(hole.u1, Math.max(p.x, q.x))];
+      return side !== null && u1 - u0 > 1 ? [{ a: out(b.e, u0, side), b: out(b.e, u1, side), hole }] : [];
+    }));
+    return [{ rim, spots, isles: f.loops.length - 1, area: f.area }];
+  });
 
   for (const b of walls) {
     const [a0, a1] = [Math.min(b.ends.lo0, b.ends.hi0), Math.max(b.ends.lo1, b.ends.hi1)];
@@ -626,7 +668,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   // 두 줄이 아닌 선: 한 줄에 이어진 것은 하나로
   for (const { e, runs } of coursesOf(single.flatMap((r) => [r, { ...r, a: r.b, b: r.a }]))) for (const r of runs) if (r.side > 0 && r.u1 - r.u0 >= 300) faults.push({ why: 'single', at: spot(out(e, (r.u0 + r.u1) / 2, r.v)), was: [r.u1 - r.u0] });
   for (const d of plan.doubts) if (d.why === 'hatch' && ![...net, ...blocked].some((p) => inPoly(d.at, p, 1))) faults.push({ why: 'hatch', at: spot(d.at), was: [] });
-  return { frame, spans, faults, posts: blocked.map((p) => p.map(spot)), loners };
+  return { frame, spans, rooms, faults, posts: blocked.map((p) => p.map(spot)), loners };
 }
 
 // --- 도움 -----------------------------------------------------------------------------------
@@ -638,13 +680,26 @@ const aheadOf = (end: readonly [Vec2, Vec2], to: Vec2): Vec2 => ((w) => ((n) => 
  * 벽의 개구부가 아닌 것을 뺀다: 좁은 샤프트의 끝에서 바깥벽의 겉까지(샤프트를 두꺼운 벽으로, 바깥벽을 트인 데로 본 것), 기둥 속에서 끝난 벽의 선과 기둥의 겉 사이, 기둥과 기둥 사이의 빈 데, 그 사이에 벽이 있는 것(짧은 벽을 건너뛰어 기둥까지 잰 것), 같은 자리의 좁은 것이 따로 있는 것.
  * 한쪽 끝이 기둥이면 벽 끝의 두 면을 기둥까지 곧게 민다: 기둥은 벽보다 두껍다
  */
-function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly { a: Vec2; b: Vec2 }[]): Gap[] {
+function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly { a: Vec2; b: Vec2 }[], ends: readonly [Vec2, Vec2][]): Gap[] {
+  /** 두 점이 벽 끝의 두 면인지 */
+  const isEnd = ([a, b]: readonly [Vec2, Vec2]): boolean => ends.some(([p, q]) => Math.min(Math.max(far(a, p), far(b, q)), Math.max(far(a, q), far(b, p))) <= 2 * SLIP);
+  /** 기둥 너머로 그 줄에 벽이 이어지는지: 트인 데의 방향으로 놓인 벽의 면이 기둥의 뒤에 닿는다 */
+  const behind = (g: Gap, end: readonly [Vec2, Vec2], other: readonly [Vec2, Vec2]): boolean => {
+    const post = posts.find((p) => end.every((q) => inPoly(q, p, SLIP)))!;
+    const u = unit(sub(mid(end[0], end[1]), mid(other[0], other[1])));
+    const [vs, us] = [post.map((p) => cross(u, p)), post.map((p) => dot(u, p))];
+    const [lo, hi, back] = [Math.min(...vs) - SLIP, Math.max(...vs) + SLIP, Math.max(...us)];
+    return walls.some((w) => ((s, t) => Math.abs(s.y - t.y) <= SLIP && s.y >= lo && s.y <= hi && Math.min(s.x, t.x) <= back + 50 && Math.max(s.x, t.x) > back + g.w / 10)(into(u, w.a), into(u, w.b)));
+  };
   const onPost = (l: readonly Vec2[]): boolean => posts.some((p) => l.every((q) => inPoly(q, p, SLIP)));
   const list = gaps.flatMap((g): Gap[] => {
     const [p, q] = [onPost(g.p), onPost(g.q)];
-    if (p && q) return g.kind === 'open' ? [] : [g];
+    // 기둥과 기둥 사이에 두 줄뿐이면 보인지 창인지 모른다(819차)
+    if (p && q) return g.kind === 'open' ? [] : [g.bare && g.kind === 'window' ? { ...g, vague: true } : g];
     // 기둥에서 벽 끝까지 넓게 비었으면 그 사이에 벽이 있다는 표시가 없다. 옆벽까지와 같은 1.3 m
     if ((p || q) && g.kind === 'open' && g.w > NEAR) return [];
+    // 벽에서 튀어나온 기둥과 마주 본 벽 사이는 복도나 방의 좁은 데다(819차): 어느 쪽에도 그 줄의 벽이 없다
+    if (p !== q && g.kind === 'open' && ((own, post) => !isEnd(own) && !behind(g, post, own))(p ? g.q : g.p, p ? g.p : g.q)) return [];
     if (g.wide) return [g];
     if (p === q) return [g];
     const [own, other] = p ? [g.q, g.p] : [g.p, g.q];

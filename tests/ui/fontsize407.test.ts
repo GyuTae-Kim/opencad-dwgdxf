@@ -248,6 +248,7 @@ const NOTEXT: Record<string, string> = {
   '.pt-list .off svg': '아이콘',
   '.rq-line input[type=checkbox]': '켜고 끄는 네모(804차 배관 · 배선 수량 판)',
   '.rq-head svg': '아이콘',
+  '.ev-wall svg': '벽의 작은 그림(819차): 글은 그 아래의 줄',
   '.tn-head svg': '아이콘',
   '.rq-line .off svg': '아이콘',
   '.pd-head svg': '아이콘',

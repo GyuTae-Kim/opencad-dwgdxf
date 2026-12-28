@@ -1163,5 +1163,7 @@ export function saysOf(name: string): Says {
   ];
   return door && window ? 'either' : door ? 'door' : window ? 'window' : words.some((w) => /창호|建具/.test(w)) ? 'either' : null;
 }
+/** 이름이 보를 말하는지 */
+export const isBeamName = (name: string): boolean => /BEAM|GIRDER|(?:^|[^A-Z])(?:BM|GDR)(?![A-Z])|거더|(?:^|[^가-힣])(?:큰|작은)?보(?![가-힣])|梁/.test(name.normalize('NFKC').toUpperCase());
 /** 이름이 벽이나 기둥을 말하는지 */
 export const isWallName = (name: string): boolean => name.normalize('NFKC').toUpperCase().split(/[^\p{L}]+/u).some((w) => /WALL|COLUMN|기둥|壁|墙|柱/.test(w) || /^(?:COLS?|벽|벽체|옹벽|내벽|외벽)$/.test(w));

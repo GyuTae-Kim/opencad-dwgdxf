@@ -51,7 +51,8 @@ import { type RoomRule, THICK, isPlain, plainRule, pressLayer, ruleKey, ruleName
 import { type PlacedText, spotOf, textsIn } from './roomtext';
 import { savedListeners } from './save';
 import { viewportXf } from './scene';
-import { BASIS_KEEP, isBasisMark } from '../edit/basis/mark';
+import { BASIS_KEEP } from '../edit/basis/mark';
+import { isAside } from '../edit/elev/name';
 import { extentOfPiece } from './snap-app';
 import { placeTable, placedTable, refitOps, tableDiffers, titleOf } from './sheettable';
 import { cellText } from './tablefit';
@@ -322,7 +323,7 @@ export class Rooms {
         if (region || cut) break;
         const pad = size * wide;
         const view: [number, number, number, number] = [Math.min(v.minX, p.x) - pad, Math.min(v.minY, p.y) - pad, Math.max(v.maxX, p.x) + pad, Math.max(v.maxY, p.y) + pad];
-        region = new QuickLook({ doc, gen, picker, view, px: size / 400, tol: 0, ax: { x: 1, y: 0 }, skip: isBasisMark, ...scope }, this.kept).region(p, () => (cut = true));
+        region = new QuickLook({ doc, gen, picker, view, px: size / 400, tol: 0, ax: { x: 1, y: 0 }, skip: isAside, ...scope }, this.kept).region(p, () => (cut = true));
       }
       if (!region) return cut ? 'cut' : 'open';
       const rough = emptyBox();
@@ -335,7 +336,7 @@ export class Rooms {
   /** 잰 자리에 적힌 이름. mid = 같은 글이 여럿이면 가까운 것을 고를 자리 */
   nameIn(l: RoomList, m: Measured, picker: Picker, out: boolean, mid: Pt): { text: string; from: PlacedText } | null {
     const own = new Set([...l.notes.values()].map((n) => n.handle));
-    const texts = textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top) && !isBasisMark(l.st.doc.entityIndex.get(t.top)));
+    const texts = textsIn(l.st.doc, picker, m.box).filter((t) => !own.has(t.top) && !isAside(l.st.doc.entityIndex.get(t.top)));
     // 방의 글에 이름이 없으면 이름표의 테두리 안을 본다. 안쪽 도형을 빼지 않으면 그 안의 글도 이 방의 것이다
     const rest = (): PlacedText[] => (out ? framedTexts(texts, m.rings.slice(1)) : texts.filter((t) => within(m.rings[0]!, t.c)));
     return pickName(texts.filter((t) => m.inside(t.c)), mid) ?? (m.rings.length > 1 ? pickName(rest(), mid) : null);
@@ -367,7 +368,7 @@ export class Rooms {
     const { mm } = unitsOf(l.st.units, l.unit, false);
     const cap = mm ? THICK / mm : guessCap(region.a);
     const [w, tall] = [b.maxX - b.minX, b.maxY - b.minY];
-    const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, skip: isBasisMark, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
+    const look = new QuickLook({ doc, gen, picker, view: [b.minX, b.minY, b.maxX, b.maxY], px: 1, tol: 0, ax: { x: 1, y: 0 }, skip: isAside, walls: { layer: () => true, broken: false, arcs: true } }, this.kept);
     // 옆방으로 열린 문짝의 끝까지 보아야 그 문이 어느 벽의 것인지 안다
     const near = look.beside({ x: b.minX + w / 2, y: b.minY + tall / 2 }, Math.max(w, tall) / 2 + 5 * cap);
     return near && settle(wallsOf(doc, region, near, cap), said);

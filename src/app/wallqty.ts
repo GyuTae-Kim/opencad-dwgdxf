@@ -60,6 +60,8 @@ export class WallQty {
   groups: Group[] = [];
   rows: WallRow[] = [];
   faults: Fault[] = [];
+  /** 읽은 평면의 글들: 방의 이름(전개도 — 819차) */
+  labels: Ink['labels'] = [];
   /** 창호표에서 읽은 부호의 수와, 이 도면의 창호표인지 */
   sched = { n: 0, own: false };
   private gen = -1;
@@ -106,6 +108,7 @@ export class WallQty {
     const a = cfg.area;
     const inside = (p: Vec2): boolean => !a || (p.x >= a[0] && p.y >= a[1] && p.x <= a[2] && p.y <= a[3]);
     const ink: Ink = { ...all, strokes: all.strokes.filter((s) => inside(s.a) && inside(s.b)), bends: all.bends.filter((b) => inside(b.a) && inside(b.b)), fills: all.fills.filter((f) => f.ring.every(inside)), labels: all.labels.filter((l) => inside(l.c)) };
+    this.labels = ink.labels;
     // 기둥의 도면층은 고르지 않아도 기둥이다
     this.layers = layersOf(ink).filter((l) => !isPost({ layer: l.key, names: [] }));
     const known = new Set(this.layers.map((l) => l.key));
@@ -114,14 +117,16 @@ export class WallQty {
     const on = new Set(axesOf(ink).flatMap((x) => x.on.filter((h) => h !== null)));
     this.read = readWalls(ink, (l) => picked.has(l), (x) => isPost(x) && !isAxisName(x.layer), new Set(ink.strokes.filter((s) => s.on && on.has(s.on))), ![...picked].some(isWallName), { cut: cfg.cut, plies: cfg.plies, own: cfg.own.map((o) => ({ at: { x: o.x, y: o.y }, as: o.as })) });
     this.tell();
-    this.faults = this.read?.faults ?? [];
-    this.groups = this.read ? groupsOf(this.read.spans.filter((s) => !isGap(s))) : [];
+    const gaps = this.read?.spans.filter(isGap) ?? [];
+    this.faults = [...(this.read?.faults ?? []), ...gaps.flatMap((s) => s.holes.flatMap((h): Fault[] => (h.kind === 'unsure' ? [{ why: 'bay', at: h.at, was: [h.u1 - h.u0] }] : [])))];
+    this.groups = this.read ? groupsOf(this.read.spans.filter((s) => !gaps.includes(s))) : [];
     this.count();
     return true;
   }
   /** 문과 창마다 창호표의 높이를 단다. 문인지 창인지 모르는 자리는 부호가 말하면(SD1 · AW1) 그것으로 */
   private tell(): void {
-    const holes = this.cfg.sched ? [...new Set(this.read?.spans.flatMap((s) => s.holes))] : [];
+    // 두께가 다른 벽 사이의 문은 어느 벽에도 들지 않지만 부호의 임자일 수 있다(819차)
+    const holes = this.cfg.sched ? [...new Set([...(this.read?.spans.flatMap((s) => s.holes) ?? []), ...(this.read?.rooms.flatMap((r) => [...r.rim, ...r.spots].flatMap((e) => e.hole ?? [])) ?? [])])] : [];
     const { got, own } = this.cfg.sched ? openingsFor(this.st, this.cfg.given) : { got: null, own: false };
     this.sched = { n: got ? [...got.sizes.values()].filter((x) => x).length : 0, own };
     if (!got?.sizes.size) return;
@@ -313,6 +318,7 @@ export const WHY: Record<Fault['why'], string> = {
   steps: '벽의 도면층에 고르게 늘어선 줄(계단 · 무늬)',
   loner: '벽의 도면층에 홀로 선 기둥으로 본 것',
   apart: '다른 벽에 닿지 않아 가구일 수도 있는 벽(물량에 들어 있음)',
+  bay: '기둥 사이에 두 줄만 그어 보인지 창인지 모르는 데(m)',
 };
 /** 그 자리의 크기를 짧은 글로 */
 export function wasText({ why, was }: Fault): string {

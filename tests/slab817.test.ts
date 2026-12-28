@@ -1,8 +1,9 @@
 /** 817차: 기초 · 슬래브 물량의 셈(SLABQTY) — 일람표와 평면 읽기, 콘크리트 · 거푸집 · 철근 · 버림콘크리트. 답은 손셈이다 */
 import { describe, expect, it } from 'vitest';
+import { partsOf } from '../src/app/bill';
 import { type SlabQty as Slabs, SlabQty } from '../src/app/slab';
 import { cfgOf, readTableMark, tableMark } from '../src/edit/slab/mark';
-import { axesOf, barsIn, familyOf, markKey, numbersIn, planBase, saysOf } from '../src/edit/slab/words';
+import { axesOf, barsIn, familyOf, markKey, numbersIn, pileIn, planBase, roundIn, saysOf } from '../src/edit/slab/words';
 import { PlanDoc, planApp } from './plansheet';
 
 /** 글은 칸의 가운데. 「|2」로 끝나면 두 칸을 합친 것 */
@@ -56,6 +57,48 @@ describe('글', () => {
     const c = cfgOf({ lean: 100, times: 2.5, zone: 80, bare: 'one', layers: ['보', 3], area: [0, 0, 1] });
     expect([c.lean, c.times, c.zone, c.bare, c.layers, c.area]).toEqual([100, 1, 25, 'one', ['보'], null]);
     expect(readTableMark({ xdata: [tableMark(c)] } as never)).toEqual(c);
+  });
+});
+
+describe('둥근 기초와 말뚝(819차)', () => {
+  const disc = (d: PlanDoc, layer: string, ...l: [number, number, number][]): void => void (d.layer(layer), l.forEach(([x, y, r]) => d.add({ type: 'CIRCLE', center: { x, y, z: 0 }, radius: r })));
+  const PILES = [['부호', '말뚝 지름', '두께', '길이', '비고'], ['P1', '\u00d8500', '80', '15m', 'PHC A종'], ['P2', '\u00d81000', '', '18000', '현장타설'], ['P3', '\u00d8800', '', '', '현장타설'], ['P4', '\u00d8400', '', '12', '']];
+  it('일람표의 칸: 배근의 지름과 가르고, 지름 · 두께 · 길이 · 만드는 법을 읽는다', () => {
+    expect(['\u00d81500', '\u03c61500x600', 'D=1200', "\u00d85'-0\"", '\u03c613', 'D16', '\u03c613@200'].map((t) => roundIn(t)?.v.map(Math.round) ?? null)).toEqual([[1500], [1500, 600], [1200], [1524], null, null, null]);
+    const [size, long] = [new Set(['size'] as const), new Set(['l'] as const)];
+    expect([pileIn('PHC-A \u00d8500x80tx15m', size, []), pileIn('RCD \u00d81200', size, []), pileIn('D600 L=21000', size, []), pileIn('15', long, ['길이(m)']), pileIn('450', long, ['길이'])]).toEqual([{ cast: false, dia: 500, wall: 80, long: 15000 }, { cast: true, dia: 1200 }, { dia: 600, long: 21000 }, { long: 15000 }, 'unread']);
+  });
+  it('둥근 기초는 참 동그라미의 넓이와 둘레로 세고, 크기가 다른 동그라미의 부호는 세지 않는다', () => {
+    const q = plan([['부호', '크기', '두께', '하부근'], ['F1', '\u00d81500', '600', 'D16@200'], ['F2', '\u00d82000', '700', 'D16@200']], (d) => (disc(d, '기초', [0, 0, 750], [5000, 0, 750], [9000, 0, 1000], [14000, 0, 900], [0, 0, 250]), mark(d, ['F1', -200, 400], ['F1', 4800, 400], ['F2', 8800, 400], ['F2', 13800, 400])));
+    // 1.5²π/4 × 0.6 둘, 1.5π × 0.6 둘
+    expect([rows(q), why(q)]).toEqual([[['F1', '\u03c61500\u00d7600', 2, 3.534, 2.121, 5.65], ['F2', '\u03c62000\u00d7700', 1, 3.142, 2.199, 4.4]], ['F2 sizes \u03c61800']]);
+    // 1340을 200으로 7칸, 여덟 가닥: 현의 합 9.405 m에서 피복 1.28 m, 두 방향, 1.56 kg/m, 기초 둘
+    expect(Math.abs(q.rows[0]!.kg! - 2 * 2 * 8.1249 * 1.56)).toBeLessThan(0.05);
+  });
+  it('말뚝은 개수와 길이로, 현장타설만 콘크리트로 센다. 길이를 모르면 비우고, 어느 말뚝인지 모르는 동그라미는 말한다', () => {
+    const q = plan(PILES, (d) => {
+      disc(d, '말뚝', [0, 0, 250], [0, 0, 170], [2000, 0, 250], [4000, 0, 250], [0, 4000, 500], [4000, 4000, 400]);
+      disc(d, '가구', [8000, 0, 250], [8000, 4000, 200]);
+      disc(d, '기둥', [12000, 0, 250]);
+      mark(d, ['P1', 100, 300], ['P2', 100, 4600], ['P3', 4100, 4500], ['P9', 2000, 300]);
+    });
+    expect([rows(q), why(q), q.loose.length, q.unused]).toEqual([[['P1', '\u03c6500\u00d780 L=15000', 3, 0, 0, 0], ['P2', '\u03c61000 L=18000', 1, 0, 14.137, 0], ['P3', '\u03c6800', 1, 0, 0, 0]], ['P9 none'], 2, ['P4']]);
+    const s = q.sheet((w) => w);
+    expect([s[1], s[3]!.slice(4), s.find((r) => r[0]!.startsWith('합계'))![4], s.filter((r) => r[0]!.startsWith('말뚝')).map((r) => r[1])]).toEqual([['P1', '\u03c6500\u00d780 L=15000', '3', '', '', '', ''], ['?', '', '?'], '\u2265 14.137', ['45.00', '18.00', '?']]);
+  });
+  it('내역서에는 말뚝의 길이가 한 품목으로, 콘크리트는 현장타설만 들어간다. 길이를 모르면 비운다', async () => {
+    const d = new PlanDoc();
+    d.doc.header.set('$INSUNITS', 4);
+    cells(d, PILES, -20000);
+    disc(d, '말뚝', [0, 0, 250], [0, 4000, 500], [4000, 4000, 400]);
+    mark(d, ['P1', 100, 300], ['P2', 100, 4600], ['P3', 4100, 4500]);
+    const { st, app } = planApp(d);
+    Object.assign(app, { ensureScene: async () => {} });
+    const parts = await partsOf(app, st, 0);
+    expect(parts.find((p) => p.src === 'slab')!.takes.map((t) => [t.name, t.spec, t.unit, t.qty])).toEqual([['말뚝', '\u03c6500\u00d780 L=15000', 'm', 15], ['말뚝', '\u03c61000 L=18000', 'm', 18], ['콘크리트', '말뚝', 'm³', 14.137], ['말뚝', '\u03c6800', 'm', null], ['콘크리트', '말뚝', 'm³', null]]);
+  });
+  it('말뚝의 일람표가 없으면 P1은 다른 것의 부호다', () => {
+    expect(why(plan(FOOT, (d) => (d.layer('기초'), d.rect([0, 0, 2000, 2000]), mark(d, ['F1', 300, 300], ['P1', 300, 900]))))).toEqual([]);
   });
 });
 

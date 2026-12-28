@@ -10,7 +10,7 @@
  */
 import type { Vec2 } from '../../core/model';
 import { type Curve, pieceToCurve } from '../hatch/curves';
-import { type Says, saysOf } from '../hatch/doorways';
+import { type Says, isBeamName, saysOf } from '../hatch/doorways';
 import { type Graph, arrange, buildGraph, pointInRing, signedArea } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type Bend, type Ink, type Stroke, isAxisName } from './axes';
@@ -45,6 +45,8 @@ export interface Gap {
   wide: boolean;
   /** 이름도 그림도 문인지 창인지 말하지 않는다: 벽의 두 면을 막은 줄이 없는, 이름이 창호뿐인 줄(미서기문도 이렇게 그린다 — 816차) */
   vague?: true;
+  /** 이름 없이 벽의 두 면을 이은 줄뿐이고 그 속에 유리의 줄이 없다: 기둥과 기둥 사이면 보일 수도 있다(819차) */
+  bare?: true;
 }
 /** curve = 반지름을 재는 굽은 벽, oval = 타원이나 스플라인이라 반지름이 하나가 아닌 벽(809차) */
 export type Why = 'curve' | 'oval' | 'loose' | 'hatch' | 'window' | 'wide';
@@ -116,6 +118,9 @@ const saysIn = (() => {
 })();
 /** 그 선의 도면층이나 블록의 이름이 말하는 문 · 창 */
 export const said = (x: Pick<Stroke, 'layer' | 'names'>): Says => saysIn([...x.names, x.layer]);
+/** 보의 도면층이나 블록에 든 선은 벽을 막은 유리가 아니다(819차) */
+const isBeam = (x: Pick<Stroke, 'layer' | 'names'>): boolean => !said(x) && [...x.names, x.layer].some((n) => ((b) => (b === undefined ? (beams.set(n, isBeamName(n)), beams.get(n)!) : b))(beams.get(n)));
+const beams = new Map<string, boolean>();
 const isAxis = (x: Pick<Stroke, 'layer' | 'names'>): boolean => isAxisName(x.layer) || x.names.some(isAxisName);
 
 /** 벽의 선들이 가장 많이 놓인 방향(-45° ~ 45°) */
@@ -335,20 +340,20 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
 
   // --- 문과 창의 그림 -----------------------------------------------------------------
   const seen = new Set(walls.map((w) => w.at));
-  const marks: { a: Vec2; b: Vec2; says: Says; r: number }[] = [];
-  for (const [i, s] of ink.strokes.entries()) if (!seen.has(i) && !axisAt.has(s) && !isAxis(s)) ((a, b) => leaf(a, b) || marks.push({ a, b, says: said(s) ?? (symbols.has(i) ? 'either' : null), r: 0 }))(toPlan(frame, s.a), toPlan(frame, s.b));
+  const marks: { a: Vec2; b: Vec2; says: Says; r: number; dashed?: boolean }[] = [];
+  for (const [i, s] of ink.strokes.entries()) if (!seen.has(i) && !axisAt.has(s) && !isAxis(s) && !isBeam(s)) ((a, b) => leaf(a, b) || marks.push({ a, b, says: said(s) ?? (symbols.has(i) ? 'either' : null), r: 0, dashed: s.dashed }))(toPlan(frame, s.a), toPlan(frame, s.b));
   for (const w of swings) marks.push({ a: w.c, b: w.c, says: 'door', r: w.r });
   const markTree = boxTree(marks.length, (i) => boxOf(marks[i]!));
 
   const courses = coursesOf(walls);
   const gaps: Gap[] = [];
   /** 그 자리를 채운 문과 창. 도면층 이름이 말하지 않아도, 벽 사이를 끝에서 끝까지 이은 줄이 둘이면 창이다. 문은 그 폭만 한(두 짝이면 반만 한) 호가 벽 끝에 달린 것이다 */
-  const drawnIn = (c: Course, u0: number, u1: number, lo: number, hi: number): { kind: OpeningKind; vague?: true } | null => {
+  const drawnIn = (c: Course, u0: number, u1: number, lo: number, hi: number): Pick<Gap, 'kind' | 'vague' | 'bare'> | null => {
     const at = [c.out(u0 - 60, lo - 60), c.out(u1 + 60, lo - 60), c.out(u1 + 60, hi + 60), c.out(u0 - 60, hi + 60)];
     const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
     const w = u1 - u0;
     let halves = 0;
-    const glass: { v: number; u0: number; u1: number; says: Says }[] = [];
+    const glass: { v: number; u0: number; u1: number; says: Says; dashed?: boolean }[] = [];
     for (const i of touching(markTree, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))) {
       const m = marks[i]!;
       const [p, q] = [c.into(m.a), c.into(m.b)];
@@ -356,7 +361,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
         const [l, r] = [Math.abs(p.x - u0) < 150, Math.abs(p.x - u1) < 150];
         if ((l || r) && m.r > 0.75 * w && m.r < 1.2 * w) return { kind: 'door' };
         if (m.r > 0.4 * w && m.r < 0.6 * w) halves |= +l | (+r << 1);
-      } else if (Math.abs(p.y - q.y) < 5 && Math.min(p.y, q.y) > lo - 60 && Math.max(p.y, q.y) < hi + 60) glass.push({ v: (p.y + q.y) / 2, u0: Math.max(u0, Math.min(p.x, q.x)), u1: Math.min(u1, Math.max(p.x, q.x)), says: m.says });
+      } else if (Math.abs(p.y - q.y) < 5 && Math.min(p.y, q.y) > lo - 60 && Math.max(p.y, q.y) < hi + 60) glass.push({ v: (p.y + q.y) / 2, u0: Math.max(u0, Math.min(p.x, q.x)), u1: Math.min(u1, Math.max(p.x, q.x)), says: m.says, dashed: m.dashed });
     }
     if (halves === 3) return { kind: 'door' };
     const [told, mute] = [glass.filter((g) => g.says), glass.filter((g) => !g.says && g.u1 - g.u0 > 0.9 * w)];
@@ -365,7 +370,8 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     if (full && told.every((g) => g.says === 'door')) return { kind: 'door' };
     // 벽의 두 면을 막은 줄(창대)이 있거나 이름이 창이면 창이다
     const sill = [lo, hi].every((v) => covers(glass.filter((g) => Math.abs(g.v - v) <= SLIP), u0, u1) > 0.8 * w);
-    return { kind: 'window', ...(sill || (full && told.some((g) => g.says === 'window')) ? {} : { vague: true as const }) };
+    const pane = told.length > 0 || mute.some((g) => !g.dashed && g.v > lo + 2 * SLIP && g.v < hi - 2 * SLIP);
+    return { kind: 'window', ...(sill || (full && told.some((g) => g.says === 'window')) ? {} : { vague: true as const }), ...(pane ? {} : { bare: true as const }) };
   };
   /** 자리 u에서 lo와 hi를 잇는 가로지른 벽의 선: 저마다의 높이에서 만나는 u. 없으면 null */
   const crossingAt = (c: Course, from: number, dir: 1 | -1, lo: number, hi: number, far: number): { u: number; ulo: number; uhi: number } | null => {
@@ -439,7 +445,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     /** 벽의 줄에 든 네모: 다른 쪽 끝이 이미 개구부에 닿았다 */
     const held = new Set<End>();
     const other = (e: End): End | undefined => c.ends.find((o) => o.dir !== e.dir && Math.abs(o.lo - e.lo) <= SAME && Math.abs(o.hi - e.hi) <= SAME && Math.abs((e.u - o.u) * e.dir - e.len) <= 2 * SAME);
-    const later: { e: End; met: End; g: Gap }[] = [];
+    const later: { e: End; met: End | null; g: Gap }[] = [];
     let first = 0;
     for (const e of by) {
       if (done.has(e)) continue;
@@ -457,8 +463,9 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       let kind = drawn?.kind ?? null;
       // 문이 옆벽에 붙었는데 그 옆벽의 면이 바로 옆의 창 옆면까지 이어진 것(816차): 마주 본 것은 벽 끝이 아니라 옆벽의 면이다. 옆벽 쪽에서 본 것은 건너뛰고 문이 달린 벽의 끝에서 다시 본다
       const stub = (x: End, o: End): boolean => (short(x) || post(x)) && (x.lo < o.lo - SLIP || x.hi > o.hi + SLIP);
-      if (kind === 'door' && met && stub(e, met) && !short(met) && !post(met)) continue;
-      if (kind === 'door' && met && wall && stub(met, e) && !short(e) && Math.abs(wall.u - met.u) <= SAME) met = null;
+      // 구석에 붙은 창과 트인 데도 같다(819차): 옆벽의 면과 그 벽의 다른 개구부의 옆면이 한자리에서 끝나 두꺼운 벽 끝처럼 보인다
+      if (met && stub(e, met) && !short(met) && !post(met) && (kind === 'door' || Math.abs((crossingAt(c, met.u, met.dir, met.lo, met.hi, FAR)?.u ?? Infinity) - e.u) <= SAME)) continue;
+      if (met && wall && stub(met, e) && !short(e) && Math.abs(wall.u - met.u) <= SAME) met = null;
       const flush = !!met && Math.abs(met.lo - e.lo) <= SAME && Math.abs(met.hi - e.hi) <= SAME;
       // 문 옆 벽의 옆면에서도 열린 문짝이 뻗어 나간다: 두 면이 가지런하지 않으면 그 문의 자리가 아니다
       const told = kind;
@@ -468,9 +475,11 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       const posts = +post(e) + +(!!met && post(met));
       const p: Gap['p'] = [c.out(e.u, e.lo), c.out(e.u, e.hi)];
       const q: Gap['q'] = met ? [c.out(met.u, met.lo), c.out(met.u, met.hi)] : [c.out(wall!.ulo, e.lo), c.out(wall!.uhi, e.hi)];
-      const g: Gap = { kind: kind ?? 'open', p, q, w, wide: !kind && w > LIMIT, ...(kind && drawn?.vague ? { vague: true } : {}) };
+      const g: Gap = { kind: kind ?? 'open', p, q, w, wide: !kind && w > LIMIT, ...(kind && drawn?.vague ? { vague: true } : {}), ...(kind && drawn?.bare ? { bare: true } : {}) };
       if (!kind && (posts || short(e) || (met && short(met)))) {
         if (met && flush) later.push({ e, met, g });
+        // 창이나 문에 이은 좁은 벽에서 옆벽까지(819차): 다른 쪽 끝이 개구부에 닿은 것이 드러나면 벽의 줄에 든 것이다
+        else if (!met && post(e) && !short(e) && w <= NEAR) later.push({ e, met: null, g });
         else if (met && wall && post(met) && !post(e) && !short(e) && (told || w <= NEAR)) aside.push({ g: { ...g, kind: told ?? 'open', q: [c.out(wall.ulo, e.lo), c.out(wall.uhi, e.hi)], wide: false }, e: c.e, at: c.out(met.u - (met.dir * met.len) / 2, (met.lo + met.hi) / 2) });
         continue;
       }
@@ -488,10 +497,10 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     for (let more = true; more; ) {
       more = false;
       for (const [i, { e, met, g }] of later.entries()) {
-        if (done.has(met) || (post(e) && post(met) && !held.has(e) && !held.has(met)) || [e, met].every((x) => short(x) && !held.has(x)) || g.wide) continue;
+        if (met ? done.has(met) || (post(e) && post(met) && !held.has(e) && !held.has(met)) || [e, met].every((x) => short(x) && !held.has(x)) || g.wide : !held.has(e)) continue;
         later.splice(i, 1);
-        done.add(met);
-        for (const x of [e, met]) if (other(x)) held.add(other(x)!);
+        if (met) done.add(met);
+        for (const x of met ? [e, met] : [e]) if (other(x)) held.add(other(x)!);
         gaps.push(g);
         more = true;
         break;
@@ -765,6 +774,9 @@ function bodiesOf(g: Graph, of: From, rings: readonly Edge[][]): { rims: Edge[][
 const WIDE = 800;
 /** 그 안에 WIDE × WIDE의 네모가 드는지: 가로 띠마다 놓인 구간을 위로 이어 본다 */
 export function roomy(edges: readonly Pick<Edge, 'a' | 'b'>[]): boolean {
+  // 조금 기운 긴 벽의 속은 가로로 자르면 넓다(819차): 넓이와 둘레로 잰 두께가 가장 작은 방보다 얇으면 띠다
+  const [area, per] = edges.reduce(([m, l], { a, b }) => [m + a.x * b.y - b.x * a.y, l + dist(a, b)], [0, 0]);
+  if (Math.abs(area!) / per! < WIDE / 2 - SAME) return false;
   const ys = edges.flatMap((e) => [e.a.y, e.b.y]).sort((p, q) => p - q);
   const cuts = ys.filter((y, i) => !i || y - ys[i - 1]! > SAME);
   let live: { x0: number; x1: number; h: number }[] = [];

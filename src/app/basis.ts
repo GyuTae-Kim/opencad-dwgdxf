@@ -10,7 +10,8 @@ import { entityDefaults, tableKey } from '../core/model';
 import { type Digits, type Entry, type Sheet, BASIS_WORDS, basisCsv, basisOf, basisSheet, digitsFor, mixedWalls, told, wallGaps } from '../edit/basis/sums';
 import { type Plan, type Pt, type Seg4, type Split, insideOf, isPlainPlan, partSize, plainPlan, splitRegion } from '../edit/basis/split';
 import { type Figure, figureOf } from '../edit/basis/figure';
-import { BASIS_APP, BASIS_KEEP, isBasisMark } from '../edit/basis/mark';
+import { BASIS_APP, BASIS_KEEP } from '../edit/basis/mark';
+import { isAside } from '../edit/elev/name';
 import { dimensionBlockOps } from '../edit/dim/blockops';
 import { createAlignedDimension } from '../edit/dim/create';
 import { missingAppOps } from '../edit/editcmds2/appid';
@@ -258,7 +259,7 @@ export class AreaBasis {
     const pts = x.split.rings.flatMap((r) => r.pts);
     if (!picker || !pts.length) return [];
     const box = pts.reduce((b, p) => ({ minX: Math.min(b.minX, p.x), minY: Math.min(b.minY, p.y), maxX: Math.max(b.maxX, p.x), maxY: Math.max(b.maxY, p.y) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
-    return textsIn(this.st.doc, picker, box).flatMap((t) => (isBasisMark(this.st.doc.entityIndex.get(t.top)) ? [] : [[...t.corners]]));
+    return textsIn(this.st.doc, picker, box).flatMap((t) => (isAside(this.st.doc.entityIndex.get(t.top)) ? [] : [[...t.corners]]));
   }
   get height(): number {
     const own = this.items.map((x) => Math.sqrt(x.area)).sort((a, b) => a - b);

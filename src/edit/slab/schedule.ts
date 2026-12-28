@@ -9,7 +9,7 @@
 import { type Rect, Plane, type Word } from '../batch/titleplane';
 import type { Box } from '../compare/sets';
 import { type RawCell, over, tablesOf } from '../frame/schedule';
-import { type Bar, type Family, type Say, axesOf, barText, barsIn, markNames, numbersIn, saysOf } from './words';
+import { type Bar, type Family, type Say, axesOf, barText, barsIn, markNames, numbersIn, pileIn, roundIn, saysOf } from './words';
 
 export type Dir = 'short' | 'long' | 'x' | 'y';
 export type Layer = 'top' | 'bottom';
@@ -28,6 +28,11 @@ export interface BaseEntry {
   t: number | null;
   b: number | null;
   l: number | null;
+  /** 둥근 기초와 말뚝의 지름(819차). 네모난 것이면 null */
+  dia: number | null;
+  /** 말뚝의 길이와, 현장에서 타설하는 것인지. 적지 않았으면 null */
+  long: number | null;
+  cast: boolean | null;
   /** 두 수를 적었는데 폭 × 길이인지 폭 × 두께인지 모른다 */
   vague: boolean;
   specs: BarSpec[];
@@ -101,14 +106,25 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
     const under = cells.filter((c) => c !== m && c.r[3] <= m.r[1] + slack && over(c.r[0], c.r[2], m.r[0], m.r[2])).reduce((n, c) => Math.max(n, c.r[3]), foot);
     const band: [number, number] = [m.r[1] - under > slack ? under : m.r[1], m.r[3]];
     const inRow = cells.filter((c) => c !== m && c.r[0] >= m.r[2] - slack && over(c.r[1], c.r[3], ...band) && !marks.some((o) => o !== m && over(o.r[1], o.r[3], c.r[1], c.r[3]) && o.r[0] >= m.r[2] - slack && o.r[2] <= c.r[0] + slack));
-    const dims: Dims = { t: [], b: [], l: [], pair: [] };
+    const dims: Dims = { t: [], b: [], l: [], dia: [], pair: [] };
     for (const c of inRow) {
       if (c.names || (c.says.size && !/\d{2}/.test(c.text))) continue;
       const up = caps.filter((h) => over(h.r[0], h.r[2], c.r[0], c.r[2]));
       const left = inRow.filter((h) => h !== c && h.says.size && h.r[2] <= c.r[0] + slack && over(h.r[1], h.r[3], c.r[1], c.r[3]));
       const says = new Set([...up, ...left].flatMap((h) => [...h.says]));
+      if (to[0]!.family === 'pile') {
+        if (c.text.trim()) pile(to, pileIn(c.text, says, up.map((h) => h.text)), c.text);
+        for (const e of to) for (const s of c.raw.seats) e.on.add(s.w.top);
+        continue;
+      }
       if (says.has('skip') || !c.text.trim()) continue;
-      if (/D\s?\d|@|\u03c6|\u00d8/i.test(c.text)) for (const l of c.text.split('\n')) bars(to, says, l);
+      const round = says.has('size') || says.has('dia') || says.has('b') || says.has('t') ? roundIn(c.text) : null;
+      if (round) {
+        const v = round.v.map((x): Num => ({ v: x, mm: round.mm }));
+        dims.dia.push(v[0]!);
+        if (v[1]) dims.t.push(v[1]);
+      } else if (says.has('dia') && !says.has('t')) ((got) => (got?.v.length === 1 ? void dims.dia.push({ v: got.v[0]!, mm: got.mm }) : /\d/.test(c.text) && to.forEach((e) => e.unread.push(c.text.replace(/\n/g, ' ')))))(numbersIn(c.text));
+      else if (/D\s?\d|@|\u03c6|\u00d8/i.test(c.text)) for (const l of c.text.split('\n')) bars(to, says, l);
       else if (says.has('size') || says.has('t') || says.has('b') || says.has('l')) size(to, says, up, c.text, dims);
       else if (/^[-\s]+$/.test(c.text) && (says.has('top') || says.has('bottom')) && (says.has('end') || says.has('mid'))) bars(to, says, '');
       else continue;
@@ -118,7 +134,7 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
   }
   // 단위: 표의 모든 수를 함께 본다
   const deep = caps.some((h) => h.says.has('t'));
-  for (const { to, dims } of rows) for (const e of to) take(e, dims, rows.map((r) => r.dims), inch, deep);
+  for (const { to, dims } of rows) for (const e of to) if (e.family !== 'pile') take(e, dims, rows.map((r) => r.dims), inch, deep);
   // 같은 부호가 두 줄이면 값이 같을 때만 하나다
   const seen = new Map<string, BaseEntry>();
   for (const { to } of rows)
@@ -127,19 +143,20 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
       if (!had) seen.set(e.name, e);
       else if (!sameBase(had, e)) had.twice = true;
     }
-  return [...seen.values()].filter((e) => e.t !== null || e.b !== null || e.specs.length || e.unread.length || e.vague || e.twice);
+  return [...seen.values()].filter((e) => (e.family === 'pile' ? e.dia !== null || e.twice : false) || (e.family !== 'pile' && e.dia !== null) || (e.family !== 'pile' && (e.t !== null || e.b !== null || e.specs.length || e.unread.length || e.vague || e.twice)));
 }
-const blank = (name: string, family: Family, box: Box): BaseEntry => ({ name, family, t: null, b: null, l: null, vague: false, specs: [], unread: [], twice: false, box, on: new Set() });
+const blank = (name: string, family: Family, box: Box): BaseEntry => ({ name, family, t: null, b: null, l: null, dia: null, long: null, cast: null, vague: false, specs: [], unread: [], twice: false, box, on: new Set() });
 const specText = (s: BarSpec): string => [s.dirs.join(), s.layers.join(), s.part, s.bars.map(barText).join('+')].join('|');
 const near = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 0.5);
 /** 같은 부호를 두 표에 적었을 때 값이 같은지 */
-export const sameBase = (a: BaseEntry, b: BaseEntry): boolean => near(a.t, b.t) && near(a.b, b.b) && near(a.l, b.l) && a.specs.map(specText).sort().join() === b.specs.map(specText).sort().join() && !a.twice && !b.twice;
+export const sameBase = (a: BaseEntry, b: BaseEntry): boolean => near(a.t, b.t) && near(a.b, b.b) && near(a.l, b.l) && near(a.dia, b.dia) && near(a.long, b.long) && a.cast === b.cast && a.specs.map(specText).sort().join() === b.specs.map(specText).sort().join() && !a.twice && !b.twice;
 
 type Num = { v: number; mm: boolean };
 interface Dims {
   t: Num[];
   b: Num[];
   l: Num[];
+  dia: Num[];
   /** 축을 적지 않은 두 수 */
   pair: [Num, Num][];
 }
@@ -157,9 +174,24 @@ function size(to: readonly BaseEntry[], says: ReadonlySet<Say>, up: readonly Cel
   } else if (axes) axes.forEach((a, i) => dims[a].push(v[i]!));
   else dims.pair.push([v[0]!, v[1]!]);
 }
+/** 말뚝의 칸 하나를 적는다. 같은 것을 두 칸에 다르게 적었으면 고르지 않는다 */
+function pile(to: readonly BaseEntry[], got: ReturnType<typeof pileIn>, text: string): void {
+  for (const e of to) {
+    if (got === 'unread') {
+      e.unread.push(text.replace(/\n/g, ' '));
+      continue;
+    }
+    for (const [key, v] of [['dia', got.dia], ['t', got.wall], ['long', got.long]] as const) {
+      if (v === undefined || (key === 'dia' && (v < 250 || v > 4000))) continue;
+      if (e[key] !== null && Math.abs(e[key]! - v) > 0.5) e.twice = true;
+      else e[key] = v;
+    }
+    if (got.cast !== undefined) e.cast ??= got.cast;
+  }
+}
 /** 표에 적힌 수들을 mm로 */
 function take(e: BaseEntry, d: Dims, all: readonly Dims[], inch: boolean, deep: boolean): void {
-  const flats = all.flatMap((x) => [...x.b, ...x.l, ...x.pair.flat()]).filter((n) => !n.mm).map((n) => n.v);
+  const flats = all.flatMap((x) => [...x.b, ...x.l, ...x.dia, ...x.pair.flat()]).filter((n) => !n.mm).map((n) => n.v);
   const [wide, thick] = [flats.reduce((m, v) => Math.max(m, v), 0), all.flatMap((x) => x.t).filter((n) => !n.mm).map((n) => n.v)];
   /** 폭과 길이: 가장 큰 것이 12보다 작으면 m, 600보다 작으면 cm(인치 도면이면 인치) */
   const kFlat = !flats.length ? 1 : wide < 12 ? 1000 : wide < 600 ? (inch ? 25.4 : 10) : 1;
@@ -171,12 +203,14 @@ function take(e: BaseEntry, d: Dims, all: readonly Dims[], inch: boolean, deep: 
     const v = l.map((n) => (n.mm ? n.v : n.v * k));
     return !v.length ? null : v.every((x) => Math.abs(x - v[0]!) < 0.5) ? v[0]! : undefined;
   };
-  for (const [key, k] of [['b', kFlat], ['l', kFlat], ['t', kThick]] as const) {
+  for (const [key, k] of [['b', kFlat], ['l', kFlat], ['dia', kFlat], ['t', kThick]] as const) {
     const v = one(d[key], k);
     if (v === undefined) e.twice = true;
     else if (v !== null && Number.isNaN(v)) e.unread.push(String(d[key][0]!.v));
     else e[key] = v;
   }
+  // 지름과 폭을 함께 적었으면 어느 꼴인지 모른다
+  if (e.dia !== null && (e.b !== null || e.l !== null)) e.vague = true;
   const [p] = d.pair;
   if (!p) return;
   if (d.pair.length > 1) return void (e.twice = true);
