@@ -5,6 +5,7 @@
  *  - 지반의 등고선 · 단면도 · 토공량표(805차)는 표지에 넣을 때의 지문이 있다. 고르기를 이 브라우저가 기억할 때만 다시 셈해 견준다
  *  - 관로의 글과 종단도와 표(812차)는 값이 모두 도면에 적혀 있어 어느 도면에서나 다시 셈해 견준다
  *  - 철근의 번호와 일람표(813차)도 값이 도면에 적혀 있다
+ *  - 고른 도형에서 넣은 면적 산출 근거(821차)도 도형의 핸들과 모양이 도면에 적혀 있다. 방 면적표의 방에서 넣은 것은 아래와 같다
  *  - 방의 전개도(819차)와 타일의 줄눈과 표(820차)도 그릴 때의 값이 도면에 적혀 있다
  *  - 방 면적표와 도면층 물량표는 이 창에서 넣었거나 목록을 연 것만: 목록이 도면 파일에 없다
  *  - 아무것도 넣지 않은 도면은 객체를 한 번 훑고 끝난다
@@ -65,7 +66,7 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   if (bars) out.push(...(await (await import('./rebar-draw')).lateRebar(app, st)));
   if (elevs) out.push(...(await import('./elev')).lateElevs(app, st));
   if (tiles) out.push(...(await (await import('./tile')).lateTiles(app, st)));
-  if (basis && lateLists.size) out.push(...(await (await import('./basis')).lateBasis(app, st)));
+  if (basis) out.push(...(await (await import('./basis')).lateBasis(app, st)));
   for (const ask of lateLists) out.push(...(await ask(app, st)));
   return out;
 }

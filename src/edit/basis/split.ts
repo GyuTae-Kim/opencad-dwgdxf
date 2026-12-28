@@ -5,6 +5,7 @@
  *  - 둥근 변은 현과 활꼴로 가른다. 밖으로 부른 것은 더하고 안으로 파인 것은 뺀다. 현이 다른 변을 지나면 호를 반으로 나눠 다시 본다
  *  - 타원과 스플라인, 곧은 토막으로 이어 그린 둥근 벽은 호들로 어림한다(coarse). 어긋남은 적는 길이의 끝자리의 4분의 1까지다
  *  - 남은 다각형은 꼭짓점에서 그은 선으로 가른다. 선은 벽에 나란하거나 벽을 이은 것이 먼저이고, 조각의 수가 가장 적을 것 같은 쪽을 몇 갈래 앞까지 본다. 꼭 가장 적다는 보장은 없다
+ *  - 사다리꼴도 쓰거나 세모로만 나눌 수 있다(821차 — Shapes). 이때는 밑변의 20분의 1보다 낮은 바늘 같은 조각이 덜 생기는 쪽을 먼저 본다
  *  - 끝자리의 20분의 1까지 어긋난 것은 나란하고 직각인 것으로 본다. 그보다 크게 어긋나면 얇은 조각이 따로 생긴다
  *  - 일의 양: 꼭짓점이 n이면 선 하나를 고르는 데 n의 제곱(다각형이 작을 때는 대각선까지 보아 세제곱)이고, 앞을 보는 갈래의 수에는 한도가 있다. 꼭짓점이 많으면 먼저 반씩 가른다
  */
@@ -27,6 +28,8 @@ export interface Plan {
   /** 쓰지 않을 선들 */
   bans: Seg4[];
 }
+/** 쓸 조각: 네모와 세모 · 거기에 사다리꼴도 · 세모만 */
+export type Shapes = 'parts' | 'trap' | 'tri';
 export const plainPlan = (): Plan => ({ way: 'auto', angle: null, cuts: [], bans: [] });
 export const isPlainPlan = (p: Plan): boolean => p.way === 'auto' && p.angle === null && !p.cuts.length && !p.bans.length;
 
@@ -35,6 +38,8 @@ export type Part =
   | { kind: 'rect'; sign: 1 | -1; pts: [Pt, Pt, Pt, Pt] }
   /** 밑변 a → b와 꼭대기, 높이의 발 */
   | { kind: 'tri'; sign: 1 | -1; pts: [Pt, Pt, Pt]; foot: Pt }
+  /** 아랫변 a → b, 윗변 c → d. from → foot가 높이다: 윗변의 한 점에서 아랫변에 내린 발 */
+  | { kind: 'trap'; sign: 1 | -1; pts: [Pt, Pt, Pt, Pt]; from: Pt; foot: Pt }
   | { kind: 'seg'; sign: 1 | -1; c: Pt; r: number; a0: number; sw: number }
   | { kind: 'disc'; sign: 1 | -1; c: Pt; r: number };
 
@@ -231,6 +236,7 @@ interface Work {
   loose: number;
   size: number;
   way: Plan['way'];
+  shapes: Shapes;
   /** 이 자리의 좌표로 옮긴, 쓰지 않을 선 */
   bans: { a: Pt; b: Pt }[];
   /** 앞을 볼 수 있는 갈래의 수 */
@@ -276,6 +282,24 @@ const isRect = (p: readonly Pt[], loose: number): boolean => {
   const [w, h] = [dist(a, b), dist(b, c)];
   return Math.abs((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) <= loose * Math.max(w, h);
 };
+/** 사다리꼴의 아랫변이 시작하는 귀(긴 쪽). 두 변의 나란한 정도는 네모와 같고, 높이를 잴 자리가 두 변에 함께 있을 때만 */
+function trapFrom(p: readonly Pt[], loose: number): number | null {
+  if (p.length !== 4) return null;
+  const all = [0, 1, 2, 3].flatMap((k) => {
+    const [a, b, c, d] = [0, 1, 2, 3].map((j) => p[(k + j) % 4]!) as [Pt, Pt, Pt, Pt];
+    const l = dist(a, b);
+    const high = (q: Pt): number => cross(a, b, q) / l;
+    const at = (q: Pt): number => ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / l;
+    if (l < dist(c, d) - 1e-9 * l || Math.abs(high(c) - high(d)) > loose || !(Math.min(high(c), high(d)) > loose) || Math.min(l, at(c)) - Math.max(0, at(d)) <= loose) return [];
+    return [{ k, l }];
+  });
+  // 나란한 쌍이 둘이면(평행사변형) 긴 쪽
+  return all.sort((x, y) => y.l - x.l)[0]?.k ?? null;
+}
+/** 한 조각으로 적을 수 있는 네모꼴인지 */
+const isLeaf = (p: readonly Pt[], w: Work): boolean => (w.shapes !== 'tri' && isRect(p, w.loose)) || (w.shapes === 'trap' && trapFrom(p, w.loose) !== null);
+/** 바늘 같은 조각에 더하는 값: 높이가 가장 긴 변의 20분의 1보다 낮으면 */
+const needle = (p: readonly Pt[], long: number, w: Work): number => (w.shapes === 'parts' ? 0 : 0.4 * Math.max(0, 1 - ((p.length === 3 ? 2 : 1) * areaOf(p)) / (long * long * 0.05)));
 const isAxial = (a: Pt, b: Pt, loose: number): boolean => Math.min(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) <= loose;
 
 /** 조각이 몇 개쯤 될지 */
@@ -285,10 +309,12 @@ function guess(p: readonly Pt[], w: Work): number {
   const long = p.reduce((m, a, i) => Math.max(m, dist(a, p[(i + 1) % n]!)), 0);
   // 적을 수 없게 얇은 것은 세지 않는다
   if (areaOf(p) < 10 * w.loose * long) return 0.05;
-  if (n === 3) return 1.02;
-  if (isRect(p, w.loose)) return 1;
-  const fans = (n - 2) * 1.02;
-  if (!p.every((a, i) => isAxial(a, p[(i + 1) % n]!, w.loose))) return fans;
+  if (n === 3) return 1.02 + needle(p, long, w);
+  if (w.shapes !== 'tri' && isRect(p, w.loose)) return 1 + needle(p, long, w);
+  if (isLeaf(p, w)) return 1.01 + needle(p, long, w);
+  // 한 조각이 아니면 둘은 든다: 하나로 어림하면 얇은 띠를 끝없이 떼어 낸다
+  const fans = (w.shapes === 'trap' ? Math.max(2, Math.ceil((n - 2) / 2)) : n - 2) * 1.02;
+  if (w.shapes === 'tri' || !p.every((a, i) => isAxial(a, p[(i + 1) % n]!, w.loose))) return fans;
   const dents = p.filter((b, i) => cross(p[(i + n - 1) % n]!, b, p[(i + 1) % n]!) < 0).length;
   return Math.min(fans, dents + 1);
 }
@@ -348,6 +374,8 @@ function cutsOf(p: readonly Pt[], w: Work): Cut[] {
     if (old && old.cost <= fee) return;
     const parts = divide(p, a, b).map((q) => tidy(q, 1e-9 * w.size)) as [Pt[], Pt[]];
     if (parts.some((q) => q.length < 3 || !(areaOf(q) > 0))) return;
+    // 볼록한 귀에서 변의 가운데로 그은 선은 귀의 수를 줄이지 못하면 끝없이 이어진다: 남은 것이 한 조각일 때만
+    if (w.shapes !== 'parts' && b.t > 0 && cross(p[(i + n - 1) % n]!, p[i]!, p[(i + 1) % n]!) >= 0 && parts.some((q) => q.length >= n && !isLeaf(q, w))) return;
     out.set(key, { a, b, parts, cost: fee });
   };
   const slants = p.map((a, i) => ({ a, b: p[(i + 1) % n]! })).filter(({ a, b }) => !isAxial(a, b, w.loose)).sort((x, y) => dist(y.a, y.b) - dist(x.a, x.b)).slice(0, 4).map(({ a, b }) => ((l) => ({ x: (b.x - a.x) / l, y: (b.y - a.y) / l }))(dist(a, b)));
@@ -391,13 +419,14 @@ const keyOf = (p: readonly Pt[], size: number): string => {
 function solve(p: Pt[], w: Work): Found {
   if (p.length < 3) return { cost: 0, leaves: [], cuts: [] };
   if (p.length === 3) return { cost: guess(p, w), leaves: [p], cuts: [] };
-  if (isRect(p, w.loose)) return { cost: guess(p, w), leaves: [p], cuts: [] };
+  if (isLeaf(p, w)) return { cost: guess(p, w), leaves: [p], cuts: [] };
   const key = keyOf(p, w.size);
   const had = w.seen.get(key);
   if (had) return had;
   // 얇은 조각은 어떻게 잘라도 얇다: 새 점을 만들지 않고 가른다. 끝없이 잘게 가르지 않게 하는 데도 쓴다
   const all = cutsOf(p, w);
-  const plain = guess(p, w) < 1 || w.left < -w.most ? all.filter((c) => c.b.t === 0) : [];
+  const long = w.shapes === 'parts' ? 0 : p.reduce((m, a, i) => Math.max(m, dist(a, p[(i + 1) % p.length]!)), 0);
+  const plain = guess(p, w) < 1 || w.left < -w.most || areaOf(p) < 0.05 * long * long ? all.filter((c) => c.b.t === 0) : [];
   const list = (plain.length ? plain : all).map((c) => ({ c, g: c.cost + guess(c.parts[0], w) + guess(c.parts[1], w) - 0.004 * Math.max(...c.parts.map((q) => (isRect(q, w.loose) ? areaOf(q) : 0))) / areaOf(p) })).sort((a, b) => a.g - b.g);
   let best: Found | null = null;
   const wide = w.left <= 0 ? 1 : p.length <= 8 ? 6 : p.length <= 16 ? 4 : 2;
@@ -429,6 +458,21 @@ function triangle(p: readonly Pt[], loose: number): { pts: [Pt, Pt, Pt]; foot: P
   return all.filter((x) => x.ok).sort((x, y) => y.score - x.score || y.l - x.l)[0] ?? all.sort((x, y) => y.l - x.l)[0]!;
 }
 
+/** 사다리꼴의 높이를 어디서 잴지: 아랫변에 직각인 옆변이 있으면 그 변, 없으면 윗변의 귀 가운데 발이 아랫변에 드는 것, 그것도 없으면 두 변이 함께 있는 데의 가운데 */
+function trapezoid(p: readonly Pt[], k: number, loose: number): { pts: [Pt, Pt, Pt, Pt]; from: Pt; foot: Pt } {
+  const pts = [0, 1, 2, 3].map((j) => p[(k + j) % 4]!) as [Pt, Pt, Pt, Pt];
+  const [a, b, c, d] = pts;
+  const l = dist(a, b);
+  const at = (q: Pt): number => ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / l;
+  const on = (u: number): Pt => ({ x: a.x + (u / l) * (b.x - a.x), y: a.y + (u / l) * (b.y - a.y) });
+  const [s, t] = [at(d), at(c)];
+  if (Math.abs(s) <= loose) return { pts, from: d, foot: a };
+  if (Math.abs(t - l) <= loose) return { pts, from: c, foot: b };
+  for (const [q, u] of [[d, s], [c, t]] as const) if (u > 0 && u < l) return { pts, from: q, foot: on(u) };
+  const u = (Math.max(0, s) + Math.min(l, t)) / 2;
+  return { pts, from: { x: d.x + ((u - s) / (t - s)) * (c.x - d.x), y: d.y + ((u - s) / (t - s)) * (c.y - d.y) }, foot: on(u) };
+}
+
 /** 가장 긴 벽들의 방향(0 ~ 90도) */
 function mainAngle(edges: readonly Edge[]): number {
   const q = Math.PI / 2;
@@ -443,7 +487,7 @@ function mainAngle(edges: readonly Edge[]): number {
 /**
  * 닫힌 자리 하나를 나눈다. loops = 바깥 고리와 섬들, fine = 적는 길이의 끝자리(도면 단위): 그보다 얇은 조각은 적을 수 없다
  */
-export function splitRegion(loops: readonly (readonly Piece[])[], plan: Plan, fine: number): Split {
+export function splitRegion(loops: readonly (readonly Piece[])[], plan: Plan, fine: number, shapes: Shapes = 'parts'): Split {
   const out: Split = { parts: [], cuts: [], rings: [], coarse: false, unused: 0, ok: true };
   const loose = 0.05 * fine;
   loops.forEach((loop, i) => {
@@ -501,13 +545,15 @@ export function splitRegion(loops: readonly (readonly Piece[])[], plan: Plan, fi
         }
         return false;
       }
-      const w: Work = { loose, size, way: i ? 'auto' : plan.way, bans: seg(plan.bans), left: 400, most: 4 * poly.length, seen: new Map() };
+      const w: Work = { loose, size, shapes, way: i ? 'auto' : plan.way, bans: seg(plan.bans), left: 400, most: 4 * poly.length, seen: new Map() };
       for (const p of list) {
         const got = solve(p, w);
         if (got.cost === Infinity) out.ok = false;
         cuts.push(...got.cuts.map((x) => ({ ...x, kind: 'auto' as const })));
         for (const leaf of got.leaves) {
-          if (leaf.length === 4) {
+          const trap = shapes === 'trap' && leaf.length === 4 && !isRect(leaf, loose) ? trapFrom(leaf, loose) : null;
+          if (trap !== null) parts.push({ kind: 'trap', sign, ...trapezoid(leaf, trap, loose) });
+          else if (leaf.length === 4) {
             // 왼쪽 아래 귀부터: 가로가 먼저다
             const k = leaf.reduce((m, q, j) => (q.x + q.y < leaf[m]!.x + leaf[m]!.y - loose ? j : m), 0);
             parts.push({ kind: 'rect', sign, pts: [0, 1, 2, 3].map((j) => leaf[(j + k) % 4]!) as [Pt, Pt, Pt, Pt] });
@@ -519,7 +565,7 @@ export function splitRegion(loops: readonly (readonly Piece[])[], plan: Plan, fi
       const mid = (p: Part): Pt => ('pts' in p ? { x: p.pts.reduce((n, q) => n + q.x, 0) / p.pts.length, y: p.pts.reduce((n, q) => n + q.y, 0) / p.pts.length } : p.c);
       const order = parts.map((p) => ({ p, m: mid(p) })).sort((a, b) => (Math.abs(a.m.y - b.m.y) > 0.05 * size ? b.m.y - a.m.y : a.m.x - b.m.x));
       parts.length = 0;
-      for (const { p } of order) parts.push('foot' in p ? { ...p, pts: p.pts.map(back) as [Pt, Pt, Pt], foot: back(p.foot) } : 'pts' in p ? { ...p, pts: p.pts.map(back) as [Pt, Pt, Pt, Pt] } : p);
+      for (const { p } of order) parts.push(p.kind === 'trap' ? { ...p, pts: p.pts.map(back) as [Pt, Pt, Pt, Pt], from: back(p.from), foot: back(p.foot) } : 'foot' in p ? { ...p, pts: p.pts.map(back) as [Pt, Pt, Pt], foot: back(p.foot) } : 'pts' in p ? { ...p, pts: p.pts.map(back) as [Pt, Pt, Pt, Pt] } : p);
       for (const x of cuts) [x.a, x.b] = [back(x.a), back(x.b)];
     }
     for (const a of arcs) {
@@ -552,10 +598,13 @@ export function partArea(p: Part): number {
   if (p.kind === 'seg') return (p.sign * p.r * p.r * (p.sw - Math.sin(p.sw))) / 2;
   return p.sign * Math.abs(areaOf(((o) => p.pts.map((q) => ({ x: q.x - o.x, y: q.y - o.y })))(p.pts[0])));
 }
-/** 적을 두 수(도면 단위): 네모는 가로와 세로, 세모는 밑변과 높이, 활꼴은 반지름과 각(라디안) */
+/** 적을 두 수(도면 단위): 네모는 가로와 세로, 세모는 밑변과 높이, 사다리꼴은 아랫변과 높이(윗변은 topOf), 활꼴은 반지름과 각(라디안) */
 export function partSize(p: Part): [number, number] {
   if (p.kind === 'disc') return [p.r, TAU];
   if (p.kind === 'seg') return [p.r, p.sw];
   if (p.kind === 'tri') return [dist(p.pts[0], p.pts[1]), dist(p.pts[2], p.foot)];
+  if (p.kind === 'trap') return [dist(p.pts[0], p.pts[1]), dist(p.from, p.foot)];
   return [dist(p.pts[0], p.pts[1]), dist(p.pts[1], p.pts[2])];
 }
+/** 사다리꼴의 윗변. 다른 조각이면 0 */
+export const topOf = (p: Part): number => (p.kind === 'trap' ? dist(p.pts[2], p.pts[3]) : 0);

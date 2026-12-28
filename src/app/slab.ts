@@ -22,7 +22,7 @@ import { isRebarOwn } from '../edit/rebar/mark';
 import { kgSum } from '../edit/rebar/sheet';
 import { far } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
-import { type Amount, type Bases, type NoSteel, type Run, type Steel, basesOf, cellAmount, footprint, padAmounts, stripAmounts, weigh } from '../edit/slab/calc';
+import { type Amount, type Bases, type NoSteel, type Run, type Steel, basesOf, cellAmount, footprint, padAmounts, pileBars, stripAmounts, weigh } from '../edit/slab/calc';
 import { type CellBad, type CellRead, readCells } from '../edit/slab/cells';
 import { SLAB_APP, type SlabCfg, cfgOf, readTableMark, tableMark } from '../edit/slab/mark';
 import { type BaseEntry, type BaseTables, readBases, sameBase } from '../edit/slab/schedule';
@@ -344,7 +344,7 @@ export class SlabQty {
       r.dark += ((v.dark ?? 0) * by) / 1000;
       r.items.push(item);
       if (!v.runs) [r.kg, r.why] = [null, v.why];
-      for (const x of v.runs ?? []) ((had) => (had ? void (had.n += x.n * by) : void r.runs.push({ ...x, n: x.n * by })))(r.runs.find((y) => y.dir === x.dir && y.layer === x.layer && y.grade === x.grade && y.d === x.d && Math.abs(y.long - x.long) < 0.5));
+      for (const x of v.runs ?? []) ((had) => (had ? void (had.n += x.n * by) : void r.runs.push({ ...x, n: x.n * by })))(r.runs.find((y) => y.dir === x.dir && y.layer === x.layer && y.part === x.part && y.grade === x.grade && y.d === x.d && Math.abs(y.long - x.long) < 0.5));
     };
     const h = (sign: number): string => this.seen[sign]!.h;
     const bases = (this.bases = plan || mats ? basesOf(plan ?? { beams: [], columns: [], bare: [], bad: [], gaps: [] }, mats?.cells ?? [], known, (n) => this.wrote.get(n) ?? null) : { pads: [], strips: [], mats: [] });
@@ -354,7 +354,7 @@ export class SlabQty {
     const padT = (i: number): number => (plan?.columns[i] ? thick(plan.columns[i]!.name) : 0);
     for (const [read, kind] of [[mats, 'mat'], [slabs, 'slab']] as const)
       for (const c of read?.cells ?? []) {
-        const e = known(c.name) ?? { name: c.name, family: 'slab' as const, t: thick(c.name), b: null, l: null, dia: null, long: null, cast: null, vague: false, specs: [], unread: [], twice: false, box: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, on: new Set<string>() };
+        const e = known(c.name) ?? { name: c.name, family: 'slab' as const, t: thick(c.name), b: null, l: null, dia: null, long: null, cast: null, cage: null, vague: false, specs: [], unread: [], twice: false, box: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, on: new Set<string>() };
         const v = cellAmount(c, e, thick(c.name), { cell: (i) => thick(read!.cells[i]!.name), pad: padT }, cfg);
         add(row(kind, c.name, num(thick(c.name)), e), v, kind === 'slab' ? cfg.times : 1, { rings: c.loops.map((l) => from(l.map((r) => r.a))), h: h(c.signs[0]!), area: v.area });
       }
@@ -362,7 +362,7 @@ export class SlabQty {
       const e = known(name)!;
       const flat = (Math.PI / 4) * e.dia! ** 2;
       const r = row('pile', name, `\u03c6${num(e.dia!)}${e.t !== null ? `\u00d7${num(e.t)}` : ''}${e.long !== null ? ` L=${num(e.long)}` : ''}`, e);
-      add(r, { area: 0, concrete: e.cast && e.long !== null ? (flat * e.long) / 1e9 : 0, form: 0, runs: e.cast ? null : [], ...(e.cast ? { why: 'pile' as const } : {}) }, 1, { rings: [Array.from({ length: 24 }, (_, i) => ({ x: (d.c.x + d.r * Math.cos((i * Math.PI) / 12)) / k, y: (d.c.y + d.r * Math.sin((i * Math.PI) / 12)) / k }))], h: sign < 0 ? '' : h(sign), area: flat / 1e6 });
+      add(r, { area: 0, concrete: e.cast && e.long !== null ? (flat * e.long) / 1e9 : 0, form: 0, ...((got) => (typeof got === 'string' ? { runs: null, why: got } : { runs: got }))(pileBars(e, cfg)) }, 1, { rings: [Array.from({ length: 24 }, (_, i) => ({ x: (d.c.x + d.r * Math.cos((i * Math.PI) / 12)) / k, y: (d.c.y + d.r * Math.sin((i * Math.PI) / 12)) / k }))], h: sign < 0 ? '' : h(sign), area: flat / 1e6 });
       r.run = e.long === null ? null : (r.n * e.long) / 1000;
       if (e.cast && e.long === null) r.short = true;
     }
@@ -456,9 +456,9 @@ export class SlabQty {
       columns: ['부호', '항목', '크기(mm)', '개수', '한 가닥의 길이(mm)', '길이의 합(m)', '넓이(m²)', '콘크리트(m³)', '거푸집(m²)', '철근(kg)'].map(word),
       rows: [
         ...this.rows.flatMap((r) => [
-          r.kind === 'pile' ? line(r.name, word(KINDS.pile), { size: r.size, n: String(r.n), long: r.entry?.long == null ? '?' : fixed(r.entry.long, 0), run: r.run == null ? '?' : fixed(r.run, 2), concrete: r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', kg: r.kg === null ? '?' : '' }) : line(this.label(r, word), word(KINDS[r.kind]), { size: r.size, n: String(r.n), area: fixed(r.area, 3), concrete: fixed(r.concrete, 3), form: (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), kg: r.kg === null ? '?' : fixed(r.kg, 2) }),
+          r.kind === 'pile' ? line(r.name, word(KINDS.pile), { size: r.size, n: String(r.n), long: r.entry?.long == null ? '?' : fixed(r.entry.long, 0), run: r.run == null ? '?' : fixed(r.run, 2), concrete: r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', kg: pileKg(r) }) : line(this.label(r, word), word(KINDS[r.kind]), { size: r.size, n: String(r.n), area: fixed(r.area, 3), concrete: fixed(r.concrete, 3), form: (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), kg: r.kg === null ? '?' : fixed(r.kg, 2) }),
           ...(r.items.length > 1 && r.name && r.kind !== 'pile' ? r.items.map((x, i) => line(`${r.name} #${i + 1}`, word('넓이'), { area: fixed(x.area, 3) })) : []),
-          ...r.runs.map((b) => line(r.name, `${word(b.layer === 'top' ? '상부근' : '하부근')} ${word(b.dir === 'short' ? '단변' : '장변')} ${b.grade}${b.d}`, { n: String(b.n), long: fixed(b.long, 0), run: fixed((b.n * b.long) / 1000, 2) })),
+          ...r.runs.map((b) => line(r.name, `${b.part ? word(PARTS[b.part]) : `${word(b.layer === 'top' ? '상부근' : '하부근')} ${word(b.dir === 'short' ? '단변' : '장변')}`} ${b.grade}${b.d}`, { n: String(b.n), long: fixed(b.long, 0), run: fixed((b.n * b.long) / 1000, 2) })),
         ]),
         sum('', this.total()),
         ...(f ? [sum(word('보 · 기둥'), f.frame), sum(word('한 층의 합'), f.all)] : []),
@@ -587,7 +587,7 @@ export function sheetOf(sheets: readonly { name: string; rows: readonly SheetRow
   const many = sheets.length > 1;
   const all = sheets.flatMap((s) => s.rows);
   const lead = (t: string): string[] => (many ? [t] : []);
-  const cells = (r: SheetRow): string[] => r.kind === 'pile' ? [r.label, r.size, String(r.n), '', r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', '', r.kg === null ? '?' : ''] : [r.label, r.size, String(r.n), fixed(r.area, 2), fixed(r.concrete, 3), r.kind === 'lean' || r.kind === 'rubble' ? '' : (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), r.kind === 'over' || r.kind === 'lean' || r.kind === 'rubble' ? '' : r.kg === null ? '?' : fixed(r.kg, 2)];
+  const cells = (r: SheetRow): string[] => r.kind === 'pile' ? [r.label, r.size, String(r.n), '', r.short ? '?' : r.concrete ? fixed(r.concrete, 3) : '', '', pileKg(r)] : [r.label, r.size, String(r.n), fixed(r.area, 2), fixed(r.concrete, 3), r.kind === 'lean' || r.kind === 'rubble' ? '' : (r.dark ? '\u2265 ' : '') + fixed(r.form, 2), r.kind === 'over' || r.kind === 'lean' || r.kind === 'rubble' ? '' : r.kg === null ? '?' : fixed(r.kg, 2)];
   // 표의 줄을 사람이 더해도 어긋나 보이지 않게
   const bed = all.some((r) => r.kind === 'lean' || r.kind === 'rubble');
   const sum = sumLine(word('합계') + (bed ? ` (${word('버림콘크리트와 잡석 제외')})` : ''), totalOf(all), word);
@@ -601,6 +601,9 @@ export function sheetOf(sheets: readonly { name: string; rows: readonly SheetRow
     ...steelOf(all).map((s) => [...lead(''), `${word('철근')} ${s.bar}`, '', String(s.pieces), '', '', '', fixed(s.kg, 2)]),
   ];
 }
+/** 말뚝의 철근 칸: 만들어 온 말뚝은 비운다 */
+export const pileKg = (r: Pick<BaseRow, 'kg'>, places = 2): string => (r.kg === null ? '?' : r.kg ? fixed(r.kg, places) : '');
+export const PARTS: Record<NonNullable<Run['part']>, string> = { main: '주근', tie: '띠철근', coil: '나선철근' };
 export const KINDS: Record<RowKind, string> = { pad: '독립기초', strip: '줄기초', mat: '온통기초', pile: '말뚝', slab: '슬래브', over: '보와 기둥에 겹친 슬래브', lean: '버림콘크리트', rubble: '잡석' };
 export const WHY: Record<Why, string> = {
   none: '일람표에 없는 부호',

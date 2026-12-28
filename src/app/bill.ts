@@ -106,10 +106,11 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
       const own = { row: r.key, miss, label: r.name || uiText(r.kind === 'over' ? '보와 기둥에 겹친 슬래브' : r.kind === 'lean' ? '버림콘크리트' : '잡석'), least: miss > 0 };
       if (r.kind === 'lean') return [{ ...own, trade: 'rc' as const, name: '버림콘크리트', spec: '', unit: 'm³' as const, qty: r.concrete }];
       if (r.kind === 'rubble') return [{ ...own, trade: 'earth' as const, name: '잡석', spec: '', unit: 'm³' as const, qty: r.concrete }];
-      // 말뚝(819차): 길이의 합. 현장에서 타설하는 것은 콘크리트도. 길이를 모르면 물량을 비운다
+      // 말뚝(819차): 길이의 합. 현장에서 타설하는 것은 콘크리트와 철근(821차)도. 길이를 모르면 물량을 비운다
       if (r.kind === 'pile') return [
         { ...own, trade: 'rc' as const, name: '말뚝', spec: r.size, unit: 'm' as const, qty: r.run ?? null },
         ...(r.concrete || r.short ? [{ ...own, trade: 'rc' as const, name: '콘크리트', spec: '말뚝', unit: 'm³' as const, qty: r.short ? null : r.concrete }] : []),
+        ...(r.kg === null ? [{ ...own, trade: 'rc' as const, name: '철근', spec: '?', unit: 'kg' as const, qty: null }] : r.steel.map((x) => ({ ...own, trade: 'rc' as const, name: '철근', spec: x.bar, unit: 'kg' as const, qty: x.kg }))),
       ];
       const part = r.kind === 'slab' || r.kind === 'over' ? '슬래브' : '기초';
       return [

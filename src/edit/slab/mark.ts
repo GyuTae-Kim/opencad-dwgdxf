@@ -18,7 +18,7 @@ export const FIRST_CFG: SlabCfg = { ...FIRST_OPTS, mm: 0, area: null, layers: nu
 /** 수의 칸과 한계 */
 export const LIMITS = {
   times: [1, 200], lean: [0, 2000], leanOut: [0, 2000], rubble: [0, 5000], rubbleOut: [0, 2000], coverF: [0, 500], coverS: [0, 200], bend: [0, 3000],
-  anchor: [0, 200], lap: [0, 200], extra: [0, 200], zone: [1, 49], inset: [0, 500], stock: [0, 100_000], room: [0, 10_000], mm: [0, 100_000],
+  anchor: [0, 200], lap: [0, 200], extra: [0, 200], zone: [1, 49], inset: [0, 500], stock: [0, 100_000], room: [0, 10_000], coverP: [0, 500], hook: [0, 200], turns: [0, 10], mm: [0, 100_000],
 } as const satisfies Partial<Record<keyof SlabCfg, readonly [number, number]>>;
 export type NumKey = keyof typeof LIMITS;
 

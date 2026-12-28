@@ -213,7 +213,8 @@ const NOT_VALUE = /type: '(?:checkbox|radio|file|color|range)'/;
 const SITES: Record<string, number> = {
   'app/annot2-misc.ts': 1,
   // 798차: 근거의 용도 · 층(어떤 글도 받음)과 도면층(쓸 수 없는 이름이면 처음 이름으로 넣는다)
-  'app/basis-ui.ts': 2,
+  // 821차 +1: 대지의 넓이 — 읽지 못하면 앞의 값으로 되돌리고 창의 알림 글로 말한다
+  'app/basis-ui.ts': 3,
   'app/arctext.ts': 1,
   'app/assocarray-ui.ts': 1,
   // 790차: 여러 도면 바꾸기의 규칙 칸 — 어떤 글이든 받는다(빈 규칙은 하지 않는다)
@@ -308,7 +309,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(99);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(100);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

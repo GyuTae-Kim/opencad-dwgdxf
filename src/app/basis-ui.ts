@@ -1,16 +1,17 @@
 /**
  * 면적 산출 근거의 창(AREABASIS — 798차): 방마다 네모와 세모로 나눈 그림과 산출식, 용도와 층, 자릿수를 보이고 도면 · 표 · CSV · PDF로 낸다. 목록과 도면에 넣기는 basis.ts에 있다.
- *  - 자리는 방 면적표의 방이거나, 명령을 부르기 전에 고른 닫힌 도형이다. 둘 다 없으면 닫힌 도형을 고르게 한다
+ *  - 자리는 방 면적표의 방이거나, 명령을 부르기 전에 고른 닫힌 도형이다. 둘 다 없으면 닫힌 도형을 고르게 한다. 창에서 한 도면층의 닫힌 도형들로 바꿀 수 있다(821차)
  *  - 나눈 선은 그림에서 누르거나 Tab으로 고른다. 끌거나 화살표로 옮기고 Delete로 지운다. 「선 긋기」에서는 귀를 둘 누른다(귀도 Tab으로 고른다)
  */
-import { type Ending, type Sheet, told } from '../edit/basis/sums';
-import { type Pt, partSize } from '../edit/basis/split';
+import { type Ending, type Sheet, type Site, plainOf, told } from '../edit/basis/sums';
+import { type Pt, type Shapes, partSize } from '../edit/basis/split';
 import { dimText } from '../edit/basis/figure';
 import { flattenPiece } from '../edit/geom/curve';
 import { toCsv } from '../edit/extract';
+import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { BATCH_STYLE } from './batch-ui';
-import { AreaBasis, type Item } from './basis';
+import { AreaBasis, type Item, shapeLayers } from './basis';
 import { decimalText } from './datetext';
 import { sheetWord } from './drawntext';
 import { baseName, download } from './export';
@@ -41,9 +42,10 @@ const STYLE = `
 .ab-pic .tag{font-weight:700;fill:var(--accent)}
 .ab [hidden]{display:none!important}
 .ab-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.ab-bar label,.ab-row label{display:flex;gap:6px;align-items:center}
+.ab-bar label,.ab-row label{display:flex;gap:6px;align-items:center;min-width:0}
 .ab-bar label span{white-space:nowrap}
 .ab .ab-bar select{width:auto;max-width:210px}
+.ab .ab-bar .ab-from{max-width:min(460px,100%)}
 .ab-list{margin:0;padding:0;list-style:none;border:1px solid var(--border-soft);border-radius:4px;overflow:auto;max-height:min(300px,34vh);overscroll-behavior:contain}
 .ab-list li{padding:4px 8px 6px;border-bottom:1px solid var(--border)}
 .ab-list li[data-on]{background:var(--accent-soft)}
@@ -53,6 +55,11 @@ const STYLE = `
 .ab .ab-row input{width:112px;min-height:26px;font-size:12px}
 .ab-list p{margin:2px 0 0;color:var(--text-dim);font-size:11.5px;line-height:1.4;overflow-wrap:anywhere}
 .ab-list .bad,.ab-notes .bad{color:var(--danger)}
+.ab-site{border:1px solid var(--border-soft);border-radius:4px;padding:4px 8px}
+.ab-site summary{cursor:pointer;min-height:24px}
+.ab-site .ab-bar{padding:4px 0}
+.ab .ab-site input[type=text]{width:120px}
+.ab-site p{margin:2px 0 0;color:var(--text-dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ab-scroll{overflow:auto;max-height:min(210px,26vh);border:1px solid var(--border-soft);border-radius:4px;overscroll-behavior:contain}
 .ab-scroll table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 .ab-scroll :is(td,th){padding:3px 8px;border-bottom:1px solid var(--border);text-align:start;white-space:nowrap}
@@ -71,7 +78,7 @@ const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node 
 };
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 
-/** AREABASIS: arg R은 고른 것과 상관없이 방 면적표의 방으로(방 면적표의 단추), T는 표를 넣는다(창의 단추) */
+/** AREABASIS: arg R은 고른 것과 상관없이 방 면적표의 방으로(방 면적표의 단추), T는 표를 넣는다(창의 단추), 「L 이름」은 그 도면층의 닫힌 도형들로(창의 고르기) */
 export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const shown = document.querySelector<HTMLElement>('.dialog:has(.ab)');
   if (shown) return shown.focus({ preventScroll: true });
@@ -82,15 +89,16 @@ export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Pr
   const rooms = roomsOf(app);
   const l = rooms.list(st);
   const want = arg?.trim().toUpperCase().slice(0, 1) ?? '';
-  let shapes = want === 'T' ? (lastShapes.get(st) ?? []) : want === 'R' ? [] : [...st.selection];
-  if (!shapes.length && !l.rooms.length) await rooms.recall(l, ctx);
-  if (!shapes.length && !l.rooms.length) {
+  const layer = want === 'L' ? arg!.trim().slice(1).trim() : want === 'T' ? (lastLayer.get(st) ?? null) : null;
+  let shapes = layer !== null || want === 'R' ? [] : want === 'T' ? (lastShapes.get(st) ?? []) : [...st.selection];
+  if (layer === null && !shapes.length && !l.rooms.length) await rooms.recall(l, ctx);
+  if (layer === null && !shapes.length && !l.rooms.length) {
     ctx.print('방 면적표의 목록에 방이 없습니다. 근거를 낼 닫힌 도형을 고르거나, 그만두고 방 면적표에서 방 안을 누르십시오.');
     shapes = await ctx.getSelection('닫힌 도형 선택:');
     if (!shapes.length) return;
   }
   if (app.active !== st || ctx.signal?.aborted) return;
-  let b = new AreaBasis(app, st, rooms, l, shapes);
+  let b = new AreaBasis(app, st, rooms, l, shapes, layer);
   await b.load();
   // 골라 둔 것이 닫힌 도형이 아니면 방 면적표의 방이다
   if (!b.items.length && shapes.length && l.rooms.length) {
@@ -99,14 +107,16 @@ export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Pr
     await b.load();
   }
   if (app.active !== st || ctx.signal?.aborted) return;
-  if (!b.items.length) return ctx.print(shapes.length ? '고른 것 가운데 닫힌 도형이 없습니다.' : '넓이를 잰 방이 없습니다.', 'err');
+  if (!b.items.length) return ctx.print(b.picked ? '고른 것 가운데 닫힌 도형이 없습니다.' : '넓이를 잰 방이 없습니다.', 'err');
   lastShapes.set(st, shapes);
+  lastLayer.set(st, layer);
   if (want === 'T') return b.insertTable(ctx);
   for (const [id, css] of [['bt-style', BATCH_STYLE], ['ab-style', STYLE]] as const) if (!document.getElementById(id)) document.head.append(h('style', { id }, css));
   open(b);
 }
 /** 창을 닫고 표를 넣는 동안에도 같은 도형들이다 */
 const lastShapes = new WeakMap<object, string[]>();
+const lastLayer = new WeakMap<object, string | null>();
 
 /** 열린 창의 글을 새 화면 언어로. 듣개는 앱에 하나만 단다 */
 let relang: (() => void) | null = null;
@@ -333,7 +343,7 @@ function open(b: AreaBasis): void {
           return e;
         }) as [HTMLInputElement, HTMLInputElement];
         const more = h('div', {});
-        const li = h('li', {}, name, h('div', { class: 'ab-row' }, h('label', {}, h('span', {}, '용도'), inputs[0]), h('label', {}, h('span', {}, '층'), inputs[1])), more);
+        const li = h('li', {}, name, h('div', { class: 'ab-row', hidden: !!x.bad }, h('label', {}, h('span', {}, '용도'), inputs[0]), h('label', {}, h('span', {}, '층'), inputs[1])), more);
         lines.set(x.key, { li, name, area, more, inputs });
         return li;
       }),
@@ -348,9 +358,10 @@ function open(b: AreaBasis): void {
       const on = x.key === now().key;
       q.li.toggleAttribute('data-on', on);
       q.name.setAttribute('aria-pressed', String(on));
-      q.area.textContent = areaText(x.entry.basis.sum);
+      q.area.textContent = x.bad ? '' : areaText(x.entry.basis.sum);
       const { sum, real } = x.entry.basis;
       q.more.replaceChildren(
+        ...(x.bad ? [h('p', { class: 'bad', translate: 'no' }, x.bad)] : []),
         ...(sum === real ? [] : [h('p', { translate: 'no' }, uiFill('잰 넓이 {0} (차이 {1})', areaText(real), `${sum > real ? '+' : ''}${told(sum - real, b.set.digits.area)}`))]),
         ...x.entry.notes.map((n) => h('p', { translate: 'no' }, n)),
         ...(x.put === 'none' ? [] : [h('p', x.put === 'same' ? {} : { class: 'bad' }, PUT[x.put])]),
@@ -373,20 +384,84 @@ function open(b: AreaBasis): void {
   const { digits } = b.set;
   const places = (n: number): string => (n ? `0.${'0'.repeat(n - 1)}1` : '1');
   const ending: [string, string][] = [['round', '반올림'], ['floor', '버림']];
-  const method = select('셈하는 법', [['parts', '네모와 세모'], ['xy', '좌표']], (v) => all({ method: v as 'parts' | 'xy' }));
+  const method = select('셈하는 법', [['parts', '네모와 세모'], ['trap', '네모와 세모와 사다리꼴'], ['tri', '세모만'], ['xy', '좌표']], (v) => all({ method: v as Shapes | 'xy' }));
   const len = select('길이의 끝자리', [1, 2, 3].map((n): [string, string, boolean] => [String(n), places(n), true]), (v) => all({ digits: { len: Number(v) } }));
   const cutLen = select('길이의 나머지', ending, (v) => all({ digits: { cutLen: v as Ending } }));
   const area = select('넓이의 끝자리', [1, 2, 3, 4].map((n): [string, string, boolean] => [String(n), places(n), true]), (v) => all({ digits: { area: Number(v) } }));
   const cutArea = select('넓이의 나머지', ending, (v) => all({ digits: { cutArea: v as Ending } }));
   [method.value, len.value, cutLen.value, area.value, cutArea.value] = [b.set.method, String(digits.len), digits.cutLen, String(digits.area), digits.cutArea];
   const all = (to: Parameters<AreaBasis['setAll']>[0]): void => {
+    const n = b.items.length;
     b.setAll(to);
     [line, drawing] = [null, null];
+    // 넓이의 자릿수가 달라지면 겹친 것으로 보는 도형도 달라질 수 있다
+    if (n !== b.items.length || to.digits?.area) buildList();
     paint();
   };
   const layers = h('datalist', { id: 'ab-layers' }, ...[...st.doc.layers.values()].slice(0, 500).map((x) => h('option', { value: x.name })));
   const layer = h('input', { type: 'text', list: 'ab-layers', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': '그림을 넣을 도면층', value: b.set.layer }) as HTMLInputElement;
   layer.addEventListener('change', () => b.setAll({ layer: layer.value.trim() }));
+  const apart = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  apart.checked = b.set.apart;
+  apart.addEventListener('change', () => all({ apart: apart.checked }));
+
+  // --- 낼 것과 대지(821차) ------------------------------------------------------
+  /** 근거를 낼 것: 방 면적표의 방 · 고른 도형 · 한 도면층의 닫힌 도형들 */
+  const from = ((): HTMLSelectElement | null => {
+    const layersOf = shapeLayers(st);
+    const rooms = b.l.rooms.length;
+    const now = b.layer !== null ? `L${b.layer}` : b.picked ? 'S' : 'R';
+    const options: [string, string, boolean][] = [
+      ...(rooms ? [['R', uiFill('방 면적표의 방 {0}곳', String(rooms)), true] as [string, string, boolean]] : []),
+      ...(now === 'S' ? [['S', uiFill('고른 도형 {0}개', String(b.shapes.length)), true] as [string, string, boolean]] : []),
+      ...layersOf.map(({ name, n }): [string, string, boolean] => [`L${name}`, uiFill('도면층 {0}의 닫힌 도형 {1}개', name, String(n)), true]),
+      ...(b.layer !== null && !layersOf.some((x) => x.name === b.layer) ? [[now, b.layer, true] as [string, string, boolean]] : []),
+    ];
+    if (options.length < 2) return null;
+    const s = select('근거를 낼 것', options, (v) => {
+      if (busy) return;
+      back.remove();
+      void app.run('AREABASIS', v.startsWith('L') ? `L ${v.slice(1)}` : v);
+    });
+    s.value = now;
+    s.className = 'ab-from';
+    return s;
+  })();
+  const land = h('input', { type: 'text', inputmode: 'decimal', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': '대지의 넓이(m²)', value: b.set.site.area }) as HTMLInputElement;
+  const site = (to: Partial<Site>): void => {
+    b.setAll({ site: { ...b.set.site, ...to } });
+    paint();
+  };
+  land.addEventListener('change', () => {
+    const v = land.value.trim().normalize('NFKC').replace(/,(?=\d{3}(?:\D|$))/g, '');
+    if (!v || plainOf(v)) return void ((alert.textContent = ''), (land.value = v), site({ area: v }));
+    land.value = b.set.site.area;
+    alert.textContent = '대지의 넓이는 0보다 큰 수로, 소수 넷째 자리까지 넣으십시오. 앞의 값으로 두었습니다.';
+  });
+  const foot = select('건축 면적으로 볼 층', [], (v) => site({ foot: v === '-' ? null : v.slice(1) }));
+  const gross = h('div', { class: 'ab-bar', role: 'group', 'aria-label': '연면적에 넣을 층' });
+  const rates = h('div', {});
+  const siteBox = h('details', { class: 'ab-site', ...(b.set.site.area ? { open: true } : {}), hidden: b.unit !== 'm' }, h('summary', {}, '대지에 견준 비율'), h('div', { class: 'ab-bar' }, field('대지의 넓이(m²)', land), field('건축 면적으로 볼 층', foot)), gross, rates);
+  const paintSite = (): void => {
+    const floors = [...new Set(b.good.map((x) => x.floor))];
+    const name = (f: string): string => f || uiText(floors.length > 1 ? '층을 적지 않음' : '모두');
+    const { area, foot: at, out } = b.set.site;
+    foot.replaceChildren(h('option', { value: '-' }, '고르지 않음'), ...floors.map((f) => h('option', { value: `=${f}`, translate: 'no' }, name(f))));
+    foot.value = at !== null && floors.includes(at) ? `=${at}` : '-';
+    for (const c of [land, foot]) c.disabled = busy;
+    gross.hidden = floors.length < 2;
+    const focus = [...gross.querySelectorAll('input')].indexOf(document.activeElement as HTMLInputElement);
+    gross.replaceChildren(h('span', {}, '연면적에 넣을 층'), ...floors.map((f) => {
+      const c = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      [c.checked, c.disabled] = [!out.includes(f), busy];
+      c.addEventListener('change', () => site({ out: c.checked ? b.set.site.out.filter((x) => x !== f) : [...b.set.site.out, f] }));
+      return h('label', {}, c, own(name(f)));
+    }));
+    if (focus >= 0) gross.querySelectorAll('input')[focus]?.focus({ preventScroll: true });
+    const s = b.sheet(uiText);
+    const n = s.columns.length;
+    rates.replaceChildren(...(area ? s.rows.filter((r, i) => s.kinds[i] === 'sum' && r[n - 2]!.endsWith('%')).map((r) => h('p', { translate: 'no' }, `${r[1]}: ${r[n - 3] || r[n - 4]} = ${r[n - 2]}`)) : [h('p', {}, '넣으면 건축 면적과 연면적을 대지의 넓이로 나눈 값을 표에 적습니다. 법의 한도와 견주지는 않습니다.')]));
+  };
 
   // --- 하기 -------------------------------------------------------------------
   const work = async (run: () => Promise<string>): Promise<void> => {
@@ -427,6 +502,13 @@ function open(b: AreaBasis): void {
     download(new Blob([toCsv(b.csv())], { type: 'text/csv;charset=utf-8' }), uiFill('{0}_면적산출근거.csv', stem()));
     say(uiText('CSV 파일을 내려받았습니다.'));
   });
+  const xlsx = button('엑셀로 저장', () =>
+    void work(async () => {
+      const cells = b.cells();
+      const data = await writeXlsx(cells, cells[0]!.map((_, i, l) => (i === l.length - 1 ? 40 : i === 1 || String(l[i]) === uiText('산출식') ? 30 : 14)), uiText('면적 산출 근거'));
+      download(new Blob([data as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), uiFill('{0}_면적산출근거.xlsx', stem()));
+      return uiText('엑셀 파일을 내려받았습니다. 넓이와 합계의 식이 살아 있습니다.');
+    }));
   const pdf = button('PDF로 저장', () =>
     void work(async () => {
       say(uiText('PDF를 만드는 중…'));
@@ -465,7 +547,7 @@ function open(b: AreaBasis): void {
   const paint = (): void => {
     const x = now();
     at = x.key;
-    const xy = b.set.method === 'xy' || !x.split.ok;
+    const xy = b.set.method === 'xy' || !x.split.ok || !!x.bad;
     const turns = angles(x);
     const deg = (a: number): string => `${decimalText((a * 180) / Math.PI, 2)}°`;
     way.replaceChildren(h('option', { value: 'auto' }, '조각이 적게'), h('option', { value: 'h' }, '가로로 먼저'), h('option', { value: 'v' }, '세로로 먼저'), ...turns.map((a) => h('option', { value: `w${a}`, translate: 'no' }, uiFill('{0} 벽에 나란히', deg(a)))));
@@ -474,7 +556,8 @@ function open(b: AreaBasis): void {
     dropLine.disabled = busy || xy || line === null;
     reset.disabled = busy || (x.plan.way === 'auto' && x.plan.angle === null && !x.plan.cuts.length && !x.plan.bans.length);
     addLine.setAttribute('aria-pressed', String(!!drawing));
-    for (const c of [method, len, cutLen, area, cutArea, layer, put, redraw, wipe, table, csv, pdf]) c.disabled = busy;
+    for (const c of [method, len, cutLen, area, cutArea, layer, apart, redraw, wipe, ...(from ? [from] : [])]) c.disabled = busy;
+    for (const c of [put, table, csv, xlsx, pdf]) c.disabled = busy || !b.good.length;
     for (const c of [put, table]) c.hidden = app.viewOnly;
     [stop.hidden, bar.hidden] = [!busy, !busy];
     if (!busy) [stop.disabled, bar.value] = [false, 0];
@@ -482,13 +565,15 @@ function open(b: AreaBasis): void {
     paintList();
     paintTable();
     paintNotes();
-    total.replaceChildren(h('span', {}, '합계'), ' ', h('b', { translate: 'no' }, areaText(b.items.reduce((s, i) => s + i.entry.basis.sum, 0n))));
+    paintSite();
+    total.replaceChildren(h('span', {}, '합계'), ' ', h('b', { translate: 'no' }, areaText(b.good.reduce((s, i) => s + i.entry.basis.sum, 0n))));
   };
   const total = h('div', { class: 'ab-total' });
 
   const root = h(
     'div',
     { class: 'bt ab' },
+    ...(from ? [h('div', { class: 'ab-bar' }, field('근거를 낼 것', from))] : []),
     h('div', { class: 'ab-bar' }, field('셈하는 법', method), field('길이', len), cutLen, field('넓이', area), cutArea),
     h(
       'div',
@@ -498,8 +583,9 @@ function open(b: AreaBasis): void {
     ),
     ...offers,
     layers,
+    siteBox,
     notes,
-    h('div', { class: 'bt-foot' }, h('div', { class: 'ab-bar', hidden: app.viewOnly }, field('그림을 넣을 도면층', layer)), bar, status, alert, h('div', { class: 'bt-bar' }, put, redraw, table, csv, pdf, wipe, stop)),
+    h('div', { class: 'bt-foot' }, h('div', { class: 'ab-bar', hidden: app.viewOnly }, field('그림을 넣을 도면층', layer), h('label', {}, apart, h('span', {}, '번호 · 치수 · 선 · 높이를 저마다의 도면층에'))), bar, status, alert, h('div', { class: 'bt-bar' }, put, redraw, table, csv, xlsx, pdf, wipe, stop)),
   );
   guardKeys(root);
   // 선을 긋는 중의 Esc는 긋기만 그만둔다
@@ -526,7 +612,7 @@ function open(b: AreaBasis): void {
   paint();
   lines.get(at)?.name.focus({ preventScroll: true });
   void checkLate();
-  if (app.viewOnly) toast('보기 모드에서는 CSV와 PDF로만 냅니다.');
+  if (app.viewOnly) toast('보기 모드에서는 CSV와 엑셀과 PDF로만 냅니다.');
 }
 
 /** 활꼴과 원의 둘레 */

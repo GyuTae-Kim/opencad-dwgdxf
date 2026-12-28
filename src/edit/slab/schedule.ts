@@ -9,7 +9,7 @@
 import { type Rect, Plane, type Word } from '../batch/titleplane';
 import type { Box } from '../compare/sets';
 import { type RawCell, over, tablesOf } from '../frame/schedule';
-import { type Bar, type Family, type Say, axesOf, barText, barsIn, markNames, numbersIn, pileIn, roundIn, saysOf } from './words';
+import { type Bar, type Cage, type Family, type Say, axesOf, barText, barsIn, cageIn, cageText, markNames, numbersIn, pileIn, roundIn, saysOf } from './words';
 
 export type Dir = 'short' | 'long' | 'x' | 'y';
 export type Layer = 'top' | 'bottom';
@@ -33,6 +33,8 @@ export interface BaseEntry {
   /** 말뚝의 길이와, 현장에서 타설하는 것인지. 적지 않았으면 null */
   long: number | null;
   cast: boolean | null;
+  /** 말뚝의 배근(821차). 적지 않았으면 null, 읽지 못했으면 그 글 */
+  cage: Cage | string | null;
   /** 두 수를 적었는데 폭 × 길이인지 폭 × 두께인지 모른다 */
   vague: boolean;
   specs: BarSpec[];
@@ -80,7 +82,7 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
   let cells = raw.map((c): Cell => ({ raw: c, r: c.r, text: c.text, names: markNames(c.text), says: saysOf(c.text) }));
   const first = cells.filter((c) => c.names);
   const heads = cells.filter((c) => c.says.has('mark'));
-  if (!first.length || !cells.some((c) => ['t', 'size', 'b', 'bar', 'short', 'x', 'top', 'bottom'].some((k) => c.says.has(k as Say)))) return [];
+  if (!first.length || !cells.some((c) => ['t', 'size', 'dia', 'b', 'bar', 'short', 'x', 'top', 'bottom'].some((k) => c.says.has(k as Say)))) return [];
   // 부호의 머리글이 부호의 왼쪽에 있거나, 머리글이 없고 부호가 옆으로 늘어섰으면 뒤집는다
   const beside = heads.some((h) => first.some((m) => m.r[0] >= h.r[2] - 1e-6 && over(h.r[1], h.r[3], m.r[1], m.r[3])));
   const below = heads.some((h) => first.some((m) => m.r[3] <= h.r[1] + 1e-6 && over(h.r[0], h.r[2], m.r[0], m.r[2])));
@@ -113,7 +115,10 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
       const left = inRow.filter((h) => h !== c && h.says.size && h.r[2] <= c.r[0] + slack && over(h.r[1], h.r[3], c.r[1], c.r[3]));
       const says = new Set([...up, ...left].flatMap((h) => [...h.says]));
       if (to[0]!.family === 'pile') {
-        if (c.text.trim()) pile(to, pileIn(c.text, says, up.map((h) => h.text)), c.text);
+        // 머리글은 뜻을 아는 것(caps)만이 아니라 위와 왼쪽의 글을 모두 본다: 「주근」 · 「나선철근」 · 「두부보강」
+        const cage = says.has('skip') ? null : cageIn(c.text, [...cells.filter((h) => h.r[1] >= top - slack && over(h.r[0], h.r[2], c.r[0], c.r[2])), ...inRow.filter((h) => h !== c && h.r[2] <= c.r[0] + slack && over(h.r[1], h.r[3], c.r[1], c.r[3]) && !/\d/.test(h.text))].map((h) => h.text));
+        if (cage) caged(to, cage, c.text);
+        else if (c.text.trim()) pile(to, pileIn(c.text, says, up.map((h) => h.text)), c.text);
         for (const e of to) for (const s of c.raw.seats) e.on.add(s.w.top);
         continue;
       }
@@ -145,11 +150,22 @@ function readTable(raw: readonly RawCell[], plane: Plane, inch: boolean): BaseEn
     }
   return [...seen.values()].filter((e) => (e.family === 'pile' ? e.dia !== null || e.twice : false) || (e.family !== 'pile' && e.dia !== null) || (e.family !== 'pile' && (e.t !== null || e.b !== null || e.specs.length || e.unread.length || e.vague || e.twice)));
 }
-const blank = (name: string, family: Family, box: Box): BaseEntry => ({ name, family, t: null, b: null, l: null, dia: null, long: null, cast: null, vague: false, specs: [], unread: [], twice: false, box, on: new Set() });
+const blank = (name: string, family: Family, box: Box): BaseEntry => ({ name, family, t: null, b: null, l: null, dia: null, long: null, cast: null, cage: null, vague: false, specs: [], unread: [], twice: false, box, on: new Set() });
 const specText = (s: BarSpec): string => [s.dirs.join(), s.layers.join(), s.part, s.bars.map(barText).join('+')].join('|');
 const near = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 0.5);
 /** 같은 부호를 두 표에 적었을 때 값이 같은지 */
-export const sameBase = (a: BaseEntry, b: BaseEntry): boolean => near(a.t, b.t) && near(a.b, b.b) && near(a.l, b.l) && near(a.dia, b.dia) && near(a.long, b.long) && a.cast === b.cast && a.specs.map(specText).sort().join() === b.specs.map(specText).sort().join() && !a.twice && !b.twice;
+export const sameBase = (a: BaseEntry, b: BaseEntry): boolean => near(a.t, b.t) && near(a.b, b.b) && near(a.l, b.l) && near(a.dia, b.dia) && near(a.long, b.long) && a.cast === b.cast && cageKey(a) === cageKey(b) && a.specs.map(specText).sort().join() === b.specs.map(specText).sort().join() && !a.twice && !b.twice;
+
+const cageKey = (e: BaseEntry): string => (typeof e.cage === 'string' ? `? ${e.cage}` : e.cage ? cageText(e.cage) : '');
+/** 말뚝의 배근을 적는다. 주근과 띠철근은 다른 칸에 적혀도 한 철근망이다. 같은 것을 두 번 다르게 적었으면 읽지 않는다 */
+function caged(to: readonly BaseEntry[], got: Cage | 'unread', text: string): void {
+  for (const e of to) {
+    const had = e.cage;
+    if (typeof had === 'string') continue;
+    const twice = got !== 'unread' && had && ((had.main && got.main) || (had.tie && got.tie)) && cageText({ ...had, ...got }) !== cageText({ ...got, ...had });
+    e.cage = got === 'unread' || twice ? text.replace(/\n/g, ' ') : { ...had, ...got };
+  }
+}
 
 type Num = { v: number; mm: boolean };
 interface Dims {

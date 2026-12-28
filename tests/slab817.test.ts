@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { partsOf } from '../src/app/bill';
 import { type SlabQty as Slabs, SlabQty } from '../src/app/slab';
 import { cfgOf, readTableMark, tableMark } from '../src/edit/slab/mark';
-import { axesOf, barsIn, familyOf, markKey, numbersIn, pileIn, planBase, roundIn, saysOf } from '../src/edit/slab/words';
+import { axesOf, barsIn, cageIn, cageText, familyOf, markKey, numbersIn, pileIn, planBase, roundIn, saysOf } from '../src/edit/slab/words';
 import { PlanDoc, planApp } from './plansheet';
 
 /** 글은 칸의 가운데. 「|2」로 끝나면 두 칸을 합친 것 */
@@ -95,7 +95,17 @@ describe('둥근 기초와 말뚝(819차)', () => {
     const { st, app } = planApp(d);
     Object.assign(app, { ensureScene: async () => {} });
     const parts = await partsOf(app, st, 0);
-    expect(parts.find((p) => p.src === 'slab')!.takes.map((t) => [t.name, t.spec, t.unit, t.qty])).toEqual([['말뚝', '\u03c6500\u00d780 L=15000', 'm', 15], ['말뚝', '\u03c61000 L=18000', 'm', 18], ['콘크리트', '말뚝', 'm³', 14.137], ['말뚝', '\u03c6800', 'm', null], ['콘크리트', '말뚝', 'm³', null]]);
+    expect(parts.find((p) => p.src === 'slab')!.takes.map((t) => [t.name, t.spec, t.unit, t.qty])).toEqual([['말뚝', '\u03c6500\u00d780 L=15000', 'm', 15], ['말뚝', '\u03c61000 L=18000', 'm', 18], ['콘크리트', '말뚝', 'm³', 14.137], ['철근', '?', 'kg', null], ['말뚝', '\u03c6800', 'm', null], ['콘크리트', '말뚝', 'm³', null], ['철근', '?', 'kg', null]]);
+  });
+  it('말뚝의 철근: 주근은 정착까지, 띠철근과 나선은 두 피복 사이를 감는다. 길이나 한쪽 배근이 없으면 까닭과 함께 비운다(821차)', () => {
+    const said = (t: string, ...heads: string[]): string | null => ((c) => (c && c !== 'unread' ? cageText(c) : c))(cageIn(t, heads));
+    expect([said('16-HD25', '주근'), said('D13@150', '나선철근'), said('주근 8-D22+4-D19 / HOOP D10@200'), said('MAIN 8-D22\nSPIRAL D10@100', '배근'), said('16-D25 (상부 10m)'), said('8-D19', '두부보강'), said('D13@200', '띠철근/나선'), said('PHC-A \u00d8500x80t'), said('D600'), said('@2000')]).toEqual(['16-HD25', 'D13@150 S', '8-D22 4-D19 D10@200', '8-D22 D10@100 S', 'unread', 'unread', 'unread', null, null, null]);
+    // 두께의 칸이 없는 표
+    const table = [['부호', '말뚝 지름', '길이', '주근', '띠철근', '비고'], ['P1', '\u00d81000', '18000', '12-D25', 'D13@200', '현장타설'], ['P2', '\u00d8800', '12000', '10-D22', 'SPIRAL D10@150', '현장타설'], ['P3', '\u00d8600', '', '8-D19', 'D10@200', '현장타설'], ['P4', '\u00d8500', '15000', '8-D19', '', 'PHC'], ['P5', '\u00d8400', '9000', '8-D19', '', '현장타설']];
+    const q = plan(table, (d) => table.slice(1).forEach(([name, dia], i) => (disc(d, '말뚝', [5000 * i, 0, Number(dia!.slice(1)) / 2]), mark(d, [name!, 5000 * i + 100, 700]))));
+    // P1: 18.92 m를 한 번 이은 20.17 m 열둘, 2.8989 m 띠철근 91. P2: 13.9 m 열, 165.18 m를 열네 번 이은 172.18 m 한 가닥
+    expect(q.rows.map((r) => [r.name, r.kg === null ? r.why : Math.round(r.kg)])).toEqual([['P1', Math.round(12 * 20.17 * 3.98 + 91 * 2.89894 * 0.995)], ['P2', Math.round(139 * 3.04 + 172.178 * 0.56)], ['P3', 'long'], ['P4', 'made'], ['P5', 'half']]);
+    expect(q.csv((w) => w).rows.filter((r) => /주근|띠철근|나선/.test(r[1]!)).map((r) => [r[0], r[1], r[3], r[4]])).toEqual([['P1', '주근 D25', '12', '18920'], ['P1', '띠철근 D13', '91', '2899'], ['P2', '주근 D22', '10', '12800'], ['P2', '나선철근 D10', '1', '165178']]);
   });
   it('말뚝의 일람표가 없으면 P1은 다른 것의 부호다', () => {
     expect(why(plan(FOOT, (d) => (d.layer('기초'), d.rect([0, 0, 2000, 2000]), mark(d, ['F1', 300, 300], ['P1', 300, 900]))))).toEqual([]);
