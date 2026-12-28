@@ -480,7 +480,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
   /** 파일마다 꼴 수(0 뺌) */
   const per = (re: RegExp) => Object.fromEntries(SRC.map(([f, t]) => [f, [...t.matchAll(re)].length] as const).filter(([, n]) => n > 0));
 
-  it('src 머리글 요소(h1 1·h2 17·h3 8·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 20·h3 8·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판·785차 비교의 바뀐 것 목록 판·802차 평면 치수 판·803차 점 번호 판·804차 배관 · 배선 수량 판·805차 지반 판·808차 기호 세기 판·810차 주차 구획 판·811차 계단 판·812차 관로 판·813차 철근 판의 제목 하나씩, 809차 부호와 일람표의 세 목록)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
+  it('src 머리글 요소(h1 1·h2 18·h3 8·h4 27 — index.html h1 1·h2 3과 합쳐 h1 2·h2 21·h3 8·h4 27; 777차 방 면적표 판과 783차 도면층 물량표 판·785차 비교의 바뀐 것 목록 판·802차 평면 치수 판·803차 점 번호 판·804차 배관 · 배선 수량 판·805차 지반 판·808차 기호 세기 판·810차 주차 구획 판·811차 계단 판·812차 관로 판·813차 철근 판의 제목 하나씩, 809차 부호와 일람표의 세 목록)·role heading 2(454차 창 제목 둘)·aria-level 6(나무 줄 넷 + 창 제목 둘)', () => {
     const levels = Object.fromEntries(
       SRC.map(([f, t]) => {
         const n = [1, 2, 3, 4, 5, 6].map((l) => [l, t.split(`h('h${l}'`).length - 1] as const).filter(([, c]) => c > 0);
@@ -508,6 +508,7 @@ describe('454차 보이는 머리글 — 소스 표', () => {
       'src/app/frame-ui.ts': 'h2 1',
       'src/app/wallqty-ui.ts': 'h2 1',
       'src/app/slab-ui.ts': 'h2 1',
+      'src/app/bill-ui.ts': 'h2 1',
       'src/app/checkcross-ui.ts': 'h3 3',
       'src/app/terrain-ui.ts': 'h2 1',
       'src/app/roompanel.ts': 'h2 1',

@@ -43,6 +43,8 @@ export interface CellRead {
   bare: { at: Vec2; area: number }[];
   /** 뚫린 데 */
   opens: { at: Vec2; area: number }[];
+  /** 두께를 아는 칸이 아닌 넓은 면들의 고리: 뚫린 데(open)와, 부호가 없거나 두께를 모르는 칸(818차) */
+  others: { open: boolean; loops: Vec2[][] }[];
 }
 export interface CellIn {
   /** 고른 도면층의 선 */
@@ -143,7 +145,7 @@ function clearOf(f: Face): number {
 }
 
 export function readCells(ink: CellIn): CellRead {
-  const out: CellRead = { cells: [], bad: [], bare: [], opens: [] };
+  const out: CellRead = { cells: [], bad: [], bare: [], opens: [], others: [] };
   const crosses = crossesOf(ink.all);
   const first = ink.lines[0]?.a ?? crosses[0]?.c;
   if (!first) {
@@ -268,6 +270,7 @@ export function readCells(ink: CellIn): CellRead {
   for (const [k, i] of place)
     out.cells[i]!.loops = faces[k]!.loops.map((l) => l.walk.map((h, n): Rim => ((m) => ({ a: back({ x: l.xs[n]!, y: l.ys[n]! }), b: back({ x: l.xs[m]!, y: l.ys[m]! }), to: beyond(face[h ^ 1]!) }))((n + 1) % l.walk.length)));
   faces.forEach((f, k) => {
+    if (k && !place.has(k) && f.loops.length && (kind.get(k) === 'open' || own.has(k) || (!kind.has(k) && !isBand(k) && f.area >= LEAST))) out.others.push({ open: kind.get(k) === 'open', loops: f.loops.map((l) => l.xs.map((x, i) => back({ x, y: l.ys[i]! }))) });
     if (!k || own.has(k)) return;
     if (kind.get(k) === 'open') out.opens.push({ at: back(f.at), area: f.area });
     else if (!kind.has(k) && !isBand(k) && f.area >= LEAST) out.bare.push({ at: back(f.at), area: f.area });

@@ -70,6 +70,8 @@ export interface Side {
   met: { i: number; long: number; from: number; to: number }[];
   /** 보가 닿은 데를 뺀 나머지에서 슬래브가 닿는 길이 */
   slab: number;
+  /** 그 나머지의 토막마다(818차 — slab/tops.ts) */
+  spans: { from: number; to: number; slab: boolean }[];
 }
 export interface Column {
   sign: number;
@@ -86,6 +88,8 @@ export interface Column {
   met: { i: number; long: number }[];
   /** 보가 닿은 데를 뺀 둘레에서 슬래브가 닿는 길이 */
   slab: number;
+  /** 그 둘레의 토막마다(818차) */
+  faces: { a: Vec2; b: Vec2; slab: boolean }[];
   on: string[];
 }
 export interface PlanRead {
@@ -241,7 +245,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       continue;
     }
     const [b, d] = spanOf(ring);
-    out.columns.push({ sign: had.sign.id, name: had.sign.name, ring: ring.pts, c, round: ring.round, b, d, area: areaOf(ring.pts), girth: girthOf(ring.pts), met: [], slab: 0, on: ring.on });
+    out.columns.push({ sign: had.sign.id, name: had.sign.name, ring: ring.pts, c, round: ring.round, b, d, area: areaOf(ring.pts), girth: girthOf(ring.pts), met: [], slab: 0, faces: [], on: ring.on });
   }
   // --- 보의 두 줄 -------------------------------------------------------------------------
   const grid = new Grid<number>(2000);
@@ -400,7 +404,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       }
       // 부호가 없는 것은 두 변이 다 이어진 것만: 축선이나 기둥의 변과 짝지은 것은 보가 아니다
       if (!g.name && a.runs.some((r) => !mostly(r, ends[0].s, ends[1].s))) continue;
-      const side = (): Side => ({ long: 0, met: [], slab: 0 });
+      const side = (): Side => ({ long: 0, met: [], slab: 0, spans: [] });
       made.push({ sign: g.id, name: g.name, o: a.o, u: a.u, b: a.b, d: g.d, ends, clear: ends[1].s - ends[0].s, area: areaBetween(ends[0], ends[1], a.b), axis: 0, sides: [side(), side()], on: a.on });
     }
     // 부호 없이 이어진 칸
@@ -527,7 +531,11 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       const t = (k ? 1 : -1) * (beam.b / 2);
       const [s0, s1] = [edgeAt(beam.ends[0], t), edgeAt(beam.ends[1], t)];
       side.long = Math.max(0, s1 - s0);
-      for (const [x, y] of without([s0, s1], joined(side.met.map((m): [number, number] => [m.from, m.to]), 0))) if (slab(at(beam.o, beam.u, (x + y) / 2, t + Math.sign(t) * IN), me)) side.slab += y - x;
+      for (const [x, y] of without([s0, s1], joined(side.met.map((m): [number, number] => [m.from, m.to]), 0))) {
+        const has = slab(at(beam.o, beam.u, (x + y) / 2, t + Math.sign(t) * IN), me);
+        side.spans.push({ from: x, to: y, slab: has });
+        if (has) side.slab += y - x;
+      }
     }),
   );
   const place = posts.map((p) => out.columns.findIndex((c) => c.ring === p.ring.pts));
@@ -557,8 +565,10 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
           const v2 = sub(m, x.b.o);
           const side = cross(x.b.u, v2);
           const spot = dot(outer, x.b.u) * x.way > 0.5 ? at(x.b.o, x.b.u, dot(x.b.u, v2) + x.way * IN, Math.sign(side) * (x.b.b / 2 + IN)) : { x: m.x + outer.x * IN, y: m.y + outer.y * IN };
-          if (slab(spot, x.i)) c.slab += l;
-        }
+          const has = slab(spot, x.i);
+          c.faces.push({ a: at(p, v, cuts[k - 1]!), b: at(p, v, cuts[k]!), slab: has });
+          if (has) c.slab += l;
+        } else c.faces.push({ a: at(p, v, cuts[k - 1]!), b: at(p, v, cuts[k]!), slab: false });
       }
     });
   });

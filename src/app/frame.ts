@@ -10,7 +10,9 @@ import { type Rect, SheetInk, type Word } from '../edit/batch/titleplane';
 import type { ExtractResult } from '../edit/extract';
 import { type FrameRow, type SideHow, rowsOf } from '../edit/frame/calc';
 import { type FrameCfg, cfgOf, readTableMark, tableMark } from '../edit/frame/mark';
-import { type Bad, type Line, type PlanRead, type Ring, type Sign, areaOf, boxesOf, readPlan } from '../edit/frame/plan';
+import { type Bad, type Beam, type Line, type PlanRead, type Ring, type Sign, areaOf, boxesOf, readPlan } from '../edit/frame/plan';
+import type { CellRead } from '../edit/slab/cells';
+import { type Tops, topsOf } from '../edit/slab/tops';
 import { type Entry, type Schedule, readSchedules } from '../edit/frame/schedule';
 import { type Kind, planMark, sameSize, sizeOf, sizeText } from '../edit/frame/words';
 import { dimMeasurementOf } from '../edit/geom/dimmeasure';
@@ -53,6 +55,14 @@ interface Seen {
   sign: Sign;
 }
 
+/** 칸마다의 두께를 읽은 슬래브 물량(slab.ts가 채운다). 서로 부르는 두 모듈이라 여기서는 이름으로만 안다. sig = 읽은 칸들의 자 */
+export interface SlabCells {
+  sig: string;
+  read: CellRead | null;
+  thick: (cell: number) => number;
+}
+export const slabSource: { of: ((app: App, st: DocState) => SlabCells) | null; peek: ((st: DocState) => string | null) | null } = { of: null, peek: null };
+
 export class FrameQty {
   cfg: FrameCfg;
   mm: number | null = null;
@@ -66,6 +76,11 @@ export class FrameQty {
   seen: Seen[] = [];
   /** 일람표가 든 다른 열린 도면. null이면 이 도면 */
   from: DocState | null = null;
+  /** 칸마다의 두께로 셈할 때: 보와 기둥마다 닿은 칸들과, 읽은 두께들(mm)과 칸의 수 */
+  tops: Tops | null = null;
+  bays: { n: number; t: number[] } = { n: 0, t: [] };
+  private slabSig = '';
+  private busy = false;
   private gen = -1;
   private fromGen = -1;
   private table: string | null = null;
@@ -86,7 +101,20 @@ export class FrameQty {
     return undefined;
   }
   get late(): boolean {
+    return this.old || this.thin;
+  }
+  private get old(): boolean {
     return this.gen !== this.st.gen || (!!this.from && this.fromGen !== this.from.gen);
+  }
+  /** 셈한 뒤에 슬래브의 칸이나 두께가 달라졌다 */
+  private get thin(): boolean {
+    return this.cfg.per && !!slabSource.peek && this.slabSig !== slabSource.peek(this.st);
+  }
+  /** 달라진 것만큼만 다시 센다. 슬래브 물량이 칸을 읽으며 부를 때는 읽은 평면을 그대로 준다 */
+  refresh(): void {
+    if (this.busy) return;
+    if (this.old) this.load();
+    else if (this.thin) this.count();
   }
   get k(): number {
     return this.mm ?? 1;
@@ -187,16 +215,34 @@ export class FrameQty {
     if (list.some((e) => !same(e, list[0]!))) return list.some((e) => e.floors) && floor === null ? 'floor' : 'twice';
     return list[0]!.twice ? 'twice' : list[0]!;
   }
+  /** 이 보의 슬래브가 닿는 옆: 사람이 정한 것이 먼저다 */
+  sideOf(b: Beam): SideHow {
+    return this.cfg.own[this.seen[b.sign]?.h ?? ''] ?? this.cfg.sides;
+  }
   private count(): void {
     const { plan, cfg } = this;
     if (!plan) return;
+    this.tops = null;
+    this.bays = { n: 0, t: [] };
+    if (cfg.per && slabSource.of) {
+      this.busy = true;
+      try {
+        const slab = slabSource.of(this.app, this.st);
+        this.slabSig = slab.sig;
+        const n = slab.read?.cells.length ?? 0;
+        this.bays = { n, t: [...new Set(Array.from({ length: n }, (_, i) => slab.thick(i)))].sort((a, b) => a - b) };
+        this.tops = topsOf(plan, slab.read ?? { cells: [], bad: [], bare: [], opens: [], others: [] }, slab.thick, cfg.slab, (b) => this.sideOf(b));
+      } finally {
+        this.busy = false;
+      }
+    }
     const known = (name: string): Entry | null => {
       const e = this.entry(name);
       if (typeof e !== 'string') return e;
       const size = this.wrote.get(name);
       return size ? { name, kind: 'dia' in size ? 'column' : 'beam', floors: null, size, top: {}, bottom: {}, main: {}, web: {}, tie: {}, unread: [], twice: false, box: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, on: new Set() } : null;
     };
-    this.rows = rowsOf(plan, known, cfg, (sign) => cfg.own[this.seen[sign]?.h ?? '']).sort((a, b) => (a.kind === b.kind ? nameOrder(a.name, b.name) : a.kind === 'beam' ? -1 : 1));
+    this.rows = rowsOf(plan, known, cfg, (sign) => cfg.own[this.seen[sign]?.h ?? ''], this.tops).sort((a, b) => (a.kind === b.kind ? nameOrder(a.name, b.name) : a.kind === 'beam' ? -1 : 1));
   }
   /** 줄의 객체들: 부호 글과 보의 두 줄이나 기둥의 꼴 */
   handles(r: FrameRow): string[] {
@@ -335,7 +381,7 @@ const sets = new WeakMap<DocState, FrameQty>();
 export function frameOf(app: App, st: DocState): FrameQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new FrameQty(app, st)));
-  if (s.late) s.load();
+  s.refresh();
   return s;
 }
 lateLists.add(async (app, st): Promise<LateThing[]> => {

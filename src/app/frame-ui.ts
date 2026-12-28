@@ -15,7 +15,7 @@ import { fixed } from '../edit/points/frame';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
-import { type FrameQty, type FrameRow, WHY, type Why, frameOf, topOf } from './frame';
+import { type FrameQty, type FrameRow, WHY, type Why, frameOf, slabSource, topOf } from './frame';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { RUN_STYLE } from './runqty-ui';
@@ -57,6 +57,12 @@ export async function frameQty(app: App, ctx: CommandContext, arg?: string): Pro
   await app.ensureScene(st, MODEL_SPACE);
   if (app.active !== st || ctx.signal?.aborted) return;
   const set = frameOf(app, st);
+  // 칸마다의 두께는 기초 · 슬래브 물량이 읽는다
+  if (set.cfg.per && !slabSource.of) {
+    await import('./slab');
+    if (app.active !== st || ctx.signal?.aborted) return;
+    set.refresh();
+  }
   if (!what) return panel.show(set);
   // 도면에서 고르거나 찍는 동안에는 작은 화면에서 판을 접는다
   panel.asking(true);
@@ -235,6 +241,8 @@ class FramePanel {
       ...(this.old ? [p(uiText('넣은 표가 지금의 평면이나 일람표와 다릅니다.'), 'bad')] : []),
       schedule.list.length ? p(uiFill('일람표에서 부호 {0}개를 읽었습니다.', String(new Set(schedule.list.map((e) => e.name)).size)), 'dim') : p(uiText('보나 기둥의 일람표를 찾지 못했습니다. 부호와 단면을 적은 칸이 있는 표가 다른 도면에 있으면, 그 도면을 열고 「셀 것」에서 고르십시오.'), 'bad'),
       ...(set.rows.length ? [p(uiFill('콘크리트 {0} m³ · 거푸집 {1} m² · 철근 {2} kg', fixed(t.concrete, 2), fixed(t.form, 2), fixed(t.kg, 2)))] : schedule.list.length ? [p(uiText('일람표의 부호를 평면에서 찾지 못했습니다.'), 'bad')] : []),
+      ...(set.cfg.per && set.rows.length ? [set.bays.n ? p(uiFill('슬래브의 칸 {0}개에서 두께를 읽었습니다: {1} mm', String(set.bays.n), set.bays.t.map((t) => fixed(t, 0)).join(' · ')), 'dim') : p(uiText('두께를 아는 슬래브의 칸을 찾지 못해 넣은 두께로 셈했습니다. 「기초 · 슬래브 물량」에서 칸과 일람표를 확인하십시오.'), 'bad')] : []),
+      ...(set.bays.n && set.tops?.guessed.length ? [spots(uiText('두께를 모르는 칸에 닿아 넣은 두께로 셈한 보의 옆'), dots(set.tops.guessed))] : []),
       ...(faults.length ? [p(uiText('세지 않은 부호는 합계에 없습니다. 누르면 그 자리로 갑니다.'), 'dim')] : []),
       ...by,
       ...(unread.length ? [p(`${uiText('배근을 읽지 못해 철근을 셈하지 않은 부호')} ${unread.map((r) => ((u) => (u ? `${r.name}(${u})` : r.name))(r.entry.unread[0])).join(', ')}`, 'bad')] : []),
@@ -287,7 +295,8 @@ class FramePanel {
         h('div', { class: 'rq-row' }, this.button('셀 평면 두르기', () => void this.app.run('FRAMEQTY', 'AREA')), ...(cfg.area ? [this.button('모두 세기', () => this.to({ area: null }))] : []))),
       box(1, true, '층고와 슬래브',
         num(['tall', '층고(mm)', 500, 50000]),
-        num(['slab', '슬래브 두께(mm)', 0, 2000]),
+        this.field('슬래브의 두께', this.select([['one', '하나로 넣기'], ['bay', '슬래브 평면에서 칸마다']], cfg.per ? 'bay' : 'one', (v) => void (v === 'bay' ? import('./slab') : Promise.resolve()).then(() => this.set === set && this.to({ per: v === 'bay' })))),
+        num(['slab', cfg.per ? '두께를 모르는 칸의 두께(mm)' : '슬래브 두께(mm)', 0, 2000]),
         this.field('슬래브와 겹치는 두께', this.select([['beam', '보와 기둥이 가짐'], ['slab', '슬래브가 가짐']], cfg.first, (v) => this.to({ first: v as FrameCfg['first'] }))),
         this.field('슬래브가 닿는 보의 옆', this.select(Object.entries(SIDES), cfg.sides, (v) => this.to({ sides: v as SideHow }))),
         num(['times', '같은 층의 수', 1, 200], true)),
@@ -390,6 +399,7 @@ const HOW = [
   '기둥은 층고를 모두, 보는 받치는 것의 겉에서 겉까지 셉니다. 만나는 데는 한 번만 셉니다.',
   '거푸집은 보의 밑과 두 옆에서 슬래브와 다른 보가 닿는 데를, 기둥의 둘레에서 보와 슬래브가 닿는 데를 뺀 것입니다. 벽이 붙은 데는 빼지 않습니다.',
   '슬래브가 닿는 옆은 네 쪽이 보나 기둥이나 벽으로 막힌 칸으로 짐작합니다. 계단실처럼 뚫린 칸은 줄을 눌러 보마다 고치십시오.',
+  '슬래브의 두께를 칸마다 읽으면 보의 옆과 기둥의 둘레에서 거기 닿은 칸의 두께를 뺍니다. 뚫린 데와 바깥에 닿은 데는 빼지 않습니다. 보와 겹친 두께는 보의 양옆 칸이 반씩 갖습니다.',
   '늑근의 길이는 바깥에서 바깥까지의 둘레에 갈고리 둘을 더한 것이고, 구부리며 늘어나는 만큼은 빼지 않습니다.',
   '배근이 구조에 맞는지, 정착과 이음이 기준에 맞는지는 보지 않습니다.',
 ];

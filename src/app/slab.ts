@@ -11,7 +11,7 @@ import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { isBasisMark } from '../edit/basis/mark';
 import { SheetInk } from '../edit/batch/titleplane';
 import type { ExtractResult } from '../edit/extract';
-import { beamForm, columnForm } from '../edit/frame/calc';
+import { type Form, beamForm, columnForm } from '../edit/frame/calc';
 import { type Bad, type Line, type PlanRead, type Ring, type Sign, areaOf, boxesOf, readPlan, within } from '../edit/frame/plan';
 import { isWallName } from '../edit/hatch/doorways';
 import { type Bend, axesOf, isAxisName } from '../edit/plandim/axes';
@@ -35,7 +35,7 @@ import { type LateThing, lateLists } from './drawnlate';
 import { sheetWord } from './drawntext';
 import type { Rect } from './endless';
 import { fileGet, filePut } from './filekeep';
-import { type FrameQty, frameOf } from './frame';
+import { type FrameQty, type SlabCells, frameOf, slabSource } from './frame';
 import { uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
@@ -120,6 +120,9 @@ export class SlabQty {
   private gen = -1;
   private fromGen = -1;
   private by = '';
+  /** 읽은 칸들의 자: 보 · 기둥 물량이 칸마다의 두께로 셈할 때 달라졌는지 안다(818차) */
+  private sig = '';
+  private busy = false;
   private table: string | null = null;
 
   constructor(
@@ -161,10 +164,32 @@ export class SlabQty {
   }
 
   /** 보 · 기둥 물량에서 바꾸면 여기의 답도 달라지는 것 */
-  private frameBy = (): string => ((f) => [f.cfg.first, f.cfg.slab, f.cfg.times, f.rows.length, f.tabled].join())(this.frame);
+  private frameBy = (): string => ((f) => [f.cfg.first, f.cfg.slab, f.cfg.per, f.cfg.times, f.rows.length, f.tabled, ...f.rows.flatMap((r) => [r.name, r.concrete, r.form])].join())(this.frame);
+
+  /** 칸과 칸마다의 두께(818차) */
+  get cells(): SlabCells {
+    const { slabs } = this;
+    return { sig: this.sig, read: slabs, thick: (i) => this.thick(slabs!.cells[i]!.name) };
+  }
+  private thick(name: string): number {
+    return ((e) => (typeof e === 'string' ? null : e.t))(this.entry(name)) ?? this.wrote.get(name) ?? 0;
+  }
+  /** 달라졌으면 다시 센다. 보 · 기둥 물량이 셈하며 부를 때는 읽은 것을 그대로 준다 */
+  refresh(): void {
+    if (!this.busy && this.late) this.load();
+  }
 
   /** 도면을 읽고 센다. 모형의 그림이 없으면 거짓 */
   load(): boolean {
+    this.busy = true;
+    readers.set(this.st, this);
+    try {
+      return this.read();
+    } finally {
+      this.busy = false;
+    }
+  }
+  private read(): boolean {
     const { app, st, cfg } = this;
     const { doc } = st;
     const picker = app.pickerFor(st, MODEL_SPACE);
@@ -260,6 +285,7 @@ export class SlabQty {
     const matOn = guess((l) => isFoot(l.key), (l) => !isCol(l.key) && !isWall(l.key) && !isBeam(l.key));
     this.slabs = slabMarks.length ? cells(slabMarks, slabOn, false) : null;
     this.mats = matMarks.length ? cells(matMarks, matOn, true) : null;
+    this.sig = JSON.stringify(this.slabs && [this.slabs.cells.map((c) => [c.name, this.thick(c.name), Math.round(c.area), Math.round(c.at.x), Math.round(c.at.y)]), this.slabs.others.map((o) => [o.open, o.loops.flat().map((p) => [Math.round(p.x), Math.round(p.y)])])]);
     for (const l of this.layers) l.wall = (!!slabMarks.length && slabOn.has(l.key)) || (!!matMarks.length && matOn.has(l.key));
     // 이미 까닭을 말한 부호는 다시 말하지 않는다
     for (const r of [this.slabs, this.mats]) for (const b of r?.bad ?? []) if (!this.faults.some((f) => f.h === this.seen[b.sign]!.h && f.at === this.seen[b.sign]!.at)) this.fault(b.sign, b.why);
@@ -285,7 +311,7 @@ export class SlabQty {
     const { cfg, plan, slabs, mats, k } = this;
     this.by = this.frameBy();
     const known = (name: string): BaseEntry | null => ((e) => (typeof e === 'string' ? null : e))(this.entry(name));
-    const thick = (name: string): number => known(name)?.t ?? this.wrote.get(name) ?? 0;
+    const thick = (name: string): number => this.thick(name);
     const from = (r: readonly Vec2[]): Vec2[] => r.map((p) => ({ x: p.x / k, y: p.y / k }));
     const rows = new Map<string, BaseRow>();
     const row = (kind: RowKind, name: string, size: string, entry: BaseEntry | null): BaseRow => {
@@ -330,12 +356,16 @@ export class SlabQty {
     const { frame } = this;
     if (slabs?.cells.length && frame.cfg.first === 'slab' && frame.rows.length && frame.plan) {
       const [o, whole, p] = [frame.cfg, { ...frame.cfg, first: 'beam' as const }, frame.plan];
-      const beams = [...new Set(frame.rows.flatMap((r) => r.beams))].map((i) => p.beams[i]!);
-      const cols = [...new Set(frame.rows.flatMap((r) => r.columns))].map((i) => p.columns[i]!);
-      const parts = [...beams.map((b) => [beamForm(b, p.beams, whole), beamForm(b, p.beams, o)] as const), ...cols.map((c) => [columnForm(c, p.beams, whole), columnForm(c, p.beams, o)] as const)];
+      const [bi, ci] = [[...new Set(frame.rows.flatMap((r) => r.beams))], [...new Set(frame.rows.flatMap((r) => r.columns))]];
+      const [beams, cols] = [bi.map((i) => p.beams[i]!), ci.map((i) => p.columns[i]!)];
+      const { tops } = frame;
+      // 보마다 사람이 정한 옆(own)도 함께: 빼먹으면 슬래브가 닿지 않는 옆의 거푸집이 두 표 어디에도 없다
+      const parts = [...bi.map((i) => ((b) => [whole, o].map((x) => beamForm(b, p.beams, x, frame.sideOf(b), tops?.beams[i])))(p.beams[i]!)), ...ci.map((i) => [whole, o].map((x) => columnForm(p.columns[i]!, p.beams, x, tops?.columns[i])))] as [Form, Form][];
+      const lids = [...(tops?.beams.flatMap((l, i) => (bi.includes(i) ? l.flat() : [])) ?? []), ...(tops?.columns.flatMap((l, i) => (ci.includes(i) ? l : [])) ?? [])].flatMap((x) => (x.t > 0 ? [x.t] : []));
+      const span = tops ? [...new Set(lids.reduce<[number, number]>((m, t) => [Math.min(m[0], t), Math.max(m[1], t)], [Infinity, 0]))].filter(Number.isFinite) : [o.slab];
       const rings = [...beams.map((b) => from(bandOf(b))), ...cols.map((c) => from(c.ring))];
-      const [area, concrete, form] = [[...beams, ...cols].reduce((n, x) => n + x.area, 0) / 1e6, parts.reduce((n, [a, b]) => n + a.concrete - b.concrete, 0), parts.reduce((n, [a, b]) => n + a.form - b.form, 0)];
-      list.push({ key: 'over', kind: 'over', name: '', t: o.slab, size: num(o.slab), n: rings.length, area: round(area * o.times, 1000), concrete: round(concrete * o.times, 1000), form: round(form * o.times, 100), dark: 0, kg: 0, steel: [], runs: [], items: [{ rings, h: '', area }], entry: null });
+      const [area, concrete, form] = [parts.reduce((n, [a]) => n + a.lid, 0), parts.reduce((n, [a, b]) => n + a.concrete - b.concrete, 0), parts.reduce((n, [a, b]) => n + a.form - b.form, 0)];
+      list.push({ key: 'over', kind: 'over', name: '', t: span.at(-1) ?? 0, size: span.map(num).join(' ~ '), n: rings.length, area: round(area * o.times, 1000), concrete: round(concrete * o.times, 1000), form: round(form * o.times, 100), dark: 0, kg: 0, steel: [], runs: [], items: [{ rings, h: '', area }], entry: null });
     }
     if (bases.pads.length + bases.strips.length + bases.mats.length)
       for (const [kind, t, d] of [['lean', cfg.lean, cfg.leanOut], ['rubble', cfg.rubble, cfg.rubbleOut]] as const) {
@@ -385,7 +415,7 @@ export class SlabQty {
   get apart(): { slab: number | null; times: boolean } {
     const { frame, slabs, cfg } = this;
     const own = frame.rows.length && slabs ? [...new Set(this.rows.filter((r) => r.kind === 'slab').map((r) => r.t))] : [];
-    return { slab: own.length && own.some((t) => Math.abs(t - frame.cfg.slab) > 0.5) ? (own.length === 1 ? own[0]! : NaN) : null, times: own.length > 0 && frame.cfg.times !== cfg.times };
+    return { slab: !frame.cfg.per && own.length && own.some((t) => Math.abs(t - frame.cfg.slab) > 0.5) ? (own.length === 1 ? own[0]! : NaN) : null, times: own.length > 0 && frame.cfg.times !== cfg.times };
   }
   sheet(word: (ko: string) => string): string[][] {
     const f = this.frame.tabled ? this.floor() : null;
@@ -562,12 +592,16 @@ export const WHY: Record<Why, string> = {
 const TABLE_WORDS = ['기초 · 슬래브 물량표', '부호', '크기(mm)', '개수', '넓이(m²)', '콘크리트(m³)', '거푸집(m²)', '철근(kg)', '합계', '버림콘크리트와 잡석 제외', '? 제외', '철근', '도면', '세지 않은 부호', '보 · 기둥', '한 층의 합', ...Object.values(KINDS)];
 
 const sets = new WeakMap<DocState, SlabQty>();
+/** 그 도면의 칸을 마지막으로 읽은 것: 보 · 기둥 물량이 칸마다의 두께를 여기서 얻는다 */
+const readers = new WeakMap<DocState, SlabQty>();
 export function slabOf(app: App, st: DocState): SlabQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new SlabQty(app, st)));
-  if (s.late) s.load();
+  s.refresh();
   return s;
 }
+slabSource.of = (app, st) => ((s) => (s.refresh(), s.cells))(readers.get(st) ?? slabOf(app, st));
+slabSource.peek = (st) => readers.get(st)?.cells.sig ?? null;
 lateLists.add(async (app, st): Promise<LateThing[]> => {
   const s = sets.get(st);
   if (!s?.tabled) return [];

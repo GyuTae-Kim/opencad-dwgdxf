@@ -187,7 +187,7 @@ const WORDS: Record<string, Word> = {
   명령행: { ko: /명령행/, has: { en: /command[- ]line/i, de: /befehlszeile/i, ja: /コマンド ?ライン/, 'zh-CN': /命令行/ }, ban: { de: /Kommandozeile/ } },
   재료: {
     ko: /재료/,
-    except: /재료 조건|최소 재료|최대 재료|유연 재료/, // 기하 공차 기호·DWG 클래스 이름(실체 상태·유연 재료)
+    except: /재료 조건|최소 재료|최대 재료|유연 재료|재료비/, // 견적의 재료비(818차)는 렌더 재질이 아니다 · 기하 공차 기호·DWG 클래스 이름(실체 상태·유연 재료)
     has: { en: /material/i, de: /material/i, ja: /マテリアル/, 'zh-CN': /材质/ },
     ban: { 'zh-CN': /材料/ },
   },

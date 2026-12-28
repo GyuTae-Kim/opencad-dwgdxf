@@ -219,6 +219,8 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       'src/app/frame-ui.ts': 1,
       // 816차: 벽 판의 결과
       'src/app/wallqty-ui.ts': 1,
+      // 818차: 물량 내역서 판의 결과
+      'src/app/bill-ui.ts': 1,
       // 817차: 기초 · 슬래브 판의 결과
       'src/app/slab-ui.ts': 1,
       // 805차: 지반 판의 결과

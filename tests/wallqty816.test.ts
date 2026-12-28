@@ -55,6 +55,22 @@ describe('벽 읽기', () => {
       ].map((f) => said(read(f))),
     ).toEqual(['200: 32.800', '200: 5.000', '200: 5.000 | loner 500×500', '200: 5.000 | steps 6 @ 280']);
   });
+  it('벽의 선이 없이 기둥 사이에 보의 두 줄만 그은 줄은 세지 않는다. 기둥 사이에 창이 있으면 벽이다(818차)', () => {
+    const got = (more: (d: PlanDoc) => void): string =>
+      said(
+        read((d) => {
+          box(d, 0, 9000, 5000, 9200);
+          d.layer('기둥');
+          for (const x of [0, 4000, 8000]) box(d, x, 0, x + 600, 600);
+          more(d);
+        }),
+      );
+    const two = (layer: string, y0: number, y1: number) => (d: PlanDoc): void => {
+      d.layer(layer);
+      for (const y of [y0, y1]) for (const x of [600, 4600]) d.line(x, y, x + 3400, y);
+    };
+    expect([got(two('보', 100, 500)), got(two('창', 280, 320))]).toEqual(['200: 5.000', '200: 5.000 | 600: 6.800']);
+  });
   it('켜로 그린 벽은 묻고, 고르면 하나로나 줄 사이마다 센다', () => {
     const cavity = (d: PlanDoc): void => {
       for (const v of [0, 100, 150, 250]) d.line(0, v, 5000, v);

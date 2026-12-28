@@ -48,6 +48,14 @@ it('세고 · 고르고 · 고치고 · 표를 넣고 · 옛것이 되면 말하
   // 이 보만 두 옆에 슬래브: 두 옆에서 150씩 준다
   type('이 보에 슬래브가 닿는 옆', 'both');
   expect(rows()[0]).toContain('| 11.25 |');
+  // 칸마다의 두께(818차): 슬래브의 칸이 없는 평면이면 그렇게 말하고 넣은 두께로 센다
+  type('슬래브의 두께', 'bay');
+  await vi.waitFor(() => expect(panel().textContent).toContain('두께를 아는 슬래브의 칸을 찾지 못해'));
+  type('두께를 모르는 칸의 두께(mm)', '200');
+  expect(rows()[0]).toContain('| 10.50 |');
+  type('두께를 모르는 칸의 두께(mm)', '150');
+  type('슬래브의 두께', 'one');
+  await vi.waitFor(() => expect(panel().textContent).not.toContain('두께를 모르는 칸의 두께'));
   type('같은 층의 수', '3');
   expect(rows()[0]).toMatch(/\| 3 \| 22\.50 \| 6\.30 \| 33\.75 \|/);
   type('층고(mm)', '10');

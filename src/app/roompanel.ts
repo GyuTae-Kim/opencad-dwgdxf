@@ -390,6 +390,8 @@ export class RoomPanel {
     // 물음은 접은 판에서도 보이게 편다
     if (l.offer && l.offer !== this.asked) this.folded = false;
     this.asked = l.offer;
+    // 모르는 자리를 창호표의 부호로 정한 뒤에 보인다
+    if (!wait && l.finish.on) rooms.highs(l);
     const u = rooms.units(l);
     const setting = !this.set.el.hidden;
     this.set.render(l);

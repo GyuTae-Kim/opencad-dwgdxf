@@ -1,0 +1,488 @@
+/**
+ * 물량을 한 장의 내역서로(BILLQTY — 818차): 벽 · 방의 마감 · 보와 기둥 · 기초와 슬래브 · 철근 · 배관과 배선 · 토공의 물량을 저마다의 기능에서 받아 품목마다 모으고, 넣은 할증과 단가로 공종의 소계와 합계를 낸다. 셈은 edit/bill, 판은 bill-ui.ts
+ * 이미 있는 것과 겹치지 않는 데: 물량을 다시 셈하지 않는다. 기능들이 지금의 도면에서 센 줄을 그대로 받는다. AutoCAD에 같은 명령이 없어 모두 정한 것이다
+ *  - 한 자리를 두 번 더하지 않는다: 보와 슬래브가 겹친 데는 두 기능이 이미 하나로 나눴다. 일람표에서 셈한 철근과 배근도에서 센 철근, 벽 물량의 보드와 마감표의 보드는 어느 것을 쓸지 묻고, 고르기 전에는 앞의 것만 더한다
+ *  - 세지 못한 것이 있던 물량은 그 줄에 「≥」와 까닭을 적는다. 단가가 없는 줄은 금액을 비우고 몇 줄인지 말한다
+ *  - 벽 · 배관 · 토공은 그 기능을 연 적이 있는 도면에서만 받는다: 넣은 값이 없으면 짐작이다
+ *  - 도면은 표를 넣을 때만 바뀐다. 고른 것과 쓴 단가는 표에 적어 둔다
+ */
+import { currentLanguage } from '../../site/i18n-core.mjs';
+import { type Entity, MODEL_SPACE, type Vec2 } from '../core/model';
+import type { ExtractResult } from '../edit/extract';
+import { type Bill, type Group, type Item, type Old, type Take, billOf, dec, grouped, unitPrice } from '../edit/bill/calc';
+import { BILL_APP, type BillCfg, cfgOf, pricesOf, readTableMark, tableMark } from '../edit/bill/mark';
+import { type Place, sumStuff } from '../edit/finish/schedule';
+import { fixed } from '../edit/points/frame';
+import type { EditOp } from '../edit/session';
+import type { XCell } from '../edit/util/xlsx';
+import { kindOf } from '../edit/wallqty/calc';
+import type { App, CommandContext } from './app';
+import type { DocState } from './docstate';
+import { type LateThing, lateLists } from './drawnlate';
+import { sheetWord } from './drawntext';
+import { fileGet, filePut } from './filekeep';
+import { frameOf, topOf } from './frame';
+import { uiText } from './i18n-text';
+import { nameOrder } from './nameorder';
+import { prefJson, prefSet } from './prefstore';
+import { rebarOf, spotOf } from './rebar';
+import { askedRooms, openedRooms } from './roomcmd';
+import { finishesIn, roomQty } from './roomstuff-ui';
+import { toM, toM2 } from './rooms';
+import { itemOf, knownRuns, runsOf } from './runqty';
+import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { slabOf } from './slab';
+import { familyOf } from '../edit/slab/words';
+import { knownTerrain, terrainOf } from './terrain';
+import { parseCsv } from './titleset';
+import { knownWalls, wallsOf } from './wallqty';
+
+const KEY = 'opencad.bill.v1';
+/** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
+const BOOK = 'opencad.bill.prices.v1';
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', run: '배관 · 배선 수량', ground: '지반' } as const;
+export type Source = keyof typeof SOURCES;
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', run: 'RUNQTY', ground: 'TERRAIN' };
+export interface Spot {
+  handles: string[];
+  pts: Vec2[];
+}
+/** 한 도면에서 한 기능이 준 것 */
+export interface Part {
+  src: Source;
+  doc: number;
+  takes: Omit<Take, 'doc' | 'src'>[];
+  /** 세지 못한 것의 수 */
+  gaps: number;
+  /** 넣을 수 없는 까닭이나 알릴 것 */
+  notes: string[];
+  /** 보와 슬래브의 겹친 두께를 슬래브가 갖기로 했다: 보에서는 뺐고, 슬래브에서는 그 줄이 있다 */
+  over?: boolean;
+  /** 곱한 같은 층의 수. 그 칸이 없는 기능은 그린 한 층의 것이라 1 */
+  times?: number;
+  /** 필요한 것(마감표)을 찾지 못해 비었다 */
+  blind?: boolean;
+  spot: (row: string) => Spot;
+}
+const PLACE: Record<Place, string> = { floor: '바닥재', base: '걸레받이', wall: '벽', ceiling: '천장' };
+/** 벽 물량이 보드로 세는 것과 같은 재료의 이름 */
+const isBoard = (name: string): boolean => /보드|석고|BOARD|GYP|DRYWALL|ボード|石膏/i.test(name.normalize('NFKC'));
+/** 세지 못한 것이 아닌 까닭들 */
+const FINE = new Set(['apart', 'single', 'steps', 'loner']);
+const NONE: Spot = { handles: [], pts: [] };
+
+/** 한 도면의 물량들. 도면의 그림이 준비된 뒤에 부른다 */
+export async function partsOf(app: App, st: DocState, doc: number): Promise<Part[]> {
+  const out: Part[] = [];
+  // --- 보와 기둥 ------------------------------------------------------------------------
+  const f = frameOf(app, st);
+  const s = slabOf(app, st);
+  if (f.rows.length) {
+    const gaps = f.faults.length + (f.plan?.gaps.length ?? 0) + (f.plan?.bare.length ?? 0);
+    const takes: Part['takes'] = f.rows.flatMap((r): Part['takes'] => {
+      const part = r.kind === 'beam' ? '보' : '기둥';
+      const own = { row: r.key, label: r.name, trade: 'rc' as const, least: gaps > 0 };
+      return [
+        { ...own, name: '콘크리트', spec: part, unit: 'm³' as const, qty: r.concrete },
+        { ...own, name: '거푸집', spec: part, unit: 'm²' as const, qty: r.form },
+        ...(r.kg === null ? [{ ...own, name: '철근', spec: '?', unit: 'kg' as const, qty: null }] : r.steel.map((x) => ({ ...own, name: '철근', spec: x.bar, unit: 'kg' as const, qty: x.kg }))),
+      ];
+    });
+    out.push({
+      src: 'frame', doc, takes, gaps, notes: [], over: f.cfg.first === 'slab', times: f.cfg.times,
+      spot: (row) => ((r) => (r ? { handles: f.handles(r), pts: [...r.beams.flatMap((i) => ((b) => b.ends.map((e) => ({ x: (b.o.x + b.u.x * e.s) / f.k, y: (b.o.y + b.u.y * e.s) / f.k })))(f.plan!.beams[i]!)), ...r.columns.map((i) => ((c) => ({ x: c.x / f.k, y: c.y / f.k }))(f.plan!.columns[i]!.c))] } : NONE))(f.rows.find((x) => x.key === row)),
+    });
+  }
+  // --- 기초와 슬래브 ----------------------------------------------------------------------
+  if (s.rows.length) {
+    // 부호가 없는 칸은 기초의 물량을 모자라게 하지 않는다
+    const foot = s.faults.filter((x) => familyOf(x.name) === 'foot').length + s.lone.length;
+    const bay = s.faults.length + s.bare.length + s.lone.length - foot;
+    const takes: Part['takes'] = s.rows.flatMap((r): Part['takes'] => {
+      const miss = r.kind === 'slab' || r.kind === 'over' ? bay : foot;
+      const own = { row: r.key, miss, label: r.name || uiText(r.kind === 'over' ? '보와 기둥에 겹친 슬래브' : r.kind === 'lean' ? '버림콘크리트' : '잡석'), least: miss > 0 };
+      if (r.kind === 'lean') return [{ ...own, trade: 'rc' as const, name: '버림콘크리트', spec: '', unit: 'm³' as const, qty: r.concrete }];
+      if (r.kind === 'rubble') return [{ ...own, trade: 'earth' as const, name: '잡석', spec: '', unit: 'm³' as const, qty: r.concrete }];
+      const part = r.kind === 'slab' || r.kind === 'over' ? '슬래브' : '기초';
+      return [
+        { ...own, trade: 'rc' as const, name: '콘크리트', spec: part, unit: 'm³' as const, qty: r.concrete },
+        { ...own, trade: 'rc' as const, name: '거푸집', spec: part, unit: 'm²' as const, qty: r.form, least: miss > 0 || r.dark > 0 },
+        ...(r.kg === null ? [{ ...own, trade: 'rc' as const, name: '철근', spec: '?', unit: 'kg' as const, qty: null }] : r.steel.map((x) => ({ ...own, trade: 'rc' as const, name: '철근', spec: x.bar, unit: 'kg' as const, qty: x.kg }))),
+      ];
+    });
+    out.push({ src: 'slab', doc, takes, gaps: foot + bay, notes: [], over: s.rows.some((r) => r.kind === 'over'), ...(s.rows.some((r) => r.kind === 'slab') ? { times: s.cfg.times } : {}), spot: (row) => ((r) => (r ? { handles: r.items.map((x) => x.h).filter((h) => h), pts: r.items.flatMap((x) => x.rings.flat()) } : NONE))(s.rows.find((x) => x.key === row)) });
+  }
+  // --- 배근도의 철근 ----------------------------------------------------------------------
+  const b = rebarOf(app, st);
+  if (b.groups.length) {
+    const takes: Part['takes'] = b.groups.flatMap((g) => {
+      const lines = b.lines(g, (w) => w);
+      const open = lines.some((l) => l.kg === null);
+      const own = { row: g.id, label: g.opts.title || uiText('철근'), trade: 'rc' as const, name: '철근', unit: 'kg' as const };
+      const by = new Map<string, number>();
+      for (const l of lines) if (l.kg !== null) by.set(l.bar, (by.get(l.bar) ?? 0) + Math.round(l.kg * 100));
+      return [...[...by].map(([spec, n]) => ({ ...own, spec, qty: n / 100, least: open })), ...(open && !by.size ? [{ ...own, spec: '?', qty: null }] : [])];
+    });
+    const gaps = b.groups.reduce((n, g) => n + b.lines(g, (w) => w).filter((l) => l.kg === null).length, 0) + b.unread();
+    out.push({ src: 'rebar', doc, takes, gaps, notes: [], spot: (row) => ((l) => ({ handles: l.map((e) => e.handle), pts: l.map(spotOf) }))(b.groups.find((g) => g.id === row)?.bars.flatMap((o) => (o.e ? [o.e as Entity] : [])) ?? []) });
+  }
+  // --- 벽 -------------------------------------------------------------------------------
+  if (knownWalls(st)) {
+    const w = wallsOf(app, st);
+    if (w.rows.length) {
+      const gaps = w.faults.filter((x) => !FINE.has(x.why)).length;
+      // 기둥 사이만 이어진 것처럼 벽은 없고 모르는 자리뿐인 줄: 0을 품목으로 올리지 않고 말한다
+      const empty = w.rows.filter((r) => r.sum.area !== null && r.sum.area < 0.005);
+      const takes: Part['takes'] = w.rows.filter((r) => !empty.includes(r)).flatMap((r): Part['takes'] => {
+        const kind = kindOf(w.cfg.kinds, r.groups[0]!);
+        const label = w.label(r);
+        const [name, spec] = r.name ? [r.name, `${r.t.map((t) => fixed(t, 0)).join(' \u00b7 ')} mm`] : [label, ''];
+        const own = { row: r.key, label, least: gaps > 0 || r.least };
+        if (kind?.how === 'brick' && r.sum.bricks !== null) return [{ ...own, trade: 'masonry' as const, name, spec, named: true, unit: '장' as const, qty: r.sum.bricks, ...(kind.spare ? { had: kind.spare } : {}) }];
+        const { boards, studs } = r.sum;
+        // 겹수를 넣었는데 높이가 없어 장수를 모르는 것도 말없이 빠뜨리지 않는다
+        const plies = !!(kind?.plyA || kind?.plyB) && !!kind.wide && !!kind.high;
+        if (kind?.how === 'board' && (plies || studs))
+          return [
+            ...(plies ? [{ ...own, trade: 'wall' as const, name: '석고보드', spec: '', unit: '장' as const, qty: boards?.area ?? null }] : []),
+            ...(studs ? [{ ...own, trade: 'wall' as const, name: '스터드', spec: '', unit: 'm' as const, qty: studs.run && Math.round(studs.run * 100) / 100 }, { ...own, trade: 'wall' as const, name: '러너', spec: '', unit: 'm' as const, qty: Math.round(studs.track * 100) / 100 }] : []),
+          ];
+        return [{ ...own, trade: kind?.how === 'brick' ? ('masonry' as const) : ('wall' as const), name, spec, named: true, unit: 'm²' as const, qty: r.sum.area && Math.round(r.sum.area * 100) / 100 }];
+      });
+      out.push({ src: 'wall', doc, takes, gaps, times: w.cfg.times, notes: [...(w.rows.some((r) => r.sum.lack.length) ? ['벽이나 문이나 창의 높이를 넣지 않아 넓이를 모르는 벽이 있습니다. 벽 물량에서 넣으십시오.'] : []), ...(empty.length ? ['벽 물량에 문인지 창인지 모르는 자리뿐이라 넓이가 0인 줄이 있어 넣지 않았습니다. 벽 물량에서 정하십시오.'] : [])], spot: (row) => ((r) => (r ? { handles: [], pts: r.groups.flatMap((g) => g.spans.flatMap((x) => x.polys.flat())) } : NONE))(w.rows.find((x) => x.key === row)) });
+    }
+  }
+  // --- 방의 마감 --------------------------------------------------------------------------
+  const opened = openedRooms(app, st);
+  if (opened) {
+    const { rooms, list } = opened;
+    await rooms.fresh(list);
+    // 마감표가 이 도면에 없으면 열린 다른 도면에서 찾는다: 방 면적표의 「마감재마다 더하기」와 같다
+    const table = [st, ...app.docs.filter((d) => d !== st)].map(finishesIn).find((t) => t.length) ?? [];
+    const got = sumStuff(roomQty(rooms, list), table, false);
+    const u = rooms.units(list);
+    const gaps = got.missed.length + got.blank.length;
+    const takes = got.rows.flatMap((r): Part['takes'] => {
+      const flat = r.place === 'base';
+      const v = flat ? toM(r.sum, u) : toM2(r.sum, u);
+      return [{ row: `${r.place}|${r.name}`, label: `${uiText(PLACE[r.place])} ${r.name}`, trade: 'finish', name: r.name, spec: PLACE[r.place], named: true, unit: flat ? 'm' : 'm²', qty: r.rooms.length && v !== null ? Math.round(v * 1000) / 1000 : null, least: gaps > 0 || r.dark.length > 0 || r.loose.length > 0 }];
+    });
+    out.push({ src: 'room', doc, takes, gaps, times: 1, blind: !table.length, notes: table.length ? (list.finish.on ? [] : ['방 면적표에서 마감 물량을 켜지 않아 걸레받이와 벽의 양을 모릅니다.']) : ['마감표를 찾지 못해 방의 마감을 넣지 않았습니다. 마감표가 든 도면을 여십시오.'], spot: (row) => ((r) => ({ handles: [], pts: (r?.rooms ?? []).flatMap((no) => ((x) => (x ? [{ x: x.box.minX, y: x.box.minY }, { x: x.box.maxX, y: x.box.maxY }] : []))(list.rooms[no - 1])) }))(got.rows.find((r) => `${r.place}|${r.name}` === row)) });
+  }
+  // --- 배관과 배선 ------------------------------------------------------------------------
+  if (knownRuns(st)) {
+    const r = runsOf(app, st);
+    if (r.rows.length) {
+      const twin = r.rows.some((x) => x.twin > 0.005);
+      out.push({
+        src: 'run', doc, gaps: 0, times: 1,
+        takes: r.rows.map((x) => {
+          const lone = x.kind === 'fit' || x.kind === 'symbol';
+          return { row: x.key, label: [x.zone, x.sys, itemOf(x, uiText), x.size].filter(Boolean).join(' '), trade: 'pipe', name: [x.sys, itemOf(x, uiText)].filter(Boolean).join(' '), spec: x.size, named: true, unit: lone ? '개' : 'm', qty: lone ? x.sum : Math.round(x.sum * 100) / 100 };
+        }),
+        notes: twin ? ['배관 · 배선 수량에 두 배로 셌을 수 있는 것이 있습니다. 거기서 확인하십시오.'] : [],
+        spot: (row) => ((x) => (x ? { handles: [...x.on].map(topOf), pts: [...x.lines.flatMap((l) => l.pts), ...x.spots] } : NONE))(r.rows.find((x) => x.key === row)),
+      });
+    }
+  }
+  // --- 토공 -----------------------------------------------------------------------------
+  if (knownTerrain(st)) {
+    const t = terrainOf(app, st);
+    if (t.cfg.plan !== 'none' && !t.lack && t.sums.cut + t.sums.fill > 0.05) {
+      const own = { row: 'ground', label: uiText('지반'), trade: 'earth' as const, spec: '', unit: 'm³' as const };
+      const v = (n: number): number => Math.round(n * 10) / 10;
+      out.push({ src: 'ground', doc, gaps: 0, takes: [...(t.sums.cut > 0.05 ? [{ ...own, name: '깎기(자연 상태)', qty: v(t.sums.cut) }] : []), ...(t.sums.fill > 0.05 ? [{ ...own, name: '쌓기(다진 상태)', qty: v(t.sums.fill) }] : [])], notes: [], spot: () => ({ handles: [], pts: (t.rings.floor ?? t.rings.edge ?? []).map(t.back) }) });
+    }
+  }
+  return out;
+}
+
+/** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+
+export class BillQty {
+  cfg: BillCfg;
+  parts: Part[] = [];
+  /** 모은 도면들: 첫째가 이 도면 */
+  docs: DocState[] = [];
+  takes: Take[] = [];
+  bill: Bill | null = null;
+  /** 넣지 않은 까닭을 물어야 하는 자리 */
+  asks: { steel: boolean; board: boolean } = { steel: false, board: false };
+  /** 두 도면의 물량이 꼭 같은 기능들 */
+  same: { src: Source; a: number; b: number }[] = [];
+  /** 겹친 두께를 슬래브가 갖기로 했는데 그 슬래브를 넣지 않은 도면들 */
+  lost: number[] = [];
+  /** 같은 층의 수가 기능마다 다른 도면들 */
+  floors: { doc: number; list: { src: Source; n: number }[] }[] = [];
+  /** 그 도면에 넣은 다른 물량표가 옛것이라는 말들 */
+  olds: { doc: number; text: string }[] = [];
+  /** 견줄 앞의 내역서와 그 이름 */
+  was: { name: string; list: Old[] } | null = null;
+  private gens: number[] = [];
+  private table: string | null = null;
+
+  constructor(
+    readonly app: App,
+    readonly st: DocState,
+  ) {
+    const kept = fileGet(KEY, st);
+    const own = this.placed();
+    this.cfg = kept ? cfgOf(kept) : (own && readTableMark(own)) || firstCfg();
+    const book = pricesOf(prefJson(BOOK));
+    // 넣은 표에는 쓴 단가만 있다: 이 브라우저의 단가표가 있으면 그것이 먼저다. 간직한 고르기에는 단가가 없다
+    this.cfg.prices = book.length ? book : ((own && readTableMark(own)?.prices) ?? []);
+  }
+  private placed(): Entity | undefined {
+    const t = this.table ? this.st.doc.entityIndex.get(this.table) : undefined;
+    if (t) return t;
+    for (const [space, b] of this.st.doc.blocks) if (/^\*(MODEL|PAPER)_SPACE/i.test(space)) for (const e of b.entities) if (e.xdata && readTableMark(e)) return ((this.table = e.handle), e);
+    return undefined;
+  }
+  get late(): boolean {
+    return this.docs.length !== this.gens.length || !this.docs.length || this.docs.some((d, i) => d.gen !== this.gens[i] || !this.app.docs.includes(d));
+  }
+  /** 함께 모으기로 한 도면 가운데 열려 있지 않은 것 */
+  get shut(): string[] {
+    return this.cfg.docs.filter((n) => !this.app.docs.some((d) => d !== this.st && d.saveName === n));
+  }
+  names(): string[] {
+    return this.docs.map((d) => d.saveName);
+  }
+  /** 넣은 표가 길어 단가를 다 적지 못했고, 이 브라우저에도 간직한 것이 없다: 맞추면 금액을 잃는다 */
+  get cut(): boolean {
+    return fileGet(KEY, this.st) === undefined && !!readTableMark(this.placed())?.cut;
+  }
+  private tag = (src: Source, doc: number): string => src + (doc ? `@${this.docs[doc]!.saveName}` : '');
+  /** 넣은 표나 간직한 고르기에는 있던 물량인데 이 창에서 아직 세지 않은 것들. 말없이 빼면 합계가 준다 */
+  get gone(): { src: Source; doc: number }[] {
+    const had = new Set([...this.cfg.had, ...(readTableMark(this.placed())?.had ?? [])]);
+    const lacks = (src: Source, doc: number): boolean => ((p) => !p?.takes.length && (!!p?.blind || !asked(this.app, this.docs[doc]!, src)))(this.parts.find((p) => p.src === src && p.doc === doc));
+    return this.docs.flatMap((_, doc) => (Object.keys(SOURCES) as Source[]).filter((src) => had.has(this.tag(src, doc)) && !this.cfg.off.includes(src) && lacks(src, doc)).map((src) => ({ src, doc })));
+  }
+  /** 지금 든 물량들과, 있었는데 아직 세지 않은 것들 */
+  private haves(): string[] {
+    const open = this.names().slice(1);
+    const far = this.cfg.had.filter((x) => ((i) => i >= 0 && this.cfg.docs.includes(x.slice(i + 1)) && !open.includes(x.slice(i + 1)))(x.indexOf('@')));
+    return this.docs.length ? [...new Set([...far, ...[...this.parts.filter((p) => p.takes.length && !this.cfg.off.includes(p.src)), ...this.gone].map((p) => this.tag(p.src, p.doc))])] : this.cfg.had;
+  }
+  set(to: Partial<BillCfg>): void {
+    Object.assign(this.cfg, to);
+    this.cfg.had = this.haves();
+    const { prices, ...rest } = this.cfg;
+    filePut(KEY, this.st, rest);
+    if (to.prices) prefSet(BOOK, prices.length ? JSON.stringify(prices) : null);
+    this.count();
+  }
+  /** 품목 하나를 고친다. 한 품목에 이름표가 여럿이면 모두에 */
+  own(x: Item, to: BillCfg['own'][string]): void {
+    this.set({ own: { ...this.cfg.own, ...Object.fromEntries(x.ids.map((id) => [id, { ...this.cfg.own[id], ...to }])) } });
+  }
+
+  /** 도면마다 다시 받는다. 받는 사이 도면이 닫히거나 바뀌었으면 거짓 */
+  async load(): Promise<boolean> {
+    const { app, st } = this;
+    const docs = [st, ...app.docs.filter((d) => d !== st && this.cfg.docs.includes(d.saveName))];
+    const parts: Part[] = [];
+    const olds: BillQty['olds'] = [];
+    const gens: number[] = [];
+    for (const [i, d] of docs.entries()) {
+      await app.ensureScene(d, MODEL_SPACE);
+      parts.push(...(await partsOf(app, d, i)));
+      for (const ask of lateLists) if (ask !== mine) olds.push(...(await ask(app, d)).map((t) => ({ doc: i, text: t.text })));
+      gens.push(d.gen);
+    }
+    if (docs.some((d) => !app.docs.includes(d))) return false;
+    [this.docs, this.parts, this.olds, this.gens] = [docs, parts, olds, gens];
+    this.count();
+    return true;
+  }
+  count(word: (ko: string) => string = uiText): void {
+    const { cfg } = this;
+    const live = this.parts.filter((p) => !cfg.off.includes(p.src));
+    const all = live.flatMap((p) => p.takes.map((t): Take => ({ ...t, doc: p.doc, src: p.src })));
+    const bars = (src: string): boolean => all.some((t) => t.name === '철근' && t.src === src && t.qty !== 0);
+    const boards = (src: Source): boolean => all.some((t) => t.src === src && (src === 'wall' ? t.name === '석고보드' : t.spec === PLACE.wall && isBoard(t.name)));
+    this.asks = { steel: bars('rebar') && (bars('frame') || bars('slab')), board: boards('wall') && boards('room') };
+    const [steel, board] = [cfg.steel ?? 'calc', cfg.board ?? 'wall'];
+    this.takes = all
+      .filter((t) => !(this.asks.steel && t.name === '철근' && ((steel === 'calc' && t.src === 'rebar') || (steel === 'drawn' && t.src !== 'rebar'))))
+      .filter((t) => !(this.asks.board && ((board === 'wall' && t.src === 'room' && t.spec === PLACE.wall && isBoard(t.name)) || (board === 'room' && t.src === 'wall' && t.name === '석고보드'))))
+      .map((t) => (cfg.parts || t.src === 'room' || t.src === 'wall' || !['콘크리트', '거푸집'].includes(t.name) ? t : { ...t, spec: '' }));
+    this.lost = live.flatMap((p) => (p.src === 'frame' && p.over && !live.some((q) => q.src === 'slab' && q.doc === p.doc && q.over) ? [p.doc] : []));
+    this.floors = this.docs.flatMap((_, doc) => ((list) => (new Set(list.map((x) => x.n)).size > 1 ? [{ doc, list }] : []))(live.flatMap((p) => (p.doc === doc && p.times && p.takes.length ? [{ src: p.src, n: p.times }] : []))));
+    this.same = live.flatMap((p, i) => live.slice(i + 1).flatMap((q) => (p.src === q.src && p.doc !== q.doc && p.takes.length > 1 && sig(p) === sig(q) ? [{ src: p.src, a: p.doc, b: q.doc }] : [])));
+    this.bill = billOf(this.takes, Math.max(1, this.docs.length), cfg.prices, cfg, word);
+    for (const g of this.bill.groups) g.items.sort((a, b) => rankOf(a) - rankOf(b) || nameOrder(a.name, b.name) || nameOrder(a.spec, b.spec) || nameOrder(a.unit, b.unit));
+  }
+  /** 그 품목에서 세지 못한 것: 기능마다의 수. brief = 도면에 넣는 표의 좁은 칸에 수만 */
+  gapsOf(x: Item, word: (ko: string) => string = uiText, brief = false): string {
+    if (!x.least) return '';
+    const by = this.parts.filter((p) => x.takes.some((t) => t.doc === p.doc && t.src === p.src && (t.least || t.qty === null)));
+    const of = (p: Part): number => x.takes.reduce((m, t) => (t.doc === p.doc && t.src === p.src ? Math.max(m, t.miss ?? p.gaps) : m), 0);
+    if (brief) return `${word('세지 못한 것이 있음')} ${by.reduce((n, p) => n + of(p), 0) || ''}`.trim();
+    return `${word('세지 못한 것이 있음')}: ${by.map((p) => [...(this.docs.length > 1 ? [this.docs[p.doc]!.saveName] : []), word(SOURCES[p.src]), ...((n) => (n ? [String(n)] : []))(of(p))].join(' ')).join(', ')}`;
+  }
+
+  // --- 표와 파일 ----------------------------------------------------------------------
+
+  private more(x: Item, word: (ko: string) => string, brief = false): string {
+    return [this.gapsOf(x, word, brief), x.had ? `${word('물량에 이미 든 할증')} ${x.had}%` : '', x.lack ? word(LACKS[x.lack]) : '', this.cfg.split && x.price?.one ? `${word('단가')} ${grouped(x.price.one)}` : ''].filter((s) => s).join(' / ');
+  }
+  heads(word: (ko: string) => string): string[] {
+    const { split, money } = this.cfg;
+    const won = money ? `(${money})` : '';
+    const many = this.docs.length > 1;
+    return [word('공종'), word('품명'), word('규격'), word('단위'), ...(many ? this.names() : []), word(many ? '물량의 합' : '물량'), word('할증(%)'), word('수량'), ...(split ? COSTS.flatMap((c) => [`${word(c)} ${word('단가')}${won}`, `${word(c)} ${word('금액')}${won}`]) : [`${word('단가')}${won}`]), `${word('금액')}${won}`, word('비고')];
+  }
+  /** 줄들. show = 돈의 글을 어떻게 보일지. 엑셀은 식을 끼우므로 칸을 따로 짓는다 */
+  sheet(word: (ko: string) => string, show: (s: string) => string = grouped, brief = false): string[][] {
+    const { bill, cfg } = this;
+    if (!bill) return [];
+    const { split } = cfg;
+    const money = (v: string | null): string => (v === null ? '' : show(v));
+    const n = this.docs.length > 1 ? this.docs.length : 0;
+    const blank = (k: number): string[] => Array.from({ length: k }, () => '');
+    const open = (k: number): string => (k ? `${word('금액이 없는 줄')} ${k}` : '');
+    const sums = (name: string, x: Pick<Group, 'cost' | 'all' | 'open'>): string[] => [name, ...blank(6 + n), ...(split ? x.cost.flatMap((c) => ['', Number(c) ? money(c) : '']) : ['']), money(x.all), open(x.open)];
+    return [
+      this.heads(word),
+      ...bill.groups.flatMap((g) => [
+        ...g.items.map((x) => [
+          g.name, x.name, x.spec, unitText(x.unit, word), ...(n ? x.by.map((v) => v ?? '') : []), (x.least && x.sum !== null ? '\u2265 ' : '') + (x.sum ?? '?'), x.waste === '0' ? '' : x.waste, x.qty ?? '?',
+          ...(split ? [0, 1, 2].flatMap((i) => [money(x.price?.one === null ? x.price.p[i]! : null), money(x.cost[i]!)]) : [money(unitPrice(x.price))]),
+          money(x.all), this.more(x, word, brief),
+        ]),
+        sums(`${g.name} ${word('소계')}`, g),
+      ]),
+      sums(word('합계'), bill),
+    ];
+  }
+  csv(word: (ko: string) => string): ExtractResult {
+    const [columns, ...rows] = this.sheet(word, (s) => s) as [string[], ...string[][]];
+    return { columns, rows };
+  }
+  /** 엑셀의 칸들: 수량 = 물량 × 할증, 금액 = 수량 × 단가, 소계와 합계의 식이 살아 있다. 끝맺는 법도 식에 있다 */
+  cells(word: (ko: string) => string): XCell[][] {
+    const { bill, cfg } = this;
+    if (!bill) return [];
+    const n = this.docs.length > 1 ? this.docs.length : 0;
+    const rows: XCell[][] = [this.heads(word)];
+    const at = (c: number): string => `${column(c)}${rows.length + 1}`;
+    const [sum, waste, qty, cash] = [4 + n, 5 + n, 6 + n, 7 + n];
+    const last = cash + (cfg.split ? 6 : 1);
+    const step = dec(cfg.step)!;
+    const fn = { near: 'ROUND', down: 'ROUNDDOWN', up: 'ROUNDUP' }[cfg.tail];
+    const digits = step.p || 1 - cfg.step.length;
+    const num = (v: string | null, places = v?.split('.')[1]?.length ?? 0, f?: string): XCell => (v === null ? '' : { v, places, ...(f ? { f } : {}) });
+    // 7자리에서 한 번 끝맺는다: 스프레드시트의 이진 소수가 꼭 반인 값을 놓치지 않게
+    const amount = (price: number, all: string | null): XCell => num(all, step.p, `${fn}(ROUND(${at(qty)}*${at(price)},7),${digits})`);
+    const totals: number[] = [];
+    const total = (name: string, x: Pick<Group, 'cost' | 'all' | 'open'>, f: (c: number) => string): XCell[] => [name, ...Array.from({ length: cash - 1 }, () => ''), ...(cfg.split ? [0, 1, 2].flatMap((i): XCell[] => ['', num(x.cost[i]!, step.p, f(cash + 2 * i + 1))]) : ['']), num(x.all, step.p, f(last)), x.open ? `${word('금액이 없는 줄')} ${x.open}` : ''];
+    for (const g of bill.groups) {
+      const from = rows.length + 1;
+      for (const x of g.items) {
+        const one = x.price?.one ?? null;
+        rows.push([
+          g.name, x.name, x.spec, unitText(x.unit, word), ...(n ? x.by.map((v) => num(v)) : []),
+          num(x.sum, undefined, n ? `SUM(${column(4)}${rows.length + 1}:${column(3 + n)}${rows.length + 1})` : undefined), num(x.waste),
+          num(x.qty, cfg.places, `ROUND(ROUND(${at(sum)}*(100+${at(waste)})/100,9),${cfg.places})`),
+          ...(cfg.split ? [0, 1, 2].flatMap((i): XCell[] => [num(one === null ? (x.price?.p[i] ?? null) : null), x.cost[i] === null ? '' : amount(cash + 2 * i, x.cost[i]!)]) : [num(unitPrice(x.price))]),
+          x.all === null ? '' : !cfg.split ? amount(cash, x.all) : num(x.all, step.p, one === null ? `SUM(${[1, 3, 5].map((k) => at(cash + k)).join(',')})` : `${fn}(ROUND(${at(qty)}*${one},7),${digits})`),
+          this.more(x, word),
+        ]);
+      }
+      totals.push(rows.length + 1);
+      rows.push(total(`${g.name} ${word('소계')}`, g, (c) => `SUM(${column(c)}${from}:${column(c)}${rows.length})`));
+    }
+    rows.push(total(word('합계'), bill, (c) => totals.map((r) => `${column(c)}${r}`).join('+')));
+    return rows;
+  }
+  private words = (): Promise<(ko: string) => string> => sheetWord(this.app, (w) => void (TABLE_WORDS.forEach(w), this.count(w), this.sheet(w), this.count()));
+  private texts(word: (ko: string) => string): string[][] {
+    this.count(word);
+    const s = this.sheet(word, grouped, true);
+    this.count();
+    return [s[0]!.map((_, i) => (i ? '' : word('물량 내역서'))), ...s];
+  }
+  /** 넣은 표에 적어 둘 것: 쓴 단가와, 지금 있는 품목에서 고친 것만 */
+  private marked(): BillCfg {
+    const { bill, cfg } = this;
+    const items = bill?.groups.flatMap((g) => g.items) ?? [];
+    const used = new Set(items.flatMap((x) => (x.price ? [x.price] : [])));
+    const ids = new Set(items.flatMap((x) => x.ids));
+    return { ...cfg, docs: this.names().slice(1), had: this.haves(), prices: cfg.prices.filter((p) => used.has(p)), own: Object.fromEntries(Object.entries(cfg.own).filter(([id]) => ids.has(id)).map(([id, v]) => [id, v.p?.some((w) => w !== null) ? v : { ...v, p: undefined }])) };
+  }
+  async insertTable(ctx: CommandContext): Promise<boolean> {
+    const word = await this.words();
+    const { app, st } = this;
+    const h = middleTextHeight(st.doc.blocks.get(MODEL_SPACE)?.entities ?? []) || 2.5;
+    const xdata = [tableMark(this.marked())];
+    const handle = await placeTable(app, st, ctx, 'BILLQTY', h, async (picked) => {
+      if (picked && this.late) await this.load();
+      return app.active === st && !ctx.signal?.aborted && this.bill?.groups.length ? this.texts(word) : null;
+    }, { xdata });
+    if (handle) [this.table, this.gens[0]] = [handle, st.gen];
+    return !!handle;
+  }
+  get tabled(): boolean {
+    return !!placedTable(this.st.doc, this.placed()?.handle);
+  }
+  /** 넣은 표가 지금과 다른지. 함께 모은 도면이 닫혀 있거나 아직 세지 않은 물량이 있으면 알 수 없어 거짓 */
+  async tableLate(): Promise<boolean> {
+    const t = placedTable(this.st.doc, this.placed()?.handle);
+    if (!t || this.shut.length || this.gone.length || this.cut || !this.bill) return false;
+    const word = await this.words();
+    return tableDiffers(this.st.doc, t, () => this.texts(word));
+  }
+  async refit(ctx: CommandContext): Promise<boolean> {
+    const { app, st } = this;
+    if (this.late) await this.load();
+    const word = await this.words();
+    const t = placedTable(st.doc, this.placed()?.handle);
+    const ops = t && app.active === st && !ctx.signal?.aborted && this.bill && !this.shut.length && !this.gone.length && !this.cut ? refitOps(app, st, t, this.texts(word)) : [];
+    if (ops.length) st.session.commit({ label: 'BILLQTY', ops: ops.map((o): EditOp => (o.kind === 'modify' && o.after.handle === t!.e.handle ? { ...o, after: { ...o.after, xdata: [...(o.after.xdata ?? []).filter((x) => x.app !== BILL_APP), tableMark(this.marked())] } } : o)), group: ctx.group });
+    this.gens[0] = st.gen;
+    return ops.length > 0;
+  }
+}
+/** 처음 값: 돈의 이름과 끝수는 화면의 언어로 짐작한다. 고칠 수 있다 */
+function firstCfg(): BillCfg {
+  const lang = currentLanguage(typeof location === 'undefined' ? '/' : location.href);
+  return { ...cfgOf(null), ...(lang === 'ko' ? { money: '원' } : lang === 'ja' ? { money: '円' } : { step: '0.01' }) };
+}
+const sig = (p: Part): string => p.takes.map((t) => [t.label, t.name, t.spec, t.qty].join()).join(';');
+const column = (i: number): string => (i >= 26 ? column(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
+/** 단위의 글. 낱개는 한국어에서만 「장」과 「개」를 가려 적는다: 벽돌의 「장」을 종이의 낱말로 옮기지 않으려고 */
+export const unitText = (u: string, word: (ko: string) => string): string => (u === '개' ? word(u) : u === '장' ? ((w) => (w === '개' ? u : w))(word('개')) : u);
+const ORDER = ['깎기(자연 상태)', '쌓기(다진 상태)', '잡석', '버림콘크리트', '콘크리트', '거푸집', '철근', '석고보드', '스터드', '러너'];
+/** 골조는 정한 차례로, 마감은 바닥 · 걸레받이 · 벽 · 천장의 차례로 */
+const rankOf = ({ takes: [t] }: Item): number => (t!.src === 'room' ? Object.values(PLACE).indexOf(t!.spec) : ORDER.indexOf(t!.name));
+export const COSTS = ['재료비', '노무비', '경비'] as const;
+export const LACKS = { price: '단가 없음', twice: '단가표에 값이 다른 줄이 둘', unit: '단가의 단위가 다름', qty: '물량을 모름' } as const;
+const TABLE_WORDS = ['물량 내역서', '공종', '품명', '규격', '단위', '물량', '물량의 합', '할증(%)', '수량', '단가', '금액', '비고', '소계', '합계', '금액이 없는 줄', '세지 못한 것이 있음', '물량에 이미 든 할증', '장', '개', ...COSTS, ...Object.values(LACKS), ...Object.values(SOURCES)];
+
+/** 붙여 넣은 글이나 CSV의 칸들 */
+export const rowsOf = (text: string): string[][] => parseCsv(text).map((r) => r.map((s) => s.trim())).filter((r) => r.some((s) => s));
+/** 앞에 저장한 내역서(CSV나 엑셀의 줄들)에서 품목들. 머리글은 화면의 언어나 한국어. 내역서가 아니면 null */
+export function oldOf(rows: readonly (readonly string[])[]): Old[] | null {
+  const find = (r: readonly string[], ko: string): number => r.findIndex((s) => [ko, uiText(ko)].some((w) => s === w || (ko === '금액' && s.startsWith(`${w}(`))));
+  const i = rows.findIndex((r) => ['품명', '규격', '단위', '수량', '금액'].every((w) => find(r, w) >= 0));
+  if (i < 0) return null;
+  const [name, spec, unit, qty, all] = ['품명', '규격', '단위', '수량', '금액'].map((w) => find(rows[i]!, w)) as [number, number, number, number, number];
+  return rows.slice(i + 1).flatMap((r) => (r[name] ? [{ name: r[name], spec: r[spec] ?? '', unit: r[unit] ?? '', qty: r[qty] === '?' ? '' : (r[qty] ?? ''), all: r[all] ?? '' }] : []));
+}
+
+const sets = new WeakMap<DocState, BillQty>();
+export function billFor(app: App, st: DocState): BillQty {
+  let s = sets.get(st);
+  if (!s) sets.set(st, (s = new BillQty(app, st)));
+  return s;
+}
+const mine = async (_: App, st: DocState): Promise<LateThing[]> => {
+  const s = sets.get(st);
+  if (!s?.tabled || s.shut.length) return [];
+  if (s.late && !(await s.load())) return [];
+  return (await s.tableLate()) ? [{ text: uiText('도면과 다른 물량 내역서'), fix: (ctx) => s.refit(ctx) }] : [];
+};
+lateLists.add(mine);

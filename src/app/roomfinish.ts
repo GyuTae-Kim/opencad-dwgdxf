@@ -8,6 +8,7 @@
  *  - 높이는 도면이 말하지 않으므로 사용자가 넣는다. 드는 높이가 하나라도 없으면 벽면적을 적지 않는다. 문이 천장보다 높으면 천장까지만 뺀다
  *  - 문인지 창인지 가르지 못한 자리는 빼지 않고 곧은 벽으로 두고, 몇 곳이고 얼마나 넓은지 함께 답한다. 사용자가 문 · 창 · 트인 데 · 벽 가운데 하나로 정할 수 있다.
  *    정한 것은 그 자리의 두 끝과 거기 그려진 것이 그대로인 동안만 따른다. 달라졌으면 다시 모르는 자리다
+ *    사용자가 정하지 않은 자리의 부호가 창호표에 있고 문이나 창이라고 말하면(SD1 · AW1) 그것으로 정한다(818차). 벽 물량(816차)과 같은 규칙이다
  *  - 둘레가 문짝이나 벽 속을 따라간 자리가 있으면 셈은 하되 확실하지 않다고 한다
  *  - 벽에서 나온 덧기둥은 둘레 그대로 든다. 방 안에 따로 선 도형은 도면층이나 블록의 이름이 벽이나 기둥일 때만 넣는다. 나머지는 가구일 수 있어 넣지 않고 수와 둘레를 답한다
  *  - 벽에 붙은 가구가 둘레에 들었으면 가구의 앞을 따라 잰다. 가구의 도면층을 벽에서 빼면 그 뒤의 벽을 잰다
@@ -109,11 +110,19 @@ const sameInk = (p: readonly number[], q: readonly number[]): boolean => p.lengt
 /** 정한 것을 모르는 자리에 입힌다. 자리를 옮겼거나 그 자리의 그림이 달라졌으면 입히지 않는다 */
 export function settle(w: Walls, list: readonly Settled[]): Walls {
   const as = (q: Way): WayKind => list.find((s) => sameSpot(s, q, w.slop) && sameInk(s.ink, q.ink!))?.as ?? 'unsure';
-  return { ...w, ways: w.ways.map((q) => (q.ink ? { ...q, kind: as(q) } : q)) };
+  return { ...w, ways: w.ways.map((q) => (q.ink ? { ...q, kind: as(q), mark: undefined } : q)) };
+}
+/** 모르는 자리를 창호표의 부호가 말하는 것으로. 정한 것이 없으면 그대로 답한다 */
+export function settleBy(w: Walls, by: (q: Way) => { mark: string; as: 'door' | 'window' } | null): Walls {
+  let any = false;
+  const ways = w.ways.map((q) => ((t) => (t ? ((any = true), { ...q, kind: t.as, mark: t.mark }) : q))(q.kind === 'unsure' ? by(q) : null));
+  return any ? { ...w, ways } : w;
 }
 /** 모르거나 사용자가 정한 자리들 */
 export const spotsIn = (w: Pick<Walls, 'ways'>): Way[] => w.ways.filter((q) => q.ink);
-export const saidIn = (w: Pick<Walls, 'ways'>): Way[] => w.ways.filter((q) => q.ink && q.kind !== 'unsure');
+export const saidIn = (w: Pick<Walls, 'ways'>): Way[] => w.ways.filter((q) => q.ink && !q.mark && q.kind !== 'unsure');
+/** 창호표의 부호로 정한 자리들 */
+export const markedIn = (w: Pick<Walls, 'ways'>): Way[] => w.ways.filter((q) => q.mark);
 
 export interface Quantity {
   /** 걸레받이 길이 */
