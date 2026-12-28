@@ -13,7 +13,7 @@ import { fixed } from '../edit/points/frame';
 import { cross, far } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import { type Box, axisOf, floorFace, inset, printOf, samePrint, wallFace } from '../edit/tile/faces';
-import { type Face, type Kind, type Laid, type Lay, type Shift, type Tile, anchorOf, betterShift, gridOf, layFace, linesOf, outOf, phase, thinIn, withSpare } from '../edit/tile/lay';
+import { type Face, type Kind, type Laid, type Lay, type Shift, type Tile, anchorOf, betterShift, gridOf, layFace, linesOf, outOf, phase, thinIn, turnLay, turned, withSpare } from '../edit/tile/lay';
 import { type Group, type Own, type Spec, type TileCfg, type TileMark, GROUPS, cfgOf, readTableMark, readTileMark, sameLay, tableMark, tileMark } from '../edit/tile/mark';
 import { type Bit, type Reuse, reuseOf } from '../edit/tile/reuse';
 import type { App, CommandContext } from './app';
@@ -63,6 +63,8 @@ export interface Done {
   tile: Tile;
   lay: Lay;
   got: Laid;
+  /** 구석을 돌아 이어지는 벽이면 앞 벽과, 앞 벽에서 자르고 남은 것으로 채운 칸의 수(822차) */
+  from?: { prev: Done; one: number };
 }
 export interface Sum {
   group: Group;
@@ -70,6 +72,8 @@ export interface Sum {
   list: Done[];
   full: number;
   cut: number;
+  /** 자른 장 가운데 한 장을 잘라 두 벽에 붙이는 것 */
+  one: number;
   /** mm² */
   area: number;
   /** 조각을 다시 쓸 때. 톱날의 폭을 넣지 않았으면 null */
@@ -88,6 +92,8 @@ export interface Meet {
   off: number | 'size' | 'slip';
   /** 구석의 두 조각의 폭 */
   ends?: [number, number];
+  /** 구석을 돌아 이어졌다. true = 두 조각이 한 장에서 난다 */
+  turn?: boolean;
   /** b의 시작을 이만큼 옮기면 맞는다 */
   fix?: number;
 }
@@ -180,14 +186,37 @@ export class Tiles {
     this.shifts.clear();
     const floors = new Set(cfg.floors.flatMap((f) => this.floorRoom(f) ?? []));
     this.sides = [...this.walls(floors), ...this.floors(floors), ...this.shapes()];
-    this.done = this.sides.flatMap((side) => {
-      const tile = this.tileOf(side.group);
-      if (!side.on || !tile || !side.face.parts.length) return [];
-      const lay = this.layOf(side);
-      return [{ side, tile, lay, got: layFace(side.face, tile, lay) }];
-    });
+    const list = this.sides.filter((side) => side.on && this.tileOf(side.group) && side.face.parts.length);
+    const prevs = this.turns(list);
+    const by = new Map<Side, Done>();
+    const make = (side: Side): Done => {
+      const had = by.get(side);
+      if (had) return had;
+      const tile = this.tileOf(side.group)!;
+      const prev = prevs.has(side) ? make(prevs.get(side)!) : null;
+      const saw = cfg.kerf ?? 0;
+      const lay = prev ? turnLay(prev.side.face, tile, prev.lay, side.face, saw) : this.layOf(side);
+      const d: Done = { side, tile, lay, got: layFace(side.face, tile, lay), ...(prev ? { from: { prev, one: cfg.kerf === null ? 0 : turned(prev.side.face, tile, prev.lay, side.face, lay, saw) } } : {}) };
+      by.set(side, d);
+      return d;
+    };
+    this.done = list.map(make);
     this.count();
   }
+  /** 구석을 돌아 이어지는 벽 → 앞 벽(822차). 그 벽만의 값이 있는 벽과, 앞 벽에 붙이지 않는 벽에서 새로 시작한다. 한 바퀴가 다 이어지면 첫 벽에서 시작한다 */
+  private turns(list: readonly Side[]): Map<Side, Side> {
+    const out = new Map<Side, Side>();
+    if (!this.cfg.wrap) return out;
+    for (const id of new Set(list.flatMap((s) => (s.wall ? [s.wall.id] : [])))) {
+      const own = list.filter((s) => s.wall?.id === id).sort((a, b) => a.wall!.i - b.wall!.i);
+      const of = this.elevs.placed.find((p) => p.m.id === id)!.m.of;
+      for (const s of own) ((prev) => prev && prev !== s && !this.ownOf(s) && out.set(s, prev))(own.find((q) => (q.wall!.i + 1) % of === s.wall!.i));
+      if (own.length && own.every((s) => out.has(s))) out.delete(own[0]!);
+    }
+    return out;
+  }
+  /** 이어 붙인 벽들의 첫 벽 */
+  headOf = (d: Done): Done => (d.from ? this.headOf(d.from.prev) : d);
   tileOf = (g: Group): Tile | null => ((s) => (s.w && s.h && s.g !== null ? { w: s.w, h: s.h, g: s.g } : null))(this.cfg[g]);
   /** 도면과 넣은 값에 적는 이름표: 바닥은 방의 이름과, 같은 이름 가운데 몇째인지. 평면을 옮겨도 같다 */
   private keyOf = (s: Side): string => (s.group === 'floor' ? ((r) => `f:${r.name}#${this.elevs.rooms.filter((x) => x.name === r.name).indexOf(r)}`)(this.roomOf(s)!) : s.key);
@@ -289,20 +318,26 @@ export class Tiles {
       const list = this.done.filter((d) => d.side.group === group);
       if (!list.length) return [];
       const [full, cut, area] = [list.reduce((n, d) => n + d.got.full, 0), list.reduce((n, d) => n + d.got.cut, 0), list.reduce((n, d) => n + d.got.area, 0)];
+      const one = list.reduce((n, d) => n + (d.from?.one ?? 0), 0);
       const { tile } = list[0]!;
       const bits = list.flatMap((d) => d.got.spots.map(({ piece }): Bit => ({ w: piece.w, h: piece.h, area: piece.area, ...(piece.notch ? { notch: piece.notch } : piece.kind === 'rect' ? {} : { notch: { w: 0, h: 0 } }) })));
-      const again = cfg.kerf === null ? null : ((r) => ({ n: full + r.n, least: full + r.least }))(reuseOf(bits, tile.w, tile.h, cfg.kerf, cfg.turn));
-      const need = cfg.reuse && again ? Math.min(again.n, full + cut) : full + cut;
-      return [{ group, spec: cfg[group], list, full, cut, area, again, need, order: withSpare(need, cfg.spare), loose: list.reduce((n, d) => n + d.side.dark + d.side.blind, 0) }];
+      const again = cfg.kerf === null ? null : ((r) => ({ n: full + Math.min(r.n, cut - one), least: full + r.least }))(reuseOf(bits, tile.w, tile.h, cfg.kerf, cfg.turn));
+      const need = cfg.reuse && again ? again.n : full + cut - one;
+      return [{ group, spec: cfg[group], list, full, cut, one, area, again, need, order: withSpare(need, cfg.spare), loose: list.reduce((n, d) => n + d.side.dark + d.side.blind, 0) }];
     });
   }
   /** 좁은 조각들 */
   thin = (d: Done): Laid['spots'] => (this.cfg.least === null ? [] : thinIn(d.got, this.cfg.least));
   /** 시작을 얼마나 옮기면 좁은 조각이 없어지는지. 한 번 셈한 것은 기억한다 */
-  better(d: Done): Shift | null {
-    const { least } = this.cfg;
+  better(of: Done): Shift | null {
+    const { least, kerf } = this.cfg;
     if (least === null) return null;
-    if (!this.shifts.has(d.side.key)) this.shifts.set(d.side.key, betterShift(d.side.face, d.tile, d.lay, least));
+    const d = this.headOf(of);
+    // 구석을 돌아 이어진 벽들은 함께 옮겨진다
+    const rest: Done[] = [];
+    for (let x: Done | undefined = d; (x = this.done.find((y) => y.from?.prev === x)); ) rest.push(x);
+    const row = (lay: Lay): { face: Face; lay: Lay }[] => rest.reduce((l, x) => ((p) => [...l, { face: x.side.face, lay: turnLay(p.face, d.tile, p.lay, x.side.face, kerf ?? 0) }])(l.at(-1)!), [{ face: d.side.face, lay }]);
+    if (!this.shifts.has(d.side.key)) this.shifts.set(d.side.key, betterShift(d.side.face, d.tile, d.lay, least, row));
     return this.shifts.get(d.side.key)!;
   }
   /** 벽과 벽의 구석, 벽과 바닥에서 줄눈이 이어지는지 */
@@ -326,7 +361,7 @@ export class Tiles {
       if (!b || b === a) continue;
       const [ga, gb] = [gridOf(a.side.face, a.tile, a.lay), gridOf(b.side.face, b.tile, b.lay)];
       const off = a.lay.bond === 'diag' ? ('slip' as const) : phase(ga.oy - gb.oy, a.tile.h + a.tile.g);
-      out.push({ a: a.side, b: b.side, off, ...(a.lay.bond === 'stack' ? { ends: [endOf(a, true), endOf(b, false)] as [number, number] } : {}) });
+      out.push({ a: a.side, b: b.side, off, ...(a.lay.bond === 'stack' ? { ends: [endOf(a, true), endOf(b, false)] as [number, number] } : {}), ...(b.from?.prev === a ? { turn: b.from.one > 0 } : {}) });
     }
     for (const f of this.done.filter((d) => d.side.group === 'floor'))
       for (const w of walls) {
@@ -401,10 +436,12 @@ export class Tiles {
     return [
       ...this.lines(d).map(([p, q]) => line(p, q, 'joint')),
       ...(this.cfg.sizes ? labelsOf(d).map(({ text, p, h, turn }) => ({ ...base('size'), type: 'TEXT', text, insert: at(p), alignPoint: at(p), halign: 1, valign: 2, height: h / s.k, rotation: turn, widthFactor: 1, oblique: 0, style, generation: 0 }) as Entity) : []),
-      // 시작한 자리
-      { ...base('start'), type: 'CIRCLE', center: at(a), radius: r / s.k } as Entity,
-      line({ x: a.x - 1.6 * r, y: a.y }, { x: a.x + 1.6 * r, y: a.y }, 'start'),
-      line({ x: a.x, y: a.y - 1.6 * r }, { x: a.x, y: a.y + 1.6 * r }, 'start'),
+      // 시작한 자리. 앞 벽에서 이어진 벽에는 없다
+      ...(d.from ? [] : [
+        { ...base('start'), type: 'CIRCLE', center: at(a), radius: r / s.k } as Entity,
+        line({ x: a.x - 1.6 * r, y: a.y }, { x: a.x + 1.6 * r, y: a.y }, 'start'),
+        line({ x: a.x, y: a.y - 1.6 * r }, { x: a.x, y: a.y + 1.6 * r }, 'start'),
+      ]),
     ];
   }
   /** 줄눈을 긋고, 넣어 둔 것은 지금의 것으로 바꾼다. force = 사람이 고친 것도, fit = 옛것만. 긋거나 바꾼 그림의 수 */
@@ -490,8 +527,8 @@ export class Tiles {
       ...this.sums.flatMap((s) => {
         const size = sizeOf(s.list[0]!.tile);
         return [
-          ...s.list.map((d) => [d.side.name, `${size} / ${mmText(d.tile.g)}`, word(BONDS[d.lay.bond]), m2(d.got.area), String(d.got.full), String(d.got.cut), String(d.got.full + d.got.cut), ...(again ? [''] : []), '', '']),
-          [`${word(GROUP[s.group])} ${word('합계')}`, `${size} / ${mmText(s.spec.g!)}`, '', m2(s.area), String(s.full), String(s.cut), String(s.full + s.cut), ...(again ? [String(s.again!.n)] : []), String(cfg.spare), String(s.order)],
+          ...s.list.map((d) => [d.side.name, `${size} / ${mmText(d.tile.g)}`, word(BONDS[d.lay.bond]), m2(d.got.area), String(d.got.full), String(d.got.cut), String(d.got.full + d.got.cut - (d.from?.one ?? 0)), ...(again ? [''] : []), '', '']),
+          [`${word(GROUP[s.group])} ${word('합계')}`, `${size} / ${mmText(s.spec.g!)}`, '', m2(s.area), String(s.full), String(s.cut), String(s.full + s.cut - s.one), ...(again ? [String(s.again!.n)] : []), String(cfg.spare), String(s.order)],
         ];
       }),
     ];

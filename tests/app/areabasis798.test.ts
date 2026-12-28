@@ -10,7 +10,7 @@ import { readTable } from '../../src/edit/table/read';
 import { settle } from '../polish/real-app';
 import { roomsOf } from '../../src/app/roomcmd';
 import { lateThings } from '../../src/app/drawnlate';
-import { HOUSE, type Home, box, bytesOf, drawHouse, edit, listOf, open, press, put, start } from './roomplan';
+import { HOUSE, type Home, box, bytesOf, drawHouse, edit, line, listOf, open, press, put, start } from './roomplan';
 
 vi.mock('../../src/app/view', async (orig) => ({ ...(await orig<object>()), CadView: (await import('../polish/fakes')).FakeView }));
 vi.mock('../../src/app/commandline', async (orig) => ({ ...(await orig<object>()), CommandLine: (await import('../polish/fakes')).FakeCommandLine }));
@@ -198,4 +198,49 @@ it('한 도면층의 닫힌 도형을 모두 낸다: 귀에 붙은 샤프트는 
   expect(await late()).toEqual([]);
   await edit(h, [{ kind: 'remove', block: MODEL_SPACE, entity: room!, index: 0 }]);
   expect(await late()).toHaveLength(1);
+});
+
+it('대지의 둘레를 도면에서 고르면 넓이를 받고, 고치면 따라 바뀌고, 셈하지 못하면 앞의 넓이로 둔다(822차)', async () => {
+  // 방 4.00 × 3.00이 든 대지 10 × 8을 선 넷으로 그리고, 끝 하나가 0.4 mm 벌어졌다
+  h = await open((d) => put(d, MODEL_SPACE, box(1000, 1000, 4000, 3000), line(0, 0, 10000, 0), line(10000, 0, 10000, 8000), line(10000, 8000, 0.4, 8000), line(0, 8000, 0, 0), box(0, 9000, 5000, 5000)));
+  const all = [...h.doc.blocks.get(MODEL_SPACE)!.entities];
+  const pick = async (list: string[]): Promise<void> => {
+    Object.assign(h.app, { requestSelection: async () => list });
+    button('도면에서 고르기').click();
+    expect(document.querySelector('.ab')).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('.ab')).not.toBeNull());
+  };
+  h.app.setSelection([all[0]!.handle]);
+  await h.app.run('AREABASIS');
+  const land = (): HTMLInputElement => root().querySelector('input[aria-label="대지의 넓이(m²)"]')!;
+  const rate = (): string => $('.ab-site p').at(-1)!.textContent!;
+  await pick(all.slice(1, 4).map((e) => e.handle));
+  expect([land().value, root().querySelector('[role=alert]')!.textContent]).toEqual(['', '대지의 넓이를 받지 못했습니다: 둘레가 닫히지 않습니다. 두 끝이 8000 mm 떨어져 있습니다.']);
+  await pick(all.slice(1, 5).map((e) => e.handle));
+  expect([land().value, rate(), status()]).toEqual(['80.00', '연면적 ÷ 대지: 12.00 ÷ 80.00 × 100 = 15.00 %', '대지의 넓이를 도면의 둘레에서 받았습니다: 80.00 m²']);
+  // 넓이의 자릿수를 따른다. 벌어진 0.4 mm만큼 기운 세모 0.0016 m²가 드러난다
+  choose('넓이의 끝자리', '3');
+  expect(land().value).toBe('79.998');
+  document.body.querySelector('.dialog-back')!.remove();
+  // 위의 변을 1 m 올리려고 옆의 변까지 고치면 90 m²이고, 한 변만 지우면 앞의 넓이로 둔다
+  const moved = [line(10000, 0, 10000, 9000), line(10000, 9000, 0, 9000), line(0, 9000, 0, 0)];
+  await edit(h, all.slice(2, 5).map((e, i) => ({ kind: 'modify', block: MODEL_SPACE, before: e, after: { ...moved[i], handle: e.handle } as Entity })));
+  h.app.setSelection([all[0]!.handle]);
+  await h.app.run('AREABASIS');
+  expect([land().value, rate(), root().querySelector('.ab-notes')!.textContent]).toEqual(['90.000', '연면적 ÷ 대지: 12.000 ÷ 90.000 × 100 = 13.33 %', '']);
+  document.body.querySelector('.dialog-back')!.remove();
+  await edit(h, [{ kind: 'remove', block: MODEL_SPACE, entity: all[1]!, index: 1 }]);
+  h.app.setSelection([all[0]!.handle]);
+  await h.app.run('AREABASIS');
+  expect([land().value, $('.ab-notes p').map((p) => p.textContent)]).toEqual(['90.000', ['대지로 고른 둘레를 지금 셈하지 못해 앞의 넓이로 두었습니다: 둘레가 아닌 것이 섞여 있거나 지워졌습니다.']]);
+  // 닫힌 도형을 고르면 근거를 낼 도형에서 뺀다. 수를 넣으면 넣은 수다
+  document.body.querySelector('.dialog-back')!.remove();
+  const site = all.at(-1)!.handle;
+  h.app.setSelection([all[0]!.handle, site]);
+  await h.app.run('AREABASIS');
+  expect($('.ab-list .name')).toHaveLength(2);
+  await pick([site]);
+  expect([$('.ab-list .name').length, land().value, $('.ab-notes p').map((p) => p.textContent)]).toEqual([1, '25.000', ['대지로 고른 둘레는 셈에서 뺐습니다.']]);
+  set(land(), '50');
+  expect([land().value, rate()]).toEqual(['50', '연면적 ÷ 대지: 12.000 ÷ 50 × 100 = 24.00 %']);
 });

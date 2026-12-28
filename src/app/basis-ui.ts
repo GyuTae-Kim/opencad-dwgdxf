@@ -78,7 +78,7 @@ const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node 
 };
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 
-/** AREABASIS: arg R은 고른 것과 상관없이 방 면적표의 방으로(방 면적표의 단추), T는 표를 넣는다(창의 단추), 「L 이름」은 그 도면층의 닫힌 도형들로(창의 고르기) */
+/** AREABASIS: arg R은 고른 것과 상관없이 방 면적표의 방으로(방 면적표의 단추), T는 표를 넣는다(창의 단추), S는 대지의 둘레를 도면에서 고른다(822차), 「L 이름」은 그 도면층의 닫힌 도형들로(창의 고르기) */
 export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const shown = document.querySelector<HTMLElement>('.dialog:has(.ab)');
   if (shown) return shown.focus({ preventScroll: true });
@@ -89,8 +89,9 @@ export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Pr
   const rooms = roomsOf(app);
   const l = rooms.list(st);
   const want = arg?.trim().toUpperCase().slice(0, 1) ?? '';
-  const layer = want === 'L' ? arg!.trim().slice(1).trim() : want === 'T' ? (lastLayer.get(st) ?? null) : null;
-  let shapes = layer !== null || want === 'R' ? [] : want === 'T' ? (lastShapes.get(st) ?? []) : [...st.selection];
+  const back = want === 'T' || want === 'S';
+  const layer = want === 'L' ? arg!.trim().slice(1).trim() : back ? (lastLayer.get(st) ?? null) : null;
+  let shapes = layer !== null || want === 'R' ? [] : back ? (lastShapes.get(st) ?? []) : [...st.selection];
   if (layer === null && !shapes.length && !l.rooms.length) await rooms.recall(l, ctx);
   if (layer === null && !shapes.length && !l.rooms.length) {
     ctx.print('방 면적표의 목록에 방이 없습니다. 근거를 낼 닫힌 도형을 고르거나, 그만두고 방 면적표에서 방 안을 누르십시오.');
@@ -111,8 +112,20 @@ export async function areaBasis(app: App, ctx: CommandContext, arg?: string): Pr
   lastShapes.set(st, shapes);
   lastLayer.set(st, layer);
   if (want === 'T') return b.insertTable(ctx);
+  let wrong: string | null = null;
+  if (want === 'S') {
+    const list = await ctx.getSelection('대지의 둘레 선택(닫힌 도형이나 이어진 선):', { noPickfirst: true });
+    if (app.active !== st) return;
+    const got = list.length && !ctx.signal?.aborted ? b.landOf(list) : null;
+    if (got && typeof got !== 'string') {
+      b.setAll({ site: { ...b.set.site, ...got } });
+      // 대지의 둘레가 근거를 낼 도형에 들어 있었으면 뺀다
+      await b.load();
+    }
+    wrong = typeof got === 'string' ? uiFill('대지의 넓이를 받지 못했습니다: {0}.', got) : got ? '' : null;
+  }
   for (const [id, css] of [['bt-style', BATCH_STYLE], ['ab-style', STYLE]] as const) if (!document.getElementById(id)) document.head.append(h('style', { id }, css));
-  open(b);
+  open(b, wrong);
 }
 /** 창을 닫고 표를 넣는 동안에도 같은 도형들이다 */
 const lastShapes = new WeakMap<object, string[]>();
@@ -121,7 +134,8 @@ const lastLayer = new WeakMap<object, string | null>();
 /** 열린 창의 글을 새 화면 언어로. 듣개는 앱에 하나만 단다 */
 let relang: (() => void) | null = null;
 
-function open(b: AreaBasis): void {
+/** wrong = 방금 대지의 둘레를 골랐으면 받지 못한 까닭(빈 글이면 받았다) */
+function open(b: AreaBasis, wrong: string | null = null): void {
   const { app, st } = b;
   let at = b.items[0]!.key;
   /** 고른 선(split.cuts의 차례) */
@@ -434,21 +448,28 @@ function open(b: AreaBasis): void {
   };
   land.addEventListener('change', () => {
     const v = land.value.trim().normalize('NFKC').replace(/,(?=\d{3}(?:\D|$))/g, '');
-    if (!v || plainOf(v)) return void ((alert.textContent = ''), (land.value = v), site({ area: v }));
+    if (!v || plainOf(v)) return void ((alert.textContent = ''), (land.value = v), (b.landBad = ''), site({ area: v, of: [] }));
     land.value = b.set.site.area;
     alert.textContent = '대지의 넓이는 0보다 큰 수로, 소수 넷째 자리까지 넣으십시오. 앞의 값으로 두었습니다.';
   });
   const foot = select('건축 면적으로 볼 층', [], (v) => site({ foot: v === '-' ? null : v.slice(1) }));
   const gross = h('div', { class: 'ab-bar', role: 'group', 'aria-label': '연면적에 넣을 층' });
   const rates = h('div', {});
-  const siteBox = h('details', { class: 'ab-site', ...(b.set.site.area ? { open: true } : {}), hidden: b.unit !== 'm' }, h('summary', {}, '대지에 견준 비율'), h('div', { class: 'ab-bar' }, field('대지의 넓이(m²)', land), field('건축 면적으로 볼 층', foot)), gross, rates);
+  const outline = button('도면에서 고르기', () => {
+    if (busy) return;
+    back.remove();
+    void app.run('AREABASIS', 'S');
+  });
+  const siteBox = h('details', { class: 'ab-site', ...(b.set.site.area || wrong !== null ? { open: true } : {}), hidden: b.unit !== 'm' }, h('summary', {}, '대지에 견준 비율'), h('div', { class: 'ab-bar' }, field('대지의 넓이(m²)', land), outline, field('건축 면적으로 볼 층', foot)), gross, rates);
   const paintSite = (): void => {
     const floors = [...new Set(b.good.map((x) => x.floor))];
     const name = (f: string): string => f || uiText(floors.length > 1 ? '층을 적지 않음' : '모두');
     const { area, foot: at, out } = b.set.site;
     foot.replaceChildren(h('option', { value: '-' }, '고르지 않음'), ...floors.map((f) => h('option', { value: `=${f}`, translate: 'no' }, name(f))));
     foot.value = at !== null && floors.includes(at) ? `=${at}` : '-';
-    for (const c of [land, foot]) c.disabled = busy;
+    for (const c of [land, foot, outline]) c.disabled = busy;
+    // 둘레에서 받은 넓이는 자릿수를 바꾸면 따라 바뀐다
+    if (b.set.site.of?.length) land.value = area;
     gross.hidden = floors.length < 2;
     const focus = [...gross.querySelectorAll('input')].indexOf(document.activeElement as HTMLInputElement);
     gross.replaceChildren(h('span', {}, '연면적에 넣을 층'), ...floors.map((f) => {
@@ -460,7 +481,7 @@ function open(b: AreaBasis): void {
     if (focus >= 0) gross.querySelectorAll('input')[focus]?.focus({ preventScroll: true });
     const s = b.sheet(uiText);
     const n = s.columns.length;
-    rates.replaceChildren(...(area ? s.rows.filter((r, i) => s.kinds[i] === 'sum' && r[n - 2]!.endsWith('%')).map((r) => h('p', { translate: 'no' }, `${r[1]}: ${r[n - 3] || r[n - 4]} = ${r[n - 2]}`)) : [h('p', {}, '넣으면 건축 면적과 연면적을 대지의 넓이로 나눈 값을 표에 적습니다. 법의 한도와 견주지는 않습니다.')]));
+    rates.replaceChildren(...(b.set.site.of?.length ? [h('p', { translate: 'no' }, uiText('도면의 둘레에서 받은 넓이입니다. 둘레를 고치면 따라 바뀌고, 수를 넣으면 넣은 수로 셈합니다.'))] : []), ...(area ? s.rows.filter((r, i) => s.kinds[i] === 'sum' && r[n - 2]!.endsWith('%')).map((r) => h('p', { translate: 'no' }, `${r[1]}: ${r[n - 3] || r[n - 4]} = ${r[n - 2]}`)) : [h('p', {}, '넣으면 건축 면적과 연면적을 대지의 넓이로 나눈 값을 표에 적습니다. 법의 한도와 견주지는 않습니다.')]));
   };
 
   // --- 하기 -------------------------------------------------------------------
@@ -610,7 +631,13 @@ function open(b: AreaBasis): void {
   const back = dialog('면적 산출 근거', root, [{ label: '닫기' }]);
   (back.querySelector('.dialog') as HTMLElement | null)?.style.setProperty('width', 'min(1180px, 100%)');
   paint();
-  lines.get(at)?.name.focus({ preventScroll: true });
+  if (wrong === null) lines.get(at)?.name.focus({ preventScroll: true });
+  else {
+    outline.focus({ preventScroll: true });
+    outline.scrollIntoView?.({ block: 'nearest' });
+    if (wrong) alert.textContent = wrong;
+    else say(uiFill('대지의 넓이를 도면의 둘레에서 받았습니다: {0} m²', b.set.site.area));
+  }
   void checkLate();
   if (app.viewOnly) toast('보기 모드에서는 CSV와 엑셀과 PDF로만 냅니다.');
 }

@@ -8,7 +8,7 @@
  *  - 모형의 것은 그것을 보이는 배치들의 것이다. 테두리가 여럿인 모형은 테두리마다 한 장이다
  * 일의 양: 객체를 몇 번 훑고, 글마다 그 곁의 꼴만, 표의 칸마다 그 줄에 걸친 선만 본다
  */
-import { isElevMark, isTileMark } from '../elev/name';
+import { isCircuitMark, isElevMark, isTileMark } from '../elev/name';
 import type { CadDocument, Entity, Vec2, ViewportEntity } from '../../core/model';
 import { MODEL_SPACE, tableKey } from '../../core/model';
 import { layoutViewports } from '../../app/paperinfo';
@@ -343,8 +343,8 @@ export function readCross(doc: CadDocument, rows: readonly TitleRow[]): CrossFac
 
 function readSpace(doc: CadDocument, space: string, ink: SheetInk, sheetsOf: (space: string, p: Vec2) => number[], out: CrossFacts): void {
   const list: readonly Entity[] = doc.blocks.get(space)!.entities.filter((e) => isShown(doc, e));
-  // 앱이 넣은 전개도의 부호는 평면의 문과 창이 아니다(819차)
-  const words = ink.words.filter((w) => !w.dead && w.text.trim() && !((e) => isElevMark(e) || isTileMark(e))(doc.entityIndex.get(w.top)));
+  // 앱이 넣은 전개도의 부호는 평면의 문과 창이 아니고(819차), 회로의 번호는 실의 이름이나 축이 아니다(822차)
+  const words = ink.words.filter((w) => !w.dead && w.text.trim() && !((e) => isElevMark(e) || isTileMark(e) || isCircuitMark(e))(doc.entityIndex.get(w.top)));
   const segs = ink.segments();
 
   // --- 표 -----------------------------------------------------------------------

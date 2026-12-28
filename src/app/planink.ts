@@ -10,7 +10,7 @@ import { flattenPiece, pieceAt, pieceLength, pieceSize } from '../edit/geom/curv
 import { TAU } from '../edit/geom/math';
 import { affinePiece } from '../edit/geom/placed';
 import { isBasisMark } from '../edit/basis/mark';
-import { isElevMark, isTileMark } from '../edit/elev/name';
+import { isCircuitMark, isElevMark, isTileMark } from '../edit/elev/name';
 import { elementPolylines } from '../edit/mline/geom';
 import { placeOf } from '../edit/nested';
 import type { Bend, Fill, Ink, Label, Stroke } from '../edit/plandim/axes';
@@ -31,7 +31,7 @@ const LOOKS: WallTest = { ...EVERY, look: true };
 /** 네모에 닿는 것을 모은다. mm = 도면 단위 하나의 mm. more = 선마다의 색과 선종류, 글마다의 줄과 지시선의 끝까지(805차 — 배관 · 배선 수량) */
 export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, left: (e: Entity) => boolean = isBasisMark, more = false): Ink {
   // 앱이 넣은 전개도는 어느 셈에서도 평면이 아니다(819차)
-  const skip = (e: Entity): boolean => isElevMark(e) || isTileMark(e) || left(e);
+  const skip = (e: Entity): boolean => isElevMark(e) || isTileMark(e) || isCircuitMark(e) || left(e);
   const [strokes, bends, fills]: [Stroke[], Bend[], Fill[]] = [[], [], []];
   const long = new PlacedLong();
   const inside = (p: Pt): boolean => p.x >= rect[0] && p.x <= rect[2] && p.y >= rect[1] && p.y <= rect[3];

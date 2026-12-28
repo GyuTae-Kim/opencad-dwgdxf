@@ -16,6 +16,7 @@ import { fixed } from '../edit/points/frame';
 import type { EditOp } from '../edit/session';
 import type { XCell } from '../edit/util/xlsx';
 import { kindOf } from '../edit/wallqty/calc';
+import { circuitsOf, knownCircuits } from './circuit';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import { type LateThing, lateLists } from './drawnlate';
@@ -41,9 +42,9 @@ import { knownWalls, wallsOf } from './wallqty';
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', tile: '타일 나누기', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -190,6 +191,17 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
         spot: (row) => ({ handles: [], pts: t.sums.find((s) => s.group === row)?.list.flatMap((d) => d.side.face.parts.flat(2).map((p) => t.at(d.side, p))) ?? [] }),
       });
   }
+  // --- 전기 기구 ---------------------------------------------------------------------------
+  if (knownCircuits(st)) {
+    const c = await circuitsOf(app, st);
+    const list = c.kinds.filter((k) => k.role === 'load' || k.role === 'pass' || k.role === 'panel');
+    if (list.length)
+      out.push({
+        src: 'load', doc, gaps: 0, times: 1, notes: [],
+        takes: [...list.map((k) => ({ row: k.key, label: k.name, trade: 'pipe' as const, name: k.name, spec: k.role === 'load' && k.size !== null ? `${k.size} ${k.unit}` : '', named: true, unit: '개' as const, qty: k.n })), ...((n) => (n ? [{ row: 'boxes', label: uiText('분전반'), trade: 'pipe' as const, name: '분전반', spec: '', unit: '개' as const, qty: n }] : []))(c.panels.filter((p) => p.key.startsWith('p:')).length)],
+        spot: (row) => ((l) => ({ handles: l.flatMap((d) => d.tops), pts: l.map((d) => c.back(d.at)) }))(row === 'boxes' ? c.panels.filter((p) => p.key.startsWith('p:')) : c.placedOf(row)),
+      });
+  }
   // --- 배관과 배선 ------------------------------------------------------------------------
   if (knownRuns(st)) {
     const r = runsOf(app, st);
@@ -219,7 +231,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'tile' ? knownTiles(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;
@@ -321,7 +333,9 @@ export class BillQty {
   count(word: (ko: string) => string = uiText): void {
     const { cfg } = this;
     const live = this.parts.filter((p) => !cfg.off.includes(p.src));
-    const all = live.flatMap((p) => p.takes.map((t): Take => ({ ...t, doc: p.doc, src: p.src })));
+    // 배관 · 배선 수량이 이름마다 센 블록과 기호는 전기 회로에서 다시 넣지 않는다(822차)
+    const ran = new Set(live.flatMap((p) => (p.src === 'run' ? p.takes.flatMap((t) => (t.unit === '개' ? [`${p.doc} ${t.name}`] : [])) : [])));
+    const all = live.flatMap((p) => p.takes.map((t): Take => ({ ...t, doc: p.doc, src: p.src }))).filter((t) => t.src !== 'load' || !ran.has(`${t.doc} ${t.name}`));
     const bars = (src: string): boolean => all.some((t) => t.name === '철근' && t.src === src && t.qty !== 0);
     const boards = (src: Source): boolean => all.some((t) => t.src === src && (src === 'wall' ? t.name === '석고보드' : t.spec === PLACE.wall && isBoard(t.name)));
     this.asks = { steel: bars('rebar') && (bars('frame') || bars('slab')), board: boards('wall') && boards('room'), tile: all.some((t) => t.src === 'tile') && all.some((t) => t.src === 'room' && isTile(t.name)) };
