@@ -96,13 +96,18 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
   // --- 기초와 슬래브 ----------------------------------------------------------------------
   if (s.rows.length) {
     // 부호가 없는 칸은 기초의 물량을 모자라게 하지 않는다
-    const foot = s.faults.filter((x) => familyOf(x.name) === 'foot').length + s.lone.length;
-    const bay = s.faults.length + s.bare.length + s.lone.length - foot;
+    const foot = s.faults.filter((x) => familyOf(x.name) !== 'slab').length + s.lone.length + s.loose.length;
+    const bay = s.faults.length + s.bare.length + s.lone.length + s.loose.length - foot;
     const takes: Part['takes'] = s.rows.flatMap((r): Part['takes'] => {
       const miss = r.kind === 'slab' || r.kind === 'over' ? bay : foot;
       const own = { row: r.key, miss, label: r.name || uiText(r.kind === 'over' ? '보와 기둥에 겹친 슬래브' : r.kind === 'lean' ? '버림콘크리트' : '잡석'), least: miss > 0 };
       if (r.kind === 'lean') return [{ ...own, trade: 'rc' as const, name: '버림콘크리트', spec: '', unit: 'm³' as const, qty: r.concrete }];
       if (r.kind === 'rubble') return [{ ...own, trade: 'earth' as const, name: '잡석', spec: '', unit: 'm³' as const, qty: r.concrete }];
+      // 말뚝(819차): 길이의 합. 현장에서 타설하는 것은 콘크리트도. 길이를 모르면 물량을 비운다
+      if (r.kind === 'pile') return [
+        { ...own, trade: 'rc' as const, name: '말뚝', spec: r.size, unit: 'm' as const, qty: r.run ?? null },
+        ...(r.concrete || r.short ? [{ ...own, trade: 'rc' as const, name: '콘크리트', spec: '말뚝', unit: 'm³' as const, qty: r.short ? null : r.concrete }] : []),
+      ];
       const part = r.kind === 'slab' || r.kind === 'over' ? '슬래브' : '기초';
       return [
         { ...own, trade: 'rc' as const, name: '콘크리트', spec: part, unit: 'm³' as const, qty: r.concrete },

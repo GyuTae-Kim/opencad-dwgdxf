@@ -1697,11 +1697,17 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 방의 전개도(ROOMELEV), 둥근 기초와 말뚝의 물량, 기둥 사이의 보를 창으로 세던 벽 물량(819차 — 리드가 정함):
+  벽을 바라본 것으로 나누기는 `src/edit/elev/walls.ts`(`wallsIn`: 둘레를 시계 방향으로 돌면 왼쪽에서 오른쪽. 얕게 꺾였다가 같은 쪽을 보는 것은 한 벽), 그림은 `draw.ts`(`drawElev` · `drawSigns`), 도면에 적는 값과 견주기는 `mark.ts`(`OPENCAD_ELEV`, `sameSpec`), 앱이 넣은 것인지는 `name.ts`(`isElevMark`. 도면을 평면으로 읽는 새 셈을 만들면 `inkOf`를 쓰거나 이것으로 빼야 함). 차례는 `src/app/elev.ts`(`Elevs`), 판은 `elev-ui.ts`.
+  방의 둘레와 개구부는 `src/edit/wallqty/read.ts`의 `WallRead.rooms`: 벽 물량이 나눈 면에서 그대로 받으므로 벽 물량의 규칙을 바꾸면 전개도도 함께 바뀜. 개구부를 막는 법(`plandim/walls.ts`의 `readPlan`, `trueGaps`)을 바꾸면 평면 치수 · 벽 물량 · 전개도의 자(`r802/dims` · `r816/walls` · `r819/elev`)를 모두 돌림.
+  블록 하나로 넣는 그림이 함께 쓰는 것은 `src/app/drawnblock.ts`(계단에서 떼어 냄). 말뚝은 `src/edit/slab/piles.ts`(`readPiles`)와 `slab/words.ts`의 `pileIn` · `roundIn`.
+  되풀이는 `tests/elev819.test.ts` · `tests/app/elev819.test.ts` · `tests/slab817.test.ts` · `tests/wallqty816.test.ts`가 막음.
+  남은 것(다음 후보): 전개도의 벽에 타일 나누기, 가구와 위생기구를 전개도에, 기운 천장과 굽은 벽, 말뚝의 철근, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 물량 내역서(BILLQTY), 보의 거푸집에 칸마다의 슬래브 두께, 모르는 문과 창을 창호표의 부호로, 기둥 사이를 벽으로 세던 것, 온 동그라미의 주차 구획이 기둥에 걸리던 것(818차 — 리드가 정함):
   셈은 `src/edit/bill/`: 품목으로 모으기 · 할증 · 단가 · 끝수는 `calc.ts`(`billOf`: 수량과 돈은 BigInt로만, `priceFor`, `changesOf`), 단가표 읽기는 `prices.ts`(`readPrices` · `moneyOf`), 표에 적는 값은 `mark.ts`(`OPENCAD_BILL`. 객체 하나의 확장 자료 한도를 넘지 않게 `tableMark`가 줄임). 기능마다의 줄을 받는 것은 `src/app/bill.ts`(`partsOf`: 기능 하나에 토막 하나. 새 물량 기능을 더하면 여기와 `SOURCES`에 더하고, 열어야만 아는 기능이면 `asked`에도: 세지 않은 것을 없는 것으로 보면 넣은 표를 맞출 때 지움), 판은 `bill-ui.ts`. 엑셀의 식은 `BillQty.cells`와 `util/xlsx.ts`의 `XCell`.
   칸마다의 두께는 `src/edit/slab/tops.ts`(`topsOf`: 보의 옆과 기둥의 변에 닿은 칸의 변)와 `frame/calc.ts`의 `beamUnder` · `columnForm`. `frame.ts`와 `slab.ts`는 서로를 부르므로 `slabSource`로만 잇고, 셈하는 동안(`busy`)에는 다시 읽지 않음: 둘의 `late`를 바꾸면 끝없이 서로 부르지 않는지 봄.
   되풀이는 `tests/bill818.test.ts` · `tests/app/bill818.test.ts` · `tests/bays818.test.ts` · `tests/app/roomfinish787.test.ts`가 막음.
-  남은 것(다음 후보): 둥근 기초와 말뚝, 보의 두 줄을 기둥 사이의 창으로 읽는 벽 물량, 닫힌 파일을 내역서에 바로 더하기, 헌치와 단이 진 슬래브, 계단의 콘크리트, 그려져 있던 돌음계단의 단 세기.
+  남은 것(다음 후보. 둥근 기초와 말뚝, 보의 두 줄은 819차): 닫힌 파일을 내역서에 바로 더하기, 헌치와 단이 진 슬래브, 계단의 콘크리트, 그려져 있던 돌음계단의 단 세기.
 - [x] 기초 · 슬래브 물량(SLABQTY), 문과 창의 높이를 창호표에서 읽기, 따라간 치수의 글이 옆의 글에 붙던 것(817차 — 리드가 정함):
   셈은 `src/edit/slab/`: 글은 `words.ts`, 일람표는 `schedule.ts`(`readBases`: 표의 칸은 `frame/schedule.ts`의 `tablesOf`와 함께 씀), 슬래브의 칸과 온통기초는 `cells.ts`(`readCells`: 선이 나눈 면은 `wallqty/faces.ts`의 `facesOf`, X는 `crossesOf`), 물량은 `calc.ts`(`padAmounts` · `stripAmounts` · `cellAmount` · `barsOf` · `footprint`), 표에 적는 값은 `mark.ts`(`OPENCAD_SLAB`, `cfgmark.ts`를 벽 물량과 함께 씀).
   독립기초와 줄기초는 `frame/plan.ts`의 `readPlan`을 `foot`으로 불러 기둥과 보처럼 읽음(ㄱ자 귀는 그때만). `readPlan`을 바꾸면 보 · 기둥 물량과 기초를 함께 봄. 도면에서 읽고 표로 내는 것은 `src/app/slab.ts`(`SlabQty`), 판은 `slab-ui.ts`, 여러 도면은 `slabset.ts` · `slabset-ui.ts`.

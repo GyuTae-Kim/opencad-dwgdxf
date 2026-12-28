@@ -233,7 +233,7 @@ class WallPanel {
     };
     const { cfg, read } = set;
     const unsure = set.holes('unsure');
-    const by = (Object.keys(WHY) as Fault['why'][]).flatMap((why) => ((l) => (l.length ? [spots(uiText(WHY[why]), l.map((f, i) => ({ at: f.at, text: wasText(f) || String(i + 1) })), (at) => this.go([at]), ['loner', 'steps', 'wide', 'apart'].includes(why) ? 'dim' : 'bad')] : []))(set.faults.filter((f) => f.why === why)));
+    const by = (Object.keys(WHY) as Fault['why'][]).flatMap((why) => ((l) => (l.length ? [spots(uiText(WHY[why]), l.map((f, i) => ({ at: f.at, text: wasText(f) || String(i + 1) })), (at) => (why === 'bay' ? this.ask(at) : this.go([at])), ['loner', 'steps', 'wide', 'apart', 'bay'].includes(why) ? 'dim' : 'bad'), ...(why === 'bay' && this.spot && l.some((f) => far(f.at, this.spot!) * set.k < 1) ? [this.asker(set, this.spot)] : [])] : []))(set.faults.filter((f) => f.why === why)));
     const lacks = [...new Set(set.rows.flatMap((r) => r.sum.lack))];
     const shut = this.said.querySelector('details');
     this.said.replaceChildren(
@@ -415,7 +415,7 @@ class WallPanel {
       [g.strokeStyle, g.lineWidth] = [red!, wide];
       g.stroke();
     };
-    for (const { at } of [...set.faults.filter((f) => f.why !== 'wide' && f.why !== 'loner' && f.why !== 'steps' && f.why !== 'apart'), ...set.holes('unsure')]) ring(at, 11, this.spot && far(at, this.spot) * set.k < 1 ? 4 : 2);
+    for (const { at } of [...set.faults.filter((f) => f.why !== 'wide' && f.why !== 'loner' && f.why !== 'steps' && f.why !== 'apart' && (f.why !== 'bay' || (this.spot && far(f.at, this.spot) * set.k < 1))), ...set.holes('unsure')]) ring(at, 11, this.spot && far(at, this.spot) * set.k < 1 ? 4 : 2);
     if (set.cfg.area) {
       const a = set.cfg.area;
       g.beginPath();

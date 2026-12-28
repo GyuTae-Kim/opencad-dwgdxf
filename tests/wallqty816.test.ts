@@ -65,11 +65,13 @@ describe('벽 읽기', () => {
           more(d);
         }),
       );
-    const two = (layer: string, y0: number, y1: number) => (d: PlanDoc): void => {
+    const two = (layer: string, ...ys: number[]) => (d: PlanDoc): void => {
       d.layer(layer);
-      for (const y of [y0, y1]) for (const x of [600, 4600]) d.line(x, y, x + 3400, y);
+      for (const y of ys) for (const x of [600, 4600]) d.line(x, y, x + 3400, y);
     };
     expect([got(two('보', 100, 500)), got(two('창', 280, 320))]).toEqual(['200: 5.000', '200: 5.000 | 600: 6.800']);
+    // 819차: 기둥 겉에 맞춘 보의 두 줄. 이름이 없으면 창인지 모른다고 말하고, 유리의 줄이 있거나 이름이 창이면 창이다
+    expect([two('S-BEAM', 0, 600), two('선', 0, 600), two('선', 0, 300, 600), two('창', 0, 600)].map(got)).toEqual(['200: 5.000', '200: 5.000 | bay 3.40 | bay 3.40', '200: 5.000 | 600: 6.800', '200: 5.000 | 600: 6.800']);
   });
   it('켜로 그린 벽은 묻고, 고르면 하나로나 줄 사이마다 센다', () => {
     const cavity = (d: PlanDoc): void => {

@@ -577,6 +577,12 @@ export function registerCommands(app: App): void {
     title: '물량 내역서',
     run: async (ctx, arg) => (await import('./bill-ui')).billQty(app, ctx, arg),
   });
+  // 방의 전개도(819차). 순정 AutoCAD에 없는 이름이다: 평면의 방마다 방 안에서 바라본 벽의 전개도와 방향 표시를 넣고, 평면이 바뀌면 맞춘다
+  app.register({
+    name: 'ROOMELEV',
+    title: '방의 전개도',
+    run: async (ctx, arg) => (await import('./elev-ui')).roomElev(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',

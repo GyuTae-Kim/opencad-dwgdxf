@@ -2,6 +2,7 @@
  * 문과 창의 높이를 창호표에서 읽기(벽 물량 WALLQTY와 방 면적표의 마감 물량 — 817차). 표와 부호는 여러 도면 점검(check/crossread.ts)이 읽은 것을 쓴다. 화면을 모른다. AutoCAD에 같은 기능이 없어 모두 정한 것이다
  *  - 높이: 부호의 열과 크기(폭 × 높이)나 높이의 열이 있는 표에서. 창대의 높이와 유리의 두께는 높이가 아니다. 한 부호의 줄이 둘이고 크기가 다르면 쓰지 않는다
  *  - 자리: 창호표에 있는 부호를 평면에서 찾아, 폭이 표와 맞는 가장 가까운 자리 하나에. 부호가 어느 자리의 것인지 둘 사이에서 정해지지 않으면 쓰지 않는다
+ *  - 창대의 높이의 열이 있으면 함께 읽는다(전개도 — 819차). 창대만 다른 두 줄은 높이는 쓰고 창대는 쓰지 않는다
  *  - 읽지 못한 자리는 넣은 높이를 따르고, 몇 곳인지 말한다
  * 일의 양: 부호의 수 × 그 도면의 문과 창의 수
  */
@@ -15,6 +16,8 @@ import { far, mid, toSeg } from '../runs/plane';
 export interface OpeningSize {
   w: number | null;
   h: number;
+  /** 바닥에서 창대까지. 적지 않았으면 없다 */
+  sill?: number;
 }
 export interface Openings {
   /** 부호의 견주는 꼴마다. 줄이 둘이고 크기가 다르면 null */
@@ -33,6 +36,14 @@ function colOf(text: string): Col | null {
   if (/(?:^|[\s(])(?:폭|너비|가로|W|WIDTH|幅|宽|宽度|寬|BREITE)\)?(?:\s?\((?:MM|M|CM)\))?$/.test(s)) return 'w';
   if (/(?:^|[\s(])(?:높이|세로|H|HEIGHT|高|高さ|高度|HÖHE)\)?(?:\s?\((?:MM|M|CM)\))?$/.test(s)) return 'h';
   return /규\s?격|크\s?기|치\s?수|사이즈|SIZE|DIMENSION|寸\s?法|尺\s?寸|洞\s?口|GRÖSSE/.test(s) ? 'size' : null;
+}
+const isSill = (text: string): boolean => /창\s?대|\bSILL|腰\s?高|窓台|窗台|설\s?치\s?높\s?이/i.test(flat(text));
+/** 창대의 칸: 「900」 「FL+900」. k = 단위를 적지 않은 높이를 mm로 맞춘 배 */
+function sillIn(text: string, k: number): number | null {
+  const t = flat(text.replace(/\n/g, ' ')).replace(/^\(?(?:F\.?F?\.?L\.?|S\.?L\.?)\s?\+?\s?/i, '').replace(/\)$/, '');
+  const v = lengthIn(t);
+  const mm = v === null ? null : /[a-z'"\u2032\u2033]/i.test(t) ? v : v * k;
+  return mm !== null && (mm === 0 || (mm >= 50 && mm <= 5000)) ? mm : null;
 }
 /** 벽에 난 구멍의 크기라고 말하는 머리글. 틀이나 문짝의 크기와 함께 있으면 이것을 쓴다 */
 const isRough = (text: string): boolean => /개\s?구|OPENING|R\.?\s?O\.?(?:$|\W)|洞\s?口|開\s?口/i.test(flat(text));
@@ -70,6 +81,7 @@ export function sizesIn(tables: readonly TableFact[], inch: boolean): Map<string
     const rough = t.heads.some((h, i) => cols[i] && isRough(h.text));
     const own = cols.flatMap((c, i) => (c && (!rough || isRough(t.heads[i]!.text)) ? [{ c, i }] : []));
     if (at < 0 || !own.some(({ c }) => c !== 'w')) continue;
+    const sills = t.heads.flatMap((h, i) => (isSill(h.text) ? [i] : []));
     for (const row of t.rows) {
       // 수뿐인 짧은 것은 순번이거나 축의 이름과 같다
       const marks = marksIn(row[at]?.text ?? '').filter((m) => /\p{L}/u.test(m) || (key >= 0 && m.length > 2));
@@ -79,9 +91,14 @@ export function sizesIn(tables: readonly TableFact[], inch: boolean): Map<string
       const [w, h] = [pick('w'), pick('h')];
       if (h === null) continue;
       const size = w === undefined || h === undefined ? null : scaled(w, h, inch);
+      const sill = size && h && sills.length === 1 && row[sills[0]!]?.text ? sillIn(row[sills[0]!]!.text, size.h / h) : null;
+      const full = size && sill !== null ? { ...size, sill } : size;
       for (const m of marks) {
         const had = out.get(m);
-        out.set(m, out.has(m) && !(had && size && Math.abs(had.h - size.h) < 0.5 && Math.abs((had.w ?? 0) - (size.w ?? 0)) < 0.5) ? null : size);
+        if (!out.has(m)) out.set(m, full);
+        else if (!(had && size && Math.abs(had.h - size.h) < 0.5 && Math.abs((had.w ?? 0) - (size.w ?? 0)) < 0.5)) out.set(m, null);
+        // 창대만 다르거나 한쪽에만 적었으면 높이만 쓴다
+        else if (had.sill !== full!.sill) out.set(m, size);
       }
     }
   }

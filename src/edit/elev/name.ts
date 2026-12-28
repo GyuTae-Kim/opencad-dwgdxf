@@ -1,0 +1,8 @@
+/** 앱이 넣은 전개도와 방향 표시인지(819차). 도면을 평면으로 읽는 셈들이 함께 쓴다: 전개도의 테두리를 벽으로, 방향 표시의 동그라미를 방 안의 도형으로 보지 않는다 */
+import type { Entity, InsertEntity } from '../../core/model';
+import { isBasisMark } from '../basis/mark';
+
+export const ELEV_APP = 'OPENCAD_ELEV';
+export const isElevMark = (e: Entity | undefined): e is InsertEntity => e?.type === 'INSERT' && !!e.xdata?.some((x) => x.app === ELEV_APP);
+/** 앱이 넣은 것이라 방을 재거나 방의 이름을 읽을 때 보지 않는 것: 면적 산출 근거의 그림과 전개도 */
+export const isAside = (e: Entity | undefined): boolean => isBasisMark(e) || isElevMark(e);

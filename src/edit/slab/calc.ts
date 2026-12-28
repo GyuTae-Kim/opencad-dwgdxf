@@ -5,6 +5,7 @@
  *  - 버림콘크리트와 잡석: 기초의 겉을 넣은 폭만큼 내민 것들을 겹친 데는 한 번만 센 넓이 × 넣은 두께
  *  - 철근은 넣은 간격으로 한 가닥씩 놓아, 그 자리에서 칸을 지나는 길이를 잰다: ㄴ자와 비스듬한 칸, 뚫린 데에서 끊긴 것도 같은 셈이다. 받치는 데에서는 정착만큼 더하고, 드러난 끝에서는 피복만큼 빼고 넣은 길이만큼 구부린다
  *  - 단부와 중앙이 다른 상부근: 두 데에 함께 드는 가닥은 지나가고, 단부에 더 있는 것은 단부의 길이 + 정착 + 여장, 중앙에 더 있는 것은 중앙의 길이 + 여장 둘(보와 같음)
+ *  - 말뚝(819차)은 개수와 길이의 합이다. 현장에서 타설한다고 적은 것만 지름과 길이로 콘크리트를 낸다: 만들어 온 말뚝의 콘크리트는 타설하지 않는다
  *  - 뚫린 데의 둘레와 귀를 보강하는 철근, 받침 철근(우마 · 스페이서)은 표에 없으면 세지 않는다
  */
 import type { Vec2 } from '../../core/model';
@@ -56,7 +57,7 @@ export interface Run {
   n: number;
 }
 /** 철근을 셈하지 못한 까닭 */
-export type NoSteel = 'none' | 'unread' | 'layer';
+export type NoSteel = 'none' | 'unread' | 'layer' | 'pile';
 export interface Amount {
   area: number;
   concrete: number;
@@ -221,9 +222,12 @@ export function padAmounts({ pads, strips, mats }: Bases, o: BaseOpts): Amount[]
       const cuts = [0, l, ...[...hid, ...theirs].flatMap((h) => [h.s0, h.s1])].filter((s) => s >= 0 && s <= l).sort((x, y) => x - y);
       for (let k = 1; k < cuts.length; k++) ((s) => !theirs.some((h) => s > h.s0 && s < h.s1) && (form += (cuts[k]! - cuts[k - 1]!) * Math.max(0, p.t - hid.reduce((m, h) => (s > h.s0 && s < h.s1 ? Math.max(m, h.t) : m), 0))))((cuts[k]! + cuts[k - 1]!) / 2);
     });
+    // 둥근 기초(819차): 다각형으로 잰 것을 참 동그라미의 넓이와 둘레로 고치고, 철근은 도면의 가로와 세로로 놓는다
+    const { c } = p;
+    const [ka, kf] = c.round ? [c.area / areaOf(rings[i]!), c.girth / rings[i]!.reduce((n, a, k) => n + far(a, rings[i]![(k + 1) % rings[i]!.length]!), 0)] : [1, 1];
     const free: Rim[] = rings[i]!.map((a, n) => ({ a, b: rings[i]![(n + 1) % rings[i]!.length]!, to: { k: 'free' } }));
-    const got = barsOf(p.e, { loops: [free], axes: turned(axesIn([free]), p), cover: o.coverF, bend: o.bend, inset: o.coverF }, o);
-    return { area: area / 1e6, concrete: (area * p.t) / 1e9, form: Math.max(0, form - met[i]!) / 1e6, ...steel(got) };
+    const got = barsOf(p.e, { loops: [free], axes: c.round ? { short: { x: 1, y: 0 }, long: { x: 0, y: 1 }, x: { x: 1, y: 0 }, y: { x: 0, y: 1 }, clear: [c.b, c.b] } : turned(axesIn([free]), p), cover: o.coverF, bend: o.bend, inset: o.coverF }, o);
+    return { area: (area * ka) / 1e6, concrete: (area * ka * p.t) / 1e9, form: Math.max(0, form * kf - met[i]!) / 1e6, ...steel(got) };
   });
 }
 /** 일람표의 X는 앞에 적은 수(폭)의 방향이다: 돌려 놓은 기초에서도 */

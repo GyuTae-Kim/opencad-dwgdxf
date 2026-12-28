@@ -11,6 +11,15 @@ import type { Rect } from './endless';
 import { guessUnit, guessWalls, inRing, layersOf } from './plandim';
 import { isRoomName, pickName } from './rooms';
 
+type RoomText = { lines: readonly string[]; c: Vec2; corners: Vec2[]; h: number; tag: string };
+/** 방의 이름이 될 수 있는 글들 */
+export const roomTexts = (labels: Ink['labels'], skip: ReadonlySet<string> = new Set()): RoomText[] => labels.filter((l) => !l.tips && l.corners.length === 4 && !skip.has(l.text)).map((l) => ({ lines: l.lines ?? [l.text], c: l.c, corners: [...l.corners], h: l.h, tag: '' }));
+/** 고리 안에 적힌 글에서 고른 이름(없으면 빈 글)과 그 글들(전개도 819차와 함께 쓴다) */
+export function nameIn(texts: readonly RoomText[], ring: readonly Vec2[]): { name: string; words: string[] } {
+  const box = ring.reduce<[number, number, number, number]>((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const inside = texts.filter((t) => t.c.x >= box[0] && t.c.x <= box[2] && t.c.y >= box[1] && t.c.y <= box[3] && inRing(ring, t.c));
+  return { name: pickName(inside, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 })?.text ?? '', words: inside.flatMap((t) => [...t.lines]) };
+}
 export interface PlanRoomAt {
   /** 안에 적힌 이름. 없으면 빈 글 */
   name: string;
@@ -20,7 +29,7 @@ export interface PlanRoomAt {
 /** ink = 도면의 선과 글(mm = 1이면 단위를 모른다: known이 거짓). skip = 방의 이름이 아닌 글(기호에 든 글). 방의 이름이나 벽이 없는 도면이면 빈 목록 */
 export function planRooms(ink: Ink, known: boolean, metric: boolean, skip: ReadonlySet<string>): { rooms: PlanRoomAt[]; walls: string[] } {
   const none = { rooms: [], walls: [] };
-  const texts = ink.labels.filter((l) => !l.tips && l.corners.length === 4 && !skip.has(l.text)).map((l) => ({ lines: l.lines ?? [l.text], c: l.c, corners: l.corners, h: l.h, tag: '' }));
+  const texts = roomTexts(ink.labels, skip);
   if (!texts.some((t) => t.lines.some(isRoomName))) return none;
   const own: Ink = known ? ink : { ...ink, mm: guessUnit(ink, metric) };
   const walls = guessWalls(layersOf(own), own);
@@ -30,8 +39,7 @@ export function planRooms(ink: Ink, known: boolean, metric: boolean, skip: Reado
   const rooms = (read?.rooms ?? []).map((r): PlanRoomAt => {
     const ring = r.ring.map((p) => toDrawing(read!.frame, p));
     const box = ring.reduce<[number, number, number, number]>((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [Infinity, Infinity, -Infinity, -Infinity]);
-    const inside = texts.filter((t) => t.c.x >= box[0] && t.c.x <= box[2] && t.c.y >= box[1] && t.c.y <= box[3] && inRing(ring, t.c));
-    return { name: pickName(inside, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 })?.text ?? '', box, has: (p) => inRing(ring, p) };
+    return { name: nameIn(texts, ring).name, box, has: (p) => inRing(ring, p) };
   });
   return { rooms, walls: [...walls] };
 }

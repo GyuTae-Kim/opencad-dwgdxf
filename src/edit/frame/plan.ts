@@ -203,7 +203,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       const r = 3 * sign.h + 300;
       const near = [...spots.near(p, p)].map((i) => ({ i, d: gap(i), fits: fits(shapes[i]!, size) })).filter((x) => x.d <= r).sort((x, y) => +y.fits - +x.fits || x.d - y.d);
       // 기초의 부호는 대개 테두리 안에 적는다: 제 테두리의 크기가 다르면 곁의 크기가 맞는 기초로 가지 않고 다르다고 말한다
-      const mine = foot && size && !('dia' in size) ? near.filter((x) => !x.d && ((k) => k > 0.25 && k < 4)(areaOf(shapes[x.i]!.pts) / (size.b * size.d))) : [];
+      const mine = foot && size ? near.filter((x) => !x.d && ((k) => k > 0.25 && k < 4)(areaOf(shapes[x.i]!.pts) / ('dia' in size ? (Math.PI / 4) * size.dia ** 2 : size.b * size.d))) : [];
       if (mine.length && !mine.some((x) => x.fits)) {
         bad(sign.id, 'sizes', sign.c, girthText(shapes[mine[0]!.i]!));
         continue;
@@ -245,7 +245,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       continue;
     }
     const [b, d] = spanOf(ring);
-    out.columns.push({ sign: had.sign.id, name: had.sign.name, ring: ring.pts, c, round: ring.round, b, d, area: areaOf(ring.pts), girth: girthOf(ring.pts), met: [], slab: 0, faces: [], on: ring.on });
+    out.columns.push({ sign: had.sign.id, name: had.sign.name, ring: ring.pts, c, round: ring.round, b, d, area: areaOf(ring.pts) * roundUp(ring)[0], girth: girthOf(ring.pts) * roundUp(ring)[1], met: [], slab: 0, faces: [], on: ring.on });
   }
   // --- 보의 두 줄 -------------------------------------------------------------------------
   const grid = new Grid<number>(2000);
@@ -579,9 +579,12 @@ const areaSign = (p: readonly Vec2[]): number => p.reduce((n, a, i) => n + cross
 const boundOf = (p: readonly Vec2[]): [number, number, number, number] => p.reduce<[number, number, number, number]>((b, q) => [Math.min(b[0], q.x), Math.min(b[1], q.y), Math.max(b[2], q.x), Math.max(b[3], q.y)], [Infinity, Infinity, -Infinity, -Infinity]);
 const girthOf = (p: readonly Vec2[]): number => p.reduce((n, a, i) => n + far(a, p[(i + 1) % p.length]!), 0);
 const edgeGap = (p: Vec2, ring: readonly Vec2[]): number => ring.reduce((m, a, i) => Math.min(m, ((b, l) => ((t) => far(p, at(a, b, Math.min(l, Math.max(0, t)))))(dot(b, sub(p, a))))(unit(sub(ring[(i + 1) % ring.length]!, a)), far(a, ring[(i + 1) % ring.length]!))), Infinity);
+/** 동그라미를 어림한 다각형과 참 동그라미의 넓이 · 둘레의 비(819차): 180각형은 넓이가 0.02% 작다 */
+const roundUp = ({ pts, round }: Ring): [number, number] => ((x) => (round ? [(2 * x) / Math.sin(2 * x), x / Math.sin(x)] : [1, 1]))(Math.PI / pts.length);
 /** 꼴의 가로와 세로: 첫 변의 방향에서 잰다. 가로에 가까운 쪽이 앞 */
-function spanOf({ pts, round }: Ring): [number, number] {
-  if (round) return ((d) => [d, d] as [number, number])(2 * Math.sqrt(areaOf(pts) / Math.PI));
+function spanOf(r: Ring): [number, number] {
+  const { pts } = r;
+  if (r.round) return ((d) => [d, d] as [number, number])(2 * Math.sqrt((areaOf(pts) * roundUp(r)[0]) / Math.PI));
   let u = unit(sub(pts[1]!, pts[0]!));
   if (Math.abs(u.y) > Math.abs(u.x)) u = { x: u.y, y: -u.x };
   const [x0, y0, x1, y1] = boundOf(pts.map((p) => ({ x: dot(u, p), y: cross(u, p) })));
