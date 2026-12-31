@@ -32,6 +32,8 @@ export interface Found {
   closed?: boolean;
   /** 그 객체의 점의 수(폴리선의 귀와 선의 끝). 하나뿐이면 1 */
   of: number;
+  /** 블록이면 그 안의 x축과 y축의 1이 도면에서 가는 데(823차) */
+  axes?: [{ x: number; y: number }, { x: number; y: number }];
 }
 export interface GatherOpt {
   kinds: ReadonlySet<PointKind>;
@@ -90,7 +92,7 @@ export function gather(st: GatherIn, picker: GatherFrom, tops: readonly Entity[]
     const at = withOcs(m, e.extrusion);
     for (const c of cellsOf(e)) {
       const tag = c.i || c.j ? `@${c.i},${c.j}` : '';
-      push(apply(at, c.e.insert.x, c.e.insert.y, c.e.insert.z), 'block', c.i * 65536 + c.j, name);
+      push(apply(at, c.e.insert.x, c.e.insert.y, c.e.insert.z), 'block', c.i * 65536 + c.j, name, def && kinds.has('block') ? { axes: ((to) => [applyDir(to, 1, 0, 0), applyDir(to, 0, 1, 0)])(placeOf(c.e, def, m)) } : {});
       if (!inner || !def || depth >= DEEP || def.flags & 12) continue;
       const clip = xclipShows(doc, c.e, m);
       const to = placeOf(c.e, def, m);

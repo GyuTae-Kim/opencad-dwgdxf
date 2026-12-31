@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { type Circuits, circuitsOf, lateCircuits, va } from '../src/app/circuit';
 import { circuitCells, circuitCsv } from '../src/app/circuitfile';
 import { MODEL_SPACE, type TextEntity } from '../src/core/model';
-import { type Kind, type Rule, ampsOf, dropOf, loadOf, numbersFor, phasesFor, phaseSums, splitRooms, tenthsOf, unevenOf } from '../src/edit/circuit/calc';
+import { type Kind, type Rule, ampsOf, dropOf, groupsOf, loadOf, numbersFor, phasesFor, phasesUp, phaseSums, splitRooms, tenthsOf, treeOf, unevenOf } from '../src/edit/circuit/calc';
 import { cfgOf, readNote, readTableMark, tableMark } from '../src/edit/circuit/mark';
 import { type Line, type Thing, hullOf, readNet } from '../src/edit/circuit/net';
+import { countRows } from '../src/edit/count';
 import { readTable } from '../src/edit/table/read';
 import { symbolsOf } from '../src/app/symbolcount';
 import { TextEngine } from '../src/text/layout';
@@ -107,7 +108,10 @@ describe('배선을 따라가 회로를 가르기', () => {
     expect([set.circuits.length, set.loose.map((l) => [l.why, l.panels.length]), set.sums.map((s) => s.least)]).toEqual([0, [['two', 2]], [true, true]]);
     // 사람이 한쪽으로 묶으면 그쪽의 회로가 되고 길도 안다
     set.group(set.loose[0]!.devices.flatMap((x) => x.tops), set.panels[0]!.key);
-    expect([told(set), set.loose.length, set.sums.map((s) => s.least)]).toEqual([['R1 콘센트 1 5m'], 0, [false, false]]);
+    // 두 분전반이 간선으로 이어졌으나 어느 쪽이 위인지 모른다(823차): 합이 이보다 클 수 있다
+    expect([told(set), set.loose.length, set.sums.map((s) => s.least), set.stuck.map((x) => [x.why, x.of.length])]).toEqual([['R1 콘센트 1 5m'], 0, [true, true], [['top', 2]]]);
+    set.top(set.fed[0]!, set.panels[0]!.key);
+    expect(set.sums.map((s) => [s.sum, s.least, s.subs.length])).toEqual([[1800, false, 1], [0, false, 0]]);
     set.free(set.circuits[0]!);
     expect(set.circuits.length).toBe(0);
   });
@@ -254,6 +258,130 @@ describe('부하와 상과 전압 강하', () => {
     n = 0;
     const ring = readNet([box(0, 0, true), box(1000, 0), box(1000, 1000), box(2000, 500)], [line([50, 0], [950, 0]), line([1000, 50], [1000, 950]), line([1050, 0], [2000, 450]), line([2000, 550], [1050, 1000]), line([950, 0], [950, -500], [0, -500], [0, -50])], { reach: 10 });
     expect(ring.bunches[0]!.links).toEqual([1]);
+  });
+});
+
+describe('블록 속에 든 기구(823차)', () => {
+  /** 책상(1,600 × 700) 속에 콘센트 둘. 하나는 왼쪽 위 귀 가까이, 하나는 오른쪽 아래 */
+  const desks = (d: Elec, name = '책상', inside = '콘센트', at: readonly P[] = [[3000, 0], [6000, 0]]): void => {
+    const desk = d.block(name, () => {
+      d.rect([-800, -350, 800, 350]);
+      for (const [x, y] of [[-600, 200], [600, -200]] as P[]) d.dev(inside, x, y);
+    });
+    d.dev('분전반', 0, 0);
+    d.layer('가구');
+    for (const [x, y] of at) desk({ insert: { x, y, z: 0 } });
+    d.layer('배선');
+  };
+  it('콘센트 둘을 넣은 책상 블록은 콘센트 둘이고, 겉에 닿은 배선은 속의 것에 닿은 것이다. 수는 기호 수량과 같다', async () => {
+    const d = new Elec();
+    desks(d);
+    d.wire([300, 0], [2200, 0]);
+    d.wire([3800, 0], [5200, 0]);
+    const { set } = await d.read();
+    // 겉에서 콘센트까지는 곧게: 1,900 + 300 → (2,200, 0)에서 (3,600, −200)까지 …, 둘째 책상은 첫째의 콘센트를 지나간다
+    expect([told(set).map((t) => t.replace(/ [\d.]+m$/, '')), set.lone.length, set.kinds.map((k) => `${k.name} ${k.role} ${k.n}`)]).toEqual([['R1 콘센트 4'], 0, ['분전반 panel 1', '콘센트 load 4', '책상 open 2']]);
+    const far = 300 + 1900 + Math.hypot(1400, 200) + Math.hypot(200, 200) + 1400 + Math.hypot(1400, 200);
+    expect(set.circuits[0]!.far!).toBeCloseTo(far / 1000, 6);
+    expect(countRows(d.doc, d.doc.blocks.get(MODEL_SPACE)!.entities).find((r) => r.name === '콘센트')!.count).toBe(4);
+    // 하나로 세겠다고 하면 하나다
+    set.kind('b:책상', { role: 'load', size: 500 });
+    expect(told(set).map((t) => t.replace(/ [\d.]+m$/, ''))).toEqual(['P1 책상 2']);
+  });
+  it('속의 콘센트 하나에만 닿은 배선은 그것만의 것이고, 겉을 스치는 남의 선은 잇지 않는다', async () => {
+    const d = new Elec();
+    desks(d, '책상', '콘센트', [[3000, 0]]);
+    // 왼쪽 위 콘센트의 왼쪽 겉까지, 오른쪽 아래 콘센트의 오른쪽 겉까지: 두 회로다
+    d.wire([300, 0], [1500, 0], [1500, 200], [2320, 200]);
+    d.wire([0, -100], [0, -2000], [5000, -2000], [5000, -200], [3680, -200]);
+    // 책상 위로 지나가는 전등의 선
+    d.dev('다운라이트', 9000, 300);
+    d.wire([0, 100], [0, 300], [8900, 300]);
+    const { set } = await d.read();
+    expect([told(set).map((t) => t.replace(/ [\d.]+m$/, '')), set.lone.length]).toEqual([['L1 다운라이트 1', 'R1 콘센트 1', 'R2 콘센트 1'], 0]);
+  });
+  it('이름만 전등인 것이 든 블록은 등 기구일 수 있어 하나로 세고 말한다. 그 등이 따로도 놓였으면 속의 것을 센다', async () => {
+    const d = new Elec();
+    desks(d, 'FX-7', '다운라이트', [[3000, 0]]);
+    d.wire([300, 0], [2200, 0]);
+    const one = (await d.read()).set;
+    expect([one.kinds.map((k) => `${k.name} ${k.role} ${k.n}`), one.lit]).toEqual([['분전반 panel 1', 'FX-7 load 1'], [{ name: 'FX-7', n: 1, of: '다운라이트' }]]);
+    d.dev('다운라이트', 6000, 0);
+    d.wire([3800, 0], [5900, 0]);
+    const two = (await d.read()).set;
+    expect([two.kinds.map((k) => `${k.name} ${k.role} ${k.n}`), two.lit, two.circuits.map((c) => c.load.n)]).toEqual([['다운라이트 load 3', '분전반 panel 1', 'FX-7 open 1'], [], [3]]);
+  });
+  it('선으로 그려 넣은 기호도 속에서 센다', async () => {
+    const d = new Elec();
+    const ring = (x: number, y: number): string => d.add({ type: 'CIRCLE', center: { x, y, z: 0 }, radius: 80 });
+    const desk = d.block('T-1', () => (d.rect([-800, -350, 800, 350]), ring(-600, 200), ring(600, -200)));
+    d.dev('분전반', 0, 0);
+    d.layer('가구');
+    desk({ insert: { x: 3000, y: 0, z: 0 } });
+    const lone = d.layer('기호') && ring(0, 3000);
+    d.wire([300, 0], [2200, 0]);
+    d.wire([0, 100], [0, 2920]);
+    const { st, app } = planApp(d);
+    Object.assign(app, { ensureScene: async () => {}, text: new TextEngine(null) });
+    const sym = symbolsOf(app, st);
+    await sym.add([lone], '둥근 콘센트');
+    const set = await circuitsOf(app, st);
+    expect([set.kinds.map((k) => `${k.name} ${k.role} ${k.n}`), sym.rows().reduce((n, r) => n + r.hits.length, 0), set.circuits.map((c) => c.load.n).sort()]).toEqual([['둥근 콘센트 load 3', '분전반 panel 1', 'T-1 open 1'], 3, [1, 2]]);
+  });
+});
+
+describe('분전반마다의 전압과 하위 분전반(823차)', () => {
+  /** 분전반 셋: (0, 0) — (10,000, 0) — (20,000, 0)이 간선으로 이어지고, 저마다 콘센트 1 · 2 · 3개 */
+  const three = (d: Elec, more = (): void => {}): void => {
+    [0, 10000, 20000].forEach((x, i) => {
+      d.dev('분전반', x, 0);
+      d.text(['MDB', 'LP-1', 'LP-2'][i]!, x, 300, { h: 100, align: 1 });
+      for (let k = 0; k <= i; k++) (d.dev('콘센트', x + k * 1000, 3000), d.wire(...((k ? [[x + (k - 1) * 1000 + 80, 3000], [x + k * 1000 - 80, 3000]] : [[x, 100], [x, 2920]]) as P[])));
+    });
+    d.wire([300, 0], [9700, 0]);
+    d.wire([10300, 0], [19700, 0]);
+    more();
+  };
+  const sums = (set: Circuits): unknown[] => set.sums.map((s) => [s.panel.name, s.n, s.sum / 10, s.phases.map((v) => v / 10), s.subs.map((x) => x.s.panel.name), s.up?.name ?? '', s.least]);
+  it('이름이 맨 위인 분전반에서 아래로 내려가며 한 줄씩 더한다. 단상인 아래 분전반은 위의 한 상에 놓이고 전류는 저마다의 전압으로 낸다', async () => {
+    const d = new Elec();
+    three(d);
+    const { set } = await d.read({ sys: 'three', volt: 220 });
+    const lp2 = set.panels.find((p) => p.name === 'LP-2')!;
+    set.feed(lp2.key, { sys: 'one', volt: 110 });
+    // LP-2: 콘센트 셋 540 VA, 110 V → 4.91 A. LP-1: 제 회로 360은 R, 아래 540은 다음 차례인 S. MDB: 제 회로 180은 R, LP-1은 상마다
+    expect([sums(set), set.sums.map((s) => s.amps!.toFixed(3)), set.stuck]).toEqual([[['LP-1', 5, 900, [360, 540, 0], ['LP-2'], 'MDB', false], ['LP-2', 3, 540, [540], [], 'LP-1', false], ['MDB', 6, 1080, [540, 540, 0], ['LP-1'], '', false]], [(540 / 220).toFixed(3), (540 / 110).toFixed(3), (540 / 220).toFixed(3)], []]);
+    set.pinSub(lp2.key, 2);
+    expect(set.sums.map((s) => s.phases.map((v) => v / 10))).toEqual([[360, 0, 540], [540], [540, 0, 540]]);
+    // 표의 줄과, 아래 분전반의 합계 칸을 가리키는 엑셀의 식
+    expect(set.sheet(set.sums[2]!, (w) => w).slice(1, 4).map((r) => r.join('|'))).toEqual(['R1|전열|콘센트 1|1|180|180|||0.82|3.0|', 'LP-1|하위 분전반||5|900|360||540|2.45||', '합계|||6|1080|540|0|540|||상마다의 치우친 몫 150.0%']);
+    const cells = circuitCells(set, (w) => w);
+    const row = (name: string): number => cells.findIndex((r) => r[0] === name && r[1] === '하위 분전반');
+    const f = (r: number, c: number): string => ((x) => (typeof x === 'string' ? x : `${x.v} =${x.f ?? ''}`))(cells[r]![c]!);
+    const all = cells.flatMap((r, i) => (r[0] === '합계' ? [i + 1] : []));
+    expect([f(row('LP-1'), 5), f(row('LP-1'), 8), f(row('LP-2'), 5), f(row('LP-2'), 6), f(row('LP-2'), 8)]).toEqual([`900.0 =F${all[0]}`, `540.0 =I${all[0]}`, `540.0 =F${all[1]}`, '0.0 =0', `540.0 =G${all[1]}`]);
+    set.set({ rules: { ...set.cfg.rules, outlet: { ...set.cfg.rules.outlet, use: 50 } } });
+    expect(set.sums.map((s) => s.used)).toEqual([4500, 2700, 5400]);
+  });
+  it('고리로 이어졌거나 맨 위를 모르거나 상이 맞지 않으면 더하지 않고 그렇게 말한다', async () => {
+    const d = new Elec();
+    three(d, () => d.wire([0, -100], [0, -2000], [20000, -2000], [20000, -100]));
+    const ring = (await d.read()).set;
+    expect([sums(ring).map((s) => (s as unknown[])[2]), ring.stuck.map((x) => [x.why, x.of.map((p) => p.name)]), ring.sums.map((s) => s.least)]).toEqual([[360, 540, 180], [['ring', ['LP-1', 'LP-2', 'MDB']]], [true, true, true]]);
+    const e = new Elec();
+    three(e);
+    const odd = (await e.read({ sys: 'split', volt: 110 })).set;
+    odd.feed(odd.panels.find((p) => p.name === 'LP-1')!.key, { sys: 'three' });
+    // 단상 3선 아래에 삼상은 놓을 수 없고, 단상 3선인 LP-2도 삼상 아래에서 어느 상인지 모른다
+    expect([sums(odd).map((s) => (s as unknown[]).slice(2, 5)), odd.sums.map((s) => [s.odd.map((p) => p.name), s.least])]).toEqual([[[360, [360, 0, 0], []], [540, [540, 0], []], [180, [180, 0], []]], [[['LP-2'], true], [[], false], [['LP-1'], true]]]);
+  });
+  it('나무와 무리: 한 간선에서 갈라진 셋, 같은 둘을 이은 두 간선, 맨 위가 둘', () => {
+    const t = (links: number[][], tops: number[] = [], like: number[] = []) => ((r) => [r.kids, r.order, r.stuck])(treeOf(4, links, new Set(tops), new Set(like)));
+    expect(t([[0, 1, 2]], [1])).toEqual([[[], [0, 2], [], []], [2, 0, 1, 3], []]);
+    expect(t([[0, 1], [1, 0], [1, 2]], [], [0])).toEqual([[[1], [2], [], []], [2, 1, 0, 3], []]);
+    expect(t([[0, 1], [1, 2]], [], [0, 2])[2]).toEqual([{ why: 'top', of: [0, 1, 2] }]);
+    expect(t([[0, 1], [1, 2]], [2], [0, 1])[1]).toEqual([0, 1, 2, 3]);
+    expect([phasesUp([1, 2, 3], 3, 0), phasesUp([5], 3, 1), phasesUp([1, 2], 3, 0), groupsOf(4, [[0, 1], [1, 3]])]).toEqual([[1, 2, 3], [0, 5, 0], null, [[0, 1, 3]]]);
   });
 });
 

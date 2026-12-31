@@ -1697,12 +1697,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 조도 계산, 블록 속에 든 기구, 하위 분전반의 부하(823차 — 리드가 정함):
+  새 명령 `ROOMLIGHT`. 광속법과 점마다의 밝기와 가림은 `src/edit/light/calc.ts`, 배광 파일은 `ies.ts`(근거와 정한 것이 머리글에), 늘어놓기는 `lay.ts`, 넣은 값과 표지는 `mark.ts`. 방을 받는 데는 `src/app/lightrooms.ts`(고른 둘레 · 방 면적표 · `WallQty`), 차례와 도면에 넣기는 `light.ts`, 판은 `light-ui.ts`, CSV와 엑셀의 식은 `lightfile.ts`, 읽은 배광은 `iesstore.ts`(이 브라우저에).
+  기구를 읽는 것은 `src/app/devices.ts`(`devicesIn`)로 옮겨 전기 회로와 함께 씀: 바꾸면 `r822/plan` · `r823/feeds` · `r823/rooms`를 함께 돌림. 작은 블록의 속은 `nest`에 따로 나오고, 어느 것을 열지는 부르는 쪽이 `openUp`에 줌. 회로의 `readNet`은 속을 연 블록을 `holds`로 받음.
+  하위 분전반: `edit/circuit/calc.ts`의 `treeOf`(간선과 분전반을 마디로 본 나무 · 고리 · 맨 위)와 `phasesUp`. 분전반마다의 상과 전압은 `CircuitCfg.feeds`, 맨 위는 `tops`.
+  답은 파이썬이 냄: `r823/rooms`(`rooms.py`)와 `r823/lay`(`lay.py`). 되풀이는 `tests/light823.test.ts` · `tests/app/light823.test.ts` · `tests/circuit822.test.ts`가 막음.
+  남은 것(다음 후보): 같은 밝기의 선을 도면층에 넣기, 깊이마다 다른 말뚝의 배근, 기운 등과 큰 기구를 나눠 셈하기, EULUMDAT, 나뉜 대로의 전압 강하, 도면에 이미 적힌 회로 번호와 분전반을 가리키는 화살표 읽기, 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 전기 회로와 분전반 부하표, 구석을 도는 타일, 대지의 둘레에서 넓이 받기(822차 — 리드가 정함):
   새 명령 `CIRCUITS`. 선을 길로 읽는 것은 `RUNQTY`의 `src/edit/runs/net.ts`(`readRuns`), 여기서는 그 선이 어느 기구에 닿는지로 묶음(`src/edit/circuit/net.ts`의 `readNet`: 끝 · 꺾인 데 · 지나가는 선 · 점 · 건너뛴 틈의 규칙이 머리글에). 부하 · 전류 · 상 · 전압 강하 · 번호 · 방마다 나누기는 `calc.ts`, 넣은 값과 글의 표지는 `mark.ts`, 차례와 도면에 넣기는 `src/app/circuit.ts`, 판은 `circuit-ui.ts`, CSV와 엑셀의 식은 `circuitfile.ts`.
   기구의 이름표는 핸들의 길(블록)이나 이룬 핸들의 첫째(기호 세기의 기호)임: 옮겨도 같음. 앱이 넣은 번호와 화살표는 `isCircuitMark`(`edit/elev/name.ts`)로 배선 · 방의 이름 · 도면 확인에서 뺌. 닿는 규칙을 바꾸면 `r822/plan`과 `r822/files`를, `readRuns`를 바꾸면 거기에 `r804/runs`를 함께 돌림.
   타일: `TileCfg.wrap`, 다음 벽의 칸은 `edit/tile/lay.ts`의 `turnLay`(이어진 벽의 시작은 「찍은 점」의 꼴로 적힘), 한 장을 둘로 자른 칸은 `turned`. 자는 `r822/wrap`. 대지: `Site.of`에 둘레의 핸들, 셈은 `src/app/basis.ts`의 `landOf`.
   되풀이는 `tests/circuit822.test.ts` · `tests/app/circuit822.test.ts` · `tests/tile820.test.ts` · `tests/app/areabasis798.test.ts`가 막음.
-  남은 것(다음 후보): 깊이마다 다른 말뚝의 배근, 분전반마다 다른 전압과 상 · 삼상 삼선 · 하위 분전반의 부하를 위로 더하기 · 나뉜 대로의 전압 강하, 도면에 이미 적힌 회로 번호와 분전반을 가리키는 화살표 읽기, 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
+  남은 것(다음 후보. 분전반마다 다른 전압과 상, 하위 분전반은 823차): 깊이마다 다른 말뚝의 배근, 삼상 삼선 · 나뉜 대로의 전압 강하, 도면에 이미 적힌 회로 번호와 분전반을 가리키는 화살표 읽기, 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 구적도의 겹친 도형과 붙은 샤프트, 세모만 · 사다리꼴 · 엑셀의 식 · 대지의 비율, 말뚝의 철근, 귀에 붙은 문과 벽 물량(821차 — 리드가 정함):
   구적도는 798차의 면적 산출 근거(`AREABASIS`)임. 도형끼리의 사이는 `src/edit/basis/relate.ts`(`relate`: 겹친 넓이로 가름, `crossesItself`: 나눈 면마다 돈 수, `slits`: 조금 벌어진 이웃), 나누는 법은 `split.ts`의 `Shapes`(`trap` · `tri`. `parts`의 답은 798차와 같아야 함 — 자 `r798/split` · `split2`), 엑셀의 칸은 `sums.ts`의 `basisCells`, 비율은 `ratesOf`. 조각의 갈래를 더하면 `partSize` · `lineOf` · `figureOf` · `wallGaps` · `KIND`를 함께 고침.
   표지에 고른 도형의 핸들을 적음(`basis.ts`의 `Mark.of`. 도면층으로 골랐으면 「*이름」): `lateShapes`가 인쇄하기 전에 견줌.

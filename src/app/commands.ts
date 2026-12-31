@@ -595,6 +595,12 @@ export function registerCommands(app: App): void {
     title: '전기 회로 · 부하표',
     run: async (ctx, arg) => (await import('./circuit-ui')).circuits(app, ctx, arg),
   });
+  // 등의 개수와 방의 밝기(823차). 순정 AutoCAD에 없는 이름이다: 방마다 드는 등의 수와 점마다의 밝기를 내고, 등과 표를 넣고 맞춘다
+  app.register({
+    name: 'ROOMLIGHT',
+    title: '조도 계산',
+    run: async (ctx, arg) => (await import('./light-ui')).roomLight(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',

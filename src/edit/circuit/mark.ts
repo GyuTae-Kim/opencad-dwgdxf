@@ -5,6 +5,9 @@ import { packCfg, readCfg } from '../cfgmark';
 import { CIRCUIT_APP } from '../elev/name';
 import { type Cls, type Kind, type Rule, type System, CLASSES } from './calc';
 
+/** 회로에서 넣은 값을 간직하는 열쇠(filekeep.ts) */
+export const CIRCUIT_KEEP = 'opencad.circuits.v1';
+
 export interface CircuitCfg {
   /** 배선의 도면층. null이면 짐작한다 */
   layers: string[] | null;
@@ -31,6 +34,10 @@ export interface CircuitCfg {
   sys: System;
   /** 상 전압(V) */
   volt: number | null;
+  /** 이 분전반만의 상과 전압(823차). 없는 분전반은 위의 것을 쓴다 */
+  feeds: Record<string, { sys: System; volt: number | null }>;
+  /** 간선으로 이어진 분전반 가운데 맨 위라고 사람이 정한 것들(823차) */
+  tops: string[];
   /** 굵기마다의 저항(Ω/km). 빈 글은 굵기를 모르는 선 */
   ohm: Record<string, number>;
   turn: 'turn' | 'even';
@@ -49,11 +56,12 @@ const words = (v: unknown): string[] => list(v).map(text).filter(Boolean);
 export const RANGE = { reach: [0, 1000], gap: [0, 3000], size: [0, 1e6], pf: [0.1, 1], rise: [0, 100], n: [1, 1000], va: [1, 1e7], use: [1, 100], volt: [1, 1000], ohm: [0, 1000], spare: [0, 100] } as const;
 const whole = (v: unknown, [lo, hi]: readonly [number, number]): number | null => ((n) => (n === null ? null : Math.round(n)))(num(v, lo, hi));
 const kindOf = (v: unknown): Partial<Kind> => ((o): Partial<Kind> => ({
-  ...(o.role === 'load' || o.role === 'pass' || o.role === 'panel' || o.role === 'off' ? { role: o.role } : {}),
+  ...((r) => (r ? { role: r } : {}))((['load', 'pass', 'panel', 'off', 'open'] as const).find((r) => r === o.role)),
   ...((c) => (c ? { cls: c } : {}))(CLASSES.find((c) => c === o.cls)),
   ...((n) => (n === null ? {} : { size: n }))(num(o.size, ...RANGE.size)), ...(o.unit === 'W' ? { unit: 'W' as const } : {}), ...((n) => (n === null ? {} : { pf: n }))(num(o.pf, ...RANGE.pf)),
   ...(o.every === true ? { every: true } : {}), ...((n) => (n ? { rise: n } : {}))(num(o.rise, ...RANGE.rise)),
 }))(obj(v));
+const sysOf = (v: unknown): System => (v === 'split' || v === 'three' ? v : 'one');
 const FIRST: Record<Cls, string> = { light: 'L', outlet: 'R', other: 'P' };
 const ruleOf = (v: unknown, c: Cls): Rule => ((o) => ({ pre: typeof o.pre === 'string' ? o.pre.slice(0, 20) : FIRST[c], n: whole(o.n, RANGE.n), va: num(o.va, ...RANGE.va), use: num(o.use, ...RANGE.use) }))(obj(v));
 const each = <T>(v: unknown, of: (x: unknown) => T | null): Record<string, T> => Object.fromEntries(Object.entries(obj(v)).flatMap(([k, x]) => ((t) => (t === null ? [] : [[k, t]]))(of(x)))) as Record<string, T>;
@@ -73,7 +81,8 @@ export function cfgOf(v: unknown): CircuitCfg {
     pins: each(o.pins, (x) => ((p) => ({ ...(text(p.no) ? { no: text(p.no) } : {}), ...((n) => (n === null ? {} : { ph: n }))(whole(p.ph, [0, 2])) }))(obj(x))),
     rules: Object.fromEntries(CLASSES.map((c) => [c, ruleOf(rules[c], c)])) as Record<Cls, Rule>,
     each: o.each !== false, anew: o.anew === true,
-    sys: o.sys === 'split' || o.sys === 'three' ? o.sys : 'one', volt: num(o.volt, ...RANGE.volt),
+    sys: sysOf(o.sys), volt: num(o.volt, ...RANGE.volt),
+    feeds: each(o.feeds, (x) => ((f) => ({ sys: sysOf(f.sys), volt: num(f.volt, ...RANGE.volt) }))(obj(x))), tops: words(o.tops),
     ohm: each(o.ohm, (x) => num(x, ...RANGE.ohm)), turn: o.turn === 'even' ? 'even' : 'turn', spare: whole(o.spare, RANGE.spare) ?? 0, mm: num(o.mm, 0, 1e6) ?? 0,
   };
 }

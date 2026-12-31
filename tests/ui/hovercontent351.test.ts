@@ -160,6 +160,8 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/tile-ui.ts': 1,
       // 822차: 전기 회로 판 — 위와 같다
       'src/app/circuit-ui.ts': 1,
+      // 823차: 조도 계산 판 — 위와 같다
+      'src/app/light-ui.ts': 1,
       // 805차: 판의 사건 멈춤 배열(띄우는 내용 없음)
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

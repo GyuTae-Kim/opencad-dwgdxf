@@ -7,11 +7,11 @@
  */
 import { type Entity, type Layer, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
-import { type Cls, type Drop, type Kind, type Load, CLASSES, PHASES, ampsOf, classOf, dropOf, loadOf, numbersFor, phaseSums, phasesFor, splitRooms, tenthsOf, unevenOf } from '../edit/circuit/calc';
-import { type CircuitCfg, cfgOf, noteMark, readNote, readNoteCfg, readTableMark, sameArrow, tableMark } from '../edit/circuit/mark';
+import { type Cls, type Drop, type Kind, type Load, CLASSES, PHASES, ampsOf, classOf, dropOf, groupsOf, loadOf, numbersFor, phaseSums, phasesFor, phasesUp, splitRooms, tenthsOf, treeOf, unevenOf } from '../edit/circuit/calc';
+import { CIRCUIT_KEEP as KEY, type CircuitCfg, cfgOf, noteMark, readNote, readNoteCfg, readTableMark, sameArrow, tableMark } from '../edit/circuit/mark';
 import { type Line, type Thing, type Way, gapTo, hullOf, middle, readNet, touched } from '../edit/circuit/net';
 import { missingAppOps } from '../edit/editcmds2/appid';
-import { CIRCUIT_APP, isElevMark, isTileMark } from '../edit/elev/name';
+import { CIRCUIT_APP } from '../edit/elev/name';
 import { legendsIn } from '../edit/legend';
 import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
@@ -19,8 +19,8 @@ import { isRebarOwn } from '../edit/rebar/mark';
 import { readRuns, sizedLayers } from '../edit/runs/net';
 import { Grid, far, meets } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
-import { ownMarks, placer } from '../edit/symbol/find';
 import type { App, CommandContext } from './app';
+import { type Device, type Devices, HUGE, LIGHT, devicesIn, kindsIn, openUp } from './devices';
 import type { DocState } from './docstate';
 import { smallestOf, upright } from './drawnblock';
 import type { LateThing } from './drawnlate';
@@ -31,29 +31,14 @@ import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
-import { gather } from './pointgather';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 import { symbolsOf } from './symbolcount';
 
-const KEY = 'opencad.circuits.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 type Word = (ko: string) => string;
-/** 이보다 큰 블록은 기구가 아니라 도면의 조각이다: 안에 든 블록을 본다(mm) */
-const HUGE = 3000;
 /** 칠한 점으로 볼 가장 큰 반지름(mm) */
 const DOT = 150;
 
-/** 도면에 놓인 기구 하나 */
-export interface Device {
-  /** 핸들로 지은 이름표. 옮겨도 같다 */
-  key: string;
-  kind: string;
-  /** mm, 가까운 데로 옮긴 자리 */
-  at: Vec2;
-  hull: Vec2[];
-  tops: string[];
-  layer: string;
-}
 export interface KindRow extends Kind {
   key: string;
   name: string;
@@ -104,16 +89,33 @@ export interface Loose {
   lines: number[];
   panels: string[];
 }
+/** 위 분전반에 한 줄로 더한 아래 분전반(823차) */
+export interface SubSum {
+  s: PanelSum;
+  /** 단상 2선이라 위의 한 상에 놓였으면 그 상 */
+  ph: number | null;
+  /** 0.1 VA: 위 분전반의 상마다의 몫 */
+  phases: number[];
+  used: number[];
+}
 export interface PanelSum {
   panel: Panel;
   list: Circuit[];
+  /** 이 분전반의 상의 이름과 상 전압 */
+  names: readonly string[];
+  volt: number | null;
+  subs: SubSum[];
+  /** 상이 달라 더하지 않은 아래 분전반들 */
+  odd: Panel[];
+  up: Panel | null;
   n: number;
-  /** 0.1 VA */
+  /** 0.1 VA. 기구의 수와 부하는 아래 분전반의 것까지 */
   sum: number;
   least: boolean;
   phases: number[];
   /** 수용률을 곱한 것. 넣지 않았으면 null */
   used: number | null;
+  usedPhases: number[];
   /** 가장 많이 흐르는 상의 전류 */
   amps: number | null;
 }
@@ -124,8 +126,12 @@ const PANEL = /분전|배전|PANEL|^L?DB\b|分電|配电|VERTEILER/i;
 const SURE = /분전|배전|分電|配电|VERTEILER|PANEL ?BOARD|^[LPM]?DB\b/i;
 const PASS = /스위치|SWITCH|(?:^|[^A-Z])SW(?:$|[^A-Z])|정션|JUNCTION|J.?BOX|접속|スイッチ|开关|SCHALTER/i;
 const OUTLET = /콘센트|전열|OUTLET|RECEPT|CONCENT|CONSENT|SOCKET|PLUG|コンセント|插座|STECKDOSE/i;
-const LIGHT = /등(?:$|[^가-힣])|조명|LIGHT|LAMP|LED|LUMIN|DOWN.?L|다운라이트|FL\d|照明|灯|LEUCHTE/i;
+/** 이름만으로 속에 든 기구라고 보는 것과, 이름이 기구라 속을 열지 않는 것(823차) */
+const HOLDS = (name: string): boolean => [SURE, PASS, OUTLET].some((x) => x.test(name));
+const DEVICE = (name: string): boolean => [PANEL, PASS, OUTLET, LIGHT].some((x) => x.test(name));
 const WIRE = /배선|전선|회로|WIRE|WIRING|CABLE|CIRCUIT|配線|回路|线路|KABEL|STROMKREIS/i;
+/** 간선으로 이어진 것 가운데 맨 위라고 말하는 이름(823차) */
+const MAIN = /주\s?분전|주\s?배전|메인|수배전|배전반|\bMAIN\b|^(?:MDB|MDP|MSB|LV)\b|主(?:分電|配電)|受配電|总配电|HAUPTVERT/i;
 const guess = (name: string): Pick<Kind, 'role' | 'cls'> => ({ role: PANEL.test(name) ? 'panel' : PASS.test(name) ? 'pass' : 'load', cls: OUTLET.test(name) ? 'outlet' : LIGHT.test(name) ? 'light' : 'other' });
 
 export class Circuits {
@@ -153,8 +159,16 @@ export class Circuits {
   /** 앱이 넣은 글과 화살표 */
   notes: Entity[] = [];
   kept = { locked: 0, gone: 0 };
+  /** 속에 든 기구를 하나씩 센 블록들(823차)과, 속에 전등이 들었으나 하나로 센 블록들 */
+  opened: { d: Device; holds: Device[] }[] = [];
+  lit: { name: string; n: number; of: string }[] = [];
+  /** 간선으로 이어졌으나 더하지 않은 분전반들: 고리로 이어짐 · 어느 것이 맨 위인지 모름(823차) */
+  stuck: { why: 'ring' | 'top'; of: Panel[] }[] = [];
+  /** 간선으로 이어진 분전반들의 무리 */
+  fed: Panel[][] = [];
   private devices: Device[] = [];
   private all: Device[] = [];
+  private found: Devices = { list: [], nest: new Map(), names: new Map(), own: () => false };
   private ink: Ink | null = null;
   private o: Vec2 = { x: 0, y: 0 };
   private gen = -1;
@@ -257,59 +271,19 @@ export class Circuits {
     const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e), true));
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.notes = tops.filter((e) => !!e.xdata && !!readNote(e));
-    // --- 블록 ---------------------------------------------------------------------------
-    const found = gather(st, picker, tops, { kinds: new Set(['block'] as const), inner: true }, (e) => out.has(e.handle) || isElevMark(e) || isTileMark(e)).filter((f) => !f.block.startsWith('*') && !((doc.blocks.get(tableKey(f.block))?.flags ?? 0) & 12));
-    // 여러 벌 삽입의 칸은 안에 든 것의 길에 적히는 꼴로
-    const keyOf = (src: string): string => src.replace(/#(\d+)$/, (_, n: string) => (Number(n) ? `@${Number(n) >> 16},${Number(n) & 65535}` : ''));
-    const pts = new Map<string, Vec2[]>(found.map((f) => [keyOf(f.src), []]));
-    const put = (on: readonly string[] | null | undefined, list: readonly Vec2[]): void => {
-      for (let i = 1; on && i < on.length; i++) pts.get(on.slice(0, i).join('/'))?.push(...list);
-    };
-    for (const s of ink.strokes) put(s.on, [s.a, s.b].map(this.to));
-    for (const b of ink.bends) put(b.on, b.pts.map(this.to));
-    for (const f of ink.fills) put(f.on, f.ring.map(this.to));
-    const like = new Map<string, { hull: Vec2[]; at: Vec2 }>();
-    const blocks = found.map((f): Device => {
-      const key = keyOf(f.src);
-      const at = this.to(f);
-      const hull = hullOf(pts.get(key)!);
-      if (hull.length > 1 && !like.has(f.block)) like.set(f.block, { hull, at });
-      return { key, kind: `b:${f.block}`, at, hull, tops: [key.split(/[/@]/)[0]!], layer: f.layer };
-    });
-    // 여러 벌 삽입의 칸과 외부 참조 안의 것은 선마다의 길이 없다: 같은 블록의 둘레를 옮겨 쓴다
-    for (const d of blocks) if (d.hull.length < 2) ((x) => (d.hull = x ? x.hull.map((p) => ({ x: p.x - x.at.x + d.at.x, y: p.y - x.at.y + d.at.y })) : [d.at]))(like.get(d.kind.slice(2)));
-    const wide = (d: Device): number => ((b) => Math.hypot(b[2]! - b[0]!, b[3]! - b[1]!))(d.hull.reduce((b, p) => [Math.min(b[0]!, p.x), Math.min(b[1]!, p.y), Math.max(b[2]!, p.x), Math.max(b[3]!, p.y)], [Infinity, Infinity, -Infinity, -Infinity]));
-    const parents = new Set(blocks.flatMap((d) => ((i) => (i < 0 ? [] : [d.key.slice(0, i)]))(d.key.lastIndexOf('/'))));
-    const open = new Set(blocks.filter((d) => parents.has(d.key) && wide(d) > HUGE).map((d) => d.key));
-    const leaf = blocks.filter((d) => !open.has(d.key) && d.key.split('/').slice(1).every((_, i, l) => ((up) => open.has(up) || !pts.has(up))(d.key.split('/').slice(0, l.length - i).join('/'))));
-    // 도면의 테두리처럼 큰 블록은 기구가 아니고, 그 안의 선은 배선일 수 있다
-    const small = leaf.filter((d) => wide(d) <= HUGE);
-    const inside = new Set(small.map((d) => d.key));
-    const within = (on: readonly string[]): boolean => on.some((_, i) => i > 0 && inside.has(on.slice(0, i).join('/')));
-    // --- 블록이 아닌 기호 ------------------------------------------------------------------
-    const drawn = new Set<string>();
-    const signs = (symbols ? sym.seen : []).flatMap(({ kept, sym: s, hits }) => hits.flatMap((h): Device[] => {
-      const own = ownMarks(sym.marks, s, h).map((i) => sym.marks[i]!);
-      // 같은 모양을 블록으로도 넣었으면 그것은 블록으로 이미 셌다
-      if (own.some((m) => within(m.on))) return [];
-      for (const m of own) for (const top of m.k === 'a' && m.tops ? m.tops : [m.on.join('/')]) drawn.add(top);
-      const p = placer(s, h);
-      const hs = own.flatMap((m) => m.on[0] ?? []).sort();
-      return [{ key: `s:${kept.id}:${hs[0] ?? `${h.to.x},${h.to.y}`}`, kind: `s:${kept.id}`, at: this.to(h.to), hull: hullOf(s.hull.map((q) => this.to(p.p(q)))), tops: [...new Set(hs)], layer: h.layer }];
-    }));
-    this.all = [...small, ...signs];
-    this.names = new Map([...small.map((d) => [d.kind, d.kind.slice(2)] as const), ...(symbols ? sym.seen : []).map((s) => [`s:${s.kept.id}`, s.kept.name] as const)]);
+    const got = (this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, this.to));
+    this.names = got.names;
     this.donuts = new Map(tops.flatMap((e) => {
       if (e.type !== 'LWPOLYLINE' || !e.closed || e.verts.length !== 6 || !(e.constantWidth > 0) || !e.verts[2] || !e.verts[5]) return [];
       const [a, b] = [this.to({ x: e.verts[0]!, y: e.verts[1]! }), this.to({ x: e.verts[3]!, y: e.verts[4]! })];
       return [[e.handle, { c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, r: (far(a, b) + e.constantWidth * this.k) / 2 }] as const];
     }));
-    this.own = (on) => !!on && (this.donuts.has(on[0]!) || drawn.has(on.join('/')) || drawn.has(on[0]!) || within(on));
+    this.own = (on) => !!on && (this.donuts.has(on[0]!) || got.own(on));
     this.gen = gen;
     this.count();
     return true;
   }
-  private names = new Map<string, string>();
+  private names: ReadonlyMap<string, string> = new Map();
   /** 두 호를 두껍게 이은 도넛: 칠한 점이다 */
   private donuts = new Map<string, { c: Vec2; r: number }>();
   /** 그 선이 기호나 점의 것인지: 배선이 아니다 */
@@ -359,6 +333,7 @@ export class Circuits {
     // 용량이나 번호만 바꿨으면 선을 다시 읽지 않는다
     const key = JSON.stringify([cfg.layers, cfg.gap, cfg.layers ? 0 : cfg.reach]);
     if (this.how?.ink !== ink || this.how.key !== key) {
+      this.all = this.found.list;
       const on = this.wires(ink);
       const read = readRuns(ink, ({ layer, on: path }) => (on.has(layer) && !this.own(path) ? 'w' : null), { gap: cfg.gap, fold: 'no', leads: 'auto' });
       this.lines = read.edges.map((e) => ({ ends: e.ends, pts: e.pts.map(this.to), len: e.len, size: e.size?.key ?? '', bridge: e.bridge }));
@@ -370,9 +345,11 @@ export class Circuits {
     const role = new Map(this.kinds.map((x) => [x.key, x]));
     this.devices = this.all.filter((d) => role.get(d.kind)!.role === 'load');
     const passes = this.all.filter((d) => role.get(d.kind)!.role === 'pass');
-    const things: Thing[] = [...this.devices, ...passes, ...this.panels].map((d) => ({ at: d.at, hull: d.hull, panel: false }));
     const [passAt, panelAt] = [this.devices.length, this.devices.length + passes.length];
-    for (let i = panelAt; i < things.length; i++) things[i]!.panel = true;
+    const things: Thing[] = [...this.devices, ...passes, ...this.panels].map((d, i) => ({ at: d.at, hull: d.hull, panel: i >= panelAt }));
+    // 속을 연 블록(823차): 겉에 닿은 배선은 속의 것들에 닿은 것이다
+    const order = new Map([...this.devices, ...passes, ...this.panels].map((d, i) => [d.key, i]));
+    for (const { d, holds } of this.opened) ((own) => own.length && things.push({ at: d.at, hull: d.hull, panel: false, holds: own }))(holds.flatMap((x) => order.get(x.key) ?? []));
     const net = readNet(things, this.lines, { reach: cfg.reach, dots: this.dots(ink) });
     this.lone = net.lone.flatMap(({ i, near }) => (i < passAt ? [{ d: this.devices[i]!, near }] : []));
     this.crossed = net.crossed.flatMap((i) => (i < passAt ? [this.devices[i]!] : []));
@@ -420,8 +397,9 @@ export class Circuits {
     const table = Object.fromEntries(this.kinds.map((x) => [x.key, x])) as Record<string, Kind>;
     const said = new Map<string, string>();
     if (!cfg.anew) for (const e of this.notes) ((m) => m?.kind === 'no' && e.type === 'TEXT' && said.set(m.key, e.text.trim()))(readNote(e));
-    const phases = PHASES[cfg.sys].length;
     this.circuits = this.panels.flatMap((pn, p) => {
+      const { sys, volt } = this.feedOf(pn.key);
+      const phases = PHASES[sys].length;
       const own = drafts.filter((d) => d.p === p).map((d) => {
         const devices = d.list.map((i) => this.devices[i]!);
         const load = loadOf(table, devices.map((x) => x.kind));
@@ -441,11 +419,11 @@ export class Circuits {
       const ph = phasesFor(own.map((x) => ({ load: x.load, own: x.own })), phases, cfg.turn);
       return own.map(({ d, devices, load, cls }, i): Circuit => {
         const every = phases > 1 && load.items.every((x) => table[x.kind]!.every);
-        const amps = cfg.volt && (load.sum || !load.dark) ? ampsOf(load, phases, cfg.volt) : null;
+        const amps = volt && (load.sum || !load.dark) ? ampsOf(load, phases, volt) : null;
         const up = this.rise(pn);
         const ways = d.list.map((j) => ((w) => (w ? { w, up: up + (table[this.devices[j]!.kind]!.rise || 0) } : null))(wayOf(j, p)));
         const known = ways.flatMap((w) => (w ? [w] : []));
-        const drops = amps === null || load.dark || !Object.keys(cfg.ohm).length ? [] : known.map((w) => dropOf(w.w, w.up, amps, cfg.volt!, every, cfg.ohm));
+        const drops = amps === null || load.dark || !Object.keys(cfg.ohm).length ? [] : known.map((w) => dropOf(w.w, w.up, amps, volt!, every, cfg.ohm));
         const { n, va } = cfg.rules[cls];
         return {
           panel: pn.key, no: no.get(own[i]!)!, cls, devices, lines: d.lines, load, hand: d.hand, ph: ph[i]!, every, amps,
@@ -458,33 +436,102 @@ export class Circuits {
       });
     });
     const astray = this.lone.length > 0 || this.loose.length > 0;
-    this.sums = this.panels.map((pn): PanelSum => {
+    // --- 분전반의 합: 아래 분전반부터(823차) ---------------------------------------------------
+    const links = net.bunches.flatMap((b) => (b.panels.length > 1 && !b.things.some((i) => i < passAt) ? [b.panels.map((x) => x.panel - panelAt)] : []));
+    const tree = treeOf(this.panels.length, links, new Set(this.panels.flatMap((x, i) => (cfg.tops.includes(x.key) ? [i] : []))), new Set(this.panels.flatMap((x, i) => (MAIN.test(x.name) ? [i] : []))));
+    this.stuck = tree.stuck.map(({ why, of }) => ({ why, of: of.map((i) => this.panels[i]!) }));
+    this.fed = groupsOf(this.panels.length, links).map((g) => g.map((i) => this.panels[i]!));
+    const use = CLASSES.some((c) => cfg.rules[c].use !== null);
+    const rated = (v: readonly { cls: Cls; sum: number }[]): number => v.reduce((n, x) => n + (x.sum * (cfg.rules[x.cls].use ?? 100)) / 100, 0);
+    // 수용률은 기구의 갈래마다: 한 회로에 섞였어도 저마다의 것을 곱한다
+    const parts = (c: Circuit): { cls: Cls; sum: number; every: number }[] => c.load.items.map((x) => ({ cls: table[x.kind]!.cls, sum: x.n * (x.each ?? 0), every: table[x.kind]!.every ? x.n * (x.each ?? 0) : 0 }));
+    const total = (l: readonly number[]): number => l.reduce((a, b) => a + b, 0);
+    const done: PanelSum[] = [];
+    for (const i of tree.order) {
+      const pn = this.panels[i]!;
+      const { sys, volt } = this.feedOf(pn.key);
+      const names = PHASES[sys];
+      const phases = names.length;
       const list = this.circuits.filter((c) => c.panel === pn.key);
       const sums = phaseSums(list, phases);
-      const sum = list.reduce((n, c) => n + c.load.sum, 0);
-      const use = CLASSES.some((c) => cfg.rules[c].use !== null);
-      const rated = (v: readonly { cls: Cls; sum: number }[]): number => v.reduce((n, x) => n + (x.sum * (cfg.rules[x.cls].use ?? 100)) / 100, 0);
-      // 수용률은 기구의 갈래마다: 한 회로에 섞였어도 저마다의 것을 곱한다
-      const parts = (c: Circuit): { cls: Cls; sum: number; every: number }[] => c.load.items.map((x) => ({ cls: table[x.kind]!.cls, sum: x.n * (x.each ?? 0), every: table[x.kind]!.every ? x.n * (x.each ?? 0) : 0 }));
-      const ofPhase = use ? sums.map((_, i) => list.reduce((n, c) => n + rated(parts(c).map((x) => ({ cls: x.cls, sum: x.every / phases + (c.ph === i ? x.sum - x.every : 0) }))), 0)) : sums;
-      return { panel: pn, list, n: list.reduce((n, c) => n + c.load.n, 0), sum, least: astray || list.some((c) => c.load.dark > 0), phases: sums, used: use ? rated(list.flatMap(parts)) : null, amps: cfg.volt ? ofPhase.reduce((m, v) => Math.max(m, v), 0) / 10 / cfg.volt : null };
-    });
+      const ofPhase = use ? sums.map((_, k) => list.reduce((n, c) => n + rated(parts(c).map((x) => ({ cls: x.cls, sum: x.every / phases + (c.ph === k ? x.sum - x.every : 0) }))), 0)) : [...sums];
+      // 단상 2선인 아래 분전반은 회로처럼 위의 한 상에 놓인다: 회로들 뒤에 이어서 차례를 받는다
+      const kids = tree.kids[i]!.map((k) => done[k]!).sort((a, b) => nameOrder(a.panel.name, b.panel.name));
+      const single = kids.filter((k) => k.phases.length < phases && k.phases.length === 1);
+      const at = phasesFor([...list.map((c) => ({ load: c.load, own: c.ph })), ...single.map((k) => ({ load: { sum: k.sum, every: 0 }, own: cfg.pins[`p ${k.panel.key}`]?.ph ?? null }))], phases, cfg.turn).slice(list.length);
+      const subs: SubSum[] = [];
+      const odd: Panel[] = [];
+      for (const k of kids) {
+        const ph = single.includes(k) ? at[single.indexOf(k)]! : null;
+        const [own, used] = [phasesUp(k.phases, phases, ph ?? 0), phasesUp(k.usedPhases, phases, ph ?? 0)];
+        k.up = pn;
+        if (own && used) subs.push({ s: k, ph, phases: own, used });
+        else odd.push(k.panel);
+      }
+      const all = sums.map((v, k) => v + total(subs.map((x) => x.phases[k]!)));
+      const usedPhases = ofPhase.map((v, k) => v + total(subs.map((x) => x.used[k]!)));
+      done[i] = {
+        panel: pn, list, names, volt, subs, odd, up: null, n: list.reduce((n, c) => n + c.load.n, 0) + total(subs.map((x) => x.s.n)), sum: total(list.map((c) => c.load.sum)) + total(subs.map((x) => x.s.sum)),
+        least: astray || odd.length > 0 || list.some((c) => c.load.dark > 0) || subs.some((x) => x.s.least) || tree.stuck.some((x) => x.of.includes(i)),
+        phases: all, used: use ? rated(list.flatMap(parts)) + total(subs.map((x) => x.s.used ?? 0)) : null, usedPhases, amps: volt ? usedPhases.reduce((m, v) => Math.max(m, v), 0) / 10 / volt : null,
+      };
+    }
+    this.sums = done;
     this.ends = this.how.loose.filter((p) => !things.some((t) => gapTo(t.hull, p) <= cfg.reach));
     this.stubs = net.bunches.flatMap((b) => (b.panels.length === 1 && !b.things.some((i) => i < passAt) ? b.panels.flatMap((x) => x.at.map((v) => v.p)) : []));
   }
+  /** 그 분전반의 상과 상 전압: 제 것이 있으면 그것(823차) */
+  feedOf = (key: string): { sys: CircuitCfg['sys']; volt: number | null } => this.cfg.feeds[key] ?? this.cfg;
+  /** 이 분전반만의 상과 전압. null이면 함께 쓰는 것을 따른다 */
+  feed(key: string, to: Partial<CircuitCfg['feeds'][string]> | null): void {
+    const rest = Object.fromEntries(Object.entries(this.cfg.feeds).filter(([k]) => k !== key));
+    const { sys, volt } = this.feedOf(key);
+    this.set({ feeds: to ? { ...rest, [key]: { sys, volt, ...to } } : rest });
+  }
+  /** 간선으로 이어진 무리의 맨 위. 빈 글이면 이름에서 */
+  top(group: readonly Panel[], key: string): void {
+    this.set({ tops: [...this.cfg.tops.filter((k) => !group.some((p) => p.key === k)), ...(key ? [key] : [])] });
+  }
+  /** 아래 분전반이 위의 어느 상을 쓰는지 */
+  pinSub(key: string, ph: number | null): void {
+    const { [`p ${key}`]: _, ...pins } = this.cfg.pins;
+    this.set({ pins: ph === null ? pins : { ...pins, [`p ${key}`]: { ph } } });
+  }
   /** 분전반의 오르내리는 길이(m) */
   private rise = (p: Panel): number => ((d) => (d ? (this.cfg.kinds[d.kind]?.rise ?? 0) : (this.cfg.kinds[p.key]?.rise ?? 0)))(this.all.find((x) => x.key === p.key));
-  /** 종류마다의 갈래: 정한 것이 없으면 배선에 닿은 블록과, 그 블록들과 같은 도면층에 놓인 블록을 기구로 본다 */
+  /**
+   * 종류마다의 갈래. 처음에는 블록마다 하나로 보고, 아는 기구를 담은 것만 속을 연다(823차): 콘센트 둘을 넣은 책상은 콘센트 둘이다.
+   * 아는 기구 = 사람이 정한 것, 블록 밖에도 놓인 기구, 두른 기호, 이름이 콘센트 · 스위치 · 분전반인 것. 이름만 전등인 것은 등 기구 속의 램프일 수 있어 열지 않고 말한다
+   */
   private sort(): void {
-    const { cfg, all } = this;
-    const hit = touched(all.map((d) => ({ at: d.at, hull: d.hull, panel: false })), this.lines, cfg.reach);
-    const wired = new Set([...hit].map((i) => all[i]!.kind));
-    const layers = new Set(all.filter((d) => wired.has(d.kind) && cfg.kinds[d.kind]?.role !== 'off').map((d) => tableKey(d.layer)));
+    const { cfg, found } = this;
+    const role = (k: string): Kind['role'] | undefined => cfg.kinds[k]?.role;
+    const first = new Map(this.classify(found.list, []).map((k) => [k.key, k.role]));
+    const known = (k: string): boolean => (role(k) ? role(k) !== 'off' && role(k) !== 'open' : k.startsWith('s:') || (first.has(k) && first.get(k) !== 'off') || HOLDS(found.names.get(k) ?? ''));
+    const plain = (d: Device): boolean => !role(d.kind) && cfg.kinds[d.kind]?.size === undefined && !DEVICE(found.names.get(d.kind) ?? '');
+    const memo = new Map<string, boolean>();
+    const opens = (d: Device): boolean => role(d.kind) === 'open' || (plain(d) && (memo.get(d.kind) ?? (memo.set(d.kind, [...kindsIn(found, d)].some(known)), memo.get(d.kind)!)));
+    const { list, outer } = openUp(found, opens);
+    [this.all, this.opened] = [list, outer];
+    const lit = new Map<string, { name: string; n: number; of: string }>();
+    for (const d of found.list) if (plain(d) && !outer.some((o) => o.d === d)) ((k) => k && (lit.get(d.kind) ?? (lit.set(d.kind, { name: found.names.get(d.kind)!, n: 0, of: found.names.get(k)! }), lit.get(d.kind)!)).n++)([...kindsIn(found, d)].find((x) => LIGHT.test(found.names.get(x) ?? '')));
+    this.lit = [...lit.values()].filter((x) => first.get(`b:${x.name}`) !== 'off');
+    this.kinds = [...this.classify(list, outer), ...[...new Set(outer.map((o) => o.d.kind))].map((key): KindRow => ({ size: null, unit: 'VA', pf: null, every: false, rise: 0, cls: 'other', role: 'open', key, name: found.names.get(key) ?? key, n: outer.filter((o) => o.d.kind === key).length, wired: false, set: role(key) !== undefined }))];
+  }
+  /** 그 종류의 블록 안에 다른 블록이나 기호가 들었는지: 속을 열 수 있다 */
+  holdsAny = (kind: string): boolean => this.found.list.some((d) => d.kind === kind && this.found.nest.has(d.key));
+  /** 정한 것이 없으면 배선에 닿은 블록과, 그 블록들과 같은 도면층에 놓인 블록을 기구로 본다 */
+  private classify(all: readonly Device[], outer: readonly { d: Device; holds: Device[] }[]): KindRow[] {
+    const { cfg } = this;
+    const at = new Map(all.map((d, i) => [d, i]));
+    const hit = touched([...all.map((d): Thing => ({ at: d.at, hull: d.hull, panel: false })), ...outer.map(({ d, holds }): Thing => ({ at: d.at, hull: d.hull, panel: false, holds: holds.map((x) => at.get(x)!) }))], this.lines, cfg.reach);
+    const wired = new Set([...hit].flatMap((i) => all[i]?.kind ?? []));
+    const layers = new Set(all.filter((d) => !d.inside && wired.has(d.kind) && cfg.kinds[d.kind]?.role !== 'off').map((d) => tableKey(d.layer)));
     layers.delete('0');
     const by = new Map<string, KindRow>();
     for (const d of all) {
       const had = by.get(d.kind);
-      const near = d.kind.startsWith('s:') || wired.has(d.kind) || layers.has(tableKey(d.layer));
+      const near = d.kind.startsWith('s:') || wired.has(d.kind) || (!d.inside && layers.has(tableKey(d.layer)));
       if (had) {
         had.n++;
         if (near && !had.set && had.role === 'off') had.role = guess(had.name).role;
@@ -495,7 +542,7 @@ export class Circuits {
       const first = guess(name);
       by.set(d.kind, { size: null, unit: 'VA', pf: null, every: false, rise: 0, cls: first.cls, ...own, role: own?.role ?? (near || SURE.test(name) ? first.role : 'off'), key: d.kind, name, n: 1, wired: wired.has(d.kind), set: own?.role !== undefined });
     }
-    this.kinds = [...by.values()].sort((a, b) => Number(a.role === 'off') - Number(b.role === 'off') || nameOrder(a.name, b.name));
+    return [...by.values()].sort((a, b) => Number(a.role === 'off') - Number(b.role === 'off') || nameOrder(a.name, b.name));
   }
   /** 분전반들: 분전반으로 정한 기호와, 고른 객체 */
   private boxes(): void {
@@ -524,7 +571,7 @@ export class Circuits {
   private nameNear(p: Panel): string | undefined {
     let best: { d: number; text: string } | null = null;
     for (const l of this.ink!.labels) {
-      if (!/^(?=.*[A-Z가-힣])[A-Z가-힣][\w가-힣 .#/-]{0,15}$/i.test(l.text) || !(PANEL.test(l.text) || /^[A-Z]{1,4}[-. ]?\d/i.test(l.text))) continue;
+      if (!/^(?=.*[A-Z가-힣])[A-Z가-힣][\w가-힣 .#/-]{0,15}$/i.test(l.text) || !(PANEL.test(l.text) || MAIN.test(l.text) || /^[A-Z]{1,4}[-. ]?\d/i.test(l.text))) continue;
       const d = gapTo(p.hull, this.to(l.c));
       if (d < 600 && (!best || d < best.d)) best = { d, text: l.text };
     }
@@ -559,25 +606,29 @@ export class Circuits {
   nameOf = (key: string): string => this.names.get(key) ?? key;
   itemsText = (l: Load): string => l.items.map((x) => `${this.names.get(x.kind) ?? x.kind} ${x.n}`).join(', ');
   /** 상의 이름. 모든 상을 쓰면 모두 */
-  phaseText = (c: Circuit): string => ((names) => (c.every ? names.join('') : names[c.ph]!))(PHASES[this.cfg.sys]);
+  phaseText = (c: Circuit): string => ((names) => (c.every ? names.join('') : names[c.ph]!))(PHASES[this.feedOf(c.panel).sys]);
   /** 상마다의 몫(0.1 VA) */
-  private shares = (c: Circuit): number[] => phaseSums([c], PHASES[this.cfg.sys].length);
+  private shares = (c: Circuit): number[] => phaseSums([c], PHASES[this.feedOf(c.panel).sys].length);
+  /** 아래 분전반의 줄에 적는 전류: 가장 많이 흐르는 상의 것 */
+  subAmps = (s: PanelSum, x: SubSum): number | null => (s.volt ? x.phases.reduce((m, v) => Math.max(m, v), 0) / 10 / s.volt : null);
   /** 부하표의 줄들. 첫 줄이 머리글 */
   sheet(s: PanelSum, word: Word): string[][] {
     const { cfg } = this;
-    const names = PHASES[cfg.sys];
+    const { names } = s;
     const three = names.length > 1;
-    const [amps, m, drop] = [cfg.volt !== null, s.list.some((c) => c.far !== null), s.list.some((c) => c.drop)];
+    const [amps, m, drop] = [s.volt !== null, s.list.some((c) => c.far !== null), s.list.some((c) => c.drop)];
     const least = s.least ? '≥ ' : '';
     const row = (no: string, cls: string, text: string, n: string, va: string, ph: string[], a = '', long = '', v = '', rate = '', note = ''): string[] => [no, cls, text, n, va, ...(three ? names.map((_, i) => ph[i] ?? '') : []), ...(amps ? [a] : []), ...(m ? [long] : []), ...(drop ? [v, rate] : []), note];
     const k = (c: Circuit): string => (c.load.dark ? '≥ ' : '');
     return [
       row(word('회로'), word('용도'), word('기구'), word('개수'), word('부하(VA)'), names.map((x) => `${x} (VA)`), word('전류(A)'), word('가장 먼 기구(m)'), word('전압 강하(V)'), word('전압 강하(%)'), word('비고')),
       ...s.list.map((c) => row(c.no, word(CLASS[c.cls]), this.itemsText(c.load), String(c.load.n), k(c) + va(c.load.sum), this.shares(c).map((x) => (x > 0 ? va(x) : '')), c.amps === null ? '' : k(c) + fixed(c.amps, 2), c.far === null ? '' : fixed(c.far, 1), c.drop?.v ? fixed(c.drop.v, 2) : '', c.drop?.rate ? fixed(c.drop.rate, 2) : '', this.remarks(c, word).join(', '))),
+      ...s.subs.map((x) => row(x.s.panel.name, word('하위 분전반'), '', String(x.s.n), (x.s.least ? '≥ ' : '') + va(x.s.sum), x.phases.map((v) => (v > 0 ? va(v) : '')), ((a) => (a === null ? '' : (x.s.least ? '≥ ' : '') + fixed(a, 2)))(this.subAmps(s, x)))),
+      ...s.odd.map((p) => row(p.name, word('하위 분전반'), '', '', '', [], '', '', '', '', word('상이 달라 더하지 않음'))),
       ...Array.from({ length: cfg.spare }, (_, i) => row(`${word('예비')} ${i + 1}`, word('예비'), '', '', '', [])),
       row(word('합계'), '', '', String(s.n), least + va(s.sum), s.phases.map((x) => least + va(x)), '', '', '', '', three && s.sum ? `${word('상마다의 치우친 몫')} ${fixed(unevenOf(s.phases), 1)}%` : ''),
       ...(s.used === null ? [] : [row(word('수용률을 곱한 부하'), '', CLASSES.filter((c) => cfg.rules[c].use !== null).map((c) => `${word(CLASS[c])} ${cfg.rules[c].use}%`).join(', '), '', least + va(s.used), [])]),
-      ...(s.amps === null ? [] : [row(word('간선 전류'), '', `${word(three ? '가장 큰 상의 부하 ÷ 상 전압' : '부하 ÷ 전압')} (${cfg.volt} V)`, '', '', [], least + fixed(s.amps, 2))]),
+      ...(s.amps === null ? [] : [row(word('간선 전류'), '', `${word(three ? '가장 큰 상의 부하 ÷ 상 전압' : '부하 ÷ 전압')} (${s.volt} V)`, '', '', [], least + fixed(s.amps, 2))]),
     ];
   }
   /** 전압 강하의 식: 「2 × 8.18 A × 8.92 Ω/km × 34.5 m ÷ 1000」 */
@@ -598,7 +649,7 @@ export class Circuits {
     const handle = await placeTable(app, st, ctx, 'CIRCUITS', h, async (picked) => {
       if (picked && this.late) await this.load();
       const s = this.sums.find((x) => x.panel.key === panel);
-      return app.active === st && !ctx.signal?.aborted && s?.list.length ? this.texts(s, word) : null;
+      return app.active === st && !ctx.signal?.aborted && s && s.list.length + s.subs.length ? this.texts(s, word) : null;
     }, { wide: 44, xdata: [tableMark(panel, this.cfg)] });
     if (handle) this.gen = st.gen;
     return !!handle;
@@ -845,7 +896,7 @@ export class Circuits {
 export const va = (tenths: number): string => ((v) => fixed(v / 10, v % 10 ? 1 : 0))(Math.round(tenths));
 const LAYERS = { no: ['전기-회로번호', 3], arrow: ['전기-회로화살표', 1] } as const;
 export const CLASS: Record<Cls, string> = { light: '전등', outlet: '전열', other: '그 밖' };
-const WORDS = ['부하표', '회로', '용도', '기구', '개수', '부하(VA)', '전류(A)', '가장 먼 기구(m)', '전압 강하(V)', '전압 강하(%)', '비고', '예비', '합계', '상마다의 치우친 몫', '수용률을 곱한 부하', '간선 전류', '가장 큰 상의 부하 ÷ 상 전압', '부하 ÷ 전압', ...Object.values(CLASS)];
+const WORDS = ['하위 분전반', '상이 달라 더하지 않음', '부하표', '회로', '용도', '기구', '개수', '부하(VA)', '전류(A)', '가장 먼 기구(m)', '전압 강하(V)', '전압 강하(%)', '비고', '예비', '합계', '상마다의 치우친 몫', '수용률을 곱한 부하', '간선 전류', '가장 큰 상의 부하 ÷ 상 전압', '부하 ÷ 전압', ...Object.values(CLASS)];
 
 const sets = new WeakMap<DocState, Circuits>();
 /** 이 도면에서 회로를 나눈 적이 있는지 */
