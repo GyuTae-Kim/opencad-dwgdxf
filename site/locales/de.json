@@ -13526,5 +13526,9 @@
   "방의 지수": "Index des Raums",
   "조명률에 곱하는 광속": "Mit dem Wirkungsgrad multiplizierter Lichtstrom",
   "셈한 개수": "Errechnete Anzahl",
-  "드는 개수의 평균": "Mittelwert bei benötigter Anzahl"
+  "드는 개수의 평균": "Mittelwert bei benötigter Anzahl",
+  "벽의 도면층에 홀로 선 직사각형이나 원 {0}개를 기둥으로 보았습니다.": "Freistehende Rechtecke oder Kreise auf dem Wandlayer, als Stützen gewertet: {0}.",
+  "기둥으로 본 것 {0}": "Als Stütze gewertet {0}",
+  "기둥으로 보지 않은 안쪽 도형 {0}개. 기둥이면 방의 둘레와 함께 고르십시오.": "Formen im Raum, nicht als Stützen gewertet: {0}. Ist eine davon eine Stütze, wählen Sie sie zusammen mit dem Raumumriss.",
+  "기둥으로 보지 않은 것 {0}": "Nicht als Stütze gewertet {0}"
 }

@@ -63,3 +63,5 @@ export function meetLine(a: Vec2, b: Vec2, by: readonly Vec2[]): Vec2[] {
   }
   return t0 < t1 ? [t0, t1].map((t) => ({ x: a.x + d.x * t, y: a.y + d.y * t })) : [];
 }
+/** 동그라미와 넓이가 같은 여러모꼴. 안에 그린 꺾은선은 넓이가 모자란다(823차) */
+export const evenRound = (c: Vec2, r: number, n = 48): Poly => ((k) => Array.from({ length: n }, (_, i) => ((t) => ({ x: c.x + k * Math.cos(t), y: c.y + k * Math.sin(t) }))((2 * Math.PI * i) / n)))(r * Math.sqrt((2 * Math.PI) / n / Math.sin((2 * Math.PI) / n)));

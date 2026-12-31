@@ -293,6 +293,8 @@ class LightPanel {
       ...(blank.length ? [p(uiFill('드는 개수를 내려면 넣으십시오: {0}', this.lackText(blank)), 'bad')] : []),
       ...spots('어느 방에도 들지 않은 등 {0}개. 셈에 들지 않았습니다.', '방 밖의 등 {0}', set.outside.map(near)),
       ...spots('같은 자리에 겹친 같은 등 {0}개는 하나로 보았습니다.', '겹친 등 {0}', set.twins.map(near)),
+      ...spots('벽의 도면층에 홀로 선 직사각형이나 원 {0}개를 기둥으로 보았습니다.', '기둥으로 본 것 {0}', read.lone.map((pts) => ({ pts, tops: [] })), 'dim'),
+      ...spots('기둥으로 보지 않은 안쪽 도형 {0}개. 기둥이면 방의 둘레와 함께 고르십시오.', '기둥으로 보지 않은 것 {0}', read.loose.map((pts) => ({ pts, tops: [] })), 'dim'),
       ...(set.opened.length ? [p(uiFill('속에 든 등을 하나씩 센 블록: {0}', set.opened.join(', ')), 'dim')] : []),
       ...(hidden ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '셈하는 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
@@ -305,6 +307,11 @@ class LightPanel {
     if (!set) return;
     set.set(cfg);
     await set.load();
+    if (this.set === set) this.changed();
+  }
+
+  private async turn(set: RoomLights, key: string, on: boolean): Promise<void> {
+    await set.light(key, on);
     if (this.set === set) this.changed();
   }
 
@@ -416,7 +423,7 @@ class LightPanel {
           this.field('폭이나 지름(mm)', this.number(this.fresh.w, [10, 10000], (w) => void (this.fresh.w = w))),
           this.field('길이(mm)', this.number(this.fresh.d, [10, 10000], (d) => void (this.fresh.d = d), uiText('비우면 둥근 등'))),
           h('div', { class: 'rq-row' }, this.button('만들기', () => (this.fresh.w === null ? this.tell(uiText('등의 폭을 넣으십시오.'), true) : this.run('N')))))]),
-        ...(off.length ? [box('off', false, own(uiFill('등이 아닌 블록과 기호 {0}가지', String(off.length))), '', ...off.map((k) => this.check(own(`${k.name} \u00d7 ${k.n}`), false, () => (set.lamp(k.key, { on: true }), this.changed()))))] : []),
+        ...(off.length ? [box('off', false, own(uiFill('등이 아닌 블록과 기호 {0}가지', String(off.length))), '', ...off.map((k) => this.check(own(`${k.name} \u00d7 ${k.n}`), false, () => void this.turn(set, k.key, true))))] : []),
         h('p', { class: 'dim' }, '블록이 아니라 선으로 그린 등은 「기호 세기」에서 하나를 두르면 여기에 나옵니다.')),
       box('lay', false, '늘어놓기', 'rq-box',
         this.field('벽에서 첫 줄까지(m)', this.number(cfg.wall, RANGE.wall, (wall) => this.to({ wall }), uiText('사이의 절반'))),
@@ -460,7 +467,7 @@ class LightPanel {
         this.field('배광의 0°를 더 돌리기(°)', this.number(lamp.turn || null, RANGE.turn, (turn) => to({ turn: turn ?? 0 }), '0')),
       ] : [this.field('빛이 퍼지는 각(°)', this.number(lamp.beam, RANGE.beam, (beam) => to({ beam }), uiText('비우면 확산'))), h('p', { class: 'dim' }, lamp.beam === null ? '배광 파일이 없어 고르게 퍼지는 면(확산)으로 봅니다. 실제 배광과 다릅니다.' : '배광 파일이 없어 넣은 각의 원뿔 안에 고르게 비추는 것으로 봅니다. 실제 배광과 다릅니다.')]),
       h('div', { class: 'rq-row' }, this.button('배광 파일(IES) 고르기', () => void this.ies(set, k)), ...(lamp.ies ? [this.button('배광 파일 빼기', () => to({ ies: '' }))] : [])),
-      this.check('등으로 셈하기', true, () => to({ on: false })),
+      this.check('등으로 셈하기', true, () => void this.turn(set, k.key, false)),
     ];
   }
   private read(set: RoomLights, key: string): void {

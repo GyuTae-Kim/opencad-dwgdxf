@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as drawings from '../../src/app/drawingfiles';
 import * as files from '../../src/app/export';
+import { lightsOf } from '../../src/app/light';
 import { roomLight } from '../../src/app/light-ui';
+import { roomsOf } from '../../src/app/roomcmd';
 import { MODEL_SPACE } from '../../src/core/model';
 import { PlanDoc, ctx, planApp } from '../plansheet';
 
@@ -99,4 +101,35 @@ it('빈 값을 말하고 · 넣으면 식과 개수가 나오고 · 표와 배�
   st.session.undo();
   panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect([panel().hidden, (app.view.overlay as unknown as { lights: unknown }).lights]).toEqual([true, null]);
+});
+
+it('방 면적표의 방: 면적표가 뺀 안쪽 도형 가운데 기둥만 막는 것이고, 등과 가구는 아니다. 기둥으로 보지 않은 것의 수를 말하고, 방을 더하면 따라 읽는다', async () => {
+  const d = new PlanDoc();
+  d.doc.header.set('$INSUNITS', 4);
+  const lamp = d.block('LED등', () => void d.rect([-300, -300, 300, 300]));
+  d.layer('벽체').rect([-200, -200, 14300, 8200]);
+  d.rect([0, 0, 10000, 8000]);
+  d.rect([10100, 0, 14100, 8000]);
+  // 벽의 도면층에 그린 기둥, 기둥의 도면층에 그린 기둥, 책상
+  d.rect([5000, 2000, 5500, 2500]);
+  d.layer('기둥').rect([2000, 5000, 2600, 5600]);
+  d.layer('가구').rect([7000, 5000, 8000, 5800]);
+  d.layer('전등');
+  for (const [x, y] of [[5250, 1250], [8000, 2000]]) lamp({ insert: { x: x!, y: y!, z: 0 } });
+  const { st, app } = planApp(d);
+  const el = document.body.appendChild(document.createElement('div'));
+  Object.assign(app, { edited: new Set(), activated: new Set(), edits: { flush: async () => {} }, ensureScene: async () => {}, coverEls: [], cmd: { el: document.createElement('div'), print() {} }, setSelection: vi.fn() });
+  Object.assign(app.view, { el, requestOverlay: vi.fn(), visibleWorld: () => [0, 0, 100, 100], pixelSize: () => 1, worldToScreen: (x: number, y: number) => ({ x, y: 100 - y }), zoomRect: vi.fn() });
+  const rooms = roomsOf(app);
+  const add = (x: number, y: number): unknown => rooms.add(rooms.list(st), { space: MODEL_SPACE, vp: '', p: { x, y }, px: 20, view: [-1000, -1000, 15000, 9000], to: (v: unknown) => v } as never);
+  add(1000, 1000);
+  // 면적표는 닫힌 도형을 모두 뺀다: 80 − 0.25 − 0.36 − 0.8 − 0.36 × 2
+  expect((rooms.list(st).rooms[0]!.a / 1e6).toFixed(3)).toBe('77.870');
+  await roomLight(app, { ...ctx(), print() {} } as never);
+  const set = await lightsOf(app, st);
+  expect([set.read.from, set.rooms.map((r) => [r.room.area.toFixed(3), r.room.shape.inner.length, r.lights.length])]).toEqual(['list', [['79.390', 2, 2]]]);
+  const said = [...document.querySelectorAll('.rq-panel .rq-said p')].map((p) => p.firstChild?.textContent);
+  expect(said.filter((t) => /기둥/.test(t ?? '')).slice(0, 2)).toEqual(['벽의 도면층에 홀로 선 직사각형이나 원 1개를 기둥으로 보았습니다.', '기둥으로 보지 않은 안쪽 도형 1개. 기둥이면 방의 둘레와 함께 고르십시오.']);
+  add(12000, 1000);
+  expect([set.late, (await lightsOf(app, st)).rooms.length, set.late]).toEqual([true, 2, false]);
 });

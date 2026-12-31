@@ -13,7 +13,7 @@ import { missingAppOps } from '../edit/editcmds2/appid';
 import { boundsOf } from '../edit/geom/query';
 import { isBeamName } from '../edit/hatch/doorways';
 import { legendsIn } from '../edit/legend';
-import { type Lit, type Seen, type Spread, type Table, boxOf, cellsIn, frameOf, indexOf, inRing, inside, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
+import { type Lit, type Seen, type Spread, type Table, areaOf, boxOf, cellsIn, frameOf, indexOf, inRing, inside, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
 import type { Ies } from '../edit/light/ies';
 import { type Laid, arrange, bandsOf } from '../edit/light/lay';
 import { LIGHT_APP, type Lamp, type LightCfg, NO_LAMP, type RoomSet, cfgOf, isLampMark, lampMark, readTableMark, tableMark } from '../edit/light/mark';
@@ -32,9 +32,10 @@ import { fileGet, filePut } from './filekeep';
 import { uiFill, uiText } from './i18n-text';
 import { iesNamed } from './iesstore';
 import { unlockedOnly } from './layers';
-import { type RoomAt, type RoomsRead, roomsFor } from './lightrooms';
+import { type RoomAt, type RoomsRead, middleOf, roomsFor } from './lightrooms';
 import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
+import { openedRooms } from './roomcmd';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 import { symbolsOf } from './symbolcount';
 
@@ -121,7 +122,7 @@ export class RoomLights {
   cfg: LightCfg;
   /** 도면 단위 하나의 mm. 모르면 null */
   mm: number | null = null;
-  read: RoomsRead = { rooms: [], from: 'wall', bad: {} };
+  read: RoomsRead = { rooms: [], from: 'wall', bad: {}, lone: [], loose: [] };
   kinds: Kind[] = [];
   rooms: RoomLight[] = [];
   /** 어느 방에도 들지 않은 등과, 같은 자리에 겹쳐 하나로 본 등 */
@@ -150,8 +151,11 @@ export class RoomLights {
     this.cfg = kept ? cfgOf(kept) : (this.tables().map((t) => t.cfg).find((c) => c) ?? cfgOf(null));
   }
   get late(): boolean {
-    return this.gen !== this.st.gen;
+    return this.gen !== this.st.gen || this.listed !== this.stamp();
   }
+  /** 연 방 면적표의 방들: 거기서 방을 더하거나 고치면 다시 읽는다 */
+  private listed = '';
+  private stamp = (): string => (this.cfg.picks.length ? '' : (openedRooms(this.app, this.st)?.list.rooms.map((r) => `${r.uid} ${r.state} ${r.a} ${r.name}`).join('\n') ?? ''));
   /** 넣은 표들 */
   private tables(): { e: Entity; cfg: LightCfg | null }[] {
     return [...this.st.doc.blocks].flatMap(([k, b]) => (/^\*(MODEL|PAPER)_SPACE/i.test(k) ? b.entities.flatMap((e) => ((m) => (m ? [{ e, ...m }] : []))(e.xdata ? readTableMark(e) : null)) : []));
@@ -170,6 +174,11 @@ export class RoomLights {
     Object.assign(this.cfg, to);
     filePut(KEY, this.st, this.cfg);
     this.count();
+  }
+  /** 등으로 보거나 보지 않는다. 등의 그림은 기둥이 아니므로 방을 다시 읽는다 */
+  async light(key: string, on: boolean): Promise<void> {
+    this.lamp(key, { on });
+    await this.load();
   }
   lamp(key: string, to: Partial<Lamp>): void {
     this.set({ lamps: { ...this.cfg.lamps, [key]: { ...(this.cfg.lamps[key] ?? NO_LAMP), ...to } } });
@@ -222,9 +231,11 @@ export class RoomLights {
     const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e), true));
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, this.to);
-    const read = roomsFor(app, st, ink, this.cfg.picks, this.mm, this.to);
+    // 등의 그림은 기둥이 아니다: 가운데가 같고 그 겉만 하거나 조금 작은 것
+    const lamps = this.lights().map((l) => ({ at: middleOf(l.d.hull), area: areaOf(l.d.hull) }));
+    const read = roomsFor(app, st, ink, this.cfg.picks, this.mm, this.to, (ring) => ((area, c) => lamps.some((l) => area > 0.4 * l.area && area < 1.05 * l.area && Math.hypot(l.at.x - c.x, l.at.y - c.y) < 0.05 * Math.sqrt(area)))(areaOf(ring), middleOf(ring)));
     if (!read) return false;
-    [this.read, this.gen] = [read, gen];
+    [this.read, this.gen, this.listed] = [read, gen, this.stamp()];
     this.memo.clear();
     this.laid.clear();
     this.count();
@@ -401,7 +412,7 @@ export class RoomLights {
       if (!out.nowLacks.length) out.now = lights.reduce((n, l) => ((g) => n + g.flux * g.u * g.keep)(by.get(l.kind)!.got!), 0) / room.area;
       const lit = lights.map((l) => this.litOf(l.kind, room, l.at, l.d.axes, plane, hang));
       out.seenLacks = uniq(lit.flatMap((x) => (typeof x === 'string' ? [x] : [])));
-      if (!out.seenLacks.length) out.seen = this.light(room, lit as Lit[], `now ${room.no}`);
+      if (!out.seenLacks.length) out.seen = this.shine(room, lit as Lit[], `now ${room.no}`);
     }
     out.step = this.stepOf(room);
     const key = `${Math.round(room.at.x)} ${Math.round(room.at.y)}`;
@@ -414,7 +425,7 @@ export class RoomLights {
   }
   /** 점의 간격(mm). 비웠으면 0.5 m이고, 넓은 방은 점이 2,000개를 넘지 않게 넓힌다 */
   private stepOf = (r: RoomAt): number => (this.cfg.step ? this.cfg.step * 1000 : Math.max(500, Math.ceil(Math.sqrt((r.area * 1e6) / MANY) / 100) * 100));
-  private light(room: RoomAt, lit: readonly Lit[], as: string): Seen | null {
+  private shine(room: RoomAt, lit: readonly Lit[], as: string): Seen | null {
     const step = this.stepOf(room);
     const key = JSON.stringify([step, this.cfg.rim, lit.map((l) => [l.at.x, l.at.y, l.turn, l.flip, l.h, l.keep, l.spread.k, l.spread.out, l.spread.k === 'cone' ? l.spread.beam : 0]), ...new Set(lit.flatMap((l) => (l.spread.k === 'ies' ? [l.spread.ies.cd] : [])))]);
     const had = this.memo.get(as);
@@ -454,7 +465,7 @@ export class RoomLights {
     const { turn } = this.posed(r, k);
     const axes: [Vec2, Vec2] = [{ x: Math.cos(turn), y: Math.sin(turn) }, { x: -Math.sin(turn), y: Math.cos(turn) }];
     const lit = got.pts.map((p) => this.litOf(k, r.room, p, axes, r.plane, r.set?.hang ?? this.cfg.hang));
-    return lit.some((x) => typeof x === 'string') ? null : this.light(r.room, lit as Lit[], `lay ${r.room.no}`);
+    return lit.some((x) => typeof x === 'string') ? null : this.shine(r.room, lit as Lit[], `lay ${r.room.no}`);
   }
   /** 늘어놓은 자리에 그릴 기구의 네 귀(mm) */
   outlines(r: RoomLight): Vec2[][] {

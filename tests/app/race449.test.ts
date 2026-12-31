@@ -203,7 +203,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 822차 circuit-ui: 도면을 다시 읽거나 넣은 표를 견주는 사이 판이 다른 도면으로 갔으면 그리지 않는다(아래 막는 꼴). 파일은 그때의 줄들로 만든다
   'src/app/circuit-ui.ts': 3,
   // 823차 light: 기호를 찾고 표의 말을 정하고 고른 둘레로 다시 읽는 사이 — 위의 circuit과 같다(아래 막는 꼴)
-  'src/app/light.ts': 7,
+  // 등으로 볼지 바꾸면(light) 방을 다시 읽음: load는 기호를 찾은 뒤 그때의 cfg로 한 번에 읽어 겹쳐 불러도 마지막 것이 남고, 판은 그사이 도면이 바뀌었는지 봄(823 검토)
+  'src/app/light.ts': 8,
   // 823차 light-ui: 다시 읽거나 배광 파일을 읽는 사이 판이 다른 도면으로 갔으면 그리지 않는다(아래 막는 꼴). 파일은 그때의 줄들로 만든다
   'src/app/light-ui.ts': 4,
   // 804차 둘: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않는다(아래 막는 꼴). 파일을 만드는 것은 그때의 줄들로 한다
@@ -471,7 +472,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 394(103파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 395(103파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -491,7 +492,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 394 || Object.keys(seen).length !== 103) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 394·103)`);
+    if (total !== 395 || Object.keys(seen).length !== 103) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 395·103)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

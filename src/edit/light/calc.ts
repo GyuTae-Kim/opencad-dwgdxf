@@ -198,17 +198,21 @@ export const frameOf = (turn: number): { to: (p: Vec2) => Vec2; back: (p: Vec2) 
 };
 export const boxOf = (l: readonly Vec2[]): [number, number, number, number] => l.reduce<[number, number, number, number]>((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [Infinity, Infinity, -Infinity, -Infinity]);
 
-/** 재는 점들: 방의 방향으로 두른 네모를 step(mm)을 넘지 않는 칸으로 고르게 나눈 칸의 가운데 가운데, 방 안이고 벽과 기둥에서 rim(mm)보다 먼 것 */
+/** 고리의 선에서 떨어진 거리 */
+export const offRing = (ring: readonly Vec2[], p: Vec2): number => ring.reduce((d, a, i) => Math.min(d, gap(p, a, ring[(i + 1) % ring.length]!)), Infinity);
+
+/** 재는 점들: 방의 방향으로 두른 네모를 step(mm)을 넘지 않는 칸으로 고르게 나눈 칸의 가운데 가운데, 방 안이고 벽과 기둥에서 rim(mm)보다 먼 것. 벽의 선에 꼭 놓인 것은 방 안이 아니다 */
 export function pointsIn(s: Shape, turn: number, step: number, rim: number): Vec2[] {
   const f = frameOf(turn);
   const [x0, y0, x1, y1] = boxOf(s.ring.map(f.to));
   const [n, m] = [Math.max(1, Math.ceil((x1 - x0) / step - 1e-6)), Math.max(1, Math.ceil((y1 - y0) / step - 1e-6))];
-  const edges = rim > 0 ? [s.ring, ...s.inner].flatMap((r) => r.map((a, i) => [a, r[(i + 1) % r.length]!] as const)) : [];
+  const lines = [s.ring, ...s.inner];
+  const reach = Math.max(0.01, rim - 1e-6);
   const out: Vec2[] = [];
   for (let j = 0; j < m; j++)
     for (let i = 0; i < n; i++) {
       const p = f.back({ x: x0 + ((x1 - x0) * (i + 0.5)) / n, y: y0 + ((y1 - y0) * (j + 0.5)) / m });
-      if (inside(s, p) && !edges.some(([a, b]) => gap(p, a, b) < rim - 1e-6)) out.push(p);
+      if (inside(s, p) && lines.every((r) => offRing(r, p) >= reach)) out.push(p);
     }
   return out;
 }

@@ -13526,5 +13526,9 @@
   "방의 지수": "Index of the room",
   "조명률에 곱하는 광속": "Flux multiplied by the utilization factor",
   "셈한 개수": "Calculated number",
-  "드는 개수의 평균": "Average with the number needed"
+  "드는 개수의 평균": "Average with the number needed",
+  "벽의 도면층에 홀로 선 직사각형이나 원 {0}개를 기둥으로 보았습니다.": "Free-standing rectangles or circles on the wall layer, taken as columns: {0}.",
+  "기둥으로 본 것 {0}": "Taken as column {0}",
+  "기둥으로 보지 않은 안쪽 도형 {0}개. 기둥이면 방의 둘레와 함께 고르십시오.": "Shapes inside rooms, not taken as columns: {0}. If one is a column, select it together with the room outline.",
+  "기둥으로 보지 않은 것 {0}": "Not taken as column {0}"
 }

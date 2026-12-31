@@ -1698,7 +1698,7 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
 - [x] 조도 계산, 블록 속에 든 기구, 하위 분전반의 부하(823차 — 리드가 정함):
-  새 명령 `ROOMLIGHT`. 광속법과 점마다의 밝기와 가림은 `src/edit/light/calc.ts`, 배광 파일은 `ies.ts`(근거와 정한 것이 머리글에), 늘어놓기는 `lay.ts`, 넣은 값과 표지는 `mark.ts`. 방을 받는 데는 `src/app/lightrooms.ts`(고른 둘레 · 방 면적표 · `WallQty`), 차례와 도면에 넣기는 `light.ts`, 판은 `light-ui.ts`, CSV와 엑셀의 식은 `lightfile.ts`, 읽은 배광은 `iesstore.ts`(이 브라우저에).
+  새 명령 `ROOMLIGHT`. 광속법과 점마다의 밝기와 가림은 `src/edit/light/calc.ts`, 배광 파일은 `ies.ts`(근거와 정한 것이 머리글에), 늘어놓기는 `lay.ts`, 넣은 값과 표지는 `mark.ts`. 방을 받는 데는 `src/app/lightrooms.ts`(고른 둘레 · 방 면적표 · `WallQty`. 방 안에 홀로 선 기둥은 `edit/wallqty/read.ts`의 `standIn`과 `WallRead.isles`: `lonersOf`를 바꾸면 `r823/rooms`도 돌림), 차례와 도면에 넣기는 `light.ts`, 판은 `light-ui.ts`, CSV와 엑셀의 식은 `lightfile.ts`, 읽은 배광은 `iesstore.ts`(이 브라우저에).
   기구를 읽는 것은 `src/app/devices.ts`(`devicesIn`)로 옮겨 전기 회로와 함께 씀: 바꾸면 `r822/plan` · `r823/feeds` · `r823/rooms`를 함께 돌림. 작은 블록의 속은 `nest`에 따로 나오고, 어느 것을 열지는 부르는 쪽이 `openUp`에 줌. 회로의 `readNet`은 속을 연 블록을 `holds`로 받음.
   하위 분전반: `edit/circuit/calc.ts`의 `treeOf`(간선과 분전반을 마디로 본 나무 · 고리 · 맨 위)와 `phasesUp`. 분전반마다의 상과 전압은 `CircuitCfg.feeds`, 맨 위는 `tops`.
   답은 파이썬이 냄: `r823/rooms`(`rooms.py`)와 `r823/lay`(`lay.py`). 되풀이는 `tests/light823.test.ts` · `tests/app/light823.test.ts` · `tests/circuit822.test.ts`가 막음.

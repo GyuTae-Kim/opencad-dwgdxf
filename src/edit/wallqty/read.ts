@@ -16,7 +16,7 @@ import type { Ink, Stroke } from '../plandim/axes';
 import { type Frame, type Gap, SAME, SLIP, type PlanRead, onLine, readPlan, roomy, said, toDrawing, toPlan } from '../plandim/walls';
 import { cross, dot, far, mid, sub, unit } from '../runs/plane';
 import { type Bounds, type Face, boundsOf, edgesOf, facesOf, loopsOf } from './faces';
-import { type Poly, areaOf, cutAway, hullOf, inPoly, leftOf, meetLine, meetOf } from './poly';
+import { type Poly, areaOf, cutAway, evenRound, hullOf, inPoly, leftOf, meetLine, meetOf } from './poly';
 
 /** 벽으로 보는 두께(mm) */
 export const [THIN, THICK] = [30, 650];
@@ -104,6 +104,8 @@ export interface WallRead {
   posts: Poly[];
   /** 벽의 도면층에 홀로 선 기둥으로 보고 세지 않은 것의 수 */
   loners: number;
+  /** 다른 것과 떨어져 선 벽 덩이마다의 겉(도면 좌표). 방을 두른 벽도 하나다 */
+  isles: Poly[];
 }
 export interface WallOpts {
   /** 기둥이 있는 데를 뺀다. 거짓이면 기둥을 지나 셈 */
@@ -204,14 +206,14 @@ function stepsOf(walls: readonly Stroke[], mm: number): { own: Set<Stroke>; at: 
 }
 
 /** 벽의 도면층에 홀로 선, 어느 선도 닿지 않은 짧은 네모: 기둥이다. 문짝의 곁에 있으면 그 사이가 문처럼 보이므로 먼저 뺀다. 기둥에 붙었거나 문과 창의 줄이 옆면에서 시작하면 개구부 옆의 짧은 벽이다 */
-function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]): { own: Set<Stroke>; at: { c: Vec2; was: number[] }[] } {
+function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]): { own: Set<Stroke>; at: { c: Vec2; was: number[]; quad: Poly }[] } {
   const to = (p: Vec2): Vec2 => ({ x: p.x * ink.mm, y: p.y * ink.mm });
   const list = ink.strokes.filter(mine).map((s) => ({ s, a: to(s.a), b: to(s.b) }));
   const tree = boxTree(list.length, (i) => boundsOf([list[i]!.a, list[i]!.b]));
   const others = ink.strokes.filter((s) => !mine(s)).map((s) => ({ a: to(s.a), b: to(s.b) }));
   const rest = boxTree(others.length, (i) => boundsOf([others[i]!.a, others[i]!.b]));
   const own = new Set<Stroke>();
-  const at: { c: Vec2; was: number[] }[] = [];
+  const at: { c: Vec2; was: number[]; quad: Poly }[] = [];
   for (const { pts } of boxesOf(list.map(({ a, b }) => ({ a, b, layer: '', on: null })), 1500)) {
     const [w, l] = [far(pts[0]!, pts[1]!), far(pts[1]!, pts[2]!)].sort((a, b) => a - b) as [number, number];
     if (w < 200 || l > 1.5 * w) continue;
@@ -223,9 +225,43 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
     const side = unit(sub(quad[1]!, quad[0]!));
     if (hits(rest, ...spread(boundsOf(grown(quad, SLIP)))).some((i) => ((o) => [o.a, o.b].some((p) => inPoly(p, quad, SLIP)) && !meetLine(o.a, o.b, inner).length && Math.min(...[side, { x: -side.y, y: side.x }].map((e) => Math.abs(cross(e, unit(sub(o.b, o.a)))))) < 0.02)(others[i]!))) continue;
     for (const x of near) own.add(x.s);
-    at.push({ c: centre(quad), was: [w, l] });
+    at.push({ c: centre(quad), was: [w, l], quad });
   }
   return { own, at };
+}
+
+/** 홀로 선 것들의 겉(도면 좌표). posts = 기둥의 도면층이나 블록의 것, lone = 벽의 도면층에 홀로 선 네모와 동그라미, walls = 벽의 도면층에 홀로 선 길쭉한 네모(짧은 변 50 ~ 1,000 mm. 벽을 읽는 셈은 방과 비스듬히 선 짧은 것을 읽지 못한다), other = 그 밖의 도면층에 블록이 아니라 선으로 그린 같은 꼴 */
+export interface Standing {
+  posts: Poly[];
+  lone: Poly[];
+  walls: Poly[];
+  other: Poly[];
+  /** 벽과 기둥의 도면층의 동그라미들. 도면의 꺾은선은 스무 변쯤이라 넓이가 모자란다 */
+  rounds: Poly[];
+}
+/**
+ * 방 안에 홀로 선 기둥들(조도 계산 — 823차). 벽을 읽는 셈(readWalls)은 벽의 도면층에 홀로 선 네모를 먼저 빼고 읽어 방의 안쪽 고리에 남지 않는다: 같은 법으로 찾아 따로 낸다
+ *  - 동그라미는 지름 200 ~ 1,500 mm이고 벽의 선이 닿지 않은 것
+ *  - other는 기둥인지 가구인지 도면이 말하지 않는 것이다. 벽에 붙은 것과 글을 두른 것은 뺀다
+ */
+export function standIn(ink: Ink, isWall: (layer: string) => boolean, isPost: (x: { layer: string; names: readonly string[] }) => boolean): Standing {
+  const back = (l: Poly): Poly => l.map((p) => ({ x: p.x / ink.mm, y: p.y / ink.mm }));
+  const to = (p: Vec2): Vec2 => ({ x: p.x * ink.mm, y: p.y * ink.mm });
+  const { rings: found, own } = postsOf(ink, isPost);
+  const strokes = ink.strokes.filter((s) => !own.has(s) && isWall(s.layer));
+  const posts = found.length ? unburied(found, strokes, ink.mm) : found;
+  const lines = strokes.map((s) => ({ a: to(s.a), b: to(s.b) }));
+  const tree = boxTree(lines.length, (i) => boundsOf([lines[i]!.a, lines[i]!.b]));
+  /** 벽의 선이 겉에 닿는지. 온전히 속에 든 선(기둥 속의 엇갈린 줄)은 아니다 */
+  const touched = (p: Poly): boolean => hits(tree, ...spread(boundsOf(grown(p, SLIP)))).some((i) => ((x) => meetLine(x.a, x.b, grown(p, SLIP)).length > 1 && ![x.a, x.b].every((q) => inPoly(q, p, SLIP)))(lines[i]!));
+  const round = (mine: (x: { layer: string; names: readonly string[] }) => boolean): Poly[] => ink.bends.flatMap((b) => (b.full && mine(b) && b.r * 2 * ink.mm >= 200 && b.r * 2 * ink.mm <= 1500 ? [b.axes ? hullOf(b.pts.map(to)) : evenRound(to(b.c), b.r * ink.mm)] : [])).filter((p) => !touched(p));
+  const lone = [...lonersOf(ink, (s) => !own.has(s) && isWall(s.layer), posts).at.map((x) => x.quad), ...round((b) => isWall(b.layer) && !isPost(b))];
+  // boxesOf는 150 mm가 넘는 변만 본다: 세 배로 늘려 준다
+  const big = (p: Vec2): Vec2 => ({ x: 3 * p.x, y: 3 * p.y });
+  const walls = boxesOf(lines.map(({ a, b }) => ({ a: big(a), b: big(b), layer: '', on: null })), 30000).map(({ pts }) => pts.map((p) => ({ x: p.x / 3, y: p.y / 3 }))).filter((p) => Math.min(far(p[0]!, p[1]!), far(p[1]!, p[2]!)) <= 1000 && !lone.some((x) => inPoly(centre(p), x)) && !touched(areaOf(p) < 0 ? p.reverse() : p));
+  const rest = (x: { layer: string; names: readonly string[] }): boolean => !isWall(x.layer) && !isPost(x) && !x.names.length;
+  const other = [...lonersOf(ink, (s) => rest(s), [...posts, ...lone]).at.map((x) => x.quad), ...round(rest)].filter((p) => !hits(tree, ...spread(boundsOf(grown(p, SLIP)))).some((i) => meetLine(lines[i]!.a, lines[i]!.b, grown(p, SLIP)).length > 1) && !ink.labels.some((l) => inPoly(to(l.c), p)));
+  return { posts: posts.map(back), lone: lone.map(back), walls: walls.map(back), other: other.map(back), rounds: ink.bends.flatMap((b) => (b.full && !b.axes && (isWall(b.layer) || isPost(b)) ? [back(evenRound(to(b.c), b.r * ink.mm))] : [])) };
 }
 
 /** 가장 긴 변을 가로로 눕힌 것 */
@@ -676,7 +712,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   // 두 줄이 아닌 선: 한 줄에 이어진 것은 하나로
   for (const { e, runs } of coursesOf(single.flatMap((r) => [r, { ...r, a: r.b, b: r.a }]))) for (const r of runs) if (r.side > 0 && r.u1 - r.u0 >= 300) faults.push({ why: 'single', at: spot(out(e, (r.u0 + r.u1) / 2, r.v)), was: [r.u1 - r.u0] });
   for (const d of plan.doubts) if (d.why === 'hatch' && ![...net, ...blocked].some((p) => inPoly(d.at, p, 1))) faults.push({ why: 'hatch', at: spot(d.at), was: [] });
-  return { frame, spans, rooms, faults, posts: blocked.map((p) => p.map(spot)), loners };
+  return { frame, spans, rooms, faults, posts: blocked.map((p) => p.map(spot)), loners, isles: loopsOf(g).flatMap((l) => (l.area < -1e4 ? [l.xs.map((x, k) => spot({ x, y: l.ys[k]! }))] : [])) };
 }
 
 // --- 도움 -----------------------------------------------------------------------------------

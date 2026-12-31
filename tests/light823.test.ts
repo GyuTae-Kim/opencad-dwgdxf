@@ -59,6 +59,8 @@ describe('점마다의 밝기', () => {
   it('점은 방의 방향으로 고르게 나눈 칸의 가운데이고, 벽에서 뺀 폭 안의 점은 없다. 평균과 가장 어두운 점과 귀를 낸다', () => {
     const s = room(3000, 2000);
     expect([pointsIn(s, 0, 1000, 0).length, pointsIn(s, 0, 999, 0).length, pointsIn(s, 0, 1000, 600).length, pointsIn(s, 0, 500, 600)[0]]).toEqual([6, 12, 0, { x: 750, y: 750 }]);
+    // 기둥의 면에 꼭 놓인 점은 어느 쪽 면이든 방 안이 아니다
+    expect([box(300, 200, 500, 800), box(500, 200, 700, 800)].map((q) => pointsIn(room(3000, 2000, q), 0, 1000, 0).length)).toEqual([5, 5]);
     const seen = lightUp(s, [soft(500, 500, 2000)], pointsIn(s, 0, 1000, 0))!;
     const at = (dx: number, dy: number): number => (1000 * 4 * 1e6 * 1e6) / (dx * dx + dy * dy + 4e6) ** 2;
     // I0 × h² ÷ d⁴
@@ -188,6 +190,81 @@ describe('도면에서', () => {
     expect([a.seen!.pts.length, r2(a.seen!.avg), r2(a.seen!.min), r2(a.seen!.corner!.e)]).toEqual([320, r2(grid.reduce((x, y) => x + y, 0) / 320), r2(Math.min(...grid)), r2(e(0, 0))]);
     set.set({ keep: null, plane: 2.8 });
     expect([set.rooms[0]!.need, set.rooms[0]!.lacks, set.rooms[0]!.seenLacks]).toEqual([null, ['low', 'keep'], ['low']]);
+  });
+  it('벽의 도면층에 홀로 선 네모와 동그라미는 기둥이다: 넓이에서 빼고 빛을 막고 그 속에 점이 없다. 기둥의 도면층에 그린 것과 답이 같다', async () => {
+    const post = async (layer: string, draw: (d: Office) => void) => {
+      const d = new Office();
+      d.put(5250, 1250);
+      draw(d.layer(layer) as Office);
+      const { set } = await d.read();
+      const a = set.rooms[0]!;
+      const at = (x: number, y: number) => a.seen!.pts.find(({ p }) => ((q) => Math.abs(q.x - x) < 1 && Math.abs(q.y - y) < 1)(set.back(p)))?.e;
+      return { set, a, at, told: [a.room.area.toFixed(3), a.room.shape.inner.length, a.need!.raw.toFixed(6), a.seen!.pts.length, r2(a.seen!.avg), at(5250, 3250), at(5250, 2250)] };
+    };
+    const square = (d: Office): void => void d.rect([5000, 2000, 5500, 2500]);
+    const [on, off] = [await post('벽체', square), await post('기둥', square)];
+    // 80 − 0.25. 500 × 79.75 ÷ 1,920. 등과 기둥의 바로 뒤는 0이고, 기둥 속의 점 하나가 빠진다
+    expect(on.told).toEqual(['79.750', 1, (39875 / 1920).toFixed(6), 319, on.told[4], 0, undefined]);
+    expect(off.told).toEqual(on.told);
+    expect([on.set.read.lone.length, off.set.read.lone.length, on.at(6750, 3250)! > 0]).toEqual([1, 0, true]);
+    // 지름 600인 동그라미: 0.2827 m²
+    const ring = (d: Office): void => void d.add({ type: 'CIRCLE', center: { x: 5250, y: 2250, z: 0 }, radius: 300 });
+    const [wall, col] = [await post('벽체', ring), await post('기둥', ring)];
+    expect([wall.a.room.area.toFixed(4), wall.at(5250, 3250), wall.set.read.lone.length]).toEqual([(80 - 0.09 * Math.PI).toFixed(4), 0, 1]);
+    expect(col.told).toEqual(wall.told);
+  });
+  it('겉모습이 비슷한 것은 기둥으로 보지 않는다: 다른 도면층의 가구, 벽의 도면층에 넣은 등, 벽에 붙은 토막, 글을 두른 네모. 홀로 선 짧은 벽은 벽으로 막는다', async () => {
+    const d = new Office();
+    d.put(5250, 1250);
+    d.layer('가구').rect([1000, 1000, 1500, 1500]);
+    d.add({ type: 'CIRCLE', center: { x: 2500, y: 6500, z: 0 }, radius: 450 });
+    // 등의 네모가 벽의 도면층에 놓였다
+    d.layer('벽체').lamp({ insert: { x: 8000, y: 6000, z: 0 } });
+    d.layer('실번호').rect([3000, 3000, 3600, 3400]);
+    d.text('101', 3300, 3200, { h: 150, align: 1, layer: '실번호' });
+    const { set } = await d.read();
+    const a = set.rooms[0]!;
+    expect([a.room.area.toFixed(3), a.room.shape.inner.length, a.lights.length, set.read.lone.length, set.read.loose.length]).toEqual(['80.000', 0, 2, 0, 2]);
+    // 벽에 붙은 400 × 400의 토막은 둘레가 돌아 나가고, 홀로 선 1,200 × 200은 벽이다
+    const e = new Office();
+    e.layer('벽체').path([4000, 0], [4000, 400], [4400, 400], [4400, 0]);
+    e.rect([6000, 3000, 7200, 3200]);
+    const b = (await e.read()).set;
+    expect([b.rooms[0]!.room.area.toFixed(3), b.rooms[0]!.room.shape.inner.length, b.read.lone.length]).toEqual(['79.600', 1, 0]);
+    // 두 문 사이의 300 × 200인 벽 끝은 벽의 줄에 있다
+    const f = new PlanDoc();
+    f.doc.header.set('$INSUNITS', 4);
+    f.layer('벽체').path([1000, 0], [0, 0], [0, 8000], [10000, 8000], [10000, 0], [3100, 0], [3100, -200], [10200, -200], [10200, 8200], [-200, 8200], [-200, -200], [1000, -200], [1000, 0]);
+    f.rect([1900, -200, 2200, 0]);
+    f.layer('문').line(1900, 0, 1900, 900);
+    f.arc(1900, 0, 900, 90, 180);
+    f.line(2200, 0, 2200, 900);
+    f.arc(2200, 0, 900, 0, 90);
+    const { st, app } = planApp(f);
+    Object.assign(app, { ensureScene: async () => {}, text: new TextEngine(null) });
+    const c = await lightsOf(app, st);
+    expect([c.rooms.length, c.rooms[0]!.room.area.toFixed(3), c.rooms[0]!.room.shape.inner.length, c.read.lone.length]).toEqual([1, '80.000', 0, 0]);
+  });
+  it('둘레를 골라 방으로 삼아도 벽과 기둥의 도면층의 것은 막고, 벽에 걸친 기둥은 방에 나온 데만 뺀다', async () => {
+    const d = new Office();
+    d.layer('벽체').rect([2000, 2000, 2500, 2500]);
+    // 왼쪽 벽에 반쯤 걸친 기둥: 방에 250 × 500
+    d.layer('기둥').rect([-250, 5000, 250, 5500]);
+    const ring = d.layer('둘레').rect([0, 0, 10000, 8000]);
+    const { set } = await d.read();
+    expect(await set.pick([ring])).toBe(1);
+    expect([set.read.from, set.rooms[0]!.room.area.toFixed(3), set.rooms[0]!.room.shape.inner.length]).toEqual(['pick', '79.625', 2]);
+    // 비스듬한 1,000 × 200과 꺾인 벽(1,000 × 200 + 200 × 800)도: 그 도면층의 벽이 방을 두르지 않아도 된다
+    const e = new PlanDoc();
+    e.doc.header.set('$INSUNITS', 4);
+    e.layer('벽체').path([2000, 2000], [2800, 2600], [2680, 2760], [1880, 2160], [2000, 2000]);
+    e.path([6000, 4000], [7000, 4000], [7000, 4200], [6200, 4200], [6200, 5000], [6000, 5000], [6000, 4000]);
+    const own = e.layer('둘레').rect([0, 0, 10000, 8000]);
+    const { st, app } = planApp(e);
+    Object.assign(app, { ensureScene: async () => {}, text: new TextEngine(null) });
+    const got = await lightsOf(app, st);
+    await got.pick([own]);
+    expect([got.rooms[0]!.room.area.toFixed(3), got.rooms[0]!.room.shape.inner.length, got.read.lone.length, got.read.loose.length]).toEqual(['79.440', 2, 0, 0]);
   });
   it('m로 그려 돌려 놓은 도면과 거울로 놓은 등도 같다. 고친 값은 앞의 값과 견준다', async () => {
     const d = new Office(6, 0.001, Math.PI / 6);
