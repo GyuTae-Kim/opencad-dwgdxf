@@ -8,7 +8,8 @@ import type { Vec2 } from '../../core/model';
 import { far } from '../runs/plane';
 import type { Way } from './net';
 
-export type Role = 'load' | 'pass' | 'panel' | 'off';
+/** open = 속에 든 기구를 하나씩 세는 블록(823차) */
+export type Role = 'load' | 'pass' | 'panel' | 'off' | 'open';
 export type Cls = 'light' | 'outlet' | 'other';
 export const CLASSES: readonly Cls[] = ['light', 'outlet', 'other'];
 /** 기구 한 종류 */
@@ -98,6 +99,58 @@ export function phasesFor(list: readonly { load: Pick<Load, 'sum' | 'every'>; ow
   }
   return at;
 }
+
+/** 간선으로 이어진 분전반들의 나무(823차) */
+export interface Tree {
+  /** 분전반마다 그 아래의 분전반들 */
+  kids: number[][];
+  /** 아래의 것부터 위로 가는 차례 */
+  order: number[];
+  /** 이어졌으나 더하지 않는 무리: ring = 고리로 이어짐, top = 어느 것이 맨 위인지 모름 */
+  stuck: { why: 'ring' | 'top'; of: number[] }[];
+}
+/** 간선으로 이어진 무리들. 홀로인 분전반은 들지 않는다 */
+export function groupsOf(n: number, links: readonly (readonly number[])[]): number[][] {
+  const up = Array.from({ length: n }, (_, i) => i);
+  const root = (i: number): number => {
+    while (up[i] !== i) i = up[i] = up[up[i]!]!;
+    return i;
+  };
+  for (const l of links) for (const x of l) up[root(x)] = root(l[0]!);
+  const by = new Map<number, number[]>();
+  up.forEach((_, i) => ((r) => ((l) => (l ? void l.push(i) : void by.set(r, [i])))(by.get(r)))(root(i)));
+  return [...by.values()].filter((g) => g.length > 1);
+}
+/** links = 간선마다 닿은 분전반들. tops = 사람이 맨 위라고 한 것, like = 이름이 맨 위라고 말하는 것. 무리에 맨 위가 하나로 정해질 때만 나무가 된다. 같은 둘을 이은 간선이 둘이면 하나로 본다 */
+export function treeOf(n: number, links: readonly (readonly number[])[], tops: ReadonlySet<number>, like: ReadonlySet<number>): Tree {
+  const list = [...new Map(links.map((l) => [...new Set(l)].sort((a, b) => a - b)).filter((l) => l.length > 1).map((l) => [l.join(), l])).values()];
+  const at = Array.from({ length: n }, (_, i) => list.flatMap((l, k) => (l.includes(i) ? [k] : [])));
+  const out: Tree = { kids: at.map(() => []), order: [], stuck: [] };
+  const seen = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    if (seen.has(i)) continue;
+    const of = [i];
+    const used = new Set<number>();
+    seen.add(i);
+    for (let k = 0; k < of.length; k++) for (const l of at[of[k]!]!) (used.add(l), list[l]!.forEach((x) => seen.has(x) || (seen.add(x), of.push(x))));
+    const [own, named] = [tops, like].map((s) => of.filter((x) => s.has(x)));
+    const top = of.length === 1 ? i : own!.length ? (own!.length === 1 ? own![0]! : -1) : named!.length === 1 ? named![0]! : -1;
+    // 분전반과 간선을 마디로 보면, 고리가 없을 때 닿은 데의 수가 마디의 수보다 하나 적다
+    const ring = [...used].reduce((s, l) => s + list[l]!.length, 0) >= of.length + used.size;
+    if (ring || top < 0) {
+      out.stuck.push({ why: ring ? 'ring' : 'top', of: of.sort((a, b) => a - b) });
+      out.order.push(...of);
+      continue;
+    }
+    const down = [top];
+    const had = new Set(down);
+    for (let k = 0; k < down.length; k++) for (const l of at[down[k]!]!) for (const x of list[l]!) if (!had.has(x)) (had.add(x), out.kids[down[k]!]!.push(x), down.push(x));
+    out.order.push(...down.reverse());
+  }
+  return out;
+}
+/** 아래 분전반의 상마다의 부하가 위 분전반의 상에 어떻게 놓이는지. 같은 상이면 상마다, 단상 2선이면 위의 한 상(ph)에. 그 밖은 도면이 말하지 않는다: null */
+export const phasesUp = (sums: readonly number[], phases: number, ph: number): number[] | null => (sums.length === phases ? [...sums] : sums.length === 1 ? Array.from({ length: phases }, (_, i) => (i === ph ? sums[0]! : 0)) : null);
 
 export interface Rule {
   /** 번호의 앞에 적는 말 */

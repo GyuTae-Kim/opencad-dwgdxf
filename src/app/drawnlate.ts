@@ -8,11 +8,13 @@
  *  - 고른 도형에서 넣은 면적 산출 근거(821차)도 도형의 핸들과 모양이 도면에 적혀 있다. 방 면적표의 방에서 넣은 것은 아래와 같다
  *  - 방의 전개도(819차)와 타일의 줄눈과 표(820차)도 그릴 때의 값이 도면에 적혀 있다
  *  - 전기 회로의 번호와 화살표와 부하표(822차)에는 어느 기구와 분전반의 것인지와 넣은 값이 적혀 있다
+ *  - 조도 계산의 표(823차)에는 넣은 값이 적혀 있다
  *  - 방 면적표와 도면층 물량표는 이 창에서 넣었거나 목록을 연 것만: 목록이 도면 파일에 없다
  *  - 아무것도 넣지 않은 도면은 객체를 한 번 훑고 끝난다
  */
 import { MODEL_SPACE } from '../core/model';
 import { isBasisMark } from '../edit/basis/mark';
+import { isLightTable } from '../edit/light/mark';
 import { isCircuitMark, isElevMark, isTileMark } from '../edit/elev/name';
 import { isGroundMark } from '../edit/ground/mark';
 import { isPlanMark } from '../edit/plandim/mark';
@@ -36,7 +38,7 @@ export const lateLists = new Set<(app: App, st: DocState) => Promise<LateThing[]
 /** 도면과 맞지 않게 된 것들 */
 export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   const out: LateThing[] = [];
-  let [points, plans, basis, ground, sewer, bars, elevs, tiles, wired] = [false, false, false, false, false, false, false, false, false];
+  let [points, plans, basis, ground, sewer, bars, elevs, tiles, wired, lit] = [false, false, false, false, false, false, false, false, false, false];
   for (const [k, b] of st.doc.blocks)
     if (/^\*(MODEL|PAPER)_SPACE/i.test(k))
       for (const e of b.entities) {
@@ -50,9 +52,10 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
         elevs ||= isElevMark(e);
         tiles ||= isTileMark(e);
         wired ||= isCircuitMark(e);
+        lit ||= isLightTable(e);
       }
   // 배치만 본 도면이면 모형의 그림이 아직 없다
-  if (points || plans || ground || sewer || bars || elevs || tiles || wired) await app.ensureScene(st, MODEL_SPACE);
+  if (points || plans || ground || sewer || bars || elevs || tiles || wired || lit) await app.ensureScene(st, MODEL_SPACE);
   if (points) {
     const { labels, tables } = (await import('./pointbook')).latePoints(st, app.pickerFor(st, MODEL_SPACE));
     const fix = async (ctx: CommandContext): Promise<unknown> => (await import('./pointset')).pointsOf(app, st).put(ctx, true);
@@ -69,6 +72,7 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   if (elevs) out.push(...(await import('./elev')).lateElevs(app, st));
   if (tiles) out.push(...(await (await import('./tile')).lateTiles(app, st)));
   if (wired) out.push(...(await (await import('./circuit')).lateCircuits(app, st)));
+  if (lit) out.push(...(await (await import('./light')).lateLights(app, st)));
   if (basis) out.push(...(await (await import('./basis')).lateBasis(app, st)));
   for (const ask of lateLists) out.push(...(await ask(app, st)));
   return out;

@@ -50,7 +50,11 @@ export interface WallRow {
 /** 기둥을 말하는 이름. 벽도 함께 말하면 벽이다 */
 const isPostName = (n: string): boolean => /COLUMN|기둥|柱/i.test(n) || n.toUpperCase().split(/[^\p{L}]+/u).some((w) => /^COLS?$/.test(w));
 const saysWall = (n: string): boolean => /WALL|벽|壁|墙|墻/i.test(n);
-const isPost = (x: { layer: string; names: readonly string[] }): boolean => ((l) => l.some(isPostName) && !l.some(saysWall))([...x.names, x.layer].map((n) => n.normalize('NFKC')));
+/** 기둥의 도면층인지 */
+const saysPost = (x: { layer: string; names: readonly string[] }): boolean => ((l) => l.some(isPostName) && !l.some(saysWall))([...x.names, x.layer].map((n) => n.normalize('NFKC')));
+
+/** 그 선이 기둥의 것인지: 도면층이나 블록의 이름이 기둥이고, 벽이나 축선은 아니다 */
+export const isPost = (x: { layer: string; names: readonly string[] }): boolean => saysPost(x) && !isAxisName(x.layer);
 
 export class WallQty {
   cfg: WallCfg;
@@ -110,12 +114,12 @@ export class WallQty {
     const ink: Ink = { ...all, strokes: all.strokes.filter((s) => inside(s.a) && inside(s.b)), bends: all.bends.filter((b) => inside(b.a) && inside(b.b)), fills: all.fills.filter((f) => f.ring.every(inside)), labels: all.labels.filter((l) => inside(l.c)) };
     this.labels = ink.labels;
     // 기둥의 도면층은 고르지 않아도 기둥이다
-    this.layers = layersOf(ink).filter((l) => !isPost({ layer: l.key, names: [] }));
+    this.layers = layersOf(ink).filter((l) => !saysPost({ layer: l.key, names: [] }));
     const known = new Set(this.layers.map((l) => l.key));
     const picked = cfg.walls?.some((l) => known.has(l)) ? new Set(cfg.walls) : guessWalls(this.layers, ink);
     for (const l of this.layers) l.wall = picked.has(l.key);
     const on = new Set(axesOf(ink).flatMap((x) => x.on.filter((h) => h !== null)));
-    this.read = readWalls(ink, (l) => picked.has(l), (x) => isPost(x) && !isAxisName(x.layer), new Set(ink.strokes.filter((s) => s.on && on.has(s.on))), ![...picked].some(isWallName), { cut: cfg.cut, plies: cfg.plies, own: cfg.own.map((o) => ({ at: { x: o.x, y: o.y }, as: o.as })) });
+    this.read = readWalls(ink, (l) => picked.has(l), isPost, new Set(ink.strokes.filter((s) => s.on && on.has(s.on))), ![...picked].some(isWallName), { cut: cfg.cut, plies: cfg.plies, own: cfg.own.map((o) => ({ at: { x: o.x, y: o.y }, as: o.as })) });
     this.tell();
     const gaps = this.read?.spans.filter(isGap) ?? [];
     this.faults = [...(this.read?.faults ?? []), ...gaps.flatMap((s) => s.holes.flatMap((h): Fault[] => (h.kind === 'unsure' ? [{ why: 'bay', at: h.at, was: [h.u1 - h.u0] }] : [])))];

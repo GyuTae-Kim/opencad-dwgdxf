@@ -5,7 +5,7 @@
  *  - 도면은 번호와 화살표나 표를 넣거나 맞출 때만 바뀐다
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
-import { type Cls, type Kind, type Role, type System, CLASSES, PHASES } from '../edit/circuit/calc';
+import { type Cls, type Kind, type Role, type System, CLASSES, PHASES, unevenOf } from '../edit/circuit/calc';
 import { type CircuitCfg, RANGE } from '../edit/circuit/mark';
 import { middle } from '../edit/circuit/net';
 import { toCsv } from '../edit/extract';
@@ -26,7 +26,7 @@ const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'a
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 /** 한 번에 보일 단추의 수. 더 있으면 「모두 보기」 */
 const PAGE = 12;
-const ROLES: Record<Role, string> = { load: '부하', pass: '부하 없이 잇기만 함(스위치 · 접속함)', panel: '분전반', off: '기구가 아님' };
+const ROLES: Record<Role, string> = { load: '부하', pass: '부하 없이 잇기만 함(스위치 · 접속함)', panel: '분전반', off: '기구가 아님', open: '속에 든 기구를 하나씩 셈' };
 const SYSTEMS: Record<System, string> = { one: '단상 2선', split: '단상 3선', three: '삼상 4선' };
 /** 회로의 색: 밝은 바탕과 어두운 바탕 */
 const COLORS: readonly (readonly [string, string])[] = [['#1959c8', '#6cb2ff'], ['#b3400a', '#ff9d5c'], ['#0b7a3b', '#55d98c'], ['#8a2bb8', '#d58cff'], ['#8a6400', '#f0c93a'], ['#0a7580', '#4fd6e3'], ['#b01e5b', '#ff86b8'], ['#4d5a10', '#c1d64a']];
@@ -170,7 +170,7 @@ class CircuitPanel {
   }
   async table(ctx: CommandContext, set: Circuits): Promise<void> {
     const s = this.sum(set) ?? set.sums[0];
-    if (!s?.list.length) return ctx.print('부하표에 넣을 회로가 없습니다.', 'err');
+    if (!s || !(s.list.length + s.subs.length)) return ctx.print('부하표에 넣을 회로가 없습니다.', 'err');
     if (!(await set.insertTable(ctx, s.panel.key))) return;
     this.old = false;
     if (this.set !== set) return;
@@ -268,7 +268,7 @@ class CircuitPanel {
     const xlsx = this.button('엑셀로 저장', () => this.save(set, 'xlsx'));
     const fit = this.button('넣은 것 맞추기', () => this.run('S'), true);
     draw.disabled = csv.disabled = xlsx.disabled = none;
-    table.disabled = !this.sum(set)?.list.length;
+    table.disabled = ((s) => !s || !(s.list.length + s.subs.length))(this.sum(set));
     fit.hidden = this.app.viewOnly || (!late && !this.old);
     draw.hidden = this.app.viewOnly || late > 0;
     table.hidden = this.app.viewOnly;
@@ -292,20 +292,26 @@ class CircuitPanel {
     const twice = set.circuits.filter((c) => c.feed.length > 1);
     const over = set.circuits.filter((c) => c.over);
     const skipped = set.kinds.filter((k) => k.role === 'off' && !k.set).length;
+    const inner = set.kinds.filter((k) => k.role === 'open').map((k) => `${k.name} ${k.n} \u2192 ${set.opened.reduce((n, o) => n + (o.d.kind === k.key ? o.holds.length : 0), 0)}`);
+    const group = set.fed.find((g) => g.some((x) => x.key === this.at));
+    const stuck = set.stuck.find((x) => x.of.some((q) => q.key === this.at));
+    const namesOf = (l: readonly { name: string }[]): string => l.map((x) => x.name).join(', ');
     const shut = this.said.querySelector('details');
     this.said.replaceChildren(
       ...(set.mm ? [] : [p(uiText('도면에 단위가 없습니다. 「읽을 것」에서 도면 단위 하나의 길이를 고르십시오. 지금은 mm로 보았습니다.'), 'bad')]),
       ...(late || this.old ? [p(uiText(late ? '넣은 번호나 화살표가 지금의 기구나 배선과 다릅니다.' : '넣은 부하표가 지금과 다릅니다.'), 'bad')] : []),
       ...(set.lines.length ? [] : [p(uiText('배선이 없습니다. 「읽을 것」에서 배선의 도면층을 고르거나, 「회로 나누기」에서 방마다 나누십시오.'), 'bad')]),
       ...(set.sums.length
-        ? [this.field('분전반', this.select(set.sums.map((x): [string, string, boolean] => [x.panel.key, x.panel.name, true]), this.at, (v) => {
-            [this.at, this.sel, this.result.hidden] = [v, '', true];
-            this.render();
-          })),
+        ? [this.field('분전반', this.select(set.sums.map((x): [string, string, boolean] => [x.panel.key, x.panel.name, true]), this.at, (v) => this.see(v))),
           this.field('분전반의 이름', this.word(s!.panel.name, (v) => this.to({ names: { ...set.cfg.names, [this.at]: v.trim() } })))]
         : [p(uiText('분전반이 없습니다. 「분전반 고르기」로 분전반의 그림을 고르거나, 「기구」에서 분전반인 블록을 정하십시오.'), 'bad')]),
       h('div', { class: 'rq-row' }, this.button('분전반 고르기', () => this.run('PANEL')), ...(this.at.startsWith('p:') ? [this.button('이 분전반 빼기', () => (set.dropPanel(this.at), this.changed()))] : []), ...(set.sums.length ? [this.button('기구를 골라 한 회로로', () => this.run('HAND'))] : [])),
       ...(s ? [p(`${uiText('회로')} ${s.list.length} \u00b7 ${uiText('기구')} ${s.n} \u00b7 ${s.least ? '\u2265 ' : ''}${va(s.sum)} VA${s.used === null ? '' : ` \u00b7 ${uiFill('수용률을 곱하면 {0} VA', va(s.used))}`}${s.amps === null ? '' : ` \u00b7 ${uiFill('간선 {0} A', fixed(s.amps, 2))}`}`)] : []),
+      ...(s?.subs.length ? [p(uiFill('하위 분전반의 부하를 더했습니다: {0}', namesOf(s.subs.map((x) => x.s.panel))), 'dim')] : []),
+      ...(s?.up ? [p(uiFill('이 분전반의 부하는 {0}에 더했습니다.', s.up.name), 'dim')] : []),
+      ...(s?.odd.length ? [p(uiFill('상이 달라 더하지 않은 하위 분전반: {0}. 상마다의 부하가 어떻게 나뉘는지 도면이 말하지 않습니다.', namesOf(s.odd)), 'bad')] : []),
+      ...(stuck ? [p(uiFill(stuck.why === 'ring' ? '간선이 고리로 이어져 부하를 상위로 더하지 않았습니다: {0}' : '간선으로 이어졌으나 어느 것이 최상위인지 몰라 부하를 더하지 않았습니다: {0}. 최상위 분전반을 고르십시오.', namesOf(stuck.of)), 'bad')] : []),
+      ...(group && stuck?.why !== 'ring' ? [this.field('최상위 분전반', this.select([['', '이름에서'], ...group.map((x): [string, string, boolean] => [x.key, x.name, true])], group.find((x) => set.cfg.tops.includes(x.key))?.key ?? '', (v) => (set.top(group, v), this.changed())))] : []),
       ...spots('배선이 닿지 않은 기구 {0}개. 합에 들지 않았습니다.', '배선이 닿지 않은 기구 {0}', set.lone.map((x) => near(x.d))),
       ...spots('분전반까지 이어지지 않은 묶음 {0}개. 합에 들지 않았습니다.', '이어지지 않은 묶음 {0}', set.loose.filter((x) => x.why === 'none').map((x) => this.bunch(set, x, s))),
       ...spots('두 분전반에 이어진 묶음 {0}개. 어느 쪽에도 더하지 않았습니다.', '두 분전반에 이어진 묶음 {0}', set.loose.filter((x) => x.why === 'two').map((x) => this.bunch(set, x, s))),
@@ -316,6 +322,8 @@ class CircuitPanel {
       ...spots('앞에 이어질 듯한 선이 있는데 떨어진 끝 {0}곳', '떨어진 끝 {0}', set.ends.map((q) => ({ pts: [q] }))),
       ...spots('분전반에서 나갔으나 기구가 없는 선 {0}개', '기구가 없는 선 {0}', set.stubs.map((q) => ({ pts: [q] })), 'dim'),
       ...(set.roomless ? [p(uiText('방을 찾지 못해 용도마다 가까운 것끼리 나눴습니다. 방 면적표를 열거나 기호 세기에서 구역을 두르면 그 방마다 나눕니다.'), 'bad')] : []),
+      ...(inner.length ? [p(uiFill('속에 든 기구를 하나씩 센 블록: {0}', inner.join(', ')), 'dim')] : []),
+      ...set.lit.map((x) => p(uiFill('「{0}」 {1}개는 속에 「{2}」 블록이 들었으나 하나로 셌습니다. 속의 것을 세려면 「기구」에서 바꾸십시오.', x.name, String(x.n), x.of), 'dim')),
       ...(skipped ? [p(uiFill('배선에 닿지 않아 기구로 세지 않은 블록 {0}가지가 있습니다. 「기구」에서 확인하십시오.', String(skipped)), 'dim')] : []),
       ...(hidden ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '셈하는 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
@@ -336,11 +344,11 @@ class CircuitPanel {
   /** 분전반의 회로들 */
   private rows(set: Circuits): void {
     const s = this.sum(set);
-    this.body.hidden = !s?.list.length;
+    this.body.hidden = !s || !(s.list.length + s.subs.length);
     if (!s) return;
-    const names = PHASES[set.cfg.sys];
+    const { names } = s;
     const td = (t: string): HTMLElement => h('td', { translate: 'no' }, t);
-    const [amps, far, drop] = [set.cfg.volt !== null, s.list.some((c) => c.far !== null), s.list.some((c) => c.drop)];
+    const [amps, far, drop] = [s.volt !== null, s.list.some((c) => c.far !== null), s.list.some((c) => c.drop)];
     this.body.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ...['회로', '개수', '부하(VA)', ...(names.length > 1 ? ['상'] : []), ...(amps ? ['전류(A)'] : []), ...(far ? ['먼 길이(m)'] : []), ...(drop ? ['전압 강하(%)'] : [])].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...s.list.map((c) => {
       const key = c.devices[0]!.key;
       const dot = h('span', { 'aria-hidden': 'true' }, '\u25a0');
@@ -348,9 +356,14 @@ class CircuitPanel {
       return h('tr', this.sel === key ? { class: 'on' } : {},
         h('td', {}, h('button', { type: 'button', 'aria-pressed': String(this.sel === key), translate: 'no', onclick: () => this.pick(set, c) }, dot, ` ${c.no}`), h('small', { translate: 'no' }, [set.itemsText(c.load), ...set.remarks(c)].join(' \u00b7 '))),
         td(String(c.load.n)), td((c.load.dark ? '\u2265 ' : '') + va(c.load.sum)), ...(names.length > 1 ? [td(set.phaseText(c))] : []), ...(amps ? [td(c.amps === null ? '' : (c.load.dark ? '\u2265 ' : '') + fixed(c.amps, 2))] : []), ...(far ? [td(c.far === null ? '' : fixed(c.far, 1))] : []), ...(drop ? [td(c.drop?.rate ? fixed(c.drop.rate, 2) : '')] : []));
-    }), ...(names.length > 1 && s.sum ? [h('tr', {}, h('td', { translate: 'no' }, uiFill('상마다 {0}', names.map((x, i) => `${x} ${va(s.phases[i]!)}`).join(' \u00b7 '))), h('td', { colspan: String(3 + Number(amps) + Number(far) + Number(drop)), translate: 'no' }, uiFill('치우친 몫 {0}%', fixed(this.uneven(s), 1))))] : []))));
+    }), ...s.subs.map((x) => h('tr', {},
+      h('td', {}, h('button', { type: 'button', translate: 'no', 'aria-label': uiFill('하위 분전반 {0} 보기', x.s.panel.name), onclick: () => this.see(x.s.panel.key) }, x.s.panel.name), h('small', {}, '하위 분전반')),
+      td(String(x.s.n)), td((x.s.least ? '\u2265 ' : '') + va(x.s.sum)), ...(names.length > 1 ? [td(x.ph === null ? names.join('') : names[x.ph]!)] : []), ...(amps ? [td((x.s.least ? '\u2265 ' : '') + fixed(set.subAmps(s, x)!, 2))] : []), ...(far ? [td('')] : []), ...(drop ? [td('')] : []))), ...(names.length > 1 && s.sum ? [h('tr', {}, h('td', { translate: 'no' }, uiFill('상마다 {0}', names.map((x, i) => `${x} ${va(s.phases[i]!)}`).join(' \u00b7 '))), h('td', { colspan: String(3 + Number(amps) + Number(far) + Number(drop)), translate: 'no' }, uiFill('치우친 몫 {0}%', fixed(unevenOf(s.phases), 1))))] : []))));
   }
-  private uneven = (s: PanelSum): number => ((avg) => (avg ? ((s.phases.reduce((m, v) => Math.max(m, v), 0) - s.phases.reduce((m, v) => Math.min(m, v), Infinity)) / avg) * 100 : 0))(s.phases.reduce((a, b) => a + b, 0) / s.phases.length);
+  private see(panel: string): void {
+    [this.at, this.sel, this.result.hidden] = [panel, '', true];
+    this.render();
+  }
   private tone = (set: Circuits, c: Circuit): number => Math.max(0, set.circuits.indexOf(c)) % COLORS.length;
   private pick(set: Circuits, c: Circuit): void {
     const key = c.devices[0]!.key;
@@ -371,7 +384,7 @@ class CircuitPanel {
     const c = this.circuit(set);
     this.detail.hidden = !c;
     if (!c) return;
-    const names = PHASES[set.cfg.sys];
+    const names = PHASES[set.feedOf(c.panel).sys];
     const p = (text: string, cls = ''): HTMLElement => h('p', cls ? { class: cls } : {}, own(text));
     const lack = c.drop?.lack ?? [];
     this.detail.replaceChildren(
@@ -395,11 +408,16 @@ class CircuitPanel {
     const near = set.kinds.filter((k) => k.role !== 'off');
     const off = set.kinds.filter((k) => k.role === 'off');
     const to = (k: KindRow, v: Partial<Kind>): void => (set.kind(k.key, v), this.changed());
-    const role = (k: KindRow): HTMLSelectElement => this.select(Object.entries(ROLES), k.role, (v) => to(k, { role: v as Role }));
+    const role = (k: KindRow): HTMLSelectElement => this.select(Object.entries(ROLES).filter(([r]) => r !== 'open' || k.role === 'open' || set.holdsAny(k.key)), k.role, (v) => to(k, { role: v as Role }));
     const rule = cfg.rules[this.cls];
     const ruled = (v: Partial<typeof rule>): void => this.to({ rules: { ...cfg.rules, [this.cls]: { ...rule, ...v } } });
     const used = [...new Set(set.circuits.flatMap((c) => c.lines).map((i) => set.lines[i]!.size))];
     const layers = set.layers;
+    const feed = set.feedOf(this.at);
+    /** 이 분전반만 다르게 정했으면 그것을, 아니면 함께 쓰는 것을 바꾼다 */
+    const fed = (v: Partial<typeof feed>): void => (cfg.feeds[this.at] ? (set.feed(this.at, v), this.changed()) : this.to(v));
+    const mine = ((q) => (q?.up ? { q, up: set.sums.find((x) => x.panel.key === q.up!.key)! } : null))(this.sum(set));
+    const sub = mine?.up.subs.find((x) => x.s === mine.q);
     this.forms.replaceChildren(
       box('kinds', true, '기구', 'rq-box',
         ...near.flatMap((k) => [
@@ -410,7 +428,7 @@ class CircuitPanel {
               this.field('용도', this.select(Object.entries(CLASS), k.cls, (v) => to(k, { cls: v as Cls }))),
               this.field('용량의 단위', this.select([['VA', 'VA', true], ['W', 'W', true]], k.unit, (v) => to(k, { unit: v as Kind['unit'] }))),
               ...(k.unit === 'W' ? [this.field('역률', this.number(k.pf, RANGE.pf, (pf) => to(k, { pf }), uiText('넣지 않으면 1'))) ] : []),
-              ...(cfg.sys === 'one' ? [] : [this.check('모든 상을 씀(삼상 기구, 단상 3선의 양쪽 선)', k.every, (every) => to(k, { every }))]),
+              ...(cfg.sys === 'one' && set.sums.every((x) => x.names.length < 2) ? [] : [this.check('모든 상을 씀(삼상 기구, 단상 3선의 양쪽 선)', k.every, (every) => to(k, { every }))]),
             ] : []),
             ...(k.role === 'load' || k.role === 'panel' ? [this.field('오르내리는 길이(m)', this.number(k.rise || null, RANGE.rise, (v) => to(k, { rise: v ?? 0 }), '0'))] : [])),
         ]),
@@ -428,9 +446,11 @@ class CircuitPanel {
         this.field('예비 회로의 수', this.number(cfg.spare || null, RANGE.spare, (v) => this.to({ spare: Math.round(v ?? 0) }), '0')),
         h('div', { class: 'rq-row' }, this.button('번호 다시 매기기', () => (set.renumber(), this.changed())))),
       box('volt', true, '전압과 상', 'rq-box',
-        this.field('분전반의 상', this.select(Object.entries(SYSTEMS), cfg.sys, (v) => this.to({ sys: v as System }))),
-        this.field(cfg.sys === 'one' ? '전압(V)' : '상 전압(V)', this.number(cfg.volt, RANGE.volt, (volt) => this.to({ volt }))),
-        ...(cfg.sys === 'one' ? [] : [this.field('회로에 상을 주는 법', this.select([['turn', '번호의 차례로 돌아가며'], ['even', '큰 것부터 덜 찬 상에']], cfg.turn, (v) => this.to({ turn: v as CircuitCfg['turn'] })))]),
+        ...(set.sums.length > 1 ? [this.check('이 분전반만 다르게', !!cfg.feeds[this.at], (on) => (set.feed(this.at, on ? {} : null), this.changed()))] : []),
+        this.field('분전반의 상', this.select(Object.entries(SYSTEMS), feed.sys, (v) => fed({ sys: v as System }))),
+        this.field(feed.sys === 'one' ? '전압(V)' : '상 전압(V)', this.number(feed.volt, RANGE.volt, (volt) => fed({ volt }))),
+        ...(sub && sub.ph !== null ? [this.field('상위 분전반에서 쓰는 상', this.select([['', '저절로'], ...mine!.up!.names.map((x, i): [string, string, boolean] => [String(i), x, true])], String(cfg.pins[`p ${this.at}`]?.ph ?? ''), (v) => (set.pinSub(this.at, v ? Number(v) : null), this.changed())))] : []),
+        ...(feed.sys === 'one' ? [] : [this.field('회로에 상을 주는 법', this.select([['turn', '번호의 차례로 돌아가며'], ['even', '큰 것부터 덜 찬 상에']], cfg.turn, (v) => this.to({ turn: v as CircuitCfg['turn'] })))]),
         ...used.map((x) => this.field(`${x || uiText('굵기를 모르는 선')} (\u03a9/km)`, this.number(cfg.ohm[x] ?? null, RANGE.ohm, (v) => this.to({ ohm: Object.fromEntries([...Object.entries(cfg.ohm).filter(([k]) => k !== x), ...(v === null ? [] : [[x, v]])]) })), true)),
         h('p', { class: 'dim' }, '전압과 저항은 넣은 것만 씁니다. 저항은 쓰는 전선의 자료에 적힌 값을 넣으십시오.')),
       box('read', !set.lines.length, '읽을 것', 'rq-box',
@@ -514,6 +534,7 @@ const HOW = [
   '배선의 끝이 기구에 닿은 데를 따라가, 분전반에서 나간 선마다 한 회로로 봅니다. 기구와 스위치는 배선을 잇고 분전반은 잇지 않습니다. 엇갈리기만 한 두 선은 이어지지 않은 것이고, 칠한 점을 찍은 데는 이어진 것입니다.',
   '기구를 지나가는 선은 그 기구에서 끝난 선이 없고 한가운데를 지날 때만 그 기구의 선으로 봅니다.',
   'W로 넣은 용량은 넣은 역률로 나눈 VA로 더합니다. 역률이 다른 기구의 VA도 그대로 더하므로 실제보다 작지 않습니다.',
+  '하위 분전반의 부하는 간선으로 이어진 상위 분전반의 한 줄로 더합니다. 최상위는 고른 것이거나 이름(주분전반 · 메인 · MDB)에서 읽은 것이고, 상이 같으면 상마다, 단상 2선이면 상위 분전반의 한 상에 더합니다. 고리로 이어졌거나 최상위를 모르면 더하지 않습니다.',
   '전류는 부하를 상 전압으로 나눈 것입니다. 모든 상을 쓰는 기구의 부하는 상마다 같게 나눕니다. 치우친 몫은 가장 큰 상과 가장 작은 상의 차를 상의 평균으로 나눈 것입니다.',
   '전압 강하는 2 × 전류 × 저항 × 길이입니다. 모든 상을 쓰는 회로는 2를 곱하지 않습니다. 회로의 전류가 모두 가장 먼 기구까지 흐른다고 보므로 실제보다 작지 않습니다. 길이는 그려진 선을 따라 잰 것에 넣은 오르내리는 길이를 더한 것입니다.',
   '방마다 나누면 가까운 분전반에 붙이고, 방과 용도마다 가까운 기구를 이어 가다 정한 한도를 넘기 전에 끊습니다. 가장 적은 수의 회로라고 약속하지 않습니다.',

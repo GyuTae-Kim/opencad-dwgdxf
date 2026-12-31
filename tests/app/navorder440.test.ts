@@ -471,7 +471,7 @@ describe('440차 일관된 차례 — 가)·나)·다) 상태·폭마다 같은 
     closeMenu();
     shell().mobile.setMode('edit');
     await setWidth(1280, 800, false);
-    if (more.length !== 24) fails.push(`더 보기 항목 ${more.length}개(24 — 시험 전제)`);
+    if (more.length !== 25) fails.push(`더 보기 항목 ${more.length}개(25 — 시험 전제)`);
     const mobile = [...bar, ...more].map((l) => MOBILE_CMD[l]).filter((c): c is string => !!c);
     let checked = 0;
     for (const p of panels) {

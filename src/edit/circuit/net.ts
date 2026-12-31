@@ -3,6 +3,7 @@
  * AutoCAD에 같은 기능이 없어 규칙은 모두 정한 것이다(AutoCAD Electrical은 회로를 사람이 적는다)
  *  - 선의 끝이 기구의 둘레 안이나 reach 안에서 끝났으면 닿은 것이다. 겹친 기구면 둘레가 작은 것. 꺾이거나 갈라진 데가 둘레 안에 있으면, 한가운데이거나 거기서 끝난 선이 없는 기구일 때 닿은 것이다. 끝나지 않고 지나는 선은, 아무 선의 끝도 닿지 않은 기구의 한가운데를 지날 때만 닿은 것이다
  *  - 기구와 스위치는 배선을 잇고, 분전반은 잇지 않는다: 분전반에서 나간 선마다 다른 회로다
+ *  - 기구를 담은 블록(책상 속의 콘센트)의 겉에 닿은 선은 reach 안에 속의 기구가 있으면 그것에, 없으면 속의 모두에 닿은 것이다(823차)
  *  - 한 줄에 놓인 두 끝의 틈을 이은 것(bridge)은 그 끝이 기구나 분전반에 닿았으면 쓰지 않는다: 거기서 끝난 선이다
  *  - 엇갈리기만 한 두 선은 이어지지 않았고, 칠한 점이 찍힌 자리의 선들은 이어졌다
  * 일의 양: 끝마다 둘레의 칸에 든 기구만 보고, 분전반에서 가장 가까운 길은 묶음마다 선의 수 × 로그
@@ -16,6 +17,8 @@ export interface Thing {
   hull: readonly Vec2[];
   /** 분전반이면 배선을 잇지 않는다 */
   panel: boolean;
+  /** 속에 든 기구를 하나씩 세는 블록이면 그 기구들(823차). 이 블록은 기구가 아니고, 여기에 닿은 선은 속의 기구들에 닿은 것이다 */
+  holds?: readonly number[];
 }
 export interface Line {
   /** 두 끝의 마디 */
@@ -130,8 +133,11 @@ function contactsOf(things: readonly Thing[], lines: readonly Line[], reach: num
     }
     return best.i;
   };
-  const hit = at.map((p, n) => (p && deg[n] === 1 ? find(p, reach) : -1));
+  /** 겉 블록에 닿았으면 그 곁의 속의 기구 */
+  const inner = (i: number, p: Vec2): number => (things[i]?.holds ?? []).reduce((m, k) => ((d) => (d <= reach && d < m.d - 1e-6 ? { i: k, d } : m))(gapTo(things[k]!.hull, p)), { i, d: Infinity }).i;
+  const hit = at.map((p, n) => (p && deg[n] === 1 ? inner(find(p, reach), p) : -1));
   const ended = new Set(hit);
+  things.forEach((t, i) => t.holds?.some((k) => ended.has(k)) && ended.add(i));
   at.forEach((p, n) => {
     if (!p || !(deg[n]! > 1)) return;
     const i = find(p, 1e-6);
@@ -140,7 +146,7 @@ function contactsOf(things: readonly Thing[], lines: readonly Line[], reach: num
     // 곧게 이어 그린 마디는 꺾인 데가 아니다: 지나가는 선이다
     const straight = deg[n] === 2 && a!.x * b!.x + a!.y * b!.y < -0.996;
     const c = middle(things[i]!.hull);
-    if (straight ? false : far(p, c) <= coreOf(things[i]!.hull, c) || !ended.has(i)) hit[n] = i;
+    if (straight ? false : (!things[i]!.holds && far(p, c) <= coreOf(things[i]!.hull, c)) || !ended.has(i)) hit[n] = i;
   });
   return { at, deg, hit };
 }
@@ -152,7 +158,7 @@ function rowsOf(hull: readonly Vec2[], more: number, size: number): [Vec2, Vec2]
   return Array.from({ length: n + 1 }, (_, i) => ((y) => [{ x: x0 - more, y }, { x: x1 + more, y }] as [Vec2, Vec2])(y0 - more + ((y1 - y0 + 2 * more) * i) / Math.max(1, n)));
 }
 /** 배선의 끝이 닿은 것들의 차례: 도면의 어느 블록이 기구인지 짐작한다 */
-export const touched = (things: readonly Thing[], lines: readonly Line[], reach: number): Set<number> => new Set(contactsOf(things, lines, reach).hit.filter((i) => i >= 0));
+export const touched = (things: readonly Thing[], lines: readonly Line[], reach: number): Set<number> => new Set(contactsOf(things, lines, reach).hit.flatMap((i) => (i < 0 ? [] : (things[i]!.holds ?? [i]))));
 
 interface Arc {
   to: number;
@@ -227,8 +233,12 @@ export function readNet(things: readonly Thing[], all: readonly Line[], { reach,
   // --- 기구에 닿은 자리 ----------------------------------------------------------------
   const joins: { thing: number; n: number }[] = [];
   const has = new Set<number>();
-  hit.forEach((i, node) => i >= 0 && (joins.push({ thing: i, n: node }), has.add(i)));
+  /** 겉 블록이면 속의 것들에 */
+  const touch = (i: number, node: number): void => [i, ...(things[i]!.holds ?? [])].forEach((k) => (has.add(k), things[k]!.holds || joins.push({ thing: k, n: node })));
+  hit.forEach((i, node) => i >= 0 && touch(i, node));
+  things.forEach((t, i) => t.holds?.some((k) => has.has(k)) && has.add(i));
   const [passing, grazed] = [[] as { thing: number; line: number }[], new Set<number>()];
+  const late: { i: number; n: number }[] = [];
   things.forEach((t, i) => {
     const c = centre[i]!;
     const core = coreOf(t.hull, c);
@@ -237,11 +247,11 @@ export function readNet(things: readonly Thing[], all: readonly Line[], { reach,
       const o = onLine(l.pts, c);
       if (o.d > core) {
         if (gapTo(t.hull, o.at) <= reach) grazed.add(i);
-      } else if (has.has(i)) passing.push({ thing: i, line: l.i });
-      else joins.push({ thing: i, n: cut(l, o.t, o.at) });
+      } else if (has.has(i)) t.holds || passing.push({ thing: i, line: l.i });
+      else late.push({ i, n: cut(l, o.t, o.at) });
     }
   });
-  for (const { thing } of joins) has.add(thing);
+  for (const { i, n: node } of late) if (!things[i]!.holds?.some((k) => late.some((x) => x.i === k))) touch(i, node);
   // --- 그물 ---------------------------------------------------------------------------
   /** 기구의 마디는 뒤에 붙는다 */
   const base = n;
@@ -354,7 +364,7 @@ export function readNet(things: readonly Thing[], all: readonly Line[], { reach,
   const bunchOf = (line: number): number => seen[all[line]!.ends[0]]!;
   return {
     bunches,
-    lone: things.flatMap((t, i) => (t.panel || has.has(i) ? [] : [{ i, near: grazed.has(i) }])),
+    lone: things.flatMap((t, i) => (t.panel || t.holds || has.has(i) ? [] : [{ i, near: grazed.has(i) }])),
     crossed: [...new Set(passing.flatMap(({ thing, line }) => (things[thing]!.panel || seen[base + thing] === bunchOf(line) ? [] : [thing])))],
   };
 }
