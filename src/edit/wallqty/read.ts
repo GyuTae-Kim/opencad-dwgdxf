@@ -220,6 +220,8 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
   const others = ink.strokes.filter((s) => !mine(s)).map((s) => ({ a: to(s.a), b: to(s.b) }));
   const rest = boxTree(others.length, (i) => boundsOf([others[i]!.a, others[i]!.b]));
   const own = new Set<Stroke>();
+  /** 문이 도는 호의 두 끝과, 경첩에서 거기로 가는 방향 */
+  const strikes = ink.bends.flatMap((b) => ((r) => (!b.full && !b.axes && r > 300 && r < 2000 && far(b.a, b.b) < 1.55 * b.r ? [b.a, b.b].map((p) => ({ p: to(p), e: unit(sub(p, b.c)) })) : []))(b.r * ink.mm));
   const at: { c: Vec2; was: number[]; quad: Poly }[] = [];
   for (const { pts } of boxesOf(list.map(({ a, b }) => ({ a, b, layer: '', on: null })), 1500)) {
     const [w, l] = [far(pts[0]!, pts[1]!), far(pts[1]!, pts[2]!)].sort((a, b) => a - b) as [number, number];
@@ -230,6 +232,8 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
     if (posts.some((p) => areaOf(meetOf(grown(quad, 2 * SLIP), p)) > 1)) continue;
     const inner = grown(quad, -SLIP);
     const side = unit(sub(quad[1]!, quad[0]!));
+    // 닫힌 문짝의 끝이 꼭 이 네모의 귀에 닿는 문이 있으면 그 문의 옆벽이다(830차)
+    if (strikes.some(({ p, e }) => quad.some((q) => far(q, p) <= SLIP) && Math.min(Math.abs(cross(e, side)), Math.abs(dot(e, side))) < 0.02)) continue;
     if (hits(rest, ...spread(boundsOf(grown(quad, SLIP)))).some((i) => ((o) => [o.a, o.b].some((p) => inPoly(p, quad, SLIP)) && !meetLine(o.a, o.b, inner).length && Math.min(...[side, { x: -side.y, y: side.x }].map((e) => Math.abs(cross(e, unit(sub(o.b, o.a)))))) < 0.02)(others[i]!))) continue;
     for (const x of near) own.add(x.s);
     at.push({ c: centre(quad), was: [w, l], quad });
@@ -742,19 +746,25 @@ const aheadOf = (end: readonly [Vec2, Vec2], to: Vec2): Vec2 => ((w) => ((n) => 
 function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly { a: Vec2; b: Vec2 }[], ends: readonly [Vec2, Vec2][]): Gap[] {
   /** 두 점이 벽 끝의 두 면인지 */
   const isEnd = ([a, b]: readonly [Vec2, Vec2]): boolean => ends.some(([p, q]) => Math.min(Math.max(far(a, p), far(b, q)), Math.max(far(a, q), far(b, p))) <= 2 * SLIP);
+  /** 그 끝이 놓인 기둥. 둥근 기둥의 현이나 돌아간 기둥의 변에 비스듬히 닿으면 두 면의 점이 그 변의 연장에 놓여 기둥을 벗어나므로(830차) 가운데로 본다 */
+  const postAt = (g: Gap, end: readonly [Vec2, Vec2]): Poly | undefined => {
+    const slant = Math.abs(dot(unit(sub(mid(g.q[0], g.q[1]), mid(g.p[0], g.p[1]))), sub(end[1], end[0]))) > SLIP;
+    return posts.find((p) => end.every((q) => inPoly(q, p, SLIP)) || (slant && inPoly(mid(end[0], end[1]), p, SLIP)));
+  };
   /** 기둥 너머로 그 줄에 벽이 이어지는지: 트인 데의 방향으로 놓인 벽의 면이 기둥의 뒤에 닿는다 */
   const behind = (g: Gap, end: readonly [Vec2, Vec2], other: readonly [Vec2, Vec2]): boolean => {
-    const post = posts.find((p) => end.every((q) => inPoly(q, p, SLIP)))!;
+    const post = postAt(g, end)!;
     const u = unit(sub(mid(end[0], end[1]), mid(other[0], other[1])));
     const [vs, us] = [post.map((p) => cross(u, p)), post.map((p) => dot(u, p))];
     const [lo, hi, back] = [Math.min(...vs) - SLIP, Math.max(...vs) + SLIP, Math.max(...us)];
     return walls.some((w) => ((s, t) => Math.abs(s.y - t.y) <= SLIP && s.y >= lo && s.y <= hi && Math.min(s.x, t.x) <= back + 50 && Math.max(s.x, t.x) > back + g.w / 10)(into(u, w.a), into(u, w.b)));
   };
-  const onPost = (l: readonly Vec2[]): boolean => posts.some((p) => l.every((q) => inPoly(q, p, SLIP)));
   /** 그 자리의 것이 그려져 있지 않다: 트인 데와, 곁의 문의 문짝만 걸친 자리(825차: 돌린 기둥과 벽 사이에 옆문의 문짝이 열려 있으면 그 사이를 문으로 보아 방에서 떼어 냈다) */
   const bare = (g: Gap): boolean => g.kind === 'open' || !!g.lent;
+  /** 한쪽 끝이 기둥인 자리의 그 기둥 */
+  const on = new Map<Gap, number>();
   const list = gaps.flatMap((g): Gap[] => {
-    const [p, q] = [onPost(g.p), onPost(g.q)];
+    const [p, q] = [!!postAt(g, g.p), !!postAt(g, g.q)];
     // 기둥과 기둥 사이에 두 줄뿐이면 보인지 창인지 모른다(819차)
     if (p && q) return g.kind === 'open' ? [] : [g.bare && g.kind === 'window' ? { ...g, vague: true } : g];
     // 기둥에서 벽 끝까지 넓게 비었으면 그 사이에 벽이 있다는 표시가 없다. 옆벽까지와 같은 1.3 m
@@ -765,13 +775,22 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     if (p === q) return [g];
     const [own, other] = p ? [g.q, g.p] : [g.p, g.q];
     const u = aheadOf(own, other[0]);
-    return [{ ...g, p: own, q: own.map((x) => ({ x: x.x + u.x * g.w, y: x.y + u.y * g.w })) as [Vec2, Vec2] }];
+    // 비스듬히 선 기둥의 겉은 벽의 두 면에서 저마다 다른 거리에 있다(830차)
+    const post = postAt(g, other)!;
+    const reach = (x: Vec2): number => {
+      const hit = meetLine(x, { x: x.x + u.x * (g.w + 2 * THICK), y: x.y + u.y * (g.w + 2 * THICK) }, post);
+      const d = hit.length > 1 ? Math.min(...hit.map((h) => dot(u, sub(h, x)))) : NaN;
+      return Math.abs(d - g.w) <= THICK ? d : g.w;
+    };
+    const to: Gap = { ...g, p: own, q: own.map((x) => ((d) => ({ x: x.x + u.x * d, y: x.y + u.y * d }))(reach(x))) as [Vec2, Vec2] };
+    on.set(to, posts.indexOf(post));
+    return [to];
   });
   const quads = list.map(quadIn);
   const area = quads.map(areaOf);
   const tree = boxTree(quads.length, (i) => boundsOf(quads[i]!));
   const lines = boxTree(walls.length, (i) => boundsOf([walls[i]!.a, walls[i]!.b]));
-  return list.filter((g, i) => {
+  const real = list.filter((g, i) => {
     const q = quads[i]!;
     if (posts.some((p) => areaOf(meetOf(q, p)) > 0.02 * area[i]!)) return false;
     // 벽의 두께보다 좁은 트인 데는 문 자리가 아니다: 샤프트를 가로지른 짧은 벽을 거꾸로 본 것이다
@@ -782,7 +801,7 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     // 그 사이를 가로지르거나 지나는 벽의 선
     if (hits(lines, ...spread(boundsOf(q))).some((k) => ((s, t) => ((c) => !!c && Math.min(c[1], u1) >= Math.max(c[0], u0) && (Math.min(c[1], u1) - Math.max(c[0], u0) > 20 || Math.abs(s.y - t.y) > 20))(clipped(s, t, lo, hi)))(into(u, walls[k]!.a), into(u, walls[k]!.b)))) return false;
     // 앞뒤에 벽의 면이 그어져 있으면 벽 속이다(벽보다 작은 기둥의 옆면을 벽 끝으로 본 것)
-    if (bare(g) || onPost(g.p) || onPost(g.q)) {
+    if (bare(g) || postAt(g, g.p) || postAt(g, g.q)) {
       const drawn = (v: number): number => merged(hits(lines, ...spread(boundsOf(grown(q, SLIP)))).flatMap((k) => ((s, t): [number, number][] => (Math.abs(s.y - v) <= SLIP && Math.abs(t.y - v) <= SLIP ? ((x, y): [number, number][] => (y > x ? [[x, y]] : []))(Math.max(u0, Math.min(s.x, t.x)), Math.min(u1, Math.max(s.x, t.x))) : []))(into(u, walls[k]!.a), into(u, walls[k]!.b)))).reduce((n, [x, y]) => n + y - x, 0);
       if (Math.max(drawn(lo - SLIP), drawn(hi + SLIP)) > 0.5 * g.w) return false;
     }
@@ -799,6 +818,10 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     }
     return !hits(tree, ...spread(boundsOf(q))).some((k) => k !== i && (g.w > list[k]!.w + SLIP || (g.w > list[k]!.w - SLIP && k < i)) && Math.abs(cross(u, aheadOf(list[k]!.p, mid(list[k]!.q[0], list[k]!.q[1])))) < 0.01 && areaOf(meetOf(q, quads[k]!)) > 0.5 * area[k]!);
   });
+  // 벽의 끝에서 홀로 선 기둥까지는 방을 나누지 않는다(830차): 그 기둥에서 다시 이어지는 벽도 트인 데도 없다. 트인 데로 보면 기둥의 둘레가 방의 둘레에 섞여, 둥근 기둥의 현마다 모서리를 셌다
+  const held = real.map((g) => on.get(g) ?? -1);
+  const alone = (k: number): boolean => held.filter((x) => x === k).length === 1 && ((ring) => !hits(lines, ...spread(boundsOf(ring))).some((i) => meetLine(walls[i]!.a, walls[i]!.b, ring).length > 1))(grown(posts[k]!, SLIP));
+  return real.filter((g, i) => !(bare(g) && held[i]! >= 0 && alone(held[i]!)));
 }
 /** 벽 끝의 두 면이 줄을 따라 가지런한 개구부. 두께가 다른 두 벽 사이의 문은 아니다 */
 const isFlush = ({ p, q }: Gap): boolean => {

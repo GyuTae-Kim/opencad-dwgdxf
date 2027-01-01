@@ -72,6 +72,13 @@ function put(d: PlanDoc, x: number, y: number, how: 'line' | 'poly' | 'block' = 
   return [line(p(-100, 60), p(-100, -60)), d.add({ type: 'CIRCLE', center: p(0, 0), radius: 100 * k }), line(p(-100, 0), p(100, 0))];
 }
 
+it('크게 그린 기호를 꿰뚫고 두 끝이 멀리 나간 배선은, 끝이 아무 데도 닿지 않아도 기호의 것이 아니다. 조금 삐져나온 줄은 다른 기호다(830차)', async () => {
+  const big = at(desk, 5000, 0, 0, false, 2);
+  const wire = (out: number): Mark[] => [...big, L(6200, -out, 6200, 1200 + out)];
+  // 두 배로 그린 책상(반지름 1,342)을 세로로 지나는 선: 위아래로 2,000은 배선, 500은 그 책상의 것
+  expect([await see(desk, wire(2000)), await see(desk, wire(500))]).toEqual([await see(desk, big), await see(desk, [])]);
+  expect(await see(desk, big)).toContain('size');
+});
 it('구역과 도면층마다 세고, 범례의 이름을 읽고, 세기로 한 것과 뺀 것을 기억하고, 단위가 다른 도면에서도 찾는다', async () => {
   const d = new PlanDoc().layer('전열');
   const own = put(d, 1000, 1000);

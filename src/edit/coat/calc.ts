@@ -112,13 +112,17 @@ export function facesOf(room: Pick<RoomRead, 'rim' | 'spots' | 'inner'>): Faces 
     floor += (Math.sign(turn) * far(e.a, e.b) ** 2 * sweepOf(e.k)) / 12;
   });
   // 앞뒤가 모두 이 방인 트인 데: 벽의 두께만큼의 바닥이 방에서 빠져 있다
-  for (const [i, e] of edges.entries()) {
+  for (const e of edges) {
     if (e.hole?.kind !== 'open' || e.bad || e.thru !== undefined) continue;
-    const other = edges.slice(i + 1).find((x) => x.hole === e.hole && dot(dirOf(x), dirOf(e)) < -0.9);
+    // 얕게 엇갈린 선에서 한 트인 데의 한 면이 두 토막으로 나뉘기도 한다(830차): 토막마다 칸막이의 끝을 거듭 세지 않는다
+    const all = edges.filter((x) => x.hole === e.hole && !x.bad);
+    const [one, two] = [1, -1].map((k) => all.filter((x) => k * dot(dirOf(x), dirOf(e)) > 0.9)) as [Edge[], Edge[]];
+    const other = two[0];
     if (!other) continue;
+    for (const x of [...one, ...two]) x.thru = 0;
     e.thru = Math.abs(cross(dirOf(e), sub(mid(other.a, other.b), e.a)));
-    other.thru = 0;
-    floor += e.thru * Math.min(e.long, other.long);
+    const [l, m] = [one, two].map((g) => g.reduce((n, x) => n + x.long, 0)) as [number, number];
+    floor += (e.thru * (l + m)) / 2;
   }
   const loops: Loop[] = [{ edges, turns: edges.map((e, i) => ((f) => ((t) => (Math.abs(t) < (e.bad && f.bad ? CURVE : BEND) ? 0 : t))(turnOf(dirOf(e), dirOf(f))))(edges[(i + 1) % edges.length]!)) }];
   for (const l of room.inner) {

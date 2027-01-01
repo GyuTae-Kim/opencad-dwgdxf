@@ -15,6 +15,8 @@ export interface Tile {
   w: number;
   h: number;
   g: number;
+  /** 어긋난 것으로 보지 않는 폭(cut.ts의 Grid) */
+  slack?: number;
 }
 export interface Lay {
   bond: Bond;
@@ -44,15 +46,16 @@ export function anchorOf(face: Face, lay: Lay): Vec2 {
 }
 export function gridOf(face: Face, t: Tile, lay: Lay): Grid {
   const { w, h, g } = t;
+  const more = t.slack === undefined ? {} : { slack: t.slack };
   const a = anchorOf(face, lay);
   if (lay.bond === 'diag') {
     const p = into(a);
     // 비스듬한 타일은 시작점에 줄눈의 네거리나 타일의 가운데가 온다
-    return lay.sx === 'tile' ? { w, h, g, ox: p.x - w / 2, oy: p.y - h / 2, slip: [0] } : { w, h, g, ox: p.x + g / 2, oy: p.y + g / 2, slip: [0] };
+    return lay.sx === 'tile' ? { w, h, g, ox: p.x - w / 2, oy: p.y - h / 2, slip: [0], ...more } : { w, h, g, ox: p.x + g / 2, oy: p.y + g / 2, slip: [0], ...more };
   }
   const from = (s: Start, v: number, size: number): number => (s === 'tile' ? v - size / 2 : s === 'joint' ? v + g / 2 : s === 'hi' ? v - size : v);
   const slip = lay.bond === 'half' ? [0, (w + g) / 2] : lay.bond === 'third' ? [0, (w + g) / 3, (2 * (w + g)) / 3] : [0];
-  return { w, h, g, ox: from(lay.sx, a.x, w), oy: from(lay.sy, a.y, h), slip };
+  return { w, h, g, ox: from(lay.sx, a.x, w), oy: from(lay.sy, a.y, h), slip, ...more };
 }
 
 /** 벽들의 왼쪽 끝과 오른쪽 끝 */

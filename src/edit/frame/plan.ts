@@ -257,7 +257,16 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
   /** 기초가 아닌 닫힌 꼴들: 줄기초 안의 기둥은 폭이 같으면 그 변이 줄기초의 변과 한 줄이다(828차) */
   const cores = new Map(foot ? shapes.filter((r) => !r.round && !r.on.some((o) => posted.has(o))).flatMap((r) => r.on.map((o) => [o, r.pts] as const)) : []);
   // 줄기초의 변이 끝난 귀에서 곧게 이어진 독립기초의 변은 줄기초의 변이기도 하다(825차): 맞닿은 옆은 한 번만 긋는다
-  const shares = (l: Line): boolean => [[l.a, l.b], [l.b, l.a]].some(([p, q]) => [...grid.near(p!, p!)].some((i) => ((o) => !isPost(o) && far(o.a, o.b) > 100 && ([[o.a, o.b], [o.b, o.a]] as const).some(([x, y]) => far(x, p!) <= TOUCH && ((u, v) => dot(u, v) < 0 && Math.abs(cross(u, v)) < 0.002)(unit(sub(q!, p!)), unit(sub(y, x)))))(lines[i]!)));
+  // 두 기초의 사이가 좁으면 줄기초의 제 변은 그 틈에만 짧게 남는다(830차). 틈도 없으면 기초의 귀에서 줄기초의 폭만큼 직각으로 내려간 끝의 선으로 안다
+  const shares = (l: Line): boolean =>
+    [[l.a, l.b], [l.b, l.a]].some(([p, q]) =>
+      [...grid.near(p!, p!)].some((i) => {
+        const o = lines[i]!;
+        const long = far(o.a, o.b);
+        if (isPost(o) || long <= 4 * TOUCH) return false;
+        return ([[o.a, o.b], [o.b, o.a]] as const).some(([x, y]) => far(x, p!) <= TOUCH && ((u, v) => (dot(u, v) < 0 && Math.abs(cross(u, v)) < 0.002) || (Math.abs(dot(u, v)) < 0.002 && widths.some((b) => Math.abs(b - long) <= Math.max(3, 0.01 * b))))(unit(sub(q!, p!)), unit(sub(y, x))));
+      }),
+    );
   lines.forEach((l, i) => (!isPost(l) || (foot && far(l.a, l.b) > 100 && shares(l))) && loose.put(i, l.a, l.b));
   const strips: Strip[] = [];
   for (const { sign, kind, size } of signs) {
@@ -392,7 +401,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
         bad(g.id, 'many', at(a.o, a.u, g.s));
         continue;
       }
-      const [e0, e1] = [endOf(a, g.s, -1, hits, lines, grid, strips, ringAt), endOf(a, g.s, 1, hits, lines, grid, strips, ringAt)];
+      const [e0, e1] = [endOf(a, g.s, -1, hits, lines, grid, strips, ringAt, foot ? posted : null), endOf(a, g.s, 1, hits, lines, grid, strips, ringAt, foot ? posted : null)];
       if (!e0 || !e1) {
         bad(g.id, 'open', at(a.o, a.u, g.s));
         continue;
@@ -759,8 +768,8 @@ function crossings(o: Vec2, u: Vec2, t: number, ring: readonly Vec2[]): number[]
 const touching = (lines: readonly Line[], grid: Grid<number>, p: Vec2, tol = TOUCH): Line[] =>
   [...grid.near(p, p)].map((i) => lines[i]!).filter((l) => ((v, len) => Math.abs(cross(v, sub(p, l.a))) <= tol && ((s) => s >= -tol && s <= len + tol)(dot(v, sub(p, l.a))))(unit(sub(l.b, l.a)), far(l.a, l.b)));
 
-/** 자리 s에서 한쪽으로 나아가 받치는 데까지 */
-function endOf(a: Strip, s: number, way: 1 | -1, hits: readonly Hit[], lines: readonly Line[], grid: Grid<number>, strips: readonly Strip[], ring: (i: number) => readonly Vec2[]): End | null {
+/** 자리 s에서 한쪽으로 나아가 받치는 데까지. pads = 독립기초의 선(기초를 읽을 때만) */
+function endOf(a: Strip, s: number, way: 1 | -1, hits: readonly Hit[], lines: readonly Line[], grid: Grid<number>, strips: readonly Strip[], ring: (i: number) => readonly Vec2[], pads: ReadonlySet<string> | null): End | null {
   /** 그쪽으로 가장 가까운 받침 */
   const ahead = hits.filter((h) => (way > 0 ? h.a >= s - 1 : h.b <= s + 1)).sort((x, y) => (way > 0 ? x.a - y.a : y.b - x.b));
   // 기둥과 폭이 같은 보가 기둥을 지나가면 겉이 한 자리다: 기둥이 먼저
@@ -802,8 +811,8 @@ function endOf(a: Strip, s: number, way: 1 | -1, hits: readonly Hit[], lines: re
     const v = sub(l.b, l.a);
     e.s += cross(sub(l.a, at(a.o, a.u, e.s, e.t)), v) / cross(a.u, v);
   });
-  // 두 귀를 잇는 선이 보의 폭만 하면 보의 끝이다. 받치는 데의 선은 폭 밖으로 뻗는다
-  const long = [along[0]!, along[1]!].map((l, k) => l.some((x) => [x.a, x.b].some((p) => ((t) => (k ? t > a.b / 2 + 20 : t < -a.b / 2 - 20))(cross(a.u, sub(p, a.o))))));
+  // 두 귀를 잇는 선이 보의 폭만 하면 보의 끝이다. 받치는 데의 선은 폭 밖으로 뻗는다. 옆에 맞닿은 독립기초의 변이 줄기초의 끝과 한 줄인 것은 받치는 것이 아니다(830차)
+  const long = [along[0]!, along[1]!].map((l, k) => l.some((x) => !(x.on && pads?.has(x.on)) && [x.a, x.b].some((p) => ((t) => (k ? t > a.b / 2 + 20 : t < -a.b / 2 - 20))(cross(a.u, sub(p, a.o))))));
   const mean = (edge[0]!.s + edge[1]!.s) / 2;
   return { s: mean, stop: { k: long[0] || long[1] ? 'line' : 'tip' }, edge, heart: mean };
 }

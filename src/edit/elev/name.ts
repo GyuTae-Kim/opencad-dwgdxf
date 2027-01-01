@@ -5,7 +5,10 @@ import { isBasisMark } from '../basis/mark';
 export const ELEV_APP = 'OPENCAD_ELEV';
 /** 줄눈의 그림과 타일의 표(820차)도 평면이 아니다 */
 export const TILE_APP = 'OPENCAD_TILE';
-export const isTileMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === TILE_APP);
+/** 천장의 줄눈과 표(830차) */
+export const CEIL_APP = 'OPENCAD_CEIL';
+export const isCeilMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === CEIL_APP);
+export const isTileMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === TILE_APP) || isCeilMark(e);
 /** 전기 회로의 번호와 화살표와 부하표(822차). 앱이 넣은 것이라 배선이나 방의 이름으로 읽지 않는다 */
 export const CIRCUIT_APP = 'OPENCAD_CIRC';
 export const isCircuitMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === CIRCUIT_APP);
