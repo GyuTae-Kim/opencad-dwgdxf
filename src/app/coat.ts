@@ -12,6 +12,7 @@ import { type Back, type Coat, type Faces, type Gap, type Got, type Put, type Ro
 import { BLANK, COAT_APP, type CoatCfg, cfgOf, newId, readTableMark, tableMark } from '../edit/coat/mark';
 import type { ElevCfg } from '../edit/elev/mark';
 import type { ExtractResult } from '../edit/extract';
+import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { far, toSeg } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
@@ -47,6 +48,28 @@ export function wordOf(name: string): string {
   return cut || t;
 }
 export const keyOf = (name: string): string => upper(wordOf(name)).replace(/\s+/g, '');
+/** 방을 뜻하는 말로 끝나는 이름. 냉방과 난방은 방이 아니다 */
+const ROOM_WORD = /(?:실|^방|[^냉난]방|홀|복도|현관|창고|로비|베란다|발코니|테라스|계단|ROOM|HALL|BATH|TOILET|WC|OFFICE|KITCHEN|LOBBY|CORRIDOR|STORAGE|BALCONY|ENTRANCE|LOUNGE|PANTRY|LAUNDRY|RAUM|ZIMMER|BAD|KÜCHE|FLUR|DIELE|LAGER|室|廊下|玄関|倉庫|ホール|トイレ|キッチン|厅|走廊|仓库|厨房|卫生间|阳台)$/;
+/** 방으로 읽지 못한 이름: 어느 방에도 들지 않았거나, 다른 이름의 방과 한 방으로 읽혔다(831차 — 사이가 넓게 트였거나 사이의 벽을 읽지 못함) */
+export interface Stray {
+  name: string;
+  key: string;
+  at: Vec2;
+}
+export function straysIn(labels: Ink['labels'], rooms: readonly ElevRoom[]): Stray[] {
+  const names = roomTexts(labels).flatMap((t) => ((name) => (name && !TITLE.test(upper(name)) ? [{ name, key: keyOf(name), at: t.c, h: t.h, home: rooms.find((r) => inRing(r.ring, t.c)) }] : []))(t.lines.find(isRoomName)));
+  const known = new Set(rooms.map((r) => keyOf(r.name)));
+  /** 그 방의 이름을 적은 글들. 거기에 붙여 적은 글은 같은 이름의 다른 말이다(「거실」 밑의 「LIVING ROOM」) */
+  const own = (t: (typeof names)[number]): typeof names => names.filter((o) => o !== t && o.home === t.home && o.key === keyOf(t.home!.name));
+  return names.flatMap((t): Stray[] => {
+    const got = { name: t.name, key: t.key, at: t.at };
+    if (!t.home) return [got];
+    // 방 안의 글은 드레인이나 마감이나 가구의 이름일 때가 많다: 방을 뜻하는 말이거나 이 평면의 다른 방과 이름의 말이 같고, 이 방의 이름만큼 크게 적은 것만 잃은 방의 이름으로 본다
+    if (keyOf(t.home.name) === t.key || DRAIN_TEXT.test(upper(t.name).trim()) || !(known.has(t.key) || ROOM_WORD.test(upper(t.key)))) return [];
+    const near = own(t);
+    return near.length && near.every((o) => Math.abs(o.h - t.h) < 0.2 * o.h && far(o.at, t.at) >= 4 * Math.max(o.h, t.h)) ? [got] : [];
+  });
+}
 
 /** 전개도와 같은 읽기를 제 값으로. 넣은 전개도와 견주지 않는다. 천장 나누기(830차)도 이것으로 읽는다 */
 export class Plan extends Elevs {
@@ -104,7 +127,7 @@ export class CoatQty {
   rooms: RoomIn[] = [];
   sums: CoatSum[] = [];
   /** 방으로 읽지 못한 이름들 */
-  strays: { name: string; key: string; at: Vec2 }[] = [];
+  strays: Stray[] = [];
   private gen = -1;
   private table: string | null = null;
 
@@ -166,7 +189,7 @@ export class CoatQty {
       const name = DRAIN_TEXT.test(upper(r.name).trim()) ? '' : r.name;
       return { r, name, label: name || uiFill('방 {0}', String(r.no)), key: own?.as ?? keyOf(name), as: own?.as ?? null, faces, off: !!own?.off, found, typed: own?.drains ?? null };
     });
-    this.strays = roomTexts(plan.walls?.labels ?? []).flatMap((t) => ((name) => (name && !TITLE.test(upper(name)) && !plan.rooms.some((r) => inRing(r.ring, t.c)) ? [{ name, key: keyOf(name), at: t.c }] : []))(t.lines.find(isRoomName)));
+    this.strays = straysIn(plan.walls?.labels ?? [], plan.rooms);
     this.count();
     return true;
   }

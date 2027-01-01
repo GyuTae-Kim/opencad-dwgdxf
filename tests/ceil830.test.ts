@@ -5,8 +5,12 @@ import { type Ceils, NO_BARS, ceilsOf } from '../src/app/ceil';
 import { coatFor } from '../src/app/coat';
 import { lateThings } from '../src/app/drawnlate';
 import { MODEL_SPACE, type Vec2 } from '../src/core/model';
+import { NO_BARS as NONE, framingOf } from '../src/edit/ceil/bars';
 import { fitOf, heldBy, levelled, orderM, trued } from '../src/edit/ceil/calc';
 import { type Kind, cfgOf } from '../src/edit/ceil/mark';
+import { pieceToCurve } from '../src/edit/hatch/curves';
+import { buildGraph } from '../src/edit/hatch/graph';
+import { loopsOf } from '../src/edit/wallqty/faces';
 import { TextEngine } from '../src/text/layout';
 import { PlanDoc, ctx, planApp } from './plansheet';
 
@@ -112,6 +116,36 @@ describe('판 나누기', () => {
   });
 });
 
+describe('틀과 행거 볼트와 가락(831차)', () => {
+  const sum = (q: Ceils): unknown[] => ((b, m) => [...[b.main, b.sub, b.tie].map((x) => x && [x.long, x.n, x.sticks, x.order]), b.bolts, m && [m.sticks, m.order]])(q.sums[0]!.bars!, q.sums[0]!.moldSticks);
+  it('줄눈을 따라: 1,200마다 매다는 틀 둘, 남은 줄눈은 만나는 데마다 끊어 센다. 남은 토막을 다시 쓰면 가락이 준다', async () => {
+    const bars = { ...NONE, how: 'joint' as const, main: 1200, edge: 1200, stick: 3600, bolt: 900, boltEdge: 300, spare: 5 };
+    const q = await new Hall().open({ bars, stick: 2400 });
+    // 세로 줄눈 여섯이 두 줄에서 셋으로 끊기고, 가로 줄눈 600 · 1,800은 여섯에서 일곱으로 끊긴다. 4 m마다 볼트 다섯
+    expect(sum(q)).toEqual([[8000, 2, 4, 5], [18_000, 18, 18, 19], [8000, 14, 14, 15], 10, [8, 9]]);
+    q.edit('k1', { again: true });
+    expect([sum(q)[0], sum(q)[4]]).toEqual([[8000, 2, 3, 4], [6, 7]]);
+    const part = (await partsOf(q.app, q.st, 0)).find((p) => p.src === 'ceil')!;
+    expect(part.takes.slice(2).map((t) => [t.name, t.spec, t.qty])).toEqual([['텍스 매다는 틀', 'L=3600', 4], ['텍스 잇는 틀(매다는 틀 사이)', 'L=1200', 19], ['텍스 잇는 틀(잇는 틀 사이)', 'L=600', 15], ['텍스 행거 볼트', '', 10]]);
+    expect(q.sheet((t) => t).slice(-5).map((l) => l.slice(1, 6))).toEqual([['매다는 틀', '8.00', '2', '3', '4'], ['잇는 틀(매다는 틀 사이)', '18.00', '18', '18', '19'], ['잇는 틀(잇는 틀 사이)', '8.00', '14', '14', '15'], ['행거 볼트', '', '10', '', ''], ['몰딩', '14.00', '4', '6', '7']]);
+    await q.draw(ctx());
+    expect(['천장-매다는틀', '천장-잇는틀', '천장-행거볼트'].map((l) => q.st.doc.blocks.get('CEIL_1')!.entities.filter((e) => e.layer === l).length)).toEqual([2, 32, 10]);
+    // 간격이 줄눈의 간격으로 나누어지지 않거나 엇갈린 줄눈이면 셈하지 않고 말한다
+    q.edit('k1', { bond: 'half', bars: { ...bars, main: 1000, bolt: null } });
+    expect([q.sums[0]!.bars!.lacks, sum(q)[0]]).toEqual([['bolt', 'half', 'step'], [0, 0, 0, 0]]);
+  });
+  it('벽에서 간격마다: 첫 줄과 끝 줄은 벽에서 넣은 거리다. 꺾인 방의 안쪽 벽에도 한 줄을 더 놓고, 기둥은 줄을 끊는다', () => {
+    const bars = { ...NONE, how: 'rows' as const, main: 1000, edge: 200, sub: 450, subEdge: 100, bolt: 1000, boltEdge: 100 };
+    const ell = [[0, 0], [6000, 0], [6000, 3000], [2500, 3000], [2500, 5000], [0, 5000]].map(([x, y]) => ({ x: x!, y: y! }));
+    const got = framingOf([ell], bars, null, false)!;
+    expect(got.main.map((b) => [b.v, b.a, b.b])).toEqual([[200, 0, 6000], [1200, 0, 6000], [2200, 0, 6000], [3200, 0, 2500], [4200, 0, 2500], [4800, 0, 2500], [2800, 2500, 6000]]);
+    // 볼트: 6 m에 일곱, 2.5 m에 넷, 3.5 m에 다섯
+    expect(got.bolts.length).toBe(3 * 7 + 3 * 4 + 5);
+    const post = [[1000, 1000], [1000, 1400], [1400, 1400], [1400, 1000]].map(([x, y]) => ({ x: x!, y: y! }));
+    expect(framingOf([ell, post], bars, null, false)!.main.filter((b) => b.v === 1200).map((b) => [b.a, b.b])).toEqual([[0, 1000], [1400, 6000]]);
+  });
+});
+
 describe('기구', () => {
   const grid = { w: 600, h: 600, g: 0, ox: 0, oy: 0, slip: [0] };
   const fit = (x: number, y: number, w: number, h: number, turn = 0, g: typeof grid = grid): unknown => ((f) => [f.state, Math.round(f.dx) + 0, Math.round(f.dy) + 0, f.cuts, f.least])(fitOf(g, { c: { x, y }, w, h, turn }));
@@ -164,7 +198,7 @@ describe('모르는 것과 내보내기', () => {
     const d = new Hall().lamp('디퓨저', 300, 300, [3210, 2105]);
     const q = await d.open();
     const part = (await partsOf(q.app, q.st, 0)).find((p) => p.src === 'ceil')!;
-    expect([part.takes.map((t) => [t.name, t.spec, t.unit, t.qty, t.had]), part.notes]).toEqual([[['텍스', '600\u00d7600', '장', 37, 5], ['텍스 몰딩', '', 'm', 14.7, 5]], ['천장 나누기는 틀과 행거 볼트를 셈하지 않습니다. 내역서에도 없습니다.']]);
+    expect([part.takes.map((t) => [t.name, t.spec, t.unit, t.qty, t.had]), part.notes]).toEqual([[['텍스', '600\u00d7600', '장', 37, 5], ['텍스 몰딩', '', 'm', 14.7, 5]], ['틀의 값을 넣지 않은 천장재는 틀과 행거 볼트를 셈하지 않았습니다. 내역서에도 없습니다.']]);
     expect([await q.draw(ctx()), q.nexts().map((x) => x.late), (await lateThings(q.app, q.st)).length]).toEqual([1, [false], 0]);
     const drawn = q.st.doc.blocks.get(MODEL_SPACE)!.entities.find((e) => e.type === 'INSERT' && e.block === 'CEIL_1')!;
     const layers = new Map<string, number>();
@@ -283,5 +317,30 @@ describe('벽 읽기: 벽과 방을 잃던 꼴', () => {
       named(d, '창고', 1100, 950);
       named(d, '욕실', 4000, 950);
     })).toBe('욕실 11.52 13600 / 창고 5.94 9800 | ');
+  });
+  it('트인 데와 트인 데 사이의 짧은 벽은 기둥이 아니다: 두 방이 하나로 이어지지 않는다. 이어졌으면 잃은 이름을 말한다(831차)', () => {
+    const plan = (pier: boolean) => (d: PlanDoc): void => {
+      d.layer('벽체').rect([-400, -400, 6400, 4400]);
+      d.path([2000, 0], [0, 0], [0, 4000], [2000, 4000], [2000, 2500], [2400, 2500], [2400, 4000], [6000, 4000], [6000, 0], [2000, 0]);
+      if (pier) d.rect([2000, 900, 2400, 1450]);
+      named(d, '화장실 1', 1000, 3300);
+      named(d, '샤워실', 4000, 2000);
+      // 방의 이름이 아니거나, 이름에 붙여 적었거나, 작게 적은 글은 잃은 방이 아니다
+      for (const [t, x, y, h] of [['F.D', 3000, 800, 150], ['욕조', 5000, 800, 150], ['냉방', 5000, 3000, 150], ['SHOWER ROOM', 4000, 1750, 150], ['기계실 점검구', 3200, 3200, 60], ['창고', 3200, 1200, 60]] as const) d.text(t, x, y, { h, align: 1 });
+    };
+    expect(read(plan(true))).toBe('샤워실 14.40 15200 / 화장실 1 8.00 12000 | ');
+    const d = new PlanDoc();
+    d.doc.header.set('$INSUNITS', 4);
+    plan(false)(d);
+    const { st, app } = planApp(d);
+    const q = coatFor(app, st);
+    expect([q.rooms.map((r) => r.name), q.strays.map((s) => s.name)]).toEqual([['샤워실'], ['화장실 1']]);
+  });
+  it('몇 mm짜리 토막의 두 끝이 서로 다른 점에 모여도 면을 잃지 않는다(831차)', () => {
+    // 0.5 mm까지 어긋나게 그린 벽과 그 옆의 문. 왼쪽 벽의 속이 바깥과 한 면이 되었다
+    const list = [[-3149.8869150834403, -1949.7050133537193, -2799.9687938752522, -1950.1513130912358], [-3150.2966541582878, 1950.1439326091975, -2450.554705944229, 1949.9320952217179], [-3149.7849588476765, -1949.6536721461007, -3150.2717948628465, 1949.9370611135225], [-2800.146550207633, -2100.223626150207, -3299.7541275860194, -2099.7177521639733], [-2450.0208766935143, 2099.9904600679893, -3300.2796149720016, 2100.308163891609], [-3299.9830526921914, 2100.2387649768016, -3299.9830526921905, -2099.926422587705], [-2799.8776267945773, -2099.843361915543, -2800.0534490466634, -1949.896677951224], [-1649.995685869166, 1950.2654637330736, -1650.0772545519537, 2099.931481559974], [-2450.39320531237, 1950.1862668410383, -2450.26935318169, 2099.4882875236926], [-1650.5469736054315, 2100.466985420873, -2450.2708057605164, 2100.0532055843287], [-1650.5810841916434, 1949.6665449365873, -2450.3047566398554, 1949.9588176617574], [-2450.2708057605164, 2100.0532055843287, -2450.3047566398554, 1949.9588176617574]] as const;
+    const g = buildGraph(list.map(([ax, ay, bx, by]) => pieceToCurve({ k: 'line', a: { x: ax, y: ay }, b: { x: bx, y: by } })!), { mergeTol: 3, sampleTol: 2, gapTol: 0 });
+    // ㄷ자 벽의 속 0.78과 문 자리 0.12 m²
+    expect(loopsOf(g).filter((l) => l.area > 0).map((l) => (l.area / 1e6).toFixed(2)).sort()).toEqual(['0.12', '0.79']);
   });
 });

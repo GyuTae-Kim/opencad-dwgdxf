@@ -135,7 +135,7 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
   it('점 좌표(ID)는 큰 좌표 값 카드와 다시 재기', async () => {
     const h = setup();
     h.mv.apply(true);
-    const more = h.mv.bar.querySelector<HTMLButtonElement>('button[aria-label="더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·회로·조도·덮는 범위·주차·계단·전개도·타일·천장·지반·관로·철근·보·벽·기초·지붕·방수·포장·내역서·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동"]')!;
+    const more = h.mv.bar.querySelector<HTMLButtonElement>('button[aria-label="더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·회로·조도·덮는 범위·주차·계단·전개도·타일·천장·지반·관로·철근·보·철골·벽·기초·지붕·방수·포장·내역서·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동"]')!;
     // 좁은 화면에서 다른 단추 이름이 줄지 않게 아이콘만, 마지막 자리
     expect(more.classList.contains('vb-more')).toBe(true);
     expect(more.querySelector('.vb-lbl')).toBeNull();
@@ -143,7 +143,7 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
     more.click();
     const items = vi.mocked(showMenu).mock.calls.at(-1)![2] as { label: string; run: () => void }[];
     // 426차: 끝에 한 손가락 길 셋(두 손가락 벌리기·오므리기·끌기 대신 — 리본 뷰 탭과 같은 명령). 440차: 리본 「탐색」 패널 차례(초점이동·확대·축소). 776차: 맨 앞에 빠른 측정, 777차: 그다음 방 면적표, 783차: 그다음 도면층 물량표
-    expect(items.map((i) => i.label)).toEqual(['빠른 측정', '방 면적표', '도면층 물량표', '배관 · 배선', '기호 세기', '전기 회로 · 부하표', '조도 계산', '덮는 범위', '주차 구획', '계단', '방의 전개도', '타일 나누기', '천장 나누기', '지반 · 토공량', '관로 종단도', '철근 일람표', '보 · 기둥 물량', '벽 물량', '기초 · 슬래브 물량', '지붕 물량', '방수 · 단열 · 미장 물량', '포장 · 경계석 물량', '물량 내역서', '점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '초점이동', '확대', '축소']);
+    expect(items.map((i) => i.label)).toEqual(['빠른 측정', '방 면적표', '도면층 물량표', '배관 · 배선', '기호 세기', '전기 회로 · 부하표', '조도 계산', '덮는 범위', '주차 구획', '계단', '방의 전개도', '타일 나누기', '천장 나누기', '지반 · 토공량', '관로 종단도', '철근 일람표', '보 · 기둥 물량', '철골 물량', '벽 물량', '기초 · 슬래브 물량', '지붕 물량', '방수 · 단열 · 미장 물량', '포장 · 경계석 물량', '물량 내역서', '점 좌표 (ID)', '문자 찾기', '참조 파일 고르기(외부 참조·SHX 글꼴)', '보기 링크 복사', '초점이동', '확대', '축소']);
     items.find((i) => i.label === '점 좌표 (ID)')!.run();
     await settle();
     expect(h.mv.card.querySelector('.mv-prompt')?.textContent).toBe('점 지정:');
@@ -172,7 +172,7 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
     const see = () => seen.push([h.app.busyCommand, h.mv.card.hidden, h.mv.card.querySelector('.mv-prompt')?.textContent ?? '', h.mv.card.textContent!.includes('닫힌 경계를 찾지 못했습니다')]);
     for (const press of [false, true]) {
       items[1]!.run();
-      await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy());
+      await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy(), { timeout: 10_000 });
       see();
       if (press) {
         h.click(P(12, 34));

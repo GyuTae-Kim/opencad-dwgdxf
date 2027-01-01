@@ -43,6 +43,12 @@ it('두른 자리에는 줄과 차로가 드는 만큼 가장 많이 놓고, 안
   const lots = async (ring: ReturnType<typeof box>, turn: number | null): Promise<number> => (await fillArea({ rings: [ring] }, KIND, () => KIND, { ...RULES, double: false, turn }, { segs: posts.flatMap(edgesOf), solids: [] })).rows.reduce((n, r) => n + r.list.length, 0);
   const land = pts([[-100, -900], [33100, 0], [33100, 11500], [-100, 11500]]);
   expect([await lots(land, null), await lots(land, 0), await lots(land, Math.atan2(900, 33200))]).toEqual([12, 12, 8]);
+  // 방향끼리는 센 수가 아니라 놓은 수로 견준다(831차): 줄을 벽에 붙이고 나면 하나가 더 놓이는 방향이 있다
+  const slant = pts([[0, 0], [23000, 1600], [23000, 21600], [0, 21600]]);
+  const four = [0, 1].flatMap((i) => [0, 1].map((j) => box(4900 + 8800 * i, 5400 + 8800 * j, 600, 600)));
+  const laid = async (turn: number | null, lean: 1 | -1 = 1): Promise<number> => (await fillArea({ rings: [slant] }, KIND, () => KIND, { ...RULES, angle: 60, lean, aisle: 5000, cross: 3, turn }, { segs: four.flatMap(edgesOf), solids: [] })).rows.reduce((n, r) => n + r.list.length, 0);
+  const each = await Promise.all([0, 1].flatMap((q) => ([1, -1] as const).flatMap((lean) => [laid((q * Math.PI) / 2, lean), laid(Math.atan2(1600, 23000) + (q * Math.PI) / 2, lean)])));
+  expect([await laid(null), Math.max(...each)]).toEqual([13, 13]);
   // 남는 폭은 차로에 준다: 두 줄이 모두 벽에 붙는다. 한 줄씩일 때 뒤의 줄은 앞 줄의 차로가 끝나는 데까지 물러난다
   const backs = async (h: number, rules: Partial<FillRules>): Promise<number[]> => (await fillArea({ rings: [box(0, 0, 25000, h)] }, KIND, () => KIND, { ...RULES, turn: 0, ...rules }, { segs: [], solids: [] })).rows.map((r) => Math.round(r.at.y));
   expect([await backs(16400, {}), await backs(22000, { double: false })]).toEqual([[0, 16400], [0, 11000]]);

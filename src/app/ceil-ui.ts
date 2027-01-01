@@ -6,6 +6,7 @@
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { INSUNITS_NAMES } from '../core/units';
+import type { Bars } from '../edit/ceil/bars';
 import { type Along, type Kind, LIMITS, type RoomSet } from '../edit/ceil/mark';
 import type { ElevCfg } from '../edit/elev/mark';
 import { toCsv } from '../edit/extract';
@@ -14,7 +15,7 @@ import { outOf } from '../edit/tile/lay';
 import type { Start } from '../edit/tile/lay';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
-import { type Ceils, type Done, type FixKind, type KindSum, LACKS, NO_BARS, type Put, type RoomGroup, type RoomIn, ceilsOf } from './ceil';
+import { BAR_LACKS, type BarSum, type Ceils, type Done, type FixKind, type KindSum, LACKS, NO_BARS, type Put, type RoomGroup, type RoomIn, ceilsOf } from './ceil';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -287,11 +288,26 @@ class CeilPanel {
       ...spots(uiText('이름 없이 트인 데로 이어진 방. 넣지 않았습니다. 「방 하나」에서 어느 방으로 볼지 고르십시오.'), (sum?.loose ?? []).map((r) => ({ text: r.label, go: toRoom(r) }))),
       ...spots(uiText('방으로 읽지 못한 이름'), set.strays.map((s) => ({ text: s.name, go: () => this.go([s.at]) })), sum?.lost ? 'bad' : 'dim'),
       ...(gap > 0 ? [p(uiFill('방 안의 칸막이와 칸막이 사이는 위에 벽이 있는 것으로 보고 뺐습니다. 천장이 이어지면 {0} m²가 더 듭니다.', fixed(gap / 1e6, 2)), 'dim')] : []),
-      ...(list.length ? [p(uiText(NO_BARS), 'dim')] : []),
+      ...(list.length && !sum!.bars ? [p(uiText(NO_BARS), 'dim')] : []),
+      ...(sum?.bars ? this.barLines(sum, name, p) : []),
+      ...(sum?.moldSticks ? [p(uiFill('{0}: 몰딩 {1} m, {2}가락. 시킬 가락 {3}.', name, fixed(sum.moldSticks.long / 1000, 2), String(sum.moldSticks.sticks), sum.moldSticks.order === null ? '?' : String(sum.moldSticks.order)))] : []),
       ...(more && !this.all ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '셈한 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
       this.result,
     );
+  }
+
+  /** 틀의 길이와 가락, 행거 볼트의 수 */
+  private barLines({ bars: b, least, rooms }: KindSum, name: string, p: (text: string, cls?: string) => HTMLElement): HTMLElement[] {
+    if (!b || !rooms.some((r) => r.done)) return [];
+    if (b.lacks.length) return [p(uiFill('{0}: 틀을 셈하려면 넣으십시오: {1}', name, b.lacks.map((l) => uiText(BAR_LACKS[l])).join(', ')), 'bad')];
+    const ge = least ? '\u2265 ' : '';
+    const line = (what: string, x: BarSum): HTMLElement => p(uiFill('{0}: {1} {2} m, 토막 {3}, 가락 {4}, 시킬 가락 {5}.', name, uiText(what), ge + fixed(x.long / 1000, 2), ge + String(x.n), x.sticks === null ? '?' : ge + String(x.sticks), x.order === null ? '?' : ge + String(x.order)), x.order === null ? 'bad' : '');
+    return [
+      line('매다는 틀', b.main), line(b.tie ? '잇는 틀(매다는 틀 사이)' : '잇는 틀', b.sub), ...(b.tie ? [line('잇는 틀(잇는 틀 사이)', b.tie)] : []),
+      p(uiFill('{0}: 행거 볼트 {1}개.', name, ge + String(b.bolts))),
+      ...([b.main, b.sub].some((x) => x.sticks === null) ? [p(uiFill('{0}: 한 가락의 길이를 넣어야 가락 수를 셉니다.', name), 'bad')] : [b.main, b.sub].some((x) => x.order === null) ? [p(uiFill('{0}: 틀의 버리는 몫을 넣어야 시킬 가락 수를 냅니다.', name), 'bad')] : []),
+    ];
   }
 
   private rows(set: Ceils): void {
@@ -319,7 +335,7 @@ class CeilPanel {
   /** 천장재 하나에 넣는 값 */
   private kindOf(set: Ceils, c: Kind): HTMLElement[] {
     const put = (to: Partial<Kind>): void => this.done(() => set.edit(c.id, to));
-    const num = (k: 'w' | 'h' | 'g' | 'least' | 'waste' | 'kerf' | 'spare', label: string, range: readonly [number, number]): HTMLElement => this.field(label, this.number(c[k], range, (v) => put({ [k]: v })));
+    const num = (k: 'w' | 'h' | 'g' | 'least' | 'waste' | 'kerf' | 'spare' | 'stick', label: string, range: readonly [number, number]): HTMLElement => this.field(label, this.number(c[k], range, (v) => put({ [k]: v })));
     const again = set.sums.find((s) => s.kind === c)?.again ?? null;
     return [
       this.field('이름', this.input(c.name, (v) => put({ name: v.slice(0, 80) }), set.nameOf(c, uiText), 'text')),
@@ -333,8 +349,25 @@ class CeilPanel {
       ...(c.reuse ? [num('kerf', '톱날의 폭(mm)', LIMITS.kerf), this.check('조각을 90° 돌려 써도 됨', c.turn, (turn) => put({ turn })), h('p', again ? { class: 'dim' } : { class: 'bad' }, own(again ? uiFill('조각을 다시 쓰면 {0}장', String(again.n)) : uiText('톱날의 폭을 넣어야 다시 쓰는 장수를 셉니다.')))] : []),
       this.check('기구가 칸을 통째로 차지한 데의 판은 뺌', c.less, (less) => put({ less })),
       this.check('벽과 기둥을 두르는 몰딩을 셈함', c.mold, (mold) => put({ mold })),
-      ...(c.mold ? [this.check('트인 데를 지나는 것도', c.gates, (gates) => put({ gates })), num('spare', '몰딩의 버리는 몫(%)', LIMITS.waste)] : []),
+      ...(c.mold ? [this.check('트인 데를 지나는 것도', c.gates, (gates) => put({ gates })), num('spare', '몰딩의 버리는 몫(%)', LIMITS.waste), num('stick', '몰딩 한 가락의 길이(mm)', LIMITS.stick)] : []),
+      ...this.barsOf(c, put),
+      ...(c.stick !== null || c.bars.how !== 'none' ? [this.check('틀과 몰딩의 자르고 남은 것을 다시 씀', c.again, (again) => put({ again }))] : []),
       h('div', { class: 'rq-row' }, this.button('이 천장재 지우기', () => this.done(() => set.drop(c.id)))),
+    ];
+  }
+  /** 틀과 행거 볼트에 넣는 값(831차) */
+  private barsOf(c: Kind, put: (to: Partial<Kind>) => void): HTMLElement[] {
+    const { bars: b } = c;
+    const set = (to: Partial<Bars>): void => put({ bars: { ...b, ...to } });
+    const num = (k: 'main' | 'edge' | 'stick' | 'sub' | 'subEdge' | 'subStick' | 'bolt' | 'boltEdge' | 'spare', label: string, range: readonly [number, number]): HTMLElement => this.field(label, this.number(b[k], range, (v) => set({ [k]: v })));
+    return [
+      this.field('틀과 행거 볼트', this.select([['none', '셈하지 않음'], ['joint', '줄눈을 따라 놓음(T바)'], ['rows', '벽에서 간격마다 놓음(M바)']], b.how, (v) => set({ how: v as Bars['how'] }))),
+      ...(b.how === 'none' ? [] : [
+        this.field('매다는 틀의 방향', this.select([['', '판의 가로를 따라'], ['y', '판의 세로를 따라']], b.cross ? 'y' : '', (v) => set({ cross: !!v }))),
+        num('main', '매다는 틀의 간격(mm)', LIMITS.gap), num('edge', '벽에서 첫 매다는 틀까지(mm)', LIMITS.edge), num('stick', '매다는 틀 한 가락의 길이(mm)', LIMITS.stick),
+        ...(b.how === 'rows' ? [num('sub', '잇는 틀의 간격(mm)', LIMITS.gap), num('subEdge', '벽에서 첫 잇는 틀까지(mm)', LIMITS.edge), num('subStick', '잇는 틀 한 가락의 길이(mm)', LIMITS.stick)] : []),
+        num('bolt', '행거 볼트의 간격(mm)', LIMITS.gap), num('boltEdge', '틀의 끝에서 첫 볼트까지(mm)', LIMITS.edge), num('spare', '틀의 버리는 몫(%)', LIMITS.waste),
+      ]),
     ];
   }
   /** 이름의 말이 같은 방들의 천장재 */
@@ -497,6 +530,18 @@ class CeilPanel {
       for (const l of this.linesOf(set, d)) path(l);
       g.stroke();
       g.setLineDash([]);
+      // 매다는 틀은 굵은 줄, 잇는 틀은 가는 줄, 행거 볼트는 점
+      if (d.bars) {
+        const { main, sub, tie, bolts } = d.bars;
+        for (const [l, w] of [[main, 3], [[...sub, ...tie], 1.2]] as const) {
+          [g.strokeStyle, g.lineWidth] = [green!, w];
+          g.beginPath();
+          for (const b of l) path([set.at(d.side, b.x ? { x: b.a, y: b.v } : { x: b.v, y: b.a }), set.at(d.side, b.x ? { x: b.b, y: b.v } : { x: b.v, y: b.b })]);
+          g.stroke();
+        }
+        g.fillStyle = amber!;
+        for (const b of bolts) ((c) => (g.beginPath(), g.arc(c.x, c.y, 3.5, 0, 2 * Math.PI), g.fill()))(to(set.at(d.side, b)));
+      }
       for (const x of d.puts) {
         const [c, state] = [to(x.at), x.fit?.state];
         const tone = state === 'ok' ? green! : state === 'off' ? amber! : red!;
@@ -544,5 +589,8 @@ const HOW = [
   '틀은 기구의 속을 지나는 줄마다 한 줄이 끊깁니다. 끊긴 틀을 어떻게 보강할지는 말하지 않습니다.',
   '몰딩은 천장이 벽에 닿는 둘레와 방 안에 선 기둥의 둘레입니다. 문과 창 위에는 벽이 있는 것으로 보고, 굽은 벽은 호의 길이로 잽니다. 꺾인 데마다 자르고 남는 것은 버리는 몫에 넣으십시오.',
   '시킬 장수는 드는 장수에 버리는 몫을 더해 올린 것입니다. 방마다 따로 올리지 않고 천장재마다 한 번 올립니다.',
+  '매다는 틀은 행거 볼트가 잡는 줄이고 잇는 틀은 거기에 가로질러 붙는 줄입니다. 왼쪽과 아래 벽에서 넣은 거리에 첫 줄을 놓고 간격마다 놓으며, 끝의 줄은 끝의 벽에서 그 거리에 놓습니다. 꺾인 방의 안쪽 벽에도 그 거리 안에 나란한 줄이 없으면 그 벽의 길이만큼 더 놓습니다. 비스듬하거나 굽은 벽과 기둥의 곁에는 더하지 않습니다.',
+  '줄눈을 따라 놓으면 그 거리 안에서 벽에서 가장 먼 줄눈이 첫 줄입니다. 끝의 벽까지 그 거리보다 많이 남으면 한 줄을 더 놓습니다. 남은 줄눈이 모두 잇는 틀입니다. 잇는 틀은 만나는 데마다 끊어 하나씩 세고, 잘라 쓰는 것도 하나로 셉니다. 기구가 끊는 틀은 빼지 않습니다.',
+  '가락 수는 토막마다 온 가락을 잇고 모자란 만큼 잘라 쓴 것입니다. 다시 쓰기를 켜면 남은 것에서 먼저 자릅니다. 잇는 데에 겹치는 길이는 넣지 않았으니 버리는 몫에 넣으십시오. 벽을 두르는 틀은 몰딩으로 세십시오.',
   '보와 단이 진 천장, 커튼 박스와 등 박스는 보지 않습니다. 매다는 힘, 내진, 불에 견디는지는 말하지 않습니다.',
 ];

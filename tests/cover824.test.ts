@@ -31,6 +31,12 @@ describe('덮는 데', () => {
     // 3 mm 모자라면 가운데와 네 변과 네 귀가 빠진다
     expect(coverOf(s, 0, sourcesOf(s, reach(2500 * Math.SQRT2 - 3, [2500, 2500], [7500, 2500], [2500, 7500], [7500, 7500]), false)).gaps.length).toBe(9);
   });
+  it('기둥의 변을 스친 두 선 사이의 1 mm보다 좁은 그늘 때문에 가장 먼 점을 잃지 않는다(831차)', () => {
+    const s = room(box(0, 0, 12000, 6000), box(5000, 2000, 6000, 3000));
+    // 기둥의 윗변에서 4 mm 낮은 두 눈: 변 위에 0.7 mm짜리 세모가 남는다. 가장 먼 점은 오른쪽 위 귀
+    const c = coverOf(s, 0, sourcesOf(s, reach(1500, [2000, 2996], [9000, 2996], [5500, 500]), false));
+    expect(c.gaps.map((g) => g.over && r2(g.over))).toEqual([r2(Math.hypot(3000, 3004) - 1500)]);
+  });
   it('기둥 뒤의 그늘과 꺾인 모퉁이 너머는 가까워도 덮이지 않는다. 벽을 넘기는 반경이면 덮인다', () => {
     const s = room(box(0, 0, 10000, 6000), box(4000, 2500, 5000, 3500));
     const from = (walk: boolean, r = 20000) => sourcesOf(s, reach(r, [1000, 3000]), walk);

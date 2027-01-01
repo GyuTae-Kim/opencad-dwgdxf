@@ -196,6 +196,16 @@ describe('둘레만 그린 지붕의 마루와 추녀(828차)', () => {
     // 넣은 값은 저장하고 다시 읽어도 같다
     expect(cfgOf(JSON.parse(JSON.stringify(gable.cfg)))).toEqual(gable.cfg);
   });
+  it('20 mm보다 짧은 변은 처마가 아니다(831차): 한 벽의 15 mm 턱이나 12 mm 모따기가 지붕을 나누지 않는다', () => {
+    const shape = (...p: P[]): string[] => {
+      const q = new RoofDoc().ring([0, 0], [12000, 0], [12000, 8000], ...p).open({ pitch: '5/10', draft: true });
+      const sum = new Map<string, number>();
+      for (const f of q.drafts[0]!.folds) sum.set(f.name, (sum.get(f.name) ?? 0) + Math.hypot(f.a.x - f.b.x, f.a.y - f.b.y, f.za - f.zb) / 1000);
+      return [...sum].map(([k, v]) => `${k} ${v.toFixed(1)}`).sort();
+    };
+    // 12 × 8 m의 모임지붕 그대로: 마루 4 m, 추녀 √(4² + 4² + 2²) = 6 m 넷
+    expect([shape([6000, 8000], [6000, 7985], [0, 7985]), shape([10, 8000], [0, 7993])]).toEqual(Array(2).fill(['hip 24.0', 'ridge 4.0']));
+  });
   it('중정의 둘레도 처마로 볼 수 있고, 풀 수 없으면 그리지 않고 어디서 왜 그런지 말한다', () => {
     const d = new RoofDoc().ring([0, 0], [12000, 0], [12000, 12000], [0, 12000]).ring([4000, 4000], [8000, 4000], [8000, 8000], [4000, 8000]);
     (d.line(4000, 4000, 8000, 8000), d.line(4000, 8000, 8000, 4000));

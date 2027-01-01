@@ -731,6 +731,10 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
         if (!gaps.some((g) => within(g, at)) && !doubts.some((d) => d.why === 'window' && dist(d.at, at) < 0.6 * (r.u1 - r.u0))) doubts.push({ why: 'window', at, w: r.u1 - r.u0 });
       }
 
+  // 막은 선의 귀는 벽의 선이 끝난 점이다(831차): 줄의 가운데 높이로 놓아, 0.1° 기운 6 m짜리 벽의 끝에서는 5 mm 비켜섰고 전개도에 없는 모서리 줄이 생겼다. 3 mm 안은 면을 나누는 셈이 모은다
+  const cornersAt = near(walls.flatMap((w) => [w.a, w.b]), (p) => p, 10);
+  for (const g of gaps) for (const side of [g.p, g.q]) side.forEach((p, i) => ((l) => l.length && dist(l[0]!, p) > SAME && (side[i] = l[0]!))(cornersAt(p).filter((q) => dist(p, q) <= 10).sort((a, b) => dist(a, p) - dist(b, p))));
+
   // --- 면 나누기 ------------------------------------------------------------------------
   /** 곡선마다 어디서 왔는지: 벽, 개구부(차례), 읽지 못한 것 */
   const build = (wide: boolean): { curves: Curve[]; of: { gap: number; bad: boolean; wall: boolean }[] } => {
