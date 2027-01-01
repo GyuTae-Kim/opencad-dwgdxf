@@ -164,6 +164,58 @@ describe('면과 선', () => {
   });
 });
 
+describe('둘레만 그린 지붕의 마루와 추녀(828차)', () => {
+  const L: P[] = [[0, 0], [10000, 0], [10000, 4000], [4000, 4000], [4000, 12000], [0, 12000]];
+  const box: P[] = [[0, 0], [12000, 0], [12000, 8000], [0, 8000]];
+  const on = (p: P[], cfg: Partial<RoofQty['cfg']> = {}): RoofQty => new RoofDoc().ring(...p).open({ pitch: '5/10', draft: true, ...cfg });
+  /** 셈한 선을 그린 뒤 지붕 물량이 읽은 것 */
+  const drawn = (q: RoofQty): unknown[] => [q.drafts.map((d) => d.folds.length), q.drawFolds(ctx()), (q.load(), q.drafts.length), lines(q), q.total().area, q.read.runs.filter((r) => r.off).length, q.total().short];
+
+  it('켤 때만 셈하고, 그린 선을 지붕 물량이 그대로 세며, 명령 취소 한 번으로 되돌아간다', () => {
+    const q = on(L, { draft: false });
+    expect(q.drafts).toEqual([]);
+    q.set({ draft: true });
+    const n = q.st.doc.blocks.get(MODEL_SPACE)!.entities.length;
+    // 폭 4 m의 두 날개가 높이 1 m에서 만난다: 마루 6과 8 m, 추녀 다섯과 골 하나가 √(2² + 2² + 1²) = 3 m. 평면 72 m²
+    expect(drawn(q)).toEqual([[8], 8, 0, ['ridge 2 14.00', 'hip 5 15.00', 'valley 1 3.00', 'eave 6 44.00'], 80.5, 0, false]);
+    q.st.session.undo();
+    q.load();
+    expect([q.st.doc.blocks.get(MODEL_SPACE)!.entities.length, q.drafts[0]!.folds.length]).toEqual([n, 8]);
+    // 정사각형은 한 점에 모인다: 4 m 안에서 2 m 오른 √(4² + 4² + 2²) = 6 m의 추녀 넷
+    expect(drawn(on([[0, 0], [8000, 0], [8000, 8000], [0, 8000]]))).toEqual([[4], 4, 0, ['hip 4 24.00', 'eave 4 32.00'], 71.56, 0, false]);
+  });
+  it('변마다 물매가 다르거나 박공이어도 맞고, 지금 도면층이 지붕의 것이 아니면 둘레의 도면층에 그린다', () => {
+    const steep = on(box);
+    for (const x of steep.drafts[0]!.rims.filter((r) => Math.abs(r.a.x - r.b.x) < 1)) steep.rim(x, { pitch: '10/10' });
+    // 짧은 쪽이 1/1이면 2 m 오를 동안 2 m 들어간다: 마루 8 m, 추녀 √(2² + 4² + 2²), 긴 면 40 m² × √1.25, 짧은 면 8 m² × √2
+    expect(drawn(steep).slice(3, 5)).toEqual([['ridge 1 8.00', `hip 4 ${(4 * Math.sqrt(24)).toFixed(2)}`, 'eave 4 40.00'], +(2 * (+(40 * Math.sqrt(1.25)).toFixed(2) + +(8 * Math.SQRT2).toFixed(2))).toFixed(2)]);
+    const gable = on(box);
+    for (const x of gable.drafts[0]!.rims.filter((r) => Math.abs(r.a.x - r.b.x) < 1)) gable.rim(x, { gable: true });
+    expect(drawn(gable).slice(1, 4)).toEqual([1, 0, ['ridge 1 12.00', 'eave 2 24.00', `gable 4 ${(4 * Math.hypot(4, 2)).toFixed(2)}`]]);
+    expect(gable.st.doc.blocks.get(MODEL_SPACE)!.entities.at(-1)!.layer).toBe('지붕');
+    // 넣은 값은 저장하고 다시 읽어도 같다
+    expect(cfgOf(JSON.parse(JSON.stringify(gable.cfg)))).toEqual(gable.cfg);
+  });
+  it('중정의 둘레도 처마로 볼 수 있고, 풀 수 없으면 그리지 않고 어디서 왜 그런지 말한다', () => {
+    const d = new RoofDoc().ring([0, 0], [12000, 0], [12000, 12000], [0, 12000]).ring([4000, 4000], [8000, 4000], [8000, 8000], [4000, 8000]);
+    (d.line(4000, 4000, 8000, 8000), d.line(4000, 8000, 8000, 4000));
+    const q = d.open({ pitch: '5/10', draft: true });
+    expect(q.drafts.map((x) => x.folds.map((f) => f.name).join())).toEqual(['hip,hip,hip,hip']);
+    q.set({ yard: true });
+    expect(['ridge', 'hip', 'valley'].map((n) => ((l) => [l.length, Math.round(l.reduce((m, f) => m + Math.hypot(f.a.x - f.b.x, f.a.y - f.b.y), 0))])(q.drafts[0]!.folds.filter((f) => f.name === n)))).toEqual([[4, 32000], [4, 11314], [4, 11314]]);
+    // 박공이 오목한 귀에 닿음 · 나란한 두 처마의 물매가 다른 채 한 줄에서 만남(높이 1 m, x 3 m · y 2 m)
+    const notch = on(L);
+    notch.rim(notch.drafts[0]!.rims.find((r) => r.a.x === 4000 && r.b.x === 4000)!, { gable: true });
+    const step = on([[0, 0], [5000, 0], [5000, 1000], [10000, 1000], [10000, 8000], [0, 8000]]);
+    step.rim(step.drafts[0]!.rims.find((r) => r.a.y === 1000 && r.b.y === 1000)!, { pitch: '10/10' });
+    expect([notch, step].map((x) => x.drafts.map((y) => [y.folds.length, y.stuck && [y.stuck.why, Math.round(y.stuck.at.x), Math.round(y.stuck.at.y)]]))).toEqual([[[0, ['notch', 4000, 4000]]], [[0, ['parallel', 3000, 2000]]]]);
+    // 물매가 비었거나 모두 박공이면 셈하지 않는다
+    const all = on(box);
+    for (let i = 0; i < 4; i++) all.rim(all.drafts[0]!.rims[i]!, { gable: true });
+    expect([on(box, { pitch: '' }), on(box, { pitch: '0/10' }), all].map((x) => x.drafts.map((y) => y.lack))).toEqual([['pitch'], ['pitch'], ['eave']]);
+  });
+});
+
 describe('장수와 표', () => {
   beforeEach(() => void globalThis.localStorage?.clear?.());
   const sheet = { id: 'm1', name: '징크', on: 'area' as const, w: 1000, h: 2000, lapW: 100, lapH: 150, waste: 10 };

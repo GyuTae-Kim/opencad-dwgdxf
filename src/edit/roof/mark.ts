@@ -24,6 +24,11 @@ export interface RoofCfg {
   faces: { x: number; y: number; pitch?: string; dir?: number; eave?: number; use?: Use }[];
   /** 선 하나의 이름을 정한 것. null이면 세지 않는다 */
   edges: { x: number; y: number; name: Name | null }[];
+  /** 둘레만 그린 지붕에서 마루와 추녀를 셈해 보인다 · 안쪽의 뚫린 데를 중정으로 보아 그 둘레도 처마로 한다(828차) */
+  draft: boolean;
+  yard: boolean;
+  /** 둘레의 변 하나에 정한 것: 물매나 박공. 두 끝의 자리(도면 좌표) */
+  rims: { x: number; y: number; x2: number; y2: number; pitch?: string; gable?: true }[];
   stuff: Stuff[];
 }
 export const LIMITS = { eave: [-100_000, 1_000_000], size: [1, 100_000], lap: [0, 10_000], waste: [0, 200], dir: [-360, 360] } as const;
@@ -58,10 +63,12 @@ export function cfgOf(v: unknown): RoofCfg {
       return p && (g || dir !== null || eave !== null || use) ? [{ ...p, ...(g ? { pitch: g } : {}), ...(dir === null ? {} : { dir }), ...(eave === null ? {} : { eave }), ...(use ? { use } : {}) }] : [];
     }),
     edges: list(o.edges).map(obj).flatMap((r) => ((p) => (p && (r.name === null || NAMES.includes(r.name as Name)) ? [{ ...p, name: r.name as Name | null }] : []))(at(r))),
+    draft: o.draft === true, yard: o.yard === true,
+    rims: list(o.rims).map(obj).flatMap((r) => ((p, q, g) => (p && q && (r.gable === true || g) ? [{ ...p, x2: q.x, y2: q.y, ...(r.gable === true ? { gable: true as const } : { pitch: g }) }] : []))(at(r), at({ x: r.x2, y: r.y2 }), pitch(r.pitch))),
     stuff,
   };
 }
 export const newStuffId = (had: readonly { id: string }[]): string => `m${had.reduce((m, x) => Math.max(m, Number(x.id.slice(1)) || 0), 0) + 1}`;
 /** 확장 자료는 객체 하나에 16,383바이트까지다. 길면 고른 선의 핸들을, 그래도 길면 면과 선마다 정한 것을 뺀다 */
-export const tableMark = (c: RoofCfg): XData => [c, { ...c, picks: [] }, { ...c, picks: [], edges: [], faces: [] }, cfgOf(null)].map((v) => packCfg(ROOF_APP, v)).find((x) => xdataSize([x]) <= XD_LIMIT - 1000)!;
+export const tableMark = (c: RoofCfg): XData => [c, { ...c, picks: [] }, { ...c, picks: [], edges: [], faces: [], rims: [] }, cfgOf(null)].map((v) => packCfg(ROOF_APP, v)).find((x) => xdataSize([x]) <= XD_LIMIT - 1000)!;
 export const readTableMark = (e: Entity | undefined): RoofCfg | null => ((v) => (v === undefined ? null : cfgOf(v)))(readCfg(ROOF_APP, e));

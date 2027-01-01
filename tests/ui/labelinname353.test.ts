@@ -439,8 +439,10 @@ const ARIA_SITES: Record<string, number> = {
   'app/cover-ui.ts': 12,
   // 817차: 판과 닫기(그림뿐), 구르는 표, 번호 단추(보이는 번호 앞에 까닭), 줄(부호와 크기)과 하나하나(부호와 번호), 줄 이름 읽기
   'app/slab-ui.ts': 7,
-  // 827차: 닫기와 판의 이름, 줄의 묶음, 면 · 선 · 까닭의 번호 단추와 자재 지우기(보이는 글이 이름에 듦)
-  'app/roof-ui.ts': 8,
+  // 827차: 닫기와 판의 이름, 줄의 묶음, 면 · 선 · 까닭의 번호 단추와 자재 지우기(보이는 글이 이름에 듦). 828차 +3: 둘레의 변의 단추(보이는 글이 이름에 듦)와 처마 · 물매의 칸
+  'app/roof-ui.ts': 11,
+  // 828차: 닫기와 판의 이름, 줄의 묶음, 면과 떨어진 데의 번호 단추, 켜 지우기, 읽은 것과 면의 단추와 자재의 칸(보이는 글이 이름에 듦)
+  'app/pave-ui.ts': 9,
   'app/roomstuff-ui.ts': 1,
   'app/roompanel.ts': 10,
   // 787차: 마감 물량 묶음과 모르는 자리를 묻는 묶음의 이름, 줄마다 번호를 든 이름(「천장 높이」 ↔ 「1번 방의 천장 높이」)
@@ -471,6 +473,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(494);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(506);
   });
 });

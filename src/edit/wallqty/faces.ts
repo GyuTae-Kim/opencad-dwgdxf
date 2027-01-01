@@ -53,8 +53,8 @@ export function widest(loops: readonly Pick<Loop, 'xs' | 'ys'>[]): Vec2 & { s: n
 /** 면 안의 한 점 */
 const insideOf = (loops: readonly Loop[]): Vec2 => ((b) => ({ x: b.x, y: b.y }))(widest(loops));
 export const edgesOf = (loops: readonly Loop[]): { a: Vec2; b: Vec2 }[] => loops.flatMap((l) => l.xs.map((x, i) => ((k) => ({ a: { x, y: l.ys[i]! }, b: { x: l.xs[k]!, y: l.ys[k]! } }))((i + 1) % l.xs.length)));
-export function facesOf(g: Graph): { faces: Face[]; face: Int32Array } {
-  const loops = loopsOf(g);
+/** loops = 굽은 변까지 잰 고리들(828차 — edit/pave/net.ts). 없으면 곧은 선의 것 */
+export function facesOf(g: Graph, loops: readonly Loop[] = loopsOf(g)): { faces: Face[]; face: Int32Array } {
   const face = new Int32Array(g.pieces.length * 2);
   const some = loops.filter((l) => l.area > 0).sort((p, q) => p.area - q.area);
   const boxes = some.map((l) => boundsOf(l.xs.map((x, i) => ({ x, y: l.ys[i]! }))));

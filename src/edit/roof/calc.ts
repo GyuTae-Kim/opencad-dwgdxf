@@ -57,6 +57,8 @@ export interface RoofIn {
   hands: readonly Hand[];
   /** 선 하나의 이름을 사람이 정한 것. null이면 세지 않는다 */
   named: readonly { p: Vec2; name: Name | null }[];
+  /** 둘레의 변 a ~ b에 사람이 정한 것(828차): 그 처마의 물매나, 낮아지지 않는 박공. 마루가 닿아 나뉜 변도 그 사이에 놓였으면 같다 */
+  rims?: readonly { a: Vec2; b: Vec2; g?: number; gable?: true }[];
 }
 /** pitch = 물매를 모름, dir = 낮아지는 쪽을 모름, isle = 지붕면 안에 홀로 그린 고리가 무엇인지 모름, loose = 끝이 떨어진 선이 들어 면이 덜 나뉘었을 수 있음 */
 export type Why = 'pitch' | 'dir' | 'isle' | 'loose';
@@ -121,7 +123,7 @@ const angleTo = (a: Vec2, b: Vec2): number => Math.abs(Math.atan2(cross(a, b), d
 const turnOf = (t: number): Vec2 => ({ x: Math.cos(t), y: Math.sin(t) });
 
 /** 1 ~ 2 mm 비켜 겹쳐 그린 선들을 하나로: 거의 나란한 두 선이 엇갈리면 그 사이의 실오라기가 면을 어긋나게 나눈다. 겹친 것들의 모든 끝이 이은 줄에서 3 mm 안일 때만 */
-function single(lines: readonly Line[]): { a: Vec2; b: Vec2 }[] {
+export function single<T extends { a: Vec2; b: Vec2 }>(lines: readonly T[]): T[] {
   const list = lines.filter((l) => far(l.a, l.b) > 1);
   const near = new Grid<number>(2000);
   list.forEach((l, i) => near.put(i, l.a, l.b));
@@ -140,16 +142,16 @@ function single(lines: readonly Line[]): { a: Vec2; b: Vec2 }[] {
       if (off(lo) < SAME && off(hi) < SAME) up[top(j)] = top(i);
     }
   });
-  const sets = new Map<number, Line[]>();
+  const sets = new Map<number, T[]>();
   list.forEach((l, i) => ((k) => ((x) => (x ? void x.push(l) : void sets.set(k, [l])))(sets.get(k)))(top(i)));
-  return [...sets.values()].flatMap((own): { a: Vec2; b: Vec2 }[] => {
+  return [...sets.values()].flatMap((own): T[] => {
     if (own.length < 2) return own;
     const pts = own.flatMap((l) => [l.a, l.b]);
     const long = own.reduce((m, l) => (far(l.a, l.b) > far(m.a, m.b) ? l : m));
     const u = unit(sub(long.b, long.a));
     const by = [...pts].sort((x, y) => dot(x, u) - dot(y, u));
     const [a, b] = [by[0]!, by.at(-1)!];
-    return pts.every((x) => far(x, foot(x, a, b)) < SAME) ? [{ a, b }] : own;
+    return pts.every((x) => far(x, foot(x, a, b)) < SAME) ? [{ ...long, a, b }] : own;
   });
 }
 /** 선이 나눈 면과, 면 사이의 토막들 */
@@ -212,6 +214,15 @@ function split(given: readonly Line[]): { faces: Face[]; sides: Side[]; loose: {
   return { faces, sides, loose, isles };
 }
 
+/** 고리의 귀들만: 가장 크게 꺾인 데에서 시작해, 나눠 그린 토막과 1 ~ 2 mm 꺾인 데를 잇는다 */
+export function cornersOf(ring: readonly Vec2[]): Vec2[] {
+  const turn = ring.map((p, i) => angleTo(sub(p, ring.at(i - 1)!), sub(ring[(i + 1) % ring.length]!, p)));
+  const at = turn.indexOf(turn.reduce((m, t) => Math.max(m, t), 0));
+  const pts = [...ring.slice(at), ...ring.slice(0, at + 1)];
+  const out = straight(pts).map(([s]) => pts[s]!);
+  // 가르는 줄과 나란한 변에서는 나눠 그린 점도 가장 먼 점일 수 있다
+  return out.filter((p, i) => ((a, b) => far(p, foot(p, a, b)) >= SAME)(out.at(i - 1)!, out[(i + 1) % out.length]!));
+}
 /** 이은 점들을 곧은 토막들로: 어느 점도 그 줄에서 3 mm 넘게 벗어나지 않게 */
 function straight(pts: readonly Vec2[]): [number, number][] {
   const out: [number, number][] = [];
@@ -281,6 +292,13 @@ export function readRoof(inp: RoofIn): RoofRead {
     for (const { u } of [...list].sort((a, b) => b.long - a.long)) if (!got.some((v) => angleTo(u, v) < 2 * DEG)) got.push(u);
     return got;
   };
+  const rims = new Map<(typeof edges)[number], { g?: number; gable?: true }>();
+  for (const x of inp.rims ?? []) for (const e of edges) if (open(e.l) !== open(e.r) && Math.abs(cross(e.t, unit(sub(x.b, x.a)))) < 0.02 && ((m) => far(foot(m, x.a, x.b), m) < 5)(mid(e.a, e.b))) rims.set(e, x);
+  /** 그 면의 처마 변마다 정한 물매. 저마다 다르면 한 면이 아니라 둘레만 그린 지붕이다: 모른다 */
+  const rimG = (k: number): number | null | undefined => {
+    const own = ofFace[k]!.filter((e) => open(e.l === k ? e.r : e.l) && !rims.get(e)?.gable).map((e) => rims.get(e)?.g);
+    return own.every((g) => g === own[0]) ? own[0] : null;
+  };
   const cands = new Map<number, Vec2[]>();
   all.forEach((f, k) => {
     if (!isRoof(k)) return;
@@ -290,12 +308,13 @@ export function readRoof(inp: RoofIn): RoofRead {
     f.ways = some(ofFace[k]!.map((e) => ({ u: out(e, k), long: e.long })));
     const heads = inp.arrows.filter((x) => inFace(f, mid(x.a, x.b))).map((x) => unit(inp.uphill ? sub(x.a, x.b) : sub(x.b, x.a)));
     if (heads.length && heads.every((v) => angleTo(v, heads[0]!) < 5 * DEG)) f.arrow = f.ways.find((w) => angleTo(w, heads[0]!) < 3 * DEG) ?? heads[0]!;
-    f.g = own?.g ?? (inp.trust ? f.read?.v : undefined) ?? inp.g;
+    const rim = inp.rims?.length ? rimG(k) : undefined;
+    f.g = own?.g ?? (rim === null ? null : rim ?? (inp.trust ? f.read?.v : undefined) ?? inp.g);
     if (f.g === null) f.why.push('pitch');
     if (f.g === 0) [f.u, f.from] = [{ x: 0, y: -1 }, 'flat'];
     else if (own?.dir !== undefined) [f.u, f.from] = [f.ways.find((w) => angleTo(w, turnOf(own.dir!)) < 0.1 * DEG) ?? turnOf(own.dir), 'hand'];
     else if (inp.trust && f.arrow) [f.u, f.from] = [f.arrow, 'arrow'];
-    cands.set(k, f.u ? [f.u] : some(ofFace[k]!.flatMap((e) => (open(e.l === k ? e.r : e.l) ? [{ u: out(e, k), long: e.long }] : []))));
+    cands.set(k, f.u ? [f.u] : some(ofFace[k]!.flatMap((e) => (open(e.l === k ? e.r : e.l) && !rims.get(e)?.gable ? [{ u: out(e, k), long: e.long }] : []))));
   });
   const gradOf = (k: number, u: Vec2): Vec2 => ((g) => ({ x: -g * u.x, y: -g * u.y }))(all[k]!.g!);
   /** 그 선을 따라 얼마나 오르는지: 0 = 수평, 1 = 물매를 따라 */

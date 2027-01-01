@@ -242,6 +242,20 @@ function beside(a: Vec2, b: Vec2, { b: s }: Bases['strips'][number]): { s0: numb
   return { u0, u1, side, ...(way > 0 ? { s0: u0 - at, s1: u1 - at } : { s0: at - u1, s1: at - u0 }) };
 }
 
+/** 그 변이 줄기초의 끝(k)의 줄에 놓여 끝을 막은 데(828차): 변을 따라, 그리고 폭을 따라. 끝의 한쪽만 막는 기초도 있다 */
+function atEnd(a: Vec2, b: Vec2, { b: s }: Bases['strips'][number], k: 0 | 1): { s0: number; s1: number; t0: number; t1: number } | null {
+  const [u, l] = [unit(sub(b, a)), far(a, b)];
+  // 바깥(변의 오른쪽)이 줄기초의 속이어야 한다
+  const way = cross(u, s.u) > 0 ? 1 : -1;
+  if (l < 1e-6 || Math.abs(dot(u, s.u)) > 0.01 || way !== (k ? 1 : -1) || Math.abs(dot(s.u, sub(a, s.o)) - s.ends[k].s) > 5) return null;
+  const [p, q] = [cross(s.u, sub(a, s.o)), cross(s.u, sub(b, s.o))];
+  const [t0, t1] = [Math.max(-s.b / 2, Math.min(p, q)), Math.min(s.b / 2, Math.max(p, q))];
+  if (t1 - t0 < 1) return null;
+  return { t0, t1, ...(q > p ? { s0: t0 - p, s1: t1 - p } : { s0: p - t1, s1: p - t0 }) };
+}
+/** 줄기초의 끝에서 독립기초들이 막은 데들 */
+const endsAt = (rings: readonly (readonly Vec2[])[], strip: Bases['strips'][number], k: 0 | 1): { i: number; t0: number; t1: number }[] => rings.flatMap((r, i) => r.flatMap((p, n) => ((m) => (m ? [{ i, t0: m.t0, t1: m.t1 }] : []))(atEnd(p, r[(n + 1) % r.length]!, strip, k))));
+
 /** 독립기초 하나하나. 겹친 것은 두꺼운 것이 갖는다 */
 export function padAmounts({ pads, strips, mats }: Bases, o: BaseOpts): Amount[] {
   const rings = pads.map((p) => outward(p.c.ring));
@@ -264,7 +278,7 @@ export function padAmounts({ pads, strips, mats }: Bases, o: BaseOpts): Amount[]
       // 겉에서 1 mm 바깥에 놓인 다른 기초가 덮는 만큼. 여럿이면 가장 두꺼운 것
       const off = { x: u.y, y: -u.x };
       const met1 = (way: 1 | -1, list: readonly number[]): { s0: number; s1: number; t: number }[] => list.flatMap((k) => ((m) => (m.length ? [{ s0: dot(u, sub(m[0]!, a)), s1: dot(u, sub(m[1]!, a)), t: pads[k]!.t }] : []))(meetLine({ x: a.x + way * off.x, y: a.y + way * off.y }, { x: b.x + way * off.x, y: b.y + way * off.y }, rings[k]!)));
-      const hid = [...met1(1, near), ...strips.flatMap((x) => ((m) => (m ? [{ s0: m.s0, s1: m.s1, t: x.t }] : []))(beside(a, b, x)))];
+      const hid = [...met1(1, near), ...strips.flatMap((x) => ((m) => (m ? [{ s0: m.s0, s1: m.s1, t: x.t }] : []))(beside(a, b, x))), ...strips.flatMap((x) => ([0, 1] as const).flatMap((k) => (x.b.ends[k].stop.k === 'tip' ? ((m) => (m ? [{ s0: m.s0, s1: m.s1, t: x.t }] : []))(atEnd(a, b, x, k)) : [])))];
       // 안쪽이 먼저인 기초의 자리면 이 변은 그 기초 속이거나 그 기초가 센다
       const theirs = met1(-1, over.filter((k) => before(k, i)));
       const cuts = [0, l, ...[...hid, ...theirs].flatMap((h) => [h.s0, h.s1])].filter((s) => s >= 0 && s <= l).sort((x, y) => x - y);
@@ -296,7 +310,15 @@ export function stripAmounts({ pads, strips }: Bases, o: BaseOpts): Amount[] {
       const cuts = mine.flatMap((m) => [m.u0, m.u1]).sort((x, y) => x - y);
       for (let i = 1; i < cuts.length; i++) ((m) => (form -= (cuts[i]! - cuts[i - 1]!) * mine.reduce((n, x) => (m > x.u0 && m < x.u1 ? Math.max(n, x.t) : n), 0)))((cuts[i]! + cuts[i - 1]!) / 2);
     }
-    for (const x of b.ends) {
+    for (const k of [0, 1] as const) {
+      const x = b.ends[k];
+      const at = x.stop.k === 'tip' || x.stop.k === 'column' ? endsAt(rings, strip, k) : [];
+      if (at.length) {
+        // 기초가 막지 않은 데는 드러난 끝이다
+        const cuts = [-b.b / 2, b.b / 2, ...at.flatMap((m) => [m.t0, m.t1])].sort((p, q) => p - q);
+        for (let i = 1; i < cuts.length; i++) ((m) => (form += (cuts[i]! - cuts[i - 1]!) * Math.max(0, t - at.reduce((n, y) => (m > y.t0 && m < y.t1 ? Math.max(n, pads[y.i]!.t) : n), 0))))((cuts[i]! + cuts[i - 1]!) / 2);
+        continue;
+      }
       const wide = x.edge.length > 1 ? far({ x: x.edge[0]!.t, y: x.edge[0]!.s }, { x: x.edge.at(-1)!.t, y: x.edge.at(-1)!.s }) : b.b;
       const over = x.stop.k === 'column' ? (pads[x.stop.i]?.t ?? 0) : x.stop.k === 'beam' ? (strips[x.stop.i]?.t ?? 0) : x.stop.k === 'line' ? t : 0;
       form += wide * Math.max(0, t - over);
@@ -346,17 +368,19 @@ function grown(ring: readonly Vec2[], d: number): Vec2[] {
 const wound = (p: Vec2, ring: readonly Vec2[]): number => ring.reduce((n, a, i) => ((b) => (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? n + (b.y > a.y ? 1 : -1) : n))(ring[(i + 1) % ring.length]!), 0);
 /** 기초들의 겉을 d만큼 내민 것을 합친 넓이(mm²)와 그 테두리들(구멍은 빼고). 겹친 데는 한 번 */
 export function footprint({ pads, strips, mats }: Bases, d: number): { area: number; rings: Vec2[][] } {
-  const strip = (b: Beam): Vec2[] => {
+  const shapes = pads.map((p) => outward(p.c.ring));
+  const strip = (one: Bases['strips'][number]): Vec2[] => {
+    const { b } = one;
     const p = (s: number, q: number): Vec2 => ({ x: b.o.x + b.u.x * s - b.u.y * q, y: b.o.y + b.u.y * s + b.u.x * q });
     const edge = (k: 0 | 1, q: number): number => ((l) => (!l.length ? b.ends[k].s : (q < 0 ? l[0]! : l.at(-1)!).s))(b.ends[k].edge);
     const w = b.b / 2;
     const quad = [p(edge(0, -w), -w), p(edge(1, -w), -w), p(edge(1, w), w), p(edge(0, w), w)];
     // 받치는 것에 닿은 끝은 내밀지 않는다: 그 너머는 받치는 것의 몫이다
-    const out = (k: 0 | 1): number => (b.ends[k].stop.k === 'tip' ? d : 0);
+    const out = (k: 0 | 1): number => (b.ends[k].stop.k === 'tip' || (b.ends[k].stop.k === 'column' && ((l) => l.length > 0 && l.reduce((n, m) => Math.max(n, m.t1), -b.b) - l.reduce((n, m) => Math.min(n, m.t0), b.b) < b.b - 5)(endsAt(shapes, one, k))) ? d : 0);
     const go = (v: Vec2, s: number, q: number): Vec2 => ({ x: v.x + b.u.x * s - b.u.y * q, y: v.y + b.u.y * s + b.u.x * q });
     return [go(quad[0]!, -out(0), -d), go(quad[1]!, out(1), -d), go(quad[2]!, out(1), d), go(quad[3]!, -out(0), d)];
   };
-  const list = [...pads.map((p) => grown(p.c.ring, d)), ...strips.map((s) => strip(s.b)), ...mats.map((m) => grown(m.cell.loops[0]!.map((r) => r.a), d))];
+  const list = [...pads.map((p) => grown(p.c.ring, d)), ...strips.map(strip), ...mats.map((m) => grown(m.cell.loops[0]!.map((r) => r.a), d))];
   const first = list[0]?.[0];
   if (!first) return { area: 0, rings: [] };
   const own = list.map((r) => r.map((p) => sub(p, first)));
