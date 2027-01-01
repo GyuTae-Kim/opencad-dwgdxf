@@ -534,6 +534,8 @@ function tablesIn(words: readonly Word[], segs: Float64Array): { list: Read[]; h
     const keyRole = (r: HeadRole | null): boolean => r === 'mark' || r === 'number' || r === 'no';
     for (const seat of plane.sets) {
       if (seat.q !== 0 || !heads.includes(seat.w)) continue;
+      // 조금(0.2° ~ 2°) 돌려 놓은 평면이 함께 있으면 곧은 표가 그 방향에서도 반쯤 읽힌다(825차): 제 방향에서만 읽는다
+      if (turns.some((t) => Math.abs(t - seat.w.dir) < Math.abs(turn - seat.w.dir) - 1e-9)) continue;
       const { h } = seat.w;
       if (done.some((r) => seat.x > r[0] && seat.x < r[2] && seat.y > r[1] && seat.y < r[3])) continue;
       const at = plane.cellAt(seat.x, seat.y, h);

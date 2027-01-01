@@ -105,6 +105,16 @@ export function ownMarks(marks: readonly Mark[], sym: Symbol, h: Hit): number[] 
   });
 }
 
+/** 돌려도 같은 그림인지(825차): 동그라미나 반듯한 네모처럼 제 안에서 돌려 놓아도 겹치면, 찾은 자세의 각이 그림이 가리키는 쪽을 말하지 않는다 */
+export function sameTurned({ marks, samples, r }: Symbol): boolean {
+  const all = samples.reduce((n, s) => n + s.w, 0) || 1;
+  const c = samples.reduce((m, s) => ({ x: m.x + (s.p.x * s.w) / all, y: m.y + (s.p.y * s.w) / all }), { x: 0, y: 0 });
+  return [1, ...[2, 3, 4, 5, 6, 8].map((n) => TAU / n)].some((a) => {
+    const [k, i] = [Math.cos(a), Math.sin(a)];
+    return samples.every(({ p, dir }) => ((q) => marks.some((m) => covers(m, q, dir + a, 2 * LOOSE * r)))({ x: c.x + (p.x - c.x) * k - (p.y - c.y) * i, y: c.y + (p.x - c.x) * i + (p.y - c.y) * k }));
+  });
+}
+
 /** 볼록한 둘레. 반시계 */
 function hullOf(pts: readonly Vec2[]): Vec2[] {
   // 끝자리만 다른 점은 하나다: 길이가 없는 변은 방향을 모른다

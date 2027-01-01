@@ -739,14 +739,16 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     return walls.some((w) => ((s, t) => Math.abs(s.y - t.y) <= SLIP && s.y >= lo && s.y <= hi && Math.min(s.x, t.x) <= back + 50 && Math.max(s.x, t.x) > back + g.w / 10)(into(u, w.a), into(u, w.b)));
   };
   const onPost = (l: readonly Vec2[]): boolean => posts.some((p) => l.every((q) => inPoly(q, p, SLIP)));
+  /** 그 자리의 것이 그려져 있지 않다: 트인 데와, 곁의 문의 문짝만 걸친 자리(825차: 돌린 기둥과 벽 사이에 옆문의 문짝이 열려 있으면 그 사이를 문으로 보아 방에서 떼어 냈다) */
+  const bare = (g: Gap): boolean => g.kind === 'open' || !!g.lent;
   const list = gaps.flatMap((g): Gap[] => {
     const [p, q] = [onPost(g.p), onPost(g.q)];
     // 기둥과 기둥 사이에 두 줄뿐이면 보인지 창인지 모른다(819차)
     if (p && q) return g.kind === 'open' ? [] : [g.bare && g.kind === 'window' ? { ...g, vague: true } : g];
     // 기둥에서 벽 끝까지 넓게 비었으면 그 사이에 벽이 있다는 표시가 없다. 옆벽까지와 같은 1.3 m
-    if ((p || q) && g.kind === 'open' && g.w > NEAR) return [];
+    if ((p || q) && bare(g) && g.w > NEAR) return [];
     // 벽에서 튀어나온 기둥과 마주 본 벽 사이는 복도나 방의 좁은 데다(819차): 어느 쪽에도 그 줄의 벽이 없다
-    if (p !== q && g.kind === 'open' && ((own, post) => !isEnd(own) && !behind(g, post, own))(p ? g.q : g.p, p ? g.p : g.q)) return [];
+    if (p !== q && bare(g) && ((own, post) => !isEnd(own) && !behind(g, post, own))(p ? g.q : g.p, p ? g.p : g.q)) return [];
     if (g.wide) return [g];
     if (p === q) return [g];
     const [own, other] = p ? [g.q, g.p] : [g.p, g.q];
@@ -761,14 +763,14 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     const q = quads[i]!;
     if (posts.some((p) => areaOf(meetOf(q, p)) > 0.02 * area[i]!)) return false;
     // 벽의 두께보다 좁은 트인 데는 문 자리가 아니다: 샤프트를 가로지른 짧은 벽을 거꾸로 본 것이다
-    if (g.kind === 'open' && g.w < far(g.p[0], g.p[1])) return false;
+    if (bare(g) && g.w < far(g.p[0], g.p[1])) return false;
     const u = aheadOf(g.p, mid(g.q[0], g.q[1]));
     const [a, b] = [into(u, g.p[0]), into(u, g.p[1])];
     const [lo, hi, u0, u1] = [Math.min(a.y, b.y) + SLIP, Math.max(a.y, b.y) - SLIP, Math.min(a.x, b.x) + SLIP, Math.min(a.x, b.x) + g.w - SLIP];
     // 그 사이를 가로지르거나 지나는 벽의 선
     if (hits(lines, ...spread(boundsOf(q))).some((k) => ((s, t) => ((c) => !!c && Math.min(c[1], u1) >= Math.max(c[0], u0) && (Math.min(c[1], u1) - Math.max(c[0], u0) > 20 || Math.abs(s.y - t.y) > 20))(clipped(s, t, lo, hi)))(into(u, walls[k]!.a), into(u, walls[k]!.b)))) return false;
     // 앞뒤에 벽의 면이 그어져 있으면 벽 속이다(벽보다 작은 기둥의 옆면을 벽 끝으로 본 것)
-    if (g.kind === 'open' || onPost(g.p) || onPost(g.q)) {
+    if (bare(g) || onPost(g.p) || onPost(g.q)) {
       const drawn = (v: number): number => merged(hits(lines, ...spread(boundsOf(grown(q, SLIP)))).flatMap((k) => ((s, t): [number, number][] => (Math.abs(s.y - v) <= SLIP && Math.abs(t.y - v) <= SLIP ? ((x, y): [number, number][] => (y > x ? [[x, y]] : []))(Math.max(u0, Math.min(s.x, t.x)), Math.min(u1, Math.max(s.x, t.x))) : []))(into(u, walls[k]!.a), into(u, walls[k]!.b)))).reduce((n, [x, y]) => n + y - x, 0);
       if (Math.max(drawn(lo - SLIP), drawn(hi + SLIP)) > 0.5 * g.w) return false;
     }

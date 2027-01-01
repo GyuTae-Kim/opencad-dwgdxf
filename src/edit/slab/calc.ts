@@ -223,6 +223,25 @@ export function basesOf(plan: PlanRead, cells: readonly Cell[], entryOf: (name: 
   };
 }
 
+/**
+ * 독립기초의 변 a → b(바깥이 오른쪽)가 줄기초의 옆과 한 줄로 맞닿은 데(825차): 그 사이에는 거푸집이 없다. 줄기초의 끝이 닿은 데(met)와는 다르다. 자리는 변을 따라, 그리고 줄기초를 따라
+ */
+function beside(a: Vec2, b: Vec2, { b: s }: Bases['strips'][number]): { s0: number; s1: number; u0: number; u1: number; side: 0 | 1 } | null {
+  const [u, l] = [unit(sub(b, a)), far(a, b)];
+  if (l < 1e-6 || Math.abs(cross(u, s.u)) > 0.01) return null;
+  const [p, q] = [sub(a, s.o), sub(b, s.o)];
+  const t = (cross(s.u, p) + cross(s.u, q)) / 2;
+  const way = dot(u, s.u) > 0 ? 1 : -1;
+  // 바깥(변의 오른쪽)이 줄기초의 속이어야 한다
+  if (Math.abs(Math.abs(t) - s.b / 2) > 5 || t * way < 0) return null;
+  const side = t > 0 ? 1 : 0;
+  const [x, y] = ([0, 1] as const).map((k) => ((e) => (!e.length ? s.ends[k].s : (side ? e.at(-1)! : e[0]!).s))(s.ends[k].edge)) as [number, number];
+  const at = dot(s.u, p);
+  const [u0, u1] = [Math.max(x, Math.min(at, at + way * l)), Math.min(y, Math.max(at, at + way * l))];
+  if (u1 - u0 < 1) return null;
+  return { u0, u1, side, ...(way > 0 ? { s0: u0 - at, s1: u1 - at } : { s0: at - u1, s1: at - u0 }) };
+}
+
 /** 독립기초 하나하나. 겹친 것은 두꺼운 것이 갖는다 */
 export function padAmounts({ pads, strips, mats }: Bases, o: BaseOpts): Amount[] {
   const rings = pads.map((p) => outward(p.c.ring));
@@ -245,7 +264,7 @@ export function padAmounts({ pads, strips, mats }: Bases, o: BaseOpts): Amount[]
       // 겉에서 1 mm 바깥에 놓인 다른 기초가 덮는 만큼. 여럿이면 가장 두꺼운 것
       const off = { x: u.y, y: -u.x };
       const met1 = (way: 1 | -1, list: readonly number[]): { s0: number; s1: number; t: number }[] => list.flatMap((k) => ((m) => (m.length ? [{ s0: dot(u, sub(m[0]!, a)), s1: dot(u, sub(m[1]!, a)), t: pads[k]!.t }] : []))(meetLine({ x: a.x + way * off.x, y: a.y + way * off.y }, { x: b.x + way * off.x, y: b.y + way * off.y }, rings[k]!)));
-      const hid = met1(1, near);
+      const hid = [...met1(1, near), ...strips.flatMap((x) => ((m) => (m ? [{ s0: m.s0, s1: m.s1, t: x.t }] : []))(beside(a, b, x)))];
       // 안쪽이 먼저인 기초의 자리면 이 변은 그 기초 속이거나 그 기초가 센다
       const theirs = met1(-1, over.filter((k) => before(k, i)));
       const cuts = [0, l, ...[...hid, ...theirs].flatMap((h) => [h.s0, h.s1])].filter((s) => s >= 0 && s <= l).sort((x, y) => x - y);
@@ -265,9 +284,18 @@ const steel = (got: Run[] | NoSteel): Pick<Amount, 'runs' | 'why'> => (typeof go
 
 /** 줄기초 하나하나. 길이는 받치는 것(독립기초 · 먼저 지나가는 줄기초)의 겉에서 겉까지다 */
 export function stripAmounts({ pads, strips }: Bases, o: BaseOpts): Amount[] {
-  return strips.map(({ b, e, t }) => {
+  const rings = pads.map((p) => outward(p.c.ring));
+  return strips.map((strip) => {
+    const { b, e, t } = strip;
     let form = 0;
     for (const s of b.sides) form += Math.max(0, s.long - s.met.reduce((n, m) => n + m.long, 0)) * t + s.met.reduce((n, m) => n + m.long * Math.max(0, t - (strips[m.i]?.t ?? 0)), 0);
+    // 옆에 맞닿은 독립기초: 겹친 두 기초가 함께 닿은 데는 두꺼운 것으로 한 번만
+    const by = rings.flatMap((r, i) => r.flatMap((p, k) => ((m) => (m ? [{ ...m, t: Math.min(t, pads[i]!.t) }] : []))(beside(p, r[(k + 1) % r.length]!, strip))));
+    for (const k of [0, 1] as const) {
+      const mine = by.filter((m) => m.side === k);
+      const cuts = mine.flatMap((m) => [m.u0, m.u1]).sort((x, y) => x - y);
+      for (let i = 1; i < cuts.length; i++) ((m) => (form -= (cuts[i]! - cuts[i - 1]!) * mine.reduce((n, x) => (m > x.u0 && m < x.u1 ? Math.max(n, x.t) : n), 0)))((cuts[i]! + cuts[i - 1]!) / 2);
+    }
     for (const x of b.ends) {
       const wide = x.edge.length > 1 ? far({ x: x.edge[0]!.t, y: x.edge[0]!.s }, { x: x.edge.at(-1)!.t, y: x.edge.at(-1)!.s }) : b.b;
       const over = x.stop.k === 'column' ? (pads[x.stop.i]?.t ?? 0) : x.stop.k === 'beam' ? (strips[x.stop.i]?.t ?? 0) : x.stop.k === 'line' ? t : 0;

@@ -6,13 +6,15 @@
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
 import type { Gap } from '../edit/cover/calc';
-import { type How, type Job, RANGE } from '../edit/cover/mark';
+import { EYE, type EyeSet, type How, type Job, RANGE, type See } from '../edit/cover/mark';
+import { pixelsAt, spanOf } from '../edit/cover/sight';
 import { toCsv } from '../edit/extract';
 import { fixed } from '../edit/points/frame';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
-import { type Covers, FAULTS, type Fault, HOWS, LACKS, type Result, type RoomCover, STATES, coversOf, jobName } from './cover';
+import { type Covers, DOORS, FAULTS, type Fault, HOWS, LACKS, type Result, type RoomCover, STATES, type Sign, type Watched, coversOf, jobName, twiceOf } from './cover';
 import { coverCells, coverCsv } from './coverfile';
+import { aim, degOf, eyeOf, eyeSet, partOf } from './coversee';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -28,7 +30,7 @@ const panels = new WeakMap<App, CoverPanel>();
 /** 0이 아닌데 0.00으로 적히는 넓이는 그렇게 말한다 */
 const m2 = (v: number): string => (v > 0 && v < 0.005 ? '< 0.01' : fixed(v, 2));
 
-/** COVERAGE: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, SYM 덮는 기호를 도면에서 고르기, G 빠진 데의 둘레 넣기, G0 넣은 둘레 지우기, T 표 넣기, S 넣은 것 맞추기 */
+/** COVERAGE: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, SYM 덮는 기호를 도면에서 고르기, LINE 보이는지 물을 선 고르기, G 빠진 데의 둘레 넣기, G0 넣은 둘레 지우기, T 표 넣기, S 넣은 것 맞추기 */
 export async function coverage(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -44,11 +46,11 @@ export async function coverage(app: App, ctx: CommandContext, arg?: string): Pro
   if (!live()) return;
   if (!act) return panel.show(set);
   // 도면에서 고르는 동안에는 작은 화면에서 판을 접는다
-  panel.asking(act === 'PICK' || act === 'SYM' || act === 'T');
+  panel.asking(act === 'PICK' || act === 'SYM' || act === 'LINE' || act === 'T');
   try {
-    if (act === 'PICK' || act === 'SYM') {
-      const list = await ctx.getSelection(act === 'PICK' ? '방의 둘레 선택(닫힌 도형이나 이어진 선, 안의 기둥도 함께):' : '덮는 기호 선택(블록이나 기호 세기에서 두른 기호):', { noPickfirst: true });
-      if (list.length && live()) await (act === 'PICK' ? panel.picked(set, list) : panel.signed(set, list));
+    if (act === 'PICK' || act === 'SYM' || act === 'LINE') {
+      const list = await ctx.getSelection(act === 'PICK' ? '방의 둘레 선택(닫힌 도형이나 이어진 선, 안의 기둥도 함께):' : act === 'SYM' ? '덮는 기호 선택(블록이나 기호 세기에서 두른 기호):' : '보이는지 볼 선 선택(선 · 폴리선 · 호):', { noPickfirst: true });
+      if (list.length && live()) await (act === 'PICK' ? panel.picked(set, list) : act === 'SYM' ? panel.signed(set, list) : panel.lined(set, list));
     } else if (act === 'G' || act === 'G0') panel.draw(ctx, set, act === 'G0');
     else if (act === 'T') await panel.table(ctx, set);
     else if (act === 'S') await panel.refit(ctx, set);
@@ -149,6 +151,18 @@ class CoverPanel {
     if (this.set !== set) return;
     this.changed();
     this.tell(keys.length ? uiFill('덮는 기호로 골랐습니다: {0}', keys.map((k) => set.kinds.find((x) => x.key === k)?.name ?? k).join(', ')) : uiText('고른 것에 블록이나 두른 기호가 없습니다. 선으로 그린 기호는 「기호 세기」에서 하나를 두르십시오.'), !keys.length);
+  }
+  lined(set: Covers, list: readonly string[]): void {
+    if (this.set !== set) this.show(set);
+    const was = set.cfg.lines;
+    set.set({ lines: [...new Set([...was, ...list])] });
+    const got = set.run();
+    const bad = got.gone;
+    // 선이 아닌 것은 담지 않는다
+    if (bad) set.set({ lines: got.lines.length ? got.lines.flatMap((l) => l.tops) : set.cfg.lines.filter((h) => was.includes(h)) });
+    this.changed();
+    const n = set.cfg.lines.length - was.length;
+    this.tell([...(n > 0 ? [uiFill('보이는지 볼 선 {0}개를 더했습니다.', String(n))] : []), ...(bad ? [uiFill('선이 아닌 것 {0}개는 뺐습니다.', String(bad))] : [])].join(' ') || uiText('이미 고른 선입니다.'), !!bad);
   }
   draw(ctx: CommandContext, set: Covers, bare: boolean): void {
     const n = set.draw(ctx, set.job, bare);
@@ -288,6 +302,7 @@ class CoverPanel {
       ...(Object.keys(FAULTS) as Fault['why'][]).flatMap((w) => ((l) => (l.length ? spots(`${uiText(FAULTS[w])} {0}`, `${uiText(FAULTS[w])} {0}`, l) : []))(faults.filter((f) => f.why === w))),
       ...spots('어느 방에도 들지 않은 기호 {0}개.', '방 밖의 기호 {0}', got.outside.map(near), job.how === 'over' ? 'dim' : 'bad'),
       ...spots('같은 자리에 겹친 같은 기호 {0}개는 하나로 보았습니다.', '겹친 기호 {0}', got.twins.map(near)),
+      ...(job.how === 'see' ? this.eyes(set, got, p, spots) : []),
       ...spots('문인지 창인지 몰라 지나지 않은 자리 {0}곳. 벽 물량에서 정할 수 있습니다.', '모르는 자리 {0}', got.unsure.map((w) => ({ pts: w.quad, tops: [] }))),
       ...spots('읽지 못한 데나 밖으로 나가는 자리 {0}곳. 그 너머로 도는 길은 보지 않습니다.', '나가는 자리 {0}', got.exits.map((w) => ({ pts: w.quad, tops: [] })), 'dim'),
       ...spots('벽의 도면층에 홀로 선 직사각형이나 원 {0}개를 기둥으로 보았습니다.', '기둥으로 본 것 {0}', read.lone.map((pts) => ({ pts, tops: [] })), 'dim'),
@@ -297,6 +312,32 @@ class CoverPanel {
       h('details', shut?.open ? { open: true } : {}, h('summary', {}, '셈하는 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
       this.result,
     );
+  }
+  /** 카메라에서 말할 것(825차) */
+  private eyes(set: Covers, got: Result, p: (text: string, cls?: string, ...more: (Node | string)[]) => HTMLElement, spots: (say: string, name: string, list: readonly { pts: readonly Vec2[]; tops: readonly string[] }[], cls?: string) => HTMLElement[]): HTMLElement[] {
+    const near = (s: Sign): { pts: Vec2[]; tops: string[] } => ({ pts: s.d.hull, tops: s.d.tops });
+    const doors = (k: keyof typeof DOORS): Watched[] => set.used(got).flatMap((r) => r.doors).filter((d) => partOf(d) === k);
+    const done = !got.lacks.length;
+    const twice = set.used(got).reduce((n, r) => n + twiceOf(r), 0);
+    return [
+      ...spots('보는 쪽을 몰라 셈에 넣지 않은 기호 {0}개. 방을 누르고 그 기호의 보는 쪽을 넣으십시오.', '보는 쪽을 모르는 기호 {0}', got.blind.map(near)),
+      ...spots('아무 데도 보지 못하는 기호 {0}개. 보는 쪽이 바로 벽이거나 거리가 모자랍니다.', '보지 못하는 기호 {0}', got.stuck.map(near)),
+      ...spots('그림이 1 m보다 큰 기호 {0}개. 그림의 가운데가 카메라가 아니면 「카메라의 자리」를 삽입점으로 바꾸십시오.', '큰 기호 {0}', got.large.map(near)),
+      ...(done && twice > 0 ? [p(`${uiText('둘 넘게 보는 데')} ${m2(twice)} m\u00b2`, 'dim')] : []),
+      ...(done ? (['none', 'part'] as const).flatMap((k) => spots(`${uiText(DOORS[k])} {0}`, `${uiText(DOORS[k])} {0}`, doors(k))) : []),
+      ...(set.cfg.lines.length ? [
+        ...(done ? got.lines.map((l, i) => p(`${uiFill('고른 선 {0}', String(i + 1))}: ${this.part(l)}`, l.out || partOf(l) !== 'all' ? 'bad' : '', ' ', h('button', { type: 'button', 'aria-label': uiFill('{0} 자리로 가기', uiFill('고른 선 {0}', String(i + 1))), onclick: () => this.go(set, l.pts, l.tops) }, '가기'))) : []),
+        ...(got.gone ? [p(uiFill('고른 선 가운데 {0}개가 지워졌습니다.', String(got.gone)), 'bad')] : []),
+      ] : []),
+    ];
+  }
+  /** 「다 보임」 · 「0.35 / 0.90 m만 보임」. 둘 넘게 보면 그 길이도 */
+  private part(w: Watched): string {
+    if (w.out) return uiText('방 안에 있지 않음');
+    const k = partOf(w);
+    const long = fixed(w.long / 1000, 2);
+    const say = k === 'all' ? `${uiText('다 보임')} (${long} m)` : k === 'none' ? `${uiText('어느 카메라에도 보이지 않음')} (${long} m)` : uiFill('{0} / {1} m만 보임', fixed(w.seen / 1000, 2), long);
+    return say + (w.twice > 2 ? ` \u00b7 ${uiFill('둘 넘게 보는 길이 {0} m', fixed(w.twice / 1000, 2))}` : '');
   }
   /** 도면을 다시 읽어야 하는 값을 바꿨다 */
   private async again(cfg: Partial<Covers['cfg']>): Promise<void> {
@@ -315,13 +356,13 @@ class CoverPanel {
   private rows(set: Covers, got: Result): void {
     this.body.hidden = !got.rooms.length;
     const td = (t: string, cls = ''): HTMLElement => h('td', { translate: 'no', ...(cls ? { class: cls } : {}) }, t);
-    this.body.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ...['방', '넓이(m\u00b2)', '빠진 데(m\u00b2)', '가장 먼 점(m)'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...got.rooms.map((r) => {
+    this.body.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ...['방', '넓이(m\u00b2)', '빠진 데(m\u00b2)', got.job.how === 'see' ? '둘 넘게(m\u00b2)' : '가장 먼 점(m)'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...got.rooms.map((r) => {
       const { no, label, area } = r.room;
       const few = r.need !== null && r.signs.length < r.need;
       const say = r.off ? [uiText('보지 않음')] : [...(r.signs.length ? [`${uiText('놓인 기호')} ${r.signs.length}${r.need !== null ? ` / ${r.need}` : ''}`] : []), ...set.remarks(r, uiText)];
       return h('tr', this.sel === no ? { class: 'on' } : {},
         h('td', {}, h('button', { type: 'button', 'aria-pressed': String(this.sel === no), translate: 'no', onclick: () => this.pick(set, got, r) }, label), ...(say.length ? [h('small', { translate: 'no', ...(few ? { class: 'bad' } : {}) }, say.join(' \u00b7 '))] : [])),
-        td(fixed(area, 1)), td(r.off || got.lacks.length ? '' : r.lost === null ? '?' : m2(r.lost), r.lost ? 'bad' : ''), td(r.d === null ? '' : fixed(r.d, 2), 'bad'));
+        td(fixed(area, 1)), td(r.off || got.lacks.length ? '' : r.lost === null ? '?' : m2(r.lost), r.lost ? 'bad' : ''), got.job.how === 'see' ? td(r.sight ? m2(twiceOf(r)) : '') : td(r.d === null ? '' : fixed(r.d, 2), 'bad'));
     }))));
   }
   private pick(set: Covers, got: Result, r: RoomCover): void {
@@ -352,18 +393,76 @@ class CoverPanel {
     const diff = (a: number | null | undefined, v: number | null | undefined, places: number): string => (a === null || a === undefined || v === null || v === undefined || Math.abs(v - a) < 0.5 * 10 ** -places ? '' : ` (${uiFill('앞의 값 {0}', fixed(a, places))}, ${v > a ? '+' : '\u2212'}${fixed(Math.abs(v - a), places)})`);
     const far = (g: Gap): string => (g.over === null ? uiText(r.signs.length || got.job.how === 'walk' ? '벽이나 기둥에 가려 닿는 기호가 없음' : '닿는 기호가 없음') : `${uiText('가장 먼 점')} ${fixed(g.over / 1000 + got.signs[g.root]!.r, 2)} m (+${fixed(g.over / 1000, 2)})`);
     const gaps = r.cover?.gaps ?? [];
+    const see = got.job.how === 'see';
     this.detail.replaceChildren(
       p(`${r.room.label} \u00b7 ${fixed(r.room.area, 2)} m\u00b2${r.room.shape.inner.length ? ` \u00b7 ${uiFill('기둥 {0}개를 뺌', String(r.room.shape.inner.length))}` : ''}`), off,
       ...(got.lacks.length ? [] : [
         ...(r.state && r.state in STATES ? [p(uiText(STATES[r.state as keyof typeof STATES]), 'bad')] : r.state === 'ok' ? [p(`${uiText('모두 덮임')}${diff(was?.lost, r.lost, 2)}`)] : [p(`${uiText('빠진 데')} ${m2(r.lost!)} m\u00b2 (${fixed((100 * r.lost!) / r.room.area, 1)}%)${diff(was?.lost, r.lost, 2)}`, 'bad')]),
-        ...gaps.slice(0, PAGE).map((g, i) => p(`${i + 1}. ${m2(g.area)} m\u00b2 \u00b7 ${far(g)}`, '', ' ', h('button', { type: 'button', 'aria-label': uiFill('빠진 데 {0}로 가기', String(i + 1)), onclick: () => this.go(set, g.loops[0]!, []) }, '가기'))),
+        ...gaps.slice(0, PAGE).map((g, i) => p(`${i + 1}. ${m2(g.area)} m\u00b2${see ? '' : ` \u00b7 ${far(g)}`}`, '', ' ', h('button', { type: 'button', 'aria-label': uiFill('빠진 데 {0}로 가기', String(i + 1)), onclick: () => this.go(set, g.loops[0]!, []) }, '가기'))),
         ...(gaps.length > PAGE ? [p(uiFill('작은 빠진 데 {0}개가 더 있습니다.', String(gaps.length - PAGE)), 'dim')] : []),
+        ...(r.sight ? [p(`${uiText('둘 넘게 보는 데')} ${m2(twiceOf(r))} m\u00b2`, 'dim')] : []),
+        ...r.doors.map((d, i) => p(`${uiFill('문 · 트인 데 {0}', String(i + 1))}: ${this.part(d)}`, partOf(d) === 'all' ? '' : 'bad', ' ', h('button', { type: 'button', 'aria-label': uiFill('{0} 자리로 가기', uiFill('문 · 트인 데 {0}', String(i + 1))), onclick: () => this.go(set, d.pts, []) }, '가기'))),
         ...((t) => (t ? [p(`${uiText('가장 먼 점')} ${fixed(r.d!, 2)} m${t}`, 'dim')] : []))(diff(was?.d, r.d, 2)),
         ...((t) => (t ? [p(`${uiText('놓인 기호')} ${r.signs.length}${t}`, 'dim')] : []))(diff(was?.n, r.signs.length, 0)),
         ...(r.need !== null ? [p(uiFill('넓이로 드는 개수 {0}개, 놓인 것 {1}개', String(r.need), String(r.signs.length)), r.signs.length < r.need ? 'bad' : '')] : []),
         ...r.faults.map((f) => p(`${uiText(FAULTS[f.why])}: ${fixed(f.d, 2)} m`, 'bad', ' ', h('button', { type: 'button', 'aria-label': uiFill('{0} 자리로 가기', `${uiText(FAULTS[f.why])} ${fixed(f.d, 2)} m`), onclick: () => this.go(set, f.pts, f.tops) }, '가기'))),
       ]),
+      ...(see ? r.signs.flatMap((s, i) => this.aims(set, got, s, i)) : []),
     );
+  }
+
+  /** 기호 하나의 보는 쪽: 도면에서의 각. 고치면 그 블록만 달라진다 */
+  private aims(set: Covers, got: Result, s: Sign, i: number): HTMLElement[] {
+    const { see } = got.job;
+    const fixedBy = see.turned.some((t) => t.k === s.d.key);
+    const name = `${s.kind.name} ${i + 1}`;
+    const input = this.number(s.dir === null ? null : Math.round(degOf(s.dir) * 100) / 100, [-360, 360], (v) => this.see({ turned: aim(see, s.d, v) }), '\u00b0');
+    return [
+      h('div', { class: 'rq-row' }, this.field(own(uiFill('{0}의 보는 쪽(°)', name)), input), h('button', { type: 'button', class: 'btn', 'aria-label': uiFill('{0} 자리로 가기', name), onclick: () => this.go(set, s.d.hull, s.d.tops) }, '가기'), ...(fixedBy ? [this.button('그림의 쪽으로 되돌리기', () => this.see({ turned: aim(see, s.d, null) }))] : [])),
+      ...(got.lacks.length ? [] : [h('p', { class: s.dir === null ? 'bad' : 'dim' }, own(s.dir === null ? uiText('보는 쪽을 모릅니다. 블록 안에서 돌린 그림이거나 돌려도 같은 모양입니다.') : `${uiText('보는 넓이')} ${m2(s.sees)} m\u00b2${fixedBy ? ` \u00b7 ${uiText('사람이 정한 쪽')}` : ''}`))]),
+    ];
+  }
+  /** 카메라의 값을 바꾼다 */
+  private see(to: Partial<See>): void {
+    if (this.set) this.to({ see: { ...this.set.job.see, ...to } });
+  }
+  /** 카메라의 값 칸들. kind면 그 종류만의 값이고, 비우면 함께 쓰는 값이다 */
+  private eyeFields(job: Job, kind: string | null): HTMLElement[] {
+    const { see } = job;
+    const set = kind === null ? see : (see.kinds[kind] ?? {});
+    const put = (k: keyof EyeSet, v: number | null): void => {
+      if (kind === null) return this.see({ [k]: v });
+      const { [k]: _, ...rest } = see.kinds[kind] ?? {};
+      this.see({ kinds: { ...see.kinds, [kind]: v === null ? rest : { ...rest, [k]: v } } });
+    };
+    const one = (k: keyof EyeSet, label: string): HTMLElement => this.field(label, this.number(set[k] ?? null, EYE[k], (v) => put(k, v), kind !== null && see[k] !== null ? String(see[k]) : ''));
+    return [
+      one('face', '그림에서 보는 쪽(\u00b0)'), one('fov', '가로로 보는 각(\u00b0)'),
+      ...(see.by === 'near' ? [one('near', '바로 밑의 못 보는 거리(m)')] : [one('up', '다는 높이(m)'), one('low', '보려는 높이(m)'), one('down', '가운데가 내려다보는 각(\u00b0)'), one('tall', '세로로 보는 각(\u00b0)')]),
+      one('px', '가로 화소(px)'),
+    ];
+  }
+  /** 값에서 나온 거리들: 정면에서 보이는 데의 처음과 끝, 거리마다 1 m에 드는 화소 */
+  private spans(set: Covers, got: Result): HTMLElement[] {
+    const { job } = got;
+    if (got.lacks.some((l) => l !== 'kind' && l !== 'mm' && l !== 'face')) return [];
+    const kinds = set.kinds.filter((k) => k.key in job.kinds);
+    const list = kinds.length ? kinds.map((k) => ({ key: k.key, name: k.name, r: job.kinds[k.key] ?? job.r! })) : [];
+    const seen = new Set<string>();
+    return list.flatMap(({ key, name, r }) => {
+      const v = eyeSet(job.see, key);
+      const eye = eyeOf(job.see, key, { x: 0, y: 0 }, 0, r);
+      const { from, to, cut } = spanOf(eye);
+      const at = [2, 5, 10, 15, 20, 30, 50, 100].filter((d) => d < r).slice(-4).concat(r);
+      const px = v.px === null ? [] : at.flatMap((d) => ((n) => (n === null ? [] : [`${d} m ${fixed(n, n < 10 ? 1 : 0)}`]))(pixelsAt(v.px!, eye.fov, d)));
+      const say = [
+        ...(eye.tilt ? [to > from ? uiFill('정면에서 {0} m부터 {1} m까지 보입니다.', fixed(Math.max(0, from) / 1000, 2), fixed(to / 1000, 2)) : uiText('이 높이와 각으로는 보이는 데가 없습니다.'), ...(cut !== null && to === cut ? [uiText('먼 쪽은 화면의 위 끝이 그 높이에 닿는 데에서 끝납니다.')] : [])] : []),
+        ...(px.length ? [uiFill('카메라의 정면에서 1 m에 드는 가로 화소: {0}', px.join(' \u00b7 '))] : v.px !== null ? [uiText('180\u00b0부터는 1 m에 드는 화소를 셈하지 않습니다.')] : []),
+      ].join(' ');
+      if (!say || seen.has(say)) return [];
+      seen.add(say);
+      return [h('p', { class: 'dim' }, own(list.length > 1 ? `${name}: ${say}` : say))];
+    });
   }
 
   private boxes(set: Covers, got: Result): void {
@@ -378,18 +477,28 @@ class CoverPanel {
     const gone = Object.keys(job.kinds).filter((k) => !set.kinds.some((x) => x.key === k));
     const rest = set.kinds.filter((k) => !uses(k.key));
     const walk = job.how === 'walk';
+    const see = job.how === 'see';
     const pairs = (key: 'wall' | 'gap', i: 0 | 1): HTMLInputElement => this.number(job[key][i], RANGE[key], (v) => this.to({ [key]: i ? [job[key][0], v] : [v, job[key][1]] }));
     const seen = got.rooms.filter((r) => !r.off).length;
     this.forms.replaceChildren(
       box('how', true, '덮는 법',
         ...(cfg.jobs.length > 1 ? [this.field('이름', name)] : []),
         this.field('거리를 재는 법', this.select(Object.entries(HOWS), job.how, (v) => this.to({ how: v as How }))),
-        this.field(walk ? '걸어가는 거리(m)' : '반경(m)', this.number(job.r, RANGE.r, (r) => this.to({ r }))),
-        ...(job.how === 'line' ? [this.check('문 없이 트인 데를 지나 옆방까지 보기', job.open, (v) => this.to({ open: v }))] : []),
+        this.field(walk ? '걸어가는 거리(m)' : see ? '가장 먼 거리(m)' : '반경(m)', this.number(job.r, RANGE.r, (r) => this.to({ r }))),
+        ...(see ? [
+          this.field('바로 밑의 못 보는 데', this.select([['near', '거리를 넣음'], ['tilt', '높이와 각에서 셈함']], job.see.by, (v) => this.see({ by: v as See['by'] }))),
+          ...this.eyeFields(job, null),
+          this.field('카메라의 자리', this.select([['middle', '그림의 가운데'], ['base', '블록의 삽입점']], job.see.from, (v) => this.see({ from: v as See['from'] }))),
+          ...this.spans(set, got),
+          h('p', { class: 'dim' }, '그림에서 보는 쪽은 블록을 돌리지 않았을 때 그림이 가리키는 쪽입니다. 오른쪽이 0\u00b0, 위가 90\u00b0, 왼쪽이 180\u00b0, 아래가 270\u00b0입니다. 화면의 화살표로 맞는지 보십시오.'),
+          ...(this.app.viewOnly ? [] : [h('div', { class: 'rq-row' }, this.button('보이는지 볼 선 고르기', () => this.run('LINE')), ...(cfg.lines.length ? [this.button('고른 선 버리기', () => (set.set({ lines: [] }), this.changed()))] : []))]),
+        ] : []),
+        ...(job.how === 'line' || see ? [this.check('문 없이 트인 데를 지나 옆방까지 보기', job.open, (v) => this.to({ open: v }))] : []),
         h('p', { class: 'dim' }, '덮는 거리는 넣은 것만 씁니다. 앱이 정하지 않으며, 어느 기준에 맞는지도 말하지 않습니다.')),
       box('kinds', true, '덮는 기호',
         ...(this.app.viewOnly ? [] : [h('div', { class: 'rq-row' }, this.button('도면에서 기호 고르기', () => this.run('SYM')))]),
         ...on.map((k) => h('div', { class: 'rq-line' }, ((c) => c.firstElementChild!)(this.check(own(`${k.name} \u00d7 ${k.n}`), true, () => void this.turn(set, k.key, false))), ((i) => (i.setAttribute('aria-label', uiFill('{0}만의 거리(m)', k.name)), i))(this.number(job.kinds[k.key] ?? null, RANGE.r, (r) => this.to({ kinds: { ...job.kinds, [k.key]: r } }), job.r === null ? 'm' : `${job.r} m`)))),
+        ...(see && on.length > 1 ? on.map((k) => h('details', { 'data-box': `eye ${k.key}`, ...((open.get(`eye ${k.key}`) ?? false) ? { open: true } : {}) }, h('summary', {}, own(uiFill('{0}만의 카메라 값', k.name))), ...this.eyeFields(job, k.key))) : []),
         ...(gone.length ? [h('p', { class: 'bad' }, own(uiFill('이 도면에 없는 기호: {0}', gone.map((k) => k.slice(2)).join(', '))))] : []),
         ...(rest.length ? [h('details', { 'data-box': 'rest', ...((open.get('rest') ?? !on.length) ? { open: true } : {}) }, h('summary', {}, own(uiFill('고르지 않은 블록과 기호 {0}가지', String(rest.length)))), ...rest.map((k) => this.check(own(`${k.name} \u00d7 ${k.n}`), false, () => void this.turn(set, k.key, true))))] : []),
         h('p', { class: 'dim' }, '종류마다 거리가 다르면 옆 칸에 넣으십시오. 블록이 아니라 선으로 그린 기호는 「기호 세기」에서 하나를 두르면 여기에 나옵니다.')),
@@ -448,6 +557,12 @@ class CoverPanel {
         g.beginPath();
         for (const q of [ring, ...inner, ...gaps]) path(q);
         g.fill('evenodd');
+        // 둘 넘게 보는 데는 한 번 더 칠해 짙게
+        if (x.sight?.twice.length) {
+          g.beginPath();
+          for (const c of x.sight.twice) for (const q of c.loops) path(q);
+          g.fill('evenodd');
+        }
         [g.fillStyle, g.strokeStyle, g.lineWidth] = [lost!, red!, 1.2];
         g.beginPath();
         for (const q of gaps) path(q);
@@ -464,6 +579,33 @@ class CoverPanel {
     g.beginPath();
     for (const s of got.signs) path(s.d.hull);
     g.stroke();
+    if (got.job.how === 'see') {
+      // 보는 쪽의 화살표. 모르면 물음표
+      g.beginPath();
+      for (const s of got.signs) {
+        if (s.dir === null) continue;
+        const [c, u] = [at(s.at), at({ x: s.at.x + 1000 * Math.cos(s.dir), y: s.at.y + 1000 * Math.sin(s.dir) })];
+        const [dx, dy] = ((l) => [(u.x - c.x) / l, (u.y - c.y) / l])(Math.hypot(u.x - c.x, u.y - c.y) || 1);
+        const tip = { x: c.x + 30 * dx!, y: c.y + 30 * dy! };
+        g.moveTo(c.x, c.y);
+        g.lineTo(tip.x, tip.y);
+        for (const k of [1, -1]) {
+          g.moveTo(tip.x, tip.y);
+          g.lineTo(tip.x - 9 * dx! - 5 * k * dy!, tip.y - 9 * dy! + 5 * k * dx!);
+        }
+      }
+      g.stroke();
+      // 보이지 않는 문과 선은 붉게, 다 보이는 것은 초록으로
+      const ok = dark ? '#57d38c' : '#11703a';
+      for (const w of [...set.used(got).flatMap((x) => x.doors), ...got.lines]) {
+        [g.strokeStyle, g.lineWidth] = [!w.out && partOf(w) === 'all' ? ok : red!, 3];
+        g.beginPath();
+        path(w.pts, w.tops.length === 0);
+        g.stroke();
+      }
+      [g.font, g.textAlign, g.textBaseline, g.fillStyle, g.strokeStyle, g.lineWidth] = [canvasUiFont(15), 'center', 'middle', red!, halo!, 3];
+      for (const s of got.blind) ((c) => (g.strokeText('?', c.x, c.y - 16), g.fillText('?', c.x, c.y - 16)))(at(s.at));
+    }
     // 방에 들지 않은 기호
     [g.strokeStyle, g.lineWidth] = [red!, 2.5];
     for (const s of got.outside) {
@@ -508,5 +650,7 @@ const HOW = [
   '걸어가는 거리는 벽과 기둥의 귀를 돌아 문과 트인 데로 가는 가장 짧은 길입니다. 창과, 문인지 창인지 모르는 자리로는 지나지 않습니다. 벽에 걸친 기호는 방 안쪽의 벽 앞에 선 것으로 보고 그만큼을 더합니다.',
   '걸어서 닿는 기호가 없을 때, 문을 찾지 못했거나 읽지 못한 데로 나가는 자리가 있으면 빠진 것이 아니라 모르는 것으로 말합니다.',
   '거리는 기호의 그림의 가운데에서 평면으로 잽니다. 천장의 보와 높이, 가구가 막는 것은 보지 않습니다.',
-  '둥근 데의 둘레는 0.5 mm까지 안쪽인 꺾은선으로 보이고 넣으며, 넓이는 둥근 대로 셈합니다. 거리를 1 mm보다 적게 넘는 데는 세지 않습니다. 굽은 벽은 꺾은선으로 읽어 먼 점이 1 cm쯤 가깝게 나올 수 있습니다.',
+  '둥근 데의 둘레는 0.5 mm까지 안쪽인 꺾은선으로 보이고 넣으며, 넓이는 둥근 대로 셈합니다. 거리를 1 mm보다 적게 넘는 데는 세지 않습니다. 굽은 벽은 가운데가 1 mm까지 안쪽인 꺾은선으로 읽습니다.',
+  '카메라에 보이는 데는 벽과 기둥이 바닥부터 천장까지 막는 것으로 봅니다. 문은 닫힌 것으로, 창 너머는 보이지 않는 것으로 봅니다. 벽에 걸친 카메라는 방 안쪽의 벽 앞에서 봅니다. 가구와 사람이 가리는 것, 얼굴이나 글을 알아볼 수 있는지는 말하지 않습니다.',
+  '높이와 내려다보는 각에서 셈하면 화면의 네 변이 보려는 높이에 닿는 사다리꼴 안만 보이는 것으로 봅니다. 이때 가장 먼 거리는 카메라에서 곧게 잰 것입니다. 렌즈가 둥글게 휘는 것은 보지 않습니다.',
 ];

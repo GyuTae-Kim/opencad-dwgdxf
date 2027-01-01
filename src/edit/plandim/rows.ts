@@ -77,8 +77,8 @@ interface Span {
 function skyline(edges: readonly Edge[]): Span[] {
   const list = edges.flatMap(({ a, b, gap, bad }) => {
     const [p, q] = a.x <= b.x ? [a, b] : [b, a];
-    // 거의 세운 변은 옆면이다: 1 ~ 2 mm 어긋나게 그린 것까지
-    return q.x - p.x > (Math.abs(q.y - p.y) > q.x - p.x ? SLIP : 0.5) ? [{ p, q, gap, bad, slope: (q.y - p.y) / (q.x - p.x) }] : [];
+    // 거의 세운 변은 옆면이다: 1 ~ 2 mm 어긋나게 그린 것까지. 잘게 편 굽은 벽의 세운 토막은 옆면이 아니다(825차)
+    return q.x - p.x > (bad ? 0 : Math.abs(q.y - p.y) > q.x - p.x ? SLIP : 0.5) ? [{ p, q, gap, bad, slope: (q.y - p.y) / (q.x - p.x) }] : [];
   });
   if (!list.length) return [];
   list.sort((m, n) => m.p.x - n.p.x);
@@ -102,7 +102,9 @@ function skyline(edges: readonly Edge[]): Span[] {
     if (!low) continue;
     const at = (x: number): number => low!.p.y + low!.slope * (x - low!.p.x);
     const was = out.at(-1);
-    if (was && l - was.x1 < 0.5 && was.gap === low.gap && was.bad === low.bad && Math.abs(was.y1 - at(l)) <= SLIP && (Math.abs(was.slope - low.slope) < 0.002 || (rise(low) <= SLIP && was.rise <= SLIP))) [was.x1, was.y1, was.rise] = [r, at(r), Math.max(was.rise, rise(low))];
+    // 재지 않는 굽은 벽은 토막의 기울기가 달라도 이어진 하나다: 토막마다 나누면 좁은 것이 버려진 틈을 잰다(825차)
+    if (was?.bad && low.bad && was.gap === low.gap && l - was.x1 < SLIP) [was.x1, was.y1, was.rise] = [r, at(r), Math.max(was.rise, rise(low))];
+    else if (was && l - was.x1 < 0.5 && was.gap === low.gap && was.bad === low.bad && Math.abs(was.y1 - at(l)) <= SLIP && (Math.abs(was.slope - low.slope) < 0.002 || (rise(low) <= SLIP && was.rise <= SLIP))) [was.x1, was.y1, was.rise] = [r, at(r), Math.max(was.rise, rise(low))];
     else out.push({ x0: l, x1: r, y0: at(l), y1: at(r), gap: low.gap, bad: low.bad, slope: low.slope, rise: rise(low) });
   }
   return out;

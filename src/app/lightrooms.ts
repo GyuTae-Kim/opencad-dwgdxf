@@ -9,7 +9,7 @@
 import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { relate } from '../edit/basis/relate';
 import { chainsOf } from '../edit/express/exoffset';
-import { flattenPiece, pieceAt } from '../edit/geom/curve';
+import { type Piece, flattenPiece, pieceAt, pieceSize } from '../edit/geom/curve';
 import { entityPath } from '../edit/geom/path';
 import { isWallName } from '../edit/hatch/doorways';
 import { type Shape, areaOf, boxOf, inRing, inside, leanOf, offRing, sizeOf } from '../edit/light/calc';
@@ -63,9 +63,14 @@ export interface Way {
   at: Vec2;
   /** 닿는 방들의 차례 */
   rooms: number[];
+  /** 방의 둘레에 놓인 줄: 방은 a에서 b로 가는 왼쪽에 있다(825차). 굽은 벽이면 여럿이다 */
+  sides: { room: number; a: Vec2; b: Vec2 }[];
 }
 /** isles = 방 면적표가 뺀 안쪽 도형들: 기둥인지 모른다 */
 type Raw = { ring: Vec2[]; inner: Vec2[][]; name?: string; isles?: Vec2[][] };
+
+/** 조각들을 꺾은선으로(825차): 가운데가 1 mm, 반지름의 1/5000보다 들지 않게 꺾어 굽은 방의 넓이가 0.03 % 안이다. 벽에서 읽은 방과 같은 잘기(edit/plandim/rounds.ts의 finer). end = 끝점까지 */
+export const bentTo = (pieces: readonly Piece[], k: number, end = false): Vec2[] => pieces.flatMap((q, i) => flattenPiece(q, Math.min(1 / k, 2e-4 * pieceSize(q))).slice(0, end && i === pieces.length - 1 ? undefined : -1).map(({ x, y }) => ({ x, y })));
 
 /** 이룬 객체들을 닫힌 둘레들로. 끝이 1 mm 안에서 이어진 선과 호도 한 둘레다. 다른 둘레 안의 것은 기둥이나 벽이다 */
 function picked(st: DocState, handles: readonly string[], k: number, bad: RoomsRead['bad']): Raw[] {
@@ -79,7 +84,7 @@ function picked(st: DocState, handles: readonly string[], k: number, bad: RoomsR
     if (e.type === 'CIRCLE') return [evenRound({ x: e.center.x, y: e.center.y }, e.radius, Math.max(48, Math.ceil(Math.PI / Math.acos(1 - Math.min(0.5, 2 / (e.radius * k))))))];
     const p = entityPath(e)!;
     const [a, b] = [pieceAt(p.pieces[0]!, 0), pieceAt(p.pieces.at(-1)!, 1)];
-    const ring = p.pieces.flatMap((q) => flattenPiece(q, 2 / k).slice(0, -1).map(({ x, y }) => ({ x, y })));
+    const ring = bentTo(p.pieces, k);
     if ((p.closed || Math.hypot(a.x - b.x, a.y - b.y) * k <= 1.001) && ring.length > 2) return [ring];
     miss('open');
     return [];
@@ -108,7 +113,7 @@ export function roomsFor(app: App, st: DocState, ink: Ink, picks: readonly (read
   if (!q.load()) return null;
   const { read: got } = q;
   const plan: Raw[] = (got?.rooms ?? []).map((r) => ({ ring: r.rim.map((e) => toDrawing(got!.frame, e.a)), inner: r.inner.map((x) => x.map((p) => toDrawing(got!.frame, p))) }));
-  const list: Raw[] = from === 'pick' ? picked(st, [...new Set(picks.flat())], k, bad) : from === 'list' ? l!.rooms.flatMap((r) => (r.state === 'ok' && r.rings[0] ? [{ ring: [...r.rings[0]], inner: [], name: r.name, isles: r.rings.slice(1).map((x) => [...x]) }] : [])) : plan;
+  const list: Raw[] = from === 'pick' ? picked(st, [...new Set(picks.flat())], k, bad) : from === 'list' ? l!.rooms.flatMap((r) => (r.state === 'ok' && r.rings[0] ? [{ ring: r.loops[0]?.length ? bentTo(r.loops[0], k) : [...r.rings[0]], inner: [], name: r.name, isles: r.rings.slice(1).map((x) => [...x]) }] : [])) : plan;
   // --- 방 안에 선 것 -------------------------------------------------------------------------
   // 이름이 벽도 아니고 고른 것도 아니면 짐작한 벽이다: 벽에서 읽은 방이 아니면 그것은 믿지 않는다
   const walls = new Set(q.layers.filter((x) => x.wall).map((x) => x.key));
@@ -155,6 +160,7 @@ function waysIn(got: WallRead, rings: readonly (readonly Vec2[])[], out: readonl
   const homes = (p: Vec2): number[] => rings.flatMap((r, i) => ((b) => (p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3] && inRing(r, p) ? [i] : []))(boxes[i]!));
   return [...sides].map(([hole, list]) => {
     const rooms = new Set<number>();
+    const faces: Way['sides'] = [];
     // 방은 변의 왼쪽에 있다
     const pts = list.flatMap(([p, q]) => {
       const [a, b] = [to(toDrawing(got.frame, p)), to(toDrawing(got.frame, q))];
@@ -163,13 +169,13 @@ function waysIn(got: WallRead, rings: readonly (readonly Vec2[])[], out: readonl
       for (const d of out) {
         const near = homes(at(mid(a, b), d + 3));
         if (!near.length) continue;
-        for (const i of near) rooms.add(i);
+        for (const i of near) (rooms.add(i), faces.push({ room: i, a: at(a, d), b: at(b, d) }));
         return [at(a, d), at(b, d)];
       }
       return [a, b];
     });
     const quad = hullOf(pts);
-    return { kind: hole.kind, lent: !!hole.lent, quad: quad.length > 2 && areaOf(quad) > 1000 ? quad : pts.slice(0, 2), at: to(hole.at), rooms: [...rooms] };
+    return { kind: hole.kind, lent: !!hole.lent, quad: quad.length > 2 && areaOf(quad) > 1000 ? quad : pts.slice(0, 2), at: to(hole.at), rooms: [...rooms], sides: faces };
   });
 }
 

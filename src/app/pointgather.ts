@@ -8,6 +8,7 @@ import { polyVertices } from '../core/polyverts';
 import type { CadDocument, Entity, LwPolylineEntity, PolylineEntity } from '../core/model';
 import { tableKey } from '../core/model';
 import { definitionName } from '../edit/dynblock';
+import { turnedInside } from '../edit/dynblock/turned';
 import { cellsOf, placeOf } from '../edit/nested';
 import { xclipShows } from '../edit/xclip';
 import { type Mat, apply, applyDir, identity, withOcs } from '../geom/matrix';
@@ -34,6 +35,8 @@ export interface Found {
   of: number;
   /** 블록이면 그 안의 x축과 y축의 1이 도면에서 가는 데(823차) */
   axes?: [{ x: number; y: number }, { x: number; y: number }];
+  /** 동적 블록의 그림이 블록 안에서 돌거나 뒤집혔다: axes가 그림의 방향을 말하지 않는다(825차) */
+  turned?: true;
 }
 export interface GatherOpt {
   kinds: ReadonlySet<PointKind>;
@@ -90,9 +93,10 @@ export function gather(st: GatherIn, picker: GatherFrom, tops: readonly Entity[]
     const def = doc.blocks.get(tableKey(e.block));
     const name = definitionName(doc, e) || e.block;
     const at = withOcs(m, e.extrusion);
+    const turned = (def && kinds.has('block') && turnedInside(doc, e)) || undefined;
     for (const c of cellsOf(e)) {
       const tag = c.i || c.j ? `@${c.i},${c.j}` : '';
-      push(apply(at, c.e.insert.x, c.e.insert.y, c.e.insert.z), 'block', c.i * 65536 + c.j, name, def && kinds.has('block') ? { axes: ((to) => [applyDir(to, 1, 0, 0), applyDir(to, 0, 1, 0)])(placeOf(c.e, def, m)) } : {});
+      push(apply(at, c.e.insert.x, c.e.insert.y, c.e.insert.z), 'block', c.i * 65536 + c.j, name, def && kinds.has('block') ? { axes: ((to) => [applyDir(to, 1, 0, 0), applyDir(to, 0, 1, 0)])(placeOf(c.e, def, m)), ...(turned ? { turned } : {}) } : {});
       if (!inner || !def || depth >= DEEP || def.flags & 12) continue;
       const clip = xclipShows(doc, c.e, m);
       const to = placeOf(c.e, def, m);

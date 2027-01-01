@@ -253,7 +253,10 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
   // 기둥의 변은 보의 변이 아니다: 축선과 짝지으면 보의 폭이 된다
   const posted = new Set(posts.flatMap((p) => p.ring.on));
   const loose = new Grid<number>(2000);
-  lines.forEach((l, i) => !(l.on && posted.has(l.on)) && loose.put(i, l.a, l.b));
+  const isPost = (l: Line): boolean => !!l.on && posted.has(l.on);
+  // 줄기초의 변이 끝난 귀에서 곧게 이어진 독립기초의 변은 줄기초의 변이기도 하다(825차): 맞닿은 옆은 한 번만 긋는다
+  const shares = (l: Line): boolean => [[l.a, l.b], [l.b, l.a]].some(([p, q]) => [...grid.near(p!, p!)].some((i) => ((o) => !isPost(o) && far(o.a, o.b) > 100 && ([[o.a, o.b], [o.b, o.a]] as const).some(([x, y]) => far(x, p!) <= TOUCH && ((u, v) => dot(u, v) < 0 && Math.abs(cross(u, v)) < 0.002)(unit(sub(q!, p!)), unit(sub(y, x)))))(lines[i]!)));
+  lines.forEach((l, i) => (!isPost(l) || (foot && far(l.a, l.b) > 100 && shares(l))) && loose.put(i, l.a, l.b));
   const strips: Strip[] = [];
   for (const { sign, kind, size } of signs) {
     if (kind !== 'beam') continue;
@@ -271,11 +274,11 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
     }
   }
   const used = new Set<number>();
-  for (const s of strips) follow(s, lines, grid).forEach((i) => used.add(i));
+  for (const s of strips) follow(s, lines, grid, posted).forEach((i) => used.add(i));
   // 부호가 없는 보: 말없이 빠뜨리지 않으려고, 보의 도면층에 남은 선에서 일람표의 폭으로 놓인 두 줄을 찾는다. 이름이 빈 부호로 함께 읽고 세지는 않는다
   const own = new Set(strips.flatMap((s) => [...s.layers]));
   lines.forEach((l, i) => {
-    if (used.has(i) || !own.has(l.layer) || (l.on && posted.has(l.on)) || far(l.a, l.b) < 800) return;
+    if (used.has(i) || !own.has(l.layer) || isPost(l) || far(l.a, l.b) < 800) return;
     const [m, u] = [mid(l.a, l.b), unit(sub(l.b, l.a))];
     for (const b of widths)
       for (const way of [1, -1]) {
@@ -283,7 +286,7 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
         const got = pairAt(p, { id: -1, name: '', c: p, h: 0, ring: [], dir: 0, tips: [p], size: null }, b, lines, loose);
         if (typeof got === 'string' || used.has(i)) continue;
         const s: Strip = { ...got, signs: [{ id: -1, name: '', d: 0, s: 0 }] };
-        const mine = follow(s, lines, grid);
+        const mine = follow(s, lines, grid, posted);
         // 이미 읽은 보의 선이 더 많으면 새 보가 아니다. 한둘은 몇 mm 비켜 한 줄에 놓인 이웃 칸의 것이다
         if (2 * [...mine].filter((k) => used.has(k)).length > mine.size || !s.runs[0].length || !s.runs[1].length) continue;
         mine.forEach((k) => used.add(k));
@@ -647,9 +650,12 @@ function pairAt(p: Vec2, sign: Sign, b: number, lines: readonly Line[], grid: Gr
   if (two && two.miss === one.miss && two.askew === one.askew && (one.gap === 0 ? two.gap === 0 : two.gap < 1.5 * one.gap + 0.3 * sign.h)) return 'many';
   return { o: at(p, one.u, 0, (one.lo + one.hi) / 2), u: one.u, b: one.hi - one.lo, runs: [[], []], both: [], layers: new Set(), on: new Set() };
 }
-/** 보의 두 변을 따라 놓인 토막들을 모은다 */
-function follow(a: Strip, lines: readonly Line[], grid: Grid<number>): Set<number> {
+/** 보의 두 변을 따라 놓인 토막들을 모은다. posted = 기둥의 선 */
+function follow(a: Strip, lines: readonly Line[], grid: Grid<number>, posted: ReadonlySet<string>): Set<number> {
   const seen = new Set<number>();
+  /** 기둥의 변이 아닌 것들만 */
+  const own: Runs = [];
+  let flush = false;
   const queue = [0];
   const step = 4000;
   // 이어진 데까지만 따라간다: 두 쪽으로 넉 미터씩
@@ -669,14 +675,50 @@ function follow(a: Strip, lines: readonly Line[], grid: Grid<number>): Set<numbe
       hit = true;
       if (seen.has(i)) continue;
       seen.add(i);
-      a.runs[side as 0 | 1].push([dot(a.u, sub(l.a, a.o)), dot(a.u, sub(l.b, a.o))].sort((x, y) => x - y) as [number, number]);
+      const r = [dot(a.u, sub(l.a, a.o)), dot(a.u, sub(l.b, a.o))].sort((x, y) => x - y) as [number, number];
+      a.runs[side as 0 | 1].push(r);
+      if (l.on && posted.has(l.on)) flush = true;
+      else own.push([...r]);
       a.layers.add(l.layer);
       if (l.on) a.on.add(l.on);
     }
     if (hit) queue.push(k - 1, k + 1);
   }
   a.runs = [joined(a.runs[0]), joined(a.runs[1])];
+  if (flush && own.length) trimTails(a, own, lines, grid);
   return seen;
+}
+/**
+ * 곁의 기둥(독립기초)의 옆이 보(줄기초)의 변과 꼭 한 줄이면(825차), 그 변이 보의 끝을 지나 기둥의 귀까지 이어져 보인다. 제 선이 끝난 데에서 바깥으로 나아가,
+ * 기둥의 변에서 시작해 폭을 가로지른 선(보의 끝이나 ㄱ자로 꺾인 바깥 면)이 있으면 거기까지, 없고 기둥이 한쪽에만 있으면 제 선까지다
+ */
+function trimTails(a: Strip, own: Runs, lines: readonly Line[], grid: Grid<number>): void {
+  const half = a.b / 2;
+  const cut: Runs = [];
+  for (const [x, y] of joined([...a.runs[0], ...a.runs[1]].map(([p, q]): [number, number] => [p, q]))) {
+    const mine = own.filter(([p, q]) => q > x && p < y);
+    if (!mine.length) continue;
+    const [lo, hi] = mine.reduce(([p, q], r) => [Math.min(p, r[0]), Math.max(q, r[1])], [Infinity, -Infinity]);
+    for (const [from, to, way] of [[lo, x, -1], [hi, y, 1]] as const) {
+      if ((to - from) * way <= TOUCH) continue;
+      const on = ([0, 1] as const).map((k) => has(a.runs[k], Math.min(from, to) + TOUCH, Math.max(from, to) - TOUCH));
+      let end: number | null = null;
+      const [p, q] = [at(a.o, a.u, from), at(a.o, a.u, to)];
+      for (const i of grid.near(p, q)) {
+        const l = lines[i]!;
+        const v = sub(l.b, l.a);
+        if (Math.abs(cross(unit(v), a.u)) < 0.17) continue;
+        const ts = [cross(a.u, sub(l.a, a.o)), cross(a.u, sub(l.b, a.o))].sort((m, n) => m - n) as [number, number];
+        if (ts[0] > TOUCH - half || ts[1] < half - TOUCH || !((on[0] && ts[0] > -half - TOUCH) || (on[1] && ts[1] < half + TOUCH))) continue;
+        const s = dot(a.u, sub(l.a, a.o)) + (dot(a.u, v) * -cross(a.u, sub(l.a, a.o))) / cross(a.u, v);
+        if ((s - from) * way > -TOUCH && (to - s) * way > -TOUCH && (end === null || (end - s) * way > 0)) end = s;
+      }
+      if (end === null && on[0] && on[1]) continue;
+      end ??= from;
+      if ((to - end) * way > TOUCH) cut.push(way > 0 ? [end, to + 1] : [to - 1, end]);
+    }
+  }
+  if (cut.length) a.runs = a.runs.map((l) => l.flatMap((r) => without(r, joined(cut, 0)))) as Strip['runs'];
 }
 /** 가운데 줄이 꼴을 지나는 구간. 가운데 줄은 비켜 가고 폭만 걸치면 걸친 데의 구간 */
 function axisIn(a: Strip, ring: readonly Vec2[]): [number, number] | null {

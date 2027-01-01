@@ -37,6 +37,17 @@ it('부호의 꼴과 그린 법, 표의 꼴이 달라도 평면에서 센 수가
   expect(ways.flatMap(([shape, how, table]) => crossed([plan('평면', 'A-101', '1층 평면도', TAGS, { shape, how }), schedule(ROWS, table)]).said)).toEqual([]);
 });
 
+it('조금 돌려 그린 평면이 한 장에 있어도 표는 제 방향에서 한 번만 읽는다(825차)', () => {
+  const read = [0.004, 0.01, 0.02, 0.035].map((turn) => {
+    // 일람표의 D1은 4개인데 평면에는 3개다
+    const d = schedule([['D1', '900x2100', '2', '2', '4', ''], ['D2', '800x2100', '1', '1', '2', ''], ['W1', '1500x1200', '1', '0', '1', '']], 'object', ['부호', '규격', '1층', '2층', '합계', '비고']);
+    d.at = { x: 900, y: 0, s: 1, turn };
+    d.text('비고', 0, 0, { h: 2.5 });
+    return [readFacts(d.doc).cross.tables.length, crossed([plan('평면', 'A-101', '1층 평면도', TAGS), d]).said];
+  });
+  expect(read).toEqual(Array(4).fill([1, ['표 | D1: 일람표 4개, 평면 3개(A-101 3)']]));
+});
+
 it('개수가 다른 줄, 평면에 없는 줄, 일람표에 없는 부호를 두 값과 함께 말하고, 층마다의 평면을 더한다', () => {
   const docs = [plan('1층', 'A-101', '1층 평면도', ['D1', 'D2', 'W1', 'D4']), plan('기준층', 'A-102', '2~3층 평면도', ['D1', 'WD1']), plan('천장', 'A-201', '1층 천장 평면도', TAGS), schedule([...ROWS, ['D3', '', '2'], ['W2', '', '별도'], ['합계', '', '8']])];
   const { set, said, notes } = crossed(docs);
