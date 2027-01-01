@@ -32,6 +32,7 @@ import { finishesIn, roomQty } from './roomstuff-ui';
 import { toM, toM2 } from './rooms';
 import { itemOf, knownRuns, runsOf } from './runqty';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { knownPave, paveFor } from './pave';
 import { LINES, knownRoof, roofOf } from './roof';
 import { slabOf } from './slab';
 import { familyOf } from '../edit/slab/words';
@@ -43,9 +44,9 @@ import { knownWalls, wallsOf } from './wallqty';
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -196,6 +197,32 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
         spot: (row) => ({ handles: [], pts: (row === 'area' || r.cfg.stuff.some((x) => x.id === row) ? r.roofs.flatMap((f) => f.loops[0]!) : r.read.runs.filter((x) => x.name === row).flatMap((x) => x.pts)).map(r.back) }),
       });
   }
+  // --- 포장과 경계석 ------------------------------------------------------------------------
+  if (knownPave(st)) {
+    const q = paveFor(app, st);
+    const sums = q.sums().filter((s) => s.kind.role === 'pave');
+    const site = { trade: 'site' as const, named: true };
+    const takes: Part['takes'] = [
+      // 장수로 시키는 자재는 장수로만: 넓이와 함께 올리면 두 번 산다
+      ...sums.flatMap((s): Part['takes'] => {
+        const { kind } = s;
+        const own = { ...site, row: kind.id, label: q.nameOf(kind.id, uiText), name: q.nameOf(kind.id, uiText), least: s.least };
+        const sized = kind.w !== null || kind.h !== null;
+        return [
+          sized ? { ...own, spec: `${kind.w ?? '?'}\u00d7${kind.h ?? '?'}`, unit: '장', qty: s.count, ...(kind.waste ? { had: kind.waste } : {}) } : { ...own, spec: '', unit: 'm²', qty: s.area },
+          ...s.beds.map((b, i): Part['takes'][number] => ({ ...own, label: `${own.name} \u00b7 ${b.name || uiFill('켜 {0}', String(i + 1))}`, name: b.name || uiFill('켜 {0}', String(i + 1)), spec: uiText('다지기 전'), unit: 'm³', qty: b.volume })),
+        ];
+      }),
+      ...q.kerbSums().flatMap(({ kerb, sum, stones }): Part['takes'] => {
+        const own = { ...site, row: kerb.id, label: q.kerbName(kerb, uiText), name: q.kerbName(kerb, uiText), least: q.shortKerb };
+        if (!stones) return [{ ...own, spec: '', unit: 'm', qty: sum.blind ? null : Math.round((sum.straight + sum.curve) / 10) / 100 }];
+        const had = kerb.waste ? { had: kerb.waste } : {};
+        return [...(stones.long ? [{ ...own, spec: `L=${kerb.long}`, unit: '개' as const, qty: stones.long, ...had }] : []), ...(stones.short ? [{ ...own, spec: `L=${kerb.short}`, unit: '개' as const, qty: stones.short, ...had }] : []), ...(stones.corner ? [{ ...own, spec: uiText('모서리석'), unit: '개' as const, qty: stones.corner }] : [])];
+      }),
+    ];
+    if (takes.length)
+      out.push({ src: 'pave', doc, takes, gaps: q.unknown.length + q.net.gaps.length + q.pave.dark.length, times: 1, notes: [], spot: (row) => ({ handles: [], pts: [...q.pave.plots.filter((p) => p.kind === row).flatMap((p) => p.loops[0]!), ...q.pairs().filter((p) => q.matchOf(p.a, p.b)?.kerb === row).flatMap((p) => p.lines.flat())].map(q.back) }) });
+  }
   // --- 타일 -----------------------------------------------------------------------------
   if (knownTiles(st)) {
     const t = tilesOf(app, st);
@@ -248,7 +275,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;

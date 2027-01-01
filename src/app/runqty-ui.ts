@@ -49,6 +49,7 @@ export const RUN_STYLE = `
 .rq-line .off{min-width:28px;min-height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer}
 .rq-line .off svg{width:16px;height:16px}
 .rq-row{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.rq-row input:not([type=checkbox]){flex:1;width:80px;min-width:80px}
 .rq-scroll{overflow-x:auto;overscroll-behavior:contain}
 .rq-scroll table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 .rq-scroll :is(td,th){padding:3px 6px;border-bottom:1px solid var(--border);text-align:end}

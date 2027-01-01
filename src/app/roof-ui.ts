@@ -33,7 +33,7 @@ const m2 = (v: number): string => fixed(v / 1e6, 2);
 const KINDS: Record<Exclude<Roof['kind'], 'roof'>, string> = { hole: '뚫린 데', isle: '무엇인지 모르는 도형', band: '좁은 띠', off: '세지 않음', join: '둘러싼 면과 한 면' };
 const LACKS: Record<StuffLack, string> = { w: '한 장의 가로', h: '한 장의 길이', lapW: '옆으로 겹치는 폭', lapH: '길이로 겹치는 폭', waste: '버리는 몫', on: '대는 선', over: '겹치는 폭보다 큰 한 장' };
 
-/** ROOFQTY: arg는 판의 단추가 준다 — PICK 지붕의 선 고르기, T 표 넣기, S 넣은 표 맞추기 */
+/** ROOFQTY: arg는 판의 단추가 준다 — PICK 지붕의 선 고르기, T 표 넣기, S 넣은 표 맞추기, D 셈한 마루와 추녀 그리기 */
 export async function roofQty(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -52,6 +52,7 @@ export async function roofQty(app: App, ctx: CommandContext, arg?: string): Prom
   try {
     if (act === 'T') await panel.table(ctx, set);
     else if (act === 'S') await panel.refit(ctx, set);
+    else if (act === 'D') panel.drawn(set, set.drawFolds(ctx));
     else if (act === 'PICK') {
       const list = await ctx.getSelection('지붕의 둘레와 마루 · 추녀 · 골의 선 선택:');
       if (list.length && app.active === st && !ctx.signal?.aborted) panel.picked(set, list);
@@ -142,6 +143,12 @@ class RoofPanel {
     this.old = false;
     this.render();
     this.tell(uiText(done ? '넣은 표를 지금 값에 맞췄습니다.' : '바꿀 것이 없습니다.'));
+  }
+  drawn(set: RoofQty, n: number): void {
+    if (this.set !== set) return;
+    if (set.late) set.load();
+    this.render();
+    this.tell(n ? uiFill('마루 · 추녀 · 골의 선 {0}개를 도면에 그렸습니다. 명령 취소 한 번으로 되돌립니다.', String(n)) : uiText('그릴 선이 없습니다.'), !n);
   }
   picked(set: RoofQty, list: readonly string[]): void {
     if (this.set !== set) this.show(set);
@@ -343,10 +350,50 @@ class RoofPanel {
         ...(INSUNITS_NAMES[set.st.units.insunits]?.mm ? [] : [this.field('도면 단위 하나의 길이', this.select([['0', '모름'], ...[4, 5, 6, 1, 2].map((u): [string, string, boolean] => [String(INSUNITS_NAMES[u]!.mm), INSUNITS_NAMES[u]!.abbr, true])], String(cfg.mm), (v) => this.to({ mm: Number(v) })))]),
         h('div', { class: 'rq-row' }, this.button('선 고르기', () => void this.app.run('ROOFQTY', 'PICK')), ...(cfg.picks.length ? [this.button('고른 선 버리기', () => this.to({ picks: [] }))] : [])),
         ...(cfg.picks.length ? [h('p', { class: 'dim' }, own(uiFill('고른 선 {0}개만 봅니다.', String(cfg.picks.length - set.gone))))] : [h('p', { class: 'dim' }, '지붕의 둘레와 마루 · 추녀 · 골을 그린 도면층을 고릅니다.'), ...layers, ...(cfg.layers ? [h('div', { class: 'rq-row' }, this.button('이름으로 고르기', () => this.to({ layers: null })))] : [])])),
-      box(2, cfg.stuff.length > 0, '자재의 장수', ...cfg.stuff.map((s, i) => this.stuff(set, s, i)),
+      box(2, cfg.draft, '마루와 추녀 셈하기', ...this.draft(set)),
+      box(3, cfg.stuff.length > 0, '자재의 장수', ...cfg.stuff.map((s, i) => this.stuff(set, s, i)),
         h('div', { class: 'rq-row' }, this.button('지붕면의 자재 더하기', () => this.to({ stuff: [...cfg.stuff, { ...BLANK, id: newStuffId(cfg.stuff), on: 'area' }] })), this.button('선의 자재 더하기', () => this.to({ stuff: [...cfg.stuff, { ...BLANK, id: newStuffId(cfg.stuff), on: [] }] }))),
         h('p', { class: 'dim' }, '한 장의 크기와 겹치는 폭과 버리는 몫은 앱이 정하지 않습니다. 겹치지 않거나 버리지 않으면 0을 넣으십시오. 면에는 넓이로, 선에는 줄마다 따로 이어 셉니다. 추녀와 골에서 비스듬히 자르는 것은 버리는 몫에 넣으십시오.')),
     );
+  }
+  /** 둘레만 그린 지붕(828차): 변마다 처마인지 박공인지와 물매를 정하고, 셈한 선을 보고 도면에 그린다 */
+  private draft(set: RoofQty): HTMLElement[] {
+    const { cfg, drafts } = set;
+    const many = drafts.length > 1;
+    let no = 0;
+    const side = (x: (typeof drafts)[number]['rims'][number]): HTMLElement => {
+      no++;
+      const name = uiFill('변 {0} · {1} m', String(no), fixed(far(x.a, x.b) / 1000, 2));
+      const kind = this.select([['', '처마'], ['g', '박공']], x.g === null ? 'g' : '', (v) => this.done(() => set.rim(x, v ? { gable: true } : {})));
+      kind.setAttribute('aria-label', `${name} ${uiText('처마나 박공')}`);
+      const slope = this.pitch(x.own?.pitch ?? '', (v) => this.done(() => set.rim(x, v ? { pitch: v } : {})), x.g ? gradeText(x.g) : '');
+      slope.setAttribute('aria-label', `${name} ${uiText('물매')}`);
+      slope.hidden = x.g === null;
+      return h('div', { class: 'rq-row' }, h('button', { type: 'button', class: 'btn', translate: 'no', 'aria-label': uiFill('{0} 보기', name), onclick: () => this.go([x.a, x.b]) }, name), kind, slope);
+    };
+    const told = (d: (typeof drafts)[number], i: number): HTMLElement => {
+      const head = many ? `${uiFill('지붕 {0}', String(i + 1))}: ` : '';
+      if (d.lack) return h('p', { class: 'bad' }, own(head + uiText(d.lack === 'eave' ? '모두 박공입니다. 처마가 하나는 있어야 합니다.' : '물매를 넣으십시오. 평평한 지붕에는 마루가 없습니다.')));
+      if (d.stuck) return h('p', { class: 'bad' }, own(head + uiText(STUCKS[d.stuck.why])), document.createTextNode(' '), h('button', { type: 'button', onclick: () => this.go([d.stuck!.at]) }, '그 자리 보기'));
+      const sums = (['ridge', 'hip', 'valley', 'bend'] as const).flatMap((n) => ((l) => (l.length ? [`${uiText(LINES[n])} ${l.length} · ${fixed(l.reduce((m, f) => m + Math.hypot(far(f.a, f.b), f.za - f.zb), 0) / 1000, 2)} m`] : []))(d.folds.filter((f) => f.name === n)));
+      return h('p', {}, own(head + (sums.length ? sums.join(', ') : uiText('한쪽으로만 흐르는 지붕이라 그릴 선이 없습니다.'))));
+    };
+    const sides = drafts.flatMap((d) => d.rims);
+    const more = sides.length > PAGE && !this.all;
+    const put = this.button('셈한 선을 도면에 그리기', () => void this.app.run('ROOFQTY', 'D'));
+    put.hidden = this.app.viewOnly;
+    return [
+      this.check('둘레만 그린 지붕에서 셈해 보이기', cfg.draft, (draft) => this.to({ draft })),
+      ...(!cfg.draft ? [] : [
+        this.check('안쪽의 뚫린 데는 중정(그 둘레도 처마)', cfg.yard, (yard) => this.to({ yard })),
+        ...(drafts.length ? [] : [h('p', {}, '둘레만 그린 지붕이 없습니다. 마루나 추녀를 이미 그린 지붕은 셈하지 않습니다.')]),
+        ...sides.slice(0, more ? PAGE : Infinity).map(side),
+        ...(more ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
+        ...drafts.map(told),
+        ...(drafts.some((d) => d.folds.length) ? [h('div', { class: 'rq-row' }, put)] : []),
+      ]),
+      h('p', { class: 'dim' }, '처마가 모두 한 높이인 지붕입니다. 변마다 처마인지 박공인지, 다르면 물매도 고르십시오. 기운 면들이 만나는 데를 점선으로 보이고, 단추를 누를 때만 도면에 그립니다. 풀리지 않으면 그리지 않고 어디서 그런지 말합니다.'),
+    ];
   }
   private stuff(set: RoofQty, s: Stuff, i: number): HTMLElement {
     const { cfg } = set;
@@ -447,6 +494,21 @@ class RoofPanel {
       g.stroke();
     }
     g.globalAlpha = 1;
+    // 셈해 보이는 선과, 둘레의 변의 번호
+    g.setLineDash([9, 5]);
+    for (const f of set.drafts.flatMap((d) => d.folds)) {
+      [g.strokeStyle, g.lineWidth] = [COLORS[f.name][dark ? 0 : 1], 2.5];
+      g.beginPath();
+      path([f.a, f.b], false);
+      g.stroke();
+    }
+    g.font = canvasUiFont(13);
+    set.drafts.flatMap((d) => d.rims).forEach((x, i) => {
+      const [p, q] = [at(x.a), at(x.b)];
+      const l = Math.hypot(q.x - p.x, q.y - p.y);
+      // 지붕은 변의 왼쪽이고 화면의 y는 아래로 는다: 바깥 14픽셀
+      if (l > 22) write(x.g === null ? `${i + 1} ${uiText(LINES.gable)}` : String(i + 1), (p.x + q.x) / 2 - (14 * (q.y - p.y)) / l, (p.y + q.y) / 2 + (14 * (q.x - p.x)) / l, COLORS[x.g === null ? 'gable' : 'eave'][dark ? 0 : 1]);
+    });
     [g.strokeStyle, g.lineWidth] = [red!, 2];
     g.setLineDash([5, 4]);
     g.beginPath();
@@ -510,6 +572,7 @@ const ARROWS = ['\u2192', '\u2197', '\u2191', '\u2196', '\u2190', '\u2199', '\u2
 const BLANK: Omit<Stuff, 'id' | 'on'> = { name: '', w: null, h: null, lapW: null, lapH: null, waste: null };
 /** 어두운 바탕과 밝은 바탕에서 */
 const COLORS: Record<Name, readonly [string, string]> = { ridge: ['#ff9f43', '#a34700'], hip: ['#ffd166', '#7a5a00'], valley: ['#57d6e8', '#00687a'], bend: ['#c9b6ff', '#5b3fb0'], eave: ['#57d68d', '#11703a'], gable: ['#ff9ad1', '#a3206c'], top: ['#b7c4d6', '#44566c'], wall: ['#d7a98c', '#7a4322'], rim: ['#b7c4d6', '#44566c'], hole: ['#b7c4d6', '#44566c'] };
+const STUCKS = { parallel: '나란한 두 변의 물매가 달라, 만나는 데에서 어느 면이 위인지 정해지지 않습니다.', notch: '박공이 오목한 귀에 닿아 벽이 지붕 위로 서므로 이어진 지붕이 아닙니다.', lost: '둘레가 꼬였거나 너무 좁아 풀지 못했습니다.' } as const;
 const HOW = [
   '면마다 물매로 기운 평면을 세웁니다. 기운 넓이는 평면 넓이에 √(1 + 물매²)을 곱한 것이고, 선의 기운 길이는 평면 길이와 두 끝의 높이 차에서 낸 것입니다. 추녀와 골은 물매보다 완만하게 기울므로 물매를 그대로 곱하지 않습니다.',
   '낮아지는 쪽은 바깥으로 난 처마 변의 바깥쪽입니다. 박공이 있는 면은 이웃한 면과 마루 · 추녀 · 골에서 높이가 맞는 쪽을 고르고, 하나로 정해지지 않으면 모른다고 합니다. 안쪽으로 낮아지는 지붕(가운데가 골인 지붕)은 화살표를 쓰거나 면마다 쪽을 고르십시오. 그림의 화살표로 맞는지 보십시오.',

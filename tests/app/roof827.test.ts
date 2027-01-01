@@ -97,3 +97,43 @@ it('물매를 읽어 보이고 · 넣고 · 면과 선을 정하고 · 장수를
   panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect([panel().hidden, (app.view.overlay as unknown as { roofs: unknown }).roofs]).toEqual([true, null]);
 });
+
+it('둘레만 그린 지붕에서 마루와 추녀를 켤 때만 보이고, 변을 박공으로 바꾸고, 단추로 그린다(828차)', async () => {
+  const d = new PlanDoc();
+  d.doc.header.set('$INSUNITS', 4);
+  d.layer('지붕').rect([0, 0, 12000, 8000]);
+  const { st, app } = planApp(d);
+  const el = document.body.appendChild(document.createElement('div'));
+  const print = vi.fn();
+  Object.assign(app, { setSelection: vi.fn(), edits: { flush: async () => {} }, ensureScene: async () => {}, coverEls: [], cmd: { el: document.createElement('div'), print } });
+  Object.assign(app.view, { el, requestOverlay: vi.fn(), visibleWorld: () => [0, 0, 100, 100], pixelSize: () => 1, worldToScreen: (x: number, y: number) => ({ x, y: 100 - y }), zoomRect: vi.fn() });
+  const go = (arg?: string): Promise<void> => roofQty(app, { ...ctx(), print } as never, arg);
+  Object.assign(app, { run: vi.fn((_: string, arg?: string) => go(arg)) });
+  const panel = (): HTMLElement => document.querySelector('.rq-panel')!;
+  const button = (name: string): HTMLButtonElement => [...panel().querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!;
+  const field = (name: string): HTMLInputElement => [...panel().querySelectorAll<HTMLInputElement>('input,select')].find((x) => (x.getAttribute('aria-label') ?? x.closest('label')?.textContent!).startsWith(name))!;
+  const type = (name: string, value: string): void => ((x) => ((x.value = value), void x.dispatchEvent(new Event('change', { bubbles: true }))))(field(name));
+  const box = (): string => [...panel().querySelectorAll('.rq-box')].find((b) => b.querySelector('summary')!.textContent === '마루와 추녀 셈하기')!.textContent!;
+  const dashed = (): string[] => {
+    const wrote: string[] = [];
+    let dash = 0;
+    const own: Record<string, unknown> = { setLineDash: (l: number[]) => void (dash = l.length), stroke: () => void (dash && own.lineWidth === 2.5 && wrote.push('점선')), fillText: (t: string) => void (/^\d( 박공)?$/.test(t) && wrote.push(t)) };
+    (app.view.overlay as unknown as { roofs: (q: unknown) => void }).roofs({ g: new Proxy(own, { get: (o, key) => (key in o ? o[key as string] : () => {}), set: (o, key, v) => ((o[key as string] = v), true) }), W: (x: number, y: number) => ({ x: x / 20, y: -y / 20 }), dark: false });
+    return wrote.sort();
+  };
+  await go();
+  expect([button('셈한 선을 도면에 그리기'), dashed()]).toEqual([undefined, ['1']]);
+  field('둘레만 그린 지붕에서 셈해 보이기').click();
+  expect(box()).toContain('물매를 넣으십시오. 평평한 지붕에는 마루가 없습니다.');
+  type('모든 면의 물매', '5/10');
+  expect(box()).toContain(`마루 1 \u00b7 4.00 m, 추녀 4 \u00b7 24.00 m`);
+  // 변의 번호 넷과 지붕면의 번호 하나, 점선 다섯
+  expect(dashed()).toEqual(['1', '1', '2', '3', '4', ...Array(5).fill('점선')]);
+  const ends = [...panel().querySelectorAll('select')].map((x) => x.getAttribute('aria-label') ?? '').filter((x) => x.includes('8.00 m'));
+  for (const name of ends) type(name, 'g');
+  expect([ends.length, box().includes('마루 1 \u00b7 12.00 m'), dashed().filter((x) => x.includes('박공')).length, field(ends[0]!.replace('처마나 박공', '물매')).hidden]).toEqual([2, true, 2, true]);
+  const n = st.doc.blocks.get(MODEL_SPACE)!.entities.length;
+  button('셈한 선을 도면에 그리기').click();
+  await vi.waitFor(() => expect(panel().querySelector('.rq-said [role=status]')!.textContent).toBe('마루 \u00b7 추녀 \u00b7 골의 선 1개를 도면에 그렸습니다. 명령 취소 한 번으로 되돌립니다.'), { timeout: 10_000 });
+  expect([st.doc.blocks.get(MODEL_SPACE)!.entities.length, box().includes('둘레만 그린 지붕이 없습니다.'), panel().querySelector('.rq-scroll')!.textContent!.includes('박공416.00')]).toEqual([n + 1, true, true]);
+});

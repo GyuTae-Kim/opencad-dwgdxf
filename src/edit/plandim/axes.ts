@@ -7,6 +7,7 @@
  *  - 평면 하나의 축은 서로 만나는 것들이다. 한 모형에 층 평면이 여럿이면 저마다 X1이 있다
  */
 import type { Vec2 } from '../../core/model';
+import type { Piece } from '../geom/curve';
 import { type Corners, rectCorners } from '../layoutset/regions';
 
 /** 도면에 보이는 곧은 선 하나 */
@@ -37,6 +38,8 @@ export interface Bend {
   full: boolean;
   /** 타원이면 켤레 반지름 벡터 둘(809차) */
   axes?: readonly [Vec2, Vec2];
+  /** 꺾은선으로 펴지 않은 그대로의 것. 물었을 때만(828차) */
+  pc?: Piece;
   layer: string;
   names: readonly string[];
   /** 맨 위 객체부터 그 객체까지의 핸들(804차) */
@@ -62,6 +65,9 @@ export interface Fill {
   /** 그 해치까지의 핸들과 무늬의 이름. 물었을 때만(808차) */
   on?: readonly string[] | null;
   pat?: string;
+  /** 무늬의 배율과 그 해치에 따로 준 색, 펴지 않은 테두리. 물었을 때만(828차) */
+  look?: string;
+  pcs?: readonly Piece[];
 }
 export interface Ink {
   strokes: readonly Stroke[];

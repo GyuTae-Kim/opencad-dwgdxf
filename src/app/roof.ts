@@ -6,7 +6,7 @@
  *  - 도면은 표를 넣을 때만 바뀐다. 넣은 값은 표에 적어 둔다
  */
 import { leaderVertices } from '../core/flat3';
-import { type CadDocument, type Entity, MODEL_SPACE, type Vec2, tableKey } from '../core/model';
+import { type CadDocument, type Entity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import type { Line } from '../edit/frame/plan';
 import { inRing } from '../edit/light/calc';
@@ -15,10 +15,11 @@ import { placeOf } from '../edit/nested';
 import { isPlanMark } from '../edit/plandim/mark';
 import { fixed } from '../edit/points/frame';
 import { arrowsIn } from '../edit/roof/arrow';
-import { type Name, type Roof, type RoofRead, type Run, type Stuff, readRoof, stuffCount } from '../edit/roof/calc';
+import { type Name, type Roof, type RoofRead, type Run, type Stuff, cornersOf, readRoof, stuffCount } from '../edit/roof/calc';
+import { type Fold, type Rim, type Stuck, foldsOf } from '../edit/roof/draft';
 import { ROOF_APP, type RoofCfg, cfgOf, readTableMark, tableMark } from '../edit/roof/mark';
 import { isHoleWord, pitchIn, pitchOf } from '../edit/roof/words';
-import { mid, toSeg } from '../edit/runs/plane';
+import { far, mid, toSeg, unit } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import type { ExtractResult } from '../edit/extract';
 import { isEditableTable } from '../edit/table/entity';
@@ -26,6 +27,7 @@ import { boundsOf } from '../edit/wallqty/faces';
 import { type Mat, applyXY, identity } from '../geom/matrix';
 import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
+import { currentProps } from './draw';
 import { type LateThing, lateLists } from './drawnlate';
 import { sheetWord } from './drawntext';
 import type { Rect } from './endless';
@@ -59,8 +61,17 @@ export interface Totals {
   short: boolean;
 }
 
+/** 둘레만 그린 지붕 하나(828차): 변들(own = 사람이 정한 것)과, 셈한 선이나 풀지 못한 까닭. lack = 물매를 모르거나 평평함 · 처마가 없음 */
+export interface Draft {
+  rims: (Rim & { own?: RoofCfg['rims'][number] })[];
+  lack: 'pitch' | 'eave' | null;
+  folds: Fold[];
+  stuck: Stuck | null;
+}
+
 export class RoofQty {
   cfg: RoofCfg;
+  drafts: Draft[] = [];
   mm: number | null = null;
   layers: LayerPick[] = [];
   read: RoofRead = { faces: [], runs: [], dark: [], loose: [], flat: 0 };
@@ -147,8 +158,57 @@ export class RoofQty {
       g: pitchOf(cfg.pitch), eave: cfg.eave,
       hands: cfg.faces.map((f) => ({ p: to(f), ...(f.pitch ? { g: pitchOf(f.pitch)! } : {}), ...(f.dir === undefined ? {} : { dir: (f.dir * Math.PI) / 180 }), ...(f.eave === undefined ? {} : { eave: f.eave }), ...(f.use ? { use: f.use } : {}) })),
       named: cfg.edges.map((e) => ({ p: to(e), name: e.name })),
+      rims: cfg.rims.map((x) => ({ a: to(x), b: to({ x: x.x2, y: x.y2 }), ...(x.gable ? { gable: true as const } : { g: pitchOf(x.pitch!)! }) })),
     });
+    this.drafts = cfg.draft ? this.outlines() : [];
     return true;
+  }
+
+  // --- 둘레만 그린 지붕(828차) ---------------------------------------------------------------
+
+  /** 다른 지붕면과 맞닿지 않은 면마다 마루와 추녀를 셈한다 */
+  private outlines(): Draft[] {
+    const { cfg, roofs, read } = this;
+    const yards = cfg.yard ? read.faces.filter((h) => h.kind === 'hole').flatMap((h) => h.loops[0]!) : [];
+    return roofs.flatMap((f): Draft[] => {
+      const inner = f.loops.slice(1).filter((l) => l.some((q) => yards.some((p) => far(p, q) < 3)));
+      const rings = [f.loops[0]!, ...inner].map(cornersOf).filter((l) => l.length > 2);
+      const sides = rings.map((l) => l.map((a, i) => ({ a, b: l[(i + 1) % l.length]! })));
+      // 변의 2 cm 바깥이 다른 지붕면이면 이미 나눠 그린 지붕이다
+      const beside = ({ a, b }: { a: Vec2; b: Vec2 }): boolean => ((m, u) => roofs.some((o) => o !== f && this.holds(o, this.back({ x: m.x + 20 * u.y, y: m.y - 20 * u.x }))))(mid(a, b), unit({ x: b.x - a.x, y: b.y - a.y }));
+      if (!sides.length || sides.flat().some(beside)) return [];
+      const mine = this.ownOf(f)?.pitch;
+      const every = mine ? pitchOf(mine) : ((cfg.trust ? f.read?.v : undefined) ?? pitchOf(cfg.pitch));
+      const loops = sides.map((l) => l.map((x) => ((own) => ({ ...x, g: own?.gable ? null : own?.pitch ? pitchOf(own.pitch)! : (every ?? 0), own }))(this.rimOf(x))));
+      const rims = loops.flat();
+      const lack = rims.every((x) => x.g === null) ? 'eave' : rims.some((x) => x.g === 0) ? 'pitch' : null;
+      const got = lack ? null : foldsOf(loops);
+      return [{ rims, lack, folds: got && 'folds' in got ? got.folds : [], stuck: got && 'stuck' in got ? got.stuck : null }];
+    });
+  }
+  /** 둘레의 변 하나에 정해 둔 것 */
+  private rimOf = ({ a, b }: { a: Vec2; b: Vec2 }): RoofCfg['rims'][number] | undefined => this.cfg.rims.find((x) => this.isRim(x, a, b));
+  private isRim = (x: RoofCfg['rims'][number], a: Vec2, b: Vec2): boolean => ((p, q) => (far(p, a) < 50 && far(q, b) < 50) || (far(p, b) < 50 && far(q, a) < 50))(this.to(x), this.to({ x: x.x2, y: x.y2 }));
+  /** 둘레의 변 하나를 처마나 박공으로 정하고, 처마면 물매를 정한다. 빈 것이면 다시 모든 면의 물매인 처마다 */
+  rim({ a, b }: Pick<Rim, 'a' | 'b'>, to: { gable?: true; pitch?: string }): void {
+    const rest = this.cfg.rims.filter((x) => !this.isRim(x, a, b));
+    const end = this.back(b);
+    this.set({ rims: to.gable || to.pitch ? [...rest, { ...this.back(a), x2: end.x, y2: end.y, ...to }] : rest });
+  }
+  /** 셈한 선을 지금 도면층에, 그것이 지붕의 도면층이 아니면 둘레의 도면층에 선으로 그린다. 그린 수를 답한다 */
+  drawFolds(ctx: CommandContext): number {
+    const { app, st } = this;
+    if (this.late) this.load();
+    const own = currentProps(app);
+    const walls = this.layers.filter((l) => l.wall);
+    const layer = (!walls.length || walls.some((l) => l.key === tableKey(own.layer)) ? undefined : st.doc.layers.get(walls[0]!.key)?.name) ?? own.layer;
+    const z = { z: 0 };
+    const ops = this.drafts.flatMap((d) => d.folds).map(({ a, b }): EditOp => ({ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), ...own, layer, type: 'LINE', handle: st.session.newHandle(), start: { ...this.back(a), ...z }, end: { ...this.back(b), ...z } } as Entity }));
+    if (!ops.length) return 0;
+    st.session.commit({ label: 'ROOFQTY', ops, group: ctx.group });
+    // 지붕의 선을 하나하나 골라 두었으면 그린 것도 고른 것이다
+    if (this.cfg.picks.length) this.set({ picks: [...this.cfg.picks, ...ops.flatMap((o) => (o.kind === 'add' ? [o.entity.handle] : []))] });
+    return ops.length;
   }
 
   // --- 사람이 정하는 것 ---------------------------------------------------------------------

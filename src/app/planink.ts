@@ -10,6 +10,7 @@ import { flattenPiece, pieceAt, pieceLength, pieceSize } from '../edit/geom/curv
 import { TAU } from '../edit/geom/math';
 import { affinePiece } from '../edit/geom/placed';
 import { isBasisMark } from '../edit/basis/mark';
+import { colorKey } from '../edit/express/cdorder';
 import { isCircuitMark, isElevMark, isTileMark } from '../edit/elev/name';
 import { elementPolylines } from '../edit/mline/geom';
 import { placeOf } from '../edit/nested';
@@ -63,7 +64,7 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
     if (!seenOn(x, mid) || !inside(full && (pc.k === 'arc' || pc.k === 'ell') ? pc.c : mid)) return;
     const pts = flattenPiece(pc, pieceSize(pc) / 200).map(({ x: px, y: py }) => ({ x: px, y: py }));
     const [c, r] = pc.k === 'arc' ? [pc.c, pc.r] : pc.k === 'ell' ? [pc.c, Math.hypot(pc.u.x, pc.u.y)] : [mid, 0];
-    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, long: pieceLength(pc), full, ...(pc.k === 'ell' ? { axes: [pc.u, pc.v] as const } : {}), ...base, on });
+    bends.push({ c, r, a: pts[0]!, b: pts.at(-1)!, pts, long: pieceLength(pc), full, ...(pc.k === 'ell' ? { axes: [pc.u, pc.v] as const } : {}), ...(more ? { pc } : {}), ...base, on });
   };
   /** 해치와 여러 줄: 조각으로 나오지 않는 것 */
   const odd = (own: CadDocument, e: Entity, m: Mat, layer: string, layers: LayersNow, named: (k: string) => string, names: string[], on: string[] | null, depth: number): void => {
@@ -84,8 +85,9 @@ export function inkOf(doc: CadDocument, picker: Picker, rect: Rect, mm: number, 
       // 행렬의 값을 그대로 쓴다(808차): 점 셋의 차로 구하면 측량 좌표의 블록을 돌려 놓은 해치가 몇 단위씩 비켜났다
       const affine: [number, number, number, number, number, number] = [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!];
       for (const path of e.paths) {
-        const ring = hatchPathPieces(path).flatMap((pc) => flattenPiece(affinePiece(pc, affine), pieceSize(pc) / 100).slice(0, -1).map(({ x, y }) => ({ x, y })));
-        if (ring.length > 2 && ring.some(inside)) fills.push({ ring, layer: named(layer), names, ...(more ? { on, pat: e.solid ? 'SOLID' : e.patternName } : {}) });
+        const pcs = hatchPathPieces(path).map((pc) => affinePiece(pc, affine));
+        const ring = pcs.flatMap((pc) => flattenPiece(pc, pieceSize(pc) / 100).slice(0, -1).map(({ x, y }) => ({ x, y })));
+        if (ring.length > 2 && ring.some(inside)) fills.push({ ring, layer: named(layer), names, ...(more ? { on, pat: e.solid ? 'SOLID' : e.patternName, look: `${e.solid ? '' : Number((e.patternScale ?? 1).toPrecision(3))}|${e.color.rgb === undefined && (e.color.aci === 256 || e.color.aci === 0) ? '' : colorKey(e.color)}`, pcs } : {}) });
       }
     } else if (e.type === 'MLINE')
       for (let k = 0; k < e.elementCount; k++)

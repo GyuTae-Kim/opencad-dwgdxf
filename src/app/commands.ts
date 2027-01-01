@@ -577,6 +577,12 @@ export function registerCommands(app: App): void {
     title: '지붕 물량',
     run: async (ctx, arg) => (await import('./roof-ui')).roofQty(app, ctx, arg),
   });
+  // 포장 · 경계석 물량(828차). 순정 AutoCAD에 없는 이름이다: 배치도의 면마다 자재를 읽어 넓이 · 켜 · 장수를, 자재와 자재 사이의 경계석의 길이와 개수를 셈한다
+  app.register({
+    name: 'PAVEQTY',
+    title: '포장 · 경계석 물량',
+    run: async (ctx, arg) => (await import('./pave-ui')).paveQty(app, ctx, arg),
+  });
   // 물량 내역서(818차). 순정 AutoCAD에 없는 이름이다: 벽 · 마감 · 보 · 기둥 · 기초 · 슬래브 · 철근의 물량을 품목마다 모아 넣은 할증과 단가를 곱한다
   app.register({
     name: 'BILLQTY',
