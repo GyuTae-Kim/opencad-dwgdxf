@@ -14,7 +14,7 @@ import { type Says, isBeamName, saysOf } from '../hatch/doorways';
 import { type Graph, arrange, buildGraph, pointInRing, signedArea } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import { type Bend, type Ink, type Stroke, isAxisName } from './axes';
-import { type CurvedWall, type Lid, curvedWalls, isRound, ovalLids, roundLids, roundSpots } from './rounds';
+import { type CurvedWall, type Lid, curvedWalls, finer, isRound, ovalLids, roundLids, roundSpots } from './rounds';
 
 /** 도면 좌표와 셈하는 좌표(평면에 나란하고 mm) 사이 */
 export interface Frame {
@@ -228,7 +228,9 @@ class Course {
 }
 
 function coursesOf(walls: readonly Wall[]): Course[] {
-  const groups = new Map<number, { e: Vec2; own: Wall[] }>();
+  type Group = { e: Vec2; own: Wall[] };
+  const groups = new Map<number, Group[]>();
+  const all: Group[] = [];
   const long = [...walls].sort((p, q) => dist(q.a, q.b) - dist(p.a, p.b));
   const bins = Math.round(Math.PI / 0.004);
   for (const w of long) {
@@ -236,18 +238,21 @@ function coursesOf(walls: readonly Wall[]): Course[] {
     const l = Math.hypot(d.x, d.y);
     const t = ((Math.atan2(d.y, d.x) % Math.PI) + Math.PI) % Math.PI;
     const k = Math.round(t / 0.004) % bins;
-    const near = [k, (k + 1) % bins, (k + bins - 1) % bins].map((q) => groups.get(q)).find((g) => g && Math.abs(cross(g.e, d)) <= 0.002 * l);
+    // 한 칸에 방향이 둘일 수 있다(825차): 0.1° ~ 0.2° 어긋난 두 벽을 한 방향으로 보면 개구부의 자리가 벽 길이의 0.3 %까지 밀려, 창 하나가 두 자리로 읽혔다.
+    // 가장 가까운 방향에 넣는다. 짧은 것은 끝점이 조금 옮겨진 것이라 방향을 덜 믿는다
+    const off = (g: Group): number => Math.abs(cross(g.e, d));
+    const near = [k, (k + 1) % bins, (k + bins - 1) % bins].flatMap((q) => groups.get(q) ?? []).reduce<Group | null>((m, g) => (off(g) <= Math.max(0.002 * l, Math.min(1.5, 0.02 * l)) && (!m || off(g) < off(m)) ? g : m), null);
     if (near) near.own.push(w);
     else {
       // 거의 가로거나 세로면 꼭 그 방향으로: 벽 둘의 각이 끝자리만 다르다
       const e = { x: d.x / l, y: d.y / l };
       const flat = Math.abs(e.y) < 1e-6 ? { x: 1, y: 0 } : Math.abs(e.x) < 1e-6 ? { x: 0, y: 1 } : e;
-      const had = groups.get(k);
-      if (had) had.own.push(w);
-      else groups.set(k, { e: flat, own: [w] });
+      const made = { e: flat, own: [w] };
+      all.push(made);
+      groups.set(k, [...(groups.get(k) ?? []), made]);
     }
   }
-  return [...groups.values()].map(({ e, own }) => new Course(e, own));
+  return all.map(({ e, own }) => new Course(e, own));
 }
 
 /** 문이 도는 호: 가운데(경첩)와 두 끝 */
@@ -572,13 +577,21 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
         break;
       }
     }
-    // 벽 끝 없이 창의 줄로만 이은 자리: 기둥과 기둥, 벽과 기둥 사이의 창
+  }
+  // 벽 끝 없이 창의 줄로만 이은 자리: 기둥과 기둥, 벽과 기둥 사이의 창. 모든 방향의 벽 끝을 본 뒤에, 줄마다 가장 나란한 방향에서만 본다(825차: 0.2° 어긋난 다른 벽의 방향에서 먼저 보면 자리가 밀린다)
+  const level = new Map<Course, { a: Vec2; b: Vec2; says: Says }[]>();
+  for (const m of marks) {
+    if (!m.says || m.r) continue;
+    const d = minus(m.b, m.a);
+    const own = courses.reduce<Course | null>((best, c) => (Math.abs(cross(c.e, d)) <= 5 && (!best || Math.abs(cross(c.e, d)) < Math.abs(cross(best.e, d))) ? c : best), null);
+    if (own) (level.get(own) ?? (level.set(own, []), level.get(own)!)).push(m);
+  }
+  for (const [c, lines] of level) {
     const panes = new Map<string, { u0: number; u1: number; lo: number; hi: number; kind: OpeningKind; sure: boolean }>();
-    for (const m of marks) {
-      if (!m.says || m.r) continue;
+    for (const m of lines) {
       let [p, q] = [c.into(m.a), c.into(m.b)];
       if (p.x > q.x) [p, q] = [q, p];
-      if (Math.abs(p.y - q.y) > 5 || q.x - p.x < 3 * LEAST) continue;
+      if (q.x - p.x < 3 * LEAST) continue;
       const v = (p.y + q.y) / 2;
       const [l, r] = [jambAt(c, p.x, v), jambAt(c, q.x, v)];
       if (!l || !r || r.u - l.u > FAR) continue;
@@ -675,7 +688,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     const slim = long < 300 && !broad.some((o) => o !== b && dist(o.c, b.c) * frame.mm <= 2 * SLIP && Math.abs(o.r - b.r) * frame.mm <= SLIP);
     if (swing || (b.full && r < 1000) || long < 1 || slim) continue;
     bent.add(b);
-    bow(pts, b.long ?? 0, -1);
+    bow(finer(b, frame.mm).map((p) => toPlan(frame, p)), b.long ?? 0, -1);
     // 벽 하나의 안쪽 선과 바깥 선은 한 곳이다
     const at = pts[pts.length >> 1]!;
     // 창으로 끊긴 타원 벽도 한 곳이다

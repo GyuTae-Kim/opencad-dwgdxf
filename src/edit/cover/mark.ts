@@ -5,8 +5,34 @@ import { packCfg, readCfg } from '../cfgmark';
 
 export const COVER_APP = 'OPENCAD_COVER';
 
-/** line = 곧게 잰 반경(벽을 넘지 않음), over = 곧게 잰 반경(벽을 넘겨도 덮음), walk = 걸어가는 거리 */
-export type How = 'line' | 'over' | 'walk';
+/** line = 곧게 잰 반경(벽을 넘지 않음), over = 곧게 잰 반경(벽을 넘겨도 덮음), walk = 걸어가는 거리, see = 카메라에 보이는 데(825차) */
+export type How = 'line' | 'over' | 'walk' | 'see';
+/** 카메라의 값들(825차). 비우면 모르는 것이고, 앱이 정하지 않는다 */
+export interface EyeSet {
+  /** 블록을 돌리지 않았을 때 그림에서 보는 쪽(°, 오른쪽이 0이고 반시계) */
+  face: number | null;
+  /** 가로로 보는 각(°) */
+  fov: number | null;
+  /** 바로 밑의 못 보는 거리(m) */
+  near: number | null;
+  /** 다는 높이와 보려는 높이(m), 가운데가 내려다보는 각과 세로로 보는 각(°) */
+  up: number | null;
+  low: number | null;
+  down: number | null;
+  tall: number | null;
+  /** 가로 화소의 수 */
+  px: number | null;
+}
+export interface See extends EyeSet {
+  /** 바로 밑의 못 보는 거리를 넣거나, 높이와 각에서 셈한다 */
+  by: 'near' | 'tilt';
+  /** 카메라의 자리: 그림의 가운데나 블록의 삽입점 */
+  from: 'middle' | 'base';
+  /** 종류마다 다른 값 */
+  kinds: Record<string, Partial<EyeSet>>;
+  /** 기호 하나의 보는 쪽을 사람이 정한 것: 제 축에서 잰 각이라 블록을 돌리면 함께 돈다. sig = 축을 믿지 못하는 것의 그때 모양 */
+  turned: { k: string; a: number; sig: string }[];
+}
 /** 함께 보는 것 하나: 「감지기」 · 「소화기」 */
 export interface Job {
   id: string;
@@ -23,6 +49,7 @@ export interface Job {
   /** 벽에서의 가장 가까운 · 먼 거리와, 기호끼리의 가장 가까운 · 먼 거리(m) */
   wall: [number | null, number | null];
   gap: [number | null, number | null];
+  see: See;
 }
 /** 보지 않는 방. 자리(도면 좌표)와 이름으로 찾는다 */
 export interface Off {
@@ -37,6 +64,8 @@ export interface CoverCfg {
   off: Off[];
   /** 고른 둘레들로 방을 삼는다: 저마다 이룬 객체의 핸들 */
   picks: string[][];
+  /** 보이는지 물을 선들(825차) */
+  lines: string[];
   mm: number;
 }
 type Raw = Record<string, unknown>;
@@ -47,11 +76,23 @@ const num = (v: unknown, [lo, hi]: readonly [number, number]): number | null => 
 const pair = (v: unknown, range: readonly [number, number]): [number | null, number | null] => [num(list(v)[0], range), num(list(v)[1], range)];
 /** 넣을 수 있는 한계(m, m²) */
 export const RANGE = { r: [0.1, 1000], most: [0.1, 1e6], wall: [0, 100], gap: [0, 1000] } as const;
+/** 카메라의 값마다 넣을 수 있는 한계 */
+export const EYE: Record<keyof EyeSet, readonly [number, number]> = { face: [-360, 360], fov: [1, 360], near: [0, 1000], up: [0, 200], low: [0, 200], down: [0, 90], tall: [1, 179], px: [1, 100_000] };
+const EYES = Object.keys(EYE) as (keyof EyeSet)[];
+function seeOf(v: unknown): See {
+  const o = obj(v);
+  const own = Object.fromEntries(EYES.map((k) => [k, num(o[k], EYE[k])])) as unknown as EyeSet;
+  return {
+    ...own, by: o.by === 'tilt' ? 'tilt' : 'near', from: o.from === 'base' ? 'base' : 'middle',
+    kinds: Object.fromEntries(Object.entries(obj(o.kinds)).map(([k, r]) => [k, Object.fromEntries(EYES.flatMap((e) => ((x) => (x === null ? [] : [[e, x]]))(num(obj(r)[e], EYE[e]))))])),
+    turned: list(o.turned).map(obj).flatMap((t) => ((k, a) => (k && a !== null ? [{ k, a, sig: text(t.sig, 400) }] : []))(text(t.k), num(t.a, [-360, 360]))),
+  };
+}
 const newId = (had: readonly string[]): string => ((n) => `j${n}`)(had.reduce((m, id) => Math.max(m, Number(id.slice(1)) || 0), 0) + 1);
 export function jobOf(v: unknown, had: readonly string[]): Job {
   const o = obj(v);
   const id = text(o.id, 20);
-  return { id: /^j\d+$/.test(id) && !had.includes(id) ? id : newId(had), name: text(o.name, 60), how: o.how === 'over' || o.how === 'walk' ? o.how : 'line', kinds: Object.fromEntries(Object.entries(obj(o.kinds)).map(([k, r]) => [k, num(r, RANGE.r)])), r: num(o.r, RANGE.r), open: o.open === true, most: num(o.most, RANGE.most), wall: pair(o.wall, RANGE.wall), gap: pair(o.gap, RANGE.gap) };
+  return { id: /^j\d+$/.test(id) && !had.includes(id) ? id : newId(had), name: text(o.name, 60), how: o.how === 'over' || o.how === 'walk' || o.how === 'see' ? o.how : 'line', kinds: Object.fromEntries(Object.entries(obj(o.kinds)).map(([k, r]) => [k, num(r, RANGE.r)])), r: num(o.r, RANGE.r), open: o.open === true, most: num(o.most, RANGE.most), wall: pair(o.wall, RANGE.wall), gap: pair(o.gap, RANGE.gap), see: seeOf(o.see) };
 }
 /** 아무 값에서나 바른 것만 읽는다. 볼 것은 하나 넘게 있다 */
 export function cfgOf(v: unknown): CoverCfg {
@@ -63,12 +104,12 @@ export function cfgOf(v: unknown): CoverCfg {
   return {
     jobs, at: jobs.some((j) => j.id === at) ? at : jobs[0]!.id,
     off: list(o.off).map(obj).flatMap((r) => ((x, y) => (x === null || y === null ? [] : [{ x, y, name: text(r.name) }]))(num(r.x, far), num(r.y, far))),
-    picks: list(o.picks).map((l) => list(l).map((x) => text(x)).filter(Boolean)).filter((l) => l.length), mm: num(o.mm, [0, 1e6]) ?? 0,
+    picks: list(o.picks).map((l) => list(l).map((x) => text(x)).filter(Boolean)).filter((l) => l.length), lines: list(o.lines).map((x) => text(x)).filter(Boolean), mm: num(o.mm, [0, 1e6]) ?? 0,
   };
 }
 /** 확장 자료는 객체 하나에 16,383바이트까지다. 길면 볼 것 하나만, 그래도 길면 이름표만 적는다 */
 function pack(what: 'table' | 'gap' | 'path' | 'add', job: string, cfg: CoverCfg | null): XData {
-  const one = cfg && { ...cfg, jobs: cfg.jobs.filter((j) => j.id === job), at: job, picks: [] };
+  const one = cfg && { ...cfg, jobs: cfg.jobs.filter((j) => j.id === job), at: job, picks: [], lines: [] };
   return [...(cfg ? [{ what, job, cfg }, { what, job, cfg: one }] : []), { what, job }].map((v) => packCfg(COVER_APP, v)).find((x) => xdataSize([x]) <= XD_LIMIT - 1000)!;
 }
 export const tableMark = (job: string, cfg: CoverCfg): XData => pack('table', job, cfg);

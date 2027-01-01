@@ -452,7 +452,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'SYMBOLCOUNT', label: '기호 세기', icon: 'find', tip: '블록이 아닌 기호 하나를 두르면 같은 모양을 모두 찾아 방 · 도면층마다 셉니다 (SYMBOLCOUNT)' },
             { cmd: 'CIRCUITS', label: '전기 회로', icon: 'table', tip: '배선을 따라가 전등과 콘센트의 회로를 가르고, 분전반마다의 부하표와 회로 번호와 화살표를 넣습니다 (CIRCUITS)' },
             { cmd: 'ROOMLIGHT', label: '조도 계산', icon: 'table', tip: '방마다 드는 등의 수와 점마다의 밝기를 내고, 등을 늘어놓아 넣습니다 (ROOMLIGHT)' },
-            { cmd: 'COVERAGE', label: '덮는 범위', icon: 'table', tip: '감지기나 소화기가 덮지 못하는 데와 가장 먼 점을 방마다 찾습니다 (COVERAGE)' },
+            { cmd: 'COVERAGE', label: '덮는 범위', icon: 'table', tip: '감지기나 소화기가 덮지 못하는 데와 카메라에 보이지 않는 데를 방마다 찾습니다 (COVERAGE)' },
             { cmd: 'PARKING', label: '주차 구획', icon: 'table', tip: '선을 따라 놓거나 두른 자리에 채우고, 번호를 매기고, 종류마다 셉니다 (PARKING)' },
             { cmd: 'STAIR', label: '계단', icon: 'offset', tip: '층고에서 단을 셈해 평면 · 단면 · 표를 넣고, 값을 고치면 함께 다시 그립니다 (STAIR)' },
             { cmd: 'ROOMELEV', label: '방의 전개도', icon: 'rect', tip: '평면의 방마다 벽의 폭과 문 · 창의 자리를 읽어 방 안에서 바라본 전개도와 방향 표시를 넣고, 평면이 바뀌면 맞춥니다 (ROOMELEV)' },

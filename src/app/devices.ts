@@ -8,7 +8,7 @@ import { hullOf } from '../edit/circuit/net';
 import { isElevMark, isTileMark } from '../edit/elev/name';
 import type { Ink } from '../edit/plandim/axes';
 import { far, sub } from '../edit/runs/plane';
-import { ownMarks, placer } from '../edit/symbol/find';
+import { ownMarks, placer, sameTurned } from '../edit/symbol/find';
 import type { DocState } from './docstate';
 import type { Picker } from './pick';
 import { gather } from './pointgather';
@@ -31,6 +31,8 @@ export interface Device {
   layer: string;
   /** 제 x축과 y축이 도면에서 가리키는 쪽. 길이 1이 도면에서 몇 배인지까지. 모르면 없다 */
   axes?: [Vec2, Vec2];
+  /** 축이 그림의 방향을 말하지 않는다(825차): 동적 블록 안에서 돌았거나, 돌려도 같은 모양의 기호 */
+  turned?: true;
   /** 속을 연 블록에서 나왔으면 그 블록(823차) */
   inside?: Device;
 }
@@ -66,7 +68,7 @@ export function devicesIn(st: DocState, picker: Picker, ink: Ink, legend: Readon
     const at = to(f);
     const hull = hullOf(pts.get(key)!);
     if (hull.length > 1 && !like.has(f.block)) like.set(f.block, { hull, at });
-    return { key, kind: `b:${f.block}`, at, hull, tops: [key.split(/[/@]/)[0]!], layer: f.layer, ...(f.axes ? { axes: f.axes } : {}) };
+    return { key, kind: `b:${f.block}`, at, hull, tops: [key.split(/[/@]/)[0]!], layer: f.layer, ...(f.axes ? { axes: f.axes } : {}), ...(f.turned ? { turned: f.turned } : {}) };
   });
   // 여러 벌 삽입의 칸과 외부 참조 안의 것은 선마다의 길이 없다: 같은 블록의 둘레를 옮겨 쓴다
   for (const d of blocks) if (d.hull.length < 2) ((x) => (d.hull = x ? x.hull.map((p) => ({ x: p.x - x.at.x + d.at.x, y: p.y - x.at.y + d.at.y })) : [d.at]))(like.get(d.kind.slice(2)));
@@ -91,13 +93,13 @@ export function devicesIn(st: DocState, picker: Picker, ink: Ink, legend: Readon
   const within = (on: readonly string[]): boolean => on.some((_, i) => i > 0 && inside.has(on.slice(0, i).join('/')));
   // --- 블록이 아닌 기호 --------------------------------------------------------------------
   const drawn = new Set<string>();
-  const signs = (sym?.seen ?? []).flatMap(({ kept, sym: s, hits }) => hits.flatMap((h): Device[] => {
+  const signs = (sym?.seen ?? []).flatMap(({ kept, sym: s, hits }) => ((turned) => hits.flatMap((h): Device[] => {
     const own = ownMarks(sym!.marks, s, h).map((i) => sym!.marks[i]!);
     const p = placer(s, h);
     const hs = own.flatMap((m) => m.on[0] ?? []).sort();
     const held = own.find((m) => within(m.on));
     const [o, u, v] = [p.p(s.from), p.p({ x: s.from.x + 1, y: s.from.y }), p.p({ x: s.from.x, y: s.from.y + 1 })];
-    const d: Device = { key: `s:${kept.id}:${held ? held.on.join('/') : (hs[0] ?? `${h.to.x},${h.to.y}`)}`, kind: `s:${kept.id}`, at: to(h.to), hull: hullOf(s.hull.map((q) => to(p.p(q)))), tops: [...new Set(hs)], layer: h.layer, axes: [sub(u, o), sub(v, o)] };
+    const d: Device = { key: `s:${kept.id}:${held ? held.on.join('/') : (hs[0] ?? `${h.to.x},${h.to.y}`)}`, kind: `s:${kept.id}`, at: to(h.to), hull: hullOf(s.hull.map((q) => to(p.p(q)))), tops: [...new Set(hs)], layer: h.layer, axes: [sub(u, o), sub(v, o)], ...(turned ? { turned } : {}) };
     // 같은 모양을 블록으로도 넣었으면 그것은 블록으로 센다. 더 큰 블록에 그려 넣은 것이면 속의 기구다(823차)
     if (held) {
       const box = byKey.get(upOf(held.on.join('/')) ?? '');
@@ -106,7 +108,7 @@ export function devicesIn(st: DocState, picker: Picker, ink: Ink, legend: Readon
     }
     for (const m of own) for (const top of m.k === 'a' && m.tops ? m.tops : [m.on.join('/')]) drawn.add(top);
     return [d];
-  }));
+  }))(sameTurned(s) || undefined));
   return {
     list: [...small, ...signs], nest,
     names: new Map([...blocks.map((d) => [d.kind, d.kind.slice(2)] as const), ...(sym?.seen ?? []).map((s) => [`s:${s.kept.id}`, s.kept.name] as const)]),

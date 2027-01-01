@@ -235,13 +235,13 @@ export interface Reach {
   r: number;
   root: number;
 }
-/** p에서 온 둘레를 본다. 빈 데가 아니면 null. 칸을 나눈 선 위에 꼭 놓였으면 조금 비켜 본다 */
-export function lookFrom(s: Space, p: Vec2): { p: Vec2; view: View } | null {
+/** p에서 온 둘레를(또는 a부터 b까지만 — 825차) 본다. 빈 데가 아니면 null. 칸을 나눈 선 위에 꼭 놓였으면 조금 비켜 본다 */
+export function lookFrom(s: Space, p: Vec2, a = -Math.PI, b = Math.PI): { p: Vec2; view: View } | null {
   for (const [dx, dy] of [[0, 0], [0.013, 0.007], [-0.011, 0.017], [0.019, -0.013], [-0.017, -0.019]] as const) {
     const q = { x: p.x + dx, y: p.y + dy };
     const cell = cellAt(s, q);
     if (cell < 0 || s.cells[cell]!.edges.some((e) => toSeg(q, e.a, e.b).d < 1e-3)) continue;
-    return { p: q, view: look(s, q, [{ cell, a: -Math.PI, b: Math.PI }]) };
+    return { p: q, view: look(s, q, [{ cell, a, b }]) };
   }
   return null;
 }

@@ -59,6 +59,29 @@ function pieceOf({ c, r, a, b, pts, full, on: of = null }: Bend, mm: number): Pi
   return { c, r, a0, a1: a0 + turn(ccw ? e - s : s - e), on: of };
 }
 
+/**
+ * 굽은 벽을 편 꺾은선을 더 잘게(825차). 도면에서 모은 꺾은선은 한 바퀴에 서른둘쯤이라 반지름 4 m의 방이 0.6 % 좁게 나왔다: 가운데가 1 mm, 반지름의 1/5000보다 들지 않게 하면 넓이가 0.03 % 안이고,
+ * 나눠 그리지 않은 굽은 벽의 바깥에 와서 붙은 벽의 끝(20 mm쯤 떨어져 있었다)도 한자리에 든다. 스플라인은 그대로 둔다
+ */
+export function finer(b: Pick<Bend, 'c' | 'r' | 'axes' | 'pts'>, mm: number): readonly Vec2[] {
+  const { c, r, axes, pts } = b;
+  if (!(r > 0) || pts.length < 2) return pts;
+  const [u, v] = axes ?? [{ x: r, y: 0 }, { x: 0, y: r }];
+  const k = u.x * v.y - u.y * v.x;
+  const big = Math.max(Math.hypot(u.x, u.y), Math.hypot(v.x, v.y));
+  if (Math.abs(k) < 1e-12 * big * big) return pts;
+  const at = (p: Vec2): number => Math.atan2((u.x * (p.y - c.y) - u.y * (p.x - c.x)) / k, ((p.x - c.x) * v.y - (p.y - c.y) * v.x) / k);
+  const step = 2 * Math.acos(1 - Math.min(2e-4, 1 / (big * mm)));
+  const out: Vec2[] = [pts[0]!];
+  for (let i = 1; i < pts.length; i++) {
+    const [a, d] = ((p, q) => [p, turn(q - p + Math.PI) - Math.PI])(at(pts[i - 1]!), at(pts[i]!)) as [number, number];
+    const n = Math.max(1, Math.ceil(Math.abs(d) / step - 1e-6));
+    for (let j = 1; j < n; j++) ((t) => out.push({ x: c.x + u.x * Math.cos(t) + v.x * Math.sin(t), y: c.y + u.y * Math.cos(t) + v.y * Math.sin(t) }))(a + (d * j) / n);
+    out.push(pts[i]!);
+  }
+  return out;
+}
+
 /** 동그라미의 한 토막인지: 타원과 스플라인은 반지름이 하나가 아니다 */
 export const isRound = (b: Bend, mm: number): boolean => pieceOf(b, mm) !== null;
 
@@ -161,7 +184,7 @@ export interface Lid {
   glass: boolean;
 }
 /** 이보다 크게 휘지 않게 편다: 벽의 토막과 같은 줄로 이어진다 */
-const FINE = Math.PI / 36;
+const FINE = Math.PI / 72;
 const lidOf = (c: Vec2, r: (a: number) => number, lo: number, hi: number, at: Vec2, glass: boolean): Lid => {
   const n = Math.max(1, Math.ceil((hi - lo) / FINE));
   const pts = Array.from({ length: n + 1 }, (_, i) => ((a) => on(c, r(a), a))(lo + ((hi - lo) * i) / n));

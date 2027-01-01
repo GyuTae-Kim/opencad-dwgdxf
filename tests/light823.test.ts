@@ -347,6 +347,27 @@ describe('도면에서', () => {
     expect([set.rooms.length, await set.pick(open), set.read.bad]).toEqual([0, 0, { open: 1 }]);
     expect([await set.pick(all), set.rooms.map((r) => [r.room.label, r.room.area.toFixed(2)]), set.read.from]).toEqual([2, [['방 1', '11.75'], ['방 2', '12.00']], 'pick']);
   });
+  it('굽은 벽의 방은 둥근 대로의 넓이와 0.05 % 안에서 같고, 나눠 그리지 않은 굽은 벽의 바깥에 칸막이가 붙어도 두 방이 이어지지 않는다(825차)', async () => {
+    const [d, r, T] = [new PlanDoc(), 4000, 150];
+    d.doc.header.set('$INSUNITS', 4);
+    d.layer('벽체').rect([-200, -200, 11200, 11200]);
+    // 11 × 11 m의 왼쪽 아래 귀에 반지름 4 m인 사분원 방. 두께 150. 바깥 호의 가운데에 두께 100인 칸막이(y 2,500 ~ 2,600)가 닿는다
+    const R = r + T;
+    const on = (y: number): number => Math.sqrt(R * R - y * y);
+    const edge = [d.line(0, 0, r, 0), d.line(0, r, 0, 0), d.arc(0, 0, r, 0, 90)];
+    d.arc(0, 0, R, 0, 90);
+    d.path([on(2500), 2500], [11000, 2500], [11000, 0], [R, 0]);
+    d.path([on(2600), 2600], [11000, 2600], [11000, 11000], [0, 11000], [0, R]);
+    const { st, app } = planApp(d);
+    Object.assign(app, { ensureScene: async () => {}, text: new TextEngine(null) });
+    const set = await lightsOf(app, st);
+    // 바깥 호와 x축과 y = h 사이의 넓이
+    const under = (h: number): number => (h * on(h) + R * R * Math.asin(h / R)) / 2;
+    const want = [(Math.PI * r * r) / 4, 11000 * 2500 - under(2500), 11000 * 8400 - ((Math.PI * R * R) / 4 - under(2600))].map((v) => v / 1e6);
+    const off = (): number[] => set.rooms.map((x) => x.room.area).sort((a, b) => a - b).map((v, i) => Math.abs(v / want[i]! - 1));
+    expect([set.rooms.length, off().filter((v) => v > 5e-4)]).toEqual([3, []]);
+    expect([await set.pick(edge), Math.abs(set.rooms[0]!.room.area / want[0]! - 1) < 5e-4, Math.abs(set.rooms[0]!.room.per / (8 + 2 * Math.PI) - 1) < 5e-4]).toEqual([1, true, true]);
+  });
   it('표를 넣고, 등을 지우면 옛것이라고 말하고 맞춘다. 표에 넣은 값이 적혀 있다', async () => {
     const d = new Office();
     const gone = d.put(2500, 2000);

@@ -422,6 +422,21 @@ it('기둥에서 먼 벽 끝까지를 넓게 트인 데로 묶어 그 앞의 문
   expect(p.view!.read.gaps.map((g) => `${g.kind} ${Math.round(g.w)}${g.wide ? ' 넓음' : ''}`)).toEqual(['door 900']);
 });
 
+it('타원으로 굽은 벽의 세운 토막 곁은 재지 않는다(825차)', () => {
+  // 왼쪽은 네모, 오른쪽 끝은 가로 1,800 · 세로 2,500인 반쪽 타원이고 그 가운데에 창이 있다
+  const d = new PlanDoc();
+  d.layer('벽체').path([4000, 0], [0, 0], [0, 5000], [4000, 5000]);
+  d.path([4000, 200], [200, 200], [200, 4800], [4000, 4800]);
+  const oval = (t: number, from: number, to: number): void => void d.add({ type: 'ELLIPSE', center: { x: 4000, y: 2500, z: 0 }, majorAxis: { x: 0, y: 2500 - t, z: 0 }, ratio: (1800 - t) / (2500 - t), startParam: from - Math.PI / 2, endParam: to - Math.PI / 2, extrusion: { x: 0, y: 0, z: 1 } });
+  for (const t of [0, 200]) (oval(t, -Math.PI / 2, -0.3), oval(t, 0.3, Math.PI / 2));
+  for (const a of [-0.3, 0.3]) d.line(4000 + 1800 * Math.cos(a), 2500 + 2500 * Math.sin(a), 4000 + 1600 * Math.cos(a), 2500 + 2300 * Math.sin(a));
+  d.layer('창호');
+  for (const t of [80, 120]) oval(t, -0.3, 0.3);
+  const { p } = plan(d);
+  // 오른쪽에서는 모두 굽은 벽이다: 둘레의 네모까지의 곧은 데도, 창의 끝도 재지 않는다
+  expect(rows(p).filter((r) => r.startsWith('right'))).toEqual([]);
+});
+
 it('굽은 벽은 바깥 면의 반지름과, 벽과 창의 끝에서 끝까지의 호의 길이를 재고, 벽을 고치면 다시 맞춘다(807차)', () => {
   const d = new PlanDoc().layer('벽체');
   d.path([4000, 0], [0, 0], [0, 6000], [4000, 6000]);

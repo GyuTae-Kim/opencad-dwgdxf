@@ -15,7 +15,7 @@ import { type Loop, facesOf, widest } from '../wallqty/faces';
 import { type Source, type Space, type Wedge, along } from './space';
 
 /** 동그라미를 안쪽의 꺾은선으로 볼 때 가운데가 안으로 드는 깊이 */
-const SAG = 0.5;
+export const SAG = 0.5;
 /** 이보다 적게 넘는 데는 셈의 끝자리에서 나온 것이다 */
 export const SLACK = 1;
 
@@ -52,10 +52,10 @@ interface Beam {
   /** 보이는 데가 끊기는 선들 */
   shades: [Vec2, Vec2][];
 }
-const at = (p: Vec2, t: number, d: number): Vec2 => ({ x: p.x + d * Math.cos(t), y: p.y + d * Math.sin(t) });
-const reach = (p: Vec2, w: Wedge, t: number): [number, number] => [w.near ? along(p, t, w.near) : 0, along(p, t, w.far)];
+export const at = (p: Vec2, t: number, d: number): Vec2 => ({ x: p.x + d * Math.cos(t), y: p.y + d * Math.sin(t) });
+export const reach = (p: Vec2, w: Wedge, t: number): [number, number] => [w.near ? along(p, t, w.near) : 0, along(p, t, w.far)];
 const TAU = 2 * Math.PI;
-const within = (w: Wedge, t: number, slack = 0): number | null => {
+export const within = (w: Wedge, t: number, slack = 0): number | null => {
   for (const x of [t, t + TAU, t - TAU]) if (x >= w.a - slack && x <= w.b + slack) return Math.min(w.b, Math.max(w.a, x));
   return null;
 };
@@ -73,6 +73,27 @@ function crosses(p: Vec2, w: Wedge, rho: number): number[] {
     const half = Math.acos(Math.abs(h) / rho);
     return [foot - half, foot + half].flatMap((t) => ((x) => (x !== null && x > w.a && x < w.b ? [x] : []))(within(w, ((t % TAU) + TAU) % TAU)));
   });
+}
+/** 보이는 데가 끊기는 선들: 이웃한 두 부채꼴의 깊이가 다르면 그 사이가 그늘의 선이다. sides = 보는 점에서 시작하는 두 옆도(온 둘레를 보지 않는 눈 — 825차) */
+export function shadesOf(p: Vec2, mine: readonly Wedge[], sides = false): [Vec2, Vec2][] {
+  const shades: [Vec2, Vec2][] = [];
+  const shade = (t: number, a: number, b: number): void => void (Math.abs(a - b) > 1e-6 && shades.push([at(p, t, Math.min(a, b)), at(p, t, Math.max(a, b))]));
+  const [heads, tails] = [new Map<number, Wedge>(), new Map<number, Wedge>()];
+  for (const w of mine) (heads.has(w.group) || heads.set(w.group, w), tails.set(w.group, w));
+  mine.forEach((w, i) => {
+    const [before, next] = [mine[i - 1], mine[i + 1]];
+    const joined = (x: Wedge | undefined, y: Wedge | undefined): boolean => !!x && !!y && x.group === y.group && Math.abs(x.b - y.a) < 1e-10;
+    const [first, last] = [heads.get(w.group)!, tails.get(w.group)!];
+    // 온 둘레를 본 것이면 처음과 끝도 이어진다
+    const whole = w.near === null && Math.abs(last.b - first.a - TAU) < 1e-9;
+    const [n, f] = reach(p, w, w.b);
+    const y = joined(w, next) ? next! : whole && w === last ? first : null;
+    if (y) ((q) => (shade(w.b, n, q[0]), shade(w.b, f, q[1])))(reach(p, y, y.a));
+    // 귀에서 본 것의 두 옆은 벽이거나 이웃한 칸이다
+    else if (w.near || sides) shade(w.b, n, f);
+    if (!joined(before, w) && !(whole && w === first) && (w.near || sides)) ((q) => shade(w.a, q[0], q[1]))(reach(p, w, w.a));
+  });
+  return shades;
 }
 function beamOf(from: Source, cells: ReadonlySet<number>): Beam | null {
   const rho = -from.cost;
@@ -94,23 +115,7 @@ function beamOf(from: Source, cells: ReadonlySet<number>): Beam | null {
     }
     return { w, arcs };
   });
-  // 이웃한 두 부채꼴의 깊이가 다르면 그 사이가 그늘의 선이다
-  const shades: [Vec2, Vec2][] = [];
-  const shade = (t: number, a: number, b: number): void => void (Math.abs(a - b) > 1e-6 && shades.push([at(p, t, Math.min(a, b)), at(p, t, Math.max(a, b))]));
-  mine.forEach((w, i) => {
-    const [before, next] = [mine[i - 1], mine[i + 1]];
-    const joined = (x: Wedge | undefined, y: Wedge | undefined): boolean => !!x && !!y && x.group === y.group && Math.abs(x.b - y.a) < 1e-10;
-    // 온 둘레를 본 것이면 처음과 끝도 이어진다
-    const round = (x: Wedge): boolean => x.group === w.group && w.near === null && Math.abs(Math.abs(x.a) - Math.PI) < 1e-9;
-    const [first, last] = [mine.find((x) => x.group === w.group)!, mine.filter((x) => x.group === w.group).at(-1)!];
-    const whole = round(first) && Math.abs(last.b - Math.PI) < 1e-9 && w.near === null;
-    const [n, f] = reach(p, w, w.b);
-    const y = joined(w, next) ? next! : whole && w === last ? first : null;
-    if (y) ((q) => (shade(w.b, n, q[0]), shade(w.b, f, q[1])))(reach(p, y, y.a));
-    // 귀에서 본 것의 두 옆은 벽이거나 이웃한 칸이다
-    else if (w.near) shade(w.b, n, f);
-    if (!joined(before, w) && w.near) ((q) => shade(w.a, q[0], q[1]))(reach(p, w, w.a));
-  });
+  const shades = shadesOf(p, mine);
   return { from, rho, own, shades };
 }
 /** 그 점까지의 거리에서 덮는 거리를 뺀 것. 보이지 않으면 null */
@@ -225,7 +230,7 @@ export function coverOf(s: Space, room: number, list: readonly Source[], all = f
   return { area: area / 1e6, met: all ? discs.length > 0 : beams.length > 0, gaps };
 }
 /** 변들을 이은 둘레들 */
-function loopsAround(edges: readonly { a: Vec2; b: Vec2; va: number; vb: number }[]): Vec2[][] {
+export function loopsAround(edges: readonly { a: Vec2; b: Vec2; va: number; vb: number }[]): Vec2[][] {
   const by = new Map<number, { a: Vec2; b: Vec2; va: number; vb: number }[]>();
   for (const e of edges) ((l) => (l ? void l.push(e) : void by.set(e.va, [e])))(by.get(e.va));
   const out: Vec2[][] = [];
@@ -237,6 +242,23 @@ function loopsAround(edges: readonly { a: Vec2; b: Vec2; va: number; vb: number 
     out.push(ring);
   }
   return out;
+}
+
+/** 벽들이 볼록한 귀로만 한 줄로 이어졌고, 모두 90°까지 도는지(825차: 굽은 벽은 토막이 많아, 둘까지만 보면 그 곁을 토막의 크기까지 잘게 나눈다) */
+function bulges(walls: readonly { a: Vec2; b: Vec2; va: number; vb: number }[]): boolean {
+  const by = new Map(walls.map((e) => [e.va, e]));
+  const heads = new Set(walls);
+  let joints = 0;
+  for (const e of walls) {
+    const next = by.get(e.vb);
+    if (!next || next === e) continue;
+    if (cross(sub(e.b, e.a), sub(next.b, next.a)) < 0 || !heads.delete(next)) return false;
+    joints++;
+  }
+  if (joints !== walls.length - 1 || by.size !== walls.length) return false;
+  const first = [...heads][0]!;
+  const start = sub(first.b, first.a);
+  return walls.length === 2 || walls.every((e) => ((d) => start.x * d.x + start.y * d.y >= 0 && cross(start, d) >= 0)(sub(e.b, e.a)));
 }
 
 /** 빠진 데 하나에서 가장 먼 점 */
@@ -268,9 +290,8 @@ function farthest(loops: readonly Loop[], inner: Vec2, beams: readonly Beam[], w
   /** 그 네모에서 나올 수 있는 가장 큰 값 */
   const topOf = (c: Vec2, h: number, near: readonly (typeof walls)[number][], of: readonly Beam[]): number => {
     if (!inRoom(c)) return Infinity;
-    // 벽 하나나, 볼록한 귀 하나로만 잘린 네모는 볼록하다: 가운데에서 보이는 것이 온 네모에서 보인다
-    const [p, q] = near;
-    if (near.length > 2 || (near.length === 2 && !((p!.vb === q!.va && cross(sub(p!.b, p!.a), sub(q!.b, q!.a)) >= 0) || (q!.vb === p!.va && cross(sub(q!.b, q!.a), sub(p!.b, p!.a)) >= 0)))) return all ? cost(c)!.c + h * Math.SQRT2 : Infinity;
+    // 벽 하나나, 볼록하게 이어진 벽들(귀 하나 · 잘게 편 굽은 벽)로만 잘린 네모는 볼록하다: 가운데에서 보이는 것이 온 네모에서 보인다
+    if (near.length > 1 && !bulges(near)) return all ? cost(c)!.c + h * Math.SQRT2 : Infinity;
     if (all) return cost(c)!.c + h * Math.SQRT2;
     let top = Infinity;
     for (const b of of) {
