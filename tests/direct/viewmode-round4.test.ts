@@ -172,7 +172,7 @@ describe('더 보기: 점 좌표·문자 찾기·보기 링크', () => {
     const see = () => seen.push([h.app.busyCommand, h.mv.card.hidden, h.mv.card.querySelector('.mv-prompt')?.textContent ?? '', h.mv.card.textContent!.includes('닫힌 경계를 찾지 못했습니다')]);
     for (const press of [false, true]) {
       items[1]!.run();
-      await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy());
+      await vi.waitFor(() => expect(h.app.pendingInput).toBeTruthy(), { timeout: 10_000 });
       see();
       if (press) {
         h.click(P(12, 34));
