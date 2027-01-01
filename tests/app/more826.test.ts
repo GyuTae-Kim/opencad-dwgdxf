@@ -86,11 +86,12 @@ it('카메라: 벽이나 구석에서 보는 쪽까지 골라 번호와 화살�
   expect([t.button('더할 자리 찾기').disabled, t.box('add').some((x) => x.startsWith('찾으려면'))]).toEqual([false, false]);
   const n = t.count();
   t.button('더할 자리 찾기').click();
-  await vi.waitFor(() => expect(t.button('찾은 자리에 넣기')).toBeDefined());
+  // 자리와 쪽을 함께 찾는 셈이라 느린 기계에서는 1초(waitFor의 기본값)를 넘긴다
+  await vi.waitFor(() => expect(t.button('찾은 자리에 넣기')).toBeDefined(), { timeout: 10_000 });
   const found = t.box('add').filter((x) => /^\d+\. 사무실 \u00b7 보는 쪽 \d+\u00b0/.test(x)).length;
   expect([found > 0, t.painted('covers'), t.box('add').includes('처음부터 다시 재어 모두 덮였습니다.'), t.count()]).toEqual([true, Array.from({ length: found }, (_, i) => String(i + 1)), true, n]);
   t.button('찾은 자리에 넣기').click();
-  await vi.waitFor(() => expect(t.status()).toBe(`기호 ${found}개를 넣었습니다. 다시 재니 빠진 데가 없습니다.`));
+  await vi.waitFor(() => expect(t.status()).toBe(`기호 ${found}개를 넣었습니다. 다시 재니 빠진 데가 없습니다.`), { timeout: 10_000 });
   expect(t.count()).toBe(n + found);
 });
 
