@@ -9,7 +9,7 @@
 import { currentLanguage } from '../../site/i18n-core.mjs';
 import { type Entity, MODEL_SPACE, type Vec2 } from '../core/model';
 import type { ExtractResult } from '../edit/extract';
-import { type Bill, type Group, type Item, type Old, type Take, billOf, dec, grouped, unitPrice } from '../edit/bill/calc';
+import { type Bill, type Group, type Item, type Old, type Take, billOf, dec, grouped, unitOf as billUnit, unitPrice } from '../edit/bill/calc';
 import { BILL_APP, type BillCfg, cfgOf, pricesOf, readTableMark, tableMark } from '../edit/bill/mark';
 import { type Place, sumStuff } from '../edit/finish/schedule';
 import { fixed } from '../edit/points/frame';
@@ -32,8 +32,10 @@ import { finishesIn, roomQty } from './roomstuff-ui';
 import { toM, toM2 } from './rooms';
 import { itemOf, knownRuns, runsOf } from './runqty';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { coatFor, knownCoat } from './coat';
 import { knownPave, paveFor } from './pave';
 import { LINES, knownRoof, roofOf } from './roof';
+import { unitOf as orderUnit, upTo } from '../edit/coat/calc';
 import { slabOf } from './slab';
 import { familyOf } from '../edit/slab/words';
 import { knownTerrain, terrainOf } from './terrain';
@@ -44,9 +46,9 @@ import { knownWalls, wallsOf } from './wallqty';
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', coat: '방수 · 단열 · 미장 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', coat: 'COATQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -197,6 +199,14 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
         spot: (row) => ({ handles: [], pts: (row === 'area' || r.cfg.stuff.some((x) => x.id === row) ? r.roofs.flatMap((f) => f.loops[0]!) : r.read.runs.filter((x) => x.name === row).flatMap((x) => x.pts)).map(r.back) }),
       });
   }
+  // --- 방수 · 단열 · 미장 ----------------------------------------------------------------------
+  if (knownCoat(st)) {
+    const q = coatFor(app, st);
+    const sums = q.sums.filter((s) => s.rows.some((r) => r.got));
+    const takes: Part['takes'] = sums.map(({ coat: c, sum, least }) => ({ trade: 'coat', named: true, row: c.id, label: q.nameOf(c, uiText), name: q.nameOf(c, uiText), spec: [...(c.plies === null ? [] : [uiFill('{0}켜', String(c.plies))]), ...(c.t === null ? [] : [`T=${c.t}`])].join(' \u00b7 '), unit: billUnit(orderUnit(c)) || '?', qty: sum.qty === null ? null : upTo(sum.qty), least, ...(c.waste ? { had: c.waste } : {}) }));
+    const miss = (s: (typeof q.sums)[number]): number => s.lost + s.rows.reduce((n, { got }) => n + (got ? got.dark.holes.length + got.unsure.walls.length + Number(got.drains === null) : 1), 0);
+    if (takes.length) out.push({ src: 'coat', doc, takes, gaps: q.sums.reduce((n, s) => n + miss(s), 0), times: 1, notes: [], spot: (row) => ({ handles: [], pts: (q.sums.find((s) => s.coat.id === row)?.rows ?? []).flatMap((r) => r.room.r.ring) }) });
+  }
   // --- 포장과 경계석 ------------------------------------------------------------------------
   if (knownPave(st)) {
     const q = paveFor(app, st);
@@ -275,7 +285,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'coat' ? knownCoat(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;

@@ -332,6 +332,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
               { label: '벽 물량', cmd: 'WALLQTY', icon: 'table' },
               { label: '기초 · 슬래브 물량', cmd: 'SLABQTY', icon: 'table' },
               { label: '지붕 물량', cmd: 'ROOFQTY', icon: 'table' },
+              { label: '방수 · 단열 · 미장 물량', cmd: 'COATQTY', icon: 'table' },
               { label: '포장 · 경계석 물량', cmd: 'PAVEQTY', icon: 'table' },
               { label: '물량 내역서', cmd: 'BILLQTY', icon: 'table' },
               { label: '점 번호와 좌표표', cmd: 'POINTSET', icon: 'point' },
@@ -405,6 +406,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'ATTOUT', label: '속성 내보내기', icon: 'list', tip: '블록 속성을 탭 구분 파일로 (ATTOUT)' },
             { cmd: 'ATTIN', label: '속성 가져오기', icon: 'list', tip: '고친 속성 파일을 읽어 값 바꾸기 (ATTIN)' },
             { cmd: 'ATTEXT', label: '속성 추출', icon: 'table', tip: 'CDF·SDF·DXF로 속성 추출 (ATTEXT)' },
+            { cmd: 'ATTNUMBER', label: '속성 번호 매기기', icon: 'list', tip: '고른 블록의 속성에 도면에 없는 번호를 차례로 (ATTNUMBER)' },
           ],
           [
             { cmd: 'DYNPROPS', label: '동적 특성', icon: 'props', tip: '동적 블록 참조의 매개변수 값' },
@@ -466,6 +468,7 @@ const RIBBON: { tab: string; panels: Panel[] }[] = [
             { cmd: 'WALLQTY', label: '벽 물량', icon: 'table', tip: '평면의 벽을 종류마다 나눠 길이와 넓이를 재고 벽돌 · 석고보드 · 스터드의 수를 셈합니다 (WALLQTY)' },
             { cmd: 'SLABQTY', label: '기초 · 슬래브 물량', icon: 'table', tip: '평면의 기초와 슬래브를 일람표와 맞춰 콘크리트 · 거푸집 · 철근과 버림콘크리트의 양을 셈합니다 (SLABQTY)' },
             { cmd: 'ROOFQTY', label: '지붕 물량', icon: 'table', tip: '지붕 평면의 물매에서 면마다의 기운 넓이와 마루 · 추녀 · 골 · 처마 · 박공의 기운 길이와 자재의 장수를 셈합니다 (ROOFQTY)' },
+            { cmd: 'COATQTY', label: '방수 · 단열 · 미장 물량', icon: 'table', tip: '방의 이름마다 바닥과 벽과 천장의 어디에 얼마나 높이 바르는지 정하면 넓이와 구석의 길이와 시키는 양을 셈합니다 (COATQTY)' },
             { cmd: 'PAVEQTY', label: '포장 · 경계석 물량', icon: 'table', tip: '대지와 조경의 평면에서 자재마다의 포장 넓이와 켜와 장수, 자재와 자재 사이의 경계석의 길이와 개수를 셈합니다 (PAVEQTY)' },
             { cmd: 'BILLQTY', label: '물량 내역서', icon: 'table', tip: '벽 · 마감 · 보 · 기둥 · 기초 · 슬래브 · 철근의 물량을 품목마다 모아 할증과 단가를 곱한 한 장의 내역서를 만듭니다 (BILLQTY)' },
           ],

@@ -174,8 +174,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 813차 하나(REBAR의 조각): 위와 같다
   // 815차 하나(FRAMEQTY의 조각): 위와 같다
   // 816차 하나(WALLQTY의 조각): 위와 같다
-  // 828차 하나(PAVEQTY의 조각), 827차 하나(ROOFQTY의 조각), 824차 하나(COVERAGE의 조각), 823차 하나(ROOMLIGHT의 조각), 822차 하나(CIRCUITS의 조각), 820차 하나(TILELAYOUT의 조각), 819차 하나(ROOMELEV의 조각), 818차 하나(BILLQTY의 조각), 817차 하나(SLABQTY의 조각): 위와 같다
-  'src/app/commands.ts': 26,
+  // 829차 하나(COATQTY의 조각), 828차 하나(PAVEQTY의 조각), 827차 하나(ROOFQTY의 조각), 824차 하나(COVERAGE의 조각), 823차 하나(ROOMLIGHT의 조각), 822차 하나(CIRCUITS의 조각), 820차 하나(TILELAYOUT의 조각), 819차 하나(ROOMELEV의 조각), 818차 하나(BILLQTY의 조각), 817차 하나(SLABQTY의 조각): 위와 같다
+  'src/app/commands.ts': 27,
   // 805차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 파일을 읽는 사이 판을 닫거나 바꿨으면 쓰지 않는다(아래 막는 꼴)
   'src/app/terrain-ui.ts': 3,
   // 805차 하나: 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴)
@@ -263,6 +263,10 @@ const WAIT_TABLE: Record<string, number> = {
   // 828차 pave · pave-ui: 위의 roof와 같다
   'src/app/pave-ui.ts': 2,
   'src/app/pave.ts': 3,
+  // 829차 coat · coat-ui: 위의 pave와 같다. blkcmds-att: ATTNUMBER의 조각을 받는 사이 — 명령이 도는 동안이라 다른 명령이 끼지 않는다
+  'src/app/coat-ui.ts': 2,
+  'src/app/coat.ts': 3,
+  'src/app/blkcmds-att.ts': 1,
   'src/app/slabset-ui.ts': 1,
   // 816차 하나: 「마감재마다 더하기」의 조각을 받는 사이 — 받은 뒤 지금 도면의 목록으로 연다. 방을 다시 재는 사이 다른 도면으로 갔으면 열지 않는다(아래 막는 꼴)
   'src/app/roomfin-ui.ts': 1,
@@ -436,6 +440,9 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/roof.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.roofs\.length/, '지붕 물량 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(827)'],
   ['src/app/pave-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '포장 물량 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(828)'],
   ['src/app/pave.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.sums\(\)\.length/, '포장 물량 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(828)'],
+  ['src/app/coat-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '방수 물량 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(829)'],
+  ['src/app/coat.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.ready/, '방수 물량 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(829)'],
+  ['src/app/attseq.ts', /if \(!got \|\| app\.active !== st \|\| ctx\.signal\?\.aborted\) return;/, '속성 번호 — 창이 열린 사이 다른 도면이면 적지 않음(829)'],
   ['src/app/slab.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length/, '기초 · 슬래브 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(817)'],
   ['src/app/wallqty-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '벽 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(816)'],
   ['src/app/wallqty.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length/, '벽 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(816)'],
@@ -491,7 +498,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 423(109파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 430(112파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -511,7 +518,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 423 || Object.keys(seen).length !== 109) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 423·109)`);
+    if (total !== 430 || Object.keys(seen).length !== 112) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 430·112)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

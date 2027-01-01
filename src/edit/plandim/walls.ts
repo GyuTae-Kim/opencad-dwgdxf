@@ -109,6 +109,8 @@ const FAR = 15_000;
 const LEAST = 100;
 /** 한자리로 보는 거리. 벽의 두 면이 저마다 어긋난 것은 SLIP까지 */
 export const SAME = 3;
+/** 벽 물량이 기둥의 겉을 벽의 선과 함께 넣을 때의 도면층(wallqty/read.ts). 문짝으로 보지 않는다 */
+export const POST = '\u0001post';
 export const SLIP = 5;
 
 const dist = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
@@ -361,7 +363,8 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const joints = near(lines.length > shut.length ? shut.flatMap((w) => [w.a, w.b].map((p) => ({ p, w }))) : [], (x) => x.p, 50);
   const tips = near(lines.length > shut.length ? shut.flatMap((w) => [w.a, w.b].map((p) => ({ p, w }))) : [], (x) => x.p, THICK);
   const drawn = lines.filter((w) => {
-    if (!leaf(w.a, w.b)) return true;
+    // 열린 문짝의 끝이 둥근 기둥에 닿으면 기둥의 짧은 현이 문짝의 일부처럼 보인다(829차): 둘을 빼면 기둥이 끊겨 통째로 사라진다
+    if (!leaf(w.a, w.b) || ink.strokes[w.at]!.layer === POST) return true;
     const [a, b] = [w.a, w.b].map((p) => joints(p).filter((x) => dist(p, x.p) <= SAME));
     const d = minus(w.b, w.a);
     const l = Math.hypot(d.x, d.y);

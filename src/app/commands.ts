@@ -583,6 +583,12 @@ export function registerCommands(app: App): void {
     title: '포장 · 경계석 물량',
     run: async (ctx, arg) => (await import('./pave-ui')).paveQty(app, ctx, arg),
   });
+  // 방수 · 단열 · 미장 물량(829차). 순정 AutoCAD에 없는 이름이다: 방의 이름마다 바닥과 벽과 천장의 어디에 얼마나 높이 바르는지를 정하면 넓이와 구석의 길이와 시키는 양을 셈한다
+  app.register({
+    name: 'COATQTY',
+    title: '방수 · 단열 · 미장 물량',
+    run: async (ctx, arg) => (await import('./coat-ui')).coatQty(app, ctx, arg),
+  });
   // 물량 내역서(818차). 순정 AutoCAD에 없는 이름이다: 벽 · 마감 · 보 · 기둥 · 기초 · 슬래브 · 철근의 물량을 품목마다 모아 넣은 할증과 단가를 곱한다
   app.register({
     name: 'BILLQTY',

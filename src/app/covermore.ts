@@ -3,6 +3,7 @@
  *  - 지금의 기호는 옮기거나 지우지 않는다. 덮였는지 모르는 방과 보지 않는 방에는 더하지 않는다
  *  - 넣는 것은 이미 놓인 기호의 복사본이다(COPY와 같은 길): 도면층 · 배율 · 돌림 · 속성이 같다. 놓인 것이 모두 다른 블록 속에 들었으면 그 블록을 같은 배율과 돌림으로 새로 넣는다
  *  - 넣은 뒤에는 여느 기호라, 옮기거나 지우면 덮는 범위가 다시 재고, 기호 세기와 회로도 함께 센다
+ *  - 넣는 기호의 번호(829차): 사람이 어느 속성인지 고르면, 넣는 차례대로 도면에 없는 다음 번호를 적는다(edit/blkcmds/attseq.ts). 고르지 않으면 본뜬 것의 번호 그대로다
  *  - 카메라의 더할 자리와 보는 쪽은 coveraim.ts가 찾는다(827차). 넣을 때 본뜬 기호를 그 쪽으로 돌린다
  */
 import { type InsertEntity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
@@ -10,6 +11,7 @@ import type { Cover } from '../edit/cover/calc';
 import type { Job } from '../edit/cover/mark';
 import { type More, type RoomAsk, type Stuck, findMore } from '../edit/cover/more';
 import { wallsOf } from '../edit/cover/seats';
+import { type TagChoice, nextOf, numIn, numberOps, runFrom, tagsIn, twinsIn, usedIn, valueOf } from '../edit/blkcmds/attseq';
 import { copyEntity } from '../edit/geom/query';
 import { far } from '../edit/runs/plane';
 import type { App, CommandContext } from './app';
@@ -58,8 +60,30 @@ export function likeOf(set: Covers, got: Result, kind: string, on: (d: Device) =
   const top = all.find((d) => !d.inside && found.list.includes(d) && !/[/@]/.test(d.key));
   return top ? { d: top, top: true } : all[0] ? { d: all[0], top: false } : null;
 }
+/** 그 종류의 기호들의 속성 가운데 번호일 수 있는 것들과, 고른 속성의 다음 번호와 지금 겹친 번호들(829차). 블록 밖에 그린 기호와 속성이 없는 블록이면 빈 것 */
+export function serialOf(set: Covers, kind: string, tag: string): { tags: TagChoice[]; next: string | null; twins: { text: string; on: string[] }[] } {
+  const { doc } = set.st;
+  const own = [...new Set(set.found.list.filter((d) => d.kind === kind && !/[/@]/.test(d.key)).flatMap((d) => d.tops))].flatMap((h): InsertEntity[] => ((e) => (e?.type === 'INSERT' ? [e] : []))(doc.entityIndex.get(h)));
+  const tags = tagsIn(own).filter((t) => t.n);
+  const like = tags.find((t) => t.tag === tag)?.like[0];
+  if (!like) return { tags, next: null, twins: [] };
+  const used = usedIn(doc, tag);
+  return { tags, next: nextOf(used, like), twins: twinsIn(used) };
+}
+/** 방금 넣은 기호들에 이어서 번호를 적는다. 넣은 것과 한 번에 되돌아간다. 적은 번호들 */
+function numberNew(ctx: CommandContext, set: Covers, kind: string, tag: string, made: readonly string[]): string[] {
+  const { doc, session } = set.st;
+  const list = made.flatMap((h): InsertEntity[] => ((e) => (e?.type === 'INSERT' && valueOf(e, tag) !== null ? [e] : []))(doc.entityIndex.get(h)));
+  const like = serialOf(set, kind, tag).tags.find((t) => t.tag === tag)?.like[0];
+  const used = usedIn(doc, tag, new Set(made));
+  const first = like && numIn(like) ? nextOf(used, like) : null;
+  const run = first && runFrom(used, first, list.length);
+  if (!run || !list.length) return [];
+  session.commit({ label: 'COVERAGE', ops: numberOps(list.map((e, i) => ({ e, to: run[i]! })), tag, (h) => session.ownerOf(h)), group: ctx.group });
+  return run;
+}
 /** 그 답이 지금의 것인지 볼 열쇠 */
-export const addKey = (set: Covers, got: Result, only: number): string => JSON.stringify([set.st.gen, set.by, got.job, set.cfg.off, set.cfg.mm, only]);
+export const addKey = (set: Covers, got: Result, only: number): string => JSON.stringify([set.st.gen, set.by, { ...got.job, add: { ...got.job.add, tag: '' } }, set.cfg.off, set.cfg.mm, only]);
 
 /** 더할 자리를 찾는다. only = 그 방만(0이면 모두). 하나씩 고를 때마다 지금까지의 수를 낸다. 셈할 수 없으면 null */
 export function* planAdd(set: Covers, got: Result, only = 0): Generator<number, Adding | null> {
@@ -143,8 +167,8 @@ export function groupsOf(list: readonly RoomCover[], all: boolean, links: readon
   return [...by.values()];
 }
 
-/** 찾은 자리에 기호를 넣는다. 명령 취소 한 번으로 되돌아간다. 넣은 것마다 이룬 객체의 핸들과 보는 쪽 */
-export function putAdd(app: App, ctx: CommandContext, set: Covers, got: Result, plan: Adding): { tops: string[]; dir: number | null }[] {
+/** 찾은 자리에 기호를 넣는다. 명령 취소 한 번으로 되돌아간다. 넣은 것마다 이룬 객체의 핸들과 보는 쪽과, 이어서 매긴 번호 */
+export function putAdd(app: App, ctx: CommandContext, set: Covers, got: Result, plan: Adding): { tops: string[]; dir: number | null; no?: string }[] {
   const { see } = got.job;
   const aimed = plan.put.some((x) => x.dir !== null);
   const like = likeOf(set, got, plan.kind.key, (d) => !aimed || lookOf(see, d) !== null);
@@ -159,7 +183,8 @@ export function putAdd(app: App, ctx: CommandContext, set: Covers, got: Result, 
     const before = doc.blocks.get(MODEL_SPACE)!.entities.length;
     commitResults(app, ctx, plan.put.flatMap(({ p, dir }) => ((d, [m0, m1, m2, m3, e, f]) => own.map((x) => copyEntity(x, [m0, m1, m2, m3, e + d.x, f + d.y], doc)))(by(p), rotateAbout(set.back(c), spin(dir)))), 'COVERAGE', { quiet: true });
     const made = doc.blocks.get(MODEL_SPACE)!.entities.slice(before).map((e) => e.handle);
-    return made.length ? plan.put.map(({ dir }, i) => ({ tops: made.slice(i * own.length, (i + 1) * own.length), dir })) : [];
+    const nos = got.job.add.tag ? numberNew(ctx, set, plan.kind.key, got.job.add.tag, made) : [];
+    return made.length ? plan.put.map(({ dir }, i) => ({ tops: made.slice(i * own.length, (i + 1) * own.length), dir, ...(nos[i] ? { no: nos[i] } : {}) })) : [];
   }
   const { d } = like;
   const def = d.kind.startsWith('b:') ? doc.blocks.get(tableKey(d.kind.slice(2))) : undefined;

@@ -156,6 +156,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/slab-ui.ts': 1,
       'src/app/roof-ui.ts': 1,
       'src/app/pave-ui.ts': 1,
+      'src/app/coat-ui.ts': 1,
       'src/app/bill-ui.ts': 1,
       'src/app/elev-ui.ts': 1,
       // 820차: 타일 나누기 판 — 위와 같다
