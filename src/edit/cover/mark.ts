@@ -2,6 +2,7 @@
 import type { Entity, XData } from '../../core/model';
 import { XD_LIMIT, xdataSize } from '../../core/xdsize';
 import { packCfg, readCfg } from '../cfgmark';
+import type { Where } from './seats';
 
 export const COVER_APP = 'OPENCAD_COVER';
 
@@ -33,6 +34,17 @@ export interface See extends EyeSet {
   /** 기호 하나의 보는 쪽을 사람이 정한 것: 제 축에서 잰 각이라 블록을 돌리면 함께 돈다. sig = 축을 믿지 못하는 것의 그때 모양 */
   turned: { k: string; a: number; sig: string }[];
 }
+/** 빠진 데를 없앨 더할 자리에서 넣은 값(826차) */
+export interface AddSet {
+  /** 더할 기호의 종류. 빈 글이면 하나뿐인 것 */
+  kind: string;
+  where: Where;
+  /** 격자의 칸(m)과, 칸을 방의 가운데에서 양쪽으로 나누는지 */
+  grid: [number | null, number | null];
+  centred: boolean;
+  /** 가장 많이 더할 수 */
+  most: number;
+}
 /** 함께 보는 것 하나: 「감지기」 · 「소화기」 */
 export interface Job {
   id: string;
@@ -50,6 +62,7 @@ export interface Job {
   wall: [number | null, number | null];
   gap: [number | null, number | null];
   see: See;
+  add: AddSet;
 }
 /** 보지 않는 방. 자리(도면 좌표)와 이름으로 찾는다 */
 export interface Off {
@@ -75,7 +88,12 @@ const text = (v: unknown, most = 200): string => (typeof v === 'string' ? v.slic
 const num = (v: unknown, [lo, hi]: readonly [number, number]): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 const pair = (v: unknown, range: readonly [number, number]): [number | null, number | null] => [num(list(v)[0], range), num(list(v)[1], range)];
 /** 넣을 수 있는 한계(m, m²) */
-export const RANGE = { r: [0.1, 1000], most: [0.1, 1e6], wall: [0, 100], gap: [0, 1000] } as const;
+export const RANGE = { r: [0.1, 1000], most: [0.1, 1e6], wall: [0, 100], gap: [0, 1000], grid: [0.05, 100], add: [1, 999] } as const;
+export const WHERES = ['any', 'wall', 'grid', 'mid'] as const;
+function addOf(v: unknown): AddSet {
+  const o = obj(v);
+  return { kind: text(o.kind), where: WHERES.find((w) => w === o.where) ?? 'any', grid: pair(o.grid, RANGE.grid), centred: o.centred === true, most: Math.round(num(o.most, RANGE.add) ?? 30) };
+}
 /** 카메라의 값마다 넣을 수 있는 한계 */
 export const EYE: Record<keyof EyeSet, readonly [number, number]> = { face: [-360, 360], fov: [1, 360], near: [0, 1000], up: [0, 200], low: [0, 200], down: [0, 90], tall: [1, 179], px: [1, 100_000] };
 const EYES = Object.keys(EYE) as (keyof EyeSet)[];
@@ -92,7 +110,7 @@ const newId = (had: readonly string[]): string => ((n) => `j${n}`)(had.reduce((m
 export function jobOf(v: unknown, had: readonly string[]): Job {
   const o = obj(v);
   const id = text(o.id, 20);
-  return { id: /^j\d+$/.test(id) && !had.includes(id) ? id : newId(had), name: text(o.name, 60), how: o.how === 'over' || o.how === 'walk' || o.how === 'see' ? o.how : 'line', kinds: Object.fromEntries(Object.entries(obj(o.kinds)).map(([k, r]) => [k, num(r, RANGE.r)])), r: num(o.r, RANGE.r), open: o.open === true, most: num(o.most, RANGE.most), wall: pair(o.wall, RANGE.wall), gap: pair(o.gap, RANGE.gap), see: seeOf(o.see) };
+  return { id: /^j\d+$/.test(id) && !had.includes(id) ? id : newId(had), name: text(o.name, 60), how: o.how === 'over' || o.how === 'walk' || o.how === 'see' ? o.how : 'line', kinds: Object.fromEntries(Object.entries(obj(o.kinds)).map(([k, r]) => [k, num(r, RANGE.r)])), r: num(o.r, RANGE.r), open: o.open === true, most: num(o.most, RANGE.most), wall: pair(o.wall, RANGE.wall), gap: pair(o.gap, RANGE.gap), see: seeOf(o.see), add: addOf(o.add) };
 }
 /** 아무 값에서나 바른 것만 읽는다. 볼 것은 하나 넘게 있다 */
 export function cfgOf(v: unknown): CoverCfg {

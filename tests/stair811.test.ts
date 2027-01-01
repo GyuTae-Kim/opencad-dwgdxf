@@ -79,6 +79,8 @@ it('자른 선 너머에 온전한 단이 하나뿐이거나 없으면 앞 구�
   const told = (to: Partial<StairSpec>, k: PlanKind): unknown[] => findStairs(all(planOf(of(to), k, 100))).map((f) => [f.n, f.part, f.front]);
   // 9 + 8단을 1,800에서 자르면 참을 지나 둘째 구간의 첫 디딤판이다
   expect((['you', 'two', 'ell'] as const).map((form) => told({ form, cutAt: 1800 }, 'low'))).toEqual([[[9, true, true]], [[9, true, true]], [[9, true, true]]]);
+  // 참이 폭보다 아주 넓어도(폭 1,200, 참 3,800) 두 구간이 한 계단이다(826차)
+  expect([told({ form: 'ell', landing: 3800, cutAt: 1800 }, 'low'), told({ form: 'ell', landing: 3800 }, 'mid')]).toEqual([[[9, true, true]], [[17, false, false]]]);
   // 자른 선이 앞 구간에 있거나 없으면 전과 같다
   expect([told({ form: 'you' }, 'mid'), told({ form: 'one' }, 'top')]).toEqual([[[17, false, false]], [[17, false, false]]]);
 });

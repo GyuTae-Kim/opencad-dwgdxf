@@ -1,0 +1,167 @@
+/**
+ * 빠진 데를 없앨 더할 자리(COVERAGE — 826차)의 차례: 덮는 범위의 답에서 이어진 방들을 묶어 edit/cover/more.ts에 묻고, 찾은 자리에 같은 기호를 넣는다
+ *  - 지금의 기호는 옮기거나 지우지 않는다. 덮였는지 모르는 방과 보지 않는 방에는 더하지 않는다
+ *  - 넣는 것은 이미 놓인 기호의 복사본이다(COPY와 같은 길): 도면층 · 배율 · 돌림 · 속성이 같다. 놓인 것이 모두 다른 블록 속에 들었으면 그 블록을 같은 배율과 돌림으로 새로 넣는다
+ *  - 넣은 뒤에는 여느 기호라, 옮기거나 지우면 덮는 범위가 다시 재고, 기호 세기와 회로도 함께 센다
+ *  - 카메라의 더할 자리는 아직 찾지 않는다(보는 쪽까지 골라야 한다)
+ */
+import { type InsertEntity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
+import type { Cover } from '../edit/cover/calc';
+import type { Job } from '../edit/cover/mark';
+import { type More, type RoomAsk, type Stuck, findMore } from '../edit/cover/more';
+import { wallsOf } from '../edit/cover/seats';
+import { copyEntity } from '../edit/geom/query';
+import { far } from '../edit/runs/plane';
+import type { App, CommandContext } from './app';
+import { type Covers, type Kind, LARGE, type Result, type RoomCover, WALL, wide } from './cover';
+import { type Device, centreOf } from './devices';
+import type { RoomAt } from './lightrooms';
+import { commitResults, translate } from './modify';
+
+/** 비어서 찾지 못하는 것: 더할 기호 · 격자의 칸 */
+export type AddLack = 'pick' | 'grid';
+export interface Adding {
+  /** 이 답을 낸 값들. 도면이나 값이 달라지면 옛것이다. only = 그 방만 물었다(0이면 모두) */
+  key: string;
+  only: number;
+  kind: Kind;
+  put: { p: Vec2; room: RoomAt; hull: Vec2[] }[];
+  /** 적어도 드는 수 */
+  least: number;
+  /** 더한 뒤 처음부터 다시 잰 방들 */
+  rooms: Map<RoomAt, Cover>;
+  /** 다시 재어도 남은 빠진 데(m²) */
+  left: number;
+  stuck: (Omit<Stuck, 'room'> & { room: RoomAt })[];
+  /** 덮였는지 몰라 더하지 않은 방의 수 */
+  unknown: number;
+  /** 그림이 커서 벽에 걸리는지 보지 않았다 */
+  large: boolean;
+}
+
+/** 더할 기호의 종류. 여럿인데 고르지 않았으면 null */
+export function addKind(set: Covers, j: Job): Kind | null {
+  const on = set.kinds.filter((k) => k.key in j.kinds);
+  return on.find((k) => k.key === j.add.kind) ?? (on.length === 1 ? on[0]! : null);
+}
+export function addLacks(set: Covers, j: Job): AddLack[] {
+  return [...(addKind(set, j) ? [] : ['pick' as const]), ...(j.add.where === 'grid' && j.add.grid.some((g) => g === null) ? ['grid' as const] : [])];
+}
+/** 본뜰 기호: 도면에 바로 놓인 것, 없으면 다른 블록 속의 것 */
+function likeOf(set: Covers, got: Result, kind: string): { d: Device; top: boolean } | null {
+  const { found } = set;
+  const all = [...got.signs.filter((s) => s.d.kind === kind).map((s) => s.d), ...found.list.filter((d) => d.kind === kind), ...[...found.nest.values()].flat().filter((d) => d.kind === kind)];
+  const top = all.find((d) => !d.inside && found.list.includes(d) && !/[/@]/.test(d.key));
+  return top ? { d: top, top: true } : all[0] ? { d: all[0], top: false } : null;
+}
+/** 그 답이 지금의 것인지 볼 열쇠 */
+export const addKey = (set: Covers, got: Result, only: number): string => JSON.stringify([set.st.gen, set.by, got.job, set.cfg.off, set.cfg.mm, only]);
+
+/** 더할 자리를 찾는다. only = 그 방만(0이면 모두). 하나씩 고를 때마다 지금까지의 수를 낸다. 셈할 수 없으면 null */
+export function* planAdd(set: Covers, got: Result, only = 0): Generator<number, Adding | null> {
+  const { job, reach } = got;
+  const kind = addKind(set, job);
+  const like = kind && likeOf(set, got, kind.key);
+  if (!reach || !kind || !like || addLacks(set, job).length || job.how === 'see') return null;
+  const { rooms } = set.read;
+  const list = got.rooms.filter((r) => !r.off && r.cover && (!only || r.room.no === only));
+  const c = centreOf(like.d);
+  const large = wide(like.d.hull) > LARGE;
+  const hull = like.d.hull.map((p) => ({ x: p.x - c.x, y: p.y - c.y }));
+  const out: Adding = { key: addKey(set, got, only), only, kind, put: [], least: 0, rooms: new Map(), left: 0, stuck: [], unknown: got.rooms.filter((r) => !r.off && !r.cover && (!only || r.room.no === only)).length, large };
+  const ways = set.ways(job);
+  const size = (d: Device): number => (wide(d.hull) > LARGE ? 0 : d.hull.reduce((m, p) => Math.max(m, far(p, centreOf(d))), 0));
+  const ask = (r: RoomCover): RoomAsk => ({
+    room: rooms.indexOf(r.room), shape: r.room.shape, turn: r.room.turn, gaps: r.cover!.gaps,
+    doors: set.read.ways.flatMap((w) => w.sides.flatMap((s) => (rooms[s.room] === r.room ? [[s.a, s.b] as const] : []))),
+    signs: r.signs.map((s) => ({ p: s.at, r: size(s.d) })),
+    walls: wallsOf(r.room.shape.ring).filter(([a, b]) => far(a, b) >= WALL),
+  });
+  const mm = (v: number | null): number | null => (v === null ? null : v * 1000);
+  const solve = function* (group: readonly RoomCover[], most: number, quotas: { rooms: number[]; n: number }[]): Generator<number, More> {
+    return yield* findMore({
+      space: reach.space, how: job.how as 'line' | 'over' | 'walk', r: (job.kinds[kind.key] ?? job.r!) * 1000, most, rooms: group.map(ask), sources: reach.sources, quotas,
+      wallFar: mm(job.wall[1]), gapFar: mm(job.gap[1]),
+      seat: { where: job.add.where, body: large ? null : hull, grid: [mm(job.add.grid[0]) ?? 0, mm(job.add.grid[1]) ?? 0], centred: job.add.centred, wall: mm(job.wall[0]) ?? 0, gap: mm(job.gap[0]) ?? 0 },
+    });
+  };
+  const done: { group: RoomCover[]; got: More }[] = [];
+  const count = (): number => done.reduce((n, d) => n + d.got.put.length, 0);
+  const wants = (r: RoomCover): boolean => r.cover!.gaps.length > 0 || (r.need !== null && r.signs.length < r.need) || r.faults.some((f) => f.why === 'gapFar' || f.why === 'wallFar');
+  // 넓게 빠진 데부터: 수를 다 쓰면 뒤의 것은 남는다
+  const lost = (g: readonly RoomCover[]): number => g.reduce((n, r) => n + r.lost!, 0);
+  for (const group of groupsOf(list, job.how === 'over', ways.map((w) => w.rooms.map((i) => rooms[i]!))).filter((g) => g.some(wants)).sort((a, b) => lost(b) - lost(a))) {
+    const quotas = group.flatMap((r) => (r.need !== null && r.need > r.signs.length ? [{ rooms: [rooms.indexOf(r.room)], n: r.need - r.signs.length }] : []));
+    const run = solve(group, job.add.most - count(), quotas);
+    for (let x = run.next(); ; x = run.next()) {
+      if (x.done) {
+        done.push({ group, got: x.value });
+        break;
+      }
+      yield count() + x.value;
+    }
+  }
+  // 모든 방을 합쳐 드는 수(걸어가는 거리 · 벽을 넘기는 반경)에 모자라면 가장 넓은 벌에 더한다
+  const owed = (got.need ?? 0) - got.placed - count();
+  if (!only && got.need !== null && owed > 0 && list.length) {
+    const groups = groupsOf(list, job.how === 'over', ways.map((w) => w.rooms.map((i) => rooms[i]!)));
+    const area = (g: readonly RoomCover[]): number => g.reduce((n, r) => n + r.room.area, 0);
+    const group = groups.reduce((m, g) => (area(g) > area(m) ? g : m));
+    const had = done.findIndex((d) => d.group[0] === group[0]);
+    const was = had < 0 ? 0 : done.splice(had, 1)[0]!.got.put.length;
+    const run = solve(group, job.add.most - count(), [{ rooms: group.map((r) => rooms.indexOf(r.room)), n: was + owed }]);
+    for (let x = run.next(); ; x = run.next()) {
+      if (x.done) {
+        done.push({ group, got: x.value });
+        break;
+      }
+      yield count() + x.value;
+    }
+  }
+  const at = (i: number): RoomAt => rooms[i]!;
+  for (const { got: g } of done) {
+    for (const { p, room } of g.put) out.put.push({ p, room: at(room), hull: hull.map((q) => ({ x: q.x + p.x, y: q.y + p.y })) });
+    for (const { room, cover } of g.covers) out.rooms.set(at(room), cover);
+    for (const s of g.stuck) out.stuck.push({ ...s, room: at(s.room) });
+    out.least += g.least;
+  }
+  out.left = [...out.rooms.values()].reduce((n, x) => n + x.gaps.reduce((m, g) => m + g.area, 0), 0);
+  return out;
+}
+/** 서로 이어져 함께 보아야 하는 방들의 벌 */
+function groupsOf(list: readonly RoomCover[], all: boolean, links: readonly (readonly RoomAt[])[]): RoomCover[][] {
+  if (all) return list.length ? [[...list]] : [];
+  const lead = new Map<RoomAt, RoomAt>();
+  const top = (r: RoomAt): RoomAt => ((up) => (up && up !== r ? top(up) : r))(lead.get(r));
+  for (const l of links) for (const r of l.slice(1)) ((a, b) => a !== b && lead.set(a, b))(top(r), top(l[0]!));
+  const by = new Map<RoomAt, RoomCover[]>();
+  for (const r of list) ((k) => ((g) => (g ? void g.push(r) : void by.set(k, [r])))(by.get(k)))(top(r.room));
+  return [...by.values()];
+}
+
+/** 찾은 자리에 기호를 넣는다. 명령 취소 한 번으로 되돌아간다. 넣은 수 */
+export function putAdd(app: App, ctx: CommandContext, set: Covers, got: Result, plan: Adding): number {
+  const like = likeOf(set, got, plan.kind.key);
+  if (!like || !plan.put.length) return 0;
+  const { doc, session } = set.st;
+  const c = centreOf(like.d);
+  const by = (p: Vec2): Vec2 => ({ x: (p.x - c.x) / set.k, y: (p.y - c.y) / set.k });
+  if (like.top) {
+    const own = like.d.tops.flatMap((h) => doc.entityIndex.get(h) ?? []);
+    const before = doc.blocks.get(MODEL_SPACE)!.entities.length;
+    commitResults(app, ctx, plan.put.flatMap(({ p }) => ((d) => own.map((e) => copyEntity(e, translate(d.x, d.y), doc)))(by(p))), 'COVERAGE', { quiet: true });
+    return doc.blocks.get(MODEL_SPACE)!.entities.length > before ? plan.put.length : 0;
+  }
+  const { d } = like;
+  const def = d.kind.startsWith('b:') ? doc.blocks.get(tableKey(d.kind.slice(2))) : undefined;
+  if (!def) return 0;
+  const [u, v] = d.axes ?? [{ x: 1, y: 0 }, { x: 0, y: 1 }];
+  const space = doc.blocks.get(MODEL_SPACE)!;
+  const scale = { x: Math.hypot(u.x, u.y), y: Math.hypot(v.x, v.y) * (u.x * v.y - u.y * v.x < 0 ? -1 : 1), z: 1 };
+  const ops = plan.put.map(({ p }) => {
+    const at = set.back({ x: d.at.x + p.x - c.x, y: d.at.y + p.y - c.y });
+    return { kind: 'add' as const, block: MODEL_SPACE, entity: { ...entityDefaults(), handle: session.newHandle(), owner: space.recordHandle, layer: d.layer, type: 'INSERT', block: def.name, insert: { ...at, z: 0 }, scale: { ...scale }, rotation: Math.atan2(u.y, u.x), extrusion: { x: 0, y: 0, z: 1 }, attribs: [], columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0 } as InsertEntity };
+  });
+  session.commit({ label: 'COVERAGE', ops, group: ctx.group });
+  return ops.length;
+}

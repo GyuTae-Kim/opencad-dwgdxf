@@ -207,6 +207,9 @@ function stepsOf(walls: readonly Stroke[], mm: number): { own: Set<Stroke>; at: 
   return { own, at };
 }
 
+/** 긴 변이 짧은 변의 1.5배까지면 기둥으로 본다(mm). 600 × 400처럼 꼭 1.5배인 것이 돌리거나 m로 그린 도면의 반올림에 벽이 되지 않게 1 mm를 둔다(826차) */
+export const stocky = (w: number, l: number): boolean => l <= 1.5 * w + 1;
+
 /** 벽의 도면층에 홀로 선, 어느 선도 닿지 않은 짧은 네모: 기둥이다. 문짝의 곁에 있으면 그 사이가 문처럼 보이므로 먼저 뺀다. 기둥에 붙었거나 문과 창의 줄이 옆면에서 시작하면 개구부 옆의 짧은 벽이다 */
 function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]): { own: Set<Stroke>; at: { c: Vec2; was: number[]; quad: Poly }[] } {
   const to = (p: Vec2): Vec2 => ({ x: p.x * ink.mm, y: p.y * ink.mm });
@@ -218,7 +221,7 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
   const at: { c: Vec2; was: number[]; quad: Poly }[] = [];
   for (const { pts } of boxesOf(list.map(({ a, b }) => ({ a, b, layer: '', on: null })), 1500)) {
     const [w, l] = [far(pts[0]!, pts[1]!), far(pts[1]!, pts[2]!)].sort((a, b) => a - b) as [number, number];
-    if (w < 200 || l > 1.5 * w) continue;
+    if (w < 200 || !stocky(w, l)) continue;
     const quad = areaOf(pts) < 0 ? [...pts].reverse() : [...pts];
     const near = hits(tree, ...spread(boundsOf(grown(quad, 2 * SLIP)))).map((i) => list[i]!).filter((x) => ((c) => c.length > 1)(meetLine(x.a, x.b, grown(quad, SLIP))));
     if (!near.every((x) => [x.a, x.b].every((p) => inPoly(p, quad, SLIP)))) continue;
@@ -446,7 +449,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   for (const x of lone.at) faults.push({ why: 'loner', at: back(x.c), was: x.was });
   for (const x of steps.at) faults.push({ why: 'steps', at: back(x.c), was: x.was });
   const lumps: Poly[] = [];
-  const squat = (b: Band): boolean => longOf(b) <= 1.5 * thick(b) && !b.runs.flat().some((r) => r.own.some((x) => x.tag === 'lid'));
+  const squat = (b: Band): boolean => stocky(thick(b), longOf(b)) && !b.runs.flat().some((r) => r.own.some((x) => x.tag === 'lid'));
   table = quads();
   for (const b of [...live]) {
     if (!live.has(b) || !squat(b)) continue;

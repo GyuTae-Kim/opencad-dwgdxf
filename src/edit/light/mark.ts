@@ -62,6 +62,8 @@ export interface LightCfg {
   /** 점의 간격(0이면 0.5 m, 넓은 방은 더)과 벽에서 뺄 폭(m) */
   step: number;
   rim: number;
+  /** 같은 밝기의 선을 그을 밝기들(lx — 826차) */
+  iso: number[];
   /** 고른 둘레들로 방을 삼는다: 저마다 이룬 객체의 핸들 */
   picks: string[][];
   mm: number;
@@ -73,7 +75,9 @@ const text = (v: unknown, most = 200): string => (typeof v === 'string' ? v.slic
 const num = (v: unknown, [lo, hi]: readonly [number, number]): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 const words = (v: unknown): string[] => list(v).map((x) => text(x)).filter(Boolean);
 /** 넣을 수 있는 한계 */
-export const RANGE = { flux: [1, 1e7], eff: [1, 100], watt: [0, 1e5], u: [0.01, 2], keep: [0.01, 1], hang: [0.1, 100], plane: [0, 50], lux: [0.1, 1e5], beam: [1, 180], turn: [-360, 360], wall: [0, 50], most: [0.1, 100], step: [0.05, 10], rim: [0, 10] } as const;
+export const RANGE = { flux: [1, 1e7], eff: [1, 100], watt: [0, 1e5], u: [0.01, 2], keep: [0.01, 1], hang: [0.1, 100], plane: [0, 50], lux: [0.1, 1e5], beam: [1, 180], turn: [-360, 360], wall: [0, 50], most: [0.1, 100], step: [0.05, 10], rim: [0, 10], iso: [0.1, 1e5] } as const;
+/** 한 번에 그을 밝기의 수 */
+export const LEVELS = 20;
 const baseOf = (v: unknown): Base => (v === 'out' ? 'out' : 'lamp');
 export function lampOf(v: unknown): Lamp {
   const o = obj(v);
@@ -89,19 +93,24 @@ export function cfgOf(v: unknown): LightCfg {
     rooms: list(o.rooms).map(obj).flatMap((r) => ((x, y) => (x === null || y === null ? [] : [{ x, y, name: text(r.name), lux: num(r.lux, RANGE.lux), plane: num(r.plane, RANGE.plane), hang: num(r.hang, RANGE.hang), lamp: text(r.lamp), col: text(r.col), off: r.off === true }]))(num(r.x, far), num(r.y, far))),
     lux: num(o.lux, RANGE.lux), plane: num(o.plane, RANGE.plane), hang: num(o.hang, RANGE.hang), keep: num(o.keep, RANGE.keep), lamp: text(o.lamp), col: text(o.col),
     wall: num(o.wall, RANGE.wall), most: num(o.most, RANGE.most), flip: o.flip === true, avoid: Array.isArray(o.avoid) ? words(o.avoid) : null,
-    step: num(o.step, RANGE.step) ?? 0, rim: num(o.rim, RANGE.rim) ?? 0,
+    step: num(o.step, RANGE.step) ?? 0, rim: num(o.rim, RANGE.rim) ?? 0, iso: list(o.iso).flatMap((v) => num(v, RANGE.iso) ?? []).slice(0, LEVELS),
     picks: list(o.picks).map(words).filter((l) => l.length), mm: num(o.mm, [0, 1e6]) ?? 0,
   };
 }
 /** 확장 자료는 객체 하나에 16,383바이트까지다. 길면 조명률 표를, 그래도 길면 넣은 값을 모두 뺀다 */
-export function tableMark(cfg: LightCfg): XData {
+export const tableMark = (cfg: LightCfg): XData => pack({}, cfg);
+/** 같은 밝기의 선과 그 글(826차). 넣은 것들 가운데 첫째에만 값을 적는다 */
+export const isoMark = (cfg: LightCfg | null): XData => (cfg ? pack({ what: 'iso' }, cfg) : packCfg(LIGHT_APP, { what: 'iso' }));
+function pack(what: object, cfg: LightCfg): XData {
   const bare = { ...cfg, lamps: Object.fromEntries(Object.entries(cfg.lamps).map(([k, l]) => [k, { ...l, table: '' }])) };
-  return [cfg, bare].map((c) => packCfg(LIGHT_APP, { cfg: c })).find((x) => xdataSize([x]) <= XD_LIMIT - 1000) ?? packCfg(LIGHT_APP, {});
+  return [cfg, bare].map((c) => packCfg(LIGHT_APP, { ...what, cfg: c })).find((x) => xdataSize([x]) <= XD_LIMIT - 1000) ?? packCfg(LIGHT_APP, what);
 }
-/** 넣은 표인지와, 거기 적힌 값 */
-export const readTableMark = (e: Entity | undefined): { cfg: LightCfg | null } | null => ((o) => (typeof o === 'object' && o ? { cfg: 'cfg' in o ? cfgOf((o as Raw).cfg) : null } : null))(readCfg(LIGHT_APP, e));
+/** 넣은 표나 같은 밝기의 선인지와, 거기 적힌 값 */
+export const readTableMark = (e: Entity | undefined): { iso: boolean; cfg: LightCfg | null } | null => ((o) => (typeof o === 'object' && o ? { iso: (o as Raw).what === 'iso', cfg: 'cfg' in o ? cfgOf((o as Raw).cfg) : null } : null))(readCfg(LIGHT_APP, e));
+/** 같은 밝기의 선이나 그 글인지: 평면을 읽을 때 보지 않는다 */
+export const isIsoMark = (e: Entity | undefined): boolean => !!e?.xdata?.some((x) => x.app === LIGHT_APP) && !!readTableMark(e)?.iso;
 /** 앱이 늘어놓은 등: 다시 늘어놓으면 이것만 걷는다. 회로와 수량은 여느 등처럼 센다 */
 export const lampMark = (room: string): XData => ({ app: LIGHT_APP, items: ['lamp', room].map((value) => ({ code: 1000, value })) });
 export const isLampMark = (e: Entity | undefined): boolean => e?.xdata?.find((x) => x.app === LIGHT_APP)?.items[0]?.value === 'lamp';
-/** 도면에 넣은 표인지: 인쇄하기 전에 지금과 견준다 */
+/** 도면에 넣은 표나 선인지: 인쇄하기 전에 지금과 견준다 */
 export const isLightTable = (e: Entity | undefined): boolean => e?.xdata?.find((x) => x.app === LIGHT_APP)?.items[0]?.value === 'table';

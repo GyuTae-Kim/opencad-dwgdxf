@@ -1697,23 +1697,32 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 빠진 데에 더할 자리, 같은 밝기의 선, 보드의 장수와 그려진 계단의 단(826차 — 리드가 정함):
+  `COVERAGE`의 상자 `add`. 놓을 수 있는 자리는 `src/edit/cover/seats.ts`(`Seats` — 네 가지 놓을 데를 `list` · `snap` · `bar`로 답함. 더하려면 줄이나 점을 내는 법만 더하면 됨), 고르기와 줄이기와 다시 재기와 적어도 드는 수는 `more.ts`(`findMore` — 한 걸음마다 수를 내는 제너레이터), 방을 묶고 도면에 넣는 것은 `src/app/covermore.ts`(`planAdd` · `putAdd`), 넣은 값은 `mark.ts`의 `AddSet`.
+  답은 늘 `calc.ts`의 `coverOf`로 처음부터 다시 잼: 점(`Want`)은 고르는 데만 씀. 먼 벽과 먼 기호도 `Want`이고, 그 한계까지가 꼭 덮는 거리가 되게 맞춰(`scaled`) 같은 고르기가 함께 지킴. 카메라를 더하려면 `Spot`에 쪽을 더하고 `gauge`를 `sight.ts`의 것으로 바꾸면 됨.
+  답은 파이썬이 냄(`r826/more.ts`와 `more.py`: 평면을 짓는 데는 `r824/plan.ts`와 같음. `min`을 주면 방마다 온갖 자리를 대어 본 가장 적은 수와 견줌), 굽은 벽은 `r826/round`. 되풀이는 `tests/more826.test.ts` · `tests/app/more826.test.ts`가 막음.
+  같은 밝기의 선은 `src/edit/light/iso.ts`(`isoOf`)와 `light.ts`의 `drawIso` · `isoLate`. 자는 `r826/iso`, 시험은 `tests/iso826.test.ts`. 선 위에 값을 적는 자리는 등고선의 것을 `src/app/linelabel.ts`로 떼어 함께 씀.
+  못 덮는다고 말하기 전에는 `hunt`가 놓을 수 있는 데의 둘레(`Seats`의 `rim`)와 그늘의 줄이 만나는 점들을 대어 봄: 칸을 훑으면 폭이 몇 cm뿐인 데를 놓침. `r826/more`에 `tight`를 주면 그런 도면이 많이 나옴.
+  기둥인지 벽인지를 가로세로로 가르는 것은 `wallqty/read.ts`의 `stocky` 하나(1.5배까지, 1 mm를 둠). 새로 가를 데가 생기면 이것을 부를 것.
+  보드와 스터드의 셈은 벽을 읽을 때와 같은 3 mm(`SAME`)를 씀. 참 너머의 자른 선을 찾는 거리(`stair/find.ts`의 `tornBeyond`)는 `joined`의 거리와 같아야 함.
+  남은 것(다음 후보): 카메라의 더할 자리(보는 쪽까지), 격자의 시작점을 도면에서 고르기, 놓인 기호의 줄에 맞추기, 다른 기구와 보를 피하기, 속성의 번호를 이어 매기기, 지붕 평면의 기운 넓이와 마루 · 골 · 처마의 길이, 방마다 다른 거리, 여러 층을 한 표로.
 - [x] 카메라에 보이는 데, 맞닿은 기초 · 조금 기운 벽 · 굽은 벽의 읽기(825차 — 리드가 정함):
   `COVERAGE`의 재는 법 `see`. 눈의 꼴(부채꼴이나 화면의 네 변)과 겹쳐 세기는 `src/edit/cover/sight.ts`(`gaze` · `sightOf` · `alongLine` · `frustum`), 보는 쪽과 문 · 선은 `src/app/coversee.ts`(`lookOf` · `aim` · `watch`), 값은 `mark.ts`의 `See`. 보는 쪽을 읽는 축은 `Device.axes`이고, 믿지 못하면 `Device.turned`(동적 블록 안의 돌림 = `edit/dynblock/turned.ts`, 돌려도 같은 기호 = `edit/symbol/find.ts`의 `sameTurned`)임. 문의 방 쪽 줄은 `Way.sides`.
   답은 파이썬이 냄(`r825/see.ts`와 `see.py`. 평면은 `r824/plan.ts`에서 `mksee.py`로 지음: 평면을 짓는 데를 고치면 다시 지음). 되풀이는 `tests/see825.test.ts` · `tests/app/see825.test.ts`가 막음.
   벽의 방향을 묶는 것은 `plandim/walls.ts`의 `coursesOf`(한 칸에 방향이 둘일 수 있음)와 창의 줄의 `level`. 굽은 벽의 잘기는 `plandim/rounds.ts`의 `finer`와 `lightrooms.ts`의 `bentTo`: 바꾸면 `r825/curve`를 돌림. 줄기초의 끝은 `frame/plan.ts`의 `trimTails`, 맞닿은 옆의 거푸집은 `slab/calc.ts`의 `beside`: 바꾸면 `r817/bases`를 돌림.
-  남은 것(다음 후보): 빠진 데를 없앨 자리를 찾아 기호를 더하기(벽에 붙임 · 천장 어디나 · 격자, 거리 조건, 더 적을 수 있는지의 아래쪽 한계. 네 재는 법 모두), 같은 밝기의 선을 도면층에 넣기, 카메라마다의 표, 높이가 다른 가림(낮은 칸막이), 방마다 다른 거리, 여러 층을 한 표로.
+  남은 것(다음 후보. 더할 자리와 같은 밝기의 선은 826차): 카메라의 더할 자리, 카메라마다의 표, 높이가 다른 가림(낮은 칸막이), 방마다 다른 거리, 여러 층을 한 표로.
 - [x] 덮는 범위와 빠진 데, 옆문의 문짝이 메운 자리(824차 — 리드가 정함):
   새 명령 `COVERAGE`. 방과 문 자리를 칸으로 나누고 한 점에서 보이는 데와 걸어가는 가장 짧은 길을 내는 것은 `src/edit/cover/space.ts`(`spaceOf` · `look` · `sourcesOf`), 빠진 데의 면과 가장 먼 점은 `calc.ts`(`coverOf`), 넣은 값과 표지는 `mark.ts`. 차례와 도면에 넣기는 `src/app/cover.ts`, 판은 `cover-ui.ts`, CSV와 엑셀은 `coverfile.ts`.
   세 재는 법이 한 셈임: 걸어가는 거리는 벽의 귀마다 거기까지 걸은 만큼 줄어든 동그라미를 더하는 것이고, 벽을 넘기는 반경은 보이는 데를 보지 않는 것임. 보이는 데(쪽 · 각 · 거리)를 더하려면 `look`에 주는 처음의 각을 좁히면 됨.
   방은 `lightrooms.ts`를 조도 계산과 함께 씀: 문 자리는 `RoomsRead.ways`, 놓인 것을 방마다 나누는 것은 `seatIn`. 바꾸면 `r823/rooms`와 `r824/plan`을 함께 돌림. 답은 파이썬이 냄(`r824/plan.py` — 벽의 덩이와 선분, 귀를 이은 그물, 50 mm 칸을 이어 간 거리). 되풀이는 `tests/cover824.test.ts` · `tests/app/cover824.test.ts`가 막음.
   문짝 하나는 한 문의 것: `plandim/walls.ts`의 `borrowed`가 다른 문의 문짝뿐인 자리에 `vague`와 `lent`를 달고, 벽 물량과 전개도가 따로 말함(`LENT`). `r821/bare`는 그 꼴에서 앱이 모른다고 말하는지를 견줌.
-  남은 것(다음 후보. 보이는 데와 굽은 벽의 방의 넓이는 825차): 빠진 데를 없앨 자리를 찾아 기호를 더하기(늘어놓기 · 하나씩), 방마다 다른 거리, 여러 층을 한 표로, 같은 밝기의 선을 도면층에 넣기.
+  남은 것(다음 후보. 보이는 데와 굽은 벽의 방의 넓이는 825차, 더할 자리와 같은 밝기의 선은 826차): 방마다 다른 거리, 여러 층을 한 표로.
 - [x] 조도 계산, 블록 속에 든 기구, 하위 분전반의 부하(823차 — 리드가 정함):
   새 명령 `ROOMLIGHT`. 광속법과 점마다의 밝기와 가림은 `src/edit/light/calc.ts`, 배광 파일은 `ies.ts`(근거와 정한 것이 머리글에), 늘어놓기는 `lay.ts`, 넣은 값과 표지는 `mark.ts`. 방을 받는 데는 `src/app/lightrooms.ts`(고른 둘레 · 방 면적표 · `WallQty`. 방 안에 홀로 선 기둥은 `edit/wallqty/read.ts`의 `standIn`과 `WallRead.isles`: `lonersOf`를 바꾸면 `r823/rooms`도 돌림), 차례와 도면에 넣기는 `light.ts`, 판은 `light-ui.ts`, CSV와 엑셀의 식은 `lightfile.ts`, 읽은 배광은 `iesstore.ts`(이 브라우저에).
   기구를 읽는 것은 `src/app/devices.ts`(`devicesIn`)로 옮겨 전기 회로와 함께 씀: 바꾸면 `r822/plan` · `r823/feeds` · `r823/rooms`를 함께 돌림. 작은 블록의 속은 `nest`에 따로 나오고, 어느 것을 열지는 부르는 쪽이 `openUp`에 줌. 회로의 `readNet`은 속을 연 블록을 `holds`로 받음.
   하위 분전반: `edit/circuit/calc.ts`의 `treeOf`(간선과 분전반을 마디로 본 나무 · 고리 · 맨 위)와 `phasesUp`. 분전반마다의 상과 전압은 `CircuitCfg.feeds`, 맨 위는 `tops`.
   답은 파이썬이 냄: `r823/rooms`(`rooms.py`)와 `r823/lay`(`lay.py`). 되풀이는 `tests/light823.test.ts` · `tests/app/light823.test.ts` · `tests/circuit822.test.ts`가 막음.
-  남은 것(다음 후보): 같은 밝기의 선을 도면층에 넣기, 깊이마다 다른 말뚝의 배근, 기운 등과 큰 기구를 나눠 셈하기, EULUMDAT, 나뉜 대로의 전압 강하, 도면에 이미 적힌 회로 번호와 분전반을 가리키는 화살표 읽기, 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
+  남은 것(다음 후보. 같은 밝기의 선은 826차): 깊이마다 다른 말뚝의 배근, 기운 등과 큰 기구를 나눠 셈하기, EULUMDAT, 나뉜 대로의 전압 강하, 도면에 이미 적힌 회로 번호와 분전반을 가리키는 화살표 읽기, 줄마다 다른 타일, 가구와 위생기구를 전개도에, 기운 천장, 헌치와 단이 진 기초와 슬래브, 계단의 콘크리트, 닫힌 파일을 내역서에 바로 더하기.
 - [x] 전기 회로와 분전반 부하표, 구석을 도는 타일, 대지의 둘레에서 넓이 받기(822차 — 리드가 정함):
   새 명령 `CIRCUITS`. 선을 길로 읽는 것은 `RUNQTY`의 `src/edit/runs/net.ts`(`readRuns`), 여기서는 그 선이 어느 기구에 닿는지로 묶음(`src/edit/circuit/net.ts`의 `readNet`: 끝 · 꺾인 데 · 지나가는 선 · 점 · 건너뛴 틈의 규칙이 머리글에). 부하 · 전류 · 상 · 전압 강하 · 번호 · 방마다 나누기는 `calc.ts`, 넣은 값과 글의 표지는 `mark.ts`, 차례와 도면에 넣기는 `src/app/circuit.ts`, 판은 `circuit-ui.ts`, CSV와 엑셀의 식은 `circuitfile.ts`.
   기구의 이름표는 핸들의 길(블록)이나 이룬 핸들의 첫째(기호 세기의 기호)임: 옮겨도 같음. 앱이 넣은 번호와 화살표는 `isCircuitMark`(`edit/elev/name.ts`)로 배선 · 방의 이름 · 도면 확인에서 뺌. 닿는 규칙을 바꾸면 `r822/plan`과 `r822/files`를, `readRuns`를 바꾸면 거기에 `r804/runs`를 함께 돌림.

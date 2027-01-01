@@ -2,7 +2,7 @@
  * 기호가 덮는 데와 빠진 데(COVERAGE — 824차). 화면을 모른다. 길이는 mm, 넓이는 m²
  * AutoCAD에 같은 명령이 없어 규칙은 모두 정한 것이고, 거리와 넓이는 앱이 정하지 않는다
  *  - 덮는 데는 기호마다의 동그라미와 보이는 데가 겹친 것이다. 둘레는 안에 그린 꺾은선(0.5 mm까지 안쪽)이고, 넓이는 꺾은선과 호 사이를 더해 둥근 대로 낸다. 걸어가는 거리면 벽의 튀어나온 귀마다, 거기까지 걸은 만큼 줄어든 동그라미를 더한다
- *  - 빠진 데는 그 둘레들과 방의 둘레가 나눈 면 가운데 덮이지 않은 것이다. 점을 찍어 재지 않으므로 좁은 데도 놓치지 않는다. 거리를 1 mm보다 적게 넘는 데는 세지 않는다
+ *  - 빠진 데는 그 둘레들과 방의 둘레가 나눈 면 가운데 덮이지 않은 것이다. 점을 찍어 재지 않으므로 좁은 데도 놓치지 않는다. 거리를 1 mm보다 적게 넘는 데와, 홀로 놓인 1 mm보다 좁은 그늘(826차 — 두 기호의 그늘의 선이 거의 한 줄일 때 생기는 실오라기)은 세지 않는다
  *  - 가장 먼 점은 네모를 넷씩 나눠 가며, 그 네모에서 나올 수 있는 가장 먼 거리가 이미 찾은 것보다 1 mm도 크지 않으면 버리는 법으로 찾는다
  * 일의 양: 방마다 닿는 부채꼴의 수와 둘레를 나눈 토막의 수
  */
@@ -118,18 +118,19 @@ function beamOf(from: Source, cells: ReadonlySet<number>): Beam | null {
   const shades = shadesOf(p, mine);
   return { from, rho, own, shades };
 }
+/** 그 부채꼴에서 그 점이 보이는지. d = 거리, t = 각 */
+export function shows(p: Vec2, w: Wedge, d: number, t: number): boolean {
+  const x = within(w, t, 1e-9);
+  if (x === null) return false;
+  const [n, f] = reach(p, w, x);
+  return d >= n * (1 - 1e-9) - 1e-6 && d <= f * (1 + 1e-9) + 1e-6;
+}
 /** 그 점까지의 거리에서 덮는 거리를 뺀 것. 보이지 않으면 null */
 function costTo({ from, own }: Beam, q: Vec2): number | null {
   const d = far(from.p, q);
   if (d < 1e-6) return from.cost;
   const t = Math.atan2(q.y - from.p.y, q.x - from.p.x);
-  for (const { w } of own) {
-    const x = within(w, t, 1e-9);
-    if (x === null) continue;
-    const [n, f] = reach(from.p, w, x);
-    if (d >= n * (1 - 1e-9) - 1e-6 && d <= f * (1 + 1e-9) + 1e-6) return from.cost + d;
-  }
-  return null;
+  return own.some(({ w }) => shows(from.p, w, d, t)) ? from.cost + d : null;
 }
 /** 꺾은선으로 본 동그라미 안인지 */
 function covers({ from: { p }, rho, own }: Beam, q: Vec2): boolean {
@@ -199,7 +200,7 @@ export function coverOf(s: Space, room: number, list: readonly Source[], all = f
     const c = Math.abs(cross(u, v));
     return n + (x.rho * x.rho * Math.atan2(c, u.x * v.x + u.y * v.y) - c) / 2;
   }, 0);
-  const { faces } = facesOf(g);
+  const { faces, face } = facesOf(g);
   const loops = loopsAround(walls);
   /** 방 안인지: 바깥 둘레와 기둥의 둘레를 함께 센다 */
   const inRoom = (p: Vec2): boolean => loops.reduce((n, l) => (inRing(l, p) ? !n : n), false);
@@ -216,6 +217,8 @@ export function coverOf(s: Space, room: number, list: readonly Source[], all = f
     for (const x of discs) ((c) => (!best || c < best.c) && (best = { c, from: x.from }))(x.from.cost + far(x.p, p));
     return best;
   };
+  /** 덮이지 않은 다른 면과 맞닿았는지: 가는 면 여럿으로 갈린 그늘은 한 그늘이다 */
+  const beside = (f: (typeof faces)[number], i: number): boolean => f.loops.some((l) => l.walk.some((h) => ((k) => k > 0 && k !== i && faces[k]!.wide >= 0.02 && inRoom(faces[k]!.at) && dark(faces[k]!.at))(face[h ^ 1]!)));
   let area = 0;
   const gaps: Gap[] = [];
   faces.forEach((f, i) => {
@@ -224,6 +227,7 @@ export function coverOf(s: Space, room: number, list: readonly Source[], all = f
     if (f.wide < 0.02 || !dark(f.at)) return;
     const got = farthest(f.loops, f.at, near, walls, cost, inRoom, all);
     if (got.over !== null && got.over <= SLACK) return;
+    if (got.over === null && f.wide < SLACK && !beside(f, i)) return;
     gaps.push({ loops: f.loops.map(({ xs, ys }) => xs.map((x, k) => ({ x, y: ys[k]! }))), area: Math.max(0, f.area - f.loops.reduce((n, l) => n + sliver(l), 0)) / 1e6, ...got });
   });
   gaps.sort((x, y) => y.area - x.area);

@@ -148,10 +148,10 @@ function tornBeyond(r: FoundRun, runs: readonly FoundRun[], groups: readonly { u
           if (q - p > 0.3 * w && l.t0 > t0 - w - LOOSE && l.t1 < t1 + w + LOOSE && torn({ ...l, t0: p, t1: q })) return true;
         }
       } else {
-        // 직각: 참의 옆 변에서. 단의 선은 참의 변이나 이 구간의 옆선과 한 줄로 이어지기도 한다: 구간의 끝을 넘은 토막만 본다
+        // 직각: 참의 옆 변에서. 참의 크기는 두 구간을 잇는 셈(joined)과 같이 본다: 좁게 보던 것은 폭 800에 참 2,370인 계단의 앞 구간만 세고 모두라고 했다(826차). 단의 선은 참의 변이나 이 구간의 옆선과 한 줄로 이어지기도 한다: 구간의 끝을 넘은 토막만 본다
         const aside = Math.max(l.t0 - lat[1], lat[0] - l.t1);
-        if (aside < -PAIR || aside > 1500) continue;
-        for (const [s0, s1] of [[e1 - PAIR, e1 + w + 1500], [e0 - w - 1500, e0 + PAIR]] as const) {
+        if (aside < -PAIR || aside > w + 1500) continue;
+        for (const [s0, s1] of [[e1 - PAIR, e1 + 2 * w + 1500], [e0 - 2 * w - 1500, e0 + PAIR]] as const) {
           const [p, q] = [Math.max(l.s0, s0), Math.min(l.s1, s1)];
           if (q - p > 0.3 * w && torn({ ...l, s0: p, s1: q })) return true;
         }

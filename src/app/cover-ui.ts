@@ -2,11 +2,13 @@
  * 덮는 범위의 판과 화면의 그림(COVERAGE — 824차). 셈은 cover.ts와 edit/cover. 판의 꼴은 조도 계산(light-ui.ts)과 같다
  *  - 방마다 빠진 데와 가장 먼 점을 보인다. 덮인 데는 초록, 빠진 데는 붉게 칠하고, 줄을 누르면 그 방의 빠진 데마다의 넓이와 가장 먼 점까지의 길을 보인다
  *  - 덮는 거리가 비었거나 도면의 단위를 모르면 셈하지 않고 그렇게 말한다
- *  - 도면은 둘레나 표를 넣거나 맞출 때만 바뀐다
+ *  - 빠진 데에 더할 자리(826차 — covermore.ts)는 찾는 동안 도면을 바꾸지 않고 그림으로 먼저 보이며, 「찾은 자리에 넣기」를 누를 때만 넣는다
+ *  - 도면은 기호나 둘레나 표를 넣거나 맞출 때만 바뀐다
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
-import type { Gap } from '../edit/cover/calc';
-import { EYE, type EyeSet, type How, type Job, RANGE, type See } from '../edit/cover/mark';
+import { type Gap, offLines } from '../edit/cover/calc';
+import { type AddSet, EYE, type EyeSet, type How, type Job, RANGE, type See } from '../edit/cover/mark';
+import type { Where } from '../edit/cover/seats';
 import { pixelsAt, spanOf } from '../edit/cover/sight';
 import { toCsv } from '../edit/extract';
 import { fixed } from '../edit/points/frame';
@@ -14,10 +16,12 @@ import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { type Covers, DOORS, FAULTS, type Fault, HOWS, LACKS, type Result, type RoomCover, STATES, type Sign, type Watched, coversOf, jobName, twiceOf } from './cover';
 import { coverCells, coverCsv } from './coverfile';
+import { type Adding, addKey, addKind, addLacks, planAdd, putAdd } from './covermore';
 import { aim, degOf, eyeOf, eyeSet, partOf } from './coversee';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
+import { sliced } from './roomkeep';
 import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
@@ -30,7 +34,7 @@ const panels = new WeakMap<App, CoverPanel>();
 /** 0이 아닌데 0.00으로 적히는 넓이는 그렇게 말한다 */
 const m2 = (v: number): string => (v > 0 && v < 0.005 ? '< 0.01' : fixed(v, 2));
 
-/** COVERAGE: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, SYM 덮는 기호를 도면에서 고르기, LINE 보이는지 물을 선 고르기, G 빠진 데의 둘레 넣기, G0 넣은 둘레 지우기, T 표 넣기, S 넣은 것 맞추기 */
+/** COVERAGE: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, SYM 덮는 기호를 도면에서 고르기, LINE 보이는지 물을 선 고르기, P 찾은 자리에 기호 넣기, G 빠진 데의 둘레 넣기, G0 넣은 둘레 지우기, T 표 넣기, S 넣은 것 맞추기 */
 export async function coverage(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -51,7 +55,8 @@ export async function coverage(app: App, ctx: CommandContext, arg?: string): Pro
     if (act === 'PICK' || act === 'SYM' || act === 'LINE') {
       const list = await ctx.getSelection(act === 'PICK' ? '방의 둘레 선택(닫힌 도형이나 이어진 선, 안의 기둥도 함께):' : act === 'SYM' ? '덮는 기호 선택(블록이나 기호 세기에서 두른 기호):' : '보이는지 볼 선 선택(선 · 폴리선 · 호):', { noPickfirst: true });
       if (list.length && live()) await (act === 'PICK' ? panel.picked(set, list) : act === 'SYM' ? panel.signed(set, list) : panel.lined(set, list));
-    } else if (act === 'G' || act === 'G0') panel.draw(ctx, set, act === 'G0');
+    } else if (act === 'P') panel.put(ctx, set);
+    else if (act === 'G' || act === 'G0') panel.draw(ctx, set, act === 'G0');
     else if (act === 'T') await panel.table(ctx, set);
     else if (act === 'S') await panel.refit(ctx, set);
   } finally {
@@ -73,6 +78,11 @@ class CoverPanel {
   private sel = 0;
   private all = false;
   private old = false;
+  /** 찾은 더할 자리와, 찾는 중이면 지금까지 고른 수 */
+  private plan: Adding | null = null;
+  private seeking: number | null = null;
+  /** 찾기를 그만두거나 새로 찾을 때마다 는다 */
+  private turnNo = 0;
 
   constructor(private readonly app: App) {}
 
@@ -96,7 +106,10 @@ class CoverPanel {
   show(set: Covers): void {
     this.el ??= this.build();
     if (!this.set) this.offBack = closeOnBack(() => this.close());
-    if (this.set !== set) [this.sel, this.all, this.old] = [0, false, false];
+    if (this.set !== set) {
+      [this.sel, this.all, this.old] = [0, false, false];
+      this.stop();
+    }
     this.set = set;
     this.el.hidden = false;
     this.result.hidden = true;
@@ -107,6 +120,7 @@ class CoverPanel {
   }
   close(): void {
     const inside = !!this.el?.contains(document.activeElement);
+    this.stop();
     this.set = null;
     this.offBack();
     if (this.el) this.el.hidden = true;
@@ -163,6 +177,109 @@ class CoverPanel {
     this.changed();
     const n = set.cfg.lines.length - was.length;
     this.tell([...(n > 0 ? [uiFill('보이는지 볼 선 {0}개를 더했습니다.', String(n))] : []), ...(bad ? [uiFill('선이 아닌 것 {0}개는 뺐습니다.', String(bad))] : [])].join(' ') || uiText('이미 고른 선입니다.'), !!bad);
+  }
+  // --- 더할 자리(826차) -------------------------------------------------------------------
+
+  private stop(): void {
+    this.turnNo++;
+    [this.plan, this.seeking] = [null, null];
+  }
+  /** 찾은 자리. 도면이나 값이 달라졌으면 옛것이라 버린다 */
+  private found(set: Covers, got: Result): Adding | null {
+    if (this.plan && this.plan.key !== addKey(set, got, this.plan.only)) this.plan = null;
+    return this.plan;
+  }
+  private async seek(): Promise<void> {
+    const { set } = this;
+    if (!set) return;
+    this.stop();
+    const no = this.turnNo;
+    const got = set.run();
+    const only = this.sel;
+    const key = addKey(set, got, only);
+    const run = planAdd(set, got, only);
+    const pause = sliced(() => this.render());
+    this.seeking = 0;
+    this.render();
+    for (let x = run.next(); ; x = run.next()) {
+      if (x.done) {
+        [this.plan, this.seeking] = [x.value, null];
+        this.render();
+        this.el?.querySelector('[data-box="add"] [data-found]')?.scrollIntoView?.({ block: 'nearest' });
+        return;
+      }
+      this.seeking = x.value;
+      await pause();
+      if (no !== this.turnNo || this.set !== set) return;
+      // 찾는 동안 도면이나 값이 달라졌다
+      if (addKey(set, set.run(), only) !== key) {
+        this.stop();
+        this.render();
+        return this.tell(uiText('도면이나 값이 달라져 찾기를 그쳤습니다.'), true);
+      }
+    }
+  }
+  put(ctx: CommandContext, set: Covers): void {
+    const got = set.run();
+    const plan = this.set === set ? this.found(set, got) : null;
+    if (!plan?.put.length) return ctx.print('먼저 더할 자리를 찾으십시오.', 'err');
+    const n = putAdd(this.app, ctx, set, got, plan);
+    this.stop();
+    void set.load().then(() => {
+      if (this.set !== set) return;
+      this.changed();
+      const left = set.run().lost;
+      this.tell([n ? uiFill('기호 {0}개를 넣었습니다.', String(n)) : uiText('넣지 못했습니다. 본뜰 기호가 도면에 없습니다.'), ...(n ? [left > 0 ? uiFill('다시 재니 빠진 데 {0} m²가 남았습니다.', m2(left)) : uiText('다시 재니 빠진 데가 없습니다.')] : [])].join(' '), !n || left > 0);
+    });
+  }
+  private add(to: Partial<AddSet>): void {
+    if (this.set) this.to({ add: { ...this.set.job.add, ...to } });
+  }
+  private adding(set: Covers, got: Result): (HTMLElement | string)[] {
+    const { job } = got;
+    const p = (text: string, cls = '', ...more: (Node | string)[]): HTMLElement => h('p', cls ? { class: cls } : {}, own(text), ...more);
+    if (job.how === 'see') return [h('p', { class: 'dim' }, '카메라의 더할 자리는 아직 찾지 않습니다.')];
+    const { add } = job;
+    const kinds = set.kinds.filter((k) => k.key in job.kinds);
+    const cell = (i: 0 | 1): HTMLInputElement => this.number(add.grid[i], RANGE.grid, (v) => this.add({ grid: i ? [add.grid[0], v] : [v, add.grid[1]] }));
+    const lacks = [...(got.lacks.length ? got.lacks.map((l) => uiText(LACKS[l])) : []), ...addLacks(set, job).filter((l) => l === 'grid' || kinds.length > 1).map((l) => uiText(l === 'grid' ? '격자의 칸' : '더할 기호'))];
+    const room = this.room(got);
+    const view = this.app.viewOnly;
+    const plan = this.found(set, got);
+    const find = this.button(room ? '고른 방에 더할 자리 찾기' : '더할 자리 찾기', () => void this.seek(), !plan);
+    find.disabled = lacks.length > 0 || !got.reach || (room ? room.off : !set.used(got).length);
+    return [
+      ...(kinds.length > 1 ? [this.field('더할 기호', this.select([['', '고르십시오'], ...kinds.map((k): [string, string, boolean] => [k.key, k.name, true])], addKind(set, job)?.key ?? '', (kind) => this.add({ kind })))] : []),
+      this.field('놓을 데', this.select(Object.entries(PLACES), add.where, (v) => this.add({ where: v as Where }))),
+      ...(add.where === 'grid' ? [
+        this.field('격자 칸의 가로(m)', cell(0)), this.field('격자 칸의 세로(m)', cell(1)),
+        this.field('칸을 나누는 데', this.select([['corner', '방의 왼쪽 아래 구석에서'], ['middle', '방의 가운데에서 양쪽으로']], add.centred ? 'middle' : 'corner', (v) => this.add({ centred: v === 'middle' }))),
+      ] : []),
+      this.field('가장 많이 더할 수', this.number(add.most, RANGE.add, (v) => this.add({ most: v === null ? 30 : Math.round(v) }))),
+      ...(lacks.length ? [p(uiFill('찾으려면 넣으십시오: {0}', lacks.join(', ')), 'bad')] : []),
+      ...(this.seeking === null ? [h('div', { class: 'rq-row' }, find, ...(plan?.put.length && !view ? [this.button('찾은 자리에 넣기', () => this.run('P'), true)] : []), ...(plan ? [this.button('찾은 자리 지우기', () => (this.stop(), this.render()))] : []))]
+        : [p(uiFill('더할 자리를 찾는 중입니다. 지금까지 {0}개', String(this.seeking)), ''), h('div', { class: 'rq-row' }, this.button('멈추기', () => (this.stop(), this.render())))]),
+      ...(plan ? [h('div', { 'data-found': '1' }, ...this.says(set, got, plan, p))] : []),
+      h('p', { class: 'dim' }, '지금의 기호는 그대로 두고 더합니다. 「넓이와 거리의 조건」을 넣었으면 그것도 지킵니다. 가장 적은 수라고 말하지 않습니다.'),
+    ];
+  }
+  /** 찾은 것을 말한다 */
+  private says(set: Covers, got: Result, plan: Adding, p: (text: string, cls?: string, ...more: (Node | string)[]) => HTMLElement): HTMLElement[] {
+    const go = (name: string, pts: readonly Vec2[], text = '가기'): HTMLElement => h('button', { type: 'button', 'aria-label': uiFill('{0} 자리로 가기', name), onclick: () => this.go(set, pts, []) }, text);
+    const by = new Map<string, Adding['stuck']>();
+    for (const s of plan.stuck) ((k) => ((l) => (l ? void l.push(s) : void by.set(k, [s])))(by.get(k)))(s.what === 'gap' ? WHYS[s.why] : MISSED[s.what]);
+    const wall = (x: Adding['put'][number]): number => offLines([x.room.shape.ring, ...x.room.shape.inner], x.p) / 1000;
+    const next = (x: Adding['put'][number]): number => [...got.signs.filter((s) => s.room === x.room).map((s) => s.at), ...plan.put.filter((y) => y !== x && y.room === x.room).map((y) => y.p)].reduce((m, q) => Math.min(m, Math.hypot(q.x - x.p.x, q.y - x.p.y) / 1000), Infinity);
+    const list = plan.put.slice(0, this.all ? Infinity : PAGE);
+    return [
+      ...(plan.put.length ? [p(uiFill('더할 기호 {0}개를 찾았습니다.', String(plan.put.length)) + (plan.least ? ` ${uiFill('적어도 {0}개는 있어야 합니다.', String(plan.least))}` : ''))] : [p(uiText(plan.stuck.length || plan.left > 0 ? '더할 자리를 찾지 못했습니다.' : '더할 것이 없습니다.'), plan.stuck.length || plan.left > 0 ? 'bad' : '')]),
+      ...(plan.left > 0 ? [p(uiFill('더해도 빠진 데 {0} m²가 남습니다.', m2(plan.left)), 'bad')] : plan.put.length && plan.rooms.size ? [p(uiText(plan.stuck.length ? '처음부터 다시 재어 빠진 데는 없습니다.' : '처음부터 다시 재어 모두 덮였습니다.'))] : []),
+      ...[...by].map(([text, l]) => p(`${uiText(text)} ${l.length}`, 'bad', ' ', ...l.slice(0, this.all ? Infinity : PAGE).map((s, i) => go(`${uiText(text)} ${i + 1}`, [s.at], String(i + 1))))),
+      ...(plan.unknown ? [p(uiFill('덮였는지 모르는 방 {0}개에는 더하지 않았습니다.', String(plan.unknown)), 'bad')] : []),
+      ...(plan.large ? [p(uiText('기호의 그림이 1 m보다 커서 그림이 벽에 걸리는지는 보지 않았습니다.'), 'dim')] : []),
+      ...list.map((x, i) => p(`${i + 1}. ${x.room.label} \u00b7 ${uiFill('벽에서 {0} m', fixed(wall(x), 2))}${((d) => (d < Infinity ? ` \u00b7 ${uiFill('가까운 기호까지 {0} m', fixed(d, 2))}` : ''))(next(x))}`, '', ' ', go(uiFill('더할 기호 {0}', String(i + 1)), x.hull))),
+      ...(plan.put.length > list.length ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
+    ];
   }
   draw(ctx: CommandContext, set: Covers, bare: boolean): void {
     const n = set.draw(ctx, set.job, bare);
@@ -502,6 +619,7 @@ class CoverPanel {
         ...(gone.length ? [h('p', { class: 'bad' }, own(uiFill('이 도면에 없는 기호: {0}', gone.map((k) => k.slice(2)).join(', '))))] : []),
         ...(rest.length ? [h('details', { 'data-box': 'rest', ...((open.get('rest') ?? !on.length) ? { open: true } : {}) }, h('summary', {}, own(uiFill('고르지 않은 블록과 기호 {0}가지', String(rest.length)))), ...rest.map((k) => this.check(own(`${k.name} \u00d7 ${k.n}`), false, () => void this.turn(set, k.key, true))))] : []),
         h('p', { class: 'dim' }, '종류마다 거리가 다르면 옆 칸에 넣으십시오. 블록이 아니라 선으로 그린 기호는 「기호 세기」에서 하나를 두르면 여기에 나옵니다.')),
+      box('add', got.lost > 0, '빠진 데에 더할 자리', ...this.adding(set, got)),
       box('limits', false, '넓이와 거리의 조건',
         this.field('하나가 맡는 가장 넓은 넓이(m\u00b2)', this.number(job.most, RANGE.most, (most) => this.to({ most }))),
         this.field('벽에서 가장 가까운 거리(m)', pairs('wall', 0)), this.field('벽에서 첫 기호까지 가장 먼 거리(m)', pairs('wall', 1)),
@@ -548,9 +666,11 @@ class CoverPanel {
     g.save();
     [g.lineJoin, g.lineCap] = ['round', 'round'];
     const r = this.room(got);
+    const plan = this.found(set, got);
     for (const x of set.used(got)) {
       const { ring, inner } = x.room.shape;
-      const gaps = x.cover?.gaps.flatMap((c) => c.loops) ?? [];
+      // 더할 자리를 찾았으면 더한 뒤에 남는 데를 보인다
+      const gaps = (plan?.rooms.get(x.room) ?? x.cover)?.gaps.flatMap((c) => c.loops) ?? [];
       g.globalAlpha = r && x !== r ? 0.4 : 1;
       if (x.cover) {
         g.fillStyle = good!;
@@ -579,6 +699,22 @@ class CoverPanel {
     g.beginPath();
     for (const s of got.signs) path(s.d.hull);
     g.stroke();
+    if (plan) {
+      // 더할 자리: 그림과 번호
+      [g.strokeStyle, g.fillStyle, g.lineWidth] = [line!, dark ? 'rgba(108,178,255,.3)' : 'rgba(25,89,200,.22)', 2.5];
+      g.beginPath();
+      for (const x of plan.put) path(x.hull);
+      g.fill();
+      g.stroke();
+      [g.font, g.textAlign, g.textBaseline, g.fillStyle, g.strokeStyle, g.lineWidth] = [canvasUiFont(13), 'center', 'middle', line!, halo!, 3];
+      plan.put.forEach((x, i) => ((c) => {
+        g.beginPath();
+        g.arc(c.x, c.y, 3, 0, 2 * Math.PI);
+        g.fill();
+        g.strokeText(String(i + 1), c.x + 13, c.y - 13);
+        g.fillText(String(i + 1), c.x + 13, c.y - 13);
+      })(at(x.p)));
+    }
     if (got.job.how === 'see') {
       // 보는 쪽의 화살표. 모르면 물음표
       g.beginPath();
@@ -620,7 +756,8 @@ class CoverPanel {
     const taken: Vec2[] = [];
     const free = (p: Vec2): boolean => !taken.some((t) => Math.abs(t.x - p.x) < 52 && Math.abs(t.y - p.y) < 15) && !!taken.push(p);
     for (const x of set.used(got).sort((a, b) => (b.d ?? 0) - (a.d ?? 0))) {
-      if (!x.far || (r && x !== r)) continue;
+      // 더할 자리를 보이는 동안에는 지금의 먼 점을 적지 않는다
+      if (!x.far || plan || (r && x !== r)) continue;
       const q = at(x.far.at);
       [g.strokeStyle, g.lineWidth] = [red!, 2];
       if (x.far.path.length) {
@@ -645,12 +782,17 @@ class CoverPanel {
   }
 }
 const FROM = { pick: '고른 둘레를 방으로 봅니다.', list: '방 면적표의 방으로 셈합니다.', wall: '벽에서 읽은 방으로 셈합니다. 빠진 방이 있으면 방 면적표에서 누르거나 둘레를 고르십시오.' } as const;
+const PLACES = { any: '천장 어디나', wall: '벽에 붙임', grid: '격자의 칸 가운데', mid: '방의 가운데 줄' } as const;
+const WHYS = { fit: '기호가 들 데가 없어 덮지 못하는 데', where: '놓을 데로 고른 곳에서 닿지 않는 데', wallNear: '벽에서 가까운 거리의 조건 때문에 덮지 못하는 데', gapNear: '기호 사이의 가까운 거리 때문에 덮지 못하는 데', most: '더할 수를 다 써서 남은 데', tiny: '기호를 더해도 조금만 줄어 남긴 데' } as const;
+const MISSED = { wall: '첫 기호까지의 거리를 지키지 못한 벽', sign: '옆 기호까지의 거리를 지키지 못한 기호', count: '넓이로 드는 개수에 모자란 방' } as const;
 const HOW = [
   '곧게 잰 반경은 벽과 기둥에 막힙니다. 문은 닫힌 것으로 보고, 트인 데는 고를 때만 지나갑니다. 벽을 넘겨도 덮는 것(무선 공유기)이면 재는 법에서 고르십시오.',
   '걸어가는 거리는 벽과 기둥의 귀를 돌아 문과 트인 데로 가는 가장 짧은 길입니다. 창과, 문인지 창인지 모르는 자리로는 지나지 않습니다. 벽에 걸친 기호는 방 안쪽의 벽 앞에 선 것으로 보고 그만큼을 더합니다.',
   '걸어서 닿는 기호가 없을 때, 문을 찾지 못했거나 읽지 못한 데로 나가는 자리가 있으면 빠진 것이 아니라 모르는 것으로 말합니다.',
   '거리는 기호의 그림의 가운데에서 평면으로 잽니다. 천장의 보와 높이, 가구가 막는 것은 보지 않습니다.',
-  '둥근 데의 둘레는 0.5 mm까지 안쪽인 꺾은선으로 보이고 넣으며, 넓이는 둥근 대로 셈합니다. 거리를 1 mm보다 적게 넘는 데는 세지 않습니다. 굽은 벽은 가운데가 1 mm까지 안쪽인 꺾은선으로 읽습니다.',
+  '둥근 데의 둘레는 0.5 mm까지 안쪽인 꺾은선으로 보이고 넣으며, 넓이는 둥근 대로 셈합니다. 거리를 1 mm보다 적게 넘는 데와 1 mm보다 좁은 그늘은 세지 않습니다. 굽은 벽은 가운데가 1 mm까지 안쪽인 꺾은선으로 읽습니다.',
   '카메라에 보이는 데는 벽과 기둥이 바닥부터 천장까지 막는 것으로 봅니다. 문은 닫힌 것으로, 창 너머는 보이지 않는 것으로 봅니다. 벽에 걸친 카메라는 방 안쪽의 벽 앞에서 봅니다. 가구와 사람이 가리는 것, 얼굴이나 글을 알아볼 수 있는지는 말하지 않습니다.',
+  '더할 자리는 빠진 데를 가장 넓게 덮는 자리를 하나씩 고르고, 하나를 빼고 나머지를 옮겨도 다 덮이면 줄인 것입니다. 고른 뒤 처음부터 다시 재어 빠진 데가 없을 때만 모두 덮였다고 합니다. 적어도 드는 수는 하나로 함께 덮을 수 없는 점들의 수와, 넓이로 나눈 수 가운데 큰 것입니다. 그보다 많이 찾았어도 더 줄일 수 있는지는 모릅니다.',
+  '벽에 붙이면 그림이 벽이나 기둥의 면에 닿게 놓고, 문과 창과 트인 데의 앞은 비웁니다. 방의 가운데 줄은 마주 본 두 벽에서 같은 거리인 줄입니다. 다른 기구와 가구와 겹치는지는 보지 않습니다.',
   '높이와 내려다보는 각에서 셈하면 화면의 네 변이 보려는 높이에 닿는 사다리꼴 안만 보이는 것으로 봅니다. 이때 가장 먼 거리는 카메라에서 곧게 잰 것입니다. 렌즈가 둥글게 휘는 것은 보지 않습니다.',
 ];
