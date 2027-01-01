@@ -13,7 +13,7 @@ import { type Curve, pieceToCurve } from '../hatch/curves';
 import { type Graph, buildGraph, pointInRing } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import type { Ink, Stroke } from '../plandim/axes';
-import { type Frame, type Gap, SAME, SLIP, type PlanRead, onLine, readPlan, roomy, said, toDrawing, toPlan } from '../plandim/walls';
+import { type Frame, type Gap, POST, SAME, SLIP, type PlanRead, onLine, readPlan, roomy, said, toDrawing, toPlan } from '../plandim/walls';
 import { cross, dot, far, mid, sub, unit } from '../runs/plane';
 import { type Bounds, type Face, boundsOf, edgesOf, facesOf, loopsOf } from './faces';
 import { type Poly, areaOf, cutAway, evenRound, hullOf, inPoly, leftOf, meetLine, meetOf } from './poly';
@@ -33,8 +33,6 @@ const [ISLE, DEEP] = [3000, 300];
 const BIT = 100;
 /** 줄에서 이만큼 안에서 앞을 본다 */
 const INSET = 4;
-/** 기둥의 선으로 넣은 것의 도면층 */
-export const POST = '\u0001post';
 
 export type HoleKind = 'door' | 'window' | 'open' | 'unsure';
 export interface Hole {
@@ -108,6 +106,10 @@ export interface WallRead {
   loners: number;
   /** 다른 것과 떨어져 선 벽 덩이마다의 겉(도면 좌표). 방을 두른 벽도 하나다 */
   isles: Poly[];
+  /** 벽으로 둘러싸였지만 방으로 읽지 않은 빈 데(셈하는 좌표 — 829차): 샤프트와 1 m²보다 좁은 데. 벽의 너머가 바깥인지 볼 때 쓴다 */
+  voids: Vec2[][];
+  /** 건물의 겉(셈하는 좌표 — 829차): 바깥의 빈 데에 닿은 둘레들 */
+  hull: Vec2[][];
 }
 export interface WallOpts {
   /** 기둥이 있는 데를 뺀다. 거짓이면 기둥을 지나 셈 */
@@ -344,7 +346,8 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     line(g.p[0], g.p[1], 'cap', i);
     line(g.q[0], g.q[1], 'cap', i);
   });
-  for (const [a, b] of plan.ends) line(a, b, 'cap', -1);
+  // 둥근 기둥의 마주 본 두 현을 벽 끝으로 보아 기둥 속에 그은 줄은 뺀다(829차): 서로 가로지른 가운데에 남은 부스러기를 자리에 따라 방 안의 기둥 하나로 더 세었다
+  for (const [a, b] of plan.ends) if (!posts.some((p) => inPoly(mid(a, b), p, -SLIP))) line(a, b, 'cap', -1);
   plan.bent.forEach(({ a, b }, i) => line(a, b, 'bad', i));
   const g = buildGraph(curves, { mergeTol: SAME, sampleTol: 2, gapTol: 0 });
   const { faces, face } = facesOf(g);
@@ -598,8 +601,14 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     if (!bows.has(i)) bows.set(i, holeAt(0, x.w, x.glass ? 'window' : plan.hinges.some((c) => x.ends.some((e) => far(e, c) <= THICK)) ? 'door' : 'open', x.at, [spot(x.ends[0]), spot(x.ends[1])]));
     return bows.get(i)!;
   };
+  const voids: Vec2[][] = [];
+  const hull = loopsOf(g).flatMap((l) => (l.area < -1e4 && !face[l.walk[0]!] ? [l.xs.map((x, k): Vec2 => ({ x, y: l.ys[k]! }))] : []));
   const rooms = faces.flatMap((f, i): RoomRead[] => {
-    if (!i || state[i] !== VOID || f.area < 1e6 || !roomy(edgesOf(f.loops))) return [];
+    if (!i || state[i] !== VOID) return [];
+    if (f.area < 1e6 || !roomy(edgesOf(f.loops))) {
+      if (f.wide >= THIN) voids.push(f.loops[0]!.xs.map((x, k) => ({ x, y: f.loops[0]!.ys[k]! })));
+      return [];
+    }
     const rim = f.loops[0]!.walk.map((h) => ((p) => (({ tag, at }) => ({ a: onLine(g, p, g.start(h)), b: onLine(g, p, g.end(h)), hole: tag === 'lid' ? holeOf(at) : tag === 'bad' && plan.bent[at]!.lid >= 0 ? bowOf(plan.bent[at]!.lid) : null, bad: tag === 'bad', ...(tag === 'bad' ? { k: plan.bent[at]!.k } : {}) }))(of[p.curve]!))(g.pieces[h >> 1]!));
     const spots = whole.flatMap(({ b, hole }) => rim.flatMap((e): RoomRead['spots'] => {
       const [p, q] = [into(b.e, e.a), into(b.e, e.b)];
@@ -717,7 +726,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   // 두 줄이 아닌 선: 한 줄에 이어진 것은 하나로
   for (const { e, runs } of coursesOf(single.flatMap((r) => [r, { ...r, a: r.b, b: r.a }]))) for (const r of runs) if (r.side > 0 && r.u1 - r.u0 >= 300) faults.push({ why: 'single', at: spot(out(e, (r.u0 + r.u1) / 2, r.v)), was: [r.u1 - r.u0] });
   for (const d of plan.doubts) if (d.why === 'hatch' && ![...net, ...blocked].some((p) => inPoly(d.at, p, 1))) faults.push({ why: 'hatch', at: spot(d.at), was: [] });
-  return { frame, spans, rooms, faults, posts: blocked.map((p) => p.map(spot)), loners, isles: loopsOf(g).flatMap((l) => (l.area < -1e4 ? [l.xs.map((x, k) => spot({ x, y: l.ys[k]! }))] : [])) };
+  return { frame, spans, rooms, faults, posts: blocked.map((p) => p.map(spot)), loners, isles: loopsOf(g).flatMap((l) => (l.area < -1e4 ? [l.xs.map((x, k) => spot({ x, y: l.ys[k]! }))] : [])), voids, hull };
 }
 
 // --- 도움 -----------------------------------------------------------------------------------

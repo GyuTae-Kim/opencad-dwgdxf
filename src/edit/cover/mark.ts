@@ -46,6 +46,8 @@ export interface AddSet {
   most: number;
   /** 카메라(827차): 문과 트인 데를 먼저 봄 */
   doors: boolean;
+  /** 번호를 이어서 매길 속성(829차). 빈 글이면 매기지 않음 */
+  tag: string;
 }
 /** 함께 보는 것 하나: 「감지기」 · 「소화기」 */
 export interface Job {
@@ -94,7 +96,7 @@ export const RANGE = { r: [0.1, 1000], most: [0.1, 1e6], wall: [0, 100], gap: [0
 export const WHERES = ['any', 'wall', 'grid', 'mid'] as const;
 function addOf(v: unknown): AddSet {
   const o = obj(v);
-  return { kind: text(o.kind), where: WHERES.find((w) => w === o.where) ?? 'any', grid: pair(o.grid, RANGE.grid), centred: o.centred === true, doors: o.doors === true, most: Math.round(num(o.most, RANGE.add) ?? 30) };
+  return { kind: text(o.kind), where: WHERES.find((w) => w === o.where) ?? 'any', grid: pair(o.grid, RANGE.grid), centred: o.centred === true, doors: o.doors === true, most: Math.round(num(o.most, RANGE.add) ?? 30), tag: text(o.tag) };
 }
 /** 카메라의 값마다 넣을 수 있는 한계 */
 export const EYE: Record<keyof EyeSet, readonly [number, number]> = { face: [-360, 360], fov: [1, 360], near: [0, 1000], up: [0, 200], low: [0, 200], down: [0, 90], tall: [1, 179], px: [1, 100_000] };

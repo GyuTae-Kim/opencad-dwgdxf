@@ -129,6 +129,13 @@ export function registerBlkAttCommands(app: App): void {
     },
   });
 
+  // ------------------------------------------------------------- ATTNUMBER(829차. 순정 AutoCAD에 없는 이름이다)
+  registerOnce(app, {
+    name: 'ATTNUMBER',
+    title: '속성 번호 매기기',
+    run: async (ctx) => (await import('./attseq')).attNumber(app, ctx),
+  });
+
   // ------------------------------------------------------------- -ATTEXT
   const dashAttext = async (ctx: CommandContext) => {
     const st = app.active!;

@@ -24,7 +24,7 @@ import { type Frame, toDrawing } from '../edit/plandim/walls';
 import { far, mid, sub } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import { widest } from '../edit/wallqty/faces';
-import type { Hole } from '../edit/wallqty/read';
+import type { Hole, RoomRead } from '../edit/wallqty/read';
 import type { App, CommandContext } from './app';
 import { withStyleOverrides } from './dimcmds';
 import type { DocState } from './docstate';
@@ -78,6 +78,8 @@ export interface ElevRoom {
   isles: number;
   stuff: ElevSpec['stuff'];
   signs: SignSpec[];
+  /** 읽은 둘레 그대로(바르는 것의 물량 829차) */
+  raw: RoomRead;
 }
 export interface Placed {
   e: InsertEntity;
@@ -173,7 +175,7 @@ export class Elevs {
 
   // --- 읽기 -----------------------------------------------------------------------------
 
-  private marks(): Placed[] {
+  protected marks(): Placed[] {
     const out: Placed[] = [];
     for (const [space, b] of this.st.doc.blocks) if (/^\*(MODEL|PAPER)_SPACE/i.test(space)) for (const e of b.entities) if (isElevMark(e)) ((m) => m && out.push({ e, space, m }))(readElevMark(e));
     return out;
@@ -216,7 +218,7 @@ export class Elevs {
       const own = this.tallIn(x.ring, list);
       const tall = own?.tall ?? cfg.tall;
       return {
-        no: i + 1, name: x.name, at: x.at, ring: x.ring, gates: x.r.rim.map((e) => !!e.hole && e.hole.kind !== 'window'), inner: x.r.inner.map((l) => l.map(back)), tall, own: !!own, isles: x.r.isles, stuff: stuff[i]!,
+        no: i + 1, name: x.name, at: x.at, ring: x.ring, gates: x.r.rim.map((e) => !!e.hole && e.hole.kind !== 'window'), inner: x.r.inner.map((l) => l.map(back)), tall, own: !!own, isles: x.r.isles, stuff: stuff[i]!, raw: x.r,
         walls: x.walls.map((w, n): ElevWall => ({ wall: w, letter: letterOf(n), w: w.w, steps: w.steps, line: w.line.map(back), look: turnBy(frame, w.look), opens: w.opens.map((o) => this.openOf(o.hole, o.x0, o.x1, tall)) })),
         // 글자 높이는 배치에서 평면을 보이는 축척에서 2.5 mm, 배치가 없으면 1/100
         signs: signsOf(x.walls, x.rim, x.deep, frame, 2.5 * (smallestOf(st.doc, this.k) || 100)),

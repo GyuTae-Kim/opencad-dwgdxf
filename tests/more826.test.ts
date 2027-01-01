@@ -1,8 +1,8 @@
 /** 826차: 빠진 데를 없앨 더할 자리(COVERAGE) — 놓을 수 있는 자리, 하나씩 고르고 다시 재기, 거리와 넓이의 조건, 덮지 못하는 까닭, 도면에 넣고 되돌리기. 답은 손셈이다 */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Covers, coversOf } from '../src/app/cover';
-import { type Adding, addLacks, planAdd, putAdd } from '../src/app/covermore';
-import { type InsertEntity, MODEL_SPACE } from '../src/core/model';
+import { type Adding, addKey, addKind, addLacks, planAdd, putAdd, serialOf } from '../src/app/covermore';
+import { type InsertEntity, MODEL_SPACE, entityDefaults } from '../src/core/model';
 import { type AddSet, type Job, cfgOf } from '../src/edit/cover/mark';
 import { symbolsOf } from '../src/app/symbolcount';
 import { roundOf } from '../src/edit/cover/more';
@@ -203,6 +203,29 @@ describe('더할 자리', () => {
     await drawn.set.load();
     expect([states(drawn.set), drawn.set.run().signs.length, e.doc.blocks.get(MODEL_SPACE)!.entities.filter((x) => x.type === 'CIRCLE').length]).toEqual([['사무실 ok 0.00', '창고 ok 0.00'], 2, 2]);
     // 읽지 못하는 값은 처음의 것으로
-    expect(cfgOf({ jobs: [{ add: { where: 'x', most: 0, grid: [0.6, -1], centred: 1 } }] }).jobs[0]!.add).toEqual({ kind: '', where: 'any', grid: [0.6, null], centred: false, doors: false, most: 30 });
+    expect(cfgOf({ jobs: [{ add: { where: 'x', most: 0, grid: [0.6, -1], centred: 1 } }] }).jobs[0]!.add).toEqual({ kind: '', where: 'any', grid: [0.6, null], centred: false, doors: false, most: 30, tag: '' });
+  });
+  it('번호를 매길 속성을 고르면 넣는 차례대로 도면에 없는 다음 번호를 적고, 한 번에 되돌아간다(829차)', async () => {
+    const no = (text: string): object => ({ ...entityDefaults(), type: 'ATTRIB', tag: 'NO', text, handle: 'A1', owner: '0', insert: { x: 0, y: 0, z: 0 }, height: 100, rotation: 0, widthFactor: 1, oblique: 0, style: 'Standard', generation: 0, halign: 0, valign: 0, attFlags: 0 });
+    const make = async (): Promise<{ d: Plan; set: Covers; texts: () => string[] }> => {
+      const d = new Plan();
+      d.put(1000, 7000, { attribs: [no('S-08')] as never });
+      d.put(30000, 30000, { attribs: [no('S-08')] as never });
+      const { set } = await d.read({ r: 4.5 });
+      return { d, set, texts: () => d.doc.blocks.get(MODEL_SPACE)!.entities.flatMap((e) => (e.type === 'INSERT' ? e.attribs.map((a) => a.text) : [])) };
+    };
+    const same = await make();
+    const n = putAdd(same.set.app, ctx(), same.set, same.set.run(), seek(same.set)).length;
+    expect([n > 3, same.texts().every((t) => t === 'S-08')]).toEqual([true, true]);
+    const { set, texts } = await make();
+    const a = seek(set);
+    // 속성을 고르는 것은 찾은 자리를 버리지 않는다
+    const key = addKey(set, set.run(), 0);
+    set.put({ add: { ...set.job.add, tag: 'NO' } });
+    const kind = addKind(set, set.job)!.key;
+    expect([addKey(set, set.run(), 0) === key, serialOf(set, kind, 'NO')]).toEqual([true, { tags: [{ tag: 'NO', n: 2, of: 2, like: ['S-08'] }], next: 'S-09', twins: [{ text: 'S-08', on: expect.any(Array) as unknown }] }]);
+    const made = putAdd(set.app, { group: 7, print() {} } as never, set, set.run(), a);
+    const want = Array.from({ length: made.length }, (_, i) => `S-${String(9 + i).padStart(2, '0')}`);
+    expect([made.map((x) => x.no), texts().slice(2)]).toEqual([want, want]);
   });
 });

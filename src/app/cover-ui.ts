@@ -17,7 +17,7 @@ import type { App, CommandContext } from './app';
 import { type Covers, DOORS, FAULTS, type Fault, HOWS, LACKS, type Result, type RoomCover, STATES, type Sign, type Watched, coversOf, jobName, twiceOf } from './cover';
 import { coverCells, coverCsv } from './coverfile';
 import { aimNew, planAims } from './coveraim';
-import { type Adding, addKey, addKind, addLacks, planAdd, putAdd } from './covermore';
+import { type Adding, addKey, addKind, addLacks, planAdd, putAdd, serialOf } from './covermore';
 import { aim, degOf, eyeOf, eyeSet, partOf } from './coversee';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
@@ -226,13 +226,14 @@ class CoverPanel {
     if (!plan?.put.length) return ctx.print('먼저 더할 자리를 찾으십시오.', 'err');
     const made = putAdd(this.app, ctx, set, got, plan);
     const n = made.length;
+    const nos = made.flatMap((x) => x.no ?? []);
     this.stop();
     void set.load().then(() => {
       aimNew(set, made);
       if (this.set !== set) return;
       this.changed();
       const left = set.run().lost;
-      this.tell([n ? uiFill('기호 {0}개를 넣었습니다.', String(n)) : uiText('넣지 못했습니다. 본뜰 기호가 도면에 없습니다.'), ...(n ? [left > 0 ? uiFill('다시 재니 빠진 데 {0} m²가 남았습니다.', m2(left)) : uiText('다시 재니 빠진 데가 없습니다.')] : [])].join(' '), !n || left > 0);
+      this.tell([n ? uiFill('기호 {0}개를 넣었습니다.', String(n)) : uiText('넣지 못했습니다. 본뜰 기호가 도면에 없습니다.'), ...(nos.length ? [uiFill('번호: {0}', nos.length > 1 ? `${nos[0]} ~ ${nos.at(-1)}` : nos[0]!)] : []), ...(n ? [left > 0 ? uiFill('다시 재니 빠진 데 {0} m²가 남았습니다.', m2(left)) : uiText('다시 재니 빠진 데가 없습니다.')] : [])].join(' '), !n || left > 0);
     });
   }
   private add(to: Partial<AddSet>): void {
@@ -258,12 +259,23 @@ class CoverPanel {
         this.field('격자 칸의 가로(m)', cell(0)), this.field('격자 칸의 세로(m)', cell(1)),
         this.field('칸을 나누는 데', this.select([['corner', '방의 왼쪽 아래 구석에서'], ['middle', '방의 가운데에서 양쪽으로']], add.centred ? 'middle' : 'corner', (v) => this.add({ centred: v === 'middle' }))),
       ] : []),
+      ...this.serial(set, addKind(set, job)?.key ?? '', add),
       this.field('가장 많이 더할 수', this.number(add.most, RANGE.add, (v) => this.add({ most: v === null ? 30 : Math.round(v) }))),
       ...(lacks.length ? [p(uiFill('찾으려면 넣으십시오: {0}', lacks.join(', ')), 'bad')] : []),
       ...(this.seeking === null ? [h('div', { class: 'rq-row' }, find, ...(plan?.put.length && !view ? [this.button('찾은 자리에 넣기', () => this.run('P'), true)] : []), ...(plan ? [this.button('찾은 자리 지우기', () => (this.stop(), this.render()))] : []))]
         : [p(uiFill('더할 자리를 찾는 중입니다. 지금까지 {0}개', String(this.seeking)), ''), h('div', { class: 'rq-row' }, this.button('멈추기', () => (this.stop(), this.render())))]),
       ...(plan ? [h('div', { 'data-found': '1' }, ...this.says(set, got, plan, p))] : []),
       h('p', { class: 'dim' }, see ? '지금의 카메라는 그대로 두고, 같은 각과 거리와 높이의 것을 더합니다. 벽에 붙이므로 벽에서의 거리 조건은 보지 않습니다. 가장 적은 수라고 말하지 않습니다.' : '지금의 기호는 그대로 두고 더합니다. 「넓이와 거리의 조건」을 넣었으면 그것도 지킵니다. 가장 적은 수라고 말하지 않습니다.'),
+    ];
+  }
+  /** 넣는 기호의 번호(829차): 어느 속성이 번호인지는 사람이 고른다 */
+  private serial(set: Covers, kind: string, { tag }: AddSet): HTMLElement[] {
+    const { tags, next, twins } = serialOf(set, kind, tag);
+    if (!tags.length) return [];
+    return [
+      this.field('번호를 이어서 매길 속성', this.select([['', '매기지 않음'], ...tags.map((t): [string, string, boolean] => [t.tag, `${t.tag}: ${t.like.join(', ')}`, true])], next ? tag : '', (v) => this.add({ tag: v }))),
+      ...(next ? [h('p', {}, own(uiFill('넣는 차례대로 {0}부터 매깁니다.', next)))] : [h('p', { class: 'dim' }, '고르지 않으면 본뜬 기호의 번호를 그대로 지닙니다.')]),
+      ...(twins.length ? [h('p', { class: 'bad' }, own(uiFill('도면에 겹친 번호 {0}가지: {1}', String(twins.length), twins.slice(0, PAGE).map((t) => `${t.text} (${t.on.length})`).join(', ') + (twins.length > PAGE ? ' …' : ''))))] : []),
     ];
   }
   /** 찾은 것을 말한다 */
