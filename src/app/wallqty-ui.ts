@@ -23,7 +23,7 @@ import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
-import { HOLES, WHY, type WallQty, type WallRow, wallsOf, wasText } from './wallqty';
+import { HOLES, LENT, WHY, type WallQty, type WallRow, wallsOf, wasText } from './wallqty';
 import { putWalls, wallBox } from './wallset-ui';
 
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
@@ -233,6 +233,8 @@ class WallPanel {
     };
     const { cfg, read } = set;
     const unsure = set.holes('unsure');
+    /** 옆문의 문짝이 메운 자리(824차)는 따로 말한다: 창일 수는 없다 */
+    const asks = (say: string, lent: boolean): HTMLElement[] => ((l) => (l.length ? [spots(uiText(say), l.map((x, i) => ({ at: x.at, text: String(i + 1) })), (at) => this.ask(at))] : []))(unsure.filter((x) => !!x.span.holes.find((h) => h.at === x.at)?.lent === lent));
     const by = (Object.keys(WHY) as Fault['why'][]).flatMap((why) => ((l) => (l.length ? [spots(uiText(WHY[why]), l.map((f, i) => ({ at: f.at, text: wasText(f) || String(i + 1) })), (at) => (why === 'bay' ? this.ask(at) : this.go([at])), ['loner', 'steps', 'wide', 'apart', 'bay'].includes(why) ? 'dim' : 'bad'), ...(why === 'bay' && this.spot && l.some((f) => far(f.at, this.spot!) * set.k < 1) ? [this.asker(set, this.spot)] : [])] : []))(set.faults.filter((f) => f.why === why)));
     const lacks = [...new Set(set.rows.flatMap((r) => r.sum.lack))];
     const shut = this.said.querySelector('details');
@@ -241,7 +243,7 @@ class WallPanel {
       ...(this.old ? [p(uiText('넣은 표가 지금의 평면과 다릅니다.'), 'bad')] : []),
       ...(read && set.groups.length ? [] : [p(uiText('벽을 찾지 못했습니다. 「벽으로 볼 도면층」에서 벽을 그린 도면층을 고르십시오.'), 'bad')]),
       ...(lacks.length ? [p(`${uiText('넓이를 내려면 넣을 값')}: ${lacks.map((k) => uiText(LACKS[k])).join(', ')}`, 'bad')] : []),
-      ...(unsure.length ? [spots(uiText('문인지 창인지 모르는 자리'), unsure.map((x, i) => ({ at: x.at, text: String(i + 1) })), (at) => this.ask(at)), ...(this.spot && unsure.some((x) => far(x.at, this.spot!) * set.k < 1) ? [this.asker(set, this.spot)] : []), p(uiText('이 자리는 바닥에서 꼭대기까지 빼고 셈했으므로 넓이와 장수가 「≥」입니다. 번호를 눌러 정하십시오.'), 'dim')] : []),
+      ...(unsure.length ? [...asks(LENT, true), ...asks('문인지 창인지 모르는 자리', false), ...(this.spot && unsure.some((x) => far(x.at, this.spot!) * set.k < 1) ? [this.asker(set, this.spot)] : []), p(uiText('이 자리는 바닥에서 꼭대기까지 빼고 셈했으므로 넓이와 장수가 「≥」입니다. 번호를 눌러 정하십시오.'), 'dim')] : []),
       ...(set.sched.n ? [p(uiFill('창호표의 높이로 뺀 문과 창 {0}곳', String(set.scheduled)), 'dim')] : []),
       ...(set.typed.length ? [spots(uiText('곁에 창호표의 부호가 없어 넣은 높이로 뺀 문과 창'), set.typed.map((x, i) => ({ at: x.at, text: String(i + 1) })), (at) => this.go([at]), 'dim')] : []),
       ...(cfg.own.length ? [p(uiFill('사람이 정한 자리 {0}곳', String(cfg.own.length)), 'dim', document.createTextNode(' '), h('button', { type: 'button', onclick: () => this.to({ own: [] }) }, '다시 모름으로'))] : []),

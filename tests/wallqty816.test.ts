@@ -94,6 +94,34 @@ describe('벽 읽기', () => {
       ].map((f) => kinds(read(f))),
     ).toEqual(['100: 3.900 | 200: 6.000 · 문 1 창 1', '100: 9.900 · 문 3 창 0', '120: 10.760 · 문 1 창 2']);
   });
+  it('귀에 붙은 문의 열린 문짝이 벽 끝과 맞은편 벽 사이를 메우면 문이라고 세지 않고 모른다고 말한다. 그 줄에 제 문이 있으면 문이다(824차)', () => {
+    /** 폭 855의 복도: 벽이 아래에서 올라와(x 2,000 ~ 2,100) 복도의 벽과 귀를 이룬다. wide = 귀에 바로 붙은 개구부의 폭 */
+    const plan = (wide: number, leaves: [at: number, way: 1 | -1, r: number, leaf: boolean][], more: (d: PlanDoc) => void = () => {}): string => {
+      const q = read((d) => {
+        for (const [x0, y0, x1, y1] of [[0, 0, 6000, 6000], [200, 200, 5800, 5800]] as const) box(d, x0, y0, x1, y1);
+        d.path([2000, 200], [2000, 4945], [2100, 4945], [2100, 200]);
+        d.path([5800, 4945], [2100 + wide, 4945], [2100 + wide, 4845], [5800, 4845]);
+        d.layer('문');
+        for (const [at, way, r, leaf] of leaves) {
+          if (leaf) d.line(at, 4945, at, 4945 + r);
+          d.arc(at, 4945, r, way > 0 ? 0 : 90, way > 0 ? 90 : 180);
+        }
+        more(d);
+      });
+      return q.groups.flatMap((g) => g.spans.flatMap((x) => x.holes)).sort((a, b) => b.at.x - a.at.x).map((h) => h.kind + (h.lent ? ' 빌림' : '')).join(', ');
+    };
+    const two: Parameters<typeof plan>[1] = [[2100, 1, 850, true], [3800, -1, 850, true]];
+    expect([
+      plan(1700, two),
+      plan(850, [[2100, 1, 850, true]]),
+      // 문짝 없이 호만: 어느 벽의 문인지 알 수 없다
+      plan(850, [[2100, 1, 850, false]]),
+      // 제 문이 있는 것 셋: 직각으로 연 것, 닫힌 채 그린 것, 옆이 문 없이 트인 것
+      plan(1700, two, (d) => (d.line(2000, 5800, 1145, 5800), d.arc(2000, 5800, 855, 180, 270))),
+      plan(1700, two, (d) => (d.line(2000, 4945, 2000, 5800), d.arc(2000, 4945, 855, 90, 180))),
+      plan(850, [], (d) => (d.line(2000, 4945, 2000, 5800), d.arc(2000, 4945, 855, 90, 180))),
+    ]).toEqual(['door, unsure 빌림', 'door, unsure 빌림', 'unsure 빌림, unsure 빌림', 'door, door', 'door, door', 'open, door']);
+  });
   it('벽의 선이 없이 기둥 사이에 보의 두 줄만 그은 줄은 세지 않는다. 기둥 사이에 창이 있으면 벽이다(818차)', () => {
     const got = (more: (d: PlanDoc) => void): string =>
       said(

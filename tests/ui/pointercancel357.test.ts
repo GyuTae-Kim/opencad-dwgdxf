@@ -176,6 +176,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/circuit-ui.ts': 1,
       // 823차: 조도 계산 판 — 위와 같다
       'src/app/light-ui.ts': 1,
+      'src/app/cover-ui.ts': 1,
       // 805차: 판의 사건 멈춤 배열(누름으로 실행하는 것 없음)
       'src/app/terrain-ui.ts': 1,
       'src/app/roompanel.ts': 1,

@@ -1,8 +1,9 @@
 /**
- * 조도 계산이 볼 방들(ROOMLIGHT — 823차). 방을 읽는 셈은 이미 있는 것을 부른다
+ * 조도 계산(ROOMLIGHT — 823차)과 덮는 범위(COVERAGE — 824차)가 볼 방들. 방을 읽는 셈은 이미 있는 것을 부른다
  *  - 차례: 도면에서 고른 둘레, 없으면 이 창에서 연 방 면적표의 방(roomcmd.ts), 그것도 없으면 벽에서 읽은 방(벽 물량과 같은 읽기 — wallqty.ts)
  *  - 방 안에 선 기둥과 벽은 넓이에서 빼고 빛을 막는다: 기둥의 도면층의 것, 벽의 도면층에 홀로 선 네모와 동그라미(edit/wallqty/read.ts의 standIn), 방 안에 따로 선 벽, 사람이 둘레와 함께 고른 것. 어느 차례로 받은 방이든 같다
  *  - 방 면적표가 뺀 안쪽 도형에는 가구와 등의 네모도 들어 있어, 위의 것이 아니면 기둥으로 보지 않는다. 그 밖의 도면층에 홀로 선 네모도 그렇다. 그런 것의 자리를 함께 답한다
+ *  - 문과 트인 데(ways)는 벽 물량이 읽은 것이다. 고른 둘레나 면적표의 방이면 그 둘레까지 조금 늘인다. 너머의 방을 읽지 못한 것은 닿는 방이 하나다
  *  - 모두 mm이고, 원점을 가까운 데로 옮긴 자리다
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
@@ -11,18 +12,21 @@ import { chainsOf } from '../edit/express/exoffset';
 import { flattenPiece, pieceAt } from '../edit/geom/curve';
 import { entityPath } from '../edit/geom/path';
 import { isWallName } from '../edit/hatch/doorways';
-import { type Shape, areaOf, boxOf, inRing, leanOf, offRing, sizeOf } from '../edit/light/calc';
+import { type Shape, areaOf, boxOf, inRing, inside, leanOf, offRing, sizeOf } from '../edit/light/calc';
 import type { Ink } from '../edit/plandim/axes';
 import { toDrawing } from '../edit/plandim/walls';
 import { widest } from '../edit/wallqty/faces';
-import { evenRound, meetOf } from '../edit/wallqty/poly';
-import { standIn } from '../edit/wallqty/read';
+import { evenRound, hullOf, meetOf } from '../edit/wallqty/poly';
+import { far, mid, sub, unit } from '../edit/runs/plane';
+import type { Device } from './devices';
+import { type HoleKind, type WallRead, standIn } from '../edit/wallqty/read';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { uiFill } from './i18n-text';
 import { nameIn, roomTexts } from './planrooms';
 import { openedRooms } from './roomcmd';
-import { WallQty, isPost } from './wallqty';
+import { symbolsKept } from './symbolcount';
+import { WallQty, isPost, wallsKept } from './wallqty';
 
 export interface RoomAt {
   no: number;
@@ -47,6 +51,18 @@ export interface RoomsRead {
   /** 방 안의 것 가운데 벽의 도면층에 홀로 서 기둥으로 본 것과, 기둥으로 보지 않은 것의 둘레들(mm) */
   lone: Vec2[][];
   loose: Vec2[][];
+  ways: Way[];
+}
+/** 벽의 개구부 하나 */
+export interface Way {
+  kind: HoleKind;
+  /** 곁의 문의 문짝이 메운 자리: 문이거나 트인 데다(wallqty/read.ts) */
+  lent: boolean;
+  /** 벽을 가로지르는 네모. 너머를 읽지 못했으면 이 방 쪽의 두 끝뿐이다 */
+  quad: Vec2[];
+  at: Vec2;
+  /** 닿는 방들의 차례 */
+  rooms: number[];
 }
 /** isles = 방 면적표가 뺀 안쪽 도형들: 기둥인지 모른다 */
 type Raw = { ring: Vec2[]; inner: Vec2[][]; name?: string; isles?: Vec2[][] };
@@ -129,5 +145,84 @@ export function roomsFor(app: App, st: DocState, ink: Ink, picks: readonly (read
   // 위에서 아래로, 왼쪽에서 오른쪽으로. 방 면적표의 방은 그 차례대로
   if (from !== 'list') rooms.sort((a, b) => (Math.abs(a.at.y - b.at.y) > 600 ? b.at.y - a.at.y : a.at.x - b.at.x));
   const same = (n: string): number => rooms.filter((r) => r.name === n).length;
-  return { rooms: rooms.map((r, i) => ({ ...r, no: i + 1, label: !r.name ? uiFill('방 {0}', String(i + 1)) : same(r.name) > 1 ? `${r.name} (${i + 1})` : r.name })), from, bad, lone: seen, loose };
+  return { ways: got ? waysIn(got, rooms.map((r) => r.shape.ring), from === 'wall' ? [0] : [0, 30, 60, 120], to) : [], rooms: rooms.map((r, i) => ({ ...r, no: i + 1, label: !r.name ? uiFill('방 {0}', String(i + 1)) : same(r.name) > 1 ? `${r.name} (${i + 1})` : r.name })), from, bad, lone: seen, loose };
+}
+/** 방의 둘레에 놓인 개구부들. 한 개구부의 두 쪽은 같은 자리표를 나눠 갖는다. out = 둘레가 벽의 면과 조금 떨어져 있을 때 늘여 볼 거리들 */
+function waysIn(got: WallRead, rings: readonly (readonly Vec2[])[], out: readonly number[], to: (p: Vec2) => Vec2): Way[] {
+  const sides = new Map<NonNullable<WallRead['rooms'][number]['rim'][number]['hole']>, [Vec2, Vec2][]>();
+  for (const r of got.rooms) for (const e of r.rim) if (e.hole) ((l) => (l ? void l.push([e.a, e.b]) : void sides.set(e.hole!, [[e.a, e.b]])))(sides.get(e.hole));
+  const boxes = rings.map(boxOf);
+  const homes = (p: Vec2): number[] => rings.flatMap((r, i) => ((b) => (p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3] && inRing(r, p) ? [i] : []))(boxes[i]!));
+  return [...sides].map(([hole, list]) => {
+    const rooms = new Set<number>();
+    // 방은 변의 왼쪽에 있다
+    const pts = list.flatMap(([p, q]) => {
+      const [a, b] = [to(toDrawing(got.frame, p)), to(toDrawing(got.frame, q))];
+      const u = unit(sub(b, a));
+      const at = (c: Vec2, d: number): Vec2 => ({ x: c.x - u.y * d, y: c.y + u.x * d });
+      for (const d of out) {
+        const near = homes(at(mid(a, b), d + 3));
+        if (!near.length) continue;
+        for (const i of near) rooms.add(i);
+        return [at(a, d), at(b, d)];
+      }
+      return [a, b];
+    });
+    const quad = hullOf(pts);
+    return { kind: hole.kind, lent: !!hole.lent, quad: quad.length > 2 && areaOf(quad) > 1000 ? quad : pts.slice(0, 2), at: to(hole.at), rooms: [...rooms] };
+  });
+}
+
+/** 벽에 걸친 것은 방 안쪽으로 조금 당긴 자리에서 본다: 벽 속에서는 방이 보이지 않는다 */
+export function pulled({ shape }: Pick<RoomAt, 'shape'>, at: Vec2): Vec2 {
+  if (inside(shape, at) || !shape.ring.length) return at;
+  const edges = [shape.ring, ...shape.inner].flatMap((r) => r.map((a, i) => [a, r[(i + 1) % r.length]!] as const));
+  let best = { d: Infinity, p: at };
+  for (const [a, b] of edges) {
+    const [ux, uy] = [b.x - a.x, b.y - a.y];
+    const l = ux * ux + uy * uy;
+    const t = l ? Math.max(0, Math.min(1, ((at.x - a.x) * ux + (at.y - a.y) * uy) / l)) : 0;
+    const q = { x: a.x + ux * t, y: a.y + uy * t };
+    const d = far(q, at);
+    if (d >= best.d) continue;
+    const n = Math.sqrt(l) || 1;
+    const p = [1, -1].map((s) => ({ x: q.x - (uy / n) * 20 * s, y: q.y + (ux / n) * 20 * s })).find((x) => inside(shape, x));
+    if (p) best = { d, p };
+  }
+  return best.p;
+}
+
+/** 방과 기호를 읽을 때 따르는 다른 판의 값: 벽 물량에서 정한 벽과 문과 창, 기호 세기에서 두른 기호. 판을 열 때와 인쇄하기 전에 달라졌는지 본다(824차) */
+export const readBy = (st: DocState): string => `${wallsKept(st)}\n${symbolsKept(st)}`;
+
+/** 도면에 놓인 기호나 등 하나 */
+export interface Put {
+  d: Device;
+  kind: { key: string };
+  at: Vec2;
+}
+/** 놓인 것들을 방마다 나눈다. 같은 자리에 겹친 같은 것은 하나로 보고(twins), 벽 속에 걸친 것은 둘레가 가장 많이 든 방의 것이다 */
+export function seatIn<T extends Put>(rooms: readonly RoomAt[], all: readonly T[]): { own: Map<RoomAt, T[]>; outside: T[]; twins: T[] } {
+  const seen = new Map<string, T[]>();
+  const [list, twins, outside]: [T[], T[], T[]] = [[], [], []];
+  for (const l of all) {
+    const [x, y] = [Math.round(l.at.x / 10), Math.round(l.at.y / 10)];
+    const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => seen.get(`${l.kind.key} ${x + i} ${y + j}`) ?? []));
+    if (near.some((q) => far(q.at, l.at) < 10)) {
+      twins.push(l);
+      continue;
+    }
+    ((key) => ((q) => (q ? void q.push(l) : void seen.set(key, [l])))(seen.get(key)))(`${l.kind.key} ${x} ${y}`);
+    list.push(l);
+  }
+  const boxes = rooms.map((r) => ({ r, b: boxOf(r.shape.ring) }));
+  const own = new Map<RoomAt, T[]>(rooms.map((r) => [r, []]));
+  for (const l of list) {
+    const reach = l.d.hull.reduce((m, p) => Math.max(m, far(p, l.at)), 0) + 1;
+    const near = boxes.filter(({ b }) => l.at.x >= b[0] - reach && l.at.x <= b[2] + reach && l.at.y >= b[1] - reach && l.at.y <= b[3] + reach);
+    const at = near.filter(({ r }) => inRing(r.shape.ring, l.at)).sort((a, b) => a.r.area - b.r.area)[0] ?? near.map((x) => ({ ...x, n: l.d.hull.filter((p) => inRing(x.r.shape.ring, p)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
+    if (at) own.get(at.r)!.push(l);
+    else outside.push(l);
+  }
+  return { own, outside, twins };
 }

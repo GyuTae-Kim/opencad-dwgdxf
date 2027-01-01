@@ -601,6 +601,12 @@ export function registerCommands(app: App): void {
     title: '조도 계산',
     run: async (ctx, arg) => (await import('./light-ui')).roomLight(app, ctx, arg),
   });
+  // 감지기 · 소화기 · 공유기가 덮는 범위와 빠진 데(824차). 순정 AutoCAD에 없는 이름이다: 방마다 빠진 데와 가장 먼 점을 내고, 둘레와 표를 넣고 맞춘다
+  app.register({
+    name: 'COVERAGE',
+    title: '덮는 범위',
+    run: async (ctx, arg) => (await import('./cover-ui')).coverage(app, ctx, arg),
+  });
   // 계단의 평면과 단면(811차). 순정 AutoCAD에 없는 이름이다: 층고에서 단을 셈하고, 값을 고치면 넣은 그림이 함께 바뀐다
   app.register({
     name: 'STAIR',

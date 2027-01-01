@@ -9,18 +9,18 @@ import { type BlockDef, type Entity, type InsertEntity, type Layer, MODEL_SPACE,
 import { packLw } from '../core/lwpoly';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { CIRCUIT_KEEP } from '../edit/circuit/mark';
+import { isCoverMark } from '../edit/cover/mark';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import { boundsOf } from '../edit/geom/query';
 import { isBeamName } from '../edit/hatch/doorways';
 import { legendsIn } from '../edit/legend';
-import { type Lit, type Seen, type Spread, type Table, areaOf, boxOf, cellsIn, frameOf, indexOf, inRing, inside, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
+import { type Lit, type Seen, type Spread, type Table, areaOf, boxOf, cellsIn, frameOf, indexOf, inRing, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
 import type { Ies } from '../edit/light/ies';
 import { type Laid, arrange, bandsOf } from '../edit/light/lay';
 import { LIGHT_APP, type Lamp, type LightCfg, NO_LAMP, type RoomSet, cfgOf, isLampMark, lampMark, readTableMark, tableMark } from '../edit/light/mark';
 import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { isRebarOwn } from '../edit/rebar/mark';
-import { far } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import { type Device, type Devices, LIGHT, centreOf, devicesIn, kindsIn, openUp } from './devices';
@@ -32,7 +32,7 @@ import { fileGet, filePut } from './filekeep';
 import { uiFill, uiText } from './i18n-text';
 import { iesNamed } from './iesstore';
 import { unlockedOnly } from './layers';
-import { type RoomAt, type RoomsRead, middleOf, roomsFor } from './lightrooms';
+import { type RoomAt, type RoomsRead, middleOf, pulled, readBy, roomsFor, seatIn } from './lightrooms';
 import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
 import { openedRooms } from './roomcmd';
@@ -122,7 +122,7 @@ export class RoomLights {
   cfg: LightCfg;
   /** 도면 단위 하나의 mm. 모르면 null */
   mm: number | null = null;
-  read: RoomsRead = { rooms: [], from: 'wall', bad: {}, lone: [], loose: [] };
+  read: RoomsRead = { rooms: [], from: 'wall', bad: {}, lone: [], loose: [], ways: [] };
   kinds: Kind[] = [];
   rooms: RoomLight[] = [];
   /** 어느 방에도 들지 않은 등과, 같은 자리에 겹쳐 하나로 본 등 */
@@ -155,6 +155,8 @@ export class RoomLights {
   }
   /** 연 방 면적표의 방들: 거기서 방을 더하거나 고치면 다시 읽는다 */
   private listed = '';
+  /** 읽을 때 따른 벽 물량과 기호 세기의 값 */
+  by = '';
   private stamp = (): string => (this.cfg.picks.length ? '' : (openedRooms(this.app, this.st)?.list.rooms.map((r) => `${r.uid} ${r.state} ${r.a} ${r.name}`).join('\n') ?? ''));
   /** 넣은 표들 */
   private tables(): { e: Entity; cfg: LightCfg | null }[] {
@@ -228,14 +230,14 @@ export class RoomLights {
     const tops = doc.blocks.get(MODEL_SPACE)?.entities ?? [];
     const legend = legendsIn(doc, tops, true);
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
-    const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e), true));
+    const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e) || isCoverMark(e), true));
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, this.to);
     // 등의 그림은 기둥이 아니다: 가운데가 같고 그 겉만 하거나 조금 작은 것
     const lamps = this.lights().map((l) => ({ at: middleOf(l.d.hull), area: areaOf(l.d.hull) }));
     const read = roomsFor(app, st, ink, this.cfg.picks, this.mm, this.to, (ring) => ((area, c) => lamps.some((l) => area > 0.4 * l.area && area < 1.05 * l.area && Math.hypot(l.at.x - c.x, l.at.y - c.y) < 0.05 * Math.sqrt(area)))(areaOf(ring), middleOf(ring)));
     if (!read) return false;
-    [this.read, this.gen, this.listed] = [read, gen, this.stamp()];
+    [this.read, this.gen, this.listed, this.by] = [read, gen, this.stamp(), readBy(st)];
     this.memo.clear();
     this.laid.clear();
     this.count();
@@ -282,31 +284,9 @@ export class RoomLights {
   count(): void {
     const { ink, cfg } = this;
     if (!ink) return;
-    const all = this.lights();
-    // 같은 자리에 겹친 같은 등은 하나다
-    const seen = new Map<string, Light[]>();
-    const lights: Light[] = [];
-    this.twins = [];
-    for (const l of all) {
-      const [x, y] = [Math.round(l.at.x / 10), Math.round(l.at.y / 10)];
-      const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => seen.get(`${l.kind.key} ${x + i} ${y + j}`) ?? []));
-      if (near.some((q) => far(q.at, l.at) < 10)) {
-        this.twins.push(l);
-        continue;
-      }
-      ((key) => ((q) => (q ? void q.push(l) : void seen.set(key, [l])))(seen.get(key)))(`${l.kind.key} ${x} ${y}`);
-      lights.push(l);
-    }
-    const rooms = this.read.rooms.map((r) => ({ r, box: boxOf(r.shape.ring) }));
-    const own = new Map<RoomAt, Light[]>(rooms.map(({ r }) => [r, []]));
-    this.outside = [];
-    for (const l of lights) {
-      const reach = l.d.hull.reduce((m, p) => Math.max(m, far(p, l.at)), 0) + 1;
-      const near = rooms.filter(({ box: b }) => l.at.x >= b[0] - reach && l.at.x <= b[2] + reach && l.at.y >= b[1] - reach && l.at.y <= b[3] + reach);
-      const at = near.filter(({ r }) => inRing(r.shape.ring, l.at)).sort((a, b) => a.r.area - b.r.area)[0] ?? near.map((x) => ({ ...x, n: l.d.hull.filter((p) => inRing(x.r.shape.ring, p)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
-      if (at) own.get(at.r)!.push(l);
-      else this.outside.push(l);
-    }
+    const { own, outside, twins } = seatIn(this.read.rooms, this.lights());
+    [this.outside, this.twins] = [outside, twins];
+    const rooms = this.read.rooms;
     this.layers = [...new Set(ink.strokes.map((s) => s.layer))].map((key) => ({ key, on: cfg.avoid ? cfg.avoid.includes(key) : isBeamName(this.layerName(key)) })).sort((a, b) => Number(b.on) - Number(a.on) || nameOrder(this.layerName(a.key), this.layerName(b.key)));
     const off = new Set(this.layers.filter((l) => l.on).map((l) => l.key));
     const lines = ink.strokes.flatMap((s): [Vec2, Vec2][] => (off.has(s.layer) ? [[this.to(s.a), this.to(s.b)]] : []));
@@ -314,13 +294,13 @@ export class RoomLights {
     const sets = new Map<RoomSet, RoomAt>();
     for (const s of cfg.rooms) {
       const p = this.to(s);
-      const here = rooms.find(({ r }) => inRing(r.shape.ring, p) && (!s.name || !r.name || r.name === s.name))?.r;
-      const named = here ? [] : rooms.filter(({ r }) => s.name && r.name === s.name);
-      const r = here ?? (named.length === 1 ? named[0]!.r : undefined);
+      const here = rooms.find((r) => inRing(r.shape.ring, p) && (!s.name || !r.name || r.name === s.name));
+      const named = here ? [] : rooms.filter((r) => s.name && r.name === s.name);
+      const r = here ?? (named.length === 1 ? named[0] : undefined);
       if (r && ![...sets.values()].includes(r)) sets.set(s, r);
     }
     const setOf = new Map([...sets].map(([s, r]) => [r, s]));
-    this.rooms = rooms.map(({ r }) => this.roomOf(r, setOf.get(r) ?? null, own.get(r)!));
+    this.rooms = rooms.map((r) => this.roomOf(r, setOf.get(r) ?? null, own.get(r)!));
   }
   /** 두 광속(램프의 것과 기구에서 나오는 것). 넣지 않았으면 배광 파일에 적힌 것 */
   fluxes({ lamp, ies }: Pick<Kind, 'lamp' | 'ies'>): { lamp: number | null; out: number | null; eff: number | null } {
@@ -630,24 +610,6 @@ function spanOf(d: Device): [number, number] {
   const [x0, y0, x1, y1] = boxOf(d.hull.map(frameOf(Math.atan2(x.y, x.x)).to));
   return [x1 - x0, y1 - y0];
 }
-/** 벽에 걸친 등은 방 안쪽으로 조금 당긴 자리에서 비춘다: 벽 속에서는 방이 보이지 않는다 */
-function pulled({ shape }: RoomAt, at: Vec2): Vec2 {
-  if (inside(shape, at) || !shape.ring.length) return at;
-  const edges = [shape.ring, ...shape.inner].flatMap((r) => r.map((a, i) => [a, r[(i + 1) % r.length]!] as const));
-  let best = { d: Infinity, p: at };
-  for (const [a, b] of edges) {
-    const [ux, uy] = [b.x - a.x, b.y - a.y];
-    const l = ux * ux + uy * uy;
-    const t = l ? Math.max(0, Math.min(1, ((at.x - a.x) * ux + (at.y - a.y) * uy) / l)) : 0;
-    const q = { x: a.x + ux * t, y: a.y + uy * t };
-    const d = far(q, at);
-    if (d >= best.d) continue;
-    const n = Math.sqrt(l) || 1;
-    const p = [1, -1].map((s) => ({ x: q.x - (uy / n) * 20 * s, y: q.y + (ux / n) * 20 * s })).find((x) => inside(shape, x));
-    if (p) best = { d, p };
-  }
-  return best.p;
-}
 /** W의 글. 끝의 0은 뺀다 */
 export const watts = (v: number): string => ((r) => fixed(r, r % 1 ? 1 : 0))(Math.round(v * 10) / 10);
 /** 비었거나 맞지 않는 것의 이름 */
@@ -658,7 +620,7 @@ const sets = new WeakMap<DocState, RoomLights>();
 export async function lightsOf(app: App, st: DocState): Promise<RoomLights> {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new RoomLights(app, st)));
-  if (s.late) await s.load();
+  if (s.late || s.by !== readBy(st)) await s.load();
   return s;
 }
 /** 인쇄하기 전에: 넣은 표가 지금의 방과 등과 다른지 */

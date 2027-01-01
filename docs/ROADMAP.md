@@ -1697,6 +1697,12 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 덮는 범위와 빠진 데, 옆문의 문짝이 메운 자리(824차 — 리드가 정함):
+  새 명령 `COVERAGE`. 방과 문 자리를 칸으로 나누고 한 점에서 보이는 데와 걸어가는 가장 짧은 길을 내는 것은 `src/edit/cover/space.ts`(`spaceOf` · `look` · `sourcesOf`), 빠진 데의 면과 가장 먼 점은 `calc.ts`(`coverOf`), 넣은 값과 표지는 `mark.ts`. 차례와 도면에 넣기는 `src/app/cover.ts`, 판은 `cover-ui.ts`, CSV와 엑셀은 `coverfile.ts`.
+  세 재는 법이 한 셈임: 걸어가는 거리는 벽의 귀마다 거기까지 걸은 만큼 줄어든 동그라미를 더하는 것이고, 벽을 넘기는 반경은 보이는 데를 보지 않는 것임. 보이는 데(쪽 · 각 · 거리)를 더하려면 `look`에 주는 처음의 각을 좁히면 됨.
+  방은 `lightrooms.ts`를 조도 계산과 함께 씀: 문 자리는 `RoomsRead.ways`, 놓인 것을 방마다 나누는 것은 `seatIn`. 바꾸면 `r823/rooms`와 `r824/plan`을 함께 돌림. 답은 파이썬이 냄(`r824/plan.py` — 벽의 덩이와 선분, 귀를 이은 그물, 50 mm 칸을 이어 간 거리). 되풀이는 `tests/cover824.test.ts` · `tests/app/cover824.test.ts`가 막음.
+  문짝 하나는 한 문의 것: `plandim/walls.ts`의 `borrowed`가 다른 문의 문짝뿐인 자리에 `vague`와 `lent`를 달고, 벽 물량과 전개도가 따로 말함(`LENT`). `r821/bare`는 그 꼴에서 앱이 모른다고 말하는지를 견줌.
+  남은 것(다음 후보): 보이는 데(CCTV), 빠진 데를 없앨 자리를 찾아 기호를 더하기(늘어놓기 · 하나씩), 방마다 다른 거리, 여러 층을 한 표로, 굽은 벽의 방을 호 그대로 셈하기, 같은 밝기의 선을 도면층에 넣기.
 - [x] 조도 계산, 블록 속에 든 기구, 하위 분전반의 부하(823차 — 리드가 정함):
   새 명령 `ROOMLIGHT`. 광속법과 점마다의 밝기와 가림은 `src/edit/light/calc.ts`, 배광 파일은 `ies.ts`(근거와 정한 것이 머리글에), 늘어놓기는 `lay.ts`, 넣은 값과 표지는 `mark.ts`. 방을 받는 데는 `src/app/lightrooms.ts`(고른 둘레 · 방 면적표 · `WallQty`. 방 안에 홀로 선 기둥은 `edit/wallqty/read.ts`의 `standIn`과 `WallRead.isles`: `lonersOf`를 바꾸면 `r823/rooms`도 돌림), 차례와 도면에 넣기는 `light.ts`, 판은 `light-ui.ts`, CSV와 엑셀의 식은 `lightfile.ts`, 읽은 배광은 `iesstore.ts`(이 브라우저에).
   기구를 읽는 것은 `src/app/devices.ts`(`devicesIn`)로 옮겨 전기 회로와 함께 씀: 바꾸면 `r822/plan` · `r823/feeds` · `r823/rooms`를 함께 돌림. 작은 블록의 속은 `nest`에 따로 나오고, 어느 것을 열지는 부르는 쪽이 `openUp`에 줌. 회로의 `readNet`은 속을 연 블록을 `holds`로 받음.

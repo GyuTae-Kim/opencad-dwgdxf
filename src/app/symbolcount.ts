@@ -549,6 +549,8 @@ export const lettered = (seen: Pick<Seen, 'hits' | 'near'>): Hit[] => [...seen.h
 export const blockNames = (doc: CadDocument): string[] => [...doc.blocks].flatMap(([k, b]) => (isLayoutBlock(k) || b.name.startsWith('*') || k.includes('|') || b.flags & 20 || !b.entities.length ? [] : [b.name])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
 const counts = new WeakMap<DocState, SymbolCount>();
+/** 세는 기호와 더하고 뺀 것의 글(824차): 이것으로 읽은 기호가 옛것인지 안다 */
+export const symbolsKept = (st: DocState): string => JSON.stringify(fileGet(KEY, st) ?? null);
 export function symbolsOf(app: App, st: DocState): SymbolCount {
   let s = counts.get(st);
   if (!s) counts.set(st, (s = new SymbolCount(app, st)));
