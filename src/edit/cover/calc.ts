@@ -273,10 +273,20 @@ function farthest(loops: readonly Loop[], inner: Vec2, beams: readonly Beam[], w
   const deep = ((w) => ({ x: w.x, y: w.y }))(widest(loops));
   let best = { p: inner, c: -Infinity, from: null as Source | null };
   let blind: Vec2 | null = null;
+  /** 어느 것에서도 보이지 않는 점의 곁 0.5 mm에서 보이는 점: 있으면 그 그늘은 1 mm보다 좁은 실오라기다(831차: 기둥에 스친 두 선 사이의 그늘 때문에 2.3 m 모자란 먼 점을 말하지 않았다) */
+  const beside = (p: Vec2, of: readonly Beam[]): { p: Vec2; c: number; from: Source } | null => {
+    for (let i = 0; i < 8; i++) {
+      const q = at(p, (i * TAU) / 8, SLACK / 2);
+      const got = inRoom(q) ? cost(q, of) : null;
+      if (got) return { p: q, ...got };
+    }
+    return null;
+  };
   const see = (p: Vec2, of = beams): void => {
-    const got = cost(p, of);
+    const sure = cost(p, of);
+    const got = sure ? { p, ...sure } : beside(p, of);
     if (!got) blind ??= p;
-    else if (got.c > best.c) best = { p, ...got };
+    else if (got.c > best.c) best = got;
   };
   for (const p of [deep, inner]) see(p);
   // 둘레의 귀는 빠진 데의 끝이다: 보이지 않는 것으로 나와도 그늘의 선에 놓인 것이라 가린 데로 세지 않는다

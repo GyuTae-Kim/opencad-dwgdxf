@@ -7,9 +7,9 @@
  *  - 단가의 단위가 품목과 다르면 kg과 t만 바꿔 곱한다. 나머지는 맞지 않는 단가다
  * 일의 양: 물량의 수 + 단가의 수 + 품목마다 이름이 같은 단가
  */
-export type Trade = 'earth' | 'rc' | 'masonry' | 'wall' | 'roof' | 'coat' | 'site' | 'finish' | 'pipe';
+export type Trade = 'earth' | 'rc' | 'steel' | 'masonry' | 'wall' | 'roof' | 'coat' | 'site' | 'finish' | 'pipe';
 /** 공종의 처음 차례와 이름 */
-export const TRADES: Record<Trade, string> = { earth: '토공사', rc: '철근콘크리트공사', masonry: '조적공사', wall: '벽체공사', roof: '지붕공사', coat: '방수 · 단열 · 미장공사', site: '포장공사', finish: '마감공사', pipe: '배관 · 배선공사' };
+export const TRADES: Record<Trade, string> = { earth: '토공사', rc: '철근콘크리트공사', steel: '철골공사', masonry: '조적공사', wall: '벽체공사', roof: '지붕공사', coat: '방수 · 단열 · 미장공사', site: '포장공사', finish: '마감공사', pipe: '배관 · 배선공사' };
 export type Unit = 'm³' | 'm²' | 'm' | 'kg' | 't' | '장' | '개';
 
 /** 한 기능이 도면 하나에서 센 물량 하나 */

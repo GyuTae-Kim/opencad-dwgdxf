@@ -166,6 +166,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/rebar-ui.ts': 1,
       // 815차: 같은 것
       'src/app/frame-ui.ts': 1,
+      'src/app/steel-ui.ts': 1,
       'src/app/wallqty-ui.ts': 1,
       'src/app/slab-ui.ts': 1,
       'src/app/roof-ui.ts': 1,

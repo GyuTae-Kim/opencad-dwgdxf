@@ -158,10 +158,12 @@ export async function fillArea(area: Area, base: Kind, kinds: (i: number) => Kin
   const upright = (t: number): number => ((x) => (x > Math.PI / 2 + 1e-9 ? x - Math.PI : x <= -Math.PI / 2 + 1e-9 ? x + Math.PI : x))(Math.atan2(Math.sin(t), Math.cos(t)));
   const slanted = rules.angle > 0 && rules.angle < 90;
   const turns = (rules.turn === null ? [first, ...postsTurn(area, things, first)].flatMap((t) => [t, t + Math.PI / 2]) : [rules.turn]).flatMap((t) => (rules.turn === null && slanted ? ([rules.lean, -rules.lean] as Lay['lean'][]) : [rules.lean]).map((lean) => ({ turn: upright(t), lean })));
-  let best: { n: number; plate: Plate; y: number; way: Side } | null = null;
+  type Try = { n: number; plate: Plate; y: number; way: Side };
+  const tops: Try[] = [];
   let tried = 0;
   for (const [i, { turn, lean }] of turns.entries()) {
     const plate = new Plate(area, things, base, { ...rules, lean }, turn);
+    let best: Try | null = null;
     const starts = plate.starts();
     const ways: Side[] = rules.double ? [1] : [1, -1];
     for (const way of ways)
@@ -171,9 +173,14 @@ export async function fillArea(area: Area, base: Kind, kinds: (i: number) => Kin
         if (!best || n > best.n) best = { n, plate, y, way };
         if (!(k & 15)) (tell((i + k / starts.length) / turns.length), await rest());
       }
+    if (best?.n) tops.push(best);
   }
-  if (!best || !best.n) return { rows: [], missed: [], tried, turn: turns[0]!.turn };
-  return { rows: best.plate.lay(best.y, best.way, kinds), missed: best.plate.missed(best.y, best.way, kinds), tried, turn: best.plate.turn };
+  // 줄을 벽에 붙이고 나면 센 수보다 더 놓이기도 한다(831차): 방향끼리는 놓은 수로 견준다
+  const most = tops.reduce((m, x) => Math.max(m, x.n), 0);
+  const laid = tops.filter((x) => x.n >= most - 1).map((x) => ((rows) => ({ x, rows, n: rows.reduce((n, r) => n + r.list.length, 0) }))(x.plate.lay(x.y, x.way, kinds)));
+  const won = laid.reduce<(typeof laid)[number] | null>((m, x) => (!m || x.n > m.n ? x : m), null);
+  if (!won) return { rows: [], missed: [], tried, turn: turns[0]!.turn };
+  return { rows: won.rows, missed: won.x.plate.missed(won.x.y, won.x.way, kinds), tried, turn: won.x.plate.turn };
 }
 
 /** 한 방향으로 돌려 놓은 자리 */

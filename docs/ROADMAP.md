@@ -1697,12 +1697,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 철골 물량(STEELQTY), 천장의 틀 · 행거 볼트 · 몰딩의 가락 수, 앞 차수의 자가 찾은 일곱(831차 — 리드가 정함):
+  새 명령 `STEELQTY`. 셈은 `src/edit/steel/`: 규격의 이름과 단면적 · 무게 · 둘레 `section.ts`, 글과 일람표 `words.ts`, 선을 부재로 `plan.ts`(`strips` → `uncapped` · `folded`: 두 줄을 하나로 → `broken`: 기둥과 맞댄 데에서 끊기 → 받치는 데까지), 기둥의 단면 `shapes.ts`, 넣은 값과 표지 `mark.ts`. 차례는 `src/app/steel.ts`, 판과 그림은 `steel-ui.ts`, 내역서는 `bill.ts`의 `steel`(공종 「철골공사」). 층과 일람표의 층은 보 · 기둥 물량의 것을 함께 씀.
+  천장의 틀은 `src/edit/ceil/bars.ts`(`framingOf`: 줄과 볼트의 자리, `sticksOf`: 가락 수, `moldRuns`: 몰딩의 토막). 값은 천장재에 함께 적음.
+  고친 셈: 면 나눔(`hatch/graph.ts`의 `leaveAngle`: 몇 mm짜리 토막의 나가는 쪽), 벽 읽기(`plandim/walls.ts`의 `cornersAt`, `wallqty/read.ts`의 `lonersOf`), 지붕의 둘레(`roof/draft.ts`의 `swept`), 덮는 범위의 가장 먼 점(`cover/calc.ts`의 `farthest`), 주차의 방향 견주기(`parking/fill.ts`), 한 방으로 이어져 잃은 이름(`coat.ts`의 `straysIn`).
+  답은 지은 표에서 냄(`r831/steel`: 받치는 것의 심과 겉 사이의 거리와 꼭짓점으로 그려 잰 단면, 어긋나게 그린 것은 `rough`. `r831/bars`: 줄과 볼트를 방의 둘레에서 하나씩 놓아 봄), 쓰고 다시 읽기는 `r831/files`. 되풀이는 `tests/steel831.test.ts` · `tests/app/steel831.test.ts` · `tests/ceil830.test.ts` · `tests/roof827.test.ts` · `tests/elev819.test.ts` · `tests/cover824.test.ts` · `tests/parking810.test.ts`가 막음.
+  남은 것(다음 후보): 철골을 정척(6 · 8 · 10 m)에서 자르는 가락 수와 여러 도면에서 모으기, 부호도 일람표도 없는 두 줄(폭을 몰라 부호 없는 부재 둘로 말함), 처마 높이가 변마다 다른 지붕의 마루와 추녀, 단이 진 천장과 커튼 박스, ㄷ자 방의 목을 이루는 벽 끝과 구석 쪽 벽 끝 사이의 트인 데(`r819/elev` 831055), 종단도의 맨홀을 옮긴 뒤 선 0.07 mm(`r812/net` 534857), 넓이의 근거 그림에서 치수의 글에 닿는 조각의 번호(`r821/fig` 540993), 크게 그린 나무 곁을 스친 벽(`r808/plans` 90049).
 - [x] 천장 나누기(CEILLAYOUT), 벽 읽기에서 벽과 방을 잃던 꼴들, 독립기초 사이의 짧은 줄기초, 크게 그린 기호를 꿰뚫는 배선(830차 — 리드가 정함):
   새 명령 `CEILLAYOUT`. 판을 자르는 셈은 타일 나누기(`src/edit/tile/cut.ts` · `lay.ts` · `reuse.ts`)를 부르고, 새로 지은 셈은 `src/edit/ceil/calc.ts`(`fitOf`: 기구의 제자리와 끊는 틀 → `heldBy`: 기구가 통째로 차지한 칸 → `moldOf`: 몰딩 → `levelled` · `trued`: 조금 비틀린 벽을 펴기), 넣은 값과 표지는 `mark.ts`. 차례는 `src/app/ceil.ts`(방은 829차의 `Plan`, 기구는 `devices.ts`), 판과 그림은 `ceil-ui.ts`, 내역서는 `bill.ts`의 `ceil`.
   면마다 블록 하나로 긋고 지문으로 견주는 것을 `tile.ts`에서 `src/app/facedraw.ts`로 옮겨 타일과 천장이 함께 씀. 자르는 셈에 어긋난 것으로 보지 않는 폭(`slack`)을 줄 수 있게 함: 타일은 0.5 mm 그대로, 천장은 2 mm.
   벽 읽기(`plandim/walls.ts`): 겹쳐 그은 두 선을 한 줄로(`aligned`), 두꺼운 벽의 창의 마구리(`isReveal`), 제 문짝이 있는 호만 문(`leafOf`), 구석에서 두 벽을 합친 벽 끝(`fit`). `wallqty/read.ts`: 문짝의 끝이 닿은 짧은 벽(`strikes`), 비스듬한 기둥까지의 트인 데(`reach`).
   답은 지은 표에서 칸마다 잘라 잰 넓이와 모든 자리를 대어 본 제자리(`r830/ceil`, 어긋나게 그린 것은 `rough`), 쓰고 다시 읽기는 `r830/files`, 벽은 829차의 자에서 빼 두었던 것을 넣고 구석에 붙인 것(`tight`)을 더함(`r829/coat`). 되풀이는 `tests/ceil830.test.ts` · `tests/app/ceil830.test.ts` · `tests/slab817.test.ts` · `tests/symbolcount808.test.ts`가 막음.
-  남은 것(다음 후보): 틀(T바 · M바)과 행거 볼트의 길이와 가락 수, 몰딩의 가락 수, 단이 진 천장과 커튼 박스, 천장 나누기를 여러 도면에서 모으기, 처마 높이가 변마다 다른 지붕의 마루와 추녀, 욕조와 샤워 쪽 벽만 저절로 높이기, 건물의 바깥쪽 면의 방수와 단열.
+  남은 것(다음 후보. 틀과 행거 볼트와 몰딩의 가락 수는 831차): 단이 진 천장과 커튼 박스, 천장 나누기를 여러 도면에서 모으기, 처마 높이가 변마다 다른 지붕의 마루와 추녀, 욕조와 샤워 쪽 벽만 저절로 높이기, 건물의 바깥쪽 면의 방수와 단열.
 - [x] 방수 · 단열 · 미장의 물량(COATQTY), 속성의 번호 이어 매기기(ATTNUMBER와 COVERAGE), 둥근 기둥을 둘로 세거나 잃던 것(829차 — 리드가 정함):
   새 명령 `COATQTY`. 셈은 `src/edit/coat/calc.ts`(`facesOf`: 벽 물량이 읽은 방의 둘레를 창의 자리에서 나눈 토막들, 꺾인 각, 바닥의 넓이 → `walled`: 전개도의 몇째 벽인지 → `sided`: 벽의 뒤 650 mm 안에서 처음 만나는 면으로 바깥과 안을 가림 → `coatRoom`: 토막마다 발린 높이의 구간들에서 넓이와 구석의 길이 → `sumOf`), 넣은 값과 표지는 `mark.ts`. 읽기는 `src/app/coat.ts`의 `Plan`(전개도의 `Elevs`를 제 값으로), 판과 그림은 `coat-ui.ts`, 내역서는 `bill.ts`의 `coat`와 공종 `방수 · 단열 · 미장공사`.
   벽 읽기(`wallqty/read.ts`)의 답에 `voids`(방으로 읽지 않은 빈 데)와 `hull`(바깥에 닿은 겉)을 더함. 둥근 기둥 속에 긋던 「벽 끝」의 줄을 빼고, 기둥의 선(`POST`)은 문짝으로 보지 않음(`plandim/walls.ts`).

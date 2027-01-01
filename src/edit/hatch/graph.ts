@@ -874,8 +874,11 @@ function leaveAngle(g: Graph, h: number, delta: number): number {
   const c = g.curves[p.curve]!;
   if (c.kind === 'line') {
     // 꼭짓점 좌표 오차와 상관없이 선 방향 그대로
-    const dx = c.b.x - c.a.x;
-    const dy = c.b.y - c.a.y;
+    let dx = c.b.x - c.a.x;
+    let dy = c.b.y - c.a.y;
+    // 두 끝이 저마다 다른 점에 모여 선과 30° 넘게 돌아간 몇 mm짜리 토막은 모인 두 점의 방향이다(831차): 선의 방향으로 늘어놓으면 차례가 뒤집혀 두 면이 하나로 이어진다
+    const [vx, vy] = [g.vx[p.vb]! - g.vx[p.va]!, g.vy[p.vb]! - g.vy[p.va]!];
+    if ((vx || vy) && vx * dx + vy * dy < 0.86 * Math.hypot(vx, vy) * Math.hypot(dx, dy)) [dx, dy] = [vx, vy];
     return h & 1 ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx);
   }
   const t = h & 1 ? p.tb : p.ta;

@@ -3,10 +3,11 @@
  * 이미 있는 셈을 부른다: 방과 기둥은 방의 전개도(elev.ts), 둘레의 길이는 바르는 것의 물량(edit/coat), 판을 자르는 것은 타일 나누기(edit/tile), 기구는 전기 회로와 덮는 범위가 쓰는 것(devices.ts). AutoCAD에 같은 명령이 없어 규칙은 모두 정한 것이다
  *  - 판의 크기 · 줄눈 · 놓는 쪽 · 시작하는 데 · 가장 좁은 조각 · 버리는 몫은 사람이 넣는다. 비었으면 거기 딸린 것을 셈하지 않고 무엇이 비었는지 말한다
  *  - 방으로 읽지 못한 이름, 이름 없이 트인 데로 이어진 방, 크기를 모르는 기구는 합에 넣지 않고 수를 말한다
- *  - 틀(T바 · M바)과 행거 볼트는 셈하지 않는다. 화면과 표가 그렇다고 말한다. 매다는 힘 · 내진 · 불연도 말하지 않는다
+ *  - 틀(T바 · M바)과 행거 볼트는 간격과 한 가락의 길이를 넣을 때만 셈한다(831차). 넣지 않았으면 화면과 표가 셈하지 않았다고 말한다. 매다는 힘 · 내진 · 불연은 말하지 않는다
  *  - 도면은 그리기와 표 넣기를 누를 때만 바뀐다
  */
 import { type Entity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
+import { type BarLack, type Framing, barLacks, framingOf, moldRuns, sticksOf } from '../edit/ceil/bars';
 import { type Fit, type Fixture, type Mold, WAVY, fitOf, heldBy, levelled, moldOf, orderM, trued } from '../edit/ceil/calc';
 import { type Along, type CeilCfg, type CeilMark, type FixSet, type Kind, type RoomSet, BLANK, ceilMark, cfgOf, newId, readCeilMark, readTableMark, tableMark } from '../edit/ceil/mark';
 import { type Faces, facesOf } from '../edit/coat/calc';
@@ -22,7 +23,7 @@ import { type Face, type Laid, type Lay, type Shift, type Tile, anchorOf, better
 import { sameLay } from '../edit/tile/mark';
 import { type Bit, type Reuse, reuseOf } from '../edit/tile/reuse';
 import type { App, CommandContext } from './app';
-import { Plan, TITLE, keyOf, upper, wordOf } from './coat';
+import { Plan, type Stray, keyOf, straysIn, wordOf } from './coat';
 import { type Device, type Devices, LIGHT, centreOf, devicesIn, kindsIn, openUp } from './devices';
 import type { DocState } from './docstate';
 import { smallestOf } from './drawnblock';
@@ -35,8 +36,6 @@ import { uiFill, uiText } from './i18n-text';
 import { inRing } from './plandim';
 import type { Rect } from './endless';
 import { inkOf } from './planink';
-import { roomTexts } from './planrooms';
-import { isRoomName } from './rooms';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 import { symbolsKept, symbolsOf } from './symbolcount';
 import { kindText, labelsOf, mmText, shapeText, sizeOf } from './tile';
@@ -82,6 +81,15 @@ export interface Done {
   puts: Put[];
   /** 기구가 통째로 차지한 온 장의 수 */
   held: number;
+  /** 틀과 행거 볼트. 값이 모자라면 null */
+  bars: Framing | null;
+}
+/** 틀이나 몰딩 한 가지의 합: 길이(mm), 토막의 수, 가락 수와 더한 몫까지 시킬 가락 수(한 가락이나 더할 몫이 비었으면 null) */
+export interface BarSum {
+  long: number;
+  n: number;
+  sticks: number | null;
+  order: number | null;
 }
 export interface RoomIn {
   r: ElevRoom;
@@ -112,6 +120,10 @@ export interface KindSum {
   /** 두른 길이(mm)와 시킬 길이(m) */
   mold: number;
   moldOrder: number | null;
+  /** 몰딩의 가락 */
+  moldSticks: BarSum | null;
+  /** 틀: 매다는 틀, 잇는 틀, 줄눈을 따라 놓을 때 잇는 틀 사이의 것. 셈하지 않으면 null */
+  bars: { main: BarSum; sub: BarSum; tie: BarSum | null; bolts: number; lacks: BarLack[] } | null;
   /** 더 들 수 있다: 셈하지 못한 방 · 읽지 못한 이름 · 이름 없이 이어진 방 */
   least: boolean;
   lost: number;
@@ -135,7 +147,7 @@ export class Ceils {
   done: Done[] = [];
   sums: KindSum[] = [];
   fixes: FixKind[] = [];
-  strays: { name: string; key: string; at: Vec2 }[] = [];
+  strays: Stray[] = [];
   kept = { hand: 0, locked: 0, gone: 0 };
   private found: Devices = { list: [], nest: new Map(), names: new Map(), own: () => false };
   private o: Vec2 = { x: 0, y: 0 };
@@ -203,7 +215,7 @@ export class Ceils {
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, (p) => ({ x: (p.x - this.o.x) * this.k, y: (p.y - this.o.y) * this.k }));
     [this.gen, this.by] = [st.gen, symbolsKept(st)];
-    this.strays = roomTexts(this.plan.walls?.labels ?? []).flatMap((t) => ((name) => (name && !TITLE.test(upper(name)) && !this.plan.rooms.some((r) => inRing(r.ring, t.c)) ? [{ name, key: keyOf(name), at: t.c }] : []))(t.lines.find(isRoomName)));
+    this.strays = straysIn(this.plan.walls?.labels ?? [], this.plan.rooms);
     this.count();
     return true;
   }
@@ -252,7 +264,7 @@ export class Ceils {
           return { d, name: this.found.names.get(d.kind) ?? d.kind.slice(2), at, f, fit, go: fit && outward(side, { x: fit.dx, y: fit.dy }), to: fit && f ? this.at(side, { x: f.c.x + fit.dx, y: f.c.y + fit.dy }) : null };
         });
         const loops = side.face.parts.flat();
-        const done: Done = { room, side, tile, lay, got: layFace(side.face, tile, lay), puts, held: new Set(puts.flatMap((p) => (p.f ? heldBy(grid, p.f, loops) : []))).size };
+        const done: Done = { room, side, tile, lay, got: layFace(side.face, tile, lay), puts, held: new Set(puts.flatMap((p) => (p.f ? heldBy(grid, p.f, loops) : []))).size, bars: framingOf(loops, kind.bars, grid, side.up) };
         this.done.push(done);
         return { room, done, lacks };
       });
@@ -263,10 +275,16 @@ export class Ceils {
       const again = kind.kerf === null || !list.length ? null : ((r) => ({ n: full + Math.min(r.n, cut), least: full + r.least }))(reuseOf(bits, kind.w!, kind.h!, kind.kerf, kind.turn));
       const need = (kind.reuse && again ? again.n : full + cut) - (kind.less ? held : 0);
       const mold = kind.mold ? rooms.reduce((n, { room: { mold: m } }) => n + m.wall + m.post + (kind.gates ? m.open : 0), 0) : 0;
+      const runs = kind.mold ? rooms.flatMap(({ room }) => moldRuns(room.faces.loops, kind.gates)) : [];
+      const barSum = (spans: readonly number[], stick: number | null, each = false): BarSum => ((sticks) => ({ long: spans.reduce((n, s) => n + s, 0), n: spans.length, sticks, order: sticks === null || kind.bars.spare === null ? null : withSpare(sticks, kind.bars.spare) + 0 }))(each ? spans.length : stick === null ? null : sticksOf(spans, stick, kind.again, kind.kerf ?? 0));
+      const spansOf = (of: 'main' | 'sub' | 'tie'): number[] => list.flatMap((d) => (d.bars?.[of] ?? []).map((b) => b.b - b.a));
+      const joint = kind.bars.how === 'joint';
+      const bars: KindSum['bars'] = kind.bars.how === 'none' ? null : { main: barSum(spansOf('main'), kind.bars.stick), sub: barSum(spansOf('sub'), kind.bars.subStick, joint), tie: joint ? barSum(spansOf('tie'), null, true) : null, bolts: list.reduce((n, d) => n + (d.bars?.bolts.length ?? 0), 0), lacks: barLacks(kind.bars, kind.w !== null && kind.h !== null && kind.g !== null ? { w: kind.w, h: kind.h, g: kind.g, slip: kind.bond === 'half' ? [0, 1] : [0] } : null) };
+      const moldSticks = kind.mold && rooms.length && kind.stick !== null ? ((m) => ({ ...m, order: kind.spare === null ? null : withSpare(m.sticks!, kind.spare) }))(barSum(runs, kind.stick)) : null;
       const lost = this.strays.filter((s) => cfg.puts.some((p) => p.kind === kind.id && p.key === s.key)).length;
       const near = new Set(rooms.flatMap((r) => opensOf(r.room)));
       const loose = this.rooms.filter((r) => !r.name && !r.own?.as && !r.own?.off && !r.kind && opensOf(r).some((h) => near.has(h)));
-      return { kind, rooms, full, cut, held, area: sum((d) => d.got.area), again, need, order: list.length && kind.waste !== null ? withSpare(need, kind.waste) : null, mold, moldOrder: kind.mold && rooms.length && kind.spare !== null ? orderM(mold, kind.spare) : null, lost, loose, least: lost + loose.length > 0 || rooms.some((r) => !r.done) };
+      return { kind, rooms, full, cut, held, area: sum((d) => d.got.area), again, need, order: list.length && kind.waste !== null ? withSpare(need, kind.waste) : null, mold, moldOrder: kind.mold && rooms.length && kind.spare !== null ? orderM(mold, kind.spare) : null, moldSticks, bars, lost, loose, least: lost + loose.length > 0 || rooms.some((r) => !r.done) };
     });
   }
   /** 방의 천장을 놓는 쪽으로 돌린 면. 놓는 쪽을 정하지 않았으면 null. 축은 늘 도면의 오른쪽과 위에 가까운 쪽을 본다: 벽이 조금 비틀려도 왼쪽과 오른쪽이 바뀌지 않는다 */
@@ -392,7 +410,8 @@ export class Ceils {
   private printOf(d: Done): number[][] {
     const off = d.puts.filter((p) => p.fit && p.fit.state !== 'ok');
     const sum = (of: (p: Put) => number): number => Math.round(off.reduce((n, p) => n + of(p), 0) * 10) / 10;
-    return [...printOf(d.side.face), [off.length, sum((p) => p.f!.c.x), sum((p) => p.f!.c.y), sum((p) => p.fit!.dx), sum((p) => p.fit!.dy)]];
+    const bars = d.bars && [d.bars.main, d.bars.sub, d.bars.tie].flatMap((l) => [l.length, Math.round(l.reduce((n, b) => n + b.v + 3 * (b.b - b.a), 0))]);
+    return [...printOf(d.side.face), ...(bars ? [[...bars, d.bars!.bolts.length]] : []), [off.length, sum((p) => p.f!.c.x), sum((p) => p.f!.c.y), sum((p) => p.fit!.dx), sum((p) => p.fit!.dy)]];
   }
   private drawn(): Placed<CeilMark>[] {
     const out: Placed<CeilMark>[] = [];
@@ -424,6 +443,8 @@ export class Ceils {
     return [
       ...this.lines(d).map(([p, q]) => line(p, q, 'joint')),
       ...(d.room.kind!.mold ? s.face.parts.flat().flatMap((l) => l.map((p, i) => line(p, l[(i + 1) % l.length]!, 'mold'))) : []),
+      ...[...(d.bars ? [...d.bars.main, ...d.bars.sub, ...d.bars.tie] : [])].map((b, i) => line(b.x ? { x: b.a, y: b.v } : { x: b.v, y: b.a }, b.x ? { x: b.b, y: b.v } : { x: b.v, y: b.b }, i < d.bars!.main.length ? 'main' : 'bar')),
+      ...(d.bars?.bolts ?? []).map((p) => ({ ...base('bolt'), type: 'CIRCLE', center: at(p), radius: 0.3 * r / s.k }) as Entity),
       ...(this.cfg.sizes ? labelsOf(d).map(({ text, p, h, turn }) => ({ ...base('size'), type: 'TEXT', text, insert: at(p), alignPoint: at(p), halign: 1, valign: 2, height: h / s.k, rotation: turn, widthFactor: 1, oblique: 0, style, generation: 0 }) as Entity) : []),
       { ...base('start'), type: 'CIRCLE', center: at(a), radius: r / s.k } as Entity,
       ...cross(a, 1.6 * r, 'start'),
@@ -467,7 +488,17 @@ export class Ceils {
         [name, word('합계'), ...(done.length ? [m2(s.area), String(s.full), String(s.cut), String(s.need)].map((t) => ge(s.least) + t) : ['?', '?', '?', '?']), s.order === null ? '?' : ge(s.least) + String(s.order), kind.mold ? ge(s.lost + s.loose.length > 0) + fixed(s.mold / 1000, 2) : '', kind.mold ? (s.moldOrder === null ? '?' : ge(s.lost + s.loose.length > 0) + fixed(s.moldOrder, 1)) : '', done.some((d) => d.puts.length) ? misfit(done) : ''],
       ];
     });
-    return [head, ...rows, head.map((_, i) => (i ? '' : word(NO_BARS)))];
+    const wide = (l: readonly string[]): string[] => head.map((_, i) => l[i] ?? '');
+    const on = this.sums.filter((s) => s.rooms.length);
+    const bars = on.flatMap((s) => {
+      const name = this.nameOf(s.kind, word);
+      const least = ge(s.least);
+      const line = (what: string, b: BarSum | null, lack: boolean): string[][] => (b ? [wide([name, word(what), ...(lack ? ['?', '?', '?', '?'] : [least + fixed(b.long / 1000, 2), least + String(b.n), b.sticks === null ? '?' : least + String(b.sticks), b.order === null ? '?' : least + String(b.order)])])] : []);
+      const lack = !!s.bars?.lacks.length || !s.rooms.some((r) => r.done);
+      return [...(s.bars ? [...line('매다는 틀', s.bars.main, lack), ...line(s.bars.tie ? '잇는 틀(매다는 틀 사이)' : '잇는 틀', s.bars.sub, lack), ...line('잇는 틀(잇는 틀 사이)', s.bars.tie, lack), wide([name, word('행거 볼트'), '', lack ? '?' : least + String(s.bars.bolts)])] : []), ...line('몰딩', s.moldSticks, false)];
+    });
+    const none = on.filter((s) => !s.bars);
+    return [head, ...rows, ...(bars.length ? [wide(['천장재', '틀', '길이(m)', '토막', '가락', '시킬 가락'].map(word)), ...bars] : []), ...(none.length ? [wide([none.length === on.length ? word(NO_BARS) : `${word(NO_BARS)} ${none.map((s) => this.nameOf(s.kind, word)).join(', ')}`])] : [])];
   }
   /** 표의 줄 뒤에 방마다의 조각과 기구 */
   csv(word: Word): ExtractResult {
@@ -528,12 +559,13 @@ const round = (v: number): number => Math.round(v * 1000) / 1000;
 const outward = ({ up }: Pick<Side, 'up'>, { x, y }: Vec2): Vec2 => (up ? { x: -y || 0, y: x } : { x, y });
 /** 그 방의 트인 데들 */
 const opensOf = (r: RoomIn): unknown[] => r.faces.loops[0]!.edges.flatMap((e) => (e.hole?.kind === 'open' ? [e.hole] : []));
-type Part = 'joint' | 'mold' | 'size' | 'start' | 'fix';
-const LAYERS: Record<Part, readonly [string, number]> = { joint: ['천장-줄눈', 8], mold: ['천장-몰딩', 4], size: ['천장-치수', 3], start: ['천장-시작', 1], fix: ['천장-기구', 6] };
+type Part = 'joint' | 'mold' | 'size' | 'start' | 'fix' | 'main' | 'bar' | 'bolt';
+const LAYERS: Record<Part, readonly [string, number]> = { joint: ['천장-줄눈', 8], mold: ['천장-몰딩', 4], size: ['천장-치수', 3], start: ['천장-시작', 1], fix: ['천장-기구', 6], main: ['천장-매다는틀', 5], bar: ['천장-잇는틀', 9], bolt: ['천장-행거볼트', 1] };
 export const NO_BARS = '틀(T바 \u00b7 M바)과 행거 볼트는 셈하지 않았습니다.';
 export const STATES: Record<Fit['state'], string> = { ok: '칸에 맞음', off: '칸의 가운데에서 비킴', cut: '틀에 걸림' };
 export const LACKS: Record<Lack, string> = { w: '판의 가로', h: '판의 세로', g: '줄눈의 폭', along: '놓는 쪽', sx: '좌우로 시작하는 데', sy: '위아래로 시작하는 데' };
-const WORDS = ['천장 나누기', '천장재', '방', '넓이(m²)', '온 판', '자른 판', '드는 판', '시킬 판', '몰딩(m)', '시킬 몰딩(m)', '맞지 않는 기구', '합계', '천장재 {0}', NO_BARS];
+export const BAR_LACKS: Record<BarLack, string> = { main: '매다는 틀의 간격', edge: '벽에서 매다는 틀까지', sub: '잇는 틀의 간격', subEdge: '벽에서 잇는 틀까지', bolt: '행거 볼트의 간격', boltEdge: '틀의 끝에서 볼트까지', half: '엇갈리지 않은 줄눈', step: '줄눈의 간격으로 나누어지는 매다는 틀의 간격' };
+const WORDS = ['매다는 틀', '잇는 틀', '잇는 틀(매다는 틀 사이)', '잇는 틀(잇는 틀 사이)', '행거 볼트', '몰딩', '틀', '길이(m)', '토막', '가락', '시킬 가락', '천장 나누기', '천장재', '방', '넓이(m²)', '온 판', '자른 판', '드는 판', '시킬 판', '몰딩(m)', '시킬 몰딩(m)', '맞지 않는 기구', '합계', '천장재 {0}', NO_BARS];
 
 const sets = new WeakMap<DocState, Ceils>();
 /** 이 창에서 연 적이 있거나 그 도면에 표를 넣었는지: 내역서가 묻는다 */

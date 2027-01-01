@@ -3,11 +3,12 @@
  *  - 처마는 모두 한 높이다. 처마 변마다 안으로 오르는 기운 평면을 세우고, 높이를 올려 가며 그 높이의 등고선을 안으로 민다: 변은 1 ÷ 물매의 빠르기로 나란히 가고, 박공 변은 제자리에 선다. 등고선의 귀가 지나간 자리가 마루 · 추녀 · 골이다
  *  - 변이 없어지거나 오목한 귀가 맞은편 변에 닿으면 등고선을 다시 잇는다: 그 높이에서 꼭 겹친 두 변은 걷어 수평한 마루로 남기고, 닿은 데에서 갈라진 고리는 저마다 간다. 한 점에 여럿이 모여도 한꺼번에 본다
  *  - 풀 수 없으면 그리지 않고 어디서 왜 그런지 답한다: 나란한 두 변의 물매가 달라 어느 것이 위인지 모름(parallel), 박공이 오목한 귀에 닿아 벽이 지붕 위로 섬(notch), 그 밖(lost)
+ *  - 20 mm보다 짧은 변은 처마가 아니라 선이 어긋난 것이다(831차): 방향에 뜻이 없어, 그대로 밀면 1 mm짜리 변이 온 지붕을 기울인다. 양옆의 변을 이어 한 귀로 본다
  *  - 끝에 변마다의 면이 닫히고 넓이의 합이 둘레 안과 같은지 본다
  * 일의 양: 사건(변의 수쯤)마다 오목한 귀의 수 × 변의 수
  */
 import type { Vec2 } from '../../core/model';
-import { Grid, add, cross, dot, far, sub, unit } from '../runs/plane';
+import { Grid, add, cross, dot, far, mid, sub, unit } from '../runs/plane';
 
 /** 지붕 둘레의 변 하나. 지붕이 왼쪽이다. g = 물매, null이면 박공 */
 export interface Rim {
@@ -31,6 +32,8 @@ export interface Stuck {
 }
 /** 한 점으로 보는 거리 · 마치고 나서 한 점으로 모으는 거리(mm): 1 ~ 2 mm 어긋난 둘레에서 마루가 1 mm짜리로 갈리지 않게 */
 const [EPS, GATHER] = [0.02, 5];
+/** 이보다 짧은 변은 처마로 보지 않는다(mm) */
+const GRIT = 20;
 
 interface Edge {
   /** 처음의 자리, 방향, 안쪽, 빠르기(높이 1에 가는 거리) */
@@ -45,13 +48,48 @@ interface Node {
   p: Vec2;
 }
 
+/** 귀 하나: 거기서 떠나는 변과 자리, 짧은 변을 접은 데면 도면에 그려진 자리 */
+interface Ear extends Node {
+  drawn?: Vec2;
+}
+/** 짧은 변을 접은 둘레. 양옆의 변을 이은 점이 가까이 없으면(나란한 두 변이 몇 mm 비켜섬) 5 mm까지만 그 가운데로 모은다 */
+function swept(ring: readonly Ear[]): Ear[] {
+  const list = [...ring];
+  for (let i = 0; i < list.length && list.length > 3; ) {
+    const [o, x, y, z] = [list.at(i - 1)!, list[i]!, list[(i + 1) % list.length]!, list[(i + 2) % list.length]!];
+    const long = far(x.p, y.p);
+    if (long >= GRIT) {
+      i++;
+      continue;
+    }
+    const m = mid(x.p, y.p);
+    const [u, v] = [unit(sub(x.p, o.p)), unit(sub(z.p, y.p))];
+    const k = cross(u, v);
+    const p = Math.abs(k) < 0.02 ? m : add(x.p, u, cross(sub(y.p, x.p), v) / k);
+    const near = far(p, m) <= GRIT;
+    if (!near && long >= GATHER) {
+      i++;
+      continue;
+    }
+    list[(i + 1) % list.length] = { e: y.e, p: near ? p : m, drawn: m };
+    list.splice(i, 1);
+    // 앞의 변도 이제 짧을 수 있다
+    i = Math.max(0, i - 1);
+  }
+  return list;
+}
+
 /** 지붕 하나의 둘레(바깥은 반시계, 뚫린 데는 시계)에서. 변은 고리를 따라 이어져 있다 */
 export function foldsOf(loops: readonly (readonly Rim[])[]): { folds: Fold[] } | { stuck: Stuck } {
   const o = loops[0]?.[0]?.a ?? { x: 0, y: 0 };
   const rims = loops.flat();
-  const edges = rims.map((r): Edge => ((u) => ({ a: sub(r.a, o), u, n: { x: -u.y, y: u.x }, w: r.g === null ? 0 : 1 / r.g }))(unit(sub(r.b, r.a))));
   let no = 0;
-  let rings = loops.map((l) => l.map((r): Node => ({ e: no++, p: sub(r.a, o) })));
+  const ears = loops.map((l) => swept(l.map((r): Ear => ({ e: no++, p: sub(r.a, o) }))));
+  const ends = rims.map((r) => [sub(r.a, o), sub(r.b, o)] as [Vec2, Vec2]);
+  const kept = new Set<number>();
+  for (const l of ears) l.forEach((x, i) => (kept.add(x.e), (ends[x.e] = [x.p, l[(i + 1) % l.length]!.p])));
+  const edges = ends.map(([a, b], i): Edge => ((u, g) => ({ a, u, n: { x: -u.y, y: u.x }, w: g === null ? 0 : 1 / g }))(unit(sub(b, a)), rims[i]!.g));
+  let rings: Node[][] = ears;
   const raw: { a: Vec2; b: Vec2; za: number; zb: number; l: number; r: number }[] = [];
   const fail = (p: Vec2, why: Stuck['why']): { stuck: Stuck } => ({ stuck: { at: add(p, o), why } });
   /** 두 변이 처음부터 한 줄에 놓인 같은 평면인지 */
@@ -168,12 +206,15 @@ export function foldsOf(loops: readonly (readonly Rim[])[]): { folds: Fold[] } |
   }
 
   // --- 변마다의 면이 닫히는지, 넓이의 합이 맞는지 ---------------------------------------------------
-  const sums = rims.map((r) => ((a, b) => ({ x: b.x - a.x, y: b.y - a.y, area: cross(a, b) / 2 }))(sub(r.a, o), sub(r.b, o)));
+  const sums = ends.map(([a, b], i) => (kept.has(i) ? { x: b.x - a.x, y: b.y - a.y, area: cross(a, b) / 2 } : { x: 0, y: 0, area: 0 }));
   const put = (e: number, a: Vec2, b: Vec2): void => ((s) => void ([s.x, s.y, s.area] = [s.x + b.x - a.x, s.y + b.y - a.y, s.area + cross(a, b) / 2]))(sums[e]!);
   for (const x of raw) (put(x.l, x.a, x.b), put(x.r, x.b, x.a));
   const wrong = sums.findIndex((s, i) => Math.hypot(s.x, s.y) > 1 || s.area < -1000 || (rims[i]!.g === null && Math.abs(s.area) > 1000));
   if (wrong >= 0) return { stuck: { at: rims[wrong]!.a, why: 'lost' } };
-  return { folds: tidy(raw.filter((x) => edges[x.l]!.w > 0 && edges[x.r]!.w > 0 && !same(x.l, x.r)), edges).map((x) => ({ ...x, a: add(x.a, o), b: add(x.b, o) })) };
+  // 접은 귀에서 나가는 선은 도면에 그려진 둘레에서 시작한다
+  const bent = ears.flat().filter((x) => x.drawn);
+  const back = (p: Vec2): Vec2 => add(bent.find((x) => far(x.p, p) <= GATHER)?.drawn ?? p, o);
+  return { folds: tidy(raw.filter((x) => edges[x.l]!.w > 0 && edges[x.r]!.w > 0 && !same(x.l, x.r)), edges).map((x) => ({ ...x, a: x.za < GATHER ? back(x.a) : add(x.a, o), b: x.zb < GATHER ? back(x.b) : add(x.b, o) })) };
 }
 
 /** 5 mm 안의 점을 하나로 모으고, 두 선만 만나는 점에서 곧게 이어지는 같은 선을 잇고, 이름을 짓는다 */

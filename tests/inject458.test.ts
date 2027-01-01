@@ -3,7 +3,7 @@
  * 458차 (A) 파일 글 주입 감사(NC 336·STEP 347·SKP 350차와 같은 주제 — 공통 기준 topic-nc336). 표는 docs/CHANGELOG.md 458차 절.
  * 사용자가 연 DWG·DXF·스크립트(SCR·LSP)의 글(이름·값·확장 자료·판 글)이 마크업·코드·객체 열쇠로 풀리지 않는지 본다.
  *  가) 정적: src HTML 자리(innerHTML·insertAdjacentHTML·html:) 71줄의 값은 표의 갈래뿐(비우기·고정 아이콘·고정 원문·h() 구현·dialog 글 몸 —
- *      파일 글 0, 376차 filetext376이 화면 자리를 이미 고정), dialog()를 글 몸으로 부르는 곳은 고정 원문뿐, new RegExp( 17(613차에 14, 794차에 여러 도면 수량의 찾는 글 하나, 800차에 엑셀 표의 요소 이름 둘)·new Function 2 자리가 표와 같다,
+ *      파일 글 0, 376차 filetext376이 화면 자리를 이미 고정), dialog()를 글 몸으로 부르는 곳은 고정 원문뿐, new RegExp( 18(831차에 철골 규격 하나, 613차에 14, 794차에 여러 도면 수량의 찾는 글 하나, 800차에 엑셀 표의 요소 이름 둘)·new Function 2 자리가 표와 같다,
  *      파일·스크립트 글로 찾는 이름 표는 Object.create(null)(458차가 일곱을 바꿈)
  *  나) 이름 표: constructor·toString·valueOf·hasOwnProperty·__proto__·isPrototypeOf가 함수·Object.prototype을 돌려주지 않는다(458차가 고침 — 전에는
  *      색 값이 함수, -LAYERSTATE 옵션이 함수, MTEXT 단 확장 자료 뒤를 모두 버림). 그런 도면층 이름의 DXF도 던지지 않고 이름 그대로 읽는다
@@ -73,10 +73,10 @@ afterAll(() => {
 // 가) 정적 표
 // ---------------------------------------------------------------------------
 
-/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 57(830차 천장 판의 닫기 하나, 829차 방수 판의 닫기 하나, 828차 포장 판의 닫기 하나, 827차 지붕 판의 닫기 하나, 818차 물량 내역서 판의 닫기 하나, 817차 기초 · 슬래브 판의 닫기 하나, 816차 벽 판의 닫기 하나, 815차 보 · 기둥 판의 닫기 하나, 813차 철근 판의 닫기 하나, 812차 관로 판의 닫기 하나, 806차 모은 배관 표의 도면 빼기 하나, 805차 지반 판의 닫기 하나, 804차 배관 · 배선 수량 판의 닫기 · 이름 빼기 둘, 803차 점 번호 판의 닫기 · 줄 빼기 둘, 802차 평면 치수 판의 접기 · 닫기 둘, 788차 비교 화면의 번호 보이기 · 앞 도면만 보기 둘, 777차 방 면적표의 접기·닫기·줄 지우기 셋, 778차 벽과 틈 설정 하나, 785차 비교의 바뀐 것 목록의 닫기·줄 펴기 둘, 783차 도면층 물량표의 접기·닫기·줄 펴기·다시 세기 넷, 784차 표 넣기 하나, 786차 바뀐 것의 표 넣기·번호 넣기 둘)·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 84 */
+/** HTML 자리 갈래(앞에서부터 처음 맞는 것) — 458차 셈: 비우기 32·고정 아이콘 57(831차 철골 판의 닫기 하나, 830차 천장 판의 닫기 하나, 829차 방수 판의 닫기 하나, 828차 포장 판의 닫기 하나, 827차 지붕 판의 닫기 하나, 818차 물량 내역서 판의 닫기 하나, 817차 기초 · 슬래브 판의 닫기 하나, 816차 벽 판의 닫기 하나, 815차 보 · 기둥 판의 닫기 하나, 813차 철근 판의 닫기 하나, 812차 관로 판의 닫기 하나, 806차 모은 배관 표의 도면 빼기 하나, 805차 지반 판의 닫기 하나, 804차 배관 · 배선 수량 판의 닫기 · 이름 빼기 둘, 803차 점 번호 판의 닫기 · 줄 빼기 둘, 802차 평면 치수 판의 접기 · 닫기 둘, 788차 비교 화면의 번호 보이기 · 앞 도면만 보기 둘, 777차 방 면적표의 접기·닫기·줄 지우기 셋, 778차 벽과 틈 설정 하나, 785차 비교의 바뀐 것 목록의 닫기·줄 펴기 둘, 783차 도면층 물량표의 접기·닫기·줄 펴기·다시 세기 넷, 784차 표 넣기 하나, 786차 바뀐 것의 표 넣기·번호 넣기 둘)·아이콘+고정 원문 2·고정 원문 2·h() 구현 1·dialog 글 몸 1 = 84 */
 const HTML_KINDS: readonly [string, RegExp, number][] = [
   ['비우기', /\.innerHTML = '';$/, 32],
-  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 77],
+  ['고정 아이콘', /(?:html: |\.innerHTML = )(?:icon\((?:'[A-Za-z0-9]+'|ic|ico|name|light \? 'moon' : 'sun')\)|IC\.[A-Za-z]+|ICON_[A-Z]+|nodeIcon\(n\)|toolIcon\(t\.key\)|S\('[^'$`]*'\)|'▾')/, 78],
   // 819차 전개도 판의 벽 그림: 반올림한 수로만 짓는 SVG(thumb). 부호와 방 이름은 글로 따로 단다
   // 820차 타일 나누기 판의 면 그림: 위와 같다
   ['수로 지은 그림', /html: thumb\((?:w, room\.tall|set, s, d)\)/, 2],
@@ -100,6 +100,8 @@ const REGEXPS: Readonly<Record<string, number>> = {
   'src/edit/geom/types.ts': 1,
   'src/edit/lisp/text.ts': 1,
   'src/edit/script/reader.ts': 2,
+  // 831차: 철골 규격의 이름 — 무늬는 코드에 적은 글자와 수의 꼴이고, 파일의 글은 견줄 쪽이다. 수는 모두 자릿수를 정해 되돌이가 늘지 않는다
+  'src/edit/steel/section.ts': 1,
   'src/edit/util/wildcard.ts': 2,
   // 800차: 엑셀 표의 요소와 속성의 이름 — 부르는 곳이 모두 코드에 적은 이름이고, 파일의 글은 견줄 쪽이다. 안쪽은 되도는 묶음이 없는 가장 짧은 맞춤이다
   'src/edit/util/xlsx.ts': 2,
@@ -117,7 +119,7 @@ const NULL_TABLES: readonly [string, string][] = [
 ];
 
 describe('458차 가) 정적 표', () => {
-  it('HTML 자리 117줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
+  it('HTML 자리 118줄의 값은 표의 갈래뿐(파일 글 0)이고, dialog()를 글 몸으로 부르는 곳은 고정 원문뿐', () => {
     const fails: string[] = [];
     const got = new Map<string, number>();
     let total = 0;
@@ -140,13 +142,13 @@ describe('458차 가) 정적 표', () => {
         if (f !== 'src/editor.ts') fails.push(`${f}: dialog 글 몸 부름(표는 editor.ts 정보 상자 하나)`);
       }
     }
-    if (total !== 117) fails.push(`HTML 자리 ${total}줄(표 117)`);
+    if (total !== 118) fails.push(`HTML 자리 ${total}줄(표 118)`);
     for (const [name, , n] of HTML_KINDS) if ((got.get(name) ?? 0) !== n) fails.push(`${name} ${got.get(name) ?? 0}줄(표 ${n})`);
     if (got.get('dialog 글 몸 부름') !== 1) fails.push(`dialog 글 몸 부름 ${got.get('dialog 글 몸 부름') ?? 0}(표 1)`);
     expect(fails, `어긴 것 ${fails.length}\n${fails.join('\n')}`).toEqual([]);
   });
 
-  it('new RegExp( 17자리·new Function 2자리(전송 코덱 — 열쇠는 JSON 글 리터럴)·eval 0, 이름 표 일곱은 Object.create(null)', () => {
+  it('new RegExp( 18자리·new Function 2자리(전송 코덱 — 열쇠는 JSON 글 리터럴)·eval 0, 이름 표 일곱은 Object.create(null)', () => {
     const fails: string[] = [];
     const seen: Record<string, number> = {};
     const fn: string[] = [];

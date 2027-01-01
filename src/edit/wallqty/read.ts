@@ -14,7 +14,7 @@ import { type Graph, buildGraph, pointInRing } from '../hatch/graph';
 import { type BoxTree, boxTree, climb } from '../pdfsnap';
 import type { Ink, Stroke } from '../plandim/axes';
 import { type Frame, type Gap, POST, SAME, SLIP, type PlanRead, onLine, readPlan, roomy, said, toDrawing, toPlan } from '../plandim/walls';
-import { cross, dot, far, mid, sub, unit } from '../runs/plane';
+import { add, cross, dot, far, mid, sub, unit } from '../runs/plane';
 import { type Bounds, type Face, boundsOf, edgesOf, facesOf, loopsOf } from './faces';
 import { type Poly, areaOf, cutAway, evenRound, hullOf, inPoly, leftOf, meetLine, meetOf } from './poly';
 
@@ -212,7 +212,7 @@ function stepsOf(walls: readonly Stroke[], mm: number): { own: Set<Stroke>; at: 
 /** 긴 변이 짧은 변의 1.5배까지면 기둥으로 본다(mm). 600 × 400처럼 꼭 1.5배인 것이 돌리거나 m로 그린 도면의 반올림에 벽이 되지 않게 1 mm를 둔다(826차) */
 export const stocky = (w: number, l: number): boolean => l <= 1.5 * w + 1;
 
-/** 벽의 도면층에 홀로 선, 어느 선도 닿지 않은 짧은 네모: 기둥이다. 문짝의 곁에 있으면 그 사이가 문처럼 보이므로 먼저 뺀다. 기둥에 붙었거나 문과 창의 줄이 옆면에서 시작하면 개구부 옆의 짧은 벽이다 */
+/** 벽의 도면층에 홀로 선, 어느 선도 닿지 않은 짧은 네모: 기둥이다. 문짝의 곁에 있으면 그 사이가 문처럼 보이므로 먼저 뺀다. 기둥에 붙었거나 문과 창의 줄이 옆면에서 시작하거나 두 면이 앞뒤의 벽과 한 줄이면 개구부 옆의 짧은 벽이다 */
 function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]): { own: Set<Stroke>; at: { c: Vec2; was: number[]; quad: Poly }[] } {
   const to = (p: Vec2): Vec2 => ({ x: p.x * ink.mm, y: p.y * ink.mm });
   const list = ink.strokes.filter(mine).map((s) => ({ s, a: to(s.a), b: to(s.b) }));
@@ -235,6 +235,20 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
     // 닫힌 문짝의 끝이 꼭 이 네모의 귀에 닿는 문이 있으면 그 문의 옆벽이다(830차)
     if (strikes.some(({ p, e }) => quad.some((q) => far(q, p) <= SLIP) && Math.min(Math.abs(cross(e, side)), Math.abs(dot(e, side))) < 0.02)) continue;
     if (hits(rest, ...spread(boundsOf(grown(quad, SLIP)))).some((i) => ((o) => [o.a, o.b].some((p) => inPoly(p, quad, SLIP)) && !meetLine(o.a, o.b, inner).length && Math.min(...[side, { x: -side.y, y: side.x }].map((e) => Math.abs(cross(e, unit(sub(o.b, o.a)))))) < 0.02)(others[i]!))) continue;
+    // 두께가 같은 벽이 앞뒤 1.3 m 안에서 한 줄로 끝났으면 트인 데와 트인 데 사이의 벽이다(831차): 빼면 두 방이 하나로 이어진다
+    const c = centre(quad);
+    if ([side, { x: -side.y, y: side.x }].some((e) => {
+      const pts = quad.map((p) => into(e, sub(p, c)));
+      const [u0, u1, v0, v1] = [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x)), Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))];
+      // 네모의 짧은 변에서 잰 방향이라 멀수록 조금 더 비켜도 한 줄이다
+      const off = (side: 1 | -1, u: number): boolean => ((d) => d > SLIP && d <= NEAR + SLIP)(side * u - (side > 0 ? u1 : -u0));
+      const meets = (v: number, side: 1 | -1) => ({ a, b }: { a: Vec2; b: Vec2 }): boolean => ((n, o) => off(side, n.x) && Math.abs(n.y - v) <= SLIP + 0.004 * Math.abs(n.x) && side * (o.x - n.x) > THIN && Math.abs(o.y - n.y) < 0.02 * Math.abs(o.x - n.x))(...((side * a.x < side * b.x ? [a, b] : [b, a]) as [Vec2, Vec2]));
+      const faces = (side: 1 | -1) => ({ a, b }: { a: Vec2; b: Vec2 }): boolean => off(side, (a.x + b.x) / 2) && Math.abs(a.x - b.x) < 0.02 * Math.abs(a.y - b.y) && Math.min(a.y, b.y) <= v0 + SLIP && Math.max(a.y, b.y) >= v1 - SLIP;
+      const ahead = (side: 1 | -1): { a: Vec2; b: Vec2 }[] => hits(tree, ...spread(boundsOf([v0, v1].flatMap((v) => [side > 0 ? u1 : u0, side > 0 ? u1 + NEAR : u0 - NEAR].flatMap((u) => ((p) => [{ x: p.x - 10, y: p.y - 10 }, { x: p.x + 10, y: p.y + 10 }])(add(c, out(e, u, v)))))))).map((i) => ({ a: into(e, sub(list[i]!.a, c)), b: into(e, sub(list[i]!.b, c)) }));
+      const both = ([1, -1] as const).map((side) => ((l) => ({ line: [v0, v1].every((v) => l.some(meets(v, side))), face: l.some(faces(side)) }))(ahead(side)));
+      // 한쪽은 한 줄에 놓인 벽이고, 다른 쪽은 그런 벽이거나 가로질러 선 벽의 면이다(트인 데가 구석에 붙음)
+      return both.some((x) => x.line) && both.every((x) => x.line || x.face);
+    })) continue;
     for (const x of near) own.add(x.s);
     at.push({ c: centre(quad), was: [w, l], quad });
   }

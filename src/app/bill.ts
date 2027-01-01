@@ -32,24 +32,25 @@ import { finishesIn, roomQty } from './roomstuff-ui';
 import { toM, toM2 } from './rooms';
 import { itemOf, knownRuns, runsOf } from './runqty';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
-import { ceilsOf, knownCeils } from './ceil';
+import { type BarSum, ceilsOf, knownCeils } from './ceil';
 import { coatFor, knownCoat } from './coat';
 import { knownPave, paveFor } from './pave';
 import { LINES, knownRoof, roofOf } from './roof';
 import { unitOf as orderUnit, upTo } from '../edit/coat/calc';
 import { slabOf } from './slab';
 import { familyOf } from '../edit/slab/words';
+import { SHORT, SKINS, knownSteel, steelOf } from './steel';
 import { knownTerrain, terrainOf } from './terrain';
 import { parseCsv } from './titleset';
-import { GROUP, knownTiles, sizeOf, tilesOf } from './tile';
+import { GROUP, knownTiles, mmText, sizeOf, tilesOf } from './tile';
 import { knownWalls, wallsOf } from './wallqty';
 
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', coat: '방수 · 단열 · 미장 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', ceil: '천장 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', steel: '철골 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', coat: '방수 · 단열 · 미장 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', ceil: '천장 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', coat: 'COATQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', ceil: 'CEILLAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', steel: 'STEELQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', coat: 'COATQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', ceil: 'CEILLAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -184,6 +185,24 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
     });
     out.push({ src: 'room', doc, takes, gaps, times: 1, blind: !table.length, notes: table.length ? (list.finish.on ? [] : ['방 면적표에서 마감 물량을 켜지 않아 걸레받이와 벽의 양을 모릅니다.']) : ['마감표를 찾지 못해 방의 마감을 넣지 않았습니다. 마감표가 든 도면을 여십시오.'], spot: (row) => ((r) => ({ handles: [], pts: (r?.rooms ?? []).flatMap((no) => ((x) => (x ? [{ x: x.box.minX, y: x.box.minY }, { x: x.box.maxX, y: x.box.maxY }] : []))(list.rooms[no - 1])) }))(got.rows.find((r) => `${r.place}|${r.name}` === row)) });
   }
+  // --- 철골 -----------------------------------------------------------------------------
+  if (knownSteel(st)) {
+    const q = steelOf(app, st);
+    const t = q.total();
+    const { extra, skin, times } = q.cfg;
+    const more = t.least;
+    if (q.rows.length)
+      out.push({
+        src: 'steel', doc, gaps: q.faults.length + q.bare.length + q.blank.length + q.rows.filter((r) => r.kg === null).length, times,
+        notes: [...(extra === null ? ['철골의 무게에 이음 \u00b7 볼트 \u00b7 거싯의 몫이 들지 않았습니다. 「철골 물량」에서 넣으십시오.'] : []), ...(t.short ? [SHORT] : [])],
+        takes: [
+          ...q.bySection().map((s) => ({ row: s.section.key, label: s.section.key, trade: 'steel' as const, name: '철골', spec: s.section.key, unit: 'kg' as const, qty: s.kg === null ? null : Math.round(s.kg * (100 + (extra ?? 0)) * 10) / 1000, least: more || s.short, ...(extra ? { had: extra } : {}) })),
+          ...q.rows.filter((r) => !r.spec).map((r) => ({ row: r.key, label: r.name, trade: 'steel' as const, name: '철골', spec: r.name, named: true, unit: 'kg' as const, qty: null, least: true })),
+          ...(t.skin === null ? [] : [{ row: 'skin', label: uiText(SKINS[skin!]), trade: 'steel' as const, name: skin === 'all' || skin === 'top' ? '철골 칠' : '철골을 두르는 넓이', spec: '', unit: 'm²' as const, qty: t.skin, least: more || t.bald }]),
+        ],
+        spot: (row) => ((l) => ({ handles: l.flatMap((r) => q.handles(r)), pts: l.flatMap((r) => r.list.flatMap((i) => (r.post ? q.read.posts[i]!.ring : ((m) => m.pts ?? [m.a, m.b])(q.read.members[i]!)).map(q.back))) }))(q.rows.filter((r) => row === 'skin' || r.key === row || r.spec?.section.key === row)),
+      });
+  }
   // --- 지붕 -----------------------------------------------------------------------------
   if (knownRoof(st)) {
     const r = roofOf(app, st);
@@ -256,10 +275,15 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
       return [
         ...(s.rooms.some((r) => r.done) ? [{ row: c.id, label: name, trade: 'finish' as const, name, named: true, spec: sizeOf({ w: c.w!, h: c.h! }), unit: '장' as const, qty: s.order, least: s.least, ...(c.waste ? { had: c.waste } : {}) }] : []),
         ...(c.mold ? [{ row: `${c.id} mold`, label: uiFill('{0} 몰딩', name), trade: 'finish' as const, name: uiFill('{0} 몰딩', name), named: true, spec: '', unit: 'm' as const, qty: s.moldOrder, least: gone, ...(c.spare ? { had: c.spare } : {}) }] : []),
+        // 틀과 행거 볼트(831차): 값을 넣은 천장재만. 시킬 가락 수이고, 한 가락이 비었으면 수를 모른다
+        ...(s.bars && s.rooms.some((r) => r.done) ? ((b) => {
+          const bar = (k: string, what: string, x: BarSum | null, size: number | null): Part['takes'] => (x ? [{ row: `${c.id} ${k}`, label: uiFill(what, name), trade: 'finish' as const, name: uiFill(what, name), named: true, spec: size === null ? '' : `L=${mmText(size)}`, unit: '개' as const, qty: b.lacks.length ? null : x.order, least: s.least, ...(c.bars.spare ? { had: c.bars.spare } : {}) }] : []);
+          return [...bar('main', '{0} 매다는 틀', b.main, c.bars.stick), ...bar('sub', b.tie ? '{0} 잇는 틀(매다는 틀 사이)' : '{0} 잇는 틀', b.sub, b.tie ? c.bars.main : c.bars.subStick), ...bar('tie', '{0} 잇는 틀(잇는 틀 사이)', b.tie, (c.bars.cross ? c.h! : c.w!) + c.g!), { row: `${c.id} bolt`, label: uiFill('{0} 행거 볼트', name), trade: 'finish' as const, name: uiFill('{0} 행거 볼트', name), named: true, spec: '', unit: '개' as const, qty: b.lacks.length ? null : b.bolts, least: s.least }];
+        })(s.bars) : []),
       ];
     });
     const twice = out.some((p) => p.src === 'room' && p.doc === doc && p.takes.some((t) => t.spec === PLACE.ceiling));
-    if (takes.length) out.push({ src: 'ceil', doc, takes, gaps: q.sums.reduce((n, s) => n + s.lost + s.loose.length + s.rooms.filter((r) => !r.done).length, 0), times: 1, notes: ['천장 나누기는 틀과 행거 볼트를 셈하지 않습니다. 내역서에도 없습니다.', ...(twice ? ['마감재마다 더하기에도 천장의 마감이 있습니다. 천장 나누기와 같은 것이면 하나를 끄십시오.'] : [])], spot: (row) => ({ handles: [], pts: q.sums.find((s) => s.kind.id === row.split(' ')[0])?.rooms.flatMap((r) => r.room.r.ring) ?? [] }) });
+    if (takes.length) out.push({ src: 'ceil', doc, takes, gaps: q.sums.reduce((n, s) => n + s.lost + s.loose.length + s.rooms.filter((r) => !r.done).length, 0), times: 1, notes: [...(q.sums.some((s) => s.rooms.length && !s.bars) ? ['틀의 값을 넣지 않은 천장재는 틀과 행거 볼트를 셈하지 않았습니다. 내역서에도 없습니다.'] : []), ...(twice ? ['마감재마다 더하기에도 천장의 마감이 있습니다. 천장 나누기와 같은 것이면 하나를 끄십시오.'] : [])], spot: (row) => ({ handles: [], pts: q.sums.find((s) => s.kind.id === row.split(' ')[0])?.rooms.flatMap((r) => r.room.r.ring) ?? [] }) });
   }
   // --- 전기 기구 ---------------------------------------------------------------------------
   if (knownCircuits(st)) {
@@ -301,7 +325,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'coat' ? knownCoat(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'ceil' ? knownCeils(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'steel' ? knownSteel(st) : src === 'roof' ? knownRoof(st) : src === 'coat' ? knownCoat(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'ceil' ? knownCeils(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;

@@ -174,8 +174,8 @@ const WAIT_TABLE: Record<string, number> = {
   // 813차 하나(REBAR의 조각): 위와 같다
   // 815차 하나(FRAMEQTY의 조각): 위와 같다
   // 816차 하나(WALLQTY의 조각): 위와 같다
-  // 830차 하나(CEILLAYOUT의 조각), 829차 하나(COATQTY의 조각), 828차 하나(PAVEQTY의 조각), 827차 하나(ROOFQTY의 조각), 824차 하나(COVERAGE의 조각), 823차 하나(ROOMLIGHT의 조각), 822차 하나(CIRCUITS의 조각), 820차 하나(TILELAYOUT의 조각), 819차 하나(ROOMELEV의 조각), 818차 하나(BILLQTY의 조각), 817차 하나(SLABQTY의 조각): 위와 같다
-  'src/app/commands.ts': 28,
+  // 831차 하나(STEELQTY의 조각), 830차 하나(CEILLAYOUT의 조각), 829차 하나(COATQTY의 조각), 828차 하나(PAVEQTY의 조각), 827차 하나(ROOFQTY의 조각), 824차 하나(COVERAGE의 조각), 823차 하나(ROOMLIGHT의 조각), 822차 하나(CIRCUITS의 조각), 820차 하나(TILELAYOUT의 조각), 819차 하나(ROOMELEV의 조각), 818차 하나(BILLQTY의 조각), 817차 하나(SLABQTY의 조각): 위와 같다
+  'src/app/commands.ts': 29,
   // 805차 셋: 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않고, 파일을 읽는 사이 판을 닫거나 바꿨으면 쓰지 않는다(아래 막는 꼴)
   'src/app/terrain-ui.ts': 3,
   // 805차 하나: 도면에 적을 말을 정하는 사이 다른 도면으로 갔으면 넣지 않는다(아래 막는 꼴)
@@ -267,6 +267,9 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/coat-ui.ts': 2,
   'src/app/coat.ts': 3,
   'src/app/blkcmds-att.ts': 1,
+  // 831차 steel · steel-ui: 위의 frame과 같다. 표의 자리를 찍거나 넣은 표를 견주는 사이 다른 도면이나 판으로 갔으면 그만둔다(아래 막는 꼴)
+  'src/app/steel-ui.ts': 2,
+  'src/app/steel.ts': 3,
   // 830차 ceil · ceil-ui: 위의 coat와 같다. 기호를 세며 읽는 사이 또 부르면 하나만 돌고, 그 사이 도면이 바뀌었으면 다시 읽는다. 그리기 전에 다른 도면으로 갔으면 그만둔다(아래 막는 꼴)
   'src/app/ceil-ui.ts': 3,
   'src/app/ceil.ts': 9,
@@ -425,6 +428,8 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/sewer-ui.ts', /if \(this\.set !== set \|\| set\.st\.gen !== gen/, '관로 — 견주는 사이 판이나 도면이 바뀌었으면 그리지 않음(812)'],
   ['src/app/sewer-draw.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return \(this\.s\.load\(\), null\);/, '관로 — 말을 정하는 사이 그만두었으면 고친 값을 버림(812)'],
   ['src/app/rebar-ui.ts', /if \(this\.set !== set \|\| set\.st\.gen !== gen/, '철근 — 견주는 사이 판이나 도면이 바뀌었으면 그리지 않음(813)'],
+  ['src/app/steel-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '철골 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(831)'],
+  ['src/app/steel.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length/, '철골 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(831)'],
   ['src/app/frame-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '보 · 기둥 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(815)'],
   ['src/app/bill-ui.ts', /if \(this\.set === set && ok\) this\.render\(\);/, '물량 내역서 — 모으는 사이 판이 닫히거나 다른 도면으로 갔으면 그리지 않음(818)'],
   ['src/app/tile.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return 0;/, '타일 나누기 — 말을 정하는 사이 다른 도면으로 갔으면 맞추지 않음(820)'],
@@ -503,7 +508,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 444(114파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 450(116파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -523,7 +528,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 444 || Object.keys(seen).length !== 114) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 444·114)`);
+    if (total !== 450 || Object.keys(seen).length !== 116) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 450·116)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

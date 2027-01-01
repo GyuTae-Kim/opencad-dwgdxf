@@ -5,6 +5,7 @@ import { packCfg, readCfg } from '../cfgmark';
 import { CEIL_APP } from '../elev/name';
 import { type ElevCfg, cfgOf as planOf } from '../elev/mark';
 import type { Lay, Start, Tile } from '../tile/lay';
+import { type Bars, NO_BARS } from './bars';
 
 /** 놓는 쪽: 판의 가로가 방의 긴 쪽 · 짧은 쪽 · 평면의 가로 · 세로 */
 export type Along = 'long' | 'short' | 'plan' | 'cross';
@@ -31,6 +32,12 @@ export interface Kind {
   mold: boolean;
   gates: boolean;
   spare: number | null;
+  /** 몰딩 한 가락의 길이(831차) */
+  stick: number | null;
+  /** 틀과 행거 볼트 */
+  bars: Bars;
+  /** 틀과 몰딩의 자르고 남은 것을 다시 쓴다 */
+  again: boolean;
 }
 /** 방 하나에 정한 것: 방 안의 한 점(도면 좌표)과 이름 */
 export interface RoomSet {
@@ -65,7 +72,7 @@ export interface CeilCfg {
   /** 그림에 조각의 치수를 적는다 */
   sizes: boolean;
 }
-export const LIMITS = { side: [50, 5000], g: [0, 50], least: [1, 2000], waste: [0, 200], kerf: [0, 20], fix: [10, 10_000] } as const;
+export const LIMITS = { side: [50, 5000], g: [0, 50], least: [1, 2000], waste: [0, 200], kerf: [0, 20], fix: [10, 10_000], gap: [50, 5000], edge: [0, 3000], stick: [100, 12_000] } as const;
 const ALONGS: readonly Along[] = ['long', 'short', 'plan', 'cross'];
 const STARTS: readonly Start[] = ['tile', 'joint', 'lo', 'hi', 'point'];
 
@@ -78,8 +85,14 @@ const one = <T extends string>(v: unknown, of: readonly T[]): T | null => of.fin
 const FAR = [-1e12, 1e12] as const;
 export const newId = (had: readonly { id: string }[]): string => `k${had.reduce((m, x) => Math.max(m, Number(x.id.slice(1)) || 0), 0) + 1}`;
 /** 새로 더할 것의 처음 값. 수와 놓는 법은 모두 비어 있다 */
-export const BLANK: Omit<Kind, 'id' | 'name'> = { w: null, h: null, g: null, bond: 'stack', along: null, sx: null, sy: null, least: null, waste: null, reuse: false, kerf: null, turn: false, less: false, mold: true, gates: true, spare: null };
+export const BLANK: Omit<Kind, 'id' | 'name'> = { w: null, h: null, g: null, bond: 'stack', along: null, sx: null, sy: null, least: null, waste: null, reuse: false, kerf: null, turn: false, less: false, mold: true, gates: true, spare: null, stick: null, bars: NO_BARS, again: false };
 
+const barsOf = (r: Raw): Bars => ({
+  how: one(r.how, ['none', 'joint', 'rows'] as const) ?? 'none', cross: r.cross === true,
+  main: num(r.main, LIMITS.gap), edge: num(r.edge, LIMITS.edge), stick: num(r.stick, LIMITS.stick),
+  sub: num(r.sub, LIMITS.gap), subEdge: num(r.subEdge, LIMITS.edge), subStick: num(r.subStick, LIMITS.stick),
+  bolt: num(r.bolt, LIMITS.gap), boltEdge: num(r.boltEdge, LIMITS.edge), spare: num(r.spare, LIMITS.waste),
+});
 /** 아무 값에서나 바른 것만 읽는다 */
 export function cfgOf(v: unknown): CeilCfg {
   const o = obj(v);
@@ -88,7 +101,7 @@ export function cfgOf(v: unknown): CeilCfg {
     return [...l, {
       id: /^k\d{1,6}$/.test(id) && !l.some((x) => x.id === id) ? id : newId(l), name: text(r.name),
       w: num(r.w, LIMITS.side), h: num(r.h, LIMITS.side), g: num(r.g, LIMITS.g), bond: r.bond === 'half' ? 'half' : 'stack', along: one(r.along, ALONGS), sx: one(r.sx, STARTS), sy: one(r.sy, STARTS),
-      least: num(r.least, LIMITS.least), waste: num(r.waste, LIMITS.waste), reuse: r.reuse === true, kerf: num(r.kerf, LIMITS.kerf), turn: r.turn === true, less: r.less === true, mold: r.mold !== false, gates: r.gates !== false, spare: num(r.spare, LIMITS.waste),
+      least: num(r.least, LIMITS.least), waste: num(r.waste, LIMITS.waste), reuse: r.reuse === true, kerf: num(r.kerf, LIMITS.kerf), turn: r.turn === true, less: r.less === true, mold: r.mold !== false, gates: r.gates !== false, spare: num(r.spare, LIMITS.waste), stick: num(r.stick, LIMITS.stick), bars: barsOf(obj(r.bars)), again: r.again === true,
     }];
   }, []);
   return {

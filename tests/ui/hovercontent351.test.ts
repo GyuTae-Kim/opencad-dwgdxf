@@ -152,6 +152,7 @@ describe('가) 올림·초점으로 띄우는 자리 표(src 소스 훑기)', ()
       'src/app/sewer-ui.ts': 1,
       'src/app/rebar-ui.ts': 1,
       'src/app/frame-ui.ts': 1,
+      'src/app/steel-ui.ts': 1,
       'src/app/wallqty-ui.ts': 1,
       'src/app/slab-ui.ts': 1,
       'src/app/roof-ui.ts': 1,
