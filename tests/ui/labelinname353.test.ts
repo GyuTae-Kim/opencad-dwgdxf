@@ -435,6 +435,8 @@ const ARIA_SITES: Record<string, number> = {
   'app/circuit-ui.ts': 6,
   // 823차: 판과 닫기(그림뿐), 자리로 가는 번호 단추(보이는 수로 끝나는 이름), 있던 등을 지우고 넣는 단추(지울 수), 조명률 표의 칸(기구의 이름), 이름 읽기
   'app/light-ui.ts': 6,
+  // 824차: 닫기와 판의 이름, 볼 것의 고르기, 번호와 「가기」 단추(보이는 글이 이름에 듦), 기호마다의 거리 칸
+  'app/cover-ui.ts': 8,
   // 817차: 판과 닫기(그림뿐), 구르는 표, 번호 단추(보이는 번호 앞에 까닭), 줄(부호와 크기)과 하나하나(부호와 번호), 줄 이름 읽기
   'app/slab-ui.ts': 7,
   'app/roomstuff-ui.ts': 1,
@@ -467,6 +469,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(474);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(482);
   });
 });

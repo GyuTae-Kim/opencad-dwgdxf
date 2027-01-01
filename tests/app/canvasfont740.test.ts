@@ -221,7 +221,7 @@ describe('라) 소스 가드: 캔버스 font 대입에 CSS 전용 꼴이 없다'
   };
   walk(join(ROOT, 'src'));
 
-  it('src의 「.font = …」 줄에 var(·calc(·env(·attr(가 없고, 앱 글 열여섯 자리(823차 점마다의 밝기, 822차 회로의 번호, 819차 벽의 글자, 811차 센 단의 번호, 808차 센 기호의 번호, 803차 넣지 않은 점의 번호와 잰 차, 802차 읽지 못한 벽의 번호, 777차 방의 번호표, 788차 비교 화면의 번호 둘, 801차 만들 배치의 그림의 글)는 canvasUiFont — 날 sans-serif는 문자 스타일 견본(도면 글꼴)의 대비 하나', () => {
+  it('src의 「.font = …」 줄에 var(·calc(·env(·attr(가 없고, 앱 글 열일곱 자리(824차 가장 먼 점의 거리, 823차 점마다의 밝기, 822차 회로의 번호, 819차 벽의 글자, 811차 센 단의 번호, 808차 센 기호의 번호, 803차 넣지 않은 점의 번호와 잰 차, 802차 읽지 못한 벽의 번호, 777차 방의 번호표, 788차 비교 화면의 번호 둘, 801차 만들 배치의 그림의 글)는 canvasUiFont — 날 sans-serif는 문자 스타일 견본(도면 글꼴)의 대비 하나', () => {
     const bad: string[] = [];
     const raw: string[] = [];
     let ui = 0;
@@ -235,7 +235,7 @@ describe('라) 소스 가드: 캔버스 font 대입에 CSS 전용 꼴이 없다'
       });
     }
     expect(bad).toEqual([]);
-    expect(ui).toBe(16);
+    expect(ui).toBe(17);
     expect(raw).toEqual(['src/app/textedit/styledlg.ts']);
   });
 });

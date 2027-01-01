@@ -19,7 +19,7 @@ import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import { type QuickPaint, canvasUiFont } from './view';
-import { HOLES } from './wallqty';
+import { HOLES, LENT } from './wallqty';
 
 const HELD = ['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'];
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
@@ -272,7 +272,7 @@ class ElevPanel {
         : [p(uiText('닫힌 방을 찾지 못했습니다. 「읽을 것」에서 벽을 그린 도면층을 고르십시오.'), 'bad')]),
       ...(room ? [this.field('이 방만의 천장 높이(mm)', this.number(room.own ? room.tall : null, [1000, 30_000], (v) => (set.setTall(room, v), this.render()), set.cfg.tall === null ? '' : mm(set.cfg.tall)))] : []),
       ...(room && room.tall === null ? [p(uiText('천장 높이는 평면에 없습니다. 넣어야 그립니다.'), 'bad')] : []),
-      ...(unsure.length ? [spots(uiText('문인지 창인지 모르는 자리'), unsure)] : []),
+      ...[true, false].flatMap((lent) => ((l) => (l.length ? [spots(uiText(lent ? LENT : '문인지 창인지 모르는 자리'), l)] : []))(unsure.filter((x) => !!x.o.hole.lent === lent))),
       ...(dark.length ? [spots(uiText('높이를 모르는 문과 창'), dark), p(uiText('높이를 모르는 것은 그리지 않고 「?」로 적습니다. 누르고 높이를 넣거나, 「높이」에 함께 쓸 값을 넣으십시오.'), 'dim')] : []),
       ...(over.length ? [spots(uiText('천장보다 높아 천장까지만 그리는 것'), over)] : []),
       ...(room?.walls.some((w) => w.wall.bent) ? [p(uiFill('굽은 벽은 휜 길이를 편 폭입니다: {0}', room.walls.flatMap((w) => (w.wall.bent ? [w.letter] : [])).join(', ')), 'dim')] : []),

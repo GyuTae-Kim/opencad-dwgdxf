@@ -49,6 +49,8 @@ export interface Hole {
   ends: [Vec2, Vec2];
   /** 창호표에서 읽은 부호와 높이(mm — 817차) */
   told?: { mark: string; h: number };
+  /** 옆벽의 열린 문짝이 이 자리를 메워 문인지 트인 데인지 모른다(824차 — plandim/walls.ts의 lent) */
+  lent?: true;
 }
 /** 벽의 종류를 가르는 것 */
 export interface Look {
@@ -538,7 +540,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
     if (!b || Math.abs(thick(b) - far(gap.p[0], gap.p[1])) > 2 * SLIP) return void faults.push({ why: 'between', at: spot(c), was: [gap.w] });
     const us = [...gap.p, ...gap.q].map((p) => into(b.e, p).x);
     placed.add(i);
-    byGap.set(i, addHole(b, Math.min(...us), Math.max(...us), gap.vague ? 'unsure' : gap.kind, c));
+    byGap.set(i, lentTo(gap, addHole(b, Math.min(...us), Math.max(...us), gap.vague ? 'unsure' : gap.kind, c)));
   });
   // 벽이 끊기지 않은 자리에 놓인 창: 폭은 알지만 문인지 창인지는 사람이 정한다
   const loose = new Map<Band, [number, number][]>();
@@ -583,7 +585,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
   /** 어느 벽에도 넣지 못한 자리(두께가 다른 벽 사이의 문)도 이 방에서는 개구부다 */
   const holeOf = (i: number): Hole | null => {
     const x = plan.gaps[i]!;
-    if (!byGap.has(i)) byGap.set(i, holeAt(0, x.w, x.vague ? 'unsure' : x.kind, mid(mid(x.p[0], x.q[0]), mid(x.p[1], x.q[1])), [spot(mid(x.p[0], x.p[1])), spot(mid(x.q[0], x.q[1]))]));
+    if (!byGap.has(i)) byGap.set(i, lentTo(x, holeAt(0, x.w, x.vague ? 'unsure' : x.kind, mid(mid(x.p[0], x.q[0]), mid(x.p[1], x.q[1])), [spot(mid(x.p[0], x.p[1])), spot(mid(x.q[0], x.q[1]))])));
     return byGap.get(i)!;
   };
   /** 굽은 벽의 개구부(820차): 유리가 있으면 창, 곁에 문이 도는 가운데가 있으면 문 */
@@ -717,6 +719,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
 
 // --- 도움 -----------------------------------------------------------------------------------
 
+const lentTo = (g: Gap, h: Hole | null): Hole | null => (h && g.lent && h.kind === 'unsure' ? Object.assign(h, { lent: true as const }) : h);
 const quadIn = (g: Gap): Poly => ((q) => (areaOf(q) < 0 ? q.reverse() : q))([g.p[0], g.q[0], g.q[1], g.p[1]]);
 /** 벽 끝의 두 면에 직각으로, to가 있는 쪽 */
 const aheadOf = (end: readonly [Vec2, Vec2], to: Vec2): Vec2 => ((w) => ((n) => (dot(n, sub(to, end[0])) < 0 ? { x: -n.x, y: -n.y } : n))({ x: w.y, y: -w.x }))(unit(sub(end[1], end[0])));

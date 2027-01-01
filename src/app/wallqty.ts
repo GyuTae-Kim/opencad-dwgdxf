@@ -309,6 +309,8 @@ function times(a: Amount, k: number): Amount {
   const by = (v: number | null): number | null => (v === null ? null : v * k);
   return { ...a, long: a.long * k, n: a.n * k, area: by(a.area), volume: by(a.volume), doors: a.doors * k, windows: a.windows * k, opens: a.opens * k, unsure: a.unsure * k, bricks: by(a.bricks), boards: a.boards && { area: a.boards.area * k, whole: a.boards.whole * k }, studs: a.studs && { n: a.studs.n * k, run: by(a.studs.run), track: a.studs.track * k } };
 }
+/** 옆문의 문짝이 벽 끝과 맞은편 벽 사이를 메운 자리(824차) */
+export const LENT = '문인지 트인 데인지 모르는 자리(곁의 문의 문짝이 메움)';
 export const HOLES: Record<HoleKind, string> = { door: '문', window: '창문', open: '트인 데', unsure: '모르는 자리' };
 export const WHY: Record<Fault['why'], string> = {
   layers: '속에 나란한 줄이 더 있어 두께를 정할 수 없는 벽',
@@ -336,6 +338,8 @@ const TABLE_WORDS = ['벽 물량표', '벽의 종류', '두께(mm)', '길이(m)'
 
 const sets = new WeakMap<DocState, WallQty>();
 /** 이 도면에서 벽을 센 적이 있는지: 어느 도면에서나 벽으로 짐작할 선은 있다(818차 — bill.ts) */
+/** 정한 값(벽의 도면층 · 정한 문과 창)의 글: 이것으로 읽은 방이 옛것인지 안다(824차) */
+export const wallsKept = (st: DocState): string => JSON.stringify(fileGet(KEY, st) ?? null);
 export const knownWalls = (st: DocState): boolean => sets.has(st) || fileGet(KEY, st) !== undefined;
 export function wallsOf(app: App, st: DocState): WallQty {
   let s = sets.get(st);

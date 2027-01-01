@@ -296,6 +296,8 @@ const FIELDS: Record<string, number> = {
   'app/circuit-ui.ts': 5,
   // 823차: 조도 계산 — 위와 같다
   'app/light-ui.ts': 4,
+  // 824차: 판의 고르기 · 수 · 켜고 끄기 · 볼 것의 이름. 모두 곁의 글이 이름이고, 기호마다의 거리 칸은 aria-label
+  'app/cover-ui.ts': 4,
   // 817차: 기초 · 슬래브 물량 — 고르는 칸 · 수 · 도면층은 모두 감싼 label
   'app/slab-ui.ts': 3,
   'app/roomstuff-ui.ts': 2,
@@ -352,6 +354,7 @@ const PLACEHOLDERS: Record<string, number> = {
   'app/circuit-ui.ts': 1,
   // 823차: 비웠을 때 쓰는 값(함께 쓰는 값 · 배광 파일에 적힌 값 · 사이의 절반 · 확산) — 위와 같다
   'app/light-ui.ts': 1,
+  'app/cover-ui.ts': 2,
   // 812차: 비워 두면 쓰일 값(셈한 관 바닥 · 지반에서 읽은 높이 · 정하지 않은 구간의 기울기) — 감싼 label이 있다
   'app/sewer-ui.ts': 2,
   // 813차: 비워 두면 쓰일 값(표의 단위 무게 · 이음 길이를 모름 · 글자 높이) — 감싼 label이 있다
@@ -398,15 +401,15 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(342줄·89파일)와 placeholder 자리(52줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(346줄·90파일)와 placeholder 자리(54줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(342);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(346);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
-    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(52);
+    expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(54);
     expect(ph).toEqual(PLACEHOLDERS);
     expect(count(HINT)).toEqual(HINTS);
     const src = new Map(all);

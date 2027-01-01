@@ -95,6 +95,7 @@ const GROUPS: Record<string, { core: string; base?: string; stems?: Record<Lang,
   ZOOMEXTENTS: { core: '전체 보기', stems: { en: 'fit to view', ja: '全体を表示', 'zh-CN': '适合窗口', de: 'gesamtansicht' }, extra: ['전체 보기(범위)'] },
   // 822차: 리본의 단추는 짧은 이름, 휴대폰의 더 보기는 부하표까지
   ROOMLIGHT: { core: '조도 계산', stems: { en: 'illuminance', ja: '照度計算', 'zh-CN': '照度计算', de: 'beleuchtungsstärke' } },
+  COVERAGE: { core: '덮는 범위', stems: { en: 'coverage', ja: 'カバー範囲', 'zh-CN': '覆盖范围', de: 'abdeckung' } },
   CIRCUITS: { core: '전기 회로', stems: { en: 'circuits', ja: '電気回路', 'zh-CN': '电气回路', de: 'stromkreise' } },
   ZOOMIN: { core: '확대', stems: { en: 'zoom in', ja: '拡大', 'zh-CN': '放大', de: 'vergrößer' } },
   ZOOMOUT: { core: '축소', stems: { en: 'zoom out', ja: '縮小', 'zh-CN': '缩小', de: 'verklein' } },

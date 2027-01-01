@@ -62,7 +62,7 @@ const RULES: { cat: string; re: RegExp; why: string; n: number }[] = [
   { cat: '마우스 단추', re: /(?:오른쪽|왼쪽) 클릭/, why: '「오른쪽 클릭」은 장치 단추 이름(자리가 아님)', n: 13 },
   { cat: '문자 이름', re: /괄호/, why: '「오른쪽 괄호」는 글자 「)」의 이름(LISP 오류)', n: 1 },
   { cat: '명령 물음·옵션', re: /지정|입력|\[|<[^>]*>|:$/, why: '명령이 받는 방향·자리 낱말 — 도면 안 방향(지정·입력·[옵션]·<기본값>·끝 「:」. 805차 단면도를, 812차 관로 종단도를, 813차 철근 일람표를 놓을 구석, 819차 전개도의 자리, 820차 타일의 귀가 올 자리)', n: 55 },
-  { cat: '「범위의」', re: /범위의/, why: '「범위의 선」 — 낱말 「범위」에 든 글자일 뿐 자리가 아님(813차)', n: 3 },
+  { cat: '「범위의」', re: /범위의/, why: '「범위의 선」 · 「덮는 범위의 표」 — 낱말 「범위」에 든 글자일 뿐 자리가 아님(813차, 824차)', n: 5 },
   { cat: '등각평면 이름', re: /등각평면/, why: '등각평면(왼쪽·위·오른쪽)은 도면 보기 이름', n: 7 },
   {
     cat: '정렬·자리 이름',
@@ -96,7 +96,7 @@ describe('362차 가) 감각 특성 — 자리·모양 낱말이 든 화면 원�
     const counts: Record<string, number> = {};
     for (const k of keys) counts[sortOf(k)!] = (counts[sortOf(k)!] ?? 0) + 1;
     expect(counts).toEqual({ ...Object.fromEntries(RULES.map((r) => [r.cat, r.n])), '이름 함께': 5, '고친 것': 2 });
-    expect(keys.length).toBe(200);
+    expect(keys.length).toBe(202);
     for (const r of RULES) expect(r.why.length, r.cat).toBeGreaterThan(8);
     for (const l of LANGS) expect(Object.keys(dict[l]).filter((k) => SENSORY.test(k)), l).toEqual(keys);
   });
