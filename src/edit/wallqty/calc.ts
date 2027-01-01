@@ -5,9 +5,11 @@
  *  - 창호표에서 높이를 읽은 문과 창은 그 높이로, 나머지는 넣은 높이로(817차)
  *  - 넣지 않은 높이가 있으면 넓이를 내지 않고 무엇이 모자란지 답한다. 앱이 짐작한 값은 없다
  *  - 보드: 두 면에 드러난 길이마다. 넓이로 나눈 것과, 벽마다 끝에서부터 세워 붙이고 남는 것을 다시 쓰지 않는 것. 문 자리에 통째로 드는 장만 빠진다. 두 면의 겹수가 다르면 많이 드는 쪽으로 본다
+ *  - 벽을 읽을 때 한자리로 보는 3 mm 안의 차이로 장이나 스터드를 더하지 않는다(826차): 장의 줄과 1 mm 어긋나게 그린 문 때문에 온 높이의 한 줄이 늘었다
  *  - 스터드: 토막마다 한 끝에서 넣은 간격으로(어느 끝이냐에 따라 다르면 많은 쪽), 두 끝과 문 · 창의 옆과 다른 벽이 와 붙는 자리에 하나씩. 한자리에 겹치면 하나다. 문과 창 위아래의 짧은 것은 길이로 적는다
  *  - 러너: 위는 온 길이, 아래는 문과 트인 데를 뺀 길이. 문과 창의 위아래에 대는 것은 들지 않는다
  */
+import { SAME } from '../plandim/walls';
 import type { Hole, Span } from './read';
 
 /** 종류 하나에 넣는 값. 0이나 null이면 넣지 않은 것 */
@@ -96,11 +98,11 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
   function sheetsIn(a: number, b: number, s: Span): number {
     const from = (back: boolean): number => {
       let n = 0;
-      for (let i = 0; i * wide! < b - a - 1; i++)
+      for (let i = 0; i * wide! < b - a - SAME; i++)
         for (let j = 0; j * high! < H - 1; j++) {
           const [p, q, y1] = [i * wide!, Math.min(b - a, (i + 1) * wide!), Math.min(H, (j + 1) * high!)];
           const [x0, x1] = back ? [b - q, b - p] : [a + p, a + q];
-          if (!s.holes.some((h) => h.kind !== 'window' && h.u0 <= x0 + 1 && h.u1 >= x1 - 1 && highOf(h) >= y1 - 1)) n++;
+          if (!s.holes.some((h) => h.kind !== 'window' && h.u0 <= x0 + SAME && h.u1 >= x1 - SAME && highOf(h) >= y1 - 1)) n++;
         }
       return n;
     };
@@ -110,19 +112,19 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
     let [n, short, foot, head] = [0, 0, 0, 0];
     for (const s of spans)
       for (const [a, b] of s.runs) {
-        const mine = s.holes.filter((h) => h.u1 > a + 1 && h.u0 < b - 1);
-        const own = s.tees.filter((u) => u > a + 1 && u < b - 1);
+        const mine = s.holes.filter((h) => h.u1 > a + SAME && h.u0 < b - SAME);
+        const own = s.tees.filter((u) => u > a + SAME && u < b - SAME);
         /** 한 끝에서 세워 간 것: 온 높이의 수와 짧은 것의 길이 */
         const from = (back: boolean): [number, number] => {
           const posts = [b, ...mine.flatMap((h) => [Math.max(a, h.u0), Math.min(b, h.u1)]), ...own];
-          for (let d = 0; d < b - a - 1; d += step) posts.push(back ? b - d : a + d);
+          for (let d = 0; d < b - a - SAME; d += step) posts.push(back ? b - d : a + d);
           if (back) posts.push(a);
           posts.sort((p, q) => p - q);
           let [k, low, last] = [0, 0, -Infinity];
           for (const u of posts) {
-            if (u - last <= 1) continue;
+            if (u - last <= SAME) continue;
             last = u;
-            const h = mine.find((x) => u > x.u0 + 1 && u < x.u1 - 1);
+            const h = mine.find((x) => u > x.u0 + SAME && u < x.u1 - SAME);
             if (h) low += H - highOf(h);
             else k++;
           }

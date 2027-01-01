@@ -19,7 +19,7 @@ import { widest } from '../edit/wallqty/faces';
 import { evenRound, hullOf, meetOf } from '../edit/wallqty/poly';
 import { far, mid, sub, unit } from '../edit/runs/plane';
 import type { Device } from './devices';
-import { type HoleKind, type WallRead, standIn } from '../edit/wallqty/read';
+import { type HoleKind, type WallRead, standIn, stocky } from '../edit/wallqty/read';
 import type { App } from './app';
 import type { DocState } from './docstate';
 import { uiFill } from './i18n-text';
@@ -123,6 +123,8 @@ export function roomsFor(app: App, st: DocState, ink: Ink, picks: readonly (read
   const rounds = stand.rounds.map((x) => x.map(to));
   const trued = (p: Vec2[]): Vec2[] => rounds.find((x) => twin(x, p)) ?? p;
   const [lone, other] = [stand.lone.filter(real), stand.other.filter(real)];
+  // 등의 모서리가 기둥의 면에 꼭 닿으면 개구부 옆의 짧은 벽으로 읽힌다: 막는 것은 같고, 말하는 것도 같게 한다(826차)
+  const squat = [...lone, ...stand.walls.filter((p) => real(p) && ((a, b) => Math.min(a, b) >= 200 && stocky(Math.min(a, b), Math.max(a, b)))(far(p[0]!, p[1]!) * k, far(p[1]!, p[2]!) * k))];
   // 벽에서 읽은 방의 둘레에는 벽에 붙은 기둥이, 안쪽 고리에는 기둥의 도면층의 것이 이미 들어 있다. 큰 것부터: 그 속에 든 것은 다시 빼지 않는다
   const solids = [...(from === 'wall' ? [] : stand.posts), ...lone, ...stand.walls].filter(real).map(ccw).sort((a, b) => areaOf(b) - areaOf(a));
   /** 고른 둘레나 면적표의 방: 떨어져 선 벽 덩이 가운데 그 안에 온전히 든 것(꺾인 것과 방을 두른 것도) */
@@ -133,14 +135,14 @@ export function roomsFor(app: App, st: DocState, ink: Ink, picks: readonly (read
     if (ring.length < 3 || areaOf(ring) < 1e4) return [];
     const inner = r.inner.filter(real).map((x) => trued(x.map(to))).filter((x) => x.length > 2 && areaOf(x) > 100);
     const [x0, y0, x1, y1] = boxOf(ring);
-    for (const p of isles) if (!inner.some((x) => within(p, x)) && p.every((v) => inRing(ring, v) && offRing(ring, v) > 1)) inner.push(trued(p));
+    for (const p of isles) if (!inner.some((x) => within(p, x)) && p.every((v) => inRing(ring, v) && offRing(ring, v) > 1)) (inner.push(trued(p)), squat.some((x) => twin(x.map(to), p)) && seen.push(p));
     for (const s of solids) {
       const p = trued(s.map(to));
       const b = boxOf(p);
       if (b[0] > x1 || b[2] < x0 || b[1] > y1 || b[3] < y0 || inner.some((x) => within(p, x))) continue;
       // 벽에 걸친 기둥은 방에 나온 데만
       const own = p.every((v) => inRing(ring, v)) ? p : meetOf(ring, p);
-      if (own.length > 2 && areaOf(own) > 1e4) (inner.push(own), lone.some((x) => twin(x.map(to), p)) && seen.push(p));
+      if (own.length > 2 && areaOf(own) > 1e4) (inner.push(own), squat.some((x) => twin(x.map(to), p)) && seen.push(p));
     }
     for (const s of [...(r.isles ?? []), ...other]) ((p) => real(s) && areaOf(p) > 1e4 && inRing(ring, middleOf(p)) && !inner.some((x) => inRing(x, middleOf(p))) && !loose.some((x) => twin(x, p)) && loose.push(p))(s.map(to));
     const shape = { ring, inner };

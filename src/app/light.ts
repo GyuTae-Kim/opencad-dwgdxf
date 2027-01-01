@@ -6,7 +6,7 @@
  *  - 도면은 등이나 표를 넣거나 맞출 때만 바뀐다. 늘어놓아 넣은 등은 여느 블록이라 전기 회로가 이어서 읽는다
  */
 import { type BlockDef, type Entity, type InsertEntity, type Layer, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
-import { packLw } from '../core/lwpoly';
+import { lwHasBulge, lwPoints, packLw, packLwPoints } from '../core/lwpoly';
 import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { CIRCUIT_KEEP } from '../edit/circuit/mark';
 import { isCoverMark } from '../edit/cover/mark';
@@ -14,13 +14,15 @@ import { missingAppOps } from '../edit/editcmds2/appid';
 import { boundsOf } from '../edit/geom/query';
 import { isBeamName } from '../edit/hatch/doorways';
 import { legendsIn } from '../edit/legend';
-import { type Lit, type Seen, type Spread, type Table, areaOf, boxOf, cellsIn, frameOf, indexOf, inRing, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
+import { type Lit, type Seen, type Shape, type Spread, type Table, areaOf, boxOf, cellsIn, frameOf, indexOf, inRing, inside, lightUp, needOf, pointsIn, readTable, utilAt } from '../edit/light/calc';
 import type { Ies } from '../edit/light/ies';
+import { type IsoLine, isoOf } from '../edit/light/iso';
 import { type Laid, arrange, bandsOf } from '../edit/light/lay';
-import { LIGHT_APP, type Lamp, type LightCfg, NO_LAMP, type RoomSet, cfgOf, isLampMark, lampMark, readTableMark, tableMark } from '../edit/light/mark';
+import { LIGHT_APP, type Lamp, type LightCfg, NO_LAMP, type RoomSet, cfgOf, isIsoMark, isLampMark, isoMark, lampMark, readTableMark, tableMark } from '../edit/light/mark';
 import type { Ink } from '../edit/plandim/axes';
 import { fixed } from '../edit/points/frame';
 import { isRebarOwn } from '../edit/rebar/mark';
+import { toSeg } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import { type Device, type Devices, LIGHT, centreOf, devicesIn, kindsIn, openUp } from './devices';
@@ -28,16 +30,19 @@ import type { DocState } from './docstate';
 import type { LateThing } from './drawnlate';
 import { sheetWord } from './drawntext';
 import type { Rect } from './endless';
+import { textStyleOf } from './figblock';
 import { fileGet, filePut } from './filekeep';
 import { uiFill, uiText } from './i18n-text';
 import { iesNamed } from './iesstore';
 import { unlockedOnly } from './layers';
+import { labelSpots, upright } from './linelabel';
 import { type RoomAt, type RoomsRead, middleOf, pulled, readBy, roomsFor, seatIn } from './lightrooms';
 import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
 import { openedRooms } from './roomcmd';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 import { symbolsOf } from './symbolcount';
+import { currentUcs } from './ucs';
 
 const KEY = 'opencad.roomlight.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
@@ -102,6 +107,8 @@ export interface RoomLight {
   nowLacks: Lack[];
   seen: Seen | null;
   seenLacks: Lack[];
+  /** 점마다의 밝기에 쓴 등들 */
+  lit: Lit[];
   /** 점의 간격(mm) */
   step: number;
   watt: number;
@@ -148,7 +155,7 @@ export class RoomLights {
     readonly st: DocState,
   ) {
     const kept = fileGet(KEY, st);
-    this.cfg = kept ? cfgOf(kept) : (this.tables().map((t) => t.cfg).find((c) => c) ?? cfgOf(null));
+    this.cfg = kept ? cfgOf(kept) : (this.placed().map((t) => t.cfg).find((c) => c) ?? cfgOf(null));
   }
   get late(): boolean {
     return this.gen !== this.st.gen || this.listed !== this.stamp();
@@ -158,10 +165,11 @@ export class RoomLights {
   /** 읽을 때 따른 벽 물량과 기호 세기의 값 */
   by = '';
   private stamp = (): string => (this.cfg.picks.length ? '' : (openedRooms(this.app, this.st)?.list.rooms.map((r) => `${r.uid} ${r.state} ${r.a} ${r.name}`).join('\n') ?? ''));
-  /** 넣은 표들 */
-  private tables(): { e: Entity; cfg: LightCfg | null }[] {
+  /** 넣은 표와 같은 밝기의 선들 */
+  private placed(): { e: Entity; iso: boolean; cfg: LightCfg | null }[] {
     return [...this.st.doc.blocks].flatMap(([k, b]) => (/^\*(MODEL|PAPER)_SPACE/i.test(k) ? b.entities.flatMap((e) => ((m) => (m ? [{ e, ...m }] : []))(e.xdata ? readTableMark(e) : null)) : []));
   }
+  private tables = (): { e: Entity }[] => this.placed().filter((x) => !x.iso);
   layerName = (key: string): string => this.st.layers.get(tableKey(key))?.name ?? this.st.doc.layers.get(tableKey(key))?.name ?? key;
   /** mm의 자리를 도면으로 */
   back = (p: Vec2): Vec2 => ({ x: p.x / this.k + this.o.x, y: p.y / this.k + this.o.y });
@@ -230,7 +238,7 @@ export class RoomLights {
     const tops = doc.blocks.get(MODEL_SPACE)?.entities ?? [];
     const legend = legendsIn(doc, tops, true);
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
-    const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e) || isCoverMark(e), true));
+    const ink = (this.ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e) || isCoverMark(e) || isIsoMark(e), true));
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, this.to);
     // 등의 그림은 기둥이 아니다: 가운데가 같고 그 겉만 하거나 조금 작은 것
@@ -373,7 +381,7 @@ export class RoomLights {
     const named = (key: string | undefined): Kind | undefined => (key ? on.find((k) => k.key === key) : undefined);
     // 이 방에 정한 것, 함께 쓰는 것, 이 방에 놓인 하나뿐인 종류, 도면에 하나뿐인 종류
     const lamp = named(set?.lamp) ?? named(cfg.lamp) ?? (here.length === 1 ? here[0]! : on.length === 1 ? on[0]! : null);
-    const out: RoomLight = { room, set, off: !!set?.off, lux, plane, lamp, need: null, lacks: [], lights, now: null, nowLacks: [], seen: null, seenLacks: [], step: 0, watt: 0, dark: 0, was: null };
+    const out: RoomLight = { room, set, off: !!set?.off, lux, plane, lamp, need: null, lacks: [], lights, now: null, nowLacks: [], seen: null, seenLacks: [], lit: [], step: 0, watt: 0, dark: 0, was: null };
     const uniq = (l: readonly Lack[]): Lack[] => [...new Set(l)];
     if (out.off) return out;
     // --- 드는 개수 ------------------------------------------------------------------------
@@ -392,7 +400,7 @@ export class RoomLights {
       if (!out.nowLacks.length) out.now = lights.reduce((n, l) => ((g) => n + g.flux * g.u * g.keep)(by.get(l.kind)!.got!), 0) / room.area;
       const lit = lights.map((l) => this.litOf(l.kind, room, l.at, l.d.axes, plane, hang));
       out.seenLacks = uniq(lit.flatMap((x) => (typeof x === 'string' ? [x] : [])));
-      if (!out.seenLacks.length) out.seen = this.shine(room, lit as Lit[], `now ${room.no}`);
+      if (!out.seenLacks.length) out.seen = this.shine(room, (out.lit = lit as Lit[]), `now ${room.no}`);
     }
     out.step = this.stepOf(room);
     const key = `${Math.round(room.at.x)} ${Math.round(room.at.y)}`;
@@ -508,11 +516,11 @@ export class RoomLights {
     return n;
   }
   private kindDevices = (k: Kind): Device[] => this.found.list.filter((d) => d.kind === k.key);
-  private layerFor(ops: EditOp[]): string {
+  private layerFor(ops: EditOp[], ko = '전기-전등', aci = 2): string {
     const { doc, session } = this.st;
-    const name = uiText('전기-전등');
+    const name = uiText(ko);
     const had = doc.layers.get(tableKey(name));
-    if (!had && !ops.some((o) => o.kind === 'layer' && o.key === tableKey(name))) ops.push({ kind: 'layer', key: tableKey(name), before: null, after: { name, handle: session.newHandle(), flags: 0, color: { aci: 2 }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 } as Layer });
+    if (!had && !ops.some((o) => o.kind === 'layer' && o.key === tableKey(name))) ops.push({ kind: 'layer', key: tableKey(name), before: null, after: { name, handle: session.newHandle(), flags: 0, color: { aci }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 } as Layer });
     return had?.name ?? name;
   }
   /** 등의 블록을 새로 만든다(mm). 길이를 비우면 지름이 w인 동그라미. 이미 있으면 그것. 종류의 이름표 */
@@ -532,6 +540,83 @@ export class RoomLights {
     }
     this.lamp(`b:${name}`, { on: true });
     return `b:${name}`;
+  }
+
+  // --- 같은 밝기의 선(826차) ----------------------------------------------------------------
+
+  private isos = { key: '', got: [] as (IsoLine & { shape: Shape })[] };
+  /** 점마다의 밝기를 낸 방마다의 선들(mm) */
+  isoLines(): (IsoLine & { shape: Shape })[] {
+    const list = this.used.filter((r) => r.seen);
+    const key = JSON.stringify([this.gen, this.cfg.iso, list.map((r) => [r.room.no, r.lit.map((l) => [l.at.x, l.at.y, l.turn, l.flip, l.h, l.keep, l.spread.k, l.spread.out, l.spread.k === 'cone' ? l.spread.beam : 0])])]);
+    if (this.isos.key !== key) this.isos = { key, got: list.flatMap((r) => isoOf(r.room.shape, r.room.turn, r.lit, this.cfg.iso).map((l) => ({ ...l, shape: r.room.shape }))) };
+    return this.isos.got;
+  }
+  private drawn = (): Entity[] => this.placed().flatMap((x) => (x.iso ? [x.e] : []));
+  get hasIso(): boolean {
+    return this.drawn().length > 0;
+  }
+  /** 등이 있는데 빈 값(다른 기기라 배광 파일이 없는 것도)이 있어 선을 낼 수 없는 방의 수: 있으면 넣은 선이 옛것인지 말하지 못한다 */
+  get isoHeld(): number {
+    return this.used.filter((r) => r.seenLacks.some((l) => l !== 'none')).length;
+  }
+  /** 넣은 선이 지금과 다른지. 글은 옮겨도 된다 */
+  isoLate(): boolean {
+    const had = this.drawn().filter((e) => e.type !== 'MTEXT');
+    if (!this.hasIso || this.isoHeld) return false;
+    const want = this.isoLines();
+    const left = [...had];
+    return want.length !== had.length || want.some((w) => {
+      const pts = w.pts.map(this.back);
+      const i = left.findIndex((e) => e.type === 'LWPOLYLINE' && !!e.closed === w.closed && !lwHasBulge(e) && ((l) => l.length === pts.length && l.every((p, j) => Math.hypot(p.x - pts[j]!.x, p.y - pts[j]!.y) * this.k < 2))(lwPoints(e)));
+      return i < 0 || (left.splice(i, 1), false);
+    });
+  }
+  /** 선과 밝기의 글을 제 도면층에 넣는다. 앞에 넣은 것은 걷는다. bare = 걷기만. 넣은 선의 수 */
+  drawIso(ctx: CommandContext, bare = false): number {
+    const { app, st } = this;
+    const { doc, session } = st;
+    const had = this.drawn();
+    const free = new Set(unlockedOnly(app, had.map((e) => e.handle)));
+    this.kept = { locked: had.filter((e) => !free.has(e.handle)).length, nested: 0, full: 0, short: 0 };
+    if (this.kept.locked) return 0;
+    const lines = bare ? [] : this.isoLines();
+    if (!lines.length && !had.length) return 0;
+    const space = doc.blocks.get(MODEL_SPACE)!;
+    const ops: EditOp[] = lines.length ? [...missingAppOps(doc, [LIGHT_APP], () => session.newHandle())] : [];
+    const layer = lines.length ? this.layerFor(ops, '조명-같은 밝기', 30) : '';
+    let first = true;
+    const add = (e: object): void => {
+      ops.push({ kind: 'add', block: MODEL_SPACE, entity: { ...entityDefaults(), handle: session.newHandle(), owner: space.recordHandle, layer, ...e, xdata: [isoMark(first ? this.cfg : null)] } as Entity });
+      first = false;
+    };
+    for (const { pts, closed } of lines) add({ type: 'LWPOLYLINE', ...packLwPoints(pts.map(this.back)), closed, plinegen: true, constantWidth: 0, elevation: 0 });
+    // 밝기의 글(mm로 놓는다). 글을 얹기에 짧은 선은 그 곁에, 방 안에 더 드는 쪽으로
+    const h = (middleTextHeight(space.entities) || 250 / this.k) * this.k;
+    const text = (v: number): string => `${isoText(v)} lx`;
+    const { angle } = currentUcs(st);
+    const style = textStyleOf(doc);
+    const spots = labelSpots(lines.map((l) => ({ ...l, z: l.v })), h, (v) => 0.75 * h * text(v).length, 80 * h);
+    const onLine = new Set(spots.map((s) => lines.findIndex((l) => l.v === s.z && near(l, s.at) < 1)));
+    for (const [i, l] of lines.entries()) {
+      if (onLine.has(i)) continue;
+      const m = Math.floor((l.pts.length - 1) / 2);
+      const [a, b] = [l.pts[m]!, l.pts[m + 1] ?? l.pts[0]!];
+      const t = Math.atan2(b.y - a.y, b.x - a.x);
+      const [wide, tall] = [0.375 * h * text(l.v).length, h / 2];
+      const [u, v] = [{ x: Math.cos(angle), y: Math.sin(angle) }, { x: -Math.sin(angle), y: Math.cos(angle) }];
+      const off = Math.abs(Math.sin(t - angle)) * wide + Math.abs(Math.cos(t - angle)) * tall + 0.3 * h;
+      const both = [1, -1].map((k) => {
+        const c = { x: (a.x + b.x) / 2 - k * off * Math.sin(t), y: (a.y + b.y) / 2 + k * off * Math.cos(t) };
+        return { c, n: [[1, 1], [1, -1], [-1, 1], [-1, -1]].filter(([p, q]) => inside(l.shape, { x: c.x + u.x * wide * p! + v.x * tall * q!, y: c.y + u.y * wide * p! + v.y * tall * q! })).length };
+      });
+      spots.push({ at: both[1]!.n > both[0]!.n ? both[1]!.c : both[0]!.c, turn: angle, z: l.v });
+    }
+    for (const s of spots) add({ type: 'MTEXT', insert: { ...this.back(s.at), z: 0 }, height: h / this.k, width: 0, attachment: 5, drawingDirection: 1, text: text(s.z), style, rotation: upright(s.turn, angle), lineSpacingStyle: 1, lineSpacingFactor: 1, backgroundFlags: 2, backgroundScale: 1.2 });
+    const gone = new Set<Entity>(had);
+    for (const [key, b] of doc.blocks) for (let index = b.entities.length - 1; index >= 0 && gone.size; index--) if (gone.has(b.entities[index]!)) ops.push({ kind: 'remove', block: key, entity: b.entities[index]!, index });
+    session.commit({ label: 'ROOMLIGHT', ops, group: ctx.group });
+    return lines.length;
   }
 
   // --- 표와 파일 ----------------------------------------------------------------------------
@@ -576,21 +661,24 @@ export class RoomLights {
     if (handle) this.gen = st.gen;
     return !!handle;
   }
-  get tabled(): boolean {
-    return this.tables().length > 0;
+  /** 넣은 표나 같은 밝기의 선이 있는지 */
+  get putAny(): boolean {
+    return this.placed().length > 0;
   }
   /** 넣은 표 가운데 지금과 다른 것의 수 */
   async tablesLate(): Promise<number> {
     const word = await this.words();
     return this.tables().filter(({ e }) => tableDiffers(this.st.doc, placedTable(this.st.doc, e.handle), () => this.texts(word))).length;
   }
-  /** 넣은 표를 지금에 맞춘다. 바꾼 것의 수 */
+  /** 넣은 표와 선을 지금에 맞춘다. 바꾼 것의 수 */
   async refit(ctx: CommandContext): Promise<number> {
     const { app, st } = this;
     if (this.late) await this.load();
     const word = await this.words();
     if (app.active !== st || ctx.signal?.aborted) return 0;
     let done = 0;
+    this.kept = { locked: 0, nested: 0, full: 0, short: 0 };
+    if (this.isoLate() && (this.drawIso(ctx) || !this.kept.locked)) done++;
     for (const { e } of this.tables()) {
       const t = placedTable(st.doc, e.handle);
       if (!t || !tableDiffers(st.doc, t, () => this.texts(word))) continue;
@@ -603,6 +691,10 @@ export class RoomLights {
     return done;
   }
 }
+/** 선에서 그 점까지(mm) */
+const near = (l: IsoLine, p: Vec2): number => l.pts.reduce((m, a, i) => ((b) => (b ? Math.min(m, toSeg(p, a, b).d) : m))(l.pts[i + 1] ?? (l.closed ? l.pts[0] : undefined)), Infinity);
+/** 밝기의 글. 끝의 0은 뺀다 */
+export const isoText = (v: number): string => String(Math.round(v * 100) / 100);
 /** 제 축으로 잰 크기 */
 function spanOf(d: Device): [number, number] {
   if (d.hull.length < 2) return [0, 0];
@@ -623,9 +715,11 @@ export async function lightsOf(app: App, st: DocState): Promise<RoomLights> {
   if (s.late || s.by !== readBy(st)) await s.load();
   return s;
 }
-/** 인쇄하기 전에: 넣은 표가 지금의 방과 등과 다른지 */
+/** 인쇄하기 전에: 넣은 표와 선이 지금의 방과 등과 다른지 */
 export async function lateLights(app: App, st: DocState): Promise<LateThing[]> {
   const s = await lightsOf(app, st);
-  const n = s.tabled ? await s.tablesLate() : 0;
-  return n ? [{ text: uiFill('지금과 다른 조도 계산의 표 {0}개', String(n)), fix: (ctx) => s.refit(ctx) }] : [];
+  if (!s.putAny) return [];
+  const n = await s.tablesLate();
+  const fix = (ctx: CommandContext): unknown => s.refit(ctx);
+  return [...(n ? [{ text: uiFill('지금과 다른 조도 계산의 표 {0}개', String(n)), fix }] : []), ...(s.isoLate() ? [{ text: uiText('지금과 다른 같은 밝기의 선'), fix }] : [])];
 }

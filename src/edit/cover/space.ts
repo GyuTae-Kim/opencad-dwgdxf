@@ -178,20 +178,36 @@ export function look(s: Space, p: Vec2, starts: readonly Start[], v = -1): View 
     const spots = [...marks.values()].sort((x, y) => x.t - y.t);
     const cuts = [a, ...spots.map((x) => x.t).filter((t) => t > a && t < b), b];
     const row: Wedge[] = [];
-    for (let i = 1; i < cuts.length; i++) {
-      const [t0, t1] = [cuts[i - 1]!, cuts[i]!];
-      if (t1 - t0 < 1e-11) continue;
-      const m = (t0 + t1) / 2;
-      const [dx, dy] = [Math.cos(m), Math.sin(m)];
-      const from = near ? along(p, m, near) * (1 + 1e-12) : 0;
-      let [best, hit]: [number, Edge | null] = [Infinity, null];
-      for (const { e, u, w } of list) {
-        const [k0, k1] = [dx * u.y - dy * u.x, dx * w.y - dy * w.x];
-        if (k0 > 0 === k1 > 0) continue;
-        const [ex, ey] = [w.x - u.x, w.y - u.y];
-        const d = (u.x * ey - u.y * ex) / (dx * ey - dy * ex);
-        if (d > from && d < best) [best, hit] = [d, e];
+    const rays = cuts.slice(1).flatMap((t1, i) => ((t0) => (t1 - t0 < 1e-11 ? [] : [((m) => ({ t0, t1, m, dx: Math.cos(m), dy: Math.sin(m), from: near ? along(p, m, near) * (1 + 1e-12) : 0, best: Infinity, hit: null as Edge | null }))((t0 + t1) / 2)]))(cuts[i]!));
+    /** 가운데의 각이 t보다 크지 않은 선의 수 */
+    const upto = (t: number): number => {
+      let [lo, hi] = [0, rays.length];
+      while (lo < hi) ((k) => (rays[k]!.m <= t ? (lo = k + 1) : (hi = k)))((lo + hi) >> 1);
+      return lo;
+    };
+    for (const { e, u, w } of list) {
+      const [ex, ey] = [w.x - u.x, w.y - u.y];
+      const test = (i0: number, i1: number): void => {
+        for (let i = Math.max(0, i0); i < Math.min(rays.length, i1); i++) {
+          const r = rays[i]!;
+          const [k0, k1] = [r.dx * u.y - r.dy * u.x, r.dx * w.y - r.dy * w.x];
+          if (k0 > 0 === k1 > 0) continue;
+          const d = (u.x * ey - u.y * ex) / (r.dx * ey - r.dy * ex);
+          if (d > r.from && d < r.best) [r.best, r.hit] = [d, e];
+        }
+      };
+      // 그 변이 놓인 각의 선들만 본다(826차): 굽은 벽은 변도 선도 많다. 보는 점과 거의 한 줄인 변은 모두 본다
+      const k = cross(u, w);
+      if (Math.abs(k) < 1e-6 * Math.hypot(u.x, u.y) * Math.hypot(w.x, w.y)) {
+        test(0, rays.length);
+        continue;
       }
+      const span = Math.atan2(Math.abs(k), u.x * w.x + u.y * w.y);
+      const lo = after(a - 1e-12, k > 0 ? Math.atan2(u.y, u.x) : Math.atan2(w.y, w.x));
+      test(upto(lo) - 1, upto(lo + span) + 1);
+      if (lo + span > a + TAU) test(0, upto(lo + span - TAU) + 1);
+    }
+    for (const { t0, t1, hit } of rays) {
       if (!hit) continue;
       const last = row.at(-1);
       if (last && last.far === hit && last.b === t0) last.b = t1;
@@ -245,10 +261,9 @@ export function lookFrom(s: Space, p: Vec2, a = -Math.PI, b = Math.PI): { p: Vec
   }
   return null;
 }
-/** 기호마다, walk면 벽의 귀를 돌아 이어지는 자리까지. 닿지 못하는 귀는 들지 않는다. 일의 양: 닿은 귀마다 보이는 데 한 번 */
-export function sourcesOf(s: Space, list: readonly Reach[], walk: boolean): Source[] {
+/** 기호마다, walk면 벽의 귀를 돌아 이어지는 자리까지. 닿지 못하는 귀는 들지 않는다. views = 귀마다 본 것(되풀이 부를 때 나눠 쓴다), most = 이보다 비싼 귀는 보지 않음(826차). 일의 양: 닿은 귀마다 보이는 데 한 번 */
+export function sourcesOf(s: Space, list: readonly Reach[], walk: boolean, views = new Map<Node, View>(), most = Infinity): Source[] {
   const out: Source[] = [];
-  const views = new Map<Node, View>();
   const best = new Map<Node, { cost: number; prev: Source }>();
   const heap: { cost: number; node: Node }[] = [];
   const relax = (from: Source): void => {
@@ -258,7 +273,7 @@ export function sourcesOf(s: Space, list: readonly Reach[], walk: boolean): Sour
         const back = after(node.start[0]!.a - 1e-9, angle(node.p, from.p));
         if (back > node.start.at(-1)!.b + 1e-9) continue;
         const cost = from.cost + d;
-        if (cost >= (best.get(node)?.cost ?? Infinity) - 1e-9) continue;
+        if (cost > most || cost >= (best.get(node)?.cost ?? Infinity) - 1e-9) continue;
         best.set(node, { cost, prev: from });
         heap.push({ cost, node });
         for (let i = heap.length - 1; i > 0; ) {

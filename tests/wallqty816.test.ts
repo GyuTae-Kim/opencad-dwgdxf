@@ -55,6 +55,24 @@ describe('벽 읽기', () => {
       ].map((f) => said(read(f))),
     ).toEqual(['200: 32.800', '200: 5.000', '200: 5.000 | loner 500×500', '200: 5.000 | steps 6 @ 280']);
   });
+  it('꼭 1.5배인 기둥(600 × 400)은 돌린 도면과 m · 인치 도면에서도 벽이 아니고, 그보다 긴 것은 벽이다(826차)', () => {
+    const post = (w: number, h: number, unit: number, s: number, turn: number): string =>
+      said(
+        read(
+          (d) => {
+            d.at = { ...d.at, turn };
+            box(d, 0, 0, 5000, 200);
+            box(d, 2000, 2000, 2000 + w, 2000 + h);
+          },
+          H,
+          unit,
+          s,
+        ),
+      );
+    const turns = [0, 0.3, 0.7, -1.2, Math.PI / 2];
+    for (const [unit, s] of [[4, 1], [6, 0.001], [1, 1 / 25.4]] as const) for (const turn of turns) expect([post(600, 400, unit, s, turn), post(400, 600, unit, s, turn)].map((x) => x.replace(/(\d+)×(\d+)/, (_, a, b) => [a, b].sort().join('×')))).toEqual(['200: 5.000 | loner 400×600', '200: 5.000 | loner 400×600']);
+    expect(turns.map((t) => post(610, 400, 4, 1, t).includes('400: 0.610'))).toEqual(turns.map(() => true));
+  });
   it('벽이 만난 귀에 문과 창이 바로 붙어도 벽을 잃지 않는다(821차)', () => {
     const kinds = (q: WallQty): string => `${said(q)} · 문 ${q.rows.reduce((n, r) => n + r.sum.doors, 0)} 창 ${q.rows.reduce((n, r) => n + r.sum.windows, 0)}`;
     const swing = (d: PlanDoc, x: number, y: number, r: number, open: number, from: number): void => {
@@ -222,6 +240,18 @@ describe('종류와 물량', () => {
     // 0 · 450 · 900 · 1,000 · 1,900 · 2,250 … 4,950 · 5,000 = 13개, 문 위의 짧은 것 둘 × 0.6 m. 러너 5 + 4.1
     const { n, run, track } = q.rows[0]!.sum.studs!;
     expect([n, run!.toFixed(2), track.toFixed(2)]).toEqual([13, '36.30', '9.10']);
+  });
+  it('장의 줄과 1 ~ 2 mm 어긋나게 그린 자리 때문에 보드의 한 줄과 스터드가 늘지 않는다(826차)', () => {
+    // 5.4 m에 바닥부터 꼭대기까지 모르는 자리 900 ~ 1,800: 여섯 줄에서 한 줄을 뺀 다섯 줄 × 두 단 × 두 면 × 두 겹
+    const at = (off: number) => {
+      const q = read((d) => (box(d, 0, 0, 900 + off, 100), box(d, 1800, 0, 5400 + off, 100), d.layer('창호'), d.line(900 + off, 40, 1800, 40), d.line(900 + off, 60, 1800, 60)), { tall: 3000 });
+      q.setKind(q.groups[0]!, { how: 'board', plyA: 2, plyB: 2, wide: 900, high: 1800, step: 450 });
+      const s = q.rows[0]!.sum;
+      return [s.unsure, s.boards!.whole, s.studs!.n];
+    };
+    expect([at(0), at(1.2), at(2.4)]).toEqual([[1, 40, 12], [1, 40, 12], [1, 40, 12]]);
+    // 4 mm부터는 제 폭이 있는 벽이다
+    expect(at(4)[1]).toBe(56);
   });
   it('넣은 값을 표에 적어 두고 그대로 읽는다. 바르지 않은 값은 버린다', () => {
     const cfg = cfgOf({ tall: 2700, door: -1, times: 2.5, plies: 'x', walls: ['벽 체', 3], area: [0, 0, 1, 1], kinds: [{ t: 200, layer: '벽체', pat: '', mark: '', name: '1.0B 쌓기', how: 'brick', per: 149, plyA: 1.5 }, { t: 'a' }], own: [{ x: 1.25, y: -3, as: 'door' }, { x: 1, y: 1, as: 'gate' }] });

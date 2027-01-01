@@ -8,7 +8,7 @@ import { MODEL_SPACE, type Vec2 } from '../core/model';
 import { toCsv } from '../edit/extract';
 import type { Seen } from '../edit/light/calc';
 import { type IesBad, foldOf, readIes } from '../edit/light/ies';
-import { type Lamp, type LightCfg, RANGE, type RoomSet } from '../edit/light/mark';
+import { LEVELS, type Lamp, type LightCfg, RANGE, type RoomSet } from '../edit/light/mark';
 import { fixed } from '../edit/points/frame';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
@@ -17,7 +17,7 @@ import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { keepIes } from './iesstore';
-import { type Kind, LACKS, type Lack, type RoomLight, type RoomLights, lightsOf, watts } from './light';
+import { type Kind, LACKS, type Lack, type RoomLight, type RoomLights, isoText, lightsOf, watts } from './light';
 import { lightCells, lightCsv } from './lightfile';
 import { RUN_STYLE } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
@@ -30,7 +30,7 @@ const PAGE = 12;
 const panels = new WeakMap<App, LightPanel>();
 const lx = (v: number | null | undefined): string => (v === null || v === undefined ? '' : fixed(v, v < 10 ? 1 : 0));
 
-/** ROOMLIGHT: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, P 고른 방에 등 넣기, P! 그 방의 등을 걷고 넣기, A 빈 방 모두에 넣기, N 등의 블록 만들기, T 표 넣기, S 넣은 표 맞추기 */
+/** ROOMLIGHT: arg는 판의 단추가 준다 — PICK 방의 둘레 고르기, P 고른 방에 등 넣기, P! 그 방의 등을 걷고 넣기, A 빈 방 모두에 넣기, N 등의 블록 만들기, L 같은 밝기의 선 넣기, L0 넣은 선 지우기, T 표 넣기, S 넣은 것 맞추기 */
 export async function roomLight(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -53,6 +53,7 @@ export async function roomLight(app: App, ctx: CommandContext, arg?: string): Pr
       if (list.length && live()) await panel.picked(set, list);
     } else if (act === 'P' || act === 'P!' || act === 'A') panel.place(ctx, set, act);
     else if (act === 'N') panel.make(ctx, set);
+    else if (act === 'L' || act === 'L0') panel.iso(ctx, set, act === 'L0');
     else if (act === 'T') await panel.table(ctx, set);
     else if (act === 'S') await panel.refit(ctx, set);
   } finally {
@@ -132,10 +133,11 @@ class LightPanel {
   }
   /** 넣은 표가 지금과 다른지는 글을 견줘야 안다 */
   private look(set: RoomLights): void {
-    if (!set.tabled) return void (this.old = false);
+    if (!set.putAny) return void (this.old = false);
     void set.tablesLate().then((n) => {
-      if (this.set !== set || this.old === n > 0) return;
-      this.old = n > 0;
+      const old = n > 0 || set.isoLate();
+      if (this.set !== set || this.old === old) return;
+      this.old = old;
       this.render();
     });
   }
@@ -177,21 +179,38 @@ class LightPanel {
     this.changed();
     this.tell(uiFill('「{0}」 블록을 만들어 넣을 등으로 정했습니다. 광속과 조명률을 넣으십시오.', key.slice(2)));
   }
+  iso(ctx: CommandContext, set: RoomLights, bare: boolean): void {
+    const n = set.drawIso(ctx, bare);
+    const { locked } = set.kept;
+    const held = bare ? 0 : set.isoHeld;
+    const text = [
+      locked ? uiFill('잠긴 도면층에 앞에 넣은 선과 글 {0}개가 있어 바꾸지 않았습니다.', String(locked)) : n ? uiFill('같은 밝기의 선 {0}개를 넣었습니다. 등이나 값을 고친 뒤 「넣은 것 맞추기」를 누르면 지금의 것으로 바꿉니다.', String(n)) : uiText(bare ? '넣은 선을 지웠습니다.' : set.cfg.iso.length ? '그 밝기를 지나는 데가 없습니다.' : '선을 그을 밝기를 넣으십시오.'),
+      ...(held ? [uiFill('점마다의 밝기를 내지 못한 방 {0}개에는 긋지 않았습니다.', String(held))] : []),
+    ].join(' ');
+    if (this.set !== set) return ctx.print(text);
+    void set.load().then(() => {
+      if (this.set !== set) return;
+      this.old = false;
+      this.changed();
+      this.tell(text, !!locked || !!held || (!bare && !n));
+    });
+  }
   async table(ctx: CommandContext, set: RoomLights): Promise<void> {
     if (!set.used.length) return ctx.print('표에 넣을 방이 없습니다.', 'err');
     if (!(await set.insertTable(ctx))) return;
     this.old = false;
     if (this.set !== set) return;
     this.changed();
-    this.tell(uiText('조도 계산의 표를 넣었습니다. 도면이나 값을 고친 뒤 「넣은 표 맞추기」를 누르면 지금의 것으로 바꿉니다.'));
+    this.tell(uiText('조도 계산의 표를 넣었습니다. 도면이나 값을 고친 뒤 「넣은 것 맞추기」를 누르면 지금의 것으로 바꿉니다.'));
   }
   async refit(ctx: CommandContext, set: RoomLights): Promise<void> {
     const n = await set.refit(ctx);
-    const text = uiText(n ? '넣은 표를 지금에 맞췄습니다.' : '바꿀 것이 없습니다.');
+    const { locked } = set.kept;
+    const text = [...(locked ? [uiFill('잠긴 도면층에 앞에 넣은 선과 글 {0}개가 있어 바꾸지 않았습니다.', String(locked))] : []), uiText(n ? '넣은 것을 지금에 맞췄습니다.' : '바꿀 것이 없습니다.')].join(' ');
     if (this.set !== set) return ctx.print(text);
     this.old = false;
     this.changed();
-    this.tell(text);
+    this.tell(text, !!locked);
   }
 
   // --- 칸 ---------------------------------------------------------------------------------
@@ -220,6 +239,19 @@ class LightPanel {
       if (v >= lo && v <= hi) return take(v);
       i.value = value === null ? '' : String(value);
       this.tell(uiFill('{0}에서 {1} 사이의 수를 넣으십시오. 앞의 값으로 두었습니다.', String(lo), String(hi)), true);
+    });
+    return i;
+  }
+  /** 같은 밝기의 선을 그을 밝기들 */
+  private levels(set: RoomLights): HTMLInputElement {
+    const shown = set.cfg.iso.map(isoText).join(' ');
+    const i = h('input', { type: 'text', inputmode: 'text', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', value: shown }) as HTMLInputElement;
+    i.addEventListener('change', () => {
+      const list = [...new Set(i.value.split(/[\s;/]+|,(?=\s|$)/).filter(Boolean).map(parseDecimal))].sort((a, b) => a - b);
+      const [lo, hi] = RANGE.iso;
+      if (list.length <= LEVELS && list.every((v) => v >= lo && v <= hi)) return void (list.map(isoText).join(' ') !== shown && this.to({ iso: list }));
+      i.value = shown;
+      this.tell(uiFill('{0}에서 {1} 사이의 수를 {2}개까지 넣으십시오. 앞의 값으로 두었습니다.', String(lo), String(hi), String(LEVELS)), true);
     });
     return i;
   }
@@ -258,7 +290,7 @@ class LightPanel {
     const table = this.button('표 넣기', () => this.run('T'), !this.old);
     const csv = this.button('CSV로 저장', () => this.save(set, 'csv'));
     const xlsx = this.button('엑셀로 저장', () => this.save(set, 'xlsx'));
-    const fit = this.button('넣은 표 맞추기', () => this.run('S'), true);
+    const fit = this.button('넣은 것 맞추기', () => this.run('S'), true);
     all.disabled = !ready.length;
     table.disabled = csv.disabled = xlsx.disabled = none;
     all.hidden = table.hidden = view;
@@ -285,7 +317,7 @@ class LightPanel {
     const [need, done] = [used.reduce((n, r) => n + (r.need?.n ?? 0), 0), used.filter((r) => r.need).length];
     this.said.replaceChildren(
       ...(set.mm ? [] : [p(uiText('도면에 단위가 없습니다. 「읽을 것」에서 도면 단위 하나의 길이를 고르십시오. 지금은 mm로 보았습니다.'), 'bad')]),
-      ...(this.old ? [p(uiText('넣은 표가 지금과 다릅니다.'), 'bad')] : []),
+      ...(this.old ? [p(uiText('넣은 표나 선이 지금과 다릅니다.'), 'bad')] : []),
       ...(read.rooms.length ? [p(uiText(FROM[read.from]), 'dim')] : [p(uiText('방을 찾지 못했습니다. 「방의 둘레 고르기」로 닫힌 도형을 고르거나, 방 면적표에서 방을 누르십시오.'), 'bad')]),
       h('div', { class: 'rq-row' }, this.button('방의 둘레 고르기', () => this.run('PICK')), ...(set.cfg.picks.length ? [this.button('고른 둘레 버리기', () => void this.again({ picks: [] }))] : [this.button('방 면적표 열기', () => void this.app.run('ROOMAREAS'))])),
       ...(read.bad.gone ? [p(uiFill('고른 둘레 가운데 {0}개가 지워졌습니다.', String(read.bad.gone)), 'bad')] : []),
@@ -434,7 +466,10 @@ class LightPanel {
       box('step', false, '점마다의 밝기', 'rq-box',
         this.field('점의 간격(m)', this.number(cfg.step || null, RANGE.step, (step) => this.to({ step: step ?? 0 }), '0.5')),
         this.field('벽에서 이만큼은 빼고 재기(m)', this.number(cfg.rim || null, RANGE.rim, (rim) => this.to({ rim: rim ?? 0 }), '0')),
-        h('p', { class: 'dim' }, '간격을 비우면 0.5 m이고, 넓은 방은 점이 2,000개를 넘지 않게 저절로 넓힙니다.')),
+        h('p', { class: 'dim' }, '간격을 비우면 0.5 m이고, 넓은 방은 점이 2,000개를 넘지 않게 저절로 넓힙니다.'),
+        this.field('같은 밝기의 선(lx)', this.levels(set)),
+        ...(this.app.viewOnly ? [] : [h('div', { class: 'rq-row' }, ((b) => ((b.disabled = !cfg.iso.length || !set.used.some((r) => r.seen)), b))(this.button('같은 밝기의 선 넣기', () => this.run('L'))), ...(set.hasIso ? [this.button('넣은 선 지우기', () => this.run('L0'))] : []))]),
+        h('p', { class: 'dim' }, '선을 그을 밝기를 빈칸이나 ;로 나눠 넣으십시오(100 300 500). 놓인 등의 점마다의 밝기를 낸 방에만 긋고, 벽과 기둥에서 끊깁니다.')),
       box('read', !set.mm, '읽을 것', 'rq-box', ...(set.mm && !cfg.mm ? [h('p', { class: 'dim' }, own(uiFill('도면 단위 하나는 {0} mm입니다.', String(set.mm))))] : [this.field('도면 단위 하나', this.select([['0', '모름'], ['1', '1 mm'], ['10', '1 cm'], ['1000', '1 m'], ['25.4', '1 in'], ['304.8', '1 ft']], String(cfg.mm), (v) => void this.again({ mm: Number(v) })))])),
     );
   }

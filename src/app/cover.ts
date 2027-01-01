@@ -13,14 +13,16 @@ import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { type Cover, type Gap, coverOf, offLines } from '../edit/cover/calc';
 import { COVER_APP, type CoverCfg, type Job, cfgOf, drawnMark, isCoverMark, jobOf, readMark, tableMark } from '../edit/cover/mark';
 import { type Gaze, type Sight, gaze, sightOf } from '../edit/cover/sight';
-import { type Reach, type Space, sourcesOf, spaceOf } from '../edit/cover/space';
+import { wallsOf } from '../edit/cover/seats';
+import { type Reach, type Source, type Space, sourcesOf, spaceOf } from '../edit/cover/space';
 import { missingAppOps } from '../edit/editcmds2/appid';
 import { entityPath } from '../edit/geom/path';
 import { legendsIn } from '../edit/legend';
 import { areaOf, inRing } from '../edit/light/calc';
+import { isIsoMark } from '../edit/light/mark';
 import { fixed } from '../edit/points/frame';
 import { isRebarOwn } from '../edit/rebar/mark';
-import { cross, far, sub, toSeg } from '../edit/runs/plane';
+import { far, toSeg } from '../edit/runs/plane';
 import type { EditOp } from '../edit/session';
 import type { App, CommandContext } from './app';
 import { type EyeLack, type Watch, eyeLacks, eyeOf, eyeSet, inSpace, lookOf, partOf, watch } from './coversee';
@@ -45,9 +47,9 @@ type Word = (ko: string) => string;
 /** 이름이 덮는 기호로 보이는 것: 고르는 목록의 앞에 둘 뿐, 저절로 고르지 않는다 */
 const LIKELY = /감지기|소화기|소화전|스프링|헤드|카메라|공유기|발신기|스피커|비상|유도등|DETECT|SMOKE|HEAT|EXTING|SPRINK|HEAD|CCTV|CAM|WI-?FI|(?:^|[^A-Z])AP(?:$|[^A-Z])|HYDRANT|SPEAK|EXIT/i;
 /** 이보다 짧은 벽(기둥의 옆면, 꺾인 토막)은 벽에서의 먼 거리를 보지 않는다(mm) */
-const WALL = 1000;
+export const WALL = 1000;
 /** 카메라의 그림이 이보다 크면 가운데가 카메라가 아닐 수 있다(보는 부채꼴을 함께 그린 블록). 방에서 이보다 먼 자리에서는 보지 않는다(mm) */
-const [LARGE, AWAY] = [1000, 500];
+export const [LARGE, AWAY] = [1000, 500];
 
 export interface Kind {
   key: string;
@@ -137,10 +139,12 @@ export interface Result {
   /** 보이는지 물은 선들과, 지워졌거나 선이 아닌 것의 수 */
   lines: Watched[];
   gone: number;
+  /** 셈에 쓴 칸과, 기호에서 닿는 자리들(826차). 셈하지 못했거나 카메라면 null */
+  reach: { space: Space; sources: Source[] } | null;
 }
 /** 그 방에서 둘 넘게 보는 넓이(m²) */
 export const twiceOf = (r: RoomCover): number => r.sight?.twice.reduce((n, p) => n + p.area, 0) ?? 0;
-const wide = (h: readonly Vec2[]): number => h.reduce((m, p, i) => h.slice(i + 1).reduce((n, q) => Math.max(n, far(p, q)), m), 0);
+export const wide = (h: readonly Vec2[]): number => h.reduce((m, p, i) => h.slice(i + 1).reduce((n, q) => Math.max(n, far(p, q)), m), 0);
 export const jobName = (cfg: CoverCfg, j: Job, word: Word = uiText): string => j.name || `${word('볼 것')} ${cfg.jobs.indexOf(j) + 1}`;
 
 export class Covers {
@@ -150,7 +154,7 @@ export class Covers {
   read: RoomsRead = { rooms: [], from: 'wall', bad: {}, lone: [], loose: [], ways: [] };
   kinds: Kind[] = [];
   kept = { locked: 0 };
-  private found: Devices = { list: [], nest: new Map(), names: new Map(), own: () => false };
+  found: Devices = { list: [], nest: new Map(), names: new Map(), own: () => false };
   private o: Vec2 = { x: 0, y: 0 };
   private gen = -1;
   private readonly spaces = new Map<string, Space>();
@@ -255,7 +259,7 @@ export class Covers {
     const tops = doc.blocks.get(MODEL_SPACE)?.entities ?? [];
     const legend = legendsIn(doc, tops, true);
     const out = new Set(tops.filter((e) => legend.has(e)).map((e) => e.handle));
-    const ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e) || isCoverMark(e), true);
+    const ink = inkOf(doc, picker, EVERY, this.k, (e) => out.has(e.handle) || e.type === 'ACAD_TABLE' || isRebarOwn(e) || isCoverMark(e) || isIsoMark(e), true);
     this.o = { ...(ink.strokes[0]?.a ?? ink.bends[0]?.c ?? { x: 0, y: 0 }) };
     this.found = devicesIn(st, picker, ink, out, symbols ? sym : null, this.to);
     const all = [...this.found.list, ...[...this.found.nest.values()].flat()];
@@ -276,7 +280,7 @@ export class Covers {
   // --- 셈 ---------------------------------------------------------------------------------
 
   /** 지나갈 수 있는 자리: 걸어갈 때는 문과 트인 데, 곧게 볼 때는 고르면 트인 데 */
-  private ways(j: Job): Way[] {
+  ways(j: Job): Way[] {
     return this.read.ways.filter((w) => (j.how === 'walk' ? w.kind === 'door' || w.kind === 'open' || w.lent : (j.how === 'line' || j.how === 'see') && j.open && w.kind === 'open'));
   }
   private space(j: Job): Space {
@@ -315,7 +319,7 @@ export class Covers {
     for (const [r, l] of own) for (const s of l) s.room = r;
     const signs = [...[...own.values()].flat(), ...outside];
     const offs = new Map(read.rooms.map((r) => [r, !!this.offOf(r)]));
-    const out: Result = { job: j, lacks, rooms: [], signs, outside, twins, opened: [...new Set(outer.map((o) => found.names.get(o.d.kind) ?? o.d.kind.slice(2)))].sort(nameOrder), placed: 0, area: 0, lost: 0, unknown: 0, need: null, unsure: j.how === 'walk' ? read.ways.filter((w) => w.kind === 'unsure' && !w.lent) : [], exits: [], blind: eye ? signs.filter((s) => s.dir === null && !faces.has(s.d.kind)) : [], stuck: [], large: eye?.from === 'middle' ? signs.filter((s) => wide(s.d.hull) > LARGE) : [], lines: [], gone: 0 };
+    const out: Result = { job: j, lacks, rooms: [], signs, outside, twins, opened: [...new Set(outer.map((o) => found.names.get(o.d.kind) ?? o.d.kind.slice(2)))].sort(nameOrder), placed: 0, area: 0, lost: 0, unknown: 0, need: null, unsure: j.how === 'walk' ? read.ways.filter((w) => w.kind === 'unsure' && !w.lent) : [], exits: [], blind: eye ? signs.filter((s) => s.dir === null && !faces.has(s.d.kind)) : [], stuck: [], large: eye?.from === 'middle' ? signs.filter((s) => wide(s.d.hull) > LARGE) : [], lines: [], gone: 0, reach: null };
     const blank = (r: RoomAt): RoomCover => ({ room: r, off: offs.get(r)!, signs: own.get(r)!, state: null, cover: null, lost: null, far: null, d: null, need: null, faults: [], sight: null, doors: [], was: null });
     if (lacks.length) {
       out.rooms = read.rooms.map(blank);
@@ -340,6 +344,7 @@ export class Covers {
       return [{ p, off: far(p, s.at), r: s.r * 1000, root }];
     });
     const sources = j.how === 'over' ? reach.map(({ p, r, root }) => ({ p, cost: -r, root, prev: null, view: { wedges: [], sees: new Map() } })) : sourcesOf(space, reach, j.how === 'walk');
+    if (!eye) out.reach = { space, sources };
     // --- 문으로 이어진 방들 ----------------------------------------------------------------
     const ways = this.ways(j);
     const lead = read.rooms.map((_, i) => i);
@@ -564,15 +569,6 @@ export class Covers {
     this.gen = st.gen;
     return done;
   }
-}
-/** 한 줄에 이어진 변(문 자리로 나뉜 벽)을 하나로 */
-function wallsOf(ring: readonly Vec2[]): [Vec2, Vec2][] {
-  const n = ring.length;
-  const bend = ring.map((p, i) => ((a, b) => Math.abs(cross(a, b)) > 1e-3 * Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y) || a.x * b.x + a.y * b.y < 0)(sub(p, ring[(i + n - 1) % n]!), sub(ring[(i + 1) % n]!, p)));
-  const first = bend.indexOf(true);
-  if (first < 0) return [];
-  const at = bend.flatMap((b, i) => (b ? [i] : []));
-  return at.map((i, k) => [ring[i]!, ring[at[(k + 1) % at.length]!]!]);
 }
 export const HOWS = { line: '곧게 잰 반경(벽을 넘지 않음)', over: '곧게 잰 반경(벽을 넘겨도 덮음)', walk: '걸어가는 거리', see: '카메라에 보이는 데' } as const;
 export const LACKS: Record<Lack, string> = { mm: '도면의 단위', kind: '덮는 기호', r: '덮는 거리', far: '가장 먼 거리', face: '그림에서 보는 쪽', fov: '가로로 보는 각', near: '바로 밑의 못 보는 거리', up: '다는 높이', low: '보려는 높이', down: '가운데가 내려다보는 각', tall: '세로로 보는 각', high: '보려는 높이보다 높은 다는 높이', flat: '180\u00b0보다 작은 가로로 보는 각' };

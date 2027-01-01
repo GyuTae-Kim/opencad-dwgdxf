@@ -46,6 +46,11 @@ describe('덮는 데', () => {
     const d = coverOf(ell, 0, sourcesOf(ell, reach(20000, [7500, 1000]), false));
     expect(r2(lost(d))).toBe(r2((3 * (8 - 3) + 3 * (8 - 3 - 4 / 3)) / 2));
   });
+  it('두 기호가 기둥의 윗면보다 1 mm 아래에 있어 생기는 0.1 mm의 그늘은 세지 않고, 20 mm 아래면 2.5 mm의 그늘을 센다(826차)', () => {
+    const s = room(box(0, 0, 10000, 6000), box(3000, 2000, 3500, 3000));
+    // 윗면의 가운데에서 250 × 1/2,000 = 0.125 mm, 250 × 20/2,000 = 2.5 mm. 아랫면의 큰 그늘은 둘 다 있다
+    expect([2999, 2980].map((y) => coverOf(s, 0, sourcesOf(s, reach(20000, [1000, y], [5500, y]), false)).gaps.map((g) => g.at.y > 3000))).toEqual([[false], [false, true]]);
+  });
   it('걸어가는 거리는 문으로만 다음 방에 이어지고, 문이 없으면 닿지 않는다', () => {
     const rooms = [{ ring: box(0, 0, 5000, 5000), inner: [] }, { ring: box(5200, 0, 10200, 5000), inner: [] }];
     const s = spaceOf(rooms, [box(5000, 0, 5200, 900)]);

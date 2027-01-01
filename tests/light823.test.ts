@@ -254,6 +254,19 @@ describe('도면에서', () => {
     const { set } = await d.read();
     expect(await set.pick([ring])).toBe(1);
     expect([set.read.from, set.rooms[0]!.room.area.toFixed(3), set.rooms[0]!.room.shape.inner.length]).toEqual(['pick', '79.625', 2]);
+    // 등의 모서리가 기둥의 면(x = 5,000)에 꼭 닿아도 기둥으로 보았다고 말한다(826차)
+    const t = new PlanDoc();
+    t.doc.header.set('$INSUNITS', 4);
+    const lit = t.block('LED등', () => void t.rect([-300, -300, 300, 300]));
+    t.layer('벽체').rect([5000, 2000, 5500, 2600]);
+    const edge = t.layer('둘레').rect([0, 0, 10000, 8000]);
+    t.layer('전등');
+    lit({ insert: { x: 4700, y: 2500, z: 0 } });
+    const touch = planApp(t);
+    Object.assign(touch.app, { ensureScene: async () => {}, text: new TextEngine(null) });
+    const g = await lightsOf(touch.app, touch.st);
+    await g.pick([edge]);
+    expect([g.rooms[0]!.room.area.toFixed(3), g.read.lone.length]).toEqual(['79.700', 1]);
     // 비스듬한 1,000 × 200과 꺾인 벽(1,000 × 200 + 200 × 800)도: 그 도면층의 벽이 방을 두르지 않아도 된다
     const e = new PlanDoc();
     e.doc.header.set('$INSUNITS', 4);
