@@ -136,6 +136,8 @@ export interface Grid {
   ox: number;
   oy: number;
   slip: readonly number[];
+  /** 어긋난 것으로 보지 않는 폭(mm). 없으면 CRUMB. 천장은 몰딩이 벽을 덮어 더 크다(830차) */
+  slack?: number;
 }
 export const slipAt = (g: Grid, j: number): number => g.slip[((j % g.slip.length) + g.slip.length) % g.slip.length]!;
 
@@ -169,12 +171,12 @@ function slim(outer: readonly Vec2[]): number {
   });
   return best;
 }
-function pieceOf(loops: Loops): Piece | null {
+function pieceOf(loops: Loops, slack: number): Piece | null {
   const outer = loops[0]!;
   const b = boxOf([outer]);
   const [w, h, area] = [b.x1 - b.x0, b.y1 - b.y0, areaOf(loops)];
   const per = outer.reduce((n, p, i) => ((q) => n + Math.hypot(q.x - p.x, q.y - p.y))(outer[(i + 1) % outer.length]!), 0);
-  if (w < CRUMB || h < CRUMB || (2 * area) / per < CRUMB / 2) return null;
+  if (w < slack || h < slack || (2 * area) / per < slack / 2) return null;
   const flat = loops.every((l) => l.every((p, i) => ((q) => Math.abs(p.x - q.x) < 1e-4 || Math.abs(p.y - q.y) < 1e-4)(l[(i + 1) % l.length]!)));
   const [cw, ch] = flat ? [chord(loops, 'x'), chord(loops, 'y')] : [Infinity, Infinity];
   const thin = flat ? Math.min(cw, ch) : slim(outer);
@@ -190,18 +192,18 @@ function pieceOf(loops: Loops): Piece | null {
 }
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-4;
 
-/** 네모 하나로 자른 조각들. 칸의 변에서 CRUMB 안의 점은 그 변으로 */
-function cellPieces(loops: Loops, x0: number, y0: number, x1: number, y1: number): Piece[] {
+/** 네모 하나로 자른 조각들. 칸의 변에서 slack 안의 점은 그 변으로 */
+function cellPieces(loops: Loops, x0: number, y0: number, x1: number, y1: number, slack: number): Piece[] {
   let l = side(side(side(side(loops, 'x', x0, true), 'x', x1, false), 'y', y0, true), 'y', y1, false);
-  const to = (v: number, a: number, b: number): number => (Math.abs(v - a) < CRUMB ? a : Math.abs(v - b) < CRUMB ? b : v);
+  const to = (v: number, a: number, b: number): number => (Math.abs(v - a) < slack ? a : Math.abs(v - b) < slack ? b : v);
   l = l.map((r) => tidy(r.map((p) => ({ x: to(p.x, x0, x1), y: to(p.y, y0, y1) })))).filter((r) => r.length > 2 && Math.abs(areaOf([r])) > EPS);
   const [outs, holes] = [l.filter((r) => areaOf([r]) > 0), l.filter((r) => areaOf([r]) < 0)];
-  return outs.flatMap((o) => pieceOf([o, ...holes.filter((r) => outs.length === 1 || within([o], r[0]!.x, r[0]!.y))]) ?? []);
+  return outs.flatMap((o) => pieceOf([o, ...holes.filter((r) => outs.length === 1 || within([o], r[0]!.x, r[0]!.y))], slack) ?? []);
 }
 
 /** 면 하나를 자른다. 온 장은 수만, 걸린 칸은 조각까지 */
 export function layOut(loops: Loops, grid: Grid): { full: number; cells: Cell[] } {
-  const { w, h, g, ox, oy } = grid;
+  const { w, h, g, ox, oy, slack = CRUMB } = grid;
   const [pw, ph] = [w + g, h + g];
   const b = boxOf(loops);
   let full = 0;
@@ -218,7 +220,7 @@ export function layOut(loops: Loops, grid: Grid): { full: number; cells: Cell[] 
     for (const l of row)
       l.forEach((p, i) => {
         const q = l[(i + 1) % l.length]!;
-        const on = (v: number): boolean => Math.abs(p.y - v) < CRUMB && Math.abs(q.y - v) < CRUMB;
+        const on = (v: number): boolean => Math.abs(p.y - v) < slack && Math.abs(q.y - v) < slack;
         if (!on(y0) && !on(y1)) busy.push([Math.min(p.x, q.x), Math.max(p.x, q.x)]);
       });
     busy.sort((p, q) => p[0] - q[0]);
@@ -239,7 +241,7 @@ export function layOut(loops: Loops, grid: Grid): { full: number; cells: Cell[] 
         i = n + 1;
         continue;
       }
-      const pieces = cellPieces(row, x0, y0, x0 + w, y1);
+      const pieces = cellPieces(row, x0, y0, x0 + w, y1, slack);
       if (pieces.length === 1 && pieces[0]!.kind === 'rect' && near(pieces[0]!.w, w) && near(pieces[0]!.h, h)) full++;
       else if (pieces.length) cells.push({ j, i, x: x0, y: y0, pieces });
       i++;

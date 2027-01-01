@@ -4,8 +4,7 @@
  *  - 타일의 규격은 앱이 정하지 않는다: 넣지 않은 면은 세지 않는다. 높이를 모르는 문과 창은 벽으로 보고 세고, 그렇다고 말한다(모자라지 않게)
  *  - 그림 하나가 블록 하나이고 면의 지문이 적혀 있다: 전개도나 평면이 바뀌면 옛것이라고 말하고 맞춘다. 사람이 블록 안을 고친 그림은 묻지 않고 바꾸지 않는다
  */
-import { type BlockDef, type Entity, type InsertEntity, type Layer, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
-import { missingAppOps } from '../edit/editcmds2/appid';
+import { type Entity, MODEL_SPACE, type Vec2, entityDefaults, tableKey } from '../core/model';
 import { drawable } from '../edit/elev/draw';
 import { TILE_APP } from '../edit/elev/name';
 import type { ExtractResult } from '../edit/extract';
@@ -19,14 +18,13 @@ import { type Bit, type Reuse, reuseOf } from '../edit/tile/reuse';
 import type { App, CommandContext } from './app';
 import { entityRings } from './commands';
 import type { DocState } from './docstate';
-import { currentProps } from './draw';
 import { type ElevRoom, type Elevs, elevsOf } from './elev';
 import type { LateThing } from './drawnlate';
-import { smallestOf, sumOf, upright } from './drawnblock';
+import { smallestOf, upright } from './drawnblock';
 import { sheetWord } from './drawntext';
+import { type Placed, drawFaces } from './facedraw';
 import { fileGet, filePut } from './filekeep';
 import { uiFill, uiText } from './i18n-text';
-import { unlockedOnly } from './layers';
 import { inRing } from './plandim';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
@@ -97,11 +95,7 @@ export interface Meet {
   /** b의 시작을 이만큼 옮기면 맞는다 */
   fix?: number;
 }
-interface Drawn {
-  e: InsertEntity;
-  space: string;
-  m: TileMark;
-}
+type Drawn = Placed<TileMark>;
 
 export class Tiles {
   cfg: TileCfg;
@@ -414,16 +408,6 @@ export class Tiles {
     });
   }
   private words = (): Promise<Word> => sheetWord(this.app, (w) => void WORDS.forEach(w));
-  private layers(ops: EditOp[]): Record<Part, string> {
-    const { doc, session } = this.st;
-    return Object.fromEntries((Object.keys(LAYERS) as Part[]).map((part) => {
-      const [ko, aci] = LAYERS[part];
-      const name = uiText(ko);
-      const had = doc.layers.get(tableKey(name));
-      if (!had) ops.push({ kind: 'layer', key: tableKey(name), before: null, after: { name, handle: session.newHandle(), flags: 0, color: { aci }, off: false, frozen: false, locked: false, linetype: 'Continuous', lineweight: -3, plot: true, transparency: 255 } as Layer });
-      return [part, had?.name ?? name];
-    })) as Record<Part, string>;
-  }
   private entities(d: Done, owner: string, layers: Record<Part, string>): Entity[] {
     const { side: s, lay } = d;
     const { doc, session } = this.st;
@@ -448,71 +432,15 @@ export class Tiles {
   draw(ctx: CommandContext, { force = false, fit = false } = {}): number {
     const { app, st, cfg } = this;
     if (this.late) this.load();
-    this.kept = { hand: 0, locked: 0, gone: 0 };
-    const { doc, session } = st;
-    const all = this.nexts();
-    const free = new Set(unlockedOnly(app, all.map((x) => x.e.handle)));
-    const ops: EditOp[] = [...missingAppOps(doc, [TILE_APP], () => session.newHandle())];
-    const layers = this.layers(ops);
-    const names = new Set<string>();
-    const markOf = (d: Done, sum: number): TileMark => ({ key: this.keyOf(d.side), print: printOf(d.side.face), tile: d.tile, lay: d.lay, th: cfg.sizes ? d.side.th : 0, sum, cfg });
-    const define = (name: string, before: BlockDef | null, d: Done): number => {
-      const recordHandle = before?.recordHandle ?? session.newHandle();
-      const entities = this.entities(d, recordHandle, layers);
-      const key = tableKey(name);
-      if (!before) ops.push({ kind: 'blockRecord', key, before: null, after: { name, handle: recordHandle, flags: 0, insertUnits: Number(doc.header.get('$INSUNITS') ?? 0) || 0, explodable: true, scalable: true } } as EditOp);
-      ops.push({ kind: 'blockDef', key, before, after: before ? { ...before, entities } : { name, handle: session.newHandle(), recordHandle, basePoint: { x: 0, y: 0, z: 0 }, flags: 0, layer: '0', entities, endHandle: session.newHandle() } });
-      return sumOf(entities);
-    };
-    let n = 0;
-    const gone: Drawn[] = [];
-    for (const x of all) {
-      if (!x.late) continue;
-      if (!free.has(x.e.handle)) {
-        this.kept.locked++;
-        continue;
-      }
-      const def = doc.blocks.get(tableKey(x.e.block));
-      const by = def ? sumOf(def.entities) : 0;
-      if (!def || (!force && Math.abs(by - x.m.sum) > 1e-6 * (1 + Math.abs(by)))) {
-        this.kept.hand++;
-        continue;
-      }
-      if (!x.done) {
-        gone.push(x);
-        continue;
-      }
-      const sum = define(def.name, def, x.done);
-      const after = { ...x.e, ...(x.copy ? {} : { insert: { ...x.done.side.o, z: x.e.insert.z }, rotation: x.done.side.turn }), xdata: [...(x.e.xdata ?? []).filter((q) => q.app !== TILE_APP), tileMark(markOf(x.done, sum))] } as InsertEntity;
-      delete (after as { dwgRaw?: unknown }).dwgRaw;
-      ops.push({ kind: 'modify', block: x.space, before: x.e, after });
-      n++;
-    }
-    const made: string[] = [];
-    if (!fit)
-      for (const d of this.done) {
-        if (all.some((x) => x.done === d)) continue;
-        let i = 1;
-        while (doc.blocks.has(tableKey(`TILE_${i}`)) || doc.blockRecords.has(tableKey(`TILE_${i}`)) || names.has(`TILE_${i}`)) i++;
-        const block = `TILE_${i}`;
-        names.add(block);
-        const sum = define(block, null, d);
-        const handle = session.newHandle();
-        ops.push({ kind: 'add', block: d.side.space, entity: { ...entityDefaults(), ...currentProps(app), type: 'INSERT', handle, owner: doc.blocks.get(d.side.space)!.recordHandle, block, insert: { ...d.side.o, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: d.side.turn, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [], xdata: [tileMark(markOf(d, sum))] } as InsertEntity });
-        made.push(handle);
-      }
-    for (const space of new Set(gone.map((x) => x.space))) {
-      const list = doc.blocks.get(space)!.entities;
-      const out = new Set<Entity>(gone.map((x) => x.e));
-      for (let index = list.length - 1; index >= 0; index--) if (out.has(list[index]!)) ops.push({ kind: 'remove', block: space, entity: list[index]!, index });
-    }
-    this.kept.gone = gone.length;
-    if (n + made.length + gone.length) {
-      session.commit({ label: 'TILELAYOUT', ops, group: ctx.group });
-      if (made.length) app.lastCreated = made;
-    }
+    const { n, kept } = drawFaces(app, st, ctx, {
+      label: 'TILELAYOUT', mark: TILE_APP, prefix: 'TILE', layers: LAYERS, force, fit, all: this.nexts(), done: this.done,
+      placeOf: (d) => d.side,
+      entities: (d, owner, layers) => this.entities(d, owner, layers),
+      markOf: (d, sum) => tileMark({ key: this.keyOf(d.side), print: printOf(d.side.face), tile: d.tile, lay: d.lay, th: cfg.sizes ? d.side.th : 0, sum, cfg }),
+    });
+    this.kept = kept;
     this.load();
-    return n + made.length;
+    return n;
   }
 
   // --- 표와 파일 ----------------------------------------------------------------------
@@ -594,7 +522,7 @@ export const sizeOf = (t: Pick<Tile, 'w' | 'h'>): string => `${mmText(t.w)}\u00d
 export const kindText = (x: Pick<Kind, 'w' | 'h' | 'notch'>): string => `${mmText(x.w)}\u00d7${mmText(x.h)}${x.notch ? ` \u2212 ${mmText(x.notch.w)}\u00d7${mmText(x.notch.h)}` : ''}`;
 
 /** 조각의 치수의 글: 같은 꼴이 한 줄로 이어지면 첫 장에만. 잘린 쪽의 폭만 적는다. 빼기표는 옛 DWG의 글자표에 있는 붙임표로 */
-function labelsOf(d: Done): { text: string; p: Vec2; h: number; turn: number }[] {
+export function labelsOf(d: Pick<Done, 'tile' | 'got' | 'lay'> & { side: Pick<Side, 'th' | 'turn'> }): { text: string; p: Vec2; h: number; turn: number }[] {
   const { tile, got, side, lay } = d;
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5;
   const had = new Map<number, Vec2[]>();

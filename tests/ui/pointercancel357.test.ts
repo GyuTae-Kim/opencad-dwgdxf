@@ -170,6 +170,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/slab-ui.ts': 1,
       'src/app/roof-ui.ts': 1,
       'src/app/pave-ui.ts': 1,
+      'src/app/ceil-ui.ts': 1,
       'src/app/coat-ui.ts': 1,
       'src/app/bill-ui.ts': 1,
       'src/app/elev-ui.ts': 1,

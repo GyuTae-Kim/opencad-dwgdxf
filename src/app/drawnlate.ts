@@ -16,7 +16,7 @@ import { MODEL_SPACE } from '../core/model';
 import { isBasisMark } from '../edit/basis/mark';
 import { isCoverMark } from '../edit/cover/mark';
 import { isLightTable } from '../edit/light/mark';
-import { isCircuitMark, isElevMark, isTileMark } from '../edit/elev/name';
+import { isCeilMark, isCircuitMark, isElevMark, isTileMark } from '../edit/elev/name';
 import { isGroundMark } from '../edit/ground/mark';
 import { isPlanMark } from '../edit/plandim/mark';
 import { isPointMark } from '../edit/points/mark';
@@ -39,7 +39,7 @@ export const lateLists = new Set<(app: App, st: DocState) => Promise<LateThing[]
 /** 도면과 맞지 않게 된 것들 */
 export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   const out: LateThing[] = [];
-  let [points, plans, basis, ground, sewer, bars, elevs, tiles, wired, lit, reach] = [false, false, false, false, false, false, false, false, false, false, false];
+  let [points, plans, basis, ground, sewer, bars, elevs, tiles, ceils, wired, lit, reach] = [false, false, false, false, false, false, false, false, false, false, false, false];
   for (const [k, b] of st.doc.blocks)
     if (/^\*(MODEL|PAPER)_SPACE/i.test(k))
       for (const e of b.entities) {
@@ -51,13 +51,14 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
         sewer ||= k === MODEL_SPACE && isSewerMark(e);
         bars ||= k === MODEL_SPACE && isRebarOwn(e);
         elevs ||= isElevMark(e);
-        tiles ||= isTileMark(e);
+        ceils ||= isCeilMark(e);
+        tiles ||= isTileMark(e) && !isCeilMark(e);
         wired ||= isCircuitMark(e);
         lit ||= isLightTable(e);
         reach ||= isCoverMark(e);
       }
   // 배치만 본 도면이면 모형의 그림이 아직 없다
-  if (points || plans || ground || sewer || bars || elevs || tiles || wired || lit || reach) await app.ensureScene(st, MODEL_SPACE);
+  if (points || plans || ground || sewer || bars || elevs || tiles || ceils || wired || lit || reach) await app.ensureScene(st, MODEL_SPACE);
   if (points) {
     const { labels, tables } = (await import('./pointbook')).latePoints(st, app.pickerFor(st, MODEL_SPACE));
     const fix = async (ctx: CommandContext): Promise<unknown> => (await import('./pointset')).pointsOf(app, st).put(ctx, true);
@@ -73,6 +74,7 @@ export async function lateThings(app: App, st: DocState): Promise<LateThing[]> {
   if (bars) out.push(...(await (await import('./rebar-draw')).lateRebar(app, st)));
   if (elevs) out.push(...(await import('./elev')).lateElevs(app, st));
   if (tiles) out.push(...(await (await import('./tile')).lateTiles(app, st)));
+  if (ceils) out.push(...(await (await import('./ceil')).lateCeils(app, st)));
   if (wired) out.push(...(await (await import('./circuit')).lateCircuits(app, st)));
   if (lit) out.push(...(await (await import('./light')).lateLights(app, st)));
   if (reach) out.push(...(await (await import('./cover')).lateCovers(app, st)));

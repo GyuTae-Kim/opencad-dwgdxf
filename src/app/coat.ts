@@ -37,8 +37,8 @@ const DRAIN_TEXT = /^(?:[FR]\.?D\.?|(?:FLOOR|ROOF) ?DRAIN|(?:바닥|루프|지�
 /** 바깥일 수 있는 방 */
 const OPEN_AIR = /발코니|베란다|테라스|옥상|중정|마당|데크|외부|포치|필로티|BALCON|VERANDA|TERRA[CS]|DECK|PORCH|PATIO|COURTYARD|OUTDOOR|ROOF|バルコニー|ベランダ|テラス|屋上|中庭|ポーチ|阳台|露台|屋面|庭院|LOGGIA|HOF/;
 /** 방의 이름이 아니라 도면의 제목인 글 */
-const TITLE = /도$|PLAN|SCALE|축척|범례|LEGEND|NOTE|図$|图$|GRUNDRISS|SCHNITT/;
-const upper = (s: string): string => s.normalize('NFKC').toUpperCase();
+export const TITLE = /도$|PLAN|SCALE|축척|범례|LEGEND|NOTE|図$|图$|GRUNDRISS|SCHNITT/;
+export const upper = (s: string): string => s.normalize('NFKC').toUpperCase();
 
 /** 이름의 말: 괄호 안의 글과 뒤의 번호를 뺀다 */
 export function wordOf(name: string): string {
@@ -48,8 +48,8 @@ export function wordOf(name: string): string {
 }
 export const keyOf = (name: string): string => upper(wordOf(name)).replace(/\s+/g, '');
 
-/** 전개도와 같은 읽기를 제 값으로. 넣은 전개도와 견주지 않는다 */
-class Plan extends Elevs {
+/** 전개도와 같은 읽기를 제 값으로. 넣은 전개도와 견주지 않는다. 천장 나누기(830차)도 이것으로 읽는다 */
+export class Plan extends Elevs {
   onSet: (() => void) | null = null;
   protected override marks(): Placed[] {
     return [];

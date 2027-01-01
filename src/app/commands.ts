@@ -589,6 +589,12 @@ export function registerCommands(app: App): void {
     title: '방수 · 단열 · 미장 물량',
     run: async (ctx, arg) => (await import('./coat-ui')).coatQty(app, ctx, arg),
   });
+  // 천장 나누기(830차). 순정 AutoCAD에 없는 이름이다: 방마다 천장재의 줄눈을 나눠 온 장과 자른 장, 가장자리의 좁은 조각, 등과 디퓨저가 줄에 맞는지, 몰딩의 길이를 낸다
+  app.register({
+    name: 'CEILLAYOUT',
+    title: '천장 나누기',
+    run: async (ctx, arg) => (await import('./ceil-ui')).ceilLayout(app, ctx, arg),
+  });
   // 물량 내역서(818차). 순정 AutoCAD에 없는 이름이다: 벽 · 마감 · 보 · 기둥 · 기초 · 슬래브 · 철근의 물량을 품목마다 모아 넣은 할증과 단가를 곱한다
   app.register({
     name: 'BILLQTY',

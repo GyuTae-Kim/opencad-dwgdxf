@@ -32,6 +32,7 @@ import { finishesIn, roomQty } from './roomstuff-ui';
 import { toM, toM2 } from './rooms';
 import { itemOf, knownRuns, runsOf } from './runqty';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { ceilsOf, knownCeils } from './ceil';
 import { coatFor, knownCoat } from './coat';
 import { knownPave, paveFor } from './pave';
 import { LINES, knownRoof, roofOf } from './roof';
@@ -46,9 +47,9 @@ import { knownWalls, wallsOf } from './wallqty';
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', coat: '방수 · 단열 · 미장 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', coat: '방수 · 단열 · 미장 물량', pave: '포장 · 경계석 물량', room: '마감재마다 더하기', tile: '타일 나누기', ceil: '천장 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', coat: 'COATQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', coat: 'COATQTY', pave: 'PAVEQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', ceil: 'CEILLAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -245,6 +246,21 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
         spot: (row) => ({ handles: [], pts: t.sums.find((s) => s.group === row)?.list.flatMap((d) => d.side.face.parts.flat(2).map((p) => t.at(d.side, p))) ?? [] }),
       });
   }
+  // --- 천장 -----------------------------------------------------------------------------
+  if (knownCeils(st)) {
+    const q = await ceilsOf(app, st);
+    const takes: Part['takes'] = q.sums.filter((s) => s.rooms.length).flatMap((s) => {
+      const { kind: c } = s;
+      const name = q.nameOf(c, uiText);
+      const gone = s.lost + s.loose.length > 0;
+      return [
+        ...(s.rooms.some((r) => r.done) ? [{ row: c.id, label: name, trade: 'finish' as const, name, named: true, spec: sizeOf({ w: c.w!, h: c.h! }), unit: '장' as const, qty: s.order, least: s.least, ...(c.waste ? { had: c.waste } : {}) }] : []),
+        ...(c.mold ? [{ row: `${c.id} mold`, label: uiFill('{0} 몰딩', name), trade: 'finish' as const, name: uiFill('{0} 몰딩', name), named: true, spec: '', unit: 'm' as const, qty: s.moldOrder, least: gone, ...(c.spare ? { had: c.spare } : {}) }] : []),
+      ];
+    });
+    const twice = out.some((p) => p.src === 'room' && p.doc === doc && p.takes.some((t) => t.spec === PLACE.ceiling));
+    if (takes.length) out.push({ src: 'ceil', doc, takes, gaps: q.sums.reduce((n, s) => n + s.lost + s.loose.length + s.rooms.filter((r) => !r.done).length, 0), times: 1, notes: ['천장 나누기는 틀과 행거 볼트를 셈하지 않습니다. 내역서에도 없습니다.', ...(twice ? ['마감재마다 더하기에도 천장의 마감이 있습니다. 천장 나누기와 같은 것이면 하나를 끄십시오.'] : [])], spot: (row) => ({ handles: [], pts: q.sums.find((s) => s.kind.id === row.split(' ')[0])?.rooms.flatMap((r) => r.room.r.ring) ?? [] }) });
+  }
   // --- 전기 기구 ---------------------------------------------------------------------------
   if (knownCircuits(st)) {
     const c = await circuitsOf(app, st);
@@ -285,7 +301,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'coat' ? knownCoat(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'coat' ? knownCoat(st) : src === 'pave' ? knownPave(st) : src === 'tile' ? knownTiles(st) : src === 'ceil' ? knownCeils(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;

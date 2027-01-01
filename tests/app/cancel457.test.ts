@@ -239,6 +239,9 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/coat-ui.ts': 1,
   'src/app/coat.ts': 1,
   'src/app/attseq.ts': 2,
+  // 830차: 천장 나누기의 표의 자리와 시작점을 묻는 사이, 넣은 것을 맞추기 전 — 위와 같다
+  'src/app/ceil-ui.ts': 1,
+  'src/app/ceil.ts': 3,
   // 806차: 모은 표의 자리를 묻는 사이 그만두었으면 넣지 않는다(811차에 배관 · 기호 · 주차의 것을 하나로). 합칠 구름을 고르는 사이도 같다
   'src/app/manyfiles-ui.ts': 1,
   'src/app/reviseset-ui.ts': 1,
@@ -267,7 +270,7 @@ const SIGNAL_TABLE: Record<string, number> = {
 describe('457차 가) 멈추는 길 표(정적)', () => {
   // 745차 20 → 21: app.ts 명령 끝의 고른 것 풀기(deselect)가 다른 명령에 끊겼는지 봄 — 멈추는 길이 아니라 끝난 뒤 판정
   // 765차 21 → 22: app/pdfsnaps.ts 쪽 하나를 다 읽은 워커를 끄는 줄 — 멈추는 길이 아니라 끝난 뒤 정리(읽는 동안 화면을 막지 않고, 결과는 파일에 매달려 다른 도면도 쓴다)
-  it('끊는 꼴 22줄·src/app Esc 54줄(829차 방수 판 1과 828차 포장 판 1과 827차 지붕 판 1과 824차 덮는 범위 판 1과 823차 조도 계산 판 1과 822차 전기 회로 판 1과 820차 타일 나누기 판 1과 819차 전개도 판 1과 818차 물량 내역서 판 1과 817차 기초 · 슬래브 판 1과 816차 벽 판 1과 815차 보 · 기둥 판 1과 813차 철근 판 1과 812차 관로 판 1과 811차 계단 판 1과 810차 주차 구획 판 1과 808차 기호 세기 판 1과 805차 지반 판 1과 804차 배관 · 배선 수량 판 1과 803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
+  it('끊는 꼴 22줄·src/app Esc 55줄(830차 천장 판 1과 829차 방수 판 1과 828차 포장 판 1과 827차 지붕 판 1과 824차 덮는 범위 판 1과 823차 조도 계산 판 1과 822차 전기 회로 판 1과 820차 타일 나누기 판 1과 819차 전개도 판 1과 818차 물량 내역서 판 1과 817차 기초 · 슬래브 판 1과 816차 벽 판 1과 815차 보 · 기둥 판 1과 813차 철근 판 1과 812차 관로 판 1과 811차 계단 판 1과 810차 주차 구획 판 1과 808차 기호 세기 판 1과 805차 지반 판 1과 804차 배관 · 배선 수량 판 1과 803차 점 번호 판 1과 802차 평면 치수 판 1과 785차 비교의 바뀐 것 목록 판 1을 더함. 리드 셈 29 + 459차 browserKey 1 − 747차 하나로 모은 guardKeys 1 + 777차 방 면적표 판 1 + 783차 도면층 물량표 판 1)이 그대로이고, 명령 취소 신호를 보는 자리가 표와 같다', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -307,8 +310,8 @@ describe('457차 가) 멈추는 길 표(정적)', () => {
     // 816차 +1: wallqty-ui.ts — 위와 같다
     // 817차 +1: slab-ui.ts — 위와 같다
     // 818차 +1: bill-ui.ts — 판만 닫는다. 모으는 일은 끝까지 돌고 닫힌 판에는 그리지 않는다
-    // 819차 +1: elev-ui.ts, 820차 +1: tile-ui.ts, 822차 +1: circuit-ui.ts, 823차 +1: light-ui.ts, 824차 +1: cover-ui.ts, 827차 +1: roof-ui.ts, 828차 +1: pave-ui.ts, 829차 +1: coat-ui.ts — 판만 닫는다
-    if (esc !== 54) fails.push(`src/app Esc ${esc}줄(표 54) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
+    // 819차 +1: elev-ui.ts, 820차 +1: tile-ui.ts, 822차 +1: circuit-ui.ts, 823차 +1: light-ui.ts, 824차 +1: cover-ui.ts, 827차 +1: roof-ui.ts, 828차 +1: pave-ui.ts, 829차 +1: coat-ui.ts, 830차 +1: ceil-ui.ts — 판만 닫는다
+    if (esc !== 55) fails.push(`src/app Esc ${esc}줄(표 55) — 새 Esc 길이면 긴 일을 멈추는지 판정해 표에`);
     for (const [f, n] of Object.entries(seen)) if (SIGNAL_TABLE[f] !== n) fails.push(`${f}: 신호 확인 ${n}(표 ${SIGNAL_TABLE[f] ?? '없음'})`);
     for (const f of Object.keys(SIGNAL_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 신호 확인이 없음`);
     expect(fails, `어긴 것 ${fails.length}: ${fails.join(' / ')}`).toEqual([]);

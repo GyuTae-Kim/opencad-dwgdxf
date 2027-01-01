@@ -287,6 +287,8 @@ const SITES: Record<string, number> = {
   'app/pave-ui.ts': 1,
   // 829차: 켜와 두께와 높이의 수 — 위와 같다. 속성의 첫 번호는 창의 확인에서 오류 글을 보인다
   'app/coat-ui.ts': 1,
+  // 830차: 판의 크기와 거리의 수 — 위와 같다
+  'app/ceil-ui.ts': 1,
   'app/attseq.ts': 1,
   // 809차: 같은 층의 수 — 1 ~ 99가 아니면 앞의 값으로 되돌리고 창의 알림 글로 말한다
   'app/checkcross-ui.ts': 1,
@@ -321,7 +323,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(111);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(112);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {
