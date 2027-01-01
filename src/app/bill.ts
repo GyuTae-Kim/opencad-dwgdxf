@@ -23,7 +23,7 @@ import { type LateThing, lateLists } from './drawnlate';
 import { sheetWord } from './drawntext';
 import { fileGet, filePut } from './filekeep';
 import { frameOf, topOf } from './frame';
-import { uiText } from './i18n-text';
+import { uiFill, uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
 import { prefJson, prefSet } from './prefstore';
 import { rebarOf, spotOf } from './rebar';
@@ -32,6 +32,7 @@ import { finishesIn, roomQty } from './roomstuff-ui';
 import { toM, toM2 } from './rooms';
 import { itemOf, knownRuns, runsOf } from './runqty';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
+import { LINES, knownRoof, roofOf } from './roof';
 import { slabOf } from './slab';
 import { familyOf } from '../edit/slab/words';
 import { knownTerrain, terrainOf } from './terrain';
@@ -42,9 +43,9 @@ import { knownWalls, wallsOf } from './wallqty';
 const KEY = 'opencad.bill.v1';
 /** 단가표는 도면마다가 아니라 이 브라우저에 하나다 */
 const BOOK = 'opencad.bill.prices.v1';
-export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
+export const SOURCES = { frame: '보 · 기둥 물량', slab: '기초 · 슬래브 물량', rebar: '철근 일람표', wall: '벽 물량', roof: '지붕 물량', room: '마감재마다 더하기', tile: '타일 나누기', load: '전기 회로 · 부하표', run: '배관 · 배선 수량', ground: '지반' } as const;
 export type Source = keyof typeof SOURCES;
-export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
+export const COMMANDS: Record<Source, string> = { frame: 'FRAMEQTY', slab: 'SLABQTY', rebar: 'REBAR', wall: 'WALLQTY', roof: 'ROOFQTY', room: 'ROOMAREAS', tile: 'TILELAYOUT', load: 'CIRCUITS', run: 'RUNQTY', ground: 'TERRAIN' };
 export interface Spot {
   handles: string[];
   pts: Vec2[];
@@ -179,6 +180,22 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
     });
     out.push({ src: 'room', doc, takes, gaps, times: 1, blind: !table.length, notes: table.length ? (list.finish.on ? [] : ['방 면적표에서 마감 물량을 켜지 않아 걸레받이와 벽의 양을 모릅니다.']) : ['마감표를 찾지 못해 방의 마감을 넣지 않았습니다. 마감표가 든 도면을 여십시오.'], spot: (row) => ((r) => ({ handles: [], pts: (r?.rooms ?? []).flatMap((no) => ((x) => (x ? [{ x: x.box.minX, y: x.box.minY }, { x: x.box.maxX, y: x.box.maxY }] : []))(list.rooms[no - 1])) }))(got.rows.find((r) => `${r.place}|${r.name}` === row)) });
   }
+  // --- 지붕 -----------------------------------------------------------------------------
+  if (knownRoof(st)) {
+    const r = roofOf(app, st);
+    const t = r.total();
+    const area = r.roofs.reduce((n, f) => n + (f.area === null ? 0 : 1), 0);
+    if (r.roofs.length)
+      out.push({
+        src: 'roof', doc, gaps: r.roofs.length - area + r.read.faces.filter((f) => f.kind === 'isle').length + r.read.dark.length, times: 1, notes: [],
+        takes: [
+          { row: 'area', label: uiText('지붕면'), trade: 'roof', name: '지붕면', spec: '기운 넓이', unit: 'm²', qty: area ? t.area : null, least: t.least },
+          ...t.lines.map((l) => ({ row: l.name, label: uiText(LINES[l.name]), trade: 'roof' as const, name: LINES[l.name], spec: '지붕', unit: 'm' as const, qty: l.long, least: t.short })),
+          ...r.cfg.stuff.flatMap((x, i) => ((n) => (n === null ? [] : [{ row: x.id, label: x.name || uiFill('자재 {0}', String(i + 1)), trade: 'roof' as const, name: x.name || uiFill('자재 {0}', String(i + 1)), spec: x.on === 'area' ? `${x.w}\u00d7${x.h}` : `L=${x.h}`, named: true, unit: '장' as const, qty: n, least: x.on === 'area' ? t.least : t.short, ...(x.waste ? { had: x.waste } : {}) }]))(r.count(x))),
+        ],
+        spot: (row) => ({ handles: [], pts: (row === 'area' || r.cfg.stuff.some((x) => x.id === row) ? r.roofs.flatMap((f) => f.loops[0]!) : r.read.runs.filter((x) => x.name === row).flatMap((x) => x.pts)).map(r.back) }),
+      });
+  }
   // --- 타일 -----------------------------------------------------------------------------
   if (knownTiles(st)) {
     const t = tilesOf(app, st);
@@ -231,7 +248,7 @@ export async function partsOf(app: App, st: DocState, doc: number): Promise<Part
 }
 
 /** 그 기능을 이 창에서 센 적이 있는지. 없으면 물량이 0인 것이 아니라 모르는 것이다 */
-const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
+const asked = (app: App, st: DocState, src: Source): boolean => (src === 'wall' ? knownWalls(st) : src === 'roof' ? knownRoof(st) : src === 'tile' ? knownTiles(st) : src === 'load' ? knownCircuits(st) : src === 'run' ? knownRuns(st) : src === 'ground' ? knownTerrain(st) : src !== 'room' || askedRooms(app, st));
 
 export class BillQty {
   cfg: BillCfg;

@@ -6,7 +6,7 @@
  */
 import type { Vec2 } from '../core/model';
 import { type EyeSet, type See } from '../edit/cover/mark';
-import { type Eye, type Gaze, alongLine } from '../edit/cover/sight';
+import { type Eye, type Gaze, alongLine, sees } from '../edit/cover/sight';
 import { type Space, cellAt } from '../edit/cover/space';
 import { far, sub, unit } from '../edit/runs/plane';
 import type { Device } from './devices';
@@ -99,6 +99,19 @@ export function watch(eyes: readonly (Gaze | null)[], list: readonly (readonly [
     }
   }
   return out;
+}
+/** 줄들에서 아직 보이지 않는 점들(827차 — 먼저 볼 줄을 고른 점으로): 10 cm마다, 재는 자리는 watch와 같다. w = 맡는 길이(mm) */
+export function unseen(eyes: readonly (Gaze | null)[], list: readonly (readonly [Vec2, Vec2])[], space: Space | null = null): { p: Vec2; w: number }[] {
+  return list.flatMap(([a, b]) => {
+    const [u, long] = [unit(sub(b, a)), far(a, b)];
+    const n = Math.max(1, Math.ceil(long / 100));
+    return Array.from({ length: n + 1 }, (_, i) => Math.min(long - Math.min(2, long / 4), Math.max(Math.min(2, long / 4), (long * i) / n))).flatMap((s) => {
+      const at = (k: number): Vec2 => ({ x: a.x + u.x * s - u.y * k, y: a.y + u.y * s + u.x * k });
+      const free = space ? [OFF, -OFF].filter((k) => cellAt(space, at(k)) >= 0) : [OFF];
+      const p = free.length ? at(free.length > 1 ? 0 : free[0]!) : null;
+      return p && !eyes.some((g) => g && sees(g, p, true)) ? [{ p, w: long / (n + 1) }] : [];
+    });
+  });
 }
 /** 줄의 어느 곁이라도 빈 데인지 */
 export const inSpace = (s: Space, list: readonly (readonly [Vec2, Vec2])[]): boolean => list.some(([a, b]) => ((u) => [OFF, -OFF].some((k) => cellAt(s, { x: (a.x + b.x) / 2 - u.y * k, y: (a.y + b.y) / 2 + u.x * k }) >= 0))(unit(sub(b, a))));

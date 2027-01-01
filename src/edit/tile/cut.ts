@@ -7,8 +7,8 @@
 import type { Vec2 } from '../../core/model';
 import { hullOf } from '../wallqty/poly';
 
-/** 이만큼은 어긋난 것이 아니다 */
-export const CRUMB = 0.5;
+/** 이만큼은 어긋난 것이 아니다. 꼭 0.5 mm는 어긋난 것이다(827차): 셈의 끝자리에 따라 온 장과 자른 장으로 갈리지 않게 조금 모자라게 둔다 */
+export const CRUMB = 0.5 - 1e-6;
 const EPS = 1e-7;
 /** 고리들: 바깥은 반시계, 구멍은 시계 */
 export type Loops = Vec2[][];

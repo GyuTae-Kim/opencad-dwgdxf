@@ -83,15 +83,15 @@ export interface Gaze {
   far: number;
   near: number;
 }
-/** 눈이 빈 데에 있지 않거나 아무것도 볼 수 없으면 null */
-export function gaze(s: Space, eye: Eye): Gaze | null {
+/** 눈이 빈 데에 있지 않거나 아무것도 볼 수 없으면 null. rough = 둘레를 조금 크게 어림한다(827차): sees에만 쓴다. 수천 자리를 살필 때 큰 동그라미의 변을 만들지 않는다 */
+export function gaze(s: Space, eye: Eye, rough = false): Gaze | null {
   const { p, dir, fov, r, tilt } = eye;
   const most = tilt ? Math.sqrt(Math.max(0, r * r - tilt.h * tilt.h)) : r;
   const near = tilt ? 0 : (eye.near ?? 0);
   if (!(most > near)) return null;
   const [cs, sn] = [Math.cos(dir), Math.sin(dir)];
   const cuts = tilt ? frustum(fov, tilt).map(([c, a, b]) => (q: Vec2): number => ((x, y) => c + a * (x * cs + y * sn) + b * (y * cs - x * sn))(q.x - p.x, q.y - p.y)) : [];
-  const ring = cuts.reduce<Corner[]>((l, f) => clip(l, f), circle(p, most, sides(most)));
+  const ring = cuts.reduce<Corner[]>((l, f) => clip(l, f), rough ? circle(p, most, 24, true) : circle(p, most, sides(most)));
   if (ring.length < 3) return null;
   // 볼 쪽: 화면의 변으로 정하면 그 둘레가 놓인 각, 눈의 자리까지 들면 온 둘레
   let [a, b] = [dir - Math.min(fov, TAU) / 2, dir + Math.min(fov, TAU) / 2];
@@ -104,7 +104,7 @@ export function gaze(s: Space, eye: Eye): Gaze | null {
     }
   }
   const got = lookFrom(s, p, a, b);
-  return got ? { eye, p: got.p, wedges: got.view.wedges, ring, hole: near > 0 ? circle(p, near, sides(near), true) : [], cuts, far: most, near } : null;
+  return got ? { eye, p: got.p, wedges: got.view.wedges, ring, hole: near > 0 && !rough ? circle(p, near, sides(near), true) : [], cuts, far: most, near } : null;
 }
 /** 눈의 자리에서 본 각이 놓인 변(k번째 귀에서 시작하는 것)의 왼쪽인지 */
 function inCircle(p: Vec2, r: number, q: Vec2, out: boolean): boolean {

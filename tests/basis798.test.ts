@@ -96,6 +96,17 @@ it('문 자리를 막고 재는 방에 둥근 기둥이 있어도 재기가 끝�
   expect([Math.round(r.a), r.openings?.length, brief(cut(r.loops as Piece[][]))]).toEqual([Math.round(24e6 - Math.PI * 9e4), 1, '네모 6000×4000 · −원 300×6.283']);
 });
 
+it('겹친 넓이가 적는 끝자리의 꼭 반이면 단위와 돌림과 자리에 상관없이 겹친 것이고, 그보다 작으면 같은 것으로 본다(827차)', () => {
+  const why = (w: number, k: number, turn: number, o: number): (string | undefined)[] => {
+    const at = (x: number, y: number): { x: number; y: number } => ({ x: (o + x * Math.cos(turn) - y * Math.sin(turn)) * k, y: (o + x * Math.sin(turn) + y * Math.cos(turn)) * k });
+    const box = (x: number, y: number): { x: number; y: number }[] => [at(x, y), at(x + 4000, y), at(x + 4000, y + 3000), at(x, y + 3000)];
+    return relate([box(0, 0), box(4000 - w, 2900)].map((ring) => ({ ring, off: 0 })), 5000 * k * k).tops.map((t) => t.why);
+  };
+  // 100 × 50 = 5,000이 꼭 반이다
+  const ways = [1, 0.001, 1 / 25.4].flatMap((k) => [0, 0.4, 2].flatMap((turn) => [0, 2e8].map((o) => [k, turn, o] as const)));
+  expect([50, 49].map((w) => [...new Set(ways.map(([k, turn, o]) => why(w, k, turn, o).join()))])).toEqual([['over,over'], [',']]);
+});
+
 it('고른 도형의 사이: 변에 붙은 것은 빼는 것이고, 일부만 겹친 것과 저를 가로지르는 것은 까닭과 함께 셈하지 않는다(821차)', () => {
   const box = (x: number, y: number, w: number, h: number): XY[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
   const told = (...rings: XY[][]): string => ((r) => [...r.tops.map((t) => `${t.i}${t.isles.length ? `−${t.isles.join('−')}` : ''}${t.why ? ` ${t.why} ${t.by.join()}` : ''}`), ...r.twins.map((i) => `=${i}`)].join(' | '))(relate(rings.map((p) => ({ ring: p.map(([x, y]) => ({ x, y })), off: 0 })), 5000));

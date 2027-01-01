@@ -139,7 +139,7 @@ export interface Result {
   /** 보이는지 물은 선들과, 지워졌거나 선이 아닌 것의 수 */
   lines: Watched[];
   gone: number;
-  /** 셈에 쓴 칸과, 기호에서 닿는 자리들(826차). 셈하지 못했거나 카메라면 null */
+  /** 셈에 쓴 칸과, 기호에서 닿는 자리들(826차. 카메라면 비었다). 셈하지 못했으면 null */
   reach: { space: Space; sources: Source[] } | null;
 }
 /** 그 방에서 둘 넘게 보는 넓이(m²) */
@@ -344,7 +344,7 @@ export class Covers {
       return [{ p, off: far(p, s.at), r: s.r * 1000, root }];
     });
     const sources = j.how === 'over' ? reach.map(({ p, r, root }) => ({ p, cost: -r, root, prev: null, view: { wedges: [], sees: new Map() } })) : sourcesOf(space, reach, j.how === 'walk');
-    if (!eye) out.reach = { space, sources };
+    out.reach = { space, sources };
     // --- 문으로 이어진 방들 ----------------------------------------------------------------
     const ways = this.ways(j);
     const lead = read.rooms.map((_, i) => i);
@@ -399,7 +399,7 @@ export class Covers {
     return out;
   }
   /** 보이는지 물을 선들(mm)과, 지워졌거나 선이 아닌 것의 수 */
-  private asked(): { list: { h: string; pts: Vec2[]; segs: [Vec2, Vec2][] }[]; gone: number } {
+  asked(): { list: { h: string; pts: Vec2[]; segs: [Vec2, Vec2][] }[]; gone: number } {
     const list = this.cfg.lines.flatMap((h) => {
       const e = this.st.doc.entityIndex.get(h);
       const path = e && entityPath(e);
