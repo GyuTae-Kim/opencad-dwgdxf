@@ -68,9 +68,30 @@ it('더할 자리를 찾아 번호로 먼저 보이고, 값이 달라지면 버�
   expect([t.count(), t.button('찾은 자리에 넣기')]).toEqual([n + 1, undefined]);
   t.st.session.undo();
   expect(t.count()).toBe(n);
-  // 카메라는 아직 찾지 않는다
+  // 카메라는 값이 모두 있어야 찾고, 놓을 데를 묻지 않는다(827차)
   t.type('거리를 재는 법', 'see');
-  expect([t.box('add'), t.button('더할 자리 찾기')]).toEqual([['카메라의 더할 자리는 아직 찾지 않습니다.'], undefined]);
+  expect([t.button('더할 자리 찾기').disabled, t.field('놓을 데'), t.box('add').find((x) => x.startsWith('찾으려면'))]).toEqual([true, undefined, '찾으려면 넣으십시오: 그림에서 보는 쪽, 가로로 보는 각, 바로 밑의 못 보는 거리']);
+});
+
+it('카메라: 벽이나 구석에서 보는 쪽까지 골라 번호와 화살표로 보이고, 문을 먼저 보게 하면 다 보이는 수를 말하고, 넣으면 그 쪽을 본다(827차)', async () => {
+  const t = open(coverage);
+  t.d.layer('소방');
+  // 겹쳐 보이는 데 없이 오른쪽 벽의 가운데를 보는 것 하나. 그림은 오른쪽이 앞이다
+  t.mark({ insert: { x: 10000, y: 4000, z: 0 } });
+  await t.go();
+  t.field('감지기 × 1').click();
+  await vi.waitFor(() => expect(t.field('감지기만의 거리(m)')).toBeDefined());
+  t.type('거리를 재는 법', 'see');
+  for (const [name, v] of [['가장 먼 거리(m)', '30'], ['그림에서 보는 쪽', '0'], ['가로로 보는 각', '100'], ['바로 밑의 못 보는 거리', '0']]) t.type(name!, v!);
+  expect([t.button('더할 자리 찾기').disabled, t.box('add').some((x) => x.startsWith('찾으려면'))]).toEqual([false, false]);
+  const n = t.count();
+  t.button('더할 자리 찾기').click();
+  await vi.waitFor(() => expect(t.button('찾은 자리에 넣기')).toBeDefined());
+  const found = t.box('add').filter((x) => /^\d+\. 사무실 \u00b7 보는 쪽 \d+\u00b0/.test(x)).length;
+  expect([found > 0, t.painted('covers'), t.box('add').includes('처음부터 다시 재어 모두 덮였습니다.'), t.count()]).toEqual([true, Array.from({ length: found }, (_, i) => String(i + 1)), true, n]);
+  t.button('찾은 자리에 넣기').click();
+  await vi.waitFor(() => expect(t.status()).toBe(`기호 ${found}개를 넣었습니다. 다시 재니 빠진 데가 없습니다.`));
+  expect(t.count()).toBe(n + found);
 });
 
 it('조도 계산의 판: 밝기를 넣으면 같은 밝기의 선을 긋고, 등을 옮기면 옛것이라고 말하고, 맞추고 지운다', async () => {

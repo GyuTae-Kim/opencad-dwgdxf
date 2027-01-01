@@ -571,6 +571,12 @@ export function registerCommands(app: App): void {
     title: '기초 · 슬래브 물량',
     run: async (ctx, arg) => (await import('./slab-ui')).slabQty(app, ctx, arg),
   });
+  // 지붕 물량(827차). 순정 AutoCAD에 없는 이름이다: 지붕 평면의 면마다 물매로 기운 넓이를, 마루 · 추녀 · 골 · 처마 · 박공마다 기운 길이를 내고 넣은 크기에서 재료의 장수를 셈한다
+  app.register({
+    name: 'ROOFQTY',
+    title: '지붕 물량',
+    run: async (ctx, arg) => (await import('./roof-ui')).roofQty(app, ctx, arg),
+  });
   // 물량 내역서(818차). 순정 AutoCAD에 없는 이름이다: 벽 · 마감 · 보 · 기둥 · 기초 · 슬래브 · 철근의 물량을 품목마다 모아 넣은 할증과 단가를 곱한다
   app.register({
     name: 'BILLQTY',

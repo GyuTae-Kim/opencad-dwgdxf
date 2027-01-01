@@ -1,7 +1,7 @@
 /**
  * 면적 산출 근거(AREABASIS)에서 고른 닫힌 도형들의 사이를 가른다(821차): 저를 가로지르는 것, 같은 것을 두 번 그린 것, 안에 들어 빼는 것, 서로 겹쳐 셈할 수 없는 것, 조금 벌어진 이웃. 화면을 모른다. 규칙은 모두 정한 것이다
  *  - 안에 들었는지는 귀의 자리가 아니라 겹친 넓이로 안다: 샤프트와 계단은 대개 바깥 도형의 변에 붙어 있다
- *  - 넓이의 차이가 least(적는 넓이의 끝자리의 반)보다 작은 것은 같은 것으로 본다: 1 mm쯤 삐져나온 샤프트도 안에 든 것이다
+ *  - 넓이의 차이가 least(적는 넓이의 끝자리의 반)보다 작은 것은 같은 것으로 본다: 1 mm쯤 삐져나온 샤프트도 안에 든 것이다. 꼭 반이면 다른 것이다(827차: 좌표의 끝자리에 따라 갈리던 것)
  *  - 일부만 겹친 둘은 어느 쪽의 것인지 도면이 말하지 않는다: 둘 다 셈하지 않는다. 빼는 도형끼리 겹치면 그것들을 품은 도형을 셈하지 않는다
  * 일의 양: 두른 상자가 겹치는 쌍마다 두 도형의 귀의 수의 곱
  */
@@ -85,7 +85,8 @@ export function relate(list: readonly Outline[], least: number): Related {
       const [big, small] = areas[i]! > areas[j]! || (areas[i] === areas[j] && i < j) ? [i, j] : [j, i];
       const [A, a] = [areas[big]!, areas[small]!];
       const o = shared(list[big]!.ring, list[small]!.ring);
-      const slack = Math.max(least, 1e-9 * A) + list[i]!.off + list[j]!.off;
+      const noise = 1e-9 * A;
+      const slack = Math.max(least - noise, noise) + list[i]!.off + list[j]!.off;
       if (o <= Math.min(slack, a / 2)) continue;
       if (a - o > slack) (clash[big]!.push(small), clash[small]!.push(big));
       else if (A - o <= slack && a > 2 * slack) twins.add(Math.max(big, small));

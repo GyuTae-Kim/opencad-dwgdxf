@@ -1,7 +1,9 @@
 /** 825차: 카메라에 보이는 데(COVERAGE) — 부채꼴 · 가장 먼 거리 · 바로 밑의 못 보는 데, 높이에서 셈한 사다리꼴, 겹쳐 보는 데, 문과 고른 선, 블록의 보는 쪽(돌림 · 거울 · 배율 · 속의 블록 · 동적 블록 · 대칭 기호). 답은 손셈이다 */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Covers, coversOf } from '../src/app/cover';
+import { aimNew, planAims } from '../src/app/coveraim';
 import { coverCells, coverCsv } from '../src/app/coverfile';
+import { type Adding, putAdd } from '../src/app/covermore';
 import { aim, lookOf } from '../src/app/coversee';
 import { symbolsOf } from '../src/app/symbolcount';
 import type { InsertEntity } from '../src/core/model';
@@ -13,7 +15,7 @@ import { turnedInside } from '../src/edit/dynblock/turned';
 import { applyOps } from '../src/edit/session';
 import { TextEngine } from '../src/text/layout';
 import { dynFixture, loadDyn } from './dynblock/fixture';
-import { PlanDoc, planApp } from './plansheet';
+import { PlanDoc, ctx, planApp } from './plansheet';
 
 const DEG = Math.PI / 180;
 const box = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: x!, y: y! }));
@@ -81,7 +83,7 @@ class Lobby extends PlanDoc {
     set.put({ how: 'see', r, kinds, see: { ...set.job.see, face: 0, fov: 90, near: 0, ...see } });
     set.set({ lines });
     await set.load();
-    return { set, st };
+    return { set, st, app };
   }
 }
 /** 기호마다 보는 쪽(도면의 도)과 보는 넓이 */
@@ -219,5 +221,83 @@ describe('도면에서', () => {
     const { jobs: [j], lines } = cfgOf({ jobs: [{ id: 'j1', how: 'see', see: { fov: 400, near: 2, by: 'tilt', kinds: { a: { fov: 90, down: 120 } }, turned: [{ k: 'X', a: 30 }, { a: 1 }] } }], lines: ['1F', 3] });
     expect([j!.how, j!.see.fov, j!.see.near, j!.see.by, j!.see.from, j!.see.kinds, j!.see.turned, lines]).toEqual(['see', null, 2, 'tilt', 'middle', { a: { fov: 90 } }, [{ k: 'X', a: 30, sig: '' }], ['1F']]);
     expect(cfgOf({ jobs: [{ id: 'j1', how: 'walk' }] }).jobs[0]!.see).toMatchObject({ face: null, fov: null, near: null, by: 'near', turned: [] });
+  });
+});
+
+/** 더할 카메라를 찾아 넣고 다시 읽는다. 찾은 것과, 다시 잰 것 */
+async function more({ set, app }: Awaited<ReturnType<Lobby['read']>>, edit: (p: Adding) => void = () => {}) {
+  const run = planAims(set, set.run());
+  let x = run.next();
+  while (!x.done) x = run.next();
+  const plan = x.value!;
+  edit(plan);
+  const made = putAdd(app, ctx(), set, set.run(), plan);
+  await set.load();
+  aimNew(set, made);
+  return { plan, now: set.run(), made };
+}
+const turnOf = (a: number): number => Math.round((((a / DEG) % 360) + 360) % 360) % 360;
+
+describe('더할 카메라(827차)', () => {
+  beforeEach(() => void globalThis.localStorage?.clear?.());
+
+  it('구석의 하나는 제 등 뒤의 띠를 보지 못해 둘이 든다. 넣은 뒤 다시 재어도 찾은 자리와 쪽과 남은 데가 같다: 돌린 m · 거울 · 다른 블록 속의 것 · 삽입점이 벽에 놓인 블록', async () => {
+    for (const [unit, s, turn, own] of [[4, 1, 0, {}], [6, 0.001, 0.4, {}], [1, 1 / 25.4, 0, { scale: { x: -1 / 25.4, y: 1 / 25.4, z: 1 / 25.4 } }]] as const) {
+      const d = new Lobby(unit, s, turn);
+      d.cam(5000, 100, 90, own);
+      const at = await d.read({}, 20);
+      const before = at.set.run().lost;
+      const { plan, now } = await more(at);
+      expect([before > 10, plan.put.length, plan.left, plan.stuck, now.lost]).toEqual([true, 2, 0, [], 0]);
+      expect(now.signs.slice(1).map((x, i) => [turnOf(x.dir!), Math.hypot(x.at.x - plan.put[i]!.p.x, x.at.y - plan.put[i]!.p.y) < 1])).toEqual(plan.put.map((x) => [turnOf(x.dir!), true]));
+      // 명령 취소 한 번
+      at.st.session.undo();
+      await at.set.load();
+      expect(at.set.run().signs.length).toBe(1);
+    }
+    // 폴대 속에만 든 카메라: 같은 배율의 것을 새로 넣는다
+    const d = new Lobby();
+    const pole = d.block('폴대', () => (d.add({ type: 'CIRCLE', center: { x: 0, y: 0, z: 0 }, radius: 200 }), d.add({ type: 'INSERT', block: 'CCTV', insert: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, rotation: 60 * DEG, columnCount: 1, rowCount: 1, columnSpacing: 0, rowSpacing: 0, attribs: [] })));
+    d.layer('보안');
+    pole({ insert: { x: 5000, y: 3000, z: 0 }, rotation: 30 * DEG });
+    const { plan, now } = await more(await d.read({}, 20));
+    // 0.01 m²보다 적게 남는 것에는 카메라를 더하지 않고 남았다고 말한다
+    expect([plan.left > 0 && plan.left < 0.01, plan.stuck.every((x) => x.why === 'tiny'), now.lost.toFixed(6), now.signs.slice(1).map((x) => turnOf(x.dir!))]).toEqual([true, true, plan.left.toFixed(6), plan.put.map((x) => turnOf(x.dir!))]);
+  });
+
+  it('돌려도 같은 모양의 기호를 본뜨면 넣은 것마다 보는 쪽을 정해 둔다. 보는 쪽을 아는 것이 없으면 찾지 않는다', async () => {
+    const d = new Lobby();
+    const dome = d.block('DOME', () => void d.add({ type: 'CIRCLE', center: { x: 0, y: 0, z: 0 }, radius: 60 }));
+    d.layer('보안');
+    dome({ insert: { x: 100, y: 100, z: 0 } });
+    const at = await d.read({}, 4, { 'b:DOME': null });
+    const { set } = at;
+    const own = set.run().signs[0]!.d;
+    set.put({ see: { ...set.job.see, turned: [{ ...aim(set.job.see, own, 45)[0]!, sig: '' }] }, add: { ...set.job.add, most: 2 } });
+    const { plan, now } = await more(at);
+    expect(plan.put.length).toBe(2);
+    expect([now.signs.slice(1).map((x) => turnOf(x.dir!)), now.lost.toFixed(3), plan.stuck.some((x) => x.why === 'most')]).toEqual([plan.put.map((x) => turnOf(x.dir!)), plan.left.toFixed(3), true]);
+    set.put({ see: { ...set.job.see, face: null, turned: [] } });
+    expect(planAims(set, set.run()).next()).toEqual({ done: true, value: null });
+  });
+
+  it('하나만 더할 수 있으면 넓은 데보다 문과 고른 선을 먼저 본다. 문의 앞에는 놓지 않는다', async () => {
+    const d = new Lobby();
+    d.cam(100, 5900, 45);
+    const line = d.layer('0').line(200, 200, 1200, 200);
+    const at = await d.read({}, 3);
+    const { set } = at;
+    const one = { ...set.job.add, most: 1 };
+    const plan = (): Adding => ((run) => { let x = run.next(); while (!x.done) x = run.next(); return x.value!; })(planAims(set, set.run()));
+    set.put({ add: one });
+    const wide = plan();
+    set.put({ add: { ...one, doors: true } });
+    const door = plan();
+    set.put({ add: one });
+    set.set({ lines: [line] });
+    const row = plan();
+    // 문을 먼저 보면 남는 데가 더 넓다
+    expect([wide.first, door.first, row.first, door.left > wide.left, [wide, door, row].map((x) => x.put.length)]).toEqual([null, { n: 1, all: 1 }, { n: 1, all: 1 }, true, [1, 1, 1]]);
+    for (const x of [wide, door, row]) expect(x.put[0]!.hull.every((p) => p.x > 60 || p.y < 4000 || p.y > 4900)).toBe(true);
   });
 });

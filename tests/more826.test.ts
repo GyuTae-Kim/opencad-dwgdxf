@@ -112,7 +112,7 @@ describe('더할 자리', () => {
       const a = seek(set);
       expect([spots(a).map((x) => x.split(' ')[0]), a.least, a.left, a.stuck, set.run().lost.toFixed(1)]).toEqual([['창고'], 1, 0, [], '48.0']);
       const n = d.doc.blocks.get(MODEL_SPACE)!.entities.length;
-      expect(putAdd(app, ctx(), set, set.run(), a)).toBe(1);
+      expect(putAdd(app, ctx(), set, set.run(), a).length).toBe(1);
       const [was, put] = [own, d.doc.blocks.get(MODEL_SPACE)!.entities.at(-1)!.handle].map((h) => d.doc.entityIndex.get(h) as InsertEntity) as [InsertEntity, InsertEntity];
       expect([put.block, put.layer, put.scale.x.toFixed(6), put.rotation.toFixed(6), put.handle !== was.handle]).toEqual([was.block, was.layer, '2.000000', was.rotation.toFixed(6), true]);
       await set.load();
@@ -186,7 +186,7 @@ describe('더할 자리', () => {
     expect(addLacks(set, set.job)).toEqual(['pick', 'grid']);
     set.put({ add: { ...set.job.add, kind: 'b:감지기', where: 'any' } });
     expect(addLacks(set, set.job)).toEqual([]);
-    expect(putAdd(app, ctx(), set, set.run(), seek(set))).toBe(1);
+    expect(putAdd(app, ctx(), set, set.run(), seek(set)).length).toBe(1);
     const put = d.doc.blocks.get(MODEL_SPACE)!.entities.at(-1) as InsertEntity;
     expect([put.block, put.layer, put.scale.x.toFixed(4), put.rotation.toFixed(4)]).toEqual(['감지기', '소방', '1.5000', '0.7000']);
     await set.load();
@@ -199,10 +199,10 @@ describe('더할 자리', () => {
     await drawn.set.load();
     drawn.set.put({ kinds: { [drawn.set.kinds.find((k) => k.name === '발신기')!.key]: 7.3 } });
     await drawn.set.load();
-    expect(putAdd(drawn.app, ctx(), drawn.set, drawn.set.run(), seek(drawn.set))).toBe(1);
+    expect(putAdd(drawn.app, ctx(), drawn.set, drawn.set.run(), seek(drawn.set)).length).toBe(1);
     await drawn.set.load();
     expect([states(drawn.set), drawn.set.run().signs.length, e.doc.blocks.get(MODEL_SPACE)!.entities.filter((x) => x.type === 'CIRCLE').length]).toEqual([['사무실 ok 0.00', '창고 ok 0.00'], 2, 2]);
     // 읽지 못하는 값은 처음의 것으로
-    expect(cfgOf({ jobs: [{ add: { where: 'x', most: 0, grid: [0.6, -1], centred: 1 } }] }).jobs[0]!.add).toEqual({ kind: '', where: 'any', grid: [0.6, null], centred: false, most: 30 });
+    expect(cfgOf({ jobs: [{ add: { where: 'x', most: 0, grid: [0.6, -1], centred: 1 } }] }).jobs[0]!.add).toEqual({ kind: '', where: 'any', grid: [0.6, null], centred: false, doors: false, most: 30 });
   });
 });

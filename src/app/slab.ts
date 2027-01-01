@@ -516,7 +516,7 @@ function bandOf(b: PlanRead['beams'][number]): Vec2[] {
   return [p(0, -w), p(1, -w), p(1, w), p(0, w)];
 }
 /** 호를 현으로. 현과 호의 사이가 반지름의 1/20,000을 넘지 않게 */
-function chordsOf(b: Bend): [Vec2, Vec2][] {
+export function chordsOf(b: Bend): [Vec2, Vec2][] {
   const { pts } = b;
   if (b.axes || !(b.r > 0)) return pts.slice(1).map((q, i) => [pts[i]!, q]);
   const at = (p: Vec2): number => Math.atan2(p.y - b.c.y, p.x - b.c.x);

@@ -291,6 +291,19 @@ it('칸을 넘치면 고른 한도까지만 폭을 줄이고, 더 줄여야 하�
   expect((['replace', 'below'] as const).map((how) => put(structuredClone(door.doc), { pairs: [['방화문', 'FIRE DOOR']], how }).lines[0]!.over?.by)).toEqual([undefined, 'line']);
 });
 
+it('여러 줄인 다중 지시선의 글이 옆 글을 덮으면 말한다: 여유는 글 상자가 아니라 글자 높이에서 잰다(827차)', () => {
+  const d = new SheetDoc();
+  d.add({
+    type: 'MULTILEADER', leaderLineType: 1, leaderLineColor: { aci: 0 }, leaderLineWeight: -2, landing: true, dogleg: true, doglegLength: 1, arrowSize: 1, contentType: 2, textStyleHandle: '', textColor: { aci: 0 }, textFrame: false, blockColor: { aci: 0 }, blockScale: { x: 1, y: 1, z: 1 }, blockRotation: 0, blockConnection: 0, scale: 1,
+    context: { scale: 1, contentBase: { x: 0, y: 0, z: 0 }, textHeight: 10, arrowSize: 1, landingGap: 1, leaders: [], text: { text: 'A\\PB\\PC', normal: { x: 0, y: 0, z: 1 }, styleHandle: '', location: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 0, z: 0 }, rotation: 0, width: 0, height: 0, lineSpacingFactor: 1, lineSpacingStyle: 1, color: { aci: 0 }, attachment: 1, flowDirection: 1, bgColor: { aci: 0 }, bgScale: 1.5, bgFill: false } },
+  });
+  const wide = ((l) => l.maxX - l.minX)(text.layoutMText({ text: 'ABCDE', height: 10, width: 0, attachment: 1, lineSpacingStyle: 1, lineSpacingFactor: 1 } as never));
+  // 글자 높이 10의 0.3배를 덮는다. 세 줄의 상자(40쯤)로 보면 0.15배 안이라 말하지 않았다
+  d.text('옆', wide - 3, -18, { h: 10 });
+  const over = put(d.doc, { pairs: [['A\nB\nC', 'ABCDE\nB\nC']] }).lines.map((l) => [l.kind, l.over?.by, l.over?.other]);
+  expect(over).toEqual([['mleader', 'text', '옆']]);
+});
+
 it('한 줄 문자의 아래에는 같은 정렬의 새 문자를 한 줄 간격 아래에 두고 두 번 넣지 않으며, 한 줄 속성은 옆에 넣는다', () => {
   const { d, at } = plan();
   const { doc } = d;

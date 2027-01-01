@@ -482,7 +482,8 @@ function measure(doc: CadDocument, plans: readonly Plan[], ruler: Ruler, limit: 
     }
     const plane = site.plane(Math.atan2(was[1]![1] - was[0]![1], was[1]![0] - was[0]![0]));
     const seat = w && plane.to(w.x, w.y);
-    const h = w?.h ?? Math.hypot(was[3]![0] - was[0]![0], was[3]![1] - was[0]![1]);
+    // 다중 지시선은 글자 높이를 안다: 상자의 높이로 보면 여러 줄일 때 옆 글을 그만큼 더 덮어도 말하지 않았다(827차)
+    const h = w?.h ?? (t.e.type === 'MULTILEADER' ? t.e.context.textHeight : Math.hypot(was[3]![0] - was[0]![0], was[3]![1] - was[0]![1]));
     const cell = seat ? plane.cellAt(seat.x, seat.y, h) : null;
     room.set(p, { plane, was: boxIn(plane, was), cell, h });
     now.set(p, boxIn(plane, next));

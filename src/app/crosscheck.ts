@@ -117,6 +117,8 @@ const push = <K, V>(m: Map<K, V[]>, k: K, v: V): void => ((l) => (l ? void l.pus
 /** 적은 글에서 개정의 부호만: R1 · REV.1 · △1은 1이다 */
 const revKey = (s: string): string => nameKey(s).replace(/^(?:REV(?:ISION)?\.?|R(?=\d)|[△Δ▲])/, '').replace(/^0+(?=\d)/, '');
 const EMPTY = /^[-–—.\s]*$/;
+/** 몇 가지까지 적고, 더 있으면 몇 가지가 더인지(827차) */
+const few = (l: readonly string[], n = 8): string => l.slice(0, n).join(', ') + (l.length > n ? ` … (+${l.length - n})` : '');
 
 export function crossCheck<F>(files: readonly CrossFile<F>[], pick: CrossPick): { found: CrossFound<F>[]; view: CrossView<F> } {
   const found: CrossFound<F>[] = [];
@@ -315,9 +317,9 @@ export function crossCheck<F>(files: readonly CrossFile<F>[], pick: CrossPick): 
     for (const from of files) {
       const own = all.filter((s) => s.from === from);
       const bare = own.filter((s) => s.met && !s.t.in && !isOn(s) && on(from, s.t.on).some((x) => state.get(x.key)?.on ?? isPlanName([...x.names, x.fact.place].join(' ')) !== false));
-      if (bare.length) note(from.file, 'bare', String(bare.length), [...new Set(bare.map((s) => s.t.parts.join('/')))].slice(0, 5).join(', '));
+      if (bare.length) note(from.file, 'bare', String(bare.length), few([...new Set(bare.map((s) => s.t.parts.join('/')))], 5));
       const kin = own.filter((s) => !s.t.in && !s.t.vague && s.t.shape !== 'text' && !like(s) && !sure.has(s.t.shape) && s.names.length > 0 && isMark(s.name) && /\p{L}/u.test(s.name) && !isCall(s.t) && !isAxis(s.t) && on(from, s.t.on).some((x) => (state.get(x.key)?.on ?? isPlanName([...x.names, x.fact.place].join(' '))) !== false));
-      if (kin.length) note(from.file, 'kin', String(kin.length), [...new Map(kin.map((s) => [s.name, s.t.parts.join('/')])).values()].slice(0, 8).join(', '));
+      if (kin.length) note(from.file, 'kin', String(kin.length), few([...new Map(kin.map((s) => [s.name, s.t.parts.join('/')])).values()]));
       if (away.get(from.file)) note(from.file, 'off', String(away.get(from.file)));
       const legend = own.filter((s) => s.t.in === 'legend' && s.met).length;
       if (legend) note(from.file, 'legend', String(legend));
@@ -389,7 +391,7 @@ export function crossCheck<F>(files: readonly CrossFile<F>[], pick: CrossPick): 
       }
     }
     for (const { say, args, calls: l } of bad.values()) put('call', say, args, l[0]!.from.file, spotOf(l[0]!.space, placeOf(l[0]!.from, l[0]!.space), l.map((c) => c.t)), { mine: args[0]!, other: args[1]!, n: l.length });
-    for (const [f, l] of far) note(f, 'far', String(l.length), [...new Set(l.map((c) => c.said.split('/').at(-1)!))].slice(0, 8).join(', '));
+    for (const [f, l] of far) note(f, 'far', String(l.length), few([...new Set(l.map((c) => c.said.split('/').at(-1)!))]));
     for (const [label, l] of blind) note(l[0]!.from.file, 'blind', label, String(l.length));
 
     // --- 한 도면에 번호가 같은 상세 ----------------------------------------------------

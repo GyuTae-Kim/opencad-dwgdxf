@@ -16,6 +16,7 @@ import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { type Covers, DOORS, FAULTS, type Fault, HOWS, LACKS, type Result, type RoomCover, STATES, type Sign, type Watched, coversOf, jobName, twiceOf } from './cover';
 import { coverCells, coverCsv } from './coverfile';
+import { aimNew, planAims } from './coveraim';
 import { type Adding, addKey, addKind, addLacks, planAdd, putAdd } from './covermore';
 import { aim, degOf, eyeOf, eyeSet, partOf } from './coversee';
 import { baseName, download } from './export';
@@ -197,7 +198,7 @@ class CoverPanel {
     const got = set.run();
     const only = this.sel;
     const key = addKey(set, got, only);
-    const run = planAdd(set, got, only);
+    const run = got.job.how === 'see' ? planAims(set, got, only) : planAdd(set, got, only);
     const pause = sliced(() => this.render());
     this.seeking = 0;
     this.render();
@@ -223,9 +224,11 @@ class CoverPanel {
     const got = set.run();
     const plan = this.set === set ? this.found(set, got) : null;
     if (!plan?.put.length) return ctx.print('먼저 더할 자리를 찾으십시오.', 'err');
-    const n = putAdd(this.app, ctx, set, got, plan);
+    const made = putAdd(this.app, ctx, set, got, plan);
+    const n = made.length;
     this.stop();
     void set.load().then(() => {
+      aimNew(set, made);
       if (this.set !== set) return;
       this.changed();
       const left = set.run().lost;
@@ -238,11 +241,11 @@ class CoverPanel {
   private adding(set: Covers, got: Result): (HTMLElement | string)[] {
     const { job } = got;
     const p = (text: string, cls = '', ...more: (Node | string)[]): HTMLElement => h('p', cls ? { class: cls } : {}, own(text), ...more);
-    if (job.how === 'see') return [h('p', { class: 'dim' }, '카메라의 더할 자리는 아직 찾지 않습니다.')];
+    const see = job.how === 'see';
     const { add } = job;
     const kinds = set.kinds.filter((k) => k.key in job.kinds);
     const cell = (i: 0 | 1): HTMLInputElement => this.number(add.grid[i], RANGE.grid, (v) => this.add({ grid: i ? [add.grid[0], v] : [v, add.grid[1]] }));
-    const lacks = [...(got.lacks.length ? got.lacks.map((l) => uiText(LACKS[l])) : []), ...addLacks(set, job).filter((l) => l === 'grid' || kinds.length > 1).map((l) => uiText(l === 'grid' ? '격자의 칸' : '더할 기호'))];
+    const lacks = [...(got.lacks.length ? got.lacks.map((l) => uiText(LACKS[l])) : []), ...addLacks(set, job).filter((l) => (l === 'grid' ? !see : kinds.length > 1)).map((l) => uiText(l === 'grid' ? '격자의 칸' : '더할 기호'))];
     const room = this.room(got);
     const view = this.app.viewOnly;
     const plan = this.found(set, got);
@@ -250,8 +253,8 @@ class CoverPanel {
     find.disabled = lacks.length > 0 || !got.reach || (room ? room.off : !set.used(got).length);
     return [
       ...(kinds.length > 1 ? [this.field('더할 기호', this.select([['', '고르십시오'], ...kinds.map((k): [string, string, boolean] => [k.key, k.name, true])], addKind(set, job)?.key ?? '', (kind) => this.add({ kind })))] : []),
-      this.field('놓을 데', this.select(Object.entries(PLACES), add.where, (v) => this.add({ where: v as Where }))),
-      ...(add.where === 'grid' ? [
+      ...(see ? [this.check('문과 트인 데를 먼저 보기', add.doors, (doors) => this.add({ doors })), h('p', { class: 'dim' }, '벽이나 구석에 붙이고, 보는 쪽은 15°마다 고릅니다. 「보이는지 볼 선 고르기」로 고른 선은 늘 먼저 봅니다.')] : [this.field('놓을 데', this.select(Object.entries(PLACES), add.where, (v) => this.add({ where: v as Where })))]),
+      ...(add.where === 'grid' && !see ? [
         this.field('격자 칸의 가로(m)', cell(0)), this.field('격자 칸의 세로(m)', cell(1)),
         this.field('칸을 나누는 데', this.select([['corner', '방의 왼쪽 아래 구석에서'], ['middle', '방의 가운데에서 양쪽으로']], add.centred ? 'middle' : 'corner', (v) => this.add({ centred: v === 'middle' }))),
       ] : []),
@@ -260,7 +263,7 @@ class CoverPanel {
       ...(this.seeking === null ? [h('div', { class: 'rq-row' }, find, ...(plan?.put.length && !view ? [this.button('찾은 자리에 넣기', () => this.run('P'), true)] : []), ...(plan ? [this.button('찾은 자리 지우기', () => (this.stop(), this.render()))] : []))]
         : [p(uiFill('더할 자리를 찾는 중입니다. 지금까지 {0}개', String(this.seeking)), ''), h('div', { class: 'rq-row' }, this.button('멈추기', () => (this.stop(), this.render())))]),
       ...(plan ? [h('div', { 'data-found': '1' }, ...this.says(set, got, plan, p))] : []),
-      h('p', { class: 'dim' }, '지금의 기호는 그대로 두고 더합니다. 「넓이와 거리의 조건」을 넣었으면 그것도 지킵니다. 가장 적은 수라고 말하지 않습니다.'),
+      h('p', { class: 'dim' }, see ? '지금의 카메라는 그대로 두고, 같은 각과 거리와 높이의 것을 더합니다. 벽에 붙이므로 벽에서의 거리 조건은 보지 않습니다. 가장 적은 수라고 말하지 않습니다.' : '지금의 기호는 그대로 두고 더합니다. 「넓이와 거리의 조건」을 넣었으면 그것도 지킵니다. 가장 적은 수라고 말하지 않습니다.'),
     ];
   }
   /** 찾은 것을 말한다 */
@@ -274,10 +277,11 @@ class CoverPanel {
     return [
       ...(plan.put.length ? [p(uiFill('더할 기호 {0}개를 찾았습니다.', String(plan.put.length)) + (plan.least ? ` ${uiFill('적어도 {0}개는 있어야 합니다.', String(plan.least))}` : ''))] : [p(uiText(plan.stuck.length || plan.left > 0 ? '더할 자리를 찾지 못했습니다.' : '더할 것이 없습니다.'), plan.stuck.length || plan.left > 0 ? 'bad' : '')]),
       ...(plan.left > 0 ? [p(uiFill('더해도 빠진 데 {0} m²가 남습니다.', m2(plan.left)), 'bad')] : plan.put.length && plan.rooms.size ? [p(uiText(plan.stuck.length ? '처음부터 다시 재어 빠진 데는 없습니다.' : '처음부터 다시 재어 모두 덮였습니다.'))] : []),
+      ...(plan.first ? [p(uiFill('먼저 볼 문과 선 {0}개 가운데 {1}개가 다 보입니다.', String(plan.first.n), String(plan.first.all)), plan.first.all < plan.first.n ? 'bad' : '')] : []),
       ...[...by].map(([text, l]) => p(`${uiText(text)} ${l.length}`, 'bad', ' ', ...l.slice(0, this.all ? Infinity : PAGE).map((s, i) => go(`${uiText(text)} ${i + 1}`, [s.at], String(i + 1))))),
       ...(plan.unknown ? [p(uiFill('덮였는지 모르는 방 {0}개에는 더하지 않았습니다.', String(plan.unknown)), 'bad')] : []),
       ...(plan.large ? [p(uiText('기호의 그림이 1 m보다 커서 그림이 벽에 걸리는지는 보지 않았습니다.'), 'dim')] : []),
-      ...list.map((x, i) => p(`${i + 1}. ${x.room.label} \u00b7 ${uiFill('벽에서 {0} m', fixed(wall(x), 2))}${((d) => (d < Infinity ? ` \u00b7 ${uiFill('가까운 기호까지 {0} m', fixed(d, 2))}` : ''))(next(x))}`, '', ' ', go(uiFill('더할 기호 {0}', String(i + 1)), x.hull))),
+      ...list.map((x, i) => p(`${i + 1}. ${x.room.label} \u00b7 ${x.dir === null ? uiFill('벽에서 {0} m', fixed(wall(x), 2)) : uiFill('보는 쪽 {0}°', fixed(degOf(x.dir), 0))}${((d) => (d < Infinity ? ` \u00b7 ${uiFill('가까운 기호까지 {0} m', fixed(d, 2))}` : ''))(next(x))}`, '', ' ', go(uiFill('더할 기호 {0}', String(i + 1)), x.hull))),
       ...(plan.put.length > list.length ? [this.button('모두 보기', () => ((this.all = true), this.render()))] : []),
     ];
   }
@@ -694,6 +698,18 @@ class CoverPanel {
       for (const q of [ring, ...inner]) path(q);
       g.stroke();
     }
+    /** 카메라의 보는 쪽: 화면에서 늘 같은 길이 */
+    const arrow = (p: Vec2, dir: number): void => {
+      const [c, u] = [at(p), at({ x: p.x + 1000 * Math.cos(dir), y: p.y + 1000 * Math.sin(dir) })];
+      const [dx, dy] = ((l) => [(u.x - c.x) / l, (u.y - c.y) / l])(Math.hypot(u.x - c.x, u.y - c.y) || 1);
+      const tip = { x: c.x + 30 * dx!, y: c.y + 30 * dy! };
+      g.moveTo(c.x, c.y);
+      g.lineTo(tip.x, tip.y);
+      for (const k of [1, -1]) {
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(tip.x - 9 * dx! - 5 * k * dy!, tip.y - 9 * dy! + 5 * k * dx!);
+      }
+    };
     g.globalAlpha = 1;
     [g.strokeStyle, g.lineWidth] = [sign!, 2.5];
     g.beginPath();
@@ -711,25 +727,22 @@ class CoverPanel {
         g.beginPath();
         g.arc(c.x, c.y, 3, 0, 2 * Math.PI);
         g.fill();
+        if (x.dir !== null) {
+          [g.strokeStyle, g.lineWidth] = [line!, 2.5];
+          g.beginPath();
+          arrow(x.p, x.dir);
+          g.stroke();
+          [g.strokeStyle, g.lineWidth] = [halo!, 3];
+        }
         g.strokeText(String(i + 1), c.x + 13, c.y - 13);
         g.fillText(String(i + 1), c.x + 13, c.y - 13);
       })(at(x.p)));
     }
     if (got.job.how === 'see') {
-      // 보는 쪽의 화살표. 모르면 물음표
+      // 보는 쪽의 화살표. 모르면 물음표. 더할 자리의 번호를 적은 뒤면 색이 바뀌어 있다
+      [g.strokeStyle, g.lineWidth] = [sign!, 2.5];
       g.beginPath();
-      for (const s of got.signs) {
-        if (s.dir === null) continue;
-        const [c, u] = [at(s.at), at({ x: s.at.x + 1000 * Math.cos(s.dir), y: s.at.y + 1000 * Math.sin(s.dir) })];
-        const [dx, dy] = ((l) => [(u.x - c.x) / l, (u.y - c.y) / l])(Math.hypot(u.x - c.x, u.y - c.y) || 1);
-        const tip = { x: c.x + 30 * dx!, y: c.y + 30 * dy! };
-        g.moveTo(c.x, c.y);
-        g.lineTo(tip.x, tip.y);
-        for (const k of [1, -1]) {
-          g.moveTo(tip.x, tip.y);
-          g.lineTo(tip.x - 9 * dx! - 5 * k * dy!, tip.y - 9 * dy! + 5 * k * dx!);
-        }
-      }
+      for (const s of got.signs) if (s.dir !== null) arrow(s.at, s.dir);
       g.stroke();
       // 보이지 않는 문과 선은 붉게, 다 보이는 것은 초록으로
       const ok = dark ? '#57d38c' : '#11703a';
@@ -794,5 +807,6 @@ const HOW = [
   '카메라에 보이는 데는 벽과 기둥이 바닥부터 천장까지 막는 것으로 봅니다. 문은 닫힌 것으로, 창 너머는 보이지 않는 것으로 봅니다. 벽에 걸친 카메라는 방 안쪽의 벽 앞에서 봅니다. 가구와 사람이 가리는 것, 얼굴이나 글을 알아볼 수 있는지는 말하지 않습니다.',
   '더할 자리는 빠진 데를 가장 넓게 덮는 자리를 하나씩 고르고, 하나를 빼고 나머지를 옮겨도 다 덮이면 줄인 것입니다. 고른 뒤 처음부터 다시 재어 빠진 데가 없을 때만 모두 덮였다고 합니다. 적어도 드는 수는 하나로 함께 덮을 수 없는 점들의 수와, 넓이로 나눈 수 가운데 큰 것입니다. 그보다 많이 찾았어도 더 줄일 수 있는지는 모릅니다.',
   '벽에 붙이면 그림이 벽이나 기둥의 면에 닿게 놓고, 문과 창과 트인 데의 앞은 비웁니다. 방의 가운데 줄은 마주 본 두 벽에서 같은 거리인 줄입니다. 다른 기구와 가구와 겹치는지는 보지 않습니다.',
+  '카메라의 더할 자리는 벽과 기둥의 면과 구석에 그림이 닿게 놓고, 보는 쪽은 벽에 직각인 쪽(구석이면 두 벽의 가운데)에서 15°마다 봅니다. 바로 밑의 못 보는 데와 기둥의 그늘까지 다시 재며, 하나를 더해도 0.01 m²가 줄지 않는 데는 더하지 않고 남은 것으로 말합니다.',
   '높이와 내려다보는 각에서 셈하면 화면의 네 변이 보려는 높이에 닿는 사다리꼴 안만 보이는 것으로 봅니다. 이때 가장 먼 거리는 카메라에서 곧게 잰 것입니다. 렌즈가 둥글게 휘는 것은 보지 않습니다.',
 ];

@@ -779,7 +779,7 @@ class Solver {
 
 const areaOfRing = (r: readonly Vec2[]): number => r.reduce((n, p, i) => n + cross(p, r[(i + 1) % r.length]!), 0) / 2;
 /** 고리들(홀짝) 안의 고른 점들 */
-function latticeIn(loops: readonly (readonly Vec2[])[], step: number): Vec2[] {
+export function latticeIn(loops: readonly (readonly Vec2[])[], step: number): Vec2[] {
   const [x0, y0, x1, y1] = loops[0]!.reduce((b, p) => [Math.min(b[0]!, p.x), Math.min(b[1]!, p.y), Math.max(b[2]!, p.x), Math.max(b[3]!, p.y)], [Infinity, Infinity, -Infinity, -Infinity]) as [number, number, number, number];
   const [n, m] = [Math.max(1, Math.round((x1 - x0) / step)), Math.max(1, Math.round((y1 - y0) / step))];
   return Array.from({ length: n * m }, (_, i) => ({ x: x0 + ((x1 - x0) * ((i % n) + 0.5)) / n, y: y0 + ((y1 - y0) * (Math.floor(i / n) + 0.5)) / m })).filter((p) => loops.reduce((on, l) => (inRing(l, p) ? !on : on), false));

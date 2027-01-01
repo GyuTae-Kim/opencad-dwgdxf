@@ -287,7 +287,7 @@ export class Seats {
   }
 }
 /** 벽에서 방 쪽을 보는 단위 벡터. 벽의 한 데에 기둥이 붙어 있을 수 있어 여러 데에서 본다 */
-function facing(a: Vec2, b: Vec2, open: (p: Vec2) => boolean): Vec2 | undefined {
+export function facing(a: Vec2, b: Vec2, open: (p: Vec2) => boolean): Vec2 | undefined {
   const u = unit(sub(b, a));
   return [0.5, 0.25, 0.75, 0.1, 0.9].flatMap((t) => [1, -1].map((k) => ({ t, v: { x: -u.y * k, y: u.x * k } }))).find(({ t, v }) => open({ x: a.x + (b.x - a.x) * t + v.x, y: a.y + (b.y - a.y) * t + v.y }))?.v;
 }

@@ -33,7 +33,7 @@ export const RUN_STYLE = `
 .rq-panel .dim{color:var(--text-dim)}
 .rq-panel .bad{color:var(--danger)}
 .rq-said summary{min-height:26px;align-content:center;color:var(--text-dim);cursor:pointer}
-.rq-said button{min-width:28px;min-height:26px;margin:0 2px 2px 0;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;cursor:pointer}
+.rq-said button,.rq-box p button{min-width:28px;min-height:26px;margin:0 2px 2px 0;padding:0 6px;border:1px solid var(--border-soft);border-radius:4px;background:var(--bg-input);color:var(--text);font:inherit;cursor:pointer}
 .rq-box{padding:0 10px;border-bottom:1px solid var(--border)}
 .rq-box summary{min-height:30px;align-content:center;font-weight:600;cursor:pointer}
 .rq-box[open]{padding-bottom:8px}
@@ -53,7 +53,7 @@ export const RUN_STYLE = `
 .rq-scroll table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 .rq-scroll :is(td,th){padding:3px 6px;border-bottom:1px solid var(--border);text-align:end}
 .rq-scroll :is(td,th):first-child{text-align:start}
-.rq-scroll td:first-child button{min-height:26px;padding:0 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.rq-scroll td:first-child button{min-width:28px;min-height:26px;padding:0 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
 .rq-scroll td .rq-said button{min-width:28px;padding:0 6px;border:1px solid var(--border-soft);background:var(--bg-input);text-align:center}
 .rq-scroll td .rq-said{padding:2px 0;border:0}
 .rq-scroll tr.on{background:var(--bg-hover)}
@@ -63,7 +63,7 @@ export const RUN_STYLE = `
 .rq-panel button:not(.btn):hover{background:var(--bg-hover)}
 .rq-panel :is(button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 @media (pointer:coarse){.rq-head button,.rq-line .off,.rq-said summary{min-height:26px;align-content:center;color:var(--text-dim);cursor:pointer}
-.rq-said button{min-width:40px;min-height:40px}.rq-line,.rq-line label,.rq-box summary,.rq-scroll td:first-child button{min-height:40px}.rq-panel :is(select,input:not([type=checkbox])){min-height:36px;font-size:16px}.rq-acts button,.rq-row .btn{min-height:40px}}
+.rq-said button,.rq-box p button{min-width:40px;min-height:40px}.rq-line,.rq-line label,.rq-box summary,.rq-scroll td:first-child button{min-height:40px}.rq-panel :is(select,input:not([type=checkbox])){min-height:36px;font-size:16px}.rq-acts button,.rq-row .btn{min-height:40px}}
 @media (max-width:599.98px){.rq-panel{top:6px;left:8px;right:8px;width:auto;max-height:52%}}
 @media (max-height:479.98px) and (min-width:600px){.rq-panel{top:4px;right:4px;width:340px;max-height:calc(100% - 8px)}}
 @media (max-width:599.98px),(max-height:479.98px){.rq-panel.asking :is(.rq-acts,.rq-main>:not(.rq-said)){display:none}}
