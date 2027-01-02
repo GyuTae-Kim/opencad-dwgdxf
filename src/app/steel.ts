@@ -20,6 +20,7 @@ import { type Own, STEEL_APP, type Slope, type SteelCfg, cfgOf, readTableMark, t
 import { type Bad, type Bow, type Member, type Sign, type SteelRead, type Stroke, middleOf, readSteel, spotOf } from '../edit/steel/plan';
 import { type Given, type Section, areaOf, isShort, kgOf, offBy, readSection, skinOf, wideOf } from '../edit/steel/section';
 import { shapesIn } from '../edit/steel/shapes';
+import { BARS, type Piece, type Stocked, stockOf } from '../edit/steel/stock';
 import { type Entry, type Mark, type Schedule, isName, isPostName, isSteelName, nameKey, readMark, readSchedules } from '../edit/steel/words';
 import { isEditableTable } from '../edit/table/entity';
 import type { App, CommandContext } from './app';
@@ -362,6 +363,42 @@ export class SteelQty {
     }
     return [...by.values()].sort((a, b) => nameOrder(a.section.key, b.section.key));
   }
+  /** 규격마다 시킬 길이의 토막들. 길이를 모르는 기둥은 빠진다 */
+  private pieces(): { section: Section; list: Piece[]; dark: boolean }[] {
+    const by = new Map<string, { section: Section; list: Piece[]; dark: boolean }>();
+    for (const r of this.rows) {
+      if (!r.spec) continue;
+      const { section, n } = r.spec;
+      let x = by.get(section.key);
+      if (!x) by.set(section.key, (x = { section, list: [], dark: false }));
+      if (r.post && this.cfg.tall === null) x.dark = true;
+      else for (const i of r.list) ((long) => x.list.push(...Array.from({ length: n * this.cfg.times }, () => ({ name: r.name, long }))))(r.post ? this.cfg.tall! : this.trueOf(this.read.members[i]!, r.name).long);
+    }
+    return [...by.values()].sort((a, b) => nameOrder(a.section.key, b.section.key));
+  }
+  private readonly cuts = new Map<string, Stocked>();
+  private cut(key: string, list: readonly Piece[], bar: number): Stocked {
+    const { saw, trim, splice } = this.cfg.stock;
+    const k = JSON.stringify([key, bar, saw, trim, splice, list.map((p) => [p.name, p.long])]);
+    let got = this.cuts.get(k);
+    if (!got) {
+      if (this.cuts.size > 400) this.cuts.clear();
+      this.cuts.set(k, (got = stockOf(list, bar, saw!, trim!, splice)));
+    }
+    return got;
+  }
+  /** 규격마다 정척에서 자른 것(832차). 톱날의 폭과 못 쓰는 끝을 넣기 전에는 셈하지 않고, 시킬 길이를 고르지 않은 규격은 got이 null이다 */
+  stocks(): { section: Section; got: Stocked | null; dark: boolean }[] {
+    const { stock } = this.cfg;
+    if (stock.saw === null || stock.trim === null) return [];
+    return this.pieces().map(({ section, list, dark }) => ((bar) => ({ section, dark, got: bar === null ? null : this.cut(section.key, list, bar) }))(stock.each[section.key] ?? stock.bar));
+  }
+  /** 그 규격을 시킬 길이마다 잘라 본 것: 어느 길이가 덜 남는지 */
+  compare(key: string): Stocked[] {
+    const { saw, trim } = this.cfg.stock;
+    const own = this.pieces().find((x) => x.section.key === key);
+    return !own || saw === null || trim === null ? [] : BARS.map((bar) => this.cut(key, own.list, bar));
+  }
   /** 부호 없는 부재의 길이의 합(m) */
   bareLong = (): number => round(this.bare.reduce((n, i) => n + this.read.members[i]!.long, 0) / 1000, 1000);
 
@@ -431,6 +468,7 @@ export class SteelQty {
       wide([word('합계'), '', String(t.n), '', '', '', ge(t.least || t.short) + kg(t.kg), ...skin(t.skin, t.least || t.bald)]),
       ...(cfg.extra ? [wide([`${word('이음 \u00b7 볼트 \u00b7 거싯의 몫')} ${cfg.extra} %`, '', '', '', '', '', ge(t.least || t.short) + kg(t.all)])] : []),
       ...(by.length > 1 || by.length !== rows.length ? [wide(['규격', '', '개수', '', '길이의 합(m)', '', '무게(kg)'].map((x) => (x ? word(x) : ''))), ...by.map((s) => wide([s.section.key, '', String(s.n), '', m(s.run), '', ge(s.short && s.kg !== null) + kg(s.kg), ...skin(s.skin)]))] : []),
+      ...((l) => (l.length ? [wide(['정척에서 자르기', '시킬 길이(mm)', '가락의 수', '', '산 길이(m)', '', '산 무게(kg)'].map((x) => (x ? word(x) : ''))), ...l.map((x) => wide([x.section.key, String(x.got!.bar), ge(x.got!.over.length > 0 || x.dark) + String(x.got!.n), '', fixed((x.got!.n * x.got!.bar) / 1000, 3), '', ((u) => (u === null ? '?' : ge(x.got!.over.length > 0 || x.dark) + fixed((round(u, 1000) * x.got!.n * x.got!.bar) / 1000, 1)))(kgOf(x.section, cfg.given[x.section.key] ?? {}))]))] : []))(this.stocks().filter((x) => x.got?.n || x.got?.over.length)),
       ...left.map((x) => wide([x])),
     ];
   }
@@ -449,6 +487,10 @@ export class SteelQty {
         ...this.bare.map((i, n) => pad([word('부호 없음'), '', String(n + 1), fixed(members[i]!.long / 1000, 3), '', members[i]!.ends.map((e) => word(ENDS[e])).join(' \u00b7 '), word('세지 않음')])),
         ...this.blank.map((i, n) => pad([word('부호 없음'), '', String(n + 1), '', '', '', `${word('기둥')} \u00b7 ${word('세지 않음')} (${fixed(posts[i]!.c.x, 0)}, ${fixed(posts[i]!.c.y, 0)})`])),
         ...this.faults.map((f) => pad([f.name, f.was, '', '', '', '', word(WHY[f.why])])),
+        ...((l) => (l.length ? [pad([]), pad(['규격', '시킬 길이(mm)', '가락의 수', '남는 토막(mm)', '', '자르는 차례', '비고'].map((x) => (x ? word(x) : ''))), ...l.flatMap(({ section, got }) => [
+          ...got!.cuts.map((c) => pad([section.key, String(got!.bar), String(c.n), fixed(c.left, 1), '', c.list.map((p) => pieceText(p, section.key)).join(' + '), ''])),
+          ...got!.over.map((p) => pad([section.key, String(got!.bar), '', '', '', pieceText(p, section.key), word(OVER)])),
+        ])] : []))(this.stocks().filter((x) => x.got)),
       ],
     };
   }
@@ -503,7 +545,10 @@ export const WHY: Record<Why, string> = {
 export const ENDS: Record<Member['ends'][number], string> = { post: '기둥', beam: '부재', free: '받치는 것 없음' };
 export const SHORT = '이름의 치수에는 모서리의 둥근 데가 없어, \u2265로 적은 무게는 표준의 무게보다 몇 % 적습니다.';
 export const FLAT = '높이 차나 물매를 넣지 않은 부재는 평면의 길이입니다.';
-const WORDS = ['철골 물량표', '부호', '규격', '개수', '평면의 길이(m)', '참길이(m)', '1 m의 무게(kg)', '무게(kg)', ...Object.values(SKINS), '합계', '이음 \u00b7 볼트 \u00b7 거싯의 몫', '길이의 합(m)', '부호가 없어 세지 않은 부재', '부호가 없어 세지 않은 기둥', '세지 않은 부호', SHORT, FLAT];
+/** 토막의 글: 부호와 길이(mm). 부호가 따로 없이 규격만 적은 부재는 길이만 */
+export const pieceText = (p: Piece, key: string): string => (p.name === key ? '' : `${p.name} `) + fixed(p.long, 0);
+export const OVER = '정척보다 길어 자를 수 없음';
+const WORDS = ['정척에서 자르기', '시킬 길이(mm)', '가락의 수', '산 길이(m)', '산 무게(kg)', '철골 물량표', '부호', '규격', '개수', '평면의 길이(m)', '참길이(m)', '1 m의 무게(kg)', '무게(kg)', ...Object.values(SKINS), '합계', '이음 \u00b7 볼트 \u00b7 거싯의 몫', '길이의 합(m)', '부호가 없어 세지 않은 부재', '부호가 없어 세지 않은 기둥', '세지 않은 부호', SHORT, FLAT];
 /** 도면의 철골 일람표들. 모형에 없으면 배치에서 */
 export function schedulesIn(doc: CadDocument): Schedule {
   for (const [space, b] of [...doc.blocks].sort(([a], [z]) => +(z === MODEL_SPACE) - +(a === MODEL_SPACE))) {

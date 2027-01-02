@@ -21,7 +21,7 @@ import { unlockedOnly } from './layers';
 import { type Fault, type Group, type Own, type Rebar, firstValues, rebarOf } from './rebar';
 import { type Kept, type Planned, RebarDraw } from './rebar-draw';
 import { barBox, putBars } from './rebarset-ui';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -123,6 +123,7 @@ class RebarPanel {
     }
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.rebar = (q) => this.paint(q);
     this.render();

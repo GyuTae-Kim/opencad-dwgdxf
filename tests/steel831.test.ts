@@ -7,6 +7,7 @@ import { packLw } from '../src/core/lwpoly';
 import { type SteelCfg, cfgOf } from '../src/edit/steel/mark';
 import { areaOf, isShort, kgOf, offBy, readSection, skinOf } from '../src/edit/steel/section';
 import { isName, readMark } from '../src/edit/steel/words';
+import { stockOf } from '../src/edit/steel/stock';
 import { TextEngine } from '../src/text/layout';
 import { PlanDoc, ctx, planApp } from './plansheet';
 
@@ -210,4 +211,40 @@ it('표를 넣고, 평면을 고치면 옛것이라고 하고, 맞추고, 명령
   expect([(await lateThings(app, st)).length, q.rows[0]!.run, q.read.members[0]!.ends]).toEqual([0, 5, ['post', 'free']]);
   st.session.undo();
   expect([(await lateThings(app, st)).length, st.doc.blocks.get('*MODEL_SPACE')!.entities.length]).toEqual([1, n + 1]);
+});
+
+describe('정척에서 자르기(832차)', () => {
+  const cut = (list: number[], bar: number, saw = 0, trim = 0, splice = false): unknown[] => ((g) => [g.n, g.sure, g.cuts.map((c) => [c.n, c.list.map((p) => p.long).join('+'), c.left]), g.over.map((p) => p.long), g.joints])(stockOf(list.map((long) => ({ name: 'B', long })), bar, saw, trim, splice));
+  it('톱날의 폭과 못 쓰는 끝을 빼고 들어가는 만큼 자르고, 더 적을 수 없을 때만 그렇다고 한다', () => {
+    // 3 m 넷은 12 m에 꼭 들지만 톱날이 3 mm면 셋만 든다
+    expect([cut([3000, 3000, 3000, 3000], 12_000), cut([3000, 3000, 3000, 3000], 12_000, 3)]).toEqual([[1, true, [[1, '3000+3000+3000+3000', 0]], [], 0], [2, true, [[1, '3000+3000+3000', 2991], [1, '3000', 8997]], [], 0]]);
+    // 긴 것부터 꼭 맞게 넣은 어림은 세 가락이고, 뒤지면 두 가락이다: 5 + 3 + 2와 4 + 3 + 3
+    expect((cut([5000, 4000, 3000, 3000, 3000, 2000], 10_000) as [number, boolean]).slice(0, 2)).toEqual([2, true]);
+    expect(cut([5950.2], 6000, 0, 50)).toEqual([0, true, [], [5951], 0]);
+  });
+  it('토막이 많아 더 적게 드는지 끝까지 뒤지지 못하면 모른다고 한다. 자르는 법은 그래도 맞다', () => {
+    const list = Array.from({ length: 90 }, (_, i) => 1900 + ((i * 7919) % 3989));
+    const g = stockOf(list.map((long) => ({ name: 'B', long })), 12_000, 3, 0, false);
+    const bars = g.cuts.flatMap((c) => Array.from({ length: c.n }, () => c.list.map((p) => p.long)));
+    expect([g.sure, bars.flat().sort((a, b) => a - b), bars.filter((l) => l.reduce((n, x) => n + x, 3 * (l.length - 1)) > 12_000)]).toEqual([false, [...list].sort((a, b) => a - b), []]);
+  });
+  it('정척보다 긴 것은 따로 말하고, 이어 쓰기를 켤 때만 나눈다', () => {
+    expect([cut([14_500, 2000], 6000, 3), cut([14_500, 2000], 6000, 3, 0, true)]).toEqual([[1, true, [[1, '2000', 3997]], [14_500], 0], [3, true, [[2, '6000', 0], [1, '2500+2000', 1494]], [], 2]]);
+  });
+  it('규격마다 시킬 길이로 세고, 짝과 같은 층의 수와 기운 부재의 참길이를 넣고, 표와 CSV에 적는다', () => {
+    const d = new Steel().table();
+    d.line(0, 0, 4000, 0);
+    d.line(0, 3000, 6000, 3000);
+    d.say('BR1', 2000, 200).say('SB1', 3000, 3200);
+    const q = d.open({ times: 2 });
+    q.slope('BR1', { rise: 3000 });
+    expect(q.stocks()).toEqual([]);
+    q.set({ stock: cfgOf({ stock: { bar: 12_000, each: { 'L-75×75×9': 10_000, x: 7000 }, saw: 0, trim: 0 } }).stock });
+    // 2L × 두 층 = 5 m 넷 → 10 m 두 가락. 6 m 둘 → 12 m 한 가락
+    expect(q.stocks().map((x) => [x.section.key, x.got!.bar, x.got!.n, x.got!.sure])).toEqual([['H-200×100×5.5×8', 12_000, 1, true], ['L-75×75×9', 10_000, 2, true]]);
+    expect(q.compare('L-75×75×9').map((s) => s.n)).toEqual([4, 4, 4, 2, 2]);
+    const sheet = q.sheet((w) => w);
+    expect(sheet.slice(sheet.findIndex((r) => r[0] === '정척에서 자르기')).slice(0, 3).map((r) => r.filter(Boolean))).toEqual([['정척에서 자르기', '시킬 길이(mm)', '가락의 수', '산 길이(m)', '산 무게(kg)'], ['H-200×100×5.5×8', '12000', '1', '12.000', '246.0'], ['L-75×75×9', '10000', '2', '20.000', '199.2']]);
+    expect(q.csv((w) => w).rows.filter((r) => r[5]?.includes(' + ')).map((r) => r.slice(0, 6))).toEqual([['H-200×100×5.5×8', '12000', '1', '0.0', '', 'SB1 6000 + SB1 6000'], ['L-75×75×9', '10000', '2', '0.0', '', 'BR1 5000 + BR1 5000']]);
+  });
 });

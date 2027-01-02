@@ -63,6 +63,13 @@ type Bit = [number, number];
 const within = (l: readonly Bit[], a: number, b: number): Bit[] => l.flatMap(([p, q]): Bit[] => ((x, y) => (y - x > EPS ? [[x, y]] : []))(Math.max(a, p), Math.min(b, q)));
 const total = (l: readonly Bit[]): number => l.reduce((n, [a, b]) => n + b - a, 0);
 
+/** 그 자리에서 뺄 높이 */
+const highIn = (H: number, door: number | null, window: number | null) => ({ kind, told }: Hole): number => (kind === 'unsure' ? H : Math.min(H, told?.h ?? (kind === 'window' ? window : door) ?? 0));
+/** 토막의 온 넓이와, 거기서 뺀 문과 창마다의 넓이(mm²). 토막에 든 만큼만 뺀다 */
+const bitsOf = (s: Span, H: number, highOf: (h: Hole) => number): { v: number; less: { hole: Hole; v: number }[] } => ({ v: s.long * H, less: s.holes.map((hole) => ({ hole, v: total(within(s.runs, hole.u0, hole.u1)) * highOf(hole) })) });
+/** 구역마다 나눌 때(832차): 토막마다의 넓이와 뺀 것. 높이를 모르면 1 mm로 본 길이의 몫 */
+export const wallBits = (s: Span, { tall, door, window }: Highs): ReturnType<typeof bitsOf> => bitsOf(s, tall ?? 1, highIn(tall ?? 1, door, window));
+
 export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, m: Make): Amount {
   const holes = spans.flatMap((s) => s.holes);
   const count = (...k: string[]): number => holes.filter((h) => k.includes(h.kind)).length;
@@ -70,11 +77,9 @@ export function amountOf(spans: readonly Span[], { tall, door, window }: Highs, 
   out.lack = [...(tall === null ? ['tall' as const] : []), ...(door === null && holes.some((h) => !h.told && (h.kind === 'door' || h.kind === 'open')) ? ['door' as const] : []), ...(window === null && holes.some((h) => !h.told && h.kind === 'window') ? ['window' as const] : [])];
   const ready = !out.lack.length;
   const H = tall ?? 0;
-  /** 그 자리에서 뺄 높이 */
-  const highOf = ({ kind, told }: Hole): number => (kind === 'unsure' ? H : Math.min(H, told?.h ?? (kind === 'window' ? window : door) ?? 0));
+  const highOf = highIn(H, door, window);
   if (ready) {
-    // 토막에 든 만큼만 뺀다
-    const net = (s: Span): number => s.long * H - s.holes.reduce((n, h) => n + total(within(s.runs, h.u0, h.u1)) * highOf(h), 0);
+    const net = (s: Span): number => ((b) => b.v - b.less.reduce((n, l) => n + l.v, 0))(bitsOf(s, H, highOf));
     out.area = spans.reduce((n, s) => n + net(s), 0) / 1e6;
     out.volume = spans.reduce((n, s) => n + net(s) * s.look.t, 0) / 1e9;
   }

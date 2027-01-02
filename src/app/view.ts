@@ -122,7 +122,7 @@ export interface OverlayState {
   coats: ((q: QuickPaint) => void) | null;
   /** 천장 나누기(830차 — ceil-ui.ts) */
   ceils: ((q: QuickPaint) => void) | null;
-  /** 물량 내역서(818차 — bill-ui.ts): 그리지 않고 판을 도면에 맞춘다 */
+  /** 물량 내역서(818차 — bill-ui.ts): 나눈 구역(832차)과, 판을 도면에 맞추는 일 */
   bill: ((q: QuickPaint) => void) | null;
   /** 계단(811차 — stairs-ui.ts) */
   stairs: ((q: QuickPaint) => void) | null;
@@ -1664,7 +1664,7 @@ export class CadView {
     // 스냅 표지(AUTOSNAP 표식기, 크기는 OPTIONS의 AutoSnap 표식기 크기)
     if (o.snap && showSnapMarker(this.prefs.autosnap)) drawSnap(g, W(o.snap.p.x, o.snap.p.y), o.snap.kind, snapMarkerRadius(this.prefs.markerSize), !!o.snap.deferred);
     // 판들이 남긴 그림. 뒤의 것이 위에 놓인다
-    const drawn = [o.ground, o.rooms, o.plan, o.points, o.runs, o.symbols, o.parking, o.stairs, o.sewer, o.rebar, o.frame, o.steel, o.walls, o.slabs, o.roofs, o.paves, o.coats, o.elevs, o.tiles, o.ceils, o.circuits, o.lights, o.covers, o.changes, o.quick];
+    const drawn = [o.ground, o.rooms, o.plan, o.points, o.runs, o.symbols, o.parking, o.stairs, o.sewer, o.rebar, o.frame, o.steel, o.walls, o.slabs, o.roofs, o.paves, o.coats, o.elevs, o.tiles, o.ceils, o.circuits, o.lights, o.covers, o.bill, o.changes, o.quick];
     if (drawn.some(Boolean)) {
       const ar = this.area();
       const over = covers();

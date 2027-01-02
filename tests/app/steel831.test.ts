@@ -86,6 +86,15 @@ it('세지 않은 것을 말하고 · 이름과 규격과 높이 차를 넣고 �
   expect(rows()[1]).toBe('SG1H-400×200×8×13 | 1 | 6.00 | ≥\u00a0385.8 | 6.00');
   button('넣은 표 맞추기').click();
   await vi.waitFor(() => expect(status()).toBe('넣은 표를 지금 값에 맞췄습니다.'), { timeout: 10_000 });
+  // 정척에서 자르기(832차): 톱날의 폭과 못 쓰는 끝과 시킬 길이를 모두 넣은 뒤에 센다
+  type('톱날의 폭(mm)', '3');
+  type('한 가락에서 못 쓰는 끝(mm)', '50');
+  expect(panel().querySelector('[data-box=stock]')!.textContent).toContain('시킬 길이를 고르십시오.');
+  type('시킬 길이', '6000');
+  // 기둥 4 m 둘은 저마다 한 가락, 8.49 m와 6 m는 6 m 가락(5,950)에 들지 않는다
+  expect([...panel().querySelectorAll('[data-box=stock] p')].map((p) => p.textContent!).filter((t) => /\d가락|정척보다/.test(t))).toEqual(['6 m ≥ 0가락', '정척보다 길어 넣지 못한 부재: RB1 8486', '6 m 2가락 · 버리는 몫 33.3 % · 이보다 적은 가락으로는 자를 수 없음', '6 m ≥ 0가락', '정척보다 길어 넣지 못한 부재: SG1 6000']);
+  type('H-400×200×8×13의 시킬 길이', '12000');
+  expect(panel().querySelector('[data-box="stock H-400×200×8×13"]')!.textContent).toContain('1 × (SG1 6000) — 남는 토막 5947 mm');
   const saved = vi.spyOn(files, 'download').mockImplementation(() => {});
   button('CSV로 저장').click();
   expect(saved.mock.calls[0]![1]).toMatch(/_철골물량\.csv$/);

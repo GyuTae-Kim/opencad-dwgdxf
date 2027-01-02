@@ -12,13 +12,14 @@ import { fixed } from '../edit/points/frame';
 import { pitchOf } from '../edit/roof/words';
 import { LIMITS, type Slope, type SteelCfg } from '../edit/steel/mark';
 import { spotOf } from '../edit/steel/plan';
+import { BARS, type Stocked } from '../edit/steel/stock';
 import { writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { RUN_STYLE } from './runqty-ui';
-import { ENDS, FLAT, type Member, SHORT, type SteelQty, type SteelRow, WHY, type Why, sectionText, steelOf } from './steel';
+import { RUN_STYLE, onTop } from './runqty-ui';
+import { ENDS, FLAT, type Member, SHORT, pieceText, type SteelQty, type SteelRow, WHY, type Why, sectionText, steelOf } from './steel';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -101,6 +102,7 @@ class SteelPanel {
     if (this.set !== set) [this.sel, this.at, this.all, this.old] = ['', null, false, false];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.steel = (q) => this.paint(q);
     this.render();
@@ -345,7 +347,40 @@ class SteelPanel {
         this.field('이음 \u00b7 볼트 \u00b7 거싯의 몫(%)', this.number(cfg.extra, LIMITS.extra, (extra) => this.to({ extra }))),
         this.field('칠하거나 덮는 면', this.select([['', '셈하지 않음'], ['all', '겉을 모두'], ['top', '겉에서 윗면을 뺌'], ['wrap', '네모로 두름'], ['wrapTop', '네모로 두르고 윗면을 뺌']], cfg.skin ?? '', (v) => this.to({ skin: (v || null) as SteelCfg['skin'] }))),
         h('p', { class: 'dim' }, '윗면은 바닥판에 닿는 면입니다. 칠이나 내화피복의 두께와 어느 면에 해야 하는지는 말하지 않습니다.')),
+      ...(set.rows.some((r) => r.spec) ? [box('stock', false, '정척에서 자르기', ...this.stock(set))] : []),
     );
+  }
+  /** 정척에서 자르는 가락 수와 차례 */
+  private stock(set: SteelQty): HTMLElement[] {
+    const { stock } = set.cfg;
+    const put = (to: Partial<SteelCfg['stock']>): void => this.to({ stock: { ...stock, ...to } });
+    const bars = (none: string): [string, string, boolean?][] => [['', none], ...BARS.map((b): [string, string, boolean] => [String(b), `${b / 1000} m`, true])];
+    const list = set.stocks();
+    const waste = (s: Stocked): string => fixed(100 * (1 - s.used / (s.n * s.bar || 1)), 1);
+    const line = (x: (typeof list)[number]): HTMLElement[] => {
+      const { key } = x.section;
+      const g = x.got;
+      const pick = this.select(bars('함께 쓰는 길이'), String(stock.each[key] ?? ''), (v) => put({ each: Object.fromEntries([...Object.entries(stock.each).filter(([k]) => k !== key), ...(v ? [[key, Number(v)] as const] : [])]) }));
+      pick.setAttribute('aria-label', uiFill('{0}의 시킬 길이', key));
+      const many = (s: Stocked): string => `${s.over.length ? '\u2265 ' : ''}${s.n}`;
+      return [
+        h('label', { class: 'rq-field' }, own(key), pick),
+        ...(g ? [h('p', {}, own([uiFill('{0} m {1}가락', String(g.bar / 1000), (x.dark || g.over.length ? '\u2265 ' : '') + String(g.n)), ...(g.n ? [uiFill('버리는 몫 {0} %', waste(g))] : []), ...(g.n ? [uiText(g.sure ? '이보다 적은 가락으로는 자를 수 없음' : '더 적은 가락으로 자를 수 있을지 모름')] : []), ...(g.joints ? [uiFill('이어 쓴 부재 {0} · 이음 {1}', String(g.joined), String(g.joints))] : [])].join(' \u00b7 ')))] : [h('p', { class: 'dim' }, '시킬 길이를 고르십시오.')]),
+        ...(g?.over.length ? [h('p', { class: 'bad' }, own(`${uiText('정척보다 길어 넣지 못한 부재')}: ${g.over.map((p) => pieceText(p, key)).join(', ')}`))] : []),
+        ...(x.dark ? [h('p', { class: 'bad' }, own(uiText('기둥의 길이를 넣지 않아 이 규격의 기둥은 들지 않았습니다.')))] : []),
+        h('details', { 'data-box': `stock ${key}`, ...([...this.forms.querySelectorAll<HTMLDetailsElement>('details[open]')].some((d) => d.dataset.box === `stock ${key}`) ? { open: true } : {}) }, h('summary', { translate: 'no' }, `${key} \u00b7 ${uiText('자르는 차례')}`),
+          ...(g?.cuts.length ? [h('ul', { translate: 'no' }, ...g.cuts.map((c) => h('li', {}, `${c.n} \u00d7 (${c.list.map((p) => pieceText(p, key)).join(' + ')}) \u2014 ${uiFill('남는 토막 {0} mm', fixed(c.left, 0))}`)))] : []),
+          h('p', {}, own(`${uiText('길이마다')}: ${set.compare(key).map((s) => `${s.bar / 1000} m ${many(s)} (${s.n ? waste(s) : '-'} %)`).join(', ')}`))),
+      ];
+    };
+    return [
+      this.field('톱날의 폭(mm)', this.number(stock.saw, LIMITS.saw, (saw) => put({ saw }))),
+      this.field('한 가락에서 못 쓰는 끝(mm)', this.number(stock.trim, LIMITS.trim, (trim) => put({ trim }))),
+      this.field('시킬 길이', this.select(bars('정하지 않음'), String(stock.bar ?? ''), (v) => put({ bar: v ? Number(v) : null }))),
+      this.check('정척보다 긴 부재는 이어 씀', stock.splice, (splice) => put({ splice })),
+      ...(stock.saw === null || stock.trim === null ? [h('p', { class: 'dim' }, '톱날의 폭과 못 쓰는 끝을 넣으면 규격마다 몇 가락이 드는지 셉니다. 없으면 0을 넣으십시오.')] : list.flatMap(line)),
+      h('p', { class: 'dim' }, '토막의 길이는 위에서 잰 참길이입니다. 심에서 심까지로 재면 실제로 자르는 길이보다 깁니다. 이음의 자리와 이음에 드는 길이는 말하지 않습니다.'),
+    ];
   }
   /** 고른 부재 하나: 이름과 기운 값 */
   private memberOf(set: SteelQty, m: Member, names: readonly string[]): HTMLElement[] {

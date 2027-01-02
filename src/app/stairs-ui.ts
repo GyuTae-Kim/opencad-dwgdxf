@@ -14,7 +14,7 @@ import type { App, CommandContext } from './app';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { nameOrder } from './nameorder';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { type Drawn, type Stairs, short, stairsOf } from './stairs';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
@@ -109,6 +109,7 @@ class StairPanel {
     // 도면에 계단이 하나만 있으면 그것을 고치려는 것이다
     if (!set.id && set.own.length === 1 && !this.fits.length) set.id = set.own[0]!.id;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.stairs = (q) => this.paint(q);
     this.render();

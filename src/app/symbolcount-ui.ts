@@ -16,7 +16,7 @@ import { errText } from './filetext';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { asSheet, manyBox, manyEngine, putMany } from './manyfiles-ui';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import type { BlockFit, Left } from './symbolblock';
 import { type Row, type Seen, type SymbolCount, blockNames, groupsOf, lettered, symbolsOf } from './symbolcount';
 import { SymbolSet } from './symbolset';
@@ -135,6 +135,7 @@ class SymbolPanel {
     set.onStep = () => (this.bar.value = set.busy ?? 0);
     manyOf(set).onChange = () => this.set === set && this.render();
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.symbols = (q) => this.paint(q);
     this.render();

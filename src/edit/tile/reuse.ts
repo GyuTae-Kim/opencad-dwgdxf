@@ -24,7 +24,7 @@ interface Free {
 }
 
 /** 폭이 cap인 줄에 담을 때 적어도 드는 줄의 수(마르텔로 · 토트의 L2). 크기마다 날의 폭을 더해 준다 */
-function lineLeast(sizes: readonly number[], cap: number): number {
+export function lineLeast(sizes: readonly number[], cap: number): number {
   const s = [...sizes].sort((a, b) => b - a);
   const sum = [0];
   for (const v of s) sum.push(sum.at(-1)! + v);

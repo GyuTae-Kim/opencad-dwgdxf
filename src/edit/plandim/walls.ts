@@ -116,6 +116,7 @@ export const SLIP = 5;
 const dist = (p: Vec2, q: Vec2): number => Math.hypot(p.x - q.x, p.y - q.y);
 const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
 const minus = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
+const unitOf = (d: Vec2): Vec2 => ((l) => ({ x: d.x / l, y: d.y / l }))(Math.hypot(d.x, d.y) || 1);
 
 /** 이름들이 말하는 문 · 창 */
 const saysIn = (() => {
@@ -472,7 +473,8 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     }
     const two = half.every((l) => l.length > 0);
     if (may.length || two) return { kind: 'door', sure: two && half.flat().some((x) => x.on), by: { own: two ? half.flatMap((l) => ((on) => (on.length ? on : l.length === 1 ? l : []))(l.filter((x) => x.on)).map((x) => x.s)) : [], may: two ? [] : may } };
-    const [told, mute] = [glass.filter((g) => g.says), glass.filter((g) => !g.says && g.u1 - g.u0 > 0.9 * w)];
+    // 겹쳐 그은 줄은 하나다(832차): 벽의 가운데를 따라 두 세대의 둘레를 저마다 그리면 트인 데를 두 줄이 지나 창처럼 보였다
+    const [told, mute] = [glass.filter((g) => g.says), glass.filter((g, i) => !g.says && g.u1 - g.u0 > 0.9 * w && !glass.slice(0, i).some((o) => !o.says && o.u1 - o.u0 > 0.9 * w && Math.abs(o.v - g.v) <= SLIP))];
     const full = covers(told, u0, u1) > 0.8 * w;
     if (!full && mute.length < 2) return null;
     if (full && told.every((g) => g.says === 'door')) return { kind: 'door', sure: true };
@@ -531,6 +533,8 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const aside: { g: Gap; e: Vec2; at: Vec2 }[] = [];
   /** 아무것도 그려지지 않은 개구부와, 그 벽 끝마다의 두 면(끝에서 벽 쪽으로) */
   const bareEnds: { g: Gap; ends: [Vec2, Vec2][][] }[] = [];
+  /** 줄마다, 다른 방향의 개구부를 모두 안 뒤에 남은 짧은 네모를 다시 보는 것(832차) */
+  const again: (() => boolean)[] = [];
   for (const c of courses) {
     /** 자리 u에 놓인 가로지른 선들이 덮은 구간: lo ~ hi 근처의 것 */
     const capsAt = (u: number, lo: number, hi: number): (readonly [number, number])[] => {
@@ -626,19 +630,33 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       if (!kind) bareEnds.push({ g, ends: facesAt(met ? [e, met] : [e]) });
       if (posts) boxed.push({ g, e: c.e, at: (met ? [e, met] : [e]).filter(post).map((x) => c.out(x.u - (x.dir * x.len) / 2, (x.lo + x.hi) / 2)), n: met ? 2 : 1, sure: !!kind && !!drawn?.sure });
     }
-    for (let more = true; more; ) {
-      more = false;
-      for (const [i, { e, met, g }] of later.entries()) {
-        if (met ? done.has(met) || (post(e) && post(met) && !held.has(e) && !held.has(met)) || [e, met].every((x) => short(x) && !held.has(x)) || g.wide : !held.has(e)) continue;
-        later.splice(i, 1);
-        if (met) done.add(met);
-        for (const x of met ? [e, met] : [e]) if (other(x)) held.add(other(x)!);
-        gaps.push(g);
-        if (!met) bareEnds.push({ g, ends: facesAt([e]) });
-        more = true;
-        break;
+    const settle = (): void => {
+      for (let more = true; more; ) {
+        more = false;
+        for (const [i, { e, met, g }] of later.entries()) {
+          if (met ? done.has(met) || (post(e) && post(met) && !held.has(e) && !held.has(met)) || [e, met].every((x) => short(x) && !held.has(x)) || g.wide : !held.has(e)) continue;
+          later.splice(i, 1);
+          if (met) done.add(met);
+          for (const x of met ? [e, met] : [e]) if (other(x)) held.add(other(x)!);
+          gaps.push(g);
+          if (!met) bareEnds.push({ g, ends: facesAt([e]) });
+          more = true;
+          break;
+        }
       }
-    }
+    };
+    settle();
+    /** 짧은 네모의 옆면에서 다른 방향의 개구부가 끝났는지: 길쭉하거나, 그 벽의 면이 네모의 끝과 한 줄이면 벽의 귀다 */
+    const onSide = (e: End): boolean => {
+      const [x0, x1] = [Math.min(e.u, e.u - e.dir * e.len), Math.max(e.u, e.u - e.dir * e.len)];
+      return gaps.some((g) => !g.wide && Math.abs(cross(unitOf(minus(g.q[0], g.p[0])), c.e)) > 0.7 && [g.p, g.q].some((side) => ((l) => l.every((p) => p.x > x0 - SLIP && p.x < x1 + SLIP && Math.min(Math.abs(p.y - e.lo), Math.abs(p.y - e.hi)) <= SLIP) && (e.len > 1.5 * (e.hi - e.lo) + 1 || l.some((p) => Math.min(Math.abs(p.x - x0), Math.abs(p.x - x1)) <= SLIP)))(side.map((p) => c.into(p)))));
+    };
+    again.push(() => {
+      const n = gaps.length;
+      for (const { e, met } of later) for (const x of met ? [e, met] : [e]) if (post(x) && onSide(x)) held.add(x);
+      settle();
+      return gaps.length > n;
+    });
   }
   // 벽 끝 없이 창의 줄로만 이은 자리: 기둥과 기둥, 벽과 기둥 사이의 창. 모든 방향의 벽 끝을 본 뒤에, 줄마다 가장 나란한 방향에서만 본다(825차: 0.2° 어긋난 다른 벽의 방향에서 먼저 보면 자리가 밀린다)
   const level = new Map<Course, { a: Vec2; b: Vec2; says: Says }[]>();
@@ -667,12 +685,16 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
       return (u > l.u + 2 * SLIP && u < r.u - 2 * SLIP) || long > t + SLIP;
     });
   };
+  /** 벽 끝에서 찾은 개구부들의 네 귀 */
+  const gapAt = near(gaps.flatMap((g) => [...g.p, ...g.q].map((p) => ({ g, p }))), (x) => x.p, 60);
   for (const [c, lines] of level) {
     const panes = new Map<string, { u0: number; u1: number; lo: number; hi: number; kind: OpeningKind; sure: boolean }>();
     for (const m of lines) {
       let [p, q] = [c.into(m.a), c.into(m.b)];
       if (p.x > q.x) [p, q] = [q, p];
       if (q.x - p.x < 3 * LEAST) continue;
+      // 호 없이 선 하나로 열어 그린 문짝의 끝이 기둥에 닿을 듯하면 벽과 기둥 사이를 막은 문처럼 보인다(832차): 제 문 자리의 귀에서 그 폭만큼 직각으로 나온 줄은 그 문의 문짝이다
+      if (m.says === 'door' && [m.a, m.b].some((end) => gapAt(end).some(({ g, p: at }) => dist(at, end) <= 60 && Math.abs(g.w - (q.x - p.x)) <= 0.1 * g.w && Math.abs(cross(unitOf(minus(g.q[0], g.p[0])), c.e)) > 0.7))) continue;
       const v = (p.y + q.y) / 2;
       const [l, r] = [jambAt(c, p.x, v), jambAt(c, q.x, v)];
       if (!l || !r || r.u - l.u > FAR || isReveal(c, m, l, r)) continue;
@@ -699,12 +721,19 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const sides = near(gaps.filter((g) => !g.wide).flatMap((g) => [g.p, g.q].flatMap(([p, q]) => [[p, q], [q, p]] as const)), ([p]) => p, 50);
   /** 끝 a에서 벽 쪽 b로 가는 면이 그 귀에 붙은 개구부의 옆면으로 시작하는지 */
   const isCorner = ([a, b]: [Vec2, Vec2]): boolean => sides(a).some(([p, q]) => ((d, u) => dist(a, p) <= SLIP && Math.hypot(d.x, d.y) < Math.hypot(u.x, u.y) - SLIP && Math.abs(cross(u, d)) <= SLIP * Math.hypot(u.x, u.y) && u.x * d.x + u.y * d.y > 0)(minus(q, a), minus(b, a)));
-  for (const { g, ends } of bareEnds) if (ends.every((faces) => faces.some(isJamb)) || (ends.length === 1 && ends[0]!.some(isCorner))) gaps.splice(gaps.indexOf(g), 1);
+  const unreal = ({ ends }: (typeof bareEnds)[number]): boolean => ends.every((faces) => faces.some(isJamb)) || (ends.length === 1 && ends[0]!.some(isCorner));
+  for (const x of bareEnds) if (unreal(x)) gaps.splice(gaps.indexOf(x.g), 1);
   for (const { g, e, at } of aside) if (boxed.some((b) => Math.abs(cross(b.e, e)) > 0.7 && b.at.some((p) => dist(p, at) < 5))) gaps.push(g);
   const boxAt = near(boxed.flatMap((b) => b.at.map((p) => ({ b, p }))), (x) => x.p, 300);
   const score = (p: Vec2, e: Vec2): number => boxAt(p).reduce((n, x) => n + (dist(x.p, p) < 5 && Math.abs(cross(x.b.e, e)) < 0.01 ? x.b.n : 0), 0);
   const drop = new Set(boxed.filter((b) => !b.sure && b.at.some((p) => boxAt(p).some((x) => dist(x.p, p) < 5 && Math.abs(cross(x.b.e, b.e)) > 0.7 && score(p, x.b.e) > score(p, b.e)))).map((b) => b.g));
   if (drop.size) for (let i = gaps.length - 1; i >= 0; i--) if (drop.has(gaps[i]!)) gaps.splice(i, 1);
+  // 구석에 남은 짧은 벽의 두 쪽이 모두 트였으면 저마다의 줄에서는 홀로 선 기둥처럼 보인다(832차): 한쪽을 건너뛰면 그 방이 바깥과 이어져 통째로 사라진다
+  for (let more = true; more; ) {
+    const n = bareEnds.length;
+    more = again.map((f) => f()).some(Boolean);
+    for (const x of bareEnds.slice(n)) if (unreal(x)) gaps.splice(gaps.indexOf(x.g), 1);
+  }
   borrowed(claims.filter((x) => gaps.includes(x.g)));
   // 한 도면층에 그린 평면: 벽의 두 줄이 이어지고 그 사이에 마구리 둘과 유리의 줄이 있다
   for (const c of courses) for (const g of glazed(c, courses)) if (!gaps.some((o) => dist(o.p[0], g.p[0]) < 60 && dist(o.q[0], g.q[0]) < 60)) gaps.push(g);

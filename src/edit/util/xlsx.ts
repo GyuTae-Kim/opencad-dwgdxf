@@ -25,20 +25,41 @@ const PACK = 'http://schemas.openxmlformats.org/package/2006';
 /** 글이거나, 자릿수가 있는 수와 그 식(818차 — 내역서). 식의 셈해 둔 값이 v다 */
 export type XCell = string | { v: string; places: number; f?: string };
 /** 첫 줄이 머리글인 표. widths = 열의 너비(글자 수), nums = 수로 적을 열과 그 소수 자릿수 */
-export async function writeXlsx(rows: readonly (readonly XCell[])[], widths: readonly number[] = [], name = 'Sheet1', nums?: { cols: ReadonlySet<number>; places: number }): Promise<Uint8Array> {
+export const writeXlsx = (rows: readonly (readonly XCell[])[], widths: readonly number[] = [], name = 'Sheet1', nums?: { cols: ReadonlySet<number>; places: number }): Promise<Uint8Array> => writeBook([{ name, rows, widths }], nums);
+
+export interface XSheet {
+  name: string;
+  rows: readonly (readonly XCell[])[];
+  widths: readonly number[];
+}
+/** 시트의 이름들을 통합 문서가 받는 꼴로: 31자까지, 쓸 수 없는 글자는 빈칸, 대소문자를 가리지 않고 겹치지 않게(832차) */
+export function sheetNames(names: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const n of names) {
+    const base = n.replace(/[\\/?*[\]:\u0000-\u001f]/g, ' ').replace(/^'+|'+$/g, ' ').trim() || 'Sheet';
+    let got = base.slice(0, 31);
+    for (let i = 2; out.some((o) => o.toUpperCase() === got.toUpperCase()); i++) got = `${base.slice(0, 31 - ` (${i})`.length)} (${i})`;
+    out.push(got);
+  }
+  return out;
+}
+/** 시트 여럿. 다른 시트의 칸을 가리키는 식은 sheetNames가 준 이름으로 적는다 */
+export async function writeBook(sheets: readonly XSheet[], nums?: { cols: ReadonlySet<number>; places: number }): Promise<Uint8Array> {
   const isNum = (t: string, r: number, c: number): boolean => r > 0 && !!nums?.cols.has(c) && /^-?\d+(?:\.\d+)?$/.test(t);
   // 식과 수의 칸: 자릿수마다 서식 하나. 세 자리마다 쉼표
-  const kinds = [...new Set(rows.flatMap((r) => r.flatMap((t) => (typeof t === 'string' ? [] : [t.places]))))].sort((a, b) => a - b);
+  const kinds = [...new Set(sheets.flatMap(({ rows }) => rows.flatMap((r) => r.flatMap((t) => (typeof t === 'string' ? [] : [t.places])))))].sort((a, b) => a - b);
   const base = nums ? 4 : 3;
   const cell = (t: XCell, r: number, c: number): string => (typeof t !== 'string' ? `<c r="${column(c)}${r + 1}" s="${base + kinds.indexOf(t.places)}">${t.f ? `<f>${esc(t.f)}</f>` : ''}<v>${t.v}</v></c>` : isNum(t, r, c) ? `<c r="${column(c)}${r + 1}" s="3"><v>${t}</v></c>` : t ? `<c r="${column(c)}${r + 1}" t="inlineStr" s="${r ? 1 : 2}"><is><t xml:space="preserve">${esc(t)}</t></is></c>` : `<c r="${column(c)}${r + 1}" s="${r ? 1 : 2}"/>`);
-  const sheet = `${HEAD}<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : ''}<sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((t, c) => cell(t, i, c)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const sheet = ({ rows, widths }: XSheet): string => `${HEAD}<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : ''}<sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((t, c) => cell(t, i, c)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const names = sheetNames(sheets.map((s) => s.name));
+  const last = sheets.length + 1;
   const files: Record<string, string> = {
-    '[Content_Types].xml': `${HEAD}<Types xmlns="${PACK}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '[Content_Types].xml': `${HEAD}<Types xmlns="${PACK}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     '_rels/.rels': `${HEAD}<Relationships xmlns="${PACK}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    'xl/workbook.xml': `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets><sheet name="${esc(name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    'xl/_rels/workbook.xml.rels': `${HEAD}<Relationships xmlns="${PACK}/relationships"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/workbook.xml': `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `${HEAD}<Relationships xmlns="${PACK}/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${last}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': `${HEAD}<styleSheet xmlns="${MAIN}">${nums || kinds.length ? `<numFmts count="${(nums ? 1 : 0) + kinds.length}">${nums ? `<numFmt numFmtId="164" formatCode="0${nums.places ? `.${'0'.repeat(nums.places)}` : ''}"/>` : ''}${kinds.map((p, i) => `<numFmt numFmtId="${165 + i}" formatCode="#,##0${p ? `.${'0'.repeat(p)}` : ''}"/>`).join('')}</numFmts>` : ''}<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${base + kinds.length}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>${nums ? '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' : ''}${kinds.map((_, i) => `<xf numFmtId="${165 + i}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`).join('')}</cellXfs></styleSheet>`,
-    'xl/worksheets/sheet1.xml': sheet,
+    ...Object.fromEntries(sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s)])),
   };
   return buildZip(Object.entries(files).map(([path, text]) => ({ name: path, data: new TextEncoder().encode(text) })));
 }

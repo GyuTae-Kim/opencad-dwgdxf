@@ -659,8 +659,8 @@ class Judge {
     const passes = new Set<number>();
     odd.forEach((x, i) => {
       if (full(x.m as { sw: number }) && x.m.k === 'a') {
-        // 기호보다 큰 동그라미가 지나간다
-        if (x.m.r > 1.2 * R) passes.add(root(i));
+        // 기호보다 큰 동그라미가 지나가거나, 가운데가 밖에 있고 기호의 반지름보다 멀리 나간 동그라미는 이웃한 기호의 것이다(832차: 가지가 겹친 나무)
+        if (x.m.r > 1.2 * R || ((out) => out > 0 && out + x.m.r > R)(-depth(hull, x.m.c))) passes.add(root(i));
         return;
       }
       // 기호를 꿰뚫고 두 끝이 모두 기호의 반지름보다 멀리 나간 선은 허공에서 끝나도 배선이다(830차): 크게 그린 기호에서는 긴 배선도 반지름의 두 배 안에서 끝난다

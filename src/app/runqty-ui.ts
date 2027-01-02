@@ -20,6 +20,10 @@ import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
 
+/** 물량의 판들은 한자리에 겹쳐 놓이고 뒤에 붙인 것이 위에 보인다: 열 때마다 맨 위로 옮긴다(832차). 내역서에서 「열기」를 누르면 연 판이 내역서 뒤에 숨었다 */
+export function onTop(el: HTMLElement): void {
+  for (let x = el.nextElementSibling; x; x = x.nextElementSibling) if (x.classList.contains('rq-panel')) return void el.parentElement!.append(el);
+}
 export const RUN_STYLE = `
 .rq-panel{position:absolute;top:40px;right:8px;z-index:5;display:flex;flex-direction:column;width:min(400px,calc(100% - 16px));max-height:calc(100% - 130px);cursor:default;border:1px solid var(--border-soft);border-radius:8px;background:var(--bg-panel);box-shadow:0 8px 24px rgba(0,0,0,.4);color:var(--text);font-size:12.5px;user-select:none;-webkit-user-select:none;overflow:hidden}
 .rq-panel[hidden],.rq-panel [hidden]{display:none!important}
@@ -158,6 +162,7 @@ class RunPanel {
     if (this.set !== set) [this.sel, this.all, this.old] = ['', false, false];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.runs = (q) => this.paint(q);
     this.render();

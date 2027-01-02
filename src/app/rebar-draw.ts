@@ -15,7 +15,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import type { LateThing } from './drawnlate';
 import { sheetWord } from './drawntext';
-import { figEntities, figSum, sameFig, textStyleOf, withApp } from './figblock';
+import { figEntities, figSum, sameFig, sameInk, textStyleOf, withApp } from './figblock';
 import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { type Group, type Own, type Rebar, firstValues, newGroup, plainOf, rebarOf, spotOf } from './rebar';
@@ -224,7 +224,7 @@ export class RebarDraw {
             const left = drop.size ? { ...g, bars: g.bars.filter((o) => !drop.has(o)) } : g;
             const list = this.entities(this.sheet(left, word), def.recordHandle);
             sum = figSum(list);
-            if (sameFig(sum, m.sum) && sameFig(sum, figSum(def.entities))) sum = m.sum;
+            if (sameFig(sum, m.sum) && sameFig(sum, figSum(def.entities)) && sameInk(list, def.entities)) sum = m.sum;
             else (edits.push({ kind: 'blockDef', key, before: def, after: { ...def, entities: list } }), sheets++);
           }
           made.set(key, sum);

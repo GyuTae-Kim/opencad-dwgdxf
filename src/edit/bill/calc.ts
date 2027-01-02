@@ -7,6 +7,8 @@
  *  - 단가의 단위가 품목과 다르면 kg과 t만 바꿔 곱한다. 나머지는 맞지 않는 단가다
  * 일의 양: 물량의 수 + 단가의 수 + 품목마다 이름이 같은 단가
  */
+import type { Piece } from '../zone/cut';
+
 export type Trade = 'earth' | 'rc' | 'steel' | 'masonry' | 'wall' | 'roof' | 'coat' | 'site' | 'finish' | 'pipe';
 /** 공종의 처음 차례와 이름 */
 export const TRADES: Record<Trade, string> = { earth: '토공사', rc: '철근콘크리트공사', steel: '철골공사', masonry: '조적공사', wall: '벽체공사', roof: '지붕공사', coat: '방수 · 단열 · 미장공사', site: '포장공사', finish: '마감공사', pipe: '배관 · 배선공사' };
@@ -35,6 +37,10 @@ export interface Take {
   miss?: number;
   /** 이미 든 할증(%) */
   had?: number;
+  /** 그 물량이 놓인 자리들: 구역마다 나눌 때만 묻는다(832차). 없으면 나눌 수 없는 물량이다 */
+  on?: () => Piece[];
+  /** 온 합에서만 뜻이 있다: 자른 조각을 다시 쓰거나 여유를 더해 올린 장수 */
+  rough?: boolean;
 }
 /** 단가표의 한 줄. p = 재료 · 노무 · 경비, one = 나누지 않은 단가. 글은 십진수 */
 export interface Price {
@@ -88,6 +94,10 @@ export function text(n: bigint, p: number, cut = false): string {
   const out = p ? `${s.slice(0, -p)}.${s.slice(-p)}` : s;
   return cut && p ? out.replace(/0+$/, '').replace(/\.$/, '') : out;
 }
+/** 할증한 수량: 물량(끝자리가 p자리인 정수)을 고른 자릿수로 한 번 끝맺은 정수 */
+export const orderOf = (sum: bigint, p: number, waste: string, places: number): bigint => ((w) => ended(sum * (100n * ten(w.p) + w.n) * ten(places), ten(p) * 100n * ten(w.p), 'near'))(dec(waste) ?? { n: 0n, p: 0 });
+/** 수량(places자리의 정수) × 단가를 고른 끝수로 끝맺은 것: 끝수의 자릿수의 정수 */
+export const cashOf = (q: bigint, price: string, o: Pick<BillOpts, 'places' | 'step' | 'tail'>): bigint => ((d, step) => ended(q * d.n * ten(step.p), ten(o.places + d.p) * step.n, o.tail) * step.n)(dec(price) ?? { n: 0n, p: 0 }, dec(o.step) ?? { n: 1n, p: 0 });
 /** 세 자리마다 쉼표 */
 export const grouped = (s: string): string => ((i) => (i < 0 ? s.replace(/\B(?=(?:\d{3})+$)/g, ',') : s.slice(0, i).replace(/\B(?=(?:\d{3})+$)/g, ',') + s.slice(i)))(s.indexOf('.'));
 
@@ -224,15 +234,13 @@ export function billOf(takes: readonly Take[], docs: number, prices: readonly Pr
     }
     const sum = known.reduce((n, v) => n + v, 0n);
     x.sum = text(sum, p, ton);
-    const w = dec(x.waste) ?? { n: 0n, p: 0 };
-    const q = ended(sum * (100n * ten(w.p) + w.n) * ten(o.places), ten(p) * 100n * ten(w.p), 'near');
+    const q = orderOf(sum, p, x.waste, o.places);
     x.qty = text(q, o.places);
     if (!price) {
       x.lack = 'lack' in got ? got.lack : 'price';
       continue;
     }
-    /** 끝수 하나가 몇인지 센 정수 */
-    const money = (s: string): bigint => ((d) => ended(q * d.n * ten(step.p), ten(o.places + d.p) * step.n, o.tail) * step.n)(dec(s) ?? { n: 0n, p: 0 });
+    const money = (s: string): bigint => cashOf(q, s, o);
     // 나누지 않은 단가가 있으면 그것만: 나눈 것과 함께 더하지 않는다. 나누어 보이지 않을 때는 합친 단가로 한 번 셈한다
     const one = o.split ? price.one : unitPrice(price);
     const cost = one !== null ? [null, null, null] : price.p.map((v) => (v === null ? null : money(v)));

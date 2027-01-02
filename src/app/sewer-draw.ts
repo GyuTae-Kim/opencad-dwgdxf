@@ -17,7 +17,7 @@ import type { App, CommandContext } from './app';
 import type { DocState } from './docstate';
 import type { LateThing } from './drawnlate';
 import { sheetWord } from './drawntext';
-import { figEntities, figSum, permilOf, sameFig, textStyleOf, withApp } from './figblock';
+import { figEntities, figSum, permilOf, sameFig, sameInk, textStyleOf, withApp } from './figblock';
 import { uiFill, uiText } from './i18n-text';
 import { unlockedOnly } from './layers';
 import { newUid } from './roomkeep';
@@ -285,7 +285,7 @@ export class SewerDraw {
         else {
           const list = this.entities(this.chart(o, line, word), def.recordHandle);
           sum = figSum(list);
-          if (sameFig(sum, n.text) && sameFig(sum, figSum(def.entities))) sum = n.text;
+          if (sameFig(sum, n.text) && sameFig(sum, figSum(def.entities)) && sameInk(list, def.entities)) sum = n.text;
           else (edits.push({ kind: 'blockDef', key, before: def, after: { ...def, entities: list } }), sheets++);
           made.set(key, sum);
         }

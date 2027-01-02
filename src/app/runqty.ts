@@ -100,6 +100,8 @@ export interface RunRow {
   lines: { pts: readonly Vec2[] }[];
   spots: Vec2[];
   on: ReadonlySet<string>;
+  /** 줄이 온 자리마다의 양: 구역마다 나눌 때 쓴다(832차) */
+  bits?: { pts?: readonly Vec2[]; at?: Vec2; v: number }[];
 }
 export interface Mark {
   name: string;
@@ -108,6 +110,7 @@ export interface Mark {
   on: string[];
 }
 
+const longOf = (pts: readonly Vec2[]): number => pts.reduce((n, p, i) => (i ? n + Math.hypot(p.x - pts[i - 1]!.x, p.y - pts[i - 1]!.y) : 0), 0);
 const ORDER: RowKind[] = ['run', 'rise', 'wire', 'fit', 'symbol'];
 /** 줄의 차례: 갈래 · 계통 · 항목 · 규격 */
 export const byKind = (names: (a: string, b: string) => number) => (a: Pick<RunRow, 'kind' | 'sys' | 'fit' | 'name' | 'size'>, b: Pick<RunRow, 'kind' | 'sys' | 'fit' | 'name' | 'size'>): number =>
@@ -296,7 +299,7 @@ export class RunQty {
     const row = (kind: RowKind, zone: string, sys: string, name: string, size: string, fit?: RunRow['fit']): RunRow => {
       const key = [kind, zone, sys, name, size, fit ? `${fit.kind}${fit.n}` : ''].join('\n');
       let r = rows.get(key);
-      if (!r) rows.set(key, (r = { key, kind, zone, sys, name, size, sum: 0, guess: 0, twin: 0, lines: [], spots: [], on: new Set(), ...(fit ? { fit } : {}) }));
+      if (!r) rows.set(key, (r = { key, kind, zone, sys, name, size, sum: 0, guess: 0, twin: 0, lines: [], spots: [], on: new Set(), bits: [], ...(fit ? { fit } : {}) }));
       return r;
     };
     const mark = (r: RunRow, on: Iterable<string>): void => {
@@ -314,7 +317,10 @@ export class RunQty {
         const add = (r: RunRow, m: number): void => {
           r.sum += m;
           if (e.how === 'guess') r.guess += m;
-          for (const pts of part.lines) r.lines.push({ pts });
+          for (const pts of part.lines) {
+            r.lines.push({ pts });
+            r.bits!.push({ pts, v: (m * longOf(pts)) / (part.lines.reduce((n, l) => n + longOf(l), 0) || 1) });
+          }
           mark(r, e.on);
         };
         add(row('run', zone, sys, '', e.size?.key ?? ''), part.len / 1000);
@@ -330,6 +336,7 @@ export class RunQty {
           const r = row('fit', zone, sysOf(f.sys, f.name), '', fitSize(f), { kind: f.kind, n: f.n });
           r.sum++;
           if (!f.sure) r.guess++;
+          r.bits!.push({ at: f.at, v: 1 });
           r.spots.push(f.at);
           mark(r, f.on);
         }
@@ -337,6 +344,7 @@ export class RunQty {
         if (cfg.off.includes(m.name) || !held(z, m.at)) continue;
         const r = row('symbol', zone, '', m.name, '');
         r.sum++;
+        r.bits!.push({ at: m.at, v: 1 });
         r.spots.push(m.at);
         mark(r, m.on);
         const tall = cfg.rise[m.name] ?? 0;
@@ -345,11 +353,13 @@ export class RunQty {
         const up = row('rise', zone, e ? sysOf(e.sys, e.size?.name ?? '') : '', '', e?.size?.key ?? '');
         up.sum += tall;
         if (e?.how === 'guess') up.guess += tall;
+        up.bits!.push({ at: m.at, v: tall });
         up.spots.push(m.at);
         mark(up, m.on);
         if (e?.size && e.size.wires > 1) {
           const w = row('wire', zone, sysOf(e.sys, e.size.name), '', e.size.key);
           w.sum += tall * e.size.wires;
+          w.bits!.push({ at: m.at, v: tall * e.size.wires });
           if (e.how === 'guess') w.guess += tall * e.size.wires;
         }
       }

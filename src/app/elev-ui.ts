@@ -15,7 +15,7 @@ import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { openingsIn } from './openread';
 import { inRing } from './plandim';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import { type QuickPaint, canvasUiFont } from './view';
@@ -111,6 +111,7 @@ class ElevPanel {
     if (this.set !== set) [this.at, this.sel] = [null, -1];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.elevs = (q) => this.paint(q);
     this.render();

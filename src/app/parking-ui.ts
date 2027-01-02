@@ -20,7 +20,7 @@ import { uiFill, uiText } from './i18n-text';
 import { type KindRow, type ParkCfg, type Parking, type Stall, type Trouble, type Way, cornersOf, parkingOf } from './parking';
 import { sliced } from './roomkeep';
 import { parkBox, putLots } from './parkset-ui';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import type { QuickPaint } from './view';
@@ -122,6 +122,7 @@ class ParkPanel {
     }
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.parking = (q) => this.paint(q);
     this.render();
