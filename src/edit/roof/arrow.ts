@@ -44,8 +44,10 @@ export function arrowsIn<T extends Stick>(sticks: readonly T[], fills: readonly 
         const t = Math.atan2(cross(u, v), dot(u, v));
         return l >= 0.03 * long && l <= 0.5 * long && Math.abs(t) > 0.17 && Math.abs(t) < 1.14 ? [{ s: e.s, q: e.q, l, t }] : [];
       });
+      /** 그 선이 촉의 끝에 닿았는지: 선의 끝이면 가까운 것까지, 곁을 지나는 선이면 3 mm 안에서만(833차: 5.9 mm 곁을 지나는 긴 선 때문에 화살표를 읽지 못했다) */
+      const touches = (x: T, c: Vec2): boolean => toSeg(c, x.a, x.b).d <= Math.min(near, 3) || Math.min(far(x.a, c), far(x.b, c)) <= near;
       /** 촉의 다른 끝이 비었는지. 두 끝을 이은 밑변은 촉의 것이다 */
-      const loose = (e: (typeof barbs)[number], o: (typeof barbs)[number]): boolean => [...segs.near(e.q, e.q)].every((x) => x === e.s || x === o.s || toSeg(e.q, x.a, x.b).d > near || ((far(x.a, e.q) <= near && far(x.b, o.q) <= near) || (far(x.b, e.q) <= near && far(x.a, o.q) <= near)));
+      const loose = (e: (typeof barbs)[number], o: (typeof barbs)[number]): boolean => [...segs.near(e.q, e.q)].every((x) => x === e.s || x === o.s || !touches(x, e.q) || ((far(x.a, e.q) <= near && far(x.b, o.q) <= near) || (far(x.b, e.q) <= near && far(x.a, o.q) <= near)));
       for (const x of barbs) for (const y of barbs) if (x.t > 0 && y.t < 0 && Math.abs(x.t + y.t) < 0.12 && Math.abs(x.l - y.l) < 0.15 * x.l && loose(x, y) && loose(y, x)) return [x.s, y.s];
       // 밑변의 가운데에 닿은 대: 밑변의 두 끝에서 간 선이 대의 줄 위의 한 점에서 만난다
       for (const { s: base, m } of mids.near(p, p)) {

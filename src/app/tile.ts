@@ -28,7 +28,7 @@ import { uiFill, uiText } from './i18n-text';
 import { inRing } from './plandim';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.tile.v1';
+export const KEY = 'opencad.tile.v1';
 type Word = (ko: string) => string;
 
 /** 타일을 나눌 수 있는 면 */

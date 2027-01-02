@@ -224,6 +224,13 @@ export class Rooms {
     return l;
   }
 
+  /** 그 도면의 방들을 다른 고르기로 다시 잰 목록(내역서의 두 판 견주기 — 833차). 판에도 이 브라우저의 기록에도 남지 않는다. seeds = 잴 자리들: 한 방에 둘이면 앞의 것이 남는다 */
+  async lent(st: DocState, like: Pick<RoomList, 'rule' | 'unit' | 'finish'>, seeds: readonly Pick<Room, 'seed' | 'box' | 'isle' | 'tall' | 'said' | 'typed' | 'name'>[]): Promise<RoomList> {
+    const l: RoomList = { ...this.list(st), ...like, space: MODEL_SPACE, rooms: seeds.map((r) => ({ ...this.blank(newUid(), r.seed, r.box), isle: r.isle, tall: r.tall, said: r.said, typed: r.typed, name: r.name })) };
+    await this.fresh(l);
+    return l;
+  }
+
   get current(): RoomList | null {
     const st = this.app.active;
     return (st && this.lists.get(st)) ?? null;

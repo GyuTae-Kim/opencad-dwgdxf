@@ -42,7 +42,7 @@ import { finishesIn } from './roomstuff-ui';
 import { openingsIn } from './openread';
 import { WallQty } from './wallqty';
 
-const KEY = 'opencad.elev.v1';
+export const KEY = 'opencad.elev.v1';
 type Word = (ko: string) => string;
 /** 전개도 사이를 띄우는 폭: 글자 높이의 배 */
 const GAP = 12;

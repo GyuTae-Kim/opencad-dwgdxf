@@ -32,6 +32,10 @@ export function fileGet(key: string, st: DocState): unknown {
   return own?.has(key) ? own.get(key) : (shelf(key).all.find(mine(st)) as Rec | undefined)?.v;
 }
 
+/** 이 창에서만, 그 도면인 척하는 것에 빌려 준다: 두 판을 한 설정으로 셀 때 도면의 것과 기록은 그대로 둔다(833차) */
+export function fileLend(key: string, st: DocState, v: unknown): void {
+  here.set(st, (here.get(st) ?? new Map<string, unknown>()).set(key, v));
+}
 /** 간직한다(null이면 지운다). 이 창에만 기억했으면 거짓 */
 export function filePut(key: string, st: DocState, v: unknown): boolean {
   const own = here.get(st) ?? new Map<string, unknown>();

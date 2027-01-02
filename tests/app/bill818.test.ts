@@ -90,7 +90,7 @@ it('모으고 · 단가를 곱하고 · 줄을 고치고 · 표를 넣고 · 옛
   expect(sheet()).toContain('|4.000|1|4.040|');
   // 앞의 내역서: 콘크리트는 그대로이고 거푸집만 다르다
   await go();
-  const file = panel().querySelector<HTMLInputElement>('input[type=file]')!;
+  const file = panel().querySelector<HTMLInputElement>('input[aria-label="앞에 저장한 내역서"]')!;
   const old = '공종,품명,규격,단위,물량,할증(%),수량,금액(원),비고\n골조,콘크리트,,m3,2,1,2.02,202000,\n골조,거푸집,합판 3회,m2,2,,2,60000,\n골조,벽돌,,장,10,,10,1000,';
   Object.defineProperty(file, 'files', { value: [Object.assign(new Blob([old]), { name: '어제.csv', text: async () => old })] });
   file.dispatchEvent(new Event('change'));

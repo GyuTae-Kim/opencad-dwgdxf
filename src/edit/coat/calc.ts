@@ -315,6 +315,8 @@ export interface Got {
   unsure: { walls: number[]; long: number };
   /** 벽마다 바른 높이(그림에 적는다) */
   highs: { edge: Edge; h: number }[];
+  /** 둘레의 토막마다의 몫: 꺾인 구석은 앞 토막의 것이다. 두 판을 견줄 때 쓴다(833차) */
+  own: ({ edge: Edge } & Pick<Got, 'wall' | 'jamb' | 'foot' | 'head' | 'inner' | 'outer'>)[];
 }
 export type RoomLack = 'h' | 'tall' | 'sill';
 type Bit = readonly [number, number];
@@ -333,9 +335,12 @@ export function coatRoom(f: Faces, tall: number | null, c: Coat, put: Put, gapOf
   const most = tall ?? Infinity;
   const common = put.wall === 'full' ? tall! : put.wall === 'high' ? Math.min(put.h!, most) : 0;
   const sill = c.sills ? (put.sill ?? 0) : 0;
-  const out: Got = { floor: put.floor ? f.floor : 0, ceil: put.ceil ? f.floor : 0, wall: 0, jamb: 0, foot: 0, inner: 0, outer: 0, head: 0, drains, dark: { holes: [], most: 0 }, unsure: { walls: [], long: 0 }, highs: [] };
+  const out: Got = { floor: put.floor ? f.floor : 0, ceil: put.ceil ? f.floor : 0, wall: 0, jamb: 0, foot: 0, inner: 0, outer: 0, head: 0, drains, dark: { holes: [], most: 0 }, unsure: { walls: [], long: 0 }, highs: [], own: [] };
   for (const { edges: list, turns } of f.loops) {
     /** 토막마다 발린 높이의 구간들 */
+    const shares = list.map((edge): Got['own'][number] => ({ edge, wall: 0, jamb: 0, foot: 0, head: 0, inner: 0, outer: 0 }));
+    out.own.push(...shares);
+    const give = (i: number, k: 'wall' | 'jamb' | 'foot' | 'head' | 'inner' | 'outer', v: number): void => void ((out[k] += v), (shares[i]![k] += v));
     const bits = list.map((e, i): Bit[] => {
       const own = e.wall >= 0 ? wallSet(e.wall) : null;
       let H = own === 'off' ? 0 : typeof own === 'number' ? Math.min(own, most) : common;
@@ -353,10 +358,10 @@ export function coatRoom(f: Faces, tall: number | null, c: Coat, put: Put, gapOf
       // 칸막이의 끝의 두 면과 네 모서리. 트인 높이를 몰라도 바르는 높이까지는 선 벽이다
       if (e.thru) {
         const top = Math.min(H, g.z1 ?? H);
-        out.wall += 2 * e.thru * top;
-        out.outer += 4 * top;
-        if (put.floor) out.foot += 2 * e.thru;
-        if (put.ceil && tall !== null && top > tall - TINY) out.head += 2 * e.thru;
+        give(i, 'wall', 2 * e.thru * top);
+        give(i, 'outer', 4 * top);
+        if (put.floor) give(i, 'foot', 2 * e.thru);
+        if (put.ceil && tall !== null && top > tall - TINY) give(i, 'head', 2 * e.thru);
       }
       if (lo === null || (lo < H && g.z1 === null)) {
         if (!out.dark.holes.includes(e.hole)) out.dark.holes.push(e.hole);
@@ -365,17 +370,17 @@ export function coatRoom(f: Faces, tall: number | null, c: Coat, put: Put, gapOf
         // 옆의 두 면과, 바른 높이 안의 윗면과 아랫면. 문이면 문간의 바닥을 바닥과 함께
         // 둘레에서 잇달아 나뉜 한 개구부의 옆면은 한 번만
         const again = list.length > 1 && list[(i + list.length - 1) % list.length]!.hole === e.hole;
-        out.jamb += c.deep * ((again ? 0 : 2 * (Math.min(H, g.z1!) - lo)) + (g.z1! <= H ? e.long : 0) + (!g.low || put.floor ? e.long : 0));
+        give(i, 'jamb', c.deep * ((again ? 0 : 2 * (Math.min(H, g.z1!) - lo)) + (g.z1! <= H ? e.long : 0) + (!g.low || put.floor ? e.long : 0)));
       }
       return sure;
     });
     list.forEach((e, i) => {
       const b = bits[i]!;
-      out.wall += e.long * length(b);
-      if (put.floor && b.some(([a]) => a < TINY)) out.foot += e.long;
-      if (put.ceil && tall !== null && b.some(([, z]) => z > tall - TINY)) out.head += e.long;
+      give(i, 'wall', e.long * length(b));
+      if (put.floor && b.some(([a]) => a < TINY)) give(i, 'foot', e.long);
+      if (put.ceil && tall !== null && b.some(([, z]) => z > tall - TINY)) give(i, 'head', e.long);
       const turn = turns[i]!;
-      if (turn) out[turn > 0 ? 'inner' : 'outer'] += both(b, bits[(i + 1) % list.length]!);
+      if (turn) give(i, turn > 0 ? 'inner' : 'outer', both(b, bits[(i + 1) % list.length]!));
     });
   }
   return out;

@@ -509,8 +509,11 @@ function circleCircle(A: ConicCurve, B: ConicCurve, eps: number, report: (ta: nu
   const a = (d * d + r1 * r1 - r2 * r2) / (2 * d);
   const tangent = Math.abs(d - (r1 + r2)) <= eps || Math.abs(d - Math.abs(r1 - r2)) <= eps;
   const pts: [number, number][] = [];
-  if (tangent) pts.push([A.c.x + ex * a, A.c.y + ey * a]);
-  else {
+  // 반지름이 거의 같고 중심이 몇 mm 비킨 두 호도 「거의 맞닿은 것」으로 잡히지만, 만나는 데는 중심을 이은 줄에서 멀다(833차): 그 줄 위에서 원에 닿을 때만 접점(두 원의 점의 가운데)이고, 아니면 두 교점을 푼다
+  if (tangent && Math.abs(a) > r1 - eps) {
+    const at = (Math.sign(a) * r1 + d + Math.sign(Math.sign(a) * r1 - d) * r2) / 2;
+    pts.push([A.c.x + ex * at, A.c.y + ey * at]);
+  } else {
     const h2 = r1 * r1 - a * a;
     if (h2 <= 0) return;
     const h = Math.sqrt(h2);

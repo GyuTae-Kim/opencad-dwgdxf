@@ -34,7 +34,7 @@ import { type LayerPick, layersOf } from './plandim';
 import { inkOf } from './planink';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.steel.v1';
+export const KEY = 'opencad.steel.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 type Word = (ko: string) => string;
 const upper = (n: string): string => n.normalize('NFKC').toUpperCase();
